@@ -31,6 +31,23 @@
 #include "pe1/scene_room.h"
 
 SceneRoomSectorRange g_RoomSectorTable[SCENE_ROOM_COUNT];
+
+int PeImage_FindRoom(int map, PeRoomExtents *extents)
+{
+    if ((unsigned)map >= SCENE_ROOM_COUNT || !extents) return 0;
+    const SceneRoomSectorRange *row = &g_RoomSectorTable[map];
+    u64 scratch = (u64)g_PeImageBaseLba + row->start;
+    u64 textures = scratch + row->scratchSectors;
+    u64 room = textures + row->textureSectors;
+    if (!row->roomSectors || room + row->roomSectors > UINT64_C(0x100000000)) return 0;
+    *extents = (PeRoomExtents){
+        .scratch = {(u32)scratch, row->scratchSectors},
+        .textures = {(u32)textures, row->textureSectors},
+        .room = {(u32)room, row->roomSectors}
+    };
+    return 1;
+}
+
 u16 g_PeImageSectorTable[81] = {
     0,71,72,87,121,126,131,153,156,157,180,197,
     200,203,220,237,254,271,288,316,340,368,396,428,

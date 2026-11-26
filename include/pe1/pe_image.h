@@ -91,6 +91,19 @@
 #define PE_DIR_RECORD_STRIDE   0xC        /* bytes per directory record */
 #define PE_DIR_PAYLOAD_MASK    0xFFFFFF   /* record +0x04 payload offset mask */
 
+typedef struct PeImageExtent {
+    u32 lba;
+    u32 sectors;
+} PeImageExtent;
+
+typedef struct PeRoomExtents {
+    PeImageExtent scratch;
+    PeImageExtent textures;
+    PeImageExtent room;
+} PeRoomExtents;
+
+int PeImage_FindRoom(int map, PeRoomExtents *extents);
+
 /* Native storage for the resident USA sector boundaries and linker aliases. */
 extern u16 g_PeImageSectorTable[81];
 #define g_PeImageSectorBoundsNext (g_PeImageSectorTable + 1)

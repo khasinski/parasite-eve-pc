@@ -1047,7 +1047,7 @@ int Scene_LoadRoom(unsigned int roomId)
     u32 next_geometry_disk_bytes = 0;
     s32 next_geometry_disk_entry_offset = 0;
     char name[8];
-    unsigned int base;
+    PeRoomExtents extents;
     int map;
     int ready;
     int loaded;
@@ -1065,23 +1065,18 @@ int Scene_LoadRoom(unsigned int roomId)
     memset(name + 1, 0, 6);
     flags = 0;
     state = &g_GameState;
-    base = g_GameState.pe_image_base_lba;
     Text_EncodeBase32(name, roomId);
 
     {
         map = Text_ParseMapNumber((signed char *)name) - 1;
-        if (map < 0 || map >= SCENE_ROOM_COUNT || !g_RoomSectorTable[map].roomSectors) return -1;
-        if ((u64)base + g_RoomSectorTable[map].start + g_RoomSectorTable[map].scratchSectors +
-            g_RoomSectorTable[map].textureSectors + g_RoomSectorTable[map].roomSectors >
-            UINT64_C(0x100000000)) return -1;
+        if (!PeImage_FindRoom(map, &extents)) return -1;
 #if PE_NATIVE_STATE_CPU_COMPONENTS
         /* Invalidate BEFORE buffers can be overwritten; stale regions must not be read. */
         PeStateAssets_Invalidate();
         PeStateBankSource_Invalidate(PE_STATE_BANK_ROOM);
 #endif
-        if ((ready = CdRom_ReadSectorsFromLba(base + g_RoomSectorTable[map].start,
-                                        state->scene_load_scratch,
-                                        g_RoomSectorTable[map].scratchSectors)) == -1) return -1;
+        if ((ready = CdRom_ReadSectorsFromLba(extents.scratch.lba,
+                                        state->scene_load_scratch, extents.scratch.sectors)) == -1) return -1;
         for (ready = 1; ready != 0; ready = CdRom_PollReady()) {
             if (ready == -1) {
                 return -1;
@@ -1091,10 +1086,8 @@ int Scene_LoadRoom(unsigned int roomId)
 
     loaded = 0;
     {
-        if ((ready = CdRom_ReadSectorsFromLba(base + g_RoomSectorTable[map].start +
-                                            g_RoomSectorTable[map].scratchSectors,
-                                        state->texture_load_scratch,
-                                        g_RoomSectorTable[map].textureSectors)) == -1) return -1;
+        if ((ready = CdRom_ReadSectorsFromLba(extents.textures.lba,
+                                        state->texture_load_scratch, extents.textures.sectors)) == -1) return -1;
         for (ready = 1; ready != 0; ready = CdRom_PollReady()) {
             if (!loaded) {
                 room = (SceneAssetView *)state->scene_load_scratch;
@@ -1113,11 +1106,8 @@ int Scene_LoadRoom(unsigned int roomId)
 
     loaded = 0;
     {
-        if ((ready = CdRom_ReadSectorsFromLba(base + g_RoomSectorTable[map].start +
-                                            g_RoomSectorTable[map].scratchSectors +
-                                            g_RoomSectorTable[map].textureSectors,
-                                        state->loaded_scene_assets,
-                                        g_RoomSectorTable[map].roomSectors)) == -1) return -1;
+        if ((ready = CdRom_ReadSectorsFromLba(extents.room.lba,
+                                        state->loaded_scene_assets, extents.room.sectors)) == -1) return -1;
         for (ready = 1; ready != 0; ready = CdRom_PollReady()) {
             if (!loaded) {
                 room = state->texture_load_scratch;
@@ -1157,7 +1147,7 @@ int Scene_LoadRoom(unsigned int roomId)
         size_t offset = aux->source.offsetAndSlot & 0xffffff;
         u32 payload_bytes, declared;
         memcpy(&payload_bytes, aux, 4); payload_bytes &= 0xffffff;
-        size_t room_bytes = (size_t)g_RoomSectorTable[map].roomSectors * 2048;
+        size_t room_bytes = (size_t)extents.room.sectors * PE_IMAGE_SECTOR_SIZE;
         if (offset > room_bytes || payload_bytes > room_bytes - offset || payload_bytes < sizeof(GeomState))
             goto invalid_geometry;
         const u8 *source = (const u8 *)room + offset;
@@ -1222,7 +1212,7 @@ int Scene_LoadRoom(unsigned int roomId)
 
     /* Task offsets are serialized 32-bit values, never native pointers.
      * Bound both their record and payload before committing scene state. */
-    size_t room_bytes = (size_t)g_RoomSectorTable[map].roomSectors * 2048;
+    size_t room_bytes = (size_t)extents.room.sectors * PE_IMAGE_SECTOR_SIZE;
     size_t task_table = directory->taskBlock & 0x3FFFFF;
     if (!(directory->taskBlock >> 22) || task_table % _Alignof(SceneRoomRecord) || task_table > room_bytes ||
         sizeof(SceneRoomRecord) > room_bytes - task_table) goto invalid_tasks;
