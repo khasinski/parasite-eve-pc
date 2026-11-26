@@ -1350,6 +1350,8 @@ if(BUILD_TESTING)
     set_tests_properties(original-m430-cruiser-load PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60
         LABELS "game-assets;room" ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy")
     add_test(NAME original-callback-allocation-failure COMMAND test-original-actor-animation --callback-allocation-failure)
+    add_test(NAME original-room-archive COMMAND test-original-actor-animation --room-archive)
+    set_tests_properties(original-room-archive PROPERTIES SKIP_RETURN_CODE 77 LABELS "game-assets")
     add_test(NAME original-m273-landing-cycle COMMAND test-original-actor-animation --m273-landing-cycle)
     add_test(NAME original-m273-effect-pointers COMMAND test-original-actor-animation --m273-effect-pointers)
     add_test(NAME original-m273-attack-timing COMMAND test-original-actor-animation --m273-attack-timing)
