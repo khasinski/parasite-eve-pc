@@ -1004,15 +1004,7 @@ static void SceneRoom_InstallAndResetScriptDescriptor(int room_number, unsigned 
         memset(&RoomLib_ThreeParticlePacket, 0, sizeof(RoomLib_ThreeParticlePacket));
         memset(&RoomLib_ThreeParticleFloorPacket, 0, sizeof(RoomLib_ThreeParticleFloorPacket));
     } else if (native == &g_RoomDropFieldHandlers) {
-        g_RoomDropFieldModel = NULL;
-        memset(g_RoomDropFieldRings, 0, sizeof(g_RoomDropFieldRings));
-        memset(&g_RoomDropFieldSpinSprite, 0, sizeof(g_RoomDropFieldSpinSprite));
-        memset(&g_RoomDropFieldModelSprite, 0, sizeof(g_RoomDropFieldModelSprite));
-        memset(&g_RoomDropFieldDoubleSprite, 0, sizeof(g_RoomDropFieldDoubleSprite));
-        memset(&g_RoomDropFieldParticleSprite, 0, sizeof(g_RoomDropFieldParticleSprite));
-        memset(&g_RoomDropFieldQuadSprite, 0, sizeof(g_RoomDropFieldQuadSprite));
-        memset(&g_RoomDropFieldDropSprite, 0, sizeof(g_RoomDropFieldDropSprite));
-        memset(&g_RoomDropFieldMotionSprite, 0, sizeof(g_RoomDropFieldMotionSprite));
+        RoomDropField_ResetModule();
     } else if (native == &g_SceneE20HoverOrbProgram) {
         memset(g_SceneE20EffectSlots, 0, sizeof(g_SceneE20EffectSlots));
         g_SceneE20HoverOrbHitCooldown = 0;

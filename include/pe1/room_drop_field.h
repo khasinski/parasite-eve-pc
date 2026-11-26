@@ -124,6 +124,7 @@ extern RoomFxSpritePacket g_RoomDropFieldSpinSprite;
 extern RoomFxSpritePacket g_RoomDropFieldModelSprite;
 /* The model the controller loads; it follows the model sprite record. */
 extern void *g_RoomDropFieldModel;
+void RoomDropField_ResetModule(void);
 extern RoomFxSpritePacket g_RoomDropFieldDoubleSprite;
 extern RoomFxSpritePacket g_RoomDropFieldParticleSprite;
 extern RoomFxSpritePacket g_RoomDropFieldQuadSprite;
