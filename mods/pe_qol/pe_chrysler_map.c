@@ -84,19 +84,41 @@ static void pe_chrysler_link(void (*rect)(int, int, int, int, uint32_t), int x, 
     else rect(x, y - 1, to_x - x + 1, 3, 0x6d7a86);
 }
 
-void pe_chrysler_map_draw(const PeChryslerMapView *view,
+void pe_chrysler_map_draw(const PeChryslerMapView *view, int width, int height,
                          void (*rect)(int, int, int, int, uint32_t)) {
     const FontGlyphTable *table = &g_FontActiveGlyphTable;
     const ChryslerFloorVisits *visits = &s_visits[view->floor - 1];
     int grid[GRID_SIZE][GRID_SIZE];
+    int left = GRID_SIZE, top = GRID_SIZE, right = 0, bottom = 0;
     unsigned count = table->slots.count;
     if (count > SLOT_MAX) count = SLOT_MAX;
     for (unsigned y = 0; y < GRID_SIZE; y++)
         for (unsigned x = 0; x < GRID_SIZE; x++) grid[y][x] = -1;
     for (unsigned i = 0; i < count; i++) {
-        unsigned x, y;
-        if (pe_chrysler_code(table, i) >= 0 && pe_chrysler_coord(table, i, &x, &y)) grid[y][x] = (int)i;
+        unsigned col, row;
+        if (pe_chrysler_code(table, i) < 0 || !pe_chrysler_coord(table, i, &col, &row)) continue;
+        const int x = (int)col, y = (int)row;
+        grid[y][x] = (int)i;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
     }
+
+    /* Fit the whole floor so discovery never changes the zoom or centre. */
+    const int cols = right - left, rows = bottom - top;
+    if (cols < 0 || rows < 0) return;
+    enum { MARGIN = 3, MAX_TILE = 7, MAX_STEP = 14 };
+    int step = MAX_STEP;
+    if (cols && (width - 2 * MARGIN - MAX_TILE) / cols < step)
+        step = (width - 2 * MARGIN - MAX_TILE) / cols;
+    if (rows && (height - 2 * MARGIN - MAX_TILE) / rows < step)
+        step = (height - 2 * MARGIN - MAX_TILE) / rows;
+    if (step < 5) return;
+    const int origin_x = (width - cols * step) / 2 - left * step;
+    const int origin_y = (height - rows * step) / 2 - top * step;
+    const int tile = step >= 11 ? MAX_TILE : 5;
+    const int radius = tile / 2;
 
     const int stored = visits->layout_tag == view->layout + 1;
     for (unsigned y = 0; y < GRID_SIZE; y++) {
@@ -104,19 +126,20 @@ void pe_chrysler_map_draw(const PeChryslerMapView *view,
             const int i = grid[y][x];
             if (i < 0 || !stored || !(visits->bits[y] & (1u << x))) continue;
             const unsigned open = s_openings[pe_chrysler_code(table, (unsigned)i)];
+            const int px = origin_x + step * (int)x, py = origin_y + step * (int)y;
             if (open & EAST) {
                 unsigned to = x + 1;
                 while (to < GRID_SIZE && grid[y][to] < 0) to++;
                 if (to < GRID_SIZE && (visits->bits[y] & (1u << to)) &&
                     (s_openings[pe_chrysler_code(table, (unsigned)grid[y][to])] & WEST))
-                    pe_chrysler_link(rect, 19 + 8 * x, 7 + 7 * y, 19 + 8 * to, 7 + 7 * y);
+                    pe_chrysler_link(rect, px, py, origin_x + step * (int)to, py);
             }
             if (open & SOUTH) {
                 unsigned to = y + 1;
                 while (to < GRID_SIZE && grid[to][x] < 0) to++;
                 if (to < GRID_SIZE && (visits->bits[to] & (1u << x)) &&
                     (s_openings[pe_chrysler_code(table, (unsigned)grid[to][x])] & NORTH))
-                    pe_chrysler_link(rect, 19 + 8 * x, 7 + 7 * y, 19 + 8 * x, 7 + 7 * to);
+                    pe_chrysler_link(rect, px, py, px, origin_y + step * (int)to);
             }
         }
     }
@@ -130,8 +153,10 @@ void pe_chrysler_map_draw(const PeChryslerMapView *view,
             else if (code <= 4) fill = 0x4277a5;           /* elevator */
             else if (code == 5) fill = 0x76638e;           /* storeroom */
             else if (code <= 8) fill = 0x9e4e49;           /* boss */
-            rect(17 + 8 * x, 5 + 7 * y, 5, 5, active ? 0xffef9b : 0x8b99a4);
-            rect(18 + 8 * x, 6 + 7 * y, 3, 3, fill);
+            const int px = origin_x + step * (int)x - radius;
+            const int py = origin_y + step * (int)y - radius;
+            rect(px, py, tile, tile, active ? 0xffef9b : 0x8b99a4);
+            rect(px + 1, py + 1, tile - 2, tile - 2, fill);
         }
     }
 }

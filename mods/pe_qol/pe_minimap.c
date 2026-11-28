@@ -180,7 +180,7 @@ static void pe_map_draw(const MapArea *area, unsigned active, int cell, const Pe
     pe_map_rect(0, 0, MAP_W, MAP_H, 0x687480);
     pe_map_rect(1, 1, MAP_W - 2, MAP_H - 2, 0x141c26);
     if (area == &s_chrysler_area) {
-        pe_chrysler_map_draw(chrysler, pe_map_rect);
+        pe_chrysler_map_draw(chrysler, MAP_W, MAP_H, pe_map_rect);
         return;
     }
     pe_sewer_draw_grid(area, active, cell);

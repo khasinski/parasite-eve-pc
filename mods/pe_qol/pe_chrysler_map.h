@@ -9,7 +9,7 @@ typedef struct PeChryslerMapView {
 
 int pe_chrysler_map_view(int room, PeChryslerMapView *view);
 int pe_chrysler_map_discover(const PeChryslerMapView *view);
-void pe_chrysler_map_draw(const PeChryslerMapView *view,
+void pe_chrysler_map_draw(const PeChryslerMapView *view, int width, int height,
                          void (*rect)(int, int, int, int, uint32_t));
 void pe_chrysler_map_register(void);
 
