@@ -2607,7 +2607,7 @@
     },
     {
       "path": "include/pe1/cdrom.h",
-      "sha256": "159cfc71b39cdbeec3672c0e17b664c34141877f0ec500c8476fb712130141c5"
+      "sha256": "3b8f5918f219054b8b585fbaeb127ac837d21d34056153b052407e417cd10e80"
     },
     {
       "path": "include/pe1/cdrom_buffers.h",
@@ -3283,7 +3283,7 @@
     },
     {
       "path": "include/pe1/render_object.h",
-      "sha256": "ddf3f42327b79869cbf5b225a05c3cd71a1ec2955a6d3577032551dbbc9f2b58"
+      "sha256": "ba7dbb52a553edbf3b60459640c7639d6156895052dbc2322ad7b763a4a970cc"
     },
     {
       "path": "include/pe1/render_packets.h",
@@ -3843,7 +3843,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "0aa73ce39ed7f693d70c211c4f69b8b482af830a869f41b68e796c28e25cfc34"
+      "sha256": "d24d373aa2ea5a0fa76c53a8b33289c67ce2d9d70e7f6cc0d33cf6aacfa55845"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -4055,7 +4055,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "202db39ae91b0615f45cdb80ffee97229a071a82992681e4368e18c356c09384"
+      "sha256": "1976b746e5ca6ca3e7377f03d31a37181d3c4fc150cb78909467328e5cdba39e"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4423,7 +4423,7 @@
     },
     {
       "path": "mods/pe_qol/pe_qol.c",
-      "sha256": "b0cf65a09cb930a539f4e9b98a1e92c3eea90b491d4ec5689fe6a7b407ba6c35"
+      "sha256": "1702a3601a6750514da5f7882a5a389219ba74798e1caffc95cfd069e9100510"
     },
     {
       "path": "mods/pe_quicksave/pe_quicksave.c",
