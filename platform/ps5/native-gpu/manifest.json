@@ -4731,7 +4731,7 @@
     },
     {
       "path": "mods/pe_import/pe_import.c",
-      "sha256": "3a7387d3d4d84610113dc197a29b4fc1618bfd098385f4beb92c87a36fcd846e"
+      "sha256": "b3708a4ef8e83bed9778db6fab38a8e0191b41ef13bfe01234cc44d4f9ce4230"
     },
     {
       "path": "mods/pe_import/pe_import.h",
@@ -4831,7 +4831,7 @@
     },
     {
       "path": "mods/pe_import/pe_import_job.c",
-      "sha256": "dc60865c47741c62f1f9f086a1e7ff824ff696f9fa27fa8bba9d17cddeb77cd6"
+      "sha256": "4bbf2a8a2570bc02ef11f767cf0c204e39c387fa73eb4b4ad1e6dec1a01f239c"
     },
     {
       "path": "mods/host/import/pe_imp_mdec.c",
