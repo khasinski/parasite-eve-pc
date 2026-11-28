@@ -7,12 +7,13 @@
 
 enum { NORTH = 1, WEST = 2, SOUTH = 4, EAST = 8, ALL = 15 };
 enum { LAST_FLOOR = 70, GRID_SIZE = 8, SLOT_MAX = 100 };
+enum { LIFT_LANDING = 3, LIFT_CAR = 4, STOREROOM = 5, BOSS_FIRST = 6, BOSS_LAST = 8 };
 
 /* Native corridor scripts use actions 20–23 for up, left, down and right.
  * Lift interiors and shared boss templates take their openings from the
  * connecting corridor. Stair exits to another floor are not drawn as links. */
 static const uint8_t s_openings[] = {
-    SOUTH, SOUTH, NORTH, NORTH | WEST | EAST, ALL, WEST | EAST, ALL, ALL, ALL,
+    SOUTH, SOUTH, NORTH, WEST | EAST, 0, WEST | EAST, ALL, ALL, ALL,
     NORTH | SOUTH, WEST | EAST, SOUTH, NORTH, EAST, WEST, ALL,
     NORTH | WEST | EAST, SOUTH | WEST | EAST, NORTH | SOUTH | WEST,
     NORTH | SOUTH | EAST, WEST | NORTH, NORTH | EAST, WEST | SOUTH, SOUTH | EAST
@@ -46,6 +47,26 @@ static int pe_chrysler_coord(const FontGlyphTable *table, unsigned slot, unsigne
     return 1;
 }
 
+static int pe_chrysler_above(const FontGlyphTable *table, unsigned slot) {
+    unsigned x, y;
+    if (!pe_chrysler_coord(table, slot, &x, &y) || y == 0) return -1;
+    for (unsigned i = 0; i < table->slots.count && i < SLOT_MAX; i++) {
+        unsigned col, row;
+        if (pe_chrysler_coord(table, i, &col, &row) && col == x && row == y - 1)
+            return (int)i;
+    }
+    return -1;
+}
+
+static int pe_chrysler_is_boss(int code) {
+    return code >= BOSS_FIRST && code <= BOSS_LAST;
+}
+
+static int pe_chrysler_boss_door(int upper, int lower) {
+    /* Some fixed layouts use the lift-car tile code for the boss doorway. */
+    return lower == STOREROOM && (upper == LIFT_CAR || pe_chrysler_is_boss(upper));
+}
+
 int pe_chrysler_map_view(int room, PeChryslerMapView *view) {
     const FontGlyphSelectionState *state = &g_FontSelectionState;
     if (!state->active || state->table != &g_FontActiveGlyphTable ||
@@ -57,8 +78,16 @@ int pe_chrysler_map_view(int room, PeChryslerMapView *view) {
     const unsigned band = (state->codeIndex - 1) / 10;
     const s8 *name = g_MapFilenameTable[g_MapSelectIndexTable[band].filename_index[code]].name;
     const int expected = (name[2] - '0') * 100 + (name[3] - '0') * 10 + name[4] - '0';
-    if (room != expected && !(expected == 295 && room >= 434 && room <= 437)) return 0;
-    *view = (PeChryslerMapView){state->codeIndex, state->code, state->selected};
+    int slot = state->selected;
+    const int boss = room == 295 || (room >= 434 && room <= 437);
+    if (boss && code == STOREROOM) {
+        /* Script_EncodeBarcode transfers straight from M294 to the boss
+         * without advancing the floor selector from the storeroom tile. */
+        slot = pe_chrysler_above(state->table, state->selected);
+        if (slot < 0 || !pe_chrysler_boss_door(pe_chrysler_code(state->table, (unsigned)slot), code))
+            return 0;
+    } else if (room != expected && !(expected == 295 && boss)) return 0;
+    *view = (PeChryslerMapView){state->codeIndex, state->code, (unsigned)slot};
     return 1;
 }
 
@@ -125,7 +154,8 @@ void pe_chrysler_map_draw(const PeChryslerMapView *view, int width, int height,
         for (unsigned x = 0; x < GRID_SIZE; x++) {
             const int i = grid[y][x];
             if (i < 0 || !stored || !(visits->bits[y] & (1u << x))) continue;
-            const unsigned open = s_openings[pe_chrysler_code(table, (unsigned)i)];
+            const int code = pe_chrysler_code(table, (unsigned)i);
+            const unsigned open = s_openings[code];
             const int px = origin_x + step * (int)x, py = origin_y + step * (int)y;
             if (open & EAST) {
                 unsigned to = x + 1;
@@ -134,12 +164,17 @@ void pe_chrysler_map_draw(const PeChryslerMapView *view, int width, int height,
                     (s_openings[pe_chrysler_code(table, (unsigned)grid[y][to])] & WEST))
                     pe_chrysler_link(rect, px, py, origin_x + step * (int)to, py);
             }
-            if (open & SOUTH) {
+            if ((open & SOUTH) || code == LIFT_CAR) {
                 unsigned to = y + 1;
                 while (to < GRID_SIZE && grid[to][x] < 0) to++;
-                if (to < GRID_SIZE && (visits->bits[to] & (1u << x)) &&
-                    (s_openings[pe_chrysler_code(table, (unsigned)grid[to][x])] & NORTH))
-                    pe_chrysler_link(rect, px, py, px, origin_y + step * (int)to);
+                if (to < GRID_SIZE && (visits->bits[to] & (1u << x))) {
+                    const int other = pe_chrysler_code(table, (unsigned)grid[to][x]);
+                    const int door = to == y + 1 &&
+                        (pe_chrysler_boss_door(code, other) ||
+                         (code == LIFT_CAR && other == LIFT_LANDING));
+                    if (door || ((open & SOUTH) && (s_openings[other] & NORTH)))
+                        pe_chrysler_link(rect, px, py, px, origin_y + step * (int)to);
+                }
             }
         }
     }
@@ -150,9 +185,12 @@ void pe_chrysler_map_draw(const PeChryslerMapView *view, int width, int height,
             const int code = pe_chrysler_code(table, (unsigned)i);
             uint32_t fill = 0x354755;
             if (code <= 2) fill = 0x286552;                /* stairs */
-            else if (code <= 4) fill = 0x4277a5;           /* elevator */
-            else if (code == 5) fill = 0x76638e;           /* storeroom */
-            else if (code <= 8) fill = 0x9e4e49;           /* boss */
+            else if (code <= LIFT_CAR) fill = 0x4277a5;    /* elevator */
+            else if (code == STOREROOM) fill = 0x76638e;   /* storeroom */
+            if (pe_chrysler_is_boss(code) ||
+                (y + 1 < GRID_SIZE && grid[y + 1][x] >= 0 &&
+                 pe_chrysler_boss_door(code, pe_chrysler_code(table, (unsigned)grid[y + 1][x]))))
+                fill = 0x9e4e49;
             const int px = origin_x + step * (int)x - radius;
             const int py = origin_y + step * (int)y - radius;
             rect(px, py, tile, tile, active ? 0xffef9b : 0x8b99a4);
