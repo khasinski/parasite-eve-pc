@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <psyz/video.h>
+#include "pe_chrysler_map.h"
 
 #include "pe_game.h"
 #include "pe_gametext.h"
@@ -77,6 +78,7 @@ static const MapArea s_areas[] = {{
     s_sewer_rooms, s_sewer_links, SEWER_ROOMS,
     sizeof s_sewer_links / sizeof s_sewer_links[0], s_sewer_visits, "Chinatown sewers"
 }};
+static const MapArea s_chrysler_area = { .name = "Chrysler Building" };
 static const PeSaveRecord s_save = {
     .name = "pe_qol.map.chinatown_sewers", .version = 1,
     .data = s_sewer_visits, .size = sizeof s_sewer_visits
@@ -90,6 +92,7 @@ static int s_enabled = 1;
 static const MapArea *s_shown_area;
 static int s_shown_room;
 static int s_shown_cell;
+static unsigned s_shown_floor, s_shown_layout;
 static int s_shown_x, s_shown_y, s_shown_hud;
 static float s_shown_aspect;
 static PeScreen s_screen;
@@ -173,9 +176,13 @@ static void pe_sewer_draw_grid(const MapArea *area, unsigned room, int active) {
     }
 }
 
-static void pe_map_draw(const MapArea *area, unsigned active, int cell) {
+static void pe_map_draw(const MapArea *area, unsigned active, int cell, const PeChryslerMapView *chrysler) {
     pe_map_rect(0, 0, MAP_W, MAP_H, 0x687480);
     pe_map_rect(1, 1, MAP_W - 2, MAP_H - 2, 0x141c26);
+    if (area == &s_chrysler_area) {
+        pe_chrysler_map_draw(chrysler, pe_map_rect);
+        return;
+    }
     pe_sewer_draw_grid(area, active, cell);
     if (pe_map_visited(area, R176) && pe_map_visited(area, R180))
         pe_map_rect(area->rooms[R176].x, 61,
@@ -216,23 +223,29 @@ static void pe_map_hide(void) {
 static int pe_map_frame(void *ctx, void *user) {
     (void)ctx;
     (void)user;
-    int room;
+    int room = 0;
+    PeChryslerMapView chrysler = {0};
     const MapArea *area = NULL;
-    if (pe_game_loaded() && pe_free_field() && g_SceneDispatchCur == g_SceneDispatchToken)
-        area = pe_map_find(pe_room_number(), &room);
+    if (pe_game_loaded() && pe_free_field() && g_SceneDispatchCur == g_SceneDispatchToken) {
+        const int map = pe_room_number();
+        area = pe_map_find(map, &room);
+        if (!area && pe_chrysler_map_view(map, &chrysler)) area = &s_chrysler_area;
+    }
     if (!area) {
         pe_map_hide();
         return 0;
     }
 
-    const int discovered = !pe_map_visited(area, (unsigned)room);
-    const int cell = pe_sewer_cell((unsigned)room);
-    const int discovered_cell = cell >= 0 && !pe_grid_visited(cell);
+    const int in_chrysler = area == &s_chrysler_area;
+    const int cell = in_chrysler ? (int)chrysler.slot : pe_sewer_cell((unsigned)room);
+    const int discovered = !in_chrysler && !pe_map_visited(area, (unsigned)room);
+    const int discovered_cell = in_chrysler ? pe_chrysler_map_discover(&chrysler) :
+        cell >= 0 && !pe_grid_visited(cell);
     if (discovered) {
         area->visits[room / 8] |= (uint8_t)(1u << (room % 8));
         pe_log("minimap", "discovered room=%d", area->rooms[room].id);
     }
-    if (discovered_cell) {
+    if (!in_chrysler && discovered_cell) {
         s_grid_visits[cell / 8] |= (uint8_t)(1u << (cell % 8));
         pe_log("minimap", "discovered tunnel row=%u column=%u",
                g_ScriptVariableBank[SEWER_GRID_ROW_VAR], g_ScriptVariableBank[SEWER_GRID_COL_VAR]);
@@ -255,11 +268,12 @@ static int pe_map_frame(void *ctx, void *user) {
     const float aspect = wide ? 16.0f / 9.0f :
         display->w > 0 && display->h > 0 ? (float)display->w / display->h : 320.0f / 224.0f;
     if (s_shown_area == area && s_shown_room == room && s_shown_cell == cell &&
+        s_shown_floor == chrysler.floor && s_shown_layout == chrysler.layout &&
         s_shown_x == x && s_shown_y == y && s_shown_aspect == aspect &&
         (!s_shown_hud || pe_ui_gpu_hud_visible()) &&
         !discovered && !discovered_cell) return 0;
 
-    pe_map_draw(area, (unsigned)room, cell);
+    pe_map_draw(area, (unsigned)room, cell, &chrysler);
     const PeImage image = { MAP_W, MAP_H, s_pixels };
     const int hud = pe_ui_gpu_show_hud(s_pixels, MAP_W, MAP_H, aspect);
     if (hud) pe_present_hide(PE_PRESENT_MAP_SLOT);
@@ -268,6 +282,8 @@ static int pe_map_frame(void *ctx, void *user) {
         s_shown_area = area;
         s_shown_room = room;
         s_shown_cell = cell;
+        s_shown_floor = chrysler.floor;
+        s_shown_layout = chrysler.layout;
         s_shown_x = x;
         s_shown_y = y;
         s_shown_aspect = aspect;
@@ -295,7 +311,10 @@ static int pe_map_menu_help(void *ctx, void *user) {
     (void)user;
     if (!s_screen.list || MenuWidget_GetCurrentNode() != s_screen.list) return 0;
     int room;
-    const MapArea *area = pe_map_find(pe_room_number(), &room);
+    const int map = pe_room_number();
+    const MapArea *area = pe_map_find(map, &room);
+    PeChryslerMapView chrysler;
+    if (!area && pe_chrysler_map_view(map, &chrysler)) area = &s_chrysler_area;
     *(u8 **)ctx = pe_text_from_ascii(s_text, sizeof s_text, area ? area->name : "No map for this area");
     return 0;
 }
@@ -347,8 +366,10 @@ void pe_minimap_register(const char *mod_id) {
     static const PeSystemMenuRow row = { "Map", "Show or hide the minimap", pe_map_menu_shown, pe_map_open };
     if (pe_save_register(&s_save) != 0) return;
     if (pe_save_register(&s_grid_save) != 0) return;
+    pe_chrysler_map_register();
     pe_menu_register_toggle("Map", "Minimap",
-        "Show explored rooms and Aya's current room in the Chinatown sewers.", &s_enabled, NULL);
+        "Show explored rooms and Aya's current location in the Chinatown sewers and Chrysler Building.",
+        &s_enabled, NULL);
     pe_system_menu_add(&row);
     pe_hook_add(PE_HOOK_FRAME_DRAWN, pe_map_frame, NULL, PE_PRIORITY_EARLY, mod_id);
     pe_hook_add(PE_HOOK_HELP_TEXT, pe_map_menu_help, NULL, PE_PRIORITY_LATE, mod_id);
