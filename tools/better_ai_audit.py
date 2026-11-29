@@ -947,6 +947,67 @@ def dogman_ranges(script: list[Instr], ex: bool) -> list[dict]:
     return matches
 
 
+def classify_waypoint_template(name: str, ex: bool, profile: dict) -> str:
+    if "signature" in profile:
+        op = profile["signature"][0] & 0x1FFF
+        if op == 10:
+            return "standard_snake_steer"
+        if op == 119:
+            return "rat_inline_quad"
+        if op == 68:
+            return "frog_return" if name == "Frog" else "parrot_return"
+        if op == 226 and profile.get("max_offset"):
+            return "mole_emerge"
+        return f"script_op{op}"
+    word = profile["word"]
+    if name == "Slime":
+        return "slime_poly"
+    if (name in ("Rat", "Gold Rat") and ex) or name == "Yellow Rat":
+        return "rat_poly_alt" if word < 3000 else "rat_poly"
+    if name == "Fly":
+        return "fly_poly"
+    if name == "Spider":
+        return "spider_poly_alt" if word < 4300 else "spider_poly"
+    if name in ("Blackbird", "Bird"):
+        return "blackbird_split" if word >= 8200 else "bird_child"
+    if name == "Giant Rat":
+        return "giant_rat_child"
+    if name in ("Cat", "Dinosaur", "Scorpion", "Grey Rat", "Gold Spider", "Armadillo", "Squirrel", "Frog"):
+        return "sampled_child"
+    if name == "Lizard":
+        return "lizard_child"
+    if name == "Bat" or (name == "Parrot" and ex):
+        return "flying_child"
+    if name == "Monkey":
+        return "monkey_poly"
+    if name == "Dogman":
+        return "dogman_poly"
+    if name in ("Green Snake", "Red Snake", "Snake"):
+        if word in (4160, 4196, 4340, 4376) or word >= 5300:
+            return "snake_split"
+        return "green_snake_poly" if (name == "Green Snake" or word == 4706) else "red_snake_poly"
+    return "other"
+
+
+def template_summary(actors: list[dict]) -> dict[str, dict]:
+    groups: dict[str, dict] = {}
+    for actor in actors:
+        for wp in actor["approved_waypoints"]:
+            tpl = wp["template"]
+            entry = groups.setdefault(tpl, {"registrations": 0, "actors": set(), "enemies": set()})
+            entry["registrations"] += 1
+            entry["actors"].add((actor["room"], actor["model"]))
+            entry["enemies"].add(actor["enemy"])
+    return {
+        tpl: {
+            "registrations": info["registrations"],
+            "layouts": len(info["actors"]),
+            "enemies": sorted(info["enemies"]),
+        }
+        for tpl, info in sorted(groups.items())
+    }
+
+
 def audit(game: Game) -> dict:
     valid = opcodes(ROOT)
     catalog = roster()
@@ -961,6 +1022,9 @@ def audit(game: Game) -> dict:
             scripts[op.script].append(op)
         for model, name, ex in sorted(models):
             script = scripts.get(model, [])
+            wps = approved_waypoints(script, name, ex) if script else []
+            for wp in wps:
+                wp["template"] = classify_waypoint_template(name, ex, wp)
             rows.append({
                 "room": room,
                 "model": model,
@@ -969,7 +1033,7 @@ def audit(game: Game) -> dict:
                 "standard_attack_records": standard_attack_count(script),
                 "waypoint_candidates": waypoint_candidates(script) if script else [],
                 "range_candidates": range_candidates(script) if script else [],
-                "approved_waypoints": approved_waypoints(script, name, ex) if script else [],
+                "approved_waypoints": wps,
                 "approved_ranges": approved_ranges(script, name, ex),
             })
     return {
@@ -982,6 +1046,7 @@ def audit(game: Game) -> dict:
         "approved_waypoint_registrations": sum(len(row["approved_waypoints"]) for row in rows),
         "approved_range_combinations": sum(bool(row["approved_ranges"]) for row in rows),
         "approved_range_registrations": sum(len(row["approved_ranges"]) for row in rows),
+        "templates": template_summary(rows),
         "review_groups": review_groups(rows),
         "note": "Only approved layout matches emit runtime registrations.",
         "actors": rows,

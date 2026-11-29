@@ -3855,7 +3855,7 @@
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
-      "sha256": "094ab9c5e8c344e3f6f6e1b1a8988f937754efbf4f0c671815d17adf04d38388"
+      "sha256": "8812bbc50ac8d3ee66896078e9a115022cc7400aed98b153c0cf944a7bf3fe14"
     },
     {
       "path": "mods/host/debug/pe_debug_events.c",

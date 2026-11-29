@@ -10,8 +10,10 @@
 #include "pe1/battle_start.h"
 #include "pe1/field_actor.h"
 #include "pe1/field_collision.h"
+#include "pe1/geom_state.h"
 #include "pe1/player_entity.h"
 #include "pe1/psyq_gpu.h"
+#include "pe1/render_matrix_slot.h"
 #include "pe1/render_packets.h"
 #include "pe1/render_prim.h"
 #include "../pe_collection/pe_collection_data.h"
@@ -237,6 +239,98 @@ static int better_ai_plant_decision(void *context, void *user)
     return 1;
 }
 
+static int point_on_walkable_floor(int fixed_x, int fixed_z)
+{
+    if (!g_CollisionDb || g_CollisionDb->regionCount == 0)
+        return 1;
+    const s16 x = (s16)(fixed_x >> 16);
+    const s16 z = (s16)(fixed_z >> 16);
+    for (u32 region = 0; region < g_CollisionDb->regionCount; ++region) {
+        if (g_CollisionPlaneTable == 0) {
+            const CollisionFlatRegion *flat = g_RegionHeightTable.entries[region].flat;
+            if (!flat)
+                continue;
+            for (u32 i = 0; i < flat->triangleCount; ++i) {
+                void *tri = &g_CollisionDb->triangles.xz[flat->triangleIndices[i]];
+                if (Geo_PointInTri(tri, x, z))
+                    return 1;
+            }
+        } else {
+            const CollisionPlaneRegion *plane = g_RegionHeightTable.entries[region].plane;
+            if (!plane)
+                continue;
+            for (u32 i = 0; i < plane->triangleCount; ++i) {
+                void *tri = &g_CollisionDb->triangles.xyz[plane->triangleIndices[i]].face;
+                if (Geo_PointInTri(tri, x, z))
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int path_is_walkable(const FieldActor *actor, int target_x, int target_z)
+{
+    /* Airborne actors (no floor face) rely on their native polygon check. */
+    if (!actor->collision_face || !g_CollisionDb || g_CollisionDb->regionCount == 0)
+        return 1;
+    for (int step = 1; step <= 4; ++step) {
+        const int64_t sx = (int64_t)actor->pos_x + ((int64_t)target_x - actor->pos_x) * step / 4;
+        const int64_t sz = (int64_t)actor->pos_z + ((int64_t)target_z - actor->pos_z) * step / 4;
+        if (sx < INT32_MIN || sx > INT32_MAX || sz < INT32_MIN || sz > INT32_MAX)
+            return 0;
+        if (!point_on_walkable_floor((int)sx, (int)sz))
+            return 0;
+    }
+    return 1;
+}
+
+static int project_world_point(int fixed_x, int fixed_y, int fixed_z, double *out_sx, double *out_sy)
+{
+    const GteMatrix *view = g_ViewMatrixSlot.value;
+    const s32 *proj = g_GeomScroll.state.position.projectionDistance;
+    if (!view || !proj || *proj <= 0)
+        return 0;
+    const double wx = (double)(fixed_x >> 16);
+    const double wy = (double)(fixed_y >> 16);
+    const double wz = (double)(fixed_z >> 16);
+    const double vx = (view->m[0][0] * wx + view->m[0][1] * wy + view->m[0][2] * wz) / 4096.0 + view->t[0];
+    const double vy = (view->m[1][0] * wx + view->m[1][1] * wy + view->m[1][2] * wz) / 4096.0 + view->t[1];
+    const double vz = (view->m[2][0] * wx + view->m[2][1] * wy + view->m[2][2] * wz) / 4096.0 + view->t[2];
+    if (vz <= 64.0)
+        return 0;
+    const int has_offset = g_GeomScroll.state.position.screenOffsetX != 0 ||
+                           g_GeomScroll.state.position.screenOffsetY != 0;
+    const double ofx = has_offset ? (double)(s16)g_GeomScroll.state.position.screenOffsetX : 160.0;
+    const double ofy = has_offset ? (double)(s16)g_GeomScroll.state.position.screenOffsetY : 112.0;
+    const double h = (double)(*proj);
+    *out_sx = (vx * h) / vz + ofx;
+    *out_sy = (vy * h) / vz + ofy;
+    return 1;
+}
+
+static int point_in_camera_view(const FieldActor *actor, int target_x, int target_z)
+{
+    double tx, ty;
+    if (!project_world_point(target_x, actor->pos_y, target_z, &tx, &ty))
+        return 0;
+    if (tx >= 16.0 && tx <= 304.0 && ty >= 16.0 && ty <= 208.0)
+        return 1;
+    /* If the actor is already near/outside the edge, allow waypoints that pull it back toward center. */
+    double ax, ay;
+    if (!project_world_point(actor->pos_x, actor->pos_y, actor->pos_z, &ax, &ay))
+        return 0;
+    const double td2 = (tx - 160.0) * (tx - 160.0) + (ty - 112.0) * (ty - 112.0);
+    const double ad2 = (ax - 160.0) * (ax - 160.0) + (ay - 112.0) * (ay - 112.0);
+    return td2 < ad2;
+}
+
+static int waypoint_is_safe(const FieldActor *actor, int target_x, int target_z)
+{
+    return path_is_walkable(actor, target_x, target_z) &&
+           point_in_camera_view(actor, target_x, target_z);
+}
+
 static int better_ai_plant_waypoint(void *context, void *user)
 {
     PeHookBattleScriptWaypoint *query = context;
@@ -255,7 +349,14 @@ static int better_ai_plant_waypoint(void *context, void *user)
         regular_enemy_slot(actor) < 0)
         return 0;
 
-    return pe_ai_spread_waypoint(actor, aya, classify_plant, &query->x, &query->z);
+    int proposed_x = query->x;
+    int proposed_z = query->z;
+    if (!pe_ai_spread_waypoint(actor, aya, classify_plant, &proposed_x, &proposed_z) ||
+        !waypoint_is_safe(actor, proposed_x, proposed_z))
+        return 0;
+    query->x = proposed_x;
+    query->z = proposed_z;
+    return 1;
 }
 
 typedef struct PeNativeWaypoint {
@@ -361,13 +462,19 @@ static int better_ai_native_waypoint(void *context, void *user)
     query->require_original_inside = waypoint->require_original_inside;
     const int original_x = query->x;
     const int original_z = query->z;
-    if (!pe_ai_spread_waypoint(actor, aya, classify_native_waypoint, &query->x, &query->z))
+    int proposed_x = original_x;
+    int proposed_z = original_z;
+    if (!pe_ai_spread_waypoint(actor, aya, classify_native_waypoint, &proposed_x, &proposed_z))
         return 0;
     if (waypoint->max_offset) {
         const int limit = waypoint->max_offset * 65536;
-        query->x = limit_waypoint_offset(original_x, query->x, limit);
-        query->z = limit_waypoint_offset(original_z, query->z, limit);
+        proposed_x = limit_waypoint_offset(original_x, proposed_x, limit);
+        proposed_z = limit_waypoint_offset(original_z, proposed_z, limit);
     }
+    if (!waypoint_is_safe(actor, proposed_x, proposed_z))
+        return 0;
+    query->x = proposed_x;
+    query->z = proposed_z;
     return 1;
 }
 
@@ -405,7 +512,8 @@ static int better_ai_snake_steering(void *context, void *user)
             (double)forward_z * (adjusted_z - actor->pos_z) <= 0 ||
         !Geo_PointInTri(face, (s16)(actor->pos_x >> 16), (s16)(actor->pos_z >> 16)) ||
         !Geo_PointInTri(face, (s16)(original_x >> 16), (s16)(original_z >> 16)) ||
-        !Geo_PointInTri(face, (s16)(adjusted_x >> 16), (s16)(adjusted_z >> 16)))
+        !Geo_PointInTri(face, (s16)(adjusted_x >> 16), (s16)(adjusted_z >> 16)) ||
+        !point_in_camera_view(actor, (int)adjusted_x, (int)adjusted_z))
         return 0;
 
     actor->pad_0AC[19] = (u32)adjusted_x;

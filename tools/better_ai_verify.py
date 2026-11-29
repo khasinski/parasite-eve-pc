@@ -52,6 +52,14 @@ ENCOUNTERS = (
     Encounter("boss-m149", 3, 6, 149, (1,)),
 )
 
+TEMPLATE_ENCOUNTERS = (
+    Encounter("red-snakes-m066", 1, 6, 66, (2,)),
+    Encounter("blackbird-split-m067", 1, 8, 67, (3,)),
+    Encounter("snakes-split-m078", 1, 11, 78, (2,)),
+    Encounter("monkeys-m083", 1, 14, 83, (2,)),
+    Encounter("flies-m140", 3, 2, 140, (3,)),
+)
+
 
 def replay(case: Encounter, enabled: bool, exe: Path, save: Path,
            disc1: Path, disc2: Path, output: Path) -> Replay:
@@ -98,6 +106,41 @@ def replay(case: Encounter, enabled: bool, exe: Path, save: Path,
     return Replay(samples, damage, decisions)
 
 
+def check_bounds(off: Replay, on: Replay) -> list[str]:
+    """Verify Better AI never pushes an enemy off the walkmesh or out of camera."""
+    violations: list[str] = []
+    off_always_on_floor: dict[tuple[int, int], bool] = {}
+    off_always_in_camera: dict[tuple[int, int], bool] = {}
+    for sample in off.samples:
+        for e in sample["enemies"]:
+            key = (e["type"], e["sub"])
+            if e.get("hp", 1) <= 0:
+                continue
+            off_always_on_floor[key] = off_always_on_floor.get(key, True) and bool(e.get("on_floor", True))
+            scr = e.get("screen")
+            if scr and (scr[0] != 0 or scr[1] != 0):
+                in_cam = -16 <= scr[0] <= 336 and -16 <= scr[1] <= 240
+                off_always_in_camera[key] = off_always_in_camera.get(key, True) and in_cam
+
+    for sample in on.samples:
+        frame = sample["frame"]
+        for e in sample["enemies"]:
+            key = (e["type"], e["sub"])
+            if e.get("hp", 1) <= 0:
+                continue
+            if off_always_on_floor.get(key) and not e.get("on_floor", True):
+                violations.append(f"frame {frame} actor {key} left floor")
+                break
+            scr = e.get("screen")
+            if off_always_in_camera.get(key) and scr and (scr[0] != 0 or scr[1] != 0):
+                if not (-16 <= scr[0] <= 336 and -16 <= scr[1] <= 240):
+                    violations.append(f"frame {frame} actor {key} left camera {scr}")
+                    break
+        if violations:
+            break
+    return violations
+
+
 def compare(case: Encounter, off: Replay, on: Replay) -> dict:
     def initial_roster(replay: Replay) -> list[tuple[int, int, int]]:
         return sorted((enemy["type"], enemy["sub"], enemy["id"]) for enemy in replay.samples[0]["enemies"])
@@ -106,9 +149,14 @@ def compare(case: Encounter, off: Replay, on: Replay) -> dict:
         return {"encounter": case.name, "check": "same starting roster", "passed": False}
     if off.decisions:
         return {"encounter": case.name, "check": "no AI decisions with toggle off", "passed": False}
-    if case.room in (30, 59, 104, 107, 110):
-        return {"encounter": case.name, "check": "both runs reached and advanced in combat",
-                "passed": True, "note": "Range and waypoint triggers require separate evidence."}
+    bounds_violations = check_bounds(off, on)
+    if bounds_violations:
+        return {"encounter": case.name, "check": "wall/floor and camera bounds",
+                "passed": False, "violations": bounds_violations}
+    if case.room in (30, 59, 66, 67, 78, 83, 104, 107, 110, 140):
+        return {"encounter": case.name, "check": "both runs reached and advanced in combat (bounds ok)",
+                "passed": True, "decisions": len(on.decisions),
+                "note": "Range and waypoint triggers require separate evidence."}
     if case.room == 81:
         original_damage = [(event["source"], event["loss"]) for event in off.damage]
         adjusted_damage = [(event["source"], event["loss"]) for event in on.damage]
@@ -151,18 +199,49 @@ def compare(case: Encounter, off: Replay, on: Replay) -> dict:
 def adapter_coverage(findings: dict, decisions: list[dict]) -> list[dict]:
     observed = {(event["room"], event["model"], event["decision"], event["word"])
                 for event in decisions}
+    triggered_templates: set[str] = set()
+    for actor in findings["actors"]:
+        room, model = actor["room"], actor["model"]
+        for waypoint in actor["approved_waypoints"]:
+            word = waypoint["word"] + 2 * len(waypoint.get("signature", (0,) * 7))
+            if (room, model, "waypoint", word) in observed and "template" in waypoint:
+                triggered_templates.add(waypoint["template"])
     cases = []
     for actor in findings["actors"]:
         room, model = actor["room"], actor["model"]
-        registrations = [("range_fallback", item["fallback_word"]) for item in actor["approved_ranges"]]
-        for waypoint in actor["approved_waypoints"]:
-            registrations.append(("waypoint", waypoint["word"] + 2 * len(waypoint.get("signature", (0,) * 7))))
-        for kind, word in registrations:
+        for item in actor["approved_ranges"]:
+            word = item["fallback_word"]
             cases.append({
-                "room": room, "model": model, "enemy": actor["enemy"], "decision": kind,
-                "word": word, "status": "triggered" if (room, model, kind, word) in observed else "connected",
+                "room": room, "model": model, "enemy": actor["enemy"], "decision": "range_fallback",
+                "word": word, "status": "triggered" if (room, model, "range_fallback", word) in observed else "connected",
+            })
+        for waypoint in actor["approved_waypoints"]:
+            word = waypoint["word"] + 2 * len(waypoint.get("signature", (0,) * 7))
+            tpl = waypoint.get("template", "unknown")
+            status = ("triggered" if (room, model, "waypoint", word) in observed
+                      else "template_triggered" if tpl in triggered_templates else "connected")
+            cases.append({
+                "room": room, "model": model, "enemy": actor["enemy"], "decision": "waypoint",
+                "template": tpl, "word": word, "status": status,
             })
     return cases
+
+
+def template_coverage(findings: dict, decisions: list[dict]) -> dict[str, dict]:
+    observed = {(event["room"], event["model"], event["decision"], event["word"])
+                for event in decisions}
+    summary = {tpl: {**info, "triggered_rooms": [], "status": "connected"}
+               for tpl, info in findings.get("templates", {}).items()}
+    for actor in findings["actors"]:
+        room, model = actor["room"], actor["model"]
+        for waypoint in actor["approved_waypoints"]:
+            word = waypoint["word"] + 2 * len(waypoint.get("signature", (0,) * 7))
+            tpl = waypoint.get("template")
+            if tpl in summary and (room, model, "waypoint", word) in observed:
+                if room not in summary[tpl]["triggered_rooms"]:
+                    summary[tpl]["triggered_rooms"].append(room)
+                summary[tpl]["status"] = "template_triggered"
+    return summary
 
 
 def shared_attack_coverage(findings: dict, decisions: list[dict]) -> list[dict]:
@@ -188,6 +267,7 @@ def main() -> None:
     parser.add_argument("--static-only", action="store_true", help="Check the generated header against Disc 1")
     parser.add_argument("--regenerate", action="store_true", help="Rewrite the checked-in generated header")
     parser.add_argument("--skip-build", action="store_true", help="Use the executable already in the build directory")
+    parser.add_argument("--templates", action="store_true", help="Also run representative fights for additional script templates")
     options = parser.parse_args()
     if options.static_only and (options.regenerate or options.skip_build):
         parser.error("--static-only checks the existing header")
@@ -224,15 +304,16 @@ def main() -> None:
     exe = build / ("parasite-eve-pc.exe" if sys.platform == "win32" else "parasite-eve-pc")
     output = Path(tempfile.mkdtemp(prefix="better-ai-verify-", dir=build))
     print(f"Writing verification results to {output}", flush=True)
+    selected = ENCOUNTERS + (TEMPLATE_ENCOUNTERS if options.templates else ())
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = {
             (case, enabled): pool.submit(replay, case, enabled, exe, save, disc1, disc2, output)
-            for case in ENCOUNTERS
+            for case in selected
             for enabled in (False, True)
         }
         checks = []
         decisions = []
-        for case in ENCOUNTERS:
+        for case in selected:
             try:
                 off, on = jobs[case, False].result(), jobs[case, True].result()
                 checks.append(compare(case, off, on))
@@ -244,6 +325,7 @@ def main() -> None:
         "registered_waypoints": findings["approved_waypoint_registrations"],
         "registered_ranges": findings["approved_range_registrations"],
         "checks": checks,
+        "template_coverage": template_coverage(findings, decisions),
         "generated_adapter_coverage": adapter_coverage(findings, decisions),
         "shared_attack_coverage": shared_attack_coverage(findings, decisions),
         "pending": ["range fallback", "EX live encounters", "visual cue timing"],
