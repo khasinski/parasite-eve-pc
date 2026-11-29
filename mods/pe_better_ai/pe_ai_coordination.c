@@ -40,9 +40,6 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .wounded_retreat_chance = 0,
         .line_evade_chance = 75,
         .side_flip_chance = 25,
-        .melee_flank_scale = 0.85,
-        .melee_standoff_scale = 1.0,
-        .melee_stagger_scale = 1.15,
     },
     [PE_AI_ARCH_CONTROLLER] = {
         .flank_offset = 650.0,
@@ -71,9 +68,6 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .wounded_retreat_chance = 70,
         .line_evade_chance = 85,
         .side_flip_chance = 20,
-        .melee_flank_scale = 0.90,
-        .melee_standoff_scale = 0.45,
-        .melee_stagger_scale = 1.10,
     },
     [PE_AI_ARCH_SKIRMISHER] = {
         .flank_offset = 720.0,
@@ -102,9 +96,6 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .wounded_retreat_chance = 0,
         .line_evade_chance = 85,
         .side_flip_chance = 35,
-        .melee_flank_scale = 0.90,
-        .melee_standoff_scale = 1.0,
-        .melee_stagger_scale = 1.10,
     },
     [PE_AI_ARCH_AMBUSHER] = {
         .flank_offset = 560.0,
@@ -133,9 +124,59 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .wounded_retreat_chance = 65,
         .line_evade_chance = 80,
         .side_flip_chance = 30,
-        .melee_flank_scale = 0.85,
-        .melee_standoff_scale = 0.45,
-        .melee_stagger_scale = 1.15,
+    },
+};
+
+/* Data-driven weapon counter-tactics table. Adding or tuning a weapon class
+ * requires editing only one row here. */
+static const PeAiWeaponTactics s_weapon_tactics[PE_AI_WEAPON_COUNT] = {
+    [PE_AI_WEAPON_HANDGUN] = {
+        .flank_scale = 1.0,
+        .standoff_scale = 1.0,
+        .stagger_scale = 1.0,
+        .repel_scale = 1.0,
+        .line_evade_scale = 1.0,
+        .react_chance = 100,
+    },
+    [PE_AI_WEAPON_SHOTGUN] = {
+        .flank_scale = 1.22,
+        .standoff_scale = 1.15,
+        .stagger_scale = 1.05,
+        .repel_scale = 1.30,
+        .line_evade_scale = 1.10,
+        .react_chance = 80,
+    },
+    [PE_AI_WEAPON_SMG] = {
+        .flank_scale = 1.12,
+        .standoff_scale = 1.0,
+        .stagger_scale = 0.95,
+        .repel_scale = 1.15,
+        .line_evade_scale = 1.10,
+        .react_chance = 80,
+    },
+    [PE_AI_WEAPON_RIFLE] = {
+        .flank_scale = 1.15,
+        .standoff_scale = 0.85,
+        .stagger_scale = 1.0,
+        .repel_scale = 1.05,
+        .line_evade_scale = 1.35,
+        .react_chance = 85,
+    },
+    [PE_AI_WEAPON_LAUNCHER] = {
+        .flank_scale = 1.25,
+        .standoff_scale = 0.90,
+        .stagger_scale = 0.90,
+        .repel_scale = 1.45,
+        .line_evade_scale = 1.15,
+        .react_chance = 85,
+    },
+    [PE_AI_WEAPON_MELEE] = {
+        .flank_scale = 0.85,
+        .standoff_scale = 0.45,
+        .stagger_scale = 1.15,
+        .repel_scale = 0.90,
+        .line_evade_scale = 0.70,
+        .react_chance = 90,
     },
 };
 
@@ -181,6 +222,13 @@ const PeAiIntensityConfig *pe_ai_intensity_config(PeAiIntensity intensity)
     if ((unsigned)intensity >= PE_AI_INTENSITY_COUNT)
         return &s_intensities[PE_AI_INTENSITY_BALANCED];
     return &s_intensities[intensity];
+}
+
+const PeAiWeaponTactics *pe_ai_weapon_tactics(PeAiWeaponClass weapon_class)
+{
+    if ((unsigned)weapon_class >= PE_AI_WEAPON_COUNT)
+        return &s_weapon_tactics[PE_AI_WEAPON_HANDGUN];
+    return &s_weapon_tactics[weapon_class];
 }
 
 static uint32_t mix32(uint32_t x)
@@ -300,13 +348,15 @@ static PeAiIntent select_intent(const FieldActor *actor, const PeAiProfile *prof
     return PE_AI_INTENT_HOLD_RANGE;
 }
 
-int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile, int player_melee)
+int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile,
+                             PeAiWeaponClass weapon_class)
 {
     if (!profile)
         return 12;
     const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
-    const double melee_mult = player_melee ? profile->melee_stagger_scale : 1.0;
-    int stagger = (int)((double)profile->windup_stagger * cfg->stagger_scale * melee_mult + 0.5);
+    const PeAiWeaponTactics *wt = pe_ai_weapon_tactics(weapon_class);
+    const double weapon_mult = epoch_chance(actor, profile, 15u, wt->react_chance) ? wt->stagger_scale : 1.0;
+    int stagger = (int)((double)profile->windup_stagger * cfg->stagger_scale * weapon_mult + 0.5);
     if (profile->stagger_jitter > 0) {
         const unsigned span = (unsigned)(2 * profile->stagger_jitter + 1);
         const int delta = (int)(actor_epoch_hash(actor, profile, 3u) % span) - profile->stagger_jitter;
@@ -317,7 +367,7 @@ int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile
 
 int pe_ai_windup_stagger(const FieldActor *actor, const PeAiProfile *profile)
 {
-    return pe_ai_windup_stagger_env(actor, profile, 0);
+    return pe_ai_windup_stagger_env(actor, profile, PE_AI_WEAPON_HANDGUN);
 }
 
 static double planar_dist(const FieldActor *a, const FieldActor *b)
@@ -520,10 +570,15 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
                         epoch_chance(actor, profile, 6u, profile->wounded_retreat_chance);
     const double wounded_mult = wounded ? (1.15 * epoch_factor(actor, profile, 7u, profile->behavior_variance * 0.5)) : 1.0;
 
-    /* Corridor clearance & melee-weapon awareness multipliers. */
+    /* Corridor clearance & weapon-class counter-tactics (probabilistic per epoch). */
     const double corridor_mult = env->corridor_scale > 0.1 ? env->corridor_scale : 1.0;
-    const double melee_flank = env->player_melee ? profile->melee_flank_scale : 1.0;
-    const double melee_standoff = env->player_melee ? profile->melee_standoff_scale : 1.0;
+    const PeAiWeaponTactics *wt = pe_ai_weapon_tactics(env->weapon_class);
+    const int react_weapon = epoch_chance(actor, profile, 16u, wt->react_chance);
+    const double w_var = react_weapon ? epoch_factor(actor, profile, 17u, profile->behavior_variance * 0.5) : 1.0;
+    const double weapon_flank = react_weapon ? wt->flank_scale * w_var : 1.0;
+    const double weapon_standoff = react_weapon ? wt->standoff_scale * w_var : 1.0;
+    const double weapon_repel = react_weapon ? wt->repel_scale : 1.0;
+    const double weapon_evade = react_weapon ? wt->line_evade_scale : 1.0;
 
     /* Assign pincer slot with per-battle mirror + per-epoch crossover chance. */
     const int rank = is_solo ? 0 : flank_slot_rank(actor, anchor, classify);
@@ -531,7 +586,7 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
     const double flip = epoch_chance(actor, profile, 8u, profile->side_flip_chance) ? -1.0 : 1.0;
     double side = ((rank & 1) == 0 ? 1.0 : -1.0) * mirror * flip;
 
-    /* Intent arc scale + intensity preset + ATB/wounded + corridor/melee + epoch variance. */
+    /* Intent arc scale + intensity preset + ATB/wounded + corridor/weapon + epoch variance. */
     const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
     const double intent_scale = intent == PE_AI_INTENT_FLANK_TIGHT ? 0.75
                               : intent == PE_AI_INTENT_FLANK_WIDE  ? 1.20 : 0.90;
@@ -539,7 +594,7 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
     const double role_scale = is_solo ? (profile->solo_flank_scale * epoch_factor(actor, profile, 9u, profile->behavior_variance))
                             : (rank >= 2 ? profile->wide_scale : 1.0);
     const double offset = profile->flank_offset * cfg->flank_scale * scale * corridor_mult *
-                          melee_flank * intent_scale * micro_var * role_scale * atb_mult * wounded_mult;
+                          weapon_flank * intent_scale * micro_var * role_scale * atb_mult * wounded_mult;
 
     /* Perpendicular unit vector to the reference line. */
     const double perp_x = ref_z / ref_dist;
@@ -562,7 +617,7 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
     double dx = offset * side * perp_x;
     double dz = offset * side * perp_z;
 
-    /* Radial standoff pushback for Zone Controllers & wounded Ambushers (scaled for melee). */
+    /* Radial standoff pushback for Zone Controllers & wounded Ambushers (scaled for weapon class). */
     if (distance > 1.0) {
         double push = 0.0;
         if (profile->standoff_dist > 0.0 && distance < profile->standoff_dist)
@@ -570,17 +625,16 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
         if (wounded && profile->wounded_push > 0.0)
             push += profile->wounded_push;
         if (push > 0.0) {
-            push *= melee_standoff * corridor_mult * epoch_factor(actor, profile, 14u, profile->behavior_variance);
+            push *= weapon_standoff * corridor_mult * epoch_factor(actor, profile, 14u, profile->behavior_variance);
             dx += push * scale * (x / distance);
             dz += push * scale * (z / distance);
         }
     }
 
-    /* Composable pack steering forces: anti-clumping + anti-lineup evasion (corridor-scaled). */
+    /* Composable pack steering forces: anti-clumping + anti-lineup evasion (corridor & weapon scaled). */
     if (!is_solo) {
-        const double force_scale = scale * corridor_mult;
-        apply_ally_repulsion(actor, profile, force_scale, &dx, &dz);
-        apply_target_line_evasion(actor, target, profile, force_scale, &dx, &dz);
+        apply_ally_repulsion(actor, profile, scale * corridor_mult * weapon_repel, &dx, &dz);
+        apply_target_line_evasion(actor, target, profile, scale * corridor_mult * weapon_evade, &dx, &dz);
     }
 
     const double next_x = (double)actor->pos_x + dx * 65536.0;

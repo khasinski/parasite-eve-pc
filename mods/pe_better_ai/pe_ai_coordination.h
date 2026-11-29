@@ -41,10 +41,29 @@ typedef struct PeAiIntensityConfig {
     int min_stagger;            /* floor on windup stagger frames */
 } PeAiIntensityConfig;
 
+typedef enum PeAiWeaponClass {
+    PE_AI_WEAPON_HANDGUN = 0,
+    PE_AI_WEAPON_SHOTGUN,
+    PE_AI_WEAPON_SMG,
+    PE_AI_WEAPON_RIFLE,
+    PE_AI_WEAPON_LAUNCHER,
+    PE_AI_WEAPON_MELEE,
+    PE_AI_WEAPON_COUNT
+} PeAiWeaponClass;
+
+typedef struct PeAiWeaponTactics {
+    double flank_scale;      /* lateral flank multiplier against this weapon */
+    double standoff_scale;   /* radial standoff multiplier */
+    double stagger_scale;    /* windup stagger multiplier */
+    double repel_scale;      /* ally anti-clumping multiplier (strong vs Shotgun/Launcher) */
+    double line_evade_scale; /* piercing-ray evasion multiplier (strong vs Rifle) */
+    unsigned react_chance;   /* % chance per epoch to apply weapon counter-tactics */
+} PeAiWeaponTactics;
+
 typedef struct PeAiEnvironment {
-    double corridor_scale;  /* 1.0 open arena, <1.0 narrow corridor */
-    int preferred_side;     /* 0 = neutral, +1 / -1 = open lane when one wall is close */
-    int player_melee;       /* nonzero when Aya has a club/melee weapon equipped */
+    double corridor_scale;       /* 1.0 open arena, <1.0 narrow corridor */
+    int preferred_side;          /* 0 = neutral, +1 / -1 = open lane when one wall is close */
+    PeAiWeaponClass weapon_class;/* Aya's currently equipped weapon class */
 } PeAiEnvironment;
 
 typedef struct PeAiProfile {
@@ -74,9 +93,6 @@ typedef struct PeAiProfile {
     unsigned wounded_retreat_chance;/* % chance per epoch for wounded caution (else desperate) */
     unsigned line_evade_chance;     /* % chance per epoch to evade Aya's target ray */
     unsigned side_flip_chance;      /* % chance per epoch to cross over flank side */
-    double melee_flank_scale;       /* flank multiplier when Aya equips a melee weapon */
-    double melee_standoff_scale;    /* standoff multiplier when Aya equips a melee weapon */
-    double melee_stagger_scale;     /* windup stagger multiplier when Aya equips a melee weapon */
 } PeAiProfile;
 
 /* Adapters interpret native states. Unknown actors return zero. */
@@ -85,9 +101,11 @@ typedef unsigned (*PeAiClassify)(const FieldActor *actor);
 void pe_ai_reset_battle(int room);
 void pe_ai_set_intensity(PeAiIntensity intensity);
 const PeAiIntensityConfig *pe_ai_intensity_config(PeAiIntensity intensity);
+const PeAiWeaponTactics *pe_ai_weapon_tactics(PeAiWeaponClass weapon_class);
 const PeAiProfile *pe_ai_profile(PeAiArchetype archetype);
 int pe_ai_windup_stagger(const FieldActor *actor, const PeAiProfile *profile);
-int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile, int player_melee);
+int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile,
+                             PeAiWeaponClass weapon_class);
 int pe_ai_attack_should_wait(const FieldActor *actor, int player_recovering, PeAiClassify classify);
 int pe_ai_attack_in_range(const FieldActor *actor, const FieldActor *target, unsigned max_distance);
 int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target, PeAiClassify classify,
