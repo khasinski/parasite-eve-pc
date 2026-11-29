@@ -66,11 +66,22 @@ enum {
     PE_AI_WTRAIT_SPREAD_ALL = 4  /* MOD_ATTACK_ALL_ENEMIES_W_RATE_OF_FIRE (0x08) */
 };
 
+typedef struct PeAiSynergy {
+    double flank_scale;      /* lateral arc multiplier when paired with partner */
+    double standoff_scale;   /* standoff multiplier */
+    double stagger_scale;    /* windup stagger multiplier for follow-up timing */
+    int force_blindside;     /* nonzero: commit to Aya's rear/blind-side hemisphere */
+    int opposite_side;       /* nonzero: prefer opposite side of anchor for crossfire */
+    unsigned react_chance;   /* % chance per epoch to engage this synergy */
+} PeAiSynergy;
+
 typedef struct PeAiEnvironment {
     double corridor_scale;       /* 1.0 open arena, <1.0 narrow corridor */
     int preferred_side;          /* 0 = neutral, +1 / -1 = open lane when one wall is close */
     PeAiWeaponClass weapon_class;/* Aya's currently equipped weapon class */
     unsigned weapon_traits;      /* bitmask of PE_AI_WTRAIT_* from equipped gun & mods */
+    PeAiArchetype self_archetype;/* this actor's archetype */
+    unsigned pack_archetypes;    /* bitmask (1u << arch) of other live packmates */
 } PeAiEnvironment;
 
 typedef struct PeAiProfile {
@@ -109,10 +120,11 @@ void pe_ai_reset_battle(int room);
 void pe_ai_set_intensity(PeAiIntensity intensity);
 const PeAiIntensityConfig *pe_ai_intensity_config(PeAiIntensity intensity);
 const PeAiWeaponTactics *pe_ai_weapon_tactics(PeAiWeaponClass weapon_class);
+const PeAiSynergy *pe_ai_synergy(PeAiArchetype self_arch, PeAiArchetype partner_arch);
 const PeAiProfile *pe_ai_profile(PeAiArchetype archetype);
 int pe_ai_windup_stagger(const FieldActor *actor, const PeAiProfile *profile);
 int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile,
-                             PeAiWeaponClass weapon_class);
+                             const PeAiEnvironment *env);
 int pe_ai_attack_should_wait(const FieldActor *actor, int player_recovering, PeAiClassify classify);
 int pe_ai_attack_in_range(const FieldActor *actor, const FieldActor *target, unsigned max_distance);
 int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target, PeAiClassify classify,

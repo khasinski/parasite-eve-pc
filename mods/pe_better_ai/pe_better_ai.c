@@ -215,6 +215,18 @@ static unsigned player_weapon_traits(PeAiWeaponClass weapon_class)
     return traits;
 }
 
+static unsigned pack_archetype_mask(const FieldActor *self)
+{
+    unsigned mask = 0;
+    for (const FieldActor *other = g_FieldActorListHead; other; other = other->next) {
+        if (other == self || other == g_PlayerEntity)
+            continue;
+        if (regular_enemy_slot(other) >= 0)
+            mask |= 1u << (unsigned)enemy_archetype(other);
+    }
+    return mask;
+}
+
 static int better_ai_native_attack_ready(void *context, void *user)
 {
     const PeHookEnemyAttackReady *query = context;
@@ -235,8 +247,10 @@ static int better_ai_native_attack_ready(void *context, void *user)
 
     /* The script retries the same command. Cap its wait so repeated hits
      * or multiple attacking packmates cannot keep this actor stuck. */
-    const int stagger = pe_ai_windup_stagger_env(actor, pe_ai_profile(enemy_archetype(actor)),
-                                                 player_weapon_class());
+    const PeAiArchetype arch = enemy_archetype(actor);
+    const PeAiWeaponClass wc = player_weapon_class();
+    const PeAiEnvironment env = {1.0, 0, wc, player_weapon_traits(wc), arch, pack_archetype_mask(actor)};
+    const int stagger = pe_ai_windup_stagger_env(actor, pe_ai_profile(arch), &env);
     if (wait->actor != actor || wait->record != query->record)
         *wait = (PeAttackWait){actor, query->record, g_BattleFrameCounter + stagger};
     if (g_BattleFrameCounter < wait->until_frame)
@@ -446,7 +460,10 @@ static int limit_waypoint_offset(int original, int proposed, int limit)
 static PeAiEnvironment measure_environment(const FieldActor *actor, const FieldActor *aya)
 {
     const PeAiWeaponClass weapon_class = player_weapon_class();
-    PeAiEnvironment env = {1.0, 0, weapon_class, player_weapon_traits(weapon_class)};
+    PeAiEnvironment env = {
+        1.0, 0, weapon_class, player_weapon_traits(weapon_class),
+        enemy_archetype(actor), pack_archetype_mask(actor)
+    };
     if (!actor->collision_face || !g_CollisionDb || g_CollisionDb->regionCount == 0)
         return env;
     const double dx = ((double)actor->pos_x - aya->pos_x) / 65536.0;

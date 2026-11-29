@@ -182,6 +182,74 @@ static const PeAiWeaponTactics s_weapon_tactics[PE_AI_WEAPON_COUNT] = {
     },
 };
 
+/* Data-driven 4x4 cross-archetype synergy matrix: s_synergy[self][partner].
+ * Zero-initialized entries mean neutral (1.0x). Adding or tuning any mixed-pack
+ * pairing requires editing only one row here. */
+static const PeAiSynergy s_synergy[PE_AI_ARCH_COUNT][PE_AI_ARCH_COUNT] = {
+    /* Hammer & Anvil: Zone Controller widens crossfire & standoff behind a Rusher. */
+    [PE_AI_ARCH_CONTROLLER][PE_AI_ARCH_RUSHER] = {
+        .flank_scale = 1.15,
+        .standoff_scale = 1.15,
+        .stagger_scale = 1.05,
+        .force_blindside = 0,
+        .opposite_side = 1,
+        .react_chance = 80,
+    },
+    /* Pin & Swoop: Skirmisher sweeps wide opposite a Rusher and syncs follow-up swoops. */
+    [PE_AI_ARCH_SKIRMISHER][PE_AI_ARCH_RUSHER] = {
+        .flank_scale = 1.16,
+        .standoff_scale = 1.0,
+        .stagger_scale = 1.15,
+        .force_blindside = 0,
+        .opposite_side = 1,
+        .react_chance = 80,
+    },
+    /* Distract & Backstab: Ambusher commits to Aya's blind side while Rusher draws fire. */
+    [PE_AI_ARCH_AMBUSHER][PE_AI_ARCH_RUSHER] = {
+        .flank_scale = 1.14,
+        .standoff_scale = 1.0,
+        .stagger_scale = 1.05,
+        .force_blindside = 1,
+        .opposite_side = 0,
+        .react_chance = 85,
+    },
+    /* Crossfire Net: Skirmisher orbits wide opposite a Zone Controller. */
+    [PE_AI_ARCH_SKIRMISHER][PE_AI_ARCH_CONTROLLER] = {
+        .flank_scale = 1.12,
+        .standoff_scale = 1.0,
+        .stagger_scale = 1.10,
+        .force_blindside = 0,
+        .opposite_side = 1,
+        .react_chance = 75,
+    },
+    /* Crossfire Net: Controller holds steady mid-range lane while Skirmisher orbits. */
+    [PE_AI_ARCH_CONTROLLER][PE_AI_ARCH_SKIRMISHER] = {
+        .flank_scale = 1.05,
+        .standoff_scale = 1.10,
+        .stagger_scale = 1.0,
+        .force_blindside = 0,
+        .opposite_side = 0,
+        .react_chance = 75,
+    },
+    /* Frontline Anchor: Rusher tightens direct pressure when backed by ranged/flyer allies. */
+    [PE_AI_ARCH_RUSHER][PE_AI_ARCH_CONTROLLER] = {
+        .flank_scale = 0.88,
+        .standoff_scale = 1.0,
+        .stagger_scale = 0.92,
+        .force_blindside = 0,
+        .opposite_side = 0,
+        .react_chance = 75,
+    },
+    [PE_AI_ARCH_RUSHER][PE_AI_ARCH_SKIRMISHER] = {
+        .flank_scale = 0.90,
+        .standoff_scale = 1.0,
+        .stagger_scale = 0.95,
+        .force_blindside = 0,
+        .opposite_side = 0,
+        .react_chance = 75,
+    },
+};
+
 /* Data-driven intensity presets exposed under F1 -> Better AI -> Intensity.
  * Adding a new preset requires only adding an enum value and one row here. */
 static const PeAiIntensityConfig s_intensities[PE_AI_INTENSITY_COUNT] = {
@@ -231,6 +299,37 @@ const PeAiWeaponTactics *pe_ai_weapon_tactics(PeAiWeaponClass weapon_class)
     if ((unsigned)weapon_class >= PE_AI_WEAPON_COUNT)
         return &s_weapon_tactics[PE_AI_WEAPON_HANDGUN];
     return &s_weapon_tactics[weapon_class];
+}
+
+const PeAiSynergy *pe_ai_synergy(PeAiArchetype self_arch, PeAiArchetype partner_arch)
+{
+    static const PeAiSynergy neutral = {1.0, 1.0, 1.0, 0, 0, 0};
+    if ((unsigned)self_arch >= PE_AI_ARCH_COUNT || (unsigned)partner_arch >= PE_AI_ARCH_COUNT)
+        return &neutral;
+    const PeAiSynergy *s = &s_synergy[self_arch][partner_arch];
+    return s->react_chance > 0 ? s : &neutral;
+}
+
+static int epoch_chance(const FieldActor *actor, const PeAiProfile *profile, uint32_t salt, unsigned percent);
+
+/* Pick the highest-priority active cross-archetype synergy for this actor. */
+static const PeAiSynergy *active_pack_synergy(const FieldActor *actor, const PeAiProfile *profile,
+                                              const PeAiEnvironment *env)
+{
+    static const PeAiArchetype priority[] = {
+        PE_AI_ARCH_RUSHER, PE_AI_ARCH_CONTROLLER, PE_AI_ARCH_SKIRMISHER, PE_AI_ARCH_AMBUSHER
+    };
+    if (!env || env->pack_archetypes == 0)
+        return NULL;
+    for (unsigned i = 0; i < sizeof priority / sizeof priority[0]; ++i) {
+        const PeAiArchetype partner = priority[i];
+        if (partner == env->self_archetype || !(env->pack_archetypes & (1u << partner)))
+            continue;
+        const PeAiSynergy *syn = pe_ai_synergy(env->self_archetype, partner);
+        if (syn->react_chance > 0 && epoch_chance(actor, profile, 18u + i, syn->react_chance))
+            return syn;
+    }
+    return NULL;
 }
 
 static uint32_t mix32(uint32_t x)
@@ -351,14 +450,17 @@ static PeAiIntent select_intent(const FieldActor *actor, const PeAiProfile *prof
 }
 
 int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile,
-                             PeAiWeaponClass weapon_class)
+                             const PeAiEnvironment *env)
 {
     if (!profile)
         return 12;
     const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
-    const PeAiWeaponTactics *wt = pe_ai_weapon_tactics(weapon_class);
+    const PeAiWeaponClass wc = env ? env->weapon_class : PE_AI_WEAPON_HANDGUN;
+    const PeAiWeaponTactics *wt = pe_ai_weapon_tactics(wc);
     const double weapon_mult = epoch_chance(actor, profile, 15u, wt->react_chance) ? wt->stagger_scale : 1.0;
-    int stagger = (int)((double)profile->windup_stagger * cfg->stagger_scale * weapon_mult + 0.5);
+    const PeAiSynergy *syn = active_pack_synergy(actor, profile, env);
+    const double syn_mult = syn ? syn->stagger_scale : 1.0;
+    int stagger = (int)((double)profile->windup_stagger * cfg->stagger_scale * weapon_mult * syn_mult + 0.5);
     if (profile->stagger_jitter > 0) {
         const unsigned span = (unsigned)(2 * profile->stagger_jitter + 1);
         const int delta = (int)(actor_epoch_hash(actor, profile, 3u) % span) - profile->stagger_jitter;
@@ -369,7 +471,7 @@ int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile
 
 int pe_ai_windup_stagger(const FieldActor *actor, const PeAiProfile *profile)
 {
-    return pe_ai_windup_stagger_env(actor, profile, PE_AI_WEAPON_HANDGUN);
+    return pe_ai_windup_stagger_env(actor, profile, NULL);
 }
 
 static double planar_dist(const FieldActor *a, const FieldActor *b)
@@ -530,7 +632,7 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
                                const PeAiProfile *profile, const PeAiEnvironment *env, double scale,
                                int *out_x, int *out_z)
 {
-    static const PeAiEnvironment default_env = {1.0, 0, PE_AI_WEAPON_HANDGUN, 0};
+    static const PeAiEnvironment default_env = {1.0, 0, PE_AI_WEAPON_HANDGUN, 0, PE_AI_ARCH_RUSHER, 0};
     if (!env)
         env = &default_env;
     if (!profile || scale <= 0.0)
@@ -592,13 +694,21 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
         weapon_standoff *= 0.90;
     }
 
+    /* Cross-archetype pack synergy (Hammer & Anvil, Pin & Swoop, Distract & Backstab, Crossfire Net). */
+    const PeAiSynergy *syn = is_solo ? NULL : active_pack_synergy(actor, profile, env);
+    const double syn_var = syn ? epoch_factor(actor, profile, 22u, profile->behavior_variance * 0.5) : 1.0;
+    const double syn_flank = syn ? syn->flank_scale * syn_var : 1.0;
+    const double syn_standoff = syn ? syn->standoff_scale * syn_var : 1.0;
+
     /* Assign pincer slot with per-battle mirror + per-epoch crossover chance. */
     const int rank = is_solo ? 0 : flank_slot_rank(actor, anchor, classify);
     const double mirror = (s_battle_seed & 1u) ? -1.0 : 1.0;
     const double flip = epoch_chance(actor, profile, 8u, profile->side_flip_chance) ? -1.0 : 1.0;
     double side = ((rank & 1) == 0 ? 1.0 : -1.0) * mirror * flip;
+    if (syn && syn->opposite_side)
+        side = -mirror;
 
-    /* Intent arc scale + intensity preset + ATB/wounded + corridor/weapon + epoch variance. */
+    /* Intent arc scale + intensity preset + ATB/wounded + corridor/weapon/synergy + epoch variance. */
     const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
     const double intent_scale = intent == PE_AI_INTENT_FLANK_TIGHT ? 0.75
                               : intent == PE_AI_INTENT_FLANK_WIDE  ? 1.20 : 0.90;
@@ -606,14 +716,15 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
     const double role_scale = is_solo ? (profile->solo_flank_scale * epoch_factor(actor, profile, 9u, profile->behavior_variance))
                             : (rank >= 2 ? profile->wide_scale : 1.0);
     const double offset = profile->flank_offset * cfg->flank_scale * scale * corridor_mult *
-                          weapon_flank * intent_scale * micro_var * role_scale * atb_mult * wounded_mult;
+                          weapon_flank * syn_flank * intent_scale * micro_var * role_scale *
+                          atb_mult * wounded_mult;
 
     /* Perpendicular unit vector to the reference line. */
     const double perp_x = ref_z / ref_dist;
     const double perp_z = -ref_x / ref_dist;
 
-    /* Ambushers (and solo skirmishers) bias their flank direction away from Aya's front aim vector. */
-    if (profile->blindside_bias || is_solo) {
+    /* Ambushers (and solo skirmishers, or Distract & Backstab synergy) bias toward Aya's blind side. */
+    if (profile->blindside_bias || is_solo || (syn && syn->force_blindside)) {
         const double yaw = ((double)target->rot_y) * (2.0 * PE_AI_PI / 4096.0);
         const double fwd_x = sin(yaw);
         const double fwd_z = cos(yaw);
@@ -629,7 +740,7 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
     double dx = offset * side * perp_x;
     double dz = offset * side * perp_z;
 
-    /* Radial standoff pushback for Zone Controllers & wounded Ambushers (scaled for weapon class). */
+    /* Radial standoff pushback for Zone Controllers & wounded Ambushers (scaled for weapon & synergy). */
     if (distance > 1.0) {
         double push = 0.0;
         if (profile->standoff_dist > 0.0 && distance < profile->standoff_dist)
@@ -637,7 +748,8 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
         if (wounded && profile->wounded_push > 0.0)
             push += profile->wounded_push;
         if (push > 0.0) {
-            push *= weapon_standoff * corridor_mult * epoch_factor(actor, profile, 14u, profile->behavior_variance);
+            push *= weapon_standoff * syn_standoff * corridor_mult *
+                    epoch_factor(actor, profile, 14u, profile->behavior_variance);
             dx += push * scale * (x / distance);
             dz += push * scale * (z / distance);
         }
