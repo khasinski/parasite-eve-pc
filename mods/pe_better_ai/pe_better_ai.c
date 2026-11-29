@@ -41,9 +41,23 @@ typedef struct PeAttackWait {
 
 static PeAttackWait s_attack_wait[7];
 
-static int plant_adapter_room(int room)
+/* EX Plant scripts share the behavior but omit 96 words before these
+ * decision points. The instruction signatures still gate each redirect. */
+static int plant_script_shift(const FieldActor *actor, int room)
 {
-    return room == 65 || room == 85 || room == 87;
+    int type, shift;
+    switch (room) {
+    case 65: case 85: case 87:
+        type = PLANT_ACTOR_TYPE; shift = 0; break;
+    case 399: case 401: case 402:
+        type = 3; shift = 96; break;
+    case 393: case 396:
+        type = 4; shift = 96; break;
+    case 391: case 394: case 395:
+        type = 6; shift = 96; break;
+    default: return -1;
+    }
+    return actor->type_id == type ? shift : -1;
 }
 
 static int regular_enemy_slot(const FieldActor *actor)
@@ -56,17 +70,26 @@ static int regular_enemy_slot(const FieldActor *actor)
             (const void *)actor->state != &slot->combatant)
             continue;
 
-        int known = 0;
+        int exact = 0;
+        int species = -1;
+        int unambiguous = 1;
         for (unsigned j = 0; j < PE_CREATURE_KEYS; ++j) {
             const PeCreatureKey *key = &g_pe_creature_keys[j];
             if (key->map != room || key->actor != entity->modelIndex)
                 continue;
             if (g_pe_creatures[key->creature].boss)
                 return -1;
+            if (species < 0)
+                species = key->creature;
+            else if (species != key->creature)
+                unambiguous = 0;
             if (key->id == (u16)slot->combatant.field04.fieldId04)
-                known = 1;
+                exact = 1;
         }
-        return known ? (int)i : -1;
+        /* Progression or other rules can change a native enemy's rank. A
+         * unique room/model association still identifies the original actor. */
+        const int native_model = actor->type_id == entity->modelIndex;
+        return exact || (native_model && species >= 0 && unambiguous) ? (int)i : -1;
     }
     return -1;
 }
@@ -98,7 +121,7 @@ static int better_ai_native_attack_ready(void *context, void *user)
     const FieldActor *actor = query->actor;
     (void)user;
     if (!s_enabled || !g_PlayerEntity || g_BattleModeState != 0 ||
-        (plant_adapter_room(pe_room_number()) && actor->type_id == PLANT_ACTOR_TYPE))
+        plant_script_shift(actor, pe_room_number()) >= 0)
         return 0;
 
     const int index = regular_enemy_slot(actor);
@@ -170,22 +193,22 @@ static int better_ai_draw_windup(void *context, void *user)
     return 0;
 }
 
-static int m085_layout_matches(const FieldActor *actor, const unsigned char *next)
+static int plant_decision_matches(const FieldActor *actor, const unsigned char *next, int shift)
 {
-    /* Original M085 opcodes at the fallback and attack-decision branches. */
+    /* Original Plant opcodes at the fallback and attack-decision branches. */
     static const u32 approach[] = {0x2002, 0, 1, 0x826029};
-    static const u32 decision[] = {0x2000, 0, M085_APPROACH_WORD, 0x2400a, 0, 23, 0};
+    const u32 decision[] = {0x2000, 0, M085_APPROACH_WORD - (u32)shift, 0x2400a, 0, 23, 0};
     const unsigned char *base = actor->script_base;
 
     return base &&
-        (uintptr_t)next == (uintptr_t)base + 2 * M085_AFTER_ASSIGN_WORD &&
-        memcmp(base + 2 * M085_APPROACH_WORD, approach, sizeof approach) == 0 &&
-        memcmp(base + 2 * M085_ATTACK_DECISION_WORD - 12, decision, sizeof decision) == 0;
+        (uintptr_t)next == (uintptr_t)base + 2 * (M085_AFTER_ASSIGN_WORD - shift) &&
+        memcmp(base + 2 * (M085_APPROACH_WORD - shift), approach, sizeof approach) == 0 &&
+        memcmp(base + 2 * (M085_ATTACK_DECISION_WORD - shift) - 12, decision, sizeof decision) == 0;
 }
 
 static unsigned classify_plant(const FieldActor *actor)
 {
-    if (actor->type_id != PLANT_ACTOR_TYPE)
+    if (plant_script_shift(actor, pe_room_number()) < 0)
         return 0;
     if (actor->mode >= 6 && actor->mode <= 9)
         return PE_AI_ATTACKING | PE_AI_COVERS_STRIKE;
@@ -201,29 +224,34 @@ static int better_ai_plant_decision(void *context, void *user)
     (void)user;
 
     /* Native battle poses 0–3 are Aya's hit reactions. */
-    if (!s_enabled || query->branch_word >= 0 || actor->type_id != PLANT_ACTOR_TYPE ||
-        !g_PlayerEntity || !plant_adapter_room(pe_room_number()) ||
-        !m085_layout_matches(actor, query->next_instruction) ||
+    if (!s_enabled || query->branch_word >= 0 || !g_PlayerEntity)
+        return 0;
+    const int shift = plant_script_shift(actor, pe_room_number());
+    if (shift < 0 || !plant_decision_matches(actor, query->next_instruction, shift) ||
+        regular_enemy_slot(actor) < 0 ||
         !pe_ai_attack_should_wait(actor, g_PlayerEntity->mode < 4, classify_plant))
         return 0;
 
-    query->branch_word = M085_APPROACH_WORD;
+    query->branch_word = M085_APPROACH_WORD - shift;
     return 1;
 }
 
 static int better_ai_plant_waypoint(void *context, void *user)
 {
-    static const u32 instruction[] = {0x2012a0e2, 0, 27, 28, 7, 5392, 29};
     PeHookBattleScriptWaypoint *query = context;
     const FieldActor *actor = query->actor;
     const FieldActor *aya = g_PlayerEntity;
     (void)user;
 
-    if (!s_enabled || !aya || aya->mode < 4 || g_BattleModeState != 0 ||
-        actor->type_id != PLANT_ACTOR_TYPE || !plant_adapter_room(pe_room_number()) ||
-        !actor->script_base ||
-        (uintptr_t)query->next_instruction != (uintptr_t)actor->script_base + 2 * M085_AFTER_WAYPOINT_WORD ||
-        memcmp(actor->script_base + 2 * M085_WAYPOINT_WORD, instruction, sizeof instruction) != 0)
+    if (!s_enabled || !aya || aya->mode < 4 || g_BattleModeState != 0 || !actor->script_base)
+        return 0;
+    const int shift = plant_script_shift(actor, pe_room_number());
+    if (shift < 0 || (uintptr_t)query->next_instruction !=
+        (uintptr_t)actor->script_base + 2 * (M085_AFTER_WAYPOINT_WORD - shift))
+        return 0;
+    const u32 instruction[] = {0x2012a0e2, 0, 27, 28, 7, 5392 - (u32)shift, 29};
+    if (memcmp(actor->script_base + 2 * (M085_WAYPOINT_WORD - shift), instruction, sizeof instruction) != 0 ||
+        regular_enemy_slot(actor) < 0)
         return 0;
 
     return pe_ai_spread_waypoint(actor, aya, classify_plant, &query->x, &query->z);
@@ -238,12 +266,16 @@ static const PeNativeWaypoint *native_waypoint(const FieldActor *actor)
 {
     static const PeNativeWaypoint bear = {4168, {0x2012a0e2, 0, 26, 27, 7, 5148, 28}};
     static const PeNativeWaypoint ratman = {4152, {0x2012a0e2, 0, 25, 26, 7, 4990, 27}};
+    static const PeNativeWaypoint ex_bear = {4044, {0x2012a0e2, 0, 26, 27, 7, 5024, 28}};
+    static const PeNativeWaypoint ex_ratman = {4056, {0x2012a0e2, 0, 25, 26, 7, 4894, 27}};
     const unsigned model = ((const BattleEntity *)actor)->modelIndex;
     switch (pe_room_number()) {
     case 75: case 80: case 82: return model == 5 ? &bear : NULL;
     case 141: case 153: case 328: return model == 6 ? &ratman : NULL;
     case 146: return model == 7 ? &ratman : NULL;
     case 154: return model == 9 ? &ratman : NULL;
+    case 419: case 420: return model == 5 ? &ex_bear : NULL;
+    case 412: case 414: case 415: return model == 4 ? &ex_ratman : NULL;
     default: return NULL;
     }
 }
@@ -294,10 +326,10 @@ static int better_ai_close_range(void *context, void *user)
 
     const int room = pe_room_number();
     unsigned check_word, fallback, range;
-    if (query->branch_word == M085_ATTACK_DECISION_WORD &&
-        actor->type_id == PLANT_ACTOR_TYPE && plant_adapter_room(room)) {
-        check_word = M085_RANGE_BRANCH_WORD;
-        fallback = M085_RANGE_FALLBACK_WORD;
+    const int shift = plant_script_shift(actor, room);
+    if (shift >= 0 && query->branch_word == M085_ATTACK_DECISION_WORD - shift) {
+        check_word = M085_RANGE_BRANCH_WORD - (unsigned)shift;
+        fallback = M085_RANGE_FALLBACK_WORD - (unsigned)shift;
         range = M085_CLOSE_ATTACK_RANGE;
     } else if (query->branch_word == 3328 && is_blackbird_range_room(room)) {
         check_word = 2852;
