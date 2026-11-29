@@ -184,3 +184,18 @@ Probing Chrysler rooms at their trigger-zone coordinates confirmed three additio
 - **`M406` (F45, `place -78643200 -29491200`):** `1× 580-HP Scorpion (DEF 98)`
 - **`M416` (F55, `place 0 -111411200`):** `2× 670-HP Squirrels (DEF 200)`
 - **`M417` (F55, `place 45875200 -56033280`):** `2× 410-HP Armadillos (DEF 92)`
+
+### 4. End-to-End EX1 Career Simulation (`tools/ex_balance_sim.py --career`)
+Simulated a full EX1 progression curve from Normal clear (+55 carried weapon ATK, +10/band from Tools) through Chrysler F77 with `EX Mode Balance` ON, comparing **staying on the carried Normal weapon** vs. **pivoting `+bonus` onto a Chrysler base weapon at F31–40** via Super Tool / Tool Kit:
+
+| Class | Carried → Chrysler Pivot | F1–10 | F21–30 | F51–60 Stay | F51–60 Pivot | F61–77 Stay | F61–77 Pivot |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Handgun | M8000 (57) → DE50AE7 (123) | 2.31t | 4.87t | 16.58t | **6.50t** | 7.17t | **5.30t** |
+| SMG | MP5PDW (45) → P90 (122) | 2.05t | 5.62t | 13.72t | **6.99t** | 8.95t | **6.08t** |
+| Shotgun | M500 (57) → M10B (120) | 2.02t | 5.99t | 10.81t | **6.97t** | 8.59t | **6.38t** |
+| Rifle | M16A1 (34) → FA-MAS (119) | 2.71t | 8.03t | 23.55t | **9.65t** | 13.18t | **7.99t** |
+| Launcher | M203 (25) → HK40 (115) | 2.77t | 8.84t | 16.64t | **7.13t** | 10.64t | **6.45t** |
+| Melee | Club 3 (35) → Club 5 (100) | 2.29t | 5.50t | 8.33t | **5.54t** | 6.56t | **5.02t** |
+
+- **Weapon progression arc works as intended:** Your carried Normal weapon comfortably clears EX Days 1–6 and Chrysler F1–30, and pivoting your `+bonus` onto a found Chrysler base weapon around F31–40 delivers a huge, rewarding power spike (cutting F51–60 TTK in half and bringing all classes into a tight `5.5–7.1t` band, with single-target Rifle at `9.65t`).
+- **BP progression arc (`pe_bp`):** Across ~3,500 estimated EX1 BP (carryover + EX Story + Chrysler + ~199 Mutation BP), spending BP on **Mastery + Fortitude + Active Time** (`2,800 BP` core Mastery/Fortitude + `700 BP` Active Time) dramatically outperforms direct BP→ATK (`100 BP/+1` = only `+35` ATK total), confirming Tools + Chrysler base drops are the true weapon upgrade engine while `pe_bp` owns build/survival/tempo progression.

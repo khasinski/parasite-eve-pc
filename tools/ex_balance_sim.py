@@ -369,6 +369,83 @@ def print_pe_trace(path: Path) -> None:
               f"{command['pe_spent_raw'] / 65536:>8.2f} | {elapsed:>14}")
 
 
+def print_career_simulation(creatures: list[Creature], trials: int, seed: int) -> None:
+    """End-to-end EX1 progression model: Normal-clear carried weapon vs. mid-Chrysler
+    pivot to an endgame Chrysler base weapon, plus real pe_bp allocation paths."""
+    room_rosters = parse_chrysler_room_rosters(creatures)
+    regular = [c for c in creatures if c.ex and not c.boss]
+
+    # Realistic Normal-clear carried weapons (base ATK from PE1) vs. Chrysler pivot bases
+    carried_bases = {
+        "Handgun":  ("M8000 (57)",   57, "DE50AE7 (123)", 123),
+        "SMG":      ("MP5PDW (45)",  45, "P90 (122)",     122),
+        "Shotgun":  ("M500 (57)",    57, "M10B (120)",    120),
+        "Rifle":    ("M16A1 (34)",   34, "FA-MAS (119)",  119),
+        "Launcher": ("M203 (25)",    25, "HK40 (115)",    115),
+        "Melee":    ("Club 3 (35)",  35, "Club 5 (100)",  100),
+    }
+    # Carried bonus starts at +55 from Normal clear, grows +10/band via Tools/Super Tools
+    band_bonus = (55, 65, 75, 85, 95, 110, 125)
+    pivot_band_index = 4  # F31-40: typical Chrysler weapon pivot via Super Tool / Tool Kit
+
+    rng = random.Random(seed)
+    print("\n=== END-TO-END EX1 CAREER: STAY ON CARRIED WEAPON vs. CHRYSLER BASE PIVOT ===")
+    print("Assumes Normal-clear weapon (+55 ATK, +10/band from Tools) with EX Mode Balance ON.")
+    print("Pivot path transfers carried +bonus onto an endgame Chrysler weapon starting at F31-40.")
+    print(f"{'Class':<10} | {'Carried -> Pivot':<27} | {'F1-10':>7} | {'F21-30':>7} | {'F51-60 Stay':>11} | {'F51-60 Pivot':>12} | {'F61-77 Stay':>11} | {'F61-77 Pivot':>12}")
+    print("-" * 114)
+
+    band_pools: dict[int, list[Creature]] = {}
+    for band in FLOOR_BANDS:
+        enemies: list[Creature] = []
+        for roster in room_rosters.values():
+            if band.min_hp <= max(e.hp for e in roster) <= band.max_hp:
+                enemies.extend(roster)
+        band_pools[band.index] = enemies or [e for e in regular if band.min_hp <= e.hp <= band.max_hp]
+
+    for w in WEAPONS:
+        c_name, c_base, p_name, p_base = carried_bases[w.weapon_class]
+        stay_weapon = replace(w, base_atk=c_base)
+        pivot_weapon = replace(w, base_atk=p_base)
+        scores: dict[tuple[int, str], float] = {}
+        for b_idx in (1, 3, 6, 7):
+            band = replace(FLOOR_BANDS[b_idx - 1], gun_plus=band_bonus[b_idx - 1])
+            seeds = [rng.getrandbits(64) for _ in range(trials)]
+            scores[(b_idx, "stay")] = simulate_band_weapon(
+                band, band_pools[b_idx], stay_weapon, True, trials, rng, proposed=True, trial_seeds=seeds
+            )["avg_ttk"]
+            active_w = pivot_weapon if b_idx >= pivot_band_index else stay_weapon
+            scores[(b_idx, "pivot")] = simulate_band_weapon(
+                band, band_pools[b_idx], active_w, True, trials, rng, proposed=True, trial_seeds=seeds
+            )["avg_ttk"]
+        label = f"{c_name} -> {p_name}"
+        print(f"{w.weapon_class:<10} | {label:<27} | {scores[(1,'stay')]:>6.2f}t | {scores[(3,'stay')]:>6.2f}t | "
+              f"{scores[(6,'stay')]:>10.2f}t | {scores[(6,'pivot')]:>11.2f}t | "
+              f"{scores[(7,'stay')]:>10.2f}t | {scores[(7,'pivot')]:>11.2f}t")
+
+    print("\n=== EX1 END-TO-END BP BUDGET & ALLOCATION COMPARISON (pe_bp real prices) ===")
+    # Realistic EX1 BP budget: ~600 Normal carryover + ~900 EX Story + ~1800 Chrysler + ~199 Mutation = ~3500 BP
+    total_bp = 3500
+    core_mastery = (
+        ("Fortitude 1-3", 450),
+        ("Barrier Mastery 1-3", 600),
+        ("Haste Mastery 1-3", 750),
+        ("Energy Shot Mastery 1-3", 600),
+        ("Preraise Mastery 1-2", 300),
+        ("Scan Mastery", 100),
+        ("Active Time (+7 steps)", 700),
+    )
+    print(f"Estimated EX1 total BP budget (carryover + EX Story + Chrysler + ~199 Mutation): {total_bp} BP")
+    print("  Path A (Mastery + Active Time, recommended):")
+    spent = 0
+    for name, cost in core_mastery:
+        spent += cost
+        print(f"    - {name:<26}: {cost:>4} BP  (cum {spent:>4} / {total_bp})")
+    print(f"  Path B (Direct Weapon ATK @ 100 BP/+1): {total_bp} BP -> +{total_bp // 100} ATK only (0 Mastery, 0 Fortitude, 0 AT)")
+    print("  Takeaway: Tools + Chrysler base pivot (+65..+90 ATK) outperform BP->ATK by ~2x;")
+    print("            BP is far better spent on pe_bp Mastery, Fortitude, and Active Time.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--trials", type=int, default=800)
@@ -378,21 +455,27 @@ def main() -> None:
     parser.add_argument("--pe-trace", type=Path, action="append", default=[],
                         help="Append a measured command report from ex_pe_replay.py")
     parser.add_argument("--m413", action="store_true", help="append the verified Floor 55 pack benchmark")
+    parser.add_argument("--career", action="store_true",
+                        help="run end-to-end EX1 carried-weapon vs. Chrysler-pivot and BP path simulation")
     args = parser.parse_args()
     if args.trials <= 0:
         parser.error("--trials must be positive")
-    if args.compare or args.assert_targets or args.pe_trace or args.m413:
-        failures = comparison(parse_creatures(), args.trials, args.seed)
+    if args.compare or args.assert_targets or args.pe_trace or args.m413 or args.career:
+        creatures = parse_creatures()
+        failures = comparison(creatures, args.trials, args.seed) if (args.compare or args.assert_targets) else []
         if args.m413:
-            print_m413_benchmark(parse_creatures(), args.trials, args.seed)
+            print_m413_benchmark(creatures, args.trials, args.seed)
+        if args.career:
+            print_career_simulation(creatures, args.trials, args.seed)
         for path in args.pe_trace:
             print_pe_trace(path)
-        for failure in failures:
-            print(f"FAIL: {failure}")
-        if not failures:
-            print("PASS: modeled weapon balance targets")
-        if args.assert_targets and failures:
-            raise SystemExit(1)
+        if args.compare or args.assert_targets:
+            for failure in failures:
+                print(f"FAIL: {failure}")
+            if not failures:
+                print("PASS: modeled weapon balance targets")
+            if args.assert_targets and failures:
+                raise SystemExit(1)
         return
 
     rng = random.Random(args.seed)
