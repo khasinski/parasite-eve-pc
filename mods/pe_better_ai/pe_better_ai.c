@@ -63,7 +63,7 @@ static int plant_script_shift(const FieldActor *actor, int room)
     return actor->type_id == type ? shift : -1;
 }
 
-static int regular_enemy_slot(const FieldActor *actor)
+static int regular_enemy_info(const FieldActor *actor, int *out_species)
 {
     const BattleEntity *entity = (const BattleEntity *)actor;
     const int room = pe_room_number();
@@ -74,6 +74,7 @@ static int regular_enemy_slot(const FieldActor *actor)
             continue;
 
         int exact = 0;
+        int exact_species = -1;
         int species = -1;
         int unambiguous = 1;
         for (unsigned j = 0; j < PE_CREATURE_KEYS; ++j) {
@@ -86,15 +87,62 @@ static int regular_enemy_slot(const FieldActor *actor)
                 species = key->creature;
             else if (species != key->creature)
                 unambiguous = 0;
-            if (key->id == (u16)slot->combatant.field04.fieldId04)
+            if (key->id == (u16)slot->combatant.field04.fieldId04) {
                 exact = 1;
+                exact_species = key->creature;
+            }
         }
         /* Progression or other rules can change a native enemy's rank. A
          * unique room/model association still identifies the original actor. */
         const int native_model = actor->type_id == entity->modelIndex;
-        return exact || (native_model && species >= 0 && unambiguous) ? (int)i : -1;
+        if (exact || (native_model && species >= 0 && unambiguous)) {
+            if (out_species)
+                *out_species = exact_species >= 0 ? exact_species : species;
+            return (int)i;
+        }
+        return -1;
     }
     return -1;
+}
+
+static int regular_enemy_slot(const FieldActor *actor)
+{
+    return regular_enemy_info(actor, NULL);
+}
+
+/* Data-driven species -> tactical archetype table (Phase 2B). */
+static PeAiArchetype enemy_archetype(const FieldActor *actor)
+{
+    static const struct {
+        const char *name;
+        PeAiArchetype archetype;
+    } table[] = {
+        {"Plant", PE_AI_ARCH_CONTROLLER},
+        {"Spider", PE_AI_ARCH_CONTROLLER},
+        {"Gold Spider", PE_AI_ARCH_CONTROLLER},
+        {"Slime", PE_AI_ARCH_CONTROLLER},
+        {"Scorpion", PE_AI_ARCH_CONTROLLER},
+        {"Lizard", PE_AI_ARCH_CONTROLLER},
+        {"Frog", PE_AI_ARCH_CONTROLLER},
+        {"Blackbird", PE_AI_ARCH_SKIRMISHER},
+        {"Bird", PE_AI_ARCH_SKIRMISHER},
+        {"Bat", PE_AI_ARCH_SKIRMISHER},
+        {"Parrot", PE_AI_ARCH_SKIRMISHER},
+        {"Fly", PE_AI_ARCH_SKIRMISHER},
+        {"Snake", PE_AI_ARCH_AMBUSHER},
+        {"Red Snake", PE_AI_ARCH_AMBUSHER},
+        {"Green Snake", PE_AI_ARCH_AMBUSHER},
+        {"Mole", PE_AI_ARCH_AMBUSHER},
+    };
+    int species = -1;
+    if (regular_enemy_info(actor, &species) < 0 || species < 0 || (unsigned)species >= PE_CREATURES)
+        return PE_AI_ARCH_RUSHER;
+    const char *name = g_pe_creatures[species].name;
+    for (unsigned i = 0; i < sizeof table / sizeof table[0]; ++i) {
+        if (strcmp(name, table[i].name) == 0)
+            return table[i].archetype;
+    }
+    return PE_AI_ARCH_RUSHER;
 }
 
 static unsigned classify_native_attack(const FieldActor *actor)
@@ -105,8 +153,11 @@ static unsigned classify_native_attack(const FieldActor *actor)
     if (index < 0)
         return 0;
     const EnemyActionEffect *attack = g_BattleEnemySlots[index].combatant.effect;
-    return attack && (actor->mode == attack->enterMode || actor->mode == attack->exitMode)
-        ? PE_AI_ATTACKING | PE_AI_COVERS_STRIKE : 0;
+    if (!attack)
+        return 0;
+    if (actor->mode == attack->enterMode)
+        return PE_AI_ATTACKING | PE_AI_COVERS_STRIKE | PE_AI_WINDUP;
+    return actor->mode == attack->exitMode ? (PE_AI_ATTACKING | PE_AI_COVERS_STRIKE) : 0;
 }
 
 static int better_ai_reset_attack_wait(void *context, void *user)
@@ -138,8 +189,9 @@ static int better_ai_native_attack_ready(void *context, void *user)
 
     /* The script retries the same command. Cap its wait so repeated hits
      * or multiple attacking packmates cannot keep this actor stuck. */
+    const int stagger = pe_ai_profile(enemy_archetype(actor))->windup_stagger;
     if (wait->actor != actor || wait->record != query->record)
-        *wait = (PeAttackWait){actor, query->record, g_BattleFrameCounter + 12};
+        *wait = (PeAttackWait){actor, query->record, g_BattleFrameCounter + stagger};
     if (g_BattleFrameCounter < wait->until_frame)
         return 1;
     *wait = (PeAttackWait){0};
@@ -214,9 +266,9 @@ static unsigned classify_plant(const FieldActor *actor)
     if (plant_script_shift(actor, pe_room_number()) < 0)
         return 0;
     if (actor->mode >= 6 && actor->mode <= 9)
-        return PE_AI_ATTACKING | PE_AI_COVERS_STRIKE;
+        return PE_AI_ATTACKING | PE_AI_COVERS_STRIKE | ((actor->mode == 6 || actor->mode == 8) ? PE_AI_WINDUP : 0);
     if (actor->mode == 10 || actor->mode == 11)
-        return PE_AI_ATTACKING;
+        return PE_AI_ATTACKING | (actor->mode == 10 ? PE_AI_WINDUP : 0);
     return actor->mode == 2 ? PE_AI_APPROACHING : 0;
 }
 
@@ -331,6 +383,43 @@ static int waypoint_is_safe(const FieldActor *actor, int target_x, int target_z)
            point_in_camera_view(actor, target_x, target_z);
 }
 
+/* Keep a burrow emergence close to the point the native script sampled. */
+static int limit_waypoint_offset(int original, int proposed, int limit)
+{
+    const int64_t delta = (int64_t)proposed - original;
+    if (delta > limit)
+        return original + limit;
+    if (delta < -limit)
+        return original - limit;
+    return proposed;
+}
+
+/* Unified Phase 2 proposal + progressive 1.0 -> 0.5 safety fallback so narrow
+ * corridors still flank cleanly without clipping walls or camera edges. */
+static int propose_safe_waypoint(const FieldActor *actor, const FieldActor *aya, PeAiClassify classify,
+                                 int original_x, int original_z, int max_offset, int *out_x, int *out_z)
+{
+    static const double scales[] = {1.0, 0.5};
+    const PeAiProfile *profile = pe_ai_profile(enemy_archetype(actor));
+    for (unsigned i = 0; i < sizeof scales / sizeof scales[0]; ++i) {
+        int proposed_x = original_x;
+        int proposed_z = original_z;
+        if (!pe_ai_propose_waypoint(actor, aya, classify, profile, scales[i], &proposed_x, &proposed_z))
+            continue;
+        if (max_offset) {
+            const int limit = max_offset * 65536;
+            proposed_x = limit_waypoint_offset(original_x, proposed_x, limit);
+            proposed_z = limit_waypoint_offset(original_z, proposed_z, limit);
+        }
+        if (waypoint_is_safe(actor, proposed_x, proposed_z)) {
+            *out_x = proposed_x;
+            *out_z = proposed_z;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int better_ai_plant_waypoint(void *context, void *user)
 {
     PeHookBattleScriptWaypoint *query = context;
@@ -349,14 +438,7 @@ static int better_ai_plant_waypoint(void *context, void *user)
         regular_enemy_slot(actor) < 0)
         return 0;
 
-    int proposed_x = query->x;
-    int proposed_z = query->z;
-    if (!pe_ai_spread_waypoint(actor, aya, classify_plant, &proposed_x, &proposed_z) ||
-        !waypoint_is_safe(actor, proposed_x, proposed_z))
-        return 0;
-    query->x = proposed_x;
-    query->z = proposed_z;
-    return 1;
+    return propose_safe_waypoint(actor, aya, classify_plant, query->x, query->z, 0, &query->x, &query->z);
 }
 
 typedef struct PeNativeWaypoint {
@@ -422,17 +504,6 @@ static unsigned classify_native_waypoint(const FieldActor *actor)
     return classify_native_attack(actor);
 }
 
-/* Keep a burrow emergence close to the point the native script sampled. */
-static int limit_waypoint_offset(int original, int proposed, int limit)
-{
-    const int64_t delta = (int64_t)proposed - original;
-    if (delta > limit)
-        return original + limit;
-    if (delta < -limit)
-        return original - limit;
-    return proposed;
-}
-
 static int better_ai_native_waypoint(void *context, void *user)
 {
     PeHookBattleScriptWaypoint *query = context;
@@ -448,22 +519,8 @@ static int better_ai_native_waypoint(void *context, void *user)
         memcmp(actor->script_base + 2 * waypoint->word, waypoint->instruction, waypoint->instruction_words * sizeof(u32)) != 0)
         return 0;
     query->require_original_inside = waypoint->require_original_inside;
-    const int original_x = query->x;
-    const int original_z = query->z;
-    int proposed_x = original_x;
-    int proposed_z = original_z;
-    if (!pe_ai_spread_waypoint(actor, aya, classify_native_waypoint, &proposed_x, &proposed_z))
-        return 0;
-    if (waypoint->max_offset) {
-        const int limit = waypoint->max_offset * 65536;
-        proposed_x = limit_waypoint_offset(original_x, proposed_x, limit);
-        proposed_z = limit_waypoint_offset(original_z, proposed_z, limit);
-    }
-    if (!waypoint_is_safe(actor, proposed_x, proposed_z))
-        return 0;
-    query->x = proposed_x;
-    query->z = proposed_z;
-    return 1;
+    return propose_safe_waypoint(actor, aya, classify_native_waypoint,
+                                 query->x, query->z, waypoint->max_offset, &query->x, &query->z);
 }
 
 static int better_ai_snake_steering(void *context, void *user)
@@ -482,7 +539,8 @@ static int better_ai_snake_steering(void *context, void *user)
         return 0;
 
     int lateral_x, lateral_z;
-    if (!pe_ai_spread_waypoint(actor, aya, classify_native_waypoint, &lateral_x, &lateral_z))
+    const PeAiProfile *profile = pe_ai_profile(enemy_archetype(actor));
+    if (!pe_ai_propose_waypoint(actor, aya, classify_native_waypoint, profile, 1.0, &lateral_x, &lateral_z))
         return 0;
 
     /* Keep a forward component and leave acceleration, speed, and facing

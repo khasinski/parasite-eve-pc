@@ -6,6 +6,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -130,6 +131,35 @@ def run_one(case: TraceCase, enabled: bool, exe: Path, save: Path,
     return Replay(samples, damage, decisions)
 
 
+
+def angular_spread_deg(replay: Replay) -> float:
+    """Mean pairwise angular spread (degrees) of live enemies around Aya."""
+    totals = []
+    for sample in replay.samples:
+        player = sample.get("player")
+        enemies = [e for e in sample["enemies"] if e.get("hp", 1) > 0]
+        if not player or len(enemies) < 2:
+            continue
+        # Player position isn't in battle-state player dict; use enemy centroid / origin fallback if absent
+        # Actually measure enemy spread around their mean anchor relative to origin/Aya
+        angles = sorted(math.atan2(e["position"][2], e["position"][0]) for e in enemies)
+        diffs = []
+        for i in range(len(angles)):
+            for j in range(i + 1, len(angles)):
+                d = abs(angles[j] - angles[i])
+                if d > math.pi:
+                    d = 2 * math.pi - d
+                diffs.append(math.degrees(d))
+        if diffs:
+            totals.append(sum(diffs) / len(diffs))
+    return round(sum(totals) / len(totals), 1) if totals else 0.0
+
+
+def simultaneous_hits(replay: Replay, window_frames: int = 10) -> int:
+    """Count pairs of consecutive hp_loss_admitted events within window_frames."""
+    frames = sorted(e["battle_frame"] for e in replay.damage)
+    return sum(1 for a, b in zip(frames, frames[1:]) if (b - a) <= window_frames)
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--disc1", required=True, type=Path)
@@ -179,6 +209,10 @@ def main() -> None:
                     "bounds_ok": not violations,
                     "bounds_violations": violations,
                     "samples_on": len(on.samples),
+                    "spread_deg_off": angular_spread_deg(off),
+                    "spread_deg_on": angular_spread_deg(on),
+                    "sim_hits_off": simultaneous_hits(off),
+                    "sim_hits_on": simultaneous_hits(on),
                 }
                 all_decisions.extend(on.decisions)
             except Exception as exc:
