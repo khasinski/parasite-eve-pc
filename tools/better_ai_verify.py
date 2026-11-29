@@ -30,6 +30,7 @@ class Encounter:
     room: int
     expected_count: tuple[int, ...]
     observed_type: int | None = None
+    kite: bool = False
 
 
 @dataclass
@@ -53,11 +54,14 @@ ENCOUNTERS = (
 )
 
 TEMPLATE_ENCOUNTERS = (
-    Encounter("red-snakes-m066", 1, 6, 66, (2,)),
-    Encounter("blackbird-split-m067", 1, 8, 67, (3,)),
-    Encounter("snakes-split-m078", 1, 11, 78, (2,)),
-    Encounter("monkeys-m083", 1, 14, 83, (2,)),
-    Encounter("flies-m140", 3, 2, 140, (3,)),
+    Encounter("red-snakes-m066", 1, 6, 66, (2,), kite=True),
+    Encounter("blackbird-split-m067", 1, 8, 67, (3,), kite=True),
+    Encounter("snakes-split-m078", 1, 11, 78, (2,), kite=True),
+    Encounter("bear-blackbird-m080", 1, 12, 80, (2, 3), kite=True),
+    Encounter("monkeys-m083", 1, 14, 83, (2,), kite=True),
+    Encounter("spiders-m113", 2, 5, 113, (4, 5), kite=True),
+    Encounter("flies-m140", 3, 2, 140, (3,), kite=True),
+    Encounter("ratman-fly-m146", 3, 5, 146, (2,), kite=True),
 )
 
 
@@ -86,12 +90,16 @@ def replay(case: Encounter, enabled: bool, exe: Path, save: Path,
         actors = places.actors(session)
 
         samples = []
-        for _ in range(48):
+        dirs = ("right", "down", "left", "up")
+        for step in range(48):
             sample = session.ask_json("battle-state")
             if not sample["active"]:
                 break
             samples.append(sample)
-            session.advance(12)
+            if case.kite:
+                session.press(dirs[(step // 4) % 4], hold=10, after=2)
+            else:
+                session.advance(12)
         if len(samples) < 2 or samples[-1]["frame"] <= samples[0]["frame"]:
             raise RuntimeError(f"{label} did not advance in combat")
         session.command("trace off")
@@ -153,7 +161,7 @@ def compare(case: Encounter, off: Replay, on: Replay) -> dict:
     if bounds_violations:
         return {"encounter": case.name, "check": "wall/floor and camera bounds",
                 "passed": False, "violations": bounds_violations}
-    if case.room in (30, 59, 66, 67, 78, 83, 104, 107, 110, 140):
+    if case.room in (30, 59, 66, 67, 78, 80, 83, 104, 107, 110, 113, 140, 146):
         return {"encounter": case.name, "check": "both runs reached and advanced in combat (bounds ok)",
                 "passed": True, "decisions": len(on.decisions),
                 "note": "Range and waypoint triggers require separate evidence."}

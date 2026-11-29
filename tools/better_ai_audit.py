@@ -284,6 +284,22 @@ def approved_waypoint(script: list[Instr], name: str, ex: bool) -> dict | None:
             (184, (27, 28, 7), (1, 1, 1)),
             (68, (27, 28, 0), (1, 1, 0)),
         ]
+    elif name == "Bear":
+        shift = 124 if ex else 0
+        start = 4168 - shift
+        expected = [
+            (226, (26, 27, 7, 5148 - shift, 28), (1, 1, 0, 0, 1)),
+            (9, (11, 0, 28, 0), (0, 3, 1, 0)),
+            (5, (0, start + 48), (3, 0)),
+        ]
+    elif name == "Ratman":
+        shift = 96 if ex else 0
+        start = 4152 - shift
+        expected = [
+            (226, (25, 26, 7, 4990 - shift, 27), (1, 1, 0, 0, 1)),
+            (9, (11, 0, 27, 0), (0, 3, 1, 0)),
+            (5, (0, start + 48), (3, 0)),
+        ]
     else:
         return None
     profile = match_waypoint(script, start, expected)
@@ -601,15 +617,34 @@ def approved_waypoints(script: list[Instr], name: str, ex: bool) -> list[dict]:
             (0, (3794,), (0,)),
         ]
         add_polygon_routes(profiles, script, start, operands, steering)
-        alternate = match_waypoint(script, 4176, [
+        sec_tail = [
             (226, (3, 5, 7, 5472, 25), (1, 1, 0, 0, 1)),
             (0, (4214,), (0,)), (0, (4214,), (0,)),
             (0, (3802,), (0,)), (0, (4214,), (0,)), (0, (4234,), (0,)),
             (226, operands, (1, 1, 0, 0, 1)), *steering,
-        ])
-        if alternate:
-            alternate["require_original_inside"] = True
-            profiles.append(alternate)
+        ]
+        for word, prefix in (
+            (4142, [(226, operands, (1, 1, 0, 0, 1)), (9, (11, 0, 25, 0), (0, 3, 1, 0)), (5, (0, 4190), (3, 0))]),
+            (4176, []),
+        ):
+            alt = match_waypoint(script, word, prefix + sec_tail)
+            if alt:
+                alt["require_original_inside"] = True
+                profiles.append(alt)
+        pri_tail = [
+            (226, (23, 24, 7, 5472, 25), (1, 1, 0, 0, 1)),
+            (0, (5302,), (0,)), (0, (5302,), (0,)),
+            (0, (4330,), (0,)), (0, (5302,), (0,)), (0, (5322,), (0,)),
+            (226, (23, 24, 7, 5440, 25), (1, 1, 0, 0, 1)),
+        ]
+        for word, prefix in (
+            (5230, [(226, (23, 24, 7, 5440, 25), (1, 1, 0, 0, 1)), (9, (11, 0, 25, 0), (0, 3, 1, 0)), (5, (0, 5278), (3, 0))]),
+            (5264, []),
+        ):
+            alt = match_waypoint(script, word, prefix + pri_tail)
+            if alt:
+                alt["require_original_inside"] = True
+                profiles.append(alt)
     elif name == "Blackbird" and not ex and not primary:
         profiles.extend(blackbird_split_waypoints(script))
     elif name in ("Red Snake", "Green Snake") and not ex and not primary:
@@ -618,6 +653,45 @@ def approved_waypoints(script: list[Instr], name: str, ex: bool) -> list[dict]:
         profiles.extend(frog_return_waypoints(script))
     elif ex and name == "Spider" and primary:
         add_alternate_polygon(profiles, script, primary["word"], primary["operands"], 20)
+        ex_sec_tail = [
+            (226, (3, 5, 7, 5388, 25), (1, 1, 0, 0, 1)),
+            (0, (4074,), (0,)), (0, (4074,), (0,)),
+            (0, (3662,), (0,)), (0, (4074,), (0,)), (0, (4122,), (0,)),
+            (5, (0, 4108), (0, 0)),
+            (226, (23, 24, 7, 5452, 25), (1, 1, 0, 0, 1)),
+            (0, (4122,), (0,)),
+            (226, (23, 24, 7, 5420, 25), (1, 1, 0, 0, 1)),
+            (9, (11, 0, 25, 0), (0, 3, 1, 0)),
+            (5, (0, 4156), (3, 0)),
+            (42, (2, 9), (1, 0)),
+            (0, (3662,), (0,)),
+            (219, (3, 5, 64), (1, 1, 0)),
+        ]
+        for word, prefix in (
+            (4002, [(226, (3, 5, 7, 5356, 25), (1, 1, 0, 0, 1)), (9, (11, 0, 25, 0), (0, 3, 1, 0)), (5, (0, 4050), (3, 0))]),
+            (4036, []),
+        ):
+            alt = match_waypoint(script, word, prefix + ex_sec_tail)
+            if alt:
+                alt["require_original_inside"] = True
+                profiles.append(alt)
+        ex_pri_tail = [
+            (226, (23, 24, 7, 5388, 25), (1, 1, 0, 0, 1)),
+            (0, (5190,), (0,)), (0, (5190,), (0,)),
+            (0, (4218,), (0,)), (0, (5190,), (0,)), (0, (5238,), (0,)),
+            (5, (0, 5224), (0, 0)),
+            (226, (23, 24, 7, 5452, 25), (1, 1, 0, 0, 1)),
+            (0, (5238,), (0,)),
+            (226, (23, 24, 7, 5420, 25), (1, 1, 0, 0, 1)),
+        ]
+        for word, prefix in (
+            (5118, [(226, (23, 24, 7, 5356, 25), (1, 1, 0, 0, 1)), (9, (11, 0, 25, 0), (0, 3, 1, 0)), (5, (0, 5166), (3, 0))]),
+            (5152, []),
+        ):
+            alt = match_waypoint(script, word, prefix + ex_pri_tail)
+            if alt:
+                alt["require_original_inside"] = True
+                profiles.append(alt)
     return profiles
 
 
@@ -882,6 +956,14 @@ def add_alternate_polygon(profiles: list[dict], script: list[Instr], start: int,
 def approved_ranges(script: list[Instr], name: str, ex: bool) -> list[dict]:
     if name == "Dogman" and script:
         return dogman_ranges(script, ex)
+    if name == "Blackbird" and not ex and script:
+        return [item for item in range_candidates(script) if (
+            item["jump_word"], item["attack_branch_word"], item["fallback_word"], item["native_threshold_fixed"]
+        ) in (
+            (2860, 3328, 2866, 200 * 65536),
+            (3094, 3626, 3100, 200 * 65536),
+            (2818, 3286, 2824, 200 * 65536),
+        )]
     if name == "Bird" and ex and script:
         base = script[0].at
         windup = [op for op in script if 3040 <= (op.at - base) // 2 <= 3060]
@@ -982,6 +1064,10 @@ def classify_waypoint_template(name: str, ex: bool, profile: dict) -> str:
         return "monkey_poly"
     if name == "Dogman":
         return "dogman_poly"
+    if name == "Bear":
+        return "bear_poly"
+    if name == "Ratman":
+        return "ratman_poly"
     if name in ("Green Snake", "Red Snake", "Snake"):
         if word in (4160, 4196, 4340, 4376) or word >= 5300:
             return "snake_split"

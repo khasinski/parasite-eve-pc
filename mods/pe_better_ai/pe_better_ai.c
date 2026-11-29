@@ -397,10 +397,6 @@ static const struct {
 
 static const PeNativeWaypoint *native_waypoint(const FieldActor *actor, const unsigned char *next)
 {
-    static const PeNativeWaypoint bear = {4168, {0x2012a0e2, 0, 26, 27, 7, 5148, 28}, 7, 0, 0};
-    static const PeNativeWaypoint ratman = {4152, {0x2012a0e2, 0, 25, 26, 7, 4990, 27}, 7, 0, 0};
-    static const PeNativeWaypoint ex_bear = {4044, {0x2012a0e2, 0, 26, 27, 7, 5024, 28}, 7, 0, 0};
-    static const PeNativeWaypoint ex_ratman = {4056, {0x2012a0e2, 0, 25, 26, 7, 4894, 27}, 7, 0, 0};
     const unsigned model = ((const BattleEntity *)actor)->modelIndex;
     const unsigned room = (unsigned)pe_room_number();
     for (unsigned i = 0; i < sizeof s_generated_waypoints / sizeof s_generated_waypoints[0]; ++i) {
@@ -410,15 +406,7 @@ static const PeNativeWaypoint *native_waypoint(const FieldActor *actor, const un
                 2 * point->word + point->instruction_words * sizeof(u32)))
             return point;
     }
-    switch (room) {
-    case 75: case 80: case 82: return model == 5 ? &bear : NULL;
-    case 141: case 153: case 328: return model == 6 ? &ratman : NULL;
-    case 146: return model == 7 ? &ratman : NULL;
-    case 154: return model == 9 ? &ratman : NULL;
-    case 419: case 420: return model == 5 ? &ex_bear : NULL;
-    case 412: case 414: case 415: return model == 4 ? &ex_ratman : NULL;
-    default: return NULL;
-    }
+    return NULL;
 }
 
 static unsigned classify_native_waypoint(const FieldActor *actor)
@@ -524,17 +512,6 @@ static int better_ai_snake_steering(void *context, void *user)
     return 1;
 }
 
-static int is_blackbird_range_room(int room)
-{
-    switch (room) {
-    case 61: case 80: case 81: case 87: case 107: case 110:
-    case 116: case 120: case 121: case 358:
-        return 1;
-    default:
-        return 0;
-    }
-}
-
 static int better_ai_close_range(void *context, void *user)
 {
     PeHookBattleScriptBranch *query = context;
@@ -551,17 +528,9 @@ static int better_ai_close_range(void *context, void *user)
         check_word = M085_RANGE_BRANCH_WORD - (unsigned)shift;
         fallback = M085_RANGE_FALLBACK_WORD - (unsigned)shift;
         range = M085_CLOSE_ATTACK_RANGE;
-    } else if (query->branch_word == 3328 && is_blackbird_range_room(room)) {
-        check_word = 2852;
-        fallback = 2866;
-        range = 200;
     } else if (query->branch_word == 3626 && room == 67) {
         check_word = 3086;
         fallback = 3100;
-        range = 200;
-    } else if (query->branch_word == 3286 && room == 100) {
-        check_word = 2810;
-        fallback = 2824;
         range = 200;
     } else {
         const unsigned model = ((const BattleEntity *)actor)->modelIndex;
