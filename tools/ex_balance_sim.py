@@ -91,9 +91,12 @@ WEAPONS = (
     WeaponProfile("Club (Tonfa / Rear)",     "Melee",     86,  1, 100, 2, 1.0, 0.85, True,  False, 1.00,  74),
 )
 
-# Proposed values for simulation only. Actual EX encounters and gear vary.
-EX_DEF_BYPASS = {"Rifle": 0.30}
-EX_CUSHION = {"SMG": 0.30, "Shotgun": 0.35}
+# Live pe_ex_balance.c tuning (EX/Chrysler regular enemies, DEF >= 80).
+EX_HIGH_DEF_THRESHOLD = 80
+EX_DEF_BYPASS: dict[str, float] = {}
+EX_CUSHION = {"Shotgun": 0.30, "Launcher": 0.35, "Melee": 0.45}
+EX_LIBERATE_DEF_BYPASS = 0.40
+EX_LIBERATE_DMG_SCALE = 1.60
 # Per-milestone spending assumptions. This models affordability, not a save record.
 EX_BP_MILESTONE_COSTS = (0, 15, 20, 25, 30, 35, 45)
 MAX_WEAPON_SPREAD = 1.35
@@ -145,7 +148,7 @@ def pe1_turn_damage(weapon: WeaponProfile, band: FloorBand, enemy: Creature,
     defense = enemy.defense
     if proposed:
         defense *= 1 - EX_DEF_BYPASS.get(weapon.weapon_class, 0.0)
-        if enemy.defense >= 60:
+        if enemy.defense >= EX_HIGH_DEF_THRESHOLD:
             defense *= 1 - EX_CUSHION.get(weapon.weapon_class, 0.0)
     per_shot = max(1.0, raw_attack - defense / weapon.shots)
 
