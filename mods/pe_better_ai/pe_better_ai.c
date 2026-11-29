@@ -9,6 +9,7 @@
 #include "pe1/battle_runtime.h"
 #include "pe1/battle_start.h"
 #include "pe1/field_actor.h"
+#include "pe1/field_collision.h"
 #include "pe1/player_entity.h"
 #include "pe1/psyq_gpu.h"
 #include "pe1/render_packets.h"
@@ -259,43 +260,54 @@ static int better_ai_plant_waypoint(void *context, void *user)
 
 typedef struct PeNativeWaypoint {
     unsigned word;
-    u32 instruction[7];
+    u32 instruction[13];
+    unsigned instruction_words;
+    int require_original_inside;
+    int max_offset;
 } PeNativeWaypoint;
 
 static const struct {
     unsigned room, model;
     PeNativeWaypoint waypoint;
 } s_generated_waypoints[] = {
-#define PE_AI_WAYPOINT(room, model, word, x, z, vertices, polygon, result) \
-    {room, model, {word, {0x2012a0e2, 0, x, z, vertices, polygon, result}}},
+#define PE_AI_WAYPOINT(room, model, word, x, z, vertices, polygon, result, require_inside) \
+    {room, model, {word, {0x2012a0e2, 0, x, z, vertices, polygon, result}, 7, require_inside, 0}},
+#define PE_AI_SCRIPT_WAYPOINT(room, model, word, max_offset, ...) \
+    {room, model, {word, {__VA_ARGS__}, sizeof((u32[]){__VA_ARGS__}) / sizeof(u32), 1, max_offset}},
 #define PE_AI_RANGE(room, model, check, attack, fallback, distance)
 #include "pe_ai_generated_waypoints.h"
 #undef PE_AI_RANGE
 #undef PE_AI_WAYPOINT
+#undef PE_AI_SCRIPT_WAYPOINT
 };
 
 static const struct {
     unsigned room, model, check, attack, fallback, distance;
 } s_generated_ranges[] = {
-#define PE_AI_WAYPOINT(room, model, word, x, z, vertices, polygon, result)
+#define PE_AI_WAYPOINT(room, model, word, x, z, vertices, polygon, result, require_inside)
+#define PE_AI_SCRIPT_WAYPOINT(room, model, word, max_offset, ...)
 #define PE_AI_RANGE(room, model, check, attack, fallback, distance) \
     {room, model, check, attack, fallback, distance},
 #include "pe_ai_generated_waypoints.h"
 #undef PE_AI_RANGE
 #undef PE_AI_WAYPOINT
+#undef PE_AI_SCRIPT_WAYPOINT
 };
 
-static const PeNativeWaypoint *native_waypoint(const FieldActor *actor)
+static const PeNativeWaypoint *native_waypoint(const FieldActor *actor, const unsigned char *next)
 {
-    static const PeNativeWaypoint bear = {4168, {0x2012a0e2, 0, 26, 27, 7, 5148, 28}};
-    static const PeNativeWaypoint ratman = {4152, {0x2012a0e2, 0, 25, 26, 7, 4990, 27}};
-    static const PeNativeWaypoint ex_bear = {4044, {0x2012a0e2, 0, 26, 27, 7, 5024, 28}};
-    static const PeNativeWaypoint ex_ratman = {4056, {0x2012a0e2, 0, 25, 26, 7, 4894, 27}};
+    static const PeNativeWaypoint bear = {4168, {0x2012a0e2, 0, 26, 27, 7, 5148, 28}, 7, 0, 0};
+    static const PeNativeWaypoint ratman = {4152, {0x2012a0e2, 0, 25, 26, 7, 4990, 27}, 7, 0, 0};
+    static const PeNativeWaypoint ex_bear = {4044, {0x2012a0e2, 0, 26, 27, 7, 5024, 28}, 7, 0, 0};
+    static const PeNativeWaypoint ex_ratman = {4056, {0x2012a0e2, 0, 25, 26, 7, 4894, 27}, 7, 0, 0};
     const unsigned model = ((const BattleEntity *)actor)->modelIndex;
     const unsigned room = (unsigned)pe_room_number();
     for (unsigned i = 0; i < sizeof s_generated_waypoints / sizeof s_generated_waypoints[0]; ++i) {
-        if (s_generated_waypoints[i].room == room && s_generated_waypoints[i].model == model)
-            return &s_generated_waypoints[i].waypoint;
+        const PeNativeWaypoint *point = &s_generated_waypoints[i].waypoint;
+        if (s_generated_waypoints[i].room == room && s_generated_waypoints[i].model == model &&
+            (!next || (uintptr_t)next == (uintptr_t)actor->script_base +
+                2 * point->word + point->instruction_words * sizeof(u32)))
+            return point;
     }
     switch (room) {
     case 75: case 80: case 82: return model == 5 ? &bear : NULL;
@@ -310,9 +322,26 @@ static const PeNativeWaypoint *native_waypoint(const FieldActor *actor)
 
 static unsigned classify_native_waypoint(const FieldActor *actor)
 {
-    if (actor->mode == 2 && native_waypoint(actor) && regular_enemy_slot(actor) >= 0)
-        return PE_AI_APPROACHING;
+    if (actor->mode == 2 || actor->mode == 4) {
+        const PeNativeWaypoint *waypoint = native_waypoint(actor, NULL);
+        if (waypoint) {
+            const int movement_mode = (waypoint->instruction[0] & 0x1fff) == 10 ? 4 : 2;
+            if (actor->mode == movement_mode && regular_enemy_slot(actor) >= 0)
+                return PE_AI_APPROACHING;
+        }
+    }
     return classify_native_attack(actor);
+}
+
+/* Keep a burrow emergence close to the point the native script sampled. */
+static int limit_waypoint_offset(int original, int proposed, int limit)
+{
+    const int64_t delta = (int64_t)proposed - original;
+    if (delta > limit)
+        return original + limit;
+    if (delta < -limit)
+        return original - limit;
+    return proposed;
 }
 
 static int better_ai_native_waypoint(void *context, void *user)
@@ -323,13 +352,68 @@ static int better_ai_native_waypoint(void *context, void *user)
     (void)user;
     if (!s_enabled || !aya || aya->mode < 4 || g_BattleModeState != 0 || !actor->script_base)
         return 0;
-    const PeNativeWaypoint *waypoint = native_waypoint(actor);
+    const PeNativeWaypoint *waypoint = native_waypoint(actor, query->next_instruction);
     if (!waypoint ||
         (uintptr_t)query->next_instruction != (uintptr_t)actor->script_base +
-            2 * waypoint->word + sizeof waypoint->instruction ||
-        memcmp(actor->script_base + 2 * waypoint->word, waypoint->instruction, sizeof waypoint->instruction) != 0)
+            2 * waypoint->word + waypoint->instruction_words * sizeof(u32) ||
+        memcmp(actor->script_base + 2 * waypoint->word, waypoint->instruction, waypoint->instruction_words * sizeof(u32)) != 0)
         return 0;
-    return pe_ai_spread_waypoint(actor, aya, classify_native_waypoint, &query->x, &query->z);
+    query->require_original_inside = waypoint->require_original_inside;
+    const int original_x = query->x;
+    const int original_z = query->z;
+    if (!pe_ai_spread_waypoint(actor, aya, classify_native_waypoint, &query->x, &query->z))
+        return 0;
+    if (waypoint->max_offset) {
+        const int limit = waypoint->max_offset * 65536;
+        query->x = limit_waypoint_offset(original_x, query->x, limit);
+        query->z = limit_waypoint_offset(original_z, query->z, limit);
+    }
+    return 1;
+}
+
+static int better_ai_snake_steering(void *context, void *user)
+{
+    PeHookBattleScriptAssign *query = context;
+    FieldActor *actor = (FieldActor *)query->actor;
+    const FieldActor *aya = g_PlayerEntity;
+    (void)user;
+    if (!s_enabled || !aya || aya->mode < 4 || g_BattleModeState != 0 ||
+        actor->mode != 4 || query->branch_word >= 0 || !actor->collision_face || !g_CollisionDb)
+        return 0;
+    const PeNativeWaypoint *waypoint = native_waypoint(actor, query->next_instruction);
+    if (!waypoint || (waypoint->instruction[0] & 0x1fff) != 10 ||
+        memcmp(actor->script_base + 2 * waypoint->word, waypoint->instruction,
+               waypoint->instruction_words * sizeof(u32)) != 0)
+        return 0;
+
+    int lateral_x, lateral_z;
+    if (!pe_ai_spread_waypoint(actor, aya, classify_native_waypoint, &lateral_x, &lateral_z))
+        return 0;
+
+    /* Keep a forward component and leave acceleration, speed, and facing
+     * to the native slither. The floor triangle also bounds the whole step. */
+    const int original_x = (s32)actor->pad_0AC[19];
+    const int original_z = query->value;
+    const int64_t adjusted_x = (int64_t)original_x + ((int64_t)lateral_x - actor->pos_x) / 8;
+    const int64_t adjusted_z = (int64_t)original_z + ((int64_t)lateral_z - actor->pos_z) / 8;
+    const int64_t forward_x = (int64_t)original_x - actor->pos_x;
+    const int64_t forward_z = (int64_t)original_z - actor->pos_z;
+    void *face = actor->collision_face;
+    if (adjusted_x < INT32_MIN || adjusted_x > INT32_MAX ||
+        adjusted_z < INT32_MIN || adjusted_z > INT32_MAX ||
+        (double)forward_x * (adjusted_x - actor->pos_x) +
+            (double)forward_z * (adjusted_z - actor->pos_z) <= 0 ||
+        !Geo_PointInTri(face, (s16)(actor->pos_x >> 16), (s16)(actor->pos_z >> 16)) ||
+        !Geo_PointInTri(face, (s16)(original_x >> 16), (s16)(original_z >> 16)) ||
+        !Geo_PointInTri(face, (s16)(adjusted_x >> 16), (s16)(adjusted_z >> 16)))
+        return 0;
+
+    actor->pad_0AC[19] = (u32)adjusted_x;
+    query->value = (int)adjusted_z;
+    PE_HOOK(PE_HOOK_ENEMY_AI_DECISION,
+            (&(PeHookEnemyAiDecision){actor, PE_ENEMY_AI_WAYPOINT, waypoint->word + 8,
+                                     (int)adjusted_x, (int)adjusted_z}));
+    return 1;
 }
 
 static int is_blackbird_range_room(int room)
@@ -377,7 +461,9 @@ static int better_ai_close_range(void *context, void *user)
         for (i = 0; i < sizeof s_generated_ranges / sizeof s_generated_ranges[0]; ++i) {
             if (s_generated_ranges[i].room == (unsigned)room &&
                 s_generated_ranges[i].model == model &&
-                s_generated_ranges[i].attack == (unsigned)query->branch_word)
+                s_generated_ranges[i].attack == (unsigned)query->branch_word &&
+                (uintptr_t)query->next_instruction ==
+                    (uintptr_t)actor->script_base + 2 * s_generated_ranges[i].fallback)
                 break;
         }
         if (i == sizeof s_generated_ranges / sizeof s_generated_ranges[0])
@@ -414,6 +500,8 @@ static int better_ai_init(void)
         return -1;
 
     if (pe_hook_add(PE_HOOK_BATTLE_SCRIPT_ASSIGN, better_ai_plant_decision, NULL,
+            PE_PRIORITY_NORMAL, MOD_ID) != 0 ||
+        pe_hook_add(PE_HOOK_BATTLE_SCRIPT_ASSIGN, better_ai_snake_steering, NULL,
             PE_PRIORITY_NORMAL, MOD_ID) != 0)
         return -1;
     if (pe_hook_add(PE_HOOK_BATTLE_HUD, better_ai_draw_windup, NULL,
