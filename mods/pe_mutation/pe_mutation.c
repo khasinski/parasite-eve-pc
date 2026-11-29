@@ -1,0 +1,76 @@
+#include <stddef.h>
+
+#include "pe_mutation.h"
+#include "pe_hooks.h"
+#include "pe_mod_host.h"
+#include "pe_mod_menu.h"
+#include "pe_pages.h"
+
+#define PE_PAGE_MUTATION PE_PAGE_COMBAT "/Mitochondrial Mutation"
+
+int g_pe_mut_enabled = 0;
+int g_pe_mut_scope = PE_MUT_SCOPE_PILOT;
+int g_pe_mut_indicators = 1;
+int g_pe_mut_bp_bonus = 1;
+
+static int mutation_init(void)
+{
+    static const char *const s_scope_names[PE_MUT_SCOPE_COUNT] = {
+        "Pilot (Day 2)",
+        "All Regular Fights",
+    };
+
+    g_pe_mut_enabled = 0;
+    g_pe_mut_scope = PE_MUT_SCOPE_PILOT;
+    g_pe_mut_indicators = 1;
+    g_pe_mut_bp_bonus = 1;
+    pe_mut_reset_battle();
+
+    pe_menu_begin(PE_MENU_PAGE);
+    pe_menu_page(PE_PAGE_MUTATION, "Opt-in biological enemy variants (Volatile, Catalyst, Carapace, Siphon, Scavenger, Twin-Link).", 55);
+    if (pe_menu_register_toggle(PE_PAGE_MUTATION, "Enabled",
+            "Experimental. Mutate regular enemies with biological traits (bosses remain vanilla).",
+            &g_pe_mut_enabled, NULL) != 0 ||
+        pe_menu_register_choice(PE_PAGE_MUTATION, "Scope",
+            "Pilot (Day 2): curated Central Park encounters. All Regular Fights: any non-boss battle.",
+            &g_pe_mut_scope, s_scope_names, PE_MUT_SCOPE_COUNT) != 0 ||
+        pe_menu_register_toggle(PE_PAGE_MUTATION, "Indicators",
+            "Show trait emblems, Volatile fuse bars, and Synaptic Catalyst links.",
+            &g_pe_mut_indicators, NULL) != 0 ||
+        pe_menu_register_toggle(PE_PAGE_MUTATION, "Bonus BP",
+            "Award +1/+2 Bonus Points (capped at +2/battle) when defeating mutated enemies.",
+            &g_pe_mut_bp_bonus, NULL) != 0)
+        return -1;
+
+    if (pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_mut_on_battle_update, NULL,
+            PE_PRIORITY_NORMAL, PE_MUT_MOD_ID) != 0 ||
+        pe_hook_add(PE_HOOK_ENEMY_DAMAGE, pe_mut_on_enemy_damage, NULL,
+            PE_PRIORITY_NORMAL, PE_MUT_MOD_ID) != 0 ||
+        pe_hook_add(PE_HOOK_ACTOR_STEP, pe_mut_on_actor_step, NULL,
+            PE_PRIORITY_NORMAL, PE_MUT_MOD_ID) != 0 ||
+        pe_hook_add(PE_HOOK_PE_RECOVERY, pe_mut_on_pe_recovery, NULL,
+            PE_PRIORITY_NORMAL, PE_MUT_MOD_ID) != 0 ||
+        pe_hook_add(PE_HOOK_ENEMY_POWER, pe_mut_on_enemy_power, NULL,
+            PE_PRIORITY_NORMAL, PE_MUT_MOD_ID) != 0 ||
+        pe_hook_add(PE_HOOK_BATTLE_HUD, pe_mut_on_battle_hud, NULL,
+            PE_PRIORITY_LATE, PE_MUT_MOD_ID) != 0 ||
+        pe_hook_add(PE_HOOK_BATTLE_REWARDS, pe_mut_on_battle_rewards, NULL,
+            PE_PRIORITY_NORMAL, PE_MUT_MOD_ID) != 0)
+        return -1;
+
+    return 0;
+}
+
+static void mutation_shutdown(void)
+{
+    pe_mut_reset_battle();
+}
+
+const PeMod pe_mod_pe_mutation = {
+    PE_MUT_MOD_ID,
+    "PE Enhancements: Mitochondrial Mutation",
+    PE_ENHANCEMENTS_VERSION,
+    NULL,
+    mutation_init,
+    mutation_shutdown,
+};

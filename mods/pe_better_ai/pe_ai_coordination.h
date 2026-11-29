@@ -118,6 +118,7 @@ typedef unsigned (*PeAiClassify)(const FieldActor *actor);
 
 void pe_ai_reset_battle(int room);
 void pe_ai_set_intensity(PeAiIntensity intensity);
+void pe_ai_set_intensity_boost(int delta);
 const PeAiIntensityConfig *pe_ai_intensity_config(PeAiIntensity intensity);
 const PeAiWeaponTactics *pe_ai_weapon_tactics(PeAiWeaponClass weapon_class);
 const PeAiSynergy *pe_ai_synergy(PeAiArchetype self_arch, PeAiArchetype partner_arch);

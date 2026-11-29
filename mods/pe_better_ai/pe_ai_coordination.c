@@ -280,11 +280,27 @@ static const PeAiIntensityConfig s_intensities[PE_AI_INTENSITY_COUNT] = {
 };
 
 static PeAiIntensity s_intensity = PE_AI_INTENSITY_BALANCED;
+static int s_intensity_boost = 0;
 static uint32_t s_battle_seed = 0x9e3779b9u;
 
 void pe_ai_set_intensity(PeAiIntensity intensity)
 {
     s_intensity = (unsigned)intensity < PE_AI_INTENSITY_COUNT ? intensity : PE_AI_INTENSITY_BALANCED;
+}
+
+void pe_ai_set_intensity_boost(int delta)
+{
+    s_intensity_boost = delta;
+}
+
+static PeAiIntensity effective_intensity(void)
+{
+    int level = (int)s_intensity + s_intensity_boost;
+    if (level < 0)
+        level = 0;
+    if (level >= (int)PE_AI_INTENSITY_COUNT)
+        level = (int)PE_AI_INTENSITY_COUNT - 1;
+    return (PeAiIntensity)level;
 }
 
 const PeAiIntensityConfig *pe_ai_intensity_config(PeAiIntensity intensity)
@@ -356,6 +372,7 @@ void pe_ai_reset_battle(int room)
         h = mix32(h ^ (uint32_t)(a->pos_z >> 16));
     }
     s_battle_seed = h ? h : 0x9e3779b9u;
+    s_intensity_boost = 0;
 }
 
 const PeAiProfile *pe_ai_profile(PeAiArchetype archetype)
@@ -402,7 +419,7 @@ static double player_atb_ratio(const FieldActor *target)
  * asynchronously every ~4-6s instead of jittering frame-to-frame. */
 static uint32_t actor_epoch_hash(const FieldActor *actor, const PeAiProfile *profile, uint32_t salt)
 {
-    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
+    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(effective_intensity());
     const double scaled = (profile->commit_frames > 0 ? profile->commit_frames : 150) * cfg->commit_scale;
     const uint32_t period = scaled >= 30.0 ? (uint32_t)scaled : 30u;
     const uint32_t frame = g_BattleFrameCounter > 0 ? (uint32_t)g_BattleFrameCounter : 0u;
@@ -431,7 +448,7 @@ static int epoch_chance(const FieldActor *actor, const PeAiProfile *profile, uin
 
 static PeAiIntent select_intent(const FieldActor *actor, const PeAiProfile *profile)
 {
-    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
+    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(effective_intensity());
     const unsigned direct = (unsigned)((double)profile->weight_direct * cfg->direct_weight_scale + 0.5);
     const unsigned total = direct + profile->weight_tight +
                            profile->weight_wide + profile->weight_hold;
@@ -454,7 +471,7 @@ int pe_ai_windup_stagger_env(const FieldActor *actor, const PeAiProfile *profile
 {
     if (!profile)
         return 12;
-    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
+    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(effective_intensity());
     const PeAiWeaponClass wc = env ? env->weapon_class : PE_AI_WEAPON_HANDGUN;
     const PeAiWeaponTactics *wt = pe_ai_weapon_tactics(wc);
     const double weapon_mult = epoch_chance(actor, profile, 15u, wt->react_chance) ? wt->stagger_scale : 1.0;
@@ -709,7 +726,7 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
         side = -mirror;
 
     /* Intent arc scale + intensity preset + ATB/wounded + corridor/weapon/synergy + epoch variance. */
-    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
+    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(effective_intensity());
     const double intent_scale = intent == PE_AI_INTENT_FLANK_TIGHT ? 0.75
                               : intent == PE_AI_INTENT_FLANK_WIDE  ? 1.20 : 0.90;
     const double micro_var = epoch_factor(actor, profile, 2u, profile->behavior_variance);
