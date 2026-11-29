@@ -18,6 +18,13 @@ typedef enum PeAiArchetype {
     PE_AI_ARCH_COUNT
 } PeAiArchetype;
 
+typedef enum PeAiIntent {
+    PE_AI_INTENT_DIRECT = 0,
+    PE_AI_INTENT_FLANK_TIGHT,
+    PE_AI_INTENT_FLANK_WIDE,
+    PE_AI_INTENT_HOLD_RANGE
+} PeAiIntent;
+
 typedef struct PeAiProfile {
     double flank_offset;     /* base lateral offset in field units */
     double min_dist;         /* stop flanking closer than this to commit cleanly */
@@ -25,14 +32,22 @@ typedef struct PeAiProfile {
     double standoff_dist;    /* radial pushback threshold for ranged controllers (0 = none) */
     double standoff_push;    /* radial pushback amount in field units */
     double wide_scale;       /* lateral multiplier for 3rd+ flanker (wide support) */
-    int windup_stagger;      /* pre-hit windup stagger cap in battle frames */
+    int windup_stagger;      /* base pre-hit windup stagger cap in battle frames */
+    int stagger_jitter;      /* +/- frame variance on windup stagger */
+    int commit_frames;       /* tactical commitment window in battle frames */
     int blindside_bias;      /* nonzero: bias lateral side toward Aya's rear hemisphere */
+    unsigned weight_direct;  /* relative intent weight: direct rush */
+    unsigned weight_tight;   /* relative intent weight: tight cut-in flank (0.75x) */
+    unsigned weight_wide;    /* relative intent weight: wide sweep flank (1.20x) */
+    unsigned weight_hold;    /* relative intent weight: ranged standoff hold */
 } PeAiProfile;
 
 /* Adapters interpret native states. Unknown actors return zero. */
 typedef unsigned (*PeAiClassify)(const FieldActor *actor);
 
+void pe_ai_reset_battle(int room);
 const PeAiProfile *pe_ai_profile(PeAiArchetype archetype);
+int pe_ai_windup_stagger(const FieldActor *actor, const PeAiProfile *profile);
 int pe_ai_attack_should_wait(const FieldActor *actor, int player_recovering, PeAiClassify classify);
 int pe_ai_attack_in_range(const FieldActor *actor, const FieldActor *target, unsigned max_distance);
 int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, PeAiClassify classify,

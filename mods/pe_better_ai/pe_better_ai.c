@@ -164,8 +164,10 @@ static int better_ai_reset_attack_wait(void *context, void *user)
 {
     (void)context;
     (void)user;
-    if (g_BattleFrameCounter == 0)
+    if (g_BattleFrameCounter == 0) {
         memset(s_attack_wait, 0, sizeof s_attack_wait);
+        pe_ai_reset_battle(pe_room_number());
+    }
     return 0;
 }
 
@@ -189,7 +191,7 @@ static int better_ai_native_attack_ready(void *context, void *user)
 
     /* The script retries the same command. Cap its wait so repeated hits
      * or multiple attacking packmates cannot keep this actor stuck. */
-    const int stagger = pe_ai_profile(enemy_archetype(actor))->windup_stagger;
+    const int stagger = pe_ai_windup_stagger(actor, pe_ai_profile(enemy_archetype(actor)));
     if (wait->actor != actor || wait->record != query->record)
         *wait = (PeAttackWait){actor, query->record, g_BattleFrameCounter + stagger};
     if (g_BattleFrameCounter < wait->until_frame)
