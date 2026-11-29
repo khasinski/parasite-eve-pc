@@ -118,8 +118,14 @@ typedef enum PeHookId {
     PE_HOOK_BATTLE_SCRIPT_ASSIGN, /* PeHookBattleScriptAssign: optional branch before a battle script assignment */
     PE_HOOK_BATTLE_SCRIPT_WAYPOINT, /* PeHookBattleScriptWaypoint: optional replacement for a polygon-tested waypoint */
     PE_HOOK_BATTLE_SCRIPT_BRANCH, /* PeHookBattleScriptBranch: optional redirect of a battle script jump */
+    PE_HOOK_ENEMY_ATTACK_READY, /* PeHookEnemyAttackReady: return nonzero to retry an unstarted native attack */
     PE_HOOK_COUNT
 } PeHookId;
+
+typedef struct PeHookEnemyAttackReady {
+    const void *actor;
+    unsigned record;
+} PeHookEnemyAttackReady;
 
 typedef struct PeHookBattleScriptAssign {
     const void *actor;
