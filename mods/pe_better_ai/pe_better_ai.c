@@ -1,3 +1,4 @@
+#include <math.h>
 #include <string.h>
 
 #include "pe_ai_coordination.h"
@@ -11,6 +12,7 @@
 #include "pe1/field_actor.h"
 #include "pe1/field_collision.h"
 #include "pe1/geom_state.h"
+#include "pe1/inventory_state.h"
 #include "pe1/player_entity.h"
 #include "pe1/psyq_gpu.h"
 #include "pe1/render_matrix_slot.h"
@@ -173,6 +175,12 @@ static int better_ai_reset_attack_wait(void *context, void *user)
     return 0;
 }
 
+static int player_has_melee_weapon(void)
+{
+    const ItemDataRecord *weapon = pe_equipped(0);
+    return weapon && weapon->kind == 8;
+}
+
 static int better_ai_native_attack_ready(void *context, void *user)
 {
     const PeHookEnemyAttackReady *query = context;
@@ -193,7 +201,8 @@ static int better_ai_native_attack_ready(void *context, void *user)
 
     /* The script retries the same command. Cap its wait so repeated hits
      * or multiple attacking packmates cannot keep this actor stuck. */
-    const int stagger = pe_ai_windup_stagger(actor, pe_ai_profile(enemy_archetype(actor)));
+    const int stagger = pe_ai_windup_stagger_env(actor, pe_ai_profile(enemy_archetype(actor)),
+                                                 player_has_melee_weapon());
     if (wait->actor != actor || wait->record != query->record)
         *wait = (PeAttackWait){actor, query->record, g_BattleFrameCounter + stagger};
     if (g_BattleFrameCounter < wait->until_frame)
@@ -398,17 +407,54 @@ static int limit_waypoint_offset(int original, int proposed, int limit)
     return proposed;
 }
 
-/* Unified Phase 2 proposal + progressive 1.0 -> 0.5 safety fallback so narrow
+/* Probe lateral floor clearance perpendicular to actor->Aya so narrow
+ * corridors compress flanking and hug the open lane automatically. */
+static PeAiEnvironment measure_environment(const FieldActor *actor, const FieldActor *aya)
+{
+    PeAiEnvironment env = {1.0, 0, player_has_melee_weapon()};
+    if (!actor->collision_face || !g_CollisionDb || g_CollisionDb->regionCount == 0)
+        return env;
+    const double dx = ((double)actor->pos_x - aya->pos_x) / 65536.0;
+    const double dz = ((double)actor->pos_z - aya->pos_z) / 65536.0;
+    const double dist = hypot(dx, dz);
+    if (dist < 60.0)
+        return env;
+    const double perp_x = dz / dist;
+    const double perp_z = -dx / dist;
+    const double probe = 320.0 * 65536.0;
+    const int64_t lx = (int64_t)actor->pos_x + (int64_t)(perp_x * probe);
+    const int64_t lz = (int64_t)actor->pos_z + (int64_t)(perp_z * probe);
+    const int64_t rx = (int64_t)actor->pos_x - (int64_t)(perp_x * probe);
+    const int64_t rz = (int64_t)actor->pos_z - (int64_t)(perp_z * probe);
+    const int left_ok = lx >= INT32_MIN && lx <= INT32_MAX && lz >= INT32_MIN && lz <= INT32_MAX &&
+                        point_on_walkable_floor((int)lx, (int)lz);
+    const int right_ok = rx >= INT32_MIN && rx <= INT32_MAX && rz >= INT32_MIN && rz <= INT32_MAX &&
+                         point_on_walkable_floor((int)rx, (int)rz);
+    if (left_ok && right_ok) {
+        env.corridor_scale = 1.0;
+        env.preferred_side = 0;
+    } else if (left_ok != right_ok) {
+        env.corridor_scale = 0.65;
+        env.preferred_side = left_ok ? 1 : -1;
+    } else {
+        env.corridor_scale = 0.45;
+        env.preferred_side = 0;
+    }
+    return env;
+}
+
+/* Unified Phase 2 proposal + progressive 1.0 -> 0.5 -> 0.25 safety fallback so narrow
  * corridors still flank cleanly without clipping walls or camera edges. */
 static int propose_safe_waypoint(const FieldActor *actor, const FieldActor *aya, PeAiClassify classify,
                                  int original_x, int original_z, int max_offset, int *out_x, int *out_z)
 {
-    static const double scales[] = {1.0, 0.5};
+    static const double scales[] = {1.0, 0.5, 0.25};
     const PeAiProfile *profile = pe_ai_profile(enemy_archetype(actor));
+    const PeAiEnvironment env = measure_environment(actor, aya);
     for (unsigned i = 0; i < sizeof scales / sizeof scales[0]; ++i) {
         int proposed_x = original_x;
         int proposed_z = original_z;
-        if (!pe_ai_propose_waypoint(actor, aya, classify, profile, scales[i], &proposed_x, &proposed_z))
+        if (!pe_ai_propose_waypoint_env(actor, aya, classify, profile, &env, scales[i], &proposed_x, &proposed_z))
             continue;
         if (max_offset) {
             const int limit = max_offset * 65536;
@@ -544,7 +590,8 @@ static int better_ai_snake_steering(void *context, void *user)
 
     int lateral_x, lateral_z;
     const PeAiProfile *profile = pe_ai_profile(enemy_archetype(actor));
-    if (!pe_ai_propose_waypoint(actor, aya, classify_native_waypoint, profile, 1.0, &lateral_x, &lateral_z))
+    const PeAiEnvironment env = measure_environment(actor, aya);
+    if (!pe_ai_propose_waypoint_env(actor, aya, classify_native_waypoint, profile, &env, 1.0, &lateral_x, &lateral_z))
         return 0;
 
     /* Keep a forward component and leave acceleration, speed, and facing
