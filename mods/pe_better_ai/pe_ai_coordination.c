@@ -78,7 +78,41 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
     },
 };
 
+/* Data-driven intensity presets exposed under F1 -> Better AI -> Intensity.
+ * Adding a new preset requires only adding an enum value and one row here. */
+static const PeAiIntensityConfig s_intensities[PE_AI_INTENSITY_COUNT] = {
+    [PE_AI_INTENSITY_BALANCED] = {
+        .name = "Balanced",
+        .flank_scale = 1.0,
+        .stagger_scale = 1.0,
+        .commit_scale = 1.0,
+        .direct_weight_scale = 1.0,
+        .min_stagger = 4,
+    },
+    [PE_AI_INTENSITY_AGGRESSIVE] = {
+        .name = "Aggressive",
+        .flank_scale = 1.18,
+        .stagger_scale = 0.65,
+        .commit_scale = 0.75,
+        .direct_weight_scale = 1.40,
+        .min_stagger = 3,
+    },
+};
+
+static PeAiIntensity s_intensity = PE_AI_INTENSITY_BALANCED;
 static uint32_t s_battle_seed = 0x9e3779b9u;
+
+void pe_ai_set_intensity(PeAiIntensity intensity)
+{
+    s_intensity = (unsigned)intensity < PE_AI_INTENSITY_COUNT ? intensity : PE_AI_INTENSITY_BALANCED;
+}
+
+const PeAiIntensityConfig *pe_ai_intensity_config(PeAiIntensity intensity)
+{
+    if ((unsigned)intensity >= PE_AI_INTENSITY_COUNT)
+        return &s_intensities[PE_AI_INTENSITY_BALANCED];
+    return &s_intensities[intensity];
+}
 
 static uint32_t mix32(uint32_t x)
 {
@@ -128,7 +162,9 @@ static int live_battle_actor(const FieldActor *actor)
  * asynchronously every ~4-6s instead of jittering frame-to-frame. */
 static uint32_t actor_epoch_hash(const FieldActor *actor, const PeAiProfile *profile, uint32_t salt)
 {
-    const uint32_t period = profile->commit_frames > 0 ? (uint32_t)profile->commit_frames : 150u;
+    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
+    const double scaled = (profile->commit_frames > 0 ? profile->commit_frames : 150) * cfg->commit_scale;
+    const uint32_t period = scaled >= 30.0 ? (uint32_t)scaled : 30u;
     const uint32_t frame = g_BattleFrameCounter > 0 ? (uint32_t)g_BattleFrameCounter : 0u;
     const uint32_t slot = (uint32_t)actor->sub_id;
     const uint32_t epoch = (frame + slot * 47u) / period;
@@ -137,14 +173,16 @@ static uint32_t actor_epoch_hash(const FieldActor *actor, const PeAiProfile *pro
 
 static PeAiIntent select_intent(const FieldActor *actor, const PeAiProfile *profile)
 {
-    const unsigned total = profile->weight_direct + profile->weight_tight +
+    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
+    const unsigned direct = (unsigned)((double)profile->weight_direct * cfg->direct_weight_scale + 0.5);
+    const unsigned total = direct + profile->weight_tight +
                            profile->weight_wide + profile->weight_hold;
     if (total == 0)
         return PE_AI_INTENT_FLANK_TIGHT;
     unsigned roll = actor_epoch_hash(actor, profile, 1u) % total;
-    if (roll < profile->weight_direct)
+    if (roll < direct)
         return PE_AI_INTENT_DIRECT;
-    roll -= profile->weight_direct;
+    roll -= direct;
     if (roll < profile->weight_tight)
         return PE_AI_INTENT_FLANK_TIGHT;
     roll -= profile->weight_tight;
@@ -157,13 +195,14 @@ int pe_ai_windup_stagger(const FieldActor *actor, const PeAiProfile *profile)
 {
     if (!profile)
         return 12;
-    int stagger = profile->windup_stagger;
+    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
+    int stagger = (int)((double)profile->windup_stagger * cfg->stagger_scale + 0.5);
     if (profile->stagger_jitter > 0) {
         const unsigned span = (unsigned)(2 * profile->stagger_jitter + 1);
         const int delta = (int)(actor_epoch_hash(actor, profile, 3u) % span) - profile->stagger_jitter;
         stagger += delta;
     }
-    return stagger < 4 ? 4 : stagger;
+    return stagger < cfg->min_stagger ? cfg->min_stagger : stagger;
 }
 
 static double planar_dist(const FieldActor *a, const FieldActor *b)
@@ -270,11 +309,12 @@ int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, Pe
     const double mirror = (s_battle_seed & 1u) ? -1.0 : 1.0;
     double side = ((rank & 1) == 0 ? 1.0 : -1.0) * mirror;
 
-    /* Intent arc scale + subtle continuous variance (0.90..1.10) per commitment epoch. */
+    /* Intent arc scale + intensity preset scale + subtle continuous variance (0.90..1.10). */
+    const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
     const double intent_scale = intent == PE_AI_INTENT_FLANK_TIGHT ? 0.75
                               : intent == PE_AI_INTENT_FLANK_WIDE  ? 1.20 : 0.90;
     const double micro_var = 0.90 + 0.20 * ((double)(actor_epoch_hash(actor, profile, 2u) & 255u) / 255.0);
-    const double offset = profile->flank_offset * scale * intent_scale * micro_var *
+    const double offset = profile->flank_offset * cfg->flank_scale * scale * intent_scale * micro_var *
                           (rank >= 2 ? profile->wide_scale : 1.0);
 
     /* Perpendicular unit vector to the Anchor->Aya line. */

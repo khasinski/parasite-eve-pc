@@ -25,6 +25,21 @@ typedef enum PeAiIntent {
     PE_AI_INTENT_HOLD_RANGE
 } PeAiIntent;
 
+typedef enum PeAiIntensity {
+    PE_AI_INTENSITY_BALANCED = 0,
+    PE_AI_INTENSITY_AGGRESSIVE,
+    PE_AI_INTENSITY_COUNT
+} PeAiIntensity;
+
+typedef struct PeAiIntensityConfig {
+    const char *name;           /* label shown in the F1 menu */
+    double flank_scale;         /* multiplier on archetype lateral offsets */
+    double stagger_scale;       /* multiplier on windup stagger frames */
+    double commit_scale;        /* multiplier on tactical commitment window */
+    double direct_weight_scale; /* multiplier on direct-rush intent weight */
+    int min_stagger;            /* floor on windup stagger frames */
+} PeAiIntensityConfig;
+
 typedef struct PeAiProfile {
     double flank_offset;     /* base lateral offset in field units */
     double min_dist;         /* stop flanking closer than this to commit cleanly */
@@ -46,6 +61,8 @@ typedef struct PeAiProfile {
 typedef unsigned (*PeAiClassify)(const FieldActor *actor);
 
 void pe_ai_reset_battle(int room);
+void pe_ai_set_intensity(PeAiIntensity intensity);
+const PeAiIntensityConfig *pe_ai_intensity_config(PeAiIntensity intensity);
 const PeAiProfile *pe_ai_profile(PeAiArchetype archetype);
 int pe_ai_windup_stagger(const FieldActor *actor, const PeAiProfile *profile);
 int pe_ai_attack_should_wait(const FieldActor *actor, int player_recovering, PeAiClassify classify);

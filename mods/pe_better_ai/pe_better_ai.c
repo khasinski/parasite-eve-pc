@@ -35,6 +35,7 @@ enum {
 
 static int s_enabled;
 static int s_windup_marker;
+static int s_intensity;
 
 typedef struct PeAttackWait {
     const FieldActor *actor;
@@ -164,6 +165,7 @@ static int better_ai_reset_attack_wait(void *context, void *user)
 {
     (void)context;
     (void)user;
+    pe_ai_set_intensity((PeAiIntensity)s_intensity);
     if (g_BattleFrameCounter == 0) {
         memset(s_attack_wait, 0, sizeof s_attack_wait);
         pe_ai_reset_battle(pe_room_number());
@@ -622,8 +624,13 @@ static int better_ai_close_range(void *context, void *user)
 
 static int better_ai_init(void)
 {
+    static const char *s_intensity_names[PE_AI_INTENSITY_COUNT];
+    for (unsigned i = 0; i < PE_AI_INTENSITY_COUNT; ++i)
+        s_intensity_names[i] = pe_ai_intensity_config((PeAiIntensity)i)->name;
+
     s_enabled = 0;
     s_windup_marker = 1;
+    s_intensity = PE_AI_INTENSITY_BALANCED;
     pe_menu_begin(PE_MENU_PAGE);
     pe_menu_page(PE_PAGE_BETTER_AI, "Enemy coordination and windup warnings.", 50);
     pe_menu_alias_setting(PE_MENU_PAGE "/" PE_PAGE_BETTER_AI "/Enabled",
@@ -631,10 +638,14 @@ static int better_ai_init(void)
     if (pe_menu_register_toggle(PE_PAGE_BETTER_AI, "Enabled",
             "Experimental. Regular enemies can space out attacks. Supported enemies can reposition or recheck range.",
             &s_enabled, NULL) != 0 ||
+        pe_menu_register_choice(PE_PAGE_BETTER_AI, "Intensity",
+            "Balanced: readable attack waves. Aggressive: faster cadence, wider pincers, more surprise rushes.",
+            &s_intensity, s_intensity_names, PE_AI_INTENSITY_COUNT) != 0 ||
         pe_menu_register_toggle(PE_PAGE_BETTER_AI, "Windup marker",
             "Show a yellow exclamation mark above a regular enemy during a recognized windup.",
             &s_windup_marker, NULL) != 0)
         return -1;
+    pe_ai_set_intensity((PeAiIntensity)s_intensity);
 
     if (pe_hook_add(PE_HOOK_BATTLE_SCRIPT_ASSIGN, better_ai_plant_decision, NULL,
             PE_PRIORITY_NORMAL, MOD_ID) != 0 ||
