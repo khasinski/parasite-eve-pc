@@ -67,6 +67,18 @@ static const PeMutTraitConfig s_traits[PE_MUT_TRAIT_COUNT] = {
         .short_tag = "TWN",
         .r = 175, .g = 120, .b = 255,
     },
+    [PE_MUT_CRYO_STATIC] = {
+        .id = PE_MUT_CRYO_STATIC,
+        .name = "Cryo-Static Shell",
+        .short_tag = "CRY",
+        .r = 135, .g = 225, .b = 255,
+    },
+    [PE_MUT_HYPER_FRENZY] = {
+        .id = PE_MUT_HYPER_FRENZY,
+        .name = "Hyper-Metabolic Frenzy",
+        .short_tag = "FRZ",
+        .r = 240, .g = 55, .b = 85,
+    },
 };
 
 /* Central, easily adjustable tuning table (fun-first, zero-annoyance values). */
@@ -107,9 +119,24 @@ static const PeMutTuning s_tuning = {
     .twin_berserk_speed_pct = 110,    /* fair +10% speed in Berserk Grief */
     .twin_break_pe_pct = 20,          /* +20% PE burst on clean double-kill */
 
+    .cryo_rapid_hits = 4,
+    .cryo_window_frames = 60,
+    .cryo_heavy_hp_pct = 25,
+    .cryo_shatter_bonus_pct = 20,
+    .cryo_chill_frames = 45,
+    .cryo_chill_speed_pct = 65,       /* -35% slow during Cryo-Chill */
+
+    .frenzy_dormant_frames = 120,
+    .frenzy_overdrive_frames = 90,
+    .frenzy_overdrive_speed_pct = 118,/* +18% speed on Rushers/Controllers */
+    .frenzy_crash_frames = 60,
+    .frenzy_crash_speed_pct = 65,     /* -35% slow on Metabolic Crash */
+
     .bp_champion = 1,
     .bp_alpha = 2,
+    .bp_apex = 3,
     .bp_battle_cap = 2,
+    .bp_chrysler_high_cap = 3,
 };
 
 /* Authored pilot encounters (Day 2 Central Park + Day 3 NYPD). */
@@ -220,7 +247,7 @@ static int equipped_weapon_has_mod(unsigned mod_id)
     return 0;
 }
 
-static int regular_enemy_slot_for_actor(const FieldActor *actor)
+static int regular_enemy_info(const FieldActor *actor, int *out_species)
 {
     if (!actor)
         return -1;
@@ -236,11 +263,18 @@ static int regular_enemy_slot_for_actor(const FieldActor *actor)
                 continue;
             if (g_pe_creatures[key->creature].boss)
                 return -1;
+            if (out_species)
+                *out_species = (int)key->creature;
             return i;
         }
         return -1;
     }
     return -1;
+}
+
+static int regular_enemy_slot_for_actor(const FieldActor *actor)
+{
+    return regular_enemy_info(actor, NULL);
 }
 
 const FieldActor *pe_mut_find_actor_for_slot(int slot_index)
@@ -302,12 +336,13 @@ static void restore_aya_pe_pct(int pct, const char *reason, const char *toast_ms
 void pe_mut_reset_battle(void)
 {
     memset(&s_battle, 0, sizeof s_battle);
+    s_battle.bp_cap = s_tuning.bp_battle_cap;
     for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i)
         s_battle.slots[i].twin_partner = -1;
     pe_ai_set_intensity_boost(0);
 }
 
-static void assign_slot_trait(int slot_idx, PeMutTraitId trait, PeMutTier tier)
+void pe_mut_assign_slot(int slot_idx, PeMutTraitId trait, PeMutTraitId secondary, PeMutTier tier)
 {
     if (slot_idx < 0 || slot_idx >= PE_MUT_MAX_SLOTS || trait == PE_MUT_NONE)
         return;
@@ -315,24 +350,36 @@ static void assign_slot_trait(int slot_idx, PeMutTraitId trait, PeMutTier tier)
     if (st->assigned)
         return;
     st->trait = trait;
+    st->secondary_trait = secondary;
     st->tier = tier;
     st->assigned = 1;
     st->was_alive = g_BattleEnemySlots[slot_idx].combatant.hpAlive > 0;
     st->twin_partner = -1;
+    if (pe_mut_slot_has_trait(st, PE_MUT_HYPER_FRENZY)) {
+        st->frenzy_timer = s_tuning.frenzy_dormant_frames / 2; /* first overdrive sooner */
+        st->frenzy_overdrive = 0;
+    }
     s_battle.mutated_count++;
-    pe_log("mutation", "assign room=%d slot=%d trait=%s tier=%d",
-           s_battle.room, slot_idx, pe_mut_trait_config(trait)->name, (int)tier);
+    if (secondary != PE_MUT_NONE) {
+        pe_log("mutation", "assign room=%d slot=%d trait=%s+%s tier=%d",
+               s_battle.room, slot_idx,
+               pe_mut_trait_config(trait)->name,
+               pe_mut_trait_config(secondary)->name, (int)tier);
+    } else {
+        pe_log("mutation", "assign room=%d slot=%d trait=%s tier=%d",
+               s_battle.room, slot_idx, pe_mut_trait_config(trait)->name, (int)tier);
+    }
 }
 
-static void assign_twin_pair(int slot_a, int slot_b)
+void pe_mut_assign_twins(int slot_a, int slot_b)
 {
     if (slot_a < 0 || slot_b < 0 || slot_a == slot_b ||
         slot_a >= PE_MUT_MAX_SLOTS || slot_b >= PE_MUT_MAX_SLOTS)
         return;
     if (s_battle.slots[slot_a].assigned || s_battle.slots[slot_b].assigned)
         return;
-    assign_slot_trait(slot_a, PE_MUT_TWIN_LINK, PE_MUT_TIER_ALPHA);
-    assign_slot_trait(slot_b, PE_MUT_TWIN_LINK, PE_MUT_TIER_ALPHA);
+    pe_mut_assign_slot(slot_a, PE_MUT_TWIN_LINK, PE_MUT_NONE, PE_MUT_TIER_ALPHA);
+    pe_mut_assign_slot(slot_b, PE_MUT_TWIN_LINK, PE_MUT_NONE, PE_MUT_TIER_ALPHA);
     s_battle.slots[slot_a].twin_partner = slot_b;
     s_battle.slots[slot_b].twin_partner = slot_a;
 }
@@ -340,7 +387,10 @@ static void assign_twin_pair(int slot_a, int slot_b)
 static void assign_battle_mutations(int room)
 {
     int eligible[PE_MUT_MAX_SLOTS];
+    int eligible_species[PE_MUT_MAX_SLOTS];
     int eligible_count = 0;
+    int is_chrysler = 0;
+    int max_enemy_hp = 0;
 
     for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i) {
         const BattleEnemySlot *slot = &g_BattleEnemySlots[i];
@@ -349,9 +399,17 @@ static void assign_battle_mutations(int room)
         if (!alive)
             continue;
         const FieldActor *actor = pe_mut_find_actor_for_slot(i);
-        if (!actor || regular_enemy_slot_for_actor(actor) != i)
+        int species = -1;
+        if (!actor || regular_enemy_info(actor, &species) != i)
             continue;
-        eligible[eligible_count++] = i;
+        eligible[eligible_count] = i;
+        eligible_species[eligible_count] = species;
+        eligible_count++;
+        if (species >= 0 && (unsigned)species < PE_CREATURES && g_pe_creatures[species].ex)
+            is_chrysler = 1;
+        const int hp = slot->combatant.maxHp > 0 ? slot->combatant.maxHp : slot->combatant.hpAlive;
+        if (hp > max_enemy_hp)
+            max_enemy_hp = hp;
     }
 
     if (eligible_count == 0)
@@ -359,9 +417,18 @@ static void assign_battle_mutations(int room)
 
     s_battle.active = 1;
     s_battle.room = room;
+    s_battle.is_chrysler = is_chrysler;
+    s_battle.bp_cap = s_tuning.bp_battle_cap;
     s_battle.seed = mix32((uint32_t)room * 2654435761u ^ (uint32_t)eligible_count * 1013904223u);
 
-    /* First try authored pilot rules for the current room. */
+    /* EX Mode Auto / EX + Chrysler Focus delegate to the EX Director. */
+    if (g_pe_mut_scope == PE_MUT_SCOPE_EX_AUTO || g_pe_mut_scope == PE_MUT_SCOPE_EX_CHRYSLER) {
+        pe_mut_ex_assign_encounter(&s_battle, room, eligible, eligible_species,
+                                   eligible_count, is_chrysler, max_enemy_hp);
+        return;
+    }
+
+    /* Pilot mode / All Regular Fights: first check authored pilot rules. */
     int matched_pilot = 0;
     for (unsigned r = 0; r < sizeof s_pilot_rules / sizeof s_pilot_rules[0]; ++r) {
         const PeMutPilotRule *rule = &s_pilot_rules[r];
@@ -370,10 +437,10 @@ static void assign_battle_mutations(int room)
         if (rule->trait == PE_MUT_TWIN_LINK && eligible_count >= 2) {
             const int a = eligible[rule->slot < eligible_count ? rule->slot : 0];
             const int b = eligible[(rule->slot + 1) % eligible_count];
-            assign_twin_pair(a, b);
+            pe_mut_assign_twins(a, b);
             matched_pilot = 1;
         } else if (rule->slot < eligible_count) {
-            assign_slot_trait(eligible[rule->slot], rule->trait, rule->tier);
+            pe_mut_assign_slot(eligible[rule->slot], rule->trait, PE_MUT_NONE, rule->tier);
             matched_pilot = 1;
         }
     }
@@ -381,13 +448,17 @@ static void assign_battle_mutations(int room)
     if (matched_pilot || g_pe_mut_scope == PE_MUT_SCOPE_PILOT)
         return;
 
-    /* All Regular Fights mode: deterministically pick a pack-appropriate mutation. */
-    PeMutTraitId pool[7];
+    /* All Regular Fights fallback: deterministically pick a pack-appropriate mutation. */
+    const int pick_idx = (int)(s_battle.seed % (uint32_t)eligible_count);
+    PeMutTraitId pool[9];
     int pool_n = 0;
     pool[pool_n++] = PE_MUT_VOLATILE_RUPTURE;
     pool[pool_n++] = PE_MUT_CALCIFIED_CARAPACE;
     pool[pool_n++] = PE_MUT_MITO_SIPHON;
+    pool[pool_n++] = PE_MUT_CRYO_STATIC;
     pool[pool_n++] = PE_MUT_NECROTIC_BLOOM;
+    if (pe_mut_ex_is_frenzy_eligible(eligible_species[pick_idx]))
+        pool[pool_n++] = PE_MUT_HYPER_FRENZY;
     if (eligible_count >= 2) {
         pool[pool_n++] = PE_MUT_SYNAPTIC_CATALYST;
         pool[pool_n++] = PE_MUT_SYMBIOTIC_SCAVENGER;
@@ -395,11 +466,10 @@ static void assign_battle_mutations(int room)
     }
 
     const PeMutTraitId trait = pool[mix32(s_battle.seed ^ 0xA5A5u) % (uint32_t)pool_n];
-    const int pick_idx = (int)(s_battle.seed % (uint32_t)eligible_count);
     if (trait == PE_MUT_TWIN_LINK && eligible_count >= 2) {
-        assign_twin_pair(eligible[pick_idx], eligible[(pick_idx + 1) % eligible_count]);
+        pe_mut_assign_twins(eligible[pick_idx], eligible[(pick_idx + 1) % eligible_count]);
     } else {
-        assign_slot_trait(eligible[pick_idx], trait, PE_MUT_TIER_CHAMPION);
+        pe_mut_assign_slot(eligible[pick_idx], trait, PE_MUT_NONE, PE_MUT_TIER_CHAMPION);
     }
 }
 
@@ -534,7 +604,7 @@ static void notify_scavengers_of_death(int dead_slot)
         if (i == dead_slot)
             continue;
         PeMutSlotState *st = &s_battle.slots[i];
-        if (!st->assigned || st->trait != PE_MUT_SYMBIOTIC_SCAVENGER)
+        if (!pe_mut_slot_has_trait(st, PE_MUT_SYMBIOTIC_SCAVENGER))
             continue;
         if (!g_BattleEnemySlots[i].active || g_BattleEnemySlots[i].combatant.hpAlive <= 0)
             continue;
@@ -546,7 +616,8 @@ static void notify_scavengers_of_death(int dead_slot)
             continue;
 
         st->scavenger_stacks++;
-        st->tier = PE_MUT_TIER_ALPHA; /* empowered scavenger upgrades to Alpha bounty */
+        if (st->tier < PE_MUT_TIER_ALPHA)
+            st->tier = PE_MUT_TIER_ALPHA;
         st->flash_frames = 24;
         st->flash_r = 255; st->flash_g = 220; st->flash_b = 60;
         pe_log("mutation", "scavenger_overcharge room=%d slot=%d from=%d stacks=%d",
@@ -596,6 +667,15 @@ int pe_mut_on_battle_update(void *context, void *user)
             st->link_disrupt_frames--;
         if (st->shock_frames > 0)
             st->shock_frames--;
+        if (st->cryo_chill_frames > 0)
+            st->cryo_chill_frames--;
+        if (st->cryo_window_timer > 0) {
+            st->cryo_window_timer--;
+            if (st->cryo_window_timer == 0)
+                st->cryo_hits = 0;
+        }
+        if (st->frenzy_crash_frames > 0)
+            st->frenzy_crash_frames--;
 
         /* Detect ANY enemy death for Symbiotic Scavenger. */
         if (s_battle.tracked_alive[i] && !alive) {
@@ -610,20 +690,19 @@ int pe_mut_on_battle_update(void *context, void *user)
             st->was_alive = 0;
             st->defeated = 1;
 
-            if (st->trait == PE_MUT_VOLATILE_RUPTURE && !st->volatile_armed) {
+            if (pe_mut_slot_has_trait(st, PE_MUT_VOLATILE_RUPTURE) && !st->volatile_armed)
                 arm_volatile_fuse(i, pe_mut_find_actor_for_slot(i));
-            } else if (st->trait == PE_MUT_SYNAPTIC_CATALYST) {
+            if (pe_mut_slot_has_trait(st, PE_MUT_SYNAPTIC_CATALYST))
                 trigger_cellular_shock(i);
-            } else if (st->trait == PE_MUT_MITO_SIPHON) {
+            if (pe_mut_slot_has_trait(st, PE_MUT_MITO_SIPHON))
                 restore_aya_pe_pct(s_tuning.siphon_surge_pe_pct, "mito_siphon_kill",
                                    "Bio-Surge! +PE");
-            } else if (st->trait == PE_MUT_SYMBIOTIC_SCAVENGER && st->scavenger_stacks > 0) {
+            if (pe_mut_slot_has_trait(st, PE_MUT_SYMBIOTIC_SCAVENGER) && st->scavenger_stacks > 0)
                 restore_aya_pe_pct(s_tuning.scavenger_bounty_pe_pct, "scavenger_bounty",
                                    "Scavenger Bounty! +PE");
-            } else if (st->trait == PE_MUT_TWIN_LINK) {
+            if (pe_mut_slot_has_trait(st, PE_MUT_TWIN_LINK)) {
                 const int p = st->twin_partner;
                 if (st->twin_grace_frames > 0) {
-                    /* Killed second twin within the generous grace window! */
                     st->twin_grace_frames = 0;
                     pe_log("mutation", "twin_resonance_broken room=%d slot=%d", s_battle.room, i);
                     restore_aya_pe_pct(s_tuning.twin_break_pe_pct, "twin_resonance_broken",
@@ -631,7 +710,6 @@ int pe_mut_on_battle_update(void *context, void *user)
                 } else if (p >= 0 && p < PE_MUT_MAX_SLOTS &&
                            g_BattleEnemySlots[p].active &&
                            g_BattleEnemySlots[p].combatant.hpAlive > 0) {
-                    /* First twin died -> start generous grace window on partner. */
                     s_battle.slots[p].twin_grace_frames = s_tuning.twin_grace_frames;
                     s_battle.slots[p].flash_frames = 18;
                     s_battle.slots[p].flash_r = 210;
@@ -658,8 +736,25 @@ int pe_mut_on_battle_update(void *context, void *user)
                 detonate_volatile(i);
         }
 
+        /* Tick Hyper-Metabolic Frenzy Dormant <-> Overdrive cycle. */
+        if (alive && pe_mut_slot_has_trait(st, PE_MUT_HYPER_FRENZY) && st->frenzy_crash_frames == 0) {
+            if (st->frenzy_timer > 0) {
+                st->frenzy_timer--;
+            } else {
+                st->frenzy_overdrive = !st->frenzy_overdrive;
+                st->frenzy_crashed_cycle = 0;
+                st->frenzy_timer = st->frenzy_overdrive ? s_tuning.frenzy_overdrive_frames
+                                                        : s_tuning.frenzy_dormant_frames;
+                if (st->frenzy_overdrive) {
+                    st->flash_frames = 12;
+                    st->flash_r = 255; st->flash_g = 75; st->flash_b = 110;
+                    pe_log("mutation", "frenzy_overdrive room=%d slot=%d", s_battle.room, i);
+                }
+            }
+        }
+
         /* Tick Twin-Link grace countdown -> Berserk Grief if expired. */
-        if (st->assigned && alive && st->trait == PE_MUT_TWIN_LINK) {
+        if (alive && pe_mut_slot_has_trait(st, PE_MUT_TWIN_LINK)) {
             if (st->twin_grace_frames > 0) {
                 st->twin_grace_frames--;
                 if (st->twin_grace_frames == 0 && !st->twin_berserk) {
@@ -675,19 +770,19 @@ int pe_mut_on_battle_update(void *context, void *user)
         }
 
         /* Track active Synaptic Catalyst link. */
-        if (st->assigned && alive && st->trait == PE_MUT_SYNAPTIC_CATALYST &&
+        if (alive && pe_mut_slot_has_trait(st, PE_MUT_SYNAPTIC_CATALYST) &&
             st->link_disrupt_frames == 0) {
             any_catalyst_live = 1;
         }
 
         /* Track active Mitochondrial Siphon drain range. */
-        if (st->assigned && alive && actor && st->trait == PE_MUT_MITO_SIPHON) {
+        if (alive && actor && pe_mut_slot_has_trait(st, PE_MUT_MITO_SIPHON)) {
             if (actor_dist_units(actor, g_PlayerEntity) <= s_tuning.siphon_radius_u)
                 any_siphon_draining = 1;
         }
 
         /* Tick Necrotic Bloom proximity exposure below HP threshold. */
-        if (st->assigned && alive && actor && st->trait == PE_MUT_NECROTIC_BLOOM) {
+        if (alive && actor && pe_mut_slot_has_trait(st, PE_MUT_NECROTIC_BLOOM)) {
             const int max_hp = slot->combatant.maxHp > 0 ? slot->combatant.maxHp : 1;
             const int hp_pct = (slot->combatant.hpAlive * 100) / max_hp;
             if (hp_pct <= s_tuning.necrotic_hp_pct &&
@@ -736,8 +831,8 @@ int pe_mut_on_enemy_damage(void *context, void *user)
         equipped_weapon_has_mod(0x08u);
 
     /* Calcified Carapace: front hits stay 100% vanilla; flank/rear, point-blank
-     * Shotgun, Launcher, or Acid/Heat round shatters the carapace for +35% once. */
-    if (st->assigned && st->trait == PE_MUT_CALCIFIED_CARAPACE && !st->shattered && query->ordinary) {
+     * Shotgun, Launcher, or Acid/Heat round shatters for +35% once. */
+    if (pe_mut_slot_has_trait(st, PE_MUT_CALCIFIED_CARAPACE) && !st->shattered && query->ordinary) {
         int shatter = 0;
         const char *via = NULL;
 
@@ -778,8 +873,46 @@ int pe_mut_on_enemy_damage(void *context, void *user)
         }
     }
 
+    /* Cryo-Static Shell: 4 rapid hits within 60f OR 1 heavy hit >= 25% max HP
+     * shatters once for +20% bonus damage + 45f Cryo-Chill (-35% slow). */
+    if (pe_mut_slot_has_trait(st, PE_MUT_CRYO_STATIC) && !st->cryo_shattered) {
+        const int ref_hp = slot->combatant.maxHp > 0 ? slot->combatant.maxHp
+                                                     : slot->combatant.hpAlive;
+        const int heavy_hit = ref_hp > 0 && (*query->damage * 100) >= (ref_hp * s_tuning.cryo_heavy_hp_pct);
+        st->cryo_hits++;
+        st->cryo_window_timer = s_tuning.cryo_window_frames;
+        if (heavy_hit || st->cryo_hits >= s_tuning.cryo_rapid_hits) {
+            int bonus = (*query->damage * s_tuning.cryo_shatter_bonus_pct) / 100;
+            if (bonus < 1)
+                bonus = 1;
+            *query->damage += bonus;
+            st->cryo_shattered = 1;
+            st->cryo_chill_frames = s_tuning.cryo_chill_frames;
+            st->flash_frames = 24;
+            st->flash_r = 175; st->flash_g = 240; st->flash_b = 255;
+            pe_log("mutation", "cryo_shatter room=%d slot=%d via=%s bonus=%d total=%d",
+                   s_battle.room, slot_idx, heavy_hit ? "heavy" : "rapid", bonus, *query->damage);
+            pe_toast("Cryo Shatter! (+20% & Slow)");
+        }
+    }
+
+    /* Hyper-Metabolic Frenzy: any hit during Overdrive triggers Metabolic Crash
+     * (cancels Overdrive + 60f slow, once per Overdrive cycle). */
+    if (pe_mut_slot_has_trait(st, PE_MUT_HYPER_FRENZY) && st->frenzy_overdrive &&
+        !st->frenzy_crashed_cycle) {
+        st->frenzy_overdrive = 0;
+        st->frenzy_crashed_cycle = 1;
+        st->frenzy_timer = s_tuning.frenzy_dormant_frames;
+        st->frenzy_crash_frames = s_tuning.frenzy_crash_frames;
+        st->flash_frames = 22;
+        st->flash_r = 255; st->flash_g = 170; st->flash_b = 180;
+        pe_log("mutation", "metabolic_crash room=%d slot=%d frames=%d",
+               s_battle.room, slot_idx, st->frenzy_crash_frames);
+        pe_toast("Metabolic Crash! Slowed.");
+    }
+
     /* Bio-Resonant Pair: while both twins are alive, 20% of damage echoes to partner. */
-    if (st->assigned && st->trait == PE_MUT_TWIN_LINK &&
+    if (pe_mut_slot_has_trait(st, PE_MUT_TWIN_LINK) &&
         st->twin_partner >= 0 && st->twin_partner < PE_MUT_MAX_SLOTS) {
         BattleEnemySlot *partner = &g_BattleEnemySlots[st->twin_partner];
         if (partner->active && partner->combatant.hpAlive > 1) {
@@ -805,7 +938,7 @@ int pe_mut_on_enemy_damage(void *context, void *user)
             if (i == slot_idx)
                 continue;
             PeMutSlotState *cat = &s_battle.slots[i];
-            if (cat->assigned && cat->trait == PE_MUT_SYNAPTIC_CATALYST &&
+            if (pe_mut_slot_has_trait(cat, PE_MUT_SYNAPTIC_CATALYST) &&
                 g_BattleEnemySlots[i].active && g_BattleEnemySlots[i].combatant.hpAlive > 0) {
                 cat->link_disrupt_frames = s_tuning.catalyst_disrupt_frames;
                 pe_log("mutation", "catalyst_disrupt room=%d cat_slot=%d hit_slot=%d frames=%d",
@@ -815,7 +948,7 @@ int pe_mut_on_enemy_damage(void *context, void *user)
     }
 
     /* Volatile Rupture: arm the death-swell fuse immediately on lethal hit. */
-    if (st->assigned && st->trait == PE_MUT_VOLATILE_RUPTURE && !st->volatile_armed &&
+    if (pe_mut_slot_has_trait(st, PE_MUT_VOLATILE_RUPTURE) && !st->volatile_armed &&
         *query->damage >= slot->combatant.hpAlive) {
         arm_volatile_fuse(slot_idx, actor);
     }
@@ -842,17 +975,22 @@ int pe_mut_on_actor_step(void *context, void *user)
         return 0;
 
     const PeMutSlotState *st = &s_battle.slots[slot_idx];
-    if (st->shock_frames > 0) {
-        const int pct = s_tuning.catalyst_shock_speed_pct;
+    int pct = 100;
+    if (st->shock_frames > 0)
+        pct = s_tuning.catalyst_shock_speed_pct;
+    else if (st->frenzy_crash_frames > 0)
+        pct = s_tuning.frenzy_crash_speed_pct;
+    else if (st->cryo_chill_frames > 0)
+        pct = s_tuning.cryo_chill_speed_pct;
+    else if (pe_mut_slot_has_trait(st, PE_MUT_HYPER_FRENZY) && st->frenzy_overdrive)
+        pct = s_tuning.frenzy_overdrive_speed_pct;
+    else if (pe_mut_slot_has_trait(st, PE_MUT_TWIN_LINK) && st->twin_berserk)
+        pct = s_tuning.twin_berserk_speed_pct;
+
+    if (pct != 100) {
         if (step->speed && *step->speed > 1)
             *step->speed = (*step->speed * pct) / 100;
         if (step->anim && *step->anim > 1)
-            *step->anim = (*step->anim * pct) / 100;
-    } else if (st->assigned && st->trait == PE_MUT_TWIN_LINK && st->twin_berserk) {
-        const int pct = s_tuning.twin_berserk_speed_pct;
-        if (step->speed && *step->speed > 0)
-            *step->speed = (*step->speed * pct) / 100;
-        if (step->anim && *step->anim > 0)
             *step->anim = (*step->anim * pct) / 100;
     }
     return 0;
@@ -887,7 +1025,7 @@ int pe_mut_on_enemy_power(void *context, void *user)
         return 0;
 
     const PeMutSlotState *st = &s_battle.slots[slot_idx];
-    if (st->assigned && st->trait == PE_MUT_SYMBIOTIC_SCAVENGER && st->scavenger_stacks > 0) {
+    if (pe_mut_slot_has_trait(st, PE_MUT_SYMBIOTIC_SCAVENGER) && st->scavenger_stacks > 0) {
         const int pct = 100 + st->scavenger_stacks * s_tuning.scavenger_power_per_stack;
         query->power = (query->power * pct) / 100;
     }
@@ -908,22 +1046,25 @@ int pe_mut_on_battle_rewards(void *context, void *user)
         const PeMutSlotState *st = &s_battle.slots[i];
         if (!st->assigned)
             continue;
-        if (st->tier == PE_MUT_TIER_ALPHA)
+        if (st->tier == PE_MUT_TIER_APEX)
+            bonus_bp += s_tuning.bp_apex;
+        else if (st->tier == PE_MUT_TIER_ALPHA)
             bonus_bp += s_tuning.bp_alpha;
         else if (st->tier == PE_MUT_TIER_CHAMPION)
             bonus_bp += s_tuning.bp_champion;
     }
 
-    if (bonus_bp > s_tuning.bp_battle_cap)
-        bonus_bp = s_tuning.bp_battle_cap;
+    const int cap = s_battle.bp_cap > 0 ? s_battle.bp_cap : s_tuning.bp_battle_cap;
+    if (bonus_bp > cap)
+        bonus_bp = cap;
 
     if (bonus_bp > 0) {
         u32 bp = g_AyaSaveState.bonus_points + (u32)bonus_bp;
         if (bp > 0x1869Fu)
             bp = 0x1869Fu;
         g_AyaSaveState.bonus_points = bp;
-        pe_log("mutation", "reward_bp room=%d bonus_bp=%d total_bp=%u",
-               s_battle.room, bonus_bp, (unsigned)bp);
+        pe_log("mutation", "reward_bp room=%d bonus_bp=%d cap=%d total_bp=%u",
+               s_battle.room, bonus_bp, cap, (unsigned)bp);
         char msg[48];
         snprintf(msg, sizeof msg, "Mutation cleared! +%d BP", bonus_bp);
         pe_toast(msg);

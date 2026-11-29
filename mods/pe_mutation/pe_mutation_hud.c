@@ -31,16 +31,16 @@ static void draw_dotted_link(RenderNativeTag *ot, RenderColorTilePacket dots[6],
 }
 
 /* Screen-space PS1-authentic HUD cues for Mitochondrial Mutation:
- *  - Colored outlined trait emblem above each live mutated enemy
+ *  - Colored outlined trait emblem above each live mutated enemy (gold-rimmed split badge for Apex)
  *  - Expanding orange-red fuse bar on armed Volatile Rupture corpses
  *  - Dotted glowing cyan filament from live Synaptic Catalyst to packmates
  *  - Dotted purple tether from Mitochondrial Siphon to Aya while draining
  *  - Gold overcharge pips above empowered Symbiotic Scavenger
  *  - Dotted violet filament between Bio-Resonant Pair + grace countdown bar
- *  - Brief pale-blue bar above Cellular-Shocked packmates */
+ *  - Status bars for Cellular Shock, Cryo-Chill, and Metabolic Crash */
 int pe_mut_on_battle_hud(void *context, void *user)
 {
-    static RenderColorTilePacket badges[2][PE_MUT_MAX_SLOTS][2];
+    static RenderColorTilePacket badges[2][PE_MUT_MAX_SLOTS][3];
     static RenderColorTilePacket fuses[2][PE_MUT_MAX_SLOTS][2];
     static RenderColorTilePacket bars[2][PE_MUT_MAX_SLOTS];
     static RenderColorTilePacket pips[2][PE_MUT_MAX_SLOTS][2];
@@ -82,21 +82,30 @@ int pe_mut_on_battle_hud(void *context, void *user)
             if ((!x && !y) || y < 28)
                 continue;
 
-            /* Trait emblem (hidden once Calcified Carapace is shattered). */
-            if (st->assigned && !(st->trait == PE_MUT_CALCIFIED_CARAPACE && st->shattered)) {
+            const int hide_carapace = st->trait == PE_MUT_CALCIFIED_CARAPACE &&
+                                      st->secondary_trait == PE_MUT_NONE && st->shattered;
+            const int hide_cryo = st->trait == PE_MUT_CRYO_STATIC &&
+                                  st->secondary_trait == PE_MUT_NONE && st->cryo_shattered;
+
+            if (st->assigned && !hide_carapace && !hide_cryo) {
                 const PeMutTraitConfig *cfg = pe_mut_trait_config(st->trait);
                 unsigned char r = cfg->r, g = cfg->g, b = cfg->b;
 
-                if (st->trait == PE_MUT_VOLATILE_RUPTURE && slot->combatant.maxHp > 0 &&
+                if (pe_mut_slot_has_trait(st, PE_MUT_VOLATILE_RUPTURE) && slot->combatant.maxHp > 0 &&
                     (slot->combatant.hpAlive * 100) / slot->combatant.maxHp <= tuning->volatile_pulse_hp_pct) {
                     if ((g_BattleFrameCounter / 4) & 1) {
                         r = 255; g = 230; b = 120;
                     }
                 }
-                if (st->trait == PE_MUT_SYNAPTIC_CATALYST && st->link_disrupt_frames > 0) {
+                if (pe_mut_slot_has_trait(st, PE_MUT_SYNAPTIC_CATALYST) && st->link_disrupt_frames > 0) {
                     r /= 3; g /= 3; b /= 3;
                 }
-                if (st->trait == PE_MUT_TWIN_LINK && st->twin_berserk) {
+                if (pe_mut_slot_has_trait(st, PE_MUT_HYPER_FRENZY) && st->frenzy_overdrive) {
+                    if ((g_BattleFrameCounter / 3) & 1) {
+                        r = 255; g = 90; b = 125;
+                    }
+                }
+                if (pe_mut_slot_has_trait(st, PE_MUT_TWIN_LINK) && st->twin_berserk) {
                     if ((g_BattleFrameCounter / 3) & 1) {
                         r = 255; g = 90; b = 210;
                     }
@@ -106,24 +115,52 @@ int pe_mut_on_battle_hud(void *context, void *user)
                 }
 
                 RenderColorTilePacket *tile = badges[buffer][i];
-                SetTile(&tile[0]);
-                tile[0].r0 = r; tile[0].g0 = g; tile[0].b0 = b;
-                tile[0].x0 = (short)(x - 4);
-                tile[0].y0 = (short)(y - 26);
-                tile[0].w = 8;
-                tile[0].h = 4;
-                AddPrim(ot, &tile[0]);
+                if (st->secondary_trait != PE_MUT_NONE) {
+                    /* Apex dual-trait: left half primary color, right half secondary, gold rim */
+                    const PeMutTraitConfig *cfg2 = pe_mut_trait_config(st->secondary_trait);
+                    SetTile(&tile[0]);
+                    tile[0].r0 = r; tile[0].g0 = g; tile[0].b0 = b;
+                    tile[0].x0 = (short)(x - 5);
+                    tile[0].y0 = (short)(y - 26);
+                    tile[0].w = 5;
+                    tile[0].h = 4;
+                    AddPrim(ot, &tile[0]);
 
-                SetTile(&tile[1]);
-                tile[1].r0 = 24; tile[1].g0 = 20; tile[1].b0 = 28;
-                tile[1].x0 = (short)(x - 5);
-                tile[1].y0 = (short)(y - 27);
-                tile[1].w = 10;
-                tile[1].h = 6;
-                AddPrim(ot, &tile[1]);
+                    SetTile(&tile[1]);
+                    tile[1].r0 = cfg2->r; tile[1].g0 = cfg2->g; tile[1].b0 = cfg2->b;
+                    tile[1].x0 = (short)x;
+                    tile[1].y0 = (short)(y - 26);
+                    tile[1].w = 5;
+                    tile[1].h = 4;
+                    AddPrim(ot, &tile[1]);
+
+                    SetTile(&tile[2]);
+                    tile[2].r0 = 245; tile[2].g0 = 205; tile[2].b0 = 70; /* gold Apex rim */
+                    tile[2].x0 = (short)(x - 6);
+                    tile[2].y0 = (short)(y - 27);
+                    tile[2].w = 12;
+                    tile[2].h = 6;
+                    AddPrim(ot, &tile[2]);
+                } else {
+                    SetTile(&tile[0]);
+                    tile[0].r0 = r; tile[0].g0 = g; tile[0].b0 = b;
+                    tile[0].x0 = (short)(x - 4);
+                    tile[0].y0 = (short)(y - 26);
+                    tile[0].w = 8;
+                    tile[0].h = 4;
+                    AddPrim(ot, &tile[0]);
+
+                    SetTile(&tile[1]);
+                    tile[1].r0 = 24; tile[1].g0 = 20; tile[1].b0 = 28;
+                    tile[1].x0 = (short)(x - 5);
+                    tile[1].y0 = (short)(y - 27);
+                    tile[1].w = 10;
+                    tile[1].h = 6;
+                    AddPrim(ot, &tile[1]);
+                }
 
                 /* Symbiotic Scavenger overcharge stack pips (1 or 2 bright gold dots). */
-                if (st->trait == PE_MUT_SYMBIOTIC_SCAVENGER && st->scavenger_stacks > 0) {
+                if (pe_mut_slot_has_trait(st, PE_MUT_SYMBIOTIC_SCAVENGER) && st->scavenger_stacks > 0) {
                     const int stacks = st->scavenger_stacks > 2 ? 2 : st->scavenger_stacks;
                     for (int s = 0; s < stacks; ++s) {
                         RenderColorTilePacket *pip = &pips[buffer][i][s];
@@ -138,7 +175,7 @@ int pe_mut_on_battle_hud(void *context, void *user)
                 }
             }
 
-            /* Secondary bar: Cellular Shock (pale blue) or Twin-Link grace window (violet). */
+            /* Secondary status bar: Cellular Shock / Cryo-Chill / Metabolic Crash / Twin grace. */
             if (st->shock_frames > 0) {
                 RenderColorTilePacket *bar = &bars[buffer][i];
                 const int w = 2 + (12 * st->shock_frames) / tuning->catalyst_shock_frames;
@@ -149,7 +186,27 @@ int pe_mut_on_battle_hud(void *context, void *user)
                 bar->w = (unsigned short)w;
                 bar->h = 2;
                 AddPrim(ot, bar);
-            } else if (st->assigned && st->trait == PE_MUT_TWIN_LINK && st->twin_grace_frames > 0) {
+            } else if (st->cryo_chill_frames > 0) {
+                RenderColorTilePacket *bar = &bars[buffer][i];
+                const int w = 2 + (12 * st->cryo_chill_frames) / tuning->cryo_chill_frames;
+                SetTile(bar);
+                bar->r0 = 175; bar->g0 = 240; bar->b0 = 255;
+                bar->x0 = (short)(x - w / 2);
+                bar->y0 = (short)(y - 18);
+                bar->w = (unsigned short)w;
+                bar->h = 2;
+                AddPrim(ot, bar);
+            } else if (st->frenzy_crash_frames > 0) {
+                RenderColorTilePacket *bar = &bars[buffer][i];
+                const int w = 2 + (12 * st->frenzy_crash_frames) / tuning->frenzy_crash_frames;
+                SetTile(bar);
+                bar->r0 = 255; bar->g0 = 165; bar->b0 = 175;
+                bar->x0 = (short)(x - w / 2);
+                bar->y0 = (short)(y - 18);
+                bar->w = (unsigned short)w;
+                bar->h = 2;
+                AddPrim(ot, bar);
+            } else if (pe_mut_slot_has_trait(st, PE_MUT_TWIN_LINK) && st->twin_grace_frames > 0) {
                 RenderColorTilePacket *bar = &bars[buffer][i];
                 const int w = 2 + (14 * st->twin_grace_frames) / tuning->twin_grace_frames;
                 SetTile(bar);
@@ -162,7 +219,7 @@ int pe_mut_on_battle_hud(void *context, void *user)
             }
 
             /* Bio-Resonant Pair violet filament between live twins. */
-            if (!twin_drawn && st->assigned && st->trait == PE_MUT_TWIN_LINK &&
+            if (!twin_drawn && pe_mut_slot_has_trait(st, PE_MUT_TWIN_LINK) &&
                 st->twin_partner > i && st->twin_partner < PE_MUT_MAX_SLOTS &&
                 g_BattleEnemySlots[st->twin_partner].active &&
                 g_BattleEnemySlots[st->twin_partner].combatant.hpAlive > 0) {
@@ -180,8 +237,8 @@ int pe_mut_on_battle_hud(void *context, void *user)
             }
 
             /* Mitochondrial Siphon purple tether to Aya while draining. */
-            if (!siphon_drawn && state->siphon_draining && st->assigned &&
-                st->trait == PE_MUT_MITO_SIPHON && g_PlayerEntity) {
+            if (!siphon_drawn && state->siphon_draining &&
+                pe_mut_slot_has_trait(st, PE_MUT_MITO_SIPHON) && g_PlayerEntity) {
                 double ax = 0.0, ay = 0.0;
                 if (pe_mut_project_world_point(g_PlayerEntity->pos_x, g_PlayerEntity->pos_y,
                                                g_PlayerEntity->pos_z, &ax, &ay)) {
@@ -232,7 +289,7 @@ int pe_mut_on_battle_hud(void *context, void *user)
         int cat_idx = -1;
         for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i) {
             const PeMutSlotState *st = &state->slots[i];
-            if (st->assigned && st->trait == PE_MUT_SYNAPTIC_CATALYST &&
+            if (pe_mut_slot_has_trait(st, PE_MUT_SYNAPTIC_CATALYST) &&
                 st->link_disrupt_frames == 0 &&
                 g_BattleEnemySlots[i].active && g_BattleEnemySlots[i].combatant.hpAlive > 0) {
                 cat_idx = i;

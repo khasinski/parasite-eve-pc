@@ -9,7 +9,8 @@
 #define PE_PAGE_MUTATION PE_PAGE_COMBAT "/Mitochondrial Mutation"
 
 int g_pe_mut_enabled = 0;
-int g_pe_mut_scope = PE_MUT_SCOPE_PILOT;
+int g_pe_mut_scope = PE_MUT_SCOPE_EX_AUTO;
+int g_pe_mut_ex_intensity = PE_MUT_EX_STANDARD;
 int g_pe_mut_indicators = 1;
 int g_pe_mut_bp_bonus = 1;
 
@@ -17,28 +18,38 @@ static int mutation_init(void)
 {
     static const char *const s_scope_names[PE_MUT_SCOPE_COUNT] = {
         "Pilot (Day 2)",
+        "EX Mode Auto",
+        "EX + Chrysler Focus",
         "All Regular Fights",
+    };
+    static const char *const s_ex_intensity_names[PE_MUT_EX_INTENSITY_COUNT] = {
+        "Standard",
+        "Relentless",
     };
 
     g_pe_mut_enabled = 0;
-    g_pe_mut_scope = PE_MUT_SCOPE_PILOT;
+    g_pe_mut_scope = PE_MUT_SCOPE_EX_AUTO;
+    g_pe_mut_ex_intensity = PE_MUT_EX_STANDARD;
     g_pe_mut_indicators = 1;
     g_pe_mut_bp_bonus = 1;
     pe_mut_reset_battle();
 
     pe_menu_begin(PE_MENU_PAGE);
-    pe_menu_page(PE_PAGE_MUTATION, "Opt-in biological enemy variants (Volatile, Catalyst, Carapace, Siphon, Scavenger, Twin-Link).", 55);
+    pe_menu_page(PE_PAGE_MUTATION, "Opt-in biological enemy variants for EX Mode, Chrysler Building, and regular fights.", 55);
     if (pe_menu_register_toggle(PE_PAGE_MUTATION, "Enabled",
             "Experimental. Mutate regular enemies with biological traits (bosses remain vanilla).",
             &g_pe_mut_enabled, NULL) != 0 ||
         pe_menu_register_choice(PE_PAGE_MUTATION, "Scope",
-            "Pilot (Day 2): curated Central Park encounters. All Regular Fights: any non-boss battle.",
+            "EX Mode Auto: active on NG+/Chrysler. EX + Chrysler: tower & Day 6. Pilot: curated Day 2/3. All: any non-boss.",
             &g_pe_mut_scope, s_scope_names, PE_MUT_SCOPE_COUNT) != 0 ||
+        pe_menu_register_choice(PE_PAGE_MUTATION, "EX Intensity",
+            "Standard: paced EX & Chrysler curve. Relentless: higher density & earlier Apex packs.",
+            &g_pe_mut_ex_intensity, s_ex_intensity_names, PE_MUT_EX_INTENSITY_COUNT) != 0 ||
         pe_menu_register_toggle(PE_PAGE_MUTATION, "Indicators",
-            "Show trait emblems, Volatile fuse bars, and Synaptic Catalyst links.",
+            "Show trait emblems, Volatile fuse bars, Synaptic/Twin links, and Apex badges.",
             &g_pe_mut_indicators, NULL) != 0 ||
         pe_menu_register_toggle(PE_PAGE_MUTATION, "Bonus BP",
-            "Award +1/+2 Bonus Points (capped at +2/battle) when defeating mutated enemies.",
+            "Award +1/+2/+3 Bonus Points (capped per battle) when defeating mutated enemies.",
             &g_pe_mut_bp_bonus, NULL) != 0)
         return -1;
 

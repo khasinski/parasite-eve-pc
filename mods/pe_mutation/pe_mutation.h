@@ -17,20 +17,31 @@ typedef enum PeMutTraitId {
     PE_MUT_MITO_SIPHON,
     PE_MUT_SYMBIOTIC_SCAVENGER,
     PE_MUT_TWIN_LINK,
+    PE_MUT_CRYO_STATIC,
+    PE_MUT_HYPER_FRENZY,
     PE_MUT_TRAIT_COUNT
 } PeMutTraitId;
 
 typedef enum PeMutTier {
     PE_MUT_TIER_NONE = 0,
     PE_MUT_TIER_CHAMPION = 1,
-    PE_MUT_TIER_ALPHA = 2
+    PE_MUT_TIER_ALPHA = 2,
+    PE_MUT_TIER_APEX = 3
 } PeMutTier;
 
 typedef enum PeMutScope {
     PE_MUT_SCOPE_PILOT = 0,
-    PE_MUT_SCOPE_ALL_REGULAR = 1,
+    PE_MUT_SCOPE_EX_AUTO = 1,
+    PE_MUT_SCOPE_EX_CHRYSLER = 2,
+    PE_MUT_SCOPE_ALL_REGULAR = 3,
     PE_MUT_SCOPE_COUNT
 } PeMutScope;
+
+typedef enum PeMutExIntensity {
+    PE_MUT_EX_STANDARD = 0,
+    PE_MUT_EX_RELENTLESS = 1,
+    PE_MUT_EX_INTENSITY_COUNT
+} PeMutExIntensity;
 
 typedef struct PeMutTraitConfig {
     PeMutTraitId id;
@@ -83,14 +94,32 @@ typedef struct PeMutTuning {
     int twin_berserk_speed_pct;    /* movement/anim speed % during Berserk Grief (110 = +10%) */
     int twin_break_pe_pct;         /* instant PE % burst on killing second twin in window */
 
+    /* Cryo-Static Shell (EX-exclusive hit-cadence shatter) */
+    int cryo_rapid_hits;           /* hits within window to shatter (4) */
+    int cryo_window_frames;        /* cadence window in unpaused frames (60) */
+    int cryo_heavy_hp_pct;         /* single hit >= this % of max HP shatters immediately (25) */
+    int cryo_shatter_bonus_pct;    /* bonus damage % on cryo shatter (20) */
+    int cryo_chill_frames;         /* slow duration after shatter (45) */
+    int cryo_chill_speed_pct;      /* speed % during Cryo-Chill (65 = -35% slow) */
+
+    /* Hyper-Metabolic Frenzy (EX-exclusive Rusher/Controller tempo trait) */
+    int frenzy_dormant_frames;     /* normal phase frames (120) */
+    int frenzy_overdrive_frames;   /* overdrive phase frames (90) */
+    int frenzy_overdrive_speed_pct;/* speed % during Overdrive (118 = +18%) */
+    int frenzy_crash_frames;       /* Metabolic Crash slow duration on interrupt (60) */
+    int frenzy_crash_speed_pct;    /* speed % during Metabolic Crash (65 = -35% slow) */
+
     /* Rewards */
     int bp_champion;               /* BP per Champion */
     int bp_alpha;                  /* BP per Alpha */
-    int bp_battle_cap;             /* max bonus BP per encounter */
+    int bp_apex;                   /* BP per Apex (Chrysler F61-77) */
+    int bp_battle_cap;             /* standard cap (+2) */
+    int bp_chrysler_high_cap;      /* Chrysler F41-77 cap (+3) */
 } PeMutTuning;
 
 typedef struct PeMutSlotState {
     PeMutTraitId trait;
+    PeMutTraitId secondary_trait;  /* PE_MUT_NONE unless Apex (Chrysler F61-77) */
     PeMutTier tier;
     int assigned;
     int was_alive;
@@ -118,6 +147,18 @@ typedef struct PeMutSlotState {
     int twin_grace_frames;         /* >0: countdown after partner died */
     int twin_berserk;              /* 1: grace expired, twin is in Berserk Grief */
 
+    /* Cryo-Static Shell */
+    int cryo_shattered;
+    int cryo_hits;
+    int cryo_window_timer;
+    int cryo_chill_frames;
+
+    /* Hyper-Metabolic Frenzy */
+    int frenzy_timer;
+    int frenzy_overdrive;
+    int frenzy_crashed_cycle;
+    int frenzy_crash_frames;
+
     /* Brief HUD feedback flash */
     int flash_frames;
     unsigned char flash_r, flash_g, flash_b;
@@ -126,18 +167,28 @@ typedef struct PeMutSlotState {
 typedef struct PeMutBattleState {
     int active;
     int room;
+    int is_chrysler;
+    int ex_band;                   /* 0 = non-EX, 1..6 = EX Days, 11..17 = Chrysler Bands 1..7 */
+    int bp_cap;                    /* battle BP cap (+2 or +3 in high Chrysler) */
     int mutated_count;
     int catalyst_active;
     int siphon_draining;           /* 1 while any live Siphon is within range of Aya */
     int twin_berserk_active;       /* 1 while any live Twin is in Berserk Grief */
-    int tracked_alive[PE_MUT_MAX_SLOTS]; /* tracks all enemies for Scavenger death detection */
+    int tracked_alive[PE_MUT_MAX_SLOTS];
     uint32_t seed;
     PeMutSlotState slots[PE_MUT_MAX_SLOTS];
 } PeMutBattleState;
 
+static inline int pe_mut_slot_has_trait(const PeMutSlotState *st, PeMutTraitId trait)
+{
+    return st && st->assigned && trait != PE_MUT_NONE &&
+           (st->trait == trait || st->secondary_trait == trait);
+}
+
 /* Shared runtime settings (owned by pe_mutation.c) */
 extern int g_pe_mut_enabled;
 extern int g_pe_mut_scope;
+extern int g_pe_mut_ex_intensity;
 extern int g_pe_mut_indicators;
 extern int g_pe_mut_bp_bonus;
 
@@ -155,11 +206,19 @@ int pe_mut_on_pe_recovery(void *context, void *user);
 int pe_mut_on_enemy_power(void *context, void *user);
 int pe_mut_on_battle_rewards(void *context, void *user);
 
+/* EX Mode & Chrysler director (pe_mutation_ex.c) */
+int pe_mut_ex_is_frenzy_eligible(int species);
+void pe_mut_ex_assign_encounter(PeMutBattleState *battle, int room,
+                                const int *eligible_slots, const int *eligible_species,
+                                int eligible_count, int is_chrysler, int max_enemy_hp);
+
 /* HUD hook (pe_mutation_hud.c) */
 int pe_mut_on_battle_hud(void *context, void *user);
 
-/* Helpers shared between core and HUD */
+/* Helpers shared between core, EX director, and HUD */
 const FieldActor *pe_mut_find_actor_for_slot(int slot_index);
 int pe_mut_project_world_point(int fixed_x, int fixed_y, int fixed_z, double *out_sx, double *out_sy);
+void pe_mut_assign_slot(int slot_idx, PeMutTraitId trait, PeMutTraitId secondary, PeMutTier tier);
+void pe_mut_assign_twins(int slot_a, int slot_b);
 
 #endif
