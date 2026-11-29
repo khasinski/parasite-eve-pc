@@ -63,6 +63,11 @@ typedef struct PeAiProfile {
     unsigned weight_tight;   /* relative intent weight: tight cut-in flank (0.75x) */
     unsigned weight_wide;    /* relative intent weight: wide sweep flank (1.20x) */
     unsigned weight_hold;    /* relative intent weight: ranged standoff hold */
+    double behavior_variance;       /* +/- fractional variance on steering forces (e.g. 0.20) */
+    unsigned atb_react_chance;      /* % chance per epoch to react to Aya's ATB level */
+    unsigned wounded_retreat_chance;/* % chance per epoch for wounded caution (else desperate) */
+    unsigned line_evade_chance;     /* % chance per epoch to evade Aya's target ray */
+    unsigned side_flip_chance;      /* % chance per epoch to cross over flank side */
 } PeAiProfile;
 
 /* Adapters interpret native states. Unknown actors return zero. */

@@ -35,6 +35,11 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .weight_tight = 50,
         .weight_wide = 30,
         .weight_hold = 0,
+        .behavior_variance = 0.20,
+        .atb_react_chance = 75,
+        .wounded_retreat_chance = 0,
+        .line_evade_chance = 75,
+        .side_flip_chance = 25,
     },
     [PE_AI_ARCH_CONTROLLER] = {
         .flank_offset = 650.0,
@@ -58,6 +63,11 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .weight_tight = 30,
         .weight_wide = 40,
         .weight_hold = 20,
+        .behavior_variance = 0.22,
+        .atb_react_chance = 80,
+        .wounded_retreat_chance = 70,
+        .line_evade_chance = 85,
+        .side_flip_chance = 20,
     },
     [PE_AI_ARCH_SKIRMISHER] = {
         .flank_offset = 720.0,
@@ -81,6 +91,11 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .weight_tight = 25,
         .weight_wide = 65,
         .weight_hold = 0,
+        .behavior_variance = 0.25,
+        .atb_react_chance = 80,
+        .wounded_retreat_chance = 0,
+        .line_evade_chance = 85,
+        .side_flip_chance = 35,
     },
     [PE_AI_ARCH_AMBUSHER] = {
         .flank_offset = 560.0,
@@ -104,6 +119,11 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .weight_tight = 45,
         .weight_wide = 40,
         .weight_hold = 0,
+        .behavior_variance = 0.22,
+        .atb_react_chance = 75,
+        .wounded_retreat_chance = 65,
+        .line_evade_chance = 80,
+        .side_flip_chance = 30,
     },
 };
 
@@ -230,6 +250,24 @@ static uint32_t actor_epoch_hash(const FieldActor *actor, const PeAiProfile *pro
     return mix32(s_battle_seed ^ (slot * 0x27d4eb2du) ^ (epoch * 0x165667b1u) ^ (salt * 0x9e3779b9u));
 }
 
+/* Reusable per-epoch variance helpers (stateless, zero native RNG pollution). */
+static double epoch_factor(const FieldActor *actor, const PeAiProfile *profile, uint32_t salt, double variance)
+{
+    if (variance <= 0.0)
+        return 1.0;
+    const double unit = (double)(actor_epoch_hash(actor, profile, salt) & 255u) / 255.0;
+    return 1.0 + (2.0 * unit - 1.0) * variance;
+}
+
+static int epoch_chance(const FieldActor *actor, const PeAiProfile *profile, uint32_t salt, unsigned percent)
+{
+    if (percent >= 100u)
+        return 1;
+    if (percent == 0u)
+        return 0;
+    return (actor_epoch_hash(actor, profile, salt) % 100u) < percent;
+}
+
 static PeAiIntent select_intent(const FieldActor *actor, const PeAiProfile *profile)
 {
     const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
@@ -344,11 +382,13 @@ static int flank_slot_rank(const FieldActor *actor, const FieldActor *anchor, Pe
 }
 
 /* Steering Force 1: Anti-clumping repulsion away from nearby live allies. */
-static void apply_ally_repulsion(const FieldActor *actor, double repel_dist, double scale,
+static void apply_ally_repulsion(const FieldActor *actor, const PeAiProfile *profile, double scale,
                                  double *io_dx, double *io_dz)
 {
-    if (repel_dist <= 0.0)
+    if (profile->ally_repel_dist <= 0.0)
         return;
+    const double var = epoch_factor(actor, profile, 10u, profile->behavior_variance);
+    const double repel_dist = profile->ally_repel_dist * var;
     const double wx = (double)actor->pos_x / 65536.0 + *io_dx;
     const double wz = (double)actor->pos_z / 65536.0 + *io_dz;
     for (const FieldActor *other = g_FieldActorListHead; other; other = other->next) {
@@ -360,7 +400,7 @@ static void apply_ally_repulsion(const FieldActor *actor, double repel_dist, dou
         const double rz = wz - oz;
         const double d = hypot(rx, rz);
         if (d > 1.0 && d < repel_dist) {
-            const double push = (repel_dist - d) * 0.75 * scale;
+            const double push = (repel_dist - d) * 0.75 * scale * var;
             *io_dx += push * (rx / d);
             *io_dz += push * (rz / d);
         }
@@ -369,9 +409,10 @@ static void apply_ally_repulsion(const FieldActor *actor, double repel_dist, dou
 
 /* Steering Force 2: Anti-lineup evasion off the Aya -> targeted enemy ray. */
 static void apply_target_line_evasion(const FieldActor *actor, const FieldActor *target,
-                                      double evade_dist, double scale, double *io_dx, double *io_dz)
+                                      const PeAiProfile *profile, double scale, double *io_dx, double *io_dz)
 {
-    if (evade_dist <= 0.0 || g_BattleTargetIndex < 0 || g_BattleTargetIndex >= 7)
+    if (profile->line_evade_dist <= 0.0 || g_BattleTargetIndex < 0 || g_BattleTargetIndex >= 7 ||
+        !epoch_chance(actor, profile, 11u, profile->line_evade_chance))
         return;
     const BattleEnemySlot *targeted_slot = &g_BattleEnemySlots[g_BattleTargetIndex];
     if (!targeted_slot->active || targeted_slot->combatant.hpAlive <= 0 ||
@@ -402,9 +443,14 @@ static void apply_target_line_evasion(const FieldActor *actor, const FieldActor 
     const double perp_x = uz;
     const double perp_z = -ux;
     const double signed_perp = rel_x * perp_x + rel_z * perp_z;
+    const double var = epoch_factor(actor, profile, 12u, profile->behavior_variance);
+    const double evade_dist = profile->line_evade_dist * var;
     if (fabs(signed_perp) < evade_dist) {
-        const double side = signed_perp >= 0.0 ? 1.0 : -1.0;
-        const double push = (evade_dist - fabs(signed_perp)) * 0.65 * scale;
+        /* Random epoch tiebreak when nearly dead-center on the piercing ray. */
+        double side = fabs(signed_perp) < 20.0
+            ? ((actor_epoch_hash(actor, profile, 13u) & 1u) ? 1.0 : -1.0)
+            : (signed_perp >= 0.0 ? 1.0 : -1.0);
+        const double push = (evade_dist - fabs(signed_perp)) * 0.65 * scale * var;
         *io_dx += push * side * perp_x;
         *io_dz += push * side * perp_z;
     }
@@ -440,24 +486,30 @@ int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, Pe
     if (ref_dist < 80.0)
         return 0;
 
-    /* ATB-aware reactivity + wounded caution multipliers. */
+    /* Probabilistic ATB reactivity + wounded caution (organic, non-robotic). */
     const double atb = player_atb_ratio(target);
-    const double atb_mult = atb >= 0.75 ? profile->atb_high_scale
-                          : atb <= 0.30 ? profile->atb_low_scale : 1.0;
-    const int wounded = profile->wounded_hp_ratio > 0.0 && actor_hp_ratio(actor) < profile->wounded_hp_ratio;
-    const double wounded_mult = wounded ? 1.15 : 1.0;
+    const int react_atb = epoch_chance(actor, profile, 4u, profile->atb_react_chance);
+    const double atb_mult = !react_atb ? 1.0
+                          : atb >= 0.75 ? profile->atb_high_scale * epoch_factor(actor, profile, 5u, profile->behavior_variance * 0.5)
+                          : atb <= 0.30 ? profile->atb_low_scale * epoch_factor(actor, profile, 5u, profile->behavior_variance * 0.5)
+                          : 1.0;
+    const int wounded = profile->wounded_hp_ratio > 0.0 &&
+                        actor_hp_ratio(actor) < profile->wounded_hp_ratio &&
+                        epoch_chance(actor, profile, 6u, profile->wounded_retreat_chance);
+    const double wounded_mult = wounded ? (1.15 * epoch_factor(actor, profile, 7u, profile->behavior_variance * 0.5)) : 1.0;
 
-    /* Assign pincer slot with a per-battle mirror bit so packs don't always open left-first. */
+    /* Assign pincer slot with per-battle mirror + per-epoch crossover chance. */
     const int rank = is_solo ? 0 : flank_slot_rank(actor, anchor, classify);
     const double mirror = (s_battle_seed & 1u) ? -1.0 : 1.0;
-    double side = ((rank & 1) == 0 ? 1.0 : -1.0) * mirror;
+    const double flip = epoch_chance(actor, profile, 8u, profile->side_flip_chance) ? -1.0 : 1.0;
+    double side = ((rank & 1) == 0 ? 1.0 : -1.0) * mirror * flip;
 
-    /* Intent arc scale + intensity preset + ATB/wounded + subtle continuous variance (0.90..1.10). */
+    /* Intent arc scale + intensity preset + ATB/wounded + epoch variance. */
     const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
     const double intent_scale = intent == PE_AI_INTENT_FLANK_TIGHT ? 0.75
                               : intent == PE_AI_INTENT_FLANK_WIDE  ? 1.20 : 0.90;
-    const double micro_var = 0.90 + 0.20 * ((double)(actor_epoch_hash(actor, profile, 2u) & 255u) / 255.0);
-    const double role_scale = is_solo ? profile->solo_flank_scale
+    const double micro_var = epoch_factor(actor, profile, 2u, profile->behavior_variance);
+    const double role_scale = is_solo ? (profile->solo_flank_scale * epoch_factor(actor, profile, 9u, profile->behavior_variance))
                             : (rank >= 2 ? profile->wide_scale : 1.0);
     const double offset = profile->flank_offset * cfg->flank_scale * scale * intent_scale *
                           micro_var * role_scale * atb_mult * wounded_mult;
@@ -479,7 +531,7 @@ int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, Pe
     double dx = offset * side * perp_x;
     double dz = offset * side * perp_z;
 
-    /* Radial standoff pushback for Zone Controllers & wounded Ambushers. */
+    /* Radial standoff pushback for Zone Controllers & wounded Ambushers (with epoch variance). */
     if (distance > 1.0) {
         double push = 0.0;
         if (profile->standoff_dist > 0.0 && distance < profile->standoff_dist)
@@ -487,6 +539,7 @@ int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, Pe
         if (wounded && profile->wounded_push > 0.0)
             push += profile->wounded_push;
         if (push > 0.0) {
+            push *= epoch_factor(actor, profile, 14u, profile->behavior_variance);
             dx += push * scale * (x / distance);
             dz += push * scale * (z / distance);
         }
@@ -494,8 +547,8 @@ int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, Pe
 
     /* Composable pack steering forces: anti-clumping + anti-lineup evasion. */
     if (!is_solo) {
-        apply_ally_repulsion(actor, profile->ally_repel_dist, scale, &dx, &dz);
-        apply_target_line_evasion(actor, target, profile->line_evade_dist, scale, &dx, &dz);
+        apply_ally_repulsion(actor, profile, scale, &dx, &dz);
+        apply_target_line_evasion(actor, target, profile, scale, &dx, &dz);
     }
 
     const double next_x = (double)actor->pos_x + dx * 65536.0;
