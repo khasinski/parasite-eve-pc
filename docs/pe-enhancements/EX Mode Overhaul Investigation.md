@@ -166,3 +166,19 @@ Implemented as an opt-in page under **F1 → PE Enhancements → Combat → EX M
 | Normal M085 (`new_game_count=0`) | 171 ES / 854 Lib | **171 ES / 854 Lib** | 100% Normal-mode parity |
 
 Reports are in `build-mods/ex-pe-replays/high-defense-ex-balance-verify`. Windows build passed with 0 warnings on `pe_ex_balance.c` and PS5 compatibility export passed.
+
+## Ongoing EX-Mode Overhaul research findings
+
+### 1. BP Overhaul (`mods/pe_bp/bp_record.h`)
+- `pe_bp` already implements full EX Game carryover (`BP_CARRY_OFF` / `KEEP` / `CONVERT`, `carried_pool`, `carried_defense[5]`, `carried_mastery[12]`) serialized in fixed-size companion save records (`BP_RANKS_BYTES = 20`, `BP_RUN_BYTES = 12`, `BP_CARRY_BYTES = 18`).
+- Keeping `Liberate` EX scaling inside `pe_ex_balance.c` avoids any save-format migration for `pe_bp/ranks` and `pe_bp/carry` while complementing the existing 8,350 BP of `pe_bp` sinks.
+
+### 2. EX Chrysler Economy & Drop Pacing (`mods/pe_rewards/pe_rewards.c`)
+- Once an EX/Chrysler player unlocks the 4 economy mods, holds the Super Tool Kit (`0x36`), and holds 2 Mod Permits (`0x37`), the existing rare-drop cascade (`pe_rw_pick_rare`) naturally skips those entries and routes **88%** of rare drops to Tier 3 (`+4`) stat boosters (`exp >= 150`) alongside 4% Duper Junk / 8% Super Junk.
+- The main remaining Chrysler-specific lever is `s_rw_tune_battle_cap = 12` Junk and `rare_pity_step = 1`, which were tuned for Normal-mode EXP (20–150). Any future EX rewards tweak should be a strictly EX/Chrysler-scoped, opt-in pity/Junk bonus on mutated packs so Normal mode and `tests/pe_mod_loot_parity_test.c` stay byte-for-byte unchanged.
+
+### 3. Additional Verified Late-Chrysler Room Fixtures
+Probing Chrysler rooms at their trigger-zone coordinates confirmed three additional reproducible native encounter fixtures beyond `M308` (F1–10) and `M413` (F55):
+- **`M406` (F45, `place -78643200 -29491200`):** `1× 580-HP Scorpion (DEF 98)`
+- **`M416` (F55, `place 0 -111411200`):** `2× 670-HP Squirrels (DEF 200)`
+- **`M417` (F55, `place 45875200 -56033280`):** `2× 410-HP Armadillos (DEF 92)`
