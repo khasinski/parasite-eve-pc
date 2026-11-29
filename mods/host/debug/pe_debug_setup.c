@@ -5,6 +5,7 @@
 #include "pe_game.h"
 #include "pe1/battle_modifiers.h"
 #include "pe1/battle_saved_state.h"
+#include "pe1/font.h"
 #include "pe1/inventory_state.h"
 #include "pe1/inventory_queries.h"
 
@@ -92,15 +93,66 @@ static void pe_ctl_stat(const char *args) {
         g_AyaSaveState.level = value - 1;
         g_AyaSaveState.total_exp = levels[value - 1];
         Inv_RecalcSlotStats();
+    } else if (!strcmp(name, "hp-rank") && value >= 1 && value <= 99) {
+        const int *thresholds = Aya_GetStatGrowthTable(0);
+        if (!thresholds || thresholds[value - 1] < 0 || thresholds[value - 1] > 0x7fff)
+            goto invalid;
+        g_AyaSaveState.stats.levels[0] = (u16)thresholds[value - 1];
+        Inv_RecalcSlotStats();
+        p->curHP = p->maxHP;
+        g_AyaSaveState.current_hp = p->curHP;
+    } else if (!strcmp(name, "weapon-atk") && value <= 500) {
+        ItemDataRecord *w = pe_equipped(0);
+        if (!w) goto invalid;
+        w->bonusStats[0] = (s16)value;
+        BattleCmd_LoadWeaponModifiers();
+        Inv_RecalcSlotStats();
+        Inv_BuildWeaponList(0, &g_SavedBattleStateTail.weapon);
     } else goto invalid;
     snprintf(detail, sizeof detail, "%s=%d", name, value);
     pe_debug_reply("ok %s %s", "set-stat", detail); return;
 invalid:
-    pe_debug_reply("err %s %s", "set-stat", "set-stat level|hp|pe-raw|bp VALUE (decimal, within limits)");
+    pe_debug_reply("err %s %s", "set-stat", "set-stat level|hp|hp-rank|pe-raw|bp|weapon-atk VALUE (decimal, within limits)");
 }
 
 
+/* Test fixture only. Prepare the native Chrysler floor state before a warp. */
+static void pe_ctl_chrysler_floor(const char *args) {
+    unsigned floor;
+    char extra;
+    char detail[32];
+    const char *name = "set-chrysler-floor";
+    if (sscanf(args, "%u %c", &floor, &extra) != 1 || floor < 2 || floor > 70) {
+        pe_debug_reply("err %s %s", name, "expected a floor from 2 to 70");
+        return;
+    }
+    if (!pe_free_field() || g_AyaSaveState.new_game_count == 0) {
+        pe_debug_reply("err %s %s", name, "requires a loaded EX game in free field");
+        return;
+    }
+    if (!Menu_IsEquipSlotActive())
+        Render_LoadFontGlyphAlt();
+    if (!Menu_IsEquipSlotActive() || !g_FontSelectionState.table) {
+        pe_debug_reply("err %s %s", name, "could not initialize the Chrysler floor table");
+        return;
+    }
+
+    g_FontSelectionState.codeIndex = (unsigned char)(floor - 1);
+    Render_FindFontGlyphSlot();
+    snprintf(detail, sizeof detail, "%d", Menu_GetEquipSlotStateOrIndex());
+    pe_debug_reply("ok %s %s", name, detail);
+}
+
+static void pe_ctl_read_chrysler_floor(const char *args) {
+    char detail[32];
+    (void)args;
+    snprintf(detail, sizeof detail, "%d", Menu_GetEquipSlotStateOrIndex());
+    pe_debug_reply("ok %s %s", "chrysler-floor", detail);
+}
+
 static const PeDebugCommand s_commands[] = {
+    {"chrysler-floor", PE_DEBUG_EXACT, pe_ctl_read_chrysler_floor},
+    {"set-chrysler-floor", PE_DEBUG_ARGS, pe_ctl_chrysler_floor},
     {"bag", PE_DEBUG_EXACT, pe_ctl_bag},
     {"fill-bag", PE_DEBUG_ARGS, pe_ctl_fill_bag},
     {"give", PE_DEBUG_ARGS, pe_ctl_give},
