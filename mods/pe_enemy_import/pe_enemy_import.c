@@ -400,15 +400,28 @@ static int pe_on_new_game(void *ctx, void *user) {
     return 0;
 }
 
-static void pe_start(void) {
-    int f = pe_fight_index(s_area, s_pick);
+static void pe_queue_fight(int f, int imported_enemy, int imported_count, int replace_room_enemies) {
     if (!pe_game_loaded()) { pe_toast("Fights: load a game first"); return; }
     if (f < 0) return;
     if (s.state != PE_IDLE) { pe_toast("Fights: a fight is already on its way"); return; }
     s.fight = f;
     s.live_enemies = 0;
-    pe_enemy_battle_arm(s_enemy, s_enemy_count + 1, s_room_enemies == 1);
+    pe_enemy_battle_arm(imported_enemy, imported_count, replace_room_enemies);
     s.state = PE_LEAVE;   /* on the next free field frame, once the panel closes */
+}
+
+static void pe_start(void) {
+    pe_queue_fight(pe_fight_index(s_area, s_pick), s_enemy, s_enemy_count + 1, s_room_enemies == 1);
+}
+
+static void pe_start_plant_test(void) {
+    for (int i = 0; i < PE_FIGHTS; ++i) {
+        if (k_fights[i].map == 85 && k_fights[i].spot == 0) {
+            pe_queue_fight(i, 0, 1, 0);
+            return;
+        }
+    }
+    pe_toast("Fights: three-Plant test encounter unavailable");
 }
 
 static void pe_status_text(char *out, unsigned size) { snprintf(out, size, "%s", k_state_names[s.state]); }
@@ -446,6 +459,9 @@ static int enemy_import_init(void) {
     pe_menu_register_info(0, "Last fight", "How the last picked fight ended.", pe_last_text);
     pe_menu_register_info(0, "Imported status", "The imported enemy in the picked fight.", pe_enemy_text);
     pe_menu_begin(0);
+    pe_menu_register_action("Debug", "Start three-Plant fight",
+                            "Start Central Park M085 spot 1 with its original enemies and the current Better AI setting.",
+                            pe_start_plant_test);
     return 0;
 }
 

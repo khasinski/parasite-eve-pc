@@ -115,8 +115,29 @@ typedef enum PeHookId {
                           * actor); the value may be changed */
     PE_HOOK_ENEMY_POWER, /* PeHookEnemyPower: an actor's script sets an attack's power (ops 112 / 183); the
                           * power may be changed */
+    PE_HOOK_BATTLE_SCRIPT_ASSIGN, /* PeHookBattleScriptAssign: optional branch before a battle script assignment */
+    PE_HOOK_BATTLE_SCRIPT_WAYPOINT, /* PeHookBattleScriptWaypoint: optional replacement for a polygon-tested waypoint */
+    PE_HOOK_BATTLE_SCRIPT_BRANCH, /* PeHookBattleScriptBranch: optional redirect of a battle script jump */
     PE_HOOK_COUNT
 } PeHookId;
+
+typedef struct PeHookBattleScriptAssign {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int branch_word; /* -1 keeps the assignment; otherwise a word offset from actor script base */
+} PeHookBattleScriptAssign;
+
+typedef struct PeHookBattleScriptBranch {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int branch_word;
+} PeHookBattleScriptBranch;
+
+typedef struct PeHookBattleScriptWaypoint {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int x, z;
+} PeHookBattleScriptWaypoint;
 
 typedef struct PeHookFieldBackground {
     int stage;          /* 0: may skip the room's own tiles; 1: may link packets */
