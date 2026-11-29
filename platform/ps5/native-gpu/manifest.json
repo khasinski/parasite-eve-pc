@@ -2987,7 +2987,7 @@
     },
     {
       "path": "include/pe1/hp_loss_hook.h",
-      "sha256": "f782027894c40a851d996b2570b4e2a89528d724af243ae9358d283a59487c5c"
+      "sha256": "e6117f4096a9d0f4b730b65a19a83863459607b9e32fcf27b07fb8572e3c4b1f"
     },
     {
       "path": "include/pe1/inventory.h",
@@ -3843,7 +3843,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "0aa73ce39ed7f693d70c211c4f69b8b482af830a869f41b68e796c28e25cfc34"
+      "sha256": "af0bf0ea954cfc9a8e2095a369be7ccd3e447856cef264fe1f4f7d27ba4c8ec7"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -3851,11 +3851,11 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "a646b1da41827c87f70a7d1c804d6d9278a5edd47acc56f946243f27074f65e9"
+      "sha256": "9403c25817912bbd1e2bf3ef079bbfc0fde959c862792985f2bc41e884ef9ab0"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
-      "sha256": "709229b287b2aaea1cfbd7fbc6f05ebeda65270c7dda31d34542f044519b446b"
+      "sha256": "094ab9c5e8c344e3f6f6e1b1a8988f937754efbf4f0c671815d17adf04d38388"
     },
     {
       "path": "mods/host/debug/pe_debug_events.c",
@@ -3891,7 +3891,7 @@
     },
     {
       "path": "mods/host/debug/pe_debug_trace.c",
-      "sha256": "9843192f929b01e06d20decb3bd275ba569fe2bb87bc7b1232cf0110f2e95313"
+      "sha256": "d8ab4eb236e26d958b1d8b57b8655412c7b26a5d448cb6f339c2b56fc3bf5506"
     },
     {
       "path": "mods/host/debug/pe_debug_ui.c",
@@ -4055,7 +4055,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "9991adacfb9bb32c9df0077fc415a9914827e17b63631f69eda742e75da7f05d"
+      "sha256": "b150fa5940c97fcfca4fbb512ca5b732e38b80856abb914fc2e84df777e9468e"
     },
     {
       "path": "mods/host/pe_mod_host.h",

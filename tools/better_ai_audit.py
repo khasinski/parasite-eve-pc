@@ -210,24 +210,7 @@ def approved_waypoint(script: list[Instr], name: str, ex: bool) -> dict | None:
     elif name == "Bat" or (name == "Parrot" and ex):
         return flying_waypoint(script, name)
     elif name == "Green Snake" and not ex:
-        start = 4802
-        expected = [
-            (226, (27, 28, 7, 5370, 29), (1, 1, 0, 0, 1)),
-            (9, (11, 0, 29, 0), (0, 3, 1, 0)),
-            (5, (0, 4850), (3, 0)),
-            (10, (30, 99), (1, 0)),
-            (0, (3992,), (0,)),
-            (40, (19, 6), (1, 0)),
-            (203, (27, 28, 24), (1, 1, 1)),
-            (9, (14, 0, 14, 1), (0, 3, 1, 0)),
-            (5, (0, 4908), (3, 0)),
-            (10, (14, 1), (1, 0)),
-            (198, (17,), (0,)),
-            (46, (4,), (0,)),
-            (12, (0, 2, 3, 4), (0, 1, 1, 1)),
-            (184, (27, 28, 7), (1, 1, 1)),
-            (68, (27, 28, 0), (1, 1, 0)),
-        ]
+        return green_snake_waypoint(script, 0)
     elif name == "Monkey":
         shift = 96 if ex else 0
         start = 4032 - shift
@@ -251,28 +234,38 @@ def approved_waypoint(script: list[Instr], name: str, ex: bool) -> dict | None:
             (68, (29, 30, 0), (1, 1, 0)),
         ]
     elif name == "Dogman":
-        shift = 124 if ex else 0
-        start = 4190 - shift
-        expected = [
-            (226, (24, 25, 7, 4600 - shift, 26), (1, 1, 0, 0, 1)),
-            (9, (11, 0, 26, 0), (0, 3, 1, 0)),
-            (5, (0, 4238 - shift), (3, 0)),
-            (10, (27, 99), (1, 0)),
-            (0, (3558 - shift,), (0,)),
-            (40, (16, 6), (1, 0)),
-            (203, (24, 25, 21), (1, 1, 1)),
-            (93, (7,), (1,)),
-            (77, (65536,), (0,)),
-            (9, (9, 0, 3, 1024), (0, 3, 1, 0)),
-            (9, (10, 1, 3, 3072), (0, 3, 1, 0)),
-            (9, (6, 2, 0, 1), (0, 3, 3, 3)),
-            (5, (2, 4318 - shift), (3, 0)),
-            (77, (4294901760,), (0,)),
-            (46, (4,), (0,)),
-            (18, (1288 - shift,), (0,)),
-            (68, (24, 25, 0), (1, 1, 0)),
-        ]
+        shifts = (-124,) if ex else (0, 462)
+        for shift in shifts:
+            start = 4190 + shift
+            expected = [
+                (226, (24, 25, 7, 4600 + shift, 26), (1, 1, 0, 0, 1)),
+                (9, (11, 0, 26, 0), (0, 3, 1, 0)),
+                (5, (0, 4238 + shift), (3, 0)),
+                (10, (27, 99), (1, 0)),
+                (0, (3558 + shift,), (0,)),
+                (40, (16, 6), (1, 0)),
+                (203, (24, 25, 21), (1, 1, 1)),
+                (93, (7,), (1,)),
+                (77, (65536,), (0,)),
+                (9, (9, 0, 3, 1024), (0, 3, 1, 0)),
+                (9, (10, 1, 3, 3072), (0, 3, 1, 0)),
+                (9, (6, 2, 0, 1), (0, 3, 3, 3)),
+                (5, (2, 4318 + shift), (3, 0)),
+                (77, (4294901760,), (0,)),
+                (46, (4,), (0,)),
+                (18, (1288 + shift,), (0,)),
+                (68, (24, 25, 0), (1, 1, 0)),
+            ]
+            profile = match_waypoint(script, start, expected)
+            if profile:
+                profile["require_original_inside"] = True
+                return profile
+        return None
     elif name == "Red Snake" or (name == "Snake" and ex):
+        if ex:
+            profile = green_snake_waypoint(script, 96)
+            if profile:
+                return profile
         shift = 96 if ex else 0
         start = 4606 - shift
         expected = [
@@ -295,6 +288,31 @@ def approved_waypoint(script: list[Instr], name: str, ex: bool) -> dict | None:
         return None
     profile = match_waypoint(script, start, expected)
     if profile and name in ("Green Snake", "Monkey", "Dogman", "Giant Rat"):
+        profile["require_original_inside"] = True
+    return profile
+
+
+def green_snake_waypoint(script: list[Instr], shift: int) -> dict | None:
+    start = 4802 - shift
+    expected = [
+        (226, (27, 28, 7, 5370 - shift, 29), (1, 1, 0, 0, 1)),
+        (9, (11, 0, 29, 0), (0, 3, 1, 0)),
+        (5, (0, 4850 - shift), (3, 0)),
+        (10, (30, 99), (1, 0)),
+        (0, (3992 - shift,), (0,)),
+        (40, (19, 6), (1, 0)),
+        (203, (27, 28, 24), (1, 1, 1)),
+        (9, (14, 0, 14, 1), (0, 3, 1, 0)),
+        (5, (0, 4908 - shift), (3, 0)),
+        (10, (14, 1), (1, 0)),
+        (198, (17,), (0,)),
+        (46, (4,), (0,)),
+        (12, (0, 2, 3, 4), (0, 1, 1, 1)),
+        (184, (27, 28, 7), (1, 1, 1)),
+        (68, (27, 28, 0), (1, 1, 0)),
+    ]
+    profile = match_waypoint(script, start, expected)
+    if profile:
         profile["require_original_inside"] = True
     return profile
 
@@ -397,10 +415,14 @@ def sampled_child_waypoint(script: list[Instr], name: str) -> dict | None:
             continue
         # X flag address uses global-slot mode, so inspect its raw operand.
         x_flags = script[index + 4].args[0] if script[index + 4].op == 41 else None
-        if x_flags not in (25, 26, 28, 30):
+        if x_flags not in (25, 26, 28, 29, 30, 36):
             continue
         z_flags = x_flags + 2
         retry = (script[index - 8].at - base) // 2
+        target_index = index + (21 if name == "Frog" else 17 if name == "Dinosaur" else 18)
+        height = script[target_index].imm(3) if target_index < len(script) else None
+        if height not in (0, 4294901760, 4294770688, 4291821568, 4226744320):
+            continue
         if not matches_layout(script, retry, [
             (9, (11, 0, 25, 0), (0, 3, 1, 0)),
             (5, (0, start + 20), (3, 0)),
@@ -426,15 +448,15 @@ def sampled_child_waypoint(script: list[Instr], name: str) -> dict | None:
             (9, (14, 0, 41, 16), (0, 3, 1, 0)),
             (5, (0, start + 156), (3, 0)),
             (42, (z_flags, 41), (4, 1)),
-            *sampled_child_handoff(name),
+            *sampled_child_handoff(name, height),
         ]):
             continue
         return {"word": start, "operands": list(check.args), "require_original_inside": True}
     return None
 
 
-def sampled_child_handoff(name: str) -> list[tuple]:
-    target = (107, (5, 17, 19, 0, 21), (1, 0, 1, 0, 1))
+def sampled_child_handoff(name: str, height: int) -> list[tuple]:
+    target = (107, (5, 17, 19, height, 21), (1, 0, 1, 0, 1))
     if name == "Frog":
         return [
             (121, (), ()), (46, (4,), (0,)), (106, (73, 5), (0, 1)),
@@ -590,9 +612,114 @@ def approved_waypoints(script: list[Instr], name: str, ex: bool) -> list[dict]:
             profiles.append(alternate)
     elif name == "Blackbird" and not ex and not primary:
         profiles.extend(blackbird_split_waypoints(script))
+    elif name in ("Red Snake", "Green Snake") and not ex and not primary:
+        profiles.extend(snake_split_waypoints(script, name))
+    elif name == "Frog" and not ex and not primary:
+        profiles.extend(frog_return_waypoints(script))
     elif ex and name == "Spider" and primary:
         add_alternate_polygon(profiles, script, primary["word"], primary["operands"], 20)
     return profiles
+
+
+def snake_split_waypoints(script: list[Instr], name: str) -> list[dict]:
+    # M066/M067/M078 Red Snake and M078 Green Snake split the arena across two polygons.
+    if name == "Red Snake":
+        shift, switch, x, z, result, poly1, poly2 = 0, 45, 28, 29, 30, 6120, 6152
+        retry, speed, sec_x, sec_z, sec_flag, sec_ret, rand_var = 4370, 8, 11, 12, 1, 3876, 3
+        flag_var, bit_var, state_var, yaw_var = 20, 15, 31, 25
+        pos_vars = (0, 3, 4, 5)
+    else:
+        shift, switch, x, z, result, poly1, poly2 = 180, 44, 27, 28, 29, 6314, 6346
+        retry, speed, sec_x, sec_z, sec_flag, sec_ret, rand_var = 4550, 7, 10, 11, 0, 4056, 2
+        flag_var, bit_var, state_var, yaw_var = 19, 14, 30, 24
+        pos_vars = (0, 2, 3, 4)
+
+    first = (226, (x, z, 7, poly1, result), (1, 1, 0, 0, 1))
+    second = (226, (x, z, 7, poly2, result), (1, 1, 0, 0, 1))
+    compare = (9, (11, 0, result, 0), (0, 3, 1, 0))
+    primary_expected = [
+        (29, (switch, 1, 5354 + shift), (1, 0, 0)),
+        first,
+        (0, (5556 + shift,), (0,)), (0, (5364 + shift,), (0,)),
+        (29, (switch, 2, 5390 + shift), (1, 0, 0)),
+        second,
+        (0, (5556 + shift,), (0,)), (0, (5400 + shift,), (0,)),
+        (29, (switch, 3, 5544 + shift), (1, 0, 0)),
+        (26, (rand_var, 0, 2), (1, 0, 0)),
+        (9, (11, 0, rand_var, 0), (0, 3, 1, 0)),
+        (5, (0, 5484 + shift), (3, 0)),
+        first, compare, (5, (0, 5478 + shift), (3, 0)),
+        second, (0, (5532 + shift,), (0,)),
+        second, compare, (5, (0, 5532 + shift), (3, 0)),
+        first,
+        (0, (5556 + shift,), (0,)), (0, (5556 + shift,), (0,)),
+        (0, (retry,), (0,)), (0, (5556 + shift,), (0,)),
+        compare,
+        (5, (0, 5590 + shift), (3, 0)),
+        (10, (state_var, 99), (1, 0)),
+        (0, (retry,), (0,)),
+        (40, (flag_var, 6), (1, 0)),
+        (203, (x, z, yaw_var), (1, 1, 1)),
+        (9, (14, 0, bit_var, 1), (0, 3, 1, 0)),
+        (5, (0, 5648 + shift), (3, 0)),
+        (10, (bit_var, 1), (1, 0)),
+        (198, (17,), (0,)),
+        (46, (4,), (0,)),
+        (12, pos_vars, (0, 1, 1, 1)),
+        (184, (x, z, speed), (1, 1, 1)),
+        (68, (x, z, 0), (1, 1, 0)),
+    ]
+    routes = []
+    if matches_layout(script, 5318 + shift, primary_expected):
+        for word, check in (
+            (5328 + shift, first), (5364 + shift, second),
+            (5430 + shift, first), (5464 + shift, second),
+            (5484 + shift, second), (5518 + shift, first),
+        ):
+            routes.append({"word": word, "operands": list(check[1]), "require_original_inside": True})
+
+    sec_first = (226, (sec_x, sec_z, 7, poly1, result), (1, 1, 0, 0, 1))
+    sec_second = (226, (sec_x, sec_z, 7, poly2, result), (1, 1, 0, 0, 1))
+    secondary_expected = [
+        sec_first,
+        (0, (4266 + shift,), (0,)), (0, (4196 + shift,), (0,)),
+        (29, (switch, 2, 4222 + shift), (1, 0, 0)),
+        sec_second,
+        (0, (4266 + shift,), (0,)), (0, (4232 + shift,), (0,)),
+        (29, (switch, 3, 4252 + shift), (1, 0, 0)),
+        (10, (result, 1), (1, 0)),
+        (0, (4266 + shift,), (0,)), (0, (4266 + shift,), (0,)),
+        (10, (result, 1), (1, 0)),
+        (0, (4266 + shift,), (0,)),
+        compare,
+        (5, (0, 4300 + shift), (3, 0)),
+        (10, (sec_flag, 1), (1, 0)),
+        (0, (4320 + shift,), (0,)),
+        (184, (sec_x, sec_z, speed), (1, 1, 1)),
+        (68, (sec_x, sec_z, 0), (1, 1, 0)),
+        (0, (sec_ret,), (0,)),
+    ]
+    if matches_layout(script, 4160 + shift, secondary_expected):
+        for word, check in ((4160 + shift, sec_first), (4196 + shift, sec_second)):
+            routes.append({"word": word, "operands": list(check[1]), "require_original_inside": True})
+    return routes
+
+
+def frog_return_waypoints(script: list[Instr]) -> list[dict]:
+    # M028/M032 Frog returns to its sampled point via opcode 68 after its jump attack.
+    base = script[0].at
+    routes = []
+    for i, op in enumerate(script):
+        if i < 3 or op.op != 68 or op.modes != (1, 1, 0) or op.imm(2) != 0:
+            continue
+        word = (op.at - base) // 2
+        if matches_layout(script, (script[i - 3].at - base) // 2, [
+            (93, (26214400,), (0,)), (121, (), ()), (46, (4,), (0,)),
+            (68, op.args, (1, 1, 0)), (120, (), ()),
+            (93, (65536,), (0,)), (57, (), ()), (46, (2,), (0,)),
+        ]):
+            routes.append(script_waypoint(op, word))
+    return routes
 
 
 def standard_snake_waypoints(script: list[Instr]) -> list[dict]:
