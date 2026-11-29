@@ -8,9 +8,10 @@
 #include "pe1/player_entity.h"
 
 #define PE_AI_PI 3.14159265358979323846
+#define PE_AI_ATB_MAX 10000.0
 
-/* Data-driven archetype profiles (Phase 2B + Tactical Commitment Layer).
- * Tuning feel or adding a role requires editing only this table. */
+/* Data-driven archetype profiles. All steering behaviors (pincers, ATB reactivity,
+ * wounded caution, solo skirmish, anti-clumping, anti-lineup) are configured here. */
 static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
     [PE_AI_ARCH_RUSHER] = {
         .flank_offset = 500.0,
@@ -19,6 +20,13 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .standoff_dist = 0.0,
         .standoff_push = 0.0,
         .wide_scale = 1.15,
+        .ally_repel_dist = 260.0,
+        .line_evade_dist = 200.0,
+        .atb_high_scale = 1.05,
+        .atb_low_scale = 0.85,
+        .wounded_hp_ratio = 0.0,
+        .wounded_push = 0.0,
+        .solo_flank_scale = 0.0,
         .windup_stagger = 12,
         .stagger_jitter = 3,
         .commit_frames = 150,
@@ -35,6 +43,13 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .standoff_dist = 650.0,
         .standoff_push = 180.0,
         .wide_scale = 1.20,
+        .ally_repel_dist = 300.0,
+        .line_evade_dist = 240.0,
+        .atb_high_scale = 1.18,
+        .atb_low_scale = 0.95,
+        .wounded_hp_ratio = 0.35,
+        .wounded_push = 140.0,
+        .solo_flank_scale = 0.0,
         .windup_stagger = 18,
         .stagger_jitter = 4,
         .commit_frames = 180,
@@ -51,6 +66,13 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .standoff_dist = 0.0,
         .standoff_push = 0.0,
         .wide_scale = 1.20,
+        .ally_repel_dist = 300.0,
+        .line_evade_dist = 240.0,
+        .atb_high_scale = 1.18,
+        .atb_low_scale = 0.95,
+        .wounded_hp_ratio = 0.0,
+        .wounded_push = 0.0,
+        .solo_flank_scale = 0.55,
         .windup_stagger = 18,
         .stagger_jitter = 4,
         .commit_frames = 120,
@@ -67,6 +89,13 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
         .standoff_dist = 0.0,
         .standoff_push = 0.0,
         .wide_scale = 1.15,
+        .ally_repel_dist = 260.0,
+        .line_evade_dist = 220.0,
+        .atb_high_scale = 1.10,
+        .atb_low_scale = 0.90,
+        .wounded_hp_ratio = 0.35,
+        .wounded_push = 120.0,
+        .solo_flank_scale = 0.55,
         .windup_stagger = 14,
         .stagger_jitter = 3,
         .commit_frames = 160,
@@ -96,6 +125,14 @@ static const PeAiIntensityConfig s_intensities[PE_AI_INTENSITY_COUNT] = {
         .commit_scale = 0.75,
         .direct_weight_scale = 1.40,
         .min_stagger = 3,
+    },
+    [PE_AI_INTENSITY_RELENTLESS] = {
+        .name = "Relentless",
+        .flank_scale = 1.30,
+        .stagger_scale = 0.45,
+        .commit_scale = 0.60,
+        .direct_weight_scale = 1.70,
+        .min_stagger = 2,
     },
 };
 
@@ -147,15 +184,37 @@ const PeAiProfile *pe_ai_profile(PeAiArchetype archetype)
     return &s_profiles[archetype];
 }
 
-static int live_battle_actor(const FieldActor *actor)
+static const EnemyCombatant *live_enemy_combatant(const FieldActor *actor)
 {
     for (unsigned i = 0; i < sizeof g_BattleEnemySlots / sizeof g_BattleEnemySlots[0]; ++i) {
         const BattleEnemySlot *slot = &g_BattleEnemySlots[i];
         if ((const void *)actor->state == &slot->combatant &&
             slot->active && slot->combatant.hpAlive > 0)
-            return 1;
+            return &slot->combatant;
     }
-    return 0;
+    return NULL;
+}
+
+static int live_battle_actor(const FieldActor *actor)
+{
+    return live_enemy_combatant(actor) != NULL;
+}
+
+static double actor_hp_ratio(const FieldActor *actor)
+{
+    const EnemyCombatant *c = live_enemy_combatant(actor);
+    if (!c || c->maxHp <= 0)
+        return 1.0;
+    return (double)c->hp / (double)c->maxHp;
+}
+
+static double player_atb_ratio(const FieldActor *target)
+{
+    if (!target || !target->state)
+        return 0.5;
+    const Combatant *p = (const Combatant *)target->state;
+    const double r = (double)p->atb / PE_AI_ATB_MAX;
+    return r < 0.0 ? 0.0 : (r > 1.0 ? 1.0 : r);
 }
 
 /* Staggered per-actor commitment epoch so packmates shift tactics
@@ -240,23 +299,23 @@ int pe_ai_attack_in_range(const FieldActor *actor, const FieldActor *target, uns
 }
 
 /* Select the pack anchor: prefer an actively attacking packmate, otherwise the
- * closest live approaching packmate to Aya. */
-static const FieldActor *select_pack_anchor(const FieldActor *target, PeAiClassify classify)
+ * closest live approaching packmate to Aya. Also counts total live enemies. */
+static const FieldActor *select_pack_anchor(const FieldActor *target, PeAiClassify classify, int *out_live_count)
 {
     const FieldActor *attacker = NULL;
     const FieldActor *closest = NULL;
     double best_dist = 1e30;
+    int live = 0;
     for (const FieldActor *other = g_FieldActorListHead; other; other = other->next) {
         if (!live_battle_actor(other))
             continue;
+        ++live;
         const unsigned state = classify(other);
         if (!state)
             continue;
         if (state & PE_AI_ATTACKING) {
             attacker = other;
-            break;
-        }
-        if (state & PE_AI_APPROACHING) {
+        } else if (state & PE_AI_APPROACHING) {
             const double d = planar_dist(other, target);
             if (d < best_dist || (d == best_dist && (!closest || other->sub_id < closest->sub_id))) {
                 best_dist = d;
@@ -264,6 +323,8 @@ static const FieldActor *select_pack_anchor(const FieldActor *target, PeAiClassi
             }
         }
     }
+    if (out_live_count)
+        *out_live_count = live;
     return attacker ? attacker : closest;
 }
 
@@ -282,13 +343,85 @@ static int flank_slot_rank(const FieldActor *actor, const FieldActor *anchor, Pe
     return rank;
 }
 
+/* Steering Force 1: Anti-clumping repulsion away from nearby live allies. */
+static void apply_ally_repulsion(const FieldActor *actor, double repel_dist, double scale,
+                                 double *io_dx, double *io_dz)
+{
+    if (repel_dist <= 0.0)
+        return;
+    const double wx = (double)actor->pos_x / 65536.0 + *io_dx;
+    const double wz = (double)actor->pos_z / 65536.0 + *io_dz;
+    for (const FieldActor *other = g_FieldActorListHead; other; other = other->next) {
+        if (other == actor || !live_battle_actor(other))
+            continue;
+        const double ox = (double)other->pos_x / 65536.0;
+        const double oz = (double)other->pos_z / 65536.0;
+        const double rx = wx - ox;
+        const double rz = wz - oz;
+        const double d = hypot(rx, rz);
+        if (d > 1.0 && d < repel_dist) {
+            const double push = (repel_dist - d) * 0.75 * scale;
+            *io_dx += push * (rx / d);
+            *io_dz += push * (rz / d);
+        }
+    }
+}
+
+/* Steering Force 2: Anti-lineup evasion off the Aya -> targeted enemy ray. */
+static void apply_target_line_evasion(const FieldActor *actor, const FieldActor *target,
+                                      double evade_dist, double scale, double *io_dx, double *io_dz)
+{
+    if (evade_dist <= 0.0 || g_BattleTargetIndex < 0 || g_BattleTargetIndex >= 7)
+        return;
+    const BattleEnemySlot *targeted_slot = &g_BattleEnemySlots[g_BattleTargetIndex];
+    if (!targeted_slot->active || targeted_slot->combatant.hpAlive <= 0 ||
+        (const void *)actor->state == &targeted_slot->combatant)
+        return;
+    const FieldActor *targeted = NULL;
+    for (const FieldActor *a = g_FieldActorListHead; a; a = a->next) {
+        if ((const void *)a->state == &targeted_slot->combatant) {
+            targeted = a;
+            break;
+        }
+    }
+    if (!targeted)
+        return;
+    const double ray_x = ((double)targeted->pos_x - target->pos_x) / 65536.0;
+    const double ray_z = ((double)targeted->pos_z - target->pos_z) / 65536.0;
+    const double ray_len = hypot(ray_x, ray_z);
+    if (ray_len < 60.0)
+        return;
+    const double ux = ray_x / ray_len;
+    const double uz = ray_z / ray_len;
+    const double rel_x = ((double)actor->pos_x - target->pos_x) / 65536.0 + *io_dx;
+    const double rel_z = ((double)actor->pos_z - target->pos_z) / 65536.0 + *io_dz;
+    const double along = rel_x * ux + rel_z * uz;
+    if (along <= 0.0)
+        return;
+    /* Perpendicular signed distance from the Aya -> targeted ray. */
+    const double perp_x = uz;
+    const double perp_z = -ux;
+    const double signed_perp = rel_x * perp_x + rel_z * perp_z;
+    if (fabs(signed_perp) < evade_dist) {
+        const double side = signed_perp >= 0.0 ? 1.0 : -1.0;
+        const double push = (evade_dist - fabs(signed_perp)) * 0.65 * scale;
+        *io_dx += push * side * perp_x;
+        *io_dz += push * side * perp_z;
+    }
+}
+
 int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, PeAiClassify classify,
                            const PeAiProfile *profile, double scale, int *out_x, int *out_z)
 {
     if (!profile || scale <= 0.0)
         return 0;
-    const FieldActor *anchor = select_pack_anchor(target, classify);
-    if (!anchor || anchor == actor)
+
+    int live_count = 0;
+    const FieldActor *anchor = select_pack_anchor(target, classify, &live_count);
+    const int is_solo = (live_count <= 1);
+    if (!anchor)
+        return 0;
+    if (anchor == actor && (!is_solo || profile->solo_flank_scale <= 0.0))
         return 0;
 
     const PeAiIntent intent = select_intent(actor, profile);
@@ -297,32 +430,44 @@ int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, Pe
 
     const double x = ((double)actor->pos_x - target->pos_x) / 65536.0;
     const double z = ((double)actor->pos_z - target->pos_z) / 65536.0;
-    const double anchor_x = ((double)anchor->pos_x - target->pos_x) / 65536.0;
-    const double anchor_z = ((double)anchor->pos_z - target->pos_z) / 65536.0;
     const double distance = hypot(x, z);
-    const double anchor_distance = hypot(anchor_x, anchor_z);
-    if (distance < profile->min_dist || distance > profile->max_dist || anchor_distance < 80.0)
+    if (distance < profile->min_dist || distance > profile->max_dist)
         return 0;
 
+    const double ref_x = is_solo ? x : ((double)anchor->pos_x - target->pos_x) / 65536.0;
+    const double ref_z = is_solo ? z : ((double)anchor->pos_z - target->pos_z) / 65536.0;
+    const double ref_dist = hypot(ref_x, ref_z);
+    if (ref_dist < 80.0)
+        return 0;
+
+    /* ATB-aware reactivity + wounded caution multipliers. */
+    const double atb = player_atb_ratio(target);
+    const double atb_mult = atb >= 0.75 ? profile->atb_high_scale
+                          : atb <= 0.30 ? profile->atb_low_scale : 1.0;
+    const int wounded = profile->wounded_hp_ratio > 0.0 && actor_hp_ratio(actor) < profile->wounded_hp_ratio;
+    const double wounded_mult = wounded ? 1.15 : 1.0;
+
     /* Assign pincer slot with a per-battle mirror bit so packs don't always open left-first. */
-    const int rank = flank_slot_rank(actor, anchor, classify);
+    const int rank = is_solo ? 0 : flank_slot_rank(actor, anchor, classify);
     const double mirror = (s_battle_seed & 1u) ? -1.0 : 1.0;
     double side = ((rank & 1) == 0 ? 1.0 : -1.0) * mirror;
 
-    /* Intent arc scale + intensity preset scale + subtle continuous variance (0.90..1.10). */
+    /* Intent arc scale + intensity preset + ATB/wounded + subtle continuous variance (0.90..1.10). */
     const PeAiIntensityConfig *cfg = pe_ai_intensity_config(s_intensity);
     const double intent_scale = intent == PE_AI_INTENT_FLANK_TIGHT ? 0.75
                               : intent == PE_AI_INTENT_FLANK_WIDE  ? 1.20 : 0.90;
     const double micro_var = 0.90 + 0.20 * ((double)(actor_epoch_hash(actor, profile, 2u) & 255u) / 255.0);
-    const double offset = profile->flank_offset * cfg->flank_scale * scale * intent_scale * micro_var *
-                          (rank >= 2 ? profile->wide_scale : 1.0);
+    const double role_scale = is_solo ? profile->solo_flank_scale
+                            : (rank >= 2 ? profile->wide_scale : 1.0);
+    const double offset = profile->flank_offset * cfg->flank_scale * scale * intent_scale *
+                          micro_var * role_scale * atb_mult * wounded_mult;
 
-    /* Perpendicular unit vector to the Anchor->Aya line. */
-    const double perp_x = anchor_z / anchor_distance;
-    const double perp_z = -anchor_x / anchor_distance;
+    /* Perpendicular unit vector to the reference line. */
+    const double perp_x = ref_z / ref_dist;
+    const double perp_z = -ref_x / ref_dist;
 
-    /* Ambushers bias their flank direction away from Aya's front aim vector. */
-    if (profile->blindside_bias) {
+    /* Ambushers (and solo skirmishers) bias their flank direction away from Aya's front aim vector. */
+    if (profile->blindside_bias || is_solo) {
         const double yaw = ((double)target->rot_y) * (2.0 * PE_AI_PI / 4096.0);
         const double fwd_x = sin(yaw);
         const double fwd_z = cos(yaw);
@@ -334,12 +479,23 @@ int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, Pe
     double dx = offset * side * perp_x;
     double dz = offset * side * perp_z;
 
-    /* Zone Controllers add outward standoff bias if crowded close to Aya (stronger on HOLD_RANGE). */
-    if (profile->standoff_dist > 0.0 && distance < profile->standoff_dist && distance > 1.0) {
-        const double hold_mult = intent == PE_AI_INTENT_HOLD_RANGE ? 1.5 : 1.0;
-        const double push = profile->standoff_push * scale * hold_mult;
-        dx += push * (x / distance);
-        dz += push * (z / distance);
+    /* Radial standoff pushback for Zone Controllers & wounded Ambushers. */
+    if (distance > 1.0) {
+        double push = 0.0;
+        if (profile->standoff_dist > 0.0 && distance < profile->standoff_dist)
+            push += profile->standoff_push * (intent == PE_AI_INTENT_HOLD_RANGE ? 1.5 : 1.0);
+        if (wounded && profile->wounded_push > 0.0)
+            push += profile->wounded_push;
+        if (push > 0.0) {
+            dx += push * scale * (x / distance);
+            dz += push * scale * (z / distance);
+        }
+    }
+
+    /* Composable pack steering forces: anti-clumping + anti-lineup evasion. */
+    if (!is_solo) {
+        apply_ally_repulsion(actor, profile->ally_repel_dist, scale, &dx, &dz);
+        apply_target_line_evasion(actor, target, profile->line_evade_dist, scale, &dx, &dz);
     }
 
     const double next_x = (double)actor->pos_x + dx * 65536.0;

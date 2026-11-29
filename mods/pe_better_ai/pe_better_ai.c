@@ -639,7 +639,7 @@ static int better_ai_init(void)
             "Experimental. Regular enemies can space out attacks. Supported enemies can reposition or recheck range.",
             &s_enabled, NULL) != 0 ||
         pe_menu_register_choice(PE_PAGE_BETTER_AI, "Intensity",
-            "Balanced: readable attack waves. Aggressive: faster cadence, wider pincers, more surprise rushes.",
+            "Balanced: readable waves. Aggressive: faster, wider pincers. Relentless: EX-tuned high pressure.",
             &s_intensity, s_intensity_names, PE_AI_INTENSITY_COUNT) != 0 ||
         pe_menu_register_toggle(PE_PAGE_BETTER_AI, "Windup marker",
             "Show a yellow exclamation mark above a regular enemy during a recognized windup.",

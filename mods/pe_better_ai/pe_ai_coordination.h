@@ -28,6 +28,7 @@ typedef enum PeAiIntent {
 typedef enum PeAiIntensity {
     PE_AI_INTENSITY_BALANCED = 0,
     PE_AI_INTENSITY_AGGRESSIVE,
+    PE_AI_INTENSITY_RELENTLESS,
     PE_AI_INTENSITY_COUNT
 } PeAiIntensity;
 
@@ -47,6 +48,13 @@ typedef struct PeAiProfile {
     double standoff_dist;    /* radial pushback threshold for ranged controllers (0 = none) */
     double standoff_push;    /* radial pushback amount in field units */
     double wide_scale;       /* lateral multiplier for 3rd+ flanker (wide support) */
+    double ally_repel_dist;  /* anti-clumping repulsion radius in field units */
+    double line_evade_dist;  /* anti-lineup evasion band behind Aya's current target */
+    double atb_high_scale;   /* flank multiplier when Aya's ATB >= 75% */
+    double atb_low_scale;    /* flank multiplier when Aya's ATB <= 30% */
+    double wounded_hp_ratio; /* HP threshold for cautious wounded behavior (0 = none) */
+    double wounded_push;     /* extra standoff pushback when wounded */
+    double solo_flank_scale; /* subtle flank curve when last enemy standing (0 = direct) */
     int windup_stagger;      /* base pre-hit windup stagger cap in battle frames */
     int stagger_jitter;      /* +/- frame variance on windup stagger */
     int commit_frames;       /* tactical commitment window in battle frames */
