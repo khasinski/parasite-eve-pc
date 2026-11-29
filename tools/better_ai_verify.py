@@ -36,13 +36,19 @@ class Encounter:
 class Replay:
     samples: list[dict]
     damage: list[dict]
+    decisions: list[dict]
 
 
 ENCOUNTERS = (
     Encounter("slimes-m137", 3, 0, 137, (3,), 4),
     Encounter("slimes-m141", 3, 3, 141, (3,), 7),
     Encounter("blackbirds-m081", 1, 13, 81, (4, 5)),
+    Encounter("plants-m085", 1, 16, 85, (3,)),
+    Encounter("rats-m030", 0, 0, 30, (2,)),
+    Encounter("snakes-m059", 1, 0, 59, (2,)),
     Encounter("spiders-m104", 2, 2, 104, (2,)),
+    Encounter("dogman-m107", 2, 3, 107, (2,)),
+    Encounter("yellow-rat-m110", 2, 4, 110, (3, 4)),
     Encounter("boss-m149", 3, 6, 149, (1,)),
 )
 
@@ -81,18 +87,27 @@ def replay(case: Encounter, enabled: bool, exe: Path, save: Path,
         if len(samples) < 2 or samples[-1]["frame"] <= samples[0]["frame"]:
             raise RuntimeError(f"{label} did not advance in combat")
         session.command("trace off")
-        events = (json.loads(line) for line in (session.ctl / "battle.jsonl").read_text(encoding="utf-8").splitlines())
+        events = [json.loads(line) for line in (session.ctl / "battle.jsonl").read_text(encoding="utf-8").splitlines()]
         damage = [event for event in events if event["event"] == "hp_loss_admitted"]
+        decisions = [event for event in events if event["event"] == "enemy_ai_decision"]
     (output / f"{label}.json").write_text(
-        json.dumps({"initial_actors": actors, "samples": samples, "damage": damage}, indent=2) + "\n",
+        json.dumps({"initial_actors": actors, "samples": samples,
+                    "damage": damage, "decisions": decisions}, indent=2) + "\n",
         encoding="utf-8"
     )
-    return Replay(samples, damage)
+    return Replay(samples, damage, decisions)
 
 
 def compare(case: Encounter, off: Replay, on: Replay) -> dict:
-    if case.room == 104:
-        return {"encounter": case.name, "check": "both Spider runs reached and advanced in combat",
+    def initial_roster(replay: Replay) -> list[tuple[int, int, int]]:
+        return sorted((enemy["type"], enemy["sub"], enemy["id"]) for enemy in replay.samples[0]["enemies"])
+
+    if initial_roster(off) != initial_roster(on):
+        return {"encounter": case.name, "check": "same starting roster", "passed": False}
+    if off.decisions:
+        return {"encounter": case.name, "check": "no AI decisions with toggle off", "passed": False}
+    if case.room in (30, 59, 104, 107, 110):
+        return {"encounter": case.name, "check": "both runs reached and advanced in combat",
                 "passed": True, "note": "Range and waypoint triggers require separate evidence."}
     if case.room == 81:
         original_damage = [(event["source"], event["loss"]) for event in off.damage]
@@ -102,9 +117,13 @@ def compare(case: Encounter, off: Replay, on: Replay) -> dict:
         return {
             "encounter": case.name,
             "check": "same damage with a later hit",
-            "passed": original_damage == adjusted_damage and any(delay > 0 for delay in delays),
+            "passed": original_damage == adjusted_damage and any(delay > 0 for delay in delays)
+            and any(event["decision"] == "defer" for event in on.decisions),
             "hit_delays": delays,
         }
+    if case.room == 85:
+        return {"encounter": case.name, "check": "native return to approach was accepted",
+                "passed": any(event["decision"] == "return_to_approach" for event in on.decisions)}
     if case.observed_type is None:
         return {"encounter": case.name, "check": "boss sample and damage equality", "passed": off == on}
 
@@ -120,11 +139,44 @@ def compare(case: Encounter, off: Replay, on: Replay) -> dict:
     changed = sorted(key for key in original.keys() & adjusted.keys() if original[key] != adjusted[key])
     return {
         "encounter": case.name,
-        "check": "position difference in sampled frames",
-        "passed": bool(changed),
+        "check": "accepted lateral waypoint and sampled position difference",
+        "passed": bool(changed) and any(
+            event["decision"] == "waypoint" and event["type"] == case.observed_type
+            for event in on.decisions
+        ),
         "first_changed_frame": changed[0][0] if changed else None,
-        "note": "A position difference shows a gameplay change. Specific adapter attribution is pending.",
     }
+
+
+def adapter_coverage(findings: dict, decisions: list[dict]) -> list[dict]:
+    observed = {(event["room"], event["model"], event["decision"], event["word"])
+                for event in decisions}
+    cases = []
+    for actor in findings["actors"]:
+        room, model = actor["room"], actor["model"]
+        registrations = [("range_fallback", item["fallback_word"]) for item in actor["approved_ranges"]]
+        for waypoint in actor["approved_waypoints"]:
+            registrations.append(("waypoint", waypoint["word"] + 2 * len(waypoint.get("signature", (0,) * 7))))
+        for kind, word in registrations:
+            cases.append({
+                "room": room, "model": model, "enemy": actor["enemy"], "decision": kind,
+                "word": word, "status": "triggered" if (room, model, kind, word) in observed else "connected",
+            })
+    return cases
+
+
+def shared_attack_coverage(findings: dict, decisions: list[dict]) -> list[dict]:
+    observed = {(event["room"], event["model"]) for event in decisions
+                if event["decision"] in ("defer", "return_to_approach")}
+    return [
+        {
+            "room": actor["room"], "model": actor["model"], "enemy": actor["enemy"],
+            "standard_attack_records": actor["standard_attack_records"],
+            "spacing": "triggered" if (actor["room"], actor["model"]) in observed
+            else "eligible" if actor["standard_attack_records"] else "needs review",
+        }
+        for actor in findings["actors"]
+    ]
 
 
 def main() -> None:
@@ -159,8 +211,8 @@ def main() -> None:
     if not options.regenerate and current != generated:
         parser.exit(1, "Generated adapter header is stale. Regenerate it with the audit tool.\n")
     if options.static_only:
-        print(f'PASS: {findings["approved_waypoint_combinations"]} waypoint and '
-              f'{findings["approved_range_combinations"]} range registrations match the disc')
+        print(f'PASS: {findings["approved_waypoint_registrations"]} waypoint and '
+              f'{findings["approved_range_registrations"]} range registrations match the disc')
         return
 
     disc2, save, build = (value.resolve() for value in (options.disc2, options.save, options.build_dir))
@@ -179,17 +231,22 @@ def main() -> None:
             for enabled in (False, True)
         }
         checks = []
+        decisions = []
         for case in ENCOUNTERS:
             try:
-                checks.append(compare(case, jobs[case, False].result(), jobs[case, True].result()))
+                off, on = jobs[case, False].result(), jobs[case, True].result()
+                checks.append(compare(case, off, on))
+                decisions.extend(on.decisions)
             except (OSError, RuntimeError, ValueError) as error:
                 checks.append({"encounter": case.name, "check": "replay", "passed": False, "error": str(error)})
     report = {
         "generated_header_matches": True,
-        "registered_waypoints": findings["approved_waypoint_combinations"],
-        "registered_ranges": findings["approved_range_combinations"],
+        "registered_waypoints": findings["approved_waypoint_registrations"],
+        "registered_ranges": findings["approved_range_registrations"],
         "checks": checks,
-        "pending": ["individual waypoint attribution", "range fallback", "EX live encounters", "visual cue timing"],
+        "generated_adapter_coverage": adapter_coverage(findings, decisions),
+        "shared_attack_coverage": shared_attack_coverage(findings, decisions),
+        "pending": ["range fallback", "EX live encounters", "visual cue timing"],
     }
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     for check in checks:

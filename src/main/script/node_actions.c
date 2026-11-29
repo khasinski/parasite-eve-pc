@@ -9,6 +9,8 @@
 #include "pe1/battle_runtime.h"
 #include "pe1/entity_animation.h"
 #include "pe1/field_actor.h"
+#include "pe1/field_collision.h"
+#include "pe1/game_state.h"
 #include "pe1/gte_types.h"
 #include "pe1/player_entity.h"
 #include "pe1/script_node.h"
@@ -262,6 +264,26 @@ int Script_MoveTowardPoint(int **args) {
     if ((g_ScriptNodePool->flags & 0x20) == 0) {
         target_x = *args[0];
         target_z = *args[1];
+#if PE_MODS
+        /* Apply only to the initial target. Retries use the native node cache. */
+        void *face = speed_entity->collision_face;
+        if ((g_GameStateFlags & 2) && speed_entity != g_PlayerEntity && face && g_CollisionDb) {
+            PeHookBattleScriptWaypoint waypoint = {speed_entity, (const unsigned char *)g_ScriptCursor,
+                                                   target_x, target_z, 1};
+            if (PE_HOOK(PE_HOOK_BATTLE_SCRIPT_WAYPOINT, &waypoint) &&
+                (waypoint.x != target_x || waypoint.z != target_z) &&
+                Geo_PointInTri(face, (s16)(current_x >> 16), (s16)(current_z >> 16)) &&
+                Geo_PointInTri(face, (s16)(target_x >> 16), (s16)(target_z >> 16)) &&
+                Geo_PointInTri(face, (s16)(waypoint.x >> 16), (s16)(waypoint.z >> 16))) {
+                target_x = waypoint.x;
+                target_z = waypoint.z;
+                unsigned word = (unsigned)(((uintptr_t)waypoint.next_instruction -
+                                            (uintptr_t)speed_entity->script_base) / 2);
+                PE_HOOK(PE_HOOK_ENEMY_AI_DECISION,
+                        (&(PeHookEnemyAiDecision){speed_entity, PE_ENEMY_AI_WAYPOINT, word, target_x, target_z}));
+            }
+        }
+#endif
         if (current_x == target_x && current_z == target_z) {
             return 1;
         }

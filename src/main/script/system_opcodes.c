@@ -1594,12 +1594,19 @@ int Entity_CallAction(int **arg0)
 #if PE_MODS
     if ((g_GameStateFlags & 2) && current != g_PlayerEntity) {
         PeHookBattleScriptWaypoint waypoint = {current, (const unsigned char *)g_ScriptCursor,
-                                               **xSlot, *args[1]};
+                                               **xSlot, *args[1], 0};
         if (PE_HOOK(PE_HOOK_BATTLE_SCRIPT_WAYPOINT, &waypoint) &&
+            (waypoint.x != **xSlot || waypoint.z != *args[1]) &&
+            (!waypoint.require_original_inside ||
+             Geo_PointInPoly(**xSlot, *args[1], (const PolygonVertex *)(base + polygonOffset),
+                             *(u16 *)args[2])) &&
             Geo_PointInPoly(waypoint.x, waypoint.z, (const PolygonVertex *)(base + polygonOffset),
                             *(u16 *)args[2])) {
             **xSlot = waypoint.x;
             *args[1] = waypoint.z;
+            unsigned word = (unsigned)(((uintptr_t)waypoint.next_instruction - (uintptr_t)base) / 2);
+            PE_HOOK(PE_HOOK_ENEMY_AI_DECISION,
+                    (&(PeHookEnemyAiDecision){current, PE_ENEMY_AI_WAYPOINT, word, waypoint.x, waypoint.z}));
         }
     }
 #endif

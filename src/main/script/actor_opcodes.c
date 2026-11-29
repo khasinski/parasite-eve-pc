@@ -548,6 +548,23 @@ int Script_PointInPoly(int **arg0) {
         local[i].z = (s16)((u32)*arg0[i * 2 + 1] >> 16);
     }
 
+#if PE_MODS
+    FieldActor *actor = g_CurrentEntity;
+    if ((g_GameStateFlags & 2) && actor != g_PlayerEntity &&
+        Geo_PointInPoly(*arg0[8], *arg0[9], local, 4)) {
+        PeHookBattleScriptWaypoint waypoint = {actor, (const unsigned char *)g_ScriptCursor,
+                                               *arg0[8], *arg0[9], 1};
+        if (PE_HOOK(PE_HOOK_BATTLE_SCRIPT_WAYPOINT, &waypoint) &&
+            (waypoint.x != *arg0[8] || waypoint.z != *arg0[9]) &&
+            Geo_PointInPoly(waypoint.x, waypoint.z, local, 4)) {
+            *arg0[8] = waypoint.x;
+            *arg0[9] = waypoint.z;
+            unsigned word = (unsigned)(((uintptr_t)waypoint.next_instruction - (uintptr_t)actor->script_base) / 2);
+            PE_HOOK(PE_HOOK_ENEMY_AI_DECISION,
+                    (&(PeHookEnemyAiDecision){actor, PE_ENEMY_AI_WAYPOINT, word, waypoint.x, waypoint.z}));
+        }
+    }
+#endif
     *arg0[10] = Geo_PointInPoly(*arg0[8], *arg0[9], local, 4);
     return 1;
 }
