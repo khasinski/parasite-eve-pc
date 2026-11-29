@@ -128,9 +128,9 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
 };
 
 /* Data-driven weapon counter-tactics table (fun-first balance):
- * Multi-target weapons (Shotgun, Launcher, Rifle/Piercing) intentionally keep
- * packs tight enough for satisfying multi-hits instead of artificially scattering,
- * while still pressuring reloads, slow recovery, and long-range kiting. */
+ * Multi-target weapons (Shotgun, Launcher, Burst/Attack-All mods) intentionally
+ * keep packs tight enough for satisfying multi-hits instead of artificially
+ * scattering, while still pressuring reloads, slow recovery, and long-range kiting. */
 static const PeAiWeaponTactics s_weapon_tactics[PE_AI_WEAPON_COUNT] = {
     [PE_AI_WEAPON_HANDGUN] = {
         .flank_scale = 1.0,
@@ -516,7 +516,7 @@ static void apply_target_line_evasion(const FieldActor *actor, const FieldActor 
     const double var = epoch_factor(actor, profile, 12u, profile->behavior_variance);
     const double evade_dist = profile->line_evade_dist * var;
     if (fabs(signed_perp) < evade_dist) {
-        /* Random epoch tiebreak when nearly dead-center on the piercing ray. */
+        /* Random epoch tiebreak when nearly dead-center on the target ray. */
         double side = fabs(signed_perp) < 20.0
             ? ((actor_epoch_hash(actor, profile, 13u) & 1u) ? 1.0 : -1.0)
             : (signed_perp >= 0.0 ? 1.0 : -1.0);

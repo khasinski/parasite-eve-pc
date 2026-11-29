@@ -56,7 +56,7 @@ typedef struct PeAiWeaponTactics {
     double standoff_scale;   /* radial standoff multiplier */
     double stagger_scale;    /* windup stagger multiplier */
     double repel_scale;      /* ally anti-clumping multiplier (strong vs Shotgun/Launcher) */
-    double line_evade_scale; /* piercing-ray evasion multiplier (strong vs Rifle) */
+    double line_evade_scale; /* target-line evasion multiplier */
     unsigned react_chance;   /* % chance per epoch to apply weapon counter-tactics */
 } PeAiWeaponTactics;
 
