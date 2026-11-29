@@ -262,6 +262,29 @@ typedef struct PeNativeWaypoint {
     u32 instruction[7];
 } PeNativeWaypoint;
 
+static const struct {
+    unsigned room, model;
+    PeNativeWaypoint waypoint;
+} s_generated_waypoints[] = {
+#define PE_AI_WAYPOINT(room, model, word, x, z, vertices, polygon, result) \
+    {room, model, {word, {0x2012a0e2, 0, x, z, vertices, polygon, result}}},
+#define PE_AI_RANGE(room, model, check, attack, fallback, distance)
+#include "pe_ai_generated_waypoints.h"
+#undef PE_AI_RANGE
+#undef PE_AI_WAYPOINT
+};
+
+static const struct {
+    unsigned room, model, check, attack, fallback, distance;
+} s_generated_ranges[] = {
+#define PE_AI_WAYPOINT(room, model, word, x, z, vertices, polygon, result)
+#define PE_AI_RANGE(room, model, check, attack, fallback, distance) \
+    {room, model, check, attack, fallback, distance},
+#include "pe_ai_generated_waypoints.h"
+#undef PE_AI_RANGE
+#undef PE_AI_WAYPOINT
+};
+
 static const PeNativeWaypoint *native_waypoint(const FieldActor *actor)
 {
     static const PeNativeWaypoint bear = {4168, {0x2012a0e2, 0, 26, 27, 7, 5148, 28}};
@@ -269,7 +292,12 @@ static const PeNativeWaypoint *native_waypoint(const FieldActor *actor)
     static const PeNativeWaypoint ex_bear = {4044, {0x2012a0e2, 0, 26, 27, 7, 5024, 28}};
     static const PeNativeWaypoint ex_ratman = {4056, {0x2012a0e2, 0, 25, 26, 7, 4894, 27}};
     const unsigned model = ((const BattleEntity *)actor)->modelIndex;
-    switch (pe_room_number()) {
+    const unsigned room = (unsigned)pe_room_number();
+    for (unsigned i = 0; i < sizeof s_generated_waypoints / sizeof s_generated_waypoints[0]; ++i) {
+        if (s_generated_waypoints[i].room == room && s_generated_waypoints[i].model == model)
+            return &s_generated_waypoints[i].waypoint;
+    }
+    switch (room) {
     case 75: case 80: case 82: return model == 5 ? &bear : NULL;
     case 141: case 153: case 328: return model == 6 ? &ratman : NULL;
     case 146: return model == 7 ? &ratman : NULL;
@@ -344,7 +372,19 @@ static int better_ai_close_range(void *context, void *user)
         fallback = 2824;
         range = 200;
     } else {
-        return 0;
+        const unsigned model = ((const BattleEntity *)actor)->modelIndex;
+        unsigned i;
+        for (i = 0; i < sizeof s_generated_ranges / sizeof s_generated_ranges[0]; ++i) {
+            if (s_generated_ranges[i].room == (unsigned)room &&
+                s_generated_ranges[i].model == model &&
+                s_generated_ranges[i].attack == (unsigned)query->branch_word)
+                break;
+        }
+        if (i == sizeof s_generated_ranges / sizeof s_generated_ranges[0])
+            return 0;
+        check_word = s_generated_ranges[i].check;
+        fallback = s_generated_ranges[i].fallback;
+        range = s_generated_ranges[i].distance;
     }
 
     /* Verify both the failed-range fallback and the successful attack jump. */

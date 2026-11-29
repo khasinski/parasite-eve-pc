@@ -1,0 +1,202 @@
+"""Regenerate or check Better AI registrations, build, and replay stock encounters."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from better_ai_audit import ROOT, Game, audit, waypoint_header
+
+sys.path.insert(0, str(ROOT / "harness"))
+from pedebug import flows, places
+from pedebug.game import Session
+
+HEADER = ROOT / "mods/pe_better_ai/pe_ai_generated_waypoints.h"
+FIGHTS = "PE Enhancements/Debug/Fights"
+SETTING = "PE Enhancements/Combat/Better AI/Enabled"
+
+
+@dataclass(frozen=True)
+class Encounter:
+    name: str
+    area: int
+    choice: int
+    room: int
+    expected_count: tuple[int, ...]
+    observed_type: int | None = None
+
+
+@dataclass
+class Replay:
+    samples: list[dict]
+    damage: list[dict]
+
+
+ENCOUNTERS = (
+    Encounter("slimes-m137", 3, 0, 137, (3,), 4),
+    Encounter("slimes-m141", 3, 3, 141, (3,), 7),
+    Encounter("blackbirds-m081", 1, 13, 81, (4, 5)),
+    Encounter("spiders-m104", 2, 2, 104, (2,)),
+    Encounter("boss-m149", 3, 6, 149, (1,)),
+)
+
+
+def replay(case: Encounter, enabled: bool, exe: Path, save: Path,
+           disc1: Path, disc2: Path, output: Path) -> Replay:
+    label = f"{case.name}-{'on' if enabled else 'off'}"
+    settings = f"Manage mods/All mods=1\n{SETTING}={int(enabled)}\n"
+    with Session(exe, output / label, cards=[save], mods_ini=settings, disc1=disc1, disc2=disc2) as session:
+        flows.load_save(session, flows.slot_of(save))
+        session.command("trace on")
+        session.command(f"ini-set {FIGHTS}/Area {case.area}")
+        session.command(f"ini-set {FIGHTS}/Fight {case.choice}")
+        session.command(f"mod-action {FIGHTS}/Start fight")
+        for _ in range(100):
+            session.advance(20)
+            battle = session.ask_json("battle-state")
+            if battle["active"] and battle["mode"] == 0 and battle["enemies"]:
+                break
+        else:
+            raise RuntimeError(f"{label} did not reach active combat")
+
+        room = places.room(session)["map"]
+        count = len(battle["enemies"])
+        if room != case.room or count not in case.expected_count:
+            raise RuntimeError(f"{label} reached M{room:03} with {count} enemies")
+        actors = places.actors(session)
+
+        samples = []
+        for _ in range(48):
+            sample = session.ask_json("battle-state")
+            if not sample["active"]:
+                break
+            samples.append(sample)
+            session.advance(12)
+        if len(samples) < 2 or samples[-1]["frame"] <= samples[0]["frame"]:
+            raise RuntimeError(f"{label} did not advance in combat")
+        session.command("trace off")
+        events = (json.loads(line) for line in (session.ctl / "battle.jsonl").read_text(encoding="utf-8").splitlines())
+        damage = [event for event in events if event["event"] == "hp_loss_admitted"]
+    (output / f"{label}.json").write_text(
+        json.dumps({"initial_actors": actors, "samples": samples, "damage": damage}, indent=2) + "\n",
+        encoding="utf-8"
+    )
+    return Replay(samples, damage)
+
+
+def compare(case: Encounter, off: Replay, on: Replay) -> dict:
+    if case.room == 104:
+        return {"encounter": case.name, "check": "both Spider runs reached and advanced in combat",
+                "passed": True, "note": "Range and waypoint triggers require separate evidence."}
+    if case.room == 81:
+        original_damage = [(event["source"], event["loss"]) for event in off.damage]
+        adjusted_damage = [(event["source"], event["loss"]) for event in on.damage]
+        delays = [after["battle_frame"] - before["battle_frame"]
+                  for before, after in zip(off.damage, on.damage)]
+        return {
+            "encounter": case.name,
+            "check": "same damage with a later hit",
+            "passed": original_damage == adjusted_damage and any(delay > 0 for delay in delays),
+            "hit_delays": delays,
+        }
+    if case.observed_type is None:
+        return {"encounter": case.name, "check": "boss sample and damage equality", "passed": off == on}
+
+    def positions(samples: list[dict]) -> dict:
+        return {
+            (sample["frame"], enemy["sub"]): enemy["position"]
+            for sample in samples
+            for enemy in sample["enemies"]
+            if enemy["type"] == case.observed_type
+        }
+
+    original, adjusted = positions(off.samples), positions(on.samples)
+    changed = sorted(key for key in original.keys() & adjusted.keys() if original[key] != adjusted[key])
+    return {
+        "encounter": case.name,
+        "check": "position difference in sampled frames",
+        "passed": bool(changed),
+        "first_changed_frame": changed[0][0] if changed else None,
+        "note": "A position difference shows a gameplay change. Specific adapter attribution is pending.",
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--disc1", required=True, type=Path)
+    parser.add_argument("--disc2", type=Path)
+    parser.add_argument("--save", type=Path, help="A playable memory card save block")
+    parser.add_argument("--build-dir", type=Path, help="Configured desktop CMake build with mods")
+    parser.add_argument("--static-only", action="store_true", help="Check the generated header against Disc 1")
+    parser.add_argument("--regenerate", action="store_true", help="Rewrite the checked-in generated header")
+    parser.add_argument("--skip-build", action="store_true", help="Use the executable already in the build directory")
+    options = parser.parse_args()
+    if options.static_only and (options.regenerate or options.skip_build):
+        parser.error("--static-only checks the existing header")
+    if options.regenerate and options.skip_build:
+        parser.error("regeneration requires a fresh build")
+    if not options.static_only and not all((options.disc2, options.save, options.build_dir)):
+        parser.error("replays require --disc2, --save and --build-dir")
+    disc1 = options.disc1.resolve()
+
+    game = Game(disc1)
+    try:
+        if game.exe_name != "SLUS_006.62":
+            parser.error("verification uses the USA Disc 1 catalog")
+        findings = audit(game)
+        generated = waypoint_header(findings)
+    finally:
+        game.disc.f.close()
+    current = HEADER.read_text(encoding="utf-8") if HEADER.is_file() else None
+    if options.regenerate and current != generated:
+        HEADER.write_text(generated, encoding="utf-8")
+    if not options.regenerate and current != generated:
+        parser.exit(1, "Generated adapter header is stale. Regenerate it with the audit tool.\n")
+    if options.static_only:
+        print(f'PASS: {findings["approved_waypoint_combinations"]} waypoint and '
+              f'{findings["approved_range_combinations"]} range registrations match the disc')
+        return
+
+    disc2, save, build = (value.resolve() for value in (options.disc2, options.save, options.build_dir))
+    if not (build / "CMakeCache.txt").is_file():
+        parser.error("--build-dir must already be configured")
+    if not options.skip_build:
+        subprocess.run(["cmake", "--build", str(build), "--target", "parasite-eve-pc", "--parallel", "6"],
+                       check=True)
+    exe = build / ("parasite-eve-pc.exe" if sys.platform == "win32" else "parasite-eve-pc")
+    output = Path(tempfile.mkdtemp(prefix="better-ai-verify-", dir=build))
+    print(f"Writing verification results to {output}", flush=True)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = {
+            (case, enabled): pool.submit(replay, case, enabled, exe, save, disc1, disc2, output)
+            for case in ENCOUNTERS
+            for enabled in (False, True)
+        }
+        checks = []
+        for case in ENCOUNTERS:
+            try:
+                checks.append(compare(case, jobs[case, False].result(), jobs[case, True].result()))
+            except (OSError, RuntimeError, ValueError) as error:
+                checks.append({"encounter": case.name, "check": "replay", "passed": False, "error": str(error)})
+    report = {
+        "generated_header_matches": True,
+        "registered_waypoints": findings["approved_waypoint_combinations"],
+        "registered_ranges": findings["approved_range_combinations"],
+        "checks": checks,
+        "pending": ["individual waypoint attribution", "range fallback", "EX live encounters", "visual cue timing"],
+    }
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    for check in checks:
+        print(f'{check["encounter"]}: {"PASS" if check["passed"] else "FAIL"} ({check["check"]})')
+    if not all(check["passed"] for check in checks):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
