@@ -99,7 +99,7 @@ Text missing from a pack is shown in English. See [Translating](TRANSLATING.md) 
 
 ### Enemy import (Fights)
 
-Manage mods name: **Enemy import**. Page: **F1 → Fights**. Off until you turn it on.
+Manage mods name: **Enemy import**. Page: **F1 → PE Enhancements → Debug → Fights**. Off until you turn it on.
 
 **Area** and **Fight** pick one of the game's own random battles (Day 1 sewer to Day 4 hospital).
 **Start fight** takes Aya to that room after the panel closes and the battle starts there. After a

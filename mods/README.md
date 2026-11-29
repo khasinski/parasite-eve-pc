@@ -63,7 +63,7 @@ mods/
   pe_warp/             warp menu to story checkpoints, from the Pathogen Eve port
   pe_quicksave/        10 quick save slots in the game's own save format (F10 / F11 / F12)
   pe_cheats/           god mode, infinite ammo and PE, instant win, all PE powers
-  pe_enemy_import/     F1 > Fights: start a chosen random battle in its own room; imported enemy packs
+  pe_enemy_import/     F1 > PE Enhancements > Debug > Fights: start a chosen random battle in its own room; imported enemy packs
   pe_phone/            Phone Calls: after saving at a phone, "Stay on the line?" and a short call
   pe_challenges/       optional harder rules per run (one file per challenge, Hardcore permadeath),
                        bundles, assisted marker, run summary (opt-in via PE_MOD_LIST)
@@ -136,7 +136,7 @@ frame, never during a battle, an event, a room change or a movie.
 
 ## Fights (pe_enemy_import)
 
-F1 > Fights: pick an area and a fight, then Start fight. A room's enemies live in that room's data,
+F1 > PE Enhancements > Debug > Fights: pick an area and a fight, then Start fight. A room's enemies live in that room's data,
 so a picked fight is that room's own random battle: the field script's room transfer (as pe_warp,
 story variable set to the area's point), Aya stood in the spot's floor zone (mods/host/pe_encounter.c
 finds the zones in the loaded room script) and that spot's encounter roll made to succeed once.

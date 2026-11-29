@@ -205,10 +205,10 @@ group ID. Room scripts choose and create enemies and initialize encounter state.
 chosen-group command needs a validated encounter loader/catalog; directly passing N to that
 function would produce invalid tests. Bosses still require scenario saves.
 
-A chosen random battle can be started through F1 > Fights (`mods/pe_enemy_import`): it takes Aya
+A chosen random battle can be started through F1 > PE Enhancements > Debug > Fights (`mods/pe_enemy_import`): it takes Aya
 to the room, stands her in the spot's floor zone and makes that spot's own encounter roll succeed,
-so the room's script starts its battle. Tests drive it with `ini-set Fights/Area N`,
-`ini-set Fights/Fight N` and `mod-action Fights/Start fight` (`tests/enemy_import_fights.py`).
+so the room's script starts its battle. Tests drive it with `ini-set PE Enhancements/Debug/Fights/Area N`,
+`ini-set PE Enhancements/Debug/Fights/Fight N` and `mod-action PE Enhancements/Debug/Fights/Start fight` (`tests/enemy_import_fights.py`).
 
 Dedicated critical-roll events (including misses), challenge-specific trigger/settlement
 events, runtime hot-start/hot-stop of mods, arbitrary memory peek/poke, Junk setup,

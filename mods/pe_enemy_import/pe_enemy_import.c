@@ -1,4 +1,4 @@
-/* Enemy import, step 1: the fight picker. F1 > Fights > pick an area and a fight > Start fight.
+/* Fight picker at F1 > PE Enhancements > Debug > Fights.
  *
  * Parasite Eve keeps a room's enemies (models, stats, behaviour) in that room's own data, and its
  * random battles are the room script's: Aya walks into a floor zone, a roll succeeds and the
@@ -21,6 +21,7 @@
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
+#include "pe_pages.h"
 #include "pe1/asset_table.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/field_actor.h"
@@ -33,7 +34,8 @@
 #include "pe1/script_queue.h"
 
 #define MOD_ID "pe_enemy_import"
-#define PE_PAGE_FIGHTS "Fights"
+#define PE_PAGE_FIGHTS PE_PAGE_DEBUG "/Fights"
+#define PE_FIGHTS_MENU PE_MENU_PAGE "/" PE_PAGE_FIGHTS
 #define PE_VAR_STORY 74
 #define PE_VAR_COUNT 512
 #define PE_VAR_BATTLE_FLAGS 10
@@ -79,7 +81,7 @@ static const PeFight k_fights[] = {
     {1, 75, 0, "Bear"},
     {1, 78, 0, "Red Snake, Green Snake"},
     {1, 80, 0, "Bear, Blackbird"},
-    {1, 81, 0, "Blackbird x4"},
+    {1, 81, 0, "Blackbird x4-5"},
     {1, 83, 0, "Monkey x2"},
     {1, 83, 1, "Monkey x2"},
     {1, 85, 0, "Plant x3"},
@@ -438,8 +440,16 @@ static int enemy_import_init(void) {
     pe_hook_add(PE_HOOK_SAVE_READ, pe_on_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME_DRAWN, pe_on_drawn, NULL, PE_PRIORITY_NORMAL, MOD_ID);
 
-    pe_menu_begin(PE_PAGE_FIGHTS);
-    pe_menu_top_page(PE_PAGE_FIGHTS, "Start a chosen fight to test it.", 55);
+    static const char *const settings[] = { "Area", "Fight", "Imported enemy", "How many", "Room's enemies" };
+    for (unsigned i = 0; i < sizeof settings / sizeof settings[0]; ++i) {
+        char key[96], legacy[96];
+        snprintf(key, sizeof key, PE_FIGHTS_MENU "/%s", settings[i]);
+        snprintf(legacy, sizeof legacy, "Fights/%s", settings[i]);
+        pe_menu_alias_setting(key, legacy);
+    }
+    pe_menu_begin(PE_MENU_PAGE);
+    pe_menu_page(PE_PAGE_FIGHTS, "Start a chosen fight to test it.", 50);
+    pe_menu_begin(PE_FIGHTS_MENU);
     pe_menu_register_dynamic_choice(0, "Area", "Where the fight is from.", &s_area, PE_AREAS,
                                     pe_area_count, pe_area_name);
     pe_menu_register_dynamic_choice(0, "Fight", "The room and its battle spot.", &s_pick, PE_FIGHTS,
@@ -458,10 +468,10 @@ static int enemy_import_init(void) {
     pe_menu_register_info(0, "Status", "What the picker is doing.", pe_status_text);
     pe_menu_register_info(0, "Last fight", "How the last picked fight ended.", pe_last_text);
     pe_menu_register_info(0, "Imported status", "The imported enemy in the picked fight.", pe_enemy_text);
-    pe_menu_begin(0);
-    pe_menu_register_action("Debug", "Start three-Plant fight",
+    pe_menu_register_action(0, "Start three-Plant fight",
                             "Start Central Park M085 spot 1 with its original enemies and the current Better AI setting.",
                             pe_start_plant_test);
+    pe_menu_begin(0);
     return 0;
 }
 
