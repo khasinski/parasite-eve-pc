@@ -14,6 +14,7 @@
 #include "pe1/render_prim.h"
 
 #define MOD_ID "pe_better_ai"
+#define PE_PAGE_BETTER_AI PE_PAGE_COMBAT "/Better AI"
 
 enum {
     M085_ROOM = 85,
@@ -29,6 +30,7 @@ enum {
 };
 
 static int s_enabled;
+static int s_windup_marker;
 
 static int is_plant_windup(int mode)
 {
@@ -43,7 +45,7 @@ static int better_ai_draw_windup(void *context, void *user)
     (void)context;
     (void)user;
 
-    if (!s_enabled || g_BattleModeState != 0 || pe_room_number() != M085_ROOM ||
+    if (!s_enabled || !s_windup_marker || g_BattleModeState != 0 || pe_room_number() != M085_ROOM ||
         buffer >= 2 || !D_800B0E38.ordering[buffer])
         return 0;
 
@@ -168,10 +170,17 @@ static int better_ai_plant_range(void *context, void *user)
 static int better_ai_init(void)
 {
     s_enabled = 0;
+    s_windup_marker = 1;
     pe_menu_begin(PE_MENU_PAGE);
-    if (pe_menu_register_toggle(PE_PAGE_COMBAT, "Better AI",
+    pe_menu_page(PE_PAGE_BETTER_AI, "Enemy coordination and windup warnings.", 50);
+    pe_menu_alias_setting(PE_MENU_PAGE "/" PE_PAGE_BETTER_AI "/Enabled",
+                          PE_MENU_PAGE "/" PE_PAGE_COMBAT "/Better AI");
+    if (pe_menu_register_toggle(PE_PAGE_BETTER_AI, "Enabled",
             "Experimental. Plants in M085 can spread out and take turns attacking.",
-            &s_enabled, NULL) != 0)
+            &s_enabled, NULL) != 0 ||
+        pe_menu_register_toggle(PE_PAGE_BETTER_AI, "Windup marker",
+            "Show a yellow exclamation mark above a Plant as it winds up with Better AI enabled.",
+            &s_windup_marker, NULL) != 0)
         return -1;
 
     if (pe_hook_add(PE_HOOK_BATTLE_SCRIPT_ASSIGN, better_ai_plant_decision, NULL,
