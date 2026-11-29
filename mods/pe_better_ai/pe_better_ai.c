@@ -194,6 +194,27 @@ static PeAiWeaponClass player_weapon_class(void)
     return PE_AI_WEAPON_HANDGUN;
 }
 
+static unsigned player_weapon_traits(PeAiWeaponClass weapon_class)
+{
+    unsigned traits = 0;
+    if (weapon_class == PE_AI_WEAPON_SHOTGUN)
+        traits |= PE_AI_WTRAIT_BURST;
+    if (weapon_class == PE_AI_WEAPON_LAUNCHER)
+        traits |= PE_AI_WTRAIT_AOE;
+    const ItemDataRecord *weapon = pe_equipped(0);
+    if (!weapon)
+        return traits;
+    const unsigned count = weapon->tailCount < 10u ? weapon->tailCount : 10u;
+    for (unsigned i = 0; i < count; ++i) {
+        const unsigned mod = weapon->tailData[i] & 31u;
+        if (mod == 0x07u)
+            traits |= PE_AI_WTRAIT_BURST;
+        else if (mod == 0x08u)
+            traits |= PE_AI_WTRAIT_SPREAD_ALL;
+    }
+    return traits;
+}
+
 static int better_ai_native_attack_ready(void *context, void *user)
 {
     const PeHookEnemyAttackReady *query = context;
@@ -424,7 +445,8 @@ static int limit_waypoint_offset(int original, int proposed, int limit)
  * corridors compress flanking and hug the open lane automatically. */
 static PeAiEnvironment measure_environment(const FieldActor *actor, const FieldActor *aya)
 {
-    PeAiEnvironment env = {1.0, 0, player_weapon_class()};
+    const PeAiWeaponClass weapon_class = player_weapon_class();
+    PeAiEnvironment env = {1.0, 0, weapon_class, player_weapon_traits(weapon_class)};
     if (!actor->collision_face || !g_CollisionDb || g_CollisionDb->regionCount == 0)
         return env;
     const double dx = ((double)actor->pos_x - aya->pos_x) / 65536.0;

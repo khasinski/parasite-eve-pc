@@ -127,8 +127,10 @@ static const PeAiProfile s_profiles[PE_AI_ARCH_COUNT] = {
     },
 };
 
-/* Data-driven weapon counter-tactics table. Adding or tuning a weapon class
- * requires editing only one row here. */
+/* Data-driven weapon counter-tactics table (fun-first balance):
+ * Multi-target weapons (Shotgun, Launcher, Rifle/Piercing) intentionally keep
+ * packs tight enough for satisfying multi-hits instead of artificially scattering,
+ * while still pressuring reloads, slow recovery, and long-range kiting. */
 static const PeAiWeaponTactics s_weapon_tactics[PE_AI_WEAPON_COUNT] = {
     [PE_AI_WEAPON_HANDGUN] = {
         .flank_scale = 1.0,
@@ -139,36 +141,36 @@ static const PeAiWeaponTactics s_weapon_tactics[PE_AI_WEAPON_COUNT] = {
         .react_chance = 100,
     },
     [PE_AI_WEAPON_SHOTGUN] = {
-        .flank_scale = 1.22,
-        .standoff_scale = 1.15,
-        .stagger_scale = 1.05,
-        .repel_scale = 1.30,
-        .line_evade_scale = 1.10,
-        .react_chance = 80,
-    },
-    [PE_AI_WEAPON_SMG] = {
-        .flank_scale = 1.12,
-        .standoff_scale = 1.0,
-        .stagger_scale = 0.95,
-        .repel_scale = 1.15,
-        .line_evade_scale = 1.10,
-        .react_chance = 80,
-    },
-    [PE_AI_WEAPON_RIFLE] = {
-        .flank_scale = 1.15,
+        .flank_scale = 0.95,
         .standoff_scale = 0.85,
         .stagger_scale = 1.0,
+        .repel_scale = 0.78,
+        .line_evade_scale = 0.65,
+        .react_chance = 50,
+    },
+    [PE_AI_WEAPON_SMG] = {
+        .flank_scale = 1.10,
+        .standoff_scale = 1.0,
+        .stagger_scale = 0.95,
         .repel_scale = 1.05,
-        .line_evade_scale = 1.35,
-        .react_chance = 85,
+        .line_evade_scale = 1.0,
+        .react_chance = 75,
+    },
+    [PE_AI_WEAPON_RIFLE] = {
+        .flank_scale = 1.08,
+        .standoff_scale = 0.82,
+        .stagger_scale = 1.0,
+        .repel_scale = 0.95,
+        .line_evade_scale = 0.90,
+        .react_chance = 55,
     },
     [PE_AI_WEAPON_LAUNCHER] = {
-        .flank_scale = 1.25,
-        .standoff_scale = 0.90,
-        .stagger_scale = 0.90,
-        .repel_scale = 1.45,
-        .line_evade_scale = 1.15,
-        .react_chance = 85,
+        .flank_scale = 1.0,
+        .standoff_scale = 0.80,
+        .stagger_scale = 0.88,
+        .repel_scale = 0.80,
+        .line_evade_scale = 0.70,
+        .react_chance = 50,
     },
     [PE_AI_WEAPON_MELEE] = {
         .flank_scale = 0.85,
@@ -528,7 +530,7 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
                                const PeAiProfile *profile, const PeAiEnvironment *env, double scale,
                                int *out_x, int *out_z)
 {
-    static const PeAiEnvironment default_env = {1.0, 0, 0};
+    static const PeAiEnvironment default_env = {1.0, 0, PE_AI_WEAPON_HANDGUN, 0};
     if (!env)
         env = &default_env;
     if (!profile || scale <= 0.0)
@@ -570,15 +572,25 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
                         epoch_chance(actor, profile, 6u, profile->wounded_retreat_chance);
     const double wounded_mult = wounded ? (1.15 * epoch_factor(actor, profile, 7u, profile->behavior_variance * 0.5)) : 1.0;
 
-    /* Corridor clearance & weapon-class counter-tactics (probabilistic per epoch). */
+    /* Corridor clearance & weapon-class/mod tactics (fun-first for multi-target guns). */
     const double corridor_mult = env->corridor_scale > 0.1 ? env->corridor_scale : 1.0;
     const PeAiWeaponTactics *wt = pe_ai_weapon_tactics(env->weapon_class);
     const int react_weapon = epoch_chance(actor, profile, 16u, wt->react_chance);
     const double w_var = react_weapon ? epoch_factor(actor, profile, 17u, profile->behavior_variance * 0.5) : 1.0;
-    const double weapon_flank = react_weapon ? wt->flank_scale * w_var : 1.0;
-    const double weapon_standoff = react_weapon ? wt->standoff_scale * w_var : 1.0;
-    const double weapon_repel = react_weapon ? wt->repel_scale : 1.0;
-    const double weapon_evade = react_weapon ? wt->line_evade_scale : 1.0;
+    double weapon_flank = react_weapon ? wt->flank_scale * w_var : 1.0;
+    double weapon_standoff = react_weapon ? wt->standoff_scale * w_var : 1.0;
+    double weapon_repel = react_weapon ? wt->repel_scale : 1.0;
+    double weapon_evade = react_weapon ? wt->line_evade_scale : 1.0;
+
+    /* Preserve satisfying multi-hit clusters when Aya has Burst (0x07) or Attack-All (0x08) tuned onto any gun. */
+    if ((env->weapon_traits & PE_AI_WTRAIT_BURST) && env->weapon_class != PE_AI_WEAPON_SHOTGUN) {
+        weapon_repel *= 0.82;
+        weapon_evade *= 0.70;
+    }
+    if (env->weapon_traits & PE_AI_WTRAIT_SPREAD_ALL) {
+        weapon_flank *= 1.08;
+        weapon_standoff *= 0.90;
+    }
 
     /* Assign pincer slot with per-battle mirror + per-epoch crossover chance. */
     const int rank = is_solo ? 0 : flank_slot_rank(actor, anchor, classify);

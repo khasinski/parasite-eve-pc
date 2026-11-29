@@ -60,10 +60,17 @@ typedef struct PeAiWeaponTactics {
     unsigned react_chance;   /* % chance per epoch to apply weapon counter-tactics */
 } PeAiWeaponTactics;
 
+enum {
+    PE_AI_WTRAIT_BURST = 1,      /* Shotgun or MOD_BURST_SPRAY_MULTIPLE_TARGETS (0x07) */
+    PE_AI_WTRAIT_AOE = 2,        /* Grenade / Rocket Launcher explosive splash */
+    PE_AI_WTRAIT_SPREAD_ALL = 4  /* MOD_ATTACK_ALL_ENEMIES_W_RATE_OF_FIRE (0x08) */
+};
+
 typedef struct PeAiEnvironment {
     double corridor_scale;       /* 1.0 open arena, <1.0 narrow corridor */
     int preferred_side;          /* 0 = neutral, +1 / -1 = open lane when one wall is close */
     PeAiWeaponClass weapon_class;/* Aya's currently equipped weapon class */
+    unsigned weapon_traits;      /* bitmask of PE_AI_WTRAIT_* from equipped gun & mods */
 } PeAiEnvironment;
 
 typedef struct PeAiProfile {
