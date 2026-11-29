@@ -175,7 +175,9 @@ Reports are in `build-mods/ex-pe-replays/high-defense-ex-balance-verify`. Window
 
 ### 2. EX Chrysler Economy & Drop Pacing (`mods/pe_rewards/pe_rewards.c`)
 - Once an EX/Chrysler player unlocks the 4 economy mods, holds the Super Tool Kit (`0x36`), and holds 2 Mod Permits (`0x37`), the existing rare-drop cascade (`pe_rw_pick_rare`) naturally skips those entries and routes **88%** of rare drops to Tier 3 (`+4`) stat boosters (`exp >= 150`) alongside 4% Duper Junk / 8% Super Junk.
-- The main remaining Chrysler-specific lever is `s_rw_tune_battle_cap = 12` Junk and `rare_pity_step = 1`, which were tuned for Normal-mode EXP (20–150). Any future EX rewards tweak should be a strictly EX/Chrysler-scoped, opt-in pity/Junk bonus on mutated packs so Normal mode and `tests/pe_mod_loot_parity_test.c` stay byte-for-byte unchanged.
+- Implemented an opt-in **`EX Chrysler rewards`** toggle in `pe_ex_balance.c` published via the `"ex_rewards"` v1 mod service and consumed optionally by `pe_rewards.c`:
+  - **Normal mode (`new_game_count == 0`, non-Chrysler) & all bosses:** service returns inactive (`0`), keeping Normal mode and `tests/pe_mod_loot_parity_test.c` 100% byte-for-byte unchanged (zero link dependency when `pe_rebalance` is absent).
+  - **EX / Chrysler regular battles (when `EX Mode Balance` + `EX Chrysler rewards` are enabled):** raises the regular-battle Junk cap from `12` → `18` and adds `+1` rare-drop pity step so fighting late-Chrysler packs is consistently more rewarding than fleeing.
 
 ### 3. Additional Verified Late-Chrysler Room Fixtures
 Probing Chrysler rooms at their trigger-zone coordinates confirmed three additional reproducible native encounter fixtures beyond `M308` (F1–10) and `M413` (F55):

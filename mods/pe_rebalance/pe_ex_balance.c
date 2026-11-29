@@ -72,6 +72,29 @@ static const PeExBalanceTuning s_tuning = {
 static int s_ex_enabled = 0;
 static int s_ex_liberate = 1;
 static int s_ex_weapon_parity = 1;
+static int s_ex_rewards = 1;
+
+typedef struct PeExRewardsApi {
+    int (*regular_bonus_active)(void);
+    int (*chrysler_junk_cap)(void);
+    int (*rare_pity_bonus)(void);
+} PeExRewardsApi;
+
+static int ex_rewards_bonus_active(void)
+{
+    if (!s_ex_enabled || !s_ex_rewards)
+        return 0;
+    return g_AyaSaveState.new_game_count >= 1 || pe_room_number() >= 285;
+}
+
+static int ex_rewards_junk_cap(void) { return 18; }
+static int ex_rewards_pity_bonus(void) { return 1; }
+
+static const PeExRewardsApi s_ex_rewards_api = {
+    .regular_bonus_active = ex_rewards_bonus_active,
+    .chrysler_junk_cap = ex_rewards_junk_cap,
+    .rare_pity_bonus = ex_rewards_pity_bonus,
+};
 
 static struct {
     EnemyCombatant *enemy;
@@ -205,10 +228,11 @@ void pe_ex_balance_register(const char *mod_id)
     s_ex_enabled = 0;
     s_ex_liberate = 1;
     s_ex_weapon_parity = 1;
+    s_ex_rewards = 1;
     restore_defense();
 
     pe_menu_begin(PE_MENU_PAGE);
-    pe_menu_page(PE_PAGE_EX_BALANCE, "Opt-in EX Mode & Chrysler high-DEF weapon parity and Liberate scaling.", 56);
+    pe_menu_page(PE_PAGE_EX_BALANCE, "Opt-in EX Mode & Chrysler high-DEF weapon parity, Liberate scaling, and rewards.", 56);
     pe_menu_register_toggle(PE_PAGE_EX_BALANCE, "Enabled",
         "Opt-in EX/Chrysler regular-enemy balance (Normal mode and all bosses stay vanilla).",
         &s_ex_enabled, NULL);
@@ -218,6 +242,11 @@ void pe_ex_balance_register(const char *mod_id)
     pe_menu_register_toggle(PE_PAGE_EX_BALANCE, "EX high-DEF weapon parity",
         "DEF >= 80 bypass in EX/Chrysler for Melee (45%), Launcher (35%), and Shotgun (30%).",
         &s_ex_weapon_parity, NULL);
+    pe_menu_register_toggle(PE_PAGE_EX_BALANCE, "EX Chrysler rewards",
+        "Raise regular EX/Chrysler Junk cap (12->18) and +1 rare pity step (Normal mode & bosses unchanged).",
+        &s_ex_rewards, NULL);
+
+    pe_service_publish("ex_rewards", 1, &s_ex_rewards_api, mod_id);
 
     /* Run LATE on ENEMY_HIT so we apply after pe_mod_effects's elemental/RoF adjustments
      * and restore cleanly on ENEMY_HIT_END / BATTLE_UPDATE. */
