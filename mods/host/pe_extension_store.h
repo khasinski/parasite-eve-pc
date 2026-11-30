@@ -36,6 +36,9 @@ int pe_extension_set_save_path(const char *native_path);
 int pe_extension_stage(void);
 int pe_extension_validate_load(const char *native_path, const unsigned char *block);
 void pe_extension_apply_load(void);
+/* Inspect a card's companion without staging or applying any load. */
+int pe_extension_peek(const char *path, const unsigned char *block, const char *key, unsigned *version,
+                      void *out, unsigned capacity, unsigned *size);
 void pe_extension_committed(void);
 void pe_extension_cancel(void);
 /* Called after a card save is published (pe_mod_save_committed), with its mapped path. Set by the

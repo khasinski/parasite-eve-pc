@@ -289,6 +289,63 @@ int pe_extension_stage(void) {
     snprintf(s_staged_path, sizeof s_staged_path, "%s", file);
     return 0;
 }
+static int read_companion(const char *path, const unsigned char *link, unsigned version, unsigned size,
+                          const unsigned char *embedded, unsigned embedded_size, unsigned char *bytes,
+                          unsigned *length, Entry *entries) {
+    if (version != 1 || size != 20 || link[0] != 1 || link[1] != 1 || link[2] || link[3] || link[17] ||
+        link[18] || link[19])
+        return -1;
+    uint32_t gen = rd32(link + 4), n = rd32(link + 8);
+    if (!gen || n < HEADER || n > PE_EXT_FILE_LIMIT) return -1;
+    char dir[4160], file[4224];
+    const char *name;
+    if (!paths(path, gen, dir, sizeof dir, file, sizeof file, &name)) return -1;
+    int ok;
+    if (embedded) {
+        if (embedded_size != n) return -1;
+        memcpy(bytes, embedded, n);
+        ok = 1;
+    } else {
+        FILE *f = fopen(file, "rb");
+        if (!f) return -1;
+        ok = fread(bytes, 1, n, f) == n && fgetc(f) == EOF;
+        fclose(f);
+    }
+    if (!ok || !memchr(bytes + 20, 0, 64) || crc(bytes, n) != rd32(link + 12) ||
+        rd32(bytes + 8) != gen || strcmp((char *)bytes + 20, name))
+        return -1;
+    uint32_t checksum = rd32(bytes + 88);
+    wr32(bytes + 88, 0);
+    ok = crc(bytes, n) == checksum;
+    wr32(bytes + 88, checksum);
+    int count = ok ? parse(bytes, n, entries) : -1;
+    if (count < 0 || count != link[16]) return -1;
+    *length = n;
+    return count;
+}
+
+int pe_extension_peek(const char *path, const unsigned char *block, const char *key, unsigned *version,
+                      void *out, unsigned capacity, unsigned *size) {
+    unsigned char link[20], bytes[PE_EXT_FILE_LIMIT];
+    unsigned link_version, link_size, length;
+    Entry entries[PE_EXT_SECTION_LIMIT];
+
+    int found = pe_save_peek(block, "pe_host.extlink", &link_version, link, sizeof link, &link_size);
+    if (found <= 0) return found;
+    int count = read_companion(path, link, link_version, link_size, NULL, 0, bytes, &length, entries);
+    if (count < 0) return -1;
+    for (int i = 0; i < count; ++i) {
+        const Entry *entry = &entries[i];
+        if (strcmp(entry->key, key)) continue;
+        if (entry->size > capacity || entry->min_reader > 1) return -1;
+        memcpy(out, bytes + entry->offset, entry->size);
+        *version = entry->version;
+        *size = entry->size;
+        return 1;
+    }
+    return 0;
+}
+
 static int validate_load(const char *path, const unsigned char *block, const unsigned char *embedded, unsigned embedded_size) {
     unsigned char link[20];
     unsigned version = 0, size = 0;
@@ -306,35 +363,10 @@ static int validate_load(const char *path, const unsigned char *block, const uns
         s_pending_valid = 1;
         return 0;
     }
-    if (version != 1 || size != 20 || link[0] != 1 || link[1] != 1 || link[2] || link[3] || link[17] ||
-        link[18] || link[19])
-        return -1;
-    uint32_t gen = rd32(link + 4), n = rd32(link + 8);
-    if (!gen || n < HEADER || n > PE_EXT_FILE_LIMIT) return -1;
-    char dir[4160], file[4224];
-    const char *name;
-    if (!paths(path, gen, dir, sizeof dir, file, sizeof file, &name)) return -1;
-    int ok;
-    if (embedded) {
-        if (embedded_size != n) return -1;
-        memcpy(s_pending, embedded, n);
-        ok = 1;
-    } else {
-        FILE *f = fopen(file, "rb");
-        if (!f) return -1;
-        ok = fread(s_pending, 1, n, f) == n && fgetc(f) == EOF;
-        fclose(f);
-    }
-    if (!ok || !memchr(s_pending + 20, 0, 64) || crc(s_pending, n) != rd32(link + 12) ||
-        rd32(s_pending + 8) != gen || strcmp((char *)s_pending + 20, name))
-        return -1;
-    uint32_t checksum = rd32(s_pending + 88);
-    wr32(s_pending + 88, 0);
-    ok = crc(s_pending, n) == checksum;
-    wr32(s_pending + 88, checksum);
     Entry entries[PE_EXT_SECTION_LIMIT];
-    int count = ok ? parse(s_pending, n, entries) : -1;
-    if (count < 0 || count != link[16]) return -1;
+    unsigned n;
+    int count = read_companion(path, link, version, size, embedded, embedded_size, s_pending, &n, entries);
+    if (count < 0) return -1;
     /* Identity data is required to interpret the native pool safely. Unknown provider sections
      * remain opaque, but an unreadable core identity ledger must refuse the outer load. */
     for (int i = 0; i < count; ++i)

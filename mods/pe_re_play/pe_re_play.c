@@ -995,7 +995,7 @@ static int load_checkpoint(void) {
     const size_t got = fread(bytes, 1, sizeof bytes, f);
     const int complete = fgetc(f) == EOF && !ferror(f);
     fclose(f);
-    if (!complete || pe_re_save_decode_checkpoint(bytes, got, &saved) || !saved.game || !saved.playing) return -1;
+    if (!complete || pe_re_save_decode_checkpoint(bytes, got, &saved) || saved.game != pe_re_game_named("re2") || !saved.playing) return -1;
     memcpy(s_saved, bytes, sizeof s_saved);
     return 0;
 }
@@ -1099,7 +1099,7 @@ static void resume(void) {
     write_checkpoint();
 }
 
-enum { TITLE_LEON_A, TITLE_CLAIRE_A, TITLE_LEON_B, TITLE_CLAIRE_B, TITLE_CONTINUE, TITLE_LAST_ROOM, TITLE_BACK };
+enum { TITLE_LEON_A, TITLE_CLAIRE_A, TITLE_LEON_B, TITLE_CLAIRE_B, TITLE_CONTINUE, TITLE_LAST_ROOM, TITLE_LOAD_CARD, TITLE_BACK };
 
 static void open_title(void)
 {
@@ -1127,7 +1127,7 @@ static void tick_title(void)
         if (host->native_menu_active() || (host->start_ready ? !host->start_ready() : !host->field_free())) return;
         static const char *const options[] = {
             "New Game: Leon A", "New Game: Claire A", "New Game: Leon B",
-            "New Game: Claire B", "Continue current save", "Continue from last room", "Back"
+            "New Game: Claire B", "Continue current save", "Continue from last room", "Load RE2 save", "Back"
         };
         if (host->choose("Resident Evil 2", options, sizeof options / sizeof *options, TITLE_LEON_A)) {
             s_title = TITLE_CHOOSING;
@@ -1146,7 +1146,9 @@ static void tick_title(void)
         if (!ready && ++s_title_wait < 300) return;
         s_title = TITLE_CLOSED;
         if (s_title_choice == TITLE_CONTINUE) resume();
-        else if (s_title_choice == TITLE_LAST_ROOM) {
+        else if (s_title_choice == TITLE_LOAD_CARD) {
+            if (RE_HOST_HAS(host, open_re2_load_screen)) host->open_re2_load_screen();
+        } else if (s_title_choice == TITLE_LAST_ROOM) {
             if (load_checkpoint()) pe_toast("There's no checkpoint for the last room yet.");
             else resume();
         } else {
@@ -1168,11 +1170,11 @@ static void tick_title(void)
             s_title = TITLE_STARTING, s_title_choice = choice, s_title_wait = 0;
             return;
         }
-        pe_toast("No RE2 progress in the current save. Load a card in Parasite Eve first.");
+        pe_toast("No RE2 progress in the current save. Choose Load RE2 save.");
         s_title = TITLE_WAIT_FIELD;
         return;
     }
-    if (choice == TITLE_LAST_ROOM) {
+    if (choice == TITLE_LAST_ROOM || choice == TITLE_LOAD_CARD) {
         s_title = TITLE_STARTING, s_title_choice = choice, s_title_wait = 0;
         return;
     }

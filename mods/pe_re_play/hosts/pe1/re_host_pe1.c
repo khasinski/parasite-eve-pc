@@ -1,3 +1,4 @@
+#include "pe1/memcard.h"
 #include "../../re_host.h"
 #include "pe_re_box.h"
 #include "pe_re_stage.h"
@@ -101,6 +102,13 @@ static void consume_native_interact(void) {
 static void open_save_screen(void) {
     Render_BeginSceneLoad();
     Menu_OpenStartupMemCardDialog();
+    g_GameState.flags |= 0x9000;
+    g_GameStateFlags |= 4;
+}
+
+static void open_re2_load_screen(void) {
+    Render_BeginSceneLoad();
+    Menu_OpenRe2CardLoad();
     g_GameState.flags |= 0x9000;
     g_GameStateFlags |= 4;
 }
@@ -317,6 +325,7 @@ const ReHost *re_host(void) {
         .held_buttons = held_buttons,
         .consume_native_interact = consume_native_interact,
         .open_save_screen = open_save_screen,
+        .open_re2_load_screen = open_re2_load_screen,
         .native_menu_active = native_menu_active,
         .arm_backdrop = pe_re_stage_backdrop_arm,
         .release_backdrop = pe_re_stage_backdrop_release,
