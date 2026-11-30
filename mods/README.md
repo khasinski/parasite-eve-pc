@@ -1283,6 +1283,9 @@ Economy > Warner helps out.
 
 ## Randomizer (pe_randomizer)
 
+Randomizer is off by default. To opt in, enable **Randomizer** under **F1 → Manage mods**
+and restart the game.
+
 F1 > Randomizer, before New Game: on/off and a six-digit seed (Random seed, or typed in: Enter edits it, C
 copies, Ctrl+V pastes). Items go anywhere, except weapons and armor, which land in a chest of their own story day, the day before or the
 day after (`pe_rand_gear_day_fits`: a Museum gun never turns up in the Theater). Keys move to any chest the player
