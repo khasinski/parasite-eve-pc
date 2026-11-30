@@ -671,6 +671,7 @@ static void restore_field_texture(void) {
 }
 
 static void restore_effect_textures(void);
+static void clear_field_texture(void);
 
 static void backdrop_off(int restore) {
     battle_walk_off();
@@ -936,7 +937,10 @@ static void install_picture(const uint8_t *rgb, uint16_t *pix, const PeImpImageS
 int pe_re_stage_show(const char *room_id, const PeImpRoomLogic *logic, int camera, int floor, int place, double x,
                      double z, int facing, char *why, size_t n) {
     s_logic = logic;
-    if (strcmp(room_id, s_walk.room_id)) clear_effects(1);
+    if (strcmp(room_id, s_walk.room_id)) {
+        clear_effects(1);
+        clear_field_texture();
+    }
     PeImpImageSet *set = NULL;
     pe_re_scale();
     int rc = -1;
@@ -1218,35 +1222,47 @@ int pe_re_stage_in_view(double x, double y, double z) {
     return 0;
 }
 
+static void release_field_texture_slot(FieldTexture *texture) {
+    if (!texture || !texture->columns) return;
+    RECT areas[FIELD_TEX_COLUMNS + 1];
+    const uint16_t *pixels[FIELD_TEX_COLUMNS + 1];
+    for (unsigned j = 0; j < texture->columns; j++)
+        areas[j] = texture->column[j], pixels[j] = texture->words + j * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT;
+    areas[texture->columns] = texture->palette, pixels[texture->columns] = &texture->colours[0][0];
+    for (unsigned j = 0; j <= texture->columns; j++) {
+        RECT rect = areas[j];
+        const size_t bytes = (size_t)rect.w * rect.h * sizeof(uint16_t);
+        DrawSync(0);
+        StoreImage(&rect, s_vram_check);
+        DrawSync(0);
+        /* A room transition can supersede an upload before this cleanup. */
+        if (memcmp(s_vram_check, pixels[j], bytes) != 0) continue;
+        memset(s_vram_check, 0, bytes);
+        LoadImage(&rect, s_vram_check);
+        DrawSync(0);
+    }
+    texture->columns = 0;
+}
+
+static void release_field_texture(unsigned kind) {
+    if (kind >= FIELD_MESH_KINDS) return;
+    if (s_texture_by_kind[kind]) {
+        release_field_texture_slot(s_texture_by_kind[kind]);
+        s_texture_by_kind[kind] = NULL;
+    }
+    s_texture_failed[kind] = 0;
+}
+
 static void free_field_mesh(unsigned kind) {
+    release_field_texture(kind);
     pe_imp_model_free(&s_field_mesh[kind].model);
     pe_imp_animation_free(&s_field_mesh[kind].moves);
     memset(&s_field_mesh[kind], 0, sizeof s_field_mesh[kind]);
 }
 
 static void clear_field_texture(void) {
-    for (int i = 0; i < FIELD_TEXTURE_SLOTS; i++) {
-        FieldTexture *texture = &s_field_textures[i];
-        if (!texture->columns) continue;
-        RECT areas[FIELD_TEX_COLUMNS + 1];
-        const uint16_t *pixels[FIELD_TEX_COLUMNS + 1];
-        for (unsigned j = 0; j < texture->columns; j++)
-            areas[j] = texture->column[j], pixels[j] = texture->words + j * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT;
-        areas[texture->columns] = texture->palette, pixels[texture->columns] = &texture->colours[0][0];
-        for (unsigned j = 0; j <= texture->columns; j++) {
-            RECT rect = areas[j];
-            const size_t bytes = (size_t)rect.w * rect.h * sizeof(uint16_t);
-            DrawSync(0);
-            StoreImage(&rect, s_vram_check);
-            DrawSync(0);
-            /* A room transition can supersede an upload before this cleanup. */
-            if (memcmp(s_vram_check, pixels[j], bytes) != 0) continue;
-            memset(s_vram_check, 0, bytes);
-            LoadImage(&rect, s_vram_check);
-            DrawSync(0);
-        }
-        texture->columns = 0;
-    }
+    for (int i = 0; i < FIELD_TEXTURE_SLOTS; i++)
+        release_field_texture_slot(&s_field_textures[i]);
     memset(s_texture_by_kind, 0, sizeof s_texture_by_kind);
     memset(s_texture_failed, 0, sizeof s_texture_failed);
 }
