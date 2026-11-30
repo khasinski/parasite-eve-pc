@@ -347,6 +347,7 @@ const ReHost *re_host(void) {
         .title_movie_start = pe_re_stage_title_movie_start,
         .title_movie_tick = pe_re_stage_title_movie_tick,
         .title_movie_stop = pe_re_stage_title_movie_stop,
+        .title_picture = pe_re_stage_title_picture,
     };
     return &host;
 }

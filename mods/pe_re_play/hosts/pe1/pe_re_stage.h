@@ -73,6 +73,7 @@ int pe_re_stage_title_movie_frame(const char *asset, unsigned frame_index, uint8
 int pe_re_stage_title_movie_start(const char *asset);
 int pe_re_stage_title_movie_tick(uint8_t *rgb24_320x240, unsigned dt_ms);
 void pe_re_stage_title_movie_stop(void);
+int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t **out_rgba, unsigned *out_w, unsigned *out_h);
 
 /* A battle trip: the room shown now (its picture, camera, Aya's place) is armed as the backdrop
  * for the battle that follows in a PE room; during that battle it replaces the PE room's picture

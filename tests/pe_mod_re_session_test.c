@@ -984,7 +984,13 @@ static void test_title_switcher(void) {
         ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 80};
         pe_re_title_event(&t, &host, &ev);
     }
-    CHECK(t.state == RE_TITLE_STATE_PE_NATIVE && t.active_game == 0);
+    CHECK(t.state == RE_TITLE_STATE_PE_NATIVE && t.active_game == 0 && t.pe_bar_dirty == 2);
+    /* Both double-buffered VRAM pages must restore before PE native regains input. */
+    for (int p = 0; p < 2; ++p) {
+        ev = (ReHostTitleEvent){.stage = 2, .menu_ready = 1};
+        pe_re_title_event(&t, &host, &ev);
+    }
+    CHECK(t.pe_bar_dirty == 0);
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
     pe_re_title_event(&t, &host, &ev);
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};

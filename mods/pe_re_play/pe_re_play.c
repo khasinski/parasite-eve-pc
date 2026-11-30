@@ -1190,14 +1190,12 @@ static void sync_title_ui_info(void) {
     if (!s_title_ui_synced) {
         s_title_ui_synced = 1;
         pe_re_title_clear_games(&s_title_ui);
-        /* Register imported games dynamically (playable games first, then preview channels). */
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int i = 0; i < PE_RE_GAMES; ++i) {
-                const PeReGame *g = pe_re_game(i);
-                if (!g || (g->playable != (pass == 0))) continue;
-                if (pe_re_imported(s_store, g)) {
-                    pe_re_title_add_known(&s_title_ui, g->game, g->playable);
-                }
+        /* Register only imported playable games (RE1/RE3 appear automatically once playable). */
+        for (int i = 0; i < PE_RE_GAMES; ++i) {
+            const PeReGame *g = pe_re_game(i);
+            if (!g || !g->playable) continue;
+            if (pe_re_imported(s_store, g)) {
+                pe_re_title_add_known(&s_title_ui, g->game, g->playable);
             }
         }
     }

@@ -41,6 +41,8 @@ typedef struct ReTitleGameDesc {
     const char *id;            /* "pe1", "re2", "re1", "re3" */
     const char *label;         /* "PARASITE EVE", "RESIDENT EVIL 2" */
     const char *title_bgm;     /* e.g. "re2:music/main00", NULL for PE1 */
+    const char *title_bg_pic;  /* optional native 320x240 TIM background (e.g. "re2:title/bg") */
+    const char *title_ui_pic;  /* optional native TIM logo/menu sheet (e.g. "re2:title/ui") */
     const char *backdrop_mov;  /* e.g. "re2:movie/titlel" */
     const char *backdrop_alt;  /* e.g. "re2:movie/titlec" */
     const char *attract_mov;   /* e.g. "re2:movie/titlel" */
@@ -98,6 +100,10 @@ typedef struct PeReTitle {
     uint8_t *pe_snap;      /* 320*240*3 RGB24 snapshot of PE's native title */
     uint8_t *re_backdrop;  /* 320*240*3 RGB24 decoded backdrop for active RE game */
     uint8_t *frame_buf;    /* 320*240*3 RGB24 scratch composite buffer */
+    uint8_t *ui_pal0;      /* optional decoded native UI sheet (palette 0 = silver) */
+    uint8_t *ui_pal1;      /* optional decoded native UI sheet (palette 1 = crimson/logo) */
+    unsigned ui_w, ui_h;
+    int ui_game;
 } PeReTitle;
 
 void pe_re_title_init(PeReTitle *t);

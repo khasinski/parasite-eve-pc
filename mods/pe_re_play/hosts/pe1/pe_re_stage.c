@@ -19,6 +19,7 @@
 
 #include "pe_imp.h"
 #include "pe_imp_mdec.h"
+#include "pe_imp_pictures.h"
 #include "pe_imp_pe.h"
 #include "pe_actor_texture_pages.h"
 #include "pe1/entity_frame_update.h"
@@ -1376,6 +1377,89 @@ int pe_re_stage_title_movie_tick(uint8_t *rgb24_320x240, unsigned dt_ms) {
         fit_mdec_to_rgb24(m, s_title_movie.rgb, rgb24_320x240);
         s_title_movie.frame = target;
     }
+    return 1;
+}
+
+static uint16_t tim_u16(const uint8_t *p) { return (uint16_t)(p[0] | (unsigned)p[1] << 8); }
+static uint32_t tim_u32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t **out_rgba,
+                              unsigned *out_w, unsigned *out_h) {
+    if (!asset || !out_rgba || !out_w || !out_h || !s_store[0]) return 0;
+    *out_rgba = NULL;
+    *out_w = *out_h = 0;
+    PeImpRoomLogic *pics = NULL;
+    char why[160] = "";
+    if (pe_imp_catalog_pictures(s_store, asset, &pics, why, sizeof why) || !pics) return 0;
+    uint32_t tim_sz = 0;
+    const uint8_t *tim = pe_imp_picture_tim(pics, 0, &tim_sz);
+    if (!tim || tim_sz < 20 || tim_u32(tim) != 0x10u) {
+        free(pics);
+        return 0;
+    }
+    const uint32_t flags = tim_u32(tim + 4);
+    const unsigned bpp = flags & 3u;
+    uint32_t off = 8;
+    const uint8_t *clut = NULL;
+    unsigned cw = 0, ch = 0;
+    if (flags & 8u) {
+        if (off + 12 > tim_sz) { free(pics); return 0; }
+        const uint32_t cbnum = tim_u32(tim + off);
+        cw = tim_u16(tim + off + 8);
+        ch = tim_u16(tim + off + 10);
+        if (off + cbnum > tim_sz || cbnum < 12 + cw * ch * 2u) { free(pics); return 0; }
+        clut = tim + off + 12;
+        off += cbnum;
+    }
+    if (off + 12 > tim_sz) { free(pics); return 0; }
+    const uint32_t pbnum = tim_u32(tim + off);
+    const unsigned pw = tim_u16(tim + off + 8);
+    const unsigned ph = tim_u16(tim + off + 10);
+    if (off + pbnum > tim_sz || !pw || !ph) { free(pics); return 0; }
+    const unsigned real_w = pw * (bpp == 0 ? 4u : bpp == 1 ? 2u : 1u);
+    const uint8_t *pix = tim + off + 12;
+    uint8_t *rgba = malloc((size_t)real_w * ph * 4u);
+    if (!rgba) { free(pics); return 0; }
+
+    if (bpp == 2) {
+        for (unsigned i = 0; i < real_w * ph; ++i) {
+            const uint16_t c = tim_u16(pix + i * 2u);
+            rgba[i * 4 + 0] = (uint8_t)(((c & 31u) * 255u) / 31u);
+            rgba[i * 4 + 1] = (uint8_t)((((c >> 5) & 31u) * 255u) / 31u);
+            rgba[i * 4 + 2] = (uint8_t)((((c >> 10) & 31u) * 255u) / 31u);
+            rgba[i * 4 + 3] = 255;
+        }
+    } else if (clut && cw > 0 && ch > 0 && (bpp == 0 || bpp == 1)) {
+        const unsigned row = palette_row < ch ? palette_row : 0;
+        const uint8_t *pal = clut + (size_t)row * cw * 2u;
+        for (unsigned y = 0; y < ph; ++y) {
+            for (unsigned x = 0; x < real_w; ++x) {
+                unsigned idx = 0;
+                if (bpp == 1) {
+                    idx = pix[y * real_w + x];
+                } else {
+                    const uint8_t b = pix[y * (real_w / 2u) + (x / 2u)];
+                    idx = (x & 1u) ? (b >> 4) : (b & 15u);
+                }
+                const uint16_t c = idx < cw ? tim_u16(pal + idx * 2u) : 0;
+                uint8_t *dst = rgba + ((size_t)y * real_w + x) * 4u;
+                dst[0] = (uint8_t)(((c & 31u) * 255u) / 31u);
+                dst[1] = (uint8_t)((((c >> 5) & 31u) * 255u) / 31u);
+                dst[2] = (uint8_t)((((c >> 10) & 31u) * 255u) / 31u);
+                dst[3] = (c == 0) ? 0 : 255;
+            }
+        }
+    } else {
+        free(rgba);
+        free(pics);
+        return 0;
+    }
+    free(pics);
+    *out_rgba = rgba;
+    *out_w = real_w;
+    *out_h = ph;
     return 1;
 }
 

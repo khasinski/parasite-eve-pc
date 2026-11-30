@@ -174,6 +174,8 @@ typedef struct ReHost {
     int (*title_movie_start)(const char *asset);
     int (*title_movie_tick)(uint8_t *rgb24_320x240, unsigned dt_ms);
     void (*title_movie_stop)(void);
+    /* Optional. Decode an imported title TIM picture (PE_IMP_PICTURES) into malloc'd RGBA32 using CLUT row `palette_row`. */
+    int (*title_picture)(const char *asset, unsigned palette_row, uint8_t **out_rgba, unsigned *out_w, unsigned *out_h);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */
