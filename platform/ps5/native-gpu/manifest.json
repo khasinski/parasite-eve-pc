@@ -5055,11 +5055,11 @@
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkles.c",
-      "sha256": "57ef0751c66132fc9ba5b0286052d385bccd2ae8e9ac76363eef2fde19841802"
+      "sha256": "1210702f828674914ba1e1f191089309211a8a107521e6950cb5e02163926279"
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkle_catalog.h",
-      "sha256": "c6d5223c26971cc1851f63745d0e293002d9ac82d2b672d69bb986c17707d2ca"
+      "sha256": "7694ce10f396ccb0f9f889432232300009364bf701afbe6376824c6356c28c78"
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 ## Feature decision
 
-Add **Hidden Item Sparkles** under **F1 â†’ PE Enhancements â†’ QoL**, off by default. In the original Parasite Eve field, a brief, repeating glint marks the point Aya can inspect to recover an available hidden item. The glint appears as Aya explores nearby, so the room still rewards investigation while players can find interactions obscured by fixed cameras or foreground scenery.
+Add **Hidden Item Sparkles** under **F1 Ã¢â€ â€™ PE Enhancements Ã¢â€ â€™ QoL**, off by default. In the original Parasite Eve field, a brief, repeating glint marks the point Aya can inspect to recover an available hidden item. The glint appears as Aya explores nearby, so the room still rewards investigation while players can find interactions obscured by fixed cameras or foreground scenery.
 
 Start with verified concealed pickups in the Soho gun store and one independently verified scenery-hidden chest. Admission follows the hidden-item rules below. Use the Day 3 precinct key and Day 4 hospital fuses as visual controls. Issue #229 describes roughly five gun-store finds, plus possible switches, drawers, lockers and a movable zoo bed. The gun-store count and positions are still authoring tasks. [Issue #229 and its reference images](https://github.com/khasinski/parasite-eve-pc/issues/229)
 
@@ -15,7 +15,7 @@ Start with verified concealed pickups in the Soho gun store and one independentl
 | The field background hook runs at defined background phases. The frame-drawn hook runs after native rendering. The existing image presenter composites above the entire frame and its transparent strips have per-upload cost. | Neither hook by itself guarantees a glint above scenery and below HUD and prompts. Check actual packet order in two cameras. Prefer a small batched primitive submission with a documented layer. See [background renderer](../src/main/render/mesh_list.c), [hook declarations](../include/pe_hooks.h) and [image presenter](../mods/host/pe_present.h). |
 | The debug harness can load isolated save copies, navigate to story sections, report room state, and drive controller input. Chapter jumps can leave the native day counter out of sync. | Use real story saves or set and verify the relevant story state before comparing pickup visibility. Record room, scene, story state, position and facing for each capture. See [debug room harness](../harness/pedebug/debugroom.py) and [field diagnostics](../mods/host/debug/pe_debug_field.c). |
 
-The PC pilot uses a procedural glint. Headless USA saves verified two Soho inspect points and the Day 1 sewer route. The native sparkle asset, remaining gun-store candidates and generic chest contents handling are follow-up work.
+The PC pilot uses a procedural glint. Headless USA saves verified three Soho inspect points and the Day 1 sewer route. The native sparkle asset, remaining gun-store candidates and generic chest contents handling are follow-up work.
 
 ## Implemented pilot
 
@@ -23,6 +23,7 @@ The PC pilot uses a procedural glint. Headless USA saves verified two Soho inspe
 | --- | --- | --- |
 | USA Day 3, Soho gun store M095 | Capacity chest beside the entrance | Approaching from the west and inspecting grants Bullet Capacity +1 in the test fixture. Script variable 85 gains bit 0x8000. This native bit controls availability. |
 | USA Day 3, Soho gun store M095 | Tool beside the central display | Approaching from the aisle and inspecting grants the Tool. Script variable 85 gains bit 0x4000. The anchor sits above the inspect point to keep it in the playable camera's frame. |
+| USA Day 3, Soho pharmacy M097 | PE Defense boost on the aisle shelf | Inspecting from the aisle grants PE Defense +1 in the test fixture. Script variable 25 gains bit 0x01000000. |
 | USA Day 1, sewer M029 | Approach along the east walkway toward M030 | The point at native coordinates (1055, -148, 3100) is walkable and projects on-screen. Walking onward from the cue enters M030. The cue is absent in the destination. |
 
 Both toggles start off. The pilot submits two small triangles per visible glint in the field ordering table. It reads the game's current room, day, position and pickup flags and requires no new save fields. The catalog is under QoL and the renderer has a fixed per-frame capacity. The USA layout is the first supported release. The PS5 compatibility export keeps its original presentation path and leaves this experimental menu section out.
@@ -158,7 +159,7 @@ This is a guide-backed sweep of the original 1998 campaign and EX dungeon. A **m
 | 2 | Central Park amphitheater route | Search both sides of the pavilion or covered stairs | Left Ammo +15 or Tool, right Revive | Marker candidates |
 | 2 | Zoo exterior | Follow the opening partly occluded by the roof | Side chests. Reconcile against the area walkthrough | Route lead |
 
-[Carnegie Hall location notes](https://parasiteeve.fandom.com/wiki/Carnegie_Hall) Â· [Early campaign walkthrough and pavilion](https://ps.vgf.com/faqs/eve/index.htm) Â· [Sewer and zoo inspection points](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/4076)
+[Carnegie Hall location notes](https://parasiteeve.fandom.com/wiki/Carnegie_Hall) Ã‚Â· [Early campaign walkthrough and pavilion](https://ps.vgf.com/faqs/eve/index.htm) Ã‚Â· [Sewer and zoo inspection points](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/4076)
 
 ### Day 3 and Day 4
 
@@ -185,9 +186,9 @@ This is a guide-backed sweep of the original 1998 campaign and EX dungeon. A **m
 | 4 | Hospital patient room after restoring power | Search behind the shifted shelf after rescuing the doctor and patient | Trading Card. Repeatability is reported and needs validation | Marker candidate |
 | 4 | Hospital patient room | Check the chest at the middle bed behind the curtain | PE defense +1 or +2 | Marker candidate |
 | 4 | Hospital basement | Open the desk drawer in the room off the hall with the girl | Key. Verify localized name in the interaction | Marker candidate |
-| 3â€“4 | NYPD interrogation room and hospital basement | Inspect the already-glinting precinct key and hospital fuses | Weapons Department key and Fuse 1â€“3 | Native visual controls |
+| 3Ã¢â‚¬â€œ4 | NYPD interrogation room and hospital basement | Inspect the already-glinting precinct key and hospital fuses | Weapons Department key and Fuse 1Ã¢â‚¬â€œ3 | Native visual controls |
 
-The gun store has up to **eight reported rewards** across walkthroughs. That number includes visible or partly visible chests. Six have landmark-specific positions in the modern walkthrough, and older guides also list the rack handgun and vest. Verify each spot before assigning a sparkle. [Day 3 location walkthrough](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-3-selection) Â· [Day 3 item cross-check](https://shrines.rpgclassics.com/psx/pe/day3.shtml) Â· [Pharmacy and hospital inspection points](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/4076) Â· [NYPD hidden and refill examples](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/13947)
+The gun store has up to **eight reported rewards** across walkthroughs. That number includes visible or partly visible chests. Six have landmark-specific positions in the modern walkthrough, and older guides also list the rack handgun and vest. Verify each spot before assigning a sparkle. [Day 3 location walkthrough](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-3-selection) Ã‚Â· [Day 3 item cross-check](https://shrines.rpgclassics.com/psx/pe/day3.shtml) Ã‚Â· [Pharmacy and hospital inspection points](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/4076) Ã‚Â· [NYPD hidden and refill examples](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/13947)
 
 ### Day 5, Day 6, and EX Game
 
@@ -211,9 +212,12 @@ The gun store has up to **eight reported rewards** across walkthroughs. That num
 | 6 | Cruiser | Inspect the available free-field paths before the final event | No hidden item candidate found in the reviewed guides | Audit gap |
 | EX | Chrysler Building | Check storeroom slot placement, contents, and special encounter chests by actual floor layout | Rare cards and other EX loot depend on floor and container state | Procedural audit. Avoid static campaign anchors |
 
-[Chinatown and bridge route](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-5-evolution-part-1) Â· [Sewer chest landmarks](https://revolutionarena.com/english/parasite-eve-complete-walkthrough-step-by-step-guide/) Â· [Warehouse and museum route](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-5-evolution-part-2) Â· [EX storerooms](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/ex-game)
+[Chinatown and bridge route](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-5-evolution-part-1) Ã‚Â· [Sewer chest landmarks](https://revolutionarena.com/english/parasite-eve-complete-walkthrough-step-by-step-guide/) Ã‚Â· [Warehouse and museum route](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-5-evolution-part-2) Ã‚Â· [EX storerooms](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/ex-game)
 
 ### Closing the coverage gap
+
+Use `python harness/audit_hidden_pickup.py --help` to capture an individual candidate from a clean USA fixture. Supply the expected room, story state, approach coordinates, movement direction and expected inventory slot value. The tool follows the native inspect path and writes before/after screenshots, a replay and a script bank diff to an isolated output folder. Review the captures to confirm concealment and distinguish the collection bit from unrelated state changes. Only then add the anchor and mask to the catalog. An item that merges into an existing stack needs an independent confirmation because this capture currently checks inventory slot values.
+
 
 Guides can locate candidates but cannot prove completeness. To close the list, audit the original room scripts by disc and story variant for reachable inspection-triggered item grants and container opens. Record each trigger's map, callback or script node, coordinates, state change, release, and before/after capture. Classify each as hidden, visible, already marked, access-only, or an NPC/cutscene reward. Deduplicate repeated grants at one inspect point. Follow up any candidate without a script path and any inspection grant without a player-facing location. Run a separate EX audit against generated Chrysler rooms and preserve the control for fake or encounter-spawning chests.
 
@@ -228,4 +232,4 @@ The Chrysler minimap branch identifies a storeroom as layout room type 5. Its re
 | Can we mark real rewards and skip Treasureboxes? | Selective marking inside an ambiguous group would let players identify safe chests. Keep every chest in that group dark, including real rewards. Treasurebox battles stay outside the feature. |
 | What would establish an exception? | Capture a genuinely concealed inspect spot from a playable approach. Resolve it against the actual floor, layout, loaded room and camera. Verify native availability before and after interaction, and check that a shine reveals nothing about nearby encounter chests. |
 
-Coverage is based on the minimap code and walkthrough evidence. An in-game capture across representative floors could establish a specific exception. [EX floor structure](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/ex-game) Â· [Treasurebox examples](https://shrines.rpgclassics.com/psx/pe/chrysler.shtml)
+Coverage is based on the minimap code and walkthrough evidence. An in-game capture across representative floors could establish a specific exception. [EX floor structure](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/ex-game) Ã‚Â· [Treasurebox examples](https://shrines.rpgclassics.com/psx/pe/chrysler.shtml)

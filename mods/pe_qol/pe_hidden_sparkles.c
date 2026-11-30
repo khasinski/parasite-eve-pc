@@ -25,7 +25,8 @@ typedef struct {
     SparkleKind kind;
     GteShortVector anchor;
     int radius;
-    int (*available)(void);
+    unsigned pickup_word;
+    u32 collected_mask;
 } SparkleSpot;
 
 #include "pe_hidden_sparkle_catalog.h"
@@ -82,7 +83,7 @@ static int draw_field_sparkles(void *context, void *user) {
         const SparkleSpot *spot = &s_spots[i];
         if (spot->room != room || spot->day != day ||
             !(spot->kind == SECRET_ENTRANCE ? s_secret_entrances : s_hidden_items) ||
-            !within_reach(spot, aya) || (spot->available && !spot->available()))
+            !within_reach(spot, aya) || (spot->collected_mask && (g_ScriptVariableBank[spot->pickup_word] & spot->collected_mask)))
             continue;
         int screen, perspective, flags;
         SetRotMatrix(view);
