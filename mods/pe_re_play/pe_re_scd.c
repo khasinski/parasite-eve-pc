@@ -843,6 +843,7 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     Vm vm;
     memset(out, 0, sizeof *out);
     out->message = -1;
+    out->camera = out->camera_old = out->bg_camera = flags ? flags->work[PE_RE_WORK_CUT] : 0;
     /* Sce work initialization enables every group in each fixed camera. */
     for (unsigned camera = 0; camera < PE_RE_PRI_CAMERAS; camera++)
         memset(flags->bits[PE_RE_FG_PRI + camera], 0xff, 16);
