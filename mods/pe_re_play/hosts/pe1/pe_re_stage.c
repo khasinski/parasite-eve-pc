@@ -1969,14 +1969,20 @@ static int field_face_texture(const PeImpModel *model, const PeImpFace *face, co
     if (alternate && texture->columns > 2 && model->pal_rows > 2) column = 2, palette = 2;
     /* Support 8-bit 256-pixel pages whose U coordinates spill into the adjacent 128px column (e.g. EM36). */
     unsigned u_shift = 0;
+    unsigned max_u = 128;
     if (face->uv[corners[0]][0] >= 128 && face->uv[corners[1]][0] >= 128 && face->uv[corners[2]][0] >= 128) {
         u_shift = 128;
         column += 1;
+    } else if (column + 1 < texture->columns &&
+               texture->column[column + 1].y == texture->column[column].y &&
+               texture->column[column + 1].x == texture->column[column].x + texture->column[column].w) {
+        /* Adjacent columns placed contiguously in VRAM can be sampled directly across u = 0..255. */
+        max_u = 256;
     }
     if (column >= texture->columns || palette >= model->pal_rows) return 0;
     for (int i = 0; i < 3; i++) {
         const unsigned u = face->uv[corners[i]][0] - u_shift, v = face->uv[corners[i]][1];
-        if (u >= 128 || column * 128 + u >= model->w || v >= model->h)
+        if (u >= max_u || column * 128 + u >= model->w || v >= model->h)
             return 0;
     }
     *area = &texture->column[column];
