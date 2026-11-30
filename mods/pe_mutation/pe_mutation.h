@@ -52,6 +52,13 @@ typedef enum PeMutCastKind {
     PE_MUT_CAST_COUNT
 } PeMutCastKind;
 
+typedef enum PeMutSfxMode {
+    PE_MUT_SFX_MODE_OFF = 0,
+    PE_MUT_SFX_MODE_IMPACT = 1,    /* default: silent windup, impact/shatter/surge cues on */
+    PE_MUT_SFX_MODE_ALL = 2,       /* includes cast windup alert */
+    PE_MUT_SFX_MODE_COUNT
+} PeMutSfxMode;
+
 typedef enum PeMutSfx {
     PE_MUT_SFX_WINDUP = 0,
     PE_MUT_SFX_RELEASE,
@@ -234,6 +241,7 @@ extern int g_pe_mut_enabled;
 extern int g_pe_mut_scope;
 extern int g_pe_mut_ex_intensity;
 extern int g_pe_mut_active_casts;
+extern int g_pe_mut_sfx_mode;
 extern int g_pe_mut_indicators;
 extern int g_pe_mut_bp_bonus;
 

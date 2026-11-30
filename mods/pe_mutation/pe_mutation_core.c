@@ -319,6 +319,10 @@ int pe_mut_project_world_point(int fixed_x, int fixed_y, int fixed_z, double *ou
 
 void pe_mut_play_sfx(PeMutSfx sfx)
 {
+    if (g_pe_mut_sfx_mode == PE_MUT_SFX_MODE_OFF)
+        return;
+    if (sfx == PE_MUT_SFX_WINDUP && g_pe_mut_sfx_mode != PE_MUT_SFX_MODE_ALL)
+        return;
     void *table = g_GameState.sound_table_handles[0];
     if (!table)
         return;
