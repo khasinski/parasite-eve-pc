@@ -115,8 +115,14 @@ typedef enum PeHookId {
                           * actor); the value may be changed */
     PE_HOOK_ENEMY_POWER, /* PeHookEnemyPower: an actor's script sets an attack's power (ops 112 / 183); the
                           * power may be changed */
+    PE_HOOK_FIELD_FOREGROUND, /* PeHookFieldForeground: submit field overlays before DMA. */
     PE_HOOK_COUNT
 } PeHookId;
+
+typedef struct PeHookFieldForeground {
+    int slot;
+    void *ordering;     /* RenderNativeTag[4096] */
+} PeHookFieldForeground;
 
 typedef struct PeHookFieldBackground {
     int stage;          /* 0: may skip the room's own tiles; 1: may link packets */

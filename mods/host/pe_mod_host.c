@@ -623,6 +623,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_AUTO_MEDICINE] = "auto medicine",
         [PE_HOOK_ACTOR_RENDER] = "actor render",
         [PE_HOOK_FIELD_BACKGROUND] = "field background",
+        [PE_HOOK_FIELD_FOREGROUND] = "field foreground",
         [PE_HOOK_FIELD_CAMERA] = "field camera",
         [PE_HOOK_FIELD_MOVE] = "field movement",
         [PE_HOOK_ITEM_ACTIONS_READY] = "item actions ready",

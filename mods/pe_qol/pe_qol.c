@@ -12,6 +12,7 @@ void pe_battle_frequency_register(const char *mod_id);
 void pe_auto_medicine_register(const char *mod_id);
 void pe_dialogue_skip_register(const char *mod_id);
 void pe_quick_send_register(const char *mod_id);
+void pe_hidden_sparkles_register(const char *mod_id);
 
 static int qol_init(void) {
     pe_move_register(MOD_ID);
@@ -24,6 +25,9 @@ static int qol_init(void) {
     pe_battle_frequency_register(MOD_ID);
     pe_auto_medicine_register(MOD_ID);
     pe_dialogue_skip_register(MOD_ID);
+#ifndef PE_PS5_GPU_NATIVE
+    pe_hidden_sparkles_register(MOD_ID);
+#endif
     return 0;
 }
 

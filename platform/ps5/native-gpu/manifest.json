@@ -3843,7 +3843,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "0aa73ce39ed7f693d70c211c4f69b8b482af830a869f41b68e796c28e25cfc34"
+      "sha256": "8a35fa9a651e925244459bdf1ed0c6f6cff9e3446f695e68a520fa1d9644cd00"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -4055,7 +4055,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "9991adacfb9bb32c9df0077fc415a9914827e17b63631f69eda742e75da7f05d"
+      "sha256": "09e893d9b98eef595d97c5eb2eddd22e519ab0c8d80090fcdf24a3beb2a4edaa"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4423,7 +4423,7 @@
     },
     {
       "path": "mods/pe_qol/pe_qol.c",
-      "sha256": "b0cf65a09cb930a539f4e9b98a1e92c3eea90b491d4ec5689fe6a7b407ba6c35"
+      "sha256": "810ba8664d7c754cf208e47f5d7810ee24a8a06a3aa4878897906232a6b777f6"
     },
     {
       "path": "mods/pe_quicksave/pe_quicksave.c",
@@ -5052,6 +5052,14 @@
     {
       "path": "mods/pe_qol/pe_quick_send.c",
       "sha256": "dfb61038d91c3a03dca1ed4bf1d9d8065b33218a56ff3a02ed240a91a489d7b6"
+    },
+    {
+      "path": "mods/pe_qol/pe_hidden_sparkles.c",
+      "sha256": "57ef0751c66132fc9ba5b0286052d385bccd2ae8e9ac76363eef2fde19841802"
+    },
+    {
+      "path": "mods/pe_qol/pe_hidden_sparkle_catalog.h",
+      "sha256": "c6d5223c26971cc1851f63745d0e293002d9ac82d2b672d69bb986c17707d2ca"
     }
   ]
 }
