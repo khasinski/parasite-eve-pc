@@ -1046,8 +1046,25 @@ static void test_title_switcher(void) {
     pe_re_title_shutdown(&t);
 }
 
+static void test_re2_rig_mapping(void) {
+    /* Guard against swapping chest/pelvis or arms/legs in RE2 human retargeting. */
+    CHECK(g_re2_human_rig.parts == 15);
+    CHECK(g_re2_human_rig.part[0].bone == 1);   /* RE2 bone 0 = chest (Aya 1) */
+    CHECK(g_re2_human_rig.part[1].bone == 20);  /* RE2 bone 1 = pelvis/hips (Aya 20) */
+    CHECK(g_re2_human_rig.part[2].bone == 22 && g_re2_human_rig.part[3].bone == 23 &&
+          g_re2_human_rig.part[4].bone == 24);  /* RE2 bones 2..4 = leg A (Aya 22..24) */
+    CHECK(g_re2_human_rig.part[5].bone == 26 && g_re2_human_rig.part[6].bone == 27 &&
+          g_re2_human_rig.part[7].bone == 28);  /* RE2 bones 5..7 = leg B (Aya 26..28) */
+    CHECK(g_re2_human_rig.part[8].bone == 11);  /* RE2 bone 8 = head (Aya 11) */
+    CHECK(g_re2_human_rig.part[9].bone == 4 && g_re2_human_rig.part[10].bone == 5 &&
+          g_re2_human_rig.part[11].bone == 6);  /* RE2 bones 9..11 = arm A (Aya 4..6) */
+    CHECK(g_re2_human_rig.part[12].bone == 14 && g_re2_human_rig.part[13].bone == 15 &&
+          g_re2_human_rig.part[14].bone == 16); /* RE2 bones 12..14 = arm B (Aya 14..16) */
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
+    test_re2_rig_mapping();
     test_title_switcher();
     test_ground_enemy_variants();
     test_move_pocket_ammo();

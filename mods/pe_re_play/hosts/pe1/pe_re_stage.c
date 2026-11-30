@@ -457,16 +457,26 @@ static int retarget_re2_row(const char *asset, unsigned move_index, unsigned pla
     }
     for (int i = 0; i < PE_IMP_PARTS_MAX; i++) map.map[i] = -1;
     map.map[chains[CH_ROOT].p[0]] = 0;
-    map.map[chains[CH_PELVIS].p[0]] = 0;
-    map.map[chains[CH_CHEST].p[0]] = 1;
+    map.map[chains[CH_CHEST].p[0]] = 0;
+    map.map[chains[CH_PELVIS].p[0]] = 1;
     map.map[chains[CH_HEAD].p[chains[CH_HEAD].n - 1]] = 8;
     static const unsigned limbs[] = {CH_ARMA, CH_ARMB, CH_LEGA, CH_LEGB};
-    static const int first[] = {2, 5, 9, 12};
+    /* In RE2's human skeleton, legs (2..4, 5..7) branch from pelvis (1),
+     * and arms (9..11, 12..14) branch from chest/root (0). */
+    static const int first[] = {9, 12, 2, 5};
     for (unsigned i = 0; i < 4; i++) {
         const PeImpChain *chain = &chains[limbs[i]];
         const int skip = i < 2 && chain->n > 3;
-        for (int bone = 0; bone < 3 && bone + skip < chain->n; bone++)
-            map.map[chain->p[bone + skip]] = first[i] + bone;
+        const int expected_root = i < 2 ? 0 : 1; /* arms branch from chest (0), legs from pelvis (1) */
+        for (int bone = 0; bone < 3 && bone + skip < chain->n; bone++) {
+            const int src = first[i] + bone;
+            if (bone == 0 && model.parent[src] != expected_root) {
+                pe_mod_log("pe_re_play", "retarget bone %d parent %d != expected %d",
+                           src, model.parent[src], expected_root);
+                goto done;
+            }
+            map.map[chain->p[bone + skip]] = src;
+        }
     }
     packed = calloc((size_t)nframes * (size_t)parts, sizeof *packed);
     root = calloc(nframes, sizeof *root);
@@ -1953,18 +1963,25 @@ static int kendo_alternate_part(const PeReEnemyPlacement *p, unsigned part) {
 
 static int field_face_texture(const PeImpModel *model, const PeImpFace *face, const int corners[3],
                               unsigned first_page, unsigned first_palette, const FieldTexture *texture, unsigned *clut,
-                              const RECT **area, int alternate) {
+                              const RECT **area, int alternate, unsigned *u_shift_out) {
     unsigned column = (face->page & 15u) - first_page;
     unsigned palette = (face->clut >> 6) - first_palette;
     if (alternate && texture->columns > 2 && model->pal_rows > 2) column = 2, palette = 2;
+    /* Support 8-bit 256-pixel pages whose U coordinates spill into the adjacent 128px column (e.g. EM36). */
+    unsigned u_shift = 0;
+    if (face->uv[corners[0]][0] >= 128 && face->uv[corners[1]][0] >= 128 && face->uv[corners[2]][0] >= 128) {
+        u_shift = 128;
+        column += 1;
+    }
     if (column >= texture->columns || palette >= model->pal_rows) return 0;
     for (int i = 0; i < 3; i++) {
-        const unsigned u = face->uv[corners[i]][0], v = face->uv[corners[i]][1];
+        const unsigned u = face->uv[corners[i]][0] - u_shift, v = face->uv[corners[i]][1];
         if (u >= 128 || column * 128 + u >= model->w || v >= model->h)
             return 0;
     }
     *area = &texture->column[column];
     *clut = (texture->palette.y + palette) << 6 | (texture->palette.x / 16);
+    if (u_shift_out) *u_shift_out = u_shift;
     return 1;
 }
 
@@ -2088,8 +2105,9 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                         const unsigned first_page = s_field_mesh[p->kind].first_page;
                         const unsigned first_palette = s_field_mesh[p->kind].first_palette;
                         const FieldTexture *texture = s_texture_by_kind[p->kind];
+                        unsigned u_shift = 0;
                         if (texture && field_face_texture(model, f, v, first_page, first_palette, texture, &clut, &area,
-                                                          kendo_alternate_part(p, b))) {
+                                                          kendo_alternate_part(p, b), &u_shift)) {
                             const unsigned u_offset = (unsigned)(area->x % 64) * 2, v_offset = (unsigned)area->y % 256;
                             FieldTexturedTriangle *packet = &s_tex_packets[slot][i][emitted++];
                             *packet = (FieldTexturedTriangle){
@@ -2097,15 +2115,23 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                                 .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
                                 .x1 = (uint16_t)(int)lround(d[0]), .y1 = (uint16_t)(int)lround(d[1]),
                                 .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
-                                .u0 = u_offset + f->uv[v[0]][0] / 2, .v0 = v_offset + f->uv[v[0]][1] / 2, .clut = clut,
-                                .u1 = u_offset + f->uv[v[1]][0] / 2, .v1 = v_offset + f->uv[v[1]][1] / 2,
+                                .u0 = u_offset + (f->uv[v[0]][0] - u_shift) / 2, .v0 = v_offset + f->uv[v[0]][1] / 2, .clut = clut,
+                                .u1 = u_offset + (f->uv[v[1]][0] - u_shift) / 2, .v1 = v_offset + f->uv[v[1]][1] / 2,
                                 .page = 0x80u | (area->x / 64) | (area->y / 256) << 4,
-                                .u2 = u_offset + f->uv[v[2]][0] / 2, .v2 = v_offset + f->uv[v[2]][1] / 2
+                                .u2 = u_offset + (f->uv[v[2]][0] - u_shift) / 2, .v2 = v_offset + f->uv[v[2]][1] / 2
                             };
                             packet->tag.length = 7;
                             packet->tag.address = ordering[bucket].address;
                             ordering[bucket].address = (uintptr_t)packet;
                             continue;
+                        }
+                        if (texture) {
+                            static uint8_t warned_untex[FIELD_MESH_KINDS];
+                            if (!warned_untex[p->kind]) {
+                                warned_untex[p->kind] = 1;
+                                pe_mod_log("pe_re_play", "EM%02x part %u face fell back to untextured (page %u clut %u)",
+                                           p->kind, b, f->page & 15u, f->clut >> 6);
+                            }
                         }
                         const unsigned rgb = face_colour(model, f, v, first_page, first_palette);
                         if (!rgb) continue;
