@@ -204,3 +204,17 @@ Simulated a full EX1 progression curve from Normal clear (+55 carried weapon ATK
   - F41–50: `58.9%` Stay vs. **`34.2%` Pivot**
   - F51–60: `73.0%` Stay vs. **`48.4%` Pivot** (`560 PE` pool)
   - F61–77: `66.2%` Stay vs. **`48.4%` Pivot** (`646 PE` pool — sustainable with `Barrier` Mastery 3, `Heal 3`, and Mutation PE refills).
+
+### 5. Full-Physics Weapon-Mod & Damage-Taken Verification (`Combat-Simulation-Toolkit`)
+Ran `pe_weapon_sim.run_ex_overhaul_review` (full `source_battle.py` reloads, range domes, graze/crit/splash, enemy actions, and `EX_PARITY` at Launcher 35% / Shotgun 30% / Melee 30%):
+
+| Suite (`M413` Floor 55) | Handgun | SMG | Shotgun | Rifle | Launcher | Melee |
+|---|---|---|---|---|---|---|
+| **Endgame Built-in (Base → EX)** | 25.2s → 25.2s (311 dmg) | 15.3s → 15.3s (113 dmg) | 37.6s → **32.1s** (283 dmg) | 33.2s → 33.2s (311 dmg) | 42.3s → **33.8s** (452 dmg) | 20.1s → **14.8s** (85 dmg) |
+| **Endgame `+2xCmd/Burst/Heat/Acid`** | 20.1s (198 dmg) | 14.1s (57 dmg) | 39.6s → **31.2s** (254 dmg) | **30.9s** (254 dmg) | 41.8s → **36.7s** (452 dmg) | 20.1s → **14.8s** (85 dmg) |
+| **Carried Story (`+85` ATK, Base → EX)** | 32.2s (396 dmg) | 30.4s (254 dmg) | 51.9s → **44.4s** (481 dmg) | 58.7s (650 dmg) | 56.4s → **49.6s** (622 dmg) | 49.8s → **29.7s** (311 dmg) |
+
+Key gap closures:
+- **Rifle (`FA-MAS`) with `+2xCmd/Burst/Heat/Acid` (`30.9s`, `254` dmg taken)** matches **Shotgun (`M10B`, `31.2s`, `254` dmg taken)** almost identically — confirming Rifles do **not** need extra EX DEF bypass.
+- **Melee (`CLUB 5`) at 30% bypass (`14.8s`)** sits right beside `P90` (`14.1–15.3s`) without overtaking it, while carried `CLUB 3` drops from `49.8s / 537 dmg` to `29.7s / 311 dmg`.
+- **Real `source_battle.py` damage taken (`198–311 HP`, ~29–46% of Aya's 680 HP)** validates the `--career` armor survival model and confirms the Carried Story → Chrysler Pivot upgrade spike (`44–59s / 481–650 dmg` → `31–37s / 254–452 dmg`).
