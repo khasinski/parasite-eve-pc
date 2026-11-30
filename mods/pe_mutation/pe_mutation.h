@@ -256,6 +256,13 @@ void pe_mut_casts_on_enemy_damage(PeMutBattleState *battle, int slot_idx,
                                   int *damage, int ordinary);
 void pe_mut_casts_draw_hud(const PeMutBattleState *battle, unsigned buffer);
 
+/* Bestiary "Mutations" codex & in-combat Target Preview (pe_mutation_codex.c) */
+void pe_mut_codex_init(void);
+void pe_mut_codex_reset_battle(void);
+void pe_mut_codex_record_trait(PeMutTraitId trait);
+void pe_mut_codex_record_cast(PeMutCastKind kind);
+int pe_mut_on_target_preview(void *context, void *user);
+
 /* HUD hook (pe_mutation_hud.c) */
 int pe_mut_on_battle_hud(void *context, void *user);
 

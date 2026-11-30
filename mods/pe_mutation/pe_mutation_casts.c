@@ -170,6 +170,7 @@ void pe_mut_casts_assign(PeMutBattleState *battle, int slot_idx, PeMutCastKind k
     st->cast.kind = kind;
     st->cast.phase = PE_MUT_CAST_READY;
     st->cast.ally_slot = -1;
+    pe_mut_codex_record_cast(kind);
     pe_log("mutation", "cast_assign room=%d slot=%d cast=%s",
            battle->room, slot_idx, cast_def(kind)->name);
 }

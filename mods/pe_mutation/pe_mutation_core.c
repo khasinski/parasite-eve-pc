@@ -342,6 +342,7 @@ void pe_mut_reset_battle(void)
         s_battle.slots[i].twin_partner = -1;
         s_battle.slots[i].cast.ally_slot = -1;
     }
+    pe_mut_codex_reset_battle();
     pe_ai_set_intensity_boost(0);
 }
 
@@ -363,6 +364,9 @@ void pe_mut_assign_slot(int slot_idx, PeMutTraitId trait, PeMutTraitId secondary
         st->frenzy_overdrive = 0;
     }
     s_battle.mutated_count++;
+    pe_mut_codex_record_trait(trait);
+    if (secondary != PE_MUT_NONE)
+        pe_mut_codex_record_trait(secondary);
     if (secondary != PE_MUT_NONE) {
         pe_log("mutation", "assign room=%d slot=%d trait=%s+%s tier=%d",
                s_battle.room, slot_idx,
@@ -653,6 +657,8 @@ int pe_mut_on_battle_update(void *context, void *user)
     /* Pause-safe clock: freeze timers while in command/aim/pause menus. */
     if (g_BattleModeState != 0)
         return 0;
+
+    pe_mut_codex_reset_battle();
 
     int any_catalyst_live = 0;
     int any_siphon_draining = 0;

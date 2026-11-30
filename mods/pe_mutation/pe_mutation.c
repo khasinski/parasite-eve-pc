@@ -70,10 +70,13 @@ static int mutation_init(void)
             PE_PRIORITY_NORMAL, PE_MUT_MOD_ID) != 0 ||
         pe_hook_add(PE_HOOK_BATTLE_HUD, pe_mut_on_battle_hud, NULL,
             PE_PRIORITY_LATE, PE_MUT_MOD_ID) != 0 ||
+        pe_hook_add(PE_HOOK_TARGET_PREVIEW, pe_mut_on_target_preview, NULL,
+            PE_PRIORITY_LATE, PE_MUT_MOD_ID) != 0 ||
         pe_hook_add(PE_HOOK_BATTLE_REWARDS, pe_mut_on_battle_rewards, NULL,
             PE_PRIORITY_NORMAL, PE_MUT_MOD_ID) != 0)
         return -1;
 
+    pe_mut_codex_init();
     return 0;
 }
 
