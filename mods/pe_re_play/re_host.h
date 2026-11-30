@@ -177,6 +177,8 @@ typedef struct ReHost {
     /* Optional. Decode an imported title TIM picture (PE_IMP_PICTURES) into malloc'd RGBA32 using CLUT row `palette_row`. */
     int (*title_picture)(const char *asset, unsigned palette_row, uint8_t **out_rgba, unsigned *out_w, unsigned *out_h);
     void (*open_re2_load_screen)(void);
+    /* Optional. Skip rendering the host PE room (e.g. Central Park) and draw black while an imported session is loading/transitioning. */
+    void (*set_host_blackout)(int on);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

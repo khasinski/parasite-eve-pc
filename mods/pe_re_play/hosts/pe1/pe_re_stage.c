@@ -76,13 +76,22 @@ typedef struct RoomMaskPacket {
 } RoomMaskPacket;
 
 static const char *s_store;
-static int s_show, s_foreground = 1, s_view, s_size = 100;
+static int s_show, s_foreground = 1, s_view, s_size = 100, s_host_blackout;
 /* RE room units per PE unit: Aya is drawn at her own size, the room divided by this, so it sets her
  * size in the room. Measured from her model so she stands as tall as an RE person (pe_re_scale). */
 static double s_scale, s_aya_height;
 #define RE_UNITS_PER_PE_UNIT s_scale
 static RenderTexturedQuad s_quads[2][2];               /* per draw slot: left and right halves */
 static RenderTexturedQuad s_curtain_quads[2][2];       /* black, in front of everything */
+typedef struct {
+    RenderNativeTag tag;
+    u8 r, g, b, code;
+    s16 x0, y0;
+    s16 w, h;
+} BlackoutTile;
+static BlackoutTile s_blackout_tile[2];
+
+void pe_re_stage_set_blackout(int on) { s_host_blackout = on != 0; }
 static int s_shade = 128, s_curtain, s_hold;           /* a door's fade: picture brightness, black, no walking */
 static uint16_t *s_original_picture;
 static struct {
@@ -2512,7 +2521,23 @@ static int on_background(void *ctx, void *user) {
         draw_bolts((RenderNativeTag *)b->ordering, b->slot);
         return 1;
     }
-    if (!s_show && !s_movie.asset) return 0;
+    if (!s_show && !s_movie.asset) {
+        if (!s_host_blackout) return 0;
+        if (b->stage == 0) return 1;                   /* skip host room tiles (e.g. Central Park) */
+        if (b->slot < 0 || b->slot > 1 || !b->ordering) return 1;
+        RenderNativeTag *ordering = b->ordering;
+        BlackoutTile *t = &s_blackout_tile[b->slot];
+        t->tag.length = 3;
+        t->r = t->g = t->b = 0;
+        t->code = 0x60;                                /* opaque solid black TILE */
+        t->x0 = 0;
+        t->y0 = 0;
+        t->w = PIC_W;
+        t->h = FIELD_H;
+        t->tag.address = ordering[FIELD_UI_OT_LAST + 1].address;
+        ordering[FIELD_UI_OT_LAST + 1].address = (uintptr_t)t;
+        return 1;
+    }
     if (b->stage == 0) return 1;                       /* skip the PE room's own tiles */
     if (b->slot < 0 || b->slot > 1 || !b->ordering) return 0;
     RenderNativeTag *ordering = b->ordering;

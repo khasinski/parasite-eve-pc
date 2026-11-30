@@ -226,6 +226,7 @@ static void title_sfx(int kind) {
 static int start_from_title(void) {
     if ((unsigned)g_SceneDispatchToken != PE_TITLE_SCENE) return 0;
     s_title_start = 1;
+    pe_re_stage_set_blackout(1);
     pe_mod_panel_close();
     return 1;
 }
@@ -357,6 +358,7 @@ const ReHost *re_host(void) {
         .title_movie_tick = pe_re_stage_title_movie_tick,
         .title_movie_stop = pe_re_stage_title_movie_stop,
         .title_picture = pe_re_stage_title_picture,
+        .set_host_blackout = pe_re_stage_set_blackout,
     };
     return &host;
 }

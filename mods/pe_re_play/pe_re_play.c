@@ -1339,6 +1339,9 @@ static int tick_ending(void)
 
 static int on_frame(void *ctx, void *user) {
     (void)ctx, (void)user;
+    if (RE_HOST_HAS(re_host(), set_host_blackout)) {
+        re_host()->set_host_blackout(s_playing || s_start_pending || s_resume || s_title != TITLE_CLOSED);
+    }
     if (s_title != TITLE_CLOSED) {
         tick_title();
         return 0;
