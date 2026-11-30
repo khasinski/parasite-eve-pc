@@ -1,0 +1,219 @@
+{
+  "H01": {
+    "status": "pending"
+  },
+  "H02": {
+    "status": "pending"
+  },
+  "H03": {
+    "status": "pending"
+  },
+  "H04": {
+    "status": "pending"
+  },
+  "H05": {
+    "status": "pending"
+  },
+  "H06": {
+    "status": "pending"
+  },
+  "H07": {
+    "status": "pending"
+  },
+  "H08": {
+    "status": "pending"
+  },
+  "H09": {
+    "status": "pending"
+  },
+  "H10": {
+    "status": "pending"
+  },
+  "H11": {
+    "status": "pending"
+  },
+  "H12": {
+    "status": "pending"
+  },
+  "H13": {
+    "status": "pending"
+  },
+  "H14": {
+    "status": "pending"
+  },
+  "H15": {
+    "status": "pending"
+  },
+  "H16": {
+    "status": "pending"
+  },
+  "H17": {
+    "status": "pending"
+  },
+  "H18": {
+    "status": "implemented",
+    "replay": {
+      "room": 95,
+      "day": 3,
+      "story": 320,
+      "x": 1183,
+      "z": -575,
+      "move": "right",
+      "item": 37
+    },
+    "collection_word": 85,
+    "collection_mask": 32768,
+    "anchor": [
+      1262,
+      -30,
+      -575
+    ],
+    "radius": 340
+  },
+  "H19": {
+    "status": "implemented",
+    "replay": {
+      "room": 95,
+      "day": 3,
+      "story": 320,
+      "x": -407,
+      "z": -793,
+      "move": "down",
+      "item": 22
+    },
+    "collection_word": 85,
+    "collection_mask": 16384,
+    "anchor": [
+      -407,
+      -120,
+      -793
+    ],
+    "radius": 340
+  },
+  "H20": {
+    "status": "pending"
+  },
+  "H21": {
+    "status": "pending"
+  },
+  "H22": {
+    "status": "pending"
+  },
+  "H23": {
+    "status": "pending"
+  },
+  "H24": {
+    "status": "pending"
+  },
+  "H25": {
+    "status": "pending"
+  },
+  "H26": {
+    "status": "pending"
+  },
+  "H27": {
+    "status": "pending"
+  },
+  "H28": {
+    "status": "implemented",
+    "replay": {
+      "room": 97,
+      "day": 3,
+      "story": 320,
+      "x": 800,
+      "z": 100,
+      "move": "right",
+      "item": 49
+    },
+    "collection_word": 25,
+    "collection_mask": 16777216,
+    "anchor": [
+      790,
+      -67,
+      100
+    ],
+    "radius": 290
+  },
+  "H29": {
+    "status": "pending"
+  },
+  "H30": {
+    "status": "pending"
+  },
+  "H31": {
+    "status": "pending"
+  },
+  "H32": {
+    "status": "pending"
+  },
+  "H33": {
+    "status": "pending"
+  },
+  "H34": {
+    "status": "pending"
+  },
+  "H35": {
+    "status": "pending"
+  },
+  "H36": {
+    "status": "pending"
+  },
+  "H37": {
+    "status": "pending"
+  },
+  "H38": {
+    "status": "excluded",
+    "reason": "Existing native glints are the visual cue."
+  },
+  "H39": {
+    "status": "pending"
+  },
+  "H40": {
+    "status": "pending"
+  },
+  "H41": {
+    "status": "pending"
+  },
+  "H42": {
+    "status": "pending"
+  },
+  "H43": {
+    "status": "pending"
+  },
+  "H44": {
+    "status": "pending"
+  },
+  "H45": {
+    "status": "pending"
+  },
+  "H46": {
+    "status": "pending"
+  },
+  "H47": {
+    "status": "pending"
+  },
+  "H48": {
+    "status": "pending"
+  },
+  "H49": {
+    "status": "pending"
+  },
+  "H50": {
+    "status": "pending"
+  },
+  "H51": {
+    "status": "pending"
+  },
+  "H52": {
+    "status": "pending"
+  },
+  "H53": {
+    "status": "pending"
+  },
+  "H54": {
+    "status": "pending"
+  },
+  "H55": {
+    "status": "pending"
+  }
+}

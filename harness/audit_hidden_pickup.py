@@ -30,19 +30,7 @@ def bag(session: Session) -> Counter[int]:
                    if slot != "0")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("exe", "save", "disc1", "disc2", "output"):
-        parser.add_argument(name, type=Path)
-    parser.add_argument("--room", type=int, required=True)
-    parser.add_argument("--day", type=int, required=True)
-    parser.add_argument("--story", type=lambda value: int(value, 0), required=True)
-    parser.add_argument("--x", type=int, required=True, help="Approach X in native world units")
-    parser.add_argument("--z", type=int, required=True, help="Approach Z in native world units")
-    parser.add_argument("--move", choices=("up", "down", "left", "right"), required=True)
-    parser.add_argument("--item", type=lambda value: int(value, 0), required=True,
-                        help="Expected inventory slot value from the debug bag command")
-    args = parser.parse_args()
+def capture(args: argparse.Namespace) -> tuple[Path, dict]:
     args.output.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="hidden-pickup-", dir=args.output))
     ini = "Manage mods/All mods=1\nPE Enhancements/Combat/Battle frequency=3\n"
@@ -79,8 +67,25 @@ def main() -> None:
         session.save_inputs()
         path = run / "pickup.json"
         path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        print(path)
+        return path, report
 
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("exe", "save", "disc1", "disc2", "output"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--room", type=int, required=True)
+    parser.add_argument("--day", type=int, required=True)
+    parser.add_argument("--story", type=lambda value: int(value, 0), required=True)
+    parser.add_argument("--x", type=int, required=True, help="Approach X in native world units")
+    parser.add_argument("--z", type=int, required=True, help="Approach Z in native world units")
+    parser.add_argument("--move", choices=("up", "down", "left", "right"), required=True)
+    parser.add_argument("--item", type=lambda value: int(value, 0), required=True,
+                        help="Expected inventory slot value from the debug bag command")
+    args = parser.parse_args()
+    path, _ = capture(args)
+    print(path)
 
 if __name__ == "__main__":
     main()
