@@ -16,6 +16,13 @@ Initialize the repository submodules, install JDK 21, Android SDK 35 and NDK
 Set `JAVA_HOME` and `ANDROID_HOME` if the tools are not discovered automatically.
 The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+The version comes from `project(parasite-eve-pc VERSION ...)` in `CMakeLists.txt`.
+`:app:assembleRelease` signs with the release key when `PE_ANDROID_KEYSTORE` (a PKCS#12
+file), `PE_ANDROID_KEYSTORE_PASSWORD` and `PE_ANDROID_KEY_ALIAS` are set; otherwise it
+uses the debug key. The `android` CI job builds the published experimental APK this way
+from the repository secrets and checks its signing certificate. An APK signed with a
+different key cannot be installed over the published one.
+
 ## Disc images
 
 Use **Import disc images** to select a folder containing your own CUE/BIN files.
