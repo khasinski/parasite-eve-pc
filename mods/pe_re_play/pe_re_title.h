@@ -34,7 +34,7 @@ typedef enum ReTitleAction {
     RE_TITLE_ACT_NEW_LEON_B,
     RE_TITLE_ACT_NEW_CLAIRE_B,
     RE_TITLE_ACT_CONTINUE,
-    RE_TITLE_ACT_CHECKPOINT
+    RE_TITLE_ACT_LOAD_CARD
 } ReTitleAction;
 
 typedef struct ReTitleGameDesc {
@@ -60,8 +60,6 @@ typedef struct ReTitleGameDesc {
 typedef struct ReTitleResumeInfo {
     int has_continue;
     char continue_hint[64];
-    int has_checkpoint;
-    char checkpoint_hint[64];
 } ReTitleResumeInfo;
 
 typedef struct PeReTitle {

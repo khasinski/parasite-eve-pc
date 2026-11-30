@@ -382,11 +382,11 @@ static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
             draw_text_centered(buf, 160, y, k_sub[i], 1, c, c, c, 255);
         }
     } else {
-        static const char *const k_main[4] = {"NEW GAME", "CONTINUE", "LOAD CHECKPOINT", "WATCH INTRO"};
+        static const char *const k_main[4] = {"NEW GAME", "CONTINUE", "LOAD GAME", "WATCH INTRO"};
         const int enabled[4] = {
             g->playable,
             g->playable && t->resume.has_continue,
-            g->playable && t->resume.has_checkpoint,
+            g->playable,
             g->attract_mov != NULL
         };
         for (int i = 0; i < 4; ++i) {
@@ -409,8 +409,6 @@ static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
         const char *preview = NULL;
         if (t->menu_cursor == 1 && t->resume.has_continue && t->resume.continue_hint[0]) {
             preview = t->resume.continue_hint;
-        } else if (t->menu_cursor == 2 && t->resume.has_checkpoint && t->resume.checkpoint_hint[0]) {
-            preview = t->resume.checkpoint_hint;
         }
         if (preview) {
             draw_text_centered(buf, 160, 189, preview, 1, 225, 200, 185, 220);
@@ -775,8 +773,8 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
                     t->wait_release_mask |= btn;
                     stop_title_music(t);
                     play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
-                } else if (t->menu_cursor == 2 && g->playable && t->resume.has_checkpoint) {
-                    t->pending_action = RE_TITLE_ACT_CHECKPOINT;
+                } else if (t->menu_cursor == 2 && g->playable) {
+                    t->pending_action = RE_TITLE_ACT_LOAD_CARD;
                     t->return_to_re = t->active_game;
                     t->wait_release_mask |= btn;
                     stop_title_music(t);

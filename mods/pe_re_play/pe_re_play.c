@@ -30,6 +30,7 @@
 #include "pe_re_door.h"
 #include "pe_re_music.h"
 #include "pe_re_save.h"
+#include "pe_re2_room_names.h"
 #include "pe_re_battle.h"
 #include "pe_re_session.h"
 #include "pe_re_title.h"
@@ -676,8 +677,16 @@ static void zone_handed(void) {
         if (!s_registered) say("Saving imported progress is unavailable in this host.");
         else if (!pe_re_has(&s_session.progress, PE_RE2_INK_RIBBON))
             say("There's a typewriter. With an Ink Ribbon you could record your progress.");
-        else if (re_host()->choose("Use an Ink Ribbon to save?", yes_no, 2, 0))
-            s_pick = PICK_SAVE;
+        else {
+            unsigned ribbons = 0;
+            for (int i = 0; i < s_session.progress.held; ++i)
+                if (s_session.progress.pocket[i].item == PE_RE2_INK_RIBBON)
+                    ribbons += s_session.progress.pocket[i].count;
+            char prompt[80];
+            snprintf(prompt, sizeof prompt, "Use an Ink Ribbon to save? (%u left)", ribbons);
+            if (re_host()->choose(prompt, yes_no, 2, 0))
+                s_pick = PICK_SAVE;
+        }
         break;
     }
     default: break;
@@ -1185,7 +1194,12 @@ static void tick_title(void)
 static void format_re2_hint(const PeReSaved *saved, char *out, size_t n) {
     const char *who = saved->player ? "CLAIRE" : "LEON";
     const char scen = pe_re_flag(&saved->progress.flags, PE_RE_FG_STATUS, 1) ? 'B' : 'A';
-    snprintf(out, n, "%s %c - ROOM %u-%02X", who, scen, (unsigned)saved->stage + 1, (unsigned)saved->room);
+    const char *room_name = pe_re2_room_name(saved->stage, saved->room);
+    if (room_name) {
+        snprintf(out, n, "%s %c - %s", who, scen, room_name);
+    } else {
+        snprintf(out, n, "%s %c - ROOM %u-%02X", who, scen, (unsigned)saved->stage + 1, (unsigned)saved->room);
+    }
 }
 
 static void sync_title_ui_info(void) {
@@ -1207,18 +1221,6 @@ static void sync_title_ui_info(void) {
     if (!pe_re_save_decode(s_saved, &saved) && saved.game == pe_re_game_named("re2")) {
         info.has_continue = 1;
         format_re2_hint(&saved, info.continue_hint, sizeof info.continue_hint);
-    }
-    char path[1200];
-    checkpoint_path(path, sizeof path);
-    FILE *f = fopen(path, "rb");
-    if (f) {
-        uint8_t raw[PE_RE_SAVE_SIZE];
-        const size_t got = fread(raw, 1, sizeof raw, f);
-        fclose(f);
-        if (got > 0 && !pe_re_save_decode_checkpoint(raw, got, &saved) && saved.game == pe_re_game_named("re2")) {
-            info.has_checkpoint = 1;
-            format_re2_hint(&saved, info.checkpoint_hint, sizeof info.checkpoint_hint);
-        }
     }
     pe_re_title_set_resume(&s_title_ui, &info);
 }
@@ -1244,10 +1246,8 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
         if (host->start_from_title && host->start_from_title()) {
             s_title = TITLE_STARTING, s_title_choice = TITLE_CONTINUE, s_title_wait = 0;
         }
-    } else if (act == RE_TITLE_ACT_CHECKPOINT) {
-        if (host->start_from_title && host->start_from_title()) {
-            s_title = TITLE_STARTING, s_title_choice = TITLE_LAST_ROOM, s_title_wait = 0;
-        }
+    } else if (act == RE_TITLE_ACT_LOAD_CARD && RE_HOST_HAS(host, open_re2_load_screen)) {
+        host->open_re2_load_screen();
     }
 }
 
@@ -1278,6 +1278,10 @@ static int on_save_read(void *ctx, void *user) {
         s_opening_movies = NULL;
     }
     s_resume = !pe_re_save_decode(s_saved, &saved) && saved.game && saved.playing;
+    if (s_resume && saved.game) {
+        if (!s_title_ui_synced) sync_title_ui_info();
+        pe_re_title_remember_game_id(&s_title_ui, saved.game->game);
+    }
     snprintf(s_status, sizeof s_status, s_resume ? "Back to %s when the field is free." : "Not playing.",
              saved.game ? saved.game->title : "");
     return 0;
@@ -1365,18 +1369,38 @@ static int on_frame(void *ctx, void *user) {
     if (RE_HOST_HAS(music_host, weapon_loadout) && music_host->field_free())
         music_host->weapon_loadout(s_session.game->game, &s_session.progress);
     if (s_typing == TYPE_OPEN && re_host()->room_active() && !re_host()->dialogue_busy() && re_host()->field_free()) {
+        /* Sync Aya's exact position/facing at the typewriter before encoding the card save. */
+        re_host()->player_pose(&s_session.x, &s_session.z, &s_session.facing);
+        s_session.floor = re_host()->player_floor();
         if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);   /* the ribbon already used */
+        pe_re_music_suspend();
         re_host()->open_save_screen();
         s_typing = TYPE_SCREEN;
         pe_mod_log("pe_re_play", "typewriter: save screen");
         return 0;
     }
     if (s_typing == TYPE_SCREEN && re_host()->room_active() && re_host()->field_free() && !re_host()->native_menu_active()) {
-        if (!s_typed) pe_re_give(&s_session.progress, PE_RE2_INK_RIBBON, 1);   /* backed out: not used */
-        snprintf(s_status, sizeof s_status, s_typed ? "Saved at the typewriter." : "Not saved.");
+        if (!s_typed) {
+            pe_re_give(&s_session.progress, PE_RE2_INK_RIBBON, 1);   /* backed out: not used */
+            if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);
+            snprintf(s_status, sizeof s_status, "Not saved.");
+        } else {
+            if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);
+            write_checkpoint();
+            unsigned ribbons = 0;
+            for (int i = 0; i < s_session.progress.held; ++i)
+                if (s_session.progress.pocket[i].item == PE_RE2_INK_RIBBON)
+                    ribbons += s_session.progress.pocket[i].count;
+            snprintf(s_status, sizeof s_status, "Saved at the typewriter. (%u Ink Ribbon%s left)",
+                     ribbons, ribbons == 1 ? "" : "s");
+            pe_toast(s_status);
+        }
         s_typing = TYPE_NONE;
     }
-    if (re_host()->native_menu_active()) return 0;    /* PE's own menu (the save screen) has the pad */
+    if (re_host()->native_menu_active()) {            /* PE's own menu (the save screen) has the pad */
+        pe_re_music_suspend();
+        return 0;
+    }
     if (!re_host()->room_active()) {                /* PE loaded a room of its own: it's only the shell */
         stop_movie();
         re_host()->forget_dialogue();

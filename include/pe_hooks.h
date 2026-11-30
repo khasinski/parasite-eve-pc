@@ -356,7 +356,8 @@ typedef struct PeHookEnemyPower {
 typedef enum PeTitleRequest {
     PE_TITLE_STAY = 0,
     PE_TITLE_CONTINUE = 1,
-    PE_TITLE_START_IMPORTED = 2
+    PE_TITLE_START_IMPORTED = 2,
+    PE_TITLE_LOAD_RE2 = 3
 } PeTitleRequest;
 
 typedef struct PeHookNewGame {

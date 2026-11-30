@@ -101,14 +101,7 @@ static void consume_native_interact(void) {
 
 static void open_save_screen(void) {
     Render_BeginSceneLoad();
-    Menu_OpenStartupMemCardDialog();
-    g_GameState.flags |= 0x9000;
-    g_GameStateFlags |= 4;
-}
-
-static void open_re2_load_screen(void) {
-    Render_BeginSceneLoad();
-    Menu_OpenRe2CardLoad();
+    Menu_OpenRe2CardSave();
     g_GameState.flags |= 0x9000;
     g_GameStateFlags |= 4;
 }
@@ -136,7 +129,20 @@ enum {
     PE_HOST_FREE_FIELD_STORY = 0xE4
 };
 
-static int s_title_start, s_opening_transfer;
+static int s_title_request;
+
+static void open_re2_load_screen(void) {
+    if ((unsigned)g_SceneDispatchToken == PE_TITLE_SCENE) {
+        s_title_request = PE_TITLE_LOAD_RE2;
+        return;
+    }
+    Render_BeginSceneLoad();
+    Menu_OpenRe2CardLoad();
+    g_GameState.flags |= 0x9000;
+    g_GameStateFlags |= 4;
+}
+
+static int s_opening_transfer;
 static ReHostTitleCallback s_title_cb;
 static void *s_title_user;
 static int s_title_page;
@@ -225,7 +231,7 @@ static void title_sfx(int kind) {
 
 static int start_from_title(void) {
     if ((unsigned)g_SceneDispatchToken != PE_TITLE_SCENE) return 0;
-    s_title_start = 1;
+    s_title_request = PE_TITLE_START_IMPORTED;
     pe_re_stage_set_blackout(1);
     pe_mod_panel_close();
     return 1;
@@ -234,11 +240,11 @@ static int start_from_title(void) {
 static int on_title(void *ctx, void *user) {
     (void)user;
     int *request = ctx;
-    if (s_title_start && *request == PE_TITLE_STAY) {
-        *request = PE_TITLE_START_IMPORTED;
-        s_opening_transfer = 1;
+    if (s_title_request && *request == PE_TITLE_STAY) {
+        *request = s_title_request;
+        s_opening_transfer = s_title_request == PE_TITLE_START_IMPORTED;
     }
-    s_title_start = 0;
+    s_title_request = PE_TITLE_STAY;
     return 0;
 }
 

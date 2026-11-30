@@ -3,6 +3,7 @@
 #include "menu_memcard_screen.h"
 #include "pe1/boot.h"
 #include "pe_hooks.h"
+#include "pe1/memcard.h"
 #include "pe1/mouse_input.h"
 #include <psyz/video.h>
 #include <stdio.h>
@@ -561,19 +562,22 @@ s32 MenuCard_RunListScreen(void) {
             GameTime_InitCounter2();
             GameTime_InitCounter0();
             Boot_RequestPrologueSkip();
-        } else if (loaded) {
+        } else if (loaded && loaded != PE_TITLE_LOAD_RE2) {
             result = 2; /* a mod loaded a save: on as Continue */
-        } else if (g_MemcardScreenTimer >= 0x3E9) {
-            wantedKind = 7;
-            selection = (g_MemcardActiveNodeHead);
-            while (selection != 0) {
-                searchKind = selection->kind;
-                if (searchKind == wantedKind) {
-                    break;
+        } else if (loaded == PE_TITLE_LOAD_RE2 || g_MemcardScreenTimer >= 0x3E9) {
+            selectionY = 0;
+            if (loaded != PE_TITLE_LOAD_RE2) {
+                wantedKind = 7;
+                selection = (g_MemcardActiveNodeHead);
+                while (selection != 0) {
+                    searchKind = selection->kind;
+                    if (searchKind == wantedKind) {
+                        break;
+                    }
+                    selection = selection->next;
                 }
-                selection = selection->next;
+                selectionY = selection->y;
             }
-            selectionY = selection->y;
             if (selectionY == 0xA0) {
                 result = 1;
                 GameTime_InitCounter2();
@@ -611,12 +615,17 @@ s32 MenuCard_RunListScreen(void) {
                     } while (groupsRemaining >= 0);
                 }
                 SetDispMask(1);
-                Menu_OpenMemCardSelectDialog(0);
+#ifdef PE_MODS
+                if (loaded == PE_TITLE_LOAD_RE2) Menu_OpenRe2CardLoad();
+                else
+#endif
+                    Menu_OpenMemCardSelectDialog(0);
                 Save_SetTitleStyleFlag(selectionY == 0x8C);
                 do {
                     Field_HandleStateTransition();
                     result = Menu_RunFrameWithArg(0);
                 } while (result == 0);
+                loaded = PE_TITLE_STAY;
                 if ((result == 2) && (selectionY == 0x8C)) {
                     GameTime_InitCounter2();
                 }

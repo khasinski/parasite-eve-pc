@@ -1043,6 +1043,16 @@ static void test_title_switcher(void) {
     pe_re_title_event(&t, &host, &ev);
     CHECK(s_mock_draw_calls > 0);
 
+    /* The card picker is available even without a session or a room checkpoint. */
+    t.menu_cursor = 2;
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev.buttons = RE_TITLE_CROSS;
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(ev.suppress_native);
+    CHECK(pe_re_title_take_action(&t) == RE_TITLE_ACT_LOAD_CARD);
+    CHECK(pe_re_title_take_action(&t) == RE_TITLE_ACT_NONE);
+
     pe_re_title_shutdown(&t);
 }
 

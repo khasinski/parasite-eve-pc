@@ -522,15 +522,21 @@ int Menu_HandleDeferredCallbackInput(MenuWidgetNode *node, unsigned int arg1) {
 
 #ifdef PE_MODS
 static int s_re2_card_load;
+static int s_re2_card_save;
 
 int Menu_IsRe2CardLoad(void) {
     return s_re2_card_load && MenuWidget_FindByModeAndSelectedBase(1, 0x24) != NULL;
+}
+
+int Menu_IsRe2CardSave(void) {
+    return s_re2_card_save && MenuWidget_FindByModeAndSelectedBase(1, 0x24) != NULL;
 }
 #endif
 
 void Menu_OpenMemCardSelectDialog(s32 arg0) {
 #ifdef PE_MODS
     s_re2_card_load = 0;
+    s_re2_card_save = 0;
 #endif
     MenuWidgetNode *temp_a0;
     MenuWidgetNode *temp_v0;
@@ -559,6 +565,7 @@ void Menu_OpenMemCardSelectDialog(s32 arg0) {
 void Menu_OpenStartupMemCardDialog(void) {
 #ifdef PE_MODS
     s_re2_card_load = 0;
+    s_re2_card_save = 0;
 #endif
     s32 one;
     MenuWidgetInputHandler callback_2c;
@@ -595,6 +602,11 @@ void Menu_OpenRe2CardLoad(void) {
     Menu_OpenStartupMemCardDialog();
     g_McDialogMode = 0;
     s_re2_card_load = 1;
+}
+
+void Menu_OpenRe2CardSave(void) {
+    Menu_OpenStartupMemCardDialog();
+    s_re2_card_save = 1;
 }
 #endif
 
@@ -752,6 +764,11 @@ s32 Menu_StepSaveSelect(MenuWidgetNode *arg0, unsigned int arg1) {
             if (temp_v0_2 != NULL) {
 #ifdef PE_MODS
                 if (Menu_IsRe2CardLoad() && !MemCard_GetImportedLocation(g_SaveSelectedSlot, temp_v0)) {
+                    Menu_PlayErrorSound();
+                    return 1;
+                }
+                if (Menu_IsRe2CardSave() && temp_v0_2->state != MEMCARD_SLOT_EMPTY &&
+                    !MemCard_GetImportedLocation(g_SaveSelectedSlot, temp_v0)) {
                     Menu_PlayErrorSound();
                     return 1;
                 }

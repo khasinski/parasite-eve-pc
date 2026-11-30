@@ -3843,7 +3843,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "096c8bd41af37f43c1390bb3802d5f15dfed86d8a7bdcd216dc51e47aed0d462"
+      "sha256": "2ca16d2a2a5e4af4bf597c7242e3b29d3e4a839c7ee53050275dcd6d46a5f96b"
     },
     {
       "path": "include/pe_model_texture_pages.h",
