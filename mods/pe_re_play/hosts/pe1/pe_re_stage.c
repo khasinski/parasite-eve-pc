@@ -2780,12 +2780,16 @@ int pe_re_stage_vram_reserved(int *out, int max) {
             RESERVE(s_effect_page_x[i], EFFECT_PAGE_Y + EFFECT_FIRST_ROW, 64, (int)s_effect_pages[i].height);
             RESERVE(s_effect_page_x[i], EFFECT_PAGE_Y + EFFECT_CLUT_Y, 16, (int)s_effect_pages[i].palettes);
         }
-    for (int i = 0; i < FIELD_TEXTURE_SLOTS; i++) {
-        const FieldTexture *texture = &s_field_textures[i];
-        if (!texture->columns) continue;
-        for (unsigned c = 0; c < texture->columns; c++)
-            RESERVE(texture->column[c].x, texture->column[c].y, texture->column[c].w, texture->column[c].h);
-        RESERVE(texture->palette.x, texture->palette.y, texture->palette.w, texture->palette.h);
+    /* During a battle (s_backdrop armed/on), field enemy meshes are not drawn and backdrop_off(1)
+     * restores s_field_textures after battle ends, so release those pages for battle enemy packs. */
+    if (!s_backdrop.on && !s_backdrop.armed) {
+        for (int i = 0; i < FIELD_TEXTURE_SLOTS; i++) {
+            const FieldTexture *texture = &s_field_textures[i];
+            if (!texture->columns) continue;
+            for (unsigned c = 0; c < texture->columns; c++)
+                RESERVE(texture->column[c].x, texture->column[c].y, texture->column[c].w, texture->column[c].h);
+            RESERVE(texture->palette.x, texture->palette.y, texture->palette.w, texture->palette.h);
+        }
     }
 #undef RESERVE
     return n;

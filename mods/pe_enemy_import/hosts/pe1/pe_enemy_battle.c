@@ -873,30 +873,46 @@ static void pe_room_vram(void) {
                         api->vram_reserved ? api->vram_reserved(s_room_rects, PE_ROOM_RECTS_MAX) : 0;
 }
 
-/* What the battle uploads while it runs (G5): its images keep their places, whether or not a frame
- * drew them yet. */
+/* What the battle uploads while it runs (G5), plus persistent system UI / font / HUD TIMs
+ * uploaded before play or during native menus: they keep their places in VRAM so battle enemy
+ * packs never overwrite PE's fonts, menus, or victory/level-up screens. */
 #define PE_BATTLE_UPLOADS_MAX 32
+#define PE_UI_UPLOADS_MAX 64
 static RECT s_battle_uploads[PE_BATTLE_UPLOADS_MAX];
 static int s_battle_upload_count;
+static RECT s_ui_uploads[PE_UI_UPLOADS_MAX];
+static int s_ui_upload_count;
+
+static void record_vram_rect(RECT *list, int *count, int max, RECT r) {
+    if (r.w <= 0 || r.h <= 0) return;
+    for (int i = 0; i < *count; i++)
+        if (!memcmp(&list[i], &r, sizeof r)) return;
+    if (*count < max) list[(*count)++] = r;
+}
 
 static int pe_on_tim_upload(void *ctx, void *user) {
     const TimFile *tim = ctx;
     (void)user;
-    if (!s.active || !tim) return 0;
+    if (!tim) return 0;
+    const int is_ui = !pe_game_loaded() || (g_GameState.flags & 0x9000) != 0;
+    if (!s.active && !is_ui) return 0;
     const TimBlock *block = &tim->first_block;
     for (int k = 0; k < ((tim->flags & 8) ? 2 : 1); k++) {
         const RECT r = block->header.rect;
-        int known = 0;
-        for (int i = 0; i < s_battle_upload_count && !known; i++)
-            known = !memcmp(&s_battle_uploads[i], &r, sizeof r);
-        if (!known && s_battle_upload_count < PE_BATTLE_UPLOADS_MAX && r.w > 0 && r.h > 0)
-            s_battle_uploads[s_battle_upload_count++] = r;
+        if (s.active) record_vram_rect(s_battle_uploads, &s_battle_upload_count, PE_BATTLE_UPLOADS_MAX, r);
+        if (is_ui) record_vram_rect(s_ui_uploads, &s_ui_upload_count, PE_UI_UPLOADS_MAX, r);
         block = (const TimBlock *)&block->bytes[block->header.length];
     }
     return 0;
 }
 
 static int pe_vram_reserved(int x, int y, int w, int h) {
+    /* Keep out of PE's system font / menu / victory UI CLUT band below the two 224-line display pages. */
+    if (pe_overlap(x, y, w, h, 0, 448, 320, 64)) return 1;
+    for (int i = 0; i < s_ui_upload_count; i++) {
+        const RECT *r = &s_ui_uploads[i];
+        if (pe_overlap(x, y, w, h, r->x, r->y, r->w, r->h)) return 1;
+    }
     for (int i = 0; i < s_battle_upload_count; i++) {
         const RECT *r = &s_battle_uploads[i];
         if (pe_overlap(x, y, w, h, r->x, r->y, r->w, r->h)) return 1;
@@ -1395,6 +1411,16 @@ static int pe_on_frame(void *ctx, void *user) {
     return 0;
 }
 
+/* Restore borrowed enemy VRAM before PE draws the Victory / Level-Up / Parasite Power screens
+ * (which run while pe_in_battle() is still true, before pe_end()). */
+static int pe_on_battle_rewards(void *ctx, void *user) {
+    (void)ctx; (void)user;
+    if (!s.active) return 0;
+    for (int i = 0; i < s_resource_count; ++i)
+        if (s_resources[i].uploaded) pe_vram(&s_resources[i], 1);
+    return 0;
+}
+
 /* ---- drawing ---- */
 
 static void pe_draw(PeFoe *f, const u32 *view_words) {
@@ -1684,6 +1710,7 @@ void pe_enemy_battle_init(void) {
     pe_hook_add(PE_HOOK_TIM_UPLOAD, pe_on_tim_upload, NULL, PE_PRIORITY_LATE, MOD_ID);
     pe_hook_add(PE_HOOK_HP_LOSS, pe_on_hp_loss, NULL, PE_PRIORITY_EARLY, MOD_ID);
     pe_hook_add(PE_HOOK_ENEMY_DAMAGE, pe_on_enemy_damage, NULL, PE_PRIORITY_LATE + 50, MOD_ID);
+    pe_hook_add(PE_HOOK_BATTLE_REWARDS, pe_on_battle_rewards, NULL, PE_PRIORITY_EARLY, MOD_ID);
 }
 
 /* An imported room's enemy joins the running battle (docs/RE_PLAY_BATTLES.md, D6, D19): its pack
