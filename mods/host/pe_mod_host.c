@@ -358,7 +358,8 @@ static void pe_manage_register(int mod_count) {
     s_manage_count=mod_count;
     pe_menu_register_toggle(0, "All mods", s_all_note, &s_all_on, NULL);
     for (i = 0; i < mod_count; i++) {
-        s_mod_on[i] = 1;
+        /* Randomizer requires an explicit opt-in while it is being worked on. */
+        s_mod_on[i] = strcmp(s_mods[i]->id, "pe_randomizer") != 0;
 #ifdef PE_PS5_PLUGINS
         /* Balance changes require an explicit per-mod choice on PS5. */
         if (!strcmp(s_mods[i]->id, "pe_rebalance")) s_mod_on[i] = 0;

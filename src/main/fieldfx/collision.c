@@ -393,7 +393,11 @@ int FieldFx_TriggerActorHit(void *obj) {
     int enabled;
 
     if (FieldFx_GetStatus(obj) == 3) {
-        enabled = (((FieldFxObjectPrefix *)obj)->actor->state->action_state[0] == 2);
+        u8 *event = ((FieldFxObjectPrefix *)obj)->actor->state->action_state;
+
+        /* A finished animation clears its active event while the effect may
+         * still have live slots. Retail then reads 0 from PS1 low RAM: no hit. */
+        enabled = event != NULL && event[0] == 2;
     } else {
         enabled = 1;
     }
