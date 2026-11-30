@@ -48,8 +48,16 @@ typedef enum PeMutCastKind {
     PE_MUT_CAST_MITO_LANCE,
     PE_MUT_CAST_RESONANT_GUARD,
     PE_MUT_CAST_FORKED_LANCE,
+    PE_MUT_CAST_INWARD_BLOOM,
     PE_MUT_CAST_COUNT
 } PeMutCastKind;
+
+typedef enum PeMutSfx {
+    PE_MUT_SFX_WINDUP = 0,
+    PE_MUT_SFX_RELEASE,
+    PE_MUT_SFX_SHATTER,
+    PE_MUT_SFX_SURGE
+} PeMutSfx;
 
 typedef enum PeMutCastPhase {
     PE_MUT_CAST_READY = 0,
@@ -64,6 +72,7 @@ typedef struct PeMutCastState {
     PeMutCastPhase phase;
     int timer;
     int max_timer;
+    int beat;                      /* multi-beat casts (Inward Bloom: 0=outer, 1=inner) */
     int ally_slot;                 /* Resonant Guard target slot, or -1 */
     int origin_x, origin_y, origin_z;
     double dir_x, dir_z;           /* unit direction vector locked at windup */
@@ -270,6 +279,7 @@ int pe_mut_on_battle_hud(void *context, void *user);
 const FieldActor *pe_mut_find_actor_for_slot(int slot_index);
 int pe_mut_project_world_point(int fixed_x, int fixed_y, int fixed_z, double *out_sx, double *out_sy);
 void pe_mut_apply_aya_damage(int pct_max_hp, const char *reason);
+void pe_mut_play_sfx(PeMutSfx sfx);
 void pe_mut_assign_slot(int slot_idx, PeMutTraitId trait, PeMutTraitId secondary, PeMutTier tier);
 void pe_mut_assign_twins(int slot_a, int slot_b);
 

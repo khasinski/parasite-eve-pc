@@ -8,9 +8,11 @@
 #include "pe_game.h"
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
+#include "pe1/akao_send.h"
 #include "pe1/aya.h"
 #include "pe1/battle_ailment.h"
 #include "pe1/battle_start.h"
+#include "pe1/game_state.h"
 #include "pe1/geom_state.h"
 #include "pe1/hp_loss_hook.h"
 #include "pe1/inventory_state.h"
@@ -315,6 +317,21 @@ int pe_mut_project_world_point(int fixed_x, int fixed_y, int fixed_z, double *ou
     return 1;
 }
 
+void pe_mut_play_sfx(PeMutSfx sfx)
+{
+    void *table = g_GameState.sound_table_handles[0];
+    if (!table)
+        return;
+    int cmd = 0x44C;
+    switch (sfx) {
+    case PE_MUT_SFX_WINDUP:  cmd = 0x454; break; /* native battle alert pulse */
+    case PE_MUT_SFX_RELEASE: cmd = 0x44F; break; /* deep warning/impact thud */
+    case PE_MUT_SFX_SHATTER: cmd = 0x44C; break; /* crisp confirm/shatter chime */
+    case PE_MUT_SFX_SURGE:   cmd = 0x44D; break; /* resonant PE surge chime */
+    }
+    Akao_SendTableCommand(table, cmd, 0x100, 0x80, 0x7F);
+}
+
 static void restore_aya_pe_pct(int pct, const char *reason, const char *toast_msg)
 {
     Combatant *aya = pe_aya_core();
@@ -327,6 +344,7 @@ static void restore_aya_pe_pct(int pct, const char *reason, const char *toast_ms
     if (next_pe > aya->maxPe)
         next_pe = aya->maxPe;
     aya->currentPe = next_pe;
+    pe_mut_play_sfx(PE_MUT_SFX_SURGE);
     pe_log("mutation", "pe_restore reason=%s pct=%d pe=%d/%d",
            reason, pct, aya->currentPe, aya->maxPe);
     if (toast_msg)
@@ -539,6 +557,7 @@ static void detonate_volatile(int slot_idx)
     st->volatile_armed = 0;
     st->flash_frames = 18;
     st->flash_r = 255; st->flash_g = 220; st->flash_b = 140;
+    pe_mut_play_sfx(PE_MUT_SFX_RELEASE);
 
     const int aya_dist = point_dist_units(st->volatile_x, st->volatile_z, g_PlayerEntity);
     if (aya_dist <= s_tuning.volatile_blast_radius_u)
@@ -878,6 +897,7 @@ int pe_mut_on_enemy_damage(void *context, void *user)
             st->shattered = 1;
             st->flash_frames = 24;
             st->flash_r = 255; st->flash_g = 245; st->flash_b = 180;
+            pe_mut_play_sfx(PE_MUT_SFX_SHATTER);
             pe_log("mutation", "carapace_shatter room=%d slot=%d via=%s bonus=%d total=%d",
                    s_battle.room, slot_idx, via, bonus, *query->damage);
             pe_toast("Carapace shattered! (+35%)");

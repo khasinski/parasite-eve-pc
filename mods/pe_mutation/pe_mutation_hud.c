@@ -1,3 +1,5 @@
+#include <math.h>
+
 #include "pe_mutation.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/battle_start.h"
@@ -6,37 +8,121 @@
 #include "pe1/render_packets.h"
 #include "pe1/render_prim.h"
 
-static void draw_dotted_link(RenderNativeTag *ot, RenderColorTilePacket dots[6],
-                             int x0, int y0, int x1, int y1,
-                             unsigned char r_hi, unsigned char g_hi, unsigned char b_hi,
-                             unsigned char r_lo, unsigned char g_lo, unsigned char b_lo)
+#define PE_HUD_VFX_PI 3.14159265358979323846
+#define PE_HUD_VFX_QUADS 48
+
+static short hud_clamp_s16(double v, short lo, short hi)
 {
-    for (int k = 0; k < 6; ++k) {
-        const int px = x0 + ((x1 - x0) * (k + 1)) / 7;
-        const int py = y0 + ((y1 - y0) * (k + 1)) / 7;
-        if (px < 4 || px > 316 || py < 4 || py > 236)
-            continue;
-        RenderColorTilePacket *dot = &dots[k];
-        const int pulse = ((g_BattleFrameCounter + k * 3) / 4) & 1;
-        SetTile(dot);
-        dot->r0 = pulse ? r_hi : r_lo;
-        dot->g0 = pulse ? g_hi : g_lo;
-        dot->b0 = pulse ? b_hi : b_lo;
-        dot->x0 = (short)(px - 1);
-        dot->y0 = (short)(py - 1);
-        dot->w = 2;
-        dot->h = 2;
-        AddPrim(ot, dot);
-    }
+    if (v < (double)lo) return lo;
+    if (v > (double)hi) return hi;
+    return (short)(v + (v >= 0.0 ? 0.5 : -0.5));
 }
 
-/* Screen-space PS1-authentic HUD cues for Mitochondrial Mutation:
+static void hud_emit_g4(RenderNativeTag *ot, RenderGouraudQuad *quad,
+                        double sx0, double sy0, u8 r0, u8 g0, u8 b0,
+                        double sx1, double sy1, u8 r1, u8 g1, u8 b1,
+                        double sx2, double sy2, u8 r2, u8 g2, u8 b2,
+                        double sx3, double sy3, u8 r3, u8 g3, u8 b3)
+{
+    SetPolyG4(quad);
+    quad->code |= 2; /* PS1 semi-transparent flag */
+    quad->r0 = r0; quad->g0 = g0; quad->b0 = b0;
+    quad->r1 = r1; quad->g1 = g1; quad->b1 = b1;
+    quad->r2 = r2; quad->g2 = g2; quad->b2 = b2;
+    quad->r3 = r3; quad->g3 = g3; quad->b3 = b3;
+    quad->x0 = hud_clamp_s16(sx0, -64, 384); quad->y0 = hud_clamp_s16(sy0, -32, 272);
+    quad->x1 = hud_clamp_s16(sx1, -64, 384); quad->y1 = hud_clamp_s16(sy1, -32, 272);
+    quad->x2 = hud_clamp_s16(sx2, -64, 384); quad->y2 = hud_clamp_s16(sy2, -32, 272);
+    quad->x3 = hud_clamp_s16(sx3, -64, 384); quad->y3 = hud_clamp_s16(sy3, -32, 272);
+    AddPrim(ot, quad);
+}
+
+/* Feathered PS1 additive energy filament (0,0,0 -> glowing spine -> 0,0,0) + pulse spark. */
+static int draw_glow_filament(RenderNativeTag *ot, RenderGouraudQuad *pool, int *pool_idx,
+                              int x0, int y0, int x1, int y1,
+                              unsigned char r, unsigned char g, unsigned char b)
+{
+    const double vx = (double)(x1 - x0);
+    const double vy = (double)(y1 - y0);
+    const double len = sqrt(vx * vx + vy * vy);
+    if (len < 4.0 || *pool_idx + 3 > PE_HUD_VFX_QUADS)
+        return 0;
+
+    const double nx = -vy / len;
+    const double ny = vx / len;
+    const double pulse = 0.80 + 0.20 * sin((double)g_BattleFrameCounter * 0.28);
+    const double hw = 2.6;
+    const u8 cr = (u8)((int)(r * pulse) > 255 ? 255 : (int)(r * pulse));
+    const u8 cg = (u8)((int)(g * pulse) > 255 ? 255 : (int)(g * pulse));
+    const u8 cb = (u8)((int)(b * pulse) > 255 ? 255 : (int)(b * pulse));
+
+    hud_emit_g4(ot, &pool[(*pool_idx)++],
+                (double)x0 - nx * hw, (double)y0 - ny * hw, 0, 0, 0,
+                (double)x0,           (double)y0,           cr, cg, cb,
+                (double)x1 - nx * hw, (double)y1 - ny * hw, 0, 0, 0,
+                (double)x1,           (double)y1,           cr, cg, cb);
+    hud_emit_g4(ot, &pool[(*pool_idx)++],
+                (double)x0,           (double)y0,           cr, cg, cb,
+                (double)x0 + nx * hw, (double)y0 + ny * hw, 0, 0, 0,
+                (double)x1,           (double)y1,           cr, cg, cb,
+                (double)x1 + nx * hw, (double)y1 + ny * hw, 0, 0, 0);
+
+    const double ux = vx / len;
+    const double uy = vy / len;
+    const double t = fmod((double)(g_BattleFrameCounter * 2) / 56.0, 1.0);
+    const double px = (double)x0 + vx * t;
+    const double py = (double)y0 + vy * t;
+    hud_emit_g4(ot, &pool[(*pool_idx)++],
+                px - ux * 4.5, py - uy * 4.5, 0, 0, 0,
+                px - nx * 2.5, py - ny * 2.5, r, g, b,
+                px + nx * 2.5, py + ny * 2.5, r, g, b,
+                px + ux * 4.5, py + uy * 4.5, 0, 0, 0);
+    return 1;
+}
+
+/* 3D projected expanding blast ring on the floor for armed Volatile Rupture corpses. */
+static int draw_volatile_ring(RenderNativeTag *ot, RenderGouraudQuad *pool, int *pool_idx,
+                              int cx, int cy, int cz, double radius_u, double progress)
+{
+    int drew = 0;
+    const int segs = 12;
+    const double r_outer = radius_u * (0.45 + 0.55 * progress);
+    const double r_inner = r_outer * 0.55;
+    const int blink = ((g_BattleFrameCounter / 2) & 1);
+    const u8 ri = 255;
+    const u8 gi = blink ? 185 : 95;
+    const u8 bi = blink ? 75  : 24;
+
+    for (int s = 0; s < segs && *pool_idx < PE_HUD_VFX_QUADS; ++s) {
+        const double a0 = (2.0 * PE_HUD_VFX_PI * (double)s) / (double)segs;
+        const double a1 = (2.0 * PE_HUD_VFX_PI * (double)(s + 1)) / (double)segs;
+        const double c0 = cos(a0), s0 = sin(a0);
+        const double c1 = cos(a1), s1 = sin(a1);
+        double ix0, iy0, ox0, oy0, ix1, iy1, ox1, oy1;
+        if (!pe_mut_project_world_point(cx + (int)(c0 * r_inner * 65536.0), cy,
+                                        cz + (int)(s0 * r_inner * 65536.0), &ix0, &iy0) ||
+            !pe_mut_project_world_point(cx + (int)(c0 * r_outer * 65536.0), cy,
+                                        cz + (int)(s0 * r_outer * 65536.0), &ox0, &oy0) ||
+            !pe_mut_project_world_point(cx + (int)(c1 * r_inner * 65536.0), cy,
+                                        cz + (int)(s1 * r_inner * 65536.0), &ix1, &iy1) ||
+            !pe_mut_project_world_point(cx + (int)(c1 * r_outer * 65536.0), cy,
+                                        cz + (int)(s1 * r_outer * 65536.0), &ox1, &oy1))
+            continue;
+        hud_emit_g4(ot, &pool[(*pool_idx)++],
+                    ix0, iy0, ri, gi, bi,
+                    ox0, oy0, 0, 0, 0,
+                    ix1, iy1, ri, gi, bi,
+                    ox1, oy1, 0, 0, 0);
+        drew = 1;
+    }
+    return drew;
+}
+
+/* Screen-space & 3D PS1-authentic HUD cues for Mitochondrial Mutation:
  *  - Colored outlined trait emblem above each live mutated enemy (gold-rimmed split badge for Apex)
- *  - Expanding orange-red fuse bar on armed Volatile Rupture corpses
- *  - Dotted glowing cyan filament from live Synaptic Catalyst to packmates
- *  - Dotted purple tether from Mitochondrial Siphon to Aya while draining
+ *  - Expanding 3D additive blast ring + fuse bar on armed Volatile Rupture corpses
+ *  - Feathered additive glowing filaments for Synaptic Catalyst, Bio-Resonant Pair & Siphon
  *  - Gold overcharge pips above empowered Symbiotic Scavenger
- *  - Dotted violet filament between Bio-Resonant Pair + grace countdown bar
  *  - Status bars for Cellular Shock, Cryo-Chill, and Metabolic Crash */
 int pe_mut_on_battle_hud(void *context, void *user)
 {
@@ -44,9 +130,8 @@ int pe_mut_on_battle_hud(void *context, void *user)
     static RenderColorTilePacket fuses[2][PE_MUT_MAX_SLOTS][2];
     static RenderColorTilePacket bars[2][PE_MUT_MAX_SLOTS];
     static RenderColorTilePacket pips[2][PE_MUT_MAX_SLOTS][2];
-    static RenderColorTilePacket cat_links[2][PE_MUT_MAX_SLOTS][6];
-    static RenderColorTilePacket twin_links[2][6];
-    static RenderColorTilePacket siphon_links[2][6];
+    static RenderGouraudQuad hud_vfx[2][PE_HUD_VFX_QUADS];
+    static RenderDrawModePacket hud_vfx_tpage[2];
 
     const unsigned buffer = (unsigned)g_ActiveDrawSlot;
     (void)context;
@@ -62,6 +147,9 @@ int pe_mut_on_battle_hud(void *context, void *user)
 
     const PeMutTuning *tuning = pe_mut_tuning();
     RenderNativeTag *ot = D_800B0E38.ordering[buffer] + 4;
+    RenderNativeTag *ot_vfx = D_800B0E38.ordering[buffer] + 5;
+    int vfx_idx = 0;
+    int drew_vfx = 0;
 
     int twin_drawn = 0;
     int siphon_drawn = 0;
@@ -229,32 +317,36 @@ int pe_mut_on_battle_hud(void *context, void *user)
                     const int px = pm->renderObject.projected_target_x;
                     const int py = pm->renderObject.projected_target_y - 12;
                     if (px || py) {
-                        draw_dotted_link(ot, twin_links[buffer], x, y - 12, px, py,
-                                         225, 165, 255, 145, 85, 220);
+                        drew_vfx |= draw_glow_filament(ot_vfx, hud_vfx[buffer], &vfx_idx,
+                                                       x, y - 12, px, py, 205, 130, 255);
                         twin_drawn = 1;
                     }
                 }
             }
 
-            /* Mitochondrial Siphon purple tether to Aya while draining. */
+            /* Mitochondrial Siphon feathered magenta tether to Aya while draining. */
             if (!siphon_drawn && state->siphon_draining &&
                 pe_mut_slot_has_trait(st, PE_MUT_MITO_SIPHON) && g_PlayerEntity) {
                 double ax = 0.0, ay = 0.0;
                 if (pe_mut_project_world_point(g_PlayerEntity->pos_x, g_PlayerEntity->pos_y,
                                                g_PlayerEntity->pos_z, &ax, &ay)) {
-                    draw_dotted_link(ot, siphon_links[buffer], x, y - 12, (int)ax, (int)ay - 12,
-                                     245, 130, 255, 160, 50, 200);
+                    drew_vfx |= draw_glow_filament(ot_vfx, hud_vfx[buffer], &vfx_idx,
+                                                   x, y - 12, (int)ax, (int)ay - 12, 235, 95, 255);
                     siphon_drawn = 1;
                 }
             }
         }
 
-        /* 2. Draw Volatile Rupture death-swell fuse bar at corpse position. */
+        /* 2. Draw Volatile Rupture 3D expanding blast ring + death-swell fuse bar. */
         if (st->volatile_armed && st->volatile_max_fuse > 0) {
+            const int elapsed = st->volatile_max_fuse - st->volatile_fuse;
+            const double progress = (double)elapsed / (double)st->volatile_max_fuse;
+            drew_vfx |= draw_volatile_ring(ot_vfx, hud_vfx[buffer], &vfx_idx,
+                                           st->volatile_x, st->volatile_y, st->volatile_z,
+                                           (double)tuning->volatile_blast_radius_u, progress);
             double sx = 0.0, sy = 0.0;
             if (pe_mut_project_world_point(st->volatile_x, st->volatile_y, st->volatile_z, &sx, &sy) &&
                 sx >= 16.0 && sx <= 304.0 && sy >= 16.0 && sy <= 220.0) {
-                const int elapsed = st->volatile_max_fuse - st->volatile_fuse;
                 int fill_w = (18 * elapsed) / st->volatile_max_fuse;
                 if (fill_w < 2)
                     fill_w = 2;
@@ -316,12 +408,17 @@ int pe_mut_on_battle_hud(void *context, void *user)
                         const int ay = am->renderObject.projected_target_y - 12;
                         if (!ax && !ay)
                             continue;
-                        draw_dotted_link(ot, cat_links[buffer][j], cx, cy, ax, ay,
-                                         150, 245, 255, 70, 195, 255);
+                        drew_vfx |= draw_glow_filament(ot_vfx, hud_vfx[buffer], &vfx_idx,
+                                                       cx, cy, ax, ay, 110, 235, 255);
                     }
                 }
             }
         }
+    }
+
+    if (drew_vfx) {
+        SetDrawTPage(&hud_vfx_tpage[buffer], 0, 1, GetTPage(0, 1, 0, 0));
+        AddPrim(ot_vfx, &hud_vfx_tpage[buffer]);
     }
 
     pe_mut_casts_draw_hud(state, buffer);

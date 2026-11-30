@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 
 #include "pe_mutation.h"
@@ -437,16 +438,43 @@ static void assign_dynamic_ex_cast(PeMutBattleState *battle, const PeMutBandConf
     const int caster_idx = (eligible_count >= 2) ? ((lead_idx + 1) % eligible_count) : lead_idx;
     const int caster_slot = eligible_slots[caster_idx];
 
-    PeMutCastKind pool[3];
+    PeMutCastKind pool[4];
     int pool_n = 0;
     pool[pool_n++] = PE_MUT_CAST_MITO_LANCE;
     if (eligible_count >= 2 && (band->band_id >= 4 || band->band_id >= 12))
         pool[pool_n++] = PE_MUT_CAST_RESONANT_GUARD;
-    if (allow_forked)
+    if (allow_forked) {
         pool[pool_n++] = PE_MUT_CAST_FORKED_LANCE;
+        pool[pool_n++] = PE_MUT_CAST_INWARD_BLOOM;
+    }
 
     const PeMutCastKind pick = pool[ex_mix32(h0 ^ 0x7373u) % (uint32_t)pool_n];
     pe_mut_casts_assign(battle, caster_slot, pick);
+}
+
+static void announce_chrysler_ecology(const PeMutBandConfig *band, int is_chrysler)
+{
+    static int s_last_band_announced = -1;
+    if (!is_chrysler || !band || band->band_id == s_last_band_announced)
+        return;
+    s_last_band_announced = band->band_id;
+
+    static const char *const s_ecology_tips[7] = {
+        "Volatile & Carapace warm-up",
+        "Catalyst packs & Siphon PE play",
+        "Scavenger bounties & Frenzy rushers",
+        "Cryo-Static, Twin-Link & Casts",
+        "Chain-blast Crucible & Active Casts",
+        "Twin-Link, Siphon & Resonant Guard",
+        "Apex Dual-Trait Strains online",
+    };
+    const int idx = band->band_id - 11;
+    if (idx >= 0 && idx < 7) {
+        char msg[128];
+        snprintf(msg, sizeof msg, "%s — %s", band->label, s_ecology_tips[idx]);
+        pe_toast(msg);
+        pe_log("mutation", "ecology_banner band=%d label=%s", band->band_id, band->label);
+    }
 }
 
 void pe_mut_ex_assign_encounter(PeMutBattleState *battle, int room,
@@ -469,6 +497,7 @@ void pe_mut_ex_assign_encounter(PeMutBattleState *battle, int room,
     battle->is_chrysler = is_chrysler;
     battle->ex_band = band->band_id;
     battle->bp_cap = band->bp_cap;
+    announce_chrysler_ecology(band, is_chrysler);
 
     /* 1. Check Curated EX Signature Set-Fights first. */
     for (unsigned i = 0; i < sizeof s_ex_set_fights / sizeof s_ex_set_fights[0]; ++i) {

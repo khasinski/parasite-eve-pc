@@ -76,7 +76,24 @@ static const PeMutCastDef s_cast_defs[PE_MUT_CAST_COUNT] = {
         .fracture_frames = 120,
         .fracture_bonus_pct = 25,
     },
+    [PE_MUT_CAST_INWARD_BLOOM] = {
+        .kind = PE_MUT_CAST_INWARD_BLOOM,
+        .name = "Inward Bloom",
+        .windup_frames = 50,
+        .active_frames = 16,           /* Beat 0 outer pulse; Beat 1 inner warn+pulse follows */
+        .recovery_frames = 45,
+        .cooldown_frames = 200,
+        .length_u = 420.0,             /* outer ring radius */
+        .half_width_u = 230.0,         /* inner/outer split boundary */
+        .aya_dmg_pct = 8,
+        .guard_reduction_pct = 0,
+        .fracture_frames = 120,
+        .fracture_bonus_pct = 25,
+    },
 };
+
+#define PE_INWARD_BEAT2_WARN 34
+#define PE_INWARD_BEAT2_ACTIVE 14
 
 /* +-24 degree branch vectors for Forked Lance (leaves a clean safe center strip). */
 #define PE_FORK_COS 0.9135454576
@@ -162,7 +179,8 @@ void pe_mut_casts_assign(PeMutBattleState *battle, int slot_idx, PeMutCastKind k
         return;
     PeMutSlotState *st = &battle->slots[slot_idx];
     /* Guardrail: never stack a damaging cast on a Volatile Rupture slot. */
-    if ((kind == PE_MUT_CAST_MITO_LANCE || kind == PE_MUT_CAST_FORKED_LANCE) &&
+    if ((kind == PE_MUT_CAST_MITO_LANCE || kind == PE_MUT_CAST_FORKED_LANCE ||
+         kind == PE_MUT_CAST_INWARD_BLOOM) &&
         pe_mut_slot_has_trait(st, PE_MUT_VOLATILE_RUPTURE))
         return;
 
@@ -202,10 +220,38 @@ static int try_start_cast(PeMutBattleState *battle, int slot_idx)
         st->cast.phase = PE_MUT_CAST_WINDUP;
         st->cast.timer = def->windup_frames;
         st->cast.max_timer = def->windup_frames;
+        st->cast.beat = 0;
         st->cast.hit_applied = 0;
         battle->cast_active_slot = slot_idx;
+        pe_mut_play_sfx(PE_MUT_SFX_WINDUP);
         pe_log("mutation", "cast_windup room=%d slot=%d cast=%s ally=%d frames=%d",
                battle->room, slot_idx, def->name, ally, def->windup_frames);
+        return 1;
+    }
+
+    if (st->cast.kind == PE_MUT_CAST_INWARD_BLOOM) {
+        const double cx = (double)(caster->pos_x >> 16);
+        const double cz = (double)(caster->pos_z >> 16);
+        const double ax = (double)(g_PlayerEntity->pos_x >> 16);
+        const double az = (double)(g_PlayerEntity->pos_z >> 16);
+        const double dist = sqrt((ax - cx) * (ax - cx) + (az - cz) * (az - cz));
+        if (dist > def->length_u + 260.0)
+            return 0;
+        st->cast.origin_x = caster->pos_x;
+        st->cast.origin_y = caster->pos_y;
+        st->cast.origin_z = caster->pos_z;
+        st->cast.length_u = def->length_u;
+        st->cast.half_width_u = def->half_width_u;
+        st->cast.ally_slot = -1;
+        st->cast.beat = 0;
+        st->cast.hit_applied = 0;
+        st->cast.phase = PE_MUT_CAST_WINDUP;
+        st->cast.timer = def->windup_frames;
+        st->cast.max_timer = def->windup_frames;
+        battle->cast_active_slot = slot_idx;
+        pe_mut_play_sfx(PE_MUT_SFX_WINDUP);
+        pe_log("mutation", "cast_windup room=%d slot=%d cast=%s dist=%.0f frames=%d",
+               battle->room, slot_idx, def->name, dist, def->windup_frames);
         return 1;
     }
 
@@ -228,11 +274,13 @@ static int try_start_cast(PeMutBattleState *battle, int slot_idx)
     st->cast.length_u = def->length_u;
     st->cast.half_width_u = def->half_width_u;
     st->cast.ally_slot = -1;
+    st->cast.beat = 0;
     st->cast.hit_applied = 0;
     st->cast.phase = PE_MUT_CAST_WINDUP;
     st->cast.timer = def->windup_frames;
     st->cast.max_timer = def->windup_frames;
     battle->cast_active_slot = slot_idx;
+    pe_mut_play_sfx(PE_MUT_SFX_WINDUP);
 
     pe_log("mutation", "cast_windup room=%d slot=%d cast=%s dist=%.0f frames=%d",
            battle->room, slot_idx, def->name, dist, def->windup_frames);
@@ -264,10 +312,37 @@ static void resolve_lane_hit(PeMutBattleState *battle, int slot_idx)
                             st->cast.length_u, st->cast.half_width_u);
     }
 
+    pe_mut_play_sfx(PE_MUT_SFX_RELEASE);
     pe_log("mutation", "cast_release room=%d slot=%d cast=%s hit=%d",
            battle->room, slot_idx, def->name, hit);
     if (hit)
         pe_mut_apply_aya_damage(def->aya_dmg_pct, def->name);
+}
+
+static void resolve_bloom_beat(PeMutBattleState *battle, int slot_idx, int beat)
+{
+    PeMutSlotState *st = &battle->slots[slot_idx];
+    if (!g_PlayerEntity)
+        return;
+    const PeMutCastDef *def = cast_def(st->cast.kind);
+    const double ox = (double)(st->cast.origin_x >> 16);
+    const double oz = (double)(st->cast.origin_z >> 16);
+    const double ax = (double)(g_PlayerEntity->pos_x >> 16);
+    const double az = (double)(g_PlayerEntity->pos_z >> 16);
+    const double dist = sqrt((ax - ox) * (ax - ox) + (az - oz) * (az - oz));
+
+    const double r_min = (beat == 0) ? st->cast.half_width_u : 0.0;
+    const double r_max = (beat == 0) ? st->cast.length_u : st->cast.half_width_u;
+    const int in_ring = (dist >= r_min && dist <= r_max);
+    const int hit = in_ring && !st->cast.hit_applied;
+
+    pe_mut_play_sfx(PE_MUT_SFX_RELEASE);
+    pe_log("mutation", "cast_release room=%d slot=%d cast=%s beat=%d hit=%d",
+           battle->room, slot_idx, def->name, beat, hit);
+    if (hit) {
+        st->cast.hit_applied = 1;
+        pe_mut_apply_aya_damage(def->aya_dmg_pct, def->name);
+    }
 }
 
 void pe_mut_casts_update(PeMutBattleState *battle)
@@ -310,6 +385,8 @@ void pe_mut_casts_update(PeMutBattleState *battle)
                 if (st->cast.kind == PE_MUT_CAST_MITO_LANCE ||
                     st->cast.kind == PE_MUT_CAST_FORKED_LANCE) {
                     resolve_lane_hit(battle, i);
+                } else if (st->cast.kind == PE_MUT_CAST_INWARD_BLOOM) {
+                    resolve_bloom_beat(battle, i, 0);
                 } else if (st->cast.kind == PE_MUT_CAST_RESONANT_GUARD) {
                     pe_log("mutation", "cast_guard_active room=%d slot=%d ally=%d frames=%d",
                            battle->room, i, st->cast.ally_slot, def->active_frames);
@@ -322,7 +399,17 @@ void pe_mut_casts_update(PeMutBattleState *battle)
                 cancel_cast(battle, i, 1);
                 break;
             }
+            if (st->cast.kind == PE_MUT_CAST_INWARD_BLOOM && st->cast.beat == 1 &&
+                st->cast.timer == PE_INWARD_BEAT2_ACTIVE) {
+                resolve_bloom_beat(battle, i, 1);
+            }
             if (--st->cast.timer <= 0) {
+                if (st->cast.kind == PE_MUT_CAST_INWARD_BLOOM && st->cast.beat == 0) {
+                    st->cast.beat = 1;
+                    st->cast.timer = PE_INWARD_BEAT2_WARN + PE_INWARD_BEAT2_ACTIVE;
+                    st->cast.max_timer = st->cast.timer;
+                    break;
+                }
                 if (battle->cast_active_slot == i)
                     battle->cast_active_slot = -1;
                 if (def->recovery_frames > 0) {
@@ -395,6 +482,7 @@ void pe_mut_casts_on_enemy_damage(PeMutBattleState *battle, int slot_idx,
         st->fracture_frames = 0;
         st->flash_frames = 20;
         st->flash_r = 120; st->flash_g = 245; st->flash_b = 255;
+        pe_mut_play_sfx(PE_MUT_SFX_SHATTER);
         pe_log("mutation", "cast_fracture_consume room=%d slot=%d bonus=%d total=%d",
                battle->room, slot_idx, bonus, *damage);
         pe_toast("Fracture Hit! +25%");
@@ -413,6 +501,7 @@ void pe_mut_casts_on_enemy_damage(PeMutBattleState *battle, int slot_idx,
         const PeMutCastDef *def = cast_def(kind);
         const int ally = st->cast.ally_slot;
         cancel_cast(battle, slot_idx, 1);
+        pe_mut_play_sfx(PE_MUT_SFX_SHATTER);
 
         if (kind == PE_MUT_CAST_RESONANT_GUARD && ally >= 0 && slot_is_alive(ally)) {
             PeMutSlotState *ally_st = &battle->slots[ally];
@@ -752,6 +841,31 @@ void pe_mut_casts_draw_hud(const PeMutBattleState *battle, unsigned buffer)
                                             is_active ? 115.0 : 95.0,
                                             is_active ? 215.0 : 170.0,
                                             rr, rg, rb, 0, 0, 0);
+            }
+            continue;
+        }
+
+        /* Inward Bloom: 2-beat concentric emerald bio-ring (outer band -> inner core). */
+        if (st->cast.kind == PE_MUT_CAST_INWARD_BLOOM) {
+            const double pulse = 0.85 + 0.15 * sin((double)g_BattleFrameCounter * 0.35);
+            if (is_windup || (is_active && st->cast.beat == 0)) {
+                const int flash = is_active && st->cast.beat == 0;
+                const u8 r_in = clamp_u8((int)((flash ? 175 : 55)  * pulse));
+                const u8 g_in = clamp_u8((int)((flash ? 255 : 215) * pulse));
+                const u8 b_in = clamp_u8((int)((flash ? 140 : 65)  * pulse));
+                drew_vfx |= draw_floor_ring(ot_vfx, vfx_quads[buffer], &quad_idx,
+                                            st->cast.origin_x, st->cast.origin_y, st->cast.origin_z,
+                                            st->cast.half_width_u, st->cast.length_u,
+                                            r_in, g_in, b_in, 0, 0, 0);
+            } else if (is_active && st->cast.beat == 1) {
+                const int flash = st->cast.timer <= PE_INWARD_BEAT2_ACTIVE;
+                const u8 r_in = clamp_u8((int)((flash ? 210 : 75)  * pulse));
+                const u8 g_in = clamp_u8((int)((flash ? 255 : 235) * pulse));
+                const u8 b_in = clamp_u8((int)((flash ? 170 : 80)  * pulse));
+                drew_vfx |= draw_floor_ring(ot_vfx, vfx_quads[buffer], &quad_idx,
+                                            st->cast.origin_x, st->cast.origin_y, st->cast.origin_z,
+                                            25.0, st->cast.half_width_u,
+                                            r_in, g_in, b_in, 0, 0, 0);
             }
             continue;
         }

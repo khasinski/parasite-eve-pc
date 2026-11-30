@@ -157,6 +157,17 @@ static const PeMutCodexEntry s_cast_codex[PE_MUT_CAST_COUNT] = {
         .model_map = 406, .model_actor = 3,
         .combat_tip = "Hold safe center gap between twin beams or shoot windup to Interrupt",
     },
+    [PE_MUT_CAST_INWARD_BLOOM] = {
+        .info = { "pe_mut/inward_bloom", "Inward Bloom", "Mutations", 0, 1, 0, 0, 0, 0, NULL, NULL, 0, 0 },
+        .notes = {
+            "Inward Bloom  [Chrysler EX Cast]",
+            "Tell: Two-beat emerald floor ring — outer band warns & pulses, then inner core.",
+            "Effect: Forces clean radial movement across the two concentric beats.",
+            "Counter: Step outward/inward past spent band, or shoot windup to Interrupt (+25%).",
+        },
+        .model_map = 104, .model_actor = 4,
+        .combat_tip = "Outer emerald ring fires first, then inner — step across or Interrupt",
+    },
 };
 
 static int s_codex_registered = 0;
