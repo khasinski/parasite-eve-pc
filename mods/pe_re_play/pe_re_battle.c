@@ -8,6 +8,11 @@ const PeReBattleRules *pe_re_battle_rules(const char *game) {
     return game && !strcmp(game, pe_re_battle_re2_rules.game) ? &pe_re_battle_re2_rules : NULL;
 }
 
+/* Room units. A pair can link at short range, but a chain can only span
+ * three link lengths from the enemy that started the battle. */
+#define PE_RE_PACK_LINK_DISTANCE 600.0
+#define PE_RE_PACK_MAX_DISTANCE (3.0 * PE_RE_PACK_LINK_DISTANCE)
+
 static double distance_squared(double x, double z, double tx, double tz) {
     const double dx = x - tx, dz = z - tz;
     return dx * dx + dz * dz;
@@ -99,8 +104,14 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
             const PeReEnemyPlacement *enemy = &enemies[i];
             if (enemy->slot >= PE_RE_ENEMIES_MAX || visible[enemy->slot] != enemy ||
                 battle->foe[enemy->slot].state != PE_RE_BATTLE_FOE_NONE) continue;
-            const double distance = distance_squared(enemy->x, enemy->z, lead->x, lead->z);
-            if (!next || distance < nearest) next = enemy, nearest = distance;
+            if (distance_squared(enemy->x, enemy->z, lead->x, lead->z) >
+                PE_RE_PACK_MAX_DISTANCE * PE_RE_PACK_MAX_DISTANCE) continue;
+            for (int j = 0; j < battle->initial_count; ++j) {
+                const PeReBattleFoe *member = &battle->foe[battle->initial_slots[j]];
+                const double distance = distance_squared(enemy->x, enemy->z, member->x, member->z);
+                if (distance <= PE_RE_PACK_LINK_DISTANCE * PE_RE_PACK_LINK_DISTANCE &&
+                    (!next || distance < nearest)) next = enemy, nearest = distance;
+            }
         }
         if (!next) break;
         join_initial(battle, next, 1);
@@ -192,13 +203,15 @@ int pe_re_battle_step(PeReBattle *battle, PeReSession *s, double x, double z, in
     }
     queue_visible(battle, by_slot);
 
+    const double join_radius = PE_RE_PACK_LINK_DISTANCE;
     int emitted = 0, pending = 0;
     for (int i = 0; i < battle->waiting_count; ++i) {
         const uint8_t slot = battle->waiting[i];
         const PeReEnemyPlacement *enemy = by_slot[slot];
         if (!enemy) {
             battle->foe[slot] = (PeReBattleFoe){0};
-        } else if (battle->foe[slot].visible && emitted < max && battle->joined < battle->rules->max_foes) {
+        } else if (battle->foe[slot].visible && emitted < max && battle->joined < battle->rules->max_foes &&
+                   distance_squared(enemy->x, enemy->z, x, z) <= join_radius * join_radius) {
             join(battle, enemy, 1);
             ev[emitted++] = (PeReBattleEvent){.kind = PE_RE_BATTLE_EV_JOIN, .slot = slot};
         } else {

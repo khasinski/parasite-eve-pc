@@ -96,7 +96,7 @@ static void test_begin(void) {
     const PeReEnemyPlacement lead = {.slot = 5, .kind = 0x1f, .killed_flag = 5, .x = 100};
     CHECK(pe_re_battle_begin(&battle, &s, NULL, &lead, in_view) == -1);
     CHECK(!pe_re_battle_begin(&battle, &s, rules, &lead, in_view));
-    const uint8_t expected[] = {5, 2, 3, 6, 4, 7, 1};
+    const uint8_t expected[] = {5, 2, 3, 4, 6, 7, 1};
     CHECK(battle.joined == 7 && battle.initial_count == 7 && battle.camera == 3);
     CHECK(!memcmp(battle.initial_slots, expected, sizeof expected));
     CHECK(battle.waiting_count == 1 && battle.waiting[0] == 13);
@@ -151,6 +151,33 @@ static void battle_room(PeReSession *s) {
 
 static PeReEnemyPlacement lead_at(uint8_t slot, int16_t x) {
     return (PeReEnemyPlacement){.slot = slot, .kind = 0x10, .killed_flag = slot, .x = x};
+}
+
+static void test_pack_distance(void) {
+    PeReSession s;
+    battle_room(&s);
+    s.run.works[2][PE_RE_MEMBER_POS_X] = 0;
+    s.run.works[3][PE_RE_MEMBER_POS_X] = 550;
+    s.run.works[4][PE_RE_MEMBER_POS_X] = 1100;
+    s.run.works[5][PE_RE_MEMBER_NFLOOR] = 0;
+    s.run.works[5][PE_RE_MEMBER_POS_X] = 1650;
+    s.run.works[6][PE_RE_MEMBER_POS_X] = 2200;
+    PeReBattle battle = {0};
+    const PeReEnemyPlacement lead = lead_at(0, 0);
+    const PeReBattleRules *rules = pe_re_battle_rules("re2");
+    view_mask = 0x1f;
+    CHECK(!pe_re_battle_begin(&battle, &s, rules, &lead, view));
+    const uint8_t expected[] = {0, 1, 2, 3};
+    CHECK(battle.initial_count == 4);
+    CHECK(!memcmp(battle.initial_slots, expected, sizeof expected));
+    CHECK(battle.waiting_count == 1 && battle.waiting[0] == 4);
+
+    PeReBattleEvent ev[2];
+    CHECK(!pe_re_battle_step(&battle, &s, 0, 0, 0, view, ev, 2));
+    CHECK(battle.joined == 4 && battle.waiting_count == 1);
+    CHECK(pe_re_battle_step(&battle, &s, 1650, 0, 1, view, ev, 2) == 1);
+    CHECK(ev[0].kind == PE_RE_BATTLE_EV_JOIN && ev[0].slot == 4);
+    free(s.logic);
 }
 
 static void test_join_and_target(void) {
@@ -307,6 +334,7 @@ int main(void) {
     test_round_trip();
     test_re2_rules();
     test_begin();
+    test_pack_distance();
     test_join_and_target();
     test_pursuit_and_grace();
     test_boss_rules();
