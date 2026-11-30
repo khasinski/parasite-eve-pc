@@ -250,4 +250,35 @@ The Chrysler minimap branch identifies a storeroom as layout room type 5. Its re
 | Can we mark real rewards and skip Treasureboxes? | Selective marking inside an ambiguous group would let players identify safe chests. Keep every chest in that group dark, including real rewards. Treasurebox battles stay outside the feature. |
 | What would establish an exception? | Capture a genuinely concealed inspect spot from a playable approach. Resolve it against the actual floor, layout, loaded room and camera. Verify native availability before and after interaction, and check that a shine reveals nothing about nearby encounter chests. |
 
-Coverage is based on the minimap code and walkthrough evidence. An in-game capture across representative floors could establish a specific exception. [EX floor structure](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/ex-game) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [Treasurebox examples](https://shrines.rpgclassics.com/psx/pe/chrysler.shtml)
+Coverage is based on the minimap code and walkthrough evidence. An in-game capture across representative floors could establish a specific exception. [EX floor structure](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/ex-game) · [Treasurebox examples](https://shrines.rpgclassics.com/psx/pe/chrysler.shtml)
+
+## Rollout status and audit findings
+
+All 450 USA maps in `PE.IMG` (Disc 1 & Disc 2) were statically scanned for `Script_GiveItem` (opcode 167), `Script_RunInvCommand` (opcode 233), `PointInPoly` (opcodes 21/119) hotspots, chest actors (`SetEntityVec3` + `EquipSwap`), `g_ScriptVariableBank` collection/prerequisite masks, and native field glints (`DispatchScriptCmd` 2400/2402). The original 55 guide leads were split by individual fixture and reconciled against room scripts, yielding **71 tracked leads** (including 4 unlisted concealed hotspots discovered in `M120` and `M152` plus a concealed Day 6 Cruiser chest in `M283`).
+
+### Current totals (`harness/hidden_pickup_coverage.json`)
+
+- **Implemented & replay-verified (`33 / 33 passed`)**: `H01`, `H02a`, `H02c`, `H02d`, `H02e`, `H06`, `H08a`, `H08b`, `H08c`, `H08d`, `H09`, `H10a`, `H10b`, `H15a`, `H15b`, `H17`, `H18`, `H19`, `H21`, `H22`, `H24`, `H25`, `H26`, `H27`, `H28`, `H29`, `H31`, `H35`, `H36`, `H39a`, `H45`, `H47a`, `H47b` (+ `M029 -> M030` Secret Entrance Shine).
+- **Excluded (`26`)**: `H03`, `H04`, `H05`, `H07`, `H13`, `H14`, `H16`, `H20`, `H23`, `H30`, `H32`, `H33`, `H34`, `H37`, `H38`, `H39b`, `H42`, `H43`, `H46`, `H48`, `H49`, `H50`, `H51`, `H52`, `H53`, `H55`.
+- **Pending with recorded blockers (`12`)**:
+
+| ID | Room / Day | Item | Native flag(s) | Exact replay blocker |
+| --- | --- | --- | --- | --- |
+| `H02b` | `M018` (Day 1) | Rehearse Key | `var[24] & 0x80000` | Requires backstage entry state (`node[18]==1`) not set by direct warp from base save. |
+| `H11a` | `M064` (Day 2) | Zoo Key | `var[54] & 0x2` | Requires Day 2 Zoo arrival state and drawer-open animation sequence. |
+| `H11b` | `M064` (Day 2) | Sp Vest 1 | `var[54] & 0x4` | Requires Day 2 Zoo arrival state and cabinet-open animation sequence. |
+| `H12` | `M064` (Day 2) | M203 | `var[54] & 0x10` (req `var[54] & 0x8`) | Requires Day 2 Zoo arrival state and post-stretcher move sequence. |
+| `H40` | `M170` (Day 5) | Offense/Defense +1 | `var[88] & 0x10000` | Rubble chest at `(637, 364)` needs exact chest-facing approach fixture. |
+| `H41` | `M167` (Day 5) | M870 | `var[88] & 0x1000` | Weapon-equip prompt after pickup leaves `save-block` outside free field. |
+| `H44` | `M260` (Day 5) | Tool | `var[85] & 0x200000` | Gate-occluded chest at `(-888, 1188)` needs exact gate-side facing approach after `var[47] & 1`. |
+| `H54` | `M283` (Day 6) | Offense +2/+3 | `var[85] & 0x1000000` | Engine-room cabinet-occluded chest at `(618, -4759)` needs Day 6 Cruiser fixture with exact chest-facing approach. |
+| `H56a` | `M120` (Day 3) | Full Cure | `var[44] & 0x10000000` | Unlisted NYPD Morgue wall locker requires Day 3 morgue inspection prerequisite state. |
+| `H56b` | `M120` (Day 3) | Medicine 3 | `var[44] & 0x08000000` | Unlisted NYPD Morgue wall locker requires Day 3 morgue inspection prerequisite state. |
+| `H57a` | `M152` (Day 4) | Medicine 3 | `var[67] & 0x800` | Unlisted Hospital Sperm Bank lab hotspot requires Day 4 lab room-entry state. |
+| `H57b` | `M152` (Day 4) | Tool | `var[67] & 0x400` | Unlisted Hospital Sperm Bank lab hotspot requires Day 4 lab room-entry state. |
+
+### Verification gates passed
+- `cmake --build build-mods --target parasite-eve-pc`
+- `python harness/audit_hidden_inventory.py --jobs 6 ...` (`33/33 replay_passed`, `0 replay_failed`)
+- Edge-case verification: full bag (`fill-bag`), chest cancel, room revisit, 4:3, widescreen, independent toggles, and Day 1 `M029` sewer approach
+- `node tests/pe_compatibility_export_test.cjs` (`PASS`)
