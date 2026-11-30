@@ -584,8 +584,10 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->actor_stopped[t->work] = 0;
             pe_re_flag_set(vm->flags, 5, ins[3], 0);
             if (t->work && r->scene[t->work - 2].direct) r->scene[t->work - 2] = (PeReSceneMotion){0};
-            if (t->work && dest->retail)            /* Spl_sce04-09 play the actor's own walk (move 0) */
+            if (t->work && dest->retail) {          /* Spl_sce04-09 play the actor's own walk (move 0) */
                 r->scene[t->work - 2] = routine_clip(0);
+                *member(vm, t, PE_RE_MEMBER_SCE_FLAGS) &= ~0x80;
+            }
             if (t->work == 0) r->pl_motion[0] = (PeReSceneMotion){0};
         } else if (t->work > 0) {
             /* Keep legacy placement for destination modes without a movement routine. */
@@ -940,7 +942,8 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .room_clip = motion->direct && (motion->bank == PE_RE_CLIP_LEGACY ? (work[PE_RE_MEMBER_SCE_FLAGS] & 8) != 0 :
                                             motion->bank == PE_RE_CLIP_ROOM),
             .loop = motion->direct && motion->loop,
-            .reverse = motion->direct && (work[PE_RE_MEMBER_SCE_FLAGS] & 0x80),
+            .reverse = motion->direct && (motion->routine ? (run->enemy_dest[slot].moving && run->enemy_dest[slot].mode == 7)
+                                                          : (work[PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0),
             .x = work[PE_RE_MEMBER_POS_X], .y = work[PE_RE_MEMBER_POS_Y], .z = work[PE_RE_MEMBER_POS_Z],
             .dir = work[PE_RE_MEMBER_CDIR_Y], .field_pose = field_pose
         };
@@ -1057,8 +1060,9 @@ static void zombie_scene(PeReScdRun *run, int slot) {
         *motion = (PeReSceneMotion){0};
         return;
     }
+    /* Flattened EM10/EM1F EMD move indices: 0=walk, 4=reaching walk, 20=standing bite, 26=kneeling feed. */
     const unsigned clip = command == 0 ? 0 : command == 1 ? (uint8_t)work[PE_RE_MEMBER_SCE_FREE0] :
-                          command == 2 ? 10 : has_target && mode == PE_RE_ZOMBIE_SCRIPT ? 21 : 18;
+                          command == 2 ? 4 : has_target && mode == PE_RE_ZOMBIE_SCRIPT ? 20 : 26;
     if (!motion->active || motion->move != clip)
         *motion = (PeReSceneMotion){.active = 1, .move = clip};
     else motion->elapsed++;
@@ -1087,7 +1091,7 @@ static int zombie_rise(PeReScdRun *run, int slot) {
     PeReSceneMotion *motion = &run->scene[slot];
     const unsigned type = work[PE_RE_MEMBER_TYPE] & 0x3f;
     if ((type != 2 && type != 4) || (work[PE_RE_MEMBER_TYPE] & 0x4000) || run->em_dead[slot]) return 0;
-    const unsigned clip = type == 2 ? 9 : 8;
+    const unsigned clip = type == 2 ? 16 : 17;
     if (!motion->active || motion->move != clip) {
         *motion = (PeReSceneMotion){.active = 1, .move = clip};
     } else if (++motion->elapsed >= 24) {

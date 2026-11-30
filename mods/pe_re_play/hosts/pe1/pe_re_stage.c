@@ -204,7 +204,7 @@ static struct {
     int floor;
 } s_climb;
 
-static int s_scene_locked, s_scene_pose;
+static int s_scene_locked, s_scene_pose, s_scene_reverse;
 static unsigned s_scene_frame;
 
 static struct {
@@ -313,7 +313,7 @@ static int on_move(void *ctx, void *user) {
     if (s_movie.asset && !s_show) return 1;
     if (!s_show || !s_walk.active) return 0;
     const int free_field = pe_free_field();
-    if (!free_field || pe_re_box_busy() || s_hold || s_scene_locked || s_climb.row.b) {
+    if (!free_field || s_backdrop.armed || pe_re_box_busy() || s_hold || s_scene_locked || s_climb.row.b) {
         walk_input(0, 0, 0);
         return free_field;
     }
@@ -531,7 +531,8 @@ static int on_player_scene_render(void *ctx, void *user) {
                                                    : g_GameState.bank_rows[0][s_scene_pose];
     RenderObjectEntity *object = &aya->render_object;
     if (!row || !row->frame_count || !object->header || row->last_bone_index >= object->header->part_count) return 0;
-    const unsigned frame = s_climb.row.b ? s_climb.frame / 2 : s_scene_frame % row->frame_count;
+    unsigned frame = s_climb.row.b ? s_climb.frame / 2 : (s_scene_frame / 2) % row->frame_count;
+    if (!s_climb.row.b && s_scene_reverse) frame = row->frame_count - 1 - frame;
     uint32_t *view = (uint32_t *)draw->view;
     Render_InitRoomPrimState(object);
     Anim_BuildRotationMatrices(object, row, frame);
@@ -710,7 +711,8 @@ static void backdrop_on(const FieldActor *aya) {
     s_backdrop.anchor[0] = aya->pos_x / 65536.0;
     s_backdrop.anchor[1] = aya->pos_y / 65536.0;
     s_backdrop.anchor[2] = aya->pos_z / 65536.0;
-    s_backdrop.still = 0;
+    /* An off-map battle started in place (pe_anchor_battle) already placed Aya at her anchor. */
+    s_backdrop.still = (aya->flags & 0x80) ? BACKDROP_SETTLE : 0;
     s_backdrop.saved_view = *(GteMatrix *)c->matrixWords;
     s_backdrop.saved_distance = *c->projectionDistance;
     s_backdrop.saved_light = c->lightTint, s_backdrop.saved_tint_level = c->meshTintLevel;
@@ -785,13 +787,23 @@ static int on_camera(void *ctx, void *user) {
         if (s_backdrop.on) {
             shadows_off();                             /* joiners too, as they come */
             battle_angles();
-            /* PE walks her to her battle place first: follow her until she has stood still a moment */
+            /* PE walks her to her battle place first (in a warped PE fight): follow her until she
+             * stands still, but never drag the anchor once the player is moving her with the pad. */
             if (s_backdrop.still < BACKDROP_SETTLE) {
-                const double x = aya->pos_x / 65536.0, y = aya->pos_y / 65536.0, z = aya->pos_z / 65536.0;
-                const int moved = x != s_backdrop.anchor[0] || y != s_backdrop.anchor[1] || z != s_backdrop.anchor[2];
-                s_backdrop.anchor[0] = x, s_backdrop.anchor[1] = y, s_backdrop.anchor[2] = z;
-                s_backdrop.still = moved ? 0 : s_backdrop.still + 1;
-            } else if (s_walk.collision.count) {
+                const int pad_move = !(g_FieldMoveLock & 1) &&
+                    ((g_FieldPadBits & (FIELD_PAD_UP | FIELD_PAD_DOWN | FIELD_PAD_LEFT | FIELD_PAD_RIGHT)) ||
+                     ((g_PadPackets[0].header & 0xF000) == 0x7000 &&
+                      (abs((int)g_PadPackets[0].leftX - 128) > 16 || abs((int)g_PadPackets[0].leftY - 128) > 16)));
+                if (pad_move) {
+                    s_backdrop.still = BACKDROP_SETTLE;
+                } else {
+                    const double x = aya->pos_x / 65536.0, y = aya->pos_y / 65536.0, z = aya->pos_z / 65536.0;
+                    const int moved = x != s_backdrop.anchor[0] || y != s_backdrop.anchor[1] || z != s_backdrop.anchor[2];
+                    s_backdrop.anchor[0] = x, s_backdrop.anchor[1] = y, s_backdrop.anchor[2] = z;
+                    s_backdrop.still = moved ? 0 : s_backdrop.still + 1;
+                }
+            }
+            if (s_backdrop.still >= BACKDROP_SETTLE && s_walk.collision.count) {
                 battle_walk((FieldActor *)aya);
                 battle_follow();
             }
@@ -1700,10 +1712,10 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
             else if (p->kind == 0x24 || pe_re2_ivy(p->kind)) index = moving ? 1 : 0;
             else if (p->kind == 0x25 && !(type & 0xf)) index = moving ? 2 : 0;
             else if (zombie) {
-                if (mode == PE_RE_ZOMBIE_CRAWL) index = moving ? 4 : 0x17;
-                else if (type == 2 || type == 5) index = 0x16;
-                else if (type == 4 || type == 7) index = 0x17;
-                else if (type == 8) index = 0x12;
+                if (mode == PE_RE_ZOMBIE_CRAWL) index = moving ? 13 : 14;
+                else if (type == 2 || type == 5) index = 0x1f;
+                else if (type == 4 || type == 7) index = 0x1e;
+                else if (type == 8) index = 0x1a;
             }
             if (index < moves->moves && moves->move[index].frames) {
                 const PeImpMove *move = &moves->move[index];
@@ -2420,9 +2432,11 @@ void pe_re_stage_set_mask_groups(const uint8_t groups[16]) {
 void pe_re_stage_scene_controls(int locked, int move_mode) {
     /* The PE field banks already have Aya's standing, walking and running poses. */
     const int pose = !move_mode ? 21 : move_mode == 5 ? 23 : 22;
-    s_scene_frame = locked && s_scene_locked && pose == s_scene_pose ? s_scene_frame + 1 : 0;
+    const int reverse = move_mode == 7;
+    s_scene_frame = locked && s_scene_locked && pose == s_scene_pose && reverse == s_scene_reverse ? s_scene_frame + 1 : 0;
     s_scene_locked = locked;
     s_scene_pose = pose;
+    s_scene_reverse = reverse;
     if (locked && s_movie.asset && !s_show) g_FieldPadPressed = 0;
     else if (locked) g_FieldPadPressed &= ~0x80u;  /* the native Aya inventory shortcut */
 }
