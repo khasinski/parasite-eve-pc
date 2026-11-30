@@ -432,7 +432,11 @@ void pe_mut_casts_on_enemy_damage(PeMutBattleState *battle, int slot_idx,
     }
 }
 
-/* ---------------- 3D Projected Floor Telegraph & Tether HUD ---------------- */
+/* ---------------- 3D Projected PS1 Additive Bio-Energy VFX ---------------- */
+
+#define PE_VFX_PI 3.14159265358979323846
+#define PE_VFX_RING_SEGS 12
+#define PE_VFX_MAX_QUADS 40
 
 static short clamp_coord(double v, short lo, short hi)
 {
@@ -441,79 +445,221 @@ static short clamp_coord(double v, short lo, short hi)
     return (short)(v + (v >= 0.0 ? 0.5 : -0.5));
 }
 
-static int project_floor_lane(RenderNativeTag *ot, RenderGouraudQuad *quad,
-                              int ox, int oy, int oz, double dx, double dz,
-                              double start_u, double end_u, double half_w_u,
-                              unsigned char r0, unsigned char g0, unsigned char b0,
-                              unsigned char r1, unsigned char g1, unsigned char b1)
+static unsigned char clamp_u8(int v)
 {
-    const double px = -dz;
-    const double pz = dx;
-    const int x_nl = ox + (int)((dx * start_u + px * half_w_u) * 65536.0);
-    const int z_nl = oz + (int)((dz * start_u + pz * half_w_u) * 65536.0);
-    const int x_nr = ox + (int)((dx * start_u - px * half_w_u) * 65536.0);
-    const int z_nr = oz + (int)((dz * start_u - pz * half_w_u) * 65536.0);
-    const int x_fl = ox + (int)((dx * end_u + px * half_w_u) * 65536.0);
-    const int z_fl = oz + (int)((dz * end_u + pz * half_w_u) * 65536.0);
-    const int x_fr = ox + (int)((dx * end_u - px * half_w_u) * 65536.0);
-    const int z_fr = oz + (int)((dz * end_u - pz * half_w_u) * 65536.0);
+    if (v < 0) return 0;
+    if (v > 255) return 255;
+    return (unsigned char)v;
+}
 
-    double sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3;
-    if (!pe_mut_project_world_point(x_nl, oy, z_nl, &sx0, &sy0) ||
-        !pe_mut_project_world_point(x_nr, oy, z_nr, &sx1, &sy1) ||
-        !pe_mut_project_world_point(x_fl, oy, z_fl, &sx2, &sy2) ||
-        !pe_mut_project_world_point(x_fr, oy, z_fr, &sx3, &sy3))
-        return 0;
-
+/* Emit one semi-transparent Gouraud quad with per-vertex RGB (under PS1 abr=1
+ * additive blending, RGB(0,0,0) is completely transparent for smooth feathered glow). */
+static void emit_g4_screen(RenderNativeTag *ot, RenderGouraudQuad *quad,
+                           double sx0, double sy0, u8 r0, u8 g0, u8 b0,
+                           double sx1, double sy1, u8 r1, u8 g1, u8 b1,
+                           double sx2, double sy2, u8 r2, u8 g2, u8 b2,
+                           double sx3, double sy3, u8 r3, u8 g3, u8 b3)
+{
     SetPolyG4(quad);
-    quad->code |= 2; /* PS1 semi-transparent blend */
+    quad->code |= 2; /* PS1 semi-transparent flag */
     quad->r0 = r0; quad->g0 = g0; quad->b0 = b0;
-    quad->r1 = r0; quad->g1 = g0; quad->b1 = b0;
-    quad->r2 = r1; quad->g2 = g1; quad->b2 = b1;
-    quad->r3 = r1; quad->g3 = g1; quad->b3 = b1;
+    quad->r1 = r1; quad->g1 = g1; quad->b1 = b1;
+    quad->r2 = r2; quad->g2 = g2; quad->b2 = b2;
+    quad->r3 = r3; quad->g3 = g3; quad->b3 = b3;
     quad->x0 = clamp_coord(sx0, -64, 384); quad->y0 = clamp_coord(sy0, -32, 272);
     quad->x1 = clamp_coord(sx1, -64, 384); quad->y1 = clamp_coord(sy1, -32, 272);
     quad->x2 = clamp_coord(sx2, -64, 384); quad->y2 = clamp_coord(sy2, -32, 272);
     quad->x3 = clamp_coord(sx3, -64, 384); quad->y3 = clamp_coord(sy3, -32, 272);
     AddPrim(ot, quad);
+}
+
+static int emit_world_strip(RenderNativeTag *ot, RenderGouraudQuad *quad,
+                            int ox, int oy, int oz, double dx, double dz,
+                            double start_u, double end_u,
+                            double near_l, double near_r, double far_l, double far_r,
+                            u8 rl0, u8 gl0, u8 bl0, u8 rr0, u8 gr0, u8 br0,
+                            u8 rl1, u8 gl1, u8 bl1, u8 rr1, u8 gr1, u8 br1)
+{
+    const double px = -dz;
+    const double pz = dx;
+    const int x0 = ox + (int)((dx * start_u + px * near_l) * 65536.0);
+    const int z0 = oz + (int)((dz * start_u + pz * near_l) * 65536.0);
+    const int x1 = ox + (int)((dx * start_u + px * near_r) * 65536.0);
+    const int z1 = oz + (int)((dz * start_u + pz * near_r) * 65536.0);
+    const int x2 = ox + (int)((dx * end_u   + px * far_l)  * 65536.0);
+    const int z2 = oz + (int)((dz * end_u   + pz * far_l)  * 65536.0);
+    const int x3 = ox + (int)((dx * end_u   + px * far_r)  * 65536.0);
+    const int z3 = oz + (int)((dz * end_u   + pz * far_r)  * 65536.0);
+
+    double sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3;
+    if (!pe_mut_project_world_point(x0, oy, z0, &sx0, &sy0) ||
+        !pe_mut_project_world_point(x1, oy, z1, &sx1, &sy1) ||
+        !pe_mut_project_world_point(x2, oy, z2, &sx2, &sy2) ||
+        !pe_mut_project_world_point(x3, oy, z3, &sx3, &sy3))
+        return 0;
+
+    emit_g4_screen(ot, quad,
+                   sx0, sy0, rl0, gl0, bl0,
+                   sx1, sy1, rr0, gr0, br0,
+                   sx2, sy2, rl1, gl1, bl1,
+                   sx3, sy3, rr1, gr1, br1);
     return 1;
 }
 
-static void draw_guard_tether(RenderNativeTag *ot, RenderColorTilePacket dots[8],
-                              int x0, int y0, int x1, int y1, int is_active)
+/* 3D projected feathered additive floor ring (inner bright rim -> outer 0,0,0 glow). */
+static int draw_floor_ring(RenderNativeTag *ot, RenderGouraudQuad *pool, int *pool_idx,
+                           int cx, int cy, int cz, double r_inner, double r_outer,
+                           u8 ri, u8 gi, u8 bi, u8 ro, u8 go, u8 bo)
 {
-    for (int k = 0; k < 8; ++k) {
-        const int px = x0 + ((x1 - x0) * (k + 1)) / 9;
-        const int py = y0 + ((y1 - y0) * (k + 1)) / 9;
-        if (px < 4 || px > 316 || py < 4 || py > 236)
+    int drew = 0;
+    const double spin = (double)(g_BattleFrameCounter & 255) * (PE_VFX_PI / 128.0);
+    for (int s = 0; s < PE_VFX_RING_SEGS && *pool_idx < PE_VFX_MAX_QUADS; ++s) {
+        const double a0 = spin + (2.0 * PE_VFX_PI * (double)s) / (double)PE_VFX_RING_SEGS;
+        const double a1 = spin + (2.0 * PE_VFX_PI * (double)(s + 1)) / (double)PE_VFX_RING_SEGS;
+        const double c0 = cos(a0), s0 = sin(a0);
+        const double c1 = cos(a1), s1 = sin(a1);
+
+        double ix0, iy0, ox0, oy0, ix1, iy1, ox1, oy1;
+        if (!pe_mut_project_world_point(cx + (int)(c0 * r_inner * 65536.0), cy,
+                                        cz + (int)(s0 * r_inner * 65536.0), &ix0, &iy0) ||
+            !pe_mut_project_world_point(cx + (int)(c0 * r_outer * 65536.0), cy,
+                                        cz + (int)(s0 * r_outer * 65536.0), &ox0, &oy0) ||
+            !pe_mut_project_world_point(cx + (int)(c1 * r_inner * 65536.0), cy,
+                                        cz + (int)(s1 * r_inner * 65536.0), &ix1, &iy1) ||
+            !pe_mut_project_world_point(cx + (int)(c1 * r_outer * 65536.0), cy,
+                                        cz + (int)(s1 * r_outer * 65536.0), &ox1, &oy1))
             continue;
-        RenderColorTilePacket *dot = &dots[k];
-        const int pulse = ((g_BattleFrameCounter + k * 2) / 3) & 1;
-        SetTile(dot);
-        if (is_active) {
-            dot->r0 = pulse ? 120 : 60;
-            dot->g0 = pulse ? 245 : 195;
-            dot->b0 = 255;
-            dot->w = 3;
-            dot->h = 3;
-        } else {
-            dot->r0 = pulse ? 220 : 120;
-            dot->g0 = pulse ? 235 : 185;
-            dot->b0 = 255;
-            dot->w = 2;
-            dot->h = 2;
-        }
-        dot->x0 = (short)(px - 1);
-        dot->y0 = (short)(py - 1);
-        AddPrim(ot, dot);
+
+        emit_g4_screen(ot, &pool[(*pool_idx)++],
+                       ix0, iy0, ri, gi, bi,
+                       ox0, oy0, ro, go, bo,
+                       ix1, iy1, ri, gi, bi,
+                       ox1, oy1, ro, go, bo);
+        drew = 1;
     }
+    return drew;
+}
+
+/* Feathered 4-strip additive PS1 plasma lane (soft outer aura + glowing spearhead core). */
+static int draw_feathered_lane(RenderNativeTag *ot, RenderGouraudQuad *pool, int *pool_idx,
+                               int ox, int oy, int oz, double dx, double dz,
+                               double length_u, double half_w_u, double progress, int is_active)
+{
+    int drew = 0;
+    const double pulse = 0.84 + 0.16 * sin((double)g_BattleFrameCounter * 0.35);
+    const double core_w = half_w_u * (is_active ? 0.42 : 0.28);
+    const double tip_w = half_w_u * 0.72;
+    const double tip_core = core_w * 0.45;
+
+    const u8 mr0 = clamp_u8((int)((is_active ? 225 : 135) * pulse));
+    const u8 mg0 = clamp_u8((int)((is_active ? 120 : 42)  * pulse));
+    const u8 mb0 = clamp_u8((int)((is_active ? 55  : 18)  * pulse));
+    const u8 mr1 = clamp_u8((int)((is_active ? 160 : 80)  * pulse));
+    const u8 mg1 = clamp_u8((int)((is_active ? 65  : 20)  * pulse));
+    const u8 mb1 = clamp_u8((int)((is_active ? 28  : 10)  * pulse));
+
+    /* Left feathered glow wing: outer 0,0,0 -> inner warm crimson-amber */
+    if (*pool_idx < PE_VFX_MAX_QUADS) {
+        drew |= emit_world_strip(ot, &pool[(*pool_idx)++], ox, oy, oz, dx, dz,
+                                 0.0, length_u, -half_w_u, -core_w, -tip_w, -tip_core,
+                                 0, 0, 0, mr0, mg0, mb0,
+                                 0, 0, 0, mr1, mg1, mb1);
+    }
+    /* Right feathered glow wing: inner warm crimson-amber -> outer 0,0,0 */
+    if (*pool_idx < PE_VFX_MAX_QUADS) {
+        drew |= emit_world_strip(ot, &pool[(*pool_idx)++], ox, oy, oz, dx, dz,
+                                 0.0, length_u, core_w, half_w_u, tip_core, tip_w,
+                                 mr0, mg0, mb0, 0, 0, 0,
+                                 mr1, mg1, mb1, 0, 0, 0);
+    }
+    /* Center base aura connecting the two wings seamlessly */
+    if (*pool_idx < PE_VFX_MAX_QUADS) {
+        drew |= emit_world_strip(ot, &pool[(*pool_idx)++], ox, oy, oz, dx, dz,
+                                 0.0, length_u, -core_w, core_w, -tip_core, tip_core,
+                                 mr0, mg0, mb0, mr0, mg0, mb0,
+                                 mr1, mg1, mb1, mr1, mg1, mb1);
+    }
+    /* Sweeping incandescent inner core (tapered energy spearhead) */
+    if (progress > 0.04 && *pool_idx + 2 <= PE_VFX_MAX_QUADS) {
+        const double sweep_len = length_u * progress;
+        const double cw = core_w * (is_active ? 1.15 : 0.85);
+        const u8 cr0 = clamp_u8((int)((is_active ? 255 : 230) * pulse));
+        const u8 cg0 = clamp_u8((int)((is_active ? 240 : 175) * pulse));
+        const u8 cb0 = clamp_u8((int)((is_active ? 190 : 85)  * pulse));
+        const u8 cr1 = clamp_u8((int)((is_active ? 245 : 195) * pulse));
+        const u8 cg1 = clamp_u8((int)((is_active ? 165 : 85)  * pulse));
+        const u8 cb1 = clamp_u8((int)((is_active ? 80  : 24)  * pulse));
+
+        drew |= emit_world_strip(ot, &pool[(*pool_idx)++], ox, oy, oz, dx, dz,
+                                 0.0, sweep_len, -cw, 0.0, -cw * 0.25, 0.0,
+                                 0, 0, 0, cr0, cg0, cb0,
+                                 0, 0, 0, cr1, cg1, cb1);
+        drew |= emit_world_strip(ot, &pool[(*pool_idx)++], ox, oy, oz, dx, dz,
+                                 0.0, sweep_len, 0.0, cw, 0.0, cw * 0.25,
+                                 cr0, cg0, cb0, 0, 0, 0,
+                                 cr1, cg1, cb1, 0, 0, 0);
+    }
+    return drew;
+}
+
+/* Continuous feathered additive cyan bio-tether + traveling energy pulse sparks. */
+static int draw_energy_tether(RenderNativeTag *ot, RenderGouraudQuad *pool, int *pool_idx,
+                              double x0, double y0, double x1, double y1, int is_active)
+{
+    const double vx = x1 - x0;
+    const double vy = y1 - y0;
+    const double len = sqrt(vx * vx + vy * vy);
+    if (len < 4.0)
+        return 0;
+
+    const double nx = -vy / len;
+    const double ny = vx / len;
+    const double pulse = 0.82 + 0.18 * sin((double)g_BattleFrameCounter * 0.30);
+    const double half_w = is_active ? 4.5 : 3.0;
+
+    const u8 cr = clamp_u8((int)((is_active ? 130 : 90)  * pulse));
+    const u8 cg = clamp_u8((int)((is_active ? 245 : 210) * pulse));
+    const u8 cb = clamp_u8((int)(255 * pulse));
+
+    int drew = 0;
+    /* Two feathered strips (0,0,0 -> bright cyan spine -> 0,0,0) */
+    if (*pool_idx + 2 <= PE_VFX_MAX_QUADS) {
+        emit_g4_screen(ot, &pool[(*pool_idx)++],
+                       x0 - nx * half_w, y0 - ny * half_w, 0, 0, 0,
+                       x0,               y0,               cr, cg, cb,
+                       x1 - nx * half_w, y1 - ny * half_w, 0, 0, 0,
+                       x1,               y1,               cr, cg, cb);
+        emit_g4_screen(ot, &pool[(*pool_idx)++],
+                       x0,               y0,               cr, cg, cb,
+                       x0 + nx * half_w, y0 + ny * half_w, 0, 0, 0,
+                       x1,               y1,               cr, cg, cb,
+                       x1 + nx * half_w, y1 + ny * half_w, 0, 0, 0);
+        drew = 1;
+    }
+
+    /* Three traveling bio-energy pulse diamonds gliding from caster -> ally */
+    const double ux = vx / len;
+    const double uy = vy / len;
+    for (int k = 0; k < 3 && *pool_idx < PE_VFX_MAX_QUADS; ++k) {
+        const double t = fmod(((double)(g_BattleFrameCounter * 2) / 60.0) + (double)k / 3.0, 1.0);
+        const double px = x0 + vx * t;
+        const double py = y0 + vy * t;
+        const double sl = is_active ? 6.0 : 4.5;
+        const double sw = is_active ? 3.5 : 2.5;
+        emit_g4_screen(ot, &pool[(*pool_idx)++],
+                       px - ux * sl, py - uy * sl, 0, 0, 0,
+                       px - nx * sw, py - ny * sw, 170, 250, 255,
+                       px + nx * sw, py + ny * sw, 170, 250, 255,
+                       px + ux * sl, py + uy * sl, 0, 0, 0);
+        drew = 1;
+    }
+    return drew;
 }
 
 void pe_mut_casts_draw_hud(const PeMutBattleState *battle, unsigned buffer)
 {
-    static RenderGouraudQuad lane_quads[2][4];
-    static RenderDrawModePacket lane_tpage[2];
-    static RenderColorTilePacket guard_dots[2][8];
+    static RenderGouraudQuad vfx_quads[2][PE_VFX_MAX_QUADS];
+    static RenderDrawModePacket vfx_tpage[2];
     static RenderColorTilePacket cast_bars[2][PE_MUT_MAX_SLOTS][2];
     static RenderColorTilePacket fracture_bars[2][PE_MUT_MAX_SLOTS];
 
@@ -521,9 +667,9 @@ void pe_mut_casts_draw_hud(const PeMutBattleState *battle, unsigned buffer)
         return;
 
     RenderNativeTag *ot_hud = D_800B0E38.ordering[buffer] + 4;
-    RenderNativeTag *ot_floor = D_800B0E38.ordering[buffer] + 6;
+    RenderNativeTag *ot_vfx = D_800B0E38.ordering[buffer] + 6;
     int quad_idx = 0;
-    int drew_lane = 0;
+    int drew_vfx = 0;
 
     for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i) {
         const PeMutSlotState *st = &battle->slots[i];
@@ -584,54 +730,59 @@ void pe_mut_casts_draw_hud(const PeMutBattleState *battle, unsigned buffer)
             AddPrim(ot_hud, &cb[1]);
         }
 
-        /* Draw Resonant Guard tether between caster and guarded ally. */
+        /* Resonant Guard: feathered additive cyan beam + protective 3D ward ring on ally. */
         if (st->cast.kind == PE_MUT_CAST_RESONANT_GUARD && slot_is_alive(st->cast.ally_slot)) {
             const FieldActor *ally = pe_mut_find_actor_for_slot(st->cast.ally_slot);
             if (ally && (ax || ay)) {
                 const BattleEntity *am = (const BattleEntity *)ally;
                 const int tx = am->renderObject.projected_target_x;
                 const int ty = am->renderObject.projected_target_y;
-                if (tx || ty)
-                    draw_guard_tether(ot_hud, guard_dots[buffer], ax, ay - 10, tx, ty - 10, is_active);
+                if (tx || ty) {
+                    drew_vfx |= draw_energy_tether(ot_vfx, vfx_quads[buffer], &quad_idx,
+                                                   (double)ax, (double)(ay - 10),
+                                                   (double)tx, (double)(ty - 10), is_active);
+                }
+                const double ring_pulse = 0.85 + 0.15 * sin((double)g_BattleFrameCounter * 0.25);
+                const u8 rr = clamp_u8((int)((is_active ? 90  : 55)  * ring_pulse));
+                const u8 rg = clamp_u8((int)((is_active ? 225 : 155) * ring_pulse));
+                const u8 rb = clamp_u8((int)((is_active ? 255 : 210) * ring_pulse));
+                drew_vfx |= draw_floor_ring(ot_vfx, vfx_quads[buffer], &quad_idx,
+                                            ally->pos_x, ally->pos_y, ally->pos_z,
+                                            is_active ? 115.0 : 95.0,
+                                            is_active ? 215.0 : 170.0,
+                                            rr, rg, rb, 0, 0, 0);
             }
             continue;
         }
 
-        /* Draw 3D projected floor lanes for Mitochondrial Lance / Forked Lance. */
+        /* Mitochondrial Lance / Forked Lance: caster charge ring + feathered plasma lanes. */
         const double progress = is_active ? 1.0 :
             (st->cast.max_timer > 0 ? 1.0 - (double)st->cast.timer / (double)st->cast.max_timer : 0.0);
 
+        drew_vfx |= draw_floor_ring(ot_vfx, vfx_quads[buffer], &quad_idx,
+                                    st->cast.origin_x, st->cast.origin_y, st->cast.origin_z,
+                                    65.0, 140.0 + progress * 45.0,
+                                    is_active ? 255 : 210, is_active ? 200 : 110, is_active ? 110 : 35,
+                                    0, 0, 0);
+
         const int branches = (st->cast.kind == PE_MUT_CAST_FORKED_LANCE) ? 2 : 1;
-        for (int b = 0; b < branches && quad_idx + 2 <= 4; ++b) {
+        for (int b = 0; b < branches; ++b) {
             double bdx = st->cast.dir_x;
             double bdz = st->cast.dir_z;
             if (branches == 2) {
                 const double s = (b == 0) ? PE_FORK_SIN : -PE_FORK_SIN;
                 rotate_dir(st->cast.dir_x, st->cast.dir_z, PE_FORK_COS, s, &bdx, &bdz);
             }
-            /* Outer warning lane footprint (additive bio-energy glow) */
-            if (project_floor_lane(ot_floor, &lane_quads[buffer][quad_idx++],
-                                   st->cast.origin_x, st->cast.origin_y, st->cast.origin_z,
-                                   bdx, bdz, 0.0, st->cast.length_u, st->cast.half_width_u,
-                                   is_active ? 220 : 120, is_active ? 140 : 32, is_active ? 70 : 18,
-                                   is_active ? 190 : 85,  is_active ? 80 : 16,  is_active ? 40 : 14))
-                drew_lane = 1;
-            /* Inner sweeping charge fill */
-            if (progress > 0.05) {
-                if (project_floor_lane(ot_floor, &lane_quads[buffer][quad_idx++],
-                                       st->cast.origin_x, st->cast.origin_y, st->cast.origin_z,
-                                       bdx, bdz, 0.0, st->cast.length_u * progress,
-                                       st->cast.half_width_u * 0.55,
-                                       220, is_active ? 200 : 110, is_active ? 140 : 28,
-                                       200, is_active ? 160 : 65,  is_active ? 90 : 20))
-                    drew_lane = 1;
-            }
+            drew_vfx |= draw_feathered_lane(ot_vfx, vfx_quads[buffer], &quad_idx,
+                                            st->cast.origin_x, st->cast.origin_y, st->cast.origin_z,
+                                            bdx, bdz, st->cast.length_u, st->cast.half_width_u,
+                                            progress, is_active);
         }
     }
 
-    if (drew_lane) {
-        /* Set additive semi-transparency (abr=1) before the floor quads in reverse OT order. */
-        SetDrawTPage(&lane_tpage[buffer], 0, 1, GetTPage(0, 1, 0, 0));
-        AddPrim(ot_floor, &lane_tpage[buffer]);
+    if (drew_vfx) {
+        /* Set additive semi-transparency (abr=1) before all VFX quads in reverse OT order. */
+        SetDrawTPage(&vfx_tpage[buffer], 0, 1, GetTPage(0, 1, 0, 0));
+        AddPrim(ot_vfx, &vfx_tpage[buffer]);
     }
 }
