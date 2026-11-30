@@ -142,75 +142,91 @@ This is a guide-backed sweep of the original 1998 campaign and EX dungeon. A **m
 
 | ID | Day | Area | Inspect or search | Reported item | Classification |
 | --- | --- | --- | --- | --- | --- |
-| H01 | 1 | Carnegie Hall backstage storeroom | Inspect the closet again after the rat event | P220 | Marker candidate |
-| H02 | 1 | Carnegie Hall dressing rooms | Search drawers and lockers used by the backstage route | Backstage key and additional loot to reconcile by fixture | Audit lead |
-| H03 | 1 | Carnegie Hall sewers | Check the foot of the left stair in the room with two stairways | Weapon chest. Check the actual item table | Marker candidate |
-| H04 | 1 | Carnegie Hall sewers | Check the rear left after the girl's scene | Medicine 1 or Ammo +6 | Marker candidate |
-| H05 | 1 | Carnegie Hall sewers | Check the rear right after the girl's scene | Offense +1 or +2 | Marker candidate |
-| H06 | 1 | Carnegie Hall sewers | Check left of the door on the pursuit route | Ammo +6 reported. Reconcile with the earlier chests | Marker candidate |
-| H07 | 1 | Carnegie Hall sewers | Follow the east wall into the side room after the girl's scene | Three chests reported with ammo or Cure-P, a PE or range boost, and offense. A valve may reveal another chest | Route lead |
-| H08 | 2 | NYPD locker room | Inspect second locker from either end | Armor and Medicine 2 reported | Marker candidates |
-| H09 | 2 | Central Park entrance path | Check north of the bend beyond the parked-car save phone | Ammo +6 or Medicine 1 | Marker candidate |
-| H10 | 2 | Central Park gates | Inspect the closed gates on either side of the central entrance | Medicine 1 or Ammo +6 at each | Marker candidates |
-| H11 | 2 | Zoo office by the phone | Inspect the cabinet and the nearby drawer | Sp Vest 1 and Zoo Key | Marker candidates |
-| H12 | 2 | Zoo office by the phone | Move the stretcher from its upper side, then inspect the exposed cabinet | M203 | Marker candidate after the native move |
-| H13 | 2 | Zoo exhibit | Pass through the broken glass to reach the forest-side chests | Medicine 2, Cure-P and Defense boost reported | Route lead |
-| H14 | 2 | Zoo exterior | Check behind the pillar after coming back outside | Ammo +15 | Marker candidate |
-| H15 | 2 | Central Park amphitheater route | Search both sides of the pavilion or covered stairs | Left Ammo +15 or Tool, right Revive | Marker candidates |
-| H16 | 2 | Zoo exterior | Follow the opening partly occluded by the roof | Side chests. Reconcile against the area walkthrough | Route lead |
+| H01 | 1 | Carnegie Hall backstage storeroom | Inspect the closet again after the rat event | P220 | Implemented (M016) |
+| H02a | 1 | Carnegie Hall dressing room M017 | Search unmarked locker | Ammo +6 | Implemented (M017) |
+| H02b | 1 | Carnegie Hall dressing room M018 | Search unmarked vanity drawer | Rehearse Key | Pending (replay blocker recorded in ledger) |
+| H02c | 1 | Carnegie Hall dressing room M018 | Search unmarked wardrobe closet | Ammo +6 | Implemented (M018) |
+| H02d | 1 | Carnegie Hall dressing room M021 | Search unmarked locker | Medicine 1 | Implemented (M021) |
+| H02e | 1 | Carnegie Hall dressing room M022 | Search unmarked wardrobe closet | Ammo +6 | Implemented (M022) |
+| H03 | 1 | Carnegie Hall sewers | Check the foot of the left stair in the room with two stairways | M1911A1 | Excluded (visible chest outline at stair foot) |
+| H04 | 1 | Carnegie Hall sewers | Check the rear left after the girl's scene | Medicine 1 or Ammo +6 | Excluded (visible chest in rear corner) |
+| H05 | 1 | Carnegie Hall sewers | Check the rear right after the girl's scene | Offense +1 or +2 | Excluded (visible chest in rear corner) |
+| H06 | 1 | Carnegie Hall sewers | Check behind the metal staircase on the pursuit route | Ammo +6 or Medicine 1 | Implemented (M031) |
+| H07 | 1 | Carnegie Hall sewers | Follow the east wall into the side room after the girl's scene | Four chests in M334 | Excluded (route lead; entrance covered by M029 Secret Entrance Shine) |
+| H08a | 2 | NYPD locker room | Inspect second locker from west | Medicine 2 or Cure-P | Implemented (M045) |
+| H08b | 2 | NYPD locker room | Inspect second locker from east | Cm Vest 1 | Implemented (M045) |
+| H08c | 3 | NYPD locker room | Inspect second locker from east on Day 3 revisit | Medicine 3 | Implemented (M102) |
+| H08d | 3 | NYPD locker room | Inspect second locker from west on Day 3 revisit | Medicine 2 or Cure-P | Implemented (M102) |
+| H09 | 2 | Central Park entrance path | Check behind tree trunk and lamppost north of bend | Ammo +6 or Medicine 1 | Implemented (M059) |
+| H10a | 2 | Central Park gates | Inspect the closed west gate arch | Medicine 1 or Ammo +6 | Implemented (M060) |
+| H10b | 2 | Central Park gates | Inspect the closed east gate arch | Medicine 1 or Ammo +6 | Implemented (M060) |
+| H11a | 2 | Zoo office by the phone | Inspect the unmarked desk drawer | Zoo Key | Pending (replay blocker recorded in ledger) |
+| H11b | 2 | Zoo office by the phone | Inspect the unmarked wall cabinet | Sp Vest 1 | Pending (replay blocker recorded in ledger) |
+| H12 | 2 | Zoo office by the phone | Inspect the exposed cabinet after moving the stretcher | M203 | Pending (replay blocker recorded in ledger) |
+| H13 | 2 | Zoo exhibit | Pass through the broken glass to reach the forest-side chests | Medicine 2, Cure-P and Defense boost | Excluded (route lead to visible chests) |
+| H14 | 2 | Zoo exterior | Check chest outside Zoo | Ammo +15 | Excluded (plainly visible chest beside bench/lamp) |
+| H15a | 2 | Central Park amphitheater route | Search left side behind stone pavilion wall | Ammo +15 or Tool | Implemented (M074) |
+| H15b | 2 | Central Park amphitheater route | Search right side behind stone pavilion wall | Revive | Implemented (M074) |
+| H16 | 2 | Zoo exterior | Follow the opening partly occluded by the roof | Side chests | Excluded (route lead to visible chests) |
 
-[Carnegie Hall location notes](https://parasiteeve.fandom.com/wiki/Carnegie_Hall) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [Early campaign walkthrough and pavilion](https://ps.vgf.com/faqs/eve/index.htm) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [Sewer and zoo inspection points](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/4076)
+[Carnegie Hall location notes](https://parasiteeve.fandom.com/wiki/Carnegie_Hall) · [Early campaign walkthrough and pavilion](https://ps.vgf.com/faqs/eve/index.htm) · [Sewer and zoo inspection points](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/4076)
 
 ### Day 3 and Day 4
 
 | ID | Day | Area | Inspect or search | Reported item | Classification |
 | --- | --- | --- | --- | --- | --- |
-| H17 | 3 | Soho street | Search the rubbish beside the garbage can west of Maeda's apartment | Trading Card | Marker candidate |
-| H18 | 3 | Gun store | Just south of the entrance | Bullet Capacity +1 or +2 | Marker candidate |
-| H19 | 3 | Gun store | Southwest of the middle display | Tool | Marker candidate |
-| H20 | 3 | Gun store | Northeast of Daniel | Range +1 or +2 | Chest to check on camera |
-| H21 | 3 | Gun store | Northwest of Daniel | M11 | Chest to check on camera |
-| H22 | 3 | Gun store | North of Maeda | Club 2 | Crate to check on camera |
-| H23 | 3 | Gun store | Northwest of Maeda | Ammo +15 | Chest to check on camera |
-| H24 | 3 | Gun store | Weapon rack | G19 | Marker candidate |
-| H25 | 3 | Gun store | Remaining pickup around the far displays | Cr Vest 1. Exact fixture needs a check | Audit lead |
-| H26 | 3 | Soho pharmacy | Stand behind the counter near the phone | Defense +1 or +2 | Marker candidate |
-| H27 | 3 | Soho pharmacy | Westernmost shelving | Medicine 3 | Marker candidate |
-| H28 | 3 | Soho pharmacy | Right side of Maeda's aisle | PE defense +1 or +2 | Marker candidate |
-| H29 | 3 | Soho pharmacy | Shelf by the Medicine 2 chest at the north end | Cure-M | Marker candidate |
-| H30 | 3 | Soho pharmacy | Northwest back room | Tool and Critical Evasion boost | Route lead |
-| H31 | 3 | NYPD locker room | Open the locked locker after receiving the Locker Key from the officer upstairs | Trading Card | Locked fixture audit |
-| H32 | 3 | NYPD press or meeting room | Revisit the press room after the precinct attack | Cm armor reported. Confirm exact variant | Marker candidate |
-| H33 | 3 | NYPD 3F Storage Room B | Check the northeast hidden doorway | N Jacket | Route lead |
-| H34 | 3 | NYPD weapons storage | Check the desk and southeast medicine chest after returning from the city map | Ammo and medicine, with refills reported | Refill control. Check visibility independently |
-| H35 | 4 | Hospital patient room after restoring power | Search behind the shifted shelf after rescuing the doctor and patient | Trading Card. Repeatability is reported and needs validation | Marker candidate |
-| H36 | 4 | Hospital patient room | Check the chest at the middle bed behind the curtain | PE defense +1 or +2 | Marker candidate |
-| H37 | 4 | Hospital basement | Open the desk drawer in the room off the hall with the girl | Key. Verify localized name in the interaction | Marker candidate |
-| H38 | 3ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ4 | NYPD interrogation room and hospital basement | Inspect the already-glinting precinct key and hospital fuses | Weapons Department key and Fuse 1ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ3 | Native visual controls |
+| H17 | 3 | Soho street | Search the rubbish beside the garbage can west of Maeda's apartment | Trading Card | Implemented (M093) |
+| H18 | 3 | Gun store | Just south of the entrance | Bullet Capacity +1 or +2 | Implemented (M095) |
+| H19 | 3 | Gun store | Southwest of the middle display | Tool | Implemented (M095) |
+| H20 | 3 | Gun store | Northeast of Daniel | Range +1 or +2 | Excluded (plainly visible chest; negative control) |
+| H21 | 3 | Gun store | Unmarked north wall shelf northwest of Daniel | M11 | Implemented (M095) |
+| H22 | 3 | Gun store | Unmarked north wall shelf north of Maeda | Club 2 | Implemented (M095) |
+| H23 | 3 | Gun store | Northwest of Maeda | Ammo +15 | Excluded (plainly visible crate/chest; negative control) |
+| H24 | 3 | Gun store | Unmarked west weapon rack | G19 | Implemented (M095) |
+| H25 | 3 | Gun store | Unmarked southwest display rack | Cr Vest 1 | Implemented (M095) |
+| H26 | 3 | Soho pharmacy | Stand behind the counter near the phone | Defense +1 or +2 | Implemented (M097) |
+| H27 | 3 | Soho pharmacy | Westernmost shelving | Medicine 3 | Implemented (M097) |
+| H28 | 3 | Soho pharmacy | Right side of Maeda's aisle | PE defense +1 or +2 | Implemented (M097) |
+| H29 | 3 | Soho pharmacy | Shelf by the Medicine 2 chest at the north end | Cure-M | Implemented (M097) |
+| H30 | 3 | Soho pharmacy | Northwest back room | Tool and Critical Evasion boost | Excluded (route lead through visible doorway) |
+| H31 | 3 | NYPD locker room | Open the locked locker after receiving the Locker Key | Trading Card | Implemented (M102, gated on Locker Key flag) |
+| H32 | 3 | NYPD press or meeting room | Revisit the press room after the precinct attack | Cm Vest 2 | Excluded (plainly visible chest beside podium) |
+| H33 | 3 | NYPD 3F Storage Room B | Check the northeast hidden doorway | N Jacket | Excluded (route lead to plainly visible chests) |
+| H34 | 3 | NYPD weapons storage | Check the desk and southeast medicine chest after returning from the city map | Ammo and medicine refills | Excluded (visible refill container negative control) |
+| H35 | 4 | Hospital patient room after restoring power | Search behind the shifted cabinet after rescuing doctor and patient | Trading Card | Implemented (M146, gated on rescue flag) |
+| H36 | 4 | Hospital patient room | Check the chest at the middle bed behind the curtain | PE defense +1 or +2 | Implemented (M146) |
+| H37 | 4 | Hospital basement | Open the desk drawer in the room off the hall with the girl | Elevator Key | Excluded (story-gated sequence with native room cues) |
+| H38 | 3–4 | NYPD interrogation room and hospital basement | Inspect the already-glinting precinct key and hospital fuses | Weapons Department key and Fuse 1–3 | Excluded (native visual controls) |
 
-The gun store has up to **eight reported rewards** across walkthroughs. That number includes visible or partly visible chests. Six have landmark-specific positions in the modern walkthrough, and older guides also list the rack handgun and vest. Verify each spot before assigning a sparkle. [Day 3 location walkthrough](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-3-selection) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [Day 3 item cross-check](https://shrines.rpgclassics.com/psx/pe/day3.shtml) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [Pharmacy and hospital inspection points](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/4076) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [NYPD hidden and refill examples](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/13947)
+The gun store has up to **eight reported rewards** across walkthroughs. That number includes visible or partly visible chests. Six have landmark-specific positions in the modern walkthrough, and older guides also list the rack handgun and vest. Verify each spot before assigning a sparkle. [Day 3 location walkthrough](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-3-selection) · [Day 3 item cross-check](https://shrines.rpgclassics.com/psx/pe/day3.shtml) · [Pharmacy and hospital inspection points](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/4076) · [NYPD hidden and refill examples](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/13947)
 
-### Day 5, Day 6, and EX Game
+### Day 5, Day 6, EX Game, and Unlisted Script-Audit Finds
 
 | ID | Day | Area | Inspect or search | Reported item | Classification |
 | --- | --- | --- | --- | --- | --- |
-| H39 | 5 | Chinatown street | Enter hidden room beside the save phone. Check the southwest barrel and southeast corner | M1911A2 and Tool | Split into concealed chest candidate and separate route loot check |
-| H40 | 5 | Chinatown sewers | Check behind rubble in the east branch | Defense +1 reported | Marker candidate |
-| H41 | 5 | Chinatown sewers | Inspect the partly obscured chest at the junction west of the bridge | M870 | Marker candidate |
-| H42 | 5 | Chinatown sewers | Check glowing floor pickups along the tunnel network | Offense boost and Cure-D reported | Native visual control if already marked |
-| H43 | 5 | Brooklyn Bridge | Inspect fallen officer on the bridge detour | Gate Key | NPC or body interaction audit |
-| H44 | 5 | Pier 3 Warehouse | Check behind the gate along the warehouse route | Concealed chest. Verify room and reward | Marker candidate |
-| H45 | 5 | Pier 3 Warehouse | Check the dark corner just after walking beneath the bridge | Warehouse route chest. Check whether this is the same interaction as the gate candidate | Marker candidate |
-| H46 | 5 | Museum exterior | Check the chest outside in the unlit southwest corner | Medicine 4 | Marker candidate |
-| H47 | 5 | Museum exhibit routes | Inspect the paired obscured chests off the upstairs quiz area | Stat boosts for critical evasion or PE defense, and offense or defense | Marker candidates |
-| H48 | 5 | Museum heads exhibit | Search beside the left head after descending the exterior ladder | Tool | Marker candidate |
-| H49 | 5 | Museum courtyard | Search the north and south ends inside the Museum Shop tent | Tool and a variable second item | Marker candidates |
-| H50 | 5 | Museum security office | Examine the northwest corner | MP5PDW | Marker candidate |
-| H51 | 5 | Museum security office | After deactivating the alarm, follow the concealed elevator and ride to 4F | Storage loot includes M500, B Jacket 1, a Tool and Cure-D in one account. Check later Full Recover separately | Route lead |
-| H52 | 5 | Museum nature exhibit and adjoining rooms | Follow the concealed wall opening and move the box to the side room | Ammo +30 on the route, plus Trading Card and Tool in the side room | Route lead |
-| H53 | 5 | Museum lower exhibits | After the T-Rex sequence opens routes, use the broken display glass and check the side rooms | M9 variant and Tool in one branch. Cr Vest 2 and Super Tool in another | Route leads |
-| H54 | 6 | Cruiser | Inspect the available free-field paths before the final event | No hidden item candidate found in the reviewed guides | Audit gap |
-| H55 | EX | Chrysler Building | Check storeroom slot placement, contents, and special encounter chests by actual floor layout | Rare cards and other EX loot depend on floor and container state | Procedural audit. Avoid static campaign anchors |
+| H39a | 5 | Chinatown hidden room | Inspect unmarked southeast corner behind foreground pots | Tool | Implemented (M164) |
+| H39b | 5 | Chinatown hidden room | Open chest in center of room | M1911A2 | Excluded (plainly visible chest in hidden room) |
+| H40 | 5 | Chinatown sewers | Check behind rubble in the east branch | Offense +1 or Defense +1 | Pending (replay blocker recorded in ledger) |
+| H41 | 5 | Chinatown sewers | Inspect the obscured chest behind foreground pipe wall at junction | M870 | Pending (replay blocker recorded in ledger) |
+| H42 | 5 | Chinatown sewers | Check glowing floor pickups along the tunnel network | Ammo / glowing floor drops | Excluded (native glints in M168/M169/M172) |
+| H43 | 5 | Brooklyn Bridge | Inspect fallen officer on the bridge detour | Gate Key | Excluded (plainly visible fallen officer body) |
+| H44 | 5 | Pier 3 Warehouse | Check behind the solid metal gate at exterior | Tool | Pending (replay blocker recorded in ledger) |
+| H45 | 5 | Pier 3 Warehouse | Check the dark corner just after walking beneath the catwalk bridge | M203_2 | Implemented (M263) |
+| H46 | 5 | Museum exterior | Check the exterior/fossil corner chest | Medicine 4 | Excluded (visible chest or cutscene-gated exterior) |
+| H47a | 5 | Museum exhibit routes | Inspect west obscured chest behind wooden partition off upstairs quiz area | Cr Evade +1 or PE +1 | Implemented (M193) |
+| H47b | 5 | Museum exhibit routes | Inspect east obscured chest behind wooden partition off upstairs quiz area | Offense +1 or Defense +1 | Implemented (M193) |
+| H48 | 5 | Museum heads/side exhibit | Search chest beside display shelves | Tool / variable item | Excluded (plainly visible chest next to shelves) |
+| H49 | 5 | Museum courtyard | Search inside the Museum Shop tent | Tool and variable second item | Excluded (route lead / cutscene-gated exterior) |
+| H50 | 5 | Museum security office | Examine the northwest corner | MP5PDW | Excluded (cutscene-gated security office with visible corner chest) |
+| H51 | 5 | Museum security office | After deactivating the alarm, follow the concealed elevator to 4F | M500, B Jacket 1, Tool, Cure-D, Full Recover | Excluded (route lead / alarm puzzle to visible storage chests) |
+| H52 | 5 | Museum nature exhibit and adjoining rooms | Follow concealed wall opening and move box to side room | Ammo +30, Trading Card, Tool | Excluded (route lead / puzzle box action) |
+| H53 | 5 | Museum lower exhibits | Use broken display glass after T-Rex sequence | M9_3, Tool, Cr Vest 2, Super Tool | Excluded (route lead to visible side-room chests) |
+| H54 | 6 | Cruiser engine room | Check chest completely hidden behind tall black electrical cabinet | Offense +2 or +3 | Pending (replay blocker recorded in ledger) |
+| H55 | EX | Chrysler Building | Check storeroom slot placement, contents, and special encounter chests | EX storeroom loot | Excluded (visible containers & ambiguous Treasurebox groups stay dark) |
+| H56a | 3 | NYPD Morgue | Search unmarked morgue wall locker (north) | Full Cure | Pending (replay blocker recorded in ledger) |
+| H56b | 3 | NYPD Morgue | Search unmarked morgue wall locker (south) | Medicine 3 | Pending (replay blocker recorded in ledger) |
+| H57a | 4 | Hospital Sperm Bank lab | Search unmarked lab equipment (north) | Medicine 3 | Pending (replay blocker recorded in ledger) |
+| H57b | 4 | Hospital Sperm Bank lab | Search unmarked lab equipment (south) | Tool | Pending (replay blocker recorded in ledger) |
 
 [Chinatown and bridge route](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-5-evolution-part-1) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [Sewer chest landmarks](https://revolutionarena.com/english/parasite-eve-complete-walkthrough-step-by-step-guide/) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [Warehouse and museum route](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/day-5-evolution-part-2) ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· [EX storerooms](https://gamefaqs.gamespot.com/ps/198265-parasite-eve/faqs/80267/ex-game)
 

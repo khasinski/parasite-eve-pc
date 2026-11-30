@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 
@@ -22,20 +23,28 @@ def catalog_rows(entries: dict, ledger: dict) -> str:
             continue
         replay = entry["replay"]
         x, y, z = entry["anchor"]
-        radius, word, mask = (entry[k] for k in ("radius", "collection_word", "collection_mask"))
-        signature = (replay["room"], replay["day"], word, mask)
+        radius = entry["radius"]
+        word = entry.get("collection_word", 0)
+        mask = entry.get("collection_mask", 0)
+        req_word = entry.get("require_word", 0)
+        req_mask = entry.get("require_mask", 0)
+        if not mask and not req_mask:
+            raise ValueError(f"Missing native availability/collection flag for {key}")
+        signature = (replay["room"], replay["day"], word, mask, req_word, req_mask)
         if signature in signatures:
             raise ValueError(f"Duplicate pickup flag for {key}")
         signatures.add(signature)
-        if not 0 <= word < 512 or not 0 < mask <= 0xffffffff:
+        if not 0 <= word < 512 or not 0 <= mask <= 0xffffffff:
             raise ValueError(f"Invalid native pickup flag for {key}")
+        if not 0 <= req_word < 512 or not 0 <= req_mask <= 0xffffffff:
+            raise ValueError(f"Invalid native require flag for {key}")
         if not 0 < radius <= 32767 or not all(-32768 <= v <= 32767 for v in (x, y, z)):
             raise ValueError(f"Invalid world anchor for {key}")
         lines.append(f"    /* {key} {entries[key][1]} - {entries[key][3]} */")
         lines.append(f"    {{{replay['room']}, {replay['day']}, HIDDEN_ITEM, "
-                     f"{{{x}, {y}, {z}, 0}}, {radius}, {word}, 0x{mask:08X}u}},")
+                     f"{{{x}, {y}, {z}, 0}}, {radius}, {word}, 0x{mask:08X}u, "
+                     f"{req_word}, 0x{req_mask:08X}u}},")
     return "\n".join(lines) + "\n"
-
 
 
 def inventory() -> dict[str, tuple[str, ...]]:
@@ -57,6 +66,32 @@ def inventory() -> dict[str, tuple[str, ...]]:
     return entries
 
 
+def _run_one(key: str, entry: dict, args: argparse.Namespace) -> tuple[str, str, str]:
+    replay = entry["replay"]
+    word = entry.get("collection_word", 0)
+    mask = entry.get("collection_mask", 0)
+    req_word = entry.get("require_word", 0)
+    req_mask = entry.get("require_mask", 0)
+    # Inverted-flag pickups (e.g. Zoo office var[54]) clear require_mask on pickup.
+    expect_clear = (mask == 0 and req_mask != 0)
+    watch_word = req_word if expect_clear else word
+    watch_mask = req_mask if expect_clear else mask
+    settings = argparse.Namespace(**(vars(args) | replay | {
+        "watch_word": watch_word,
+        "watch_mask": watch_mask,
+        "expect_clear": expect_clear,
+    }))
+    try:
+        evidence, report = capture(settings)
+        field = "cleared_mask" if expect_clear else "set_mask"
+        if not any(change["word"] == watch_word and int(change[field], 16) & watch_mask == watch_mask
+                   for change in report["script_bank_changes"]):
+            raise RuntimeError(f"Expected native {field} did not change on word {watch_word}")
+        return key, "passed", str(evidence)
+    except (RuntimeError, OSError, ValueError) as error:
+        return key, "failed", str(error)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path)
@@ -64,6 +99,8 @@ def main() -> int:
     parser.add_argument("--disc1", type=Path)
     parser.add_argument("--disc2", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--jobs", type=int, default=4,
+                        help="Parallel headless sessions for batch replay (default: 4)")
     parser.add_argument("--write-catalog", action="store_true",
                         help="Regenerate runtime pickup rows from the reviewed entries")
     parser.add_argument("--require-complete", action="store_true",
@@ -83,6 +120,16 @@ def main() -> int:
     elif CATALOG.read_text(encoding="utf-8") != generated:
         raise ValueError("Runtime catalog differs from the reviewed ledger")
 
+    replay_outcomes: dict[str, tuple[str, str]] = {}
+    if all(inputs):
+        todo = [(k, ledger[k]) for k in entries if ledger[k]["status"] == "implemented"]
+        workers = max(1, min(args.jobs, len(todo))) if todo else 1
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(_run_one, k, e, args) for k, e in todo]
+            for fut in futs:
+                k, status, detail = fut.result()
+                replay_outcomes[k] = (status, detail)
+
     results = []
     for key, fields in entries.items():
         entry = ledger[key]
@@ -90,20 +137,10 @@ def main() -> int:
             raise ValueError(f"Unknown status for {key}")
         result = {"id": key, "day": fields[0], "area": fields[1],
                   "approach": fields[2], "item": fields[3], **entry}
-        if all(inputs) and entry["status"] == "implemented":
-            replay = entry["replay"]
-            settings = argparse.Namespace(**(vars(args) | replay))
-            try:
-                evidence, report = capture(settings)
-                word, mask = entry["collection_word"], entry["collection_mask"]
-                if not any(change["word"] == word and int(change["set_mask"], 16) & mask == mask
-                           for change in report["script_bank_changes"]):
-                    raise RuntimeError("Expected native collection mask did not change")
-                result["result"] = "passed"
-                result["evidence"] = str(evidence)
-            except (RuntimeError, OSError, ValueError) as error:
-                result["result"] = "failed"
-                result["error"] = str(error)
+        if key in replay_outcomes:
+            status, detail = replay_outcomes[key]
+            result["result"] = status
+            result["evidence" if status == "passed" else "error"] = detail
         results.append(result)
 
     summary = Counter(row["status"] for row in results)

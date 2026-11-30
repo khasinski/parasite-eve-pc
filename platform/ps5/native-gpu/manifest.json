@@ -5055,15 +5055,15 @@
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkles.c",
-      "sha256": "1210702f828674914ba1e1f191089309211a8a107521e6950cb5e02163926279"
+      "sha256": "62c4041194062e01258dbaab8fa710a10b99e82a80190086e8e63a208f174c66"
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkle_catalog.h",
-      "sha256": "2d687b46175cdd74d036e7c0a0aee3f791211ce56f0998b00ac1501b68a5724a"
+      "sha256": "e54b142b62636336bda33b01cbc904a31bd34b8310e9e2131742824f0a2b0726"
     },
     {
       "path": "mods/pe_qol/pe_hidden_pickup_rows.inc",
-      "sha256": "dcd71927827f4a467568fb86b02729777e552955ceac166cf018b2f392fcd819"
+      "sha256": "abeb4159efc067d10a5e1f10de9dce4c2892b458474b581103fef1ada862dcb3"
     }
   ]
 }

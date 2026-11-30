@@ -27,11 +27,13 @@ typedef struct {
     int radius;
     unsigned pickup_word;
     u32 collected_mask;
+    unsigned require_word;
+    u32 require_mask;
 } SparkleSpot;
 
 #include "pe_hidden_sparkle_catalog.h"
 
-enum { MAX_SPARKLES = 4, SPARKLE_LAYER = 3 };
+enum { MAX_SPARKLES = 8, SPARKLE_LAYER = 3 };
 static RenderColorTrianglePacket s_packets[2][MAX_SPARKLES][2];
 static int s_hidden_items, s_secret_entrances;
 static unsigned s_frame;
@@ -83,7 +85,9 @@ static int draw_field_sparkles(void *context, void *user) {
         const SparkleSpot *spot = &s_spots[i];
         if (spot->room != room || spot->day != day ||
             !(spot->kind == SECRET_ENTRANCE ? s_secret_entrances : s_hidden_items) ||
-            !within_reach(spot, aya) || (spot->collected_mask && (g_ScriptVariableBank[spot->pickup_word] & spot->collected_mask)))
+            !within_reach(spot, aya) ||
+            (spot->require_mask && (g_ScriptVariableBank[spot->require_word] & spot->require_mask) != spot->require_mask) ||
+            (spot->collected_mask && (g_ScriptVariableBank[spot->pickup_word] & spot->collected_mask)))
             continue;
         int screen, perspective, flags;
         SetRotMatrix(view);
