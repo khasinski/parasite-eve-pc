@@ -10,10 +10,12 @@
 #include "pe1/game_state.h"
 #include "pe1/script_queue.h"
 #include "pe1/menu_dialog.h"
+#include "pe1/menu_sound.h"
 #include "pe1/pad_state.h"
 #include "pe1/scene_transition.h"
 #include "pe1/scene_dispatch.h"
 #include "pe_mod_menu.h"
+#include <libgpu.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,6 +129,91 @@ enum {
 };
 
 static int s_title_start, s_opening_transfer;
+static ReHostTitleCallback s_title_cb;
+static void *s_title_user;
+static int s_title_page;
+static uint64_t s_title_last_ns, s_title_rem_ns;
+
+static unsigned map_title_pad(unsigned pad) {
+    unsigned out = 0;
+    if (pad & 0x1000u) out |= RE_TITLE_UP;
+    if (pad & 0x4000u) out |= RE_TITLE_DOWN;
+    if (pad & 0x8000u) out |= RE_TITLE_LEFT;
+    if (pad & 0x2000u) out |= RE_TITLE_RIGHT;
+    if (pad & 0x0020u) out |= RE_TITLE_CROSS;
+    if (pad & 0x0040u) out |= RE_TITLE_CIRCLE;
+    if (pad & 0x0800u) out |= RE_TITLE_START;
+    if (pad & 0x0010u) out |= RE_TITLE_TRIANGLE;
+    return out;
+}
+
+static int on_title_ui(void *ctx, void *user) {
+    (void)user;
+    PeHookTitleUi *in = ctx;
+    if (!in || !s_title_cb) return 0;
+    s_title_page = in->page;
+    unsigned dt_ms = 33;
+    if (in->stage == 1) {
+        const char *clock = SDL_getenv("PSYZ_AUDIO_CLOCK");
+        if (clock && !strcmp(clock, "video")) {
+            dt_ms = 33;
+        } else {
+            const uint64_t now = SDL_GetTicksNS();
+            if (s_title_last_ns != 0 && now >= s_title_last_ns) {
+                uint64_t total_ns = (now - s_title_last_ns) + s_title_rem_ns;
+                if (total_ns > 100000000ULL) total_ns = 100000000ULL;
+                dt_ms = (unsigned)(total_ns / 1000000ULL);
+                s_title_rem_ns = total_ns % 1000000ULL;
+            }
+            s_title_last_ns = now;
+        }
+    }
+    ReHostTitleEvent ev = {
+        .stage = in->stage,
+        .menu_ready = in->menu_ready,
+        .buttons = in->stage == 1 ? map_title_pad(in->pad) : 0u,
+        .dt_ms = dt_ms,
+    };
+    s_title_cb(&ev, s_title_user);
+    in->suppress_native = ev.suppress_native;
+    in->reset_timer = ev.reset_timer;
+    in->skip_intro_video = ev.skip_intro_video;
+    in->skip_redraw = ev.skip_redraw;
+    return 0;
+}
+
+static void bind_title(const char *mod_id, ReHostTitleCallback cb, void *user) {
+    s_title_cb = cb;
+    s_title_user = user;
+    s_title_last_ns = 0;
+    s_title_rem_ns = 0;
+    pe_hook_add(PE_HOOK_TITLE_UI, on_title_ui, NULL, PE_PRIORITY_NORMAL, mod_id);
+}
+
+static void title_draw_rgb24(const uint8_t *rgb24, int y_start, int height) {
+    if (!rgb24 || y_start < 0 || height <= 0 || y_start + height > 240) return;
+    const int base_y = s_title_page == 0 ? 240 : 0;
+    RECT r = {0, (short)(base_y + y_start), 480, (short)height};
+    DrawSync(0);
+    LoadImage(&r, (u_long *)(uintptr_t)rgb24);
+    DrawSync(0);
+}
+
+static int title_snapshot_native(uint8_t *rgb24_320x240) {
+    if (!rgb24_320x240) return 0;
+    const int base_y = s_title_page == 0 ? 240 : 0;
+    RECT r = {0, (short)base_y, 480, 240};
+    DrawSync(0);
+    StoreImage(&r, (u_long *)rgb24_320x240);
+    DrawSync(0);
+    return 1;
+}
+
+static void title_sfx(int kind) {
+    if (kind == RE_TITLE_SFX_CONFIRM) Menu_PlayConfirmSound();
+    else if (kind == RE_TITLE_SFX_CANCEL) Menu_PlayCancelSound();
+    else Menu_PlayMoveSound();
+}
 
 static int start_from_title(void) {
     if ((unsigned)g_SceneDispatchToken != PE_TITLE_SCENE) return 0;
@@ -252,6 +339,14 @@ const ReHost *re_host(void) {
         .start_from_title = start_from_title,
         .start_ready = start_ready,
         .set_player_clip = pe_re_stage_set_player_clip,
+        .bind_title = bind_title,
+        .title_draw_rgb24 = title_draw_rgb24,
+        .title_snapshot_native = title_snapshot_native,
+        .title_sfx = title_sfx,
+        .title_movie_frame = pe_re_stage_title_movie_frame,
+        .title_movie_start = pe_re_stage_title_movie_start,
+        .title_movie_tick = pe_re_stage_title_movie_tick,
+        .title_movie_stop = pe_re_stage_title_movie_stop,
     };
     return &host;
 }

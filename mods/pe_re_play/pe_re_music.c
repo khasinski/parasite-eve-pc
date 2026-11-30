@@ -286,6 +286,75 @@ void pe_re_music_results(void)
     if (audio && assets) poll_slot(PE_FIELD_MUSIC_MAIN, audio, assets, "results");
 }
 
+void pe_re_music_title(const char *song_id)
+{
+    if (!song_id || !*song_id) {
+        pe_re_music_stop();
+        return;
+    }
+    MusicSlot *song = &s_slots[PE_FIELD_MUSIC_MAIN];
+    if (!s_results || strcmp(song->id, song_id) != 0) {
+        pe_re_music_stop();
+        s_results = 1;
+        memset(song, 0, sizeof *song);
+        snprintf(song->id, sizeof song->id, "%s", song_id);
+        song->wanted = 1;
+        song->loops = 1;
+    }
+    mute_native(1);
+    const PeFieldAudioApi *audio = audio_api();
+    const PeAssetsApi *assets = song_assets();
+    if (audio && assets) {
+        poll_slot(PE_FIELD_MUSIC_MAIN, audio, assets, "title");
+        /* Drain any pending title one-shot UI SFX clips. */
+        if (audio->struct_size >= offsetof(PeFieldAudioApi, play_clip) + sizeof audio->play_clip && audio->play_clip) {
+            for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
+                if (!s_effects[i]) continue;
+                if (audio->play_clip(s_effects[i], 0.85f)) {
+                    assets->release(s_effects[i]);
+                    s_effects[i] = 0;
+                }
+            }
+        }
+    }
+}
+
+void pe_re_music_title_gain(float gain)
+{
+    if (gain < 0.0f) gain = 0.0f;
+    if (gain > 1.0f) gain = 1.0f;
+    const PeFieldAudioApi *audio = audio_api();
+    if (audio && audio->struct_size >= offsetof(PeFieldAudioApi, set_song_gain) + sizeof audio->set_song_gain &&
+        audio->set_song_gain) {
+        audio->set_song_gain(PE_FIELD_MUSIC_MAIN, gain);
+    }
+}
+
+void pe_re_music_sfx(const char *sound_id)
+{
+    if (!sound_id || !*sound_id) return;
+    const PeFieldAudioApi *audio = audio_api();
+    const PeAssetsApi *assets = song_assets();
+    if (!audio || !assets ||
+        audio->struct_size < offsetof(PeFieldAudioApi, play_clip) + sizeof audio->play_clip ||
+        !audio->play_clip || !assets->acquire_sound) {
+        return;
+    }
+    PeAssetHandle h = assets->acquire_sound(sound_id);
+    if (!h) return;
+    if (audio->play_clip(h, 0.85f)) {
+        assets->release(h);
+        return;
+    }
+    for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
+        if (!s_effects[i]) {
+            s_effects[i] = h;
+            return;
+        }
+    }
+    assets->release(h);
+}
+
 void pe_re_music_update(PeReSession *session)
 {
     if (strcmp(session->game->game, "re2")) {

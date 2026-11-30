@@ -32,6 +32,7 @@
 #include "pe_re_save.h"
 #include "pe_re_battle.h"
 #include "pe_re_session.h"
+#include "pe_re_title.h"
 #include "re_host.h"
 #include "re_encounter_rooms.h"
 
@@ -62,6 +63,9 @@ static uint16_t s_box_buttons;
 static int s_box_was_up;
 enum { TITLE_CLOSED, TITLE_WAIT_FIELD, TITLE_CHOOSING, TITLE_STARTING };
 static int s_title, s_title_choice, s_title_wait;
+static PeReTitle s_title_ui;
+static int s_title_ui_synced;
+static void sync_title_ui_info(void);
 static char s_status[200] = "Not playing.";
 
 static void list_games(void) {
@@ -1035,6 +1039,10 @@ static void start_game(const PeReGame *game, unsigned player, int scenario_b, co
     }
     s_start_pending = 1;
     s_opening_movies = opening_movies;
+    if (s_session.game) {
+        if (!s_title_ui_synced) sync_title_ui_info();
+        pe_re_title_remember_game_id(&s_title_ui, s_session.game->game);
+    }
     if (host->start_from_title && host->start_from_title()) {
         snprintf(s_status, sizeof s_status, "Starting %s...", s_session.game->title);
     } else if (!host->start_ready || host->start_ready()) {
@@ -1080,6 +1088,10 @@ static void resume(void) {
         return;
     }
     s_playing = 1, s_cross_held = 1;
+    if (s_session.game) {
+        if (!s_title_ui_synced) sync_title_ui_info();
+        pe_re_title_remember_game_id(&s_title_ui, s_session.game->game);
+    }
     keep_progress();
     re_host()->set_masks(s_masks);
     re_host()->set_player_size(s_size);
@@ -1166,6 +1178,77 @@ static void tick_title(void)
     }
     s_title = TITLE_CLOSED;
     snprintf(s_status, sizeof s_status, "Not playing.");
+}
+
+static void format_re2_hint(const PeReSaved *saved, char *out, size_t n) {
+    const char *who = saved->player ? "CLAIRE" : "LEON";
+    const char scen = pe_re_flag(&saved->progress.flags, PE_RE_FG_STATUS, 1) ? 'B' : 'A';
+    snprintf(out, n, "%s %c - ROOM %u-%02X", who, scen, (unsigned)saved->stage + 1, (unsigned)saved->room);
+}
+
+static void sync_title_ui_info(void) {
+    if (!s_title_ui_synced) {
+        s_title_ui_synced = 1;
+        pe_re_title_clear_games(&s_title_ui);
+        /* Register imported games dynamically (playable games first, then preview channels). */
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int i = 0; i < PE_RE_GAMES; ++i) {
+                const PeReGame *g = pe_re_game(i);
+                if (!g || (g->playable != (pass == 0))) continue;
+                if (pe_re_imported(s_store, g)) {
+                    pe_re_title_add_known(&s_title_ui, g->game, g->playable);
+                }
+            }
+        }
+    }
+    ReTitleResumeInfo info;
+    memset(&info, 0, sizeof info);
+    PeReSaved saved;
+    if (!pe_re_save_decode(s_saved, &saved) && saved.game == pe_re_game_named("re2")) {
+        info.has_continue = 1;
+        format_re2_hint(&saved, info.continue_hint, sizeof info.continue_hint);
+    }
+    char path[1200];
+    checkpoint_path(path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        uint8_t raw[PE_RE_SAVE_SIZE];
+        const size_t got = fread(raw, 1, sizeof raw, f);
+        fclose(f);
+        if (got > 0 && !pe_re_save_decode_checkpoint(raw, got, &saved) && saved.game == pe_re_game_named("re2")) {
+            info.has_checkpoint = 1;
+            format_re2_hint(&saved, info.checkpoint_hint, sizeof info.checkpoint_hint);
+        }
+    }
+    pe_re_title_set_resume(&s_title_ui, &info);
+}
+
+static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
+    (void)user;
+    if (!ev) return;
+    if (ev->stage == 0) s_title_ui_synced = 0;
+    if (ev->stage == 1 && !s_title_ui_synced) sync_title_ui_info();
+    pe_re_title_event(&s_title_ui, re_host(), ev);
+    if (ev->stage != 1) return;
+
+    const ReTitleAction act = pe_re_title_take_action(&s_title_ui);
+    if (act == RE_TITLE_ACT_NONE) return;
+
+    const ReHost *host = re_host();
+    if (act >= RE_TITLE_ACT_NEW_LEON_A && act <= RE_TITLE_ACT_NEW_CLAIRE_B) {
+        const unsigned idx = (unsigned)(act - RE_TITLE_ACT_NEW_LEON_A);
+        const int scenario_b = idx >= 2;
+        start_game(pe_re_game_named("re2"), idx % 2, scenario_b,
+                   scenario_b ? s_scenario_b_opening : s_scenario_a_opening);
+    } else if (act == RE_TITLE_ACT_CONTINUE) {
+        if (host->start_from_title && host->start_from_title()) {
+            s_title = TITLE_STARTING, s_title_choice = TITLE_CONTINUE, s_title_wait = 0;
+        }
+    } else if (act == RE_TITLE_ACT_CHECKPOINT) {
+        if (host->start_from_title && host->start_from_title()) {
+            s_title = TITLE_STARTING, s_title_choice = TITLE_LAST_ROOM, s_title_wait = 0;
+        }
+    }
 }
 
 /* The host has put this save's bytes (or zeros) in s_saved. */
@@ -1764,6 +1847,9 @@ int pe_re_play_init(const char *store) {
     strcpy(s_store, store);
     re_host()->init(MOD_ID, s_store);
     re_host()->bind_lifecycle(MOD_ID, on_frame, on_save_read, on_new_game);
+    pe_re_title_init(&s_title_ui);
+    s_title_ui_synced = 0;
+    if (RE_HOST_HAS(host, bind_title)) host->bind_title(MOD_ID, on_title_ui_event, NULL);
     s_enabled = 0;
     s_registered = host->open_save_screen && RE_HOST_HAS(host, register_progress) &&
                    RE_HOST_HAS(host, enable_progress) && !host->register_progress(&s_progress, on_committed);
@@ -1774,6 +1860,7 @@ int pe_re_play_init(const char *store) {
 }
 
 void pe_re_play_shutdown(void) {
+    pe_re_title_shutdown(&s_title_ui);
     stop();
     re_host()->shutdown();
 }

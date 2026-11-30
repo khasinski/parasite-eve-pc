@@ -116,6 +116,7 @@ typedef enum PeHookId {
     PE_HOOK_AMMO_POOL, /* PeHookAmmoPool: which ammo pool record a weapon or ammo item uses
                         * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
     PE_HOOK_SAVE_INVENTORY, /* int *: 0 before native card serialization, 1 after (including failure) */
+    PE_HOOK_TITLE_UI,    /* PeHookTitleUi: title screen overlay / switcher (stage 0 pre-FMV, 1 input, 2 RGB24 render) */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -444,6 +445,18 @@ typedef struct PeHookMainMenuIcon {
     int action;  /* 0-8 the game's rows; 9 = a row past the last one */
     int sprite;  /* action + 0x56; may be changed; -1: the handler drew the icon itself */
 } PeHookMainMenuIcon;
+
+typedef struct PeHookTitleUi {
+    int stage;            /* 0 = before PE intro FMV, 1 = before list input, 2 = RGB24 draw before VSync */
+    int title_mode;       /* 1 on title screen, 0 on in-game save/load */
+    int menu_ready;       /* 1 when PE's top-level [parasite eve] menu rows are interactive */
+    int page;             /* stage 2: g_MemcardScreenPage (0 -> disp y=240, 1 -> disp y=0) */
+    unsigned pad;         /* stage 1: Draw_RemapStatusFlags() */
+    int suppress_native;  /* out (stage 1): nonzero skips MenuCard_HandleListInput() */
+    int reset_timer;      /* out (stage 1): nonzero holds g_MemcardScreenTimer = 0 */
+    int skip_intro_video; /* out (stage 0): nonzero skips PE's opening FMV */
+    int skip_redraw;      /* out (stage 1): nonzero skips MenuCard_RedrawImageNodes() while RE owns screen */
+} PeHookTitleUi;
 
 #ifdef PE_MODS
 #include <stddef.h>

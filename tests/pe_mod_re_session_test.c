@@ -13,6 +13,7 @@
 #include "pe_imp_room.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
+#include "pe_re_title.h"
 #include "pe_src_re2.h"
 #include "pe_trip_result.h"
 #include "re_encounter_rooms.h"
@@ -907,8 +908,141 @@ static void test_move_pocket_ammo(void) {
     CHECK(pe_re_move_ammo(&p, "re2", NULL) == 0);
 }
 
+static int s_mock_movie_on, s_mock_draw_calls;
+static int mock_title_movie_start(const char *asset) { (void)asset; s_mock_movie_on = 1; return 1; }
+static int mock_title_movie_tick(uint8_t *rgb, unsigned dt) { (void)rgb; (void)dt; return s_mock_movie_on; }
+static void mock_title_movie_stop(void) { s_mock_movie_on = 0; }
+static void mock_title_draw(const uint8_t *rgb, int y, int h) { (void)rgb; (void)y; (void)h; s_mock_draw_calls++; }
+static int mock_title_snap(uint8_t *rgb) { memset(rgb, 0x22, RE_TITLE_W * RE_TITLE_H * 3); return 1; }
+
+static void test_title_switcher(void) {
+    PeReTitle t;
+    ReHost host = {
+        .struct_size = sizeof host,
+        .title_draw_rgb24 = mock_title_draw,
+        .title_snapshot_native = mock_title_snap,
+        .title_movie_start = mock_title_movie_start,
+        .title_movie_tick = mock_title_movie_tick,
+        .title_movie_stop = mock_title_movie_stop,
+    };
+    s_mock_movie_on = 0;
+    s_mock_draw_calls = 0;
+    pe_re_title_init(&t);
+    pe_re_title_clear_games(&t);
+    CHECK(pe_re_title_add_known(&t, "re2", 1) == 1);
+    CHECK(pe_re_title_add_known(&t, "re3", 0) == 1);
+    CHECK(t.game_count == 3); /* PE, RE2, RE3 */
+
+    /* 1. Browse without committing; cancel with Circle must suppress native until Circle is released. */
+    ReHostTitleEvent ev = {.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_BROWSE_SWITCHER && t.browse_game == 1 && ev.suppress_native == 1);
+
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CIRCLE, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_PE_NATIVE && t.active_game == 0 && ev.suppress_native == 1);
+    /* While Circle is still held on the next frame, PE native input remains suppressed! */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CIRCLE, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(ev.suppress_native == 1);
+    /* Once released, PE native regains control cleanly. */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(ev.suppress_native == 0);
+
+    /* 2. First switch to RE2 kicks in the skippable intro movie; holding Cross from commit does NOT skip it. */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_TRANSITION && t.target_game == 1);
+    for (int i = 0; i < 4; ++i) {
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 80};
+        pe_re_title_event(&t, &host, &ev);
+        CHECK(ev.suppress_native == 1 && ev.reset_timer == 1);
+    }
+    CHECK(t.state == RE_TITLE_STATE_RE_ATTRACT && t.active_game == 1 && s_mock_movie_on == 1);
+    /* Release Cross, then tap Cross to skip intro -> lands on RE2 menu without bleeding into submenu! */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && s_mock_movie_on == 0);
+    /* Still holding Cross after skip: no bleed into submenu! */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU);
+
+    /* 2b. Switch back to PE, then back to RE2 a second time: already saw intro -> goes straight to RE2 menu! */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_LEFT, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    for (int i = 0; i < 12; ++i) {
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 80};
+        pe_re_title_event(&t, &host, &ev);
+    }
+    CHECK(t.state == RE_TITLE_STATE_PE_NATIVE && t.active_game == 0);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    for (int i = 0; i < 12; ++i) {
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 80};
+        pe_re_title_event(&t, &host, &ev);
+    }
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && t.active_game == 1 && s_mock_movie_on == 0);
+
+    /* Release Cross, then press Cross to open scenario submenu and launch Claire A. */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_DOWN, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(pe_re_title_take_action(&t) == RE_TITLE_ACT_NEW_CLAIRE_A);
+    CHECK(t.return_to_re == 1);
+
+    /* 3. Stage 0 skips PE's intro FMV when returning to RE2. */
+    ev = (ReHostTitleEvent){.stage = 0, .menu_ready = 0};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(ev.skip_intro_video == 1);
+
+    /* 4. 30-second idle triggers attract movie; pressing Cross skips without opening submenu. */
+    t.state = RE_TITLE_STATE_RE_MENU;
+    t.idle_ms = 0;
+    t.wait_release_mask = 0;
+    t.prev_buttons = 0;
+    for (int i = 0; i < 310; ++i) {
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 100};
+        pe_re_title_event(&t, &host, &ev);
+    }
+    CHECK(t.state == RE_TITLE_STATE_RE_ATTRACT && s_mock_movie_on == 1);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && s_mock_movie_on == 0);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU); /* Cross from skip did not bleed! */
+
+    /* 5. Render stage produces RGB24 output cleanly. */
+    ev = (ReHostTitleEvent){.stage = 2, .menu_ready = 1};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(s_mock_draw_calls > 0);
+
+    pe_re_title_shutdown(&t);
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
+    test_title_switcher();
     test_ground_enemy_variants();
     test_move_pocket_ammo();
     test_movie_script();

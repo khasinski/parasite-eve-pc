@@ -15,6 +15,33 @@ typedef int (*ReHostCallback)(void *event, void *user);
 enum { RE_HOST_CROSS = 0x0040, RE_HOST_SQUARE = 0x0080, RE_HOST_START = 0x0800, RE_HOST_SELECT = 0x0100 };
 #define RE_HOST_DIALOGUE_CHOICES 80
 
+/* Title screen buttons (active high, host-neutral bitmask). */
+enum {
+    RE_TITLE_UP       = 1u << 0,
+    RE_TITLE_DOWN     = 1u << 1,
+    RE_TITLE_LEFT     = 1u << 2,
+    RE_TITLE_RIGHT    = 1u << 3,
+    RE_TITLE_CROSS    = 1u << 4,
+    RE_TITLE_CIRCLE   = 1u << 5,
+    RE_TITLE_START    = 1u << 6,
+    RE_TITLE_TRIANGLE = 1u << 7
+};
+
+enum { RE_TITLE_SFX_MOVE = 0, RE_TITLE_SFX_CONFIRM = 1, RE_TITLE_SFX_CANCEL = 2 };
+
+typedef struct ReHostTitleEvent {
+    int stage;            /* 0 = pre-intro, 1 = input/tick, 2 = RGB24 render */
+    int menu_ready;       /* 1 when native title menu rows are interactive */
+    unsigned buttons;     /* RE_TITLE_* bitmask */
+    unsigned dt_ms;       /* wall-clock delta ms (clamped <= 100) */
+    int suppress_native;  /* out (stage 1): skip native menu input */
+    int reset_timer;      /* out (stage 1): hold native idle timer at 0 */
+    int skip_intro_video; /* out (stage 0): skip native opening FMV */
+    int skip_redraw;      /* out (stage 1): skip native dirty-rect redraw */
+} ReHostTitleEvent;
+
+typedef void (*ReHostTitleCallback)(ReHostTitleEvent *event, void *user);
+
 /* Room IDs refer to the shared catalog. Positions are in RE room units.
  * A full turn is 4096 facing units, with 0 facing -z.
  * The adapter may resolve pictures, cameras and masks directly from that catalog.
@@ -138,6 +165,15 @@ typedef struct ReHost {
     void (*battle_bolt)(double x0, double z0, double x1, double z1, int frames);
     /* Optional. Retarget and play an imported player cutscene clip on the host player model (NULL clears). */
     void (*set_player_clip)(const char *asset, unsigned move, unsigned player, unsigned frame, int loop, int reverse);
+    /* Optional. Title screen switcher hooks (RGB24 320x240, framerate-independent dt_ms). */
+    void (*bind_title)(const char *mod_id, ReHostTitleCallback cb, void *user);
+    void (*title_draw_rgb24)(const uint8_t *rgb24, int y_start, int height);
+    int (*title_snapshot_native)(uint8_t *rgb24_320x240);
+    void (*title_sfx)(int kind);
+    int (*title_movie_frame)(const char *asset, unsigned frame_index, uint8_t *rgb24_320x240);
+    int (*title_movie_start)(const char *asset);
+    int (*title_movie_tick)(uint8_t *rgb24_320x240, unsigned dt_ms);
+    void (*title_movie_stop)(void);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

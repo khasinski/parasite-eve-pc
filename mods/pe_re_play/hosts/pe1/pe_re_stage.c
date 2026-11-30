@@ -1237,6 +1237,148 @@ void pe_re_stage_movie_stop(void) {
     clear_movie();
 }
 
+/* ---- Title screen RGB24 (320x240) movie keyframe & attract playback ---- */
+typedef struct {
+    PeImpMovie *asset;
+    PeImpMovieClip clip;
+    uint8_t *rgb;
+    SDL_AudioStream *audio;
+    int audio_bytes;
+    unsigned audio_rate, audio_channels;
+    uint32_t frame;
+    unsigned elapsed_ms;
+} TitleMovieState;
+
+static TitleMovieState s_title_movie;
+
+static void fit_mdec_to_rgb24(const PeImpMovie *m, const uint8_t *src_rgb, uint8_t *dst_320x240) {
+    const unsigned stride = movie_stride(m->width);
+    const unsigned out_w = 320, out_h = 240;
+    const unsigned width = m->width * out_h > m->height * out_w ? out_w : m->width * out_h / m->height;
+    const unsigned height = m->width * out_h > m->height * out_w ? m->height * out_w / m->width : out_h;
+    const unsigned left = (out_w - width) / 2, top = (out_h - height) / 2;
+    memset(dst_320x240, 0, out_w * out_h * 3);
+    for (unsigned y = 0; y < height; ++y) {
+        const unsigned sy = y * m->height / height;
+        uint8_t *dst_row = dst_320x240 + ((top + y) * out_w + left) * 3;
+        const uint8_t *src_row = src_rgb + sy * stride * 3;
+        for (unsigned x = 0; x < width; ++x) {
+            const uint8_t *sp = src_row + (x * m->width / width) * 3;
+            dst_row[x * 3 + 0] = sp[0];
+            dst_row[x * 3 + 1] = sp[1];
+            dst_row[x * 3 + 2] = sp[2];
+        }
+    }
+}
+
+int pe_re_stage_title_movie_frame(const char *asset, unsigned frame_index, uint8_t *rgb24_320x240) {
+    if (!asset || !rgb24_320x240 || !s_store[0]) return 0;
+    PeImpMovie *m = NULL;
+    char why[160] = "";
+    if (pe_imp_catalog_movie(s_store, asset, &m, why, sizeof why) || !m || !m->frames) {
+        pe_imp_movie_free(m);
+        return 0;
+    }
+    if (frame_index >= m->frames) frame_index = m->frames - 1;
+    const unsigned sw = movie_stride(m->width), sh = movie_stride(m->height);
+    uint8_t *tmp = malloc((size_t)sw * sh * 3);
+    int ok = 0;
+    if (tmp && !pe_imp_mdec_decode(m->frame_data + m->offset[frame_index], m->size[frame_index],
+                                   sw, sh, tmp, why, sizeof why)) {
+        fit_mdec_to_rgb24(m, tmp, rgb24_320x240);
+        ok = 1;
+    }
+    free(tmp);
+    pe_imp_movie_free(m);
+    return ok;
+}
+
+void pe_re_stage_title_movie_stop(void) {
+    if (s_title_movie.audio) SDL_DestroyAudioStream(s_title_movie.audio);
+    pe_imp_movie_free(s_title_movie.asset);
+    free(s_title_movie.rgb);
+    memset(&s_title_movie, 0, sizeof s_title_movie);
+}
+
+int pe_re_stage_title_movie_start(const char *asset) {
+    pe_re_stage_title_movie_stop();
+    if (!asset || !s_store[0]) return 0;
+    char why[160] = "";
+    if (pe_imp_catalog_movie(s_store, asset, &s_title_movie.asset, why, sizeof why) ||
+        !s_title_movie.asset || !s_title_movie.asset->frames) {
+        pe_re_stage_title_movie_stop();
+        return 0;
+    }
+    const PeImpMovie *m = s_title_movie.asset;
+    if (!pe_imp_movie_clip(m, 0, 0, &s_title_movie.clip)) {
+        pe_re_stage_title_movie_stop();
+        return 0;
+    }
+    s_title_movie.rgb = malloc((size_t)movie_stride(m->width) * movie_stride(m->height) * 3);
+    if (!s_title_movie.rgb) {
+        pe_re_stage_title_movie_stop();
+        return 0;
+    }
+    s_title_movie.frame = UINT32_MAX;
+    s_title_movie.elapsed_ms = 0;
+
+    const char *clock = SDL_getenv("PSYZ_AUDIO_CLOCK");
+    if (!clock || strcmp(clock, "video") != 0) {
+        uint32_t frames = 0;
+        int16_t *pcm = pe_imp_movie_pcm(m, &s_title_movie.clip, 1, 1, &frames,
+                                        &s_title_movie.audio_rate, &s_title_movie.audio_channels);
+        if (pcm) {
+            SDL_AudioSpec spec = {SDL_AUDIO_S16, (int)s_title_movie.audio_channels, (int)s_title_movie.audio_rate};
+            SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+            const int bytes = (int)(frames * s_title_movie.audio_channels * sizeof *pcm);
+            if (stream && SDL_SetAudioStreamGain(stream, (float)Psyz_AudioGetOutputVolume() / 100.0f) &&
+                SDL_PutAudioStreamData(stream, pcm, bytes) && SDL_FlushAudioStream(stream) &&
+                SDL_ResumeAudioStreamDevice(stream)) {
+                s_title_movie.audio = stream;
+                s_title_movie.audio_bytes = bytes;
+            } else if (stream) {
+                SDL_DestroyAudioStream(stream);
+            }
+            free(pcm);
+        }
+    }
+    return 1;
+}
+
+int pe_re_stage_title_movie_tick(uint8_t *rgb24_320x240, unsigned dt_ms) {
+    const PeImpMovie *m = s_title_movie.asset;
+    if (!m || !rgb24_320x240) return 0;
+    s_title_movie.elapsed_ms += dt_ms;
+
+    uint32_t target = 0;
+    if (s_title_movie.audio && s_title_movie.audio_rate > 0) {
+        const int queued = SDL_GetAudioStreamQueued(s_title_movie.audio);
+        if (queued >= 0 && queued <= s_title_movie.audio_bytes) {
+            const unsigned played_frames = (unsigned)(s_title_movie.audio_bytes - queued) /
+                                           (s_title_movie.audio_channels * sizeof(int16_t));
+            const uint64_t played_ms = (uint64_t)played_frames * 1000u / s_title_movie.audio_rate;
+            target = (uint32_t)(played_ms * 15u / 1000u);
+        } else {
+            target = (uint32_t)((uint64_t)s_title_movie.elapsed_ms * 15u / 1000u);
+        }
+    } else {
+        target = (uint32_t)((uint64_t)s_title_movie.elapsed_ms * 15u / 1000u);
+    }
+
+    if (target >= m->frames) return 0;
+    if (target != s_title_movie.frame) {
+        char why[160] = "";
+        if (pe_imp_mdec_decode(m->frame_data + m->offset[target], m->size[target],
+                               movie_stride(m->width), movie_stride(m->height),
+                               s_title_movie.rgb, why, sizeof why)) {
+            return 0;
+        }
+        fit_mdec_to_rgb24(m, s_title_movie.rgb, rgb24_320x240);
+        s_title_movie.frame = target;
+    }
+    return 1;
+}
+
 static void link_quad(RenderNativeTag *entry, RenderTexturedQuad *quad) {
     quad->tag.address = entry->address;
     entry->address = (uintptr_t)quad;
@@ -2523,6 +2665,7 @@ void pe_re_stage_init(const char *mod_id, const char *store) {
 
 void pe_re_stage_shutdown(void) {
     pe_re_stage_movie_stop();
+    pe_re_stage_title_movie_stop();
     clear_actor_banks();
     s_show = s_walk.active = 0;
     clear_climb();
