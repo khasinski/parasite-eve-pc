@@ -10,6 +10,7 @@
 
 int g_pe_mut_enabled = 0;
 int g_pe_mut_scope = PE_MUT_SCOPE_EX_AUTO;
+int g_pe_mut_playthrough = PE_MUT_PLAYTHROUGH_EX;
 int g_pe_mut_ex_intensity = PE_MUT_EX_STANDARD;
 int g_pe_mut_active_casts = 1;
 int g_pe_mut_sfx_mode = PE_MUT_SFX_MODE_IMPACT;
@@ -18,6 +19,11 @@ int g_pe_mut_bp_bonus = 1;
 
 static int mutation_init(void)
 {
+    static const char *const s_playthrough_names[PE_MUT_PLAYTHROUGH_COUNT] = {
+        "EX Only",
+        "Normal Only",
+        "Both",
+    };
     static const char *const s_scope_names[PE_MUT_SCOPE_COUNT] = {
         "Pilot (Day 2)",
         "EX Mode Auto",
@@ -36,6 +42,7 @@ static int mutation_init(void)
 
     g_pe_mut_enabled = 0;
     g_pe_mut_scope = PE_MUT_SCOPE_EX_AUTO;
+    g_pe_mut_playthrough = PE_MUT_PLAYTHROUGH_EX;
     g_pe_mut_ex_intensity = PE_MUT_EX_STANDARD;
     g_pe_mut_active_casts = 1;
     g_pe_mut_sfx_mode = PE_MUT_SFX_MODE_IMPACT;
@@ -48,8 +55,11 @@ static int mutation_init(void)
     if (pe_menu_register_toggle(PE_PAGE_MUTATION, "Enabled",
             "Experimental. Mutate regular enemies with biological traits (bosses remain vanilla).",
             &g_pe_mut_enabled, NULL) != 0 ||
+        pe_menu_register_choice(PE_PAGE_MUTATION, "Playthrough",
+            "Choose where mutations can appear. EX Only is the default.",
+            &g_pe_mut_playthrough, s_playthrough_names, PE_MUT_PLAYTHROUGH_COUNT) != 0 ||
         pe_menu_register_choice(PE_PAGE_MUTATION, "Scope",
-            "EX Mode Auto: active on NG+/Chrysler. EX + Chrysler: tower & Day 6. Pilot: curated Day 2/3. All: any non-boss.",
+            "EX Auto and EX + Chrysler use regular fights on Normal. Pilot covers curated Days 2/3. All covers non-boss fights.",
             &g_pe_mut_scope, s_scope_names, PE_MUT_SCOPE_COUNT) != 0 ||
         pe_menu_register_choice(PE_PAGE_MUTATION, "EX Intensity",
             "Standard: paced EX & Chrysler curve. Relentless: higher density & earlier Apex packs.",

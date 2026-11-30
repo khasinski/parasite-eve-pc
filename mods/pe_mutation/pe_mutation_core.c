@@ -413,7 +413,7 @@ void pe_mut_assign_twins(int slot_a, int slot_b)
     s_battle.slots[slot_b].twin_partner = slot_a;
 }
 
-static void assign_battle_mutations(int room)
+static void assign_battle_mutations(int room, int is_ex)
 {
     int eligible[PE_MUT_MAX_SLOTS];
     int eligible_species[PE_MUT_MAX_SLOTS];
@@ -451,7 +451,7 @@ static void assign_battle_mutations(int room)
     s_battle.seed = mix32((uint32_t)room * 2654435761u ^ (uint32_t)eligible_count * 1013904223u);
 
     /* EX Mode Auto / EX + Chrysler Focus delegate to the EX Director. */
-    if (g_pe_mut_scope == PE_MUT_SCOPE_EX_AUTO || g_pe_mut_scope == PE_MUT_SCOPE_EX_CHRYSLER) {
+    if (is_ex && (g_pe_mut_scope == PE_MUT_SCOPE_EX_AUTO || g_pe_mut_scope == PE_MUT_SCOPE_EX_CHRYSLER)) {
         pe_mut_ex_assign_encounter(&s_battle, room, eligible, eligible_species,
                                    eligible_count, is_chrysler, max_enemy_hp);
         return;
@@ -661,7 +661,11 @@ int pe_mut_on_battle_update(void *context, void *user)
     (void)context;
     (void)user;
 
-    if (!g_pe_mut_enabled) {
+    const int is_ex = g_AyaSaveState.new_game_count > 0;
+    const int playthrough_allowed =
+        g_pe_mut_playthrough == PE_MUT_PLAYTHROUGH_BOTH ||
+        g_pe_mut_playthrough == (is_ex ? PE_MUT_PLAYTHROUGH_EX : PE_MUT_PLAYTHROUGH_NORMAL);
+    if (!g_pe_mut_enabled || !playthrough_allowed) {
         if (s_battle.active)
             pe_mut_reset_battle();
         return 0;
@@ -672,7 +676,7 @@ int pe_mut_on_battle_update(void *context, void *user)
         pe_mut_reset_battle();
 
     if (!s_battle.active && g_BattleFrameCounter >= 1)
-        assign_battle_mutations(room);
+        assign_battle_mutations(room, is_ex);
 
     if (!s_battle.active)
         return 0;

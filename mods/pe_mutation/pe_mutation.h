@@ -29,6 +29,13 @@ typedef enum PeMutTier {
     PE_MUT_TIER_APEX = 3
 } PeMutTier;
 
+typedef enum PeMutPlaythrough {
+    PE_MUT_PLAYTHROUGH_EX = 0,
+    PE_MUT_PLAYTHROUGH_NORMAL,
+    PE_MUT_PLAYTHROUGH_BOTH,
+    PE_MUT_PLAYTHROUGH_COUNT
+} PeMutPlaythrough;
+
 typedef enum PeMutScope {
     PE_MUT_SCOPE_PILOT = 0,
     PE_MUT_SCOPE_EX_AUTO = 1,
@@ -239,6 +246,7 @@ static inline int pe_mut_slot_has_trait(const PeMutSlotState *st, PeMutTraitId t
 /* Shared runtime settings (owned by pe_mutation.c) */
 extern int g_pe_mut_enabled;
 extern int g_pe_mut_scope;
+extern int g_pe_mut_playthrough;
 extern int g_pe_mut_ex_intensity;
 extern int g_pe_mut_active_casts;
 extern int g_pe_mut_sfx_mode;
