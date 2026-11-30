@@ -199,3 +199,8 @@ Simulated a full EX1 progression curve from Normal clear (+55 carried weapon ATK
 
 - **Weapon progression arc works as intended:** Your carried Normal weapon comfortably clears EX Days 1–6 and Chrysler F1–30, and pivoting your `+bonus` onto a found Chrysler base weapon around F31–40 delivers a huge, rewarding power spike (cutting F51–60 TTK in half and bringing all classes into a tight `5.5–7.1t` band, with single-target Rifle at `9.65t`).
 - **BP progression arc (`pe_bp`):** Across ~3,500 estimated EX1 BP (carryover + EX Story + Chrysler + ~199 Mutation BP), spending BP on **Mastery + Fortitude + Active Time** (`2,800 BP` core Mastery/Fortitude + `700 BP` Active Time) dramatically outperforms direct BP→ATK (`100 BP/+1` = only `+35` ATK total), confirming Tools + Chrysler base drops are the true weapon upgrade engine while `pe_bp` owns build/survival/tempo progression.
+- **Carried armor survival & PE sustainability arc (`--career`):** Starting from a carried Normal armor (base DEF 45 / PE 30, `+35` DEF / `+25` PE carried, `+8` DEF / `+6` PE per band) vs. pivoting to an endgame Chrysler armor at F31–40 (base DEF 95 / PE 65) produces a clean progression curve:
+  - F1–10: `3.6%` max HP lost/fight (warm-up) → F21–30: `34.9%` (motivates armor upgrade)
+  - F41–50: `58.9%` Stay vs. **`34.2%` Pivot**
+  - F51–60: `73.0%` Stay vs. **`48.4%` Pivot** (`560 PE` pool)
+  - F61–77: `66.2%` Stay vs. **`48.4%` Pivot** (`646 PE` pool — sustainable with `Barrier` Mastery 3, `Heal 3`, and Mutation PE refills).

@@ -423,6 +423,49 @@ def print_career_simulation(creatures: list[Creature], trials: int, seed: int) -
               f"{scores[(6,'stay')]:>10.2f}t | {scores[(6,'pivot')]:>11.2f}t | "
               f"{scores[(7,'stay')]:>10.2f}t | {scores[(7,'pivot')]:>11.2f}t")
 
+    print("\n=== END-TO-END EX1 ARMOR SURVIVAL & PE SUSTAINABILITY (Stay vs. Chrysler Pivot) ===")
+    print("Carried Normal armor: base DEF 45 / PE 30 (+35 DEF / +25 PE carried, +8 DEF / +6 PE per band).")
+    print("Chrysler armor pivot (F31-40+): base DEF 95 / PE 65 with carried +bonus transferred.")
+    print("Models ~0.65 landed enemy hits/turn (after dodging & Better AI stagger) + Mutation threat (Volatile/Scavenger).")
+    print(f"{'Floor Band':<20} | {'Aya HP':>6} | {'Stay DEF':>8} | {'Pivot DEF':>9} | {'Stay Dmg%':>9} | {'Pivot Dmg%':>10} | {'PE Pool (Piv)':>13} | {'Status'}")
+    print("-" * 108)
+
+    # Approximate Chrysler enemy attack power curve per floor band (calibrated to F1-10 ~65 -> F61-77 ~265)
+    band_enemy_atk = (65, 95, 130, 165, 200, 235, 270)
+    band_avg_turns = (2.1, 3.3, 4.7, 5.5, 6.2, 6.8, 5.9)  # with EX Mode Balance + Pivot weapons
+    for i, band in enumerate(FLOOR_BANDS):
+        bonus_def = 35 + i * 8
+        bonus_pe = 25 + i * 6
+        stay_def = 45 + bonus_def + (band.index * 4)   # includes Aya base DEF growth
+        pivot_def = (95 if band.index >= pivot_band_index else 45) + bonus_def + (band.index * 4)
+        pivot_pe = band.aya_max_pe + (65 if band.index >= pivot_band_index else 30) + bonus_pe
+
+        # Landed enemy hits per fight (after player movement & Better AI windup readability)
+        landed_hits = band_avg_turns[i] * 0.65
+        e_atk = band_enemy_atk[i] * (1.0 + 0.06 * band.mut_chance)  # mild Scavenger/Berserk avg lift
+        # Barrier absorbs ~1 hit per fight in F31+ (costs maxPe/6 * 2/3 with PE Light + Mastery 3)
+        barrier_absorbs = 1.0 if band.index >= 4 else 0.0
+        eff_hits = max(0.5, landed_hits - barrier_absorbs)
+
+        stay_per_hit = max(4.0, (e_atk - stay_def * 0.85) * 1.15)
+        pivot_per_hit = max(4.0, (e_atk - pivot_def * 0.85) * 1.15)
+
+        # Add bounded Volatile Rupture edge-clip risk (~2% avg max HP on volatile bands)
+        mut_splash_pct = 2.0 if band.index in (1, 5, 7) else 0.5
+        stay_dmg_pct = (eff_hits * stay_per_hit) / band.aya_max_hp * 100.0 + mut_splash_pct
+        pivot_dmg_pct = (eff_hits * pivot_per_hit) / band.aya_max_hp * 100.0 + mut_splash_pct
+
+        status = "OK (tense)"
+        if pivot_dmg_pct > 55.0:
+            status = "HIGH THREAT"
+        elif pivot_dmg_pct < 8.0:
+            status = "LIGHT (warm-up)"
+        elif stay_dmg_pct > 55.0 and pivot_dmg_pct <= 55.0:
+            status = "PIVOT REWARDED"
+
+        print(f"{band.label:<20} | {band.aya_max_hp:>6} | {stay_def:>8} | {pivot_def:>9} | "
+              f"{stay_dmg_pct:>8.1f}% | {pivot_dmg_pct:>9.1f}% | {pivot_pe:>10} PE | {status}")
+
     print("\n=== EX1 END-TO-END BP BUDGET & ALLOCATION COMPARISON (pe_bp real prices) ===")
     # Realistic EX1 BP budget: ~600 Normal carryover + ~900 EX Story + ~1800 Chrysler + ~199 Mutation = ~3500 BP
     total_bp = 3500
