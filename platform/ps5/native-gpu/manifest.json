@@ -3851,7 +3851,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "b31618ae016a6633b64163f8903e0eccba172eefed21c095def0e2ec76e4b370"
+      "sha256": "ec694bef67969e2e57366006964c0acf113c5461c42d4d9e6eabcd9a9b2d7857"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4423,7 +4423,7 @@
     },
     {
       "path": "mods/pe_qol/pe_qol.c",
-      "sha256": "b0cf65a09cb930a539f4e9b98a1e92c3eea90b491d4ec5689fe6a7b407ba6c35"
+      "sha256": "9b375c6a3330f362393893b03efbfd45d5b4b47df548e56480444e4fb3073166"
     },
     {
       "path": "mods/pe_quicksave/pe_quicksave.c",
@@ -4463,7 +4463,7 @@
     },
     {
       "path": "mods/pe_rebalance/pe_rebalance.c",
-      "sha256": "653f98b21428128bbc70af07f18b00fb16903a9ad1aa77712252962ae0e63ba2"
+      "sha256": "e20d3e413153cdee299ab67f6a96c1ab72275c81ccb90936dbe63c3c5b45d8ec"
     },
     {
       "path": "mods/pe_rebalance/pe_weapon_power.c",
@@ -5054,8 +5054,8 @@
       "sha256": "dfb61038d91c3a03dca1ed4bf1d9d8065b33218a56ff3a02ed240a91a489d7b6"
     },
     {
-      "path": "mods/pe_rebalance/pe_charms.c",
-      "sha256": "bbc2874aab9eeb8d8a9797894033bed1f1ec8052d40113d2aedcd2ded3900522"
+      "path": "mods/pe_qol/pe_charms.c",
+      "sha256": "db0b232c476a82a90a3e37f9b3b0a137b42662ac0537e992bb0db2def172ea4f"
     }
   ]
 }

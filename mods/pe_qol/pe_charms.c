@@ -122,8 +122,8 @@ static int pe_charms_help_text(void *ctx, void *user) {
 
 void pe_charms_register(const char *mod_id) {
     pe_menu_begin(PE_MENU_PAGE);
-    pe_menu_page(PE_PAGE_PE_BALANCE, "Parasite Energy, items, and charm passives.", 20);
-    pe_menu_register_toggle(PE_PAGE_PE_BALANCE, "Maeda's Good Luck Charms",
+    pe_menu_page("QoL", "Optional quality-of-life assists.", 45);
+    pe_menu_register_toggle("QoL", "Maeda's Good Luck Charms",
         "Carried Maeda charms grant small passive buffs.", &s_enabled, NULL);
     pe_hook_add(PE_HOOK_POWER_COST, pe_charms_power_cost, NULL, PE_PRIORITY_LATE, mod_id);
     pe_hook_add(PE_HOOK_SPELL_DONE, pe_charms_spell_done, NULL, PE_PRIORITY_LATE, mod_id);

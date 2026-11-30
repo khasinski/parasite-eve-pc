@@ -31,8 +31,11 @@ Combatant *pe_aya_core(void) { return &s_aya; }
 void pe_menu_begin(const char *p) { (void)p; }
 int pe_menu_page(const char *n, const char *d, int o) { (void)n; (void)d; (void)o; return 0; }
 int pe_menu_register_toggle(const char *p, const char *l, const char *d, int *v, PeMenuPerFrame f) {
-    (void)p; (void)d; (void)f;
-    if (!strcmp(l, "Maeda's Good Luck Charms")) s_toggle = v;
+    (void)d; (void)f;
+    if (!strcmp(l, "Maeda's Good Luck Charms")) {
+        assert(!strcmp(p, "QoL"));
+        s_toggle = v;
+    }
     return 0;
 }
 int pe_hook_add(int id, PeHookFn fn, void *u, int p, const char *m) {
@@ -76,7 +79,7 @@ static void reset_state(void) {
 }
 
 int main(void) {
-    pe_charms_register("pe_rebalance");
+    pe_charms_register("pe_qol");
     assert(s_toggle != NULL && *s_toggle == 0);
     assert(s_hooks[PE_HOOK_POWER_COST] && s_hooks[PE_HOOK_SPELL_DONE] &&
            s_hooks[PE_HOOK_BATTLE_UPDATE] && s_hooks[PE_HOOK_BATTLE_REWARDS] &&

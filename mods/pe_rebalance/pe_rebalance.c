@@ -10,7 +10,6 @@
 void pe_mod_effects_register(const char *mod_id);
 void pe_pe_balance_register(const char *mod_id);
 void pe_weapon_power_register(const char *mod_id);
-void pe_charms_register(const char *mod_id);
 void pe_mod_effects_shutdown(void);
 
 static int rebalance_init(void) {
@@ -20,7 +19,6 @@ static int rebalance_init(void) {
     pe_weapon_power_register(MOD_ID);
     pe_mod_effects_register(MOD_ID);
     pe_pe_balance_register(MOD_ID);
-    pe_charms_register(MOD_ID);
     return 0;
 }
 
