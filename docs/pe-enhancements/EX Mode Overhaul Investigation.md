@@ -238,3 +238,14 @@ Live headless verification (`pe-ex-mode-overhaul` build, 0 warnings):
 - **EX `M413` (`new_game_count=1`, `Scope=EX Mode Auto`):** `pe_play.log` confirmed `ex_set_fight room=413 band=Chrysler F51-60 Resonance Ward primary=Mitochondrial Siphon bp_cap=3`.
 - **Normal `M085` (`new_game_count=0`, `Scope=EX Mode Auto`):** `0` mutation assignments (Normal mode remains 100% vanilla).
 - **PS5 compatibility export test:** `node tests/pe_compatibility_export_test.cjs` passed.
+
+### 7. Active Enemy Casts (`mods/pe_mutation/pe_mutation_casts.c`)
+Added a self-contained, data-driven active enemy ability scheduler under **F1 → PE Enhancements → Combat → Mitochondrial Mutation → Active Casts** (`On` by default when Mutation is enabled; zero native AI edits, zero PS1 RNG pollution, strictly pause-safe on `g_BattleModeState == 0`, max 1 active cast per battle):
+- **Mitochondrial Lance:** Locks Aya's ground position at windup onset (`50f` warning), renders an additive PS1 3D GTE-projected floor lane (`SetPolyG4`, `abr=1`) with a sweeping inner charge core, and resolves one bounded `8%` Aya max HP hit (`Barrier`-safe). Shooting the caster during windup cancels the cast and inflicts **Fracture** (`+25%` bonus damage on the next ordinary hit).
+- **Resonant Guard:** Channels a glowing cyan tether (`55f` windup → `150f` active ward) to an allied packmate (`-25%` incoming damage). Shooting the caster snaps the tether and applies **Shared Fracture** (`+25%` bonus hit) directly to the guarded ally.
+- **Forked Lance (Chrysler F31–77 & EX Set-Fights):** Branches into twin `±24°` 3D floor lanes with a safe center strip for Club/Shotgun positioning, while preserving full windup interrupt + Fracture counterplay.
+
+Live headless + visual screenshot verification (`0` compiler warnings, `pe_compatibility_export_test.cjs` `PASS`):
+- **EX `M085` (Plants):** `cast_assign`, `cast_windup` (`50f`), `cast_release hit=1`, `aya_damage loss=14` (`8%` of `181` HP), and visually confirmed 3D additive floor lane alignment.
+- **EX `M413` (Floor 55 Armadillos + Squirrel):** `cast_assign` (`Resonant Guard` on slot 1), `cast_windup` (`55f` → `ally=2`), `cast_guard_active` (`150f`), and visually confirmed glowing cyan tether to the Squirrel.
+- **Normal `M085` (`new_game_count=0`):** `0` mutations and `0` active casts.

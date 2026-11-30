@@ -337,8 +337,11 @@ void pe_mut_reset_battle(void)
 {
     memset(&s_battle, 0, sizeof s_battle);
     s_battle.bp_cap = s_tuning.bp_battle_cap;
-    for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i)
+    s_battle.cast_active_slot = -1;
+    for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i) {
         s_battle.slots[i].twin_partner = -1;
+        s_battle.slots[i].cast.ally_slot = -1;
+    }
     pe_ai_set_intensity_boost(0);
 }
 
@@ -473,7 +476,7 @@ static void assign_battle_mutations(int room)
     }
 }
 
-static void apply_bounded_aya_damage(int pct_max_hp, const char *reason)
+void pe_mut_apply_aya_damage(int pct_max_hp, const char *reason)
 {
     Combatant *aya = pe_aya_core();
     if (!aya || aya->curHP == 0 || aya->maxHP == 0)
@@ -535,7 +538,7 @@ static void detonate_volatile(int slot_idx)
 
     const int aya_dist = point_dist_units(st->volatile_x, st->volatile_z, g_PlayerEntity);
     if (aya_dist <= s_tuning.volatile_blast_radius_u)
-        apply_bounded_aya_damage(s_tuning.volatile_aya_hp_pct, "volatile_rupture");
+        pe_mut_apply_aya_damage(s_tuning.volatile_aya_hp_pct, "volatile_rupture");
 
     int chain_hits = 0;
     for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i) {
@@ -790,7 +793,7 @@ int pe_mut_on_battle_update(void *context, void *user)
                 st->necrotic_exposure++;
                 if (st->necrotic_exposure >= s_tuning.necrotic_exposure_frames) {
                     st->necrotic_exposure = 0;
-                    apply_bounded_aya_damage(s_tuning.necrotic_aya_hp_pct, "necrotic_bloom");
+                    pe_mut_apply_aya_damage(s_tuning.necrotic_aya_hp_pct, "necrotic_bloom");
                 }
             } else if (st->necrotic_exposure > 0) {
                 st->necrotic_exposure--;
@@ -802,6 +805,8 @@ int pe_mut_on_battle_update(void *context, void *user)
     s_battle.siphon_draining = any_siphon_draining;
     s_battle.twin_berserk_active = any_twin_berserk;
     pe_ai_set_intensity_boost((any_catalyst_live || any_twin_berserk) ? 1 : 0);
+
+    pe_mut_casts_update(&s_battle);
     return 0;
 }
 
@@ -946,6 +951,9 @@ int pe_mut_on_enemy_damage(void *context, void *user)
             }
         }
     }
+
+    /* Active enemy cast interactions: Resonant Guard ward, Fracture consume, Windup interrupt. */
+    pe_mut_casts_on_enemy_damage(&s_battle, slot_idx, query->damage, query->ordinary);
 
     /* Volatile Rupture: arm the death-swell fuse immediately on lethal hit. */
     if (pe_mut_slot_has_trait(st, PE_MUT_VOLATILE_RUPTURE) && !st->volatile_armed &&

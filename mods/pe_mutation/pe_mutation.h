@@ -43,6 +43,35 @@ typedef enum PeMutExIntensity {
     PE_MUT_EX_INTENSITY_COUNT
 } PeMutExIntensity;
 
+typedef enum PeMutCastKind {
+    PE_MUT_CAST_NONE = 0,
+    PE_MUT_CAST_MITO_LANCE,
+    PE_MUT_CAST_RESONANT_GUARD,
+    PE_MUT_CAST_FORKED_LANCE,
+    PE_MUT_CAST_COUNT
+} PeMutCastKind;
+
+typedef enum PeMutCastPhase {
+    PE_MUT_CAST_READY = 0,
+    PE_MUT_CAST_WINDUP,
+    PE_MUT_CAST_ACTIVE,
+    PE_MUT_CAST_RECOVERY,
+    PE_MUT_CAST_COOLDOWN
+} PeMutCastPhase;
+
+typedef struct PeMutCastState {
+    PeMutCastKind kind;
+    PeMutCastPhase phase;
+    int timer;
+    int max_timer;
+    int ally_slot;                 /* Resonant Guard target slot, or -1 */
+    int origin_x, origin_y, origin_z;
+    double dir_x, dir_z;           /* unit direction vector locked at windup */
+    double length_u;               /* lane length in field units */
+    double half_width_u;           /* lane half-width in field units */
+    int hit_applied;               /* ensures <= 1 damaging hit per cast */
+} PeMutCastState;
+
 typedef struct PeMutTraitConfig {
     PeMutTraitId id;
     const char *name;
@@ -159,6 +188,10 @@ typedef struct PeMutSlotState {
     int frenzy_crashed_cycle;
     int frenzy_crash_frames;
 
+    /* Active enemy cast & Fracture counter-opening */
+    PeMutCastState cast;
+    int fracture_frames;           /* >0: next ordinary hit deals +25% Fracture bonus */
+
     /* Brief HUD feedback flash */
     int flash_frames;
     unsigned char flash_r, flash_g, flash_b;
@@ -174,6 +207,8 @@ typedef struct PeMutBattleState {
     int catalyst_active;
     int siphon_draining;           /* 1 while any live Siphon is within range of Aya */
     int twin_berserk_active;       /* 1 while any live Twin is in Berserk Grief */
+    int cast_active_slot;          /* slot currently owning the threat window, or -1 */
+    int battle_ticks;              /* unpaused battle simulation frames */
     int tracked_alive[PE_MUT_MAX_SLOTS];
     uint32_t seed;
     PeMutSlotState slots[PE_MUT_MAX_SLOTS];
@@ -189,6 +224,7 @@ static inline int pe_mut_slot_has_trait(const PeMutSlotState *st, PeMutTraitId t
 extern int g_pe_mut_enabled;
 extern int g_pe_mut_scope;
 extern int g_pe_mut_ex_intensity;
+extern int g_pe_mut_active_casts;
 extern int g_pe_mut_indicators;
 extern int g_pe_mut_bp_bonus;
 
@@ -212,12 +248,21 @@ void pe_mut_ex_assign_encounter(PeMutBattleState *battle, int room,
                                 const int *eligible_slots, const int *eligible_species,
                                 int eligible_count, int is_chrysler, int max_enemy_hp);
 
+/* Active enemy casts (pe_mutation_casts.c) */
+const char *pe_mut_cast_name(PeMutCastKind kind);
+void pe_mut_casts_assign(PeMutBattleState *battle, int slot_idx, PeMutCastKind kind);
+void pe_mut_casts_update(PeMutBattleState *battle);
+void pe_mut_casts_on_enemy_damage(PeMutBattleState *battle, int slot_idx,
+                                  int *damage, int ordinary);
+void pe_mut_casts_draw_hud(const PeMutBattleState *battle, unsigned buffer);
+
 /* HUD hook (pe_mutation_hud.c) */
 int pe_mut_on_battle_hud(void *context, void *user);
 
-/* Helpers shared between core, EX director, and HUD */
+/* Helpers shared between core, EX director, casts, and HUD */
 const FieldActor *pe_mut_find_actor_for_slot(int slot_index);
 int pe_mut_project_world_point(int fixed_x, int fixed_y, int fixed_z, double *out_sx, double *out_sy);
+void pe_mut_apply_aya_damage(int pct_max_hp, const char *reason);
 void pe_mut_assign_slot(int slot_idx, PeMutTraitId trait, PeMutTraitId secondary, PeMutTier tier);
 void pe_mut_assign_twins(int slot_a, int slot_b);
 

@@ -11,6 +11,7 @@
 int g_pe_mut_enabled = 0;
 int g_pe_mut_scope = PE_MUT_SCOPE_EX_AUTO;
 int g_pe_mut_ex_intensity = PE_MUT_EX_STANDARD;
+int g_pe_mut_active_casts = 1;
 int g_pe_mut_indicators = 1;
 int g_pe_mut_bp_bonus = 1;
 
@@ -30,6 +31,7 @@ static int mutation_init(void)
     g_pe_mut_enabled = 0;
     g_pe_mut_scope = PE_MUT_SCOPE_EX_AUTO;
     g_pe_mut_ex_intensity = PE_MUT_EX_STANDARD;
+    g_pe_mut_active_casts = 1;
     g_pe_mut_indicators = 1;
     g_pe_mut_bp_bonus = 1;
     pe_mut_reset_battle();
@@ -45,6 +47,9 @@ static int mutation_init(void)
         pe_menu_register_choice(PE_PAGE_MUTATION, "EX Intensity",
             "Standard: paced EX & Chrysler curve. Relentless: higher density & earlier Apex packs.",
             &g_pe_mut_ex_intensity, s_ex_intensity_names, PE_MUT_EX_INTENSITY_COUNT) != 0 ||
+        pe_menu_register_toggle(PE_PAGE_MUTATION, "Active Casts",
+            "Allow EX & Chrysler enemies to channel telegraphed abilities (Mitochondrial Lance, Resonant Guard, Forked Lance).",
+            &g_pe_mut_active_casts, NULL) != 0 ||
         pe_menu_register_toggle(PE_PAGE_MUTATION, "Indicators",
             "Show trait emblems, Volatile fuse bars, Synaptic/Twin links, and Apex badges.",
             &g_pe_mut_indicators, NULL) != 0 ||

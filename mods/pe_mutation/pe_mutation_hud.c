@@ -324,5 +324,7 @@ int pe_mut_on_battle_hud(void *context, void *user)
         }
     }
 
+    pe_mut_casts_draw_hud(state, buffer);
+
     return 0;
 }

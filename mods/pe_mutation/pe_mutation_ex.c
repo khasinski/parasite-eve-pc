@@ -205,23 +205,24 @@ typedef struct PeMutExSetFight {
     PeMutTraitId partner_slot_trait; /* PE_MUT_NONE unless a 2nd distinct slot gets a support trait */
     PeMutTier tier;
     int min_enemies;
+    PeMutCastKind cast_kind;         /* optional active cast assigned to caster slot */
 } PeMutExSetFight;
 
 static const PeMutExSetFight s_ex_set_fights[] = {
     /* EX Story signatures */
-    {  59, PE_MUT_VOLATILE_RUPTURE,    PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1 }, /* Day 2 Snakes */
-    {  66, PE_MUT_TWIN_LINK,           PE_MUT_NONE,              PE_MUT_TIER_ALPHA,    2 }, /* Day 2 Red Snakes */
-    {  80, PE_MUT_SYMBIOTIC_SCAVENGER, PE_MUT_SYNAPTIC_CATALYST, PE_MUT_TIER_CHAMPION, 2 }, /* Day 2 Bear+Blackbird */
-    {  81, PE_MUT_SYNAPTIC_CATALYST,   PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 2 }, /* Day 2 Blackbirds */
-    {  85, PE_MUT_CALCIFIED_CARAPACE,  PE_MUT_SYNAPTIC_CATALYST, PE_MUT_TIER_CHAMPION, 2 }, /* Day 2 Plants */
-    { 104, PE_MUT_MITO_SIPHON,         PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1 }, /* Day 3 Spiders */
-    { 107, PE_MUT_TWIN_LINK,           PE_MUT_NONE,              PE_MUT_TIER_ALPHA,    2 }, /* Day 3 Dogmen */
-    { 110, PE_MUT_SYMBIOTIC_SCAVENGER, PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 2 }, /* Day 3 Yellow Rats */
+    {  59, PE_MUT_VOLATILE_RUPTURE,    PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1, PE_MUT_CAST_NONE },           /* Day 2 Snakes */
+    {  66, PE_MUT_TWIN_LINK,           PE_MUT_NONE,              PE_MUT_TIER_ALPHA,    2, PE_MUT_CAST_NONE },           /* Day 2 Red Snakes */
+    {  80, PE_MUT_SYMBIOTIC_SCAVENGER, PE_MUT_SYNAPTIC_CATALYST, PE_MUT_TIER_CHAMPION, 2, PE_MUT_CAST_RESONANT_GUARD }, /* Day 2 Bear+Blackbird */
+    {  81, PE_MUT_SYNAPTIC_CATALYST,   PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 2, PE_MUT_CAST_NONE },           /* Day 2 Blackbirds */
+    {  85, PE_MUT_CALCIFIED_CARAPACE,  PE_MUT_SYNAPTIC_CATALYST, PE_MUT_TIER_CHAMPION, 2, PE_MUT_CAST_MITO_LANCE },     /* Day 2 Plants */
+    { 104, PE_MUT_MITO_SIPHON,         PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1, PE_MUT_CAST_MITO_LANCE },     /* Day 3 Spiders */
+    { 107, PE_MUT_TWIN_LINK,           PE_MUT_NONE,              PE_MUT_TIER_ALPHA,    2, PE_MUT_CAST_NONE },           /* Day 3 Dogmen */
+    { 110, PE_MUT_SYMBIOTIC_SCAVENGER, PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 2, PE_MUT_CAST_RESONANT_GUARD }, /* Day 3 Yellow Rats */
     /* Chrysler Building verified signatures */
-    { 308, PE_MUT_VOLATILE_RUPTURE,    PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1 }, /* F1-10 Rats */
-    { 406, PE_MUT_CALCIFIED_CARAPACE,  PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1 }, /* F45 Scorpion */
-    { 413, PE_MUT_MITO_SIPHON,         PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1 }, /* F55 Armadillos+Squirrel */
-    { 416, PE_MUT_TWIN_LINK,           PE_MUT_NONE,              PE_MUT_TIER_ALPHA,    2 }, /* F55 Double Squirrel */
+    { 308, PE_MUT_VOLATILE_RUPTURE,    PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1, PE_MUT_CAST_NONE },           /* F1-10 Rats */
+    { 406, PE_MUT_CALCIFIED_CARAPACE,  PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1, PE_MUT_CAST_FORKED_LANCE },   /* F45 Scorpion */
+    { 413, PE_MUT_MITO_SIPHON,         PE_MUT_NONE,              PE_MUT_TIER_CHAMPION, 1, PE_MUT_CAST_RESONANT_GUARD }, /* F55 Armadillos+Squirrel */
+    { 416, PE_MUT_TWIN_LINK,           PE_MUT_NONE,              PE_MUT_TIER_ALPHA,    2, PE_MUT_CAST_FORKED_LANCE },   /* F55 Double Squirrel */
 };
 
 /* Curated, pre-approved Apex dual-trait pairs (Chrysler F61-77 only). */
@@ -408,6 +409,46 @@ static PeMutTraitId pick_weighted_trait(const PeMutBandConfig *band, int species
     return PE_MUT_NONE;
 }
 
+static void assign_dynamic_ex_cast(PeMutBattleState *battle, const PeMutBandConfig *band,
+                                   const int *eligible_slots, int eligible_count,
+                                   int lead_idx, uint32_t h0)
+{
+    if (!g_pe_mut_active_casts || eligible_count <= 0)
+        return;
+
+    int cast_chance = 0;
+    int allow_forked = 0;
+    if (band->band_id >= 3 && band->band_id <= 6) {
+        cast_chance = 35;
+    } else if (band->band_id >= 12 && band->band_id <= 13) {
+        cast_chance = 45;
+    } else if (band->band_id >= 14) {
+        cast_chance = 55;
+        allow_forked = 1;
+    }
+    if (cast_chance <= 0)
+        return;
+    if (g_pe_mut_ex_intensity == PE_MUT_EX_RELENTLESS)
+        cast_chance += 15;
+
+    if ((int)(ex_mix32(h0 ^ 0x5151u) % 100u) >= cast_chance)
+        return;
+
+    const int caster_idx = (eligible_count >= 2) ? ((lead_idx + 1) % eligible_count) : lead_idx;
+    const int caster_slot = eligible_slots[caster_idx];
+
+    PeMutCastKind pool[3];
+    int pool_n = 0;
+    pool[pool_n++] = PE_MUT_CAST_MITO_LANCE;
+    if (eligible_count >= 2 && (band->band_id >= 4 || band->band_id >= 12))
+        pool[pool_n++] = PE_MUT_CAST_RESONANT_GUARD;
+    if (allow_forked)
+        pool[pool_n++] = PE_MUT_CAST_FORKED_LANCE;
+
+    const PeMutCastKind pick = pool[ex_mix32(h0 ^ 0x7373u) % (uint32_t)pool_n];
+    pe_mut_casts_assign(battle, caster_slot, pick);
+}
+
 void pe_mut_ex_assign_encounter(PeMutBattleState *battle, int room,
                                 const int *eligible_slots, const int *eligible_species,
                                 int eligible_count, int is_chrysler, int max_enemy_hp)
@@ -441,9 +482,15 @@ void pe_mut_ex_assign_encounter(PeMutBattleState *battle, int room,
             if (sf->partner_slot_trait != PE_MUT_NONE && eligible_count >= 2)
                 pe_mut_assign_slot(eligible_slots[1], sf->partner_slot_trait, PE_MUT_NONE, PE_MUT_TIER_CHAMPION);
         }
+        if (g_pe_mut_active_casts && sf->cast_kind != PE_MUT_CAST_NONE) {
+            const int caster_slot = (sf->cast_kind == PE_MUT_CAST_RESONANT_GUARD && eligible_count >= 2)
+                                    ? eligible_slots[1] : eligible_slots[0];
+            pe_mut_casts_assign(battle, caster_slot, sf->cast_kind);
+        }
         record_recent_trait(sf->primary);
-        pe_log("mutation", "ex_set_fight room=%d band=%s primary=%s bp_cap=%d",
-               room, band->label, pe_mut_trait_config(sf->primary)->name, battle->bp_cap);
+        pe_log("mutation", "ex_set_fight room=%d band=%s primary=%s cast=%s bp_cap=%d",
+               room, band->label, pe_mut_trait_config(sf->primary)->name,
+               pe_mut_cast_name(sf->cast_kind), battle->bp_cap);
         return;
     }
 
@@ -528,6 +575,8 @@ void pe_mut_ex_assign_encounter(PeMutBattleState *battle, int room,
         if (second != PE_MUT_NONE)
             pe_mut_assign_slot(sub_slot, second, PE_MUT_NONE, PE_MUT_TIER_CHAMPION);
     }
+
+    assign_dynamic_ex_cast(battle, band, eligible_slots, eligible_count, lead_idx, h0);
 
     pe_log("mutation", "ex_band room=%d band=%s mutated=%d bp_cap=%d",
            room, band->label, battle->mutated_count, battle->bp_cap);
