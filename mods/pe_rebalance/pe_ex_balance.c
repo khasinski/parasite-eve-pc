@@ -63,7 +63,7 @@ static const PeExBalanceTuning s_tuning = {
         [PE_EX_WC_SHOTGUN]  = 30,
         [PE_EX_WC_RIFLE]    = 0,
         [PE_EX_WC_LAUNCHER] = 35,
-        [PE_EX_WC_MELEE]    = 45,
+        [PE_EX_WC_MELEE]    = 30,
     },
     .liberate_def_bypass_pct = 40,
     .liberate_damage_pct = 160,
@@ -240,7 +240,7 @@ void pe_ex_balance_register(const char *mod_id)
         "Boost Liberate DEF pierce (40%) and damage (+60%) in EX/Chrysler (Energy Shot unchanged).",
         &s_ex_liberate, NULL);
     pe_menu_register_toggle(PE_PAGE_EX_BALANCE, "EX high-DEF weapon parity",
-        "DEF >= 80 bypass in EX/Chrysler for Melee (45%), Launcher (35%), and Shotgun (30%).",
+        "DEF >= 80 bypass in EX/Chrysler for Launcher (35%), Shotgun (30%), and Melee (30%).",
         &s_ex_weapon_parity, NULL);
     pe_menu_register_toggle(PE_PAGE_EX_BALANCE, "EX Chrysler rewards",
         "Raise regular EX/Chrysler Junk cap (12->18) and +1 rare pity step (Normal mode & bosses unchanged).",

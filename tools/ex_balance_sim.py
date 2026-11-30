@@ -94,7 +94,7 @@ WEAPONS = (
 # Live pe_ex_balance.c tuning (EX/Chrysler regular enemies, DEF >= 80).
 EX_HIGH_DEF_THRESHOLD = 80
 EX_DEF_BYPASS: dict[str, float] = {}
-EX_CUSHION = {"Shotgun": 0.30, "Launcher": 0.35, "Melee": 0.45}
+EX_CUSHION = {"Shotgun": 0.30, "Launcher": 0.35, "Melee": 0.30}
 EX_LIBERATE_DEF_BYPASS = 0.40
 EX_LIBERATE_DMG_SCALE = 1.60
 # Per-milestone spending assumptions. This models affordability, not a save record.
