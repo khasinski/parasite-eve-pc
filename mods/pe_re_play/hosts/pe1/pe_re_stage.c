@@ -203,6 +203,12 @@ static struct {
     double x, z;
     int floor;
 } s_climb;
+static struct {
+    char asset[PE_IMP_ID_MAX];
+    unsigned move, player, frames, frame;
+    int active, loop, reverse, failed;
+    PeImpBuf row;
+} s_player_clip;
 
 static int s_scene_locked, s_scene_pose, s_scene_reverse;
 static unsigned s_scene_frame;
@@ -353,6 +359,11 @@ static void clear_climb(void) {
     memset(&s_climb, 0, sizeof s_climb);
 }
 
+static void clear_player_clip(void) {
+    free(s_player_clip.row.b);
+    memset(&s_player_clip, 0, sizeof s_player_clip);
+}
+
 static void climb_source_tree(const PeImpModel *model, int bone, int8_t *commands, int *count) {
     commands[(*count)++] = -1;
     commands[(*count)++] = (int8_t)bone;
@@ -384,7 +395,8 @@ static void climb_source_angles(const int16_t *sample, unsigned bones, int angle
     }
 }
 
-static int climb_row(const char *asset, unsigned player) {
+static int retarget_re2_row(const char *asset, unsigned move_index, unsigned player,
+                            unsigned expected_frames, PeImpBuf *out_row, unsigned *out_frames) {
     if (!g_PlayerEntity || !g_PlayerEntity->action_data) return 0;
     const RenderObjectEntity *aya = &g_PlayerEntity->render_object;
     RenderAnimationDataHeader *pose = g_PlayerEntity->action_data;
@@ -401,18 +413,20 @@ static int climb_row(const char *asset, unsigned player) {
     char why[160];
     PeImpModel model = {0};
     PeImpAnimation animation = {0};
+    int (*packed)[3] = NULL;
+    double (*root)[3] = NULL;
     int ok = 0;
     if (pe_imp_catalog_model(s_store, model_id, &model, why, sizeof why) ||
         pe_imp_catalog_animation(s_store, asset, &animation, why, sizeof why)) {
-        pe_mod_log("pe_re_play", "climb asset: %s", why);
+        pe_mod_log("pe_re_play", "player clip asset %s: %s", asset, why);
         goto done;
     }
     static const int16_t parent[] = {-1, 0, 1, 2, 3, 1, 5, 6, 0, 0, 9, 10, 0, 12, 13};
     if (model.bones != sizeof parent / sizeof *parent || memcmp(model.parent, parent, sizeof parent) ||
-        animation.bones != model.bones || animation.moves <= 6) goto done;
-    const PeImpMove *move = &animation.move[6];
-    /* The human one-level climb in pl_mv08 uses room move 6 and lands at frame 29. */
-    if (move->frames != 50) goto done;
+        animation.bones != model.bones || move_index >= animation.moves) goto done;
+    const PeImpMove *move = &animation.move[move_index];
+    if (!move->frames || (expected_frames && move->frames != expected_frames)) goto done;
+    const unsigned nframes = move->frames;
     int8_t commands[3 * PE_IMP_PARTS_MAX];
     PeImpMd from = {.parts = model.bones, .cmds = commands};
     PeImpMd to = {.parts = parts, .ncmds = aya->header->matrix_command_bytes, .cmds = aya->matrix_commands};
@@ -427,7 +441,7 @@ static int climb_row(const char *asset, unsigned player) {
     PeImpChain chains[CH_COUNT];
     PeImpMap map;
     if (pe_imp_chains(&to, chains)) {
-        pe_mod_log("pe_re_play", "climb target does not have the expected Aya bone chains");
+        pe_mod_log("pe_re_play", "retarget target does not have the expected Aya bone chains");
         goto done;
     }
     for (int i = 0; i < PE_IMP_PARTS_MAX; i++) map.map[i] = -1;
@@ -443,8 +457,10 @@ static int climb_row(const char *asset, unsigned player) {
         for (int bone = 0; bone < 3 && bone + skip < chain->n; bone++)
             map.map[chain->p[bone + skip]] = first[i] + bone;
     }
-    int packed[50 * PE_IMP_PARTS_MAX][3] = {0}, input[PE_IMP_PARTS_MAX][3];
-    double root[50][3];
+    packed = calloc((size_t)nframes * (size_t)parts, sizeof *packed);
+    root = calloc(nframes, sizeof *root);
+    if (!packed || !root) goto done;
+    int input[PE_IMP_PARTS_MAX][3];
     PeM3 source_rest[PE_IMP_PARTS_MAX], target_rest[PE_IMP_PARTS_MAX];
     uint8_t source_has[PE_IMP_PARTS_MAX], target_has[PE_IMP_PARTS_MAX];
     PeImpCorr correction = {0};
@@ -461,24 +477,31 @@ static int climb_row(const char *asset, unsigned player) {
         pe_imp_mm(inverse, target_rest[i], correction.m[i]);
         correction.has[i] = 1;
     }
-    for (unsigned f = 0; f < 50; f++) {
+    for (unsigned f = 0; f < nframes; f++) {
         const int16_t *sample = move->data + f * (3 + 3 * model.bones);
         climb_source_angles(sample, model.bones, input);
         pe_imp_retarget_world(&from, input, model.bones, &to, &map, idle.ang, idle.n,
                               &correction, NULL, packed + f * parts);
         for (int k = 0; k < 3; k++) root[f][k] = idle.tr[k];
-        /* RE2 faces local +X and Aya faces local -Z. The offsets reset
-         * against the new world origin at the ledge's landing frame. */
+        /* RE2 faces local +X and Aya faces local -Z. */
         root[f][0] += (sample[2] - move->data[2]) / s_scale;
         root[f][1] += (sample[1] - move->data[1]) / s_scale;
         root[f][2] -= (sample[0] - move->data[0]) / s_scale;
     }
     const uint16_t hit[] = {pose->object_value74, pose->object_value76, pose->object_value78, pose->object_value7c};
-    ok = !pe_imp_encode_row(50, root, packed, parts, hit, &s_climb.row);
+    ok = !pe_imp_encode_row(nframes, root, packed, parts, hit, out_row);
+    if (ok && out_frames) *out_frames = nframes;
 done:
+    free(packed);
+    free(root);
     pe_imp_model_free(&model);
     pe_imp_animation_free(&animation);
     return ok;
+}
+
+static int climb_row(const char *asset, unsigned player) {
+    /* The human one-level climb in pl_mv08 uses room move 6 and lands at frame 29. */
+    return retarget_re2_row(asset, 6, player, 50, &s_climb.row, NULL);
 }
 
 static int climb_surface(const PeRe2Collider *c, int floor) {
@@ -526,13 +549,24 @@ static int on_player_scene_render(void *ctx, void *user) {
     (void)user;
     const PeHookActorDraw *draw = ctx;
     FieldActor *aya = draw->actor;
-    if ((!s_climb.row.b && !s_scene_locked) || !aya || aya != g_PlayerEntity) return 0;
-    RenderAnimationDataHeader *row = s_climb.row.b ? (RenderAnimationDataHeader *)s_climb.row.b
-                                                   : g_GameState.bank_rows[0][s_scene_pose];
+    const int clip = !s_climb.row.b && s_player_clip.active && s_player_clip.row.b;
+    if ((!s_climb.row.b && !clip && !s_scene_locked) || !aya || aya != g_PlayerEntity) return 0;
+    RenderAnimationDataHeader *row = s_climb.row.b ? (RenderAnimationDataHeader *)s_climb.row.b :
+                                     clip ? (RenderAnimationDataHeader *)s_player_clip.row.b :
+                                     g_GameState.bank_rows[0][s_scene_pose];
     RenderObjectEntity *object = &aya->render_object;
     if (!row || !row->frame_count || !object->header || row->last_bone_index >= object->header->part_count) return 0;
-    unsigned frame = s_climb.row.b ? s_climb.frame / 2 : (s_scene_frame / 2) % row->frame_count;
-    if (!s_climb.row.b && s_scene_reverse) frame = row->frame_count - 1 - frame;
+    unsigned frame;
+    if (s_climb.row.b) {
+        frame = s_climb.frame / 2;
+    } else if (clip) {
+        frame = s_player_clip.loop ? s_player_clip.frame % row->frame_count :
+                s_player_clip.frame < row->frame_count ? s_player_clip.frame : row->frame_count - 1;
+        if (s_player_clip.reverse) frame = row->frame_count - 1 - frame;
+    } else {
+        frame = (s_scene_frame / 2) % row->frame_count;
+        if (s_scene_reverse) frame = row->frame_count - 1 - frame;
+    }
     uint32_t *view = (uint32_t *)draw->view;
     Render_InitRoomPrimState(object);
     Anim_BuildRotationMatrices(object, row, frame);
@@ -1568,6 +1602,7 @@ static int on_import_published(void *ctx, void *user) {
     (void)user;
     /* Placements are independent of imported models. Replace the renderer's cache only. */
     clear_actor_banks();
+    clear_player_clip();
     clear_field_texture();
     for (unsigned kind = 0; kind < FIELD_MESH_KINDS; kind++)
         if (s_field_mesh[kind].tried) free_field_mesh(kind);
@@ -2300,6 +2335,7 @@ static int on_scene(void *ctx, void *user) {
     clear_movie();
     backdrop_off(0);                                   /* a new room's pages and camera are coming */
     clear_climb();
+    clear_player_clip();
     clear_effects(0);
     clear_field_texture();
     if (s_masks) DrawSync(0);
@@ -2316,6 +2352,7 @@ void pe_re_stage_hide(void) {
     pe_re_stage_scene_controls(0, 0);
     s_shade = 128, s_curtain = s_hold = 0;
     clear_climb();
+    clear_player_clip();
     clear_effects(1);
     clear_field_texture();
     if (s_original_picture) {
@@ -2429,6 +2466,32 @@ void pe_re_stage_set_mask_groups(const uint8_t groups[16]) {
     }
     free(set);
 }
+void pe_re_stage_set_player_clip(const char *asset, unsigned move, unsigned player, unsigned frame, int loop,
+                                 int reverse) {
+    if (!asset || !*asset || !s_show || !s_walk.active) {
+        s_player_clip.active = 0;
+        return;
+    }
+    if (strcmp(s_player_clip.asset, asset) || s_player_clip.move != move || s_player_clip.player != player) {
+        clear_player_clip();
+        snprintf(s_player_clip.asset, sizeof s_player_clip.asset, "%s", asset);
+        s_player_clip.move = move;
+        s_player_clip.player = player;
+        if (!retarget_re2_row(asset, move, player, 0, &s_player_clip.row, &s_player_clip.frames)) {
+            s_player_clip.failed = 1;
+            return;
+        }
+    }
+    if (s_player_clip.failed || !s_player_clip.row.b) {
+        s_player_clip.active = 0;
+        return;
+    }
+    s_player_clip.frame = frame;
+    s_player_clip.loop = loop;
+    s_player_clip.reverse = reverse;
+    s_player_clip.active = 1;
+}
+
 void pe_re_stage_scene_controls(int locked, int move_mode) {
     /* The PE field banks already have Aya's standing, walking and running poses. */
     const int pose = !move_mode ? 21 : move_mode == 5 ? 23 : 22;
@@ -2463,6 +2526,7 @@ void pe_re_stage_shutdown(void) {
     clear_actor_banks();
     s_show = s_walk.active = 0;
     clear_climb();
+    clear_player_clip();
     clear_effects(1);
     clear_field_texture();
     for (unsigned kind = 0; kind < FIELD_MESH_KINDS; kind++)

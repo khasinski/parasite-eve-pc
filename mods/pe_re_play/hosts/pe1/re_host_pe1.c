@@ -251,6 +251,7 @@ const ReHost *re_host(void) {
         .room_collision = pe_re_stage_collision,
         .start_from_title = start_from_title,
         .start_ready = start_ready,
+        .set_player_clip = pe_re_stage_set_player_clip,
     };
     return &host;
 }

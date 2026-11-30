@@ -40,6 +40,8 @@ int pe_re_stage_to_ledge(int *camera);
 void pe_re_stage_set_scene_actors(const struct PeReSceneActor *actors, int count);
 /* A door's transition: the picture's brightness (128 full, 0 black), a black curtain in front of
  * everything (Aya too), and no walking while `hold`. */
+void pe_re_stage_set_player_clip(const char *asset, unsigned move, unsigned player, unsigned frame, int loop,
+                                 int reverse);
 void pe_re_stage_scene_controls(int locked, int move_mode);
 void pe_re_stage_fade(int shade, int curtain, int hold);
 /* Aya's size in the room, percent of an RE person's height (100: as tall as Leon). */

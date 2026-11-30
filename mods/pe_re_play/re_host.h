@@ -136,6 +136,8 @@ typedef struct ReHost {
     int (*load_round)(const char *game, uint16_t item, char *say, size_t n);
     /* Optional. Draw an electric bolt over the battle between two host-unit floor points. */
     void (*battle_bolt)(double x0, double z0, double x1, double z1, int frames);
+    /* Optional. Retarget and play an imported player cutscene clip on the host player model (NULL clears). */
+    void (*set_player_clip)(const char *asset, unsigned move, unsigned player, unsigned frame, int loop, int reverse);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

@@ -144,6 +144,26 @@ static void sync_scene_controls(void) {
     const ReHost *host = re_host();
     if (host->struct_size >= offsetof(ReHost, scene_controls) + sizeof host->scene_controls && host->scene_controls)
         host->scene_controls(scene_locked(), scene_move_mode());
+    if (RE_HOST_HAS(host, set_player_clip)) {
+        const PeReScdRun *r = &s_session.run;
+        const PeReSceneMotion *m = &r->pl_motion[0];
+        if (!r->actor_stopped[0] && !r->player_dest.moving && m->active && m->direct) {
+            char asset[PE_IMP_ID_MAX] = "";
+            const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
+            if (m->bank == PE_RE_CLIP_ROOM) {
+                pe_re_session_player_room_move(&s_session, asset, sizeof asset);
+            } else if (m->bank == PE_RE_CLIP_SUB0 && m->move > 2) {
+                snprintf(asset, sizeof asset, "re2:player/%s/moves",
+                         player == 12 ? "hunk" : player ? "claire" : "leon");
+            }
+            if (asset[0]) {
+                const int reverse = (r->works[0][PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0;
+                host->set_player_clip(asset, m->move, player, m->start_frame + m->elapsed, m->loop, reverse);
+                return;
+            }
+        }
+        host->set_player_clip(NULL, 0, 0, 0, 0, 0);
+    }
 }
 static int encounter_boss(void) { return s_playing ? pe_re_session_ready_boss(&s_session) : -1; }
 static int prepare_boss(uint8_t slot);
