@@ -930,7 +930,31 @@ static int pe_vram_reserved(int x, int y, int w, int h) {
     return 0;
 }
 
+static int pe_vram_suspended;
+static unsigned pe_vram_suspended_mask;
+
+/* Release VRAM for any battle pack whose foes have all finished dying and been freed by PE,
+ * opening pages + CLUTs immediately for chained / multi-wave enemies. */
+static void pe_release_dead_packs(void) {
+    for (int i = 0; i < s_resource_count; ++i) {
+        PeBattlePack *r = &s_resources[i];
+        if (!r->uploaded) continue;
+        int live = 0;
+        for (int f = 0; f < s.foes; ++f) {
+            if (s.foe[f].resource == r && pe_actor_live(&s.foe[f])) {
+                live = 1;
+                break;
+            }
+        }
+        if (!live) {
+            pe_vram(r, 1);
+            pe_mod_log(MOD_ID, "battle: released finished pack %s VRAM early", r->pack.name);
+        }
+    }
+}
+
 static int pe_place(PeBattlePack *resource) {
+    pe_release_dead_packs();
     const PeEnemyPack *pack = &resource->pack;
     const int tw = pack->tex_w / 2, th = pack->tex_h, rows = pack->palettes;
     RECT all = {0, 0, 1024, 512};
@@ -1058,6 +1082,8 @@ static void pe_end(const char *why) {
     }
     for (i = 0; i < s_resource_count; ++i)
         if (s_resources[i].uploaded) pe_vram(&s_resources[i], 1);
+    pe_vram_suspended = 0;
+    pe_vram_suspended_mask = 0;
     snprintf(s.result, sizeof s.result, "%s %s (beaten %d of %d)",
              s_resource_count == 1 ? s_roster[0]->pack.name : "Room enemies", why, beaten, s.foes);
     pe_mod_log(MOD_ID, "battle over: %s", s.result);
@@ -1403,6 +1429,30 @@ static int pe_on_frame(void *ctx, void *user) {
         pe_free_resources();
         pe_scan();
     }
+    if (s.active && pe_in_battle()) {
+        pe_release_dead_packs();
+        const int menu_open = (g_GameState.flags & 0x9000) != 0 || g_BattleSaveOverlayActive != 0;
+        if (menu_open && !pe_vram_suspended) {
+            pe_vram_suspended_mask = 0;
+            for (int i = 0; i < s_resource_count && i < 32; ++i) {
+                if (s_resources[i].uploaded) {
+                    pe_vram(&s_resources[i], 1);
+                    pe_vram_suspended_mask |= 1u << (unsigned)i;
+                }
+            }
+            pe_vram_suspended = 1;
+        } else if (!menu_open && pe_vram_suspended) {
+            for (int i = 0; i < s_resource_count && i < 32; ++i) {
+                if (!(pe_vram_suspended_mask & (1u << (unsigned)i))) continue;
+                int live = 0;
+                for (int f = 0; f < s.foes; ++f)
+                    if (s.foe[f].resource == &s_resources[i] && pe_actor_live(&s.foe[f])) { live = 1; break; }
+                if (live && !s_resources[i].uploaded) pe_vram(&s_resources[i], 0);
+            }
+            pe_vram_suspended = 0;
+            pe_vram_suspended_mask = 0;
+        }
+    }
     if (s.active && !pe_in_battle()) {
         int beaten = 0;
         for (int i = 0; i < s.foes; ++i) beaten += s.foe[i].dead;
@@ -1418,6 +1468,8 @@ static int pe_on_battle_rewards(void *ctx, void *user) {
     if (!s.active) return 0;
     for (int i = 0; i < s_resource_count; ++i)
         if (s_resources[i].uploaded) pe_vram(&s_resources[i], 1);
+    pe_vram_suspended = 0;
+    pe_vram_suspended_mask = 0;
     return 0;
 }
 

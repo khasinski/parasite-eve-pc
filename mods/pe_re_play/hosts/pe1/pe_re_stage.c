@@ -1019,7 +1019,7 @@ static void install_picture(const uint8_t *rgb, uint16_t *pix, const PeImpImageS
     }
     RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
     DrawSync(0);
-    if (!s_original_picture && (s_original_picture = malloc(PIC_W * PIC_H * sizeof *s_original_picture))) {
+    if (!s_host_blackout && !s_original_picture && (s_original_picture = malloc(PIC_W * PIC_H * sizeof *s_original_picture))) {
         StoreImage(&r, s_original_picture);
         DrawSync(0);
     }
