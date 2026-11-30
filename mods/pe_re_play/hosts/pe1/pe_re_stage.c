@@ -209,7 +209,8 @@ static struct {
 } s_walk;
 static struct {
     PeImpBuf row;
-    unsigned frame, frames;
+    unsigned frame, frames, land_frame;
+    int reverse;
     double x, z;
     int floor;
 } s_climb;
@@ -523,7 +524,7 @@ static int climb_surface(const PeRe2Collider *c, int floor) {
 int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
     if (s_climb.row.b) {
         ++s_climb.frame;
-        if (s_climb.frame == 29 * 2) {
+        if (s_climb.frame == s_climb.land_frame) {
             s_walk.x = s_climb.x, s_walk.z = s_climb.z, s_walk.floor = s_climb.floor;
             s_walk.y = -(double)s_walk.floor * PE_RE2_FLOOR_HEIGHT;
         }
@@ -536,6 +537,7 @@ int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
     const double angle = dir * FIELD_TURN_RADIANS, dx = cos(angle), dz = -sin(angle);
     const double probe_x = s_walk.x + 800 * dx, probe_z = s_walk.z + 800 * dz;
     const double landing_x = s_walk.x + 1000 * dx, landing_z = s_walk.z + 1000 * dz;
+    /* 1. Climb UP onto an adjacent elevated platform (floor -> floor + 1). */
     for (unsigned i = 0; i < s_walk.collision.count; i++) {
         const PeRe2Collider *c = &s_walk.collision.entries[i];
         if (!climb_surface(c, s_walk.floor) ||
@@ -548,9 +550,46 @@ int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
         s_walk.yaw = pe_re_facing_of(dir);
         s_climb.x = landing_x, s_climb.z = landing_z, s_climb.floor = s_walk.floor + 1;
         s_climb.frames = 100;
+        s_climb.land_frame = 29 * 2;
+        s_climb.reverse = 0;
         walk_input(0, 0, 0);
         pe_mod_log("pe_re_play", "climb %s move 6: floor %d to %d", asset, s_walk.floor, s_climb.floor);
         return 1;
+    }
+    /* 2. Climb DOWN off an elevated platform (floor -> floor - 1). */
+    if (s_walk.floor > 0) {
+        const double pad = AYA_ROOM_RADIUS + 200.0;
+        for (unsigned i = 0; i < s_walk.collision.count; i++) {
+            const PeRe2Collider *c = &s_walk.collision.entries[i];
+            if (!climb_surface(c, s_walk.floor - 1)) continue;
+            /* Standing on (or right on the rim of) this platform, facing off its edge. */
+            if (s_walk.x < c->x0 - pad || s_walk.x > c->x1 + pad ||
+                s_walk.z < c->z0 - pad || s_walk.z > c->z1 + pad) continue;
+            if (probe_x >= c->x0 && probe_x <= c->x1 && probe_z >= c->z0 && probe_z <= c->z1) continue;
+            if (pe_imp_re2_blocked_on(&s_walk.collision, (unsigned)(s_walk.floor - 1),
+                                      landing_x, landing_z, AYA_ROOM_RADIUS)) continue;
+            unsigned nframes = 0;
+            unsigned move_used = 7;
+            int rev = 0;
+            if (!retarget_re2_row(asset, 7, player, 0, &s_climb.row, &nframes) || nframes == 0) {
+                if (!climb_row(asset, player)) {
+                    pe_mod_log("pe_re_play", "cannot retarget climb down %s for player %u", asset, player);
+                    return 0;
+                }
+                move_used = 6;
+                nframes = 50;
+                rev = 1;
+            }
+            s_walk.yaw = pe_re_facing_of(dir);
+            s_climb.x = landing_x, s_climb.z = landing_z, s_climb.floor = s_walk.floor - 1;
+            s_climb.frames = nframes * 2;
+            s_climb.land_frame = (rev ? 21u : (nframes * 3u / 5u)) * 2u;
+            s_climb.reverse = rev;
+            walk_input(0, 0, 0);
+            pe_mod_log("pe_re_play", "climb down %s move %u%s: floor %d to %d",
+                       asset, move_used, rev ? " (rev)" : "", s_walk.floor, s_climb.floor);
+            return 1;
+        }
     }
     return 0;
 }
@@ -569,6 +608,8 @@ static int on_player_scene_render(void *ctx, void *user) {
     unsigned frame;
     if (s_climb.row.b) {
         frame = s_climb.frame / 2;
+        if (frame >= row->frame_count) frame = row->frame_count - 1;
+        if (s_climb.reverse) frame = row->frame_count - 1 - frame;
     } else if (clip) {
         frame = s_player_clip.loop ? s_player_clip.frame % row->frame_count :
                 s_player_clip.frame < row->frame_count ? s_player_clip.frame : row->frame_count - 1;
