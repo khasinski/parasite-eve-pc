@@ -489,6 +489,215 @@ def print_career_simulation(creatures: list[Creature], trials: int, seed: int) -
     print("            BP is far better spent on pe_bp Mastery, Fortitude, and Active Time.")
 
 
+def print_distribution_simulation(creatures: list[Creature], runs: int = 100, seed: int = 42) -> None:
+    """Compare Current Pure-Random EX Director vs. Hybrid Set-Fight + Species-Aware
+    Shuffle-Bag + Pacing Director across `runs` full EX1/EX2 campaigns (~180 fights/run)."""
+    room_rosters = parse_chrysler_room_rosters(creatures)
+    story_regular = [c for c in creatures if not c.ex and not c.boss]
+
+    ALL_TRAITS = (
+        "Volatile", "Catalyst", "Carapace", "Siphon",
+        "Scavenger", "Twin-Link", "Cryo-Static", "Hyper-Frenzy",
+    )
+
+    # Biological species-to-trait affinity table (for natural PE1 feel)
+    SPECIES_FIT = {
+        "Carapace":     {"Armadillo", "Bear", "Monkey", "Plant", "Scorpion", "Lizard", "Frog"},
+        "Catalyst":     {"Blackbird", "Bird", "Spider", "Gold Spider", "Plant", "Fly", "Parrot"},
+        "Siphon":       {"Bat", "Spider", "Gold Spider", "Snake", "Red Snake", "Green Snake", "Slime", "Squirrel"},
+        "Scavenger":    {"Rat", "Yellow Rat", "Giant Rat", "Gold Rat", "Bear", "Dogman", "Ratman"},
+        "Hyper-Frenzy": {"Bear", "Dogman", "Ratman", "Slime", "Frog", "Lizard", "Armadillo"},
+        "Volatile":     {"Snake", "Red Snake", "Green Snake", "Slime", "Rat", "Yellow Rat", "Frog", "Spider", "Squirrel"},
+        "Cryo-Static":  {"Lizard", "Cat", "Scorpion", "Squirrel", "Plant", "Dogman", "Slime", "Armadillo"},
+        "Twin-Link":    {"Red Snake", "Dogman", "Ratman", "Squirrel", "Bear", "Blackbird", "Monkey", "Spider"},
+    }
+    FRENZY_EXCLUDED = {"Blackbird", "Bird", "Bat", "Parrot", "Fly", "Snake", "Red Snake", "Green Snake", "Mole"}
+
+    # Curated signature EX set-fights (room -> fixed thematic primary trait)
+    SET_FIGHTS = {
+        59: "Volatile",      # Day 2 Snakes
+        66: "Twin-Link",     # Day 2 Red Snakes
+        80: "Scavenger",     # Day 2 Bear + Blackbird
+        81: "Catalyst",      # Day 2 Blackbirds
+        85: "Carapace",      # Day 2 Plants
+        104: "Siphon",       # Day 3 Spiders
+        107: "Twin-Link",    # Day 3 Dogmen
+        110: "Scavenger",    # Day 3 Yellow Rats
+        308: "Volatile",     # Chrysler F1-10 Rats
+        406: "Carapace",     # Chrysler F45 Scorpion
+        413: "Siphon",       # Chrysler F55 Armadillos + Squirrel
+        416: "Twin-Link",    # Chrysler F55 Double Squirrel
+    }
+
+    # Build a realistic ~180-fight EX campaign sequence:
+    # 48 EX Story fights (8/day across Days 1-6) + 132 Chrysler fights across Bands 1-7
+    chrysler_by_band: dict[int, list[tuple[int, list[Creature]]]] = {b.index: [] for b in FLOOR_BANDS}
+    for room, enemies in sorted(room_rosters.items()):
+        peak = max(e.hp for e in enemies)
+        for b in FLOOR_BANDS:
+            if b.min_hp <= peak <= b.max_hp:
+                chrysler_by_band[b.index].append((room, enemies))
+                break
+
+    campaign_template: list[tuple[str, int, int, float, list[Creature]]] = []
+    # EX Story Days 1-6
+    day_chances = (0.35, 0.50, 0.60, 0.70, 0.80, 0.85)
+    story_rooms_by_day = {
+        1: (30, 32), 2: (59, 65, 66, 78, 80, 81, 83, 85),
+        3: (100, 104, 107, 110, 113, 120), 4: (137, 139, 140, 141, 145, 146),
+        5: (152, 153, 154, 160), 6: (170, 175),
+    }
+    for day in range(1, 7):
+        pool = [c for c in story_regular if story_day_matches(c, day)] or story_regular[:6]
+        rooms = story_rooms_by_day[day]
+        for idx in range(8):
+            r_id = rooms[idx % len(rooms)]
+            campaign_template.append((f"Day{day}", day, r_id, day_chances[day - 1], pool))
+    # Chrysler F1-77
+    for b in FLOOR_BANDS:
+        rooms = chrysler_by_band[b.index]
+        for idx in range(b.fought_encounters):
+            if rooms:
+                r_id, enemies = rooms[idx % len(rooms)]
+            else:
+                r_id, enemies = 300 + b.index * 10 + idx, [c for c in creatures if c.ex and not c.boss][:3]
+            campaign_template.append((b.label, 10 + b.index, r_id, b.mut_chance, enemies))
+
+    def simulate_director(mode: str, run_rng: random.Random) -> dict:
+        counts = {t: 0 for t in ALL_TRAITS}
+        recent: list[str] = []
+        mutated_total = 0
+        b2b_repeats = 0
+        last_trait: str | None = None
+        dry_streak = 0
+        max_dry_story = 0
+        max_dry_chrysler = 0
+        fit_hits = 0
+        dynamic_total = 0
+        high_stress_streak = 0
+        assigned_by_step: list[str | None] = []
+
+        for _label, band_id, room_id, base_chance, pool in campaign_template:
+            is_story = band_id <= 6
+            lead = run_rng.choice(pool)
+            pack_n = 2 if run_rng.random() < 0.6 else 3
+
+            # Set-fight check (Hybrid mode only)
+            if mode == "hybrid" and room_id in SET_FIGHTS:
+                chosen = SET_FIGHTS[room_id]
+                counts[chosen] += 1
+                mutated_total += 1
+                if last_trait == chosen:
+                    b2b_repeats += 1
+                last_trait = chosen
+                recent.append(chosen)
+                if len(recent) > 3:
+                    recent.pop(0)
+                dry_streak = 0
+                assigned_by_step.append(chosen)
+                continue
+
+            # Pacing dry-streak cap + breather wave (Hybrid mode)
+            chance = base_chance
+            if mode == "hybrid":
+                max_allowed_dry = 3 if is_story else 2
+                if dry_streak >= max_allowed_dry:
+                    chance = 1.0
+                elif high_stress_streak >= 3 and base_chance < 1.0:
+                    chance *= 0.5  # breathing room after 3 intense fights
+
+            if run_rng.random() >= chance:
+                dry_streak += 1
+                high_stress_streak = 0
+                if is_story:
+                    max_dry_story = max(max_dry_story, dry_streak)
+                else:
+                    max_dry_chrysler = max(max_dry_chrysler, dry_streak)
+                assigned_by_step.append(None)
+                continue
+
+            # Filter eligible traits by band unlock & species rules
+            eligible = list(ALL_TRAITS)
+            if band_id == 1:
+                eligible = ["Volatile", "Carapace"]
+            elif band_id == 2:
+                eligible = ["Volatile", "Carapace", "Catalyst", "Siphon"]
+            elif band_id == 3:
+                eligible = ["Volatile", "Carapace", "Catalyst", "Siphon", "Scavenger", "Twin-Link"]
+            elif band_id == 4:
+                eligible = ["Volatile", "Carapace", "Catalyst", "Siphon", "Scavenger", "Twin-Link", "Cryo-Static"]
+            if lead.name in FRENZY_EXCLUDED and "Hyper-Frenzy" in eligible:
+                eligible.remove("Hyper-Frenzy")
+            if pack_n < 2:
+                eligible = [t for t in eligible if t not in ("Catalyst", "Scavenger", "Twin-Link")]
+
+            # Weighting: pure random vs. species-fit + anti-repetition shuffle-bag
+            weights = []
+            for t in eligible:
+                w = 10.0
+                if mode == "hybrid":
+                    if lead.name in SPECIES_FIT.get(t, set()):
+                        w *= 2.5
+                    if t in recent:
+                        w *= 0.08 if t == last_trait else 0.25
+                weights.append(w)
+
+            chosen = run_rng.choices(eligible, weights=weights, k=1)[0]
+            counts[chosen] += 1
+            mutated_total += 1
+            dynamic_total += 1
+            if lead.name in SPECIES_FIT.get(chosen, set()):
+                fit_hits += 1
+            if last_trait == chosen:
+                b2b_repeats += 1
+            last_trait = chosen
+            recent.append(chosen)
+            if len(recent) > 3:
+                recent.pop(0)
+            dry_streak = 0
+            high_stress_streak += 1 if chosen in ("Twin-Link", "Catalyst", "Volatile", "Hyper-Frenzy") else 0
+            assigned_by_step.append(chosen)
+
+        return dict(
+            counts=counts,
+            mutated_total=mutated_total,
+            b2b_pct=(b2b_repeats / max(1, mutated_total)) * 100.0,
+            max_dry_story=max_dry_story,
+            max_dry_chrysler=max_dry_chrysler,
+            fit_pct=(fit_hits / max(1, dynamic_total)) * 100.0,
+            seq=assigned_by_step,
+        )
+
+    print(f"\n=== EX CAMPAIGN DISTRIBUTION & DIVERSITY SIMULATION ({runs} full EX1/EX2 runs, {len(campaign_template)} fights/run) ===")
+    for mode_label, mode_key in (("Current Pure-Random Director", "random"), ("Proposed Hybrid (Set-Fights + Species Shuffle-Bag)", "hybrid")):
+        rng = random.Random(seed)
+        results = [simulate_director(mode_key, random.Random(rng.getrandbits(64))) for _ in range(runs)]
+        avg_mut = statistics.mean(r["mutated_total"] for r in results)
+        avg_b2b = statistics.mean(r["b2b_pct"] for r in results)
+        avg_dry_s = statistics.mean(r["max_dry_story"] for r in results)
+        avg_dry_c = statistics.mean(r["max_dry_chrysler"] for r in results)
+        avg_fit = statistics.mean(r["fit_pct"] for r in results)
+        # EX1 vs EX2 variety: % of steps that differ between consecutive runs
+        diffs = []
+        for i in range(0, runs - 1, 2):
+            s1, s2 = results[i]["seq"], results[i + 1]["seq"]
+            diffs.append(sum(1 for a, b in zip(s1, s2) if a != b) / len(s1) * 100.0)
+        avg_var = statistics.mean(diffs)
+
+        print(f"\n--- {mode_label} ---")
+        print(f"  Avg mutated fights/run : {avg_mut:.1f} / {len(campaign_template)}")
+        print(f"  Back-to-back repeat %  : {avg_b2b:.2f}%   (target < 5%)")
+        print(f"  Max dry streak (Story) : {avg_dry_s:.2f} fights  (target <= 3)")
+        print(f"  Max dry streak (Tower) : {avg_dry_c:.2f} fights  (target <= 2)")
+        print(f"  Species biological fit : {avg_fit:.1f}%   (higher = more natural)")
+        print(f"  EX1 vs EX2 run variety : {avg_var:.1f}% fights differ across runs")
+        shares = " | ".join(
+            f"{t}:{statistics.mean(r['counts'][t] for r in results) / avg_mut * 100:.1f}%"
+            for t in ALL_TRAITS
+        )
+        print(f"  Trait mix              : {shares}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--trials", type=int, default=800)
@@ -500,16 +709,20 @@ def main() -> None:
     parser.add_argument("--m413", action="store_true", help="append the verified Floor 55 pack benchmark")
     parser.add_argument("--career", action="store_true",
                         help="run end-to-end EX1 carried-weapon vs. Chrysler-pivot and BP path simulation")
+    parser.add_argument("--distribution", action="store_true",
+                        help="simulate 100 full EX1/EX2 campaigns comparing Pure-Random vs. Hybrid Shuffle-Bag director")
     args = parser.parse_args()
     if args.trials <= 0:
         parser.error("--trials must be positive")
-    if args.compare or args.assert_targets or args.pe_trace or args.m413 or args.career:
+    if args.compare or args.assert_targets or args.pe_trace or args.m413 or args.career or args.distribution:
         creatures = parse_creatures()
         failures = comparison(creatures, args.trials, args.seed) if (args.compare or args.assert_targets) else []
         if args.m413:
             print_m413_benchmark(creatures, args.trials, args.seed)
         if args.career:
             print_career_simulation(creatures, args.trials, args.seed)
+        if args.distribution:
+            print_distribution_simulation(creatures, runs=100, seed=args.seed)
         for path in args.pe_trace:
             print_pe_trace(path)
         if args.compare or args.assert_targets:

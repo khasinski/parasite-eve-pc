@@ -218,3 +218,23 @@ Key gap closures:
 - **Rifle (`FA-MAS`) with `+2xCmd/Burst/Heat/Acid` (`30.9s`, `254` dmg taken)** matches **Shotgun (`M10B`, `31.2s`, `254` dmg taken)** almost identically — confirming Rifles do **not** need extra EX DEF bypass.
 - **Melee (`CLUB 5`) at 30% bypass (`14.8s`)** sits right beside `P90` (`14.1–15.3s`) without overtaking it, while carried `CLUB 3` drops from `49.8s / 537 dmg` to `29.7s / 311 dmg`.
 - **Real `source_battle.py` damage taken (`198–311 HP`, ~29–46% of Aya's 680 HP)** validates the `--career` armor survival model and confirms the Carried Story → Chrysler Pivot upgrade spike (`44–59s / 481–650 dmg` → `31–37s / 254–452 dmg`).
+
+### 6. Hybrid EX Distribution Director (`mods/pe_mutation/pe_mutation_ex.c` & `tools/ex_balance_sim.py --distribution`)
+Simulated 100 EX1 + EX2 campaigns across all 6 Story Days and 7 Chrysler bands comparing **Pure Random** band weights against a **Hybrid Director** combining:
+1. **12 Curated EX Signature Set-Fights** (`s_ex_set_fights[]`: `M059`, `M066`, `M080`, `M081`, `M085`, `M104`, `M107`, `M110`, `M308`, `M406`, `M413`, `M416`) so iconic rooms teach and anchor EX mechanics consistently.
+2. **Species-to-Trait Biological Affinity** (`species_has_affinity()`, `2.5×` weight bonus) so turtles/armadillos lean toward `Calcified Carapace`, crows/bats/raptors toward `Hyper-Metabolic Frenzy`, spiders/worms toward `Necrotic Bloom`, monkeys/slimes toward `Volatile Rupture`, etc.
+3. **Anti-Repetition Shuffle-Bag** (`s_recent_traits[3]`: `8%` weight on the immediate previous trait, `25%` on the prior two) to eliminate monotonous streaks while preserving run-to-run variety.
+4. **Dry-Streak & Breather Pacing** (`s_dry_streak` caps dry runs at `3` in Story / `2` in Chrysler; `s_stress_streak >= 3` halves the next roll chance to insert a breather after intense stretches).
+
+| Diversity Metric (100-Campaign EX1/EX2 Avg) | Pure Random | Hybrid Director |
+|---|---:|---:|
+| Back-to-back identical trait repeat | 13.75% | **3.72%** |
+| Max Story dry streak | 6.55 fights | **2.76 fights** |
+| Max Chrysler dry streak | 3.12 fights | **1.99 fights** |
+| Species-to-trait biological fit | 27.0% | **39.3%** |
+| EX1 vs. EX2 run-to-run variety (non-set rooms) | 86.2% | **71.8%** |
+
+Live headless verification (`pe-ex-mode-overhaul` build, 0 warnings):
+- **EX `M413` (`new_game_count=1`, `Scope=EX Mode Auto`):** `pe_play.log` confirmed `ex_set_fight room=413 band=Chrysler F51-60 Resonance Ward primary=Mitochondrial Siphon bp_cap=3`.
+- **Normal `M085` (`new_game_count=0`, `Scope=EX Mode Auto`):** `0` mutation assignments (Normal mode remains 100% vanilla).
+- **PS5 compatibility export test:** `node tests/pe_compatibility_export_test.cjs` passed.
