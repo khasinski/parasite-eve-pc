@@ -3851,7 +3851,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "a646b1da41827c87f70a7d1c804d6d9278a5edd47acc56f946243f27074f65e9"
+      "sha256": "d3b37e3a37ca9f462c48be4ccab70e0bfa75895608b9544b0121a63e8875ad6e"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4555,7 +4555,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_loader.c",
-      "sha256": "5fac25a13d254e21dfbde6a649098865bb59ec2f581f02f8d5269109a8e7fef6"
+      "sha256": "8729df3dbacd47d9b940d26d5b9008ae664c41ef3ffb464a3a407f8c69601a92"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_rows.h",
@@ -4563,11 +4563,11 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.c",
-      "sha256": "8f95dd9701f34c7ea1cdc7d565b46d41d7a6d5a9e4c8819b7fa13059f2f2b79a"
+      "sha256": "8969d2b7a7e3a0f9d61b842828bc79a64ec3a7487108901dc3c590f53d1a74f0"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.h",
-      "sha256": "9d08c660a2430adffc903ed5788046efda27c3b2bc0da04a38d66a6af72f6877"
+      "sha256": "7612c38f009a426f44a49fd43fad3f669b34e86257cc2250ae21b745f1fc8943"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_data.h",
@@ -4575,11 +4575,11 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_menu.c",
-      "sha256": "4ea32cb13cd7af83a6adb7e634043ca91ebdc6d746b92d6ed76d0d91b9d1676b"
+      "sha256": "1a16ea9bf5f5d5fef9de3db01774238a8b15a0bceaae5921fc537bc88bea898a"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_mod.c",
-      "sha256": "7db49dbfdd99ebeb91aca07cb9f2d34e57076f6aa4ccd7c4f4034e8f4466bde7"
+      "sha256": "135fc732aacfcff8920f8409d8fc230589c6a8b559050abf35ec2383107ea16e"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_profile.c",
@@ -5052,6 +5052,14 @@
     {
       "path": "mods/pe_qol/pe_quick_send.c",
       "sha256": "dfb61038d91c3a03dca1ed4bf1d9d8065b33218a56ff3a02ed240a91a489d7b6"
+    },
+    {
+      "path": "mods/pe_wardrobe/pe_pe1_skin_builder.h",
+      "sha256": "341d92ba2c41fe33a2f0bb532cda521ee12c2caf13b02719d602faccdd4f34dd"
+    },
+    {
+      "path": "mods/pe_wardrobe/pe_pe1_skin_builder.c",
+      "sha256": "835a50af8d1941713e5e6c605aff4b070d33adcc96fd5b4d33a20efdc7487572"
     }
   ]
 }
