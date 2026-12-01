@@ -218,6 +218,13 @@ if("pe_phone" IN_LIST PE_MOD_LIST)
 endif()
 
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
+
+# The game and the full-runtime test executables need the same mod objects.
+set(pe_mod_runtime_objects $<TARGET_OBJECTS:pe-mods> $<TARGET_OBJECTS:pe-import-core>)
+if("pe_re_play" IN_LIST pe_enabled_mods)
+    list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-re-play-core>)
+endif()
+set(pe_mod_runtime_objects "${pe_mod_runtime_objects}" PARENT_SCOPE)
 add_dependencies(pe-mods pe-re-portability)
 target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host import/core pe_import
     "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
@@ -390,7 +397,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
@@ -416,7 +423,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
@@ -440,7 +447,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
@@ -463,7 +470,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
