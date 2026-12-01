@@ -756,7 +756,7 @@ endif()
 if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(collection ${PROJECT_SOURCE_DIR}/tests/pe_mod_collection_test.c pe_collection/pe_collection.c pe_collection/pe_profile.c pe_collection/pe_bestiary.c pe_collection/pe_pack_pe1.c
         pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c pe_wardrobe/pe_pack_pe1_costumes.c
-        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_skin_build.c ${pe_import_core_sources})   # the Wardrobe registers the skins target
+        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_skin_build.c host/pe_preview_graphics.c ${pe_import_core_sources})
     target_include_directories(test-mod-collection PRIVATE host/import)
     set_tests_properties(mod-collection PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 endif()

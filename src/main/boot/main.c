@@ -1689,7 +1689,9 @@ static void Host_ApplyOptions(SDL_Window *window) {
         if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
         if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
         if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
+#ifdef PE_PS5_GPU_NATIVE
         if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
+#endif
         if (host_options.scale <= 1 && !host_options.model_filtering &&
             !host_options.antialiasing && !host_options.geometry_correction &&
             !host_options.dynamic_lighting) {
