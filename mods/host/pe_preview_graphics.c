@@ -12,6 +12,8 @@ static PePreviewGraphicsState s_state = {
     PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER,
     NULL
 };
+static const PePreviewBackend *s_backend;
+static int s_quality_mode = PE_PREVIEW_QUALITY_AUTO;
 
 static uint32_t clamp_scale(uint32_t s) {
     if (s < 1u) return 1u;
@@ -54,14 +56,35 @@ void pe_preview_graphics_update(const PePreviewGraphicsState *next) {
 }
 
 void pe_preview_graphics_get(PePreviewGraphicsState *out) {
-    if (out) *out = s_state;
+    if (!out) return;
+    *out = s_state;
+    if (s_quality_mode == PE_PREVIEW_QUALITY_1X_CPU) {
+        out->effective_scale = 1u;
+        out->supported_features &= ~PE_PREVIEW_CAP_GPU_STAGE;
+    } else if (s_quality_mode == PE_PREVIEW_QUALITY_2X_MAX && out->effective_scale > 2u) {
+        out->effective_scale = 2u;
+    } else if (s_quality_mode == PE_PREVIEW_QUALITY_4X_MAX && out->effective_scale > 4u) {
+        out->effective_scale = 4u;
+    }
 }
 
 uint32_t pe_preview_graphics_revision(void) {
     return s_state.revision;
 }
 
-static const PePreviewBackend *s_backend;
+void pe_preview_graphics_set_quality_mode(int mode) {
+    if (mode < PE_PREVIEW_QUALITY_AUTO || mode > PE_PREVIEW_QUALITY_4X_MAX) {
+        mode = PE_PREVIEW_QUALITY_AUTO;
+    }
+    if (s_quality_mode == mode) return;
+    s_quality_mode = mode;
+    ++s_state.revision;
+    if (s_state.revision == 0u) s_state.revision = 1u;
+}
+
+int pe_preview_graphics_get_quality_mode(void) {
+    return s_quality_mode;
+}
 
 void pe_preview_backend_register(const PePreviewBackend *backend) {
     s_backend = backend;
@@ -99,4 +122,5 @@ void pe_preview_graphics_reset(void) {
     s_state.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
     s_state.fallback_reason = NULL;
     s_backend = NULL;
+    s_quality_mode = PE_PREVIEW_QUALITY_AUTO;
 }

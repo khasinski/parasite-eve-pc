@@ -62,6 +62,18 @@ const PePreviewBackend *pe_preview_backend_get(void);
 /* Compute bounded high-res render target size (tw, th) for logical (w, h) at effective_scale. */
 void pe_preview_target_size(int w, int h, uint32_t effective_scale, int *tw, int *th);
 
+/* User-adjustable preview quality cap (persisted via F1 -> Wardrobe -> Preview quality). */
+enum {
+    PE_PREVIEW_QUALITY_AUTO   = 0, /* follow game's effective Picture Detail */
+    PE_PREVIEW_QUALITY_1X_CPU = 1, /* force 1x CPU presenter (lowest cost) */
+    PE_PREVIEW_QUALITY_2X_MAX = 2, /* cap GPU preview at 2x */
+    PE_PREVIEW_QUALITY_4X_MAX = 3  /* cap GPU preview at 4x */
+};
+
+/* Set/get the user's preview quality preference. Bumps revision when changed. */
+void pe_preview_graphics_set_quality_mode(int mode);
+int pe_preview_graphics_get_quality_mode(void);
+
 /* Reset to default 1x state and clear backend (for unit tests). */
 void pe_preview_graphics_reset(void);
 

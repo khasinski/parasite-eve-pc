@@ -215,9 +215,19 @@ static void test_gpu_backend_sizing_and_fallback(void) {
     pe_stage_turn(&stage, 64);
     pe_stage_draw(&stage);
     assert(stage.gpu_shown == 1);
-    pe_stage_hide(&stage);
-    assert(s_gpu_hide_calls == 2 && stage.gpu_shown == 0);
 
+    /* User caps Preview quality to 2x max -> target drops to 256x256 */
+    pe_preview_graphics_set_quality_mode(PE_PREVIEW_QUALITY_2X_MAX);
+    pe_stage_draw(&stage);
+    assert(s_gpu_last_tw == 256 && s_gpu_last_th == 256);
+
+    /* User switches Preview quality to 1x CPU -> cleanly hides GPU & uses CPU presenter */
+    pe_preview_graphics_set_quality_mode(PE_PREVIEW_QUALITY_1X_CPU);
+    pe_stage_draw(&stage);
+    assert(stage.gpu_shown == 0 && stage.shown == 1);
+    assert(s_gpu_hide_calls == 2);
+
+    pe_stage_hide(&stage);
     pe_stage_free(&stage);
 }
 
