@@ -26,8 +26,8 @@ int pe_pe1_skin_count(void);
 const PePe1SkinSource *pe_pe1_skin_at(int index);
 const PePe1SkinSource *pe_pe1_skin_find(const char *folder);
 
-/* Register the PE1 on-demand auto-builder with pe_skin_loader.c. */
-void pe_pe1_skin_builder_register(void);
+/* Register the PE1 on-demand + first-load auto-builder with pe_skin_loader.c and host hooks. */
+void pe_pe1_skin_builder_register(const char *mod_id);
 
 /* Manual recovery actions (for F1 -> Wardrobe). */
 int pe_pe1_skin_rebuild_one(const char *folder, char *why, size_t size);

@@ -4579,7 +4579,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_mod.c",
-      "sha256": "135fc732aacfcff8920f8409d8fc230589c6a8b559050abf35ec2383107ea16e"
+      "sha256": "e3ddd37727bede8034a0702112a398b2504a9bc4525836ec9b848f36dd17ee53"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_profile.c",
@@ -5055,11 +5055,11 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_pe1_skin_builder.h",
-      "sha256": "341d92ba2c41fe33a2f0bb532cda521ee12c2caf13b02719d602faccdd4f34dd"
+      "sha256": "6071cb46d936f4f502d0095051d042eb4e705b1f0f05590ac0cd3f6ad07ca96a"
     },
     {
       "path": "mods/pe_wardrobe/pe_pe1_skin_builder.c",
-      "sha256": "835a50af8d1941713e5e6c605aff4b070d33adcc96fd5b4d33a20efdc7487572"
+      "sha256": "f1610f70c62377f02c9bc7724dd6dad30564171ad37e262ff2617cbadb90356e"
     }
   ]
 }

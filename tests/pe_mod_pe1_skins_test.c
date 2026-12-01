@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pe_imp_pe.h"
+#include "pe_mod_host.h"
 #include "pe_pe1_skin_builder.h"
 #include "pe_skin_build.h"
 #include "pe_wardrobe.h"
@@ -61,6 +62,11 @@ int pe_skin_write(const PeSkinOut *f, const char *folder, char *why, size_t n) {
 }
 int pe_mod_path(char *out, size_t size, const char *rel) { (void)out; (void)size; (void)rel; return -1; }
 void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
+void pe_toast(const char *text) { (void)text; }
+int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_id) {
+    (void)id; (void)fn; (void)user; (void)priority; (void)mod_id;
+    return 0;
+}
 
 /* ---- Stub skin loader hooks to verify registration & preview callback ---- */
 static const PeSkinAutoBuilder *s_registered_builder;
@@ -97,7 +103,7 @@ static void test_builder_registration_and_live_preview(void) {
     PeModelSource src;
     char why[64] = "";
 
-    pe_pe1_skin_builder_register();
+    pe_pe1_skin_builder_register("pe_wardrobe");
     assert(s_registered_builder != NULL);
     assert(s_registered_builder->can_build != NULL);
     assert(s_registered_builder->build != NULL);
