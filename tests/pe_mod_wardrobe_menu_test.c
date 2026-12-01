@@ -119,6 +119,11 @@ const PeCostume *pe_wardrobe_owned(int k) {return k>=0&&k<40?&costumes[k]:NULL;}
 const PeCostume *pe_wardrobe_worn(void) {return worn;}
 void pe_wardrobe_wear_later(const PeCostume *c) {++wears;worn=c;}
 int pe_wardrobe_story_bank(void) {return story_bank;}
+int pe_skin_preview_source(const char *folder, PeModelSource *out) {
+    if (!folder || strcmp(folder, "harlequin") != 0 || !out) return 0;
+    *out = (PeModelSource){.kind = PE_MODEL_SKIN, .folder = folder};
+    return 1;
+}
 static void provider(int wearing) {(void)wearing;++provider_loads;}
 /* Weapons on view (pe_wardrobe_weapons.c), simulated: Aya's gun and two imported. */
 static int weapon_refreshes, weapon_releases;
