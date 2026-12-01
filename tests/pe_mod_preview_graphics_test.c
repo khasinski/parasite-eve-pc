@@ -134,9 +134,97 @@ static void test_stage_pause_cache_and_invalidation(void) {
     pe_stage_free(&stage);
 }
 
+static int s_gpu_avail = 1;
+static int s_gpu_succeed = 1;
+static int s_gpu_present_calls = 0;
+static int s_gpu_hide_calls = 0;
+static int s_gpu_last_tw = 0, s_gpu_last_th = 0;
+
+static int mock_gpu_available(void) { return s_gpu_avail; }
+static int mock_gpu_present(int slot, int x, int y, int w, int h,
+                            int tw, int th, const uint8_t *rgba, uint32_t box_rgb, int linear_filter) {
+    (void)slot; (void)x; (void)y; (void)w; (void)h; (void)rgba; (void)box_rgb; (void)linear_filter;
+    ++s_gpu_present_calls;
+    s_gpu_last_tw = tw;
+    s_gpu_last_th = th;
+    return s_gpu_succeed;
+}
+static void mock_gpu_hide(int slot) { (void)slot; ++s_gpu_hide_calls; }
+
+static const PePreviewBackend s_mock_gpu = {
+    mock_gpu_available, mock_gpu_present, mock_gpu_hide
+};
+
+static void test_gpu_backend_sizing_and_fallback(void) {
+    PeModelStage stage;
+    PeModelSource src = {0};
+    PePreviewGraphicsState gfx;
+    int tw = 0, th = 0;
+
+    /* Target sizing: panel 128x128 @ 4x = 512x512; fullscreen 320x224 @ 8x capped within budget */
+    pe_preview_target_size(128, 128, 4u, &tw, &th);
+    assert(tw == 512 && th == 512);
+    pe_preview_target_size(320, 224, 8u, &tw, &th);
+    assert((uint64_t)tw * (uint64_t)th <= PE_PREVIEW_MAX_PIXELS);
+    assert(tw == 1280 && th == 896); /* 4x fullscreen exact */
+
+    pe_preview_graphics_reset();
+    s_render_calls = 0;
+    s_present_calls = 0;
+    s_gpu_present_calls = 0;
+    s_gpu_hide_calls = 0;
+    s_gpu_avail = 1;
+    s_gpu_succeed = 1;
+    pe_preview_backend_register(&s_mock_gpu);
+
+    pe_preview_graphics_get(&gfx);
+    assert((gfx.supported_features & PE_PREVIEW_CAP_GPU_STAGE) != 0);
+    gfx.requested_scale = 4u;
+    gfx.effective_scale = 4u;
+    gfx.model_flags = PE_PREVIEW_GFX_FILTERING;
+    pe_preview_graphics_update(&gfx);
+
+    pe_stage_init(&stage, 0, 0x101828u);
+    pe_stage_place(&stage, 160, 20, 128, 128);
+    src.kind = PE_MODEL_SKIN;
+    src.map = 1;
+    assert(pe_stage_show(&stage, &src, 0) == 1);
+    pe_stage_pause(&stage, 1);
+
+    /* Draws at 512x512 via GPU backend (CPU presenter untouched) */
+    pe_stage_draw(&stage);
+    assert(s_gpu_present_calls == 1 && s_present_calls == 0);
+    assert(s_gpu_last_tw == 512 && s_gpu_last_th == 512);
+    assert(stage.gpu_shown == 1 && stage.shown == 0);
+
+    /* Stationary paused frame skips GPU upload too */
+    pe_stage_draw(&stage);
+    assert(s_gpu_present_calls == 1 && stage.cache_hits == 1u);
+
+    /* Simulated GPU allocation failure falls back cleanly to 1x CPU presenter */
+    s_gpu_succeed = 0;
+    pe_stage_turn(&stage, 64);
+    pe_stage_draw(&stage);
+    assert(s_gpu_present_calls == 2);
+    assert(s_gpu_hide_calls == 1);
+    assert(s_present_calls == 1);
+    assert(stage.gpu_shown == 0 && stage.shown == 1);
+
+    /* Restore GPU, draw, then hide must notify GPU hide */
+    s_gpu_succeed = 1;
+    pe_stage_turn(&stage, 64);
+    pe_stage_draw(&stage);
+    assert(stage.gpu_shown == 1);
+    pe_stage_hide(&stage);
+    assert(s_gpu_hide_calls == 2 && stage.gpu_shown == 0);
+
+    pe_stage_free(&stage);
+}
+
 int main(void) {
     test_graphics_snapshot_revision_and_classic();
     test_stage_pause_cache_and_invalidation();
+    test_gpu_backend_sizing_and_fallback();
     printf("pe_mod_preview_graphics_test: all tests passed!\n");
     return 0;
 }

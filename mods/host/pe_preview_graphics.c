@@ -61,6 +61,35 @@ uint32_t pe_preview_graphics_revision(void) {
     return s_state.revision;
 }
 
+static const PePreviewBackend *s_backend;
+
+void pe_preview_backend_register(const PePreviewBackend *backend) {
+    s_backend = backend;
+    if (backend && backend->available && backend->available()) {
+        s_state.supported_features |= PE_PREVIEW_CAP_GPU_STAGE;
+    } else {
+        s_state.supported_features &= ~PE_PREVIEW_CAP_GPU_STAGE;
+    }
+    ++s_state.revision;
+    if (s_state.revision == 0u) s_state.revision = 1u;
+}
+
+const PePreviewBackend *pe_preview_backend_get(void) {
+    return s_backend;
+}
+
+void pe_preview_target_size(int w, int h, uint32_t effective_scale, int *tw, int *th) {
+    uint32_t scale = clamp_scale(effective_scale);
+    int out_w = w > 0 ? w : 1;
+    int out_h = h > 0 ? h : 1;
+    while (scale > 1u &&
+           (uint64_t)(out_w * (int)scale) * (uint64_t)(out_h * (int)scale) > PE_PREVIEW_MAX_PIXELS) {
+        --scale;
+    }
+    if (tw) *tw = out_w * (int)scale;
+    if (th) *th = out_h * (int)scale;
+}
+
 void pe_preview_graphics_reset(void) {
     s_state.revision = 1u;
     s_state.device_generation = 0u;
@@ -69,4 +98,5 @@ void pe_preview_graphics_reset(void) {
     s_state.model_flags = 0u;
     s_state.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
     s_state.fallback_reason = NULL;
+    s_backend = NULL;
 }

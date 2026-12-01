@@ -34,6 +34,18 @@ typedef struct PePreviewGraphicsState {
     const char *fallback_reason; /* static diagnostic string, or NULL when nominal */
 } PePreviewGraphicsState;
 
+/* Maximum pixel budget for a single high-resolution preview target (4x fullscreen / 8x panel). */
+#define PE_PREVIEW_MAX_PIXELS (1280u * 896u)
+
+typedef struct PePreviewBackend {
+    int (*available)(void);
+    /* Present a high-res RGBA8 preview (tw x th) into logical game rect (x, y, w, h).
+     * Returns 1 if presented by the GPU backend, 0 to fall back to the 1x CPU presenter. */
+    int (*present)(int slot, int x, int y, int w, int h,
+                   int tw, int th, const uint8_t *rgba, uint32_t box_rgb, int linear_filter);
+    void (*hide)(int slot);
+} PePreviewBackend;
+
 /* Publish new settings from the host. Bumps revision only if effective state changed. */
 void pe_preview_graphics_update(const PePreviewGraphicsState *next);
 
@@ -43,7 +55,17 @@ void pe_preview_graphics_get(PePreviewGraphicsState *out);
 /* Fast revision check for stage cache invalidation. */
 uint32_t pe_preview_graphics_revision(void);
 
-/* Reset to default 1x state (for unit tests). */
+/* Register/query the optional GPU preview backend (NULL = CPU fallback only). */
+void pe_preview_backend_register(const PePreviewBackend *backend);
+const PePreviewBackend *pe_preview_backend_get(void);
+
+/* Compute bounded high-res render target size (tw, th) for logical (w, h) at effective_scale. */
+void pe_preview_target_size(int w, int h, uint32_t effective_scale, int *tw, int *th);
+
+/* Reset to default 1x state and clear backend (for unit tests). */
 void pe_preview_graphics_reset(void);
+
+/* Desktop SDL3 GPU backend init (no-op when PsyZ preview GPU hooks are absent). */
+void pe_preview_gpu_install(void);
 
 #endif

@@ -24,7 +24,9 @@ typedef struct PeModelStage {
     PeModelSource source;
     const PeModel *model;
     PeViewFit fit;
-    uint8_t *rgba;                /* the picture (allocated on first use, full-screen size) */
+    uint8_t *rgba;                /* the picture (reusable, grown on demand for high-res GPU targets) */
+    size_t rgba_cap;              /* allocated bytes in rgba */
+    int gpu_shown;                /* nonzero while the optional GPU preview backend owns this slot */
     int cache_valid;              /* last rendered frame matches current inputs */
     int cache_x, cache_y, cache_w, cache_h;
     int cache_yaw, cache_frame, cache_silhouette, cache_fullscreen, cache_has_model;

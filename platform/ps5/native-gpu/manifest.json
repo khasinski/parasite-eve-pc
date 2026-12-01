@@ -3851,7 +3851,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "2d752d80ed65b5198cec04abb4c882ef8794a8c2238ec7267c012ac62e53bc28"
+      "sha256": "27191201da0c9892fe1ec119ca8c12a4f0254ed203c6c524f3cb482017e44eaa"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4055,7 +4055,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "9991adacfb9bb32c9df0077fc415a9914827e17b63631f69eda742e75da7f05d"
+      "sha256": "c4dc2acf92bfe2074c270944ac1de05f31d0c02ee01678a222527bb4d8982293"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4095,11 +4095,11 @@
     },
     {
       "path": "mods/host/pe_model_stage.c",
-      "sha256": "f831bfb5acfba913cfedf6d10b1d58bb43eb2ba2f812a9824c65f8bee92a7df4"
+      "sha256": "08e87109dd58b20eb9e65ef0b792b50c0e3e0dda5f5946390d4c758d0e4df7ac"
     },
     {
       "path": "mods/host/pe_model_stage.h",
-      "sha256": "eb22fcd18ac32a8e35cc49cf93ba3f1cc5545f067f72a455da0c86b6f82727f3"
+      "sha256": "ec695ddf72b3fe65dc7ecedd8691f8f0c6b70d9b77bc6f6eedcb53db26e12686"
     },
     {
       "path": "mods/host/pe_model_view.c",
@@ -5055,11 +5055,15 @@
     },
     {
       "path": "mods/host/pe_preview_graphics.h",
-      "sha256": "567064116ee3a87615b86f7ccdc4d40cf43a408cd75ee475a8a72657ed3b25b6"
+      "sha256": "ff56170f9c3601362d94ad24d96bc681abd1e551afa35b3c8e52a3b58173ef53"
     },
     {
       "path": "mods/host/pe_preview_graphics.c",
-      "sha256": "cb8a8af26b82f43ed3600397c7d4ec72b892c853472e712d2a1c48cc80926acb"
+      "sha256": "67f74d0658d1e1038dc8e2a7fe63ba9bbdf1bbb3d7443e12cb262ada924f9a3c"
+    },
+    {
+      "path": "mods/host/pe_preview_gpu.c",
+      "sha256": "3cc005ee421e788c9506c97f1735b8d40d0f4af09bb45f17669ed64f7aedc275"
     }
   ]
 }
