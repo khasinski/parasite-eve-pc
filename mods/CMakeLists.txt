@@ -764,6 +764,7 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST)
     pe_feature_test(present ${PROJECT_SOURCE_DIR}/tests/pe_mod_present_test.c host/pe_present.c)
     pe_feature_test(stage ${PROJECT_SOURCE_DIR}/tests/pe_mod_stage_test.c host/pe_model_stage.c)
     pe_feature_test(pe1-skins ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_skins_test.c pe_wardrobe/pe_pe1_skin_builder.c)
+    target_include_directories(test-mod-pe1-skins PRIVATE host/import)
 endif()
 
 # The language pack reader is plain data code, so its test runs whichever mods are built.

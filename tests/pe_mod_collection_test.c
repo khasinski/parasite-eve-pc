@@ -114,6 +114,7 @@ int pe_menu_register_live_int(const char *s, const char *l, const char *d, int l
 void pe_wardrobe_menu_register(const char *m) { (void)m; }   /* the menu screen: drawing only */
 void pe_bestiary_menu_register(const char *m) { (void)m; }   /* the Bestiary screen: drawing only */
 void pe_skin_register(const char *m) { (void)m; }            /* the loader: game buffers, VRAM */
+void pe_pe1_skin_builder_register(const char *m) { (void)m; }
 int pe_skin_available(const char *folder) { return strcmp(folder, "test_skin") == 0; }
 int pe_skin_ensure(const char *folder, char *why, size_t size) { (void)why; (void)size; return pe_skin_available(folder); }
 int pe_skin_preview_source(const char *folder, PeModelSource *out) {
