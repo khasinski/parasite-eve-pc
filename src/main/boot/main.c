@@ -2208,7 +2208,9 @@ static void Host_ApplySettingsAction(
         }
 #ifndef PE_PS5
         if (state->row == 2) {
+#ifndef __ANDROID__
             host_relaunch_setup = 1;
+#endif
             state->quit = 1;
             state->open = 0;
             return;
@@ -3102,7 +3104,7 @@ static void Host_Settings(SDL_Window *game) {
     Host_TraceAspectSelection("menu_resume", 1);
 
     int saved = Host_SaveOptions();
-#ifndef PE_PS5
+#if !defined(PE_PS5) && !defined(__ANDROID__)
     /* Setup wizard row: a new copy starts at the storage step once this one has saved. */
     if (host_relaunch_setup && *host_executable) {
         const char *args[] = {host_executable, "--setup", NULL};

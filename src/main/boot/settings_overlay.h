@@ -1341,7 +1341,11 @@ static void PaintRows(const Painter *p) {
                         DrawText(p->surface,OverlayValueCentre()*s,baseline,17*s,Host_HdValue(row),selected?kAccent:kText,ALIGN_CENTRE);
                 }
             } else if (page == OVERLAY_PAGE_DISCS && row == 2) {
+#ifdef __ANDROID__
+                PaintValueRow(p, "Launcher tools", "Close game", mid, baseline, selected, 0, label);
+#else
                 PaintValueRow(p, "Setup wizard", "Run again", mid, baseline, selected, 0, label);
+#endif
             } else if (page == OVERLAY_PAGE_DISCS) {
                 char discLabel[32];
                 snprintf(discLabel, sizeof(discLabel), "Disc %d", row + 1);
