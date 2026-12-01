@@ -3899,6 +3899,16 @@ static bool Host_SettingsBindingEvent(const SDL_Event *event, SDL_Window *game) 
     host_settings_pads[slot].held = held;
     if (held && !was) {
         Host_Settings(game);
+        /* The modal menu consumes releases and may change these bindings or
+         * disconnect the pad. Refresh the latch before the next event batch;
+         * otherwise two freshly pumped presses can look like the old hold. */
+        pad = SDL_GetGamepadFromID(device);
+        const int current_first = host_options.buttons[HOST_SETTINGS_BINDING];
+        const int current_second = host_options.buttons[HOST_SETTINGS2_BINDING];
+        host_settings_pads[slot].id = pad ? device : 0;
+        host_settings_pads[slot].held = pad && (current_first >= 0 || current_second >= 0) &&
+            (current_first < 0 || Host_PadBindingHeld(pad, current_first)) &&
+            (current_second < 0 || Host_PadBindingHeld(pad, current_second));
         return true;
     }
     return false;
