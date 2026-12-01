@@ -125,6 +125,7 @@ set(pe_host_sources
     host/pe_model.c         # decoded game models: geometry, textures, idle animation
     host/pe_model_view.c    # a model posed, turned and drawn into a picture
     host/pe_model_imp.c     # imported models (other games') as viewer models
+    host/pe_preview_graphics.c # effective host graphics snapshot for 3D previews
     host/pe_model_stage.c   # a model on show: turning, idle animation, box or full screen
     host/ui/pe_ui_raster.c  # drawing: boxes and text
     host/ui/pe_ui_gpu.c     # the overlay quad
@@ -762,7 +763,8 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST)
     pe_feature_test(model ${PROJECT_SOURCE_DIR}/tests/pe_mod_model_test.c host/pe_model.c host/pe_model_skin.c host/pe_model_view.c)
     set_tests_properties(mod-model PROPERTIES ENVIRONMENT "PE_MODEL_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     pe_feature_test(present ${PROJECT_SOURCE_DIR}/tests/pe_mod_present_test.c host/pe_present.c)
-    pe_feature_test(stage ${PROJECT_SOURCE_DIR}/tests/pe_mod_stage_test.c host/pe_model_stage.c)
+    pe_feature_test(stage ${PROJECT_SOURCE_DIR}/tests/pe_mod_stage_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
+    pe_feature_test(preview-graphics ${PROJECT_SOURCE_DIR}/tests/pe_mod_preview_graphics_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
 endif()
 
 # The language pack reader is plain data code, so its test runs whichever mods are built.

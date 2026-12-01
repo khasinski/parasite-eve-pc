@@ -3851,7 +3851,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "a646b1da41827c87f70a7d1c804d6d9278a5edd47acc56f946243f27074f65e9"
+      "sha256": "2d752d80ed65b5198cec04abb4c882ef8794a8c2238ec7267c012ac62e53bc28"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4095,19 +4095,19 @@
     },
     {
       "path": "mods/host/pe_model_stage.c",
-      "sha256": "ca829c101c210b2e042666fc444b1241337fd4476004e3f11791f579326a53c0"
+      "sha256": "f831bfb5acfba913cfedf6d10b1d58bb43eb2ba2f812a9824c65f8bee92a7df4"
     },
     {
       "path": "mods/host/pe_model_stage.h",
-      "sha256": "bf596750799b85f9c6dce8702611275c792d34da68c369ba61e473ae9be2052c"
+      "sha256": "eb22fcd18ac32a8e35cc49cf93ba3f1cc5545f067f72a455da0c86b6f82727f3"
     },
     {
       "path": "mods/host/pe_model_view.c",
-      "sha256": "842792bc130b1b39bd9aa27d50c92575d6d4dae85521244ffcf937e4c5a6b853"
+      "sha256": "bb8b8d85d47a23f60afa5f0ea275e8c347cf720376766abf3f57f3a4e3b20744"
     },
     {
       "path": "mods/host/pe_model_view.h",
-      "sha256": "26997e15337ed46c15a051acfa349d0951a5b7153e7ca9eab9f31dc8a8abd699"
+      "sha256": "60b6ce5d8c07aca60b577b1e965ce82b269002b4cf2e9d0f3f2156950803fb5d"
     },
     {
       "path": "mods/host/pe_pages.c",
@@ -4119,7 +4119,7 @@
     },
     {
       "path": "mods/host/pe_present.c",
-      "sha256": "308c22b1a700c94f4225c4b7b93be3f93508295ca0d4314ef200c90ff77bed84"
+      "sha256": "88dcb307da1833dc89feb472d0f8354b26cec3326f8e81cc00814d63c3d91ae3"
     },
     {
       "path": "mods/host/pe_present.h",
@@ -5052,6 +5052,14 @@
     {
       "path": "mods/pe_qol/pe_quick_send.c",
       "sha256": "dfb61038d91c3a03dca1ed4bf1d9d8065b33218a56ff3a02ed240a91a489d7b6"
+    },
+    {
+      "path": "mods/host/pe_preview_graphics.h",
+      "sha256": "567064116ee3a87615b86f7ccdc4d40cf43a408cd75ee475a8a72657ed3b25b6"
+    },
+    {
+      "path": "mods/host/pe_preview_graphics.c",
+      "sha256": "cb8a8af26b82f43ed3600397c7d4ec72b892c853472e712d2a1c48cc80926acb"
     }
   ]
 }

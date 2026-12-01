@@ -25,6 +25,11 @@ typedef struct PeModelStage {
     const PeModel *model;
     PeViewFit fit;
     uint8_t *rgba;                /* the picture (allocated on first use, full-screen size) */
+    int cache_valid;              /* last rendered frame matches current inputs */
+    int cache_x, cache_y, cache_w, cache_h;
+    int cache_yaw, cache_frame, cache_silhouette, cache_fullscreen, cache_has_model;
+    uint32_t cache_gfx_rev;       /* PePreviewGraphicsState.revision when last drawn */
+    uint32_t renders, cache_hits; /* lightweight diagnostics */
 } PeModelStage;
 
 void pe_stage_init(PeModelStage *s, int slot, uint32_t box_rgb);
@@ -35,6 +40,7 @@ void pe_stage_place(PeModelStage *s, int x, int y, int w, int h);       /* game 
 int pe_stage_show(PeModelStage *s, const PeModelSource *src, int silhouette);
 void pe_stage_fullscreen(PeModelStage *s, int on);
 void pe_stage_turn(PeModelStage *s, int delta);                         /* by hand: 4096 a turn */
+void pe_stage_reset_yaw(PeModelStage *s);                               /* back to front & auto-turn */
 void pe_stage_pause(PeModelStage *s, int paused);
 void pe_stage_draw(PeModelStage *s);                                    /* once a frame */
 void pe_stage_hide(PeModelStage *s);                                    /* and forget the model */

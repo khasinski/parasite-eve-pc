@@ -66,7 +66,7 @@ typedef struct { int drawn, colours; } Picture;
 static Picture draw(const PeModel *m, const char *name, int yaw) {
     Picture p = {0, 0};
     PeViewFit fit;
-    PeView v = {160, 160, yaw, 0, 0, 0};
+    PeView v = {160, 160, yaw, 0, 0, 0, 0};
     PeImage img = {160, 160, calloc(160 * 160, 4)};
     uint32_t seen[64];
     if (!img.rgba || !pe_model_fit(m, &fit) || !pe_model_render(m, &fit, &v, &img)) { free(img.rgba); return p; }
