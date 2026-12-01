@@ -115,6 +115,8 @@ typedef enum PeHookId {
                           * actor); the value may be changed */
     PE_HOOK_ENEMY_POWER, /* PeHookEnemyPower: an actor's script sets an attack's power (ops 112 / 183); the
                           * power may be changed */
+    PE_HOOK_EQUIP_ROW, /* PeHookEquipRow: an equipment row's name (Menu_DrawSlotRow) with its record */
+    PE_HOOK_EX_POST_RESET, /* NULL: after Inv_InitNewGameInventory resets inventory and restores tagged EX gear */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -307,6 +309,11 @@ typedef struct PeHookInvCommand {
     int command, value;
     int result; /* a handler returning nonzero replaces the command with this result */
 } PeHookInvCommand;
+
+typedef struct PeHookEquipRow {
+    const struct ItemDataRecord *entry;
+    unsigned char **text;
+} PeHookEquipRow;
 
 typedef struct PeHookToolTransfer {
     unsigned selection; /* the donor's saved selection; the target is the other one */

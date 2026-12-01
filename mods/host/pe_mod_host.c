@@ -631,6 +631,8 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_MIRROR_MODEL] = "mirror model",
         [PE_HOOK_ENEMY_FIELD] = "enemy field",
         [PE_HOOK_ENEMY_POWER] = "enemy power",
+        [PE_HOOK_EQUIP_ROW] = "equip row",
+        [PE_HOOK_EX_POST_RESET] = "ex post reset",
     };
     if (id >= 0 && id < PE_HOOK_COUNT) return names[id] ? names[id] : "?";
     return id - PE_HOOK_COUNT < s_event_count ? s_events[id - PE_HOOK_COUNT] : "?";
