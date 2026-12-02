@@ -7,8 +7,9 @@
  * Rules (save import design, "Player experience"):
  *   - never overwrite: a slot is taken by its letter on that card, whatever the rest of the name
  *     (the game lists "...0000000A" and "...0000001A" both as Slot A);
- *   - keep the source's slot letter when it is free on the first card tried, otherwise the first
- *     free letter on Card 1, then Card 2;
+ *   - keep the source's slot letter on the first card with room, so one taken letter never
+ *     shifts the others; otherwise the first free letter on Card 1, then Card 2. A letter read
+ *     from a damaged directory entry isn't trusted;
  *   - a save whose bytes are already on either card, or earlier in the same import, is skipped. */
 #include "pe1/card_profile.h"
 
@@ -26,9 +27,14 @@ typedef struct CardChoices {
     int card;               /* -1: Card 1, then Card 2; 0 or 1: only that card */
 } CardChoices;
 
+/* Non-fatal notes on an item, for the import screen to show beside it. */
+#define CARD_NOTE_DIRECTORY 1u   /* the card's entry for it was damaged: the save's own CRC checked
+                                    out, but its slot letter wasn't trusted (first free slot used) */
+
 typedef struct CardPlanItem {
     int candidate;                          /* index into the candidates */
     CardVerdict verdict;
+    unsigned notes;                         /* CARD_NOTE_* */
     int card, letter;                       /* where it goes (CARD_OK) or already is (ALREADY_THERE) */
     char target[CARD_NAME_LENGTH + 1];      /* the file name it gets (CARD_OK) */
 } CardPlanItem;
@@ -46,6 +52,8 @@ uint64_t CardPlan_Hash(const uint8_t block[CARD_BLOCK_SIZE]);
  * when the name isn't a slot of this profile's release. */
 int CardPlan_NoteExisting(CardSlots *slots, const CardProfile *profile, int card,
                           const char *name, const uint8_t block[CARD_BLOCK_SIZE]);
+
+const char *CardPlan_NoteText(unsigned note);
 
 void CardPlan_Make(const CardProfile *profile, const CardCandidate *candidates, int n,
                    const CardSlots *now, const CardChoices *choices, CardPlan *plan);

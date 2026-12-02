@@ -241,6 +241,22 @@ static void test_plan(void) {
     CardPlan_Make(&g_CardProfileJapan, loose, 2, NULL, NULL, &plan);
     assert(plan.imports == 2 && !strcmp(plan.items[1].target, "BISLPS-012300000000B"));
 
+    /* A damaged directory entry: the intact save still imports, flagged, and the slot letter
+     * read from that entry isn't trusted (E would be kept; it takes the first free slot). */
+    {
+        static uint8_t card[CARD_IMAGE_SIZE];
+        memcpy(card, s_card, sizeof(card));
+        frame_of(card, 4)[CARD_FRAME_SIZE - 1] ^= 0xFF;
+        assert(read_card(card) == 7 && !s_c[4].frame_ok);
+        CardPlan_Make(&g_CardProfileUsa, &s_c[4], 1, NULL, NULL, &plan);
+        assert(plan.imports == 1 && plan.items[0].verdict == CARD_OK && plan.items[0].letter == 0);
+        assert(plan.items[0].notes == CARD_NOTE_DIRECTORY && *CardPlan_NoteText(CARD_NOTE_DIRECTORY));
+        CardPlan_Make(&g_CardProfileUsa, s_c, 7, NULL, NULL, &plan);
+        assert(plan.imports == 7 && plan.items[4].letter == 4 && plan.items[4].notes == CARD_NOTE_DIRECTORY);
+        assert(plan.items[3].notes == 0);
+        read_card(s_card);
+    }
+
     /* Every verdict has default words for the import screen. */
     for (int v = CARD_OTHER_GAME; v <= CARD_SKIPPED; ++v) assert(*CardVerdict_Text((CardVerdict)v));
 }

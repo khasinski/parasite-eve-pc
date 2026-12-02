@@ -32,6 +32,13 @@ static int cards_to_try(const CardChoices *choices, int order[CARD_PORTS]) {
     return 2;
 }
 
+const char *CardPlan_NoteText(unsigned note) {
+    switch (note) {
+    case CARD_NOTE_DIRECTORY: return "The card's directory was damaged; the save itself checked out";
+    }
+    return "";
+}
+
 static void place(CardPlan *plan, CardSlots *slots, const CardProfile *profile,
                   const CardCandidate *candidates, CardPlanItem *item, int card, int letter) {
     const CardCandidate *c = &candidates[item->candidate];
@@ -60,6 +67,7 @@ void CardPlan_Make(const CardProfile *profile, const CardCandidate *candidates, 
         item->card = item->letter = -1;
         item->verdict = CardProfile_Check(profile, c);
         if (item->verdict != CARD_OK) continue;
+        if (!c->frame_ok) item->notes |= CARD_NOTE_DIRECTORY;
         if (choices && choices->take && !choices->take[i]) { item->verdict = CARD_SKIPPED; continue; }
         uint64_t hash = CardPlan_Hash(c->block);
         for (int card = 0; card < CARD_PORTS && item->verdict == CARD_OK; ++card)
@@ -84,7 +92,8 @@ void CardPlan_Make(const CardProfile *profile, const CardCandidate *candidates, 
     for (int i = 0; i < plan->count; ++i) {
         CardPlanItem *item = &plan->items[i];
         const char *name = candidates[i].name;
-        if (item->verdict != CARD_OK || !name[0] || name[19] < 'A' || name[19] > 'O') continue;
+        if (item->verdict != CARD_OK || !candidates[i].frame_ok || !name[0] || name[19] < 'A' ||
+            name[19] > 'O') continue;
         for (int t = 0; t < tries; ++t) {
             int room = 0;
             for (int letter = 0; letter < CARD_SLOTS; ++letter) room |= !slots.used[order[t]][letter];
