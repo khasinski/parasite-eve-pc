@@ -71,6 +71,19 @@ static void test_golden(const char *samples) {
     }
 }
 
+static void test_title(void) {
+    char title[80];
+    /* The game's own title: full-width "PE-01/00:59:59/DAY2" and a trailing full-width space. */
+    assert(CardModel_SaveTitle(s_saves[0], title, sizeof(title)) == strlen("PE-01/00:59:59/DAY2"));
+    assert(!strcmp(title, "PE-01/00:59:59/DAY2"));
+    static uint8_t block[CARD_BLOCK_SIZE];
+    memcpy(block, "SC\x11\x01" "FINAL\x81\x40\x81\x40" "\x82\x65\x82\x65\x82\x56" "\x88\x9f" "!", 4 + 18);
+    assert(CardModel_SaveTitle(block, title, sizeof(title)) && !strcmp(title, "FINAL FF7!"));
+    assert(CardModel_SaveTitle(block, title, 6) == 5 && !strcmp(title, "FINAL"));
+    assert(!CardModel_SaveTitle(NULL, title, sizeof(title)) && !title[0]);
+    assert(!strcmp(CardCodec_FormatName(CARD_FORMAT_GME), "DexDrive card (.gme)"));
+}
+
 static void test_codecs(void) {
     static uint8_t gme[0xF40 + CARD_IMAGE_SIZE], mcs[CARD_FRAME_SIZE + CARD_BLOCK_SIZE], junk[CARD_IMAGE_SIZE];
     CardFormat format;
@@ -289,6 +302,7 @@ static void test_export(void) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     test_golden(argv[1]);
+    test_title();
     test_codecs();
     test_profile();
     test_links();

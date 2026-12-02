@@ -31,6 +31,9 @@ typedef struct CardCandidate {
     uint8_t block[CARD_BLOCK_SIZE];     /* its data when it is one block long */
 } CardCandidate;
 
+/* The format's name for the import screen: "Memory card (.mcd, .mcr, .srm)". */
+const char *CardCodec_FormatName(CardFormat format);
+
 /* The codec for these bytes, or NULL when no format matches. */
 const CardCodec *CardCodec_Detect(const uint8_t *bytes, size_t size);
 

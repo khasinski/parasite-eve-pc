@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
-#include "pe1/card_import.h"
+#include "pe1/card_session.h"
 
 static char s_samples[4096], s_scratch[4096];
 
@@ -291,6 +291,89 @@ static void test_failed_write(void) {
 #endif
 }
 
+/* The import screen's state, driven as the overlay drives it. */
+static void test_session(void) {
+    static CardSession session;
+    CardStore store;
+    char path[4200], label[160], value[80];
+    CardTone tone;
+    open_store(&store, "session");
+    snprintf(path, sizeof(path), "%s/Parasite_Eve_PS1_Sample_Card.srm", s_samples);
+
+    CardSession_Init(&session, &store, &g_CardProfileUsa);
+    assert(CardSession_Open(&session, path) && session.phase == CARD_SESSION_CHOOSE);
+    assert(!strcmp(session.file, "Parasite_Eve_PS1_Sample_Card.srm"));
+    CardSession_Summary(&session, label, sizeof(label));
+    assert(strstr(label, "Memory card") && strstr(label, "7 saves found, 7 Parasite Eve"));
+    assert(session.rows == 7 && session.plan.imports == 7);
+    CardSession_RowText(&session, 0, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(label, "Slot A  PE-01/00:59:59/DAY2") && !strcmp(value, "-> Card 1, Slot A") && tone == CARD_TONE_GOOD);
+    assert(strstr(CardSession_Message(&session, 0), "7 saves will go to Card 1, Slots A, B, C, D, E, F, G"));
+    assert(strstr(CardSession_Message(&session, 1), "Close its Save or Load screen"));
+
+    /* Untick the first; send the rest to Card 2 only. */
+    CardSession_Toggle(&session, 0);
+    assert(session.plan.imports == 6 && !CardSession_Ticked(&session, 0) && CardSession_Tickable(&session, 0));
+    CardSession_RowText(&session, 0, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(value, "Not imported"));
+    CardSession_CycleDest(&session, 1);
+    assert(session.dest == 0);
+    CardSession_CycleDest(&session, 1);
+    assert(session.dest == 1 && !strcmp(CardSession_DestText(&session), "Card 2 only"));
+    assert(strstr(CardSession_Message(&session, 0), "6 saves will go to Card 2, Slots B, C, D, E, F, G"));
+    CardSession_CycleDest(&session, -1);
+    CardSession_CycleDest(&session, -1);
+    CardSession_CycleDest(&session, -1);
+    assert(session.dest == 1);
+
+    assert(CardSession_Import(&session) == CARD_IMPORT_DONE && session.phase == CARD_SESSION_RESULT);
+    assert(strstr(session.message, "6 saves imported into Card 2, Slots B, C, D, E, F, G"));
+    assert(count_saves(&store, 1) == 6 && !CardSession_Tickable(&session, 1));
+    CardSession_RowText(&session, 0, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(value, "Not imported"));
+    CardSession_RowText(&session, 1, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(value, "Added: Card 2, Slot B") && tone == CARD_TONE_GOOD);
+
+    assert(CardSession_Undo(&session) && strstr(session.message, "Import undone: 6 saves taken back"));
+    assert(count_saves(&store, 1) == 0 && !CardSession_Undo(&session));
+    CardSession_RowText(&session, 1, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(value, "Taken back"));
+
+    /* A file that isn't a card. */
+    assert(!CardSession_OpenBytes(&session, (const uint8_t *)"hello", 5, "C:\\Saves\\notes.txt"));
+    assert(session.phase == CARD_SESSION_EMPTY && strstr(session.message, "notes.txt isn't a memory card"));
+
+    /* The other release's saves. */
+    CardSession_Init(&session, &store, &g_CardProfileJapan);
+    assert(CardSession_Open(&session, path) && session.plan.imports == 0);
+    assert(strstr(CardSession_Message(&session, 0), "other release of Parasite Eve (North American)"));
+    CardSession_RowText(&session, 0, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(value, "Other release (USA / Japan)") && tone == CARD_TONE_MUTED);
+    CardSession_Free(&session);
+
+    /* Card 1 full of other saves: nothing fits there. */
+    static uint8_t block[CARD_BLOCK_SIZE];
+    CardImportSource source;
+    load_sample(&source);
+    for (int letter = 0; letter < CARD_SLOTS; ++letter) {
+        char name[32];
+        memcpy(block, source.candidates[0].block, sizeof(block));
+        block[0x300] ^= (uint8_t)(0x40 | letter);
+        snprintf(name, sizeof(name), "BASLUS-006620000000%c", 'A' + letter);
+        assert(CardStore_WriteNew(&store, g_CardProfileUsa.prefix, 0, name, block));
+    }
+    CardImport_Free(&source);
+    CardSession_Init(&session, &store, &g_CardProfileUsa);
+    session.dest = 0;
+    assert(CardSession_Open(&session, path) && session.dest == 0 && session.plan.imports == 0);
+    assert(strstr(CardSession_Message(&session, 0), "Card 1 is full"));
+    CardSession_RowText(&session, 0, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(value, "No free slot") && tone == CARD_TONE_WARN);
+    CardSession_CycleDest(&session, 1);
+    assert(session.plan.imports == 7 && strstr(CardSession_Message(&session, 0), "Card 2, Slots A"));
+    CardSession_Free(&session);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     snprintf(s_samples, sizeof(s_samples), "%s", argv[1]);
@@ -301,6 +384,7 @@ int main(int argc, char **argv) {
     test_crash_rollback();
     test_order_and_sweep();
     test_failed_write();
+    test_session();
     puts("card journal: ok");
     return 0;
 }

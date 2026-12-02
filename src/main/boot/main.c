@@ -2074,6 +2074,9 @@ static void Host_OverlayRenderFallback(
     OverlayComputeStateLayout(state, w, h, &layout);
     s_overlayLayout = layout;
     if (OverlayFontReady() && OverlaySurfaceResize(&s_overlaySurface, layout.w, layout.h)) {
+#if HOST_CARD_IMPORT_UI
+        if (state->import) OverlayPaintImport(&s_overlaySurface, state, &layout); else
+#endif
         if (state->prompt) {
             OverlayPaintPrompt(&s_overlaySurface, state, &layout);
         } else if (state->screenshot) {
@@ -2105,6 +2108,214 @@ static void Host_SwitchSettingsPage(HostOverlayState *state, int nextPage) {
 
 #ifdef PE_PS5_GPU_NATIVE
 static int Host_SettingsBack(HostOverlayState *state){if(Host_RegistryBack(state))return 1;if(state->page==OVERLAY_PAGE_AUDIO){Host_SwitchSettingsPage(state,OVERLAY_PAGE_GRAPHICS);return 1;}return 0;}
+#endif
+
+#if HOST_CARD_IMPORT_UI
+/* ---- Import saves (save import design, step 4): opening, the file picker, input ---- */
+int Menu_IsMemCardDialogOpen(void);
+int MemCard_IsOperationPending(void);
+int MemCard_IsPortTransferState(int port);
+extern const char *g_MemCardFilenameFormatPtr;
+
+static char host_import_drop[4096];     /* a file dropped while the overlay was closed */
+static struct { SDL_AtomicInt done; char *path; int open; } s_importPick;
+
+/* The game reads and writes the cards only from its own Save and Load screens; an import waits
+ * until neither is open and no transfer is under way. */
+static int Host_CardsBusy(void) {
+    return Menu_IsMemCardDialogOpen() || MemCard_IsOperationPending() ||
+           MemCard_IsPortTransferState(0) || MemCard_IsPortTransferState(1);
+}
+
+static void SDLCALL Host_ImportChosen(void *userdata, const char *const *files, int filter) {
+    (void)userdata; (void)filter;
+    if (files && files[0]) s_importPick.path = SDL_strdup(files[0]);
+    SDL_SetAtomicInt(&s_importPick.done, 1);
+}
+
+static void Host_ImportPick(SDL_Window *parent) {
+    static const SDL_DialogFileFilter filters[] = {
+        {"Memory cards and saves", "mcd;mcr;srm;gme;mcs;psx;mc;ps;bin;mem;vmc;sav"},
+        {"All files", "*"},
+    };
+    if (s_importPick.open) return;
+    s_importPick.open = 1;
+    s_import.picking = 1;
+    SDL_SetAtomicInt(&s_importPick.done, 0);
+    SDL_ShowOpenFileDialog(Host_ImportChosen, NULL, parent, filters, 2, NULL, false);
+}
+
+static int Host_ImportStore(CardStore *store, const CardProfile **profile) {
+    char card[4096];
+    if (Host_CardPath(card, "bu00:*", sizeof(card)) || strlen(card) < 5) return 0;
+    card[strlen(card) - 4] = '\0';      /* ".../memory-cards/" */
+    const char *format = g_MemCardFilenameFormatPtr;
+    *profile = format && strlen(format) > 18 && !strncmp(format + 6, g_CardProfileJapan.prefix, 12)
+                   ? &g_CardProfileJapan : &g_CardProfileUsa;
+    return CardStore_Init(store, card);
+}
+
+/* Opens the panel on a file, or with the picker when path is NULL. */
+static void Host_ImportBegin(HostOverlayState *state, const char *path, int return_to, SDL_Window *parent) {
+    CardStore store;
+    const CardProfile *profile;
+    CardSession_Free(&s_import.session);
+    if (!Host_ImportStore(&store, &profile)) {
+        state->status = "The memory card folder couldn't be opened.";
+        state->dirty = 1;
+        return;
+    }
+    CardSession_Init(&s_import.session, &store, profile);
+    s_import.return_to = return_to;
+    s_import.busy = Host_CardsBusy();
+    state->import = 1;
+    state->scroll = 0;
+    state->status = NULL;
+    if (path && *path) CardSession_Open(&s_import.session, path);
+    else Host_ImportPick(parent);
+    /* Drop and confirm: Enter imports straight away. */
+    state->row = ImportRowOfAction(s_import.session.phase == CARD_SESSION_CHOOSE ? IMPORT_ACT_IMPORT : IMPORT_ACT_ANOTHER);
+    state->dirty = 1;
+}
+
+static void Host_ImportEnd(HostOverlayState *state) {
+    if (s_import.picking) return;
+    CardSession_Free(&s_import.session);
+    state->import = 0;
+    state->scroll = 0;
+    state->status = NULL;
+    if (s_import.return_to) {
+        state->page = HOST_PAGE_IMAGES;
+        state->row = 3;
+    } else {
+        state->open = 0;
+    }
+    state->dirty = 1;
+}
+
+/* Each pass of the overlay loop: the picker's answer, and whether the game holds the cards. */
+static void Host_ImportPoll(HostOverlayState *state) {
+    if (s_importPick.open && SDL_GetAtomicInt(&s_importPick.done)) {
+        char *path = s_importPick.path;
+        s_importPick.path = NULL;
+        s_importPick.open = 0;
+        s_import.picking = 0;
+        if (state->import && path) {
+            CardSession_Open(&s_import.session, path);
+            state->scroll = 0;
+            state->row = ImportRowOfAction(s_import.session.phase == CARD_SESSION_CHOOSE ? IMPORT_ACT_IMPORT : IMPORT_ACT_ANOTHER);
+        } else if (state->import && s_import.session.phase == CARD_SESSION_EMPTY && !s_import.session.file[0]) {
+            Host_ImportEnd(state);      /* the picker was cancelled before any file */
+        }
+        SDL_free(path);
+        state->dirty = 1;
+    }
+    if (state->import) {
+        int busy = Host_CardsBusy();
+        if (busy != s_import.busy) { s_import.busy = busy; state->dirty = 1; }
+    }
+}
+
+static void Host_ImportActivate(HostOverlayState *state, SDL_Window *parent) {
+    CardSession *session = &s_import.session;
+    if (state->row < session->rows) {
+        CardSession_Toggle(session, state->row);
+        state->dirty = 1;
+        return;
+    }
+    switch (ImportActionAt(state->row)) {
+    case IMPORT_ACT_DEST: CardSession_CycleDest(session, 1); break;
+    case IMPORT_ACT_IMPORT:
+        s_import.busy = Host_CardsBusy();
+        if (s_import.busy || !session->plan.imports) break;
+        CardSession_Import(session);
+        state->scroll = 0;
+        state->row = ImportRowOfAction(IMPORT_ACT_DONE);
+        break;
+    case IMPORT_ACT_UNDO:
+        CardSession_Undo(session);
+        state->row = ImportRowOfAction(IMPORT_ACT_DONE);
+        break;
+    case IMPORT_ACT_ANOTHER: Host_ImportPick(parent); break;
+    case IMPORT_ACT_CANCEL:
+    case IMPORT_ACT_DONE: Host_ImportEnd(state); return;
+    default: break;
+    }
+    state->dirty = 1;
+}
+
+static void Host_ImportMove(HostOverlayState *state, int step) {
+    int count = ImportRowCount();
+    if (!count) return;
+    int row = state->row + step;
+    if (row < 0) row = 0;
+    if (row >= count) row = count - 1;
+    if (row != state->row) { state->row = row; ImportScrollTo(state); state->dirty = 1; }
+}
+
+static void Host_ImportSide(HostOverlayState *state, int step) {
+    if (ImportActionAt(state->row) == IMPORT_ACT_DEST) { CardSession_CycleDest(&s_import.session, step); state->dirty = 1; }
+}
+
+static int Host_ImportRowAt(SDL_Window *window, const HostOverlayState *state, float windowX, float windowY) {
+    float density = window ? SDL_GetWindowPixelDensity(window) : 1.0f;
+    if (density <= 0.0f) density = 1.0f;
+    float scale = s_overlayLayout.scale > 0.0f ? s_overlayLayout.scale : 1.0f;
+    return ImportRowAtDesign(state, (windowX * density - (float)s_overlayLayout.x) / scale,
+                             (windowY * density - (float)s_overlayLayout.y) / scale);
+}
+
+static void Host_ProcessImportEvent(HostOverlayState *state, const SDL_Event *event, SDL_Window *window) {
+    if (s_import.picking) return;       /* the system picker has the player's attention */
+    int choosing = s_import.session.phase == CARD_SESSION_CHOOSE;
+    if (event->type == SDL_EVENT_KEY_DOWN) {
+        switch (event->key.scancode) {
+        case SDL_SCANCODE_UP: case SDL_SCANCODE_W: Host_ImportMove(state, -1); break;
+        case SDL_SCANCODE_DOWN: case SDL_SCANCODE_S: Host_ImportMove(state, 1); break;
+        case SDL_SCANCODE_PAGEUP: Host_ImportMove(state, -IMPORT_LIST_ROWS); break;
+        case SDL_SCANCODE_PAGEDOWN: Host_ImportMove(state, IMPORT_LIST_ROWS); break;
+        case SDL_SCANCODE_LEFT: case SDL_SCANCODE_A: Host_ImportSide(state, -1); break;
+        case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_D: Host_ImportSide(state, 1); break;
+        case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE:
+            if (!event->key.repeat) Host_ImportActivate(state, window);
+            break;
+        case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE:
+            if (!event->key.repeat) Host_ImportEnd(state);
+            break;
+        default: break;
+        }
+    } else if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        switch (event->gbutton.button) {
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: Host_ImportMove(state, -1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: Host_ImportMove(state, 1); break;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: Host_ImportMove(state, -IMPORT_LIST_ROWS); break;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: Host_ImportMove(state, IMPORT_LIST_ROWS); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: Host_ImportSide(state, -1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: Host_ImportSide(state, 1); break;
+        case SDL_GAMEPAD_BUTTON_SOUTH: Host_ImportActivate(state, window); break;
+        case SDL_GAMEPAD_BUTTON_START:
+            if (choosing) { state->row = ImportRowOfAction(IMPORT_ACT_IMPORT); Host_ImportActivate(state, window); }
+            break;
+        case SDL_GAMEPAD_BUTTON_EAST: Host_ImportEnd(state); break;
+        default: break;
+        }
+    } else if (event->type == SDL_EVENT_MOUSE_MOTION) {
+        int row = Host_ImportRowAt(window, state, event->motion.x, event->motion.y);
+        if (row >= 0 && row != state->row) { state->row = row; state->dirty = 1; }
+    } else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        if (event->button.button == SDL_BUTTON_RIGHT) { Host_ImportEnd(state); return; }
+        if (event->button.button != SDL_BUTTON_LEFT) return;
+        int row = Host_ImportRowAt(window, state, event->button.x, event->button.y);
+        if (row >= 0) { state->row = row; Host_ImportActivate(state, window); }
+    } else if (event->type == SDL_EVENT_MOUSE_WHEEL) {
+        state->scroll += event->wheel.y > 0 ? -1 : event->wheel.y < 0 ? 1 : 0;
+        int keep = state->row;
+        state->row = s_import.session.rows;     /* clamp the scroll without chasing the cursor */
+        ImportScrollTo(state);
+        state->row = keep;
+        state->dirty = 1;
+    }
+}
 #endif
 
 static void Host_ApplySettingsAction(
@@ -2212,6 +2423,12 @@ static void Host_ApplySettingsAction(
             host_relaunch_setup = 1;
             state->quit = 1;
             state->open = 0;
+            return;
+        }
+#endif
+#if HOST_CARD_IMPORT_UI
+        if (state->row == 3) {
+            Host_ImportBegin(state, NULL, 1, game);
             return;
         }
 #endif
@@ -2789,6 +3006,16 @@ static void Host_ProcessSettingsEvent(
         Host_ProcessScreenshotEvent(state, event, game, fallbackWindow);
         return;
     }
+#if HOST_CARD_IMPORT_UI
+    if (event->type == SDL_EVENT_DROP_FILE && event->drop.data && !s_import.picking) {
+        Host_ImportBegin(state, event->drop.data, state->import ? s_import.return_to : 1, game);
+        return;
+    }
+    if (state->import) {
+        Host_ProcessImportEvent(state, event, fallbackWindow ? fallbackWindow : game);
+        return;
+    }
+#endif
 
     if (state->capturing_binding) {
         if ((event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_ESCAPE) ||
@@ -3067,7 +3294,16 @@ static void Host_Settings(SDL_Window *game) {
     pe_mod_panel_set_native_close(Host_RegistryClose);
     if(host_registry_open_pending){host_registry_open_pending=0;Host_RegistryGoTo(&s_overlayState,host_registry_open_scope,host_registry_open_path);}
     #endif
+#if HOST_CARD_IMPORT_UI
+    if (host_import_drop[0]) {
+        Host_ImportBegin(&s_overlayState, host_import_drop, 0, game);
+        host_import_drop[0] = '\0';
+    }
+#endif
     while (s_overlayState.open) {
+#if HOST_CARD_IMPORT_UI
+        Host_ImportPoll(&s_overlayState);
+#endif
         int hd_was_busy=Host_HdBusy();Host_HdPoll();
         if(hd_was_busy || Host_HdBusy())s_overlayState.dirty=1;
         /* Each unified tab supplies its own selected-row context help. */
@@ -3964,6 +4200,14 @@ static bool Host_SettingsEvent(const SDL_Event *event) {
         }
         return true;
     }
+#if HOST_CARD_IMPORT_UI
+    /* A memory card or save dropped on the window: the import panel opens over the paused game. */
+    if (event->type == SDL_EVENT_DROP_FILE && event->drop.data && game) {
+        SDL_strlcpy(host_import_drop, event->drop.data, sizeof(host_import_drop));
+        Host_Settings(game);
+        return true;
+    }
+#endif
     if (Host_SettingsBindingEvent(event, game)) {
         return true;
     }

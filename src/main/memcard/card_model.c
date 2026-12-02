@@ -80,3 +80,60 @@ void CardModel_WriteSingle(uint8_t *card, int slot, const char *name) {
     for (int i = 0; i < CARD_NAME_LENGTH && name[i]; ++i) frame[0x0A + i] = (uint8_t)name[i];
     seal(frame);
 }
+
+/* Shift-JIS full-width forms of ASCII: 0x8140 space, 0x8143.. punctuation, 0x824F.. digits and
+ * letters. Only what save titles use; anything else is dropped. */
+static char sjis_ascii(unsigned lead, unsigned trail) {
+    unsigned code = lead << 8 | trail;
+    if (code >= 0x824F && code <= 0x8258) return (char)('0' + code - 0x824F);
+    if (code >= 0x8260 && code <= 0x8279) return (char)('A' + code - 0x8260);
+    if (code >= 0x8281 && code <= 0x829A) return (char)('a' + code - 0x8281);
+    switch (code) {
+    case 0x8140: return ' ';
+    case 0x8141: case 0x8143: return ',';
+    case 0x8142: case 0x8144: return '.';
+    case 0x8146: return ':';
+    case 0x8147: return ';';
+    case 0x8148: return '?';
+    case 0x8149: return '!';
+    case 0x815B: case 0x817C: case 0x815D: return '-';
+    case 0x815E: return '/';
+    case 0x8166: return '\'';
+    case 0x8168: return '"';
+    case 0x8169: return '(';
+    case 0x816A: return ')';
+    case 0x816D: return '[';
+    case 0x816E: return ']';
+    case 0x817B: return '+';
+    case 0x8181: return '=';
+    case 0x8193: return '%';
+    case 0x8194: return '#';
+    case 0x8195: return '&';
+    case 0x8196: return '*';
+    case 0x8197: return '@';
+    default: return 0;
+    }
+}
+
+size_t CardModel_SaveTitle(const uint8_t *block, char *out, size_t size) {
+    size_t n = 0;
+    if (!out || !size) return 0;
+    out[0] = '\0';
+    if (!block) return 0;
+    for (int i = 4; i < 4 + 64 && block[i]; ++i) {
+        unsigned b = block[i];
+        char c = 0;
+        if ((b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC)) {
+            if (i + 1 >= 4 + 64) break;
+            c = sjis_ascii(b, block[++i]);
+        } else if (b >= 0x20 && b < 0x7F) {
+            c = (char)b;
+        }
+        if (!c || (c == ' ' && (n == 0 || out[n - 1] == ' '))) continue;
+        if (n + 1 >= size) break;
+        out[n++] = c;
+    }
+    while (n && out[n - 1] == ' ') --n;
+    out[n] = '\0';
+    return n;
+}

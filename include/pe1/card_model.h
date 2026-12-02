@@ -50,6 +50,12 @@ void CardModel_Blank(uint8_t card[CARD_IMAGE_SIZE]);
 /* Writes slot's frame as a one-block file's first block, with its checksum. */
 void CardModel_WriteSingle(uint8_t *card, int slot, const char *name);
 
+/* A save's own title (the 64 Shift-JIS bytes at 0x04 of its first block, as the PlayStation's
+ * card manager shows it) in ASCII for a host font: full-width letters, digits and punctuation
+ * become their ASCII forms, runs of spaces one space, and other characters are dropped. Returns
+ * the length written; out is always terminated. */
+size_t CardModel_SaveTitle(const uint8_t *block, char *out, size_t size);
+
 /* The frame's XOR checksum, as stored at 0x7F. */
 uint8_t CardModel_FrameChecksum(const uint8_t *frame);
 

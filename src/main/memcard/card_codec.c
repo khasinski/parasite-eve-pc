@@ -28,6 +28,12 @@ static int matches(const CardCodec *codec, const uint8_t *bytes, size_t size) {
     }
 }
 
+const char *CardCodec_FormatName(CardFormat format) {
+    for (size_t i = 0; i < sizeof(s_codecs) / sizeof(s_codecs[0]); ++i)
+        if (s_codecs[i].format == format) return s_codecs[i].name;
+    return "Unknown file";
+}
+
 const CardCodec *CardCodec_Detect(const uint8_t *bytes, size_t size) {
     if (!bytes) return NULL;
     for (size_t i = 0; i < sizeof(s_codecs) / sizeof(s_codecs[0]); ++i)
