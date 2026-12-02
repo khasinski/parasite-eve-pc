@@ -13,6 +13,7 @@
  *     source <path the player picked>
  *     source-hash <FNV-1a 64 of the source file>
  *     add <card 1|2> <save name> <hash> [removed|kept|gone]
+ *     was <card 1|2> <save name> <hash> [returned|kept]    (a save it replaced; kept in its folder)
  * It is written as "started", listing every save about to be added, before the first one is
  * written; "done" once they all are. A record still "started" when the store is next opened is a
  * crash: its saves are taken away again. Undo and rollback only take a save whose bytes still
@@ -35,6 +36,7 @@ typedef enum CardOpOutcome {
     CARD_FILE_REMOVED,      /* taken away by undo or rollback (kept in the operation's folder) */
     CARD_FILE_KEPT,         /* changed since (the game saved over it): left where it is */
     CARD_FILE_GONE,         /* no longer there */
+    CARD_FILE_RETURNED,     /* a replaced save ("was"), put back by undo or rollback */
 } CardOpOutcome;
 
 typedef struct CardOpFile {
@@ -42,6 +44,8 @@ typedef struct CardOpFile {
     char name[CARD_NAME_LENGTH + 1];
     uint64_t hash;
     CardOpOutcome outcome;
+    int replaced;                       /* a "was" line: the save the operation replaced, kept in
+                                           the operation's folder as "was-<bu00|bu10>-<name>" */
 } CardOpFile;
 
 typedef struct CardOp {
@@ -68,8 +72,9 @@ int CardJournal_Load(const CardStore *store, const char *id, CardOp *op);
 /* Operation ids, newest first. Returns how many were written (at most max). */
 int CardJournal_List(const CardStore *store, char (*ids)[CARD_OP_ID_SIZE], int max);
 
-/* Takes the operation's saves away again (those whose bytes still match) and sets its state to
- * `to`. Needs the lock. Returns 0 when the record couldn't be written. */
+/* Takes the operation's saves away again (those whose bytes still match), puts back the saves it
+ * replaced where their slot is free, and sets its state to `to`. Needs the lock. Returns 0 when
+ * the record couldn't be written. */
 int CardJournal_Revert(const CardStore *store, CardOp *op, CardOpState to);
 
 /* Rolls back every operation left "started" by a crash. Needs the lock. Returns how many. */

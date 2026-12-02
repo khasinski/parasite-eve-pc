@@ -13,7 +13,9 @@
  *   Import 7 saves
  *   Cancel
  *   [ what happens, in words ]
- */
+ *
+ * The same panel shows Save history (Settings > Discs): kept versions of each slot and past
+ * imports and restores, newest first; Enter restores a version or undoes an operation. */
 #if HOST_CARD_IMPORT_UI
 #include "pe1/card_session.h"
 
@@ -41,7 +43,7 @@ typedef struct HostImportUi {
     CardSession session;
     int picking;        /* the system file picker is open */
     int busy;           /* the game is using the cards (refreshed every frame) */
-    int return_to;      /* 1: back to the settings page on close; 0: close the overlay */
+    int return_to;      /* the Discs row to go back to on close; -1: close the overlay */
 } HostImportUi;
 
 static HostImportUi s_import;
@@ -50,7 +52,9 @@ static int ImportActions(ImportAction out[IMPORT_ACTION_ROWS]) {
     const CardSession *session = &s_import.session;
     int n = 0;
     if (s_import.picking) return 0;
-    if (session->phase == CARD_SESSION_CHOOSE) {
+    if (session->phase == CARD_SESSION_HISTORY) {
+        out[n++] = IMPORT_ACT_DONE;
+    } else if (session->phase == CARD_SESSION_CHOOSE) {
         out[n++] = IMPORT_ACT_DEST;
         out[n++] = IMPORT_ACT_IMPORT;
         out[n++] = IMPORT_ACT_CANCEL;
@@ -168,10 +172,20 @@ static void OverlayPaintImport(OverlaySurface *surface, const HostOverlayState *
     char line[256], fitted[256], label[192], value[96];
     uint8_t *solid;
 
+    const int history = session->phase == CARD_SESSION_HISTORY;
+
     memset(surface->pixels, 0, (size_t)surface->w * (size_t)surface->h * 4u);
     PaintFrame(&painter, panelW * s, designH * s);
-    LookTitle(&painter, panelW, (float)(IMPORT_HEADER_H - 60), "IMPORT SAVES", "GAME PAUSED");
-    if (session->file[0])
+    LookTitle(&painter, panelW, (float)(IMPORT_HEADER_H - 60), history ? "SAVE HISTORY" : "IMPORT SAVES", "GAME PAUSED");
+    if (history) {
+        int ops = session->rows - session->version_count;
+        DrawText(surface, (float)OVERLAY_PAD * s, 92.0f * s, 15.0f * s, "Newest first", kLookText, ALIGN_LEFT);
+        snprintf(line, sizeof(line), "%d earlier save%s kept (the last %d per slot) \xB7 %d import%s and restore%s",
+                 session->version_count, session->version_count == 1 ? "" : "s", CARD_HISTORY_KEEP,
+                 ops, ops == 1 ? "" : "s", ops == 1 ? "" : "s");
+        DrawText(surface, (float)OVERLAY_PAD * s, 113.0f * s, 13.0f * s,
+                 ImportFit(line, 13.0f * s, (panelW - 2.0f * OVERLAY_PAD) * s, fitted), kLookSteel, ALIGN_LEFT);
+    } else if (session->file[0])
         DrawText(surface, (float)OVERLAY_PAD * s, 92.0f * s, 15.0f * s,
                  ImportFit(session->file, 15.0f * s, (panelW - 2.0f * OVERLAY_PAD) * s, fitted), kLookText, ALIGN_LEFT);
     if (session->source.candidates) {
@@ -190,10 +204,10 @@ static void OverlayPaintImport(OverlaySurface *surface, const HostOverlayState *
         CardTone tone;
         LookRowBand(&painter, panelW, top, mid, selected, slot == 0);
         CardSession_RowText(session, row, label, sizeof(label), value, sizeof(value), &tone);
-        int tickable = CardSession_Tickable(session, row);
-        ImportCheckbox(surface, s, labelX, mid, CardSession_Ticked(session, row), tickable);
+        int tickable = history || CardSession_Tickable(session, row);
+        if (!history) ImportCheckbox(surface, s, labelX, mid, CardSession_Ticked(session, row), tickable);
         float valueW = TextWidth(value, 14.0f * s);
-        float labelLeft = labelX + 24.0f * s, labelW = right - valueW - 18.0f * s - labelLeft;
+        float labelLeft = labelX + (history ? 0.0f : 24.0f * s), labelW = right - valueW - 18.0f * s - labelLeft;
         DrawText(surface, labelLeft, baseline, 15.0f * s, ImportFit(label, 15.0f * s, labelW, fitted),
                  WithAlpha(kLookText, tickable || tone != CARD_TONE_MUTED ? (selected ? 1.0f : 0.85f) : 0.55f), ALIGN_LEFT);
         DrawText(surface, right, baseline, 14.0f * s, value, ImportToneColor(tone, selected), ALIGN_RIGHT);
@@ -204,7 +218,7 @@ static void OverlayPaintImport(OverlaySurface *surface, const HostOverlayState *
         float thumbTop = trackTop + (trackH - thumbH) * (float)state->scroll / (float)(session->rows - IMPORT_LIST_ROWS);
         LookScrollBar(&painter, (panelW - (float)OVERLAY_PAD / 2.0f - 4.0f) * s, trackTop, trackH, thumbTop, thumbH);
     }
-    if (!session->rows) {
+    if (!session->rows && !history) {
         const char *empty = s_import.picking ? "Choose a memory card or save in the window that opened."
                                              : "No file chosen.";
         DrawText(surface, labelX, ((float)IMPORT_HEADER_H + 40.0f) * s, 15.0f * s, empty, WithAlpha(kLookDim, 0.9f), ALIGN_LEFT);
@@ -253,10 +267,12 @@ static void OverlayPaintImport(OverlaySurface *surface, const HostOverlayState *
 
     const char *message = s_import.picking ? "Choose a memory card or save in the window that opened."
                                            : CardSession_Message(&s_import.session, s_import.busy);
+    if (history && (!message || !*message)) message = CardSession_HistoryHint(session, state->row);
     LookHelpBox(&painter, panelW, designH - (float)IMPORT_FOOTER_H + 6.0f, (float)(IMPORT_FOOTER_H - 16),
                 message && *message ? message : "Drop a memory card or save on the game window, or choose one.",
                 session->phase == CARD_SESSION_CHOOSE ? "Up/Down move   Enter tick   Left/Right card   Start import   Esc cancel"
-                                                      : "Up/Down move   Enter choose   Esc close");
+                : history                            ? "Up/Down move   Enter restore or undo   Esc close"
+                                                     : "Up/Down move   Enter choose   Esc close");
     solid = surface->pixels + (size_t)(surface->h - 1) * (size_t)surface->w * 4u;
     solid[3] = 255;
 }

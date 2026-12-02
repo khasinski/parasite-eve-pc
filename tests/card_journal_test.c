@@ -10,6 +10,7 @@
 #include <unistd.h>
 #endif
 #include "pe1/card_session.h"
+#include "pe1/card_history.h"
 
 static char s_samples[4096], s_scratch[4096];
 
@@ -374,6 +375,204 @@ static void test_session(void) {
     CardSession_Free(&session);
 }
 
+static int same_file(const CardStore *store, const char *rel, const uint8_t *bytes) {
+    char path[4400];
+    size_t size = 0;
+    path_of(path, sizeof(path), store, rel, NULL);
+    uint8_t *now = SDL_LoadFile(path, &size);
+    int same = now && size == CARD_BLOCK_SIZE && !memcmp(now, bytes, size);
+    SDL_free(now);
+    return same;
+}
+
+/* Slot history: a copy before every replace, ten per slot; Restore as an undoable operation. */
+static void test_history(void) {
+    CardStore store;
+    CardImportSource source;
+    static CardPlan plan;
+    static CardVersion versions[CARD_HISTORY_MAX];
+    static uint8_t block[CARD_BLOCK_SIZE], before[CARD_BLOCK_SIZE];
+    static CardOp op;
+    char id[CARD_OP_ID_SIZE], path[4400];
+    open_store(&store, "history");
+    load_sample(&source);
+    assert(CardImport_Apply(&store, &g_CardProfileUsa, &source, NULL, &plan, id) == CARD_IMPORT_DONE);
+    path_of(path, sizeof(path), &store, "bu00/BASLUS-006620000000A", NULL);
+
+    /* The game saves over Slot A twelve times: each old version is kept, the oldest two drop off,
+     * and keeping the same bytes twice makes one copy. */
+    assert(!CardHistory_KeepFile("/nowhere/bu00/BASLUS-006620000000A"));
+    assert(CardHistory_KeepFile(path) && !CardHistory_KeepFile(path));
+    for (int i = 1; i <= 12; ++i) {
+        memcpy(block, source.candidates[0].block, sizeof(block));
+        block[0x400] = (uint8_t)i;
+        assert(SDL_SaveFile(path, block, sizeof(block)));
+        if (i < 12) assert(CardHistory_KeepFile(path));
+    }
+    int count = CardHistory_List(&store, &g_CardProfileUsa, versions, CARD_HISTORY_MAX);
+    assert(count == CARD_HISTORY_KEEP);
+    for (int i = 0; i < count; ++i) {
+        assert(versions[i].card == 0 && versions[i].letter == 0 && !strcmp(versions[i].name, "BASLUS-006620000000A"));
+        assert(versions[i].time > 0 && !strcmp(versions[i].title, "PE-01/00:59:59/DAY2"));
+        if (i) assert(strcmp(versions[i - 1].file, versions[i].file) > 0);     /* newest first */
+    }
+    assert(CardHistory_List(&store, &g_CardProfileJapan, versions + 0, 1) == 0);
+    count = CardHistory_List(&store, &g_CardProfileUsa, versions, CARD_HISTORY_MAX);
+
+    /* Restoring what the slot already holds changes nothing. */
+    memcpy(before, block, sizeof(before));
+    path_of(path, sizeof(path), &store, "bu00/BASLUS-006620000000A", NULL);
+    size_t newest_size = 0;
+    char newest_path[4400];
+    snprintf(newest_path, sizeof(newest_path), "%shistory/slots/bu00-A/%s", store.root, versions[0].file);
+    uint8_t *newest_bytes = SDL_LoadFile(newest_path, &newest_size);
+    assert(newest_bytes && SDL_SaveFile(path, newest_bytes, newest_size));
+    SDL_free(newest_bytes);
+    assert(CardHistory_Restore(&store, &g_CardProfileUsa, &versions[0], NULL) == CARD_RESTORE_SAME);
+    assert(SDL_SaveFile(path, before, sizeof(before)));
+
+    /* Restore the oldest kept version (the game's 2nd save). What was there is kept first. */
+    memcpy(before, block, sizeof(before));                       /* the 12th save, in the slot now */
+    CardVersion oldest = versions[count - 1];
+    assert(CardHistory_Restore(&store, &g_CardProfileUsa, &oldest, id) == CARD_RESTORE_OK && id[0]);
+    memcpy(block, source.candidates[0].block, sizeof(block));
+    block[0x400] = 2;
+    assert(same_file(&store, "bu00/BASLUS-006620000000A", block));
+    count = CardHistory_List(&store, &g_CardProfileUsa, versions, CARD_HISTORY_MAX);
+    assert(count == CARD_HISTORY_KEEP);
+    char newest[4400];
+    snprintf(newest, sizeof(newest), "history/slots/bu00-A/%s", versions[0].file);
+    assert(same_file(&store, newest, before));                   /* the replaced save, kept */
+    assert(CardJournal_Load(&store, id, &op) == 1 && !strcmp(op.kind, "restore") && op.count == 2);
+    assert(!op.files[0].replaced && op.files[1].replaced);
+
+    /* The restored version left the ten (the replaced save took a place); it lives in the slot. */
+    for (int i = 0; i < count; ++i) assert(versions[i].hash != CardPlan_Hash(block));
+
+    /* Undo puts the 12th save back. */
+    assert(CardStore_Lock(&store) == CARD_LOCK_OK);
+    assert(CardJournal_Undo(&store, id, &op) == CARD_UNDO_OK);
+    CardStore_Unlock(&store);
+    assert(op.files[0].outcome == CARD_FILE_REMOVED && op.files[1].outcome == CARD_FILE_RETURNED);
+    assert(same_file(&store, "bu00/BASLUS-006620000000A", before));
+
+    /* Into an empty slot: keep B, take it away by hand, restore it. */
+    path_of(path, sizeof(path), &store, "bu00/BASLUS-006620000000B", NULL);
+    assert(CardHistory_KeepFile(path) && SDL_RemovePath(path));
+    count = CardHistory_List(&store, &g_CardProfileUsa, versions, CARD_HISTORY_MAX);
+    CardVersion b = versions[0];
+    int found = 0;
+    for (int i = 0; i < count; ++i) if (versions[i].letter == 1) { b = versions[i]; ++found; }
+    assert(found == 1);
+    assert(CardHistory_Restore(&store, &g_CardProfileUsa, &b, id) == CARD_RESTORE_OK);
+    assert(same_file(&store, "bu00/BASLUS-006620000000B", source.candidates[1].block));
+    assert(CardJournal_Load(&store, id, &op) == 1 && op.count == 1);
+
+    /* Busy, and a version that isn't there. */
+    assert(CardStore_Lock(&store) == CARD_LOCK_OK);
+    assert(CardHistory_Restore(&store, &g_CardProfileUsa, &b, NULL) == CARD_RESTORE_BUSY);
+    CardStore_Unlock(&store);
+    CardVersion missing = b;
+    strcpy(missing.file, "20000101-000000-00-BASLUS-006620000000B");
+    assert(CardHistory_Restore(&store, &g_CardProfileUsa, &missing, NULL) == CARD_RESTORE_NOT_FOUND);
+    assert(!exists(&store, ".lock", NULL));
+    CardImport_Free(&source);
+}
+
+/* The row whose label contains text, or -1. */
+static int history_row(const CardSession *session, const char *text) {
+    char label[192], value[96];
+    CardTone tone;
+    for (int row = 0; row < session->rows; ++row) {
+        CardSession_RowText(session, row, label, sizeof(label), value, sizeof(value), &tone);
+        if (strstr(label, text)) return row;
+    }
+    return -1;
+}
+
+/* Save history as the screen shows it: versions and operations newest first, restore and undo. */
+static void test_history_session(void) {
+    static CardSession session;
+    static CardPlan plan;
+    static uint8_t block[CARD_BLOCK_SIZE];
+    CardStore store;
+    CardImportSource source;
+    CardTone tone;
+    char id[CARD_OP_ID_SIZE], path[4400], label[192], value[96];
+    open_store(&store, "history-session");
+    CardSession_Init(&session, &store, &g_CardProfileUsa);
+    assert(CardSession_OpenHistory(&session) && session.phase == CARD_SESSION_HISTORY && session.rows == 0);
+    assert(strstr(CardSession_Message(&session, 0), "Nothing here yet"));
+    assert(!CardSession_HistoryActivate(&session, 0) && !*CardSession_HistoryHint(&session, 0));
+
+    /* An import, then the game saves over Slot A. */
+    load_sample(&source);
+    assert(CardImport_Apply(&store, &g_CardProfileUsa, &source, NULL, &plan, id) == CARD_IMPORT_DONE);
+    path_of(path, sizeof(path), &store, "bu00/BASLUS-006620000000A", NULL);
+    assert(CardHistory_KeepFile(path));
+    memcpy(block, source.candidates[0].block, sizeof(block));
+    block[0x400] ^= 0x5A;
+    assert(SDL_SaveFile(path, block, sizeof(block)));
+
+    assert(CardSession_OpenHistory(&session) && session.rows == 2 && session.version_count == 1);
+    CardSession_RowText(&session, 0, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(label, "Card 1, Slot A  PE-01/00:59:59/DAY2") && !strncmp(value, "Kept ", 5));
+    CardSession_RowText(&session, 1, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!strcmp(label, "Imported 7 saves from Parasite_Eve_PS1_Sample_Card.srm") && tone == CARD_TONE_GOOD);
+    assert(strstr(CardSession_HistoryHint(&session, 0), "Card 1, Slot A"));
+    assert(strstr(CardSession_HistoryHint(&session, 1), "undoes this import"));
+    assert(strstr(CardSession_Message(&session, 1), "Close its Save or Load screen"));
+    CardSession_RowText(&session, 2, label, sizeof(label), value, sizeof(value), &tone);
+    assert(!label[0] && !value[0]);
+
+    /* Enter on the kept version restores it; the game's save goes to the top of the list. */
+    assert(CardSession_HistoryActivate(&session, 0));
+    assert(strstr(session.message, "Restored Card 1, Slot A"));
+    assert(same_file(&store, "bu00/BASLUS-006620000000A", source.candidates[0].block));
+    assert(session.version_count == 2 && session.rows == 4);
+    int restore = history_row(&session, "Restored an earlier save to Card 1, Slot A");
+    assert(restore >= 0);
+
+    /* The version now in the slot: nothing to do. */
+    int same = -1;
+    for (int row = 0; row < session.rows; ++row)
+        if (session.history[row] >= 0 && session.versions[session.history[row]].hash == CardPlan_Hash(source.candidates[0].block)) same = row;
+    assert(same >= 0 && !CardSession_HistoryActivate(&session, same) && strstr(session.message, "already holds this save"));
+
+    /* Undo the restore: the game's save is back. Then undo the import: Slot A was saved over, so
+     * it stays; the other six go. */
+    restore = history_row(&session, "Restored an earlier save");
+    assert(CardSession_HistoryActivate(&session, restore) && strstr(session.message, "Undone: the cards are back"));
+    assert(same_file(&store, "bu00/BASLUS-006620000000A", block));
+    restore = history_row(&session, "Restored an earlier save");
+    CardSession_RowText(&session, restore, label, sizeof(label), value, sizeof(value), &tone);
+    assert(tone == CARD_TONE_MUTED && strstr(value, "undone"));
+    session.message[0] = '\0';
+    assert(!CardSession_HistoryActivate(&session, restore) && !session.message[0]);    /* nothing to do */
+    assert(strstr(CardSession_HistoryHint(&session, restore), "was undone"));
+    int import = history_row(&session, "Imported 7 saves");
+    assert(CardSession_HistoryActivate(&session, import) && strstr(session.message, "1 save was kept"));
+    assert(count_saves(&store, 0) == 1 && same_file(&store, "bu00/BASLUS-006620000000A", block));
+
+    /* An operation still being written (another window, or one a crash will roll back) isn't listed. */
+    static CardOp started;
+    memset(&started, 0, sizeof(started));
+    SDL_strlcpy(started.kind, "import", sizeof(started.kind));
+    SDL_strlcpy(started.source, "/elsewhere/in-flight.mcd", sizeof(started.source));
+    assert(CardJournal_Begin(&store, &started));
+    int rows = session.rows;
+    assert(CardSession_OpenHistory(&session) && session.rows == rows && history_row(&session, "in-flight") < 0);
+
+    /* Busy. */
+    assert(CardStore_Lock(&store) == CARD_LOCK_OK);
+    assert(!CardSession_HistoryActivate(&session, history_row(&session, "Card 1, Slot A")));
+    assert(strstr(session.message, "busy"));
+    CardStore_Unlock(&store);
+    CardSession_Free(&session);
+    assert(!session.versions);
+    CardImport_Free(&source);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     snprintf(s_samples, sizeof(s_samples), "%s", argv[1]);
@@ -385,6 +584,8 @@ int main(int argc, char **argv) {
     test_order_and_sweep();
     test_failed_write();
     test_session();
+    test_history();
+    test_history_session();
     puts("card journal: ok");
     return 0;
 }

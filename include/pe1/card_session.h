@@ -3,13 +3,27 @@
 /* One import screen's worth of state, without drawing: the file, its rows, what the player ticked,
  * where the saves go, and the words for each part. The settings overlay draws it and feeds it
  * input; tests drive it the same way. Every change goes through the import runner. */
+#include "pe1/card_history.h"
 #include "pe1/card_import.h"
 
 typedef enum CardSessionPhase {
     CARD_SESSION_EMPTY,     /* no file, or one that couldn't be read: message says why */
     CARD_SESSION_CHOOSE,    /* rows ticked, waiting for Import */
     CARD_SESSION_RESULT,    /* imported (or failed); Undo offered */
+    CARD_SESSION_HISTORY,   /* Save history: kept versions and past operations */
 } CardSessionPhase;
+
+#define CARD_SESSION_OPS 50
+
+typedef struct CardSessionOp {
+    char id[CARD_OP_ID_SIZE];
+    char kind[24];
+    CardOpState state;
+    int count;              /* saves it added */
+    int card, letter;       /* a restore's slot */
+    int64_t time;
+    char source[160];
+} CardSessionOp;
 
 typedef enum CardTone { CARD_TONE_NORMAL, CARD_TONE_GOOD, CARD_TONE_MUTED, CARD_TONE_WARN } CardTone;
 
@@ -28,6 +42,11 @@ typedef struct CardSession {
     char op_id[CARD_OP_ID_SIZE];        /* the import, once done */
     int undone;
     CardOp undo;                        /* what Undo did, for the rows */
+    /* Save history */
+    CardVersion *versions;              /* CARD_HISTORY_MAX, while the history is open */
+    int version_count, op_count;
+    CardSessionOp ops[CARD_SESSION_OPS];
+    int history[CARD_HISTORY_MAX + CARD_SESSION_OPS];  /* row -> version (>= 0) or op (-1 - i) */
 } CardSession;
 
 void CardSession_Init(CardSession *session, const CardStore *store, const CardProfile *profile);
@@ -61,5 +80,11 @@ CardImportStatus CardSession_Import(CardSession *session);
 
 /* Undo the import just made. Returns 1 when undone. */
 int CardSession_Undo(CardSession *session);
+
+/* Save history: every kept version of this release's saves and every import and restore, newest
+ * first. Enter on a version restores it; on a finished operation, undoes it. */
+int CardSession_OpenHistory(CardSession *session);
+const char *CardSession_HistoryHint(const CardSession *session, int row);
+int CardSession_HistoryActivate(CardSession *session, int row);
 
 #endif

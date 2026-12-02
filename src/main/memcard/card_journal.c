@@ -7,14 +7,14 @@
 #include <string.h>
 
 static const char *s_states[] = {"started", "done", "undone", "rolled-back"};
-static const char *s_outcomes[] = {"", "removed", "kept", "gone"};
+static const char *s_outcomes[] = {"", "removed", "kept", "gone", "returned"};
 
 const char *CardJournal_StateText(CardOpState state) {
     return state >= CARD_OP_STARTED && state <= CARD_OP_ROLLED_BACK ? s_states[state] : "?";
 }
 
 const char *CardJournal_OutcomeText(CardOpOutcome outcome) {
-    return outcome >= CARD_FILE_ADDED && outcome <= CARD_FILE_GONE ? s_outcomes[outcome] : "?";
+    return outcome >= CARD_FILE_ADDED && outcome <= CARD_FILE_RETURNED ? s_outcomes[outcome] : "?";
 }
 
 /* Ids are made here, but also come from the command line: digits and '-' only, so one can never
@@ -47,7 +47,7 @@ int CardJournal_Save(const CardStore *store, const CardOp *op) {
                      (long long)op->time, source, (unsigned long long)op->source_hash);
     for (int i = 0; i < op->count && n > 0 && (size_t)n < size; ++i) {
         const CardOpFile *f = &op->files[i];
-        n += snprintf(text + n, size - (size_t)n, "add %d %s %016llx%s%s\n", f->card + 1, f->name,
+        n += snprintf(text + n, size - (size_t)n, "%s %d %s %016llx%s%s\n", f->replaced ? "was" : "add", f->card + 1, f->name,
                       (unsigned long long)f->hash, f->outcome ? " " : "", CardJournal_OutcomeText(f->outcome));
     }
     int ok = n > 0 && (size_t)n < size;
@@ -86,7 +86,7 @@ static int parse_file(const char *value, CardOpFile *f) {
     f->card = card - 1;
     memcpy(f->name, name, CARD_NAME_LENGTH + 1);
     f->hash = hash;
-    for (int i = CARD_FILE_REMOVED; i <= CARD_FILE_GONE; ++i)
+    for (int i = CARD_FILE_REMOVED; i <= CARD_FILE_RETURNED; ++i)
         if (!strcmp(outcome, s_outcomes[i])) f->outcome = (CardOpOutcome)i;
     return 1;
 }
@@ -118,8 +118,8 @@ int CardJournal_Load(const CardStore *store, const char *id, CardOp *op) {
         else if (!strcmp(line, "state")) {
             for (int i = CARD_OP_STARTED; i <= CARD_OP_ROLLED_BACK; ++i)
                 if (!strcmp(value, s_states[i])) { op->state = (CardOpState)i; state_seen = 1; }
-        } else if (!strcmp(line, "add") && op->count < CARD_PLAN_MAX) {
-            if (parse_file(value, &op->files[op->count])) ++op->count;
+        } else if ((!strcmp(line, "add") || !strcmp(line, "was")) && op->count < CARD_PLAN_MAX) {
+            if (parse_file(value, &op->files[op->count])) op->files[op->count++].replaced = line[0] == 'w';
         }
     }
     SDL_free(text);
@@ -165,9 +165,14 @@ int CardJournal_Revert(const CardStore *store, CardOp *op, CardOpState to) {
     char keep[4352], file[64];
     for (int i = 0; i < op->count; ++i) {
         CardOpFile *f = &op->files[i];
-        if (f->outcome != CARD_FILE_ADDED) continue;
+        if (f->replaced || f->outcome != CARD_FILE_ADDED) continue;
         snprintf(file, sizeof(file), "%s-%s", CardStore_CardLabel(f->card), f->name);
         op_path(store, op->id, file, keep, sizeof(keep));
+        /* A second undo of the same name (restore of a restore) needs its own file. */
+        for (int copy = 2; CardStore_Exists(keep) && copy < 100; ++copy) {
+            snprintf(file, sizeof(file), "%s-%s-%d", CardStore_CardLabel(f->card), f->name, copy);
+            op_path(store, op->id, file, keep, sizeof(keep));
+        }
         switch (CardStore_TakeIfSame(store, f->card, f->name, f->hash, keep)) {
         case CARD_TAKE_MOVED: f->outcome = CARD_FILE_REMOVED; break;
         case CARD_TAKE_GONE: f->outcome = CARD_FILE_GONE; break;
@@ -179,6 +184,25 @@ int CardJournal_Revert(const CardStore *store, CardOp *op, CardOpState to) {
             CardJournal_Save(store, op);
             return 0;
         }
+    }
+    /* Then the saves it replaced go back, where nothing else holds their slot now. */
+    for (int i = 0; i < op->count; ++i) {
+        CardOpFile *f = &op->files[i];
+        if (!f->replaced || f->outcome != CARD_FILE_ADDED) continue;
+        snprintf(file, sizeof(file), "was-%s-%s", CardStore_CardLabel(f->card), f->name);
+        op_path(store, op->id, file, keep, sizeof(keep));
+        size_t size = 0;
+        uint8_t *block = SDL_LoadFile(keep, &size);
+        char prefix[CARD_PREFIX_LENGTH + 1];
+        SDL_strlcpy(prefix, f->name, sizeof(prefix));
+        if (block && size == CARD_BLOCK_SIZE && CardPlan_Hash(block) == f->hash &&
+            CardStore_WriteNew(store, prefix, f->card, f->name, block))
+            f->outcome = CARD_FILE_RETURNED;
+        else if (!block)
+            f->outcome = CARD_FILE_GONE;
+        else
+            f->outcome = CARD_FILE_KEPT;    /* the slot is taken: it stays in the operation's folder */
+        SDL_free(block);
     }
     op->state = to;
     return CardJournal_Save(store, op);

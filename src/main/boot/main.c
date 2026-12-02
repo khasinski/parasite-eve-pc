@@ -128,6 +128,7 @@ static bool Host_StateChord(const SDL_Event *event);
 #include <psyz/video.h>
 #include "pe1/boot.h"
 #include "pe1/card_import.h"
+#include "pe1/card_history.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/boot_disc_check.h"
 #include "pe1/boot_display.h"
@@ -2155,8 +2156,9 @@ static int Host_ImportStore(CardStore *store, const CardProfile **profile) {
     return CardStore_Init(store, card);
 }
 
-/* Opens the panel on a file, or with the picker when path is NULL. */
-static void Host_ImportBegin(HostOverlayState *state, const char *path, int return_to, SDL_Window *parent) {
+/* Opens the panel on a file, with the picker when path is NULL, or on Save history. return_to is
+ * the Discs row to go back to, or -1 to close the overlay. */
+static void Host_ImportBegin(HostOverlayState *state, const char *path, int return_to, int history, SDL_Window *parent) {
     CardStore store;
     const CardProfile *profile;
     CardSession_Free(&s_import.session);
@@ -2171,6 +2173,12 @@ static void Host_ImportBegin(HostOverlayState *state, const char *path, int retu
     state->import = 1;
     state->scroll = 0;
     state->status = NULL;
+    if (history) {
+        CardSession_OpenHistory(&s_import.session);
+        state->row = 0;
+        state->dirty = 1;
+        return;
+    }
     if (path && *path) CardSession_Open(&s_import.session, path);
     else Host_ImportPick(parent);
     /* Drop and confirm: Enter imports straight away. */
@@ -2184,9 +2192,9 @@ static void Host_ImportEnd(HostOverlayState *state) {
     state->import = 0;
     state->scroll = 0;
     state->status = NULL;
-    if (s_import.return_to) {
+    if (s_import.return_to >= 0) {
         state->page = HOST_PAGE_IMAGES;
-        state->row = 3;
+        state->row = s_import.return_to;
     } else {
         state->open = 0;
     }
@@ -2218,6 +2226,15 @@ static void Host_ImportPoll(HostOverlayState *state) {
 
 static void Host_ImportActivate(HostOverlayState *state, SDL_Window *parent) {
     CardSession *session = &s_import.session;
+    if (session->phase == CARD_SESSION_HISTORY && state->row < session->rows) {
+        s_import.busy = Host_CardsBusy();
+        if (!s_import.busy && CardSession_HistoryActivate(session, state->row)) state->row = 0;
+        if (state->row >= ImportRowCount()) state->row = ImportRowCount() - 1;
+        state->scroll = 0;
+        ImportScrollTo(state);
+        state->dirty = 1;
+        return;
+    }
     if (state->row < session->rows) {
         CardSession_Toggle(session, state->row);
         state->dirty = 1;
@@ -2250,7 +2267,12 @@ static void Host_ImportMove(HostOverlayState *state, int step) {
     int row = state->row + step;
     if (row < 0) row = 0;
     if (row >= count) row = count - 1;
-    if (row != state->row) { state->row = row; ImportScrollTo(state); state->dirty = 1; }
+    if (row != state->row) {
+        state->row = row;
+        ImportScrollTo(state);
+        if (s_import.session.phase == CARD_SESSION_HISTORY) s_import.session.message[0] = '\0';  /* back to the row's hint */
+        state->dirty = 1;
+    }
 }
 
 static void Host_ImportSide(HostOverlayState *state, int step) {
@@ -2427,8 +2449,8 @@ static void Host_ApplySettingsAction(
         }
 #endif
 #if HOST_CARD_IMPORT_UI
-        if (state->row == 3) {
-            Host_ImportBegin(state, NULL, 1, game);
+        if (state->row == 3 || state->row == 4) {
+            Host_ImportBegin(state, NULL, state->row, state->row == 4, game);
             return;
         }
 #endif
@@ -3008,7 +3030,7 @@ static void Host_ProcessSettingsEvent(
     }
 #if HOST_CARD_IMPORT_UI
     if (event->type == SDL_EVENT_DROP_FILE && event->drop.data && !s_import.picking) {
-        Host_ImportBegin(state, event->drop.data, state->import ? s_import.return_to : 1, game);
+        Host_ImportBegin(state, event->drop.data, state->import ? s_import.return_to : 3, 0, game);
         return;
     }
     if (state->import) {
@@ -3296,7 +3318,7 @@ static void Host_Settings(SDL_Window *game) {
     #endif
 #if HOST_CARD_IMPORT_UI
     if (host_import_drop[0]) {
-        Host_ImportBegin(&s_overlayState, host_import_drop, 0, game);
+        Host_ImportBegin(&s_overlayState, host_import_drop, -1, 0, game);
         host_import_drop[0] = '\0';
     }
 #endif
@@ -4645,10 +4667,53 @@ static int Host_CardList(const CardStore *store) {
         int loaded = CardJournal_Load(store, ids[i], op);
         if (loaded < 0) { printf("  %s  (from a newer version)\n", ids[i]); continue; }
         if (!loaded) { printf("  %s  (unreadable)\n", ids[i]); continue; }
+        int saves = 0;
+        for (int f = 0; f < op->count; ++f) saves += !op->files[f].replaced;
         printf("  %s  %s, %s, %d save%s  %s\n", op->id, op->kind, CardJournal_StateText(op->state),
-               op->count, op->count == 1 ? "" : "s", op->source);
+               saves, saves == 1 ? "" : "s", op->source);
     }
     SDL_free(op);
+    return EXIT_SUCCESS;
+}
+
+/* --card history (restore == NULL) and --card restore 1A/<version file>. Both releases' saves. */
+static int Host_CardHistoryCli(CardStore *store, const char *restore) {
+    static const CardProfile *const profiles[] = {&g_CardProfileUsa, &g_CardProfileJapan};
+    CardVersion *versions = SDL_calloc(CARD_HISTORY_MAX, sizeof(CardVersion));
+    int listed = 0, code = EXIT_FAILURE;
+    if (!versions) return EXIT_FAILURE;
+    if (CardStore_Lock(store) == CARD_LOCK_OK) { CardJournal_Recover(store); CardStore_Unlock(store); }
+    for (size_t p = 0; p < sizeof(profiles) / sizeof(profiles[0]); ++p) {
+        int count = CardHistory_List(store, profiles[p], versions, CARD_HISTORY_MAX);
+        for (int i = 0; i < count; ++i) {
+            const CardVersion *v = &versions[i];
+            char name[80];
+            snprintf(name, sizeof(name), "%d%c/%s", v->card + 1, 'A' + v->letter, v->file);
+            if (!restore) {
+                if (!listed++) printf("Earlier saves kept for each slot, newest first (restore with --card restore <name>):\n");
+                printf("  %-44s %s  %s\n", name, profiles[p]->release, v->title[0] ? v->title : v->name);
+                continue;
+            }
+            if (strcmp(name, restore)) continue;
+            char id[CARD_OP_ID_SIZE];
+            switch (CardHistory_Restore(store, profiles[p], v, id)) {
+            case CARD_RESTORE_OK:
+                printf("Restored Card %d, Slot %c. The save it replaced was kept; to switch back: --card undo %s\n",
+                       v->card + 1, 'A' + v->letter, id);
+                code = EXIT_SUCCESS;
+                break;
+            case CARD_RESTORE_SAME: printf("Card %d, Slot %c already holds this save; nothing was changed.\n", v->card + 1, 'A' + v->letter); code = EXIT_SUCCESS; break;
+            case CARD_RESTORE_BUSY: fprintf(stderr, "The memory cards are busy; try again in a moment.\n"); break;
+            case CARD_RESTORE_NOT_FOUND: fprintf(stderr, "That version is gone. See --card history.\n"); break;
+            default: fprintf(stderr, "The restore failed; nothing was changed.\n"); break;
+            }
+            SDL_free(versions);
+            return code;
+        }
+    }
+    SDL_free(versions);
+    if (restore) { fprintf(stderr, "No kept save %s. See --card history.\n", restore); return EXIT_FAILURE; }
+    if (!listed) printf("No earlier saves kept yet. When the game saves over a slot, the old save is kept here.\n");
     return EXIT_SUCCESS;
 }
 
@@ -4657,7 +4722,10 @@ static int Host_CardCli(int argc, char **argv) {
         "Usage: --card import <file> [--dry-run] [--to 1|2] [--release usa|japan]\n"
         "       --card undo <operation>\n"
         "       --card list\n"
-        "Imports never overwrite a save. Every import can be undone; see --card list for operations.\n";
+        "       --card history\n"
+        "       --card restore <version>\n"
+        "Imports never overwrite a save. Every import and restore can be undone; see --card list for operations.\n"
+        "--card history lists the earlier saves kept for each slot; restore one by the name it shows (1A/...).\n";
     char root[4096];
     CardStore store;
     if (argc < 1) { fputs(usage, stderr); return EXIT_FAILURE; }
@@ -4690,7 +4758,9 @@ static int Host_CardCli(int argc, char **argv) {
                 const CardOpFile *f = &op->files[i];
                 printf("  Card %d %s: %s\n", f->card + 1, f->name,
                        f->outcome == CARD_FILE_REMOVED ? "taken back (kept in the history folder)"
-                       : f->outcome == CARD_FILE_KEPT ? "kept: it was saved over since the import"
+                       : f->outcome == CARD_FILE_RETURNED ? "put back"
+                       : f->outcome == CARD_FILE_KEPT ? (f->replaced ? "left in the history folder: the slot is in use again"
+                                                                     : "kept: it was saved over since")
                        : "already gone");
             }
             code = EXIT_SUCCESS;
@@ -4703,6 +4773,8 @@ static int Host_CardCli(int argc, char **argv) {
         SDL_free(op);
         return code;
     }
+    if ((!strcmp(argv[0], "history") && argc == 1) || (!strcmp(argv[0], "restore") && argc == 2))
+        return Host_CardHistoryCli(&store, argc == 2 ? argv[1] : NULL);
     if (strcmp(argv[0], "import") || argc < 2) { fputs(usage, stderr); return EXIT_FAILURE; }
 
     const char *file = argv[1];

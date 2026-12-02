@@ -462,7 +462,7 @@ static int Host_SettingsPureRowCount(int page) {
 #endif
     }
 #ifndef PE_PS5
-    if (page == OVERLAY_PAGE_DISCS) return 3 + HOST_CARD_IMPORT_UI;
+    if (page == OVERLAY_PAGE_DISCS) return 3 + 2 * HOST_CARD_IMPORT_UI;   /* + Import saves, Save history */
 #endif
     return 2;
 }
@@ -1360,6 +1360,8 @@ static void PaintRows(const Painter *p) {
                 PaintValueRow(p, "Setup wizard", "Run again", mid, baseline, selected, 0, label);
             } else if (page == OVERLAY_PAGE_DISCS && row == 3) {
                 PaintValueRow(p, "Import saves", "Choose file...", mid, baseline, selected, 0, label);
+            } else if (page == OVERLAY_PAGE_DISCS && row == 4) {
+                PaintValueRow(p, "Save history", "Open", mid, baseline, selected, 0, label);
             } else if (page == OVERLAY_PAGE_DISCS) {
                 char discLabel[32];
                 snprintf(discLabel, sizeof(discLabel), "Disc %d", row + 1);
@@ -1523,6 +1525,7 @@ static const char *OverlayRowHelp(const HostOverlayState *state) {
     if (state->page == OVERLAY_PAGE_DISCS) {
         if (state->row == 2) return "Restart the game into setup: storage, discs, settings and mods.";
         if (state->row == 3) return "Copy saves from an emulator memory card (.mcd, .mcr, .srm, .gme, .mcs). Nothing is replaced; every import can be undone.";
+        if (state->row == 4) return "Earlier copies of each save slot, kept when the game saves over them, and every import. Put an old save back or undo an import.";
         return g_CdImageVolumes[state->row]
                    ? "This disc image is validated and mounted."
                    : "Press Enter to select a Parasite Eve (USA) CUE or BIN disc image.";

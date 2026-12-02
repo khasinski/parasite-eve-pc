@@ -8,6 +8,7 @@
 #include "pe1/geom_state.h"
 #include "pe1/inventory_slots.h"
 #include "pe1/card_store.h"
+#include "pe1/card_history.h"
 #include "pe1/memcard.h"
 #include "pe1/memcard_save_state.h"
 #include "pe1/menu_notification_dialog.h"
@@ -93,6 +94,11 @@ static int MemCard_CommitWrite(MemCardPortState *state) {
     int ok = SDL_FlushIO(io);
     if (!SDL_CloseIO(io)) ok = 0;
     card_writes[port].io = NULL;
+    /* Slot history: the save about to be replaced is kept first (it may have another name). */
+    if (ok) {
+        if (*card_writes[port].previous) CardHistory_KeepFile(card_writes[port].previous);
+        CardHistory_KeepFile(card_writes[port].target);
+    }
 #ifdef PE_MODS
     int published=ok&&pe_mod_save_publish(card_writes[port].temporary,card_writes[port].target);
 #else
