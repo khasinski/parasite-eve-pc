@@ -345,6 +345,7 @@ add_library(parasite-eve-original OBJECT
     src/main/psyq/libsnd/ssinit_c.c
     src/main/save/game_data.c
     src/main/memcard/save_flow.c
+    src/main/memcard/card_store.c
     src/main/menu/inventory.c
     src/main/item/armor_capacity.c
     src/main/render/font.c
@@ -593,6 +594,19 @@ if(BUILD_TESTING)
     target_link_libraries(test-mouse-input PRIVATE psyz)
     add_test(NAME host-mouse-input COMMAND test-mouse-input)
     set_tests_properties(host-mouse-input PROPERTIES TIMEOUT 30)
+    # Save import step 1: save-named files that can't be saves leave the slot list for quarantine/.
+    add_executable(test-card-store tests/card_store_test.c src/main/memcard/card_store.c)
+    target_include_directories(test-card-store PRIVATE include)
+    target_link_libraries(test-card-store PRIVATE psyz)
+    if(MSVC)
+        target_compile_options(test-card-store PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-card-store PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME host-card-store COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_CURRENT_BINARY_DIR}/card-store-test")
+    set_tests_properties(host-card-store PROPERTIES FIXTURES_SETUP card-store-scratch)
+    add_test(NAME host-card-store-sweep COMMAND test-card-store "${CMAKE_CURRENT_BINARY_DIR}/card-store-test")
+    set_tests_properties(host-card-store-sweep PROPERTIES FIXTURES_REQUIRED card-store-scratch TIMEOUT 30)
     add_executable(test-menu-call-abi tests/original_menu_call_abi.c
         src/main/menu/lists.c src/main/menu/widget.c src/main/item/swap.c
         src/main/draw/text.c src/main/draw/text_render.c src/main/psyq/libds/dssys_3.c)
