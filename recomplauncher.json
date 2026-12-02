@@ -16,6 +16,9 @@
     "{data}/quicksave_*.mcd",
     "{data}/quicksave_*.pec"
   ],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }]
+  },
   "settings": [
     {
       "id": "resolution", "label": "Resolution", "in": "args",
