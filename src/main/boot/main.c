@@ -4303,7 +4303,9 @@ static void Host_DescribeSaveData(char *out, size_t size) {
 }
 
 /* Select portable storage before any preferences, cards, mods or installer
- * paths are initialized. An explicit PE_CONFIG_HOME remains authoritative. */
+ * paths are initialized. An explicit PE_CONFIG_HOME remains authoritative.
+ * RecompLauncher passes its data folder as RECOMPLAUNCHER_DATA; it wins over
+ * portable.txt, but not over --portable. */
 static int Host_ConfigurePortable(int *argc, char **argv) {
 #if !defined(PE_PS5) && !defined(__ANDROID__)
     int requested = 0, count = 1;
@@ -4312,6 +4314,16 @@ static int Host_ConfigurePortable(int *argc, char **argv) {
         else argv[count++] = argv[i];
     }
     *argc = count; argv[count] = NULL;
+    const char *override = SDL_getenv("PE_CONFIG_HOME");
+    const char *launcher = SDL_getenv("RECOMPLAUNCHER_DATA");
+    if (!requested && !(override && *override) && launcher && *launcher) {
+        if (!SDL_CreateDirectory(launcher) ||
+            !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PE_CONFIG_HOME", launcher, true)) {
+            fprintf(stderr, "Cannot prepare the launcher's data folder: %s\n", SDL_GetError());
+            return 0;
+        }
+        return 1;
+    }
     const char *base = SDL_GetBasePath();
     if (!base) return !requested;
     char directory[4096], marker[4096], data[4096];
@@ -4329,7 +4341,6 @@ static int Host_ConfigurePortable(int *argc, char **argv) {
     if (n < 0 || (size_t)n >= sizeof(marker)) return 0;
     SDL_PathInfo info;
     requested |= SDL_GetPathInfo(marker, &info) && info.type == SDL_PATHTYPE_FILE;
-    const char *override = SDL_getenv("PE_CONFIG_HOME");
     if (!requested || (override && *override)) return 1;
     n = snprintf(data, sizeof(data), "%suserdata", directory);
     if (n < 0 || (size_t)n >= sizeof(data) || !SDL_CreateDirectory(data) ||
