@@ -67,6 +67,9 @@ static MouseScreen Mouse_CurrentScreen(void) {
     screen.h = lines * (env.disp.h > (pal ? 288 : 256) ? 2 : 1);
     if (Psyz_VideoGetAspectMode() == PSYZ_ASPECT_SQUARE && !Psyz_VideoGetWidescreen()) {
         screen.aspect = (float)screen.w / (float)screen.h;
+    } else if (!Psyz_VideoGetWidescreen()) {
+        /* Classic 4:3 fills the 4:3 height (psyz GetCurrentGameAspectRatio). */
+        screen.aspect = (4.0f / 3.0f) * ((float)range / 256.0f);
     } else {
         screen.aspect = (4.0f / 3.0f) * ((float)range / 256.0f) / ((float)lines / (pal ? 288.0f : 240.0f));
     }
