@@ -13,7 +13,8 @@
   },
   "saves": [
     "{data}/memory-cards",
-    "{data}/quicksave_*.mcd"
+    "{data}/quicksave_*.mcd",
+    "{data}/quicksave_*.pec"
   ],
   "settings": [
     {
