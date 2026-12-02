@@ -126,7 +126,7 @@ impl SaveEditorApp {
         );
         if !plan.existing.is_empty() {
             summary += &format!(
-                "\nKeep {} save(s) already on the card (same name, not replaced): {}",
+                "\nLeave {} save(s) out: their slot on the card is already used (saves are never replaced): {}",
                 plan.existing.len(),
                 plan.existing.join(", ")
             );
@@ -156,7 +156,7 @@ impl SaveEditorApp {
                 self.load_path(ctx, target.clone());
                 self.set_status(
                     format!(
-                        "Imported {} save(s) into the game's card {} ({}); kept {} existing.",
+                        "Imported {} save(s) into the game's card {} ({}); left {} out (slot in use).",
                         n,
                         card + 1,
                         target.display(),
@@ -166,6 +166,77 @@ impl SaveEditorApp {
                 );
             }
             Err(e) => self.set_status(format!("Import error: {e:#}"), true),
+        }
+    }
+
+    /// Imports a memory card into the game's cards through the game's own `--card import`, so
+    /// it follows the game's rules and can be undone from the game's Save history.
+    pub(super) fn import_card_into_game(&mut self, ctx: &egui::Context) {
+        use crate::game_cli;
+        let game = match game_cli::find_game(None) {
+            Ok(game) => game,
+            Err(e) => return self.set_status(format!("{e:#}"), true),
+        };
+        let Some(source) = rfd::FileDialog::new()
+            .set_title("Choose a memory card or save to import into the game")
+            .add_filter(
+                "Memory cards and saves",
+                &[
+                    "mcd", "mcr", "srm", "gme", "mcs", "mc", "bin", "mem", "vmc", "sav",
+                ],
+            )
+            .add_filter("All files", &["*"])
+            .pick_file()
+        else {
+            return;
+        };
+        let plan = match game_cli::run(
+            &game,
+            &["import".into(), source.clone().into(), "--dry-run".into()],
+        ) {
+            Ok(output) => output,
+            Err(e) => return self.set_status(format!("{e:#}"), true),
+        };
+        let summary = game_cli::text(&plan);
+        if !plan.status.success() || summary.contains(" 0 saves would be imported") {
+            rfd::MessageDialog::new()
+                .set_title("Nothing to import")
+                .set_description(&summary)
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+            return;
+        }
+        let go = rfd::MessageDialog::new()
+            .set_title("Import into the game")
+            .set_description(format!(
+                "{summary}\nImport now? Saves already on the cards are never replaced."
+            ))
+            .set_buttons(rfd::MessageButtons::OkCancel)
+            .show();
+        if go != rfd::MessageDialogResult::Ok {
+            return;
+        }
+        match game_cli::run(&game, &["import".into(), source.into()]) {
+            Ok(output) if output.status.success() => {
+                let text = game_cli::text(&output);
+                if let Some(cards) = card_location::current_cards() {
+                    self.load_path(ctx, cards[0].clone());
+                }
+                rfd::MessageDialog::new()
+                    .set_title("Imported")
+                    .set_description(format!(
+                        "{text}\nTo take it back: the game's Settings > Discs > Save history, \
+                         or pe-save-editor card undo <operation>."
+                    ))
+                    .set_buttons(rfd::MessageButtons::Ok)
+                    .show();
+                self.set_status(
+                    text.lines().last().unwrap_or("Imported.").to_string(),
+                    false,
+                );
+            }
+            Ok(output) => self.set_status(game_cli::text(&output), true),
+            Err(e) => self.set_status(format!("{e:#}"), true),
         }
     }
 

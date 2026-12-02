@@ -304,16 +304,42 @@ impl MemoryCardContainer {
         Ok(())
     }
 
+    /// Writes every save into a PsyZ card folder (`bu00`/`bu10`). Never replaces a save: when
+    /// the folder already has a save in any of these slots (matched by letter, as the game lists
+    /// them), nothing is written and the error names the slots.
     pub fn export_to_psyz_dir(&mut self, target_dir: impl AsRef<Path>) -> Result<Vec<PathBuf>> {
+        use crate::card_location::{claimed_slot, slot_letter, slots_in_use};
         self.validate_slots()?;
+        let target = target_dir.as_ref();
+        let taken = slots_in_use(target);
         let mut staged = self.clone();
+        let conflicts: Vec<String> = staged
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| {
+                let slot = slot.as_ref()?;
+                let letter = claimed_slot(&slot.filename).unwrap_or(i);
+                taken[letter]
+                    .as_ref()
+                    .map(|name| format!("Slot {} ({name})", slot_letter(letter)))
+            })
+            .collect();
+        if !conflicts.is_empty() {
+            bail!(
+                "{} already has a save in {}. Nothing was written: saves are never replaced. \
+                 Choose an empty folder, or import into the game with `pe-save-editor card import`.",
+                target.display(),
+                conflicts.join(", ")
+            );
+        }
         let mut written = vec![];
         for (i, slot) in staged.slots.iter_mut().enumerate() {
             if let Some(slot) = slot {
                 slot.slot_index = i;
                 slot.to_bytes();
-                let path = target_dir.as_ref().join(&slot.filename);
-                write_slot(slot, &path, true)?;
+                let path = target.join(&slot.filename);
+                write_slot(slot, &path, false)?;
                 written.push(path);
             }
         }

@@ -11,6 +11,7 @@ command names, IDs and binary save layouts.
 - `src/lib.rs`: public module list. Library regressions live in `src/tests.rs`.
 - `src/gui/mod.rs`: shared application state, tab/filter enums and GUI entry point.
 - `src/cli/mod.rs`: CLI dispatcher and shared slot selection.
+- `src/game_cli.rs`: finds the game and runs its `--card` commands. Imports into the game's own cards and undo go through the game, which holds the one implementation of the import rules (slots by letter, never overwrite, journal and undo). `card_location.rs` holds the editor's own slot-letter check for folders outside the game.
 - `src/save/mod.rs`: `PeSaveSlot`, layout constants and the `EquipmentRecord` re-export.
 
 The small module roots deliberately expose shared types/imports to their private

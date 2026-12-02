@@ -30,7 +30,14 @@ pub fn run_cli_command(cmd: Command) -> Result<()> {
             verbose,
         } => cmd_inspect(&path, slot, verbose),
         Command::Edit(args) => cmd_edit(args),
-        Command::ImportPsyz { source, target_dir } => cmd_import_psyz(&source, &target_dir),
+        Command::ImportPsyz {
+            source,
+            target_dir,
+            game,
+        } => cmd_import_psyz(&source, &target_dir, game.as_deref()),
+        Command::Card { game, args } => {
+            crate::game_cli::forward(&crate::game_cli::find_game(game.as_deref())?, &args)
+        }
         Command::ExportCard {
             source,
             target_file,
