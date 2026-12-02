@@ -129,6 +129,7 @@ static bool Host_StateChord(const SDL_Event *event);
 #include "pe1/boot.h"
 #include "pe1/card_import.h"
 #include "pe1/card_history.h"
+#include "pe1/card_transfer.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/boot_disc_check.h"
 #include "pe1/boot_display.h"
@@ -733,6 +734,7 @@ static char host_registry_open_path[96];
 static int host_saved_rows[7],host_saved_scrolls[7];
 static const char *host_pending_mod_page;
 #endif
+static const char *Host_ExportCardText(void);    /* Settings > Discs > Export card */
 #include "settings_overlay.h"
 #ifdef PE_PS5_GPU_NATIVE
 static void Host_RegistryClose(void){s_overlayState.open=0;}
@@ -2146,6 +2148,97 @@ static void Host_ImportPick(SDL_Window *parent) {
     SDL_ShowOpenFileDialog(Host_ImportChosen, NULL, parent, filters, 2, NULL, false);
 }
 
+/* ---- Export card and the import folder (save import design, step 6) ---- */
+static struct { SDL_AtomicInt done; char *path; int open, card; char status[192]; } s_exportPick;
+static char host_import_inbox[CARD_INBOX_NAME];     /* the import folder file the panel is on */
+
+static const char *Host_ExportCardText(void) { return s_exportPick.card ? "Card 2" : "Card 1"; }
+
+static void SDLCALL Host_ExportChosen(void *userdata, const char *const *files, int filter) {
+    (void)userdata; (void)filter;
+    if (files && files[0]) s_exportPick.path = SDL_strdup(files[0]);
+    SDL_SetAtomicInt(&s_exportPick.done, 1);
+}
+
+static void Host_ExportPick(HostOverlayState *state, SDL_Window *parent) {
+    static const SDL_DialogFileFilter filters[] = {{"Memory card", "mcd"}};
+    char name[64];
+    if (s_exportPick.open) return;
+    if (Host_CardsBusy()) {
+        state->status = "The game is using the memory cards. Close its Save or Load screen, then export.";
+        state->dirty = 1;
+        return;
+    }
+    snprintf(name, sizeof(name), "Parasite_Eve_Card%d.mcd", s_exportPick.card + 1);
+    s_exportPick.open = 1;
+    SDL_SetAtomicInt(&s_exportPick.done, 0);
+    state->status = "Choose where to save the card in the window that opened.";
+    state->dirty = 1;
+    SDL_ShowSaveFileDialog(Host_ExportChosen, NULL, parent, filters, 1, name);
+}
+
+static int Host_ImportStore(CardStore *store, const CardProfile **profile);
+
+static void Host_ExportPoll(HostOverlayState *state) {
+    if (!s_exportPick.open || !SDL_GetAtomicInt(&s_exportPick.done)) return;
+    char *path = s_exportPick.path;
+    s_exportPick.path = NULL;
+    s_exportPick.open = 0;
+    state->status = NULL;
+    if (path) {
+        CardStore store;
+        const CardProfile *profile;
+        uint8_t *image = SDL_malloc(CARD_IMAGE_SIZE);
+        int count = image && Host_ImportStore(&store, &profile) ? CardTransfer_ExportImage(&store, s_exportPick.card, image) : -1;
+        const char *base = path;
+        for (const char *p = path; *p; ++p) if (*p == '/' || *p == '\\') base = p + 1;
+        if (count < 0)
+            snprintf(s_exportPick.status, sizeof(s_exportPick.status), "Card %d couldn't be read; nothing was written.", s_exportPick.card + 1);
+        else if (!SDL_SaveFile(path, image, CARD_IMAGE_SIZE))
+            snprintf(s_exportPick.status, sizeof(s_exportPick.status), "%s couldn't be written.", base);
+        else
+            snprintf(s_exportPick.status, sizeof(s_exportPick.status), "Card %d exported: %d save%s in %s. Each keeps its slot letter.",
+                     s_exportPick.card + 1, count, count == 1 ? "" : "s", base);
+        state->status = s_exportPick.status;
+        SDL_free(image);
+        SDL_free(path);
+    }
+    state->dirty = 1;
+}
+
+static void Host_Settings(SDL_Window *game);
+
+#if !defined(__ANDROID__)
+/* The import folder (memory-cards/import/): at the title screen, a file waiting there opens the
+ * import screen, one file at a time, each at most once a launch. The import moves it to
+ * import/imported/; Cancel leaves it for next time. Not on Android, whose app folders players
+ * can't reach. */
+static void Host_CardTitleScreen(void) {
+    static Uint64 next_check;
+    static char offered[CARD_INBOX_MAX][CARD_INBOX_NAME];
+    static int offered_count;
+    static char names[CARD_INBOX_MAX][CARD_INBOX_NAME];
+    CardStore store;
+    const CardProfile *profile;
+    Uint64 now = SDL_GetTicks();
+    if (now < next_check || s_overlayState.open || Host_CardsBusy()) return;
+    next_check = now + 2000;
+    if (!Host_ImportStore(&store, &profile)) return;
+    int count = CardTransfer_InboxList(&store, names, CARD_INBOX_MAX);
+    for (int i = 0; i < count; ++i) {
+        int seen = 0;
+        for (int j = 0; j < offered_count; ++j) seen |= !strcmp(offered[j], names[i]);
+        if (seen) continue;
+        if (offered_count < CARD_INBOX_MAX) SDL_strlcpy(offered[offered_count++], names[i], CARD_INBOX_NAME);
+        char dir[4224];
+        if (!CardTransfer_InboxDir(&store, dir, sizeof(dir))) return;
+        snprintf(host_import_drop, sizeof(host_import_drop), "%s%s", dir, names[i]);
+        Host_Settings(Psyz_GetWindow_SDL3());
+        return;
+    }
+}
+#endif
+
 static int Host_ImportStore(CardStore *store, const CardProfile **profile) {
     char card[4096];
     if (Host_CardPath(card, "bu00:*", sizeof(card)) || strlen(card) < 5) return 0;
@@ -2168,6 +2261,9 @@ static void Host_ImportBegin(HostOverlayState *state, const char *path, int retu
         return;
     }
     CardSession_Init(&s_import.session, &store, profile);
+    const char *inbox = NULL;
+    host_import_inbox[0] = '\0';
+    if (!history && CardTransfer_InInbox(&store, path, &inbox)) SDL_strlcpy(host_import_inbox, inbox, sizeof(host_import_inbox));
     s_import.return_to = return_to;
     s_import.busy = Host_CardsBusy();
     state->import = 1;
@@ -2209,6 +2305,7 @@ static void Host_ImportPoll(HostOverlayState *state) {
         s_importPick.open = 0;
         s_import.picking = 0;
         if (state->import && path) {
+            host_import_inbox[0] = '\0';
             CardSession_Open(&s_import.session, path);
             state->scroll = 0;
             state->row = ImportRowOfAction(s_import.session.phase == CARD_SESSION_CHOOSE ? IMPORT_ACT_IMPORT : IMPORT_ACT_ANOTHER);
@@ -2245,7 +2342,11 @@ static void Host_ImportActivate(HostOverlayState *state, SDL_Window *parent) {
     case IMPORT_ACT_IMPORT:
         s_import.busy = Host_CardsBusy();
         if (s_import.busy || !session->plan.imports) break;
-        CardSession_Import(session);
+        if (CardSession_Import(session) == CARD_IMPORT_DONE && host_import_inbox[0]) {
+            /* From the import folder: done with it, so it isn't offered again. */
+            CardTransfer_InboxDone(&session->store, host_import_inbox);
+            host_import_inbox[0] = '\0';
+        }
         state->scroll = 0;
         state->row = ImportRowOfAction(IMPORT_ACT_DONE);
         break;
@@ -2437,6 +2538,14 @@ static void Host_ApplySettingsAction(
 #endif
         state->status=Host_HdStatus();state->dirty=1;return;
     } else if (state->page == HOST_PAGE_IMAGES) {
+#if HOST_CARD_IMPORT_UI
+        if (!activate_only && state->row == 5) {
+            s_exportPick.card = !s_exportPick.card;
+            state->status = NULL;
+            state->dirty = 1;
+            return;
+        }
+#endif
         if (!activate_only) {
             return;
         }
@@ -2449,6 +2558,10 @@ static void Host_ApplySettingsAction(
         }
 #endif
 #if HOST_CARD_IMPORT_UI
+        if (state->row == 5) {
+            Host_ExportPick(state, game);
+            return;
+        }
         if (state->row == 3 || state->row == 4) {
             Host_ImportBegin(state, NULL, state->row, state->row == 4, game);
             return;
@@ -3325,6 +3438,7 @@ static void Host_Settings(SDL_Window *game) {
     while (s_overlayState.open) {
 #if HOST_CARD_IMPORT_UI
         Host_ImportPoll(&s_overlayState);
+        Host_ExportPoll(&s_overlayState);
 #endif
         int hd_was_busy=Host_HdBusy();Host_HdPoll();
         if(hd_was_busy || Host_HdBusy())s_overlayState.dirty=1;
@@ -4724,6 +4838,7 @@ static int Host_CardCli(int argc, char **argv) {
         "       --card list\n"
         "       --card history\n"
         "       --card restore <version>\n"
+        "       --card export 1|2 <file.mcd>\n"
         "Imports never overwrite a save. Every import and restore can be undone; see --card list for operations.\n"
         "--card history lists the earlier saves kept for each slot; restore one by the name it shows (1A/...).\n";
     char root[4096];
@@ -4772,6 +4887,16 @@ static int Host_CardCli(int argc, char **argv) {
         }
         SDL_free(op);
         return code;
+    }
+    if (!strcmp(argv[0], "export") && argc == 3 && (!strcmp(argv[1], "1") || !strcmp(argv[1], "2"))) {
+        uint8_t *image = SDL_malloc(CARD_IMAGE_SIZE);
+        int card = argv[1][0] - '1', count = image ? CardTransfer_ExportImage(&store, card, image) : -1;
+        if (count < 0) fprintf(stderr, "Cannot read Card %d.\n", card + 1);
+        else if (!SDL_SaveFile(argv[2], image, CARD_IMAGE_SIZE)) { fprintf(stderr, "Cannot write %s.\n", argv[2]); count = -1; }
+        else printf("Card %d: %d save%s written to %s (a raw memory card any PS1 emulator reads).\n",
+                    card + 1, count, count == 1 ? "" : "s", argv[2]);
+        SDL_free(image);
+        return count < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
     }
     if ((!strcmp(argv[0], "history") && argc == 1) || (!strcmp(argv[0], "restore") && argc == 2))
         return Host_CardHistoryCli(&store, argc == 2 ? argv[1] : NULL);
@@ -5035,6 +5160,9 @@ int main(int argc, char **argv) {
     CrashReport_SetMods(pe_mod_crash_describe);
 #endif
     Host_InitOptions(interactive);
+#if HOST_CARD_IMPORT_UI && !defined(__ANDROID__)
+    if (interactive) Mouse_SetTitleScreenHook(Host_CardTitleScreen);
+#endif
 #ifdef PE_PS5
     SDL_Log("[CPE NATIVE GPU launch] SDL_GPU/static RADV requested; normal display preferences; controls/audio/cheats/paths preserved; exclusive launch log");
 #endif

@@ -25,8 +25,9 @@
 #include "../../../third_party/psyz/external/SDL/src/render/gpu/shaders/texture_rgba.frag.msl.h"
 #include "../../../third_party/psyz/external/SDL/src/render/gpu/shaders/texture_rgba.frag.dxil.h"
 
-/* Import saves (import_overlay.h): desktop builds; consoles and Android get their own front ends. */
-#if !defined(PE_PS5) && !defined(__ANDROID__)
+/* Import saves, Save history and Export card (import_overlay.h): desktop and Android builds (SDL's
+ * file dialogs use the Storage Access Framework there). The PS5 gets its own front end. */
+#if !defined(PE_PS5)
 #define HOST_CARD_IMPORT_UI 1
 #else
 #define HOST_CARD_IMPORT_UI 0
@@ -462,7 +463,7 @@ static int Host_SettingsPureRowCount(int page) {
 #endif
     }
 #ifndef PE_PS5
-    if (page == OVERLAY_PAGE_DISCS) return 3 + 2 * HOST_CARD_IMPORT_UI;   /* + Import saves, Save history */
+    if (page == OVERLAY_PAGE_DISCS) return 3 + 3 * HOST_CARD_IMPORT_UI;   /* + Import saves, Save history, Export card */
 #endif
     return 2;
 }
@@ -1362,6 +1363,8 @@ static void PaintRows(const Painter *p) {
                 PaintValueRow(p, "Import saves", "Choose file...", mid, baseline, selected, 0, label);
             } else if (page == OVERLAY_PAGE_DISCS && row == 4) {
                 PaintValueRow(p, "Save history", "Open", mid, baseline, selected, 0, label);
+            } else if (page == OVERLAY_PAGE_DISCS && row == 5) {
+                PaintValueRow(p, "Export card", Host_ExportCardText(), mid, baseline, selected, 1, label);
             } else if (page == OVERLAY_PAGE_DISCS) {
                 char discLabel[32];
                 snprintf(discLabel, sizeof(discLabel), "Disc %d", row + 1);
@@ -1525,6 +1528,7 @@ static const char *OverlayRowHelp(const HostOverlayState *state) {
     if (state->page == OVERLAY_PAGE_DISCS) {
         if (state->row == 2) return "Restart the game into setup: storage, discs, settings and mods.";
         if (state->row == 3) return "Copy saves from an emulator memory card (.mcd, .mcr, .srm, .gme, .mcs). Nothing is replaced; every import can be undone.";
+        if (state->row == 5) return "Write a card as a .mcd memory card file that emulators read. Left/Right picks the card; Enter chooses where to save it.";
         if (state->row == 4) return "Earlier copies of each save slot, kept when the game saves over them, and every import. Put an old save back or undo an import.";
         return g_CdImageVolumes[state->row]
                    ? "This disc image is validated and mounted."

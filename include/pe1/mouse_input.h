@@ -52,6 +52,9 @@ int Mouse_Moved(unsigned *seen, int *x, int *y);
 /* The title's "press Start" screen and menu are up this frame: a left click
  * also presses Start. */
 void Mouse_NoteTitleScreen(void);
+/* Called on every title-screen frame, after Mouse_NoteTitleScreen (the host offers the import
+ * folder's files there). */
+void Mouse_SetTitleScreenHook(void (*hook)(void));
 
 /* Once per game frame, before the buttons are mapped: points menus and
  * dialogue choices at the mouse and returns the controller buttons (packet

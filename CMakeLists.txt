@@ -354,6 +354,7 @@ add_library(parasite-eve-original OBJECT
     src/main/memcard/card_import.c
     src/main/memcard/card_session.c
     src/main/memcard/card_history.c
+    src/main/memcard/card_transfer.c
     src/main/menu/inventory.c
     src/main/item/armor_capacity.c
     src/main/render/font.c
@@ -605,7 +606,8 @@ if(BUILD_TESTING)
     # Save import step 1: save-named files that can't be saves leave the slot list for quarantine/.
     set(PE_CARD_SOURCES src/main/memcard/card_store.c src/main/memcard/card_model.c
         src/main/memcard/card_codec.c src/main/memcard/card_profile.c src/main/memcard/card_plan.c
-        src/main/memcard/card_journal.c src/main/memcard/card_import.c src/main/memcard/card_session.c src/main/memcard/card_history.c)
+        src/main/memcard/card_journal.c src/main/memcard/card_import.c src/main/memcard/card_session.c src/main/memcard/card_history.c
+        src/main/memcard/card_transfer.c)
     add_executable(test-card-store tests/card_store_test.c ${PE_CARD_SOURCES})
     target_include_directories(test-card-store PRIVATE include)
     target_link_libraries(test-card-store PRIVATE psyz)

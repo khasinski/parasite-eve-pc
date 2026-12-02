@@ -11,6 +11,7 @@
 #endif
 #include "pe1/card_session.h"
 #include "pe1/card_history.h"
+#include "pe1/card_transfer.h"
 
 static char s_samples[4096], s_scratch[4096];
 
@@ -573,6 +574,100 @@ static void test_history_session(void) {
     CardImport_Free(&source);
 }
 
+/* Export card: a raw card with each save at its own letter, that imports back the same. */
+static void test_export(void) {
+    static uint8_t image[CARD_IMAGE_SIZE], block[CARD_BLOCK_SIZE];
+    static CardPlan plan;
+    CardStore store, other;
+    CardImportSource source, back;
+    CardCandidate found[CARD_SLOTS];
+    CardFormat format;
+    char id[CARD_OP_ID_SIZE], path[4400];
+    open_store(&store, "export");
+    assert(CardTransfer_ExportImage(&store, 0, image) == 0 && CardModel_IsImage(image));
+    assert(CardTransfer_ExportImage(&store, 2, image) == -1 && CardTransfer_ExportImage(&store, -1, image) == -1);
+
+    load_sample(&source);
+    assert(CardImport_Apply(&store, &g_CardProfileUsa, &source, NULL, &plan, id) == CARD_IMPORT_DONE);
+    /* Card 2: one save in Slot C, a Japanese save in Slot F, and things that aren't saves. */
+    memcpy(block, source.candidates[0].block, sizeof(block));
+    block[0x500] ^= 0x33;
+    assert(CardStore_WriteNew(&store, g_CardProfileUsa.prefix, 1, "BASLUS-006620000000C", block));
+    assert(CardStore_WriteNew(&store, g_CardProfileJapan.prefix, 1, "BISLPS-012300000000F", source.candidates[1].block));
+    path_of(path, sizeof(path), &store, "bu10/BASLUS-006620000001C", NULL);
+    assert(SDL_SaveFile(path, source.candidates[2].block, CARD_BLOCK_SIZE));   /* a second Slot C */
+    path_of(path, sizeof(path), &store, "bu10/notes.txt", NULL);
+    assert(SDL_SaveFile(path, "hi", 2));
+    path_of(path, sizeof(path), &store, "bu10/BASLUS-006620000000D", NULL);
+    assert(SDL_SaveFile(path, block, 100));                      /* wrong size */
+    path_of(path, sizeof(path), &store, "bu10/BASLUS-006620000000E", NULL);
+    memset(block, 0, sizeof(block));
+    assert(SDL_SaveFile(path, block, sizeof(block)));            /* no save header */
+
+    assert(CardTransfer_ExportImage(&store, 0, image) == 7);
+    assert(CardCodec_Read(image, sizeof(image), "card.mcd", found, CARD_SLOTS, &format) == 7 && format == CARD_FORMAT_RAW);
+    for (int i = 0; i < 7; ++i) {
+        assert(found[i].source_slot == i && found[i].frame_ok && found[i].blocks == 1);
+        assert(found[i].name[CARD_NAME_LENGTH - 1] == 'A' + i);
+        assert(!memcmp(found[i].block, source.candidates[i].block, CARD_BLOCK_SIZE));
+    }
+    assert(CardTransfer_ExportImage(&store, 1, image) == 2);
+    assert(CardCodec_Read(image, sizeof(image), "card.mcd", found, CARD_SLOTS, &format) == 2);
+    assert(found[0].source_slot == 2 && !strcmp(found[0].name, "BASLUS-006620000000C"));
+    assert(found[1].source_slot == 5 && !strcmp(found[1].name, "BISLPS-012300000000F"));
+
+    /* Round trip: Card 1's export imports into an empty store at the same letters. */
+    assert(CardTransfer_ExportImage(&store, 0, image) == 7);
+    open_store(&other, "export-back");
+    assert(CardImport_LoadBytes(image, sizeof(image), "Parasite_Eve_Card1.mcd", &back) == 1);
+    assert(CardImport_Apply(&other, &g_CardProfileUsa, &back, NULL, &plan, id) == CARD_IMPORT_DONE && plan.imports == 7);
+    for (int i = 0; i < 7; ++i) {
+        char rel[64];
+        assert(plan.items[i].card == 0 && plan.items[i].letter == i && !strcmp(plan.items[i].target, source.candidates[i].name));
+        snprintf(rel, sizeof(rel), "bu00/%s", plan.items[i].target);
+        assert(same_file(&other, rel, source.candidates[i].block));
+    }
+    CardImport_Free(&back);
+    CardImport_Free(&source);
+}
+
+/* The import folder: listed by name, skipping folders and dot files; done files move aside. */
+static void test_inbox(void) {
+    static char names[CARD_INBOX_MAX][CARD_INBOX_NAME];
+    CardStore store;
+    char dir[4224], path[4400];
+    const char *name = NULL;
+    open_store(&store, "inbox");
+    assert(!exists(&store, "import", NULL));
+    assert(CardTransfer_InboxList(&store, names, CARD_INBOX_MAX) == 0 && exists(&store, "import", NULL));
+    assert(CardTransfer_InboxDir(&store, dir, sizeof(dir)) && strstr(dir, "import/"));
+    path_of(path, sizeof(path), &store, "import/b.mcd", NULL); assert(SDL_SaveFile(path, "b", 1));
+    path_of(path, sizeof(path), &store, "import/a.srm", NULL); assert(SDL_SaveFile(path, "a", 1));
+    path_of(path, sizeof(path), &store, "import/.DS_Store", NULL); assert(SDL_SaveFile(path, "x", 1));
+    path_of(path, sizeof(path), &store, "import/sub", NULL); assert(SDL_CreateDirectory(path));
+    assert(CardTransfer_InboxList(&store, names, CARD_INBOX_MAX) == 2);
+    assert(!strcmp(names[0], "a.srm") && !strcmp(names[1], "b.mcd"));
+    assert(CardTransfer_InboxList(&store, names, 1) == 1);
+
+    path_of(path, sizeof(path), &store, "import/a.srm", NULL);
+    assert(CardTransfer_InInbox(&store, path, &name) && !strcmp(name, "a.srm"));
+    path_of(path, sizeof(path), &store, "import/sub/a.srm", NULL);
+    assert(!CardTransfer_InInbox(&store, path, &name));
+    path_of(path, sizeof(path), &store, "import/", NULL);
+    assert(!CardTransfer_InInbox(&store, path, &name));
+    path_of(path, sizeof(path), &store, "bu00/a.srm", NULL);
+    assert(!CardTransfer_InInbox(&store, path, &name) && !CardTransfer_InInbox(&store, NULL, &name));
+
+    /* Imported: moved to import/imported/, keeping a file of the same name that went before. */
+    assert(CardTransfer_InboxDone(&store, "a.srm") && exists(&store, "import/imported/a.srm", NULL));
+    assert(!exists(&store, "import/a.srm", NULL) && !CardTransfer_InboxDone(&store, "a.srm"));
+    path_of(path, sizeof(path), &store, "import/a.srm", NULL); assert(SDL_SaveFile(path, "a2", 2));
+    assert(CardTransfer_InboxDone(&store, "a.srm") && exists(&store, "import/imported/a.srm-2", NULL));
+    assert(!CardTransfer_InboxDone(&store, "../bu00") && !CardTransfer_InboxDone(&store, "sub/x") &&
+           !CardTransfer_InboxDone(&store, ".DS_Store") && !CardTransfer_InboxDone(&store, ""));
+    assert(CardTransfer_InboxList(&store, names, CARD_INBOX_MAX) == 1 && !strcmp(names[0], "b.mcd"));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     snprintf(s_samples, sizeof(s_samples), "%s", argv[1]);
@@ -586,6 +681,8 @@ int main(int argc, char **argv) {
     test_session();
     test_history();
     test_history_session();
+    test_export();
+    test_inbox();
     puts("card journal: ok");
     return 0;
 }
