@@ -30,4 +30,55 @@ const char *Card_SaveFileProblem(const char *name, const char *prefix, int64_t s
  * separator. Returns the number of files moved. */
 unsigned Card_QuarantineSweep(const char *card_dir, const char *label, const char *prefix);
 
+/* ---- Step 3: the store every change to the cards goes through. ----
+ *
+ * Layout under <config>/memory-cards/:  bu00/ (card 1)  bu10/ (card 2)  quarantine/  history/  .lock
+ * Rules: a save is only ever added under a letter free on its card, written to a dot-named temp
+ * file and renamed in, and only ever taken away when its bytes still match what was put there.
+ * Taking away moves the file, it never deletes it. */
+#include "pe1/card_plan.h"
+
+typedef struct CardStore {
+    char root[4096];        /* the memory-cards folder, ending with '/' */
+} CardStore;
+
+/* Points the store at a memory-cards folder (a trailing separator is optional) and creates it
+ * and both card folders when missing. Returns 0 when the path is too long or can't be made. */
+int CardStore_Init(CardStore *store, const char *memory_cards_dir);
+
+/* "<root>bu00/" or "<root>bu10/". */
+void CardStore_CardDir(const CardStore *store, int card, char *out, size_t size);
+const char *CardStore_CardLabel(int card);     /* "bu00" / "bu10" */
+
+/* One operation at a time, across processes: <root>.lock, created exclusively and holding the
+ * time it was taken. A lock older than CARD_LOCK_STALE_SECONDS was left by a crash and is
+ * taken over. Hold it only for the length of one operation. */
+#define CARD_LOCK_STALE_SECONDS 60
+typedef enum CardLockResult { CARD_LOCK_OK, CARD_LOCK_BUSY, CARD_LOCK_ERROR } CardLockResult;
+CardLockResult CardStore_Lock(const CardStore *store);
+void CardStore_Unlock(const CardStore *store);
+
+/* What the two cards hold for this release, for the planner. A file the game's listing takes
+ * for a slot but that isn't a readable save still marks its letter used (hash 0). */
+int CardStore_Scan(const CardStore *store, const CardProfile *profile, CardSlots *slots);
+
+/* Whether any file on the card claims this slot letter (0 = A) for the release. */
+int CardStore_LetterUsed(const CardStore *store, int card, const char *prefix, int letter);
+
+/* Adds a save as a new file. Refused (0) when the name isn't a 20-character save name of the
+ * release or its letter is already used on that card: never an overwrite. */
+int CardStore_WriteNew(const CardStore *store, const char *prefix, int card, const char *name,
+                       const uint8_t block[CARD_BLOCK_SIZE]);
+
+/* Moves the save at card/name to to_path, but only if its bytes still hash to hash. */
+typedef enum CardTakeResult { CARD_TAKE_MOVED, CARD_TAKE_GONE, CARD_TAKE_CHANGED, CARD_TAKE_ERROR } CardTakeResult;
+CardTakeResult CardStore_TakeIfSame(const CardStore *store, int card, const char *name,
+                                    uint64_t hash, const char *to_path);
+
+/* Small file helpers shared with the journal. */
+int64_t CardStore_Now(void);                                            /* Unix seconds */
+int CardStore_Exists(const char *path);
+int CardStore_CreateExclusive(const char *path, const void *data, size_t size);
+int CardStore_WriteAtomic(const char *path, const void *data, size_t size);  /* temp + rename */
+
 #endif

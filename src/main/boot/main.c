@@ -127,6 +127,7 @@ static bool Host_StateChord(const SDL_Event *event);
 #include <psyz/system.h>
 #include <psyz/video.h>
 #include "pe1/boot.h"
+#include "pe1/card_import.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/boot_disc_check.h"
 #include "pe1/boot_display.h"
@@ -4343,6 +4344,186 @@ static int Host_ConfigurePortable(int *argc, char **argv) {
     return 1;
 }
 
+#if !defined(PE_PS5) && !defined(__ANDROID__)
+/* Save import from the command line (save import design, step 3): the same import, plan and
+ * journal the import screen will use, with no window or disc. */
+static int Host_CardRoot(char *out, size_t size) {
+    const char *override = SDL_getenv("PE_CONFIG_HOME");
+    int n;
+    if (override && *override) n = snprintf(out, size, "%s/memory-cards", override);
+    else {
+#if defined(__linux__) && !defined(__ANDROID__)
+        const char *xdg = SDL_getenv("XDG_CONFIG_HOME"), *home = SDL_getenv("HOME");
+        if (xdg && *xdg) n = snprintf(out, size, "%s/parasite-eve/memory-cards", xdg);
+        else if (home) n = snprintf(out, size, "%s/.config/parasite-eve/memory-cards", home);
+        else return 0;
+#else
+        char *pref = SDL_GetPrefPath("", "Parasite Eve");
+        if (!pref) return 0;
+        n = snprintf(out, size, "%smemory-cards", pref);
+        SDL_free(pref);
+#endif
+    }
+    return n > 0 && (size_t)n < size;
+}
+
+static void Host_CardPrintPlan(const CardImportSource *source, const CardPlan *plan, int done) {
+    for (int i = 0; i < plan->count; ++i) {
+        const CardPlanItem *item = &plan->items[i];
+        const char *name = source->candidates[item->candidate].name;
+        printf("  %-20s  ", *name ? name : "(no name)");
+        if (item->verdict == CARD_OK)
+            printf("%s Card %d, Slot %c\n", done ? "added to" : "would go to", item->card + 1, 'A' + item->letter);
+        else if (item->verdict == CARD_ALREADY_THERE)
+            printf("skipped: already on Card %d, Slot %c\n", item->card + 1, 'A' + item->letter);
+        else printf("skipped: %s\n", CardVerdict_Text(item->verdict));
+        if (item->notes & CARD_NOTE_DIRECTORY) printf("  %20s  note: %s\n", "", CardPlan_NoteText(CARD_NOTE_DIRECTORY));
+    }
+}
+
+static int Host_CardList(const CardStore *store) {
+    static char ids[50][CARD_OP_ID_SIZE];
+    CardSlots usa, japan;
+    CardStore_Scan(store, &g_CardProfileUsa, &usa);
+    CardStore_Scan(store, &g_CardProfileJapan, &japan);
+    printf("Memory cards: %s\n", store->root);
+    for (int card = 0; card < CARD_PORTS; ++card) {
+        printf("  Card %d:", card + 1);
+        int any = 0;
+        for (int letter = 0; letter < CARD_SLOTS; ++letter)
+            if (usa.used[card][letter] || japan.used[card][letter]) { printf(" %c", 'A' + letter); any = 1; }
+        printf("%s\n", any ? "" : " empty");
+    }
+    CardOp *op = SDL_malloc(sizeof(*op));
+    int count = op ? CardJournal_List(store, ids, 50) : 0;
+    printf("History (newest first):%s\n", count ? "" : " none");
+    for (int i = 0; i < count; ++i) {
+        int loaded = CardJournal_Load(store, ids[i], op);
+        if (loaded < 0) { printf("  %s  (from a newer version)\n", ids[i]); continue; }
+        if (!loaded) { printf("  %s  (unreadable)\n", ids[i]); continue; }
+        printf("  %s  %s, %s, %d save%s  %s\n", op->id, op->kind, CardJournal_StateText(op->state),
+               op->count, op->count == 1 ? "" : "s", op->source);
+    }
+    SDL_free(op);
+    return EXIT_SUCCESS;
+}
+
+static int Host_CardCli(int argc, char **argv) {
+    static const char usage[] =
+        "Usage: --card import <file> [--dry-run] [--to 1|2] [--release usa|japan]\n"
+        "       --card undo <operation>\n"
+        "       --card list\n"
+        "Imports never overwrite a save. Every import can be undone; see --card list for operations.\n";
+    char root[4096];
+    CardStore store;
+    if (argc < 1) { fputs(usage, stderr); return EXIT_FAILURE; }
+    if (!Host_CardRoot(root, sizeof(root)) || !CardStore_Init(&store, root)) {
+        fprintf(stderr, "Cannot open the memory card folder.\n");
+        return EXIT_FAILURE;
+    }
+    if (!strcmp(argv[0], "list") && argc == 1) {
+        if (CardStore_Lock(&store) == CARD_LOCK_OK) { CardJournal_Recover(&store); CardStore_Unlock(&store); }
+        return Host_CardList(&store);
+    }
+    if (!strcmp(argv[0], "undo") && argc == 2) {
+        CardOp *op = SDL_calloc(1, sizeof(*op));
+        if (!op) return EXIT_FAILURE;
+        CardLockResult lock = CardStore_Lock(&store);
+        if (lock != CARD_LOCK_OK) {
+            fprintf(stderr, lock == CARD_LOCK_BUSY ? "The memory cards are busy; try again in a moment.\n"
+                                                   : "Cannot lock the memory cards.\n");
+            SDL_free(op);
+            return EXIT_FAILURE;
+        }
+        CardJournal_Recover(&store);
+        CardUndoResult result = CardJournal_Undo(&store, argv[1], op);
+        CardStore_Unlock(&store);
+        int code = EXIT_FAILURE;
+        switch (result) {
+        case CARD_UNDO_OK:
+            printf("Undid %s (%s from %s):\n", op->id, op->kind, op->source);
+            for (int i = 0; i < op->count; ++i) {
+                const CardOpFile *f = &op->files[i];
+                printf("  Card %d %s: %s\n", f->card + 1, f->name,
+                       f->outcome == CARD_FILE_REMOVED ? "taken back (kept in the history folder)"
+                       : f->outcome == CARD_FILE_KEPT ? "kept: it was saved over since the import"
+                       : "already gone");
+            }
+            code = EXIT_SUCCESS;
+            break;
+        case CARD_UNDO_NOT_FOUND: fprintf(stderr, "No operation %s. See --card list.\n", argv[1]); break;
+        case CARD_UNDO_NOT_DONE: fprintf(stderr, "Operation %s is already %s.\n", argv[1], CardJournal_StateText(op->state)); break;
+        case CARD_UNDO_NEWER: fprintf(stderr, "Operation %s was made by a newer version; undo it there.\n", argv[1]); break;
+        default: fprintf(stderr, "Could not undo %s; nothing that couldn't be taken back was changed.\n", argv[1]); break;
+        }
+        SDL_free(op);
+        return code;
+    }
+    if (strcmp(argv[0], "import") || argc < 2) { fputs(usage, stderr); return EXIT_FAILURE; }
+
+    const char *file = argv[1];
+    const CardProfile *profile = NULL;
+    CardChoices choices = {NULL, -1};
+    int dry_run = 0;
+    for (int i = 2; i < argc; ++i) {
+        if (!strcmp(argv[i], "--dry-run")) dry_run = 1;
+        else if (!strcmp(argv[i], "--to") && i + 1 < argc && (!strcmp(argv[i + 1], "1") || !strcmp(argv[i + 1], "2")))
+            choices.card = argv[++i][0] - '1';
+        else if (!strcmp(argv[i], "--release") && i + 1 < argc && !strcmp(argv[i + 1], "usa")) { profile = &g_CardProfileUsa; ++i; }
+        else if (!strcmp(argv[i], "--release") && i + 1 < argc && !strcmp(argv[i + 1], "japan")) { profile = &g_CardProfileJapan; ++i; }
+        else { fputs(usage, stderr); return EXIT_FAILURE; }
+    }
+    CardImportSource source;
+    CardPlan *plan = SDL_calloc(1, sizeof(*plan));
+    int loaded = plan ? CardImport_Load(file, &source) : 0;
+    if (loaded <= 0) {
+        fprintf(stderr, loaded < 0 ? "%s is not a memory card or save this version can read (.mcd, .mcr, .srm, .gme, .mcs, or a save file).\n"
+                                   : "Cannot read %s.\n", file);
+        CardImport_Free(&source);
+        SDL_free(plan);
+        return EXIT_FAILURE;
+    }
+    if (!profile) profile = CardImport_GuessProfile(&source);
+    /* The journal records where the saves came from: whole, so it still means something later. */
+    if (file[0] != '/' && !(file[0] && file[1] == ':')) {
+        char *cwd = SDL_GetCurrentDirectory();
+        if (cwd) snprintf(source.path, sizeof(source.path), "%s%s", cwd, file);
+        SDL_free(cwd);
+    }
+    printf("%s: %d file%s, %s saves\n", file, source.count, source.count == 1 ? "" : "s", profile->release);
+    int code = EXIT_SUCCESS;
+    if (dry_run) {
+        CardImport_Plan(&store, profile, &source, &choices, plan);
+        Host_CardPrintPlan(&source, plan, 0);
+        printf("Dry run: nothing was changed. %d save%s would be imported.\n", plan->imports, plan->imports == 1 ? "" : "s");
+    } else {
+        char id[CARD_OP_ID_SIZE];
+        switch (CardImport_Apply(&store, profile, &source, &choices, plan, id)) {
+        case CARD_IMPORT_DONE:
+            Host_CardPrintPlan(&source, plan, 1);
+            printf("Imported %d save%s. To take %s back: --card undo %s\n", plan->imports,
+                   plan->imports == 1 ? "" : "s", plan->imports == 1 ? "it" : "them", id);
+            break;
+        case CARD_IMPORT_NOTHING:
+            Host_CardPrintPlan(&source, plan, 0);
+            printf("Nothing to import; nothing was changed.\n");
+            break;
+        case CARD_IMPORT_BUSY:
+            fprintf(stderr, "The memory cards are busy; try again in a moment.\n");
+            code = EXIT_FAILURE;
+            break;
+        default:
+            fprintf(stderr, "The import failed; any save it had added was taken back.\n");
+            code = EXIT_FAILURE;
+            break;
+        }
+    }
+    CardImport_Free(&source);
+    SDL_free(plan);
+    return code;
+}
+#endif
+
 static void Host_PrintHelp(const char *program_name) {
     printf(
         "Usage: %s [--game <Disc 1 CUE/BIN/CHD>] [--disc <Disc 1 CUE/BIN/CHD>] [--disc2 <Disc 2 CUE/BIN/CHD>] [--choose-discs] "
@@ -4354,6 +4535,10 @@ static void Host_PrintHelp(const char *program_name) {
         program_name
     );
     printf("--download-backgrounds / --verify-backgrounds manage the optional HD pack without opening a window.\n");
+#if !defined(PE_PS5) && !defined(__ANDROID__)
+    printf("--card import <file> [--dry-run] [--to 1|2] / --card undo <operation> / --card list import\n"
+           "emulator memory cards and saves without opening a window; imports never overwrite and can be undone.\n");
+#endif
     printf("--portable or portable.txt beside the application keeps settings, cards and mods in its userdata directory. PE_CONFIG_HOME overrides this location.\n");
     printf("--game works like --disc for Disc 1 but keeps a saved Disc 2, so one launch argument is enough for a two-disc setup.\n");
     printf("Without --disc, opens a native multi-select CUE/BIN/CHD dialog. --choose-discs selects new images. ESC opens desktop settings.\n");
@@ -4476,6 +4661,9 @@ int main(int argc, char **argv) {
     int choose_discs = 0;
     int game_argument = 0;
 
+#if !defined(PE_PS5) && !defined(__ANDROID__)
+    if (argc >= 2 && !strcmp(argv[1], "--card")) return Host_CardCli(argc - 2, argv + 2);
+#endif
     const char *environment_headless = SDL_GetEnvironmentVariable(SDL_GetEnvironment(), "PSYZ_HEADLESS");
     if (environment_headless && *environment_headless) {
         interactive = 0;
