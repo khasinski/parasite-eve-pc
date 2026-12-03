@@ -3851,7 +3851,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "8c0f65daaa9ea9129728aeeed0990ef1298569ffb791e51018087fbf03957ca5"
+      "sha256": "1d1bd6001f784a53de7d18d446f388481006cb5924936ddee453d8e747f5ed26"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4423,7 +4423,7 @@
     },
     {
       "path": "mods/pe_qol/pe_qol.c",
-      "sha256": "b0cf65a09cb930a539f4e9b98a1e92c3eea90b491d4ec5689fe6a7b407ba6c35"
+      "sha256": "9b375c6a3330f362393893b03efbfd45d5b4b47df548e56480444e4fb3073166"
     },
     {
       "path": "mods/pe_quicksave/pe_quicksave.c",
@@ -5052,6 +5052,10 @@
     {
       "path": "mods/pe_qol/pe_quick_send.c",
       "sha256": "dfb61038d91c3a03dca1ed4bf1d9d8065b33218a56ff3a02ed240a91a489d7b6"
+    },
+    {
+      "path": "mods/pe_qol/pe_charms.c",
+      "sha256": "60c267e686bb5c39b6ae4f933a7bdcf4cd3e7aa76c581e801920f67a0d79a231"
     },
     {
       "path": "mods/host/pe_preview_graphics.h",
