@@ -21,6 +21,19 @@ preferences folder. Bag sort and **No random battles** belong to the current sav
 
 ## Quality of life
 
+Open **F1 → PE Enhancements → Map** or **Aya → SYS → Map** to toggle the
+minimap for Chinatown sewers and the Chrysler Building. Both menus use the same setting, which defaults to On
+when PE Enhancements is active. Aya's current tunnel section or room is
+highlighted. Exploring reveals sections even with the overlay off, and
+exploration is saved per save slot. Saves from the earlier room-only minimap
+retain room discoveries and reveal individual tunnels as you revisit them.
+The minimap disappears when Aya leaves a mapped area.
+
+In the Chrysler Building, the map follows the layout loaded for the current
+EX Game floor. Discovered tiles are tracked separately per floor and save.
+A yellow border marks Aya's tile. Green marks stairs, blue marks the elevator,
+purple marks a storeroom, and red marks a boss room once discovered.
+
 Manage mods name: **PE Enhancements: quality of life**.
 
 **Movement** page:
