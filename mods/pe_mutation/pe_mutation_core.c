@@ -8,9 +8,11 @@
 #include "pe_game.h"
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
+#include "pe1/akao_send.h"
 #include "pe1/aya.h"
 #include "pe1/battle_ailment.h"
 #include "pe1/battle_start.h"
+#include "pe1/game_state.h"
 #include "pe1/geom_state.h"
 #include "pe1/hp_loss_hook.h"
 #include "pe1/inventory_state.h"
@@ -315,6 +317,25 @@ int pe_mut_project_world_point(int fixed_x, int fixed_y, int fixed_z, double *ou
     return 1;
 }
 
+void pe_mut_play_sfx(PeMutSfx sfx)
+{
+    if (g_pe_mut_sfx_mode == PE_MUT_SFX_MODE_OFF)
+        return;
+    if (sfx == PE_MUT_SFX_WINDUP && g_pe_mut_sfx_mode != PE_MUT_SFX_MODE_ALL)
+        return;
+    void *table = g_GameState.sound_table_handles[0];
+    if (!table)
+        return;
+    int cmd = 0x44C;
+    switch (sfx) {
+    case PE_MUT_SFX_WINDUP:  cmd = 0x454; break; /* native battle alert pulse */
+    case PE_MUT_SFX_RELEASE: cmd = 0x44F; break; /* deep warning/impact thud */
+    case PE_MUT_SFX_SHATTER: cmd = 0x44C; break; /* crisp confirm/shatter chime */
+    case PE_MUT_SFX_SURGE:   cmd = 0x44D; break; /* resonant PE surge chime */
+    }
+    Akao_SendTableCommand(table, cmd, 0x100, 0x80, 0x7F);
+}
+
 static void restore_aya_pe_pct(int pct, const char *reason, const char *toast_msg)
 {
     Combatant *aya = pe_aya_core();
@@ -327,6 +348,7 @@ static void restore_aya_pe_pct(int pct, const char *reason, const char *toast_ms
     if (next_pe > aya->maxPe)
         next_pe = aya->maxPe;
     aya->currentPe = next_pe;
+    pe_mut_play_sfx(PE_MUT_SFX_SURGE);
     pe_log("mutation", "pe_restore reason=%s pct=%d pe=%d/%d",
            reason, pct, aya->currentPe, aya->maxPe);
     if (toast_msg)
@@ -337,8 +359,12 @@ void pe_mut_reset_battle(void)
 {
     memset(&s_battle, 0, sizeof s_battle);
     s_battle.bp_cap = s_tuning.bp_battle_cap;
-    for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i)
+    s_battle.cast_active_slot = -1;
+    for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i) {
         s_battle.slots[i].twin_partner = -1;
+        s_battle.slots[i].cast.ally_slot = -1;
+    }
+    pe_mut_codex_reset_battle();
     pe_ai_set_intensity_boost(0);
 }
 
@@ -360,6 +386,9 @@ void pe_mut_assign_slot(int slot_idx, PeMutTraitId trait, PeMutTraitId secondary
         st->frenzy_overdrive = 0;
     }
     s_battle.mutated_count++;
+    pe_mut_codex_record_trait(trait);
+    if (secondary != PE_MUT_NONE)
+        pe_mut_codex_record_trait(secondary);
     if (secondary != PE_MUT_NONE) {
         pe_log("mutation", "assign room=%d slot=%d trait=%s+%s tier=%d",
                s_battle.room, slot_idx,
@@ -384,7 +413,7 @@ void pe_mut_assign_twins(int slot_a, int slot_b)
     s_battle.slots[slot_b].twin_partner = slot_a;
 }
 
-static void assign_battle_mutations(int room)
+static void assign_battle_mutations(int room, int is_ex)
 {
     int eligible[PE_MUT_MAX_SLOTS];
     int eligible_species[PE_MUT_MAX_SLOTS];
@@ -422,7 +451,7 @@ static void assign_battle_mutations(int room)
     s_battle.seed = mix32((uint32_t)room * 2654435761u ^ (uint32_t)eligible_count * 1013904223u);
 
     /* EX Mode Auto / EX + Chrysler Focus delegate to the EX Director. */
-    if (g_pe_mut_scope == PE_MUT_SCOPE_EX_AUTO || g_pe_mut_scope == PE_MUT_SCOPE_EX_CHRYSLER) {
+    if (is_ex && (g_pe_mut_scope == PE_MUT_SCOPE_EX_AUTO || g_pe_mut_scope == PE_MUT_SCOPE_EX_CHRYSLER)) {
         pe_mut_ex_assign_encounter(&s_battle, room, eligible, eligible_species,
                                    eligible_count, is_chrysler, max_enemy_hp);
         return;
@@ -473,7 +502,7 @@ static void assign_battle_mutations(int room)
     }
 }
 
-static void apply_bounded_aya_damage(int pct_max_hp, const char *reason)
+void pe_mut_apply_aya_damage(int pct_max_hp, const char *reason)
 {
     Combatant *aya = pe_aya_core();
     if (!aya || aya->curHP == 0 || aya->maxHP == 0)
@@ -532,10 +561,11 @@ static void detonate_volatile(int slot_idx)
     st->volatile_armed = 0;
     st->flash_frames = 18;
     st->flash_r = 255; st->flash_g = 220; st->flash_b = 140;
+    pe_mut_play_sfx(PE_MUT_SFX_RELEASE);
 
     const int aya_dist = point_dist_units(st->volatile_x, st->volatile_z, g_PlayerEntity);
     if (aya_dist <= s_tuning.volatile_blast_radius_u)
-        apply_bounded_aya_damage(s_tuning.volatile_aya_hp_pct, "volatile_rupture");
+        pe_mut_apply_aya_damage(s_tuning.volatile_aya_hp_pct, "volatile_rupture");
 
     int chain_hits = 0;
     for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i) {
@@ -631,7 +661,11 @@ int pe_mut_on_battle_update(void *context, void *user)
     (void)context;
     (void)user;
 
-    if (!g_pe_mut_enabled) {
+    const int is_ex = g_AyaSaveState.new_game_count > 0;
+    const int playthrough_allowed =
+        g_pe_mut_playthrough == PE_MUT_PLAYTHROUGH_BOTH ||
+        g_pe_mut_playthrough == (is_ex ? PE_MUT_PLAYTHROUGH_EX : PE_MUT_PLAYTHROUGH_NORMAL);
+    if (!g_pe_mut_enabled || !playthrough_allowed) {
         if (s_battle.active)
             pe_mut_reset_battle();
         return 0;
@@ -642,7 +676,7 @@ int pe_mut_on_battle_update(void *context, void *user)
         pe_mut_reset_battle();
 
     if (!s_battle.active && g_BattleFrameCounter >= 1)
-        assign_battle_mutations(room);
+        assign_battle_mutations(room, is_ex);
 
     if (!s_battle.active)
         return 0;
@@ -650,6 +684,8 @@ int pe_mut_on_battle_update(void *context, void *user)
     /* Pause-safe clock: freeze timers while in command/aim/pause menus. */
     if (g_BattleModeState != 0)
         return 0;
+
+    pe_mut_codex_reset_battle();
 
     int any_catalyst_live = 0;
     int any_siphon_draining = 0;
@@ -790,7 +826,7 @@ int pe_mut_on_battle_update(void *context, void *user)
                 st->necrotic_exposure++;
                 if (st->necrotic_exposure >= s_tuning.necrotic_exposure_frames) {
                     st->necrotic_exposure = 0;
-                    apply_bounded_aya_damage(s_tuning.necrotic_aya_hp_pct, "necrotic_bloom");
+                    pe_mut_apply_aya_damage(s_tuning.necrotic_aya_hp_pct, "necrotic_bloom");
                 }
             } else if (st->necrotic_exposure > 0) {
                 st->necrotic_exposure--;
@@ -802,6 +838,8 @@ int pe_mut_on_battle_update(void *context, void *user)
     s_battle.siphon_draining = any_siphon_draining;
     s_battle.twin_berserk_active = any_twin_berserk;
     pe_ai_set_intensity_boost((any_catalyst_live || any_twin_berserk) ? 1 : 0);
+
+    pe_mut_casts_update(&s_battle);
     return 0;
 }
 
@@ -867,6 +905,7 @@ int pe_mut_on_enemy_damage(void *context, void *user)
             st->shattered = 1;
             st->flash_frames = 24;
             st->flash_r = 255; st->flash_g = 245; st->flash_b = 180;
+            pe_mut_play_sfx(PE_MUT_SFX_SHATTER);
             pe_log("mutation", "carapace_shatter room=%d slot=%d via=%s bonus=%d total=%d",
                    s_battle.room, slot_idx, via, bonus, *query->damage);
             pe_toast("Carapace shattered! (+35%)");
@@ -946,6 +985,9 @@ int pe_mut_on_enemy_damage(void *context, void *user)
             }
         }
     }
+
+    /* Active enemy cast interactions: Resonant Guard ward, Fracture consume, Windup interrupt. */
+    pe_mut_casts_on_enemy_damage(&s_battle, slot_idx, query->damage, query->ordinary);
 
     /* Volatile Rupture: arm the death-swell fuse immediately on lethal hit. */
     if (pe_mut_slot_has_trait(st, PE_MUT_VOLATILE_RUPTURE) && !st->volatile_armed &&

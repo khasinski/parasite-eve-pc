@@ -3886,7 +3886,7 @@
     },
     {
       "path": "mods/host/debug/pe_debug_setup.c",
-      "sha256": "44fd8f2d52926d13b31a93e3b6b5d41202471689db6d10da1e40c47cc3a4116f"
+      "sha256": "7b5e646ec629987379803e1e6bf57f7ff1b798d293bbe20ec5b325af548512bf"
     },
     {
       "path": "mods/host/debug/pe_debug_snapshot.c",
@@ -4190,7 +4190,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "303e6ff36b4e6d33e738f31f58b22e301cb2948a2bf4cf28d5c6b4adad91b5df"
+      "sha256": "ac9bda6f4527738bbc70dc02be3a78b3a26480d383626dff5a3d7cf466dae1a6"
     },
     {
       "path": "mods/host/pe_shop_api.c",
@@ -4298,11 +4298,11 @@
     },
     {
       "path": "mods/pe_collection/pe_bestiary.c",
-      "sha256": "b86cb157b81ca26294ecdc4105b66e1b4f252c6e6f0560313a019ab086b1bc59"
+      "sha256": "6f1b05f772bc0c55c247b792da6722c167fe4d0cab9a452cb0c1d822d3624c8b"
     },
     {
       "path": "mods/pe_collection/pe_bestiary_menu.c",
-      "sha256": "a582aab8ee5a3746450c07caef9aba2a694f04ebc9b736ca3b62ad68730204dc"
+      "sha256": "278aa646c7cc0515dc0e006a3e6e5f1dd57599d738ae20d8c8d02795eeae2d2a"
     },
     {
       "path": "mods/pe_collection/pe_collection.c",
@@ -4466,7 +4466,7 @@
     },
     {
       "path": "mods/pe_rebalance/pe_rebalance.c",
-      "sha256": "e20d3e413153cdee299ab67f6a96c1ab72275c81ccb90936dbe63c3c5b45d8ec"
+      "sha256": "12e7ec45f5b6c79cb7d1453a130078e0362b84597335d9b8e426c708df1e533b"
     },
     {
       "path": "mods/pe_rebalance/pe_weapon_power.c",
@@ -4474,7 +4474,7 @@
     },
     {
       "path": "mods/pe_rewards/pe_rewards.c",
-      "sha256": "2dbad9503e23919efb82a9dd9acec7927d3d6aaf7c499853966ffcb10a00b60a"
+      "sha256": "f30a4194e805e681cf9e9da505e86bb178a29cdfb6867194b4e38df2ce3edfc9"
     },
     {
       "path": "mods/pe_shops/pe_field_wayne.c",

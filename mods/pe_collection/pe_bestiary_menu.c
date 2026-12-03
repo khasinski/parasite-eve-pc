@@ -224,10 +224,26 @@ static void pe_elements(char *out, size_t size, unsigned bits) {
 static void pe_info_source(int row, char *line, size_t size) {
     const int h = pe_current();
     const PeCreatureInfo *c = h >= 0 ? pe_b()->info(h) : NULL;
+    const PeBestiaryNotes *n = (h >= 0 && pe_b()->notes) ? pe_b()->notes(h) : NULL;
     const unsigned state = h >= 0 ? pe_b()->state(h) : 0;
     char a[128], b[128];
     if (!c) return;
     line[0] = 0;
+    if (n) {
+        if (!(state & PE_BESTIARY_MET)) {
+            if (row == 0) snprintf(line, size, "???");
+            if (row == 1) snprintf(line, size, "%s", pe_l10n_ui("Not observed yet: encounter this mutation in EX or Chrysler combat"));
+        } else if (row == 0 && n->header) {
+            snprintf(line, size, "%s", pe_l10n_ui(n->header));
+        } else if (row == 1 && n->tell) {
+            snprintf(line, size, "%s", pe_l10n_ui(n->tell));
+        } else if (row == 2 && n->behavior) {
+            snprintf(line, size, "%s", pe_l10n_ui(n->behavior));
+        } else if (row == 3 && n->counterplay) {
+            snprintf(line, size, "%s", pe_l10n_ui(n->counterplay));
+        }
+        return;
+    }
     if (!(state & PE_BESTIARY_MET)) {
         if (row == 0) snprintf(line, size, "???");
         if (row == 1) snprintf(line, size, "%s", c->boss ? pe_l10n_ui("Not met yet") : pe_l10n_ui("Not met yet: defeat one to learn about it"));
