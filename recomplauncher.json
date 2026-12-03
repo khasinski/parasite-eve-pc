@@ -12,13 +12,13 @@
     "args": ["--game", "{game}"]
   },
   "saves": [
-    "{install}/userdata/memory-cards",
-    "{install}/userdata/quicksave_*.mcd",
-    "{config}/Parasite Eve/memory-cards",
-    "{config}/Parasite Eve/quicksave_*.mcd",
-    "{config}/parasite-eve/memory-cards",
-    "{config}/parasite-eve/quicksave_*.mcd"
+    "{data}/memory-cards",
+    "{data}/quicksave_*.mcd",
+    "{data}/quicksave_*.pec"
   ],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }]
+  },
   "settings": [
     {
       "id": "resolution", "label": "Resolution", "in": "args",
