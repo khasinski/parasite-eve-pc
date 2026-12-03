@@ -639,6 +639,8 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_FIELD_WEAPON_POSE] = "field weapon pose",
         [PE_HOOK_EQUIP_ROW] = "equip row",
         [PE_HOOK_EX_POST_RESET] = "ex post reset",
+        [PE_HOOK_MOVE_RESOLVED] = "move resolved",
+        [PE_HOOK_ENEMY_AI_DECISION] = "enemy ai decision",
     };
     if (id >= 0 && id < PE_HOOK_COUNT) return names[id] ? names[id] : "?";
     return id - PE_HOOK_COUNT < s_event_count ? s_events[id - PE_HOOK_COUNT] : "?";

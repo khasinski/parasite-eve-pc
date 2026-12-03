@@ -612,6 +612,19 @@ ScriptCursorValue g_ScriptCursorValue;
 
 int Script_JumpToEntityOffset(int **arg0)
 {
+#if PE_MODS
+    const FieldActor *actor = g_CurrentEntity;
+    if ((g_GameStateFlags & 2) && actor->script_base && actor != g_PlayerEntity) {
+        PeHookBattleScriptBranch query = {actor, (const unsigned char *)g_ScriptCursor, *arg0[0]};
+        if (PE_HOOK(PE_HOOK_BATTLE_SCRIPT_BRANCH, &query) && query.branch_word >= 0) {
+            unsigned word = (unsigned)(((uintptr_t)query.next_instruction - (uintptr_t)actor->script_base) / 2);
+            g_ScriptCursorAddress = (uintptr_t)(actor->script_base + (unsigned)query.branch_word * 2u);
+            PE_HOOK(PE_HOOK_ENEMY_AI_DECISION,
+                    (&(PeHookEnemyAiDecision){actor, PE_ENEMY_AI_RANGE_FALLBACK, word, 0, 0}));
+            return 1;
+        }
+    }
+#endif
     g_ScriptCursor = (u32 *)(g_CurrentEntity->script_base + (*arg0[0] * 2));
     return 1;
 }
@@ -634,6 +647,23 @@ int Entity_MarkCurrentNodeFree(int **unused) {
 }
 
 int Script_AssignValue(int **arg0) {
+#if PE_MODS
+    const FieldActor *actor = g_CurrentEntity;
+    if ((g_GameStateFlags & 2) && actor->script_base && actor != g_PlayerEntity) {
+        PeHookBattleScriptAssign query = {actor, (const unsigned char *)g_ScriptCursor, -1, *arg0[1]};
+        if (PE_HOOK(PE_HOOK_BATTLE_SCRIPT_ASSIGN, &query)) {
+            if (query.branch_word < 0) {
+                *arg0[0] = query.value;
+                return 1;
+            }
+            unsigned word = (unsigned)(((uintptr_t)query.next_instruction - (uintptr_t)actor->script_base) / 2);
+            g_ScriptCursorAddress = (uintptr_t)(actor->script_base + (unsigned)query.branch_word * 2u);
+            PE_HOOK(PE_HOOK_ENEMY_AI_DECISION,
+                    (&(PeHookEnemyAiDecision){actor, PE_ENEMY_AI_APPROACH, word, 0, 0}));
+            return 1;
+        }
+    }
+#endif
     *arg0[0] = *arg0[1];
     return 1;
 }

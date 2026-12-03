@@ -1,4 +1,4 @@
-"""Real-disc test of an imported enemy (mods/pe_enemy_import): F1 > Fights with Imported enemy set
+"""Real-disc test of an imported enemy (mods/pe_enemy_import): F1 > PE Enhancements > Debug > Fights with Imported enemy set
 to a pack. The imported enemy joins the battle as an enemy of its own (a new actor with its own
 battle record and its own fight logic); nothing of the room is replaced.
 
@@ -74,7 +74,7 @@ def wait_joined(game, limit=3000):
 
 
 def part_alone(game, work, rows, tex_w, tex_h):
-    game.ask("ini-set Fights/Room's enemies 1")
+    game.ask("ini-set PE Enhancements/Debug/Fights/Room's enemies 1")
     F.start_fight(game, AREA, FIGHT)
     F.check(F.wait_battle(game) is not None, 'alone: the M075 battle did not start')
     F.check(game.room()['map'] == MAP, f'alone: the battle is not in M{MAP}: {game.room()}')
@@ -152,7 +152,7 @@ def part_alone(game, work, rows, tex_w, tex_h):
 
 
 def part_with(game, work):
-    game.ask("ini-set Fights/Room's enemies 0")
+    game.ask("ini-set PE Enhancements/Debug/Fights/Room's enemies 0")
     F.start_fight(game, AREA, FIGHT)
     F.check(F.wait_battle(game) is not None, 'with: the M075 battle did not start')
     wait_joined(game)
@@ -193,7 +193,7 @@ def run(exe, disc, pack, work):
     try:
         game.ask('set-stat level 30')
         game.ask('trace on')
-        game.ask('ini-set Fights/Imported enemy 1')
+        game.ask('ini-set PE Enhancements/Debug/Fights/Imported enemy 1')
         part_alone(game, work, rows, tex_w, tex_h)
         part_with(game, work)
         losses = []
