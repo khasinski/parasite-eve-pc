@@ -18,6 +18,7 @@
 #include "pe1/text.h"
 
 SaveRuntimeState g_SaveRuntimeState;
+s32 g_BattleModeState;
 static Combatant s_aya;
 static int s_loaded = 1, s_in_battle = 1;
 static int s_bag_has[256], s_pocket_has[256], s_pocket_active;
@@ -76,6 +77,7 @@ static void reset_state(void) {
     s_pocket_active = 0;
     s_loaded = 1;
     s_in_battle = 1;
+    g_BattleModeState = 0;
 }
 
 int main(void) {
@@ -141,6 +143,18 @@ int main(void) {
     assert(s_aya.statusTimer44 == 10);
     for (int i = 0; i < 3; ++i) s_hooks[PE_HOOK_BATTLE_UPDATE](NULL, NULL);
     assert(s_aya.statusTimer44 == 1);    /* clamped to 1 so native tick clears cleanly */
+
+    /* Paused menus and battle transitions must not advance charm timers. */
+    for (int mode = 1; mode <= 11; ++mode) {
+        reset_state();
+        s_bag_has[ITEM_MAYOKE] = 1;
+        s_aya.stateFlags = AYA_POISON;
+        s_aya.statusStep3E = 30;
+        s_aya.statusTimer40 = 1000;
+        g_BattleModeState = mode;
+        for (int i = 0; i < 6; ++i) s_hooks[PE_HOOK_BATTLE_UPDATE](NULL, NULL);
+        assert(s_aya.statusTimer40 == 1000);
+    }
 
     /* 4. Narita (0xCB): +5% battle EXP (min +1 when exp > 0). */
     reset_state();

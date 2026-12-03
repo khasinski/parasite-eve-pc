@@ -75,7 +75,7 @@ static int pe_charms_battle_update(void *ctx, void *user) {
     s32 flags;
     (void)ctx;
     (void)user;
-    if (!s_enabled || !pe_game_loaded() || !pe_in_battle()) return 0;
+    if (!s_enabled || !pe_game_loaded() || !pe_in_battle() || g_BattleModeState != 0) return 0;
     core = pe_aya_core();
     if (!core || !pe_has_charm(ITEM_MAYOKE)) return 0;
     if (++s_ailment_tick % 3u != 0u) return 0;
