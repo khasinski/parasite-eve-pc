@@ -5,6 +5,7 @@
 #endif
 #ifdef PE_MODS
 #include "../../../mods/host/pe_mod_host.h"
+#include "../../../mods/host/pe_preview_graphics.h"
 #endif
 #if defined(PE_PS5_GPU_NATIVE) && defined(PE_MODS)
 #include "../../../mods/host/pe_mod_menu.h"
@@ -1678,6 +1679,28 @@ static void Host_ApplyOptions(SDL_Window *window) {
         host_options.dynamic_lighting = Psyz_VideoGetDynamicLighting();
         host_options.effect_geometry_correction = Psyz_VideoGetEffectGeometryCorrection();
     }
+#ifdef PE_MODS
+    {
+        PePreviewGraphicsState pg;
+        memset(&pg, 0, sizeof pg);
+        pg.requested_scale = (uint32_t)(host_options.scale > 0 ? host_options.scale : 1);
+        pg.effective_scale = window ? (uint32_t)Psyz_VideoGetInternalResolution() : pg.requested_scale;
+        if (host_options.model_filtering) pg.model_flags |= PE_PREVIEW_GFX_FILTERING;
+        if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
+        if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
+        if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
+#ifdef PE_PS5_GPU_NATIVE
+        if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
+#endif
+        if (host_options.scale <= 1 && !host_options.model_filtering &&
+            !host_options.antialiasing && !host_options.geometry_correction &&
+            !host_options.dynamic_lighting) {
+            pg.model_flags |= PE_PREVIEW_GFX_CLASSIC;
+        }
+        pg.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
+        pe_preview_graphics_update(&pg);
+    }
+#endif
     Psyz_VideoSetWidescreen(host_options.widescreen != 0);
     Host_ApplyVsync(window);
 #ifdef PE_PS5_GPU_NATIVE
@@ -4303,7 +4326,9 @@ static void Host_DescribeSaveData(char *out, size_t size) {
 }
 
 /* Select portable storage before any preferences, cards, mods or installer
- * paths are initialized. An explicit PE_CONFIG_HOME remains authoritative. */
+ * paths are initialized. An explicit PE_CONFIG_HOME remains authoritative.
+ * RecompLauncher passes its data folder as RECOMPLAUNCHER_DATA; it wins over
+ * portable.txt, but not over --portable. */
 static int Host_ConfigurePortable(int *argc, char **argv) {
 #if !defined(PE_PS5) && !defined(__ANDROID__)
     int requested = 0, count = 1;
@@ -4312,6 +4337,16 @@ static int Host_ConfigurePortable(int *argc, char **argv) {
         else argv[count++] = argv[i];
     }
     *argc = count; argv[count] = NULL;
+    const char *override = SDL_getenv("PE_CONFIG_HOME");
+    const char *launcher = SDL_getenv("RECOMPLAUNCHER_DATA");
+    if (!requested && !(override && *override) && launcher && *launcher) {
+        if (!SDL_CreateDirectory(launcher) ||
+            !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PE_CONFIG_HOME", launcher, true)) {
+            fprintf(stderr, "Cannot prepare the launcher's data folder: %s\n", SDL_GetError());
+            return 0;
+        }
+        return 1;
+    }
     const char *base = SDL_GetBasePath();
     if (!base) return !requested;
     char directory[4096], marker[4096], data[4096];
@@ -4329,7 +4364,6 @@ static int Host_ConfigurePortable(int *argc, char **argv) {
     if (n < 0 || (size_t)n >= sizeof(marker)) return 0;
     SDL_PathInfo info;
     requested |= SDL_GetPathInfo(marker, &info) && info.type == SDL_PATHTYPE_FILE;
-    const char *override = SDL_getenv("PE_CONFIG_HOME");
     if (!requested || (override && *override)) return 1;
     n = snprintf(data, sizeof(data), "%suserdata", directory);
     if (n < 0 || (size_t)n >= sizeof(data) || !SDL_CreateDirectory(data) ||

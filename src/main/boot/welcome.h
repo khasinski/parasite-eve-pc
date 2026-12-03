@@ -27,10 +27,13 @@ static int Welcome_DesignHeight(void) {
     return WELCOME_HEADER_H + Welcome_RowCount() * OVERLAY_ROW_H + WELCOME_FOOTER_H;
 }
 
-/* PE_CONFIG_HOME is the portable userdata folder beside the executable. */
+/* PE_CONFIG_HOME is the portable userdata folder beside the executable. RecompLauncher's data
+ * folder is in the game's folder too, but it is fixed: no storage step. */
 static int Welcome_PortableActive(void) {
     const char *config = SDL_GetEnvironmentVariable(SDL_GetEnvironment(), "PE_CONFIG_HOME");
+    const char *launcher = SDL_GetEnvironmentVariable(SDL_GetEnvironment(), "RECOMPLAUNCHER_DATA");
     const char *base = SDL_GetBasePath();
+    if (config && launcher && !strcmp(config, launcher)) return 0;
     return config && base && *base && !SDL_strncasecmp(config, base, strlen(base));
 }
 

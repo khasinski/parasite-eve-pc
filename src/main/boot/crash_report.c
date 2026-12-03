@@ -7,7 +7,8 @@
  * file, logs\crash-<date>.txt: what went wrong and where, every thread's call
  * stack, registers and memory around the crash, the game's state, the mods,
  * the PC, the loaded modules, then the whole log.
- * A message box says where the file is.
+ * A message box says where the file is. When RecompLauncher sets
+ * RECOMPLAUNCHER_DATA, the logs folder is in it.
  *
  * Function names come from the executable's own symbol table, so a report
  * from any build can be read without that build at hand (unless the build was
@@ -284,8 +285,12 @@ static int Crash_TryFolder(const wchar_t *base) {
 
 static int Crash_FindFolder(void) {
     wchar_t base[MAX_PATH];
-    DWORD size = GetModuleFileNameW(NULL, base, MAX_PATH);
+    DWORD size = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", base, MAX_PATH - 16);
 
+    if (size && size < MAX_PATH - 16 && Crash_TryFolder(base)) {
+        return 1;
+    }
+    size = GetModuleFileNameW(NULL, base, MAX_PATH);
     if (size && size < MAX_PATH) {
         wchar_t *slash = wcsrchr(base, L'\\');
         if (slash) {

@@ -76,7 +76,7 @@ int main(void) {
     PeModel m;
     PeViewFit fit;
     PeImage img = {32, 32, rgba};
-    PeView view = {32, 32, 0, 0, 0, 0};
+    PeView view = {32, 32, 0, 0, 0, 0, 0};
     int i, red = 0, clear = 0, drawn;
     build_data(data);
     build_texture(tex);

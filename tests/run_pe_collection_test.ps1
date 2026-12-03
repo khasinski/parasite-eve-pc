@@ -15,6 +15,7 @@ $compileArgs+=Join-Path $root 'tests/pe_mod_collection_test.c'
 foreach ($file in @('pe_collection.c','pe_profile.c','pe_bestiary.c','pe_pack_pe1.c')) {
     $compileArgs+=Join-Path $root "mods/pe_collection/$file"
 }
+$compileArgs+=Join-Path $root 'mods/host/pe_preview_graphics.c'
 foreach ($file in @('pe_wardrobe_mod.c','pe_wardrobe_profile.c','pe_wardrobe.c','pe_pack_pe1_costumes.c')) {
     $compileArgs+=Join-Path $root "mods/pe_wardrobe/$file"
 }

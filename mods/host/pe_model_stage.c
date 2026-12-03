@@ -4,6 +4,7 @@
 
 #include "pe_model_stage.h"
 #include "pe_present.h"
+#include "pe_preview_graphics.h"
 
 #define PE_SCREEN_W   320
 #define PE_SCREEN_H   224
@@ -28,61 +29,173 @@ static int pe_same_source(const PeModelSource *a, const PeModelSource *b) {
 }
 
 int pe_stage_show(PeModelStage *s, const PeModelSource *src, int silhouette) {
+    const int prev_sil = s->silhouette;
     s->silhouette = silhouette;
-    if (!src) { s->has_source = 0; s->model = NULL; return 1; }
-    if (s->has_source && s->model && pe_same_source(&s->source, src)) return 1;
+    if (!src) {
+        if (s->has_source || s->model || prev_sil != silhouette) s->cache_valid = 0;
+        s->has_source = 0;
+        s->model = NULL;
+        return 1;
+    }
+    if (s->has_source && s->model && pe_same_source(&s->source, src)) {
+        if (prev_sil != silhouette) s->cache_valid = 0;
+        return 1;
+    }
     s->source = *src;
     s->has_source = 1;
     s->yaw = PE_STAGE_FRONT_YAW;
     s->manual = 0;
     s->ticks = 0;
+    s->cache_valid = 0;
     s->model = pe_model_load(src);
     if (s->model && !pe_model_fit(s->model, &s->fit)) s->model = NULL;
     return s->model != NULL;
 }
 
-void pe_stage_fullscreen(PeModelStage *s, int on) { s->fullscreen = on != 0; }
-void pe_stage_turn(PeModelStage *s, int delta) { s->manual = 1; s->yaw = (s->yaw + delta) & 4095; }
+void pe_stage_fullscreen(PeModelStage *s, int on) {
+    int next = on != 0;
+    if (s->fullscreen != next) { s->fullscreen = next; s->cache_valid = 0; }
+}
+void pe_stage_turn(PeModelStage *s, int delta) {
+    s->manual = 1;
+    s->yaw = (s->yaw + delta) & 4095;
+    s->cache_valid = 0;
+}
+void pe_stage_reset_yaw(PeModelStage *s) {
+    s->manual = 0;
+    s->yaw = PE_STAGE_FRONT_YAW;
+    s->cache_valid = 0;
+}
 void pe_stage_pause(PeModelStage *s, int paused) { s->paused = paused != 0; }
+
+static int ensure_rgba(PeModelStage *s, size_t bytes) {
+    if (bytes <= s->rgba_cap) return 1;
+    {
+        uint8_t *nb = realloc(s->rgba, bytes);
+        if (!nb) return 0;
+        s->rgba = nb;
+        s->rgba_cap = bytes;
+    }
+    return 1;
+}
 
 void pe_stage_draw(PeModelStage *s) {
     const int x = s->fullscreen ? 0 : s->x, y = s->fullscreen ? 0 : s->y;
     const int w = s->fullscreen ? PE_SCREEN_W : s->w, h = s->fullscreen ? PE_SCREEN_H : s->h;
+    const int frame = s->ticks / 2;              /* the game animates at 30 frames a second */
+    const PePreviewBackend *gpu = pe_preview_backend_get();
+    PePreviewGraphicsState gfx;
     PeImage img;
     PeView view;
+    int has_model, use_gpu, tw = w, th = h;
     if (w <= 0 || h <= 0 || w > PE_SCREEN_W || h > PE_SCREEN_H) return;
-    if (!s->rgba && !(s->rgba = malloc((size_t)PE_SCREEN_W * PE_SCREEN_H * 4))) return;
+    pe_preview_graphics_get(&gfx);
+    if (s->model) s->model = pe_model_load(&s->source);   /* the cache may have moved it; a hit is cheap */
+    has_model = s->model != NULL;
+
+    /* Stationary-frame cache: skip render and presenter upload when nothing changed. */
+    if (s->cache_valid && (s->shown || s->gpu_shown) &&
+        s->cache_x == x && s->cache_y == y && s->cache_w == w && s->cache_h == h &&
+        s->cache_yaw == s->yaw && s->cache_frame == frame &&
+        s->cache_silhouette == s->silhouette && s->cache_fullscreen == s->fullscreen &&
+        s->cache_has_model == has_model && s->cache_gfx_rev == gfx.revision) {
+        ++s->cache_hits;
+        if (has_model && !s->paused) {
+            if (!s->manual) s->yaw = (s->yaw + PE_TURN_AUTO) & 4095;
+            ++s->ticks;
+        }
+        return;
+    }
+
+    use_gpu = gpu && gpu->available && gpu->present && gpu->available() && gfx.effective_scale > 1u;
+    if (use_gpu) {
+        pe_preview_target_size(w, h, gfx.effective_scale, &tw, &th);
+        if (ensure_rgba(s, (size_t)tw * (size_t)th * 4u)) {
+            img.w = tw;
+            img.h = th;
+            img.rgba = s->rgba;
+            if (!has_model) {
+                memset(s->rgba, 0, (size_t)tw * (size_t)th * 4u);
+            } else {
+                memset(&view, 0, sizeof view);
+                view.w = tw;
+                view.h = th;
+                view.yaw = s->yaw;
+                view.frame = frame;
+                view.silhouette = s->silhouette;
+                view.silhouette_rgb = 0x080810u;
+                view.filtering = (gfx.model_flags & PE_PREVIEW_GFX_FILTERING) != 0;
+                if (!pe_model_render(s->model, &s->fit, &view, &img)) use_gpu = 0;
+            }
+            if (use_gpu && gpu->present(s->slot, x, y, w, h, tw, th, s->rgba, s->box_rgb,
+                                        (gfx.model_flags & PE_PREVIEW_GFX_FILTERING) != 0)) {
+                if (s->shown) { pe_present_hide(s->slot); s->shown = 0; }
+                s->gpu_shown = 1;
+                s->cache_valid = 1;
+                s->cache_x = x; s->cache_y = y; s->cache_w = w; s->cache_h = h;
+                s->cache_yaw = s->yaw; s->cache_frame = frame;
+                s->cache_silhouette = s->silhouette; s->cache_fullscreen = s->fullscreen;
+                s->cache_has_model = has_model; s->cache_gfx_rev = gfx.revision;
+                ++s->renders;
+                if (has_model && !s->paused) {
+                    if (!s->manual) s->yaw = (s->yaw + PE_TURN_AUTO) & 4095;
+                    ++s->ticks;
+                }
+                return;
+            }
+        }
+        /* GPU path unavailable or failed: fall through cleanly to 1x CPU presenter. */
+        if (s->gpu_shown && gpu->hide) { gpu->hide(s->slot); s->gpu_shown = 0; }
+    } else if (s->gpu_shown && gpu && gpu->hide) {
+        gpu->hide(s->slot);
+        s->gpu_shown = 0;
+    }
+
+    if (!ensure_rgba(s, (size_t)PE_SCREEN_W * PE_SCREEN_H * 4u)) return;
     img.w = w;
     img.h = h;
     img.rgba = s->rgba;
-    if (s->model) s->model = pe_model_load(&s->source);   /* the cache may have moved it; a hit is cheap */
-    if (!s->model) {
+    if (!has_model) {
         memset(s->rgba, 0, (size_t)w * h * 4);    /* an empty box */
     } else {
         memset(&view, 0, sizeof view);
         view.w = w;
         view.h = h;
         view.yaw = s->yaw;
-        view.frame = s->ticks / 2;              /* the game animates at 30 frames a second */
+        view.frame = frame;
         view.silhouette = s->silhouette;
         view.silhouette_rgb = 0x080810u;
+        view.filtering = (gfx.model_flags & PE_PREVIEW_GFX_FILTERING) != 0;
         if (!pe_model_render(s->model, &s->fit, &view, &img)) return;
-        if (!s->manual) s->yaw = (s->yaw + PE_TURN_AUTO) & 4095;
-        if (!s->paused) ++s->ticks;
     }
     s->shown = pe_present_show(s->slot, x, y, &img, PE_PRESENT_BOX, s->box_rgb) == 0;
+    s->cache_valid = s->shown;
+    s->cache_x = x; s->cache_y = y; s->cache_w = w; s->cache_h = h;
+    s->cache_yaw = s->yaw; s->cache_frame = frame;
+    s->cache_silhouette = s->silhouette; s->cache_fullscreen = s->fullscreen;
+    s->cache_has_model = has_model; s->cache_gfx_rev = gfx.revision;
+    ++s->renders;
+    if (has_model && !s->paused) {
+        if (!s->manual) s->yaw = (s->yaw + PE_TURN_AUTO) & 4095;
+        ++s->ticks;
+    }
 }
 
 void pe_stage_hide(PeModelStage *s) {
+    const PePreviewBackend *gpu = pe_preview_backend_get();
     if (s->shown) pe_present_hide(s->slot);
+    if (s->gpu_shown && gpu && gpu->hide) gpu->hide(s->slot);
     s->shown = 0;
+    s->gpu_shown = 0;
     s->has_source = 0;
     s->model = NULL;
     s->fullscreen = 0;
+    s->cache_valid = 0;
 }
 
 void pe_stage_free(PeModelStage *s) {
     pe_stage_hide(s);
     free(s->rgba);
     s->rgba = NULL;
+    s->rgba_cap = 0;
 }
