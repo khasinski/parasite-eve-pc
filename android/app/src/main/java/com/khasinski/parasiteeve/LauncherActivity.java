@@ -353,21 +353,27 @@ public class LauncherActivity extends Activity {
                     }
                 }
                 if (files.isEmpty()) throw new java.io.IOException("No saved games are available yet.");
+                // Read every source before opening the document for writing. A
+                // missing or short later save must not truncate a chosen backup.
+                ArrayList<byte[]> snapshots = new ArrayList<>();
+                for (File save : files) {
+                    byte[] bytes = new byte[8192];
+                    try (InputStream input = new FileInputStream(save)) {
+                        int count = 0, size;
+                        while (count < bytes.length && (size = input.read(bytes, count, bytes.length - count)) != -1)
+                            count += size;
+                        if (count != bytes.length || input.read() != -1)
+                            throw new java.io.IOException("Save changed during export. Try again after closing the game.");
+                    }
+                    snapshots.add(bytes);
+                }
                 try (OutputStream stream = getContentResolver().openOutputStream(destination, "wt")) {
                     if (stream == null) throw new java.io.IOException("Cannot open the selected destination.");
                     try (ZipOutputStream zip = new ZipOutputStream(stream)) {
-                        for (File save : files) {
-                            byte[] bytes;
-                            try (InputStream input = new FileInputStream(save)) {
-                                bytes = new byte[8192];
-                                int count = 0, size;
-                                while (count < bytes.length && (size = input.read(bytes, count, bytes.length - count)) != -1)
-                                    count += size;
-                                if (count != bytes.length || input.read() != -1)
-                                    throw new java.io.IOException("Save changed during export. Try again after closing the game.");
-                            }
+                        for (int i = 0; i < files.size(); ++i) {
+                            File save = files.get(i);
                             zip.putNextEntry(new ZipEntry(save.getParentFile().getName() + "/" + save.getName()));
-                            zip.write(bytes);
+                            zip.write(snapshots.get(i));
                             zip.closeEntry();
                         }
                     }
