@@ -125,7 +125,9 @@ static void pe_update_model(void) {
         if (c && c->bank < 0) src.folder = c->bundle;
         /* A custom gameplay callback must never run while browsing. Its provider may not
          * have a standalone skin bundle, in which case keep the outfit wearable without a preview. */
-        if (index >= 0 && (!c || c->bank >= 0 || (!c->load && c->bundle && *c->bundle)))
+        if (index >= 0 && (!c || c->bank >= 0))
+            s_preview = pe_stage_show(&s_stage, &src, 0);
+        else if (index >= 0 && c && !c->load && c->bundle && *c->bundle && pe_skin_preview_source(c->bundle, &src))
             s_preview = pe_stage_show(&s_stage, &src, 0);
         else pe_stage_show(&s_stage, NULL, 0);
     }
