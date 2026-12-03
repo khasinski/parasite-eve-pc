@@ -48,6 +48,10 @@ Settings shortcuts can assign them using the on-screen Settings button.
 
 Complete Android settings integration
 and device compatibility testing remain unfinished. The desktop file dialog is not an Android file picker.
+The disc settings page's **Launcher tools / Close game** row ends the current
+game session. Use the Android launcher for disc import and save backup/import;
+it does not attempt to start a desktop setup subprocess. Save your progress
+before closing the game.
 Native save-load requests across missing discs have been tested in both directions.
 Continuous campaign and physical-device testing remain unfinished.
 Do not distribute this APK as a finished Android port.
