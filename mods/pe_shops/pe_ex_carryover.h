@@ -88,7 +88,7 @@ int pe_carry_register_slot(int eq_slot, uint32_t *charged_out, char *msg, size_t
 void pe_carry_on_slot_removed(int eq_slot);
 
 /* EX transition hooks (called on INV_CMD_START_NEW_GAME and PE_HOOK_EX_POST_RESET). */
-void pe_carry_on_pre_ex(void);
+int pe_carry_on_pre_ex(void);
 void pe_carry_on_post_ex(void);
 
 /* Day 2 Wayne Archive queries and reclaim. */

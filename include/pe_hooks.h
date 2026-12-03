@@ -120,8 +120,14 @@ typedef enum PeHookId {
     PE_HOOK_FIELD_WEAPON_POSE, /* RenderObjectEntity*: decoded field Aya pose before transforms */
     PE_HOOK_EQUIP_ROW, /* PeHookEquipRow: an equipment row's name (Menu_DrawSlotRow) with its record */
     PE_HOOK_EX_POST_RESET, /* NULL: after Inv_InitNewGameInventory resets inventory and restores tagged EX gear */
+    PE_HOOK_FIELD_FOREGROUND, /* PeHookFieldForeground: submit field overlays before DMA. */
     PE_HOOK_COUNT
 } PeHookId;
+
+typedef struct PeHookFieldForeground {
+    int slot;
+    void *ordering;     /* RenderNativeTag[4096] */
+} PeHookFieldForeground;
 
 typedef struct PeHookFieldBackground {
     int stage;          /* 0: may skip the room's own tiles; 1: may link packets */

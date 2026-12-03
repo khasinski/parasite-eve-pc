@@ -3846,7 +3846,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "3c221fbd3887787f126b2c58473fa9d84a93bbd603b0baa613c4ff14f35cb248"
+      "sha256": "877ba79cae8280d92c967f02d22201b8b5c9b560be80629c6d053d6f952c2063"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -4058,7 +4058,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "669b1406c2e961edb0e22d6030260fe60d350d941c446e0cd5c98f5ef263af7e"
+      "sha256": "75489aeb60ac4173aad2a7d302817bbcd9e163d6cfbd7630c548ede39a1f3cfb"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4426,7 +4426,7 @@
     },
     {
       "path": "mods/pe_qol/pe_qol.c",
-      "sha256": "18828315e7673c918e4a76161ab84f070b1909f2c34ed8083274c9160804217e"
+      "sha256": "fed6fae33a5da54ad62223695e8d8e2ce56658e3633d3d4b6e68978857aa47de"
     },
     {
       "path": "mods/pe_quicksave/pe_quicksave.c",
@@ -5082,15 +5082,27 @@
     },
     {
       "path": "mods/pe_shops/pe_ex_carryover.h",
-      "sha256": "41f580a8069d699137366fcfb8cb02a5fe563ec7bef7397657e1896bb91ab652"
+      "sha256": "490b8ad802a21bcb00542bae5fdd157f45b11058cecd71f5af51a7c6367d0f30"
     },
     {
       "path": "mods/pe_shops/pe_ex_carryover.c",
-      "sha256": "ede8911fde9184080d126cb0576831d8e23c595f7c2dda4e2d0edb8811cb545f"
+      "sha256": "d5042bdda5ef3b4f6fadb48946b2259446bcd33d2b42907f14e8c3e02bd5aa3d"
     },
     {
       "path": "mods/pe_shops/pe_ex_carryover_ui.c",
       "sha256": "a3df63d1a11eefdac0c9c3b0101e1384041a1a9ff81e0b75c368738afe625e79"
+    },
+    {
+      "path": "mods/pe_qol/pe_hidden_sparkles.c",
+      "sha256": "62c4041194062e01258dbaab8fa710a10b99e82a80190086e8e63a208f174c66"
+    },
+    {
+      "path": "mods/pe_qol/pe_hidden_sparkle_catalog.h",
+      "sha256": "e54b142b62636336bda33b01cbc904a31bd34b8310e9e2131742824f0a2b0726"
+    },
+    {
+      "path": "mods/pe_qol/pe_hidden_pickup_rows.inc",
+      "sha256": "abeb4159efc067d10a5e1f10de9dce4c2892b458474b581103fef1ada862dcb3"
     }
   ]
 }

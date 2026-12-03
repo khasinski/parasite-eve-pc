@@ -44,6 +44,7 @@ int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_i
     (void)id; (void)fn; (void)user; (void)priority; (void)mod_id;
     return 0;
 }
+void pe_toast(const char *text) { (void)text; }
 void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
 
 /* ---- Test helpers ---- */
@@ -221,11 +222,31 @@ static void test_destructive_removal_clears_meta(void) {
     assert(pe_carry_is_registered(5) == 0);
 }
 
+static void test_full_archive_refuses_ex_without_losing_gear(void) {
+    reset_world();
+    for (int i = 0; i < PE_CARRY_ARCHIVE_CAP; ++i) {
+        put_equip_storage(0, 0, ITEM_M96R, 1, 0);
+        assert(pe_carry_on_pre_ex());
+        memset(&g_InventoryRuntime, 0, sizeof g_InventoryRuntime);
+        pe_carry_on_post_ex();
+    }
+    assert(pe_carry_archive_count() == PE_CARRY_ARCHIVE_CAP);
+    put_equip_storage(0, 0, ITEM_M96R, 1, 0);
+    assert(!pe_carry_on_pre_ex());
+    assert(g_InventoryRuntime.storage[0] == 256);
+    assert(g_InventoryRuntime.equipment[0].itemId == ITEM_M96R);
+    pe_carry_on_post_ex();
+    assert(pe_carry_archive_count() == PE_CARRY_ARCHIVE_CAP);
+    for (int i = 0; i < PE_CARRY_ARCHIVE_CAP; ++i)
+        assert(pe_carry_archive_entry(i)->record.itemId == ITEM_M96R);
+}
+
 int main(void) {
     test_rename_per_instance_and_free_reset();
     test_physical_junk_fallback();
     test_register_and_chrysler_and_ex_loop();
     test_destructive_removal_clears_meta();
+    test_full_archive_refuses_ex_without_losing_gear();
     printf("pe_mod_carryover_test: all tests passed!\n");
     return 0;
 }

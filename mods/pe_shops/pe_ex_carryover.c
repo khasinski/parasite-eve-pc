@@ -573,12 +573,15 @@ static void snapshot_free_slot(PeCarryFreePairSnap *dst, int eq_slot) {
     copy_glyph_name(dst->name, pe_carry_get_name(eq_slot));
 }
 
-void pe_carry_on_pre_ex(void) {
+int pe_carry_on_pre_ex(void) {
     PeCarryOwnedItem owned[PE_CARRY_SLOTS];
     int n = pe_carry_list_owned(owned, PE_CARRY_SLOTS);
     int fw = -1, fa = -1;
     int i;
 
+    s_ex_pending_active = 0;
+    s_ex_staged_count = 0;
+    if (pe_carry_projected_archive_count() > PE_CARRY_ARCHIVE_CAP) return 0;
     find_free_pair_slots(&fw, &fa);
     snapshot_free_slot(&s_ex_free_weapon, fw);
     snapshot_free_slot(&s_ex_free_armor, fa);
@@ -604,6 +607,7 @@ void pe_carry_on_pre_ex(void) {
     s_ex_pending_active = 1;
     pe_log("carryover", "pre-EX snapshot: %d item(s) staged for Wayne Archive (existing %d)",
            s_ex_staged_count, pe_carry_archive_count());
+    return 1;
 }
 
 static void restore_free_slot_meta(const PeCarryFreePairSnap *snap) {
@@ -747,7 +751,11 @@ static int hook_inv_command(void *ctx, void *user) {
     PeHookInvCommand *cmd = (PeHookInvCommand *)ctx;
     (void)user;
     if (cmd && cmd->command == PE_CARRY_INV_CMD_NEWEX) {
-        pe_carry_on_pre_ex();
+        if (!pe_carry_on_pre_ex()) {
+            pe_toast("Wayne Archive full: reclaim gear before starting EX");
+            cmd->result = 0;
+            return 1;
+        }
     }
     return 0;
 }

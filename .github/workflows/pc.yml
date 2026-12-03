@@ -215,6 +215,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" > /dev/null
       - name: Build the APK
         env:
+          PE_CI_MAVEN_MIRROR: '1'
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           PE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           PE_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
