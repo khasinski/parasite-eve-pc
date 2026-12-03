@@ -39,12 +39,27 @@ pub enum Command {
     },
     /// Edit a save slot from the command line and automatically recalculate CRC-16 + battle state
     Edit(EditArgs),
-    /// Import PS1 memory card saves (`.srm`, `.mcr`, `.mcd`, `.gme`, `.mcs`) into a PsyZ `bu00` or `bu10` directory
+    /// Import PS1 memory card saves (`.srm`, `.mcr`, `.mcd`, `.gme`, `.mcs`) into a PsyZ `bu00` or `bu10` directory.
+    /// Into the game's own card this runs the game's `--card import` (journaled, undoable);
+    /// elsewhere it writes only into free slots and never replaces a save.
     ImportPsyz {
         /// Source PS1 memory card or single save file
         source: PathBuf,
         /// Target PsyZ directory (e.g. `./bu00`)
         target_dir: PathBuf,
+        /// The game's executable (default: found next to the editor, or `PE_GAME_EXE`)
+        #[arg(long)]
+        game: Option<PathBuf>,
+    },
+    /// Run the game's card commands: `card import <file> [--dry-run] [--to 1|2]`, `card undo <op>`,
+    /// `card list`, `card history`, `card restore <version>`, `card export 1|2 <file.mcd>`
+    Card {
+        /// The game's executable (default: found next to the editor, or `PE_GAME_EXE`)
+        #[arg(long)]
+        game: Option<PathBuf>,
+        /// Passed to the game after `--card`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        args: Vec<std::ffi::OsString>,
     },
     /// Export a PsyZ directory (`bu00`/`bu10`) or save into a 128 KB PS1 memory card image (`.srm`/`.mcr`)
     ExportCard {

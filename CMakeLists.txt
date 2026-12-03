@@ -345,6 +345,16 @@ add_library(parasite-eve-original OBJECT
     src/main/psyq/libsnd/ssinit_c.c
     src/main/save/game_data.c
     src/main/memcard/save_flow.c
+    src/main/memcard/card_store.c
+    src/main/memcard/card_model.c
+    src/main/memcard/card_codec.c
+    src/main/memcard/card_profile.c
+    src/main/memcard/card_plan.c
+    src/main/memcard/card_journal.c
+    src/main/memcard/card_import.c
+    src/main/memcard/card_session.c
+    src/main/memcard/card_history.c
+    src/main/memcard/card_transfer.c
     src/main/menu/inventory.c
     src/main/item/armor_capacity.c
     src/main/render/font.c
@@ -593,6 +603,48 @@ if(BUILD_TESTING)
     target_link_libraries(test-mouse-input PRIVATE psyz)
     add_test(NAME host-mouse-input COMMAND test-mouse-input)
     set_tests_properties(host-mouse-input PROPERTIES TIMEOUT 30)
+    # Save import step 1: save-named files that can't be saves leave the slot list for quarantine/.
+    set(PE_CARD_SOURCES src/main/memcard/card_store.c src/main/memcard/card_model.c
+        src/main/memcard/card_codec.c src/main/memcard/card_profile.c src/main/memcard/card_plan.c
+        src/main/memcard/card_journal.c src/main/memcard/card_import.c src/main/memcard/card_session.c src/main/memcard/card_history.c
+        src/main/memcard/card_transfer.c)
+    add_executable(test-card-store tests/card_store_test.c ${PE_CARD_SOURCES})
+    target_include_directories(test-card-store PRIVATE include)
+    target_link_libraries(test-card-store PRIVATE psyz)
+    if(MSVC)
+        target_compile_options(test-card-store PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-card-store PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME host-card-store COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_CURRENT_BINARY_DIR}/card-store-test")
+    set_tests_properties(host-card-store PROPERTIES FIXTURES_SETUP card-store-scratch)
+    add_test(NAME host-card-store-sweep COMMAND test-card-store "${CMAKE_CURRENT_BINARY_DIR}/card-store-test")
+    set_tests_properties(host-card-store-sweep PROPERTIES FIXTURES_REQUIRED card-store-scratch TIMEOUT 30)
+    # Save import step 2: card model, codecs, game profile and planner (pure, no files or UI).
+    add_executable(test-card-import tests/card_import_test.c src/main/memcard/card_model.c
+        src/main/memcard/card_codec.c src/main/memcard/card_profile.c src/main/memcard/card_plan.c)
+    target_include_directories(test-card-import PRIVATE include)
+    if(MSVC)
+        target_compile_options(test-card-import PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-card-import PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME host-card-import COMMAND test-card-import "${CMAKE_SOURCE_DIR}/save-editor/samples")
+    set_tests_properties(host-card-import PROPERTIES TIMEOUT 30)
+    # Save import step 3: card store lock, journal, undo, crash rollback and the import runner.
+    add_executable(test-card-journal tests/card_journal_test.c ${PE_CARD_SOURCES})
+    target_include_directories(test-card-journal PRIVATE include)
+    target_link_libraries(test-card-journal PRIVATE psyz)
+    if(MSVC)
+        target_compile_options(test-card-journal PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-card-journal PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME host-card-journal-clean COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_CURRENT_BINARY_DIR}/card-journal-test")
+    set_tests_properties(host-card-journal-clean PROPERTIES FIXTURES_SETUP card-journal-scratch)
+    add_test(NAME host-card-journal COMMAND test-card-journal "${CMAKE_SOURCE_DIR}/save-editor/samples"
+        "${CMAKE_CURRENT_BINARY_DIR}/card-journal-test")
+    set_tests_properties(host-card-journal PROPERTIES FIXTURES_REQUIRED card-journal-scratch TIMEOUT 30)
     add_executable(test-menu-call-abi tests/original_menu_call_abi.c
         src/main/menu/lists.c src/main/menu/widget.c src/main/item/swap.c
         src/main/draw/text.c src/main/draw/text_render.c src/main/psyq/libds/dssys_3.c)

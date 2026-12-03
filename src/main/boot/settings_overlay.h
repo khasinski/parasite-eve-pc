@@ -25,6 +25,14 @@
 #include "../../../third_party/psyz/external/SDL/src/render/gpu/shaders/texture_rgba.frag.msl.h"
 #include "../../../third_party/psyz/external/SDL/src/render/gpu/shaders/texture_rgba.frag.dxil.h"
 
+/* Import saves, Save history and Export card (import_overlay.h): desktop and Android builds (SDL's
+ * file dialogs use the Storage Access Framework there). The PS5 gets its own front end. */
+#if !defined(PE_PS5)
+#define HOST_CARD_IMPORT_UI 1
+#else
+#define HOST_CARD_IMPORT_UI 0
+#endif
+
 /* ---- geometry, in design units that scale with the window (from rage-racer-pc) ---- */
 
 enum {
@@ -138,6 +146,7 @@ typedef struct HostOverlayState {
     int osk_row;    /* 0..3 */
     int osk_col;    /* 0..9 */
     char note[128]; /* user sentence saved alongside the screenshot */
+    int import;     /* the import saves panel (import_overlay.h) */
     char bg_summary[128];
 } HostOverlayState;
 
@@ -454,7 +463,7 @@ static int Host_SettingsPureRowCount(int page) {
 #endif
     }
 #ifndef PE_PS5
-    if (page == OVERLAY_PAGE_DISCS) return 3;
+    if (page == OVERLAY_PAGE_DISCS) return 3 + 3 * HOST_CARD_IMPORT_UI;   /* + Import saves, Save history, Export card */
 #endif
     return 2;
 }
@@ -766,8 +775,16 @@ static OverlayRect OverlayScreenshotOskKeyRect(int oskRow, int oskCol) {
                          cellW - 4.0f, (float)(SCREENSHOT_OSK_ROW_H - 4)};
 }
 
+#if HOST_CARD_IMPORT_UI
+static int ImportDesignHeight(void);
+static void OverlayPaintImport(OverlaySurface *surface, const HostOverlayState *state, const OverlayLayout *layout);
+#endif
+
 static void OverlayComputeStateLayout(const HostOverlayState *state, int windowW,
                                       int windowH, OverlayLayout *layout) {
+#if HOST_CARD_IMPORT_UI
+    if (state->import) { OverlayFitLayout(700, ImportDesignHeight(), windowW, windowH, layout); return; }
+#endif
 #ifdef PE_PS5_GPU_NATIVE
     if(state->installer){OverlayFitLayout(600,650,windowW,windowH,layout);return;}
 #endif
@@ -1346,6 +1363,12 @@ static void PaintRows(const Painter *p) {
 #else
                 PaintValueRow(p, "Setup wizard", "Run again", mid, baseline, selected, 0, label);
 #endif
+            } else if (page == OVERLAY_PAGE_DISCS && row == 3) {
+                PaintValueRow(p, "Import saves", "Choose file...", mid, baseline, selected, 0, label);
+            } else if (page == OVERLAY_PAGE_DISCS && row == 4) {
+                PaintValueRow(p, "Save history", "Open", mid, baseline, selected, 0, label);
+            } else if (page == OVERLAY_PAGE_DISCS && row == 5) {
+                PaintValueRow(p, "Export card", Host_ExportCardText(), mid, baseline, selected, 1, label);
             } else if (page == OVERLAY_PAGE_DISCS) {
                 char discLabel[32];
                 snprintf(discLabel, sizeof(discLabel), "Disc %d", row + 1);
@@ -1508,6 +1531,9 @@ static const char *OverlayRowHelp(const HostOverlayState *state) {
     }
     if (state->page == OVERLAY_PAGE_DISCS) {
         if (state->row == 2) return "Restart the game into setup: storage, discs, settings and mods.";
+        if (state->row == 3) return "Copy saves from an emulator memory card (.mcd, .mcr, .srm, .gme, .mcs). Nothing is replaced; every import can be undone.";
+        if (state->row == 5) return "Write a card as a .mcd memory card file that emulators read. Left/Right picks the card; Enter chooses where to save it.";
+        if (state->row == 4) return "Earlier copies of each save slot, kept when the game saves over them, and every import. Put an old save back or undo an import.";
         return g_CdImageVolumes[state->row]
                    ? "This disc image is validated and mounted."
                    : "Press Enter to select a Parasite Eve (USA) CUE or BIN disc image.";
@@ -2208,6 +2234,9 @@ static void Host_OverlayRefreshGPU(
 #ifdef PE_PS5_GPU_NATIVE
     if(state->installer)OverlayPaintInstaller(&s_overlaySurface,&raster);else
 #endif
+#if HOST_CARD_IMPORT_UI
+    if (state->import) OverlayPaintImport(&s_overlaySurface, state, &raster); else
+#endif
     if (state->prompt) {
         OverlayPaintPrompt(&s_overlaySurface, state, &raster);
     } else if (state->screenshot) {
@@ -2293,5 +2322,7 @@ static void Host_OverlayRenderGPU(SDL_GPUCommandBuffer *command, SDL_GPURenderPa
     SDL_PushGPUFragmentUniformData(command, 0, kColorScale, sizeof(kColorScale));
     SDL_DrawGPUPrimitives(pass, 12, 1, 0, 0);
 }
+
+#include "import_overlay.h"
 
 #endif

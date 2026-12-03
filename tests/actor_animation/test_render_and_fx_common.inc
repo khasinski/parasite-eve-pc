@@ -348,6 +348,16 @@ static int native_save_safety(void) {
     return valid ? 0 : 1;
 }
 
+static SDL_EnumerationResult SDLCALL card_test_remove_entry(void *userdata, const char *dirname, const char *name)
+{
+    char path[512]; SDL_PathInfo info;
+    snprintf(path, sizeof(path), "%s%s", dirname, name);
+    if (SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY)
+        SDL_EnumerateDirectory(path, card_test_remove_entry, userdata);
+    if (!SDL_RemovePath(path)) *(int *)userdata = 0;
+    return SDL_ENUM_CONTINUE;
+}
+
 static int original_card_file_services(const u8 *image)
 {
     if(!original_slot_compatibility())return 0;
@@ -397,6 +407,21 @@ static int original_card_file_services(const u8 *image)
     }
     if(open("bu00:missing-file",1)>=0 || read(-1,actual,1)!=-1 || write(-1,(char *)actual,1)!=-1)valid=0;
     Psyz_AdjustPathCB(NULL);
+    /* Every save the game wrote over left its old version in the slot history (card_history.h). */
+    if (image) {
+        for (unsigned port = 0; port < 2; ++port) {
+            char kept[256]; SDL_PathInfo kept_info;
+            snprintf(kept, sizeof(kept), "%s/history/slots/bu%u0-O", card_test_root, port);
+            if (!SDL_GetPathInfo(kept, &kept_info) || kept_info.type != SDL_PATHTYPE_DIRECTORY) valid = 0;
+        }
+    }
+    char history[192];
+    snprintf(history, sizeof(history), "%s/history", card_test_root);
+    if (SDL_GetPathInfo(history, &info)) {
+        int removed = 1;
+        SDL_EnumerateDirectory(history, card_test_remove_entry, &removed);
+        if (!removed || !SDL_RemovePath(history)) valid = 0;
+    }
     if(!SDL_RemovePath(card_test_root)) valid=0;
     memset(g_MemCardFileBuffer,0,sizeof(g_MemCardFileBuffer));
     if(valid)puts("Original card file ABI: both ports, exact 20-byte names, 8 KiB write/reopen/read, seek/update, directory entries and I/O errors passed");

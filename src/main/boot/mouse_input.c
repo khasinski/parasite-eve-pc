@@ -225,8 +225,13 @@ int Mouse_Moved(unsigned *seen, int *x, int *y) {
     return 1;
 }
 
+static void (*s_title_hook)(void);
+
+void Mouse_SetTitleScreenHook(void (*hook)(void)) { s_title_hook = hook; }
+
 void Mouse_NoteTitleScreen(void) {
     s_mouse.title = s_mouse.frame;
+    if (s_title_hook) s_title_hook();
 }
 
 void Mouse_NoteDialogueChoice(int left, int right, int y, int count) {
