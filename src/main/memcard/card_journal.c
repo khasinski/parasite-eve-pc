@@ -20,8 +20,13 @@ const char *CardJournal_OutcomeText(CardOpOutcome outcome) {
 /* Ids are made here, but also come from the command line: digits and '-' only, so one can never
  * name a path outside history/. */
 static int valid_id(const char *id) {
-    if (!id || !*id || strlen(id) >= CARD_OP_ID_SIZE) return 0;
-    for (const char *p = id; *p; ++p) if (!(*p >= '0' && *p <= '9') && *p != '-') return 0;
+    if (!id || strlen(id) < 15 || strlen(id) >= CARD_OP_ID_SIZE || id[8] != '-') return 0;
+    for (int i = 0; i < 15; ++i)
+        if (i != 8 && (id[i] < '0' || id[i] > '9')) return 0;
+    if (id[15]) {
+        if (id[15] != '-' || id[16] < '1' || id[16] > '9') return 0;
+        for (const char *p = id + 17; *p; ++p) if (*p < '0' || *p > '9') return 0;
+    }
     return 1;
 }
 

@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
@@ -263,7 +267,7 @@ int CardStore_WriteNew(const CardStore *store, const char *prefix, int card, con
     static unsigned s_counter;
     char dir[4224], temp[4352], target[4352];
     if (card < 0 || card >= CARD_PORTS || !Card_ClaimsSlot(name, prefix) ||
-        strlen(name) != CARD_NAME_LENGTH) return 0;
+        strlen(name) != CARD_NAME_LENGTH || strchr(name, '/') || strchr(name, '\\')) return 0;
     CardStore_CardDir(store, card, dir, sizeof(dir));
     if (!CardStore_Exists(dir) && !SDL_CreateDirectory(dir)) return 0;
     if (CardStore_LetterUsed(store, card, prefix, name[CARD_NAME_LENGTH - 1] - 'A')) return 0;
@@ -271,10 +275,23 @@ int CardStore_WriteNew(const CardStore *store, const char *prefix, int card, con
     /* Dot-named: the game's listing and the quarantine sweep both skip it. */
     snprintf(temp, sizeof(temp), "%s.pe-import-%lld-%u.tmp", dir, (long long)CardStore_Now(), ++s_counter);
     if (!SDL_SaveFile(temp, block, CARD_BLOCK_SIZE)) return 0;
-    if (CardStore_Exists(target) || !SDL_RenamePath(temp, target)) {
+    /* Publish atomically without replacing a file created after the slot scan. */
+#ifdef _WIN32
+    wchar_t *wide_temp = (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", temp, SDL_strlen(temp) + 1);
+    wchar_t *wide_target = (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", target, SDL_strlen(target) + 1);
+    int published = wide_temp && wide_target && MoveFileExW(wide_temp, wide_target, MOVEFILE_WRITE_THROUGH);
+    SDL_free(wide_temp);
+    SDL_free(wide_target);
+#else
+    int published = link(temp, target) == 0;
+#endif
+    if (!published) {
         SDL_RemovePath(temp);
         return 0;
     }
+#ifndef _WIN32
+    SDL_RemovePath(temp);
+#endif
     return 1;
 }
 

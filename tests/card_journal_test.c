@@ -224,10 +224,10 @@ static void test_order_and_sweep(void) {
     CardPlan plan;
     char ids[8][CARD_OP_ID_SIZE], path[4400], id[CARD_OP_ID_SIZE];
     open_store(&store, "order");
-    const char *made[] = {"20260101-000000-2", "20251231-235959", "20260101-000000-10", "20260101-000000", "notes"};
+    const char *made[] = {"20260101-000000-2", "20251231-235959", "20260101-000000-10", "20260101-000000", "notes", "1", "-", "123456789012345", "20260101-000000-"};
     path_of(path, sizeof(path), &store, "history", NULL);
     assert(SDL_CreateDirectory(path));
-    for (int i = 0; i < 5; ++i) {
+    for (unsigned i = 0; i < sizeof made / sizeof made[0]; ++i) {
         path_of(path, sizeof(path), &store, "history/", made[i]);
         assert(SDL_CreateDirectory(path));
     }

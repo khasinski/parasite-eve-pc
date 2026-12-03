@@ -807,6 +807,10 @@ if(BUILD_TESTING)
     set_tests_properties(original-game-hd-backgrounds PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS "game-assets;gpu;hd-assets")
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        foreach(fixture android_controller_defaults_host controller_settings_chord_host android_launcher_action_host android_save_export_snapshot_host)
+            add_test(NAME host-${fixture} COMMAND ${CMAKE_COMMAND} -E env "CC=\"${CMAKE_C_COMPILER}\"" ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/${fixture}.py)
+            set_tests_properties(host-${fixture} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
         if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT CMAKE_CROSSCOMPILING)
             add_test(NAME vsync-display-selection COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/vsync_display_selection.py
