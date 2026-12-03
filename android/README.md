@@ -39,8 +39,19 @@ hides the touch gamepad; disconnecting it restores touch. The Settings button
 opens the existing native settings menu. Touch input is cleared on pause, focus
 loss and controller changes.
 
+On a fresh configuration, press both stick buttons (L3 + R3) to open Settings
+with a physical controller. D-pad navigates, the bottom face button confirms,
+and the right face button goes back. The existing settings menu also provides
+access to Mods. The Settings bindings can be changed in Controls; saved bindings
+take precedence over these defaults. Existing configurations with unbound
+Settings shortcuts can assign them using the on-screen Settings button.
+
 Complete Android settings integration
 and device compatibility testing remain unfinished. The desktop file dialog is not an Android file picker.
+The disc settings page's **Launcher tools / Close game** row ends the current
+game session. Use the Android launcher for disc import and save backup/import;
+it does not attempt to start a desktop setup subprocess. Save your progress
+before closing the game.
 Native save-load requests across missing discs have been tested in both directions.
 Continuous campaign and physical-device testing remain unfinished.
 Do not distribute this APK as a finished Android port.

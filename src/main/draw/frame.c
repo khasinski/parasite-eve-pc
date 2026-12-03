@@ -89,6 +89,7 @@ draw_buffer:
 
         drawSlot = g_ActiveDrawSlot;
         orderingTable = (RenderNativeTag *)g_GameState.shared_buffers.ordering_tables[drawSlot];
+        PE_HOOK(PE_HOOK_FIELD_FOREGROUND, (&(PeHookFieldForeground){drawSlot, orderingTable}));
         Render_LinkFieldSubpixel(drawSlot, orderingTable);
         Render_CommitWidescreenPicture(drawSlot, g_RenderDrawEnvArray[drawSlot].clip.y);
         Render_CentreWidescreenOverlay(drawSlot, orderingTable, Draw_WidescreenOverlayEntry());

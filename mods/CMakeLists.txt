@@ -3,12 +3,12 @@
 # pe_hello is the example mod; add it to the list to build it. Language packs
 # are available in standard builds, but the original text remains the default and no pack ships.
 # pe_fonts adds F1 > Font (Original, or a picture from mods/fonts/); Original is the default.
-set(pe_default_mods pe_qol pe_rebalance pe_economy pe_rewards pe_catalog pe_shops pe_collection pe_wardrobe pe_styles pe_stacks pe_warp pe_quicksave pe_cheats pe_phone pe_randomizer
+set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_rewards pe_catalog pe_shops pe_collection pe_wardrobe pe_styles pe_stacks pe_warp pe_quicksave pe_cheats pe_phone pe_randomizer
     pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_import)   # F1 > Import: source games first, then the page
 if(NOT PE_PS5_GAME)
     list(PREPEND pe_default_mods pe_assets)
     list(REMOVE_ITEM pe_default_mods pe_import)
-    list(APPEND pe_default_mods pe_src_ff7 pe_import pe_lang pe_fonts pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > Fights; pe_rooms: RE rooms (prototype); desktop only
+    list(APPEND pe_default_mods pe_src_ff7 pe_import pe_lang pe_fonts pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
 endif()
 set(PE_MOD_LIST ${pe_default_mods} CACHE STRING "Mods built into the game (folder names)")
 
@@ -319,8 +319,9 @@ if(BUILD_TESTING AND "pe_rebalance" IN_LIST PE_MOD_LIST)
     add_executable(test-mod-combine ${PROJECT_SOURCE_DIR}/tests/pe_mod_combine_colour_test.c
         pe_rebalance/pe_combine.c pe_rebalance/pe_panacea.c)
     add_executable(test-mod-pe ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe_test.c pe_rebalance/pe_pe_balance.c)
-    foreach(target test-mod-atb test-mod-combine test-mod-pe)
-        target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_rebalance)
+    add_executable(test-mod-charms ${PROJECT_SOURCE_DIR}/tests/pe_mod_charms_test.c pe_qol/pe_charms.c)
+    foreach(target test-mod-atb test-mod-combine test-mod-pe test-mod-charms)
+        target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_rebalance pe_qol)
         target_compile_definitions(${target} PRIVATE __psyz PE_MODS=1 PE_INTERFACE_TEXT_FALLBACK=1)
         target_link_libraries(${target} PRIVATE psyz)
     endforeach()
@@ -331,6 +332,7 @@ if(BUILD_TESTING AND "pe_rebalance" IN_LIST PE_MOD_LIST)
     add_test(NAME mod-pe-saved-vanilla COMMAND test-mod-pe --saved-vanilla)
     add_test(NAME mod-pe-cost COMMAND test-mod-pe --cost)
     add_test(NAME mod-pe-actor COMMAND test-mod-pe --actor)
+    add_test(NAME mod-charms COMMAND test-mod-charms)
 endif()
 
 if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
@@ -701,6 +703,8 @@ if(BUILD_TESTING AND "pe_economy" IN_LIST PE_MOD_LIST)
     pe_feature_test(requisition ${PROJECT_SOURCE_DIR}/tests/pe_mod_requisition_test.c pe_shops/pe_requisition.c host/pe_save.c pe_shops/pe_requisition_menu.c)
     pe_feature_test(smoke ${PROJECT_SOURCE_DIR}/tests/pe_mod_smoke_test.c pe_economy/pe_smoke.c)
     pe_feature_test(workshop ${PROJECT_SOURCE_DIR}/tests/pe_mod_workshop_test.c pe_shops/pe_workshop_model.c)
+    pe_feature_test(ex-reward-scope ${PROJECT_SOURCE_DIR}/tests/pe_ex_reward_scope_test.c)
+    pe_feature_test(carryover ${PROJECT_SOURCE_DIR}/tests/pe_mod_carryover_test.c pe_shops/pe_ex_carryover.c)
 endif()
 if(BUILD_TESTING)
     pe_feature_test(registry ${PROJECT_SOURCE_DIR}/tests/pe_mod_registry_test.c host/pe_registry.c)
@@ -764,6 +768,8 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST)
     pe_feature_test(model ${PROJECT_SOURCE_DIR}/tests/pe_mod_model_test.c host/pe_model.c host/pe_model_skin.c host/pe_model_view.c)
     set_tests_properties(mod-model PROPERTIES ENVIRONMENT "PE_MODEL_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     pe_feature_test(present ${PROJECT_SOURCE_DIR}/tests/pe_mod_present_test.c host/pe_present.c)
+    pe_feature_test(pe1-skins ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_skins_test.c pe_wardrobe/pe_pe1_skin_builder.c)
+    target_include_directories(test-mod-pe1-skins PRIVATE host/import)
     pe_feature_test(stage ${PROJECT_SOURCE_DIR}/tests/pe_mod_stage_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
     pe_feature_test(preview-graphics ${PROJECT_SOURCE_DIR}/tests/pe_mod_preview_graphics_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
 endif()

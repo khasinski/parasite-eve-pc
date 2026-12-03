@@ -393,3 +393,37 @@ fn test_bag_size_follows_item_capacity_stat_without_disc() {
         46
     );
 }
+
+/// Writing a card into a PsyZ folder never replaces a save: a slot used under any name stops the
+/// whole export before anything is written.
+#[test]
+fn export_to_psyz_dir_refuses_a_used_slot_and_writes_nothing() {
+    let sample =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples/Parasite_Eve_PS1_Sample_Card.srm");
+    let dir = std::env::temp_dir().join(format!("pe-editor-export-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("BASLUS-006620000001C"), vec![7u8; 8192]).unwrap();
+    let mut card = MemoryCardContainer::open(&sample).unwrap();
+    let err = card.export_to_psyz_dir(&dir).unwrap_err().to_string();
+    assert!(
+        err.contains("Slot C (BASLUS-006620000001C)") && err.contains("Nothing was written"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(
+        std::fs::read(dir.join("BASLUS-006620000001C")).unwrap(),
+        vec![7u8; 8192]
+    );
+
+    std::fs::remove_file(dir.join("BASLUS-006620000001C")).unwrap();
+    let written = card.export_to_psyz_dir(&dir).unwrap();
+    assert_eq!(written.len(), card.active_slot_indices().len());
+    // Again into the same folder: every slot is used now.
+    let err = card.export_to_psyz_dir(&dir).unwrap_err().to_string();
+    assert!(
+        err.contains("Slot A (") && err.contains("Slot G ("),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

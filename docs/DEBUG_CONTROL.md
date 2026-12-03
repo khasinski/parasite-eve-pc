@@ -80,7 +80,9 @@ A game whose window pauses when unfocused answers once it runs again.
 | `rng-set STATE FRAME INDEX HEX1042` | restore exactly the state returned by `rng-get`; rejects malformed snapshots before mutation |
 | `give ITEM` | add a hex base item ID (1..FF) through the native inventory path, including mod hooks; free field only |
 | `equip BAG_SLOT` | equip existing weapon/armor in decimal bag slot and rebuild native stat/equipment caches; free field only |
-| `set-stat level\|hp\|pe-raw\|bp VALUE` | decimal values; level 1..99 updates EXP and derived stats, HP/PE cannot exceed current maxima, BP 0..99999; free field only |
+| `set-stat level\|hp\|hp-rank\|pe-raw\|bp VALUE` | decimal values; level 1..99 updates EXP and derived stats, hp-rank 1..99 sets the native HP allocation rank and heals to its new maximum, HP/PE cannot exceed current maxima, BP 0..99999; free field only |
+| `set-chrysler-floor FLOOR` | prepare the native Chrysler selector for floor 2..70 from a loaded EX game in free field. Use before a test warp. This initializes the native shuffled floor table when needed |
+| `chrysler-floor` | report the floor index exposed to room scripts, which defaults to 1 when the selector is inactive |
 | `mod-state MOD_ID` | JSON of running state and registered F1 stored values/info rows; inactive callbacks are not run. A mod with live-state providers also gets `"live"`: `{"<provider>":{...}}` while running, `null` when not (see below) |
 | `ui-state` | one JSON object: `menu` (native menu layer open, active mode, selected item, action submenu, memory-card dialog, save slot), `dialogue` (each open box: state `typing`/`waiting`, page, style, rect, text, choice count and cursor) and `recent_pages` (the last 8 pages a box opened, with frame, map and the text as drawn) |
 | `events` | `ok events <seq>`: the sequence number of the last event written to `events.jsonl` (see below); read lines after it |
@@ -205,10 +207,10 @@ group ID. Room scripts choose and create enemies and initialize encounter state.
 chosen-group command needs a validated encounter loader/catalog; directly passing N to that
 function would produce invalid tests. Bosses still require scenario saves.
 
-A chosen random battle can be started through F1 > Fights (`mods/pe_enemy_import`): it takes Aya
+A chosen random battle can be started through F1 > PE Enhancements > Debug > Fights (`mods/pe_enemy_import`): it takes Aya
 to the room, stands her in the spot's floor zone and makes that spot's own encounter roll succeed,
-so the room's script starts its battle. Tests drive it with `ini-set Fights/Area N`,
-`ini-set Fights/Fight N` and `mod-action Fights/Start fight` (`tests/enemy_import_fights.py`).
+so the room's script starts its battle. Tests drive it with `ini-set PE Enhancements/Debug/Fights/Area N`,
+`ini-set PE Enhancements/Debug/Fights/Fight N` and `mod-action PE Enhancements/Debug/Fights/Start fight` (`tests/enemy_import_fights.py`).
 
 Dedicated critical-roll events (including misses), challenge-specific trigger/settlement
 events, runtime hot-start/hot-stop of mods, arbitrary memory peek/poke, Junk setup,

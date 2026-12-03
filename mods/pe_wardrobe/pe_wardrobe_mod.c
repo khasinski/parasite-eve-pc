@@ -15,6 +15,7 @@
 #include "pe_model.h"
 #include "pe_pages.h"
 #include "pe_wardrobe.h"
+#include "pe_pe1_skin_builder.h"
 #include "pe_skin_build.h"
 
 #define MOD_ID "pe_wardrobe"
@@ -63,6 +64,7 @@ static int wardrobe_init(void) {
     pe_wardrobe_register(MOD_ID);
     pe_wardrobe_menu_register(MOD_ID);
     pe_skin_register(MOD_ID);
+    pe_pe1_skin_builder_register(MOD_ID);            /* first-load + on-demand PE1 NPC skins */
     pe_pack_pe1_costumes_register();
     pe_packs_scan();
     pe_packs_register();

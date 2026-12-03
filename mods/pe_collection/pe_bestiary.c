@@ -222,8 +222,10 @@ static void pe_kill(int h, int slot) {
     pe_show_kill(slot, k, goal);
 }
 
-/* ---- model forms (for the viewer) ---- */
+/* ---- model forms & optional codex notes (for the viewer) ---- */
 static PeModelSource s_model[PE_MAX_CREATURES][PE_BESTIARY_MAX_FORMS];
+static PeBestiaryNotes s_notes[PE_MAX_CREATURES];
+static uint8_t s_has_notes[PE_MAX_CREATURES];
 
 static int pe_set_model(int h, int form, const PeModelSource *src) {
     if (!pe_valid(h) || form < 0 || form >= PE_BESTIARY_MAX_FORMS || !src || src->kind == PE_MODEL_NONE ||
@@ -240,9 +242,21 @@ static int pe_model(int h, int form, PeModelSource *out) {
     return 1;
 }
 
+static int pe_set_notes(int h, const PeBestiaryNotes *notes) {
+    if (!pe_valid(h) || !notes) return 0;
+    pe_checkpoint_changed();
+    s_notes[h] = *notes;
+    s_has_notes[h] = 1;
+    return 1;
+}
+
+static const PeBestiaryNotes *pe_notes(int h) {
+    return (pe_valid(h) && s_has_notes[h]) ? &s_notes[h] : NULL;
+}
+
 const PeBestiaryApi g_pe_bestiary_api = {
     pe_add, pe_find, pe_info, pe_replace, pe_map, pe_add_resolver, pe_state, pe_kills, pe_unlock,
-    pe_set_model, pe_model,
+    pe_set_model, pe_model, pe_set_notes, pe_notes,
 };
 
 /* ---- kills and Scan ---- */
@@ -398,7 +412,13 @@ static const char *pe_elems(uint8_t bits, char *buf, unsigned size) {
 static void pe_info_row(char *out, unsigned size) {
     const int h = pe_current();
     const PeCreatureInfo *c = pe_info(h);
+    const PeBestiaryNotes *n = pe_notes(h);
     if (!c) { snprintf(out, size, "-"); return; }
+    if (n) {
+        if (pe_state(h) & PE_BESTIARY_MET) snprintf(out, size, "%s", n->header ? n->header : c->name);
+        else snprintf(out, size, "Not observed yet  (%s)", c->section ? c->section : "");
+        return;
+    }
     if (pe_state(h) & PE_BESTIARY_MET)
         snprintf(out, size, "HP %u  Def %u  %s  kills %u", c->hp, c->defense, c->section ? c->section : "", pe_kills(h));
     else snprintf(out, size, "Not met yet  (%s)", c->section ? c->section : "");
@@ -407,8 +427,13 @@ static void pe_info_row(char *out, unsigned size) {
 static void pe_elements_row(char *out, unsigned size) {
     const int h = pe_current();
     const PeCreatureInfo *c = pe_info(h);
+    const PeBestiaryNotes *n = pe_notes(h);
     char weak[48], strong[48];
     if (!c) { snprintf(out, size, "-"); return; }
+    if (n) {
+        snprintf(out, size, "%s", (pe_state(h) & PE_BESTIARY_MET) && n->tell ? n->tell : "-");
+        return;
+    }
     if (pe_state(h) & PE_BESTIARY_WEAK)
         snprintf(out, size, "Weak: %s  Strong: %s", pe_elems(c->weak, weak, sizeof weak), pe_elems(c->strong, strong, sizeof strong));
     else snprintf(out, size, "Scan, %s or %u Junk", c->boss ? pe_l10n_ui("defeat") : pe_l10n_ui("5 kills"), c->price_weak);
@@ -417,7 +442,9 @@ static void pe_elements_row(char *out, unsigned size) {
 static void pe_drop_row(char *out, unsigned size) {
     const int h = pe_current();
     const PeCreatureInfo *c = pe_info(h);
+    const PeBestiaryNotes *n = pe_notes(h);
     if (!c) snprintf(out, size, "-");
+    else if (n) snprintf(out, size, "%s", (pe_state(h) & PE_BESTIARY_MET) && n->behavior ? n->behavior : "-");
     else if (pe_state(h) & PE_BESTIARY_LOOT) snprintf(out, size, "%s", c->drop ? c->drop : pe_l10n_ui("nothing"));
     else snprintf(out, size, "%s%u Junk", c->boss ? "" : "15 kills or ", c->price_loot);
 }
@@ -425,6 +452,11 @@ static void pe_drop_row(char *out, unsigned size) {
 static void pe_steal_row(char *out, unsigned size) {
     const int h = pe_current();
     const PeCreatureInfo *c = pe_info(h);
+    const PeBestiaryNotes *n = pe_notes(h);
+    if (n) {
+        snprintf(out, size, "%s", (pe_state(h) & PE_BESTIARY_MET) && n->counterplay ? n->counterplay : "-");
+        return;
+    }
     snprintf(out, size, "%s", c && (pe_state(h) & PE_BESTIARY_LOOT) ? (c->steal ? c->steal : pe_l10n_ui("nothing")) : "-");
 }
 
@@ -433,7 +465,7 @@ unsigned pe_bestiary_next_price(int h, unsigned *bit) {
     const unsigned s = pe_state(h);
     const PeCreatureInfo *c = pe_info(h);
     *bit = 0;
-    if (!c) return 0;
+    if (!c || pe_notes(h)) return 0;
     if (!(s & PE_BESTIARY_WEAK)) { *bit = PE_BESTIARY_WEAK; return c->price_weak; }
     if (!(s & PE_BESTIARY_LOOT)) { *bit = PE_BESTIARY_LOOT; return c->price_loot; }
     return 0;

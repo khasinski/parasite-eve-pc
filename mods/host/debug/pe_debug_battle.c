@@ -39,10 +39,17 @@ void pe_debug_battle_write(FILE *f) {
             if (g_BattleEnemySlots[slot].active && (void *)a->state == &g_BattleEnemySlots[slot].combatant)
                 e = &g_BattleEnemySlots[slot].combatant;
         if (!e || a == g_PlayerEntity) continue;
+        const BattleEntity *model = (const BattleEntity *)a;
         fprintf(f, "%s{\"actor\":%d,\"type\":%u,\"sub\":%u,\"id\":%u,\"hp\":%d,\"max_hp\":%d,"
-                "\"status\":%u,\"status2\":%u,\"position\":[%d,%d,%d],\"steal_item\":%u}",
+                "\"status\":%u,\"status2\":%u,\"position\":[%d,%d,%d],\"steal_item\":%u,"
+                "\"action\":%u,\"animation_frame\":%u,\"charge\":%u,\"charge_limit\":%u,"
+                "\"motion\":[%d,%d,%d],\"base_position\":[%d,%d,%d],\"on_floor\":%s,\"screen\":[%d,%d]}",
                 comma++ ? "," : "", i, a->type_id, a->sub_id, (unsigned)(u16)e->field04.fieldId04,
-                e->hp, e->maxHp, e->stateFlags, e->statusFlags2, a->pos_x, a->pos_y, a->pos_z, e->stealItemId);
+                e->hp, e->maxHp, e->stateFlags, e->statusFlags2, a->pos_x, a->pos_y, a->pos_z, e->stealItemId,
+                a->mode, a->anim.parts.integer, e->atbCharge, e->atbChargeLimit,
+                a->motion_x, a->motion_y, a->motion_z, a->base_x, a->base_y, a->base_z,
+                a->collision_face ? "true" : "false",
+                (int)model->renderObject.projected_target_x, (int)model->renderObject.projected_target_y);
     }
     fputs("]}", f);
 }

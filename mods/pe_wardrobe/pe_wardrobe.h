@@ -87,7 +87,21 @@ int pe_pack_read(const char *ref, const char *name, unsigned char **data, unsign
 int pe_pack_has(const char *ref, const char *name);
 
 /* ---- skins (pe_skin_loader.c): costumes with a `bundle` folder ---- */
-int pe_skin_available(const char *folder);       /* its files are there */
+/* Modular on-demand skin builder hook: any costume source (PE1 disc NPCs, etc.) can register
+ * a builder so costumes appear immediately with live previews and build on first buy/wear. */
+typedef struct PeSkinAutoBuilder {
+    int (*can_build)(const char *folder);
+    int (*build)(const char *folder, char *why, size_t size);
+    int (*preview)(const char *folder, PeModelSource *out);
+} PeSkinAutoBuilder;
+
+int pe_skin_register_builder(const PeSkinAutoBuilder *builder);
+int pe_skin_available(const char *folder);       /* on disk OR buildable on demand */
+int pe_skin_on_disk(const char *folder);         /* 1 only if model.bin is already on disk */
+int pe_skin_ensure(const char *folder, char *why, size_t size); /* build on demand if missing */
+int pe_skin_preview_source(const char *folder, PeModelSource *out); /* skin or live disc preview */
+int pe_skin_rebuild_ready(const char *folder);
+void pe_skin_invalidate_cache(const char *folder); /* NULL = all; clears cached state for rebuild */
 int pe_skin_instant(void);                       /* skins swap in place (F1), else the room reloads */
 int pe_skin_appearance_ready(const PeCostume *c);
 void pe_skin_register(const char *mod_id);

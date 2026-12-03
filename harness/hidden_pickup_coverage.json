@@ -1,0 +1,999 @@
+{
+  "H01": {
+    "status": "implemented",
+    "replay": {
+      "room": 16,
+      "day": 1,
+      "story": 84,
+      "x": -192,
+      "z": 594,
+      "move": "left",
+      "item": null,
+      "pre_vars": [
+        [
+          11,
+          16,
+          "set"
+        ],
+        [
+          24,
+          16384,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 24,
+    "collection_mask": 16384,
+    "require_word": 11,
+    "require_mask": 16,
+    "anchor": [
+      -192,
+      -80,
+      594
+    ],
+    "radius": 320
+  },
+  "H02a": {
+    "status": "implemented",
+    "replay": {
+      "room": 17,
+      "day": 1,
+      "story": 84,
+      "x": -218,
+      "z": 407,
+      "move": "up",
+      "item": null,
+      "pre_vars": [
+        [
+          24,
+          8192,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 24,
+    "collection_mask": 8192,
+    "anchor": [
+      -218,
+      -80,
+      407
+    ],
+    "radius": 300
+  },
+  "H02b": {
+    "status": "pending",
+    "blocker": "M018 vanity drawer (Rehearse Key, var[24] & 0x80000) requires backstage entry state (node[18]==1) not set by direct warp from base save."
+  },
+  "H02c": {
+    "status": "implemented",
+    "replay": {
+      "room": 18,
+      "day": 1,
+      "story": 84,
+      "x": -690,
+      "z": -365,
+      "move": "left",
+      "item": null,
+      "pre_vars": [
+        [
+          24,
+          2147483648,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 24,
+    "collection_mask": 2147483648,
+    "anchor": [
+      -690,
+      -80,
+      -365
+    ],
+    "radius": 300
+  },
+  "H02d": {
+    "status": "implemented",
+    "replay": {
+      "room": 21,
+      "day": 1,
+      "story": 84,
+      "x": -90,
+      "z": 392,
+      "move": "up",
+      "item": null,
+      "pre_vars": [
+        [
+          24,
+          4096,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 24,
+    "collection_mask": 4096,
+    "anchor": [
+      -90,
+      -80,
+      392
+    ],
+    "radius": 300
+  },
+  "H02e": {
+    "status": "implemented",
+    "replay": {
+      "room": 22,
+      "day": 1,
+      "story": 84,
+      "x": -1076,
+      "z": 267,
+      "move": "left",
+      "item": null,
+      "pre_vars": [
+        [
+          24,
+          32768,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 24,
+    "collection_mask": 32768,
+    "anchor": [
+      -1076,
+      -80,
+      267
+    ],
+    "radius": 300
+  },
+  "H03": {
+    "status": "excluded",
+    "reason": "Chest outline is visible at the foot of the left stairway on approach without foreground occlusion."
+  },
+  "H04": {
+    "status": "excluded",
+    "reason": "Visible floor chest in rear-left corner of M030; no foreground occlusion."
+  },
+  "H05": {
+    "status": "excluded",
+    "reason": "Visible floor chest in rear-right corner of M030; no foreground occlusion."
+  },
+  "H06": {
+    "status": "implemented",
+    "replay": {
+      "room": 31,
+      "day": 1,
+      "story": 112,
+      "x": -1216,
+      "z": 306,
+      "move": "left",
+      "item": null,
+      "pre_vars": [
+        [
+          84,
+          8388608,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 84,
+    "collection_mask": 8388608,
+    "anchor": [
+      -1426,
+      808,
+      306
+    ],
+    "radius": 360
+  },
+  "H07": {
+    "status": "excluded",
+    "reason": "Route lead: M334 side-room chests are plainly visible once reached; the concealed passage itself is covered by Secret Entrance Shine in M029."
+  },
+  "H08a": {
+    "status": "implemented",
+    "replay": {
+      "room": 45,
+      "day": 2,
+      "story": 176,
+      "x": -281,
+      "z": 425,
+      "move": "up",
+      "item": null,
+      "pre_vars": [
+        [
+          44,
+          256,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 44,
+    "collection_mask": 256,
+    "anchor": [
+      -232,
+      -80,
+      474
+    ],
+    "radius": 300
+  },
+  "H08b": {
+    "status": "implemented",
+    "replay": {
+      "room": 45,
+      "day": 2,
+      "story": 176,
+      "x": 117,
+      "z": 464,
+      "move": "up",
+      "item": null,
+      "pre_vars": [
+        [
+          44,
+          512,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 44,
+    "collection_mask": 512,
+    "anchor": [
+      117,
+      -80,
+      464
+    ],
+    "radius": 300
+  },
+  "H08c": {
+    "status": "implemented",
+    "replay": {
+      "room": 102,
+      "day": 3,
+      "story": 352,
+      "x": 117,
+      "z": 464,
+      "move": "up",
+      "item": null,
+      "pre_vars": [
+        [
+          44,
+          2097152,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 44,
+    "collection_mask": 2097152,
+    "anchor": [
+      117,
+      -80,
+      464
+    ],
+    "radius": 300
+  },
+  "H08d": {
+    "status": "implemented",
+    "replay": {
+      "room": 102,
+      "day": 3,
+      "story": 352,
+      "x": -281,
+      "z": 425,
+      "move": "up",
+      "item": null,
+      "pre_vars": [
+        [
+          44,
+          256,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 44,
+    "collection_mask": 256,
+    "anchor": [
+      -232,
+      -80,
+      474
+    ],
+    "radius": 300
+  },
+  "H09": {
+    "status": "implemented",
+    "replay": {
+      "room": 59,
+      "day": 2,
+      "story": 192,
+      "x": 537,
+      "z": -4900,
+      "move": "down",
+      "item": null,
+      "pre_vars": [
+        [
+          84,
+          4096,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 84,
+    "collection_mask": 4096,
+    "anchor": [
+      537,
+      -60,
+      -5022
+    ],
+    "radius": 360
+  },
+  "H10a": {
+    "status": "implemented",
+    "replay": {
+      "room": 60,
+      "day": 2,
+      "story": 192,
+      "x": -1148,
+      "z": -9500,
+      "move": "down",
+      "item": null,
+      "pre_vars": [
+        [
+          85,
+          128,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 85,
+    "collection_mask": 128,
+    "anchor": [
+      -1148,
+      -60,
+      -9588
+    ],
+    "radius": 380
+  },
+  "H10b": {
+    "status": "implemented",
+    "replay": {
+      "room": 60,
+      "day": 2,
+      "story": 192,
+      "x": 1381,
+      "z": -9500,
+      "move": "down",
+      "item": null,
+      "pre_vars": [
+        [
+          85,
+          256,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 85,
+    "collection_mask": 256,
+    "anchor": [
+      1381,
+      -60,
+      -9588
+    ],
+    "radius": 380
+  },
+  "H11a": {
+    "status": "pending",
+    "blocker": "M064 Zoo office drawer (Zoo Key, var[54] & 0x2) requires Day 2 Zoo arrival state and drawer-open animation sequence."
+  },
+  "H11b": {
+    "status": "pending",
+    "blocker": "M064 Zoo office cabinet (Sp Vest 1, var[54] & 0x4) requires Day 2 Zoo arrival state and cabinet-open animation sequence."
+  },
+  "H12": {
+    "status": "pending",
+    "blocker": "M064 Zoo office post-stretcher cabinet (M203, var[54] & 0x10, requires var[54] & 0x8) requires Day 2 Zoo arrival state and stretcher move sequence."
+  },
+  "H13": {
+    "status": "excluded",
+    "reason": "Route lead: broken glass opening leads to plainly visible chests in M062."
+  },
+  "H14": {
+    "status": "excluded",
+    "reason": "Plainly visible chest beside bench/streetlamp in M061/M066 with assists off."
+  },
+  "H15a": {
+    "status": "implemented",
+    "replay": {
+      "room": 74,
+      "day": 2,
+      "story": 208,
+      "x": -5467,
+      "z": -3330,
+      "move": "down",
+      "item": null,
+      "pre_vars": [
+        [
+          85,
+          1024,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 85,
+    "collection_mask": 1024,
+    "anchor": [
+      -5537,
+      -4050,
+      -3330
+    ],
+    "radius": 400
+  },
+  "H15b": {
+    "status": "implemented",
+    "replay": {
+      "room": 74,
+      "day": 2,
+      "story": 208,
+      "x": -6084,
+      "z": -5404,
+      "move": "down",
+      "item": null,
+      "pre_vars": [
+        [
+          85,
+          2048,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 85,
+    "collection_mask": 2048,
+    "anchor": [
+      -6154,
+      -4050,
+      -5404
+    ],
+    "radius": 400
+  },
+  "H16": {
+    "status": "excluded",
+    "reason": "Route lead: roof-occluded opening leads to plainly visible exterior chests."
+  },
+  "H17": {
+    "status": "implemented",
+    "replay": {
+      "room": 93,
+      "day": 3,
+      "story": 350,
+      "x": -1336,
+      "z": 182,
+      "move": "up",
+      "item": 21,
+      "pre_vars": [
+        [
+          25,
+          65536,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 25,
+    "collection_mask": 65536,
+    "anchor": [
+      -1287,
+      -60,
+      231
+    ],
+    "radius": 320
+  },
+  "H18": {
+    "status": "implemented",
+    "replay": {
+      "room": 95,
+      "day": 3,
+      "story": 320,
+      "x": 1183,
+      "z": -575,
+      "move": "right",
+      "item": 37
+    },
+    "collection_word": 85,
+    "collection_mask": 32768,
+    "anchor": [
+      1262,
+      -30,
+      -575
+    ],
+    "radius": 340
+  },
+  "H19": {
+    "status": "implemented",
+    "replay": {
+      "room": 95,
+      "day": 3,
+      "story": 320,
+      "x": -407,
+      "z": -793,
+      "move": "down",
+      "item": 22
+    },
+    "collection_word": 85,
+    "collection_mask": 16384,
+    "anchor": [
+      -407,
+      -120,
+      -793
+    ],
+    "radius": 340
+  },
+  "H20": {
+    "status": "excluded",
+    "reason": "Plainly visible chest on floor northeast of Daniel in M095 with assists off (negative control)."
+  },
+  "H21": {
+    "status": "implemented",
+    "replay": {
+      "room": 95,
+      "day": 3,
+      "story": 320,
+      "x": -343,
+      "z": 830,
+      "move": "up",
+      "item": null
+    },
+    "collection_word": 25,
+    "collection_mask": 1048576,
+    "anchor": [
+      -343,
+      -80,
+      830
+    ],
+    "radius": 320
+  },
+  "H22": {
+    "status": "implemented",
+    "replay": {
+      "room": 95,
+      "day": 3,
+      "story": 320,
+      "x": -768,
+      "z": 850,
+      "move": "up",
+      "item": null
+    },
+    "collection_word": 25,
+    "collection_mask": 524288,
+    "anchor": [
+      -768,
+      -80,
+      850
+    ],
+    "radius": 320
+  },
+  "H23": {
+    "status": "excluded",
+    "reason": "Plainly visible wooden crate/chest on floor northwest of Maeda in M095 with assists off (negative control)."
+  },
+  "H24": {
+    "status": "implemented",
+    "replay": {
+      "room": 95,
+      "day": 3,
+      "story": 320,
+      "x": -1350,
+      "z": 122,
+      "move": "left",
+      "item": null
+    },
+    "collection_word": 25,
+    "collection_mask": 131072,
+    "anchor": [
+      -1350,
+      -80,
+      122
+    ],
+    "radius": 320
+  },
+  "H25": {
+    "status": "implemented",
+    "replay": {
+      "room": 95,
+      "day": 3,
+      "story": 320,
+      "x": -1312,
+      "z": -676,
+      "move": "left",
+      "item": null
+    },
+    "collection_word": 25,
+    "collection_mask": 262144,
+    "anchor": [
+      -1312,
+      -80,
+      -676
+    ],
+    "radius": 320
+  },
+  "H26": {
+    "status": "implemented",
+    "replay": {
+      "room": 97,
+      "day": 3,
+      "story": 320,
+      "x": -678,
+      "z": -2804,
+      "move": "up",
+      "item": null
+    },
+    "collection_word": 25,
+    "collection_mask": 8388608,
+    "anchor": [
+      -678,
+      -80,
+      -2804
+    ],
+    "radius": 320
+  },
+  "H27": {
+    "status": "implemented",
+    "replay": {
+      "room": 97,
+      "day": 3,
+      "story": 320,
+      "x": -1918,
+      "z": -139,
+      "move": "left",
+      "item": 8
+    },
+    "collection_word": 25,
+    "collection_mask": 2097152,
+    "anchor": [
+      -1918,
+      -80,
+      -139
+    ],
+    "radius": 320
+  },
+  "H28": {
+    "status": "implemented",
+    "replay": {
+      "room": 97,
+      "day": 3,
+      "story": 320,
+      "x": 800,
+      "z": 100,
+      "move": "right",
+      "item": 49
+    },
+    "collection_word": 25,
+    "collection_mask": 16777216,
+    "anchor": [
+      790,
+      -67,
+      100
+    ],
+    "radius": 290
+  },
+  "H29": {
+    "status": "implemented",
+    "replay": {
+      "room": 97,
+      "day": 3,
+      "story": 320,
+      "x": -334,
+      "z": 1286,
+      "move": "up",
+      "item": 16
+    },
+    "collection_word": 25,
+    "collection_mask": 4194304,
+    "anchor": [
+      -334,
+      -80,
+      1286
+    ],
+    "radius": 320
+  },
+  "H30": {
+    "status": "excluded",
+    "reason": "Route lead: visible white doorway into northwest back room with ordinary chests."
+  },
+  "H31": {
+    "status": "implemented",
+    "replay": {
+      "room": 102,
+      "day": 3,
+      "story": 352,
+      "x": -586,
+      "z": -332,
+      "move": "left",
+      "item": 21,
+      "pre_vars": [
+        [
+          44,
+          16777216,
+          "set"
+        ],
+        [
+          44,
+          128,
+          "clear"
+        ]
+      ],
+      "pre_give": [
+        215
+      ]
+    },
+    "collection_word": 44,
+    "collection_mask": 128,
+    "require_word": 44,
+    "require_mask": 16777216,
+    "anchor": [
+      -646,
+      -80,
+      -332
+    ],
+    "radius": 300
+  },
+  "H32": {
+    "status": "excluded",
+    "reason": "Plainly visible chest next to podium in NYPD press room M104 with assists off."
+  },
+  "H33": {
+    "status": "excluded",
+    "reason": "Route lead: NYPD 3F Storage Room B (M118) chests are plainly visible metal crates with yellow stripes."
+  },
+  "H34": {
+    "status": "excluded",
+    "reason": "Visible refill container negative control in NYPD weapons storage (M048/M052/M108)."
+  },
+  "H35": {
+    "status": "implemented",
+    "replay": {
+      "room": 146,
+      "day": 4,
+      "story": 480,
+      "x": 1617,
+      "z": -7,
+      "move": "up",
+      "item": 21,
+      "pre_vars": [
+        [
+          65,
+          8388608,
+          "set"
+        ],
+        [
+          67,
+          512,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 67,
+    "collection_mask": 512,
+    "require_word": 65,
+    "require_mask": 8388608,
+    "anchor": [
+      1650,
+      -80,
+      -50
+    ],
+    "radius": 340
+  },
+  "H36": {
+    "status": "implemented",
+    "replay": {
+      "room": 146,
+      "day": 4,
+      "story": 480,
+      "x": -618,
+      "z": 1156,
+      "move": "up",
+      "item": null,
+      "pre_vars": [
+        [
+          86,
+          8388608,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 86,
+    "collection_mask": 8388608,
+    "anchor": [
+      -618,
+      -80,
+      1156
+    ],
+    "radius": 360
+  },
+  "H37": {
+    "status": "excluded",
+    "reason": "Story-gated basement sequence in M154 with native room cues; desk drawer depends on multi-step basement event state."
+  },
+  "H38": {
+    "status": "excluded",
+    "reason": "Existing native glints are the visual cue (M114 Storage Key and M139/M141/M145 Fuses 1-3)."
+  },
+  "H39a": {
+    "status": "implemented",
+    "replay": {
+      "room": 164,
+      "day": 5,
+      "story": 544,
+      "x": 1685,
+      "z": -2350,
+      "move": "down",
+      "item": 22,
+      "pre_vars": [
+        [
+          67,
+          4096,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 67,
+    "collection_mask": 4096,
+    "anchor": [
+      1685,
+      -80,
+      -2350
+    ],
+    "radius": 340
+  },
+  "H39b": {
+    "status": "excluded",
+    "reason": "Plainly visible treasure chest in the center of Chinatown hidden room M164 with assists off."
+  },
+  "H40": {
+    "status": "pending",
+    "blocker": "M170 Chinatown sewer rubble chest (var[88] & 0x10000, pos 637,364) needs exact chest-facing approach fixture."
+  },
+  "H41": {
+    "status": "pending",
+    "blocker": "M167 Chinatown sewer junction M870 chest (var[88] & 0x1000) opens weapon-equip prompt that leaves save-block outside free field."
+  },
+  "H42": {
+    "status": "excluded",
+    "reason": "Existing native glints in Chinatown sewers (M168/M169/M172) are the visual cue."
+  },
+  "H43": {
+    "status": "excluded",
+    "reason": "Plainly visible fallen officer body on Brooklyn Bridge walkway (M190); not concealed scenery."
+  },
+  "H44": {
+    "status": "pending",
+    "blocker": "M260 Pier Warehouse exterior gate chest (Tool, var[85] & 0x200000, pos -888,1188) needs exact gate-side facing approach after var[47] & 1."
+  },
+  "H45": {
+    "status": "implemented",
+    "replay": {
+      "room": 263,
+      "day": 5,
+      "story": 544,
+      "x": 1227,
+      "z": 1243,
+      "move": "right",
+      "item": null,
+      "pre_vars": [
+        [
+          88,
+          262144,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 88,
+    "collection_mask": 262144,
+    "anchor": [
+      1287,
+      -80,
+      1243
+    ],
+    "radius": 380
+  },
+  "H46": {
+    "status": "excluded",
+    "reason": "Museum exterior/fossil corner chests are visible on approach or cutscene-gated on entry."
+  },
+  "H47a": {
+    "status": "implemented",
+    "replay": {
+      "room": 193,
+      "day": 5,
+      "story": 608,
+      "x": -1178,
+      "z": -2430,
+      "move": "left",
+      "item": null,
+      "pre_vars": [
+        [
+          89,
+          32,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 89,
+    "collection_mask": 32,
+    "anchor": [
+      -1238,
+      -80,
+      -2430
+    ],
+    "radius": 380
+  },
+  "H47b": {
+    "status": "implemented",
+    "replay": {
+      "room": 193,
+      "day": 5,
+      "story": 608,
+      "x": 1135,
+      "z": -2430,
+      "move": "right",
+      "item": null,
+      "pre_vars": [
+        [
+          89,
+          64,
+          "clear"
+        ]
+      ]
+    },
+    "collection_word": 89,
+    "collection_mask": 64,
+    "anchor": [
+      1195,
+      -80,
+      -2430
+    ],
+    "radius": 380
+  },
+  "H48": {
+    "status": "excluded",
+    "reason": "Plainly visible chest next to display shelves in Museum exhibit (M203) with assists off."
+  },
+  "H49": {
+    "status": "excluded",
+    "reason": "Route lead / cutscene-gated Museum exterior courtyard tent area."
+  },
+  "H50": {
+    "status": "excluded",
+    "reason": "Cutscene-gated Museum security office (M237) with visible corner chest."
+  },
+  "H51": {
+    "status": "excluded",
+    "reason": "Route lead / alarm puzzle leading to visible 4F storage chests (M250/M247)."
+  },
+  "H52": {
+    "status": "excluded",
+    "reason": "Route lead / movable puzzle box action leading to visible chests (M202/M203)."
+  },
+  "H53": {
+    "status": "excluded",
+    "reason": "Route lead: broken display glass leading to visible side-room chests (M246/M379)."
+  },
+  "H54": {
+    "status": "pending",
+    "blocker": "M283 Day 6 Cruiser engine room cabinet-occluded chest (Offense +2/+3, var[85] & 0x1000000, pos 618,-4759) needs Day 6 Cruiser fixture with exact chest-facing approach."
+  },
+  "H55": {
+    "status": "excluded",
+    "reason": "Chrysler Building storeroom chests are visible containers and ambiguous groups include Treasurebox encounters; keep all Chrysler chests dark."
+  },
+  "H56a": {
+    "status": "pending",
+    "blocker": "M120 NYPD Morgue wall locker (Full Cure, var[44] & 0x10000000) requires Day 3 morgue inspection prerequisite state."
+  },
+  "H56b": {
+    "status": "pending",
+    "blocker": "M120 NYPD Morgue wall locker (Medicine 3, var[44] & 0x08000000) requires Day 3 morgue inspection prerequisite state."
+  },
+  "H57a": {
+    "status": "pending",
+    "blocker": "M152 Hospital Sperm Bank lab hotspot (Medicine 3, var[67] & 0x800) requires Day 4 hospital lab room-entry state."
+  },
+  "H57b": {
+    "status": "pending",
+    "blocker": "M152 Hospital Sperm Bank lab hotspot (Tool, var[67] & 0x400) requires Day 4 hospital lab room-entry state."
+  }
+}

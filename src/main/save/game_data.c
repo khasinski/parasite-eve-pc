@@ -74,6 +74,12 @@ void Save_SelectMetadataWindow(ItemDataRecord *record) {
     g_SaveMetadataWindowLength = PE_JAPAN ? (record == 0 && g_SaveMetadataWindowIndex ? 8 : 6) : 8;
 }
 
+void Save_SelectCustomMetadataBuffer(ItemDataRecord *record, u8 *buffer) {
+    g_SaveMetadataSourceRecord = record;
+    g_SaveMetadataCursor = buffer;
+    g_SaveMetadataWindowLength = PE_JAPAN ? 6 : 8;
+}
+
 void Save_AppendMetadataChar(unsigned char ch) {
     unsigned char *cursor;
     int used;
@@ -1118,5 +1124,6 @@ void Inv_InitNewGameInventory(void) {
     Menu_ClampRange(61);
     g_AyaSaveState.total_exp = 0;
     g_AyaSaveState.level = 0;
+    PE_HOOK(PE_HOOK_EX_POST_RESET, NULL);
     Menu_SaveBgInitFade();
 }

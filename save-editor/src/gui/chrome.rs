@@ -120,10 +120,22 @@ impl SaveEditorApp {
 
                     ui.menu_button("⇄ Convert / Export", |ui| {
                         if ui
+                            .button("📥 Import a Memory Card into the Game…")
+                            .on_hover_text(
+                                "Import saves from an emulator card (.mcd, .mcr, .srm, .gme, .mcs) with the \
+                                 game's own importer: saves already on the cards are never replaced, and \
+                                 the import can be undone from the game's Save history.",
+                            )
+                            .clicked()
+                        {
+                            ui.close_menu();
+                            self.import_card_into_game(ctx);
+                        }
+                        if ui
                             .button("📥 Import Old Saves into the Game's Card…")
                             .on_hover_text(
                                 "Copy saves from an old bu00/bu10 folder into the card the game uses. \
-                                 Saves already on the card are never replaced.",
+                                 A slot already used on the card is never replaced.",
                             )
                             .clicked()
                         {

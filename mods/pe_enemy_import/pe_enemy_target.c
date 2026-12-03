@@ -47,7 +47,7 @@ static int enemies_build(const PeImpBuild *ctx, const char *asset_id, const char
 
 static int enemies_accepts(const char *asset_id) { return pe_imp_enemy_for(asset_id) != NULL; }
 
-/* <prefs>/pe_enemies/<game>-<name>: where F1 > Fights lists packs ("re3-nemesis") */
+/* <prefs>/pe_enemies/<game>-<name>: where F1 > PE Enhancements > Debug > Fights lists packs ("re3-nemesis") */
 static int enemy_folder(const PeImpAsset *a, char *folder, size_t fn) {
     const char *colon = strchr(a->id, ':'), *last = strrchr(a->id, '/');
     char sub[96];
