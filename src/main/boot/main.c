@@ -5,6 +5,7 @@
 #endif
 #ifdef PE_MODS
 #include "../../../mods/host/pe_mod_host.h"
+#include "../../../mods/host/pe_preview_graphics.h"
 #endif
 #if defined(PE_PS5_GPU_NATIVE) && defined(PE_MODS)
 #include "../../../mods/host/pe_mod_menu.h"
@@ -1678,6 +1679,28 @@ static void Host_ApplyOptions(SDL_Window *window) {
         host_options.dynamic_lighting = Psyz_VideoGetDynamicLighting();
         host_options.effect_geometry_correction = Psyz_VideoGetEffectGeometryCorrection();
     }
+#ifdef PE_MODS
+    {
+        PePreviewGraphicsState pg;
+        memset(&pg, 0, sizeof pg);
+        pg.requested_scale = (uint32_t)(host_options.scale > 0 ? host_options.scale : 1);
+        pg.effective_scale = window ? (uint32_t)Psyz_VideoGetInternalResolution() : pg.requested_scale;
+        if (host_options.model_filtering) pg.model_flags |= PE_PREVIEW_GFX_FILTERING;
+        if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
+        if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
+        if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
+#ifdef PE_PS5_GPU_NATIVE
+        if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
+#endif
+        if (host_options.scale <= 1 && !host_options.model_filtering &&
+            !host_options.antialiasing && !host_options.geometry_correction &&
+            !host_options.dynamic_lighting) {
+            pg.model_flags |= PE_PREVIEW_GFX_CLASSIC;
+        }
+        pg.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
+        pe_preview_graphics_update(&pg);
+    }
+#endif
     Psyz_VideoSetWidescreen(host_options.widescreen != 0);
     Host_ApplyVsync(window);
 #ifdef PE_PS5_GPU_NATIVE
