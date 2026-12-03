@@ -305,7 +305,7 @@ jobs:
         shell: pwsh
         run: |
           [xml]$report = Get-Content build/pr-integration-regressions.xml
-          if ($report.SelectNodes('//testcase').Count -ne 12 -or $report.SelectNodes('//testcase/skipped | //testcase/failure | //testcase/error').Count -ne 0) { throw 'Expected all 12 integration regressions without failures or skips' }
+          if ($report.SelectNodes('//testcase').Count -ne 14 -or $report.SelectNodes('//testcase/skipped | //testcase/failure | //testcase/error').Count -ne 0) { throw 'Expected 12 integration regressions and both fixture setup cases without failures or skips' }
       - name: Stress D3D12 descriptor batches without a visible window
         env:
           SDL_GPU_DRIVER: direct3d12
