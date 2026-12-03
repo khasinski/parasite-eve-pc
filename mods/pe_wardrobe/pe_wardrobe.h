@@ -100,6 +100,7 @@ int pe_skin_available(const char *folder);       /* on disk OR buildable on dema
 int pe_skin_on_disk(const char *folder);         /* 1 only if model.bin is already on disk */
 int pe_skin_ensure(const char *folder, char *why, size_t size); /* build on demand if missing */
 int pe_skin_preview_source(const char *folder, PeModelSource *out); /* skin or live disc preview */
+int pe_skin_rebuild_ready(const char *folder);
 void pe_skin_invalidate_cache(const char *folder); /* NULL = all; clears cached state for rebuild */
 int pe_skin_instant(void);                       /* skins swap in place (F1), else the room reloads */
 int pe_skin_appearance_ready(const PeCostume *c);

@@ -14,13 +14,14 @@
 #include "pe1/scene_room.h"
 
 /* ---- Minimal stubs for standalone linking of pe_pe1_skin_builder.c ---- */
+static int s_hooks, s_reads, s_find, s_rebuild_ready = 1;
 PeDisc *g_CdImageVolumes[2];
 u16 g_PeImageSectorTable[81];
 SceneRoomSectorRange g_RoomSectorTable[SCENE_ROOM_COUNT];
 
-int pe_disc_find(PeDisc *d, const char *path, PeDiscFile *out) { (void)d; (void)path; (void)out; return 0; }
+int pe_disc_find(PeDisc *d, const char *path, PeDiscFile *out) { ++s_find; (void)d; (void)path; (void)out; return 0; }
 int pe_disc_read(PeDisc *d, const PeDiscFile *f, uint64_t off, void *dst, size_t n) {
-    (void)d; (void)f; (void)off; (void)dst; (void)n; return 0;
+    ++s_reads; (void)d; (void)f; (void)off; (void)dst; (void)n; return 0;
 }
 void pe_imp_buf_free(PeImpBuf *b) { if (b) { free(b->b); b->b = NULL; b->n = 0; } }
 int pe_imp_records(const PeImpBuf *b, uint32_t field, PeImpRec **recs) { (void)b; (void)field; (void)recs; return -1; }
@@ -64,13 +65,14 @@ int pe_mod_path(char *out, size_t size, const char *rel) { (void)out; (void)size
 void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
 void pe_toast(const char *text) { (void)text; }
 int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_id) {
-    (void)id; (void)fn; (void)user; (void)priority; (void)mod_id;
+    ++s_hooks; (void)id; (void)fn; (void)user; (void)priority; (void)mod_id;
     return 0;
 }
 
 /* ---- Stub skin loader hooks to verify registration & preview callback ---- */
 static const PeSkinAutoBuilder *s_registered_builder;
 static int s_invalidated;
+int pe_skin_rebuild_ready(const char *folder) { (void)folder; return s_rebuild_ready; }
 
 int pe_skin_register_builder(const PeSkinAutoBuilder *b) { s_registered_builder = b; return 1; }
 int pe_skin_on_disk(const char *folder) { (void)folder; return 0; }
@@ -105,6 +107,7 @@ static void test_builder_registration_and_live_preview(void) {
 
     pe_pe1_skin_builder_register("pe_wardrobe");
     assert(s_registered_builder != NULL);
+    assert(s_hooks == 0 && s_reads == 0 && s_find == 0);
     assert(s_registered_builder->can_build != NULL);
     assert(s_registered_builder->build != NULL);
     assert(s_registered_builder->preview != NULL);
@@ -113,6 +116,18 @@ static void test_builder_registration_and_live_preview(void) {
     assert(s_registered_builder->can_build("daniel") == 0);
     assert(s_registered_builder->build("daniel", why, sizeof why) == 0);
     assert(why[0] != '\0');
+
+    g_CdImageVolumes[0] = (PeDisc *)&s_reads;
+    assert(s_registered_builder->can_build("daniel") == 1);
+    assert(s_registered_builder->can_build("admiral") == 0);
+    g_CdImageVolumes[1] = (PeDisc *)&s_find;
+    assert(s_registered_builder->can_build("admiral") == 1);
+    assert(s_reads == 0 && s_find == 0);
+    s_rebuild_ready = 0;
+    assert(pe_pe1_skin_rebuild_one("daniel", why, sizeof why) == 0);
+    assert(strstr(why, "Restart") && s_reads == 0 && s_find == 0 && s_invalidated == 0);
+    s_rebuild_ready = 1;
+    g_CdImageVolumes[0] = g_CdImageVolumes[1] = NULL;
 
     /* Live disc preview resolves exact (map, actor) for PE_MODEL_ROOM */
     assert(s_registered_builder->preview("daniel", &src) == 1);

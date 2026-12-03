@@ -615,12 +615,7 @@ cleanup:
 /* ---- PeSkinAutoBuilder callbacks ---- */
 static int pe1_can_build(const char *folder) {
     const PePe1SkinSource *src = pe_pe1_skin_find(folder);
-    PeDisc *d1, *dn;
-    PeDiscFile f1, fn;
-    if (!src) return 0;
-    if (pe1_archive(1, &d1, &f1) != 0) return 0;
-    if (src->disc != 1 && pe1_archive(src->disc, &dn, &fn) != 0) return 0;
-    return 1;
+    return src && g_CdImageVolumes[0] && g_CdImageVolumes[src->disc - 1];
 }
 
 static int pe1_build_cb(const char *folder, char *why, size_t size) {
@@ -648,44 +643,19 @@ static const PeSkinAutoBuilder s_pe1_builder = {
     pe1_preview_cb
 };
 
-static unsigned s_startup_discs_done;
-
-static void pe1_startup_build_if_needed(void) {
-    PeDisc *d1, *d2;
-    PeDiscFile f1, f2;
-    unsigned avail_discs = 0;
-    int built = 0, skipped = 0, failed = 0;
-    char msg[80];
-    if (g_RoomSectorTable[0].roomSectors == 0) return; /* sector tables not loaded yet */
-    if (pe1_archive(1, &d1, &f1) == 0) avail_discs |= 1u;
-    if (pe1_archive(2, &d2, &f2) == 0) avail_discs |= 2u;
-    if (!avail_discs || (avail_discs & ~s_startup_discs_done) == 0u) return;
-    s_startup_discs_done |= avail_discs;
-    pe_pe1_skin_build_all(&built, &skipped, &failed);
-    if (built > 0) {
-        pe_log("pe1_skins", "startup build: %d built, %d ready/skipped, %d failed", built, skipped, failed);
-        snprintf(msg, sizeof msg, "Wardrobe: built %d PE1 character skins", built);
-        pe_toast(msg);
-    }
-}
-
-static int hook_startup_build(void *ctx, void *user) {
-    (void)ctx;
-    (void)user;
-    pe1_startup_build_if_needed();
-    return 0;
-}
-
 void pe_pe1_skin_builder_register(const char *mod_id) {
+    (void)mod_id;
     pe_skin_register_builder(&s_pe1_builder);
-    pe_hook_add(PE_HOOK_TITLE_FRAME, hook_startup_build, NULL, PE_PRIORITY_NORMAL, mod_id);
-    pe_hook_add(PE_HOOK_SCENE_START, hook_startup_build, NULL, PE_PRIORITY_NORMAL, mod_id);
 }
 
 int pe_pe1_skin_rebuild_one(const char *folder, char *why, size_t size) {
     const PePe1SkinSource *src = pe_pe1_skin_find(folder);
     if (!src) {
         if (why && size) snprintf(why, size, "Selected costume is not a built-in PE1 skin");
+        return 0;
+    }
+    if (!pe_skin_rebuild_ready(folder)) {
+        if (why && size) snprintf(why, size, "Restart the game before rebuilding a loaded skin");
         return 0;
     }
     if (!build_pe1_skin(src, why, size)) return 0;

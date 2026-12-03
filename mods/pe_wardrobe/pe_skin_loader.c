@@ -218,6 +218,12 @@ int pe_skin_available(const char *folder) {
     return find_builder(folder) != NULL;
 }
 
+/* Game model/animation pointers can borrow a loaded skin's buffers. */
+int pe_skin_rebuild_ready(const char *folder) {
+    PeSkin *k = pe_find(folder, 0);
+    return !k || !k->loaded;
+}
+
 void pe_skin_invalidate_cache(const char *folder) {
     int i;
     for (i = 0; i < s_skins; ++i) {
