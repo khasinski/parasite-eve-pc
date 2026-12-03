@@ -45,6 +45,7 @@ u32 Save_GetMetadataRemainingChars(void);
 /* A name entry grid letter of one or two bytes (pe1/text_render.h). */
 void Save_AppendMetadataLetter(const unsigned char *letter, unsigned bytes);
 void Save_SelectMetadataWindow(ItemDataRecord *record);
+void Save_SelectCustomMetadataBuffer(ItemDataRecord *record, u8 *buffer);
 void Save_LoadMetadataWindowText(void);
 
 /* Save-notification state and screen-layout selector. These globals are
