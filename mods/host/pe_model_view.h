@@ -23,6 +23,7 @@ typedef struct PeView {
     int frame;             /* idle animation frame (wraps) */
     int silhouette;        /* draw the shape only, in silhouette_rgb */
     uint32_t silhouette_rgb;
+    int filtering;         /* 0 = nearest-neighbor / Classic, 1 = cutout-safe bilinear */
 } PeView;
 
 int pe_model_fit(const PeModel *m, PeViewFit *fit);   /* from the first frame; 0 if empty */

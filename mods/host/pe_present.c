@@ -26,7 +26,9 @@ typedef struct PeSlot {
     int shown, x, y, w, h;
     PePresentMode mode;
     uint16_t *pixels;               /* w * h, PS1 15-bit (BOX: composited over the box colour) */
+    size_t pixels_cap;
     PeRun *runs;                    /* STRIPS: covered spans */
+    size_t runs_cap;
     int run_count;
 } PeSlot;
 
@@ -48,13 +50,19 @@ static void pe_slot_free(PeSlot *s) {
 int pe_present_show(int slot, int x, int y, const PeImage *image, PePresentMode mode, uint32_t box_rgb) {
     PeSlot *s;
     int i, row, n;
+    size_t need_px;
     const unsigned br = box_rgb >> 16 & 255, bg = box_rgb >> 8 & 255, bb = box_rgb & 255;
     if (slot < 0 || slot >= PE_PRESENT_SLOTS || !image || !image->rgba || image->w <= 0 || image->h <= 0 ||
         image->w > PE_FRAME_W || image->h > PE_FRAME_H) return -1;
     s = &s_slot[slot];
-    pe_slot_free(s);
-    s->pixels = malloc((size_t)image->w * image->h * sizeof *s->pixels);
-    if (!s->pixels) return -1;
+    need_px = (size_t)image->w * image->h;
+    if (need_px > s->pixels_cap) {
+        uint16_t *np = realloc(s->pixels, need_px * sizeof *np);
+        if (!np) return -1;
+        s->pixels = np;
+        s->pixels_cap = need_px;
+    }
+    s->run_count = 0;
     for (i = 0; i < image->w * image->h; ++i) {
         const uint8_t *p = image->rgba + 4 * i;
         const unsigned a = p[3];
@@ -65,8 +73,13 @@ int pe_present_show(int slot, int x, int y, const PeImage *image, PePresentMode 
             s->pixels[i] = pe_15bit(p[0], p[1], p[2]);
     }
     if (mode == PE_PRESENT_STRIPS) {
-        s->runs = malloc(sizeof *s->runs * ((size_t)image->w / 2 + 1) * image->h);
-        if (!s->runs) { pe_slot_free(s); return -1; }
+        size_t need_runs = ((size_t)image->w / 2 + 1) * image->h;
+        if (need_runs > s->runs_cap) {
+            PeRun *nr = realloc(s->runs, need_runs * sizeof *nr);
+            if (!nr) return -1;
+            s->runs = nr;
+            s->runs_cap = need_runs;
+        }
         for (row = 0, n = 0; row < image->h; ++row) {
             const uint8_t *line = image->rgba + (size_t)4 * image->w * row;
             int col = 0;

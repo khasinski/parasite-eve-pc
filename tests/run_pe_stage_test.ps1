@@ -13,6 +13,7 @@ foreach ($path in @('include','mods/host','third_party/psyz/psyz/include','third
 }
 $compileArgs+=Join-Path $root 'tests/pe_mod_stage_test.c'
 $compileArgs+=Join-Path $root 'mods/host/pe_model_stage.c'
+$compileArgs+=Join-Path $root 'mods/host/pe_preview_graphics.c'
 $compileArgs+='-o'; $compileArgs+=$output
 & $compiler @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Stage test compilation failed.' }

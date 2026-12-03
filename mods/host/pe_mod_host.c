@@ -18,6 +18,7 @@
 #include "pe_mod_menu.h"
 #include "pe_pages.h"
 #include "pe_present.h"
+#include "pe_preview_graphics.h"
 #include "pe_registry.h"
 #include "pe_save.h"
 #include "pe_save_dispatch.h"
@@ -528,6 +529,7 @@ static void pe_host_start(const PeHookInit *init) {
         pe_main_menu_init();
         pe_equip_sync_init();
         pe_present_install();
+        pe_preview_gpu_install();
     }
     pe_save_install();                           /* always: a save made with mods off keeps their data too */
     pe_debug_control_install();                  /* only with PE_DEBUG_CONTROL set: test scripts */

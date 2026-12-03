@@ -33,6 +33,7 @@
 #include "pe_translate.h"
 #include "pe_mod_menu.h"
 #include "pe_pages.h"
+#include "pe_preview_graphics.h"
 #include "pe1/game_state.h"
 
 #define PE_MAX_COSTUMES  256
@@ -386,8 +387,14 @@ static void pe_rules_tick(void) {
     seen = live;
 }
 
+static int s_preview_quality = PE_PREVIEW_QUALITY_AUTO;
+static const char *const s_preview_quality_names[] = {
+    "Auto (match game)", "1x CPU (low)", "2x max", "4x max"
+};
+
 /* Once Aya's menu has closed, the room reloads so the costume picked there shows. */
 static void pe_reload_tick(void) {
+    pe_preview_graphics_set_quality_mode(s_preview_quality);
     pe_rules_tick();
     if (!s_reload_after_menu || !pe_game_loaded() || !pe_free_field()) return;
     s_reload_after_menu = 0;
@@ -457,6 +464,9 @@ void pe_wardrobe_register(const char *mod_id) {
     pe_menu_register_action(PE_PAGE_WARDROBE, "Wear Aya's own", "Back to the clothes the story gives her.", pe_default);
     pe_menu_register_action(PE_PAGE_WARDROBE, "Rebuild selected skin", "Manual recovery: re-extract the selected PE1 character skin from disc.", pe_rebuild_selected_skin);
     pe_menu_register_action(PE_PAGE_WARDROBE, "Build all PE1 skins", "Manual: pre-extract all built-in PE1 character skins from disc now.", pe_build_all_pe1_skins);
+    pe_menu_register_choice(PE_PAGE_WARDROBE, "Preview quality",
+        "Optional high-res 3D preview cap (Auto matches Picture Detail; 1x CPU saves GPU work).",
+        &s_preview_quality, s_preview_quality_names, 4);
     pe_menu_register_info(PE_PAGE_WARDROBE, "Status", "What Aya wears, and your Junk.", pe_status);
     pe_menu_register_info(PE_PAGE_WARDROBE, "Result", "What the last action did.", pe_result);
     pe_menu_register_tick(pe_reload_tick);
