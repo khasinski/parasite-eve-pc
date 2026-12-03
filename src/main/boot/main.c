@@ -1514,6 +1514,12 @@ static void Host_InitOptions(int enabled) {
         host_options.keys[i] = HOST_UNBOUND_KEY;
         host_options.buttons[i] = HOST_UNBOUND_BUTTON;
     }
+#ifdef __ANDROID__
+    /* Reach Settings without touching the display when a controller is attached.
+     * Use the existing remappable chord; saved bindings still load afterward. */
+    host_options.buttons[HOST_SETTINGS_BINDING] = SDL_GAMEPAD_BUTTON_LEFT_STICK;
+    host_options.buttons[HOST_SETTINGS2_BINDING] = SDL_GAMEPAD_BUTTON_RIGHT_STICK;
+#endif
     #ifdef PE_PS5_GPU_NATIVE
     /* Fresh Modern baseline. Saved individual choices load afterward. */
     host_options.scale=8;host_options.antialiasing=1;host_options.dynamic_lighting=1;host_options.effect_geometry_correction=1;host_options.movie_cleanup=2;host_options.fsr1=1;host_options.fsr1_sharpness=0;host_options.model_fill_lighting=2;host_options.model_filtering=1;host_options.hd_backgrounds=1;host_options.hd_models=1;
@@ -3916,6 +3922,16 @@ static bool Host_SettingsBindingEvent(const SDL_Event *event, SDL_Window *game) 
     host_settings_pads[slot].held = held;
     if (held && !was) {
         Host_Settings(game);
+        /* The modal menu consumes releases and may change these bindings or
+         * disconnect the pad. Refresh the latch before the next event batch;
+         * otherwise two freshly pumped presses can look like the old hold. */
+        pad = SDL_GetGamepadFromID(device);
+        const int current_first = host_options.buttons[HOST_SETTINGS_BINDING];
+        const int current_second = host_options.buttons[HOST_SETTINGS2_BINDING];
+        host_settings_pads[slot].id = pad ? device : 0;
+        host_settings_pads[slot].held = pad && (current_first >= 0 || current_second >= 0) &&
+            (current_first < 0 || Host_PadBindingHeld(pad, current_first)) &&
+            (current_second < 0 || Host_PadBindingHeld(pad, current_second));
         return true;
     }
     return false;
