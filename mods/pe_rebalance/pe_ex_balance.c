@@ -84,7 +84,17 @@ static int ex_rewards_bonus_active(void)
 {
     if (!s_ex_enabled || !s_ex_rewards)
         return 0;
-    return g_AyaSaveState.new_game_count >= 1 || pe_room_number() >= 285;
+    if (g_AyaSaveState.new_game_count >= 1) return 1;
+    /* Room numbers are not chronological: M324/M358 also contain Normal enemies. */
+    const int room = pe_room_number();
+    int found_ex = 0;
+    for (unsigned i = 0; i < PE_CREATURE_KEYS; ++i) {
+        const PeCreatureKey *key = &g_pe_creature_keys[i];
+        if (key->map != room || g_pe_creatures[key->creature].boss) continue;
+        if (!g_pe_creatures[key->creature].ex) return 0;
+        found_ex = 1;
+    }
+    return found_ex;
 }
 
 static int ex_rewards_junk_cap(void) { return 18; }
