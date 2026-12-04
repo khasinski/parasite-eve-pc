@@ -61,8 +61,7 @@ keep separate progress. An Enhanced rare reward that could not fit waits for you
 Turn it off to make every installed outfit free to wear. Your purchases stay owned. If you
 turn the rules back on, outfits you wore for free still require purchase.
 
-**Combat → Smoke Grenades** sells Smoke Grenades for Junk (15 before discounts). A Smoke Grenade
-escapes an ordinary battle.
+**F1 → PE Enhancements → Combat → Smoke Grenades** sells Smoke Grenades for 15 Junk before price modifiers. Buy in the field with a free bag slot and press **Buy** twice to confirm. In battle, a grenade guarantees escape when every living active enemy allows it. Grenades you already carry still work if you turn off Junk economy.
 
 ## Super Junk and Duper Junk
 

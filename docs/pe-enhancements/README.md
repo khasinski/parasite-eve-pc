@@ -101,6 +101,8 @@ Manage mods name: **PE Enhancements: rebalance**.
   - **Half-bar turns** is on by default. Items, quick PE powers and weapon changes need only half
     the turn bar, and a gauge mark shows when that is ready. Attacks and the other powers still
     need a full bar. Changing armor and escaping on half a bar are off by default.
+    At half a bar, powers outside the quick list are dimmed. Backing out before committing an
+    action restores the gauge. Choose **Vanilla** under **Rules** to turn off half-bar actions.
   - **Quick powers** chooses which powers count as quick. By default these are Heal 1, Heal 2,
     Detox, Medic, Scan, Slow and Confuse.
   - **Panacea** is on by default.
