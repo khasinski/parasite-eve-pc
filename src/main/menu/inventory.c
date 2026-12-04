@@ -807,6 +807,12 @@ int Menu_IsMemCardSlotCompatible(int arg0) {
         ptr = MemCard_GetSlot(g_MenuActiveWidget->selected_base - 0x25, arg0);
         if (ptr == 0) return 0;
         result = ptr->state != MEMCARD_SLOT_UNAVAILABLE;
+#ifdef PE_MODS
+        if (result && Menu_IsRe2CardSave() && ptr->state != MEMCARD_SLOT_EMPTY &&
+            !MemCard_GetImportedLocation(g_MenuActiveWidget->selected_base - 0x25, arg0)) {
+            result = 0;
+        }
+#endif
     } else {
         ptr = MemCard_GetSlot(g_MenuActiveWidget->selected_base - 0x25, arg0);
         if (ptr == 0) return 0;

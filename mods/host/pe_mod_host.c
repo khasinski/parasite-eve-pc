@@ -35,7 +35,9 @@ void pe_debug_control_install(void);   /* pe_debug_control.c */
 
 extern const PeMod *const g_pe_mods[]; /* generated: pe_mod_list.c */
 
-enum { PE_MAX_HANDLERS = 512, PE_MAX_EVENTS = 64, PE_MAX_SERVICES = 32, PE_MAX_MODS = 32 };
+/* Room for every mod in the tree at once (the default list plus the opt-in mods, with RE play):
+ * that set registers more than 256 handlers and 32 services, and a full table refuses the rest. */
+enum { PE_MAX_HANDLERS = 512, PE_MAX_EVENTS = 64, PE_MAX_SERVICES = 64, PE_MAX_MODS = 64 };
 /* Every mod of the build, filled when the mods start. Code a hook can reach reads this, not
  * g_pe_mods: naming that table links every mod into whatever calls a hook. */
 static const PeMod *s_mods[PE_MAX_MODS];
@@ -295,6 +297,7 @@ void pe_mods_shutdown_now(void){pe_shutdown_mods();}
 static int s_all_on;
 static int s_mod_on[PE_MAX_MODS];
 static char s_mod_note[PE_MAX_MODS][192];
+static char s_crash_note[PE_MAX_MODS][512];   /* pe_mod_crash_note: printed in the crash report's Mods section */
 static char s_all_note[192];
 static int s_manage_ready, s_boot_all;
 static int s_boot_mod_on[PE_MAX_MODS], s_boot_state[PE_MAX_MODS];
@@ -718,6 +721,16 @@ int pe_mod_snapshot_save_tail(unsigned char *block) {
     return pe_save_try_crash_tail(block);
 }
 
+void pe_mod_crash_note(const char *mod_id, const char *text) {
+    int i;
+    if (!mod_id) return;
+    for (i = 0; g_pe_mods[i] && i < PE_MAX_MODS; i++)
+        if (!strcmp(g_pe_mods[i]->id, mod_id)) {
+            snprintf(s_crash_note[i], sizeof s_crash_note[i], "%s", text ? text : "");
+            return;
+        }
+}
+
 /* ---- crash report Mods section (runs inside the crash handler: reads only) ---- */
 
 static const char *pe_mod_label(const char *mod_id) {
@@ -739,8 +752,10 @@ void pe_mod_crash_describe(char *out, size_t size, int on_game_thread) {
 
     PE_OUT("Mod API %d, mod host %s, All mods %s\r\n", PE_MOD_API_VERSION, s_started ? "started" : "not started yet",
            s_all_on ? "on" : s_running_count ? "off (only Language packs and Font ran)" : "off (mods did not touch the game)");
-    for (i = 0; s_mods[i] && i < PE_MAX_MODS; i++)
+    for (i = 0; i < PE_MAX_MODS && s_mods[i]; i++) {
         PE_OUT("  %s: %s\r\n", s_mods[i]->name, s_mod_note[i][0] ? s_mod_note[i] : s_mods[i]->id);
+        if (s_crash_note[i][0]) PE_OUT("    %s\r\n", s_crash_note[i]);   /* pe_mod_crash_note */
+    }
 
     if (!depth) {
         PE_OUT("Mod code running at the crash: none.%s\r\n",

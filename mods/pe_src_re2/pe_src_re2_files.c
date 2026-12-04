@@ -14,6 +14,31 @@ static int read_files(const uint8_t *data, uint32_t size, const char *path, PeIm
     return pe_imp_emit_documents(sink, "files/all", "Files", data, size, 2048, 0x68, why, n);
 }
 
+static int find_tmoji(PeImpDisc *d, const char *path) {
+    char sibling[PE_IMP_PATH_MAX];
+    const char *slash = strrchr(path, '/');
+    if (!slash || snprintf(sibling, sizeof sibling, "%.*s/TMOJI.TIM", (int)(slash - path), path) >= (int)sizeof sibling)
+        return -1;
+    return pe_imp_disc_find(d, sibling);
+}
+
+static int read_title_art(const uint8_t *bg, uint32_t bg_size, const uint8_t *ui, uint32_t ui_size,
+                          const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)path;
+    if (pe_imp_emit_tims(sink, "title/bg", "Title Background", bg, bg_size, 0, why, n)) return -1;
+    if (ui && ui_size >= 20) {
+        if (pe_imp_emit_tims(sink, "title/ui", "Title Logo & Menu", ui, ui_size, 0, why, n)) return -1;
+    }
+    return 0;
+}
+
+const PeImpReader g_re2_title_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "title-art",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/TIT_BG.TIM",
+    .tags = "title", .read_pair = read_title_art, .find_companion = find_tmoji
+};
+
 const PeImpReader g_re2_files_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re2", .platform = "ps1", .format = "files",
@@ -71,6 +96,41 @@ const PeImpReader g_re2_effects_ps1 = {
     .game = "re2", .platform = "ps1", .format = "rdt-effects",
     .version = 1, .produces = PE_IMP_PICTURES, .match = "PL?/RDT/ROOM*.RDT",
     .tags = "effects", .read = read_effects, .path_key = 1
+};
+
+static int read_core_bank(const uint8_t *pixels, uint32_t pixel_size, const uint8_t *esp, uint32_t esp_size,
+                          const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)path;
+    if (!esp || esp_size < 40 || pixel_size != 65536) return 0;
+    PeImpLogicBuilder *b = pe_imp_logic_begin(0, 0, 0, 0);
+    pe_imp_logic_add(b, PE_IMP_RE2_CORE_SEQUENCES, 0, esp, esp_size);
+    pe_imp_logic_add(b, PE_IMP_RE2_CORE_PIXELS, 0, pixels, pixel_size);
+    PeImpRoomLogic *bank = pe_imp_logic_finish(b);
+    if (!bank) {
+        snprintf(why, n, "Could not store RE2 common effect bank");
+        return -1;
+    }
+    return pe_imp_emit(sink, PE_IMP_PICTURES, "effects/core-bank", "Common effect bank", bank);
+}
+
+const PeImpReader g_re2_core_bank_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "core-esp-bank",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/CORE01.TIM",
+    .tags = "effects", .companion = "COMMON/DATA/CORE00.ESP", .read_pair = read_core_bank
+};
+
+static int read_core_palette(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink,
+                             char *why, size_t n) {
+    (void)path;
+    return pe_imp_emit_tims(sink, "effects/core-palette", "Common effect palettes", data, size, 0, why, n);
+}
+
+const PeImpReader g_re2_core_palette_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "core-esp-clut",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/TEX.TIM",
+    .tags = "effects", .read = read_core_palette
 };
 
 /* COMMON/DATA/CORE01.TIM: the common effects' sprites, no TIM header: two 256 x 256 pages at 4 bits a

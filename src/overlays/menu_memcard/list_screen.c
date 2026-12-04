@@ -3,6 +3,7 @@
 #include "menu_memcard_screen.h"
 #include "pe1/boot.h"
 #include "pe_hooks.h"
+#include "pe1/memcard.h"
 #include "pe1/mouse_input.h"
 #include <psyz/video.h>
 #include <stdio.h>
@@ -347,7 +348,9 @@ s32 MenuCard_RunListScreen(void) {
             MenuCard_ShowLogoFade();
         }
         if (titleMode != 0) {
-            if (MenuCard_PlayVideo(1) != 0) {
+            PeHookTitleUi titlePre = {.stage = 0, .title_mode = titleMode};
+            PE_HOOK(PE_HOOK_TITLE_UI, &titlePre);
+            if (!titlePre.skip_intro_video && MenuCard_PlayVideo(1) != 0) {
                 waitFrames = 0;
                 do {
                     waitFrames += 1;
@@ -435,12 +438,34 @@ s32 MenuCard_RunListScreen(void) {
                 g_MemcardCurrentScreen = g_MemcardScreenBuffers[page];
                 MemCard_UpdateSavePolling();
                 Field_HandleStateTransition();
-                MenuCard_HandleListInput();
-                PE_HOOK(PE_HOOK_TITLE_FRAME, &loaded);
-                if (loaded) {
-                    break;
+                {
+                    MemcardImageNode *menuNode = MenuCard_FindImageNode(5);
+                    PeHookTitleUi titleIn = {
+                        .stage = 1,
+                        .title_mode = titleMode,
+                        .menu_ready = (titleMode != 0 && menuNode != 0 && menuNode->draw == 0),
+                        .page = g_MemcardScreenPage,
+                        .pad = titleMode != 0 ? (unsigned)Draw_RemapStatusFlags() : 0u,
+                    };
+                    if (titleMode != 0) {
+                        PE_HOOK(PE_HOOK_TITLE_UI, &titleIn);
+                    }
+                    if (titleIn.reset_timer) {
+                        g_MemcardScreenTimer = 0;
+                    }
+                    if (titleIn.suppress_native) {
+                        g_MemcardPrevPad = (s32)titleIn.pad;
+                    } else {
+                        MenuCard_HandleListInput();
+                    }
+                    PE_HOOK(PE_HOOK_TITLE_FRAME, &loaded);
+                    if (loaded) {
+                        break;
+                    }
+                    if (!titleIn.skip_redraw) {
+                        MenuCard_RedrawImageNodes();
+                    }
                 }
-                MenuCard_RedrawImageNodes();
                 node = (g_MemcardActiveNodeHead);
                 previous = 0;
                 if (node != 0) {
@@ -496,6 +521,16 @@ s32 MenuCard_RunListScreen(void) {
                     overlay.w = (s16) ((overlay.w * 3) >> 1);
                     LoadImage(&overlay, g_MemcardCurrentScreen->overlayImage);
                 }
+                if (titleMode != 0) {
+                    MemcardImageNode *menuNode = MenuCard_FindImageNode(5);
+                    PeHookTitleUi titleDraw = {
+                        .stage = 2,
+                        .title_mode = titleMode,
+                        .menu_ready = (menuNode != 0 && menuNode->draw == 0),
+                        .page = g_MemcardScreenPage,
+                    };
+                    PE_HOOK(PE_HOOK_TITLE_UI, &titleDraw);
+                }
                 VSync(2);
                 ResetGraph(1);
                 PutDrawEnv(&g_MemcardCurrentScreen->draw);
@@ -522,19 +557,27 @@ s32 MenuCard_RunListScreen(void) {
         Draw_InitBuffers();
         Draw_SelectBuffer();
         Draw_PresentFrame(2);
-        if (loaded) {
+        if (loaded == PE_TITLE_START_IMPORTED) {
+            result = PE_NEW_GAME_TITLE;
+            GameTime_InitCounter2();
+            GameTime_InitCounter0();
+            Boot_RequestPrologueSkip();
+        } else if (loaded && loaded != PE_TITLE_LOAD_RE2) {
             result = 2; /* a mod loaded a save: on as Continue */
-        } else if (g_MemcardScreenTimer >= 0x3E9) {
-            wantedKind = 7;
-            selection = (g_MemcardActiveNodeHead);
-            while (selection != 0) {
-                searchKind = selection->kind;
-                if (searchKind == wantedKind) {
-                    break;
+        } else if (loaded == PE_TITLE_LOAD_RE2 || g_MemcardScreenTimer >= 0x3E9) {
+            selectionY = 0;
+            if (loaded != PE_TITLE_LOAD_RE2) {
+                wantedKind = 7;
+                selection = (g_MemcardActiveNodeHead);
+                while (selection != 0) {
+                    searchKind = selection->kind;
+                    if (searchKind == wantedKind) {
+                        break;
+                    }
+                    selection = selection->next;
                 }
-                selection = selection->next;
+                selectionY = selection->y;
             }
-            selectionY = selection->y;
             if (selectionY == 0xA0) {
                 result = 1;
                 GameTime_InitCounter2();
@@ -572,12 +615,17 @@ s32 MenuCard_RunListScreen(void) {
                     } while (groupsRemaining >= 0);
                 }
                 SetDispMask(1);
-                Menu_OpenMemCardSelectDialog(0);
+#ifdef PE_MODS
+                if (loaded == PE_TITLE_LOAD_RE2) Menu_OpenRe2CardLoad();
+                else
+#endif
+                    Menu_OpenMemCardSelectDialog(0);
                 Save_SetTitleStyleFlag(selectionY == 0x8C);
                 do {
                     Field_HandleStateTransition();
                     result = Menu_RunFrameWithArg(0);
                 } while (result == 0);
+                loaded = PE_TITLE_STAY;
                 if ((result == 2) && (selectionY == 0x8C)) {
                     GameTime_InitCounter2();
                 }

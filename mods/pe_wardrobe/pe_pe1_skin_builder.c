@@ -1,5 +1,5 @@
 /*
- * On-demand PE1 NPC skin builder (C port of build_skin.py reusing mods/host/import/pe_imp_pe.h
+ * On-demand PE1 NPC skin builder (C port of build_skin.py reusing mods/import/targets/pe1/pe_imp_pe.h
  * and pe_skin_write). Extracts and retargets a PE1 room character onto Aya's skeleton directly
  * from the player's mounted PE1 disc (g_CdImageVolumes[0..1], CUE/BIN or CHD).
  */

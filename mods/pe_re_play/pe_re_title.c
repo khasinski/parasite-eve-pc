@@ -1,0 +1,925 @@
+#include "pe_re_title.h"
+#include "pe_re_music.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { RGB24_BYTES = RE_TITLE_W * RE_TITLE_H * 3 };
+
+/* Compact 5x7 uppercase/punctuation bitmap font (5 columns x 7 rows, bit 4 = left). */
+static const uint8_t *glyph_5x7(char ch) {
+    static const uint8_t k_blank[7] = {0, 0, 0, 0, 0, 0, 0};
+    static const uint8_t k_A[7] = {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
+    static const uint8_t k_B[7] = {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E};
+    static const uint8_t k_C[7] = {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E};
+    static const uint8_t k_D[7] = {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C};
+    static const uint8_t k_E[7] = {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F};
+    static const uint8_t k_F[7] = {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10};
+    static const uint8_t k_G[7] = {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F};
+    static const uint8_t k_H[7] = {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
+    static const uint8_t k_I[7] = {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E};
+    static const uint8_t k_J[7] = {0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C};
+    static const uint8_t k_K[7] = {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11};
+    static const uint8_t k_L[7] = {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F};
+    static const uint8_t k_M[7] = {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11};
+    static const uint8_t k_N[7] = {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11};
+    static const uint8_t k_O[7] = {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
+    static const uint8_t k_P[7] = {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10};
+    static const uint8_t k_Q[7] = {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D};
+    static const uint8_t k_R[7] = {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11};
+    static const uint8_t k_S[7] = {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E};
+    static const uint8_t k_T[7] = {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04};
+    static const uint8_t k_U[7] = {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
+    static const uint8_t k_V[7] = {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04};
+    static const uint8_t k_W[7] = {0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11};
+    static const uint8_t k_X[7] = {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11};
+    static const uint8_t k_Y[7] = {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04};
+    static const uint8_t k_Z[7] = {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F};
+    static const uint8_t k_0[7] = {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E};
+    static const uint8_t k_1[7] = {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E};
+    static const uint8_t k_2[7] = {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F};
+    static const uint8_t k_3[7] = {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E};
+    static const uint8_t k_4[7] = {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02};
+    static const uint8_t k_5[7] = {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E};
+    static const uint8_t k_6[7] = {0x0E, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x0E};
+    static const uint8_t k_7[7] = {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08};
+    static const uint8_t k_8[7] = {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E};
+    static const uint8_t k_9[7] = {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C};
+    static const uint8_t k_colon[7] = {0x00, 0x04, 0x04, 0x00, 0x04, 0x04, 0x00};
+    static const uint8_t k_dash[7]  = {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00};
+    static const uint8_t k_dot[7]   = {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C};
+    static const uint8_t k_slash[7] = {0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10};
+    static const uint8_t k_lt[7]    = {0x02, 0x06, 0x0E, 0x1E, 0x0E, 0x06, 0x02};
+    static const uint8_t k_gt[7]    = {0x08, 0x0C, 0x0E, 0x0F, 0x0E, 0x0C, 0x08};
+    static const uint8_t k_lbr[7]   = {0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E};
+    static const uint8_t k_rbr[7]   = {0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E};
+    static const uint8_t k_lp[7]    = {0x04, 0x08, 0x10, 0x10, 0x10, 0x08, 0x04};
+    static const uint8_t k_rp[7]    = {0x04, 0x02, 0x01, 0x01, 0x01, 0x02, 0x04};
+    static const uint8_t k_bullet[7]= {0x00, 0x00, 0x04, 0x0E, 0x04, 0x00, 0x00};
+
+    const int u = toupper((unsigned char)ch);
+    switch (u) {
+        case 'A': return k_A; case 'B': return k_B; case 'C': return k_C; case 'D': return k_D;
+        case 'E': return k_E; case 'F': return k_F; case 'G': return k_G; case 'H': return k_H;
+        case 'I': return k_I; case 'J': return k_J; case 'K': return k_K; case 'L': return k_L;
+        case 'M': return k_M; case 'N': return k_N; case 'O': return k_O; case 'P': return k_P;
+        case 'Q': return k_Q; case 'R': return k_R; case 'S': return k_S; case 'T': return k_T;
+        case 'U': return k_U; case 'V': return k_V; case 'W': return k_W; case 'X': return k_X;
+        case 'Y': return k_Y; case 'Z': return k_Z;
+        case '0': return k_0; case '1': return k_1; case '2': return k_2; case '3': return k_3;
+        case '4': return k_4; case '5': return k_5; case '6': return k_6; case '7': return k_7;
+        case '8': return k_8; case '9': return k_9;
+        case ':': return k_colon; case '-': return k_dash; case '.': return k_dot;
+        case '/': return k_slash; case '<': return k_lt; case '>': return k_gt;
+        case '[': return k_lbr; case ']': return k_rbr; case '(': return k_lp;
+        case ')': return k_rp; case '*': return k_bullet;
+        default: return k_blank;
+    }
+}
+
+static void put_px(uint8_t *buf, int x, int y, uint8_t r, uint8_t g, uint8_t b, int alpha) {
+    if (x < 0 || x >= RE_TITLE_W || y < 0 || y >= RE_TITLE_H || alpha <= 0) return;
+    uint8_t *p = buf + (y * RE_TITLE_W + x) * 3;
+    if (alpha >= 255) {
+        p[0] = r; p[1] = g; p[2] = b;
+    } else {
+        const int inv = 255 - alpha;
+        p[0] = (uint8_t)((p[0] * inv + r * alpha) / 255);
+        p[1] = (uint8_t)((p[1] * inv + g * alpha) / 255);
+        p[2] = (uint8_t)((p[2] * inv + b * alpha) / 255);
+    }
+}
+
+static void fill_rect(uint8_t *buf, int x0, int y0, int w, int h,
+                      uint8_t r, uint8_t g, uint8_t b, int alpha) {
+    for (int y = y0; y < y0 + h; ++y)
+        for (int x = x0; x < x0 + w; ++x)
+            put_px(buf, x, y, r, g, b, alpha);
+}
+
+static void draw_glow_bar(uint8_t *buf, int cx, int y0, int half_w, int h,
+                          const uint8_t col[3], int max_alpha) {
+    for (int y = 0; y < h; ++y) {
+        const int dy = (y * 2 + 1) - h;
+        const int vy = 255 - (dy * dy * 200) / (h * h + 1);
+        for (int dx = -half_w; dx <= half_w; ++dx) {
+            const int vx = 255 - (dx * dx * 255) / (half_w * half_w + 1);
+            const int a = (max_alpha * vx * vy) / (255 * 255);
+            if (a > 4) put_px(buf, cx + dx, y0 + y, col[0], col[1], col[2], a);
+        }
+    }
+}
+
+static int text_width(const char *s, int scale) {
+    const int len = (int)strlen(s);
+    return len > 0 ? len * 6 * scale - scale : 0;
+}
+
+static void draw_text(uint8_t *buf, int x, int y, const char *s, int scale,
+                      uint8_t r, uint8_t g, uint8_t b, int alpha) {
+    for (; *s; ++s, x += 6 * scale) {
+        const uint8_t *gdata = glyph_5x7(*s);
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 5; ++col) {
+                if (!(gdata[row] & (0x10u >> col))) continue;
+                for (int sy = 0; sy < scale; ++sy) {
+                    for (int sx = 0; sx < scale; ++sx) {
+                        put_px(buf, x + col * scale + sx + 1, y + row * scale + sy + 1, 0, 0, 0, alpha * 3 / 4);
+                        put_px(buf, x + col * scale + sx, y + row * scale + sy, r, g, b, alpha);
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void draw_text_centered(uint8_t *buf, int cx, int y, const char *s, int scale,
+                               uint8_t r, uint8_t g, uint8_t b, int alpha) {
+    draw_text(buf, cx - text_width(s, scale) / 2, y, s, scale, r, g, b, alpha);
+}
+
+static int ensure_buffers(PeReTitle *t) {
+    if (!t->pe_snap) t->pe_snap = calloc(1, RGB24_BYTES);
+    if (!t->re_backdrop) t->re_backdrop = calloc(1, RGB24_BYTES);
+    if (!t->frame_buf) t->frame_buf = calloc(1, RGB24_BYTES);
+    return t->pe_snap && t->re_backdrop && t->frame_buf;
+}
+
+static void play_sfx(const PeReTitle *t, const ReHost *host, int kind) {
+    if (t && t->active_game > 0 && t->active_game < t->game_count) {
+        const ReTitleGameDesc *g = &t->games[t->active_game];
+        const char *id = (kind == RE_TITLE_SFX_CONFIRM) ? g->sfx_confirm
+                       : (kind == RE_TITLE_SFX_CANCEL)  ? g->sfx_cancel
+                       : g->sfx_move;
+        if (id && *id) {
+            pe_re_music_sfx(id);
+            return;
+        }
+    }
+    if (host && RE_HOST_HAS(host, title_sfx)) host->title_sfx(kind);
+}
+
+static void stop_title_music(PeReTitle *t) {
+    if (t->music_active) {
+        pe_re_music_stop();
+        t->music_active = 0;
+    }
+}
+
+static void update_title_music(PeReTitle *t) {
+    if (t->active_game > 0 && t->active_game < t->game_count) {
+        const char *bgm = t->games[t->active_game].title_bgm;
+        if (bgm && *bgm) {
+            if (t->state == RE_TITLE_STATE_RE_MENU || t->state == RE_TITLE_STATE_RE_SUBMENU ||
+                t->state == RE_TITLE_STATE_BROWSE_SWITCHER) {
+                pe_re_music_title(bgm);
+                pe_re_music_title_gain(1.0f);
+                t->music_active = 1;
+                return;
+            }
+            if (t->state == RE_TITLE_STATE_TRANSITION) {
+                if (!t->trans_swapped) {
+                    /* Departing an RE title: ramp outgoing BGM down cleanly to 0. */
+                    float g = 1.0f - (float)t->trans_ms / (float)RE_TITLE_TRANS_DEPART_MS;
+                    pe_re_music_title(bgm);
+                    pe_re_music_title_gain(g);
+                    t->music_active = 1;
+                    return;
+                }
+                if (t->trans_ms >= RE_TITLE_TRANS_SWAP_MS) {
+                    /* Arriving on an RE title: ramp incoming BGM up from 0 -> 1. */
+                    const float span = (float)(RE_TITLE_TRANS_TOTAL_MS - RE_TITLE_TRANS_SWAP_MS);
+                    float g = (float)(t->trans_ms - RE_TITLE_TRANS_SWAP_MS) / (span > 0.0f ? span : 1.0f);
+                    pe_re_music_title(bgm);
+                    pe_re_music_title_gain(g);
+                    t->music_active = 1;
+                    return;
+                }
+            }
+        }
+    }
+    stop_title_music(t);
+}
+
+static void fill_fallback_backdrop(uint8_t *dst, const uint8_t accent[3]) {
+    for (int y = 0; y < RE_TITLE_H; ++y) {
+        const int dy = y - 84;
+        for (int x = 0; x < RE_TITLE_W; ++x) {
+            const int dx = (x - 160) / 2;
+            const int d2 = dx * dx + dy * dy;
+            int glow = 160 - d2 / 36;
+            if (glow < 0) glow = 0;
+            uint8_t *p = dst + (y * RE_TITLE_W + x) * 3;
+            p[0] = (uint8_t)((accent[0] * glow) / 380);
+            p[1] = (uint8_t)((accent[1] * glow) / 380);
+            p[2] = (uint8_t)((accent[2] * glow) / 380);
+        }
+    }
+}
+
+static void blit_rgba_rect(uint8_t *dst_rgb24, int dst_x, int dst_y,
+                           const uint8_t *src_rgba, unsigned src_w, unsigned src_h,
+                           int sx, int sy, int sw, int sh, int dim_pct) {
+    if (!src_rgba || sw <= 0 || sh <= 0) return;
+    for (int y = 0; y < sh; ++y) {
+        const int py = sy + y;
+        const int dy = dst_y + y;
+        if (py < 0 || py >= (int)src_h || dy < 0 || dy >= RE_TITLE_H) continue;
+        for (int x = 0; x < sw; ++x) {
+            const int px = sx + x;
+            const int dx = dst_x + x;
+            if (px < 0 || px >= (int)src_w || dx < 0 || dx >= RE_TITLE_W) continue;
+            const uint8_t *sp = src_rgba + ((size_t)py * src_w + (size_t)px) * 4u;
+            if (sp[3] == 0) continue;
+            uint8_t *dp = dst_rgb24 + ((size_t)dy * RE_TITLE_W + (size_t)dx) * 3u;
+            dp[0] = (uint8_t)((sp[0] * dim_pct) / 100);
+            dp[1] = (uint8_t)((sp[1] * dim_pct) / 100);
+            dp[2] = (uint8_t)((sp[2] * dim_pct) / 100);
+        }
+    }
+}
+
+static void clear_ui_sheets(PeReTitle *t) {
+    free(t->ui_pal0);
+    free(t->ui_pal1);
+    t->ui_pal0 = NULL;
+    t->ui_pal1 = NULL;
+    t->ui_w = t->ui_h = 0;
+    t->ui_game = -1;
+}
+
+static void ensure_re_backdrop(PeReTitle *t, const ReHost *host, int game_idx) {
+    if (game_idx <= 0 || game_idx >= t->game_count || !ensure_buffers(t)) return;
+    if (t->re_backdrop_valid && t->re_backdrop_game == game_idx && t->re_backdrop_alt == t->backdrop_alt) return;
+    const ReTitleGameDesc *g = &t->games[game_idx];
+    int ok = 0;
+
+    /* Load native UI sheet (e.g. RE2 TMOJI.TIM) once per game if imported. */
+    if (t->ui_game != game_idx) {
+        clear_ui_sheets(t);
+        t->ui_game = game_idx;
+        if (g->title_ui_pic && host && RE_HOST_HAS(host, title_picture)) {
+            unsigned w0 = 0, h0 = 0, w1 = 0, h1 = 0;
+            if (host->title_picture(g->title_ui_pic, 0, &t->ui_pal0, &w0, &h0)) {
+                t->ui_w = w0;
+                t->ui_h = h0;
+                if (!host->title_picture(g->title_ui_pic, 1, &t->ui_pal1, &w1, &h1) || w1 != w0 || h1 != h0) {
+                    free(t->ui_pal1);
+                    t->ui_pal1 = NULL;
+                }
+            }
+        }
+    }
+
+    /* Mode 0: prefer native 320x240 TIM backdrop (e.g. RE2 G-Virus Eye TIT_BG.TIM). */
+    if (t->backdrop_alt == 0 && g->title_bg_pic && host && RE_HOST_HAS(host, title_picture)) {
+        uint8_t *rgba = NULL;
+        unsigned w = 0, h = 0;
+        if (host->title_picture(g->title_bg_pic, 0, &rgba, &w, &h) && rgba && w > 0 && h > 0) {
+            for (int y = 0; y < RE_TITLE_H; ++y) {
+                const unsigned sy = (unsigned)y * h / RE_TITLE_H;
+                for (int x = 0; x < RE_TITLE_W; ++x) {
+                    const unsigned sx = (unsigned)x * w / RE_TITLE_W;
+                    const uint8_t *sp = rgba + ((size_t)sy * w + sx) * 4u;
+                    uint8_t *dp = t->re_backdrop + ((size_t)y * RE_TITLE_W + (size_t)x) * 3u;
+                    dp[0] = sp[0];
+                    dp[1] = sp[1];
+                    dp[2] = sp[2];
+                }
+            }
+            free(rgba);
+            ok = 1;
+        }
+    }
+
+    if (!ok) {
+        const int use_alt = (g->title_bg_pic ? (t->backdrop_alt == 2) : (t->backdrop_alt == 1));
+        const char *mov = (use_alt && g->backdrop_alt) ? g->backdrop_alt : g->backdrop_mov;
+        if (mov && host && RE_HOST_HAS(host, title_movie_frame)) {
+            ok = host->title_movie_frame(mov, g->backdrop_frame, t->re_backdrop);
+        }
+    }
+    if (!ok) {
+        fill_fallback_backdrop(t->re_backdrop, g->accent);
+    }
+    t->re_backdrop_valid = 1;
+    t->re_backdrop_game = game_idx;
+    t->re_backdrop_alt = t->backdrop_alt;
+}
+
+static void draw_channel_bar(PeReTitle *t, uint8_t *buf, int browsing) {
+    if (t->game_count <= 1) return;
+    const int shown_idx = browsing ? t->browse_game : t->active_game;
+    const ReTitleGameDesc *g = &t->games[shown_idx];
+    fill_rect(buf, 0, RE_TITLE_BAR_Y, RE_TITLE_W, RE_TITLE_BAR_H, 6, 8, 12, 255);
+    fill_rect(buf, 20, RE_TITLE_BAR_Y, RE_TITLE_W - 40, 1,
+              g->accent[0], g->accent[1], g->accent[2], browsing ? 220 : 95);
+
+    char line[96];
+    if (browsing) {
+        snprintf(line, sizeof line, "<  [ %s ]  >", g->label);
+        draw_text_centered(buf, 160, RE_TITLE_BAR_Y + 3, line, 1, 255, 255, 255, 255);
+        const char *hint = (t->browse_game == t->active_game)
+            ? "LEFT/RIGHT: BROWSE   CIRCLE: BACK"
+            : "CROSS: SWITCH   CIRCLE: CANCEL";
+        draw_text_centered(buf, 160, RE_TITLE_BAR_Y + 13, hint, 1,
+                           g->accent[0], g->accent[1], g->accent[2], 235);
+    } else {
+        snprintf(line, sizeof line, "<  %s  >", g->label);
+        draw_text_centered(buf, 160, RE_TITLE_BAR_Y + 8, line, 1,
+                           g->accent[0], g->accent[1], g->accent[2], 180);
+    }
+}
+
+static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
+    const ReTitleGameDesc *g = &t->games[t->active_game];
+    const int native_re2_ui = (t->ui_pal0 && t->ui_pal1 && t->ui_w >= 384 && t->ui_h >= 240);
+    const int bg_dim = (native_re2_ui && t->backdrop_alt == 0) ? 235 : 165;
+    for (int i = 0; i < RGB24_BYTES; ++i) {
+        buf[i] = (uint8_t)((t->re_backdrop[i] * bg_dim) / 255);
+    }
+
+    /* Soft pulsing highlight alpha (175..235) for a living PS1 menu feel. */
+    const int phase = (int)((t->anim_ms / 16u) % 64u);
+    const int tri = phase < 32 ? phase : (63 - phase);
+    const int glow_a = 175 + (tri * 60) / 31;
+
+    if (native_re2_ui) {
+        /* Authentic PS1 Resident Evil 2 blood-red logo stitched from COMMON/DATA/TMOJI.TIM. */
+        blit_rgba_rect(buf, 16, 18, t->ui_pal1, t->ui_w, t->ui_h, 256, 2, 128, 77, 100);
+        blit_rgba_rect(buf, 144, 18, t->ui_pal1, t->ui_w, t->ui_h, 256, 83, 128, 76, 100);
+        blit_rgba_rect(buf, 272, 18, t->ui_pal1, t->ui_w, t->ui_h, 256, 162, 31, 77, 100);
+        fill_rect(buf, 68, 110, 184, 92, 0, 0, 0, 145);
+    } else {
+        /* Fallback header + vignette when native TIM art is not imported yet. */
+        fill_rect(buf, 0, 14, RE_TITLE_W, 42, 0, 0, 0, 145);
+        fill_rect(buf, 54, 108, 212, 92, 0, 0, 0, 175);
+        draw_text_centered(buf, 160, 22, g->label, 2, 245, 238, 232, 255);
+        draw_text_centered(buf, 160, 42,
+                           g->playable ? "AYA BREA CROSSOVER" : "PREVIEW CHANNEL - INTRO ONLY",
+                           1, g->accent[0], g->accent[1], g->accent[2], 230);
+    }
+    if (g->theme_primary && g->theme_alt) {
+        const char *mode_name = g->title_bg_pic
+            ? (t->backdrop_alt == 0 ? "EYE" : t->backdrop_alt == 1 ? g->theme_primary : g->theme_alt)
+            : (t->backdrop_alt ? g->theme_alt : g->theme_primary);
+        char badge[32];
+        snprintf(badge, sizeof badge, "TRI:%s", mode_name);
+        draw_text(buf, RE_TITLE_W - text_width(badge, 1) - 8, 5, badge, 1, 185, 175, 170, 175);
+    }
+
+    if (t->state == RE_TITLE_STATE_RE_SUBMENU) {
+        static const char *const k_sub[5] = {"LEON A", "CLAIRE A", "LEON B", "CLAIRE B", "BACK"};
+        draw_text_centered(buf, 160, 115, "SELECT SCENARIO", 1, g->accent[0], g->accent[1], g->accent[2], 235);
+        for (int i = 0; i < 5; ++i) {
+            const int y = 129 + i * 14;
+            if (i == t->sub_cursor) {
+                draw_glow_bar(buf, 160, y - 3, 62, 13, g->accent, glow_a);
+            }
+            const uint8_t c = (i == t->sub_cursor) ? 255 : 195;
+            draw_text_centered(buf, 160, y, k_sub[i], 1, c, c, c, 255);
+        }
+    } else {
+        static const char *const k_main[4] = {"NEW GAME", "CONTINUE", "LOAD GAME", "WATCH INTRO"};
+        const int enabled[4] = {
+            g->playable,
+            g->playable && t->resume.has_continue,
+            g->playable,
+            g->attract_mov != NULL
+        };
+        for (int i = 0; i < 4; ++i) {
+            const int y = 118 + i * 17;
+            const int active = (i == t->menu_cursor && !browsing);
+            if (active) {
+                draw_glow_bar(buf, 160, y - 4, 72, 15, g->accent, glow_a);
+            }
+            if (native_re2_ui && i == 0) {
+                const uint8_t *sheet = active ? t->ui_pal1 : t->ui_pal0;
+                blit_rgba_rect(buf, 160 - 48, y - 2, sheet, t->ui_w, t->ui_h, 79, 19, 97, 11, enabled[0] ? 100 : 45);
+            } else if (native_re2_ui && i == 1) {
+                const uint8_t *sheet = active ? t->ui_pal1 : t->ui_pal0;
+                blit_rgba_rect(buf, 160 - 50, y - 2, sheet, t->ui_w, t->ui_h, 76, 35, 100, 11, enabled[1] ? 100 : 45);
+            } else {
+                const uint8_t c = !enabled[i] ? 95 : active ? 255 : 210;
+                draw_text_centered(buf, 160, y, k_main[i], 1, c, c, c, 255);
+            }
+        }
+        const char *preview = NULL;
+        if (t->menu_cursor == 1 && t->resume.has_continue && t->resume.continue_hint[0]) {
+            preview = t->resume.continue_hint;
+        }
+        if (preview) {
+            draw_text_centered(buf, 160, 189, preview, 1, 225, 200, 185, 220);
+        }
+    }
+    draw_channel_bar(t, buf, browsing);
+}
+
+static void compose_transition(PeReTitle *t, uint8_t *buf) {
+    const ReTitleGameDesc *dst = &t->games[t->target_game];
+    if (t->trans_ms < RE_TITLE_TRANS_DEPART_MS) {
+        const int p = (int)(t->trans_ms * 255u / RE_TITLE_TRANS_DEPART_MS);
+        if (t->active_game == 0 && t->pe_snap_valid) {
+            memcpy(buf, t->pe_snap, RGB24_BYTES);
+        } else {
+            compose_re_menu(t, buf, 0);
+        }
+        const int wipe_x = (t->trans_dir >= 0) ? (RE_TITLE_W * p / 255) : (RE_TITLE_W - RE_TITLE_W * p / 255);
+        const int shade = 255 - p;
+        for (int y = 0; y < RE_TITLE_H; ++y) {
+            const int scan = (y & 1) ? (shade * 3 / 4) : shade;
+            for (int x = 0; x < RE_TITLE_W; ++x) {
+                const int wiped = (t->trans_dir >= 0) ? (x < wipe_x) : (x > wipe_x);
+                uint8_t *px = buf + (y * RE_TITLE_W + x) * 3;
+                const int s = wiped ? (scan / 3) : scan;
+                px[0] = (uint8_t)((px[0] * s) / 255);
+                px[1] = (uint8_t)((px[1] * s) / 255);
+                px[2] = (uint8_t)((px[2] * s) / 255);
+            }
+        }
+        /* Brief directional phosphor accent line at wipe edge. */
+        fill_rect(buf, wipe_x - 2, 0, 4, RE_TITLE_H, dst->accent[0], dst->accent[1], dst->accent[2], 140);
+    } else if (t->trans_ms < RE_TITLE_TRANS_SWAP_MS) {
+        memset(buf, 0, RGB24_BYTES);
+        const int span = RE_TITLE_TRANS_SWAP_MS - RE_TITLE_TRANS_DEPART_MS;
+        const int local = (int)(t->trans_ms - RE_TITLE_TRANS_DEPART_MS);
+        const int pulse = 180 - abs(local * 2 - span) * 140 / (span + 1);
+        fill_rect(buf, 96, 119, 128, 2, dst->accent[0], dst->accent[1], dst->accent[2], pulse);
+        draw_text_centered(buf, 160, 106, dst->label, 1, dst->accent[0], dst->accent[1], dst->accent[2], pulse);
+    } else {
+        const int span = RE_TITLE_TRANS_TOTAL_MS - RE_TITLE_TRANS_SWAP_MS;
+        const int p = (int)((t->trans_ms - RE_TITLE_TRANS_SWAP_MS) * 255u / (unsigned)(span > 0 ? span : 1));
+        const int bright = p > 255 ? 255 : p;
+        if (t->active_game == 0) {
+            if (t->pe_snap_valid) memcpy(buf, t->pe_snap, RGB24_BYTES);
+            else memset(buf, 0, RGB24_BYTES);
+            draw_channel_bar(t, buf, 0);
+        } else {
+            compose_re_menu(t, buf, 0);
+        }
+        for (int i = 0; i < RGB24_BYTES; ++i) {
+            buf[i] = (uint8_t)((buf[i] * bright) / 255);
+        }
+    }
+}
+
+static void start_transition(PeReTitle *t, const ReHost *host, int target, int dir, unsigned held) {
+    if (t->active_game == 0 && host && RE_HOST_HAS(host, title_snapshot_native) && ensure_buffers(t)) {
+        /* Always refresh PE's snapshot right before leaving, and clear the channel bar band
+         * so the active browse bar is never baked into the saved PE screen. */
+        t->pe_snap_valid = host->title_snapshot_native(t->pe_snap);
+        if (t->pe_snap_valid) {
+            memset(t->pe_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3, 0, RE_TITLE_BAR_H * RE_TITLE_W * 3);
+        }
+    }
+    t->target_game = target;
+    t->trans_dir = dir >= 0 ? 1 : -1;
+    t->trans_ms = 0;
+    t->trans_swapped = 0;
+    t->browse_ms = 0;
+    t->idle_ms = 0;
+    t->state = RE_TITLE_STATE_TRANSITION;
+    t->wait_release_mask |= held;
+    play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
+    if (t->active_game == 0) stop_title_music(t);
+}
+
+static int start_attract(PeReTitle *t, const ReHost *host, unsigned held) {
+    if (t->active_game <= 0 || t->active_game >= t->game_count) return 0;
+    const ReTitleGameDesc *g = &t->games[t->active_game];
+    const char *mov = (t->attract_toggle && g->attract_alt) ? g->attract_alt : g->attract_mov;
+    t->attract_toggle = !t->attract_toggle;
+    if (!mov || !host || !RE_HOST_HAS(host, title_movie_start)) return 0;
+    stop_title_music(t);
+    if (host->title_movie_start(mov)) {
+        t->state = RE_TITLE_STATE_RE_ATTRACT;
+        t->idle_ms = 0;
+        t->wait_release_mask |= held;
+        return 1;
+    }
+    return 0;
+}
+
+static const ReTitleGameDesc k_known_title_games[] = {
+    {
+        .id = "re2", .label = "RESIDENT EVIL 2",
+        .title_bgm = "re2:music/main00",
+        .title_bg_pic = "re2:title/bg", .title_ui_pic = "re2:title/ui",
+        .backdrop_mov = "re2:movie/opn1stl", .backdrop_alt = "re2:movie/opn1stc",
+        .attract_mov = "re2:movie/titlel", .attract_alt = "re2:movie/titlec",
+        .sfx_move = "re2:sound/core00/wave01",
+        .sfx_confirm = "re2:sound/core00/wave02",
+        .sfx_cancel = "re2:sound/core00/wave03",
+        .theme_primary = "LEON", .theme_alt = "CLAIRE",
+        .backdrop_frame = 320,
+        .accent = {216, 52, 42}, .playable = 1
+    },
+    {
+        .id = "re1", .label = "RESIDENT EVIL",
+        .title_bgm = "re1:music/sep00_0",
+        .backdrop_mov = "re1:movie/dm1", .attract_mov = "re1:movie/dm1",
+        .sfx_move = "re1:sound/bio/wave01",
+        .sfx_confirm = "re1:sound/bio/wave02",
+        .sfx_cancel = "re1:sound/bio/wave03",
+        .backdrop_frame = 60,
+        .accent = {200, 162, 74}, .playable = 0
+    },
+    {
+        .id = "re3", .label = "RESIDENT EVIL 3",
+        .title_bgm = "re3:music/main33",
+        .backdrop_mov = "re3:movie/opn", .attract_mov = "re3:movie/roopne",
+        .attract_alt = "re3:movie/opn", .backdrop_frame = 200,
+        .accent = {224, 90, 43}, .playable = 0
+    },
+    {
+        .id = "dc1", .label = "DINO CRISIS",
+        .title_bgm = "dc1:music/stage00_c0",
+        .backdrop_frame = 24,
+        .accent = {196, 132, 48}, .playable = 0
+    },
+};
+
+void pe_re_title_init(PeReTitle *t) {
+    memset(t, 0, sizeof *t);
+    t->re_backdrop_game = -1;
+    t->ui_game = -1;
+}
+
+void pe_re_title_shutdown(PeReTitle *t) {
+    stop_title_music(t);
+    clear_ui_sheets(t);
+    free(t->pe_snap);
+    free(t->re_backdrop);
+    free(t->frame_buf);
+    memset(t, 0, sizeof *t);
+    t->re_backdrop_game = -1;
+    t->ui_game = -1;
+}
+
+void pe_re_title_clear_games(PeReTitle *t) {
+    t->game_count = 0;
+    t->games[t->game_count++] = (ReTitleGameDesc){
+        .id = "pe1", .label = "PARASITE EVE", .accent = {122, 208, 232}, .playable = 1
+    };
+    if (t->active_game >= t->game_count) t->active_game = 0;
+    if (t->browse_game >= t->game_count) t->browse_game = t->active_game;
+    if (t->return_to_re >= t->game_count) t->return_to_re = 0;
+}
+
+int pe_re_title_add_game(PeReTitle *t, const ReTitleGameDesc *desc) {
+    if (!t || !desc || !desc->id || t->game_count >= RE_TITLE_MAX_GAMES) return 0;
+    if (t->game_count == 0) pe_re_title_clear_games(t);
+    for (int i = 0; i < t->game_count; ++i) {
+        if (!strcmp(t->games[i].id, desc->id)) return 0;
+    }
+    t->games[t->game_count++] = *desc;
+    return 1;
+}
+
+int pe_re_title_add_known(PeReTitle *t, const char *game_id, int playable) {
+    if (!t || !game_id) return 0;
+    for (size_t i = 0; i < sizeof k_known_title_games / sizeof k_known_title_games[0]; ++i) {
+        if (!strcmp(k_known_title_games[i].id, game_id)) {
+            ReTitleGameDesc desc = k_known_title_games[i];
+            desc.playable = playable;
+            return pe_re_title_add_game(t, &desc);
+        }
+    }
+    return 0;
+}
+
+void pe_re_title_set_resume(PeReTitle *t, const ReTitleResumeInfo *info) {
+    if (info) t->resume = *info;
+}
+
+void pe_re_title_remember_return(PeReTitle *t, int game_index) {
+    t->return_to_re = (game_index > 0 && game_index < t->game_count) ? game_index : 0;
+}
+
+void pe_re_title_remember_game_id(PeReTitle *t, const char *game_id) {
+    if (!t || !game_id) {
+        if (t) t->return_to_re = 0;
+        return;
+    }
+    for (int i = 1; i < t->game_count; ++i) {
+        if (t->games[i].id && !strcmp(t->games[i].id, game_id)) {
+            t->return_to_re = i;
+            return;
+        }
+    }
+}
+
+ReTitleAction pe_re_title_take_action(PeReTitle *t) {
+    const ReTitleAction act = t->pending_action;
+    t->pending_action = RE_TITLE_ACT_NONE;
+    return act;
+}
+
+static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent *ev) {
+    if (t->game_count <= 1) return;
+
+    const unsigned dt = ev->dt_ms > 100 ? 100 : ev->dt_ms;
+    t->anim_ms += dt;
+    const unsigned btn = ev->buttons;
+    /* Release gate clears only bits that have been physically let go. */
+    t->wait_release_mask &= btn;
+    const unsigned edges = (btn & ~t->prev_buttons) & ~t->wait_release_mask;
+    t->prev_buttons = btn;
+
+    /* If returning from an RE session, land straight onto that RE title screen once menu_ready. */
+    if (t->return_to_re > 0 && t->state == RE_TITLE_STATE_PE_NATIVE) {
+        t->active_game = t->return_to_re;
+        t->browse_game = t->active_game;
+        t->return_to_re = 0;
+        t->state = RE_TITLE_STATE_RE_MENU;
+        t->idle_ms = 0;
+        t->wait_release_mask |= btn;
+        ensure_re_backdrop(t, host, t->active_game);
+    }
+
+    switch (t->state) {
+        case RE_TITLE_STATE_PE_NATIVE:
+            /* Wait until PE's top-level [parasite eve] menu rows are live. */
+            if (!ev->menu_ready) {
+                t->pe_snap_valid = 0;
+                return;
+            }
+            if (t->pe_bar_dirty > 0) {
+                /* Hold native input for 2 frames while both double-buffered VRAM pages restore. */
+                ev->suppress_native = 1;
+                ev->skip_redraw = 1;
+                return;
+            }
+            if (t->wait_release_mask != 0) {
+                ev->suppress_native = 1;
+                return;
+            }
+            if (edges & (RE_TITLE_LEFT | RE_TITLE_RIGHT)) {
+                const int dir = (edges & RE_TITLE_RIGHT) ? 1 : -1;
+                t->browse_game = (t->active_game + dir + t->game_count) % t->game_count;
+                t->trans_dir = dir;
+                t->browse_ms = 0;
+                t->state = RE_TITLE_STATE_BROWSE_SWITCHER;
+                t->wait_release_mask |= (edges & (RE_TITLE_LEFT | RE_TITLE_RIGHT));
+                play_sfx(t, host, RE_TITLE_SFX_MOVE);
+                ev->suppress_native = 1;
+                ev->reset_timer = 1;
+            }
+            break;
+
+        case RE_TITLE_STATE_BROWSE_SWITCHER:
+            ev->suppress_native = 1;
+            ev->reset_timer = 1;
+            if (t->active_game > 0) ev->skip_redraw = 1;
+            t->browse_ms += dt;
+            if (edges & (RE_TITLE_LEFT | RE_TITLE_RIGHT)) {
+                const int dir = (edges & RE_TITLE_RIGHT) ? 1 : -1;
+                t->browse_game = (t->browse_game + dir + t->game_count) % t->game_count;
+                t->trans_dir = dir;
+                t->browse_ms = 0;
+                play_sfx(t, host, RE_TITLE_SFX_MOVE);
+            } else if (edges & (RE_TITLE_CROSS | RE_TITLE_START)) {
+                const unsigned commit_btn = edges & (RE_TITLE_CROSS | RE_TITLE_START);
+                if (t->browse_game != t->active_game) {
+                    start_transition(t, host, t->browse_game, t->trans_dir, btn | commit_btn);
+                } else {
+                    t->state = (t->active_game == 0) ? RE_TITLE_STATE_PE_NATIVE : RE_TITLE_STATE_RE_MENU;
+                    t->wait_release_mask |= btn | commit_btn;
+                    play_sfx(t, host, RE_TITLE_SFX_CANCEL);
+                }
+            } else if ((edges & (RE_TITLE_CIRCLE | RE_TITLE_UP | RE_TITLE_DOWN)) ||
+                       t->browse_ms >= RE_TITLE_BROWSE_TIMEOUT_MS) {
+                t->browse_game = t->active_game;
+                t->state = (t->active_game == 0) ? RE_TITLE_STATE_PE_NATIVE : RE_TITLE_STATE_RE_MENU;
+                t->wait_release_mask |= btn;
+                if (edges) play_sfx(t, host, RE_TITLE_SFX_CANCEL);
+            }
+            break;
+
+        case RE_TITLE_STATE_TRANSITION:
+            ev->suppress_native = 1;
+            ev->reset_timer = 1;
+            ev->skip_redraw = 1;
+            t->trans_ms += dt;
+            if (!t->trans_swapped && t->trans_ms >= RE_TITLE_TRANS_DEPART_MS) {
+                t->active_game = t->target_game;
+                t->browse_game = t->active_game;
+                t->trans_swapped = 1;
+                t->menu_cursor = 0;
+                t->sub_cursor = 0;
+                t->idle_ms = 0;
+                if (t->active_game > 0) {
+                    ensure_re_backdrop(t, host, t->active_game);
+                    const uint32_t bit = 1u << (unsigned)t->active_game;
+                    if (!(t->intro_seen_mask & bit)) {
+                        t->intro_seen_mask |= bit;
+                        if (start_attract(t, host, btn)) {
+                            /* Prime first decoded frame immediately so stage 2 never flashes blank. */
+                            if (host && RE_HOST_HAS(host, title_movie_tick) && ensure_buffers(t)) {
+                                host->title_movie_tick(t->frame_buf, 0);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            if (t->trans_ms >= RE_TITLE_TRANS_TOTAL_MS) {
+                t->state = (t->active_game == 0) ? RE_TITLE_STATE_PE_NATIVE : RE_TITLE_STATE_RE_MENU;
+                t->wait_release_mask |= btn;
+                if (t->active_game == 0) t->pe_bar_dirty = 2; /* restore both double-buffered pages */
+            }
+            break;
+
+        case RE_TITLE_STATE_RE_MENU:
+            ev->suppress_native = 1;
+            ev->reset_timer = 1;
+            ev->skip_redraw = 1;
+            if (btn) t->idle_ms = 0;
+            else t->idle_ms += dt;
+
+            if (edges & (RE_TITLE_LEFT | RE_TITLE_RIGHT)) {
+                const int dir = (edges & RE_TITLE_RIGHT) ? 1 : -1;
+                t->browse_game = (t->active_game + dir + t->game_count) % t->game_count;
+                t->trans_dir = dir;
+                t->browse_ms = 0;
+                t->state = RE_TITLE_STATE_BROWSE_SWITCHER;
+                play_sfx(t, host, RE_TITLE_SFX_MOVE);
+            } else if (edges & RE_TITLE_UP) {
+                t->menu_cursor = (t->menu_cursor + 3) % 4;
+                play_sfx(t, host, RE_TITLE_SFX_MOVE);
+            } else if (edges & RE_TITLE_DOWN) {
+                t->menu_cursor = (t->menu_cursor + 1) % 4;
+                play_sfx(t, host, RE_TITLE_SFX_MOVE);
+            } else if (edges & RE_TITLE_TRIANGLE) {
+                const ReTitleGameDesc *g = &t->games[t->active_game];
+                const int modes = g->title_bg_pic ? 3 : (g->backdrop_alt ? 2 : 1);
+                if (modes > 1) {
+                    t->backdrop_alt = (t->backdrop_alt + 1) % modes;
+                    ensure_re_backdrop(t, host, t->active_game);
+                    play_sfx(t, host, RE_TITLE_SFX_MOVE);
+                }
+            } else if (edges & (RE_TITLE_CROSS | RE_TITLE_START)) {
+                const ReTitleGameDesc *g = &t->games[t->active_game];
+                if (t->menu_cursor == 0 && g->playable) {
+                    t->sub_cursor = 0;
+                    t->state = RE_TITLE_STATE_RE_SUBMENU;
+                    t->wait_release_mask |= btn;
+                    play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
+                } else if (t->menu_cursor == 1 && g->playable && t->resume.has_continue) {
+                    t->pending_action = RE_TITLE_ACT_CONTINUE;
+                    t->return_to_re = t->active_game;
+                    t->wait_release_mask |= btn;
+                    stop_title_music(t);
+                    play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
+                } else if (t->menu_cursor == 2 && g->playable) {
+                    t->pending_action = RE_TITLE_ACT_LOAD_CARD;
+                    t->return_to_re = t->active_game;
+                    t->wait_release_mask |= btn;
+                    stop_title_music(t);
+                    play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
+                } else if (t->menu_cursor == 3) {
+                    start_attract(t, host, btn);
+                } else {
+                    play_sfx(t, host, RE_TITLE_SFX_CANCEL);
+                }
+            } else if (t->idle_ms >= RE_TITLE_IDLE_ATTRACT_MS) {
+                start_attract(t, host, btn);
+            }
+            break;
+
+        case RE_TITLE_STATE_RE_SUBMENU:
+            ev->suppress_native = 1;
+            ev->reset_timer = 1;
+            ev->skip_redraw = 1;
+            if (btn) t->idle_ms = 0;
+            if (edges & RE_TITLE_UP) {
+                t->sub_cursor = (t->sub_cursor + 4) % 5;
+                play_sfx(t, host, RE_TITLE_SFX_MOVE);
+            } else if (edges & RE_TITLE_DOWN) {
+                t->sub_cursor = (t->sub_cursor + 1) % 5;
+                play_sfx(t, host, RE_TITLE_SFX_MOVE);
+            } else if (edges & RE_TITLE_CIRCLE) {
+                t->state = RE_TITLE_STATE_RE_MENU;
+                t->wait_release_mask |= btn;
+                play_sfx(t, host, RE_TITLE_SFX_CANCEL);
+            } else if (edges & (RE_TITLE_CROSS | RE_TITLE_START)) {
+                if (t->sub_cursor == 4) {
+                    t->state = RE_TITLE_STATE_RE_MENU;
+                    t->wait_release_mask |= btn;
+                    play_sfx(t, host, RE_TITLE_SFX_CANCEL);
+                } else {
+                    static const ReTitleAction k_acts[4] = {
+                        RE_TITLE_ACT_NEW_LEON_A, RE_TITLE_ACT_NEW_CLAIRE_A,
+                        RE_TITLE_ACT_NEW_LEON_B, RE_TITLE_ACT_NEW_CLAIRE_B
+                    };
+                    t->pending_action = k_acts[t->sub_cursor];
+                    t->return_to_re = t->active_game;
+                    t->wait_release_mask |= btn;
+                    stop_title_music(t);
+                    play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
+                }
+            }
+            break;
+
+        case RE_TITLE_STATE_RE_ATTRACT:
+            ev->suppress_native = 1;
+            ev->reset_timer = 1;
+            ev->skip_redraw = 1;
+            if (edges != 0) {
+                if (host && RE_HOST_HAS(host, title_movie_stop)) host->title_movie_stop();
+                t->state = RE_TITLE_STATE_RE_MENU;
+                t->idle_ms = 0;
+                t->wait_release_mask |= btn;
+            } else if (host && RE_HOST_HAS(host, title_movie_tick) && ensure_buffers(t)) {
+                if (!host->title_movie_tick(t->frame_buf, dt)) {
+                    if (RE_HOST_HAS(host, title_movie_stop)) host->title_movie_stop();
+                    t->state = RE_TITLE_STATE_RE_MENU;
+                    t->idle_ms = 0;
+                }
+            } else {
+                t->state = RE_TITLE_STATE_RE_MENU;
+            }
+            break;
+    }
+
+    update_title_music(t);
+}
+
+static void tick_stage_render(PeReTitle *t, const ReHost *host) {
+    if (t->game_count <= 1 || !host || !RE_HOST_HAS(host, title_draw_rgb24) || !ensure_buffers(t)) return;
+
+    if (t->state == RE_TITLE_STATE_PE_NATIVE) {
+        if (!t->pe_snap_valid && RE_HOST_HAS(host, title_snapshot_native)) {
+            t->pe_snap_valid = host->title_snapshot_native(t->pe_snap);
+        }
+        if (t->pe_bar_dirty > 0 && t->pe_snap_valid) {
+            /* Restore full PE screen on BOTH double-buffered pages after returning from RE. */
+            memcpy(t->frame_buf, t->pe_snap, RGB24_BYTES);
+            draw_channel_bar(t, t->frame_buf, 0);
+            host->title_draw_rgb24(t->frame_buf, 0, RE_TITLE_H);
+            t->pe_bar_dirty--;
+            return;
+        }
+        /* Composite only the bottom 28-px channel strip over PE's saved strip. */
+        if (t->pe_snap_valid) {
+            memcpy(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
+                   t->pe_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
+                   RE_TITLE_BAR_H * RE_TITLE_W * 3);
+        } else {
+            memset(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3, 0, RE_TITLE_BAR_H * RE_TITLE_W * 3);
+        }
+        draw_channel_bar(t, t->frame_buf, 0);
+        host->title_draw_rgb24(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3, RE_TITLE_BAR_Y, RE_TITLE_BAR_H);
+        return;
+    }
+
+    if (t->state == RE_TITLE_STATE_BROWSE_SWITCHER && t->active_game == 0) {
+        if (t->pe_snap_valid) {
+            memcpy(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
+                   t->pe_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
+                   RE_TITLE_BAR_H * RE_TITLE_W * 3);
+        } else {
+            memset(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3, 0, RE_TITLE_BAR_H * RE_TITLE_W * 3);
+        }
+        draw_channel_bar(t, t->frame_buf, 1);
+        host->title_draw_rgb24(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3, RE_TITLE_BAR_Y, RE_TITLE_BAR_H);
+        return;
+    }
+
+    if (t->state == RE_TITLE_STATE_TRANSITION) {
+        compose_transition(t, t->frame_buf);
+        host->title_draw_rgb24(t->frame_buf, 0, RE_TITLE_H);
+        return;
+    }
+
+    if (t->state == RE_TITLE_STATE_RE_MENU || t->state == RE_TITLE_STATE_RE_SUBMENU ||
+        (t->state == RE_TITLE_STATE_BROWSE_SWITCHER && t->active_game > 0)) {
+        ensure_re_backdrop(t, host, t->active_game);
+        compose_re_menu(t, t->frame_buf, t->state == RE_TITLE_STATE_BROWSE_SWITCHER);
+        host->title_draw_rgb24(t->frame_buf, 0, RE_TITLE_H);
+        return;
+    }
+
+    if (t->state == RE_TITLE_STATE_RE_ATTRACT) {
+        host->title_draw_rgb24(t->frame_buf, 0, RE_TITLE_H);
+    }
+}
+
+void pe_re_title_event(PeReTitle *t, const ReHost *host, ReHostTitleEvent *ev) {
+    if (!t || !ev) return;
+    if (ev->stage == 0) {
+        if (t->return_to_re > 0) ev->skip_intro_video = 1;
+        return;
+    }
+    if (ev->stage == 1) {
+        tick_stage_input(t, host, ev);
+        return;
+    }
+    if (ev->stage == 2) {
+        /* Only render on PE native once PE's menu rows are ready (avoid drawing over logo fade). */
+        if (t->state == RE_TITLE_STATE_PE_NATIVE && !ev->menu_ready) return;
+        tick_stage_render(t, host);
+    }
+}

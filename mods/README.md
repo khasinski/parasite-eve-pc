@@ -75,7 +75,7 @@ mods/
   pe_src_re2/          import source: Resident Evil 2 (its readers, naming table and rig)
   pe_src_re3/          import source: Resident Evil 3 (its reader, naming table and rig)
   pe_src_dc1/          import source: Dino Crisis (Regina's outfits; its reader, naming table and rig)
-  host/import/         the importer core (disc images, store, catalog, PE formats); see Import below
+  import/core/         the importer core (disc images, store, catalog, PE formats); see Import below
 ```
 
 ## Combat presets
@@ -158,16 +158,48 @@ its death animation, then the game's own death fade, EXP (hpMirror = exp) and fr
 PE_HOOK_ACTOR_RENDER (Entity_FrameUpdate, before posing) the mod poses the pack's model (every
 vertex on its bone, joint vertices half and half on two) and links it as textured triangles,
 depth-sorted like the game's, and returns nonzero so the game skips its own posing, draw and
-shadow for that actor. The texture goes to VRAM x 320..511, y 256..511 (palettes x 512, y 500..),
-which no battle room uses; what was there is saved and put back after the battle. Pack fields the
+shadow for that actor. Rooms keep their pictures in VRAM in no fixed place, so the texture and
+palettes go to blocks chosen per battle: while the battle opens, the mod reads each frame's
+ordering table (PE_HOOK_FIELD_BACKGROUND stage 1) and marks the VRAM every textured packet reads;
+at the join each block goes where nothing was read, with the fewest non-black pixels (x 320,
+y 256 and palettes x 512, y 500 first). What was there is saved and put back after the battle. Pack fields the
 brain reads: hp, defense, exp; "behavior" {speed, charge, radius, stagger}; per attack "power"
 (else "damage"), "range" and "hit" (else half the animation). Tests: `mod-enemy-pack` (loader,
 refusals, posing, behavior fields; a real pack with PE_TEST_ENEMY_PACK) and `enemy-import-nemesis`
 (PE_TEST_DISC + PE_TEST_ENEMY_PACK: alone and beside the room's enemies, it appears, walks,
-attacks, is hurt, dies, the battle is won and the VRAM block given back).
+attacks, is hurt, dies, the battle is won and the VRAM block given back) and `enemy-import-rooms`
+(the same pack in every fight of the list: the room's picture stays whole when it joins).
+
+**Guessed profiles** (`import/core/pe_imp_guess.c`): any catalogued `enemy/` model with moves
+beside it (`<id>/moves`) is built as an enemy even when no game mod wrote it a profile. Every move is
+posed and measured in the model's own height (does it loop, how much it moves, its height at the
+start, lowest and end, how far it reaches out past its first frame, hit and sound frames), and the
+roles are picked from that: idle (loops, stands, moves least), die (starts standing, ends at half
+height or lower), walk (loops, stands, moves more than the idle), hurt (6-45 frames, starts and ends
+standing, reaches out little; the most motion), attack and attack2 (start and end standing, reach out
+furthest any way; source hit frames first). HP, EXP, defense, power, radius and speed follow its size.
+What the moves can't tell comes from the game (`pe_imp_set_enemy_defaults`: yaw and units; RE1-3
+register 3072 and 190 per mille). Measured on RE3's six hand-profiled monsters (the same death for 4,
+walk for 4) and every RE2 Disc 1 enemy model (70 built, 54 with idle + death + attack; the others are
+critters with no death or no attack move). Every build writes the profile it used into the pack folder
+as `profile.json` (moves by number, sizes, attacks, behaviour) and its SHA-256 as `profile.made`;
+when the player changes `profile.json`, the pack counts as out of date and the next build uses the
+file (a hand-made profile can be changed the same way). Tests: `mod-enemy-guess` (made-up moves;
+PE_TEST_RE3_PC, PE_TEST_RE2_DISC, PE_TEST_RE1_DISC for the real ones; PE_GUESS_DUMP=1 prints every
+move's measurements), and `enemy-import-nemesis` with a guessed pack (RE2 EM10, EM20, EM2A pass).
+
+From an imported RE2 room, a fight trip can bring up to three eligible room placements into battle.
+It builds missing packs on demand and reports defeated placements back to the room. The Fights
+menu's manual enemy choice is the fallback when a manual trip finds no usable room enemies.
+**Texture pages and palettes**: a face's `page` and `clut` are PS1 words for every reader (the RE3 EMD
+reader now converts its page byte, x = u + 2 * byte, to page word 0x80 | byte / 64, and its palette
+row to a CLUT word, row << 6); the enemy builder places a texel at (page & 15 - the first page the
+faces use) * 128 + u and takes the palette as the CLUT word's row (clut >> 6) less the first row used,
+as the costume builder does. Before, RE2 enemies lost every face (pages 0x80/0x81 read as x = 256+)
+or drew with the first palette only.
 
 **Built in the game (F1 > Import)**, the same way as costumes: a source game's mod registers
-readers, a naming table and an **enemy profile** (`host/import/pe_imp_enemy.h`: moves for the
+readers, a naming table and an **enemy profile** (`import/core/pe_imp_enemy.h`: moves for the
 roles and attacks, HP, power, reach, height, sounds) for an asset; the `enemies` builder target
 (pe_enemy_build.c, pe_enemy_target.c, "Build as an enemy") turns the catalogued Model, its
 Animation and its Sounds into a pack in `<prefs>/pe_enemies/<game>-<name>/` (targets may now name
@@ -178,13 +210,17 @@ once). Importer core additions: Model v2 (optional per-corner skin: bone + secon
 only for skinned models), the Animation type (moves, frames, per-frame events), and a PC game
 folder of RE3 `rofs*.dat` archives opened like a disc image (pe_imp_rofs.c). pe_src_re3 reads RE3
 PC enemies (`ROOM/EMD/EM??.EMD` + TIM: skinned model and all moves; step flag 0x800 = hit frame,
-top 4 bits = sound) and enemy sound banks (`DATA/SOUND/E_??.VH` + VB, as tones at their pitch);
-Nemesis = EM34 with his profile and an automatic build once the RE3 PC folder is in the import
-folders. The PS1 disc keeps its enemies in each room's bundle, `CD_DATA/STAGEs/Rsrr.BIN` (u32 size,
+top 4 bits = sound) and enemy sound banks (`DATA/SOUND/E_??.VH` + VB, as tones at their pitch;
+sound banks come in three tone-table layouts (packed, 16 slots a program, or the largest program's
+count), told apart by where the sample table ends). Profiles with automatic builds once the RE3 PC
+folder is in the import folders: Nemesis (EM34), Zombie (EM10), Cerberus (EM20), Hunter (EM22),
+Giant Spider (EM25) and Drain Deimos (EM28); an attack may name its own hit frame (`hit`), else the
+move's 0x800 frame or its furthest reach is used. The PS1 disc keeps its enemies in each room's bundle, `CD_DATA/STAGEs/Rsrr.BIN` (u32 size,
 u32 count, per entry u32 length and tag, entries on 2 KB boundaries; tag byte 3 = the enemy number,
 byte 1 = 1 for its TIM, byte 2 a version): the same EMD and TIM formats, read by `g_re3_emd_ps1`
 into `enemy/em<nn>-<version>` and its moves (85 from 64 enemies; 21 come in two versions whose later
-move sets differ). The Nemesis profile still names the PC file's `enemy/em34`. RE2's PS1 enemies are
+move sets differ). The profiles still name the PC files' `enemy/em<nn>`; the PS1 ones get guessed
+profiles (below). RE2's PS1 enemies are
 in `PL0/PLD/CDEMD0.EMS` and `CDEMD2.EMS`: TIM + EMD pairs on 2 KB boundaries (the archive's own index
 holds RAM addresses and isn't read). An EMD's directory names 8 sections: unknown, three move sets
 (EDD, EMR), the MD1 mesh; read as a PLD's model plus RE2's room-animation move format, by
@@ -222,9 +258,11 @@ small move sets of 7 and 9 bones (likely the weapon's own moving parts; `extra-m
 where they read), 7 the weapon's MD2 mesh and 8 its picture. The weapon Model (84) is composed as
 RE2's: MD2 object 0 replaces part 11 (BioRand leaves RE3 as a to-do; object 0's faces use the hand's
 palette and page and their UVs land in the pasted picture). Identical weapon files exist (PL00W02 = PL00W03), so the weapon
-readers key the store by path. Tests: `mod-re3-enemy` (archives, EMD, tones and a scan on made-up data;
-PE_TEST_RE3_PC = the RE3 PC folder adds EM34 and E_34) and `mod-enemy-build` (builder on made-up
-data; with PE_TEST_RE3_PC Nemesis built from the store into `enemy-build-test/nemesis`).
+readers key the store by path. Tests: `mod-re3-enemy` (archives, EMD, tones in
+all three layouts and a scan on made-up data; PE_TEST_RE3_PC = the RE3 PC folder adds EM34, E_34
+and every enemy model in the folder) and `mod-enemy-build` (builder on made-up data; with
+PE_TEST_RE3_PC nothing in the folder refused and all six built from the store into
+`enemy-build-test/<name>`).
 
 ## Quick save (pe_quicksave)
 
@@ -833,7 +871,7 @@ host/pe_equip_sync.c (a host feature, so it works whichever mods are loaded) rer
 equipment rebuild in free field whenever the equipped gun or armor record changes, so Catalog,
 Tool, Rebuild and editor changes reach the next battle.
 
-## Import (pe_import, pe_src_<game>, host/import)
+## Import (pe_import, pe_src_<game>, import/core)
 
 F1 > Import brings models from the player's other PlayStation games into Parasite Eve, in the game
 itself (PC and PS5, no outside tools). The player only provides the discs: disc images (.cue with
@@ -876,18 +914,18 @@ rooms sharing 42, one catalog entry each; its compact banks are rebuilt as stand
 (the AKAO songs inside the LZS-compressed `FIELD/*.DAT` files and `ENEMY6/*.SND`, 92 across the
 three discs, one entry per song number; they play on the game's own instrument bank, `INSTR.DAT`
 and `INSTR.ALL`, cataloged once as `ff7:bank/instr`). Square's AKAO sequences play through
-`host/import/pe_imp_akao.c` (first-generation AKAO: notes, ties, rests, octaves and the
+`import/core/pe_imp_akao.c` (first-generation AKAO: notes, ties, rests, octaves and the
 instruments' pitch tables, envelopes, loops and jumps, tempo, drum kits; reverb, LFOs and
 overlay voices aren't modelled). `mod-akao` tests it on made-up songs and on FF7 CD1 with
 `PE_TEST_FF7_DISC` (`PE_TEST_AKAO_WAV`). Choose a track and **Play track**: it plays from the game's own
-sequence and instruments, looping until **Stop**. `host/import/pe_imp_seq.c` renders a PS1
+sequence and instruments, looping until **Stop**. `import/core/pe_imp_seq.c` renders a PS1
 sequence (SEQ) on its bank (VAB) to 44.1 kHz stereo: programs and key-split tones, the SPU's
 ADSR envelope, pitch bend, volume, pan and expression, and the sequence's loop marks; reverb
 isn't modelled. Plain C, so the same renderer can prepare tracks offline for in-game use later;
 on PC the audio service (`play_song`, `stop_song`, `song_playing`) pulls it from an SDL stream.
 `mod-seq` tests it on made-up songs, on RE2's MAIN00 with `PE_TEST_RE2_DISC`
 (`PE_TEST_SEQ_WAV` writes what it rendered to a WAV file) and on RE1's 94 with
-`PE_TEST_RE1_DISC`. Streamed tracks play through `host/import/pe_imp_xa.c` (CD-XA ADPCM,
+`PE_TEST_RE1_DISC`. Streamed tracks play through `import/core/pe_imp_xa.c` (CD-XA ADPCM,
 resampled to 44.1 kHz); readers set `xa` to get a file's audio sectors (`pe_imp_disc_xa`,
 raw `.bin` images only). `mod-xa` tests it on made-up sectors and on Dino Crisis's tracks with
 `PE_TEST_DC1_DISC` (`PE_TEST_XA_WAV`).
@@ -911,7 +949,7 @@ import scan. Collision and in-game room placement are separate from this export.
 with `PE_TEST_RE1_DISC`, `PE_TEST_RE2_DISC`, and `PE_TEST_RE3_DISC`.
 Set `PE_TEST_ROOMS_DIR` to write background previews during that test.
 
-**Room logic (RE1, RE2, RE3).** `host/import/pe_imp_rdt.c` reads what happens in a room from its RDT:
+**Room logic (RE1, RE2, RE3).** `import/core/pe_imp_rdt.c` reads what happens in a room from its RDT:
 the doors (zone, where each leads, starting camera, door animation and sound, lock), the trigger
 zones, item pickups and enemy placements declared by the room's scripts, and the camera switch
 zones. It walks the scripts with the games' instruction sizes (from IntelOrca's biohazard-utils,
@@ -924,7 +962,7 @@ instruction set; its event scripts aren't walked yet). `PE_TEST_RDT_ROOM=ROOM106
 doors. Not used by the game yet.
 
 **RoomLogic: the contract for the room runtime.** A scan now also stores each RE room file as a
-**RoomLogic** record (`host/import/pe_imp_logic.h`), cataloged as `<game>:logic/<stage><room>`
+**RoomLogic** record (`import/core/pe_imp_logic.h`), cataloged as `<game>:logic/<stage><room>`
 plus `-<player>` for RE1 and RE2, where Chris/Jill and Leon/Claire have their own scripts (for
 example `re2:logic/105-0`). It holds game-neutral records (doors, trigger zones, item pickups,
 camera zones, enemy placements as their source instruction) and keeps the room's collision,
@@ -959,7 +997,7 @@ script; 83) aren't read.
 that shows imported models, read [docs/IMPORT_MODELS.md](../docs/IMPORT_MODELS.md): readers stay
 faithful, mods never fix models, and each kind of fix has one place (reader, fit layer, builder or a
 data table), measured with the model audit (`test-mod-model-audit`). Mods take models through the fit layer
-(`host/import/pe_imp_fit.c`): `pe_imp_fit(store, id, use, ...)` gives a copy fit for a costume, enemy,
+(`import/core/pe_imp_fit.c`): `pe_imp_fit(store, id, use, ...)` gives a copy fit for a costume, enemy,
 held weapon or prop, or a reason it can't serve; the costume and enemy targets use it.
 
 **Room objects (RE2).** The 3D props an RE2 room places (typewriters, boxes, floor items, swinging
@@ -981,7 +1019,7 @@ of a file keeps its own store folder with `path_key`. `mod-rdt` saves and loads 
 damaged one, builds one for every room on the discs (about 0.8 MB for RE1, 1.3 MB for RE2, 1.7 MB
 for RE3), and scans RE2 into a store and reads room 105's doors back through the catalog.
 
-**Door transitions.** Each RE door file becomes a **DoorScene** record (`host/import/pe_imp_door.c`,
+**Door transitions.** Each RE door file becomes a **DoorScene** record (`import/core/pe_imp_door.c`,
 same sectioned container as RoomLogic, `doorscene.bin`), cataloged as `door/<name>` (RE3:
 `door/<stage>-<name>`, as RE3 keeps doors per stage). RE2's `COMMON/DOOR/DOORnn.DO2` holds a sound
 bank (`VAB0`; its samples start 8 bytes after the bank header) and the 3D door scene (`SCN0`:
@@ -1006,7 +1044,7 @@ the letters of "S.T.A.R.S."; its entries starting 04 are cues, kept as empty str
 (518 / 958 / 1,110 messages with text). RE1's event scripts are kept as stored
 (`SCD2`): they're state machines with nested actor streams, decoded by the runtime's interpreter.
 
-**Items.** Each RE game's item table is an **ItemTable** record (`host/import/pe_imp_items.c`,
+**Items.** Each RE game's item table is an **ItemTable** record (`import/core/pe_imp_items.c`,
 `itemtable.bin`, same container), cataloged as `<game>:items/all` and built when the game's icon
 file is scanned (RE1 `DATA/ITEM_ALL.PIX`, RE2 `COMMON/DATA/ITEMALL.PIX`, RE3 `CD_DATA/ETC/ITEMI.PIX`).
 `NAME` holds each item number with its name (from biohazard-utils' lists, MIT; RE1 75, RE2 124, RE3
@@ -1024,7 +1062,7 @@ RE2's map pages are still grey: no fixed palette was found, and the map screen r
 state (visited, current), so the colours are probably set by the game's code.
 
 **Movies.** Each RE STR movie (RE1 `ZMOVIE`, RE2 `ZMOVIE` and the player's `PL0`/`PL1` `ZMOVIE`, RE3 `CD_DATA/ZMOVIE`) is
-copied once into the store as a **Movie** (`host/import/pe_imp_movie.c`, `movie.bin`): a frame
+copied once into the store as a **Movie** (`import/core/pe_imp_movie.c`, `movie.bin`): a frame
 index, its MDEC frames (320 x 240 in RE1, 320 x 160 letterboxed in RE2 and RE3; decoded by
 `pe_imp_mdec.c` like the room backgrounds) and its CD-XA sound sectors as stored. That is about
 1 GB for all the discs (RE1 296 MB, RE2 330 MB a disc, RE3 120 MB). The sound needs a raw `.bin`
@@ -1033,7 +1071,7 @@ image; an `.iso` has none. A reader can ask for a file and its XA sectors togeth
 `mod-rdt` reads a short movie from each disc, saves and loads it, and decodes a frame.
 
 **Files (readable documents).** The file pictures are kept as stored in **Pictures** records
-(`host/import/pe_imp_pictures.c`, `pictures.bin`, the sectioned container; one or more PS1 TIMs, with
+(`import/core/pe_imp_pictures.c`, `pictures.bin`, the sectioned container; one or more PS1 TIMs, with
 a TIM decoder to RGBA for 4-, 8- and 15-bit TIMs): RE1 `ITEM_M2/FILE*.TIM` as `files/<name>` (19),
 RE2 `COMMON/DATA/FILES.TIM` as `files/all` (216 TIMs), RE3 `CD_DATA/ETC/FILEGU.PIX` as `files/all`
 (183). Each document is an 8-bit background followed by its 4-bit text pages (a page may follow the
@@ -1072,9 +1110,16 @@ screen shows as more of the game opens up. `mod-rdt` decodes every map picture.
 Other games' files are read only then, when the player asks, never during play. Aya's data comes
 from the PE discs the game has open (`g_CdImageVolumes`, CUE/BIN or CHD).
 
-- `host/import/`: the core. `pe_imp.h` (disc images, the Model type, readers, rigs, targets, store,
-  catalog, packs), `pe_imp_pe.h` (PE's model and row formats, retargeting, the rows rooms install),
-  `pe_imp_rig.h` (a rig profile). Plain C with stdio; its own JSON reader (no cJSON on PS5).
+- `import/core/`: the core, game-neutral. `pe_imp.h` (disc images, the Model type, readers, rigs,
+  targets, store, catalog, packs), `pe_imp_rig.h` (a rig profile). Plain C with stdio; its own JSON
+  reader (no cJSON on PS5). Builder targets get the game's own data through `PeImpBuild.host`.
+- `import/targets/pe1/`: Parasite Eve's side, outside the core. `pe_imp_pe.h` (PE's model and row
+  formats, retargeting, the rows rooms install; a PE1 target's `PeImpBuild.host` is a
+  `PeImpPe1Build`). A PE2 port adds `import/targets/pe2/` beside it.
+- `pe_import/`: the F1 > Import menu and the automatic import, game-neutral; what they need from
+  the game goes through `import_host.h`, whose PE1 adapter is `pe_import/hosts/pe1/`. The build's
+  portability check (`mods/cmake/CheckRePortability.cmake`) refuses PE1 headers, globals and hook
+  IDs in all of these, and `pe_imp_pe.h` outside the PE1 folders.
 - `pe_src_<game>/`: one mod per source game registers its readers, naming table and rigs. Nothing
   in the core names a game. RE1's people are rigid like RE2's, in another bone order; its reader
   puts them in RE2's order (`pe_src_re1_emd.c`). RE3's people are skinned (an arm is one mesh in the root's frame, a
