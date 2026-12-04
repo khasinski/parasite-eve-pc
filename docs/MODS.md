@@ -73,7 +73,7 @@ change the balance and are not needed for normal play.
 
 ## Gameplay
 
-- [PE Enhancements player guide](pe-enhancements/README.md). Built into mod-enabled builds. Open **F1 → PE Enhancements** for movement, combat, inventory, the Junk economy, shops, and collection features.
+- Open **F1 → PE Enhancements** in a mod-enabled build for movement, combat, inventory, the Junk economy, shops, and collection features. The guide covers menu paths and defaults for the minimap, exploration assists, EX combat, and more. [PE Enhancements player guide](pe-enhancements/README.md)
 
 ## Visuals and language
 
