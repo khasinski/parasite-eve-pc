@@ -16,6 +16,13 @@ Initialize the repository submodules, install JDK 21, Android SDK 35 and NDK
 Set `JAVA_HOME` and `ANDROID_HOME` if the tools are not discovered automatically.
 The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+The version comes from `project(parasite-eve-pc VERSION ...)` in `CMakeLists.txt`.
+`:app:assembleRelease` signs with the release key when `PE_ANDROID_KEYSTORE` (a PKCS#12
+file), `PE_ANDROID_KEYSTORE_PASSWORD` and `PE_ANDROID_KEY_ALIAS` are set; otherwise it
+uses the debug key. The `android` CI job builds the published experimental APK this way
+from the repository secrets and checks its signing certificate. An APK signed with a
+different key cannot be installed over the published one.
+
 ## Disc images
 
 Use **Import disc images** to select a folder containing your own CUE/BIN files.
@@ -32,8 +39,19 @@ hides the touch gamepad; disconnecting it restores touch. The Settings button
 opens the existing native settings menu. Touch input is cleared on pause, focus
 loss and controller changes.
 
+On a fresh configuration, press both stick buttons (L3 + R3) to open Settings
+with a physical controller. D-pad navigates, the bottom face button confirms,
+and the right face button goes back. The existing settings menu also provides
+access to Mods. The Settings bindings can be changed in Controls; saved bindings
+take precedence over these defaults. Existing configurations with unbound
+Settings shortcuts can assign them using the on-screen Settings button.
+
 Complete Android settings integration
 and device compatibility testing remain unfinished. The desktop file dialog is not an Android file picker.
+The disc settings page's **Launcher tools / Close game** row ends the current
+game session. Use the Android launcher for disc import and save backup/import;
+it does not attempt to start a desktop setup subprocess. Save your progress
+before closing the game.
 Native save-load requests across missing discs have been tested in both directions.
 Continuous campaign and physical-device testing remain unfinished.
 Do not distribute this APK as a finished Android port.

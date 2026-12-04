@@ -1,4 +1,15 @@
 plugins { id 'com.android.application' }
+
+// The APK version follows the game: project(parasite-eve-pc VERSION x.y.z) in CMakeLists.txt.
+def peVersion = (file('../../CMakeLists.txt').text =~ /project\(parasite-eve-pc VERSION (\d+)\.(\d+)\.(\d+)/)
+if (!peVersion.find()) throw new GradleException('Game version not found in CMakeLists.txt')
+def (peMajor, peMinor, pePatch) = [1, 2, 3].collect { peVersion.group(it) as int }
+
+// Release signing comes from the environment (CI secrets). Without it, release builds
+// fall back to the debug key, which cannot update an APK signed with the release key.
+def peKeystore = System.getenv('PE_ANDROID_KEYSTORE')
+def peReleaseSigned = peKeystore != null && !peKeystore.isEmpty()
+
 android {
     namespace 'com.khasinski.parasiteeve'
     compileSdk 35
@@ -8,8 +19,8 @@ android {
         minSdk 26
         targetSdk 35
         testInstrumentationRunner 'com.khasinski.parasiteeve.TouchControlsTest'
-        versionCode 2
-        versionName '0.16.0-android-development'
+        versionCode peMajor * 10000 + peMinor * 100 + pePatch
+        versionName "${peMajor}.${peMinor}-android-experimental"
         externalNativeBuild {
             cmake {
                 targets 'parasite-eve-pc'
@@ -29,5 +40,21 @@ android {
     sourceSets.main.java.srcDirs = ['src/main/java',
         '../../third_party/psyz/external/SDL/android-project/app/src/main/java']
     externalNativeBuild.cmake.path '../../CMakeLists.txt'
-    buildTypes.release.minifyEnabled false
+    signingConfigs {
+        release {
+            if (peReleaseSigned) {
+                storeFile file(peKeystore)
+                storeType 'pkcs12'
+                storePassword System.getenv('PE_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('PE_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('PE_ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig peReleaseSigned ? signingConfigs.release : signingConfigs.debug
+        }
+    }
 }

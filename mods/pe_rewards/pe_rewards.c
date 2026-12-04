@@ -75,6 +75,15 @@ static const PeWalletApi *pe_rw_wallet(void) {
 }
 static const PeJunkApi *pe_rw_junk(void) { return (const PeJunkApi *)pe_service_get("junk", 1); }
 static const PeCatalogApi *pe_rw_catalog(void) { return (const PeCatalogApi *)pe_service_get("catalog", 1); }
+typedef struct PeExRewardsApi {
+    int (*regular_bonus_active)(void);
+    int (*chrysler_junk_cap)(void);
+    int (*rare_pity_bonus)(void);
+} PeExRewardsApi;
+static const PeExRewardsApi *pe_rw_ex_rewards(void) {
+    const PeExRewardsApi *ex = (const PeExRewardsApi *)pe_service_get("ex_rewards", 1);
+    return (ex && ex->regular_bonus_active && ex->regular_bonus_active()) ? ex : NULL;
+}
 static int pe_rw_enabled(void) { const PeJunkApi *j = pe_rw_junk(); return j && j->enabled() && pe_rw_wallet(); }
 static int pe_rw_preset(void) { const PeWalletApi *w = pe_rw_wallet(); const int p = w ? w->preset() : 1; return p >= 0 && p < 3 ? p : 1; }
 static int pe_rw_armor_has(int effect) { const PeJunkApi *j = pe_rw_junk(); return j && j->armor_has(effect); }
@@ -246,6 +255,8 @@ static uint32_t pe_rw_rare_guarantee(void) {
 
 static uint32_t pe_rw_pity_step(void) {
     uint32_t step = pe_rw_armor_has(PE_FX_LUCKY_FIND) ? 2u : 1u;
+    const PeExRewardsApi *ex = !s_rw_boss_battle ? pe_rw_ex_rewards() : NULL;
+    if (ex && ex->rare_pity_bonus) step += (uint32_t)ex->rare_pity_bonus();
     if (s_rw.charm_left) step *= 2u;
     return step;
 }
@@ -382,7 +393,10 @@ static int pe_rw_on_rewards(void *ctx, void *user) {
     const PeHookRewards *r = (const PeHookRewards *)ctx;
     const PeWalletApi *wallet = pe_rw_wallet();
     const uint32_t exp = (uint32_t)r->exp, per = s_rw_tune_exp_per_junk > 0 ? (uint32_t)s_rw_tune_exp_per_junk : 1u;
-    const uint32_t cap = (uint32_t)(s_rw_boss_battle ? s_rw_tune_boss_cap : s_rw_tune_battle_cap);
+    const PeExRewardsApi *ex = !s_rw_boss_battle ? pe_rw_ex_rewards() : NULL;
+    const uint32_t reg_cap = (ex && ex->chrysler_junk_cap && ex->chrysler_junk_cap() > s_rw_tune_battle_cap)
+        ? (uint32_t)ex->chrysler_junk_cap() : (uint32_t)s_rw_tune_battle_cap;
+    const uint32_t cap = s_rw_boss_battle ? (uint32_t)s_rw_tune_boss_cap : reg_cap;
     uint32_t earned = (uint32_t)s_rw_tune_floor + exp / per, hits = 0;
     int s;
     (void)user;

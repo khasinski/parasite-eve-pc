@@ -202,7 +202,7 @@ int pe_enemy_pack_name(const char *asset_id, char *out, size_t n) {
     return 0;
 }
 
-/* <prefs>/pe_enemies/<game>-<name>: where F1 > Fights lists packs ("re3-nemesis") */
+/* <prefs>/pe_enemies/<game>-<name>: where F1 > PE Enhancements > Debug > Fights lists packs ("re3-nemesis") */
 static int enemy_folder(const PeImpAsset *a, char *folder, size_t fn) {
     char name[64], sub[96];
     if (pe_enemy_pack_name(a->id, name, sizeof name)) return -1;

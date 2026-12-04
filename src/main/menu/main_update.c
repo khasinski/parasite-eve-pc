@@ -483,6 +483,7 @@ void Menu_MainUpdate(s32 arg0) {
                             temp_v1_5 = entity0;
                             temp_a0_2 = temp_v1_5->effect;
                             if ((temp_a0_2 != NULL) && (*temp_s2 & 0x4000)) {
+                                int strike_resolved = 0;
                                 temp_v1_6 = temp_v1_5->coreFlags;
                                 if ((temp_v1_6 < 0) && ((temp_a0_2->state - 1) < 2U)) {
                                     temp_v1_7 = ((unsigned int)temp_v1_6 >> 0x15) & 7;
@@ -491,6 +492,7 @@ void Menu_MainUpdate(s32 arg0) {
                                     }
                                     *temp_s2 |= 0x10000000;
                                     Entity_ResolveDropTable(var_s0);
+                                    strike_resolved = 1;
                                     D_8009D254->motionX = 0;
                                     D_8009D254->motionY = 0;
                                     D_8009D254->motionZ = 0;
@@ -518,7 +520,9 @@ void Menu_MainUpdate(s32 arg0) {
 
                                 desc_state = g_ActiveActor;
                                 temp_v1_8 = (s16) desc_state->curHP;
-                                if ((s16) desc_state->maxHP >= temp_v1_8) {
+                                /* Refresh the damage panel only for a resolved strike or an HP change. */
+                                if ((s16)desc_state->maxHP >= temp_v1_8 &&
+                                    (strike_resolved || (s16)desc_state->hpMirror != temp_v1_8)) {
                                     BattleEntity *d254;
 
                                     d254 = D_8009D254;

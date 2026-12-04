@@ -17,6 +17,10 @@ void Menu_DrawItemListInvPanel(MenuWidgetNode *node);
 void Menu_SetupSkillSubmenu(MenuWidgetNode *node);
 void Menu_StepSkillList(MenuWidgetNode *panel, int refresh);
 void Menu_OpenRenameScreen(int item);
+typedef void (*MenuStagedRenameCallback)(int confirmed, const unsigned char *text, void *ctx);
+void Menu_OpenStagedRenameScreen(ItemDataRecord *record, unsigned char *buffer,
+                                 const unsigned char *initial_text,
+                                 MenuStagedRenameCallback on_done, void *ctx);
 void Menu_ReopenEquipScreen(void);
 int Menu_SkillActionHandler(MenuWidgetNode *node, unsigned int flags);
 int Menu_GetItemSlotAvailability(int index);

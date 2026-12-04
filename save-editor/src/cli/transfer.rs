@@ -1,7 +1,24 @@
 //! Transfer commands.
 use super::*;
 
-pub(super) fn cmd_import_psyz(source: &PathBuf, target_dir: &PathBuf) -> Result<()> {
+pub(super) fn cmd_import_psyz(
+    source: &PathBuf,
+    target_dir: &PathBuf,
+    game: Option<&std::path::Path>,
+) -> Result<()> {
+    // Into the game's own card: the game imports it, so it is journaled and can be undone.
+    if let Some(card) = game_card_of(target_dir) {
+        let game = crate::game_cli::find_game(game).context(
+            "This folder is the game's memory card; the game does that import (so it can be undone)",
+        )?;
+        let args: Vec<std::ffi::OsString> = vec![
+            "import".into(),
+            source.into(),
+            "--to".into(),
+            (card + 1).to_string().into(),
+        ];
+        return crate::game_cli::forward(&game, &args);
+    }
     let mut container = MemoryCardContainer::open(source)?;
     let written = container.export_to_psyz_dir(target_dir)?;
     println!(
@@ -14,6 +31,15 @@ pub(super) fn cmd_import_psyz(source: &PathBuf, target_dir: &PathBuf) -> Result<
         println!("  -> {}", p.display());
     }
     Ok(())
+}
+
+/// Which of the game's current cards (0 or 1) `dir` is, if any.
+fn game_card_of(dir: &std::path::Path) -> Option<usize> {
+    let dir = fs::canonicalize(dir).ok()?;
+    let cards = crate::card_location::current_cards()?;
+    cards
+        .iter()
+        .position(|c| fs::canonicalize(c).ok().as_deref() == Some(dir.as_path()))
 }
 
 pub(super) fn cmd_export_card(source: &PathBuf, target_file: &PathBuf) -> Result<()> {

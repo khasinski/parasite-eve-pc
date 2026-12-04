@@ -1,4 +1,4 @@
-/* Enemy import, step 1: the fight picker. F1 > Fights > pick an area and a fight > Start fight.
+/* Fight picker at F1 > PE Enhancements > Debug > Fights.
  *
  * Parasite Eve keeps a room's enemies (models, stats, behaviour) in that room's own data, and its
  * random battles are the room script's: Aya walks into a floor zone, a roll succeeds and the
@@ -32,6 +32,7 @@
 #include "pe1/collision_database.h"
 #include "re_play_api.h"
 #include "re_encounter_rooms.h"
+#include "pe_pages.h"
 #include "pe1/asset_table.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/field_actor.h"
@@ -45,7 +46,8 @@
 #include "pe1/script_queue.h"
 
 #define MOD_ID "pe_enemy_import"
-#define PE_PAGE_FIGHTS "Fights"
+#define PE_PAGE_FIGHTS PE_PAGE_DEBUG "/Fights"
+#define PE_FIGHTS_MENU PE_MENU_PAGE "/" PE_PAGE_FIGHTS
 #define PE_PROFILE_PAGE "Enemy profile"
 #define PE_VAR_STORY 74
 #define PE_VAR_COUNT 512
@@ -94,7 +96,7 @@ static const PeFight k_fights[] = {
     {1, 75, 0, "Bear"},
     {1, 78, 0, "Red Snake, Green Snake"},
     {1, 80, 0, "Bear, Blackbird"},
-    {1, 81, 0, "Blackbird x4"},
+    {1, 81, 0, "Blackbird x4-5"},
     {1, 83, 0, "Monkey x2"},
     {1, 83, 1, "Monkey x2"},
     {1, 85, 0, "Plant x3"},
@@ -945,6 +947,18 @@ static void pe_start(void) {
     pe_begin_fight(f, 0, 0);
 }
 
+static void pe_start_plant_test(void) {
+    for (int i = 0; i < PE_FIGHTS; ++i) {
+        if (k_fights[i].map == 85 && k_fights[i].spot == 0) {
+            if (pe_ready_fight() < 0) return;
+            pe_enemy_battle_arm(0, 1, 0);
+            pe_begin_fight(i, 0, 0);
+            return;
+        }
+    }
+    pe_toast("Fights: three-Plant test encounter unavailable");
+}
+
 static struct {
     char path[1240], asset[PE_IMP_ID_MAX], store[1100];
     PeImpEnemyGuess profile;
@@ -1137,8 +1151,18 @@ static int enemy_import_init(void) {
     pe_hook_add(PE_HOOK_SAVE_READ, pe_on_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME_DRAWN, pe_on_drawn, NULL, PE_PRIORITY_NORMAL, MOD_ID);
 
-    pe_menu_begin(PE_PAGE_FIGHTS);
-    pe_menu_top_page(PE_PAGE_FIGHTS, "Start a chosen fight to test it.", 55);
+    static const char *const settings[] = { "Area", "Fight", "Imported enemy", "How many", "Room's enemies",
+        "RE2 street encounters", "RE2 RPD encounters", "RE2 other encounters", "Reinforcement sound",
+        "Escape grace (seconds)", "Escape grace distance", "Halve grace on repeat escapes" };
+    for (unsigned i = 0; i < sizeof settings / sizeof settings[0]; ++i) {
+        char key[96], legacy[96];
+        snprintf(key, sizeof key, PE_FIGHTS_MENU "/%s", settings[i]);
+        snprintf(legacy, sizeof legacy, "Fights/%s", settings[i]);
+        pe_menu_alias_setting(key, legacy);
+    }
+    pe_menu_begin(PE_MENU_PAGE);
+    pe_menu_page(PE_PAGE_FIGHTS, "Start a chosen fight to test it.", 50);
+    pe_menu_begin(PE_FIGHTS_MENU);
     pe_menu_register_dynamic_choice(0, "Area", "Where the fight is from.", &s_area, PE_AREAS,
                                     pe_area_count, pe_area_name);
     pe_menu_register_dynamic_choice(0, "Fight", "The room and its battle spot.", &s_pick, PE_FIGHTS,
@@ -1184,6 +1208,9 @@ static int enemy_import_init(void) {
     pe_menu_register_action(PE_PROFILE_PAGE, "Preview attack", "Loops the move in the selected fight. You can defeat the preview or escape.", pe_edit_preview);
     pe_menu_register_action(PE_PROFILE_PAGE, "Apply and rebuild", "Saves and rebuilds the enemy pack.", pe_edit_apply);
     pe_menu_register_info(PE_PROFILE_PAGE, "Editor status", "Profile editor status.", pe_edit_text);
+    pe_menu_register_action(0, "Start three-Plant fight",
+                            "Start Central Park M085 spot 1 with its original enemies and the current Better AI setting.",
+                            pe_start_plant_test);
     pe_menu_begin(0);
     return 0;
 }

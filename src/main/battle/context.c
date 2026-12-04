@@ -131,6 +131,16 @@ int Entity_TriggerAnimEvent(BattleEntity *entity, u8 slot)
     default: {
         unsigned index = slot;
         if (core->records[index].state == 0) {
+#if PE_MODS
+            const EnemyActionEffect *attack = &core->records[index];
+            if (actor == entity && !core->active && attack->enterMode >= 6 && attack->enterMode <= 14 &&
+                !(attack->enterMode & 1) && attack->exitMode == attack->enterMode + 1 &&
+                PE_HOOK(PE_HOOK_ENEMY_ATTACK_READY, (&(PeHookEnemyAttackReady){actor, index}))) {
+                PE_HOOK(PE_HOOK_ENEMY_AI_DECISION,
+                        (&(PeHookEnemyAiDecision){actor, PE_ENEMY_AI_DEFER, index, 0, 0}));
+                return 0;
+            }
+#endif
             core->active = &core->records[index];
             core->flags.bits.selectedRecord = index;
             core->flags.bits.bit30 = 0;

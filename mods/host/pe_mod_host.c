@@ -18,6 +18,7 @@
 #include "pe_mod_menu.h"
 #include "pe_pages.h"
 #include "pe_present.h"
+#include "pe_preview_graphics.h"
 #include "pe_registry.h"
 #include "pe_save.h"
 #include "pe_save_dispatch.h"
@@ -531,6 +532,7 @@ static void pe_host_start(const PeHookInit *init) {
         pe_main_menu_init();
         pe_equip_sync_init();
         pe_present_install();
+        pe_preview_gpu_install();
     }
     pe_save_install();                           /* always: a save made with mods off keeps their data too */
     pe_debug_control_install();                  /* only with PE_DEBUG_CONTROL set: test scripts */
@@ -626,6 +628,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_AUTO_MEDICINE] = "auto medicine",
         [PE_HOOK_ACTOR_RENDER] = "actor render",
         [PE_HOOK_FIELD_BACKGROUND] = "field background",
+        [PE_HOOK_FIELD_FOREGROUND] = "field foreground",
         [PE_HOOK_FIELD_CAMERA] = "field camera",
         [PE_HOOK_FIELD_MOVE] = "field movement",
         [PE_HOOK_ITEM_ACTIONS_READY] = "item actions ready",
@@ -634,6 +637,13 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_MIRROR_MODEL] = "mirror model",
         [PE_HOOK_ENEMY_FIELD] = "enemy field",
         [PE_HOOK_ENEMY_POWER] = "enemy power",
+        [PE_HOOK_FIELD_WEAPON_DRAW] = "field weapon draw",
+        [PE_HOOK_CUTSCENE_WEAPON_POSE] = "cutscene weapon pose",
+        [PE_HOOK_FIELD_WEAPON_POSE] = "field weapon pose",
+        [PE_HOOK_EQUIP_ROW] = "equip row",
+        [PE_HOOK_EX_POST_RESET] = "ex post reset",
+        [PE_HOOK_MOVE_RESOLVED] = "move resolved",
+        [PE_HOOK_ENEMY_AI_DECISION] = "enemy ai decision",
     };
     if (id >= 0 && id < PE_HOOK_COUNT) return names[id] ? names[id] : "?";
     return id - PE_HOOK_COUNT < s_event_count ? s_events[id - PE_HOOK_COUNT] : "?";

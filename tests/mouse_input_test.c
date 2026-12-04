@@ -112,6 +112,16 @@ static void test_mapping(void) {
     CHECK(x == -39 && y == 1, "widescreen corner %d,%d", x, y);
     Mouse_WindowToScreen(1919, 1079, 1920, 1080, &game, 1, &x, &y);
     CHECK(x == 358 && y == 222, "widescreen far corner %d,%d", x, y);
+    /* Classic 4:3: the 224 lines fill a 4:3 picture (1920 x 1440 from x 320 at 2560 x 1440). */
+    const MouseScreen classic = {320, 224, 4.0f / 3.0f};
+    Mouse_WindowToScreen(320, 0, 2560, 1440, &classic, 0, &x, &y);
+    CHECK(x == 0 && y == 0, "classic left %d,%d", x, y);
+    Mouse_WindowToScreen(1280, 720, 2560, 1440, &classic, 0, &x, &y);
+    CHECK(x == 160 && y == 112, "classic centre %d,%d", x, y);
+    Mouse_WindowToScreen(2239, 1439, 2560, 1440, &classic, 0, &x, &y);
+    CHECK(x == 319 && y == 223, "classic far corner %d,%d", x, y);
+    Mouse_WindowToScreen(319, 720, 2560, 1440, &classic, 0, &x, &y);
+    CHECK(x < 0, "classic bar is left of the screen: %d", x);
     /* The title's 240-line screen. */
     Mouse_WindowToScreen(512, 678, 1024, 768, &title, 0, &x, &y);
     CHECK(x == 160 && y == 211, "title %d,%d", x, y);

@@ -90,7 +90,7 @@ void Entity_ResolveDropTable(void *arg0) {
                 if (action->effectType == 0xA) {
                     value /= 2;
                 }
-                after_state->curHP = after_state->curHP - Pe_FilterCombatHpLoss(after_state,(s16)after_state->curHP,value,1);
+                after_state->curHP = after_state->curHP - Pe_FilterCombatHpLossFrom(after_state,(s16)after_state->curHP,value,1,entry);
             }
             if ((s16)g_ActiveActor->curHP != 0) {
                 Entity_ApplyHitAndSetAnim(arg0);

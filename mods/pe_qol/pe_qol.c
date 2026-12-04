@@ -12,22 +12,38 @@ void pe_battle_frequency_register(const char *mod_id);
 void pe_auto_medicine_register(const char *mod_id);
 void pe_dialogue_skip_register(const char *mod_id);
 void pe_quick_send_register(const char *mod_id);
+void pe_charms_register(const char *mod_id);
+void pe_field_weapon_register(const char *mod_id);
+void pe_minimap_register(const char *mod_id);
+void pe_minimap_shutdown(void);
+void pe_hidden_sparkles_register(const char *mod_id);
 
 static int qol_init(void) {
     pe_move_register(MOD_ID);
+    pe_field_weapon_register(MOD_ID);
     pe_key_items_register(MOD_ID);
     pe_key_menu_register(MOD_ID);
     pe_bag_sort_register(MOD_ID);
     pe_inventory_menu_register(MOD_ID);
     pe_quick_send_register(MOD_ID);
+    pe_minimap_register(MOD_ID);
     pe_encounters_register(MOD_ID);
     pe_battle_frequency_register(MOD_ID);
     pe_auto_medicine_register(MOD_ID);
     pe_dialogue_skip_register(MOD_ID);
+    pe_charms_register(MOD_ID);
+#ifndef PE_PS5_GPU_NATIVE
+    pe_hidden_sparkles_register(MOD_ID);
+#endif
     return 0;
 }
 
-const PeMod pe_mod_pe_qol = {MOD_ID, "PE Enhancements: quality of life", PE_ENHANCEMENTS_VERSION, NULL, qol_init, pe_inventory_menu_shutdown};
+static void qol_shutdown(void) {
+    pe_minimap_shutdown();
+    pe_inventory_menu_shutdown();
+}
+
+const PeMod pe_mod_pe_qol = {MOD_ID, "PE Enhancements: quality of life", PE_ENHANCEMENTS_VERSION, NULL, qol_init, qol_shutdown};
 
 #if PE_NATIVE_STATE_CPU_COMPONENTS
 #include "pe_checkpoint_wire.h"

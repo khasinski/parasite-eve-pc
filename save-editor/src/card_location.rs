@@ -118,6 +118,45 @@ pub fn is_save_file(path: &Path) -> bool {
     named && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == 8192)
 }
 
+/// The slot (0 = A) a file name takes in the game's list: `BASLUS-00662`, then a 20th character
+/// A–O. The game cuts listed names to 20 characters and matches slots by that letter alone, so
+/// `…0000000A` and `…0000001A` are both Slot A, and so is a longer name such as `…0000000A.mcd`.
+pub fn claimed_slot(name: &str) -> Option<usize> {
+    let bytes = name.as_bytes();
+    if name.starts_with('.') || bytes.len() < 20 || !name.starts_with("BASLUS-00662") {
+        return None;
+    }
+    (b'A'..=b'O')
+        .contains(&bytes[19])
+        .then(|| usize::from(bytes[19] - b'A'))
+}
+
+/// For each slot of a card folder, the name of the file that takes it (the first by name when
+/// two do). Missing or unreadable folders have every slot free.
+pub fn slots_in_use(dir: &Path) -> [Option<String>; 15] {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    let mut slots: [Option<String>; 15] = Default::default();
+    for name in names {
+        if let Some(slot) = claimed_slot(&name) {
+            slots[slot].get_or_insert(name);
+        }
+    }
+    slots
+}
+
+/// The slot's letter, for messages.
+pub fn slot_letter(slot: usize) -> char {
+    char::from(b'A' + slot.min(14) as u8)
+}
+
 /// How many PsyZ saves a card folder holds (0 when it is missing or unreadable).
 pub fn save_count(dir: &Path) -> usize {
     fs::read_dir(dir)
@@ -161,7 +200,8 @@ pub fn start_card(current: Option<&[PathBuf; 2]>, legacy: &[PathBuf]) -> Option<
 pub struct ImportPlan {
     /// Saves to copy: (source, destination).
     pub copy: Vec<(PathBuf, PathBuf)>,
-    /// Names the current card already has; those saves are left alone.
+    /// Saves left where they are because their slot on the card is taken: by a save already
+    /// there (whatever the rest of its name), or by an earlier save in this import.
     pub existing: Vec<String>,
     /// Files that are not PsyZ saves (card images, wrong size), with why.
     pub rejected: Vec<(String, &'static str)>,
@@ -179,6 +219,7 @@ pub fn plan_import(source: &Path, target: &Path) -> Result<ImportPlan> {
         .filter(|p| p.is_file())
         .collect();
     entries.sort();
+    let mut taken = slots_in_use(target);
     for path in entries {
         let name = path
             .file_name()
@@ -187,10 +228,13 @@ pub fn plan_import(source: &Path, target: &Path) -> Result<ImportPlan> {
             .into_owned();
         if is_save_file(&path) {
             let dest = target.join(&name);
-            if dest.exists() {
-                plan.existing.push(name);
-            } else {
-                plan.copy.push((path, dest));
+            let slot = claimed_slot(&name).filter(|&s| taken[s].is_none() && !dest.exists());
+            match slot {
+                Some(slot) => {
+                    taken[slot] = Some(name);
+                    plan.copy.push((path, dest));
+                }
+                None => plan.existing.push(name),
             }
         } else if name.starts_with("BASLUS-00662") {
             plan.rejected.push((name, "not an 8192-byte PsyZ save"));
@@ -209,11 +253,17 @@ pub fn plan_import(source: &Path, target: &Path) -> Result<ImportPlan> {
 }
 
 /// Copy the planned saves. Each lands under a temporary name and is renamed into place, never
-/// over an existing file; sources are kept. Returns how many were copied.
+/// over an existing file or into a slot taken since the plan; sources are kept. Returns how many were copied.
 pub fn run_import(plan: &ImportPlan) -> Result<usize> {
     let mut done = 0;
     for (src, dest) in &plan.copy {
-        if dest.exists() {
+        // Checked again here: the game may have saved into the slot since the plan was made.
+        let slot = dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(claimed_slot);
+        let taken = |s: usize| dest.parent().is_some_and(|d| slots_in_use(d)[s].is_some());
+        if dest.exists() || slot.is_none_or(taken) {
             continue;
         }
         if let Some(dir) = dest.parent() {
@@ -403,6 +453,76 @@ mod tests {
         );
         // Running the same plan again copies nothing.
         assert_eq!(run_import(&plan).unwrap(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slots_are_matched_by_letter_not_by_name() {
+        assert_eq!(claimed_slot("BASLUS-006620000000A"), Some(0));
+        assert_eq!(claimed_slot("BASLUS-006620000001A"), Some(0));
+        assert_eq!(claimed_slot("BASLUS-006620000000O"), Some(14));
+        assert_eq!(claimed_slot("BASLUS-006620000000C.mcd"), Some(2)); // the game cuts names to 20
+        for name in [
+            "BASLUS-006620000000P",
+            "BASLUS-00662000000a",
+            "BISLPS-012300000000A",
+            ".BASLUS-006620000000A",
+            "BASLUS-0066200000A",
+            "notes.txt",
+            "",
+        ] {
+            assert_eq!(claimed_slot(name), None, "{name}");
+        }
+        assert_eq!(slot_letter(0), 'A');
+        assert_eq!(slot_letter(14), 'O');
+
+        let dir = scratch("letters");
+        assert!(slots_in_use(&dir.join("missing"))
+            .iter()
+            .all(Option::is_none));
+        save(&dir.join("BASLUS-006620000001B"), 1);
+        save(&dir.join("BASLUS-006620000000B"), 2);
+        fs::write(dir.join("BASLUS-006620000000D.mcd"), b"card").unwrap();
+        fs::write(dir.join(".BASLUS-006620000000E"), b"temp").unwrap();
+        let used = slots_in_use(&dir);
+        assert_eq!(used[1].as_deref(), Some("BASLUS-006620000000B")); // the first by name
+        assert_eq!(used[3].as_deref(), Some("BASLUS-006620000000D.mcd"));
+        assert_eq!(used.iter().flatten().count(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_leaves_out_a_save_whose_letter_is_taken() {
+        let dir = scratch("import-letters");
+        let (source, target) = (dir.join("old/bu00"), dir.join("settings/memory-cards/bu00"));
+        save(&source.join("BASLUS-006620000000A"), 0x41); // Slot A: taken by another name
+        save(&target.join("BASLUS-006620000001A"), 0x61);
+        save(&source.join("BASLUS-006620000000C"), 0x43); // two Slot Cs: the first goes in
+        save(&source.join("BASLUS-006620000001C"), 0x44);
+        save(&source.join("BASLUS-006620000000E"), 0x45); // Slot E: taken after the plan
+        let plan = plan_import(&source, &target).unwrap();
+        let copied: Vec<_> = plan
+            .copy
+            .iter()
+            .map(|(_, d)| d.file_name().unwrap().to_owned())
+            .collect();
+        assert_eq!(copied, ["BASLUS-006620000000C", "BASLUS-006620000000E"]);
+        assert_eq!(
+            plan.existing,
+            ["BASLUS-006620000000A", "BASLUS-006620000001C"]
+        );
+        save(&target.join("BASLUS-006620000001E"), 0x65);
+        assert_eq!(run_import(&plan).unwrap(), 1);
+        assert_eq!(
+            fs::read(target.join("BASLUS-006620000000C")).unwrap(),
+            vec![0x43; 8192]
+        );
+        assert_eq!(
+            fs::read(target.join("BASLUS-006620000001A")).unwrap(),
+            vec![0x61; 8192]
+        );
+        assert!(!target.join("BASLUS-006620000000A").exists());
+        assert!(!target.join("BASLUS-006620000000E").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

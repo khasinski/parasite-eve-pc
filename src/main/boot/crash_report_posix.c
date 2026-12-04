@@ -11,7 +11,8 @@
  * wrong and where, every thread's call stack, registers and memory around the
  * crash, the game's state, the mods, the computer, the loaded libraries, then
  * the whole log. A dialog says where the file is (osascript on macOS; zenity,
- * kdialog or xmessage on Linux, whichever is installed; none on iOS).
+ * kdialog or xmessage on Linux, whichever is installed; none on iOS). When
+ * RecompLauncher sets RECOMPLAUNCHER_DATA, the logs folder is in it.
  *
  * Function names come from the executable's own symbol table (ELF .symtab,
  * Mach-O LC_SYMTAB), so a report from any build can be read without that
@@ -359,8 +360,12 @@ static int Crash_TryFolder(const char *base) {
 static int Crash_FindFolder(void) {
     char base[CRASH_PATH];
     const char *home = getenv("HOME");
+    const char *data = getenv("RECOMPLAUNCHER_DATA");
     char *slash;
 
+    if (data && data[0] == '/' && Crash_TryFolder(data)) {
+        return 1;
+    }
     snprintf(base, sizeof(base), "%s", crash.exe);
     slash = strrchr(base, '/');
     if (slash) {

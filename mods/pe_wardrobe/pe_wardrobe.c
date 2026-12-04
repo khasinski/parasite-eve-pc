@@ -27,11 +27,13 @@
 #include <string.h>
 
 #include "pe_wardrobe.h"
+#include "pe_pe1_skin_builder.h"
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_translate.h"
 #include "pe_mod_menu.h"
 #include "pe_pages.h"
+#include "pe_preview_graphics.h"
 #include "pe1/game_state.h"
 
 #define PE_MAX_COSTUMES  256
@@ -154,6 +156,10 @@ static int pe_needs_reload(const PeCostume *c) {
 static void pe_set_worn(const PeCostume *c, int now) {
     char msg[96];
     if (pe_in_battle()) { pe_ward_say("Change costumes outside battle"); return; }
+    if (pe_is_skin(c) && !pe_skin_ensure(c->bundle, msg, sizeof msg)) {
+        pe_ward_say(msg[0] ? msg : "Could not build costume from disc");
+        return;
+    }
     const int reload = pe_needs_reload(c);
     pe_ward_profile_set_worn(c ? c->key : "");
     pe_ward_profile_save();
@@ -170,6 +176,8 @@ static int pe_buy(const PeCostume *c, char *msg, size_t size) {
     int result = 0;
     if (s_acquiring) { snprintf(msg, size, "A costume purchase is already in progress"); return 0; }
     s_acquiring = 1; /* includes the external policy query, not just wallet calls */
+    /* Build on-demand skin files BEFORE spending any Junk so a build failure never costs Junk. */
+    if (pe_is_skin(c) && !pe_skin_ensure(c->bundle, msg, size)) goto done;
     if (!pe_rules_live() || pe_ward_profile_owned(c->key) || !c->price) { result = 1; goto done; }
     if (!pe_ward_junk_ready(msg, (unsigned)size)) goto done;
     const PeProfileTransactionsApi*t=pe_service_get("profile_transactions",1);
@@ -323,11 +331,13 @@ static int pe_ward_preview(int k, PeModelSource *src) {
     const PeCostume *c = pe_ward_costume(k, &own);
 
     if (!own && !c) return 0;
-    if (c && c->bank < 0 && (c->load || !c->bundle || !*c->bundle)) return 0;
+    if (c && c->bank < 0) {
+        if (c->load || !c->bundle || !*c->bundle) return 0;
+        return pe_skin_preview_source(c->bundle, src);
+    }
     memset(src, 0, sizeof *src);
     src->kind = PE_MODEL_SKIN;
     src->map = (uint16_t)(c && c->bank >= 0 ? c->bank : pe_wardrobe_story_bank());
-    if (c && c->bank < 0) src->folder = c->bundle;
     return 1;
 }
 static const PeWardrobeApi s_wardrobe = { pe_ward_count, pe_ward_name, pe_ward_price, pe_ward_state, pe_ward_pick,
@@ -377,8 +387,14 @@ static void pe_rules_tick(void) {
     seen = live;
 }
 
+static int s_preview_quality = PE_PREVIEW_QUALITY_AUTO;
+static const char *const s_preview_quality_names[] = {
+    "Auto (match game)", "1x CPU (low)", "2x max", "4x max"
+};
+
 /* Once Aya's menu has closed, the room reloads so the costume picked there shows. */
 static void pe_reload_tick(void) {
+    pe_preview_graphics_set_quality_mode(s_preview_quality);
     pe_rules_tick();
     if (!s_reload_after_menu || !pe_game_loaded() || !pe_free_field()) return;
     s_reload_after_menu = 0;
@@ -412,6 +428,27 @@ static void pe_lock_all(void) {
     snprintf(msg, sizeof msg, "Cleared %d costume unlocks; free outfits remain available", locked);
     pe_ward_say(msg);
 }
+static void pe_rebuild_selected_skin(void) {
+    const PeCostume *c = pe_wardrobe_browsed();
+    char why[96] = "", msg[112];
+    if (!c || !pe_is_skin(c)) c = pe_worn();
+    if (!c || !pe_is_skin(c)) { pe_ward_say("Select a PE1 character costume first"); return; }
+    if (pe_pe1_skin_rebuild_one(c->bundle, why, sizeof why)) {
+        snprintf(msg, sizeof msg, "Rebuilt %s from disc", pe_l10n_ui(c->name));
+        pe_ward_say(msg);
+    } else {
+        pe_ward_say(why[0] ? why : "Could not rebuild skin");
+    }
+}
+
+static void pe_build_all_pe1_skins(void) {
+    int built = 0, skipped = 0, failed = 0;
+    char msg[96];
+    pe_pe1_skin_build_all(&built, &skipped, &failed);
+    snprintf(msg, sizeof msg, "PE1 skins: %d built, %d ready/skipped, %d failed", built, skipped, failed);
+    pe_ward_say(msg);
+}
+
 void pe_wardrobe_reset(void) { s_sel = 0; }
 
 void pe_wardrobe_register(const char *mod_id) {
@@ -425,6 +462,11 @@ void pe_wardrobe_register(const char *mod_id) {
     pe_menu_register_dynamic_choice(PE_PAGE_WARDROBE, "Costume", "Left / right to browse.", &s_sel, PE_MAX_COSTUMES, pe_count, pe_name);
     pe_menu_register_action(PE_PAGE_WARDROBE, "Buy / wear", "Buy once (every game), wear now: the room reloads.", pe_accept);
     pe_menu_register_action(PE_PAGE_WARDROBE, "Wear Aya's own", "Back to the clothes the story gives her.", pe_default);
+    pe_menu_register_action(PE_PAGE_WARDROBE, "Rebuild selected skin", "Manual recovery: re-extract the selected PE1 character skin from disc.", pe_rebuild_selected_skin);
+    pe_menu_register_action(PE_PAGE_WARDROBE, "Build all PE1 skins", "Manual: pre-extract all built-in PE1 character skins from disc now.", pe_build_all_pe1_skins);
+    pe_menu_register_choice(PE_PAGE_WARDROBE, "Preview quality",
+        "Optional high-res 3D preview cap (Auto matches Picture Detail; 1x CPU saves GPU work).",
+        &s_preview_quality, s_preview_quality_names, 4);
     pe_menu_register_info(PE_PAGE_WARDROBE, "Status", "What Aya wears, and your Junk.", pe_status);
     pe_menu_register_info(PE_PAGE_WARDROBE, "Result", "What the last action did.", pe_result);
     pe_menu_register_tick(pe_reload_tick);

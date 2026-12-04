@@ -1,4 +1,4 @@
-"""Real-disc test of F1 > Fights, the fight picker (mods/pe_enemy_import).
+"""Real-disc test of F1 > PE Enhancements > Debug > Fights, the fight picker (mods/pe_enemy_import).
 
 A New Game is played to the first free field (Carnegie Hall, story 9). The picker is then used as
 a player uses it, through the debug control channel (docs/DEBUG_CONTROL.md): `ini-set` picks the
@@ -155,9 +155,9 @@ class Game:
 
 
 def start_fight(game, area, pick):
-    game.ask(f'ini-set Fights/Area {area}')
-    game.ask(f'ini-set Fights/Fight {pick}')
-    game.ask('mod-action Fights/Start fight')
+    game.ask(f'ini-set PE Enhancements/Debug/Fights/Area {area}')
+    game.ask(f'ini-set PE Enhancements/Debug/Fights/Fight {pick}')
+    game.ask('mod-action PE Enhancements/Debug/Fights/Start fight')
 
 
 def wait_battle(game, limit=4000):
@@ -678,11 +678,11 @@ def part_all(exe, disc, work, only=None):
                 n += 1
                 game = Game(exe, disc, work / f'all{n}', ini='Cheats/God mode=1\n')
             try:
-                game.ask(f'ini-set Fights/Area {area}')
+                game.ask(f'ini-set PE Enhancements/Debug/Fights/Area {area}')
             except Failed:
                 break
             try:
-                game.ask(f'ini-set Fights/Fight {pick}')
+                game.ask(f'ini-set PE Enhancements/Debug/Fights/Fight {pick}')
             except Failed:
                 area, pick = area + 1, 0
                 continue
@@ -691,7 +691,7 @@ def part_all(exe, disc, work, only=None):
                 pick += 1
                 continue
             try:
-                game.ask('mod-action Fights/Start fight')
+                game.ask('mod-action PE Enhancements/Debug/Fights/Start fight')
                 state = wait_battle(game)
                 if state is None:
                     failures.append((area, pick, game.picker()['Last fight']))

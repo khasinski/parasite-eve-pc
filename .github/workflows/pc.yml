@@ -187,6 +187,66 @@ jobs:
             linux-${{ matrix.arch }}-sha256.txt
             build/linux-source-only.xml
 
+  android:
+    # Experimental ARM64 APK. Pushes and manual runs sign it with the release key from the
+    # repository secrets; pull requests from forks get no secrets and fall back to the debug key.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      APK: Parasite-Eve-0.16-android-arm64-experimental.apk
+      # SHA-256 of the release signing certificate. Every published APK must carry it,
+      # or players cannot install it over the previous version.
+      RELEASE_CERT_SHA256: 9527f56b75090b8588a94d81a1d02e157450bccf15091f22d25cda03f4fd305a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: Fetch PsyZ and SDL
+        run: |
+          git submodule update --init third_party/psyz
+          git -C third_party/psyz submodule update --init external/SDL
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the Android SDK platform and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" > /dev/null
+      - name: Build the APK
+        env:
+          PE_CI_MAVEN_MIRROR: '1'
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PE_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export PE_ANDROID_KEYSTORE="$RUNNER_TEMP/release.p12"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$PE_ANDROID_KEYSTORE"
+          fi
+          ./android/gradlew -p android --no-daemon :app:assembleRelease
+          rm -f "$RUNNER_TEMP/release.p12"
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+      - name: Verify the APK
+        env:
+          SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs "$APK" | tee apk-certs.txt
+          "$tools/aapt2" dump badging "$APK" | grep -E "^package|native-code"
+          "$tools/aapt2" dump badging "$APK" | grep -q "native-code: 'arm64-v8a'"
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libmain.so'
+          if [ "$SIGNED" = true ]; then
+            grep -q "certificate SHA-256 digest: $RELEASE_CERT_SHA256" apk-certs.txt
+          fi
+          sha256sum "$APK" > android-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-arm64-package
+          path: |
+            ${{ env.APK }}
+            android-sha256.txt
+
   windows-source-only:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -238,6 +298,14 @@ jobs:
           ctest --test-dir build --output-on-failure --no-tests=error --output-junit windows-source-only.xml -R '^(original-game-(actor-distance|akao-layout|math|gte|gte-pgxp-ownership|cd-media|animation|transforms|projection|hierarchy|input-rules|pools|nodes|queue|expression|contact|movement|movie-audio-lock-order|spu-(mix-headroom|pitch-modulation|noise|live-adsr|register-serialization|hardware-reference))|host-settings|vsync-display-selection|hd-mod-download-safety|original-game-save-safety|mod-settings-save-safety|pe-mod-frequency)$'
           ctest --test-dir build --output-on-failure --no-tests=error -R "^(text-render|host-mouse-input|mod-lang-many-letters|original-m273-landing-cycle|original-callback-allocation-failure|original-m273-effect-pointers|original-menu-call-abi|original-game-pulled-sprite|host-crash-report|mod-crash-save-tail|mod-preserve-save-tail|mod-save-records|mod-save-registration-bounds|mod-rebalance-(vanilla|saved-vanilla|scoped|poison)|mod-atb|mod-combine|mod-panacea-off|mod-pe-(vanilla|saved-vanilla|cost|actor)|mod-inventory|mod-inventory-menu)$"
           ctest --test-dir build --output-on-failure --no-tests=error --output-junit mod-features.xml -R "^mod-(loot|debug-control|wayne-handin|junk-counter|armor-effect-display|catalog-rules|catalog-menu|requisition|smoke|fonts|skin-bounds|collection|model|present|stage|lang-pack|lang-bundle|lang-names|lang-font|lang-selection)$"
+      - name: Run save, Wardrobe and Android host regressions on Windows
+        run: |
+          ctest --test-dir build --output-on-failure --no-tests=error --output-junit pr-integration-regressions.xml -R '^((host-card-(store-sweep|import|journal))|(mod-(charms|carryover|ex-reward-scope|pe1-skins|preview-graphics))|(host-(android_controller_defaults_host|controller_settings_chord_host|android_launcher_action_host|android_save_export_snapshot_host)))$'
+      - name: Require all integration regressions to execute
+        shell: pwsh
+        run: |
+          [xml]$report = Get-Content build/pr-integration-regressions.xml
+          if ($report.SelectNodes('//testcase').Count -ne 14 -or $report.SelectNodes('//testcase/skipped | //testcase/failure | //testcase/error').Count -ne 0) { throw 'Expected 12 integration regressions and both fixture setup cases without failures or skips' }
       - name: Stress D3D12 descriptor batches without a visible window
         env:
           SDL_GPU_DRIVER: direct3d12

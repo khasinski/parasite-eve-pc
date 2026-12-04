@@ -473,6 +473,10 @@ void Menu_DrawSlotRow(ItemDataRecord *entry, u8 *text) {
     Draw_AllocSprite(entry->iconId - 1);
     Draw_OffsetCursor(PE_JAPAN ? 0x10 : 0x12, 0);   /* Japanese layout */
 
+    {
+        PeHookEquipRow equip_row = { entry, &text };
+        PE_HOOK(PE_HOOK_EQUIP_ROW, &equip_row);
+    }
     PE_HOOK(PE_HOOK_SLOT_ROW, &text);
     if (text != 0) {
         Draw_PrintRawText(text);

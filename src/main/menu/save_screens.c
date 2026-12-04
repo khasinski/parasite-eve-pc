@@ -13,6 +13,7 @@
 #include "pe1/menu_dialog.h"
 #include "pe1/menu_flags.h"
 #include "pe1/menu_inventory.h"
+#include "pe1/menu_item_list_input.h"
 #include "pe1/menu_item_rows.h"
 #include "pe1/Menu_MemCardProgress_externs.h"
 #include "pe_hooks.h"
@@ -1016,6 +1017,125 @@ void Menu_OpenSaveLoadEntryPoint(s32 arg0) {
 
 void Menu_DrawSaveMetadataPreview(MenuWidgetNode *unused);
 
+static u8 *s_staged_rename_buf;
+static MenuStagedRenameCallback s_staged_rename_done;
+static void *s_staged_rename_ctx;
+static MenuWidgetNode *s_staged_rename_roots[3];
+static MenuWidgetNode *s_staged_rename_return_node;
+static int s_staged_rename_had_flag;
+
+static void Menu_FinishStagedRename(int confirmed) {
+    MenuStagedRenameCallback cb = s_staged_rename_done;
+    void *ctx = s_staged_rename_ctx;
+    u8 *buf = s_staged_rename_buf;
+    MenuWidgetNode *ret = s_staged_rename_return_node;
+    MenuWidgetNode *r0 = s_staged_rename_roots[0];
+    MenuWidgetNode *r1 = s_staged_rename_roots[1];
+    MenuWidgetNode *r2 = s_staged_rename_roots[2];
+    int had_flag = s_staged_rename_had_flag;
+
+    s_staged_rename_buf = NULL;
+    s_staged_rename_done = NULL;
+    s_staged_rename_ctx = NULL;
+    s_staged_rename_roots[0] = NULL;
+    s_staged_rename_roots[1] = NULL;
+    s_staged_rename_roots[2] = NULL;
+    s_staged_rename_return_node = NULL;
+    s_staged_rename_had_flag = 0;
+
+    if (r2 != NULL) MenuWidget_DestroyNodeRecursive(r2);
+    if (r1 != NULL) MenuWidget_DestroyNodeRecursive(r1);
+    if (r0 != NULL) MenuWidget_DestroyNodeRecursive(r0);
+    g_MenuRenameTargetRecord = NULL;
+    if (!had_flag) {
+        g_GameStateFlagsWord &= ~0x8000;
+    }
+    if (ret != NULL) {
+        MenuWidget_SetCurrentNode(ret);
+    }
+    if (confirmed) {
+        Menu_PlayConfirmSound();
+    } else {
+        Menu_PlayCancelSound();
+    }
+    if (cb != NULL) {
+        cb(confirmed, confirmed ? buf : NULL, ctx);
+    }
+}
+
+void Menu_OpenStagedRenameScreen(ItemDataRecord *record, unsigned char *buffer,
+                                 const unsigned char *initial_text,
+                                 MenuStagedRenameCallback on_done, void *ctx) {
+    u8 *var_v1;
+    s32 temp_v0_5;
+    MenuWidgetNode *root0;
+    MenuWidgetNode *root1;
+    MenuWidgetNode *root2;
+    MenuWidgetNode *var_a3;
+
+    if (record == NULL || buffer == NULL || s_staged_rename_buf != NULL) {
+        return;
+    }
+
+    s_staged_rename_return_node = MenuWidget_GetCurrentNode();
+    s_staged_rename_had_flag = (g_GameState.flags & 0x8000) != 0;
+
+    root0 = MenuWidget_CreateSimpleNode(0x17, 0, 0, 0);
+    root0->update = Menu_StepNameEntryAlt;
+    temp_v0_5 = Save_GetMetadataWindowIndex();
+    var_v1 = g_MenuRenamePanelPointsWindow0;
+    if (temp_v0_5 != 0) {
+        var_v1 = g_MenuRenamePanelPointsWindow1;
+    }
+    root0->appearance.gradientPoints = var_v1;
+    if (Save_GetMetadataWindowIndex() != 0) {
+        var_a3 = MenuWidget_CreateNode(0x18, root0, root0);
+        var_a3->draw = &Menu_DrawMemCardSlot2List;
+        var_a3->y = (var_a3->y - 0x34);
+        var_a3 = MenuWidget_CreateNode(0x19, root0, root0);
+        var_a3->draw = &Menu_DrawMemCardSlot3List;
+        var_a3->y = (var_a3->y - 0x34);
+    } else {
+        (MenuWidget_CreateNode(0x17, root0, root0))->draw = &Menu_DrawMemCardSlot1List;
+        (MenuWidget_CreateNode(0x18, root0, root0))->draw = &Menu_DrawMemCardSlot2List;
+        var_a3 = MenuWidget_CreateNode(0x19, root0, root0);
+        var_a3->draw = &Menu_DrawMemCardSlot3List;
+    }
+    var_a3->cursor_x = -1;
+
+    root1 = MenuWidget_CreateSimpleNode(0x11, MenuWidget_FindByModeAndSelectedBase(2, 0x17), 0, 0);
+    var_a3 = MenuWidget_CreateNode(0x11, root1, root1);
+    root1->update = Menu_StepNameEntry;
+    var_a3->draw = &Menu_DrawItemIconList;
+    var_a3->cursor_x = 0;
+    var_a3->cursor_y = 0;
+    MenuWidget_SetCurrentNode(var_a3);
+
+    root2 = MenuWidget_CreateSimpleNode(0x1A, 0, 0, 0);
+    root2->draw = &Menu_DrawSaveMetadataPreview;
+
+    s_staged_rename_roots[0] = root0;
+    s_staged_rename_roots[1] = root1;
+    s_staged_rename_roots[2] = root2;
+    s_staged_rename_buf = buffer;
+    s_staged_rename_done = on_done;
+    s_staged_rename_ctx = ctx;
+
+    g_MenuRenameTargetRecord = record;
+    Save_SelectCustomMetadataBuffer(record, buffer);
+    if (initial_text != NULL && initial_text[0] != 0xFF) {
+        int i = 0;
+        while (i < 15 && initial_text[i] != 0xFF) {
+            buffer[i] = initial_text[i];
+            i++;
+        }
+        buffer[i] = 0xFF;
+    } else {
+        Save_LoadMetadataWindowText();
+    }
+    g_GameState.flags |= 0x8000;
+}
+
 void Menu_OpenRenameScreen(s32 arg0) {
     u8 *var_v1;
     s32 temp_v0_5;
@@ -1074,10 +1194,15 @@ void Menu_DrawSaveMetadataPreview(MenuWidgetNode *unused) {
     (void) frame_pad;
     if (g_MenuRenameTargetRecord != NULL) {
         Draw_OffsetCursor(0x1C, 0xC);
-        Menu_CursorRenderData(g_MenuRenameTargetRecord);
-        text = g_CursorRenderMetadataWindows[0].text;
-        if (g_MenuRenameTargetRecord->kind == ITEM_KIND_ARMOR) {
-            text = g_CursorRenderMetadataWindows[1].text;
+        if (s_staged_rename_buf != NULL) {
+            Menu_DrawSlotRow(g_MenuRenameTargetRecord, s_staged_rename_buf);
+            text = s_staged_rename_buf;
+        } else {
+            Menu_CursorRenderData(g_MenuRenameTargetRecord);
+            text = g_CursorRenderMetadataWindows[0].text;
+            if (g_MenuRenameTargetRecord->kind == ITEM_KIND_ARMOR) {
+                text = g_CursorRenderMetadataWindows[1].text;
+            }
         }
         Draw_OffsetCursor(Draw_MeasureTextWidth(text) + 0x14, 0xC);
     } else {
@@ -1149,6 +1274,8 @@ int Menu_StepNameEntry(MenuWidgetNode *parent, unsigned int flags)
             Menu_PlayCancelSound();
         else
             Menu_PlayErrorSound();
+    } else if (s_staged_rename_buf != NULL && (flags & 0x10)) {
+        Menu_FinishStagedRename(0);
     } else if (flags & 0x800) {
         if (node->selected_base != 25) {
             node->cursor_x = -1;
@@ -1161,7 +1288,10 @@ int Menu_StepNameEntry(MenuWidgetNode *parent, unsigned int flags)
             blank = 1;
             for (end = text; *end != 0xFF;)
                 blank &= *end++ == 0x0F;
-            if (end > text && !blank) {
+            if (s_staged_rename_buf != NULL) {
+                if (end == text || blank) text[0] = 0xFF;
+                Menu_FinishStagedRename(1);
+            } else if (end > text && !blank) {
                 Inv_SetActiveList(9, 0);
                 if (!g_MenuRenameTargetRecord)
                     Menu_CopyPromptCodes((unsigned char *)Save_GetActiveMetadataBuffer());
@@ -1197,6 +1327,11 @@ int Menu_StepNameEntryAlt(MenuWidgetNode *parent, unsigned int input) {
     (void)parent;
     node = MenuWidget_GetCurrentNode();
 
+    if (s_staged_rename_buf != NULL && (input & (0x10u | 0x40u))) {
+        Menu_FinishStagedRename(0);
+        return 1;
+    }
+
     if (input & MENU_INPUT_CONFIRM) {
         int mode = node->selected_base;
         switch (mode) {
@@ -1224,7 +1359,10 @@ int Menu_StepNameEntryAlt(MenuWidgetNode *parent, unsigned int input) {
                 blank &= (*end++ == 0x0F);
             }
 
-            if (end > text && !blank) {
+            if (s_staged_rename_buf != NULL) {
+                if (end == text || blank) text[0] = 0xFF;
+                Menu_FinishStagedRename(1);
+            } else if (end > text && !blank) {
                 Inv_SetActiveList(9, 0);
                 if (g_MenuRenameTargetRecord == 0) {
                     Menu_CopyPromptCodes((unsigned char *)Save_GetActiveMetadataBuffer());
@@ -1336,7 +1474,10 @@ name_input_back:
                 blank &= (*end++ == 0x0F);
             }
 
-            if (end > text && !blank) {
+            if (s_staged_rename_buf != NULL) {
+                if (end == text || blank) text[0] = 0xFF;
+                Menu_FinishStagedRename(1);
+            } else if (end > text && !blank) {
                 Inv_SetActiveList(9, 0);
                 if (g_MenuRenameTargetRecord == 0) {
                     Menu_CopyPromptCodes((unsigned char *)Save_GetActiveMetadataBuffer());

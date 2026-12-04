@@ -113,12 +113,74 @@ typedef enum PeHookId {
                           * actor); the value may be changed */
     PE_HOOK_ENEMY_POWER, /* PeHookEnemyPower: an actor's script sets an attack's power (ops 112 / 183); the
                           * power may be changed */
+    PE_HOOK_FIELD_WEAPON_DRAW, /* RenderObjectEntity*: field Aya; handled replaces the stock weapon draw */
+    PE_HOOK_CUTSCENE_WEAPON_POSE, /* RenderObjectEntity*: temporary Aya rotation overrides */
+    PE_HOOK_FIELD_WEAPON_POSE, /* RenderObjectEntity*: decoded field Aya pose before transforms */
+    PE_HOOK_EQUIP_ROW, /* PeHookEquipRow: an equipment row's name (Menu_DrawSlotRow) with its record */
+    PE_HOOK_EX_POST_RESET, /* NULL: after Inv_InitNewGameInventory resets inventory and restores tagged EX gear */
+    PE_HOOK_FIELD_FOREGROUND, /* PeHookFieldForeground: submit field overlays before DMA. */
+    PE_HOOK_MOVE_RESOLVED, /* PeHookMoveResolved: requested and resolved actor step, read-only */
+    PE_HOOK_BATTLE_SCRIPT_ASSIGN, /* PeHookBattleScriptAssign: optional branch before a battle script assignment */
+    PE_HOOK_BATTLE_SCRIPT_WAYPOINT, /* PeHookBattleScriptWaypoint: optional replacement for a polygon-tested waypoint */
+    PE_HOOK_BATTLE_SCRIPT_BRANCH, /* PeHookBattleScriptBranch: optional redirect of a battle script jump */
+    PE_HOOK_ENEMY_ATTACK_READY, /* PeHookEnemyAttackReady: return nonzero to retry an unstarted native attack */
+    PE_HOOK_ENEMY_AI_DECISION, /* PeHookEnemyAiDecision: accepted native decision change, read-only */
     PE_HOOK_AMMO_POOL, /* PeHookAmmoPool: which ammo pool record a weapon or ammo item uses
                         * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
     PE_HOOK_SAVE_INVENTORY, /* int *: 0 before native card serialization, 1 after (including failure) */
     PE_HOOK_TITLE_UI,    /* PeHookTitleUi: title screen overlay / switcher (stage 0 pre-FMV, 1 input, 2 RGB24 render) */
     PE_HOOK_COUNT
 } PeHookId;
+
+typedef enum PeEnemyAiDecisionKind {
+    PE_ENEMY_AI_DEFER,
+    PE_ENEMY_AI_APPROACH,
+    PE_ENEMY_AI_WAYPOINT,
+    PE_ENEMY_AI_RANGE_FALLBACK
+} PeEnemyAiDecisionKind;
+
+typedef struct PeHookEnemyAiDecision {
+    const void *actor;
+    PeEnemyAiDecisionKind kind;
+    unsigned decision_word; /* next script word, or native attack record for a defer */
+    int x, z;              /* accepted coordinates for a waypoint */
+} PeHookEnemyAiDecision;
+
+typedef struct PeHookEnemyAttackReady {
+    const void *actor;
+    unsigned record;
+} PeHookEnemyAttackReady;
+
+typedef struct PeHookBattleScriptAssign {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int branch_word; /* -1 keeps the assignment; otherwise a word offset from actor script base */
+    int value;       /* replacement assignment value when a hook handles it without a branch */
+} PeHookBattleScriptAssign;
+
+typedef struct PeHookBattleScriptBranch {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int branch_word;
+} PeHookBattleScriptBranch;
+
+typedef struct PeHookBattleScriptWaypoint {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int x, z;
+    int require_original_inside;
+} PeHookBattleScriptWaypoint;
+
+typedef struct PeHookMoveResolved {
+    const void *actor;
+    const char *path; /* diagnostic source */
+    int from_x, from_z, requested_x, requested_z, resolved_x, resolved_z;
+} PeHookMoveResolved;
+
+typedef struct PeHookFieldForeground {
+    int slot;
+    void *ordering;     /* RenderNativeTag[4096] */
+} PeHookFieldForeground;
 
 typedef struct PeHookFieldBackground {
     int stage;          /* 0: may skip the room's own tiles; 1: may link packets */
@@ -221,6 +283,7 @@ typedef struct PeHookHpLoss {
     int current_hp;
     int *loss;
     unsigned source; /* 1hit,2contact,3periodic,4HP-reduction attack */
+    const void *attacker_combatant;
 } PeHookHpLoss;
 
 typedef struct PeHookPlayerMove {
@@ -321,6 +384,11 @@ typedef struct PeHookInvCommand {
     int command, value;
     int result; /* a handler returning nonzero replaces the command with this result */
 } PeHookInvCommand;
+
+typedef struct PeHookEquipRow {
+    const struct ItemDataRecord *entry;
+    unsigned char **text;
+} PeHookEquipRow;
 
 typedef struct PeHookToolTransfer {
     unsigned selection; /* the donor's saved selection; the target is the other one */

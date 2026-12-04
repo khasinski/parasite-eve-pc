@@ -1,5 +1,21 @@
 buildscript {
-    repositories { mavenCentral(); google() }
+    repositories {
+        if (System.getenv('PE_CI_MAVEN_MIRROR') == '1') {
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        } else {
+            mavenCentral()
+        }
+        google()
+    }
     dependencies { classpath 'com.android.tools.build:gradle:8.7.3' }
 }
-allprojects { repositories { mavenCentral(); google() } }
+allprojects {
+    repositories {
+        if (System.getenv('PE_CI_MAVEN_MIRROR') == '1') {
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        } else {
+            mavenCentral()
+        }
+        google()
+    }
+}

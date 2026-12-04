@@ -11,6 +11,14 @@
 #include "pe1/game_timers.h"
 #include "pe1/geom_state.h"
 #include "pe1/inventory_slots.h"
+/* The card store (quarantine sweep, slot history) isn't part of the pinned PS5 source export
+ * (platform/ps5/native-gpu), which overlays this file onto its own build list. */
+#ifndef PE_PS5
+#include "pe1/card_store.h"
+#include "pe1/card_history.h"
+#else
+#define CARD_SAVE_SIZE 0x2000
+#endif
 #include "pe1/memcard.h"
 #include "pe1/memcard_save_state.h"
 #include "pe1/menu_notification_dialog.h"
@@ -96,6 +104,13 @@ static int MemCard_CommitWrite(MemCardPortState *state) {
     int ok = SDL_FlushIO(io);
     if (!SDL_CloseIO(io)) ok = 0;
     card_writes[port].io = NULL;
+#ifndef PE_PS5
+    /* Slot history: the save about to be replaced is kept first (it may have another name). */
+    if (ok) {
+        if (*card_writes[port].previous) CardHistory_KeepFile(card_writes[port].previous);
+        CardHistory_KeepFile(card_writes[port].target);
+    }
+#endif
 #ifdef PE_MODS
     int published=ok&&pe_mod_save_publish(card_writes[port].temporary,card_writes[port].target);
 #else
@@ -796,6 +811,18 @@ static void MemCard_ReadImportedLocation(int port, int slot) {
                  (unsigned)progress[3] + 1, (unsigned)progress[4]);
 }
 #endif
+/* Before listing a card, move aside files named like this release's saves that can't be one
+ * (pe1/card_store.h): a card image copied in by hand showed as a garbage slot. */
+static void MemCard_SweepCard(int port) {
+#ifdef PE_PS5
+    (void)port;
+#else
+    char device[8], dir[4096];
+    snprintf(device, sizeof(device), "bu%d0:*", port);
+    Psyz_AdjustPath(dir, device, sizeof(dir));
+    Card_QuarantineSweep(dir, port ? "bu10" : "bu00", &g_MemCardFilenameFormatPtr[6]);
+#endif
+}
 
 static inline void MemCard_NoteSaveFile(MemCardPortState *state,
                                         MemCardDirEntry *entry) {
@@ -804,6 +831,8 @@ static inline void MemCard_NoteSaveFile(MemCardPortState *state,
     if (!strncmp(entry->name, ".pe-save-", 9)) return;
     if (strncmp(entry->name, &g_MemCardFilenameFormatPtr[6], 12) == 0 &&
         entry->name[19] >= 'A' && entry->name[19] <= 'O') {
+        /* Not one save (a card image left where the sweep couldn't move it): no slot, no blocks. */
+        if (entry->size != CARD_SAVE_SIZE) return;
         slot = &state->slots[entry->name[19] - 'A'];
         slot->state = MEMCARD_SLOT_OCCUPIED;
         slot->metadataReady = 0;
@@ -930,6 +959,7 @@ void MemCard_UpdateSaveState(int port) {
         for (i = 14; i >= 0; i--) {
             state->slots[i].state = current;
         }
+        MemCard_SweepCard(port);
         MemCard_TraceFlow("firstfile",port,state,1);
         if (firstfile(g_MemCardSearchPatternPtr, &entry) != 0) {
             MemCard_NoteSaveFile(state, &entry);

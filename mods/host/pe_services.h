@@ -229,6 +229,15 @@ typedef struct PeModelSource {
 struct EnemyCombatant;
 typedef int (*PeBestiaryResolver)(int room, unsigned identity, const struct EnemyCombatant *enemy);
 
+/* Optional descriptive codex notes for non-creature Bestiary entries (such as
+ * Mitochondrial Mutation traits & active casts), replacing HP/elements/loot rows. */
+typedef struct PeBestiaryNotes {
+    const char *header;      /* row 0: name + category/tier */
+    const char *tell;        /* row 1: visual cue on the battlefield */
+    const char *behavior;    /* row 2: what the mutation or cast does */
+    const char *counterplay; /* row 3: how to counter it & reward payoff */
+} PeBestiaryNotes;
+
 typedef struct PeBestiaryApi {
     int (*add)(const PeCreatureInfo *info);              /* handle, or -1 (key taken, full); info must outlive the game */
     int (*find)(const char *key);                        /* handle or -1 */
@@ -242,6 +251,9 @@ typedef struct PeBestiaryApi {
     /* Added to v1 (packs built before keep working): a creature's model forms for the viewer. */
     int (*set_model)(int handle, int form, const PeModelSource *src);   /* copied; 0 if refused */
     int (*model)(int handle, int form, PeModelSource *out);              /* 1 if that form exists */
+    /* Added to v1: optional codex notes replacing creature HP/elements/loot rows. */
+    int (*set_notes)(int handle, const PeBestiaryNotes *notes);          /* copied; 0 if refused */
+    const PeBestiaryNotes *(*notes)(int handle);                         /* NULL for ordinary creatures */
 } PeBestiaryApi;
 
 /* ---- Costumes ----
