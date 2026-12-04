@@ -9,8 +9,10 @@ After Aya saves at a phone, she can stay on the line for a short call.
 | **Phone calls** | Ask after saving, Always call, Off | Ask after saving |
 | **Ask without saving too** | Off, On | On |
 | **Call tone** | Mixed, Serious only, Funny only | Mixed |
+| **Crossover calls** | Off, On | On |
 | **Phone sounds** | Off, On | On |
 
+- **Crossover calls** includes eligible conversations with characters from other games, such as Resident Evil or Final Fantasy. Set it to Off for Parasite Eve characters only.
 - Calls you have heard are remembered in your save. **Forget heard calls** clears that list.
 - **Writing calls** page: write your own calls as text files in `pe_calls/` in your preferences
   folder. **Open calls folder** opens it.

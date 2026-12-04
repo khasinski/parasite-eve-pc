@@ -73,7 +73,7 @@ change the balance and are not needed for normal play.
 
 ## Gameplay
 
-- [PE Enhancements player guide](pe-enhancements/README.md). Built into mod-enabled builds. Open **F1 → PE Enhancements** for movement, combat, inventory, the Junk economy, shops, and collection features.
+- Open **F1 → PE Enhancements** in a mod-enabled build for movement, combat, inventory, the Junk economy, shops, and collection features. The guide covers menu paths and defaults for the minimap, exploration assists, EX combat, and more. [PE Enhancements player guide](pe-enhancements/README.md)
 
 ## Visuals and language
 
@@ -151,4 +151,7 @@ Warping sets the story to that point, so keep a normal save if you want to go ba
 
 ## Optional builds
 
-Custom builds can include additional mods with `PE_EXTRA_MODS`. The [developer guide](../mods/README.md) covers build options. See the [Battle Point overhaul](../mods/pe_bp/README.md) for that opt-in mod.
+Custom builds can include additional mods with `PE_EXTRA_MODS`. The [developer guide](../mods/README.md) covers build options.
+
+- **Challenges** adds a **New Game** picker and an **F1 → Challenges** menu for restrictions such as Club only, No Parasite Energy, and Hardcore. Build with `-DPE_EXTRA_MODS=pe_challenges`. [Challenge rules and presets](../mods/README.md#challenges-pe_challenges)
+- **BP Overhaul** adds optional ways to spend Bonus Points on Resistance, Fortitude, and PE Mastery, plus a reset service and EX carryover. Build with `-DPE_EXTRA_MODS=pe_bp`. [BP Overhaul preview](../mods/pe_bp/README.md)
