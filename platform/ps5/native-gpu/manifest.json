@@ -3882,7 +3882,7 @@
     },
     {
       "path": "mods/host/debug/pe_debug_settings.c",
-      "sha256": "df49b7b7ac8a05b92129546ac7c9db0e4a04e468ea2b8c88325ac352aa5eac9f"
+      "sha256": "3835d2807e2d0a2ecdaaa0e35634f2241ca02a2fda8be23d18719c9d9175fd09"
     },
     {
       "path": "mods/host/debug/pe_debug_setup.c",
@@ -4066,11 +4066,11 @@
     },
     {
       "path": "mods/host/pe_mod_menu.c",
-      "sha256": "26c689b580ec1bf015266bc6a8943f681f37bee15f43f675846e6a7a1cabe4b7"
+      "sha256": "69cf148bb4e28edd184fec01db6cda431a7cbbc195b7c0af01478d39b1c4f956"
     },
     {
       "path": "mods/host/pe_mod_menu.h",
-      "sha256": "0d639fb65d37aa436c3f7f010b60585888c69bbfd8a3b5bedabd186fbb90c2df"
+      "sha256": "48701bb7dd4862292cec87234ccf0e055252297e7b26087306112758daf9087e"
     },
     {
       "path": "mods/host/pe_mod_panel.c",
@@ -4190,7 +4190,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "d28691b256e52fd29f4a1194b05a0a5700904cf004fbaa53c75dc215d59d6d1a"
+      "sha256": "ef24783662ed95791d0dd79b78ffbf82347234f5a6a5985406ad91a5f3f0e19a"
     },
     {
       "path": "mods/host/pe_shop_api.c",

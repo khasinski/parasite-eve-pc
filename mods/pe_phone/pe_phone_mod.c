@@ -2,6 +2,7 @@
  * See pe_phone.h for the files; pe_phone_spot.c and pe_phone_flow.c for how it works in the game;
  * calls/pe1.txt for how calls are written. */
 #include <stdio.h>
+#include <string.h>
 
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
@@ -14,7 +15,6 @@ static int s_mode = PE_PHONE_ASK;
 static int s_tone = PE_TONE_MIXED;
 static int s_sounds = 1;
 static int s_unsaved = 1;                 /* ask after a phone use with no save too (No, or backing out) */
-static int s_crossovers = 1;              /* calls from other games' characters: on unless the player opts out */
 static int s_preview;                     /* 0: a call picked as usual; n: call n-1 */
 static const char *const k_modes[] = {"Ask after saving", "Always call", "Off"};
 static const char *const k_tones[] = {"Mixed", "Serious only", "Funny only"};
@@ -22,7 +22,63 @@ static const char *const k_tones[] = {"Mixed", "Serious only", "Funny only"};
 int pe_phone_mode(void) { return s_mode; }
 int pe_phone_sounds_on(void) { return s_sounds; }
 int pe_phone_unsaved_on(void) { return s_unsaved; }
-static int pe_crossovers_on(void) { return s_crossovers; }   /* "phone.crossovers" for calls' needs */
+/* ---- pool switches (the design's 5.4) ----
+ * A pool with "switch = Label" gets an F1 row, saved under phone.pool.<name> so rewording the label
+ * keeps the choice. Rows are made at start from the files read then; a switch added later (Reload
+ * calls) uses its default until the next start. */
+#define PE_PHONE_SWITCHES 16
+
+static struct { char name[64]; char key[80]; int on; } s_switch[PE_PHONE_SWITCHES];
+static int s_switch_count;
+
+static int pe_switch_at(const char *pool) {
+    int i;
+    for (i = 0; pool && i < s_switch_count; ++i) if (!strcmp(s_switch[i].name, pool)) return i;
+    return -1;
+}
+
+int pe_phone_switch_on(const char *pool) {
+    const PePhonePool *p;
+    const int at = pe_switch_at(pool);
+    if (at >= 0) return s_switch[at].on;
+    p = pe_phone_store_pool(pe_phone_packs_store(), pool);
+    return !p || !p->switch_label || p->switch_default;          /* new since start: its default */
+}
+
+static int pe_crossovers_on(void) { return pe_phone_switch_on("crossover"); }   /* "phone.crossovers", as before */
+
+static void pe_register_switches(void) {
+    const PePhoneStore *st = pe_phone_packs_store();
+    int i;
+    for (i = 0; i < st->pool_count; ++i) {
+        const PePhonePool *p = &st->pools[i];
+        if (!p->switch_label || pe_switch_at(p->name) >= 0) continue;
+        if (s_switch_count >= PE_PHONE_SWITCHES) {
+            pe_mod_log(PE_PHONE_MOD_ID, "pool %s: no room for more F1 switches (%d at most)", p->name, PE_PHONE_SWITCHES);
+            continue;
+        }
+        snprintf(s_switch[s_switch_count].name, sizeof s_switch[0].name, "%s", p->name);
+        snprintf(s_switch[s_switch_count].key, sizeof s_switch[0].key, "phone.pool.%s", p->name);
+        s_switch[s_switch_count].on = p->switch_default;
+        pe_menu_register_toggle_key(0, s_switch[s_switch_count].key, p->switch_label,
+                                    p->switch_help ? p->switch_help : "Calls in this pool can come up.",
+                                    &s_switch[s_switch_count].on, NULL);
+        ++s_switch_count;
+    }
+}
+
+/* After Reload calls: switches the files added or changed since start wait for a restart. */
+static int pe_switches_waiting(void) {
+    const PePhoneStore *st = pe_phone_packs_store();
+    int i, n = 0;
+    for (i = 0; i < st->pool_count; ++i)
+        if (st->pools[i].switch_label && pe_switch_at(st->pools[i].name) < 0) {
+            pe_mod_log(PE_PHONE_MOD_ID, "pool %s: its switch shows in F1 after a restart (until then: %s)", st->pools[i].name,
+                       st->pools[i].switch_default ? "on" : "off");
+            ++n;
+        }
+    return n;
+}
 
 int pe_phone_tone_mask(void) {
     if (s_tone == PE_TONE_SERIOUS) return 1 << PE_CALL_SERIOUS;
@@ -49,7 +105,8 @@ static void pe_reload(void) {
     if (pe_phone_flow_busy()) { pe_toast("Phone: not during a call"); return; }
     problems = pe_phone_packs_load();
     s_preview = 0;
-    if (problems) snprintf(msg, sizeof msg, "Phone: %d calls, %d problem(s): see pe_mods.log", pe_phone_calls_count(), problems);
+    if (pe_switches_waiting()) snprintf(msg, sizeof msg, "Phone: %d calls; a new pool switch shows after a restart", pe_phone_calls_count());
+    else if (problems) snprintf(msg, sizeof msg, "Phone: %d calls, %d problem(s): see pe_mods.log", pe_phone_calls_count(), problems);
     else snprintf(msg, sizeof msg, "Phone: %d calls loaded", pe_phone_calls_count());
     pe_toast(msg);
 }
@@ -98,9 +155,7 @@ static int pe_phone_init(void) {
                             &s_unsaved, NULL);
     pe_menu_register_choice(0, "Call tone", "Which calls can come up: the sensible ones, the silly ones, or both.",
                             &s_tone, k_tones, 3);
-    pe_menu_register_toggle(0, "Crossover calls",
-                            "Calls to characters from other games (Raccoon City, Final Fantasy). Off: only Parasite Eve's own people.",
-                            &s_crossovers, NULL);
+    pe_register_switches();                               /* the pools' switches: Crossover calls and any a file adds */
     pe_menu_register_toggle(0, "Phone sounds", "The phone's own sounds: picking up and dialling, then putting it down.",
                             &s_sounds, NULL);
     pe_menu_register_action(0, "Forget heard calls",

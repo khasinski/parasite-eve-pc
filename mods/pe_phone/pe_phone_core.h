@@ -133,6 +133,7 @@ typedef struct PePhoneMsg {
     int pool;                          /* PePhoneStore.pools index, -1 = the general pool */
     uint32_t fingerprint;              /* its speakers and lines (pe_phone_fingerprint) */
     uint8_t resolved, dropped;
+    uint8_t level;                     /* PE_LEVEL_*: the narrowest place or time it says itself */
 } PePhoneMsg;
 
 /* [phone name] / [point name]: where messages can reach Aya. */
@@ -147,12 +148,24 @@ typedef struct PePhoneArea {
     int file, line;
 } PePhoneArea;
 
-/* [pool name]: calls that share a gate, defaults, a share of the random draw, limits and a switch. */
+/* How narrow a call or pool is, for prefer = nearest or boost (the design's 5.3). */
+enum { PE_LEVEL_EVERYWHERE, PE_LEVEL_DISC, PE_LEVEL_DAY, PE_LEVEL_AREA, PE_LEVEL_PHONE, PE_LEVEL_COUNT };
+/* A pool's limit: at most N of its calls per day, per visit (until a room change), at the same
+ * phone (until a call at another phone) or per playthrough. */
+enum { PE_LIMIT_NONE, PE_LIMIT_DAY, PE_LIMIT_VISIT, PE_LIMIT_PHONE, PE_LIMIT_PLAYTHROUGH };
+enum { PE_PREFER_MIXED, PE_PREFER_NEAREST, PE_PREFER_BOOST };
+
+/* [pool name]: calls that share a gate, defaults, a share of the random draw, limits and a switch.
+ * [pool general] is the top pool every other sits in: it only takes prefer and boost. */
 typedef struct PePhonePool {
     const char *name, *parent;
     PePhoneSettings s;                 /* PE_SET_SCOPE bits gate its calls, the others are defaults */
+    uint32_t opts;                     /* PE_OPT_BIT(id): the pool options given (share, limit...) */
     int share, cooldown, fallback;
-    const char *limit, *prefer, *boost, *switch_label, *switch_help;
+    int limit_per, limit_count;        /* PE_LIMIT_*; PE_LIMIT_NONE: no limit */
+    int prefer;                        /* PE_PREFER_* ([pool general] only) */
+    int boost[PE_LEVEL_COUNT];         /* by PE_LEVEL_* ([pool general] only) */
+    const char *switch_label, *switch_help;
     int switch_default;
     int file, line;
 } PePhonePool;
@@ -220,6 +233,7 @@ enum {
     PE_OPT_DISC, PE_OPT_DOES, PE_OPT_DELIVER, PE_OPT_ASK, PE_OPT_WAS, PE_OPT_FROM, PE_OPT_GROUP,
     PE_OPT_PROGRESS, PE_OPT_POSE
 };
+#define PE_OPT_BIT(id) (1u << ((id) - PE_OPT_FORMAT))
 const PePhoneSettingRow *pe_phone_setting_find(const char *name);
 const PePhoneSettingRow *pe_phone_setting_at(int index);   /* NULL past the end */
 /* Section kinds by their header word ("phone", "pool"...), PE_SEC_* or 0 if unknown. */
@@ -285,8 +299,55 @@ int pe_phone_fits(const PePhoneCall *call, const PePhoneContext *context, const 
                   PePhoneHolds holds);
 /* Among `calls`: the highest-priority set call not heard yet; else a weighted random call from the
  * rest, leaving out the last five played (failing that all but the last one, failing that any).
- * `roll` is a random number. NULL when nothing fits. */
+ * `roll` is a random number. NULL when nothing fits. Every call in the general pool. */
 const PePhoneCall *pe_phone_pick(const PePhoneCall *const *calls, int count, const PePhoneContext *context,
                                  const PePhoneRecord *record, PePhoneHolds holds, uint32_t roll);
+
+/* ---- pools in picking (pe_phone_pick.c; the design's section 5) ---- */
+
+/* A pool as the picker sees it. */
+typedef struct PePhonePickPool {
+    int parent;                        /* index; -1: in the general pool */
+    int share;                         /* against its sibling pools, >= 1 */
+    int level;                         /* PE_LEVEL_*: the narrowest it or a parent sets */
+    int fallback;                      /* only when nothing else fits */
+    int limit_per, limit_count, cooldown;
+    int on;                            /* its switch (no switch: 1); a parent's switch counts too */
+} PePhonePickPool;
+
+/* A pool's counters while the game runs (saved from phase 1d). */
+typedef struct PePhonePoolCount {
+    int day, day_count;                /* calls on story day `day` */
+    int room, phone_count;             /* calls at the phone in room `room` since the last at another */
+    int visit_count;                   /* calls since the last room change */
+    int total;                         /* this playthrough */
+    int since, ever;                   /* calls of any pool since its last one; it has played */
+} PePhonePoolCount;
+
+typedef struct PePhonePickSetup {
+    const PePhonePickPool *pools;
+    int pool_count;
+    const int *pool_of;                /* per call: its pool, -1 the general pool; NULL: all general */
+    const uint8_t *level_of;           /* per call: PE_LEVEL_* it says itself; NULL: pe_phone_call_level */
+    PePhonePoolCount *counts;          /* per pool; NULL: no limits or cooldowns */
+    int prefer;                        /* PE_PREFER_* */
+    int boost[PE_LEVEL_COUNT];
+} PePhonePickSetup;
+
+/* A call's level from its rooms and days, for calls that didn't come from a file. */
+int pe_phone_call_level(const PePhoneCall *call);
+/* The pool and every parent are switched on and under their limits. -1: the general pool (open). */
+int pe_phone_pool_open(const PePhonePickSetup *setup, int pool, const PePhoneContext *context);
+/* pe_phone_pick with pools (setup NULL: as pe_phone_pick). Gameplay, then story calls, then a
+ * chatter call drawn through the pools: share at each level, prefer and boost, cooldowns, and a
+ * fallback pool only when nothing else fits. Returns the call's index, -1 when nothing fits. */
+int pe_phone_pick_at(const PePhoneCall *const *calls, int count, const PePhonePickSetup *setup,
+                     const PePhoneContext *context, const PePhoneRecord *record, PePhoneHolds holds, uint32_t roll);
+/* A call of `pool` played: counts for it and its parents, cooldowns for the rest. */
+void pe_phone_pools_played(const PePhonePickSetup *setup, int pool, const PePhoneContext *context);
+void pe_phone_pools_new_visit(const PePhonePickSetup *setup);   /* a room change */
+/* The store's pools for the picker (same indexes), every switch on; prefer and boost from
+ * [pool general]. Returns how many. */
+int pe_phone_store_pick_pools(const PePhoneStore *store, PePhonePickPool *out, int cap, int *prefer, int *boost);
 
 #endif

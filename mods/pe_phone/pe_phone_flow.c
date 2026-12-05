@@ -94,6 +94,7 @@ static void pe_start_call(void) {
     x.story = s_spot.story;
     x.day = pe_phone_story_day(s_spot.story);
     x.tone_mask = pe_phone_tone_mask();
+    pe_phone_calls_where(&x);                             /* the pools count a forced call here too */
     s_call = s_force_key[0] ? pe_phone_calls()->find(s_force_key) : pe_phone_calls()->pick(&x);
     pe_phone_script_build(&s_script, s_call, pe_phone_font_advance);
     s_hung_up = 0;
@@ -165,7 +166,7 @@ static int pe_on_textboxes(void *ctx, void *user) {
     (void)user;
     if (!pe_game_loaded()) return 0;
     token = g_SceneDispatchToken;
-    if (token != s_token) { s_token = token; pe_reset("room changed"); }
+    if (token != s_token) { s_token = token; pe_reset("room changed"); pe_phone_calls_new_visit(); }
     pe_phone_sound_tick();
     if (pe_busy()) pe_phone_hold_tick();
     if (!s_checked && pe_phone_font_ready() && !pe_busy()) {

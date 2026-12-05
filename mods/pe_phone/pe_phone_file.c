@@ -263,6 +263,21 @@ static const char *pe_join(PeParse *p, const char *a, const char *b) {
 
 static void pe_fill(const char **dst, const char *src) { if (!*dst) *dst = src; }
 
+/* A second [pool] of the same name: the options the first didn't give. */
+static void pe_pool_take(PePhonePool *t, const PePhonePool *src, uint32_t add) {
+    int i;
+    if (add & PE_OPT_BIT(PE_OPT_SHARE)) t->share = src->share;
+    if (add & PE_OPT_BIT(PE_OPT_COOLDOWN)) t->cooldown = src->cooldown;
+    if (add & PE_OPT_BIT(PE_OPT_FALLBACK)) t->fallback = src->fallback;
+    if (add & PE_OPT_BIT(PE_OPT_LIMIT)) { t->limit_per = src->limit_per; t->limit_count = src->limit_count; }
+    if (add & PE_OPT_BIT(PE_OPT_PREFER)) t->prefer = src->prefer;
+    if (add & PE_OPT_BIT(PE_OPT_BOOST)) for (i = 0; i < PE_LEVEL_COUNT; ++i) t->boost[i] = src->boost[i];
+    if (add & PE_OPT_BIT(PE_OPT_SWITCH)) t->switch_label = src->switch_label;
+    if (add & PE_OPT_BIT(PE_OPT_SWITCH_HELP)) t->switch_help = src->switch_help;
+    if (add & PE_OPT_BIT(PE_OPT_SWITCH_DEFAULT)) t->switch_default = src->switch_default;
+    t->opts |= add;
+}
+
 /* Ends the section being read: a call is kept or left out, other sections merge into the store. */
 static void pe_end(PeParse *p) {
     PePhoneStore *st = p->store;
@@ -322,6 +337,16 @@ static void pe_end(PeParse *p) {
     }
     case PE_SEC_POOL: {
         PePhonePool *t = NULL;
+        const uint32_t top_only = PE_OPT_BIT(PE_OPT_PREFER) | PE_OPT_BIT(PE_OPT_BOOST);
+        if (!strcmp(p->pl.name, "general")) {              /* the top pool: only how the draw prefers */
+            if (p->pl.s.set || p->pl.parent || (p->pl.opts & ~(top_only | PE_OPT_BIT(PE_OPT_REPLACE)))) {
+                pe_report(p, p->sec_line, "[pool general] only takes prefer and boost: every call is in it%s", "");
+                p->bad = 1;
+            }
+        } else if (p->pl.opts & top_only) {
+            pe_report(p, p->sec_line, "[pool %s]: prefer and boost go in [pool general]", p->pl.name);
+            p->bad = 1;
+        }
         if (p->bad) { pe_report(p, p->sec_line, "[pool %s] left out (see the lines above)", p->pl.name); break; }
         for (i = 0; i < st->pool_count; ++i) if (!strcmp(st->pools[i].name, p->pl.name)) t = &st->pools[i];
         if (!t || p->replace) {
@@ -354,6 +379,7 @@ static void pe_end(PeParse *p) {
                 if (keep.set & PE_SET_BIT(PE_SET_UNTIL)) t->s.until = keep.until;
             }
             pe_fill(&t->parent, p->pl.parent);
+            pe_pool_take(t, &p->pl, p->pl.opts & ~t->opts);
         }
         break;
     }
@@ -435,6 +461,7 @@ static void pe_start_call(PeParse *p, int line, char *key) {
 static void pe_header(PeParse *p, int line, char *inside) {
     char *space = strchr(inside, ' ');
     unsigned kind;
+    int i;
     pe_end(p);
     p->skip = 0;
     if (!space && pe_eq(inside, "defaults")) {
@@ -487,6 +514,7 @@ static void pe_header(PeParse *p, int line, char *inside) {
             p->pl.name = kept;
             p->pl.share = 1;
             p->pl.switch_default = 1;
+            for (i = 0; i < PE_LEVEL_COUNT; ++i) p->pl.boost[i] = 1;
             p->pl.file = p->file;
             p->pl.line = line;
             break;
@@ -521,6 +549,43 @@ static const char *pe_section_word(unsigned sec) {
     }
 }
 
+/* limit = 2 per day / 1 per visit / 1 per phone / 3 per playthrough, or none. */
+static int pe_limit(PeParse *p, int line, const char *value) {
+    static const struct { const char *word; int per; } k[] = {
+        {"day", PE_LIMIT_DAY}, {"visit", PE_LIMIT_VISIT}, {"phone", PE_LIMIT_PHONE}, {"playthrough", PE_LIMIT_PLAYTHROUGH},
+    };
+    char per[16], word[16];
+    int n = 0, i;
+    if (pe_eq(value, "none")) { p->pl.limit_per = PE_LIMIT_NONE; p->pl.limit_count = 0; return 1; }
+    if (sscanf(value, "%d %15s %15s", &n, per, word) == 3 && n >= 1 && n <= 99 && pe_eq(per, "per"))
+        for (i = 0; i < (int)(sizeof k / sizeof k[0]); ++i)
+            if (pe_eq(word, k[i].word)) { p->pl.limit_per = k[i].per; p->pl.limit_count = n; return 1; }
+    pe_report(p, line, "limit = %s: like 2 per day, 1 per visit, 1 per phone or 3 per playthrough", value);
+    return 0;
+}
+
+/* boost = phone 4, area 3, day 2, disc 1, everywhere 1 (levels left out stay 1). */
+static int pe_boost(PeParse *p, int line, const char *value) {
+    static const char *const k[PE_LEVEL_COUNT] = {"everywhere", "disc", "day", "area", "phone"};
+    char buf[160], *at, *tok;
+    int i, level = -1;
+    for (i = 0; i < PE_LEVEL_COUNT; ++i) p->pl.boost[i] = 1;
+    snprintf(buf, sizeof buf, "%s", value);
+    for (at = buf; (tok = strtok(at, " ,\t")) != NULL; at = NULL) {
+        long n;
+        if (level < 0) {
+            for (level = 0; level < PE_LEVEL_COUNT && !pe_eq(tok, k[level]); ++level) {}
+            if (level == PE_LEVEL_COUNT) { pe_report(p, line, "boost: %s isn't a level (phone, area, day, disc, everywhere)", tok); return 0; }
+        } else {
+            if (!pe_number(tok, &n) || n < 1 || n > 20) { pe_report(p, line, "boost: %s should be a number from 1 to 20", tok); return 0; }
+            p->pl.boost[level] = (int)n;
+            level = -1;
+        }
+    }
+    if (level >= 0) { pe_report(p, line, "boost: %s has no number after it", k[level]); return 0; }
+    return 1;
+}
+
 /* A setting that isn't one of a call's (PE_OPT_*), for the section being read. */
 static int pe_option(PeParse *p, int line, int id, const char *name, char *value) {
     long a;
@@ -543,6 +608,32 @@ static int pe_option(PeParse *p, int line, int id, const char *name, char *value
         if (!pe_yes_no(value, &yes)) { pe_report(p, line, "replace = %s: yes or no", value); return 0; }
         p->replace = yes;
         return 1;
+    case PE_OPT_SHARE:
+        if (!pe_number(value, &a) || a < 1 || a > 100) { pe_report(p, line, "share = %s: 1 to 100", value); return 0; }
+        p->pl.share = (int)a;
+        return 1;
+    case PE_OPT_COOLDOWN:
+        if (!pe_number(value, &a) || a < 0 || a > 50) { pe_report(p, line, "cooldown = %s: 0 to 50 other calls", value); return 0; }
+        p->pl.cooldown = (int)a;
+        return 1;
+    case PE_OPT_LIMIT:
+        return pe_limit(p, line, value);
+    case PE_OPT_FALLBACK:
+        if (!pe_yes_no(value, &p->pl.fallback)) { pe_report(p, line, "fallback = %s: yes or no", value); return 0; }
+        return 1;
+    case PE_OPT_SWITCH:      return pe_shown(p, line, "switch", value, &p->pl.switch_label);
+    case PE_OPT_SWITCH_HELP: return pe_shown(p, line, "switch_help", value, &p->pl.switch_help);
+    case PE_OPT_SWITCH_DEFAULT:
+        if (!pe_yes_no(value, &p->pl.switch_default)) { pe_report(p, line, "switch_default = %s: on or off", value); return 0; }
+        return 1;
+    case PE_OPT_PREFER:
+        if (pe_eq(value, "mixed")) p->pl.prefer = PE_PREFER_MIXED;
+        else if (pe_eq(value, "nearest")) p->pl.prefer = PE_PREFER_NEAREST;
+        else if (pe_eq(value, "boost")) p->pl.prefer = PE_PREFER_BOOST;
+        else { pe_report(p, line, "prefer = %s: mixed, nearest or boost", value); return 0; }
+        return 1;
+    case PE_OPT_BOOST:
+        return pe_boost(p, line, value);
     case PE_OPT_PARENT:
         if (!pe_list(p, line, name, value, pe_name_ok, &p->pl.parent)) return 0;
         if (p->pl.parent && strchr(p->pl.parent, ' ')) { pe_report(p, line, "parent: one pool's name%s", ""); return 0; }
@@ -625,6 +716,7 @@ static void pe_setting(PeParse *p, int line, char *name, char *value) {
         return;
     }
     if (!pe_option(p, line, row->id, name, value)) p->bad = 1;
+    else if (p->sec == PE_SEC_POOL) p->pl.opts |= PE_OPT_BIT(row->id);
 }
 
 static void pe_say(PeParse *p, int line, int speaker, char *text) {

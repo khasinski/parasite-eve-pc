@@ -30,7 +30,8 @@ static int s_saved_count;
 /* ---- settings file ---- */
 
 static void pe_row_key(const PeMenuRow *row, char *out, size_t size) {
-    snprintf(out, size, "%s/%s", row->page, row->label);
+    if (row->key) snprintf(out, size, "%s", row->key);
+    else snprintf(out, size, "%s/%s", row->page, row->label);
 }
 
 static PeSaved *pe_saved_find(const char *key) {
@@ -153,7 +154,11 @@ static void pe_row_restore(PeMenuRow *row) {
     char key[192];
     PeSaved *saved;
     pe_row_key(row, key, sizeof(key));
-    if (!(saved = pe_saved_find(key))) return;
+    if (!(saved = pe_saved_find(key)) && row->key) {          /* saved before it had a key */
+        snprintf(key, sizeof(key), "%s/%s", row->page, row->label);
+        saved = pe_saved_find(key);
+    }
+    if (!saved) return;
     if (row->kind == PE_ROW_TOGGLE) *row->value = saved->value != 0;
     else if (saved->value >= row->minimum && saved->value <= row->maximum) *row->value = saved->value;
 }
@@ -162,6 +167,17 @@ int pe_menu_register_toggle(const char *sub, const char *label, const char *desc
                             int *flag, PeMenuPerFrame per_frame) {
     PeMenuRow *row;
     if (!flag || !(row = pe_row_new(PE_ROW_TOGGLE, sub, label, description))) return -1;
+    row->value = flag;
+    row->maximum = 1;
+    pe_row_restore(row);
+    return per_frame ? pe_menu_register_tick(per_frame) : 0;
+}
+
+int pe_menu_register_toggle_key(const char *sub, const char *key, const char *label, const char *description,
+                                int *flag, PeMenuPerFrame per_frame) {
+    PeMenuRow *row;
+    if (!flag || !key || !*key || !(row = pe_row_new(PE_ROW_TOGGLE, sub, label, description))) return -1;
+    row->key = key;
     row->value = flag;
     row->maximum = 1;
     pe_row_restore(row);

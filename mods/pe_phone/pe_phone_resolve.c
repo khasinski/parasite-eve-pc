@@ -238,6 +238,15 @@ static const char *pe_full_key(PeResolve *r, const char *pack, const char *key) 
     return pe_keep(r->store, buf);
 }
 
+/* The narrowest place or time settings name (the design's 5.3 levels). */
+static int pe_level_of(const PePhoneSettings *e) {
+    if ((e->set & (PE_SET_BIT(PE_SET_PHONES) | PE_SET_BIT(PE_SET_ROOMS))) && (e->phones || e->rooms)) return PE_LEVEL_PHONE;
+    if ((e->set & PE_SET_BIT(PE_SET_AREAS)) && e->areas) return PE_LEVEL_AREA;
+    if ((e->set & PE_SET_BIT(PE_SET_DAY)) && e->day_from) return PE_LEVEL_DAY;
+    if ((e->set & PE_SET_BIT(PE_SET_STORY)) && (e->story_from || e->story_to)) return PE_LEVEL_DAY;
+    return PE_LEVEL_EVERYWHERE;
+}
+
 static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     PePhoneStore *st = r->store;
     const PePhoneFile *f = &st->files[m->file];
@@ -271,12 +280,14 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     if (f->has_defaults && !f->is_pack_file) pe_fill(&e, &f->defaults, ~0u);
     if ((pd = pe_pack_defaults(st, pack_name)) != NULL) pe_fill(&e, &pd->defaults, ~0u);
     if (pack && pack->pool && !(e.set & PE_SET_BIT(PE_SET_POOL))) { e.pool = pack->pool; e.set |= PE_SET_BIT(PE_SET_POOL); }
-    /* format 1's crossover calls join the crossover pool, when the files define one */
-    if (f->format < 2 && !(e.set & PE_SET_BIT(PE_SET_POOL)) && e.needs && strstr(e.needs, "phone.crossovers") &&
+    /* format 1's crossover set calls join the crossover pool (chatter stays in general, so the
+     * random draw is the same as before) */
+    if (f->format < 2 && !(e.set & PE_SET_BIT(PE_SET_POOL)) && e.priority > 0 && e.needs && strstr(e.needs, "phone.crossovers") &&
         pe_pool_index(st, "crossover") >= 0) {
         e.pool = "crossover";
         e.set |= PE_SET_BIT(PE_SET_POOL);
     }
+    m->level = (uint8_t)pe_level_of(&e);
     m->pool = -1;
     if (e.pool && strcmp(e.pool, "general")) {
         int at = pe_pool_index(st, e.pool);
@@ -391,6 +402,36 @@ int pe_phone_store_resolve(PePhoneStore *store, PePhoneProblem problem, void *us
         else if (!m->dropped) {
             m->dropped = 1;
             if (r.bad) pe_report(&r, "call %s left out (see the lines above)", m->call.key);
+        }
+    }
+    return n;
+}
+
+int pe_phone_store_pick_pools(const PePhoneStore *st, PePhonePickPool *out, int cap, int *prefer, int *boost) {
+    int i, k, n = st->pool_count < cap ? st->pool_count : cap;
+    if (prefer) *prefer = PE_PREFER_MIXED;
+    for (k = 0; boost && k < PE_LEVEL_COUNT; ++k) boost[k] = 1;
+    for (i = 0; i < n; ++i) {
+        const PePhonePool *p = &st->pools[i];
+        PePhonePickPool *o = &out[i];
+        int at = i, depth;
+        memset(o, 0, sizeof *o);
+        o->parent = p->parent && strcmp(p->parent, "general") ? pe_pool_index(st, p->parent) : -1;
+        if (o->parent >= n || o->parent == i) o->parent = -1;
+        o->share = p->share > 0 ? p->share : 1;
+        o->fallback = p->fallback;
+        o->limit_per = p->limit_per;
+        o->limit_count = p->limit_count;
+        o->cooldown = p->cooldown;
+        o->on = 1;
+        for (depth = 0; at >= 0 && depth < 8; ++depth) {       /* the narrowest it or a parent sets */
+            const int lv = pe_level_of(&st->pools[at].s);
+            if (lv > o->level) o->level = lv;
+            at = st->pools[at].parent && strcmp(st->pools[at].parent, "general") ? pe_pool_index(st, st->pools[at].parent) : -1;
+        }
+        if (!strcmp(p->name, "general")) {
+            if (prefer && (p->opts & PE_OPT_BIT(PE_OPT_PREFER))) *prefer = p->prefer;
+            for (k = 0; boost && (p->opts & PE_OPT_BIT(PE_OPT_BOOST)) && k < PE_LEVEL_COUNT; ++k) boost[k] = p->boost[k];
         }
     }
     return n;

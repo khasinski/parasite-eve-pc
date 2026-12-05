@@ -25,6 +25,15 @@
 extern const unsigned char g_pe_calls_pe1_txt[];   /* generated from calls/pe1.txt */
 extern const unsigned g_pe_calls_pe1_txt_size;
 
+/* The pools the game always has, read before every file (a file can add to them; the design's 5.4).
+ * The crossover pool's switch is the F1 row "Crossover calls" had before it was a pool. */
+static const char k_builtin_pools[] =
+    "format = 2\n"
+    "[pool crossover]\n"
+    "switch = Crossover calls\n"
+    "switch_default = on\n"
+    "switch_help = Calls to characters from other games: Raccoon City, Final Fantasy. Off: only Parasite Eve's own people.\n";
+
 static PePhoneStore s_store;
 static int s_problems, s_files;
 static char s_dir[1100];
@@ -116,6 +125,8 @@ int pe_phone_packs_load(void) {
     if (list) qsort(list, (size_t)count, sizeof *list, pe_cmp);    /* the same order on every system */
     for (i = 0; list && i < count; ++i)
         if (!SDL_strcasecmp(list[i], PE_BUILTIN)) own_pe1 = 1;
+    (void)pe_phone_parse_file(&s_store, "pools (built in)", NULL, k_builtin_pools, (unsigned)sizeof k_builtin_pools - 1,
+                              pe_problem, NULL);
     if (!own_pe1)
         (void)pe_phone_parse_file(&s_store, "pe1.txt (built in)", NULL, (const char *)g_pe_calls_pe1_txt,
                                   g_pe_calls_pe1_txt_size, pe_problem, NULL);
@@ -126,10 +137,18 @@ int pe_phone_packs_load(void) {
     }
     SDL_free(list);
     (void)pe_phone_store_resolve(&s_store, pe_problem, NULL);     /* names across every file */
+    {
+        static PePhonePickPool pools[PE_PHONE_STORE_POOLS];
+        static const char *names[PE_PHONE_STORE_POOLS];
+        int prefer, boost[PE_LEVEL_COUNT];
+        const int n = pe_phone_store_pick_pools(&s_store, pools, PE_PHONE_STORE_POOLS, &prefer, boost);
+        for (i = 0; i < n; ++i) names[i] = s_store.pools[i].name;
+        pe_phone_calls_set_pools(pools, names, n, prefer, boost);
+    }
     for (i = 0; i < pe_phone_store_call_count(&s_store); ++i) {
-        const PePhoneCall *c = pe_phone_store_call(&s_store, i);
-        if (!c) continue;
-        if (pe_phone_calls_add_loaded(c) == 0) ++added;
+        const PePhoneMsg *m = &s_store.calls[i];
+        if (!pe_phone_store_call(&s_store, i)) continue;
+        if (pe_phone_calls_add_loaded(&m->call, m->pool, m->level) == 0) ++added;
         else ++s_problems;
     }
     pe_mod_log(PE_PHONE_MOD_ID, "calls: %d loaded from %s%d file(s), %d problem(s)", added,
@@ -138,6 +157,7 @@ int pe_phone_packs_load(void) {
 }
 
 int pe_phone_packs_problems(void) { return s_problems; }
+const PePhoneStore *pe_phone_packs_store(void) { return &s_store; }
 
 int pe_phone_packs_open_folder(void) {
     char url[1400];

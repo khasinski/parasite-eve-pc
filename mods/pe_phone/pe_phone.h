@@ -108,7 +108,16 @@ void pe_phone_hold_forget(void);                       /* room load / loaded sav
 int pe_phone_packs_load(void);                         /* (re)read the built-in and pe_calls' .txt files; problems */
 int pe_phone_packs_problems(void);
 int pe_phone_packs_open_folder(void);                  /* the pe_calls folder in the system's file browser */
-int pe_phone_calls_add_loaded(const PePhoneCall *call);   /* pe_phone_service.c: a call from a file */
-void pe_phone_calls_drop_loaded(void);                 /* forget every call from a file (before a reload) */
+const PePhoneStore *pe_phone_packs_store(void);        /* what the files said (pools, phones...) */
+/* pe_phone_service.c: a call from a file, its pool (index in the pools below, -1 general) and level */
+int pe_phone_calls_add_loaded(const PePhoneCall *call, int pool, int level);
+void pe_phone_calls_drop_loaded(void);                 /* forget every call and pool from a file (before a reload) */
+/* The files' pools, with names (by the same index); their counters start again. */
+void pe_phone_calls_set_pools(const PePhonePickPool *pools, const char *const *names, int count, int prefer, const int *boost);
+int pe_phone_calls_pool_at(const char *name);          /* a pool's index, -1 none */
+void pe_phone_calls_where(const PePhoneContext *x);    /* where a call is about to play (a forced one too) */
+void pe_phone_calls_new_visit(void);                   /* a room change: per-visit limits start again */
+/* pe_phone_mod.c: a pool's F1 switch (pool.<name>); 1 for a pool without one */
+int pe_phone_switch_on(const char *pool);
 
 #endif

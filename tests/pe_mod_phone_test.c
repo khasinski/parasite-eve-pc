@@ -554,6 +554,163 @@ static void test_v2_hashes(void) {
     assert((uint16_t)(pe_phone_key_hash32("pe1/pizza") ^ (pe_phone_key_hash32("pe1/pizza") >> 16)) == pe_phone_key_hash("pe1/pizza"));
 }
 
+/* Pools in picking (phase 1b): switches, limits, cooldowns, fallback, share, prefer, boost. */
+static PePhonePickPool s_pp[PE_PHONE_STORE_POOLS];
+static PePhonePoolCount s_pc[PE_PHONE_STORE_POOLS];
+static int s_pool_of[PE_PHONE_STORE_CALLS];
+static uint8_t s_level_of[PE_PHONE_STORE_CALLS];
+static const PePhoneCall *s_list[PE_PHONE_STORE_CALLS];
+
+/* Every loaded call into s_list and a setup over the store's pools. Returns how many calls. */
+static int pool_setup(PePhonePickSetup *s) {
+    int i, n = 0;
+    memset(s, 0, sizeof *s);
+    memset(s_pc, 0, sizeof s_pc);
+    s->pool_count = pe_phone_store_pick_pools(&s_store, s_pp, PE_PHONE_STORE_POOLS, &s->prefer, s->boost);
+    s->pools = s_pp;
+    s->counts = s_pc;
+    s->pool_of = s_pool_of;
+    s->level_of = s_level_of;
+    for (i = 0; i < pe_phone_store_call_count(&s_store); ++i) {
+        if (!pe_phone_store_call(&s_store, i)) continue;
+        s_list[n] = &s_store.calls[i].call;
+        s_pool_of[n] = s_store.calls[i].pool;
+        s_level_of[n] = s_store.calls[i].level;
+        ++n;
+    }
+    return n;
+}
+
+static int pool_index(const char *name) {
+    int i;
+    for (i = 0; i < s_store.pool_count; ++i) if (!strcmp(s_store.pools[i].name, name)) return i;
+    return -1;
+}
+
+static const char *pick_key(const PePhonePickSetup *s, int n, const PePhoneContext *x, const PePhoneRecord *r, uint32_t roll) {
+    const int at = pe_phone_pick_at(s_list, n, s, x, r, pe_holds, roll);
+    return at >= 0 ? s_list[at]->key : NULL;
+}
+
+static void test_v2_pools(void) {
+    PePhonePickSetup s;
+    PePhoneContext x = {75, 0x90, 2, 3};
+    PePhoneRecord r;
+    const PePhonePool *pl;
+    int n, a = 0, roll;
+
+    /* the settings */
+    pe_phone_store_clear(&s_store);
+    assert(parse_in("t/pools.txt", "t",
+        "format = 2\n[pool general]\nprefer = boost\nboost = phone 4, day 2\n"
+        "[pool news]\nshare = 3\nlimit = 1 per day\ncooldown = 2\n"
+        "[pool quiet]\nfallback = yes\n"
+        "[pool extra]\nswitch = Extra calls\nswitch_default = off\nswitch_help = More calls.\n") == 0);
+    pl = pe_phone_store_pool(&s_store, "news");
+    assert(pl && pl->share == 3 && pl->limit_per == PE_LIMIT_DAY && pl->limit_count == 1 && pl->cooldown == 2);
+    pl = pe_phone_store_pool(&s_store, "general");
+    assert(pl && pl->prefer == PE_PREFER_BOOST && pl->boost[PE_LEVEL_PHONE] == 4 && pl->boost[PE_LEVEL_DAY] == 2 && pl->boost[PE_LEVEL_AREA] == 1);
+    pl = pe_phone_store_pool(&s_store, "extra");
+    assert(pl && !strcmp(pl->switch_label, "Extra calls") && pl->switch_default == 0);
+    /* a second definition only adds what the first didn't say */
+    assert(parse_in("t/more.txt", "t", "format = 2\n[pool news]\nshare = 9\nfallback = no\n") == 0);
+    assert(pe_phone_store_pool(&s_store, "news")->share == 3);
+    /* mistakes */
+    assert(parse_in("t/bad.txt", "t", "format = 2\n[pool p1]\nprefer = nearest\n") == 2);              /* only in general */
+    assert(parse_in("t/bad2.txt", "t", "format = 2\n[pool p2]\nlimit = 2 a day\n") == 2);
+    assert(parse_in("t/bad3.txt", "t", "format = 2\n[pool general]\nday = 2\n") == 2);                  /* every call is in it */
+    assert(parse_in("t/bad4.txt", "t", "format = 2\n[pool p3]\nshare = 0\n") == 2);
+    assert(parse_in("t/bad5.txt", "t", "format = 2\n[pool general]\nboost = phone\n") == 2);
+
+    /* switches, limits, cooldown, fallback */
+    pe_phone_store_clear(&s_store);
+    assert(parse_in("t/calls.txt", "t",
+        "format = 2\n"
+        "[pool news]\nlimit = 1 per day\n[pool cool]\ncooldown = 2\n[pool quiet]\nfallback = yes\n[pool extra]\nswitch = Extra\n"
+        "[plain]\ncaller = A\nthem: Plain.\n"
+        "[news1]\ncaller = A\npool = news\nthem: News.\n"
+        "[cool1]\ncaller = A\npool = cool\nthem: Cool.\n"
+        "[quiet1]\ncaller = A\npool = quiet\nthem: No answer.\n"
+        "[extra1]\ncaller = A\npool = extra\nthem: Extra.\n") == 0);
+    (void)pe_phone_store_resolve(&s_store, on_problem, NULL);
+    n = pool_setup(&s);
+    assert(n == 5);
+    memset(&r, 0, sizeof r);
+    /* the extra pool switched off: never; the fallback: never while others fit */
+    s_pp[pool_index("extra")].on = 0;
+    for (roll = 0; roll < 200; ++roll) {
+        const char *k = pick_key(&s, n, &x, &r, (uint32_t)roll * 2654435761u);
+        assert(k && strcmp(k, "t/extra1") && strcmp(k, "t/quiet1"));
+    }
+    /* news: one a day */
+    pe_phone_pools_played(&s, pool_index("news"), &x);
+    assert(!pe_phone_pool_open(&s, pool_index("news"), &x));
+    x.day = 3;
+    assert(pe_phone_pool_open(&s, pool_index("news"), &x));
+    x.day = 2;
+    /* cool: two other calls between */
+    pe_phone_pools_played(&s, pool_index("cool"), &x);
+    for (roll = 0; roll < 100; ++roll) assert(strcmp(pick_key(&s, n, &x, &r, (uint32_t)roll * 2654435761u), "t/cool1"));
+    pe_phone_pools_played(&s, -1, &x);
+    pe_phone_pools_played(&s, -1, &x);
+    for (roll = 0, a = 0; roll < 100; ++roll) a += !strcmp(pick_key(&s, n, &x, &r, (uint32_t)roll * 2654435761u), "t/cool1");
+    assert(a > 0);
+    /* nothing else fits: the fallback */
+    x.tone_mask = 1 << PE_CALL_SERIOUS;
+    s_pp[pool_index("news")].on = s_pp[pool_index("cool")].on = 0;
+    {
+        PePhoneRecord heard = r;
+        assert(!strcmp(s_list[0]->key, "t/plain"));                  /* in the general pool */
+        pe_phone_record_played(&heard, s_list[0]);                     /* the last one played: still picked */
+        assert(!strcmp(pick_key(&s, n, &x, &heard, 1), "t/plain"));
+        s_list[0] = NULL;                                              /* gone: only the fallback is left */
+        assert(!strcmp(pick_key(&s, n, &x, &heard, 1), "t/quiet1"));
+        s_list[0] = &s_store.calls[0].call;
+    }
+
+    /* share: a pool of share 3 against general's own calls (one entry of share 1) */
+    pe_phone_store_clear(&s_store);
+    assert(parse_in("t/share.txt", "t",
+        "format = 2\n[pool big]\nshare = 3\n"
+        "[g1]\ncaller = A\nthem: G.\n[g2]\ncaller = A\nthem: G.\n[b1]\ncaller = A\npool = big\nthem: B.\n") == 0);
+    (void)pe_phone_store_resolve(&s_store, on_problem, NULL);
+    n = pool_setup(&s);
+    memset(&r, 0, sizeof r);
+    x.tone_mask = 3;
+    for (roll = 0, a = 0; roll < 4000; ++roll) a += !strcmp(pick_key(&s, n, &x, &r, (uint32_t)roll * 2654435761u + 1), "t/b1");
+    assert(a > 2600 && a < 3400);                                       /* about 3 in 4 */
+
+    /* prefer = nearest: a call at this phone always beats everywhere's; boost makes it likelier */
+    pe_phone_store_clear(&s_store);
+    assert(parse_in("t/near.txt", "t",
+        "format = 2\n[pool general]\nprefer = nearest\n"
+        "[here]\ncaller = A\nrooms = 75\nthem: Here.\n[any1]\ncaller = A\nthem: Any.\n[any2]\ncaller = A\nthem: Any.\n") == 0);
+    (void)pe_phone_store_resolve(&s_store, on_problem, NULL);
+    n = pool_setup(&s);
+    assert(s.prefer == PE_PREFER_NEAREST);
+    for (roll = 0; roll < 100; ++roll) assert(!strcmp(pick_key(&s, n, &x, &r, (uint32_t)roll * 2654435761u), "t/here"));
+    x.room = 76;                                                        /* another phone: everywhere's */
+    for (roll = 0; roll < 100; ++roll) assert(strcmp(pick_key(&s, n, &x, &r, (uint32_t)roll * 2654435761u), "t/here"));
+    x.room = 75;
+    s.prefer = PE_PREFER_BOOST;
+    s.boost[PE_LEVEL_PHONE] = 4;
+    for (roll = 0, a = 0; roll < 4000; ++roll) a += !strcmp(pick_key(&s, n, &x, &r, (uint32_t)roll * 2654435761u + 7), "t/here");
+    assert(a > 2800 && a < 3600);                                       /* 4 against 1 */
+    s.prefer = PE_PREFER_MIXED;                                         /* mixed: by weight, as before */
+    for (roll = 0, a = 0; roll < 3000; ++roll) a += !strcmp(pick_key(&s, n, &x, &r, (uint32_t)roll * 2654435761u + 3), "t/here");
+    assert(a > 800 && a < 1200);
+
+    /* format 1 crossover set calls join a crossover pool; chatter with the same needs stays general */
+    pe_phone_store_clear(&s_store);
+    assert(parse_in("pools (built in)", NULL, "format = 2\n[pool crossover]\nswitch = Crossover calls\n") == 0);
+    assert(parse_in("t/v1.txt", NULL,
+        "[t/set]\ncaller = A\npriority = 1\nneeds = phone.crossovers\nthem: Set.\n"
+        "[t/chat]\ncaller = A\nneeds = phone.crossovers\nthem: Chat.\n") == 0);
+    (void)pe_phone_store_resolve(&s_store, on_problem, NULL);
+    assert(s_store.calls[0].pool == pool_index("crossover"));
+    assert(s_store.calls[1].pool == -1);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -571,6 +728,7 @@ int main(void) {
     test_v2_files();
     test_v2_mistakes();
     test_v2_hashes();
+    test_v2_pools();
     puts("pe_phone: all checks passed");
     return 0;
 }

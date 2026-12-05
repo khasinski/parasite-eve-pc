@@ -50,15 +50,15 @@ static const PePhoneSettingRow k_rows[] = {
 
     /* pools */
     {"parent",   PE_OPT_PARENT,   PE_SEC_POOL, 2, A, "the pool it sits in [general]"},
-    {"share",    PE_OPT_SHARE,    PE_SEC_POOL, 2, R, "how often it is chosen against its sibling pools [1]"},
-    {"limit",    PE_OPT_LIMIT,    PE_SEC_POOL, 2, R, "at most N per day, per visit, per phone or per playthrough"},
-    {"cooldown", PE_OPT_COOLDOWN, PE_SEC_POOL, 2, R, "at least N other calls between two of its calls"},
-    {"switch",   PE_OPT_SWITCH,   PE_SEC_POOL, 2, R, "makes an F1 on/off row with this label"},
-    {"switch_default", PE_OPT_SWITCH_DEFAULT, PE_SEC_POOL, 2, R, "on or off"},
-    {"switch_help", PE_OPT_SWITCH_HELP, PE_SEC_POOL, 2, R, "the F1 row's help line"},
-    {"fallback", PE_OPT_FALLBACK, PE_SEC_POOL, 2, R, "yes: only when nothing else fits"},
-    {"prefer",   PE_OPT_PREFER,   PE_SEC_POOL, 2, R, "mixed, nearest or boost (general pool only)"},
-    {"boost",    PE_OPT_BOOST,    PE_SEC_POOL, 2, R, "boost numbers per level (general pool only)"},
+    {"share",    PE_OPT_SHARE,    PE_SEC_POOL, 2, A, "how often it is chosen against its sibling pools [1]"},
+    {"limit",    PE_OPT_LIMIT,    PE_SEC_POOL, 2, A, "like 2 per day, 1 per visit, 1 per phone or 3 per playthrough"},
+    {"cooldown", PE_OPT_COOLDOWN, PE_SEC_POOL, 2, A, "at least N other calls between two of its calls"},
+    {"switch",   PE_OPT_SWITCH,   PE_SEC_POOL, 2, A, "makes an F1 on/off row with this label"},
+    {"switch_default", PE_OPT_SWITCH_DEFAULT, PE_SEC_POOL, 2, A, "on or off"},
+    {"switch_help", PE_OPT_SWITCH_HELP, PE_SEC_POOL, 2, A, "the F1 row's help line"},
+    {"fallback", PE_OPT_FALLBACK, PE_SEC_POOL, 2, A, "yes: only when nothing else fits"},
+    {"prefer",   PE_OPT_PREFER,   PE_SEC_POOL, 2, A, "mixed, nearest or boost ([pool general] only)"},
+    {"boost",    PE_OPT_BOOST,    PE_SEC_POOL, 2, A, "phone 4, area 3, day 2... ([pool general] only)"},
 
     /* packs and callers */
     {"title",    PE_OPT_TITLE,    PE_SEC_PACK, 2, A, "the pack's title"},
