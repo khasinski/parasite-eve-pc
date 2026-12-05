@@ -64,7 +64,7 @@ mods/
   pe_quicksave/        10 quick save slots in the game's own save format (F10 / F11 / F12)
   pe_cheats/           god mode, infinite ammo and PE, instant win, all PE powers
   pe_enemy_import/     F1 > PE Enhancements > Debug > Fights: start a chosen random battle in its own room; imported enemy packs
-  pe_phone/            Phone Calls: after saving at a phone, "Stay on the line?" and a short call
+  pe_phone/            Phone Calls: after saving at a phone, "Stay on the line?" and a short call (see pe_phone/README.md)
   pe_challenges/       optional harder rules per run (one file per challenge, Hardcore permadeath),
                        bundles, assisted marker, run summary (opt-in via PE_MOD_LIST)
   pe_lang/             language packs: the game's text from a .pelang pack, F1 > Language (not built

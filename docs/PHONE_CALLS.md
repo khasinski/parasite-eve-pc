@@ -35,7 +35,20 @@ After Aya saves at a phone, she can stay on the line for a short call.
 - **Old call files**: a `pe1.txt` from an older version still plays if you edited it.
   **Upgrade call files** moves it into `pe1/` and brings every older file to the new format
   (the old files are kept in `.backup/`, `upgrade-report.txt` lists the changes).
-- **Testing**: **Reload calls** picks up your changes without restarting, and **Try call** plays
-  one. Mistakes are written to `pe_mods.log`.
+- **Call log**: **F1 → Phone Calls → Call log** lists calls heard this playthrough so you can replay them.
+- **Testing**: **Reload calls** picks up your changes without restarting, **Try call** plays
+  one, **Check calls** validates boxes/conditions/actions/chains, and **Write report** writes
+  `pe_calls/report.txt` with exact call odds per day and phone. Mistakes are written to `pe_mods.log`.
+
+## Full Writer & Modder Guide
+
+For step-by-step examples, complete phone/room/area/item lists, pools, conditions, actions, other games (RE2, MGS), and translations, see the **[Phone Calls Writer & Modder Guide](../mods/pe_phone/README.md)**:
+
+- [Writing Calls (examples & settings cheat sheet)](../mods/pe_phone/docs/writing-calls.md)
+- [Locations, Phones, Days & Callers](../mods/pe_phone/docs/locations-and-callers.md)
+- [Conditions, Actions & Item Reference](../mods/pe_phone/docs/conditions-actions-items.md)
+- [Pools, Packs & Testing Tools](../mods/pe_phone/docs/pools-and-packs.md)
+- [Other Games & Mod Integration (RE2, MGS, `mod.<id>`)](../mods/pe_phone/docs/other-games-and-mods.md)
+- [Translating & Adapting Calls](../mods/pe_phone/docs/translating-calls.md)
 
 See the [mod directory](MODS.md) for the preferences folder location.
