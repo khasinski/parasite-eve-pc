@@ -42,6 +42,7 @@ static const PePhoneSettingRow k_rows[] = {
     {"does",     PE_SET_DOES,     CALLISH, 2, A, "actions to run when the call finishes, comma-separated (name arg, ...)"},
     {"ask",      PE_SET_ASK,      CALLISH, 2, A, "no: a gameplay call plays without Stay on the line? [yes]"},
     {"group",    PE_SET_GROUP,    CALLISH, 2, A, "at most one call of the group per playthrough"},
+    {"disc",     PE_SET_DISC,     CALLISH, 2, A, "only on this disc: 1, 2, or any"},
 
     /* the file */
     {"format",   PE_OPT_FORMAT,   PE_SEC_FILE | PE_SEC_PACK, 2, A, "the file's format: 2 (a file without it is format 1)"},
@@ -77,7 +78,6 @@ static const PePhoneSettingRow k_rows[] = {
     {"name",     PE_OPT_NAME,     PE_SEC_CALLER, 2, A, "how the character's name shows"},
 
     /* later phases */
-    {"disc",     PE_OPT_DISC,     CALLISH, 2, R, "only while this disc is in use"},
     {"deliver",  PE_OPT_DELIVER,  CALLISH, 2, R, "now or keep"},
     {"was",      PE_OPT_WAS,      PE_SEC_CALL, 2, R, "the key it had before it was renamed"},
     {"from",     PE_OPT_FROM,     PE_SEC_CALL | PE_SEC_DEFAULTS, 2, R, "a letter's sender (a [caller] name)"},

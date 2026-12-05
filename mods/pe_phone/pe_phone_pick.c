@@ -95,6 +95,10 @@ static int pe_fits_in(const PePhoneCall *c, const PePhoneContext *x, const PePho
     if (c->tone < 0 || c->tone > 1) return 0;
     if (pe_kind(c) != PE_CALL_KIND_GAMEPLAY && !(x->tone_mask & (1 << c->tone))) return 0;
     if (c->day_from && (x->day < c->day_from || x->day > (c->day_to ? c->day_to : c->day_from))) return 0;
+    if (c->disc) {
+        const int active_disc = s && s->disc ? s->disc : (x->day >= 4 ? 2 : (x->day >= 1 ? 1 : 0));
+        if (active_disc != c->disc) return 0;
+    }
     if ((c->story_from || c->story_to) && (x->story < c->story_from || x->story > c->story_to)) return 0;
     if (!pe_progress_fits(c, x, s)) return 0;
     if (c->rooms) {                                                        /* a room list, even empty: only there */
@@ -188,7 +192,8 @@ static int pe_pool_of(const PePhonePickSetup *s, int call) {
 
 int pe_phone_call_level(const PePhoneCall *c) {
     if (c->rooms) return PE_LEVEL_PHONE;
-    return c->day_from || c->story_from || c->story_to ? PE_LEVEL_DAY : PE_LEVEL_EVERYWHERE;
+    if (c->day_from || c->story_from || c->story_to) return PE_LEVEL_DAY;
+    return c->disc ? PE_LEVEL_DISC : PE_LEVEL_EVERYWHERE;
 }
 
 /* The call's level: the narrower of its own and its pool's. */

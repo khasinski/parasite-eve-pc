@@ -318,6 +318,11 @@ static int pe_call_setting(PeParse *p, int line, int id, const char *name, char 
             return 0;
         }
         break;
+    case PE_SET_DISC:
+        if (pe_eq(value, "any") || pe_eq(value, "none")) { s->disc = 0; break; }
+        if (!pe_number(value, &a) || a < 1 || a > 2) { pe_report(p, line, "disc = %s: 1, 2, or any", value); return 0; }
+        s->disc = (int)a;
+        break;
     default:
         return 0;
     }
@@ -476,6 +481,7 @@ static void pe_end(PeParse *p) {
                 if (keep.set & PE_SET_BIT(PE_SET_DOES)) t->s.does = keep.does;
                 if (keep.set & PE_SET_BIT(PE_SET_ASK)) t->s.ask_no = keep.ask_no;
                 if (keep.set & PE_SET_BIT(PE_SET_GROUP)) t->s.group = keep.group;
+                if (keep.set & PE_SET_BIT(PE_SET_DISC)) t->s.disc = keep.disc;
                 if (keep.set & PE_SET_BIT(PE_SET_AFTER)) t->s.after = keep.after;
                 if (keep.set & PE_SET_BIT(PE_SET_UNTIL)) t->s.until = keep.until;
             }

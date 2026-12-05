@@ -1463,6 +1463,49 @@ static void test_v2_languages(void) {
     assert(bad == 1 && s_problems == 1);
 }
 
+static void test_v2_disc(void) {
+    static const char src[] =
+        "format = 2\n"
+        "[d1_call]\n"
+        "caller = Daniel\n"
+        "kind = story\n"
+        "disc = 1\n"
+        "priority = 10\n"
+        "them: Disc one line.\n"
+        "\n"
+        "[d2_reward]\n"
+        "caller = Wayne\n"
+        "kind = gameplay\n"
+        "disc = 2\n"
+        "ask = no\n"
+        "priority = 16\n"
+        "them: Disc two reward.\n";
+    PePhonePickSetup s;
+    PePhoneContext x = {75, 0x90, 2, (1 << PE_CALL_SERIOUS) | (1 << PE_CALL_FUNNY)};
+    PePhoneRecord r;
+    const PePhoneCall *c;
+    int n;
+
+    pe_phone_store_clear(&s_store);
+    s_problems = 0;
+    assert(parse_in("p/disc.txt", "p", src) == 0);
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 2 && s_problems == 0);
+
+    c = find_call("p/d2_reward");
+    assert(c && c->disc == 2 && c->ask_no == 1 && pe_phone_call_level(c) == PE_LEVEL_DISC);
+
+    n = pool_setup(&s);
+    memset(&r, 0, sizeof r);
+    /* Day 2 -> Disc 1 derived automatically */
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/d1_call"));
+    /* Day 4 -> Disc 2 derived automatically */
+    x.day = 4;
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/d2_reward"));
+    /* Explicit s.disc override */
+    s.disc = 1;
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/d1_call"));
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -1492,6 +1535,7 @@ int main(void) {
     test_v2_actions_group_ask();
     test_v2_report_and_checks();
     test_v2_languages();
+    test_v2_disc();
     puts("pe_phone: all checks passed");
     return 0;
 }

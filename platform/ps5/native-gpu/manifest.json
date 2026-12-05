@@ -4190,7 +4190,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "d90f94bd5930a4f5e5fc44a392e7f208f2afecc24d68c67d6ffa3671d5cb0c41"
+      "sha256": "3fb69ff541c0987aff773675c4ebba20a9f200abba7530cce287f9c2d69f4d51"
     },
     {
       "path": "mods/host/pe_shop_api.c",
@@ -4478,7 +4478,7 @@
     },
     {
       "path": "mods/pe_shops/pe_field_wayne.c",
-      "sha256": "8e481e16229bd0d26d93dc3224f7ba9cdaeaa00b885ffb8c03314767668b8103"
+      "sha256": "b6a9e1c46c0f1c53921bef26753ab25cc053dba584403fe36668bb44e812d3d2"
     },
     {
       "path": "mods/pe_shops/pe_permit.c",

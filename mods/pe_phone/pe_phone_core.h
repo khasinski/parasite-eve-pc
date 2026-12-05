@@ -153,13 +153,14 @@ enum {
     PE_SET_CALLER, PE_SET_TONE, PE_SET_DAY, PE_SET_STORY, PE_SET_WEIGHT, PE_SET_ONCE, PE_SET_PRIORITY,
     PE_SET_AFTER, PE_SET_UNTIL, PE_SET_NEEDS, PE_SET_ROOMS, PE_SET_PHONES, PE_SET_AREAS, PE_SET_POOL,
     PE_SET_KIND, PE_SET_MEDIUM, PE_SET_GAME, PE_SET_PROGRESS, PE_SET_DOES, PE_SET_ASK, PE_SET_GROUP,
-    PE_SET_COUNT
+    PE_SET_DISC, PE_SET_COUNT
 };
 #define PE_SET_BIT(id) (1u << (id))
 /* Settings a pool applies to its calls as a gate (both must fit); the rest are its calls' defaults. */
 #define PE_SET_SCOPE (PE_SET_BIT(PE_SET_TONE) | PE_SET_BIT(PE_SET_DAY) | PE_SET_BIT(PE_SET_STORY) | \
                       PE_SET_BIT(PE_SET_NEEDS) | PE_SET_BIT(PE_SET_ROOMS) | PE_SET_BIT(PE_SET_PHONES) | \
-                      PE_SET_BIT(PE_SET_AREAS) | PE_SET_BIT(PE_SET_GAME) | PE_SET_BIT(PE_SET_PROGRESS))
+                      PE_SET_BIT(PE_SET_AREAS) | PE_SET_BIT(PE_SET_GAME) | PE_SET_BIT(PE_SET_PROGRESS) | \
+                      PE_SET_BIT(PE_SET_DISC))
 
 typedef struct PePhoneSettings {
     uint32_t set;                      /* PE_SET_BIT(id): given here; the rest come from defaults */
@@ -175,6 +176,7 @@ typedef struct PePhoneSettings {
     unsigned progress_from, progress_to;
     const char *does, *group;          /* comma-separated actions; one-per-playthrough group */
     int ask_no;                        /* 1: ask = no */
+    int disc;                          /* 1 or 2; 0 = any */
 } PePhoneSettings;
 
 /* A call as read: the v1 view the rest of the mod uses (first, so a PePhoneMsg* is a PePhoneCall*),
@@ -491,6 +493,7 @@ typedef struct PePhonePickSetup {
     const char *accepts;               /* space-separated mediums this point accepts in order (NULL: "call") */
     PePhoneProgress progress;          /* named game progress counter reader (NULL: pe1.story / pe1.day only) */
     PePhoneHolds action_known;         /* whether a `does` action is offered (NULL: calls with `does` don't fit) */
+    int disc;                          /* active disc (1 or 2); 0 derives from day (1..3 = 1, 4..6 = 2) */
 } PePhonePickSetup;
 
 /* A call's level from its rooms and days, for calls that didn't come from a file. */

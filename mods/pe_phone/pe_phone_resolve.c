@@ -117,6 +117,7 @@ static void pe_fill(PePhoneSettings *e, const PePhoneSettings *src, uint32_t mas
     if (add & PE_SET_BIT(PE_SET_DOES)) e->does = src->does;
     if (add & PE_SET_BIT(PE_SET_ASK)) e->ask_no = src->ask_no;
     if (add & PE_SET_BIT(PE_SET_GROUP)) e->group = src->group;
+    if (add & PE_SET_BIT(PE_SET_DISC)) e->disc = src->disc;
     e->set |= add;
 }
 
@@ -290,6 +291,7 @@ static int pe_level_of(const PePhoneSettings *e) {
     if ((e->set & PE_SET_BIT(PE_SET_DAY)) && e->day_from) return PE_LEVEL_DAY;
     if ((e->set & PE_SET_BIT(PE_SET_STORY)) && (e->story_from || e->story_to)) return PE_LEVEL_DAY;
     if ((e->set & PE_SET_BIT(PE_SET_PROGRESS)) && e->progress_name && (e->progress_from || e->progress_to)) return PE_LEVEL_DAY;
+    if ((e->set & PE_SET_BIT(PE_SET_DISC)) && e->disc) return PE_LEVEL_DISC;
     return PE_LEVEL_EVERYWHERE;
 }
 
@@ -367,6 +369,11 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
         if ((e.set & PE_SET_BIT(PE_SET_TONE)) && e.tone != gate.tone) { pe_report(r, "tone: outside its pool's (%s)", st->pools[m->pool].name); return 0; }
         e.tone = gate.tone;
         e.set |= PE_SET_BIT(PE_SET_TONE);
+    }
+    if ((gate.set & PE_SET_BIT(PE_SET_DISC)) && gate.disc) {
+        if ((e.set & PE_SET_BIT(PE_SET_DISC)) && e.disc && e.disc != gate.disc) { pe_report(r, "disc: outside its pool's (%s)", st->pools[m->pool].name); return 0; }
+        e.disc = gate.disc;
+        e.set |= PE_SET_BIT(PE_SET_DISC);
     }
     a = e.day_from; b = e.day_to;
     if (!pe_narrow(&a, &b, gate.day_from, gate.day_to)) { pe_report(r, "day: outside its pool's days (%s)", st->pools[m->pool].name); return 0; }
@@ -458,6 +465,7 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     m->call.does = e.does;
     m->call.group = e.group;
     m->call.ask_no = (e.set & PE_SET_BIT(PE_SET_ASK)) ? e.ask_no : 0;
+    m->call.disc = e.disc;
     m->call.kind = (e.set & PE_SET_BIT(PE_SET_KIND)) ? e.kind
                  : f->format >= 2 ? (e.priority > 0 ? PE_CALL_KIND_STORY : PE_CALL_KIND_CHATTER)
                  : PE_CALL_KIND_AUTO;
