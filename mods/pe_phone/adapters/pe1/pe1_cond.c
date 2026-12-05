@@ -14,7 +14,7 @@
 
 #include "pe_game.h"
 #include "pe_gametext.h"
-#include "pe_phone.h"
+#include "pe1_adapter.h"
 
 /* Lowercase slug of an item name: letters/digits kept, other runs collapsed to '_'. */
 static void pe_slug(const char *src, char *out, size_t cap) {
@@ -81,7 +81,7 @@ static int pe_aya_has_item(const char *want) {
     return 0;
 }
 
-int pe_phone_builtin_condition(const char *name, int *holds, int *known) {
+int pe1_builtin_condition(const char *name, int *holds, int *known) {
     if (!name || !*name) return 0;
     if (!strcmp(name, "aya.hp.low")) {
         *known = 1;
@@ -116,12 +116,6 @@ int pe_phone_builtin_condition(const char *name, int *holds, int *known) {
     if (!strncmp(name, "aya.has.", 8) && name[8]) {
         *known = 1;
         *holds = pe_aya_has_item(name + 8);
-        return 1;
-    }
-    if (!strncmp(name, "heard.", 6) && name[6]) {
-        const char *key = name + 6;
-        *known = pe_phone_calls()->find(key) != NULL;
-        *holds = pe_phone_calls()->heard(key);
         return 1;
     }
     return 0;

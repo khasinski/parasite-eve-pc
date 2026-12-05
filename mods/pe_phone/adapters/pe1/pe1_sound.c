@@ -13,7 +13,7 @@
  * and gets no call (pe_phone_spot.c). */
 #include "pe_game.h"
 #include "pe_mod_host.h"
-#include "pe_phone.h"
+#include "pe1_adapter.h"
 #include "pe1/asset_find.h"
 #include "pe1/fixed_point.h"
 #include "pe1/player_entity.h"
@@ -49,7 +49,7 @@ static const PeStep k_hang_up[] = {{3, 35}, {2, 20}};
 static const PeStep *s_steps;
 static int s_count, s_at, s_left, s_base, s_handle;
 
-int pe_phone_sound_base(int room) {
+int pe1_sound_base(int room) {
     unsigned i;
     for (i = 0; i < sizeof k_phones / sizeof k_phones[0]; ++i)
         if (k_phones[i].room == room) return k_phones[i].base;
@@ -71,15 +71,15 @@ static void pe_start_step(void) {
     pe_log("phone_sound", "id=0x%X handle=%d", id, s_handle);
 }
 
-void pe_phone_sound_stop(void) {
+void pe1_sound_stop(void) {
     pe_stop_one();
     s_steps = NULL;
     s_count = s_at = 0;
 }
 
-void pe_phone_sound_play(int cue, int room, int on_phone) {
-    pe_phone_sound_stop();
-    if (!pe_phone_sounds_on() || !(s_base = pe_phone_sound_base(room)) || !g_PlayerEntity) return;
+void pe1_sound_play(int cue, int room, int on_phone) {
+    pe1_sound_stop();
+    if (!pe_phone_sounds_on() || !(s_base = pe1_sound_base(room)) || !g_PlayerEntity) return;
     if (cue != PE_PHONE_SOUND_DIAL && on_phone) return;   /* the phone's own put-down plays */
     if (cue == PE_PHONE_SOUND_DIAL) { s_steps = k_dial; s_count = (int)(sizeof k_dial / sizeof k_dial[0]); }
     else { s_steps = k_hang_up; s_count = (int)(sizeof k_hang_up / sizeof k_hang_up[0]); }
@@ -87,9 +87,9 @@ void pe_phone_sound_play(int cue, int room, int on_phone) {
     pe_start_step();
 }
 
-void pe_phone_sound_tick(void) {
+void pe1_sound_tick(void) {
     if (!s_steps || --s_left > 0) return;
     pe_stop_one();
     if (++s_at < s_count) pe_start_step();
-    else pe_phone_sound_stop();
+    else pe1_sound_stop();
 }

@@ -13,6 +13,64 @@
 
 #include "pe_phone_core.h"
 
+#define PE_PROGRESS_MAX 16
+
+typedef struct PeProgressRule {
+    char name[32];
+    unsigned min_v, max_v;
+    int kind;
+} PeProgressRule;
+
+static char s_default_game[16] = "pe1";
+static PeProgressRule s_progress[PE_PROGRESS_MAX];
+static int s_progress_count;
+
+const char *pe_phone_default_game(void) { return s_default_game[0] ? s_default_game : "pe1"; }
+
+void pe_phone_set_default_game(const char *id) {
+    snprintf(s_default_game, sizeof s_default_game, "%s", id && *id ? id : "pe1");
+}
+
+void pe_phone_progress_clear(void) { s_progress_count = 0; }
+
+void pe_phone_progress_register(const char *name, unsigned min_v, unsigned max_v, int kind) {
+    int i;
+    if (!name || !*name) return;
+    for (i = 0; i < s_progress_count; ++i) {
+        if (!strcmp(s_progress[i].name, name)) {
+            s_progress[i].min_v = min_v;
+            s_progress[i].max_v = max_v;
+            s_progress[i].kind = kind;
+            return;
+        }
+    }
+    if (s_progress_count >= PE_PROGRESS_MAX) return;
+    snprintf(s_progress[s_progress_count].name, sizeof s_progress[0].name, "%s", name);
+    s_progress[s_progress_count].min_v = min_v;
+    s_progress[s_progress_count].max_v = max_v;
+    s_progress[s_progress_count].kind = kind;
+    ++s_progress_count;
+}
+
+static const PeProgressRule *pe_progress_rule(const char *name) {
+    static const PeProgressRule k_pe1_story = {"pe1.story", 0, 0xFFFFu, PE_PROGRESS_STORY};
+    static const PeProgressRule k_pe1_day = {"pe1.day", 1, 6, PE_PROGRESS_DAY};
+    int i;
+    if (!name || !*name) return NULL;
+    for (i = 0; i < s_progress_count; ++i)
+        if (!strcmp(s_progress[i].name, name)) return &s_progress[i];
+    if (!s_progress_count && !strcmp(pe_phone_default_game(), "pe1")) {
+        if (!strcmp(name, "pe1.story")) return &k_pe1_story;
+        if (!strcmp(name, "pe1.day")) return &k_pe1_day;
+    }
+    return NULL;
+}
+
+int pe_phone_progress_kind(const char *name) {
+    const PeProgressRule *rule = pe_progress_rule(name);
+    return rule ? rule->kind : PE_PROGRESS_GENERIC;
+}
+
 typedef struct PeResolve {
     PePhoneStore *store;
     PePhoneProblem problem;
@@ -209,8 +267,8 @@ static int pe_rooms_from_tokens(PeResolve *r, const char *game, const char *list
     return 1;
 }
 
-/* A point's game: the one it names, else Parasite Eve. */
-static const char *pe_point_game(const PePhonePoint *pt) { return pt->game ? pt->game : "pe1"; }
+/* A point's game: the one it names, else the active default game. */
+static const char *pe_point_game(const PePhonePoint *pt) { return pt->game ? pt->game : pe_phone_default_game(); }
 
 static int pe_rooms_from_points(PeResolve *r, const char **game, const char *list, PeRooms *out) {
     char tok[64];
@@ -381,25 +439,36 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     a = (long)e.story_from; b = (long)e.story_to;
     if (!pe_narrow(&a, &b, (long)gate.story_from, (long)gate.story_to)) { pe_report(r, "story: outside its pool's range (%s)", st->pools[m->pool].name); return 0; }
     e.story_from = (unsigned)a; e.story_to = (unsigned)b;
-    /* progress = pe1.story / pe1.day map onto story / day; other names carry through */
-    if (e.progress_name && !strcmp(e.progress_name, "pe1.story")) {
-        a = (long)e.story_from; b = (long)e.story_to;
-        if (!pe_narrow(&a, &b, (long)e.progress_from, (long)e.progress_to)) { pe_report(r, "progress: outside story range%s", ""); return 0; }
-        e.story_from = (unsigned)a; e.story_to = (unsigned)b;
-        e.progress_name = NULL; e.progress_from = e.progress_to = 0;
-    } else if (e.progress_name && !strcmp(e.progress_name, "pe1.day")) {
-        if (e.progress_to > 6) { pe_report(r, "progress pe1.day: 1 to 6%s", ""); return 0; }
-        a = e.day_from; b = e.day_to;
-        if (!pe_narrow(&a, &b, (long)e.progress_from, (long)e.progress_to)) { pe_report(r, "progress: outside day range%s", ""); return 0; }
-        e.day_from = (int)a; e.day_to = (int)b;
-        e.progress_name = NULL; e.progress_from = e.progress_to = 0;
+    /* Named progress rules registered by the active game adapter (e.g. pe1.story / pe1.day / pe2.chapter). */
+    if (e.progress_name) {
+        const PeProgressRule *rule = pe_progress_rule(e.progress_name);
+        if (rule) {
+            if (e.progress_from < rule->min_v || e.progress_to > rule->max_v) {
+                char msg[96];
+                snprintf(msg, sizeof msg, "progress %s: %u to %u", rule->name, rule->min_v, rule->max_v);
+                pe_report(r, "%s", msg);
+                return 0;
+            }
+            if (rule->kind == PE_PROGRESS_STORY) {
+                a = (long)e.story_from; b = (long)e.story_to;
+                if (!pe_narrow(&a, &b, (long)e.progress_from, (long)e.progress_to)) { pe_report(r, "progress: outside story range%s", ""); return 0; }
+                e.story_from = (unsigned)a; e.story_to = (unsigned)b;
+                e.progress_name = NULL; e.progress_from = e.progress_to = 0;
+            } else if (rule->kind == PE_PROGRESS_DAY) {
+                a = e.day_from; b = e.day_to;
+                if (!pe_narrow(&a, &b, (long)e.progress_from, (long)e.progress_to)) { pe_report(r, "progress: outside day range%s", ""); return 0; }
+                e.day_from = (int)a; e.day_to = (int)b;
+                e.progress_name = NULL; e.progress_from = e.progress_to = 0;
+            }
+        }
     }
     if (gate.progress_name) {
-        if (!strcmp(gate.progress_name, "pe1.story")) {
+        const PeProgressRule *rule = pe_progress_rule(gate.progress_name);
+        if (rule && rule->kind == PE_PROGRESS_STORY) {
             a = (long)e.story_from; b = (long)e.story_to;
             if (!pe_narrow(&a, &b, (long)gate.progress_from, (long)gate.progress_to)) { pe_report(r, "progress: outside its pool's range (%s)", st->pools[m->pool].name); return 0; }
             e.story_from = (unsigned)a; e.story_to = (unsigned)b;
-        } else if (!strcmp(gate.progress_name, "pe1.day")) {
+        } else if (rule && rule->kind == PE_PROGRESS_DAY) {
             a = e.day_from; b = e.day_to;
             if (!pe_narrow(&a, &b, (long)gate.progress_from, (long)gate.progress_to)) { pe_report(r, "progress: outside its pool's days (%s)", st->pools[m->pool].name); return 0; }
             e.day_from = (int)a; e.day_to = (int)b;
@@ -419,64 +488,67 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     snprintf(needs, sizeof needs, "%s%s%s", e.needs ? e.needs : "", e.needs && gate.needs ? " " : "", gate.needs ? gate.needs : "");
 
     /* the game and the rooms */
-    game = e.game;
-    if (gate.game) {
-        if (game && strcmp(game, gate.game)) { pe_report(r, "game: outside its pool's (%s)", st->pools[m->pool].name); return 0; }
-        game = gate.game;
-    }
-    if (!pe_rooms_of(r, &e, &game, &rooms)) return 0;
     {
-        const char *ggame = game;
-        if (!pe_rooms_of(r, &gate, &ggame, &groom)) return 0;
-        if (game && ggame && strcmp(game, ggame)) { pe_report(r, "game: its phones and its pool's are in different games%s", ""); return 0; }
-        if (!game) game = ggame;
-        if (!groom.any) {
-            if (rooms.any) rooms = groom;
-            else {
-                PeRooms both;
-                int k;
-                memset(&both, 0, sizeof both);
-                for (i = 0; i < rooms.n; ++i)
-                    for (k = 0; k < groom.n; ++k) if (rooms.id[i] == groom.id[k]) pe_rooms_add(&both, rooms.id[i]);
-                if (!both.n && (!game || !strcmp(game, "pe1"))) { pe_report(r, "rooms: none of its phones are among its pool's%s", ""); return 0; }
-                rooms = both;
+        const char *def_game = pe_phone_default_game();
+        game = e.game;
+        if (gate.game) {
+            if (game && strcmp(game, gate.game)) { pe_report(r, "game: outside its pool's (%s)", st->pools[m->pool].name); return 0; }
+            game = gate.game;
+        }
+        if (!pe_rooms_of(r, &e, &game, &rooms)) return 0;
+        {
+            const char *ggame = game;
+            if (!pe_rooms_of(r, &gate, &ggame, &groom)) return 0;
+            if (game && ggame && strcmp(game, ggame)) { pe_report(r, "game: its phones and its pool's are in different games%s", ""); return 0; }
+            if (!game) game = ggame;
+            if (!groom.any) {
+                if (rooms.any) rooms = groom;
+                else {
+                    PeRooms both;
+                    int k;
+                    memset(&both, 0, sizeof both);
+                    for (i = 0; i < rooms.n; ++i)
+                        for (k = 0; k < groom.n; ++k) if (rooms.id[i] == groom.id[k]) pe_rooms_add(&both, rooms.id[i]);
+                    if (!both.n && (!game || !strcmp(game, def_game))) { pe_report(r, "rooms: none of its phones are among its pool's%s", ""); return 0; }
+                    rooms = both;
+                }
             }
         }
-    }
-    if (!game) game = "pe1";
+        if (!game) game = def_game;
 
-    /* the view the rest of the mod uses */
-    m->call.tone = (e.set & PE_SET_BIT(PE_SET_TONE)) ? e.tone : PE_CALL_SERIOUS;
-    m->call.weight = (e.set & PE_SET_BIT(PE_SET_WEIGHT)) ? e.weight : 1;
-    m->call.once = e.once;
-    m->call.day_from = e.day_from;
-    m->call.day_to = e.day_to;
-    m->call.story_from = e.story_from;
-    m->call.story_to = e.story_to;
-    m->call.priority = e.priority;
-    m->call.after = pe_full_key(r, pack_name, e.after);
-    m->call.until = pe_full_key(r, pack_name, e.until);
-    m->call.needs = needs[0] ? pe_keep(st, needs) : NULL;
-    m->call.game = strcmp(game, "pe1") ? game : NULL;
-    m->call.medium = e.medium && strcmp(e.medium, "call") ? e.medium : NULL;
-    m->call.progress_name = e.progress_name;
-    m->call.progress_from = e.progress_from;
-    m->call.progress_to = e.progress_to;
-    m->call.does = e.does;
-    m->call.group = e.group;
-    m->call.ask_no = (e.set & PE_SET_BIT(PE_SET_ASK)) ? e.ask_no : 0;
-    m->call.disc = e.disc;
-    m->call.kind = (e.set & PE_SET_BIT(PE_SET_KIND)) ? e.kind
-                 : f->format >= 2 ? (e.priority > 0 ? PE_CALL_KIND_STORY : PE_CALL_KIND_CHATTER)
-                 : PE_CALL_KIND_AUTO;
-    m->call.rooms = NULL;
-    m->call.room_count = 0;
-    if (!rooms.any) {                                          /* a room list, even an empty one: only there */
-        if (st->room_count + rooms.n > PE_PHONE_STORE_ROOMS) { pe_report(r, "too many rooms in all the calls%s", ""); return 0; }
-        m->call.rooms = &st->rooms[st->room_count];
-        for (i = 0; i < rooms.n; ++i) st->rooms[st->room_count++] = rooms.id[i];
-        m->call.room_count = rooms.n;
-        if (!rooms.n && !strcmp(game, "pe1")) { pe_report(r, "rooms: its phones have no rooms%s", ""); return 0; }
+        /* the view the rest of the mod uses */
+        m->call.tone = (e.set & PE_SET_BIT(PE_SET_TONE)) ? e.tone : PE_CALL_SERIOUS;
+        m->call.weight = (e.set & PE_SET_BIT(PE_SET_WEIGHT)) ? e.weight : 1;
+        m->call.once = e.once;
+        m->call.day_from = e.day_from;
+        m->call.day_to = e.day_to;
+        m->call.story_from = e.story_from;
+        m->call.story_to = e.story_to;
+        m->call.priority = e.priority;
+        m->call.after = pe_full_key(r, pack_name, e.after);
+        m->call.until = pe_full_key(r, pack_name, e.until);
+        m->call.needs = needs[0] ? pe_keep(st, needs) : NULL;
+        m->call.game = strcmp(game, def_game) ? game : NULL;
+        m->call.medium = e.medium && strcmp(e.medium, "call") ? e.medium : NULL;
+        m->call.progress_name = e.progress_name;
+        m->call.progress_from = e.progress_from;
+        m->call.progress_to = e.progress_to;
+        m->call.does = e.does;
+        m->call.group = e.group;
+        m->call.ask_no = (e.set & PE_SET_BIT(PE_SET_ASK)) ? e.ask_no : 0;
+        m->call.disc = e.disc;
+        m->call.kind = (e.set & PE_SET_BIT(PE_SET_KIND)) ? e.kind
+                     : f->format >= 2 ? (e.priority > 0 ? PE_CALL_KIND_STORY : PE_CALL_KIND_CHATTER)
+                     : PE_CALL_KIND_AUTO;
+        m->call.rooms = NULL;
+        m->call.room_count = 0;
+        if (!rooms.any) {                                          /* a room list, even an empty one: only there */
+            if (st->room_count + rooms.n > PE_PHONE_STORE_ROOMS) { pe_report(r, "too many rooms in all the calls%s", ""); return 0; }
+            m->call.rooms = &st->rooms[st->room_count];
+            for (i = 0; i < rooms.n; ++i) st->rooms[st->room_count++] = rooms.id[i];
+            m->call.room_count = rooms.n;
+            if (!rooms.n && !strcmp(game, def_game)) { pe_report(r, "rooms: its phones have no rooms%s", ""); return 0; }
+        }
     }
     m->fingerprint = pe_phone_fingerprint(&m->call);
     return 1;
@@ -552,7 +624,7 @@ int pe_phone_store_room_sets(PePhoneStore *st, PePhoneRoomSet *out, int cap) {
         int k;
         memset(&s, 0, sizeof s);
         if (is_area) s.areas = name; else s.phones = name;
-        if (!pe_rooms_of(&r, &s, &game, &rooms) || rooms.any || (game && strcmp(game, "pe1"))) continue;
+        if (!pe_rooms_of(&r, &s, &game, &rooms) || rooms.any || (game && strcmp(game, pe_phone_default_game()))) continue;
         out[n].area = is_area;
         out[n].name = name;
         out[n].count = rooms.n < PE_PHONE_ROOM_SET ? rooms.n : PE_PHONE_ROOM_SET;

@@ -83,7 +83,7 @@ static void pe_place_of(const PePhonePoint *pt, PePhonePlace *out) {
     p.struct_size = (uint32_t)sizeof p;
     p.name = pt->name;
     p.place = pt->place;
-    p.game = pt->game ? pt->game : "pe1";
+    p.game = pt->game ? pt->game : pe_phone_default_game();
     p.rooms = pt->rooms;
     memcpy(out, &p, size < sizeof p ? size : sizeof p);  /* a caller built against a shorter struct */
     out->struct_size = size;
@@ -98,7 +98,8 @@ static int v2_find_phone(const char *name, PePhonePlace *out) {
 
 static int v2_phone_at(const char *game, const char *room, PePhonePlace *out) {
     const PePhoneStore *st = pe_phone_packs_store();
-    const char *g = game && *game ? game : "pe1";
+    const char *def = pe_phone_default_game();
+    const char *g = game && *game ? game : def;
     const int want = pe_phone_store_room_id(st, g, room);
     int i;
     if (want < 0 || !out || out->struct_size < sizeof(uint32_t) + sizeof(const char *)) return -1;
@@ -106,7 +107,7 @@ static int v2_phone_at(const char *game, const char *room, PePhonePlace *out) {
         const PePhonePoint *pt = &st->points[i];
         const char *at = pt->rooms;
         char tok[32];
-        if (strcmp(pt->game ? pt->game : "pe1", g) || !at) continue;
+        if (strcmp(pt->game ? pt->game : def, g) || !at) continue;
         while (*at) {
             int n = 0;
             while (*at == ' ' || *at == ',') ++at;
@@ -124,7 +125,7 @@ static int v2_offer_spot(const PePhoneSpotOffer *o) {
     PePhoneSpot spot;
     const char *g;
     if (!o || o->struct_size < sizeof(uint32_t) + 2 * sizeof(const char *) || !o->room) return -1;
-    g = o->game && *o->game ? o->game : "pe1";
+    g = o->game && *o->game ? o->game : pe_phone_default_game();
     memset(&spot, 0, sizeof spot);
     snprintf(spot.game, sizeof spot.game, "%s", g);
     snprintf(spot.room_name, sizeof spot.room_name, "%s", o->room);

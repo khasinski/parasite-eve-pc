@@ -10,6 +10,7 @@ static const char *pe_phone_mode_name(int mode) {
 }
 
 static void pe_phone_state(PeStateWriter *w, void *user) {
+    const PePhoneGame *host = pe_phone_game(NULL);
     const PePhoneRecord *record = pe_phone_heard_record();
     PePhoneSpot spot;
     char last[128];
@@ -19,9 +20,9 @@ static void pe_phone_state(PeStateWriter *w, void *user) {
     pe_state_bool(w, "ask_unsaved", pe_phone_unsaved_on());
     pe_state_int(w, "tone_mask", pe_phone_tone_mask());
     pe_state_bool(w, "busy", pe_phone_flow_busy());
-    pe_state_bool(w, "box_open", pe_phone_box_open());
-    pe_state_bool(w, "holding", pe_phone_hold_active());
-    if (pe_phone_spot_ready(&spot)) {
+    pe_state_bool(w, "box_open", host->box_open());
+    pe_state_bool(w, "holding", host->held());
+    if (host->spot_ready(&spot)) {
         pe_state_begin_object(w, "saved_at");
         pe_state_int(w, "map", spot.room);
         pe_state_int(w, "story", (int)spot.story);
@@ -30,7 +31,7 @@ static void pe_phone_state(PeStateWriter *w, void *user) {
     } else {
         pe_state_text(w, "saved_at", NULL);
     }
-    pe_phone_spot_status(last, sizeof last);
+    host->spot_status(last, sizeof last);
     pe_state_text(w, "last_phone", last);
     pe_state_int(w, "calls", n);
     pe_state_int(w, "heard_count", pe_phone_heard_count());

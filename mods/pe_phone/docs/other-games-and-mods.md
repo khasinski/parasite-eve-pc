@@ -200,6 +200,23 @@ static void on_typewriter_saved(const char *room_name) {
 
 </details>
 
+<details>
+<summary><strong>For C Programmers: Porting Phone Calls v2 to Parasite Eve II (or Another Recomp)</strong></summary>
+
+The core engine in `mods/pe_phone/*.c` is **100% game-agnostic** (zero `pe1/` includes). All PE1-specific glue lives in `mods/pe_phone/adapters/pe1/`. To port Phone Calls v2 to **Parasite Eve II** (or another game):
+
+1. **Copy the core untouched:** `mods/pe_phone/*.c` and `mods/pe_phone/*.h`.
+2. **Create `mods/pe_phone/adapters/pe2/`:** implement `pe_phone_game_register_builtin()` and register a `PePhoneGame` struct via `pe_phone_game_register(&k_pe2)`, plus:
+   - `pe_phone_text_set_codec(...)` for PE2's font/glyph encoding (or omit for portable ASCII)
+   - `pe_phone_progress_register("pe2.chapter", ...)` for PE2's progress counters
+   - Save-phone spotting, dialogue box/input, and (optionally) phone SFX, pose, and game-state conditions (`aya.hp.low`, etc.)
+3. **Add `mods/pe_phone/calls/pe2/`:** create `pack.txt` (`[pack pe2]`) and call `.txt` files using the same v2 format.
+4. **Select the adapter in CMake:** configure with `-DPE_PHONE_GAME=pe2`.
+
+Use [`mods/pe_phone/adapters/pe1/`](../adapters/pe1/) as the reference implementation.
+
+</details>
+
 ---
 
 **Next:** [Translating & Adapting Calls →](translating-calls.md)

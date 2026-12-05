@@ -126,9 +126,9 @@ static int pe_list(PeParse *p, int line, const char *setting, const char *value,
 }
 
 static int pe_condition_ok(const char *s) { return pe_phone_condition_name_ok(*s == '!' ? s + 1 : s); }
-static int pe_room_ok(const char *s) {      /* a room as the game names it: 75, 1-03, 0x10A */
+static int pe_room_ok(const char *s) {      /* a room as the game names it: 75, 1-03, dryfield_motel */
     int n = 0;
-    for (; s[n]; ++n) if (n >= 15 || !(isalnum((unsigned char)s[n]) || s[n] == '-')) return 0;
+    for (; s[n]; ++n) if (n >= 23 || !(isalnum((unsigned char)s[n]) || s[n] == '-' || s[n] == '_' || s[n] == '.')) return 0;
     return n > 0;
 }
 

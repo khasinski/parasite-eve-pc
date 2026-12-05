@@ -69,21 +69,24 @@ static int pe_heard(const PePhonePickSetup *s, const PePhoneRecord *r, const cha
            (s && s->kept && pe_phone_kept_find(s->kept, PE_KEPT_FINISHED, pe_phone_key_hash32(key)) >= 0);
 }
 
-/* The call is in the game being played: its own game (none: Parasite Eve), or "any". */
+/* The call is in the game being played: its own game (none: active default game), or "any". */
 static int pe_same_game(const PePhoneCall *c, const char *game) {
-    const char *own = c->game ? c->game : "pe1";
-    return !strcmp(own, "any") || !strcmp(own, game ? game : "pe1");
+    const char *def = pe_phone_default_game();
+    const char *own = c->game ? c->game : def;
+    return !strcmp(own, "any") || !strcmp(own, game && *game ? game : def);
 }
 
 /* The call's medium ("call" when unset). */
 static const char *pe_medium(const PePhoneCall *c) { return c->medium && *c->medium ? c->medium : "call"; }
 
-/* Named progress counter: built-in pe1.story / pe1.day, else the caller's callback. */
+/* Named progress counter: registered story/day tracker, else the caller's callback. */
 static int pe_progress_fits(const PePhoneCall *c, const PePhoneContext *x, const PePhonePickSetup *s) {
     unsigned v = 0;
+    int kind;
     if (!c->progress_name || (!c->progress_from && !c->progress_to)) return 1;
-    if (!strcmp(c->progress_name, "pe1.story")) v = x->story;
-    else if (!strcmp(c->progress_name, "pe1.day")) v = (unsigned)x->day;
+    kind = pe_phone_progress_kind(c->progress_name);
+    if (kind == PE_PROGRESS_STORY) v = x->story;
+    else if (kind == PE_PROGRESS_DAY) v = (unsigned)x->day;
     else if (!s || !s->progress || !s->progress(c->progress_name, &v)) return 0;
     return v >= c->progress_from && v <= c->progress_to;
 }

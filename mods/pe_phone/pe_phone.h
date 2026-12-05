@@ -46,7 +46,6 @@ int pe_phone_calls_count(void);
 const PePhoneCall *pe_phone_call_at(int index);
 int pe_phone_condition_holds(const char *name);   /* a condition another mod offered holds now */
 int pe_phone_condition_known(const char *name);   /* some mod offered it */
-int pe_phone_builtin_condition(const char *name, int *holds, int *known);   /* pe_phone_cond.c */
 /* A call ended: into this save's records. Chatter and story calls count either way (as v1);
  * a gameplay call only when finished (heard to its last box), so a cut-short one comes back. */
 void pe_phone_calls_ended(const PePhoneCall *call, int finished);
@@ -69,33 +68,57 @@ typedef struct PePhoneSpot {
     char room_name[24];                /* as the game names it: "75", "1-03" */
 } PePhoneSpot;
 
-/* ---- game adapters (pe_phone_game.c; the design's 10.3) ----
- * What a call needs from the game it plays in. Parasite Eve's has the phones' sounds and keeps Aya
- * at the phone; a game without its own adapter gets the plain one (no sounds, no pose). Calls only
- * play in their own game (a call's game, from its phones, or "any"). */
+/* ---- game adapters (pe_phone_game.c + adapters/<game>/; the design's 10.3) ----
+ * Everything a call needs from the game it plays in. The active game registers its adapter via
+ * pe_phone_game_register_builtin() at mod init; other games that offer a spot (offer_spot) without
+ * their own adapter inherit the default adapter's box/pad/font with no sounds and no pose. */
 typedef struct PePhoneGame {
-    const char *id;                                    /* "pe1" */
+    const char *id;                                    /* "pe1", "pe2", ... */
+    void (*init)(const char *mod_id);                  /* register game hooks (spot, hold, codec, progress) */
+    int (*game_loaded)(void);                          /* a game/save is active */
+    int (*scene_token)(void);                          /* changes on room transition */
+    int (*player_ready)(void);                         /* player entity exists in the field */
     int (*settled)(void);                              /* the player is free and nothing else is up */
+    int (*ready_while_held)(void);                     /* ready to start call while held at the phone */
+    void (*spot_here)(PePhoneSpot *out);               /* current room / story / day / game */
+    void (*spot_tick)(int settled);                    /* idle-frame spotting (room changes, unsaved) */
+    int (*spot_ready)(PePhoneSpot *out);               /* a committed save spot is waiting */
+    void (*spot_clear)(void);
+    void (*spot_quiet)(int on);                        /* ignore save-point pages while a call is up */
+    void (*spot_inject)(void);                         /* debug: as if saved at a phone here */
+    void (*spot_status)(char *out, unsigned size);     /* the last phone seen, for F1 */
+    int (*font_ready)(void);
+    int (*font_advance)(uint8_t glyph);
+    int (*encode_active)(uint8_t *out, int cap, const char *utf8);
+    int (*box_show)(const uint8_t *text, int style, int lines, int width);   /* 0: no box free */
+    int (*box_show_question)(const char *prompt, const char *no_label, const char *yes_label);
+    int (*box_question_open)(void);                    /* our question box is still showing */
+    int (*box_open)(void);                             /* our call box is still showing */
+    int (*box_choice)(void);                           /* the choice cursor's row */
+    void (*box_close)(void);
+    void (*box_forget)(void);                          /* room load / loaded save: no box, no lock owed */
+    void (*lock_field)(void);
+    void (*unlock_field)(void);
+    void (*pad_take)(void);                            /* PE_HOOK_FRAME: the pad, away from the field */
+    uint32_t (*pad_pressed)(void);                     /* this frame's presses (ours) */
+    void (*pad_give)(int cursor);                      /* after the field logic; cursor: up/down for a choice */
     void (*sound)(int cue, const PePhoneSpot *spot, int on_phone);
     void (*sound_tick)(void);
     void (*sound_stop)(void);
-    int (*held)(void);                                 /* Aya is held at the phone (its own lock holds her) */
-    void (*release)(void);                             /* let her go: she puts the phone down */
+    int (*held)(void);                                 /* player is held at the phone (its own lock holds them) */
+    void (*release)(void);                             /* let them go: they put the phone down */
     void (*pose)(const PePhoneSpot *spot);             /* not held: the phone's own pose for the call */
     void (*hold_tick)(void);
     void (*forget)(void);                              /* room load / loaded save: nothing to undo */
+    int (*builtin_condition)(const char *name, int *holds, int *known);   /* game-specific needs */
 } PePhoneGame;
-const PePhoneGame *pe_phone_game(const char *id);      /* its adapter; the plain one for a game without */
-void pe_phone_spot_here(PePhoneSpot *out);             /* Parasite Eve: where Aya is now */
+void pe_phone_game_register(const PePhoneGame *game);  /* register an adapter (first registered is default) */
+void pe_phone_game_register_builtin(void);             /* provided by adapters/<PE_PHONE_GAME>/ */
+const PePhoneGame *pe_phone_game(const char *id);      /* its adapter; plain fallback for unregistered games */
 
-/* ---- spotting (pe_phone_spot.c: Parasite Eve's phones) ---- */
-void pe_phone_spot_register(const char *mod_id);
-void pe_phone_spot_tick(int settled);                  /* every idle frame: room changes, unsaved questions */
-int pe_phone_spot_ready(PePhoneSpot *out);             /* a committed phone save is waiting */
-void pe_phone_spot_clear(void);
-void pe_phone_spot_quiet(int on);                      /* ignore the phone's pages while a call is up */
-void pe_phone_spot_inject(void);                       /* debug: as if saved at a phone here */
-void pe_phone_spot_status(char *out, unsigned size);   /* the last phone seen, for F1 */
+/* ---- phone sound cues ---- */
+enum { PE_PHONE_SOUND_DIAL = 0, PE_PHONE_SOUND_HANG_UP = 1 };
+int pe_phone_sounds_on(void);                          /* setting (pe_phone_mod.c) */
 
 /* ---- the flow (pe_phone_flow.c) ---- */
 void pe_phone_flow_register(const char *mod_id);
@@ -106,42 +129,6 @@ int pe_phone_flow_offer(const PePhoneSpot *spot);
 void pe_phone_flow_debug(int mode, const char *key);
 int pe_phone_flow_busy(void);                          /* the question or a call is up */
 int pe_phone_flow_check_calls(void);                   /* every call laid out with the game's font; problems logged */
-
-/* ---- the game side (pe_phone_box.c) ---- */
-int pe_phone_font_ready(void);
-int pe_phone_font_advance(uint8_t glyph);              /* a PePhoneAdvance with the game's font and name */
-int pe_phone_encode_active(uint8_t *out, int cap, const char *utf8);   /* interface_text encode when a pack is active */
-int pe_phone_box_show(const uint8_t *text, int style, int lines, int width);   /* 0: no box free */
-int pe_phone_box_open(void);                           /* ours, and still showing */
-const uint8_t *pe_phone_box_message(void);
-int pe_phone_box_any(void);                            /* any dialogue box at all */
-int pe_phone_box_choice(void);                         /* the choice cursor's row */
-void pe_phone_box_close(void);
-void pe_phone_box_forget(void);                        /* room load / loaded save: no box, no lock owed */
-void pe_phone_lock(void);
-void pe_phone_unlock(void);
-void pe_phone_pad_take(void);                          /* PE_HOOK_FRAME: the pad, away from the field */
-uint32_t pe_phone_pad_pressed(void);                   /* this frame's presses (ours) */
-void pe_phone_pad_give(int cursor);                    /* after the field logic; cursor: up/down for a choice */
-
-/* ---- the phone's own sounds (pe_phone_sound.c) ---- */
-enum { PE_PHONE_SOUND_DIAL = 0, PE_PHONE_SOUND_HANG_UP = 1 };
-int pe_phone_sounds_on(void);                          /* setting (pe_phone_mod.c) */
-int pe_phone_sound_base(int room);                     /* the room's phone sound base id; 0: not a save phone's room */
-void pe_phone_sound_play(int cue, int room, int on_phone);   /* pick up + dial, or put down;
-                                                        on_phone: she never put it down (no pick-up,
-                                                        and the game plays its own put-down) */
-void pe_phone_sound_tick(void);                        /* every frame: steps and stops */
-void pe_phone_sound_stop(void);
-
-/* ---- keeping Aya on the phone (pe_phone_hold.c) ---- */
-void pe_phone_hold_register(const char *mod_id);
-int pe_phone_hold_begin(void);                         /* at the save: hold Aya at her ear if the phone waits */
-int pe_phone_hold_active(void);
-void pe_phone_hold_release(void);                      /* she puts the phone down, the game's own way */
-int pe_phone_hold_pose(int room);                      /* not held: the phone's own pose for the call */
-void pe_phone_hold_tick(void);                         /* every frame: puts a pose on once the lock settled */
-void pe_phone_hold_forget(void);                       /* room load / loaded save: nothing to undo */
 
 /* ---- call files (pe_phone_packs.c; how they're written: README.txt, made by pe_phone_readme) ---- */
 int pe_phone_packs_load(void);                         /* (re)read the packs and .txt files in pe_calls; problems */

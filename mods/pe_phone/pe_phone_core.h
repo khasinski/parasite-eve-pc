@@ -42,6 +42,29 @@ typedef int (*PePhoneAdvance)(uint8_t glyph);
 /* Encodes UTF-8 (with "{name}") into game glyphs; returns bytes written. */
 typedef int (*PePhoneEncode)(uint8_t *out, int cap, const char *utf8);
 
+/* Pluggable text codec for the active game's glyph table (pe_phone_text.c).
+ * When unset, pe_phone_text.c uses a portable ASCII codec so the core compiles and tests cleanly
+ * without any game-specific charset headers. */
+typedef struct PePhoneTextCodec {
+    uint8_t (*encode_char)(char c);
+    uint8_t space;
+    uint8_t newline;
+    uint8_t end;
+    uint8_t name;
+    uint8_t colon;
+} PePhoneTextCodec;
+void pe_phone_text_set_codec(const PePhoneTextCodec *codec);   /* NULL resets to portable ASCII */
+const PePhoneTextCodec *pe_phone_text_codec(void);
+
+/* Active game identity and named progress rules (pe_phone_resolve.c).
+ * Defaults to "pe1" with pe1.story / pe1.day unless overridden by a game adapter. */
+enum { PE_PROGRESS_GENERIC = 0, PE_PROGRESS_STORY = 1, PE_PROGRESS_DAY = 2 };
+const char *pe_phone_default_game(void);
+void pe_phone_set_default_game(const char *id);               /* NULL resets to "pe1" */
+void pe_phone_progress_clear(void);
+void pe_phone_progress_register(const char *name, unsigned min_v, unsigned max_v, int kind);
+int pe_phone_progress_kind(const char *name);                 /* PE_PROGRESS_GENERIC / STORY / DAY */
+
 /* Only characters the game's font has: letters, digits, space, . , : ! ? ' - + * % / and "{name}". */
 int pe_phone_text_ok(const char *ascii);
 /* ASCII (with "{name}") to glyphs; returns how many were written. */

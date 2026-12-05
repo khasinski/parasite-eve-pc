@@ -244,11 +244,19 @@ static int pe_mod_condition(const char *name, int *holds, int *known) {
     return 1;
 }
 
+static int pe_heard_condition(const char *name, int *holds, int *known) {
+    if (!name || strncmp(name, "heard.", 6) || !name[6]) return 0;
+    *known = pe_phone_calls()->find(name + 6) != NULL;
+    *holds = pe_phone_calls()->heard(name + 6);
+    return 1;
+}
+
 int pe_phone_condition_holds(const char *name) {
     int holds = 0, known = 0;
     const int i = pe_condition_at(name);
     if (pe_pool_condition(name, &holds)) return holds;
-    if (i < 0 && pe_phone_builtin_condition(name, &holds, &known)) return holds;
+    if (i < 0 && pe_heard_condition(name, &holds, &known)) return holds;
+    if (i < 0 && pe_phone_game(NULL)->builtin_condition(name, &holds, &known)) return holds;
     if (i < 0 && pe_mod_condition(name, &holds, &known)) return holds;
     return i >= 0 && s_cond[i].holds() != 0;
 }
@@ -256,7 +264,8 @@ int pe_phone_condition_holds(const char *name) {
 int pe_phone_condition_known(const char *name) {
     int holds = 0, known = 0;
     if (pe_condition_at(name) >= 0 || pe_pool_condition(name, &holds)) return 1;
-    if (pe_phone_builtin_condition(name, &holds, &known)) return known;
+    if (pe_heard_condition(name, &holds, &known)) return known;
+    if (pe_phone_game(NULL)->builtin_condition(name, &holds, &known)) return known;
     return pe_mod_condition(name, &holds, &known) && known;
 }
 
@@ -273,14 +282,15 @@ static int api_add_condition(const char *name, int (*holds)(void)) {
 
 const PePhonePoint *pe_phone_point_at(const char *game, int room) {
     const PePhoneStore *st = pe_phone_packs_store();
-    const char *g = game && *game ? game : "pe1";
+    const char *def = pe_phone_default_game();
+    const char *g = game && *game ? game : def;
     int i;
     if (room < 0) return NULL;
     for (i = 0; i < st->point_count; ++i) {
         const PePhonePoint *pt = &st->points[i];
         const char *at = pt->rooms;
         char tok[32];
-        if (strcmp(pt->game ? pt->game : "pe1", g) || !at) continue;
+        if (strcmp(pt->game ? pt->game : def, g) || !at) continue;
         while (*at) {
             int n = 0;
             while (*at == ' ' || *at == ',') ++at;
@@ -312,7 +322,7 @@ const PePhoneCall *pe_phone_calls_pick_in(const PePhoneContext *x, const char *g
     return at >= 0 ? s_calls[at] : NULL;
 }
 
-static const PePhoneCall *api_pick(const PePhoneContext *x) { return pe_phone_calls_pick_in(x, "pe1"); }
+static const PePhoneCall *api_pick(const PePhoneContext *x) { return pe_phone_calls_pick_in(x, pe_phone_default_game()); }
 
 static int api_heard(const char *key) {
     return pe_phone_record_heard(&s_rec, key) || pe_phone_kept_find(&s_kept, PE_KEPT_FINISHED, pe_phone_key_hash32(key)) >= 0;

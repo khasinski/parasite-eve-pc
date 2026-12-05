@@ -21,7 +21,7 @@
 
 #include "pe_game.h"
 #include "pe_mod_host.h"
-#include "pe_phone.h"
+#include "pe1_adapter.h"
 #include "pe1/entity_animation.h"
 #include "pe1/field_actor.h"
 #include "pe1/script_node.h"
@@ -44,7 +44,7 @@ static const struct { short room; unsigned char mode, frame; } k_poses[] = {
 
 static int s_pose_room = -1, s_pose_wait;   /* a pose asked for, put on after the lock settles */
 
-int pe_phone_hold_pose(int room) {
+int pe1_hold_pose(int room) {
     unsigned i;
     if (s_actor || s_posed) return 0;
     for (i = 0; i < sizeof k_poses / sizeof k_poses[0]; ++i)
@@ -75,7 +75,7 @@ static void pe_pose_now(int room) {
     }
 }
 
-void pe_phone_hold_tick(void) {
+void pe1_hold_tick(void) {
     if (s_pose_room < 0 || --s_pose_wait > 0) return;
     pe_pose_now(s_pose_room);
     s_pose_room = -1;
@@ -108,7 +108,7 @@ static int pe_waits_for_anim(const FieldActor *a) {
     return 0;
 }
 
-int pe_phone_hold_begin(void) {
+int pe1_hold_begin(void) {
     const FieldActor *aya = (const FieldActor *)pe_player();
     s_actor = NULL;
     if (!aya || !pe_waits_for_anim(aya)) {
@@ -120,15 +120,15 @@ int pe_phone_hold_begin(void) {
     return 1;
 }
 
-int pe_phone_hold_active(void) { return s_actor != NULL; }
+int pe1_hold_active(void) { return s_actor != NULL; }
 
-void pe_phone_hold_release(void) {
+void pe1_hold_release(void) {
     if (s_actor) pe_log("phone_hold", "released=1");
     s_actor = NULL;
     pe_unpose();
 }
 
-void pe_phone_hold_forget(void) {    /* a room load or a loaded save: the actor is gone or new */
+void pe1_hold_forget(void) {    /* a room load or a loaded save: the actor is gone or new */
     s_actor = NULL;
     s_posed = NULL;
     s_pose_room = -1;
@@ -141,6 +141,6 @@ static int pe_on_actor_step(void *ctx, void *user) {
     return 0;
 }
 
-void pe_phone_hold_register(const char *mod_id) {
+void pe1_hold_register(const char *mod_id) {
     pe_hook_add(PE_HOOK_ACTOR_STEP, pe_on_actor_step, NULL, PE_PRIORITY_LATE, mod_id);   /* after speed mods */
 }

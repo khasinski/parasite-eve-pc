@@ -155,11 +155,14 @@ foreach(mod IN LISTS pe_enabled_mods)
 endforeach()
 configure_file(pe_mod_list.c.in ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c @ONLY)
 
-# Phone Calls: the game's calls are the text files of the pe1 pack (pe_phone/calls/pe1/*.txt), built
-# into the game as a table of names and bytes; players get an editable copy in pe_calls/pe1, which
-# later releases update call by call. Adding or editing a file reconfigures the build.
+# Phone Calls: core lives in mods/pe_phone/*.c (game-agnostic), game adapter in
+# mods/pe_phone/adapters/<PE_PHONE_GAME>/*.c, and built-in calls in mods/pe_phone/calls/<PE_PHONE_GAME>/*.txt.
 if("pe_phone" IN_LIST PE_MOD_LIST)
-    set(pe_calls_dir ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1)
+    set(PE_PHONE_GAME "pe1" CACHE STRING "Game adapter and built-in call pack for pe_phone")
+    file(GLOB pe_phone_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/adapters/${PE_PHONE_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_phone_adapter_files})
+    set(pe_calls_dir ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/${PE_PHONE_GAME})
     file(GLOB pe_calls_files CONFIGURE_DEPENDS RELATIVE ${pe_calls_dir} ${pe_calls_dir}/*.txt)
     list(SORT pe_calls_files)
     set(pe_calls_arrays "")
@@ -174,11 +177,9 @@ if("pe_phone" IN_LIST PE_MOD_LIST)
         math(EXPR pe_calls_count "${pe_calls_count} + 1")
     endforeach()
     file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c CONTENT
-        "/* Generated from mods/pe_phone/calls/pe1/: edit those files, not this one. */\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/pe_phone/pe_phone_core.h\"\n\n@pe_calls_arrays@\nconst PePhoneText g_pe_calls_pe1[] = {\n@pe_calls_entries@};\nconst int g_pe_calls_pe1_count = @pe_calls_count@;\n"
+        "/* Generated from mods/pe_phone/calls/@PE_PHONE_GAME@/: edit those files, not this one. */\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/pe_phone/pe_phone_core.h\"\n\n@pe_calls_arrays@\nconst PePhoneText g_pe_calls_builtin[] = {\n@pe_calls_entries@};\nconst int g_pe_calls_builtin_count = @pe_calls_count@;\n"
         @ONLY)
     list(APPEND pe_mod_sources ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c)
-    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c PROPERTIES
-        INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone)
 endif()
 
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
@@ -746,6 +747,7 @@ if(BUILD_TESTING AND "pe_phone" IN_LIST PE_MOD_LIST)
     # scenarios/phone_calls.py.
     pe_feature_test(phone-cancel ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_cancel_test.c)
     pe_feature_test(phone ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_test.c pe_phone/pe_phone_text.c
+        pe_phone/adapters/pe1/pe1_text.c
         pe_phone/pe_phone_record.c pe_phone/pe_phone_pick.c pe_phone/pe_phone_file.c
         pe_phone/pe_phone_settings.c pe_phone/pe_phone_resolve.c pe_phone/pe_phone_update.c pe_phone/pe_phone_upgrade.c
         pe_phone/pe_phone_kept.c pe_phone/pe_phone_report.c pe_phone/pe_phone_lang.c)

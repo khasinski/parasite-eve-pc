@@ -35,8 +35,8 @@
 #define PE_FILE_LIMIT  (512u * 1024u)
 #define PE_BACKUPS     3
 
-extern const PePhoneText g_pe_calls_pe1[];        /* generated from calls/pe1/ */
-extern const int g_pe_calls_pe1_count;
+extern const PePhoneText g_pe_calls_builtin[];    /* generated from calls/<PE_PHONE_GAME>/ */
+extern const int g_pe_calls_builtin_count;
 
 /* The pools the game always has, read before every file (a file can add to them; the design's 5.4).
  * The crossover pool's switch is the F1 row "Crossover calls" had before it was a pool. */
@@ -64,9 +64,9 @@ static int s_shipped_count, s_shipped_new;
 
 static void pe_shipped_init(void) {
     if (s_shipped_count) return;
-    snprintf(s_shipped[0].name, sizeof s_shipped[0].name, "%s", PE_PACK);
-    s_shipped[0].f = g_pe_calls_pe1;
-    s_shipped[0].count = g_pe_calls_pe1_count;
+    snprintf(s_shipped[0].name, sizeof s_shipped[0].name, "%s", pe_phone_default_game());
+    s_shipped[0].f = g_pe_calls_builtin;
+    s_shipped[0].count = g_pe_calls_builtin_count;
     s_shipped_count = 1;
 }
 static int s_problems, s_files, s_fallbacks, s_old_pe1;

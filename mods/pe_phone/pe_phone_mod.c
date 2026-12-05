@@ -95,7 +95,7 @@ static void pe_forget(void) {
     pe_toast("Phone: this save's heard calls forgotten (kept at the next save)");
 }
 
-static void pe_info_last(char *out, unsigned size) { pe_phone_spot_status(out, size); }
+static void pe_info_last(char *out, unsigned size) { pe_phone_game(NULL)->spot_status(out, size); }
 static void pe_info_calls(char *out, unsigned size) {
     const char *kept = pe_phone_kept_status();
     if (*kept) snprintf(out, size, "%d calls, %d problem(s). %s", pe_phone_calls_count(), pe_phone_packs_problems(), kept);
@@ -208,12 +208,12 @@ static void pe_check(void) {
 }
 
 static int pe_phone_init(void) {
+    pe_phone_game_register_builtin();
     pe_phone_service_register(PE_PHONE_MOD_ID);
     (void)pe_phone_calls()->add_condition("phone.crossovers", pe_crossovers_on);
     (void)pe_phone_packs_load();
-    pe_phone_spot_register(PE_PHONE_MOD_ID);
+    pe_phone_game(NULL)->init(PE_PHONE_MOD_ID);
     pe_phone_flow_register(PE_PHONE_MOD_ID);
-    pe_phone_hold_register(PE_PHONE_MOD_ID);
     pe_phone_state_register();
 
     pe_menu_begin(PE_PHONE_PAGE);

@@ -41,7 +41,7 @@ static int pe_call_has_room(const PePhoneCall *c, int room) {
 }
 
 static int pe_call_fits_day_room(const PePhoneCall *c, int day, int room) {
-    if (c->game && strcmp(c->game, "pe1") && strcmp(c->game, "any")) return 0;
+    if (c->game && strcmp(c->game, pe_phone_default_game()) && strcmp(c->game, "any")) return 0;
     if (c->day_from && (day < c->day_from || day > (c->day_to ? c->day_to : c->day_from))) return 0;
     return pe_call_has_room(c, room);
 }
@@ -161,13 +161,13 @@ char *pe_phone_report_build(const PePhoneStore *st, unsigned *out_size) {
             const PePhonePoint *pt = &st->points[pi];
             int room = -1, set_idx[PE_PHONE_STORE_CALLS], nset = 0, chat_idx[PE_PHONE_STORE_CALLS], nchat = 0;
             double prob[PE_PHONE_STORE_CALLS];
-            if (pt->game && strcmp(pt->game, "pe1")) continue;
+            if (pt->game && strcmp(pt->game, pe_phone_default_game())) continue;
             if (pt->rooms) {
                 char tok[32];
                 int k = 0;
                 while (pt->rooms[k] && pt->rooms[k] != ' ' && k < 31) { tok[k] = pt->rooms[k]; ++k; }
                 tok[k] = 0;
-                room = pe_phone_store_room_id(st, "pe1", tok);
+                room = pe_phone_store_room_id(st, pe_phone_default_game(), tok);
             }
             if (room < 0) continue;
 
@@ -290,7 +290,7 @@ int pe_phone_check_store(const PePhoneStore *st, PePhoneHolds cond_known, PePhon
             if (problem) problem(user, fname, m->line, msg);
             ++bad;
         }
-        if ((!c->game || !strcmp(c->game, "pe1")) && c->rooms) {
+        if ((!c->game || !strcmp(c->game, pe_phone_default_game())) && c->rooms) {
             int k;
             for (k = 0; k < c->room_count; ++k)
                 if (pe_non_phone_room(c->rooms[k])) {

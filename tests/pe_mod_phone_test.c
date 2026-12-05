@@ -1509,8 +1509,75 @@ static void test_v2_disc(void) {
     assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/d1_call"));
 }
 
+extern void pe1_text_register(void);
+
+static void test_pe2_port_ready(void) {
+    static const char src[] =
+        "format = 2\n"
+        "[pack pe2]\n"
+        "\n"
+        "[phone dryfield_motel]\n"
+        "rooms = dryfield_motel\n"
+        "place = Dryfield Motel\n"
+        "\n"
+        "[pierce_checkin]\n"
+        "caller = Pierce\n"
+        "phones = dryfield_motel\n"
+        "progress = pe2.chapter 1-3\n"
+        "them: Aya, you made it to Dryfield.\n"
+        "aya: Barely. The place is crawling with ANMCs.\n"
+        "\n"
+        "[bad_chapter]\n"
+        "caller = Pierce\n"
+        "phones = dryfield_motel\n"
+        "progress = pe2.chapter 1-9\n"
+        "them: Out of range.\n";
+    PePhonePickSetup s;
+    PePhoneContext x = {0, 0, 2, (1 << PE_CALL_SERIOUS) | (1 << PE_CALL_FUNNY)};
+    PePhoneRecord r;
+    PePhoneScript script;
+    const PePhoneCall *c;
+    int n, room_id;
+
+    /* Switch core to PE2 mode: portable ASCII codec, pe2 default game, pe2.chapter 1..5 */
+    pe_phone_text_set_codec(NULL);
+    pe_phone_set_default_game("pe2");
+    pe_phone_progress_clear();
+    pe_phone_progress_register("pe2.chapter", 1, 5, PE_PROGRESS_DAY);
+
+    pe_phone_store_clear(&s_store);
+    s_problems = 0;
+    assert(parse_in("pe2/dryfield.txt", "pe2", src) == 0);
+    /* pierce_checkin resolves cleanly; bad_chapter rejected for exceeding pe2.chapter max 5 */
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 1 && s_problems == 2);
+
+    room_id = pe_phone_store_room_id(&s_store, "pe2", "dryfield_motel");
+    assert(room_id >= PE_PHONE_ROOM_NAMED);
+    x.room = room_id;
+
+    n = pool_setup(&s);
+    memset(&r, 0, sizeof r);
+    /* Day/chapter 2 fits 1-3; chapter 4 does not */
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "pe2/pierce_checkin"));
+    x.day = 4;
+    assert(pick_key(&s, n, &x, &r, 1) == NULL);
+
+    /* Portable ASCII codec lays out pages without PE1's charset */
+    c = find_call("pe2/pierce_checkin");
+    assert(c != NULL);
+    pe_phone_script_build(&script, c, adv);
+    assert(script.count == 4);
+    assert(strstr((const char *)script.pages[1].text, "Pierce:") != NULL);
+
+    /* Restore PE1 defaults */
+    pe_phone_progress_clear();
+    pe_phone_set_default_game("pe1");
+    pe1_text_register();
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
+    pe1_text_register();
     test_text_ok();
     test_script();
     test_save_question();
@@ -1539,6 +1606,7 @@ int main(void) {
     test_v2_report_and_checks();
     test_v2_languages();
     test_v2_disc();
+    test_pe2_port_ready();
     puts("pe_phone: all checks passed");
     return 0;
 }
