@@ -222,7 +222,7 @@ static void test_call_file(void) {
     assert(parse("# a note\n\n[mine/a]\ncaller = Bob\ntone = funny\nday = 2-4\nrooms = 32, 87\n"
                  "priority = 5\nonce = yes\nweight = 3\nafter = pe1/pizza\nstory = 0x80-0xE8\n"
                  "them: Hi, {name}!\naya: Hello.\r\n") == 1 && s_problems == 0);
-    c = &s_store.calls[0];
+    c = &s_store.calls[0].call;
     assert(!strcmp(c->key, "mine/a") && !strcmp(c->caller, "Bob") && c->tone == PE_CALL_FUNNY);
     assert(c->day_from == 2 && c->day_to == 4 && c->room_count == 2 && c->rooms[0] == 32 && c->rooms[1] == 87);
     assert(c->priority == 5 && c->once && c->weight == 3 && !strcmp(c->after, "pe1/pizza"));
@@ -232,13 +232,13 @@ static void test_call_file(void) {
 
     /* defaults: serious, any day, any room, weight 1 */
     assert(parse("[mine/b]\ncaller = X\nthem: Hi.\n") == 1);
-    c = &s_store.calls[1];
+    c = &s_store.calls[1].call;
     assert(c->tone == PE_CALL_SERIOUS && !c->day_from && !c->rooms && c->weight == 1 && !c->once);
 
     /* mistakes: reported with the line, the call left out, the next one still loads */
     assert(parse("[mine/bad]\ncaller = X\nthem: semi; colon\n\n[mine/c]\ncaller = Y\naya: Fine.\n") == 1);
     assert(s_problems == 2 && s_problem_line == 3 && strstr(s_problem, "semi; colon"));
-    assert(!strcmp(s_store.calls[s_store.call_count - 1].key, "mine/c"));
+    assert(!strcmp(s_store.calls[s_store.call_count - 1].call.key, "mine/c"));
     assert(parse("[mine/d]\ncaller = X\ntone = loud\nthem: Hi.\n") == 0 && s_problem_line == 3);
     assert(parse("[mine/e]\nthem: Hi.\n") == 0 && strstr(s_problem, "no caller"));
     assert(parse("[mine/f]\ncaller = X\n") == 0 && strstr(s_problem, "no lines"));
@@ -249,7 +249,7 @@ static void test_call_file(void) {
     assert(parse("[mine/h]\ncaller = X\nshout: Hi.\n") == 0);
     assert(parse("[mine/i]\ncaller = X\ncolour = red\nthem: Hi.\n") == 1 && strstr(s_problem, "unknown setting"));   /* kept */
     assert(parse("[mine/n]\ncaller = X\nneeds = warner.supplies, other.thing\nthem: Hi.\n") == 1 && s_problems == 0);
-    assert(!strcmp(s_store.calls[s_store.call_count - 1].needs, "warner.supplies  other.thing"));
+    assert(!strcmp(s_store.calls[s_store.call_count - 1].call.needs, "warner.supplies other.thing"));
     assert(parse("[mine/n2]\ncaller = X\nneeds = no;way\nthem: Hi.\n") == 0 && strstr(s_problem, "condition name"));
 }
 
@@ -297,7 +297,7 @@ static void load_pe1(void) {
     s_problems = 0;
     assert(pe_phone_parse_calls(&s_store, "pe1.txt", text, (unsigned)n, on_problem, NULL) == s_store.call_count);
     assert(s_problems == 0);
-    for (i = 0; i < s_store.call_count; ++i) s_pack[i] = &s_store.calls[i];
+    for (i = 0; i < s_store.call_count; ++i) s_pack[i] = &s_store.calls[i].call;
     s_pack_count = s_store.call_count;
 }
 
@@ -432,6 +432,128 @@ static void test_set_calls(void) {
         assert(strcmp(pe_phone_pick(s_pack, s_pack_count, &hall2, &r, pe_holds, (uint32_t)i * 7919u)->key, "pe1/hall_report"));
 }
 
+/* ---- call files v2 ---- */
+
+static const PePhoneCall *find_call(const char *key) {
+    int i;
+    for (i = 0; i < pe_phone_store_call_count(&s_store); ++i) {
+        const PePhoneCall *c = pe_phone_store_call(&s_store, i);
+        if (c && !strcmp(c->key, key)) return c;
+    }
+    return NULL;
+}
+
+static int parse_in(const char *file, const char *pack, const char *text) {
+    s_problems = 0;
+    s_problem[0] = 0;
+    (void)pe_phone_parse_file(&s_store, file, pack, text, (unsigned)strlen(text), on_problem, NULL);
+    return s_problems;
+}
+
+static int has_room(const PePhoneCall *c, int room) {
+    int i;
+    for (i = 0; c && c->rooms && i < c->room_count; ++i) if (c->rooms[i] == room) return 1;
+    return 0;
+}
+
+/* Sections, names across files, defaults and pools. */
+static void test_v2_files(void) {
+    const PePhoneCall *c;
+    pe_phone_store_clear(&s_store);
+    /* a call file read before the places it names: names are matched after everything is read */
+    assert(parse_in("pe1/day2.txt", "pe1",
+        "format = 2\n[defaults]\nday = 2\ntone = serious\n\n"
+        "[park_wall]\ncaller = cathy\nkind = story\nphones = central_park\npriority = 11\nonce = yes\nthem: Hi.\naya: Hello.\n\n"
+        "[park_wayne]\ncaller = Wayne\nkind = gameplay\nphones = central_park\nneeds = warner.supplies !warner.met\nthem: Armory.\n\n"
+        "[museum_chat]\ncaller = Guard\nareas = museum\ntone = funny\nthem: Closed.\n\n"
+        "[late]\ncaller = Cathy\nday = any\npool = day3_pool\nthem: Late.\n") == 0);
+    assert(parse_in("pe1/places.txt", "pe1",
+        "format = 2\n[phone central_park]\nplace = Central Park and the zoo\nrooms = 59 64 75\n"
+        "[phone museum_first]\nrooms = 195\n[phone museum_second]\nrooms = 196 237\n"
+        "[area museum]\nphones = museum_first museum_second\n[area city]\nareas = museum\nphones = central_park\n") == 0);
+    assert(parse_in("pe1/pack.txt", "pe1",
+        "format = 2\n[pack pe1]\ntitle = Parasite Eve\n[caller cathy]\nname = Cathy\n"
+        "[pool day3_pool]\nday = 3\nweight = 4\n") == 0);
+    /* another file adds a room to the same phone */
+    assert(parse_in("mine/extra.txt", "mine", "format = 2\n[phone central_park]\nrooms = 87\n") == 0);
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 4 && s_problems == 0);
+
+    c = find_call("pe1/park_wall");
+    assert(c && !strcmp(c->caller, "Cathy") && c->kind == PE_CALL_KIND_STORY && c->day_from == 2 && c->once);
+    assert(c->room_count == 4 && has_room(c, 59) && has_room(c, 87));        /* rooms from both files */
+    c = find_call("pe1/park_wayne");
+    assert(c && c->kind == PE_CALL_KIND_GAMEPLAY && !strcmp(c->caller, "Wayne") && !strcmp(c->needs, "warner.supplies !warner.met"));
+    c = find_call("pe1/museum_chat");
+    assert(c && c->tone == PE_CALL_FUNNY && c->room_count == 3 && has_room(c, 237) && c->kind == PE_CALL_KIND_CHATTER);
+    c = find_call("pe1/late");                       /* its own day = any beats the file's 2; the pool's gate makes it 3 */
+    assert(c && c->day_from == 3 && c->weight == 4);
+    assert(pe_phone_store_point(&s_store, "central_park") && pe_phone_store_area(&s_store, "city"));
+    assert(c->kind == PE_CALL_KIND_CHATTER);
+
+    /* picking: gameplay beats story and ignores Call tone; until retires */
+    {
+        PePhoneRecord r;
+        PePhoneContext park = {64, 0xF8, 2, 2};       /* funny only */
+        const PePhoneCall *list[8];
+        int n = 0, i;
+        for (i = 0; i < pe_phone_store_call_count(&s_store); ++i) if (pe_phone_store_call(&s_store, i)) list[n++] = pe_phone_store_call(&s_store, i);
+        memset(&r, 0, sizeof r);
+        s_warner_on = 1;
+        c = pe_phone_pick(list, n, &park, &r, pe_holds, 1u);
+        assert(c && !strcmp(c->key, "pe1/park_wayne"));
+        s_warner_on = 0;
+        c = pe_phone_pick(list, n, &park, &r, pe_holds, 1u);
+        assert(!c);                                   /* the story call is serious, and the tone is funny only */
+        park.tone_mask = 3;
+        c = pe_phone_pick(list, n, &park, &r, pe_holds, 1u);
+        assert(c && !strcmp(c->key, "pe1/park_wall"));
+    }
+}
+
+static void test_v2_mistakes(void) {
+    pe_phone_store_clear(&s_store);
+    /* format 2: an unknown setting is a mistake, the call left out */
+    assert(parse_in("a.txt", NULL, "format = 2\n[m/a]\ncaller = X\ncolour = red\nthem: Hi.\n") > 0 && strstr(s_problem, "unknown setting"));
+    /* a setting for a later phase: known, but needs a newer game */
+    assert(parse_in("b.txt", NULL, "format = 2\n[m/b]\ncaller = X\ndoes = warner.arrive\nthem: Hi.\n") > 0 && strstr(s_problem, "newer version"));
+    assert(parse_in("c.txt", NULL, "[m/c]\ncaller = X\ntext: A letter.\n") > 0 && strstr(s_problem, "newer version"));
+    /* an unknown kind of section is skipped whole; the next call still loads */
+    assert(parse_in("d.txt", NULL, "[mailbox x]\nfoo = bar\n[m/d]\ncaller = X\nthem: Hi.\n") == 1 && strstr(s_problem, "skipped"));
+    /* a newer format: the whole file is left out */
+    assert(parse_in("e.txt", NULL, "format = 3\n[m/e]\ncaller = X\nthem: Hi.\n") == 1 && strstr(s_problem, "format 3"));
+    /* [defaults] only first; a setting in the wrong section; a call naming another pack in a pack folder */
+    assert(parse_in("f.txt", NULL, "[m/f]\ncaller = X\nthem: Hi.\n[defaults]\nday = 2\n") == 1 && strstr(s_problem, "first section"));
+    assert(parse_in("g.txt", NULL, "format = 2\n[phone p]\nrooms = 5\nonce = yes\n") > 0 && strstr(s_problem, "can't be used"));
+    assert(parse_in("pe1/h.txt", "pe1", "[mine/h]\ncaller = X\nthem: Hi.\n") > 0 && strstr(s_problem, "belongs to its pack"));
+    s_problems = 0;
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 2);   /* m/d and m/f */
+    assert(find_call("m/d") && find_call("m/f") && !find_call("m/e") && !find_call("m/a"));
+
+    /* names that don't exist, retired keys, a pack switched off */
+    pe_phone_store_clear(&s_store);
+    parse_in("x/a.txt", "x", "format = 2\n[pack x]\nretired = old\n[old]\ncaller = X\nthem: Hi.\n"
+                             "[p1]\ncaller = X\nphones = nowhere\nthem: Hi.\n[p2]\ncaller = X\npool = nopool\nthem: Hi.\n"
+                             "[ok]\ncaller = X\nthem: Hi.\n");
+    parse_in("y/a.txt", "y", "format = 2\n[pack y]\nenabled = no\n[quiet]\ncaller = X\nthem: Hi.\n");
+    s_problems = 0;
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 1 && find_call("x/ok") && !find_call("y/quiet"));
+    assert(s_problems == 6);                         /* retired, nowhere, nopool: each with its "left out" */
+}
+
+static void test_v2_hashes(void) {
+    PePhoneLine a[2] = {{PE_CALL_CALLER, "Hello  there."}, {PE_CALL_AYA, " Hi."}};
+    PePhoneLine b[2] = {{PE_CALL_CALLER, "Hello there. "}, {PE_CALL_AYA, "Hi."}};
+    PePhoneLine d[2] = {{PE_CALL_AYA, "Hello there."}, {PE_CALL_AYA, "Hi."}};
+    PePhoneCall ca, cb, cd;
+    memset(&ca, 0, sizeof ca);
+    ca.lines = a; ca.line_count = 2;
+    cb = ca; cb.lines = b;
+    cd = ca; cd.lines = d;
+    assert(pe_phone_fingerprint(&ca) == pe_phone_fingerprint(&cb));   /* spacing doesn't count */
+    assert(pe_phone_fingerprint(&ca) != pe_phone_fingerprint(&cd));   /* the speaker does */
+    assert((uint16_t)(pe_phone_key_hash32("pe1/pizza") ^ (pe_phone_key_hash32("pe1/pizza") >> 16)) == pe_phone_key_hash("pe1/pizza"));
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -446,6 +568,9 @@ int main(void) {
     test_set_calls();
     test_crossovers();
     test_cruiser_serious();
+    test_v2_files();
+    test_v2_mistakes();
+    test_v2_hashes();
     puts("pe_phone: all checks passed");
     return 0;
 }

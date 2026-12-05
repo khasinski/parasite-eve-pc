@@ -50,3 +50,32 @@ void pe_phone_record_played(PePhoneRecord *r, const PePhoneCall *call) {
         r->heard[r->heard_count++] = h;
     }
 }
+
+/* ---- call files v2 ---- */
+
+uint32_t pe_phone_key_hash32(const char *key) {
+    uint32_t h = 2166136261u;                 /* FNV-1a 32 on the full key: permanent, saves keep it */
+    while (key && *key) { h ^= (uint8_t)*key++; h *= 16777619u; }
+    return h ? h : 1;                         /* 0 never names a call */
+}
+
+static uint32_t pe_fnv_byte(uint32_t h, uint8_t c) { h ^= c; return h * 16777619u; }
+
+uint32_t pe_phone_fingerprint(const PePhoneCall *call) {
+    uint32_t h = 2166136261u;
+    int i;
+    for (i = 0; call && i < call->line_count; ++i) {
+        const char *s = call->lines[i].text;
+        int space = 0;
+        h = pe_fnv_byte(h, (uint8_t)('0' + call->lines[i].speaker));
+        h = pe_fnv_byte(h, 0x1F);
+        while (s && *s == ' ') ++s;
+        for (; s && *s; ++s) {                 /* runs of spaces count as one; ends don't count */
+            if (*s == ' ' || *s == '\t') { space = 1; continue; }
+            if (space) { h = pe_fnv_byte(h, ' '); space = 0; }
+            h = pe_fnv_byte(h, (uint8_t)*s);
+        }
+        h = pe_fnv_byte(h, 0x1E);
+    }
+    return h;
+}

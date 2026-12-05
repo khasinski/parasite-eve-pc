@@ -85,7 +85,7 @@ static void pe_read_file(const char *path, const char *name) {
     if (!data) { pe_mod_log(PE_PHONE_MOD_ID, "%s: can't read it", name); ++s_problems; return; }
     if (size > PE_FILE_LIMIT) { pe_mod_log(PE_PHONE_MOD_ID, "%s: over 512 KB, left out", name); ++s_problems; }
     else {
-        const int n = pe_phone_parse_calls(&s_store, name, data, (unsigned)size, pe_problem, NULL);
+        const int n = pe_phone_parse_file(&s_store, name, NULL, data, (unsigned)size, pe_problem, NULL);
         pe_mod_log(PE_PHONE_MOD_ID, "%s: %d calls", name, n);
         ++s_files;
     }
@@ -117,17 +117,21 @@ int pe_phone_packs_load(void) {
     for (i = 0; list && i < count; ++i)
         if (!SDL_strcasecmp(list[i], PE_BUILTIN)) own_pe1 = 1;
     if (!own_pe1)
-        (void)pe_phone_parse_calls(&s_store, "pe1.txt (built in)", (const char *)g_pe_calls_pe1_txt,
-                                   g_pe_calls_pe1_txt_size, pe_problem, NULL);
+        (void)pe_phone_parse_file(&s_store, "pe1.txt (built in)", NULL, (const char *)g_pe_calls_pe1_txt,
+                                  g_pe_calls_pe1_txt_size, pe_problem, NULL);
     for (i = 0; list && i < count; ++i) {
         if (list[i][0] == '.' || !pe_ends_txt(list[i])) continue;
         snprintf(path, sizeof path, "%s/%s", s_dir, list[i]);
         if (SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE) pe_read_file(path, list[i]);
     }
     SDL_free(list);
-    for (i = 0; i < s_store.call_count; ++i)
-        if (pe_phone_calls_add_loaded(&s_store.calls[i]) == 0) ++added;
+    (void)pe_phone_store_resolve(&s_store, pe_problem, NULL);     /* names across every file */
+    for (i = 0; i < pe_phone_store_call_count(&s_store); ++i) {
+        const PePhoneCall *c = pe_phone_store_call(&s_store, i);
+        if (!c) continue;
+        if (pe_phone_calls_add_loaded(c) == 0) ++added;
         else ++s_problems;
+    }
     pe_mod_log(PE_PHONE_MOD_ID, "calls: %d loaded from %s%d file(s), %d problem(s)", added,
                own_pe1 ? "" : "the built-in pe1.txt and ", s_files, s_problems);
     return s_problems;

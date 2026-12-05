@@ -9,7 +9,7 @@
 #include "pe_phone.h"
 #include "pe_save.h"
 
-#define PE_PHONE_MAX_CALLS 128
+#define PE_PHONE_MAX_CALLS 512
 
 static PePhoneRecord s_rec;
 static const PePhoneCall *s_calls[PE_PHONE_MAX_CALLS];

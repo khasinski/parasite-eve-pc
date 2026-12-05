@@ -357,8 +357,16 @@ typedef struct PePhoneCall {
     int priority;                      /* > 0: a set call that beats the random pool when it fits */
     const char *after;                 /* key of a call that must have been heard first, or NULL */
     const char *needs;                 /* conditions that must all hold, space-separated
-                                          ("warner.supplies"); NULL = none. See add_condition. */
+                                          ("warner.supplies", "!warner.met" must not hold); NULL = none.
+                                          See add_condition. */
+    /* Added by call files v2 (zero keeps v1 behaviour; see pe_phone_core.h): */
+    int kind;                          /* PE_CALL_KIND_*: 0 = from priority, as v1 */
+    const char *game;                  /* the game its phones are in: NULL or "pe1" = Parasite Eve */
+    const char *until;                 /* key of a call that, once heard, retires this one, or NULL */
 } PePhoneCall;
+/* What a call is for (call files v2): gameplay calls ignore Call tone and come first, story calls
+ * are the day's set calls, chatter is the random pool. */
+enum { PE_CALL_KIND_AUTO = 0, PE_CALL_KIND_CHATTER = 1, PE_CALL_KIND_STORY = 2, PE_CALL_KIND_GAMEPLAY = 3 };
 
 typedef struct PePhoneContext {
     int room;                          /* map number of the phone, or -1 */

@@ -80,22 +80,155 @@ int pe_phone_record_once(const PePhoneRecord *record, const char *key);     /* a
 int pe_phone_record_heard(const PePhoneRecord *record, const char *key);    /* either */
 void pe_phone_record_played(PePhoneRecord *record, const PePhoneCall *call);
 
-/* ---- call files (pe_phone_file.c) ---- */
+/* ---- call files (pe_phone_settings.c, pe_phone_file.c, pe_phone_resolve.c) ----
+ *
+ * Calls are written as text (mods/pe_phone/calls/pe1.txt explains the format). Format 2 adds
+ * sections beside the calls ([phone], [point], [area], [pool], [pack], [caller], [defaults]); a
+ * file without "format = 2" is read with format 1's rules, as before. Reading is two steps:
+ * parse every file (pe_phone_parse_file), then resolve names across all of them
+ * (pe_phone_store_resolve). A call or section with a mistake is left out and reported. */
+#define PE_PHONE_FORMAT_LATEST 2
 
-/* Calls written as text (mods/pe_phone/calls/pe1.txt explains the format). Parsed calls live in a
- * PePhoneStore until it is cleared; a call with a mistake is left out and reported. */
-#define PE_PHONE_STORE_CALLS 256
-#define PE_PHONE_STORE_LINES 3072
-#define PE_PHONE_STORE_ROOMS 512
-#define PE_PHONE_STORE_TEXT  (128 * 1024)
+#define PE_PHONE_STORE_CALLS   512
+#define PE_PHONE_STORE_LINES   6144
+#define PE_PHONE_STORE_ROOMS   2048
+#define PE_PHONE_STORE_TEXT    (256 * 1024)
+#define PE_PHONE_STORE_POINTS  64
+#define PE_PHONE_STORE_AREAS   32
+#define PE_PHONE_STORE_POOLS   64
+#define PE_PHONE_STORE_PACKS   32
+#define PE_PHONE_STORE_CALLERS 64
+#define PE_PHONE_STORE_FILES   96
+
+/* One bit per setting a call, a [defaults] block or a pool can give (PePhoneSettings.set). */
+enum {
+    PE_SET_CALLER, PE_SET_TONE, PE_SET_DAY, PE_SET_STORY, PE_SET_WEIGHT, PE_SET_ONCE, PE_SET_PRIORITY,
+    PE_SET_AFTER, PE_SET_UNTIL, PE_SET_NEEDS, PE_SET_ROOMS, PE_SET_PHONES, PE_SET_AREAS, PE_SET_POOL,
+    PE_SET_KIND, PE_SET_MEDIUM, PE_SET_GAME, PE_SET_COUNT
+};
+#define PE_SET_BIT(id) (1u << (id))
+/* Settings a pool applies to its calls as a gate (both must fit); the rest are its calls' defaults. */
+#define PE_SET_SCOPE (PE_SET_BIT(PE_SET_TONE) | PE_SET_BIT(PE_SET_DAY) | PE_SET_BIT(PE_SET_STORY) | \
+                      PE_SET_BIT(PE_SET_NEEDS) | PE_SET_BIT(PE_SET_ROOMS) | PE_SET_BIT(PE_SET_PHONES) | \
+                      PE_SET_BIT(PE_SET_AREAS) | PE_SET_BIT(PE_SET_GAME))
+
+typedef struct PePhoneSettings {
+    uint32_t set;                      /* PE_SET_BIT(id): given here; the rest come from defaults */
+    const char *caller;                /* a [caller] name, or the name as written */
+    int tone;
+    int day_from, day_to;              /* 0 0 = any */
+    unsigned story_from, story_to;     /* 0 0 = any */
+    int weight, once, priority, kind;
+    /* lists as written, space-separated: */
+    const char *after, *until, *needs, *rooms, *phones, *areas;
+    const char *pool, *medium, *game;
+} PePhoneSettings;
+
+/* A call as read: the v1 view the rest of the mod uses (first, so a PePhoneMsg* is a PePhoneCall*),
+ * what the call itself said, and where it came from. */
+typedef struct PePhoneMsg {
+    PePhoneCall call;
+    PePhoneSettings own;
+    int file, line;                    /* PePhoneStore.files index; the line its [key] is on */
+    int pool;                          /* PePhoneStore.pools index, -1 = the general pool */
+    uint32_t fingerprint;              /* its speakers and lines (pe_phone_fingerprint) */
+    uint8_t resolved, dropped;
+} PePhoneMsg;
+
+/* [phone name] / [point name]: where messages can reach Aya. */
+typedef struct PePhonePoint {
+    const char *name, *place, *game, *rooms, *via, *accepts, *sound;
+    int per_save, file, line;
+} PePhonePoint;
+
+/* [area name]: phones, and other areas, grouped under one name. */
+typedef struct PePhoneArea {
+    const char *name, *place, *phones, *areas;
+    int file, line;
+} PePhoneArea;
+
+/* [pool name]: calls that share a gate, defaults, a share of the random draw, limits and a switch. */
+typedef struct PePhonePool {
+    const char *name, *parent;
+    PePhoneSettings s;                 /* PE_SET_SCOPE bits gate its calls, the others are defaults */
+    int share, cooldown, fallback;
+    const char *limit, *prefer, *boost, *switch_label, *switch_help;
+    int switch_default;
+    int file, line;
+} PePhonePool;
+
+/* [pack name], usually in a pack folder's pack.txt. */
+typedef struct PePhonePack {
+    const char *name, *title, *author, *version, *language, *pool, *retired;
+    int enabled, updates;
+    int defaults_file;                 /* the file whose [defaults] apply to the whole pack, -1 none */
+    int file, line;
+} PePhonePack;
+
+/* [caller name]: a character's name, written once. */
+typedef struct PePhoneCaller {
+    const char *name, *display;
+    int file, line;
+} PePhoneCaller;
+
+typedef struct PePhoneFile {
+    const char *name;                  /* as reported in mistakes */
+    const char *pack;                  /* the pack folder it is in, NULL for a loose file */
+    int format;                        /* 1 without a marker */
+    int is_pack_file;                  /* pack.txt in a pack folder: its [defaults] cover the pack */
+    int has_defaults;
+    PePhoneSettings defaults;
+} PePhoneFile;
 
 typedef struct PePhoneStore {
-    PePhoneCall calls[PE_PHONE_STORE_CALLS];
+    PePhoneMsg calls[PE_PHONE_STORE_CALLS];
     PePhoneLine lines[PE_PHONE_STORE_LINES];
     short rooms[PE_PHONE_STORE_ROOMS];
     char text[PE_PHONE_STORE_TEXT];
+    PePhonePoint points[PE_PHONE_STORE_POINTS];
+    PePhoneArea areas[PE_PHONE_STORE_AREAS];
+    PePhonePool pools[PE_PHONE_STORE_POOLS];
+    PePhonePack packs[PE_PHONE_STORE_PACKS];
+    PePhoneCaller callers[PE_PHONE_STORE_CALLERS];
+    PePhoneFile files[PE_PHONE_STORE_FILES];
     int call_count, line_count, room_count, text_used;
+    int point_count, area_count, pool_count, pack_count, caller_count, file_count;
 } PePhoneStore;
+
+/* ---- the settings table (pe_phone_settings.c) ----
+ * Every setting and section kind the files know, the format that added it and whether it works yet.
+ * The parser, Check calls and README.txt all come from this one table. */
+enum { PE_SEC_FILE = 1, PE_SEC_CALL = 2, PE_SEC_DEFAULTS = 4, PE_SEC_POINT = 8, PE_SEC_AREA = 16,
+       PE_SEC_POOL = 32, PE_SEC_PACK = 64, PE_SEC_CALLER = 128 };
+enum { PE_ROW_ACTIVE, PE_ROW_RESERVED, PE_ROW_RETIRED };
+typedef struct PePhoneSettingRow {
+    const char *name;
+    int id;                            /* PE_SET_* for call settings, else PE_OPT_* */
+    unsigned sections;                 /* PE_SEC_* where it may appear */
+    int since;                         /* the format that added it */
+    int status;                        /* PE_ROW_*: reserved = known, works in a newer game */
+    const char *help;                  /* one line for README.txt and mistakes */
+} PePhoneSettingRow;
+/* Settings that aren't per-call (sections other than calls). */
+enum {
+    PE_OPT_FORMAT = 100, PE_OPT_PLACE, PE_OPT_VIA, PE_OPT_ACCEPTS, PE_OPT_PER_SAVE, PE_OPT_SOUND,
+    PE_OPT_REPLACE, PE_OPT_PARENT, PE_OPT_SHARE, PE_OPT_LIMIT, PE_OPT_COOLDOWN, PE_OPT_SWITCH,
+    PE_OPT_SWITCH_DEFAULT, PE_OPT_SWITCH_HELP, PE_OPT_FALLBACK, PE_OPT_PREFER, PE_OPT_BOOST,
+    PE_OPT_TITLE, PE_OPT_AUTHOR, PE_OPT_VERSION, PE_OPT_LANGUAGE, PE_OPT_ENABLED, PE_OPT_UPDATES,
+    PE_OPT_RETIRED, PE_OPT_NAME,
+    /* reserved for later phases: known now, so a file using one is told it needs a newer game */
+    PE_OPT_DISC, PE_OPT_DOES, PE_OPT_DELIVER, PE_OPT_ASK, PE_OPT_WAS, PE_OPT_FROM, PE_OPT_GROUP,
+    PE_OPT_PROGRESS, PE_OPT_POSE
+};
+const PePhoneSettingRow *pe_phone_setting_find(const char *name);
+const PePhoneSettingRow *pe_phone_setting_at(int index);   /* NULL past the end */
+/* Section kinds by their header word ("phone", "pool"...), PE_SEC_* or 0 if unknown. */
+unsigned pe_phone_section_kind(const char *word);
+
+/* Hashes and fingerprints (pe_phone_record.c). The 32-bit key hash is permanent: saves keep it. */
+uint32_t pe_phone_key_hash32(const char *key);
+/* A call's speakers and lines, spaces collapsed: changes when the words change, not the spacing. */
+uint32_t pe_phone_fingerprint(const PePhoneCall *call);
 
 /* A mistake: the file's name, its line (1-based) and what is wrong. */
 typedef void (*PePhoneProblem)(void *user, const char *file, int line, const char *what);
@@ -114,9 +247,26 @@ int pe_phone_copy_state(const char *copy, unsigned size, const char *builtin, un
 int pe_phone_copy_stamp(char *out, int cap, const char *builtin, unsigned builtin_size);
 
 void pe_phone_store_clear(PePhoneStore *store);
-/* Parses `size` bytes of `src` (named `file` in problems) into the store. Returns the calls added. */
+/* Parses one file into the store. `pack` is the pack folder it is in (keys may leave the pack out
+ * there), NULL for a loose file. Returns the calls read; they still need pe_phone_store_resolve. */
+int pe_phone_parse_file(PePhoneStore *store, const char *file, const char *pack, const char *src, unsigned size,
+                        PePhoneProblem problem, void *user);
+/* Matches names across every file read: defaults, callers, pools, phones and areas to rooms. Calls
+ * resolved before are left alone, so it can run after each file. Returns the calls that resolved
+ * now; one that can't is reported and left out (dropped). */
+int pe_phone_store_resolve(PePhoneStore *store, PePhoneProblem problem, void *user);
+/* Parse then resolve: one file on its own (tests, and v1 callers). Returns the calls added. */
 int pe_phone_parse_calls(PePhoneStore *store, const char *file, const char *src, unsigned size,
                          PePhoneProblem problem, void *user);
+/* The i-th call that loaded (resolved and not dropped), or NULL. */
+const PePhoneCall *pe_phone_store_call(const PePhoneStore *store, int index);
+int pe_phone_store_call_count(const PePhoneStore *store);   /* how many index can reach */
+/* Sections by name, NULL if none. */
+const PePhonePoint *pe_phone_store_point(const PePhoneStore *store, const char *name);
+const PePhoneArea *pe_phone_store_area(const PePhoneStore *store, const char *name);
+const PePhonePool *pe_phone_store_pool(const PePhoneStore *store, const char *name);
+const PePhonePack *pe_phone_store_pack(const PePhoneStore *store, const char *name);
+const PePhoneCaller *pe_phone_store_caller(const PePhoneStore *store, const char *name);
 
 /* ---- picking (pe_phone_pick.c) ---- */
 
