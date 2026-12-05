@@ -253,15 +253,42 @@ static int api_add_condition(const char *name, int (*holds)(void)) {
     return 0;
 }
 
+const PePhonePoint *pe_phone_point_at(const char *game, int room) {
+    const PePhoneStore *st = pe_phone_packs_store();
+    const char *g = game && *game ? game : "pe1";
+    int i;
+    if (room < 0) return NULL;
+    for (i = 0; i < st->point_count; ++i) {
+        const PePhonePoint *pt = &st->points[i];
+        const char *at = pt->rooms;
+        char tok[32];
+        if (strcmp(pt->game ? pt->game : "pe1", g) || !at) continue;
+        while (*at) {
+            int n = 0;
+            while (*at == ' ' || *at == ',') ++at;
+            while (at[n] && at[n] != ' ' && at[n] != ',') ++n;
+            if (!n) break;
+            snprintf(tok, sizeof tok, "%.*s", n, at);
+            at += n;
+            if (pe_phone_store_room_id(st, g, tok) == room) return pt;
+        }
+    }
+    return NULL;
+}
+
 const PePhoneCall *pe_phone_calls_pick_in(const PePhoneContext *x, const char *game) {
+    const PePhonePoint *pt;
     int i, at;
     if (!x) return NULL;
     for (i = 0; i < s_setup.pool_count; ++i) s_pools[i].on = !s_pool_name[i] || pe_phone_switch_on(s_pool_name[i]);
+    pt = pe_phone_point_at(game, x->room);
     s_where = *x;
     s_setup.game = game;
     s_setup.kept = &s_kept;
+    s_setup.accepts = pt ? pt->accepts : NULL;
     at = pe_phone_pick_at(s_calls, s_count, &s_setup, x, &s_rec, pe_phone_condition_holds, pe_rand());
     s_setup.game = NULL;
+    s_setup.accepts = NULL;
     return at >= 0 ? s_calls[at] : NULL;
 }
 

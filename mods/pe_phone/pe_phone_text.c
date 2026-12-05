@@ -108,9 +108,10 @@ static void pe_add_plain(PePhoneScript *s, PePhoneAdvance adv, const char *text)
 }
 
 void pe_phone_script_build(PePhoneScript *s, const PePhoneCall *call, PePhoneAdvance adv) {
+    const int radio = call && call->medium && !strcmp(call->medium, "radio");
     int i;
     s->count = 0;
-    pe_add_plain(s, adv, "*dial... ring... ring...*");
+    pe_add_plain(s, adv, radio ? "*static...*" : "*dial... ring... ring...*");
     if (!call) {
         pe_add_plain(s, adv, "*ring... ring...*");
         pe_add_plain(s, adv, "Nobody's picking up.");
@@ -120,7 +121,7 @@ void pe_phone_script_build(PePhoneScript *s, const PePhoneCall *call, PePhoneAdv
     }
     if (s->count >= PE_PHONE_MAX_PAGES) s->count = PE_PHONE_MAX_PAGES - 1;   /* room for the click */
     s->click = s->count;
-    pe_add_plain(s, adv, "*click*");
+    pe_add_plain(s, adv, radio ? "*static*" : "*click*");
 }
 
 int pe_phone_script_problems(const PePhoneScript *s, const PePhoneCall *call, int *too_wide, int *ran_on) {

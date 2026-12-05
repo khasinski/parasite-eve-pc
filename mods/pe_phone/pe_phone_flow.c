@@ -35,7 +35,7 @@ static PePhoneSpot s_offer;            /* offer_spot: waiting for the field to s
 static int s_offered;
 static const PePhoneGame *s_game;      /* the adapter of the call's game */
 static const PePhoneCall *s_call;
-static int s_page, s_hung_up, s_checked;
+static int s_page, s_hung_up, s_checked, s_save_left;
 static int s_ev_start = -1, s_ev_end = -1, s_ev_ended = -1;
 static PePhoneScript s_script;
 static uint8_t s_question[96];
@@ -48,6 +48,7 @@ static void pe_to_idle(void) {
     s_force = -1;
     s_force_key[0] = 0;
     s_call = NULL;
+    s_save_left = 0;
     pe_phone_spot_quiet(0);
 }
 
@@ -90,15 +91,19 @@ static void pe_end(const char *how, int finished) {
     pe_to_idle();
 }
 
+static int pe_is_radio(void) { return s_call && s_call->medium && !strcmp(s_call->medium, "radio"); }
+
 static int pe_show_page(int index) {
     const PePhonePage *p = &s_script.pages[index];
     const PePhoneGame *g = pe_adapter();
+    const int radio = pe_is_radio();
     s_page = index;
-    if (index == 0) g->sound(PE_PHONE_SOUND_DIAL, &s_spot, g->held());
-    else if (index == s_script.click) {                   /* she puts the phone down */
+    if (index == 0) {
+        if (!radio) g->sound(PE_PHONE_SOUND_DIAL, &s_spot, g->held());
+    } else if (index == s_script.click) {                 /* she puts the phone down */
         const int held = g->held();
         g->release();
-        g->sound(PE_PHONE_SOUND_HANG_UP, &s_spot, held);
+        if (!radio) g->sound(PE_PHONE_SOUND_HANG_UP, &s_spot, held);
     } else g->sound_stop();                               /* picked up: no more ringing */
     return pe_phone_box_show(p->text, p->style, p->lines, p->width);
 }
@@ -116,14 +121,14 @@ static int pe_show_question(void) {
     return pe_phone_box_show(s_question, PE_PHONE_BAND, 3, 0);
 }
 
-static void pe_start_call(void) {
+static void pe_start_call_with(const PePhoneCall *picked) {
     PePhoneContext x;
     x.room = s_spot.room;
     x.story = s_spot.story;
     x.day = s_spot.day;
     x.tone_mask = pe_phone_tone_mask();
     pe_phone_calls_where(&x);                             /* the pools count a forced call here too */
-    s_call = s_force_key[0] ? pe_phone_calls()->find(s_force_key) : pe_phone_calls_pick_in(&x, s_spot.game);
+    s_call = picked ? picked : (s_force_key[0] ? pe_phone_calls()->find(s_force_key) : pe_phone_calls_pick_in(&x, s_spot.game));
     pe_phone_script_build(&s_script, s_call, pe_phone_font_advance);
     s_hung_up = 0;
     if (!pe_show_page(0)) { pe_end("no box free", 0); return; }
@@ -133,13 +138,17 @@ static void pe_start_call(void) {
            s_spot.game, s_spot.room_name, x.story, x.day, s_script.count);
 }
 
+static void pe_start_call(void) { pe_start_call_with(NULL); }
+
 static void pe_begin(void) {
     const int mode = s_force >= 0 ? s_force : pe_phone_mode();
+    const PePhonePoint *pt = pe_phone_point_at(s_spot.game, s_spot.room);
     const PePhoneGame *g;
     pe_phone_spot_clear();
     s_offered = 0;
     s_game = g = pe_phone_game(s_spot.game);
     if (mode == PE_PHONE_OFF || !pe_player()) { g->release(); pe_to_idle(); return; }
+    s_save_left = pt && pt->per_save > 1 ? pt->per_save : 1;
     pe_phone_spot_quiet(1);
     if (!g->held()) {                                     /* held: the phone's own lock holds Aya */
         pe_phone_lock();
@@ -169,6 +178,20 @@ static void pe_step_call(void) {
     if (pressed & PE_PHONE_PAD_CROSS) {
         if (s_page + 1 < s_script.count) {
             if (!pe_show_page(s_page + 1)) pe_end("no box free", 0);
+        } else if (!s_hung_up && s_save_left > 1 && !s_force_key[0]) {
+            /* point allows more than one message per save: finish this one and pick the next */
+            PePhoneContext x;
+            const PePhoneCall *next;
+            pe_phone_box_close();
+            if (s_call) pe_announce_end(1, "done", 1);
+            pe_log("phone_call", "end=done key=%s finished=1", s_call ? s_call->key : "-");
+            --s_save_left;
+            x.room = s_spot.room; x.story = s_spot.story; x.day = s_spot.day; x.tone_mask = pe_phone_tone_mask();
+            next = pe_phone_calls_pick_in(&x, s_spot.game);
+            if (next) { pe_start_call_with(next); return; }
+            pe_adapter()->release();
+            pe_phone_unlock();
+            pe_to_idle();
         } else {
             pe_end(s_hung_up ? "hung up" : "done", !s_hung_up);
         }

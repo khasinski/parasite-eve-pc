@@ -228,7 +228,8 @@ static int pe_call_setting(PeParse *p, int line, int id, const char *name, char 
         break;
     case PE_SET_MEDIUM:
         if (pe_eq(value, "call")) s->medium = "call";
-        else if (pe_eq(value, "radio") || pe_eq(value, "letter") || pe_eq(value, "note")) {
+        else if (pe_eq(value, "radio")) s->medium = "radio";
+        else if (pe_eq(value, "letter") || pe_eq(value, "note")) {
             pe_report(p, line, "medium = %s: works in a newer version of Phone Calls", value);
             return 0;
         } else { pe_report(p, line, "medium = %s: call, radio, letter or note", value); return 0; }
@@ -240,6 +241,32 @@ static int pe_call_setting(PeParse *p, int line, int id, const char *name, char 
             return 0;
         }
         break;
+    case PE_SET_PROGRESS: {
+        char *sp, *rest;
+        if (pe_eq(value, "any") || pe_eq(value, "none")) {
+            s->progress_name = NULL;
+            s->progress_from = s->progress_to = 0;
+            break;
+        }
+        sp = value;
+        while (*sp && *sp != ' ' && *sp != '\t') ++sp;
+        if (!*sp) { pe_report(p, line, "progress = %s: name and range, like pe1.story 0x80-0xE8", value); return 0; }
+        *sp++ = 0;
+        while (*sp == ' ' || *sp == '\t') ++sp;
+        rest = sp;
+        if (!pe_phone_condition_name_ok(value)) {
+            pe_report(p, line, "progress: %s is not a progress name (letters, digits, . _ -)", value);
+            return 0;
+        }
+        if (!pe_range(rest, &a, &b) || a < 0) {
+            pe_report(p, line, "progress %s = %s: a value or range like 0x80-0xE8, or any", value);
+            return 0;
+        }
+        if (!(s->progress_name = pe_keeps(p, value))) { pe_report(p, line, "out of room for text%s", ""); return 0; }
+        s->progress_from = (unsigned)a;
+        s->progress_to = (unsigned)b;
+        break;
+    }
     default:
         return 0;
     }
@@ -390,6 +417,11 @@ static void pe_end(PeParse *p) {
                 if (keep.set & PE_SET_BIT(PE_SET_AREAS)) t->s.areas = keep.areas;
                 if (keep.set & PE_SET_BIT(PE_SET_MEDIUM)) t->s.medium = keep.medium;
                 if (keep.set & PE_SET_BIT(PE_SET_GAME)) t->s.game = keep.game;
+                if (keep.set & PE_SET_BIT(PE_SET_PROGRESS)) {
+                    t->s.progress_name = keep.progress_name;
+                    t->s.progress_from = keep.progress_from;
+                    t->s.progress_to = keep.progress_to;
+                }
                 if (keep.set & PE_SET_BIT(PE_SET_AFTER)) t->s.after = keep.after;
                 if (keep.set & PE_SET_BIT(PE_SET_UNTIL)) t->s.until = keep.until;
             }

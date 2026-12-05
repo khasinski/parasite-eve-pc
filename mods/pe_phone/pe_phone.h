@@ -51,6 +51,7 @@ int pe_phone_condition_known(const char *name);   /* some mod offered it */
 void pe_phone_calls_ended(const PePhoneCall *call, int finished);
 /* pick for a game ("pe1" or another's), at the spot's room id */
 const PePhoneCall *pe_phone_calls_pick_in(const PePhoneContext *context, const char *game);
+const PePhonePoint *pe_phone_point_at(const char *game, int room);   /* [phone]/[point] for this room, or NULL */
 const PePhoneKept *pe_phone_kept_record(void);        /* read only */
 const char *pe_phone_kept_status(void);               /* for F1: "" fine, else why nothing is kept */
 unsigned pe_phone_heard_count(void);

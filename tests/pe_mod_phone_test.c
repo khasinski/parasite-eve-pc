@@ -1130,6 +1130,98 @@ static void test_v2_games(void) {
     assert(!strcmp(pick_key(&s, n, &x, &r, 3), "g/everywhere"));
 }
 
+static unsigned s_test_prog = 0;
+static int test_prog_read(const char *name, unsigned *val) {
+    if (!strcmp(name, "re2.flag")) { *val = s_test_prog; return 1; }
+    return 0;
+}
+
+static void test_v2_progress_and_mediums(void) {
+    static const char src[] =
+        "format = 2\n"
+        "[point radio_post]\n"
+        "rooms = 75\n"
+        "accepts = radio call\n"
+        "per_save = 2\n"
+        "\n"
+        "[by_story]\n"
+        "caller = Daniel\n"
+        "kind = story\n"
+        "priority = 10\n"
+        "progress = pe1.story 0x80-0x90\n"
+        "them: Story range.\n"
+        "\n"
+        "[by_day]\n"
+        "caller = Daniel\n"
+        "kind = story\n"
+        "priority = 5\n"
+        "progress = pe1.day 2-3\n"
+        "them: Day range.\n"
+        "\n"
+        "[by_custom]\n"
+        "caller = Leon\n"
+        "game = re2\n"
+        "kind = story\n"
+        "priority = 10\n"
+        "progress = re2.flag 3-5\n"
+        "them: Custom progress.\n"
+        "\n"
+        "[radio_msg]\n"
+        "caller = Dispatch\n"
+        "medium = radio\n"
+        "kind = story\n"
+        "priority = 1\n"
+        "them: Radio chatter.\n"
+        "\n"
+        "[phone_msg]\n"
+        "caller = Daniel\n"
+        "kind = story\n"
+        "priority = 20\n"
+        "them: Phone call.\n";
+    PePhonePickSetup s;
+    PePhoneContext x = {75, 0x88, 2, (1 << PE_CALL_SERIOUS) | (1 << PE_CALL_FUNNY)};
+    PePhoneRecord r;
+    PePhoneScript sc;
+    const PePhonePoint *pt;
+    const PePhoneCall *c;
+    int n;
+
+    pe_phone_store_clear(&s_store);
+    s_problems = 0;
+    assert(parse_in("p/test.txt", "p", src) == 0);
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 5 && s_problems == 0);
+    pt = pe_phone_store_point(&s_store, "radio_post");
+    assert(pt && pt->per_save == 2 && pt->accepts && !strcmp(pt->accepts, "radio call"));
+
+    n = pool_setup(&s);
+    memset(&r, 0, sizeof r);
+    /* accepts = "radio call": radio_msg wins before phone_msg even though phone_msg has higher priority */
+    s.accepts = pt->accepts;
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/radio_msg"));
+    /* radio script uses *static...* / *static* instead of *dial...* / *click* */
+    c = pe_phone_store_call(&s_store, 3);
+    assert(c && c->medium && !strcmp(c->medium, "radio"));
+    pe_phone_script_build(&sc, c, adv);
+    assert(sc.count == 3 && sc.click == 2);
+    /* default accepts ("call"): phone_msg wins, radio_msg is excluded */
+    s.accepts = NULL;
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/phone_msg"));
+    pe_phone_record_played(&r, pe_phone_store_call(&s_store, 4));
+    /* progress = pe1.story 0x80-0x90 */
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/by_story"));
+    x.story = 0x50;
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/by_day"));
+    x.day = 5;
+    assert(pick_key(&s, n, &x, &r, 1) == NULL);
+    /* custom progress = re2.flag 3-5 */
+    s.game = "re2";
+    s.progress = test_prog_read;
+    s_test_prog = 2;
+    assert(pick_key(&s, n, &x, &r, 1) == NULL);
+    s_test_prog = 4;
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/by_custom"));
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -1155,6 +1247,7 @@ int main(void) {
     test_v2_readme();
     test_v2_kept();
     test_v2_games();
+    test_v2_progress_and_mediums();
     puts("pe_phone: all checks passed");
     return 0;
 }

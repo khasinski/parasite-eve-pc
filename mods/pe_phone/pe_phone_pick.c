@@ -60,6 +60,19 @@ static int pe_same_game(const PePhoneCall *c, const char *game) {
     return !strcmp(own, "any") || !strcmp(own, game ? game : "pe1");
 }
 
+/* The call's medium ("call" when unset). */
+static const char *pe_medium(const PePhoneCall *c) { return c->medium && *c->medium ? c->medium : "call"; }
+
+/* Named progress counter: built-in pe1.story / pe1.day, else the caller's callback. */
+static int pe_progress_fits(const PePhoneCall *c, const PePhoneContext *x, const PePhonePickSetup *s) {
+    unsigned v = 0;
+    if (!c->progress_name || (!c->progress_from && !c->progress_to)) return 1;
+    if (!strcmp(c->progress_name, "pe1.story")) v = x->story;
+    else if (!strcmp(c->progress_name, "pe1.day")) v = (unsigned)x->day;
+    else if (!s || !s->progress || !s->progress(c->progress_name, &v)) return 0;
+    return v >= c->progress_from && v <= c->progress_to;
+}
+
 static int pe_fits_in(const PePhoneCall *c, const PePhoneContext *x, const PePhonePickSetup *s, const PePhoneRecord *r,
                       PePhoneHolds holds) {
     int i;
@@ -68,6 +81,7 @@ static int pe_fits_in(const PePhoneCall *c, const PePhoneContext *x, const PePho
     if (pe_kind(c) != PE_CALL_KIND_GAMEPLAY && !(x->tone_mask & (1 << c->tone))) return 0;
     if (c->day_from && (x->day < c->day_from || x->day > (c->day_to ? c->day_to : c->day_from))) return 0;
     if ((c->story_from || c->story_to) && (x->story < c->story_from || x->story > c->story_to)) return 0;
+    if (!pe_progress_fits(c, x, s)) return 0;
     if (c->rooms) {                                                        /* a room list, even empty: only there */
         for (i = 0; i < c->room_count && c->rooms[i] != x->room; ++i) {}
         if (i == c->room_count) return 0;
@@ -227,13 +241,15 @@ static int pe_chatter(const PePhoneCall *const *calls, const PePhonePickSetup *s
     return -1;
 }
 
-int pe_phone_pick_at(const PePhoneCall *const *calls, int count, const PePhonePickSetup *s,
-                     const PePhoneContext *x, const PePhoneRecord *r, PePhoneHolds holds, uint32_t roll) {
+static int pe_pick_medium(const PePhoneCall *const *calls, int count, const PePhonePickSetup *s,
+                          const PePhoneContext *x, const PePhoneRecord *r, PePhoneHolds holds, uint32_t roll,
+                          const char *medium) {
     int fit[PE_PICK_MAX], cand[PE_PICK_MAX];
     int n = 0, m = 0, i, pass, kind, best = -1, want;
-    if (!calls || !x || !r) return -1;
     for (i = 0; i < count && n < PE_PICK_MAX; ++i)
-        if (calls[i] && pe_fits_in(calls[i], x, s, r, holds) && (!s || pe_phone_pool_open(s, pe_pool_of(s, i), x))) fit[n++] = i;
+        if (calls[i] && !strcmp(pe_medium(calls[i]), medium) && pe_fits_in(calls[i], x, s, r, holds) &&
+            (!s || pe_phone_pool_open(s, pe_pool_of(s, i), x)))
+            fit[n++] = i;
     /* gameplay calls, then story (set) calls: the highest priority not heard yet; a tie goes to the
      * one read first */
     for (kind = PE_CALL_KIND_GAMEPLAY; kind >= PE_CALL_KIND_STORY && best < 0; --kind)
@@ -263,6 +279,28 @@ int pe_phone_pick_at(const PePhoneCall *const *calls, int count, const PePhonePi
             m = k;
         }
         if (m) return pe_chatter(calls, s, cand, m, &roll);
+    }
+    return -1;
+}
+
+int pe_phone_pick_at(const PePhoneCall *const *calls, int count, const PePhonePickSetup *s,
+                     const PePhoneContext *x, const PePhoneRecord *r, PePhoneHolds holds, uint32_t roll) {
+    const char *at;
+    if (!calls || !x || !r) return -1;
+    at = s && s->accepts && *s->accepts ? s->accepts : "call";
+    while (*at) {
+        char med[24];
+        int n = 0, pick;
+        while (*at == ' ' || *at == ',') ++at;
+        while (at[n] && at[n] != ' ' && at[n] != ',') ++n;
+        if (!n) break;
+        if (n < (int)sizeof med) {
+            memcpy(med, at, (size_t)n);
+            med[n] = 0;
+            pick = pe_pick_medium(calls, count, s, x, r, holds, roll, med);
+            if (pick >= 0) return pick;
+        }
+        at += n;
     }
     return -1;
 }

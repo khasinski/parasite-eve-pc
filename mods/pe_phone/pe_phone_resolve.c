@@ -109,6 +109,11 @@ static void pe_fill(PePhoneSettings *e, const PePhoneSettings *src, uint32_t mas
     if (add & PE_SET_BIT(PE_SET_POOL)) e->pool = src->pool;
     if (add & PE_SET_BIT(PE_SET_MEDIUM)) e->medium = src->medium;
     if (add & PE_SET_BIT(PE_SET_GAME)) e->game = src->game;
+    if (add & PE_SET_BIT(PE_SET_PROGRESS)) {
+        e->progress_name = src->progress_name;
+        e->progress_from = src->progress_from;
+        e->progress_to = src->progress_to;
+    }
     e->set |= add;
 }
 
@@ -281,6 +286,7 @@ static int pe_level_of(const PePhoneSettings *e) {
     if ((e->set & PE_SET_BIT(PE_SET_AREAS)) && e->areas) return PE_LEVEL_AREA;
     if ((e->set & PE_SET_BIT(PE_SET_DAY)) && e->day_from) return PE_LEVEL_DAY;
     if ((e->set & PE_SET_BIT(PE_SET_STORY)) && (e->story_from || e->story_to)) return PE_LEVEL_DAY;
+    if ((e->set & PE_SET_BIT(PE_SET_PROGRESS)) && e->progress_name && (e->progress_from || e->progress_to)) return PE_LEVEL_DAY;
     return PE_LEVEL_EVERYWHERE;
 }
 
@@ -365,6 +371,41 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     a = (long)e.story_from; b = (long)e.story_to;
     if (!pe_narrow(&a, &b, (long)gate.story_from, (long)gate.story_to)) { pe_report(r, "story: outside its pool's range (%s)", st->pools[m->pool].name); return 0; }
     e.story_from = (unsigned)a; e.story_to = (unsigned)b;
+    /* progress = pe1.story / pe1.day map onto story / day; other names carry through */
+    if (e.progress_name && !strcmp(e.progress_name, "pe1.story")) {
+        a = (long)e.story_from; b = (long)e.story_to;
+        if (!pe_narrow(&a, &b, (long)e.progress_from, (long)e.progress_to)) { pe_report(r, "progress: outside story range%s", ""); return 0; }
+        e.story_from = (unsigned)a; e.story_to = (unsigned)b;
+        e.progress_name = NULL; e.progress_from = e.progress_to = 0;
+    } else if (e.progress_name && !strcmp(e.progress_name, "pe1.day")) {
+        if (e.progress_to > 6) { pe_report(r, "progress pe1.day: 1 to 6%s", ""); return 0; }
+        a = e.day_from; b = e.day_to;
+        if (!pe_narrow(&a, &b, (long)e.progress_from, (long)e.progress_to)) { pe_report(r, "progress: outside day range%s", ""); return 0; }
+        e.day_from = (int)a; e.day_to = (int)b;
+        e.progress_name = NULL; e.progress_from = e.progress_to = 0;
+    }
+    if (gate.progress_name) {
+        if (!strcmp(gate.progress_name, "pe1.story")) {
+            a = (long)e.story_from; b = (long)e.story_to;
+            if (!pe_narrow(&a, &b, (long)gate.progress_from, (long)gate.progress_to)) { pe_report(r, "progress: outside its pool's range (%s)", st->pools[m->pool].name); return 0; }
+            e.story_from = (unsigned)a; e.story_to = (unsigned)b;
+        } else if (!strcmp(gate.progress_name, "pe1.day")) {
+            a = e.day_from; b = e.day_to;
+            if (!pe_narrow(&a, &b, (long)gate.progress_from, (long)gate.progress_to)) { pe_report(r, "progress: outside its pool's days (%s)", st->pools[m->pool].name); return 0; }
+            e.day_from = (int)a; e.day_to = (int)b;
+        } else if (!e.progress_name) {
+            e.progress_name = gate.progress_name;
+            e.progress_from = gate.progress_from;
+            e.progress_to = gate.progress_to;
+        } else if (!strcmp(e.progress_name, gate.progress_name)) {
+            a = (long)e.progress_from; b = (long)e.progress_to;
+            if (!pe_narrow(&a, &b, (long)gate.progress_from, (long)gate.progress_to)) { pe_report(r, "progress: outside its pool's range (%s)", st->pools[m->pool].name); return 0; }
+            e.progress_from = (unsigned)a; e.progress_to = (unsigned)b;
+        } else {
+            pe_report(r, "progress: different counter from its pool's (%s)", st->pools[m->pool].name);
+            return 0;
+        }
+    }
     snprintf(needs, sizeof needs, "%s%s%s", e.needs ? e.needs : "", e.needs && gate.needs ? " " : "", gate.needs ? gate.needs : "");
 
     /* the game and the rooms */
@@ -407,6 +448,10 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     m->call.until = pe_full_key(r, pack_name, e.until);
     m->call.needs = needs[0] ? pe_keep(st, needs) : NULL;
     m->call.game = strcmp(game, "pe1") ? game : NULL;
+    m->call.medium = e.medium && strcmp(e.medium, "call") ? e.medium : NULL;
+    m->call.progress_name = e.progress_name;
+    m->call.progress_from = e.progress_from;
+    m->call.progress_to = e.progress_to;
     m->call.kind = (e.set & PE_SET_BIT(PE_SET_KIND)) ? e.kind
                  : f->format >= 2 ? (e.priority > 0 ? PE_CALL_KIND_STORY : PE_CALL_KIND_CHATTER)
                  : PE_CALL_KIND_AUTO;

@@ -363,6 +363,9 @@ typedef struct PePhoneCall {
     int kind;                          /* PE_CALL_KIND_*: 0 = from priority, as v1 */
     const char *game;                  /* the game its phones are in: NULL or "pe1" = Parasite Eve */
     const char *until;                 /* key of a call that, once heard, retires this one, or NULL */
+    const char *medium;                /* "call" (NULL), "radio"... */
+    const char *progress_name;         /* named game progress counter, or NULL */
+    unsigned progress_from, progress_to;
 } PePhoneCall;
 /* What a call is for (call files v2): gameplay calls ignore Call tone and come first, story calls
  * are the day's set calls, chatter is the random pool. */

@@ -149,13 +149,13 @@ int pe_phone_kept_log_list(const PePhoneKept *kept, uint32_t *keys, int cap);   
 enum {
     PE_SET_CALLER, PE_SET_TONE, PE_SET_DAY, PE_SET_STORY, PE_SET_WEIGHT, PE_SET_ONCE, PE_SET_PRIORITY,
     PE_SET_AFTER, PE_SET_UNTIL, PE_SET_NEEDS, PE_SET_ROOMS, PE_SET_PHONES, PE_SET_AREAS, PE_SET_POOL,
-    PE_SET_KIND, PE_SET_MEDIUM, PE_SET_GAME, PE_SET_COUNT
+    PE_SET_KIND, PE_SET_MEDIUM, PE_SET_GAME, PE_SET_PROGRESS, PE_SET_COUNT
 };
 #define PE_SET_BIT(id) (1u << (id))
 /* Settings a pool applies to its calls as a gate (both must fit); the rest are its calls' defaults. */
 #define PE_SET_SCOPE (PE_SET_BIT(PE_SET_TONE) | PE_SET_BIT(PE_SET_DAY) | PE_SET_BIT(PE_SET_STORY) | \
                       PE_SET_BIT(PE_SET_NEEDS) | PE_SET_BIT(PE_SET_ROOMS) | PE_SET_BIT(PE_SET_PHONES) | \
-                      PE_SET_BIT(PE_SET_AREAS) | PE_SET_BIT(PE_SET_GAME))
+                      PE_SET_BIT(PE_SET_AREAS) | PE_SET_BIT(PE_SET_GAME) | PE_SET_BIT(PE_SET_PROGRESS))
 
 typedef struct PePhoneSettings {
     uint32_t set;                      /* PE_SET_BIT(id): given here; the rest come from defaults */
@@ -167,6 +167,8 @@ typedef struct PePhoneSettings {
     /* lists as written, space-separated: */
     const char *after, *until, *needs, *rooms, *phones, *areas;
     const char *pool, *medium, *game;
+    const char *progress_name;         /* named game progress counter, or NULL */
+    unsigned progress_from, progress_to;
 } PePhoneSettings;
 
 /* A call as read: the v1 view the rest of the mod uses (first, so a PePhoneMsg* is a PePhoneCall*),
@@ -464,6 +466,9 @@ typedef struct PePhonePoolCount {
 void pe_phone_kept_pool_save(PePhoneKept *kept, uint32_t key, const PePhonePoolCount *count);
 int pe_phone_kept_pool_load(const PePhoneKept *kept, uint32_t key, PePhonePoolCount *count);   /* 0: none kept */
 
+/* Reads a named game progress counter (1 known and written to *value, 0 unknown). */
+typedef int (*PePhoneProgress)(const char *name, unsigned *value);
+
 typedef struct PePhonePickSetup {
     const PePhonePickPool *pools;
     int pool_count;
@@ -474,6 +479,8 @@ typedef struct PePhonePickSetup {
     int boost[PE_LEVEL_COUNT];
     const char *game;                  /* the game being played (NULL: "pe1"); calls of other games don't fit */
     const PePhoneKept *kept;           /* finished gameplay calls count as heard; NULL: none */
+    const char *accepts;               /* space-separated mediums this point accepts in order (NULL: "call") */
+    PePhoneProgress progress;          /* named game progress counter reader (NULL: pe1.story / pe1.day only) */
 } PePhonePickSetup;
 
 /* A call's level from its rooms and days, for calls that didn't come from a file. */
