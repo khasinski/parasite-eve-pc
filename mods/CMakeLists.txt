@@ -174,7 +174,7 @@ if("pe_phone" IN_LIST PE_MOD_LIST)
         math(EXPR pe_calls_count "${pe_calls_count} + 1")
     endforeach()
     file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c CONTENT
-        "/* Generated from mods/pe_phone/calls/pe1/: edit those files, not this one. */\n#include \"pe_phone_core.h\"\n\n@pe_calls_arrays@\nconst PePhoneText g_pe_calls_pe1[] = {\n@pe_calls_entries@};\nconst int g_pe_calls_pe1_count = @pe_calls_count@;\n"
+        "/* Generated from mods/pe_phone/calls/pe1/: edit those files, not this one. */\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/pe_phone/pe_phone_core.h\"\n\n@pe_calls_arrays@\nconst PePhoneText g_pe_calls_pe1[] = {\n@pe_calls_entries@};\nconst int g_pe_calls_pe1_count = @pe_calls_count@;\n"
         @ONLY)
     list(APPEND pe_mod_sources ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c)
     set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c PROPERTIES
