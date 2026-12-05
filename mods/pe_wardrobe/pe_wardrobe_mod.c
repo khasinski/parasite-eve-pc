@@ -14,7 +14,6 @@
 #include "pe_model.h"
 #include "pe_pages.h"
 #include "pe_wardrobe.h"
-#include "pe_skin_build.h"
 
 #define MOD_ID "pe_wardrobe"
 

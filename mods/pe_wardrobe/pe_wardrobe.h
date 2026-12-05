@@ -63,10 +63,20 @@ typedef struct PeWardrobeBackend {
     int  (*register_builder)(const PeSkinAutoBuilder *builder);
 } PeWardrobeBackend;
 
+typedef struct PeWardrobeSkinPacker {
+    const char *target_game;
+    int target_abi;
+    int (*pack_and_write)(const void *build_ctx, const void *model, const void *rig,
+                          const char *folder, char *log, size_t logn, char *why, size_t n);
+} PeWardrobeSkinPacker;
+
 void pe_wardrobe_game_register(const PeWardrobeHost *host, const PeWardrobeBackend *backend);
 void pe_wardrobe_game_register_builtin(void);   /* provided by adapters/<PE_WARDROBE_GAME>/ */
+void pe_wardrobe_packer_register(const PeWardrobeSkinPacker *packer);
 const PeWardrobeHost *pe_wardrobe_host(void);
 const PeWardrobeBackend *pe_wardrobe_backend(void);
+const PeWardrobeSkinPacker *pe_wardrobe_packer(void);
+int  pe_skin_target_register(void);             /* F1 > Import target (pe_skin_target.c) */
 const char *pe_wardrobe_default_game(void);
 void pe_wardrobe_set_default_game(const char *id);
 

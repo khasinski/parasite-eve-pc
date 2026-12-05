@@ -67,15 +67,44 @@ static const PeWardrobeBackend k_plain_backend = {
     stub_skin_reg,
 };
 
+static int stub_pack_and_write(const void *ctx, const void *m, const void *rig,
+                               const char *folder, char *log, size_t logn, char *why, size_t n) {
+    (void)ctx; (void)m; (void)rig; (void)folder; (void)log; (void)logn;
+    if (why && n) snprintf(why, n, "no skin packer registered for this game");
+    return -1;
+}
+
+static const PeWardrobeSkinPacker k_plain_packer = {
+    "plain",
+    1,
+    stub_pack_and_write,
+};
+
 static PeWardrobeHost s_host;
 static PeWardrobeBackend s_backend;
-static int s_registered;
+static PeWardrobeSkinPacker s_packer;
+static int s_registered, s_packer_registered;
 
 static void pe_ensure_defaults(void) {
     if (s_registered) return;
     s_host = k_plain_host;
     s_backend = k_plain_backend;
     s_registered = 1;
+}
+
+void pe_wardrobe_packer_register(const PeWardrobeSkinPacker *packer) {
+    s_packer = k_plain_packer;
+    if (packer) {
+        if (packer->target_game && *packer->target_game) s_packer.target_game = packer->target_game;
+        if (packer->target_abi > 0) s_packer.target_abi = packer->target_abi;
+        if (packer->pack_and_write) s_packer.pack_and_write = packer->pack_and_write;
+    }
+    s_packer_registered = 1;
+}
+
+const PeWardrobeSkinPacker *pe_wardrobe_packer(void) {
+    if (!s_packer_registered) { s_packer = k_plain_packer; s_packer_registered = 1; }
+    return &s_packer;
 }
 
 void pe_wardrobe_game_register(const PeWardrobeHost *host, const PeWardrobeBackend *backend) {

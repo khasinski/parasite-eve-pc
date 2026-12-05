@@ -12,7 +12,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "pe_skin_build.h"
+#include "../../pe_skin_build.h"
+#include "../../pe_skin_quant.h"
+#include "pe1_wardrobe_adapter.h"
 
 #define AYA_ENTRY 20
 #define AYA_TEX 15
@@ -434,8 +436,7 @@ static void place_n(const Fit *fit, const Placed *pl, const int16_t *nn, double 
 }
 
 /* ---- faces: what's buried inside the body is left out ---- */
-typedef struct { const PeImpFace *f; int part, corners, page_base, dx, dy; } Face;   /* page_base: the model's first page;
-                                                                                    * dx, dy: its move in a repacked texture */
+typedef PeSkinFace Face;
 
 static int collect_faces(const PeImpModel *m, const Fit *fit, Face **out, int *count) {
     const PeImpRig *rig = fit->rig;
@@ -480,349 +481,7 @@ static int collect_faces(const PeImpModel *m, const Fit *fit, Face **out, int *c
     return 0;
 }
 
-/* ---- texture: groups of faces sharing texels, each with its own 16 colours ---- */
-/* A face's texel in the source picture: pages count from the first page the model's faces use (a
- * texture page is 128 texels wide at 8 bits), so a model on pages 1 and 2 maps as one on 0 and 1.
- * The costume's texture is 256 x 255 and keeps those positions (dx = dy = 0) when they fit, which
- * they do for a model on two pages: its output is as it always was. A model on three pages (RE2's
- * PL0A and PL0D, some of its people) is repacked: faces whose texels may touch are kept together,
- * and those pieces are shelf-packed into 256 x 255 in a fixed order, each face moved by its piece's
- * (dx, dy). Colours are always read at the source position (output minus the move). */
-static void src_xy(const Face *fc, int j, int *x, int *y) {
-    const PeImpFace *f = fc->f;
-    *x = ((f->page & 15) - fc->page_base) * 128 + f->uv[j][0];
-    *y = f->uv[j][1] < 254 ? f->uv[j][1] : 254;
-}
-
-static void atlas_xy(const Face *fc, int j, int *x, int *y) {
-    src_xy(fc, j, x, y);
-    *x += fc->dx, *y += fc->dy;
-}
-
-static int uf_find(int *par, int i);
-
-static int repack(Face *fs, int nf, char *why, size_t n) {
-    int (*box)[4] = malloc((size_t)nf * sizeof *box), *par = malloc((size_t)nf * sizeof *par), *order = malloc((size_t)nf * sizeof *order);
-    int (*piece)[4] = malloc((size_t)nf * sizeof *piece), *at = malloc((size_t)nf * 2 * sizeof *at), rc = -1;
-    if (!box || !par || !order || !piece || !at) { if (why && n) snprintf(why, n, "out of memory"); goto done; }
-    for (int i = 0; i < nf; i++) {                                     /* each face's texels, with cover_face's 1-texel pad */
-        int x, y;
-        box[i][0] = box[i][1] = 1 << 30, box[i][2] = box[i][3] = -1, par[i] = i;
-        for (int j = 0; j < fs[i].corners; j++) {
-            src_xy(&fs[i], j, &x, &y);
-            if (x - 1 < box[i][0]) box[i][0] = x - 1;
-            if (y - 1 < box[i][1]) box[i][1] = y - 1;
-            if (x + 1 > box[i][2]) box[i][2] = x + 1;
-            if (y + 1 > box[i][3]) box[i][3] = y + 1;
-        }
-        if (box[i][0] < 0) box[i][0] = 0;
-        if (box[i][1] < 0) box[i][1] = 0;
-    }
-    for (int i = 0; i < nf; i++)                                       /* faces whose boxes touch move together */
-        for (int k = i + 1; k < nf; k++)
-            if (box[i][0] <= box[k][2] && box[k][0] <= box[i][2] && box[i][1] <= box[k][3] && box[k][1] <= box[i][3])
-                par[uf_find(par, k)] = uf_find(par, i);
-    int pieces = 0;
-    for (int i = 0; i < nf; i++) {
-        int r = uf_find(par, i), p = -1;
-        for (int q = 0; q < pieces; q++) if (uf_find(par, order[q]) == r) { p = q; break; }
-        if (p < 0) p = pieces, order[pieces] = i, memcpy(piece[pieces], box[i], sizeof piece[0]), pieces++;
-        if (box[i][0] < piece[p][0]) piece[p][0] = box[i][0];
-        if (box[i][1] < piece[p][1]) piece[p][1] = box[i][1];
-        if (box[i][2] > piece[p][2]) piece[p][2] = box[i][2];
-        if (box[i][3] > piece[p][3]) piece[p][3] = box[i][3];
-    }
-    int *by_h = malloc((size_t)(pieces ? pieces : 1) * sizeof *by_h);
-    if (!by_h) { if (why && n) snprintf(why, n, "out of memory"); goto done; }
-    for (int q = 0; q < pieces; q++) by_h[q] = q;
-    for (int q = 1; q < pieces; q++)                                   /* tallest first, ties in face order */
-        for (int k = q; k > 0 && piece[by_h[k - 1]][3] - piece[by_h[k - 1]][1] < piece[by_h[k]][3] - piece[by_h[k]][1]; k--) {
-            int t = by_h[k]; by_h[k] = by_h[k - 1], by_h[k - 1] = t;
-        }
-    int cx = 0, cy = 0, shelf = 0, fit = 1;
-    for (int q = 0; q < pieces && fit; q++) {
-        int p = by_h[q], w = piece[p][2] - piece[p][0] + 1, h = piece[p][3] - piece[p][1] + 1;
-        if (cx + w > 256) cx = 0, cy += shelf, shelf = 0;
-        if (w > 256 || cy + h > 255) { fit = 0; break; }
-        at[2 * p] = cx, at[2 * p + 1] = cy;
-        cx += w;
-        if (h > shelf) shelf = h;
-    }
-    free(by_h);
-    if (!fit) {
-        if (why && n) snprintf(why, n, "the model's texture doesn't fit a costume's 256 x 255, even repacked");
-        goto done;
-    }
-    for (int i = 0; i < nf; i++) {
-        int r = uf_find(par, i), p = 0;
-        for (int q = 0; q < pieces; q++) if (uf_find(par, order[q]) == r) { p = q; break; }
-        fs[i].dx = at[2 * p] - piece[p][0], fs[i].dy = at[2 * p + 1] - piece[p][1];
-    }
-    rc = 0;
-done:
-    free(box), free(par), free(order), free(piece), free(at);
-    return rc;
-}
-
-static int texture_fits(const PeImpModel *m, Face *fs, int nf, char *why, size_t n) {
-    int lo = 15, hi = 0;
-    for (int i = 0; i < nf; i++) {
-        int pg = fs[i].f->page & 15;
-        if (pg < lo) lo = pg;
-        if (pg > hi) hi = pg;
-    }
-    int off = 0;
-    for (int i = 0; i < nf; i++) {
-        fs[i].page_base = nf ? lo : 0, fs[i].dx = fs[i].dy = 0;
-        for (int j = 0; j < fs[i].corners; j++) {
-            int x, y;
-            src_xy(&fs[i], j, &x, &y);
-            if (x < 0 || (uint32_t)x >= m->w || (uint32_t)y >= m->h) { off++; break; }
-        }
-    }
-    if (off) {
-        if (why && n) snprintf(why, n, "%d of the model's faces point outside its %ux%u texture", off, (unsigned)m->w, (unsigned)m->h);
-        return -1;
-    }
-    if (nf && hi - lo > 1) return repack(fs, nf, why, n);              /* past 256 texels: repack */
-    return 0;
-}
-
-static int in_tri(double px, double py, const int *a, const int *b, const int *c, double pad) {
-    const int *e0[3] = {a, b, c}, *e1[3] = {b, c, a};
-    double d[3];
-    for (int i = 0; i < 3; i++) {
-        double ex = e1[i][0] - e0[i][0], ey = e1[i][1] - e0[i][1], ln = sqrt(ex * ex + ey * ey);
-        if (ln == 0) ln = 1;
-        d[i] = ((px - e0[i][0]) * ey - (py - e0[i][1]) * ex) / ln;
-    }
-    return (d[0] <= pad && d[1] <= pad && d[2] <= pad) || (d[0] >= -pad && d[1] >= -pad && d[2] >= -pad);
-}
-
-typedef struct { int *px; int n; } Cover;                          /* pixel keys x * 256 + y, sorted */
-
-static int cover_face(const Face *fc, Cover *cv) {
-    int pts[4][2], n = fc->corners, mnx = 1 << 30, mxx = -1, mny = 1 << 30, mxy = -1;
-    for (int j = 0; j < n; j++) {
-        atlas_xy(fc, j, &pts[j][0], &pts[j][1]);
-        if (pts[j][0] < mnx) mnx = pts[j][0];
-        if (pts[j][0] > mxx) mxx = pts[j][0];
-        if (pts[j][1] < mny) mny = pts[j][1];
-        if (pts[j][1] > mxy) mxy = pts[j][1];
-    }
-    int x0 = mnx - 1 > 0 ? mnx - 1 : 0, x1 = mxx + 1 < 255 ? mxx + 1 : 255;
-    int y0 = mny - 1 > 0 ? mny - 1 : 0, y1 = mxy + 1 < 254 ? mxy + 1 : 254;
-    int cap = (x1 >= x0 && y1 >= y0) ? (x1 - x0 + 1) * (y1 - y0 + 1) : 0;
-    cv->px = malloc((size_t)(cap ? cap : 1) * sizeof *cv->px), cv->n = 0;
-    if (!cv->px) return -1;
-    for (int x = x0; x <= x1; x++)
-        for (int y = y0; y <= y1; y++) {
-            int hit = in_tri(x + 0.5, y + 0.5, pts[0], pts[1], pts[2], 1.0) ||
-                      (n == 4 && in_tri(x + 0.5, y + 0.5, pts[1], pts[3], pts[2], 1.0));
-            if (hit) cv->px[cv->n++] = x * 256 + y;
-        }
-    return 0;
-}
-
-static int has_px(const Cover *c, int key) {
-    int lo = 0, hi = c->n - 1;
-    while (lo <= hi) { int mid = (lo + hi) / 2; if (c->px[mid] == key) return 1; if (c->px[mid] < key) lo = mid + 1; else hi = mid - 1; }
-    return 0;
-}
-
-static int uf_find(int *par, int i) { while (par[i] != i) par[i] = par[par[i]], i = par[i]; return i; }
-
-typedef struct { int r, g, b; } Rgb;
-static Rgb colour(const PeImpModel *m, int x, int y, int row) {
-    unsigned c = m->pal[row][m->image[(size_t)y * m->w + (size_t)x]];
-    Rgb o = {0, 0, 0};
-    if (c) o.r = (int)((c & 31) << 3), o.g = (int)(((c >> 5) & 31) << 3), o.b = (int)(((c >> 10) & 31) << 3);
-    return o;
-}
-
-/* Median cut to at most 16 colours: deterministic, our own (the Python used Pillow's). */
-typedef struct { int lo, hi; } Box;
-static int ch_of(const Rgb *c, int ch) { return ch == 0 ? c->r : ch == 1 ? c->g : c->b; }
-static int s_sort_ch;
-static int rgb_cmp(const void *a, const void *b) {
-    const Rgb *x = a, *y = b;
-    int d = ch_of(x, s_sort_ch) - ch_of(y, s_sort_ch);
-    if (d) return d;
-    return (x->r - y->r) ? x->r - y->r : (x->g - y->g) ? x->g - y->g : x->b - y->b;
-}
-
-static void quantize16(const Rgb *cols, int n, Rgb pal[16], int *npal, uint8_t *idx) {
-    Rgb *c = malloc((size_t)(n ? n : 1) * sizeof *c);
-    Box box[16];
-    int nb = 1;
-    memcpy(c, cols, (size_t)n * sizeof *c);
-    box[0].lo = 0, box[0].hi = n;
-    while (nb < 16) {
-        int best = -1, bch = 0, brange = 0;
-        for (int i = 0; i < nb; i++) {
-            if (box[i].hi - box[i].lo < 2) continue;
-            for (int ch = 0; ch < 3; ch++) {
-                int mn = 255, mx = 0;
-                for (int k = box[i].lo; k < box[i].hi; k++) { int v = ch_of(&c[k], ch); mn = v < mn ? v : mn; mx = v > mx ? v : mx; }
-                if (mx - mn > brange) brange = mx - mn, best = i, bch = ch;
-            }
-        }
-        if (best < 0) break;
-        s_sort_ch = bch;
-        qsort(c + box[best].lo, (size_t)(box[best].hi - box[best].lo), sizeof *c, rgb_cmp);
-        int mid = (box[best].lo + box[best].hi) / 2;
-        int v = ch_of(&c[mid], bch);                                   /* split where the value changes */
-        while (mid > box[best].lo && ch_of(&c[mid - 1], bch) == v) mid--;
-        if (mid == box[best].lo) { mid = (box[best].lo + box[best].hi) / 2; while (mid < box[best].hi && ch_of(&c[mid], bch) == v) mid++; }
-        if (mid == box[best].hi) break;
-        box[nb].lo = mid, box[nb].hi = box[best].hi, box[best].hi = mid, nb++;
-    }
-    for (int i = 0; i < nb; i++) {
-        long long s[3] = {0, 0, 0}, k = box[i].hi - box[i].lo;
-        for (int j = box[i].lo; j < box[i].hi; j++) s[0] += c[j].r, s[1] += c[j].g, s[2] += c[j].b;
-        pal[i].r = k ? (int)((s[0] + k / 2) / k) : 0, pal[i].g = k ? (int)((s[1] + k / 2) / k) : 0, pal[i].b = k ? (int)((s[2] + k / 2) / k) : 0;
-    }
-    *npal = nb;
-    for (int j = 0; j < n; j++) {                                      /* nearest palette colour */
-        int best = 0;
-        long long bd = -1;
-        for (int i = 0; i < nb; i++) {
-            long long dr = cols[j].r - pal[i].r, dg = cols[j].g - pal[i].g, db = cols[j].b - pal[i].b, d = dr * dr + dg * dg + db * db;
-            if (bd < 0 || d < bd) bd = d, best = i;
-        }
-        idx[j] = (uint8_t)best;
-    }
-    free(c);
-}
-
-static int clut_index(const int *rows, int nrows, int r);
-
-static int build_texture(const PeImpModel *m, const Face *fs, int nf, uint16_t *words, uint16_t *pal, int *face_pal, int *ngroups) {
-    int rows[256], nrows = 0, rc = -1;
-    for (int i = 0; i < nf; i++) {
-        int r = fs[i].f->clut >> 6, dup = 0;
-        for (int k = 0; k < nrows; k++) dup |= rows[k] == r;
-        if (!dup && nrows < 256) rows[nrows++] = r;
-    }
-    for (int i = 1; i < nrows; i++) for (int j = i; j > 0 && rows[j - 1] > rows[j]; j--) { int t = rows[j]; rows[j] = rows[j - 1], rows[j - 1] = t; }
-    if (nrows > (int)m->pal_rows) return -1;
-#define CLUT_OF(fc) clut_index(rows, nrows, (fc)->clut >> 6)
-    Cover *cv = calloc((size_t)(nf ? nf : 1), sizeof *cv);
-    int *par = malloc((size_t)(nf ? nf : 1) * sizeof *par), *owner = malloc(256 * 256 * sizeof *owner);
-    int *gid = malloc((size_t)(nf ? nf : 1) * sizeof *gid), *gorder = malloc((size_t)(nf ? nf : 1) * sizeof *gorder);
-    uint8_t *img = calloc(256 * 255, 1);
-    if (!cv || !par || !owner || !gid || !gorder || !img) goto out;
-    for (int i = 0; i < 256 * 256; i++) owner[i] = -1;
-    for (int i = 0; i < nf; i++) { par[i] = i; if (cover_face(&fs[i], &cv[i])) goto out; }
-    for (int i = 0; i < nf; i++)
-        for (int k = 0; k < cv[i].n; k++) {
-            int p = cv[i].px[k];
-            if (owner[p] >= 0) par[uf_find(par, i)] = uf_find(par, owner[p]);
-            else owner[p] = i;
-        }
-    /* groups in order of their first face; members ascending */
-    int ng = 0;
-    for (int i = 0; i < nf; i++) {
-        int r = uf_find(par, i), g = -1;
-        for (int k = 0; k < ng; k++) if (uf_find(par, gorder[k]) == r) { g = k; break; }
-        if (g < 0) g = ng, gorder[ng++] = i;
-        gid[i] = g;
-    }
-    /* more than 32: merge the smallest into the closest in colour (stable order by pixel count) */
-    int *gpix = calloc((size_t)(ng ? ng : 1), sizeof *gpix), *slot = malloc((size_t)(ng ? ng : 1) * sizeof *slot);
-    int *cnt = malloc((size_t)(ng ? ng : 1) * sizeof *cnt);
-    double (*mean)[3] = malloc((size_t)(ng ? ng : 1) * sizeof *mean);
-    uint8_t *mark = calloc(256 * 256, 1);
-    if (!gpix || !slot || !mark || !cnt || !mean) { free(gpix), free(slot), free(mark), free(cnt), free(mean); goto out; }
-    for (int g = 0; g < ng; g++) slot[g] = g;
-    int live = ng;
-#define PIXELS_OF(G, ...)                                                                      \
-    do {                                                                                       \
-        memset(mark, 0, 256 * 256);                                                            \
-        for (int i_ = 0; i_ < nf; i_++) if (gid[i_] == (G)) for (int k_ = 0; k_ < cv[i_].n; k_++) mark[cv[i_].px[k_]] = 1; \
-        for (int key = 0; key < 256 * 256; key++) if (mark[key]) __VA_ARGS__                    \
-    } while (0)
-    while (live > 32) {
-        for (int s = 0; s < live; s++) { int c = 0; PIXELS_OF(slot[s], { (void)key; c++; }); cnt[s] = c; }
-        for (int i = 1; i < live; i++)                                 /* stable insertion sort */
-            for (int j = i; j > 0 && cnt[j - 1] > cnt[j]; j--) {
-                int t = cnt[j]; cnt[j] = cnt[j - 1], cnt[j - 1] = t;
-                t = slot[j]; slot[j] = slot[j - 1], slot[j - 1] = t;
-            }
-        int small = slot[0];
-        for (int s = 0; s < live; s++) {
-            double sum[3] = {0, 0, 0};
-            int c = 0;
-            int gg = slot[s];
-            PIXELS_OF(gg, {
-                int x = key / 256, y = key % 256, fi = -1;
-                for (int i = 0; i < nf && fi < 0; i++) if (gid[i] == gg && has_px(&cv[i], key)) fi = i;   /* the face here */
-                for (int i = 0; i < nf && fi < 0; i++) if (gid[i] == gg) fi = i;
-                Rgb col = colour(m, x - fs[fi].dx, y - fs[fi].dy, CLUT_OF(fs[fi].f));   /* read at the source */
-                sum[0] += col.r, sum[1] += col.g, sum[2] += col.b, c++;
-            });
-            for (int k = 0; k < 3; k++) mean[s][k] = c ? sum[k] / c : 0;
-        }
-        int best = 1;
-        double bd = -1;
-        for (int s = 1; s < live; s++) {
-            double d = 0;
-            for (int k = 0; k < 3; k++) d += (mean[0][k] - mean[s][k]) * (mean[0][k] - mean[s][k]);
-            if (bd < 0 || d < bd) bd = d, best = s;
-        }
-        for (int i = 0; i < nf; i++) if (gid[i] == small) gid[i] = slot[best];
-        for (int s = 0; s + 1 < live; s++) slot[s] = slot[s + 1];
-        live--;
-    }
-    /* final order: slot order; each face's palette is its group's position */
-    memset(pal, 0, 512 * sizeof *pal);
-    for (int s = 0; s < live; s++) {
-        int g = slot[s], n = 0;
-        PIXELS_OF(g, { (void)key; n++; });
-        int *keys = malloc((size_t)(n ? n : 1) * sizeof *keys);
-        Rgb *cols = malloc((size_t)(n ? n : 1) * sizeof *cols);
-        uint8_t *idx = malloc((size_t)(n ? n : 1));
-        if (!keys || !cols || !idx) { free(keys), free(cols), free(idx); free(gpix), free(slot), free(mark), free(cnt), free(mean); goto out; }
-        int k2 = 0, firstf = -1;
-        for (int i = 0; i < nf && firstf < 0; i++) if (gid[i] == g) firstf = i;
-        PIXELS_OF(g, { keys[k2++] = key; });                           /* sorted (x, y) */
-        for (int j = 0; j < n; j++) {
-            int x = keys[j] / 256, y = keys[j] % 256, row = CLUT_OF(fs[firstf].f), here = firstf;
-            for (int i = 0; i < nf; i++) if (gid[i] == g && has_px(&cv[i], keys[j])) { row = CLUT_OF(fs[i].f); here = i; break; }
-            cols[j] = colour(m, x - fs[here].dx, y - fs[here].dy, row);  /* read at the source */
-        }
-        Rgb qp[16];
-        int np;
-        quantize16(cols, n, qp, &np, idx);
-        for (int k = 0; k < 16; k++) {
-            unsigned c = k < np ? (unsigned)((qp[k].r >> 3) | ((qp[k].g >> 3) << 5) | ((qp[k].b >> 3) << 10)) : 0;
-            pal[(s / 16) * 256 + (s % 16) * 16 + k] = (uint16_t)(c ? c : 0x0421);
-        }
-        for (int j = 0; j < n; j++) img[(keys[j] % 256) * 256 + keys[j] / 256] = idx[j];
-        for (int i = 0; i < nf; i++) if (gid[i] == g) face_pal[i] = s;
-        free(keys), free(cols), free(idx);
-    }
-    for (int y = 0; y < 255; y++)
-        for (int hx = 0; hx < 64; hx++) {
-            unsigned v = 0;
-            for (int q = 0; q < 4; q++) v |= (unsigned)(img[y * 256 + hx * 4 + q] & 15) << (4 * q);
-            words[y * 64 + hx] = (uint16_t)v;
-        }
-    *ngroups = live;
-    free(gpix), free(slot), free(mark), free(cnt), free(mean);
-    rc = 0;
-out:
-    if (cv) for (int i = 0; i < nf; i++) free(cv[i].px);
-    free(cv), free(par), free(owner), free(gid), free(gorder), free(img);
-    return rc;
-#undef PIXELS_OF
-#undef CLUT_OF
-}
-
-static int clut_index(const int *rows, int nrows, int r) {
-    for (int i = 0; i < nrows; i++) if (rows[i] == r) return i;
-    return 0;
-}
+/* Portable 4bpp texture atlas repacker & 16-color CLUT quantizer live in pe_skin_quant.c. */
 
 static int write_texture(PeImpPe *pe, const uint16_t *image, const uint16_t *pal, PeImpBuf *out) {
     if (pe_imp_pe_image(pe, AYA_TEX, out)) return -1;
@@ -999,7 +658,7 @@ static int build_model(const Aya *a, const Fit *fit, const Face *fs, int nf, con
             unsigned clut = (unsigned)(((448 + gi / 16) << 6) | (gi % 16));
             int uv[4][2];
             for (int j = 0; j < n; j++) {
-                atlas_xy(&fs[i], order[j], &uv[j][0], &uv[j][1]);
+                pe_skin_face_atlas_xy(&fs[i], order[j], &uv[j][0], &uv[j][1]);
                 if (uv[j][0] > 255) bad = 1;                              /* struct 'B' would refuse it */
             }
             unsigned rec[12] = {(unsigned)uv[0][0], (unsigned)uv[0][1], clut, (unsigned)uv[1][0], (unsigned)uv[1][1], 31,
@@ -1346,9 +1005,9 @@ int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *rig, const
     if (place(src, &a, rig, &fit, out->log, sizeof out->log)) FAIL("fitting failed");
     PE_IMP_PROGRESS(prog, "packing the texture", 2, 4);
     if (collect_faces(src, &fit, &fs, &nf)) FAIL("out of memory");
-    if (texture_fits(src, fs, nf, why, n)) goto out;                  /* its reason is in `why` */
+    if (pe_skin_atlas_fit(src, fs, nf, why, n)) goto out;             /* its reason is in `why` */
     face_pal = malloc((size_t)(nf ? nf : 1) * sizeof *face_pal);
-    if (!face_pal || build_texture(src, fs, nf, words, pal, face_pal, &out->groups)) FAIL("the texture could not be packed");
+    if (!face_pal || pe_skin_build_atlas_4bpp(src, fs, nf, words, pal, face_pal, &out->groups)) FAIL("the texture could not be packed");
     PE_IMP_PROGRESS(prog, "writing the model", 3, 4);
     if (build_model(&a, &fit, fs, nf, face_pal, (const double (*)[3])tab, &raw, out)) FAIL("the model could not be written");
     if (aya_rows(&a.blob, &rows)) FAIL("Aya's rows could not be read");
@@ -1401,4 +1060,23 @@ int pe_skin_write(const PeSkinOut *f, const char *folder, char *why, size_t n) {
         }
     }
     return 0;
+}
+
+static int pe1_pack_and_write(const void *build_ctx, const void *model, const void *rig,
+                              const char *folder, char *log, size_t logn, char *why, size_t n) {
+    const PeImpBuild *ctx = (const PeImpBuild *)build_ctx;
+    PeSkinOut f;
+    int rc = pe_skin_build(ctx->pe, (const PeImpModel *)model, (const PeImpRig *)rig,
+                           ctx->normals, ctx->progress, &f, why, n);
+    if (rc) return -1;
+    if (log && logn)
+        snprintf(log, logn, "%d vertices, %d texture groups, %d room animations", f.vertices, f.groups, f.room_rows);
+    rc = pe_skin_write(&f, folder, why, n);
+    pe_skin_files_free(&f);
+    return rc;
+}
+
+void pe1_skin_packer_register(void) {
+    static const PeWardrobeSkinPacker k_pe1_packer = { "pe1", 1, pe1_pack_and_write };
+    pe_wardrobe_packer_register(&k_pe1_packer);
 }

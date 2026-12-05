@@ -117,6 +117,7 @@ static const PeWardrobeBackend k_pe1_backend = {
 
 void pe_wardrobe_game_register_builtin(void) {
     pe_wardrobe_game_register(&k_pe1_host, &k_pe1_backend);
+    pe1_skin_packer_register();
 }
 
 #if PE_NATIVE_STATE_CPU_COMPONENTS

@@ -13,6 +13,7 @@
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_model.h"
+#include "pe_skin_quant.h"
 #include "pe_wardrobe.h"
 
 static char s_dir[1024];
@@ -139,12 +140,82 @@ static void test_pack_target_game_filtering(void) {
     assert(s_registered_costumes == 2);
 }
 
+static int s_mock_packer_called;
+static int mock_pe2_pack(const void *ctx, const void *m, const void *rig,
+                         const char *folder, char *log, size_t logn, char *why, size_t n) {
+    (void)ctx; (void)m; (void)rig; (void)folder; (void)why; (void)n;
+    ++s_mock_packer_called;
+    if (log && logn) snprintf(log, logn, "pe2 packed ok");
+    return 0;
+}
+
+static void test_portable_quantizer_and_packer(void) {
+    /* 1. Deterministic 16-color median-cut quantizer */
+    PeSkinRgb cols[32], qpal[16];
+    uint8_t idx[32];
+    int npal = 0, i;
+    for (i = 0; i < 32; ++i) {
+        cols[i].r = (i * 8) & 248;
+        cols[i].g = ((31 - i) * 8) & 248;
+        cols[i].b = ((i * 16) & 248);
+    }
+    pe_skin_quantize16(cols, 32, qpal, &npal, idx);
+    assert(npal >= 2 && npal <= 16);
+    for (i = 0; i < 32; ++i) assert(idx[i] < (uint8_t)npal);
+
+    /* 2. Portable 4bpp atlas repacking (>2 pages -> 256x255) & CLUT baking */
+    {
+        static uint8_t img[384 * 256];
+        static uint16_t pal_rows[1][256];
+        static uint16_t words[255 * 64], pal[512];
+        PeImpModel m;
+        PeImpFace f[2];
+        PeSkinFace fs[2];
+        int face_pal[2] = {-1, -1}, ngroups = 0;
+        char why[128] = "";
+        memset(&m, 0, sizeof m);
+        memset(img, 1, sizeof img);
+        memset(pal_rows, 0, sizeof pal_rows);
+        pal_rows[0][1] = 0x7C1Fu; /* bright magenta RGB555 */
+        m.w = 384; m.h = 256; m.image = img; m.pal_rows = 1; m.pal = pal_rows;
+        memset(f, 0, sizeof f);
+        f[0].page = 0; f[0].clut = 0;
+        f[0].uv[0][0] = 4;  f[0].uv[0][1] = 4;
+        f[0].uv[1][0] = 20; f[0].uv[1][1] = 4;
+        f[0].uv[2][0] = 4;  f[0].uv[2][1] = 20;
+        f[1].page = 2; f[1].clut = 0; /* page 2 forces shelf-repack into 256x255 */
+        f[1].uv[0][0] = 4;  f[1].uv[0][1] = 4;
+        f[1].uv[1][0] = 20; f[1].uv[1][1] = 4;
+        f[1].uv[2][0] = 4;  f[1].uv[2][1] = 20;
+        memset(fs, 0, sizeof fs);
+        fs[0].f = &f[0]; fs[0].corners = 3;
+        fs[1].f = &f[1]; fs[1].corners = 3;
+        assert(pe_skin_atlas_fit(&m, fs, 2, why, sizeof why) == 0);
+        assert(pe_skin_build_atlas_4bpp(&m, fs, 2, words, pal, face_pal, &ngroups) == 0);
+        assert(ngroups >= 1 && ngroups <= 2);
+        assert(face_pal[0] >= 0 && face_pal[1] >= 0);
+    }
+
+    /* 3. Pluggable PeWardrobeSkinPacker registration */
+    {
+        static const PeWardrobeSkinPacker k_pe2_packer = {"pe2", 1, mock_pe2_pack};
+        char log[64] = "", why[64] = "";
+        pe_wardrobe_packer_register(&k_pe2_packer);
+        assert(strcmp(pe_wardrobe_packer()->target_game, "pe2") == 0);
+        assert(pe_wardrobe_packer()->target_abi == 1);
+        s_mock_packer_called = 0;
+        assert(pe_wardrobe_packer()->pack_and_write(NULL, NULL, NULL, "out", log, sizeof log, why, sizeof why) == 0);
+        assert(s_mock_packer_called == 1 && strcmp(log, "pe2 packed ok") == 0);
+    }
+}
+
 int main(void) {
     const char *base = getenv("PE_TEST_DIR");
     snprintf(s_dir, sizeof s_dir, "%s/wardrobe_port_test_tmp", base ? base : ".");
     SDL_CreateDirectory(s_dir);
     test_multi_char_and_slot_profile();
     test_pack_target_game_filtering();
+    test_portable_quantizer_and_packer();
     puts("pe_wardrobe_port: all checks passed");
     return 0;
 }

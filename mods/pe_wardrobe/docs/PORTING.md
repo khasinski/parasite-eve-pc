@@ -12,6 +12,7 @@
      - `default_character` & `active_character()` (supports multi-character games like RE2's `"leon"`, `"claire"`, `"ada"`, `"hunk"`, `"tofu"`!)
      - `game_loaded()`, `in_battle()`, `free_field()`, `request_reload()`
    - Fill in `PeWardrobeBackend` *(optional — omit on Day 1 if starting with built-in native outfits)* for runtime custom skin loading & previews.
+   - Fill in `PeWardrobeSkinPacker` *(optional — for `F1 > Import` / universal `.glb` source packs)* via `pe_wardrobe_packer_register()`. Reuse `pe_skin_quant.h` (`pe_skin_quantize16`, `pe_skin_atlas_fit`, `pe_skin_build_atlas_4bpp`) for 4bpp PS1 texture repacking & 16-color CLUT quantization!
    - Add `<game>_costumes.c` registering the game's built-in outfits.
 3. **Select your adapter in CMake:** configure with `-DPE_WARDROBE_GAME=pe2` (or `re2`, etc.).
 
