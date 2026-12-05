@@ -213,3 +213,10 @@ unsigned char pe_lang_font_metric(const PeLatinGlyph *g, const unsigned char *ba
     unsigned width = pe_lang_font_advance(g, NULL);
     return (unsigned char)((width > 15 ? 15 : width) << 4);
 }
+
+void pe_lang_font_cell_origin(unsigned cell_w, unsigned cell_h, unsigned columns, unsigned code,
+                              unsigned *out_x, unsigned *out_y) {
+    unsigned cols = columns ? columns : 1;
+    if (out_x) *out_x = (code % cols) * cell_w;
+    if (out_y) *out_y = (code / cols) * cell_h;
+}

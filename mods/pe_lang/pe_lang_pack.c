@@ -357,6 +357,12 @@ void pe_lang_pack_free(PeLangPack *pack) {
     memset(pack, 0, sizeof *pack);
 }
 
+int pe_lang_pack_matches_game(const PeLangPack *pack, const char *game_id) {
+    const char *want = game_id && *game_id ? game_id : "pe1";
+    const char *own = pack && pack->target_game[0] ? pack->target_game : "pe1";
+    return strcmp(own, "any") == 0 || strcmp(own, want) == 0;
+}
+
 const unsigned char *pe_lang_pack_find(const PeLangPack *pack, const char *key) {
     if (!pack || !pack->data || !key) return NULL;
     uint32_t want = pe_lang_hash(key), lo = 0, hi = pack->count;
@@ -371,12 +377,16 @@ const unsigned char *pe_lang_pack_find(const PeLangPack *pack, const char *key) 
     return NULL;
 }
 
-const unsigned char *pe_lang_pack_table(const PeLangPack *pack, unsigned table, unsigned index) {
+const unsigned char *pe_lang_pack_table_with(const PeLangPack *pack, const char *prefix, unsigned index) {
     char key[32];
-    const char *prefix = table == 4 ? "sys" : table == 8 ? "item" : table == 12 ? "desc" : table == 16 ? "misc" : table == 20 ? "battle" : NULL;
-    if (!prefix || index > 999) return NULL;
+    if (!prefix || !*prefix || index > 999) return NULL;
     snprintf(key, sizeof key, "%s/%03u", prefix, index);
     return pe_lang_pack_find(pack, key);
+}
+
+const unsigned char *pe_lang_pack_table(const PeLangPack *pack, unsigned table, unsigned index) {
+    const char *prefix = table == 4 ? "sys" : table == 8 ? "item" : table == 12 ? "desc" : table == 16 ? "misc" : table == 20 ? "battle" : NULL;
+    return pe_lang_pack_table_with(pack, prefix, index);
 }
 
 size_t pe_lang_bank_size(const unsigned char *bank, size_t max) {
