@@ -15,7 +15,7 @@
 
 static int pe_name_char(char ch) {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-           ch == '.' || ch == '_' || ch == '-';
+           ch == '.' || ch == '_' || ch == '-' || ch == '/';
 }
 
 int pe_phone_condition_name_ok(const char *name) {

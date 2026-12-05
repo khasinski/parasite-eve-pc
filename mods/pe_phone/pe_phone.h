@@ -46,6 +46,7 @@ int pe_phone_calls_count(void);
 const PePhoneCall *pe_phone_call_at(int index);
 int pe_phone_condition_holds(const char *name);   /* a condition another mod offered holds now */
 int pe_phone_condition_known(const char *name);   /* some mod offered it */
+int pe_phone_builtin_condition(const char *name, int *holds, int *known);   /* pe_phone_cond.c */
 /* A call ended: into this save's records. Chatter and story calls count either way (as v1);
  * a gameplay call only when finished (heard to its last box), so a cut-short one comes back. */
 void pe_phone_calls_ended(const PePhoneCall *call, int finished);

@@ -152,7 +152,7 @@ static void test_needs(void) {
     memset(&r, 0, sizeof r);
     assert(pe_phone_condition_name_ok("warner.supplies") && pe_phone_condition_name_ok("a_b-1"));
     assert(!pe_phone_condition_name_ok("") && !pe_phone_condition_name_ok("two words") && !pe_phone_condition_name_ok("x;y"));
-    assert(!pe_phone_condition_name_ok("abcdefghijklmnopqrstuvwxyz0123456"));   /* 33: too long */
+    assert(!pe_phone_condition_name_ok("abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz01"));   /* 64: too long */
     assert(pe_phone_needs_hold(NULL, NULL) && pe_phone_needs_hold("", NULL) && pe_phone_needs_hold("  ", pe_holds));
     s_warner_on = 0;
     needy.needs = "warner.supplies";
@@ -1289,6 +1289,15 @@ static void test_v2_actions_group_ask(void) {
     assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/grp_a"));
     assert(pe_phone_kept_put(&k, PE_KEPT_GROUP, pe_phone_key_hash32("park_intro"), 0, 0) >= 0);
     assert(pick_key(&s, n, &x, &r, 1) == NULL);
+
+    /* Phase 2 built-in condition names (including heard.<pack/name> with slash) parse cleanly */
+    assert(pe_phone_condition_name_ok("heard.pe1/park_wayne"));
+    assert(pe_phone_condition_name_ok("aya.hp.low"));
+    assert(pe_phone_condition_name_ok("aya.ammo.low"));
+    assert(pe_phone_condition_name_ok("aya.has.medicine_1"));
+    assert(pe_phone_condition_name_ok("bp.over.500"));
+    assert(pe_phone_condition_name_ok("playthrough.first"));
+    assert(pe_phone_condition_name_ok("playthrough.ex"));
 }
 
 int main(void) {

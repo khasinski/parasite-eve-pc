@@ -426,8 +426,8 @@ char *pe_phone_block_alone(const char *text, unsigned size, const char *pack, co
 /* Whether a named condition holds (the service asks the mod that offered it). */
 typedef int (*PePhoneHolds)(const char *name);
 
-/* A condition's name: letters, digits, . _ -, 1 to PE_PHONE_CONDITION_NAME - 1 characters. */
-#define PE_PHONE_CONDITION_NAME 32
+/* A condition's name: letters, digits, . _ - /, 1 to PE_PHONE_CONDITION_NAME - 1 characters. */
+#define PE_PHONE_CONDITION_NAME 64
 int pe_phone_condition_name_ok(const char *name);
 /* Every space-separated name in `needs` holds. Empty or NULL needs: 1; NULL holds: 0 unless empty. */
 int pe_phone_needs_hold(const char *needs, PePhoneHolds holds);

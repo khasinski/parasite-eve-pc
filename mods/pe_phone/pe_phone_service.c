@@ -243,16 +243,18 @@ static int pe_mod_condition(const char *name, int *holds, int *known) {
 }
 
 int pe_phone_condition_holds(const char *name) {
-    int holds = 0, known;
+    int holds = 0, known = 0;
     const int i = pe_condition_at(name);
     if (pe_pool_condition(name, &holds)) return holds;
+    if (i < 0 && pe_phone_builtin_condition(name, &holds, &known)) return holds;
     if (i < 0 && pe_mod_condition(name, &holds, &known)) return holds;
     return i >= 0 && s_cond[i].holds() != 0;
 }
 
 int pe_phone_condition_known(const char *name) {
-    int holds, known = 0;
+    int holds = 0, known = 0;
     if (pe_condition_at(name) >= 0 || pe_pool_condition(name, &holds)) return 1;
+    if (pe_phone_builtin_condition(name, &holds, &known)) return known;
     return pe_mod_condition(name, &holds, &known) && known;
 }
 
