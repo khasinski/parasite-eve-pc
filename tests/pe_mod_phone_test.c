@@ -1063,6 +1063,17 @@ static void test_v2_kept(void) {
     pe_phone_kept_drop_type(&k, PE_KEPT_FINISHED);
     assert(k.count == 0);
 
+    /* Reward/action tombstones must survive every later call, even at capacity. */
+    pe_phone_kept_clear(&k);
+    for (i = 0; i < PE_KEPT_ENTRIES; ++i)
+        assert(pe_phone_kept_put(&k, PE_KEPT_ACTIONS, (uint32_t)(1000 + i), 0, 0) >= 0);
+    assert(pe_phone_kept_put(&k, PE_KEPT_FINISHED, 9999, 0, 0) < 0);
+    assert(pe_phone_kept_put(&k, PE_KEPT_ACTIONS, 9999, 0, 0) < 0);
+    pe_phone_kept_log(&k, 9999);
+    for (i = 0; i < PE_KEPT_ENTRIES; ++i)
+        assert(pe_phone_kept_find(&k, PE_KEPT_ACTIONS, (uint32_t)(1000 + i)) >= 0);
+    pe_phone_kept_clear(&k);
+
     /* pool counters: day, day count, since and total, capped */
     memset(&c, 0, sizeof c);
     c.day = 3; c.day_count = 2; c.since = 5; c.total = 70; c.ever = 1; c.visit_count = 4; c.room = 75;

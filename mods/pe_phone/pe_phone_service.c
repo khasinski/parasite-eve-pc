@@ -7,7 +7,8 @@
  * The companion section is only switched on when a save first has something only it can keep (a
  * gameplay call finished, a pool with a limit or cooldown played), so a player who never meets one
  * gets no extra file; the call log rides along once it is on. If the store refuses it (it is shared
- * and can be full), calls still play: those things are then only remembered until the game closes. */
+ * and can be full), ordinary calls still play: those things are then only remembered until the game closes.
+ * Calls with reward actions require persistent marker capacity before they can be offered. */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -107,18 +108,18 @@ void pe_phone_calls_ended(const PePhoneCall *call, int finished) {
     if (at >= 0) pe_phone_pools_played(&s_setup, s_pool_of[at], &s_where);
     for (i = 0; i < s_setup.pool_count; ++i) if (pe_pool_kept(i) && s_counts[i].ever) keep = 1;
     if ((gameplay || keep || call->group || run_does) && !pe_kept_ready()) {
-        if (run_does) {
-            (void)pe_phone_kept_put(&s_kept, PE_KEPT_ACTIONS, kh, 0, 0);
-            pe_phone_actions_run(call->does);
-        }
+        /* Reward actions require a persistent once-per-playthrough marker. */
+        if (run_does) pe_mod_log(PE_PHONE_MOD_ID, "Call actions refused: companion record unavailable");
         return;
     }
     if (!s_kept_on) return;
     if (gameplay) (void)pe_phone_kept_put(&s_kept, PE_KEPT_FINISHED, kh, 0, 0);
     if (call->group) (void)pe_phone_kept_put(&s_kept, PE_KEPT_GROUP, pe_phone_key_hash32(call->group), 0, 0);
     if (run_does) {
-        (void)pe_phone_kept_put(&s_kept, PE_KEPT_ACTIONS, kh, 0, 0);
-        pe_phone_actions_run(call->does);
+        if (pe_phone_kept_put(&s_kept, PE_KEPT_ACTIONS, kh, 0, 0) >= 0)
+            pe_phone_actions_run(call->does);
+        else
+            pe_mod_log(PE_PHONE_MOD_ID, "Call actions refused: reward history is full");
     }
     for (i = 0; i < s_setup.pool_count; ++i)
         if (pe_pool_kept(i) && s_pool_name[i])
@@ -319,6 +320,16 @@ const PePhoneCall *pe_phone_calls_pick_in(const PePhoneContext *x, const char *g
     s_setup.game = NULL;
     s_setup.accepts = NULL;
     s_setup.action_known = NULL;
+    if (at >= 0 && s_calls[at]->does &&
+        pe_phone_kept_find(&s_kept, PE_KEPT_ACTIONS, pe_phone_key_hash32(s_calls[at]->key)) < 0) {
+        PePhoneKept trial;
+        if (!pe_kept_ready()) return NULL;
+        trial = s_kept;
+        if (pe_phone_kept_put(&trial, PE_KEPT_ACTIONS, pe_phone_key_hash32(s_calls[at]->key), 0, 0) < 0) {
+            pe_mod_log(PE_PHONE_MOD_ID, "Reward call unavailable: reward history is full");
+            return NULL;
+        }
+    }
     return at >= 0 ? s_calls[at] : NULL;
 }
 

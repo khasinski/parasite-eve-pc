@@ -56,6 +56,7 @@ static int pe_victim(const PePhoneKept *k) {
     int i, best = -1;
     for (i = 0; i < k->count; ++i) {
         const PePhoneKeptEntry *e = &k->entry[i];
+        if (e->type == PE_KEPT_ACTIONS) continue; /* never replay a granted reward */
         if (best < 0 || pe_rank(e->type) < pe_rank(k->entry[best].type)) best = i;
         else if (e->type == PE_KEPT_LOG_ENTRY && k->entry[best].type == PE_KEPT_LOG_ENTRY &&
                  (uint16_t)(e->b - k->entry[best].b) > 0x8000u) best = i;          /* older, across wraps */
