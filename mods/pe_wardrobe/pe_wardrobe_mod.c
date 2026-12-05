@@ -9,13 +9,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_model.h"
 #include "pe_pages.h"
 #include "pe_wardrobe.h"
-#include "pe_pe1_skin_builder.h"
 #include "pe_skin_build.h"
 
 #define MOD_ID "pe_wardrobe"
@@ -27,11 +25,11 @@ static const PeJunkApi *pe_junk(void) { return (const PeJunkApi *)pe_service_get
 
 int pe_ward_junk_ready(char *why, unsigned size) {
     const PeJunkApi *j = pe_junk();
-    if (!pe_game_loaded()) { snprintf(why, size, "Load a game first (Junk comes from it)"); return 0; }
+    if (!pe_wardrobe_host()->game_loaded()) { snprintf(why, size, "Load a game first (Junk comes from it)"); return 0; }
     if (!j || !j->enabled()) { snprintf(why, size, "Turn on Junk economy to buy"); return 0; }
     return 1;
 }
-unsigned pe_ward_junk(void) { const PeJunkApi *j = pe_junk(); return j && pe_game_loaded() ? (unsigned)j->junk() : 0u; }
+unsigned pe_ward_junk(void) { const PeJunkApi *j = pe_junk(); return j && pe_wardrobe_host()->game_loaded() ? (unsigned)j->junk() : 0u; }
 int pe_ward_spend(unsigned n) { const PeJunkApi *j = pe_junk(); return j && j->enabled() && j->spend(n); }
 
 int pe_ward_refund(unsigned n) {
@@ -50,7 +48,7 @@ const char *pe_ward_last_said(void) { return s_said[0] ? s_said : "-"; }
 
 /* ---- the mod ---- */
 static void pe_reset(void) {
-    if (pe_in_battle()) { pe_ward_say("Reset wardrobe outside battle"); return; }
+    if (pe_wardrobe_host()->in_battle()) { pe_ward_say("Reset wardrobe outside battle"); return; }
     pe_ward_profile_clear();
     pe_wardrobe_reset();
     pe_ward_profile_save();
@@ -58,14 +56,12 @@ static void pe_reset(void) {
 }
 
 static int wardrobe_init(void) {
+    pe_wardrobe_game_register_builtin();
     pe_ward_profile_load();
     pe_ward_profile_transactions_init();
     pe_service_publish("costumes", 1, &g_pe_costumes_api, MOD_ID);
     pe_wardrobe_register(MOD_ID);
-    pe_wardrobe_menu_register(MOD_ID);
-    pe_skin_register(MOD_ID);
-    pe_pe1_skin_builder_register(MOD_ID);            /* first-load + on-demand PE1 NPC skins */
-    pe_pack_pe1_costumes_register();
+    pe_wardrobe_host()->init(MOD_ID);
     pe_packs_scan();
     pe_packs_register();
     pe_model_skin_set_reader(pe_pack_read);          /* menu previews of pack costumes */

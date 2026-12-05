@@ -8,12 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "pe_pe1_skin_builder.h"
+#include "pe1_disc_builder.h"
 #include "pe_imp_pe.h"
 #include "pe_mod_host.h"
-#include "pe_skin_build.h"
-#include "pe_skin_collision.h"
-#include "pe_wardrobe.h"
+#include "../../pe_skin_build.h"
+#include "../../pe_skin_collision.h"
+#include "pe1_wardrobe_adapter.h"
 #include "pe1/cdrom.h"
 #include "pe1/field_bg_load.h"
 #include "pe1/scene_room.h"

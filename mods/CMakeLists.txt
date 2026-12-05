@@ -168,6 +168,15 @@ if("pe_phone" IN_LIST PE_MOD_LIST)
     list(APPEND pe_mod_sources ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c)
 endif()
 
+# Wardrobe: portable core in mods/pe_wardrobe/*.c (zero pe1/ includes); game adapter in
+# mods/pe_wardrobe/adapters/<PE_WARDROBE_GAME>/*.c.
+if("pe_wardrobe" IN_LIST PE_MOD_LIST)
+    set(PE_WARDROBE_GAME "pe1" CACHE STRING "Game adapter for pe_wardrobe")
+    file(GLOB pe_wardrobe_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_wardrobe/adapters/${PE_WARDROBE_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_wardrobe_adapter_files})
+endif()
+
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
 target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host host/import
     "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
@@ -654,7 +663,7 @@ if(BUILD_TESTING)
     # PE_TEST_DISC / PE_TEST_RE1/2/3_DISC Aya's held gun and the RE games' weapons, listed by name and
     # drawn as the screen draws them (PE_TEST_WEAPONS_ALL: every one).
     pe_feature_test(weapon-view ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_view_test.c ${pe_import_core_sources}
-        host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/pe_wardrobe_weapons.c
+        host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/adapters/pe1/pe1_weapons.c
         pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_rbj.c
         pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_objects.c)
@@ -753,13 +762,18 @@ if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(wardrobe-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_menu_test.c)
     # Match the standalone fixture: eliminate unused native inline helpers.
     target_compile_options(test-mod-wardrobe-menu PRIVATE $<IF:$<BOOL:${MSVC}>,/O1,-O1>)
-    pe_feature_test(packs ${PROJECT_SOURCE_DIR}/tests/pe_mod_packs_test.c pe_wardrobe/pe_packs.c)
+    pe_feature_test(packs ${PROJECT_SOURCE_DIR}/tests/pe_mod_packs_test.c pe_wardrobe/pe_packs.c pe_wardrobe/pe_wardrobe_game.c)
     target_link_libraries(test-mod-packs PRIVATE pe_download_json pe_download_zip)
     set_tests_properties(mod-packs PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+    pe_feature_test(wardrobe-port ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_port_test.c
+        pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_packs.c)
+    target_link_libraries(test-mod-wardrobe-port PRIVATE pe_download_json pe_download_zip)
+    set_tests_properties(mod-wardrobe-port PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(collection ${PROJECT_SOURCE_DIR}/tests/pe_mod_collection_test.c pe_collection/pe_collection.c pe_collection/pe_profile.c pe_collection/pe_bestiary.c pe_collection/pe_pack_pe1.c
-        pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c pe_wardrobe/pe_pack_pe1_costumes.c
+        pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c
+        pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c pe_wardrobe/adapters/pe1/pe1_costumes.c
         pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_skin_build.c host/pe_preview_graphics.c ${pe_import_core_sources})
     target_include_directories(test-mod-collection PRIVATE host/import)
     set_tests_properties(mod-collection PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
@@ -768,7 +782,7 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST)
     pe_feature_test(model ${PROJECT_SOURCE_DIR}/tests/pe_mod_model_test.c host/pe_model.c host/pe_model_skin.c host/pe_model_view.c)
     set_tests_properties(mod-model PROPERTIES ENVIRONMENT "PE_MODEL_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     pe_feature_test(present ${PROJECT_SOURCE_DIR}/tests/pe_mod_present_test.c host/pe_present.c)
-    pe_feature_test(pe1-skins ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_skins_test.c pe_wardrobe/pe_pe1_skin_builder.c)
+    pe_feature_test(pe1-skins ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_skins_test.c pe_wardrobe/adapters/pe1/pe1_disc_builder.c)
     target_include_directories(test-mod-pe1-skins PRIVATE host/import)
     pe_feature_test(stage ${PROJECT_SOURCE_DIR}/tests/pe_mod_stage_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
     pe_feature_test(preview-graphics ${PROJECT_SOURCE_DIR}/tests/pe_mod_preview_graphics_test.c host/pe_model_stage.c host/pe_preview_graphics.c)

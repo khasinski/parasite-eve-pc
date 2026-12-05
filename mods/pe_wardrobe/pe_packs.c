@@ -405,8 +405,9 @@ static void pe_read_chars(PePack *p) {
 static void pe_read_pack(const char *entry, int zip) {
     PePack *p;
     cJSON *j;
-    const cJSON *format, *minw;
-    const char *id, *kind;
+    const cJSON *format, *minw, *tabi;
+    const char *id, *kind, *tgame;
+    const char *cur_game = pe_wardrobe_default_game();
     if (s_packs == PE_MAX_PACKS) { ++s_skipped; return; }
     if (!(p = calloc(1, sizeof *p))) return;
     s_pack[s_packs++] = p;
@@ -417,17 +418,26 @@ static void pe_read_pack(const char *entry, int zip) {
     if (!(j = pe_json(p, "pack.json"))) { snprintf(p->refused, sizeof p->refused, "no readable pack.json"); return; }
     format = cJSON_GetObjectItemCaseSensitive(j, "format");
     minw = cJSON_GetObjectItemCaseSensitive(j, "min_wardrobe");
+    tabi = cJSON_GetObjectItemCaseSensitive(j, "target_abi");
     id = pe_json_str(j, "id");
     kind = pe_json_str(j, "kind");
+    tgame = pe_json_str(j, "target_game");
+    if (!tgame) tgame = pe_json_str(j, "game");
     if (pe_json_str(j, "name")) snprintf(p->name, sizeof p->name, "%s", pe_json_str(j, "name"));
     if (pe_json_str(j, "version")) snprintf(p->version, sizeof p->version, "%s", pe_json_str(j, "version"));
     if (id) snprintf(p->id, sizeof p->id, "%.*s", PE_ID_MAX, id);
     if (!cJSON_IsNumber(format) || format->valueint != 1) snprintf(p->refused, sizeof p->refused, "pack format isn't 1");
     else if (!id || !pe_valid_id(id)) snprintf(p->refused, sizeof p->refused, "bad id (a-z, 0-9, -; at most 31)");
     else if (cJSON_IsNumber(minw) && minw->valueint > 1) snprintf(p->refused, sizeof p->refused, "needs a newer Wardrobe");
-    else if (kind && strcmp(kind, "assets") != 0)
+    else if (kind && strcmp(kind, "assets") != 0 && strcmp(kind, "source") != 0)
         snprintf(p->refused, sizeof p->refused, strcmp(kind, "recipe") == 0
                  ? "recipe: build it from your disc with pe_pack_build.py" : "unknown kind");
+    else if (cJSON_IsNumber(tabi) && tabi->valueint > 1)
+        snprintf(p->refused, sizeof p->refused, "target_abi %d needs a newer adapter", tabi->valueint);
+    else if (tgame && strcmp(tgame, "any") != 0 && strcmp(tgame, cur_game) != 0)
+        snprintf(p->refused, sizeof p->refused, "for %s (this game is %s)", tgame, cur_game);
+    else if (!tgame && (!kind || strcmp(kind, "assets") == 0) && strcmp(cur_game, "pe1") != 0)
+        snprintf(p->refused, sizeof p->refused, "prebuilt pe1 pack (this game is %s)", cur_game);
     else if (!pe_pack_exists(p, "LICENSE")) snprintf(p->refused, sizeof p->refused, "no LICENSE");
     cJSON_Delete(j);
     if (!p->refused[0]) pe_read_chars(p);
