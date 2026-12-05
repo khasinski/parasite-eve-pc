@@ -181,3 +181,5 @@ if (v2) {
 ---
 
 **Next:** [Pools, Packs & Testing Tools →](pools-and-packs.md)
+
+Reward calls require room for a persistent once-per-playthrough marker in the save companion. If the companion cannot be enabled or its reward history is full, the call is not offered; the log explains the refusal. Granted reward markers are never evicted by later calls.

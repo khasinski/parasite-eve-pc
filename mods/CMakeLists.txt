@@ -771,6 +771,7 @@ if(BUILD_TESTING AND "pe_phone" IN_LIST PE_MOD_LIST)
     # The pure core and the game's own pack; the game side is covered by pe-native-debug's
     # scenarios/phone_calls.py.
     pe_feature_test(phone-cancel ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_cancel_test.c)
+    pe_feature_test(phone-rewards ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_rewards_test.c pe_phone/pe_phone_kept.c)
     pe_feature_test(phone ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_test.c pe_phone/pe_phone_text.c
         pe_phone/adapters/pe1/pe1_text.c
         pe_phone/pe_phone_record.c pe_phone/pe_phone_pick.c pe_phone/pe_phone_file.c
