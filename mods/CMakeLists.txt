@@ -191,6 +191,21 @@ if("pe_wardrobe" IN_LIST PE_MOD_LIST)
     list(APPEND pe_mod_sources ${pe_wardrobe_adapter_files})
 endif()
 
+# Language packs & Fonts: game-agnostic cores live in mods/pe_lang/*.c and mods/pe_fonts/*.c;
+# per-game adapters live in adapters/<PE_LANG_GAME>/ and adapters/<PE_FONTS_GAME>/.
+if("pe_lang" IN_LIST PE_MOD_LIST)
+    set(PE_LANG_GAME "pe1" CACHE STRING "Game adapter for pe_lang")
+    file(GLOB pe_lang_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_lang/adapters/${PE_LANG_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_lang_adapter_files})
+endif()
+if("pe_fonts" IN_LIST PE_MOD_LIST)
+    set(PE_FONTS_GAME "pe1" CACHE STRING "Game adapter for pe_fonts")
+    file(GLOB pe_fonts_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_fonts/adapters/${PE_FONTS_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_fonts_adapter_files})
+endif()
+
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
 target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host host/import
     "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
@@ -862,6 +877,17 @@ if(BUILD_TESTING)
         target_compile_options(test-mod-lang-selection PRIVATE -UNDEBUG)
     endif()
     add_test(NAME mod-lang-selection COMMAND test-mod-lang-selection)
+
+    add_executable(test-mod-lang-port ${PROJECT_SOURCE_DIR}/tests/pe_mod_lang_port_test.c
+        pe_lang/pe_lang_game.c pe_lang/pe_lang_pack.c pe_lang/pe_lang_text.c pe_lang/pe_lang_font.c
+        pe_fonts/pe_fonts_game.c)
+    target_include_directories(test-mod-lang-port PRIVATE pe_lang pe_fonts)
+    if(MSVC)
+        target_compile_options(test-mod-lang-port PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-mod-lang-port PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME mod-lang-port COMMAND test-mod-lang-port)
 endif()
 
 # Rust save-editor interoperability uses the actual C serializer, including the

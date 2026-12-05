@@ -44,4 +44,8 @@ void pe_lang_letter_cell(const unsigned char *record, const unsigned char *page,
 unsigned pe_lang_letter_advance(const unsigned char *record, const unsigned char *base_advance);
 unsigned char pe_lang_letter_metric(const unsigned char *record, const unsigned char *base_metrics);
 
+/* Layout-parameterized cell origin (works for any game's font sheet: PE1 12x12x21, RE2 14x16x16, PE2 12x16). */
+void pe_lang_font_cell_origin(unsigned cell_w, unsigned cell_h, unsigned columns, unsigned code,
+                              unsigned *out_x, unsigned *out_y);
+
 #endif
