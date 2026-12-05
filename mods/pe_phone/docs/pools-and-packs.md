@@ -1,29 +1,31 @@
 # Pools, Packs & Testing Tools
 
-[← Back to Phone Calls README](../README.md)
-
-A single `.txt` file in `pe_calls/` works great for a handful of calls. When you're building a larger collection, put your files in a **pack folder** and use **pools** to control random odds, limits, and F1 switches.
+[Home](../README.md) · [Writing Calls](writing-calls.md) · [Locations & Callers](locations-and-callers.md) · [Conditions, Actions & Items](conditions-actions-items.md) · **Pools & Packs** · [Other Games & Mods](other-games-and-mods.md) · [Translating](translating-calls.md)
 
 ---
 
-## Pack Folders (`pe_calls/<pack>/`)
+For a few calls, one `.txt` file in `pe_calls/` is all you need. Once you're writing a bigger set of calls, **pack folders** keep your files tidy and **pools** let you control random odds, daily limits, and F1 on/off switches.
 
-Organize a pack as a folder inside `pe_calls/`:
+---
+
+## Organizing a Pack Folder (`pe_calls/<your_pack>/`)
+
+Create a folder inside `pe_calls/` — for example `pe_calls/night_shift/`:
 
 ```text
 pe_calls/
-  my_pack/
-    pack.txt       # [pack my_pack], [defaults] for the whole pack, [caller], [pool]
-    places.txt     # custom [phone] / [area] definitions (optional)
-    day1.txt       # calls for Day 1
-    day2.txt       # calls for Day 2
+  night_shift/
+    pack.txt       # pack title/author, shared [defaults], [caller], [pool]
+    places.txt     # any new [phone] or [area] names (optional)
+    day1.txt       # Day 1 calls
+    day2.txt       # Day 2 calls
     chatter.txt    # random calls
 ```
 
-Inside a pack folder:
-- Call keys can omit the pack prefix: `[park_chat]` inside `my_pack/` becomes `my_pack/park_chat`.
-- `[defaults]` inside `pack.txt` applies to **every** file in the pack (a file's own `[defaults]` or a call's own setting overrides it).
-- Folders named `lang`, or starting with `.` or `_` (like `.base` or `.backup`), are reserved and ignored as call packs.
+### Why pack folders are nice
+- **Shorter call IDs:** Inside `pe_calls/night_shift/`, `[park_chat]` automatically becomes `night_shift/park_chat`.
+- **Pack-wide defaults:** A `[defaults]` section at the top of `pack.txt` applies to **every** file in the pack (and any file or call can still override it).
+- **Easy on/off:** Put `enabled = no` in `pack.txt` to pause your whole pack without deleting anything.
 
 ### Example `pack.txt`
 
@@ -33,26 +35,32 @@ format = 2
 [defaults]
 tone = serious
 
-[pack my_pack]
+[pack night_shift]
 title = Night Shift Calls
 author = Your Name
 version = 1.0
 enabled = yes
 updates = yes
-retired = old_removed_key
+retired = old_removed_call
 ```
 
-- `enabled = no` disables the entire pack cleanly without deleting files.
-- `updates = no` tells the game never to auto-update a shipped pack's files.
-- `retired = ...` reserves removed keys so they are never accidentally reused (since old saves remember keys).
+> [!IMPORTANT]
+> Always put **`[defaults]` first** in any file that uses it — before `[pack]`, `[caller]`, `[pool]`, or any call.
+
+> [!NOTE]
+> Folders named `lang`, or starting with `.` or `_` (like `.base` or `.backup`), are reserved by the game and won't be read as call packs.
 
 ---
 
-## Pools (`[pool <name>]`)
+## Pools: Controlling Odds, Limits & F1 Switches
 
-Pools group `chatter` calls so you can control how often a theme comes up, put a cap on it, or give players an F1 toggle switch.
+Think of a **pool** as a labeled bucket of random `chatter` calls. You can give a pool:
+- A **share** of the random draw (so one theme doesn't drown out another).
+- A **limit** (e.g. *at most 1 per day* or *2 per visit*).
+- A **cooldown** (e.g. *wait at least 2 other calls before picking from this bucket again*).
+- Its own **F1 on/off switch** — no coding required!
 
-### Example: A Character Pool with a Daily Limit & F1 Switch
+### Example: A Daniel Chatter Pool with a Daily Limit & F1 Toggle
 
 ```ini
 format = 2
@@ -65,7 +73,7 @@ switch = Daniel chatter
 switch_default = on
 switch_help = Extra casual calls with Daniel.
 
-[my_pack/daniel_coffee]
+[night_shift/daniel_coffee]
 caller = daniel
 pool = daniel_chat
 kind = chatter
@@ -74,54 +82,57 @@ aya: Coffee counts, right?
 them: Not even a little.
 ```
 
-### Pool Settings
+*What happens in-game:*
+1. A new toggle called **Daniel chatter** appears in **F1 → Phone Calls** (after a restart if added via Reload calls).
+2. Daniel's casual calls can play **at most once per story day**, with at least **2 other calls** in between.
 
-| Setting | Example | What it does |
+### All Pool Settings
+
+| Setting | Example | Plain-English Meaning |
 |---|---|---|
 | `parent` | `parent = crossover` | Nests this pool inside another pool (default: `general`). |
-| `share` | `share = 3` | Relative weight against sibling pools (`1`–`100`). Default: `1`. |
-| `limit` | `1 per day`, `2 per visit`, `1 per phone`, `3 per playthrough`, `none` | Caps how many calls from this pool can play in that window. |
-| `cooldown` | `cooldown = 2` | Requires at least `N` other calls between two calls from this pool. |
-| `fallback` | `fallback = yes` | Only plays when no other pool has a fitting call. |
-| `switch` | `switch = Funny extras` | Creates an F1 on/off toggle under **F1 → Phone Calls** (also creates condition `pool.<name>`). |
-| `switch_default` | `on` or `off` | Default state for the F1 switch (`on`). |
-| `switch_help` | `switch_help = ...` | Description shown for the F1 toggle. |
+| `share` | `share = 3` | How often this pool is picked compared to sibling pools (`1`–`100`). Default: `1`. |
+| `limit` | `1 per day`, `2 per visit`, `1 per phone`, `3 per playthrough`, `none` | Maximum number of calls from this pool in that window. |
+| `cooldown` | `cooldown = 2` | Wait at least `N` other calls between two calls from this pool. |
+| `fallback` | `fallback = yes` | Only plays if **nothing else** fits. |
+| `switch` | `switch = Funny extras` | Adds an on/off toggle in **F1 → Phone Calls** (and creates `pool.<name>`). |
+| `switch_default` | `on` or `off` | Whether the F1 toggle starts on or off (default: `on`). |
+| `switch_help` | `switch_help = ...` | Short help line shown in the F1 menu. |
 
-> **Pool gates:** If you put scope settings (`day`, `disc`, `story`, `phones`, `areas`, `rooms`, `tone`, `needs`, `game`) on a `[pool]`, they act as a **gate** — every call in the pool must fit inside the pool's scope (calls can narrow it, never widen it).
+### Favoring Local Calls (`[pool general]`)
 
-### Preferring Local Calls (`[pool general]`)
-
-In `[pool general]`, you can control how strongly narrower calls (phone-specific > area-specific > day-specific > disc-specific > everywhere) beat generic chatter:
+Want phone-specific calls to beat generic "anywhere" chatter more often? Put `prefer = boost` in `[pool general]`:
 
 ```ini
 [pool general]
 prefer = boost
 boost = phone 4, area 3, day 2, disc 1, everywhere 1
 ```
-- `prefer = mixed` (default) — pure `share` weights only.
-- `prefer = nearest` — the narrowest scope with at least one fitting call always wins.
-- `prefer = boost` — multiplies each pool/call's share by its `boost` factor.
+- `mixed` *(default)* — pure `share` weights only.
+- `nearest` — if a phone-specific call fits, it always beats a wider call.
+- `boost` — gives narrower calls a weighted head start (e.g. `4×` more likely for phone-specific calls).
 
 ---
 
-## Release Updates & Safe Editing
+## Safe Editing & Automatic Updates
 
-For shipped packs (`pe1/` and mod packs added via `add_file`):
-- The game keeps a hidden copy of the shipped version in `pe_calls/.base/<pack>/`.
-- When a new version of the game ships, **untouched calls update automatically**, while **your edits and custom calls are preserved**.
-- If both you and a new release edited the same call, your version stays and the release's version is written to `<file>.new` (with backups kept in `pe_calls/.backup/` and a summary in `update-report.txt`).
-- **Broken edit safety:** If you make a syntax mistake while editing one of the game's built-in calls, the game logs the line number in `pe_mods.log` and temporarily falls back to the shipped call until you fix your edit.
+When you edit shipped packs (`pe1/`, `shops/`, `wardrobe/`, `collection/`):
+- **Your edits are protected:** On a game update, untouched calls update automatically while your custom edits stay intact. If both you and the update changed the same call, your version wins and the update's version is saved next to it as `<file>.new` (with backups in `pe_calls/.backup/`).
+- **Broken edits never crash the game:** If a typo breaks a built-in call, the game logs the line number in `pe_mods.log` and plays the original call until you fix your edit.
 
 ---
 
-## Testing & Debugging Tools (F1 → Writing calls)
+## In-Game Testing Tools (`F1 → Writing calls`)
 
 | Button | What it does |
 |---|---|
-| **Reload calls** | Re-reads all call files in `pe_calls/` without restarting the game. |
-| **Try call** + **Play it now** | Plays any specific call (or `Any`) on the next free field frame without needing to save. |
-| **Check calls** | Checks every call against the game's font for box overflow, plus unknown `needs` conditions, unknown `does` actions, unreachable `after`/`until` chains, non-phone rooms (`271`, `351`, `352`), and stale translations. Details go to `pe_mods.log`. |
-| **Write report** | Generates `pe_calls/report.txt` showing every Day (1–6) and every Phone, with set calls in exact priority order and chatter calls with their exact `%` chance. |
-| **Upgrade call files** | Converts older format 1 call files to format 2 (keeping `.v1.bak` backups and writing `upgrade-report.txt`). |
+| **Open calls folder** | Opens `pe_calls/` in your file manager. |
+| **Reload calls** | Re-reads all `.txt` files right away — no restart needed! |
+| **Try call** + **Play it now** | Previews any call immediately without needing to save at a phone. |
+| **Check calls** | Checks every call for lines that wrap too wide, unknown `needs`/`does`, broken `after` links, non-phone rooms (`271`/`351`/`352`), and stale translations. Results go to `pe_mods.log`. |
+| **Write report** | Writes **`pe_calls/report.txt`** showing every day and phone, set-call order, and exact `%` odds for every random call. |
+| **Upgrade call files** | Converts older format 1 files to format 2 (keeping `.v1.bak` backups). |
 
-> **Next:** See [Translating Calls](translating-calls.md) to translate or culturally adapt calls into other languages.
+---
+
+**Next:** [Other Games & Mods →](other-games-and-mods.md)

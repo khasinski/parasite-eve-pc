@@ -1,39 +1,47 @@
 # Translating & Adapting Calls
 
-[← Back to Phone Calls README](../README.md)
-
-Phone Calls supports full UTF-8 translations (accented Latin, Cyrillic, CJK, and any glyphs supported by the active `.pelang` language pack).
-
-> **Important for translators — adapt freely!**
-> Jokes, puns, idioms, and cultural references often don't make sense when translated word-for-word. Phone Calls replaces each translated call **as a whole**, so you are completely free to rewrite the conversation, change speaker order (`them:` / `aya:`), or use **fewer or more lines** than the English original.
+[Home](../README.md) · [Writing Calls](writing-calls.md) · [Locations & Callers](locations-and-callers.md) · [Conditions, Actions & Items](conditions-actions-items.md) · [Pools & Packs](pools-and-packs.md) · [Other Games & Mods](other-games-and-mods.md) · **Translating**
 
 ---
 
-## Where Translation Files Go
+You can translate any call pack into your own language using plain `.txt` files — including accented letters (`é`, `ñ`, `ü`), Cyrillic, and CJK (when an active `.pelang` language pack supports those characters).
 
-Mirror the pack's folder structure inside `pe_calls/lang/<code>/`, where `<code>` is the active language pack's code (for example `fr`, `es`, `de`, `pt-br`, `ru`, `ja`):
+> [!IMPORTANT]
+> **Adapt freely — don't force word-for-word translations!**
+> Jokes, puns, slang, and cultural references often lose their meaning when translated literally. Phone Calls replaces each translated call **as a whole**, so you are completely free to:
+> - Rewrite jokes or references so they feel natural in your language.
+> - Use **fewer or more lines** than the English original (for example, turning 2 English lines into 3 localized lines, or combining 3 lines into 1).
+> - Change the speaker order (`them:` / `aya:`) when the conversation flows better that way.
+
+---
+
+## Step 1 — Where to Put Your Translation Files
+
+Put your files inside **`pe_calls/lang/<code>/`**, using the same folder structure as the original pack (where `<code>` matches your active language pack, such as `fr`, `es`, `de`, `pt-br`, `ru`, or `ja`):
 
 ```text
 pe_calls/
   lang/
     fr/
       pe1/
-        pack.txt      # translated [caller] names and [pool] switches
-        places.txt    # translated [phone] and [area] place names
+        pack.txt      # translated character names & F1 switches
+        places.txt    # translated phone & area names
         day1.txt      # translated Day 1 calls
         day2.txt      # translated Day 2 calls
 ```
 
-- **Partial translations work:** Any call you haven't translated yet stays in English automatically.
-- **Game rules stay untouched:** Translation files only replace player-visible text (`caller`, dialogue lines, `place`, and pool `switch` / `switch_help`). Conditions, priorities, phones, days, and actions always come from the base call file.
-- **Broken translation fallback:** If a translated call has a syntax error or 0 lines, the game logs the issue and falls back to the English call.
+- **Translate at your own pace:** Any call you haven't translated yet automatically stays in English.
+- **No need to copy game settings:** Things like `day`, `phones`, `priority`, `needs`, and `does` stay in the English file — your translation file only needs the text the player reads!
+- **Safe fallback:** If a translated call has a typo or no lines, the game logs it and safely plays the English version until you fix it.
 
 ---
 
-## Example Translation File (`pe_calls/lang/fr/pe1/day2.txt`)
+## Step 2 — Example Translation (`pe_calls/lang/fr/pe1/day2.txt`)
+
+Notice how `[park_wall]` below freely adapts the pacing into an extra `them:` line — the game handles it seamlessly!
 
 ```ini
-# Translate shared character names once:
+# Translate a shared character name once:
 [caller cathy]
 name = Cathy
 
@@ -46,7 +54,7 @@ place = Central Park et le zoo
 switch = Appels crossover
 switch_help = Appels inspirés d'autres jeux.
 
-# Translate and freely adapt a call (line count and speaker order do NOT have to match English):
+# Translate and adapt a call freely (different line count & speaker order are totally fine!):
 [park_wall]
 english = 3f9a21c0
 them: 17e commissariat, Cathy à l'appareil.
@@ -56,36 +64,40 @@ them: Il a demandé qu'on garde une voiture prête devant l'entrée.
 aya: Dis-leur surtout de rester loin du mur.
 ```
 
-### What `english = <hex8>` Does
-`english = 3f9a21c0` is a fingerprint of the English lines when the translation was written:
-- If the English text is later updated in a new release, **your translation still plays** without interruption.
-- **F1 → Writing calls → Check calls** flags it as `"English changed since translated"` so translators know which calls to review.
+> [!NOTE]
+> **What is `english = 3f9a21c0`?**
+> It's an optional short code representing the English text at the time you translated it. If the English call is updated in a future release, **your translation still plays** — and **Check calls** simply leaves a friendly reminder (*"English changed since translated"*) so you know which calls to review.
 
 ---
 
-## Generating & Merging Templates Automatically
+## Step 3 — Test Your Translation In-Game
 
-Use the included Python helper (`mods/pe_phone/tools/phone_calls_translate.py`) to generate a ready-to-edit translation file with `english = <fp8>` hashes and `# en:` reference lines:
+1. Pick your language pack under **F1 → Language** and restart the game.
+2. Put your translated `.txt` files inside `pe_calls/lang/<code>/`.
+3. Press **F1 → Writing calls → Reload calls** to load your changes live.
+4. Use **Try call** + **Play it now** to see how your lines look in the game's font, and run **Check calls** to catch any lines that wrap too wide.
+
+---
+
+<details>
+<summary><strong>Optional: Auto-Generate & Merge Translation Templates (Python Helper)</strong></summary>
+
+If you're translating a whole file (like [`mods/pe_phone/calls/pe1/day2.txt`](../calls/pe1/day2.txt)), the included helper script creates a ready-to-edit template with `# en:` reference lines and `english =` codes:
 
 ```bash
-# Generate a fresh template from an English call file:
+# Create a fresh template:
 python -I mods/pe_phone/tools/phone_calls_translate.py mods/pe_phone/calls/pe1/day2.txt -o pe_calls/lang/fr/pe1/day2.txt
 
-# Later, after English updates, merge your existing translations forward:
+# Carry your existing translations forward after an English update:
 python -I mods/pe_phone/tools/phone_calls_translate.py mods/pe_phone/calls/pe1/day2.txt \
     --merge pe_calls/lang/fr/pe1/day2.txt \
     -o pe_calls/lang/fr/pe1/day2.txt
 ```
 
-When `--merge` runs:
-- Your existing translated calls (including adapted line counts and speaker changes!) are preserved verbatim.
-- Any call whose English text changed gets a `# NOTE: English changed since translated` comment right above it so you can spot it immediately.
+When `--merge` runs, all of your existing adapted translations (including custom line counts and speaker order) are kept intact, and any call whose English text changed gets a `# NOTE: English changed since translated` comment right above it.
+
+</details>
 
 ---
 
-## Testing a Translation In-Game
-
-1. Select your language pack under **F1 → Language** and restart the game.
-2. Put your translated `.txt` files under `pe_calls/lang/<code>/`.
-3. Press **F1 → Writing calls → Reload calls** to load your edits live.
-4. Use **Try call** + **Play it now** to preview your localized boxes with the active language pack's font, and **Check calls** to check for any lines that wrap too wide or went stale.
+[← Back to Phone Calls Home](../README.md)

@@ -1,38 +1,49 @@
 # Locations, Phones, Days & Callers
 
-[← Back to Phone Calls README](../README.md)
-
-Instead of memorizing map numbers, use the built-in **phone** and **area** names below in `phones =` and `areas =`. You can also check **F1 → Phone Calls → Last phone** in-game to see the exact room, story value, and day of the phone you just used.
+[Home](../README.md) · [Writing Calls](writing-calls.md) · **Locations & Callers** · [Conditions, Actions & Items](conditions-actions-items.md) · [Pools & Packs](pools-and-packs.md) · [Other Games & Mods](other-games-and-mods.md) · [Translating](translating-calls.md)
 
 ---
 
-## Parasite Eve Phones (`phones = ...`)
+You never have to memorize room numbers — just use the friendly **phone** and **area** names below in `phones =` or `areas =`.
 
-| Phone name | Place | Room number(s) | Typical Day(s) |
+> [!TIP]
+> Not sure which phone you're standing next to in-game? Save (or use the phone) and open **F1 → Phone Calls → Last phone** to see its exact room number, day, and story value!
+
+---
+
+## Every Phone in Parasite Eve (`phones = ...`)
+
+| Phone name | Where it is | Room number(s) | Typical Day |
 |---|---|---|---|
 | `carnegie_hall` | Carnegie Hall | `20` | Day 1 |
 | `sewer_emergency` | Sewer emergency phone | `32` | Day 1 |
 | `precinct` | 17th Precinct | `42` | Day 2 |
-| `museum_first` | Museum of Natural History (first visit) | `195` | Day 2 |
-| `central_park` | Central Park and the zoo | `59`, `64`, `75`, `87` | Day 2 |
+| `museum_first` | Museum of Natural History (1st visit) | `195` | Day 2 |
+| `central_park` | Central Park & the zoo | `59`, `64`, `75`, `87` | Day 2 |
 | `street_day3` | Blocked-off street (morning) | `97` | Day 3 |
 | `precinct_attack` | 17th Precinct (after the attack) | `99`, `112` | Day 3 |
 | `hospital` | St. Francis Hospital | `126`, `138`, `154`, `325` | Day 4 |
 | `warehouse` | The warehouse | `266` | Day 5 |
 | `chinatown` | Chinatown | `163` | Day 5 |
-| `under_city` | Sewer and subway under the city | `176`, `184` | Day 5 |
-| `museum_second` | Museum of Natural History (second visit) | `196`, `237`, `238`, `340` | Day 5 |
+| `under_city` | Sewer & subway under the city | `176`, `184` | Day 5 |
+| `museum_second` | Museum of Natural History (2nd visit) | `196`, `237`, `238`, `340` | Day 5 |
 | `cruiser` | The Navy cruiser | `276` | Day 6 |
 
-> **Non-phone save rooms (avoid):** Rooms `271`, `351`, and `352` are story/cutscene saves with no phone — calls targeting them cannot trigger, and **Check calls** will warn you if a call lists them.
+**Example:** Make a call play at either the Hospital or the Precinct:
+```ini
+phones = hospital precinct
+```
+
+> [!WARNING]
+> **Avoid rooms `271`, `351`, and `352`:** These are automatic story save screens with no actual phone in the room. Calls targeting them can never trigger, and **Check calls** will warn you if you use them.
 
 ---
 
-## Parasite Eve Areas (`areas = ...`)
+## Areas (`areas = ...`)
 
-Areas group multiple phones (or other areas) under one name:
+Areas let you target a whole group of phones with one word:
 
-| Area name | Includes |
+| Area name | Phones included |
 |---|---|
 | `carnegie` | `carnegie_hall`, `sewer_emergency` |
 | `precinct` | `precinct`, `precinct_attack` |
@@ -42,68 +53,73 @@ Areas group multiple phones (or other areas) under one name:
 | `chinatown` | `chinatown` |
 | `under_city` | `under_city` |
 | `cruiser` | `cruiser` |
-| `manhattan` | `street_day3`, `warehouse`, plus `carnegie`, `precinct`, `central_park`, `museum`, `hospital`, `chinatown`, `under_city` (everywhere except the Navy cruiser) |
+| `manhattan` | Everywhere on Manhattan (every phone **except** `cruiser`) |
+
+**Example:** Make a call play on *either* visit to the Museum:
+```ini
+areas = museum
+```
 
 ---
 
-## Story Days, Discs & Story Values
+## Story Days & Discs (`day = ...`, `disc = ...`, `story = ...`)
 
-| Day | Disc | Story value (`story =` / `pe1.story`) | Main Locations |
+| Day | Disc | Story range (`story =`) | Where Aya is |
 |---|---|---|---|
-| `1` | `1` | `0x00` – `0x7F` | Carnegie Hall, Sewers |
+| `1` | `1` | `0x00` – `0x7F` | Carnegie Hall & Sewers |
 | `2` | `1` | `0x80` – `0x137` | 17th Precinct, Museum (1st visit), Central Park |
-| `3` | `1` | `0x138` – `0x1AF` | Street barricade, 17th Precinct (attack) |
+| `3` | `1` | `0x138` – `0x1AF` | Street barricade, 17th Precinct (after attack) |
 | `4` | `2` | `0x1B0` – `0x217` | St. Francis Hospital |
 | `5` | `2` | `0x218` – `0x2D2` | Warehouse, Chinatown, Sewers/Subway, Museum (2nd visit) |
 | `6` | `2` | `0x2D3`+ | Navy Cruiser (and Chrysler Building in EX Game) |
 
-Examples:
-- `day = 2` — Day 2 only.
-- `day = 2-4` — Days 2, 3, and 4.
-- `disc = 2` — Days 4, 5, and 6.
-- `story = 0x80-0xE8` — A narrow slice of Day 2.
-- `progress = pe1.story 0x80-0xE8` — Same thing using the general `progress` syntax.
+**Examples:**
+- `day = 2` → Only Day 2.
+- `day = 2-5` → Days 2, 3, 4, or 5.
+- `disc = 2` → Any time on Disc 2 (Days 4–6).
+- `story = 0x80-0xE8` → Only during the early part of Day 2.
 
 ---
 
-## Built-in Callers (`caller = ...`)
+## Built-in Character Names (`caller = ...`)
 
-These `[caller]` IDs are defined in `pe1/pack.txt` so you can reference them in any pack (and translators only have to translate them once):
+These shared character IDs are already defined for you (using them also means translators only have to translate each character's name once!):
 
-| Caller ID | Display Name |
+| Caller ID | Name shown in-game |
 |---|---|
-| `chief_baker` | `Chief Baker` |
-| `daniel` | `Daniel` |
-| `desk_sergeant` | `Desk Sergeant` |
-| `dispatch` | `Dispatch` |
-| `emergency_line` | `Emergency Line` |
-| `maeda` | `Maeda` |
-| `wayne` | `Wayne` |
+| `chief_baker` | **Chief Baker** |
+| `daniel` | **Daniel** |
+| `desk_sergeant` | **Desk Sergeant** |
+| `dispatch` | **Dispatch** |
+| `emergency_line` | **Emergency Line** |
+| `maeda` | **Maeda** |
+| `wayne` | **Wayne** |
 
-You can also write any plain name directly (e.g. `caller = Zoo Hotline`) or define your own `[caller my_char]` section.
+You can also type any custom name directly (like `caller = Zoo Hotline`) or define your own reusable `[caller]` section:
+```ini
+[caller torres]
+name = Sergeant Torres
+```
 
 ---
 
-## Adding Custom Phones, Areas & Other Games
+## Adding Custom Phones or Save Points
 
-Your own pack can add new rooms to an existing phone (just reuse its `[phone name]`), define brand-new `[phone]` / `[point]` / `[area]` sections, or target another game (`game = re2`, etc.):
+You can add your own `[phone]` / `[point]` sections (or even add rooms to an existing phone by reusing its name):
 
 ```ini
 format = 2
 
-# Add a new point that accepts radio first, then phone calls, up to 2 messages per save:
+# A point that tries radio messages first, then phone calls, up to 2 messages per save:
 [point rooftop_radio]
 place = Precinct Rooftop Radio
 rooms = 42
 accepts = radio call
 per_save = 2
-
-# A save point in another game (named rooms instead of PE1 map numbers):
-[point rpd_east_office]
-game = re2
-place = RPD East Office Typewriter
-rooms = 1-03
-via = typewriter
 ```
 
-> **Next:** See [Conditions, Actions & Items](conditions-actions-items.md) to make calls react to Aya's health, ammo, BP, inventory, or mods.
+*(For Resident Evil 2, Metal Gear Solid, and other imported games, see [Other Games & Mods](other-games-and-mods.md).)*
+
+---
+
+**Next:** [Conditions, Actions & Items →](conditions-actions-items.md)

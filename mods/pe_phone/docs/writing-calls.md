@@ -1,17 +1,19 @@
-# Writing Calls — Examples & Settings Reference
+# Writing Calls — Step-by-Step Examples & Cheat Sheet
 
-[← Back to Phone Calls README](../README.md)
-
-Every call file starts with `format = 2` at the top. Lines starting with `#` are comments (ignored by the game).
+[Home](../README.md) · **Writing Calls** · [Locations & Callers](locations-and-callers.md) · [Conditions, Actions & Items](conditions-actions-items.md) · [Pools & Packs](pools-and-packs.md) · [Other Games & Mods](other-games-and-mods.md) · [Translating](translating-calls.md)
 
 ---
 
-## The Basic Anatomy of a Call
+Every call file is a plain `.txt` file. Always put **`format = 2`** on the first line. Any line starting with `#` is a note for humans (the game ignores it).
+
+---
+
+## Anatomy of a Call
 
 ```ini
 format = 2
 
-[my_pack/first_call]
+[mine/first_call]
 caller = Daniel
 kind = story
 tone = serious
@@ -23,38 +25,44 @@ them: Dollis. Everything all right over there?
 aya: So far. {name} out.
 ```
 
-- **`[my_pack/first_call]`** — A unique key for this call. Saves remember heard calls by key, so **never rename a key** once players have heard it. *(If the file is inside a pack folder like `pe_calls/my_pack/day2.txt`, you can write just `[first_call]` and the game adds `my_pack/` automatically.)*
-- **`them:`** — A line spoken by the person Aya called (shown in a window near the top).
-- **`aya:`** — A line spoken by Aya (shown in the dialogue band at the bottom, prefixed with Aya's name).
-- **`{name}`** — Replaced with Aya's name (default `"Aya"`, or whatever the player named her).
-
-> **Allowed characters (English):** Letters `A-Z`, `a-z`, digits `0-9`, spaces, `{name}`, and `. , : ! ? ' - + * % /`. Quotes (`"`), semicolons (`;`), and other symbols aren't in the PS1 English font. *(For other languages with accented letters, Cyrillic, or CJK, see [Translating Calls](translating-calls.md).)*
-
-### Line Length & Dialogue Box Tips
-- Each dialogue box holds up to **3 lines** (~272 pixels wide — roughly **80–95 characters total** per `them:`/`aya:` line, including the caller name).
-- Longer lines automatically spill into a second box with the speaker's name repeated. To keep calls snappy and well-paced, keep each `them:`/`aya:` line to 1–2 short sentences and run **F1 → Writing calls → Check calls** to spot any lines that spill over.
-
-### Quick Recipe Finder ("I want a call that...")
-
-| Goal | Settings to use |
+| Part | Plain-English Meaning |
 |---|---|
-| Plays at random anywhere | `kind = chatter`, `weight = 1` (no `phones`/`day`) |
-| Plays once at a specific phone on Day 2 | `kind = story`, `day = 2`, `phones = central_park`, `priority = 10`, `once = yes` |
-| Plays immediately without *"Stay on the line?"* | `kind = gameplay`, `ask = no`, `priority = 15`, `once = yes` |
-| Unlocks only after another call is heard | `after = pe1/park_wayne` |
-| Stops playing once another call is heard | `until = pe1/park_wall` |
+| **`[mine/first_call]`** | The call's unique ID. Saves remember heard calls by this ID, so pick a clear name and keep it. *(Inside a pack folder like `pe_calls/mine/day2.txt`, you can write just `[first_call]`.)* |
+| **`caller = Daniel`** | The name shown at the top of the other person's dialogue box. **Required.** |
+| **`them: ...`** | A line spoken by the person Aya called (shown in a window near the top of the screen). |
+| **`aya: ...`** | A line spoken by Aya (shown in the dialogue box at the bottom, prefixed with Aya's name). |
+| **`{name}`** | Automatically replaced with whatever name the player gave Aya. |
+
+> [!IMPORTANT]
+> **Characters allowed in English calls:** Letters `A-Z`, `a-z`, numbers `0-9`, spaces, `{name}`, and `. , : ! ? ' - + * % /`.
+> Avoid quotation marks (`"`) and semicolons (`;`) — the original PS1 English font doesn't have them. *(For accented letters, Cyrillic, or CJK in other languages, see [Translating Calls](translating-calls.md).)*
+
+> [!TIP]
+> **Keeping dialogue boxes neat:** Each box fits up to **3 lines** (about **80–95 characters** per `them:` or `aya:` line). Longer lines automatically continue into a second box. Keep lines short and punchy, and press **F1 → Writing calls → Check calls** to check them against the real in-game font.
+
+---
+
+## Quick Recipe Finder ("I want a call that...")
+
+| What you want | Settings to add |
+|---|---|
+| Random background call anywhere | `kind = chatter` and `weight = 1` |
+| One-time story call on Day 2 at Central Park | `kind = story`, `day = 2`, `phones = central_park`, `priority = 10`, `once = yes` |
+| Urgent gameplay call (skips *"Stay on the line?"*) | `kind = gameplay`, `ask = no`, `priority = 15`, `once = yes` |
+| Part 2 of a conversation | `after = mine/part_1` |
+| Disappears once a later call has played | `until = mine/part_2` |
 | Only plays on Disc 2 (Days 4–6) | `disc = 2` |
 | Only plays in EX Game (New Game+) | `needs = playthrough.ex` |
-| Gives Junk when finished | `does = economy.junk 50` (requires `pe_shops`) |
-| Picks only 1 of several variants per playthrough | `group = my_group_name` on every variant |
-| Plays as a radio transmission (`*static*`) | `medium = radio` (at a `[point]` with `accepts = radio ...`) |
+| Gives Aya Junk when finished | `does = economy.junk 50` *(requires `pe_shops`)* |
+| Only 1 of several variants plays per playthrough | `group = my_group_name` on every variant |
+| Radio transmission (`*static*` instead of ringing) | `medium = radio` *(at a point with `accepts = radio ...`)* |
 
 ---
 
 ## Copy-Paste Examples for Every Type of Call
 
-### 1. Random Chatter Call (Repeatable Background Flavor)
-Plays at random whenever no gameplay or story calls are waiting.
+### 1. Random Funny Chatter (Plays Anywhere)
+*What happens in-game:* Whenever no story or gameplay calls are waiting, this can come up at random at any phone when *Call tone* allows Funny calls.
 
 ```ini
 format = 2
@@ -68,12 +76,11 @@ them: Westway Diner, we're open twenty-four hours.
 aya: Wrong number. Sorry.
 them: If you're the cop from earlier, your coffee's getting cold.
 ```
-- Higher `weight` (default `1`) makes it come up more often than `weight = 1` calls in the same pool.
 
 ---
 
-### 2. Story Call (Plays Once at a Specific Place & Day)
-Plays before any random chatter on Day 2 at any Central Park phone.
+### 2. One-Time Story Call (Specific Day & Phone)
+*What happens in-game:* Plays once on Day 2 at any Central Park phone, before any random chatter.
 
 ```ini
 format = 2
@@ -90,12 +97,11 @@ them: 17th Precinct, Cathy speaking.
 aya: It's {name}. The wind's picking up inside the park.
 them: Stay out of the trees if you can. Radio if you need backup.
 ```
-- Higher `priority` plays first when multiple story calls fit the same phone.
 
 ---
 
-### 3. Chained Calls (`after` and `until`)
-Make one call unlock a follow-up call — or retire an earlier call once a later one has played.
+### 3. Two-Part Story Chain (`after` and `until`)
+*What happens in-game:* `lead_part1` plays at the Precinct first. Once the player hears it, `lead_part2` unlocks at the Museum.
 
 ```ini
 format = 2
@@ -126,10 +132,8 @@ them: Not even close.
 
 ---
 
-### 4. Gameplay Call with Reward Action & No Prompt (`kind = gameplay`, `ask = no`, `does`)
-Gameplay calls **always play before story and chatter**, ignore the player's *Call tone* filter, and only count as heard if the player reads to the last box.
-- `ask = no` skips *"Stay on the line?"* when the player's mode is *Ask after saving* (*Off* still disables calls).
-- `does = ...` runs an action once the last box closes (at most once per playthrough).
+### 4. Urgent Gameplay Reward Call (`kind = gameplay`, `ask = no`, `does`)
+*What happens in-game:* As soon as Aya saves on Disc 2 (Day 4+), this call plays immediately without asking *"Stay on the line?"* (unless Phone calls is set to *Off*). When the last box closes, Aya receives **100 Junk** once per playthrough. If she hangs up early with Circle, she gets no Junk and the call comes back next time.
 
 ```ini
 format = 2
@@ -150,8 +154,8 @@ them: I put 100 Junk on your requisition tab. Don't spend it all at once.
 
 ---
 
-### 5. Mutually Exclusive Variant Calls (`group`)
-Put two or more calls in the same `group = <name>` so **at most one** of them plays per playthrough (whichever fits first wins).
+### 5. Mutually Exclusive Variants (`group`)
+*What happens in-game:* If Aya is low on HP, Daniel gives her the hurt check-up; otherwise he gives her the normal one. Because both share `group = day4_checkup`, **only one** will ever play in a playthrough.
 
 ```ini
 format = 2
@@ -159,6 +163,7 @@ format = 2
 [mine/checkup_hurt]
 caller = daniel
 kind = story
+day = 4
 priority = 13
 group = day4_checkup
 needs = aya.hp.low
@@ -168,6 +173,7 @@ aya: I'll use a Medicine at the next corner.
 [mine/checkup_fine]
 caller = daniel
 kind = story
+day = 4
 priority = 10
 group = day4_checkup
 them: Dollis. Sounds like you're holding up fine over there.
@@ -177,7 +183,7 @@ aya: So far, so good.
 ---
 
 ### 6. Radio Transmission (`medium = radio`)
-Uses `*static...*` / `*static*` instead of phone ringing/hang-up audio. Only plays at points that list `radio` in their `accepts =` setting.
+*What happens in-game:* Instead of phone ringing and `*click*`, the box opens with `*static...*` and ends with `*static*` (with no phone sound effects).
 
 ```ini
 format = 2
@@ -201,8 +207,8 @@ aya: Copy that, Dispatch.
 
 ---
 
-### 7. Using `[defaults]` and `[caller]` to Avoid Repetition
-Put shared settings in `[defaults]` at the **very top** of a file (before any call), and define reusable character names in `[caller <id>]`. Any call can override a default with its own setting (use `any` or `none` to clear a default).
+### 7. Saving Typing with `[defaults]` and `[caller]`
+Put `[defaults]` as the **very first section** in your file to apply shared settings to every call below it. Any call can override a default (or clear it with `any` / `none`).
 
 ```ini
 format = 2
@@ -234,31 +240,33 @@ aya: Still here.
 
 ---
 
-## Complete Settings Cheat Sheet
+## Full Settings Cheat Sheet
 
-| Setting | Example | What it does |
+| Setting | Example | Plain-English Meaning |
 |---|---|---|
-| `caller` | `caller = wayne` or `caller = Zoo Hotline` | Name shown for the other speaker (a `[caller]` id or display name). **Required.** |
-| `kind` | `gameplay`, `story`, `chatter` | Priority tier: `gameplay` > `story` > `chatter`. Defaults to `story` if `priority > 0`, else `chatter`. |
-| `tone` | `serious` or `funny` | Filtered by *F1 → Call tone* (gameplay calls ignore this filter). Default: `serious`. |
-| `day` | `2`, `2-5`, `any` | Story day(s) the call can play on (1–6). |
-| `disc` | `1`, `2`, `any` | Only plays on Disc 1 (Days 1–3) or Disc 2 (Days 4–6). |
-| `story` | `0x80-0xE8`, `any` | Finer than `day`: Parasite Eve's script variable 74 range. |
-| `progress` | `pe1.story 0x80-0xE8` | General progress counter + range (also supports other games' counters). |
-| `phones` | `central_park hospital` | Only plays at these named `[phone]`/`[point]` locations. |
-| `areas` | `museum manhattan` | Only plays at phones inside these `[area]` groups. |
-| `rooms` | `59 64 75 87` | Only plays in these exact room numbers (or room names for other games). |
-| `priority` | `0` to `1000` | Orders `gameplay` and `story` calls (higher plays first). Default: `0`. |
-| `weight` | `1` to `1000` | Relative chance in the random `chatter` draw. Default: `1`. |
+| `caller` | `caller = wayne` or `caller = Zoo Hotline` | Name shown for the other speaker. **Required.** |
+| `kind` | `gameplay`, `story`, `chatter` | Order of importance: `gameplay` > `story` > `chatter`. |
+| `tone` | `serious` or `funny` | Filtered by *F1 → Call tone* (`gameplay` calls ignore this). Default: `serious`. |
+| `day` | `2`, `2-5`, `any` | Story day(s) when the call can play (1–6). |
+| `disc` | `1`, `2`, `any` | Disc 1 (Days 1–3) or Disc 2 (Days 4–6). |
+| `story` | `0x80-0xE8`, `any` | Exact story progress range (finer than `day`). |
+| `progress` | `pe1.story 0x80-0xE8` | General progress range (works for Parasite Eve and other games). |
+| `phones` | `central_park hospital` | Named phones where the call can play. |
+| `areas` | `museum manhattan` | Named areas (groups of phones) where the call can play. |
+| `rooms` | `59 64 75 87` | Exact room numbers (or room names for other games). |
+| `priority` | `0` to `1000` | Higher numbers play first among `gameplay` or `story` calls. Default: `0`. |
+| `weight` | `1` to `1000` | Higher numbers come up more often in random `chatter`. Default: `1`. |
 | `once` | `yes` or `no` | `yes` = plays at most once per playthrough. Default: `no`. |
-| `after` | `pe1/park_wayne` | Only fits after this call key has been heard. |
-| `until` | `pe1/park_wall` | Stops fitting once this call key has been heard. |
-| `needs` | `warner.supplies !aya.hp.low` | All listed conditions must hold (`!name` = must NOT hold). |
-| `does` | `economy.junk 50` | Comma-separated actions to run once when the call finishes. |
-| `ask` | `yes` or `no` | `no` = gameplay call skips *"Stay on the line?"* in Ask mode. Default: `yes`. |
-| `group` | `park_intro` | At most one call with this group name plays per playthrough. |
-| `pool` | `crossover` | Places the call in a named `[pool]` (default: `general`). |
-| `medium` | `call` or `radio` | Presentation style. Default: `call`. |
-| `game` | `pe1`, `re2`, `any` | Which game the call belongs to. Default: `pe1`. |
+| `after` | `pe1/park_wayne` | Only plays after this call has been heard. |
+| `until` | `pe1/park_wall` | Stops playing once this call has been heard. |
+| `needs` | `warner.supplies !aya.hp.low` | Conditions that must be true (`!name` = must be false). |
+| `does` | `economy.junk 50` | Actions to run once when the call finishes. |
+| `ask` | `yes` or `no` | `no` = `gameplay` call skips *"Stay on the line?"* in Ask mode. Default: `yes`. |
+| `group` | `park_intro` | At most one call in this group plays per playthrough. |
+| `pool` | `crossover` | Puts the call in a named `[pool]` (default: `general`). |
+| `medium` | `call` or `radio` | Phone call (`call`) or radio (`radio`). Default: `call`. |
+| `game` | `pe1`, `re2`, `mgs`, `any` | Which game the call belongs to. Default: `pe1`. |
 
-> **Next:** See [Locations, Phones & Callers](locations-and-callers.md) for every phone and area name you can use.
+---
+
+**Next:** [Locations, Phones & Callers →](locations-and-callers.md)
