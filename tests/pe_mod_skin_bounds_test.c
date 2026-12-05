@@ -2,7 +2,7 @@
  * are held on its idle pose. */
 #include <assert.h>
 #include <stdio.h>
-#include "../mods/pe_wardrobe/pe_skin_rows.h"
+#include "../mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h"
 Pe1GameState g_GameState;
 FieldActor *g_PlayerEntity;
 void pe_log(const char *tag,const char *fmt,...) { (void)tag;(void)fmt; }   /* the hold rows log */

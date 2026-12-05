@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../mods/pe_wardrobe/pe_skin_gown.h"
+#include "../mods/pe_wardrobe/adapters/pe1/pe1_skin_gown.h"
 
 static unsigned make_row(uint8_t *p, int wide) {
     unsigned at = 12;

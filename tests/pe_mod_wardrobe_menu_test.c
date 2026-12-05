@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "../mods/host/pe_main_menu.c"
-#include "../mods/pe_wardrobe/pe_wardrobe_menu.c"
+#include "../mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
 static size_t frame_bytes, max_frame_bytes;
 _Alignas(RenderTexturedQuad) static unsigned char packet_arena[0x4000];
 static RenderNativeTag ordering;

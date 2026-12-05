@@ -6,7 +6,7 @@
 
 #include "pe_imp_pe.h"
 #include "pe_mod_host.h"
-#include "pe_pe1_skin_builder.h"
+#include "adapters/pe1/pe1_disc_builder.h"
 #include "pe_skin_build.h"
 #include "pe_wardrobe.h"
 #include "pe1/cdrom.h"

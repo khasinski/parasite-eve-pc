@@ -31,9 +31,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "pe_wardrobe.h"
-#include "pe_skin_collision.h"
-#include "pe_skin_gown.h"
+#include "pe1_wardrobe_adapter.h"
+#include "../../pe_skin_collision.h"
+#include "pe1_skin_gown.h"
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
@@ -48,7 +48,7 @@
 #include "pe1/scene_assets.h"
 #include "pe1/scene_room_load.h"
 #include "pe1/field_actor.h"
-#include "pe_skin_rows.h"
+#include "pe1_skin_rows.h"
 
 #define PE_FILE_MAX      0x400000u   /* rooms.bin is ~800 KB */
 #define PE_GUN_AYA       0x12        /* Aya's right hand, second finger segment */
@@ -68,9 +68,9 @@ static uint32_t s_checkpoint_epoch=1;
 static void pe_checkpoint_changed(void){if(s_checkpoint_epoch<UINT32_MAX)++s_checkpoint_epoch;}
 
 
-int pe_skin_instant(void) { return s_instant; }
+int pe1_skin_instant(void) { return s_instant; }
 
-int pe_skin_appearance_ready(const PeCostume *c) {
+int pe1_skin_appearance_ready(const PeCostume *c) {
     if (!c) return s_pointed == NULL;
     if (c->bank >= 0) return !s_pointed && g_GameState.loaded_entity_bank == c->bank;
     return !c->load && c->bundle && s_pointed && s_tex == s_pointed &&
@@ -183,7 +183,7 @@ static PeSkin *pe_load(const char *folder) {
 static const PeSkinAutoBuilder *s_builders[PE_MAX_BUILDERS];
 static int s_nbuilders;
 
-int pe_skin_register_builder(const PeSkinAutoBuilder *builder) {
+int pe1_skin_register_builder(const PeSkinAutoBuilder *builder) {
     if (!builder || s_nbuilders >= PE_MAX_BUILDERS) return 0;
     s_builders[s_nbuilders++] = builder;
     return 1;
@@ -198,7 +198,7 @@ static const PeSkinAutoBuilder *find_builder(const char *folder) {
     return NULL;
 }
 
-int pe_skin_on_disk(const char *folder) {
+int pe1_skin_on_disk(const char *folder) {
     char rel[160], path[1200];
     FILE *f;
     PeSkin *k = pe_find(folder, 1);
@@ -213,18 +213,18 @@ int pe_skin_on_disk(const char *folder) {
     return k->present;
 }
 
-int pe_skin_available(const char *folder) {
-    if (pe_skin_on_disk(folder)) return 1;
+int pe1_skin_available(const char *folder) {
+    if (pe1_skin_on_disk(folder)) return 1;
     return find_builder(folder) != NULL;
 }
 
 /* Game model/animation pointers can borrow a loaded skin's buffers. */
-int pe_skin_rebuild_ready(const char *folder) {
+int pe1_skin_rebuild_ready(const char *folder) {
     PeSkin *k = pe_find(folder, 0);
     return !k || !k->loaded;
 }
 
-void pe_skin_invalidate_cache(const char *folder) {
+void pe1_skin_invalidate_cache(const char *folder) {
     int i;
     for (i = 0; i < s_skins; ++i) {
         PeSkin *k = &s_skin[i];
@@ -243,25 +243,25 @@ void pe_skin_invalidate_cache(const char *folder) {
     }
 }
 
-int pe_skin_ensure(const char *folder, char *why, size_t size) {
+int pe1_skin_ensure(const char *folder, char *why, size_t size) {
     const PeSkinAutoBuilder *b;
     if (!folder || !*folder) return 1;
-    if (pe_skin_on_disk(folder)) return 1;
+    if (pe1_skin_on_disk(folder)) return 1;
     b = find_builder(folder);
     if (!b || !b->build) {
         if (why && size) snprintf(why, size, "Skin files missing for %s", folder);
         return 0;
     }
     if (!b->build(folder, why, size)) return 0;
-    pe_skin_invalidate_cache(folder);
-    return pe_skin_on_disk(folder);
+    pe1_skin_invalidate_cache(folder);
+    return pe1_skin_on_disk(folder);
 }
 
-int pe_skin_preview_source(const char *folder, PeModelSource *out) {
+int pe1_skin_preview_source(const char *folder, PeModelSource *out) {
     const PeSkinAutoBuilder *b;
     if (!folder || !*folder || !out) return 0;
     memset(out, 0, sizeof *out);
-    if (pe_skin_on_disk(folder)) {
+    if (pe1_skin_on_disk(folder)) {
         out->kind = PE_MODEL_SKIN;
         out->folder = folder;
         return 1;
@@ -564,7 +564,7 @@ static int pe_on_load(void *ctx, void *user) {
     return 0;
 }
 
-void pe_skin_register(const char *mod_id) {
+void pe1_skin_register(const char *mod_id) {
     pe_hook_add(PE_HOOK_MIRROR_MODEL, pe_on_mirror_model, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_PLAYER_BANK, pe_on_player_bank, NULL, PE_PRIORITY_LATE, mod_id);   /* after the Wardrobe's bank */
     pe_hook_add(PE_HOOK_PLAYER_TEXTURES, pe_on_player_textures, NULL, PE_PRIORITY_NORMAL, mod_id);
