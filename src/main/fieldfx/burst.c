@@ -311,7 +311,12 @@ int FieldFx_ProcessInterleavedPoints(void *argument0, void *argument1, void *arg
     void * arg0=argument0;
     void * arg1=argument1;
     FieldFxRadialParticles * anim=argument2;
-    unsigned int i;
+    const int count = anim->count;
+    int i;
+
+    if (count <= 0 || count > (int)(sizeof(anim->points) / sizeof(anim->points[0]))) {
+        return 0;
+    }
 
     FieldFx_SetSpriteTexturePreset(3);
     FieldFx_SetSpriteColorMode(0x10);
@@ -323,7 +328,7 @@ int FieldFx_ProcessInterleavedPoints(void *argument0, void *argument1, void *arg
     g_PointSpriteState0.oriented.scale.z = (s16)anim->extent[0];
     g_PointSpriteState0.billboard.brightness = anim->scale;
 
-    for (i = 0; i < anim->count; i++) {
+    for (i = 0; i < count; i++) {
         g_PointSpriteState0.billboard.position.x = anim->points[i].position.x;
         g_PointSpriteState0.billboard.position.y = anim->points[i].position.y;
         g_PointSpriteState0.billboard.position.z = anim->points[i].position.z;
@@ -450,9 +455,15 @@ int PointSprite_UpdateRadialParticles(void *argument0, void *argument1, void *ar
     void * arg0=argument0;
     FieldFxSlot * state=argument1;
     FieldFxRadialParticles * anim=argument2;
+    const int count = anim->count;
     int i;
 
-    for (i = 0; i < anim->count; i++) {
+    if (count <= 0 || count > (int)(sizeof(anim->points) / sizeof(anim->points[0]))) {
+        state->flag = 2;
+        return 0;
+    }
+
+    for (i = 0; i < count; i++) {
         anim->points[i].position.x += anim->velocity[i].x >> 9;
         anim->points[i].position.y += anim->velocity[i].y >> 9;
         anim->points[i].position.z += anim->velocity[i].z >> 9;
