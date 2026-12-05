@@ -19,13 +19,17 @@
 
 static char s_said[96];
 
-/* ---- Junk ---- */
-static const PeJunkApi *pe_junk(void) { return (const PeJunkApi *)pe_service_get("junk", 1); }
+/* ---- Currency (defaults to "junk" for PE1; other games may set "bp", "points", or NULL) ---- */
+static const PeJunkApi *pe_junk(void) {
+    const char *svc = pe_wardrobe_host()->currency_service;
+    return svc && *svc ? (const PeJunkApi *)pe_service_get(svc, 1) : NULL;
+}
 
 int pe_ward_junk_ready(char *why, unsigned size) {
     const PeJunkApi *j = pe_junk();
-    if (!pe_wardrobe_host()->game_loaded()) { snprintf(why, size, "Load a game first (Junk comes from it)"); return 0; }
-    if (!j || !j->enabled()) { snprintf(why, size, "Turn on Junk economy to buy"); return 0; }
+    const char *cur = pe_wardrobe_host()->currency_name ? pe_wardrobe_host()->currency_name : "Junk";
+    if (!pe_wardrobe_host()->game_loaded()) { snprintf(why, size, "Load a game first (%s comes from it)", cur); return 0; }
+    if (!j || !j->enabled()) { snprintf(why, size, "Turn on %s economy to buy", cur); return 0; }
     return 1;
 }
 unsigned pe_ward_junk(void) { const PeJunkApi *j = pe_junk(); return j && pe_wardrobe_host()->game_loaded() ? (unsigned)j->junk() : 0u; }

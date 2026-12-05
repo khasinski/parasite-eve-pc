@@ -14,21 +14,13 @@ static int stub_neg1(void) { return -1; }
 static int stub_valid_bank(int bank) { return bank >= 0; }
 static int stub_legacy_import(char *out, size_t cap) { (void)out; (void)cap; return 0; }
 static void stub_void(void) {}
-static int stub_rebuild(const char *b, char *w, size_t n) {
-    (void)b;
-    if (w && n) snprintf(w, n, "not supported");
-    return 0;
-}
-static int stub_build_all(int *b, int *s, int *f) {
-    if (b) *b = 0;
-    if (s) *s = 0;
-    if (f) *f = 0;
-    return 0;
-}
 
 static const PeWardrobeHost k_plain_host = {
     "plain",
     "default",
+    "Default outfit",
+    "junk",
+    "Junk",
     stub_init,
     stub_char,
     stub_zero,
@@ -40,8 +32,8 @@ static const PeWardrobeHost k_plain_host = {
     stub_zero,
     stub_void,
     stub_legacy_import,
-    stub_rebuild,
-    stub_build_all,
+    NULL,
+    NULL,
 };
 
 static int stub_skin_avail(const char *f) { (void)f; return 0; }
@@ -65,6 +57,7 @@ static const PeWardrobeBackend k_plain_backend = {
     stub_zero,
     stub_skin_ready,
     stub_skin_reg,
+    NULL,
 };
 
 static int stub_pack_and_write(const void *ctx, const void *m, const void *rig,
@@ -116,6 +109,9 @@ void pe_wardrobe_game_register(const PeWardrobeHost *host, const PeWardrobeBacke
             pe_wardrobe_set_default_game(host->game_id);
         }
         if (host->default_character && *host->default_character) s_host.default_character = host->default_character;
+        if (host->default_outfit_label && *host->default_outfit_label) s_host.default_outfit_label = host->default_outfit_label;
+        s_host.currency_service = host->currency_service;
+        if (host->currency_name && *host->currency_name) s_host.currency_name = host->currency_name;
         if (host->init) s_host.init = host->init;
         if (host->active_character) s_host.active_character = host->active_character;
         if (host->game_loaded) s_host.game_loaded = host->game_loaded;
@@ -140,6 +136,7 @@ void pe_wardrobe_game_register(const PeWardrobeHost *host, const PeWardrobeBacke
         if (backend->instant) s_backend.instant = backend->instant;
         if (backend->appearance_ready) s_backend.appearance_ready = backend->appearance_ready;
         if (backend->register_builder) s_backend.register_builder = backend->register_builder;
+        if (backend->validate_pack_char) s_backend.validate_pack_char = backend->validate_pack_char;
     }
     s_registered = 1;
 }

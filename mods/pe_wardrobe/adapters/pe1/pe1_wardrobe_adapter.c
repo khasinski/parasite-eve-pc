@@ -88,6 +88,9 @@ static void pe1_init(const char *mod_id) {
 static const PeWardrobeHost k_pe1_host = {
     "pe1",
     "aya",
+    "Aya's own clothes",
+    "junk",
+    "Junk",
     pe1_init,
     pe1_active_char,
     pe1_game_loaded,
@@ -113,6 +116,7 @@ static const PeWardrobeBackend k_pe1_backend = {
     pe1_skin_instant,
     pe1_skin_appearance_ready,
     pe1_skin_register_builder,
+    NULL,
 };
 
 void pe_wardrobe_game_register_builtin(void) {

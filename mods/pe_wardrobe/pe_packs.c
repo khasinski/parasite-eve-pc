@@ -76,7 +76,7 @@ typedef struct {
 typedef struct {
     char id[PE_ID_MAX + 1], name[48], version[16];
     char path[1100];
-    int zip;
+    int zip, is_source;
     int nchars, refused_chars;
     char refused[96];                   /* empty: loaded */
     PePackChar ch[PE_MAX_CHARS];
@@ -305,13 +305,19 @@ static int pe_check_char(const PePack *p, const char *folder, char *why, size_t 
     return ok;
 }
 
-/* One character: its character.json, every required file, and their shape. */
+static int pe_pack_acc_exists(void *ctx, const char *rel) { return pe_pack_exists((const PePack *)ctx, rel); }
+static int pe_pack_acc_read(void *ctx, const char *rel, unsigned char **data, unsigned *size, unsigned max) {
+    return pe_pack_file((const PePack *)ctx, rel, data, size, max);
+}
+
+/* One character: its character.json, and game-appropriate asset validation. */
 static int pe_read_char(PePack *p, const char *folder) {
     PePackChar *c;
     char rel[160];
     cJSON *j;
     const char *name, *group, *tier;
     unsigned price, i;
+    const PeWardrobeBackend *be = pe_wardrobe_backend();
     if (p->nchars == PE_MAX_CHARS) { ++p->refused_chars; return 0; }
     if (!pe_valid_folder(folder) || strlen(p->id) + 1 + strlen(folder) > PE_KEY_MAX) {
         pe_mod_log("pe_wardrobe", "pack %s: character %s refused (folder name)", p->id, folder);
@@ -330,22 +336,33 @@ static int pe_read_char(PePack *p, const char *folder) {
         cJSON_Delete(j);
         return 0;
     }
-    for (i = 0; i < sizeof s_required / sizeof s_required[0]; ++i) {
-        snprintf(rel, sizeof rel, "characters/%s/%s", folder, s_required[i]);
-        if (!pe_pack_exists(p, rel)) {
-            pe_mod_log("pe_wardrobe", "pack %s: character %s refused (%s missing)", p->id, folder, s_required[i]);
+    if (be->validate_pack_char) {
+        PeWardrobePackAccess acc = {p, pe_pack_acc_exists, pe_pack_acc_read};
+        char why[96] = "";
+        if (!be->validate_pack_char(&acc, folder, p->is_source, why, sizeof why)) {
+            pe_mod_log("pe_wardrobe", "pack %s: character %s refused (%s)", p->id, folder, why[0] ? why : "validation failed");
             ++p->refused_chars;
             cJSON_Delete(j);
             return 0;
         }
-    }
-    {
-        char why[96];
-        if (!pe_check_char(p, folder, why, sizeof why)) {
-            pe_mod_log("pe_wardrobe", "pack %s: character %s refused (%s)", p->id, folder, why);
-            ++p->refused_chars;
-            cJSON_Delete(j);
-            return 0;
+    } else if (!p->is_source && strcmp(pe_wardrobe_default_game(), "pe1") == 0) {
+        for (i = 0; i < sizeof s_required / sizeof s_required[0]; ++i) {
+            snprintf(rel, sizeof rel, "characters/%s/%s", folder, s_required[i]);
+            if (!pe_pack_exists(p, rel)) {
+                pe_mod_log("pe_wardrobe", "pack %s: character %s refused (%s missing)", p->id, folder, s_required[i]);
+                ++p->refused_chars;
+                cJSON_Delete(j);
+                return 0;
+            }
+        }
+        {
+            char why[96];
+            if (!pe_check_char(p, folder, why, sizeof why)) {
+                pe_mod_log("pe_wardrobe", "pack %s: character %s refused (%s)", p->id, folder, why);
+                ++p->refused_chars;
+                cJSON_Delete(j);
+                return 0;
+            }
         }
     }
     c = &p->ch[p->nchars++];
@@ -426,6 +443,7 @@ static void pe_read_pack(const char *entry, int zip) {
     if (pe_json_str(j, "name")) snprintf(p->name, sizeof p->name, "%s", pe_json_str(j, "name"));
     if (pe_json_str(j, "version")) snprintf(p->version, sizeof p->version, "%s", pe_json_str(j, "version"));
     if (id) snprintf(p->id, sizeof p->id, "%.*s", PE_ID_MAX, id);
+    p->is_source = (kind && strcmp(kind, "source") == 0);
     if (!cJSON_IsNumber(format) || format->valueint != 1) snprintf(p->refused, sizeof p->refused, "pack format isn't 1");
     else if (!id || !pe_valid_id(id)) snprintf(p->refused, sizeof p->refused, "bad id (a-z, 0-9, -; at most 31)");
     else if (cJSON_IsNumber(minw) && minw->valueint > 1) snprintf(p->refused, sizeof p->refused, "needs a newer Wardrobe");

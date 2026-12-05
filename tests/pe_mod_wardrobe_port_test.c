@@ -58,7 +58,7 @@ static void write_text(const char *rel, const char *text) {
 
 static void test_multi_char_and_slot_profile(void) {
     static const PeWardrobeHost k_re2 = {
-        "re2", "leon", NULL, mock_active_char,
+        "re2", "leon", "Default outfit", NULL, "Points", NULL, mock_active_char,
         NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
     };
     char ini[1200];
@@ -119,10 +119,25 @@ static void make_pack(const char *folder, const char *pack_json) {
     }
 }
 
+static void make_source_pack(const char *folder, const char *pack_json) {
+    char p[1200];
+    snprintf(p, sizeof p, "%s/packs/%s/characters/hero", s_dir, folder);
+    SDL_CreateDirectory(p);
+    snprintf(p, sizeof p, "packs/%s/pack.json", folder);
+    write_text(p, pack_json);
+    snprintf(p, sizeof p, "packs/%s/LICENSE", folder);
+    write_text(p, "MIT");
+    snprintf(p, sizeof p, "packs/%s/characters/hero/character.json", folder);
+    write_text(p, "{\"name\":\"Universal Hero\",\"group\":\"Test\",\"tier\":\"outfit\"}");
+    /* Notice: NO PE1 day1.bin..day8.bin files! Only a universal source mesh. */
+    snprintf(p, sizeof p, "packs/%s/characters/hero/model.glb", folder);
+    write_text(p, "glTF");
+}
+
 static void test_pack_target_game_filtering(void) {
     make_pack("p_pe1_only", "{\"format\":1,\"id\":\"pe1-only\",\"kind\":\"assets\"}");
     make_pack("p_pe2_pack", "{\"format\":1,\"id\":\"pe2-pack\",\"kind\":\"assets\",\"target_game\":\"pe2\",\"target_abi\":1}");
-    make_pack("p_universal", "{\"format\":1,\"id\":\"uni-pack\",\"kind\":\"source\",\"target_game\":\"any\"}");
+    make_source_pack("p_universal", "{\"format\":1,\"id\":\"uni-pack\",\"kind\":\"source\",\"target_game\":\"any\"}");
     make_pack("p_future_abi", "{\"format\":1,\"id\":\"future-abi\",\"kind\":\"assets\",\"target_game\":\"pe2\",\"target_abi\":99}");
 
     /* Under PE2: pe2-pack + uni-pack load (2); pe1-only & future-abi are refused */

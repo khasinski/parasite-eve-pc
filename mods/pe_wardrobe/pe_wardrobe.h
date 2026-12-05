@@ -29,13 +29,23 @@ typedef struct PeSkinAutoBuilder {
     int (*preview)(const char *folder, PeModelSource *out);
 } PeSkinAutoBuilder;
 
+typedef struct PeWardrobePackAccess {
+    void *ctx;
+    int (*exists)(void *ctx, const char *rel);
+    int (*read)(void *ctx, const char *rel, unsigned char **data, unsigned *size, unsigned max);
+} PeWardrobePackAccess;
+
 /* ---- game adapters (pe_wardrobe_game.c + adapters/<game>/) ----
- * Split into two small, composable interfaces:
- *   PeWardrobeHost    — game identity, active character, session state, native banks, reload
- *   PeWardrobeBackend — runtime skin loader, caching, previews, on-demand builders (optional) */
+ * Split into three small, composable interfaces:
+ *   PeWardrobeHost       — game identity, active character, currency, session state, native banks
+ *   PeWardrobeBackend    — runtime skin loader, caching, previews, pack validation (optional)
+ *   PeWardrobeSkinPacker — importer binary serializer (optional) */
 typedef struct PeWardrobeHost {
     const char *game_id;                    /* "pe1", "pe2", "re2", ... */
     const char *default_character;          /* "aya", "leon", ... */
+    const char *default_outfit_label;       /* "Aya's own clothes", "Default outfit" */
+    const char *currency_service;           /* "junk", "bp", or NULL (all free) */
+    const char *currency_name;              /* "Junk", "BP", "Points" */
     void (*init)(const char *mod_id);       /* register game hooks, built-in costumes, optional menu */
     const char *(*active_character)(void);  /* current playable character ("aya", "leon", "claire") */
     int  (*game_loaded)(void);              /* a save / gameplay session is active */
@@ -61,6 +71,7 @@ typedef struct PeWardrobeBackend {
     int  (*instant)(void);
     int  (*appearance_ready)(const PeCostume *c);
     int  (*register_builder)(const PeSkinAutoBuilder *builder);
+    int  (*validate_pack_char)(const PeWardrobePackAccess *acc, const char *folder, int is_source, char *why, size_t cap);
 } PeWardrobeBackend;
 
 typedef struct PeWardrobeSkinPacker {
