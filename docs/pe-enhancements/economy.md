@@ -61,8 +61,7 @@ keep separate progress. An Enhanced rare reward that could not fit waits for you
 Turn it off to make every installed outfit free to wear. Your purchases stay owned. If you
 turn the rules back on, outfits you wore for free still require purchase.
 
-**Combat → Smoke Grenades** sells Smoke Grenades for Junk (15 before discounts). A Smoke Grenade
-escapes an ordinary battle.
+**F1 → PE Enhancements → Combat → Smoke Grenades** sells Smoke Grenades for 15 Junk before price modifiers. Buy in the field with a free bag slot and press **Buy** twice to confirm. In battle, a grenade guarantees escape when every living active enemy allows it. Grenades you already carry still work if you turn off Junk economy.
 
 ## Super Junk and Duper Junk
 
@@ -119,6 +118,31 @@ Manage mods name: **PE Enhancements: shops**. Needs Economy.
   and the Workshop.
 - **Wayne junk refund** is off by default. When on, a failed craft refunds 300 Junk while Junk
   economy is off.
+
+### Wayne's equipment services
+
+Open **Wayne's Workshop** to rename gear or prepare for another EX Game.
+
+| Service | How it works |
+| --- | --- |
+| **Rename Gear** | Rename an owned weapon or piece of armor for 8 Junk. Leave the name blank to restore the original name for free. |
+| **EX Registration** | Pay 150 Junk once per item to carry an extra weapon or piece of armor into the next EX Game. Registration includes an optional free rename. |
+| **EX Summary** | Preview the free weapon and armor that will be in Aya's Day 1 bag, and the gear that will be available in the Day 2 Archive. |
+| **EX Archive** | Reclaim gear for free from Day 2 onward. Registered gear and eligible one-time Chrysler rewards go here, including their equipment upgrades. Eligible Chrysler gear is archived for free. |
+
+The Archive holds up to 64 pieces of equipment. Use **EX Summary** to check the projected capacity before registering extra gear.
+
+## Equipment upgrades
+
+| Goal | Where to do it |
+| --- | --- |
+| Raise a weapon's Attack, Range, or Bullets stat | Spend Bonus Points on the weapon from Aya's equipment menu. Each stat point costs 100 BP. |
+| Move a bonus or effect from donor gear | Use the game's Tool or Super Tool transfer. A Tool consumes the donor. A Super Tool preserves the donor, and the Catalog can salvage effects left on gear consumed by a normal Tool. |
+| Add room for another effect | Use **Mod Permit Card** in Wayne's Workshop with a Mod Permit in the bag. The service adds one empty slot up to the item's slot limit. |
+| Reuse an effect on equipped gear | Unlock it through **Dismantle** or **Tool salvage**, then select **Install** in the [Mod Catalog](#mod-catalog). Check the price and the slot before confirming. |
+| Recover a dismantled weapon | Use **Rebuild** in Wayne's Workshop or the Catalog. The weapon retains its stat bonuses and slot count, with empty effect slots. |
+
+The [weapon balance settings](combat.md#weapon-and-armor-effects) change how gear and installed effects perform in battle. Equipment upgrades change the individual item.
 
 ## Mod Catalog
 

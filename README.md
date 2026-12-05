@@ -68,8 +68,8 @@ Settings are saved in `pe_mods.ini`. The [mod directory](docs/MODS.md) lists ava
 
 **In game, press F1 and open PE Enhancements.**
 
-- [PE Enhancements player guide](docs/pe-enhancements/README.md) explains movement, combat,
-  inventory, shops, and collection features, including what’s enabled by default.
+- [PE Enhancements player guide](docs/pe-enhancements/README.md) covers QoL settings, the sewer and
+  Chrysler minimaps, combat and EX options, Wayne's equipment services, Bestiary, and Wardrobe.
 - [Super Junk and Duper Junk](docs/pe-enhancements/economy.md#super-junk-and-duper-junk) explains
   how to earn bundles, turn them into spendable Junk, and change the rules.
 
