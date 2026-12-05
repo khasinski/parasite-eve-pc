@@ -858,6 +858,9 @@ static void test_v2_pack_same(void) {
                             const PePhoneCall *a = picker_pick(&s_kold, &x, &ro, roll), *b = picker_pick(&s_knew, &x, &rn, roll);
                             ++picks;
                             if (b && !strcmp(b->key, "pe1/park_wayne") && !(tone & (1 << PE_CALL_SERIOUS))) { ++wayne; break; }
+                            /* Intentional v2 fix: pe1/dc_regina is now scoped to areas = museum (195, 196, 237, 238, 340) */
+                            if (a && !strcmp(a->key, "pe1/dc_regina") &&
+                                x.room != 195 && x.room != 196 && x.room != 237 && x.room != 238 && x.room != 340) break;
                             if (!a || !b) {
                                 if (a != b) printf("room %d story 0x%X tone %d: %s / %s\n", x.room, story, tone, a ? a->key : "-", b ? b->key : "-");
                                 assert(a == b);

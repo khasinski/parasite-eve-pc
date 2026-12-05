@@ -179,6 +179,7 @@ pool = dino
 caller = Regina
 tone = funny
 day = 5
+areas = museum
 once = yes
 them: S.O.R.T. Headquarters. Who is this?
 them: How'd you get this number?
