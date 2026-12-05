@@ -18,7 +18,7 @@ static void pe_ctl_setting(const char *args) {
     for (i = 0; i < pe_menu_row_count(); ++i) {
         PeMenuRow *r = pe_menu_row(i);
         snprintf(row_key, sizeof row_key, "%s/%s", r->page, r->label);
-        if (strcmp(key, row_key)) continue;
+        if (strcmp(key, row_key) && !(r->key && !strcmp(key, r->key))) continue;   /* PAGE/LABEL, or a fixed key */
         if (r->kind == PE_ROW_TOGGLE) { if (value < 0 || value > 1) goto invalid; }
         else if (r->kind == PE_ROW_CHOICE) { if (value < 0 || (unsigned)value >= r->count) goto invalid; }
         else if (r->kind == PE_ROW_INT) { if (value < r->minimum || value > r->maximum) goto invalid; }

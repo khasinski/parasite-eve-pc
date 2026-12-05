@@ -48,6 +48,61 @@ void pe_ward_say(const char *text) {
 }
 const char *pe_ward_last_said(void) { return s_said[0] ? s_said : "-"; }
 
+static int pe_wardrobe_wearing(void) { return g_pe_costumes_api.worn && g_pe_costumes_api.worn() != NULL; }
+
+static const char k_wardrobe_calls[] =
+    "format = 2\n"
+    "\n"
+    "[defaults]\n"
+    "needs = mod.pe_wardrobe wardrobe.wearing\n"
+    "once = yes\n"
+    "\n"
+    "[pack wardrobe]\n"
+    "title = Wardrobe Reactions\n"
+    "author = PE Enhancements\n"
+    "version = 1\n"
+    "\n"
+    "[daniel_outfit]\n"
+    "caller = daniel\n"
+    "kind = story\n"
+    "tone = funny\n"
+    "day = 2-5\n"
+    "priority = 8\n"
+    "them: Dollis. Half the precinct's asking where you found time to change outfits.\n"
+    "aya: Long story, Daniel.\n"
+    "them: Just make sure you can still run in it.\n"
+    "\n"
+    "[wayne_outfit]\n"
+    "caller = wayne\n"
+    "kind = story\n"
+    "tone = funny\n"
+    "day = 2-6\n"
+    "priority = 7\n"
+    "them: Armory, Wayne. Looking sharp out there, {name}.\n"
+    "aya: Word travels fast.\n"
+    "them: Baker's too busy to check the dress code today anyway.\n"
+    "\n"
+    "[cathy_outfit]\n"
+    "caller = Cathy\n"
+    "kind = chatter\n"
+    "tone = serious\n"
+    "day = 2-4\n"
+    "them: 17th Precinct, Cathy. Glad you found something warmer to wear out there.\n"
+    "aya: Thanks, Cathy. It's freezing tonight.\n";
+
+static void pe_wardrobe_tick(void) {
+    static int s_phone_tried;
+    if (!s_phone_tried) {
+        const PePhoneCallsApiV2 *v2 = (const PePhoneCallsApiV2 *)pe_service_get("phonecalls", 2);
+        s_phone_tried = 1;
+        if (v2) {
+            (void)v2->add_condition("wardrobe.wearing", pe_wardrobe_wearing);
+            (void)v2->add_file("wardrobe", "outfits.txt", k_wardrobe_calls);
+        }
+    }
+    pe_ward_profile_tick();
+}
+
 /* ---- the mod ---- */
 static void pe_reset(void) {
     if (pe_in_battle()) { pe_ward_say("Reset wardrobe outside battle"); return; }
@@ -74,7 +129,7 @@ static int wardrobe_init(void) {
     static const PeWardrobePacksApi packs_api = {sizeof(PeWardrobePacksApi), pe_packs_add_new};
     pe_service_publish("wardrobe_packs", 1, &packs_api, MOD_ID);   /* ... and adds them without a restart */
     pe_menu_register_action(PE_PAGE_DEBUG_COLLECTION, "Reset wardrobe", "Forget all costume unlocks and the costume worn.", pe_reset);
-    pe_menu_register_tick(pe_ward_profile_tick);
+    pe_menu_register_tick(pe_wardrobe_tick);
     return 0;
 }
 

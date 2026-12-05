@@ -53,4 +53,15 @@ static inline const char *pe_l10n_ui(const char *source) {
     const char *translated = api->localize(source);
     return translated && pe_format_compatible(source, translated) ? translated : source;
 }
+typedef struct PeLanguageApi {
+    const char *(*code)(void);         /* active language pack's code ("fr", "es", "ja"), or NULL for English */
+} PeLanguageApi;
+static inline const char *pe_l10n_language(void) {
+#ifdef PE_INTERFACE_TEXT_FALLBACK
+    return NULL;
+#else
+    const PeLanguageApi *api = (const PeLanguageApi *)pe_service_get("language", 1);
+    return api && api->code ? api->code() : NULL;
+#endif
+}
 #endif

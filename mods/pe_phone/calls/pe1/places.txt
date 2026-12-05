@@ -1,0 +1,94 @@
+format = 2
+
+# The game's phones and areas. A call names them (phones = central_park, areas = museum)
+# instead of room numbers. The room of the last phone Aya used is at F1 > Phone Calls >
+# Last phone. Your own pack can add rooms to these phones, or define new ones.
+
+[phone carnegie_hall]
+place = Carnegie Hall
+rooms = 20
+
+[phone sewer_emergency]
+place = the sewer's emergency phone
+rooms = 32
+
+[phone precinct]
+place = the 17th Precinct
+rooms = 42
+
+[phone museum_first]
+place = the museum, first visit
+rooms = 195
+
+[phone central_park]
+place = Central Park and the zoo
+rooms = 59 64 75 87
+
+[phone street_day3]
+place = the blocked-off street, morning
+rooms = 97
+
+[phone precinct_attack]
+place = the precinct after the attack
+rooms = 99 112
+
+[phone hospital]
+place = St. Francis Hospital
+rooms = 126 138 154 325
+
+[phone warehouse]
+place = the warehouse
+rooms = 266
+
+[phone chinatown]
+place = Chinatown
+rooms = 163
+
+[phone under_city]
+place = the sewer and subway under the city
+rooms = 176 184
+
+[phone museum_second]
+place = the museum, second visit
+rooms = 196 237 238 340
+
+[phone cruiser]
+place = the Navy cruiser
+rooms = 276
+
+[area carnegie]
+place = Carnegie Hall
+phones = carnegie_hall sewer_emergency
+
+[area precinct]
+place = the 17th Precinct
+phones = precinct precinct_attack
+
+[area central_park]
+place = Central Park and the zoo
+phones = central_park
+
+[area museum]
+place = the Museum of Natural History
+phones = museum_first museum_second
+
+[area hospital]
+place = St. Francis Hospital
+phones = hospital
+
+[area chinatown]
+place = Chinatown
+phones = chinatown
+
+[area under_city]
+place = under the city
+phones = under_city
+
+[area cruiser]
+place = the Navy cruiser
+phones = cruiser
+
+[area manhattan]
+place = Manhattan
+phones = street_day3 warehouse
+areas = carnegie precinct central_park museum hospital chinatown under_city

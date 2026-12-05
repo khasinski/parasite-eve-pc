@@ -1,0 +1,39 @@
+format = 2
+
+# Day 1: Christmas Eve: Carnegie Hall and the sewer.
+# The day's set calls: each plays once at its phones, highest priority first, before any
+# random call. Chain them with after so the story carries on from phone to phone.
+
+[defaults]
+day = 1
+kind = story
+
+[sewer_emergency]
+caller = emergency_line
+tone = serious
+phones = sewer_emergency
+priority = 10
+once = yes
+them: Emergency line. What's the situation?
+aya: Officer Brea, NYPD. I'm in the sewers under Carnegie Hall.
+them: ...The sewers? Ma'am, how did you get down there?
+aya: I followed someone. Send a unit to the gate by the Hall.
+them: Every unit is tied up at the Hall. Hold your position.
+aya: That's not really an option.
+
+# Each plays once, at its own phones on its own day, before the random calls. See The phones above.
+
+# ---- Day 1: Carnegie Hall ----
+
+[hall_report]
+caller = desk_sergeant
+tone = serious
+phones = carnegie_hall
+priority = 10
+once = yes
+them: 17th Precinct.
+aya: Officer Brea. I'm inside Carnegie Hall. People burned in their seats. Send medics.
+them: Brea, how many people are we talking about?
+aya: I stopped counting. One of the actresses did it. She's still in the building.
+them: Fire department's on the way. Stay where you are.
+aya: She won't.

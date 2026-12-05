@@ -1,0 +1,265 @@
+format = 2
+
+# The random calls: when no set call is waiting, one of these plays, by weight, avoiding the
+# last five played. Day ranges and phones narrow where each can come up.
+
+[nypd_desk]
+caller = NYPD Desk
+tone = funny
+day = 1
+weight = 2
+once = yes
+them: 17th Precinct, Sergeant Hall speaking.
+aya: It's Brea. I'm at Carnegie Hall. Send everyone you've got.
+them: Brea, it's Christmas Eve. Everyone I've got is one guy.
+aya: Then send him.
+them: He's eating.
+
+[daniel_cordon]
+caller = daniel
+tone = serious
+day = 1
+phones = carnegie_hall
+weight = 2
+once = yes
+them: Dollis.
+aya: It's me. Is the cordon holding?
+them: Barely. Two firemen want past the tape. They say it's their fire.
+aya: Hold them back. People started burning before anything else did.
+them: Then why are you still in there?
+aya: Because she is.
+
+[pizza]
+caller = John's of Times Square
+tone = funny
+day = 1
+them: John's on Forty-Fourth. We close in ten.
+aya: Daniel asked me to get six pies to Carnegie Hall for the fire crews. You still delivering?
+them: For the fire guys? Sure. How do they like them?
+aya: Anything but well done.
+
+[wrong_number]
+caller = ???
+tone = funny
+day = 1
+them: Carnegie Hall box office.
+aya: I was trying to get security. Tonight's show is over.
+them: I can exchange your tickets for tomorrow.
+aya: There's no show tomorrow either.
+them: We have excellent seats for Friday.
+aya: I bet you do.
+
+[sewer_static]
+caller = emergency_line
+tone = funny
+day = 1
+phones = sewer_emergency
+weight = 2
+them: Emergency line. Where are you calling from?
+aya: The sewer under Carnegie Hall.
+them: ...kssh... Did you say the theater?
+aya: Under it.
+them: ...kssh... Can you get to a window?
+aya: Put me down for a no.
+
+# ======== Any day ========
+
+[daniel_checkin]
+caller = daniel
+tone = serious
+day = 1-5
+them: Yeah, Dollis.
+aya: It's me. I'm still in one piece.
+them: Where are you?
+aya: Still inside.
+them: You don't sound fine.
+aya: I didn't say fine. I said one piece.
+
+[precinct_quiet]
+caller = desk_sergeant
+tone = serious
+day = any
+them: 17th Precinct.
+aya: It's Brea. Anything I should know?
+them: Phones haven't stopped. You're the first call that isn't screaming.
+aya: Give it a minute.
+
+[time_line]
+caller = Time Line
+tone = funny
+day = any
+them: At the tone, the time will be... late.
+them: Temperature: rising.
+aya: Thanks. I noticed.
+
+[landlord]
+caller = Landlord
+tone = funny
+day = any
+them: Building office.
+aya: It's Brea in 4C. Just making sure the building's still standing.
+them: It is. Your rent, however, is still late.
+aya: I'm a little busy saving New York.
+them: New York doesn't pay my rent.
+
+[salesman]
+caller = Salesman
+tone = funny
+day = any
+them: Empire Insurance, claims.
+aya: Does my policy cover fire?
+them: Great question! Have you had a fire?
+aya: Several.
+them: Then I'm afraid it's a little late for that policy. But I can offer you-
+aya: No.
+
+# ======== Day 1 and 2: Christmas ========
+
+[radio]
+caller = 1010 WINS
+tone = funny
+day = 1-2
+them: 1010 WINS traffic desk.
+aya: Officer Brea, NYPD. Tell your listeners to stay off Seventh Avenue.
+them: Accident?
+aya: Something like that. Only fire trucks are getting through.
+them: Got it. Traffic and weather together: jammed, and hot.
+
+# ======== Day 2 on: the precinct, Wayne, the Chief ========
+
+[wayne_stock]
+caller = wayne
+tone = serious
+day = 2-6
+them: Armory, Wayne. If it's about ammo, so is everybody's.
+aya: It's Aya. I want something better than ammo.
+them: Now you're talking. Bring me junk and I'll make you something nice.
+
+[wayne_junk]
+caller = wayne
+tone = serious
+day = 2-6
+them: Armory, Wayne.
+aya: Wayne, it's Aya. I've got a bag of junk for you.
+them: What's in it?
+aya: Mostly things that used to be guns.
+them: Used to be? What did you do to them?
+aya: I used them.
+
+[dispatch]
+caller = dispatch
+tone = serious
+day = 2-4
+them: Dispatch. Go ahead.
+aya: Brea. What are you hearing out there?
+them: Three calls about animals at the door. Same detail in every one.
+aya: Which detail?
+them: They all thought it was a person knocking.
+
+[baker_status]
+caller = chief_baker
+tone = serious
+day = 2-5
+them: Baker.
+aya: Brea, sir.
+them: Tell me you have good news.
+aya: I'm still standing.
+them: In this city right now, that counts.
+
+[baker_press]
+caller = chief_baker
+tone = serious
+day = 2
+weight = 2
+once = yes
+them: Baker.
+aya: Brea, sir. You wanted my statement on the Hall.
+them: The press wants to know if it was arson. What do I tell them?
+aya: I watched people catch fire, sir. Nobody lit a match.
+them: So I tell them we're still taking statements.
+
+[coroner]
+caller = Medical Examiner
+tone = serious
+day = 2
+weight = 2
+once = yes
+them: Medical Examiner's office.
+aya: Brea, NYPD. The Carnegie Hall victims: was there smoke in their lungs?
+them: Hardly any. Most of them died before they could breathe it.
+aya: That fits. They started burning before there was any smoke.
+them: Officer, nothing in my books fits that.
+
+[hold]
+caller = Switchboard
+tone = funny
+day = 2-5
+them: You have reached the NYPD. If this is an emergency, press one.
+aya: It's a rotary phone.
+them: For all other calls, please hold.
+them: ...Your call is important to us.
+aya: I'll go find a person.
+
+[library]
+caller = The Strand
+tone = funny
+day = 2-5
+them: Strand Books. Can I help you find something?
+aya: Do you have anything on spontaneous human combustion?
+them: Fiction or nonfiction?
+aya: It was nonfiction when I saw it.
+
+# ======== Day 3 on ========
+
+[maeda_samples]
+caller = maeda
+tone = serious
+day = 3-5
+them: Hello? Maeda.
+aya: It's Aya. Anything new on the sample?
+them: Aya. Did you ever feel heat before you saw the fire?
+aya: Why are you asking?
+them: I put a drop of the sample on a cold slide. The glass is warm now.
+aya: What did you put under it?
+them: Nothing. It's sitting on the table.
+
+[daniel_coffee]
+caller = daniel
+tone = serious
+day = 3-5
+them: Dollis.
+aya: It's me. Got a minute?
+them: For you? Always. You eat anything today?
+aya: Does coffee count?
+them: Not three days running, it doesn't.
+
+# ======== Day 4 on ========
+
+[daniel_alone]
+caller = daniel
+tone = serious
+day = 4-5
+weight = 2
+once = yes
+them: Dollis.
+aya: It's me. No reason. I just wanted to hear somebody normal.
+them: Normal? You must be desperate.
+them: ...Hey. Whatever happens next, don't do it alone.
+aya: I won't.
+them: I mean it.
+aya: So do I.
+
+[evac_callback]
+caller = Mrs. Alvarez
+tone = serious
+day = 3
+weight = 2
+once = yes
+them: Hello? Who is this?
+aya: Officer Brea, NYPD. Dispatch gave me your number. You didn't evacuate.
+them: I can't. My son's on his way home from Jersey.
+them: If I'm gone, he walks into an empty apartment.
+aya: Tape a note to the door. Tell him where you went.
+them: He's nineteen. He thinks he knows everything.
+aya: Then he knows how to read a note on his own front door.
+them: ...All right. I'll go.

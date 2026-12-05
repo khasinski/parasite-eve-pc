@@ -331,7 +331,7 @@ typedef struct PeProfileTransactionsApi {
  * ASCII in the game's glyphs (letters, digits, space and . , : ! ? ' - + * % /); "{name}" is the
  * name the player gave Aya. Aya's lines are drawn "{name}: text", the caller's "caller: text".
  * Packs register at their init (list "pe_phone" in requires); the game's own calls are a pack too
- * (pe_phone/calls/pe1.txt, read as text; players add .txt files in their pe_calls folder). Keys are
+ * (the pe_phone/calls/pe1 folder, read as text; players add .txt files and folders in pe_calls). Keys are
  * saved in the player's save ("pe1/pizza"): never rename one.
  * Events: "phone.call_start" and "phone.call_end", ctx the PePhoneCall. */
 enum { PE_CALL_AYA = 0, PE_CALL_CALLER = 1 };
@@ -357,8 +357,23 @@ typedef struct PePhoneCall {
     int priority;                      /* > 0: a set call that beats the random pool when it fits */
     const char *after;                 /* key of a call that must have been heard first, or NULL */
     const char *needs;                 /* conditions that must all hold, space-separated
-                                          ("warner.supplies"); NULL = none. See add_condition. */
+                                          ("warner.supplies", "!warner.met" must not hold); NULL = none.
+                                          See add_condition. */
+    /* Added by call files v2 (zero keeps v1 behaviour; see pe_phone_core.h): */
+    int kind;                          /* PE_CALL_KIND_*: 0 = from priority, as v1 */
+    const char *game;                  /* the game its phones are in: NULL or "pe1" = Parasite Eve */
+    const char *until;                 /* key of a call that, once heard, retires this one, or NULL */
+    const char *medium;                /* "call" (NULL), "radio"... */
+    const char *progress_name;         /* named game progress counter, or NULL */
+    unsigned progress_from, progress_to;
+    const char *does;                  /* comma-separated "action [arg]" run when finished, or NULL */
+    const char *group;                 /* at most one call of this group per playthrough, or NULL */
+    int ask_no;                        /* 1: gameplay call skips "Stay on the line?" when mode is Ask */
+    int disc;                          /* 1 or 2: only on that disc; 0 = any */
 } PePhoneCall;
+/* What a call is for (call files v2): gameplay calls ignore Call tone and come first, story calls
+ * are the day's set calls, chatter is the random pool. */
+enum { PE_CALL_KIND_AUTO = 0, PE_CALL_KIND_CHATTER = 1, PE_CALL_KIND_STORY = 2, PE_CALL_KIND_GAMEPLAY = 3 };
 
 typedef struct PePhoneContext {
     int room;                          /* map number of the phone, or -1 */
@@ -381,6 +396,62 @@ typedef struct PePhoneCallsApi {
      * before pe_phone offers it from its first frame). 0 ok, -1 refused (logged). */
     int (*add_condition)(const char *name, int (*holds)(void));
 } PePhoneCallsApi;
+
+/* ---- "phonecalls" v2 (pe_phone): v1 and what call files v2 add ----
+ * pe_service_get("phonecalls", 2). The v1 functions work as in v1; `add` (calls as C structs) is
+ * deprecated: ship calls as text with add_file, so players and translators can edit them.
+ *
+ * add_file(pack, file, text): one call file of a pack this mod ships ("economy", "wayne.txt", its
+ *   text, copied). At init. The pack appears as pe_calls/<pack>/ to edit, kept up to date call by
+ *   call like the game's own (the player's edits stay), and is read from the next frame. Pack names
+ *   a-z 0-9 _ - (not pe1); files end in .txt. Give the pack "needs = mod.<your id>" if its calls
+ *   only make sense with your mod on: every mod gets that condition for free.
+ * add_action(name, run): an action a call's `does = name arg` can ask for once the call finishes.
+ *   Kept now; calls run actions from phase 2 (until then `does` is reserved in call files).
+ * find_phone / phone_at: the phones the files define. phone_at gives the phone in a room of a game
+ *   ("pe1", "75"), find_phone a phone by name.
+ * offer_spot: a save just happened at a call point of `game` (another game played in Parasite
+ *   Eve's field, like RE play's typewriters): the player's Phone calls setting then applies as after
+ *   a phone save, with that game's calls at that room. 0 taken, -1 refused (calls off, one is up).
+ *
+ * Out-structs and in-structs: set struct_size to sizeof your struct first.
+ * Events: "phone.call_ended" (const PePhoneCallEnded *) after every call, finished or cut short;
+ *   v1's "phone.call_start" and "phone.call_end" stay. */
+typedef struct PePhoneCallEnded {
+    uint32_t struct_size;
+    const PePhoneCall *call;
+    int finished;                      /* heard to its last box; 0: hung up, a box gone, a room change */
+    const char *how;                   /* "done", "hung up", "box closed", "room changed"... */
+    const char *game, *room;           /* where: "pe1", "75" */
+} PePhoneCallEnded;
+
+typedef struct PePhoneSpotOffer {
+    uint32_t struct_size;
+    const char *game;                  /* "re2"; NULL or "pe1": Parasite Eve */
+    const char *room;                  /* as that game's phones name it in call files: "1-03" */
+    unsigned story;                    /* Parasite Eve's variable 74, else 0 */
+    int day;                           /* Parasite Eve's Day 1..6, else 0 */
+} PePhoneSpotOffer;
+
+typedef struct PePhonePlace {
+    uint32_t struct_size;
+    const char *name, *place, *game, *rooms;   /* "central_park", "Central Park", "pe1", "75" */
+} PePhonePlace;
+
+typedef struct PePhoneCallsApiV2 {
+    uint32_t struct_size;
+    int (*add)(const PePhoneCall *call);            /* deprecated: use add_file */
+    const PePhoneCall *(*find)(const char *key);
+    const PePhoneCall *(*pick)(const PePhoneContext *context);
+    int (*heard)(const char *key);
+    void (*reset)(void);
+    int (*add_condition)(const char *name, int (*holds)(void));
+    int (*add_file)(const char *pack, const char *file, const char *text);
+    int (*add_action)(const char *name, int (*run)(const char *arg));
+    int (*find_phone)(const char *name, PePhonePlace *out);                /* 0 found */
+    int (*phone_at)(const char *game, const char *room, PePhonePlace *out); /* 0 found */
+    int (*offer_spot)(const PePhoneSpotOffer *spot);
+} PePhoneCallsApiV2;
 
 /* ---- "bp" v1 (pe_bp, BP Overhaul preview): what the game's Bonus Points buy ----
  * Reads the upgrades a save holds and buys, refunds or grants them through the same checked

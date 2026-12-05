@@ -27,13 +27,12 @@
 
 #include "pe_game.h"
 #include "pe_mod_host.h"
-#include "pe_phone.h"
 #include "pe1/game_state.h"
 #include "pe1/menu_state.h"
 #include "pe1/scene_dispatch.h"
 #include "pe1/script_queue.h"
+#include "pe1_adapter.h"
 
-#define PE_STORY_VAR    74
 #define PE_FORGET_FREE  30   /* settled frames after a question with no save */
 #define PE_NO_SAVE_GAP  10   /* settled frames after a question with no save, before asking anyway */
 
@@ -45,13 +44,12 @@ static int s_quiet;                    /* our call is up: the phone's pages aren
 static int s_free;
 static int s_card_open;                /* the memory card screen was open at the last frame */
 static int s_token = -1;
-static PePhoneSpot s_spot = {-1, 0};
-static PePhoneSpot s_seen = {-1, 0};   /* the last phone seen, for F1 */
+static PePhoneSpot s_spot = {-1, 0, 0, "pe1", ""};
+static PePhoneSpot s_seen = {-1, 0, 0, "pe1", ""};   /* the last phone seen, for F1 */
 
 static PePhoneSpot pe_here(void) {
     PePhoneSpot p;
-    p.room = pe_room_number();
-    p.story = g_ScriptVariableBank[PE_STORY_VAR];
+    pe1_spot_here(&p);
     return p;
 }
 
@@ -65,7 +63,7 @@ static int pe_on_page(void *ctx, void *user) {
     if (!kind) return 0;
     s_seen = pe_here();
     {
-        const int phone = kind == 3 || (kind == 1 && pe_phone_sound_base(s_seen.room) != 0);
+        const int phone = kind == 3 || (kind == 1 && pe1_sound_base(s_seen.room) != 0);
         pe_log("phone", "room=%d story=0x%X day=%d page=%u%s", s_seen.room, s_seen.story, pe_phone_story_day(s_seen.story),
                page->page, kind == 2 ? " story_save=1" : kind == 3 ? " use_phone=1" : phone ? "" : " not_phone=1");
         if (!phone) return 0;                          /* a new day's save, the debug room: no call */
@@ -85,7 +83,7 @@ static int pe_on_committed(void *ctx, void *user) {
     (void)user;
     if (s_state != SPOT_ASKED) return 0;
     pe_log("phone", "room=%d saved=1", s_spot.room);
-    if (pe_phone_mode() != PE_PHONE_OFF) (void)pe_phone_hold_begin();   /* keep her at the phone */
+    if (pe_phone_mode() != PE_PHONE_OFF) (void)pe1_hold_begin();   /* keep her at the phone */
     s_state = SPOT_SAVED;
     return 0;
 }
@@ -101,12 +99,12 @@ static int pe_on_frame(void *ctx, void *user) {
     (void)user;
     if (!pe_game_loaded() || g_SceneDispatchToken != s_token || s_state != SPOT_ASKED || s_kind != 1) return 0;
     if (!pe_phone_unsaved_on() || pe_phone_mode() == PE_PHONE_OFF) {
-        if (pe_phone_hold_active()) pe_phone_hold_release();
+        if (pe1_hold_active()) pe1_hold_release();
         return 0;
     }
     open = g_MemCardDialogState != 0;
-    if (open && !s_card_open && !pe_phone_hold_active()) (void)pe_phone_hold_begin();
-    else if (!open && s_card_open && pe_phone_hold_active()) {
+    if (open && !s_card_open && !pe1_hold_active()) (void)pe1_hold_begin();
+    else if (!open && s_card_open && pe1_hold_active()) {
         pe_log("phone", "room=%d saved=0 ask=1 held=1", s_spot.room);
         s_state = SPOT_SAVED;
     }
@@ -117,13 +115,13 @@ static int pe_on_frame(void *ctx, void *user) {
 static int pe_on_reset(void *ctx, void *user) {
     (void)ctx;
     (void)user;
-    pe_phone_spot_clear();
+    pe1_spot_clear();
     return 0;
 }
 
-void pe_phone_spot_tick(int settled) {
+void pe1_spot_tick(int settled) {
     const int token = g_SceneDispatchToken;
-    if (token != s_token) { s_token = token; pe_phone_spot_clear(); return; }
+    if (token != s_token) { s_token = token; pe1_spot_clear(); return; }
     if (s_state != SPOT_ASKED) return;
     if (!settled) { s_free = 0; return; }
     if (s_kind == 1 && pe_phone_unsaved_on() && pe_phone_mode() != PE_PHONE_OFF) {
@@ -134,35 +132,35 @@ void pe_phone_spot_tick(int settled) {
     }
     if (++s_free >= PE_FORGET_FREE) {
         pe_log("phone", "room=%d saved=0", s_spot.room);
-        pe_phone_spot_clear();
+        pe1_spot_clear();
     }
 }
 
-int pe_phone_spot_ready(PePhoneSpot *out) {
+int pe1_spot_ready(PePhoneSpot *out) {
     if (s_state != SPOT_SAVED) return 0;
     if (out) *out = s_spot;
     return 1;
 }
 
-void pe_phone_spot_clear(void) {
+void pe1_spot_clear(void) {
     s_state = SPOT_IDLE;
     s_free = 0;
     s_card_open = 0;
 }
 
-void pe_phone_spot_quiet(int on) { s_quiet = on; }
+void pe1_spot_quiet(int on) { s_quiet = on; }
 
-void pe_phone_spot_inject(void) {
+void pe1_spot_inject(void) {
     s_spot = pe_here();
     s_state = SPOT_SAVED;
 }
 
-void pe_phone_spot_status(char *out, unsigned size) {
+void pe1_spot_status(char *out, unsigned size) {
     if (s_seen.room < 0) snprintf(out, size, "none yet");
     else snprintf(out, size, "M%03d, story 0x%X, Day %d", s_seen.room, s_seen.story, pe_phone_story_day(s_seen.story));
 }
 
-void pe_phone_spot_register(const char *mod_id) {
+void pe1_spot_register(const char *mod_id) {
     /* ahead of every other page handler (a language pack's is EARLY), like Wayne's menu */
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_EARLY, mod_id);
     pe_hook_add(PE_HOOK_TEXT_PAGE, pe_on_page, NULL, PE_PRIORITY_EARLY - 100, mod_id);

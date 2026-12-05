@@ -155,15 +155,29 @@ foreach(mod IN LISTS pe_enabled_mods)
 endforeach()
 configure_file(pe_mod_list.c.in ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c @ONLY)
 
-# Phone Calls: the game's calls are a text file (pe_phone/calls/pe1.txt), built into the game as
-# bytes; players get an editable copy in their pe_calls folder. Editing it reconfigures the build.
+# Phone Calls: core lives in mods/pe_phone/*.c (game-agnostic), game adapter in
+# mods/pe_phone/adapters/<PE_PHONE_GAME>/*.c, and built-in calls in mods/pe_phone/calls/<PE_PHONE_GAME>/*.txt.
 if("pe_phone" IN_LIST PE_MOD_LIST)
-    set(pe_calls_txt ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1.txt)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${pe_calls_txt})
-    file(READ ${pe_calls_txt} pe_calls_hex HEX)
-    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," pe_calls_bytes "${pe_calls_hex}")
+    set(PE_PHONE_GAME "pe1" CACHE STRING "Game adapter and built-in call pack for pe_phone")
+    file(GLOB pe_phone_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/adapters/${PE_PHONE_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_phone_adapter_files})
+    set(pe_calls_dir ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/${PE_PHONE_GAME})
+    file(GLOB pe_calls_files CONFIGURE_DEPENDS RELATIVE ${pe_calls_dir} ${pe_calls_dir}/*.txt)
+    list(SORT pe_calls_files)
+    set(pe_calls_arrays "")
+    set(pe_calls_entries "")
+    set(pe_calls_count 0)
+    foreach(pe_calls_name ${pe_calls_files})
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${pe_calls_dir}/${pe_calls_name})
+        file(READ ${pe_calls_dir}/${pe_calls_name} pe_calls_hex HEX)
+        string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," pe_calls_bytes "${pe_calls_hex}")
+        string(APPEND pe_calls_arrays "static const unsigned char k_file${pe_calls_count}[] = {${pe_calls_bytes} 0};\n")
+        string(APPEND pe_calls_entries "    {\"${pe_calls_name}\", (const char *)k_file${pe_calls_count}, sizeof k_file${pe_calls_count} - 1},\n")
+        math(EXPR pe_calls_count "${pe_calls_count} + 1")
+    endforeach()
     file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c CONTENT
-        "/* Generated from mods/pe_phone/calls/pe1.txt: edit that file, not this one. */\nconst unsigned char g_pe_calls_pe1_txt[] = {@pe_calls_bytes@ 0};\nconst unsigned g_pe_calls_pe1_txt_size = sizeof g_pe_calls_pe1_txt - 1;\n"
+        "/* Generated from mods/pe_phone/calls/@PE_PHONE_GAME@/: edit those files, not this one. */\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/pe_phone/pe_phone_core.h\"\n\n@pe_calls_arrays@\nconst PePhoneText g_pe_calls_builtin[] = {\n@pe_calls_entries@};\nconst int g_pe_calls_builtin_count = @pe_calls_count@;\n"
         @ONLY)
     list(APPEND pe_mod_sources ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c)
 endif()
@@ -733,8 +747,13 @@ if(BUILD_TESTING AND "pe_phone" IN_LIST PE_MOD_LIST)
     # scenarios/phone_calls.py.
     pe_feature_test(phone-cancel ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_cancel_test.c)
     pe_feature_test(phone ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_test.c pe_phone/pe_phone_text.c
-        pe_phone/pe_phone_record.c pe_phone/pe_phone_pick.c pe_phone/pe_phone_file.c)
-    target_compile_definitions(test-mod-phone PRIVATE PE_PHONE_CALLS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1.txt")
+        pe_phone/adapters/pe1/pe1_text.c
+        pe_phone/pe_phone_record.c pe_phone/pe_phone_pick.c pe_phone/pe_phone_file.c
+        pe_phone/pe_phone_settings.c pe_phone/pe_phone_resolve.c pe_phone/pe_phone_update.c pe_phone/pe_phone_upgrade.c
+        pe_phone/pe_phone_kept.c pe_phone/pe_phone_report.c pe_phone/pe_phone_lang.c)
+    # the v1 pe1.txt (kept as a test file) and the pe1 pack it became: they must play the same calls
+    target_compile_definitions(test-mod-phone PRIVATE PE_PHONE_CALLS_FILE="${PROJECT_SOURCE_DIR}/tests/data/pe_phone_pe1_v1.txt"
+        PE_PHONE_PACK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1")
 endif()
 if(BUILD_TESTING)
     pe_feature_test(title-choice ${PROJECT_SOURCE_DIR}/tests/pe_mod_title_choice_test.c)
