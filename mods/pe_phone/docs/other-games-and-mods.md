@@ -89,6 +89,36 @@ aya: Who is this?
 them: ...
 ```
 
+### Example: Metal Gear Solid (`game = mgs` / Codec Radio)
+
+Games that use a radio/Codec instead of a phone can set `via = radio`, `accepts = radio call`, and `medium = radio` (which uses `*static...*` / `*static*` without phone ringing or hang-up sounds):
+
+```ini
+format = 2
+
+[point shadow_moses_codec]
+game = mgs
+place = Shadow Moses Codec
+rooms = helipad tank_hangar
+via = radio
+accepts = radio call
+
+[pool mgs]
+parent = crossover
+
+[mgs/codec_check]
+caller = Colonel
+game = mgs
+medium = radio
+kind = story
+phones = shadow_moses_codec
+priority = 12
+once = yes
+them: Frequency 140.85. Can you read me?
+aya: {name} here. Loud and clear.
+them: Good. Keep your eyes open out there.
+```
+
 ---
 
 ## 2. Writing Calls That React to Other Mods (`mod.<id>`)
