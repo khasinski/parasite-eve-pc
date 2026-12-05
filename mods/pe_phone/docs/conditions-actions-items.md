@@ -108,10 +108,26 @@ does = warner.arrive, economy.junk 100
 | Warehouse Key | `0xDC` | `220` | Port storage |
 | Chrysler Elevator Keys 1–7 | `0x38`–`0x3E` | `56`–`62` | EX Game Chrysler Building |
 
-### Weapons & Armor Ranges
-- **Clubs (Melee):** `0x3F`–`0x43` (`63`–`67`)
-- **Guns:** `0x44`–`0x94` (`68`–`148`), e.g. `M84F` (`0x44` / `aya.has.m84f`), `M9` (`0x45` / `aya.has.m9`), `M8000` (`0x48`), `P220` (`0x4B`).
-- **Armor:** `0x95`–`0xC7` (`149`–`199`).
+### Built-in Pools (`pool.<name>`)
+
+| Pool | Parent | Notes |
+|---|---|---|
+| `general` | *(top)* | Default pool for all calls. |
+| `crossover` | `general` | Has the built-in F1 switch **Crossover calls** (`pool.crossover` / `phone.crossovers`). |
+| `raccoon` | `crossover` | Resident Evil crossover calls. |
+| `ff` | `crossover` | Final Fantasy crossover calls. |
+| `dino` | `crossover` | Dino Crisis crossover calls. |
+
+### Stat Boosters, Crates & Equipment Ranges
+
+| Category | Hex ID Range | Decimal Range | Examples (`aya.has.<slug>` or ID) |
+|---|---|---|---|
+| Ammo & Crates | `0x01`–`0x05`, `0x1A`–`0x1C` | `1`–`5`, `26`–`28` | `0x04` (Maeda's Bullets), `0x05` (Rocket), `0x1A` (Ammo Crate) |
+| Parameter Boosters (+1 to +4) | `0x1D`–`0x34` | `29`–`52` | Offense `0x1D`–`0x20`, Range `0x21`–`0x24`, Bullet Cap `0x25`–`0x28`, Defense `0x29`–`0x2C`, Cr Evade `0x2D`–`0x30`, PE `0x31`–`0x34` |
+| Clubs (Melee) | `0x3F`–`0x43` | `63`–`67` | `aya.has.club_1` (`0x3F`) – `aya.has.club_5` (`0x43`) |
+| Guns | `0x44`–`0x94` | `68`–`148` | `aya.has.m84f` (`0x44`), `aya.has.m9` (`0x45`), `aya.has.m8000` (`0x48`), `aya.has.m96` (`0x49`), `aya.has.p220` (`0x4B`) |
+| Armor | `0x95`–`0xC7` | `149`–`199` | Any vest/armor slug or hex ID `0x95`–`0xC7` |
+| Gun Trading Cards | `0xDD`–`0xEB` | `221`–`235` | `0xDD` (GSP T-Card) – `0xEB` (Eagle T-Card) |
 
 ---
 

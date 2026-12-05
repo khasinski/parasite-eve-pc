@@ -30,6 +30,25 @@ aya: So far. {name} out.
 
 > **Allowed characters (English):** Letters `A-Z`, `a-z`, digits `0-9`, spaces, `{name}`, and `. , : ! ? ' - + * % /`. Quotes (`"`), semicolons (`;`), and other symbols aren't in the PS1 English font. *(For other languages with accented letters, Cyrillic, or CJK, see [Translating Calls](translating-calls.md).)*
 
+### Line Length & Dialogue Box Tips
+- Each dialogue box holds up to **3 lines** (~272 pixels wide — roughly **80–95 characters total** per `them:`/`aya:` line, including the caller name).
+- Longer lines automatically spill into a second box with the speaker's name repeated. To keep calls snappy and well-paced, keep each `them:`/`aya:` line to 1–2 short sentences and run **F1 → Writing calls → Check calls** to spot any lines that spill over.
+
+### Quick Recipe Finder ("I want a call that...")
+
+| Goal | Settings to use |
+|---|---|
+| Plays at random anywhere | `kind = chatter`, `weight = 1` (no `phones`/`day`) |
+| Plays once at a specific phone on Day 2 | `kind = story`, `day = 2`, `phones = central_park`, `priority = 10`, `once = yes` |
+| Plays immediately without *"Stay on the line?"* | `kind = gameplay`, `ask = no`, `priority = 15`, `once = yes` |
+| Unlocks only after another call is heard | `after = pe1/park_wayne` |
+| Stops playing once another call is heard | `until = pe1/park_wall` |
+| Only plays on Disc 2 (Days 4–6) | `disc = 2` |
+| Only plays in EX Game (New Game+) | `needs = playthrough.ex` |
+| Gives Junk when finished | `does = economy.junk 50` (requires `pe_shops`) |
+| Picks only 1 of several variants per playthrough | `group = my_group_name` on every variant |
+| Plays as a radio transmission (`*static*`) | `medium = radio` (at a `[point]` with `accepts = radio ...`) |
+
 ---
 
 ## Copy-Paste Examples for Every Type of Call

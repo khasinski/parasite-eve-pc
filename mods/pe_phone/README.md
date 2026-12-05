@@ -68,3 +68,28 @@ When Aya saves at a phone, the game checks every loaded call that fits the curre
   - *Check calls* — measures every box with the game's font and flags unknown conditions/actions, broken `after` chains, non-phone save rooms, and stale translations in `pe_mods.log`.
   - *Write report* — writes `pe_calls/report.txt` listing every day and phone with its exact set-call order and random chatter percentages.
   - *Upgrade call files* — converts older format 1 files to format 2 (keeping `.v1.bak` backups).
+
+---
+
+## What Ships Out of the Box
+
+With all default mods enabled, the game ships **4 editable packs (68 calls)** inside `pe_calls/`:
+
+| Pack Folder | Source | What's inside |
+|---|---|---|
+| `pe_calls/pe1/` | Built-in (`pe_phone`) | 57 base Parasite Eve calls (`day1.txt`–`day6.txt`, `chatter.txt`, `crossover.txt`), 13 phones, 9 areas, 7 callers, 3 crossover sub-pools. |
+| `pe_calls/shops/` | `pe_shops` | 6 armory & supply calls (Warner check-in, Disc 2 reward, EX Game stipend, low-ammo/low-HP/high-BP reactions) using `economy.junk` and `warner.arrive`. |
+| `pe_calls/wardrobe/` | `pe_wardrobe` | 3 outfit reaction calls triggered when Aya wears a custom costume (`wardrobe.wearing`). |
+| `pe_calls/collection/` | `pe_collection` | 2 Bestiary field-research calls triggered once Aya studies 3+ creatures (`bestiary.studied`). |
+
+---
+
+## Common Mistakes & Troubleshooting
+
+| Symptom | Most likely cause & fix |
+|---|---|
+| My call didn't load at all | Open `pe_mods.log` (beside `pe_mods.ini`) — every syntax error lists the exact file and line number. Common causes: missing `caller =`, missing `them:`/`aya:` lines, or `[defaults]` placed after another section (`[defaults]` must always be the **first** section in a file). |
+| "only letters, digits, spaces..." error | Remove quotes (`"`), semicolons (`;`), or unsupported symbols from English call text. Use single quotes (`'`) instead. |
+| My call loaded, but never plays | Check **F1 → Writing calls → Check calls** and **Write report** (`pe_calls/report.txt`): verify `day`, `disc`, `phones`/`areas`, `tone` (vs. *F1 → Call tone*), and `needs` (a typo in `needs` or an unoffered `does` action makes the call stay quiet). |
+| My `once = yes` call won't replay while testing | Use **F1 → Writing calls → Try call → Play it now** to preview any call directly, or **F1 → Phone Calls → Forget heard calls** to reset heard history on the current save. |
+| I edited a built-in `pe1/` call and broke it | The game temporarily plays the shipped version until you fix your edit (check `pe_mods.log`). Your file is never overwritten. |
