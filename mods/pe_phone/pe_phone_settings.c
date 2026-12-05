@@ -37,7 +37,7 @@ static const PePhoneSettingRow k_rows[] = {
     {"pool",     PE_SET_POOL,     PE_SEC_CALL | PE_SEC_DEFAULTS | PE_SEC_PACK, 2, A, "the pool it belongs to [general]"},
     {"kind",     PE_SET_KIND,     CALLISH, 2, A, "gameplay, story or chatter"},
     {"medium",   PE_SET_MEDIUM,   CALLISH, 2, A, "call, radio, letter or note [call]"},
-    {"game",     PE_SET_GAME,     CALLISH | PE_SEC_POINT, 2, A, "which game it belongs to [pe1]"},
+    {"game",     PE_SET_GAME,     CALLISH | PE_SEC_POINT, 2, A, "which game it belongs to (pe1, re2...), or any for every game [pe1]"},
 
     /* the file */
     {"format",   PE_OPT_FORMAT,   PE_SEC_FILE | PE_SEC_PACK, 2, A, "the file's format: 2 (a file without it is format 1)"},

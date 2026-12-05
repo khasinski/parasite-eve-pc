@@ -10,7 +10,7 @@
 #define PE1_MENU_STATE_H
 #define PE1_SCENE_DISPATCH_H
 #define PE1_SCRIPT_QUEUE_H
-typedef struct { int room, story; } PePhoneSpot;
+typedef struct { int room; unsigned story; int day; char game[16]; char room_name[24]; } PePhoneSpot;
 typedef struct { const uint8_t **message; unsigned page; } PeHookTextPage;
 enum { PE_PHONE_ASK, PE_PHONE_ALWAYS, PE_PHONE_OFF };
 enum { PE_HOOK_FRAME, PE_HOOK_TEXT_PAGE, PE_HOOK_SAVE_READ, PE_HOOK_NEW_GAME, PE_PRIORITY_EARLY, PE_PRIORITY_NORMAL };
@@ -24,6 +24,12 @@ static int pe_phone_save_question(const uint8_t *p) { return *p; }
 static int pe_phone_use_option(const uint8_t *p) { (void)p; return -1; }
 static int pe_phone_sound_base(int room) { return room == 20; }
 static int pe_phone_story_day(int story) { (void)story; return 1; }
+static void pe_phone_spot_here(PePhoneSpot *out) {
+    memset(out, 0, sizeof *out);
+    out->room = pe_room_number();
+    out->story = (unsigned)g_ScriptVariableBank[74];
+    out->day = pe_phone_story_day((int)out->story);
+}
 static int pe_phone_mode(void) { return mode; }
 static int pe_phone_unsaved_on(void) { return unsaved; }
 static int pe_phone_hold_active(void) { return held; }

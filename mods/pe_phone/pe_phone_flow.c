@@ -6,7 +6,12 @@
  * setting) plays a call: the service picks it, the pure core lays it out as pages with the game's
  * font, and the box module shows them one at a time. Cross goes on, Circle hangs up (straight to
  * "*click*"). The ring page plays the phone's own pick-up and dial sounds, "*click*" its put-down
- * sounds (pe_phone_sound.c). The field stays locked and the pad ours until the last box closes. */
+ * sounds (pe_phone_sound.c). The field stays locked and the pad ours until the last box closes.
+ *
+ * Everything that depends on the game goes through its adapter (pe_phone_game.c): Parasite Eve's
+ * for its phones, the plain one for a spot another game or mod offered (pe_phone_flow_offer).
+ * A call ends finished (Cross on its last box) or cut short (hung up, a box gone, a room change):
+ * "phone.call_ended" says which, and a gameplay call only counts as heard when finished. */
 #include <string.h>
 
 #include "pe_game.h"
@@ -26,9 +31,12 @@ static int s_wait;
 static int s_force;                    /* debug: PE_PHONE_ASK or PE_PHONE_ALWAYS whatever the setting, or -1 */
 static char s_force_key[64];           /* debug: play this call ("" picks as usual) */
 static PePhoneSpot s_spot;
+static PePhoneSpot s_offer;            /* offer_spot: waiting for the field to settle */
+static int s_offered;
+static const PePhoneGame *s_game;      /* the adapter of the call's game */
 static const PePhoneCall *s_call;
 static int s_page, s_hung_up, s_checked;
-static int s_ev_start = -1, s_ev_end = -1;
+static int s_ev_start = -1, s_ev_end = -1, s_ev_ended = -1;
 static PePhoneScript s_script;
 static uint8_t s_question[96];
 
@@ -43,35 +51,55 @@ static void pe_to_idle(void) {
     pe_phone_spot_quiet(0);
 }
 
+static const PePhoneGame *pe_adapter(void) { return s_game ? s_game : pe_phone_game(NULL); }
+
+/* ended: as v1, the call counts and "phone.call_end" goes out; a reset (room change, load) only
+ * says "phone.call_ended", cut short. */
+static void pe_announce_end(int finished, const char *how, int ended) {
+    PePhoneCallEnded e;
+    memset(&e, 0, sizeof e);
+    e.struct_size = (uint32_t)sizeof e;
+    e.call = s_call;
+    e.finished = finished;
+    e.how = how;
+    e.game = s_spot.game;
+    e.room = s_spot.room_name;
+    if (ended) {
+        pe_phone_calls_ended(s_call, finished);
+        pe_event_emit(s_ev_end, (void *)s_call);          /* v1: ctx the call, finished or not */
+    }
+    pe_event_emit(s_ev_ended, &e);
+}
+
 static void pe_reset(const char *why) {
     if (pe_busy()) pe_mod_log(PE_PHONE_MOD_ID, "call ended: %s", why);
-    pe_phone_sound_stop();
-    pe_phone_hold_forget();
+    if (s_state == ST_CALL && s_call) pe_announce_end(0, why, 0);   /* cut short, not counted (as v1) */
+    pe_adapter()->sound_stop();
+    pe_adapter()->forget();
     pe_phone_box_forget();
     pe_to_idle();
 }
 
-static void pe_end(const char *how) {
+/* finished: the call was heard to its last box */
+static void pe_end(const char *how, int finished) {
     pe_phone_box_close();
-    pe_phone_hold_release();                              /* No, or a box gone: she hangs up now */
+    pe_adapter()->release();                              /* No, or a box gone: she hangs up now */
     pe_phone_unlock();
-    if (s_state == ST_CALL && s_call) {
-        pe_phone_calls_played(s_call);
-        pe_event_emit(s_ev_end, (void *)s_call);
-    }
-    pe_log("phone_call", "end=%s key=%s", how, s_call ? s_call->key : "-");
+    if (s_state == ST_CALL && s_call) pe_announce_end(finished, how, 1);
+    pe_log("phone_call", "end=%s key=%s finished=%d", how, s_call ? s_call->key : "-", finished);
     pe_to_idle();
 }
 
 static int pe_show_page(int index) {
     const PePhonePage *p = &s_script.pages[index];
+    const PePhoneGame *g = pe_adapter();
     s_page = index;
-    if (index == 0) pe_phone_sound_play(PE_PHONE_SOUND_DIAL, s_spot.room, pe_phone_hold_active());
+    if (index == 0) g->sound(PE_PHONE_SOUND_DIAL, &s_spot, g->held());
     else if (index == s_script.click) {                   /* she puts the phone down */
-        const int held = pe_phone_hold_active();
-        pe_phone_hold_release();
-        pe_phone_sound_play(PE_PHONE_SOUND_HANG_UP, s_spot.room, held);
-    } else pe_phone_sound_stop();                         /* picked up: no more ringing */
+        const int held = g->held();
+        g->release();
+        g->sound(PE_PHONE_SOUND_HANG_UP, &s_spot, held);
+    } else g->sound_stop();                               /* picked up: no more ringing */
     return pe_phone_box_show(p->text, p->style, p->lines, p->width);
 }
 
@@ -92,63 +120,62 @@ static void pe_start_call(void) {
     PePhoneContext x;
     x.room = s_spot.room;
     x.story = s_spot.story;
-    x.day = pe_phone_story_day(s_spot.story);
+    x.day = s_spot.day;
     x.tone_mask = pe_phone_tone_mask();
     pe_phone_calls_where(&x);                             /* the pools count a forced call here too */
-    s_call = s_force_key[0] ? pe_phone_calls()->find(s_force_key) : pe_phone_calls()->pick(&x);
+    s_call = s_force_key[0] ? pe_phone_calls()->find(s_force_key) : pe_phone_calls_pick_in(&x, s_spot.game);
     pe_phone_script_build(&s_script, s_call, pe_phone_font_advance);
     s_hung_up = 0;
-    if (!pe_show_page(0)) { pe_end("no box free"); return; }
+    if (!pe_show_page(0)) { pe_end("no box free", 0); return; }
     s_state = ST_CALL;
     if (s_call) pe_event_emit(s_ev_start, (void *)s_call);
-    pe_log("phone_call", "key=%s room=%d story=0x%X day=%d boxes=%d", s_call ? s_call->key : "-",
-           x.room, x.story, x.day, s_script.count);
+    pe_log("phone_call", "key=%s game=%s room=%s story=0x%X day=%d boxes=%d", s_call ? s_call->key : "-",
+           s_spot.game, s_spot.room_name, x.story, x.day, s_script.count);
 }
 
 static void pe_begin(void) {
     const int mode = s_force >= 0 ? s_force : pe_phone_mode();
+    const PePhoneGame *g;
     pe_phone_spot_clear();
-    if (mode == PE_PHONE_OFF || !pe_player()) { pe_phone_hold_release(); pe_to_idle(); return; }
+    s_offered = 0;
+    s_game = g = pe_phone_game(s_spot.game);
+    if (mode == PE_PHONE_OFF || !pe_player()) { g->release(); pe_to_idle(); return; }
     pe_phone_spot_quiet(1);
-    if (!pe_phone_hold_active()) {                        /* held: the phone's own lock holds Aya */
+    if (!g->held()) {                                     /* held: the phone's own lock holds Aya */
         pe_phone_lock();
-        (void)pe_phone_hold_pose(s_spot.room);            /* a phone that let her go: its pose again */
+        g->pose(&s_spot);                                 /* a phone that let her go: its pose again */
     }
     if (mode == PE_PHONE_ALWAYS) { pe_start_call(); return; }
-    if (!pe_show_question()) { pe_end("no box free"); return; }
+    if (!pe_show_question()) { pe_end("no box free", 0); return; }
     s_state = ST_ASK;
 }
 
 static void pe_step_ask(void) {
     const uint32_t pressed = pe_phone_pad_pressed();
-    if (pe_phone_box_message() != s_question) { pe_end("question closed"); return; }
+    if (pe_phone_box_message() != s_question) { pe_end("question closed", 0); return; }
     if (pressed & PE_PHONE_PAD_CROSS) {
         const int yes = pe_phone_box_choice() == 1;
         pe_phone_box_close();
         if (yes) pe_start_call();
-        else pe_end("no");
+        else pe_end("no", 0);
     } else if (pressed & PE_PHONE_PAD_CIRCLE) {
-        pe_end("no");
+        pe_end("no", 0);
     }
 }
 
 static void pe_step_call(void) {
     const uint32_t pressed = pe_phone_pad_pressed();
-    if (!pe_phone_box_open()) { pe_end("box closed"); return; }
+    if (!pe_phone_box_open()) { pe_end("box closed", 0); return; }
     if (pressed & PE_PHONE_PAD_CROSS) {
         if (s_page + 1 < s_script.count) {
-            if (!pe_show_page(s_page + 1)) pe_end("no box free");
+            if (!pe_show_page(s_page + 1)) pe_end("no box free", 0);
         } else {
-            pe_end(s_hung_up ? "hung up" : "done");
+            pe_end(s_hung_up ? "hung up" : "done", !s_hung_up);
         }
     } else if ((pressed & PE_PHONE_PAD_CIRCLE) && s_page < s_script.click) {
         s_hung_up = 1;
-        if (!pe_show_page(s_script.click)) pe_end("no box free");
+        if (!pe_show_page(s_script.click)) pe_end("no box free", 0);
     }
-}
-
-static int pe_settled(void) {
-    return pe_free_field() && !pe_phone_box_any() && !(g_GameState.flags & 0x9000);
 }
 
 /* Right after the pad is read, before any field logic: while our boxes are up, the pad is ours. */
@@ -166,9 +193,10 @@ static int pe_on_textboxes(void *ctx, void *user) {
     (void)user;
     if (!pe_game_loaded()) return 0;
     token = g_SceneDispatchToken;
-    if (token != s_token) { s_token = token; pe_reset("room changed"); pe_phone_calls_new_visit(); }
-    pe_phone_sound_tick();
-    if (pe_busy()) pe_phone_hold_tick();
+    if (token != s_token) { s_token = token; pe_reset("room changed"); s_offered = 0; pe_phone_calls_new_visit(); }
+    pe_adapter()->sound_tick();
+    if (pe_busy()) pe_adapter()->hold_tick();
+    if (pe_phone_packs_pending() && !pe_busy()) (void)pe_phone_packs_load();   /* packs mods added at their init */
     if (!s_checked && pe_phone_font_ready() && !pe_busy()) {
         s_checked = 1;
         (void)pe_phone_flow_check_calls();
@@ -177,14 +205,21 @@ static int pe_on_textboxes(void *ctx, void *user) {
     case ST_ASK: pe_step_ask(); break;
     case ST_CALL: pe_step_call(); break;
     default: {
-        const int settled = pe_settled();
+        const int settled = pe_phone_game(NULL)->settled();
         /* Held at the phone, the field stays the phone's (locked): ready once the save screen and
          * its boxes are gone. Otherwise once she has hung up and the field is free. */
         const int ready = pe_phone_hold_active()
             ? !(g_GameState.flags & 0x9000) && !pe_phone_box_any() && pe_player() != NULL
             : settled;
+        int waiting;
         pe_phone_spot_tick(settled);
-        if (pe_phone_spot_ready(&s_spot) && ready) { if (++s_wait >= PE_ASK_FREE) pe_begin(); }
+        waiting = pe_phone_spot_ready(&s_spot);
+        if (!waiting && s_offered) {                      /* another game's or mod's save point */
+            s_spot = s_offer;
+            waiting = pe_phone_game(s_offer.game)->settled();
+            if (!waiting) { s_wait = 0; break; }
+        }
+        if (waiting && ready) { if (++s_wait >= PE_ASK_FREE) pe_begin(); }
         else s_wait = 0;
         break;
     }
@@ -232,10 +267,20 @@ void pe_phone_flow_debug(int mode, const char *key) {
 
 int pe_phone_flow_busy(void) { return pe_busy(); }
 
+int pe_phone_flow_offer(const PePhoneSpot *spot) {
+    if (!spot || pe_busy() || pe_phone_mode() == PE_PHONE_OFF || !pe_game_loaded()) return -1;
+    s_offer = *spot;
+    s_offered = 1;
+    s_wait = 0;
+    pe_log("phone", "offered game=%s room=%s story=0x%X day=%d", spot->game, spot->room_name, spot->story, spot->day);
+    return 0;
+}
+
 void pe_phone_flow_register(const char *mod_id) {
     s_force = -1;
     s_ev_start = pe_event_id("phone.call_start");
     s_ev_end = pe_event_id("phone.call_end");
+    s_ev_ended = pe_event_id("phone.call_ended");
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_LATE, mod_id);   /* after other mods read the pad */
     pe_hook_add(PE_HOOK_TEXTBOXES, pe_on_textboxes, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_SAVE_READ, pe_on_reset, NULL, PE_PRIORITY_NORMAL, mod_id);

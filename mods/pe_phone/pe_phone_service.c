@@ -1,10 +1,18 @@
-/* The call registry: the "phonecalls" v1 service packs add their calls through, and this save's
- * heard record ("pe_phone.heard" v1, kept by the host). Choosing and the record's rules are the
- * pure core's (pe_phone_pick.c, pe_phone_record.c). */
+/* The call registry: the "phonecalls" service packs add their calls through, and this save's
+ * records: "pe_phone.heard" v1 in the save (the last five calls and one-time calls), and the
+ * companion section "pe_phone/kept" v1 beside it (finished gameplay calls, pool counters, the
+ * call log; the design's section 8). Choosing and the records' rules are the pure core's
+ * (pe_phone_pick.c, pe_phone_record.c, pe_phone_kept.c).
+ *
+ * The companion section is only switched on when a save first has something only it can keep (a
+ * gameplay call finished, a pool with a limit or cooldown played), so a player who never meets one
+ * gets no extra file; the call log rides along once it is on. If the store refuses it (it is shared
+ * and can be full), calls still play: those things are then only remembered until the game closes. */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
+#include "pe_extension_store.h"
 #include "pe_mod_host.h"
 #include "pe_phone.h"
 #include "pe_save.h"
@@ -26,6 +34,47 @@ static PePhonePoolCount s_counts[PE_PHONE_STORE_POOLS];
 static PePhonePickSetup s_setup;
 static PePhoneContext s_where = {-1, 0, 0, 0};       /* where the last call was chosen */
 
+/* ---- the companion record ---- */
+
+static PePhoneKept s_kept;
+static int pe_kept_check(const void *data) { return !pe_phone_kept_valid((const PePhoneKept *)data); }
+static const PeExtensionSection s_kept_section = {"pe_phone/kept", 1, 1, sizeof s_kept, &s_kept, NULL, pe_kept_check, NULL};
+static int s_kept_registered, s_kept_on;
+static const char *s_kept_why = "";
+
+/* Switch the section on (once per save) before the first change. */
+static int pe_kept_ready(void) {
+    PeRegResult r;
+    if (s_kept_on) return 1;
+    if (!s_kept_registered) return 0;
+    r = pe_extension_enable(&s_kept_section);
+    if (r != PE_REG_OK) {
+        if (r == PE_REG_CAPACITY) s_kept_why = "The save's companion file is full: finished calls and limits last until you quit";
+        else if (*s_kept_why == 0) s_kept_why = "Finished calls and limits last until you quit (no companion file)";
+        pe_mod_log(PE_PHONE_MOD_ID, "pe_phone/kept not kept (%d): %s", (int)r, s_kept_why);
+        return 0;
+    }
+    s_kept_on = 1;
+    s_kept_why = "";
+    if (s_kept.magic[0] != 'P') pe_phone_kept_clear(&s_kept);
+    return 1;
+}
+
+/* A pool whose counters matter past the visit: a day or playthrough limit, or a cooldown. */
+static int pe_pool_kept(int i) {
+    const PePhonePickPool *p = &s_pools[i];
+    return p->cooldown > 0 || p->limit_per == PE_LIMIT_DAY || p->limit_per == PE_LIMIT_PLAYTHROUGH;
+}
+
+static void pe_kept_restore_counts(void) {
+    int i;
+    for (i = 0; i < s_setup.pool_count; ++i)
+        if (s_pool_name[i]) (void)pe_phone_kept_pool_load(&s_kept, pe_phone_key_hash32(s_pool_name[i]), &s_counts[i]);
+}
+
+const PePhoneKept *pe_phone_kept_record(void) { return &s_kept; }
+const char *pe_phone_kept_status(void) { return s_kept_why; }
+
 static uint32_t pe_rand(void) {
     if (!s_rng) s_rng = (uint32_t)time(NULL) ^ (uint32_t)clock() ^ 0x9E3779B9u;
     s_rng ^= s_rng << 13;
@@ -46,10 +95,21 @@ static int pe_index_of(const PePhoneCall *call) {
     return -1;
 }
 
-void pe_phone_calls_played(const PePhoneCall *call) {
+void pe_phone_calls_ended(const PePhoneCall *call, int finished) {
     const int at = pe_index_of(call);
+    const int gameplay = call && call->kind == PE_CALL_KIND_GAMEPLAY;
+    int i, keep = 0;
+    if (!call || (gameplay && !finished)) return;        /* cut short: it comes back */
     pe_phone_record_played(&s_rec, call);
     if (at >= 0) pe_phone_pools_played(&s_setup, s_pool_of[at], &s_where);
+    for (i = 0; i < s_setup.pool_count; ++i) if (pe_pool_kept(i) && s_counts[i].ever) keep = 1;
+    if ((gameplay || keep) && !pe_kept_ready()) return;
+    if (!s_kept_on) return;
+    if (gameplay) (void)pe_phone_kept_put(&s_kept, PE_KEPT_FINISHED, pe_phone_key_hash32(call->key), 0, 0);
+    for (i = 0; i < s_setup.pool_count; ++i)
+        if (pe_pool_kept(i) && s_pool_name[i])
+            pe_phone_kept_pool_save(&s_kept, pe_phone_key_hash32(s_pool_name[i]), &s_counts[i]);
+    pe_phone_kept_log(&s_kept, pe_phone_key_hash32(call->key));
 }
 unsigned pe_phone_heard_count(void) { return s_rec.heard_count; }
 const PePhoneRecord *pe_phone_heard_record(void) { return &s_rec; }
@@ -116,6 +176,8 @@ void pe_phone_calls_set_pools(const PePhonePickPool *pools, const char *const *n
     s_setup.counts = s_counts;
     s_setup.prefer = prefer;
     for (i = 0; i < PE_LEVEL_COUNT; ++i) s_setup.boost[i] = boost ? boost[i] : 1;
+    s_setup.kept = &s_kept;
+    pe_kept_restore_counts();                          /* the counters start again, but what the save kept comes back */
 }
 
 int pe_phone_calls_pool_at(const char *name) {
@@ -155,16 +217,29 @@ static int pe_pool_condition(const char *name, int *holds) {
     return at >= 0;
 }
 
+/* mod.<id>: that mod is on and running (the design's 10.2). Known when the game has such a mod,
+ * on or off: an inactive mod isn't active, an unknown id counts as the host's (always active). */
+static int pe_mod_condition(const char *name, int *holds, int *known) {
+    const char *id;
+    if (!name || strncmp(name, "mod.", 4) || !name[4]) return 0;
+    id = name + 4;
+    *holds = pe_mod_is_running(id);
+    *known = *holds || !pe_mod_active(id);
+    return 1;
+}
+
 int pe_phone_condition_holds(const char *name) {
-    int holds = 0;
+    int holds = 0, known;
     const int i = pe_condition_at(name);
     if (pe_pool_condition(name, &holds)) return holds;
+    if (i < 0 && pe_mod_condition(name, &holds, &known)) return holds;
     return i >= 0 && s_cond[i].holds() != 0;
 }
 
 int pe_phone_condition_known(const char *name) {
-    int holds;
-    return pe_condition_at(name) >= 0 || pe_pool_condition(name, &holds);
+    int holds, known = 0;
+    if (pe_condition_at(name) >= 0 || pe_pool_condition(name, &holds)) return 1;
+    return pe_mod_condition(name, &holds, &known) && known;
 }
 
 static int api_add_condition(const char *name, int (*holds)(void)) {
@@ -178,19 +253,58 @@ static int api_add_condition(const char *name, int (*holds)(void)) {
     return 0;
 }
 
-static const PePhoneCall *api_pick(const PePhoneContext *x) {
+const PePhoneCall *pe_phone_calls_pick_in(const PePhoneContext *x, const char *game) {
     int i, at;
     if (!x) return NULL;
     for (i = 0; i < s_setup.pool_count; ++i) s_pools[i].on = !s_pool_name[i] || pe_phone_switch_on(s_pool_name[i]);
     s_where = *x;
+    s_setup.game = game;
+    s_setup.kept = &s_kept;
     at = pe_phone_pick_at(s_calls, s_count, &s_setup, x, &s_rec, pe_phone_condition_holds, pe_rand());
+    s_setup.game = NULL;
     return at >= 0 ? s_calls[at] : NULL;
 }
 
-static int api_heard(const char *key) { return pe_phone_record_heard(&s_rec, key); }
+static const PePhoneCall *api_pick(const PePhoneContext *x) { return pe_phone_calls_pick_in(x, "pe1"); }
+
+static int api_heard(const char *key) {
+    return pe_phone_record_heard(&s_rec, key) || pe_phone_kept_find(&s_kept, PE_KEPT_FINISHED, pe_phone_key_hash32(key)) >= 0;
+}
 static void api_reset(void) {
     pe_rec_reset(&s_rec);
     memset(s_counts, 0, sizeof s_counts);
+    if (s_kept_on) {                                    /* Forget heard calls: the companion record too */
+        pe_phone_kept_drop_type(&s_kept, PE_KEPT_FINISHED);
+        pe_phone_kept_drop_type(&s_kept, PE_KEPT_POOL);
+        pe_phone_kept_drop_type(&s_kept, PE_KEPT_LOG_ENTRY);
+    }
+}
+
+/* ---- loading a save, a new game ---- */
+
+/* The host has already put this save's section (or zeros) in s_kept. */
+static int pe_on_save_read(void *ctx, void *user) {
+    (void)ctx;
+    (void)user;
+    s_kept_on = 0;
+    s_kept_why = "";
+    if (!pe_phone_kept_valid(&s_kept)) {               /* the host's check refused it: never reached */
+        memset(&s_kept, 0, sizeof s_kept);
+    } else if (s_kept.magic[0] == 'P') {
+        (void)pe_kept_ready();                          /* it has something: keep it going */
+    }
+    memset(s_counts, 0, sizeof s_counts);
+    pe_kept_restore_counts();
+    return 0;
+}
+
+static int pe_on_new_game(void *ctx, void *user) {
+    (void)ctx;
+    (void)user;
+    s_kept_on = 0;
+    s_kept_why = "";
+    memset(s_counts, 0, sizeof s_counts);
+    return 0;
 }
 
 static const PePhoneCallsApi s_api = {api_add, api_find, api_pick, api_heard, api_reset, api_add_condition};
@@ -202,7 +316,16 @@ const PePhoneCall *pe_phone_call_at(int index) { return index >= 0 && index < s_
 void pe_phone_service_register(const char *mod_id) {
     if (pe_save_register(&s_record) < 0)
         pe_mod_log(mod_id, "no room for the pe_phone.heard record: heard calls won't be kept in saves");
+    s_kept_registered = pe_extension_register(&s_kept_section) == 0;
+    if (!s_kept_registered) {
+        s_kept_why = "No companion section: finished calls and limits last until you quit";
+        pe_mod_log(mod_id, "pe_phone/kept not registered: %s", s_kept_why);
+    }
+    s_setup.kept = &s_kept;
     pe_service_publish("phonecalls", 1, &s_api, mod_id);
+    pe_phone_v2_publish(mod_id);
+    pe_hook_add(PE_HOOK_SAVE_READ, pe_on_save_read, NULL, PE_PRIORITY_NORMAL, mod_id);
+    pe_hook_add(PE_HOOK_NEW_GAME, pe_on_new_game, NULL, PE_PRIORITY_NORMAL, mod_id);
 }
 
 int Save_ClassifyPlaytime(int story);   /* menu/status_panels.c: the save screen's Day */

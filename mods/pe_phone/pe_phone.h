@@ -14,6 +14,9 @@
  *   pe_phone_sound.c    the phone's own sounds: pick up and dial, put down
  *   pe_phone_hold.c     keeping Aya at the phone (receiver at her ear) until the call ends
  *   pe_phone_packs.c    call files: the built-in pe1 pack and the pe_calls folder's packs and *.txt
+ *   pe_phone_game.c     game adapters: Parasite Eve's (spotting, sounds, Aya's pose) and a plain one
+ *                       for other games that offer a spot (offer_spot)
+ *   pe_phone_v2.c       the "phonecalls" v2 service
  *   calls/pe1/          Parasite Eve's own calls, as text anyone can read and change
  *
  * and the pure core (pe_phone_core.h: reading call files, text and pages, the record, picking),
@@ -43,17 +46,47 @@ int pe_phone_calls_count(void);
 const PePhoneCall *pe_phone_call_at(int index);
 int pe_phone_condition_holds(const char *name);   /* a condition another mod offered holds now */
 int pe_phone_condition_known(const char *name);   /* some mod offered it */
-void pe_phone_calls_played(const PePhoneCall *call);   /* into this save's heard record */
+/* A call ended: into this save's records. Chatter and story calls count either way (as v1);
+ * a gameplay call only when finished (heard to its last box), so a cut-short one comes back. */
+void pe_phone_calls_ended(const PePhoneCall *call, int finished);
+/* pick for a game ("pe1" or another's), at the spot's room id */
+const PePhoneCall *pe_phone_calls_pick_in(const PePhoneContext *context, const char *game);
+const PePhoneKept *pe_phone_kept_record(void);        /* read only */
+const char *pe_phone_kept_status(void);               /* for F1: "" fine, else why nothing is kept */
 unsigned pe_phone_heard_count(void);
 const PePhoneRecord *pe_phone_heard_record(void);    /* read only (pe_phone_state.c) */
 void pe_phone_state_register(void);                   /* pe_phone_state.c: live state for test tools */
 int pe_phone_story_day(unsigned story);                /* the save screen's Day (1..6) for variable 74 */
 
-/* ---- spotting (pe_phone_spot.c) ---- */
+/* ---- where a call can start: a game's save point ---- */
 typedef struct PePhoneSpot {
-    int room;                          /* map number, -1 unknown */
-    unsigned story;                    /* script variable 74 */
+    int room;                          /* the room's id in the calls (pe_phone_store_room_id), -1 unknown */
+    unsigned story;                    /* Parasite Eve: script variable 74 */
+    int day;                           /* Parasite Eve: the save screen's Day (1..6); other games 0 */
+    char game[16];                     /* "pe1" */
+    char room_name[24];                /* as the game names it: "75", "1-03" */
 } PePhoneSpot;
+
+/* ---- game adapters (pe_phone_game.c; the design's 10.3) ----
+ * What a call needs from the game it plays in. Parasite Eve's has the phones' sounds and keeps Aya
+ * at the phone; a game without its own adapter gets the plain one (no sounds, no pose). Calls only
+ * play in their own game (a call's game, from its phones, or "any"). */
+typedef struct PePhoneGame {
+    const char *id;                                    /* "pe1" */
+    int (*settled)(void);                              /* the player is free and nothing else is up */
+    void (*sound)(int cue, const PePhoneSpot *spot, int on_phone);
+    void (*sound_tick)(void);
+    void (*sound_stop)(void);
+    int (*held)(void);                                 /* Aya is held at the phone (its own lock holds her) */
+    void (*release)(void);                             /* let her go: she puts the phone down */
+    void (*pose)(const PePhoneSpot *spot);             /* not held: the phone's own pose for the call */
+    void (*hold_tick)(void);
+    void (*forget)(void);                              /* room load / loaded save: nothing to undo */
+} PePhoneGame;
+const PePhoneGame *pe_phone_game(const char *id);      /* its adapter; the plain one for a game without */
+void pe_phone_spot_here(PePhoneSpot *out);             /* Parasite Eve: where Aya is now */
+
+/* ---- spotting (pe_phone_spot.c: Parasite Eve's phones) ---- */
 void pe_phone_spot_register(const char *mod_id);
 void pe_phone_spot_tick(int settled);                  /* every idle frame: room changes, unsaved questions */
 int pe_phone_spot_ready(PePhoneSpot *out);             /* a committed phone save is waiting */
@@ -64,6 +97,9 @@ void pe_phone_spot_status(char *out, unsigned size);   /* the last phone seen, f
 
 /* ---- the flow (pe_phone_flow.c) ---- */
 void pe_phone_flow_register(const char *mod_id);
+/* A save at a call point in another game, or by another mod (offer_spot): a call is offered once
+ * the field settles, as after a phone save. 0 taken, -1 refused (calls off, or one is up). */
+int pe_phone_flow_offer(const PePhoneSpot *spot);
 /* PE_PHONE_ASK or PE_PHONE_ALWAYS at the next settled frame; key: that call (NULL: picked as usual) */
 void pe_phone_flow_debug(int mode, const char *key);
 int pe_phone_flow_busy(void);                          /* the question or a call is up */
@@ -113,7 +149,10 @@ int pe_phone_packs_old_pe1(void);                      /* an edited old pe1.txt 
 /* Upgrade call files: every format 1 file in pe_calls to format 2 (an old pe1.txt into pe1/).
  * Returns the files looked at (-1: no folder); *upgraded how many changed. */
 int pe_phone_packs_upgrade(int *upgraded);
-int pe_phone_packs_open_folder(void);                  /* the pe_calls folder in the system's file browser */
+int pe_phone_packs_open_folder(void);
+/* phonecalls v2 add_file: a mod's pack file (copied), read at the next load. -1 refused (logged). */
+int pe_phone_packs_add_file(const char *pack, const char *file, const char *text, const char *who);
+int pe_phone_packs_pending(void);                      /* files added since the last load */                  /* the pe_calls folder in the system's file browser */
 const PePhoneStore *pe_phone_packs_store(void);        /* what the files said (pools, phones...) */
 /* pe_phone_service.c: a call from a file, its pool (index in the pools below, -1 general) and level */
 int pe_phone_calls_add_loaded(const PePhoneCall *call, int pool, int level);
@@ -125,5 +164,9 @@ void pe_phone_calls_where(const PePhoneContext *x);    /* where a call is about 
 void pe_phone_calls_new_visit(void);                   /* a room change: per-visit limits start again */
 /* pe_phone_mod.c: a pool's F1 switch (pool.<name>); 1 for a pool without one */
 int pe_phone_switch_on(const char *pool);
+
+/* ---- phonecalls v2 (pe_phone_v2.c) ---- */
+void pe_phone_v2_publish(const char *mod_id);
+int pe_phone_action_known(const char *name);           /* a mod offered this action */
 
 #endif

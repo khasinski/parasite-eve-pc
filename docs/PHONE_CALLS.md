@@ -12,6 +12,10 @@ After Aya saves at a phone, she can stay on the line for a short call.
 | **Phone sounds** | Off, On | On |
 
 - Calls you have heard are remembered in your save. **Forget heard calls** clears that list.
+- A call that matters for play (like Wayne's at Central Park) only counts once you hear it to the
+  end. If you hang up early or leave, it comes back. These calls are kept in the save's companion
+  file (`.pe-ext`); if that file is full, the **Calls** row says so and they are only remembered
+  until you quit.
 - **Writing calls** page: write your own calls as text files in `pe_calls/` in your preferences
   folder. **Open calls folder** opens it.
 - **`README.txt`**: how calls are written. The game writes it at start, so it always matches

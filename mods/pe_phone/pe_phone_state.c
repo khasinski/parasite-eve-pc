@@ -24,7 +24,8 @@ static void pe_phone_state(PeStateWriter *w, void *user) {
     if (pe_phone_spot_ready(&spot)) {
         pe_state_begin_object(w, "saved_at");
         pe_state_int(w, "map", spot.room);
-        pe_state_int(w, "story", spot.story);
+        pe_state_int(w, "story", (int)spot.story);
+        pe_state_text(w, "game", spot.game);
         pe_state_end(w);
     } else {
         pe_state_text(w, "saved_at", NULL);
@@ -33,6 +34,14 @@ static void pe_phone_state(PeStateWriter *w, void *user) {
     pe_state_text(w, "last_phone", last);
     pe_state_int(w, "calls", n);
     pe_state_int(w, "heard_count", pe_phone_heard_count());
+    {
+        const PePhoneKept *kept = pe_phone_kept_record();
+        int finished = 0, k;
+        for (k = 0; k < kept->count && k < PE_KEPT_ENTRIES; ++k) finished += kept->entry[k].type == PE_KEPT_FINISHED;
+        pe_state_int(w, "kept_entries", kept->count);
+        pe_state_int(w, "finished_gameplay", finished);
+        pe_state_text(w, "kept_status", *pe_phone_kept_status() ? pe_phone_kept_status() : "ok");
+    }
     pe_state_begin_list(w, "heard");
     for (i = 0; i < n; ++i) {
         const PePhoneCall *call = pe_phone_call_at(i);

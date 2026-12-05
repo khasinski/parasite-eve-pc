@@ -95,8 +95,10 @@ static void pe_forget(void) {
 
 static void pe_info_last(char *out, unsigned size) { pe_phone_spot_status(out, size); }
 static void pe_info_calls(char *out, unsigned size) {
-    snprintf(out, size, "%d calls, %d problem(s), %u one-time heard", pe_phone_calls_count(),
-             pe_phone_packs_problems(), pe_phone_heard_count());
+    const char *kept = pe_phone_kept_status();
+    if (*kept) snprintf(out, size, "%d calls, %d problem(s). %s", pe_phone_calls_count(), pe_phone_packs_problems(), kept);
+    else snprintf(out, size, "%d calls, %d problem(s), %u one-time heard", pe_phone_calls_count(),
+                  pe_phone_packs_problems(), pe_phone_heard_count());
 }
 static void pe_info_update(char *out, unsigned size) {
     const int fallbacks = pe_phone_packs_fallbacks();

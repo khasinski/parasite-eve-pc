@@ -33,7 +33,6 @@
 #include "pe1/scene_dispatch.h"
 #include "pe1/script_queue.h"
 
-#define PE_STORY_VAR    74
 #define PE_FORGET_FREE  30   /* settled frames after a question with no save */
 #define PE_NO_SAVE_GAP  10   /* settled frames after a question with no save, before asking anyway */
 
@@ -45,13 +44,12 @@ static int s_quiet;                    /* our call is up: the phone's pages aren
 static int s_free;
 static int s_card_open;                /* the memory card screen was open at the last frame */
 static int s_token = -1;
-static PePhoneSpot s_spot = {-1, 0};
-static PePhoneSpot s_seen = {-1, 0};   /* the last phone seen, for F1 */
+static PePhoneSpot s_spot = {-1, 0, 0, "pe1", ""};
+static PePhoneSpot s_seen = {-1, 0, 0, "pe1", ""};   /* the last phone seen, for F1 */
 
 static PePhoneSpot pe_here(void) {
     PePhoneSpot p;
-    p.room = pe_room_number();
-    p.story = g_ScriptVariableBank[PE_STORY_VAR];
+    pe_phone_spot_here(&p);
     return p;
 }
 

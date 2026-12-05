@@ -48,9 +48,22 @@ static int pe_kind(const PePhoneCall *c) {
     return c->priority > 0 ? PE_CALL_KIND_STORY : PE_CALL_KIND_CHATTER;
 }
 
-int pe_phone_fits(const PePhoneCall *c, const PePhoneContext *x, const PePhoneRecord *r, PePhoneHolds holds) {
+/* Heard: in the v1 record, or a gameplay call finished (the kept record). */
+static int pe_heard(const PePhonePickSetup *s, const PePhoneRecord *r, const char *key) {
+    return pe_phone_record_heard(r, key) ||
+           (s && s->kept && pe_phone_kept_find(s->kept, PE_KEPT_FINISHED, pe_phone_key_hash32(key)) >= 0);
+}
+
+/* The call is in the game being played: its own game (none: Parasite Eve), or "any". */
+static int pe_same_game(const PePhoneCall *c, const char *game) {
+    const char *own = c->game ? c->game : "pe1";
+    return !strcmp(own, "any") || !strcmp(own, game ? game : "pe1");
+}
+
+static int pe_fits_in(const PePhoneCall *c, const PePhoneContext *x, const PePhonePickSetup *s, const PePhoneRecord *r,
+                      PePhoneHolds holds) {
     int i;
-    if (c->game && strcmp(c->game, "pe1")) return 0;                     /* another game's (its adapter picks) */
+    if (!pe_same_game(c, s ? s->game : NULL)) return 0;
     if (c->tone < 0 || c->tone > 1) return 0;
     if (pe_kind(c) != PE_CALL_KIND_GAMEPLAY && !(x->tone_mask & (1 << c->tone))) return 0;
     if (c->day_from && (x->day < c->day_from || x->day > (c->day_to ? c->day_to : c->day_from))) return 0;
@@ -59,10 +72,16 @@ int pe_phone_fits(const PePhoneCall *c, const PePhoneContext *x, const PePhoneRe
         for (i = 0; i < c->room_count && c->rooms[i] != x->room; ++i) {}
         if (i == c->room_count) return 0;
     }
-    if (c->after && !pe_phone_record_heard(r, c->after)) return 0;
-    if (c->until && pe_phone_record_heard(r, c->until)) return 0;
-    if (c->once && pe_phone_record_once(r, c->key)) return 0;
+    if (c->after && !pe_heard(s, r, c->after)) return 0;
+    if (c->until && pe_heard(s, r, c->until)) return 0;
+    if (c->once && (pe_phone_record_once(r, c->key) ||
+                    (s && s->kept && pe_phone_kept_find(s->kept, PE_KEPT_FINISHED, pe_phone_key_hash32(c->key)) >= 0)))
+        return 0;
     return pe_phone_needs_hold(c->needs, holds);
+}
+
+int pe_phone_fits(const PePhoneCall *c, const PePhoneContext *x, const PePhoneRecord *r, PePhoneHolds holds) {
+    return pe_fits_in(c, x, NULL, r, holds);
 }
 
 static unsigned pe_weight(const PePhoneCall *c) { return c->weight > 0 ? (unsigned)c->weight : 1u; }
@@ -214,13 +233,13 @@ int pe_phone_pick_at(const PePhoneCall *const *calls, int count, const PePhonePi
     int n = 0, m = 0, i, pass, kind, best = -1, want;
     if (!calls || !x || !r) return -1;
     for (i = 0; i < count && n < PE_PICK_MAX; ++i)
-        if (calls[i] && pe_phone_fits(calls[i], x, r, holds) && (!s || pe_phone_pool_open(s, pe_pool_of(s, i), x))) fit[n++] = i;
+        if (calls[i] && pe_fits_in(calls[i], x, s, r, holds) && (!s || pe_phone_pool_open(s, pe_pool_of(s, i), x))) fit[n++] = i;
     /* gameplay calls, then story (set) calls: the highest priority not heard yet; a tie goes to the
      * one read first */
     for (kind = PE_CALL_KIND_GAMEPLAY; kind >= PE_CALL_KIND_STORY && best < 0; --kind)
         for (i = 0; i < n; ++i) {
             const PePhoneCall *c = calls[fit[i]];
-            if (pe_kind(c) == kind && !pe_phone_record_heard(r, c->key) && (best < 0 || c->priority > calls[best]->priority))
+            if (pe_kind(c) == kind && !pe_heard(s, r, c->key) && (best < 0 || c->priority > calls[best]->priority))
                 best = fit[i];
         }
     if (best >= 0) return best;

@@ -139,12 +139,49 @@ static void pe_rooms_add(PeRooms *s, int id) {
     if (s->n < PE_ROOM_SET) s->id[s->n++] = (short)id;
 }
 
-/* A room token as `game` names it. Parasite Eve's are map numbers 1-999; other games' rooms are
- * understood by their adapters (RE play, later), so here they only need to be well formed. */
+static int pe_room_name_ok(const char *s) {
+    int n = 0;
+    for (; s[n]; ++n)
+        if (!((s[n] >= 'a' && s[n] <= 'z') || (s[n] >= 'A' && s[n] <= 'Z') || (s[n] >= '0' && s[n] <= '9') ||
+              s[n] == '-' || s[n] == '_' || s[n] == '.'))
+            return 0;
+    return n > 0;
+}
+
+int pe_phone_store_room_id(const PePhoneStore *st, const char *game, const char *room) {
+    char key[PE_PHONE_ROOM_NAME];
+    char *end;
+    long v;
+    int i;
+    if (!room || !*room) return -1;
+    if (!game || !strcmp(game, "pe1")) {
+        v = strtol(room, &end, 0);
+        return *end || v < 1 || v >= PE_PHONE_ROOM_NAMED ? -1 : (int)v;
+    }
+    if (snprintf(key, sizeof key, "%s:%s", game, room) >= (int)sizeof key) return -1;
+    for (i = 0; st && i < st->room_name_count; ++i) if (!strcmp(st->room_names[i], key)) return PE_PHONE_ROOM_NAMED + i;
+    return -1;
+}
+
+/* A room token as `game` names it. Parasite Eve's are map numbers 1-999; another game's are its
+ * own names (letters, digits, - _ .), each given an id the first time a file names it. */
 static int pe_room_token(PeResolve *r, const char *game, const char *tok, int *id) {
     char *end;
     long v;
-    if (game && strcmp(game, "pe1")) { *id = -1; return 1; }
+    if (game && strcmp(game, "pe1")) {
+        PePhoneStore *st = r->store;
+        if (!pe_room_name_ok(tok) || strlen(game) + strlen(tok) + 2 > PE_PHONE_ROOM_NAME) {
+            pe_report(r, "rooms: %s is not a room name", tok);
+            return 0;
+        }
+        *id = pe_phone_store_room_id(st, game, tok);
+        if (*id < 0) {
+            if (st->room_name_count >= PE_PHONE_STORE_ROOM_NAMES) { pe_report(r, "rooms: too many named rooms (at %s)", tok); return 0; }
+            snprintf(st->room_names[st->room_name_count], PE_PHONE_ROOM_NAME, "%s:%s", game, tok);
+            *id = PE_PHONE_ROOM_NAMED + st->room_name_count++;
+        }
+        return 1;
+    }
     v = strtol(tok, &end, 0);
     if (*end || v < 1 || v > 999) { pe_report(r, "rooms: %s is not a room number", tok); return 0; }
     *id = (int)v;

@@ -47,6 +47,27 @@ static const char k_builtin_pools[] =
     "switch_help = Calls to characters from other games: Raccoon City, Final Fantasy. Off: only Parasite Eve's own people.\n";
 
 static PePhoneStore s_store;
+
+/* The packs that ship as text: the game's pe1 (built in) and those mods add (phonecalls v2
+ * add_file). Each is copied to pe_calls/<pack>/ to edit and kept up to date the same way. */
+#define PE_SHIPPED       9
+#define PE_SHIPPED_FILES 32
+typedef struct PeShipped {
+    char name[32];
+    PePhoneText *own;                                 /* a mod's files (copies); NULL for pe1 */
+    const PePhoneText *f;
+    int count;
+} PeShipped;
+static PeShipped s_shipped[PE_SHIPPED];
+static int s_shipped_count, s_shipped_new;
+
+static void pe_shipped_init(void) {
+    if (s_shipped_count) return;
+    snprintf(s_shipped[0].name, sizeof s_shipped[0].name, "%s", PE_PACK);
+    s_shipped[0].f = g_pe_calls_pe1;
+    s_shipped[0].count = g_pe_calls_pe1_count;
+    s_shipped_count = 1;
+}
 static int s_problems, s_files, s_fallbacks, s_old_pe1;
 static char s_dir[1100];
 static char s_update[160];                        /* what the last release update did, for F1 */
@@ -216,33 +237,33 @@ static int pe_updates_off(const PeFiles *mine) {
     return 0;
 }
 
-static void pe_write_base(void) {
+static void pe_write_base(const PeShipped *sp) {
     char dir[1200], path[1400];
     PeFiles old;
     int i;
     snprintf(dir, sizeof dir, "%s/.base", s_dir);
     (void)SDL_CreateDirectory(dir);
-    snprintf(dir, sizeof dir, "%s/.base/%s", s_dir, PE_PACK);
+    snprintf(dir, sizeof dir, "%s/.base/%s", s_dir, sp->name);
     (void)SDL_CreateDirectory(dir);
     if (pe_files_read(&old, dir)) {                           /* files the release no longer has */
         for (i = 0; i < old.count; ++i)
-            if (!pe_files_find(g_pe_calls_pe1, g_pe_calls_pe1_count, old.f[i].name)) {
+            if (!pe_files_find(sp->f, sp->count, old.f[i].name)) {
                 snprintf(path, sizeof path, "%s/%s", dir, old.f[i].name);
                 (void)SDL_RemovePath(path);
             }
         pe_files_free(&old);
     }
-    for (i = 0; i < g_pe_calls_pe1_count; ++i) {
-        snprintf(path, sizeof path, "%s/%s", dir, g_pe_calls_pe1[i].name);
-        (void)pe_write(path, g_pe_calls_pe1[i].text, g_pe_calls_pe1[i].size);
+    for (i = 0; i < sp->count; ++i) {
+        snprintf(path, sizeof path, "%s/%s", dir, sp->f[i].name);
+        (void)pe_write(path, sp->f[i].text, sp->f[i].size);
     }
 }
 
-static int pe_same_release(const PeFiles *base) {
+static int pe_same_release(const PeShipped *sp, const PeFiles *base) {
     int i;
-    if (base->count != g_pe_calls_pe1_count) return 0;
+    if (base->count != sp->count) return 0;
     for (i = 0; i < base->count; ++i) {
-        const PePhoneText *s = pe_files_find(g_pe_calls_pe1, g_pe_calls_pe1_count, base->f[i].name);
+        const PePhoneText *s = pe_files_find(sp->f, sp->count, base->f[i].name);
         if (!s || s->size != base->f[i].size || memcmp(s->text, base->f[i].text, s->size)) return 0;
     }
     return 1;
@@ -259,37 +280,39 @@ static void pe_write_with(const char *path, const char *head, const char *text, 
     SDL_free(all);
 }
 
-/* pe_calls/pe1: made the first time, brought up to the release after that (the design's 4.11). */
-static void pe_sync_pack(void) {
+/* pe_calls/<pack>: made the first time, brought up to the release after that (the design's 4.11).
+ * The game's pe1 reports on F1 and in update-report.txt; a mod's pack in update-report-<pack>.txt. */
+static void pe_sync_pack(const PeShipped *sp) {
     char dir[1200], path[1400];
     PeFiles base, mine;
     PePhoneUpdate *u;
+    const int ours = !strcmp(sp->name, PE_PACK);
     int i;
-    s_update[0] = 0;
-    snprintf(dir, sizeof dir, "%s/%s", s_dir, PE_PACK);
+    if (ours) s_update[0] = 0;
+    snprintf(dir, sizeof dir, "%s/%s", s_dir, sp->name);
     if (!pe_is_dir(dir)) {                                    /* first time, or the player deleted it */
         if (!SDL_CreateDirectory(dir)) { pe_mod_log(PE_PHONE_MOD_ID, "can't make %s", dir); return; }
-        for (i = 0; i < g_pe_calls_pe1_count; ++i) {
-            snprintf(path, sizeof path, "%s/%s", dir, g_pe_calls_pe1[i].name);
-            (void)pe_write(path, g_pe_calls_pe1[i].text, g_pe_calls_pe1[i].size);
+        for (i = 0; i < sp->count; ++i) {
+            snprintf(path, sizeof path, "%s/%s", dir, sp->f[i].name);
+            (void)pe_write(path, sp->f[i].text, sp->f[i].size);
         }
-        pe_write_base();
-        pe_mod_log(PE_PHONE_MOD_ID, "wrote %s: the game's calls, to edit", dir);
+        pe_write_base(sp);
+        pe_mod_log(PE_PHONE_MOD_ID, "wrote %s: %s calls, to edit", dir, ours ? "the game's" : "a mod's");
         return;
     }
-    snprintf(path, sizeof path, "%s/.base/%s", s_dir, PE_PACK);
+    snprintf(path, sizeof path, "%s/.base/%s", s_dir, sp->name);
     (void)pe_files_read(&base, path);
-    if (pe_same_release(&base)) { pe_files_free(&base); return; }     /* nothing new */
+    if (pe_same_release(sp, &base)) { pe_files_free(&base); return; }     /* nothing new */
     (void)pe_files_read(&mine, dir);
     if (pe_updates_off(&mine)) {
-        pe_mod_log(PE_PHONE_MOD_ID, "%s/pack.txt says updates = no: the game's newer calls aren't copied in", PE_PACK);
-        snprintf(s_update, sizeof s_update, "Updates off (pe1/pack.txt)");
+        pe_mod_log(PE_PHONE_MOD_ID, "%s/pack.txt says updates = no: the newer calls aren't copied in", sp->name);
+        if (ours) snprintf(s_update, sizeof s_update, "Updates off (pe1/pack.txt)");
         pe_files_free(&base);
         pe_files_free(&mine);
         return;
     }
     u = (PePhoneUpdate *)SDL_malloc(sizeof *u);
-    if (!u || !pe_phone_update(base.f, base.count, mine.f, mine.count, g_pe_calls_pe1, g_pe_calls_pe1_count, PE_PACK, u)) {
+    if (!u || !pe_phone_update(base.f, base.count, mine.f, mine.count, sp->f, sp->count, sp->name, u)) {
         pe_mod_log(PE_PHONE_MOD_ID, "updating %s: out of memory, left as it was", dir);
         SDL_free(u);
         pe_files_free(&base);
@@ -300,7 +323,7 @@ static void pe_sync_pack(void) {
         const PePhoneUpdateFile *f = &u->files[i];
         const PePhoneText *was = pe_files_find(mine.f, mine.count, f->name);
         snprintf(path, sizeof path, "%s/%s", dir, f->name);
-        if (f->action != PE_UPDATE_SAME && was) pe_backup(PE_PACK, f->name, was->text, was->size);
+        if (f->action != PE_UPDATE_SAME && was) pe_backup(sp->name, f->name, was->text, was->size);
         if (f->action == PE_UPDATE_WRITE) (void)pe_write(path, f->text, f->size);
         else if (f->action == PE_UPDATE_REMOVE) (void)SDL_RemovePath(path);
         if (f->conflicts) {
@@ -310,17 +333,22 @@ static void pe_sync_pack(void) {
                           f->conflicts, f->conflicts_size);
         }
     }
-    snprintf(s_update, sizeof s_update, "Updated %d call(s), added %d, removed %d, %d conflict(s)", u->updated + u->moved,
-             u->added, u->removed, u->conflicts);
-    snprintf(path, sizeof path, "%s/update-report.txt", s_dir);
-    pe_write_with(path,
-                  "# What the last release changed in pe_calls/pe1, call by call. Calls you changed are kept;\n"
-                  "# a conflict means the release changed one of them too: its version is in <file>.new.\n\n",
-                  u->report, u->report_size);
-    pe_mod_log(PE_PHONE_MOD_ID, "%s: %s (update-report.txt)", PE_PACK, s_update);
+    {
+        char what[160];
+        snprintf(what, sizeof what, "Updated %d call(s), added %d, removed %d, %d conflict(s)", u->updated + u->moved,
+                 u->added, u->removed, u->conflicts);
+        if (ours) snprintf(s_update, sizeof s_update, "%s", what);
+        if (ours) snprintf(path, sizeof path, "%s/update-report.txt", s_dir);
+        else snprintf(path, sizeof path, "%s/update-report-%s.txt", s_dir, sp->name);
+        pe_write_with(path,
+                      "# What the last release changed in this pack, call by call. Calls you changed are kept;\n"
+                      "# a conflict means the release changed one of them too: its version is in <file>.new.\n\n",
+                      u->report, u->report_size);
+        pe_mod_log(PE_PHONE_MOD_ID, "%s: %s (%s)", sp->name, what, path);
+    }
     pe_phone_update_free(u);
     SDL_free(u);
-    pe_write_base();
+    pe_write_base(sp);
     pe_files_free(&base);
     pe_files_free(&mine);
 }
@@ -391,59 +419,72 @@ static void pe_read_pack(const char *dir, const char *pack) {
     SDL_free(list);
 }
 
-/* No pe_calls/pe1 folder: the game's pack straight from the table. */
-static void pe_read_builtin(void) {
+/* No pe_calls/<pack> folder: the pack straight from its table. */
+static void pe_read_builtin(const PeShipped *sp) {
     char shown[200];
     int i, rank;
+    const int ours = !strcmp(sp->name, PE_PACK);
     for (rank = 0; rank < 3; ++rank)
-        for (i = 0; i < g_pe_calls_pe1_count; ++i) {
-            if (pe_rank(g_pe_calls_pe1[i].name) != rank) continue;
-            if (s_old_pe1 && rank == 2) continue;
-            snprintf(shown, sizeof shown, "%s/%s (built in)", PE_PACK, g_pe_calls_pe1[i].name);
-            pe_read_text(shown, PE_PACK, g_pe_calls_pe1[i].text, g_pe_calls_pe1[i].size);
+        for (i = 0; i < sp->count; ++i) {
+            if (pe_rank(sp->f[i].name) != rank) continue;
+            if (ours && s_old_pe1 && rank == 2) continue;
+            snprintf(shown, sizeof shown, "%s/%s (built in)", sp->name, sp->f[i].name);
+            pe_read_text(shown, sp->name, sp->f[i].text, sp->f[i].size);
         }
 }
 
 /* ---- a broken edit of the game's own call: the game's version instead (the design's 4.11) ---- */
 
-static int pe_from_pack(int file) {
+static int pe_from_pack(int file, const char *pack) {
     const PePhoneFile *f = file >= 0 && file < s_store.file_count ? &s_store.files[file] : NULL;
-    return f && f->pack && !strcmp(f->pack, PE_PACK);
+    return f && f->pack && !strcmp(f->pack, pack);
 }
 
-static int pe_fall_back(void) {
+/* A call key ("pe1/x") in `pack`. */
+static int pe_key_in(const char *key, const char *pack) {
+    const size_t n = strlen(pack);
+    return !strncmp(key, pack, n) && key[n] == '/';
+}
+
+static int pe_fall_back_pack(const PeShipped *sp, int broken_count) {
     int i, k, added = 0;
-    const int n = s_store.broken_count;
     char shown[200];
-    for (i = 0; i < n; ++i) {
+    for (i = 0; i < broken_count; ++i) {
         const PePhoneBroken b = s_store.broken[i];
         const int is_call = strchr(b.what, '/') && !strchr(b.what, ' ');
-        if (is_call ? strncmp(b.what, PE_PACK "/", sizeof PE_PACK) != 0 : !pe_from_pack(b.file)) continue;
-        if (b.file >= 0 && strstr(s_store.files[b.file].name, "(built in)")) continue;   /* it is the game's */
-        for (k = 0; k < g_pe_calls_pe1_count; ++k) {
+        if (is_call ? !pe_key_in(b.what, sp->name) : !pe_from_pack(b.file, sp->name)) continue;
+        if (b.file >= 0 && strstr(s_store.files[b.file].name, "(built in)")) continue;   /* it is the shipped one */
+        for (k = 0; k < sp->count; ++k) {
             unsigned size = 0;
-            char *alone = pe_phone_block_alone(g_pe_calls_pe1[k].text, g_pe_calls_pe1[k].size, PE_PACK, b.what, &size);
+            char *alone = pe_phone_block_alone(sp->f[k].text, sp->f[k].size, sp->name, b.what, &size);
             if (!alone) continue;
-            snprintf(shown, sizeof shown, "%s/%s (built in)", PE_PACK, g_pe_calls_pe1[k].name);
-            (void)pe_phone_parse_file(&s_store, shown, PE_PACK, alone, size, pe_problem, NULL);
+            snprintf(shown, sizeof shown, "%s/%s (built in)", sp->name, sp->f[k].name);
+            (void)pe_phone_parse_file(&s_store, shown, sp->name, alone, size, pe_problem, NULL);
             free(alone);
-            pe_mod_log(PE_PHONE_MOD_ID, "%s: yours has a mistake (above), so the game's own version plays until you fix it", b.what);
+            pe_mod_log(PE_PHONE_MOD_ID, "%s: yours has a mistake (above), so the shipped version plays until you fix it", b.what);
             ++added;
             break;
         }
     }
-    /* a file of the pack the game couldn't read at all (a newer format): the game's file instead */
+    /* a file of the pack the game couldn't read at all (a newer format): the shipped file instead */
     for (i = 0; i < s_store.file_count; ++i) {
         const PePhoneFile *f = &s_store.files[i];
         const char *slash = f->name ? strchr(f->name, '/') : NULL;
         const PePhoneText *s;
-        if (!f->stopped || !pe_from_pack(i) || !slash || strstr(f->name, "(built in)")) continue;
-        if (!(s = pe_files_find(g_pe_calls_pe1, g_pe_calls_pe1_count, slash + 1))) continue;
-        snprintf(shown, sizeof shown, "%s/%s (built in)", PE_PACK, s->name);
-        pe_read_text(shown, PE_PACK, s->text, s->size);
-        pe_mod_log(PE_PHONE_MOD_ID, "%s: the game's own version is read instead", f->name);
+        if (!f->stopped || !pe_from_pack(i, sp->name) || !slash || strstr(f->name, "(built in)")) continue;
+        if (!(s = pe_files_find(sp->f, sp->count, slash + 1))) continue;
+        snprintf(shown, sizeof shown, "%s/%s (built in)", sp->name, s->name);
+        pe_read_text(shown, sp->name, s->text, s->size);
+        pe_mod_log(PE_PHONE_MOD_ID, "%s: the shipped version is read instead", f->name);
         ++added;
     }
+    return added;
+}
+
+static int pe_fall_back(void) {
+    const int n = s_store.broken_count;
+    int i, added = 0;
+    for (i = 0; i < s_shipped_count; ++i) added += pe_fall_back_pack(&s_shipped[i], n);
     return added;
 }
 
@@ -466,6 +507,8 @@ int pe_phone_packs_load(void) {
     char path[1300];
     char **list = NULL;
     int count = 0, i, added = 0;
+    pe_shipped_init();
+    s_shipped_new = 0;
     pe_phone_calls_drop_loaded();
     pe_phone_store_clear(&s_store);
     s_problems = s_files = s_fallbacks = 0;
@@ -474,10 +517,12 @@ int pe_phone_packs_load(void) {
     if (pe_mod_path(s_dir, sizeof s_dir, PE_CALLS_DIR) == 0 && (pe_is_dir(s_dir) || SDL_CreateDirectory(s_dir))) {
         pe_write_readme();
         pe_check_old_pe1();
-        pe_sync_pack();
+        for (i = 0; i < s_shipped_count; ++i) pe_sync_pack(&s_shipped[i]);
         list = pe_list(s_dir, &count);
-        snprintf(path, sizeof path, "%s/%s", s_dir, PE_PACK);
-        if (!pe_is_dir(path)) pe_read_builtin();              /* couldn't make it: the game's own */
+        for (i = 0; i < s_shipped_count; ++i) {
+            snprintf(path, sizeof path, "%s/%s", s_dir, s_shipped[i].name);
+            if (!pe_is_dir(path)) pe_read_builtin(&s_shipped[i]);   /* couldn't make it: as shipped */
+        }
         for (i = 0; list && i < count; ++i) {                 /* packs */
             snprintf(path, sizeof path, "%s/%s", s_dir, list[i]);
             if (!pe_reserved(list[i]) && pe_is_dir(path)) pe_read_pack(path, list[i]);
@@ -491,7 +536,7 @@ int pe_phone_packs_load(void) {
     } else {
         s_dir[0] = 0;
         s_old_pe1 = 0;
-        pe_read_builtin();
+        for (i = 0; i < s_shipped_count; ++i) pe_read_builtin(&s_shipped[i]);
     }
     (void)pe_phone_store_resolve(&s_store, pe_problem, NULL);     /* names across every file */
     if ((s_fallbacks = pe_fall_back()) > 0) (void)pe_phone_store_resolve(&s_store, pe_problem, NULL);
@@ -519,6 +564,64 @@ int pe_phone_packs_fallbacks(void) { return s_fallbacks; }
 const char *pe_phone_packs_update_status(void) { return s_update[0] ? s_update : "Up to date"; }
 int pe_phone_packs_old_pe1(void) { return s_old_pe1; }
 const PePhoneStore *pe_phone_packs_store(void) { return &s_store; }
+
+/* ---- packs mods ship (phonecalls v2 add_file) ---- */
+
+static int pe_pack_name_ok(const char *s) {
+    int n = 0;
+    for (; s && s[n]; ++n)
+        if (!((s[n] >= 'a' && s[n] <= 'z') || (s[n] >= '0' && s[n] <= '9') || s[n] == '_' || s[n] == '-') || n >= 31) return 0;
+    return n > 0 && s[0] != '_' && strcmp(s, "lang");
+}
+
+static int pe_file_name_ok(const char *s) {
+    int n = 0;
+    for (; s && s[n]; ++n)
+        if (!((s[n] >= 'a' && s[n] <= 'z') || (s[n] >= 'A' && s[n] <= 'Z') || (s[n] >= '0' && s[n] <= '9') ||
+              s[n] == '_' || s[n] == '-' || s[n] == '.') || n >= 60) return 0;
+    return n > 4 && s[0] != '.' && pe_ends(s, ".txt");
+}
+
+int pe_phone_packs_add_file(const char *pack, const char *file, const char *text, const char *who) {
+    PeShipped *sp = NULL;
+    PePhoneText *t;
+    size_t size;
+    int i;
+    pe_shipped_init();
+    if (!pe_pack_name_ok(pack) || !strcmp(pack, PE_PACK) || !pe_file_name_ok(file) || !text) {
+        pe_mod_log(who, "phone file %s/%s refused: pack names are a-z 0-9 _ - (not pe1), files end in .txt",
+                   pack ? pack : "?", file ? file : "?");
+        return -1;
+    }
+    size = strlen(text);
+    if (size > PE_FILE_LIMIT) { pe_mod_log(who, "phone file %s/%s refused: over 512 KB", pack, file); return -1; }
+    for (i = 0; i < s_shipped_count; ++i) if (!strcmp(s_shipped[i].name, pack)) sp = &s_shipped[i];
+    if (!sp) {
+        if (s_shipped_count >= PE_SHIPPED) { pe_mod_log(who, "phone file %s/%s refused: too many packs", pack, file); return -1; }
+        sp = &s_shipped[s_shipped_count++];
+        memset(sp, 0, sizeof *sp);
+        snprintf(sp->name, sizeof sp->name, "%s", pack);
+        sp->own = (PePhoneText *)SDL_calloc(PE_SHIPPED_FILES, sizeof *sp->own);
+        sp->f = sp->own;
+        if (!sp->own) { --s_shipped_count; return -1; }
+    }
+    if (!sp->own) return -1;
+    if (pe_files_find(sp->f, sp->count, file) || sp->count >= PE_SHIPPED_FILES) {
+        pe_mod_log(who, "phone file %s/%s refused: already added, or the pack is full (%d files)", pack, file, PE_SHIPPED_FILES);
+        return -1;
+    }
+    t = &sp->own[sp->count];
+    t->name = SDL_strdup(file);
+    t->text = SDL_strdup(text);
+    t->size = (unsigned)size;
+    if (!t->name || !t->text) return -1;
+    ++sp->count;
+    s_shipped_new = 1;
+    pe_mod_log(who, "phone file %s/%s added (%u bytes)", pack, file, (unsigned)size);
+    return 0;
+}
+
+int pe_phone_packs_pending(void) { return s_shipped_new; }
 
 /* ---- Upgrade call files (the design's 12.4) ---- */
 

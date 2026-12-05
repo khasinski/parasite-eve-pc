@@ -234,8 +234,9 @@ static int pe_call_setting(PeParse *p, int line, int id, const char *name, char 
         } else { pe_report(p, line, "medium = %s: call, radio, letter or note", value); return 0; }
         break;
     case PE_SET_GAME:
+        if (pe_eq(value, "any")) { s->game = "any"; break; }          /* every game (the design's 10.3) */
         if (!pe_list(p, line, name, value, pe_name_ok, &s->game) || !s->game || strchr(s->game, ' ')) {
-            pe_report(p, line, "game = %s: one game's name, like pe1 or re2", value);
+            pe_report(p, line, "game = %s: one game's name, like pe1 or re2, or any", value);
             return 0;
         }
         break;
@@ -758,6 +759,7 @@ void pe_phone_store_clear(PePhoneStore *store) {
     store->call_count = store->line_count = store->room_count = store->text_used = 0;
     store->point_count = store->area_count = store->pool_count = store->pack_count = 0;
     store->caller_count = store->file_count = store->broken_count = 0;
+    store->room_name_count = 0;
 }
 
 static const char *pe_base_name(const char *path) {

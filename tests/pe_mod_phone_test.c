@@ -1021,6 +1021,115 @@ static void test_v2_readme(void) {
     free(text);
 }
 
+/* Phase 1d: the companion record (pe_phone/kept). */
+static void test_v2_kept(void) {
+    PePhoneKept k;
+    PePhonePoolCount c, back;
+    uint32_t keys[PE_KEPT_LOG + 4];
+    int i, n;
+
+    memset(&k, 0, sizeof k);
+    assert(pe_phone_kept_valid(&k));                                   /* nothing kept yet */
+    assert(pe_phone_kept_put(&k, PE_KEPT_FINISHED, 0x1234, 0, 0) == 0 && k.magic[0] == 'P' && k.count == 1);
+    assert(pe_phone_kept_find(&k, PE_KEPT_FINISHED, 0x1234) == 0 && pe_phone_kept_find(&k, PE_KEPT_POOL, 0x1234) < 0);
+    assert(pe_phone_kept_put(&k, PE_KEPT_FINISHED, 0x1234, 7, 9) == 0 && k.count == 1);   /* the same entry */
+    assert(pe_phone_kept_put(&k, 99, 0x55, 1, 2) == 1);                /* a newer build's type: kept as it is */
+    k.version = 3;
+    assert(pe_phone_kept_valid(&k));                                   /* a newer version still reads */
+    k.count = PE_KEPT_ENTRIES + 1;
+    assert(!pe_phone_kept_valid(&k));
+    k.count = 2;
+
+    /* the log: newest first, at most 16, a call heard again moves to the front */
+    for (i = 0; i < 20; ++i) pe_phone_kept_log(&k, (uint32_t)(100 + i));
+    n = pe_phone_kept_log_list(&k, keys, (int)(sizeof keys / sizeof keys[0]));
+    assert(n == PE_KEPT_LOG && keys[0] == 119 && keys[15] == 104);
+    pe_phone_kept_log(&k, 110);
+    n = pe_phone_kept_log_list(&k, keys, PE_KEPT_LOG);
+    assert(n == PE_KEPT_LOG && keys[0] == 110 && keys[1] == 119);
+
+    /* full: the oldest log goes first, then pool counters; finished calls stay */
+    for (i = 0; k.count < PE_KEPT_ENTRIES; ++i) assert(pe_phone_kept_put(&k, PE_KEPT_POOL, (uint32_t)(500 + i), 1, 1) >= 0);
+    assert(pe_phone_kept_put(&k, PE_KEPT_FINISHED, 0x9999, 0, 0) >= 0 && k.count == PE_KEPT_ENTRIES);
+    n = pe_phone_kept_log_list(&k, keys, PE_KEPT_LOG);
+    assert(n == PE_KEPT_LOG - 1 && keys[0] == 110);                    /* 105, the oldest, made room */
+    for (i = 0; i < PE_KEPT_ENTRIES; ++i) assert(pe_phone_kept_put(&k, PE_KEPT_FINISHED, (uint32_t)(900 + i), 0, 0) >= 0);
+    assert(pe_phone_kept_find(&k, PE_KEPT_FINISHED, 0x9999) < 0 || k.count == PE_KEPT_ENTRIES);
+    for (i = 0; i < k.count; ++i) assert(k.entry[i].type == PE_KEPT_FINISHED);   /* the rest gave way */
+    assert(pe_phone_kept_put(&k, PE_KEPT_LOG_ENTRY, 1, 0, 0) < 0);   /* a log can't push out a finished call */
+    pe_phone_kept_drop_type(&k, PE_KEPT_FINISHED);
+    assert(k.count == 0);
+
+    /* pool counters: day, day count, since and total, capped */
+    memset(&c, 0, sizeof c);
+    c.day = 3; c.day_count = 2; c.since = 5; c.total = 70; c.ever = 1; c.visit_count = 4; c.room = 75;
+    pe_phone_kept_pool_save(&k, 0xABCD, &c);
+    memset(&back, 0, sizeof back);
+    assert(pe_phone_kept_pool_load(&k, 0xABCD, &back) == 1);
+    assert(back.day == 3 && back.day_count == 2 && back.since == 5 && back.total == 63 && back.ever && !back.visit_count);
+    assert(pe_phone_kept_pool_load(&k, 0xABCE, &back) == 0);
+    memset(&c, 0, sizeof c);
+    pe_phone_kept_pool_save(&k, 0xABCD, &c);                           /* never played: nothing kept */
+    assert(pe_phone_kept_find(&k, PE_KEPT_POOL, 0xABCD) < 0);
+}
+
+/* Phase 1d: calls play only in their own game; other games' rooms by name; finished gameplay calls. */
+static void test_v2_games(void) {
+    PePhonePickSetup s;
+    PePhoneContext x = {75, 0x90, 2, 3};
+    PePhoneRecord r;
+    PePhoneKept k;
+    int n, id, i;
+    const char *key;
+
+    pe_phone_store_clear(&s_store);
+    assert(parse_in("g/places.txt", "g",
+        "format = 2\n[phone rpd]\ngame = re2\nplace = the RPD\nrooms = 1-03 1-04\n[phone park]\nrooms = 75\n") == 0);
+    assert(parse_in("g/calls.txt", "g",
+        "format = 2\n"
+        "[pe_chat]\ncaller = A\nthem: Parasite Eve.\n"
+        "[rpd_call]\ncaller = B\nphones = rpd\nthem: Raccoon City.\n"
+        "[everywhere]\ncaller = C\ngame = any\nweight = 1\nthem: Anywhere.\n"
+        "[wayne]\ncaller = Wayne\nkind = gameplay\nphones = park\nthem: Supplies.\n"
+        "[after_wayne]\ncaller = Wayne\nkind = story\npriority = 5\nafter = g/wayne\nphones = park\nthem: Again.\n") == 0);
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 5);
+    id = pe_phone_store_room_id(&s_store, "re2", "1-03");
+    assert(id >= PE_PHONE_ROOM_NAMED && pe_phone_store_room_id(&s_store, "re2", "1-04") == id + 1);
+    assert(pe_phone_store_room_id(&s_store, "re2", "2-01") < 0 && pe_phone_store_room_id(&s_store, "pe1", "75") == 75);
+    assert(pe_phone_store_room_id(&s_store, NULL, "1-03") < 0);
+    assert(parse_in("g/bad.txt", "g", "format = 2\n[phone bad]\ngame = re2\nrooms = 1;03\n[c]\ncaller = A\nphones = bad\nthem: x.\n") > 0);
+    s_problems = 0;
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 0 && s_problems > 0);   /* its call has no phone */
+
+    n = pool_setup(&s);
+    memset(&r, 0, sizeof r);
+    memset(&k, 0, sizeof k);
+    s.kept = &k;
+    /* Parasite Eve, at the park: Wayne's gameplay call first */
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "g/wayne"));
+    /* finished (the kept record): it doesn't come back, and calls after it can play */
+    assert(pe_phone_kept_put(&k, PE_KEPT_FINISHED, pe_phone_key_hash32("g/wayne"), 0, 0) >= 0);
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "g/after_wayne"));
+    memset(&k, 0, sizeof k);
+    /* never another game's call in Parasite Eve; "any" can */
+    x.room = 20;
+    for (i = 1; i < 60; ++i) {
+        key = pick_key(&s, n, &x, &r, (uint32_t)i);
+        assert(key && (!strcmp(key, "g/pe_chat") || !strcmp(key, "g/everywhere")));
+    }
+    /* at the RPD in RE2: its call, or "any"; never Parasite Eve's */
+    s.game = "re2";
+    x.room = id;
+    x.day = 0;
+    x.story = 0;
+    for (i = 1; i < 60; ++i) {
+        key = pick_key(&s, n, &x, &r, (uint32_t)i);
+        assert(key && (!strcmp(key, "g/rpd_call") || !strcmp(key, "g/everywhere")));
+    }
+    x.room = 20;                                                       /* RE2, not at a phone: only "any" */
+    assert(!strcmp(pick_key(&s, n, &x, &r, 3), "g/everywhere"));
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -1044,6 +1153,8 @@ int main(void) {
     test_v2_upgrade();
     test_v2_fallback();
     test_v2_readme();
+    test_v2_kept();
+    test_v2_games();
     puts("pe_phone: all checks passed");
     return 0;
 }

@@ -80,6 +80,50 @@ int pe_phone_record_once(const PePhoneRecord *record, const char *key);     /* a
 int pe_phone_record_heard(const PePhoneRecord *record, const char *key);    /* either */
 void pe_phone_record_played(PePhoneRecord *record, const PePhoneCall *call);
 
+/* ---- what the v1 record can't hold (pe_phone_kept.c; the design's section 8) ----
+ *
+ * Saved as the companion section "pe_phone/kept" v1, beside the save (the save's own mod room is
+ * nearly full). Tagged 8-byte entries, so a later feature adds an entry type, not a layout; an
+ * entry type this build doesn't know is kept as it is. Keys are pe_phone_key_hash32 (permanent).
+ * When it's full the least needed entry goes: the oldest log entry first, then pool counters,
+ * then the rest; finished gameplay calls and actions that ran go last. Little-endian, as written. */
+#define PE_KEPT_ENTRIES 48
+#define PE_KEPT_LOG     16             /* the call log keeps the last 16 calls */
+enum {
+    PE_KEPT_FREE = 0,
+    PE_KEPT_FINISHED = 1,              /* a gameplay call heard to its last box */
+    PE_KEPT_ACTIONS = 2,               /* a call's actions ran (phase 2) */
+    PE_KEPT_GROUP = 3,                 /* a group had its call (phase 2) */
+    PE_KEPT_POOL = 4,                  /* a pool's counters: see pe_phone_kept_pool_* */
+    PE_KEPT_LOG_ENTRY = 5,             /* a call heard; b: its order (newest highest) */
+    PE_KEPT_MESSAGE = 6                /* a message kept to read later (deliver = keep, later) */
+};
+typedef struct PePhoneKeptEntry {
+    uint8_t type, a;
+    uint16_t b;
+    uint32_t key;
+} PePhoneKeptEntry;
+typedef struct PePhoneKept {
+    uint8_t magic[2];                  /* 'P' 'K'; zeros: nothing kept yet */
+    uint8_t version, count;
+    uint16_t log_serial, reserved16;
+    uint8_t reserved[8];
+    PePhoneKeptEntry entry[PE_KEPT_ENTRIES];
+} PePhoneKept;
+_Static_assert(sizeof(PePhoneKeptEntry) == 8, "pe_phone/kept entry");
+_Static_assert(sizeof(PePhoneKept) == 16 + 8 * PE_KEPT_ENTRIES, "pe_phone/kept v1 layout");
+
+void pe_phone_kept_clear(PePhoneKept *kept);           /* empty, with its magic */
+int pe_phone_kept_valid(const PePhoneKept *kept);      /* all zeros (none yet) counts as valid */
+int pe_phone_kept_find(const PePhoneKept *kept, int type, uint32_t key);   /* index, -1 none */
+/* Sets the entry of this type and key (a new one if none), making room if full. Index, -1 refused. */
+int pe_phone_kept_put(PePhoneKept *kept, int type, uint32_t key, uint8_t a, uint16_t b);
+void pe_phone_kept_drop(PePhoneKept *kept, int type, uint32_t key);
+void pe_phone_kept_drop_type(PePhoneKept *kept, int type);
+/* The call log: a call heard goes to the front; at most PE_KEPT_LOG. */
+void pe_phone_kept_log(PePhoneKept *kept, uint32_t key);
+int pe_phone_kept_log_list(const PePhoneKept *kept, uint32_t *keys, int cap);   /* newest first */
+
 /* ---- call files (pe_phone_settings.c, pe_phone_file.c, pe_phone_resolve.c) ----
  *
  * Calls are written as text (the generated pe_calls/README.txt explains the format). Format 2 adds
@@ -203,6 +247,11 @@ typedef struct PePhoneBroken {
     int file;
 } PePhoneBroken;
 
+/* Other games' rooms are named as each game names them ("1-03"); they get ids from
+ * PE_PHONE_ROOM_NAMED up, so the rest of the mod handles every game's rooms as numbers. */
+#define PE_PHONE_STORE_ROOM_NAMES 128
+#define PE_PHONE_ROOM_NAME        32
+#define PE_PHONE_ROOM_NAMED       1000
 typedef struct PePhoneStore {
     PePhoneMsg calls[PE_PHONE_STORE_CALLS];
     PePhoneLine lines[PE_PHONE_STORE_LINES];
@@ -216,6 +265,8 @@ typedef struct PePhoneStore {
     PePhoneFile files[PE_PHONE_STORE_FILES];
     PePhoneBroken broken[PE_PHONE_STORE_BROKEN];
     int broken_count;
+    char room_names[PE_PHONE_STORE_ROOM_NAMES][PE_PHONE_ROOM_NAME];   /* "game:room", id 1000 + index */
+    int room_name_count;
     int call_count, line_count, room_count, text_used;
     int point_count, area_count, pool_count, pack_count, caller_count, file_count;
 } PePhoneStore;
@@ -275,6 +326,9 @@ int pe_phone_copy_state(const char *copy, unsigned size, const char *builtin, un
 int pe_phone_copy_stamp(char *out, int cap, const char *builtin, unsigned builtin_size);
 
 void pe_phone_store_clear(PePhoneStore *store);
+/* The id a room of `game` has in the store's calls: Parasite Eve's map number, another game's
+ * PE_PHONE_ROOM_NAMED + n for a room some file names; -1 when no file names it. */
+int pe_phone_store_room_id(const PePhoneStore *store, const char *game, const char *room);
 /* Parses one file into the store. `pack` is the pack folder it is in (keys may leave the pack out
  * there), NULL for a loose file. Returns the calls read; they still need pe_phone_store_resolve. */
 int pe_phone_parse_file(PePhoneStore *store, const char *file, const char *pack, const char *src, unsigned size,
@@ -395,7 +449,8 @@ typedef struct PePhonePickPool {
     int on;                            /* its switch (no switch: 1); a parent's switch counts too */
 } PePhonePickPool;
 
-/* A pool's counters while the game runs (saved from phase 1d). */
+/* A pool's counters while the game runs. Day, playthrough and cooldown counts are kept in the save
+ * (pe_phone_kept_pool_*); per visit and per phone start again on a load. */
 typedef struct PePhonePoolCount {
     int day, day_count;                /* calls on story day `day` */
     int room, phone_count;             /* calls at the phone in room `room` since the last at another */
@@ -403,6 +458,11 @@ typedef struct PePhonePoolCount {
     int total;                         /* this playthrough */
     int since, ever;                   /* calls of any pool since its last one; it has played */
 } PePhonePoolCount;
+
+/* A pool's saved counters, in one entry (a: day; b: day count 0-15, since 0-63, total 0-63; more
+ * counts as the most). key: pe_phone_key_hash32 of the pool's name. */
+void pe_phone_kept_pool_save(PePhoneKept *kept, uint32_t key, const PePhonePoolCount *count);
+int pe_phone_kept_pool_load(const PePhoneKept *kept, uint32_t key, PePhonePoolCount *count);   /* 0: none kept */
 
 typedef struct PePhonePickSetup {
     const PePhonePickPool *pools;
@@ -412,6 +472,8 @@ typedef struct PePhonePickSetup {
     PePhonePoolCount *counts;          /* per pool; NULL: no limits or cooldowns */
     int prefer;                        /* PE_PREFER_* */
     int boost[PE_LEVEL_COUNT];
+    const char *game;                  /* the game being played (NULL: "pe1"); calls of other games don't fit */
+    const PePhoneKept *kept;           /* finished gameplay calls count as heard; NULL: none */
 } PePhonePickSetup;
 
 /* A call's level from its rooms and days, for calls that didn't come from a file. */
