@@ -766,6 +766,21 @@ int pe_phone_packs_upgrade(int *upgraded) {
     return n;
 }
 
+int pe_phone_packs_write_report(void) {
+    char path[1400], *text;
+    unsigned size = 0;
+    int ok;
+    if (!s_dir[0]) return 0;
+    if (!pe_is_dir(s_dir)) (void)SDL_CreateDirectory(s_dir);
+    text = pe_phone_report_build(&s_store, &size);
+    if (!text) return 0;
+    snprintf(path, sizeof path, "%s/report.txt", s_dir);
+    ok = pe_write(path, text, size);
+    free(text);
+    if (ok) pe_mod_log(PE_PHONE_MOD_ID, "wrote %s (%u bytes)", path, size);
+    return ok;
+}
+
 int pe_phone_packs_open_folder(void) {
     char url[1400];
     unsigned i, n = 0;

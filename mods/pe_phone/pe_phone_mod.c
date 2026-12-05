@@ -9,6 +9,7 @@
 #include "pe_phone.h"
 
 #define PE_PHONE_PAGE "Phone Calls"
+#define PE_PAGE_LOG   "Call log"
 #define PE_PAGE_WRITE "Writing calls"
 
 static int s_mode = PE_PHONE_ASK;
@@ -16,6 +17,7 @@ static int s_tone = PE_TONE_MIXED;
 static int s_sounds = 1;
 static int s_unsaved = 1;                 /* ask after a phone use with no save too (No, or backing out) */
 static int s_preview;                     /* 0: a call picked as usual; n: call n-1 */
+static int s_log_pick;                    /* selected entry in Call log */
 static const char *const k_modes[] = {"Ask after saving", "Always call", "Off"};
 static const char *const k_tones[] = {"Mixed", "Serious only", "Funny only"};
 
@@ -107,6 +109,54 @@ static void pe_info_update(char *out, unsigned size) {
     else snprintf(out, size, "%s", pe_phone_packs_update_status());
 }
 
+static void pe_info_phones(char *out, unsigned size) {
+    const PePhoneStore *st = pe_phone_packs_store();
+    snprintf(out, size, "%d phones, %d areas, %d pools", st->point_count, st->area_count, st->pool_count);
+}
+
+static const PePhoneCall *pe_find_by_hash(uint32_t h) {
+    int i, n = pe_phone_calls_count();
+    for (i = 0; i < n; ++i) {
+        const PePhoneCall *c = pe_phone_call_at(i);
+        if (c && pe_phone_key_hash32(c->key) == h) return c;
+    }
+    return NULL;
+}
+
+static unsigned pe_log_count(void) {
+    uint32_t keys[PE_KEPT_LOG];
+    const int n = pe_phone_kept_log_list(pe_phone_kept_record(), keys, PE_KEPT_LOG);
+    return n > 0 ? (unsigned)n : 1u;
+}
+
+static const char *pe_log_name(unsigned idx) {
+    static char buf[96];
+    uint32_t keys[PE_KEPT_LOG];
+    const int n = pe_phone_kept_log_list(pe_phone_kept_record(), keys, PE_KEPT_LOG);
+    const PePhoneCall *c;
+    if (n <= 0) return "None heard yet";
+    if ((int)idx >= n) return "?";
+    c = pe_find_by_hash(keys[idx]);
+    if (!c) { snprintf(buf, sizeof buf, "(removed call %08X)", keys[idx]); return buf; }
+    snprintf(buf, sizeof buf, "%s: %s", c->caller, c->key);
+    return buf;
+}
+
+static void pe_log_replay(void) {
+    uint32_t keys[PE_KEPT_LOG];
+    const int n = pe_phone_kept_log_list(pe_phone_kept_record(), keys, PE_KEPT_LOG);
+    const PePhoneCall *c;
+    if (n <= 0 || s_log_pick < 0 || s_log_pick >= n) { pe_toast("Phone: no call heard yet"); return; }
+    c = pe_find_by_hash(keys[s_log_pick]);
+    if (!c) { pe_toast("Phone: that call is no longer loaded"); return; }
+    pe_phone_flow_debug(PE_PHONE_ALWAYS, c->key);
+}
+
+static void pe_write_report(void) {
+    if (pe_phone_packs_write_report()) pe_toast("Phone: wrote pe_calls/report.txt");
+    else pe_toast("Phone: couldn't write pe_calls/report.txt");
+}
+
 static void pe_upgrade(void) {
     char msg[96];
     int upgraded = 0, looked;
@@ -183,8 +233,15 @@ static int pe_phone_init(void) {
                             "This save forgets the calls it heard: one-time calls can come back.", pe_forget);
     pe_menu_register_info(0, "Last phone", "The last save phone seen: room, story value and day.", pe_info_last);
     pe_menu_register_info(0, "Calls", "Calls loaded, mistakes in the call files, one-time calls this save heard.", pe_info_calls);
+    pe_menu_register_info(0, "Phones", "Phones, areas and pools defined across your call files.", pe_info_phones);
     pe_menu_register_info(0, "Call updates", "What this version changed in your pe_calls/pe1 (update-report.txt has every call).",
                           pe_info_update);
+
+    pe_menu_page(PE_PAGE_LOG, "Calls heard this playthrough (newest first). Pick one to replay it.", 70);
+    pe_menu_register_dynamic_choice(PE_PAGE_LOG, "Heard call", "Calls recorded in this save's call log.",
+                                    &s_log_pick, PE_KEPT_LOG, pe_log_count, pe_log_name);
+    pe_menu_register_action(PE_PAGE_LOG, "Replay call", "Play the call chosen above at the next free field moment.",
+                            pe_log_replay);
 
     pe_menu_page(PE_PAGE_WRITE, "Your own calls: edit the text files in pe_calls, reload, try one.", 80);
     pe_menu_register_action(PE_PAGE_WRITE, "Open calls folder",
@@ -201,8 +258,10 @@ static int pe_phone_init(void) {
     pe_menu_register_action(PE_PAGE_WRITE, "Upgrade call files",
                             "Older call files to the new format (backups kept; upgrade-report.txt lists every change).",
                             pe_upgrade);
-    pe_menu_register_action(PE_PAGE_WRITE, "Check calls", "Measure every call with the game's font; problems go to pe_mods.log.",
+    pe_menu_register_action(PE_PAGE_WRITE, "Check calls", "Measure every call and check conditions, actions and links (pe_mods.log).",
                             pe_check);
+    pe_menu_register_action(PE_PAGE_WRITE, "Write report", "Write pe_calls/report.txt: every day and phone, with exact chatter odds.",
+                            pe_write_report);
     pe_menu_begin(0);
     return 0;
 }

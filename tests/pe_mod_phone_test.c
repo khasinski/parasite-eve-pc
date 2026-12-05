@@ -1300,6 +1300,57 @@ static void test_v2_actions_group_ask(void) {
     assert(pe_phone_condition_name_ok("playthrough.ex"));
 }
 
+static void test_v2_report_and_checks(void) {
+    static const char bad_src[] =
+        "format = 2\n"
+        "[loop_a]\n"
+        "caller = A\n"
+        "after = p/loop_b\n"
+        "them: A.\n"
+        "\n"
+        "[loop_b]\n"
+        "caller = B\n"
+        "after = p/loop_a\n"
+        "them: B.\n"
+        "\n"
+        "[missing_after]\n"
+        "caller = C\n"
+        "after = p/nope\n"
+        "them: C.\n"
+        "\n"
+        "[non_phone]\n"
+        "caller = D\n"
+        "rooms = 351\n"
+        "them: D.\n"
+        "\n"
+        "[bad_ops]\n"
+        "caller = E\n"
+        "needs = no.such.cond\n"
+        "does = no.such.act 1\n"
+        "them: E.\n";
+    char *rep;
+    unsigned sz = 0;
+    int bad;
+
+    /* Real pe1 pack report: builds cleanly and includes Day 2 Central Park + percentages */
+    load_pack_into(&s_store);
+    rep = pe_phone_report_build(&s_store, &sz);
+    assert(rep && sz > 200);
+    assert(strstr(rep, "Day 2") != NULL);
+    assert(strstr(rep, "pe1/park_wayne") != NULL);
+    assert(strstr(rep, "%") != NULL);
+    free(rep);
+
+    /* Extended checks catch after cycles, missing after, non-phone room 351, unknown cond & action */
+    pe_phone_store_clear(&s_store);
+    s_problems = 0;
+    assert(parse_in("p/chk.txt", "p", bad_src) == 0);
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 5 && s_problems == 0);
+    s_problems = 0;
+    bad = pe_phone_check_store(&s_store, pe_holds, test_action_known, on_problem, NULL);
+    assert(bad == 6 && s_problems == 6);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -1327,6 +1378,7 @@ int main(void) {
     test_v2_games();
     test_v2_progress_and_mediums();
     test_v2_actions_group_ask();
+    test_v2_report_and_checks();
     puts("pe_phone: all checks passed");
     return 0;
 }

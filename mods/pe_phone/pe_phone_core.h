@@ -505,4 +505,11 @@ void pe_phone_pools_new_visit(const PePhonePickSetup *setup);   /* a room change
  * [pool general]. Returns how many. */
 int pe_phone_store_pick_pools(const PePhoneStore *store, PePhonePickPool *out, int cap, int *prefer, int *boost);
 
+/* ---- calls report & extended checks (pe_phone_report.c; phase 2) ---- */
+/* Day-by-day, phone-by-phone report with set calls and chatter percentages. malloc'd. */
+char *pe_phone_report_build(const PePhoneStore *store, unsigned *out_size);
+/* Checks unknown conditions/actions, unreachable after/until chains, and non-phone save rooms. */
+int pe_phone_check_store(const PePhoneStore *store, PePhoneHolds cond_known, PePhoneHolds action_known,
+                         PePhoneProblem problem, void *user);
+
 #endif

@@ -151,6 +151,7 @@ int pe_phone_packs_old_pe1(void);                      /* an edited old pe1.txt 
 /* Upgrade call files: every format 1 file in pe_calls to format 2 (an old pe1.txt into pe1/).
  * Returns the files looked at (-1: no folder); *upgraded how many changed. */
 int pe_phone_packs_upgrade(int *upgraded);
+int pe_phone_packs_write_report(void);                 /* writes pe_calls/report.txt; 1 ok */
 int pe_phone_packs_open_folder(void);
 /* phonecalls v2 add_file: a mod's pack file (copied), read at the next load. -1 refused (logged). */
 int pe_phone_packs_add_file(const char *pack, const char *file, const char *text, const char *who);
