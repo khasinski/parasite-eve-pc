@@ -267,6 +267,57 @@ static int pe_call_setting(PeParse *p, int line, int id, const char *name, char 
         s->progress_to = (unsigned)b;
         break;
     }
+    case PE_SET_DOES: {
+        char buf[512], out[512], *at, *comma;
+        size_t used = 0;
+        if (pe_eq(value, "none")) { s->does = NULL; break; }
+        snprintf(buf, sizeof buf, "%s", value);
+        out[0] = 0;
+        at = buf;
+        while (*at) {
+            char *item, *end, *sp;
+            while (*at == ' ' || *at == '\t' || *at == ',') ++at;
+            if (!*at) break;
+            comma = strchr(at, ',');
+            if (comma) *comma = 0;
+            item = at;
+            end = item + strlen(item);
+            while (end > item && (end[-1] == ' ' || end[-1] == '\t')) *--end = 0;
+            sp = item;
+            while (*sp && *sp != ' ' && *sp != '\t') ++sp;
+            if (*sp) {
+                char saved = *sp;
+                *sp = 0;
+                if (!pe_phone_condition_name_ok(item)) {
+                    pe_report(p, line, "does: %s is not an action name (letters, digits, . _ -)", item);
+                    return 0;
+                }
+                *sp = saved;
+            } else if (!pe_phone_condition_name_ok(item)) {
+                pe_report(p, line, "does: %s is not an action name (letters, digits, . _ -)", item);
+                return 0;
+            }
+            used += (size_t)snprintf(out + used, sizeof out - used, "%s%s", used ? ", " : "", item);
+            if (!comma) break;
+            at = comma + 1;
+        }
+        if (!out[0]) { pe_report(p, line, "does: name an action or none%s", ""); return 0; }
+        if (!(s->does = pe_keeps(p, out))) { pe_report(p, line, "out of room for text%s", ""); return 0; }
+        break;
+    }
+    case PE_SET_ASK: {
+        int yes = 1;
+        if (!pe_yes_no(value, &yes)) { pe_report(p, line, "ask = %s: yes or no", value); return 0; }
+        s->ask_no = !yes;
+        break;
+    }
+    case PE_SET_GROUP:
+        if (pe_eq(value, "none")) { s->group = NULL; break; }
+        if (!pe_list(p, line, name, value, pe_name_ok, &s->group) || !s->group || strchr(s->group, ' ')) {
+            pe_report(p, line, "group = %s: one group's name, or none", value);
+            return 0;
+        }
+        break;
     default:
         return 0;
     }
@@ -422,6 +473,9 @@ static void pe_end(PeParse *p) {
                     t->s.progress_from = keep.progress_from;
                     t->s.progress_to = keep.progress_to;
                 }
+                if (keep.set & PE_SET_BIT(PE_SET_DOES)) t->s.does = keep.does;
+                if (keep.set & PE_SET_BIT(PE_SET_ASK)) t->s.ask_no = keep.ask_no;
+                if (keep.set & PE_SET_BIT(PE_SET_GROUP)) t->s.group = keep.group;
                 if (keep.set & PE_SET_BIT(PE_SET_AFTER)) t->s.after = keep.after;
                 if (keep.set & PE_SET_BIT(PE_SET_UNTIL)) t->s.until = keep.until;
             }

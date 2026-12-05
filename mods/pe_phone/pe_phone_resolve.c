@@ -114,6 +114,9 @@ static void pe_fill(PePhoneSettings *e, const PePhoneSettings *src, uint32_t mas
         e->progress_from = src->progress_from;
         e->progress_to = src->progress_to;
     }
+    if (add & PE_SET_BIT(PE_SET_DOES)) e->does = src->does;
+    if (add & PE_SET_BIT(PE_SET_ASK)) e->ask_no = src->ask_no;
+    if (add & PE_SET_BIT(PE_SET_GROUP)) e->group = src->group;
     e->set |= add;
 }
 
@@ -452,6 +455,9 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     m->call.progress_name = e.progress_name;
     m->call.progress_from = e.progress_from;
     m->call.progress_to = e.progress_to;
+    m->call.does = e.does;
+    m->call.group = e.group;
+    m->call.ask_no = (e.set & PE_SET_BIT(PE_SET_ASK)) ? e.ask_no : 0;
     m->call.kind = (e.set & PE_SET_BIT(PE_SET_KIND)) ? e.kind
                  : f->format >= 2 ? (e.priority > 0 ? PE_CALL_KIND_STORY : PE_CALL_KIND_CHATTER)
                  : PE_CALL_KIND_AUTO;

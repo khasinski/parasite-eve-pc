@@ -33,7 +33,7 @@ static int v2_add_action(const char *name, int (*run)(const char *arg)) {
     if (s_action_count >= PE_PHONE_MAX_ACTIONS) { pe_mod_log(pe_who(), "phone action %s refused: full", name); return -1; }
     snprintf(s_action[s_action_count].name, sizeof s_action[0].name, "%s", name);
     s_action[s_action_count++].run = run;
-    pe_mod_log(pe_who(), "phone action %s offered (calls run actions from a later version)", name);
+    pe_mod_log(pe_who(), "phone action %s offered", name);
     return 0;
 }
 
@@ -41,6 +41,39 @@ int pe_phone_action_known(const char *name) {
     int i;
     for (i = 0; name && i < s_action_count; ++i) if (!strcmp(s_action[i].name, name)) return 1;
     return 0;
+}
+
+void pe_phone_actions_run(const char *does) {
+    char buf[512], *at, *comma;
+    if (!does || !*does) return;
+    snprintf(buf, sizeof buf, "%s", does);
+    at = buf;
+    while (*at) {
+        char *item, *end, *sp, *arg = "";
+        int i;
+        while (*at == ' ' || *at == '\t' || *at == ',') ++at;
+        if (!*at) break;
+        comma = strchr(at, ',');
+        if (comma) *comma = 0;
+        item = at;
+        end = item + strlen(item);
+        while (end > item && (end[-1] == ' ' || end[-1] == '\t')) *--end = 0;
+        sp = item;
+        while (*sp && *sp != ' ' && *sp != '\t') ++sp;
+        if (*sp) {
+            *sp++ = 0;
+            while (*sp == ' ' || *sp == '\t') ++sp;
+            arg = sp;
+        }
+        for (i = 0; i < s_action_count; ++i)
+            if (!strcmp(s_action[i].name, item)) {
+                const int rc = s_action[i].run(arg);
+                pe_mod_log(PE_PHONE_MOD_ID, "phone action %s(%s) -> %d", item, arg, rc);
+                break;
+            }
+        if (!comma) break;
+        at = comma + 1;
+    }
 }
 
 static void pe_place_of(const PePhonePoint *pt, PePhonePlace *out) {

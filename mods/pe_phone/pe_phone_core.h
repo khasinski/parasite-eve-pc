@@ -149,7 +149,8 @@ int pe_phone_kept_log_list(const PePhoneKept *kept, uint32_t *keys, int cap);   
 enum {
     PE_SET_CALLER, PE_SET_TONE, PE_SET_DAY, PE_SET_STORY, PE_SET_WEIGHT, PE_SET_ONCE, PE_SET_PRIORITY,
     PE_SET_AFTER, PE_SET_UNTIL, PE_SET_NEEDS, PE_SET_ROOMS, PE_SET_PHONES, PE_SET_AREAS, PE_SET_POOL,
-    PE_SET_KIND, PE_SET_MEDIUM, PE_SET_GAME, PE_SET_PROGRESS, PE_SET_COUNT
+    PE_SET_KIND, PE_SET_MEDIUM, PE_SET_GAME, PE_SET_PROGRESS, PE_SET_DOES, PE_SET_ASK, PE_SET_GROUP,
+    PE_SET_COUNT
 };
 #define PE_SET_BIT(id) (1u << (id))
 /* Settings a pool applies to its calls as a gate (both must fit); the rest are its calls' defaults. */
@@ -169,6 +170,8 @@ typedef struct PePhoneSettings {
     const char *pool, *medium, *game;
     const char *progress_name;         /* named game progress counter, or NULL */
     unsigned progress_from, progress_to;
+    const char *does, *group;          /* comma-separated actions; one-per-playthrough group */
+    int ask_no;                        /* 1: ask = no */
 } PePhoneSettings;
 
 /* A call as read: the v1 view the rest of the mod uses (first, so a PePhoneMsg* is a PePhoneCall*),
@@ -428,6 +431,8 @@ typedef int (*PePhoneHolds)(const char *name);
 int pe_phone_condition_name_ok(const char *name);
 /* Every space-separated name in `needs` holds. Empty or NULL needs: 1; NULL holds: 0 unless empty. */
 int pe_phone_needs_hold(const char *needs, PePhoneHolds holds);
+/* Every comma-separated action name in `does` is offered. Empty or NULL does: 1. */
+int pe_phone_does_known(const char *does, PePhoneHolds action_known);
 
 /* Does `call` fit here: tone, story day and range, phone room, `after` heard, a once call not heard,
  * its needs held (`holds` NULL: a call with needs never fits). */
@@ -481,6 +486,7 @@ typedef struct PePhonePickSetup {
     const PePhoneKept *kept;           /* finished gameplay calls count as heard; NULL: none */
     const char *accepts;               /* space-separated mediums this point accepts in order (NULL: "call") */
     PePhoneProgress progress;          /* named game progress counter reader (NULL: pe1.story / pe1.day only) */
+    PePhoneHolds action_known;         /* whether a `does` action is offered (NULL: calls with `does` don't fit) */
 } PePhonePickSetup;
 
 /* A call's level from its rooms and days, for calls that didn't come from a file. */

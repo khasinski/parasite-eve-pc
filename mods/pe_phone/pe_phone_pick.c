@@ -42,7 +42,22 @@ int pe_phone_needs_hold(const char *needs, PePhoneHolds holds) {
     return 1;
 }
 
-/* A call's kind, v1 calls (kind 0) by their priority as before. */
+int pe_phone_does_known(const char *does, PePhoneHolds action_known) {
+    char name[PE_PHONE_CONDITION_NAME];
+    while (does && *does) {
+        int n = 0;
+        while (*does == ' ' || *does == '\t' || *does == ',') ++does;
+        if (!*does) break;
+        while (does[n] && does[n] != ' ' && does[n] != '\t' && does[n] != ',') ++n;
+        if (n <= 0 || n >= PE_PHONE_CONDITION_NAME) return 0;
+        memcpy(name, does, (size_t)n);
+        name[n] = 0;
+        if (!action_known || !action_known(name)) return 0;
+        does += n;
+        while (*does && *does != ',') ++does;
+    }
+    return 1;
+}
 static int pe_kind(const PePhoneCall *c) {
     if (c->kind) return c->kind;
     return c->priority > 0 ? PE_CALL_KIND_STORY : PE_CALL_KIND_CHATTER;
@@ -91,6 +106,9 @@ static int pe_fits_in(const PePhoneCall *c, const PePhoneContext *x, const PePho
     if (c->once && (pe_phone_record_once(r, c->key) ||
                     (s && s->kept && pe_phone_kept_find(s->kept, PE_KEPT_FINISHED, pe_phone_key_hash32(c->key)) >= 0)))
         return 0;
+    if (c->group && s && s->kept && pe_phone_kept_find(s->kept, PE_KEPT_GROUP, pe_phone_key_hash32(c->group)) >= 0)
+        return 0;
+    if (c->does && (!s || !pe_phone_does_known(c->does, s->action_known))) return 0;
     return pe_phone_needs_hold(c->needs, holds);
 }
 

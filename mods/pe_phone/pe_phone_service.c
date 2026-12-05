@@ -98,18 +98,32 @@ static int pe_index_of(const PePhoneCall *call) {
 void pe_phone_calls_ended(const PePhoneCall *call, int finished) {
     const int at = pe_index_of(call);
     const int gameplay = call && call->kind == PE_CALL_KIND_GAMEPLAY;
+    const uint32_t kh = call ? pe_phone_key_hash32(call->key) : 0;
+    const int run_does = call && finished && call->does &&
+                         pe_phone_kept_find(&s_kept, PE_KEPT_ACTIONS, kh) < 0;
     int i, keep = 0;
     if (!call || (gameplay && !finished)) return;        /* cut short: it comes back */
     pe_phone_record_played(&s_rec, call);
     if (at >= 0) pe_phone_pools_played(&s_setup, s_pool_of[at], &s_where);
     for (i = 0; i < s_setup.pool_count; ++i) if (pe_pool_kept(i) && s_counts[i].ever) keep = 1;
-    if ((gameplay || keep) && !pe_kept_ready()) return;
+    if ((gameplay || keep || call->group || run_does) && !pe_kept_ready()) {
+        if (run_does) {
+            (void)pe_phone_kept_put(&s_kept, PE_KEPT_ACTIONS, kh, 0, 0);
+            pe_phone_actions_run(call->does);
+        }
+        return;
+    }
     if (!s_kept_on) return;
-    if (gameplay) (void)pe_phone_kept_put(&s_kept, PE_KEPT_FINISHED, pe_phone_key_hash32(call->key), 0, 0);
+    if (gameplay) (void)pe_phone_kept_put(&s_kept, PE_KEPT_FINISHED, kh, 0, 0);
+    if (call->group) (void)pe_phone_kept_put(&s_kept, PE_KEPT_GROUP, pe_phone_key_hash32(call->group), 0, 0);
+    if (run_does) {
+        (void)pe_phone_kept_put(&s_kept, PE_KEPT_ACTIONS, kh, 0, 0);
+        pe_phone_actions_run(call->does);
+    }
     for (i = 0; i < s_setup.pool_count; ++i)
         if (pe_pool_kept(i) && s_pool_name[i])
             pe_phone_kept_pool_save(&s_kept, pe_phone_key_hash32(s_pool_name[i]), &s_counts[i]);
-    pe_phone_kept_log(&s_kept, pe_phone_key_hash32(call->key));
+    pe_phone_kept_log(&s_kept, kh);
 }
 unsigned pe_phone_heard_count(void) { return s_rec.heard_count; }
 const PePhoneRecord *pe_phone_heard_record(void) { return &s_rec; }
@@ -286,9 +300,11 @@ const PePhoneCall *pe_phone_calls_pick_in(const PePhoneContext *x, const char *g
     s_setup.game = game;
     s_setup.kept = &s_kept;
     s_setup.accepts = pt ? pt->accepts : NULL;
+    s_setup.action_known = pe_phone_action_known;
     at = pe_phone_pick_at(s_calls, s_count, &s_setup, x, &s_rec, pe_phone_condition_holds, pe_rand());
     s_setup.game = NULL;
     s_setup.accepts = NULL;
+    s_setup.action_known = NULL;
     return at >= 0 ? s_calls[at] : NULL;
 }
 
@@ -302,6 +318,7 @@ static void api_reset(void) {
     memset(s_counts, 0, sizeof s_counts);
     if (s_kept_on) {                                    /* Forget heard calls: the companion record too */
         pe_phone_kept_drop_type(&s_kept, PE_KEPT_FINISHED);
+        pe_phone_kept_drop_type(&s_kept, PE_KEPT_GROUP);
         pe_phone_kept_drop_type(&s_kept, PE_KEPT_POOL);
         pe_phone_kept_drop_type(&s_kept, PE_KEPT_LOG_ENTRY);
     }

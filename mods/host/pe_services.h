@@ -366,6 +366,9 @@ typedef struct PePhoneCall {
     const char *medium;                /* "call" (NULL), "radio"... */
     const char *progress_name;         /* named game progress counter, or NULL */
     unsigned progress_from, progress_to;
+    const char *does;                  /* comma-separated "action [arg]" run when finished, or NULL */
+    const char *group;                 /* at most one call of this group per playthrough, or NULL */
+    int ask_no;                        /* 1: gameplay call skips "Stay on the line?" when mode is Ask */
 } PePhoneCall;
 /* What a call is for (call files v2): gameplay calls ignore Call tone and come first, story calls
  * are the day's set calls, chatter is the random pool. */

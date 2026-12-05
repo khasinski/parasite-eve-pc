@@ -155,6 +155,17 @@ static void pe_begin(void) {
         g->pose(&s_spot);                                 /* a phone that let her go: its pose again */
     }
     if (mode == PE_PHONE_ALWAYS) { pe_start_call(); return; }
+    {
+        /* ask = no on a gameplay call skips "Stay on the line?" (Off still wins above) */
+        PePhoneContext x;
+        const PePhoneCall *peek;
+        x.room = s_spot.room; x.story = s_spot.story; x.day = s_spot.day; x.tone_mask = pe_phone_tone_mask();
+        peek = s_force_key[0] ? pe_phone_calls()->find(s_force_key) : pe_phone_calls_pick_in(&x, s_spot.game);
+        if (peek && peek->kind == PE_CALL_KIND_GAMEPLAY && peek->ask_no) {
+            pe_start_call_with(peek);
+            return;
+        }
+    }
     if (!pe_show_question()) { pe_end("no box free", 0); return; }
     s_state = ST_ASK;
 }

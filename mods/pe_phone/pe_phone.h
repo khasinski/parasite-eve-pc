@@ -169,5 +169,6 @@ int pe_phone_switch_on(const char *pool);
 /* ---- phonecalls v2 (pe_phone_v2.c) ---- */
 void pe_phone_v2_publish(const char *mod_id);
 int pe_phone_action_known(const char *name);           /* a mod offered this action */
+void pe_phone_actions_run(const char *does);           /* run comma-separated "name [arg]" actions */
 
 #endif

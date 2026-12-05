@@ -516,7 +516,7 @@ static void test_v2_mistakes(void) {
     /* format 2: an unknown setting is a mistake, the call left out */
     assert(parse_in("a.txt", NULL, "format = 2\n[m/a]\ncaller = X\ncolour = red\nthem: Hi.\n") > 0 && strstr(s_problem, "unknown setting"));
     /* a setting for a later phase: known, but needs a newer game */
-    assert(parse_in("b.txt", NULL, "format = 2\n[m/b]\ncaller = X\ndoes = warner.arrive\nthem: Hi.\n") > 0 && strstr(s_problem, "newer version"));
+    assert(parse_in("b.txt", NULL, "format = 2\n[m/b]\ncaller = X\ndeliver = keep\nthem: Hi.\n") > 0 && strstr(s_problem, "newer version"));
     assert(parse_in("c.txt", NULL, "[m/c]\ncaller = X\ntext: A letter.\n") > 0 && strstr(s_problem, "newer version"));
     /* an unknown kind of section is skipped whole; the next call still loads */
     assert(parse_in("d.txt", NULL, "[mailbox x]\nfoo = bar\n[m/d]\ncaller = X\nthem: Hi.\n") == 1 && strstr(s_problem, "skipped"));
@@ -1222,6 +1222,75 @@ static void test_v2_progress_and_mediums(void) {
     assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/by_custom"));
 }
 
+static int test_action_known(const char *name) {
+    return !strcmp(name, "warner.arrive") || !strcmp(name, "bp.grant");
+}
+
+static void test_v2_actions_group_ask(void) {
+    static const char src[] =
+        "format = 2\n"
+        "[with_action]\n"
+        "caller = Wayne\n"
+        "kind = gameplay\n"
+        "priority = 20\n"
+        "ask = no\n"
+        "does = warner.arrive park, bp.grant 50\n"
+        "them: Come by the armory.\n"
+        "\n"
+        "[missing_action]\n"
+        "caller = Wayne\n"
+        "kind = gameplay\n"
+        "priority = 30\n"
+        "does = unknown.op 1\n"
+        "them: Never plays.\n"
+        "\n"
+        "[grp_a]\n"
+        "caller = Daniel\n"
+        "kind = story\n"
+        "priority = 10\n"
+        "group = park_intro\n"
+        "them: First variant.\n"
+        "\n"
+        "[grp_b]\n"
+        "caller = Daniel\n"
+        "kind = story\n"
+        "priority = 5\n"
+        "group = park_intro\n"
+        "them: Second variant.\n";
+    PePhonePickSetup s;
+    PePhoneContext x = {75, 0x90, 2, (1 << PE_CALL_SERIOUS) | (1 << PE_CALL_FUNNY)};
+    PePhoneRecord r;
+    PePhoneKept k;
+    const PePhoneCall *c;
+    int n;
+
+    pe_phone_store_clear(&s_store);
+    s_problems = 0;
+    assert(parse_in("p/p2.txt", "p", src) == 0);
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 4 && s_problems == 0);
+
+    c = find_call("p/with_action");
+    assert(c && c->ask_no == 1 && c->does && !strcmp(c->does, "warner.arrive park, bp.grant 50"));
+    assert(pe_phone_does_known(c->does, test_action_known) == 1);
+    assert(pe_phone_does_known("unknown.op 1", test_action_known) == 0);
+
+    n = pool_setup(&s);
+    memset(&r, 0, sizeof r);
+    memset(&k, 0, sizeof k);
+    pe_phone_kept_clear(&k);
+    s.kept = &k;
+    s.action_known = test_action_known;
+
+    /* missing_action has higher priority (30) but its action isn't offered -> with_action (20) wins */
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/with_action"));
+    assert(pe_phone_kept_put(&k, PE_KEPT_FINISHED, pe_phone_key_hash32("p/with_action"), 0, 0) >= 0);
+
+    /* grp_a plays; recording PE_KEPT_GROUP for "park_intro" blocks grp_b as well */
+    assert(!strcmp(pick_key(&s, n, &x, &r, 1), "p/grp_a"));
+    assert(pe_phone_kept_put(&k, PE_KEPT_GROUP, pe_phone_key_hash32("park_intro"), 0, 0) >= 0);
+    assert(pick_key(&s, n, &x, &r, 1) == NULL);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -1248,6 +1317,7 @@ int main(void) {
     test_v2_kept();
     test_v2_games();
     test_v2_progress_and_mediums();
+    test_v2_actions_group_ask();
     puts("pe_phone: all checks passed");
     return 0;
 }
