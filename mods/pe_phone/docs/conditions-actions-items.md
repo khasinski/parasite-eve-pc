@@ -29,6 +29,8 @@ All listed conditions must hold (space- or comma-separated). Put `!` in front of
 | `pool.<name>` | The named pool's F1 switch is turned on (always true if the pool has no switch). | `needs = pool.crossover` |
 | `mod.<id>` | That mod is enabled and running (every mod gets this automatically). | `needs = mod.pe_shops` |
 | `warner.supplies` | *PE Enhancements → Economy → Warner helps out* is on (with Junk economy on). | `needs = warner.supplies` |
+| `wardrobe.wearing` | Aya is wearing a custom outfit from the Wardrobe mod (`pe_wardrobe`). | `needs = wardrobe.wearing` |
+| `bestiary.studied` | Aya has encountered at least 3 creatures in the Bestiary (`pe_collection`). | `needs = bestiary.studied` |
 | `phone.crossovers` | Alias for `pool.crossover` (the *Crossover calls* switch). | `needs = phone.crossovers` |
 
 > **Safety rule:** If a call names a condition that no running mod offers, that condition evaluates to **false** (so the call stays quiet rather than firing at the wrong time). Run **F1 → Writing calls → Check calls** to spot typos.

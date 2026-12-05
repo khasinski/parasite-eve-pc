@@ -30,6 +30,9 @@ Inside a pack folder:
 ```ini
 format = 2
 
+[defaults]
+tone = serious
+
 [pack my_pack]
 title = Night Shift Calls
 author = Your Name
@@ -37,9 +40,6 @@ version = 1.0
 enabled = yes
 updates = yes
 retired = old_removed_key
-
-[defaults]
-tone = serious
 ```
 
 - `enabled = no` disables the entire pack cleanly without deleting files.

@@ -4306,7 +4306,7 @@
     },
     {
       "path": "mods/pe_collection/pe_collection.c",
-      "sha256": "11457802a63a8dbb081ce619caf4d26a352e27ec0853b86473531d17234a6ccf"
+      "sha256": "1f586d1968c450ef5a1b86a4accb5f440f9b62a68afe68f5fd91e2a978cb4e95"
     },
     {
       "path": "mods/pe_collection/pe_collection.h",
@@ -4478,7 +4478,7 @@
     },
     {
       "path": "mods/pe_shops/pe_field_wayne.c",
-      "sha256": "b6a9e1c46c0f1c53921bef26753ab25cc053dba584403fe36668bb44e812d3d2"
+      "sha256": "76ddf33d1ca32eb5e11e5339fad0c4e35e3eb2506a96254c0ed964ca8664c0a4"
     },
     {
       "path": "mods/pe_shops/pe_permit.c",
@@ -4582,7 +4582,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_mod.c",
-      "sha256": "e3ddd37727bede8034a0702112a398b2504a9bc4525836ec9b848f36dd17ee53"
+      "sha256": "51922ac261c57e92d69f8a4f40e42f30f4a99b78c7a682c6bc7e1f99e81b2e63"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_profile.c",
