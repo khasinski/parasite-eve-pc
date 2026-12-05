@@ -12,6 +12,7 @@ This guide is split into focused modules so you can jump straight to what you ne
 | **[Locations, Phones & Callers](docs/locations-and-callers.md)** | Complete tables of every Parasite Eve phone, room number, area, story day, disc range, and built-in caller name — plus how to add new phones or other games. |
 | **[Conditions, Actions & Items](docs/conditions-actions-items.md)** | Making calls react to Aya's HP, ammo, BP, inventory items, playthrough (EX Game), or active mods — plus `does` actions and a Parasite Eve item list for `aya.has.<item>`. |
 | **[Pools, Packs & Testing Tools](docs/pools-and-packs.md)** | Building multi-file packs, controlling random odds with pools, limits, cooldowns, F1 on/off switches, release updates, and in-game testing tools (`Check calls`, `Write report`). |
+| **[Other Games & Mod Integration](docs/other-games-and-mods.md)** | Writing calls for imported games like Resident Evil 2 (`game = re2`, typewriters, named rooms), reacting to any mod (`mod.<id>`), and C mod hooks (`offer_spot`, `add_file`, `add_action`). |
 | **[Translating Calls](docs/translating-calls.md)** | Translating and adapting calls into other languages (`pe_calls/lang/<code>/`), including flexible whole-call adaptation when jokes or idioms don't translate literally. |
 
 ---
