@@ -2,12 +2,13 @@
  * game: laying calls out as pages, spotting the save question, the heard record, picking. */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "pe_phone.h"
 
 #ifndef PE_PHONE_CALLS_FILE   /* CMake passes the absolute path; by hand, run from the checkout */
-#define PE_PHONE_CALLS_FILE "mods/pe_phone/calls/pe1.txt"
+#define PE_PHONE_CALLS_FILE "tests/data/pe_phone_pe1_v1.txt"
 #endif
 
 #define NAME_W 27   /* "Aya" */
@@ -711,6 +712,315 @@ static void test_v2_pools(void) {
     assert(s_store.calls[1].pool == -1);
 }
 
+/* ---- phase 1c: the pe1 pack folder, release updates, upgrading ---- */
+
+#ifndef PE_PHONE_PACK_DIR
+#define PE_PHONE_PACK_DIR "mods/pe_phone/calls/pe1"
+#endif
+
+/* the game's own pools (pe_phone_packs.c reads the same text first) */
+static const char k_pools[] = "format = 2\n[pool crossover]\nswitch = Crossover calls\n";
+/* pe1's files in the order the game reads them: pack.txt, places.txt, then by name */
+static const char *const k_pack_files[] = {"pack.txt", "places.txt", "chatter.txt", "crossover.txt", "day1.txt",
+                                           "day2.txt", "day3.txt", "day4.txt", "day5.txt", "day6.txt"};
+
+static char *slurp(const char *path, unsigned *size) {
+    FILE *f = fopen(path, "rb");
+    char *data;
+    long n;
+    assert(f);
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    data = (char *)malloc((size_t)n + 1);
+    assert(data && fread(data, 1, (size_t)n, f) == (size_t)n);
+    fclose(f);
+    data[n] = 0;
+    *size = (unsigned)n;
+    return data;
+}
+
+static char *pack_file(const char *name, unsigned *size) {
+    char path[600];
+    snprintf(path, sizeof path, "%s/%s", PE_PHONE_PACK_DIR, name);
+    return slurp(path, size);
+}
+
+typedef struct Picker {
+    PePhonePickSetup s;
+    PePhonePickPool pp[PE_PHONE_STORE_POOLS];
+    PePhonePoolCount pc[PE_PHONE_STORE_POOLS];
+    int pool_of[PE_PHONE_STORE_CALLS];
+    uint8_t level_of[PE_PHONE_STORE_CALLS];
+    const PePhoneCall *list[PE_PHONE_STORE_CALLS];
+    int n;
+} Picker;
+
+static void picker_make(Picker *k, PePhoneStore *st) {
+    int i;
+    memset(k, 0, sizeof *k);
+    k->s.pool_count = pe_phone_store_pick_pools(st, k->pp, PE_PHONE_STORE_POOLS, &k->s.prefer, k->s.boost);
+    k->s.pools = k->pp;
+    k->s.counts = k->pc;
+    k->s.pool_of = k->pool_of;
+    k->s.level_of = k->level_of;
+    for (i = 0; i < pe_phone_store_call_count(st); ++i) {
+        if (!pe_phone_store_call(st, i)) continue;
+        k->list[k->n] = &st->calls[i].call;
+        k->pool_of[k->n] = st->calls[i].pool;
+        k->level_of[k->n] = st->calls[i].level;
+        ++k->n;
+    }
+}
+
+static void picker_switches(Picker *k, PePhoneStore *st) {
+    int i;
+    for (i = 0; i < st->pool_count; ++i) k->pp[i].on = !st->pools[i].switch_label || s_crossovers_on;
+}
+
+static const PePhoneCall *picker_pick(Picker *k, const PePhoneContext *x, const PePhoneRecord *r, uint32_t roll) {
+    const int at = pe_phone_pick_at(k->list, k->n, &k->s, x, r, pe_holds, roll);
+    return at >= 0 ? k->list[at] : NULL;
+}
+
+static void picker_played(Picker *k, const PePhoneCall *c, const PePhoneContext *x, PePhoneRecord *r) {
+    int i;
+    for (i = 0; i < k->n && k->list[i] != c; ++i) {}
+    pe_phone_record_played(r, c);
+    pe_phone_pools_played(&k->s, i < k->n ? k->pool_of[i] : -1, x);
+}
+
+static PePhoneStore s_old, s_new;
+static Picker s_kold, s_knew;
+
+static void load_pack_into(PePhoneStore *st) {
+    unsigned i, size;
+    pe_phone_store_clear(st);
+    s_problems = 0;
+    (void)pe_phone_parse_file(st, "pools (built in)", NULL, k_pools, (unsigned)strlen(k_pools), on_problem, NULL);
+    for (i = 0; i < sizeof k_pack_files / sizeof k_pack_files[0]; ++i) {
+        char shown[64], *text = pack_file(k_pack_files[i], &size);
+        snprintf(shown, sizeof shown, "pe1/%s", k_pack_files[i]);
+        (void)pe_phone_parse_file(st, shown, "pe1", text, size, on_problem, NULL);
+        free(text);
+    }
+    (void)pe_phone_store_resolve(st, on_problem, NULL);
+    assert(s_problems == 0);
+}
+
+static int story_day(unsigned story) {
+    return story < 0x80 ? 1 : story < 0x138 ? 2 : story < 0x1B0 ? 3 : story < 0x218 ? 4 : story < 0x2D3 ? 5 : 6;
+}
+
+/* The pe1 folder plays exactly the calls the old pe1.txt did: at every phone, story value, tone and
+ * switch, through ten calls in a row. The one change on purpose: Wayne's Central Park call is now
+ * gameplay, so it plays whatever the Call tone. */
+static void test_v2_pack_same(void) {
+    static const int rooms[] = {1, 20, 32, 42, 59, 64, 75, 87, 97, 99, 112, 126, 138, 154, 163, 176, 184,
+                                195, 196, 237, 238, 266, 276, 325, 340};
+    unsigned size, story, ri;
+    char *v1 = slurp(PE_PHONE_CALLS_FILE, &size);
+    int tone, warner, cross, step, calls_old = 0, calls_new = 0, i, picks = 0, wayne = 0;
+    pe_phone_store_clear(&s_old);
+    s_problems = 0;
+    (void)pe_phone_parse_file(&s_old, "pools (built in)", NULL, k_pools, (unsigned)strlen(k_pools), on_problem, NULL);
+    (void)pe_phone_parse_file(&s_old, "pe1.txt", NULL, v1, size, on_problem, NULL);
+    (void)pe_phone_store_resolve(&s_old, on_problem, NULL);
+    assert(s_problems == 0);
+    free(v1);
+    load_pack_into(&s_new);
+    for (i = 0; i < s_old.call_count; ++i) calls_old += pe_phone_store_call(&s_old, i) != NULL;
+    for (i = 0; i < s_new.call_count; ++i) calls_new += pe_phone_store_call(&s_new, i) != NULL;
+    assert(calls_old == 57 && calls_new == 57);
+    picker_make(&s_kold, &s_old);
+    picker_make(&s_knew, &s_new);
+    for (ri = 0; ri < sizeof rooms / sizeof rooms[0]; ++ri)
+        for (story = 0; story < 0x330; story += 0x10)
+            for (tone = 1; tone <= 3; ++tone)
+                for (warner = 0; warner < 2; ++warner)
+                    for (cross = 0; cross < 2; ++cross) {
+                        PePhoneRecord ro, rn;
+                        PePhoneContext x;
+                        x.room = rooms[ri];
+                        x.story = story;
+                        x.day = story_day(story);
+                        x.tone_mask = tone;
+                        s_warner_on = warner;
+                        s_crossovers_on = cross;
+                        memset(&ro, 0, sizeof ro);
+                        memset(&rn, 0, sizeof rn);
+                        memset(s_kold.pc, 0, sizeof s_kold.pc);
+                        memset(s_knew.pc, 0, sizeof s_knew.pc);
+                        picker_switches(&s_kold, &s_old);
+                        picker_switches(&s_knew, &s_new);
+                        for (step = 0; step < 10; ++step) {
+                            const uint32_t roll = (uint32_t)(step + 1) * 2654435761u ^ (uint32_t)(rooms[ri] * 40503u + story);
+                            const PePhoneCall *a = picker_pick(&s_kold, &x, &ro, roll), *b = picker_pick(&s_knew, &x, &rn, roll);
+                            ++picks;
+                            if (b && !strcmp(b->key, "pe1/park_wayne") && !(tone & (1 << PE_CALL_SERIOUS))) { ++wayne; break; }
+                            if (!a || !b) {
+                                if (a != b) printf("room %d story 0x%X tone %d: %s / %s\n", x.room, story, tone, a ? a->key : "-", b ? b->key : "-");
+                                assert(a == b);
+                                break;
+                            }
+                            if (strcmp(a->key, b->key))
+                                printf("room %d story 0x%X tone %d warner %d cross %d step %d: %s / %s\n", x.room, story, tone,
+                                       warner, cross, step, a->key, b->key);
+                            assert(!strcmp(a->key, b->key));
+                            assert(a->line_count == b->line_count && !strcmp(a->caller, b->caller));
+                            assert(pe_phone_fingerprint(a) == pe_phone_fingerprint(b));
+                            picker_played(&s_kold, a, &x, &ro);
+                            picker_played(&s_knew, b, &x, &rn);
+                        }
+                    }
+    s_warner_on = s_crossovers_on = 0;
+    assert(picks > 10000 && wayne > 0);
+}
+
+static const PePhoneUpdateFile *upd_file(const PePhoneUpdate *u, const char *name) {
+    int i;
+    for (i = 0; i < u->file_count; ++i) if (!strcmp(u->files[i].name, name)) return &u->files[i];
+    return NULL;
+}
+
+/* What a release does to the player's copy: the design's 4.11 table, row by row. */
+static void test_v2_update(void) {
+    static const char base1[] = "format = 2\n\n[defaults]\nday = 1\n\n[a]\ncaller = A\nthem: A one.\n\n# about b\n[b]\ncaller = B\nthem: B one.\n\n"
+                                "[c]\ncaller = C\nthem: C.\n\n[e]\ncaller = E\nthem: E.\n\n[x]\ncaller = X\nthem: X one.\n\n[y]\ncaller = Y\nthem: Y one.\n";
+    static const char base2[] = "format = 2\n\n[defaults]\nday = 2\n\n[f]\ncaller = F\nthem: F.\n";
+    static const char rel1[] = "format = 2\n\n[defaults]\nday = 1\n\n[a]\ncaller = A\nthem: A two.\n\n[d]\ncaller = D\nthem: D new.\n\n# about b\n[b]\ncaller = B\nthem: B one.\n\n"
+                               "[x]\ncaller = X\nthem: X two.\n\n[y]\ncaller = Y\nthem: Y two.\n";
+    static const char rel2[] = "format = 2\n\n[defaults]\nday = 2\n\n[e]\ncaller = E\nthem: E.\n\n[f]\ncaller = F\nthem: F.\n";
+    static const char mine1[] = "format = 2\n\n[defaults]\nday = 1\n\n[a]\ncaller = A\nthem: A one.\n\n# about b\n[b]\ncaller = B\nthem: B, as I wrote it.\n\n"
+                                "[c]\ncaller = C\nthem: C.\n\n[e]\ncaller = E\nthem: E.\n\n[x]\ncaller = X\nthem: X, mine.\n\n[p]\ncaller = P\nthem: My own.\n";
+    PePhoneText base[2] = {{"day1.txt", base1, sizeof base1 - 1}, {"day2.txt", base2, sizeof base2 - 1}};
+    PePhoneText rel[2] = {{"day1.txt", rel1, sizeof rel1 - 1}, {"day2.txt", rel2, sizeof rel2 - 1}};
+    PePhoneText mine[2] = {{"day1.txt", mine1, sizeof mine1 - 1}, {"day2.txt", base2, sizeof base2 - 1}};
+    PePhoneText again[2];
+    static PePhoneUpdate u, v;
+    const PePhoneUpdateFile *f1, *f2;
+    assert(pe_phone_update(base, 2, mine, 2, rel, 2, "pe1", &u));
+    f1 = upd_file(&u, "day1.txt");
+    f2 = upd_file(&u, "day2.txt");
+    assert(f1 && f1->action == PE_UPDATE_WRITE && f2 && f2->action == PE_UPDATE_WRITE);
+    assert(strstr(f1->text, "A two."));                                  /* unchanged by the player: updated */
+    assert(strstr(f1->text, "B, as I wrote it.") && strstr(f1->text, "# about b")); /* edited: kept, with its comment */
+    assert(!strstr(f1->text, "[c]"));                                   /* unchanged, removed by the release */
+    assert(strstr(f1->text, "[d]") && strstr(f1->text, "[d]") > strstr(f1->text, "[a]") &&
+           strstr(f1->text, "[d]") < strstr(f1->text, "[b]"));          /* added where the release has it */
+    assert(!strstr(f1->text, "[e]") && strstr(f2->text, "[e]"));        /* moved, unedited: moves too */
+    assert(strstr(f1->text, "X, mine.") && f1->conflicts && strstr(f1->conflicts, "X two."));   /* both changed */
+    assert(!strstr(f1->text, "[y]"));                                   /* deleted by the player: stays deleted */
+    assert(strstr(f1->text, "[p]"));                                    /* the player's own */
+    assert(u.updated == 1 && u.added == 1 && u.removed == 1 && u.moved == 1 && u.conflicts == 1);
+    assert(strstr(u.report, "conflict") && strstr(u.report, "pe1/x"));
+    /* a second start with nothing new: nothing changes */
+    again[0].name = "day1.txt"; again[0].text = f1->text; again[0].size = f1->size;
+    again[1].name = "day2.txt"; again[1].text = f2->text; again[1].size = f2->size;
+    assert(pe_phone_update(rel, 2, again, 2, rel, 2, "pe1", &v));
+    assert(upd_file(&v, "day1.txt")->action == PE_UPDATE_SAME && upd_file(&v, "day2.txt")->action == PE_UPDATE_SAME);
+    assert(!v.updated && !v.added && !v.removed && !v.conflicts);
+    pe_phone_update_free(&v);
+    /* no base copy: every difference counts as the player's, and nothing is lost */
+    assert(pe_phone_update(NULL, 0, mine, 2, rel, 2, "pe1", &v));
+    f1 = upd_file(&v, "day1.txt");
+    assert(f1 && strstr(f1->text, "B, as I wrote it.") && strstr(f1->text, "A one.") && strstr(f1->text, "[c]"));
+    assert(f1->conflicts && strstr(f1->conflicts, "A two."));
+    pe_phone_update_free(&v);
+    pe_phone_update_free(&u);
+    /* a new file in the release; a file the player deleted stays deleted */
+    {
+        PePhoneText rel3[3] = {{"day1.txt", rel1, sizeof rel1 - 1}, {"day2.txt", rel2, sizeof rel2 - 1}, {"day3.txt", base2, sizeof base2 - 1}};
+        assert(pe_phone_update(base, 2, mine, 1, rel3, 3, "pe1", &v));
+        assert(!upd_file(&v, "day2.txt") || upd_file(&v, "day2.txt")->action == PE_UPDATE_SAME);
+        assert(upd_file(&v, "day3.txt") && upd_file(&v, "day3.txt")->action == PE_UPDATE_WRITE);
+        pe_phone_update_free(&v);
+    }
+}
+
+/* Upgrade call files on the old pe1.txt: it means the same in format 2, and upgrading twice
+ * changes nothing. */
+static void test_v2_upgrade(void) {
+    static PePhoneRoomSet sets[PE_PHONE_STORE_POINTS + PE_PHONE_STORE_AREAS];
+    unsigned size, out_size = 0, psize, fit_size = 0;
+    char *v1 = slurp(PE_PHONE_CALLS_FILE, &size), *places = pack_file("places.txt", &psize), *report = NULL, *v2, *fit;
+    int nsets, i, calls = 0;
+    pe_phone_store_clear(&s_store);
+    s_problems = 0;
+    (void)pe_phone_parse_file(&s_store, "pe1/places.txt", "pe1", places, psize, on_problem, NULL);
+    nsets = pe_phone_store_room_sets(&s_store, sets, (int)(sizeof sets / sizeof sets[0]));
+    assert(nsets >= 13);
+    v2 = pe_phone_upgrade(v1, size, sets, nsets, &report, &out_size);
+    assert(v2 && report);
+    assert(!strncmp(v2, "format = 2", 10));
+    assert(strstr(v2, "phones = central_park") && strstr(v2, "phones = hospital") && strstr(v2, "areas = museum"));
+    assert(strstr(v2, "pool = crossover") && !strstr(v2, "phone.crossovers\n"));
+    assert(strstr(report, "added kind = story"));
+    assert(!pe_phone_upgrade(v2, out_size, sets, nsets, NULL, NULL));       /* already format 2 */
+    (void)pe_phone_parse_file(&s_store, "k_pools", NULL, k_pools, (unsigned)strlen(k_pools), on_problem, NULL);
+    (void)pe_phone_parse_file(&s_store, "pe1.txt", NULL, v2, out_size, on_problem, NULL);
+    (void)pe_phone_store_resolve(&s_store, on_problem, NULL);
+    assert(s_problems == 0);
+    for (i = 0; i < s_store.call_count; ++i) {
+        const PePhoneCall *c = pe_phone_store_call(&s_store, i);
+        const PePhoneCall *was = NULL;
+        int k;
+        if (!c) continue;
+        ++calls;
+        for (k = 0; k < s_old.call_count; ++k)
+            if (pe_phone_store_call(&s_old, k) && !strcmp(s_old.calls[k].call.key, c->key)) was = &s_old.calls[k].call;
+        assert(was);                                         /* the same settings once read */
+        assert(c->priority == was->priority && c->day_from == was->day_from && c->tone == was->tone &&
+               c->once == was->once && c->room_count == was->room_count && c->weight == was->weight);
+        assert((c->kind == PE_CALL_KIND_STORY) == (was->priority > 0));
+    }
+    assert(calls == 57);
+    /* a call moved into a file whose [defaults] it didn't set: it keeps its old meaning */
+    {
+        static const char call[] = "[pe1/x]\ncaller = A\nthem: Hi.\n";
+        static const char defaults[] = "[defaults]\nday = 2\nkind = story\ntone = funny\n";
+        fit = pe_phone_upgrade_fit(call, sizeof call - 1, defaults, sizeof defaults - 1, &fit_size);
+        assert(fit && strstr(fit, "day = any") && strstr(fit, "kind = chatter") && strstr(fit, "tone = serious"));
+        assert(strstr(fit, "[pe1/x]") < strstr(fit, "day = any") && strstr(fit, "them: Hi."));
+        free(fit);
+    }
+    free(v1);
+    free(v2);
+    free(places);
+    free(report);
+}
+
+/* A broken call is remembered by key, and the game's own version can be read on its own. */
+static void test_v2_fallback(void) {
+    unsigned size = 0, alone_size = 0;
+    char *day2 = pack_file("day2.txt", &size), *alone;
+    pe_phone_store_clear(&s_store);
+    assert(parse_in("pe1/day2.txt", "pe1", "format = 2\n[defaults]\nday = 2\n\n[precinct_lab]\ncaller = Crime Lab\nday = 9\nthem: Hi.\n") > 0);
+    assert(s_store.broken_count == 1 && !strcmp(s_store.broken[0].what, "pe1/precinct_lab"));
+    alone = pe_phone_block_alone(day2, size, "pe1", "pe1/precinct_lab", &alone_size);
+    assert(alone && strstr(alone, "[defaults]") && strstr(alone, "[precinct_lab]") && !strstr(alone, "[museum_records]"));
+    assert(parse_in("pe1/day2.txt (built in)", "pe1", alone) == 0);     /* the same key again: allowed */
+    free(alone);
+    free(day2);
+    /* a broken phone is remembered too */
+    assert(parse_in("pe1/places.txt", "pe1", "format = 2\n[phone hall]\nrooms = 20\nsound = loud\n") > 0);
+    assert(s_store.broken_count == 2 && !strcmp(s_store.broken[1].what, "phone hall"));
+}
+
+static void test_v2_readme(void) {
+    unsigned size = 0, i;
+    char *text = pe_phone_readme(&size);
+    const PePhoneSettingRow *row;
+    assert(text && size == strlen(text));
+    for (i = 0; (row = pe_phone_setting_at((int)i)) != NULL; ++i) {
+        char probe[40];
+        snprintf(probe, sizeof probe, "#   %s ", row->name);
+        assert(strstr(text, probe));                     /* every setting is explained */
+    }
+    assert(strstr(text, "Coming in a later version") && strstr(text, "#   does "));
+    free(text);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -729,6 +1039,11 @@ int main(void) {
     test_v2_mistakes();
     test_v2_hashes();
     test_v2_pools();
+    test_v2_pack_same();
+    test_v2_update();
+    test_v2_upgrade();
+    test_v2_fallback();
+    test_v2_readme();
     puts("pe_phone: all checks passed");
     return 0;
 }

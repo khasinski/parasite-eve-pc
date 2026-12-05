@@ -13,8 +13,8 @@
  *   pe_phone_box.c      the game side of showing it: our dialogue box, field lock, pad, font
  *   pe_phone_sound.c    the phone's own sounds: pick up and dial, put down
  *   pe_phone_hold.c     keeping Aya at the phone (receiver at her ear) until the call ends
- *   pe_phone_packs.c    call files: the built-in calls/pe1.txt and the pe_calls folder's *.txt
- *   calls/pe1.txt       Parasite Eve's own calls, as text anyone can read and change
+ *   pe_phone_packs.c    call files: the built-in pe1 pack and the pe_calls folder's packs and *.txt
+ *   calls/pe1/          Parasite Eve's own calls, as text anyone can read and change
  *
  * and the pure core (pe_phone_core.h: reading call files, text and pages, the record, picking),
  * which tests link alone. */
@@ -104,9 +104,15 @@ int pe_phone_hold_pose(int room);                      /* not held: the phone's 
 void pe_phone_hold_tick(void);                         /* every frame: puts a pose on once the lock settled */
 void pe_phone_hold_forget(void);                       /* room load / loaded save: nothing to undo */
 
-/* ---- call files (pe_phone_packs.c; the format: calls/pe1.txt) ---- */
-int pe_phone_packs_load(void);                         /* (re)read the built-in and pe_calls' .txt files; problems */
+/* ---- call files (pe_phone_packs.c; how they're written: README.txt, made by pe_phone_readme) ---- */
+int pe_phone_packs_load(void);                         /* (re)read the packs and .txt files in pe_calls; problems */
 int pe_phone_packs_problems(void);
+int pe_phone_packs_fallbacks(void);                    /* the game's own calls used in place of broken edits */
+const char *pe_phone_packs_update_status(void);        /* what the last release update did */
+int pe_phone_packs_old_pe1(void);                      /* an edited old pe1.txt plays instead of pe1/ */
+/* Upgrade call files: every format 1 file in pe_calls to format 2 (an old pe1.txt into pe1/).
+ * Returns the files looked at (-1: no folder); *upgraded how many changed. */
+int pe_phone_packs_upgrade(int *upgraded);
 int pe_phone_packs_open_folder(void);                  /* the pe_calls folder in the system's file browser */
 const PePhoneStore *pe_phone_packs_store(void);        /* what the files said (pools, phones...) */
 /* pe_phone_service.c: a call from a file, its pool (index in the pools below, -1 general) and level */

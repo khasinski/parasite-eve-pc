@@ -1,6 +1,6 @@
 /* Phone Calls: after Aya saves at a phone, she can stay on the line for a short call.
  * See pe_phone.h for the files; pe_phone_spot.c and pe_phone_flow.c for how it works in the game;
- * calls/pe1.txt for how calls are written. */
+ * README.txt in the player's pe_calls folder (pe_phone_readme) for how calls are written. */
 #include <stdio.h>
 #include <string.h>
 
@@ -98,6 +98,25 @@ static void pe_info_calls(char *out, unsigned size) {
     snprintf(out, size, "%d calls, %d problem(s), %u one-time heard", pe_phone_calls_count(),
              pe_phone_packs_problems(), pe_phone_heard_count());
 }
+static void pe_info_update(char *out, unsigned size) {
+    const int fallbacks = pe_phone_packs_fallbacks();
+    if (pe_phone_packs_old_pe1()) snprintf(out, size, "Your old pe1.txt plays: Upgrade call files moves it into pe1");
+    else if (fallbacks) snprintf(out, size, "%s; %d of your edits broken, the game's own used", pe_phone_packs_update_status(), fallbacks);
+    else snprintf(out, size, "%s", pe_phone_packs_update_status());
+}
+
+static void pe_upgrade(void) {
+    char msg[96];
+    int upgraded = 0, looked;
+    if (pe_phone_flow_busy()) { pe_toast("Phone: not during a call"); return; }
+    looked = pe_phone_packs_upgrade(&upgraded);
+    if (looked < 0) { pe_toast("Phone: no pe_calls folder"); return; }
+    (void)pe_phone_packs_load();
+    s_preview = 0;
+    if (upgraded) snprintf(msg, sizeof msg, "Phone: %d file(s) upgraded, see upgrade-report.txt", upgraded);
+    else snprintf(msg, sizeof msg, "Phone: every call file is up to date");
+    pe_toast(msg);
+}
 
 static void pe_reload(void) {
     char msg[96];
@@ -162,10 +181,12 @@ static int pe_phone_init(void) {
                             "This save forgets the calls it heard: one-time calls can come back.", pe_forget);
     pe_menu_register_info(0, "Last phone", "The last save phone seen: room, story value and day.", pe_info_last);
     pe_menu_register_info(0, "Calls", "Calls loaded, mistakes in the call files, one-time calls this save heard.", pe_info_calls);
+    pe_menu_register_info(0, "Call updates", "What this version changed in your pe_calls/pe1 (update-report.txt has every call).",
+                          pe_info_update);
 
     pe_menu_page(PE_PAGE_WRITE, "Your own calls: edit the text files in pe_calls, reload, try one.", 80);
     pe_menu_register_action(PE_PAGE_WRITE, "Open calls folder",
-                            "The pe_calls folder beside your preferences: pe1.txt is the game's calls, add your own .txt.",
+                            "The pe_calls folder beside your preferences: pe1 is the game's calls, README.txt how to write your own.",
                             pe_open_folder);
     pe_menu_register_action(PE_PAGE_WRITE, "Reload calls", "Read the call files again (no restart). Mistakes: pe_mods.log.",
                             pe_reload);
@@ -175,6 +196,9 @@ static int pe_phone_init(void) {
                             pe_play_now);
     pe_menu_register_action(PE_PAGE_WRITE, "Ask now", "At the next free field moment: \"Stay on the line?\", then the call chosen above.",
                             pe_ask_now);
+    pe_menu_register_action(PE_PAGE_WRITE, "Upgrade call files",
+                            "Older call files to the new format (backups kept; upgrade-report.txt lists every change).",
+                            pe_upgrade);
     pe_menu_register_action(PE_PAGE_WRITE, "Check calls", "Measure every call with the game's font; problems go to pe_mods.log.",
                             pe_check);
     pe_menu_begin(0);

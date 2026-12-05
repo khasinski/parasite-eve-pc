@@ -255,15 +255,18 @@ screen). Nothing in the game's scripts is patched.
 - A real save: the host's `save.committed` event (`PE_EVENT_SAVE_COMMITTED`, from
   `pe_mod_save_committed` once the card file is published). Quick saves and room checkpoints
   never commit, so they never ask.
-- **Calls are text files anyone can read and change.** The game's own are
-  `pe_phone/calls/pe1.txt` (its top explains the format), built into the game by CMake. The
-  first start writes a copy to `pe_calls/pe1.txt` beside the preferences; that copy, when present,
-  replaces the built-in calls (delete it to go back), and every other `.txt` in `pe_calls` adds
-  its calls. The copy's first line is a stamp (the hash of the calls it was written from): while
-  the rest still matches it, nobody edited the file and a newer game rewrites it with its calls;
-  an edited copy is never overwritten, and the game's calls go beside it as `pe1.txt.new` (not
-  loaded). A copy without a stamp (older builds) is adopted when it equals the built-in calls,
-  otherwise treated as edited. A call looks like:
+- **Calls are text files anyone can read and change.** The game's own are the pe1 pack,
+  `pe_phone/calls/pe1/*.txt` (pack, places, a file per day, chatter, crossover), built into the
+  game by CMake as a table. At start `pe_calls/` beside the preferences gets `README.txt` (the
+  format, generated from the settings table) and a copy of the pack in `pe_calls/pe1/`. A newer
+  release updates that copy call by call (a three-way merge against `.base/pe1/`): unchanged calls
+  take the release's version, edited ones are kept, and a call both sides changed gets the
+  release's version in `<file>.new`; `update-report.txt`, `.backup/<time>/` (last three) and
+  `updates = no` in `[pack pe1]`. A broken edit of one of the game's calls or sections falls back
+  to the shipped block. Every other folder is a pack, every loose `.txt` adds calls. An edited
+  `pe1.txt` from before the folder still plays until F1 > Writing calls > Upgrade call files moves
+  it in. `mods/pe_phone/tools/phone_calls_changelog.py <old ref> [new ref]` lists what a release changed, call by
+  call, for the release notes. A call looks like (format 1 shown; `README.txt` has format 2):
 
   ```
   [mine/pizza2]            key: pack/name (saves remember it: don't rename)
@@ -283,15 +286,15 @@ screen). Nothing in the game's scripts is patched.
   `find`, `pick`, `heard`, `reset`, `add_condition`; events `phone.call_start` / `phone.call_end`
   (ctx: the call). A call has a key, caller, tone (serious / funny), lines, weight, `once`, story
   days (the save screen's Day) or a variable 74 range, phone rooms, priority, `after` and `needs`.
-- Set calls: rooms + priority + a single day, chained with `after`; the header of `calls/pe1.txt`
-  lists every phone's room, place and day. One day each keeps the record at 48 bytes: its once list
+- Set calls: rooms + priority + a single day, chained with `after`; `calls/pe1/places.txt`
+  names every phone's room, place and area. One day each keeps the record at 48 bytes: its once list
   (16) forgets the oldest, and a forgotten set call can't fit its day again.
 - Conditions: `needs = warner.supplies` plays a call only while another mod's feature is on. The
   mod that owns the feature offers the name with `add_condition(name, holds)`; a name nobody offers
   never holds, so neither mod needs the other. Offered now: `warner.supplies` (pe_shops: Warner
   helps out and the Junk economy on), used by `pe1/park_wayne`, Wayne's call at Central Park;
   `phone.crossovers` (Phone Calls itself: F1 > Phone Calls > Crossover calls, on by default),
-  used by the Raccoon City and Final Fantasy calls in `pe1.txt`.
+  used by v1 crossover calls; the pe1 pack's own use the `crossover` pool and its switch.
 - Picking: a set call (priority > 0) not heard yet first; else weighted random among the calls
   that fit, leaving out the last five played.
 - Text: ASCII in the game's glyphs (letters, digits, space, `. , : ! ? ' - + * % /`, `{name}`).
@@ -331,11 +334,12 @@ Files (one job each; they talk only through `pe_phone.h`):
 | `pe_phone_box.c` | the game side: our dialogue box, field lock, taking the pad, the font |
 | `pe_phone_sound.c` | the phone's own sounds: pick up and ring, put down |
 | `pe_phone_hold.c` | keeping Aya at the phone, receiver at her ear, until the call ends |
-| `calls/pe1.txt` | Parasite Eve's own calls, as text |
-| `pe_phone_packs.c` | call files: the built-in pe1.txt and the `pe_calls` folder, reload, open folder |
+| `calls/pe1/` | Parasite Eve's own calls, as text (the pe1 pack) |
+| `pe_phone_packs.c` | call files: the built-in pe1 pack and the `pe_calls` folder, updates, fallback, upgrade, reload |
+| `pe_phone_update.c`, `pe_phone_upgrade.c` | the pure release update (three-way, block by block) and format 1 to 2 upgrade |
 | `pe_phone_file.c`, `pe_phone_text.c`, `pe_phone_record.c`, `pe_phone_pick.c` | the pure core (`pe_phone_core.h`): reading call files, pages and wrapping, the heard record, picking |
 
-`tests/pe_mod_phone_test.c` (CTest `mod-phone`) checks the pure core and `calls/pe1.txt` without the game;
+`tests/pe_mod_phone_test.c` (CTest `mod-phone`) checks the pure core and `calls/pe1/` (it plays exactly what the old pe1.txt did) without the game;
 pe-native-debug's `scenarios/phone_calls.py` checks the game side through real phone saves.
 
 ## Cheats (pe_cheats)

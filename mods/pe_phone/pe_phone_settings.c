@@ -6,6 +6,8 @@
  * needs a newer game, never that the setting is unknown, and the file format doesn't change when
  * the feature arrives. Pure: no game state. */
 #include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "pe_phone_core.h"
@@ -66,7 +68,7 @@ static const PePhoneSettingRow k_rows[] = {
     {"version",  PE_OPT_VERSION,  PE_SEC_PACK, 2, A, "its version"},
     {"language", PE_OPT_LANGUAGE, PE_SEC_PACK, 2, A, "the language it is written in [en]"},
     {"enabled",  PE_OPT_ENABLED,  PE_SEC_PACK, 2, A, "no: the whole pack is left out"},
-    {"updates",  PE_OPT_UPDATES,  PE_SEC_PACK, 2, R, "no: the game never updates this pack's files"},
+    {"updates",  PE_OPT_UPDATES,  PE_SEC_PACK, 2, A, "no: the game never updates this pack's files"},
     {"retired",  PE_OPT_RETIRED,  PE_SEC_PACK, 2, A, "keys removed for good; they can't be used again"},
     {"name",     PE_OPT_NAME,     PE_SEC_CALLER, 2, A, "how the character's name shows"},
 
@@ -96,6 +98,82 @@ const PePhoneSettingRow *pe_phone_setting_find(const char *name) {
 
 const PePhoneSettingRow *pe_phone_setting_at(int index) {
     return index >= 0 && (unsigned)index < sizeof k_rows / sizeof k_rows[0] ? &k_rows[index] : NULL;
+}
+
+/* ---- README.txt, made from the table so it can't drift from what the game reads ---- */
+
+typedef struct PeText { char *s; unsigned n, cap; } PeText;
+
+static void pe_add(PeText *t, const char *s) {
+    const unsigned n = (unsigned)strlen(s);
+    if (!t->s && t->cap) return;                              /* out of memory before */
+    if (t->n + n + 1 > t->cap) {
+        unsigned cap = t->cap ? t->cap : 8192;
+        char *more;
+        while (t->n + n + 1 > cap) cap *= 2;
+        if (!(more = (char *)realloc(t->s, cap))) { free(t->s); t->s = NULL; t->cap = 1; return; }
+        t->s = more;
+        t->cap = cap;
+    }
+    memcpy(t->s + t->n, s, n + 1);
+    t->n += n;
+}
+
+static void pe_rows(PeText *t, unsigned section, int status) {
+    char line[256];
+    unsigned i;
+    for (i = 0; i < sizeof k_rows / sizeof k_rows[0]; ++i) {
+        if (!(k_rows[i].sections & section) || k_rows[i].status != status) continue;
+        snprintf(line, sizeof line, "#   %-15s %s\n", k_rows[i].name, k_rows[i].help);
+        pe_add(t, line);
+    }
+}
+
+char *pe_phone_readme(unsigned *size) {
+    static const struct { unsigned section; const char *title; } k_parts[] = {
+        {PE_SEC_CALL, "A call: [pack/name], or [name] inside a pack's folder"},
+        {PE_SEC_DEFAULTS, "[defaults]: the first section of a file, for every call in it (a call's own setting wins)"},
+        {PE_SEC_POINT, "[phone name]: where calls can reach Aya"},
+        {PE_SEC_AREA, "[area name]: phones, and other areas, under one name"},
+        {PE_SEC_POOL, "[pool name]: calls that share settings, a share of the random draw, limits and a switch"},
+        {PE_SEC_PACK, "[pack name]: in a pack folder's pack.txt"},
+        {PE_SEC_CALLER, "[caller name]: a character's name, written once"},
+        {PE_SEC_FILE, "Before the first section"},
+    };
+    PeText t = {0, 0, 0};
+    unsigned i;
+    pe_add(&t,
+        "# Phone Calls: how call files are written\n"
+        "#\n"
+        "# The game writes this file at every start, from the settings it reads, so it is always\n"
+        "# up to date. Editing it changes nothing.\n"
+        "#\n"
+        "# Each folder here is a pack (pe1 is the game's own); a .txt file directly in this folder is read\n"
+        "# too. Start a file with \"format = 2\". A file without it is read as the first format, as before.\n"
+        "#\n"
+        "# A call:\n"
+        "#   [park_wall]                  its key: saves remember calls by key, so keep it once it has played\n"
+        "#   caller = cathy               a [caller] name, or the name as it should show\n"
+        "#   phones = central_park        where (phones, areas or rooms); left out: any phone\n"
+        "#   them: Hello?                 a line the person Aya called says\n"
+        "#   aya: It's me.                a line Aya says\n"
+        "#\n"
+        "# Which value a call gets, strongest first: its own setting, its file's [defaults], its pack's\n"
+        "# [defaults] (in pack.txt), its pool, the game's default (in [brackets] below).\n"
+        "#\n"
+        "# Text: letters, digits, spaces and . , : ! ? ' - + * % / only. {name} is Aya's name.\n"
+        "# Mistakes are listed in pe_mods.log with the file and line; that call is left out, the rest load.\n"
+        "# If you break one of the game's own calls, the game's version plays until you fix yours.\n");
+    for (i = 0; i < sizeof k_parts / sizeof k_parts[0]; ++i) {
+        pe_add(&t, "#\n# ---- ");
+        pe_add(&t, k_parts[i].title);
+        pe_add(&t, " ----\n");
+        pe_rows(&t, k_parts[i].section, PE_ROW_ACTIVE);
+    }
+    pe_add(&t, "#\n# ---- Coming in a later version (known now, so files using them are told so) ----\n");
+    pe_rows(&t, ~0u, PE_ROW_RESERVED);
+    if (size) *size = t.s ? t.n : 0;
+    return t.s;
 }
 
 unsigned pe_phone_section_kind(const char *word) {

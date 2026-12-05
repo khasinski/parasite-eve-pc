@@ -14,11 +14,23 @@ After Aya saves at a phone, she can stay on the line for a short call.
 - Calls you have heard are remembered in your save. **Forget heard calls** clears that list.
 - **Writing calls** page: write your own calls as text files in `pe_calls/` in your preferences
   folder. **Open calls folder** opens it.
-- **`pe1.txt`**: the game's own calls, and the format is explained at the top of this file.
-  Editing it replaces the built-in calls, and deleting it brings them back.
-- **New calls from an update**: after you edit `pe1.txt`, a newer version of the game puts its
-  updated calls beside yours as `pe1.txt.new`, which the game doesn't load.
-- **Other files**: every other `.txt` file in `pe_calls/` adds more calls.
+- **`README.txt`**: how calls are written. The game writes it at start, so it always matches
+  your version.
+- **`pe1/`**: the game's own calls, one file per day plus `chatter.txt` and `crossover.txt`;
+  `places.txt` names the phones and areas, `pack.txt` the pools and callers. Edit any of them.
+  A call you break is left out and the game's own version plays until you fix it (the log says
+  which).
+- **New calls from an update**: a newer version of the game updates `pe1/` call by call. Calls you
+  haven't changed take the new version; calls you changed are kept. If the update changed one of
+  your calls too, its version goes beside the file as `<file>.new` (not loaded). What happened is
+  in `update-report.txt` and on the **Call updates** row; the files from before the update are
+  kept in `.backup/`. Put `updates = no` under `[pack pe1]` in `pe1/pack.txt` to stop updates,
+  or delete the `pe1` folder to get the game's calls back.
+- **Other files**: every other folder in `pe_calls/` is a pack of your own, and every loose `.txt`
+  file adds more calls.
+- **Old call files**: a `pe1.txt` from an older version still plays if you edited it.
+  **Upgrade call files** moves it into `pe1/` and brings every older file to the new format
+  (the old files are kept in `.backup/`, `upgrade-report.txt` lists the changes).
 - **Testing**: **Reload calls** picks up your changes without restarting, and **Try call** plays
   one. Mistakes are written to `pe_mods.log`.
 

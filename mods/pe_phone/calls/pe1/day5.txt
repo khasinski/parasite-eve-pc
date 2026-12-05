@@ -1,0 +1,82 @@
+format = 2
+
+# Day 5: the warehouse, Chinatown, under the city, the museum again.
+# The day's set calls: each plays once at its phones, highest priority first, before any
+# random call. Chain them with after so the story carries on from phone to phone.
+
+[defaults]
+day = 5
+kind = story
+
+# ---- Day 5: the warehouse ----
+
+[warehouse_backup]
+caller = dispatch
+tone = funny
+phones = warehouse
+priority = 10
+once = yes
+them: Dispatch.
+aya: Brea, at the warehouse. Where's my backup?
+them: On scene. Staging at the Westway Diner on Ninth Avenue.
+aya: That's six blocks away.
+them: They want to know if you take sugar.
+
+# ---- Day 5: Chinatown ----
+
+[chinatown_daniel]
+caller = daniel
+tone = serious
+phones = chinatown
+priority = 10
+once = yes
+them: Dollis.
+aya: It's me. Did Maeda reach you?
+them: Got his message. Where are you?
+aya: Under Chinatown. Whatever came out of the park is down here, and it's moving.
+them: Moving where?
+aya: I'll tell you when I catch up to it.
+
+# ---- Day 5: the sewer and subway ----
+
+[reservoir_control]
+caller = Water Control
+tone = serious
+phones = under_city
+priority = 10
+once = yes
+them: Reservoir control.
+aya: Officer Brea, NYPD. Your pumps just started. That was me.
+them: You? Then something else is in the lines with you. Something big.
+aya: Which way is it going?
+them: Uptown. Toward the park.
+
+# ---- Day 5: the museum ----
+
+[museum_guard]
+caller = Museum Security
+tone = serious
+areas = museum
+priority = 11
+once = yes
+them: Museum security. We're closed.
+aya: Officer Brea. I'm inside. Which halls did your people clear?
+them: All of them. I did the fossil hall last.
+aya: Did you see anything?
+them: No. Something scraped behind me. It stopped whenever I stopped.
+aya: Where were you standing when it started?
+them: By the big skeleton. I didn't look up.
+
+[museum_daniel]
+caller = daniel
+tone = serious
+areas = museum
+priority = 10
+once = yes
+after = pe1/museum_guard
+them: Dollis.
+aya: It's me. A guard heard something follow him through the fossil hall. I'm heading there.
+them: Don't. I'm on my way with Maeda. Don't go any deeper without us.
+aya: I'll call you when I get there.
+them: Call me before you do anything stupid.
+aya: Then I'd better call you now.

@@ -1,4 +1,4 @@
-/* Reading call files (mods/pe_phone/calls/pe1.txt explains the format for writers).
+/* Reading call files (pe_calls/README.txt, from pe_phone_readme, explains the format for writers).
  * Pure: bytes in, sections out, mistakes reported through a callback with the file and line.
  *
  *   # a note                     (a line starting with #; blank lines are ignored)
@@ -152,8 +152,12 @@ static int pe_shown(PeParse *p, int line, const char *setting, const char *value
 static int pe_call_setting(PeParse *p, int line, int id, const char *name, char *value, PePhoneSettings *s) {
     long a, b;
     switch (id) {
-    case PE_SET_CALLER:
-        if (!pe_shown(p, line, "caller", value, &s->caller)) return 0;
+    case PE_SET_CALLER:                                 /* a [caller] name (chief_baker) or the name as shown */
+        if (pe_name_ok(value) && !strchr(value, '/') && !pe_phone_text_ok(value)) {
+            if (!(s->caller = pe_keeps(p, value))) { pe_report(p, line, "out of room for text%s", ""); return 0; }
+        } else if (!pe_shown(p, line, "caller", value, &s->caller)) {
+            return 0;
+        }
         break;
     case PE_SET_TONE:
         if (pe_eq(value, "serious")) s->tone = PE_CALL_SERIOUS;
@@ -244,6 +248,15 @@ static int pe_call_setting(PeParse *p, int line, int id, const char *name, char 
 
 /* ---- sections ---- */
 
+/* Remembers what was left out, so the game's own version can take its place. */
+static void pe_broken(PePhoneStore *st, int file, const char *kind, const char *name) {
+    PePhoneBroken *b;
+    if (st->broken_count >= PE_PHONE_STORE_BROKEN || !name) return;
+    b = &st->broken[st->broken_count++];
+    snprintf(b->what, sizeof b->what, "%s%s%s", kind ? kind : "", kind ? " " : "", name);
+    b->file = file;
+}
+
 static void pe_drop_call(PeParse *p) {
     PePhoneStore *st = p->store;
     st->line_count = p->lines_at;
@@ -291,6 +304,7 @@ static void pe_end(PeParse *p) {
         }
         if (p->bad) {
             pe_report(p, p->sec_line, "call %s left out (see the lines above)", p->msg->call.key);
+            pe_broken(st, p->file, NULL, p->msg->call.key);
             pe_drop_call(p);
         } else {
             ++p->added;
@@ -299,7 +313,7 @@ static void pe_end(PeParse *p) {
         break;
     case PE_SEC_POINT: {
         PePhonePoint *t = NULL;
-        if (p->bad) { pe_report(p, p->sec_line, "[phone %s] left out (see the lines above)", p->pt.name); break; }
+        if (p->bad) { pe_report(p, p->sec_line, "[phone %s] left out (see the lines above)", p->pt.name); pe_broken(st, p->file, "phone", p->pt.name); break; }
         for (i = 0; i < st->point_count; ++i) if (!strcmp(st->points[i].name, p->pt.name)) t = &st->points[i];
         if (!t || p->replace) {
             if (!t) {
@@ -320,7 +334,7 @@ static void pe_end(PeParse *p) {
     }
     case PE_SEC_AREA: {
         PePhoneArea *t = NULL;
-        if (p->bad) { pe_report(p, p->sec_line, "[area %s] left out (see the lines above)", p->ar.name); break; }
+        if (p->bad) { pe_report(p, p->sec_line, "[area %s] left out (see the lines above)", p->ar.name); pe_broken(st, p->file, "area", p->ar.name); break; }
         for (i = 0; i < st->area_count; ++i) if (!strcmp(st->areas[i].name, p->ar.name)) t = &st->areas[i];
         if (!t || p->replace) {
             if (!t) {
@@ -347,7 +361,7 @@ static void pe_end(PeParse *p) {
             pe_report(p, p->sec_line, "[pool %s]: prefer and boost go in [pool general]", p->pl.name);
             p->bad = 1;
         }
-        if (p->bad) { pe_report(p, p->sec_line, "[pool %s] left out (see the lines above)", p->pl.name); break; }
+        if (p->bad) { pe_report(p, p->sec_line, "[pool %s] left out (see the lines above)", p->pl.name); pe_broken(st, p->file, "pool", p->pl.name); break; }
         for (i = 0; i < st->pool_count; ++i) if (!strcmp(st->pools[i].name, p->pl.name)) t = &st->pools[i];
         if (!t || p->replace) {
             if (!t) {
@@ -385,7 +399,7 @@ static void pe_end(PeParse *p) {
     }
     case PE_SEC_PACK: {
         PePhonePack *t = NULL;
-        if (p->bad) { pe_report(p, p->sec_line, "[pack %s] left out (see the lines above)", p->pk.name); break; }
+        if (p->bad) { pe_report(p, p->sec_line, "[pack %s] left out (see the lines above)", p->pk.name); pe_broken(st, p->file, "pack", p->pk.name); break; }
         for (i = 0; i < st->pack_count; ++i) if (!strcmp(st->packs[i].name, p->pk.name)) t = &st->packs[i];
         if (!t) {
             if (st->pack_count >= PE_PHONE_STORE_PACKS) { pe_report(p, p->sec_line, "too many packs: %s left out", p->pk.name); break; }
@@ -399,11 +413,12 @@ static void pe_end(PeParse *p) {
             pe_fill(&t->pool, p->pk.pool);
             t->retired = pe_join(p, t->retired, p->pk.retired);
             if (!p->pk.enabled) t->enabled = 0;
+            if (!p->pk.updates) t->updates = 0;
         }
         break;
     }
     case PE_SEC_CALLER:
-        if (p->bad) { pe_report(p, p->sec_line, "[caller %s] left out (see the lines above)", p->cl.name); break; }
+        if (p->bad) { pe_report(p, p->sec_line, "[caller %s] left out (see the lines above)", p->cl.name); pe_broken(st, p->file, "caller", p->cl.name); break; }
         if (!p->cl.display) { pe_report(p, p->sec_line, "[caller %s] has no name = ...", p->cl.name); break; }
         for (i = 0; i < st->caller_count; ++i)
             if (!strcmp(st->callers[i].name, p->cl.name)) { pe_report(p, p->sec_line, "[caller %s] is already used", p->cl.name); i = -1; break; }
@@ -443,7 +458,7 @@ static void pe_start_call(PeParse *p, int line, char *key) {
         p->bad = 1;
     }
     for (i = 0; i < st->call_count; ++i)
-        if (!strcmp(st->calls[i].call.key, full)) { pe_report(p, line, "[%s] is already used by another call", full); p->bad = 1; }
+        if (!st->calls[i].dropped && !strcmp(st->calls[i].call.key, full)) { pe_report(p, line, "[%s] is already used by another call", full); p->bad = 1; }
     if (st->call_count >= PE_PHONE_STORE_CALLS) { pe_report(p, line, "too many calls: [%s] and the rest left out", full); p->skip = 1; return; }
     p->lines_at = st->line_count;
     p->rooms_at = st->room_count;
@@ -646,6 +661,9 @@ static int pe_option(PeParse *p, int line, int id, const char *name, char *value
     case PE_OPT_ENABLED:
         if (!pe_yes_no(value, &p->pk.enabled)) { pe_report(p, line, "enabled = %s: yes or no", value); return 0; }
         return 1;
+    case PE_OPT_UPDATES:
+        if (!pe_yes_no(value, &p->pk.updates)) { pe_report(p, line, "updates = %s: yes or no", value); return 0; }
+        return 1;
     case PE_OPT_RETIRED:
         return pe_list(p, line, name, value, pe_name_ok, &p->pk.retired);
     case PE_OPT_NAME:
@@ -667,6 +685,7 @@ static void pe_setting(PeParse *p, int line, char *name, char *value) {
             if (a > PE_PHONE_FORMAT_LATEST) {
                 pe_report(p, line, "this file is format %s; this game reads up to format 2, so the file is left out", value);
                 p->stop = 1;
+                p->f->stopped = 1;
             }
             return;
         }
@@ -738,7 +757,7 @@ static void pe_say(PeParse *p, int line, int speaker, char *text) {
 void pe_phone_store_clear(PePhoneStore *store) {
     store->call_count = store->line_count = store->room_count = store->text_used = 0;
     store->point_count = store->area_count = store->pool_count = store->pack_count = 0;
-    store->caller_count = store->file_count = 0;
+    store->caller_count = store->file_count = store->broken_count = 0;
 }
 
 static const char *pe_base_name(const char *path) {
@@ -819,7 +838,7 @@ int pe_phone_parse_calls(PePhoneStore *store, const char *file, const char *src,
     return pe_phone_store_resolve(store, problem, user);
 }
 
-/* ---- the player's copy of pe1.txt ---- */
+/* ---- the old loose pe1.txt (before the pe1 folder) ---- */
 
 #define PE_STAMP "# pe1 copy "
 

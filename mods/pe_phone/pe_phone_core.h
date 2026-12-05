@@ -82,7 +82,7 @@ void pe_phone_record_played(PePhoneRecord *record, const PePhoneCall *call);
 
 /* ---- call files (pe_phone_settings.c, pe_phone_file.c, pe_phone_resolve.c) ----
  *
- * Calls are written as text (mods/pe_phone/calls/pe1.txt explains the format). Format 2 adds
+ * Calls are written as text (the generated pe_calls/README.txt explains the format). Format 2 adds
  * sections beside the calls ([phone], [point], [area], [pool], [pack], [caller], [defaults]); a
  * file without "format = 2" is read with format 1's rules, as before. Reading is two steps:
  * parse every file (pe_phone_parse_file), then resolve names across all of them
@@ -99,6 +99,7 @@ void pe_phone_record_played(PePhoneRecord *record, const PePhoneCall *call);
 #define PE_PHONE_STORE_PACKS   32
 #define PE_PHONE_STORE_CALLERS 64
 #define PE_PHONE_STORE_FILES   96
+#define PE_PHONE_STORE_BROKEN  128
 
 /* One bit per setting a call, a [defaults] block or a pool can give (PePhoneSettings.set). */
 enum {
@@ -190,8 +191,17 @@ typedef struct PePhoneFile {
     int format;                        /* 1 without a marker */
     int is_pack_file;                  /* pack.txt in a pack folder: its [defaults] cover the pack */
     int has_defaults;
+    int stopped;                       /* left out as a whole (a newer format) */
     PePhoneSettings defaults;
 } PePhoneFile;
+
+/* Something left out for a mistake: a call's key ("pe1/park_wall") or a section's kind and name
+ * ("phone central_park"), and the file it was in. The game puts its own version in its place
+ * when it has one (pe_phone_packs.c). */
+typedef struct PePhoneBroken {
+    char what[96];
+    int file;
+} PePhoneBroken;
 
 typedef struct PePhoneStore {
     PePhoneMsg calls[PE_PHONE_STORE_CALLS];
@@ -204,6 +214,8 @@ typedef struct PePhoneStore {
     PePhonePack packs[PE_PHONE_STORE_PACKS];
     PePhoneCaller callers[PE_PHONE_STORE_CALLERS];
     PePhoneFile files[PE_PHONE_STORE_FILES];
+    PePhoneBroken broken[PE_PHONE_STORE_BROKEN];
+    int broken_count;
     int call_count, line_count, room_count, text_used;
     int point_count, area_count, pool_count, pack_count, caller_count, file_count;
 } PePhoneStore;
@@ -236,6 +248,8 @@ enum {
 #define PE_OPT_BIT(id) (1u << ((id) - PE_OPT_FORMAT))
 const PePhoneSettingRow *pe_phone_setting_find(const char *name);
 const PePhoneSettingRow *pe_phone_setting_at(int index);   /* NULL past the end */
+/* README.txt for the pe_calls folder, from the table: what each section and setting does. malloc'd. */
+char *pe_phone_readme(unsigned *size);
 /* Section kinds by their header word ("phone", "pool"...), PE_SEC_* or 0 if unknown. */
 unsigned pe_phone_section_kind(const char *word);
 
@@ -247,7 +261,7 @@ uint32_t pe_phone_fingerprint(const PePhoneCall *call);
 /* A mistake: the file's name, its line (1-based) and what is wrong. */
 typedef void (*PePhoneProblem)(void *user, const char *file, int line, const char *what);
 
-/* The player's copy of pe1.txt (in pe_calls). The game writes it with a stamp line first,
+/* The player's old loose pe_calls/pe1.txt, from before the pe1 folder. Those builds wrote it with a stamp line first,
  * "# pe1 copy XXXXXXXX ...", the built-in calls' hash: the bytes after that line still hashing to
  * it means nobody edited the file, so the game may bring it up to date. */
 enum {
@@ -281,6 +295,72 @@ const PePhoneArea *pe_phone_store_area(const PePhoneStore *store, const char *na
 const PePhonePool *pe_phone_store_pool(const PePhoneStore *store, const char *name);
 const PePhonePack *pe_phone_store_pack(const PePhoneStore *store, const char *name);
 const PePhoneCaller *pe_phone_store_caller(const PePhoneStore *store, const char *name);
+
+/* The rooms of each phone and area (pe_phone_resolve.c), for the upgrade below. */
+#define PE_PHONE_ROOM_SET 64
+typedef struct PePhoneRoomSet {
+    const char *name;
+    int area;                          /* 0 a phone, 1 an area */
+    short rooms[PE_PHONE_ROOM_SET];
+    int count;
+} PePhoneRoomSet;
+int pe_phone_store_room_sets(PePhoneStore *store, PePhoneRoomSet *out, int cap);
+
+/* ---- upgrading call files (pe_phone_upgrade.c; the design's 12.4) ---- */
+
+/* A format 1 file as format 2, meaning the same (rooms lists that are a phone or area named so).
+ * malloc'd; NULL when it is already format 2 or later (nothing to do) or out of memory. `report`
+ * (malloc'd, may be NULL): one line per change. */
+char *pe_phone_upgrade(const char *text, unsigned size, const PePhoneRoomSet *sets, int set_count,
+                       char **report, unsigned *out_size);
+/* A call block made to mean the same in a file whose [defaults] (`defaults`, that block's text) set
+ * things the call left out: each gets format 1's meaning back ("day = any"). malloc'd. */
+char *pe_phone_upgrade_fit(const char *block, unsigned size, const char *defaults, unsigned dsize, unsigned *out_size);
+
+/* ---- release updates (pe_phone_update.c; the design's 4.11) ---- */
+
+/* A file's name (inside its pack folder) and text. */
+typedef struct PePhoneText {
+    const char *name;
+    const char *text;
+    unsigned size;
+} PePhoneText;
+
+enum { PE_UPDATE_SAME, PE_UPDATE_WRITE, PE_UPDATE_REMOVE };
+typedef struct PePhoneUpdateFile {
+    char name[64];
+    int action;                        /* PE_UPDATE_*: what to do with the player's copy */
+    char *text;                        /* PE_UPDATE_WRITE: its new text */
+    unsigned size;
+    char *conflicts;                   /* the release's version of blocks the player changed too, for
+                                          <name>.new; NULL when none */
+    unsigned conflicts_size;
+} PePhoneUpdateFile;
+typedef struct PePhoneUpdate {
+    PePhoneUpdateFile files[PE_PHONE_STORE_FILES];
+    int file_count;
+    int updated, added, removed, moved, kept, conflicts;   /* calls (conflicts: any block) */
+    char *report;                      /* one line a block: what happened and where */
+    unsigned report_size, report_cap;
+} PePhoneUpdate;
+
+/* Brings the player's copy of a pack (`mine`) up to the new release, keeping what they changed:
+ * `base` is the release their copy was last updated to (none: every difference counts as theirs).
+ * `pack` names the folder, so [park_wall] there is pe1/park_wall. 0: out of memory. Free `u` with
+ * pe_phone_update_free. */
+int pe_phone_update(const PePhoneText *base, int base_count, const PePhoneText *mine, int mine_count,
+                    const PePhoneText *release, int release_count, const char *pack, PePhoneUpdate *u);
+void pe_phone_update_free(PePhoneUpdate *u);
+/* A file's blocks in order: the header first (id ""), then each section's (with the comments
+ * just above it). Returns how many, -1 out of memory. */
+typedef struct PePhoneBlock {
+    char id[96];                       /* a call's full key, or "defaults", "phone central_park"... */
+    unsigned at, size;                 /* where its text is in the file */
+} PePhoneBlock;
+int pe_phone_blocks(const char *text, unsigned size, const char *pack, PePhoneBlock *out, int cap);
+/* One block of a file read on its own: the file's header and [defaults], then the block named
+ * `what` (a call's key, or "phone central_park"). malloc'd; NULL when the file hasn't it. */
+char *pe_phone_block_alone(const char *text, unsigned size, const char *pack, const char *what, unsigned *out_size);
 
 /* ---- picking (pe_phone_pick.c) ---- */
 

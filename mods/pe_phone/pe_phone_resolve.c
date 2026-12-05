@@ -312,6 +312,7 @@ static int pe_resolve_one(PeResolve *r, PePhoneMsg *m) {
     if (!e.caller) { pe_report(r, "call %s has no caller = ...", m->call.key); return 0; }
     {
         const PePhoneCaller *c = pe_phone_store_caller(st, e.caller);
+        if (!c && !pe_phone_text_ok(e.caller)) { pe_report(r, "caller = %s: no [caller] has that name", e.caller); return 0; }
         m->call.caller = c ? c->display : e.caller;
     }
 
@@ -402,6 +403,10 @@ int pe_phone_store_resolve(PePhoneStore *store, PePhoneProblem problem, void *us
         else if (!m->dropped) {
             m->dropped = 1;
             if (r.bad) pe_report(&r, "call %s left out (see the lines above)", m->call.key);
+            if (store->broken_count < PE_PHONE_STORE_BROKEN) {         /* the game's version can take its place */
+                snprintf(store->broken[store->broken_count].what, sizeof store->broken[0].what, "%s", m->call.key);
+                store->broken[store->broken_count++].file = m->file;
+            }
         }
     }
     return n;
@@ -433,6 +438,30 @@ int pe_phone_store_pick_pools(const PePhoneStore *st, PePhonePickPool *out, int 
             if (prefer && (p->opts & PE_OPT_BIT(PE_OPT_PREFER))) *prefer = p->prefer;
             for (k = 0; boost && (p->opts & PE_OPT_BIT(PE_OPT_BOOST)) && k < PE_LEVEL_COUNT; ++k) boost[k] = p->boost[k];
         }
+    }
+    return n;
+}
+
+int pe_phone_store_room_sets(PePhoneStore *st, PePhoneRoomSet *out, int cap) {
+    PeResolve r;
+    int i, n = 0;
+    memset(&r, 0, sizeof r);
+    r.store = st;
+    for (i = 0; i < st->point_count + st->area_count && n < cap; ++i) {
+        const int is_area = i >= st->point_count;
+        const char *name = is_area ? st->areas[i - st->point_count].name : st->points[i].name;
+        const char *game = NULL;
+        PePhoneSettings s;
+        PeRooms rooms;
+        int k;
+        memset(&s, 0, sizeof s);
+        if (is_area) s.areas = name; else s.phones = name;
+        if (!pe_rooms_of(&r, &s, &game, &rooms) || rooms.any || (game && strcmp(game, "pe1"))) continue;
+        out[n].area = is_area;
+        out[n].name = name;
+        out[n].count = rooms.n < PE_PHONE_ROOM_SET ? rooms.n : PE_PHONE_ROOM_SET;
+        for (k = 0; k < out[n].count; ++k) out[n].rooms[k] = rooms.id[k];
+        ++n;
     }
     return n;
 }
