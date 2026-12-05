@@ -882,11 +882,17 @@ static const char *interface_item(unsigned id) {
     return pe_lang_text_utf8((PeLangPack *)active_pack(),key);
 }
 static const PeInterfaceTextApi s_interface_text = {interface_text,interface_encode,interface_item};
+static const char *lang_code(void) {
+    const PeLangPack *p = active_pack();
+    return p && p->lang[0] ? p->lang : NULL;
+}
+static const PeLanguageApi s_language = {lang_code};
 
 static int lang_init(void) {
     char dir[4096];
     pe_service_publish("translations", 1, &s_translations, MOD_ID);
     pe_service_publish("interface_text", 1, &s_interface_text, MOD_ID);
+    pe_service_publish("language", 1, &s_language, MOD_ID);
     const char *base = SDL_GetBasePath();
     if (base) {
         snprintf(dir, sizeof dir, "%slang/", base);

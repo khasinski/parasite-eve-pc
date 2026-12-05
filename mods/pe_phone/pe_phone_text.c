@@ -48,7 +48,7 @@ static PePhonePage *pe_page_new(PePhoneScript *s, int style) {
 
 /* One speaker's line as boxes: the prefix, then the words, wrapped; the prefix again on each box.
  * Returns the boxes made, -1 when out of pages (or a word fits no box). */
-static int pe_add_line(PePhoneScript *s, PePhoneAdvance adv, const char *caller, int aya, const char *text) {
+static int pe_add_line(PePhoneScript *s, PePhoneAdvance adv, PePhoneEncode enc, const char *caller, int aya, const char *text) {
     const int style = aya ? PE_PHONE_BAND : PE_PHONE_WINDOW;
     const int margin = style == PE_PHONE_WINDOW ? adv(PE_PHONE_GLYPH_SPACE) : 0;   /* a space each side */
     const int max = PE_PHONE_TEXT_MAX_W - 2 * margin;
@@ -56,9 +56,9 @@ static int pe_add_line(PePhoneScript *s, PePhoneAdvance adv, const char *caller,
     uint8_t prefix[48], body[512];
     int np, nb, i = 0, boxes = 0;
     if (aya) { prefix[0] = PE_PHONE_GLYPH_NAME; np = 1; }
-    else np = pe_phone_encode(prefix, (int)sizeof prefix - 1, caller);
+    else np = enc(prefix, (int)sizeof prefix - 1, caller);
     prefix[np++] = pe_glyph(':');
-    nb = pe_phone_encode(body, (int)sizeof body, text);
+    nb = enc(body, (int)sizeof body, text);
     while (i < nb && body[i] == PE_PHONE_GLYPH_SPACE) ++i;
     while (i < nb || boxes == 0) {
         PePhonePage *p = pe_page_new(s, style);
@@ -98,30 +98,35 @@ static int pe_add_line(PePhoneScript *s, PePhoneAdvance adv, const char *caller,
     return boxes;
 }
 
-static void pe_add_plain(PePhoneScript *s, PePhoneAdvance adv, const char *text) {
+static void pe_add_plain(PePhoneScript *s, PePhoneAdvance adv, PePhoneEncode enc, const char *text) {
     PePhonePage *p = pe_page_new(s, PE_PHONE_BAND);
     int n;
     if (!p) return;
-    n = pe_phone_encode(p->text, PE_PHONE_PAGE_BYTES - 1, text);
+    n = enc(p->text, PE_PHONE_PAGE_BYTES - 1, text);
     p->text[n] = G_END;
     p->width = (uint16_t)pe_width(adv, p->text, n);
 }
 
-void pe_phone_script_build(PePhoneScript *s, const PePhoneCall *call, PePhoneAdvance adv) {
+void pe_phone_script_build_ex(PePhoneScript *s, const PePhoneCall *call, PePhoneAdvance adv, PePhoneEncode enc) {
     const int radio = call && call->medium && !strcmp(call->medium, "radio");
     int i;
+    if (!enc) enc = pe_phone_encode;
     s->count = 0;
-    pe_add_plain(s, adv, radio ? "*static...*" : "*dial... ring... ring...*");
+    pe_add_plain(s, adv, enc, radio ? "*static...*" : "*dial... ring... ring...*");
     if (!call) {
-        pe_add_plain(s, adv, "*ring... ring...*");
-        pe_add_plain(s, adv, "Nobody's picking up.");
+        pe_add_plain(s, adv, enc, "*ring... ring...*");
+        pe_add_plain(s, adv, enc, "Nobody's picking up.");
     } else {
         for (i = 0; i < call->line_count; ++i)
-            if (pe_add_line(s, adv, call->caller, call->lines[i].speaker == PE_CALL_AYA, call->lines[i].text) < 0) break;
+            if (pe_add_line(s, adv, enc, call->caller, call->lines[i].speaker == PE_CALL_AYA, call->lines[i].text) < 0) break;
     }
     if (s->count >= PE_PHONE_MAX_PAGES) s->count = PE_PHONE_MAX_PAGES - 1;   /* room for the click */
     s->click = s->count;
-    pe_add_plain(s, adv, radio ? "*static*" : "*click*");
+    pe_add_plain(s, adv, enc, radio ? "*static*" : "*click*");
+}
+
+void pe_phone_script_build(PePhoneScript *s, const PePhoneCall *call, PePhoneAdvance adv) {
+    pe_phone_script_build_ex(s, call, adv, pe_phone_encode);
 }
 
 int pe_phone_script_problems(const PePhoneScript *s, const PePhoneCall *call, int *too_wide, int *ran_on) {

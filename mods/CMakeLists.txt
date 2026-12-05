@@ -748,7 +748,7 @@ if(BUILD_TESTING AND "pe_phone" IN_LIST PE_MOD_LIST)
     pe_feature_test(phone ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_test.c pe_phone/pe_phone_text.c
         pe_phone/pe_phone_record.c pe_phone/pe_phone_pick.c pe_phone/pe_phone_file.c
         pe_phone/pe_phone_settings.c pe_phone/pe_phone_resolve.c pe_phone/pe_phone_update.c pe_phone/pe_phone_upgrade.c
-        pe_phone/pe_phone_kept.c pe_phone/pe_phone_report.c)
+        pe_phone/pe_phone_kept.c pe_phone/pe_phone_report.c pe_phone/pe_phone_lang.c)
     # the v1 pe1.txt (kept as a test file) and the pe1 pack it became: they must play the same calls
     target_compile_definitions(test-mod-phone PRIVATE PE_PHONE_CALLS_FILE="${PROJECT_SOURCE_DIR}/tests/data/pe_phone_pe1_v1.txt"
         PE_PHONE_PACK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1")

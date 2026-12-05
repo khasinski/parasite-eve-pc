@@ -39,6 +39,8 @@ typedef struct PePhoneScript {
 
 /* Pixels a glyph moves the cursor on; PE_PHONE_GLYPH_NAME is the whole name. */
 typedef int (*PePhoneAdvance)(uint8_t glyph);
+/* Encodes UTF-8 (with "{name}") into game glyphs; returns bytes written. */
+typedef int (*PePhoneEncode)(uint8_t *out, int cap, const char *utf8);
 
 /* Only characters the game's font has: letters, digits, space, . , : ! ? ' - + * % / and "{name}". */
 int pe_phone_text_ok(const char *ascii);
@@ -49,6 +51,7 @@ int pe_phone_encode(uint8_t *out, int cap, const char *ascii);
  * longer line runs on into another box with the speaker's name again), then "*click*". NULL: nobody
  * answers. */
 void pe_phone_script_build(PePhoneScript *script, const PePhoneCall *call, PePhoneAdvance advance);
+void pe_phone_script_build_ex(PePhoneScript *script, const PePhoneCall *call, PePhoneAdvance advance, PePhoneEncode encode);
 /* After building `call`: boxes wider than the screen allows, lines that ran on into a second box.
  * Returns 1 when either is non-zero. */
 int pe_phone_script_problems(const PePhoneScript *script, const PePhoneCall *call, int *too_wide, int *ran_on);
@@ -184,6 +187,7 @@ typedef struct PePhoneMsg {
     uint32_t fingerprint;              /* its speakers and lines (pe_phone_fingerprint) */
     uint8_t resolved, dropped;
     uint8_t level;                     /* PE_LEVEL_*: the narrowest place or time it says itself */
+    uint8_t translated, stale;         /* phase 3: translated overlay active; English changed since translated */
 } PePhoneMsg;
 
 /* [phone name] / [point name]: where messages can reach Aya. */
@@ -511,5 +515,36 @@ char *pe_phone_report_build(const PePhoneStore *store, unsigned *out_size);
 /* Checks unknown conditions/actions, unreachable after/until chains, and non-phone save rooms. */
 int pe_phone_check_store(const PePhoneStore *store, PePhoneHolds cond_known, PePhoneHolds action_known,
                          PePhoneProblem problem, void *user);
+
+/* ---- language translation overlays (pe_phone_lang.c; phase 3) ---- */
+#define PE_PHONE_LANG_TEXT (256 * 1024)
+typedef struct PePhoneLangCall {
+    const char *key;
+    const char *caller;
+    const PePhoneLine *lines;
+    int line_count;
+    uint32_t english_fp;
+    int line;
+} PePhoneLangCall;
+typedef struct PePhoneLangPlace {
+    const char *name, *place;
+    uint8_t is_area;
+} PePhoneLangPlace;
+typedef struct PePhoneLangPool {
+    const char *name, *switch_label, *switch_help;
+} PePhoneLangPool;
+typedef struct PePhoneLangOverlay {
+    PePhoneLangCall calls[PE_PHONE_STORE_CALLS];
+    PePhoneLine lines[PE_PHONE_STORE_LINES];
+    PePhoneCaller callers[PE_PHONE_STORE_CALLERS];
+    PePhoneLangPlace places[PE_PHONE_STORE_POINTS + PE_PHONE_STORE_AREAS];
+    PePhoneLangPool pools[PE_PHONE_STORE_POOLS];
+    char text[PE_PHONE_LANG_TEXT];
+    int call_count, line_count, caller_count, place_count, pool_count, text_used;
+} PePhoneLangOverlay;
+void pe_phone_lang_clear(PePhoneLangOverlay *ov);
+int pe_phone_lang_parse(PePhoneLangOverlay *ov, const char *file, const char *pack, const char *src, unsigned size,
+                        PePhoneProblem problem, void *user);
+int pe_phone_lang_apply(PePhoneStore *store, const PePhoneLangOverlay *ov, PePhoneProblem problem, void *user);
 
 #endif

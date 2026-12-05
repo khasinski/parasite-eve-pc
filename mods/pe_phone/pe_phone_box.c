@@ -12,7 +12,10 @@
  * our boxes are up the pad is taken right after it is read, before any field logic (PE_HOOK_FRAME),
  * and handed back when the boxes draw, after the field logic: held buttons as they were (a held
  * Cross isn't a new press next frame), presses only the choice cursor's up and down if wanted. */
+#include <string.h>
+
 #include "pe_game.h"
+#include "pe_localize.h"
 #include "pe_phone.h"
 #include "pe1/field_sfx.h"
 #include "pe1/pad_state.h"
@@ -45,6 +48,36 @@ int pe_phone_font_advance(uint8_t g) {
     }
     if (!pe_phone_font_ready() || g >= g_TextboxGlyphCount) return 12;
     return (int)g_TextboxGlyphWidths[g].right - (int)g_TextboxGlyphWidths[g].left;
+}
+
+/* Encodes UTF-8 (with "{name}") using the active language pack's interface_text encoder when on,
+ * else English ASCII pe_phone_encode. */
+int pe_phone_encode_active(uint8_t *out, int cap, const char *utf8) {
+    const PeInterfaceTextApi *api = pe_interface_text();
+    int n = 0;
+    if (!utf8 || cap <= 0) return 0;
+    if (!api || !api->encode || !pe_l10n_language()) return pe_phone_encode(out, cap, utf8);
+    while (*utf8 && n < cap) {
+        const char *tag = strstr(utf8, "{name}");
+        const size_t seg = tag ? (size_t)(tag - utf8) : strlen(utf8);
+        if (seg > 0) {
+            char tmp[512];
+            uint8_t enc[512];
+            const size_t take = seg < sizeof tmp - 1 ? seg : sizeof tmp - 1;
+            unsigned k;
+            memcpy(tmp, utf8, take);
+            tmp[take] = 0;
+            api->encode(enc, (unsigned)sizeof enc, tmp);
+            for (k = 0; enc[k] != 0xFFu && n < cap; ++k) out[n++] = enc[k];
+            utf8 += take;
+            if (take < seg) continue;
+        }
+        if (tag && n < cap) {
+            out[n++] = PE_PHONE_GLYPH_NAME;
+            utf8 += 6;
+        }
+    }
+    return n;
 }
 
 /* ---- the box ---- */

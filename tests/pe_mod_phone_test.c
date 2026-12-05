@@ -1351,6 +1351,118 @@ static void test_v2_report_and_checks(void) {
     assert(bad == 6 && s_problems == 6);
 }
 
+static void test_v2_languages(void) {
+    static const char en_src[] =
+        "format = 2\n"
+        "[caller cathy]\n"
+        "name = Cathy\n"
+        "[phone park]\n"
+        "place = Central Park\n"
+        "rooms = 75\n"
+        "[pool fun]\n"
+        "switch = Funny calls\n"
+        "switch_help = Silly lines\n"
+        "\n"
+        "[joke]\n"
+        "caller = cathy\n"
+        "phones = park\n"
+        "them: English pun line one.\n"
+        "aya: English punchline two.\n"
+        "\n"
+        "[short_adapt]\n"
+        "caller = Daniel\n"
+        "them: Line one.\n"
+        "aya: Line two.\n"
+        "them: Line three.\n"
+        "\n"
+        "[untouched]\n"
+        "caller = cathy\n"
+        "them: Stays English.\n"
+        "\n"
+        "[broken_tr]\n"
+        "caller = Daniel\n"
+        "them: Fallback to English.\n";
+    static PePhoneLangOverlay ov;
+    char tr_src[2048];
+    const PePhoneCall *c_joke, *c_short, *c_untouched, *c_broken;
+    const PePhonePoint *pt;
+    const PePhonePool *pl;
+    uint32_t fp_joke;
+    int applied, bad;
+
+    pe_phone_store_clear(&s_store);
+    s_problems = 0;
+    assert(parse_in("p/en.txt", "p", en_src) == 0);
+    assert(pe_phone_store_resolve(&s_store, on_problem, NULL) == 4 && s_problems == 0);
+
+    c_joke = find_call("p/joke");
+    assert(c_joke && c_joke->line_count == 2);
+    fp_joke = pe_phone_fingerprint(c_joke);
+
+    /* French/adapted overlay:
+     * - [joke] adapts 2 English lines into 3 localized UTF-8 lines with different speaker order (matching fp)
+     * - [short_adapt] adapts 3 English lines into 1 localized line with stale fp (still plays!)
+     * - [broken_tr] has 0 lines -> rejected, English stays intact
+     * - [untouched] is not translated -> stays English (caller name still updates via [caller cathy]!) */
+    snprintf(tr_src, sizeof tr_src,
+             "[caller cathy]\n"
+             "name = Catherine\n"
+             "[phone park]\n"
+             "place = Parc Central\n"
+             "[pool fun]\n"
+             "switch = Appels dr\xC3\xB4les\n"
+             "switch_help = Lignes amusantes\n"
+             "\n"
+             "[joke]\n"
+             "english = %08x\n"
+             "them: Blague adapt\xC3\xA9""e, premi\xC3\xA8re partie.\n"
+             "them: Deuxi\xC3\xA8me partie sans \xC3\xA9quivalent litt\xC3\xA9ral.\n"
+             "aya: {name} comprend tr\xC3\xA8s bien !\n"
+             "\n"
+             "[short_adapt]\n"
+             "english = deadbeef\n"
+             "caller = Daniel (FR)\n"
+             "them: Une seule ligne adapt\xC3\xA9""e.\n"
+             "\n"
+             "[broken_tr]\n"
+             "caller = Nobody\n",
+             fp_joke);
+
+    pe_phone_lang_clear(&ov);
+    s_problems = 0;
+    assert(pe_phone_lang_parse(&ov, "fr/p/en.txt", "p", tr_src, (unsigned)strlen(tr_src), on_problem, NULL) == 2);
+    assert(s_problems == 1); /* broken_tr had no lines */
+
+    s_problems = 0;
+    applied = pe_phone_lang_apply(&s_store, &ov, on_problem, NULL);
+    assert(applied == 2 && s_problems == 1); /* short_adapt stale warning */
+
+    c_joke = find_call("p/joke");
+    assert(c_joke && c_joke->line_count == 3);
+    assert(c_joke->lines[0].speaker == PE_CALL_CALLER && c_joke->lines[1].speaker == PE_CALL_CALLER && c_joke->lines[2].speaker == PE_CALL_AYA);
+    assert(!strcmp(c_joke->caller, "Catherine"));
+
+    c_short = find_call("p/short_adapt");
+    assert(c_short && c_short->line_count == 1 && !strcmp(c_short->caller, "Daniel (FR)"));
+
+    c_untouched = find_call("p/untouched");
+    assert(c_untouched && c_untouched->line_count == 1 && !strcmp(c_untouched->lines[0].text, "Stays English."));
+    assert(!strcmp(c_untouched->caller, "Catherine")); /* [caller cathy] translated */
+
+    c_broken = find_call("p/broken_tr");
+    assert(c_broken && c_broken->line_count == 1 && !strcmp(c_broken->lines[0].text, "Fallback to English."));
+
+    pt = pe_phone_store_point(&s_store, "park");
+    assert(pt && pt->place && !strcmp(pt->place, "Parc Central"));
+    pl = pe_phone_store_pool(&s_store, "fun");
+    assert(pl && pl->switch_label && !strcmp(pl->switch_label, "Appels dr\xC3\xB4les"));
+
+    /* Extended Check calls flags the 1 stale translation (short_adapt) */
+    s_problems = 0;
+    bad = pe_phone_check_store(&s_store, NULL, NULL, on_problem, NULL);
+    assert(bad == 1 && s_problems == 1);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_text_ok();
@@ -1379,6 +1491,7 @@ int main(void) {
     test_v2_progress_and_mediums();
     test_v2_actions_group_ask();
     test_v2_report_and_checks();
+    test_v2_languages();
     puts("pe_phone: all checks passed");
     return 0;
 }

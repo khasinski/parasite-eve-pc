@@ -130,7 +130,7 @@ const PePhoneRecord *pe_phone_heard_record(void) { return &s_rec; }
 
 /* ---- the service ---- */
 
-static int api_add(const PePhoneCall *call) {
+static int pe_add_internal(const PePhoneCall *call, int utf8_ok) {
     int i;
     const char *who = pe_mod_current() ? pe_mod_current() : PE_PHONE_MOD_ID;
     if (!call || !call->key || !call->caller || !call->lines || call->line_count <= 0) {
@@ -141,9 +141,9 @@ static int api_add(const PePhoneCall *call) {
     for (i = 0; i < s_count; ++i)
         if (!strcmp(s_calls[i]->key, call->key)) { pe_mod_log(who, "phone call %s refused: key taken", call->key); return -1; }
     if (call->tone != PE_CALL_SERIOUS && call->tone != PE_CALL_FUNNY) { pe_mod_log(who, "phone call %s refused: tone", call->key); return -1; }
-    if (!pe_phone_text_ok(call->caller)) { pe_mod_log(who, "phone call %s refused: caller name has characters the game can't show", call->key); return -1; }
+    if (!utf8_ok && !pe_phone_text_ok(call->caller)) { pe_mod_log(who, "phone call %s refused: caller name has characters the game can't show", call->key); return -1; }
     for (i = 0; i < call->line_count; ++i)
-        if (!pe_phone_text_ok(call->lines[i].text) ||
+        if ((!utf8_ok && !pe_phone_text_ok(call->lines[i].text)) ||
             (call->lines[i].speaker != PE_CALL_AYA && call->lines[i].speaker != PE_CALL_CALLER)) {
             pe_mod_log(who, "phone call %s refused: line %d has characters the game can't show", call->key, i + 1);
             return -1;
@@ -155,8 +155,10 @@ static int api_add(const PePhoneCall *call) {
     return 0;
 }
 
-int pe_phone_calls_add_loaded(const PePhoneCall *call, int pool, int level) {
-    if (api_add(call) < 0) return -1;
+static int api_add(const PePhoneCall *call) { return pe_add_internal(call, 0); }
+
+int pe_phone_calls_add_loaded(const PePhoneCall *call, int pool, int level, int translated) {
+    if (pe_add_internal(call, translated) < 0) return -1;
     s_loaded[s_count - 1] = 1;
     s_pool_of[s_count - 1] = pool >= 0 && pool < s_setup.pool_count ? pool : -1;
     s_level_of[s_count - 1] = (uint8_t)level;

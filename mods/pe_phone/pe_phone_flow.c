@@ -129,7 +129,7 @@ static void pe_start_call_with(const PePhoneCall *picked) {
     x.tone_mask = pe_phone_tone_mask();
     pe_phone_calls_where(&x);                             /* the pools count a forced call here too */
     s_call = picked ? picked : (s_force_key[0] ? pe_phone_calls()->find(s_force_key) : pe_phone_calls_pick_in(&x, s_spot.game));
-    pe_phone_script_build(&s_script, s_call, pe_phone_font_advance);
+    pe_phone_script_build_ex(&s_script, s_call, pe_phone_font_advance, pe_phone_encode_active);
     s_hung_up = 0;
     if (!pe_show_page(0)) { pe_end("no box free", 0); return; }
     s_state = ST_CALL;
@@ -281,7 +281,7 @@ int pe_phone_flow_check_calls(void) {
     for (i = 0; i < n; ++i) {
         const PePhoneCall *c = pe_phone_call_at(i);
         int wide, ran;
-        pe_phone_script_build(&s_script, c, pe_phone_font_advance);
+        pe_phone_script_build_ex(&s_script, c, pe_phone_font_advance, pe_phone_encode_active);
         if (pe_phone_script_problems(&s_script, c, &wide, &ran)) {
             ++bad;
             pe_mod_log(PE_PHONE_MOD_ID, "call %s: %d box(es) too wide, %d line(s) ran on into another box", c->key, wide, ran);

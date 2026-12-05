@@ -25,6 +25,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "pe_localize.h"
 #include "pe_mod_host.h"
 #include "pe_phone.h"
 
@@ -490,6 +491,46 @@ static int pe_fall_back(void) {
 
 /* ---- loading ---- */
 
+static PePhoneLangOverlay s_lang;
+
+static void pe_read_lang_dir(const char *dir, const char *pack) {
+    char path[1400], shown[160];
+    char **list;
+    int count = 0, i;
+    list = pe_list(dir, &count);
+    for (i = 0; list && i < count; ++i) {
+        size_t size = 0;
+        char *data;
+        if (!pe_ends(list[i], ".txt")) continue;
+        snprintf(path, sizeof path, "%s/%s", dir, list[i]);
+        if (!pe_is_file(path) || !(data = (char *)SDL_LoadFile(path, &size))) continue;
+        snprintf(shown, sizeof shown, "%s%s%s", pack ? pack : "", pack ? "/" : "", list[i]);
+        (void)pe_phone_lang_parse(&s_lang, shown, pack, data, (unsigned)size, pe_problem, NULL);
+        SDL_free(data);
+    }
+    SDL_free(list);
+}
+
+static void pe_apply_language(void) {
+    const char *code = pe_l10n_language();
+    char root[1300], sub[1400];
+    char **list;
+    int count = 0, i, applied;
+    pe_phone_lang_clear(&s_lang);
+    if (!code || !*code || !s_dir[0]) return;
+    snprintf(root, sizeof root, "%s/lang/%s", s_dir, code);
+    if (!pe_is_dir(root)) return;
+    pe_read_lang_dir(root, NULL);
+    list = pe_list(root, &count);
+    for (i = 0; list && i < count; ++i) {
+        snprintf(sub, sizeof sub, "%s/%s", root, list[i]);
+        if (list[i][0] != '.' && pe_is_dir(sub)) pe_read_lang_dir(sub, list[i]);
+    }
+    SDL_free(list);
+    applied = pe_phone_lang_apply(&s_store, &s_lang, pe_problem, NULL);
+    if (applied > 0) pe_mod_log(PE_PHONE_MOD_ID, "language %s: applied %d translated call(s)", code, applied);
+}
+
 static void pe_write_readme(void) {
     char path[1300];
     unsigned size = 0;
@@ -540,6 +581,7 @@ int pe_phone_packs_load(void) {
     }
     (void)pe_phone_store_resolve(&s_store, pe_problem, NULL);     /* names across every file */
     if ((s_fallbacks = pe_fall_back()) > 0) (void)pe_phone_store_resolve(&s_store, pe_problem, NULL);
+    pe_apply_language();
     {
         static PePhonePickPool pools[PE_PHONE_STORE_POOLS];
         static const char *names[PE_PHONE_STORE_POOLS];
@@ -551,7 +593,7 @@ int pe_phone_packs_load(void) {
     for (i = 0; i < pe_phone_store_call_count(&s_store); ++i) {
         const PePhoneMsg *m = &s_store.calls[i];
         if (!pe_phone_store_call(&s_store, i)) continue;
-        if (pe_phone_calls_add_loaded(&m->call, m->pool, m->level) == 0) ++added;
+        if (pe_phone_calls_add_loaded(&m->call, m->pool, m->level, m->translated) == 0) ++added;
         else ++s_problems;
     }
     pe_mod_log(PE_PHONE_MOD_ID, "calls: %d loaded from %d file(s), %d problem(s), %d of the game's own in place of broken ones",

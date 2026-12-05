@@ -110,6 +110,7 @@ int pe_phone_flow_check_calls(void);                   /* every call laid out wi
 /* ---- the game side (pe_phone_box.c) ---- */
 int pe_phone_font_ready(void);
 int pe_phone_font_advance(uint8_t glyph);              /* a PePhoneAdvance with the game's font and name */
+int pe_phone_encode_active(uint8_t *out, int cap, const char *utf8);   /* interface_text encode when a pack is active */
 int pe_phone_box_show(const uint8_t *text, int style, int lines, int width);   /* 0: no box free */
 int pe_phone_box_open(void);                           /* ours, and still showing */
 const uint8_t *pe_phone_box_message(void);
@@ -158,7 +159,7 @@ int pe_phone_packs_add_file(const char *pack, const char *file, const char *text
 int pe_phone_packs_pending(void);                      /* files added since the last load */                  /* the pe_calls folder in the system's file browser */
 const PePhoneStore *pe_phone_packs_store(void);        /* what the files said (pools, phones...) */
 /* pe_phone_service.c: a call from a file, its pool (index in the pools below, -1 general) and level */
-int pe_phone_calls_add_loaded(const PePhoneCall *call, int pool, int level);
+int pe_phone_calls_add_loaded(const PePhoneCall *call, int pool, int level, int translated);
 void pe_phone_calls_drop_loaded(void);                 /* forget every call and pool from a file (before a reload) */
 /* The files' pools, with names (by the same index); their counters start again. */
 void pe_phone_calls_set_pools(const PePhonePickPool *pools, const char *const *names, int count, int prefer, const int *boost);

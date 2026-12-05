@@ -285,6 +285,11 @@ int pe_phone_check_store(const PePhoneStore *st, PePhoneHolds cond_known, PePhon
                 ++bad;
             }
         }
+        if (m->stale) {
+            snprintf(msg, sizeof msg, "call %s: English changed since translated", c->key);
+            if (problem) problem(user, fname, m->line, msg);
+            ++bad;
+        }
         if ((!c->game || !strcmp(c->game, "pe1")) && c->rooms) {
             int k;
             for (k = 0; k < c->room_count; ++k)
