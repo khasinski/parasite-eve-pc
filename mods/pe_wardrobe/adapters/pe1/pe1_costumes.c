@@ -17,8 +17,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "pe_wardrobe.h"
-#include "pe_wardrobe_data.h"
+#include "pe1_wardrobe_adapter.h"
+#include "pe1_costumes_data.h"
 
 #define PE_KEY_MAX 48
 

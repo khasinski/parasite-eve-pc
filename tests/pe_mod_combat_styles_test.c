@@ -1,7 +1,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "../mods/pe_wardrobe/pe_pack_pe1_costumes.c"
+#include "../mods/pe_wardrobe/adapters/pe1/pe1_costumes.c"
 #include "../mods/pe_styles/pe_style_runtime.c"
 
 static unsigned mapped[PE_STYLE_COUNT], registered;

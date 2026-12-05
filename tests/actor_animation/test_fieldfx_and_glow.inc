@@ -632,7 +632,7 @@ static int original_glow_resident_constants(void)
         {0x800e0c48,g_FourLayerGlowHaloOffsets,8*sizeof(GteShortVector)},
         {0x800e0c88,g_FourLayerGlowScript,25*sizeof(int)},
         {0x800e0d40,g_PointSpriteSlotSizes,7*sizeof(u16)},
-        {0x800e0d6c,g_PointSpriteScript,22*sizeof(int)},
+        {0x800e0d6c,g_PointSpriteScript,54*sizeof(int)},
         {0x800c22a0,&g_FieldFxBlackColor,sizeof(RenderColor)},
         {0x800e1204,g_FieldFxPaletteTable,6*sizeof(u16)},
         {0x800e11e4,g_FieldFxTpageSlots,sizeof(g_FieldFxTpageSlots)},
@@ -649,7 +649,7 @@ static int original_glow_resident_constants(void)
         {0x800e133c,g_FieldFxShapeVertexTable[5],16*sizeof(GteShortVector)}
     };
     PeDisc disc={0}; PeDiscFile file;
-    u8 header[32], raw[128];
+    u8 header[32], raw[256];
     if(!pe_disc_open(&disc,path)) return 0;
     if(!pe_disc_find(&disc,"SLUS_006.62",&file) ||
        !pe_disc_read(&disc,&file,0,header,sizeof(header))) { pe_disc_close(&disc); return 0; }
@@ -1954,7 +1954,8 @@ static int authored_glow_script_cycle(void)
 {
     PmCommand *classes[]={&g_GlowEffectClass,&g_GlowEffectBClass,&g_GlowEffectCClass,&g_FourLayerGlowClass,&g_PointSpriteClass,&g_BurstEffectClass,&g_BurstEffectBClass,&g_BurstEffectCClass};
     unsigned commands[]={0,1,2,3,7,5,4,6};
-    for(unsigned variant=0;variant<8;++variant) for(unsigned player_action=1;player_action<=7;++player_action) {
+    for(unsigned variant=0;variant<8;++variant) for(unsigned player_action=1;player_action<=7;++player_action)
+    for(unsigned control=0;control<(variant==4?3u:1u);++control) {
     struct { PmPrimarySlot primary[11]; u8 guard[16]; } buffer={0};
     RenderMatrix matrices[20]={0};
     FieldActor owner={0}; FieldActorState owner_state={0}; u8 owner_action=1;
@@ -2001,13 +2002,13 @@ static int authored_glow_script_cycle(void)
        buffer.primary[0].header.command!=commands[variant]) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
     unsigned seen=0, drawn=0;
     if(variant>=5 && Pm_SendCmd(0,0,1,(intptr_t)targets,0,0)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
-    if(Pm_SendCmd(0,0,0,variant==4?0:1,0x1234,0x5678)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
+    if(Pm_SendCmd(0,0,0,variant==4?(int)control:1,0x1234,0x5678)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
     for(unsigned frame=0;frame<160;++frame) {
         unsigned slot=frame&1;
         for(unsigned i=0;i<4096;++i) { ordering[i].address=0xffffff; ordering[i].length=0; }
         D_800B0E38.ordering[slot]=ordering; D_800B0E38.packets[slot]=(char *)packets;
         g_ActiveDrawSlot=slot; g_DrawPacketOffset=0;
-        if(variant<4 && frame==20 && Pm_SendCmd(0,0,0,variant==4?0:1,0,0)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
+        if(variant<4 && frame==20 && Pm_SendCmd(0,0,0,variant==4?(int)control:1,0,0)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
         if(variant!=4 && frame==40 && Pm_SendCmd(0,0,0,2,0,0)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
         if(Pm_Start(0) || Pm_Exec(0)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
         if(frame==0 && owner_action!=((variant==4)?1:2)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
@@ -2026,12 +2027,12 @@ static int authored_glow_script_cycle(void)
         if(g_DrawPacketOffset>sizeof(packets)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
         for(unsigned i=0;i<sizeof(buffer.guard);++i) if(buffer.guard[i]!=0xa5) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
     }
-    if(seen!=(unsigned[]){0x3f,0xf,0x7,0x3f,0x3f,0xf,0x7,0x3}[variant] || !object->state.halted || object->state.slot_count || !drawn || buffer.primary[0].header.state || buffer.primary[0].header.owner) {
+    if(seen!=(variant==4 && control ? 0x3du : (unsigned[]){0x3f,0xf,0x7,0x3f,0x3f,0xf,0x7,0x3}[variant]) || !object->state.halted || object->state.slot_count || !drawn || buffer.primary[0].header.state || buffer.primary[0].header.owner) {
         fprintf(stderr,"authored effect %u handlers %x halted %d slots %d drawn %u\n",variant,seen,object->state.halted,object->state.slot_count,drawn); do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
     }
     if(Scene_LoadRoomAssets(commands[variant],&owner)!=0) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
     if(variant>=5 && Pm_SendCmd(0,0,1,(intptr_t)targets,0,0)) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
-    if(Pm_SendCmd(0,0,0,variant==4?0:1,0,0) || Pm_Exec(0) || !object->state.slot_count) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
+    if(Pm_SendCmd(0,0,0,variant==4?(int)control:1,0,0) || Pm_Exec(0) || !object->state.slot_count) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
     if(Pm_Stop(0,&player,0) || buffer.primary[0].header.state!=2) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
     if(Pm_Stop(0,&owner,0) || buffer.primary[0].header.state || buffer.primary[0].header.owner) do { fprintf(stderr,"authored effect failure line %d variant %u action %u\n",__LINE__,variant,player_action); return 0; } while(0);
     classes[variant]->unload(); g_PmTables=previous;
@@ -2040,7 +2041,7 @@ static int authored_glow_script_cycle(void)
     g_ActiveDrawSlot=saved_slot; g_DrawPacketOffset=saved_offset; g_GeomScroll.words.viewMatrix=saved_view;
     g_GeomScroll.words.projectionDistance=saved_projection;
     }
-    puts("Original authored effects: eight resident PM IDs and native factory allocations, seven actions, send/start/exec/close/release passed");
+    puts("Original authored effects: eight resident PM IDs, all three point-sprite controls, native factory allocations, seven actions, send/start/exec/close/release passed");
     return 1;
 }
 

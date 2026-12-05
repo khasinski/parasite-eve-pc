@@ -1,0 +1,53 @@
+format = 2
+
+# Day 6: the Navy cruiser.
+# The day's set calls: each plays once at its phones, highest priority first, before any
+# random call. Chain them with after so the story carries on from phone to phone.
+
+[defaults]
+day = 6
+kind = story
+
+# ---- Day 6: the Navy cruiser ----
+
+[cruiser_mom]
+caller = Wayne's Mom
+tone = funny
+phones = cruiser
+priority = 10
+once = yes
+them: Hello?
+aya: Is this Wayne's mother? Officer Brea, NYPD. He asked me to call. He's all right.
+them: Oh, thank God. He told me he was going on a cruise.
+aya: It's a Navy cruiser, ma'am.
+them: He said there'd be a buffet.
+aya: ...There's a mess hall.
+them: Make sure he eats something green.
+
+[cruiser_baker]
+caller = chief_baker
+tone = serious
+phones = cruiser
+priority = 11
+once = yes
+them: Baker.
+aya: Brea, sir. I'm on the cruiser. Is everyone off the waterfront?
+them: Battery Park's clear. The whole city is watching that harbor.
+aya: Then they can see we're still here, sir.
+them: Bring it home, Brea. That's an order.
+
+[precinct_names]
+caller = 17th Precinct
+tone = serious
+phones = cruiser
+priority = 5
+once = yes
+them: 17th Precinct... I mean, hello?
+aya: This is Officer Brea. I need the desk sergeant, or Chief Baker.
+them: There's nobody here. Just me. Ruth. I clean the building.
+them: The phone kept ringing, so I answered it.
+aya: What have you been telling them?
+them: Nothing. I've been writing down names. Who they're looking for.
+aya: How many?
+them: Four pages. I didn't know what else to do.
+aya: That's more than most of us did, Ruth.

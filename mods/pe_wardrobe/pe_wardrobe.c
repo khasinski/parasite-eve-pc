@@ -27,31 +27,27 @@
 #include <string.h>
 
 #include "pe_wardrobe.h"
-#include "pe_pe1_skin_builder.h"
-#include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_translate.h"
 #include "pe_mod_menu.h"
 #include "pe_pages.h"
 #include "pe_preview_graphics.h"
-#include "pe1/game_state.h"
 
 #define PE_MAX_COSTUMES  256
 #define PE_MAX_GROUPS    16
-#define PE_RELOAD_ROOM   0x2000u   /* g_GameStateFlags: end the frame loop */
-#define PE_RELOAD_SAME   0x800u    /* g_GameState.flags: the same room again */
-#define PE_NEW_BUNDLE    0x200000u /* g_GameState.flags: load the player bundle */
 
 /* ---- the registry ---- */
 static const PeCostume *s_costume[PE_MAX_COSTUMES];
 static int s_costumes;
 static const PeCostume *s_loaded;      /* the provider costume whose load(1) ran last */
 static int s_event = -1;
-static uint32_t s_checkpoint_epoch=1;
-static void pe_checkpoint_changed(void){if(s_checkpoint_epoch<UINT32_MAX)++s_checkpoint_epoch;}
+static uint32_t s_checkpoint_epoch = 1;
+static void pe_checkpoint_changed(void) {
+    if (s_checkpoint_epoch < UINT32_MAX) ++s_checkpoint_epoch;
+    if (pe_wardrobe_host()->notify_changed) pe_wardrobe_host()->notify_changed();
+}
 
-
-static int pe_gameplay_bank(int b) { return b == 10 || b == 12 || b == 13; }
+static int pe_gameplay_bank(int b) { return pe_wardrobe_host()->valid_bank(b); }
 
 static int pe_find(const char *key) {
     int i;
@@ -104,58 +100,42 @@ static const PeCostume *pe_worn(void) {
     return c && pe_eligible(c, pe_rules_for_worn()) ? c : NULL;
 }
 
-/* The game's same-room reload, so a new costume shows when F1 closes. */
-static int pe_reload(void) {
-    if (!pe_game_loaded() || pe_in_battle() || (unsigned)(g_SceneAreaType - 10u) >= 5u) return 0;
-    g_GameStateFlags |= PE_RELOAD_ROOM;
-    g_GameState.flags |= PE_RELOAD_SAME;
-    return 1;
-}
+/* Ask the active game adapter to reload the current room/model so a new costume shows. */
+static int pe_reload(void) { return pe_wardrobe_host()->request_reload(); }
 
 const PeCostumesApi g_pe_costumes_api = { pe_add, pe_worn, pe_reload };
 
 /* ---- the costume at room load ---- */
 static int s_room_bank = -1;            /* the bank the room itself asked for, before any costume */
 
-static int pe_on_player_bank(void *ctx, void *user) {
+const PeCostume *pe_wardrobe_resolve_bank(int room_bank) {
     const PeCostume *c;
-    (void)ctx;
-    (void)user;
-    if (!pe_save_loaded() || g_GameState.entity_texture_phase != 0) return 0;   /* the actor is rebuilt meanwhile */
     s_rules_worn = pe_rules_live();                           /* a room load: the safe moment for a new rule */
     c = pe_worn();
-    s_room_bank = g_SceneAreaType;                            /* phase 0 comes once a load */
+    s_room_bank = room_bank;
     if (s_loaded && s_loaded != c) { s_loaded->load(0); s_loaded = NULL; }   /* a provider costume comes off */
-    if (!c || !pe_gameplay_bank(g_SceneAreaType)) return 0;                /* not in Liberate, story scenes */
-    if (pe_is_skin(c)) return 0;                                /* the skin loader puts it on */
+    if (!c || !pe_gameplay_bank(room_bank)) return NULL;
+    if (pe_is_skin(c)) return NULL;                           /* the skin backend puts it on */
     if (c->bank < 0) {
         c->load(1);
         s_loaded = c;
-        return 0;
+        return NULL;
     }
-    if (g_SceneAreaType == c->bank) return 0;
-    g_SceneAreaType = (u8)c->bank;                              /* one of the game's own bundles */
-    if (c->bank != g_GameState.loaded_entity_bank) g_GameState.flags |= PE_NEW_BUNDLE;
-    g_GameState.story_day_flags |= 1u;                          /* and its day rows */
-    pe_log("skin", "costume=%s bank=%d", c->key, c->bank);
-    return 0;
+    return c;
 }
 
-/* Does wearing `c` (instead of what is worn now) need the room reloaded? Skins swap in place with
- * Instant swap on (pe_skin_loader.c), otherwise the room reloads to put one on or take it off; the game's
- * own bundles need loading unless the right one is loaded already; a provider's model goes in at
- * the room load. */
+/* Does wearing `c` (instead of what is worn now) need the room reloaded? */
 static int pe_needs_reload(const PeCostume *c) {
     int bank;
     if (pe_is_skin(c) || pe_is_skin(pe_worn())) return !pe_skin_instant();   /* on or off */
     if (c && c->bank < 0) return 1;
     bank = c ? c->bank : s_room_bank;
-    return bank < 0 || bank != g_GameState.loaded_entity_bank;
+    return bank < 0 || bank != pe_wardrobe_host()->loaded_bank();
 }
 
 static void pe_set_worn(const PeCostume *c, int now) {
     char msg[96];
-    if (pe_in_battle()) { pe_ward_say("Change costumes outside battle"); return; }
+    if (pe_wardrobe_host()->in_battle()) { pe_ward_say("Change costumes outside battle"); return; }
     if (pe_is_skin(c) && !pe_skin_ensure(c->bundle, msg, sizeof msg)) {
         pe_ward_say(msg[0] ? msg : "Could not build costume from disc");
         return;
@@ -266,7 +246,7 @@ static const char *pe_name(unsigned n) {
 }
 
 static void pe_accept(void) {
-    if (pe_in_battle()) { pe_ward_say("Change costumes outside battle"); return; }
+    if (pe_wardrobe_host()->in_battle()) { pe_ward_say("Change costumes outside battle"); return; }
     const PeCostume *c;
     char msg[96];
     pe_filter();
@@ -315,7 +295,7 @@ static int pe_ward_state(int k) {
 static int pe_ward_pick(int k, char *msg, size_t size) {   /* buy if needed, then wear (from the next room) */
     int own;
     const PeCostume *c = pe_ward_costume(k, &own);
-    if (pe_in_battle()) { snprintf(msg,size,"Change costumes outside battle"); return 0; }
+    if (pe_wardrobe_host()->in_battle()) { snprintf(msg,size,"Change costumes outside battle"); return 0; }
     if (!own && !c) return 0;
     if (c && !pe_buy(c, msg, size)) return 0;
     pe_set_worn(c, 0);
@@ -348,7 +328,7 @@ static int s_reload_after_menu;
 
 static int pe_owned_wearable(const PeCostume *c) { return pe_eligible(c, pe_rules_live()); }
 
-int pe_wardrobe_story_bank(void) { return pe_gameplay_bank(s_room_bank) ? s_room_bank : 12; }
+int pe_wardrobe_story_bank(void) { return pe_gameplay_bank(s_room_bank) ? s_room_bank : pe_wardrobe_host()->story_bank(); }
 
 int pe_wardrobe_owned_count(void) {
     int n = 0, i;
@@ -366,7 +346,7 @@ const PeCostume *pe_wardrobe_owned(int k) {
 const PeCostume *pe_wardrobe_worn(void) { return pe_worn(); }
 
 void pe_wardrobe_wear_later(const PeCostume *c) {
-    if (pe_in_battle()) { pe_ward_say("Change costumes outside battle"); return; }
+    if (pe_wardrobe_host()->in_battle()) { pe_ward_say("Change costumes outside battle"); return; }
     s_reload_after_menu = pe_needs_reload(c);        /* a skin goes in by itself as the menu closes */
     pe_set_worn(c, 0);
 }
@@ -396,7 +376,7 @@ static const char *const s_preview_quality_names[] = {
 static void pe_reload_tick(void) {
     pe_preview_graphics_set_quality_mode(s_preview_quality);
     pe_rules_tick();
-    if (!s_reload_after_menu || !pe_game_loaded() || !pe_free_field()) return;
+    if (!s_reload_after_menu || !pe_wardrobe_host()->game_loaded() || !pe_wardrobe_host()->free_field()) return;
     s_reload_after_menu = 0;
     (void)pe_reload();
 }
@@ -418,7 +398,7 @@ static void pe_unlock_all(void) {
     pe_ward_say(msg);
 }
 static void pe_lock_all(void) {
-    if (pe_in_battle()) { pe_ward_say("Change costume ownership outside battle"); return; }
+    if (pe_wardrobe_host()->in_battle()) { pe_ward_say("Change costume ownership outside battle"); return; }
     int locked = 0;
     if (pe_find(pe_ward_profile_worn()) >= 0) pe_set_worn(NULL, 1);
     for (int i = 0; i < s_costumes; ++i)
@@ -429,11 +409,13 @@ static void pe_lock_all(void) {
     pe_ward_say(msg);
 }
 static void pe_rebuild_selected_skin(void) {
+    const PeWardrobeHost *h = pe_wardrobe_host();
     const PeCostume *c = pe_wardrobe_browsed();
     char why[96] = "", msg[112];
+    if (!h->rebuild_one) { pe_ward_say("Disc skin rebuild is not supported for this game"); return; }
     if (!c || !pe_is_skin(c)) c = pe_worn();
-    if (!c || !pe_is_skin(c)) { pe_ward_say("Select a PE1 character costume first"); return; }
-    if (pe_pe1_skin_rebuild_one(c->bundle, why, sizeof why)) {
+    if (!c || !pe_is_skin(c)) { pe_ward_say("Select a character costume first"); return; }
+    if (h->rebuild_one(c->bundle, why, sizeof why)) {
         snprintf(msg, sizeof msg, "Rebuilt %s from disc", pe_l10n_ui(c->name));
         pe_ward_say(msg);
     } else {
@@ -442,16 +424,19 @@ static void pe_rebuild_selected_skin(void) {
 }
 
 static void pe_build_all_pe1_skins(void) {
+    const PeWardrobeHost *h = pe_wardrobe_host();
     int built = 0, skipped = 0, failed = 0;
     char msg[96];
-    pe_pe1_skin_build_all(&built, &skipped, &failed);
-    snprintf(msg, sizeof msg, "PE1 skins: %d built, %d ready/skipped, %d failed", built, skipped, failed);
+    if (!h->build_all) { pe_ward_say("Disc skin builder is not supported for this game"); return; }
+    h->build_all(&built, &skipped, &failed);
+    snprintf(msg, sizeof msg, "Disc skins: %d built, %d ready/skipped, %d failed", built, skipped, failed);
     pe_ward_say(msg);
 }
 
 void pe_wardrobe_reset(void) { s_sel = 0; }
 
 void pe_wardrobe_register(const char *mod_id) {
+    const PeWardrobeHost *h = pe_wardrobe_host();
     s_event = pe_event_id("wardrobe.worn");
     pe_menu_register_action(PE_PAGE_DEBUG_COLLECTION, "Unlock all costumes",
         "Testing: own every registered costume for free, saved across games.", pe_unlock_all);
@@ -461,20 +446,32 @@ void pe_wardrobe_register(const char *mod_id) {
                                     pe_group_count, pe_group_name);
     pe_menu_register_dynamic_choice(PE_PAGE_WARDROBE, "Costume", "Left / right to browse.", &s_sel, PE_MAX_COSTUMES, pe_count, pe_name);
     pe_menu_register_action(PE_PAGE_WARDROBE, "Buy / wear", "Buy once (every game), wear now: the room reloads.", pe_accept);
-    pe_menu_register_action(PE_PAGE_WARDROBE, "Wear Aya's own", "Back to the clothes the story gives her.", pe_default);
-    pe_menu_register_action(PE_PAGE_WARDROBE, "Rebuild selected skin", "Manual recovery: re-extract the selected PE1 character skin from disc.", pe_rebuild_selected_skin);
-    pe_menu_register_action(PE_PAGE_WARDROBE, "Build all PE1 skins", "Manual: pre-extract all built-in PE1 character skins from disc now.", pe_build_all_pe1_skins);
+    pe_menu_register_action(PE_PAGE_WARDROBE, "Wear default outfit", "Back to the clothes the story gives.", pe_default);
+    if (h->rebuild_one)
+        pe_menu_register_action(PE_PAGE_WARDROBE, "Rebuild selected skin", "Manual recovery: re-extract the selected character skin from disc.", pe_rebuild_selected_skin);
+    if (h->build_all)
+        pe_menu_register_action(PE_PAGE_WARDROBE, "Build all disc skins", "Manual: pre-extract all built-in character skins from disc now.", pe_build_all_pe1_skins);
     pe_menu_register_choice(PE_PAGE_WARDROBE, "Preview quality",
         "Optional high-res 3D preview cap (Auto matches Picture Detail; 1x CPU saves GPU work).",
         &s_preview_quality, s_preview_quality_names, 4);
-    pe_menu_register_info(PE_PAGE_WARDROBE, "Status", "What Aya wears, and your Junk.", pe_status);
+    pe_menu_register_info(PE_PAGE_WARDROBE, "Status", "Current costume and currency balance.", pe_status);
     pe_menu_register_info(PE_PAGE_WARDROBE, "Result", "What the last action did.", pe_result);
     pe_menu_register_tick(pe_reload_tick);
     pe_service_publish("wardrobe", 1, &s_wardrobe, mod_id);
-    pe_hook_add(PE_HOOK_PLAYER_BANK, pe_on_player_bank, NULL, PE_PRIORITY_NORMAL, mod_id);
 }
 
-#if PE_NATIVE_STATE_CPU_COMPONENTS
-#include "pe_checkpoint_collection.h"
-int pe_wardrobe_checkpoint_walk(const unsigned char*in,unsigned char*out,int apply){if(s_checkpoint_epoch==UINT32_MAX||s_loaded||s_reload_after_menu)return 0;if(apply&&(!in||!pe_wardrobe_checkpoint_walk(in,0,0)))return 0;PeCheckpointWire w={in,out,0,apply,1};PE_CK_U(w,s_checkpoint_epoch,1,UINT32_MAX-1,1);PE_CK_S(w,s_costumes,0,PE_MAX_COSTUMES,1);PE_CK_S(w,s_event,-1,INT_MAX,1);PE_CK_S(w,s_room_bank,-1,255,1);return w.ok&&w.at==16;}
-#endif
+int pe_wardrobe_checkpoint_export(uint32_t *epoch, int *costumes, int *ev, int *room_bank, int *blocked) {
+    if (epoch) *epoch = s_checkpoint_epoch;
+    if (costumes) *costumes = s_costumes;
+    if (ev) *ev = s_event;
+    if (room_bank) *room_bank = s_room_bank;
+    if (blocked) *blocked = (s_checkpoint_epoch == UINT32_MAX || s_loaded != NULL || s_reload_after_menu != 0);
+    return 1;
+}
+
+void pe_wardrobe_checkpoint_import(uint32_t epoch, int costumes, int ev, int room_bank) {
+    s_checkpoint_epoch = epoch;
+    s_costumes = costumes;
+    s_event = ev;
+    s_room_bank = room_bank;
+}
