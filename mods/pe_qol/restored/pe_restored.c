@@ -140,10 +140,10 @@ void pe_restored_register(const char *mod_id) {
     /* Register built-in cut-content restoration modules here. */
     pe_restored_module_add(&g_pe_restored_precinct);
 
-    pe_menu_begin(PE_MENU_PAGE);
-    pe_menu_page(PE_RESTORED_PAGE, "Optional restored cut content (each feature toggles independently).", 46);
+    pe_menu_begin(PE_RESTORED_PAGE);
+    pe_menu_top_page(PE_RESTORED_PAGE, "Optional restored cut content (each feature toggles independently).", 25);
     for (i = 0; i < s_count; ++i) {
-        pe_menu_register_toggle(PE_RESTORED_PAGE,
+        pe_menu_register_toggle(0,
                                 s_slots[i].mod->label,
                                 s_slots[i].mod->description,
                                 &s_slots[i].enabled, NULL);

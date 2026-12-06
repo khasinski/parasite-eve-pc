@@ -154,16 +154,17 @@ static void precinct_init(const char *mod_id, int *enabled_flag) {
     pe_hook_add(PE_HOOK_NEW_GAME, on_new_game, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_SAVE_READ, on_save_read, NULL, PE_PRIORITY_NORMAL, mod_id);
 
-    pe_menu_register_toggle(PE_RESTORED_PAGE, "NYPD Visual Armory Door",
+    pe_menu_page("NYPD Police HQ", "Fine-grained options for the restored NYPD Armory & Garage.", 10);
+    pe_menu_register_toggle("NYPD Police HQ", "Visual Armory Door",
         "Draw the 15-bit steel armory door on Wayne's Weapons Storage left wall.",
         &s_visual_door, NULL);
-    pe_menu_register_toggle(PE_RESTORED_PAGE, "NYPD Doorway Sparkle",
+    pe_menu_register_toggle("NYPD Police HQ", "Doorway Sparkle",
         "Show a subtle shine cue on the restored Armory doorway.",
         &s_sparkle, NULL);
-    pe_menu_register_toggle(PE_RESTORED_PAGE, "NYPD Examine Lines",
+    pe_menu_register_toggle("NYPD Police HQ", "Examine Lines",
         "Enable examine text in the restored Armory and Garage.",
         &s_examine, NULL);
-    pe_menu_register_toggle(PE_RESTORED_PAGE, "NYPD Tactical Training Drill",
+    pe_menu_register_toggle("NYPD Police HQ", "Tactical Training Drill",
         "Examine the Officer Ranking board on Day 3 to arm a scored drill in M110.",
         &s_drill_enabled, NULL);
 }
