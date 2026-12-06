@@ -35,7 +35,7 @@ typedef struct {
 
 enum { MAX_SPARKLES = 8, SPARKLE_LAYER = 3 };
 static RenderColorTrianglePacket s_packets[2][MAX_SPARKLES][2];
-static int s_hidden_items, s_secret_entrances;
+static int s_hidden_items = 1, s_secret_entrances = 1;
 static unsigned s_frame;
 
 static int within_reach(const SparkleSpot *spot, const FieldActor *aya) {

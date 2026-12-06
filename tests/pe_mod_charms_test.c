@@ -82,12 +82,13 @@ static void reset_state(void) {
 
 int main(void) {
     pe_charms_register("pe_qol");
-    assert(s_toggle != NULL && *s_toggle == 0);
+    assert(s_toggle != NULL && *s_toggle == 1);
     assert(s_hooks[PE_HOOK_POWER_COST] && s_hooks[PE_HOOK_SPELL_DONE] &&
            s_hooks[PE_HOOK_BATTLE_UPDATE] && s_hooks[PE_HOOK_BATTLE_REWARDS] &&
            s_hooks[PE_HOOK_HELP_TEXT]);
 
-    /* 1. Off by default: all 3 charms carried do nothing. */
+    /* 1. When disabled: all 3 charms carried do nothing. */
+    *s_toggle = 0;
     reset_state();
     s_bag_has[ITEM_HAMAYA] = s_bag_has[ITEM_MAYOKE] = s_bag_has[ITEM_NARITA] = 1;
     {
