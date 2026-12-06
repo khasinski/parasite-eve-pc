@@ -13,6 +13,8 @@
  * layout, hide Aya's status panels behind it as the game's own screens do, and keep scrolling
  * inside the list. */
 
+#include <stddef.h>
+
 #include "pe_hooks.h"
 
 struct MenuWidgetNode;
@@ -78,6 +80,10 @@ struct MenuWidgetNode *pe_screen_panel(PeScreen *s, int x, int y, int width, int
 void pe_screen_inside(const struct MenuWidgetNode *list, int *x, int *y, int *w, int *h);
 void pe_screen_rows(PeScreen *s, int rows, int cursor);   /* the list's row count and cursor */
 int pe_screen_title_base(void);     /* a selected_base whose title bar always prints */
+/* Fit encoded PE1 game text into `max_width` pixels, truncating with "..." if needed. */
+void pe_screen_text_fit(unsigned char *text, size_t size, int max_width);
+/* Encode ASCII and draw it fitted to the current list cell's inner width (g_DrawTextPosX - 4). */
+void pe_screen_print_fit(const char *ascii);
 /* The game's Yes / No dialog (as its Discard asks) over the current screen: `question` on one line
  * (ASCII), the cursor on Yes or No; `answer` gets 1 for Yes, 0 for No or Circle, after the dialog
  * closes and the screen has its cursor back. pe_confirm_open: the dialog is up. */

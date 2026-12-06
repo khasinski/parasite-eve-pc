@@ -61,7 +61,7 @@ static u8 s_staged_name[PE_CARRY_NAME_BYTES];
 static int ui_cursor(void) { return s_screen.list ? MenuWidget_GridCellIndex(s_screen.list) : 0; }
 
 static void ui_print(const char *ascii) {
-    Draw_PrintRawText(pe_text_from_ascii(s_text, sizeof s_text, ascii));
+    pe_screen_print_fit(ascii);
 }
 
 static void ui_print_right(const char *ascii, int width) {
@@ -71,15 +71,6 @@ static void ui_print_right(const char *ascii, int width) {
     Draw_PrintRawText(s_text);
     g_TextCursorX = x;
     g_TextCursorY = y;
-}
-
-static void ui_fit(u8 *text, size_t size, int width) {
-    size_t n = 0;
-    while (n < size - 1 && text[n] != G_END) ++n;
-    if (Draw_MeasureTextWidth(text) <= width) return;
-    while (n && (text[n] = G_END, Draw_MeasureTextWidth(text) > width)) --n;
-    if (n >= 3) text[n - 3] = text[n - 2] = text[n - 1] = pe_glyph('.');
-    while (n && Draw_MeasureTextWidth(text) > width) text[--n] = G_END;
 }
 
 static void ui_copy_display_name(u8 *out, size_t out_sz, int eq_slot, uint8_t item_id) {
@@ -103,7 +94,7 @@ static void ui_draw_row_pair(const u8 *left_glyphs, const char *right_ascii, int
     room = width - Draw_MeasureTextWidth(s_text) - 8;
     while (i + 1 < sizeof label && left_glyphs[i] != G_END) { label[i] = left_glyphs[i]; ++i; }
     label[i] = G_END;
-    if (room > 0) ui_fit(label, sizeof label, room);
+    if (room > 0) pe_screen_text_fit(label, sizeof label, room);
     if (dim) Draw_SetTextDimmed(1);
     Draw_PrintRawText(label);
     g_TextCursorX = x;
@@ -259,27 +250,27 @@ static void ui_draw_info_row(int line) {
         if (line == 0) {
             if (row >= 0 && row < s_owned_count) {
                 const PeCarryOwnedItem *it = &s_owned[row];
-                snprintf(buf, sizeof buf, "Base: %s   %s",
+                snprintf(buf, sizeof buf, "Base: %s (%s)",
                          pe_ws_item_name(g_InventoryRuntime.equipment[it->eq_slot].itemId),
-                         it->location == PE_CARRY_LOC_STORAGE ? "(Wayne Storage)" : "(Bag)");
+                         it->location == PE_CARRY_LOC_STORAGE ? "Storage" : "Bag");
                 ui_print(buf);
             } else {
                 ui_print("Rename any owned weapon or armor");
             }
         } else if (line == 1) {
-            ui_print("8 Junk to change. Blank = free reset. Cancel = free.");
+            ui_print("8 J to rename. Blank resets free.");
         }
         return;
     }
 
     if (s_mode == CARRY_MODE_REGISTER) {
         if (line == 0) {
-            snprintf(buf, sizeof buf, "Archive projected: %d/%d   Junk: %u",
+            snprintf(buf, sizeof buf, "Archive: %d/%d   Junk: %u",
                      pe_carry_projected_archive_count(), PE_CARRY_ARCHIVE_CAP,
                      (unsigned)pe_carry_available_junk());
             ui_print(buf);
         } else if (line == 1) {
-            ui_print("150 Junk once. Includes optional free rename. Day 2 reclaim.");
+            ui_print("150 J once + free rename (Day 2)");
         }
         return;
     }
@@ -288,21 +279,21 @@ static void ui_draw_info_row(int line) {
         if (line == 0) {
             snprintf(buf, sizeof buf, "Archived: %d/%d   %s",
                      pe_carry_archive_count(), PE_CARRY_ARCHIVE_CAP,
-                     pe_carry_storage_open() ? "X: Reclaim free" : "Opens on Day 2");
+                     pe_carry_storage_open() ? "X: Reclaim" : "Opens Day 2");
             ui_print(buf);
         } else if (line == 1) {
-            ui_print("Unclaimed gear stays safe across repeated EX runs.");
+            ui_print("Unclaimed gear stays across EX.");
         }
         return;
     }
 
     if (s_mode == CARRY_MODE_SUMMARY) {
         if (line == 0) {
-            snprintf(buf, sizeof buf, "Wayne Archive after EX: %d/%d slots",
+            snprintf(buf, sizeof buf, "Archive after EX: %d/%d slots",
                      pe_carry_projected_archive_count(), PE_CARRY_ARCHIVE_CAP);
             ui_print(buf);
         } else if (line == 1) {
-            ui_print("Free pair -> Day 1 bag. Registered & Chrysler -> Day 2 Archive.");
+            ui_print("Free: Day 1. Reg & CB: Day 2.");
         }
     }
 }
@@ -484,16 +475,19 @@ static int ui_help(void *ctx, void *user) {
 
 static int ui_open_mode(int mode, MenuWidgetNode *from) {
     const MenuWidgetSimpleDescriptor *d = MenuWidget_LookupSimpleDescriptor(1);
-    int rows;
+    const int x = d && d->x > 0 ? d->x : 28;
+    const int width = d && d->width > 0 ? d->width : 252;
+    int ix, iy, iw, ih, rows;
     if (s_open) ui_close();
     s_mode = mode;
     s_open = 1;
     s_note[0] = '\0';
     rows = ui_refresh_data();
     pe_screen_open_game(&s_screen, from, PE_CARRY_UI_ROWS, ui_draw_list, ui_input);
+    pe_screen_inside(s_screen.list, &ix, &iy, &iw, &ih);
+    s_info = pe_screen_panel(&s_screen, x, iy + ih + 3 * PE_CARRY_UI_GAP,
+                             width, 2, ui_draw_info);
     pe_screen_rows(&s_screen, rows > 0 ? rows : 1, 0);
-    s_info = pe_screen_panel(&s_screen, d->x, d->y + s_screen.panel->visible_rows + PE_CARRY_UI_GAP,
-                             d->width, 2, ui_draw_info);
     return 1;
 }
 
@@ -506,22 +500,22 @@ static int svc_open_summary(MenuWidgetNode *from)  { return ui_open_mode(CARRY_M
 
 static const PeWsService s_svc_rename = {
     "pe_shops.rename", "Rename Gear",
-    "Rename any owned gun or armor (8 Junk; blank resets free)",
+    "Rename any gun or armor (8 Junk)",
     svc_always, svc_open_rename
 };
 static const PeWsService s_svc_register = {
     "pe_shops.ex_register", "EX Registration",
-    "Keep any gun or armor in EX Mode (150 Junk once + free rename)",
+    "Keep gun/armor for EX (150 Junk)",
     svc_always, svc_open_register
 };
 static const PeWsService s_svc_archive = {
     "pe_shops.ex_archive", "EX Archive",
-    "Reclaim carried-over and Chrysler gear for free (Day 2+)",
+    "Reclaim EX & CB gear free (Day 2)",
     svc_always, svc_open_archive
 };
 static const PeWsService s_svc_summary = {
     "pe_shops.ex_summary", "EX Summary",
-    "Preview what carries into Day 1 bag and Day 2 Wayne Archive",
+    "Preview EX carryover gear",
     svc_always, svc_open_summary
 };
 
