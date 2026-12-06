@@ -130,10 +130,13 @@ static void test_all_animations(uint8_t *data, unsigned size, uint8_t *tex, unsi
     assert(pe_model_decode(&room, SLOT + 1, &m));
     assert(m.anim_count == 1 && pe_model_anim_id(&m, 0) == 1 && m.anim[25] == 3);
     pe_model_free(&m);
-    /* Players (bank slot 0) keep their one idle row; no list. */
+    /* Players (bank slot 0) keep every row of the bundle, whatever its group: no 0x15 idle here, so
+     * by id 0, 1, 2, 4 (row 7 is row 2's bytes again: left out). */
     w32(data, 0x140 + 4, MODEL);
     assert(pe_model_decode_player(&room, &m));
-    assert(!m.anims && pe_model_anim_count(&m) == 1 && pe_model_anim_id(&m, 0) == -1);
+    assert(m.anims && pe_model_anim_count(&m) == 4);
+    assert(pe_model_anim_id(&m, 0) == 0 && pe_model_anim_id(&m, 1) == 1 && pe_model_anim_id(&m, 2) == 2 && pe_model_anim_id(&m, 3) == 4);
+    assert(pe_model_frames_of(&m, 3) == 3);
     pe_model_free(&m);
     /* No rows at all: still a model, with the one (rest) animation. */
     w32(data, 0x100 + 0x10, 0);
@@ -243,7 +246,9 @@ int main(void) {
     w32(data,0x170,0x500 | 2u<<24); data[0x177]=0;
     memcpy(data+0x500,data+ROW,36); data[0x500+13]=7;
     assert(pe_model_decode_player(&room,&m));
-    assert(m.anim && m.anim[13]==0); pe_model_free(&m);
+    assert(m.anim && m.anim[13]==0); /* the 0x15 idle first, then the other row */
+    assert(pe_model_anim_count(&m)==2 && pe_model_anim_id(&m,0)==0x15 && pe_model_anim_id(&m,1)==2 && m.anims[1].data[13]==7);
+    pe_model_free(&m);
     assert(pe_model_decode(&room,0,&m)); /* enemy slot grouping and idle 2 remain unchanged */
     assert(m.anim && m.anim[13]==7); pe_model_free(&m);
     /* Cache keys include folder contents and retain their own folder string. */
@@ -289,12 +294,13 @@ int main(void) {
             src.folder=folders[i];
             const PeModel *skin=pe_model_load(&src); assert(skin && skin->anim && pe_model_fit(skin,&fit));
             assert(pe_model_frames(skin)>=1); /* player idle may intentionally be a single pose */
-            printf("Real skin preview decoded: %s (%d parts, %d idle frames)\n",folders[i],skin->parts,pe_model_frames(skin));
+            assert(pe_model_anim_id(skin,0)==0x15);
+            printf("Real skin preview decoded: %s (%d parts, %d idle frames, %d animations)\n",folders[i],skin->parts,pe_model_frames(skin),pe_model_anim_count(skin));
         }
         pe_model_release_all();
     }
     test_all_animations(data, sizeof data, tex, sizeof tex);
     test_held_laid_level();
-    puts("Model checks passed: decode, slot lookup, idle row, all animations, held models laid level, fit, texture, see-through texels, turning, silhouette.");
+    puts("Model checks passed: decode, slot lookup, idle row, all animations (enemies and players), held models laid level, fit, texture, see-through texels, turning, silhouette.");
     return 0;
 }

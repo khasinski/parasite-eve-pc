@@ -18,6 +18,7 @@
 /* Enemy animation rows: 0 / 1 are hit reactions, 2 the idle (little motion, loops, no travel),
  * 4 the walk, 6 and up attacks (measured over the Bestiary's rooms). */
 #define PE_IDLE_ROW   2
+#define PE_PLAYER_IDLE_ROW 0x15          /* a player bundle's idle */
 
 typedef struct { const uint8_t *p; uint32_t n; } PeBuf;
 
@@ -152,13 +153,16 @@ static uint32_t pe_row_length(PeBuf b, uint32_t off) {
     return pe_has(b, off, cur - off) ? cur - off : 0;
 }
 
-/* An enemy's animations: every row of its bank slot's group. The idle first (else the lowest id, as
- * before), then the others by row id; a row with the same bytes as one already kept is left out (some
- * creatures carry copies, e.g. a Plant's row 4 is its idle). Row ids are kept but mean different moves
- * on different creatures, so nothing here names them. The model stays usable with no rows at all. */
-static int pe_anim_order(uint32_t id) { return id == PE_IDLE_ROW ? -1 : (int)id; }
+/* A model's animations: an enemy's are every row of its bank slot's group; a player's every row of
+ * its bundle (slot -1: rows of any group, as player rows don't use enemy group ids). The idle first
+ * (else the lowest id, as before), then the others by row id; a row with the same bytes as one already
+ * kept is left out (some creatures carry copies, e.g. a Plant's row 4 is its idle). Row ids are kept
+ * but mean different moves on different creatures, so nothing here names them. A player bundle's rows
+ * need no game state; the day and room rows a skin also carries (day1-8.bin, rooms.bin) are left out.
+ * The model stays usable with no rows at all. */
+static int pe_anim_order(uint32_t id, uint32_t idle) { return id == idle ? -1 : (int)id; }
 
-static int pe_decode_anims(PeBuf data, int slot, PeModel *out) {
+static int pe_decode_anims(PeBuf data, int slot, uint32_t idle, PeModel *out) {
     uint32_t at, n, i, k;
     int count = 0, last_key = -2;                      /* -2: before the idle's -1 */
     if (!pe_records(data, PE_DIR_ROWS, &at, &n) || !n) return 1;
@@ -168,8 +172,8 @@ static int pe_decode_anims(PeBuf data, int slot, PeModel *out) {
         int best_key = 0x7FFFFFFF, dup;
         for (i = 0; i < n; ++i) {
             const uint32_t w = pe_u32(data, at + 12 * i + 4), id = w >> 24;
-            const int key = pe_anim_order(id);
-            if ((int)pe_u8(data, at + 12 * i + 11) != slot || key <= last_key || key >= best_key) continue;
+            const int key = pe_anim_order(id, idle);
+            if ((slot >= 0 && (int)pe_u8(data, at + 12 * i + 11) != slot) || key <= last_key || key >= best_key) continue;
             best = id; best_off = w & 0xFFFFFFu; best_key = key;
         }
         if (best_key == 0x7FFFFFFF) break;
@@ -194,7 +198,7 @@ static int pe_decode_anims(PeBuf data, int slot, PeModel *out) {
 
 static int pe_decode(const PeRoomBlobs *room, int slot, int player, PeModel *out) {
     const PeBuf data = {room->data, room->data_size};
-    uint32_t at, n, i, off = 0, trailing = 0, row = 0, row_id = 0xFFFFFFFFu;
+    uint32_t at, n, i, off = 0, trailing = 0;
     int found = 0;
     memset(out, 0, sizeof *out);
     if (!pe_records(data, PE_DIR_MODELS, &at, &n)) return 0;
@@ -209,18 +213,7 @@ static int pe_decode(const PeRoomBlobs *room, int slot, int player, PeModel *out
     if (!out->vram) { pe_model_free(out); return 0; }
     pe_upload_tims(out->vram, (PeBuf){room->scratch, room->scratch_size});
     pe_upload_tims(out->vram, (PeBuf){room->texture, room->texture_size});
-    if (pe_records(data, PE_DIR_ROWS, &at, &n))        /* the idle row; else this slot's lowest row */
-        for (i = 0; i < n; ++i) {
-            const uint32_t w = pe_u32(data, at + 12 * i + 4), group = pe_u8(data, at + 12 * i + 11), id = w >> 24;
-            if ((!player && (int)group != slot) || row_id == (player ? 0x15u : PE_IDLE_ROW)) continue;
-            if (id == (player ? 0x15u : PE_IDLE_ROW) || id < row_id) { row_id = id; row = w & 0xFFFFFFu; }
-        }
-    if (!player) return pe_decode_anims(data, slot, out);
-    if (row_id != 0xFFFFFFFFu) {
-        const uint32_t len = pe_row_length(data, row);
-        if (len && (out->anim = malloc(len))) { memcpy(out->anim, data.p + row, len); out->anim_size = len; }
-    }
-    return 1;
+    return player ? pe_decode_anims(data, -1, PE_PLAYER_IDLE_ROW, out) : pe_decode_anims(data, slot, PE_IDLE_ROW, out);
 }
 
 int pe_model_decode(const PeRoomBlobs *room, int slot, PeModel *out) { return pe_decode(room, slot, 0, out); }

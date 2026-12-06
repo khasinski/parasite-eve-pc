@@ -138,3 +138,55 @@ def bestiary_anims(ctx):
                f"Select on a one-form creature leaves the animation alone: {plain}")
     unhandled = [l for l in _log(s) if "(unhandled)" in l]
     ctx.expect(not unhandled, f"no unhandled buttons: {unhandled[:3]}")
+
+
+# Wardrobe costumes owned (pe_wardrobe.ini). In a fresh session no skin is built yet (pe_skins/), so
+# a costume previews as its character in their own room (PE_MODEL_ROOM): that model's animations.
+WARDROBE = b"format 1\ncostume pe1/harlequin\ncostume pe1/baker\n"
+MENU_WARDROBE = 10         # Downs to the Wardrobe row (after the Bestiary's)
+
+
+@check("wardrobe-anims", tags=("viewer", "menus"), needs=("card:C",), timeout_s=600)
+def wardrobe_anims(ctx):
+    """The Wardrobe's viewer: the outfit Aya wears has her bundle's animations (her idle, row
+    0x15, first), and two costumes not built yet (Harlequin, Chief Baker) their characters'. R2
+    steps through them all and wraps, each looks different, and the next outfit starts at its idle."""
+    card = ctx.card("C")
+    s = ctx.session(cards=[card], name="wardrobe",
+                    extra_files={"pe_collection.ini": PROFILE, "pe_wardrobe.ini": WARDROBE})
+    flows.load_save(s, flows.slot_of(card))
+    _press(s, "triangle", 30)
+    for _ in range(MENU_WARDROBE):
+        _press(s, "down")
+    _press(s, "cross", 40)
+    _press(s, "triangle", 40)
+    counts = []
+    for outfit in range(3):
+        if outfit:
+            _press(s, "down", 30)
+        _press(s, "square")                  # paused: each picture is a first frame, same angle
+        first = _switch(s, "r2")
+        ctx.require(first is not None, f"outfit {outfit}: R2 in the Wardrobe switches the animation")
+        count = first[1]
+        counts.append(count)
+        ctx.expect(first[0] == 2, f"outfit {outfit}: the first R2 goes from the idle to animation 2 ({first})")
+        seen, pictures = [first], {2: _picture(s)}
+        s.shot(f"outfit{outfit}-anim-2")
+        for _ in range(count - 1):
+            got = _switch(s, "r2")
+            seen.append(got)
+            if got:
+                pictures.setdefault(got[0], _picture(s))
+                s.shot(f"outfit{outfit}-anim-{got[0]}")
+        order = [g[0] if g else None for g in seen]
+        ctx.expect(order == list(range(2, count + 1)) + [1], f"outfit {outfit}: R2 steps 2..{count}, then 1: {order}")
+        rows = [g[2] for g in seen if g]
+        if outfit == 0:
+            ctx.expect(rows[-1] == 0x15, f"Aya's outfit: animation 1 is her idle, row 0x15 ({rows[-1]})")
+        distinct = len(set(pictures.values()))
+        ctx.expect(distinct == count, f"outfit {outfit}: each animation's first frame looks different ({distinct} of {count})")
+        ctx.fact(f"outfit {outfit}", f"{count} animations, rows {rows}, {distinct} different pictures")
+        _press(s, "square")
+    ctx.expect(all(c >= 2 for c in counts), f"every outfit has several animations: {counts}")
+    unhandled = [l for l in _log(s) if "(unhandled)" in l]
+    ctx.expect(not unhandled, f"no unhandled buttons: {unhandled[:3]}")

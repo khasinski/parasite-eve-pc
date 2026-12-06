@@ -31,9 +31,10 @@ typedef struct PeModel {
     uint16_t *vram;                      /* a private 1024 x 512 copy of the room's textures */
     uint8_t *anim;                       /* the idle animation row (a copy), or NULL */
     uint32_t anim_size;
-    /* Every animation row of the model (enemies: its bank slot's group), idle first, then by row id,
-     * rows identical to an earlier one left out. anims[0] is anim. NULL when a loader keeps only
-     * `anim` (skins, players, providers): such a model has the one animation. */
+    /* Every animation row of the model (enemies: its bank slot's group; players and skins: every row
+     * of the bundle, not the day or room rows), idle first, then by row id, rows identical to an
+     * earlier one left out. anims[0] is anim. NULL when a loader keeps only `anim` (providers): such
+     * a model has the one animation. */
     struct PeModelAnim *anims;
     int anim_count;
     /* A hand-held object (a weapon), stored as the hand holds it: when it stands upright, the viewer
@@ -60,7 +61,7 @@ void pe_model_forget(const PeModel *external);
 /* Decode a model from a room's blobs (for tests and pe_model_load). 1 on success. */
 struct PeRoomBlobs;
 int pe_model_decode(const struct PeRoomBlobs *room, int slot, PeModel *out);
-/* Player bundles have slot 0 and idle row 0x15, independent of enemy row grouping. */
+/* Player bundles have slot 0 and idle row 0x15; every bundle row is kept, whatever its group. */
 int pe_model_decode_player(const struct PeRoomBlobs *room, PeModel *out);
 /* The gun Aya holds (pe_disc_held_gun's blobs). Scene_LoadRoom sets it up with no prim block
  * init, so its faces keep their own page (x 704) and palettes (row 450). No animation. 1 on success. */

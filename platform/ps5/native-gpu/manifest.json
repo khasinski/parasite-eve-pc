@@ -4086,11 +4086,11 @@
     },
     {
       "path": "mods/host/pe_model.c",
-      "sha256": "cfe5a2052ea2f2d5c3b8474a5165c18a26234c8fc9f206ae8a43a1bb675862ed"
+      "sha256": "dd25132fbd235fdb66d325aaa18ccf24fe8868f6e2a13a43029f61824accc210"
     },
     {
       "path": "mods/host/pe_model.h",
-      "sha256": "0e69594b6f86cbd6fbac4df19cdc0259a28c6c4a1270b0e1738043897a2bf5fb"
+      "sha256": "ce73442e6b2474b91b78778e05df98bd14ba43fb2517d380fc080c930f7b069a"
     },
     {
       "path": "mods/host/pe_model_skin.c",
