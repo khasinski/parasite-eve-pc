@@ -20,7 +20,7 @@ android {
         targetSdk 35
         testInstrumentationRunner 'com.khasinski.parasiteeve.TouchControlsTest'
         versionCode peMajor * 10000 + peMinor * 100 + pePatch
-        versionName "${peMajor}.${peMinor}-android-experimental"
+        versionName "${peMajor}.${peMinor}.${pePatch}-android-experimental"
         externalNativeBuild {
             cmake {
                 targets 'parasite-eve-pc'

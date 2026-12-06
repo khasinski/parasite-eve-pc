@@ -631,6 +631,14 @@ function(pe_feature_test name)
     add_test(NAME mod-${name} COMMAND test-mod-${name})
 endfunction()
 if(BUILD_TESTING)
+    add_executable(test-skin-write ${PROJECT_SOURCE_DIR}/tests/skin_write.c)
+    if(MSVC)
+        target_compile_options(test-skin-write PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-skin-write PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME mod-skin-write COMMAND ${Python3_EXECUTABLE} -I
+        ${PROJECT_SOURCE_DIR}/tests/skin_write.py $<TARGET_FILE:test-skin-write>)
     # Importer core and the RE2 reader on made-up data; PE_TEST_RE2_DISC adds the real disc.
     pe_feature_test(import ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_test.c ${pe_import_core_sources}
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_sound.c pe_src_re2/pe_src_re2_music.c)

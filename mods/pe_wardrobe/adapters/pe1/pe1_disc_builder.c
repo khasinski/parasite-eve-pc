@@ -226,43 +226,14 @@ static int pe1_check_tick(void *ctx, void *user) {
 
 /* ---- the build ---- */
 
-static int pe1_write_file(const char *dir, const char *name, const PeImpBuf *b, char *why, size_t size) {
-    char path[PE_IMP_PATH_MAX];
-    FILE *o;
-    snprintf(path, sizeof path, "%s/%s", dir, name);
-    o = fopen(path, "wb");
-    if (!o || fwrite(b->b, 1, b->n, o) != b->n || fclose(o)) {
-        if (o) fclose(o);
-        if (why && size) snprintf(why, size, "can't write %s", path);
-        return -1;
-    }
-    return 0;
-}
+#include "../../pe_skin_write_files.h"
 
-/* Every file but model.bin, then model.bin through a temporary name: the loader sees a skin only
- * once all of it is there. */
 static int pe1_write_skin(const PeSkinOut *f, const char *dir, char *why, size_t size) {
-    static const char *days[8] = {"day1.bin", "day2.bin", "day3.bin", "day4.bin", "day5.bin", "day6.bin", "day7.bin", "day8.bin"};
-    char tmp[PE_IMP_PATH_MAX], path[PE_IMP_PATH_MAX];
     if (pe_imp_mkdirs(dir)) {
-        if (why && size) snprintf(why, size, "can't create %s", dir);
+        if (why && size) snprintf(why, size, "Could not create the costume folder.");
         return -1;
     }
-    if (pe1_write_file(dir, "texture.bin", &f->texture, why, size) || pe1_write_file(dir, "rooms.bin", &f->rooms, why, size) ||
-        pe1_write_file(dir, "meta.bin", &f->meta, why, size))
-        return -1;
-    for (int d = 0; d < 8; ++d)
-        if (pe1_write_file(dir, days[d], &f->day[d], why, size)) return -1;
-    if (pe1_write_file(dir, "model.bin.tmp", &f->model, why, size)) return -1;
-    snprintf(tmp, sizeof tmp, "%s/model.bin.tmp", dir);
-    snprintf(path, sizeof path, "%s/model.bin", dir);
-    remove(path);
-    if (rename(tmp, path)) {
-        remove(tmp);
-        if (why && size) snprintf(why, size, "can't write %s", path);
-        return -1;
-    }
-    return 0;
+    return pe_skin_write_files(f, dir, why, size);
 }
 
 static int build_pe1_skin(int i, char *why, size_t size) {

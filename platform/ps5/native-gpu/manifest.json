@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "510305a067ec8a9e379dca28ae728833c173b474fa50cd41da6e850fdd76086d"
+      "sha256": "ad632a3a076ee8915984d5358ec068bb83502eab80c301cfc66a685e1efded48"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -5074,7 +5074,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_disc_builder.c",
-      "sha256": "df615ea0f1d6412ed9b86751c6110104d74bb1540670b8b33f477eaad825fa19"
+      "sha256": "5f3ad886acf91100b1f29ac1b4bcb331a4ef2b87dbfa32c030323026d8c1d344"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_disc_builder.h",
@@ -5094,7 +5094,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
-      "sha256": "6a297007d1677ffafcb2c7d5b90f550ff47b06313c1b225bb37ae2db06fa4dd5"
+      "sha256": "051921751fc543e6acbdf26d112c3a5369327ad21b2321f0b0c2cc5429745716"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h",
@@ -5159,6 +5159,10 @@
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_aya_layout.h",
       "sha256": "ac1d95591cc7be635e632ef1ae009d9b2c54b9f9a1b46f2475f85209d986add5"
+    },
+    {
+      "path": "mods/pe_wardrobe/pe_skin_write_files.h",
+      "sha256": "ce07a75bb6e8555391f65541d470ad51cc39621449063afcf58b80c463ca508b"
     }
   ]
 }
