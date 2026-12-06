@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "ad632a3a076ee8915984d5358ec068bb83502eab80c301cfc66a685e1efded48"
+      "sha256": "15b13451ba4aebb3c90095fa82d674fbffb289fb598bcade60f0a9aa565a1a17"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -5162,7 +5162,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_write_files.h",
-      "sha256": "ce07a75bb6e8555391f65541d470ad51cc39621449063afcf58b80c463ca508b"
+      "sha256": "c14bf61fda534c4da52533685fc8b7aafa54256dc3ed0254b6ad63d0fc150373"
     }
   ]
 }

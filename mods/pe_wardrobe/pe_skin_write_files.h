@@ -6,7 +6,14 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+/* PsyQ and Win32 both define RECT; keep the platform header private, as boot/main.c does. */
+#ifdef _WIN32
+#define RECT PeSkinWinRect
+#endif
 #include "../host/pe_file_io.h"
+#ifdef _WIN32
+#undef RECT
+#endif
 
 typedef struct {
     char path[PE_IMP_PATH_MAX], staged[PE_IMP_PATH_MAX], backup[PE_IMP_PATH_MAX];
