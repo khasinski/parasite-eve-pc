@@ -4238,7 +4238,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_catalog.h",
-      "sha256": "60052653fce91018b899577557b64b190381130254db7ff5ed9f96f3f47253e3"
+      "sha256": "fa18c55caa3692269ce70b0b9860f936b4690645f463467c035521ce55cab1bb"
     },
     {
       "path": "mods/pe_catalog/pe_catalog_effect_icons.c",
@@ -4278,7 +4278,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_catalog_pages.c",
-      "sha256": "f029588be8ce7a3b5d1afea56717a5399e48813d3657083d6b2ef573f743ecff"
+      "sha256": "3df05a5d2b815a3cf2655a2902ab3c03fab0fe37168b3157114fa64ffaf5c1d4"
     },
     {
       "path": "mods/pe_catalog/pe_catalog_wallet.c",
@@ -4290,7 +4290,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_dismantle.c",
-      "sha256": "9d5cd5ef2d15baa4962ee156252701c58b7c6c69f27910a9abf8db13351e0e3a"
+      "sha256": "d64a2fb80314c77ad80c54660d9fd6d206bd240125ee48275d39a13c83ec35ed"
     },
     {
       "path": "mods/pe_cheats/pe_cheats.c",

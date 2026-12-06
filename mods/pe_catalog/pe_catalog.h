@@ -71,6 +71,7 @@ const char *pe_dismantle_list_name(unsigned i);
 int *pe_dismantle_choice(void);
 uint32_t pe_dismantle_selected_payout(int *unlocks_out);  /* 0 when nothing is selected */
 void pe_dismantle_run(void);                              /* press twice */
+int *pe_dismantle_learn_on_tool(void);                    /* toggle: unlock mod on Tool/Super Tool transfer */
 unsigned pe_rebuild_list_count(void);
 const char *pe_rebuild_list_name(unsigned i);
 int *pe_rebuild_choice(void);
