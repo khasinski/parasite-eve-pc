@@ -8,6 +8,7 @@
 #include "pe_inventory_service.h"
 #include "pe1/inventory_sort.h"
 #include "pe1/inventory_state.h"
+#include "pe1/item_ids.h"
 #include "pe1/battle_cmd.h"
 #include "pe_extension_store.h"
 /* pe_stacks keeps its counts in the host's companion store, which isn't in this fixture. */
@@ -20,13 +21,11 @@ Pe1GameState g_GameState;
 InventoryItemWorkspace g_InventoryItemWorkspace;
 s16 *g_InvItemPtr, *g_InvActiveListOverride;
 int g_InvSlotLimit, g_InvActiveListCount;
-s16 g_InvActiveListItems[10];
 u32 *g_InvSelectionBits, g_InvSelectionBitStorage[4];
 int g_InvSelectionBitWords;
 int g_InvOverrideSlotLimit, g_InvPackedListCount, g_MenuBattleEquipMode;
 u32 g_InvStorageSelectionBits[4];
-int g_MenuLayoutLocked, g_StatBaseTable[4];
-s16 *g_InvActiveItemList;
+int g_MenuLayoutLocked, g_MenuEquipMode, g_StatBaseTable[4];
 extern const PeMod pe_mod_pe_stacks;
 /* Unused equipment-transfer paths in the stock translation unit. */
 int Inv_CheckFreeSlotCapacity(int n) { (void)n;assert(0);return 0; }
@@ -35,10 +34,11 @@ BattleCmdEntry *BattleCmd_AllocSlot(void) { assert(0);return NULL; }
 void Inv_SetActiveList(int mode,void *slot) { (void)mode;(void)slot;assert(0); }
 int Inv_GetBonusSlotCount(void) { assert(0);return 0; }
 void Menu_CreateNotificationDialog(int a,int b) { (void)a;(void)b;assert(0); }
-int Inv_TransferItemAlt2(int mask) { (void)mask;assert(0);return 0; }
-s32 g_InvTransferItemCount = 10;
-int Inv_GetWayneListItemByIndex(int i) { return i >= 0 && i < g_InvTransferItemCount ? i : 0; }
-int Inv_IsSlotEquipped(int i) { (void)i;return 1; }
+void Menu_DrawSlotRow(ItemDataRecord *r,u8 *t) { (void)r;(void)t;assert(0); }
+int Inv_IsSlotSelectable(int i) { (void)i;return 1; }
+int Inv_WriteSlotById(ItemDataRecord *item) { (void)item; return 0; }
+void Draw_SetTextDimmed(int d) { (void)d; }
+int Inv_GetActiveListItemType(int i) { (void)i;return 0; }
 static int reserved_slot;
 int Inv_IsAyaInventorySlotReserved(int i) { return i == reserved_slot; }
 void Menu_SetSwapReturnFlag(void) {}
@@ -135,6 +135,8 @@ static void reset(void) {
     g_AyaSaveState.equipped_weapon_slot=0;g_AyaSaveState.equipped_armor_slot=-1;
     g_GameStateFlags=0;g_GameStateFlagsWord=0;loaded=1;*pocket_enabled=1;
     g_InvItemPtr=g_AyaInventoryItems;g_InvSlotLimit=10;g_InvActiveListOverride=NULL;
+    g_InvTransferItemCount=10;for(int i=0;i<10;++i)g_InvTransferItemList[i]=(u8)i;
+    g_InventoryRuntime.tracked[0]=-1;g_InventoryRuntime.tracked[2]=-1;
     g_InvSortRankTable=g_InvSortRankTableA;g_InvSortTypeRankTable=g_InvTypeRankTableA;
     g_InvWeaponSortStatIndex=g_InvAmmoSortStatIndex=0;
 }
@@ -163,7 +165,7 @@ int main(void) {
     pe_save_install();pe_key_items_register("pe_qol");pe_bag_sort_register("pe_qol");pe_mod_pe_stacks.init();reset();
     assert(!get_sort());
     for(int i=1;i<256;++i){s_base[i].itemId=i;s_base[i].kind=10;}
-    s_base[0x0B].kind=12;s_base[0x0C].kind=13;
+    s_base[ITEM_TOOL].kind=12;s_base[ITEM_SUPER_TOOL].kind=13;
     g_AyaInventoryItems[1]=0xC8;g_AyaInventoryItems[2]=0x38;g_AyaInventoryItems[3]=0xDD;
     ticks[0]();assert(!g_AyaInventoryItems[1]&&!g_AyaInventoryItems[2]&&g_AyaInventoryItems[3]==0xDD);
     for(int i=0;i<10;++i)g_AyaInventoryItems[i]=6;
@@ -245,22 +247,35 @@ int main(void) {
     assert(pe_save_owner_available("pe_qol")&&!get_sort());
     g_GameStateFlags=0;assert(set_sort(1));assert(get_sort()); /* Auto later still picks the game's tables */
     reset();key=0xD1;assert(!pe_hook_dispatch(PE_HOOK_ITEM_COUNT,args));
-    /* Issue #49: Tool & Super Tool transfers consume 1 copy off a stack instead of wiping the stack. */
+    /* Issue #49 & #366: Tool (0x16) & Super Tool (0x17) transfers consume 1 copy off a stack
+     * and keep Tune-Up counters synced without dropping to 0 or leaking Wayne storage counts. */
     reset();
     *stacks_enabled=1;
     g_InventoryRuntime.tracked[0]=1;g_InventoryRuntime.tracked[2]=-1;
-    for(int i=2;i<9;++i) g_AyaInventoryItems[i]=0x0B; /* 7 Tools in bag */
-    for(int i=0;i<4;++i) g_WayneStorageItems[i]=0x0C; /* 4 Super Tools in storage */
+    for(int i=2;i<9;++i) g_AyaInventoryItems[i]=ITEM_TOOL; /* 7 Tools in bag */
+    for(int i=0;i<4;++i) g_WayneStorageItems[i]=ITEM_SUPER_TOOL; /* 4 Super Tools in storage */
     g_MenuLayoutLocked=1;
-    g_StatBaseTable[0]=1;g_StatBaseTable[1]=0;g_StatBaseTable[2]=0;g_StatBaseTable[3]=1;
+    /* Outside Wayne's counter (g_MenuEquipMode == 0), Wayne storage counts stay 0. */
+    g_MenuEquipMode=0;
+    g_StatBaseTable[0]=1;g_StatBaseTable[1]=0;g_StatBaseTable[2]=0;g_StatBaseTable[3]=0;
     Inv_RebuildSelectableMask();
-    assert(g_AyaInventoryItems[2]==0x0B && !g_AyaInventoryItems[3]);
-    assert(stacks->count(0,2)==7 && stacks->total(0,0x0B)==7 && g_StatBaseTable[0]==7);
+    assert(g_AyaInventoryItems[2]==ITEM_TOOL && !g_AyaInventoryItems[3]);
+    assert(stacks->count(0,2)==7 && stacks->total(0,ITEM_TOOL)==7 && g_StatBaseTable[0]==7);
+    assert(g_StatBaseTable[1]==0 && g_StatBaseTable[2]==0 && g_StatBaseTable[3]==0);
+    /* Tool Kit sentinel (999) must be preserved. */
+    g_StatBaseTable[0]=999;
+    Inv_RebuildSelectableMask();
+    assert(g_StatBaseTable[0]==999);
+    /* At Wayne's counter (g_MenuEquipMode == 1), storage Super Tools sync even if table started at 0. */
+    g_MenuEquipMode=1;
+    g_StatBaseTable[0]=0;g_StatBaseTable[1]=0;g_StatBaseTable[2]=0;g_StatBaseTable[3]=0;
+    Inv_RebuildSelectableMask();
+    assert(g_StatBaseTable[0]==7 && g_StatBaseTable[3]==4);
     PeHookSlotDrawn bag_row={g_AyaInventoryItems,2};
     pe_hook_dispatch(PE_HOOK_SLOT_DRAWN,&bag_row);
     assert(number_x==104 && number_y==5 && drawn_count==7);
-    assert(g_WayneStorageItems[0]==0x0C && !g_WayneStorageItems[1]);
-    assert(stacks->count(1,0)==4 && stacks->total(1,0x0C)==4 && g_StatBaseTable[3]==4);
+    assert(g_WayneStorageItems[0]==ITEM_SUPER_TOOL && !g_WayneStorageItems[1]);
+    assert(stacks->count(1,0)==4 && stacks->total(1,ITEM_SUPER_TOOL)==4 && g_StatBaseTable[3]==4);
     assert(g_StatBaseTable[1]==0 && g_StatBaseTable[2]==0);
     for(int left=6;left>=0;--left) {
         g_InventoryRuntime.equipment[0]=(ItemDataRecord){.iconId=1,.itemId=0x44,.kind=1,.bonusStats={5,0,0}};
@@ -269,11 +284,15 @@ int main(void) {
         g_InvItemPtr=g_AyaInventoryItems;
         Inv_RememberSelection(0,0);Inv_RememberSelection(1,1);
         Inv_TransferItemBetweenLists(0,-1,0,g_StatBaseTable[0]);
+        /* Simulate item_actions.c decrementing g_StatBaseTable[0] (even to 0) before rebuild. */
+        if(left==6) g_StatBaseTable[0]=0;
+        else if(g_StatBaseTable[0]>0 && g_StatBaseTable[0]<999) g_StatBaseTable[0]--;
         Inv_RebuildSelectableMask();
         assert(g_InventoryRuntime.equipment[1].bonusStats[0]==5);
-        assert(stacks->total(0,0x0B)==left);
+        assert(stacks->total(0,ITEM_TOOL)==left);
+        assert(g_StatBaseTable[0]==left);
         if(left>0) {
-            assert(g_AyaInventoryItems[2]==0x0B && stacks->count(0,2)==left && g_StatBaseTable[0]==left);
+            assert(g_AyaInventoryItems[2]==ITEM_TOOL && stacks->count(0,2)==left);
         } else {
             assert(g_AyaInventoryItems[2]==0);
         }
@@ -285,12 +304,14 @@ int main(void) {
     g_InvItemPtr=g_AyaInventoryItems;
     Inv_RememberSelection(0,0);Inv_RememberSelection(1,1);
     Inv_TransferItemBetweenLists(0,-1,3,g_StatBaseTable[3]);
+    g_StatBaseTable[3]--;
     Inv_RebuildSelectableMask();
     assert(g_InventoryRuntime.equipment[1].bonusStats[1]==7 && g_AyaInventoryItems[0]==0x100);
-    assert(g_WayneStorageItems[0]==0x0C && stacks->count(1,0)==3 && g_StatBaseTable[3]==3);
+    assert(g_WayneStorageItems[0]==ITEM_SUPER_TOOL && stacks->count(1,0)==3 && g_StatBaseTable[3]==3);
     g_MenuLayoutLocked=0;
-    g_AyaInventoryItems[2]=g_AyaInventoryItems[3]=0x0B;
-    g_InvItemArray[0]=g_InvItemArray[1]=0x0B;
+    g_MenuEquipMode=0;
+    g_AyaInventoryItems[2]=g_AyaInventoryItems[3]=ITEM_TOOL;
+    g_InvItemArray[0]=g_InvItemArray[1]=ITEM_TOOL;
     Inv_RebuildSelectableMask();
     assert(stacks->count(0,2)==2 && stacks->count(2,0)==2);
     PeHookNewGame ex={PE_NEW_GAME_EX};
@@ -332,6 +353,46 @@ int main(void) {
     assert(pe_hook_dispatch(PE_HOOK_QUICK_SEND_STACK, &send) && send.moved);
     assert(stacks->total(0, 0x15) == 6 && stacks->total(1, 0x15) == 0);
 
-    puts("Passed native inventory tests: pocket/full-bag story counts and consumption, disabled-pocket draining, pickup/reward handling, recomp-compatible saves, checksum/ID validation, real native auto-sort, equipped items, manual override, battle/script guards, and stacked Tool/Super Tool consumption.");
+    /* Issue #366: Battle Rewards "All" (Inv_TransferItemAlt) stacks onto existing stacks with 0
+     * free slots and folds duplicate drops onto a newly claimed slot in one press. */
+    {
+        extern void Inv_TransferItemAlt(void);
+        reset();
+        *stacks_enabled = 1;
+        /* Full bag (0 free slots) holding Medicine 1 (0x06) and Medicine 2 (0x07). */
+        for (int i = 0; i < 10; ++i) g_AyaInventoryItems[i] = (s16)(i < 5 ? 0x06 : 0x07);
+        Inv_RebuildSelectableMask(); /* folds into slot 0 (0x06) and slot 5 (0x07) */
+        for (int i = 0; i < 10; ++i) if (!g_AyaInventoryItems[i]) g_AyaInventoryItems[i] = (s16)(0x100 + i);
+        assert(stacks->total(0, 0x06) == 5 && stacks->total(0, 0x07) == 5);
+        g_InvActiveListCount = 3;
+        g_InvActiveListItems[0] = 0x06;
+        g_InvActiveListItems[1] = 0x07;
+        g_InvActiveListItems[2] = 0x08; /* no existing stack, 0 free slots -> remains */
+        Inv_TransferItemAlt();
+        assert(g_InvActiveListItems[0] == 0 && g_InvActiveListItems[1] == 0 && g_InvActiveListItems[2] == 0x08);
+        assert(stacks->total(0, 0x06) == 6 && stacks->total(0, 0x07) == 6 && stacks->total(0, 0x08) == 0);
+
+        /* 1 free slot + 3 duplicate 0x08 drops + 1 0x09 drop: all three 0x08 stack into the 1 slot. */
+        g_AyaInventoryItems[9] = 0;
+        g_InvActiveListCount = 4;
+        g_InvActiveListItems[0] = 0x08;
+        g_InvActiveListItems[1] = 0x08;
+        g_InvActiveListItems[2] = 0x08;
+        g_InvActiveListItems[3] = 0x09;
+        Inv_TransferItemAlt();
+        assert(g_AyaInventoryItems[9] == 0x08 && stacks->total(0, 0x08) == 3);
+        assert(g_InvActiveListItems[0] == 0 && g_InvActiveListItems[1] == 0 && g_InvActiveListItems[2] == 0);
+        assert(g_InvActiveListItems[3] == 0x09);
+
+        /* With pe_stacks disabled, full bag leaves all pending items untouched (vanilla behavior). */
+        *stacks_enabled = 0;
+        g_InvActiveListCount = 2;
+        g_InvActiveListItems[0] = 0x06;
+        g_InvActiveListItems[1] = 0x09;
+        Inv_TransferItemAlt();
+        assert(g_InvActiveListItems[0] == 0x06 && g_InvActiveListItems[1] == 0x09);
+    }
+
+    puts("Passed native inventory tests: pocket/full-bag story counts and consumption, disabled-pocket draining, pickup/reward handling, recomp-compatible saves, checksum/ID validation, real native auto-sort, equipped items, manual override, battle/script guards, stacked Tool/Super Tool consumption, and Battle Rewards All stacking.");
     return 0;
 }
