@@ -39,6 +39,8 @@ int pe_extension_owner_available(const char *);
 int pe_extension_register(const PeExtensionSection *section);
 PeRegResult pe_extension_enable(const PeExtensionSection *section);
 int pe_extension_available(const PeExtensionSection *section);
+/* A validated section in the prepared load, before any live state is replaced. */
+int pe_extension_load_has(const PeExtensionSection *section);
 /* Snapshot into caller memory only; patch replaces an existing v1 section in the copy.
  * Neutral filename/generation are rebound by Restore. No callbacks, allocation, I/O or live changes. */
 int pe_extension_snapshot(unsigned char *out,unsigned capacity,unsigned *size,unsigned char link[20],

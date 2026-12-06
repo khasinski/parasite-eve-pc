@@ -159,16 +159,16 @@ jobs:
           PYLICENSE
           ldd build/parasite-eve-pc > "$stage/runtime-dependencies.txt"
           git rev-parse HEAD > "$stage/source-commit.txt"
-          tar -czf Parasite-Eve-0.16-linux-${{ matrix.arch }}.tar.gz -C package Parasite-Eve-linux-${{ matrix.arch }}
-          sha256sum Parasite-Eve-0.16-linux-${{ matrix.arch }}.tar.gz > linux-${{ matrix.arch }}-sha256.txt
-          editor=package/Parasite-Eve-Save-Editor-0.16-linux-${{ matrix.arch }}
+          tar -czf Parasite-Eve-0.17-linux-${{ matrix.arch }}.tar.gz -C package Parasite-Eve-linux-${{ matrix.arch }}
+          sha256sum Parasite-Eve-0.17-linux-${{ matrix.arch }}.tar.gz > linux-${{ matrix.arch }}-sha256.txt
+          editor=package/Parasite-Eve-Save-Editor-0.17-linux-${{ matrix.arch }}
           mkdir -p "$editor/licenses"
           cp save-editor/target/release/pe-save-editor LICENSE.md "$editor/"
           python3 - <<'PYEDITORLICENSE'
           from pathlib import Path
           import os, shutil
           registry = Path(os.environ.get('CARGO_HOME', str(Path.home() / '.cargo'))) / 'registry/src'
-          dest = Path('package/Parasite-Eve-Save-Editor-0.16-linux-${{ matrix.arch }}/licenses')
+          dest = Path('package/Parasite-Eve-Save-Editor-0.17-linux-${{ matrix.arch }}/licenses')
           for index in registry.iterdir():
               for crate in index.iterdir():
                   for path in crate.rglob('*'):
@@ -177,13 +177,13 @@ jobs:
                           target.parent.mkdir(parents=True, exist_ok=True)
                           shutil.copy2(path, target)
           PYEDITORLICENSE
-          tar -czf Parasite-Eve-Save-Editor-0.16-linux-${{ matrix.arch }}.tar.gz -C package Parasite-Eve-Save-Editor-0.16-linux-${{ matrix.arch }}
+          tar -czf Parasite-Eve-Save-Editor-0.17-linux-${{ matrix.arch }}.tar.gz -C package Parasite-Eve-Save-Editor-0.17-linux-${{ matrix.arch }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-${{ matrix.arch }}-package
           path: |
-            Parasite-Eve-0.16-linux-${{ matrix.arch }}.tar.gz
-            Parasite-Eve-Save-Editor-0.16-linux-${{ matrix.arch }}.tar.gz
+            Parasite-Eve-0.17-linux-${{ matrix.arch }}.tar.gz
+            Parasite-Eve-Save-Editor-0.17-linux-${{ matrix.arch }}.tar.gz
             linux-${{ matrix.arch }}-sha256.txt
             build/linux-source-only.xml
 
@@ -193,7 +193,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      APK: Parasite-Eve-0.16-android-arm64-experimental.apk
+      APK: Parasite-Eve-0.17-android-arm64-experimental.apk
       # SHA-256 of the release signing certificate. Every published APK must carry it,
       # or players cannot install it over the previous version.
       RELEASE_CERT_SHA256: 9527f56b75090b8588a94d81a1d02e157450bccf15091f22d25cda03f4fd305a
@@ -300,12 +300,12 @@ jobs:
           ctest --test-dir build --output-on-failure --no-tests=error --output-junit mod-features.xml -R "^mod-(loot|debug-control|wayne-handin|junk-counter|armor-effect-display|catalog-rules|catalog-menu|requisition|smoke|fonts|skin-bounds|collection|model|present|stage|lang-pack|lang-bundle|lang-names|lang-font|lang-selection)$"
       - name: Run save, phone, adapter and Android host regressions on Windows
         run: |
-          ctest --test-dir build --output-on-failure --no-tests=error --output-junit pr-integration-regressions.xml -R '^((host-card-(store-sweep|import|journal))|(mod-(charms|carryover|ex-reward-scope|pe1-skins|preview-graphics|phone|phone-cancel|phone-rewards|wardrobe-port|lang-port))|(host-(android_controller_defaults_host|controller_settings_chord_host|android_launcher_action_host|android_save_export_snapshot_host)))$'
+          ctest --test-dir build --output-on-failure --no-tests=error --output-junit pr-integration-regressions.xml -R '^((host-card-(store-sweep|import|journal))|(mod-(charms|carryover|ex-reward-scope|pe1-skins|preview-graphics|chrysler-save|phone|phone-cancel|phone-rewards|wardrobe-port|lang-port))|(host-(android_controller_defaults_host|controller_settings_chord_host|android_launcher_action_host|android_save_export_snapshot_host)))$'
       - name: Require all integration regressions to execute
         shell: pwsh
         run: |
           [xml]$report = Get-Content build/pr-integration-regressions.xml
-          if ($report.SelectNodes('//testcase').Count -ne 19 -or $report.SelectNodes('//testcase/skipped | //testcase/failure | //testcase/error').Count -ne 0) { throw 'Expected 17 integration regressions and both fixture setup cases without failures or skips' }
+          if ($report.SelectNodes('//testcase').Count -ne 20 -or $report.SelectNodes('//testcase/skipped | //testcase/failure | //testcase/error').Count -ne 0) { throw 'Expected 18 integration regressions and both fixture setup cases without failures or skips' }
       - name: Stress D3D12 descriptor batches without a visible window
         env:
           SDL_GPU_DRIVER: direct3d12
@@ -336,8 +336,8 @@ jobs:
       - name: Package Windows game and save editor
         shell: pwsh
         run: |
-          $game = 'package/Parasite-Eve-0.16-windows-x86_64'
-          $editor = 'package/Parasite-Eve-Save-Editor-0.16-windows-x86_64'
+          $game = 'package/Parasite-Eve-0.17-windows-x86_64'
+          $editor = 'package/Parasite-Eve-Save-Editor-0.17-windows-x86_64'
           New-Item -ItemType Directory -Force "$game/docs/images", "$game/mods", "$game/licenses", $editor | Out-Null
           Copy-Item build/parasite-eve-pc.exe, README.md, CHANGELOG.md, LICENSE.md, THIRD_PARTY_NOTICES.md, recomplauncher.json $game
           New-Item -ItemType Directory -Force "$game/lang" | Out-Null
@@ -362,14 +362,14 @@ jobs:
             Copy-Item $_.FullName $target
           }
           'Open pe-save-editor.exe to edit a backup of your save. Optional: select your North American disc image for item data. The game must be closed while replacing saves.' | Set-Content "$editor/Read me.txt"
-          Compress-Archive -Path $game -DestinationPath Parasite-Eve-0.16-windows-x86_64-experimental.zip
-          Compress-Archive -Path $editor -DestinationPath Parasite-Eve-Save-Editor-0.16-windows-x86_64.zip
+          Compress-Archive -Path $game -DestinationPath Parasite-Eve-0.17-windows-x86_64-experimental.zip
+          Compress-Archive -Path $editor -DestinationPath Parasite-Eve-Save-Editor-0.17-windows-x86_64.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-release-packages
           path: |
-            Parasite-Eve-0.16-windows-x86_64-experimental.zip
-            Parasite-Eve-Save-Editor-0.16-windows-x86_64.zip
+            Parasite-Eve-0.17-windows-x86_64-experimental.zip
+            Parasite-Eve-Save-Editor-0.17-windows-x86_64.zip
       - name: Diagnose native Windows crash handler failures
         if: failure()
         run: |

@@ -59,7 +59,7 @@ int pe_checkpoint_prepare_portable(const unsigned char *in,unsigned bytes) {
     if(pe_checkpoint_unpack(in,bytes,PE_CHECKPOINT_BINDING,candidate))return -1;
     memcpy(g_MemCardFileBuffer,candidate,8192);return 0;
 }
-int pe_checkpoint_commit_portable(void) {
+static int pe_checkpoint_commit(int transfer) {
     int token,*args[1]={&token};
     /* Save_LoadCardFileIntoRuntime's commit, without the card menu's dialogs. */
     g_SaveIoCursor = g_MemCardFileBuffer + 0x100 + 0x12E4;
@@ -68,6 +68,7 @@ int pe_checkpoint_commit_portable(void) {
     g_SaveIoCursor += 4;
     Save_RestoreHeader();
     PE_HOOK(PE_HOOK_SAVE_READ, g_MemCardFileBuffer);
+    if (!transfer) return 0;
     /* Into the saved room, the way a field script changes rooms. The frame loop only ends for a
      * new token, so a save of the room Aya is in also asks for the game's same-room reload (the
      * Wardrobe's, script command 2101). */
@@ -76,3 +77,5 @@ int pe_checkpoint_commit_portable(void) {
     if (token == g_SceneDispatchCur) g_GameState.flags |= PE_RELOAD_SAME;
     return 0;
 }
+int pe_checkpoint_commit_portable(void) { return pe_checkpoint_commit(1); }
+int pe_checkpoint_commit_from_title(void) { return pe_checkpoint_commit(0); }

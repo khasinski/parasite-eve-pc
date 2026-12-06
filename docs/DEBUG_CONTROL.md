@@ -277,3 +277,5 @@ advance until its answer appears.
 
 `mod-debug-control` (`tests/pe_mod_debug_control_test.c`) runs every command against a stand-in
 game, through the real `cmd` / `out` files.
+
+The opt-in channel also polls at the title, before title actions run. This allows `mod-action Quick save/Load` to test a cold quick load. Commands requiring a loaded field still refuse there; title polling does not emit field-frame observations.
