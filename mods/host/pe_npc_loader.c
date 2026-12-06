@@ -67,18 +67,25 @@ static int read_disc_run(int disc, uint64_t start, uint64_t sectors,
 }
 
 static void upload_npc_tim_rect(const uint8_t *b, uint32_t size,
-                                uint32_t off, uint32_t rect_word, uint32_t src_word) {
+                                uint32_t off, uint32_t rect_word, uint32_t src_word,
+                                unsigned want_tex_x, unsigned want_tex_y, unsigned want_clut_y) {
     unsigned x = (rect_word >> 10) & 0x7FFu;
     unsigned y = rect_word >> 21;
     unsigned w = rect_word & 0x3FFu;
     unsigned h = src_word >> 24;
+    int is_npc_tex, is_npc_clut;
     RECT rc;
     if (h == 0) h = 256u;
     if (!w || off >= size || (uint64_t)w * h * 2u > size - off) return;
-    /* Only upload safe NPC pages (512 <= x < 960) and NPC CLUTs (y >= 448, x < 960).
-     * Never overwrite room backgrounds (x < 512, y < 448) or Aya's player slot (x >= 960). */
-    if (x >= 960u) return;
-    if (x < 512u && y < 448u) return;
+    /* Only upload the exact texture page and CLUT rows belonging to this donor NPC.
+     * Never touch room background tiles (y >= 256 or x < 512), room background CLUTs
+     * (y >= 480), or Aya's player texture/CLUT (x >= 960, y = 448..449). */
+    is_npc_tex = (x >= want_tex_x && x + w <= want_tex_x + 64u &&
+                  y >= want_tex_y && y + h <= want_tex_y + 256u &&
+                  x >= 512u && x < 960u && y < 256u);
+    is_npc_clut = (h <= 4u && y >= want_clut_y && y + h <= want_clut_y + 4u &&
+                   y >= 450u && y < 480u && x < 960u);
+    if (!is_npc_tex && !is_npc_clut) return;
     rc.x = (s16)x;
     rc.y = (s16)y;
     rc.w = (s16)w;
@@ -86,7 +93,8 @@ static void upload_npc_tim_rect(const uint8_t *b, uint32_t size,
     LoadImage(&rc, (void *)(b + off));
 }
 
-static void upload_npc_tim_blob(const uint8_t *b, uint32_t size) {
+static void upload_npc_tim_blob(const uint8_t *b, uint32_t size,
+                                unsigned want_tex_x, unsigned want_tex_y, unsigned want_clut_y) {
     uint32_t dir, desc, at, count, i;
     if (!b || size < 8) return;
     dir = rd32(b + 4);
@@ -102,9 +110,11 @@ static void upload_npc_tim_blob(const uint8_t *b, uint32_t size) {
         rect = rd32(b + r + 8u);
         sec = rd32(b + r + 12u);
         rect2 = rd32(b + r + 16u);
-        upload_npc_tim_rect(b, size, src & 0xFFFFFFu, rect, src);
+        upload_npc_tim_rect(b, size, src & 0xFFFFFFu, rect, src,
+                            want_tex_x, want_tex_y, want_clut_y);
         if (sec & 0xFFFFFFu) {
-            upload_npc_tim_rect(b, size, (src & 0xFFFFFFu) + (sec & 0xFFFFFFu), rect2, sec);
+            upload_npc_tim_rect(b, size, (src & 0xFFFFFFu) + (sec & 0xFFFFFFu), rect2, sec,
+                                want_tex_x, want_tex_y, want_clut_y);
         }
     }
 }
@@ -220,45 +230,52 @@ int pe_npc_spawn(const PeNpcSpec *spec) {
     slot->prim_buf = (u8 *)calloc(1, NPC_PRIM_BYTES);
     if (!slot->prim_buf) goto fail;
 
-    if (room_scratch) {
-        upload_npc_tim_blob(room_scratch, room_scratch_sz);
-        free(room_scratch);
-        room_scratch = NULL;
+    {
+        const unsigned want_tex_x = (npc_trailing >> 6) & 0x3C0u;
+        const unsigned want_tex_y = (npc_trailing >> 9) & 0x180u;
+        const unsigned want_clut_y = ((npc_trailing >> 18) & 0xFFu) + 0x1C0u;
+        if (room_scratch) {
+            upload_npc_tim_blob(room_scratch, room_scratch_sz, want_tex_x, want_tex_y, want_clut_y);
+            free(room_scratch);
+            room_scratch = NULL;
+        }
+        upload_npc_tim_blob(room_tex, room_tex_sz, want_tex_x, want_tex_y, want_clut_y);
+        upload_npc_tim_blob(room_data, room_data_sz, want_tex_x, want_tex_y, want_clut_y);
+        free(room_tex);
+        room_tex = NULL;
+
+        Render_SetupEntityPrims(&slot->obj,
+                                (RenderObjectHeader *)(room_data + npc_off),
+                                slot->prim_buf,
+                                (s16)want_tex_x,
+                                (s16)want_tex_y,
+                                0,
+                                (s16)want_clut_y,
+                                (s16)((npc_trailing >> 8) & 0xFu),
+                                &tex_out,
+                                1);
     }
-    upload_npc_tim_blob(room_tex, room_tex_sz);
-    upload_npc_tim_blob(room_data, room_data_sz);
-    free(room_tex);
-    room_tex = NULL;
 
-    Render_SetupEntityPrims(&slot->obj,
-                            (RenderObjectHeader *)(room_data + npc_off),
-                            slot->prim_buf,
-                            (s16)((npc_trailing >> 6) & 0x3C0u),
-                            (s16)((npc_trailing >> 9) & 0x180u),
-                            0,
-                            (s16)(((npc_trailing >> 18) & 0xFFu) + 0x1C0u),
-                            (s16)((npc_trailing >> 8) & 0xFu),
-                            &tex_out,
-                            1);
-
-    /* PE1 bankRowEntries stores flattened animation IDs: id = donor_slot * 48 + anim_index.
-     * Pick the lowest anim_index for this donor_slot (typically idle row 0). */
+    /* PE1 bankRowEntries: byte +11 is character group (donor_slot), byte +7 is anim index (0 = idle). */
     {
         uint32_t adesc = rd32(room_data + dir + 0x10u);
         uint32_t aat = adesc & 0x3FFFFFu;
         uint32_t acnt = adesc >> 22;
-        uint32_t best_sub = 48u;
+        unsigned best_anim = 256u;
         for (j = 0; j < acnt; ++j) {
             uint32_t rec = aat + 12u * j;
-            uint32_t w, id;
+            uint32_t w;
+            unsigned group, anim_idx;
             if (rec + 12u > room_data_sz) break;
+            group = room_data[rec + 11u];
+            if (group != spec->donor_slot) continue;
             w = rd32(room_data + rec + 4u);
-            id = w >> 24;
-            if ((id / 48u) == spec->donor_slot && (id % 48u) < best_sub) {
+            anim_idx = w >> 24;
+            if (anim_idx < best_anim) {
                 uint32_t aoff = w & 0xFFFFFFu;
                 if (aoff + sizeof(RenderAnimationDataHeader) <= room_data_sz) {
                     slot->anim_data = (RenderAnimationDataHeader *)(room_data + aoff);
-                    best_sub = id % 48u;
+                    best_anim = anim_idx;
                 }
             }
         }
