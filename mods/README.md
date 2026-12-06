@@ -46,10 +46,14 @@ mods/
     pe_present.*         image presenter: the only code that puts pictures into the game's frame
                          (pasted at PE_HOOK_FRAME_DRAWN; box now, strips as a test; never read back)
     pe_disc_assets.*     read-only game data from the player's disc (a room's blobs)
-    pe_model.*           decoded game models: geometry, textures (private VRAM), idle animation
+    pe_model.*           decoded game models: geometry, textures (private VRAM), every animation
+                         (enemies: their slot's rows; Aya and skins: their bundle's), idle first
     pe_model_view.*      a model posed, turned, fitted and drawn into a picture (no game state)
-    pe_model_stage.*     a model on show for a screen: turning, idle animation, pause, silhouette,
+    pe_model_stage.*     a model on show for a screen: turning, an animation, pause, silhouette,
                          its box or full screen, through the presenter (Bestiary, test pages)
+    pe_viewer.*          a screen's model viewer: the stage, the standard buttons (turn, L2 / R2
+                         animation, Square pause, Start front view, Triangle full screen), the title
+                         bar's notes and help pages, the watchdog (Bestiary, Wardrobe)
     ui/                  drawing (pe_ui_raster), the overlay quad (pe_ui_gpu), toasts
   pe_qol/              quality of life: movement, encounters, key item pocket, bag sort, Key Items menu
   pe_rebalance/        mod effects, Parasite Energy balance, half-bar turns / Quick powers, Combine
@@ -1149,11 +1153,13 @@ In pe_collection/:
   guess the last registered species. Later import/randomizer resolvers still take precedence.
 - `pe_bestiary_menu.c`: a Bestiary row in Aya's main menu (icon: the B of the BP icon) once a creature is
   met: the area's creatures (L1 / R1 change area; unmet ones "???"), the model turning with its idle
-  animation in a game panel (host pe_model_stage; Left / Right turn it, Triangle full screen, Square
-  pause, Select the next form), and what is known by tier below. The browser sits in the game's
+  animation in a game panel (host pe_viewer: held Left / Right turn it, L2 / R2 its animations in
+  full screen, Square pause, Start front view, Triangle full screen; Select the next form, at its
+  idle; in full screen L1 / R1 skip to the next area with a creature to show), and what is known by
+  tier below. The browser sits in the game's
   screen area (right of the icon rail, under the title bar), widened to the status screen's right
   edge. Details wrap to the panel width and native drawing budget;
-  L2 / R2 scroll the information independently of the creature list. Changing creatures or
+  in the box, L2 / R2 scroll the information independently of the creature list. Changing creatures or
   unlocking a tier returns to the first detail line. Unmet creatures of a reached area
   show as a silhouette; others and bosses show nothing. Cross buys the next tier after the game's
   Yes / No (host `pe_confirm`). NEW: tiers not looked at yet (profile `seen`) list in the game's
@@ -1200,15 +1206,18 @@ In pe_wardrobe/:
   the loader fix: updating the game executable does not repair existing skin assets.
 - `pe_wardrobe_menu.c`: a Wardrobe row in Aya's main menu (icon: the Equip Armor icon, twice) once a
   costume is owned. Uses the Bestiary's six-row list, right-hand model preview and three-row details
-  panel (outfit name, wear status/action, and preview control; no cast/category detail row). L1/R1 filter owned outfits by registered group; Left/Right rotate, Triangle opens/closes
-  full view, Square (default keyboard V) pauses. Previews start facing the viewer. Both Wardrobe
+  panel (outfit name, wear status/action, and preview control; no cast/category detail row). L1/R1 filter owned outfits by registered group; Select switches Outfits / Weapons, each with
+  its own group and row. The model is host pe_viewer's: held Left/Right rotate, L2 / R2 animations,
+  Triangle opens/closes full view, Square (default keyboard V) pauses, Start faces front again.
+  Previews start facing the viewer. Both Wardrobe
   and Bestiary use `pe_screen_preview_input` to pass Left/Right through the native list to rotation. Cross wears the selected outfit when the menu closes; Circle returns.
   There are no purchases, prices or unlock actions here. Missing outfits stay out of the list, and
   so do unowned ones while unlock rules apply (below).
   Names are fitted to the native font and capped to leave room for the title and side rail in the
   16 KB menu drawing buffer. Groups remember their scroll position while the screen is open.
   Preview loading is separate from equipment: `host/pe_model_skin.c` reads standalone skin blobs
-  or Aya's original disc bundles into private model/texture memory, using player idle row 0x15.
+  or Aya's original disc bundles into private model/texture memory, every row of the bundle with
+  player idle row 0x15 first (16 on the USA disc; a skin's day and room rows are left out).
   It never calls a costume's gameplay `load` callback. Callback-only costumes without standalone
   assets remain wearable with a Preview unavailable message. Presenter slot 3 is reserved for this
   screen (Bestiary uses 2). `tests/run_pe_wardrobe_menu_test.ps1` covers controls, scrolling, long

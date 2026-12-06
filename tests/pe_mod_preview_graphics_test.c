@@ -18,11 +18,15 @@ const PeModel *pe_model_load(const PeModelSource *src) {
     return src && src->kind ? &s_dummy_model : NULL;
 }
 
+const PeModel *pe_model_cached(const PeModelSource *src) { return src && src->kind ? &s_dummy_model : NULL; }
 int pe_model_fit(const PeModel *m, PeViewFit *fit) {
     (void)m;
     fit->cx = 0; fit->cz = 0; fit->radius = 10; fit->y0 = -10; fit->y1 = 10;
     return 1;
 }
+
+int pe_model_anim_count(const PeModel *m) { (void)m; return 1; }
+int pe_model_anim_id(const PeModel *m, int index) { (void)m; (void)index; return 2; }
 
 int pe_model_render(const PeModel *m, const PeViewFit *fit, const PeView *v, PeImage *out) {
     (void)m; (void)fit; (void)out;

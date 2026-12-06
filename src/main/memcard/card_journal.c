@@ -31,12 +31,13 @@ static int valid_id(const char *id) {
 }
 
 static int history_dir(const CardStore *store, char *out, size_t size) {
-    snprintf(out, size, "%shistory/", store->root);
+    snprintf(out, size, "%shistory%c", store->root, CardStore_Sep(store->root));
     return CardStore_Exists(out) || SDL_CreateDirectory(out);
 }
 
 static void op_path(const CardStore *store, const char *id, const char *file, char *out, size_t size) {
-    snprintf(out, size, "%shistory/%s/%s", store->root, id, file);
+    char sep = CardStore_Sep(store->root);
+    snprintf(out, size, "%shistory%c%s%c%s", store->root, sep, id, sep, file);
 }
 
 int CardJournal_Save(const CardStore *store, const CardOp *op) {
@@ -159,7 +160,7 @@ static int SDLCALL compare_ids(const void *a, const void *b) {
 int CardJournal_List(const CardStore *store, char (*ids)[CARD_OP_ID_SIZE], int max) {
     char history[4224];
     CardIdList list = {ids, 0, max};
-    snprintf(history, sizeof(history), "%shistory/", store->root);
+    snprintf(history, sizeof(history), "%shistory%c", store->root, CardStore_Sep(store->root));
     if (max <= 0 || !CardStore_Exists(history)) return 0;
     SDL_EnumerateDirectory(history, Card_CollectId, &list);
     SDL_qsort(ids, (size_t)list.count, CARD_OP_ID_SIZE, compare_ids);

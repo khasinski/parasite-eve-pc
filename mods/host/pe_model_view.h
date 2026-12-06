@@ -22,10 +22,12 @@ typedef struct PeViewFit {
 typedef struct PeView {
     int w, h;              /* picture size (out->rgba holds w * h * 4 bytes) */
     int yaw;               /* turn, 4096 = a full turn */
-    int frame;             /* idle animation frame (wraps) */
+    int frame;             /* animation frame (wraps) */
     int silhouette;        /* draw the shape only, in silhouette_rgb */
     uint32_t silhouette_rgb;
     int filtering;         /* 0 = nearest-neighbor / Classic, 1 = cutout-safe bilinear */
+    int anim;              /* which animation (pe_model_anim_count): 0 = the idle; out of range = the idle */
+    int in_place;          /* another animation's root stays where the idle stands (no walking off) */
 } PeView;
 
 int pe_model_fit(const PeModel *m, PeViewFit *fit);   /* from the first frame; 0 if empty */

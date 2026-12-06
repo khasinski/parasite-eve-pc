@@ -55,7 +55,8 @@ static int slot_versions(const char *dir, char (*files)[VERSION_LENGTH + 1], int
 }
 
 static void slot_dir(const char *root, const char *label, int letter, char *out, size_t size) {
-    snprintf(out, size, "%shistory/slots/%s-%c/", root, label, 'A' + letter);
+    char sep = CardStore_Sep(root);
+    snprintf(out, size, "%shistory%cslots%c%s-%c%c", root, sep, sep, label, 'A' + letter, sep);
 }
 
 int CardHistory_KeepFile(const char *path) {
@@ -234,7 +235,8 @@ CardRestoreResult CardHistory_Restore(const CardStore *store, const CardProfile 
     if (now) {
         CardHistory_KeepFile(current);
         snprintf(file, sizeof(file), "was-%s-%s", label, find.name);
-        snprintf(aside, sizeof(aside), "%shistory/%s/%s", store->root, op->id, file);
+        char sep = CardStore_Sep(store->root);
+        snprintf(aside, sizeof(aside), "%shistory%c%s%c%s", store->root, sep, op->id, sep, file);
         if (!SDL_RenamePath(current, aside)) {
             op->files[1].outcome = CARD_FILE_KEPT;
             op->files[0].outcome = CARD_FILE_GONE;
