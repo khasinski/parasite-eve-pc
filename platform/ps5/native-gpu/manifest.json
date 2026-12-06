@@ -4202,7 +4202,7 @@
     },
     {
       "path": "mods/host/pe_viewer.c",
-      "sha256": "71ce81701e44680246538be44e9b1367a93af71fc246847333daff987ab2f7ff"
+      "sha256": "414782e06a4a4fbbc89effc452d41fc2f4c9888b104d431642ec499849a6b096"
     },
     {
       "path": "mods/host/pe_viewer.h",

@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include "pe_main_menu.h"
+#include "pe_mod_host.h"
 #include "pe_translate.h"
 #include "pe1/menu_draw_list.h"
 #include "pe1/menu_sound.h"
@@ -61,9 +62,11 @@ const char *pe_viewer_note_text(const PeViewer *v) {
 static void pe_viewer_say_anim(PeViewer *v) {
     char line[48];
     int count = 1;
-    const int index = pe_stage_anim(&v->stage, &count, NULL);
+    int row = -1;
+    const int index = pe_stage_anim(&v->stage, &count, &row);
     snprintf(line, sizeof line, "%s %d / %d", pe_l10n_ui("Animation"), index + 1, count);
     pe_viewer_note(v, line);
+    pe_log("viewer", "animation %d / %d (row %d)", index + 1, count, row);   /* the harness reads this */
 }
 
 int pe_viewer_input_fullscreen(PeViewer *v, unsigned int buttons) {
