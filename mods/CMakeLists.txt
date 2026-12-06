@@ -128,6 +128,7 @@ set(pe_host_sources
     host/pe_preview_graphics.c # effective host graphics snapshot for 3D previews
     host/pe_preview_gpu.c   # optional SDL3 GPU high-res preview backend (activates with PsyZ hooks)
     host/pe_model_stage.c   # a model on show: turning, idle animation, box or full screen
+    host/pe_npc_loader.c    # shared cross-room 3D NPC loader & renderer (multi-slot, all mods)
     host/ui/pe_ui_raster.c  # drawing: boxes and text
     host/ui/pe_ui_gpu.c     # the overlay quad
     host/ui/pe_toast.c)     # one-line messages

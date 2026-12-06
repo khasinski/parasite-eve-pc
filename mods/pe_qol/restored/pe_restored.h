@@ -86,25 +86,6 @@ void pe_restored_text_close(void);
 
 void pe_restored_transfer(uint32_t token, uint32_t from_var_room, const char *tag);
 
-/* ---- Shared cross-room 3D NPC loader & renderer ---- */
-
-typedef struct PeRestoredNpcSpec {
-    const char *name;       /* display/log name, e.g. "Torres" / "Wayne" */
-    int donor_map;          /* 1-based PE1 map number containing the NPC (e.g. 52=Torres, 48=Wayne) */
-    uint8_t donor_slot;     /* model slot in donor room (e.g. 3=Torres, 2=Wayne) */
-    uint8_t disc;           /* 1 or 2 */
-    int x, y, z;            /* world position in PE1 integer units */
-    int yaw;                /* PS1 angle 0..4095 */
-    int talk_radius;        /* Cross-button talk radius */
-    const char *dialogue;   /* talk line when Aya presses Cross nearby */
-} PeRestoredNpcSpec;
-
-int pe_restored_npc_load(const PeRestoredNpcSpec *spec);
-void pe_restored_npc_unload(void);
-void pe_restored_npc_draw(void);
-int pe_restored_npc_try_talk(int aya_x, int aya_z);
-const char *pe_restored_npc_active_name(void);
-
 /* ---- Pluggable Cut-Content Module Contract ---- */
 
 typedef struct PeRestoredModule {

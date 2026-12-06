@@ -12,6 +12,7 @@
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_mod_state.h"
+#include "pe_npc_loader.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/game_state.h"
 #include "pe1/game_timers.h"
@@ -30,9 +31,16 @@ static int s_m109_patched;
 static int s_prev_room;
 static int s_place_at_hatch;
 static int s_viewing_board;
+static int s_npc_handle = -1;
 
-/* Armory desk NPCs: Torres on Days 1-2 (while alive), Wayne on Day 3+ (after Torres dies). */
-static const PeRestoredNpcSpec k_npc_torres = {
+/* Story guard: Torres dies at the start of the Day 3 NYPD attack (story progress V0x4A >= 0x178).
+ * Never spawn Torres once he is dead — Wayne takes over the Armory desk instead. */
+static int torres_is_alive(void) {
+    return g_GameState.current_story_day <= 2 && g_ScriptVariableBank[74] < 0x178u;
+}
+
+static const PeNpcSpec k_npc_torres = {
+    .owner = "precinct",
     .name = "Torres",
     .donor_map = 52,
     .donor_slot = 3,
@@ -40,10 +48,12 @@ static const PeRestoredNpcSpec k_npc_torres = {
     .x = 260, .y = 0, .z = -2660,
     .yaw = 0x0C00,
     .talk_radius = 260,
+    .view_group = 0,
     .dialogue = "Torres: Didn't expect to see you down in the Tactical Training wing, Aya. Check the ranking board if you want to see who's on top."
 };
 
-static const PeRestoredNpcSpec k_npc_wayne = {
+static const PeNpcSpec k_npc_wayne = {
+    .owner = "precinct",
     .name = "Wayne",
     .donor_map = 48,
     .donor_slot = 2,
@@ -51,6 +61,7 @@ static const PeRestoredNpcSpec k_npc_wayne = {
     .x = 260, .y = 0, .z = -2660,
     .yaw = 0x0C00,
     .talk_radius = 260,
+    .view_group = 0,
     .dialogue = "Wayne: Torres used to run the drills down here... I'm keeping the armory and ranking board up in his memory. Check the board if you're ready for a live drill in the garage."
 };
 
@@ -159,6 +170,8 @@ static int on_new_game(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     pe_precinct_ranking_init(&s_ranking);
+    pe_npc_despawn_owner("precinct");
+    s_npc_handle = -1;
     drill_cancel();
     s_last_rank = 0;
     s_last_score = 0;
@@ -169,6 +182,8 @@ static int on_save_read(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     if (s_ranking.magic != 0x54545531u) pe_precinct_ranking_init(&s_ranking);
+    pe_npc_despawn_owner("precinct");
+    s_npc_handle = -1;
     drill_cancel();
     return 0;
 }
@@ -212,22 +227,26 @@ static void set_camera_view(int view) {
 static void precinct_scene_start(int room) {
     const uint32_t from_var = g_ScriptVariableBank[SCRIPT_VAR_ROOM];
     s_viewing_board = 0;
+    pe_npc_despawn_owner("precinct");
+    s_npc_handle = -1;
+
     if (room == PE_PRECINCT_M053_ARMORY && g_GameState.loaded_scene_assets) {
         size_t bytes = (size_t)g_RoomSectorTable[PE_PRECINCT_M053_ARMORY - 1].roomSectors * 2048u;
         s_m053_patched = pe_precinct_patch_m053((uint8_t *)g_GameState.loaded_scene_assets, bytes);
         pe_mod_log("pe_qol", "restored/precinct: M053 patch %s",
                    s_m053_patched ? "applied" : "skipped");
-        if (s_desk_npc) pe_restored_npc_load(&k_npc_torres);
-        else pe_restored_npc_unload();
+        if (s_desk_npc) {
+            /* Torres only appears while alive (Days 1-2); after he dies, Wayne takes over. */
+            s_npc_handle = pe_npc_spawn(torres_is_alive() ? &k_npc_torres : &k_npc_wayne);
+        }
     } else if (room == PE_PRECINCT_M109_ARMORY && g_GameState.loaded_scene_assets) {
         size_t bytes = (size_t)g_RoomSectorTable[PE_PRECINCT_M109_ARMORY - 1].roomSectors * 2048u;
         s_m109_patched = pe_precinct_patch_m109((uint8_t *)g_GameState.loaded_scene_assets, bytes);
         pe_mod_log("pe_qol", "restored/precinct: M109 board-view patch %s",
                    s_m109_patched ? "applied" : "skipped");
-        if (s_desk_npc) pe_restored_npc_load(&k_npc_wayne);
-        else pe_restored_npc_unload();
-    } else {
-        pe_restored_npc_unload();
+        if (s_desk_npc && !torres_is_alive()) {
+            s_npc_handle = pe_npc_spawn(&k_npc_wayne);
+        }
     }
     if (s_visual_door && (room == PE_PRECINCT_M052_OFFICE || room == PE_PRECINCT_M108_OFFICE)) {
         pe_restored_door_upload(room == PE_PRECINCT_M108_OFFICE);
@@ -259,7 +278,7 @@ static void precinct_foreground(int room, void *ordering, int slot) {
                               room == PE_PRECINCT_M108_OFFICE);
     }
     if (s_desk_npc && (room == PE_PRECINCT_M053_ARMORY || room == PE_PRECINCT_M109_ARMORY)) {
-        pe_restored_npc_draw();
+        pe_npc_draw_all();
     }
 }
 
@@ -331,7 +350,10 @@ static void precinct_frame(int room, uint32_t pad_pressed, int aya_x, int aya_y,
     }
 
     if (s_desk_npc && (room == PE_PRECINCT_M053_ARMORY || room == PE_PRECINCT_M109_ARMORY)) {
-        if (pe_restored_npc_try_talk(aya_x, aya_z)) return;
+        PeNpcSpec hit;
+        if (pe_npc_find_near(aya_x, aya_z, "precinct", &hit) >= 0 && hit.dialogue) {
+            if (pe_restored_text_show(hit.dialogue)) return;
+        }
     }
 
     if (s_examine) {
@@ -352,7 +374,7 @@ static void precinct_state(PeStateWriter *w) {
     pe_state_int(w, "last_score", (long long)s_last_score);
     pe_state_text(w, "top_officer", r->rows[0].name);
     pe_state_int(w, "top_score", (long long)r->rows[0].score);
-    pe_state_text(w, "desk_npc", pe_restored_npc_active_name());
+    pe_state_text(w, "desk_npc", pe_npc_name(s_npc_handle));
 }
 
 const PeRestoredModule g_pe_restored_precinct = {

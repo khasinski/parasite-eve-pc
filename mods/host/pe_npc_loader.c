@@ -1,10 +1,5 @@
-/* Reusable cross-room 3D NPC loader & renderer for pe_qol/restored/ modules.
- *
- * Reads a donor NPC's model, idle animation, and TIM textures directly from the player's
- * mounted PE1 disc (g_CdImageVolumes[0..1], CUE/BIN or CHD), uploads only the NPC's own
- * VRAM pages (512 <= x < 960, never touching background or Aya's page 31), and renders
- * the actor in full 3D on PE_HOOK_FIELD_FOREGROUND using PE1's native Render_DrawEntity. */
-#include "pe_restored.h"
+/* Shared host 3D cross-room NPC loader & renderer (multi-slot, reusable across all mods). */
+#include "pe_npc_loader.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -26,9 +21,9 @@
 #define NPC_PRIM_BYTES  (192u * 1024u)
 #define PE1_PI          3.14159265358979323846
 
-typedef struct NpcState {
+typedef struct NpcSlot {
     int active;
-    PeRestoredNpcSpec spec;
+    PeNpcSpec spec;
     uint8_t *room_data;
     uint32_t room_data_size;
     u8 *prim_buf;
@@ -36,16 +31,17 @@ typedef struct NpcState {
     RenderAnimationDataHeader *anim_data;
     s16 anim_frame;
     unsigned anim_tick;
-} NpcState;
+} NpcSlot;
 
-static NpcState s_npc;
+static NpcSlot s_slots[PE_NPC_MAX_SLOTS];
 
 static uint32_t rd32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static int read_disc_run(int disc, uint64_t start, uint64_t sectors, uint8_t **out_buf, uint32_t *out_size) {
+static int read_disc_run(int disc, uint64_t start, uint64_t sectors,
+                         uint8_t **out_buf, uint32_t *out_size) {
     PeDisc *d = (disc >= 1 && disc <= 2) ? g_CdImageVolumes[disc - 1] : NULL;
     PeDiscFile f;
     uint64_t off, bytes;
@@ -77,7 +73,7 @@ static void upload_npc_tim_rect(const uint8_t *b, uint32_t size,
     RECT rc;
     if (h == 0) h = 256u;
     if (!w || off >= size || (uint64_t)w * h * 2u > size - off) return;
-    /* Only upload NPC texture pages (512 <= x < 960) or NPC CLUT rows (y >= 450, x < 960).
+    /* Only upload safe NPC pages (512 <= x < 960) and NPC CLUTs (y >= 450, x < 960).
      * Never overwrite room backgrounds (x < 512, y < 448) or Aya's player slot (x >= 960). */
     if (x >= 960u) return;
     if (x < 512u && y < 450u) return;
@@ -126,23 +122,44 @@ static void set_npc_transform(RenderObjectEntity *obj, int x, int y, int z, int 
     obj->model_matrix.translation[2] = z;
 }
 
-void pe_restored_npc_unload(void) {
-    free(s_npc.room_data);
-    free(s_npc.prim_buf);
-    memset(&s_npc, 0, sizeof s_npc);
+void pe_npc_despawn(int handle) {
+    if (handle < 0 || handle >= PE_NPC_MAX_SLOTS) return;
+    free(s_slots[handle].room_data);
+    free(s_slots[handle].prim_buf);
+    memset(&s_slots[handle], 0, sizeof s_slots[handle]);
 }
 
-int pe_restored_npc_load(const PeRestoredNpcSpec *spec) {
+void pe_npc_despawn_owner(const char *owner) {
+    int i;
+    if (!owner) return;
+    for (i = 0; i < PE_NPC_MAX_SLOTS; ++i) {
+        if (s_slots[i].active && s_slots[i].spec.owner &&
+            strcmp(s_slots[i].spec.owner, owner) == 0) {
+            pe_npc_despawn(i);
+        }
+    }
+}
+
+void pe_npc_despawn_all(void) {
+    int i;
+    for (i = 0; i < PE_NPC_MAX_SLOTS; ++i) pe_npc_despawn(i);
+}
+
+int pe_npc_spawn(const PeNpcSpec *spec) {
     const SceneRoomSectorRange *rr;
     uint8_t *room_tex = NULL, *room_data = NULL;
     uint32_t room_tex_sz = 0, room_data_sz = 0;
     uint32_t dir, desc, at, cnt, j;
     uint32_t npc_off = 0, npc_trailing = 0;
-    int found = 0;
+    int handle = -1, found = 0;
     s8 *tex_out = NULL;
+    NpcSlot *slot;
 
-    pe_restored_npc_unload();
-    if (!spec || spec->donor_map < 1 || spec->donor_map > SCENE_ROOM_COUNT) return 0;
+    if (!spec || spec->donor_map < 1 || spec->donor_map > SCENE_ROOM_COUNT) return -1;
+    for (j = 0; j < PE_NPC_MAX_SLOTS; ++j) {
+        if (!s_slots[j].active) { handle = (int)j; break; }
+    }
+    if (handle < 0) return -1;
 
     rr = &g_RoomSectorTable[spec->donor_map - 1];
     if (read_disc_run(spec->disc, (uint64_t)rr->start + rr->scratchSectors,
@@ -151,10 +168,9 @@ int pe_restored_npc_load(const PeRestoredNpcSpec *spec) {
                       rr->roomSectors, &room_data, &room_data_sz) < 0) {
         free(room_tex);
         free(room_data);
-        return 0;
+        return -1;
     }
 
-    /* Locate donor NPC model record in room_data (dir + 0x0C) */
     if (room_data_sz < 8) goto fail;
     dir = rd32(room_data + 4);
     if (dir > room_data_sz || room_data_sz - dir < 0x18u) goto fail;
@@ -175,20 +191,19 @@ int pe_restored_npc_load(const PeRestoredNpcSpec *spec) {
     }
     if (!found || npc_off + sizeof(RenderObjectHeader) > room_data_sz) goto fail;
 
-    s_npc.prim_buf = (u8 *)calloc(1, NPC_PRIM_BYTES);
-    if (!s_npc.prim_buf) goto fail;
+    slot = &s_slots[handle];
+    memset(slot, 0, sizeof *slot);
+    slot->prim_buf = (u8 *)calloc(1, NPC_PRIM_BYTES);
+    if (!slot->prim_buf) goto fail;
 
-    /* Upload donor NPC TIM pages + CLUTs to safe VRAM slots */
     upload_npc_tim_blob(room_tex, room_tex_sz);
     upload_npc_tim_blob(room_data, room_data_sz);
     free(room_tex);
     room_tex = NULL;
 
-    /* Initialize native PE1 RenderObjectEntity using exact engine trailing decode */
-    memset(&s_npc.obj, 0, sizeof s_npc.obj);
-    Render_SetupEntityPrims(&s_npc.obj,
+    Render_SetupEntityPrims(&slot->obj,
                             (RenderObjectHeader *)(room_data + npc_off),
-                            s_npc.prim_buf,
+                            slot->prim_buf,
                             (s16)((npc_trailing >> 6) & 0x3C0u),
                             (s16)((npc_trailing >> 9) & 0x180u),
                             0,
@@ -197,7 +212,6 @@ int pe_restored_npc_load(const PeRestoredNpcSpec *spec) {
                             &tex_out,
                             1);
 
-    /* Find first idle animation record for this NPC slot (dir + 0x10) */
     {
         uint32_t adesc = rd32(room_data + dir + 0x10u);
         uint32_t aat = adesc & 0x3FFFFFu;
@@ -210,69 +224,93 @@ int pe_restored_npc_load(const PeRestoredNpcSpec *spec) {
             if ((w >> 24) == spec->donor_slot) {
                 uint32_t aoff = w & 0xFFFFFFu;
                 if (aoff + sizeof(RenderAnimationDataHeader) <= room_data_sz) {
-                    s_npc.anim_data = (RenderAnimationDataHeader *)(room_data + aoff);
+                    slot->anim_data = (RenderAnimationDataHeader *)(room_data + aoff);
                     break;
                 }
             }
         }
     }
 
-    s_npc.obj.shade = 0x80;
-    s_npc.obj.primitive_red = 0x80;
-    s_npc.obj.primitive_green = 0x80;
-    s_npc.obj.primitive_blue = 0x80;
-    set_npc_transform(&s_npc.obj, spec->x, spec->y, spec->z, spec->yaw);
+    slot->obj.shade = 0x80;
+    slot->obj.primitive_red = 0x80;
+    slot->obj.primitive_green = 0x80;
+    slot->obj.primitive_blue = 0x80;
+    set_npc_transform(&slot->obj, spec->x, spec->y, spec->z, spec->yaw);
 
-    s_npc.room_data = room_data;
-    s_npc.room_data_size = room_data_sz;
-    s_npc.spec = *spec;
-    s_npc.active = 1;
-    pe_mod_log("pe_qol", "restored/npc: spawned %s (M%03d slot %u) at (%d, %d, %d)",
-               spec->name ? spec->name : "npc", spec->donor_map, (unsigned)spec->donor_slot,
-               spec->x, spec->y, spec->z);
-    return 1;
+    slot->room_data = room_data;
+    slot->room_data_size = room_data_sz;
+    slot->spec = *spec;
+    slot->active = 1;
+    pe_mod_log("host", "npc_loader: slot %d spawned %s (M%03d slot %u, owner=%s) at (%d, %d, %d)",
+               handle, spec->name ? spec->name : "npc", spec->donor_map, (unsigned)spec->donor_slot,
+               spec->owner ? spec->owner : "?", spec->x, spec->y, spec->z);
+    return handle;
 
 fail:
     free(room_tex);
     free(room_data);
-    pe_restored_npc_unload();
-    return 0;
+    pe_npc_despawn(handle);
+    return -1;
 }
 
-void pe_restored_npc_draw(void) {
-    if (!s_npc.active || !s_npc.obj.header) return;
-    /* Only draw on View 0 (main room camera), never on View 1 close-ups */
-    if (g_GeomScroll.state.position.groupSelect != 0) return;
+void pe_npc_set_pose(int handle, int x, int y, int z, int yaw) {
+    if (handle < 0 || handle >= PE_NPC_MAX_SLOTS || !s_slots[handle].active) return;
+    s_slots[handle].spec.x = x;
+    s_slots[handle].spec.y = y;
+    s_slots[handle].spec.z = z;
+    s_slots[handle].spec.yaw = yaw;
+}
 
-    ++s_npc.anim_tick;
-    if (s_npc.anim_data && (s_npc.anim_tick & 1u) == 0u) {
-        s16 total = (s16)s_npc.anim_data->frame_count;
-        if (total > 1) s_npc.anim_frame = (s16)((s_npc.anim_frame + 1) % total);
+void pe_npc_draw_all(void) {
+    int i;
+    const int cur_group = (int)g_GeomScroll.state.position.groupSelect;
+    for (i = 0; i < PE_NPC_MAX_SLOTS; ++i) {
+        NpcSlot *slot = &s_slots[i];
+        if (!slot->active || !slot->obj.header) continue;
+        if (slot->spec.view_group >= 0 && slot->spec.view_group != cur_group) continue;
+
+        ++slot->anim_tick;
+        if (slot->anim_data && (slot->anim_tick & 1u) == 0u) {
+            s16 total = (s16)slot->anim_data->frame_count;
+            if (total > 1) slot->anim_frame = (s16)((slot->anim_frame + 1) % total);
+        }
+
+        set_npc_transform(&slot->obj, slot->spec.x, slot->spec.y, slot->spec.z, slot->spec.yaw);
+        Render_SetGteScreenOffset();
+        Render_InitRoomPrimState(&slot->obj);
+        if (slot->anim_data) {
+            Anim_BuildRotationMatrices(&slot->obj, slot->anim_data, slot->anim_frame);
+        }
+        Render_TransformVertices(&slot->obj);
+        Render_TransformSkinnedVertices(&slot->obj, g_EntityRenderScratch);
+        Render_TransformMorphVertices(&slot->obj, g_EntityRenderScratch);
+        Render_DrawEntity(&slot->obj, g_EntityRenderScratch);
+        Render_ResetGteScreenOffset();
     }
+}
 
-    set_npc_transform(&s_npc.obj, s_npc.spec.x, s_npc.spec.y, s_npc.spec.z, s_npc.spec.yaw);
-    Render_SetGteScreenOffset();
-    Render_InitRoomPrimState(&s_npc.obj);
-    if (s_npc.anim_data) {
-        Anim_BuildRotationMatrices(&s_npc.obj, s_npc.anim_data, s_npc.anim_frame);
+int pe_npc_find_near(int x, int z, const char *owner, PeNpcSpec *out) {
+    int i, best = -1;
+    int64_t best_d2 = 0;
+    for (i = 0; i < PE_NPC_MAX_SLOTS; ++i) {
+        const NpcSlot *slot = &s_slots[i];
+        int64_t dx, dz, d2, r2;
+        if (!slot->active || slot->spec.talk_radius <= 0) continue;
+        if (owner && (!slot->spec.owner || strcmp(slot->spec.owner, owner) != 0)) continue;
+        dx = (int64_t)x - slot->spec.x;
+        dz = (int64_t)z - slot->spec.z;
+        d2 = dx * dx + dz * dz;
+        r2 = (int64_t)slot->spec.talk_radius * (int64_t)slot->spec.talk_radius;
+        if (d2 <= r2 && (best < 0 || d2 < best_d2)) {
+            best = i;
+            best_d2 = d2;
+        }
     }
-    Render_TransformVertices(&s_npc.obj);
-    Render_TransformSkinnedVertices(&s_npc.obj, g_EntityRenderScratch);
-    Render_TransformMorphVertices(&s_npc.obj, g_EntityRenderScratch);
-    Render_DrawEntity(&s_npc.obj, g_EntityRenderScratch);
-    Render_ResetGteScreenOffset();
+    if (best >= 0 && out) *out = s_slots[best].spec;
+    return best;
 }
 
-int pe_restored_npc_try_talk(int aya_x, int aya_z) {
-    int64_t dx, dz, r2;
-    if (!s_npc.active || !s_npc.spec.dialogue || !*s_npc.spec.dialogue) return 0;
-    dx = (int64_t)aya_x - s_npc.spec.x;
-    dz = (int64_t)aya_z - s_npc.spec.z;
-    r2 = (int64_t)s_npc.spec.talk_radius * (int64_t)s_npc.spec.talk_radius;
-    if (dx * dx + dz * dz > r2) return 0;
-    return pe_restored_text_show(s_npc.spec.dialogue);
-}
-
-const char *pe_restored_npc_active_name(void) {
-    return (s_npc.active && s_npc.spec.name) ? s_npc.spec.name : "";
+const char *pe_npc_name(int handle) {
+    if (handle < 0 || handle >= PE_NPC_MAX_SLOTS || !s_slots[handle].active) return "";
+    return s_slots[handle].spec.name ? s_slots[handle].spec.name : "";
 }
