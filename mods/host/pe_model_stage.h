@@ -20,6 +20,8 @@ typedef struct PeModelStage {
     int x, y, w, h;               /* its box on the game screen */
     int fullscreen, paused, manual, silhouette;
     int yaw, ticks;
+    int anim;                     /* which of the model's animations plays (0 = the idle) */
+    int fullscreen_top;           /* full screen starts this many lines down (0: the whole screen) */
     int has_source, shown;
     PeModelSource source;
     const PeModel *model;
@@ -29,7 +31,7 @@ typedef struct PeModelStage {
     int gpu_shown;                /* nonzero while the optional GPU preview backend owns this slot */
     int cache_valid;              /* last rendered frame matches current inputs */
     int cache_x, cache_y, cache_w, cache_h;
-    int cache_yaw, cache_frame, cache_silhouette, cache_fullscreen, cache_has_model;
+    int cache_yaw, cache_frame, cache_silhouette, cache_fullscreen, cache_has_model, cache_anim;
     uint32_t cache_gfx_rev;       /* PePreviewGraphicsState.revision when last drawn */
     uint32_t renders, cache_hits; /* lightweight diagnostics */
 } PeModelStage;
@@ -44,6 +46,13 @@ void pe_stage_fullscreen(PeModelStage *s, int on);
 void pe_stage_turn(PeModelStage *s, int delta);                         /* by hand: 4096 a turn */
 void pe_stage_reset_yaw(PeModelStage *s);                               /* back to front & auto-turn */
 void pe_stage_pause(PeModelStage *s, int paused);
+/* The animation to play: an index into the model's animations (pe_model_anim_count), wrapping at
+ * both ends; it starts again from its first frame. A new model starts on 0, the idle. Returns the
+ * index now playing. pe_stage_anim says which it is, of how many, and its game row id (-1: none). */
+int pe_stage_set_anim(PeModelStage *s, int index);
+int pe_stage_anim(const PeModelStage *s, int *count, int *row_id);
+/* Full screen below the top `lines` of the game screen (a title bar stays visible); 0 = all of it. */
+void pe_stage_fullscreen_top(PeModelStage *s, int lines);
 void pe_stage_draw(PeModelStage *s);                                    /* once a frame */
 void pe_stage_hide(PeModelStage *s);                                    /* and forget the model */
 void pe_stage_free(PeModelStage *s);

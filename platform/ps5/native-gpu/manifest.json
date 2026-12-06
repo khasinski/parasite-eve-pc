@@ -4098,19 +4098,19 @@
     },
     {
       "path": "mods/host/pe_model_stage.c",
-      "sha256": "08e87109dd58b20eb9e65ef0b792b50c0e3e0dda5f5946390d4c758d0e4df7ac"
+      "sha256": "34a626bc71fe24b097970b104a01cb75af360dc1b8610245a1811600b6f0bfe6"
     },
     {
       "path": "mods/host/pe_model_stage.h",
-      "sha256": "ec695ddf72b3fe65dc7ecedd8691f8f0c6b70d9b77bc6f6eedcb53db26e12686"
+      "sha256": "74920d944b35c65aa2ca5a7aae7e92e04e0f6067ad978483ece7b4620b2d85f2"
     },
     {
       "path": "mods/host/pe_model_view.c",
-      "sha256": "bb8b8d85d47a23f60afa5f0ea275e8c347cf720376766abf3f57f3a4e3b20744"
+      "sha256": "1e14b9cc504931baf5427acb1faf21f9a7925c19b9bcc80ab09f2adab0046a5d"
     },
     {
       "path": "mods/host/pe_model_view.h",
-      "sha256": "60b6ce5d8c07aca60b577b1e965ce82b269002b4cf2e9d0f3f2156950803fb5d"
+      "sha256": "c795e0f310f38a001b2b9dc25832159ef4275700d8eabafaa9e7dc3dea0ab276"
     },
     {
       "path": "mods/host/pe_pages.c",

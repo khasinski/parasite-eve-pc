@@ -104,6 +104,26 @@ static void test_all_animations(uint8_t *data, unsigned size, uint8_t *tex, unsi
     pe_model_frame_of(&m, 2, 2, tr, ang); assert(ang[0][0] == 9 * 16);
     pe_model_frame_of(&m, 9, 0, tr, ang); assert(ang[0][0] == 0);    /* out of range: the idle */
     pe_model_free(&m);
+    {   /* Drawing another animation: row id 0 (index 1) unturned but stepped 6 along x and z. Index 0
+         * draws as before; index 1 moves the quad; in place, it stands where the idle does. */
+        static uint8_t idle[32 * 32 * 4], other[32 * 32 * 4], placed[32 * 32 * 4];
+        PeViewFit fit;
+        PeImage a = {32, 32, idle}, b = {32, 32, other}, c = {32, 32, placed};
+        PeView v = {0};
+        data[0x480 + 25] = 0;
+        w16(data, 0x480 + 14, 6); w16(data, 0x480 + 22, 6);
+        w32(data, 0x140 + 4, MODEL | (unsigned)SLOT << 24);
+        assert(pe_model_decode(&room, SLOT, &m) && pe_model_fit(&m, &fit));
+        v.w = v.h = 32;
+        assert(pe_model_render(&m, &fit, &v, &a));
+        v.anim = 1; assert(pe_model_render(&m, &fit, &v, &b));
+        v.in_place = 1; assert(pe_model_render(&m, &fit, &v, &c));
+        assert(memcmp(idle, other, sizeof idle) != 0);
+        assert(memcmp(idle, placed, sizeof idle) == 0);
+        v.anim = 9; v.in_place = 0; assert(pe_model_render(&m, &fit, &v, &b));   /* out of range: the idle */
+        assert(memcmp(idle, other, sizeof idle) == 0);
+        pe_model_free(&m);
+    }
     assert(!m.anims && !m.anim);
     /* The other slot's only row is its idle-less lowest. */
     w32(data, 0x140 + 4, MODEL | (unsigned)(SLOT + 1) << 24);

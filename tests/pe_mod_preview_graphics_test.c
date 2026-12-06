@@ -24,6 +24,9 @@ int pe_model_fit(const PeModel *m, PeViewFit *fit) {
     return 1;
 }
 
+int pe_model_anim_count(const PeModel *m) { (void)m; return 1; }
+int pe_model_anim_id(const PeModel *m, int index) { (void)m; (void)index; return 2; }
+
 int pe_model_render(const PeModel *m, const PeViewFit *fit, const PeView *v, PeImage *out) {
     (void)m; (void)fit; (void)out;
     ++s_render_calls;
