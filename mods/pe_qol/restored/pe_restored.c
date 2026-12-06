@@ -13,6 +13,7 @@
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_mod_state.h"
+#include "pe_pages.h"
 #include "pe1/fixed_point.h"
 #include "pe1/game_timers.h"
 #include "pe1/pad_state.h"
@@ -139,7 +140,7 @@ void pe_restored_register(const char *mod_id) {
     /* Register built-in cut-content restoration modules here. */
     pe_restored_module_add(&g_pe_restored_precinct);
 
-    pe_menu_begin(PE_RESTORED_PAGE);
+    pe_menu_begin(PE_MENU_PAGE);
     pe_menu_page(PE_RESTORED_PAGE, "Optional restored cut content (each feature toggles independently).", 46);
     for (i = 0; i < s_count; ++i) {
         pe_menu_register_toggle(PE_RESTORED_PAGE,
