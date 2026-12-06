@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.2-beta
+
+- Fixed desktop save import, export and history using a different memory-card folder than gameplay. Saves stranded by 0.17/0.17.1 imports are recovered into empty slots automatically; occupied saves are kept intact.
+- Fixed card-store path separators for Windows extended-length paths.
+- Bestiary and Wardrobe previews can play every available model animation. Use L2/R2 to switch animations (Bestiary: in full screen), Square to pause, Start for front view, and Triangle for full screen.
+- Unified preview controls and improved viewer stability, text fitting and validation of translated format strings.
+
 ## 0.17.1-beta
 
 - Fixed the crash when buying Daniel in Wardrobe and corrected native costume generation for the North American and Japanese discs, including skeleton fitting, textures and room animations.
