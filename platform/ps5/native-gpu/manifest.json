@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "a7929f4641f30397c7af25994aa12448e0cffdbb386556777dcb2f8328c65fc7"
+      "sha256": "3cb20123689535b9514c29687af4066c0a19f47e528370cd808cacc1bb5eab8f"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4674,7 +4674,7 @@
     },
     {
       "path": "mods/host/import/pe_imp_pe.h",
-      "sha256": "d77be758cb3f06fc050007ccb31a3b35d855f194207f99f8709f675ab6d91810"
+      "sha256": "d80893ec149d45d9d9aab434311bb0f41bcd63c4e5ca5d77f043c0ff058bd2ff"
     },
     {
       "path": "mods/host/import/pe_imp_rig.h",
@@ -4682,7 +4682,7 @@
     },
     {
       "path": "mods/host/import/pe_imp_pe_disc.c",
-      "sha256": "8431d2627146cb366f9674f9c1cc7da32cc46814e5f0398f12692e74add939e7"
+      "sha256": "e389293855d6a64a6f8335be89776f9472fceb4efbc251d36d3a41f3848c0e17"
     },
     {
       "path": "mods/host/import/pe_imp_pe_model.c",
@@ -5074,11 +5074,11 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_disc_builder.c",
-      "sha256": "9457e7a366593af6617c86b9fba9cac7865bc4a9b77f532c3550f9dbf5b7308e"
+      "sha256": "df615ea0f1d6412ed9b86751c6110104d74bb1540670b8b33f477eaad825fa19"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_disc_builder.h",
-      "sha256": "6071cb46d936f4f502d0095051d042eb4e705b1f0f05590ac0cd3f6ad07ca96a"
+      "sha256": "d9be8e6474401329622e0041b7af0502d7b2db940512b69a6f84088fd33100bb"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_menu.c",
@@ -5131,6 +5131,26 @@
     {
       "path": "mods/host/pe_chrysler_save.h",
       "sha256": "f70901de54a63ff7954a7f4ab27d19f4733f67e7be67991f0bbcbcde4c6918eb"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.c",
+      "sha256": "a7d00abc800dd84370ed873fef6e18bb00581441712884134166a9bd744a1c49"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.h",
+      "sha256": "0db668eb1aa856af276474c493d50ee8a8ada318bb3c3d177a1aa4b3cb1a9250"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_disc_layout.c",
+      "sha256": "10420b53874b92d2f262c1607bf623dca84c6d8b327007f5aa4c9dea5c3d0ac3"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_disc_layout.h",
+      "sha256": "d445f52164618504c69d8ced63dd9e7e00b25f289adc51436a3f7040ebcd700a"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skins_table.h",
+      "sha256": "f0f7c39cc06227a95826b0d457b6f364f88e9a050783f9527e86d2d9103bdf1e"
     }
   ]
 }
