@@ -288,8 +288,23 @@ static void pe_icon(PeHookMainMenuIcon *icon) {
 
 static const PeMainMenuRow s_row = { "Wardrobe", 0, pe_row_shown, pe_open, pe_icon };
 
+/* Live state for test tools (pe_mod_state.h): the mode, group and item, and what the viewer
+ * shows. Names are the English ones. Reads only. */
+static void pe_menu_state(PeStateWriter *w, void *user) {
+    const int i = pe_current();
+    (void)user;
+    pe_state_bool(w, "open", s_screen.list != NULL);
+    pe_state_text(w, "mode", s_mode ? "weapons" : "outfits");
+    pe_state_text(w, "group", s_category > 0 && s_category < s_groups ? s_group[s_category] : NULL);
+    pe_state_int(w, "row", s_screen.list ? MenuWidget_GridCellIndex(s_screen.list) : -1);
+    pe_state_int(w, "rows", s_members);
+    pe_state_text(w, "item", i >= 0 ? pe_item_name(i) : NULL);
+    pe_viewer_state(w, "viewer", &s_viewer);
+}
+
 void pe_wardrobe_menu_register(const char *mod_id) {
     pe_viewer_init(&s_viewer, 3, 0x101828u);  /* Bestiary owns slot 2; tools use 0 and 1 */
+    (void)pe_mod_state_provider("wardrobe_screen", pe_menu_state, NULL);
     pe_ward_weapons_refresh();               /* whether there's a weapon to show the row for */
     pe_main_menu_add(&s_row, 30);
     pe_hook_add(PE_HOOK_HELP_TEXT, pe_on_help_text, NULL, PE_PRIORITY_LATE, mod_id);

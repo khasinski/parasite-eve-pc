@@ -19,6 +19,7 @@
 
 #include <stddef.h>
 #include "pe_model_stage.h"
+#include "pe_mod_state.h"
 
 #define PE_VIEWER_PICTURE    128     /* largest model picture in the box */
 #define PE_VIEWER_TURN_FRAME 40      /* held Left / Right: turn a menu frame (4096 a turn; the menu draws 30 a second: about 105 degrees a second) */
@@ -75,6 +76,11 @@ const char *pe_viewer_note_text(const PeViewer *v);
  * (the screen hasn't kept them for itself there). */
 int pe_viewer_help_pages(const PeViewer *v, int l2r2_in_box);
 void pe_viewer_help(const PeViewer *v, int l2r2_in_box, int page, char *out, size_t size);
+
+/* For a screen's live-state provider (pe_mod_state.h): the viewer as an object under key. Reads
+ * only. shown, has_model, fullscreen, paused, manual (turned by hand), yaw (0-4095), silhouette,
+ * anim (0 = the idle), anim_count, anim_row (the model's row id, -1 for none), note (or null). */
+void pe_viewer_state(PeStateWriter *w, const char *key, const PeViewer *v);
 
 /* Fit game-encoded text (G_END-terminated, in a buffer of size bytes) to width pixels: whole
  * glyphs only, an extended glyph's four bytes kept together, "..." where it was cut (by the

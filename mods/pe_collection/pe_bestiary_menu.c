@@ -581,8 +581,28 @@ static void pe_icon(PeHookMainMenuIcon *icon) {
 
 static const PeMainMenuRow s_row = { "Bestiary", 0, pe_row_shown, pe_open, pe_icon };
 
+/* Live state for test tools (pe_mod_state.h): where the screen is and what the viewer shows.
+ * Names are the English ones, whatever the language. Reads only. */
+static void pe_menu_state(PeStateWriter *w, void *user) {
+    const int h = pe_current();
+    const PeCreatureInfo *c = h >= 0 ? pe_b()->info(h) : NULL;
+    (void)user;
+    pe_state_bool(w, "open", s_screen.list != NULL);
+    pe_state_text(w, "area", s_area >= 0 && s_area < s_areas ? s_area_name[s_area] : NULL);
+    pe_state_int(w, "row", s_screen.list ? MenuWidget_GridCellIndex(s_screen.list) : -1);
+    pe_state_int(w, "rows", s_members);
+    pe_state_int(w, "creature", h);
+    pe_state_text(w, "name", c ? c->name : NULL);
+    pe_state_bool(w, "met", c && pe_met(h));
+    pe_state_int(w, "form", s_form);
+    pe_state_int(w, "info_top", s_info_top);
+    pe_state_int(w, "info_lines", s_info_count);
+    pe_viewer_state(w, "viewer", &s_viewer);
+}
+
 void pe_bestiary_menu_register(const char *mod_id) {
     pe_viewer_init(&s_viewer, PE_SLOT, PE_BOX_RGB);
+    (void)pe_mod_state_provider("bestiary_screen", pe_menu_state, NULL);
     pe_main_menu_add(&s_row, 25);                   /* between Key Items and the Wardrobe */
     pe_hook_add(PE_HOOK_HELP_TEXT, pe_on_help_text, NULL, PE_PRIORITY_LATE, mod_id);
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_NORMAL, mod_id);

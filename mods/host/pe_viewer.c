@@ -48,6 +48,24 @@ unsigned char *pe_viewer_fit(unsigned char *text, unsigned size, int width) {
     return text;
 }
 
+void pe_viewer_state(PeStateWriter *w, const char *key, const PeViewer *v) {
+    int count = 1, row = -1;
+    const int anim = pe_stage_anim(&v->stage, &count, &row);
+    pe_state_begin_object(w, key);
+    pe_state_bool(w, "shown", v->stage.shown);
+    pe_state_bool(w, "has_model", v->stage.has_source && v->stage.model != NULL);
+    pe_state_bool(w, "fullscreen", v->stage.fullscreen);
+    pe_state_bool(w, "paused", v->paused);
+    pe_state_bool(w, "manual", v->stage.manual);
+    pe_state_int(w, "yaw", v->stage.yaw & 4095);
+    pe_state_bool(w, "silhouette", v->stage.silhouette);
+    pe_state_int(w, "anim", anim);
+    pe_state_int(w, "anim_count", count);
+    pe_state_int(w, "anim_row", row);
+    pe_state_text(w, "note", pe_viewer_note_text(v));
+    pe_state_end(w);
+}
+
 void pe_viewer_init(PeViewer *v, int slot, uint32_t box_rgb) {
     pe_stage_init(&v->stage, slot, box_rgb);
     v->paused = 0;

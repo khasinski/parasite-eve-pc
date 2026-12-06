@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include "pe_test_state_writer.h"
 #include "../mods/host/pe_main_menu.c"
 #include "../mods/host/pe_viewer.c"
 #include "../mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
@@ -192,6 +193,8 @@ int main(void) {
     send(PE_VIEWER_START);assert(s_viewer.stage.yaw==PE_STAGE_FRONT_YAW && !s_viewer.stage.manual);   /* front again */
     assert(s_viewer.stage.fullscreen_top==24);                       /* full screen under the title bar (the screen area's top) */
     send(PE_VIEWER_R2);assert(s_viewer.stage.anim==1 && !strcmp(pe_viewer_note_text(&s_viewer),"Animation 2 / 3"));   /* L2 R2: animation */
+    { const char *st=pe_test_state("wardrobe_screen");   /* the live state for test tools */
+      assert(st && strstr(st,"open=true;mode=outfits;") && strstr(st,"anim=1;anim_count=3;")); }
     send(PE_VIEWER_L2);assert(s_viewer.stage.anim==0 && s_mode==0); /* no longer outfits / weapons */
     send(0x1000);assert(s_screen.list->cursor_y==selected-1);draw_all();
     send(0x4000);assert(s_screen.list->cursor_y==selected);draw_all();
@@ -251,6 +254,6 @@ int main(void) {
     send(PE_MENU_CIRCLE);assert(weapon_releases==1);assert(current==&from && !s_screen.list && !s_viewer.stage.has_source);
     for(int i=0;i<24;++i)assert(!used[i]);
     assert(!provider_loads && wears==2);
-    printf("Wardrobe checks passed: owned-only, equip-only, previews, grouping, scrolling, long text, fullscreen, pause, smooth turn, animation, Select for weapons with each mode's place, teardown; body peak %zu bytes.\n",max_frame_bytes);
+    printf("Wardrobe checks passed: owned-only, equip-only, previews, grouping, scrolling, long text, fullscreen, pause, smooth turn, animation, live state, Select for weapons with each mode's place, teardown; body peak %zu bytes.\n",max_frame_bytes);
     return 0;
 }

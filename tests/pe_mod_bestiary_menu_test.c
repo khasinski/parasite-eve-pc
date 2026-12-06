@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "pe_test_state_writer.h"
 #include "../mods/host/pe_main_menu.c"
 #include "../mods/host/pe_viewer.c"
 #include "../mods/pe_collection/pe_bestiary_menu.c"
@@ -349,6 +350,11 @@ int main(void) {
   assert(s_viewer.stage.fullscreen_top==32);                      /* full screen under the title bar */
   send(PE_MENU_TRIANGLE);assert(s_viewer.stage.fullscreen);
   send(PE_MENU_R2);assert(s_viewer.stage.anim==1 && s_info_top==0 && !strcmp(pe_viewer_note_text(&s_viewer),"Animation 2 / 3"));
+  { /* the live state for test tools says the same */
+   const char *st=pe_test_state("bestiary_screen");
+   assert(st && strstr(st,"open=true;") && strstr(st,"viewer={;") && strstr(st,"fullscreen=true;"));
+   assert(strstr(st,"anim=1;anim_count=3;anim_row=-1;note=Animation 2 / 3;") && strstr(st,"rows="));
+  }
   send(PE_MENU_L2);send(PE_MENU_L2);assert(s_viewer.stage.anim==2);   /* wraps */
   assert(pe_input(s_screen.panel,0x200) && s_viewer.stage.fullscreen);   /* full screen takes every button */
   /* L1 / R1 land on a creature with a picture, and name the area */
@@ -394,6 +400,6 @@ int main(void) {
  send(PE_MENU_CIRCLE);assert(current==&from && !s_screen.list);
  pe_open(&from);draw_all();assert(s_info_top==0);
  send(PE_MENU_CIRCLE);for(int i=0;i<24;++i)assert(!used[i]);
- printf("Bestiary checks passed: full-width panel, complete wrapped details, overflowing-space breaks, bounded scrolling, Info page only when it scrolls, selection reset, locked tiers, viewer controls, hostile translations, teardown; peak %zu bytes.\n",max_frame_bytes);
+ printf("Bestiary checks passed: full-width panel, complete wrapped details, overflowing-space breaks, bounded scrolling, Info page only when it scrolls, selection reset, locked tiers, viewer controls, live state, hostile translations, teardown; peak %zu bytes.\n",max_frame_bytes);
  return 0;
 }

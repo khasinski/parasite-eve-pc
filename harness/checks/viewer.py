@@ -1,6 +1,7 @@
-"""The model viewer (mods/host/pe_viewer.c) on the Bestiary: switching a creature's animations.
+"""The model viewer (mods/host/pe_viewer.c) on the Bestiary and the Wardrobe: switching animations.
 The viewer logs each switch to the play log ("viewer animation 3 / 8 (row 5)"); the checks read
-those lines and compare pictures."""
+those lines, compare pictures, and read the screens' live state (mod-state: pe_collection's
+bestiary_screen, pe_wardrobe's wardrobe_screen)."""
 from __future__ import annotations
 
 import hashlib
@@ -69,6 +70,15 @@ def bestiary_anims(ctx):
     ctx.require(first is not None, "R2 in full screen switches the animation (a viewer log line)")
     count = first[1]
     ctx.fact("rat animations", count)
+    live = s.live("pe_collection", "bestiary_screen") or {}
+    view = live.get("viewer") or {}
+    ctx.fact("bestiary live state", live)
+    ctx.expect(live.get("open") and live.get("name") == "Rat" and live.get("met"),
+               f"live state: the screen is open on the Rat ({live.get('name')})")
+    ctx.expect(view.get("fullscreen") and view.get("paused") and view.get("has_model"),
+               f"live state: full screen, paused, a model ({view})")
+    ctx.expect((view.get("anim"), view.get("anim_count"), view.get("anim_row")) == (first[0] - 1, first[1], first[2]),
+               f"live state: the animation the log names ({view.get('anim')}, {view.get('anim_count')}, {view.get('anim_row')})")
     ctx.expect(count == 8, f"the Rat has 8 animations on the USA disc ({count})")
     ctx.expect(first[0] == 2, f"the first R2 goes from the idle to animation 2 ({first})")
     seen, pictures = [first], {2: _picture(s)}
@@ -113,6 +123,9 @@ def bestiary_anims(ctx):
     kept = _switch(s, "r2")
     ctx.expect(kept and kept[0] == 4, f"full screen again: the box kept animation 3, R2 gives 4 ({kept})")
     _press(s, "triangle", 40)                # back to the box
+    view = (s.live("pe_collection", "bestiary_screen") or {}).get("viewer") or {}
+    ctx.expect(view.get("fullscreen") is False and view.get("anim") == 3,
+               f"live state: back in the box, still animation 4 ({view})")
 
     # Select (the Centipede's next form) starts the other form at its idle; with one form Select
     # changes nothing and the animation carries on. Day 4, each creature in full screen: R2 (2),
@@ -169,6 +182,11 @@ def wardrobe_anims(ctx):
         ctx.require(first is not None, f"outfit {outfit}: R2 in the Wardrobe switches the animation")
         count = first[1]
         counts.append(count)
+        live = s.live("pe_wardrobe", "wardrobe_screen") or {}
+        view = live.get("viewer") or {}
+        ctx.expect(live.get("open") and live.get("mode") == "outfits" and live.get("row") == outfit
+                   and view.get("anim_row") == first[2] and view.get("paused") and view.get("fullscreen"),
+                   f"outfit {outfit}: live state matches ({live})")
         ctx.expect(first[0] == 2, f"outfit {outfit}: the first R2 goes from the idle to animation 2 ({first})")
         seen, pictures = [first], {2: _picture(s)}
         s.shot(f"outfit{outfit}-anim-2")
