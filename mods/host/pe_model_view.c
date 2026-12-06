@@ -112,8 +112,10 @@ static int ensure_depth_scratch(size_t pixels) {
     return 1;
 }
 
-/* Every vertex's position for `frame`, into world (m->verts entries). */
-static void pe_pose(const PeModel *m, int frame, float (*world)[3]) {
+/* Every vertex's position for `frame` of animation `anim` (0 = the idle), into world (m->verts
+ * entries). In place: another animation's root keeps the idle's first-frame x and z, so walks and
+ * lunges play on the spot and stay inside the fit (which is the idle's); height still moves. */
+static void pe_pose(const PeModel *m, int anim, int frame, int in_place, float (*world)[3]) {
     static const PeMat ident = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {0, 0, 0}};
     PeMat stack[PE_STACK], cur = ident;
     int tr[3], depth = 0, i, p;
@@ -123,7 +125,15 @@ static void pe_pose(const PeModel *m, int frame, float (*world)[3]) {
     }
     memset(s_pose_ang, 0, (size_t)m->parts * sizeof *s_pose_ang);
     for (p = 0; p < m->parts; ++p) s_pose_mat[p] = ident;
-    pe_model_frame(m, frame, tr, s_pose_ang);
+    if (in_place && anim > 0 && anim < pe_model_anim_count(m)) {
+        int idle[3];
+        pe_model_frame(m, 0, idle, s_pose_ang);
+        pe_model_frame_of(m, anim, frame, tr, s_pose_ang);
+        tr[0] = idle[0];
+        tr[2] = idle[2];
+    } else {
+        pe_model_frame_of(m, anim, frame, tr, s_pose_ang);
+    }
     for (i = 0; i < m->commands; ++i) {
         const int c = m->command[i];
         if (c == -1) { if (depth < PE_STACK) stack[depth++] = cur; continue; }
@@ -207,7 +217,7 @@ int pe_model_fit(const PeModel *m, PeViewFit *fit) {
     memset(fit, 0, sizeof *fit);
     if (!m || m->verts <= 0) return 0;
     if (!ensure_vert_scratch(m->verts)) return 0;
-    pe_pose(m, 0, s_view_world);
+    pe_pose(m, 0, 0, 0, s_view_world);
     pe_shown(m, s_view_shown);
     if (m->held) {
         fit->laid = pe_lay_held((const float (*)[3])s_view_world, s_view_shown, m->verts, fit->lay);
@@ -285,9 +295,16 @@ static void pe_triangle(const PeModel *m, const PeModelFace *f, const int idx[3]
     const float den = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
     int x0, x1, y0, y1, x, y;
     uint8_t shade = 160;
-    if (fabsf(den) < 1e-6f) return;
-    x0 = (int)floorf(fminf(a.x, fminf(b.x, c.x))); x1 = (int)ceilf(fmaxf(a.x, fmaxf(b.x, c.x)));
-    y0 = (int)floorf(fminf(a.y, fminf(b.y, c.y))); y1 = (int)ceilf(fmaxf(a.y, fmaxf(b.y, c.y)));
+    if (!isfinite(den) || fabsf(den) < 1e-6f) return;
+    if (!isfinite(a.x) || !isfinite(a.y) || !isfinite(a.z) || !isfinite(b.x) || !isfinite(b.y) ||
+        !isfinite(b.z) || !isfinite(c.x) || !isfinite(c.y) || !isfinite(c.z)) return;
+    {   /* clip in float first: a far-off corner must not overflow the int conversion */
+        const float lx = fmaxf(fminf(a.x, fminf(b.x, c.x)), -1.0f), hx = fminf(fmaxf(a.x, fmaxf(b.x, c.x)), (float)out->w);
+        const float ly = fmaxf(fminf(a.y, fminf(b.y, c.y)), -1.0f), hy = fminf(fmaxf(a.y, fmaxf(b.y, c.y)), (float)out->h);
+        if (lx > hx || ly > hy) return;
+        x0 = (int)floorf(lx); x1 = (int)ceilf(hx);
+        y0 = (int)floorf(ly); y1 = (int)ceilf(hy);
+    }
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > out->w - 1) x1 = out->w - 1;
@@ -335,7 +352,7 @@ static void pe_triangle(const PeModel *m, const PeModelFace *f, const int idx[3]
 int pe_model_render(const PeModel *m, const PeViewFit *fit, const PeView *v, PeImage *out) {
     static const int first[3] = {0, 1, 2}, second[3] = {1, 3, 2};   /* a quad is two triangles */
     float scale, cy, cyaw, syaw;
-    const int frames = m ? pe_model_frames(m) : 1;
+    const int frames = m && v ? pe_model_frames_of(m, v->anim) : 1;
     int i;
     if (!m || !fit || !v || !out || !out->rgba || v->w <= 0 || v->h <= 0) return 0;
     out->w = v->w;
@@ -343,7 +360,7 @@ int pe_model_render(const PeModel *m, const PeViewFit *fit, const PeView *v, PeI
     memset(out->rgba, 0, (size_t)v->w * v->h * 4);
     if (!ensure_vert_scratch(m->verts) || !ensure_depth_scratch((size_t)v->w * v->h)) return 0;
     for (i = 0; i < v->w * v->h; ++i) s_view_depth[i] = 1e30f;
-    pe_pose(m, ((v->frame % frames) + frames) % frames, s_view_world);
+    pe_pose(m, v->anim, ((v->frame % frames) + frames) % frames, v->in_place, s_view_world);
     pe_apply_lay(fit, s_view_world, m->verts);
     pe_shown(m, s_view_shown);
     scale = fminf(PE_MARGIN * v->w / (2 * fit->radius), PE_MARGIN * v->h / (fit->y1 - fit->y0));

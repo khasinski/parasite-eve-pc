@@ -6,7 +6,7 @@ The original `../es.csv` is retained as the historical 174-entry pilot.
 
 ## Scope
 
-**1,349 translated entries**, split into eleven CSV modules containing only keys and translations:
+**1,372 translated entries**, split into eleven CSV modules containing only keys and translations:
 
 | Module | Entries | Coverage |
 | --- | ---: | --- |
@@ -18,7 +18,7 @@ The original `../es.csv` is retained as the historical 174-entry pilot.
 | `interfaces/host.csv` | 121 | Shared menu/navigation labels and interface text |
 | `interfaces/economy.csv` | 247 | Catalog, Dismantle, Rebuild, Suministros, prices and confirmations |
 | `interfaces/inventory.csv` | 29 | Inventory actions, counters, combining, Smoke Grenade and Panacea |
-| `interfaces/collection.csv` | 63 | Bestiary/Wardrobe display and outfit names |
+| `interfaces/collection.csv` | 86 | Bestiary/Wardrobe display, outfit names and the model viewer's help |
 | `interfaces/settings.csv` | 254 | Mod setting labels, creature/loot descriptions and collection text |
 | `dialogue-pilot.csv` | 30 | Existing pilot pages only: opening, phone and Wayne choices |
 
@@ -99,6 +99,10 @@ python -I localization/pelang.py interface-header
 ```
 
 ## Verification
+
+December 6, 2026: 25 Bestiary/Wardrobe viewer, help and group lines added to `interfaces/collection.csv`
+(two replaced help lines removed). They were written without the pack build or the local suites below, and
+not yet seen in game; the counts below are from October 30.
 
 All new test sources and test-only shims stay in local `pe-native-debug`, which has no remote.
 Existing repository tests remain in place. Reports and screenshots are under `runs/es-419`.

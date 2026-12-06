@@ -165,7 +165,7 @@ A screen that only shows a model (no wearing, no fighting) doesn't need a builde
 - Hand the result to a model stage through a `PE_MODEL_CALLBACK` source. The provider owns what it
   returns; before freeing it, call `pe_model_forget` so the model cache drops its pointer.
 
-The Wardrobe's Weapons view (L2 / R2 on its screen, `pe_wardrobe/pe_wardrobe_weapons.c`) works this
-way. It fits each weapon for `PE_IMP_USE_PROP`, which drops faces outside the texture, then shows the
+The Wardrobe's Weapons view (Select on its screen, `pe_wardrobe/adapters/pe1/pe1_weapons.c`) works
+this way. It fits each weapon for `PE_IMP_USE_PROP`, which drops faces outside the texture, then shows the
 weapon part alone. Parasite Eve's own held gun is listed beside the imports; the game draws one model
 for every weapon (`pe_model_decode_held_gun`).

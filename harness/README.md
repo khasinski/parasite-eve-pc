@@ -168,6 +168,8 @@ Helicopter) play through into the next one's first room.
 | `mods-mixed-sequence` | five mixes in a row, saving each time: it ends as it started |
 | `mods-full-bag-qol-off` | pe_qol off with one free slot: one key back, two kept, nothing lost |
 | `wayne-handin` | Discard junk with Quick hand-in off and on: same result, much faster |
+| `bestiary-anims` (tag `viewer`) | the Bestiary's full-screen viewer on the Rat: R2 through its 8 animations and round, L2 back, each looks different; browsing and the Centipede's second form start at the idle, Select on a one-form creature changes nothing; back in the box the chosen animation keeps playing |
+| `wardrobe-anims` (tag `viewer`) | the Wardrobe's viewer: Aya's outfit has her bundle's 16 animations (her idle, row 0x15, first), two costumes not built yet their characters' own (Chief Baker 25, Harlequin 6); R2 through all and round, each looks different, the next outfit starts at its idle |
 | `challenge-hardcore-start` | New Game with Hardcore: the run is active, locked and saved |
 | `challenge-hardcore-death` | a Hardcore game over marks the run fallen; loading its save shows "This Hardcore run has ended" and goes back to the title |
 | `story-jumps` (tag `jumps`) | the 29 story points that end in free field (save C; the Day 1 chapters from a New Game): each lands with control in the room `STORY_MAP` lists (about 4 minutes, 4 at a time) |

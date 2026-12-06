@@ -26,7 +26,24 @@ static inline const char *pe_format_next(const char *p, unsigned *length) {
     }
     return NULL;
 }
+/* Every % in text is %% or starts a complete directive: nothing a printf could misread. */
+static inline int pe_format_well_formed(const char *text) {
+    const char *p = text;
+    unsigned directives = 0;
+    while ((p = strchr(p, '%')) != NULL) {
+        unsigned length = 0;
+        if (p[1] == '%') { p += 2; continue; }
+        if (pe_format_next(p, &length) != p || !length) return 0;   /* a stray or unfinished % */
+        if (strchr("n*", p[length - 1]) || memchr(p, '*', length)) return 0;
+        if (++directives > 16) return 0;
+        p += length;
+    }
+    return 1;
+}
+/* A source with a plain "%" ("Ammo 6 90%") is a label, never a format, so its translation may have
+ * one too; a source that could be a format needs a translation that could be one as well. */
 static inline int pe_format_compatible(const char *source, const char *translated) {
+    if (pe_format_well_formed(source) && !pe_format_well_formed(translated)) return 0;
     for (;;) {
         unsigned a = 0, b = 0;
         source = pe_format_next(source, &a); translated = pe_format_next(translated, &b);

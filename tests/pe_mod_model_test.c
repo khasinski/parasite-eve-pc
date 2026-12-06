@@ -70,6 +70,81 @@ static void build_texture(uint8_t *t) {
     for (y = 0; y < 16; ++y) for (x = 0; x < 16; ++x) w16(t, 0x100 + 2 * (y * 16 + x), x < 8 ? 0x001F : 0);
 }
 
+/* Every animation of an enemy, not only its idle (Bestiary animation switching): the slot's group
+ * only, idle first, then by row id; a row identical to one kept is left out. Row ids differ per
+ * creature on the disc, so only their order and the idle are relied on. */
+static void test_all_animations(uint8_t *data, unsigned size, uint8_t *tex, unsigned tex_size) {
+    static const struct { unsigned off, id, group, frames, mark; } rows[] = {
+        {0x400, 4, SLOT, 3, 9}, {0x440, 2, SLOT, 1, 0}, {0x480, 0, SLOT, 1, 5},
+        {0x4C0, 7, SLOT, 1, 0},          /* the same bytes as the idle: left out */
+        {0x500, 1, SLOT + 1, 1, 3},      /* another slot's */
+    };
+    PeRoomBlobs room = {NULL, tex, data, 0, tex_size, size};
+    PeModel m;
+    int tr[3], i;
+    uint16_t ang[1][3];
+    memset(data, 0, size);
+    build_data(data);
+    w32(data, 0x100 + 0x10, 0x160 | 5u << 22);
+    for (i = 0; i < 5; ++i) {
+        const unsigned o = rows[i].off;
+        w32(data, 0x160 + 12 * (unsigned)i + 4, o | rows[i].id << 24);
+        data[0x160 + 12 * i + 11] = (uint8_t)rows[i].group;
+        memcpy(data + o, data + ROW, 36);
+        data[o + 2] = (uint8_t)rows[i].frames;
+        data[o + 25] = (uint8_t)rows[i].mark;          /* part 0's first angle, a constant channel */
+    }
+    assert(pe_model_decode(&room, SLOT, &m));
+    assert(m.anims && m.anim_count == 3 && pe_model_anim_count(&m) == 3);
+    assert(pe_model_anim_id(&m, 0) == 2 && pe_model_anim_id(&m, 1) == 0 && pe_model_anim_id(&m, 2) == 4);
+    assert(pe_model_anim_id(&m, 3) == -1 && pe_model_anim_id(&m, -1) == -1);
+    assert(m.anim == m.anims[0].data && m.anim_size == m.anims[0].size && pe_model_frames(&m) == 1);
+    assert(pe_model_frames_of(&m, 2) == 3 && pe_model_frames_of(&m, 0) == 1 && pe_model_frames_of(&m, 9) == 1);
+    pe_model_frame_of(&m, 1, 0, tr, ang); assert(ang[0][0] == 5 * 16);
+    pe_model_frame_of(&m, 2, 2, tr, ang); assert(ang[0][0] == 9 * 16);
+    pe_model_frame_of(&m, 9, 0, tr, ang); assert(ang[0][0] == 0);    /* out of range: the idle */
+    pe_model_free(&m);
+    {   /* Drawing another animation: row id 0 (index 1) unturned but stepped 6 along x and z. Index 0
+         * draws as before; index 1 moves the quad; in place, it stands where the idle does. */
+        static uint8_t idle[32 * 32 * 4], other[32 * 32 * 4], placed[32 * 32 * 4];
+        PeViewFit fit;
+        PeImage a = {32, 32, idle}, b = {32, 32, other}, c = {32, 32, placed};
+        PeView v = {0};
+        data[0x480 + 25] = 0;
+        w16(data, 0x480 + 14, 6); w16(data, 0x480 + 22, 6);
+        w32(data, 0x140 + 4, MODEL | (unsigned)SLOT << 24);
+        assert(pe_model_decode(&room, SLOT, &m) && pe_model_fit(&m, &fit));
+        v.w = v.h = 32;
+        assert(pe_model_render(&m, &fit, &v, &a));
+        v.anim = 1; assert(pe_model_render(&m, &fit, &v, &b));
+        v.in_place = 1; assert(pe_model_render(&m, &fit, &v, &c));
+        assert(memcmp(idle, other, sizeof idle) != 0);
+        assert(memcmp(idle, placed, sizeof idle) == 0);
+        v.anim = 9; v.in_place = 0; assert(pe_model_render(&m, &fit, &v, &b));   /* out of range: the idle */
+        assert(memcmp(idle, other, sizeof idle) == 0);
+        pe_model_free(&m);
+    }
+    assert(!m.anims && !m.anim);
+    /* The other slot's only row is its idle-less lowest. */
+    w32(data, 0x140 + 4, MODEL | (unsigned)(SLOT + 1) << 24);
+    assert(pe_model_decode(&room, SLOT + 1, &m));
+    assert(m.anim_count == 1 && pe_model_anim_id(&m, 0) == 1 && m.anim[25] == 3);
+    pe_model_free(&m);
+    /* Players (bank slot 0) keep every row of the bundle, whatever its group: no 0x15 idle here, so
+     * by id 0, 1, 2, 4 (row 7 is row 2's bytes again: left out). */
+    w32(data, 0x140 + 4, MODEL);
+    assert(pe_model_decode_player(&room, &m));
+    assert(m.anims && pe_model_anim_count(&m) == 4);
+    assert(pe_model_anim_id(&m, 0) == 0 && pe_model_anim_id(&m, 1) == 1 && pe_model_anim_id(&m, 2) == 2 && pe_model_anim_id(&m, 3) == 4);
+    assert(pe_model_frames_of(&m, 3) == 3);
+    pe_model_free(&m);
+    /* No rows at all: still a model, with the one (rest) animation. */
+    w32(data, 0x100 + 0x10, 0);
+    assert(pe_model_decode(&room, 0, &m));
+    assert(!m.anim && !m.anims && pe_model_anim_count(&m) == 1 && pe_model_frames_of(&m, 0) == 1);
+    pe_model_free(&m);
+}
+
 /* A held object (a gun) stored upright, as the hand holds it, is drawn laid level with its grip down;
  * other models, and a held one already level, are drawn as they are. The gun: a barrel 40 tall and 4
  * deep (z 0..4), and a grip 12 long at its top (y 0..10), toward +z or, mirrored, -z; and the same
@@ -134,6 +209,147 @@ static void test_held_laid_level(void) {
     assert(pe_model_fit(&m, &fit) && !fit.laid);                          /* held, but level already */
 }
 
+/* Damaged data never crashes the viewer (hardening, 2026-12-06): thousands of corrupted copies of a
+ * bundle (flipped bytes, extreme counts and offsets, cut short) go through every decoder, every
+ * animation's frames and a render of each, in and out of range. Nothing is asserted about what
+ * decodes: only that nothing reads or writes outside its buffers (run it under a sanitizer to be
+ * sure). With PE_MODEL_SKIN_ROOT, real skins (Aya's layout, 16 rows) are damaged the same way. */
+static uint32_t s_fuzz = 0x9E3779B9u;
+static uint32_t fuzz_next(void) {
+    s_fuzz ^= s_fuzz << 13; s_fuzz ^= s_fuzz >> 17; s_fuzz ^= s_fuzz << 5;
+    return s_fuzz;
+}
+
+static void fuzz_mutate(uint8_t *b, unsigned *size) {
+    static const unsigned extremes[] = {0, 1, 0x7F, 0x80, 0xFF, 0x7FFF, 0x8000, 0xFFFF, 0xFFFFFFFFu, 0x7FFFFFFFu, 0x3FFFFFu};
+    const unsigned edits = 1 + fuzz_next() % 8;
+    unsigned e;
+    for (e = 0; e < edits && *size >= 4; ++e) {
+        const unsigned at = fuzz_next() % (*size - 3), kind = fuzz_next() % 6;
+        const unsigned x = extremes[fuzz_next() % (sizeof extremes / sizeof extremes[0])];
+        if (kind == 0) b[at] = (uint8_t)fuzz_next();
+        else if (kind == 1) b[at] ^= (uint8_t)(1u << (fuzz_next() % 8));
+        else if (kind == 2) w16(b, at, x & 0xFFFF);
+        else if (kind == 3) w32(b, at, x);
+        else if (kind == 4) w32(b, 4, 0x100 + (fuzz_next() % 0x40) * 4);   /* the directory moved */
+        else *size = 4 + fuzz_next() % *size;                 /* cut short */
+    }
+}
+
+static void fuzz_exercise(PeModel *m) {
+    static uint8_t rgba[24 * 24 * 4];
+    PeImage img = {24, 24, rgba};
+    PeViewFit fit;
+    int tr[3], a, f, count = pe_model_anim_count(m);
+    uint16_t (*ang)[3] = calloc((size_t)(m->parts > 0 ? m->parts : 1), sizeof *ang);
+    assert(ang && count >= 1);
+    (void)pe_model_anim_id(m, -1); (void)pe_model_anim_id(m, count);
+    for (a = -1; a <= count && a < 40; ++a) {              /* every animation, and one either side */
+        const int frames = pe_model_frames_of(m, a);
+        assert(frames >= 1);
+        for (f = -1; f <= frames; f += frames > 2 ? frames / 2 : 1) pe_model_frame_of(m, a, f, tr, ang);
+        pe_model_frame_of(m, a, 0x7FFFFFFF, tr, ang);
+    }
+    if (pe_model_fit(m, &fit))
+        for (a = 0; a < 4; ++a) {
+            PeView v;
+            memset(&v, 0, sizeof v);
+            v.w = img.w; v.h = img.h;
+            v.yaw = (int)(fuzz_next() & 4095);
+            v.frame = (int)fuzz_next();
+            v.anim = a == 3 ? (int)(fuzz_next() % 100) - 50 : (int)(fuzz_next() % (unsigned)(count + 1));
+            v.in_place = (int)(fuzz_next() & 1);
+            v.silhouette = a == 2;
+            (void)pe_model_render(m, &fit, &v, &img);
+        }
+    free(ang);
+}
+
+static void fuzz_bundle(const uint8_t *base, unsigned base_size, const uint8_t *tex, unsigned tex_size,
+                        int slot, unsigned rounds, unsigned *decoded) {
+    uint8_t *b = malloc(base_size), *t = malloc(tex_size);
+    unsigned r;
+    assert(b && t);
+    for (r = 0; r < rounds; ++r) {
+        unsigned size = base_size, tsize = tex_size;
+        PeRoomBlobs room;
+        PeModel m;
+        memcpy(b, base, base_size);
+        memcpy(t, tex, tex_size);
+        fuzz_mutate(b, &size);
+        if (r % 4 == 0) fuzz_mutate(t, &tsize);
+        room.scratch = NULL; room.scratch_size = 0;
+        room.texture = t; room.texture_size = tsize;
+        room.data = b; room.data_size = size;
+        memset(&m, 0, sizeof m);
+        if (pe_model_decode(&room, slot, &m)) { ++*decoded; fuzz_exercise(&m); }
+        pe_model_free(&m);
+        memset(&m, 0, sizeof m);
+        if (pe_model_decode_player(&room, &m)) { ++*decoded; fuzz_exercise(&m); }
+        pe_model_free(&m);
+        memset(&m, 0, sizeof m);
+        if (pe_model_decode_held_gun(&room, &m)) { ++*decoded; fuzz_exercise(&m); }
+        pe_model_free(&m);
+        {
+            char why[96];
+            PeSkinFiles files;
+            memset(&files, 0, sizeof files);
+            files.model = b; files.model_size = size; files.texture = t; files.texture_size = tsize;
+            files.rooms = b; files.rooms_size = size;
+            (void)pe_model_check_skin(&files, why, sizeof why);
+        }
+    }
+    free(b);
+    free(t);
+}
+
+static uint8_t *fuzz_read(const char *root, const char *folder, const char *name, unsigned *size) {
+    char path[1200];
+    FILE *f;
+    long n;
+    uint8_t *data;
+    snprintf(path, sizeof path, "%s/pe_skins/%s/%s", root, folder, name);
+    if (!(f = fopen(path, "rb"))) return NULL;
+    if (fseek(f, 0, SEEK_END) || (n = ftell(f)) <= 0 || fseek(f, 0, SEEK_SET) || !(data = malloc((size_t)n))) { fclose(f); return NULL; }
+    if (fread(data, 1, (size_t)n, f) != (size_t)n) { free(data); fclose(f); return NULL; }
+    fclose(f);
+    *size = (unsigned)n;
+    return data;
+}
+
+static void test_damaged_data(void) {
+    static uint8_t data[0x800], tex[0x400];
+    static const struct { unsigned off, id, group, frames; } rows[] = {
+        {0x400, 0x15, SLOT, 3}, {0x440, 2, SLOT, 1}, {0x480, 0, SLOT, 5}, {0x4C0, 7, SLOT + 1, 2},
+    };
+    const char *root = getenv("PE_MODEL_SKIN_ROOT");
+    const char *rounds_env = getenv("PE_MODEL_FUZZ_ROUNDS");
+    const unsigned rounds = rounds_env ? (unsigned)strtoul(rounds_env, NULL, 10) : 3000u;
+    unsigned decoded = 0, real = 0, i;
+    memset(data, 0, sizeof data);
+    build_data(data);
+    build_texture(tex);
+    w32(data, 0x100 + 0x10, 0x160 | 4u << 22);
+    for (i = 0; i < 4; ++i) {
+        w32(data, 0x160 + 12 * i + 4, rows[i].off | rows[i].id << 24);
+        data[0x160 + 12 * i + 11] = (uint8_t)rows[i].group;
+        memcpy(data + rows[i].off, data + ROW, 36);
+        data[rows[i].off + 2] = (uint8_t)rows[i].frames;
+    }
+    fuzz_bundle(data, sizeof data, tex, sizeof tex, SLOT, rounds, &decoded);
+    if (root) {
+        static const char *folders[] = {"harlequin", "baker"};
+        for (i = 0; i < 2; ++i) {
+            unsigned ms = 0, ts = 0;
+            uint8_t *model = fuzz_read(root, folders[i], "model.bin", &ms), *texture = fuzz_read(root, folders[i], "texture.bin", &ts);
+            if (model && texture) { fuzz_bundle(model, ms, texture, ts, 0, rounds / 4, &decoded); ++real; }
+            free(model);
+            free(texture);
+        }
+    }
+    printf("Damaged data: %u rounds (%u real skins), %u decoded and drawn, no crash\n", rounds, real, decoded);
+}
+
 int main(void) {
     static uint8_t data[0x800], tex[0x400], rgba[32 * 32 * 4];
     PeRoomBlobs room = {NULL, tex, data, 0, sizeof tex, sizeof data};
@@ -171,7 +387,9 @@ int main(void) {
     w32(data,0x170,0x500 | 2u<<24); data[0x177]=0;
     memcpy(data+0x500,data+ROW,36); data[0x500+13]=7;
     assert(pe_model_decode_player(&room,&m));
-    assert(m.anim && m.anim[13]==0); pe_model_free(&m);
+    assert(m.anim && m.anim[13]==0); /* the 0x15 idle first, then the other row */
+    assert(pe_model_anim_count(&m)==2 && pe_model_anim_id(&m,0)==0x15 && pe_model_anim_id(&m,1)==2 && m.anims[1].data[13]==7);
+    pe_model_free(&m);
     assert(pe_model_decode(&room,0,&m)); /* enemy slot grouping and idle 2 remain unchanged */
     assert(m.anim && m.anim[13]==7); pe_model_free(&m);
     /* Cache keys include folder contents and retain their own folder string. */
@@ -217,11 +435,14 @@ int main(void) {
             src.folder=folders[i];
             const PeModel *skin=pe_model_load(&src); assert(skin && skin->anim && pe_model_fit(skin,&fit));
             assert(pe_model_frames(skin)>=1); /* player idle may intentionally be a single pose */
-            printf("Real skin preview decoded: %s (%d parts, %d idle frames)\n",folders[i],skin->parts,pe_model_frames(skin));
+            assert(pe_model_anim_id(skin,0)==0x15);
+            printf("Real skin preview decoded: %s (%d parts, %d idle frames, %d animations)\n",folders[i],skin->parts,pe_model_frames(skin),pe_model_anim_count(skin));
         }
         pe_model_release_all();
     }
+    test_all_animations(data, sizeof data, tex, sizeof tex);
     test_held_laid_level();
-    puts("Model checks passed: decode, slot lookup, idle row, held models laid level, fit, texture, see-through texels, turning, silhouette.");
+    test_damaged_data();
+    puts("Model checks passed: decode, slot lookup, idle row, all animations (enemies and players), held models laid level, damaged data, fit, texture, see-through texels, turning, silhouette.");
     return 0;
 }
