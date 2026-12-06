@@ -89,10 +89,13 @@ static const PeSaveRecord s_grid_save = {
 };
 
 static int s_enabled = 1;
+static int s_adjacent = 1;
+static int s_pois = 1;
+static int s_reveal = 0;
 static const MapArea *s_shown_area;
 static int s_shown_room;
 static int s_shown_cell;
-static unsigned s_shown_floor, s_shown_layout;
+static unsigned s_shown_floor, s_shown_layout, s_shown_flags;
 static int s_shown_x, s_shown_y, s_shown_hud;
 static float s_shown_aspect;
 static PeScreen s_screen;
@@ -119,7 +122,9 @@ static int pe_map_visited(const MapArea *area, unsigned room) {
 
 static void pe_map_rect(int x, int y, int w, int h, uint32_t color) {
     for (int row = y; row < y + h; row++) {
+        if (row < 0 || row >= MAP_H) continue;
         for (int col = x; col < x + w; col++) {
+            if (col < 0 || col >= MAP_W) continue;
             uint8_t *pixel = &s_pixels[4 * (row * MAP_W + col)];
             pixel[0] = (uint8_t)(color >> 16);
             pixel[1] = (uint8_t)(color >> 8);
@@ -180,7 +185,8 @@ static void pe_map_draw(const MapArea *area, unsigned active, int cell, const Pe
     pe_map_rect(0, 0, MAP_W, MAP_H, 0x687480);
     pe_map_rect(1, 1, MAP_W - 2, MAP_H - 2, 0x141c26);
     if (area == &s_chrysler_area) {
-        pe_chrysler_map_draw(chrysler, MAP_W, MAP_H, pe_map_rect);
+        const PeChryslerMapOptions opts = { s_adjacent, s_pois, s_reveal };
+        pe_chrysler_map_draw(chrysler, &opts, MAP_W, MAP_H, pe_map_rect);
         return;
     }
     pe_sewer_draw_grid(area, active, cell);
@@ -267,8 +273,10 @@ static int pe_map_frame(void *ctx, void *user) {
     const int x = right - MAP_W - MAP_INSET, y = top + MAP_INSET;
     const float aspect = wide ? 16.0f / 9.0f :
         display->w > 0 && display->h > 0 ? (float)display->w / display->h : 320.0f / 224.0f;
+    const unsigned flags = (unsigned)((s_adjacent ? 1u : 0u) | (s_pois ? 2u : 0u) | (s_reveal ? 4u : 0u));
     if (s_shown_area == area && s_shown_room == room && s_shown_cell == cell &&
         s_shown_floor == chrysler.floor && s_shown_layout == chrysler.layout &&
+        s_shown_flags == flags &&
         s_shown_x == x && s_shown_y == y && s_shown_aspect == aspect &&
         (!s_shown_hud || pe_ui_gpu_hud_visible()) &&
         !discovered && !discovered_cell) return 0;
@@ -284,6 +292,7 @@ static int pe_map_frame(void *ctx, void *user) {
         s_shown_cell = cell;
         s_shown_floor = chrysler.floor;
         s_shown_layout = chrysler.layout;
+        s_shown_flags = flags;
         s_shown_x = x;
         s_shown_y = y;
         s_shown_aspect = aspect;
@@ -301,10 +310,32 @@ static int pe_map_reset_view(void *ctx, void *user) {
     return 0;
 }
 
+enum { MAP_MENU_ROWS = 4 };
+
+static int *pe_map_menu_flag(int row) {
+    switch (row) {
+    case 0: return &s_enabled;
+    case 1: return &s_adjacent;
+    case 2: return &s_pois;
+    case 3: return &s_reveal;
+    default: return NULL;
+    }
+}
+
 static void pe_map_menu_row(int row) {
-    (void)row;
-    const char *label = s_enabled ? "Minimap  On" : "Minimap  Off";
-    Draw_PrintRawText(pe_text_from_ascii(s_text, sizeof s_text, label));
+    static const char *const names[MAP_MENU_ROWS] = {
+        "Minimap", "Adjacent corridors", "Show important places", "Reveal whole floor"
+    };
+    const int *flag = pe_map_menu_flag(row);
+    if (!flag) return;
+    const int width = g_DrawTextPosX - 4, x = g_TextCursorX, y = g_TextCursorY;
+    Draw_PrintRawText(pe_text_from_ascii(s_text, sizeof s_text, names[row]));
+    pe_text_from_ascii(s_text, sizeof s_text, *flag ? "On" : "Off");
+    g_TextCursorX = x + width - Draw_MeasureTextWidth(s_text);
+    g_TextCursorY = y;
+    Draw_PrintRawText(s_text);
+    g_TextCursorX = x;
+    g_TextCursorY = y;
 }
 
 static int pe_map_menu_help(void *ctx, void *user) {
@@ -333,8 +364,9 @@ static int pe_map_menu_input(MenuWidgetNode *node, unsigned buttons) {
         return 1;
     }
     if (buttons & PE_MENU_CROSS) {
-        if (MenuWidget_GridCellIndex(s_screen.list) == 0) {
-            s_enabled = !s_enabled;
+        int *flag = pe_map_menu_flag(MenuWidget_GridCellIndex(s_screen.list));
+        if (flag) {
+            *flag = !*flag;
             pe_menu_save_settings();
             Menu_PlayConfirmSound();
         }
@@ -350,8 +382,8 @@ static void pe_map_open(MenuWidgetNode *from) {
         s_system_panel->cursor_y = 1;
     else
         s_system_panel = NULL;
-    pe_screen_open_game(&s_screen, from, 1, pe_map_menu_draw, pe_map_menu_input);
-    pe_screen_rows(&s_screen, 1, 0);
+    pe_screen_open_game(&s_screen, from, MAP_MENU_ROWS, pe_map_menu_draw, pe_map_menu_input);
+    pe_screen_rows(&s_screen, MAP_MENU_ROWS, 0);
 }
 
 static int pe_map_menu_shown(void) {
@@ -363,13 +395,22 @@ void pe_minimap_shutdown(void) {
 }
 
 void pe_minimap_register(const char *mod_id) {
-    static const PeSystemMenuRow row = { "Map", "Show or hide the minimap", pe_map_menu_shown, pe_map_open };
+    static const PeSystemMenuRow row = { "Map", "Configure the minimap", pe_map_menu_shown, pe_map_open };
     if (pe_save_register(&s_save) != 0) return;
     if (pe_save_register(&s_grid_save) != 0) return;
     pe_chrysler_map_register();
     pe_menu_register_toggle("Map", "Minimap",
         "Show explored rooms and Aya's current location in the Chinatown sewers and Chrysler Building.",
         &s_enabled, NULL);
+    pe_menu_register_toggle("Map", "Adjacent corridors",
+        "Show unexplored corridor forks leading out of visited Chrysler Building rooms.",
+        &s_adjacent, NULL);
+    pe_menu_register_toggle("Map", "Show important places",
+        "Always highlight reachable stairs, elevators, storerooms, and boss rooms on the current floor.",
+        &s_pois, NULL);
+    pe_menu_register_toggle("Map", "Reveal whole floor",
+        "Show the entire reachable Chrysler Building floor layout immediately.",
+        &s_reveal, NULL);
     pe_system_menu_add(&row);
     pe_hook_add(PE_HOOK_FRAME_DRAWN, pe_map_frame, NULL, PE_PRIORITY_EARLY, mod_id);
     pe_hook_add(PE_HOOK_HELP_TEXT, pe_map_menu_help, NULL, PE_PRIORITY_LATE, mod_id);
