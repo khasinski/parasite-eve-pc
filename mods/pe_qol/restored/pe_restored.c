@@ -155,6 +155,6 @@ void pe_restored_register(const char *mod_id) {
 
     pe_hook_add(PE_HOOK_SCENE_START, on_scene_start, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_FIELD_FOREGROUND, on_field_foreground, NULL, PE_PRIORITY_NORMAL, mod_id);
-    pe_hook_add(PE_HOOK_FRAME, on_frame, NULL, PE_PRIORITY_LATE, mod_id);
+    pe_hook_add(PE_HOOK_FRAME, on_frame, NULL, PE_PRIORITY_EARLY, mod_id);
     pe_mod_state_provider("restored", on_mod_state, NULL);
 }

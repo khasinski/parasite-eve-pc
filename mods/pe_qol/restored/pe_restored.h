@@ -14,11 +14,12 @@
 
 #define PE_RESTORED_PAGE "Restored"
 #define PE_RESTORED_MAX_MODULES 16
-#define PE_RESTORED_BTN_CROSS    0x0040u
-#define PE_RESTORED_BTN_CIRCLE   0x0020u
-#define PE_RESTORED_BTN_TRIANGLE 0x0010u
-#define PE_RESTORED_BTN_UP       0x1000u
-#define PE_RESTORED_BTN_DOWN     0x4000u
+/* Exact PE1 g_FieldPadPressed bitmasks (matching pe_phone.h & src/main/draw/textbox.c) */
+#define PE_RESTORED_BTN_CROSS    0x0100u
+#define PE_RESTORED_BTN_CIRCLE   0x0400u
+#define PE_RESTORED_BTN_TRIANGLE 0x0800u
+#define PE_RESTORED_BTN_UP       0x0008u
+#define PE_RESTORED_BTN_DOWN     0x0020u
 
 typedef struct PeStateWriter PeStateWriter;
 
