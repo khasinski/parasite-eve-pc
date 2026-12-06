@@ -6,13 +6,20 @@
 
 #define RANKING_MAGIC 0x54545531u /* "TTU1" */
 
-const PeRestoredPatchSite k_pe_precinct_m053_patches[6] = {
+const PeRestoredPatchSite k_pe_precinct_m053_patches[7] = {
     {0x0530u, 6u, {0x01308009u, 0x00000000u, 0x0000000Bu, 0x00000000u, 0x00000001u, PE_VAR_M108}, 5u, PE_VAR_M052},
     {0x05A0u, 6u, {0x01308009u, 0x00000000u, 0x0000000Bu, 0x00000000u, 0x00000001u, PE_VAR_M110}, 5u, PE_VAR_M054},
     {0x0728u, 4u, {0x0004400Au, 0x00000000u, 0x00000001u, PE_VAR_M109, 0u, 0u}, 3u, PE_VAR_M053},
     {0x0740u, 3u, {0x00002031u, 0x00000000u, PE_TOK_M108, 0u, 0u, 0u}, 2u, PE_TOK_M052},
     {0x0850u, 4u, {0x0004400Au, 0x00000000u, 0x00000001u, PE_VAR_M109, 0u, 0u}, 3u, PE_VAR_M053},
     {0x0868u, 3u, {0x00002031u, 0x00000000u, PE_TOK_M110, 0u, 0u, 0u}, 2u, PE_TOK_M054},
+    /* +000C50: Script_LoadGeomState 0x1 -> 0x0 (disable auto walk-in camera switch; opened on Cross instead) */
+    {0x0C50u, 3u, {0x00002082u, 0x00000000u, 0x00000001u, 0u, 0u, 0u}, 2u, 0x00000000u},
+};
+
+const PeRestoredPatchSite k_pe_precinct_m109_patches[1] = {
+    /* +000DF0: Script_LoadGeomState 0x1 -> 0x0 (disable auto walk-in camera switch; opened on Cross instead) */
+    {0x0DF0u, 3u, {0x00002082u, 0x00000000u, 0x00000001u, 0u, 0u, 0u}, 2u, 0x00000000u},
 };
 
 const PeRestoredDoor k_pe_precinct_doors[2] = {
@@ -47,7 +54,11 @@ const unsigned k_pe_precinct_examine_count =
     (unsigned)(sizeof k_pe_precinct_examines / sizeof k_pe_precinct_examines[0]);
 
 int pe_precinct_patch_m053(uint8_t *room, size_t size) {
-    return pe_restored_apply_patches(room, size, k_pe_precinct_m053_patches, 6u);
+    return pe_restored_apply_patches(room, size, k_pe_precinct_m053_patches, 7u);
+}
+
+int pe_precinct_patch_m109(uint8_t *room, size_t size) {
+    return pe_restored_apply_patches(room, size, k_pe_precinct_m109_patches, 1u);
 }
 
 const PeRestoredDoor *pe_precinct_door_for_room(int room) {

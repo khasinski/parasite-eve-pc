@@ -26,7 +26,7 @@ static void wr32(uint8_t *p, uint32_t v) {
 static void populate_vanilla_m053(uint8_t *buf, size_t size) {
     unsigned i, w;
     memset(buf, 0xCC, size);
-    for (i = 0; i < 6; ++i) {
+    for (i = 0; i < 7; ++i) {
         const PeRestoredPatchSite *s = &k_pe_precinct_m053_patches[i];
         for (w = 0; w < s->word_count; ++w) {
             wr32(buf + s->offset + (size_t)w * 4u, s->expected[w]);
@@ -35,13 +35,13 @@ static void populate_vanilla_m053(uint8_t *buf, size_t size) {
 }
 
 int main(void) {
-    /* 1. M053 all-or-nothing patcher (via shared pe_restored_apply_patches) */
+    /* 1. M053 & M109 all-or-nothing patchers (via shared pe_restored_apply_patches) */
     {
         uint8_t buf[0x1000];
         unsigned i;
         populate_vanilla_m053(buf, sizeof buf);
         assert(pe_precinct_patch_m053(buf, sizeof buf) == 1);
-        for (i = 0; i < 6; ++i) {
+        for (i = 0; i < 7; ++i) {
             const PeRestoredPatchSite *s = &k_pe_precinct_m053_patches[i];
             assert(rd32(buf + s->offset + (size_t)s->replace_index * 4u) == s->replacement);
         }
@@ -56,6 +56,16 @@ int main(void) {
 
         /* Truncated buffer refused */
         assert(pe_precinct_patch_m053(buf, 0x600) == 0);
+
+        /* M109 View-1 auto-switch patch */
+        memset(buf, 0xCC, sizeof buf);
+        for (i = 0; i < k_pe_precinct_m109_patches[0].word_count; ++i) {
+            wr32(buf + k_pe_precinct_m109_patches[0].offset + (size_t)i * 4u,
+                 k_pe_precinct_m109_patches[0].expected[i]);
+        }
+        assert(pe_precinct_patch_m109(buf, sizeof buf) == 1);
+        assert(rd32(buf + k_pe_precinct_m109_patches[0].offset + 8u) == 0u);
+        assert(pe_precinct_patch_m109(buf, sizeof buf) == 1);
     }
 
     /* 2. Door & examine lookup (via shared pe_restored_find_examine) */

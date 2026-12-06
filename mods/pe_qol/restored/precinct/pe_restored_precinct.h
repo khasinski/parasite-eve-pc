@@ -52,13 +52,15 @@ typedef struct PePrecinctRanking {
     PePrecinctRankRow rows[PE_PRECINCT_RANK_ROWS];
 } PePrecinctRanking;
 
-extern const PeRestoredPatchSite k_pe_precinct_m053_patches[6];
+extern const PeRestoredPatchSite k_pe_precinct_m053_patches[7];
+extern const PeRestoredPatchSite k_pe_precinct_m109_patches[1];
 extern const PeRestoredDoor k_pe_precinct_doors[2];
 extern const PeRestoredExamine k_pe_precinct_examines[];
 extern const unsigned k_pe_precinct_examine_count;
 
 /* Pure standalone-testable helpers */
 int pe_precinct_patch_m053(uint8_t *room, size_t size);
+int pe_precinct_patch_m109(uint8_t *room, size_t size);
 const PeRestoredDoor *pe_precinct_door_for_room(int room);
 void pe_precinct_ranking_init(PePrecinctRanking *r);
 uint32_t pe_precinct_drill_score(uint32_t clear_frames, uint32_t damage_taken);

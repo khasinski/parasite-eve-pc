@@ -25,8 +25,10 @@ static int s_sparkle = 1;
 static int s_examine = 1;
 static int s_drill_enabled = 1;
 static int s_m053_patched;
+static int s_m109_patched;
 static int s_prev_room;
 static int s_place_at_hatch;
+static int s_viewing_board;
 
 static PePrecinctRanking s_ranking;
 static const PeExtensionSection s_ext_section = {
@@ -174,13 +176,25 @@ static void precinct_init(const char *mod_id, int *enabled_flag) {
         &s_drill_enabled, NULL);
 }
 
+static void set_camera_view(int view) {
+    int v = view;
+    int *args[1] = {&v};
+    Script_LoadGeomState(args);
+}
+
 static void precinct_scene_start(int room) {
     const uint32_t from_var = g_ScriptVariableBank[SCRIPT_VAR_ROOM];
+    s_viewing_board = 0;
     if (room == PE_PRECINCT_M053_ARMORY && g_GameState.loaded_scene_assets) {
         size_t bytes = (size_t)g_RoomSectorTable[PE_PRECINCT_M053_ARMORY - 1].roomSectors * 2048u;
         s_m053_patched = pe_precinct_patch_m053((uint8_t *)g_GameState.loaded_scene_assets, bytes);
-        pe_mod_log("pe_qol", "restored/precinct: M053 exit patch %s",
+        pe_mod_log("pe_qol", "restored/precinct: M053 patch %s",
                    s_m053_patched ? "applied" : "skipped");
+    } else if (room == PE_PRECINCT_M109_ARMORY && g_GameState.loaded_scene_assets) {
+        size_t bytes = (size_t)g_RoomSectorTable[PE_PRECINCT_M109_ARMORY - 1].roomSectors * 2048u;
+        s_m109_patched = pe_precinct_patch_m109((uint8_t *)g_GameState.loaded_scene_assets, bytes);
+        pe_mod_log("pe_qol", "restored/precinct: M109 board-view patch %s",
+                   s_m109_patched ? "applied" : "skipped");
     }
     if (s_visual_door && (room == PE_PRECINCT_M052_OFFICE || room == PE_PRECINCT_M108_OFFICE)) {
         pe_restored_door_upload(room == PE_PRECINCT_M108_OFFICE);
@@ -231,7 +245,10 @@ static void handle_examine(const PeRestoredExamine *ex) {
         } else {
             snprintf(msg, sizeof msg, "NYPD Tactical Training Unit:\n%s", board);
         }
-        pe_restored_text_show(msg);
+        if (pe_restored_text_show(msg)) {
+            set_camera_view(1);
+            s_viewing_board = 1;
+        }
         return;
     }
 
@@ -249,6 +266,12 @@ static void precinct_frame(int room, uint32_t pad_pressed, int aya_x, int aya_y,
     const PeRestoredDoor *door;
     const PeRestoredExamine *ex;
     (void)aya_y;
+
+    if (s_viewing_board && !pe_restored_text_open()) {
+        set_camera_view(0);
+        s_viewing_board = 0;
+        return;
+    }
 
     door = pe_precinct_door_for_room(room);
     if (s_place_at_hatch > 0 && door && g_PlayerEntity) {
