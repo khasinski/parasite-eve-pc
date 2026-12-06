@@ -31,8 +31,10 @@ A builder that already applies this gown correction should append ASCII
 gun part, then `GWN1` (12 bytes total). The Wardrobe skips the repair for that
 skin. Legacy 8-byte metadata continues to work, including its gun part.
 Previously corrected assets without this marker should be marked by their
-builder to prevent additional damping. The game never writes a marker or
-changes files on disk.
+builder to prevent additional damping. The game's own disc builder
+(`adapters/pe1/pe1_npc_skin.c`) damps Melissa's and the opera actress's legs as
+it builds them and writes `GWN1`; the Wardrobe never adds a marker to, or
+otherwise changes, skins it did not build.
 
 ## Validation
 

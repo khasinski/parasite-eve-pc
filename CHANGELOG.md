@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.1-beta
+
+- Fixed the crash when buying Daniel in Wardrobe and corrected native costume generation for the North American and Japanese discs, including skeleton fitting, textures and room animations.
+- Costume writes now stage all files, close each file once and restore the previous costume if replacement fails.
+- Downloaded HD backgrounds remain available after moving or renaming a portable installation. Older absolute paths migrate automatically without downloading a duplicate pack.
+- Wardrobe weapon previews show supported guns level with their grip down.
+
 ## 0.17-beta
 
 - Fixed Acid Bullets freezing or crashing combat, including weapons combined with Tranquilizer and Burst Spray.
