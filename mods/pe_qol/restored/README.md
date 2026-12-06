@@ -1,6 +1,6 @@
 # `pe_qol/restored` — Modular Cut-Content Restoration Framework
 
-Owned by `pe_qol` and surfaced as its own top-level **F1 → Restored** section (right after **PE Enhancements** and **QoL**; every restored feature has a top-level master toggle + its own sub-page for fine-grained options, defaulting to Off).
+Owned by `pe_qol` and surfaced in **F1 → PE Enhancements → Restored** (its own section right alongside **QoL**; every restored feature has a master toggle + its own sub-page such as `Restored/NYPD Police HQ`, defaulting to Off).
 
 ## Architecture
 
