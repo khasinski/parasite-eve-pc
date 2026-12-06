@@ -1421,10 +1421,21 @@ static SDL_EnumerationResult SDLCALL Host_ImportCard(void *userdata, const char 
     return SDL_ENUM_CONTINUE;
 }
 
+/* Use the game's mapped card path, including its native separator and any
+ * Windows long-path prefix. Remove the entire "bu00/" or "bu00\\" suffix. */
+static int Host_MappedCardRoot(char *root, int capacity) {
+    const size_t suffix_length = sizeof("bu00/") - 1;
+    if (Host_CardPath(root, "bu00:*", capacity)) return 0;
+    size_t length = strlen(root);
+    if (length <= suffix_length) return 0;
+    root[length - suffix_length] = '\0';
+    return 1;
+}
+
 static int Host_InstallCardPaths(const char *base) {
-    char marker[4096], card[4096];
-    if (Host_CardPath(card, "bu00:*", sizeof(card)) || !*card) { Host_CardDiagnostic("install-card-callback", "bu00:*"); return 0; }
-    snprintf(marker, sizeof(marker), "%.*s.legacy-imported", (int)strlen(card) - 5, card);
+    char marker[4096], root[4096];
+    if (!Host_MappedCardRoot(root, sizeof(root))) { Host_CardDiagnostic("install-card-callback", "bu00:*"); return 0; }
+    snprintf(marker, sizeof(marker), "%s.legacy-imported", root);
     HostCardImport import = {.ok = 1};
     SDL_PathInfo info;
     size_t bytes = 0;
@@ -1495,7 +1506,7 @@ static int Host_InstallCardPaths(const char *base) {
     if (import.count || import.kept)
         fprintf(stderr, "Memory cards: imported %u old save(s); kept %u current save(s) over older copies.\n",
                 import.count, import.kept);
-    fprintf(stderr, "Memory cards: %.*s (bu00 is card 1, bu10 card 2)\n", (int)strlen(card) - 6, card);
+    fprintf(stderr, "Memory cards: %.*s (bu00 is card 1, bu10 card 2)\n", (int)strlen(root) - 1, root);
     Psyz_AdjustPathCB(Host_CardPath);
     return 1;
 }
@@ -2306,13 +2317,12 @@ static void Host_CardTitleScreen(void) {
 #endif
 
 static int Host_ImportStore(CardStore *store, const CardProfile **profile) {
-    char card[4096];
-    if (Host_CardPath(card, "bu00:*", sizeof(card)) || strlen(card) < 5) return 0;
-    card[strlen(card) - 4] = '\0';      /* ".../memory-cards/" */
+    char root[4096];
+    if (!Host_MappedCardRoot(root, sizeof(root))) return 0;
     const char *format = g_MemCardFilenameFormatPtr;
     *profile = format && strlen(format) > 18 && !strncmp(format + 6, g_CardProfileJapan.prefix, 12)
                    ? &g_CardProfileJapan : &g_CardProfileUsa;
-    return CardStore_Init(store, card);
+    return CardStore_Init(store, root);
 }
 
 /* Opens the panel on a file, with the picker when path is NULL, or on Save history. return_to is

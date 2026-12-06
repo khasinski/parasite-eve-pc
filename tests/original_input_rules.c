@@ -346,6 +346,32 @@ static void TestCardRoot(char *root, size_t size, const char *tag) {
     assert(!TestChdir(root));
 }
 
+#if HOST_CARD_IMPORT_UI
+static void TestImportStoreUsesGameCards(void) {
+    char prefs[4096], root[4096], folder[4096], game_path[4096];
+    const char save_name[] = "BASLUS-006620000000A";
+    const CardProfile *profile;
+    CardStore store;
+    char *cwd = SDL_GetCurrentDirectory();
+    SDL_strlcpy(prefs, host_options.user_file, sizeof(prefs));
+    TestCardRoot(root, sizeof(root), "import-store");
+    assert(Host_ImportStore(&store, &profile));
+
+    for (int card = 0; card < CARD_PORTS; ++card) {
+        char device[32];
+        snprintf(device, sizeof(device), "%s:%s", CardStore_CardLabel(card), save_name);
+        assert(!Host_CardPath(game_path, device, sizeof(game_path)));
+        TestSaveFixture(game_path, 0x41 + card);
+        assert(CardStore_LetterUsed(&store, card, g_CardProfileUsa.prefix, 0));
+    }
+    snprintf(folder, sizeof(folder), "%s/user/memory-cards/b", root);
+    assert(!CardStore_Exists(folder));
+    assert(!TestChdir(cwd));
+    SDL_free(cwd);
+    SDL_strlcpy(host_options.user_file, prefs, sizeof(host_options.user_file));
+}
+#endif
+
 static void TestLateCardImport(void) {
     char *cwd = SDL_GetCurrentDirectory();
     char prefs[4096], root[4096], legacy[4200], current[4096], marker[4200];
@@ -1043,6 +1069,9 @@ int main(int argc, char **argv) {
     snprintf(host_options.user_file, sizeof(host_options.user_file), "%s/preferences.toml", test_directory);
 
     TestUserCardMigration();
+#if HOST_CARD_IMPORT_UI
+    TestImportStoreUsesGameCards();
+#endif
     TestLateCardImport();
     TestOldCardMarker();
     snprintf(host_options.user_file, sizeof(host_options.user_file), "%s/preferences.toml", test_directory);
