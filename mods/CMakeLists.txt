@@ -715,7 +715,8 @@ if(BUILD_TESTING)
     set_tests_properties(mod-skin-build PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
     # Parasite Eve's own characters as skins against build_skin.py: needs PE_TEST_DISC and/or PE_TEST_JP_DISC.
     pe_feature_test(pe1-npc-skin ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_npc_skin_test.c ${pe_import_core_sources}
-        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_disc_layout.c
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c
         pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-pe1-npc-skin PRIVATE host/import pe_wardrobe)
     set_tests_properties(mod-pe1-npc-skin PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
@@ -828,7 +829,8 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST)
     set_tests_properties(mod-model PROPERTIES ENVIRONMENT "PE_MODEL_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     pe_feature_test(present ${PROJECT_SOURCE_DIR}/tests/pe_mod_present_test.c host/pe_present.c)
     pe_feature_test(pe1-skins ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_skins_test.c pe_wardrobe/adapters/pe1/pe1_disc_builder.c
-        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_disc_layout.c ${pe_import_core_sources})
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c ${pe_import_core_sources})
     target_include_directories(test-mod-pe1-skins PRIVATE host/import pe_wardrobe)
     pe_feature_test(stage ${PROJECT_SOURCE_DIR}/tests/pe_mod_stage_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
     pe_feature_test(preview-graphics ${PROJECT_SOURCE_DIR}/tests/pe_mod_preview_graphics_test.c host/pe_model_stage.c host/pe_preview_graphics.c)

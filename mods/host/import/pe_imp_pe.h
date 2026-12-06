@@ -90,7 +90,15 @@ void pe_imp_rot_yxz(const int a[3], PeM3 out);
 void pe_imp_mm(const PeM3 a, const PeM3 b, PeM3 out);
 void pe_imp_mv(const PeM3 a, const double v[3], double out[3]);
 void pe_imp_transpose(const PeM3 a, PeM3 out);
+/* retarget.to_yxz. At gimbal lock (x = +-90 degrees) y and z turn about one axis, and the two
+ * rules split it differently:
+ *   pe_imp_to_yxz         the importer's (re2 skins): y = atan2(sx * m01, m00), when the y-z column
+ *                         norm falls under 1e-6.
+ *   pe_imp_to_yxz_onto_y  the bridge's current build_skin.py: all of it on y, y = atan2(-m20, m00),
+ *                         when |sx| > 0.99999 (Aya's forearm rests at x = 3072). */
+typedef void (*PeImpToYxz)(const PeM3 m, int out[3]);
 void pe_imp_to_yxz(const PeM3 m, int out[3]);
+void pe_imp_to_yxz_onto_y(const PeM3 m, int out[3]);
 /* World (rotation, translation) of every part: pose_mats. has[c] set for parts the commands visit. */
 void pe_imp_pose_mats(const PeImpMd *md, const int tr[3], const int (*ang)[3], int nang,
                       PeM3 *rot, double (*pos)[3], uint8_t *has);
@@ -112,6 +120,11 @@ void pe_imp_shoulder_deltas(const PeImpMd *src, const PeImpMd *dst, const PeImpM
 void pe_imp_retarget_world(const PeImpMd *src, const int (*ang)[3], int nang, const PeImpMd *dst,
                            const PeImpMap *mp, const int (*idle)[3], int nidle, const PeImpCorr *corr,
                            const uint8_t *straight, int (*out)[3]);
+/* The same with a chosen gimbal rule (pe_imp_retarget_world uses pe_imp_to_yxz). out[c] is written
+ * for every part the commands visit; the rest are left as they were. */
+void pe_imp_retarget_world_with(const PeImpMd *src, const int (*ang)[3], int nang, const PeImpMd *dst,
+                                const PeImpMap *mp, const int (*idle)[3], int nidle, const PeImpCorr *corr,
+                                const uint8_t *straight, PeImpToYxz to_yxz, int (*out)[3]);
 
 /* ---- the rows rooms install for Aya (room_player_rows), both discs, by fingerprint ---- */
 typedef struct { uint32_t fp; PeImpBuf data; } PeImpRoomRow;

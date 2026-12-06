@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "3cb20123689535b9514c29687af4066c0a19f47e528370cd808cacc1bb5eab8f"
+      "sha256": "510305a067ec8a9e379dca28ae728833c173b474fa50cd41da6e850fdd76086d"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4674,7 +4674,7 @@
     },
     {
       "path": "mods/host/import/pe_imp_pe.h",
-      "sha256": "d80893ec149d45d9d9aab434311bb0f41bcd63c4e5ca5d77f043c0ff058bd2ff"
+      "sha256": "b86003ad316b3e415611ba575f4b29081c68347dc9e322a35d77104ee1e6b631"
     },
     {
       "path": "mods/host/import/pe_imp_rig.h",
@@ -4686,11 +4686,11 @@
     },
     {
       "path": "mods/host/import/pe_imp_pe_model.c",
-      "sha256": "f6ca0dbb9e034a9c77ad99b5e8325def2b5514268f4366dc253c47b292f3102b"
+      "sha256": "127c35475f1458b5f668b7983008cfd0184e8f49276b852ad40b26bf410759aa"
     },
     {
       "path": "mods/host/import/pe_imp_pe_retarget.c",
-      "sha256": "166402b92af794ca539cff3f3a7f888c752d14d533e6bfea662c17d8da0b1b03"
+      "sha256": "b75af299e531cd441c5adef1bbad41986538b4a4d5c81c3ff1fceb477757d5e4"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_build.h",
@@ -5134,7 +5134,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.c",
-      "sha256": "a7d00abc800dd84370ed873fef6e18bb00581441712884134166a9bd744a1c49"
+      "sha256": "49960527407564fd347044b5e9558ca299ed4ec7de1ba2042e320d08597f64f3"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.h",
@@ -5151,6 +5151,14 @@
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skins_table.h",
       "sha256": "f0f7c39cc06227a95826b0d457b6f364f88e9a050783f9527e86d2d9103bdf1e"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_aya_layout.c",
+      "sha256": "8b87e8120098723c30bab136708dbf334856b780ba5cb8aebb33d7e1f596e028"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_aya_layout.h",
+      "sha256": "ac1d95591cc7be635e632ef1ae009d9b2c54b9f9a1b46f2475f85209d986add5"
     }
   ]
 }

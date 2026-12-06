@@ -1,7 +1,7 @@
 /* A Parasite Eve character as a player skin: build_skin.py's build() in C (see the header).
  *
  * Ported from psxrecomp-decomp-bridge tools/pe_assets (build_skin.py with its gown legs and
- * movement radius, retarget.py's to_yxz with its gimbal case; MIT) on top of the importer's
+ * movement radius, retarget.py; MIT) on top of the importer's
  * byte-exact ports of the same tools (mods/host/import/pe_imp_pe*.c). Python's evaluation order is
  * kept: sums start at 0 and add left to right, round() is half to even (nearbyint), dicts keep the
  * last value written for a key, sorted() sorts. */
@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "pe1_npc_skin.h"
+#include "pe1_aya_layout.h"
 #include "pe1_disc_layout.h"
 
 #define AYA_AREA     12
@@ -22,64 +23,12 @@
 
 #define SAY(...) do { if (why && why_size) snprintf(why, why_size, __VA_ARGS__); } while (0)
 
-static const double PI = 3.141592653589793;   /* Python's math.pi */
 static const PeM3 I3 = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)rd16(p) | (uint32_t)rd16(p + 2) << 16; }
 static void wr16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static void wr32(uint8_t *p, uint32_t v) { wr16(p, (uint16_t)v); wr16(p + 2, (uint16_t)(v >> 16)); }
-
-/* ---- retarget.py, as build_skin uses it ---- */
-
-static int round_turn(double a) { return (int)((long long)nearbyint(a * 4096 / (2 * PI)) & 4095); }
-
-/* to_yxz: at gimbal lock (Aya's forearm rests at x = 3072) y and z share one axis; all of it goes
- * on y. This is the bridge's current to_yxz; the importer's shared one (pe_imp_to_yxz) keeps an
- * older gimbal rule for the re2 skins, so it is not used here. */
-static void to_yxz(const PeM3 m, int out[3]) {
-    double sx = -m[1][2], x, y, z;
-    sx = sx < -1.0 ? -1.0 : sx > 1.0 ? 1.0 : sx;
-    x = asin(sx);
-    if (fabs(sx) > 0.99999) y = atan2(-m[2][0], m[0][0]), z = 0.0;
-    else y = atan2(m[0][2], m[2][2]), z = atan2(m[1][0], m[1][1]);
-    out[0] = round_turn(x), out[1] = round_turn(y), out[2] = round_turn(z);
-}
-
-/* retarget_world with the to_yxz above. Parts the commands never visit stay zero (None there). */
-static void retarget_world(const PeImpMd *src, const int (*ang)[3], int nang, const PeImpMd *dst, const PeImpMap *mp,
-                           const int (*idle)[3], int nidle, const PeImpCorr *corr, const uint8_t *straight,
-                           int (*out)[3]) {
-    PeM3 sw[MAXP], tw[MAXP];
-    uint8_t shas[MAXP];
-    int parent[MAXP];
-    pe_imp_world_rotations(src, ang, nang, sw, shas);
-    pe_imp_parents(dst, parent);
-    memset(out, 0, sizeof(int[3]) * (size_t)(dst->parts > 0 ? dst->parts : 0));
-    for (int i = 0; i < dst->ncmds; i++) {
-        const int c = dst->cmds[i];
-        PeM3 local;
-        if (c < 0 || c >= MAXP) continue;
-        const double (*pw)[3] = parent[c] >= 0 ? (const double (*)[3])tw[parent[c]] : I3;
-        const int s = mp->map[c];
-        int a[3];
-        if (s >= 0 && shas[s]) {
-            PeM3 want, t;
-            memcpy(want, sw[s], sizeof want);
-            if (corr && corr->has[c]) pe_imp_mm(want, corr->m[c], want);
-            pe_imp_transpose(pw, t);
-            pe_imp_mm(t, want, local);
-            to_yxz(local, a);
-        } else {
-            if (straight[c]) a[0] = a[1] = a[2] = 0;
-            else if (c < nidle) memcpy(a, idle[c], sizeof a);
-            else a[0] = a[1] = a[2] = 0;
-            pe_imp_rot_yxz(a, local);
-        }
-        if (c < dst->parts) memcpy(out[c], a, sizeof a);
-        pe_imp_mm(pw, local, tw[c]);
-    }
-}
 
 /* ---- build_skin.damp_angle ---- */
 static void quat_of(const PeM3 M, double q[4]) {
@@ -119,27 +68,15 @@ static void damp_angle(const int angle[3], const int rest[3], double k, int out[
     Q[1][0] = 2 * (x * y + z * w), Q[1][1] = 1 - 2 * (x * x + z * z), Q[1][2] = 2 * (y * z - x * w);
     Q[2][0] = 2 * (x * z - y * w), Q[2][1] = 2 * (y * z + x * w), Q[2][2] = 1 - 2 * (x * x + y * y);
     pe_imp_mm(R0, Q, M);
-    to_yxz(M, out);
+    pe_imp_to_yxz_onto_y(M, out);
 }
 
-/* ---- AyaLayout: the skin's parts renumbered to Aya's, on Aya's tree ---- */
-typedef struct {
-    int n;                         /* Aya's parts */
-    int aya_parent[MAXP], skin_parent[MAXP];   /* -1 None, -2 not a part */
-    int32_t aya_tz[MAXP];
-    int mp[MAXP];                  /* skin part -> Aya part (< n), -1 */
-    int by_aya[MAXP];              /* Aya part -> skin part, -1 */
-    int via[MAXP][MAXP], nvia[MAXP];   /* unmapped pieces above a mapped part, nearest first */
-    uint8_t passthru[MAXP];
-    int extras[MAXP], nextras, owner[MAXP];
-    PeImpMap held[2];              /* semantic_mapping(src, aya) for the other skeletons */
-    int held_parts[2];
-} Layout;
-
+/* ---- the build's state ---- */
 typedef struct {
     PeImpMd src;
     PeImpMap mp;
     PeImpCorr corr;
+    PeImpMap held;                 /* semantic_mapping(src, aya): its rows as the jacket's parts */
     int used;
 } AltSource;
 
@@ -160,267 +97,17 @@ typedef struct {
     uint8_t gown_legs[MAXP];
     int gown;
     double follow, ratio;
-    Layout L;
+    Pe1AyaLayout L;
 } Ctx;
-
-static int layout_init(Layout *L, const PeImpMd *aya, const PeImpMd *md, const PeImpMap *mp, char *why, size_t why_size) {
-    memset(L, 0, sizeof *L);
-    L->n = aya->parts;
-    if (pe_imp_parents(aya, L->aya_parent) || pe_imp_parents(md, L->skin_parent)) { SAY("a skeleton can't be read"); return -1; }
-    for (int a = 0; a < MAXP; a++) L->aya_tz[a] = a < aya->parts ? aya->ptab[a].tz : 0;
-    for (int s = 0; s < MAXP; s++) L->mp[s] = mp->map[s] >= 0 && mp->map[s] < L->n ? mp->map[s] : -1;
-    for (;;) {                     /* a mapped part that doesn't fit Aya's tree becomes a folded piece */
-        int bad[MAXP], nbad = 0, folded = 0;
-        for (int a = 0; a < MAXP; a++) L->by_aya[a] = -1;
-        for (int s = 0; s < MAXP; s++) if (L->mp[s] >= 0) L->by_aya[L->mp[s]] = s;
-        memset(L->passthru, 0, sizeof L->passthru);
-        for (int s = 0; s < MAXP; s++) {
-            int p, target, q;
-            const int a = L->mp[s];
-            if (a < 0) continue;
-            L->nvia[s] = 0;
-            p = L->skin_parent[s];
-            while (p >= 0 && L->mp[p] < 0) { L->via[s][L->nvia[s]++] = p; p = L->skin_parent[p]; }
-            if (p == -2) { SAY("the character's skeleton is broken"); return -1; }
-            target = p >= 0 ? L->mp[p] : -1;
-            q = L->aya_parent[a];
-            while (q != target) {
-                if (q == -2) { SAY("Aya's skeleton is broken"); return -1; }
-                if (q == -1 || L->by_aya[q] >= 0) { bad[nbad++] = s; break; }
-                L->passthru[q] = 1;
-                q = L->aya_parent[q];
-            }
-        }
-        if (!nbad) break;
-        for (int i = 0; i < nbad; i++) if (L->mp[bad[i]] != 0) folded++;   /* never the root */
-        if (!folded) { SAY("the character's skeleton does not fit Aya's"); return -1; }
-        for (int i = 0; i < nbad; i++) if (L->mp[bad[i]] != 0) L->mp[bad[i]] = -1;
-    }
-    if (L->by_aya[0] < 0) { SAY("the character has no root part"); return -1; }
-    L->nextras = 0;
-    for (int s = 0; s < md->parts; s++) {
-        int p;
-        if (L->mp[s] >= 0) continue;
-        L->extras[L->nextras++] = s;
-        p = L->skin_parent[s];
-        while (p >= 0 && L->mp[p] < 0) p = L->skin_parent[p];
-        if (p == -2) { SAY("the character's skeleton is broken"); return -1; }
-        L->owner[s] = p >= 0 ? p : L->by_aya[0];
-    }
-    return 0;
-}
-
-static void const_angle(const Ctx *c, int s, int out[3]) {
-    if (c->straight[s] || s >= c->nidle) out[0] = out[1] = out[2] = 0;
-    else memcpy(out, c->idle[s], sizeof(int[3]));
-}
-
-/* piece(s): (rotation, translation) of skin part s in its skin parent's frame */
-static void piece(const Ctx *c, int s, PeM3 r, double tr[3]) {
-    int a[3];
-    const_angle(c, s, a);
-    pe_imp_rot_yxz(a, r);
-    tr[0] = 0, tr[1] = 0, tr[2] = (double)c->md.ptab[s].tz;
-}
-
-/* to_owner(e): piece e's frame to its owner's frame */
-static int to_owner(const Ctx *c, int e, PeM3 Rm, double t[3]) {
-    int x = e, guard = 0;
-    memcpy(Rm, I3, sizeof(PeM3));
-    t[0] = t[1] = t[2] = 0;
-    while (x != c->L.owner[e]) {
-        PeM3 r, nr;
-        double tr[3], v[3];
-        if (x < 0 || x >= c->md.parts || ++guard > MAXP) return -1;
-        piece(c, x, r, tr);
-        pe_imp_mm(r, Rm, nr);
-        memcpy(Rm, nr, sizeof nr);
-        pe_imp_mv(r, t, v);
-        for (int i = 0; i < 3; i++) t[i] = v[i] + tr[i];
-        x = c->L.skin_parent[x];
-    }
-    return 0;
-}
-
-static int32_t joint_tz(const Ctx *c, int s) {
-    double vec[3] = {0, 0, (double)c->md.ptab[s].tz};
-    for (int i = 0; i < c->L.nvia[s]; i++) {
-        PeM3 r;
-        double tr[3], v[3];
-        piece(c, c->L.via[s][i], r, tr);
-        pe_imp_mv(r, vec, v);
-        for (int k = 0; k < 3; k++) vec[k] = v[k] + tr[k];
-    }
-    if (fabs(vec[0]) > 2 || fabs(vec[1]) > 2)                 /* a bent folded piece: the length on z */
-        return (int32_t)nearbyint(copysign(sqrt(((0.0 + vec[0] * vec[0]) + vec[1] * vec[1]) + vec[2] * vec[2]),
-                                           vec[2] != 0 ? vec[2] : 1));
-    return (int32_t)nearbyint(vec[2]);
-}
 
 /* held_angles: a row of another Aya skeleton as angles indexed like the jacket's */
 static void held_angles(const Ctx *c, int which, const int (*ang)[3], int nang, int (*out)[3]) {
-    const PeImpMap *m = &c->L.held[which];
+    const PeImpMap *m = &c->alt[which].held;
     for (int a = 0; a < c->L.n; a++) {
         if (m->map[a] >= 0 && m->map[a] < nang) memcpy(out[a], ang[m->map[a]], sizeof(int[3]));
         else if (a < c->naya_idle) memcpy(out[a], c->aya_idle[a], sizeof(int[3]));
         else out[a][0] = out[a][1] = out[a][2] = 0;
     }
-}
-
-static void layout_angles(const Ctx *c, const int (*skin)[3], const int (*aya_ang)[3], int naya, int (*out)[3]) {
-    const Layout *L = &c->L;
-    for (int a = 0; a < L->n; a++) {
-        const int s = L->by_aya[a];
-        if (s >= 0) {
-            if (L->nvia[s]) {
-                PeM3 Rm, r, nr;
-                pe_imp_rot_yxz(skin[s], Rm);
-                for (int i = 0; i < L->nvia[s]; i++) {
-                    pe_imp_rot_yxz(skin[L->via[s][i]], r);
-                    pe_imp_mm(r, Rm, nr);
-                    memcpy(Rm, nr, sizeof nr);
-                }
-                to_yxz(Rm, out[a]);
-            } else {
-                memcpy(out[a], skin[s], sizeof(int[3]));
-            }
-        } else if (L->passthru[a] || a >= naya) {
-            out[a][0] = out[a][1] = out[a][2] = 0;
-        } else {
-            memcpy(out[a], aya_ang[a], sizeof(int[3]));
-        }
-    }
-}
-
-/* AyaLayout.model: Aya's part table and tree, vertices regrouped per part. */
-static int layout_model(const Ctx *c, const uint8_t *raw, uint32_t rawn, PeImpBuf *res, char *why, size_t why_size) {
-    const Layout *L = &c->L;
-    const PeImpMd *aya = &c->aya;
-    uint32_t parts, verts, nd, mcb, at, vat, cat, dat, sec_at, bounds_at, proj_at, uv_at;
-    uint32_t pk[4];
-    int32_t *remap = NULL;
-    uint8_t *o = NULL;
-    uint32_t nremap = 0, total_v = 0;
-    int rc = -1;
-    if (rawn < 0x1C) { SAY("the character model is cut short"); return -1; }
-    parts = raw[2], verts = rd16(raw + 6), mcb = rd16(raw + 0x18);
-    for (int k = 0; k < 4; k++) pk[k] = rd16(raw + 8 + 2 * k);
-    nd = pk[0] + pk[1] + pk[2] + pk[3];
-    at = 0x1C + 12 * parts;
-    vat = at, at += 8 * verts;
-    cat = at, at += 4 * verts;
-    dat = at, at += 12 * nd;
-    sec_at = at, at += 16;
-    bounds_at = at, at += 16 * parts;
-    proj_at = at, at += 8;
-    at += (mcb + 3) / 4 * 4;
-    uv_at = at;
-    if (uv_at > rawn || parts > MAXP) { SAY("the character model is cut short"); return -1; }
-
-    /* vertices in the new order: for each Aya part, its skin part's, then its folded pieces' */
-    for (int a = 0; a < L->n; a++) {
-        const int s = L->by_aya[a];
-        if (s < 0) continue;
-        total_v += rd16(raw + 0x1C + 12 * s + 2);
-        for (int i = 0; i < L->nextras; i++)
-            if (L->owner[L->extras[i]] == s) total_v += rd16(raw + 0x1C + 12 * L->extras[i] + 2);
-    }
-    {
-        const uint64_t size = 0x1Cull + 12ull * L->n + 12ull * total_v + 12ull * nd + 16 + 16ull * L->n + 8 +
-                              ((uint64_t)aya->ncmds + 3) / 4 * 4 + (rawn - uv_at);
-        if (total_v > 0xFFFF || size > (64u << 20)) { SAY("the character model is too large"); return -1; }
-        o = calloc(1, (size_t)size);
-        remap = malloc((verts ? verts : 1) * sizeof *remap);
-        if (!o || !remap) { SAY("out of memory"); goto done; }
-        res->n = (uint32_t)size;
-    }
-    for (uint32_t i = 0; i < verts; i++) remap[i] = -1;
-    {
-        const uint32_t pt = 0x1C, nv = pt + 12u * (uint32_t)L->n, nc = nv + 8u * total_v, ndat = nc + 4u * total_v;
-        const uint32_t nsec = ndat + 12u * nd, nbounds = nsec + 16, nproj = nbounds + 16u * (uint32_t)L->n;
-        const uint32_t ncmd = nproj + 8, nuv = ncmd + ((uint32_t)aya->ncmds + 3) / 4 * 4;
-        uint32_t out_v = 0;
-        memcpy(o, raw, 0x1C);
-        for (int a = 0; a < L->n; a++) {
-            const int s = L->by_aya[a];
-            uint8_t *row = o + pt + 12u * (uint32_t)a;
-            if (s >= 0) {
-                const uint32_t start = out_v, vs = rd16(raw + 0x1C + 12 * s), vc = rd16(raw + 0x1C + 12 * s + 2);
-                if (vs + vc > verts) { SAY("the character model's parts run past its vertices"); goto done; }
-                for (uint32_t i = vs; i < vs + vc; i++) {
-                    if (remap[i] < 0) nremap++;
-                    remap[i] = (int32_t)out_v;
-                    memcpy(o + nv + 8 * out_v, raw + vat + 8 * i, 8);
-                    memcpy(o + nc + 4 * out_v, raw + cat + 4 * i, 4);
-                    out_v++;
-                }
-                for (int x = 0; x < L->nextras; x++) {
-                    const int e = L->extras[x];
-                    PeM3 Rm;
-                    double t[3];
-                    uint32_t evs, evc;
-                    if (L->owner[e] != s) continue;
-                    if (to_owner(c, e, Rm, t)) { SAY("a folded piece has no owner"); goto done; }
-                    evs = rd16(raw + 0x1C + 12 * e), evc = rd16(raw + 0x1C + 12 * e + 2);
-                    if (evs + evc > verts) { SAY("the character model's parts run past its vertices"); goto done; }
-                    for (uint32_t i = evs; i < evs + evc; i++) {
-                        const uint8_t *v = raw + vat + 8 * i;
-                        const double p[3] = {(int16_t)rd16(v), (int16_t)rd16(v + 2), (int16_t)rd16(v + 4)};
-                        double q[3];
-                        pe_imp_mv(Rm, p, q);
-                        if (remap[i] < 0) nremap++;
-                        remap[i] = (int32_t)out_v;
-                        for (int k = 0; k < 3; k++) {
-                            const double r = nearbyint(q[k] + t[k]);
-                            const long long w = r < -32768 ? -32768 : r > 32767 ? 32767 : (long long)r;
-                            wr16(o + nv + 8 * out_v + 2 * k, (uint16_t)(int16_t)w);
-                        }
-                        memcpy(o + nv + 8 * out_v + 6, v + 6, 2);
-                        memcpy(o + nc + 4 * out_v, raw + cat + 4 * i, 4);
-                        out_v++;
-                    }
-                }
-                wr16(row, (uint16_t)start);
-                wr16(row + 2, (uint16_t)(out_v - start));
-                row[4] = raw[0x1C + 12 * s + 4];
-                wr32(row + 8, (uint32_t)joint_tz(c, s));
-                memcpy(o + nbounds + 16u * (uint32_t)a, raw + bounds_at + 16u * (uint32_t)s, 16);
-            } else {
-                row[4] = 1;
-                wr32(row + 8, (uint32_t)(L->passthru[a] ? 0 : L->aya_tz[a]));
-                wr16(o + nbounds + 16u * (uint32_t)a + 14, 0xFFFF);        /* 0, .., 0, -1 */
-            }
-        }
-        if (nremap != verts) { SAY("regrouping the character's vertices lost %u", (unsigned)(verts - nremap)); goto done; }
-        memcpy(o + ndat, raw + dat, 12u * nd);
-        for (uint32_t k = 0; k < nd; k++)
-            for (int j = 0; j < 4; j++) {
-                uint8_t *p = o + ndat + 12 * k + 4 + 2 * j;
-                const uint16_t v = rd16(p);
-                if (v < verts && remap[v] >= 0) wr16(p, (uint16_t)remap[v]);
-            }
-        memcpy(o + nsec, raw + sec_at, 16);
-        memcpy(o + nproj, raw + proj_at, 8);
-        for (int i = 0; i < aya->ncmds; i++) o[ncmd + i] = (uint8_t)aya->cmds[i];
-        memcpy(o + nuv, raw + uv_at, rawn - uv_at);
-        o[2] = (uint8_t)L->n;
-        {
-            const unsigned anchor = rd16(raw + 0x12);
-            int anchor_skin = L->by_aya[0], mp_of;
-            if (anchor < MAXP && L->mp[anchor] >= 0) anchor_skin = (int)anchor;
-            else
-                for (int x = 0; x < L->nextras; x++) if ((unsigned)L->extras[x] == anchor) anchor_skin = L->owner[anchor];
-            mp_of = anchor_skin >= 0 && anchor_skin < MAXP && L->mp[anchor_skin] >= 0 ? L->mp[anchor_skin] : 0;
-            wr16(o + 0x12, (uint16_t)mp_of);
-        }
-        wr16(o + 0x18, (uint16_t)aya->ncmds);
-    }
-    res->b = o, o = NULL;
-    rc = 0;
-done:
-    if (rc) res->b = NULL, res->n = 0;
-    free(o), free(remap);
-    return rc;
 }
 
 /* skin_collision.movement_radius_offset */
@@ -558,8 +245,7 @@ static int load_alt_sources(Ctx *c, PeImpPe *pe, char *why, size_t why_size) {
     /* ALT_SOURCES is keyed by part count: a later skeleton with the same count replaces the earlier */
     if (c->alt[0].used && c->alt[1].used && c->alt[0].src.parts == c->alt[1].src.parts) c->alt[0].used = 0;
     for (int i = 0; i < 2; i++) {
-        c->L.held_parts[i] = c->alt[i].src.parts;
-        if (pe_imp_semantic_mapping(&c->alt[i].src, &c->aya, &c->L.held[i])) { SAY("Aya's dress skeletons can't be mapped"); return -1; }
+        if (pe_imp_semantic_mapping(&c->alt[i].src, &c->aya, &c->alt[i].held)) { SAY("Aya's dress skeletons can't be mapped"); return -1; }
     }
     return 0;
 }
@@ -588,16 +274,17 @@ static int retarget_row(const Ctx *c, const PeImpBuf *blob, uint32_t off, PeImpB
         const PeImpMap *smp = which < 0 ? &c->mp : &c->alt[which].mp;
         const PeImpCorr *scorr = which < 0 ? &c->corr : &c->alt[which].corr;
         if (pe_imp_anim_frame(blob, off, f, &fr)) goto done;
-        retarget_world(src, (const int (*)[3])fr.ang, fr.n, &c->md, smp, (const int (*)[3])c->idle, c->nidle, scorr,
-                       c->straight, skin);
+        memset(skin, 0, sizeof skin);                          /* parts the commands never visit: None */
+        pe_imp_retarget_world_with(src, (const int (*)[3])fr.ang, fr.n, &c->md, smp, (const int (*)[3])c->idle,
+                                   c->nidle, scorr, c->straight, pe_imp_to_yxz_onto_y, skin);
         if (c->gown)
             for (int s = 0; s < c->md.parts; s++)
                 if (c->gown_legs[s] && s < c->nidle) damp_angle(skin[s], c->idle[s], c->follow, skin[s]);
         if (which < 0) {
-            layout_angles(c, (const int (*)[3])skin, (const int (*)[3])fr.ang, fr.n, ang + (size_t)f * n);
+            pe1_aya_layout_angles(&c->L, (const int (*)[3])skin, (const int (*)[3])fr.ang, fr.n, ang + (size_t)f * n);
         } else {
             held_angles(c, which, (const int (*)[3])fr.ang, fr.n, held);
-            layout_angles(c, (const int (*)[3])skin, (const int (*)[3])held, n, ang + (size_t)f * n);
+            pe1_aya_layout_angles(&c->L, (const int (*)[3])skin, (const int (*)[3])held, n, ang + (size_t)f * n);
         }
         for (int k = 0; k < 3; k++) tr[f][k] = (double)fr.tr[k] * c->ratio;
     }
@@ -761,7 +448,7 @@ static int prepare(Ctx *c, const PeImpBuf *room, Pe1NpcModel *m, uint8_t **raw, 
     if (r != 1) return r;
     if (pe1_layout_scan_texture(*raw, m, &c->md, scan, why, why_size) != 1) return 0;
     if (pe_imp_semantic_mapping(&c->aya, &c->md, &c->mp)) { SAY("the character's skeleton is not a body Aya's moves fit"); return 0; }
-    if (layout_init(&c->L, &c->aya, &c->md, &c->mp, why, why_size)) return 0;
+    if (pe1_aya_layout_fit(&c->L, &c->aya, &c->md, &c->mp, why, why_size)) return 0;
     return 1;
 }
 
@@ -818,6 +505,7 @@ int pe1_npc_skin_build(PeImpPe *pe, const Pe1NpcSpec *spec, const PeImpProgress 
     }
     if (load_idle(c, &room)) FAIL("the character's animations can't be read");
     pe_imp_straight_parts(&c->md, c->straight);
+    const Pe1AyaPose rest = {(const int (*)[3])c->idle, c->nidle, c->straight};
     pe_imp_shoulder_deltas(&c->aya, &c->md, &c->mp, (const int (*)[3])c->aya_idle, c->naya_idle,
                            (const int (*)[3])c->idle, c->nidle, &c->corr);
     if (load_alt_sources(c, pe, why, why_size)) goto done;
@@ -827,7 +515,7 @@ int pe1_npc_skin_build(PeImpPe *pe, const Pe1NpcSpec *spec, const PeImpProgress 
     /* the model, its texture moved to the player's slot and its parts to Aya's */
     pe1_layout_copy_texture(vram, &scan, image, pal);
     pe1_layout_retarget_uvs(raw, &m, &c->md, &scan);
-    if (layout_model(c, raw, m.end, &model, why, why_size)) goto done;
+    if (pe1_aya_layout_model(&c->L, &rest, raw, m.end, &model, why, why_size)) goto done;
     if (movement_radius_at(c->aya_blob.b, c->aya_blob.n, c->aya_off, &rad_at)) FAIL("Aya's model can't be read");
     radius = (int16_t)rd16(c->aya_blob.b + rad_at);
     if (radius <= 0 || movement_radius_at(model.b, model.n, 0, &rad_at)) FAIL("the character model can't be read back");
