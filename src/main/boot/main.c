@@ -1355,6 +1355,7 @@ typedef struct HostCardImport {
     unsigned count, kept, rejected;
     char *created[128];
     const char *listed;     /* the marker's list, "\n"-delimited; NULL when none */
+    const char *entry_prefix; /* "" for legacy roots, "b/" for 0.17 stray memory-cards/b */
     SDL_Time before;        /* an empty 0.7 marker's write time, else 0 */
     char *added;            /* entries considered by this pass, "\n"-delimited */
     size_t added_length;
@@ -1405,7 +1406,8 @@ static SDL_EnumerationResult SDLCALL Host_ImportCard(void *userdata, const char 
     /* Port is encoded by the legacy directory supplied to EnumerateDirectory. */
     size_t length = strlen(dirname);
     unsigned port = length >= 4 && dirname[length - 3] == '1';
-    snprintf(entry, sizeof(entry), "\nbu%u0/%s\n", port, name);
+    snprintf(entry, sizeof(entry), "\n%sbu%u0/%s\n",
+             import->entry_prefix ? import->entry_prefix : "", port, name);
     if (Host_CardImportListed(import, entry)) return SDL_ENUM_CONTINUE;
     if (!Host_CardImportRecord(import, entry)) { import->ok = 0; return SDL_ENUM_CONTINUE; }
     SDL_Time arrived = info.create_time > info.modify_time ? info.create_time : info.modify_time;
@@ -1487,6 +1489,7 @@ static int Host_InstallCardPaths(const char *base) {
      * imports (issue #350), once and without overwriting existing saves. */
     const char *roots[] = {cwd, base, stray_b};
     for (unsigned root = 0; root < sizeof(roots) / sizeof(roots[0]); ++root) if (roots[root]) {
+        import.entry_prefix = (roots[root] == stray_b) ? "b/" : "";
         for (unsigned port = 0; port < 2; ++port) {
             char source[8192];
             snprintf(source, sizeof(source), "%sbu%u0", roots[root], port);

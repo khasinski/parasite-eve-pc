@@ -382,7 +382,7 @@ static void TestImportStoreUsesGameCards(void) {
 }
 
 static void TestRecoverStray017Saves(void) {
-    char prefs[4096], root[4096], stray_dir[4200], stray_file[4260], current[4096];
+    char prefs[4096], root[4096], stray_dir[4200], stray_file[4260], current[4096], marker[4200];
     char *cwd = SDL_GetCurrentDirectory();
     SDL_strlcpy(prefs, host_options.user_file, sizeof(prefs));
     TestCardRoot(root, sizeof(root), "recover-017-b");
@@ -390,6 +390,12 @@ static void TestRecoverStray017Saves(void) {
     /* Existing save on Card 1 Slot A must never be overwritten. */
     assert(!Host_CardPath(current, "bu00:BASLUS-006620000000A", sizeof(current)));
     TestSaveFixture(current, 0x11);
+
+    /* Pre-seed .legacy-imported with an older bu10 Slot A entry to prove 0.17 b/ recovery
+     * uses its own "b/" namespace and is not blocked by pre-0.17 legacy imports. */
+    snprintf(marker, sizeof(marker), "%s/user/memory-cards/.legacy-imported", root);
+    const char seed[] = "# legacy\nbu10/BASLUS-006620000000A\n";
+    assert(SDL_SaveFile(marker, seed, sizeof(seed) - 1));
 
     /* Stray 0.17 saves in memory-cards/b/bu00 (conflicts) and memory-cards/b/bu10 (free). */
     snprintf(stray_dir, sizeof(stray_dir), "%s/user/memory-cards/b/bu00", root);
@@ -409,6 +415,11 @@ static void TestRecoverStray017Saves(void) {
     assert(TestFileHasFill(current, 0x11));
     assert(!Host_CardPath(current, "bu10:BASLUS-006620000000A", sizeof(current)));
     assert(TestFileHasFill(current, 0x33));
+
+    /* If the player later deletes the recovered save, it stays deleted on the next launch. */
+    assert(SDL_RemovePath(current));
+    assert(Host_InstallCardPaths(NULL));
+    assert(!CardStore_Exists(current));
 
     assert(!TestChdir(cwd));
     SDL_free(cwd);
