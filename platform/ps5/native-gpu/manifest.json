@@ -4090,7 +4090,7 @@
     },
     {
       "path": "mods/host/pe_model.h",
-      "sha256": "4a7c6e8d8aa773760f5eac167eb0049fcef1a8f677d042a9312c63269f3a40cf"
+      "sha256": "f5c43c7ee17d9829059fa0a52f0987587d7da4efef5d295e2c61348581d7cc4d"
     },
     {
       "path": "mods/host/pe_model_skin.c",
