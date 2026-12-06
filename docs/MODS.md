@@ -27,6 +27,10 @@ portable mode it is the `userdata` folder beside the game. The game creates thes
 | `quicksave_<slot>.pec` | Quick save slots. The Japanese release uses `quicksave_jp_<slot>.pec`. |
 | `pe_collection.ini`, `pe_wardrobe.ini` | Bestiary and Wardrobe unlocks, kept across every game. |
 
+Downloaded HD background packs use paths relative to `mods/upscale`, so moving or renaming
+the portable game folder keeps the existing pack. Older absolute paths are migrated
+automatically when the matching pack is present in that folder; no download is needed.
+
 Language packs can also go in the `lang` folder beside the game.
 
 ## Using a manually downloaded HD background pack

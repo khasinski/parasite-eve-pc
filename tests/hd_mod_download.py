@@ -54,8 +54,36 @@ class Installer(unittest.TestCase):
      result=subprocess.run(args,cwd=launch,env=env,capture_output=True,text=True,timeout=30)
      self.assertEqual(result.returncode,0,(mode,result.stdout,result.stderr))
      pointer=expected/'mods/upscale/active.json';self.assertTrue(pointer.is_file(),mode)
-     self.assertTrue(pathlib.Path(json.loads(pointer.read_text())['directory']).is_relative_to(expected),mode)
+     self.assertTrue((pointer.parent/json.loads(pointer.read_text())['directory']).is_relative_to(expected),mode)
      if mode=='override':self.assertFalse((install/'userdata').exists())
+     original=json.loads(pointer.read_text());leaf=original['directory']
+     self.assertEqual(pathlib.Path(leaf).name,leaf)
+     # Simulate both modern pointers and legacy absolute paths after a rename.
+     for legacy in (False,True,'windows'):
+      saved={**original,'directory':str(pointer.parent/leaf) if legacy is True else ('C:\\old-game\\userdata\\mods\\upscale\\'+leaf if legacy=='windows' else leaf)}
+      pointer.write_text(json.dumps(saved))
+      moved=install.with_name(install.name+'-moved');install.rename(moved)
+      if mode=='override':
+       relocated=expected.with_name(expected.name+'-moved');expected.rename(relocated);expected=relocated;env['PE_CONFIG_HOME']=str(expected)
+      else:expected=moved/'userdata'
+      exe=moved/exe.relative_to(install);install=moved;pointer=expected/'mods/upscale/active.json'
+      verify=[str(exe)]+(['--portable'] if mode=='flag' else [])+['--verify-backgrounds']
+      result=subprocess.run(verify,cwd=launch,env={**env,'PE_HD_SERVER':'http://127.0.0.1:1'},capture_output=True,text=True,timeout=30)
+      self.assertEqual(result.returncode,0,(mode,legacy,result.stdout,result.stderr))
+      self.assertEqual(json.loads(pointer.read_text())['directory'],leaf)
+      before=server.downloads
+      result=subprocess.run(verify[:-1]+['--download-backgrounds'],cwd=launch,env=env,capture_output=True,text=True,timeout=30)
+      self.assertEqual(result.returncode,0,(mode,legacy,result.stdout,result.stderr));self.assertEqual(server.downloads,before)
+      self.assertEqual([p.name for p in pointer.parent.iterdir() if p.is_dir()],[leaf])
+     for invalid in ('../'+leaf,'nested/'+leaf,'/outside/'+leaf,leaf.replace('v0.1-','v9.9-')):
+      pointer.write_text(json.dumps({**original,'directory':invalid}))
+      result=subprocess.run(verify,cwd=launch,env=env,capture_output=True,text=True,timeout=30)
+      self.assertNotEqual(result.returncode,0,(mode,invalid))
+     pointer.write_text(json.dumps(original))
+     manifest=pointer.parent/leaf/'manifest.json';contents=manifest.read_bytes()
+     metadata=json.loads(contents);metadata['version']='9.9';manifest.write_text(json.dumps(metadata))
+     result=subprocess.run(verify,cwd=launch,env=env,capture_output=True,text=True,timeout=30)
+     self.assertNotEqual(result.returncode,0,mode);manifest.write_bytes(contents)
     self.assertFalse((launch/'userdata').exists())
    finally:server.shutdown();server.server_close()
 
@@ -71,7 +99,7 @@ class Installer(unittest.TestCase):
     return subprocess.run([str(BINARY),command],env={**env,**(extra or {})},cwd=root,capture_output=True,text=True,timeout=45)
    pointer=config/'mods/upscale/active.json'
    try:
-    result=run();self.assertEqual(result.returncode,0,result.stdout+result.stderr);self.assertTrue(pointer.is_file(),f'Installer wrote to the wrong Unicode path: {result.stdout} / {result.stderr}; files: {list(root.rglob(chr(42)))}');old=pointer.read_bytes();installed=pathlib.Path(json.loads(old)['directory']);self.assertEqual((installed/(KEY+'.webp')).read_bytes(),b'background material')
+    result=run();self.assertEqual(result.returncode,0,result.stdout+result.stderr);self.assertTrue(pointer.is_file(),f'Installer wrote to the wrong Unicode path: {result.stdout} / {result.stderr}; files: {list(root.rglob(chr(42)))}');old=pointer.read_bytes();installed=pointer.parent/json.loads(old)['directory'];self.assertEqual((installed/(KEY+'.webp')).read_bytes(),b'background material')
     self.assertIn('X-PE-Version',server.client_headers);self.assertIn('X-PE-Build',server.client_headers);self.assertIn('ParasiteEve/',server.client_headers['User-Agent'])
     for headers in (server.catalog_headers,server.client_headers):self.assertEqual(headers.get('X-PE-HD-Features'),'underlay-v1,static-matte-v1,selective-matte-v1,widescreen-layers-v2')
     self.assertEqual(server.downloads,1);result=run();self.assertEqual(result.returncode,0,result.stdout);self.assertEqual(server.downloads,1);self.assertEqual(pointer.read_bytes(),old)
@@ -89,6 +117,6 @@ class Installer(unittest.TestCase):
      self.assertFalse(list((config/'mods/upscale').glob('*.partial*')),mode)
     self.assertFalse(list(root.rglob('escape.webp')))
     (installed/(KEY+'.webp')).write_bytes(b'damaged on disk');self.assertNotEqual(run('--verify-backgrounds').returncode,0)
-    server.mode='good';result=run();self.assertEqual(result.returncode,0,result.stdout);new=pathlib.Path(json.loads(pointer.read_bytes())['directory']);self.assertNotEqual(new,installed);self.assertEqual((new/(KEY+'.webp')).read_bytes(),b'background material');self.assertEqual((installed/(KEY+'.webp')).read_bytes(),b'damaged on disk')
+    server.mode='good';result=run();self.assertEqual(result.returncode,0,result.stdout);new=pointer.parent/json.loads(pointer.read_bytes())['directory'];self.assertNotEqual(new,installed);self.assertEqual((new/(KEY+'.webp')).read_bytes(),b'background material');self.assertEqual((installed/(KEY+'.webp')).read_bytes(),b'damaged on disk')
    finally:server.shutdown();server.server_close()
 if __name__=='__main__':unittest.main()
