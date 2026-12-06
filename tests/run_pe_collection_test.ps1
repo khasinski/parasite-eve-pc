@@ -1,27 +1,27 @@
 param([string]$BuildDirectory)
+# Builds and runs CTest's mod-collection (mods/CMakeLists.txt) in a configured PE_MODS build with
+# BUILD_TESTING on. The target owns the source list, importer core and psyz link, so this helper
+# can't fall behind the code the way a hand-written compile line did.
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if (!$BuildDirectory) { $BuildDirectory=Join-Path $root 'build-mods' }
 $cache=[IO.File]::ReadAllText((Join-Path $BuildDirectory 'CMakeCache.txt'))
-$match=[regex]::Match($cache,'(?m)^CMAKE_C_COMPILER:[A-Z]+=(.+)\r?$')
-if (!$match.Success) { throw 'Configure the native CMake build first.' }
-$compiler=$match.Groups[1].Value.Trim()
-$output=Join-Path $BuildDirectory 'test-pe-mod-collection.exe'
-$compileArgs=@('-D__psyz','-DPE_MODS=1','-std=c11','-O1','-fno-strict-aliasing','-Wno-pointer-sign')
-foreach ($path in @('include','mods/host','mods/pe_collection','mods/pe_wardrobe','mods/pe_wardrobe/adapters/pe1','third_party/psyz/psyz/include','third_party/psyz/external/SDL/include')) {
-    $compileArgs+='-I'; $compileArgs+=Join-Path $root $path
+function Get-CacheValue([string]$name) {
+    $match=[regex]::Match($cache,"(?m)^$([regex]::Escape($name)):[A-Z]+=(.+?)\r?$")
+    if (!$match.Success) { throw "Configure the native CMake build first ($name missing)." }
+    return $match.Groups[1].Value.Trim()
 }
-$compileArgs+=Join-Path $root 'tests/pe_mod_collection_test.c'
-foreach ($file in @('pe_collection.c','pe_profile.c','pe_bestiary.c','pe_pack_pe1.c')) {
-    $compileArgs+=Join-Path $root "mods/pe_collection/$file"
+$cmake=Get-CacheValue 'CMAKE_COMMAND'
+$ctest=Get-CacheValue 'CMAKE_CTEST_COMMAND'
+if (!(Test-Path $ctest)) {   # some toolchains ship cmake without ctest: use the one on PATH
+    $found=Get-Command ctest -ErrorAction SilentlyContinue
+    if (!$found) { throw "ctest not found ($ctest, nor on PATH)." }
+    $ctest=$found.Source
 }
-$compileArgs+=Join-Path $root 'mods/host/pe_preview_graphics.c'
-foreach ($file in @('pe_wardrobe_mod.c','pe_wardrobe_profile.c','pe_wardrobe.c','pe_wardrobe_game.c','adapters/pe1/pe1_wardrobe_adapter.c','adapters/pe1/pe1_costumes.c')) {
-    $compileArgs+=Join-Path $root "mods/pe_wardrobe/$file"
+if ((Get-CacheValue 'PE_MODS') -notmatch '^(ON|TRUE|1)$' -or (Get-CacheValue 'BUILD_TESTING') -notmatch '^(ON|TRUE|1)$') {
+    throw 'The collection test needs a build configured with -DPE_MODS=ON -DBUILD_TESTING=ON.'
 }
-$compileArgs+='-o'; $compileArgs+=$output
-& $compiler @compileArgs
+& $cmake --build $BuildDirectory --target test-mod-collection
 if ($LASTEXITCODE -ne 0) { throw 'Collection test compilation failed.' }
-$env:PE_TEST_DIR=$BuildDirectory
-& $output
+& $ctest --test-dir $BuildDirectory -R '^mod-collection$' --output-on-failure
 if ($LASTEXITCODE -ne 0) { throw 'Collection regression test failed.' }

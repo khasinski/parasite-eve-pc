@@ -660,33 +660,6 @@ if(BUILD_TESTING)
         target_compile_options(test-menu-call-abi PRIVATE -fno-asynchronous-unwind-tables)
     endif()
     add_test(NAME original-menu-call-abi COMMAND test-menu-call-abi)
-    # Collection + Wardrobe mods through their services, hooks and F1 rows, with the PE1 Wardrobe
-    # adapter registered; host and game are stubbed in the test (tests/run_pe_collection_test.ps1).
-    if(PE_MODS AND "pe_collection" IN_LIST PE_MOD_LIST AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
-        add_executable(test-pe-mod-collection tests/pe_mod_collection_test.c
-            mods/pe_collection/pe_collection.c mods/pe_collection/pe_profile.c
-            mods/pe_collection/pe_bestiary.c mods/pe_collection/pe_pack_pe1.c
-            mods/host/pe_preview_graphics.c
-            mods/pe_wardrobe/pe_wardrobe_mod.c mods/pe_wardrobe/pe_wardrobe_profile.c
-            mods/pe_wardrobe/pe_wardrobe.c mods/pe_wardrobe/pe_wardrobe_game.c
-            mods/pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c mods/pe_wardrobe/adapters/pe1/pe1_costumes.c)
-        target_include_directories(test-pe-mod-collection PRIVATE include mods/host mods/pe_collection
-            mods/pe_wardrobe mods/pe_wardrobe/adapters/pe1
-            ${PSYZ_DIR}/psyz/include ${PSYZ_DIR}/external/SDL/include)
-        target_compile_definitions(test-pe-mod-collection PRIVATE __psyz PE_MODS=1)
-        if(MSVC)
-            target_compile_options(test-pe-mod-collection PRIVATE /UNDEBUG)
-        else()
-            target_compile_options(test-pe-mod-collection PRIVATE -UNDEBUG -Wno-pointer-sign)
-        endif()
-        add_test(NAME mods-collection-clean COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_CURRENT_BINARY_DIR}/collection-test")
-        add_test(NAME mods-collection-dir COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/collection-test")
-        set_tests_properties(mods-collection-clean PROPERTIES FIXTURES_SETUP collection-scratch)
-        set_tests_properties(mods-collection-dir PROPERTIES FIXTURES_SETUP collection-scratch DEPENDS mods-collection-clean)
-        add_test(NAME mods-collection COMMAND test-pe-mod-collection)
-        set_tests_properties(mods-collection PROPERTIES FIXTURES_REQUIRED collection-scratch TIMEOUT 60
-            ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/collection-test")
-    endif()
     if(NOT EMSCRIPTEN)
         add_executable(test-crash-report tests/original_input_rules.c
             src/main/boot/crash_report.c src/main/boot/crash_report_posix.c)
