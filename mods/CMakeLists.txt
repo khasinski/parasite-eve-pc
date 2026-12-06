@@ -113,6 +113,7 @@ set(pe_host_sources
     host/pe_inventory_api.c
     host/pe_shop_api.c
     host/pe_extension_store.c
+    host/pe_chrysler_save.c
     host/pe_checkpoint_game.c
     host/pe_economy_policy.c
     host/pe_content_api.c
@@ -747,6 +748,7 @@ if(BUILD_TESTING AND "pe_economy" IN_LIST PE_MOD_LIST)
 endif()
 if(BUILD_TESTING)
     pe_feature_test(registry ${PROJECT_SOURCE_DIR}/tests/pe_mod_registry_test.c host/pe_registry.c)
+    pe_feature_test(chrysler-save ${PROJECT_SOURCE_DIR}/tests/pe_chrysler_save_test.c)
     pe_feature_test(debug-control ${PROJECT_SOURCE_DIR}/tests/pe_mod_debug_control_test.c ${pe_debug_sources})   # host: any mod list
     pe_feature_test(combat-presets ${PROJECT_SOURCE_DIR}/tests/pe_combat_presets_test.c host/pe_combat_presets.c)
     target_compile_definitions(test-mod-combat-presets PRIVATE PE_COMBAT_PRESETS=1)

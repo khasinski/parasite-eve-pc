@@ -20,6 +20,7 @@
 #include "pe_game.h"
 #include "pe_extension_store.h"
 #include "pe_checkpoint_game.h"
+#include "pe_chrysler_save.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe1/battle_modifiers.h"
@@ -140,6 +141,14 @@ static int pe_load(int slot, int title) {
         pe_toast(msg);
         return 0;
     }
+    /* Native checks first, as a checkpoint's are: admission runs the records' load preparation. */
+    if (state == PE_CHECKPOINT_SLOT_LEGACY && pe_mod_load_admit(path, g_MemCardFileBuffer)) {
+        pe_toast("Older quick save can't be loaded: its mod data was refused"); return 0;
+    }
+    if (pe_chrysler_save_admit_quickload(g_MemCardFileBuffer)) {
+        pe_toast("Older Chrysler quick save has no floor layout; use a regular save");
+        return 0;
+    }
     /* A movie stops as a skipped one does; open menus go with the scene. */
     if (!title) {
         if (Draw_CheckDrawStatus() != 0) {
@@ -148,11 +157,7 @@ static int pe_load(int slot, int title) {
         }
         MenuWidget_InitPool();
     }
-    /* Native checks first, as a checkpoint's are: admission runs the records' load preparation. */
-    if (state == PE_CHECKPOINT_SLOT_LEGACY && pe_mod_load_admit(path, g_MemCardFileBuffer)) {
-        pe_toast("Older quick save can't be loaded: its mod data was refused"); return 0;
-    }
-    if(pe_checkpoint_commit_portable())return 0;
+    if(title ? pe_checkpoint_commit_from_title() : pe_checkpoint_commit_portable())return 0;
     token=g_SceneDispatchToken;
     snprintf(msg, sizeof msg, "Quick loaded slot %d", slot);
     pe_toast(msg);

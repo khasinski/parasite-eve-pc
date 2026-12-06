@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "19e0a4f4a043e6455fa8ac66f579ff6878fd92dbccdd2acf096d34d2607432a3"
+      "sha256": "a7929f4641f30397c7af25994aa12448e0cffdbb386556777dcb2f8328c65fc7"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -3922,11 +3922,11 @@
     },
     {
       "path": "mods/host/pe_checkpoint_game.c",
-      "sha256": "4d827a98d4cade3af8fbe8894a42958d83d3bd7730c3d5c461e70d7743d2af4a"
+      "sha256": "9c7ba96c28fee00923c34eb71e820683ea21bfc10b496e750397dd44610b1b35"
     },
     {
       "path": "mods/host/pe_checkpoint_game.h",
-      "sha256": "dcdfbd835fe278e4e2c129ae4296558a57a259eb25febf137968cf39bce97767"
+      "sha256": "f8977ff8053934eb37de80781551c5e4a1a45cbfa486486ca53f084c76526da2"
     },
     {
       "path": "mods/host/pe_checkpoint_qol.h",
@@ -3958,7 +3958,7 @@
     },
     {
       "path": "mods/host/pe_debug_control.c",
-      "sha256": "99264891640ec77e9315e718bd1105fed18dece6a8edcc0caff395d0445cd4d4"
+      "sha256": "17c7d8f21dba428e87d3e0b79ade43def9402c6310590433daa29cf5fa297806"
     },
     {
       "path": "mods/host/pe_disc_assets.c",
@@ -3990,11 +3990,11 @@
     },
     {
       "path": "mods/host/pe_extension_store.c",
-      "sha256": "52cb032048cfa41d80bde6a7d4a9ead67ccd7bfd1f2c8b027ae606e33ae2e221"
+      "sha256": "75a5485bde6211744c1daf8c89fadd653c64760ea41240d9cb3fcd9fde4b910a"
     },
     {
       "path": "mods/host/pe_extension_store.h",
-      "sha256": "82fd17a5897a816c7cedd2fa923f84763532a31a4f8a519d60c562b630f7c998"
+      "sha256": "5c0ba6030a20ed4fea01ecd53dffbef53e01a9f57cabd21b8c8d0a52a4c82c2a"
     },
     {
       "path": "mods/host/pe_file_io.h",
@@ -4058,7 +4058,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "889f24ee1b31c5adbff07856056f166a3fe0b9346d37713bcd7ec4307794abcb"
+      "sha256": "308a499587507c841084247d22b425e4168d375b939d42a2a0a9771c582a25e4"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4430,7 +4430,7 @@
     },
     {
       "path": "mods/pe_quicksave/pe_quicksave.c",
-      "sha256": "0e91ce8bb11acc132681e3764f7ae8a90a533691c81f62f8206a07c8951f1fb0"
+      "sha256": "1bd6d41e4b3f1e2fa20cc1f808c320c00d89eaa0d9673f7df1660207aef62b4e"
     },
     {
       "path": "mods/pe_rebalance/pe_atb_items.c",
@@ -5123,6 +5123,14 @@
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_game.c",
       "sha256": "96649bdd2d2e7af14776203ca33b7418a4daae3f0011e5355c3786d50fa11a83"
+    },
+    {
+      "path": "mods/host/pe_chrysler_save.c",
+      "sha256": "530859343905f2b94a2dcadd2e30268ca77b45ce182d8d212d2f3d531fe13be3"
+    },
+    {
+      "path": "mods/host/pe_chrysler_save.h",
+      "sha256": "f70901de54a63ff7954a7f4ab27d19f4733f67e7be67991f0bbcbcde4c6918eb"
     }
   ]
 }
