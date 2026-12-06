@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "a7929f4641f30397c7af25994aa12448e0cffdbb386556777dcb2f8328c65fc7"
+      "sha256": "e5582932fae94b11e29bddf017c75fb9104b6c2eff6412593e21381be8482a99"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4201,6 +4201,14 @@
       "sha256": "39e9ab2ebf9426e1f9829bee2c389def8f3ecc004c8a67ecad05803e7518d27f"
     },
     {
+      "path": "mods/host/pe_viewer.c",
+      "sha256": "c51f0a43fc4cc419d3709815b8d7930a18ec4ba88880251cd9b0461b4d8e680e"
+    },
+    {
+      "path": "mods/host/pe_viewer.h",
+      "sha256": "5c5d4f80d2ee1acaed54d964cc7d5e58f4ed84028a478d4f085044620dc62022"
+    },
+    {
       "path": "mods/host/ui/pe_toast.c",
       "sha256": "ad06e560ba0881c47896007b296be029a820ec101ccaab89c707bc499a498199"
     },
@@ -4302,7 +4310,7 @@
     },
     {
       "path": "mods/pe_collection/pe_bestiary_menu.c",
-      "sha256": "278aa646c7cc0515dc0e006a3e6e5f1dd57599d738ae20d8c8d02795eeae2d2a"
+      "sha256": "a089ddb2afa0234d4e5f3ceed3fb708c5f210feaea086c4bac3ecb5ac86799e7"
     },
     {
       "path": "mods/pe_collection/pe_collection.c",
@@ -5082,7 +5090,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_menu.c",
-      "sha256": "df1bfbc981f4305244d73e287f278bd6a04af03f09f4f65c65524ad34d50cbc5"
+      "sha256": "635f3af6a6d6290ae259dc51cc89878a227e86ffcb2dce317d68909f686bc87c"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_gown.h",

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../mods/host/pe_main_menu.c"
+#include "../mods/host/pe_viewer.c"
 #include "../mods/pe_collection/pe_bestiary_menu.c"
 static size_t frame_bytes, max_frame_bytes;
 _Alignas(RenderTexturedQuad) static unsigned char packet_arena[0x4000];
@@ -192,10 +193,10 @@ static void check_all_lines(void) {
  }
  for(int i=0;i<4;++i) {while(s_info_text[i][offsets[i]]==0x0F)++offsets[i];assert(s_info_text[i][offsets[i]]==G_END);}
  int selected=s_screen.list->cursor_y;
- while(s_info_top<s_info_count-PE_INFO_ROWS) {send(PE_MENU_R2|PE_MENU_REPEAT);draw_all();}
+ while(s_info_top<s_info_count-PE_INFO_ROWS) {send(PE_MENU_R2|PE_VIEWER_REPEAT);draw_all();}
  assert(s_screen.list->cursor_y==selected);
  int last=s_info_top;send(PE_MENU_R2);assert(s_info_top==last);
- while(s_info_top)send(PE_MENU_L2|PE_MENU_REPEAT);
+ while(s_info_top)send(PE_MENU_L2|PE_VIEWER_REPEAT);
  send(PE_MENU_L2);assert(s_info_top==0);
 }
 int main(void) {
@@ -209,11 +210,19 @@ int main(void) {
  send(PE_MENU_R2);assert(s_info_top==1);
  send(0x4000);draw_all();assert(s_info_top==0 && pe_current()==1);
  send(PE_MENU_R1);draw_all();assert(s_info_top==0 && pe_current()==7);
- send(PE_MENU_TRIANGLE);assert(s_stage.fullscreen);
- send(PE_MENU_CROSS);assert(!s_stage.fullscreen);
- int yaw=s_stage.yaw;send(PE_MENU_RIGHT);assert(s_stage.yaw==yaw+96);
- send(PE_MENU_LEFT);assert(s_stage.yaw==yaw);
- send(PE_MENU_SQUARE);assert(s_paused);
+ send(PE_MENU_TRIANGLE);assert(s_viewer.stage.fullscreen);
+ send(PE_MENU_CROSS);assert(!s_viewer.stage.fullscreen);
+ int yaw=s_viewer.stage.yaw;send(PE_VIEWER_RIGHT);assert(s_viewer.stage.yaw==yaw+96);
+ send(PE_VIEWER_LEFT);assert(s_viewer.stage.yaw==yaw);
+ send(PE_VIEWER_SQUARE);assert(s_viewer.paused);
+ { /* the shared viewer's watchdog: no menu frame drawn for 3 game frames hides the picture, once */
+  draw_all();const int before=hides;
+  pe_on_frame(NULL,NULL);pe_on_frame(NULL,NULL);assert(hides==before && s_shown>=0);
+  pe_on_frame(NULL,NULL);assert(hides==before+1 && s_shown==-1);
+  pe_on_frame(NULL,NULL);assert(hides==before+1);
+  draw_all();assert(s_shown>=0);
+  assert(!pe_input(s_screen.panel,PE_VIEWER_SQUARE|PE_VIEWER_REPEAT) && s_viewer.paused);   /* a held Square doesn't toggle */
+ }
  known=PE_BESTIARY_MET;draw_all();check_all_lines();
  known=0;draw_all();assert(s_info_top==0);
  assert(s_info_count<=PE_INFO_ROWS && !help_offers_scroll());   /* one page: no Info page in the title bar */
