@@ -53,7 +53,10 @@ static int pe_items(void) {
     const int n = s_mode ? pe_ward_weapons_count() : pe_wardrobe_owned_count() + 1;
     return n < PE_MAX ? n : PE_MAX;
 }
-static const char *pe_item_group(int i) { return s_mode ? pe_ward_weapon_group(i) : pe_group_name(pe_costume(i)); }
+static const char *pe_item_group(int i) {
+    const char *g = s_mode ? pe_ward_weapon_group(i) : pe_group_name(pe_costume(i));
+    return g ? g : "";
+}
 static const char *pe_item_name(int i) {
     const PeCostume *c = pe_costume(i);
     return s_mode ? pe_ward_weapon_name(i) : c ? c->name : "Aya's own clothes";
@@ -67,16 +70,8 @@ static int pe_current(void) {
 /* Six names of at most 16 glyphs plus 72 info glyphs stay below 10 KB of native
  * text packets, reserving over 6 KB of the 16 KB menu arena for the stock chrome. */
 static void pe_print(const char *line, int width, unsigned cap) {
-    const char *translated = pe_l10n_ui(line);
-    size_t n = 0;
-    pe_tr_ascii(s_text, cap + 1, translated);
-    while (n < sizeof s_text - 1 && s_text[n] != 0xFF) ++n;
-    if (strlen(translated) > cap || Draw_MeasureTextWidth(s_text) > width) {
-        while (n && (s_text[n] = 0xFF, Draw_MeasureTextWidth(s_text) > width)) --n;
-        if (n >= 3) s_text[n - 3] = s_text[n - 2] = s_text[n - 1] = pe_glyph('.');
-        while (n && Draw_MeasureTextWidth(s_text) > width) s_text[--n] = 0xFF;
-    }
-    Draw_PrintRawText(s_text);
+    pe_tr_ascii(s_text, sizeof s_text, pe_l10n_ui(line));
+    Draw_PrintRawText(pe_viewer_fit(s_text, cap + 1, width));   /* at most cap bytes: the packet budget */
 }
 
 static void pe_build_groups(void) {
@@ -92,7 +87,8 @@ static void pe_build_groups(void) {
 static void pe_build_members(void) {
     int i;
     s_members = 0;
-    for (i = 0; i < pe_items(); ++i)
+    if (s_category < 0 || s_category >= s_groups) s_category = 0;
+    for (i = 0; i < pe_items() && s_members < PE_MAX; ++i)
         if (!s_category || !strcmp(pe_item_group(i), s_group[s_category])) s_member[s_members++] = i;
 }
 
@@ -184,7 +180,7 @@ static void pe_set_mode(int mode) {
         for (k = 0; !mode && worn && k < pe_wardrobe_owned_count(); ++k) if (pe_wardrobe_owned(k) == worn) row = k + 1;
         s_mode_row[mode] = row;
     }
-    if (row >= s_members) row = 0;
+    if (row < 0 || row >= s_members) row = 0;
     pe_screen_rows(&s_screen, s_members ? s_members : 1, row);
 }
 
@@ -229,7 +225,6 @@ static int pe_input(MenuWidgetNode *panel, unsigned int buttons) {
 
 static int pe_on_help_text(void *ctx, void *user) {
     char line[160];
-    size_t n;
     (void)user;
     if (!s_screen.list || MenuWidget_GetCurrentNode() != s_screen.list) return 0;
     if (pe_viewer_note_text(&s_viewer)) {
@@ -246,11 +241,7 @@ static int pe_on_help_text(void *ctx, void *user) {
         else if (page < 2 + viewer) pe_viewer_help(&s_viewer, 1, page - 2, line, sizeof line);
         else snprintf(line, sizeof line, "%s", pe_l10n_ui(s_mode ? "Select: Outfits" : full ? "Select: Weapons" : "X: Wear   Select: Weapons"));
     }
-    pe_tr_ascii(s_text, sizeof s_text, line);
-    n = 0;
-    while (n < sizeof s_text - 1 && s_text[n] != 0xFF) ++n;
-    while (n && Draw_MeasureTextWidth(s_text) > 278) s_text[--n] = 0xFF;
-    *(u8 **)ctx = s_text;
+    *(u8 **)ctx = pe_viewer_fit(pe_tr_ascii(s_text, sizeof s_text, line), sizeof s_text, PE_VIEWER_TITLE_WIDTH);
     return 0;
 }
 

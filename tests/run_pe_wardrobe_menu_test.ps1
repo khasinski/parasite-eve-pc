@@ -1,4 +1,5 @@
-param([string]$BuildDirectory)
+# -Sanitize: build with AddressSanitizer and UBSan (clang), so a bad read or write stops the test.
+param([string]$BuildDirectory, [switch]$Sanitize)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if (!$BuildDirectory) { $BuildDirectory=Join-Path $root 'build-mods' }
@@ -12,6 +13,7 @@ foreach ($path in @('include','mods/host','mods/pe_wardrobe','third_party/psyz/p
     $compileArgs+='-I'; $compileArgs+=Join-Path $root $path
 }
 $compileArgs+=Join-Path $root 'tests/pe_mod_wardrobe_menu_test.c'
+if ($Sanitize) { $compileArgs+=@('-g','-fsanitize=address,undefined','-fno-sanitize-recover=undefined') }
 $compileArgs+='-o'; $compileArgs+=$output
 & $compiler @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Wardrobe menu test compilation failed.' }

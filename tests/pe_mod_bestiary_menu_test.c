@@ -143,9 +143,43 @@ static unsigned encode(unsigned char *out,unsigned size,const char *text) {
  unsigned n=0;for(;*text && n+4<size;++text) {if(*text==' '){out[n++]=0x0F;}else{out[n++]=0xF1;out[n++]=0xC5;out[n++]=1;out[n++]=1;}}
  out[n]=G_END;return n;
 }
+/* A hostile language pack (translation hardening): random text, stray and changed % directives,
+ * over-long lines, English with words around it. pe_l10n_ui must turn away what a printf could
+ * misread, and the screens must fit whatever it lets through. */
+static int fuzz_l10n;
+static uint32_t s_fz=0x2545F491u;
+static uint32_t fz(void) {s_fz^=s_fz<<13;s_fz^=s_fz>>17;s_fz^=s_fz<<5;return s_fz;}
+static uint32_t lz(void);
+static void fz_words(char *out,unsigned n) {
+ static const char letters[]="abcdefghij KLMNOP  qrstuvwxyz.,:()-";
+ for(unsigned i=0;i<n;++i)out[i]=letters[lz()%(sizeof letters-1)];out[n]=0;
+}
+/* One pack at a time: the same source gives the same text until s_pack changes (a real pack is
+ * fixed, and the screens measure a text once and draw it later). */
+static uint32_t s_pack=1,s_lz;
+static uint32_t lz(void) {s_lz^=s_lz<<13;s_lz^=s_lz>>17;s_lz^=s_lz<<5;return s_lz;}
+static const char *localize(const char *source) {
+ static char ring[16][420];static unsigned slot;
+ char *out=ring[slot++%16];
+ const size_t len=strlen(source);
+ uint32_t h=2166136261u;for(const char *c=source;*c;++c)h=(h^(unsigned char)*c)*16777619u;
+ s_lz=(h^s_pack)|1u;
+ switch(fuzz_l10n?lz()%6:0) {
+ case 0:return NULL;                                       /* no translation */
+ case 1:{static const char wild[]="aZ %%%%dsuxn*.-+#0123456789lhzq ";   /* anything, a stray % included */
+  const unsigned n=lz()%400;for(unsigned i=0;i<n;++i)out[i]=wild[lz()%(sizeof wild-1)];out[n]=0;return out;}
+ case 2:{char a[200],b[200];fz_words(a,lz()%200);fz_words(b,lz()%200);   /* the English, longer */
+  snprintf(out,420,"%s%s%s",a,source,b);return out;}
+ case 3:{snprintf(out,420,"%s",source);                   /* one byte changed */
+  if(len){static const char swap[]="%%dsnu*. 9";out[lz()%len]=swap[lz()%(sizeof swap-1)];}return out;}
+ case 4:snprintf(out,420,"%s %%",source);return out;       /* a stray % at the end */
+ default:fz_words(out,1+lz()%40);return out;               /* a short word, no directives */
+ }
+}
 const void *pe_service_get(const char *name,int version) {
- static const PeInterfaceTextApi api={.encode=encode};(void)version;
- return extended&&!strcmp(name,"interface_text")?&api:NULL;
+ static const PeInterfaceTextApi api={.localize=localize,.encode=encode},plain={.localize=localize};(void)version;
+ if(strcmp(name,"interface_text"))return NULL;
+ return extended?&api:fuzz_l10n?&plain:NULL;
 }
 static int shows, hides;
 static unsigned held;                                 /* the held pad state, in menu bits */
@@ -206,7 +240,77 @@ static void check_all_lines(void) {
  while(s_info_top)send(PE_MENU_L2|PE_VIEWER_REPEAT);
  send(PE_MENU_L2);assert(s_info_top==0);
 }
+static void test_formats_and_fit(void) {
+ /* what a pack's printf template may be */
+ assert(pe_format_well_formed("Junk %u (%d%%)") && pe_format_well_formed("no directive"));
+ assert(!pe_format_well_formed("100%") && !pe_format_well_formed("%y") && !pe_format_well_formed("% "));
+ assert(!pe_format_well_formed("%n") && !pe_format_well_formed("%*d") && !pe_format_well_formed("%.*s"));
+ assert(pe_format_compatible("Need %u Junk (have %u)","Faltan %u de chatarra (tienes %u)"));
+ assert(pe_format_compatible("Need %u Junk (have %u)","%u / %u (100%%)"));
+ assert(!pe_format_compatible("Need %u Junk (have %u)","Faltan %u (tienes %u) 100%"));   /* a stray % */
+ assert(!pe_format_compatible("Loot: %u Junk","Botín: %u %y"));
+ assert(!pe_format_compatible("Need %u","Faltan %s") && !pe_format_compatible("%s %u","%u %s"));
+ assert(!pe_format_compatible("Need %u","Faltan %u %n") && !pe_format_compatible("Need %u","Faltan"));
+ assert(pe_format_compatible("Drop 90%","Botín 90%"));    /* a label with a plain % is no format */
+ assert(pe_l10n_ui("Need %u")!=NULL);
+ /* fitting a title: whole glyphs, "..." where cut, never past the width or the buffer */
+ u8 text[64],dots[8];unsigned n;
+ extended=1;font_advance=7;
+ pe_tr_ascii(text,sizeof text,"ABCDEFGH");assert(text[32]==G_END);
+ assert(pe_viewer_fit(text,sizeof text,56)==text && text[32]==G_END);   /* fits: untouched */
+ pe_viewer_fit(text,sizeof text,35);
+ pe_text_from_ascii(dots,sizeof dots,"...");
+ for(n=0;text[n]!=G_END;n+=Pe_ExtendedGlyph(text+n,NULL)?4:1)assert(n<sizeof text);
+ assert(Draw_MeasureTextWidth(text)<=35 && n==8+3 && !memcmp(text+8,dots,3));   /* 2 glyphs + "..." */
+ pe_tr_ascii(text,sizeof text,"ABCDEFGH");pe_viewer_fit(text,sizeof text,14);assert(text[0]==G_END);   /* not even "..." */
+ const u8 half[6]={0xF1,0xC5,1,1,0xF1,0xC5};            /* a glyph cut short, no terminator */
+ memcpy(text,half,6);pe_viewer_fit(text,6,1000);assert(!memcmp(text,dots,3) && text[3]==G_END);   /* cut: "..." */
+ memcpy(text,half,6);pe_viewer_fit(text,6,7);assert(text[0]==G_END);
+ pe_tr_ascii(text,sizeof text,"ABCDEFGH");pe_viewer_fit(text,13,1000);   /* cut by size, not width */
+ assert(Draw_MeasureTextWidth(text)==5*7 && !memcmp(text+8,dots,3) && text[11]==G_END);
+ extended=0;
+ pe_text_from_ascii(text,sizeof text,"Plain title");pe_viewer_fit(text,sizeof text,1000);
+ for(n=0;text[n]!=G_END;++n){}assert(n==11);
+}
+/* Random translations through every screen the Bestiary draws: lists, details, the title bar's
+ * pages, notes. Every printf template a pack offers is checked as the screens would use it (the
+ * Windows C runtime prints a stray % quietly, so the check is asserted, not left to a crash);
+ * under -Sanitize an overrun stops the test. */
+static void test_hostile_pack(void) {
+ static const unsigned keys[]={PE_MENU_R2,PE_MENU_L2,PE_MENU_R1,PE_MENU_L1,0x4000,PE_VIEWER_SQUARE,PE_VIEWER_START};
+ const unsigned saved_known=known;
+ fuzz_l10n=1;
+ for(int round=0;round<4000;++round) {
+  extended=(int)(fz()&1);font_advance=4+(int)(fz()%7);s_pack=fz()|1u;
+  known=(unsigned[]){0,PE_BESTIARY_MET,7}[fz()%3];
+  if(fz()%8==0)send(s_viewer.stage.fullscreen?PE_MENU_CROSS:PE_MENU_TRIANGLE);
+  else send(keys[fz()%(sizeof keys/sizeof keys[0])]);
+  pe_build_info();draw_all();
+  for(int i=0;i<s_info_count;++i) {
+   const PeInfoLine *line=&s_info_lines[i];
+   memcpy(s_text,s_info_text[line->source]+line->start,line->length);s_text[line->length]=G_END;
+   assert(Draw_MeasureTextWidth(s_text)<=s_info->draw_state-4);
+  }
+  { static const char *const templates[]={"%s  HP %u  Def %u  Kills %u","Need %u Junk (have %u)",
+     "L2 R2: Info   %u / %u","Loot: %u Junk","Drop: %s","Learn its %s for %u Junk?","%s   %d / %d   Junk %u"};
+   for(unsigned i=0;i<sizeof templates/sizeof templates[0];++i) {
+    const char *r=pe_l10n_ui(templates[i]);
+    assert(r==templates[i] || (pe_format_well_formed(r) && pe_format_compatible(templates[i],r)));
+   }
+  }
+  s_said_tick=fz()%2?s_tick:-100000;
+  for(int page=0;page<8;++page) {
+   u8 *text=NULL;s_tick+=PE_HELP_TICKS;pe_on_help_text(&text,NULL);assert(text);
+   unsigned n=0;while(n<sizeof s_text&&text[n]!=G_END)++n;
+   assert(n<sizeof s_text && Draw_MeasureTextWidth(text)<=PE_VIEWER_TITLE_WIDTH);
+  }
+ }
+ fuzz_l10n=0;extended=0;font_advance=7;known=saved_known;
+ if(s_viewer.stage.fullscreen)send(PE_MENU_CROSS);
+ draw_all();
+}
 int main(void) {
+ test_formats_and_fit();
  g_DrawPacketArenaBase=g_DrawPacketCursor=packet_arena;g_DrawOrderingTableEntry=(unsigned int *)&ordering;
  pe_bestiary_menu_register("test");MenuWidgetNode from={0};pe_open(&from);
  /* right of the icon rail, under the title bar, out to the status screen's right edge */
@@ -286,9 +390,10 @@ int main(void) {
  extended=1;draw_all();check_all_lines();
  for(int i=0;i<s_info_count;++i) {const PeInfoLine *l=&s_info_lines[i];assert(s_info_text[l->source][l->start]!=0xC5);}
  extended=0;
+ test_hostile_pack();
  send(PE_MENU_CIRCLE);assert(current==&from && !s_screen.list);
  pe_open(&from);draw_all();assert(s_info_top==0);
  send(PE_MENU_CIRCLE);for(int i=0;i<24;++i)assert(!used[i]);
- printf("Bestiary checks passed: full-width panel, complete wrapped details, overflowing-space breaks, bounded scrolling, Info page only when it scrolls, selection reset, locked tiers, viewer controls, teardown; peak %zu bytes.\n",max_frame_bytes);
+ printf("Bestiary checks passed: full-width panel, complete wrapped details, overflowing-space breaks, bounded scrolling, Info page only when it scrolls, selection reset, locked tiers, viewer controls, hostile translations, teardown; peak %zu bytes.\n",max_frame_bytes);
  return 0;
 }

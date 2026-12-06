@@ -69,8 +69,14 @@ void pe_stage_reset_yaw(PeModelStage *s) {
 }
 void pe_stage_pause(PeModelStage *s, int paused) { s->paused = paused != 0; }
 
+/* The model as the cache holds it now (s->model is only trusted while drawing, which reloads it). */
+static const PeModel *pe_stage_model(const PeModelStage *s) {
+    return s->model && s->has_source ? pe_model_cached(&s->source) : NULL;
+}
+
 int pe_stage_set_anim(PeModelStage *s, int index) {
-    const int count = s->model ? pe_model_anim_count(s->model) : 1;
+    const PeModel *m = pe_stage_model(s);
+    const int count = m ? pe_model_anim_count(m) : 1;
     const int next = ((index % count) + count) % count;
     if (next != s->anim) {
         s->anim = next;
@@ -81,8 +87,9 @@ int pe_stage_set_anim(PeModelStage *s, int index) {
 }
 
 int pe_stage_anim(const PeModelStage *s, int *count, int *row_id) {
-    if (count) *count = s->model ? pe_model_anim_count(s->model) : 1;
-    if (row_id) *row_id = s->model ? pe_model_anim_id(s->model, s->anim) : -1;
+    const PeModel *m = pe_stage_model(s);
+    if (count) *count = m ? pe_model_anim_count(m) : 1;
+    if (row_id) *row_id = m ? pe_model_anim_id(m, s->anim) : -1;
     return s->anim;
 }
 

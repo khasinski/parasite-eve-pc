@@ -319,7 +319,7 @@ static void pe_row_frame(const PeModel *m, const uint8_t *row, uint32_t size, in
     uint32_t cur = 12, flags, last, frames, stride, bstride;
     memset(translation, 0, 3 * sizeof *translation);
     memset(angles, 0, (size_t)m->parts * sizeof *angles);
-    if (!row) return;
+    if (!row || size < 12) return;
     flags = b.p[0]; last = b.p[1]; frames = b.p[2];
     if (frame >= (int)frames) frame = frames ? (int)frames - 1 : 0;
     if (frame < 0) frame = 0;
@@ -414,6 +414,14 @@ const PeModel *pe_model_load(const PeModelSource *src) {
     }
     s_cache[slot].used = ++s_tick;
     return s_cache[slot].external ? s_cache[slot].external : &s_cache[slot].model;
+}
+
+const PeModel *pe_model_cached(const PeModelSource *src) {
+    int i;
+    for (i = 0; src && i < PE_CACHE; ++i)
+        if (s_cache[i].used && pe_same(&s_cache[i].src, src))
+            return s_cache[i].external ? s_cache[i].external : &s_cache[i].model;
+    return NULL;
 }
 
 void pe_model_forget(const PeModel *external) {

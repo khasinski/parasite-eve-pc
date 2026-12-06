@@ -295,9 +295,16 @@ static void pe_triangle(const PeModel *m, const PeModelFace *f, const int idx[3]
     const float den = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
     int x0, x1, y0, y1, x, y;
     uint8_t shade = 160;
-    if (fabsf(den) < 1e-6f) return;
-    x0 = (int)floorf(fminf(a.x, fminf(b.x, c.x))); x1 = (int)ceilf(fmaxf(a.x, fmaxf(b.x, c.x)));
-    y0 = (int)floorf(fminf(a.y, fminf(b.y, c.y))); y1 = (int)ceilf(fmaxf(a.y, fmaxf(b.y, c.y)));
+    if (!isfinite(den) || fabsf(den) < 1e-6f) return;
+    if (!isfinite(a.x) || !isfinite(a.y) || !isfinite(a.z) || !isfinite(b.x) || !isfinite(b.y) ||
+        !isfinite(b.z) || !isfinite(c.x) || !isfinite(c.y) || !isfinite(c.z)) return;
+    {   /* clip in float first: a far-off corner must not overflow the int conversion */
+        const float lx = fmaxf(fminf(a.x, fminf(b.x, c.x)), -1.0f), hx = fminf(fmaxf(a.x, fmaxf(b.x, c.x)), (float)out->w);
+        const float ly = fmaxf(fminf(a.y, fminf(b.y, c.y)), -1.0f), hy = fminf(fmaxf(a.y, fmaxf(b.y, c.y)), (float)out->h);
+        if (lx > hx || ly > hy) return;
+        x0 = (int)floorf(lx); x1 = (int)ceilf(hx);
+        y0 = (int)floorf(ly); y1 = (int)ceilf(hy);
+    }
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > out->w - 1) x1 = out->w - 1;

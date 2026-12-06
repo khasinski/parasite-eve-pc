@@ -2,11 +2,51 @@
 #include "pe_viewer.h"
 
 #include <stdio.h>
+#include <string.h>
 #include "pe_main_menu.h"
 #include "pe_mod_host.h"
 #include "pe_translate.h"
 #include "pe1/menu_draw_list.h"
 #include "pe1/menu_sound.h"
+#include "pe1/mod_text.h"
+#include "pe1/text.h"
+#include "pe_gametext.h"
+
+/* A glyph's bytes, never reading past left (an unterminated or cut-short text). */
+static unsigned pe_glyph_bytes(const unsigned char *p, unsigned left) {
+    return left >= 4 && p[0] == 0xF1u && Pe_ExtendedGlyph(p, NULL) ? 4u : 1u;
+}
+
+unsigned char *pe_viewer_fit(unsigned char *text, unsigned size, int width) {
+    unsigned char probe[256], dots[4];
+    unsigned n = 0, cut = 0, i, d;
+    int cut_short;
+    if (!text || !size) return text;
+    if (size > sizeof probe - 4) size = sizeof probe - 4;
+    while (n + 1 < size && text[n] != G_END) {       /* whole glyphs that fit the buffer */
+        const unsigned g = pe_glyph_bytes(text + n, size - n);
+        if (g == 1 && text[n] == 0xF1u && (size - n < 4 || text[n + 1] == 0xC5u)) break;   /* a cut glyph */
+        if (n + g + 1 > size) break;
+        n += g;
+    }
+    cut_short = text[n] != G_END;                      /* the buffer ended it: it needs "..." too */
+    text[n] = G_END;
+    if (!cut_short && Draw_MeasureTextWidth(text) <= width) return text;
+    pe_text_from_ascii(dots, sizeof dots, "...");
+    for (d = 0; dots[d] != G_END; ++d) {}
+    for (i = 0; i < n;) {                              /* the longest prefix that fits with "..." */
+        const unsigned g = pe_glyph_bytes(text + i, n - i);
+        if (i + g + d + 1 > size) break;
+        memcpy(probe, text, i + g);
+        memcpy(probe + i + g, dots, d + 1);
+        if (Draw_MeasureTextWidth(probe) > width) break;
+        cut = i += g;
+    }
+    if (cut + d + 1 <= size) { memcpy(text + cut, dots, d + 1); }
+    else text[cut] = G_END;
+    if (Draw_MeasureTextWidth(text) > width) text[0] = G_END;   /* not even "..." fits */
+    return text;
+}
 
 void pe_viewer_init(PeViewer *v, int slot, uint32_t box_rgb) {
     pe_stage_init(&v->stage, slot, box_rgb);

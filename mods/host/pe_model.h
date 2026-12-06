@@ -55,6 +55,9 @@ typedef struct PeModelAnim {
  * pe_model_release or until it falls out of that cache. NULL (and a log line) on failure. */
 const PeModel *pe_model_load(const PeModelSource *src);
 void pe_model_release_all(void);
+/* The model already in the cache for src, or NULL: no loading, no eviction, nothing changed. For
+ * queries between draws, where a pointer kept from an earlier load may since have been reused. */
+const PeModel *pe_model_cached(const PeModelSource *src);
 /* A PE_MODEL_CALLBACK provider about to free a model it returned: the cache drops it first. */
 void pe_model_forget(const PeModel *external);
 

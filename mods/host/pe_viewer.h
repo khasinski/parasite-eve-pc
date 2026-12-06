@@ -76,4 +76,11 @@ const char *pe_viewer_note_text(const PeViewer *v);
 int pe_viewer_help_pages(const PeViewer *v, int l2r2_in_box);
 void pe_viewer_help(const PeViewer *v, int l2r2_in_box, int page, char *out, size_t size);
 
+/* Fit game-encoded text (G_END-terminated, in a buffer of size bytes) to width pixels: whole
+ * glyphs only, an extended glyph's four bytes kept together, "..." where it was cut (by the
+ * width or by size). A half glyph at
+ * the end (a pack's text cut short by the encoder) is dropped first. Returns text. */
+#define PE_VIEWER_TITLE_WIDTH 278   /* a menu title bar, left of the clock */
+unsigned char *pe_viewer_fit(unsigned char *text, unsigned size, int width);
+
 #endif

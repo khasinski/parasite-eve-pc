@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from pedebug import flows
+from pedebug import flows, game
 from pedebug.runner import check
 
 # A collection profile (pe_collection.ini) that has met these creatures, all tiers shown.
@@ -190,3 +190,65 @@ def wardrobe_anims(ctx):
     ctx.expect(all(c >= 2 for c in counts), f"every outfit has several animations: {counts}")
     unhandled = [l for l in _log(s) if "(unhandled)" in l]
     ctx.expect(not unhandled, f"no unhandled buttons: {unhandled[:3]}")
+
+
+MASH = ("up", "down", "left", "right", "l1", "r1", "l2", "r2", "square", "triangle", "select", "start", "cross")
+
+
+def _to_field(s, ctx, what):
+    """Circle until no menu is up (a Yes / No, full screen, the screen, Aya's menu)."""
+    for _ in range(8):
+        if not s.state.menu:
+            return
+        _press(s, "circle", 10)
+    ctx.require(not s.state.menu, f"{what}: back in the field ({s.state.short()})")
+
+
+@check("viewer-mash", tags=("viewer", "menus"), needs=("card:C",), timeout_s=900)
+def viewer_mash(ctx):
+    """Hardening: random buttons, alone and together, held for one frame or several, on both
+    screens, box and full screen, in a fixed (seeded) order. The game must still answer and both
+    screens must open again afterwards; any crash, hang or sanitizer stop fails the check."""
+    import random
+    rng = random.Random(20261206)
+    card = ctx.card("C")
+    s = ctx.session(cards=[card], name="mash",
+                    extra_files={"pe_collection.ini": PROFILE, "pe_wardrobe.ini": WARDROBE})
+    flows.load_save(s, flows.slot_of(card))
+    presses = 0
+    for rnd in range(8):
+        screen = "bestiary" if rnd % 2 == 0 else "wardrobe"
+        _to_field(s, ctx, f"round {rnd}")
+        _press(s, "triangle", 30)
+        for _ in range(MENU_BESTIARY if screen == "bestiary" else MENU_WARDROBE):
+            _press(s, "down")
+        mark = len(_log(s))
+        _press(s, "cross", 40)
+        if screen == "bestiary":
+            ctx.require(any(l.startswith("bestiary screen:") for l in _log(s)[mark:]), f"round {rnd}: the Bestiary opened")
+        for _ in range(60):
+            mask = 0
+            for b in rng.sample(MASH, rng.choice((1, 1, 1, 2, 3))):
+                mask |= game.BUTTONS[b]
+            s.advance(rng.choice((1, 1, 2, 4, 8)), mask)
+            s.advance(rng.choice((0, 1, 2, 6, 20)) or 1)
+            presses += 1
+        s.advance(60)
+        s.shot(f"round{rnd}-{screen}")
+    _to_field(s, ctx, "the end")
+    _press(s, "triangle", 30)                 # the Bestiary still opens and still switches animations
+    for _ in range(MENU_BESTIARY):
+        _press(s, "down")
+    _press(s, "cross", 40)
+    switched = None                           # it opens where the mash left it: find a creature with a picture
+    for _ in range(12):
+        _press(s, "triangle", 40)             # full screen, or an error sound on "???"
+        switched = _switch(s, "r2")
+        if switched:
+            break
+        _press(s, "down")
+    ctx.expect(switched is not None, "after the mash, a creature still goes full screen and R2 switches its animation")
+    stderr = (s.dir / "stderr.txt").read_text(errors="replace")
+    bad = [l for l in stderr.splitlines() if any(w in l for w in ("Assertion", "Sanitizer", "runtime error", "fatal"))]
+    ctx.expect(not bad, f"nothing alarming on stderr: {bad[:3]}")
+    ctx.fact("presses", presses)

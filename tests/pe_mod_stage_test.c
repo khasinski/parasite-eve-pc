@@ -12,6 +12,7 @@ static int s_loads, s_renders, s_last_anim, s_last_in_place, s_last_yaw, s_last_
 static uint8_t s_first_alpha;
 
 const PeModel *pe_model_load(const PeModelSource *src) { ++s_loads; return src && src->map ? &s_model : NULL; }
+const PeModel *pe_model_cached(const PeModelSource *src) { return src && src->map ? &s_model : NULL; }   /* no load */
 int pe_model_fit(const PeModel *m, PeViewFit *fit) { (void)m; memset(fit, 0, sizeof *fit); fit->radius = 1; fit->y1 = 1; return 1; }
 int pe_model_anim_count(const PeModel *m) { (void)m; return 3; }
 int pe_model_anim_id(const PeModel *m, int index) { (void)m; return index == 0 ? 2 : 10 + index; }

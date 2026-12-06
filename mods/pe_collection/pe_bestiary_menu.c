@@ -153,9 +153,8 @@ static int pe_showable_row(int remembered) {
 
 /* ---- the list ---- */
 static int pe_list_text(int h) {
-    const PeCreatureInfo *c = pe_b()->info(h);
     unsigned pos = 0, glyphs = 0;
-    pe_tr_ascii(s_text, sizeof s_text, pe_met(h) ? pe_l10n_ui(c->name) : "???");
+    pe_tr_ascii(s_text, sizeof s_text, pe_name(h));
     while (s_text[pos] != G_END) {
         const unsigned next = pos + (Pe_ExtendedGlyph(s_text + pos, NULL) ? 4u : 1u);
         const u8 saved = s_text[next];
@@ -169,7 +168,7 @@ static int pe_list_text(int h) {
 }
 
 static void pe_row(int row) {
-    const int h = row < s_members ? s_member[row] : -1;
+    const int h = row >= 0 && row < s_members ? s_member[row] : -1;
     const PeCreatureInfo *c = h >= 0 ? pe_b()->info(h) : NULL;
     if (!c) return;
     if (!pe_met(h)) Draw_SetTextDimmed(1);
@@ -381,6 +380,8 @@ static int pe_step_area_showable(int step) {
             pe_build_members();
             pe_set_area(to);
             char line[96];
+            if (!s_members) return 0;                     /* the list came out empty after all */
+            if (row >= s_members) row = 0;
             pe_screen_rows(&s_screen, s_members, row);
             s_announced = s_member[row];
             snprintf(line, sizeof line, "%s   %s", pe_l10n_ui(s_area_name[s_area]), pe_name(s_announced));
@@ -515,7 +516,7 @@ static int pe_on_help_text(void *ctx, void *user) {
             snprintf(line, sizeof line, pe_l10n_ui("L2 R2: Info   %u / %u"), (unsigned)s_info_top + 1, (unsigned)info);
         }
     }
-    *text = pe_tr_ascii(s_text, sizeof s_text, line);
+    *text = pe_viewer_fit(pe_tr_ascii(s_text, sizeof s_text, line), sizeof s_text, PE_VIEWER_TITLE_WIDTH);
     return 0;
 }
 
