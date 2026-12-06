@@ -166,6 +166,51 @@ static void pe_pose(const PeModel *m, int anim, int frame, int in_place, float (
     }
 }
 
+/* A held object (a gun) is stored as the hand holds it: hanging at Aya's side, it stands upright,
+ * muzzle down, and turning about the vertical axis never shows it side on. When its longest extent is
+ * the height, lay it level with its grip down: its height goes to x (side on at the stage's front
+ * view, which looks along z) and the level axis its grip sticks out along goes down; its thickness
+ * goes to z. The grip's axis is the wider level one, and its end is told from the barrel's by
+ * height: at the two ends of that axis, the barrel's end (slide and barrel) is the taller. */
+static int pe_lay_held(const float (*world)[3], const uint8_t *shown, int n, float lay[3][3]) {
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f}, span[2][2];
+    int i, k, t, g, end;   /* t: its thinnest level axis; g: the other, the grip's */
+    for (i = 0; i < n; ++i)
+        if (shown[i])
+            for (k = 0; k < 3; ++k) {
+                if (world[i][k] < lo[k]) lo[k] = world[i][k];
+                if (world[i][k] > hi[k]) hi[k] = world[i][k];
+            }
+    if (hi[1] - lo[1] <= hi[0] - lo[0] || hi[1] - lo[1] <= hi[2] - lo[2]) return 0;   /* lies already */
+    t = hi[0] - lo[0] <= hi[2] - lo[2] ? 0 : 2;
+    g = 2 - t;
+    for (end = 0; end < 2; ++end) span[end][0] = 1e30f, span[end][1] = -1e30f;
+    for (i = 0; i < n; ++i) {                            /* heights at each end (its outer quarter) */
+        const float f = (world[i][g] - lo[g]) / (hi[g] - lo[g] > 0 ? hi[g] - lo[g] : 1);
+        if (!shown[i] || (f > 0.25f && f < 0.75f)) continue;
+        end = f >= 0.75f;
+        if (world[i][1] < span[end][0]) span[end][0] = world[i][1];
+        if (world[i][1] > span[end][1]) span[end][1] = world[i][1];
+    }
+    {   /* s: the grip's end along g (+1 the high end). Grip end -> +y (down, PS1); +y -> -s along g. */
+        const float s = span[1][1] - span[1][0] < span[0][1] - span[0][0] ? 1.0f : -1.0f;
+        memset(lay, 0, 9 * sizeof **lay);
+        lay[1][g] = s;                                   /* down: the grip */
+        lay[0][1] = -s;                                  /* across: its length */
+        lay[2][t] = t == 0 ? -1.0f : 1.0f;                   /* depth: its thickness (a rotation, not a mirror) */
+    }
+    return 1;
+}
+
+static void pe_apply_lay(const PeViewFit *fit, float (*world)[3], int n) {
+    int i;
+    if (!fit->laid) return;
+    for (i = 0; i < n; ++i) {
+        const float v[3] = {world[i][0], world[i][1], world[i][2]};
+        pe_apply(fit->lay, v, world[i]);
+    }
+}
+
 int pe_model_fit(const PeModel *m, PeViewFit *fit) {
     float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
     int i;
@@ -174,6 +219,10 @@ int pe_model_fit(const PeModel *m, PeViewFit *fit) {
     if (!ensure_vert_scratch(m->verts)) return 0;
     pe_pose(m, 0, 0, 0, s_view_world);
     pe_shown(m, s_view_shown);
+    if (m->held) {
+        fit->laid = pe_lay_held((const float (*)[3])s_view_world, s_view_shown, m->verts, fit->lay);
+        pe_apply_lay(fit, s_view_world, m->verts);
+    }
     fit->y0 = 1e30f;
     fit->y1 = -1e30f;
     for (i = 0; i < m->verts; ++i) {
@@ -305,6 +354,7 @@ int pe_model_render(const PeModel *m, const PeViewFit *fit, const PeView *v, PeI
     if (!ensure_vert_scratch(m->verts) || !ensure_depth_scratch((size_t)v->w * v->h)) return 0;
     for (i = 0; i < v->w * v->h; ++i) s_view_depth[i] = 1e30f;
     pe_pose(m, v->anim, ((v->frame % frames) + frames) % frames, v->in_place, s_view_world);
+    pe_apply_lay(fit, s_view_world, m->verts);
     pe_shown(m, s_view_shown);
     scale = fminf(PE_MARGIN * v->w / (2 * fit->radius), PE_MARGIN * v->h / (fit->y1 - fit->y0));
     cy = (fit->y0 + fit->y1) / 2;

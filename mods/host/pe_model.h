@@ -36,6 +36,9 @@ typedef struct PeModel {
      * `anim` (skins, players, providers): such a model has the one animation. */
     struct PeModelAnim *anims;
     int anim_count;
+    /* A hand-held object (a weapon), stored as the hand holds it: when it stands upright, the viewer
+     * lays it level, its grip down (pe_model_fit). Set by the loader; 0 for everything else. */
+    uint8_t held;
 } PeModel;
 
 /* One animation row: the game's row id (which differs per creature: only the idle is fixed) and a copy. */

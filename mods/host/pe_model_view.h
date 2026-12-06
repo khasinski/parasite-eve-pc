@@ -15,6 +15,8 @@ typedef struct PeViewFit {
     float cx, cz;          /* the turning axis */
     float radius;          /* farthest point from the axis */
     float y0, y1;          /* height range */
+    int laid;              /* a held object stood upright: lay[] lays it level, grip down */
+    float lay[3][3];
 } PeViewFit;
 
 typedef struct PeView {
@@ -29,6 +31,7 @@ typedef struct PeView {
 } PeView;
 
 int pe_model_fit(const PeModel *m, PeViewFit *fit);   /* from the first frame; 0 if empty */
+/* (A held model, PeModel.held, standing upright is laid level here, grip down; see pe_model_view.c.) */
 /* Draw into out (w, h set by the caller, rgba allocated by the caller); clears it first. */
 int pe_model_render(const PeModel *m, const PeViewFit *fit, const PeView *v, PeImage *out);
 
