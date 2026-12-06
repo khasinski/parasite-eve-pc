@@ -1,8 +1,12 @@
 /* Wardrobe in Aya's menu: Bestiary-style owned outfit browser and an isolated model stage.
  * Cross only wears; this screen never purchases, unlocks or invokes a provider's gameplay loader.
  * Ownership, availability and deferred equipment changes remain in pe_wardrobe.c.
- * L2 / R2 switch to weapons on view (pe_wardrobe_weapons.c): Aya's gun and imported weapons, to
- * look at only (Cross does nothing there).
+ * Select switches between outfits and weapons on view (pe1_weapons.c): Aya's gun and imported
+ * weapons, to look at only (Cross does nothing there); each keeps its own group and place. The model
+ * is a host viewer (pe_viewer.h), with its standard buttons: Left / Right turn (smoothly while held),
+ * L2 / R2 step through animations, Square pauses, Start faces it front, Triangle shows it full screen
+ * (Triangle, Cross or Circle back). Full screen takes every button, keeps Up / Down and L1 / R1
+ * browsing, and names in the title bar what changed.
  */
 #include <stdio.h>
 #include <string.h>
@@ -25,22 +29,22 @@
 #define PE_MAX 257                 /* wardrobe registry's 256, plus story clothes; weapons' 256 */
 #define PE_ICON_SHIFT_X 3
 #define PE_ICON_SHIFT_Y 2
-#define PE_L2 0x1u
-#define PE_R2 0x2u
 #define PE_L1 0x4u
 #define PE_R1 0x8u
 #define PE_PRESS 0x20u
+#define PE_SELECT 0x100u
 
 static PeScreen s_screen;
 static MenuWidgetNode *s_frame, *s_info;
 static PeViewer s_viewer;
 static u8 s_text[160];
-static char s_note[96];
 static const char *s_group[PE_GROUPS];
 static int s_groups, s_category, s_member[PE_MAX], s_members, s_cursor[PE_GROUPS];
+/* Each mode's group and place, kept while the other is on view (and outfits' groups across them). */
+static int s_mode_category[2], s_mode_row[2] = {-1, -1}, s_mode_cursor[2][PE_GROUPS];
 static int s_shown = -1, s_shown_mode, s_bank = -1, s_preview;
 static int s_mode;                 /* 0 outfits, 1 weapons */
-static int s_tick, s_note_tick = -1000;
+static int s_tick;
 
 /* Index zero is always the story outfit; all other indices come from the owned-only registry. */
 static const PeCostume *pe_costume(int index) { return index > 0 ? pe_wardrobe_owned(index - 1) : NULL; }
@@ -106,6 +110,8 @@ static void pe_update_model(void) {
     const PeCostume *c = pe_costume(index);
     pe_viewer_drawn(&s_viewer);
     if (pe_confirm_open()) { pe_viewer_hide(&s_viewer); s_shown = -1; return; }
+    if (s_viewer.stage.fullscreen && index >= 0 && s_shown >= 0 && s_shown_mode == s_mode && index != s_shown)
+        pe_viewer_note(&s_viewer, pe_item_name(index));            /* browsed in full screen */
     if (s_mode && (index != s_shown || s_shown_mode != s_mode)) {   /* a weapon: its own loader */
         PeModelSource src;
         s_shown = index; s_shown_mode = s_mode;
@@ -154,19 +160,36 @@ static void pe_set_group(int group) {
     pe_screen_rows(&s_screen, s_members ? s_members : 1, s_cursor[s_category]);
 }
 
-/* Outfits or weapons: the list starts over on the first group (outfits: on the one worn). */
+/* Outfits or weapons. Each mode comes back to its own group and place; the first time a screen
+ * shows it, the first group (outfits: on the one worn). */
 static void pe_set_mode(int mode) {
     const PeCostume *worn = pe_wardrobe_worn();
     int row = 0, k;
+    if (s_screen.list && s_mode_row[s_mode] >= 0) {               /* leaving: keep this mode's place */
+        s_cursor[s_category] = MenuWidget_GridCellIndex(s_screen.list);
+        s_mode_category[s_mode] = s_category;
+        s_mode_row[s_mode] = s_cursor[s_category];
+        memcpy(s_mode_cursor[s_mode], s_cursor, sizeof s_cursor);
+    }
     s_mode = mode;
-    pe_build_groups(); s_category = 0; pe_build_members();
-    memset(s_cursor, 0, sizeof s_cursor);
-    for (k = 0; !mode && worn && k < pe_wardrobe_owned_count(); ++k) if (pe_wardrobe_owned(k) == worn) row = k + 1;
+    pe_build_groups();
+    if (s_mode_row[mode] >= 0) {                                  /* back: where it was */
+        s_category = s_mode_category[mode] < s_groups ? s_mode_category[mode] : 0;
+        memcpy(s_cursor, s_mode_cursor[mode], sizeof s_cursor);
+        pe_build_members();
+        row = s_cursor[s_category];
+    } else {
+        s_category = 0; pe_build_members();
+        memset(s_cursor, 0, sizeof s_cursor);
+        for (k = 0; !mode && worn && k < pe_wardrobe_owned_count(); ++k) if (pe_wardrobe_owned(k) == worn) row = k + 1;
+        s_mode_row[mode] = row;
+    }
+    if (row >= s_members) row = 0;
     pe_screen_rows(&s_screen, s_members ? s_members : 1, row);
 }
 
 static void pe_close(void) {
-    pe_stage_fullscreen(&s_viewer.stage, 0);
+    pe_viewer_fullscreen(&s_viewer, 0);
     pe_viewer_hide(&s_viewer);
     pe_ward_weapons_release();
     pe_screen_close(&s_screen);
@@ -182,18 +205,25 @@ static int pe_input(MenuWidgetNode *panel, unsigned int buttons) {
     if (buttons & PE_MENU_CIRCLE) { pe_close(); Menu_PlayCancelSound(); return 1; }
 
     if (buttons & PE_PRESS) return 1;
-    if (buttons & (PE_L2 | PE_R2)) { pe_set_mode(!s_mode); Menu_PlayMoveSound(); return 1; }
+    if ((buttons & PE_SELECT) && !(buttons & PE_VIEWER_REPEAT)) {
+        pe_set_mode(!s_mode);
+        pe_viewer_note(&s_viewer, pe_l10n_ui(s_mode ? "Weapons" : "Outfits"));
+        Menu_PlayMoveSound(); return 1;
+    }
     if (buttons & PE_MENU_CROSS) {
+        char note[96];
         if (s_mode || index < 0 || (index > 0 && !c) || pe_wardrobe_worn() == c) { Menu_PlayErrorSound(); return 1; }
         pe_wardrobe_wear_later(c);
-        snprintf(s_note, sizeof s_note, pe_l10n_ui("%s when you close the menu"), c ? pe_l10n_ui("Wearing it") : pe_l10n_ui("Back to her own clothes"));
-        s_note_tick = s_tick;
+        snprintf(note, sizeof note, pe_l10n_ui("%s when you close the menu"), c ? pe_l10n_ui("Wearing it") : pe_l10n_ui("Back to her own clothes"));
+        pe_viewer_note(&s_viewer, note);
         Menu_PlayConfirmSound(); return 1;
     }
     if (buttons & (PE_L1 | PE_R1)) {
-        pe_set_group(s_category + ((buttons & PE_R1) ? 1 : -1)); Menu_PlayMoveSound(); return 1;
+        pe_set_group(s_category + ((buttons & PE_R1) ? 1 : -1));
+        if (s_viewer.stage.fullscreen) pe_viewer_note(&s_viewer, pe_l10n_ui(s_group[s_category]));
+        Menu_PlayMoveSound(); return 1;
     }
-    /* Triangle full screen (with a preview on show), Left / Right turn, Square pause */
+    /* Triangle full screen (with a preview on show), Left / Right, L2 / R2, Square, Start */
     return pe_viewer_input(&s_viewer, buttons, s_preview && index == s_shown);
 }
 
@@ -202,12 +232,20 @@ static int pe_on_help_text(void *ctx, void *user) {
     size_t n;
     (void)user;
     if (!s_screen.list || MenuWidget_GetCurrentNode() != s_screen.list) return 0;
-    if (s_tick - s_note_tick < 150) snprintf(line, sizeof line, "%s", s_note);
-    else if ((s_tick / 150) % 3 == 1) snprintf(line, sizeof line, "%s", pe_l10n_ui("L1 R1: Group   Left Right: Turn"));
-    else if ((s_tick / 150) % 3 == 2)
-        snprintf(line, sizeof line, "%s", pe_l10n_ui(s_mode ? "L2 R2: Outfits   Square: Pause" : "L2 R2: Weapons   X: Wear"));
-    else if (s_mode) snprintf(line, sizeof line, pe_l10n_ui("%s   %d weapons"), pe_l10n_ui(s_group[s_category]), s_members);
-    else snprintf(line, sizeof line, pe_l10n_ui("%s   %d outfits   X: Wear"), pe_l10n_ui(s_group[s_category]), s_members);
+    if (pe_viewer_note_text(&s_viewer)) {
+        snprintf(line, sizeof line, "%s", pe_viewer_note_text(&s_viewer));
+    } else {
+        /* In turn, as in the Bestiary: what's on show (box: the group's count; full screen: the item),
+         * browsing, the viewer's pages, this screen's own. */
+        const int full = s_viewer.stage.fullscreen, viewer = pe_viewer_help_pages(&s_viewer, 1);
+        const int page = (s_tick / 150) % (3 + viewer);
+        if (page == 0 && full) snprintf(line, sizeof line, "%s", pe_l10n_ui(pe_item_name(pe_current())));
+        else if (page == 0 && s_mode) snprintf(line, sizeof line, pe_l10n_ui("%s   %d weapons"), pe_l10n_ui(s_group[s_category]), s_members);
+        else if (page == 0) snprintf(line, sizeof line, pe_l10n_ui("%s   %d outfits"), pe_l10n_ui(s_group[s_category]), s_members);
+        else if (page == 1) snprintf(line, sizeof line, "%s", pe_l10n_ui("Up Down: Pick   L1 R1: Group"));
+        else if (page < 2 + viewer) pe_viewer_help(&s_viewer, 1, page - 2, line, sizeof line);
+        else snprintf(line, sizeof line, "%s", pe_l10n_ui(s_mode ? "Select: Outfits" : full ? "Select: Weapons" : "X: Wear   Select: Weapons"));
+    }
     pe_tr_ascii(s_text, sizeof s_text, line);
     n = 0;
     while (n < sizeof s_text - 1 && s_text[n] != 0xFF) ++n;
@@ -229,8 +267,10 @@ static void pe_open(MenuWidgetNode *main_list) {
     int ix, iy, iw, ih, bx, by, bw, bh;
     pe_ward_weapons_refresh();
     s_mode = 0; pe_build_groups(); s_category = 0; pe_build_members();
-    s_note_tick = -1000; s_shown = -1; s_preview = s_viewer.paused = 0;
-    pe_stage_fullscreen(&s_viewer.stage, 0);
+    s_shown = -1; s_preview = s_viewer.paused = 0;
+    s_mode_row[0] = s_mode_row[1] = -1;      /* weapons are listed afresh: no place kept across opens */
+    pe_viewer_note(&s_viewer, NULL);
+    pe_viewer_fullscreen(&s_viewer, 0);
     pe_screen_open(&s_screen, main_list, x, y, PE_LIST_W, PE_LIST_ROWS, pe_draw_list, pe_input);
     s_screen.list->update = pe_screen_preview_input;
     s_frame = pe_screen_panel(&s_screen, x + PE_LIST_W + PE_GAP, y, width - PE_LIST_W - PE_GAP, PE_LIST_ROWS, pe_draw_preview);
@@ -238,7 +278,7 @@ static void pe_open(MenuWidgetNode *main_list) {
     s_info = pe_screen_panel(&s_screen, x, iy + ih + 3 * PE_GAP, width, PE_INFO_ROWS, pe_draw_info);
     if (!s_frame || !s_info) { pe_close(); return; }
     pe_screen_inside(s_frame, &bx, &by, &bw, &bh);
-    pe_viewer_place(&s_viewer, bx, by, bw, bh);
+    pe_viewer_place(&s_viewer, bx, by, bw, bh, y);   /* full screen: under the title bar */
     pe_set_mode(0);
 }
 
@@ -267,5 +307,5 @@ void pe_wardrobe_menu_register(const char *mod_id) {
 
 #if PE_NATIVE_STATE_CPU_COMPONENTS
 #include "pe_checkpoint_collection.h"
-int pe_wardrobe_menu_checkpoint_walk(const unsigned char*in,unsigned char*out,int apply){(void)in;(void)out;if(s_screen.panel||s_screen.list)return 0;for(unsigned i=0;i<PE_SCREEN_EXTRA;i++)if(s_screen.extra[i])return 0;if(apply){memset(&s_screen,0,sizeof s_screen);memset(s_text,0,sizeof s_text);s_note[0]=0;}return 1;}
+int pe_wardrobe_menu_checkpoint_walk(const unsigned char*in,unsigned char*out,int apply){(void)in;(void)out;if(s_screen.panel||s_screen.list)return 0;for(unsigned i=0;i<PE_SCREEN_EXTRA;i++)if(s_screen.extra[i])return 0;if(apply){memset(&s_screen,0,sizeof s_screen);memset(s_text,0,sizeof s_text);}return 1;}
 #endif

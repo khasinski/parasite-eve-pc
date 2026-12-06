@@ -148,16 +148,23 @@ const void *pe_service_get(const char *name,int version) {
  return extended&&!strcmp(name,"interface_text")?&api:NULL;
 }
 static int shows, hides;
+static unsigned held;                                 /* the held pad state, in menu bits */
+int Draw_RemapStatusFlags(void) { return (int)held; }
+static const PeModel *const stub_model=(const PeModel *)&held;   /* never read: only "a model on show" */
+void pe_stage_fullscreen_top(PeModelStage *s,int lines) {s->fullscreen_top=lines;}
+void pe_stage_reset_yaw(PeModelStage *s) {s->manual=0;s->yaw=PE_STAGE_FRONT_YAW;}
+int pe_stage_anim(const PeModelStage *s,int *count,int *row) {if(count)*count=s->model?3:1;if(row)*row=-1;return s->anim;}
+int pe_stage_set_anim(PeModelStage *s,int i) {s->anim=((i%3)+3)%3;return s->anim;}
 void pe_stage_init(PeModelStage *s,int slot,uint32_t rgb) {memset(s,0,sizeof *s);s->slot=slot;s->box_rgb=rgb;}
 void pe_stage_place(PeModelStage *s,int x,int y,int w,int h) {s->x=x;s->y=y;s->w=w;s->h=h;}
 int pe_stage_show(PeModelStage *s,const PeModelSource *src,int silhouette) {
-    (void)silhouette;++shows;s->has_source=src!=NULL;if(src)s->source=*src;return src!=NULL;
+    (void)silhouette;++shows;s->has_source=src!=NULL;s->model=src?stub_model:NULL;s->anim=0;if(src)s->source=*src;return src!=NULL;
 }
 void pe_stage_pause(PeModelStage *s,int p) {s->paused=p;}
 void pe_stage_draw(PeModelStage *s) {(void)s;}
 void pe_stage_fullscreen(PeModelStage *s,int on) {s->fullscreen=on;}
-void pe_stage_turn(PeModelStage *s,int delta) {s->yaw+=delta;}
-void pe_stage_hide(PeModelStage *s) {++hides;s->has_source=0;s->fullscreen=0;}
+void pe_stage_turn(PeModelStage *s,int delta) {s->manual=1;s->yaw+=delta;}
+void pe_stage_hide(PeModelStage *s) {++hides;s->has_source=0;s->model=NULL;s->fullscreen=0;}
 static void send(unsigned b) {
     MenuWidgetNode *node=current;
     while(node) { if(node->update && node->update(node,b))return; node=node->parent; }
@@ -174,8 +181,8 @@ static void draw_all(void) {
 /* Whether the title bar ever offers L2 R2 over a full cycle of its pages. */
 static int help_offers_scroll(void) {
  u8 want[8];int seen=0;pe_text_from_ascii(want,sizeof want,"L2 R2");
- s_said_tick=-100000;
- for(s_tick=0;s_tick<4*PE_HELP_TICKS;s_tick+=PE_HELP_TICKS) {u8 *text=NULL;pe_on_help_text(&text,NULL);assert(text);seen|=!memcmp(text,want,5);}
+ s_said_tick=-100000;pe_viewer_note(&s_viewer,NULL);
+ for(s_tick=0;s_tick<8*PE_HELP_TICKS;s_tick+=PE_HELP_TICKS) {u8 *text=NULL;pe_on_help_text(&text,NULL);assert(text);seen|=!memcmp(text,want,5);}
  return seen;
 }
 static void check_all_lines(void) {
@@ -212,8 +219,6 @@ int main(void) {
  send(PE_MENU_R1);draw_all();assert(s_info_top==0 && pe_current()==7);
  send(PE_MENU_TRIANGLE);assert(s_viewer.stage.fullscreen);
  send(PE_MENU_CROSS);assert(!s_viewer.stage.fullscreen);
- int yaw=s_viewer.stage.yaw;send(PE_VIEWER_RIGHT);assert(s_viewer.stage.yaw==yaw+96);
- send(PE_VIEWER_LEFT);assert(s_viewer.stage.yaw==yaw);
  send(PE_VIEWER_SQUARE);assert(s_viewer.paused);
  { /* the shared viewer's watchdog: no menu frame drawn for 3 game frames hides the picture, once */
   draw_all();const int before=hides;
@@ -222,6 +227,41 @@ int main(void) {
   pe_on_frame(NULL,NULL);assert(hides==before+1);
   draw_all();assert(s_shown>=0);
   assert(!pe_input(s_screen.panel,PE_VIEWER_SQUARE|PE_VIEWER_REPEAT) && s_viewer.paused);   /* a held Square doesn't toggle */
+ }
+ { /* the button table (pe_viewer.h), box and full screen */
+  u8 want[64];u8 *text;
+  send(PE_VIEWER_SQUARE);assert(!s_viewer.paused && !strcmp(pe_viewer_note_text(&s_viewer),"Playing"));
+  int yaw=s_viewer.stage.yaw;
+  send(PE_VIEWER_RIGHT);assert(s_viewer.stage.yaw==yaw);          /* the press alone doesn't turn */
+  held=PE_VIEWER_RIGHT;draw_all();draw_all();assert(s_viewer.stage.yaw==yaw+2*PE_VIEWER_TURN_FRAME);   /* held: every frame */
+  held=PE_VIEWER_LEFT;draw_all();assert(s_viewer.stage.yaw==yaw+PE_VIEWER_TURN_FRAME);
+  held=PE_VIEWER_LEFT|PE_VIEWER_RIGHT;draw_all();assert(s_viewer.stage.yaw==yaw+PE_VIEWER_TURN_FRAME);
+  held=0;draw_all();assert(s_viewer.stage.yaw==yaw+PE_VIEWER_TURN_FRAME && s_viewer.stage.manual);
+  send(PE_VIEWER_START);assert(s_viewer.stage.yaw==PE_STAGE_FRONT_YAW && !s_viewer.stage.manual);   /* front again */
+  assert(!strcmp(pe_viewer_note_text(&s_viewer),"Front view"));
+  send(PE_MENU_R2);assert(s_viewer.stage.anim==0 && s_info_top==1);   /* box: L2 R2 scroll the details */
+  send(PE_MENU_L2);assert(s_info_top==0);
+  assert(!pe_input(s_screen.panel,0x200));                       /* box: an unused button isn't taken */
+  assert(s_viewer.stage.fullscreen_top==32);                      /* full screen under the title bar */
+  send(PE_MENU_TRIANGLE);assert(s_viewer.stage.fullscreen);
+  send(PE_MENU_R2);assert(s_viewer.stage.anim==1 && s_info_top==0 && !strcmp(pe_viewer_note_text(&s_viewer),"Animation 2 / 3"));
+  send(PE_MENU_L2);send(PE_MENU_L2);assert(s_viewer.stage.anim==2);   /* wraps */
+  assert(pe_input(s_screen.panel,0x200) && s_viewer.stage.fullscreen);   /* full screen takes every button */
+  /* L1 / R1 land on a creature with a picture, and name the area */
+  const int area=s_area;
+  known=0;send(PE_MENU_L1);assert(s_area==area);known=7;          /* nothing to show anywhere: stays */
+  send(PE_MENU_L1);draw_all();assert(s_area!=area && pe_current()==1 && !strcmp(pe_viewer_note_text(&s_viewer),"Day 1   Rat"));
+  assert(s_viewer.stage.anim==0);                                  /* a new creature starts at its idle */
+  send(0x4000);draw_all();assert(pe_current()==2 && !strcmp(pe_viewer_note_text(&s_viewer),"A longer creature"));   /* browsed: named */
+  pe_viewer_note(&s_viewer,NULL);s_said_tick=-100000;s_tick=0;text=NULL;pe_on_help_text(&text,NULL);
+  pe_text_from_ascii(want,sizeof want,"A longer creature");assert(text && !memcmp(text,want,17));   /* full screen: its name first */
+  { /* the help pages name the full screen's buttons, the animation among them */
+   int anim_page=0;u8 anim[24];pe_text_from_ascii(anim,sizeof anim,"L2 R2: Animation");
+   for(s_tick=0;s_tick<8*PE_HELP_TICKS;s_tick+=PE_HELP_TICKS){text=NULL;pe_on_help_text(&text,NULL);anim_page|=!memcmp(text,anim,16);}
+   assert(anim_page);
+  }
+  send(PE_MENU_CROSS);assert(!s_viewer.stage.fullscreen);          /* back */
+  send(0x1000);send(PE_MENU_R1);draw_all();assert(pe_current()==7);   /* as it was: Rat remembered, Eve shown */
  }
  known=PE_BESTIARY_MET;draw_all();check_all_lines();
  known=0;draw_all();assert(s_info_top==0);

@@ -1,19 +1,25 @@
 /* A model viewer for a menu screen (pe_viewer.h). */
 #include "pe_viewer.h"
 
+#include <stdio.h>
 #include "pe_main_menu.h"
+#include "pe_translate.h"
+#include "pe1/menu_draw_list.h"
 #include "pe1/menu_sound.h"
 
 void pe_viewer_init(PeViewer *v, int slot, uint32_t box_rgb) {
     pe_stage_init(&v->stage, slot, box_rgb);
     v->paused = 0;
     v->tick = v->drawn_tick = 0;
+    v->note_tick = -PE_VIEWER_NOTE_TICKS;
+    v->note[0] = 0;
 }
 
-void pe_viewer_place(PeViewer *v, int x, int y, int w, int h) {
+void pe_viewer_place(PeViewer *v, int x, int y, int w, int h, int top) {
     if (w > PE_VIEWER_PICTURE) x += (w - PE_VIEWER_PICTURE) / 2, w = PE_VIEWER_PICTURE;
     if (h > PE_VIEWER_PICTURE) y += (h - PE_VIEWER_PICTURE) / 2, h = PE_VIEWER_PICTURE;
     pe_stage_place(&v->stage, x, y, w, h);
+    pe_stage_fullscreen_top(&v->stage, top);
 }
 
 int pe_viewer_show(PeViewer *v, const PeModelSource *src, int silhouette) {
@@ -23,17 +29,41 @@ int pe_viewer_show(PeViewer *v, const PeModelSource *src, int silhouette) {
 void pe_viewer_drawn(PeViewer *v) { v->drawn_tick = v->tick; }
 
 void pe_viewer_draw(PeViewer *v) {
+    /* Smooth turning: the menu delivers Left / Right as a press, then a repeat every few frames after
+     * a pause; the held pad state turns the model a little every frame instead. */
+    const unsigned held = (unsigned)Draw_RemapStatusFlags();
+    if ((held & PE_VIEWER_LEFT) && !(held & PE_VIEWER_RIGHT)) pe_stage_turn(&v->stage, -PE_VIEWER_TURN_FRAME);
+    if ((held & PE_VIEWER_RIGHT) && !(held & PE_VIEWER_LEFT)) pe_stage_turn(&v->stage, PE_VIEWER_TURN_FRAME);
     pe_stage_pause(&v->stage, v->paused);
     pe_stage_draw(&v->stage);
 }
 
 void pe_viewer_hide(PeViewer *v) { pe_stage_hide(&v->stage); }
 
+void pe_viewer_fullscreen(PeViewer *v, int on) { pe_stage_fullscreen(&v->stage, on); }
+
 int pe_viewer_frame(PeViewer *v, int showing) {
     ++v->tick;
     if (!showing || v->tick - v->drawn_tick <= 2) return 0;
     pe_stage_hide(&v->stage);
     return 1;
+}
+
+void pe_viewer_note(PeViewer *v, const char *text) {
+    snprintf(v->note, sizeof v->note, "%s", text ? text : "");
+    v->note_tick = v->tick;
+}
+
+const char *pe_viewer_note_text(const PeViewer *v) {
+    return v->note[0] && v->tick - v->note_tick < PE_VIEWER_NOTE_TICKS ? v->note : NULL;
+}
+
+static void pe_viewer_say_anim(PeViewer *v) {
+    char line[48];
+    int count = 1;
+    const int index = pe_stage_anim(&v->stage, &count, NULL);
+    snprintf(line, sizeof line, "%s %d / %d", pe_l10n_ui("Animation"), index + 1, count);
+    pe_viewer_note(v, line);
 }
 
 int pe_viewer_input_fullscreen(PeViewer *v, unsigned int buttons) {
@@ -44,20 +74,56 @@ int pe_viewer_input_fullscreen(PeViewer *v, unsigned int buttons) {
 }
 
 int pe_viewer_input(PeViewer *v, unsigned int buttons, int can_view) {
+    const int once = !(buttons & PE_VIEWER_REPEAT);
     if (buttons & PE_VIEWER_TRIANGLE) {
         if (!can_view) { Menu_PlayErrorSound(); return 1; }
         pe_stage_fullscreen(&v->stage, 1);
         Menu_PlayConfirmSound();
         return 1;
     }
-    if (buttons & (PE_VIEWER_LEFT | PE_VIEWER_RIGHT)) {
-        pe_stage_turn(&v->stage, (buttons & PE_VIEWER_RIGHT) ? PE_VIEWER_TURN : -PE_VIEWER_TURN);
-        return 1;
-    }
-    if ((buttons & PE_VIEWER_SQUARE) && !(buttons & PE_VIEWER_REPEAT)) {
-        v->paused = !v->paused;
+    if (buttons & (PE_VIEWER_LEFT | PE_VIEWER_RIGHT)) return 1;   /* turned as it draws (held state) */
+    if (buttons & (PE_VIEWER_L2 | PE_VIEWER_R2)) {
+        int count = 1;
+        const int index = pe_stage_anim(&v->stage, &count, NULL);
+        if (count < 2 || !v->stage.model) { if (once) Menu_PlayErrorSound(); return 1; }
+        pe_stage_set_anim(&v->stage, index + ((buttons & PE_VIEWER_R2) ? 1 : -1));
+        pe_viewer_say_anim(v);
         Menu_PlayMoveSound();
         return 1;
     }
-    return 0;
+    if ((buttons & PE_VIEWER_SQUARE) && once) {
+        v->paused = !v->paused;
+        pe_viewer_note(v, pe_l10n_ui(v->paused ? "Paused" : "Playing"));
+        Menu_PlayMoveSound();
+        return 1;
+    }
+    if ((buttons & PE_VIEWER_START) && once) {
+        pe_stage_reset_yaw(&v->stage);
+        pe_viewer_note(v, pe_l10n_ui("Front view"));
+        Menu_PlayMoveSound();
+        return 1;
+    }
+    return v->stage.fullscreen && (buttons & ~PE_VIEWER_REPEAT);   /* nothing acts behind the picture */
+}
+
+static int pe_viewer_anims(const PeViewer *v) {
+    int count = 1;
+    if (v->stage.model) pe_stage_anim(&v->stage, &count, NULL);
+    return count;
+}
+
+int pe_viewer_help_pages(const PeViewer *v, int l2r2_in_box) {
+    return 2 + (pe_viewer_anims(v) > 1 && (v->stage.fullscreen || l2r2_in_box));
+}
+
+void pe_viewer_help(const PeViewer *v, int l2r2_in_box, int page, char *out, size_t size) {
+    (void)l2r2_in_box;
+    if (page == 0)
+        snprintf(out, size, "%s", pe_l10n_ui(v->stage.fullscreen ? "Left Right: Turn   Triangle: Back" : "Left Right: Turn   Triangle: View"));
+    else if (page == 1) snprintf(out, size, "%s", pe_l10n_ui("Square: Pause   Start: Front view"));
+    else {
+        int count = 1;
+        const int index = pe_stage_anim(&v->stage, &count, NULL);
+        snprintf(out, size, "%s   %d / %d", pe_l10n_ui("L2 R2: Animation"), index + 1, count);
+    }
 }
