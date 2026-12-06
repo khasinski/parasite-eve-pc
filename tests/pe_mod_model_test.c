@@ -70,6 +70,70 @@ static void build_texture(uint8_t *t) {
     for (y = 0; y < 16; ++y) for (x = 0; x < 16; ++x) w16(t, 0x100 + 2 * (y * 16 + x), x < 8 ? 0x001F : 0);
 }
 
+/* A held object (a gun) stored upright, as the hand holds it, is drawn laid level with its grip down;
+ * other models, and a held one already level, are drawn as they are. The gun: a barrel 40 tall and 4
+ * deep (z 0..4), and a grip 12 long at its top (y 0..10), toward +z or, mirrored, -z; and the same
+ * with x and z swapped (thin along z instead of x). */
+static void test_held_laid_level(void) {
+    static int16_t verts[8][3];
+    static PeModelFace faces[2];
+    static PeModelPart part;
+    static int8_t command[1] = {0};
+    static uint8_t rgba[64 * 64 * 4];
+    PeModel m;
+    PeViewFit fit;
+    PeImage img = {64, 64, rgba};
+    PeView v = {0};
+    int pass, i, x0, x1, y0, y1;
+    for (pass = 0; pass < 4; ++pass) {
+        const int sz = (pass & 1) ? -1 : 1, swap = (pass & 2) != 0, g = swap ? 0 : 2;
+        const int16_t q[8][3] = {{0, 0, 0}, {0, 0, 4}, {0, 40, 0}, {0, 40, 4},          /* barrel */
+                                 {0, 0, 4}, {0, 0, 16}, {0, 10, 4}, {0, 10, 16}};       /* grip */
+        for (i = 0; i < 8; ++i) {
+            verts[i][swap ? 2 : 0] = q[i][0], verts[i][1] = q[i][1];
+            verts[i][g] = (int16_t)(sz * q[i][2]);
+        }
+        for (i = 0; i < 2; ++i) {
+            memset(&faces[i], 0, sizeof faces[i]);
+            faces[i].quad = 1;
+            faces[i].v[0] = (uint16_t)(4 * i), faces[i].v[1] = (uint16_t)(4 * i + 1);
+            faces[i].v[2] = (uint16_t)(4 * i + 2), faces[i].v[3] = (uint16_t)(4 * i + 3);
+        }
+        part.vertex_start = 0, part.vertex_count = 8, part.visible = 1, part.offset_z = 0;
+        memset(&m, 0, sizeof m);
+        m.parts = 1, m.verts = 8, m.faces = 2, m.commands = 1;
+        m.part = &part, m.vert = verts, m.face = faces, m.command = command;
+        assert(pe_model_fit(&m, &fit) && !fit.laid);                      /* not held: as it is */
+        assert(fit.y1 - fit.y0 > 39.0f);
+        m.held = 1;
+        assert(pe_model_fit(&m, &fit) && fit.laid);
+        assert(fit.y1 - fit.y0 < 17.0f && fit.radius > 19.0f);            /* its length lies level */
+        assert(fit.lay[1][g] == (float)sz);                               /* the grip's end goes down */
+        assert(fit.lay[0][1] != 0);                                       /* its length goes across (x) */
+        {   /* a rotation, not a mirror */
+            const float (*r)[3] = (const float (*)[3])fit.lay;
+            const float det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]) - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+                            + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+            assert(det > 0.99f && det < 1.01f);
+        }
+        v.w = v.h = 64;
+        v.yaw = 3072;                                                     /* the stage's front view */
+        assert(pe_model_render(&m, &fit, &v, &img));                      /* side on: wider than tall */
+        x0 = y0 = 64, x1 = y1 = -1;
+        for (i = 0; i < 64 * 64; ++i)
+            if (rgba[4 * i + 3]) {
+                const int x = i % 64, y = i / 64;
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+            }
+        assert(x1 - x0 > 2 * (y1 - y0));
+    }
+    for (i = 0; i < 8; ++i) { const int16_t y = verts[i][1]; verts[i][1] = verts[i][2]; verts[i][2] = y; }
+    assert(pe_model_fit(&m, &fit) && !fit.laid);                          /* held, but level already */
+}
+
 int main(void) {
     static uint8_t data[0x800], tex[0x400], rgba[32 * 32 * 4];
     PeRoomBlobs room = {NULL, tex, data, 0, sizeof tex, sizeof data};
@@ -157,6 +221,7 @@ int main(void) {
         }
         pe_model_release_all();
     }
-    puts("Model checks passed: decode, slot lookup, idle row, fit, texture, see-through texels, turning, silhouette.");
+    test_held_laid_level();
+    puts("Model checks passed: decode, slot lookup, idle row, held models laid level, fit, texture, see-through texels, turning, silhouette.");
     return 0;
 }

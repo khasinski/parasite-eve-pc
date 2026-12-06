@@ -81,7 +81,7 @@ static PeModel *pe_load_gun(void) {
     if (s_gun_state) return s_gun_state > 0 ? &s_gun : NULL;
     s_gun_state = -1;
     if (!pe_disc_held_gun(&blobs)) return NULL;
-    if (pe_model_decode_held_gun(&blobs, &s_gun)) s_gun_state = 1;
+    if (pe_model_decode_held_gun(&blobs, &s_gun)) s_gun_state = 1, s_gun.held = 1;   /* shown laid level */
     else pe_mod_log("pe_wardrobe", "weapons: the held gun did not decode");
     pe_disc_room_free(&blobs);
     return s_gun_state > 0 ? &s_gun : NULL;
@@ -104,6 +104,7 @@ static PeModel *pe_load_imported(const PeWeapon *w) {
     pe_imp_model_free(&fitted);
     if (rc) { pe_mod_log("pe_wardrobe", "weapons: %s: %s", w->id, why); return NULL; }
     snprintf(s_ring[slot].id, sizeof s_ring[slot].id, "%s", w->id);
+    s_ring[slot].m.held = 1;           /* a weapon: shown laid level when it stands upright */
     s_ring[slot].used = ++s_tick;
     return &s_ring[slot].m;
 }

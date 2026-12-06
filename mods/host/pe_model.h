@@ -31,6 +31,9 @@ typedef struct PeModel {
     uint16_t *vram;                      /* a private 1024 x 512 copy of the room's textures */
     uint8_t *anim;                       /* the idle animation row (a copy), or NULL */
     uint32_t anim_size;
+    /* A hand-held object (a weapon), stored as the hand holds it: when it stands upright, the viewer
+     * lays it level, its grip down (pe_model_fit). Set by the loader; 0 for everything else. */
+    uint8_t held;
 } PeModel;
 
 /* Load a model (PE_MODEL_ROOM: room and bank slot on the bound disc; PE_MODEL_SKIN: standalone
