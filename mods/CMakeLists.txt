@@ -787,6 +787,11 @@ endif()
 if(BUILD_TESTING AND "pe_challenges" IN_LIST pe_enabled_mods)   # opt-in: usually via PE_EXTRA_MODS
     pe_feature_test(challenge-start ${PROJECT_SOURCE_DIR}/tests/pe_mod_challenge_start_test.c)
 endif()
+if(BUILD_TESTING)
+    pe_feature_test(precinct ${PROJECT_SOURCE_DIR}/tests/pe_mod_precinct_test.c
+        pe_precinct/pe_precinct_rooms.c pe_precinct/pe_precinct_drill.c)
+    target_include_directories(test-mod-precinct PRIVATE pe_precinct)
+endif()
 if(BUILD_TESTING AND "pe_styles" IN_LIST PE_MOD_LIST)
     pe_feature_test(combat-styles ${PROJECT_SOURCE_DIR}/tests/pe_mod_combat_styles_test.c
         pe_styles/pe_style_catalog.c pe_styles/pe_style_engine.c
