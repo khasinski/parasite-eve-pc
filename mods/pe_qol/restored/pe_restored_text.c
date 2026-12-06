@@ -2,6 +2,7 @@
 #include "pe_restored.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 #include "pe_gametext.h"
 #include "pe1/pad_state.h"
@@ -12,16 +13,19 @@ enum {
     BOX_PAGE_ID = 0x7E02,
     BOX_STATE_SHOWN = 2,
     BOX_MAX_W = 264,
-    BOX_MAX_LINES = 5,
+    BOX_MAX_LINES = 4,
     BOX_BUF_CAP = 320
 };
 
 static uint8_t s_buf[BOX_BUF_CAP];
 static TextboxEntry *s_box;
 static int s_cooldown;
+static int s_reopen_cooldown;
 static int s_is_confirm;
 static PeRestoredConfirmFn s_confirm_fn;
 static void *s_confirm_user;
+static const char *s_next_page;
+static char s_source_text[512];
 
 static int glyph_adv(uint8_t g) {
     if (g < g_TextboxGlyphCount && g_TextboxGlyphWidths) {
@@ -46,27 +50,38 @@ void pe_restored_text_close(void) {
     s_is_confirm = 0;
     s_confirm_fn = NULL;
     s_confirm_user = NULL;
+    s_next_page = NULL;
+    s_reopen_cooldown = 6;
 }
 
-int pe_restored_text_show(const char *text) {
-    TextboxEntry *e = NULL;
+static int show_text_page(const char *text, TextboxEntry *reuse) {
+    TextboxEntry *e = reuse;
     int i, lines = 1, line_w = 0, max_w = 0, out = 0;
     const uint8_t sp = pe_glyph(' ');
     const int sp_w = glyph_adv(sp);
     const char *p = text;
 
     if (!text || !*text) return 0;
-    for (i = 0; i < 4; ++i) {
-        if (g_TextboxEntries[i].state == 0) {
-            e = &g_TextboxEntries[i];
-            break;
+    while (*p == ' ' || *p == '\n') ++p;
+    if (!*p) return 0;
+
+    if (!e) {
+        for (i = 0; i < 4; ++i) {
+            if (g_TextboxEntries[i].state == 0) {
+                e = &g_TextboxEntries[i];
+                break;
+            }
         }
     }
     if (!e) return 0;
 
+    s_next_page = NULL;
     while (*p && out + 4 < BOX_BUF_CAP) {
         if (*p == '\n') {
-            if (lines >= BOX_MAX_LINES) break;
+            if (lines >= BOX_MAX_LINES) {
+                s_next_page = p + 1;
+                break;
+            }
             s_buf[out++] = G_NEWLINE;
             if (line_w > max_w) max_w = line_w;
             line_w = 0;
@@ -86,7 +101,10 @@ int pe_restored_text_show(const char *text) {
             ++p;
         }
         if (line_w > 0 && line_w + sp_w + w_px > BOX_MAX_W) {
-            if (lines >= BOX_MAX_LINES) break;
+            if (lines >= BOX_MAX_LINES) {
+                s_next_page = ws;
+                break;
+            }
             s_buf[out++] = G_NEWLINE;
             if (line_w > max_w) max_w = line_w;
             line_w = 0;
@@ -100,6 +118,10 @@ int pe_restored_text_show(const char *text) {
             s_buf[out++] = pe_glyph(ws[i]);
         }
         line_w += w_px;
+    }
+    if (s_next_page) {
+        while (*s_next_page == ' ' || *s_next_page == '\n') ++s_next_page;
+        if (!*s_next_page) s_next_page = NULL;
     }
     if (line_w > max_w) max_w = line_w;
     s_buf[out++] = G_END;
@@ -129,6 +151,12 @@ int pe_restored_text_show(const char *text) {
         s_confirm_user = NULL;
     }
     return 1;
+}
+
+int pe_restored_text_show(const char *text) {
+    if (!text || !*text) return 0;
+    snprintf(s_source_text, sizeof s_source_text, "%s", text);
+    return show_text_page(s_source_text, NULL);
 }
 
 int pe_restored_confirm(const char *prompt, const char *yes_label, const char *no_label,
@@ -183,7 +211,13 @@ int pe_restored_confirm(const char *prompt, const char *yes_label, const char *n
 }
 
 int pe_restored_text_tick(uint32_t pad_pressed) {
-    if (!pe_restored_text_open()) return 0;
+    if (!pe_restored_text_open()) {
+        if (s_reopen_cooldown > 0) {
+            --s_reopen_cooldown;
+            return 1;
+        }
+        return 0;
+    }
     /* Suppress field movement/interact while reading the box without touching battle flags. */
     g_FieldPadBits = 0;
     g_FieldPadPressed = 0;
@@ -208,7 +242,13 @@ int pe_restored_text_tick(uint32_t pad_pressed) {
         }
         return 1;
     }
-    if (pad_pressed & (PE_RESTORED_BTN_CROSS | PE_RESTORED_BTN_CIRCLE | PE_RESTORED_BTN_TRIANGLE)) {
+    if (pad_pressed & PE_RESTORED_BTN_CROSS) {
+        if (s_next_page) {
+            show_text_page(s_next_page, s_box);
+        } else {
+            pe_restored_text_close();
+        }
+    } else if (pad_pressed & (PE_RESTORED_BTN_CIRCLE | PE_RESTORED_BTN_TRIANGLE)) {
         pe_restored_text_close();
     }
     return 1;

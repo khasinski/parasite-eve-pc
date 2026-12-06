@@ -45,8 +45,8 @@ static const PeNpcSpec k_npc_torres = {
     .donor_map = 52,
     .donor_slot = 3,
     .disc = 1,
-    .x = 260, .y = 0, .z = -2660,
-    .yaw = 0x0C00,
+    .x = 520, .y = 0, .z = -2520,
+    .yaw = 0x0000,
     .talk_radius = 260,
     .view_group = 0,
     .dialogue = "Torres: Didn't expect to see you down in the Tactical Training wing, Aya. Check the ranking board if you want to see who's on top."
@@ -58,8 +58,8 @@ static const PeNpcSpec k_npc_wayne = {
     .donor_map = 48,
     .donor_slot = 2,
     .disc = 1,
-    .x = 260, .y = 0, .z = -2660,
-    .yaw = 0x0C00,
+    .x = 520, .y = 0, .z = -2520,
+    .yaw = 0x0000,
     .talk_radius = 260,
     .view_group = 0,
     .dialogue = "Wayne: Torres used to run the drills down here... I'm keeping the armory and ranking board up in his memory. Check the board if you're ready for a live drill in the garage."
