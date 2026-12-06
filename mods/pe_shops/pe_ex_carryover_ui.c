@@ -261,7 +261,7 @@ static void ui_draw_info_row(int line) {
                      (unsigned)pe_carry_available_junk());
             ui_print(buf);
         } else if (line == 1) {
-            ui_print("150 J once + free rename (Day 2)");
+            ui_print("150 J + rename. Reclaim Day 2");
         }
         return;
     }
@@ -493,22 +493,22 @@ static int svc_open_summary(MenuWidgetNode *from)  { return ui_open_mode(CARRY_M
 
 static const PeWsService s_svc_rename = {
     "pe_shops.rename", "Rename Gear",
-    "Rename any gun or armor (8 Junk)",
+    "Rename gear for 8 Junk",
     svc_always, svc_open_rename
 };
 static const PeWsService s_svc_register = {
     "pe_shops.ex_register", "EX Registration",
-    "Keep gun/armor for EX (150 Junk)",
+    "Keep gear for EX: 150 Junk",
     svc_always, svc_open_register
 };
 static const PeWsService s_svc_archive = {
     "pe_shops.ex_archive", "EX Archive",
-    "Reclaim EX & CB gear free (Day 2)",
+    "Reclaim EX/CB gear on Day 2",
     svc_always, svc_open_archive
 };
 static const PeWsService s_svc_summary = {
     "pe_shops.ex_summary", "EX Summary",
-    "Preview EX carryover gear",
+    "Preview gear kept for EX",
     svc_always, svc_open_summary
 };
 

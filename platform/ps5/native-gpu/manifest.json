@@ -5058,7 +5058,7 @@
     },
     {
       "path": "mods/pe_shops/pe_ex_carryover_ui.c",
-      "sha256": "d6650735cfba318d55765495518850220d8bbde314e8d4dfc0468d3d74e8daa1"
+      "sha256": "f16f65c549fd5793d30dba0830c803852cf8e76d8b182841f8c901aa35541084"
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkles.c",
