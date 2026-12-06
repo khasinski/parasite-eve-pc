@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #include "pe_gametext.h"
-#include "pe1/game_state.h"
+#include "pe1/pad_state.h"
 #include "pe1/textbox.h"
 
 enum {
@@ -17,7 +17,6 @@ enum {
 
 static uint8_t s_buf[BOX_BUF_CAP];
 static TextboxEntry *s_box;
-static int s_locked;
 static int s_cooldown;
 
 static int glyph_adv(uint8_t g) {
@@ -28,29 +27,15 @@ static int glyph_adv(uint8_t g) {
     return 8;
 }
 
-static void lock_field(int on) {
-    if (on && !s_locked) {
-        g_GameStateFlags |= 2u;
-        s_locked = 1;
-    } else if (!on && s_locked) {
-        g_GameStateFlags &= ~2u;
-        s_locked = 0;
-    }
-}
-
 int pe_restored_text_open(void) {
     if (s_box && s_box->state == BOX_STATE_SHOWN && s_box->page_id == BOX_PAGE_ID) return 1;
-    if (s_box) {
-        s_box = NULL;
-        lock_field(0);
-    }
+    s_box = NULL;
     return 0;
 }
 
 void pe_restored_text_close(void) {
     if (s_box && s_box->page_id == BOX_PAGE_ID) s_box->state = 0;
     s_box = NULL;
-    lock_field(0);
 }
 
 int pe_restored_text_show(const char *text) {
@@ -125,13 +110,15 @@ int pe_restored_text_show(const char *text) {
         e->state = BOX_STATE_SHOWN;
         s_box = e;
         s_cooldown = 8;
-        lock_field(1);
     }
     return 1;
 }
 
 int pe_restored_text_tick(uint32_t pad_pressed) {
     if (!pe_restored_text_open()) return 0;
+    /* Suppress field movement/interact while reading the box without touching battle flags. */
+    g_FieldPadBits = 0;
+    g_FieldPadPressed = 0;
     if (s_cooldown > 0) {
         --s_cooldown;
         return 1;
