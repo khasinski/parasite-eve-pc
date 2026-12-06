@@ -56,7 +56,7 @@ static int on_scene_start(void *ctx, void *user) {
     (void)user;
     pe_restored_text_close();
     s_transfer_cooldown = 12;
-    if (PE_JAPAN || !pe_game_loaded()) return 0;
+    if (PE_JAPAN || !pe_save_loaded()) return 0;
     room = pe_room_number();
     for (i = 0; i < s_count; ++i) {
         if (s_slots[i].enabled && s_slots[i].mod->on_scene_start) {
