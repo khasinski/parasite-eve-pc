@@ -31,7 +31,19 @@ typedef struct PeModel {
     uint16_t *vram;                      /* a private 1024 x 512 copy of the room's textures */
     uint8_t *anim;                       /* the idle animation row (a copy), or NULL */
     uint32_t anim_size;
+    /* Every animation row of the model (enemies: its bank slot's group), idle first, then by row id,
+     * rows identical to an earlier one left out. anims[0] is anim. NULL when a loader keeps only
+     * `anim` (skins, players, providers): such a model has the one animation. */
+    struct PeModelAnim *anims;
+    int anim_count;
 } PeModel;
+
+/* One animation row: the game's row id (which differs per creature: only the idle is fixed) and a copy. */
+typedef struct PeModelAnim {
+    uint8_t id;
+    uint8_t *data;
+    uint32_t size;
+} PeModelAnim;
 
 /* Load a model (PE_MODEL_ROOM: room and bank slot on the bound disc; PE_MODEL_SKIN: standalone
  * skin folder or native player bank, decoded with player idle; PE_MODEL_CALLBACK: the
@@ -73,5 +85,12 @@ int pe_model_check_skin(const PeSkinFiles *files, char *why, size_t size);
  * angles (4096 = a full turn), as the game decodes them. */
 int pe_model_frames(const PeModel *m);
 void pe_model_frame(const PeModel *m, int frame, int translation[3], uint16_t (*angles)[3]);
+
+/* All of its animations, by index (0 = the idle, as above). The count is at least 1; an index out of
+ * range means the idle. The row id is the game's (its meaning differs per creature), -1 if unknown. */
+int pe_model_anim_count(const PeModel *m);
+int pe_model_anim_id(const PeModel *m, int index);
+int pe_model_frames_of(const PeModel *m, int index);
+void pe_model_frame_of(const PeModel *m, int index, int frame, int translation[3], uint16_t (*angles)[3]);
 
 #endif

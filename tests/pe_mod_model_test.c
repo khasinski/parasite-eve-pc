@@ -70,6 +70,58 @@ static void build_texture(uint8_t *t) {
     for (y = 0; y < 16; ++y) for (x = 0; x < 16; ++x) w16(t, 0x100 + 2 * (y * 16 + x), x < 8 ? 0x001F : 0);
 }
 
+/* Every animation of an enemy, not only its idle (Bestiary animation switching): the slot's group
+ * only, idle first, then by row id; a row identical to one kept is left out. Row ids differ per
+ * creature on the disc, so only their order and the idle are relied on. */
+static void test_all_animations(uint8_t *data, unsigned size, uint8_t *tex, unsigned tex_size) {
+    static const struct { unsigned off, id, group, frames, mark; } rows[] = {
+        {0x400, 4, SLOT, 3, 9}, {0x440, 2, SLOT, 1, 0}, {0x480, 0, SLOT, 1, 5},
+        {0x4C0, 7, SLOT, 1, 0},          /* the same bytes as the idle: left out */
+        {0x500, 1, SLOT + 1, 1, 3},      /* another slot's */
+    };
+    PeRoomBlobs room = {NULL, tex, data, 0, tex_size, size};
+    PeModel m;
+    int tr[3], i;
+    uint16_t ang[1][3];
+    memset(data, 0, size);
+    build_data(data);
+    w32(data, 0x100 + 0x10, 0x160 | 5u << 22);
+    for (i = 0; i < 5; ++i) {
+        const unsigned o = rows[i].off;
+        w32(data, 0x160 + 12 * (unsigned)i + 4, o | rows[i].id << 24);
+        data[0x160 + 12 * i + 11] = (uint8_t)rows[i].group;
+        memcpy(data + o, data + ROW, 36);
+        data[o + 2] = (uint8_t)rows[i].frames;
+        data[o + 25] = (uint8_t)rows[i].mark;          /* part 0's first angle, a constant channel */
+    }
+    assert(pe_model_decode(&room, SLOT, &m));
+    assert(m.anims && m.anim_count == 3 && pe_model_anim_count(&m) == 3);
+    assert(pe_model_anim_id(&m, 0) == 2 && pe_model_anim_id(&m, 1) == 0 && pe_model_anim_id(&m, 2) == 4);
+    assert(pe_model_anim_id(&m, 3) == -1 && pe_model_anim_id(&m, -1) == -1);
+    assert(m.anim == m.anims[0].data && m.anim_size == m.anims[0].size && pe_model_frames(&m) == 1);
+    assert(pe_model_frames_of(&m, 2) == 3 && pe_model_frames_of(&m, 0) == 1 && pe_model_frames_of(&m, 9) == 1);
+    pe_model_frame_of(&m, 1, 0, tr, ang); assert(ang[0][0] == 5 * 16);
+    pe_model_frame_of(&m, 2, 2, tr, ang); assert(ang[0][0] == 9 * 16);
+    pe_model_frame_of(&m, 9, 0, tr, ang); assert(ang[0][0] == 0);    /* out of range: the idle */
+    pe_model_free(&m);
+    assert(!m.anims && !m.anim);
+    /* The other slot's only row is its idle-less lowest. */
+    w32(data, 0x140 + 4, MODEL | (unsigned)(SLOT + 1) << 24);
+    assert(pe_model_decode(&room, SLOT + 1, &m));
+    assert(m.anim_count == 1 && pe_model_anim_id(&m, 0) == 1 && m.anim[25] == 3);
+    pe_model_free(&m);
+    /* Players (bank slot 0) keep their one idle row; no list. */
+    w32(data, 0x140 + 4, MODEL);
+    assert(pe_model_decode_player(&room, &m));
+    assert(!m.anims && pe_model_anim_count(&m) == 1 && pe_model_anim_id(&m, 0) == -1);
+    pe_model_free(&m);
+    /* No rows at all: still a model, with the one (rest) animation. */
+    w32(data, 0x100 + 0x10, 0);
+    assert(pe_model_decode(&room, 0, &m));
+    assert(!m.anim && !m.anims && pe_model_anim_count(&m) == 1 && pe_model_frames_of(&m, 0) == 1);
+    pe_model_free(&m);
+}
+
 int main(void) {
     static uint8_t data[0x800], tex[0x400], rgba[32 * 32 * 4];
     PeRoomBlobs room = {NULL, tex, data, 0, sizeof tex, sizeof data};
@@ -157,6 +209,7 @@ int main(void) {
         }
         pe_model_release_all();
     }
-    puts("Model checks passed: decode, slot lookup, idle row, fit, texture, see-through texels, turning, silhouette.");
+    test_all_animations(data, sizeof data, tex, sizeof tex);
+    puts("Model checks passed: decode, slot lookup, idle row, all animations, fit, texture, see-through texels, turning, silhouette.");
     return 0;
 }

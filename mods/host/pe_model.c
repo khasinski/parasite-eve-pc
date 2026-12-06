@@ -152,6 +152,46 @@ static uint32_t pe_row_length(PeBuf b, uint32_t off) {
     return pe_has(b, off, cur - off) ? cur - off : 0;
 }
 
+/* An enemy's animations: every row of its bank slot's group. The idle first (else the lowest id, as
+ * before), then the others by row id; a row with the same bytes as one already kept is left out (some
+ * creatures carry copies, e.g. a Plant's row 4 is its idle). Row ids are kept but mean different moves
+ * on different creatures, so nothing here names them. The model stays usable with no rows at all. */
+static int pe_anim_order(uint32_t id) { return id == PE_IDLE_ROW ? -1 : (int)id; }
+
+static int pe_decode_anims(PeBuf data, int slot, PeModel *out) {
+    uint32_t at, n, i, k;
+    int count = 0, last_key = -2;                      /* -2: before the idle's -1 */
+    if (!pe_records(data, PE_DIR_ROWS, &at, &n) || !n) return 1;
+    if (!(out->anims = calloc(n, sizeof *out->anims))) return 1;   /* no animations: still a model */
+    for (;;) {                                         /* the next row in order; one per row id */
+        uint32_t best = 0, best_off = 0, len;
+        int best_key = 0x7FFFFFFF, dup;
+        for (i = 0; i < n; ++i) {
+            const uint32_t w = pe_u32(data, at + 12 * i + 4), id = w >> 24;
+            const int key = pe_anim_order(id);
+            if ((int)pe_u8(data, at + 12 * i + 11) != slot || key <= last_key || key >= best_key) continue;
+            best = id; best_off = w & 0xFFFFFFu; best_key = key;
+        }
+        if (best_key == 0x7FFFFFFF) break;
+        last_key = best_key;
+        len = pe_row_length(data, best_off);
+        dup = !len;                                    /* a row that doesn't fit the data is left out too */
+        for (k = 0; !dup && k < (uint32_t)count; ++k)
+            dup = out->anims[k].size == len && !memcmp(out->anims[k].data, data.p + best_off, len);
+        if (dup) continue;
+        if (!(out->anims[count].data = malloc(len))) break;   /* out of memory: keep what there is */
+        memcpy(out->anims[count].data, data.p + best_off, len);
+        out->anims[count].size = len;
+        out->anims[count].id = (uint8_t)best;
+        ++count;
+    }
+    out->anim_count = count;
+    if (!count) { free(out->anims); out->anims = NULL; return 1; }
+    out->anim = out->anims[0].data;                    /* owned by anims */
+    out->anim_size = out->anims[0].size;
+    return 1;
+}
+
 static int pe_decode(const PeRoomBlobs *room, int slot, int player, PeModel *out) {
     const PeBuf data = {room->data, room->data_size};
     uint32_t at, n, i, off = 0, trailing = 0, row = 0, row_id = 0xFFFFFFFFu;
@@ -175,6 +215,7 @@ static int pe_decode(const PeRoomBlobs *room, int slot, int player, PeModel *out
             if ((!player && (int)group != slot) || row_id == (player ? 0x15u : PE_IDLE_ROW)) continue;
             if (id == (player ? 0x15u : PE_IDLE_ROW) || id < row_id) { row_id = id; row = w & 0xFFFFFFu; }
         }
+    if (!player) return pe_decode_anims(data, slot, out);
     if (row_id != 0xFFFFFFFFu) {
         const uint32_t len = pe_row_length(data, row);
         if (len && (out->anim = malloc(len))) { memcpy(out->anim, data.p + row, len); out->anim_size = len; }
@@ -261,23 +302,31 @@ int pe_model_check_skin(const PeSkinFiles *f, char *why, size_t size) {
 }
 
 void pe_model_free(PeModel *m) {
-    free(m->part); free(m->vert); free(m->face); free(m->command); free(m->vram); free(m->anim);
+    int i;
+    free(m->part); free(m->vert); free(m->face); free(m->command); free(m->vram);
+    if (m->anims) {                                     /* anim is anims[0].data */
+        for (i = 0; i < m->anim_count; ++i) free(m->anims[i].data);
+        free(m->anims);
+    } else {
+        free(m->anim);
+    }
     memset(m, 0, sizeof *m);
 }
 
 /* ---- animation (Anim_DecodeBoneRotationsByte / Short): one frame ---- */
-int pe_model_frames(const PeModel *m) {
-    const int f = m->anim ? m->anim[2] : 0;
+static int pe_row_frames(const uint8_t *row) {
+    const int f = row ? row[2] : 0;
     return f > 0 ? f : 1;
 }
 
-void pe_model_frame(const PeModel *m, int frame, int translation[3], uint16_t (*angles)[3]) {
-    const PeBuf b = {m->anim, m->anim_size};
+static void pe_row_frame(const PeModel *m, const uint8_t *row, uint32_t size, int frame, int translation[3],
+                         uint16_t (*angles)[3]) {
+    const PeBuf b = {row, size};
     int k, p;
     uint32_t cur = 12, flags, last, frames, stride, bstride;
     memset(translation, 0, 3 * sizeof *translation);
     memset(angles, 0, (size_t)m->parts * sizeof *angles);
-    if (!m->anim) return;
+    if (!row) return;
     flags = b.p[0]; last = b.p[1]; frames = b.p[2];
     if (frame >= (int)frames) frame = frames ? (int)frames - 1 : 0;
     if (frame < 0) frame = 0;
@@ -297,6 +346,35 @@ void pe_model_frame(const PeModel *m, int frame, int translation[3], uint16_t (*
             cur += constant ? 4 : bstride;
             if (p < m->parts) angles[p][k] = a;
         }
+}
+
+int pe_model_frames(const PeModel *m) { return pe_row_frames(m->anim); }
+
+void pe_model_frame(const PeModel *m, int frame, int translation[3], uint16_t (*angles)[3]) {
+    pe_row_frame(m, m->anim, m->anim_size, frame, translation, angles);
+}
+
+/* ---- all of its animations ---- */
+static const PeModelAnim *pe_anim_at(const PeModel *m, int index) {
+    return m->anims && index >= 0 && index < m->anim_count ? &m->anims[index] : NULL;
+}
+
+int pe_model_anim_count(const PeModel *m) { return m && m->anims && m->anim_count > 0 ? m->anim_count : 1; }
+
+int pe_model_anim_id(const PeModel *m, int index) {
+    const PeModelAnim *a = m ? pe_anim_at(m, index) : NULL;
+    return a ? a->id : -1;
+}
+
+int pe_model_frames_of(const PeModel *m, int index) {
+    const PeModelAnim *a = pe_anim_at(m, index);
+    return a ? pe_row_frames(a->data) : pe_model_frames(m);
+}
+
+void pe_model_frame_of(const PeModel *m, int index, int frame, int translation[3], uint16_t (*angles)[3]) {
+    const PeModelAnim *a = pe_anim_at(m, index);
+    if (a) pe_row_frame(m, a->data, a->size, frame, translation, angles);
+    else pe_model_frame(m, frame, translation, angles);
 }
 
 /* ---- loading, with a small cache ---- */
@@ -329,6 +407,8 @@ const PeModel *pe_model_load(const PeModelSource *src) {
         i = pe_model_decode(&room, src->actor, &s_cache[slot].model);
         pe_disc_room_free(&room);
         if (!i) { pe_mod_log(NULL, "model: M%03d slot %d did not decode", src->map, src->actor); return NULL; }
+        pe_mod_log(NULL, "model: M%03d slot %d: %d parts, %d animations", src->map, src->actor,
+                   s_cache[slot].model.parts, pe_model_anim_count(&s_cache[slot].model));
     } else if (src->kind == PE_MODEL_SKIN) {
         if (!pe_model_skin_load(src, &s_cache[slot].model)) return NULL;
     } else {
