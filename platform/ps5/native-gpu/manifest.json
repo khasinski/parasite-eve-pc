@@ -5026,7 +5026,7 @@
     },
     {
       "path": "mods/pe_qol/pe_charms.c",
-      "sha256": "60c267e686bb5c39b6ae4f933a7bdcf4cd3e7aa76c581e801920f67a0d79a231"
+      "sha256": "348b2e84f24501bc7d09148c8f42b4e22cf80c8c83f674c3629532fc2334a25d"
     },
     {
       "path": "mods/host/pe_preview_graphics.h",
@@ -5054,7 +5054,7 @@
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkles.c",
-      "sha256": "62c4041194062e01258dbaab8fa710a10b99e82a80190086e8e63a208f174c66"
+      "sha256": "b529b4abc3e871af1afcda0b2d5ae3a9da596dda8f8d93970ad5e9dd275a6539"
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkle_catalog.h",
