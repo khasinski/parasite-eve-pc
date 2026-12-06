@@ -17,6 +17,8 @@
 #define PE_RESTORED_BTN_CROSS    0x0040u
 #define PE_RESTORED_BTN_CIRCLE   0x0020u
 #define PE_RESTORED_BTN_TRIANGLE 0x0010u
+#define PE_RESTORED_BTN_UP       0x1000u
+#define PE_RESTORED_BTN_DOWN     0x4000u
 
 typedef struct PeStateWriter PeStateWriter;
 
@@ -68,9 +70,13 @@ void pe_restored_door_upload(int alert_style);
 void pe_restored_door_draw(const PeRestoredDoor *door, void *ordering, int slot,
                            int draw_door, int draw_sparkle, int alert_style);
 
-/* ---- Shared native PE1 dialogue textbox ---- */
+/* ---- Shared native PE1 dialogue textbox & Yes/No prompt ---- */
+
+typedef void (*PeRestoredConfirmFn)(int confirmed, void *user);
 
 int pe_restored_text_show(const char *text);
+int pe_restored_confirm(const char *prompt, const char *yes_label, const char *no_label,
+                        PeRestoredConfirmFn on_done, void *user);
 int pe_restored_text_open(void);
 int pe_restored_text_tick(uint32_t pad_pressed);
 void pe_restored_text_close(void);

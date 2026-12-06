@@ -6,6 +6,7 @@
 #include "pe_gametext.h"
 #include "pe1/pad_state.h"
 #include "pe1/textbox.h"
+#include "pe1/textbox_open.h"
 
 enum {
     BOX_PAGE_ID = 0x7E02,
@@ -18,6 +19,9 @@ enum {
 static uint8_t s_buf[BOX_BUF_CAP];
 static TextboxEntry *s_box;
 static int s_cooldown;
+static int s_is_confirm;
+static PeRestoredConfirmFn s_confirm_fn;
+static void *s_confirm_user;
 
 static int glyph_adv(uint8_t g) {
     if (g < g_TextboxGlyphCount && g_TextboxGlyphWidths) {
@@ -36,6 +40,9 @@ int pe_restored_text_open(void) {
 void pe_restored_text_close(void) {
     if (s_box && s_box->page_id == BOX_PAGE_ID) s_box->state = 0;
     s_box = NULL;
+    s_is_confirm = 0;
+    s_confirm_fn = NULL;
+    s_confirm_user = NULL;
 }
 
 int pe_restored_text_show(const char *text) {
@@ -110,7 +117,56 @@ int pe_restored_text_show(const char *text) {
         e->state = BOX_STATE_SHOWN;
         s_box = e;
         s_cooldown = 8;
+        s_is_confirm = 0;
+        s_confirm_fn = NULL;
+        s_confirm_user = NULL;
     }
+    return 1;
+}
+
+int pe_restored_confirm(const char *prompt, const char *yes_label, const char *no_label,
+                        PeRestoredConfirmFn on_done, void *user) {
+    TextboxEntry *e = NULL;
+    PeText t;
+    int i;
+    if (!prompt || !*prompt) return 0;
+    for (i = 0; i < 4; ++i) {
+        if (g_TextboxEntries[i].state == 0) {
+            e = &g_TextboxEntries[i];
+            break;
+        }
+    }
+    if (!e) return 0;
+
+    pe_t_init(&t);
+    pe_t_str(&t, prompt);
+    pe_t_byte(&t, G_NEWLINE);
+    pe_t_choice(&t, 2);
+    pe_t_option(&t, 1); pe_t_str(&t, (yes_label && *yes_label) ? yes_label : "Yes");
+    pe_t_option(&t, 0); pe_t_str(&t, (no_label && *no_label) ? no_label : "No");
+    pe_t_byte(&t, G_END);
+    for (i = 0; i < t.n && i < BOX_BUF_CAP; ++i) s_buf[i] = t.b[i];
+
+    e->page_id = BOX_PAGE_ID;
+    e->style = 0;
+    e->background = 1;
+    e->x = 0x14;
+    e->y = 0xAE;
+    e->width = 280;
+    e->height = 54;
+    e->control.flags &= ~(0x000F0000u | 0x00100000u | 0x00200000u | 0x01C00000u | 0x02000000u);
+    e->control.parts.delay = 0;
+    e->control.parts.elapsed = 0;
+    e->message = s_buf;
+    e->state = BOX_STATE_SHOWN;
+    g_DialogueChoiceCursor = 0;
+    g_MenuEquipSlotIndex = -1;
+
+    s_box = e;
+    s_cooldown = 8;
+    s_is_confirm = 1;
+    s_confirm_fn = on_done;
+    s_confirm_user = user;
     return 1;
 }
 
@@ -121,6 +177,23 @@ int pe_restored_text_tick(uint32_t pad_pressed) {
     g_FieldPadPressed = 0;
     if (s_cooldown > 0) {
         --s_cooldown;
+        return 1;
+    }
+    if (s_is_confirm) {
+        if (pad_pressed & (PE_RESTORED_BTN_UP | PE_RESTORED_BTN_DOWN)) {
+            g_DialogueChoiceCursor = g_DialogueChoiceCursor ? 0 : 1;
+        } else if (pad_pressed & PE_RESTORED_BTN_CROSS) {
+            PeRestoredConfirmFn fn = s_confirm_fn;
+            void *user = s_confirm_user;
+            int yes = (g_DialogueChoiceCursor == 0);
+            pe_restored_text_close();
+            if (fn) fn(yes, user);
+        } else if (pad_pressed & (PE_RESTORED_BTN_CIRCLE | PE_RESTORED_BTN_TRIANGLE)) {
+            PeRestoredConfirmFn fn = s_confirm_fn;
+            void *user = s_confirm_user;
+            pe_restored_text_close();
+            if (fn) fn(0, user);
+        }
         return 1;
     }
     if (pad_pressed & (PE_RESTORED_BTN_CROSS | PE_RESTORED_BTN_CIRCLE | PE_RESTORED_BTN_TRIANGLE)) {

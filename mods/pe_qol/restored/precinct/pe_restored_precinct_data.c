@@ -18,16 +18,18 @@ const PeRestoredPatchSite k_pe_precinct_m053_patches[6] = {
 const PeRestoredDoor k_pe_precinct_doors[2] = {
     {
         PE_PRECINCT_M052_OFFICE, PE_PRECINCT_M053_ARMORY, PE_TOK_M053, PE_VAR_M052,
-        -120, 0, 417, 220,
+        -120, 0, 417, 360,
         -220, 310, -220, 520, -340, 0
     },
     {
         PE_PRECINCT_M108_OFFICE, PE_PRECINCT_M109_ARMORY, PE_TOK_M109, PE_VAR_M108,
-        -120, 0, 417, 220,
+        -120, 0, 417, 360,
         -220, 310, -220, 520, -340, 0
     },
 };
 
+/* Verified examine hotspots. Uncalibrated Armory floor spots (first-aid cabinet &
+ * weapon rack/lockers) are temporarily hidden and tracked in precinct/TODO.md. */
 const PeRestoredExamine k_pe_precinct_examines[] = {
     {
         PE_PRECINCT_M053_ARMORY, -285, -2940, 220, "precinct/board_d2",
@@ -35,49 +37,9 @@ const PeRestoredExamine k_pe_precinct_examines[] = {
         PE_PRECINCT_EX_BOARD
     },
     {
-        PE_PRECINCT_M053_ARMORY, 220, -2950, 240, "precinct/rack_d2",
-        "Standard-issue rifles and shotguns locked in the armory rack. Wayne keeps them spotless.",
-        PE_PRECINCT_EX_SUPPLY
-    },
-    {
-        PE_PRECINCT_M053_ARMORY, 240, -2600, 220, "precinct/firstaid_d2",
-        "Wall-mounted trauma kit and spare magazines for Tactical Training Unit drills.",
-        0u
-    },
-    {
-        PE_PRECINCT_M054_GARAGE, 180, -1100, 280, "precinct/car_d2",
-        "17th Precinct cruiser parked for maintenance. The engine is still warm.",
-        0u
-    },
-    {
-        PE_PRECINCT_M054_GARAGE, -180, -900, 260, "precinct/crates_d2",
-        "Stacked riot gear crates and spare tires. Smells like motor oil and cordite.",
-        0u
-    },
-    {
         PE_PRECINCT_M109_ARMORY, -285, -2940, 220, "precinct/board_d3",
         "NYPD Tactical Training Unit - Officer Ranking.",
         PE_PRECINCT_EX_BOARD
-    },
-    {
-        PE_PRECINCT_M109_ARMORY, 220, -2950, 240, "precinct/rack_d3",
-        "Half the rifles are gone. The remaining lockers were pried open during the chaos.",
-        PE_PRECINCT_EX_SUPPLY
-    },
-    {
-        PE_PRECINCT_M109_ARMORY, 240, -2600, 220, "precinct/firstaid_d3",
-        "Bandages and empty ampoules scattered across the shelf. Someone left in a hurry.",
-        0u
-    },
-    {
-        PE_PRECINCT_M110_GARAGE, 180, -1100, 280, "precinct/car_d3",
-        "Deep claw marks score the cruiser's hood. Whatever got in here is still close.",
-        0u
-    },
-    {
-        PE_PRECINCT_M110_GARAGE, -180, -900, 260, "precinct/crates_d3",
-        "Overturned ammunition crates and shredded tires. A good spot for a live-fire drill.",
-        0u
     },
 };
 

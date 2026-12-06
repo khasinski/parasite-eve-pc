@@ -14,7 +14,10 @@
 #include "pe_mod_state.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/game_state.h"
+#include "pe1/game_timers.h"
+#include "pe1/player_entity.h"
 #include "pe1/scene_room.h"
+#include "pe1/script_queue.h"
 
 static int *s_mod_enabled;
 static int s_visual_door = 1;
@@ -22,6 +25,8 @@ static int s_sparkle = 1;
 static int s_examine = 1;
 static int s_drill_enabled = 1;
 static int s_m053_patched;
+static int s_prev_room;
+static int s_place_at_hatch;
 
 static PePrecinctRanking s_ranking;
 static const PeExtensionSection s_ext_section = {
@@ -170,6 +175,7 @@ static void precinct_init(const char *mod_id, int *enabled_flag) {
 }
 
 static void precinct_scene_start(int room) {
+    const uint32_t from_var = g_ScriptVariableBank[SCRIPT_VAR_ROOM];
     if (room == PE_PRECINCT_M053_ARMORY && g_GameState.loaded_scene_assets) {
         size_t bytes = (size_t)g_RoomSectorTable[PE_PRECINCT_M053_ARMORY - 1].roomSectors * 2048u;
         s_m053_patched = pe_precinct_patch_m053((uint8_t *)g_GameState.loaded_scene_assets, bytes);
@@ -179,9 +185,24 @@ static void precinct_scene_start(int room) {
     if (s_visual_door && (room == PE_PRECINCT_M052_OFFICE || room == PE_PRECINCT_M108_OFFICE)) {
         pe_restored_door_upload(room == PE_PRECINCT_M108_OFFICE);
     }
+    /* When returning from the restored Armory to Wayne's Weapons Storage, place Aya back at the sparkle. */
+    s_place_at_hatch = 0;
+    if ((room == PE_PRECINCT_M052_OFFICE &&
+         (s_prev_room == PE_PRECINCT_M053_ARMORY || from_var == PE_VAR_M053)) ||
+        (room == PE_PRECINCT_M108_OFFICE &&
+         (s_prev_room == PE_PRECINCT_M109_ARMORY || from_var == PE_VAR_M109))) {
+        s_place_at_hatch = 2;
+    }
     if (s_drill_armed && room != PE_PRECINCT_M109_ARMORY && room != PE_PRECINCT_M110_GARAGE) {
         drill_cancel();
     }
+    s_prev_room = room;
+}
+
+static void on_hatch_confirm(int confirmed, void *user) {
+    const PeRestoredDoor *door = (const PeRestoredDoor *)user;
+    if (!confirmed || !door) return;
+    pe_restored_transfer(door->to_token, door->from_var_room, "precinct");
 }
 
 static void precinct_foreground(int room, void *ordering, int slot) {
@@ -228,11 +249,24 @@ static void precinct_frame(int room, uint32_t pad_pressed, int aya_x, int aya_y,
     const PeRestoredDoor *door;
     const PeRestoredExamine *ex;
     (void)aya_y;
-    if (!(pad_pressed & PE_RESTORED_BTN_CROSS)) return;
 
     door = pe_precinct_door_for_room(room);
+    if (s_place_at_hatch > 0 && door && g_PlayerEntity) {
+        --s_place_at_hatch;
+        if (s_place_at_hatch == 0) {
+            g_PlayerEntity->pos_x = (s32)((u32)(s16)door->x << 16);
+            g_PlayerEntity->pos_y = (s32)((u32)(s16)door->y << 16);
+            g_PlayerEntity->pos_z = (s32)((u32)(s16)door->z << 16);
+            pe_mod_log("pe_qol", "restored/precinct: returned Aya to hatch (%d, %d, %d)",
+                       door->x, door->y, door->z);
+        }
+        return;
+    }
+
+    if (!(pad_pressed & PE_RESTORED_BTN_CROSS)) return;
+
     if (door && in_door_zone(door, aya_x, aya_z)) {
-        pe_restored_transfer(door->to_token, door->from_var_room, "precinct");
+        pe_restored_confirm("Go down the hatch?", "Yes", "No", on_hatch_confirm, (void *)door);
         return;
     }
 

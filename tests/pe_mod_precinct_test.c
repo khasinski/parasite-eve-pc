@@ -63,7 +63,7 @@ int main(void) {
         const PeRestoredDoor *d52 = pe_precinct_door_for_room(PE_PRECINCT_M052_OFFICE);
         const PeRestoredDoor *d108 = pe_precinct_door_for_room(PE_PRECINCT_M108_OFFICE);
         const PeRestoredExamine *board_d3;
-        const PeRestoredExamine *rack_d2;
+        const PeRestoredExamine *board_d2;
         assert(d52 && d52->to_room == PE_PRECINCT_M053_ARMORY && d52->to_token == PE_TOK_M053);
         assert(d108 && d108->to_room == PE_PRECINCT_M109_ARMORY && d108->to_token == PE_TOK_M109);
         assert(pe_precinct_door_for_room(PE_PRECINCT_M053_ARMORY) == NULL);
@@ -71,9 +71,9 @@ int main(void) {
         board_d3 = pe_restored_find_examine(k_pe_precinct_examines, k_pe_precinct_examine_count,
                                             PE_PRECINCT_M109_ARMORY, -285, -2940);
         assert(board_d3 && (board_d3->flags & PE_PRECINCT_EX_BOARD));
-        rack_d2 = pe_restored_find_examine(k_pe_precinct_examines, k_pe_precinct_examine_count,
-                                           PE_PRECINCT_M053_ARMORY, 220, -2950);
-        assert(rack_d2 && (rack_d2->flags & PE_PRECINCT_EX_SUPPLY));
+        board_d2 = pe_restored_find_examine(k_pe_precinct_examines, k_pe_precinct_examine_count,
+                                            PE_PRECINCT_M053_ARMORY, -285, -2940);
+        assert(board_d2 && (board_d2->flags & PE_PRECINCT_EX_BOARD));
         assert(pe_restored_find_examine(k_pe_precinct_examines, k_pe_precinct_examine_count,
                                         PE_PRECINCT_M053_ARMORY, 9999, 9999) == NULL);
     }
