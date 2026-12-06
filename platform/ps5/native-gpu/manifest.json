@@ -5126,7 +5126,7 @@
     },
     {
       "path": "mods/host/pe_chrysler_save.c",
-      "sha256": "6b2bca71ed94405dcc4b52f568b8246a57c2557bc8502ea5cf9085e1dd61452d"
+      "sha256": "530859343905f2b94a2dcadd2e30268ca77b45ce182d8d212d2f3d531fe13be3"
     },
     {
       "path": "mods/host/pe_chrysler_save.h",

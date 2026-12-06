@@ -46,7 +46,12 @@ static int pe_chrysler_check(const void *data) {
     if (!table.codeCount || !table.groups.count || table.groups.count > 24 ||
         !table.slots.count || table.slots.count > 100 || s->selected >= table.slots.count ||
         s->code >= table.codeCount || s->code != s->sequence[s->floor]) return -1;
-    for (unsigned i = 0; i < 71; ++i) if (s->sequence[i] >= table.codeCount) return -1;
+    /* The native shuffle caps its candidates at 0x71 (exclusive). Group codes
+     * index the 24-entry map rows; 255 is the native exit sentinel. */
+    for (unsigned i = 0; i < 71; ++i)
+        if (s->sequence[i] > 112 || s->sequence[i] >= table.codeCount) return -1;
+    for (unsigned i = 0; i < table.groups.count; ++i)
+        if (table.groups.codes[i] >= 24 && table.groups.codes[i] != 255) return -1;
     for (unsigned i = 0; i < table.slots.count; ++i)
         if (table.slots.indices[i] >= table.groups.count) return -1;
     return 0;

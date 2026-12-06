@@ -30,7 +30,7 @@ int main(void) {
     g_FontActiveGlyphTable.slots.indices[1] = 1;
     g_FontActiveGlyphTable.groups.codes[1] = 7;
     g_FontActiveGlyphTable.slots.groupKeys[1] = 3;
-    for (unsigned i = 0; i < 71; ++i) g_FontGlyphCodeSequence[i] = i * 17 % 120;
+    for (unsigned i = 0; i < 71; ++i) g_FontGlyphCodeSequence[i] = i * 17 % 113;
     g_FontSelectionState = (FontGlyphSelectionState){
         .active = 1, .codeIndex = 17, .code = g_FontGlyphCodeSequence[17],
         .selected = 1, .seed = 0x12345678, .table = &g_FontActiveGlyphTable
@@ -82,6 +82,7 @@ int main(void) {
     bad = saved; bad.selected = 100; assert(pe_chrysler_check(&bad));
     bad = saved; bad.table[0x1C] = 101; assert(pe_chrysler_check(&bad));
     bad = saved; bad.sequence[17] = 255; assert(pe_chrysler_check(&bad));
+    bad = saved; bad.table[4] = 24; assert(pe_chrysler_check(&bad));
     bad = saved; bad.table[2 + 0x1C] = 24; assert(pe_chrysler_check(&bad));
     Menu_ResetEquipSlotState();
     assert(!pe_chrysler_save_capture());
