@@ -153,6 +153,12 @@ foreach(mod IN LISTS pe_enabled_mods)
     string(APPEND pe_mod_decls "extern const PeMod pe_mod_${mod};\n")
     string(APPEND pe_mod_refs "    &pe_mod_${mod},\n")
 endforeach()
+# Modular cut-content restorations under mods/pe_qol/restored/ (each feature in its own subfolder).
+if("pe_qol" IN_LIST pe_enabled_mods)
+    file(GLOB_RECURSE pe_qol_restored_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_qol/restored/*.c)
+    list(APPEND pe_mod_sources ${pe_qol_restored_files})
+endif()
 configure_file(pe_mod_list.c.in ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c @ONLY)
 
 # Phone Calls: core lives in mods/pe_phone/*.c (game-agnostic), game adapter in
@@ -207,7 +213,7 @@ if("pe_fonts" IN_LIST PE_MOD_LIST)
 endif()
 
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
-target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host host/import
+target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host host/import pe_qol/restored
     "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
 target_compile_definitions(pe-mods PRIVATE __psyz PE_COMBAT_PRESETS=1)
 if(PE_MELEE_PROTOTYPE)
@@ -786,6 +792,12 @@ if(BUILD_TESTING)
 endif()
 if(BUILD_TESTING AND "pe_challenges" IN_LIST pe_enabled_mods)   # opt-in: usually via PE_EXTRA_MODS
     pe_feature_test(challenge-start ${PROJECT_SOURCE_DIR}/tests/pe_mod_challenge_start_test.c)
+endif()
+if(BUILD_TESTING AND "pe_qol" IN_LIST pe_enabled_mods)
+    pe_feature_test(precinct ${PROJECT_SOURCE_DIR}/tests/pe_mod_precinct_test.c
+        pe_qol/restored/pe_restored_patch.c
+        pe_qol/restored/precinct/pe_restored_precinct_data.c)
+    target_include_directories(test-mod-precinct PRIVATE pe_qol/restored pe_qol/restored/precinct)
 endif()
 if(BUILD_TESTING AND "pe_styles" IN_LIST PE_MOD_LIST)
     pe_feature_test(combat-styles ${PROJECT_SOURCE_DIR}/tests/pe_mod_combat_styles_test.c
