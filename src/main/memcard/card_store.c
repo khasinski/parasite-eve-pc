@@ -166,9 +166,12 @@ int CardStore_Init(CardStore *store, const char *dir) {
     char card[4224];
     size_t length = dir ? strlen(dir) : 0;
     if (!length) return 0;
-    int separator = dir[length - 1] == '/' || dir[length - 1] == '\\';
-    if (snprintf(store->root, sizeof(store->root), "%s%s", dir, separator ? "" : "/") >=
-        (int)sizeof(store->root) - 32) return 0;
+    char sep = CardStore_Sep(dir);
+    int has_sep = dir[length - 1] == '/' || dir[length - 1] == '\\';
+    int n = has_sep
+                ? snprintf(store->root, sizeof(store->root), "%s", dir)
+                : snprintf(store->root, sizeof(store->root), "%s%c", dir, sep);
+    if (n < 0 || n >= (int)sizeof(store->root) - 32) return 0;
     if (!CardStore_Exists(store->root) && !SDL_CreateDirectory(store->root)) return 0;
     for (int i = 0; i < CARD_PORTS; ++i) {
         CardStore_CardDir(store, i, card, sizeof(card));
@@ -180,7 +183,7 @@ int CardStore_Init(CardStore *store, const char *dir) {
 const char *CardStore_CardLabel(int card) { return card ? "bu10" : "bu00"; }
 
 void CardStore_CardDir(const CardStore *store, int card, char *out, size_t size) {
-    snprintf(out, size, "%s%s/", store->root, CardStore_CardLabel(card));
+    snprintf(out, size, "%s%s%c", store->root, CardStore_CardLabel(card), CardStore_Sep(store->root));
 }
 
 CardLockResult CardStore_Lock(const CardStore *store) {
