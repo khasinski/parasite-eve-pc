@@ -305,6 +305,20 @@ void pe_imp_to_yxz(const PeM3 m, int out[3]) {
     out[0] = round_turn(x), out[1] = round_turn(y), out[2] = round_turn(z);
 }
 
+void pe_imp_to_yxz_onto_y(const PeM3 m, int out[3]) {
+    double sx = -m[1][2];
+    sx = sx < -1.0 ? -1.0 : sx > 1.0 ? 1.0 : sx;
+    double x = asin(sx), y, z;
+    if (fabs(sx) > 0.99999) {
+        y = atan2(-m[2][0], m[0][0]);
+        z = 0;
+    } else {
+        y = atan2(m[0][2], m[2][2]);
+        z = atan2(m[1][0], m[1][1]);
+    }
+    out[0] = round_turn(x), out[1] = round_turn(y), out[2] = round_turn(z);
+}
+
 static const PeM3 I3 = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 
 void pe_imp_pose_mats(const PeImpMd *md, const int tr[3], const int (*ang)[3], int nang,

@@ -1044,22 +1044,10 @@ out:
     return rc;
 }
 
+#include "../../pe_skin_write_files.h"
+
 int pe_skin_write(const PeSkinOut *f, const char *folder, char *why, size_t n) {
-    struct { const char *name; const PeImpBuf *b; } files[13] = {
-        {"model.bin", &f->model}, {"texture.bin", &f->texture}, {"rooms.bin", &f->rooms}, {"meta.bin", &f->meta}};
-    static const char *days[8] = {"day1.bin", "day2.bin", "day3.bin", "day4.bin", "day5.bin", "day6.bin", "day7.bin", "day8.bin"};
-    for (int d = 0; d < 8; d++) files[4 + d].name = days[d], files[4 + d].b = &f->day[d];
-    for (int i = 0; i < 12; i++) {
-        char path[PE_IMP_PATH_MAX];
-        snprintf(path, sizeof path, "%s/%s", folder, files[i].name);
-        FILE *o = fopen(path, "wb");
-        if (!o || fwrite(files[i].b->b, 1, files[i].b->n, o) != files[i].b->n || fclose(o)) {
-            if (o) fclose(o);
-            if (why && n) snprintf(why, n, "can't write %s", path);
-            return -1;
-        }
-    }
-    return 0;
+    return pe_skin_write_files(f, folder, why, n);
 }
 
 static int pe1_pack_and_write(const void *build_ctx, const void *model, const void *rig,

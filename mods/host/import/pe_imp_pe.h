@@ -28,9 +28,13 @@ typedef struct {
     int (*room)(void *user, int map, int disc, PeImpBuf *out);      /* a room's data; -1 if unreadable */
     void (*close)(void *user);
     int rooms;                                                      /* maps 1..rooms are scanned */
+    /* Optional: a room's texture runs, as render_models.room_texture_blobs (which 0: the scratch
+     * blob, 1: the texture blob). An empty run is 0 with out->n = 0; -1 if unreadable. */
+    int (*room_texture)(void *user, int map, int disc, int which, PeImpBuf *out);
 } PeImpPeOps;
 PeImpPe *pe_imp_pe_from(const PeImpPeOps *ops, void *user);
-/* disc2 may be NULL (then rooms are read from disc 1 only). */
+/* disc2 may be NULL (then rooms are read from disc 1 only). USA or Japanese discs: the tables are
+ * the ones the disc's executable holds (SLPS_012.30 / .31: Japanese). */
 PeImpPe *pe_imp_pe_open(const char *disc1, const char *disc2, char *why, size_t n);
 void pe_imp_pe_close(PeImpPe *pe);
 void pe_imp_pe_set_rooms(PeImpPe *pe, int rooms);
@@ -39,6 +43,8 @@ int pe_imp_pe_rooms(const PeImpPe *pe);
 int pe_imp_pe_image(PeImpPe *pe, int idx, PeImpBuf *out);
 /* A room's data, as the bridge's room_blob: -1 if it can't be read (as the bridge raises). */
 int pe_imp_pe_room(PeImpPe *pe, int map, int disc, PeImpBuf *out);
+/* A room's texture run (PeImpPeOps.room_texture); -1 if unreadable or the source has none. */
+int pe_imp_pe_room_texture(PeImpPe *pe, int map, int disc, int which, PeImpBuf *out);
 
 /* ---- blob records (SceneAssetBlob) ---- */
 typedef struct { uint32_t off; uint8_t slot, group; } PeImpRec;
@@ -84,7 +90,15 @@ void pe_imp_rot_yxz(const int a[3], PeM3 out);
 void pe_imp_mm(const PeM3 a, const PeM3 b, PeM3 out);
 void pe_imp_mv(const PeM3 a, const double v[3], double out[3]);
 void pe_imp_transpose(const PeM3 a, PeM3 out);
+/* retarget.to_yxz. At gimbal lock (x = +-90 degrees) y and z turn about one axis, and the two
+ * rules split it differently:
+ *   pe_imp_to_yxz         the importer's (re2 skins): y = atan2(sx * m01, m00), when the y-z column
+ *                         norm falls under 1e-6.
+ *   pe_imp_to_yxz_onto_y  the bridge's current build_skin.py: all of it on y, y = atan2(-m20, m00),
+ *                         when |sx| > 0.99999 (Aya's forearm rests at x = 3072). */
+typedef void (*PeImpToYxz)(const PeM3 m, int out[3]);
 void pe_imp_to_yxz(const PeM3 m, int out[3]);
+void pe_imp_to_yxz_onto_y(const PeM3 m, int out[3]);
 /* World (rotation, translation) of every part: pose_mats. has[c] set for parts the commands visit. */
 void pe_imp_pose_mats(const PeImpMd *md, const int tr[3], const int (*ang)[3], int nang,
                       PeM3 *rot, double (*pos)[3], uint8_t *has);
@@ -106,6 +120,11 @@ void pe_imp_shoulder_deltas(const PeImpMd *src, const PeImpMd *dst, const PeImpM
 void pe_imp_retarget_world(const PeImpMd *src, const int (*ang)[3], int nang, const PeImpMd *dst,
                            const PeImpMap *mp, const int (*idle)[3], int nidle, const PeImpCorr *corr,
                            const uint8_t *straight, int (*out)[3]);
+/* The same with a chosen gimbal rule (pe_imp_retarget_world uses pe_imp_to_yxz). out[c] is written
+ * for every part the commands visit; the rest are left as they were. */
+void pe_imp_retarget_world_with(const PeImpMd *src, const int (*ang)[3], int nang, const PeImpMd *dst,
+                                const PeImpMap *mp, const int (*idle)[3], int nidle, const PeImpCorr *corr,
+                                const uint8_t *straight, PeImpToYxz to_yxz, int (*out)[3]);
 
 /* ---- the rows rooms install for Aya (room_player_rows), both discs, by fingerprint ---- */
 typedef struct { uint32_t fp; PeImpBuf data; } PeImpRoomRow;
