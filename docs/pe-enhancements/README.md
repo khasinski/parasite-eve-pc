@@ -144,8 +144,21 @@ from **Bestiary** in Aya's main menu, which appears once you have met a creature
 - **Area** and **Show** filter the list by location, creatures you have met, or incomplete entries.
   Revealed entries show stats and kills, elemental strengths and weaknesses, and drop and steal odds.
 
-In the menu, Cross buys, Triangle shows the model full screen, Square pauses it, Select shows the
-next form and L1/R1 change the area.
+In the menu, Cross buys, Select shows the next form and L1/R1 change the area (in full screen,
+to the next area with a creature to show). In the box, L2/R2 scroll the creature's details.
+
+- **Looking at a model** works the same here and in the [Wardrobe](#wardrobe):
+
+  | Button | Does |
+  |---|---|
+  | Left / Right | turn the model while held |
+  | L2 / R2 | the previous or next animation ("Animation 3 / 8" in the title bar); in the Bestiary, in full screen |
+  | Square | pause |
+  | Start | face front again |
+  | Triangle | full screen; Triangle, Cross or Circle go back |
+
+  The title bar's help pages list the buttons that work on the screen. In full screen, Up / Down
+  still browse and the title bar names what is on show.
 
 The [Mitochondrial Mutation](combat.md#mitochondrial-mutation) mod adds a **Mutations** category for enemy traits and active casts.
 
@@ -159,6 +172,10 @@ The Wardrobe lets Aya wear other outfits. Unlocks are kept across every game in 
 - **Wearing**: once you own one, **Wardrobe** appears in Aya's main menu. Wearing an outfit
   reloads the room.
 - **Group** and **Costume** browse the collection. **Wear Aya's own** returns to her current story outfit.
+- **In the Wardrobe menu**, L1/R1 change the group, Cross wears the outfit when the menu closes and
+  Select switches between **Outfits** and **Weapons**; each keeps its own place. The model is
+  looked at as in the [Bestiary](#bestiary): turn, animations (Aya's 16 moves; a costume not built
+  yet shows its character's own), pause, front view, full screen.
 - **Instant swap (experimental)** is off by default.
 - **Costume unlock rules** controls which installed outfits require a purchase. See
   [the economy guide](economy.md#economy-junk) for how this affects ownership.
