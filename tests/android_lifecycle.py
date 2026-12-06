@@ -150,8 +150,11 @@ def download_tls():
             pointer_path = relative+'/mods/upscale/active.json'
             before = adb('exec-out', 'run-as', pkg, 'cat', pointer_path)
             pointer = json.loads(before)
+            installed = pointer['directory']
+            if not installed.startswith('/'):
+                installed = relative+'/mods/upscale/'+installed
             snapshot = {name: adb('exec-out', 'run-as', pkg, 'cat',
-                        shlex.quote(pointer['directory']+'/'+name)) for name in payloads}
+                        shlex.quote(installed+'/'+name)) for name in payloads}
             assert snapshot == payloads, 'Installed fixture bytes differ'
             failed = run('--download-backgrounds', servers[1])
             print(json.dumps({'tls_connections': servers[1].connections,
@@ -164,7 +167,7 @@ def download_tls():
             assert before == adb('exec-out', 'run-as', pkg, 'cat', pointer_path), 'Active pointer changed'
             for name, expected in snapshot.items():
                 assert expected == adb('exec-out', 'run-as', pkg, 'cat',
-                                       shlex.quote(pointer['directory']+'/'+name)), name
+                                       shlex.quote(installed+'/'+name)), name
             verified = run('--verify-backgrounds', servers[0])
             assert 'verified' in verified.lower(), verified
             print('PASS: native Android TLS rejects an untrusted certificate; previous pointer and every pack byte preserved')

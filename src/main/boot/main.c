@@ -409,8 +409,36 @@ static int HdName(const char *s){
 }
 static const char *HdString(const cJSON *j,const char *key){const cJSON *v=cJSON_GetObjectItemCaseSensitive(j,key);return cJSON_IsString(v)?v->valuestring:NULL;}
 static cJSON *HdJsonFile(const char *path,size_t limit){size_t n=0;char *data=SDL_LoadFile(path,&n);if(!data)return NULL;cJSON *j=n<=limit?cJSON_ParseWithLength(data,n):NULL;SDL_free(data);return j;}
+/* active.json belongs to this mods/upscale directory, including after relocation. */
+static int HdInstalledLeaf(const char *leaf,const char *version,const char *sha){
+    char prefix[96];
+    if(!leaf||!version||!*version||strlen(version)>=sizeof(host_hd.version)||!HdHex(sha))return 0;
+    for(const char *p=version;*p;++p)if(!strchr("0123456789.",*p))return 0;
+    int n=snprintf(prefix,sizeof(prefix),"v%s-%.16s-",version,sha);
+    if(n<0||(size_t)n>=sizeof(prefix)||strncmp(leaf,prefix,(size_t)n)||!leaf[n])return 0;
+    for(const char *p=leaf;*p;++p)if(!((*p>='a'&&*p<='z')||(*p>='A'&&*p<='Z')||(*p>='0'&&*p<='9')||strchr("._-",*p)))return 0;
+    return 1;
+}
+static int HdResolvePointer(char *out,size_t size,const char *stored,const char *version,const char *sha){
+    char normalized[4096],root[4096],manifest_path[4096];
+    if(!stored||strlen(stored)>=sizeof(normalized))return 0;
+    SDL_strlcpy(normalized,stored,sizeof(normalized));SDL_strlcpy(root,host_hd.root,sizeof(root));
+    for(char *p=normalized;*p;++p)if(*p=='\\')*p='/';
+    for(char *p=root;*p;++p)if(*p=='\\')*p='/';
+    char *slash=strrchr(normalized,'/');const char *leaf=slash?slash+1:normalized;
+    if(slash){
+        *slash=0;size_t n=strlen(normalized);
+        int absolute=normalized[0]=='/'||(n>2&&normalized[1]==':'&&normalized[2]=='/');
+        if(strcmp(normalized,root)&&!(absolute&&n>=13&&!strcmp(normalized+n-13,"/mods/upscale")))return 0;
+    }
+    if(!HdInstalledLeaf(leaf,version,sha)||!HdPath(out,size,host_hd.root,leaf)||!HdPath(manifest_path,sizeof(manifest_path),out,"manifest.json"))return 0;
+    cJSON *manifest=HdJsonFile(manifest_path,8*1024*1024);const char *installed=HdString(manifest,"version");
+    int ok=installed&&!strcmp(installed,version);cJSON_Delete(manifest);return ok;
+}
 static int HdSavePointer(const char *directory,const char *version,const char *sha){
-    cJSON *j=cJSON_CreateObject();if(!j)return 0;cJSON_AddStringToObject(j,"directory",directory);cJSON_AddStringToObject(j,"version",version);cJSON_AddStringToObject(j,"sha256",sha);char *text=cJSON_PrintUnformatted(j);cJSON_Delete(j);if(!text)return 0;
+    size_t root_length=strlen(host_hd.root);
+    if(strncmp(directory,host_hd.root,root_length)||directory[root_length]!='/'||!HdInstalledLeaf(directory+root_length+1,version,sha))return 0;
+    cJSON *j=cJSON_CreateObject();if(!j)return 0;cJSON_AddStringToObject(j,"directory",directory+root_length+1);cJSON_AddStringToObject(j,"version",version);cJSON_AddStringToObject(j,"sha256",sha);char *text=cJSON_PrintUnformatted(j);cJSON_Delete(j);if(!text)return 0;
     char path[4096]={0},tmp[4096]={0},name[96];
     snprintf(name,sizeof(name),"active.new-%016llx-%08x.json",(unsigned long long)SDL_GetPerformanceCounter(),(unsigned)SDL_rand(0x7fffffff));
     int ok=HdPath(path,sizeof(path),host_hd.root,"active.json")&&HdPath(tmp,sizeof(tmp),host_hd.root,name)&&SDL_SaveFile(tmp,text,strlen(text))&&SDL_RenamePath(tmp,path);
@@ -539,7 +567,16 @@ static void Host_HdAction(int row){
 static void Host_HdInit(void){
     const char *slash=strrchr(host_options.user_file,'/');const char *back=strrchr(host_options.user_file,'\\');if(back&&(!slash||back>slash))slash=back;if(!slash)return;
     int n=snprintf(host_hd.root,sizeof(host_hd.root),"%.*s/mods/upscale",(int)(slash-host_options.user_file),host_options.user_file);if(n<0||(size_t)n>=sizeof(host_hd.root)||!SDL_CreateDirectory(host_hd.root))return;
-    char path[4096];if(HdPath(path,sizeof(path),host_hd.root,"active.json")){cJSON *j=HdJsonFile(path,16384);const char *directory=HdString(j,"directory"),*version=HdString(j,"version"),*sha=HdString(j,"sha256");if(directory&&version&&sha&&strlen(directory)<sizeof(host_hd.active)&&strlen(version)<sizeof(host_hd.version)&&HdHex(sha)&&!strncmp(directory,host_hd.root,strlen(host_hd.root))&&directory[strlen(host_hd.root)]=='/'){SDL_strlcpy(host_hd.active,directory,sizeof(host_hd.active));SDL_strlcpy(host_hd.version,version,sizeof(host_hd.version));SDL_strlcpy(host_hd.archive_sha,sha,sizeof(host_hd.archive_sha));host_hd.enabled=host_options.hd_backgrounds;}cJSON_Delete(j);}
+    char path[4096];
+    if(HdPath(path,sizeof(path),host_hd.root,"active.json")){
+        cJSON *j=HdJsonFile(path,16384);
+        const char *directory=HdString(j,"directory"),*version=HdString(j,"version"),*sha=HdString(j,"sha256");
+        if(HdResolvePointer(host_hd.active,sizeof(host_hd.active),directory,version,sha)){
+            SDL_strlcpy(host_hd.version,version,sizeof(host_hd.version));SDL_strlcpy(host_hd.archive_sha,sha,sizeof(host_hd.archive_sha));host_hd.enabled=host_options.hd_backgrounds;
+            if(strchr(directory,'/')||strchr(directory,'\\'))HdSavePointer(host_hd.active,version,sha);
+        }else host_hd.active[0]=0;
+        cJSON_Delete(j);
+    }
     const char *dev=SDL_getenv("PE_HD_BACKGROUNDS");if(dev&&*dev){host_hd.development=1;host_hd.enabled=1;SDL_strlcpy(host_hd.active,dev,sizeof(host_hd.active));}
     else if(*host_hd.active)SDL_setenv_unsafe("PE_HD_BACKGROUNDS",host_hd.active,1);
     Psyz_GpuSetSpriteAtlasesEnabled(host_hd.enabled);curl_global_init(CURL_GLOBAL_DEFAULT);
