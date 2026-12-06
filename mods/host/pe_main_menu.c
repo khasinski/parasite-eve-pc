@@ -150,10 +150,61 @@ static int pe_on_main_action(void *ctx, void *user) {
 /* ---- screens ----
  * Like the game's own screens, a screen hides Aya's status panels (mode-1 panels 0x12, 0x18, 0x2D,
  * hidden while their cursor_y is set: MenuWidget_UpdateAndDraw) and the HP overlay, and puts them
- * back when it closes. */
+ * back when the outermost screen closes. Nested PeScreens automatically hide their parent screen's
+ * panels while open and restore them on close so stacked services never overlap. */
 extern int g_MenuBattleStatusOverlayActive;
-enum { PE_HIDDEN_MAX = 4 };
+enum { PE_HIDDEN_MAX = 4, PE_SCREEN_STACK_MAX = 8 };
 static struct { MenuWidgetNode *node[PE_HIDDEN_MAX]; int selected[PE_HIDDEN_MAX]; int overlay; } s_hidden;
+static PeScreen *s_screen_stack[PE_SCREEN_STACK_MAX];
+static int s_screen_depth;
+
+void pe_screen_set_visible(const PeScreen *s, int visible) {
+    int i;
+    if (!s) return;
+    if (s->panel && s->panel->mode == 1) s->panel->cursor_y = visible ? 0 : 1;
+    for (i = 0; i < s->extras && i < PE_SCREEN_EXTRA; ++i) {
+        if (s->extra[i] && s->extra[i]->mode == 1) s->extra[i]->cursor_y = visible ? 0 : 1;
+    }
+}
+
+static int pe_widget_live(const MenuWidgetNode *target) {
+    const MenuWidgetNode *node = g_MenuWidgetActiveListHead;
+    int guard;
+    if (!target) return 0;
+    for (guard = 0; node && guard < 64; ++guard, node = node->next) {
+        if (node == target) return 1;
+    }
+    return 0;
+}
+
+static void pe_screen_stack_remove(const PeScreen *s) {
+    int i;
+    for (i = 0; i < s_screen_depth; ++i) {
+        if (s_screen_stack[i] == s) {
+            memmove(&s_screen_stack[i], &s_screen_stack[i + 1],
+                    (size_t)(s_screen_depth - i - 1) * sizeof s_screen_stack[0]);
+            --s_screen_depth;
+            return;
+        }
+    }
+}
+
+static void pe_screen_stack_prune(void) {
+    /* Drop any stacked screens whose widgets were cleared externally (e.g. Inv_SetActiveList(9)). */
+    int i = 0;
+    while (i < s_screen_depth) {
+        if (!s_screen_stack[i] || !pe_widget_live(s_screen_stack[i]->panel)) {
+            memmove(&s_screen_stack[i], &s_screen_stack[i + 1],
+                    (size_t)(s_screen_depth - i - 1) * sizeof s_screen_stack[0]);
+            --s_screen_depth;
+        } else {
+            ++i;
+        }
+    }
+    if (s_screen_depth == 0 && !g_MenuWidgetActiveListHead) {
+        memset(&s_hidden, 0, sizeof s_hidden);
+    }
+}
 
 static void pe_hide_panels(void) {
     MenuWidgetNode *node = g_MenuWidgetActiveListHead;
@@ -205,7 +256,10 @@ int pe_screen_preview_input(MenuWidgetNode *list, unsigned int buttons) {
 
 void pe_screen_open(PeScreen *s, MenuWidgetNode *from, int x, int y, int width, int rows_visible,
                     void (*draw)(MenuWidgetNode *), int (*input)(MenuWidgetNode *, unsigned int)) {
-    pe_hide_panels();
+    pe_screen_stack_prune();
+    pe_screen_stack_remove(s);
+    if (s_screen_depth == 0) pe_hide_panels();
+    else pe_screen_set_visible(s_screen_stack[s_screen_depth - 1], 0);
     s->from = from;
     s->extras = 0;
     s->panel = MenuWidget_CreateSimpleNode(PE_DESC_PANEL, from, 0, 0);
@@ -222,6 +276,7 @@ void pe_screen_open(PeScreen *s, MenuWidgetNode *from, int x, int y, int width, 
     s->list->update = pe_scroll_input;
     s->list->selected_base = PE_TITLE_BASE;
     s->list->visible_rows_mirror = rows_visible;
+    if (s_screen_depth < PE_SCREEN_STACK_MAX) s_screen_stack[s_screen_depth++] = s;
     MenuWidget_SetCurrentNode(s->list);
 }
 
@@ -240,7 +295,10 @@ void pe_screen_close(PeScreen *s) {
     while (s->extras > 0) MenuWidget_DestroyNode(s->extra[--s->extras]);
     if (s->panel) MenuWidget_DestroyNode(s->panel);
     s->panel = s->list = NULL;
-    pe_show_panels();
+    pe_screen_stack_remove(s);
+    pe_screen_stack_prune();
+    if (s_screen_depth > 0) pe_screen_set_visible(s_screen_stack[s_screen_depth - 1], 1);
+    else pe_show_panels();
     if (s->from) MenuWidget_SetCurrentNode(s->from);
 }
 
@@ -285,6 +343,34 @@ void pe_screen_rows(PeScreen *s, int rows, int cursor) {
 }
 
 int pe_screen_title_base(void) { return PE_TITLE_BASE; }
+
+void pe_screen_text_fit(unsigned char *text, size_t size, int max_width) {
+    size_t n = 0;
+    if (!text || size == 0 || max_width <= 0) return;
+    while (n < size - 1 && text[n] != G_END) ++n;
+    if (Draw_MeasureTextWidth(text) <= max_width) return;
+    while (n && (text[n] = G_END, Draw_MeasureTextWidth(text) > max_width)) --n;
+    if (n >= 3) text[n - 3] = text[n - 2] = text[n - 1] = pe_glyph('.');
+    while (n && Draw_MeasureTextWidth(text) > max_width) text[--n] = G_END;
+}
+
+void pe_screen_print_fit(const char *ascii) {
+    u8 buf[PE_GAMETEXT_MAX];
+    const int max_width = g_DrawTextPosX - 4;
+    pe_text_from_ascii(buf, sizeof buf, ascii);
+    if (max_width > 0) pe_screen_text_fit(buf, sizeof buf, max_width);
+    Draw_PrintRawText(buf);
+}
+
+void pe_screen_print_right(const char *ascii, int width) {
+    u8 buf[PE_GAMETEXT_MAX];
+    const int x = g_TextCursorX, y = g_TextCursorY;
+    pe_text_from_ascii(buf, sizeof buf, ascii);
+    g_TextCursorX = x + width - Draw_MeasureTextWidth(buf);
+    Draw_PrintRawText(buf);
+    g_TextCursorX = x;
+    g_TextCursorY = y;
+}
 
 /* ---- Yes / No: the game's item-detail confirmation (Menu_StepItemDetailPanel), our question ---- */
 static MenuWidgetNode *s_confirm_from, *s_confirm_choice;
@@ -426,5 +512,5 @@ void pe_main_menu_init(void) {
 }
 
 #if PE_NATIVE_STATE_CPU_COMPONENTS
-int pe_main_menu_state_empty(void){if(pe_confirm_open())return 0;/* Inactive mods register pages at startup too. Never call row->shown here. */for(int i=0;i<s_row_count;i++)if(pe_mod_active(s_rows[i].mod_id)&&(!s_rows[i].mod_id||(strcmp(s_rows[i].mod_id,"pe_qol")&&strcmp(s_rows[i].mod_id,"pe_economy")&&strcmp(s_rows[i].mod_id,"pe_collection")&&strcmp(s_rows[i].mod_id,"pe_rebalance"))))return 0;return 1;}
+int pe_main_menu_state_empty(void){if(pe_confirm_open()||s_screen_depth>0)return 0;/* Inactive mods register pages at startup too. Never call row->shown here. */for(int i=0;i<s_row_count;i++)if(pe_mod_active(s_rows[i].mod_id)&&(!s_rows[i].mod_id||(strcmp(s_rows[i].mod_id,"pe_qol")&&strcmp(s_rows[i].mod_id,"pe_economy")&&strcmp(s_rows[i].mod_id,"pe_collection")&&strcmp(s_rows[i].mod_id,"pe_rebalance"))))return 0;return 1;}
 #endif

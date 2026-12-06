@@ -88,27 +88,8 @@ static int pe_cursor(void) { return s_screen.list ? MenuWidget_GridCellIndex(s_s
 static const PeWardrobeApi *pe_ward(void) { return (const PeWardrobeApi *)pe_service_get("wardrobe", 1); }
 
 /* ---- drawing ---- */
-static void pe_print(const char *ascii) { Draw_PrintRawText(pe_text_from_ascii(s_text, sizeof s_text, ascii)); }
-
-/* `ascii` at the right end of the row, `width` pixels from where the row starts. */
-static void pe_print_right(const char *ascii, int width) {
-    const int x = g_TextCursorX, y = g_TextCursorY;
-    pe_text_from_ascii(s_text, sizeof s_text, ascii);
-    g_TextCursorX = x + width - Draw_MeasureTextWidth(s_text);
-    Draw_PrintRawText(s_text);
-    g_TextCursorX = x;
-    g_TextCursorY = y;
-}
-
-/* Cut game text to `width` pixels, ending in "..." when it had to be cut (the font varies in width). */
-static void pe_fit(u8 *text, size_t size, int width) {
-    size_t n = 0;
-    while (n < size - 1 && text[n] != G_END) ++n;
-    if (Draw_MeasureTextWidth(text) <= width) return;
-    while (n && (text[n] = G_END, Draw_MeasureTextWidth(text) > width)) --n;
-    if (n >= 3) text[n - 3] = text[n - 2] = text[n - 1] = pe_glyph('.');
-    while (n && Draw_MeasureTextWidth(text) > width) text[--n] = G_END;
-}
+static void pe_print(const char *ascii) { pe_screen_print_fit(ascii); }
+static void pe_print_right(const char *ascii, int width) { pe_screen_print_right(ascii, width); }
 
 /* A name on the left (the game's own name for base item `item` when `name` is NULL), cut so the
  * price (or "owned") fits on the right; gray when it can't be had now. */
@@ -127,7 +108,7 @@ static void pe_priced_row(const char *name, uint16_t item, const char *price, in
         memcpy(label, t.b, t.n < sizeof label ? t.n : sizeof label);
         label[sizeof label - 1] = G_END;
     }
-    pe_fit(label, sizeof label, room);
+    pe_screen_text_fit(label, sizeof label, room);
     if (dim) Draw_SetTextDimmed(1);                          /* the game's gray, never red */
     Draw_PrintRawText(label);
     g_TextCursorX = x;
