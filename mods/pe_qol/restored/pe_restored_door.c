@@ -1,7 +1,6 @@
-/* 15-bit RGB5551 NYPD riveted steel armory door texture + 3D-projected POLY_FT4 renderer.
- * Uploads to spare VRAM (960, 448) on room load (zero CLUT/palette conflict) and links into
- * ordering-table bucket 4094 (immediately in front of the background wall, strictly behind Aya). */
-#include "pe_precinct_door.h"
+/* Shared 15-bit RGB5551 visual door overlay (POLY_FT4 at OT bucket 4094, zero CLUT conflict)
+ * and doorway sparkle cue for cut-content restoration modules under pe_qol/restored/. */
+#include "pe_restored.h"
 
 #include <stdint.h>
 
@@ -28,33 +27,27 @@ static unsigned s_tick;
 
 static uint16_t rgb15(unsigned r, unsigned g, unsigned b) {
     uint16_t c = (uint16_t)(((r >> 3) & 31u) | (((g >> 3) & 31u) << 5) | (((b >> 3) & 31u) << 10));
-    return c ? c : 1u; /* never 0x0000 (transparent) for solid pixels */
+    return c ? c : 1u;
 }
 
-/* Generate an authentic dim purple-gray NYPD steel armory door matched to M052/M108 lighting:
- * heavy steel frame, recessed upper/lower panels, rivets, brushed handle, and a status LED. */
-static void build_door_texture(int day3_alert) {
+static void build_door_texture(int alert_style) {
     int y, x;
     for (y = 0; y < DOOR_H; ++y) {
         for (x = 0; x < DOOR_W; ++x) {
-            /* Subtle top-down ambient falloff matching Wayne's Weapons Storage lighting */
             int shade = 100 - (y * 28) / DOOR_H;
             unsigned r = (unsigned)(68 * shade / 100);
             unsigned g = (unsigned)(66 * shade / 100);
             unsigned b = (unsigned)(78 * shade / 100);
 
-            /* Outer heavy steel door frame (3 px border) */
             if (x < 3 || x >= DOOR_W - 3 || y < 3) {
                 r = (unsigned)(40 * shade / 100);
                 g = (unsigned)(38 * shade / 100);
                 b = (unsigned)(48 * shade / 100);
             } else if (x == 3 || x == DOOR_W - 4 || y == 3) {
-                /* Inner bevel highlight */
                 r = (unsigned)(92 * shade / 100);
                 g = (unsigned)(90 * shade / 100);
                 b = (unsigned)(106 * shade / 100);
             } else {
-                /* Upper and lower recessed steel panels */
                 int in_upper = (x >= 8 && x < DOOR_W - 8 && y >= 8 && y < 28);
                 int in_lower = (x >= 8 && x < DOOR_W - 8 && y >= 36 && y < 58);
                 if (in_upper || in_lower) {
@@ -74,19 +67,16 @@ static void build_door_texture(int day3_alert) {
                         b = (unsigned)(68 * shade / 100);
                     }
                 }
-                /* Subtle NYPD TTU plaque bar across the upper panel */
                 if (x >= 14 && x < DOOR_W - 14 && y >= 15 && y < 21) {
                     r = 110; g = 104; b = 82;
                     if (y == 17 || y == 18) { r = 148; g = 138; b = 102; }
                 }
-                /* Door handle & lock plate on the right side */
                 if (x >= DOOR_W - 10 && x < DOOR_W - 5 && y >= 31 && y < 37) {
                     r = 128; g = 126; b = 136;
                     if (y == 33 && x >= DOOR_W - 9) { r = 170; g = 166; b = 178; }
                 }
-                /* Status LED above handle: cool blue-green on Days 1-2, amber-red on Day 3 */
                 if (x >= DOOR_W - 8 && x < DOOR_W - 6 && y >= 27 && y < 29) {
-                    if (day3_alert) { r = 232; g = 72; b = 48; }
+                    if (alert_style) { r = 232; g = 72; b = 48; }
                     else { r = 72; g = 186; b = 160; }
                 }
             }
@@ -95,9 +85,9 @@ static void build_door_texture(int day3_alert) {
     }
 }
 
-void pe_precinct_door_upload(int day3_alert) {
+void pe_restored_door_upload(int alert_style) {
     RECT rc;
-    build_door_texture(day3_alert);
+    build_door_texture(alert_style);
     rc.x = DOOR_VRAM_X;
     rc.y = DOOR_VRAM_Y;
     rc.w = DOOR_W;
@@ -123,14 +113,13 @@ static int project_pt(const GteMatrix *view, int x, int y, int z, int *sx, int *
     return depth > 0 && flags >= 0;
 }
 
-void pe_precinct_door_draw(const PePrecinctDoor *door, void *ordering, int slot,
-                           int draw_door, int draw_sparkle, int day3_alert) {
+void pe_restored_door_draw(const PeRestoredDoor *door, void *ordering, int slot,
+                           int draw_door, int draw_sparkle, int alert_style) {
     const GteMatrix *view = g_ViewMatrixSlot.value;
     RenderNativeTag *ot = (RenderNativeTag *)ordering;
     int x0, y0, x1, y1, x2, y2, x3, y3;
-    (void)day3_alert;
+    (void)alert_style;
     if (!door || !ot || !view || (unsigned)slot >= 2u) return;
-    /* Only draw on View 0 (Wayne's counter camera) */
     if (g_GeomScroll.state.position.groupSelect != 0) return;
 
     ++s_tick;
@@ -148,10 +137,10 @@ void pe_precinct_door_draw(const PePrecinctDoor *door, void *ordering, int slot,
         q->color.bytes.r = 0x80;
         q->color.bytes.g = 0x80;
         q->color.bytes.b = 0x80;
-        q->color.bytes.code = 0x2C; /* POLY_FT4, opaque */
-        q->x0 = (u16)x0; q->y0 = (u16)y0; q->u0 = u_base;                 q->v0 = v_base;                 q->clut = 0;
-        q->x1 = (u16)x1; q->y1 = (u16)y1; q->u1 = (u8)(u_base + DOOR_W - 1); q->v1 = v_base;              q->tpage = tpage;
-        q->x2 = (u16)x2; q->y2 = (u16)y2; q->u2 = u_base;                 q->v2 = (u8)(v_base + DOOR_H - 1); q->pad2 = 0;
+        q->color.bytes.code = 0x2C;
+        q->x0 = (u16)x0; q->y0 = (u16)y0; q->u0 = u_base;                    q->v0 = v_base;                    q->clut = 0;
+        q->x1 = (u16)x1; q->y1 = (u16)y1; q->u1 = (u8)(u_base + DOOR_W - 1); q->v1 = v_base;                    q->tpage = tpage;
+        q->x2 = (u16)x2; q->y2 = (u16)y2; q->u2 = u_base;                    q->v2 = (u8)(v_base + DOOR_H - 1); q->pad2 = 0;
         q->x3 = (u16)x3; q->y3 = (u16)y3; q->u3 = (u8)(u_base + DOOR_W - 1); q->v3 = (u8)(v_base + DOOR_H - 1); q->pad3 = 0;
         AddPrim(ot + DOOR_OT_BUCKET, q);
     }

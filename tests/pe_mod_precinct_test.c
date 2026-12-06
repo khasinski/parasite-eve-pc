@@ -8,8 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "pe_precinct_drill.h"
-#include "pe_precinct_rooms.h"
+#include "pe_restored.h"
+#include "pe_restored_precinct.h"
 
 static uint32_t rd32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
@@ -27,7 +27,7 @@ static void populate_vanilla_m053(uint8_t *buf, size_t size) {
     unsigned i, w;
     memset(buf, 0xCC, size);
     for (i = 0; i < 6; ++i) {
-        const PePrecinctPatchSite *s = &k_pe_precinct_m053_patches[i];
+        const PeRestoredPatchSite *s = &k_pe_precinct_m053_patches[i];
         for (w = 0; w < s->word_count; ++w) {
             wr32(buf + s->offset + (size_t)w * 4u, s->expected[w]);
         }
@@ -35,14 +35,14 @@ static void populate_vanilla_m053(uint8_t *buf, size_t size) {
 }
 
 int main(void) {
-    /* 1. M053 all-or-nothing patcher */
+    /* 1. M053 all-or-nothing patcher (via shared pe_restored_apply_patches) */
     {
         uint8_t buf[0x1000];
         unsigned i;
         populate_vanilla_m053(buf, sizeof buf);
         assert(pe_precinct_patch_m053(buf, sizeof buf) == 1);
         for (i = 0; i < 6; ++i) {
-            const PePrecinctPatchSite *s = &k_pe_precinct_m053_patches[i];
+            const PeRestoredPatchSite *s = &k_pe_precinct_m053_patches[i];
             assert(rd32(buf + s->offset + (size_t)s->replace_index * 4u) == s->replacement);
         }
         /* Idempotent when called a second time */
@@ -58,21 +58,24 @@ int main(void) {
         assert(pe_precinct_patch_m053(buf, 0x600) == 0);
     }
 
-    /* 2. Door & examine lookup */
+    /* 2. Door & examine lookup (via shared pe_restored_find_examine) */
     {
-        const PePrecinctDoor *d52 = pe_precinct_door_for_room(PE_PRECINCT_M052_OFFICE);
-        const PePrecinctDoor *d108 = pe_precinct_door_for_room(PE_PRECINCT_M108_OFFICE);
-        const PePrecinctExamine *board_d3;
-        const PePrecinctExamine *rack_d2;
+        const PeRestoredDoor *d52 = pe_precinct_door_for_room(PE_PRECINCT_M052_OFFICE);
+        const PeRestoredDoor *d108 = pe_precinct_door_for_room(PE_PRECINCT_M108_OFFICE);
+        const PeRestoredExamine *board_d3;
+        const PeRestoredExamine *rack_d2;
         assert(d52 && d52->to_room == PE_PRECINCT_M053_ARMORY && d52->to_token == PE_TOK_M053);
         assert(d108 && d108->to_room == PE_PRECINCT_M109_ARMORY && d108->to_token == PE_TOK_M109);
         assert(pe_precinct_door_for_room(PE_PRECINCT_M053_ARMORY) == NULL);
 
-        board_d3 = pe_precinct_find_examine(PE_PRECINCT_M109_ARMORY, -285, -2940);
-        assert(board_d3 && board_d3->is_board == 1);
-        rack_d2 = pe_precinct_find_examine(PE_PRECINCT_M053_ARMORY, 220, -2950);
-        assert(rack_d2 && rack_d2->is_supply == 1);
-        assert(pe_precinct_find_examine(PE_PRECINCT_M053_ARMORY, 9999, 9999) == NULL);
+        board_d3 = pe_restored_find_examine(k_pe_precinct_examines, k_pe_precinct_examine_count,
+                                            PE_PRECINCT_M109_ARMORY, -285, -2940);
+        assert(board_d3 && (board_d3->flags & PE_PRECINCT_EX_BOARD));
+        rack_d2 = pe_restored_find_examine(k_pe_precinct_examines, k_pe_precinct_examine_count,
+                                           PE_PRECINCT_M053_ARMORY, 220, -2950);
+        assert(rack_d2 && (rack_d2->flags & PE_PRECINCT_EX_SUPPLY));
+        assert(pe_restored_find_examine(k_pe_precinct_examines, k_pe_precinct_examine_count,
+                                        PE_PRECINCT_M053_ARMORY, 9999, 9999) == NULL);
     }
 
     /* 3. Tactical Training Unit scoring & canon NYPD leaderboard */

@@ -1,12 +1,10 @@
-/* Self-contained native PE1 dialogue textbox helper for pe_precinct. */
-#include "pe_precinct_text.h"
+/* Shared native PE1 dialogue textbox helper for all pe_qol/restored/ modules. */
+#include "pe_restored.h"
 
 #include <stdint.h>
-#include <string.h>
 
 #include "pe_gametext.h"
 #include "pe1/game_state.h"
-#include "pe1/pad_state.h"
 #include "pe1/textbox.h"
 
 enum {
@@ -14,10 +12,7 @@ enum {
     BOX_STATE_SHOWN = 2,
     BOX_MAX_W = 264,
     BOX_MAX_LINES = 5,
-    BOX_BUF_CAP = 320,
-    BTN_CROSS = 0x0040u,
-    BTN_CIRCLE = 0x0020u,
-    BTN_TRIANGLE = 0x0010u
+    BOX_BUF_CAP = 320
 };
 
 static uint8_t s_buf[BOX_BUF_CAP];
@@ -43,8 +38,8 @@ static void lock_field(int on) {
     }
 }
 
-int pe_precinct_text_open(void) {
-    if (s_box && s_box->state && s_box->page_id == BOX_PAGE_ID) return 1;
+int pe_restored_text_open(void) {
+    if (s_box && s_box->state == BOX_STATE_SHOWN && s_box->page_id == BOX_PAGE_ID) return 1;
     if (s_box) {
         s_box = NULL;
         lock_field(0);
@@ -52,13 +47,13 @@ int pe_precinct_text_open(void) {
     return 0;
 }
 
-void pe_precinct_text_close(void) {
+void pe_restored_text_close(void) {
     if (s_box && s_box->page_id == BOX_PAGE_ID) s_box->state = 0;
     s_box = NULL;
     lock_field(0);
 }
 
-int pe_precinct_text_show(const char *text) {
+int pe_restored_text_show(const char *text) {
     TextboxEntry *e = NULL;
     int i, lines = 1, line_w = 0, max_w = 0, out = 0;
     const uint8_t sp = pe_glyph(' ');
@@ -74,7 +69,6 @@ int pe_precinct_text_show(const char *text) {
     }
     if (!e) return 0;
 
-    /* Word-wrap into PE1 glyph bytes; explicit '\n' starts a new line. */
     while (*p && out + 4 < BOX_BUF_CAP) {
         if (*p == '\n') {
             if (lines >= BOX_MAX_LINES) break;
@@ -89,7 +83,6 @@ int pe_precinct_text_show(const char *text) {
             ++p;
             continue;
         }
-        /* Measure next word */
         const char *ws = p;
         int w_len = 0, w_px = 0;
         while (*p && *p != ' ' && *p != '\n') {
@@ -137,14 +130,14 @@ int pe_precinct_text_show(const char *text) {
     return 1;
 }
 
-int pe_precinct_text_tick(unsigned pad_pressed) {
-    if (!pe_precinct_text_open()) return 0;
+int pe_restored_text_tick(uint32_t pad_pressed) {
+    if (!pe_restored_text_open()) return 0;
     if (s_cooldown > 0) {
         --s_cooldown;
         return 1;
     }
-    if (pad_pressed & (BTN_CROSS | BTN_CIRCLE | BTN_TRIANGLE)) {
-        pe_precinct_text_close();
+    if (pad_pressed & (PE_RESTORED_BTN_CROSS | PE_RESTORED_BTN_CIRCLE | PE_RESTORED_BTN_TRIANGLE)) {
+        pe_restored_text_close();
     }
     return 1;
 }
