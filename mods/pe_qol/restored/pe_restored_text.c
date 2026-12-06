@@ -38,7 +38,10 @@ int pe_restored_text_open(void) {
 }
 
 void pe_restored_text_close(void) {
-    if (s_box && s_box->page_id == BOX_PAGE_ID) s_box->state = 0;
+    if (s_box && s_box->page_id == BOX_PAGE_ID) {
+        s_box->state = 0;
+        s_box->control.flags &= ~0x02000000u;
+    }
     s_box = NULL;
     s_is_confirm = 0;
     s_confirm_fn = NULL;
@@ -115,8 +118,12 @@ int pe_restored_text_show(const char *text) {
         e->control.parts.elapsed = 0;
         e->message = s_buf;
         e->state = BOX_STATE_SHOWN;
+        /* Consume the opening button press so Menu_DrawTextboxEntries() does not
+         * immediately auto-close the box on this same frame. */
+        g_FieldPadPressed = 0;
+        g_FieldPadBits = 0;
         s_box = e;
-        s_cooldown = 8;
+        s_cooldown = 4;
         s_is_confirm = 0;
         s_confirm_fn = NULL;
         s_confirm_user = NULL;
@@ -154,16 +161,21 @@ int pe_restored_confirm(const char *prompt, const char *yes_label, const char *n
     e->y = 0xAE;
     e->width = 280;
     e->height = 54;
-    e->control.flags &= ~(0x000F0000u | 0x00100000u | 0x00200000u | 0x01C00000u | 0x02000000u);
+    e->control.flags &= ~(0x000F0000u | 0x00100000u | 0x00200000u | 0x01C00000u);
+    e->control.flags |= 0x02000000u; /* managed by pe_restored_text_tick(); never auto-close on X */
     e->control.parts.delay = 0;
     e->control.parts.elapsed = 0;
     e->message = s_buf;
     e->state = BOX_STATE_SHOWN;
     g_DialogueChoiceCursor = 0;
     g_MenuEquipSlotIndex = -1;
+    /* Consume the opening button press so Menu_DrawTextboxEntries() does not
+     * act on the Cross press that opened this prompt. */
+    g_FieldPadPressed = 0;
+    g_FieldPadBits = 0;
 
     s_box = e;
-    s_cooldown = 8;
+    s_cooldown = 4;
     s_is_confirm = 1;
     s_confirm_fn = on_done;
     s_confirm_user = user;
