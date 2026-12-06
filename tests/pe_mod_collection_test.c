@@ -1,7 +1,9 @@
 /* Collection and Wardrobe fixture: both mods' production registries, profiles and PE packs (each
  * its own translation unit), reached only the way another mod would (services, hooks, F1 rows),
  * with the host and game isolated. The two are separate mods since November 2026; the Wardrobe's
- * profile is imported once from the Collection's (pe_wardrobe_profile.c). */
+ * profile is imported once from the Collection's (pe_wardrobe_profile.c). The Wardrobe core is
+ * game-agnostic; the real PE1 adapter (adapters/pe1/pe1_wardrobe_adapter.c, pe1_costumes.c) is
+ * registered as in the game, so its bank validation and player-bank hook are covered here. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,6 +132,8 @@ int pe1_skin_register_builder(const PeSkinAutoBuilder *b) { (void)b; return 0; }
 int pe_pe1_skin_rebuild_one(const char *folder, char *why, size_t size) { (void)folder; (void)why; (void)size; return 0; }
 int pe_pe1_skin_build_all(int *b, int *s, int *f) { if (b) *b = 0; if (s) *s = 0; if (f) *f = 0; return 0; }
 int pe1_skin_instant(void) { return 0; }
+void pe1_skin_packer_register(void) {}                        /* the PE1 adapter's skin packer: its own test */
+int pe_skin_target_register(void) { return 0; }               /* F1 > Import's skin target: the importer's */
 void pe_packs_scan(void) {}                                   /* character packs: their own test */
 void pe_packs_register(void) {}
 void pe_packs_page_register(void) {}
