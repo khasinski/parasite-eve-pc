@@ -15,7 +15,5 @@ These examine lines were temporarily hidden because their initial `(x, z)` coord
 3. **Garage Props (M054 / M110 — cruiser & crates):**
    - Re-add once exact cruiser hood and crate world coordinates are sampled in M054/M110.
 
-4. **Cross-Room NPC Presence at the Armory Desk (Torres → Wayne):**
-   - **Days 1–2 (M053, while Torres is alive):** Load Torres's 3D field model from his precinct room bundle and place him at the Armory desk on the right with short TTU/armory dialogue.
-   - **Day 3+ (M109, after Torres dies):** Load Wayne's 3D field model from M052/M108 and place him at the Armory desk so the room feels actively used after Torres's death.
-   - *(Note: M053/M109 do not contain Torres's or Wayne's 3D models on disc, so this requires cross-room actor model loading.)*
+4. **Armory Desk NPC (Torres → Wayne) — IMPLEMENTED:**
+   - Implemented via `pe_restored_npc.c` (Torres in M053 on Days 1–2, Wayne in M109 on Day 3+). Fine-tune `(x, y, z, yaw)` if needed after in-game visual inspection.

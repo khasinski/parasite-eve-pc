@@ -24,11 +24,35 @@ static int s_visual_door = 1;
 static int s_sparkle = 1;
 static int s_examine = 1;
 static int s_drill_enabled = 1;
+static int s_desk_npc = 1;
 static int s_m053_patched;
 static int s_m109_patched;
 static int s_prev_room;
 static int s_place_at_hatch;
 static int s_viewing_board;
+
+/* Armory desk NPCs: Torres on Days 1-2 (while alive), Wayne on Day 3+ (after Torres dies). */
+static const PeRestoredNpcSpec k_npc_torres = {
+    .name = "Torres",
+    .donor_map = 52,
+    .donor_slot = 3,
+    .disc = 1,
+    .x = 260, .y = 0, .z = -2660,
+    .yaw = 0x0C00,
+    .talk_radius = 260,
+    .dialogue = "Torres: Didn't expect to see you down in the Tactical Training wing, Aya. Check the ranking board if you want to see who's on top."
+};
+
+static const PeRestoredNpcSpec k_npc_wayne = {
+    .name = "Wayne",
+    .donor_map = 48,
+    .donor_slot = 2,
+    .disc = 1,
+    .x = 260, .y = 0, .z = -2660,
+    .yaw = 0x0C00,
+    .talk_radius = 260,
+    .dialogue = "Wayne: Torres used to run the drills down here... I'm keeping the armory and ranking board up in his memory. Check the board if you're ready for a live drill in the garage."
+};
 
 static PePrecinctRanking s_ranking;
 static const PeExtensionSection s_ext_section = {
@@ -174,6 +198,9 @@ static void precinct_init(const char *mod_id, int *enabled_flag) {
     pe_menu_register_toggle("Restored/NYPD Police HQ", "Tactical Training Drill",
         "Examine the Officer Ranking board on Day 3 to arm a scored drill in M110.",
         &s_drill_enabled, NULL);
+    pe_menu_register_toggle("Restored/NYPD Police HQ", "Armory Desk NPC (Torres/Wayne)",
+        "Place Torres (Days 1-2) and Wayne (Day 3+) at the Armory desk.",
+        &s_desk_npc, NULL);
 }
 
 static void set_camera_view(int view) {
@@ -190,11 +217,17 @@ static void precinct_scene_start(int room) {
         s_m053_patched = pe_precinct_patch_m053((uint8_t *)g_GameState.loaded_scene_assets, bytes);
         pe_mod_log("pe_qol", "restored/precinct: M053 patch %s",
                    s_m053_patched ? "applied" : "skipped");
+        if (s_desk_npc) pe_restored_npc_load(&k_npc_torres);
+        else pe_restored_npc_unload();
     } else if (room == PE_PRECINCT_M109_ARMORY && g_GameState.loaded_scene_assets) {
         size_t bytes = (size_t)g_RoomSectorTable[PE_PRECINCT_M109_ARMORY - 1].roomSectors * 2048u;
         s_m109_patched = pe_precinct_patch_m109((uint8_t *)g_GameState.loaded_scene_assets, bytes);
         pe_mod_log("pe_qol", "restored/precinct: M109 board-view patch %s",
                    s_m109_patched ? "applied" : "skipped");
+        if (s_desk_npc) pe_restored_npc_load(&k_npc_wayne);
+        else pe_restored_npc_unload();
+    } else {
+        pe_restored_npc_unload();
     }
     if (s_visual_door && (room == PE_PRECINCT_M052_OFFICE || room == PE_PRECINCT_M108_OFFICE)) {
         pe_restored_door_upload(room == PE_PRECINCT_M108_OFFICE);
@@ -221,9 +254,13 @@ static void on_hatch_confirm(int confirmed, void *user) {
 
 static void precinct_foreground(int room, void *ordering, int slot) {
     const PeRestoredDoor *door = pe_precinct_door_for_room(room);
-    if (!door) return;
-    pe_restored_door_draw(door, ordering, slot, s_visual_door, s_sparkle,
-                          room == PE_PRECINCT_M108_OFFICE);
+    if (door) {
+        pe_restored_door_draw(door, ordering, slot, s_visual_door, s_sparkle,
+                              room == PE_PRECINCT_M108_OFFICE);
+    }
+    if (s_desk_npc && (room == PE_PRECINCT_M053_ARMORY || room == PE_PRECINCT_M109_ARMORY)) {
+        pe_restored_npc_draw();
+    }
 }
 
 static void handle_examine(const PeRestoredExamine *ex) {
@@ -293,6 +330,10 @@ static void precinct_frame(int room, uint32_t pad_pressed, int aya_x, int aya_y,
         return;
     }
 
+    if (s_desk_npc && (room == PE_PRECINCT_M053_ARMORY || room == PE_PRECINCT_M109_ARMORY)) {
+        if (pe_restored_npc_try_talk(aya_x, aya_z)) return;
+    }
+
     if (s_examine) {
         ex = pe_restored_find_examine(k_pe_precinct_examines, k_pe_precinct_examine_count,
                                       room, aya_x, aya_z);
@@ -311,6 +352,7 @@ static void precinct_state(PeStateWriter *w) {
     pe_state_int(w, "last_score", (long long)s_last_score);
     pe_state_text(w, "top_officer", r->rows[0].name);
     pe_state_int(w, "top_score", (long long)r->rows[0].score);
+    pe_state_text(w, "desk_npc", pe_restored_npc_active_name());
 }
 
 const PeRestoredModule g_pe_restored_precinct = {
