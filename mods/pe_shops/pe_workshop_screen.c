@@ -89,16 +89,7 @@ static const PeWardrobeApi *pe_ward(void) { return (const PeWardrobeApi *)pe_ser
 
 /* ---- drawing ---- */
 static void pe_print(const char *ascii) { pe_screen_print_fit(ascii); }
-
-/* `ascii` at the right end of the row, `width` pixels from where the row starts. */
-static void pe_print_right(const char *ascii, int width) {
-    const int x = g_TextCursorX, y = g_TextCursorY;
-    pe_text_from_ascii(s_text, sizeof s_text, ascii);
-    g_TextCursorX = x + width - Draw_MeasureTextWidth(s_text);
-    Draw_PrintRawText(s_text);
-    g_TextCursorX = x;
-    g_TextCursorY = y;
-}
+static void pe_print_right(const char *ascii, int width) { pe_screen_print_right(ascii, width); }
 
 /* A name on the left (the game's own name for base item `item` when `name` is NULL), cut so the
  * price (or "owned") fits on the right; gray when it can't be had now. */

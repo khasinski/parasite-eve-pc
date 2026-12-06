@@ -64,15 +64,6 @@ static void ui_print(const char *ascii) {
     pe_screen_print_fit(ascii);
 }
 
-static void ui_print_right(const char *ascii, int width) {
-    const int x = g_TextCursorX, y = g_TextCursorY;
-    pe_text_from_ascii(s_text, sizeof s_text, ascii);
-    g_TextCursorX = x + width - Draw_MeasureTextWidth(s_text);
-    Draw_PrintRawText(s_text);
-    g_TextCursorX = x;
-    g_TextCursorY = y;
-}
-
 static void ui_copy_display_name(u8 *out, size_t out_sz, int eq_slot, uint8_t item_id) {
     const uint8_t *custom = eq_slot >= 0 ? pe_carry_get_name(eq_slot) : NULL;
     const u8 *src = custom ? custom : (item_id ? Text_LookupTable8(item_id - 1) : NULL);
@@ -99,7 +90,7 @@ static void ui_draw_row_pair(const u8 *left_glyphs, const char *right_ascii, int
     Draw_PrintRawText(label);
     g_TextCursorX = x;
     g_TextCursorY = y;
-    ui_print_right(right_ascii, width);
+    pe_screen_print_right(right_ascii, width);
     Draw_SetTextDimmed(0);
 }
 
@@ -317,6 +308,7 @@ static void ui_on_rename_editor_done(int confirmed, const unsigned char *text, v
     char q[96];
     (void)ctx;
     pe_carry_set_editor_preview_buf(NULL);
+    if (s_open) pe_screen_set_visible(&s_screen, 1);
     if (!confirmed || !text) {
         snprintf(s_note, sizeof s_note, "Rename canceled (0 Junk)");
         return;
@@ -350,6 +342,7 @@ static void ui_launch_rename(int row, int eq_slot, int free_rename) {
     s_pending_free_rename = free_rename;
     memset(s_staged_name, 0xFF, sizeof s_staged_name);
     pe_carry_set_editor_preview_buf(s_staged_name);
+    pe_screen_set_visible(&s_screen, 0);
     Menu_OpenStagedRenameScreen(rec, s_staged_name, cur, ui_on_rename_editor_done, NULL);
 }
 

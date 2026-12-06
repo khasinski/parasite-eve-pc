@@ -79,11 +79,15 @@ struct MenuWidgetNode *pe_screen_panel(PeScreen *s, int x, int y, int width, int
 /* A list's inside on the game screen (320 x 224): where its rows draw. */
 void pe_screen_inside(const struct MenuWidgetNode *list, int *x, int *y, int *w, int *h);
 void pe_screen_rows(PeScreen *s, int rows, int cursor);   /* the list's row count and cursor */
+/* Show (1) or hide (0) an open screen's main panel and all extra panels without closing it. */
+void pe_screen_set_visible(const PeScreen *s, int visible);
 int pe_screen_title_base(void);     /* a selected_base whose title bar always prints */
 /* Fit encoded PE1 game text into `max_width` pixels, truncating with "..." if needed. */
 void pe_screen_text_fit(unsigned char *text, size_t size, int max_width);
 /* Encode ASCII and draw it fitted to the current list cell's inner width (g_DrawTextPosX - 4). */
 void pe_screen_print_fit(const char *ascii);
+/* Encode ASCII and draw it right-aligned within `width` pixels of the current text cursor. */
+void pe_screen_print_right(const char *ascii, int width);
 /* The game's Yes / No dialog (as its Discard asks) over the current screen: `question` on one line
  * (ASCII), the cursor on Yes or No; `answer` gets 1 for Yes, 0 for No or Circle, after the dialog
  * closes and the screen has its cursor back. pe_confirm_open: the dialog is up. */

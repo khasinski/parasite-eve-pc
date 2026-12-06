@@ -4050,11 +4050,11 @@
     },
     {
       "path": "mods/host/pe_main_menu.c",
-      "sha256": "0f1cccd3709b32e4ad53b5d78cc3fbf0d9d4a627825d02426c6fd5b034744daa"
+      "sha256": "df8c2bd3942aeb184637fb3b5848cf8d92c5467590ae435bffe730b6b2c3569f"
     },
     {
       "path": "mods/host/pe_main_menu.h",
-      "sha256": "33bd86b711a39f3468e27644a84dcfabacc1fa79be8598a68a82113589728ccf"
+      "sha256": "9fc3b45f75c59e57648e743a5ca09a9dde1cde44011545ebf417b7891cdb9dec"
     },
     {
       "path": "mods/host/pe_mod_host.c",
@@ -4530,7 +4530,7 @@
     },
     {
       "path": "mods/pe_shops/pe_workshop_screen.c",
-      "sha256": "087cff59b2b6fcbe7da33ca94f429a04411d03883e0f06d775035aa83922f852"
+      "sha256": "f3ad15506cca7d87ee70a97939bbf797e7fa558c64e149dd8c0e74ac3e9cf9e3"
     },
     {
       "path": "mods/pe_stacks/pe_stacks.c",
@@ -5050,7 +5050,7 @@
     },
     {
       "path": "mods/pe_shops/pe_ex_carryover_ui.c",
-      "sha256": "7f9f284bbebc224220af395042ba6abcd3a4744cf66d69d461fb489f4c754c0c"
+      "sha256": "d6650735cfba318d55765495518850220d8bbde314e8d4dfc0468d3d74e8daa1"
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkles.c",
