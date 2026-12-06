@@ -2,6 +2,8 @@
 
 ## 0.17.2-beta
 
+- Fixed overlapping nested menus and clipped EX option text in Wayne's Workshop.
+
 - Fixed desktop save import, export and history using a different memory-card folder than gameplay. Saves stranded by 0.17/0.17.1 imports are recovered into empty slots automatically; occupied saves are kept intact.
 - Fixed card-store path separators for Windows extended-length paths.
 - Bestiary and Wardrobe previews can play every available model animation. Use L2/R2 to switch animations (Bestiary: in full screen), Square to pause, Start for front view, and Triangle for full screen.
