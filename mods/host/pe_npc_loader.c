@@ -12,9 +12,11 @@
 #include "pe1/geom_state.h"
 #include "pe1/psyq_gpu.h"
 #include "pe1/render_camera.h"
+#include "pe1/render_lighting.h"
 #include "pe1/render_object.h"
 #include "pe1/render_setup.h"
 #include "pe1/scene_room.h"
+#include "pe1/scene_room_load.h"
 
 #define PE1_SECTOR      2048u
 #define PE1_BLOB_MAX    (8u << 20)
@@ -73,10 +75,10 @@ static void upload_npc_tim_rect(const uint8_t *b, uint32_t size,
     RECT rc;
     if (h == 0) h = 256u;
     if (!w || off >= size || (uint64_t)w * h * 2u > size - off) return;
-    /* Only upload safe NPC pages (512 <= x < 960) and NPC CLUTs (y >= 450, x < 960).
+    /* Only upload safe NPC pages (512 <= x < 960) and NPC CLUTs (y >= 448, x < 960).
      * Never overwrite room backgrounds (x < 512, y < 448) or Aya's player slot (x >= 960). */
     if (x >= 960u) return;
-    if (x < 512u && y < 450u) return;
+    if (x < 512u && y < 448u) return;
     rc.x = (s16)x;
     rc.y = (s16)y;
     rc.w = (s16)w;
@@ -120,6 +122,14 @@ static void set_npc_transform(RenderObjectEntity *obj, int x, int y, int z, int 
     obj->model_matrix.translation[0] = x;
     obj->model_matrix.translation[1] = y;
     obj->model_matrix.translation[2] = z;
+    obj->table_value2c = 0;
+    obj->table_value2e = (s16)yaw;
+    obj->table_value30 = 0;
+    Pgxp_StoreModelMatrix(&obj->model_matrix, 0, (s16)yaw, 0, 4096);
+    Pgxp_StoreModelPosition16(&obj->model_matrix,
+                              (s32)((u32)(s16)x << 16),
+                              (s32)((u32)(s16)y << 16),
+                              (s32)((u32)(s16)z << 16));
 }
 
 void pe_npc_despawn(int handle) {
@@ -147,8 +157,8 @@ void pe_npc_despawn_all(void) {
 
 int pe_npc_spawn(const PeNpcSpec *spec) {
     const SceneRoomSectorRange *rr;
-    uint8_t *room_tex = NULL, *room_data = NULL;
-    uint32_t room_tex_sz = 0, room_data_sz = 0;
+    uint8_t *room_scratch = NULL, *room_tex = NULL, *room_data = NULL;
+    uint32_t room_scratch_sz = 0, room_tex_sz = 0, room_data_sz = 0;
     uint32_t dir, desc, at, cnt, j;
     uint32_t npc_off = 0, npc_trailing = 0;
     int handle = -1, found = 0;
@@ -159,13 +169,23 @@ int pe_npc_spawn(const PeNpcSpec *spec) {
     for (j = 0; j < PE_NPC_MAX_SLOTS; ++j) {
         if (!s_slots[j].active) { handle = (int)j; break; }
     }
-    if (handle < 0) return -1;
+    if (handle < 0) {
+        pe_mod_log("host", "npc_loader: no free slot for %s", spec->name ? spec->name : "npc");
+        return -1;
+    }
 
     rr = &g_RoomSectorTable[spec->donor_map - 1];
+    if (rr->scratchSectors > 0) {
+        (void)read_disc_run(spec->disc, (uint64_t)rr->start,
+                            rr->scratchSectors, &room_scratch, &room_scratch_sz);
+    }
     if (read_disc_run(spec->disc, (uint64_t)rr->start + rr->scratchSectors,
                       rr->textureSectors, &room_tex, &room_tex_sz) < 0 ||
         read_disc_run(spec->disc, (uint64_t)rr->start + rr->scratchSectors + rr->textureSectors,
                       rr->roomSectors, &room_data, &room_data_sz) < 0) {
+        pe_mod_log("host", "npc_loader: disc read failed for %s (disc %d M%03d)",
+                   spec->name ? spec->name : "npc", spec->disc, spec->donor_map);
+        free(room_scratch);
         free(room_tex);
         free(room_data);
         return -1;
@@ -189,13 +209,22 @@ int pe_npc_spawn(const PeNpcSpec *spec) {
             break;
         }
     }
-    if (!found || npc_off + sizeof(RenderObjectHeader) > room_data_sz) goto fail;
+    if (!found || npc_off + sizeof(RenderObjectHeader) > room_data_sz) {
+        pe_mod_log("host", "npc_loader: model slot %u not found in M%03d",
+                   (unsigned)spec->donor_slot, spec->donor_map);
+        goto fail;
+    }
 
     slot = &s_slots[handle];
     memset(slot, 0, sizeof *slot);
     slot->prim_buf = (u8 *)calloc(1, NPC_PRIM_BYTES);
     if (!slot->prim_buf) goto fail;
 
+    if (room_scratch) {
+        upload_npc_tim_blob(room_scratch, room_scratch_sz);
+        free(room_scratch);
+        room_scratch = NULL;
+    }
     upload_npc_tim_blob(room_tex, room_tex_sz);
     upload_npc_tim_blob(room_data, room_data_sz);
     free(room_tex);
@@ -212,41 +241,52 @@ int pe_npc_spawn(const PeNpcSpec *spec) {
                             &tex_out,
                             1);
 
+    /* PE1 bankRowEntries stores flattened animation IDs: id = donor_slot * 48 + anim_index.
+     * Pick the lowest anim_index for this donor_slot (typically idle row 0). */
     {
         uint32_t adesc = rd32(room_data + dir + 0x10u);
         uint32_t aat = adesc & 0x3FFFFFu;
         uint32_t acnt = adesc >> 22;
+        uint32_t best_sub = 48u;
         for (j = 0; j < acnt; ++j) {
             uint32_t rec = aat + 12u * j;
-            uint32_t w;
+            uint32_t w, id;
             if (rec + 12u > room_data_sz) break;
             w = rd32(room_data + rec + 4u);
-            if ((w >> 24) == spec->donor_slot) {
+            id = w >> 24;
+            if ((id / 48u) == spec->donor_slot && (id % 48u) < best_sub) {
                 uint32_t aoff = w & 0xFFFFFFu;
                 if (aoff + sizeof(RenderAnimationDataHeader) <= room_data_sz) {
                     slot->anim_data = (RenderAnimationDataHeader *)(room_data + aoff);
-                    break;
+                    best_sub = id % 48u;
                 }
             }
         }
     }
 
     slot->obj.shade = 0x80;
+    slot->obj.lightNegativeY = 0xC;
+    slot->obj.lightPositiveY = 0x18;
     slot->obj.primitive_red = 0x80;
     slot->obj.primitive_green = 0x80;
     slot->obj.primitive_blue = 0x80;
+    set_npc_transform(&slot->obj, spec->x, spec->y, spec->z, spec->yaw);
+    Render_InitRoomPrimState(&slot->obj);
+    Render_DrawWithAnim(&slot->obj, slot->anim_data, 0, &g_RenderLightingState);
     set_npc_transform(&slot->obj, spec->x, spec->y, spec->z, spec->yaw);
 
     slot->room_data = room_data;
     slot->room_data_size = room_data_sz;
     slot->spec = *spec;
     slot->active = 1;
-    pe_mod_log("host", "npc_loader: slot %d spawned %s (M%03d slot %u, owner=%s) at (%d, %d, %d)",
+    pe_mod_log("host", "npc_loader: slot %d spawned %s (M%03d slot %u, anim=%s, owner=%s) at (%d, %d, %d)",
                handle, spec->name ? spec->name : "npc", spec->donor_map, (unsigned)spec->donor_slot,
+               slot->anim_data ? "yes" : "none",
                spec->owner ? spec->owner : "?", spec->x, spec->y, spec->z);
     return handle;
 
 fail:
+    free(room_scratch);
     free(room_tex);
     free(room_data);
     pe_npc_despawn(handle);
