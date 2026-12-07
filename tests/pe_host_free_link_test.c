@@ -11,6 +11,7 @@
 #include "pe_mod_menu.h"
 #include "re_play_api.h"
 #include "pe_imp.h"
+#include "pe_imp_rig.h"
 #include "pe_re_play_runtime.h"
 
 extern const PeMod pe_mod_pe_src_re1, pe_mod_pe_src_re2, pe_mod_pe_src_re3, pe_mod_pe_src_dc1,
@@ -27,6 +28,10 @@ const PeModBackend *pe_mod_backend(void) {
     return &backend;
 }
 
+/* A host skeleton that isn't PE1's: every joint a bone of its own, numbered apart. */
+static const PeImpSkeleton k_other = {
+    "test/other", {100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115}};
+
 static int failures, heard;
 static int hear(void *ctx, void *user) { (void)user; heard += *(int *)ctx; return 1; }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -42,6 +47,20 @@ int main(void) {
     CHECK(pe_mod_requested("pe_src_re1") && !pe_mod_requested("pe_src_ff7"));
     CHECK(pe_menu_row_count() >= 20);                          /* Manage mods: All mods and a row each */
     CHECK(pe_imp_readers() > 0);
+    {   /* every guest's person rig fits a host skeleton that isn't Aya's */
+        const char *games[] = {"re1", "re2", "re3", "dc1"};
+        for (unsigned i = 0; i < sizeof games / sizeof games[0]; i++) {
+            const struct PeImpRig *rig = pe_imp_rig_for_game(games[i]);
+            PeImpRig out;
+            CHECK(rig && pe_imp_rig_resolve(rig, &k_other, &out) == 0);
+            for (int p = 0; rig && p < out.parts; p++)
+                CHECK(out.part[p].bone >= 100 && out.part[p].dst[0].a >= 100 && out.part[p].dst[1].a >= 100);
+        }
+        PeImpSkeleton no_hands = k_other;
+        no_hands.bone[PE_JOINT_HAND_R] = -1;                   /* a host without one: refused, not guessed */
+        PeImpRig out;
+        CHECK(pe_imp_rig_resolve(pe_imp_rig_for_game("re2"), &no_hands, &out) == -1);
+    }
     CHECK(pe_mod_pe_import.init != NULL);
     CHECK(pe_re_play_init(".") == 0);                       /* the runtime starts on the headless host */
     CHECK(pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION) != NULL);   /* published to the core */

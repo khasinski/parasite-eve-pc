@@ -17,7 +17,7 @@ static int init(void) {
         pe_imp_add_reader(&g_re2_core_bank_ps1) || pe_imp_add_reader(&g_re2_core_palette_ps1) ||
         pe_imp_add_reader(&g_re2_title_ps1) ||
         pe_imp_set_naming("re2", g_re2_naming) || pe_imp_add_rig("re2", "player/", &g_re2_human_rig) ||
-        pe_imp_add_reader(&g_re2_enemy_sound_ps1) || pe_imp_add_reader(&g_re2_voice_ps1) || pe_imp_set_enemy_defaults("re2", PE_RE_ENEMY_YAW, PE_RE_ENEMY_SCALE)) {
+        pe_imp_add_reader(&g_re2_enemy_sound_ps1) || pe_imp_add_reader(&g_re2_voice_ps1) || pe_imp_set_enemy_frame("re2", PE_RE_ENEMY_YAW, PE_RE_PERSON)) {
         pe_mod_log("pe_src_re2", "readers refused by the importer");
         return 1;
     }

@@ -125,7 +125,7 @@ static int enemies_build(const PeImpBuild *ctx, const char *asset_id, const char
     if (pe_imp_catalog_animation(ctx->store, id, &a, why, n)) { pe_imp_model_free(&m); free(g); return -1; }
     if (!prof) {
         int yaw = 0, scale = 0;
-        pe_imp_enemy_defaults(game, &yaw, &scale);
+        pe_imp_enemy_defaults(game, PE1_PERSON, &yaw, &scale);
         name_of(asset_id, name, sizeof name);
         if (pe_imp_enemy_guess_body(&m, &a, name, id + (colon - asset_id) + 1, yaw, scale,
                                     pe_imp_enemy_body(asset_id), pe_imp_enemy_move_hints(asset_id), g, why, n)) {

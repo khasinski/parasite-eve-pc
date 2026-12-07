@@ -183,8 +183,9 @@ roles are picked from that: idle (loops, stands, moves least), die (starts stand
 height or lower), walk (loops, stands, moves more than the idle), hurt (6-45 frames, starts and ends
 standing, reaches out little; the most motion), attack and attack2 (start and end standing, reach out
 furthest any way; source hit frames first). HP, EXP, defense, power, radius and speed follow its size.
-What the moves can't tell comes from the game (`pe_imp_set_enemy_defaults`: yaw and units; RE1-3
-register 3072 and 190 per mille). Measured on RE3's six hand-profiled monsters (the same death for 4,
+What the moves can't tell comes from both games: the guest's frame (`pe_imp_set_enemy_frame`: yaw
+and how tall a man stands in its units; RE1-3 register 3072 and 2900) and the host's (PE1: a man
+stands 551 field units, `PE1_PERSON`), which make 190 per mille for RE. Measured on RE3's six hand-profiled monsters (the same death for 4,
 walk for 4) and every RE2 Disc 1 enemy model (70 built, 54 with idle + death + attack; the others are
 critters with no death or no attack move). Every build writes the profile it used into the pack folder
 as `profile.json` (moves by number, sizes, attacks, behaviour) and its SHA-256 as `profile.made`;

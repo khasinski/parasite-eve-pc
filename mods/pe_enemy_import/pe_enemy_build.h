@@ -7,6 +7,10 @@
 #include "pe_imp.h"
 #include "pe_imp_enemy.h"
 
+/* PE1's side of an imported enemy's size (pe_imp_enemy_defaults): a grown man stands about 551 field
+ * units tall here (Aya about 500). With RE's 2900 that is 190 per mille, as RE3's zombie stands. */
+#define PE1_PERSON 551
+
 typedef struct {
     double scale;                             /* source units -> PE field units */
     int skipped;                              /* triangles left out (texture pages) */

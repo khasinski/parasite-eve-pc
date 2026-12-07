@@ -53,7 +53,9 @@ layers changes.
       drawn by it.
 - [ ] An import host (4b).
 - [ ] Build targets for its formats (5): skins onto its player, imported enemies,
-      sounds.
+      sounds. For skins: its player skeleton by joint (`PeImpSkeleton`), passed
+      to `pe_imp_rig_resolve`. For enemies: how tall a man stands in its units,
+      passed to `pe_imp_enemy_defaults`.
 - [ ] A runtime host (7) for each guest runtime it wants to play
       ([RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)).
 - [ ] Its own forbidden list in the portability check, so its engine can't leak
@@ -92,7 +94,8 @@ nothing.
 What a new guest game writes. No host changes.
 
 - [ ] A reader (3): its disc files into the store's neutral types, a naming
-      table, and a rig profile.
+      table, a rig profile by joint (`PE_JOINT_*`), and its enemies' frame
+      (`pe_imp_set_enemy_frame`).
 - [ ] Optionally, a runtime (6) to play its rooms, with its own rules. RE-Play is
       the model for that.
 
@@ -145,7 +148,18 @@ Still to do:
       host with none of them.
 - [ ] Saves (`pe_save.c`) and the F1 panel (`pe_mod_panel.c`) stay per host until a
       second host needs them.
-- [ ] Host assumptions left in the core: rig profiles (`pe_imp_rig.h`) fit onto
-      Aya's skeleton, and enemy profiles and the model guess (`pe_imp_enemy.h`,
-      `pe_imp_guess.h`) use PE field units and face Aya. The host should supply
-      its player skeleton, scale and facing.
+- [x] Guest rigs name a person's joints (`PE_JOINT_*`, `pe_imp_rig.h`), never
+      Aya's bones. The host says which of its bones each joint is
+      (`PeImpSkeleton`; PE1's is `g_pe1_skeleton` in its skin packer), and
+      `pe_imp_rig_resolve` combines the two. RE1-3 and Dino Crisis resolve onto
+      Aya exactly as the old tables did, and onto any other skeleton (the link
+      test).
+- [x] Enemy size and facing come from both sides. The guest gives its frame
+      (`pe_imp_set_enemy_frame`: which way its models face, and how tall a man
+      stands in its units: RE 2900). The host gives how tall that man stands in
+      its own units (PE1: `PE1_PERSON`, 551). RE in PE1 still comes out at
+      190 per mille.
+- [ ] The enemy profile's balance (hp, speed, radius from size) and its pack
+      format are PE1's battle format. A host with other battles writes its own
+      enemies target. It can reuse the neutral measuring (`pe_imp_enemy_look`)
+      and the move picking in `pe_imp_guess.c`.

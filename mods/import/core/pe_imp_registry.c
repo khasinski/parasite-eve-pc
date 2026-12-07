@@ -221,25 +221,26 @@ const PeImpEnemyProfile *pe_imp_enemy_for(const char *asset_id) {
 }
 
 #define MAX_ENEMY_GAMES 16
-static struct { char game[16]; int yaw, scale; } s_enemy_game[MAX_ENEMY_GAMES];
+static struct { char game[16]; int yaw, person; } s_enemy_game[MAX_ENEMY_GAMES];
 static int s_enemy_games;
 
-int pe_imp_set_enemy_defaults(const char *game, int yaw, int scale) {
-    if (!word_ok(game, 15) || scale <= 0) return -1;
+int pe_imp_set_enemy_frame(const char *game, int yaw, int person) {
+    if (!word_ok(game, 15) || person <= 0) return -1;
     int i = 0;
     while (i < s_enemy_games && strcmp(s_enemy_game[i].game, game)) i++;
     if (i == MAX_ENEMY_GAMES) return -1;
     if (i == s_enemy_games) s_enemy_games++;
     snprintf(s_enemy_game[i].game, sizeof s_enemy_game[i].game, "%s", game);
-    s_enemy_game[i].yaw = yaw & 4095, s_enemy_game[i].scale = scale;
+    s_enemy_game[i].yaw = yaw & 4095, s_enemy_game[i].person = person;
     return 0;
 }
 
-int pe_imp_enemy_defaults(const char *game, int *yaw, int *scale) {
+int pe_imp_enemy_defaults(const char *game, int host_person, int *yaw, int *scale) {
     for (int i = 0; game && i < s_enemy_games; i++)
         if (!strcmp(s_enemy_game[i].game, game)) {
+            const long long p = s_enemy_game[i].person;
             if (yaw) *yaw = s_enemy_game[i].yaw;
-            if (scale) *scale = s_enemy_game[i].scale;
+            if (scale) *scale = host_person > 0 ? (int)((host_person * 1000LL + p / 2) / p) : 0;
             return 0;
         }
     return -1;

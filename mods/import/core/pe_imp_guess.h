@@ -36,8 +36,8 @@ typedef struct {
 
 /* The profile for a model named `name` whose moves are `moves_id` (the local ID): idle, walk, hurt,
  * die and up to two attacks ("attack", "attack2") picked from what the moves do; hp, power, size
- * and speed from how big it is. `yaw` turns the model to face Aya; `scale` (per mille) takes its
- * units to PE field units (0: made 500 tall). Roles it finds no move for are left out (only idle
+ * and speed from how big it is. `yaw` turns the model to face the player; `scale` (per mille) takes
+ * its units to the host's field units (0: made 500 tall; pe_imp_enemy_defaults gives both). Roles it finds no move for are left out (only idle
  * is needed). 0, or -1 with a reason (every move empty). */
 int pe_imp_enemy_guess(const PeImpModel *m, const PeImpAnimation *a, const char *name, const char *moves_id,
                    int yaw, int scale, PeImpEnemyGuess *g, char *why, size_t n);

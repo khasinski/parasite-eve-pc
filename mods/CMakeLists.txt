@@ -54,6 +54,7 @@ set(pe_import_core_sources
     import/core/pe_imp_sha256.c     # store keys
     import/core/pe_imp_model.c      # the Model type: check, store, load
     import/core/pe_imp_fit.c        # the fit layer: a Model made fit for one use (docs/IMPORT_MODELS.md)
+    import/core/pe_imp_rig.c        # guest rigs on a host's skeleton (joints to bones)
     import/core/pe_imp_anim.c       # the Animation type: moves with per-frame events
     import/core/pe_imp_sound.c      # the Sound type: bounded PCM
     import/core/pe_imp_song.c       # the Song type: sequenced source music

@@ -236,7 +236,7 @@ static int guess_one(const char *store, const char *asset, const char *name, PeI
     int yaw = 0, scale = 0, rc = -1;
     char game[16];
     snprintf(game, sizeof game, "%.*s", (int)(colon - asset), asset);
-    pe_imp_enemy_defaults(game, &yaw, &scale);
+    pe_imp_enemy_defaults(game, PE1_PERSON, &yaw, &scale);
     snprintf(moves, sizeof moves, "%s/moves", asset);
     if (pe_imp_catalog_model(store, asset, &m, why, sizeof why)) { printf("  %-28s model: %s\n", asset, why); return -1; }
     if (pe_imp_catalog_animation(store, moves, &a, why, sizeof why)) {
@@ -284,7 +284,7 @@ static void test_re3(const char *store) {
     char image[1200];
     snprintf(image, sizeof image, "%s/rofs1.dat", getenv("PE_TEST_RE3_PC"));
     assert(!pe_imp_add_reader(&g_re3_emd_pc) && !pe_imp_set_naming("re3", g_re3_naming));
-    assert(!pe_imp_set_enemy_defaults("re3", PE_RE_ENEMY_YAW, PE_RE_ENEMY_SCALE));
+    assert(!pe_imp_set_enemy_frame("re3", PE_RE_ENEMY_YAW, PE_RE_PERSON));
     scan(store, image, "re3");
     for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
         PeImpEnemyGuess g;
@@ -332,7 +332,7 @@ static void test_disc(const char *store, const char *env, const char *game) {
     if (!image || !*image) { printf("real %s: skipped (no %s)\n", game, env); return; }
     if (!strcmp(game, "re2")) assert(!pe_imp_add_reader(&g_re2_emd_ps1) && !pe_imp_set_naming("re2", g_re2_naming));
     else assert(!pe_imp_add_reader(&g_re1_emd_ps1) && !pe_imp_add_reader(&g_re1_monsters_ps1) && !pe_imp_set_naming("re1", g_re1_naming));
-    assert(!pe_imp_set_enemy_defaults(game, PE_RE_ENEMY_YAW, PE_RE_ENEMY_SCALE));
+    assert(!pe_imp_set_enemy_frame(game, PE_RE_ENEMY_YAW, PE_RE_PERSON));
     scan(store, image, game);
     if (!strcmp(game, "re2")) test_re2_banks(store, image);
     PeImpAsset *as = NULL;
@@ -353,6 +353,13 @@ static void test_disc(const char *store, const char *env, const char *game) {
 }
 
 int main(void) {
+    {   /* the guest's frame and the host's man: RE in PE1 stays 190 per mille, as before the split */
+        int yaw = 0, scale = 0;
+        assert(!pe_imp_set_enemy_frame("rex", PE_RE_ENEMY_YAW, PE_RE_PERSON));
+        assert(!pe_imp_enemy_defaults("rex", PE1_PERSON, &yaw, &scale) && yaw == PE_RE_ENEMY_YAW && scale == 190);
+        assert(!pe_imp_enemy_defaults("rex", 2900, &yaw, &scale) && scale == 1000);   /* a host at RE's size */
+        assert(pe_imp_enemy_defaults("none", PE1_PERSON, &yaw, &scale) == -1);
+    }
     setvbuf(stdout, NULL, _IONBF, 0);
     const char *base = getenv("PE_TEST_DIR");
     char store[1100];

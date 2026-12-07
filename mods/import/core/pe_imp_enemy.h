@@ -1,8 +1,10 @@
 #ifndef PE_IMP_ENEMY_H
 #define PE_IMP_ENEMY_H
-/* An enemy profile: how a source game's monster fights in Parasite Eve. Data owned by the source
- * game's mod (pe_src_re3 holds Nemesis's), the counterpart of a rig for costumes; the enemies
- * builder (pe_enemy_import) turns the asset's Model + Animation + sounds into an enemy pack. */
+/* An enemy profile: how a source game's monster fights in the host game. Data owned by the source
+ * game's mod (pe_src_re3 holds Nemesis's), the counterpart of a rig for costumes; the host's enemies
+ * builder (PE1: pe_enemy_import) turns the asset's Model + Animation + sounds into an enemy pack.
+ * Sizes are in the host's field units: the host says how big a person is there (see
+ * pe_imp_enemy_defaults). The profile's balance (hp, speed, radius) is PE1's battle format today. */
 #include <stddef.h>
 #include <stdint.h>
 
@@ -18,12 +20,12 @@ typedef struct PeImpEnemyProfile {
                                                * "sound/e_34/tone"), NULL: none */
     int sound_count;
     int hp, exp, defense;
-    int height;                               /* floor to the top of the head, PE field units */
-    int yaw;                                  /* turn so +z faces Aya (4096 = a full turn) */
+    int height;                               /* floor to the top of the head, host field units */
+    int yaw;                                  /* turn so +z faces the player (4096 = a full turn) */
     /* roles idle, walk, hurt, die and every attack's own name -> a move of the Animation */
     struct { const char *name; int move; } anim[PE_IMP_ENEMY_ANIMS];
-    /* power: the game's attack power; range: reach in PE field units (0: measured, how far in front
-     * the model gets at the blow frame, at least its radius, plus Aya's half width); hit: the frame
+    /* power: the game's attack power; range: reach in host field units (0: measured, how far in front
+     * the model gets at the blow frame, at least its radius, plus the player's half width); hit: the frame
      * the blow lands
      * (0: the move's first frame marked PE_IMP_EVENT_HIT, else where it reaches furthest forward) */
     struct { const char *anim; int power, range, hit; } attack[PE_IMP_ENEMY_ATTACKS];
@@ -37,10 +39,13 @@ int pe_imp_add_enemy(const char *game, const char *local_id, const PeImpEnemyPro
 const PeImpEnemyProfile *pe_imp_enemy_for(const char *asset_id);
 
 /* A game's monsters that no profile names fight with a guessed one (pe_imp_guess.c); what the
- * guess can't see is the game's: `yaw` turns its models to face Aya, `scale` (per mille) takes its
- * units to PE field units. A game without these still builds (yaw 0, 500 units tall). */
-int pe_imp_set_enemy_defaults(const char *game, int yaw, int scale);
-int pe_imp_enemy_defaults(const char *game, int *yaw, int *scale);     /* 0, or -1: none set */
+ * guess can't see comes from both sides. The guest's frame: `yaw` turns its models to face +z (the
+ * player), `person` is how tall a grown man stands in its own units. The host's: how tall that man
+ * stands in its field units (`host_person`). pe_imp_enemy_defaults gives the guess its yaw and
+ * scale (per mille, host units per guest unit). A game without a frame still builds (yaw 0, scale 0:
+ * the guess's own size). */
+int pe_imp_set_enemy_frame(const char *game, int yaw, int person);
+int pe_imp_enemy_defaults(const char *game, int host_person, int *yaw, int *scale);   /* 0, or -1: none set */
 
 /* A monster's strength as its own game sets it, where that's known: `life` (its hit points) and,
  * optionally, `power` for its attacks (0: guessed). It overrides the guess's height rule (a story
@@ -87,9 +92,9 @@ typedef enum {
 int pe_imp_set_enemy_body(const char *game, unsigned kind, PeImpEnemyBody body);
 PeImpEnemyBody pe_imp_enemy_body(const char *asset_id);
 
-/* The Resident Evil games' (1, 2 and 3 share the EMD's axes and units): their models face +x, and a
- * person about 2900 units tall stands about 560 next to Aya (about 500), as RE3's zombie does. */
+/* The Resident Evil games' frame (1, 2 and 3 share the EMD's axes and units): their models face +x,
+ * and a grown man stands about 2900 units tall. */
 #define PE_RE_ENEMY_YAW 3072
-#define PE_RE_ENEMY_SCALE 190
+#define PE_RE_PERSON 2900
 
 #endif

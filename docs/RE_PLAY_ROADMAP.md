@@ -118,5 +118,6 @@ One relationship, host and guest ([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)
 A new host, such as the RE2 PC port, writes only adapters. A new guest, such as
 PE1, writes only a reader. On our side, done: the host-free link and the mod
 framework's core (`pe_mod_core.c`, `pe_mod_menu.c`). Shared code needs no host mod
-(checked by the portability guard and the link test). Left: letting the host
-supply the player skeleton, scale and facing that the core now takes from Aya.
+(checked by the portability guard and the link test). Guest rigs name joints and
+the host supplies its skeleton; enemy sizes come from the guest's frame and the
+host's person height. Left: the enemy profile's balance is PE1's battle format.

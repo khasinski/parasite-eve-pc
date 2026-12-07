@@ -201,7 +201,7 @@ static void test_enemy_sounds(const char *store) {
         free(sample);
     }
     assert(!pe_re2_enemies_register() && !pe_re1_enemy_sounds_register() && !pe_enemy_target_register());
-    assert(!pe_imp_set_enemy_defaults("re2", PE_RE_ENEMY_YAW, PE_RE_ENEMY_SCALE));
+    assert(!pe_imp_set_enemy_frame("re2", PE_RE_ENEMY_YAW, PE_RE_PERSON));
     static const unsigned added_kinds[] = {0x23, 0x25, 0x27, 0x28, 0x2a, 0x2b, 0x2d, 0x2e, 0x2f, 0x30, 0x37, 0x39, 0x3b};
     for (unsigned i = 0; i < sizeof added_kinds / sizeof added_kinds[0]; ++i) {
         char asset[32], sample_id[64];

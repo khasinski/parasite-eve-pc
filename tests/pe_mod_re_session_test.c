@@ -1727,19 +1727,21 @@ static void test_title_switcher(void) {
 }
 
 static void test_re2_rig_mapping(void) {
-    /* Guard against swapping chest/pelvis or arms/legs in RE2 human retargeting. */
-    CHECK(g_re2_human_rig.parts == 15);
-    CHECK(g_re2_human_rig.part[0].bone == 1);   /* RE2 bone 0 = chest (Aya 1) */
-    CHECK(g_re2_human_rig.part[1].bone == 20);  /* RE2 bone 1 = pelvis/hips (Aya 20) */
-    CHECK(g_re2_human_rig.part[2].bone == 22 && g_re2_human_rig.part[3].bone == 23 &&
-          g_re2_human_rig.part[4].bone == 24);  /* RE2 bones 2..4 = leg A (Aya 22..24) */
-    CHECK(g_re2_human_rig.part[5].bone == 26 && g_re2_human_rig.part[6].bone == 27 &&
-          g_re2_human_rig.part[7].bone == 28);  /* RE2 bones 5..7 = leg B (Aya 26..28) */
-    CHECK(g_re2_human_rig.part[8].bone == 11);  /* RE2 bone 8 = head (Aya 11) */
-    CHECK(g_re2_human_rig.part[9].bone == 4 && g_re2_human_rig.part[10].bone == 5 &&
-          g_re2_human_rig.part[11].bone == 6);  /* RE2 bones 9..11 = arm A (Aya 4..6) */
-    CHECK(g_re2_human_rig.part[12].bone == 14 && g_re2_human_rig.part[13].bone == 15 &&
-          g_re2_human_rig.part[14].bone == 16); /* RE2 bones 12..14 = arm B (Aya 14..16) */
+    /* Guard against swapping chest/pelvis or arms/legs in RE2 human retargeting. The rig names
+     * joints; the host maps them to its bones (PE1: pe1_skin_packer.c, g_pe1_skeleton). */
+    const PeImpRig *r = &g_re2_human_rig;
+    CHECK(r->parts == 15);
+    CHECK(r->part[0].bone == PE_JOINT_CHEST);   /* RE2 bone 0 = chest */
+    CHECK(r->part[1].bone == PE_JOINT_HIPS);    /* RE2 bone 1 = pelvis/hips */
+    CHECK(r->part[2].bone == PE_JOINT_THIGH_L && r->part[3].bone == PE_JOINT_SHIN_L &&
+          r->part[4].bone == PE_JOINT_FOOT_L);  /* RE2 bones 2..4 = one leg */
+    CHECK(r->part[5].bone == PE_JOINT_THIGH_R && r->part[6].bone == PE_JOINT_SHIN_R &&
+          r->part[7].bone == PE_JOINT_FOOT_R);  /* RE2 bones 5..7 = the other */
+    CHECK(r->part[8].bone == PE_JOINT_HEAD);    /* RE2 bone 8 = head */
+    CHECK(r->part[9].bone == PE_JOINT_UPPER_ARM_L && r->part[10].bone == PE_JOINT_FOREARM_L &&
+          r->part[11].bone == PE_JOINT_HAND_L); /* RE2 bones 9..11 = one arm */
+    CHECK(r->part[12].bone == PE_JOINT_UPPER_ARM_R && r->part[13].bone == PE_JOINT_FOREARM_R &&
+          r->part[14].bone == PE_JOINT_HAND_R); /* RE2 bones 12..14 = the other */
 }
 
 int main(int argc, char **argv) {
