@@ -20,8 +20,8 @@ reaches into a guest's internals.
 
 | # | Layer | Side | Code today | Rule |
 |---|-------|------|-----------|------|
-| 1 | Mod framework API and core | shared | `mods/host/pe_mod_api.h`, `pe_mod_core.*`, `pe_mod_menu.*` | no engine |
-| 1b | Mod framework backend | host | `mods/host/pe_mod_host.c`, `pe_hooks.h` (PE1) | one per host |
+| 1 | Mod framework API and core | shared | `mods/host/pe_mod_api.h`, `pe_mod_core.*`, `pe_mod_menu.*`, `pe_mod_panel_core.*`, `pe_save_core.*` | no engine |
+| 1b | Mod framework backend | host | `mods/host/pe_mod_host.c`, `pe_mod_panel.c`, `pe_save.c`, `pe_hooks.h` (PE1) | one per host |
 | 2 | Disc, store, catalog | shared | `mods/import/core` | no engine, no guest |
 | 3 | Guest readers | guest | `mods/pe_src_<game>` | no engine |
 | 4 | Import menu and jobs | shared | `mods/pe_import` | no engine |
@@ -146,8 +146,14 @@ Still to do:
       (`ImportHost.previews`), not a check on PE1's `pe_assets`. Every
       `ImportHost` callback is optional. The link test runs the import menu on a
       host with none of them.
-- [ ] Saves (`pe_save.c`) and the F1 panel (`pe_mod_panel.c`) stay per host until a
-      second host needs them.
+- [x] Shared F1 panel navigation (`pe_mod_panel_core.*`: page tree, cursor
+      memory, digit editor, help/key hints, info-row watching, and
+      `PeModBackend.game_title` header naming) and a host-neutral `"PEMC"` mod
+      save container (`pe_save_core.*`, `mod-save-core`) are split into the
+      portable framework layer (checked by `CheckRePortability.cmake` and linked
+      in `test-host-free-link`). PE1's SDL3/PsyZ renderer (`pe_mod_panel.c`) and
+      memory-card tail wrapper (`pe_save.c`, with its legacy `PKEY`/`SORT`
+      window) stay PE1's backend.
 - [x] Guest rigs name a person's joints (`PE_JOINT_*`, `pe_imp_rig.h`), never
       Aya's bones. The host says which of its bones each joint is
       (`PeImpSkeleton`; PE1's is `g_pe1_skeleton` in its skin packer), and
@@ -166,8 +172,14 @@ Still to do:
       enemy pack format (`mod-enemy-guess`, `mod-host-free-link`).
 - [x] The portability check (`mods/cmake/CheckRePortability.cmake`) loads
       per-host forbidden lists (`mods/cmake/PortabilityHostPe1.cmake`, or one
-      or more files via `-DHOST_RULES=...`), verified with a second host's
-      rules and combined multi-host checks (`mod-re-portability-guard`).
+      or more files via `-DHOST_RULES=...`), allows a guest reader
+      (`pe_src_<game>/`) to name its own game when that game is also a host
+      while still enforcing engine-header, global, host-mod and other-host
+      checks, and is verified with a second host's rules and combined multi-host
+      checks (`mod-re-portability-guard`).
 - [x] A standalone stub second `ReHost` adapter
-      (`mods/pe_re_play/hosts/stub/re_host_stub.c`, `mod-re-host-stub`) proves
-      the runtime boundary with no PE1 headers, libraries or host mods.
+      (`mods/pe_re_play/hosts/stub/re_host_stub.c`, `mod-re-host-stub`) and
+      `test-host-free-link` (exercising `PeModBackend`, `pe_mod_panel_core`,
+      `pe_save_core`, `ImportHost`, custom build targets, `PeImpSkeleton`,
+      `pe_imp_enemy_guess_with`, and new guest registration) prove every
+      shared/host boundary with no PE1 headers, libraries or host mods.

@@ -117,11 +117,13 @@ Keep the shared code usable with any host game. The host and guest model is in
 One relationship, host and guest ([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).
 A new host, such as the RE2 PC port, writes only adapters. A new guest, such as
 PE1, writes only a reader. On our side, done: the host-free link and the mod
-framework's core (`pe_mod_core.c`, `pe_mod_menu.c`). Shared code needs no host mod
-(checked by the portability guard and the link test). Guest rigs name joints and
-the host supplies its skeleton; enemy sizes come from the guest's frame and the
-host's person height; neutral move picking (`pe_imp_enemy_pick_moves`) and custom
-host balance (`pe_imp_enemy_guess_with`) are split from PE1's defaults; and
-`CheckRePortability.cmake` accepts per-host forbidden lists (`-DHOST_RULES`). Left:
-saves (`pe_save.c`) and the F1 panel (`pe_mod_panel.c`) stay per host until a second
-native port needs them.
+framework's core (`pe_mod_core.c`, `pe_mod_menu.c`, `pe_mod_panel_core.c`,
+`pe_save_core.c`). Shared code needs no host mod (checked by the portability
+guard and the link test). Guest rigs name joints and the host supplies its
+skeleton; enemy sizes come from the guest's frame and the host's person height;
+neutral move picking (`pe_imp_enemy_pick_moves`) and custom host balance
+(`pe_imp_enemy_guess_with`) are split from PE1's defaults; and
+`CheckRePortability.cmake` accepts per-host forbidden lists (`-DHOST_RULES`).
+PE1's SDL3/PsyZ renderer (`pe_mod_panel.c`) and card-tail wrapper (`pe_save.c`)
+remain PE1's backend; the remaining open checklists in `CROSS_GAME_HOSTING.md`
+belong to a future second native port or a new guest reader.

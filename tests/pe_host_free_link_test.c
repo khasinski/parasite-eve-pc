@@ -18,6 +18,7 @@
 #include "pe_imp_enemy.h"
 #include "pe_imp_guess.h"
 #include "pe_imp_rig.h"
+#include "import_host.h"
 #include "pe_re_play_runtime.h"
 
 extern const PeMod pe_mod_pe_src_re1, pe_mod_pe_src_re2, pe_mod_pe_src_re3, pe_mod_pe_src_dc1,
@@ -196,6 +197,54 @@ static void check_panel_core(void) {
     CHECK(panel.open == 0);
 }
 
+static int s_target_builds;
+static int other_host_skin_target(const PeImpBuild *ctx, const char *asset_id, const char *folder,
+                                  char *log, size_t logn, char *why, size_t n) {
+    (void)ctx; (void)asset_id; (void)folder; (void)why; (void)n;
+    if (log && logn) snprintf(log, logn, "other-host skin built");
+    s_target_builds++;
+    return 0;
+}
+
+static int s_imp_inits, s_imp_opens, s_imp_closes, s_imp_binds;
+static void imp_stub_init(void) { s_imp_inits++; }
+static const void *imp_stub_open(char *why, size_t n) { (void)why; (void)n; s_imp_opens++; return &s_imp_opens; }
+static void imp_stub_close(const void *t) { if (t == &s_imp_opens) s_imp_closes++; }
+static void imp_stub_bind(const char *id, int (*fn)(void *, void *)) { if (id && fn) s_imp_binds++; }
+static int imp_dummy_frame(void *ev, void *u) { (void)ev; (void)u; return 0; }
+
+static void check_second_host_import_and_target(void) {
+    /* Verify ImportHost optional contract both on the null host (import_host()) and a populated
+     * second-host adapter, plus registering a non-PE1 build target (layer 5). */
+    char why[128] = "";
+    CHECK(import_host_open_targets(import_host(), why, sizeof why) == NULL && why[0] != 0);
+
+    static const ImportHost full_imp = {
+        sizeof(ImportHost), imp_stub_init, imp_stub_open, imp_stub_close, imp_stub_bind, NULL, NULL
+    };
+    import_host_init(&full_imp);
+    const void *tok = import_host_open_targets(&full_imp, why, sizeof why);
+    CHECK(tok == &s_imp_opens);
+    import_host_close_targets(&full_imp, tok);
+    import_host_bind_frame(&full_imp, "pe_import", imp_dummy_frame);
+    CHECK(s_imp_inits == 1 && s_imp_opens == 1 && s_imp_closes == 1 && s_imp_binds == 1);
+
+    static const PeImpTarget k_other_target = {
+        {PE_IMP_API_VERSION, sizeof(PeImpTarget)}, "other-skins", 1, PE_IMP_MODEL,
+        "Build for second host", 1, other_host_skin_target
+    };
+    int before = pe_imp_targets();
+    CHECK(pe_imp_add_target(&k_other_target) == 0);
+    CHECK(pe_imp_targets() == before + 1);
+    const PeImpTarget *found = NULL;
+    for (int i = 0; i < pe_imp_targets(); i++)
+        if (strcmp(pe_imp_target(i)->module, "other-skins") == 0) found = pe_imp_target(i);
+    CHECK(found == &k_other_target);
+    char log[64] = "";
+    CHECK(found && found->build(NULL, "re2:player/leon", ".", log, sizeof log, why, sizeof why) == 0);
+    CHECK(s_target_builds == 1 && strcmp(log, "other-host skin built") == 0);
+}
+
 static void check_save_core(void) {
     static uint32_t active_val = 0, off_val = 0;
     static const PeSaveCoreRecord rec_active = {"pe_src_re3.state", 1, &active_val, sizeof active_val, NULL, NULL, NULL, NULL};
@@ -251,6 +300,7 @@ int main(void) {
         CHECK(pe_imp_rig_resolve(pe_imp_rig_for_game("re2"), &no_hands, &out) == -1);
     }
     check_second_host_enemy_and_guest();
+    check_second_host_import_and_target();
     check_panel_core();
     CHECK(pe_mod_pe_import.init != NULL);
     CHECK(pe_re_play_init(".") == 0);                       /* the runtime starts on the headless host */
