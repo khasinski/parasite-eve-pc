@@ -10,6 +10,7 @@
  *    48  64 x (u16 item, u16 count)                    the pocket (item 0: empty)
  *   304  flag groups 0-9, 256 bits each                (RE2's scripts use all of them)
  *   624  flag groups 10-35, their first 128 bits each  (RE2's scripts set none higher)
+ *        groups 36-39 (ExData0-3) aren't kept: only the Dual Shock disc's Extreme Battle rooms use them
  *  1040  64 x (u16 item, u16 count)                    the item box (item 0: empty)        v2
  *  1296  256 x s16                                     the scripts' work variables          v2
  *  1808  u16 equipped source item, 24 x (u16 item, u16 loaded, u16 ammo item)                v3

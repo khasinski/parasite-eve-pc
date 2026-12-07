@@ -976,6 +976,28 @@ static void test_cut_be_set(void) {
     free(l);
 }
 
+/* Flag groups 36-39 (ExData0-3): set and checked like the others (Dual Shock room B-16 checks 38, 172). */
+static void test_ex_data_groups(void) {
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 4, 0, 26, 0,
+        0x22, 38, 172, 1, 0x22, 39, 255, 1,
+        0x06, 0, 10, 0, 0x21, 38, 172, 1, 0x22, 4, 0x52, 1, 0x08, 0,
+        0x01, 0
+    };
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(b && !pe_imp_logic_add(b, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *l = b ? pe_imp_logic_finish(b) : NULL;
+    CHECK(l);
+    if (!l) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(l, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 38, 172) && pe_re_flag(&flags, 39, 255) && pe_re_flag(&flags, 4, 0x52));
+    CHECK(!pe_re_flag(&flags, 40, 0));                                       /* past Flg_addr: none */
+    free(l);
+}
+
 typedef struct {
     unsigned count, stage, room;
     uint16_t cue;
@@ -1260,6 +1282,7 @@ int main(int argc, char **argv) {
     test_system_and_voice_bits();
     test_condition_checks();
     test_cut_be_set();
+    test_ex_data_groups();
     test_music_table_script();
     test_part_commands();
     test_cutscene_turn();

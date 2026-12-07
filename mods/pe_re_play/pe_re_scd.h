@@ -54,7 +54,10 @@
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
 
-#define PE_RE_FLAG_GROUPS 36                   /* RE2 scripts set groups 0-35 */
+#define PE_RE_FLAG_GROUPS 40                   /* SCE1.C Flg_addr: groups 0-39 */
+#define PE_RE_FG_EX0 36                        /* ExData0-3 (36-39): the Dual Shock disc's Item_aot_set2 and
+                                                * Sce_em_set2 keep their rolls there (Extreme Battle rooms only);
+                                                * not in the save (pe_re_save.h) */
 /* Script bit n of a group is bit (31 - n) of its 32-bit word, so FLAG.H's (1 << k) is script bit 31 - k. */
 #define PE_RE_FG_SYSTEM 0
 #define PE_RE_SYS_ALT_DATA_SET 25              /* (1 << 6): set at boot on the US game (MAIN.C Init_system),
