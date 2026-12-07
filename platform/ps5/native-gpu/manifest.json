@@ -4858,7 +4858,7 @@
     },
     {
       "path": "mods/pe_re_play/pe_re_scd.c",
-      "sha256": "79cf20c4e2802e95e839995007fe74e3b4b34c55d907026439aa2b9abb30c77d"
+      "sha256": "5a40bb473a4a6a32f1b38aa842f4818c5651a985d47640e3c8fca8c7a519e3b0"
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.c",

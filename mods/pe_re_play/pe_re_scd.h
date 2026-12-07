@@ -202,6 +202,62 @@ typedef struct {
     uint8_t shown, rgb[3];                     /* this frame's tile, as System_trans set it */
 } PeReFade;
 
+/* SCE2.C's actor and room looks, kept as the scripts set them, for a host that draws them (RE-Play
+ * draws none yet) and for the scripts' own member reads. Actor entries are by work (0 the player, 1
+ * the partner, 2 on enemies). All of it is the room's: cleared on entry. */
+#define PE_RE_LOOK_ACTORS 18                   /* the player, the partner, 16 enemies */
+#define PE_RE_LIGHT_EDITS 32
+#define PE_RE_PART_EDITS 32
+#define PE_RE_DOOR_MODELS 14                   /* work_set type 5's door works */
+#define PE_RE_ESPR3D 16
+#define PE_RE_LINES 240                        /* the screen's scanlines */
+#define PE_RE_VIB_REQS 8                       /* per motor (the game queues 32) */
+enum { PE_RE_LIGHT_POS, PE_RE_LIGHT_KIDO, PE_RE_LIGHT_COLOR };
+typedef struct { uint8_t cut, kind, index, axis; int16_t value; uint8_t rgb[3]; } PeReLightEdit;
+typedef struct { uint8_t work; int8_t part, field; int16_t value; } PeRePartEdit;
+typedef struct {
+    uint8_t set, id, type, be, model;
+    uint16_t attr2;                            /* 0x10: on door (attr2 & 15)'s matrix; 0x800: its sound on */
+    int16_t attr, pos[3], dir[3];
+} PeReDoorModel;
+typedef struct {                               /* Sce_espr3d_on / on2: a 3D sprite on a work's matrix */
+    uint8_t on2, arg, kind;
+    int8_t target;
+    uint16_t d0, bit;
+    int16_t pos[3], pos2[3], dir_y;
+} PeReEspr3d;
+typedef struct { uint8_t on, pow; int16_t time, delay, step; uint16_t pow_cur; } PeReVibReq;
+typedef struct {
+    uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 floor sound on (0x80 clear), 2 off */
+    int16_t super[PE_RE_WORKS];                /* Super_set: the work's parent, 0x100 | Sup_val, 0 none */
+    struct { uint8_t set, mode; int16_t point[3]; uint16_t attr; } neck[PE_RE_LOOK_ACTORS];   /* Plc_neck */
+    struct { uint8_t set, rgb[3]; int16_t half_x, half_z, off_x, off_z; } shadow[PE_RE_LOOK_ACTORS];   /* Kage_set */
+    struct { uint8_t set, ctr, cnt, wait, num; } color_cycle[PE_RE_WORKS];   /* Col_chg_set */
+    PeRePartEdit part_edit[PE_RE_PART_EDITS];  /* Parts_set, the latest per (work, part, field) */
+    int nparts;
+    int rbj_resets;                            /* Rbj_reset: the room's models reloaded */
+    PeReLightEdit light[PE_RE_LIGHT_EDITS];    /* Light_*_set(2), the latest per (cut, kind, index, axis) */
+    int nlight;
+    struct { uint8_t on, flg; int16_t pos, min, max; } mirror;   /* Mirror_set */
+    uint8_t mizu_div;                          /* Mizu_div_set: water ripple strips */
+    uint8_t scroll_set;
+    int16_t scroll_y;                          /* Sce_scr_move: the background's vertical scroll */
+    uint8_t line_on, line_ot;                  /* Sce_line_start: where this frame's moves chain */
+    int16_t line_prio;
+    uint8_t line_set[PE_RE_LINES];             /* Sce_line_main this tick: line n from (dx, dy) */
+    int16_t line_dx[PE_RE_LINES], line_dy[PE_RE_LINES];
+    int nlines;
+    PeReDoorModel door[PE_RE_DOOR_MODELS];     /* Door_model_set */
+    uint8_t espr_ctrl[5];                      /* Sce_espr_control's last record */
+    int espr_ctrls;
+    PeReEspr3d espr3d[PE_RE_ESPR3D];           /* the latest Sce_espr3d_on / on2 calls, oldest first */
+    int nespr3d;
+    PeReVibReq vib[2][PE_RE_VIB_REQS];         /* Vib_set0 (small motor), Vib_set1 / Vib_fade_set (large) */
+    uint8_t rumble[2];                         /* this tick's motors: small 0/1, large 0-255 */
+    uint8_t map_hint;                          /* St_map_hint: the status screen's map, plus one; 0 none */
+    int map_hints;
+} PeReLooks;
+
 typedef struct {
     int ran;                                   /* 1: the scripts ran (else every record is live) */
     uint32_t live[PE_RE_LIVE_MAX];             /* RDT offsets of zone instructions that ran */
@@ -262,8 +318,9 @@ typedef struct {
     int effect_count;
     int heals;                                 /* Plc_heal run: the player to full life, for a host that keeps it */
     uint8_t se_scaled, se_percent;             /* Se_vol: effects at se_percent of their volume while scaled */
-    PeReFade fade[PE_RE_FADES];
-    int8_t shake_dx, shake_dy;                 /* Sce_shake_on this tick: the picture moved by (0, 0 none) */                          /* Sce_fade_set / Sce_fade_adjust (PE_RE_FADES), off on entry */
+    PeReFade fade[PE_RE_FADES];                /* Sce_fade_set / Sce_fade_adjust, off on entry */
+    int8_t shake_dx, shake_dy;                 /* Sce_shake_on this tick: the picture moved by (0, 0 none) */
+    PeReLooks looks;                           /* what the scripts set that only a renderer or the pad shows */
 } PeReScdRun;
 
 /* The gain for the room's sound effects now: 1, or Se_vol's share while a script holds it down. */
@@ -279,6 +336,16 @@ int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]
 
 /* Sce_shake_on this frame: 1 with how far the picture moves (dx < 0 left, dy < 0 up), or 0. */
 int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy);
+
+/* Work `work`'s place in the room: its own, or with Super_set's parent applied (the parent's place and
+ * yaw; a parent part counts as the parent itself). 0 when there is no such work. */
+int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir);
+
+/* The pad's motors this tick (Vib_set0/1, Vib_fade_set): 1 when either runs, small 0/1, large 0-255. */
+int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);
+
+/* Sce_line_main this tick: 1 when line `line` (0-239) is drawn from `dy` lines down, `dx` pixels over. */
+int pe_re_scd_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);
 
 /* What the scripts ask of the game. */
 typedef struct {
@@ -300,6 +367,11 @@ typedef struct {
     /* Weapon_chg: equip the carried weapon `item`, or 0 for none (the host's own weapon). An item not
      * carried equips nothing, as the game's Search_item_id finds no slot. NULL: ignored. */
     void (*equip)(void *ctx, uint16_t item);
+    /* St_map_hint: open the status screen on map `map` (the game's St.dm00). NULL: only recorded. */
+    void (*map_hint)(void *ctx, unsigned map);
+    /* Item_aot_set2 / Sce_em_set2 (Extreme Battle): is this the room's first visit (Map_flg clear)? Only
+     * then do they roll whether each placement is there this time. NULL: never rolled, so all of them are. */
+    int (*first_visit)(void *ctx);
 } PeReScdHost;
 
 /* Enter room `l`: start its init and main tasks and run every task until it yields. RE2 only;

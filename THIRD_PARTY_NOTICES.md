@@ -354,6 +354,15 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEAL
   (`SCE1.C` Calc_branch), the script's weapon change (`SCE2.C` Weapon_chg) and effects volume (`SCE2.C` Se_vol,
   `SCE0.C` Sce_work_clr_set), and screen fades (`SCE2.C` Sce_fade_set / Sce_fade_adjust, `MAIN.C`
   Fade_set / Fade_adjust / System_trans) and shakes (`SCE2.C` Sce_shake_on, `LINE_SCR.C` line_trans).
+  The rest of RE2's script set was read the same way: floor sounds (`SCE2.C` Flr_set), parenting
+  (`SCE2.C` Super_set / Super_reset / Super_on), part fields (`SCE2.C` Parts_set), head turns and aiming
+  (`SCE2.C` Plc_neck / Plc_gun / Plc_gun_eff), shadows and colour cycles (`SCE2.C` Kage_set /
+  Col_chg_set), the lights, mirror, water, scroll and line moves (`SCE2.C` Light_*_set(2), Mirror_set,
+  Mizu_div_set, Sce_scr_move, Sce_line_start / main / end, with `LINE_SCR.C`), door models (`DOOR.C`
+  Door_model_set), sprites (`SCE2.C` Sce_espr_control / Sce_espr_task / Sce_espr3d_on(2)), Rbj_reset,
+  the map hint (`SCE2.C` St_map_hint), pad vibration (`SCE2.C` Vib_set0 / Vib_set1 / Vib_fade_set with
+  `PAD.C` Pad_vib_* / SetPadActData), and the Extreme Battle placements (`SCE2.C` Item_aot_set2 /
+  Sce_em_set2).
   `EM20.C`, `EM22.C`, and `EM24.C` were consulted for dog and Licker sound cues.
   For the RE2 story runs we also consulted `SCE2.C` Plc_motion / Plc_dest / Plc_stop (scripted moves,
   and an arrival flag of 0 that still counts, with `SPL_SCE.C`), `SCE1.C` Cut_chg / Cut_old (the

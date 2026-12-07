@@ -1084,6 +1084,206 @@ static void test_screen_shake(void) {
     free(logic);
 }
 
+/* A room whose main script's procedure 0 is `code` then evt_end; procedure 1 only ends. */
+static PeImpRoomLogic *script_room(const uint8_t *code, size_t n) {
+    static uint8_t rdt[700];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const size_t end = 4 + n + 2;
+    if (100 + end + 1 > sizeof rdt) return NULL;
+    const uint8_t head[] = { 4, 0, (uint8_t)end, 0 };
+    memcpy(rdt + 100, head, 4);
+    memcpy(rdt + 104, code, n);
+    rdt[104 + n] = 0x01;
+    rdt[100 + end] = 0x01;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    if (!builder) return NULL;
+    if (pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt)) return NULL;
+    return pe_imp_logic_finish(builder);
+}
+
+/* SCE2.C's actor opcodes: Flr_set, Super_set / reset / on (parenting by yaw), Parts_set, Plc_neck,
+ * Kage_set, Col_chg_set, Plc_gun, Plc_gun_eff, Rbj_reset. */
+static void test_actor_looks(void) {
+    const uint8_t code[] = {
+        0x38, 2, 1, 0x38, 3, 0,                                          /* floor 2 sound on, 3 off */
+        0x2e, 1, 0, 0x32, 0, 0xe8, 0x03, 0, 0, 0, 0,                     /* the player at x 1000 */
+        0x33, 0, 0, 0, 0x00, 0x04, 0, 0,                                 /* facing 0x400 */
+        0x2e, 3, 0,                                                      /* enemy 0 rides on the player: */
+        0x48, 0, 0x40, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0x04, 0, 0,       /* 100 along its x, turned 0x400 */
+        0x6e, 0, 3, 5, 0x11, 0x11, 0x6e, 0, 3, 5, 0x34, 0x12,            /* part 3 field 5: the latest kept */
+        0x41, 5, 2, 0, 0, 0, 0, 0, 0x22, 0x11,                           /* neck: trace the partner */
+        0x60, 3, 0, 10, 20, 30, 0, 1, 0x80, 0, 4, 0, 0xfc, 0xff,         /* enemy 0's shadow */
+        0x45, 1, 2, 3, 4,                                                /* its colour cycle */
+        0x4a, 7, 0x63, 0x6c,                                             /* aiming, step 7; gun_eff; rbj */
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    const PeReLooks *lk = &run.looks;
+    CHECK(run.skipped == 0);
+    CHECK(lk->floor_set[2] == 1 && lk->floor_set[3] == 2 && lk->floor_set[0] == 0);
+    int x, y, z, dir;
+    CHECK(lk->super[2] == 0x140);
+    CHECK(pe_re_scd_world(&run, 2, &x, &y, &z, &dir) && x == 1000 && y == 0 && z == -100 && dir == 0x800);
+    CHECK(lk->nparts == 1 && lk->part_edit[0].work == 2 && lk->part_edit[0].part == 3 &&
+          lk->part_edit[0].field == 5 && lk->part_edit[0].value == 0x1234);
+    CHECK(lk->neck[2].set && lk->neck[2].mode == 5 && lk->neck[2].point[0] == 1 && lk->neck[2].point[1] == -0x8000 &&
+          lk->neck[2].attr == 0x1122);
+    CHECK(lk->shadow[2].set && lk->shadow[2].rgb[2] == 30 && lk->shadow[2].half_x == 0x100 &&
+          lk->shadow[2].half_z == 0x80 && lk->shadow[2].off_x == 4 && lk->shadow[2].off_z == -4);
+    CHECK(lk->color_cycle[2].set && lk->color_cycle[2].ctr == 1 && lk->color_cycle[2].num == 4);
+    CHECK(run.works[2][PE_RE_MEMBER_ROUTINE0] == 4 && run.works[2][PE_RE_MEMBER_ROUTINE1] == 7);
+    CHECK(lk->rbj_resets == 1);
+    free(logic);
+
+    const uint8_t off[] = {                                              /* off the parent, then onto it */
+        0x2e, 1, 0, 0x32, 0, 0xe8, 0x03, 0, 0, 0, 0, 0x33, 0, 0, 0, 0x00, 0x04, 0, 0,
+        0x2e, 3, 0, 0x48, 0, 0x40, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x49, 0, 1, 0, 2, 0, 3, 0,                                       /* reset: stays at (1000, -100) */
+        0x2e, 3, 1, 0x72, 0, 0x40, 0, 0, 0, 0, 0, 200, 0, 0, 0, 0, 0x01, 0, 0,   /* enemy 1 200 ahead */
+    };
+    logic = script_room(off, sizeof off);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && run.looks.super[2] == 0);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_X] == 1000 && run.works[2][PE_RE_MEMBER_POS_Z] == -100);
+    CHECK(run.works[2][14] == 1 && run.works[2][PE_RE_MEMBER_CDIR_Y] == 2 && run.works[2][16] == 3);
+    CHECK(run.works[3][PE_RE_MEMBER_POS_X] == 1200 && run.works[3][PE_RE_MEMBER_POS_Z] == 0 &&
+          run.works[3][PE_RE_MEMBER_CDIR_Y] == 0x500);
+    free(logic);
+}
+
+static unsigned s_map_hint = 0xFFFF;
+static void note_map_hint(void *ctx, unsigned map) { (void)ctx; s_map_hint = map; }
+
+/* SCE2.C's room opcodes: the lights (this cut's and a named cut's), Mirror_set, Mizu_div_set,
+ * Sce_scr_move, the line moves (for the frame), Door_model_set, Sce_espr_control / espr3d / espr_task,
+ * St_map_hint. */
+static void test_room_looks(void) {
+    const uint8_t code[] = {
+        0x6a, 0, 1, 12, 0xf4, 0x01,                                      /* this cut's light 1 y = 500 */
+        0x6b, 2, 0x80, 0,                                                /* its light 2's brightness */
+        0x7c, 0, 9, 8, 7, 0,                                             /* its light 0's colour */
+        0x7d, 5, 1, 12, 0x58, 0x02,                                      /* cut 5's light 1 y = 600 */
+        0x7e, 0, 5, 2, 0x40, 0,
+        0x7f, 5, 0, 1, 2, 3,
+        0x6a, 0, 1, 12, 0xbc, 0x02,                                      /* this cut's light 1 y again: 700 */
+        0x73, 1, 100, 0, 0xfb, 0xff, 50, 0,                              /* the mirror */
+        0x5d, 4, 0x6d, 0, 0xf0, 0xff,                                    /* water strips; scroll -16 */
+        0x77, 0, 7, 0, 0x78, 10, 0xfe, 0xff, 1, 0, 0x78, 11, 2, 0, 0, 0, 0x79,   /* line 10; 11 skipped */
+        0x4d, 1, 3, 4, 1, 9, 0x10, 0x08, 0, 0, 10, 0, 20, 0, 30, 0, 0, 0, 0, 0x04, 0, 0,   /* door model 1 */
+        0x52, 1, 2, 3, 4, 5,
+        0x54, 0, 0x02, 0x01, 3, 0, 0x10, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 0xff, 0xff,
+        0x75, 0, 0x02, 0x01, 1, 0, 0x10, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 0, 0,
+        0x82, 3, 0,                                                      /* enemy 0's sprites gone */
+        0x84, 7,
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    flags.work[PE_RE_WORK_CUT] = 3;
+    PeReScdHost host = {0};
+    host.map_hint = note_map_hint;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    const PeReLooks *lk = &run.looks;
+    CHECK(run.skipped == 0);
+    CHECK(lk->nlight == 6);
+    CHECK(lk->light[0].cut == 3 && lk->light[0].kind == PE_RE_LIGHT_POS && lk->light[0].index == 1 &&
+          lk->light[0].axis == 1 && lk->light[0].value == 700);
+    CHECK(lk->light[1].cut == 3 && lk->light[1].kind == PE_RE_LIGHT_KIDO && lk->light[1].index == 2 &&
+          lk->light[1].value == 0x80);
+    CHECK(lk->light[2].kind == PE_RE_LIGHT_COLOR && lk->light[2].rgb[0] == 9 && lk->light[2].rgb[2] == 7);
+    CHECK(lk->light[3].cut == 5 && lk->light[3].value == 600);
+    CHECK(lk->light[4].cut == 5 && lk->light[4].index == 2 && lk->light[4].value == 0x40);
+    CHECK(lk->light[5].cut == 5 && lk->light[5].index == 0 && lk->light[5].rgb[1] == 2);
+    CHECK(lk->mirror.on && lk->mirror.flg == 1 && lk->mirror.pos == 100 && lk->mirror.min == -5 && lk->mirror.max == 50);
+    CHECK(lk->mizu_div == 4 && lk->scroll_set && lk->scroll_y == -16);
+    int dx, dy;
+    CHECK(lk->line_on && lk->line_prio == 7 && lk->nlines == 1);
+    CHECK(pe_re_scd_line(&run, 10, &dx, &dy) && dx == -2 && dy == 1 && !pe_re_scd_line(&run, 11, NULL, NULL));
+    CHECK(lk->door[1].set && lk->door[1].id == 3 && lk->door[1].model == 9 && lk->door[1].attr2 == 0x810 &&
+          lk->door[1].pos[2] == 30 && lk->door[1].dir[1] == 0x400);
+    CHECK(run.works[51][0] == 1 && run.works[51][PE_RE_MEMBER_POS_Y] == 20);
+    CHECK(lk->espr_ctrls == 1 && lk->espr_ctrl[4] == 5);
+    CHECK(lk->nespr3d == 1 && lk->espr3d[0].on2 && lk->espr3d[0].kind == 1 && lk->espr3d[0].d0 == 0x102 &&
+          lk->espr3d[0].pos2[2] == 6);
+    CHECK(lk->map_hint == 8 && s_map_hint == 7);
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!pe_re_scd_line(&run, 10, NULL, NULL) && run.looks.nlines == 0 && run.skipped == 0);
+    free(logic);
+}
+
+/* PAD.C's vibration queues: Vib_set0 (the small motor, after its delay), Vib_set1 (the large one at a
+ * power), Vib_fade_set (the large one ramping); each tick the strongest request runs its motor. */
+static void test_vibration(void) {
+    const uint8_t code[] = {
+        0x8a, 0, 2, 0, 1, 0,                                             /* small: 2 frames after 1 */
+        0x8b, 200, 3, 0, 0, 0,                                           /* large 200 for 3 frames */
+        0x8c, 0, 0, 128, 4, 0, 0, 0,                                     /* large 0 to 128 over 4 */
+        0x8a, 0, 0, 0, 0, 0,                                             /* no time: nothing */
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    const int want[5][2] = { {0, 200}, {1, 200}, {1, 200}, {0, 128}, {0, 0} };
+    for (int i = 0; i < 5; i++) {
+        int small = -1, large = -1;
+        pe_re_scd_tick(logic, &flags, NULL, &run);
+        const int on = pe_re_scd_rumble(&run, &small, &large);
+        if (want[i][0] || want[i][1]) CHECK(on && small == want[i][0] && large == want[i][1]);
+        else CHECK(!on);
+    }
+    free(logic);
+}
+
+static int s_first_visit;
+static int first_visit(void *ctx) { (void)ctx; return s_first_visit; }
+
+/* Item_aot_set2 / Sce_em_set2 (Extreme Battle): set as their plain forms, but on a first visit each
+ * rolls: at rate 100 ExData's bit (it stays), at rate 0 the main group's (gone: no spawn). */
+static void test_extreme_placements(void) {
+    uint8_t code[4 * 24];
+    memset(code, 0, sizeof code);
+    for (int i = 0; i < 2; i++) {                          /* items: zone 5 + i, flag 40 + i, rate 100 / 0 */
+        uint8_t *p = code + 24 * i;
+        p[0] = 0x8d, p[1] = (uint8_t)(5 + i), p[0x12] = (uint8_t)(40 + i), p[0x14] = 0xff, p[0x16] = i ? 0 : 100;
+    }
+    for (int i = 0; i < 2; i++) {                          /* enemies 0 and 1, flags 20 + i, rate 100 / 0 */
+        uint8_t *p = code + 48 + 24 * i;
+        p[0] = 0x8e, p[2] = (uint8_t)i, p[3] = 0x10, p[9] = (uint8_t)(20 + i), p[22] = i ? 0 : 100;
+    }
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeReScdHost host = {0};
+    host.first_visit = first_visit;
+    s_first_visit = 1;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && run.slot[5] && run.slot[6]);
+    CHECK(pe_re_flag(&flags, PE_RE_FG_EX0, 40) && !pe_re_flag(&flags, PE_RE_FG_ITEM, 40));
+    CHECK(pe_re_flag(&flags, PE_RE_FG_ITEM, 41) && !pe_re_flag(&flags, PE_RE_FG_EX0, 41));
+    CHECK(pe_re_flag(&flags, PE_RE_FG_EX0 + 2, 20) && run.works[2][0] == 1);
+    CHECK(pe_re_flag(&flags, PE_RE_FG_ENEMY, 21) && run.works[3][0] == 0);
+    PeReFlags later = {0};                                  /* not a first visit: no roll, all there */
+    s_first_visit = 0;
+    pe_re_scd_run(logic, &later, &host, &run);
+    CHECK(!pe_re_flag(&later, PE_RE_FG_ITEM, 41) && run.works[2][0] == 1 && run.works[3][0] == 1);
+    free(logic);
+}
+
 /* calc's shifts by 16-31, as the R3000 shifts (the count's low 5 bits): a value shifted out, or down
  * to its sign. */
 static void test_calc_shifts(void) {
@@ -1529,6 +1729,10 @@ int main(int argc, char **argv) {
     test_effect_volume();
     test_screen_fades();
     test_screen_shake();
+    test_actor_looks();
+    test_room_looks();
+    test_vibration();
+    test_extreme_placements();
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();
