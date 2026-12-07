@@ -45,6 +45,14 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       the actor's feet on the floor, following Aya and live enemies cleanly.
 - [ ] Shadows fade with room transitions and clear when leaving the room.
 
+## Room lights per camera (Light_*_set)
+
+- [ ] Walking between camera cuts and through lit/dark areas tints Aya and
+      imported enemies/NPCs to match the room's per-camera lighting and script
+      light changes (`Light_pos_set`, `Light_kido_set`, `Light_color_set` and
+      their `*2` forms).
+- [ ] Returning to PE restores PE's own room lighting cleanly.
+
 ## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
 
 - [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the
@@ -83,7 +91,7 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
 These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
 them yet. Missing them is not a bug; note any scene where they're badly missed:
 
-- Room lights changing, head turns, the mirror, water ripples, the
-  background scroll, door models, 3D sprite effects (Sce_espr3d_on).
+- Head turns, the mirror, water ripples, the background scroll, door models,
+  3D sprite effects (Sce_espr3d_on).
 - The map hint (St_map_hint): RE-Play has no map screen.
 - Objects carried by another (Super_set) turn with their parent's yaw only.

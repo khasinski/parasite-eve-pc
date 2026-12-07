@@ -68,7 +68,7 @@ it yet. Take them in the order the playtest showed they're missed.
       The importer doesn't extract that image yet, and the stage would need
       VRAM for it.
 - [x] Actor shadows (Kage_set).
-- [ ] Room lights per camera (Light_*_set and the *2 forms) on actors.
+- [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [ ] 3D sprite effects (Sce_espr3d_on / on2) and Esp_ctrl.
 - [ ] Player and partner part transforms for attached effects.
 - [ ] Head turns (Plc_neck), part edits (Parts_set), colour cycles

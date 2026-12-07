@@ -860,6 +860,13 @@ static void show_fades(int off) {
             h->set_shadows(shadows, n);
         }
     }
+    if (RE_HOST_HAS(h, set_room_light)) {
+        PeReRoomLight light;
+        if (!off && pe_re_scd_room_light(s_session.logic, &s_session.run, s_session.camera, &light))
+            h->set_room_light(&light);
+        else
+            h->set_room_light(NULL);
+    }
 }
 
 static void apply_collision(int all) {

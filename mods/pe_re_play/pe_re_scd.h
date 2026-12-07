@@ -365,6 +365,27 @@ typedef struct PeReActorShadow {
  * Writes at most `max` entries and returns how many. */
 int pe_re_scd_shadows(const PeReScdRun *run, PeReActorShadow *out, int max);
 
+/* Resolved lighting for one camera cut: RDT LIT base (section 9) plus script Light_*_set(*2) edits. */
+typedef struct PeReRoomLightSource {
+    int16_t pos[3];             /* world position (x, y, z) in RE room units */
+    uint16_t kido;              /* luminosity / falloff radius (0 = off) */
+    uint8_t rgb[3];             /* light colour (0-255) */
+    uint8_t type;               /* 0 = point light */
+} PeReRoomLightSource;
+
+typedef struct PeReRoomLight {
+    int active;                 /* 1 when base LIT data or script edits apply to this camera */
+    uint8_t ambient[3];         /* ambient RGB (0-255) */
+    PeReRoomLightSource light[3];
+} PeReRoomLight;
+
+/* Resolve lighting for `camera` from `logic`'s RDT LIT section (section 9) overlaid with `run->looks.light`.
+ * Returns 1 if active lighting was found, 0 if none (out->active == 0). */
+int pe_re_scd_room_light(const PeImpRoomLogic *logic, const PeReScdRun *run, int camera, PeReRoomLight *out);
+
+/* Evaluate room light at room point (x, y, z) into 0-255 RGB (neutral 255,255,255 when inactive). */
+void pe_re_light_sample(const PeReRoomLight *light, double x, double y, double z, uint8_t rgb[3]);
+
 /* What the scripts ask of the game. */
 typedef struct {
     int (*has)(void *ctx, uint16_t item);      /* keep_item_ck: the pocket holds it */

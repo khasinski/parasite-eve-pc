@@ -35,8 +35,10 @@ void pe_re_stage_set_placements(const PeReEnemyPlacement *placements, int count)
 struct PeReSceneActor;
 struct PeReEffect;
 struct PeReActorShadow;
+struct PeReRoomLight;
 void pe_re_stage_set_effects(const PeImpRoomLogic *logic, const struct PeReEffect *effects, int count);
 void pe_re_stage_set_shadows(const struct PeReActorShadow *shadows, int count);
+void pe_re_stage_set_room_light(const struct PeReRoomLight *light);
 int pe_re_stage_climb(int pressed, const char *asset, unsigned player);
 int pe_re_stage_to_ledge(int *camera);
 void pe_re_stage_set_scene_actors(const struct PeReSceneActor *actors, int count);

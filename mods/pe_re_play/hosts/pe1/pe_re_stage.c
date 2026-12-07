@@ -117,6 +117,17 @@ typedef struct {
 static PeReActorShadow s_shadows[PE_RE_LOOK_ACTORS];
 static int s_shadow_count;
 static ShadowTriPacket s_shadow_tris[2][PE_RE_LOOK_ACTORS * SHADOW_SEGMENTS];
+/* Per-camera room lighting (re_host set_room_light, RDT LIT + Light_*_set(*2)). */
+static PeReRoomLight s_room_light;
+static RenderLightColor s_saved_room_light;
+static int s_room_light_saved;
+
+static void restore_room_light(void) {
+    if (s_room_light_saved) {
+        g_GeomScroll.state.position.lightTint = s_saved_room_light;
+        s_room_light_saved = 0;
+    }
+}
 typedef struct {
     RenderNativeTag tag;
     u8 r, g, b, code;
@@ -956,6 +967,17 @@ static int on_camera(void *ctx, void *user) {
     camera->player_yaw = s_walk.yaw;
     *(GteMatrix *)camera->matrix = s_camera.view;
     camera->distance = s_camera.distance;
+    if (s_room_light.active) {
+        uint8_t rgb[3];
+        if (!s_room_light_saved) {
+            s_saved_room_light = g_GeomScroll.state.position.lightTint;
+            s_room_light_saved = 1;
+        }
+        pe_re_light_sample(&s_room_light, s_walk.x, s_walk.y - 900.0, s_walk.z, rgb);
+        g_GeomScroll.state.position.lightTint = (RenderLightColor){rgb[0], rgb[1], rgb[2]};
+    } else if (s_room_light_saved) {
+        restore_room_light();
+    }
     return 1;
 }
 
@@ -2221,6 +2243,11 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
             s_effect_pose[actor].bones = model->bones;
             memcpy(s_effect_pose[actor].pose, pose, model->bones * sizeof pose[0]);
         }
+        uint8_t lit[3] = {255, 255, 255};
+        if (s_room_light.active) pe_re_light_sample(&s_room_light, world_x, world_y - 900.0, world_z, lit);
+        const u8 tr = (u8)((unsigned)lit[0] * shade / 255u);
+        const u8 tg = (u8)((unsigned)lit[1] * shade / 255u);
+        const u8 tb = (u8)((unsigned)lit[2] * shade / 255u);
         int emitted = 0;
         for (uint32_t b = 0; b < model->parts && b < model->bones; b++) {
             const PeImpPart *part = &model->part[b];
@@ -2262,7 +2289,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                             const unsigned u_offset = (unsigned)(area->x % 64) * 2, v_offset = (unsigned)area->y % 256;
                             FieldTexturedTriangle *packet = &s_tex_packets[slot][i][emitted++];
                             *packet = (FieldTexturedTriangle){
-                                .color.bytes = {shade, shade, shade, 0x24},
+                                .color.bytes = {tr, tg, tb, 0x24},
                                 .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
                                 .x1 = (uint16_t)(int)lround(d[0]), .y1 = (uint16_t)(int)lround(d[1]),
                                 .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
@@ -2288,8 +2315,8 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                         if (!rgb) continue;
                         RenderColorTrianglePacket *packet = &s_mesh_packets[slot][i][emitted++];
                         *packet = (RenderColorTrianglePacket){
-                            .color.bytes = {(rgb & 31) * 8 * shade / 128, ((rgb >> 5) & 31) * 8 * shade / 128,
-                                            ((rgb >> 10) & 31) * 8 * shade / 128, 0x20},
+                            .color.bytes = {(u8)((rgb & 31) * 8 * tr / 128), (u8)(((rgb >> 5) & 31) * 8 * tg / 128),
+                                            (u8)(((rgb >> 10) & 31) * 8 * tb / 128), 0x20},
                             .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
                             .x1 = (uint16_t)(int)lround(d[0]), .y1 = (uint16_t)(int)lround(d[1]),
                             .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1])
@@ -2825,6 +2852,8 @@ static int on_scene(void *ctx, void *user) {
     (void)ctx, (void)user;
     clear_movie();
     backdrop_off(0);                                   /* a new room's pages and camera are coming */
+    s_room_light.active = 0;
+    s_room_light_saved = 0;                            /* PE's new room sets its own lightTint */
     clear_climb();
     s_shadow_count = 0;
     clear_player_clip();
@@ -2847,6 +2876,8 @@ void pe_re_stage_hide(void) {
     s_shake[0] = s_shake[1] = 0;
     s_lines_on = 0;
     s_shadow_count = 0;
+    s_room_light.active = 0;
+    restore_room_light();
     clear_climb();
     clear_player_clip();
     clear_effects(1);
@@ -2872,6 +2903,15 @@ void pe_re_stage_set_placement_meshes(int on) {
     clear_field_texture();
     load_field_meshes();
 }
+void pe_re_stage_set_room_light(const PeReRoomLight *light) {
+    if (!light || !light->active) {
+        s_room_light.active = 0;
+        restore_room_light();
+        return;
+    }
+    s_room_light = *light;
+}
+
 void pe_re_stage_set_shadows(const PeReActorShadow *shadows, int count) {
     if (!shadows || count <= 0) {
         s_shadow_count = 0;

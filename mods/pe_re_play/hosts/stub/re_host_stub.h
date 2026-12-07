@@ -61,6 +61,11 @@ typedef struct ReHostStubState {
     int last_shadow_work;
     uint8_t last_shadow_rgb[3];
     int16_t last_shadow_half_x, last_shadow_half_z;
+    int room_light_active, saw_room_light;
+    uint8_t last_light_ambient[3];
+    uint8_t last_light0_rgb[3];
+    uint16_t last_light0_kido;
+    int16_t last_light0_pos[3];
 
     /* Lifecycle & title hooks registered by the runtime */
     ReHostCallback frame, save_read, new_game, save_committed;

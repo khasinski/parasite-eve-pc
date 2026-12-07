@@ -177,6 +177,16 @@ static void stub_set_shadows(const PeReActorShadow *shadows, int count) {
         s.last_shadow_half_z = shadows[0].half_z;
     }
 }
+static void stub_set_room_light(const PeReRoomLight *light) {
+    s.room_light_active = light && light->active ? 1 : 0;
+    if (s.room_light_active) {
+        s.saw_room_light = 1;
+        memcpy(s.last_light_ambient, light->ambient, 3);
+        memcpy(s.last_light0_rgb, light->light[0].rgb, 3);
+        s.last_light0_kido = light->light[0].kido;
+        memcpy(s.last_light0_pos, light->light[0].pos, sizeof s.last_light0_pos);
+    }
+}
 
 const ReHost *re_host(void) {
     static const ReHost k_full = {
@@ -230,6 +240,7 @@ const ReHost *re_host(void) {
         .player_cure_poison = stub_player_cure_poison,
         .screen_lines = stub_screen_lines,
         .set_shadows = stub_set_shadows,
+        .set_room_light = stub_set_room_light,
     };
 
     /* Minimal host: only required callbacks up through bind_lifecycle; struct_size truncated

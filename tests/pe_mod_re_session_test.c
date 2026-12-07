@@ -1234,6 +1234,70 @@ static void test_room_looks(void) {
     free(logic);
 }
 
+/* RDT LIT section (section 9) + Light_*_set(*2) overrides + pe_re_light_sample attenuation. */
+static void test_room_light_sampling(void) {
+    uint8_t rdt[240];
+    memset(rdt, 0, sizeof rdt);
+    rdt[1] = 2; /* 2 cameras */
+    rdt[8 + 9 * 4] = 100;  /* pLit: 2 x 40 bytes at 100..179 */
+    rdt[8 + 16 * 4] = 180; /* pScdx at 180 */
+
+    /* Camera 0 base LIT at 100: ambient (40, 40, 40), light 0 rgb (100, 50, 0) at (1000, 0, 0) kido 2000 */
+    uint8_t *c0 = rdt + 100;
+    c0[4] = 100; c0[5] = 50; c0[6] = 0;
+    c0[13] = 40; c0[14] = 40; c0[15] = 40;
+    c0[16] = (uint8_t)(1000 & 0xFF); c0[17] = (uint8_t)(1000 >> 8);
+    c0[34] = (uint8_t)(2000 & 0xFF); c0[35] = (uint8_t)(2000 >> 8);
+
+    /* Camera 1 base LIT at 140: ambient (20, 30, 80), light 1 rgb (0, 200, 0) at (0, 0, 0) kido 1000 */
+    uint8_t *c1 = rdt + 140;
+    c1[7] = 0; c1[8] = 200; c1[9] = 0;
+    c1[13] = 20; c1[14] = 30; c1[15] = 80;
+    c1[36] = (uint8_t)(1000 & 0xFF); c1[37] = (uint8_t)(1000 >> 8);
+
+    /* Script at 180: override camera 0 light 0 colour to (200, 100, 0), and camera 1 light 1 kido to 0 (off) */
+    rdt[180] = 2; rdt[181] = 0;
+    uint8_t *p = rdt + 182;
+    *p++ = 0x7C; *p++ = 0; *p++ = 200; *p++ = 100; *p++ = 0; *p++ = 0;       /* Light_color_set(0, 200,100,0) */
+    *p++ = 0x7E; *p++ = 0; *p++ = 1; *p++ = 1; *p++ = 0; *p++ = 0;           /* Light_kido_set2(cut=1, idx=1, 0) */
+    *p++ = 0x01; *p++ = 0;
+
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(b && !pe_imp_logic_add(b, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(b);
+    CHECK(logic);
+    if (!logic) return;
+
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+
+    PeReRoomLight l0, l1, none;
+    uint8_t rgb[3];
+    /* Camera 0: base LIT + script colour override (200, 100, 0) at (1000, 0, 0) radius 2000 */
+    CHECK(pe_re_scd_room_light(logic, &run, 0, &l0) && l0.active);
+    CHECK(l0.ambient[0] == 40 && l0.light[0].rgb[0] == 200 && l0.light[0].rgb[1] == 100 &&
+          l0.light[0].pos[0] == 1000 && l0.light[0].kido == 2000);
+    pe_re_light_sample(&l0, 1000.0, 0.0, 0.0, rgb);            /* at light: full ambient + colour */
+    CHECK(rgb[0] == 240 && rgb[1] == 140 && rgb[2] == 40);
+    pe_re_light_sample(&l0, 0.0, 0.0, 0.0, rgb);              /* half radius: ambient + 50% colour */
+    CHECK(rgb[0] == 140 && rgb[1] == 90 && rgb[2] == 40);
+    pe_re_light_sample(&l0, -2000.0, 0.0, 0.0, rgb);          /* past radius: ambient only */
+    CHECK(rgb[0] == 40 && rgb[1] == 40 && rgb[2] == 40);
+
+    /* Camera 1: script turned light 1 kido to 0 -> ambient only */
+    CHECK(pe_re_scd_room_light(logic, &run, 1, &l1) && l1.active && l1.light[1].kido == 0);
+    pe_re_light_sample(&l1, 0.0, 0.0, 0.0, rgb);
+    CHECK(rgb[0] == 20 && rgb[1] == 30 && rgb[2] == 80);
+
+    /* Inactive / missing camera falls back to neutral (255, 255, 255) */
+    CHECK(!pe_re_scd_room_light(logic, &run, 9, &none) && !none.active);
+    pe_re_light_sample(&none, 0.0, 0.0, 0.0, rgb);
+    CHECK(rgb[0] == 255 && rgb[1] == 255 && rgb[2] == 255);
+    free(logic);
+}
+
 /* PAD.C's vibration queues: Vib_set0 (the small motor, after its delay), Vib_set1 (the large one at a
  * power), Vib_fade_set (the large one ramping); each tick the strongest request runs its motor. */
 static void test_vibration(void) {
@@ -1902,6 +1966,7 @@ int main(int argc, char **argv) {
     test_screen_shake();
     test_actor_looks();
     test_room_looks();
+    test_room_light_sampling();
     test_vibration();
     test_extreme_placements();
     test_map_flg_and_first_visit();

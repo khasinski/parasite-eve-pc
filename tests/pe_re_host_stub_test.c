@@ -34,10 +34,13 @@ static int build_synthetic_store(const char *store) {
     /* RDT0 init script (section 16, offset 100): starts main script proc 0 via Evt_exec.
      * RDT0 main script (section 17, offset 120): runs on room ticks and triggers fade, shake,
      * rumble, heal, poison cure, and weapon change across the ReHost boundary. */
-    uint8_t rdt[200];
+    uint8_t rdt[240];
     memset(rdt, 0, sizeof rdt);
+    rdt[8 + 9 * 4] = 180;  /* pLit (1 camera x 40 bytes at offset 180) */
     rdt[8 + 16 * 4] = 100; /* pScdx (init) */
     rdt[8 + 17 * 4] = 120; /* pScd  (main) */
+    /* Base LIT entry for camera 0 at offset 180: ambient (50, 60, 70) */
+    rdt[180 + 13] = 50; rdt[180 + 14] = 60; rdt[180 + 15] = 70;
     /* init proc 0 at offset 102 */
     rdt[100] = 2; rdt[101] = 0;
     uint8_t *p = rdt + 102;
@@ -72,6 +75,12 @@ static int build_synthetic_store(const char *store) {
     *p++ = (uint8_t)(250 & 0xFF); *p++ = (uint8_t)(250 >> 8);
     *p++ = (uint8_t)(10 & 0xFF);  *p++ = (uint8_t)(10 >> 8);
     *p++ = (uint8_t)((uint16_t)(int16_t)-20 & 0xFF); *p++ = (uint8_t)((uint16_t)(int16_t)-20 >> 8);
+    /* Light_color_set (6 bytes): op=0x7C, index=0, rgb=(200, 100, 50), pad */
+    *p++ = 0x7C; *p++ = 0; *p++ = 200; *p++ = 100; *p++ = 50; *p++ = 0;
+    /* Light_kido_set (4 bytes): op=0x6B, index=0, kido=4000 */
+    *p++ = 0x6B; *p++ = 0; *p++ = (uint8_t)(4000 & 0xFF); *p++ = (uint8_t)(4000 >> 8);
+    /* Light_pos_set (6 bytes): op=0x6A, pad, index=0, axis=11 (X), value=500 */
+    *p++ = 0x6A; *p++ = 0; *p++ = 0; *p++ = 11; *p++ = (uint8_t)(500 & 0xFF); *p++ = (uint8_t)(500 >> 8);
     /* Evt_end (2 bytes) */
     *p++ = 0x01; *p++ = 0;
 
@@ -173,6 +182,10 @@ static void test_full_stub_host(const char *store) {
     CHECK(st->saw_shadows && st->shadow_count == 1 && st->last_shadow_work == 0 &&
           st->last_shadow_rgb[0] == 0x40 && st->last_shadow_rgb[1] == 0x30 && st->last_shadow_rgb[2] == 0x20 &&
           st->last_shadow_half_x == 300 && st->last_shadow_half_z == 250);
+    CHECK(st->saw_room_light && st->room_light_active &&
+          st->last_light_ambient[0] == 50 && st->last_light_ambient[1] == 60 && st->last_light_ambient[2] == 70 &&
+          st->last_light0_rgb[0] == 200 && st->last_light0_rgb[1] == 100 && st->last_light0_rgb[2] == 50 &&
+          st->last_light0_kido == 4000 && st->last_light0_pos[0] == 500);
 
     /* Pause menu uses ReHostGame.name ("Back to Stub Host") and neutral "Title menu". */
     pump_frames(st, 1, RE_HOST_SELECT);
@@ -191,6 +204,7 @@ static void test_full_stub_host(const char *store) {
     CHECK(st->shake_dx == 0 && st->shake_dy == 0);
     CHECK(st->rumble_small == 0 && st->rumble_large == 0);
     CHECK(st->shadow_count == 0);
+    CHECK(!st->room_light_active);
 
     pe_re_play_shutdown();
     CHECK(st->shutdown_calls == 1);

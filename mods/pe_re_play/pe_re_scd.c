@@ -1835,6 +1835,76 @@ int pe_re_scd_shadows(const PeReScdRun *run, PeReActorShadow *out, int max) {
     return count;
 }
 
+int pe_re_scd_room_light(const PeImpRoomLogic *logic, const PeReScdRun *run, int camera, PeReRoomLight *out) {
+    if (!out) return 0;
+    memset(out, 0, sizeof *out);
+    if (camera < 0 || camera >= 256) return 0;
+
+    /* RDT section 9 (pLight): 40-byte LIGHT_CUT_DATA per camera cut.
+     *   0x00 u16 mag[2], 0x04 u8 col[3][3], 0x0D u8 ambient[3], 0x10 s16 pos[3][3], 0x22 u16 l[3]. */
+    uint32_t rdt_size = 0, off = 0, len = 0;
+    const uint8_t *rdt = logic ? pe_imp_logic_section(logic, PE_IMP_LOGIC_RDT0, NULL, &rdt_size) : NULL;
+    if (rdt && !pe_imp_rdt_section(rdt, rdt_size, 9, &off, &len) && (uint32_t)(camera + 1) * 40u <= len) {
+        const uint8_t *p = rdt + off + (uint32_t)camera * 40u;
+        memcpy(out->ambient, p + 13, 3);
+        int any = (out->ambient[0] | out->ambient[1] | out->ambient[2]) != 0;
+        for (int k = 0; k < 3; k++) {
+            PeReRoomLightSource *s = &out->light[k];
+            memcpy(s->rgb, p + 4 + 3 * k, 3);
+            s->pos[0] = s16(p + 16 + 6 * k);
+            s->pos[1] = s16(p + 18 + 6 * k);
+            s->pos[2] = s16(p + 20 + 6 * k);
+            s->kido = (uint16_t)le16(p + 34 + 2 * k);
+            if (s->kido && (s->rgb[0] | s->rgb[1] | s->rgb[2])) any = 1;
+        }
+        if (any) out->active = 1;
+    }
+
+    if (run) {
+        for (int i = 0; i < run->looks.nlight; i++) {
+            const PeReLightEdit *e = &run->looks.light[i];
+            if ((int)e->cut != camera || e->index >= 3) continue;
+            PeReRoomLightSource *s = &out->light[e->index];
+            if (e->kind == PE_RE_LIGHT_POS && e->axis < 3) {
+                s->pos[e->axis] = e->value;
+                out->active = 1;
+            } else if (e->kind == PE_RE_LIGHT_KIDO) {
+                s->kido = (uint16_t)(e->value > 0 ? e->value : 0);
+                out->active = 1;
+            } else if (e->kind == PE_RE_LIGHT_COLOR) {
+                memcpy(s->rgb, e->rgb, 3);
+                out->active = 1;
+            }
+        }
+    }
+    return out->active;
+}
+
+void pe_re_light_sample(const PeReRoomLight *light, double x, double y, double z, uint8_t rgb[3]) {
+    if (!rgb) return;
+    if (!light || !light->active) {
+        rgb[0] = rgb[1] = rgb[2] = 255;
+        return;
+    }
+    double sum[3] = {light->ambient[0], light->ambient[1], light->ambient[2]};
+    for (int k = 0; k < 3; k++) {
+        const PeReRoomLightSource *s = &light->light[k];
+        if (!s->kido || !(s->rgb[0] | s->rgb[1] | s->rgb[2])) continue;
+        const double dx = x - s->pos[0], dy = y - s->pos[1], dz = z - s->pos[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz);
+        const double radius = (double)s->kido;
+        if (dist >= radius) continue;
+        const double atten = (radius - dist) / radius;
+        for (int c = 0; c < 3; c++) sum[c] += (double)s->rgb[c] * atten;
+    }
+    for (int c = 0; c < 3; c++) {
+        int v = (int)lround(sum[c]);
+        if (v < 0) v = 0;
+        if (v > 255) v = 255;
+        rgb[c] = (uint8_t)v;
+    }
+}
+
 int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir) {
     if (!run || work < 0 || work >= PE_RE_WORKS) return 0;
     const int16_t *w = run->works[work];
