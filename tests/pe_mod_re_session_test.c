@@ -969,6 +969,41 @@ static void test_weapon_change(void) {
     free(logic);
 }
 
+/* Se_vol toggles: the first scales the room's effects to its percent, the next puts them back. */
+static void test_effect_volume(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 11, 0,
+        0x80, 50,                                          /* down to half */
+        0x09, 0, 2, 0,                                     /* sleep 2 frames */
+        0x0a, 0, 0,                                        /* (its sleeping) */
+        0x80, 30,                                          /* back to full: the percent is ignored */
+        0x01, 0,
+    };
+    uint8_t body[sizeof script];
+    memcpy(body, script, sizeof script);
+    body[2] = 17;                                          /* proc 1 after the evt_end */
+    memcpy(rdt + 100, body, sizeof body);
+    rdt[117] = 0x01, rdt[118] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    CHECK(pe_re_scd_effect_gain(NULL) == 1.0f);
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && pe_re_scd_effect_gain(&run) == 0.5f);
+    for (int i = 0; i < 4; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && pe_re_scd_effect_gain(&run) == 1.0f);
+    free(logic);
+}
+
 /* calc's shifts by 16-31, as the R3000 shifts (the count's low 5 bits): a value shifted out, or down
  * to its sign. */
 static void test_calc_shifts(void) {
@@ -1411,6 +1446,7 @@ int main(int argc, char **argv) {
     test_heal_and_poison_clear();
     test_calc_shifts();
     test_weapon_change();
+    test_effect_volume();
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();

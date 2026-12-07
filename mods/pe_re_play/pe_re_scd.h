@@ -251,7 +251,11 @@ typedef struct {
     PeReEffect effects[PE_RE_EFFECT_MAX];
     int effect_count;
     int heals;                                 /* Plc_heal run: the player to full life, for a host that keeps it */
+    uint8_t se_scaled, se_percent;             /* Se_vol: effects at se_percent of their volume while scaled */
 } PeReScdRun;
+
+/* The gain for the room's sound effects now: 1, or Se_vol's share while a script holds it down. */
+float pe_re_scd_effect_gain(const PeReScdRun *run);
 
 int pe_re_scene_kind(unsigned kind);
 int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max);

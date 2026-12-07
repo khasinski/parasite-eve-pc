@@ -351,7 +351,8 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEAL
   objects (`SCE2.C` Sce_em_pos_ck, `SCA.C` Sca_ck_line) and poison (`SCE2.C` Poison_ck), and the
   state commands for healing and poison (`SCE2.C` Plc_heal / Poison_clr), the partner's life
   (`SCE2.C` Evt_next2), the debugger stop (`SCE1.C` Break_point) and the work variables' shifts
-  (`SCE1.C` Calc_branch), and the script's weapon change (`SCE2.C` Weapon_chg).
+  (`SCE1.C` Calc_branch), the script's weapon change (`SCE2.C` Weapon_chg) and effects volume (`SCE2.C` Se_vol,
+  `SCE0.C` Sce_work_clr_set).
   `EM20.C`, `EM22.C`, and `EM24.C` were consulted for dog and Licker sound cues.
   For the RE2 story runs we also consulted `SCE2.C` Plc_motion / Plc_dest / Plc_stop (scripted moves,
   and an arrival flag of 0 that still counts, with `SPL_SCE.C`), `SCE1.C` Cut_chg / Cut_old (the

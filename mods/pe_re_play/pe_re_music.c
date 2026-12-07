@@ -191,7 +191,7 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
         }
         for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
             if (!s_effects[i]) continue;
-            const int status = audio->play_clip(s_effects[i], 1.0f);
+            const int status = audio->play_clip(s_effects[i], pe_re_scd_effect_gain(run));
             if (!status) continue;
             pe_mod_log("pe_re_play", "script sound %s", status > 0 ? "playing" : "unavailable");
             assets->release(s_effects[i]);
