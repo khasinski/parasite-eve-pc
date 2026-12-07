@@ -29,7 +29,7 @@ reaches into a guest's internals.
 | 5 | Build targets | host | `mods/import/targets/<host>` | one per host |
 | 6 | Runtimes (play a guest's rooms) | guest | `mods/pe_re_play` (RE rooms) | no engine |
 | 7 | Runtime hosts | host | `mods/pe_re_play/hosts/<host>` (`ReHost`) | one per host |
-| 8 | Contracts between mods | shared | `mods/host/re_play_api.h`, `pe_trip_result.*`, `re_field_audio.h` | no engine |
+| 8 | Contracts between mods | shared | `mods/host/re_play_api.h`, `pe_trip_result.*`, `re_field_audio.h`, `pe_shared_services.h` | no engine |
 
 The rows marked "no engine" are checked by `mods/cmake/CheckRePortability.cmake`,
 and `tests/pe_re_portability_guard_test.cmake` keeps the check honest. A file
@@ -58,6 +58,34 @@ layers changes.
       ([RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)).
 - [ ] Its own forbidden list in the portability check, so its engine can't leak
       into shared code either.
+
+## Mods on both sides
+
+Mods depend on each other in one direction only: a host's mods may use shared
+ones (PE1's enemy fights use `enemy_build` from the import menu), but shared and
+guest code never needs a host's mod. What it wants from a host comes in one of
+two ways:
+
+- **The host's adapter** (`ImportHost`, `ReHost`) for what every host must
+  answer, even "no": every callback is optional and checked.
+- **A shared service** (`pe_shared_services.h`: `assets`, `audio`,
+  `enemy_build`; `re_field_audio.h`: `field_audio`) for what a host may offer.
+  Shared code asks with `pe_service_get` and carries on without it.
+
+The portability check enforces both rules:
+
+- Shared and guest code can't include `pe_services.h`, which holds PE1's own
+  mods' services (Junk, costumes, the Wardrobe...).
+- It can't name a host mod in a string. Every mod folder outside `pe_import`,
+  `pe_re_play` and `pe_src_*` counts as a host mod. That covers a `requires`
+  list, `pe_mod_is_running("...")` and `pe_mod_requested("...")`.
+
+The host-free link test checks it at run time: the shared and guest mods start,
+and run, with no host mods at all.
+
+A new service shared code needs goes in `pe_shared_services.h`. A host mod that
+offers it publishes it under that name. A second host offers its own, or
+nothing.
 
 ## Adding a guest
 
@@ -109,9 +137,12 @@ Still to do:
       rows and `pe_mods.ini` are in the core too. The backend says which mods
       start on (PE1: the randomizer starts off) and which ignore All mods (PE1:
       language packs and the font). The link test starts its mods through them.
-- [ ] The import menu (`pe_import`) requires `pe_wardrobe`, a PE1 mod, so on any
-      other host it stays off. The link test found this. Its skins should go
-      through the import host (4b) instead.
+- [x] Shared code needs no host mod. The import menu no longer requires PE1's
+      `pe_wardrobe`: new packs go to the host (`ImportHost.packs_built`), and
+      whether to show the Sounds and Music pages is the host's answer
+      (`ImportHost.previews`), not a check on PE1's `pe_assets`. Every
+      `ImportHost` callback is optional. The link test runs the import menu on a
+      host with none of them.
 - [ ] Saves (`pe_save.c`) and the F1 panel (`pe_mod_panel.c`) stay per host until a
       second host needs them.
 - [ ] Host assumptions left in the core: rig profiles (`pe_imp_rig.h`) fit onto

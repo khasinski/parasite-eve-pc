@@ -1,7 +1,7 @@
 #ifndef RE_FIELD_AUDIO_H
 #define RE_FIELD_AUDIO_H
 
-#include "pe_services.h"
+#include "pe_shared_services.h"
 
 #define PE_FIELD_AUDIO_SERVICE "re_field_audio"
 #define PE_FIELD_AUDIO_VERSION 1

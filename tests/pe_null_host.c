@@ -11,8 +11,8 @@
 
 int pe_menu_confirm(const char *title, const char *help) { (void)title, (void)help; return -1; }
 
-static void bind_frame(const char *mod_id, int (*frame)(void *event, void *user)) { (void)mod_id, (void)frame; }
+/* An import host with no callbacks at all: every one is optional (import_host.h). */
 const ImportHost *import_host(void) {
-    static const ImportHost host = { sizeof(ImportHost), NULL, NULL, NULL, bind_frame };
+    static const ImportHost host = { sizeof(ImportHost) };
     return &host;
 }

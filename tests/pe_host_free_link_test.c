@@ -32,15 +32,15 @@ static int hear(void *ctx, void *user) { (void)user; heard += *(int *)ctx; retur
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 int main(void) {
-    pe_mod_core_open(NULL, 0);
+    pe_imp_mkdirs(PE_HOST_FREE_DIR);                         /* the "preferences" folder: the build's */
+    pe_mod_core_open(PE_HOST_FREE_DIR "/prefs.ini", 0);
     pe_mod_core_start_mods(s_mods);                          /* every init, in dependency order */
     CHECK(pe_mod_core_count() == 6);
-    CHECK(pe_mod_core_running_count() == 4);                 /* all but FF7's reader and the import menu */
-    CHECK(pe_mod_is_running("pe_src_re2") && !pe_mod_is_running("pe_src_ff7"));
-    /* The import menu needs PE1's wardrobe (pe_wardrobe), which no other host has: it stays off. */
-    CHECK(!pe_mod_is_running("pe_import"));
+    CHECK(pe_mod_core_running_count() == 5);                 /* all but FF7's reader */
+    /* The import menu needs only the guest readers: it runs on a host with none of PE1's mods. */
+    CHECK(pe_mod_is_running("pe_src_re2") && pe_mod_is_running("pe_import") && !pe_mod_is_running("pe_src_ff7"));
     CHECK(pe_mod_requested("pe_src_re1") && !pe_mod_requested("pe_src_ff7"));
-    CHECK(pe_menu_row_count() >= 7);                          /* Manage mods: All mods and a row each */
+    CHECK(pe_menu_row_count() >= 20);                          /* Manage mods: All mods and a row each */
     CHECK(pe_imp_readers() > 0);
     CHECK(pe_mod_pe_import.init != NULL);
     CHECK(pe_re_play_init(".") == 0);                       /* the runtime starts on the headless host */

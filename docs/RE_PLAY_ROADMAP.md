@@ -117,6 +117,6 @@ Keep the shared code usable with any host game. The host and guest model is in
 One relationship, host and guest ([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).
 A new host, such as the RE2 PC port, writes only adapters. A new guest, such as
 PE1, writes only a reader. On our side, done: the host-free link and the mod
-framework's core (`pe_mod_core.c`, `pe_mod_menu.c`). Left: the import menu's
-need for PE1's wardrobe, and letting the host supply the player skeleton, scale
-and facing that the core now takes from Aya.
+framework's core (`pe_mod_core.c`, `pe_mod_menu.c`). Shared code needs no host mod
+(checked by the portability guard and the link test). Left: letting the host
+supply the player skeleton, scale and facing that the core now takes from Aya.

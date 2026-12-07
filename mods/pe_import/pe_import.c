@@ -4,8 +4,8 @@
  * <preferences>/import/discs/, loose or one folder deep. When the player first opens Import, a worker thread runs
  * the automatic import (pe_import_job.c): new or changed disc images are read into the store, and
  * everything the source games mark automatic (RE2: Claire, Leon) is built into packs in
- * <preferences>/packs/. On the main thread the Wardrobe then adds the new costumes at once
- * (wardrobe_packs service), no restart. The page shows what's ready and which discs are missing,
+ * <preferences>/packs/. On the main thread the host then adds the new costumes at once
+ * (ImportHost.packs_built; PE1: the Wardrobe), no restart. The page shows what's ready and which discs are missing,
  * and still builds any other catalogued model by hand.
  *
  * Other games' files are read only by the importer, never by gameplay. PC and PS5 (stdio, SDL). */
@@ -20,7 +20,7 @@
 #include "pe_import.h"
 #include "pe_mod_api.h"
 #include "pe_mod_menu.h"
-#include "pe_services.h"
+#include "pe_shared_services.h"
 
 #define MOD_ID "pe_import"
 #define PAGE "Import"
@@ -653,15 +653,27 @@ static int start_import(const char *game, int prepare, int enemies_only) {
     return 1;
 }
 
-/* The job's results, on the main thread: tell the Wardrobe, say what happened. */
+/* Whether the host plays previews (the Sounds and Music pages need them). */
+static int host_previews(void) {
+    const ImportHost *h = import_host();
+    return IMPORT_HOST_HAS(h, previews) && h->previews();
+}
+
+/* New packs in the store: the host loads them now if it can. */
+static int packs_built(char *names, size_t size) {
+    const ImportHost *h = import_host();
+    if (names && size) names[0] = 0;
+    return IMPORT_HOST_HAS(h, packs_built) ? h->packs_built(names, size) : 0;
+}
+
+/* The job's results, on the main thread: tell the host, say what happened. */
 static void publish(void) {
     if (s_thread) SDL_WaitThread(s_thread, NULL), s_thread = NULL;
     const PeImportJob *j = &s_job;
     char added[400] = "";
     int n = 0;
     if (j->built) {
-        const PeWardrobePacksApi *w = pe_service_get("wardrobe_packs", 1);
-        if (w && w->struct_size >= sizeof *w) n = w->add_new(added, sizeof added);
+        n = packs_built(added, sizeof added);
     }
     if (!j->enemies_only) {
         int ready = j->built + j->current;
@@ -682,10 +694,10 @@ static void publish(void) {
     if (!j->enemies_only) pe_mod_log(MOD_ID, "automatic import: %s; scan: %s; built: %s", s_auto, s_scan, j->built_names[0] ? j->built_names : "nothing new");
     if (n) {
         char msg[480];
-        snprintf(msg, sizeof msg, "New in the Wardrobe: %s", added);
+        snprintf(msg, sizeof msg, "New costumes ready: %s", added);
         pe_toast(msg);
     } else if (j->built) {
-        pe_toast("Imported costumes are ready: restart the game to find them in the Wardrobe");
+        pe_toast("Imported costumes are ready: restart the game to find them");
     } else if (j->failed) {
         pe_toast("Import: a problem, see F1 > Import");
     }
@@ -694,7 +706,7 @@ static void publish(void) {
     pe_event_emit(pe_event_id(PE_EVENT_IMPORT_PUBLISHED), NULL);
 }
 
-/* Main thread, whenever it can: hand finished results to the Wardrobe, take a picked folder.
+/* Main thread, whenever it can: hand finished results to the host, take a picked folder.
  * Called every field frame and from the page's own lines (frames stop while F1 is open; the
  * game sends no title-screen frames to mods). */
 static void poll(void) {
@@ -735,20 +747,19 @@ static void build(void) {
     const PeImpTarget *tg = pe_imp_target(it->target);
     char why[240] = "", folder[1100], log[160] = "", builder[64], added[200] = "";
     snprintf(builder, sizeof builder, "pe_import 1, %s %u", tg->module, tg->version);
-    const void *targets = s_job.host->open_targets(why, sizeof why);
+    const void *targets = import_host_open_targets(s_job.host, why, sizeof why);
     int rc = !targets;
     if (targets) {
         PeImpBuild ctx = {s_job.store, targets, NULL};
         rc = pe_imp_target_place(tg, s_job.packs, &it->a, builder, folder, sizeof folder, why, sizeof why) ||
              tg->build(&ctx, it->a.id, folder, log, sizeof log, why, sizeof why);
-        s_job.host->close_targets(targets);
+        import_host_close_targets(s_job.host, targets);
     }
     if (rc) snprintf(s_build, sizeof s_build, "%s: %s", it->label, why);
     else {
-        const PeWardrobePacksApi *w = pe_service_get("wardrobe_packs", 1);
-        int n = !tg->place && w && w->struct_size >= sizeof *w ? w->add_new(added, sizeof added) : 0;
+        int n = !tg->place ? packs_built(added, sizeof added) : 0;
         snprintf(s_build, sizeof s_build, "%s built (%s). %s", it->label, log,
-                 tg->place ? "" : n ? "It's in the Wardrobe now." : "Rebuilt: it shows at the next change of clothes or when the game restarts.");
+                 tg->place ? "" : n ? "It's ready to wear now." : "Rebuilt: it shows at the next change of clothes or when the game restarts.");
     }
     pe_mod_log(MOD_ID, "build: %s", s_build);
     pe_toast(s_build);
@@ -811,11 +822,11 @@ static int enemy_ensure(const char *asset_id, char *why, size_t n) {
     if (!found) { snprintf(why, n, "%s isn't in the import catalog (scan its disc in F1 > Import)", asset_id); return -1; }
     snprintf(builder, sizeof builder, "pe_import 1, %s %u", tg->module, tg->version);
     if (tg->current && tg->current(&a, builder)) return 0;   /* built already, and not changed since */
-    const void *targets = s_job.host->open_targets(why, n);
+    const void *targets = import_host_open_targets(s_job.host, why, n);
     if (!targets) return -1;
     PeImpBuild ctx = {s_job.store, targets, NULL};
     const int rc = tg->place(&a, builder, folder, sizeof folder, why, n) || tg->build(&ctx, a.id, folder, log, sizeof log, why, n);
-    s_job.host->close_targets(targets);
+    import_host_close_targets(s_job.host, targets);
     if (!rc) pe_mod_log("pe_import", "enemy %s built for a fight: %s", asset_id, log);
     return rc ? -1 : 0;
 }
@@ -828,7 +839,7 @@ static int import_init(void) {
     if (pe_mod_path(s_rooms_dir, sizeof s_rooms_dir, "import/rooms")) return 1;
     s_job.host = import_host();
     pe_service_publish(PE_ENEMY_BUILD_SERVICE, PE_ENEMY_BUILD_SERVICE_VERSION, &s_enemy_build, "pe_import");
-    s_job.host->init();                                       /* the game's own tables (PE1: MDEC) */
+    import_host_init(s_job.host);                                     /* the game's own tables (PE1: MDEC) */
     pe_imp_mkdirs(s_job.discs);
     if (pe_mod_path(s_folders_file, sizeof s_folders_file, "import/folders.txt")) return 1;
     folders_load();
@@ -850,7 +861,7 @@ static int import_init(void) {
     pe_menu_page("Build by hand", "Build a model from your scanned discs as a costume or enemy.", 10);
     pe_menu_register_dynamic_choice("Build by hand", "Model", "A model from your scanned discs.", &s_pick, MAX_ITEMS, item_count, item_name);
     pe_menu_register_info("Build by hand", "From", "Where the selected model comes from.", text_asset);
-    pe_menu_register_action("Build by hand", "Build selected model", "Builds a costume for the Wardrobe or an enemy for Fights, depending on the model.", build);
+    pe_menu_register_action("Build by hand", "Build selected model", "Builds a costume or an enemy, depending on the model.", build);
     pe_menu_register_info("Build by hand", "Last build", "What the last build did.", text_build);
     pe_menu_page("Rooms", "Room backgrounds from your scanned discs, one picture per camera view, exported to look at.", 40);
     pe_menu_register_dynamic_choice("Rooms", "Source game", "Choose a game with imported rooms.",
@@ -861,7 +872,7 @@ static int import_init(void) {
     pe_menu_register_action("Rooms", "Export every room", "Exports backgrounds, foreground masks, and camera JSON for every room of this game.", export_game_rooms);
     pe_menu_register_action("Rooms", "Open the pictures folder", "Opens the folder the pictures are written to.", open_rooms_folder);
     pe_menu_register_info("Rooms", "Last export", "What the last export did.", room_status);
-    if (pe_mod_requested("pe_assets")) {
+    if (host_previews()) {
         pe_menu_page("Sounds", "Audition short sounds from your scanned discs.", 20);
         pe_menu_register_dynamic_choice("Sounds", "Source game", "Choose a game with imported sounds.",
                                         &s_sound_game, SOUND_GAMES_MAX, sound_game_count, sound_game_name);
@@ -884,7 +895,7 @@ static int import_init(void) {
         pe_menu_register_action("Music", "Stop", "Stops the track that's playing.", stop_track);
         pe_menu_register_info("Music", "Playback", "What's playing.", music_status);
     }
-    s_job.host->bind_frame(MOD_ID, on_frame);
+    import_host_bind_frame(s_job.host, MOD_ID, on_frame);
     return 0;
 }
 
@@ -895,5 +906,5 @@ static void import_shutdown(void) {
     if (s_lock) SDL_DestroyMutex(s_lock), s_lock = NULL;
 }
 
-static const char *const k_requires[] = {"pe_wardrobe", "pe_src_re1", "pe_src_re2", "pe_src_re3", "pe_src_dc1", NULL};
+static const char *const k_requires[] = {"pe_src_re1", "pe_src_re2", "pe_src_re3", "pe_src_dc1", NULL};
 const PeMod pe_mod_pe_import = {MOD_ID, "Import from other games", "0.2", k_requires, import_init, import_shutdown};

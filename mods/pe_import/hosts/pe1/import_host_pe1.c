@@ -11,6 +11,7 @@
 #include "import_host.h"
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
+#include "pe_services.h"
 #include "pe_imp_mdec.h"
 #include "pe_imp_pe.h"
 #include "pe1/boot_display.h"
@@ -88,7 +89,15 @@ static void bind_frame(const char *mod_id, int (*frame)(void *event, void *user)
     pe_hook_add(PE_HOOK_FRAME, frame, NULL, PE_PRIORITY_LATE, mod_id);
 }
 
+/* The Wardrobe adds the new packs without a restart, if it's running. */
+static int packs_built(char *names, size_t size) {
+    const PeWardrobePacksApi *w = pe_service_get("wardrobe_packs", 1);
+    return w && w->struct_size >= sizeof *w ? w->add_new(names, (unsigned)size) : 0;
+}
+
+static int previews(void) { return pe_mod_requested("pe_assets"); }
+
 const ImportHost *import_host(void) {
-    static const ImportHost k_host = {sizeof k_host, init, open_targets, close_targets, bind_frame};
+    static const ImportHost k_host = {sizeof k_host, init, open_targets, close_targets, bind_frame, packs_built, previews};
     return &k_host;
 }

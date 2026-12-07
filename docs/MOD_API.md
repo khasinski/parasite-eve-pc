@@ -26,6 +26,7 @@ is trusted native code, so these rules are a cooperation contract, not a sandbox
 | `mods/host/pe_extension_store.h` | Companion file sections |
 | `mods/host/pe_registry.h` | Definitions shared between mods |
 | `mods/host/pe_services.h` | Service tables: Junk, Bestiary, costumes and others |
+| `mods/host/pe_shared_services.h` | The service tables any host may offer to shared code: assets, audio, enemy builds (included by `pe_services.h`) |
 | `mods/host/pe_content_api.h`, `pe_inventory_api.h`, `pe_shop_api.h` | Custom equipment, effects, Catalog entries and shops |
 | `mods/host/pe_economy_policy.h` | Payout modifiers, observers and Economy presets |
 
@@ -132,7 +133,7 @@ Events let a mod announce something without knowing who listens. Existing events
 ### Imported sound previews
 
 On PC, get `PeAssetsApi` with `pe_service_get("assets", 1)` and `PeAudioApi` with
-`pe_service_get("audio", 1)`. Both tables are declared in `mods/host/pe_services.h`.
+`pe_service_get("audio", 1)`. Both tables are declared in `mods/host/pe_shared_services.h` (included by `pe_services.h`).
 Handle missing services and verify `struct_size` before calling them.
 
 1. In a menu or setup action, pass a source game and a page offset to `list_sounds`.

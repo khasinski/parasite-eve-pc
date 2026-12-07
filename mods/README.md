@@ -36,6 +36,7 @@ mods/
     pe_mod_panel.c       the F1 panel: the list of mods, pages, navigation, input
     pe_pages.*           where PE Enhancements rows live (one layout for the whole suite)
     pe_services.h        every service struct mods share (no mod includes another's headers)
+    pe_shared_services.h the services shared and guest code may use (assets, audio, enemy_build)
     pe_game.*            game access and the game facts every mod shares (see below)
     pe_game_facts.c      those facts as tables: mod effect names and groups, power tags
     pe_main_menu.*       extra rows in Aya's main menu, screens from the game's own widgets, Yes / No

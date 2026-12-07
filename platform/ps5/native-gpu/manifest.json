@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "6a84aa387cdbe7904f89eb8b7c2658a002a38be67f82b4d690bd15c7d08d2d98"
+      "sha256": "7680cb0861766c3edd4f8df334ff7ae8583f1fca97bcbe235dc45f3b6c2f3e6a"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4198,7 +4198,11 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "51ce56a30fa10e44b0ab8615452c270eb39aa7571e0b74914d7e5a54aa531013"
+      "sha256": "e24911ddad26c8216d0fbb91565410dbcabb0fa9778ccde989e88a896c1ff650"
+    },
+    {
+      "path": "mods/host/pe_shared_services.h",
+      "sha256": "710275894040ed4f743ce9216e2910607b72473f51e0389beb75c49884bc1f06"
     },
     {
       "path": "mods/host/pe_shop_api.c",
@@ -4614,7 +4618,7 @@
     },
     {
       "path": "mods/pe_import/pe_import.c",
-      "sha256": "20b554833aa6942539627393448ae79f667a40393b38243e2df3a6b082688ea6"
+      "sha256": "20a1a53c2197d7990fc55bc47579aff7016e23a74c60c2674f625894464fc540"
     },
     {
       "path": "mods/pe_import/pe_import.h",
@@ -4710,7 +4714,7 @@
     },
     {
       "path": "mods/pe_import/pe_import_job.c",
-      "sha256": "b51e815b8ece30918e86ae984f87b3182154f5ad134bed97835088f224b8242c"
+      "sha256": "0ae750d807fe90637a9ca676b64fa24b01bce5ed50a6b301d66213cdf95d1b89"
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1_rooms.c",
@@ -4898,7 +4902,7 @@
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
-      "sha256": "8901b894c9a9d5346cd3d2707d6597e935ea74b0c2cbe7d6c5a289a650a665c0"
+      "sha256": "c1ddd0afafdbe28a378227c808850d57bf526a202828cc01f115dbcfc69c5c86"
     },
     {
       "path": "mods/host/pe_mod_api.h",
@@ -4910,11 +4914,11 @@
     },
     {
       "path": "mods/pe_import/hosts/pe1/import_host_pe1.c",
-      "sha256": "f4073db66e3791e983f43a9b75dc266ef8963c8e359063e3b32e08ee8da04172"
+      "sha256": "4c99bd4c7d898b93c6ccd81db7f0c0685e7bc91094b39956b33df16b1003ea53"
     },
     {
       "path": "mods/pe_import/import_host.h",
-      "sha256": "ca14bb113c2cf2aa96b2085f39e1fe0eda655ed3e4eab6f2e03a3d4040afb094"
+      "sha256": "09311ebb5fa96508bce3836faffd294c04b67e899d6d5d574e2bb7e15f321be3"
     },
     {
       "path": "mods/host/re_play_api.h",
@@ -5114,7 +5118,7 @@
     },
     {
       "path": "mods/README.md",
-      "sha256": "71fc9e85aa335b115ed051823d91dfc859aeb9c80d7c0ce562e78fde4f2d5dd0"
+      "sha256": "fccf356b1d8f495ea720cba76f3dfb78a4f923dc0475ce9639710cab22b02857"
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",

@@ -783,7 +783,8 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         ${pe_import_core_sources} ${pe_host_free_guests}
         ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c)
-    target_compile_definitions(test-host-free-link PRIVATE PE_HEADLESS_REAL_MOD_CORE)
+    target_compile_definitions(test-host-free-link PRIVATE PE_HEADLESS_REAL_MOD_CORE
+        PE_HOST_FREE_DIR="${CMAKE_CURRENT_BINARY_DIR}/host-free-link")
     file(GLOB pe_host_free_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
     # Only these: not the directory-wide PE1 target folder (import/targets/pe1).
     set_property(TARGET test-host-free-link PROPERTY INCLUDE_DIRECTORIES

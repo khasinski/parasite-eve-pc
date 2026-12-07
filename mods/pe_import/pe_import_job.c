@@ -303,7 +303,7 @@ static void build_autos(PeImportJob *j) {
         snprintf(label, sizeof label, "%s (%s)", a.name, pe_imp_game_title(game));
         snprintf(what, sizeof what, "building %s", label);
         PE_IMP_PROGRESS(j->progress, what, ++done, todo);
-        if (!targets && !(targets = j->host->open_targets(why, sizeof why))) {
+        if (!targets && !(targets = import_host_open_targets(j->host, why, sizeof why))) {
             j->failed++, snprintf(j->problem, sizeof j->problem, "%s", why);
             break;
         }
@@ -315,7 +315,7 @@ static void build_autos(PeImportJob *j) {
         j->built++;
         add_text(j->built_names, sizeof j->built_names, label);
     }
-    if (targets) j->host->close_targets(targets);
+    import_host_close_targets(j->host, targets);
 }
 
 static int compare_asset_id(const void *id, const void *item) {
