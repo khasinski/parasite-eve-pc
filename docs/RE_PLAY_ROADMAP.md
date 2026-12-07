@@ -120,22 +120,28 @@ disc images / folders, keeping the neutral in-memory types and existing
 `pe_src_*` / `pe_re_play` interfaces intact
 ([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).
 
-- [ ] Index-only disc scan: walk ISO 9660 / `rofs*.dat` directory tables and
-      record `(disc path, file/sector span, reader)` entries in the catalog
-      without unpacking or decoding every file up front.
-- [ ] Pooled `PeImpDisc*` handle cache in `mods/import/core` for fast,
-      thread-safe on-demand reads across multi-disc games (e.g. RE2 Disc 1 + 2)
-      and paired files (`.RDT`/`.BSS`, `.EMD`/`.TIM`, `.VH`/`.VB`).
-- [ ] Disc-backed `pe_imp_load_*` resolution in `pe_imp_store.c`: decode the
-      requested item on demand through its `PeImpReader` (falling back to
-      existing extracted store files during the transition).
-- [ ] Direct sector streaming for `.STR` movies and CD-XA streamed audio
-      without copying raw media files out of the disc image.
-- [ ] Lazy build-on-first-use caching for expensive host-format packs (costumes
-      and PE1 battle enemy packs), plus an optional bounded LRU cache for hot
-      decoded rooms.
-- [ ] Update `F1 > Import` (`mods/pe_import`) status/workflow so adding a disc
-      folder indexes immediately and makes guest games playable right away.
+- [x] Index-only disc scan: `pe_imp_scan()` writes only `discs.json`,
+      `sources.json`, and `catalog.json` (zero unpacked `<sha>/<dir>/*` files
+      on disk), records `(disc label, file path, reader format)` per asset, and
+      probes `.STR` movies in at most 64 sectors (`pe_imp_disc_probe_str`)
+      instead of reading multi-megabyte video files during scan.
+- [x] Pooled `PeImpDisc*` handle cache (`mods/import/core/pe_imp_disc_pool.{h,c}`):
+      per-thread 8-slot LRU pool with `stat()` size/mtime and catalog-save
+      invalidation for fast on-demand reads across multi-disc games and paired
+      files (`.RDT`/`.BSS`, `.EMD`/`.TIM`, `.VH`/`.VB`).
+- [x] Disc-backed `pe_imp_catalog_*` resolution in `pe_imp_store.c`: decode the
+      requested item on demand through its `PeImpReader` with a bounded
+      per-thread hot-file cache (4 slots, up to 2 MB each), falling back
+      transparently to legacy extracted store folders when `discs.json` or the
+      disc image is unavailable (`mod-import`, `mod-rdt`).
+- [x] Lazy build-on-first-use for expensive host-format packs (costumes and PE1
+      battle enemy packs via `enemy_ensure()`) and updated `F1 > Import`
+      (`mods/pe_import`) descriptions, signature bump (`store disc-backed-1`),
+      and handle-pool cleanup (`pe_imp_catalog_release()`).
+- [ ] Incremental sector-by-sector playback streaming for `.STR` movies and
+      CD-XA audio (scans no longer copy media out of the disc image, and
+      playback reads on demand; streaming sectors incrementally during playback
+      to avoid buffering a full `.STR` in RAM is left as a follow-up).
 
 ## 9. Keep hosts and guests apart
 

@@ -851,10 +851,10 @@ static int import_init(void) {
     pe_menu_register_info(0, "Added folders", "More folders disc images are read from, where they already are.", text_folders);
     pe_menu_register_action(0, "Add a folder", "Pick a folder that holds disc images (loose or one game per subfolder). Adding one starts a scan.", add_folder);
     pe_menu_register_action(0, "Forget added folders", "Stop reading the added folders. Costumes already built stay.", forget_folders);
-    pe_menu_register_action(0, "Scan again", "Reads new disc images and builds what's missing. The first scan runs when you open Import.", scan_again);
+    pe_menu_register_action(0, "Scan again", "Indexes new disc images for on-demand playback and builds missing costumes. The first scan runs when you open Import.", scan_again);
     pe_menu_register_toggle(0, "Only scan RE2", "Limit automatic and manual rescans to Resident Evil 2. Existing imports stay available.", &s_re2_only, NULL);
-    pe_menu_register_action(0, "Scan RE2", "Scan Resident Evil 2 without bulk enemy preparation.", scan_re2);
-    pe_menu_register_action(0, "Prepare RE2 enemy packs", "Build missing Resident Evil 2 packs from the store without rescanning discs.", prepare_re2);
+    pe_menu_register_action(0, "Scan RE2", "Index Resident Evil 2 discs for on-demand play without bulk enemy preparation.", scan_re2);
+    pe_menu_register_action(0, "Prepare RE2 enemy packs", "Build missing Resident Evil 2 packs on demand from indexed discs without rescanning.", prepare_re2);
     pe_menu_register_info(0, "Last scan", "What the last scan found.", text_scan);
     pe_menu_register_toggle(0, "Prepare enemy packs", "Builds missing or changed enemy packs in the background after a disc scan. Use Scan again to start now.", &s_prepare_enemies, NULL);
     pe_menu_register_info(0, "Enemy packs", "See import/store/enemy-report.tsv or re2-enemy-report.tsv for animation and audio coverage.", text_enemy_builds);
@@ -903,6 +903,7 @@ static void import_shutdown(void) {
     release_preview();
     release_song();
     if (s_thread) SDL_WaitThread(s_thread, NULL), s_thread = NULL;  /* never leave a build half-written */
+    pe_imp_catalog_release();
     if (s_lock) SDL_DestroyMutex(s_lock), s_lock = NULL;
 }
 

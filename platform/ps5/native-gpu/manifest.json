@@ -4634,7 +4634,7 @@
     },
     {
       "path": "mods/pe_import/pe_import.c",
-      "sha256": "20a1a53c2197d7990fc55bc47579aff7016e23a74c60c2674f625894464fc540"
+      "sha256": "093a4d013f4f337874a18a40c9a2fc79b28af277e78677593155e94fe16a8a2a"
     },
     {
       "path": "mods/pe_import/pe_import.h",
@@ -4730,7 +4730,7 @@
     },
     {
       "path": "mods/pe_import/pe_import_job.c",
-      "sha256": "0ae750d807fe90637a9ca676b64fa24b01bce5ed50a6b301d66213cdf95d1b89"
+      "sha256": "7d11c575bb0c690bd5b7ecf26074b02ceb03c4256000e7771d82c553d422ddd8"
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1_rooms.c",

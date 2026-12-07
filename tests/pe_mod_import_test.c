@@ -14,6 +14,7 @@
 #include <windows.h>
 #endif
 #include "pe_imp.h"
+#include "pe_imp_disc_pool.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_pe.h"
 #include "pe_src_re2.h"
@@ -484,10 +485,79 @@ static void test_music_disc(void) {
     }
 }
 
+static void test_disc_backed(void) {
+    uint32_t psize;
+    uint8_t *pld = make_pld(&psize);
+    size_t isize;
+    uint8_t *iso = make_iso(pld, psize, &isize);
+    const char *disc_path = "pe-import-test/discs/on-demand.iso";
+    const char *store = "pe-import-test/disc-backed-store";
+    char sha[65], path[256], why[200] = "";
+    FILE *f;
+
+    pe_imp_sha256_hex(pld, psize, sha);
+    CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
+    write_file(disc_path, iso, isize);
+    remove("pe-import-test/disc-backed-store/re2/catalog.json");
+    remove("pe-import-test/disc-backed-store/re2/discs.json");
+    remove("pe-import-test/disc-backed-store/re2/sources.json");
+    snprintf(path, sizeof path, "%s/re2/%s/0/model.bin", store, sha);
+    remove(path);
+
+    pe_imp_catalog_release();
+    CHECK(pe_imp_disc_pool_count() == 0);
+    pe_imp_registry_reset();
+    CHECK(!pe_imp_add_reader(&g_re2_pld_ps1));
+    CHECK(!pe_imp_set_naming("re2", g_re2_naming));
+
+    PeImpScan sc;
+    CHECK(!pe_imp_scan(store, disc_path, NULL, &sc) && sc.items == 1 && !sc.refused);
+
+    /* Zero bulk extraction: model.bin must NOT exist on disk; discs.json + sources.json MUST exist. */
+    f = fopen(path, "rb");
+    CHECK(f == NULL);
+    if (f) fclose(f);
+    f = fopen("pe-import-test/disc-backed-store/re2/discs.json", "rb");
+    CHECK(f != NULL);
+    if (f) fclose(f);
+    f = fopen("pe-import-test/disc-backed-store/re2/sources.json", "rb");
+    CHECK(f != NULL);
+    if (f) fclose(f);
+
+    /* On-demand load decodes directly from the pooled disc handle and reuses it across calls. */
+    PeImpModel m;
+    CHECK(!pe_imp_catalog_model(store, "re2:player/claire", &m, why, sizeof why));
+    CHECK(m.bones == 3 && m.parts == 2 && pe_imp_disc_pool_count() == 1);
+    pe_imp_model_free(&m);
+    CHECK(!pe_imp_catalog_model(store, "re2:player/claire", &m, why, sizeof why));
+    CHECK(m.bones == 3 && m.parts == 2 && pe_imp_disc_pool_count() == 1);
+    pe_imp_model_free(&m);
+
+    /* Releasing the catalog cache also closes all pooled disc handles. */
+    pe_imp_catalog_release();
+    CHECK(pe_imp_disc_pool_count() == 0);
+
+    /* Legacy extracted-store fallback: if discs.json is gone but <sha>/0/model.bin exists, load succeeds. */
+    CHECK(!re2_pld_parse(pld, psize, &m, why, sizeof why));
+    snprintf(path, sizeof path, "%s/re2/%s/0", store, sha);
+    CHECK(!pe_imp_mkdirs(path));
+    CHECK(!pe_imp_model_save(&m, path, why, sizeof why));
+    pe_imp_model_free(&m);
+    remove("pe-import-test/disc-backed-store/re2/discs.json");
+    CHECK(!pe_imp_catalog_model(store, "re2:player/claire", &m, why, sizeof why));
+    CHECK(m.bones == 3 && m.parts == 2 && pe_imp_disc_pool_count() == 0);
+    pe_imp_model_free(&m);
+    pe_imp_catalog_release();
+
+    free(iso);
+    free(pld);
+}
+
 int main(void) {
     test_basics();
     test_pld();
     test_scan();
+    test_disc_backed();
     test_sound();
     test_to_yxz();
     test_real_disc();

@@ -8,6 +8,16 @@ and the F1 **Scripts** line (below) at the time.
 Setup: PE's title, into RE-Play with the RE2 store, a controller with rumble
 connected.
 
+## Disc-backed indexing & on-demand loading
+
+- [ ] Running **F1 > Import > Scan again** (or **Scan RE2**) on a clean store
+      folder creates only `discs.json`, `sources.json`, and `catalog.json`
+      under `<store>/re2/` — no bulk unpacked `<sha>/0/*` folders.
+- [ ] Entering RE2 rooms, opening doors, playing sounds/music, and triggering
+      an `.STR` movie all load cleanly on demand straight from the RE2 disc
+      images (keep the disc images in place).
+- [ ] An existing extracted store (without `discs.json`) still loads as before.
+
 ## Every room: the Scripts line
 
 F1 > RE-Play > **Scripts** shows what the room's scripts did:

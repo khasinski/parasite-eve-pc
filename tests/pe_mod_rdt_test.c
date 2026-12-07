@@ -347,6 +347,22 @@ static void test_raw_movie_extents(void) {
     assert(!pe_imp_add_reader(&g_re2_movies_ps1));
     PeImpScan scan;
     assert(!pe_imp_scan(store, path, "re2", &scan) && !scan.refused);
+    /* Disc-backed movie indexing: discs.json exists, and no extracted <sha>/0/movie.bin is written. */
+    {
+        FILE *df = fopen("pe-rdt-test/adjacent-movie-store/re2/discs.json", "rb");
+        assert(df != NULL);
+        fclose(df);
+        PeImpAsset *list = NULL;
+        int n = pe_imp_catalog_assets(store, "re2", &list);
+        assert(n == 2);
+        for (int k = 0; k < n; k++) {
+            char mpath[256];
+            snprintf(mpath, sizeof mpath, "%s/re2/%s/0/movie.bin", store, list[k].sha256);
+            FILE *mf = fopen(mpath, "rb");
+            assert(mf == NULL);
+        }
+        free(list);
+    }
     PeImpMovie *first, *second;
     assert(!pe_imp_catalog_movie(store, "re2:movie/first", &first, NULL, 0));
     assert(!pe_imp_catalog_movie(store, "re2:movie/second", &second, NULL, 0));

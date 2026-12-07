@@ -99,7 +99,7 @@ static void readers_signature(char *out, size_t size) {
         snprintf(out + u, size - u, "%s/%s/%s %u;", rd->game, rd->platform, rd->format, rd->version);
     }
     size_t u = strlen(out);
-    snprintf(out + u, size - u, "model %d sound %d song %d imageset %d roomlogic %d door %d items %d movie %d pictures %d naming %08x", PE_IMP_MODEL_VERSION, PE_IMP_SOUND_VERSION,
+    snprintf(out + u, size - u, "store disc-backed-1 model %d sound %d song %d imageset %d roomlogic %d door %d items %d movie %d pictures %d naming %08x", PE_IMP_MODEL_VERSION, PE_IMP_SOUND_VERSION,
              PE_IMP_SONG_VERSION, PE_IMP_IMAGESET_VERSION, PE_IMP_ROOMLOGIC_VERSION, PE_IMP_DOORSCENE_VERSION, PE_IMP_ITEMTABLE_VERSION, PE_IMP_MOVIE_VERSION, PE_IMP_PICTURES_VERSION, (unsigned)pe_imp_naming_hash());
 }
 
@@ -407,4 +407,5 @@ void pe_import_job_run(PeImportJob *j) {
         build_autos(j);
     }
     if (j->prepare_enemies) prepare_enemies(j);
+    pe_imp_catalog_release();
 }
