@@ -50,7 +50,7 @@ const char *pe_catalog_view_problem(int code) {
     case PE_CAT_NO_SLOTS: return pe_l10n_ui("This item has no mod slots");
     case PE_CAT_LOCKED: return pe_l10n_ui("Effect not unlocked");
     case PE_CAT_ALREADY: return pe_l10n_ui("Already in this slot");
-    case PE_CAT_BAG: return pe_l10n_ui("Bag effects are protected");
+    case PE_CAT_BAG: return pe_l10n_ui("Free bag slots first");
     case PE_CAT_JUNK: return pe_l10n_ui("Not enough Junk");
     case PE_CAT_TOOL: return pe_l10n_ui("Needs a Tool or Tool Kit");
     case PE_CAT_EMPTY: return pe_l10n_ui("This slot is empty");

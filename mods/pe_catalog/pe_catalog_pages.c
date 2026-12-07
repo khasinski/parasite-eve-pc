@@ -157,15 +157,14 @@ static void pe_install(void) {
     const ItemDataRecord *rec = pe_target();
     switch (pe_cat_install(s_target, s_slot_choice, e, 0)) {
     case PE_CAT_OK:
-        snprintf(msg, sizeof msg, pe_l10n_ui("%s: installed %s (-%u Junk%s)%s"), pe_l10n_ui(pe_cat_item_name(rec->itemId)),
-                 pe_l10n_ui(pe_cat_effect_name(s_target, e)), (unsigned)price, tier == 2 ? pe_l10n_ui(", Tool") : "",
-                 pe_cat_is_bag_mod(s_target, e) ? pe_l10n_ui(". Re-equip to grow the bag") : "");
+        snprintf(msg, sizeof msg, pe_l10n_ui("%s: installed %s (-%u Junk%s)"), pe_l10n_ui(pe_cat_item_name(rec->itemId)),
+                 pe_l10n_ui(pe_cat_effect_name(s_target, e)), (unsigned)price, tier == 2 ? pe_l10n_ui(", Tool") : "");
         break;
     case PE_CAT_NO_ITEM: snprintf(msg, sizeof msg, "%s", s_target == PE_GUN ? pe_l10n_ui("Equip a gun first") : pe_l10n_ui("Equip armor first")); break;
     case PE_CAT_NO_SLOTS: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("This item has no mod slots")); break;
     case PE_CAT_LOCKED: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Locked: dismantle an item with this effect")); break;
     case PE_CAT_ALREADY: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Already installed there")); break;
-    case PE_CAT_BAG: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Bag mods can't be replaced here")); break;
+    case PE_CAT_BAG: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Free bag slots before shrinking")); break;
     case PE_CAT_JUNK: snprintf(msg, sizeof msg, pe_l10n_ui("Need %u Junk (have %u)"), (unsigned)price, (unsigned)pe_catw_junk()); break;
     case PE_CAT_TOOL: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Needs a Tool (or a Tool Kit)")); break;
     default: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Can't install now")); break;
@@ -202,7 +201,7 @@ static void pe_remove(void) {
     case PE_CAT_OK: snprintf(msg, sizeof msg, pe_l10n_ui("%s: removed %s (stays unlocked)"), pe_l10n_ui(pe_cat_item_name(rec->itemId)), pe_l10n_ui(pe_cat_effect_name(s_target, e))); break;
     case PE_CAT_NO_ITEM: snprintf(msg, sizeof msg, "%s", s_target == PE_GUN ? pe_l10n_ui("Equip a gun first") : pe_l10n_ui("Equip armor first")); break;
     case PE_CAT_EMPTY: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("That slot is empty")); break;
-    case PE_CAT_BAG: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Bag mods can't be removed here")); break;
+    case PE_CAT_BAG: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Free bag slots before shrinking")); break;
     default: return;
     }
     pe_cat_say(msg);
