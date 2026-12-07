@@ -49,9 +49,11 @@ static const uint8_t k_re1_sizes[] = {
     2};
 
 /* the opcodes this reader decodes, per game */
-typedef struct { uint8_t aot, aot4, door, door4, item, item4, enemy; } Ops;
-static const Ops k_re2_ops = {0x2C, 0x67, 0x3B, 0x68, 0x4E, 0x69, 0x44};
-static const Ops k_re3_ops = {0x63, 0x64, 0x61, 0x62, 0x67, 0x68, 0x7D};
+/* item2 / enemy2: RE2's Item_aot_set2 / Sce_em_set2 (the Dual Shock disc's Extreme Battle rooms), laid
+ * out as item / enemy plus a rate byte; 0xFF where a game has none */
+typedef struct { uint8_t aot, aot4, door, door4, item, item4, enemy, item2, enemy2; } Ops;
+static const Ops k_re2_ops = {0x2C, 0x67, 0x3B, 0x68, 0x4E, 0x69, 0x44, 0x8D, 0x8E};
+static const Ops k_re3_ops = {0x63, 0x64, 0x61, 0x62, 0x67, 0x68, 0x7D, 0xFF, 0xFF};
 
 static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
 static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
@@ -363,7 +365,7 @@ static void visit(void *ctx, uint32_t proc, uint32_t at, const uint8_t *ins, uin
             d->at = at;
         }
         r->doors++;
-    } else if (op == o->item || op == o->item4) {
+    } else if (op == o->item || op == o->item4 || op == o->item2) {
         if (r->items < PE_IMP_RDT_ITEMS) {
             PeImpRdtItem *it = &r->item[r->items];
             const uint8_t *p = zone(ins, op == o->item4, &it->zone);
@@ -379,7 +381,7 @@ static void visit(void *ctx, uint32_t proc, uint32_t at, const uint8_t *ins, uin
             a->at = at;
         }
         r->aots++;
-    } else if (op == o->enemy) {
+    } else if (op == o->enemy || op == o->enemy2) {
         keep_enemy(r, ins, size);
     }
 }
