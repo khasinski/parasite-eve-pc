@@ -105,6 +105,7 @@ Keep the shared code usable with any host game. The host and guest model is in
 
 - [x] Source readers and the import menu use only the neutral mod API. The
       guard covers every `pe_src_*` reader and rejects `pe_mod_host.h`.
+- [x] The shared and guest layers link with no host (`test-host-free-link`).
 - [ ] Rename the RE2-specific names in shared code ("RE2 title menu",
       `open_re2_load_screen`, the RE2 new-game actions in the title).
 - [ ] Keep the portability guard and `CheckRePortability.cmake` passing.
@@ -115,6 +116,5 @@ Keep the shared code usable with any host game. The host and guest model is in
 
 One relationship, host and guest ([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).
 A new host, such as the RE2 PC port, writes only adapters. A new guest, such as
-PE1, writes only a reader. On our side: link the shared layers without any
-host, split the mod framework's backend from its API, and let the host supply
+PE1, writes only a reader. On our side (the host-free link is done): split the mod framework's backend from its API, and let the host supply
 the player skeleton, scale and facing that the core now takes from Aya.

@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "792fb201a985f4ab28b2a397aec609134da9375ee6e5e5c32b2a599351cc959a"
+      "sha256": "c780d3d291bb3aa4f9d4f8a82feafbde55202f9f022066f9c773fcbe681a5a4f"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",

@@ -76,12 +76,23 @@ Done:
 - [x] The check covers every `pe_src_*` reader and rejects `pe_mod_host.h` in
       shared and guest layers.
 - [x] The RE runtime names its host only through `ReHostGame`.
+- [x] The shared and guest layers link without any host: `test-host-free-link`
+      (`tests/pe_host_free_link_test.c`) builds the import core, every
+      `pe_src_*` reader, the import menu and the RE-Play core with no engine,
+      no psyz and no host include folder, and starts them. This proves at link
+      time what the check proves in source.
+
+What a host provides, as the linker sees it (the test's stand-ins are in
+`tests/pe_null_host.c` and `tests/pe_re_headless_host.c`):
+
+- The mod framework API in `pe_mod_api.h`: `pe_mod_*` (active, requested, log,
+  path, crash note), `pe_menu_*`, `pe_service_get`/`publish`,
+  `pe_event_emit`/`id` and `pe_toast`.
+- `import_host()`, the import host (4b).
+- `re_host()`, the runtime host (7).
 
 Still to do:
 
-- [ ] The shared and guest layers as one library, with a test program that links
-      it without any host. This proves at link time what the check proves in
-      source.
 - [ ] Split `pe_mod_host.c`: what any host's backend needs (mods, services,
       events, files, saves, menus, toasts) away from PE1's hooks.
 - [ ] Host assumptions left in the core: rig profiles (`pe_imp_rig.h`) fit onto

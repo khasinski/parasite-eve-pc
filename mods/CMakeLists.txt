@@ -773,6 +773,21 @@ if(BUILD_TESTING)
         pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_zone.c
         $<TARGET_OBJECTS:pe-import-core>)
     target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
+    # The shared and guest layers linked with no host (docs/CROSS_GAME_HOSTING.md): no engine headers,
+    # defines or libraries. The headless RE host and tests/pe_null_host.c are the whole host contract.
+    file(GLOB pe_host_free_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)
+    file(GLOB pe_host_free_import CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
+    add_executable(test-host-free-link ${PROJECT_SOURCE_DIR}/tests/pe_host_free_link_test.c
+        ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
+        ${pe_import_core_sources} ${pe_host_free_guests}
+        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c)
+    file(GLOB pe_host_free_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
+    # Only these: not the directory-wide PE1 target folder (import/targets/pe1).
+    set_property(TARGET test-host-free-link PROPERTY INCLUDE_DIRECTORIES
+        ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR}/import/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play ${CMAKE_CURRENT_SOURCE_DIR}/pe_import ${pe_host_free_guest_dirs})
+    target_link_libraries(test-host-free-link PRIVATE SDL3::SDL3)
+    add_test(NAME mod-host-free-link COMMAND test-host-free-link)
     # The play session (pe_re_play): zones, cameras and doors on a made-up room; with PE_TEST_RE2_DISC,
     # RE2's rooms walked door by door from the street.
     pe_feature_test(re-session ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_session_test.c
