@@ -26,6 +26,18 @@ typedef struct {
 int pe_imp_enemy_look(const PeImpModel *m, const PeImpAnimation *a, PeImpMoveLook *look, double *height,
                   char *why, size_t n);
 
+/* Host-neutral move picking: roles selected from a model and its moves, independent of any host's
+ * battle balance (hp, speed, radius). A role with no move found is -1. */
+typedef struct PeImpEnemyMoves {
+    double height;                            /* median standing height in source units */
+    double walk_motion;                       /* walk move's body motion per frame (in heights), 0 if none */
+    int idle, walk, hurt, die, attack, attack2;
+} PeImpEnemyMoves;
+
+/* Measure every move (pe_imp_enemy_look) and pick the six move roles. 0, or -1 (every move empty). */
+int pe_imp_enemy_pick_moves(const PeImpModel *m, const PeImpAnimation *a, PeImpEnemyBody body,
+                            PeImpEnemyMoveHints hints, PeImpEnemyMoves *out, char *why, size_t n);
+
 /* A profile with room for its strings: guessed, or read from a profile file. */
 typedef struct {
     PeImpEnemyProfile p;
@@ -33,6 +45,12 @@ typedef struct {
     char anim[PE_IMP_ENEMY_ANIMS][24];
     char next_form[PE_IMP_ID_MAX];
 } PeImpEnemyGuess;
+
+/* Host-supplied battle balance: fills hp, exp, defense, height, attack powers, speed, charge,
+ * radius and stagger on `p` from the neutral measurements `picked`, `scale` (per mille, host
+ * units per guest unit, 0 = host default) and `body`. */
+typedef void (*PeImpEnemyBalanceFn)(const PeImpEnemyMoves *picked, int scale, PeImpEnemyBody body,
+                                    PeImpEnemyProfile *p, void *user);
 
 /* The profile for a model named `name` whose moves are `moves_id` (the local ID): idle, walk, hurt,
  * die and up to two attacks ("attack", "attack2") picked from what the moves do; hp, power, size
@@ -44,6 +62,10 @@ int pe_imp_enemy_guess(const PeImpModel *m, const PeImpAnimation *a, const char 
 int pe_imp_enemy_guess_body(const PeImpModel *m, const PeImpAnimation *a, const char *name, const char *moves_id,
                             int yaw, int scale, PeImpEnemyBody body, PeImpEnemyMoveHints hints, PeImpEnemyGuess *g,
                             char *why, size_t n);
+/* Neutral move picking plus a host's own balance callback (NULL uses the default battle balance). */
+int pe_imp_enemy_guess_with(const PeImpModel *m, const PeImpAnimation *a, const char *name, const char *moves_id,
+                            int yaw, int scale, PeImpEnemyBody body, PeImpEnemyMoveHints hints,
+                            PeImpEnemyBalanceFn balance, void *user, PeImpEnemyGuess *g, char *why, size_t n);
 
 /* The source game's own strength for `asset_id` (pe_imp_enemy_strength), if it registered one, over
  * a guessed profile: hp (and exp from it) and, when given, every attack's power. 1 applied, 0 none. */

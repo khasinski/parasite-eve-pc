@@ -100,6 +100,19 @@ static void write_text(const char *path, const char *text) {
     fclose(f);
 }
 
+static void custom_host_balance(const PeImpEnemyMoves *picked, int scale, PeImpEnemyBody body,
+                                PeImpEnemyProfile *p, void *user) {
+    const int mult = user ? *(const int *)user : 1;
+    (void)body;
+    p->height = (int)lround(picked->height * scale / 1000.0);
+    p->hp = 123 * mult;
+    p->exp = 0;
+    p->defense = 7;
+    p->speed = picked->walk >= 0 ? 11 : 0;
+    p->radius = 99;
+    for (int k = 0; k < PE_IMP_ENEMY_ATTACKS && p->attack[k].anim; k++) p->attack[k].power = 42 + k;
+}
+
 static void test_made_up(void) {
     PeImpModel m;
     PeImpAnimation a;
@@ -134,6 +147,22 @@ static void test_made_up(void) {
     assert(move_of(&body.p, "walk") >= 0 && body.p.speed >= 10 && body.p.radius == 65);
     assert(!pe_imp_enemy_guess_body(&m, &a, NULL, NULL, 0, 190, PE_IMP_ENEMY_FIXED, no_hints, &body, why, sizeof why));
     assert(move_of(&body.p, "walk") < 0 && !body.p.speed && body.p.attack[0].anim);
+
+    {   /* Host-neutral move picking and a non-PE1 battle balance callback. */
+        PeImpEnemyMoves picked;
+        assert(!pe_imp_enemy_pick_moves(&m, &a, PE_IMP_ENEMY_UPRIGHT, no_hints, &picked, why, sizeof why));
+        assert(picked.idle == M_IDLE && picked.walk == M_WALK && picked.hurt == M_HURT &&
+               picked.die == M_DIE && picked.attack == M_MARKED && picked.attack2 == M_ATTACK);
+        assert(fabs(picked.height - 200.0) < 0.01 && picked.walk_motion > 0.0);
+        PeImpEnemyGuess custom;
+        int mult = 2;
+        assert(!pe_imp_enemy_guess_with(&m, &a, "Custom", "enemy/custom/moves", 1024, 500, PE_IMP_ENEMY_UPRIGHT,
+                                        no_hints, custom_host_balance, &mult, &custom, why, sizeof why));
+        assert(custom.p.height == 100 && custom.p.hp == 246 && custom.p.exp == 0 && custom.p.defense == 7 &&
+               custom.p.speed == 11 && custom.p.radius == 99 &&
+               custom.p.attack[0].power == 42 && custom.p.attack[1].power == 43);
+        assert(move_of(&custom.p, "idle") == M_IDLE && move_of(&custom.p, "attack") == M_MARKED);
+    }
 
     {   /* the game's own strength, where it gave one, over the height rule; a variant takes its base's */
         PeImpEnemyGuess known = g;

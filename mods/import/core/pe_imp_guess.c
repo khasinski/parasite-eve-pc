@@ -311,26 +311,63 @@ static int clampi(double v, int lo, int hi) {
     return (int)(r < lo ? lo : r > hi ? hi : r);
 }
 
-int pe_imp_enemy_guess_body(const PeImpModel *m, const PeImpAnimation *a, const char *name, const char *moves_id,
-                           int yaw, int scale, PeImpEnemyBody body, PeImpEnemyMoveHints hints, PeImpEnemyGuess *g,
-                           char *why, size_t n) {
+int pe_imp_enemy_pick_moves(const PeImpModel *m, const PeImpAnimation *a, PeImpEnemyBody body,
+                            PeImpEnemyMoveHints hints, PeImpEnemyMoves *out, char *why, size_t n) {
     PeImpMoveLook *look = calloc(a->moves ? a->moves : 1, sizeof *look);
     double h = 0;
     int pick[R_COUNT];
-    memset(g, 0, sizeof *g);
+    if (!out) { free(look); snprintf(why, n, "missing output"); return -1; }
+    memset(out, 0, sizeof *out);
+    out->idle = out->walk = out->hurt = out->die = out->attack = out->attack2 = -1;
     if (!look) { snprintf(why, n, "out of memory"); return -1; }
     if (pe_imp_enemy_look(m, a, look, &h, why, n)) { free(look); return -1; }
     pick_moves(look, (int)a->moves, body, hints, pick);
     if (pick[R_IDLE] < 0) { free(look); snprintf(why, n, "every move is empty"); return -1; }
+    out->height = h;
+    out->idle = pick[R_IDLE];
+    out->walk = pick[R_WALK];
+    out->hurt = pick[R_HURT];
+    out->die = pick[R_DIE];
+    out->attack = pick[R_ATTACK];
+    out->attack2 = pick[R_ATTACK2];
+    out->walk_motion = pick[R_WALK] >= 0 ? look[pick[R_WALK]].motion : 0;
+    free(look);
+    return 0;
+}
+
+static void default_balance(const PeImpEnemyMoves *picked, int scale, PeImpEnemyBody body,
+                            PeImpEnemyProfile *p, void *user) {
+    (void)user;
+    const int minimum = body == PE_IMP_ENEMY_CRAWLER ? 45 : body == PE_IMP_ENEMY_FLYER ? 75 : 150;
+    const int tall = scale > 0 ? clampi(picked->height * scale / 1000.0, minimum, 1000) : 500;
+    p->height = tall;
+    p->hp = clampi(tall * tall / 3500.0, 30, 999);
+    p->exp = clampi(p->hp / 6.0, 5, 999);
+    p->defense = clampi(tall / 80.0, 1, 30);
+    for (int nk = 0; nk < PE_IMP_ENEMY_ATTACKS && p->attack[nk].anim; nk++)
+        p->attack[nk].power = clampi(10 + tall / 40.0 + 4 * nk, 5, 99);
+    p->speed = picked->walk >= 0 ? clampi(4 + picked->walk_motion * 600, 3, 16) : 0;
+    if (body == PE_IMP_ENEMY_CRAWLER && p->speed > 10) p->speed = 10;
+    if (body == PE_IMP_ENEMY_FLYER && p->speed) p->speed = clampi(p->speed + 4, 10, 20);
+    const int min_radius = body == PE_IMP_ENEMY_CRAWLER ? 45 : body == PE_IMP_ENEMY_FLYER ? 65 : 180;
+    p->charge = 40;
+    p->radius = clampi(tall * 0.45, min_radius, 450);
+    p->stagger = 1;
+}
+
+int pe_imp_enemy_guess_with(const PeImpModel *m, const PeImpAnimation *a, const char *name, const char *moves_id,
+                            int yaw, int scale, PeImpEnemyBody body, PeImpEnemyMoveHints hints,
+                            PeImpEnemyBalanceFn balance, void *user, PeImpEnemyGuess *g, char *why, size_t n) {
+    PeImpEnemyMoves picked;
+    memset(g, 0, sizeof *g);
+    if (pe_imp_enemy_pick_moves(m, a, body, hints, &picked, why, n)) return -1;
+    const int pick[R_COUNT] = {picked.idle, picked.walk, picked.hurt, picked.die, picked.attack, picked.attack2};
     static const char *const role[R_COUNT] = {"idle", "walk", "hurt", "die", "attack", "attack2"};
     PeImpEnemyProfile *p = &g->p;
     snprintf(g->name, sizeof g->name, "%s", name && *name ? name : "Enemy");
     snprintf(g->moves, sizeof g->moves, "%s", moves_id ? moves_id : "");
     p->name = g->name, p->moves = g->moves;
-    const int minimum = body == PE_IMP_ENEMY_CRAWLER ? 45 : body == PE_IMP_ENEMY_FLYER ? 75 : 150;
-    const int tall = scale > 0 ? clampi(h * scale / 1000.0, minimum, 1000) : 500;
-    p->height = tall, p->yaw = yaw & 4095;
-    p->hp = clampi(tall * tall / 3500.0, 30, 999), p->exp = clampi(p->hp / 6.0, 5, 999), p->defense = clampi(tall / 80.0, 1, 30);
+    p->yaw = yaw & 4095;
     int na = 0, nk = 0;
     for (int r = 0; r < R_COUNT; r++) {
         if (pick[r] < 0) continue;
@@ -338,18 +375,18 @@ int pe_imp_enemy_guess_body(const PeImpModel *m, const PeImpAnimation *a, const 
         p->anim[na].name = g->anim[na], p->anim[na].move = pick[r];
         if (r >= R_ATTACK) {
             p->attack[nk].anim = g->anim[na];
-            p->attack[nk].power = clampi(10 + tall / 40.0 + 4 * nk, 5, 99);
             nk++;
         }
         na++;
     }
-    p->speed = pick[R_WALK] >= 0 ? clampi(4 + look[pick[R_WALK]].motion * 600, 3, 16) : 0;
-    if (body == PE_IMP_ENEMY_CRAWLER && p->speed > 10) p->speed = 10;
-    if (body == PE_IMP_ENEMY_FLYER && p->speed) p->speed = clampi(p->speed + 4, 10, 20);
-    const int min_radius = body == PE_IMP_ENEMY_CRAWLER ? 45 : body == PE_IMP_ENEMY_FLYER ? 65 : 180;
-    p->charge = 40, p->radius = clampi(tall * 0.45, min_radius, 450), p->stagger = 1;
-    free(look);
+    (balance ? balance : default_balance)(&picked, scale, body, p, user);
     return 0;
+}
+
+int pe_imp_enemy_guess_body(const PeImpModel *m, const PeImpAnimation *a, const char *name, const char *moves_id,
+                           int yaw, int scale, PeImpEnemyBody body, PeImpEnemyMoveHints hints, PeImpEnemyGuess *g,
+                           char *why, size_t n) {
+    return pe_imp_enemy_guess_with(m, a, name, moves_id, yaw, scale, body, hints, NULL, NULL, g, why, n);
 }
 
 int pe_imp_enemy_guess(const PeImpModel *m, const PeImpAnimation *a, const char *name, const char *moves_id,
