@@ -83,6 +83,10 @@ static double s_scale, s_aya_height;
 #define RE_UNITS_PER_PE_UNIT s_scale
 static RenderTexturedQuad s_quads[2][2];               /* per draw slot: left and right halves */
 static RenderTexturedQuad s_curtain_quads[2][2];       /* black, in front of everything */
+/* The scripts' screen fades (re_host screen_fade): a blended full-screen tile each, over the room and
+ * under the text, as RE2's System_trans draws them. */
+static struct { int on, blend; u8 r, g, b; } s_fade[4];
+static RenderModeTilePacket s_fade_tiles[2][4];
 typedef struct {
     RenderNativeTag tag;
     u8 r, g, b, code;
@@ -2641,6 +2645,19 @@ static int on_background(void *ctx, void *user) {
             m->color.bytes.r = m->color.bytes.g = m->color.bytes.b = shade;
             link_quad(&ordering[s_masks[i].depth], m);
         }
+    for (int i = 0; i < 4; i++) {                      /* the scripts' fades, layer 0 nearest */
+        if (!s_fade[i].on) continue;
+        RenderModeTilePacket *p = &s_fade_tiles[b->slot][i];
+        memset(p, 0, sizeof *p);
+        SetDrawTPage(&p->mode, 0, 1, GetTPage(0, s_fade[i].blend, 0, 0));
+        SetTile(&p->tile);
+        MargePrim(&p->mode, &p->tile);
+        SetSemiTrans(&p->tile, 1);
+        p->tile.r0 = s_fade[i].r, p->tile.g0 = s_fade[i].g, p->tile.b0 = s_fade[i].b;
+        p->tile.x0 = 0, p->tile.y0 = 0, p->tile.w = PIC_W, p->tile.h = FIELD_H;
+        p->mode.tag.address = ordering[FIELD_UI_OT_LAST + 1].address;
+        ordering[FIELD_UI_OT_LAST + 1].address = (uintptr_t)p;
+    }
     if (s_curtain) {                                   /* the picture's texels at colour 0: black, Aya too */
         RenderTexturedQuad *c = s_curtain_quads[b->slot];
         picture_quad(&c[0], 0, PIC_TOP, PIC_SPLIT, PIC_TOP + FIELD_H);
@@ -2675,6 +2692,7 @@ void pe_re_stage_hide(void) {
     clear_actor_banks();
     pe_re_stage_scene_controls(0, 0);
     s_shade = 128, s_curtain = s_hold = 0;
+    memset(s_fade, 0, sizeof s_fade);
     clear_climb();
     clear_player_clip();
     clear_effects(1);
@@ -2828,6 +2846,12 @@ void pe_re_stage_scene_controls(int locked, int move_mode) {
     else if (locked) g_FieldPadPressed &= ~0x80u;  /* the native Aya inventory shortcut */
 }
 void pe_re_stage_fade(int shade, int curtain, int hold) { s_shade = shade, s_curtain = curtain, s_hold = hold; }
+
+void pe_re_stage_screen_fade(unsigned layer, int blend, uint8_t r, uint8_t g, uint8_t b) {
+    if (layer >= 4) return;
+    s_fade[layer].on = blend >= 0 && blend <= 3;
+    s_fade[layer].blend = blend, s_fade[layer].r = r, s_fade[layer].g = g, s_fade[layer].b = b;
+}
 void pe_re_stage_set_size(int percent) { if (percent != s_size) s_size = percent, pe_re_scale(); }
 double pe_re_stage_scale(void) { return s_scale; }
 

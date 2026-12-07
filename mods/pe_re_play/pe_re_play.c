@@ -812,6 +812,18 @@ static void equip_weapon(uint16_t item) {
     if (s_session.game) re_host()->equip_weapon(s_session.game->game, item);
 }
 
+/* The scripts' screen fades this frame, for the host to draw (or none). */
+static void show_fades(int off) {
+    const ReHost *h = re_host();
+    if (!RE_HOST_HAS(h, screen_fade)) return;
+    for (unsigned i = 0; i < PE_RE_FADES; i++) {
+        int blend;
+        uint8_t rgb[3];
+        if (!off && pe_re_scd_fade(&s_session.run, i, &blend, rgb)) h->screen_fade(i, blend, rgb[0], rgb[1], rgb[2]);
+        else h->screen_fade(i, -1, 0, 0, 0);
+    }
+}
+
 static void apply_collision(int all) {
     if (!re_host()->set_collision_id || (!all && !s_session.run.sca_changed)) return;
     for (unsigned k = 0; k < 256; k++)
@@ -967,6 +979,7 @@ static int movie_frame(void) {
 }
 
 static void stop(void) {
+    show_fades(1);
     s_ending = ENDING_NONE;
     stop_movie();
     pe_re_music_stop();
@@ -1476,6 +1489,7 @@ static int on_frame(void *ctx, void *user) {
     picked();
     if (!s_playing) return 0;                    /* the pause menu ended play (Back to Parasite Eve, the title menu) */
     const PeReChange script_change = pe_re_session_tick(&s_session);
+    show_fades(0);
     pe_re_music_update(&s_session);
     switch (script_change) {
     case PE_RE_SAID: say(s_session.said); break;

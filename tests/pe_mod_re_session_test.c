@@ -1004,6 +1004,49 @@ static void test_effect_volume(void) {
     free(logic);
 }
 
+/* Screen fades, as MAIN.C System_trans steps them: fade 0 rises from 0 in red only (subtract), fade 1
+ * falls from the top in white (add) and goes off once it passes 0; fade_adjust sets a brightness. */
+static void test_screen_fades(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 22, 0,
+        0x53, 0, 2, 4, 0x00, 0x10,                         /* fade 0: subtract, red, +0x1000 a frame */
+        0x53, 1, 1, 7, 0x00, 0xd0,                         /* fade 1: add, white, -0x3000 a frame */
+        0x74, 2, 0x80, 0x3f,                               /* fade 2: brightness 0x3F80 (level 127) */
+        0x01, 0,
+        0x01, 0                                            /* proc 1 */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    int blend = -1;
+    uint8_t rgb[3];
+    CHECK(!pe_re_scd_fade(&run, 0, &blend, rgb));            /* nothing drawn before the first frame */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_scd_fade(&run, 0, &blend, rgb) && blend == 2 && rgb[0] == 0 && rgb[1] == 0);
+    CHECK(pe_re_scd_fade(&run, 1, &blend, rgb) && blend == 1 && rgb[0] == 0xa0 && rgb[2] == 0xa0);   /* from 0x5000 */
+    CHECK(pe_re_scd_fade(&run, 2, &blend, rgb) && rgb[0] == 0 && rgb[1] == 0);   /* no mask: black */
+    CHECK(!pe_re_scd_fade(&run, 3, NULL, NULL));
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_scd_fade(&run, 0, NULL, rgb) && rgb[0] == 0x20 && rgb[2] == 0);
+    CHECK(pe_re_scd_fade(&run, 1, NULL, rgb) && rgb[1] == 0x40);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!pe_re_scd_fade(&run, 1, NULL, NULL));             /* 0x2000 - 0x3000: below 0, off */
+    CHECK(pe_re_scd_fade(&run, 0, NULL, rgb) && rgb[0] == 0x40);
+    free(logic);
+}
+
 /* calc's shifts by 16-31, as the R3000 shifts (the count's low 5 bits): a value shifted out, or down
  * to its sign. */
 static void test_calc_shifts(void) {
@@ -1447,6 +1490,7 @@ int main(int argc, char **argv) {
     test_calc_shifts();
     test_weapon_change();
     test_effect_volume();
+    test_screen_fades();
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();

@@ -192,6 +192,16 @@ typedef struct {
     int16_t lcnt[PE_RE_LEVELS][4];
 } PeReScdTask;
 
+/* MAIN.C's four screen fades (Main.Fade): a full-screen tile whose brightness (Kido, 0 to 0x7FFF; below 0
+ * the fade is off) steps by Add each frame, in the colours its mask lets through, blended by the GPU's
+ * semi-transparency mode (Hrate). */
+#define PE_RE_FADES 4
+typedef struct {
+    int16_t kido, add;
+    uint8_t on, blend, mask;
+    uint8_t shown, rgb[3];                     /* this frame's tile, as System_trans set it */
+} PeReFade;
+
 typedef struct {
     int ran;                                   /* 1: the scripts ran (else every record is live) */
     uint32_t live[PE_RE_LIVE_MAX];             /* RDT offsets of zone instructions that ran */
@@ -252,6 +262,7 @@ typedef struct {
     int effect_count;
     int heals;                                 /* Plc_heal run: the player to full life, for a host that keeps it */
     uint8_t se_scaled, se_percent;             /* Se_vol: effects at se_percent of their volume while scaled */
+    PeReFade fade[PE_RE_FADES];                          /* Sce_fade_set / Sce_fade_adjust (PE_RE_FADES), off on entry */
 } PeReScdRun;
 
 /* The gain for the room's sound effects now: 1, or Se_vol's share while a script holds it down. */
@@ -260,6 +271,10 @@ float pe_re_scd_effect_gain(const PeReScdRun *run);
 int pe_re_scene_kind(unsigned kind);
 int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max);
 int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]);
+
+/* Layer `i`'s tile this frame: 1 with its blend mode (0 half each, 1 add, 2 subtract, 3 add a quarter)
+ * and colour, or 0 when it isn't drawn. */
+int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]);
 
 /* What the scripts ask of the game. */
 typedef struct {

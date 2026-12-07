@@ -194,6 +194,10 @@ typedef struct ReHost {
     /* Optional. A script's Weapon_chg: equip the carried weapon `item` of `game`, or 0 for the host's
      * own weapon, and keep progress->equipped_weapon in step. An item not carried changes nothing. */
     void (*equip_weapon)(const char *game, uint16_t item);
+    /* Optional. A script's screen fade layer `layer` (0-3) this frame, over the room and under the host's
+     * text: a full-screen tile of colour r, g, b in the PS1 GPU's semi-transparency mode `blend` (0 half
+     * each, 1 add, 2 subtract, 3 add a quarter), or blend -1 for none. Sent every frame the room runs. */
+    void (*screen_fade)(unsigned layer, int blend, uint8_t r, uint8_t g, uint8_t b);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

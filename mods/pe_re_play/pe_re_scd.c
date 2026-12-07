@@ -28,7 +28,7 @@ enum {
     OP_MOVIE_ON = 0x6F, OP_SPLC_RET = 0x70, OP_SPLC_SCE = 0x71, OP_SCE_RND = 0x28, OP_CUT_REPLACE = 0x4B,
     OP_AOT_SET_4P = 0x67, OP_DOOR_AOT_SET_4P = 0x68, OP_ITEM_AOT_SET_4P = 0x69,
     OP_DIR_CK = 0x39, OP_CUT_BE_SET = 0x61, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86,
-    OP_BREAK_POINT = 0x1C, OP_WEAPON_CHG = 0x5A, OP_SE_VOL = 0x80, OP_PLC_HEAL = 0x83, OP_POISON_CLR = 0x87, OP_EVT_NEXT2 = 0x89
+    OP_BREAK_POINT = 0x1C, OP_WEAPON_CHG = 0x5A, OP_SE_VOL = 0x80, OP_FADE_SET = 0x53, OP_FADE_ADJUST = 0x74, OP_PLC_HEAL = 0x83, OP_POISON_CLR = 0x87, OP_EVT_NEXT2 = 0x89
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -912,6 +912,22 @@ static int step(Vm *vm, PeReScdTask *t) {
     }
     case OP_POISON_CK: t->pc += n; return FALSE_COND;     /* Poison_timer: RE-Play has no poison yet */
     case OP_BREAK_POINT: t->pc += n; return CONTINUE;
+    case OP_FADE_SET:                                      /* SCE2.C Sce_fade_set through MAIN.C Fade_set: */
+        if (ins[1] < PE_RE_FADES) {                        /* fade ins[1], blend ins[2], mask ins[3], step */
+            PeReFade *f = &vm->run->fade[ins[1]];          /* s16 at 4: rising from 0, or falling from the top */
+            const int16_t add = s16(ins + 4);
+            f->on = 1, f->blend = ins[2] & 3, f->mask = ins[3], f->add = add;
+            f->kido = add < 0 ? (int16_t)(add + 0x8000) : 0;
+        }
+        t->pc += n;
+        return CONTINUE;
+    case OP_FADE_ADJUST:                                   /* SCE2.C Sce_fade_adjust: fade ins[1]'s brightness */
+        if (ins[1] < PE_RE_FADES) {
+            vm->run->fade[ins[1]].kido = s16(ins + 2);
+            vm->run->fade[ins[1]].on = 1;
+        }
+        t->pc += n;
+        return CONTINUE;
     case OP_SE_VOL:                                        /* SCE2.C Se_vol: a toggle. The first scales the */
         vm->run->se_scaled ^= 1;                           /* effects' volume to ins[1] percent, the next puts */
         if (vm->run->se_scaled) vm->run->se_percent = ins[1];   /* it back (Sce.Se_vol, cleared per room) */
@@ -1447,6 +1463,23 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     run->movie_task = 0;
     schedule(&vm);
     work_clr(flags);
+    for (int i = 0; i < PE_RE_FADES; i++) {                /* MAIN.C System_trans: the tile, then the step */
+        PeReFade *f = &run->fade[i];
+        f->shown = f->on && f->kido >= 0;
+        if (!f->shown) continue;
+        const uint8_t level = (uint8_t)(f->kido >> 7);
+        f->rgb[0] = f->mask & 4 ? level : 0;
+        f->rgb[1] = f->mask & 2 ? level : 0;
+        f->rgb[2] = f->mask & 1 ? level : 0;
+        f->kido = (int16_t)(f->kido + f->add);             /* past the top it wraps below 0: off */
+    }
+}
+
+int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]) {
+    if (!run || i >= PE_RE_FADES || !run->fade[i].shown) return 0;
+    if (blend) *blend = run->fade[i].blend;
+    if (rgb) memcpy(rgb, run->fade[i].rgb, 3);
+    return 1;
 }
 
 int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {

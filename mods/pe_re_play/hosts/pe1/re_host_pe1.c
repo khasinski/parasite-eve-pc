@@ -374,6 +374,7 @@ const ReHost *re_host(void) {
         .set_host_blackout = pe_re_stage_set_blackout,
         .game = &k_pe1_game,
         .equip_weapon = pe_re_weapon_equip,
+        .screen_fade = pe_re_stage_screen_fade,
     };
     return &host;
 }
