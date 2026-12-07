@@ -374,6 +374,184 @@ static void test_raw_movie_extents(void) {
     pe_imp_movie_free(second);
 }
 
+static void check_stream_clip_matches(const char *store, const char *asset_id,
+                                      const PeImpMovie *ref,
+                                      uint32_t start_sector, uint32_t last_number,
+                                      int expect_streaming_disc) {
+    PeImpMovieClip ref_clip;
+    assert(pe_imp_movie_clip(ref, start_sector, last_number, &ref_clip));
+    uint32_t ref_pcm_frames = 0;
+    unsigned ref_rate = 0, ref_ch = 0;
+    int16_t *ref_pcm = pe_imp_movie_pcm(ref, &ref_clip, 1, 1, &ref_pcm_frames, &ref_rate, &ref_ch);
+
+    PeImpMovieStream *stream = NULL;
+    char why[160] = "";
+    assert(!pe_imp_catalog_movie_open(store, asset_id, start_sector, last_number, 1, 1,
+                                      &stream, why, sizeof why));
+    assert(stream != NULL);
+    PeImpMovieStreamInfo info;
+    pe_imp_movie_stream_info(stream, &info);
+    assert(info.width == ref->width && info.height == ref->height);
+    assert(info.is_streaming_disc == expect_streaming_disc);
+    assert(info.has_sector_timing == 1);
+    assert(info.start_sector == ref_clip.start_sector);
+    assert(info.first_frame_sector == ref->frame_sector[ref_clip.first_frame]);
+    assert(info.audio_rate == ref_rate && info.audio_channels == ref_ch);
+
+    int16_t *got_pcm = ref_pcm_frames && ref_ch
+        ? calloc((size_t)ref_pcm_frames * ref_ch, sizeof *got_pcm) : NULL;
+    uint32_t got_pcm_frames = 0;
+    int audio_eof = 0;
+
+    const uint32_t clip_len = ref_clip.end_sector - ref_clip.start_sector;
+    for (uint32_t rel = 0; rel < clip_len; rel++) {
+        assert(pe_imp_movie_stream_pump(stream, rel, 75) == 1);
+        const uint8_t *fdata = NULL;
+        uint32_t fsize = 0, fidx = 0;
+        const int have = pe_imp_movie_stream_frame_at(stream, rel, &fdata, &fsize, &fidx);
+        const uint32_t abs_sec = ref_clip.start_sector + rel;
+        if (abs_sec < ref->frame_sector[ref_clip.first_frame]) {
+            assert(!have);
+        } else {
+            uint32_t expected_f = ref_clip.first_frame;
+            while (expected_f + 1 < ref_clip.end_frame &&
+                   ref->frame_sector[expected_f + 1] <= abs_sec) expected_f++;
+            assert(have == 1);
+            assert(fidx == expected_f - ref_clip.first_frame);
+            assert(fsize == ref->size[expected_f]);
+            assert(memcmp(fdata, ref->frame_data + ref->offset[expected_f], fsize) == 0);
+        }
+        if (got_pcm && !audio_eof) {
+            for (;;) {
+                int16_t chunk[256];
+                uint32_t cap = (uint32_t)(sizeof chunk / (ref_ch * sizeof chunk[0]));
+                uint32_t n = pe_imp_movie_stream_read_audio(stream, chunk, cap, &audio_eof);
+                if (n) {
+                    assert(got_pcm_frames + n <= ref_pcm_frames);
+                    memcpy(got_pcm + (size_t)got_pcm_frames * ref_ch, chunk,
+                           (size_t)n * ref_ch * sizeof *got_pcm);
+                    got_pcm_frames += n;
+                }
+                if (audio_eof || n < cap) break;
+            }
+        }
+    }
+    assert(pe_imp_movie_stream_pump(stream, clip_len, 75) == 0);
+    if (got_pcm) {
+        while (!audio_eof) {
+            int16_t chunk[256];
+            uint32_t cap = (uint32_t)(sizeof chunk / (ref_ch * sizeof chunk[0]));
+            uint32_t n = pe_imp_movie_stream_read_audio(stream, chunk, cap, &audio_eof);
+            if (n) {
+                assert(got_pcm_frames + n <= ref_pcm_frames);
+                memcpy(got_pcm + (size_t)got_pcm_frames * ref_ch, chunk,
+                       (size_t)n * ref_ch * sizeof *got_pcm);
+                got_pcm_frames += n;
+            }
+            if (!n && !audio_eof) break;
+        }
+        assert(audio_eof == 1);
+        assert(got_pcm_frames == ref_pcm_frames);
+        assert(memcmp(got_pcm, ref_pcm, (size_t)ref_pcm_frames * ref_ch * sizeof *got_pcm) == 0);
+    }
+    free(got_pcm);
+    free(ref_pcm);
+    pe_imp_movie_stream_close(stream);
+}
+
+static void test_movie_stream(void) {
+    enum { raw = 2352, cooked = 2048, data = 24, sectors = 16, total_sectors = 20 + sectors };
+    uint8_t image[total_sectors][raw];
+    memset(image, 0, sizeof image);
+    for (unsigned i = 0; i < total_sectors; i++) {
+        memset(image[i] + 1, 0xff, 10);
+        image[i][15] = 2;
+    }
+    memcpy(image[16] + data, "\1CD001\1", 7);
+    str_dir_record(image[16] + data + 156, ".", 18, cooked, 1, 0);
+    str_dir_record(image[18] + data, "ZMOVIE", 19, cooked, 1, 0);
+    str_dir_record(image[19] + data, "STREAM.STR;1", 20, sectors * cooked, 0, 0);
+
+    /* Four 2-chunk frames with interleaved XA audio (37800 Hz stereo, file 1, ch 1):
+     * Clip A: sec 0..1 (num 0), sec 3 (XA), sec 4..5 (num 1), sec 7 (XA)
+     * Clip B: sec 8..9 (num 0, wrap), sec 11 (XA), sec 12..13 (num 2), sec 15 (XA) */
+    const unsigned frame_secs[4] = {0, 4, 8, 12};
+    const unsigned frame_nums[4] = {0, 1, 0, 2};
+    for (unsigned f = 0; f < 4; f++) {
+        for (unsigned c = 0; c < 2; c++) {
+            uint8_t *s = image[20 + frame_secs[f] + c] + data;
+            const uint8_t hdr[20] = {
+                0x60, 0x01, 0x01, 0x80,
+                (uint8_t)c, 0, 2, 0,
+                (uint8_t)frame_nums[f], 0, 0, 0,
+                (uint8_t)(2040 & 0xff), (uint8_t)(2040 >> 8), 0, 0,
+                16, 0, 16, 0
+            };
+            memcpy(s, hdr, sizeof hdr);
+            for (unsigned b = 0; b < 2016; b++)
+                s[32 + b] = (uint8_t)((f * 37 + c * 11 + b) & 0xff);
+        }
+    }
+    const unsigned xa_secs[4] = {3, 7, 11, 15};
+    for (unsigned a = 0; a < 4; a++) {
+        uint8_t *sec = image[20 + xa_secs[a]];
+        sec[16] = 1;    /* file */
+        sec[17] = 1;    /* channel */
+        sec[18] = 0x64; /* Mode 2 Form 2 audio */
+        sec[19] = 0x01; /* 37800 Hz, stereo, 4-bit */
+        for (unsigned b = 0; b < 2304; b++)
+            sec[24 + b] = (uint8_t)((a * 19 + b * 3) & 0x7f);
+    }
+
+    const char *path = "pe-rdt-test/stream-movie.bin";
+    const char *store = "pe-rdt-test/stream-movie-store";
+    assert(!pe_imp_mkdirs("pe-rdt-test"));
+    FILE *disc = fopen(path, "wb");
+    assert(disc && fwrite(image, sizeof image, 1, disc) == 1 && !fclose(disc));
+
+    extern const PeImpReader g_re2_movies_ps1;
+    pe_imp_registry_reset();
+    assert(!pe_imp_add_reader(&g_re2_movies_ps1));
+    PeImpScan scan;
+    assert(!pe_imp_scan(store, path, "re2", &scan) && !scan.refused);
+
+    PeImpMovie *ref = NULL;
+    assert(!pe_imp_catalog_movie(store, "re2:movie/stream", &ref, NULL, 0));
+    assert(ref && ref->frames == 4 && ref->audio_records == 4);
+
+    /* Full movie, Clip A (stop at last_number=1), Clip B (mid-file seek + last_number=2),
+     * and wrap-terminated Clip A (start=0, last_number=99 stops at wrap sec 8). */
+    check_stream_clip_matches(store, "re2:movie/stream", ref, 0, 0, 1);
+    check_stream_clip_matches(store, "re2:movie/stream", ref, 0, 1, 1);
+    check_stream_clip_matches(store, "re2:movie/stream", ref, 8, 2, 1);
+    check_stream_clip_matches(store, "re2:movie/stream", ref, 0, 99, 1);
+
+    /* Invalid clip bounds must fail cleanly. */
+    PeImpMovieStream *bad = NULL;
+    assert(pe_imp_catalog_movie_open(store, "re2:movie/stream", 12, 1, 1, 1, &bad, NULL, 0) == -1 && !bad);
+    assert(pe_imp_catalog_movie_open(store, "re2:movie/stream", 20, 0, 1, 1, &bad, NULL, 0) == -1 && !bad);
+
+    /* Silent keyframe grab via next_frame (reads only the first frame, no audio). */
+    PeImpMovieStream *kf = NULL;
+    assert(!pe_imp_catalog_movie_open(store, "re2:movie/stream", 0, 0, 0, 0, &kf, NULL, 0));
+    PeImpMovieStreamInfo kf_info;
+    pe_imp_movie_stream_info(kf, &kf_info);
+    assert(kf_info.is_streaming_disc == 1 && kf_info.audio_rate == 0 && kf_info.audio_channels == 0);
+    const uint8_t *fdata = NULL;
+    uint32_t fsize = 0, fidx = 0;
+    assert(pe_imp_movie_stream_next_frame(kf, &fdata, &fsize, &fidx) == 1 && fidx == 0);
+    assert(fsize == ref->size[0] && memcmp(fdata, ref->frame_data + ref->offset[0], fsize) == 0);
+    pe_imp_movie_stream_close(kf);
+
+    /* Legacy extracted store fallback (from test_movie_timeline's mixed store without discs.json). */
+    PeImpMovie *legacy_ref = NULL;
+    assert(!pe_imp_catalog_movie("pe-rdt-test/mixed-movie-store", "re2:movie/mixed", &legacy_ref, NULL, 0));
+    check_stream_clip_matches("pe-rdt-test/mixed-movie-store", "re2:movie/mixed", legacy_ref, 8, 2, 0);
+    pe_imp_movie_free(legacy_ref);
+
+    pe_imp_movie_free(ref);
+}
+
 /* one movie: read from the disc, saved and loaded, a frame from its middle decoded
  * (PE_TEST_MOVIE_PPM=<folder> writes that frame as <name>.ppm) */
 static void movie(const char *label, const char *cue, const char *path) {
@@ -1008,6 +1186,7 @@ static void check_core_effects(const char *cue) {
 int main(void) {
     test_movie_timeline();
     test_raw_movie_extents();
+    test_movie_stream();
     setvbuf(stdout, NULL, _IONBF, 0);
     made_up();
     check_room_effects();

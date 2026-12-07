@@ -218,6 +218,37 @@ void pe_imp_movie_free(PeImpMovie *m);
 int pe_imp_movie_save(const PeImpMovie *m, const char *folder, char *why, size_t n);
 int pe_imp_movie_load(const char *folder, PeImpMovie **m, char *why, size_t n);
 int pe_imp_catalog_movie(const char *root, const char *asset_id, PeImpMovie **m, char *why, size_t n);
+/* Incremental sector-by-sector movie stream backed directly by the disc image
+ * (with transparent fallback to legacy extracted movie.bin stores). */
+typedef struct PeImpMovieStream PeImpMovieStream;
+typedef struct {
+    uint32_t width, height;
+    uint32_t start_sector;       /* clip start sector in the source STR */
+    uint32_t first_frame_sector; /* absolute sector of the first video frame */
+    int has_sector_timing;       /* 1: STR / MOV2 / MOV3 sector timing, 0: legacy MOV1 */
+    int is_streaming_disc;       /* 1: reading sectors directly from disc, 0: in-memory fallback */
+    unsigned audio_rate;         /* 0 if no audio detected, else 18900 or 37800 */
+    unsigned audio_channels;     /* 0 if no audio detected, else 1 or 2 */
+} PeImpMovieStreamInfo;
+/* Open a movie clip for streaming. xa_file == 0 && xa_channel == 0 disables audio decoding. */
+int pe_imp_catalog_movie_open(const char *root, const char *asset_id,
+                              uint32_t start_sector, uint32_t last_number,
+                              unsigned xa_file, unsigned xa_channel,
+                              PeImpMovieStream **out, char *why, size_t n);
+void pe_imp_movie_stream_info(const PeImpMovieStream *s, PeImpMovieStreamInfo *info);
+/* Pump sectors through `target_sector + lookahead_sectors` (relative to clip start).
+ * Returns 1 while `target_sector` is inside the clip, 0 once the clip has ended. */
+int pe_imp_movie_stream_pump(PeImpMovieStream *s, uint32_t target_sector, uint32_t lookahead_sectors);
+/* Return the latest video frame whose source sector <= start_sector + target_sector.
+ * Pointers stay valid until the next stream call. Returns 1 if ready, 0 before first frame. */
+int pe_imp_movie_stream_frame_at(PeImpMovieStream *s, uint32_t target_sector,
+                                 const uint8_t **data, uint32_t *size, uint32_t *frame_index);
+/* Step sequentially to the next video frame (MOV1 playback or keyframe grabs). */
+int pe_imp_movie_stream_next_frame(PeImpMovieStream *s, const uint8_t **data, uint32_t *size,
+                                   uint32_t *frame_index);
+/* Drain up to `max_frames` decoded PCM frames into `out`. Sets *eof when all audio is drained. */
+uint32_t pe_imp_movie_stream_read_audio(PeImpMovieStream *s, int16_t *out, uint32_t max_frames, int *eof);
+void pe_imp_movie_stream_close(PeImpMovieStream *s);
 /* For readers: an STR file (and its XA records) as "movie/<name>"; 0 also when it holds no video. */
 struct PeImpSink;
 int pe_imp_emit_str(struct PeImpSink *sink, const uint8_t *str, uint32_t size, const uint8_t *xa, uint32_t xa_size,

@@ -495,3 +495,60 @@ int pe_imp_disc_probe_str(PeImpDisc *d, int i, int *has_video, char sha_out[65],
     }
     return 0;
 }
+
+int pe_imp_disc_str_info(PeImpDisc *d, int i, PeImpDiscStrInfo *out, char *why, size_t n) {
+    memset(out, 0, sizeof *out);
+    if (!d || i < 0 || i >= d->files) return fail(why, n, "%s", "no such file");
+    if (d->rofs) return fail(why, n, "%s", "rofs archives do not support sector streaming");
+    const File *f = &d->file[i];
+    if (f->size > PE_IMP_FILE_MAX) return fail(why, n, "%s is too large", f->name);
+    if (!f->size) return fail(why, n, "%s", "empty movie file");
+    if (f->lba >= d->count) return fail(why, n, "%s", "sectors outside the image");
+
+    uint32_t count = 0;
+    if (d->sector == RAW) {
+        uint8_t sector[RAW];
+        if (fseek(d->f, (long)(f->lba * (long long)RAW), SEEK_SET) ||
+            fread(sector, 1, RAW, d->f) != RAW)
+            return fail(why, n, "%s", "read error in the image");
+        const int form2 = (f->xa_attributes & 0x1000) || (sector[15] == 2 && (sector[18] & 0x20));
+        const unsigned unit = form2 && f->size % XA_EXTENT_UNIT == 0 ? XA_EXTENT_UNIT : COOKED;
+        count = (f->size + unit - 1) / unit;
+        if ((uint64_t)count * PE_IMP_XA_RECORD > PE_IMP_FILE_MAX)
+            return fail(why, n, "%s is too large", f->name);
+    } else {
+        count = (f->size + COOKED - 1) / COOKED;
+    }
+    if (!count || count > d->count - f->lba)
+        return fail(why, n, "%s", "sectors outside the image");
+    out->lba = f->lba;
+    out->sectors = count;
+    out->is_raw = d->sector == RAW ? 1 : 0;
+    return 0;
+}
+
+int pe_imp_disc_read_str_sector(PeImpDisc *d, const PeImpDiscStrInfo *info, uint32_t rel_sector,
+                                int *is_audio, uint8_t video_sector[2048],
+                                uint8_t xa_record[PE_IMP_XA_RECORD], char *why, size_t n) {
+    *is_audio = 0;
+    if (!d || !info || rel_sector >= info->sectors)
+        return fail(why, n, "%s", "sector out of range");
+    const uint32_t lba = info->lba + rel_sector;
+    if (info->is_raw) {
+        uint8_t sector[RAW];
+        if (fseek(d->f, (long)((long long)lba * RAW), SEEK_SET) ||
+            fread(sector, 1, RAW, d->f) != RAW)
+            return fail(why, n, "%s", "read error in the image");
+        if (memcmp(sector, k_sync, sizeof k_sync))
+            return fail(why, n, "%s", "a sector has no sync pattern");
+        if (sector[15] == 2 && (sector[18] & 0x24) == 0x24) {
+            *is_audio = 1;
+            memcpy(xa_record, sector + 16, 4);
+            memcpy(xa_record + 4, sector + 24, 2304);
+        } else {
+            memcpy(video_sector, sector + (sector[15] == 2 ? 24 : 16), COOKED);
+        }
+        return 0;
+    }
+    return sectors(d, lba, 1, video_sector, why, n);
+}

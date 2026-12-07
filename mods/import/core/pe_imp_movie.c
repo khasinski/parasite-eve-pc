@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_imp_internal.h"
 #include "pe_imp_xa.h"
 
 #define CHUNK 2016u
@@ -302,4 +303,534 @@ int pe_imp_emit_str(PeImpSink *sink, const uint8_t *str, uint32_t size, const ui
         return -1;
     }
     return 0;
+}
+
+/* ---- Incremental sector-by-sector movie stream ---- */
+
+typedef struct {
+    uint8_t *data;
+    uint32_t size;
+    uint32_t sector;
+    uint32_t index;
+} StreamFrame;
+
+typedef struct {
+    uint32_t sector;
+    uint8_t record[PE_IMP_XA_RECORD];
+} PendingXa;
+
+struct PeImpMovieStream {
+    /* Disc-backed streaming mode (when disc != NULL). */
+    PeImpDisc *disc;
+    PeImpDiscStrInfo disc_info;
+    uint32_t start_sector;
+    uint32_t last_number;
+    unsigned xa_file, xa_channel;
+    int clip_bounded;
+    uint32_t next_read_sector;
+    uint32_t end_sector;
+    int clip_ended;
+
+    uint32_t width, height;
+    uint32_t first_frame_sector;
+    uint32_t frames_emitted;
+    uint32_t prev_frame_number;
+
+    uint32_t asm_number, asm_chunks, asm_expected, asm_bytes, asm_sector;
+    uint8_t *asm_buf;
+    uint32_t asm_cap;
+
+    StreamFrame *fq;
+    uint32_t fq_head, fq_count, fq_cap;
+    StreamFrame cur_frame;
+    int has_cur_frame;
+
+    PendingXa *pxa;
+    uint32_t pxa_count, pxa_cap;
+
+    unsigned audio_coding, audio_rate, audio_channels;
+    int32_t xa_state[2][2];
+    uint32_t audio_written_frames;
+    int audio_failed, audio_done;
+    int16_t *pcm;
+    uint32_t pcm_head, pcm_count, pcm_cap;
+
+    /* Legacy in-memory fallback mode (when legacy != NULL). */
+    PeImpMovie *legacy;
+    PeImpMovieClip legacy_clip;
+    uint32_t legacy_next_frame;
+    int16_t *legacy_pcm;
+    uint32_t legacy_pcm_frames, legacy_pcm_pos;
+};
+
+static int stream_fail(char *why, size_t n, const char *msg) {
+    if (why && n) snprintf(why, n, "%s", msg);
+    return -1;
+}
+
+static int stream_push_frame(PeImpMovieStream *s, const uint8_t *bytes, uint32_t size, uint32_t sector) {
+    if (s->fq_count == s->fq_cap) {
+        if (s->fq_head) {
+            memmove(s->fq, s->fq + s->fq_head, s->fq_count * sizeof *s->fq);
+            s->fq_head = 0;
+        }
+        if (s->fq_count == s->fq_cap) {
+            uint32_t ncap = s->fq_cap ? s->fq_cap * 2 : 16;
+            StreamFrame *nf = realloc(s->fq, (size_t)ncap * sizeof *nf);
+            if (!nf) return -1;
+            s->fq = nf;
+            s->fq_cap = ncap;
+        }
+    }
+    uint8_t *copy = malloc((size_t)size + 4);
+    if (!copy) return -1;
+    memcpy(copy, bytes, size);
+    memset(copy + size, 0, 4);
+    StreamFrame *f = &s->fq[s->fq_head + s->fq_count++];
+    f->data = copy;
+    f->size = size;
+    f->sector = sector;
+    f->index = s->frames_emitted++;
+    return 0;
+}
+
+static int stream_pop_frame_to_cur(PeImpMovieStream *s) {
+    if (!s->fq_count) return 0;
+    free(s->cur_frame.data);
+    s->cur_frame = s->fq[s->fq_head++];
+    s->fq_count--;
+    if (!s->fq_count) s->fq_head = 0;
+    s->has_cur_frame = 1;
+    return 1;
+}
+
+static int stream_pcm_reserve(PeImpMovieStream *s, uint32_t add_frames) {
+    if (!add_frames || !s->audio_channels) return 0;
+    if (s->pcm_head + s->pcm_count + add_frames > s->pcm_cap) {
+        if (s->pcm_head) {
+            if (s->pcm_count)
+                memmove(s->pcm, s->pcm + (size_t)s->pcm_head * s->audio_channels,
+                        (size_t)s->pcm_count * s->audio_channels * sizeof *s->pcm);
+            s->pcm_head = 0;
+        }
+        if (s->pcm_count + add_frames > s->pcm_cap) {
+            uint32_t ncap = s->pcm_cap ? s->pcm_cap * 2 : 16384;
+            while (ncap < s->pcm_count + add_frames) ncap *= 2;
+            int16_t *np = realloc(s->pcm, (size_t)ncap * s->audio_channels * sizeof *np);
+            if (!np) return -1;
+            s->pcm = np;
+            s->pcm_cap = ncap;
+        }
+    }
+    return 0;
+}
+
+static void stream_decode_xa_record(PeImpMovieStream *s, uint32_t sector, const uint8_t record[PE_IMP_XA_RECORD]) {
+    if (s->audio_failed || sector < s->start_sector) return;
+    if (!s->audio_rate) {
+        s->audio_coding = record[3] & 0x15;
+        s->audio_rate = (s->audio_coding & 4) ? 18900u : 37800u;
+        s->audio_channels = (s->audio_coding & 1) ? 2u : 1u;
+    } else if ((record[3] & 0x15) != s->audio_coding) {
+        s->audio_failed = 1;
+        s->audio_rate = 0;
+        s->audio_channels = 0;
+        s->pcm_head = s->pcm_count = 0;
+        s->audio_done = 1;
+        return;
+    }
+    const uint32_t first = (sector - s->start_sector) * (s->audio_rate / PE_IMP_MOVIE_SECTOR_HZ);
+    if (first > s->audio_written_frames) {
+        const uint32_t gap = first - s->audio_written_frames;
+        if (!stream_pcm_reserve(s, gap)) {
+            memset(s->pcm + (size_t)(s->pcm_head + s->pcm_count) * s->audio_channels, 0,
+                   (size_t)gap * s->audio_channels * sizeof *s->pcm);
+            s->pcm_count += gap;
+            s->audio_written_frames = first;
+        }
+    }
+    int16_t decoded[4032];
+    unsigned count = pe_imp_xa_decode(record + 4, s->audio_coding, s->xa_state, decoded);
+    const uint32_t overlap = first < s->audio_written_frames ? s->audio_written_frames - first : 0;
+    if (overlap < count) {
+        const uint32_t add = count - overlap;
+        if (!stream_pcm_reserve(s, add)) {
+            memcpy(s->pcm + (size_t)(s->pcm_head + s->pcm_count) * s->audio_channels,
+                   decoded + (size_t)overlap * s->audio_channels,
+                   (size_t)add * s->audio_channels * sizeof *s->pcm);
+            s->pcm_count += add;
+            s->audio_written_frames = first + count;
+        }
+    }
+}
+
+static void stream_flush_pending_xa(PeImpMovieStream *s, uint32_t max_sector_excl) {
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < s->pxa_count; i++) {
+        if (s->pxa[i].sector < max_sector_excl) {
+            stream_decode_xa_record(s, s->pxa[i].sector, s->pxa[i].record);
+        } else if (!s->clip_ended) {
+            if (kept != i) s->pxa[kept] = s->pxa[i];
+            kept++;
+        }
+    }
+    s->pxa_count = kept;
+}
+
+static void stream_finalize_audio(PeImpMovieStream *s) {
+    if (s->audio_done) return;
+    stream_flush_pending_xa(s, s->end_sector);
+    if (!s->audio_failed && s->audio_rate && s->audio_channels && s->end_sector > s->start_sector) {
+        const uint64_t total64 = (uint64_t)(s->end_sector - s->start_sector) *
+                                 (s->audio_rate / PE_IMP_MOVIE_SECTOR_HZ);
+        if (total64 * s->audio_channels * sizeof(int16_t) <= PE_IMP_MOVIE_MAX) {
+            const uint32_t total = (uint32_t)total64;
+            if (s->audio_written_frames > total) {
+                const uint32_t excess = s->audio_written_frames - total;
+                const uint32_t drop = excess < s->pcm_count ? excess : s->pcm_count;
+                s->pcm_count -= drop;
+                s->audio_written_frames = total;
+            } else if (s->audio_written_frames < total) {
+                const uint32_t pad = total - s->audio_written_frames;
+                if (!stream_pcm_reserve(s, pad)) {
+                    memset(s->pcm + (size_t)(s->pcm_head + s->pcm_count) * s->audio_channels, 0,
+                           (size_t)pad * s->audio_channels * sizeof *s->pcm);
+                    s->pcm_count += pad;
+                    s->audio_written_frames = total;
+                }
+            }
+        }
+    }
+    s->audio_done = 1;
+}
+
+static int stream_step_sector(PeImpMovieStream *s) {
+    if (s->clip_ended) return 0;
+    if (s->next_read_sector >= s->disc_info.sectors) {
+        s->clip_ended = 1;
+        s->end_sector = s->disc_info.sectors;
+        stream_finalize_audio(s);
+        return 0;
+    }
+    const uint32_t cur = s->next_read_sector++;
+    int is_audio = 0;
+    uint8_t vsec[SECTOR_BYTES];
+    uint8_t xarec[PE_IMP_XA_RECORD];
+    if (pe_imp_disc_read_str_sector(s->disc, &s->disc_info, cur, &is_audio, vsec, xarec, NULL, 0)) {
+        s->clip_ended = 1;
+        s->end_sector = cur;
+        stream_finalize_audio(s);
+        return 0;
+    }
+    if (is_audio) {
+        if ((s->xa_file || s->xa_channel) && !s->audio_failed &&
+            xarec[0] == s->xa_file && xarec[1] == s->xa_channel) {
+            if (s->pxa_count == s->pxa_cap) {
+                uint32_t ncap = s->pxa_cap ? s->pxa_cap * 2 : 8;
+                PendingXa *np = realloc(s->pxa, (size_t)ncap * sizeof *np);
+                if (np) { s->pxa = np; s->pxa_cap = ncap; }
+            }
+            if (s->pxa_count < s->pxa_cap) {
+                s->pxa[s->pxa_count].sector = cur;
+                memcpy(s->pxa[s->pxa_count].record, xarec, PE_IMP_XA_RECORD);
+                s->pxa_count++;
+            }
+            if (!s->asm_expected) stream_flush_pending_xa(s, UINT32_MAX);
+        }
+        if (!s->clip_ended && s->next_read_sector >= s->disc_info.sectors) {
+            s->clip_ended = 1;
+            s->end_sector = s->disc_info.sectors;
+            stream_finalize_audio(s);
+        }
+        return 1;
+    }
+    if (le16(vsec) != 0x0160 || le16(vsec + 2) != 0x8001) {
+        if (!s->clip_ended && s->next_read_sector >= s->disc_info.sectors) {
+            s->clip_ended = 1;
+            s->end_sector = s->disc_info.sectors;
+            stream_finalize_audio(s);
+        }
+        return 1;
+    }
+    const uint32_t chunk = le16(vsec + 4), count = le16(vsec + 6), total = le32(vsec + 12);
+    const uint32_t w = le16(vsec + 16), h = le16(vsec + 18);
+    if (!count || chunk >= count || !total || total > count * CHUNK ||
+        !w || !h || w > 1024 || h > 1024) {
+        if (!s->clip_ended && s->next_read_sector >= s->disc_info.sectors) {
+            s->clip_ended = 1;
+            s->end_sector = s->disc_info.sectors;
+            stream_finalize_audio(s);
+        }
+        return 1;
+    }
+    if (!chunk) {
+        if (s->asm_expected) stream_flush_pending_xa(s, cur);
+        s->asm_number = le32(vsec + 8);
+        s->asm_chunks = 0;
+        s->asm_expected = count;
+        s->asm_bytes = total;
+        s->asm_sector = cur;
+        if (!s->frames_emitted) s->width = w, s->height = h;
+    }
+    if (chunk != s->asm_chunks || count != s->asm_expected || total != s->asm_bytes ||
+        s->asm_number != le32(vsec + 8) || w != s->width || h != s->height) {
+        s->asm_expected = 0;
+        stream_flush_pending_xa(s, UINT32_MAX);
+        if (!s->clip_ended && s->next_read_sector >= s->disc_info.sectors) {
+            s->clip_ended = 1;
+            s->end_sector = s->disc_info.sectors;
+            stream_finalize_audio(s);
+        }
+        return 1;
+    }
+    if (s->asm_bytes > s->asm_cap) {
+        uint8_t *nb = realloc(s->asm_buf, (size_t)s->asm_bytes + 4);
+        if (!nb) { s->asm_expected = 0; return 1; }
+        s->asm_buf = nb;
+        s->asm_cap = s->asm_bytes;
+    }
+    const uint32_t offset = chunk * CHUNK;
+    if (offset < s->asm_bytes) {
+        const uint32_t remaining = s->asm_bytes - offset;
+        memcpy(s->asm_buf + offset, vsec + 32, remaining < CHUNK ? remaining : CHUNK);
+    }
+    if (++s->asm_chunks == s->asm_expected) {
+        s->asm_expected = 0;
+        if (!s->frames_emitted) {
+            if (s->clip_bounded && s->last_number && s->asm_number > s->last_number) {
+                s->clip_ended = 1;
+                s->end_sector = s->start_sector;
+                s->pxa_count = 0;
+                s->audio_done = 1;
+                return 0;
+            }
+            s->first_frame_sector = s->asm_sector;
+            s->prev_frame_number = s->asm_number;
+            if (!stream_push_frame(s, s->asm_buf, s->asm_bytes, s->asm_sector))
+                stream_flush_pending_xa(s, UINT32_MAX);
+        } else {
+            const int within = !s->clip_bounded ||
+                ((!s->last_number || s->prev_frame_number < s->last_number) &&
+                 s->asm_number >= s->prev_frame_number);
+            if (!within) {
+                s->clip_ended = 1;
+                s->end_sector = s->asm_sector;
+                stream_finalize_audio(s);
+                return 0;
+            }
+            s->prev_frame_number = s->asm_number;
+            if (!stream_push_frame(s, s->asm_buf, s->asm_bytes, s->asm_sector))
+                stream_flush_pending_xa(s, UINT32_MAX);
+        }
+    }
+    if (!s->clip_ended && s->next_read_sector >= s->disc_info.sectors) {
+        s->clip_ended = 1;
+        s->end_sector = s->disc_info.sectors;
+        stream_finalize_audio(s);
+    }
+    return 1;
+}
+
+PeImpMovieStream *pe_imp_movie_stream_from_disc(PeImpDisc *disc, const PeImpDiscStrInfo *info,
+                                                uint32_t start_sector, uint32_t last_number,
+                                                unsigned xa_file, unsigned xa_channel,
+                                                char *why, size_t n) {
+    if (!disc || !info || start_sector >= info->sectors) {
+        stream_fail(why, n, "movie clip start sector is outside the file");
+        return NULL;
+    }
+    PeImpMovieStream *s = calloc(1, sizeof *s);
+    if (!s) { stream_fail(why, n, "out of memory"); return NULL; }
+    s->disc = disc;
+    s->disc_info = *info;
+    s->start_sector = start_sector;
+    s->last_number = last_number;
+    s->xa_file = xa_file;
+    s->xa_channel = xa_channel;
+    s->clip_bounded = (start_sector != 0 || last_number != 0) ? 1 : 0;
+    s->next_read_sector = start_sector;
+    s->end_sector = info->sectors;
+
+    /* Read forward until the first complete frame is found. When audio is requested,
+     * also probe up to 75 sectors (~0.5 s) so audio format and initial PCM are ready. */
+    const uint32_t probe_end = start_sector + 75u < info->sectors ? start_sector + 75u : info->sectors;
+    while (!s->clip_ended && !s->frames_emitted)
+        stream_step_sector(s);
+    if (!s->frames_emitted) {
+        s->disc = NULL; /* caller owns disc on NULL return */
+        pe_imp_movie_stream_close(s);
+        stream_fail(why, n, "movie clip has no matching frames");
+        return NULL;
+    }
+    if (xa_file || xa_channel) {
+        while (!s->clip_ended && s->next_read_sector < probe_end)
+            stream_step_sector(s);
+    }
+    return s;
+}
+
+PeImpMovieStream *pe_imp_movie_stream_from_movie(PeImpMovie *movie,
+                                                 uint32_t start_sector, uint32_t last_number,
+                                                 unsigned xa_file, unsigned xa_channel,
+                                                 char *why, size_t n) {
+    if (!movie) { stream_fail(why, n, "invalid movie"); return NULL; }
+    PeImpMovieClip clip;
+    const uint32_t eff_last = (!start_sector && !movie->frame_number) ? 0 : last_number;
+    if (!pe_imp_movie_clip(movie, start_sector, eff_last, &clip)) {
+        stream_fail(why, n, "movie clip unavailable");
+        return NULL;
+    }
+    PeImpMovieStream *s = calloc(1, sizeof *s);
+    if (!s) { stream_fail(why, n, "out of memory"); return NULL; }
+    s->legacy = movie;
+    s->legacy_clip = clip;
+    s->width = movie->width;
+    s->height = movie->height;
+    s->start_sector = clip.start_sector;
+    s->end_sector = clip.end_sector;
+    s->first_frame_sector = movie->frame_sector ? movie->frame_sector[clip.first_frame] : 0;
+    if (xa_file || xa_channel) {
+        s->legacy_pcm = pe_imp_movie_pcm(movie, &clip, xa_file, xa_channel,
+                                         &s->legacy_pcm_frames, &s->audio_rate, &s->audio_channels);
+    }
+    s->audio_done = 1;
+    return s;
+}
+
+void pe_imp_movie_stream_info(const PeImpMovieStream *s, PeImpMovieStreamInfo *info) {
+    memset(info, 0, sizeof *info);
+    if (!s) return;
+    info->width = s->width;
+    info->height = s->height;
+    info->start_sector = s->start_sector;
+    info->first_frame_sector = s->first_frame_sector;
+    info->has_sector_timing = s->legacy ? (s->legacy->frame_sector != NULL) : 1;
+    info->is_streaming_disc = s->disc != NULL ? 1 : 0;
+    info->audio_rate = s->audio_rate;
+    info->audio_channels = s->audio_channels;
+}
+
+int pe_imp_movie_stream_pump(PeImpMovieStream *s, uint32_t target_sector, uint32_t lookahead_sectors) {
+    if (!s) return 0;
+    if (s->legacy) {
+        if (!s->legacy->frame_sector) return 1;
+        return target_sector < (s->legacy_clip.end_sector - s->legacy_clip.start_sector);
+    }
+    const uint64_t source64 = (uint64_t)s->start_sector + target_sector;
+    uint64_t want64 = source64 + lookahead_sectors + 1u;
+    if (want64 > s->disc_info.sectors) want64 = s->disc_info.sectors;
+    while (!s->clip_ended && s->next_read_sector < (uint32_t)want64)
+        stream_step_sector(s);
+    if (s->clip_ended && source64 >= s->end_sector) return 0;
+    return 1;
+}
+
+int pe_imp_movie_stream_frame_at(PeImpMovieStream *s, uint32_t target_sector,
+                                 const uint8_t **data, uint32_t *size, uint32_t *frame_index) {
+    *data = NULL;
+    *size = 0;
+    *frame_index = 0;
+    if (!s) return 0;
+    if (s->legacy) {
+        const PeImpMovie *m = s->legacy;
+        const PeImpMovieClip *c = &s->legacy_clip;
+        if (!m->frame_sector) return 0;
+        const uint64_t source64 = (uint64_t)c->start_sector + target_sector;
+        if (source64 < m->frame_sector[c->first_frame]) return 0;
+        uint32_t f = c->first_frame;
+        while (f + 1 < c->end_frame && m->frame_sector[f + 1] <= source64) f++;
+        *data = m->frame_data + m->offset[f];
+        *size = m->size[f];
+        *frame_index = f - c->first_frame;
+        return 1;
+    }
+    const uint64_t source64 = (uint64_t)s->start_sector + target_sector;
+    while (!s->clip_ended && s->next_read_sector <= source64)
+        stream_step_sector(s);
+    while (s->fq_count && s->fq[s->fq_head].sector <= source64)
+        stream_pop_frame_to_cur(s);
+    if (!s->has_cur_frame || s->cur_frame.sector > source64) return 0;
+    *data = s->cur_frame.data;
+    *size = s->cur_frame.size;
+    *frame_index = s->cur_frame.index;
+    return 1;
+}
+
+int pe_imp_movie_stream_next_frame(PeImpMovieStream *s, const uint8_t **data, uint32_t *size,
+                                   uint32_t *frame_index) {
+    *data = NULL;
+    *size = 0;
+    *frame_index = 0;
+    if (!s) return 0;
+    if (s->legacy) {
+        const PeImpMovie *m = s->legacy;
+        const PeImpMovieClip *c = &s->legacy_clip;
+        const uint32_t f = c->first_frame + s->legacy_next_frame;
+        if (f >= c->end_frame) return 0;
+        *data = m->frame_data + m->offset[f];
+        *size = m->size[f];
+        *frame_index = s->legacy_next_frame++;
+        return 1;
+    }
+    while (!s->fq_count && !s->clip_ended)
+        stream_step_sector(s);
+    if (!stream_pop_frame_to_cur(s)) return 0;
+    *data = s->cur_frame.data;
+    *size = s->cur_frame.size;
+    *frame_index = s->cur_frame.index;
+    return 1;
+}
+
+uint32_t pe_imp_movie_stream_read_audio(PeImpMovieStream *s, int16_t *out, uint32_t max_frames, int *eof) {
+    if (eof) *eof = 1;
+    if (!s || !out || !max_frames || !s->audio_channels) return 0;
+    if (s->legacy) {
+        if (!s->legacy_pcm || s->legacy_pcm_pos >= s->legacy_pcm_frames) {
+            if (eof) *eof = 1;
+            return 0;
+        }
+        uint32_t avail = s->legacy_pcm_frames - s->legacy_pcm_pos;
+        uint32_t take = avail < max_frames ? avail : max_frames;
+        memcpy(out, s->legacy_pcm + (size_t)s->legacy_pcm_pos * s->audio_channels,
+               (size_t)take * s->audio_channels * sizeof *out);
+        s->legacy_pcm_pos += take;
+        if (eof) *eof = s->legacy_pcm_pos >= s->legacy_pcm_frames ? 1 : 0;
+        return take;
+    }
+    uint32_t safe = s->pcm_count;
+    if (!s->audio_done && s->audio_rate) {
+        const uint32_t confirmed_sector = s->clip_ended ? s->end_sector
+            : (s->asm_expected ? s->asm_sector : s->next_read_sector);
+        const uint64_t confirmed_frames = confirmed_sector > s->start_sector
+            ? (uint64_t)(confirmed_sector - s->start_sector) * (s->audio_rate / PE_IMP_MOVIE_SECTOR_HZ)
+            : 0u;
+        const uint32_t read_cursor = s->audio_written_frames >= s->pcm_count
+            ? s->audio_written_frames - s->pcm_count : 0u;
+        safe = confirmed_frames > read_cursor ? (uint32_t)(confirmed_frames - read_cursor) : 0u;
+        if (safe > s->pcm_count) safe = s->pcm_count;
+    }
+    uint32_t take = safe < max_frames ? safe : max_frames;
+    if (take) {
+        memcpy(out, s->pcm + (size_t)s->pcm_head * s->audio_channels,
+               (size_t)take * s->audio_channels * sizeof *out);
+        s->pcm_head += take;
+        s->pcm_count -= take;
+        if (!s->pcm_count) s->pcm_head = 0;
+    }
+    if (eof) *eof = (s->audio_done && !s->pcm_count) ? 1 : 0;
+    return take;
+}
+
+void pe_imp_movie_stream_close(PeImpMovieStream *s) {
+    if (!s) return;
+    if (s->disc) pe_imp_disc_close(s->disc);
+    free(s->asm_buf);
+    free(s->cur_frame.data);
+    for (uint32_t i = 0; i < s->fq_count; i++) free(s->fq[s->fq_head + i].data);
+    free(s->fq);
+    free(s->pxa);
+    free(s->pcm);
+    pe_imp_movie_free(s->legacy);
+    free(s->legacy_pcm);
+    free(s);
 }

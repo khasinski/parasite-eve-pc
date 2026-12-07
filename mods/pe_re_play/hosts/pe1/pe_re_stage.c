@@ -140,14 +140,15 @@ void pe_re_stage_set_blackout(int on) { s_host_blackout = on != 0; }
 static int s_shade = 128, s_curtain, s_hold;           /* a door's fade: picture brightness, black, no walking */
 static uint16_t *s_original_picture;
 static struct {
-    PeImpMovie *asset;
-    PeImpMovieClip clip;
+    PeImpMovieStream *stream;
+    PeImpMovieStreamInfo info;
     uint8_t *rgb;
     uint16_t *pixels, *native_picture;
     uint32_t start_vblank, frame, hz, sector;
     SDL_AudioStream *audio;
     unsigned audio_rate, audio_channels;
-    int audio_bytes;
+    uint64_t audio_bytes;
+    int audio_flushed;
 } s_movie;
 static uint16_t *s_picture;                            /* the room's picture as uploaded, kept for battles */
 /* The room behind a battle: the trip's fight takes place in a PE room, but its picture is
@@ -372,7 +373,7 @@ static int on_move(void *ctx, void *user) {
     (void)user;
     const FieldActor *aya = ctx;
     if (aya != g_PlayerEntity) return 0;
-    if (s_movie.asset && !s_show) return 1;
+    if (s_movie.stream && !s_show) return 1;
     if (!s_show || !s_walk.active) return 0;
     const int free_field = pe_free_field();
     if (!free_field || s_backdrop.armed || pe_re_box_busy() || s_hold || s_scene_locked || s_climb.row.b) {
@@ -1210,22 +1211,44 @@ static void upload_movie_picture(uint16_t *pixels) {
 /* The STR header describes the visible rectangle. MDEC decodes complete blocks. */
 static unsigned movie_stride(unsigned size) { return (size + 15) & ~15u; }
 
-static int draw_movie_frame(uint32_t frame) {
-    const PeImpMovie *m = s_movie.asset;
+enum { MOVIE_LOOKAHEAD_SECTORS = 75u };
+
+static void pump_movie_audio(PeImpMovieStream *stream, SDL_AudioStream *audio, unsigned channels,
+                             uint64_t *bytes_pushed, int *flushed) {
+    if (!stream || !audio || !channels || *flushed) return;
+    int16_t buf[4096];
+    const uint32_t max_frames = (uint32_t)(sizeof buf / (channels * sizeof buf[0]));
+    int eof = 0;
+    for (;;) {
+        uint32_t got = pe_imp_movie_stream_read_audio(stream, buf, max_frames, &eof);
+        if (got) {
+            const int bytes = (int)(got * channels * sizeof(int16_t));
+            if (SDL_PutAudioStreamData(audio, buf, bytes)) *bytes_pushed += (uint64_t)bytes;
+        }
+        if (eof) {
+            SDL_FlushAudioStream(audio);
+            *flushed = 1;
+            break;
+        }
+        if (got < max_frames) break;
+    }
+}
+
+static int draw_movie_frame(const uint8_t *data, uint32_t size, uint32_t frame) {
+    const unsigned mw = s_movie.info.width, mh = s_movie.info.height;
     char why[160] = "";
-    if (pe_imp_mdec_decode(m->frame_data + m->offset[frame], m->size[frame],
-                           movie_stride(m->width), movie_stride(m->height), s_movie.rgb, why, sizeof why)) {
+    if (pe_imp_mdec_decode(data, size, movie_stride(mw), movie_stride(mh), s_movie.rgb, why, sizeof why)) {
         pe_mod_log(NULL, "RE2 movie frame %u: %s", (unsigned)frame, why);
         return 0;
     }
     /* Fit the source in the PE field viewport, with opaque black bars. */
-    const unsigned width = m->width * FIELD_H > m->height * PIC_W ? PIC_W : m->width * FIELD_H / m->height;
-    const unsigned height = m->width * FIELD_H > m->height * PIC_W ? m->height * PIC_W / m->width : FIELD_H;
+    const unsigned width = mw * FIELD_H > mh * PIC_W ? PIC_W : mw * FIELD_H / mh;
+    const unsigned height = mw * FIELD_H > mh * PIC_W ? mh * PIC_W / mw : FIELD_H;
     const unsigned left = (PIC_W - width) / 2, top = (PIC_H - height) / 2;
     for (unsigned i = 0; i < PIC_W * PIC_H; i++) s_movie.pixels[i] = 0x8000;
     for (unsigned y = 0; y < height; y++) {
         for (unsigned x = 0; x < width; x++) {
-            const uint8_t *rgb = s_movie.rgb + 3 * ((y * m->height / height) * movie_stride(m->width) + x * m->width / width);
+            const uint8_t *rgb = s_movie.rgb + 3 * ((y * mh / height) * movie_stride(mw) + x * mw / width);
             uint16_t pixel = (uint16_t)((rgb[0] >> 3) | (rgb[1] >> 3) << 5 | (rgb[2] >> 3) << 10);
             s_movie.pixels[(top + y) * PIC_W + left + x] = pixel ? pixel : 0x8000;
         }
@@ -1237,7 +1260,7 @@ static int draw_movie_frame(uint32_t frame) {
 
 static void clear_movie(void) {
     if (s_movie.audio) SDL_DestroyAudioStream(s_movie.audio);
-    pe_imp_movie_free(s_movie.asset);
+    pe_imp_movie_stream_close(s_movie.stream);
     free(s_movie.rgb);
     free(s_movie.pixels);
     free(s_movie.native_picture);
@@ -1247,42 +1270,36 @@ static void clear_movie(void) {
 static void start_movie_audio(void) {
     const char *clock = SDL_getenv("PSYZ_AUDIO_CLOCK");
     if (clock && !strcmp(clock, "video")) return;    /* deterministic headless playback */
-    uint32_t frames;
-    /* RE2's movie player sets its CD-XA filter to file 1, channel 1. */
-    int16_t *pcm = pe_imp_movie_pcm(s_movie.asset, &s_movie.clip, 1, 1, &frames,
-                                   &s_movie.audio_rate, &s_movie.audio_channels);
-    if (!pcm) return;
+    if (!s_movie.info.audio_rate || !s_movie.info.audio_channels) return;
+    s_movie.audio_rate = s_movie.info.audio_rate;
+    s_movie.audio_channels = s_movie.info.audio_channels;
     SDL_AudioSpec spec = {SDL_AUDIO_S16, (int)s_movie.audio_channels, (int)s_movie.audio_rate};
     SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-    const int bytes = (int)(frames * s_movie.audio_channels * sizeof *pcm);
     if (stream && SDL_SetAudioStreamGain(stream, (float)Psyz_AudioGetOutputVolume() / 100.0f) &&
-        SDL_PutAudioStreamData(stream, pcm, bytes) && SDL_FlushAudioStream(stream) && SDL_ResumeAudioStreamDevice(stream)) {
+        SDL_ResumeAudioStreamDevice(stream)) {
         s_movie.audio = stream;
-        s_movie.audio_bytes = bytes;
+        s_movie.audio_bytes = 0;
+        s_movie.audio_flushed = 0;
+        pump_movie_audio(s_movie.stream, s_movie.audio, s_movie.audio_channels,
+                         &s_movie.audio_bytes, &s_movie.audio_flushed);
     } else if (stream) {
         SDL_DestroyAudioStream(stream);
     }
-    free(pcm);
 }
 
 int pe_re_stage_movie_start(const char *asset, unsigned start_sector, unsigned last_frame, int silent) {
     char why[160] = "";
-    if (s_movie.asset || s_backdrop.on || (!s_show && !pe_free_field())) return 0;
-    if (pe_imp_catalog_movie(s_store, asset, &s_movie.asset, why, sizeof why)) {
+    if (s_movie.stream || s_backdrop.on || (!s_show && !pe_free_field())) return 0;
+    /* RE2's movie player sets its CD-XA filter to file 1, channel 1. */
+    const unsigned xa_file = silent ? 0u : 1u;
+    const unsigned xa_chan = silent ? 0u : 1u;
+    if (pe_imp_catalog_movie_open(s_store, asset, start_sector, last_frame, xa_file, xa_chan,
+                                  &s_movie.stream, why, sizeof why)) {
         pe_mod_log(NULL, "%s: %s", asset, why);
         return 0;
     }
-    const PeImpMovie *m = s_movie.asset;
-    const PeImpMovieClip *clip = &s_movie.clip;
-    /* Older imports can play from the beginning, but cannot seek or match STR frame numbers. */
-    if (!start_sector && !m->frame_number) last_frame = 0;
-    if (!pe_imp_movie_clip(m, start_sector, last_frame, &s_movie.clip)) {
-        pe_mod_log(NULL, "%s: clip at sector %u through frame %u unavailable (rescan raw disc for movie timing)",
-                   asset, start_sector, last_frame);
-        clear_movie();
-        return 0;
-    }
-    s_movie.rgb = malloc((size_t)movie_stride(m->width) * movie_stride(m->height) * 3);
+    pe_imp_movie_stream_info(s_movie.stream, &s_movie.info);
+    s_movie.rgb = malloc((size_t)movie_stride(s_movie.info.width) * movie_stride(s_movie.info.height) * 3);
     s_movie.pixels = malloc(PIC_W * PIC_H * sizeof *s_movie.pixels);
     if (!s_show) s_movie.native_picture = malloc(PIC_W * PIC_H * sizeof *s_movie.native_picture);
     if (!s_movie.rgb || !s_movie.pixels || (!s_show && !s_movie.native_picture)) {
@@ -1296,11 +1313,18 @@ int pe_re_stage_movie_start(const char *asset, unsigned start_sector, unsigned l
         StoreImage(&rect, s_movie.native_picture);
         DrawSync(0);
     }
-    if (!draw_movie_frame(clip->first_frame)) {
+    const uint8_t *fdata = NULL;
+    uint32_t fsize = 0, fidx = 0;
+    int got_first = s_movie.info.has_sector_timing
+        ? pe_imp_movie_stream_frame_at(s_movie.stream,
+                                       s_movie.info.first_frame_sector - s_movie.info.start_sector,
+                                       &fdata, &fsize, &fidx)
+        : pe_imp_movie_stream_next_frame(s_movie.stream, &fdata, &fsize, &fidx);
+    if (!got_first || !draw_movie_frame(fdata, fsize, fidx)) {
         clear_movie();
         return 0;
     }
-    if (m->frame_sector && m->frame_sector[clip->first_frame] > clip->start_sector) {
+    if (s_movie.info.has_sector_timing && s_movie.info.first_frame_sector > s_movie.info.start_sector) {
         for (unsigned i = 0; i < PIC_W * PIC_H; i++) s_movie.pixels[i] = 0x8000;
         upload_movie_picture(s_movie.pixels);
         s_movie.frame = UINT32_MAX;
@@ -1312,25 +1336,29 @@ int pe_re_stage_movie_start(const char *asset, unsigned start_sector, unsigned l
 }
 
 int pe_re_stage_movie_tick(void) {
-    const PeImpMovie *m = s_movie.asset;
-    if (!m) return 0;
+    if (!s_movie.stream) return 0;
     const uint32_t now = (uint32_t)Psyz_VideoVSync(-1);
     const uint32_t elapsed = now - s_movie.start_vblank;
-    if (!m->frame_sector) {
+    if (!s_movie.info.has_sector_timing) {
         /* Older MOV1 imports have frame order only. */
-        const uint64_t frame = (uint64_t)elapsed * 15 / s_movie.hz;
-        return frame < m->frames && (frame == s_movie.frame || draw_movie_frame((uint32_t)frame));
+        const uint64_t target = (uint64_t)elapsed * 15 / s_movie.hz;
+        if (target == s_movie.frame) return 1;
+        const uint8_t *fdata = NULL;
+        uint32_t fsize = 0, fidx = s_movie.frame;
+        while (fidx < target) {
+            if (!pe_imp_movie_stream_next_frame(s_movie.stream, &fdata, &fsize, &fidx)) return 0;
+        }
+        return fdata ? draw_movie_frame(fdata, fsize, fidx) : 1;
     }
 
-    const PeImpMovieClip *clip = &s_movie.clip;
     uint32_t sector = (uint32_t)((uint64_t)elapsed * PE_IMP_MOVIE_SECTOR_HZ / s_movie.hz);
     if (s_movie.audio) {
         const int queued = SDL_GetAudioStreamQueued(s_movie.audio);
-        if (queued >= 0 && queued <= s_movie.audio_bytes) {
+        if (queued >= 0 && (uint64_t)queued <= s_movie.audio_bytes) {
             /* The stream reports queued source bytes, before device resampling. */
-            const unsigned frames = (unsigned)(s_movie.audio_bytes - queued) /
+            const uint64_t frames = (s_movie.audio_bytes - (uint64_t)queued) /
                                     (s_movie.audio_channels * sizeof(int16_t));
-            sector = frames / (s_movie.audio_rate / PE_IMP_MOVIE_SECTOR_HZ);
+            sector = (uint32_t)(frames / (s_movie.audio_rate / PE_IMP_MOVIE_SECTOR_HZ));
         } else {
             SDL_DestroyAudioStream(s_movie.audio);
             s_movie.audio = NULL;
@@ -1338,18 +1366,19 @@ int pe_re_stage_movie_tick(void) {
             sector = s_movie.sector;
         }
     }
-    if (sector >= clip->end_sector - clip->start_sector) return 0;
     if (sector < s_movie.sector) sector = s_movie.sector;
     s_movie.sector = sector;
-    const uint32_t source_sector = sector + clip->start_sector;
-    if (source_sector < m->frame_sector[clip->first_frame]) return 1;
-    uint32_t frame = s_movie.frame == UINT32_MAX ? clip->first_frame : s_movie.frame;
-    while (frame + 1 < clip->end_frame && m->frame_sector[frame + 1] <= source_sector) frame++;
-    return frame == s_movie.frame || draw_movie_frame(frame);
+    if (!pe_imp_movie_stream_pump(s_movie.stream, sector, MOVIE_LOOKAHEAD_SECTORS)) return 0;
+    pump_movie_audio(s_movie.stream, s_movie.audio, s_movie.audio_channels,
+                     &s_movie.audio_bytes, &s_movie.audio_flushed);
+    const uint8_t *fdata = NULL;
+    uint32_t fsize = 0, fidx = 0;
+    if (!pe_imp_movie_stream_frame_at(s_movie.stream, sector, &fdata, &fsize, &fidx)) return 1;
+    return fidx == s_movie.frame || draw_movie_frame(fdata, fsize, fidx);
 }
 
 void pe_re_stage_movie_stop(void) {
-    if (!s_movie.asset) return;
+    if (!s_movie.stream) return;
     if (s_movie.native_picture) upload_movie_picture(s_movie.native_picture);
     else if (s_show && s_picture) upload_movie_picture(s_picture);
     clear_movie();
@@ -1357,31 +1386,32 @@ void pe_re_stage_movie_stop(void) {
 
 /* ---- Title screen RGB24 (320x240) movie keyframe & attract playback ---- */
 typedef struct {
-    PeImpMovie *asset;
-    PeImpMovieClip clip;
+    PeImpMovieStream *stream;
+    PeImpMovieStreamInfo info;
     uint8_t *rgb;
     SDL_AudioStream *audio;
-    int audio_bytes;
+    uint64_t audio_bytes;
+    int audio_flushed;
     unsigned audio_rate, audio_channels;
-    uint32_t frame;
+    uint32_t frame, sector;
     unsigned elapsed_ms;
 } TitleMovieState;
 
 static TitleMovieState s_title_movie;
 
-static void fit_mdec_to_rgb24(const PeImpMovie *m, const uint8_t *src_rgb, uint8_t *dst_320x240) {
-    const unsigned stride = movie_stride(m->width);
+static void fit_mdec_to_rgb24(unsigned mw, unsigned mh, const uint8_t *src_rgb, uint8_t *dst_320x240) {
+    const unsigned stride = movie_stride(mw);
     const unsigned out_w = 320, out_h = 240;
-    const unsigned width = m->width * out_h > m->height * out_w ? out_w : m->width * out_h / m->height;
-    const unsigned height = m->width * out_h > m->height * out_w ? m->height * out_w / m->width : out_h;
+    const unsigned width = mw * out_h > mh * out_w ? out_w : mw * out_h / mh;
+    const unsigned height = mw * out_h > mh * out_w ? mh * out_w / mw : out_h;
     const unsigned left = (out_w - width) / 2, top = (out_h - height) / 2;
     memset(dst_320x240, 0, out_w * out_h * 3);
     for (unsigned y = 0; y < height; ++y) {
-        const unsigned sy = y * m->height / height;
+        const unsigned sy = y * mh / height;
         uint8_t *dst_row = dst_320x240 + ((top + y) * out_w + left) * 3;
         const uint8_t *src_row = src_rgb + sy * stride * 3;
         for (unsigned x = 0; x < width; ++x) {
-            const uint8_t *sp = src_row + (x * m->width / width) * 3;
+            const uint8_t *sp = src_row + (x * mw / width) * 3;
             dst_row[x * 3 + 0] = sp[0];
             dst_row[x * 3 + 1] = sp[1];
             dst_row[x * 3 + 2] = sp[2];
@@ -1391,29 +1421,38 @@ static void fit_mdec_to_rgb24(const PeImpMovie *m, const uint8_t *src_rgb, uint8
 
 int pe_re_stage_title_movie_frame(const char *asset, unsigned frame_index, uint8_t *rgb24_320x240) {
     if (!asset || !rgb24_320x240 || !s_store[0]) return 0;
-    PeImpMovie *m = NULL;
+    PeImpMovieStream *stream = NULL;
     char why[160] = "";
-    if (pe_imp_catalog_movie(s_store, asset, &m, why, sizeof why) || !m || !m->frames) {
-        pe_imp_movie_free(m);
+    if (pe_imp_catalog_movie_open(s_store, asset, 0, 0, 0, 0, &stream, why, sizeof why) || !stream) {
+        pe_imp_movie_stream_close(stream);
         return 0;
     }
-    if (frame_index >= m->frames) frame_index = m->frames - 1;
-    const unsigned sw = movie_stride(m->width), sh = movie_stride(m->height);
-    uint8_t *tmp = malloc((size_t)sw * sh * 3);
-    int ok = 0;
-    if (tmp && !pe_imp_mdec_decode(m->frame_data + m->offset[frame_index], m->size[frame_index],
-                                   sw, sh, tmp, why, sizeof why)) {
-        fit_mdec_to_rgb24(m, tmp, rgb24_320x240);
-        ok = 1;
+    PeImpMovieStreamInfo info;
+    pe_imp_movie_stream_info(stream, &info);
+    const uint8_t *fdata = NULL, *last_data = NULL;
+    uint32_t fsize = 0, last_size = 0, fidx = 0;
+    while (pe_imp_movie_stream_next_frame(stream, &fdata, &fsize, &fidx)) {
+        last_data = fdata;
+        last_size = fsize;
+        if (fidx >= frame_index) break;
     }
-    free(tmp);
-    pe_imp_movie_free(m);
+    int ok = 0;
+    if (last_data && last_size) {
+        const unsigned sw = movie_stride(info.width), sh = movie_stride(info.height);
+        uint8_t *tmp = malloc((size_t)sw * sh * 3);
+        if (tmp && !pe_imp_mdec_decode(last_data, last_size, sw, sh, tmp, why, sizeof why)) {
+            fit_mdec_to_rgb24(info.width, info.height, tmp, rgb24_320x240);
+            ok = 1;
+        }
+        free(tmp);
+    }
+    pe_imp_movie_stream_close(stream);
     return ok;
 }
 
 void pe_re_stage_title_movie_stop(void) {
     if (s_title_movie.audio) SDL_DestroyAudioStream(s_title_movie.audio);
-    pe_imp_movie_free(s_title_movie.asset);
+    pe_imp_movie_stream_close(s_title_movie.stream);
     free(s_title_movie.rgb);
     memset(&s_title_movie, 0, sizeof s_title_movie);
 }
@@ -1422,77 +1461,91 @@ int pe_re_stage_title_movie_start(const char *asset) {
     pe_re_stage_title_movie_stop();
     if (!asset || !s_store[0]) return 0;
     char why[160] = "";
-    if (pe_imp_catalog_movie(s_store, asset, &s_title_movie.asset, why, sizeof why) ||
-        !s_title_movie.asset || !s_title_movie.asset->frames) {
+    if (pe_imp_catalog_movie_open(s_store, asset, 0, 0, 1, 1, &s_title_movie.stream, why, sizeof why) ||
+        !s_title_movie.stream) {
         pe_re_stage_title_movie_stop();
         return 0;
     }
-    const PeImpMovie *m = s_title_movie.asset;
-    if (!pe_imp_movie_clip(m, 0, 0, &s_title_movie.clip)) {
-        pe_re_stage_title_movie_stop();
-        return 0;
-    }
-    s_title_movie.rgb = malloc((size_t)movie_stride(m->width) * movie_stride(m->height) * 3);
+    pe_imp_movie_stream_info(s_title_movie.stream, &s_title_movie.info);
+    s_title_movie.rgb = malloc((size_t)movie_stride(s_title_movie.info.width) *
+                               movie_stride(s_title_movie.info.height) * 3);
     if (!s_title_movie.rgb) {
         pe_re_stage_title_movie_stop();
         return 0;
     }
     s_title_movie.frame = UINT32_MAX;
+    s_title_movie.sector = 0;
     s_title_movie.elapsed_ms = 0;
 
     const char *clock = SDL_getenv("PSYZ_AUDIO_CLOCK");
-    if (!clock || strcmp(clock, "video") != 0) {
-        uint32_t frames = 0;
-        int16_t *pcm = pe_imp_movie_pcm(m, &s_title_movie.clip, 1, 1, &frames,
-                                        &s_title_movie.audio_rate, &s_title_movie.audio_channels);
-        if (pcm) {
-            SDL_AudioSpec spec = {SDL_AUDIO_S16, (int)s_title_movie.audio_channels, (int)s_title_movie.audio_rate};
-            SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-            const int bytes = (int)(frames * s_title_movie.audio_channels * sizeof *pcm);
-            if (stream && SDL_SetAudioStreamGain(stream, (float)Psyz_AudioGetOutputVolume() / 100.0f) &&
-                SDL_PutAudioStreamData(stream, pcm, bytes) && SDL_FlushAudioStream(stream) &&
-                SDL_ResumeAudioStreamDevice(stream)) {
-                s_title_movie.audio = stream;
-                s_title_movie.audio_bytes = bytes;
-            } else if (stream) {
-                SDL_DestroyAudioStream(stream);
-            }
-            free(pcm);
+    if ((!clock || strcmp(clock, "video") != 0) &&
+        s_title_movie.info.audio_rate && s_title_movie.info.audio_channels) {
+        s_title_movie.audio_rate = s_title_movie.info.audio_rate;
+        s_title_movie.audio_channels = s_title_movie.info.audio_channels;
+        SDL_AudioSpec spec = {SDL_AUDIO_S16, (int)s_title_movie.audio_channels, (int)s_title_movie.audio_rate};
+        SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+        if (stream && SDL_SetAudioStreamGain(stream, (float)Psyz_AudioGetOutputVolume() / 100.0f) &&
+            SDL_ResumeAudioStreamDevice(stream)) {
+            s_title_movie.audio = stream;
+            pump_movie_audio(s_title_movie.stream, s_title_movie.audio, s_title_movie.audio_channels,
+                             &s_title_movie.audio_bytes, &s_title_movie.audio_flushed);
+        } else if (stream) {
+            SDL_DestroyAudioStream(stream);
         }
     }
     return 1;
 }
 
 int pe_re_stage_title_movie_tick(uint8_t *rgb24_320x240, unsigned dt_ms) {
-    const PeImpMovie *m = s_title_movie.asset;
-    if (!m || !rgb24_320x240) return 0;
+    if (!s_title_movie.stream || !rgb24_320x240) return 0;
     s_title_movie.elapsed_ms += dt_ms;
 
-    uint32_t target = 0;
-    if (s_title_movie.audio && s_title_movie.audio_rate > 0) {
-        const int queued = SDL_GetAudioStreamQueued(s_title_movie.audio);
-        if (queued >= 0 && queued <= s_title_movie.audio_bytes) {
-            const unsigned played_frames = (unsigned)(s_title_movie.audio_bytes - queued) /
-                                           (s_title_movie.audio_channels * sizeof(int16_t));
-            const uint64_t played_ms = (uint64_t)played_frames * 1000u / s_title_movie.audio_rate;
-            target = (uint32_t)(played_ms * 15u / 1000u);
-        } else {
-            target = (uint32_t)((uint64_t)s_title_movie.elapsed_ms * 15u / 1000u);
+    if (!s_title_movie.info.has_sector_timing) {
+        uint32_t target = (uint32_t)((uint64_t)s_title_movie.elapsed_ms * 15u / 1000u);
+        if (target == s_title_movie.frame) return 1;
+        const uint8_t *fdata = NULL;
+        uint32_t fsize = 0, fidx = s_title_movie.frame == UINT32_MAX ? 0 : s_title_movie.frame;
+        while (s_title_movie.frame == UINT32_MAX || fidx < target) {
+            if (!pe_imp_movie_stream_next_frame(s_title_movie.stream, &fdata, &fsize, &fidx)) return 0;
+            if (s_title_movie.frame == UINT32_MAX && fidx == target) break;
         }
-    } else {
-        target = (uint32_t)((uint64_t)s_title_movie.elapsed_ms * 15u / 1000u);
+        if (fdata) {
+            char why[160] = "";
+            if (pe_imp_mdec_decode(fdata, fsize, movie_stride(s_title_movie.info.width),
+                                   movie_stride(s_title_movie.info.height), s_title_movie.rgb, why, sizeof why))
+                return 0;
+            fit_mdec_to_rgb24(s_title_movie.info.width, s_title_movie.info.height,
+                              s_title_movie.rgb, rgb24_320x240);
+            s_title_movie.frame = fidx;
+        }
+        return 1;
     }
 
-    if (target >= m->frames) return 0;
-    if (target != s_title_movie.frame) {
-        char why[160] = "";
-        if (pe_imp_mdec_decode(m->frame_data + m->offset[target], m->size[target],
-                               movie_stride(m->width), movie_stride(m->height),
-                               s_title_movie.rgb, why, sizeof why)) {
-            return 0;
+    uint32_t sector = (uint32_t)((uint64_t)s_title_movie.elapsed_ms * PE_IMP_MOVIE_SECTOR_HZ / 1000u);
+    if (s_title_movie.audio && s_title_movie.audio_rate > 0) {
+        const int queued = SDL_GetAudioStreamQueued(s_title_movie.audio);
+        if (queued >= 0 && (uint64_t)queued <= s_title_movie.audio_bytes) {
+            const uint64_t played_frames = (s_title_movie.audio_bytes - (uint64_t)queued) /
+                                           (s_title_movie.audio_channels * sizeof(int16_t));
+            sector = (uint32_t)(played_frames / (s_title_movie.audio_rate / PE_IMP_MOVIE_SECTOR_HZ));
         }
-        fit_mdec_to_rgb24(m, s_title_movie.rgb, rgb24_320x240);
-        s_title_movie.frame = target;
+    }
+    if (sector < s_title_movie.sector) sector = s_title_movie.sector;
+    s_title_movie.sector = sector;
+    if (!pe_imp_movie_stream_pump(s_title_movie.stream, sector, MOVIE_LOOKAHEAD_SECTORS)) return 0;
+    pump_movie_audio(s_title_movie.stream, s_title_movie.audio, s_title_movie.audio_channels,
+                     &s_title_movie.audio_bytes, &s_title_movie.audio_flushed);
+    const uint8_t *fdata = NULL;
+    uint32_t fsize = 0, fidx = 0;
+    if (pe_imp_movie_stream_frame_at(s_title_movie.stream, sector, &fdata, &fsize, &fidx) &&
+        fidx != s_title_movie.frame) {
+        char why[160] = "";
+        if (pe_imp_mdec_decode(fdata, fsize, movie_stride(s_title_movie.info.width),
+                               movie_stride(s_title_movie.info.height), s_title_movie.rgb, why, sizeof why))
+            return 0;
+        fit_mdec_to_rgb24(s_title_movie.info.width, s_title_movie.info.height,
+                          s_title_movie.rgb, rgb24_320x240);
+        s_title_movie.frame = fidx;
     }
     return 1;
 }
@@ -2767,7 +2820,7 @@ static int on_background(void *ctx, void *user) {
         draw_bolts((RenderNativeTag *)b->ordering, b->slot);
         return 1;
     }
-    if (!s_show && !s_movie.asset) {
+    if (!s_show && !s_movie.stream) {
         if (!s_host_blackout) return 0;
         if (b->stage == 0) return 1;                   /* skip host room tiles (e.g. Central Park) */
         if (b->slot < 0 || b->slot > 1 || !b->ordering) return 1;
@@ -2788,7 +2841,7 @@ static int on_background(void *ctx, void *user) {
     if (b->slot < 0 || b->slot > 1 || !b->ordering) return 0;
     RenderNativeTag *ordering = b->ordering;
     RenderTexturedQuad *quads = s_quads[b->slot];
-    if (s_movie.asset) {
+    if (s_movie.stream) {
         picture_quad(&quads[0], 0, PIC_TOP, PIC_SPLIT, PIC_TOP + FIELD_H);
         picture_quad(&quads[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
         link_quad(&ordering[0], &quads[0]);
@@ -3046,7 +3099,7 @@ void pe_re_stage_scene_controls(int locked, int move_mode) {
     s_scene_locked = locked;
     s_scene_pose = pose;
     s_scene_reverse = reverse;
-    if (locked && s_movie.asset && !s_show) g_FieldPadPressed = 0;
+    if (locked && s_movie.stream && !s_show) g_FieldPadPressed = 0;
     else if (locked) g_FieldPadPressed &= ~0x80u;  /* the native Aya inventory shortcut */
 }
 void pe_re_stage_fade(int shade, int curtain, int hold) { s_shade = shade, s_curtain = curtain, s_hold = hold; }

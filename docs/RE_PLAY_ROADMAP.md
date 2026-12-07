@@ -138,10 +138,12 @@ disc images / folders, keeping the neutral in-memory types and existing
       battle enemy packs via `enemy_ensure()`) and updated `F1 > Import`
       (`mods/pe_import`) descriptions, signature bump (`store disc-backed-1`),
       and handle-pool cleanup (`pe_imp_catalog_release()`).
-- [ ] Incremental sector-by-sector playback streaming for `.STR` movies and
-      CD-XA audio (scans no longer copy media out of the disc image, and
-      playback reads on demand; streaming sectors incrementally during playback
-      to avoid buffering a full `.STR` in RAM is left as a follow-up).
+- [x] Incremental sector-by-sector playback streaming for `.STR` movies and
+      interleaved CD-XA audio (`PeImpMovieStream`, `pe_imp_catalog_movie_open`,
+      `pe_imp_disc_read_str_sector`): `pe_re_stage.c` streams video frames and
+      XA PCM directly from the disc image in a bounded ~75-sector lookahead
+      window without buffering the full `.STR` file in RAM, falling back
+      transparently to legacy extracted `movie.bin` stores (`mod-rdt`).
 
 ## 9. Keep hosts and guests apart
 

@@ -1174,6 +1174,76 @@ int pe_imp_catalog_movie(const char *root, const char *id, PeImpMovie **out, cha
     return 0;
 }
 
+int pe_imp_catalog_movie_open(const char *root, const char *asset_id,
+                              uint32_t start_sector, uint32_t last_number,
+                              unsigned xa_file, unsigned xa_channel,
+                              PeImpMovieStream **out, char *why, size_t n) {
+    *out = NULL;
+    if (!root || !asset_id) {
+        if (why && n) snprintf(why, n, "invalid catalog movie request");
+        return -1;
+    }
+    char game[16] = "", cat_path[PE_IMP_PATH_MAX];
+    const char *colon = strchr(asset_id, ':');
+    if (!colon || colon == asset_id || (size_t)(colon - asset_id) >= sizeof game) {
+        if (why && n) snprintf(why, n, "%s is not a <game>:<id> asset ID", asset_id);
+        return -1;
+    }
+    memcpy(game, asset_id, (size_t)(colon - asset_id));
+    if (strspn(game, "abcdefghijklmnopqrstuvwxyz0123456789-_") != strlen(game) ||
+        !local_id_ok(colon + 1) ||
+        snprintf(cat_path, sizeof cat_path, "%s/%s/catalog.json", root, game) >= (int)sizeof cat_path) {
+        if (why && n) snprintf(why, n, "invalid catalog asset ID or path");
+        return -1;
+    }
+    Entry *e = cat_find(catalog_cached(root, game, cat_path), asset_id);
+    if (!e || !e->srcs) {
+        if (why && n) snprintf(why, n, "%s is not in the catalog: scan its disc first", asset_id);
+        return -1;
+    }
+    if (strcmp(e->type, pe_imp_type_name(PE_IMP_MOVIE))) {
+        if (why && n) snprintf(why, n, "%s is a %s, expected Movie", asset_id, e->type);
+        return -1;
+    }
+    qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
+
+    int tried_disc_str = 0;
+    for (int i = 0; i < e->srcs; i++) {
+        const Source *src = &e->src[i];
+        if (!src->image[0] || !src->path[0]) continue;
+        const char *disc_file = discmap_find(&s_cached.discs, src->image);
+        if (!disc_file) continue;
+        PeImpDisc *d = pe_imp_disc_open(disc_file, NULL, 0);
+        if (!d) continue;
+        int file_idx = pe_imp_disc_find(d, src->path);
+        PeImpDiscStrInfo info;
+        if (file_idx < 0 || pe_imp_disc_str_info(d, file_idx, &info, NULL, 0)) {
+            pe_imp_disc_close(d);
+            continue;
+        }
+        tried_disc_str = 1;
+        PeImpMovieStream *s = pe_imp_movie_stream_from_disc(d, &info, start_sector, last_number,
+                                                            xa_file, xa_channel, why, n);
+        if (s) {
+            *out = s;
+            return 0;
+        }
+        pe_imp_disc_close(d);
+    }
+    if (tried_disc_str) return -1;
+
+    PeImpMovie *legacy = NULL;
+    if (pe_imp_catalog_movie(root, asset_id, &legacy, why, n)) return -1;
+    PeImpMovieStream *s = pe_imp_movie_stream_from_movie(legacy, start_sector, last_number,
+                                                         xa_file, xa_channel, why, n);
+    if (!s) {
+        pe_imp_movie_free(legacy);
+        return -1;
+    }
+    *out = s;
+    return 0;
+}
+
 int pe_imp_catalog_pictures(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
     void *obj = NULL;
     *out = NULL;
