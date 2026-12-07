@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_imp_internal.h"
 #include "pe_imp_rofs.h"
 
 #define RAW 2352u
@@ -408,4 +409,89 @@ int pe_imp_disc_xa(PeImpDisc *d, int i, uint8_t **data, uint32_t *size, char *wh
 int pe_imp_disc_xa_indexed(PeImpDisc *d, int i, uint8_t **data, uint32_t *size, char *why, size_t n)
 {
     return disc_xa(d, i, data, size, why, n, 1);
+}
+
+static uint32_t str_le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
+static uint32_t str_le32(const uint8_t *p) { return str_le16(p) | str_le16(p + 2) << 16; }
+
+int pe_imp_disc_probe_str(PeImpDisc *d, int i, int *has_video, char sha_out[65], char *why, size_t n) {
+    enum { PROBE_SECTORS = 64 };
+    *has_video = 0;
+    if (sha_out) sha_out[0] = 0;
+    if (i < 0 || i >= d->files) return fail(why, n, "%s", "no such file");
+    const File *f = &d->file[i];
+    if (f->size > PE_IMP_FILE_MAX) return fail(why, n, "%s is too large", f->name);
+    if (!f->size) return 0;
+
+    uint32_t count = 0;
+    uint8_t sample[PROBE_SECTORS * 32 + 160];
+    size_t sample_len = 0;
+    uint32_t probe = 0;
+
+    if (d->rofs) {
+        uint8_t *buf = NULL;
+        uint32_t sz = 0;
+        if (pe_imp_rofs_read(d->arch[f->arch], f->lba, f->size, &buf, &sz, why, n)) return -1;
+        count = sz / COOKED;
+        probe = count < PROBE_SECTORS ? count : PROBE_SECTORS;
+        for (uint32_t k = 0; k < probe; k++) {
+            const uint8_t *s = buf + (size_t)k * COOKED;
+            if (str_le16(s) == 0x0160 && str_le16(s + 2) == 0x8001) {
+                uint32_t chunks = str_le16(s + 6), bytes = str_le32(s + 12);
+                uint32_t w = str_le16(s + 16), h = str_le16(s + 18);
+                if (chunks && bytes && bytes <= chunks * 2016u && w && h && w <= 1024 && h <= 1024) *has_video = 1;
+            }
+            memcpy(sample + sample_len, s, 32);
+            sample_len += 32;
+        }
+        free(buf);
+    } else if (d->sector == RAW) {
+        uint8_t sector[RAW];
+        if (f->lba >= d->count) return fail(why, n, "%s", "sectors outside the image");
+        if (fseek(d->f, (long)(f->lba * (long long)RAW), SEEK_SET) || fread(sector, 1, RAW, d->f) != RAW)
+            return fail(why, n, "%s", "read error in the image");
+        const int form2 = (f->xa_attributes & 0x1000) || (sector[15] == 2 && (sector[18] & 0x20));
+        const unsigned unit = form2 && f->size % XA_EXTENT_UNIT == 0 ? XA_EXTENT_UNIT : COOKED;
+        count = (f->size + unit - 1) / unit;
+        if (count > d->count - f->lba) return fail(why, n, "%s", "sectors outside the image");
+        if ((uint64_t)count * PE_IMP_XA_RECORD > PE_IMP_FILE_MAX)
+            return fail(why, n, "%s is too large", f->name);
+        probe = count < PROBE_SECTORS ? count : PROBE_SECTORS;
+        for (uint32_t k = 0; k < probe; k++) {
+            if (k && fread(sector, 1, RAW, d->f) != RAW) return fail(why, n, "%s", "read error in the image");
+            if (memcmp(sector, k_sync, sizeof k_sync)) return fail(why, n, "%s", "a sector has no sync pattern");
+            const uint8_t *body = sector + (sector[15] == 2 ? 24 : 16);
+            if (!(sector[15] == 2 && (sector[18] & 0x24) == 0x24) &&
+                str_le16(body) == 0x0160 && str_le16(body + 2) == 0x8001) {
+                uint32_t chunks = str_le16(body + 6), bytes = str_le32(body + 12);
+                uint32_t w = str_le16(body + 16), h = str_le16(body + 18);
+                if (chunks && bytes && bytes <= chunks * 2016u && w && h && w <= 1024 && h <= 1024) *has_video = 1;
+            }
+            memcpy(sample + sample_len, body, 32);
+            sample_len += 32;
+        }
+    } else {
+        count = (f->size + COOKED - 1) / COOKED;
+        if (f->lba > d->count || count > d->count - f->lba)
+            return fail(why, n, "%s", "sectors outside the image");
+        probe = count < PROBE_SECTORS ? count : PROBE_SECTORS;
+        uint8_t sec[COOKED];
+        for (uint32_t k = 0; k < probe; k++) {
+            if (sectors(d, f->lba + k, 1, sec, why, n)) return -1;
+            if (str_le16(sec) == 0x0160 && str_le16(sec + 2) == 0x8001) {
+                uint32_t chunks = str_le16(sec + 6), bytes = str_le32(sec + 12);
+                uint32_t w = str_le16(sec + 16), h = str_le16(sec + 18);
+                if (chunks && bytes && bytes <= chunks * 2016u && w && h && w <= 1024 && h <= 1024) *has_video = 1;
+            }
+            memcpy(sample + sample_len, sec, 32);
+            sample_len += 32;
+        }
+    }
+    if (sha_out) {
+        int meta = snprintf((char *)sample + sample_len, sizeof sample - sample_len,
+                            "|%u|%u|%s", f->size, count, f->name);
+        if (meta > 0 && (size_t)meta < sizeof sample - sample_len) sample_len += (size_t)meta;
+        pe_imp_sha256_hex(sample, sample_len, sha_out);
+    }
+    return 0;
 }

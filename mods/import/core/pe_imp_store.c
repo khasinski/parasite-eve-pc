@@ -1,11 +1,14 @@
-/* The extract-once store and the catalog.
+/* The disc-backed catalog and on-demand loader (with legacy extracted-store fallback).
  *
- *   <root>/<game>/<sha256>/source.json   the file it came from, the reader and its version
- *   <root>/<game>/<sha256>/items.json    [{"id": proposed, "name", "type", "dir": "0"}] (written last)
- *   <root>/<game>/<sha256>/<dir>/...     each item as its type stores itself
- *   <root>/<game>/catalog.json           {"<game>:<id>": {"name", "type", "tags", "sources": [...]}}
+ *   <root>/<game>/discs.json    {"<disc label>": "<full path to disc image or rofs1.dat>"}
+ *   <root>/<game>/sources.json  {"<sha256>": {"platform", "reader", "reader_version", "schema", "items": [...]}}
+ *   <root>/<game>/catalog.json  {"<game>:<id>": {"name", "type", "tags", "sources": [...]}}
  *
- * The store holds another game's data: it lives in the player's preferences and is never shared.
+ * Scanning indexes each disc into those three small JSON files without copying or unpacking asset
+ * payloads onto disk. At load time (pe_imp_catalog_*), the matching PeImpReader decodes the
+ * requested asset directly from the pooled PeImpDisc* handle (with a bounded per-thread raw-file
+ * cache for hot room/sound lookups). Pre-existing extracted <root>/<game>/<sha>/<dir> folders
+ * remain supported as a transparent fallback.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +25,7 @@
 #define MKDIR(p) mkdir(p, 0755)
 #endif
 
+#include "pe_imp_disc_pool.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_pictures.h"
@@ -29,6 +33,8 @@
 #define MAX_ITEMS 4096
 #define MAX_ENTRIES 20000
 #define MAX_SOURCES 16
+#define RAW_CACHE_SLOTS 4
+#define RAW_CACHE_MAX_BYTES (2u << 20)
 
 int pe_imp_mkdirs(const char *path) {
     char p[PE_IMP_PATH_MAX];
@@ -70,15 +76,6 @@ static unsigned schema_version(uint32_t type) {
     }
 }
 
-/* Keep the original Model stamp so existing costume catalogs are still current. */
-static const char *schema_key(uint32_t types) {
-    if (types == PE_IMP_MODEL) return "model_version";
-    if (types == PE_IMP_SOUND) return "sound_version";
-    if (types == PE_IMP_SONG) return "song_version";
-    if (types == PE_IMP_IMAGESET) return "imageset_version";
-    return "schema_versions";
-}
-
 static unsigned schema_stamp(uint32_t types) {
     if (types == PE_IMP_MODEL || types == PE_IMP_SOUND || types == PE_IMP_SONG || types == PE_IMP_IMAGESET) return schema_version(types);
     unsigned stamp = 0;
@@ -91,22 +88,6 @@ static uint32_t stored_type(const char *name) {
     for (uint32_t type = PE_IMP_MODEL; type <= PE_IMP_PICTURES; type <<= 1)
         if (schema_version(type) && !strcmp(name, pe_imp_type_name(type))) return type;
     return 0;
-}
-
-static int save_obj(const Item *it, const char *folder, char *why, size_t n) {
-    switch (it->type) {
-    case PE_IMP_MODEL: return pe_imp_model_save(it->obj, folder, why, n);
-    case PE_IMP_SOUND: return pe_imp_sound_save(it->obj, folder, why, n);
-    case PE_IMP_SONG: return pe_imp_song_save(it->obj, folder, why, n);
-    case PE_IMP_IMAGESET: return pe_imp_imageset_save(it->obj, folder, why, n);
-    case PE_IMP_ANIMATION: return pe_imp_animation_save(it->obj, folder, why, n);
-    case PE_IMP_ROOMLOGIC: return pe_imp_logic_save(it->obj, folder, why, n);
-    case PE_IMP_DOORSCENE: return pe_imp_door_save(it->obj, folder, why, n);
-    case PE_IMP_ITEMTABLE: return pe_imp_items_save(it->obj, folder, why, n);
-    case PE_IMP_MOVIE: return pe_imp_movie_save(it->obj, folder, why, n);
-    case PE_IMP_PICTURES: return pe_imp_pictures_save(it->obj, folder, why, n);
-    default: return -1;
-    }
 }
 
 static void free_obj(uint32_t type, void *obj) {
@@ -158,8 +139,200 @@ static void sink_free(PeImpSink *s) {
     s->items = 0;
 }
 
+/* ---- atomic file replacement ---- */
+static int replace_file(const char *from, const char *to) {
+#ifdef _WIN32
+    for (int tries = 0; tries < 100; tries++) {
+        if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
+        Sleep(20);
+    }
+    return -1;
+#else
+    return rename(from, to);
+#endif
+}
+
+static uint32_t str_hash(const char *s) {
+    uint32_t h = 2166136261u;
+    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h;
+}
+
+/* ---- disc registry: <root>/<game>/discs.json ---- */
+typedef struct { char label[128], file[PE_IMP_PATH_MAX]; } DiscRef;
+typedef struct { DiscRef *d; int n, cap; } DiscMap;
+
+static void discmap_free(DiscMap *m) {
+    free(m->d);
+    memset(m, 0, sizeof *m);
+}
+
+static const char *discmap_find(const DiscMap *m, const char *label) {
+    if (!m || !label || !*label) return NULL;
+    for (int i = 0; i < m->n; i++)
+        if (!strcmp(m->d[i].label, label)) return m->d[i].file;
+    return NULL;
+}
+
+static void discmap_put(DiscMap *m, const char *label, const char *file) {
+    if (!label || !*label || !file || !*file) return;
+    for (int i = 0; i < m->n; i++)
+        if (!strcmp(m->d[i].label, label)) {
+            snprintf(m->d[i].file, sizeof m->d[i].file, "%s", file);
+            return;
+        }
+    if (m->n == m->cap) {
+        int cap = m->cap ? m->cap * 2 : 8;
+        DiscRef *g = realloc(m->d, (size_t)cap * sizeof *g);
+        if (!g) return;
+        m->d = g, m->cap = cap;
+    }
+    snprintf(m->d[m->n].label, sizeof m->d[m->n].label, "%s", label);
+    snprintf(m->d[m->n].file, sizeof m->d[m->n].file, "%s", file);
+    m->n++;
+}
+
+static void discmap_load(DiscMap *m, const char *path) {
+    memset(m, 0, sizeof *m);
+    PjNode *root = pj_load(path, NULL, 0);
+    if (!root || root->kind != PJ_OBJECT) { pj_free(root); return; }
+    for (const PjNode *x = root->child; x; x = x->next)
+        if (x->kind == PJ_STRING && x->key) discmap_put(m, x->key, pj_str(x, ""));
+    pj_free(root);
+}
+
+static int discmap_save(const DiscMap *m, const char *path) {
+    char tmp[PE_IMP_PATH_MAX];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return -1;
+    fputs("{\n", f);
+    for (int i = 0; i < m->n; i++) {
+        fputs(i ? ",\n " : " ", f);
+        pj_write_string(f, m->d[i].label);
+        fputs(": ", f);
+        pj_write_string(f, m->d[i].file);
+    }
+    fputs(m->n ? "\n}\n" : "}\n", f);
+    if (fclose(f)) return -1;
+    return replace_file(tmp, path);
+}
+
+/* ---- lightweight scanned-source index: <root>/<game>/sources.json ---- */
+typedef struct { char id[PE_IMP_ID_MAX], name[PE_IMP_NAME_MAX], type[16], dir[8]; } SrcItem;
+typedef struct {
+    char sha[65], platform[16], reader[32];
+    uint32_t reader_version, schema;
+    SrcItem *items;
+    int nitems;
+} SrcMeta;
+typedef struct { SrcMeta *m; int n, cap; int *hash; int hcap; } SourceIndex;
+
+static void srcidx_free(SourceIndex *si) {
+    for (int i = 0; i < si->n; i++) free(si->m[i].items);
+    free(si->m), free(si->hash);
+    memset(si, 0, sizeof *si);
+}
+
+static void srcidx_hash_put(SourceIndex *si, int i) {
+    for (uint32_t k = str_hash(si->m[i].sha) & (uint32_t)(si->hcap - 1);; k = (k + 1) & (uint32_t)(si->hcap - 1))
+        if (!si->hash[k]) { si->hash[k] = i + 1; return; }
+}
+
+static void srcidx_hash_build(SourceIndex *si) {
+    int cap = 256;
+    while (cap < si->n * 2 + 2) cap *= 2;
+    int *h = calloc((size_t)cap, sizeof *h);
+    free(si->hash);
+    si->hash = h, si->hcap = h ? cap : 0;
+    if (h) for (int i = 0; i < si->n; i++) srcidx_hash_put(si, i);
+}
+
+static SrcMeta *srcidx_find(SourceIndex *si, const char *sha) {
+    if (!si->hash) {
+        for (int i = 0; i < si->n; i++) if (!strcmp(si->m[i].sha, sha)) return &si->m[i];
+        return NULL;
+    }
+    for (uint32_t k = str_hash(sha) & (uint32_t)(si->hcap - 1); si->hash[k]; k = (k + 1) & (uint32_t)(si->hcap - 1))
+        if (!strcmp(si->m[si->hash[k] - 1].sha, sha)) return &si->m[si->hash[k] - 1];
+    return NULL;
+}
+
+static SrcMeta *srcidx_upsert(SourceIndex *si, const char *sha) {
+    SrcMeta *m = srcidx_find(si, sha);
+    if (m) { free(m->items); m->items = NULL; m->nitems = 0; return m; }
+    if (si->n == si->cap) {
+        int cap = si->cap ? si->cap * 2 : 64;
+        SrcMeta *g = realloc(si->m, (size_t)cap * sizeof *g);
+        if (!g) return NULL;
+        si->m = g, si->cap = cap;
+    }
+    m = &si->m[si->n++];
+    memset(m, 0, sizeof *m);
+    snprintf(m->sha, sizeof m->sha, "%s", sha);
+    if (!si->hash || si->n * 2 + 2 > si->hcap) srcidx_hash_build(si);
+    else srcidx_hash_put(si, si->n - 1);
+    return m;
+}
+
+static void srcidx_load(SourceIndex *si, const char *path) {
+    memset(si, 0, sizeof *si);
+    PjNode *root = pj_load(path, NULL, 0);
+    if (!root || root->kind != PJ_OBJECT) { pj_free(root); return; }
+    for (const PjNode *x = root->child; x; x = x->next) {
+        if (!x->key || strlen(x->key) != 64 || x->kind != PJ_OBJECT) continue;
+        SrcMeta *m = srcidx_upsert(si, x->key);
+        if (!m) break;
+        snprintf(m->platform, sizeof m->platform, "%s", pj_str(pj_get(x, "platform"), ""));
+        snprintf(m->reader, sizeof m->reader, "%s", pj_str(pj_get(x, "reader"), ""));
+        m->reader_version = (uint32_t)pj_int(pj_get(x, "reader_version"), 0);
+        m->schema = (uint32_t)pj_int(pj_get(x, "schema"), 0);
+        const PjNode *arr = pj_get(x, "items");
+        int count = 0;
+        for (const PjNode *it = arr && arr->kind == PJ_ARRAY ? arr->child : NULL; it; it = it->next) count++;
+        if (count > 0 && (m->items = calloc((size_t)count, sizeof *m->items))) {
+            int k = 0;
+            for (const PjNode *it = arr->child; it; it = it->next) {
+                snprintf(m->items[k].id, sizeof m->items[k].id, "%s", pj_str(pj_get(it, "id"), ""));
+                snprintf(m->items[k].name, sizeof m->items[k].name, "%s", pj_str(pj_get(it, "name"), ""));
+                snprintf(m->items[k].type, sizeof m->items[k].type, "%s", pj_str(pj_get(it, "type"), ""));
+                snprintf(m->items[k].dir, sizeof m->items[k].dir, "%s", pj_str(pj_get(it, "dir"), ""));
+                k++;
+            }
+            m->nitems = k;
+        }
+    }
+    pj_free(root);
+}
+
+static int srcidx_save(const SourceIndex *si, const char *path) {
+    char tmp[PE_IMP_PATH_MAX];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return -1;
+    fputs("{\n", f);
+    for (int i = 0; i < si->n; i++) {
+        const SrcMeta *m = &si->m[i];
+        fputs(i ? ",\n " : " ", f);
+        pj_write_string(f, m->sha);
+        fputs(": {\"platform\": ", f), pj_write_string(f, m->platform);
+        fputs(", \"reader\": ", f), pj_write_string(f, m->reader);
+        fprintf(f, ", \"reader_version\": %u, \"schema\": %u, \"items\": [", m->reader_version, m->schema);
+        for (int k = 0; k < m->nitems; k++) {
+            fputs(k ? ", {\"id\": " : "{\"id\": ", f), pj_write_string(f, m->items[k].id);
+            fputs(", \"name\": ", f), pj_write_string(f, m->items[k].name);
+            fputs(", \"type\": ", f), pj_write_string(f, m->items[k].type);
+            fputs(", \"dir\": ", f), pj_write_string(f, m->items[k].dir), fputs("}", f);
+        }
+        fputs("]}", f);
+    }
+    fputs(si->n ? "\n}\n" : "}\n", f);
+    if (fclose(f)) return -1;
+    return replace_file(tmp, path);
+}
+
 /* ---- the catalog, in memory ---- */
-typedef struct { char sha[65], dir[8], platform[16], image[128], path[128]; } Source;
+typedef struct { char sha[65], dir[8], platform[16], image[128], path[128], reader[32]; } Source;
 typedef struct {
     char id[PE_IMP_ID_MAX], name[PE_IMP_NAME_MAX], type[16], tags[64];
     Source *src;                                  /* srcs of them (up to MAX_SOURCES), grown as noted */
@@ -176,22 +349,14 @@ static Source *src_add(Entry *e) {
     }
     return &e->src[e->srcs++];
 }
-/* hash: indices + 1 into e by ID (0: empty), so finding one isn't a walk of every entry; a mixed
- * store's catalog has some 10,000, and loading it walked them once per entry (about a second) */
+
 typedef struct { Entry *e; int n, cap; int *hash; int hcap; } Catalog;
 
-static uint32_t id_hash(const char *id) {
-    uint32_t h = 2166136261u;
-    for (; *id; id++) h = (h ^ (uint8_t)*id) * 16777619u;
-    return h;
-}
-
 static void hash_put(Catalog *c, int i) {
-    for (uint32_t k = id_hash(c->e[i].id) & (uint32_t)(c->hcap - 1);; k = (k + 1) & (uint32_t)(c->hcap - 1))
+    for (uint32_t k = str_hash(c->e[i].id) & (uint32_t)(c->hcap - 1);; k = (k + 1) & (uint32_t)(c->hcap - 1))
         if (!c->hash[k]) { c->hash[k] = i + 1; return; }
 }
 
-/* (re)build the index for n entries: it stays at most half full */
 static void hash_build(Catalog *c) {
     int cap = 1024;
     while (cap < c->n * 2 + 2) cap *= 2;
@@ -202,11 +367,11 @@ static void hash_build(Catalog *c) {
 }
 
 static Entry *cat_find(Catalog *c, const char *id) {
-    if (!c->hash) {                                   /* no index (out of memory): walk them */
+    if (!c->hash) {
         for (int i = 0; i < c->n; i++) if (!strcmp(c->e[i].id, id)) return &c->e[i];
         return NULL;
     }
-    for (uint32_t k = id_hash(id) & (uint32_t)(c->hcap - 1); c->hash[k]; k = (k + 1) & (uint32_t)(c->hcap - 1))
+    for (uint32_t k = str_hash(id) & (uint32_t)(c->hcap - 1); c->hash[k]; k = (k + 1) & (uint32_t)(c->hcap - 1))
         if (!strcmp(c->e[c->hash[k] - 1].id, id)) return &c->e[c->hash[k] - 1];
     return NULL;
 }
@@ -257,6 +422,7 @@ static void cat_load(Catalog *c, const char *path) {
             snprintf(d->platform, sizeof d->platform, "%s", pj_str(pj_get(s, "platform"), ""));
             snprintf(d->image, sizeof d->image, "%s", pj_str(pj_get(s, "image"), ""));
             snprintf(d->path, sizeof d->path, "%s", pj_str(pj_get(s, "path"), ""));
+            snprintf(d->reader, sizeof d->reader, "%s", pj_str(pj_get(s, "reader"), ""));
         }
     }
     pj_free(root);
@@ -275,26 +441,9 @@ static int src_cmp(const void *a, const void *b) {
 
 static int entry_cmp(const void *a, const void *b) { return strcmp(((const Entry *)a)->id, ((const Entry *)b)->id); }
 
-/* by ID; the index is rebuilt, as the entries have moved */
 static void cat_sort(Catalog *c) {
     qsort(c->e, (size_t)c->n, sizeof *c->e, entry_cmp);
     if (c->hash) hash_build(c);
-}
-
-/* A finished file over the old one in one step. Removing the old file first lost the catalog on
- * Windows when something (a virus scanner) still held the new .tmp: the rename failed after the
- * delete, leaving only catalog.json.tmp ("re2:logic/100-0 is not in the catalog"). Now a holder only
- * delays the swap; if it never lets go, the old catalog stays. */
-static int replace_file(const char *from, const char *to) {
-#ifdef _WIN32
-    for (int tries = 0; tries < 100; tries++) {
-        if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
-        Sleep(20);
-    }
-    return -1;
-#else
-    return rename(from, to);
-#endif
 }
 
 static volatile unsigned s_catalog_saves;
@@ -309,7 +458,7 @@ static int cat_save(Catalog *c, const char *path) {
     int first = 1;
     for (int i = 0; i < c->n; i++) {
         Entry *e = &c->e[i];
-        if (!e->srcs) continue;                    /* renamed or gone: nothing points here now */
+        if (!e->srcs) continue;
         fputs(first ? "" : ",\n", f), first = 0;
         qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
         fputs(" ", f), pj_write_string(f, e->id), fputs(": {\"name\": ", f), pj_write_string(f, e->name);
@@ -321,14 +470,16 @@ static int cat_save(Catalog *c, const char *path) {
             fputs(", \"item\": ", f), pj_write_string(f, d->dir);
             fputs(", \"platform\": ", f), pj_write_string(f, d->platform);
             fputs(", \"image\": ", f), pj_write_string(f, d->image);
-            fputs(", \"path\": ", f), pj_write_string(f, d->path), fputs("}", f);
+            fputs(", \"path\": ", f), pj_write_string(f, d->path);
+            if (d->reader[0]) fputs(", \"reader\": ", f), pj_write_string(f, d->reader);
+            fputs("}", f);
         }
         fputs("]}", f);
     }
     fputs(first ? "}\n" : "\n}\n", f);
     if (fclose(f)) return -1;
     if (replace_file(tmp, path)) return -1;
-    s_catalog_saves++;                             /* lookups read it again (catalog_cached) */
+    s_catalog_saves++;
     return 0;
 }
 
@@ -350,38 +501,34 @@ static void cat_note(Catalog *c, const char *game, const char *proposed, const c
     if (d) *d = *src;
 }
 
-/* ---- scanning a disc image ---- */
-static int store_file(Catalog *c, const char *root, const PeImpReader *rd, const char *image, const char *path,
-                      const uint8_t *data, uint32_t size,
-                      const uint8_t *companion, uint32_t companion_size, PeImpScan *out);
-
-/* One file through one reader: read it (and its companion), store what the reader makes. */
-static void scan_file(Catalog *cat, const char *root, const char *label, PeImpDisc *d, int i,
-                      const PeImpReader *rd, PeImpScan *out) {
-    char why[200] = "";
+/* ---- reading one file (and optional companion) from an open PeImpDisc* ---- */
+static int read_disc_inputs(PeImpDisc *d, int i, const PeImpReader *rd,
+                            uint8_t **data_out, uint32_t *size_out,
+                            uint8_t **comp_out, uint32_t *comp_size_out,
+                            char *why, size_t n) {
     const char *path = pe_imp_disc_name(d, i);
-    uint8_t *data;
-    uint32_t size;
-    uint8_t *companion = NULL;
-    uint32_t companion_size = 0;
+    uint8_t *data = NULL, *companion = NULL;
+    uint32_t size = 0, companion_size = 0;
     int read_error;
+
+    *data_out = *comp_out = NULL;
+    *size_out = *comp_size_out = 0;
+
     if (rd->xa == PE_IMP_XA_BOTH)
-        read_error = pe_imp_disc_str(d, i, &data, &size, &companion, &companion_size, why, sizeof why);
-    else if (rd->xa == PE_IMP_XA_INDEXED) read_error = pe_imp_disc_xa_indexed(d, i, &data, &size, why, sizeof why);
-    else if (rd->xa == 1) read_error = pe_imp_disc_xa(d, i, &data, &size, why, sizeof why);
-    else read_error = pe_imp_disc_read(d, i, &data, &size, why, sizeof why);
-    if (read_error) {
-        out->refused++;
-        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why);
-        return;
-    }
+        read_error = pe_imp_disc_str(d, i, &data, &size, &companion, &companion_size, why, n);
+    else if (rd->xa == PE_IMP_XA_INDEXED)
+        read_error = pe_imp_disc_xa_indexed(d, i, &data, &size, why, n);
+    else if (rd->xa == 1)
+        read_error = pe_imp_disc_xa(d, i, &data, &size, why, n);
+    else
+        read_error = pe_imp_disc_read(d, i, &data, &size, why, n);
+    if (read_error) return -1;
+
     if (rd->xa != PE_IMP_XA_BOTH && rd->find_companion) {
         int index = rd->find_companion(d, path);
-        if (index >= 0 && pe_imp_disc_read(d, index, &companion, &companion_size, why, sizeof why)) {
-            out->refused++;
-            snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why);
+        if (index >= 0 && pe_imp_disc_read(d, index, &companion, &companion_size, why, n)) {
             free(data);
-            return;
+            return -1;
         }
     } else if (rd->xa != PE_IMP_XA_BOTH && rd->companion) {
         char sibling[PE_IMP_PATH_MAX];
@@ -396,81 +543,91 @@ static void scan_file(Catalog *cat, const char *root, const char *label, PeImpDi
         }
         int index = pe_imp_disc_find(d, name);
         if (index < 0 || pe_imp_disc_size(d, index) == 0 ||
-            pe_imp_disc_read(d, index, &companion, &companion_size, why, sizeof why)) {
-            out->refused++;
-            snprintf(out->last_error, sizeof out->last_error, "%s: can't read companion %s", path, name);
+            pe_imp_disc_read(d, index, &companion, &companion_size, why, n)) {
+            if (why && n) snprintf(why, n, "can't read companion %s", name);
             free(data);
-            return;
+            return -1;
         }
     }
-    out->files_read += companion ? 2 : 1;
-    store_file(cat, root, rd, label, path, data, size, companion, companion_size, out);
-    free(companion);
-    free(data);
+    *data_out = data, *size_out = size;
+    *comp_out = companion, *comp_size_out = companion_size;
+    return 0;
 }
 
-static int reader_for(const char *game, const char *path) {
-    for (int r = 0; r < pe_imp_readers(); r++) {
-        const PeImpReader *rd = pe_imp_reader(r);
-        if ((!game || !strcmp(rd->game, game)) && pe_imp_match(rd->match, path)) return r;
-    }
-    return -1;
-}
-
-static const char *pick_game(PeImpDisc *d) {
-    const char *best = NULL;
-    int best_n = 0;
-    for (int r = 0; r < pe_imp_readers(); r++) {
-        const char *g = pe_imp_reader(r)->game;
-        int seen = 0;
-        for (int i = 0; i < r; i++)
-            if (!strcmp(g, pe_imp_reader(i)->game)) { seen = 1; break; }
-        if (seen) continue;
-        int n = 0, ids = pe_imp_disc_id_count(g), have = !ids;
-        for (int k = 0; k < ids && !have; k++)
-            for (int i = 0; i < pe_imp_disc_files(d) && !have; i++) have = pe_imp_match(pe_imp_disc_id(g, k), pe_imp_disc_name(d, i));
-        if (!have) continue;                         /* another game's disc with the same layout */
-        for (int i = 0; i < pe_imp_disc_files(d); i++) n += reader_for(g, pe_imp_disc_name(d, i)) >= 0;
-        if (n > best_n) best = g, best_n = n;
-    }
-    return best;
-}
-
-/* Is this file already in the store, read by this reader at this version? Re-adds its items to
- * the catalog if so. */
-static int current(Catalog *c, const char *dir, const PeImpReader *rd, const char *image, const char *path, const char *sha) {
-    char p[PE_IMP_PATH_MAX];
-    snprintf(p, sizeof p, "%s/source.json", dir);
-    PjNode *s = pj_load(p, NULL, 0);
-    int ok = s && !strcmp(pj_str(pj_get(s, "reader"), ""), rd->format) &&
-             !strcmp(pj_str(pj_get(s, "platform"), ""), rd->platform) &&
-             pj_int(pj_get(s, "reader_version"), -1) == rd->version &&
-             pj_int(pj_get(s, schema_key(rd->produces)), -1) == schema_stamp(rd->produces);
-    pj_free(s);
-    if (!ok) return 0;
-    snprintf(p, sizeof p, "%s/items.json", dir);
-    PjNode *items = pj_load(p, NULL, 0);
-    if (!items || items->kind != PJ_ARRAY) { pj_free(items); return 0; }
-    for (const PjNode *it = items->child; it; it = it->next) {
-        uint32_t type = stored_type(pj_str(pj_get(it, "type"), ""));
-        const char *id = pj_str(pj_get(it, "id"), "");
-        if (!type || !(rd->produces & type) || !local_id_ok(id)) continue;
+/* ---- indexing a disc image (no bulk asset extraction to disk) ---- */
+static void note_meta_items(Catalog *c, const PeImpReader *rd, const char *image, const char *path,
+                            const SrcMeta *m) {
+    for (int i = 0; i < m->nitems; i++) {
+        uint32_t type = stored_type(m->items[i].type);
+        if (!type || !(rd->produces & type) || !local_id_ok(m->items[i].id)) continue;
         Source src = {{0}};
-        snprintf(src.sha, sizeof src.sha, "%s", sha);
-        snprintf(src.dir, sizeof src.dir, "%s", pj_str(pj_get(it, "dir"), ""));
+        snprintf(src.sha, sizeof src.sha, "%s", m->sha);
+        snprintf(src.dir, sizeof src.dir, "%s", m->items[i].dir);
         snprintf(src.platform, sizeof src.platform, "%s", rd->platform);
         snprintf(src.image, sizeof src.image, "%s", image);
         snprintf(src.path, sizeof src.path, "%s", path);
-        cat_note(c, rd->game, id, pj_str(pj_get(it, "name"), ""), type, rd->tags, &src);
+        snprintf(src.reader, sizeof src.reader, "%s", rd->format);
+        cat_note(c, rd->game, m->items[i].id, m->items[i].name, type, rd->tags, &src);
     }
-    pj_free(items);
+}
+
+static int index_cached_hit(Catalog *c, SourceIndex *si, const PeImpReader *rd, const char *image,
+                            const char *path, const char *sha) {
+    SrcMeta *m = srcidx_find(si, sha);
+    if (!m || strcmp(m->reader, rd->format) != 0 || strcmp(m->platform, rd->platform) != 0 ||
+        m->reader_version != rd->version || m->schema != schema_stamp(rd->produces))
+        return 0;
+    note_meta_items(c, rd, image, path, m);
     return 1;
 }
 
-static int store_file(Catalog *c, const char *root, const PeImpReader *rd, const char *image, const char *path,
+static int index_movie_fast(Catalog *c, SourceIndex *si, const PeImpReader *rd, const char *image,
+                            PeImpDisc *d, int file_idx, PeImpScan *out) {
+    char sha[65], why[200] = "";
+    const char *path = pe_imp_disc_name(d, file_idx);
+    int has_video = 0;
+    if (pe_imp_disc_probe_str(d, file_idx, &has_video, sha, why, sizeof why)) {
+        out->refused++;
+        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why);
+        return -1;
+    }
+    out->files_read++;
+    if (!has_video) return 0;
+    if (index_cached_hit(c, si, rd, image, path, sha)) { out->skipped++; return 0; }
+
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    char stem[32] = "", id[PE_IMP_ID_MAX], name[PE_IMP_NAME_MAX];
+    size_t k = 0;
+    for (const char *ch = base; *ch && *ch != '.' && k + 1 < sizeof stem; ch++)
+        stem[k++] = (char)(*ch >= 'A' && *ch <= 'Z' ? *ch + 32 : *ch);
+    stem[k] = 0;
+    if (!k) return 0;
+    snprintf(id, sizeof id, "movie/%s", stem);
+    snprintf(name, sizeof name, "Movie %.*s",
+             (int)(strchr(base, '.') ? strchr(base, '.') - base : (long)strlen(base)), base);
+    if (!local_id_ok(id)) return 0;
+
+    SrcMeta *m = srcidx_upsert(si, sha);
+    if (!m || !(m->items = calloc(1, sizeof *m->items))) return -1;
+    snprintf(m->platform, sizeof m->platform, "%s", rd->platform);
+    snprintf(m->reader, sizeof m->reader, "%s", rd->format);
+    m->reader_version = rd->version;
+    m->schema = schema_stamp(rd->produces);
+    snprintf(m->items[0].id, sizeof m->items[0].id, "%s", id);
+    snprintf(m->items[0].name, sizeof m->items[0].name, "%s", name);
+    snprintf(m->items[0].type, sizeof m->items[0].type, "%s", pe_imp_type_name(PE_IMP_MOVIE));
+    snprintf(m->items[0].dir, sizeof m->items[0].dir, "0");
+    m->nitems = 1;
+    note_meta_items(c, rd, image, path, m);
+    out->items += 1;
+    return 0;
+}
+
+static int index_file(Catalog *c, SourceIndex *si, const PeImpReader *rd, const char *image, const char *path,
                       const uint8_t *data, uint32_t size,
                       const uint8_t *companion, uint32_t companion_size, PeImpScan *out) {
-    char sha[65], dir[PE_IMP_PATH_MAX], p[PE_IMP_PATH_MAX], why[200] = "";
+    char sha[65], why[200] = "";
     pe_imp_sha256_hex(data, size, sha);
     if (rd->read_pair) {
         char pair[192], secondary[65], logical_path[65];
@@ -487,72 +644,100 @@ static int store_file(Catalog *c, const char *root, const PeImpReader *rd, const
         if (len < 0 || (size_t)len >= sizeof key - 64) return -1;
         pe_imp_sha256_hex((const uint8_t *)key, 64 + (size_t)len, sha);
     }
-    snprintf(dir, sizeof dir, "%s/%s/%s", root, rd->game, sha);
-    if (current(c, dir, rd, image, path, sha)) { out->skipped++; return 0; }
+    if (index_cached_hit(c, si, rd, image, path, sha)) { out->skipped++; return 0; }
+
     PeImpSink *sink = calloc(1, sizeof *sink);
     if (!sink) return -1;
     int rc = rd->read_pair
         ? rd->read_pair(data, size, companion, companion_size, path, sink, why, sizeof why)
         : rd->read(data, size, path, sink, why, sizeof why);
-    if (!rc && pe_imp_mkdirs(dir)) rc = -1, snprintf(why, sizeof why, "can't create the store folder");
-    snprintf(p, sizeof p, "%s/items.json", dir);
-    remove(p);                                         /* items.json last: absent = not committed */
-    FILE *list = NULL;
-    for (int i = 0; !rc && i < sink->items; i++) {
-        Item *it = &sink->item[i];
-        if (!it->obj) continue;
-        char sub[PE_IMP_PATH_MAX];
-        snprintf(sub, sizeof sub, "%s/%d", dir, it->storage);
-        if (pe_imp_mkdirs(sub) || save_obj(it, sub, why, sizeof why)) rc = -1;
-    }
     if (!rc) {
-        snprintf(p, sizeof p, "%s/source.json", dir);
-        FILE *f = fopen(p, "wb");
-        if (!f) rc = -1;
-        else {
-            fputs("{\"game\": ", f), pj_write_string(f, rd->game);
-            fputs(", \"platform\": ", f), pj_write_string(f, rd->platform);
-            fputs(", \"reader\": ", f), pj_write_string(f, rd->format);
-            fprintf(f, ", \"reader_version\": %u, \"%s\": %u, \"size\": %u, \"sha256\": \"%s\", \"path\": ",
-                    rd->version, schema_key(rd->produces), schema_stamp(rd->produces), size, sha);
-            pj_write_string(f, path), fputs(", \"image\": ", f), pj_write_string(f, image), fputs("}\n", f);
-            rc = fclose(f) ? -1 : 0;
-        }
-    }
-    if (!rc) {
-        snprintf(p, sizeof p, "%s/items.json", dir);
-        list = fopen(p, "wb");
-        if (!list) rc = -1;
-        else {
-            fputs("[", list);
+        SrcMeta *m = srcidx_upsert(si, sha);
+        if (!m || (sink->items && !(m->items = calloc((size_t)sink->items, sizeof *m->items)))) {
+            rc = -1;
+            snprintf(why, sizeof why, "out of memory");
+        } else {
+            snprintf(m->platform, sizeof m->platform, "%s", rd->platform);
+            snprintf(m->reader, sizeof m->reader, "%s", rd->format);
+            m->reader_version = rd->version;
+            m->schema = schema_stamp(rd->produces);
+            m->nitems = sink->items;
             for (int i = 0; i < sink->items; i++) {
-                Item *it = &sink->item[i];
-                fputs(i ? ",\n {\"id\": " : "{\"id\": ", list), pj_write_string(list, it->id);
-                fputs(", \"name\": ", list), pj_write_string(list, it->name);
-                fprintf(list, ", \"type\": \"%s\", \"dir\": \"%d\"}", pe_imp_type_name(it->type), it->storage);
+                snprintf(m->items[i].id, sizeof m->items[i].id, "%s", sink->item[i].id);
+                snprintf(m->items[i].name, sizeof m->items[i].name, "%s", sink->item[i].name);
+                snprintf(m->items[i].type, sizeof m->items[i].type, "%s", pe_imp_type_name(sink->item[i].type));
+                snprintf(m->items[i].dir, sizeof m->items[i].dir, "%d", sink->item[i].storage);
             }
-            fputs("]\n", list);
-            rc = fclose(list) ? -1 : 0;
+            note_meta_items(c, rd, image, path, m);
+            out->items += sink->items;
         }
     }
-    if (!rc) {
-        for (int i = 0; i < sink->items; i++) {
-            Source src = {{0}};
-            snprintf(src.sha, sizeof src.sha, "%s", sha);
-            snprintf(src.dir, sizeof src.dir, "%d", sink->item[i].storage);
-            snprintf(src.platform, sizeof src.platform, "%s", rd->platform);
-            snprintf(src.image, sizeof src.image, "%s", image);
-            snprintf(src.path, sizeof src.path, "%s", path);
-            cat_note(c, rd->game, sink->item[i].id, sink->item[i].name, sink->item[i].type, rd->tags, &src);
-        }
-        out->items += sink->items;
-    } else {
+    if (rc) {
         out->refused++;
-        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why[0] ? why : "store write failed");
+        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why[0] ? why : "index failed");
     }
     sink_free(sink);
     free(sink);
     return rc;
+}
+
+static void scan_file(Catalog *cat, SourceIndex *si, const char *label, PeImpDisc *d, int i,
+                      const PeImpReader *rd, PeImpScan *out) {
+    char why[200] = "";
+    const char *path = pe_imp_disc_name(d, i);
+    if (rd->produces == PE_IMP_MOVIE && rd->xa == PE_IMP_XA_BOTH) {
+        index_movie_fast(cat, si, rd, label, d, i, out);
+        return;
+    }
+    uint8_t *data = NULL, *companion = NULL;
+    uint32_t size = 0, companion_size = 0;
+    if (read_disc_inputs(d, i, rd, &data, &size, &companion, &companion_size, why, sizeof why)) {
+        out->refused++;
+        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why);
+        return;
+    }
+    out->files_read += companion ? 2 : 1;
+    index_file(cat, si, rd, label, path, data, size, companion, companion_size, out);
+    free(companion);
+    free(data);
+}
+
+static int reader_for(const char *game, const char *path) {
+    for (int r = 0; r < pe_imp_readers(); r++) {
+        const PeImpReader *rd = pe_imp_reader(r);
+        if ((!game || !strcmp(rd->game, game)) && pe_imp_match(rd->match, path)) return r;
+    }
+    return -1;
+}
+
+static const PeImpReader *find_reader_by_format(const char *game, const char *platform, const char *format) {
+    if (!game || !format || !*format) return NULL;
+    for (int r = 0; r < pe_imp_readers(); r++) {
+        const PeImpReader *rd = pe_imp_reader(r);
+        if (!strcmp(rd->game, game) && !strcmp(rd->format, format) &&
+            (!platform || !*platform || !strcmp(rd->platform, platform)))
+            return rd;
+    }
+    return NULL;
+}
+
+static const char *pick_game(PeImpDisc *d) {
+    const char *best = NULL;
+    int best_n = 0;
+    for (int r = 0; r < pe_imp_readers(); r++) {
+        const char *g = pe_imp_reader(r)->game;
+        int seen = 0;
+        for (int i = 0; i < r; i++)
+            if (!strcmp(g, pe_imp_reader(i)->game)) { seen = 1; break; }
+        if (seen) continue;
+        int n = 0, ids = pe_imp_disc_id_count(g), have = !ids;
+        for (int k = 0; k < ids && !have; k++)
+            for (int i = 0; i < pe_imp_disc_files(d) && !have; i++) have = pe_imp_match(pe_imp_disc_id(g, k), pe_imp_disc_name(d, i));
+        if (!have) continue;
+        for (int i = 0; i < pe_imp_disc_files(d); i++) n += reader_for(g, pe_imp_disc_name(d, i)) >= 0;
+        if (n > best_n) best = g, best_n = n;
+    }
+    return best;
 }
 
 static int scan_disc(const char *root, const char *image, const char *game, const char *selected, PeImpScan *out) {
@@ -571,18 +756,30 @@ static int scan_disc(const char *root, const char *image, const char *game, cons
         return 1;
     }
     snprintf(out->game, sizeof out->game, "%s", game);
-    char cat_path[PE_IMP_PATH_MAX], gdir[PE_IMP_PATH_MAX];
+    char cat_path[PE_IMP_PATH_MAX], discs_path[PE_IMP_PATH_MAX], src_path[PE_IMP_PATH_MAX], gdir[PE_IMP_PATH_MAX];
     snprintf(gdir, sizeof gdir, "%s/%s", root, game);
     snprintf(cat_path, sizeof cat_path, "%s/catalog.json", gdir);
+    snprintf(discs_path, sizeof discs_path, "%s/discs.json", gdir);
+    snprintf(src_path, sizeof src_path, "%s/sources.json", gdir);
     if (pe_imp_mkdirs(gdir)) {
         snprintf(out->last_error, sizeof out->last_error, "can't create %s", gdir);
         pe_imp_disc_close(d);
         return -1;
     }
+
+    struct stat cat_st;
+    const int have_catalog = stat(cat_path, &cat_st) == 0;
+
     Catalog cat;
+    DiscMap dm;
+    SourceIndex si;
     cat_load(&cat, cat_path);
-    /* this image's entries are noted again below, under today's names: forget the old ones */
+    discmap_load(&dm, discs_path);
+    if (have_catalog) srcidx_load(&si, src_path);
+    else memset(&si, 0, sizeof si);
+
     const char *label = pe_imp_disc_label(d);
+    discmap_put(&dm, label, image);
     for (int k = 0; k < cat.n; k++) {
         Entry *e = &cat.e[k];
         int kept = 0;
@@ -590,14 +787,18 @@ static int scan_disc(const char *root, const char *image, const char *game, cons
             if (strcmp(e->src[s].image, label)) e->src[kept++] = e->src[s];
         e->srcs = kept;
     }
-    /* every reader that matches a file reads it (two readers of one file keep apart with path_key) */
     for (int i = 0; i < pe_imp_disc_files(d); i++)
         for (int r = 0; r < pe_imp_readers(); r++) {
             const PeImpReader *rd = pe_imp_reader(r);
             if ((!game || !strcmp(rd->game, game)) && pe_imp_match(rd->match, pe_imp_disc_name(d, i)))
-                scan_file(&cat, root, label, d, i, rd, out);
+                scan_file(&cat, &si, label, d, i, rd, out);
         }
-    int rc = cat_save(&cat, cat_path);
+
+    int rc = discmap_save(&dm, discs_path);
+    if (!rc) rc = srcidx_save(&si, src_path);
+    if (!rc) rc = cat_save(&cat, cat_path);
+    srcidx_free(&si);
+    discmap_free(&dm);
     cat_free(&cat);
     pe_imp_disc_close(d);
     if (rc) snprintf(out->last_error, sizeof out->last_error, "can't write %s", cat_path);
@@ -640,40 +841,209 @@ int pe_imp_catalog_assets(const char *root, const char *game, PeImpAsset **out) 
     return n;
 }
 
-/* The catalog a lookup reads, kept per thread while its file is unchanged (size, time, and no save
- * here since). Reading it each time cost a camera change some 80 ms of parsing for a mixed store's
- * 4 MB catalog, and a room entry several of those. */
+/* ---- per-thread catalog, disc-map, and bounded hot-file raw cache ---- */
+typedef struct {
+    char disc_file[PE_IMP_PATH_MAX];
+    char iso_path[128];
+    char reader[32];
+    unsigned saves;
+    uint64_t tick;
+    uint8_t *data, *comp;
+    uint32_t size, comp_size;
+} RawSlot;
+
 static _Thread_local struct {
     char path[PE_IMP_PATH_MAX];
     long long size, mtime;
+    long long dsize, dmtime;
     unsigned saves;
     int kept;
     Catalog cat;
+    DiscMap discs;
+    RawSlot raw[RAW_CACHE_SLOTS];
+    uint64_t raw_tick;
 } s_cached;
 
-static Catalog *catalog_cached(const char *path) {
-    struct stat st;
-    const int found = !stat(path, &st);
+static void raw_slot_clear(RawSlot *r) {
+    free(r->data);
+    free(r->comp);
+    memset(r, 0, sizeof *r);
+}
+
+static void raw_cache_clear(void) {
+    for (int i = 0; i < RAW_CACHE_SLOTS; i++) raw_slot_clear(&s_cached.raw[i]);
+}
+
+static int raw_cache_get(const char *disc_file, const char *iso_path, const char *reader,
+                         const uint8_t **data, uint32_t *size,
+                         const uint8_t **comp, uint32_t *comp_size) {
+    for (int i = 0; i < RAW_CACHE_SLOTS; i++) {
+        RawSlot *r = &s_cached.raw[i];
+        if (r->data && r->saves == s_catalog_saves &&
+            !strcmp(r->disc_file, disc_file) && !strcmp(r->iso_path, iso_path) && !strcmp(r->reader, reader)) {
+            r->tick = ++s_cached.raw_tick;
+            *data = r->data, *size = r->size;
+            *comp = r->comp, *comp_size = r->comp_size;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void raw_cache_put(const char *disc_file, const char *iso_path, const char *reader,
+                          uint8_t *data, uint32_t size, uint8_t *comp, uint32_t comp_size) {
+    int slot = 0;
+    for (int i = 0; i < RAW_CACHE_SLOTS; i++) {
+        if (!s_cached.raw[i].data) { slot = i; break; }
+        if (s_cached.raw[i].tick < s_cached.raw[slot].tick) slot = i;
+    }
+    raw_slot_clear(&s_cached.raw[slot]);
+    snprintf(s_cached.raw[slot].disc_file, sizeof s_cached.raw[slot].disc_file, "%s", disc_file);
+    snprintf(s_cached.raw[slot].iso_path, sizeof s_cached.raw[slot].iso_path, "%s", iso_path);
+    snprintf(s_cached.raw[slot].reader, sizeof s_cached.raw[slot].reader, "%s", reader);
+    s_cached.raw[slot].saves = s_catalog_saves;
+    s_cached.raw[slot].tick = ++s_cached.raw_tick;
+    s_cached.raw[slot].data = data, s_cached.raw[slot].size = size;
+    s_cached.raw[slot].comp = comp, s_cached.raw[slot].comp_size = comp_size;
+}
+
+static Catalog *catalog_cached(const char *root, const char *game, char cat_path[PE_IMP_PATH_MAX]) {
+    char discs_path[PE_IMP_PATH_MAX];
+    struct stat st, dst;
+    snprintf(cat_path, PE_IMP_PATH_MAX, "%s/%s/catalog.json", root, game);
+    snprintf(discs_path, sizeof discs_path, "%s/%s/discs.json", root, game);
+    const int found = !stat(cat_path, &st), dfound = !stat(discs_path, &dst);
     const long long size = found ? (long long)st.st_size : -1, mtime = found ? (long long)st.st_mtime : -1;
-    if (s_cached.kept && !strcmp(s_cached.path, path) && s_cached.size == size && s_cached.mtime == mtime &&
+    const long long dsize = dfound ? (long long)dst.st_size : -1, dmtime = dfound ? (long long)dst.st_mtime : -1;
+    if (s_cached.kept && !strcmp(s_cached.path, cat_path) &&
+        s_cached.size == size && s_cached.mtime == mtime &&
+        s_cached.dsize == dsize && s_cached.dmtime == dmtime &&
         s_cached.saves == s_catalog_saves)
         return &s_cached.cat;
     cat_free(&s_cached.cat);
-    cat_load(&s_cached.cat, path);
-    snprintf(s_cached.path, sizeof s_cached.path, "%s", path);
-    s_cached.size = size, s_cached.mtime = mtime, s_cached.saves = s_catalog_saves, s_cached.kept = 1;
+    discmap_free(&s_cached.discs);
+    raw_cache_clear();
+    cat_load(&s_cached.cat, cat_path);
+    discmap_load(&s_cached.discs, discs_path);
+    snprintf(s_cached.path, sizeof s_cached.path, "%s", cat_path);
+    s_cached.size = size, s_cached.mtime = mtime;
+    s_cached.dsize = dsize, s_cached.dmtime = dmtime;
+    s_cached.saves = s_catalog_saves, s_cached.kept = 1;
     return &s_cached.cat;
 }
 
 void pe_imp_catalog_release(void) {
     cat_free(&s_cached.cat);
+    discmap_free(&s_cached.discs);
+    raw_cache_clear();
     s_cached.kept = 0;
+    pe_imp_disc_pool_release();
 }
 
-static int catalog_lookup(const char *root, const char *asset_id, uint32_t type,
-                          char path[PE_IMP_PATH_MAX], PeImpMovie **movie, char *why, size_t n) {
-    char game[16] = "";
+/* ---- on-demand disc decoding & legacy extracted-folder fallback ---- */
+static int decode_from_disc(const char *game, const Source *src, uint32_t expected_type,
+                            void **obj_out, char *why, size_t n) {
+    *obj_out = NULL;
+    if (!src->reader[0] || !src->image[0] || !src->path[0]) return -1;
+    const char *disc_file = discmap_find(&s_cached.discs, src->image);
+    if (!disc_file) return -1;
+    const PeImpReader *rd = find_reader_by_format(game, src->platform, src->reader);
+    if (!rd) {
+        if (why && n) snprintf(why, n, "reader %s/%s not registered", game, src->reader);
+        return -1;
+    }
+
+    const uint8_t *data_view = NULL, *comp_view = NULL;
+    uint8_t *owned_data = NULL, *owned_comp = NULL;
+    uint32_t size = 0, comp_size = 0;
+
+    if (!raw_cache_get(disc_file, src->path, src->reader, &data_view, &size, &comp_view, &comp_size)) {
+        PeImpDisc *d = pe_imp_disc_pool_get(disc_file, s_catalog_saves, why, n);
+        if (!d) return -1;
+        int file_idx = pe_imp_disc_find(d, src->path);
+        if (file_idx < 0) {
+            if (why && n) snprintf(why, n, "%s not found on %s", src->path, src->image);
+            return -1;
+        }
+        if (read_disc_inputs(d, file_idx, rd, &owned_data, &size, &owned_comp, &comp_size, why, n))
+            return -1;
+        if (owned_data && (uint64_t)size + comp_size <= RAW_CACHE_MAX_BYTES) {
+            raw_cache_put(disc_file, src->path, src->reader, owned_data, size, owned_comp, comp_size);
+            data_view = owned_data, comp_view = owned_comp;
+            owned_data = owned_comp = NULL;
+        } else {
+            data_view = owned_data, comp_view = owned_comp;
+        }
+    }
+
+    PeImpSink *sink = calloc(1, sizeof *sink);
+    if (!sink) { free(owned_data); free(owned_comp); return -1; }
+    int rc = rd->read_pair
+        ? rd->read_pair(data_view, size, comp_view, comp_size, src->path, sink, why, n)
+        : rd->read(data_view, size, src->path, sink, why, n);
+    free(owned_data);
+    free(owned_comp);
+
+    int target = atoi(src->dir);
+    if (!rc) {
+        rc = -1;
+        for (int i = 0; i < sink->items; i++) {
+            if (sink->item[i].storage == target && sink->item[i].type == expected_type && sink->item[i].obj) {
+                *obj_out = sink->item[i].obj;
+                sink->item[i].obj = NULL;
+                rc = 0;
+                break;
+            }
+        }
+        if (rc && why && n) snprintf(why, n, "%s item %s not emitted by %s", src->path, src->dir, src->reader);
+    }
+    sink_free(sink);
+    free(sink);
+    return rc;
+}
+
+static int load_legacy_folder(const char *root, const char *game, const Source *src,
+                              uint32_t type, void **obj_out, char *why, size_t n) {
+    char folder[PE_IMP_PATH_MAX];
+    *obj_out = NULL;
+    if (strlen(src->sha) != 64 || strspn(src->sha, "0123456789abcdef") != 64 ||
+        !*src->dir || strspn(src->dir, "0123456789") != strlen(src->dir) ||
+        snprintf(folder, sizeof folder, "%s/%s/%s/%s", root, game, src->sha, src->dir) >= (int)sizeof folder) {
+        if (why && n) snprintf(why, n, "invalid catalog location");
+        return -1;
+    }
+    switch (type) {
+    case PE_IMP_MODEL: {
+        PeImpModel *m = calloc(1, sizeof *m);
+        if (!m) return -1;
+        if (pe_imp_model_load(folder, m, why, n)) { free(m); return -1; }
+        *obj_out = m;
+        return 0;
+    }
+    case PE_IMP_ANIMATION: {
+        PeImpAnimation *a = calloc(1, sizeof *a);
+        if (!a) return -1;
+        if (pe_imp_animation_load(folder, a, why, n)) { free(a); return -1; }
+        *obj_out = a;
+        return 0;
+    }
+    case PE_IMP_SOUND: return pe_imp_sound_load(folder, (PeImpSound **)obj_out, why, n);
+    case PE_IMP_SONG: return pe_imp_song_load(folder, (PeImpSong **)obj_out, why, n);
+    case PE_IMP_IMAGESET: return pe_imp_imageset_load(folder, (PeImpImageSet **)obj_out, why, n);
+    case PE_IMP_ROOMLOGIC: return pe_imp_logic_load(folder, (PeImpRoomLogic **)obj_out, why, n);
+    case PE_IMP_DOORSCENE: return pe_imp_door_load(folder, (PeImpRoomLogic **)obj_out, why, n);
+    case PE_IMP_ITEMTABLE: return pe_imp_items_load(folder, (PeImpRoomLogic **)obj_out, why, n);
+    case PE_IMP_MOVIE: return pe_imp_movie_load(folder, (PeImpMovie **)obj_out, why, n);
+    case PE_IMP_PICTURES: return pe_imp_pictures_load(folder, (PeImpRoomLogic **)obj_out, why, n);
+    default: return -1;
+    }
+}
+
+static int catalog_load_obj(const char *root, const char *asset_id, uint32_t type,
+                            void **obj_out, char *why, size_t n) {
+    char game[16] = "", cat_path[PE_IMP_PATH_MAX];
     const char *colon = strchr(asset_id, ':');
+    *obj_out = NULL;
     if (!colon || colon == asset_id || (size_t)(colon - asset_id) >= sizeof game) {
         if (why && n) snprintf(why, n, "%s is not a <game>:<id> asset ID", asset_id);
         return -1;
@@ -681,116 +1051,133 @@ static int catalog_lookup(const char *root, const char *asset_id, uint32_t type,
     memcpy(game, asset_id, (size_t)(colon - asset_id));
     if (strspn(game, "abcdefghijklmnopqrstuvwxyz0123456789-_") != strlen(game) ||
         !local_id_ok(colon + 1) ||
-        snprintf(path, PE_IMP_PATH_MAX, "%s/%s/catalog.json", root, game) >= PE_IMP_PATH_MAX) {
+        snprintf(cat_path, sizeof cat_path, "%s/%s/catalog.json", root, game) >= (int)sizeof cat_path) {
         if (why && n) snprintf(why, n, "invalid catalog asset ID or path");
         return -1;
     }
-    Entry *e = cat_find(catalog_cached(path), asset_id);
-    int rc = -1;
+    Entry *e = cat_find(catalog_cached(root, game, cat_path), asset_id);
     if (!e || !e->srcs) {
         if (why && n) snprintf(why, n, "%s is not in the catalog: scan its disc first", asset_id);
-    } else if (strcmp(e->type, pe_imp_type_name(type))) {
-        if (why && n) snprintf(why, n, "%s is a %s, expected %s", asset_id, e->type, pe_imp_type_name(type));
-    } else {
-        qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
-        const int count = movie ? e->srcs : 1;
-        for (int i = 0; i < count; ++i) {
-            const Source *src = &e->src[i];
-            if (strlen(src->sha) != 64 || strspn(src->sha, "0123456789abcdef") != 64 ||
-                !*src->dir || strspn(src->dir, "0123456789") != strlen(src->dir) ||
-                snprintf(path, PE_IMP_PATH_MAX, "%s/%s/%s/%s", root, game, src->sha, src->dir) >= PE_IMP_PATH_MAX) {
-                if (rc && why && n) snprintf(why, n, "%s has an invalid catalog location", asset_id);
-                continue;
-            }
-            if (!movie) {
-                rc = 0;
-                break;
-            }
-            PeImpMovie *candidate;
-            if (pe_imp_movie_load(path, &candidate, rc ? why : NULL, rc ? n : 0)) continue;
-            /* Keep normal catalog order among equally capable copies. */
-            if (!*movie || candidate->frame_number ||
-                (candidate->frame_sector && !(*movie)->frame_sector)) {
-                pe_imp_movie_free(*movie);
-                *movie = candidate;
-            } else {
-                pe_imp_movie_free(candidate);
-            }
-            rc = 0;
-            if ((*movie)->frame_number) break;
-        }
+        return -1;
     }
+    if (strcmp(e->type, pe_imp_type_name(type))) {
+        if (why && n) snprintf(why, n, "%s is a %s, expected %s", asset_id, e->type, pe_imp_type_name(type));
+        return -1;
+    }
+
+    qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
+    if (type != PE_IMP_MOVIE) {
+        for (int i = 0; i < e->srcs; i++) {
+            const Source *src = &e->src[i];
+            if (!decode_from_disc(game, src, type, obj_out, i == 0 ? why : NULL, i == 0 ? n : 0))
+                return 0;
+            if (!load_legacy_folder(root, game, src, type, obj_out, i == 0 ? why : NULL, i == 0 ? n : 0))
+                return 0;
+        }
+        return -1;
+    }
+
+    /* Movies: check all sources and prefer one with STR frame numbers / timed audio sectors. */
+    PeImpMovie *best = NULL;
+    int rc = -1;
+    for (int i = 0; i < e->srcs; i++) {
+        const Source *src = &e->src[i];
+        void *raw = NULL;
+        if (decode_from_disc(game, src, PE_IMP_MOVIE, &raw, rc ? why : NULL, rc ? n : 0) &&
+            load_legacy_folder(root, game, src, PE_IMP_MOVIE, &raw, rc ? why : NULL, rc ? n : 0))
+            continue;
+        PeImpMovie *candidate = (PeImpMovie *)raw;
+        if (!best || candidate->frame_number || (candidate->frame_sector && !best->frame_sector)) {
+            pe_imp_movie_free(best);
+            best = candidate;
+        } else {
+            pe_imp_movie_free(candidate);
+        }
+        rc = 0;
+        if (best->frame_number) break;
+    }
+    *obj_out = best;
     return rc;
 }
 
-static int catalog_path(const char *root, const char *asset_id, uint32_t type,
-                        char path[PE_IMP_PATH_MAX], char *why, size_t n) {
-    return catalog_lookup(root, asset_id, type, path, NULL, why, n);
-}
-
 int pe_imp_catalog_model(const char *root, const char *id, PeImpModel *model, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
-    if (catalog_path(root, id, PE_IMP_MODEL, path, why, n)) return -1;
-    return pe_imp_model_load(path, model, why, n);
+    void *obj = NULL;
+    memset(model, 0, sizeof *model);
+    if (catalog_load_obj(root, id, PE_IMP_MODEL, &obj, why, n)) return -1;
+    *model = *(PeImpModel *)obj;
+    free(obj);
+    return 0;
 }
 
 int pe_imp_catalog_animation(const char *root, const char *id, PeImpAnimation *a, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
-    if (catalog_path(root, id, PE_IMP_ANIMATION, path, why, n)) return -1;
-    return pe_imp_animation_load(path, a, why, n);
+    void *obj = NULL;
+    memset(a, 0, sizeof *a);
+    if (catalog_load_obj(root, id, PE_IMP_ANIMATION, &obj, why, n)) return -1;
+    *a = *(PeImpAnimation *)obj;
+    free(obj);
+    return 0;
 }
 
 int pe_imp_catalog_sound(const char *root, const char *id, PeImpSound **out, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
+    void *obj = NULL;
     *out = NULL;
-    if (catalog_path(root, id, PE_IMP_SOUND, path, why, n)) return -1;
-    return pe_imp_sound_load(path, out, why, n);
+    if (catalog_load_obj(root, id, PE_IMP_SOUND, &obj, why, n)) return -1;
+    *out = (PeImpSound *)obj;
+    return 0;
 }
 
 int pe_imp_catalog_song(const char *root, const char *id, PeImpSong **out, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
+    void *obj = NULL;
     *out = NULL;
-    if (catalog_path(root, id, PE_IMP_SONG, path, why, n)) return -1;
-    return pe_imp_song_load(path, out, why, n);
+    if (catalog_load_obj(root, id, PE_IMP_SONG, &obj, why, n)) return -1;
+    *out = (PeImpSong *)obj;
+    return 0;
 }
 
 int pe_imp_catalog_imageset(const char *root, const char *id, PeImpImageSet **out, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
+    void *obj = NULL;
     *out = NULL;
-    if (catalog_path(root, id, PE_IMP_IMAGESET, path, why, n)) return -1;
-    return pe_imp_imageset_load(path, out, why, n);
+    if (catalog_load_obj(root, id, PE_IMP_IMAGESET, &obj, why, n)) return -1;
+    *out = (PeImpImageSet *)obj;
+    return 0;
 }
 
 int pe_imp_catalog_roomlogic(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
+    void *obj = NULL;
     *out = NULL;
-    if (catalog_path(root, id, PE_IMP_ROOMLOGIC, path, why, n)) return -1;
-    return pe_imp_logic_load(path, out, why, n);
+    if (catalog_load_obj(root, id, PE_IMP_ROOMLOGIC, &obj, why, n)) return -1;
+    *out = (PeImpRoomLogic *)obj;
+    return 0;
 }
 
 int pe_imp_catalog_doorscene(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
+    void *obj = NULL;
     *out = NULL;
-    if (catalog_path(root, id, PE_IMP_DOORSCENE, path, why, n)) return -1;
-    return pe_imp_door_load(path, out, why, n);
+    if (catalog_load_obj(root, id, PE_IMP_DOORSCENE, &obj, why, n)) return -1;
+    *out = (PeImpRoomLogic *)obj;
+    return 0;
 }
 
 int pe_imp_catalog_itemtable(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
+    void *obj = NULL;
     *out = NULL;
-    if (catalog_path(root, id, PE_IMP_ITEMTABLE, path, why, n)) return -1;
-    return pe_imp_items_load(path, out, why, n);
+    if (catalog_load_obj(root, id, PE_IMP_ITEMTABLE, &obj, why, n)) return -1;
+    *out = (PeImpRoomLogic *)obj;
+    return 0;
 }
 
 int pe_imp_catalog_movie(const char *root, const char *id, PeImpMovie **out, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
+    void *obj = NULL;
     *out = NULL;
-    return catalog_lookup(root, id, PE_IMP_MOVIE, path, out, why, n);
+    if (catalog_load_obj(root, id, PE_IMP_MOVIE, &obj, why, n)) return -1;
+    *out = (PeImpMovie *)obj;
+    return 0;
 }
 
 int pe_imp_catalog_pictures(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
-    char path[PE_IMP_PATH_MAX];
+    void *obj = NULL;
     *out = NULL;
-    if (catalog_path(root, id, PE_IMP_PICTURES, path, why, n)) return -1;
-    return pe_imp_pictures_load(path, out, why, n);
+    if (catalog_load_obj(root, id, PE_IMP_PICTURES, &obj, why, n)) return -1;
+    *out = (PeImpRoomLogic *)obj;
+    return 0;
 }

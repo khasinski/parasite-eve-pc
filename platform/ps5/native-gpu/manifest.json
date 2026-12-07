@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "aa7431539bea6dbe14aac51289f1f900642b270fef2324d16168e36de8cf06c6"
+      "sha256": "1f030571b5edc75d5ce11211f1655fdc340aec898cc9c9509692d462d095937e"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4950,7 +4950,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_internal.h",
-      "sha256": "b90fb0ec9a2ddeb21bb4369d8a99c2fec9263765e1c69896a2af3575e48e1e0d"
+      "sha256": "3848fc1686adaa49f11f8e7774a434c378db472e07ee15c43020b930e70d4300"
     },
     {
       "path": "mods/import/core/pe_imp_json.h",
@@ -4958,7 +4958,15 @@
     },
     {
       "path": "mods/import/core/pe_imp_disc.c",
-      "sha256": "704cefd4960fb7cfebb86e0f4bac4449b7d3d1ab43f047712fad39d9cca6e4d4"
+      "sha256": "15387aa64e05d51fa7fa42b6f604a51b88b21db34b203f343622a8f6d1ff4891"
+    },
+    {
+      "path": "mods/import/core/pe_imp_disc_pool.c",
+      "sha256": "ab9987c36f3b7aab2ab652226d66a72c75a6c0e76a2c8740c4a5faccec49b472"
+    },
+    {
+      "path": "mods/import/core/pe_imp_disc_pool.h",
+      "sha256": "90510ee3c16655676a05b3701f32aeaf07afd51509e6b60c190c61c50579e641"
     },
     {
       "path": "mods/import/core/pe_imp_json.c",
@@ -5018,7 +5026,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_store.c",
-      "sha256": "11e161c861627b933011a793fc9895ec7a3c63bf80d7a5f73f2539969fad7934"
+      "sha256": "d29e2dd99e2d8d7ebe1b3761139304711ff5dc581a66a1db0d4b71c4c8652914"
     },
     {
       "path": "mods/import/core/pe_imp_rig.c",
