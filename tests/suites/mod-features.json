@@ -1,0 +1,26 @@
+{
+  "description": "Required native scenarios, including CTest fixture setup; no retail images",
+  "targets": [],
+  "tests": [
+    "mod-fonts",
+    "mod-loot",
+    "mod-wayne-handin",
+    "mod-junk-counter",
+    "mod-armor-effect-display",
+    "mod-catalog-rules",
+    "mod-catalog-menu",
+    "mod-requisition",
+    "mod-smoke",
+    "mod-debug-control",
+    "mod-skin-bounds",
+    "mod-collection",
+    "mod-model",
+    "mod-present",
+    "mod-stage",
+    "mod-lang-pack",
+    "mod-lang-bundle",
+    "mod-lang-names",
+    "mod-lang-font",
+    "mod-lang-selection"
+  ]
+}

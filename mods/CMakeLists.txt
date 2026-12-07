@@ -666,7 +666,11 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME mod-skin-write COMMAND ${Python3_EXECUTABLE} -I
         ${PROJECT_SOURCE_DIR}/tests/skin_write.py $<TARGET_FILE:test-skin-write>)
-    pe_feature_test(catalog-commit ${PROJECT_SOURCE_DIR}/tests/catalog_commit.c host/import/pe_imp_json.c)
+    # PE/COFF linkers retain public functions from the included store unit;
+    # provide its real importer closure instead of relying on ELF/Mach-O GC.
+    set(pe_catalog_commit_sources ${pe_import_core_sources})
+    list(REMOVE_ITEM pe_catalog_commit_sources host/import/pe_imp_store.c)
+    pe_feature_test(catalog-commit ${PROJECT_SOURCE_DIR}/tests/catalog_commit.c ${pe_catalog_commit_sources})
     target_include_directories(test-mod-catalog-commit PRIVATE host/import)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/catalog-commit")
     set_tests_properties(mod-catalog-commit PROPERTIES

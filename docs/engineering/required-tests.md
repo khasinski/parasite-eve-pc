@@ -32,3 +32,21 @@ Workflow `native-sanitizers` wykonuje suite i fuzz smoke na push/PR/manual.
 Obecny manifest jest bramką dla źródłowych regresji I/O/import/UI. Nie stanowi
 jeszcze bramki wydania całej gry. Osobno wymagane pozostają scenariusze save/load,
 EX i kombinacji modów, legalne retail fixture USA/JP oraz testy urządzeń.
+
+Zapis kostiumu jest transakcją 12 plików. Prywatne `.pe-skin.txn` i
+`.pe-skin.lock` nie są częścią paczki do dystrybucji. Nie usuwaj dziennika po
+awarii: loader lub kolejny writer wykona recovery. Uszkodzony dziennik powoduje
+odmowę odczytu zamiast mieszania generacji. Test `mod-skin-write` obejmuje też
+przerwanie recovery oraz blokadę drugiego procesu.
+
+Opcjonalne odtworzenie testu programu Windows pod Wine:
+
+```sh
+PE_TEST_RUNNER='["wine64"]' PE_TEST_WINDOWS_PATHS=1 \
+  python3 tests/skin_write.py build/mods/test-skin-write.exe
+```
+
+Główne joby Linux/Windows używają też `native-source.json`, `native-runtime.json`
+i `mod-features.json`. `host-integration.json` jest wymagany na Windows i zawiera
+jawnie fixture setup oraz testy platformowe. Uruchomienie go na macOS słusznie
+odrzuca pominięty test dostępny tylko na Windows.

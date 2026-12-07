@@ -70,3 +70,49 @@ CI wieloplatformowe uruchomione. Żaden z siedmiu obszarów nie został oznaczon
 jako w pełni zakończony: ta seria domyka konkretne błędy i dostarcza bramkę testową.
 Lokalne raporty: out/all-sanitized.junit.xml, out/suite-sanitizers.log,
 out/windows-utf8.log, out/windows-syntax.json, out/fuzz-llvm.log.
+
+## Trwały zapis kostiumów
+
+- Writer używa prywatnego katalogu `.pe-skin.txn`, z kopiami OLD i staging NEW.
+  READY oznacza rollback przy restarcie, atomowo publikowany COMMIT zachowuje NEW.
+  Recovery nie zużywa backupów, więc ponowne przerwanie recovery jest bezpieczne.
+- Podgląd oraz pełny i pokojowy loader odzyskują dane i trzymają wspólną blokadę
+  przez cały odczyt. Stały plik `.pe-skin.lock` nie jest usuwany (stabilny inode).
+- Fault injection obejmuje open, częściowe write, flush, close, replace i remove.
+- Próby ASan/UBSan i Windows/Wine: 42 granice publikacji, 12 granic recovery,
+  oraz blokada między procesami passed; rozszerzone 27 crashy write i 41 crashy
+  cleanup również passed natywnie (rozszerzona seria Wine passed).
+- To odporność na zakończenie procesu. Nie stanowi dowodu odporności na utratę
+  zasilania ani awarię dysku; takie gwarancje wymagałyby osobnego testu filesystemu.
+
+## Poprawki po zdalnym CI
+
+- Edytor pakietów z -Wall -Wextra -Werror: helpery nagłówka jako static inline,
+  jawny zgodny prototyp POSIX fileno dla strict C11. Lokalny test edytora passed;
+  ten sam program kompiluje się także z MinGW -Werror.
+- Windows catalog-commit: pełna rzeczywista closure importera poza store, który
+  fixture już włącza. Nie polega na odrzuceniu nierozwiązanych funkcji przez GC.
+- Weryfikacja PR 368: s_extra w stacks jest indeksowane listą i ID, nie slotem.
+  Samo przesunięcie kotwicy stosu nie dowodzi utraty ilości. Pierwotne ryzyko w
+  notatce pozostaje hipotezą do regresji, nie ustalonym błędem PR-a.
+
+## Wymagane zestawy zamiast liczników CI
+
+Linux i Windows korzystają z jawnych manifestów native-source (30), native-runtime
+(29), mod-features (20); Windows dodatkowo host-integration (21, z fixture setup).
+Nie ma już asercji samych liczb 30/20/21 dla tych grup. Lokalnie trzy pierwsze
+passed z zero skips. Host-integration został poprawnie odrzucony na macOS, bo
+android_save_export_snapshot_host jest testem tylko dla Windows; jego dowodem
+będzie natywny job Windows, nie zaliczenie pozostałych 20 przypadków.
+
+Uszkodzona maska dziennika kostiumu jest wykrywana przez CRC32; regresja sprawdza
+odmowę recovery bez usunięcia modelu lub backupu, a potem poprawne recovery po
+przywróceniu markera. Fixture modelu używa teraz rzeczywistych katalogów, zgodnie
+z kontraktem blokowania całego zestawu, zamiast mapować nazwę katalogu na plik.
+
+ADB sprawdzone: brak podłączonych urządzeń. Pytanie o fizyczny Android wysłano
+asynchronicznie; pozostałe punkty są niezależne i nadal wykonywane.
+
+Pełna seria po dzienniku i aktualizacji fixture modelu: 333 testy, zero błędów,
+179 passed / 154 skipped pod ASan/UBSan. Wyeksportowane źródła PS5 sprawdzone.
+Nowe zmiany gotowe do ponownego zdalnego CI; wynik starego SHA nie zastępuje nowego.
