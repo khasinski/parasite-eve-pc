@@ -137,6 +137,8 @@ typedef struct PeReSceneActor {
     uint8_t slot, kind, move;
     uint16_t frame;
     int16_t x, y, z, dir;
+    int16_t dir_x, dir_z;            /* full 3D pitch & roll (Super_on / Super_set / work Cdir_x/z) */
+    uint8_t color_tint[3];           /* Col_chg_set tint multiplier (255,255,255 = neutral) */
     int16_t part_y[3]; /* EM3F: parts 1, 2 and 4/6/8/10 */
     uint8_t absolute_parts;
     uint8_t field_pose;              /* field clip laid over the actor's simulated position */
@@ -235,7 +237,7 @@ typedef struct {
     int16_t super[PE_RE_WORKS];                /* Super_set: the work's parent, 0x100 | Sup_val, 0 none */
     struct { uint8_t set, mode; int16_t point[3]; uint16_t attr; } neck[PE_RE_LOOK_ACTORS];   /* Plc_neck */
     struct { uint8_t set, rgb[3]; int16_t half_x, half_z, off_x, off_z; } shadow[PE_RE_LOOK_ACTORS];   /* Kage_set */
-    struct { uint8_t set, ctr, cnt, wait, num; } color_cycle[PE_RE_WORKS];   /* Col_chg_set */
+    struct { uint8_t set, ctr, cnt, wait, num, wait_rem; } color_cycle[PE_RE_WORKS];   /* Col_chg_set */
     PeRePartEdit part_edit[PE_RE_PART_EDITS];  /* Parts_set, the latest per (work, part, field) */
     int nparts;
     int rbj_resets;                            /* Rbj_reset: the room's models reloaded */
@@ -341,8 +343,12 @@ int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]
 int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy);
 
 /* Work `work`'s place in the room: its own, or with Super_set's parent applied (the parent's place and
- * yaw; a parent part counts as the parent itself). 0 when there is no such work. */
+ * full 3D rotation; a parent part counts as the parent itself). 0 when there is no such work. */
 int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir);
+int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z, int *rx, int *ry, int *rz);
+
+/* Col_chg_set tint multiplier (0..255 per channel) for `work`. Returns 1 when active, 0 (white) otherwise. */
+int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]);
 
 /* The pad's motors this tick (Vib_set0/1, Vib_fade_set): 1 when either runs, small 0/1, large 0-255. */
 int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);

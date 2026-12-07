@@ -104,4 +104,3 @@ them yet. Missing them is not a bug; note any scene where they're badly missed:
 - Head turns, the mirror, water ripples, the background scroll, door models,
   3D sprite effects (Sce_espr3d_on).
 - The map hint (St_map_hint): RE-Play has no map screen.
-- Objects carried by another (Super_set) turn with their parent's yaw only.

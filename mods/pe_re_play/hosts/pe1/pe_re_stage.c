@@ -2227,6 +2227,22 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
          * Only Aya's native PE model needs pe_re_facing_of's quarter-turn. */
         const double angle = (scene ? scene->dir : p->dir) * FIELD_TURN_RADIANS;
         const double cs = cos(angle), sn = sin(angle);
+        const int has_3d_rot = scene && (scene->dir_x || scene->dir_z);
+        double rm[3][3] = {{cs, 0.0, sn}, {0.0, 1.0, 0.0}, {-sn, 0.0, cs}};
+        if (has_3d_rot) {
+            const double rx = scene->dir_x * FIELD_TURN_RADIANS;
+            const double rz = scene->dir_z * FIELD_TURN_RADIANS;
+            const double sx = sin(rx), cx = cos(rx), sz = sin(rz), cz = cos(rz);
+            rm[0][0] = cz * cs;
+            rm[0][1] = -sz * cs;
+            rm[0][2] = sn;
+            rm[1][0] = sz * cx + cz * sn * sx;
+            rm[1][1] = cz * cx - sz * sn * sx;
+            rm[1][2] = -cs * sx;
+            rm[2][0] = sz * sx - cz * sn * cx;
+            rm[2][1] = cz * sx + sz * sn * cx;
+            rm[2][2] = cs * cx;
+        }
         FieldBonePose pose[PE_IMP_MODEL_BONES_MAX];
         const PeImpAnimation *moves = &s_field_mesh[p->kind].moves;
         if (scene) moves = field_actor_moves(scene, model, moves);
@@ -2298,6 +2314,11 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
         }
         uint8_t lit[3] = {255, 255, 255};
         if (s_room_light.active) pe_re_light_sample(&s_room_light, world_x, world_y - 900.0, world_z, lit);
+        if (scene) {
+            lit[0] = (uint8_t)((unsigned)lit[0] * scene->color_tint[0] / 255u);
+            lit[1] = (uint8_t)((unsigned)lit[1] * scene->color_tint[1] / 255u);
+            lit[2] = (uint8_t)((unsigned)lit[2] * scene->color_tint[2] / 255u);
+        }
         const u8 tr = (u8)((unsigned)lit[0] * shade / 255u);
         const u8 tg = (u8)((unsigned)lit[1] * shade / 255u);
         const u8 tb = (u8)((unsigned)lit[2] * shade / 255u);
@@ -2319,9 +2340,10 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                             mesh[a] = animated ? pose[b].t[a] + pose[b].r[a][0] * f->v[k][0] +
                                       pose[b].r[a][1] * f->v[k][1] + pose[b].r[a][2] * f->v[k][2] :
                                       (double)f->v[k][a] + offset[a];
-                        const double x = mesh[0], z = mesh[2];
-                        if (project_field_point(world_x + cs * x + sn * z, world_y + mesh[1],
-                                                world_z - sn * x + cs * z, screen[k])) visible |= 1 << k;
+                        const double rx = rm[0][0] * mesh[0] + rm[0][1] * mesh[1] + rm[0][2] * mesh[2];
+                        const double ry = rm[1][0] * mesh[0] + rm[1][1] * mesh[1] + rm[1][2] * mesh[2];
+                        const double rz = rm[2][0] * mesh[0] + rm[2][1] * mesh[1] + rm[2][2] * mesh[2];
+                        if (project_field_point(world_x + rx, world_y + ry, world_z + rz, screen[k])) visible |= 1 << k;
                     }
                     for (int t = 0; t <= quad && emitted < FIELD_MESH_TRIANGLES; t++) {
                         const int *v = split[t];

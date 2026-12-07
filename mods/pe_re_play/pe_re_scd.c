@@ -340,14 +340,70 @@ static int super_parent(unsigned val) {
     }
 }
 
-/* A point `local` on work `parent` in the room (its place, turned by its yaw as RotMatrix turns +x to
- * (cos, -sin) and +z to (sin, cos)) */
+/* PS1 GTE RotMatrix (Rx * Ry * Rz) for 12-bit angles (4096 = 2*pi). */
+static void rot_matrix_3d(int rx, int ry, int rz, double m[3][3]) {
+    const double k = acos(-1.0) / 2048.0;
+    const double sx = sin(rx * k), cx = cos(rx * k);
+    const double sy = sin(ry * k), cy = cos(ry * k);
+    const double sz = sin(rz * k), cz = cos(rz * k);
+    m[0][0] = cz * cy;
+    m[0][1] = -sz * cy;
+    m[0][2] = sy;
+    m[1][0] = sz * cx + cz * sy * sx;
+    m[1][1] = cz * cx - sz * sy * sx;
+    m[1][2] = -cy * sx;
+    m[2][0] = sz * sx - cz * sy * cx;
+    m[2][1] = cz * sx + sz * sy * cx;
+    m[2][2] = cy * cx;
+}
+
+static void compose_rot_3d(int prx, int pry, int prz, int lrx, int lry, int lrz, int16_t out[3]) {
+    if (!((prx | prz | lrx | lrz) & 0xFFFF)) {
+        out[0] = 0;
+        out[1] = (int16_t)(pry + lry);
+        out[2] = 0;
+        return;
+    }
+    double a[3][3], b[3][3], r[3][3];
+    rot_matrix_3d(prx, pry, prz, a);
+    rot_matrix_3d(lrx, lry, lrz, b);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            r[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+    double sy = r[0][2];
+    if (sy > 1.0) sy = 1.0;
+    if (sy < -1.0) sy = -1.0;
+    const double to_ps1 = 2048.0 / acos(-1.0);
+    const double ry = asin(sy);
+    double rx, rz;
+    if (fabs(sy) < 0.999999) {
+        rx = atan2(-r[1][2], r[2][2]);
+        rz = atan2(-r[0][1], r[0][0]);
+    } else {
+        rx = atan2(r[2][1], r[1][1]);
+        rz = 0.0;
+    }
+    out[0] = (int16_t)lround(rx * to_ps1);
+    out[1] = (int16_t)lround(ry * to_ps1);
+    out[2] = (int16_t)lround(rz * to_ps1);
+}
+
+/* A point `local` on work `parent` in the room (placed and rotated by the parent's full
+ * 3D RotMatrix (Cdir_x, Cdir_y, Cdir_z); reduces to yaw-only when Cdir_x == Cdir_z == 0). */
 static void on_parent(const PeReScdRun *r, int parent, const int local[3], int out[3]) {
     const int16_t *p = r->works[parent];
-    const double yaw = p[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
-    out[0] = p[PE_RE_MEMBER_POS_X] + (int)lround(local[0] * cos(yaw) + local[2] * sin(yaw));
-    out[1] = p[PE_RE_MEMBER_POS_Y] + local[1];
-    out[2] = p[PE_RE_MEMBER_POS_Z] + (int)lround(local[2] * cos(yaw) - local[0] * sin(yaw));
+    if (!p[14] && !p[16]) {
+        const double yaw = p[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
+        out[0] = p[PE_RE_MEMBER_POS_X] + (int)lround(local[0] * cos(yaw) + local[2] * sin(yaw));
+        out[1] = p[PE_RE_MEMBER_POS_Y] + local[1];
+        out[2] = p[PE_RE_MEMBER_POS_Z] + (int)lround(local[2] * cos(yaw) - local[0] * sin(yaw));
+        return;
+    }
+    double m[3][3];
+    rot_matrix_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], m);
+    for (int i = 0; i < 3; i++)
+        out[i] = p[PE_RE_MEMBER_POS_X + i] +
+                 (int)lround(m[i][0] * local[0] + m[i][1] * local[1] + m[i][2] * local[2]);
 }
 
 /* The look tables' actor index for a work, -1 for a scene object or a door */
@@ -1043,15 +1099,19 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     case OP_SUPER_ON: {                                    /* SCE2.C Super_on: put the work at a point on a */
-        const int parent = super_parent(ins[2]);           /* parent, facing as turned on it. RE-Play turns by */
-        const int local[3] = {s16(ins + 4), s16(ins + 6), s16(ins + 8)};   /* yaw only: Cdir_y is the parent's */
-        int place[3] = {local[0], local[1], local[2]};     /* plus vy, Cdir_x/z the record's */
+        const int parent = super_parent(ins[2]);           /* parent, with composed 3D pitch/yaw/roll */
+        const int local[3] = {s16(ins + 4), s16(ins + 6), s16(ins + 8)};
+        int place[3] = {local[0], local[1], local[2]};
         if (parent >= 0) on_parent(vm->run, parent, local, place);
         for (int k = 0; k < 3; k++) *member(vm, t, PE_RE_MEMBER_POS_X + k) = (int16_t)place[k];
-        *member(vm, t, 14) = s16(ins + 10);
-        *member(vm, t, PE_RE_MEMBER_CDIR_Y) =
-            (int16_t)((parent >= 0 ? vm->run->works[parent][PE_RE_MEMBER_CDIR_Y] : 0) + s16(ins + 12));
-        *member(vm, t, 16) = s16(ins + 14);
+        int16_t rot[3] = {s16(ins + 10), s16(ins + 12), s16(ins + 14)};
+        if (parent >= 0) {
+            const int16_t *p = vm->run->works[parent];
+            compose_rot_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], rot[0], rot[1], rot[2], rot);
+        }
+        *member(vm, t, 14) = rot[0];
+        *member(vm, t, PE_RE_MEMBER_CDIR_Y) = rot[1];
+        *member(vm, t, 16) = rot[2];
         t->pc += n;
         return CONTINUE;
     }
@@ -1104,7 +1164,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             lk->color_cycle[t->work].set = 1;
             lk->color_cycle[t->work].ctr = (uint8_t)(ins[1] | (lk->color_cycle[t->work].ctr & 0xC0));
             lk->color_cycle[t->work].cnt = ins[2], lk->color_cycle[t->work].wait = ins[3];
-            lk->color_cycle[t->work].num = ins[4];
+            lk->color_cycle[t->work].num = ins[4], lk->color_cycle[t->work].wait_rem = ins[3];
         }
         t->pc += n;
         return CONTINUE;
@@ -1392,6 +1452,11 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
         const int field_pose = destination_pose || (motion->active && (motion->direct || (kind >= 0x10 && kind < 0x20)));
         if (!work[0] || run->em_dead[slot] || (!field_pose && !pe_re_scene_kind(kind))) continue;
         PeReSceneActor *actor = &out[count++];
+        int wx = work[PE_RE_MEMBER_POS_X], wy = work[PE_RE_MEMBER_POS_Y], wz = work[PE_RE_MEMBER_POS_Z];
+        int wrx = work[14], wry = work[PE_RE_MEMBER_CDIR_Y], wrz = work[16];
+        pe_re_scd_world_rot(run, 2 + (int)slot, &wx, &wy, &wz, &wrx, &wry, &wrz);
+        uint8_t tint[3] = {255, 255, 255};
+        pe_re_scd_color_tint(run, 2 + (int)slot, tint);
         *actor = (PeReSceneActor){
             .slot = (uint8_t)slot, .kind = (uint8_t)kind, .move = motion->move,
             .frame = (uint16_t)(!motion->direct && motion->reverse ?
@@ -1402,8 +1467,9 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .loop = motion->direct && motion->loop,
             .reverse = motion->direct && (motion->routine ? (run->enemy_dest[slot].moving && run->enemy_dest[slot].mode == 7)
                                                           : (work[PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0),
-            .x = work[PE_RE_MEMBER_POS_X], .y = work[PE_RE_MEMBER_POS_Y], .z = work[PE_RE_MEMBER_POS_Z],
-            .dir = work[PE_RE_MEMBER_CDIR_Y], .field_pose = field_pose
+            .x = (int16_t)wx, .y = (int16_t)wy, .z = (int16_t)wz,
+            .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
+            .color_tint = {tint[0], tint[1], tint[2]}, .field_pose = field_pose
         };
         if (kind != 0x3f || motion->direct) continue;
         if (motion->reset_parts) {
@@ -1789,6 +1855,27 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
         }
         run->looks.rumble[m] = top;
     }
+    for (int w = 0; w < PE_RE_WORKS; w++) {
+        if (!run->looks.color_cycle[w].set) continue;
+        if (!(run->looks.color_cycle[w].ctr & 0x01) || !run->looks.color_cycle[w].num) continue;
+        if (run->looks.color_cycle[w].wait_rem) {
+            run->looks.color_cycle[w].wait_rem--;
+            continue;
+        }
+        run->looks.color_cycle[w].wait_rem = run->looks.color_cycle[w].wait;
+        const uint8_t num = run->looks.color_cycle[w].num;
+        if (run->looks.color_cycle[w].ctr & 0x02) {
+            if (run->looks.color_cycle[w].ctr & 0x40) {
+                if (run->looks.color_cycle[w].cnt > 0) run->looks.color_cycle[w].cnt--;
+                if (run->looks.color_cycle[w].cnt == 0) run->looks.color_cycle[w].ctr &= (uint8_t)~0x40;
+            } else {
+                if (run->looks.color_cycle[w].cnt + 1 < num) run->looks.color_cycle[w].cnt++;
+                if (run->looks.color_cycle[w].cnt + 1 >= num) run->looks.color_cycle[w].ctr |= 0x40;
+            }
+        } else {
+            run->looks.color_cycle[w].cnt = (uint8_t)((run->looks.color_cycle[w].cnt + 1u) % num);
+        }
+    }
 }
 
 int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large) {
@@ -1905,21 +1992,51 @@ void pe_re_light_sample(const PeReRoomLight *light, double x, double y, double z
     }
 }
 
-int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir) {
+int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z, int *rx, int *ry, int *rz) {
     if (!run || work < 0 || work >= PE_RE_WORKS) return 0;
     const int16_t *w = run->works[work];
     int place[3] = {w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Y], w[PE_RE_MEMBER_POS_Z]};
-    int yaw = w[PE_RE_MEMBER_CDIR_Y];
+    int16_t rot[3] = {w[14], w[PE_RE_MEMBER_CDIR_Y], w[16]};
     const int parent = run->looks.super[work] ? super_parent((unsigned)run->looks.super[work] & 0xFF) : -1;
     if (parent >= 0 && parent != work && !run->looks.super[parent]) {   /* one level, as the scripts use it */
         const int local[3] = {place[0], place[1], place[2]};
         on_parent(run, parent, local, place);
-        yaw += run->works[parent][PE_RE_MEMBER_CDIR_Y];
+        const int16_t *p = run->works[parent];
+        compose_rot_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], rot[0], rot[1], rot[2], rot);
     }
     if (x) *x = place[0];
     if (y) *y = place[1];
     if (z) *z = place[2];
-    if (dir) *dir = (int16_t)yaw;
+    if (rx) *rx = rot[0];
+    if (ry) *ry = rot[1];
+    if (rz) *rz = rot[2];
+    return 1;
+}
+
+int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir) {
+    return pe_re_scd_world_rot(run, work, x, y, z, NULL, dir, NULL);
+}
+
+int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]) {
+    if (rgb) rgb[0] = rgb[1] = rgb[2] = 255;
+    if (!run || work < 0 || work >= PE_RE_WORKS) return 0;
+    if (!run->looks.color_cycle[work].set) return 0;
+    const uint8_t ctr = run->looks.color_cycle[work].ctr;
+    const uint8_t num = run->looks.color_cycle[work].num;
+    if (!(ctr & 0x01) || !num) return 0;
+    const unsigned cnt = run->looks.color_cycle[work].cnt < num ? run->looks.color_cycle[work].cnt : (unsigned)(num - 1);
+    const unsigned phase = num > 1 ? cnt * 255u / (unsigned)(num - 1) : 128u;
+    const uint8_t pulse = (uint8_t)(144u + (phase * 111u) / 255u);
+    const unsigned ch_mask = ctr & 0x1Cu;
+    if (rgb) {
+        if (!ch_mask) {
+            rgb[0] = rgb[1] = rgb[2] = pulse;
+        } else {
+            rgb[0] = (ch_mask & 0x04u) ? 255u : pulse;
+            rgb[1] = (ch_mask & 0x08u) ? 255u : pulse;
+            rgb[2] = (ch_mask & 0x10u) ? 255u : pulse;
+        }
+    }
     return 1;
 }
 

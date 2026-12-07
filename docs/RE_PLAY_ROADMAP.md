@@ -71,11 +71,15 @@ it yet. Take them in the order the playtest showed they're missed.
 - [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [ ] 3D sprite effects (Sce_espr3d_on / on2) and Esp_ctrl.
 - [ ] Player and partner part transforms for attached effects.
-- [ ] Head turns (Plc_neck), part edits (Parts_set), colour cycles
-      (Col_chg_set).
+- [ ] Head turns (Plc_neck) and part edits (Parts_set).
+- [x] Colour cycles (`Col_chg_set`: stepped in `pe_re_scd_tick`, exposed via
+      `pe_re_scd_color_tint` and `PeReSceneActor.color_tint`, applied in
+      `pe_re_stage.c`).
 - [ ] The mirror (Mirror_set) and water ripples (Mizu_div_set).
 - [ ] Door models (Door_model_set).
-- [ ] Super_on's full rotation (pitch and roll as well as yaw).
+- [x] `Super_on` / `Super_set` full 3D rotation (pitch and roll as well as yaw
+      via PS1 `RotMatrix` order in `pe_re_scd.c`, `PeReSceneActor.dir_x/dir_z`,
+      and `pe_re_stage.c`).
 
 ## 5. RE2 game features RE-Play doesn't have yet
 

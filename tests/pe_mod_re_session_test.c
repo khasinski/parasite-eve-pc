@@ -1170,6 +1170,46 @@ static void test_actor_looks(void) {
     CHECK(run.works[3][PE_RE_MEMBER_POS_X] == 1200 && run.works[3][PE_RE_MEMBER_POS_Z] == 0 &&
           run.works[3][PE_RE_MEMBER_CDIR_Y] == 0x500);
     free(logic);
+
+    /* Full 3D Super_on + Super_set rotation (parent pitched 90 deg around X = 0x400:
+     * local +Y=(0, 100, 0) maps to (0, 0, +100); local pitch +0x200 composes to 0x600)
+     * and Col_chg_set colour-cycle stepping + PeReSceneActor propagation. */
+    const uint8_t rot3d[] = {
+        0x2e, 1, 0, 0x32, 0, 0, 0, 0, 0, 0, 0,                           /* player at origin */
+        0x33, 0, 0x00, 0x04, 0, 0, 0, 0,                                 /* player pitched rx=0x400 (+90 deg) */
+        0x2e, 3, 0,                                                      /* enemy 0: Super_on local (0,100,0), rx=0x200 */
+        0x72, 0, 0x40, 0, 0, 0, 100, 0, 0, 0, 0x00, 0x02, 0, 0, 0, 0,
+        0x2e, 3, 1,                                                      /* enemy 1: Super_set on player, local (0,100,0), rx=0x100 */
+        0x48, 0, 0x40, 0, 0, 0, 100, 0, 0, 0, 0x00, 0x01, 0, 0, 0, 0,
+        0x45, 0x07, 0, 0, 3,                                             /* ping-pong colour cycle (red boosted, 3 steps, wait=0) */
+    };
+    logic = script_room(rot3d, sizeof rot3d);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    /* Rx(+90): (0, 100, 0) -> (0, 0, +100); composed rx = 0x400 + 0x200 = 0x600. */
+    CHECK(run.works[2][PE_RE_MEMBER_POS_X] == 0 && run.works[2][PE_RE_MEMBER_POS_Y] == 0 &&
+          run.works[2][PE_RE_MEMBER_POS_Z] == 100);
+    CHECK(run.works[2][14] == 0x600 && run.works[2][PE_RE_MEMBER_CDIR_Y] == 0 && run.works[2][16] == 0);
+    int wx = 0, wy = 0, wz = 0, wrx = 0, wry = 0, wrz = 0;
+    CHECK(pe_re_scd_world_rot(&run, 3, &wx, &wy, &wz, &wrx, &wry, &wrz));
+    CHECK(wx == 0 && wy == 0 && wz == 100 && wrx == 0x500 && wry == 0 && wrz == 0);
+    uint8_t tint0[3] = {0}, tint1[3] = {0};
+    CHECK(pe_re_scd_color_tint(&run, 3, tint0) == 1);
+    CHECK(tint0[0] == 255 && tint0[1] == 144 && tint0[2] == 144);
+    /* Step two ticks: ping-pong cnt 0 -> 1 -> 2, brightness rises to 255. */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_scd_color_tint(&run, 3, tint1) == 1 && tint1[1] == 255);
+    /* Verify PeReSceneActor exposes both 3D pitch/roll and colour tint. */
+    run.works[3][0] = 1;
+    run.works[3][PE_RE_MEMBER_ID] = 0x3f;
+    PeReSceneActor actors[4];
+    int nact = pe_re_scd_scene_actors(&run, actors, 4);
+    CHECK(nact == 1 && actors[0].slot == 1 && actors[0].dir_x == 0x500 && actors[0].z == 100 &&
+          actors[0].color_tint[0] == 255 && actors[0].color_tint[1] == 255);
+    free(logic);
 }
 
 static unsigned s_map_hint = 0xFFFF;
