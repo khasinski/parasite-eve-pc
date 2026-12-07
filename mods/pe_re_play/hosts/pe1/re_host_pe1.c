@@ -298,7 +298,9 @@ static const ReHostGame k_pe1_game = {
 };
 
 /* RE2's Plc_heal / Poison_ck / Poison_clr on Aya. Her life is in two places, her combatant and the saved
- * character; poison is her combatant's state (battle_ailment.h), where Cure-P's immunity is kept too. */
+ * character; poison is her combatant's state (battle_ailment.h), where Cure-P's immunity is kept too.
+ * PE clears every ailment when a fight starts and ends (Battle_ResetEnemyStats), so in an RE2 room she
+ * is never poisoned: Poison_ck reads PE's state as it is (docs/RE_PLAY_BATTLES.md, Engine facts). */
 static void pe1_player_heal(void) {
     Combatant *aya = pe_aya_core();
     if (aya) {

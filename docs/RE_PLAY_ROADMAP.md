@@ -98,8 +98,10 @@ it yet. Take them in the order the playtest showed they're missed.
 - [ ] Partner life (Evt_next2), if partners take damage in RE-Play.
 - [x] Map_flg (rooms visited), which also lets Extreme Battle roll its
       placements (`first_visit`).
-- [ ] Field ailments: check whether PE clears poison when a fight ends, and
-      decide what RE2's poison checks should see.
+- [x] Field ailments: PE clears every ailment and immunity when a fight starts
+      and on every way it ends (`Battle_ResetEnemyStats`), so RE2's `Poison_ck`
+      sees Aya unpoisoned in RE2 rooms. We keep PE's rule
+      ([RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md), Engine facts).
 
 ## 6. Disc-backed verification
 

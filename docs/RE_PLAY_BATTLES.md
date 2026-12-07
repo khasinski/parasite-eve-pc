@@ -436,6 +436,18 @@ run, people (kinds 0x40 and up) left out:
   lifts it after; in-place battles restore it themselves.
 - RE play is paused for the battle: the room's scripts, zones and other enemies
   don't run until it resumes (D7 drives pursuit only).
+- Ailments don't outlast a fight. `Battle_ResetEnemyStats` (despite its name, it
+  resets Aya's combatant) clears every ailment pair, poison included, and the
+  one-use immunities Cure-P and its kin leave. `Battle_StartEncounter` calls it
+  at the start, and every way out calls it again: the win and the escape
+  (`Battle_StepLevelUp`), the end of turn paths (`Battle_PhaseEndTurn`), the
+  half-life continue and `Battle_StartDeathAnim`. In battle, poison also wears
+  off on its own timer (`statusTimer40`). So in an RE2 room Aya is never
+  poisoned: RE2's `Poison_ck` sees "not poisoned" and `Poison_clr` has nothing
+  to clear. That is PE's rule and we keep it (decided 2026-12-07). Carrying
+  RE2-style lasting poison across fights would mean saving the pair before
+  `Battle_ResetEnemyStats` and putting it back afterwards, with a field tick for
+  the damage; it's not planned.
 
 ## Risks
 

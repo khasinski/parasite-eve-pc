@@ -96,9 +96,9 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
 
 - [ ] Where an RE2 scene restores the player (Plc_heal), Aya's HP goes to full,
       on the field and on the status screen, and any poison is gone.
-- [ ] Poison from a PE fight: if it is still on Aya in an RE2 room, scenes that
-      check for poison see it, and a script cure clears it (Cure-P immunity
-      stays). If PE clears ailments when a fight ends, nothing here shows.
+- [ ] Poison from a PE fight is gone once the fight ends (PE clears ailments
+      then), so Aya walks RE2 rooms unpoisoned and the status screen shows no
+      poison icon. A scene that checks for poison takes its "not poisoned" path.
 
 ## Map screen (Map_flg, St_map_hint)
 
