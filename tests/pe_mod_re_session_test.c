@@ -1306,6 +1306,19 @@ static void test_room_looks(void) {
     CHECK(lk->door[1].set && lk->door[1].id == 3 && lk->door[1].model == 9 && lk->door[1].attr2 == 0x810 &&
           lk->door[1].pos[2] == 30 && lk->door[1].dir[1] == 0x400);
     CHECK(run.works[51][0] == 1 && run.works[51][PE_RE_MEMBER_POS_Y] == 20);
+    {   /* the doors to draw: door 1's model at its work; its attr2 0x10 puts it on door 0 once that is there */
+        PeReDoorModelDraw doors[PE_RE_DOOR_MODELS];
+        CHECK(pe_re_scd_door_models(&run, doors, PE_RE_DOOR_MODELS) == 1 && doors[0].index == 1 && doors[0].model == 9 &&
+              doors[0].x == 10 && doors[0].y == 20 && doors[0].z == 30 && doors[0].dir_y == 0x400 && !doors[0].asset[0]);
+        run.works[50][0] = 1, run.works[50][PE_RE_MEMBER_POS_X] = 1000;     /* door 0's work, not a model */
+        CHECK(pe_re_scd_door_models(&run, doors, PE_RE_DOOR_MODELS) == 1 && doors[0].x == 1010 &&
+              doors[0].y == 20 && doors[0].z == 30 && doors[0].dir_y == 0x400);
+        run.works[50][0] = 0, run.works[50][PE_RE_MEMBER_POS_X] = 0;
+        run.works[51][0] = 0;                                               /* a door gone from the room */
+        CHECK(pe_re_scd_door_models(&run, doors, PE_RE_DOOR_MODELS) == 0);
+        run.works[51][0] = 1;
+        CHECK(pe_re_scd_door_models(&run, doors, 0) == 0);
+    }
     CHECK(lk->espr_ctrls == 1 && lk->espr_ctrl[4] == 5);
     CHECK(lk->nespr3d == 1 && lk->espr3d[0].on2 && lk->espr3d[0].kind == 1 && lk->espr3d[0].d0 == 0x102 &&
           lk->espr3d[0].pos2[2] == 6);

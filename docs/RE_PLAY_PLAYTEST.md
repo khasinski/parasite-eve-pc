@@ -73,6 +73,16 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       fields are read by a guess that needs checking.
 - [ ] Aya's own head doesn't turn: she is PE's model, not RE2's (by design for now).
 
+## Door models (Door_model_set)
+
+- [ ] Rooms whose scripts place a door model (a door that swings or slides in
+      the room rather than through the door screen) show it where the door
+      is, turning when the scene opens it.
+- [ ] Wrong model, wrong place or wrong turn: note the room. The model number
+      is read as one of the room's own objects, which needs checking. A log
+      line "Door model N: no ..." means that object wasn't found.
+- [ ] Doors are gone after leaving the room and on returning to PE.
+
 ## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
 
 - [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the
@@ -125,5 +135,5 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
 These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
 them yet. Missing them is not a bug; note any scene where they're badly missed:
 
-- The mirror, water ripples, the background scroll, door models,
+- The mirror, water ripples, the background scroll,
   3D sprite effects (Sce_espr3d_on).

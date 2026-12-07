@@ -34,13 +34,13 @@ static int build_synthetic_store(const char *store) {
     /* RDT0 init script (section 16, offset 100): starts main script proc 0 via Evt_exec.
      * RDT0 main script (section 17, offset 120): runs on room ticks and triggers fade, shake,
      * rumble, heal, poison cure, and weapon change across the ReHost boundary. */
-    uint8_t rdt[240];
+    uint8_t rdt[320];
     memset(rdt, 0, sizeof rdt);
-    rdt[8 + 9 * 4] = 180;  /* pLit (1 camera x 40 bytes at offset 180) */
+    rdt[8 + 9 * 4] = 280 & 0xFF; rdt[8 + 9 * 4 + 1] = 280 >> 8;  /* pLit (1 camera x 40 bytes at offset 280) */
     rdt[8 + 16 * 4] = 100; /* pScdx (init) */
     rdt[8 + 17 * 4] = 120; /* pScd  (main) */
-    /* Base LIT entry for camera 0 at offset 180: ambient (50, 60, 70) */
-    rdt[180 + 13] = 50; rdt[180 + 14] = 60; rdt[180 + 15] = 70;
+    /* Base LIT entry for camera 0 at offset 280: ambient (50, 60, 70) */
+    rdt[280 + 13] = 50; rdt[280 + 14] = 60; rdt[280 + 15] = 70;
     /* init proc 0 at offset 102 */
     rdt[100] = 2; rdt[101] = 0;
     uint8_t *p = rdt + 102;
@@ -81,8 +81,16 @@ static int build_synthetic_store(const char *store) {
     *p++ = 0x6B; *p++ = 0; *p++ = (uint8_t)(4000 & 0xFF); *p++ = (uint8_t)(4000 >> 8);
     /* Light_pos_set (6 bytes): op=0x6A, pad, index=0, axis=11 (X), value=500 */
     *p++ = 0x6A; *p++ = 0; *p++ = 0; *p++ = 11; *p++ = (uint8_t)(500 & 0xFF); *p++ = (uint8_t)(500 >> 8);
+    /* Door_model_set (22 bytes): op=0x4D, door 2, id, type, be, model 5, attr2, attr, pos (100, 0, -200),
+     * dir (0, 0x400, 0) */
+    {
+        static const uint8_t door[] = {0x4D, 2, 1, 0, 0, 5, 0, 0, 0, 0, 100, 0, 0, 0, 0x38, 0xff, 0, 0, 0, 0x04, 0, 0};
+        memcpy(p, door, sizeof door);
+        p += sizeof door;
+    }
     /* Evt_end (2 bytes) */
     *p++ = 0x01; *p++ = 0;
+    if (p > rdt + 280) return -1;          /* the script must end before the LIT section */
 
     PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
     if (!b) return -1;
@@ -182,6 +190,9 @@ static void test_full_stub_host(const char *store) {
     CHECK(st->saw_shadows && st->shadow_count == 1 && st->last_shadow_work == 0 &&
           st->last_shadow_rgb[0] == 0x40 && st->last_shadow_rgb[1] == 0x30 && st->last_shadow_rgb[2] == 0x20 &&
           st->last_shadow_half_x == 300 && st->last_shadow_half_z == 250);
+    CHECK(st->saw_doors && st->door_count == 1 && !strcmp(st->last_door_asset, "re2:object/100-5") &&
+          st->last_door_pos[0] == 100 && st->last_door_pos[1] == 0 && st->last_door_pos[2] == -200 &&
+          st->last_door_dir_y == 0x400);
     CHECK(st->saw_room_light && st->room_light_active &&
           st->last_light_ambient[0] == 50 && st->last_light_ambient[1] == 60 && st->last_light_ambient[2] == 70 &&
           st->last_light0_rgb[0] == 200 && st->last_light0_rgb[1] == 100 && st->last_light0_rgb[2] == 50 &&
@@ -204,6 +215,7 @@ static void test_full_stub_host(const char *store) {
     CHECK(st->shake_dx == 0 && st->shake_dy == 0);
     CHECK(st->rumble_small == 0 && st->rumble_large == 0);
     CHECK(st->shadow_count == 0);
+    CHECK(st->door_count == 0);
     CHECK(!st->room_light_active);
 
     pe_re_play_shutdown();

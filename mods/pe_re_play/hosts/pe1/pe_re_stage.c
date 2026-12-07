@@ -202,11 +202,24 @@ typedef struct FieldTexturedTriangle {
 PE1_STATIC_ASSERT(PE1_OFFSETOF(FieldTexturedTriangle, pad) == sizeof(RenderNativeTag) + 26,
                   field_textured_triangle_layout);
 static FieldTexturedTriangle s_tex_packets[2][PE_RE_ENEMIES_MAX][FIELD_MESH_TRIANGLES];
+/* Door_model_set's doors: each the room's object model, drawn rigid at its door's place. */
+#define DOOR_TRIANGLES 256
+static struct {
+    char asset[PE_IMP_ID_MAX];
+    int loaded, texture_failed;
+    PeImpModel model;
+    struct FieldTexture *texture;
+    unsigned first_page, first_palette;
+} s_door_mesh[PE_RE_DOOR_MODELS];
+static PeReDoorModelDraw s_doors[PE_RE_DOOR_MODELS];
+static int s_door_count;
+static FieldTexturedTriangle s_door_tex_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIANGLES];
+static RenderColorTrianglePacket s_door_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIANGLES];
 enum { FIELD_MESH_KINDS = 256 };
 static int s_trace_scene;                      /* PE_TEST_RE_SCENE: log effect starts and scripted clip frames */
 /* Each atlas column is placed on its own wherever VRAM is free: a three-column Kendo atlas rarely
  * finds 96 contiguous free words beside the room's other actors. */
-typedef struct {
+typedef struct FieldTexture {
     RECT column[FIELD_TEX_COLUMNS], palette;
     unsigned columns;
     uint16_t words[FIELD_TEX_COLUMNS * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT];
@@ -814,6 +827,7 @@ static void restore_field_texture(void) {
 
 static void restore_effect_textures(void);
 static void clear_field_texture(void);
+static void free_door_meshes(void);
 
 static void backdrop_off(int restore) {
     battle_walk_off();
@@ -1765,6 +1779,7 @@ static void free_field_mesh(unsigned kind) {
 static void clear_field_texture(void) {
     for (int i = 0; i < FIELD_TEXTURE_SLOTS; i++)
         release_field_texture_slot(&s_field_textures[i]);
+    for (int i = 0; i < PE_RE_DOOR_MODELS; i++) s_door_mesh[i].texture = NULL, s_door_mesh[i].texture_failed = 0;
     memset(s_texture_by_kind, 0, sizeof s_texture_by_kind);
     memset(s_texture_failed, 0, sizeof s_texture_failed);
 }
@@ -1903,6 +1918,60 @@ static int field_palette_rect(RECT *palette) {
     return 0;
 }
 
+/* Upload `model`'s 8-bit atlas and palettes into a free field texture slot. NULL (logged) when it
+ * doesn't fit or VRAM has no room. */
+static FieldTexture *upload_model_texture(const PeImpModel *model, const char *label) {
+    if (model->w > FIELD_TEX_WORDS * 4 || model->h > FIELD_TEX_HEIGHT * 2 || !model->pal_rows || model->pal_rows > FIELD_CLUT_ROWS) {
+        pe_mod_log("pe_re_play", "%s texture exceeds the field atlas dimensions", label);
+        return NULL;
+    }
+    RECT palette = {0, 0, 256, (short)model->pal_rows};
+    if (!field_palette_rect(&palette)) {
+        pe_mod_log("pe_re_play", "No field palette space for %s", label);
+        return NULL;
+    }
+    FieldTexture *texture = NULL;
+    for (int slot = 0; slot < FIELD_TEXTURE_SLOTS && !texture; slot++)
+        if (!s_field_textures[slot].columns) texture = &s_field_textures[slot];
+    static uint16_t vram[1024 * 512];
+    RECT all = {0, 0, 1024, 512};
+    const unsigned columns = (model->w + 127) / 128;
+    if (texture && columns <= FIELD_TEX_COLUMNS) {
+        DrawSync(0);
+        StoreImage(&all, vram);
+        DrawSync(0);
+        memset(texture->words, 0, sizeof texture->words);
+        texture->palette = palette;
+        for (unsigned c = 0; c < columns; c++) {
+            const unsigned width = model->w - c * 128 < 128 ? model->w - c * 128 : 128;
+            RECT rect = {0, 0, (short)((width + 3) / 4), (short)((model->h + 1) / 2)};
+            if (!field_column_rect(&rect, vram)) break;
+            uint16_t *words = texture->words + c * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT;
+            for (unsigned y = 0; y < model->h; y += 2)
+                for (unsigned x = 0; x < width; x += 2)
+                    words[(y / 2) * rect.w + x / 4] |=
+                        (uint16_t)model->image[y * model->w + c * 128 + x] << (8 * ((x / 2) & 1));
+            texture->column[c] = rect;
+            texture->columns = c + 1;     /* the next column keeps clear of this one */
+        }
+        if (texture->columns == columns) {
+            for (unsigned c = 0; c < columns; c++)
+                LoadImage(&texture->column[c], texture->words + c * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT);
+            memcpy(texture->colours, model->pal, model->pal_rows * sizeof texture->colours[0]);
+            LoadImage(&palette, &texture->colours[0][0]);
+            DrawSync(0);
+            char where[96] = "";
+            for (unsigned c = 0, w = 0; c < columns && w < sizeof where; c++)
+                w += (unsigned)snprintf(where + w, sizeof where - w, " %d,%d", texture->column[c].x, texture->column[c].y);
+            pe_mod_log("pe_re_play", "%s texture columns at%s, palette %d,%d", label, where, palette.x, palette.y);
+            return texture;
+        }
+        texture->columns = 0;
+    }
+    pe_mod_log("pe_re_play", "No field texture page for %s (%ux%u atlas)", label, (unsigned)model->w, (unsigned)model->h);
+    return NULL;
+}
+
 static void prepare_field_texture(void) {
     for (int i = 0; i < s_placement_count; i++) {
         const PeReEnemyPlacement *placement = &s_placements[i];
@@ -1910,61 +1979,13 @@ static void prepare_field_texture(void) {
         const unsigned kind = placement->kind;
         const PeImpModel *model = &s_field_mesh[kind].model;
         if (s_texture_by_kind[kind] || s_texture_failed[kind] || !model->parts) continue;
-        s_texture_failed[kind] = 1;
-        if (model->w > FIELD_TEX_WORDS * 4 || model->h > FIELD_TEX_HEIGHT * 2 || !model->pal_rows || model->pal_rows > FIELD_CLUT_ROWS) {
-            pe_mod_log("pe_re_play", "EM%02x texture exceeds the field atlas dimensions", kind);
-            continue;
-        }
-        RECT palette = {0, 0, 256, model->pal_rows};
-        if (!field_palette_rect(&palette)) {
-            pe_mod_log("pe_re_play", "No field palette space for EM%02x", kind);
-            continue;
-        }
-        FieldTexture *texture = NULL;
-        for (int slot = 0; slot < FIELD_TEXTURE_SLOTS && !texture; slot++)
-            if (!s_field_textures[slot].columns) texture = &s_field_textures[slot];
-        static uint16_t vram[1024 * 512];
-        RECT all = {0, 0, 1024, 512};
-        const unsigned columns = (model->w + 127) / 128;
-        if (texture && columns <= FIELD_TEX_COLUMNS) {
-            DrawSync(0);
-            StoreImage(&all, vram);
-            DrawSync(0);
-            memset(texture->words, 0, sizeof texture->words);
-            texture->palette = palette;
-            for (unsigned c = 0; c < columns; c++) {
-                const unsigned width = model->w - c * 128 < 128 ? model->w - c * 128 : 128;
-                RECT rect = {0, 0, (short)((width + 3) / 4), (short)((model->h + 1) / 2)};
-                if (!field_column_rect(&rect, vram)) break;
-                uint16_t *words = texture->words + c * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT;
-                for (unsigned y = 0; y < model->h; y += 2)
-                    for (unsigned x = 0; x < width; x += 2)
-                        words[(y / 2) * rect.w + x / 4] |=
-                            (uint16_t)model->image[y * model->w + c * 128 + x] << (8 * ((x / 2) & 1));
-                texture->column[c] = rect;
-                texture->columns = c + 1;     /* the next column keeps clear of this one */
-            }
-            if (texture->columns == columns) {
-                for (unsigned c = 0; c < columns; c++)
-                    LoadImage(&texture->column[c], texture->words + c * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT);
-                memcpy(texture->colours, model->pal, model->pal_rows * sizeof texture->colours[0]);
-                LoadImage(&palette, &texture->colours[0][0]);
-                DrawSync(0);
-                s_texture_by_kind[kind] = texture;
-                s_texture_failed[kind] = 0;
-                char where[96] = "";
-                for (unsigned c = 0, w = 0; c < columns && w < sizeof where; c++)
-                    w += (unsigned)snprintf(where + w, sizeof where - w, " %d,%d", texture->column[c].x, texture->column[c].y);
-                pe_mod_log("pe_re_play", "EM%02x texture columns at%s, palette %d,%d", kind, where, palette.x, palette.y);
-            } else {
-                texture->columns = 0;
-            }
-        }
-        if (s_texture_failed[kind])
-            pe_mod_log("pe_re_play", "No field texture page for EM%02x (%ux%u atlas)", kind, (unsigned)model->w,
-                       (unsigned)model->h);
+        char label[16];
+        snprintf(label, sizeof label, "EM%02x", kind);
+        s_texture_by_kind[kind] = upload_model_texture(model, label);
+        s_texture_failed[kind] = !s_texture_by_kind[kind];
     }
 }
+
 static int field_rig_supported(const PeImpModel *model) {
     for (uint32_t b = 0; b < model->bones; b++)
         if (model->parent[b] >= (int)b || (b && model->parent[b] < 0)) return 0;
@@ -2059,6 +2080,7 @@ static int on_import_published(void *ctx, void *user) {
     /* Placements are independent of imported models. Replace the renderer's cache only. */
     clear_actor_banks();
     clear_player_clip();
+    free_door_meshes();
     clear_field_texture();
     for (unsigned kind = 0; kind < FIELD_MESH_KINDS; kind++)
         if (s_field_mesh[kind].tried) free_field_mesh(kind);
@@ -2241,6 +2263,132 @@ static void draw_shadows(RenderNativeTag *ordering, int slot, unsigned shade) {
             MargePrim(&p->mode, &p->tri);
             p->mode.tag.address = ordering[bucket].address;
             ordering[bucket].address = (uintptr_t)p;
+        }
+    }
+}
+
+static void free_door_mesh(int i) {
+    if (s_door_mesh[i].texture) release_field_texture_slot(s_door_mesh[i].texture);
+    pe_imp_model_free(&s_door_mesh[i].model);
+    memset(&s_door_mesh[i], 0, sizeof s_door_mesh[i]);
+}
+
+static void free_door_meshes(void) {
+    s_door_count = 0;
+    for (int i = 0; i < PE_RE_DOOR_MODELS; i++) free_door_mesh(i);
+}
+
+/* Door `i`'s model, loaded when its asset changes (logged once when it can't be). */
+static void load_door_mesh(int i, const char *asset) {
+    if (!strcmp(s_door_mesh[i].asset, asset)) return;
+    free_door_mesh(i);
+    snprintf(s_door_mesh[i].asset, sizeof s_door_mesh[i].asset, "%s", asset);
+    char why[160] = "";
+    PeImpModel *model = &s_door_mesh[i].model;
+    if (pe_imp_catalog_model(s_store, asset, model, why, sizeof why)) {
+        pe_mod_log("pe_re_play", "Door model %d: no %s (%s)", i, asset, why);
+        return;
+    }
+    unsigned first_page = 16, first_palette = 512;
+    for (uint32_t b = 0; b < model->parts && b < model->bones; b++)
+        for (int quad = 0; quad < 2; quad++) {
+            const PeImpFace *faces = quad ? model->part[b].quad : model->part[b].tri;
+            const uint32_t count = quad ? model->part[b].quads : model->part[b].tris;
+            for (uint32_t f = 0; f < count; f++) {
+                if ((faces[f].page & 15u) < first_page) first_page = faces[f].page & 15u;
+                if ((unsigned)(faces[f].clut >> 6) < first_palette) first_palette = faces[f].clut >> 6;
+            }
+        }
+    s_door_mesh[i].first_page = first_page, s_door_mesh[i].first_palette = first_palette;
+    s_door_mesh[i].loaded = 1;
+}
+
+static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade) {
+    static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
+    for (int d = 0; d < s_door_count; d++) {
+        const PeReDoorModelDraw *door = &s_doors[d];
+        const int i = door->index;
+        if (i >= PE_RE_DOOR_MODELS || !s_door_mesh[i].loaded) continue;
+        const PeImpModel *model = &s_door_mesh[i].model;
+        if (!s_door_mesh[i].texture && !s_door_mesh[i].texture_failed) {
+            char label[24];
+            snprintf(label, sizeof label, "door model %d", i);
+            s_door_mesh[i].texture = upload_model_texture(model, label);
+            s_door_mesh[i].texture_failed = !s_door_mesh[i].texture;
+        }
+        const int16_t angle[3] = {door->dir_x, door->dir_y, door->dir_z};
+        PeM3 rm;
+        re2_rotation(angle, rm);
+        uint8_t lit[3] = {255, 255, 255};
+        if (s_room_light.active) pe_re_light_sample(&s_room_light, door->x, door->y - 900.0, door->z, lit);
+        const u8 tr = (u8)((unsigned)lit[0] * shade / 255u), tg = (u8)((unsigned)lit[1] * shade / 255u),
+                 tb = (u8)((unsigned)lit[2] * shade / 255u);
+        int emitted = 0;
+        for (uint32_t b = 0; b < model->parts && b < model->bones; b++) {
+            const PeImpPart *part = &model->part[b];
+            static const int32_t zero[3] = {0};
+            for (int quad = 0; quad < 2; quad++) {
+                const PeImpFace *faces = quad ? part->quad : part->tri;
+                const uint32_t count = quad ? part->quads : part->tris;
+                const int32_t *offset = (quad ? part->quad_skin : part->tri_skin) ? zero : model->pos[b];
+                for (uint32_t j = 0; j < count && emitted < DOOR_TRIANGLES; j++) {
+                    const PeImpFace *f = &faces[j];
+                    double screen[4][3];
+                    int visible = 0;
+                    for (int k = 0; k < 3 + quad; k++) {
+                        double mesh[3];
+                        for (int a = 0; a < 3; a++) mesh[a] = (double)f->v[k][a] + offset[a];
+                        const double rx = rm[0][0] * mesh[0] + rm[0][1] * mesh[1] + rm[0][2] * mesh[2];
+                        const double ry = rm[1][0] * mesh[0] + rm[1][1] * mesh[1] + rm[1][2] * mesh[2];
+                        const double rz = rm[2][0] * mesh[0] + rm[2][1] * mesh[1] + rm[2][2] * mesh[2];
+                        if (project_field_point(door->x + rx, door->y + ry, door->z + rz, screen[k])) visible |= 1 << k;
+                    }
+                    for (int t = 0; t <= quad && emitted < DOOR_TRIANGLES; t++) {
+                        const int *v = split[t];
+                        if ((visible & (t ? 14 : 7)) != (t ? 14 : 7)) continue;
+                        const double *a = screen[v[0]], *e = screen[v[1]], *c = screen[v[2]];
+                        if ((a[0] < 0 && e[0] < 0 && c[0] < 0) || (a[0] >= PIC_W && e[0] >= PIC_W && c[0] >= PIC_W) ||
+                            (a[1] < 0 && e[1] < 0 && c[1] < 0) || (a[1] >= FIELD_H && e[1] >= FIELD_H && c[1] >= FIELD_H)) continue;
+                        const int depth = (int)((a[2] + e[2] + c[2]) / 3);
+                        const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
+                        unsigned clut, u_shift = 0;
+                        const RECT *area;
+                        const FieldTexture *texture = s_door_mesh[i].texture;
+                        if (texture && field_face_texture(model, f, v, s_door_mesh[i].first_page, s_door_mesh[i].first_palette,
+                                                          texture, &clut, &area, 0, &u_shift)) {
+                            const unsigned u_offset = (unsigned)(area->x % 64) * 2, v_offset = (unsigned)area->y % 256;
+                            FieldTexturedTriangle *packet = &s_door_tex_packets[slot][i][emitted++];
+                            *packet = (FieldTexturedTriangle){
+                                .color.bytes = {tr, tg, tb, 0x24},
+                                .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+                                .x1 = (uint16_t)(int)lround(e[0]), .y1 = (uint16_t)(int)lround(e[1]),
+                                .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
+                                .u0 = u_offset + (f->uv[v[0]][0] - u_shift) / 2, .v0 = v_offset + f->uv[v[0]][1] / 2, .clut = clut,
+                                .u1 = u_offset + (f->uv[v[1]][0] - u_shift) / 2, .v1 = v_offset + f->uv[v[1]][1] / 2,
+                                .page = 0x80u | (area->x / 64) | (area->y / 256) << 4,
+                                .u2 = u_offset + (f->uv[v[2]][0] - u_shift) / 2, .v2 = v_offset + f->uv[v[2]][1] / 2
+                            };
+                            packet->tag.length = 7;
+                            packet->tag.address = ordering[bucket].address;
+                            ordering[bucket].address = (uintptr_t)packet;
+                            continue;
+                        }
+                        const unsigned rgb = face_colour(model, f, v, s_door_mesh[i].first_page, s_door_mesh[i].first_palette);
+                        if (!rgb) continue;
+                        RenderColorTrianglePacket *packet = &s_door_packets[slot][i][emitted++];
+                        *packet = (RenderColorTrianglePacket){
+                            .color.bytes = {(u8)((rgb & 31) * 8 * tr / 128), (u8)(((rgb >> 5) & 31) * 8 * tg / 128),
+                                            (u8)(((rgb >> 10) & 31) * 8 * tb / 128), 0x20},
+                            .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+                            .x1 = (uint16_t)(int)lround(e[0]), .y1 = (uint16_t)(int)lround(e[1]),
+                            .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1])
+                        };
+                        packet->tag.length = 4;
+                        packet->tag.address = ordering[bucket].address;
+                        ordering[bucket].address = (uintptr_t)packet;
+                    }
+                }
+            }
         }
     }
 }
@@ -2922,6 +3070,7 @@ static int on_background(void *ctx, void *user) {
     }
     memset(s_effect_pose, 0, sizeof s_effect_pose);
     if (s_shadow_count > 0 && !s_hold) draw_shadows(ordering, b->slot, shade);
+    if (s_door_count > 0 && !s_hold) draw_door_models(ordering, b->slot, shade);
     if ((s_placement_meshes || s_scene_count) && !s_hold) {
         prepare_field_texture();
         draw_placement_meshes(ordering, b->slot, shade);
@@ -2970,6 +3119,7 @@ static int on_scene(void *ctx, void *user) {
     s_room_light_saved = 0;                            /* PE's new room sets its own lightTint */
     clear_climb();
     s_shadow_count = 0;
+    free_door_meshes();
     clear_player_clip();
     clear_effects(0);
     clear_field_texture();
@@ -2990,6 +3140,7 @@ void pe_re_stage_hide(void) {
     s_shake[0] = s_shake[1] = 0;
     s_lines_on = 0;
     s_shadow_count = 0;
+    free_door_meshes();
     s_room_light.active = 0;
     restore_room_light();
     clear_climb();
@@ -3024,6 +3175,18 @@ void pe_re_stage_set_room_light(const PeReRoomLight *light) {
         return;
     }
     s_room_light = *light;
+}
+
+void pe_re_stage_set_door_models(const PeReDoorModelDraw *doors, int count) {
+    if (!doors || count <= 0) {
+        s_door_count = 0;
+        return;
+    }
+    if (count > PE_RE_DOOR_MODELS) count = PE_RE_DOOR_MODELS;
+    memcpy(s_doors, doors, (size_t)count * sizeof *doors);
+    s_door_count = count;
+    for (int d = 0; d < count; d++)
+        if (doors[d].index < PE_RE_DOOR_MODELS && doors[d].asset[0]) load_door_mesh(doors[d].index, doors[d].asset);
 }
 
 void pe_re_stage_set_shadows(const PeReActorShadow *shadows, int count) {
@@ -3219,6 +3382,7 @@ void pe_re_stage_shutdown(void) {
     s_show = s_walk.active = 0;
     clear_climb();
     s_shadow_count = 0;
+    free_door_meshes();
     clear_player_clip();
     clear_effects(1);
     clear_field_texture();

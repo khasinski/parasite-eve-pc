@@ -403,6 +403,7 @@ const ReHost *re_host(void) {
         .screen_lines = pe_re_stage_screen_lines,
         .set_shadows = pe_re_stage_set_shadows,
         .set_room_light = pe_re_stage_set_room_light,
+        .set_door_models = pe_re_stage_set_door_models,
         .player_heal = pe1_player_heal,
         .player_poisoned = pe1_player_poisoned,
         .player_cure_poison = pe1_player_cure_poison,

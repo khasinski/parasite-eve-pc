@@ -62,6 +62,9 @@ typedef struct ReHostStubState {
     uint8_t last_shadow_rgb[3];
     int16_t last_shadow_half_x, last_shadow_half_z;
     int room_light_active, saw_room_light;
+    int door_count, saw_doors;
+    char last_door_asset[64];
+    int16_t last_door_pos[3], last_door_dir_y;
     uint8_t last_light_ambient[3];
     uint8_t last_light0_rgb[3];
     uint16_t last_light0_kido;

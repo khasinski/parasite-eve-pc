@@ -400,6 +400,17 @@ typedef struct PeReActorShadow {
  * Writes at most `max` entries and returns how many. */
 int pe_re_scd_shadows(const PeReScdRun *run, PeReActorShadow *out, int max);
 
+/* A door Door_model_set placed, this frame: the room's object model `model` at its door work (works
+ * 50-63, which the scripts may move or turn), on another door's matrix when its attr2 has 0x10. */
+typedef struct PeReDoorModelDraw {
+    uint8_t index, model;
+    int16_t x, y, z, dir_x, dir_y, dir_z;
+    char asset[PE_IMP_ID_MAX];       /* the model's catalog id: set by the caller, which knows the room */
+} PeReDoorModelDraw;
+
+/* Door models set and live this frame (asset left empty). Writes at most `max`; returns how many. */
+int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max);
+
 /* Resolved lighting for one camera cut: RDT LIT base (section 9) plus script Light_*_set(*2) edits. */
 typedef struct PeReRoomLightSource {
     int16_t pos[3];             /* world position (x, y, z) in RE room units */

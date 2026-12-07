@@ -2078,6 +2078,30 @@ void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor
     }
 }
 
+int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max) {
+    int count = 0;
+    for (int i = 0; run && i < PE_RE_DOOR_MODELS && count < max; i++) {
+        const PeReDoorModel *d = &run->looks.door[i];
+        const int16_t *w = run->works[work_slot(5, i)];
+        if (!d->set || !w[0]) continue;
+        int place[3] = {w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Y], w[PE_RE_MEMBER_POS_Z]};
+        int16_t rot[3] = {w[14], w[PE_RE_MEMBER_CDIR_Y], w[16]};
+        const int parent = d->attr2 & 0x10 ? work_slot(5, d->attr2 & 15) : -1;
+        if (parent >= 0 && parent != work_slot(5, i) && run->works[parent][0]) {   /* on that door's matrix */
+            const int local[3] = {place[0], place[1], place[2]};
+            on_parent(run, parent, local, place);
+            const int16_t *p = run->works[parent];
+            compose_rot_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], rot[0], rot[1], rot[2], rot);
+        }
+        out[count++] = (PeReDoorModelDraw){
+            .index = (uint8_t)i, .model = d->model,
+            .x = (int16_t)place[0], .y = (int16_t)place[1], .z = (int16_t)place[2],
+            .dir_x = rot[0], .dir_y = rot[1], .dir_z = rot[2]
+        };
+    }
+    return count;
+}
+
 int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]) {
     if (rgb) rgb[0] = rgb[1] = rgb[2] = 255;
     if (!run || work < 0 || work >= PE_RE_WORKS) return 0;

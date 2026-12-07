@@ -949,6 +949,14 @@ static void show_fades(int off) {
         else
             h->set_room_light(NULL);
     }
+    if (RE_HOST_HAS(h, set_door_models)) {
+        PeReDoorModelDraw doors[PE_RE_DOOR_MODELS];
+        const int n = off ? 0 : pe_re_scd_door_models(&s_session.run, doors, PE_RE_DOOR_MODELS);
+        for (int i = 0; i < n; i++)        /* the room's objects (pe_src_re2 section 10 reader) */
+            snprintf(doors[i].asset, sizeof doors[i].asset, "%s:object/%x%02x-%u", s_session.game->game,
+                     (unsigned)s_session.stage + 1, (unsigned)s_session.room, (unsigned)doors[i].model);
+        h->set_door_models(n ? doors : NULL, n);
+    }
 }
 
 static void apply_collision(int all) {

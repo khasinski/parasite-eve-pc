@@ -81,7 +81,12 @@ it yet. Take them in the order the playtest showed they're missed.
       `pe_re_scd_color_tint` and `PeReSceneActor.color_tint`, applied in
       `pe_re_stage.c`).
 - [ ] The mirror (Mirror_set) and water ripples (Mizu_div_set).
-- [ ] Door models (Door_model_set).
+- [x] Door models (Door_model_set): `pe_re_scd_door_models` gives each door's
+      place from its work (works 50-63, on another door's matrix with attr2
+      0x10); ReHost `set_door_models` draws the room's object model
+      (`re2:object/<room>-<model>`, RDT section 10) rigid in `pe_re_stage.c`.
+      That the model number indexes the room's objects is an assumption: check
+      it in game. Obj_model_set's scene objects aren't drawn yet.
 - [x] `Super_on` / `Super_set` full 3D rotation (pitch and roll as well as yaw
       via PS1 `RotMatrix` order in `pe_re_scd.c`, `PeReSceneActor.dir_x/dir_z`,
       and `pe_re_stage.c`).
