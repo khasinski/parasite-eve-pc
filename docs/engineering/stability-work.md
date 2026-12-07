@@ -60,4 +60,13 @@ Pełny build z ASan/UBSan i O1 zbudował wszystkie targety. Pierwsza pełna seri
   jawne SDL_HINT_OVERRIDE zapewnia wymaganą przez test konfigurację dummy.
 
 Pięć ukierunkowanych regresji po poprawkach passed pod ASan/UBSan. Cztery
-scenariusze dołączono do wymaganej suite. Powtórzenie całej serii w toku.
+scenariusze dołączono do wymaganej suite. Powtórzenie całej serii: 333 testy, zero błędów, 179 passed / 154 skipped (fixture zewnętrzne/platformowe).
+
+## Stan zachowany
+
+Draft PR: https://github.com/khasinski/parasite-eve-pc/pull/372
+Gałąź: improve/code-audit-stability, worktree /Users/hasik/Projects/pe-code-stability.
+CI wieloplatformowe uruchomione. Żaden z siedmiu obszarów nie został oznaczony
+jako w pełni zakończony: ta seria domyka konkretne błędy i dostarcza bramkę testową.
+Lokalne raporty: out/all-sanitized.junit.xml, out/suite-sanitizers.log,
+out/windows-utf8.log, out/windows-syntax.json, out/fuzz-llvm.log.
