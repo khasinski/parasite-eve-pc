@@ -375,6 +375,7 @@ const ReHost *re_host(void) {
         .game = &k_pe1_game,
         .equip_weapon = pe_re_weapon_equip,
         .screen_fade = pe_re_stage_screen_fade,
+        .screen_shake = pe_re_stage_screen_shake,
     };
     return &host;
 }

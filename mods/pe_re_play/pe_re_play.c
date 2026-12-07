@@ -812,15 +812,19 @@ static void equip_weapon(uint16_t item) {
     if (s_session.game) re_host()->equip_weapon(s_session.game->game, item);
 }
 
-/* The scripts' screen fades this frame, for the host to draw (or none). */
+/* The scripts' screen fades and shake this frame, for the host to draw (or none). */
 static void show_fades(int off) {
     const ReHost *h = re_host();
-    if (!RE_HOST_HAS(h, screen_fade)) return;
-    for (unsigned i = 0; i < PE_RE_FADES; i++) {
+    for (unsigned i = 0; RE_HOST_HAS(h, screen_fade) && i < PE_RE_FADES; i++) {
         int blend;
         uint8_t rgb[3];
         if (!off && pe_re_scd_fade(&s_session.run, i, &blend, rgb)) h->screen_fade(i, blend, rgb[0], rgb[1], rgb[2]);
         else h->screen_fade(i, -1, 0, 0, 0);
+    }
+    if (RE_HOST_HAS(h, screen_shake)) {
+        int dx = 0, dy = 0;
+        if (off || !pe_re_scd_shake(&s_session.run, &dx, &dy)) dx = dy = 0;
+        h->screen_shake(dx, dy);
     }
 }
 

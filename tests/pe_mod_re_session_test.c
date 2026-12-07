@@ -1047,6 +1047,43 @@ static void test_screen_fades(void) {
     free(logic);
 }
 
+/* Sce_shake_on lasts the frame it's asked for: 3 left and 2 up, then nothing; a slide the other way
+ * (negative) does nothing, as line_trans skips it. */
+static void test_screen_shake(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 15, 0,
+        0x5c, 3, 2,                                        /* this frame: 3 left, 2 up */
+        0x09, 0, 1, 0, 0x0a, 0, 0,                         /* the next frame: nothing */
+        0x5c, 0xfd, 0,                                     /* then a slide of -3: skipped */
+        0x01, 0,
+    };
+    uint8_t body[sizeof script];
+    memcpy(body, script, sizeof script);
+    body[2] = (uint8_t)sizeof script;                      /* proc 1 after the evt_end */
+    memcpy(rdt + 100, body, sizeof body);
+    rdt[100 + sizeof script] = 0x01;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    int dx = 0, dy = 0;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && pe_re_scd_shake(&run, &dx, &dy) && dx == -3 && dy == -2);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!pe_re_scd_shake(&run, &dx, &dy));
+    for (int i = 0; i < 3; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && !pe_re_scd_shake(&run, NULL, NULL));
+    free(logic);
+}
+
 /* calc's shifts by 16-31, as the R3000 shifts (the count's low 5 bits): a value shifted out, or down
  * to its sign. */
 static void test_calc_shifts(void) {
@@ -1491,6 +1528,7 @@ int main(int argc, char **argv) {
     test_weapon_change();
     test_effect_volume();
     test_screen_fades();
+    test_screen_shake();
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();

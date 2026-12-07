@@ -262,7 +262,8 @@ typedef struct {
     int effect_count;
     int heals;                                 /* Plc_heal run: the player to full life, for a host that keeps it */
     uint8_t se_scaled, se_percent;             /* Se_vol: effects at se_percent of their volume while scaled */
-    PeReFade fade[PE_RE_FADES];                          /* Sce_fade_set / Sce_fade_adjust (PE_RE_FADES), off on entry */
+    PeReFade fade[PE_RE_FADES];
+    int8_t shake_dx, shake_dy;                 /* Sce_shake_on this tick: the picture moved by (0, 0 none) */                          /* Sce_fade_set / Sce_fade_adjust (PE_RE_FADES), off on entry */
 } PeReScdRun;
 
 /* The gain for the room's sound effects now: 1, or Se_vol's share while a script holds it down. */
@@ -275,6 +276,9 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]);
 /* Layer `i`'s tile this frame: 1 with its blend mode (0 half each, 1 add, 2 subtract, 3 add a quarter)
  * and colour, or 0 when it isn't drawn. */
 int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]);
+
+/* Sce_shake_on this frame: 1 with how far the picture moves (dx < 0 left, dy < 0 up), or 0. */
+int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy);
 
 /* What the scripts ask of the game. */
 typedef struct {

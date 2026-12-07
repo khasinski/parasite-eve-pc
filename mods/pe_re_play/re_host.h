@@ -198,6 +198,9 @@ typedef struct ReHost {
      * text: a full-screen tile of colour r, g, b in the PS1 GPU's semi-transparency mode `blend` (0 half
      * each, 1 add, 2 subtract, 3 add a quarter), or blend -1 for none. Sent every frame the room runs. */
     void (*screen_fade)(unsigned layer, int blend, uint8_t r, uint8_t g, uint8_t b);
+    /* Optional. A script's screen shake this frame: the picture moved dx pixels (negative left) and dy
+     * (negative up), as RE2 shifts the drawn lines; 0, 0 for none. Sent every frame the room runs. */
+    void (*screen_shake)(int dx, int dy);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

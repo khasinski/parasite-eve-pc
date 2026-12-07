@@ -87,6 +87,10 @@ static RenderTexturedQuad s_curtain_quads[2][2];       /* black, in front of eve
  * under the text, as RE2's System_trans draws them. */
 static struct { int on, blend; u8 r, g, b; } s_fade[4];
 static RenderModeTilePacket s_fade_tiles[2][4];
+/* The scripts' screen shake (re_host screen_shake): the room picture and its foreground masks move by it
+ * for the frame. PE's own Aya and text stay put, and so do the meshes and effects drawn into the room
+ * (their projection also decides what's in view). s_mask_shift: what each slot's masks carry now. */
+static int s_shake[2], s_mask_shift[2][2];
 typedef struct {
     RenderNativeTag tag;
     u8 r, g, b, code;
@@ -235,6 +239,7 @@ static struct {
 } s_walk_input;
 
 static void free_masks(void) {
+    memset(s_mask_shift, 0, sizeof s_mask_shift);       /* new masks are built where they belong */
     free(s_masks);
     s_masks = NULL;
     s_mask_count = 0;
@@ -1527,6 +1532,21 @@ int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t *
     return 1;
 }
 
+/* Move a quad's screen corners (the screen shake); its texture stays as it was. */
+static void shift_quad(RenderTexturedQuad *q, int dx, int dy) {
+    if (!dx && !dy) return;
+    q->x0 = (u16)(q->x0 + dx), q->x1 = (u16)(q->x1 + dx), q->x2 = (u16)(q->x2 + dx), q->x3 = (u16)(q->x3 + dx);
+    q->y0 = (u16)(q->y0 + dy), q->y1 = (u16)(q->y1 + dy), q->y2 = (u16)(q->y2 + dy), q->y3 = (u16)(q->y3 + dy);
+}
+
+/* A slot's foreground masks to (dx, dy) from where they were built. */
+static void shift_masks(int slot, int dx, int dy) {
+    const int mx = dx - s_mask_shift[slot][0], my = dy - s_mask_shift[slot][1];
+    if (!mx && !my) return;
+    for (size_t i = 0; i < s_mask_count; i++) shift_quad(&s_masks[i].quad[slot], mx, my);
+    s_mask_shift[slot][0] = dx, s_mask_shift[slot][1] = dy;
+}
+
 static void link_quad(RenderNativeTag *entry, RenderTexturedQuad *quad) {
     quad->tag.address = entry->address;
     entry->address = (uintptr_t)quad;
@@ -2588,6 +2608,7 @@ static int on_background(void *ctx, void *user) {
         /* D8: the room's effects and its foreground in front of the battle, as in the field (the
          * enemy packs keep out of their VRAM: pe_re_stage_vram_reserved) */
         draw_effects((RenderNativeTag *)b->ordering, b->slot, 128);
+        if (s_foreground) shift_masks(b->slot, 0, 0);     /* a battle's picture doesn't shake */
         if (s_foreground)
             for (size_t i = 0; i < s_mask_count; i++) {
                 RenderTexturedQuad *m = &s_masks[i].quad[b->slot];
@@ -2630,6 +2651,7 @@ static int on_background(void *ctx, void *user) {
     picture_quad(&quads[0], 0, PIC_TOP, PIC_SPLIT, PIC_TOP + FIELD_H);
     picture_quad(&quads[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
     for (int k = 0; k < 2; k++) quads[k].color.bytes.r = quads[k].color.bytes.g = quads[k].color.bytes.b = shade;
+    for (int k = 0; k < 2; k++) shift_quad(&quads[k], s_shake[0], s_shake[1]);
     link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[0]);
     link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[1]);
     memset(s_effect_pose, 0, sizeof s_effect_pose);
@@ -2639,12 +2661,14 @@ static int on_background(void *ctx, void *user) {
     }
     if (!s_hold) draw_effects(ordering, b->slot, shade);
     if ((s_placement_markers || s_placement_meshes) && !s_hold) draw_placement_markers(ordering, b->slot, shade);
-    if (s_foreground)
+    if (s_foreground) {
+        shift_masks(b->slot, s_shake[0], s_shake[1]);
         for (size_t i = 0; i < s_mask_count; i++) {
             RenderTexturedQuad *m = &s_masks[i].quad[b->slot];
             m->color.bytes.r = m->color.bytes.g = m->color.bytes.b = shade;
             link_quad(&ordering[s_masks[i].depth], m);
         }
+    }
     for (int i = 0; i < 4; i++) {                      /* the scripts' fades, layer 0 nearest */
         if (!s_fade[i].on) continue;
         RenderModeTilePacket *p = &s_fade_tiles[b->slot][i];
@@ -2693,6 +2717,7 @@ void pe_re_stage_hide(void) {
     pe_re_stage_scene_controls(0, 0);
     s_shade = 128, s_curtain = s_hold = 0;
     memset(s_fade, 0, sizeof s_fade);
+    s_shake[0] = s_shake[1] = 0;
     clear_climb();
     clear_player_clip();
     clear_effects(1);
@@ -2846,6 +2871,8 @@ void pe_re_stage_scene_controls(int locked, int move_mode) {
     else if (locked) g_FieldPadPressed &= ~0x80u;  /* the native Aya inventory shortcut */
 }
 void pe_re_stage_fade(int shade, int curtain, int hold) { s_shade = shade, s_curtain = curtain, s_hold = hold; }
+
+void pe_re_stage_screen_shake(int dx, int dy) { s_shake[0] = dx, s_shake[1] = dy; }
 
 void pe_re_stage_screen_fade(unsigned layer, int blend, uint8_t r, uint8_t g, uint8_t b) {
     if (layer >= 4) return;

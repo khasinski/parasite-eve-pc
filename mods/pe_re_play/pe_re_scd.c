@@ -28,7 +28,7 @@ enum {
     OP_MOVIE_ON = 0x6F, OP_SPLC_RET = 0x70, OP_SPLC_SCE = 0x71, OP_SCE_RND = 0x28, OP_CUT_REPLACE = 0x4B,
     OP_AOT_SET_4P = 0x67, OP_DOOR_AOT_SET_4P = 0x68, OP_ITEM_AOT_SET_4P = 0x69,
     OP_DIR_CK = 0x39, OP_CUT_BE_SET = 0x61, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86,
-    OP_BREAK_POINT = 0x1C, OP_WEAPON_CHG = 0x5A, OP_SE_VOL = 0x80, OP_FADE_SET = 0x53, OP_FADE_ADJUST = 0x74, OP_PLC_HEAL = 0x83, OP_POISON_CLR = 0x87, OP_EVT_NEXT2 = 0x89
+    OP_BREAK_POINT = 0x1C, OP_WEAPON_CHG = 0x5A, OP_SE_VOL = 0x80, OP_FADE_SET = 0x53, OP_FADE_ADJUST = 0x74, OP_SHAKE_ON = 0x5C, OP_PLC_HEAL = 0x83, OP_POISON_CLR = 0x87, OP_EVT_NEXT2 = 0x89
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -921,6 +921,13 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
+    case OP_SHAKE_ON: {                                    /* SCE2.C Sce_shake_on through LINE_SCR.C line_trans: */
+        const int slide = (int8_t)ins[1], copy = (int8_t)ins[2];   /* each line this frame from `copy` lines */
+        if ((slide | copy) && slide >= 0)                  /* down, `slide` pixels left; a slide the other way */
+            vm->run->shake_dx = (int8_t)-slide, vm->run->shake_dy = (int8_t)-copy;   /* is skipped */
+        t->pc += n;
+        return CONTINUE;
+    }
     case OP_FADE_ADJUST:                                   /* SCE2.C Sce_fade_adjust: fade ins[1]'s brightness */
         if (ins[1] < PE_RE_FADES) {
             vm->run->fade[ins[1]].kido = s16(ins + 2);
@@ -1436,6 +1443,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     Vm vm;
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
     run->movie_request = 0;                              /* a headless caller advances without presentation */
+    run->shake_dx = run->shake_dy = 0;                   /* a shake lasts the frame it's asked for */
     /* STAT_BG_JUST_DRAWN: the game sets it as a new background is drawn and clears it a frame later;
      * here it's kept through one whole tick, so a task scheduled before the setter sees it too */
     if (run->camera != run->bg_camera) run->bg_drawn = 2, run->bg_camera = run->camera;
@@ -1473,6 +1481,13 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
         f->rgb[2] = f->mask & 1 ? level : 0;
         f->kido = (int16_t)(f->kido + f->add);             /* past the top it wraps below 0: off */
     }
+}
+
+int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy) {
+    if (!run || !(run->shake_dx | run->shake_dy)) return 0;
+    if (dx) *dx = run->shake_dx;
+    if (dy) *dy = run->shake_dy;
+    return 1;
 }
 
 int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]) {
