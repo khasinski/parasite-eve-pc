@@ -122,6 +122,18 @@ static int has_item(void *ctx, uint16_t item) { return pe_re_has(&((PeReSession 
 static int talking(void *ctx) { const PeReSession *s = ctx; return s->talking && s->talking(); }
 static void lose_item(void *ctx, uint16_t item, uint16_t count) { pe_re_lose(&((PeReSession *)ctx)->progress, item, count); }
 static void give_item(void *ctx, uint16_t item, uint16_t count) { pe_re_give(&((PeReSession *)ctx)->progress, item, count); }
+/* Sce_Item_cmp's count: an RE gun's loaded rounds; PE's own gun (no source item) isn't known */
+static int equipped_count(void *ctx) {
+    const PeReProgress *p = &((const PeReSession *)ctx)->progress;
+    if (!p->equipped_weapon) return -1;
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++)
+        if (p->weapons[i].item == p->equipped_weapon) return p->weapons[i].loaded;
+    return -1;
+}
+static const PeRe2RoomCollision *room_collision(void *ctx) {
+    const PeReSession *s = ctx;
+    return s->collision ? s->collision() : NULL;
+}
 int pe_re2_bgm_room_index(unsigned stage, unsigned room)
 {
     /* RE2 SND.C's nroom[] gives each stage's first entry. */
@@ -153,7 +165,8 @@ static int core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEff
 }
 
 static PeReScdHost host_of(PeReSession *s) {
-    PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect};
+    PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
+                     equipped_count, room_collision};
     return h;
 }
 

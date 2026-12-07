@@ -81,6 +81,7 @@ typedef struct {
     char said[200];                   /* the last thing to tell the player ("" if nothing) */
     PeImpDoor door;                   /* the last door taken (for its transition) */
     int (*talking)(void);             /* a message is up (scripts' wsleeping waits on it); NULL: never */
+    const PeRe2RoomCollision *(*collision)(void);   /* the room's walls now (line-of-sight checks); NULL: none */
     PeRePickupRoute pickup_ammo;
     PeRePickupRoute pickup_weapon;
     int doors_taken;

@@ -345,7 +345,10 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEAL
   `EM10.C`, `SCE0.C`, and `SND.C` were also consulted for zombie sound cues and enemy bank layout.
   The script audit also used its PC port, [khasinski/resident-evil-2-pc](https://github.com/khasinski/resident-evil-2-pc),
   for the system flag the US game sets at boot (`MAIN.C` Init_system, SYS_ALT_DATA_SET), the voice
-  flag and the voice wait (`SCE2.C` Xa_on, `SCE1.C` Wsleeping, STAT_XA_VOICE).
+  flag and the voice wait (`SCE2.C` Xa_on, `SCE1.C` Wsleeping, STAT_XA_VOICE), and the script
+  checks for an AND compare (`SCE1.C` Cmp), facing a point (`SCE1.C` Dir_ck, `EM_SUB.C` Goto00_ck /
+  Direction_ck), the equipped item's count (`SCE2.C` Sce_Item_cmp), line of sight between two
+  objects (`SCE2.C` Sce_em_pos_ck, `SCA.C` Sca_ck_line) and poison (`SCE2.C` Poison_ck).
   `EM20.C`, `EM22.C`, and `EM24.C` were consulted for dog and Licker sound cues.
   For the RE2 story runs we also consulted `SCE2.C` Plc_motion / Plc_dest / Plc_stop (scripted moves,
   and an arrival flag of 0 that still counts, with `SPL_SCE.C`), `SCE1.C` Cut_chg / Cut_old (the

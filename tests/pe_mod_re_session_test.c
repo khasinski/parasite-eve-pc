@@ -849,6 +849,89 @@ static void test_system_and_voice_bits(void) {
     free(logic);
 }
 
+/* The condition checks the audit found missing: cmp AND, Dir_ck, Sce_Item_cmp, Sce_em_pos_ck, Poison_ck. */
+typedef struct { int count; const PeRe2RoomCollision *walls; } CheckHost;
+static int check_count(void *ctx) { return ((const CheckHost *)ctx)->count; }
+static const PeRe2RoomCollision *check_walls(void *ctx) { return ((const CheckHost *)ctx)->walls; }
+
+static void put_if(uint8_t *rdt, int *at, const uint8_t *cond, int n, uint8_t bit) {
+    const uint8_t head[] = { 0x06, 0, (uint8_t)(n + 6), 0 }, tail[] = { 0x22, 4, bit, 1, 0x08, 0 };
+    memcpy(rdt + *at, head, 4), *at += 4;
+    memcpy(rdt + *at, cond, (size_t)n), *at += n;
+    memcpy(rdt + *at, tail, 6), *at += 6;
+}
+
+static PeImpRoomLogic *condition_room(void) {
+    static uint8_t rdt[400];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 104;
+    const uint8_t setup[] = {
+        0x2e, 1, 0, 0x32, 0, 0, 0, 0, 0, 0, 0, 0x33, 0, 0, 0, 0, 0, 0, 0,   /* the player at 0, 0 facing 0 */
+        0x2e, 3, 0, 0x32, 0, 0xd0, 0x07, 0, 0, 0, 0,                         /* enemy 0 at x 2000 */
+        0x2e, 1, 0, 0x24, 8, 6, 0                                            /* work 8 = 6 */
+    };
+    memcpy(rdt + at, setup, sizeof setup), at += (int)sizeof setup;
+    const uint8_t east[] = { 0x39, 0, 0xe8, 0x03, 0, 0, 0, 0x01 };           /* x 1000, z 0: angle 0 */
+    const uint8_t south[] = { 0x39, 0, 0, 0, 0xe8, 0x03, 0, 0x01 };          /* x 0, z 1000: angle 0xC00 */
+    const uint8_t diag_in[] = { 0x39, 0, 0xe8, 0x03, 0x18, 0xfc, 0x01, 0x02 }; /* (1000, -1000): 0x200, within 0x201 */
+    const uint8_t diag_out[] = { 0x39, 0, 0xe8, 0x03, 0x18, 0xfc, 0xff, 0x01 }; /* not within 0x1FF */
+    const uint8_t and_hit[] = { 0x23, 0, 8, 6, 2, 0 }, and_miss[] = { 0x23, 0, 8, 6, 1, 0 };
+    const uint8_t armed[] = { 0x81, 1, 0 }, five[] = { 0x81, 0, 5 };
+    const uint8_t sight[] = { 0x85, 0, 2, 0, 0, 0x84 }, poison[] = { 0x86 };
+    put_if(rdt, &at, east, 8, 0x40);
+    put_if(rdt, &at, south, 8, 0x41);
+    put_if(rdt, &at, diag_in, 8, 0x42);
+    put_if(rdt, &at, diag_out, 8, 0x43);
+    put_if(rdt, &at, and_hit, 6, 0x44);
+    put_if(rdt, &at, and_miss, 6, 0x45);
+    put_if(rdt, &at, armed, 3, 0x46);
+    put_if(rdt, &at, five, 3, 0x47);
+    put_if(rdt, &at, sight, 6, 0x48);
+    put_if(rdt, &at, poison, 1, 0x49);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);                            /* proc 1: just evt_end */
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    if (!builder) return NULL;
+    if (pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at)) return NULL;
+    return pe_imp_logic_finish(builder);
+}
+
+static unsigned condition_bits(const PeImpRoomLogic *logic, const PeReScdHost *host) {
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, host, &run);
+    unsigned bits = 0;
+    for (unsigned i = 0; i < 10; i++) bits |= (unsigned)pe_re_flag(&flags, 4, 0x40 + i) << i;
+    return bits;
+}
+
+static void test_condition_checks(void) {
+    PeImpRoomLogic *logic = condition_room();
+    CHECK(logic);
+    if (!logic) return;
+    static PeRe2RoomCollision wall;
+    wall.count = 1;
+    wall.entries[0] = (PeRe2Collider){ 900, -100, 1100, 100, 0, 0, 1, 0x8000, 1 };   /* between them */
+
+    /* no host: the count isn't known (counts as 1), nothing walls the line */
+    unsigned b = condition_bits(logic, NULL);
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 8));
+
+    CheckHost five = { 5, &wall };
+    const PeReScdHost h5 = { .ctx = &five, .equipped_count = check_count, .collision = check_walls };
+    b = condition_bits(logic, &h5);
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 7));          /* 5 loaded; the wall blocks */
+
+    CheckHost empty = { 0, &wall };
+    wall.entries[0].id = 0x0200;                                             /* another attribute: not tested */
+    const PeReScdHost h0 = { .ctx = &empty, .equipped_count = check_count, .collision = check_walls };
+    b = condition_bits(logic, &h0);
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 8));                     /* 0 loaded: neither item check */
+    free(logic);
+}
+
 typedef struct {
     unsigned count, stage, room;
     uint16_t cue;
@@ -1131,6 +1214,7 @@ int main(int argc, char **argv) {
     test_move_pocket_ammo();
     test_movie_script();
     test_system_and_voice_bits();
+    test_condition_checks();
     test_music_table_script();
     test_part_commands();
     test_cutscene_turn();

@@ -26,7 +26,8 @@ enum {
     OP_MEMBER_CALC2 = 0x56, OP_WORK_COPY = 0x1D, OP_SCA_ID_SET = 0x37, OP_PLC_RET = 0x42,
     OP_SPEED_SET = 0x2F, OP_ADD_SPEED = 0x30, OP_ADD_ASPEED = 0x31, OP_OBJ_MODEL_SET = 0x2D,
     OP_MOVIE_ON = 0x6F, OP_SPLC_RET = 0x70, OP_SPLC_SCE = 0x71, OP_SCE_RND = 0x28, OP_CUT_REPLACE = 0x4B,
-    OP_AOT_SET_4P = 0x67, OP_DOOR_AOT_SET_4P = 0x68, OP_ITEM_AOT_SET_4P = 0x69
+    OP_AOT_SET_4P = 0x67, OP_DOOR_AOT_SET_4P = 0x68, OP_ITEM_AOT_SET_4P = 0x69,
+    OP_DIR_CK = 0x39, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -231,7 +232,59 @@ static int compare(int a, int op, int b) {
     case 3: return a < b;
     case 4: return a <= b;
     case 5: return a != b;
+    case 6: return (a & b) != 0;                      /* CMP_AND */
     default: return a == b;
+    }
+}
+
+/* EM_SUB.C Direction_ck: the angle from (x, z) to (tx, tz), 4,096 to a turn, as Cdir_y counts it. */
+static int direction_to(int x, int z, int tx, int tz) {
+    const int dx = (int16_t)tx - (int16_t)x, dz = (int16_t)tz - (int16_t)z;
+    if (!dx) return dz > 0 ? 0xC00 : 0x400;
+    return (int)lround(-atan2((double)dz, (double)dx) * (2048.0 / 3.14159265358979323846)) & 0xFFF;
+}
+
+/* SCE1.C Dir_ck through EM_SUB.C Goto00_ck: the work faces (tx, tz) to within `add` either way. */
+static int facing(int x, int z, int cdir, int tx, int tz, int add) {
+    const unsigned err = (unsigned)(uint16_t)(add + (direction_to(x, z, tx, tz) - cdir)) & 0xFFF;
+    return (int)err < add * 2;
+}
+
+/* SCA.C Sca_ck_line, the ground plan: a wall of attribute `att` cuts the line from a to b (an end
+ * inside its box, or the line across one of its diagonals). The checked shapes are Sca_no_ck_tbl's;
+ * Flg's height pass (the line over or under a box) isn't modelled: with it, a box in the plan still
+ * counts. No story script asks for the height pass (1-09's check passes 0). */
+static int line_blocked(const PeRe2RoomCollision *room, int ax, int az, int bx, int bz, unsigned att) {
+    static const uint8_t no_ck[16] = { 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 };
+    if (!room) return 0;
+    for (unsigned i = 0; i < room->count; i++) {
+        const PeRe2Collider *c = &room->entries[i];
+        if (!(c->id & att) || no_ck[c->id & 15]) continue;
+        const int64_t w = c->x1 - c->x0, d = c->z1 - c->z0;
+        if ((uint64_t)(ax - c->x0) < (uint64_t)w && (uint64_t)(az - c->z0) < (uint64_t)d) return 1;
+        if ((uint64_t)(bx - c->x0) < (uint64_t)w && (uint64_t)(bz - c->z0) < (uint64_t)d) return 1;
+        const int64_t lx = ax - bx, lz = az - bz;
+        /* the diagonal (x0, z0)-(x1, z1), then (x0, z1)-(x1, z0): its sides of the line and the line's of it */
+        for (int k = 0; k < 2; k++) {
+            const int64_t cz0 = k ? c->z1 : c->z0, dd = k ? -d : d;
+            const int64_t s1 = (w * (az - cz0) - dd * (ax - c->x0)), s2 = (w * (bz - cz0) - dd * (bx - c->x0));
+            const int64_t t1 = lx * (cz0 - az) - lz * (c->x0 - ax), t2 = lx * (cz0 + dd - az) - lz * (c->x1 - ax);
+            if (((s1 < 0) != (s2 < 0)) && ((t1 < 0) != (t2 < 0))) return 1;
+        }
+    }
+    return 0;
+}
+
+static int item_cmp(int num, int op, int val) {     /* SCE2.C Sce_Item_cmp: the operand on the left */
+    switch (op) {
+    case 0: return val == num;
+    case 1: return val < num;
+    case 2: return !(num < val);
+    case 3: return num < val;
+    case 4: return !(val < num);
+    case 5: return val != num;
+    case 6: return (val & num) != 0;
+    default: return 1;
     }
 }
 
@@ -507,7 +560,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         const unsigned word = le16(ins + 2);
         const int v = *member(vm, t, word & 0xFF), want = s16(ins + 4), op = (int)(word >> 8);
         t->pc += n;
-        return (op == 6 ? (v & want) != 0 : compare(v, op, want)) ? CONTINUE : FALSE_COND;
+        return compare(v, op, want) ? CONTINUE : FALSE_COND;
     }
     case OP_MEMBER_CALC: {                                 /* the command word: member << 8 | operation */
         const unsigned word = le16(ins + 2);
@@ -803,6 +856,31 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
+    case OP_DIR_CK: {                                      /* the work faces a point (work_copy may fill it) */
+        const int x = *member(vm, t, PE_RE_MEMBER_POS_X), z = *member(vm, t, PE_RE_MEMBER_POS_Z);
+        const int ok = facing(x, z, *member(vm, t, PE_RE_MEMBER_CDIR_Y), s16(ins + 2), s16(ins + 4), s16(ins + 6));
+        t->pc += n;
+        return ok ? CONTINUE : FALSE_COND;
+    }
+    case OP_ITEM_CMP: {                                    /* the equipped item's count against ins[2] */
+        int num = vm->host && vm->host->equipped_count ? vm->host->equipped_count(vm->host->ctx) : -1;
+        if (num < 0) num = 1;
+        t->pc += n;
+        return item_cmp((uint8_t)num, ins[1], ins[2]) ? CONTINUE : FALSE_COND;
+    }
+    case OP_EM_POS_CK: {                                   /* nothing walls works ins[1] and ins[2] apart */
+        const unsigned a = ins[1], b = ins[2];           /* G.pEnemy: 0 the player, 1 the partner, 2 on enemies */
+        const PeRe2RoomCollision *room = vm->host && vm->host->collision ? vm->host->collision(vm->host->ctx) : NULL;
+        int clear = 1;
+        if (a < 2 + PE_RE_ENEMIES_MAX && b < 2 + PE_RE_ENEMIES_MAX) {
+            const int16_t *p = vm->run->works[a], *q = vm->run->works[b];
+            clear = !line_blocked(room, p[PE_RE_MEMBER_POS_X], p[PE_RE_MEMBER_POS_Z], q[PE_RE_MEMBER_POS_X],
+                                  q[PE_RE_MEMBER_POS_Z], le16(ins + 4));
+        }
+        t->pc += n;
+        return clear ? CONTINUE : FALSE_COND;
+    }
+    case OP_POISON_CK: t->pc += n; return FALSE_COND;     /* Poison_timer: RE-Play has no poison yet */
     default:
     unsupported:
         if (!vm->run->skipped++) vm->run->first_skipped = code;

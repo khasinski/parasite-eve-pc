@@ -52,6 +52,7 @@
 
 #include "pe_imp_logic.h"
 #include "pe_imp_rdt.h"
+#include "pe_imp_room.h"
 
 #define PE_RE_FLAG_GROUPS 36                   /* RE2 scripts set groups 0-35 */
 /* Script bit n of a group is bit (31 - n) of its 32-bit word, so FLAG.H's (1 << k) is script bit 31 - k. */
@@ -260,6 +261,12 @@ typedef struct {
     void (*give)(void *ctx, uint16_t item, uint16_t count);
     int (*set_room_bgm)(void *ctx, unsigned stage, unsigned room, uint16_t cue);
     int (*core_effect)(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEffect *out);
+    /* Sce_Item_cmp: the equipped item's count (a gun's loaded rounds), 0 with nothing equipped, or -1
+     * when it isn't known (PE's own gun): the check then counts it as 1. NULL: -1. */
+    int (*equipped_count)(void *ctx);
+    /* Sce_em_pos_ck: the room's walls, as the walker has them now (wall switches included). NULL, or
+     * a NULL result: nothing blocks the line. */
+    const PeRe2RoomCollision *(*collision)(void *ctx);
 } PeReScdHost;
 
 /* Enter room `l`: start its init and main tasks and run every task until it yields. RE2 only;
