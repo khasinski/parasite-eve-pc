@@ -401,14 +401,14 @@ static int pe_on_tool_transfer(void *ctx, void *user) {
     if (!pe_legacy_record_editable(src) || !pe_legacy_record_editable(dest)) return 0;
     n = pe_read_mods(src, mods);
     dest_which = pe_cat_record_type(dest);
-    if (t->modifier >= 0 && t->modifier < n && dest_which >= 0) {
+    if (t->modifier >= 0 && t->modifier < n && dest_which == which) {
         const int moved_byte = mods[t->modifier];
         const int moved = moved_byte & 0x1F;
-        fits = pe_tool_move_fits(dest, moved_byte);
+        fits = moved ? pe_tool_move_fits(dest, moved_byte) : 0;
         if (fits) {
             const int old = pe_tool_overwritten(dest, moved_byte);
             const int learned_old = (old && old != moved) ? pe_catalog_unlock_effect(dest_which, old) : 0;
-            const int learned_moved = (s_learn_on_tool && moved) ? pe_catalog_unlock_effect(which, moved) : 0;
+            const int learned_moved = s_learn_on_tool ? pe_catalog_unlock_effect(which, moved) : 0;
             kept_new = learned_old + learned_moved;
             if ((t->flags & 1) && kept_new) {
                 if (learned_moved && learned_old)

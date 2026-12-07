@@ -4290,7 +4290,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_dismantle.c",
-      "sha256": "d64a2fb80314c77ad80c54660d9fd6d206bd240125ee48275d39a13c83ec35ed"
+      "sha256": "f85df5cc26a17ba6add5646f59f84484a5794d53c7c29f09156dd7f0fb5d59c2"
     },
     {
       "path": "mods/pe_cheats/pe_cheats.c",
