@@ -100,13 +100,23 @@ Needs a machine with the RE2 discs (the Windows setup). Nothing here is new code
 
 ## 7. Portability clean-up
 
-Keep the shared RE code usable with any host game.
+Keep the shared code usable with any host game. The two-way plan (the RE2 port
+hosting PE1 content) is in [CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md).
 
+- [x] Source readers and the import menu use only the neutral mod API. The
+      guard covers every `pe_src_*` reader and rejects `pe_mod_host.h`.
 - [ ] Rename the RE2-specific names in shared code ("RE2 title menu",
       `open_re2_load_screen`, the RE2 new-game actions in the title).
 - [ ] Keep the portability guard and `CheckRePortability.cmake` passing.
 - [ ] A second host adapter, or a stub one, to prove the `ReHost` boundary
       ([RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)).
+
+## 9. RE2 hosts PE content
+
+The same import system in the RE2 port, importing PE1 (then PE2). The plan and
+its checklist are in [CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md): the mod
+framework on RE2, PE1 as a source game, the core's remaining PE1 assumptions,
+RE2 build targets, a runtime for PE content, and RE2 host adapters.
 
 ## 8. RE1 and RE3 rooms
 
