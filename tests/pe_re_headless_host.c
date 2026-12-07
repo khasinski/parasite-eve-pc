@@ -200,10 +200,12 @@ int pe_menu_register_dynamic_choice(const char *sub, const char *label, const ch
                                     unsigned max, PeMenuChoiceCount count, PeMenuChoiceName name) {
     (void)sub; (void)label; (void)desc; (void)value; (void)max; (void)count; (void)name; return 0;
 }
-int pe_mod_path(char *out, size_t n, const char *file) { (void)file; return snprintf(out, n, "%s", s.store) >= (int)n; }
-void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id; (void)fmt; }
 void pe_toast(const char *text) { (void)text; }
 void pe_mod_crash_note(const char *mod_id, const char *text) { (void)mod_id; snprintf(s.crash_note, sizeof s.crash_note, "%s", text); }
+/* The mod framework core's calls, unless the test links the real core (pe_mod_core.c). */
+#ifndef PE_HEADLESS_REAL_MOD_CORE
+int pe_mod_path(char *out, size_t n, const char *file) { (void)file; return snprintf(out, n, "%s", s.store) >= (int)n; }
+void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id; (void)fmt; }
 int pe_event_id(const char *name) {
     return !strcmp(name, RE_PLAY_EVENT_ROOM) ? 2 : 3;
 }
@@ -217,6 +219,7 @@ int pe_service_publish(const char *name, int version, const void *api, const cha
 const void *pe_service_get(const char *name, int version) {
     return version == RE_PLAY_SERVICE_VERSION && !strcmp(name, RE_PLAY_SERVICE) ? s.api : NULL;
 }
+#endif
 static void frames(unsigned count, uint16_t held) {
     s.buttons = held;
     for (unsigned i = 0; i < count; i++) s.frame(NULL, NULL);

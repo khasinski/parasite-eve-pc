@@ -2,6 +2,7 @@
 #define PE_MOD_HOST_H
 
 #include "pe_mod_api.h"
+#include "pe_mod_core.h"
 #include "pe_hooks.h"
 
 /* Stop the running mods before releasing the platform or mounted discs.
@@ -9,10 +10,6 @@
 void pe_mods_shutdown_now(void);
 
 /* host internals shared by its own files */
-/* Around every call into a mod: what crash reports name as the running mod code
- * (what: "hook", "per-frame tick", "F1 row"...; detail: which one, or NULL). */
-void pe_mod_call_begin(const char *mod_id, const char *what, const char *detail);
-void pe_mod_call_end(void);
 void pe_menu_load_settings(void);
 void pe_menu_alias_setting(const char *key, const char *legacy);
 void pe_menu_save_settings(void);

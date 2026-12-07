@@ -121,7 +121,8 @@ set(pe_debug_sources
 set(pe_host_sources
     host/pe_trip_result.c
     host/pe_battle_space.c  # where an imported room's battle is fought (docs/RE_PLAY_BATTLES.md)
-    host/pe_mod_host.c      # registry, hooks, services, events, logs
+    host/pe_mod_core.c      # hooks, services, events, files, logs (any host)
+    host/pe_mod_host.c      # PE1 backend: which mods run, saves around hooks
     host/pe_mod_menu.c      # Mods panel rows and pe_mods.ini
     host/pe_mod_panel.c     # the F1 panel: navigation and input
     host/pe_combat_presets.c # combined presets; features retain their own settings
@@ -324,7 +325,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-mod-settings PRIVATE psyz)
     add_test(NAME mod-settings-save-safety COMMAND test-mod-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-evidence")
 
-    add_executable(test-mod-crash-tail ${PROJECT_SOURCE_DIR}/tests/pe_mod_crash_tail_test.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+    add_executable(test-mod-crash-tail ${PROJECT_SOURCE_DIR}/tests/pe_mod_crash_tail_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-crash-tail PRIVATE ${PROJECT_SOURCE_DIR}/include host
@@ -334,7 +335,7 @@ if(BUILD_TESTING)
     add_test(NAME mod-crash-save-tail COMMAND test-mod-crash-tail)
 
     add_executable(test-mod-econ-store ${PROJECT_SOURCE_DIR}/tests/pe_mod_econ_store_test.c pe_economy/pe_econ_store.c pe_economy/pe_econ_config.c pe_economy/pe_econ_engine.c
-        host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+        host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-econ-store PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_economy
@@ -344,7 +345,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-mod-econ-store PRIVATE psyz)
     add_test(NAME mod-econ-store COMMAND test-mod-econ-store)
 
-    add_executable(test-mod-alone-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_alone_save_test.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+    add_executable(test-mod-alone-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_alone_save_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-alone-save PRIVATE ${PROJECT_SOURCE_DIR}/include host
@@ -774,13 +775,15 @@ if(BUILD_TESTING)
         $<TARGET_OBJECTS:pe-import-core>)
     target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
     # The shared and guest layers linked with no host (docs/CROSS_GAME_HOSTING.md): no engine headers,
-    # defines or libraries. The headless RE host and tests/pe_null_host.c are the whole host contract.
+    # defines or libraries. With the mod framework's core, the headless RE host and tests/pe_null_host.c
+    # are the whole host contract.
     file(GLOB pe_host_free_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)
     file(GLOB pe_host_free_import CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
     add_executable(test-host-free-link ${PROJECT_SOURCE_DIR}/tests/pe_host_free_link_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         ${pe_import_core_sources} ${pe_host_free_guests}
-        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c)
+        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c)
+    target_compile_definitions(test-host-free-link PRIVATE PE_HEADLESS_REAL_MOD_CORE)
     file(GLOB pe_host_free_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
     # Only these: not the directory-wide PE1 target folder (import/targets/pe1).
     set_property(TARGET test-host-free-link PROPERTY INCLUDE_DIRECTORIES

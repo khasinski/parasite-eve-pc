@@ -20,7 +20,7 @@ reaches into a guest's internals.
 
 | # | Layer | Side | Code today | Rule |
 |---|-------|------|-----------|------|
-| 1 | Mod framework API | shared | `mods/host/pe_mod_api.h` | no engine |
+| 1 | Mod framework API and core | shared | `mods/host/pe_mod_api.h`, `pe_mod_core.*` | no engine |
 | 1b | Mod framework backend | host | `mods/host/pe_mod_host.c`, `pe_hooks.h` (PE1) | one per host |
 | 2 | Disc, store, catalog | shared | `mods/import/core` | no engine, no guest |
 | 3 | Guest readers | guest | `mods/pe_src_<game>` | no engine |
@@ -45,8 +45,10 @@ The `pe_` prefix is the project's namespace, not "Parasite Eve only".
 What a new native port, such as RE2's, writes. Nothing in the shared or guest
 layers changes.
 
-- [ ] A mod framework backend (1b): its frame, input, save and draw points as
-      hooks, and the F1 panel drawn by it.
+- [ ] A mod framework backend (1b) on the shared core (`pe_mod_core.h`): its
+      `pe_mod_backend()` (its hook count, when registration is locked, whether a
+      mod's saved data is loaded, hook names), which mods run, its frame, input,
+      save and draw points as hooks, and the F1 panel drawn by it.
 - [ ] An import host (4b).
 - [ ] Build targets for its formats (5): skins onto its player, imported enemies,
       sounds.
@@ -82,19 +84,29 @@ Done:
       no psyz and no host include folder, and starts them. This proves at link
       time what the check proves in source.
 
-What a host provides, as the linker sees it (the test's stand-ins are in
-`tests/pe_null_host.c` and `tests/pe_re_headless_host.c`):
+What a host provides, as the linker sees it (the test links the shared core,
+`pe_mod_core.c`, and its stand-ins for the rest are in `tests/pe_null_host.c`
+and `tests/pe_re_headless_host.c`):
 
-- The mod framework API in `pe_mod_api.h`: `pe_mod_*` (active, requested, log,
-  path, crash note), `pe_menu_*`, `pe_service_get`/`publish`,
-  `pe_event_emit`/`id` and `pe_toast`.
+- Its mod framework backend: `pe_mod_backend()` for the core, which mods run
+  (`pe_mod_active`, `pe_mod_requested`), crash notes, the F1 menu
+  (`pe_menu_*`) and `pe_toast`. Services, events, files and the log are the
+  core's.
 - `import_host()`, the import host (4b).
 - `re_host()`, the runtime host (7).
 
 Still to do:
 
-- [ ] Split `pe_mod_host.c`: what any host's backend needs (mods, services,
-      events, files, saves, menus, toasts) away from PE1's hooks.
+- [x] The mod framework's core is apart from PE1's backend: `pe_mod_core.c`
+      keeps the handler table, events, services, files, the log and which mod
+      code is running, and the portability check covers it. Mod events are
+      numbered from `PE_EVENT_FIRST`, so the core doesn't need PE1's hook list.
+      `pe_mod_host.c` keeps PE1's policy: which mods run, the save work around
+      its hooks, hook names, crash reports and checkpoints.
+- [ ] Move the rest a second host would share into the core: starting mods in
+      dependency order, running alone, Manage mods, and the F1 rows and
+      `pe_mods.ini` (`pe_mod_menu.c`). Saves (`pe_save.c`) stay per host until a
+      second host needs them.
 - [ ] Host assumptions left in the core: rig profiles (`pe_imp_rig.h`) fit onto
       Aya's skeleton, and enemy profiles and the model guess (`pe_imp_enemy.h`,
       `pe_imp_guess.h`) use PE field units and face Aya. The host should supply

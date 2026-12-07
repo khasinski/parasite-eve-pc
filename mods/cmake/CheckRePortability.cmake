@@ -8,6 +8,8 @@ file(GLOB_RECURSE readers "${mods}/pe_src_*/*.c" "${mods}/pe_src_*/*.h")
 file(GLOB import_mod "${mods}/pe_import/*.c" "${mods}/pe_import/*.h")
 # The contract other mods read about a game being played.
 file(GLOB contracts "${mods}/host/re_play_api.h" "${mods}/host/pe_trip_result.*" "${mods}/host/re_field_audio.h")
+# The mod framework's API and core; each host's backend (pe_mod_host.c for PE1) is apart.
+file(GLOB framework "${mods}/host/pe_mod_api.h" "${mods}/host/pe_mod_core.*")
 
 # Older CMake (including Android's) can compile at most nine capture groups.
 set(literal [=["[^"\\]*(\\.[^"\\]*)*"|'[^'\\]*(\\.[^'\\]*)*']=])
@@ -20,7 +22,7 @@ set(engine_header [=[([^
 >"]+|pe_game\.h|pe_hooks\.h|pe_imp_pe\.h|pe_mod_host\.h)]=])
 set(include "#(${directive_space})*include(${directive_space})*[<\"]${engine_header}[>\"]")
 set(errors "")
-foreach(file IN LISTS importer runtime readers import_mod contracts)
+foreach(file IN LISTS importer runtime readers import_mod contracts framework)
     file(READ "${file}" code)
     file(RELATIVE_PATH path "${mods}" "${file}")
     # C splices lines before recognizing tokens. Keep punctuation out of the CMake result list.
