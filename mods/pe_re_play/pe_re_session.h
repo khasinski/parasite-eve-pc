@@ -92,6 +92,8 @@ typedef struct {
     void (*heal)(void);
     int (*poisoned)(void);
     void (*cure_poison)(void);
+    /* St_map_hint: a room script asked to open the map screen for `map`. NULL: ignored. */
+    void (*map_hint)(unsigned map);
     PeRePickupRoute pickup_ammo;
     PeRePickupRoute pickup_weapon;
     int doors_taken;
@@ -128,6 +130,14 @@ int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint3
                         double z, int facing, char *why, size_t n);
 /* 1 if (stage, room) is marked visited in Map_flg (PE_RE_FG_MAP), 0 otherwise. */
 int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t room);
+/* Human-readable area name for an RE2 stage (0..6). */
+const char *pe_re2_stage_name(unsigned stage);
+/* Count of visited rooms in `stage` (0..31). */
+int pe_re_session_stage_visited_count(const PeReSession *s, uint32_t stage);
+/* Writes sorted visited room numbers (0..31) for `stage` into `rooms` (up to `max`). Returns count. */
+int pe_re_session_stage_rooms(const PeReSession *s, uint32_t stage, uint8_t *rooms, int max);
+/* Format a concise map summary for `stage` (visited rooms, current room, and live exits). */
+int pe_re_session_format_map(const PeReSession *s, uint32_t stage, char *out, size_t size);
 /* A door's sound in the store: its door file is DOOR<texture, 2 hex digits>.DO2 (the game picks it by
  * the door's Dtex_type: bio2-ds DOOR.C Dtex_file, read for behaviour; 55 and up reuse DOOR00), whose
  * sound bank the importer files as sound/door<nn>; `wave` from 1 ("re2:sound/door0a/wave01"). */

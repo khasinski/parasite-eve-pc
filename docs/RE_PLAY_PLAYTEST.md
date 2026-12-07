@@ -90,6 +90,14 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       check for poison see it, and a script cure clears it (Cure-P immunity
       stays). If PE clears ailments when a fight ends, nothing here shows.
 
+## Map screen (Map_flg, St_map_hint)
+
+- [ ] Pressing **Start** opens Status with a **Map (Stage N)** option even when
+      pockets are empty, listing visited rooms (`*` for current room), live
+      exits (`visited` vs `new`), and other visited stages.
+- [ ] Picking up a map or triggering a script `St_map_hint` opens the map
+      screen on that area once any pickup message closes.
+
 ## Fights (docs/RE_PLAY_BATTLES.md, open exit checks)
 
 - [ ] **Full wave:** a room with more than seven zombies (Claire B 1-1D has
@@ -109,4 +117,3 @@ them yet. Missing them is not a bug; note any scene where they're badly missed:
 
 - Head turns, the mirror, water ripples, the background scroll, door models,
   3D sprite effects (Sce_espr3d_on).
-- The map hint (St_map_hint): RE-Play has no map screen.

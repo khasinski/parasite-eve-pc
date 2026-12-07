@@ -427,7 +427,7 @@ static void text_enemy_movement(char *out, unsigned size) {
 
 /* ---- the pocket and the item box ---- */
 enum { PICK_NONE, PICK_USE, PICK_BOX, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR,
-       PICK_STATUS, PICK_STATUS_ACT, PICK_COMBINE, PICK_PAUSE, PICK_ROUND_ACT };
+       PICK_STATUS, PICK_STATUS_ACT, PICK_COMBINE, PICK_PAUSE, PICK_ROUND_ACT, PICK_MAP };
 /* A typewriter save: the ribbon is used when she says yes; PE's own save screen opens on the next
  * free frame (as its save phones' script opcode opens it); backing out without a save gives the
  * ribbon back once the room is up again. */
@@ -536,7 +536,60 @@ static void open_pocket(void) {
  * out: the fights are Parasite Eve's. */
 static int s_status_slot;
 static uint16_t s_status_round;                 /* the rounds chosen on the status screen */
-enum { STATUS_ROUNDS = 1000 };                  /* s_pick_slot for a weapon's rounds: STATUS_ROUNDS + k */
+static uint32_t s_map_stage;
+static int s_map_from_status;
+static int s_map_hint_pending;
+static uint32_t s_map_hint_target;
+enum { STATUS_ROUNDS = 1000, STATUS_MAP = 2000 }; /* s_pick_slot tags on the status screen */
+enum { MAP_ACT_SUMMARY = -1, MAP_ACT_BACK = -2, MAP_ACT_EXIT_BASE = 100, MAP_ACT_STAGE_BASE = 1000 };
+static void on_map_hint(unsigned map) {
+    s_map_hint_pending = 1;
+    s_map_hint_target = map < 7 ? map : s_session.stage;
+}
+static void open_map(uint32_t stage, int from_status) {
+    static char text[RE_HOST_DIALOGUE_CHOICES][41], title[80];
+    const char *labels[RE_HOST_DIALOGUE_CHOICES];
+    int n = 0;
+    s_map_stage = stage < 7 ? stage : s_session.stage;
+    s_map_from_status = from_status;
+    const int visited = pe_re_session_stage_visited_count(&s_session, s_map_stage);
+    snprintf(title, sizeof title, "Map: Stage %u - %s (%d)",
+             (unsigned)s_map_stage + 1, pe_re2_stage_name(s_map_stage), visited);
+    snprintf(text[n], sizeof text[n], "Room list (Stage %u)", (unsigned)s_map_stage + 1);
+    labels[n] = text[n], s_pick_slot[n] = MAP_ACT_SUMMARY, n++;
+    if (s_map_stage == s_session.stage && s_session.logic) {
+        uint32_t ndoors = 0;
+        if (pe_imp_logic_section(s_session.logic, PE_IMP_LOGIC_DOOR, &ndoors, NULL)) {
+            uint16_t seen[16];
+            int nseen = 0;
+            for (uint32_t i = 0; i < ndoors && nseen < 16 && n + 2 < RE_HOST_DIALOGUE_CHOICES; i++) {
+                PeImpDoor d;
+                if (pe_imp_logic_door(s_session.logic, i, &d)) continue;
+                if (!pe_re_scd_live(&s_session.run, d.at) ||
+                    pe_re_zone_kind(&s_session.run, d.zone.id, d.zone.sce, NULL) != d.zone.sce) continue;
+                const uint16_t key = (uint16_t)((d.stage << 8) | d.room);
+                int dup = 0;
+                for (int j = 0; j < nseen; j++) if (seen[j] == key) { dup = 1; break; }
+                if (dup) continue;
+                seen[nseen++] = key;
+                const int vis = pe_re_session_room_visited(&s_session, d.stage, d.room);
+                snprintf(text[n], sizeof text[n], "Exit -> %x-%02X (%s)",
+                         (unsigned)d.stage + 1, (unsigned)d.room, vis ? "visited" : "new");
+                labels[n] = text[n], s_pick_slot[n] = MAP_ACT_EXIT_BASE + (int)key, n++;
+            }
+        }
+    }
+    for (uint32_t st = 0; st < 7 && n + 1 < RE_HOST_DIALOGUE_CHOICES; st++) {
+        if (st == s_map_stage) continue;
+        const int cnt = pe_re_session_stage_visited_count(&s_session, st);
+        if (!cnt) continue;
+        snprintf(text[n], sizeof text[n], "Stage %u (%d visited)", (unsigned)st + 1, cnt);
+        labels[n] = text[n], s_pick_slot[n] = MAP_ACT_STAGE_BASE + (int)st, n++;
+    }
+    snprintf(text[n], sizeof text[n], "Back");
+    labels[n] = text[n], s_pick_slot[n] = MAP_ACT_BACK, n++;
+    if (re_host()->choose(title, labels, n, 0)) s_pick = PICK_MAP;
+}
 static int round_entries(ReRoundEntry *out, int max) {
     const ReHost *host = re_host();
     if (!s_session.game || !RE_HOST_HAS(host, round_entries) || !host->round_entries) return 0;
@@ -568,6 +621,10 @@ static void open_status(int at) {
             round_label(&rounds[r], text[n], sizeof text[n]);
             labels[n] = text[n], s_pick_item[n] = rounds[r].item, s_pick_slot[n] = STATUS_ROUNDS + r;
         }
+    }
+    if (n < RE_HOST_DIALOGUE_CHOICES) {
+        snprintf(text[n], sizeof text[n], "Map (Stage %u)", (unsigned)s_session.stage + 1);
+        labels[n] = text[n], s_pick_item[n] = 0, s_pick_slot[n] = STATUS_MAP, n++;
     }
     snprintf(title, sizeof title, "Status: %s  %d/%d", who_plays(), p->held, PE_RE_POCKET_SLOTS);
     if (!n) { say("Status: nothing carried."); return; }
@@ -715,8 +772,33 @@ static void picked(void) {
         return;
     }
     if (mode == PICK_STATUS) {
-        if (c >= 0 && s_pick_slot[c] >= STATUS_ROUNDS) s_status_round = s_pick_item[c], open_round_actions();
+        if (c >= 0 && s_pick_slot[c] == STATUS_MAP) open_map(s_session.stage, 1);
+        else if (c >= 0 && s_pick_slot[c] >= STATUS_ROUNDS) s_status_round = s_pick_item[c], open_round_actions();
         else if (c >= 0) s_status_slot = s_pick_slot[c], open_status_actions();
+        return;
+    }
+    if (mode == PICK_MAP) {
+        if (c < 0 || s_pick_slot[c] == MAP_ACT_BACK) {
+            if (s_map_from_status) open_status(0);
+            return;
+        }
+        const int act = s_pick_slot[c];
+        if (act == MAP_ACT_SUMMARY) {
+            char summary[320];
+            pe_re_session_format_map(&s_session, s_map_stage, summary, sizeof summary);
+            say(summary);
+        } else if (act >= MAP_ACT_STAGE_BASE) {
+            open_map((uint32_t)(act - MAP_ACT_STAGE_BASE), s_map_from_status);
+        } else if (act >= MAP_ACT_EXIT_BASE) {
+            const unsigned key = (unsigned)(act - MAP_ACT_EXIT_BASE);
+            const unsigned dst_stage = key >> 8, dst_room = key & 0xFFu;
+            const int vis = pe_re_session_room_visited(&s_session, dst_stage, dst_room);
+            char msg[128];
+            snprintf(msg, sizeof msg, "Door to %x-%02X (%s): %s.",
+                     dst_stage + 1, dst_room, pe_re2_stage_name(dst_stage),
+                     vis ? "already visited" : "not visited yet");
+            say(msg);
+        }
         return;
     }
     if (mode == PICK_ROUND_ACT) {
@@ -1035,6 +1117,7 @@ static void stop(void) {
     pe_re_door_cancel();
     re_host()->forget_dialogue();
     s_pick = PICK_NONE;
+    s_map_hint_pending = 0;
     s_typing = TYPE_NONE;
     if (RE_HOST_HAS(re_host(), weapon_unload)) re_host()->weapon_unload(0);
     if (s_session.game && (!s_registered || keep_progress())) pe_re_save_encode(&s_session, 0, s_saved);   /* for Continue */
@@ -1522,6 +1605,7 @@ static int on_frame(void *ctx, void *user) {
     s_session.heal = RE_HOST_HAS(re_host(), player_heal) ? re_host()->player_heal : NULL;
     s_session.poisoned = RE_HOST_HAS(re_host(), player_poisoned) ? re_host()->player_poisoned : NULL;
     s_session.cure_poison = RE_HOST_HAS(re_host(), player_cure_poison) ? re_host()->player_cure_poison : NULL;
+    s_session.map_hint = on_map_hint;
     s_session.pickup_ammo = RE_HOST_HAS(re_host(), pickup_ammo) ? re_host()->pickup_ammo : NULL;
     s_session.pickup_weapon = RE_HOST_HAS(re_host(), pickup_weapon) ? re_host()->pickup_weapon : NULL;
     /* ammo already in the pocket (picked up before typed reserves, or taken from the item box) joins
@@ -1549,6 +1633,10 @@ static int on_frame(void *ctx, void *user) {
     case PE_RE_ZONE: zone_handed(); break;
     case PE_RE_CAMERA: break;
     default: break;
+    }
+    if (s_map_hint_pending && s_playing && !re_host()->dialogue_busy() && s_pick == PICK_NONE) {
+        s_map_hint_pending = 0;
+        open_map(s_map_hint_target, 0);
     }
     if (tick_ending()) return 0;
     if (s_session.moved) {                       /* a cutscene walked her somewhere: she's there */

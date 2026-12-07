@@ -4874,7 +4874,7 @@
     },
     {
       "path": "mods/pe_re_play/pe_re_play.c",
-      "sha256": "a2827444b6614c7f197cd9ffa3fc69abe99b2fbfa4ae6244c4ef6eb4bc6f18f8"
+      "sha256": "96335f8711fd481805db66d5faddd836fb63a8e531c6094e26fd9653fc06b068"
     },
     {
       "path": "mods/pe_re_play/pe_re_save.c",
@@ -4882,7 +4882,7 @@
     },
     {
       "path": "mods/pe_re_play/pe_re_session.c",
-      "sha256": "3cd2ad5c4039ea90442a775d9406d466da6013451152c7d4663a59922afe2ba9"
+      "sha256": "4d20caeadd889b692921e5ee54fdb17819e6b04860b9fe34021d0ae1d7613818"
     },
     {
       "path": "mods/pe_re_play/pe_re_scd.c",

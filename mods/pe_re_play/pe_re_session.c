@@ -185,11 +185,17 @@ static int session_first_visit(void *ctx) {
     return s->first_visit;
 }
 
+static void session_map_hint(void *ctx, unsigned map) {
+    PeReSession *s = ctx;
+    if (s->map_hint) s->map_hint(map);
+}
+
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
                      equipped_count, room_collision, equip};
     h.heal = heal, h.poisoned = poisoned, h.cure_poison = cure_poison;
     h.first_visit = session_first_visit;
+    h.map_hint = session_map_hint;
     return h;
 }
 
@@ -197,6 +203,81 @@ int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t ro
     if (!s) return 0;
     const int bit = pe_re_map_bit(stage, room);
     return bit >= 0 && pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)bit);
+}
+
+const char *pe_re2_stage_name(unsigned stage) {
+    static const char *const k_names[] = {
+        "Streets & R.P.D. 1F",
+        "R.P.D. 2F / B1F",
+        "R.P.D. Upper / Clock Tower",
+        "Sewers",
+        "Factory / Marshalling Yard",
+        "Laboratory Upper",
+        "Laboratory Lower",
+    };
+    return stage < sizeof k_names / sizeof *k_names ? k_names[stage] : "Area";
+}
+
+int pe_re_session_stage_visited_count(const PeReSession *s, uint32_t stage) {
+    if (!s || stage >= 8) return 0;
+    int count = 0;
+    for (uint32_t r = 0; r < 32; r++)
+        if (pe_re_session_room_visited(s, stage, r)) count++;
+    return count;
+}
+
+int pe_re_session_stage_rooms(const PeReSession *s, uint32_t stage, uint8_t *rooms, int max) {
+    if (!s || stage >= 8) return 0;
+    int count = 0;
+    for (uint32_t r = 0; r < 32; r++) {
+        if (!pe_re_session_room_visited(s, stage, r)) continue;
+        if (rooms && count < max) rooms[count] = (uint8_t)r;
+        count++;
+    }
+    return count;
+}
+
+int pe_re_session_format_map(const PeReSession *s, uint32_t stage, char *out, size_t size) {
+    if (!s || !out || !size) return 0;
+    uint8_t rooms[32];
+    const int n = pe_re_session_stage_rooms(s, stage, rooms, 32);
+    size_t w = 0;
+    int k = snprintf(out + w, size - w, "Stage %u (%s): ", (unsigned)stage + 1, pe_re2_stage_name(stage));
+    if (k > 0) w += (size_t)k < size - w ? (size_t)k : size - w - 1;
+    if (!n) {
+        k = snprintf(out + w, size - w, "no rooms visited yet.");
+        if (k > 0) w += (size_t)k < size - w ? (size_t)k : size - w - 1;
+        return (int)w;
+    }
+    for (int i = 0; i < n && w + 1 < size; i++) {
+        const int here = (stage == s->stage && rooms[i] == s->room);
+        k = snprintf(out + w, size - w, "%s%x-%02X%s", i ? ", " : "",
+                     (unsigned)stage + 1, (unsigned)rooms[i], here ? "*" : "");
+        if (k > 0) w += (size_t)k < size - w ? (size_t)k : size - w - 1;
+    }
+    if (stage == s->stage && s->logic && w + 16 < size) {
+        uint32_t ndoors = 0;
+        if (pe_imp_logic_section(s->logic, PE_IMP_LOGIC_DOOR, &ndoors, NULL) && ndoors) {
+            uint16_t seen[16];
+            int nseen = 0;
+            for (uint32_t i = 0; i < ndoors && nseen < 16; i++) {
+                PeImpDoor d;
+                if (pe_imp_logic_door(s->logic, i, &d)) continue;
+                if (!pe_re_scd_live(&s->run, d.at) ||
+                    pe_re_zone_kind(&s->run, d.zone.id, d.zone.sce, NULL) != d.zone.sce) continue;
+                const uint16_t key = (uint16_t)((d.stage << 8) | d.room);
+                int dup = 0;
+                for (int j = 0; j < nseen; j++) if (seen[j] == key) { dup = 1; break; }
+                if (dup) continue;
+                seen[nseen++] = key;
+                const int vis = pe_re_session_room_visited(s, d.stage, d.room);
+                k = snprintf(out + w, size - w, "%s%x-%02X(%s)", nseen == 1 ? " | Exits: " : ", ",
+                             (unsigned)d.stage + 1, (unsigned)d.room, vis ? "visited" : "new");
+                if (k > 0) w += (size_t)k < size - w ? (size_t)k : size - w - 1;
+            }
+        }
+    }
+    return (int)w;
 }
 
 static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room, char *why, size_t n) {

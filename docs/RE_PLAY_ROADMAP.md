@@ -83,8 +83,10 @@ it yet. Take them in the order the playtest showed they're missed.
 
 ## 5. RE2 game features RE-Play doesn't have yet
 
-- [ ] A map screen, so St_map_hint has something to open (the session hook
-      `map_hint` is ready).
+- [x] A map screen (`pe_re_session_format_map`, `open_map` in `pe_re_play.c`),
+      accessible from **Start (Status)** and opened automatically when a room
+      script fires `St_map_hint` (`PeReSession.map_hint`), showing visited rooms
+      from `Map_flg` and live exits (`visited` / `new`).
 - [x] Footstep sounds by floor (`pe_re_scd_floor_surface` reads RDT section 11
       `FLR` zones + `Flr_set` switches; `pe_re_music_footstep` plays alternating
       left/right `CORE` footsteps on player stride in `pe_re_play.c`).

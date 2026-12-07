@@ -1403,6 +1403,50 @@ static void test_floor_surface_footsteps(void) {
     free(logic);
 }
 
+static void test_map_screen(void) {
+    PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.stage = 0;
+    s.room = 0x03;
+
+    /* Mark rooms 1-00, 1-03 (current), 1-0A, and 2-01 visited in Map_flg. */
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re_map_bit(0, 0x00), 1);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re_map_bit(0, 0x03), 1);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re_map_bit(0, 0x0A), 1);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re_map_bit(1, 0x01), 1);
+
+    CHECK(pe_re_session_stage_visited_count(&s, 0) == 3);
+    CHECK(pe_re_session_stage_visited_count(&s, 1) == 1);
+    CHECK(pe_re_session_stage_visited_count(&s, 2) == 0);
+
+    uint8_t rooms[8] = {0};
+    CHECK(pe_re_session_stage_rooms(&s, 0, rooms, 8) == 3);
+    CHECK(rooms[0] == 0x00 && rooms[1] == 0x03 && rooms[2] == 0x0A);
+
+    /* Attach a room logic with two live doors: 1-00 (visited) and 1-05 (new). */
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0x03);
+    PeImpDoor doors[2] = {
+        {.stage = 0, .room = 0x00, .zone = {.id = 1, .sce = 1}},
+        {.stage = 0, .room = 0x05, .zone = {.id = 2, .sce = 1}},
+    };
+    pe_imp_logic_add_door(b, doors, 2);
+    s.logic = pe_imp_logic_finish(b);
+    CHECK(s.logic != NULL);
+
+    char text[256] = "";
+    CHECK(pe_re_session_format_map(&s, 0, text, sizeof text) > 0);
+    CHECK(strstr(text, "Stage 1 (Streets & R.P.D. 1F):") != NULL);
+    CHECK(strstr(text, "1-00, 1-03*, 1-0A") != NULL);
+    CHECK(strstr(text, "1-00(visited)") != NULL);
+    CHECK(strstr(text, "1-05(new)") != NULL);
+
+    char empty[128] = "";
+    CHECK(pe_re_session_format_map(&s, 2, empty, sizeof empty) > 0);
+    CHECK(strstr(empty, "no rooms visited yet.") != NULL);
+
+    free(s.logic);
+}
+
 /* PAD.C's vibration queues: Vib_set0 (the small motor, after its delay), Vib_set1 (the large one at a
  * power), Vib_fade_set (the large one ramping); each tick the strongest request runs its motor. */
 static void test_vibration(void) {
@@ -2073,6 +2117,7 @@ int main(int argc, char **argv) {
     test_room_looks();
     test_room_light_sampling();
     test_floor_surface_footsteps();
+    test_map_screen();
     test_vibration();
     test_extreme_placements();
     test_map_flg_and_first_visit();
