@@ -27,7 +27,8 @@ enum {
     OP_SPEED_SET = 0x2F, OP_ADD_SPEED = 0x30, OP_ADD_ASPEED = 0x31, OP_OBJ_MODEL_SET = 0x2D,
     OP_MOVIE_ON = 0x6F, OP_SPLC_RET = 0x70, OP_SPLC_SCE = 0x71, OP_SCE_RND = 0x28, OP_CUT_REPLACE = 0x4B,
     OP_AOT_SET_4P = 0x67, OP_DOOR_AOT_SET_4P = 0x68, OP_ITEM_AOT_SET_4P = 0x69,
-    OP_DIR_CK = 0x39, OP_CUT_BE_SET = 0x61, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86
+    OP_DIR_CK = 0x39, OP_CUT_BE_SET = 0x61, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86,
+    OP_BREAK_POINT = 0x1C, OP_PLC_HEAL = 0x83, OP_POISON_CLR = 0x87, OP_EVT_NEXT2 = 0x89
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -314,6 +315,15 @@ static int voice_playing(const Vm *vm) {
 }
 
 static int step(Vm *vm, PeReScdTask *t);
+
+/* The player back to the normal routine (Routine_0 1, the rest 0), as plc_ret and Poison_clr set it:
+ * no scripted walk or clip, nothing held or waited on. */
+static void release_player(PeReScdRun *r) {
+    r->arrived[0] = 0;
+    r->actor_stopped[0] = 0;
+    r->player_dest.moving = 0;
+    r->pl_motion[0] = (PeReSceneMotion){0};
+}
 
 /* While_main: the first term, then "s16 and(0) / or, the next term" up to `len` bytes on */
 static int conditions(Vm *vm, PeReScdTask *t, uint32_t len) {
@@ -702,8 +712,8 @@ static int step(Vm *vm, PeReScdTask *t) {
             vm->run->arrived[t->work] = 0;
             vm->run->actor_stopped[t->work] = 0;
         }
-        if (t->work == 0) vm->run->player_dest.moving = 0;
-        if (t->work == 0 || t->work == 1) vm->run->pl_motion[t->work] = (PeReSceneMotion){0};
+        if (t->work == 0) release_player(vm->run);
+        if (t->work == 1) vm->run->pl_motion[1] = (PeReSceneMotion){0};
         if (enemy_work(t->work)) {
             vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
             if (vm->run->scene[t->work - 2].direct) vm->run->scene[t->work - 2] = (PeReSceneMotion){0};
@@ -899,6 +909,17 @@ static int step(Vm *vm, PeReScdTask *t) {
         return clear ? CONTINUE : FALSE_COND;
     }
     case OP_POISON_CK: t->pc += n; return FALSE_COND;     /* Poison_timer: RE-Play has no poison yet */
+    case OP_BREAK_POINT: t->pc += n; return CONTINUE;     /* SCE1.C Break_point: a debugger's stop, nothing in retail */
+    case OP_PLC_HEAL:                                      /* SCE2.C Plc_heal: full life, the poison gone */
+        vm->run->heals++;                                  /* for a host that keeps the player's life; none does yet */
+        t->pc += n;
+        return CONTINUE;
+    case OP_POISON_CLR:                                    /* SCE2.C Poison_clr: no poison, and the player's */
+        release_player(vm->run);                           /* routine back to normal control (Routine 1, 0, 0, 0) */
+        t->pc += n;
+        return CONTINUE;
+    case OP_EVT_NEXT2: t->pc += n; return CONTINUE;       /* SCE2.C Evt_next2: the partner's life to 200 and on, */
+                                                           /* no yield; RE-Play keeps no partner life */
     default:
     unsupported:
         if (!vm->run->skipped++) vm->run->first_skipped = code;

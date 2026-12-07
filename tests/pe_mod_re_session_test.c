@@ -932,6 +932,44 @@ static void test_condition_checks(void) {
     free(logic);
 }
 
+/* Plc_heal, Poison_clr, Evt_next2 and Break_point run (none is skipped); Poison_clr ends the player's
+ * scripted walk as plc_ret does. `last` is the opcode after the heal: Poison_clr, or a Break_point. */
+static void heal_run(uint8_t last, PeReScdRun *run) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 25, 0,
+        0x2e, 1, 0,                                        /* the player */
+        0x40, 0, 4, 0x10, 0xe8, 0x03, 0, 0,                /* plc_dest: walk to x 1000 */
+        0x83, 0x1c, 0x89, last,                            /* Plc_heal, Break_point, Evt_next2, then `last` */
+        0x22, 4, 0x50, 1, 0x01, 0,                         /* a flag: the task got here */
+        0x01, 0                                            /* proc 1 */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, run);
+    CHECK(pe_re_flag(&flags, 4, 0x50));
+    CHECK(run->skipped == 0);
+    CHECK(run->heals == 1);
+    free(logic);
+}
+
+static void test_heal_and_poison_clear(void) {
+    static PeReScdRun run;
+    heal_run(0x1c, &run);
+    CHECK(run.player_dest.moving);                         /* nothing ended the walk */
+    heal_run(0x87, &run);
+    CHECK(!run.player_dest.moving && !run.pl_motion[0].active);
+}
+
 /* Cut_be_set: a script switches camera 0's switch zone to camera 1 off, then back on. */
 static void test_cut_be_set(void) {
     PeImpCameraZone cz[4];
@@ -1282,6 +1320,7 @@ int main(int argc, char **argv) {
     test_system_and_voice_bits();
     test_condition_checks();
     test_cut_be_set();
+    test_heal_and_poison_clear();
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();

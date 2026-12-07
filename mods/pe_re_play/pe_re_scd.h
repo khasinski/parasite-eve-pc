@@ -250,6 +250,7 @@ typedef struct {
     int naot_on;
     PeReEffect effects[PE_RE_EFFECT_MAX];
     int effect_count;
+    int heals;                                 /* Plc_heal run: the player to full life, for a host that keeps it */
 } PeReScdRun;
 
 int pe_re_scene_kind(unsigned kind);
