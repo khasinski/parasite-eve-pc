@@ -793,6 +793,18 @@ if(BUILD_TESTING)
         ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play ${CMAKE_CURRENT_SOURCE_DIR}/pe_import ${pe_host_free_guest_dirs})
     target_link_libraries(test-host-free-link PRIVATE SDL3::SDL3)
     add_test(NAME mod-host-free-link COMMAND test-host-free-link)
+    # A standalone second ReHost adapter (mods/pe_re_play/hosts/stub/re_host_stub.c) proving the
+    # ReHost boundary (docs/RE_HOST_ADAPTERS.md) with no PE1 headers, libraries or host mods.
+    add_executable(test-re-host-stub ${PROJECT_SOURCE_DIR}/tests/pe_re_host_stub_test.c
+        pe_re_play/hosts/stub/re_host_stub.c
+        ${pe_import_core_sources} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c)
+    target_compile_definitions(test-re-host-stub PRIVATE
+        PE_RE_STUB_DIR="${CMAKE_CURRENT_BINARY_DIR}/re-host-stub")
+    set_property(TARGET test-re-host-stub PROPERTY INCLUDE_DIRECTORIES
+        ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR}/import/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play/hosts/stub)
+    target_link_libraries(test-re-host-stub PRIVATE SDL3::SDL3)
+    add_test(NAME mod-re-host-stub COMMAND test-re-host-stub)
     # The play session (pe_re_play): zones, cameras and doors on a made-up room; with PE_TEST_RE2_DISC,
     # RE2's rooms walked door by door from the street.
     pe_feature_test(re-session ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_session_test.c

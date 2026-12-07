@@ -15,4 +15,5 @@ PE2 will still need its own renderer and player rig bridge, native battle integr
 
 ## Verification
 
-Run `test-mod-re-session --host-store <import-store>` with a catalog containing Leon's RE2 rooms. This exercises the PE1 menu bindings through the test host, checks the battle result and save/reload path, and starts the same room through the runtime directly with native save and backdrop support omitted.
+- Run `ctest --test-dir build -R mod-re-host-stub` (`mods/pe_re_play/hosts/stub/re_host_stub.c` and `tests/pe_re_host_stub_test.c`): builds and runs a standalone second `ReHost` adapter with no PE1 headers or libraries, covering invalid-host rejection, a minimal truncated `ReHost` table, title switcher + `open_load_screen`, pause menu host naming, and live room-script callbacks without needing a disc.
+- Run `test-mod-re-session --host-store <import-store>` with a catalog containing Leon's RE2 rooms. This exercises the PE1 menu bindings through the test host, checks the battle result and save/reload path, and starts the same room through the runtime directly with native save and backdrop support omitted.
