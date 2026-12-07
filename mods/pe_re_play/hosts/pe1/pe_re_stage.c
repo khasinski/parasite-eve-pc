@@ -2076,23 +2076,57 @@ static struct {
     FieldBonePose pose[PE_IMP_MODEL_BONES_MAX];
 } s_effect_pose[PE_RE_ENEMIES_MAX];
 
+/* RE2's human rig (15 bones: players, zombies, the people): bone 8 is the head with the neck. */
+#define HUMAN_RIG_BONES 15
+#define HUMAN_RIG_HEAD 8
+
+static const PeReActorPartEdit *part_edit(const PeReSceneActor *scene, uint32_t bone) {
+    for (int i = 0; scene && i < scene->nedits; i++)
+        if (scene->edit[i].part == bone) return &scene->edit[i];
+    return NULL;
+}
+
+/* Does the scene actor change its bones (Plc_neck, Parts_set)? Then it is posed even standing still. */
+static int scene_edits_pose(const PeReSceneActor *scene) {
+    return scene && (scene->nedits || scene->neck_yaw || scene->neck_pitch);
+}
+
+/* `frame` NULL: the rest pose (no turns). `scene` places the root and EM3F's parts; `edits`' head turn
+ * and part edits apply in every pose. */
 static void field_pose(const PeImpModel *model, const int16_t *frame, const int16_t *first,
-                       const PeReSceneActor *scene, FieldBonePose *pose) {
+                       const PeReSceneActor *scene, const PeReSceneActor *edits, FieldBonePose *pose) {
+    const int human = model->bones == HUMAN_RIG_BONES;
     for (uint32_t b = 0; b < model->bones; b++) {
-        const int16_t *angle = frame + 3 + 3 * b;
+        int16_t angle[3] = {0, 0, 0};
+        if (frame) memcpy(angle, frame + 3 + 3 * b, sizeof angle);
+        const PeReActorPartEdit *edit = part_edit(edits, b);
+        for (int k = 0; edit && k < 3; k++)
+            if (edit->rot_set & (1u << k)) angle[k] = edit->rot[k];
         PeM3 rotation;
         re2_rotation(angle, rotation);
+        if (edits && human && b == HUMAN_RIG_HEAD && (edits->neck_yaw || edits->neck_pitch)) {
+            /* Plc_neck: the head turned on its own frame (yaw about its up, pitch about its side) */
+            const int16_t neck[3] = {0, edits->neck_yaw, edits->neck_pitch};
+            PeM3 turn, turned;
+            re2_rotation(neck, turn);
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++)
+                    turned[r][c] = rotation[r][0] * turn[0][c] + rotation[r][1] * turn[1][c] +
+                                   rotation[r][2] * turn[2][c];
+            memcpy(rotation, turned, sizeof turned);
+        }
         for (int r = 0; r < 3; r++) {
             if (b == 0) {
                 memcpy(pose[b].r[r], rotation[r], sizeof rotation[r]);
                 /* Field simulation supplies horizontal displacement. Keep the animated bounce. */
-                pose[b].t[r] = scene ? frame[r] : model->pos[0][r] + (r == 1 ? (double)frame[r] - first[r] : 0);
+                pose[b].t[r] = !frame ? model->pos[0][r] :
+                               scene ? frame[r] : model->pos[0][r] + (r == 1 ? (double)frame[r] - first[r] : 0);
                 continue;
             }
             const FieldBonePose *parent = &pose[model->parent[b]];
             pose[b].t[r] = parent->t[r];
             for (int c = 0; c < 3; c++) {
-                int offset = model->rel[b][c];
+                int offset = edit && (edit->pos_set & (1u << c)) ? edit->pos[c] : model->rel[b][c];
                 if (scene && scene->kind == 0x3f && c == 1) {
                     const int part = b == 1 ? 0 : b == 2 ? 1 : b >= 4 && b <= 10 && !(b & 1) ? 2 : -1;
                     if (part >= 0) offset = (scene->absolute_parts ? 0 : offset) + scene->part_y[part];
@@ -2267,7 +2301,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                     }
                     if (scene->room_clip) world_y = scene->y;
                     field_pose(model, move->data + frame * (3u + 3u * model->bones), move->data,
-                               scene->field_pose && !scene->room_clip ? NULL : scene, pose);
+                               scene->field_pose && !scene->room_clip ? NULL : scene, scene, pose);
                     animated = 1;
                 }
             }
@@ -2292,9 +2326,13 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                 const int animate = moving || (zombie &&
                                                (mode == PE_RE_ZOMBIE_IDLE || mode == PE_RE_ZOMBIE_PURSUIT));
                 const unsigned frame = animate ? (vblanks * moves->fps / 60 + 7u * p->slot) % move->frames : 0;
-                field_pose(model, move->data + frame * (3u + 3u * model->bones), move->data, NULL, pose);
+                field_pose(model, move->data + frame * (3u + 3u * model->bones), move->data, NULL, scene, pose);
                 animated = 1;
             }
+        }
+        if (!animated && scene_edits_pose(scene)) {
+            field_pose(model, NULL, NULL, scene, scene, pose);
+            animated = 1;
         }
         if (p->slot < PE_RE_ENEMIES_MAX) {
             if (!animated) {
@@ -2324,6 +2362,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
         const u8 tb = (u8)((unsigned)lit[2] * shade / 255u);
         int emitted = 0;
         for (uint32_t b = 0; b < model->parts && b < model->bones; b++) {
+            if (scene && b < 32 && (scene->part_hidden >> b & 1)) continue;   /* Parts_set: Be_flg off */
             const PeImpPart *part = &model->part[b];
             static const int32_t zero[3] = {0};
             for (int quad = 0; quad < 2; quad++) {

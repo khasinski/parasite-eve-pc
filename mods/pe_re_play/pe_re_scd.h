@@ -133,6 +133,13 @@ typedef struct {
     int16_t spin[3];
 } PeRePartCommand;
 
+enum { PE_RE_ACTOR_EDITS = 8, PE_RE_NECK_YAW_MAX = 0x300, PE_RE_NECK_PITCH_MAX = 0x200 };
+typedef struct {
+    uint8_t part;
+    uint8_t pos_set, rot_set;        /* bit k: pos[k] / rot[k] replaces the model's */
+    int16_t pos[3], rot[3];
+} PeReActorPartEdit;
+
 typedef struct PeReSceneActor {
     uint8_t slot, kind, move;
     uint16_t frame;
@@ -145,6 +152,15 @@ typedef struct PeReSceneActor {
     uint8_t direct, room_clip, reverse, start_frame, destination_pose;
     uint8_t loop;                    /* a direct clip that loops (Sce_flg 0x04) rather than holding its last frame */
     char bank[PE_IMP_ID_MAX];
+    /* Plc_neck: the head's turn from the body (4096 a full turn; yaw as dir, pitch > 0 down), clamped
+     * as a neck can; 0, 0 when it looks ahead. */
+    int16_t neck_yaw, neck_pitch;
+    /* Parts_set, read with the works' member numbers (an assumption until checked against the game):
+     * member 0 (Be_flg) 0 hides part n (bit n of part_hidden); 11-13 replace its offset from its
+     * parent, 14-16 its angles. */
+    uint32_t part_hidden;
+    uint8_t nedits;
+    PeReActorPartEdit edit[PE_RE_ACTOR_EDITS];
 } PeReSceneActor;
 
 enum { PE_RE_EFFECT_MAX = 64 };
@@ -346,6 +362,14 @@ int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy);
  * full 3D rotation; a parent part counts as the parent itself). 0 when there is no such work. */
 int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir);
 int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z, int *rx, int *ry, int *rz);
+
+/* Plc_neck for `work` standing at (x, y, z) facing `dir`: the head's turn toward what it looks at, as
+ * PeReSceneActor.neck_yaw / neck_pitch. Mode 0 (front) and 6 (auto, not kept) look ahead; 5 traces a
+ * work; the others look at the script's point. 1 when the head turns. */
+int pe_re_scd_neck(const PeReScdRun *run, int work, int x, int y, int z, int dir, int16_t *yaw, int16_t *pitch);
+
+/* Parts_set for `work` into `actor`'s part_hidden and edit list (see PeReSceneActor). */
+void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor);
 
 /* Col_chg_set tint multiplier (0..255 per channel) for `work`. Returns 1 when active, 0 (white) otherwise. */
 int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]);

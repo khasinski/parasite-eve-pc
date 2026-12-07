@@ -1153,6 +1153,46 @@ static void test_actor_looks(void) {
     CHECK(lk->color_cycle[2].set && lk->color_cycle[2].ctr == 1 && lk->color_cycle[2].num == 4);
     CHECK(run.works[2][PE_RE_MEMBER_ROUTINE0] == 4 && run.works[2][PE_RE_MEMBER_ROUTINE1] == 7);
     CHECK(lk->rbj_resets == 1);
+    {   /* Plc_neck resolved for drawing: the head's turn from the body, clamped as a neck can. */
+        int16_t yaw, pitch;
+        PeReScdRun *r = &run;
+        memset(r->looks.super, 0, sizeof r->looks.super);
+        memset(&r->looks.neck[2], 0, sizeof r->looks.neck[2]);
+        r->looks.neck[2].set = 1, r->looks.neck[2].mode = 1;
+        r->looks.neck[2].point[0] = 1000, r->looks.neck[2].point[1] = -2600, r->looks.neck[2].point[2] = -1000;
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == 512 && pitch == 0);   /* 45 deg left */
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 512, &yaw, &pitch) == 0 && yaw == 0);           /* already facing */
+        r->looks.neck[2].point[0] = -1000, r->looks.neck[2].point[2] = 0;                    /* behind: clamped */
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && (yaw == PE_RE_NECK_YAW_MAX || yaw == -PE_RE_NECK_YAW_MAX));
+        r->looks.neck[2].point[0] = 1000, r->looks.neck[2].point[1] = 0;                     /* at the feet: down */
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == 0 && pitch == PE_RE_NECK_PITCH_MAX);
+        r->looks.neck[2].mode = 0;                                                            /* front */
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) == 0 && yaw == 0 && pitch == 0);
+        r->looks.neck[2].mode = 5;                                                            /* trace */
+        r->looks.neck[2].point[0] = 0, r->looks.neck[2].point[1] = -0x8000, r->looks.neck[2].point[2] = 0;
+        r->works[0][PE_RE_MEMBER_POS_X] = 0, r->works[0][PE_RE_MEMBER_POS_Y] = 0, r->works[0][PE_RE_MEMBER_POS_Z] = 2000;
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == -PE_RE_NECK_YAW_MAX && pitch == 0);
+        r->looks.neck[2].point[0] = 5;                                                        /* an absent enemy */
+        r->works[5][0] = 0;
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) == 0);
+        CHECK(pe_re_scd_neck(r, 40, 0, 0, 0, 0, &yaw, &pitch) == 0);                        /* not a look actor */
+    }
+    {   /* Parts_set read with the works' member numbers: Be_flg hides, 11-13 offset, 14-16 angles. */
+        PeReScdRun *r = &run;
+        r->looks.nparts = 0;
+        const PeRePartEdit e[] = {{2, 3, 0, 0}, {2, 4, 12, 50}, {2, 4, 15, 0x100}, {2, 5, 5, 9},
+                                  {3, 4, 12, 70}, {2, 6, 0, 0}, {2, 6, 0, 1}};
+        memcpy(r->looks.part_edit, e, sizeof e);
+        r->looks.nparts = (int)(sizeof e / sizeof e[0]);
+        PeReSceneActor a = {0};
+        pe_re_scd_part_edits(r, 2, &a);
+        CHECK(a.part_hidden == 1u << 3);
+        CHECK(a.nedits == 1 && a.edit[0].part == 4 && a.edit[0].pos_set == 2 && a.edit[0].pos[1] == 50 &&
+              a.edit[0].rot_set == 2 && a.edit[0].rot[1] == 0x100);
+        pe_re_scd_part_edits(r, 3, &a);
+        CHECK(a.part_hidden == 0 && a.nedits == 1 && a.edit[0].pos[1] == 70);
+        r->looks.nparts = 0;
+    }
     free(logic);
 
     const uint8_t off[] = {                                              /* off the parent, then onto it */

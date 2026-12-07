@@ -1471,6 +1471,8 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
             .color_tint = {tint[0], tint[1], tint[2]}, .field_pose = field_pose
         };
+        pe_re_scd_neck(run, 2 + (int)slot, wx, wy, wz, wry, &actor->neck_yaw, &actor->neck_pitch);
+        pe_re_scd_part_edits(run, 2 + (int)slot, actor);
         if (kind != 0x3f || motion->direct) continue;
         if (motion->reset_parts) {
             actor->absolute_parts = 1;
@@ -2015,6 +2017,65 @@ int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z,
 
 int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir) {
     return pe_re_scd_world_rot(run, work, x, y, z, NULL, dir, NULL);
+}
+
+#define NECK_EYE_HEIGHT 2600             /* feet to eyes of an RE person (y down), in room units */
+
+static int clamp_angle(int a, int max) {
+    a &= 4095;
+    if (a >= 2048) a -= 4096;
+    return a < -max ? -max : a > max ? max : a;
+}
+
+int pe_re_scd_neck(const PeReScdRun *run, int work, int x, int y, int z, int dir, int16_t *yaw, int16_t *pitch) {
+    *yaw = *pitch = 0;
+    const int a = look_actor(work);
+    if (!run || a < 0 || !run->looks.neck[a].set) return 0;
+    const int mode = run->looks.neck[a].mode;
+    const int16_t *point = run->looks.neck[a].point;
+    int tx, ty, tz;
+    if (mode == 0 || mode == 6) return 0;                  /* front; auto picks its own target (not kept) */
+    if (mode == 5 || point[1] == -0x8000) {                /* trace a work: its eyes */
+        int d;
+        if (point[0] == work || !pe_re_scd_world(run, point[0], &tx, &ty, &tz, &d) ||
+            (point[0] >= 2 && !run->works[point[0]][0])) return 0;   /* an enemy that isn't there */
+        ty -= NECK_EYE_HEIGHT;
+    } else {
+        tx = point[0], ty = point[1], tz = point[2];
+    }
+    const double dx = tx - x, dz = tz - z, dy = ty - (y - NECK_EYE_HEIGHT);
+    const double flat = sqrt(dx * dx + dz * dz);
+    if (flat < 1.0 && fabs(dy) < 1.0) return 0;
+    /* facing `dir` points along (cos, -sin) in (x, z): +X forward, as the meshes are drawn */
+    const int to = (int)lround(atan2(-dz, dx) * 2048.0 / acos(-1.0));
+    *yaw = (int16_t)clamp_angle(to - dir, PE_RE_NECK_YAW_MAX);
+    *pitch = (int16_t)clamp_angle((int)lround(atan2(dy, flat) * 2048.0 / acos(-1.0)), PE_RE_NECK_PITCH_MAX);
+    return *yaw || *pitch;
+}
+
+void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor) {
+    actor->part_hidden = 0, actor->nedits = 0;
+    if (!run || work < 0) return;
+    for (int i = 0; i < run->looks.nparts; i++) {
+        const PeRePartEdit *e = &run->looks.part_edit[i];
+        if (e->work != work || e->part < 0 || e->part >= 32) continue;
+        if (e->field == 0) {                               /* Be_flg: 0 hides the part */
+            if (e->value) actor->part_hidden &= ~(1u << e->part);
+            else actor->part_hidden |= 1u << e->part;
+            continue;
+        }
+        const int pos = e->field >= PE_RE_MEMBER_POS_X && e->field <= PE_RE_MEMBER_POS_Z;
+        const int rot = e->field >= 14 && e->field <= 16;
+        if (!pos && !rot) continue;                        /* other members: kept, not drawn */
+        int k = 0;
+        while (k < actor->nedits && actor->edit[k].part != e->part) k++;
+        if (k == PE_RE_ACTOR_EDITS) continue;
+        if (k == actor->nedits) actor->edit[actor->nedits++] = (PeReActorPartEdit){.part = (uint8_t)e->part};
+        PeReActorPartEdit *d = &actor->edit[k];
+        const int axis = e->field - (pos ? PE_RE_MEMBER_POS_X : 14);
+        if (pos) d->pos[axis] = e->value, d->pos_set |= (uint8_t)(1u << axis);
+        else d->rot[axis] = e->value, d->rot_set |= (uint8_t)(1u << axis);
+    }
 }
 
 int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]) {

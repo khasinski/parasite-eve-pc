@@ -63,6 +63,16 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       their `*2` forms).
 - [ ] Returning to PE restores PE's own room lighting cleanly.
 
+## Head turns and part edits (Plc_neck, Parts_set)
+
+- [ ] In scenes where an RE2 character (Ada, Ben, Marvin, Annette, a zombie)
+      turns their head to look at Aya, another character or a spot, the head
+      turns that way, and no further than a neck can (about 65 degrees aside).
+- [ ] Parts a scene hides or moves (Parts_set) disappear or move. If a part
+      vanishes, jumps or twists where it shouldn't, note the room: the part
+      fields are read by a guess that needs checking.
+- [ ] Aya's own head doesn't turn: she is PE's model, not RE2's (by design for now).
+
 ## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
 
 - [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the
@@ -115,5 +125,5 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
 These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
 them yet. Missing them is not a bug; note any scene where they're badly missed:
 
-- Head turns, the mirror, water ripples, the background scroll, door models,
+- The mirror, water ripples, the background scroll, door models,
   3D sprite effects (Sce_espr3d_on).

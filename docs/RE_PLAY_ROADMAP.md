@@ -71,7 +71,12 @@ it yet. Take them in the order the playtest showed they're missed.
 - [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [ ] 3D sprite effects (Sce_espr3d_on / on2) and Esp_ctrl.
 - [ ] Player and partner part transforms for attached effects.
-- [ ] Head turns (Plc_neck) and part edits (Parts_set).
+- [x] Head turns (Plc_neck) and part edits (Parts_set) on imported actors
+      (`pe_re_scd_neck`, `pe_re_scd_part_edits`, `PeReSceneActor.neck_*` /
+      `edit` / `part_hidden`, drawn in `pe_re_stage.c`). Aya is PE's own model and
+      the partner isn't drawn, so theirs are kept, not shown. Parts_set's fields are
+      read as the works' member numbers (0 Be_flg, 11-13 offset, 14-16 angles):
+      check that against the game.
 - [x] Colour cycles (`Col_chg_set`: stepped in `pe_re_scd_tick`, exposed via
       `pe_re_scd_color_tint` and `PeReSceneActor.color_tint`, applied in
       `pe_re_stage.c`).
