@@ -61,8 +61,12 @@ Replace the encounter-specific stand-ins with the enemies' own routines. Detail:
 The scripts already keep all of this in `PeReScdRun.looks`. PE1 draws none of
 it yet. Take them in the order the playtest showed they're missed.
 
-- [ ] Per-line screen moves (`pe_re_scd_line`) and the background scroll. They
-      are close to the shake code, so they're the cheapest.
+- [x] Per-line screen moves (`pe_re_scd_line`): the picture in strips, each mask
+      moved as its middle line (ReHost `screen_lines`). Not seen in game yet.
+- [ ] Background scroll (Sce_scr_move). RE2 wraps in a second image kept in
+      the room file (its `pScrl` table) above the picture, Scrl_y rows of it.
+      The importer doesn't extract that image yet, and the stage would need
+      VRAM for it.
 - [ ] Actor shadows (Kage_set).
 - [ ] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [ ] 3D sprite effects (Sce_espr3d_on / on2) and Esp_ctrl.

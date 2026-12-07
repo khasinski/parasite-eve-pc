@@ -45,6 +45,7 @@ void pe_re_stage_set_player_clip(const char *asset, unsigned move, unsigned play
 void pe_re_stage_scene_controls(int locked, int move_mode);
 void pe_re_stage_screen_shake(int dx, int dy);
 void pe_re_stage_rumble(int small, int large);
+void pe_re_stage_screen_lines(const int16_t *dx, const int16_t *dy);
 void pe_re_stage_screen_fade(unsigned layer, int blend, uint8_t r, uint8_t g, uint8_t b);
 void pe_re_stage_fade(int shade, int curtain, int hold);
 /* Aya's size in the room, percent of an RE person's height (100: as tall as Leon). */

@@ -73,6 +73,7 @@ enum { PE_RE_PAL = 1 };
 typedef struct RoomMaskPacket {
     RenderTexturedQuad quad[2];
     uint16_t depth;
+    int16_t shift[2][2];                 /* per draw slot: how far it is moved now (shake, line moves) */
 } RoomMaskPacket;
 
 static const char *s_store;
@@ -89,8 +90,15 @@ static struct { int on, blend; u8 r, g, b; } s_fade[4];
 static RenderModeTilePacket s_fade_tiles[2][4];
 /* The scripts' screen shake (re_host screen_shake): the room picture and its foreground masks move by it
  * for the frame. PE's own Aya and text stay put, and so do the meshes and effects drawn into the room
- * (their projection also decides what's in view). s_mask_shift: what each slot's masks carry now. */
-static int s_shake[2], s_mask_shift[2][2];
+ * (their projection also decides what's in view). */
+static int s_shake[2];
+/* The scripts' line moves (re_host screen_lines): RE2 screen line n shows picture row n + dy, moved dx
+ * pixels (dx <= 0). The picture is drawn in strips of lines that move alike; each mask moves as its
+ * middle line does. */
+#define RE_LINES 240
+static int s_lines_on;
+static int16_t s_line_dx[RE_LINES], s_line_dy[RE_LINES];
+static RenderTexturedQuad s_line_quads[2][2 * FIELD_H];
 typedef struct {
     RenderNativeTag tag;
     u8 r, g, b, code;
@@ -239,7 +247,6 @@ static struct {
 } s_walk_input;
 
 static void free_masks(void) {
-    memset(s_mask_shift, 0, sizeof s_mask_shift);       /* new masks are built where they belong */
     free(s_masks);
     s_masks = NULL;
     s_mask_count = 0;
@@ -997,6 +1004,7 @@ static int build_masks(const PeImpImageSet *set, const PeImpRoomView *view, Room
             RoomMaskPacket *packet = &(*out)[(*count)++];
             picture_quad(&packet->quad[0], x, y, end_x, end_y);
             packet->quad[1] = packet->quad[0];
+            memset(packet->shift, 0, sizeof packet->shift);
             packet->depth = (uint16_t)bucket;
             for (int row = y; row < end_y; row++) memset(depths + row * PIC_W + x, 0xff, width);
             x = end_x - 1;
@@ -1539,12 +1547,57 @@ static void shift_quad(RenderTexturedQuad *q, int dx, int dy) {
     q->y0 = (u16)(q->y0 + dy), q->y1 = (u16)(q->y1 + dy), q->y2 = (u16)(q->y2 + dy), q->y3 = (u16)(q->y3 + dy);
 }
 
-/* A slot's foreground masks to (dx, dy) from where they were built. */
-static void shift_masks(int slot, int dx, int dy) {
-    const int mx = dx - s_mask_shift[slot][0], my = dy - s_mask_shift[slot][1];
-    if (!mx && !my) return;
-    for (size_t i = 0; i < s_mask_count; i++) shift_quad(&s_masks[i].quad[slot], mx, my);
-    s_mask_shift[slot][0] = dx, s_mask_shift[slot][1] = dy;
+/* How RE2 screen line `line` moves on screen this frame (copying from dy lines down moves it up). */
+static void line_move(int line, int *dx, int *dy) {
+    *dx = *dy = 0;
+    if (!s_lines_on || line < 0 || line >= RE_LINES) return;
+    *dx = s_line_dx[line], *dy = -s_line_dy[line];
+}
+
+/* A slot's foreground masks to (dx, dy) from where they were built, each also by the line move at its
+ * middle row when `lines` is set. */
+static void shift_masks(int slot, int dx, int dy, int lines) {
+    for (size_t i = 0; i < s_mask_count; i++) {
+        RoomMaskPacket *m = &s_masks[i];
+        int tx = dx, ty = dy;
+        if (lines && s_lines_on) {
+            int lx, ly;
+            const int mid = ((int16_t)m->quad[slot].y0 + (int16_t)m->quad[slot].y2) / 2 - m->shift[slot][1] + PIC_TOP;
+            line_move(mid, &lx, &ly);
+            tx += lx, ty += ly;
+        }
+        shift_quad(&m->quad[slot], tx - m->shift[slot][0], ty - m->shift[slot][1]);
+        m->shift[slot][0] = (int16_t)tx, m->shift[slot][1] = (int16_t)ty;
+    }
+}
+
+static void link_quad(RenderNativeTag *entry, RenderTexturedQuad *quad);
+
+/* The picture in strips for the line moves (and the shake on top), into `ordering`'s background. */
+static void link_line_strips(RenderNativeTag *ordering, int slot, u8 shade) {
+    int n = 0;
+    for (int line = PIC_TOP; line < PIC_TOP + FIELD_H;) {
+        int dx, dy;
+        line_move(line, &dx, &dy);
+        const int src = line - dy < 0 ? 0 : line - dy >= PIC_H ? PIC_H - 1 : line - dy;
+        int end = line + 1;
+        while (end < PIC_TOP + FIELD_H) {                  /* lines moving alike, from rows in a run */
+            int ex, ey;
+            line_move(end, &ex, &ey);
+            if (ex != dx || end - ey != src + (end - line) || end - ey >= PIC_H) break;
+            end++;
+        }
+        for (int half = 0; half < 2; half++) {
+            RenderTexturedQuad *q = &s_line_quads[slot][n++];
+            picture_quad(q, half ? PIC_SPLIT : 0, line, half ? PIC_W : PIC_SPLIT, end);
+            q->v0 = q->v1 = (u8)src;                       /* rows src.. for screen lines line.. */
+            q->v2 = q->v3 = (u8)(src + (end - line));
+            q->color.bytes.r = q->color.bytes.g = q->color.bytes.b = shade;
+            shift_quad(q, dx + s_shake[0], s_shake[1]);
+            link_quad(&ordering[ROOM_BACKGROUND_OT], q);
+        }
+        line = end;
+    }
 }
 
 static void link_quad(RenderNativeTag *entry, RenderTexturedQuad *quad) {
@@ -2608,7 +2661,7 @@ static int on_background(void *ctx, void *user) {
         /* D8: the room's effects and its foreground in front of the battle, as in the field (the
          * enemy packs keep out of their VRAM: pe_re_stage_vram_reserved) */
         draw_effects((RenderNativeTag *)b->ordering, b->slot, 128);
-        if (s_foreground) shift_masks(b->slot, 0, 0);     /* a battle's picture doesn't shake */
+        if (s_foreground) shift_masks(b->slot, 0, 0, 0);  /* a battle's picture doesn't shake */
         if (s_foreground)
             for (size_t i = 0; i < s_mask_count; i++) {
                 RenderTexturedQuad *m = &s_masks[i].quad[b->slot];
@@ -2652,8 +2705,12 @@ static int on_background(void *ctx, void *user) {
     picture_quad(&quads[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
     for (int k = 0; k < 2; k++) quads[k].color.bytes.r = quads[k].color.bytes.g = quads[k].color.bytes.b = shade;
     for (int k = 0; k < 2; k++) shift_quad(&quads[k], s_shake[0], s_shake[1]);
-    link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[0]);
-    link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[1]);
+    if (s_lines_on) {
+        link_line_strips(ordering, b->slot, shade);
+    } else {
+        link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[0]);
+        link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[1]);
+    }
     memset(s_effect_pose, 0, sizeof s_effect_pose);
     if ((s_placement_meshes || s_scene_count) && !s_hold) {
         prepare_field_texture();
@@ -2662,7 +2719,7 @@ static int on_background(void *ctx, void *user) {
     if (!s_hold) draw_effects(ordering, b->slot, shade);
     if ((s_placement_markers || s_placement_meshes) && !s_hold) draw_placement_markers(ordering, b->slot, shade);
     if (s_foreground) {
-        shift_masks(b->slot, s_shake[0], s_shake[1]);
+        shift_masks(b->slot, s_shake[0], s_shake[1], 1);
         for (size_t i = 0; i < s_mask_count; i++) {
             RenderTexturedQuad *m = &s_masks[i].quad[b->slot];
             m->color.bytes.r = m->color.bytes.g = m->color.bytes.b = shade;
@@ -2718,6 +2775,7 @@ void pe_re_stage_hide(void) {
     s_shade = 128, s_curtain = s_hold = 0;
     memset(s_fade, 0, sizeof s_fade);
     s_shake[0] = s_shake[1] = 0;
+    s_lines_on = 0;
     clear_climb();
     clear_player_clip();
     clear_effects(1);
@@ -2873,6 +2931,13 @@ void pe_re_stage_scene_controls(int locked, int move_mode) {
 void pe_re_stage_fade(int shade, int curtain, int hold) { s_shade = shade, s_curtain = curtain, s_hold = hold; }
 
 void pe_re_stage_screen_shake(int dx, int dy) { s_shake[0] = dx, s_shake[1] = dy; }
+
+void pe_re_stage_screen_lines(const int16_t *dx, const int16_t *dy) {
+    s_lines_on = dx && dy;
+    if (!s_lines_on) return;
+    memcpy(s_line_dx, dx, sizeof s_line_dx);
+    memcpy(s_line_dy, dy, sizeof s_line_dy);
+}
 
 /* The scripts' pad vibration on every open gamepad: the DualShock's small motor (on or off) as SDL's
  * high-frequency one, the large (0-255) as its low-frequency one. Each frame renews a short rumble, so

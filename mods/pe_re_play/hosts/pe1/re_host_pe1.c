@@ -398,6 +398,7 @@ const ReHost *re_host(void) {
         .screen_fade = pe_re_stage_screen_fade,
         .screen_shake = pe_re_stage_screen_shake,
         .rumble = pe_re_stage_rumble,
+        .screen_lines = pe_re_stage_screen_lines,
         .player_heal = pe1_player_heal,
         .player_poisoned = pe1_player_poisoned,
         .player_cure_poison = pe1_player_cure_poison,

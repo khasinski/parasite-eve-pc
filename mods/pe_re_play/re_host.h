@@ -209,6 +209,10 @@ typedef struct ReHost {
     void (*player_heal)(void);
     int (*player_poisoned)(void);
     void (*player_cure_poison)(void);
+    /* Optional. A script's line moves this frame (RE2 Sce_line_main): 240 entries each, screen line n
+     * drawn from dy[n] lines further down and moved dx[n] pixels (dx <= 0, left); 0, 0 leaves a line as
+     * it is. NULL, NULL when there are none. Sent every frame the room runs. */
+    void (*screen_lines)(const int16_t *dx, const int16_t *dy);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

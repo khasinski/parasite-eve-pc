@@ -826,6 +826,17 @@ static void show_fades(int off) {
         if (off || !pe_re_scd_shake(&s_session.run, &dx, &dy)) dx = dy = 0;
         h->screen_shake(dx, dy);
     }
+    if (RE_HOST_HAS(h, screen_lines)) {
+        static int16_t dx[PE_RE_LINES], dy[PE_RE_LINES];
+        int any = 0;
+        for (unsigned n = 0; !off && n < PE_RE_LINES; n++) {
+            int x = 0, y = 0;
+            if (pe_re_scd_line(&s_session.run, n, &x, &y)) any = 1;
+            dx[n] = (int16_t)x, dy[n] = (int16_t)y;
+        }
+        if (any) h->screen_lines(dx, dy);
+        else h->screen_lines(NULL, NULL);
+    }
     if (RE_HOST_HAS(h, rumble)) {
         int small = 0, large = 0;
         if (off || !pe_re_scd_rumble(&s_session.run, &small, &large)) small = large = 0;
