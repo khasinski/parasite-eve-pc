@@ -2819,6 +2819,23 @@ void pe_re_stage_set_effects(const PeImpRoomLogic *logic, const PeReEffect *effe
     s_effect_count = count;
 }
 
+/* Where Aya's bone for `joint` (PE_JOINT_*, her part by g_pe1_skeleton) is in the RE room, from her
+ * last drawn pose: her part matrices are in PE's world, and the room is drawn as if her origin stood
+ * at the walker's place (on_camera), so a part keeps its offset from her origin, scaled. */
+static int aya_joint_room(int joint, double out[3]) {
+    const FieldActor *aya = g_PlayerEntity;
+    if (!s_show || !s_walk.active || !aya || joint < 0 || joint >= PE_JOINTS) return 0;
+    const RenderObjectEntity *object = &aya->render_object;
+    const int bone = g_pe1_skeleton.bone[joint];
+    if (!object->header || !object->matrices || bone < 0 || bone >= object->header->part_count) return 0;
+    const RenderMatrix *m = &object->matrices[bone];
+    const double k = RE_UNITS_PER_PE_UNIT;
+    out[0] = s_walk.x + k * (m->translation[0] - aya->pos_x / 65536.0);
+    out[1] = s_walk.y + k * (m->translation[1] - aya->pos_y / 65536.0);
+    out[2] = s_walk.z + k * (m->translation[2] - aya->pos_z / 65536.0);
+    return 1;
+}
+
 static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
     unsigned emitted = 0;
     for (int i = 0; i < s_effect_count; i++) {
@@ -2838,6 +2855,11 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             x = s_effect_pose[actor].x + cs * local[0] + sn * local[2];
             y = s_effect_pose[actor].y + local[1];
             z = s_effect_pose[actor].z - sn * local[0] + cs * local[2];
+        } else if (e->body_joint && (e->attachment & 0xe0) == 0x40) {
+            /* on the player's body: Aya's own bone for that joint (else her origin, as sent) */
+            double bone[3];
+            if (aya_joint_room(e->body_joint - 1, bone))
+                x = bone[0] + e->body_off[0], y = bone[1] + e->body_off[1], z = bone[2] + e->body_off[2];
         }
         const int projected = project_field_point(x, y, z, screen);
         if (s_trace_scene && e->age <= 1 && slot == 0)

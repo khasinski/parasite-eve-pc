@@ -14,6 +14,11 @@
 #include <stdint.h>
 
 #include "pe_imp.h"
+#include "pe_imp_rig.h"
+
+/* Aya's skeleton by joint (pe_imp_rig.h): her part for each joint, the bones a guest's rig is
+ * resolved onto (skins) and an RE body part is found on (RE-Play's effects on the player). */
+extern const PeImpSkeleton g_pe1_skeleton;
 
 typedef struct { uint8_t *b; uint32_t n; } PeImpBuf;             /* malloc'd bytes */
 void pe_imp_buf_free(PeImpBuf *b);

@@ -76,7 +76,11 @@ it yet. Take them in the order the playtest showed they're missed.
       keeps it (16 when 0, a guess).
 - [ ] Esp_ctrl (Sce_espr_control): recorded in `looks.espr_ctrl`, not acted
       on. What it does to a running sprite needs the RE2 source (SCE2.C).
-- [ ] Player and partner part transforms for attached effects.
+- [x] Player and partner part transforms for attached effects: an effect on
+      the player's (0x40 | part) or partner's (0x80 | part) body names the RE2
+      part's joint (`PeReEffect.body_joint`); the PE1 stage puts it on Aya's
+      bone for that joint (`g_pe1_skeleton`, her last drawn pose). The partner
+      isn't drawn, so its effects stay at the partner's place.
 - [x] Head turns (Plc_neck) and part edits (Parts_set) on imported actors
       (`pe_re_scd_neck`, `pe_re_scd_part_edits`, `PeReSceneActor.neck_*` /
       `edit` / `part_hidden`, drawn in `pe_re_stage.c`). Aya is PE's own model and

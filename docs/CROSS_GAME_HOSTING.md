@@ -187,7 +187,7 @@ Still to do:
       window) stay PE1's backend.
 - [x] Guest rigs name a person's joints (`PE_JOINT_*`, `pe_imp_rig.h`), never
       Aya's bones. The host says which of its bones each joint is
-      (`PeImpSkeleton`; PE1's is `g_pe1_skeleton` in its skin packer), and
+      (`PeImpSkeleton`; PE1's is `g_pe1_skeleton` in its import target, `pe_imp_pe_model.c`, used by the skins and by RE-Play's effects on the player), and
       `pe_imp_rig_resolve` combines the two. RE1-3 and Dino Crisis resolve onto
       Aya exactly as the old tables did, and onto any other skeleton (the link
       test).

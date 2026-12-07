@@ -14,8 +14,7 @@ typedef struct {
     char log[512];
 } PeSkinOut;
 
-/* Aya's skeleton by joint (pe_imp_rig.h): the bones a guest's rig is resolved onto. */
-extern const PeImpSkeleton g_pe1_skeleton;
+/* Aya's skeleton by joint, g_pe1_skeleton, is declared in pe_imp_pe.h. */
 
 /* rig: a guest's (joints), resolved onto g_pe1_skeleton here. normals: Aya's 240-entry normal table (g_RenderNormalTable: x, y, z, pad). prog may be NULL:
  * it hears each step and the room scan, the slow part. */

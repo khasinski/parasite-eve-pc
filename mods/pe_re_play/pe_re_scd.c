@@ -6,6 +6,7 @@
 #include "pe_re_scd.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
+#include "pe_imp_rig.h"
 #include "re_encounter_rooms.h"
 
 enum {
@@ -409,6 +410,19 @@ static void on_parent(const PeReScdRun *r, int parent, const int local[3], int o
 /* The look tables' actor index for a work, -1 for a scene object or a door */
 static int look_actor(int work) { return work >= 0 && work < PE_RE_LOOK_ACTORS ? work : -1; }
 
+/* An effect's attachment on the player's (0x40 | part) or partner's (0x80 | part) body: RE2's human
+ * rig part (PL?? and the people's EMDs) as a joint, the same table the skins use (pe_src_re2's
+ * re2/human rig). -1 for any other attachment. */
+static int body_joint(unsigned attachment) {
+    static const int8_t joint[15] = {
+        PE_JOINT_CHEST, PE_JOINT_HIPS, PE_JOINT_THIGH_L, PE_JOINT_SHIN_L, PE_JOINT_FOOT_L,
+        PE_JOINT_THIGH_R, PE_JOINT_SHIN_R, PE_JOINT_FOOT_R, PE_JOINT_HEAD,
+        PE_JOINT_UPPER_ARM_L, PE_JOINT_FOREARM_L, PE_JOINT_HAND_L,
+        PE_JOINT_UPPER_ARM_R, PE_JOINT_FOREARM_R, PE_JOINT_HAND_R};
+    const unsigned who = attachment & 0xe0, part = attachment & 31;
+    return (who == 0x40 || who == 0x80) && part < 15 ? joint[part] : -1;
+}
+
 /* Sce_espr_on / on2 and Sce_espr3d_on / on2: start effect `id` (the room's, else the common bank's with
  * palette type >> 3) at (x, y, z) on work `attachment` / `target`. -1 when it can't run. */
 static int start_effect(Vm *vm, unsigned handle, unsigned id, unsigned type, unsigned attachment, unsigned target,
@@ -417,7 +431,8 @@ static int start_effect(Vm *vm, unsigned handle, unsigned id, unsigned type, uns
     PeImpRe2RoomEffect asset;
     PeImpRe2CoreEffect common = {0};
     const int enemy_part = (attachment & 0xe0) == 0xc0 && target < PE_RE_ENEMIES_MAX;
-    if ((attachment > 4 && !enemy_part) || r->effect_count == PE_RE_EFFECT_MAX) return -1;
+    const int body_part = body_joint(attachment) >= 0;
+    if ((attachment > 4 && !enemy_part && !body_part) || r->effect_count == PE_RE_EFFECT_MAX) return -1;
     if (pe_imp_re2_room_effect(vm->rdt, vm->size, id, &asset)) {
         if (!vm->host || !vm->host->core_effect || vm->host->core_effect(vm->host->ctx, id, type >> 3, &common)) return -1;
         asset = common.sequence;
@@ -2181,6 +2196,17 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
         PeReEffect e = run->effects[i];
         if ((e.attachment & 0xe0) == 0xc0) {
             if (!run->works[2 + e.target][0] || run->em_dead[e.target]) continue;
+        } else if (body_joint(e.attachment) >= 0) {           /* the body's origin, the offset turned with it */
+            const int16_t *work = run->works[(e.attachment & 0xe0) == 0x40 ? 0 : 1];
+            const double yaw = work[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
+            const int x = e.x, z = e.z;
+            e.body_joint = (uint8_t)(body_joint(e.attachment) + 1);
+            e.body_off[0] = (int16_t)lround(x * cos(yaw) + z * sin(yaw));
+            e.body_off[1] = (int16_t)e.y;
+            e.body_off[2] = (int16_t)lround(z * cos(yaw) - x * sin(yaw));
+            e.x = work[PE_RE_MEMBER_POS_X] + e.body_off[0];
+            e.y += work[PE_RE_MEMBER_POS_Y];
+            e.z = work[PE_RE_MEMBER_POS_Z] + e.body_off[2];
         } else if (e.attachment) {
             const int slot = work_slot(e.attachment, (int8_t)e.target);
             if (slot < 0 || (e.attachment == 3 && (!run->works[slot][0] || run->em_dead[e.target]))) continue;

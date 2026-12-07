@@ -1384,6 +1384,27 @@ static void test_espr3d_effects(void) {
     CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].attachment == 0);
     CHECK(run.looks.nespr3d == 1 && run.looks.espr3d[0].kind == 0);
     free(logic);
+
+    /* On the player's body (0x40 | part) and the partner's (0x80 | part): the RE2 part's joint, the
+     * offset turned with the body, placed at the body's origin until a host moves it to its bone. */
+    const uint8_t body[] = {
+        0x3a, 1, 0x20, 0x08, 0x4b, 0, 0, 8, 100, 0, 0xec, 0xff, 0, 0, 0, 0,     /* the player's left hand */
+        0x64, 2, 0x20, 0x08, 0x88, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* the partner's head */
+        0x3a, 3, 0x20, 0x08, 0x4f, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* part 15: no such part */
+    };
+    logic = script_room(body, sizeof body);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 1 && run.effect_count == 2);
+    run.works[0][PE_RE_MEMBER_POS_X] = 1000, run.works[0][PE_RE_MEMBER_POS_Z] = 500;
+    run.works[0][PE_RE_MEMBER_CDIR_Y] = 0x400;
+    run.works[1][PE_RE_MEMBER_POS_X] = -300, run.works[1][PE_RE_MEMBER_CDIR_Y] = 0;
+    CHECK(pe_re_scd_effects(&run, effects) == 2);
+    CHECK(effects[0].body_joint == PE_JOINT_HAND_L + 1 && effects[0].body_off[0] == 0 && effects[0].body_off[1] == -20 &&
+          effects[0].body_off[2] == -100 && effects[0].x == 1000 && effects[0].y == -20 && effects[0].z == 400);
+    CHECK(effects[1].body_joint == PE_JOINT_HEAD + 1 && effects[1].x == -300 && effects[1].tagged);
+    free(logic);
 }
 
 /* RDT LIT section (section 9) + Light_*_set(*2) overrides + pe_re_light_sample attenuation. */

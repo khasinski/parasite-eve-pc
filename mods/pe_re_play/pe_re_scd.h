@@ -169,6 +169,12 @@ typedef struct PeReEffect {
     uint16_t age, duration;
     uint8_t id, type, handle, scale, attachment, target, loop, tagged;
     PeImpRe2CoreEffect common;                 /* borrowed from the active session bank */
+    /* On the player's (attachment 0x40 | part) or partner's (0x80 | part) body: that RE2 part's joint
+     * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.
+     * pe_re_scd_effects places it at the body's origin; a host that draws that body can move it to
+     * its own bone for the joint. */
+    uint8_t body_joint;
+    int16_t body_off[3];
 } PeReEffect;
 
 /* A scripted clip (plc_motion). For the player, the partner and people (0x40 up) the mode picks the

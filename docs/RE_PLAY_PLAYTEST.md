@@ -90,6 +90,13 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       their own. Note any that look far too big or too small: their size is
       read by a guess.
 
+## Effects on Aya's body
+
+- [ ] An effect a scene attaches to the player's hand, head or another part
+      (a muzzle flash, blood, a glow) shows on Aya's matching part and
+      follows it as she moves. Note the room if it sits on the wrong side
+      (her arms' left and right are a guess) or floats off her.
+
 ## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
 
 - [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the

@@ -983,15 +983,8 @@ void pe_skin_files_free(PeSkinOut *f) {
     for (int d = 0; d < 8; d++) pe_imp_buf_free(&f->day[d]);
 }
 
-/* Aya's 29 parts by joint. 22 is her left thigh (AYA_THIGH_L); her arms are taken to run in the
- * same order (4-6 with 22-24), which only names them: a fit checks the sides itself (Fit.swap). */
-const PeImpSkeleton g_pe1_skeleton = {
-    "pe1/aya",
-    {[PE_JOINT_CHEST] = 1, [PE_JOINT_NECK] = 10, [PE_JOINT_HEAD] = 11, [PE_JOINT_HIPS] = 20,
-     [PE_JOINT_UPPER_ARM_L] = 4, [PE_JOINT_FOREARM_L] = 5, [PE_JOINT_HAND_L] = 6,
-     [PE_JOINT_UPPER_ARM_R] = 14, [PE_JOINT_FOREARM_R] = 15, [PE_JOINT_HAND_R] = 16,
-     [PE_JOINT_THIGH_L] = AYA_THIGH_L, [PE_JOINT_SHIN_L] = 23, [PE_JOINT_FOOT_L] = AYA_FOOT,
-     [PE_JOINT_THIGH_R] = AYA_THIGH_R, [PE_JOINT_SHIN_R] = 27, [PE_JOINT_FOOT_R] = 28}};
+/* g_pe1_skeleton (Aya's parts by joint) is in the PE1 import target (pe_imp_pe_model.c). */
+_Static_assert(AYA_THIGH_L == 22 && AYA_THIGH_R == 26 && AYA_FOOT == 24, "g_pe1_skeleton's leg parts");
 
 int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest_rig, const int16_t (*normals)[4],
                   const PeImpProgress *prog, PeSkinOut *out, char *why, size_t n) {
