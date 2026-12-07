@@ -112,6 +112,31 @@ Keep the shared code usable with any host game. The host and guest model is in
 - [x] A second host adapter, or a stub one, to prove the `ReHost` boundary
       ([RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)).
 
+## 8. Disc-backed on-demand loading (replace bulk extraction)
+
+Move the importer store (`mods/import/core/pe_imp_store.c`) from bulk
+extract-once unpacking to on-demand reads directly from the player's mounted
+disc images / folders, keeping the neutral in-memory types and existing
+`pe_src_*` / `pe_re_play` interfaces intact
+([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).
+
+- [ ] Index-only disc scan: walk ISO 9660 / `rofs*.dat` directory tables and
+      record `(disc path, file/sector span, reader)` entries in the catalog
+      without unpacking or decoding every file up front.
+- [ ] Pooled `PeImpDisc*` handle cache in `mods/import/core` for fast,
+      thread-safe on-demand reads across multi-disc games (e.g. RE2 Disc 1 + 2)
+      and paired files (`.RDT`/`.BSS`, `.EMD`/`.TIM`, `.VH`/`.VB`).
+- [ ] Disc-backed `pe_imp_load_*` resolution in `pe_imp_store.c`: decode the
+      requested item on demand through its `PeImpReader` (falling back to
+      existing extracted store files during the transition).
+- [ ] Direct sector streaming for `.STR` movies and CD-XA streamed audio
+      without copying raw media files out of the disc image.
+- [ ] Lazy build-on-first-use caching for expensive host-format packs (costumes
+      and PE1 battle enemy packs), plus an optional bounded LRU cache for hot
+      decoded rooms.
+- [ ] Update `F1 > Import` (`mods/pe_import`) status/workflow so adding a disc
+      folder indexes immediately and makes guest games playable right away.
+
 ## 9. Keep hosts and guests apart
 
 One relationship, host and guest ([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).

@@ -7,9 +7,9 @@ games' content is read from their discs and played inside it.
   Another native port, such as the RE2 PC port
   ([khasinski/resident-evil-2-pc](https://github.com/khasinski/resident-evil-2-pc)),
   can become a host by writing its own adapters.
-- **Guest:** a game whose disc is read into the store: RE1-3 today (with Dino
-  Crisis and FF7 models and sound). Any game with a reader can be a guest, PE1
-  included.
+- **Guest:** a game whose disc is read into neutral types (via its reader): RE1-3
+  today (with Dino Crisis and FF7 models and sound). Any game with a reader can
+  be a guest, PE1 included.
 
 There is no "two-way" mechanism. "RE2 runs PE1 content" is the same
 relationship with a different host and guest. What has to hold is the line
@@ -22,7 +22,7 @@ reaches into a guest's internals.
 |---|-------|------|-----------|------|
 | 1 | Mod framework API and core | shared | `mods/host/pe_mod_api.h`, `pe_mod_core.*`, `pe_mod_menu.*`, `pe_mod_panel_core.*`, `pe_save_core.*` | no engine |
 | 1b | Mod framework backend | host | `mods/host/pe_mod_host.c`, `pe_mod_panel.c`, `pe_save.c`, `pe_hooks.h` (PE1) | one per host |
-| 2 | Disc, store, catalog | shared | `mods/import/core` | no engine, no guest |
+| 2 | Disc, index/cache, catalog | shared | `mods/import/core` | no engine, no guest |
 | 3 | Guest readers | guest | `mods/pe_src_<game>` | no engine |
 | 4 | Import menu and jobs | shared | `mods/pe_import` | no engine |
 | 4b | Import host | host | `mods/pe_import/hosts/<host>` | one per host |
@@ -39,6 +39,37 @@ globals, or names the host in text the player reads. Host-specific text comes
 from the host (`ReHostGame`, the import host).
 
 The `pe_` prefix is the project's namespace, not "Parasite Eve only".
+
+## Reading discs on demand (no bulk extraction)
+
+The contract between guest readers (3), the importer core (2), runtimes (6) and
+host adapters (4b/5/7) is the **neutral in-memory types** (`PeImpModel`,
+`PeImpRoomLogic`, `PeImpImageSet`, `PeImpSound`, `PeImpSong`, `PeImpDoorScene`,
+`PeImpMovie`), not an unpacked copy of every disc on disk.
+
+Moving from bulk extract-once storage to **disc-backed on-demand loading**:
+
+- **Fast index-only scan:** pointing the host at a disc image (`.cue`/`.bin`,
+  `.iso`, `.chd`) or PC game folder reads only the directory / archive index and
+  writes a small catalog mapping `<game>:<id>` to `(disc path, file/sector span,
+  reader)` — kilobytes and milliseconds instead of gigabytes and minutes.
+- **On-demand decode through the same `pe_src_*` readers:** when a runtime or
+  builder calls `pe_imp_load_*`, `mods/import/core` opens or reuses a pooled
+  `PeImpDisc*` handle for that disc (supporting multi-disc games and paired
+  files), runs the matching `PeImpReader` on just that asset, and returns the
+  neutral struct directly. Neither `pe_src_*` readers nor runtimes like
+  `pe_re_play` change their interface.
+- **Direct streaming for large media:** `.STR` movies and CD-XA audio stream
+  straight from disc sectors instead of copying hundreds of megabytes out of the
+  image.
+- **Cache only expensive host builds (and hot rooms):** host-format compiled
+  outputs — retargeted Wardrobe costumes and PE1 battle enemy packs — still
+  build lazily on first use (or when requested in F1 > Import) and stay cached
+  in the host's pack folder. An optional small LRU cache can keep recently
+  decoded rooms hot on slower storage.
+- **Smooth transition:** existing extracted stores continue to load through the
+  same `pe_imp_load_*` calls while disc-backed entries roll out (tracked in
+  [RE_PLAY_ROADMAP.md](RE_PLAY_ROADMAP.md), item 8).
 
 ## Adding a host
 

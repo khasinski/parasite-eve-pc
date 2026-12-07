@@ -1,6 +1,6 @@
 # Hosting imported Resident Evil rooms
 
-`pe-re-play-core` owns imported room logic, scripts, enemy placements, camera decisions, the RE inventory and flags, and the choice of music and sound cues. Link exactly one adapter that supplies `re_host()`. The CMake portability check keeps PE1 engine dependencies out of the shared sources. The shared runtime accepts an import-store path through `pe_re_play_init()`. It uses common mod services for logging, notifications, assets, and encounter publication. PE1's menu module registers its own controls after initialization. A PE2 shell can use the runtime's controls with its own UI.
+`pe-re-play-core` owns imported room logic, scripts, enemy placements, camera decisions, the RE inventory and flags, and the choice of music and sound cues. Link exactly one adapter that supplies `re_host()`. The CMake portability check keeps PE1 engine dependencies out of the shared sources. The shared runtime accepts an import store/index path through `pe_re_play_init()` — whether assets are decoded on demand directly from indexed disc images or read from an existing extracted store is handled inside `mods/import/core`, transparently to the runtime and `ReHost`. It uses common mod services for logging, notifications, assets, and encounter publication. PE1's menu module registers its own controls after initialization. A PE2 shell can use the runtime's controls with its own UI.
 
 ## Bring up a host
 
