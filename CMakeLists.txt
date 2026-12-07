@@ -89,7 +89,9 @@ if(PE_SANITIZERS)
     if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" OR WIN32 OR PE_PS5_GAME)
         message(FATAL_ERROR "PE_SANITIZERS requires a native Unix GCC/Clang build")
     endif()
-    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    # Use the usual sanitizer debug optimization level. The isolated fixtures
+    # include whole original modules and rely on eliminating unused hook paths.
+    add_compile_options(-O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined -fno-sanitize-recover=all)
 endif()
 

@@ -65,6 +65,9 @@ int main(void) {
         assert(!pe_file_rmdir(nested)); nested[ends[i]] = 0;
     }
     assert(!pe_file_rmdir(nested));
-    puts("UTF-8 file I/O: passed");
+#ifdef _WIN32
+    printf("Windows ACP=%u; ", (unsigned)GetACP());
+#endif
+    puts("UTF-8 file I/O and long paths: passed");
     return 0;
 }

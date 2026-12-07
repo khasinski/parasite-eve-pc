@@ -13,6 +13,9 @@
 #define PE_FILE_OWN_RECT_MACRO
 #endif
 #include <windows.h>
+/* Win32 aliases collide with PsyQ GPU/text entry points. */
+#undef LoadImage
+#undef DrawText
 #ifdef PE_FILE_OWN_RECT_MACRO
 #undef RECT
 #undef PE_FILE_OWN_RECT_MACRO

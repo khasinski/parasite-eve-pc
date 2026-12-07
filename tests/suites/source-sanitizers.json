@@ -5,7 +5,13 @@
     "test-skin-write",
     "test-mod-catalog-commit",
     "test-mod-import",
-    "test-mod-bestiary-menu"
+    "test-mod-bestiary-menu",
+    "test-host-settings",
+    "test-menu-call-abi",
+    "test-mod-assets",
+    "test-mod-catalog-menu",
+    "test-mod-combat-styles",
+    "test-mod-skin-bounds"
   ],
   "tests": [
     "mod-file-io",
@@ -13,6 +19,12 @@
     "mod-catalog-commit",
     "mod-import",
     "mod-bestiary-menu",
-    "required-suite-runner"
+    "required-suite-runner",
+    "host-settings",
+    "original-menu-call-abi",
+    "mod-assets",
+    "mod-catalog-menu",
+    "mod-combat-styles",
+    "mod-skin-bounds"
   ]
 }
