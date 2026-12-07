@@ -631,7 +631,7 @@ static const char *host_game_name(void) {
 static void open_pause(void) {
     static char back[64];
     snprintf(back, sizeof back, "Back to %s", host_game_name());
-    const char *const options[] = {"Resume", "Unstick scene", "Back to last room", "RE2 title menu",
+    const char *const options[] = {"Resume", "Unstick scene", "Back to last room", "Title menu",
                                    back, "Write a bug report"};
     if (re_host()->choose("Paused", options, 6, PAUSE_RESUME)) s_pick = PICK_PAUSE;
 }
@@ -773,7 +773,7 @@ static void picked(void) {
             stop();
             s_resume = 0;
             s_title = TITLE_WAIT_FIELD;
-            snprintf(s_status, sizeof s_status, "Opening the RE2 title menu...");
+            snprintf(s_status, sizeof s_status, "Opening the title menu...");
         }
         else if (c == PAUSE_QUIT) { stop(); snprintf(s_status, sizeof s_status, "Back in %s. Continue picks the RE game up again.", host_game_name()); }
         return;
@@ -1153,7 +1153,7 @@ static void resume(void) {
     write_checkpoint();
 }
 
-enum { TITLE_LEON_A, TITLE_CLAIRE_A, TITLE_LEON_B, TITLE_CLAIRE_B, TITLE_CONTINUE, TITLE_LAST_ROOM, TITLE_LOAD_CARD, TITLE_BACK };
+enum { TITLE_NEW_0, TITLE_NEW_1, TITLE_NEW_2, TITLE_NEW_3, TITLE_CONTINUE, TITLE_LAST_ROOM, TITLE_LOAD_CARD, TITLE_BACK };
 
 static void open_title(void)
 {
@@ -1167,11 +1167,11 @@ static void open_title(void)
     s_resume = 0;
     if ((!host->start_from_title || !host->start_from_title()) &&
         host->start_ready && !host->start_ready()) {
-        pe_toast("Open the RE2 title menu from the title or the free field.");
+        pe_toast("Open the title menu from the title or the free field.");
         return;
     }
     s_title = TITLE_WAIT_FIELD;
-    snprintf(s_status, sizeof s_status, "Opening the RE2 title menu...");
+    snprintf(s_status, sizeof s_status, "Opening the title menu...");
 }
 
 static void tick_title(void)
@@ -1181,14 +1181,14 @@ static void tick_title(void)
         if (host->native_menu_active() || (host->start_ready ? !host->start_ready() : !host->field_free())) return;
         static const char *const options[] = {
             "New Game: Leon A", "New Game: Claire A", "New Game: Leon B",
-            "New Game: Claire B", "Continue current save", "Continue from last room", "Load RE2 save", "Back"
+            "New Game: Claire B", "Continue current save", "Continue from last room", "Load saved game", "Back"
         };
-        if (host->choose("Resident Evil 2", options, sizeof options / sizeof *options, TITLE_LEON_A)) {
+        if (host->choose("Resident Evil 2", options, sizeof options / sizeof *options, TITLE_NEW_0)) {
             s_title = TITLE_CHOOSING;
             snprintf(s_status, sizeof s_status, "Resident Evil 2 title menu.");
         } else {
             s_title = TITLE_CLOSED;
-            pe_toast("The RE2 title menu could not open.");
+            pe_toast("The title menu could not open.");
         }
         return;
     }
@@ -1201,12 +1201,12 @@ static void tick_title(void)
         s_title = TITLE_CLOSED;
         if (s_title_choice == TITLE_CONTINUE) resume();
         else if (s_title_choice == TITLE_LOAD_CARD) {
-            if (RE_HOST_HAS(host, open_re2_load_screen)) host->open_re2_load_screen();
+            if (RE_HOST_HAS(host, open_load_screen)) host->open_load_screen();
         } else if (s_title_choice == TITLE_LAST_ROOM) {
             if (load_checkpoint()) pe_toast("There's no checkpoint for the last room yet.");
             else resume();
         } else {
-            const int scenario_b = s_title_choice >= TITLE_LEON_B;
+            const int scenario_b = s_title_choice >= TITLE_NEW_2;
             start_game(pe_re_game_named("re2"), (unsigned)s_title_choice % 2, scenario_b,
                        scenario_b ? s_scenario_b_opening : s_scenario_a_opening);
         }
@@ -1214,7 +1214,7 @@ static void tick_title(void)
     }
     const int choice = host->dialogue_choice();
     if (choice == -1 && host->dialogue_busy()) return;
-    if (choice >= TITLE_LEON_A && choice <= TITLE_CLAIRE_B) {
+    if (choice >= TITLE_NEW_0 && choice <= TITLE_NEW_3) {
         s_title = TITLE_STARTING, s_title_choice = choice, s_title_wait = 0;
         return;
     }
@@ -1224,7 +1224,7 @@ static void tick_title(void)
             s_title = TITLE_STARTING, s_title_choice = choice, s_title_wait = 0;
             return;
         }
-        pe_toast("No RE2 progress in the current save. Choose Load RE2 save.");
+        pe_toast("No imported progress in the current save. Choose Load saved game.");
         s_title = TITLE_WAIT_FIELD;
         return;
     }
@@ -1279,21 +1279,26 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
     pe_re_title_event(&s_title_ui, re_host(), ev);
     if (ev->stage != 1) return;
 
-    const ReTitleAction act = pe_re_title_take_action(&s_title_ui);
+    const char *game_id = NULL;
+    int scenario = 0;
+    const ReTitleAction act = pe_re_title_take_action(&s_title_ui, &game_id, &scenario);
     if (act == RE_TITLE_ACT_NONE) return;
 
     const ReHost *host = re_host();
-    if (act >= RE_TITLE_ACT_NEW_LEON_A && act <= RE_TITLE_ACT_NEW_CLAIRE_B) {
-        const unsigned idx = (unsigned)(act - RE_TITLE_ACT_NEW_LEON_A);
-        const int scenario_b = idx >= 2;
-        start_game(pe_re_game_named("re2"), idx % 2, scenario_b,
-                   scenario_b ? s_scenario_b_opening : s_scenario_a_opening);
+    if (act == RE_TITLE_ACT_NEW_GAME) {
+        const PeReGame *game = pe_re_game_named(game_id ? game_id : "re2");
+        if (game && game->playable) {
+            const unsigned idx = scenario >= 0 ? (unsigned)scenario : 0u;
+            const int scenario_b = idx >= 2;
+            start_game(game, idx % 2, scenario_b,
+                       scenario_b ? s_scenario_b_opening : s_scenario_a_opening);
+        }
     } else if (act == RE_TITLE_ACT_CONTINUE) {
         if (host->start_from_title && host->start_from_title()) {
             s_title = TITLE_STARTING, s_title_choice = TITLE_CONTINUE, s_title_wait = 0;
         }
-    } else if (act == RE_TITLE_ACT_LOAD_CARD && RE_HOST_HAS(host, open_re2_load_screen)) {
-        host->open_re2_load_screen();
+    } else if (act == RE_TITLE_ACT_LOAD_CARD && RE_HOST_HAS(host, open_load_screen)) {
+        host->open_load_screen();
     }
 }
 
@@ -1371,7 +1376,7 @@ static int tick_ending(void)
         snprintf(title, sizeof title, "%s %c complete", character, scenario);
         snprintf(s_status, sizeof s_status, "RE2 results: %s.", title);
         pe_mod_log(MOD_ID, "%s", s_status);
-        static const char *const choices[] = {"Return to RE2 title"};
+        static const char *const choices[] = {"Return to title"};
         if (!host->choose(title, choices, 1, 0)) {
             stop();
             s_title = TITLE_WAIT_FIELD;

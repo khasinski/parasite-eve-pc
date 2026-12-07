@@ -106,7 +106,7 @@ Keep the shared code usable with any host game. The host and guest model is in
 - [x] Source readers and the import menu use only the neutral mod API. The
       guard covers every `pe_src_*` reader and rejects `pe_mod_host.h`.
 - [x] The shared and guest layers link with no host (`test-host-free-link`).
-- [ ] Rename the RE2-specific names in shared code ("RE2 title menu",
+- [x] Rename the RE2-specific names in shared code ("RE2 title menu",
       `open_re2_load_screen`, the RE2 new-game actions in the title).
 - [ ] Keep the portability guard and `CheckRePortability.cmake` passing.
 - [ ] A second host adapter, or a stub one, to prove the `ReHost` boundary

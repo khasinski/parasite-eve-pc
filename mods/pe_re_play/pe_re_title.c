@@ -335,8 +335,8 @@ static void draw_channel_bar(PeReTitle *t, uint8_t *buf, int browsing) {
 
 static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
     const ReTitleGameDesc *g = &t->games[t->active_game];
-    const int native_re2_ui = (t->ui_pal0 && t->ui_pal1 && t->ui_w >= 384 && t->ui_h >= 240);
-    const int bg_dim = (native_re2_ui && t->backdrop_alt == 0) ? 235 : 165;
+    const int native_ui_sheet = (t->ui_pal0 && t->ui_pal1 && t->ui_w >= 384 && t->ui_h >= 240);
+    const int bg_dim = (native_ui_sheet && t->backdrop_alt == 0) ? 235 : 165;
     for (int i = 0; i < RGB24_BYTES; ++i) {
         buf[i] = (uint8_t)((t->re_backdrop[i] * bg_dim) / 255);
     }
@@ -346,8 +346,8 @@ static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
     const int tri = phase < 32 ? phase : (63 - phase);
     const int glow_a = 175 + (tri * 60) / 31;
 
-    if (native_re2_ui) {
-        /* Authentic PS1 Resident Evil 2 blood-red logo stitched from COMMON/DATA/TMOJI.TIM. */
+    if (native_ui_sheet) {
+        /* Native title logo stitched from the game's UI sheet (e.g. RE2 TMOJI.TIM). */
         blit_rgba_rect(buf, 16, 18, t->ui_pal1, t->ui_w, t->ui_h, 256, 2, 128, 77, 100);
         blit_rgba_rect(buf, 144, 18, t->ui_pal1, t->ui_w, t->ui_h, 256, 83, 128, 76, 100);
         blit_rgba_rect(buf, 272, 18, t->ui_pal1, t->ui_w, t->ui_h, 256, 162, 31, 77, 100);
@@ -371,15 +371,18 @@ static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
     }
 
     if (t->state == RE_TITLE_STATE_RE_SUBMENU) {
-        static const char *const k_sub[5] = {"LEON A", "CLAIRE A", "LEON B", "CLAIRE B", "BACK"};
+        const int count = g->scenario_count > RE_TITLE_MAX_SCENARIOS ? RE_TITLE_MAX_SCENARIOS
+                        : g->scenario_count < 0 ? 0 : g->scenario_count;
+        const int rows = count + 1;
         draw_text_centered(buf, 160, 115, "SELECT SCENARIO", 1, g->accent[0], g->accent[1], g->accent[2], 235);
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < rows; ++i) {
             const int y = 129 + i * 14;
+            const char *label = (i < count && g->scenarios[i]) ? g->scenarios[i] : "BACK";
             if (i == t->sub_cursor) {
                 draw_glow_bar(buf, 160, y - 3, 62, 13, g->accent, glow_a);
             }
             const uint8_t c = (i == t->sub_cursor) ? 255 : 195;
-            draw_text_centered(buf, 160, y, k_sub[i], 1, c, c, c, 255);
+            draw_text_centered(buf, 160, y, label, 1, c, c, c, 255);
         }
     } else {
         static const char *const k_main[4] = {"NEW GAME", "CONTINUE", "LOAD GAME", "WATCH INTRO"};
@@ -395,10 +398,10 @@ static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
             if (active) {
                 draw_glow_bar(buf, 160, y - 4, 72, 15, g->accent, glow_a);
             }
-            if (native_re2_ui && i == 0) {
+            if (native_ui_sheet && i == 0) {
                 const uint8_t *sheet = active ? t->ui_pal1 : t->ui_pal0;
                 blit_rgba_rect(buf, 160 - 48, y - 2, sheet, t->ui_w, t->ui_h, 79, 19, 97, 11, enabled[0] ? 100 : 45);
-            } else if (native_re2_ui && i == 1) {
+            } else if (native_ui_sheet && i == 1) {
                 const uint8_t *sheet = active ? t->ui_pal1 : t->ui_pal0;
                 blit_rgba_rect(buf, 160 - 50, y - 2, sheet, t->ui_w, t->ui_h, 76, 35, 100, 11, enabled[1] ? 100 : 45);
             } else {
@@ -513,6 +516,7 @@ static const ReTitleGameDesc k_known_title_games[] = {
         .sfx_confirm = "re2:sound/core00/wave02",
         .sfx_cancel = "re2:sound/core00/wave03",
         .theme_primary = "LEON", .theme_alt = "CLAIRE",
+        .scenarios = {"LEON A", "CLAIRE A", "LEON B", "CLAIRE B"}, .scenario_count = 4,
         .backdrop_frame = 320,
         .accent = {216, 52, 42}, .playable = 1
     },
@@ -523,6 +527,7 @@ static const ReTitleGameDesc k_known_title_games[] = {
         .sfx_move = "re1:sound/bio/wave01",
         .sfx_confirm = "re1:sound/bio/wave02",
         .sfx_cancel = "re1:sound/bio/wave03",
+        .scenarios = {"JILL", "CHRIS"}, .scenario_count = 2,
         .backdrop_frame = 60,
         .accent = {200, 162, 74}, .playable = 0
     },
@@ -624,9 +629,13 @@ void pe_re_title_remember_game_id(PeReTitle *t, const char *game_id) {
     }
 }
 
-ReTitleAction pe_re_title_take_action(PeReTitle *t) {
+ReTitleAction pe_re_title_take_action(PeReTitle *t, const char **out_game_id, int *out_scenario) {
     const ReTitleAction act = t->pending_action;
+    if (out_game_id) *out_game_id = t->pending_game_id;
+    if (out_scenario) *out_scenario = t->pending_scenario;
     t->pending_action = RE_TITLE_ACT_NONE;
+    t->pending_game_id = NULL;
+    t->pending_scenario = 0;
     return act;
 }
 
@@ -776,18 +785,30 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
             } else if (edges & (RE_TITLE_CROSS | RE_TITLE_START)) {
                 const ReTitleGameDesc *g = &t->games[t->active_game];
                 if (t->menu_cursor == 0 && g->playable) {
-                    t->sub_cursor = 0;
-                    t->state = RE_TITLE_STATE_RE_SUBMENU;
+                    if (g->scenario_count > 0) {
+                        t->sub_cursor = 0;
+                        t->state = RE_TITLE_STATE_RE_SUBMENU;
+                    } else {
+                        t->pending_action = RE_TITLE_ACT_NEW_GAME;
+                        t->pending_game_id = g->id;
+                        t->pending_scenario = 0;
+                        t->return_to_re = t->active_game;
+                        stop_title_music(t);
+                    }
                     t->wait_release_mask |= btn;
                     play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
                 } else if (t->menu_cursor == 1 && g->playable && t->resume.has_continue) {
                     t->pending_action = RE_TITLE_ACT_CONTINUE;
+                    t->pending_game_id = g->id;
+                    t->pending_scenario = 0;
                     t->return_to_re = t->active_game;
                     t->wait_release_mask |= btn;
                     stop_title_music(t);
                     play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
                 } else if (t->menu_cursor == 2 && g->playable) {
                     t->pending_action = RE_TITLE_ACT_LOAD_CARD;
+                    t->pending_game_id = g->id;
+                    t->pending_scenario = 0;
                     t->return_to_re = t->active_game;
                     t->wait_release_mask |= btn;
                     stop_title_music(t);
@@ -802,32 +823,34 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
             }
             break;
 
-        case RE_TITLE_STATE_RE_SUBMENU:
+        case RE_TITLE_STATE_RE_SUBMENU: {
+            const ReTitleGameDesc *g = &t->games[t->active_game];
+            const int count = g->scenario_count > RE_TITLE_MAX_SCENARIOS ? RE_TITLE_MAX_SCENARIOS
+                            : g->scenario_count < 0 ? 0 : g->scenario_count;
+            const int rows = count + 1;
             ev->suppress_native = 1;
             ev->reset_timer = 1;
             ev->skip_redraw = 1;
             if (btn) t->idle_ms = 0;
             if (edges & RE_TITLE_UP) {
-                t->sub_cursor = (t->sub_cursor + 4) % 5;
+                t->sub_cursor = (t->sub_cursor + rows - 1) % rows;
                 play_sfx(t, host, RE_TITLE_SFX_MOVE);
             } else if (edges & RE_TITLE_DOWN) {
-                t->sub_cursor = (t->sub_cursor + 1) % 5;
+                t->sub_cursor = (t->sub_cursor + 1) % rows;
                 play_sfx(t, host, RE_TITLE_SFX_MOVE);
             } else if (edges & RE_TITLE_CIRCLE) {
                 t->state = RE_TITLE_STATE_RE_MENU;
                 t->wait_release_mask |= btn;
                 play_sfx(t, host, RE_TITLE_SFX_CANCEL);
             } else if (edges & (RE_TITLE_CROSS | RE_TITLE_START)) {
-                if (t->sub_cursor == 4) {
+                if (t->sub_cursor >= count) {
                     t->state = RE_TITLE_STATE_RE_MENU;
                     t->wait_release_mask |= btn;
                     play_sfx(t, host, RE_TITLE_SFX_CANCEL);
                 } else {
-                    static const ReTitleAction k_acts[4] = {
-                        RE_TITLE_ACT_NEW_LEON_A, RE_TITLE_ACT_NEW_CLAIRE_A,
-                        RE_TITLE_ACT_NEW_LEON_B, RE_TITLE_ACT_NEW_CLAIRE_B
-                    };
-                    t->pending_action = k_acts[t->sub_cursor];
+                    t->pending_action = RE_TITLE_ACT_NEW_GAME;
+                    t->pending_game_id = g->id;
+                    t->pending_scenario = t->sub_cursor;
                     t->return_to_re = t->active_game;
                     t->wait_release_mask |= btn;
                     stop_title_music(t);
@@ -835,6 +858,7 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
                 }
             }
             break;
+        }
 
         case RE_TITLE_STATE_RE_ATTRACT:
             ev->suppress_native = 1;

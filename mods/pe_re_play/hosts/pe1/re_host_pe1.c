@@ -134,7 +134,7 @@ enum {
 
 static int s_title_request;
 
-static void open_re2_load_screen(void) {
+static void open_load_screen(void) {
     if ((unsigned)g_SceneDispatchToken == PE_TITLE_SCENE) {
         s_title_request = PE_TITLE_LOAD_RE2;
         return;
@@ -360,7 +360,7 @@ const ReHost *re_host(void) {
         .held_buttons = held_buttons,
         .consume_native_interact = consume_native_interact,
         .open_save_screen = open_save_screen,
-        .open_re2_load_screen = open_re2_load_screen,
+        .open_load_screen = open_load_screen,
         .native_menu_active = native_menu_active,
         .arm_backdrop = pe_re_stage_backdrop_arm,
         .release_backdrop = pe_re_stage_backdrop_release,

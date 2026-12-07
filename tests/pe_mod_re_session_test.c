@@ -1683,7 +1683,12 @@ static void test_title_switcher(void) {
     pe_re_title_event(&t, &host, &ev);
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
     pe_re_title_event(&t, &host, &ev);
-    CHECK(pe_re_title_take_action(&t) == RE_TITLE_ACT_NEW_CLAIRE_A);
+    {
+        const char *game_id = NULL;
+        int scenario = -1;
+        CHECK(pe_re_title_take_action(&t, &game_id, &scenario) == RE_TITLE_ACT_NEW_GAME);
+        CHECK(game_id && !strcmp(game_id, "re2") && scenario == 1);
+    }
     CHECK(t.return_to_re == 1);
 
     /* 3. Stage 0 skips PE's intro FMV when returning to RE2. */
@@ -1720,8 +1725,31 @@ static void test_title_switcher(void) {
     ev.buttons = RE_TITLE_CROSS;
     pe_re_title_event(&t, &host, &ev);
     CHECK(ev.suppress_native);
-    CHECK(pe_re_title_take_action(&t) == RE_TITLE_ACT_LOAD_CARD);
-    CHECK(pe_re_title_take_action(&t) == RE_TITLE_ACT_NONE);
+    {
+        const char *game_id = NULL;
+        int scenario = -1;
+        CHECK(pe_re_title_take_action(&t, &game_id, &scenario) == RE_TITLE_ACT_LOAD_CARD);
+        CHECK(game_id && !strcmp(game_id, "re2") && scenario == 0);
+        CHECK(pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NONE);
+    }
+
+    /* A game with no scenario list launches New Game directly without a submenu. */
+    {
+        const ReTitleGameDesc single = {.id = "custom", .label = "CUSTOM GAME", .playable = 1};
+        CHECK(pe_re_title_add_game(&t, &single) == 1);
+        t.active_game = t.game_count - 1;
+        t.state = RE_TITLE_STATE_RE_MENU;
+        t.menu_cursor = 0;
+        t.wait_release_mask = 0;
+        t.prev_buttons = 0;
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+        pe_re_title_event(&t, &host, &ev);
+        const char *game_id = NULL;
+        int scenario = -1;
+        CHECK(t.state == RE_TITLE_STATE_RE_MENU);
+        CHECK(pe_re_title_take_action(&t, &game_id, &scenario) == RE_TITLE_ACT_NEW_GAME);
+        CHECK(game_id && !strcmp(game_id, "custom") && scenario == 0);
+    }
 
     pe_re_title_shutdown(&t);
 }

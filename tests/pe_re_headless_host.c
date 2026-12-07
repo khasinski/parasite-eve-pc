@@ -176,7 +176,7 @@ int pe_menu_top_page(const char *page, const char *desc, int order) { (void)page
 int pe_menu_register_action(const char *sub, const char *label, const char *desc, PeMenuAction action) {
     (void)sub; (void)desc;
     if (!strcmp(label, "Start")) s.start = action;
-    if (!strcmp(label, "RE2 title menu")) s.title = action;
+    if (!strcmp(label, "Title menu")) s.title = action;
     if (!strcmp(label, "Go to the next door")) s.next_door = action;
     if (!strcmp(label, "Go to that room")) s.jump = action;
     if (!strcmp(label, "Go to the next typewriter")) s.typewriter = action;

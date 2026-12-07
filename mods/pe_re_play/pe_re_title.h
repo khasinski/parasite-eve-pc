@@ -10,6 +10,7 @@ enum {
     RE_TITLE_BAR_Y = 218,
     RE_TITLE_BAR_H = 22,
     RE_TITLE_MAX_GAMES = 8,
+    RE_TITLE_MAX_SCENARIOS = 4,
 
     RE_TITLE_TRANS_DEPART_MS = 230,
     RE_TITLE_TRANS_SWAP_MS   = 400,
@@ -29,10 +30,7 @@ typedef enum ReTitleState {
 
 typedef enum ReTitleAction {
     RE_TITLE_ACT_NONE = 0,
-    RE_TITLE_ACT_NEW_LEON_A,
-    RE_TITLE_ACT_NEW_CLAIRE_A,
-    RE_TITLE_ACT_NEW_LEON_B,
-    RE_TITLE_ACT_NEW_CLAIRE_B,
+    RE_TITLE_ACT_NEW_GAME,
     RE_TITLE_ACT_CONTINUE,
     RE_TITLE_ACT_LOAD_CARD
 } ReTitleAction;
@@ -52,6 +50,8 @@ typedef struct ReTitleGameDesc {
     const char *sfx_cancel;    /* optional imported UI cancel SFX */
     const char *theme_primary; /* optional label for primary backdrop (e.g. "LEON") */
     const char *theme_alt;     /* optional label for alt backdrop (e.g. "CLAIRE") */
+    const char *scenarios[RE_TITLE_MAX_SCENARIOS]; /* optional new-game submenu entries */
+    int scenario_count;        /* 0: New Game launches scenario 0 directly */
     unsigned backdrop_frame;   /* keyframe index to decode for backdrop */
     uint8_t accent[3];         /* RGB accent color */
     int playable;              /* 1 if playable now, 0 if intro-only */
@@ -83,9 +83,11 @@ typedef struct PeReTitle {
     int attract_toggle;
     int backdrop_alt;
 
-    int menu_cursor;       /* 0=New Game, 1=Continue, 2=Load Checkpoint, 3=Watch Intro */
-    int sub_cursor;        /* 0=Leon A, 1=Claire A, 2=Leon B, 3=Claire B, 4=Back */
+    int menu_cursor;       /* 0=New Game, 1=Continue, 2=Load Game, 3=Watch Intro */
+    int sub_cursor;        /* 0..scenario_count-1 = scenario, scenario_count = Back */
     ReTitleAction pending_action;
+    const char *pending_game_id;
+    int pending_scenario;
     ReTitleResumeInfo resume;
 
     int native_snap_valid;
@@ -120,7 +122,8 @@ void pe_re_title_remember_game_id(PeReTitle *t, const char *game_id);
 /* Advance the title state machine on stage 0/1/2 events. */
 void pe_re_title_event(PeReTitle *t, const ReHost *host, ReHostTitleEvent *ev);
 
-/* Consume a launched action (returns RE_TITLE_ACT_NONE if none pending). */
-ReTitleAction pe_re_title_take_action(PeReTitle *t);
+/* Consume a launched action (returns RE_TITLE_ACT_NONE if none pending).
+ * When non-NULL, out_game_id and out_scenario receive the chosen game id and scenario index. */
+ReTitleAction pe_re_title_take_action(PeReTitle *t, const char **out_game_id, int *out_scenario);
 
 #endif
