@@ -1,5 +1,6 @@
 /* Debug-control snapshot: everything a failed test needs to explain itself, in one JSON file.
  * A test runner asks for it on a timeout or failed check. See docs/DEBUG_CONTROL.md. */
+#include "../pe_file_io.h"
 #include "pe_debug_internal.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -21,7 +22,7 @@ static void pe_ctl_snapshot(const char *args) {
     snprintf(file, sizeof file, i ? "snapshot-%s.json" : "snapshot.json", name);
     pe_debug_path(path, sizeof path, file);
     snprintf(temp, sizeof temp, "%s.tmp", path);
-    if (!(f = fopen(temp, "w"))) { pe_debug_reply("err %s %s", "snapshot", "can't write the file"); return; }
+    if (!(f = pe_file_open(temp, "w"))) { pe_debug_reply("err %s %s", "snapshot", "can't write the file"); return; }
     fprintf(f, "{\"version\":%d,\"frame\":%u,\"name\":", PE_SNAPSHOT_VERSION, pe_debug_frame());
     pe_debug_json_string(f, name);
     fputs(",\n\"room\":", f);     pe_debug_room_write(f);
@@ -32,9 +33,8 @@ static void pe_ctl_snapshot(const char *args) {
     fputs(",\n\"mods\":", f);     pe_mod_state_write_running(f);
     fputs(",\n\"history\":", f);  pe_debug_history_write(f);
     fputs("}\n", f);
-    if (fclose(f)) { remove(temp); pe_debug_reply("err %s %s", "snapshot", "can't write the file"); return; }
-    remove(path);                 /* Windows rename does not replace */
-    if (rename(temp, path)) { remove(temp); pe_debug_reply("err %s %s", "snapshot", "can't write the file"); return; }
+    if (!pe_file_close_written(f)) { pe_file_remove(temp); pe_debug_reply("err %s %s", "snapshot", "can't write the file"); return; }
+    if (!pe_profile_replace(temp, path)) { pe_file_remove(temp); pe_debug_reply("err %s %s", "snapshot", "can't write the file"); return; }
     pe_debug_reply("ok %s %s", "snapshot", file);
 }
 

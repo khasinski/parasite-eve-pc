@@ -1,5 +1,6 @@
 /* See pe_imp_json.h. Recursive descent with explicit limits; strings are UTF-8 with \uXXXX
  * escapes (surrogate pairs combined); numbers must be integers. */
+#include "../pe_file_io.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -233,7 +234,7 @@ void pj_write_string(FILE *f, const char *s) {
 }
 
 PjNode *pj_load(const char *path, char *why, size_t n) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     if (!f) {
         if (why && n) snprintf(why, n, "can't open %s", path);
         return NULL;

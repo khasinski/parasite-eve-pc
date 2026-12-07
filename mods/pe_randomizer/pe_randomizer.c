@@ -21,6 +21,7 @@
  * animations and script at every load of its room; the slot keeps its stats. Bosses and the rest mix
  * (PE_RAND_MOVE_BOSSES); bosses whose room runs the fight stay.
  * The game keeps whether it was started with enemies on (the "pe_randomizer.foes" record). */
+#include "../host/pe_file_io.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -595,7 +596,7 @@ static void pe_rand_spoiler(void) {
     snprintf(name, sizeof name, "randomizer-%06u.txt", (unsigned)s_run.seed);
     if (pe_mod_path(path, sizeof path, name) != 0) return;
     snprintf(temp, sizeof temp, "%s.tmp", path);
-    if (!(f = fopen(temp, "w"))) { pe_toast("Randomizer: couldn't write the spoiler file"); return; }
+    if (!(f = pe_file_open(temp, "w"))) { pe_toast("Randomizer: couldn't write the spoiler file"); return; }
     fprintf(f, "Parasite Eve randomizer, seed %06u%s%s (logic %u, table %u", (unsigned)s_run.seed,
             s_rules_names[s_run.difficulty], s_foes_run.on ? ", enemies" : "", (unsigned)s_run.logic, (unsigned)s_run.table);
     if (s_foes_run.on) fprintf(f, ", enemies %u", (unsigned)s_foes_run.version);
@@ -633,9 +634,8 @@ static void pe_rand_spoiler(void) {
                     b->name, b->place, (unsigned)b->room, a->name);
         }
     }
-    if (fclose(f) != 0) { remove(temp); pe_toast("Randomizer: couldn't write the spoiler file"); return; }
-    remove(path);
-    if (rename(temp, path) != 0) { remove(temp); pe_toast("Randomizer: couldn't write the spoiler file"); }
+    if (!pe_file_close_written(f)) { pe_file_remove(temp); pe_toast("Randomizer: couldn't write the spoiler file"); return; }
+    if (!pe_profile_replace(temp, path)) { pe_file_remove(temp); pe_toast("Randomizer: couldn't write the spoiler file"); }
 }
 
 /* Every new game (the title's New Game or Tutorial, or the EX Game), after the host has reset the

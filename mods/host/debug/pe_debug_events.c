@@ -1,6 +1,7 @@
 /* Debug-control event log: one JSON line per change a test waits for, in <folder>/events.jsonl,
  * so a runner can wait on "dialogue page 164 waiting" or "battle ended" instead of polling.
  * See docs/DEBUG_CONTROL.md. Observes only. */
+#include "../pe_file_io.h"
 #include "pe_debug_internal.h"
 #include <stdarg.h>
 #include <stdint.h>
@@ -42,7 +43,7 @@ static void pe_event(const char *name, const char *fields_fmt, ...) {
     FILE *f;
     va_list ap;
     pe_debug_path(path, sizeof path, "events.jsonl");
-    if (!(f = fopen(path, "a"))) return;
+    if (!(f = pe_file_open(path, "a"))) return;
     fprintf(f, "{\"seq\":%u,\"frame\":%u,\"vblank\":%u,\"event\":\"%s\"", ++s_seq, pe_debug_frame(),
             (unsigned)g_BootHostVBlankCount, name);
     if (fields_fmt) {
@@ -59,7 +60,7 @@ static void pe_event_text(const char *name, int box, int page, int choices, cons
     char path[1100], text[400];
     FILE *f;
     pe_debug_path(path, sizeof path, "events.jsonl");
-    if (!(f = fopen(path, "a"))) return;
+    if (!(f = pe_file_open(path, "a"))) return;
     text[0] = 0;
     if (message) pe_text_to_ascii(text, sizeof text, message);
     fprintf(f, "{\"seq\":%u,\"frame\":%u,\"vblank\":%u,\"event\":\"%s\",\"box\":%d,\"page\":%d,\"choices\":%d,\"text\":",

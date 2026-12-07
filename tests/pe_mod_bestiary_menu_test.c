@@ -1,4 +1,9 @@
 /* Production Bestiary and host widgets; drawing, creatures and models are simulated. */
+/* This fixture supplies the real interface service boundary, including extended
+ * translations; the generic isolated-fixture ASCII fallback would bypass it. */
+#ifdef PE_INTERFACE_TEXT_FALLBACK
+#undef PE_INTERFACE_TEXT_FALLBACK
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -254,6 +259,19 @@ static void test_formats_and_fit(void) {
  assert(!pe_format_compatible("Need %u","Faltan %u %n") && !pe_format_compatible("Need %u","Faltan"));
  assert(pe_format_compatible("Drop 90%","Botín 90%"));    /* a label with a plain % is no format */
  assert(pe_l10n_ui("Need %u")!=NULL);
+ /* Both public widgets share a bounded glyph-aware fit, including tiny buffers. */
+ for (int widget = 0; widget < 2; ++widget) {
+  u8 raw[9]={0xF1,0xC5,1,2,0x10,0x11,0x12,0x13,G_END};
+  if(widget) pe_screen_text_fit(raw,sizeof raw,28); else pe_viewer_fit(raw,sizeof raw,28);
+  assert(raw[0]==0xF1 && raw[1]==0xC5 && raw[2]==1 && raw[3]==2);
+  assert(raw[4]==pe_glyph('.') && raw[7]==G_END);
+  u8 unterminated[2]={0x10,0x11};
+  if(widget) pe_screen_text_fit(unterminated,2,7); else pe_viewer_fit(unterminated,2,7);
+  assert(unterminated[0]==G_END);
+  u8 tiny[1]={0x10};
+  if(widget) pe_screen_text_fit(tiny,1,100); else pe_viewer_fit(tiny,1,100);
+  assert(tiny[0]==G_END);
+ }
  /* fitting a title: whole glyphs, "..." where cut, never past the width or the buffer */
  u8 text[64],dots[8];unsigned n;
  extended=1;font_advance=7;

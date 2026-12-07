@@ -4,6 +4,7 @@
  * (two-byte letters in names, pe1/text_render.h).
  * All have a key table sorted by hash, then the text.
  * Every offset is checked once at load, so lookups can trust the table. */
+#include "../host/pe_file_io.h"
 #include "pe_lang_pack.h"
 #include "pe_lang_text_data.h"
 
@@ -333,7 +334,7 @@ bad:
 }
 
 int pe_lang_pack_load(PeLangPack *pack, const char *path) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     long size;
     unsigned char *data = NULL;
     memset(pack, 0, sizeof *pack);

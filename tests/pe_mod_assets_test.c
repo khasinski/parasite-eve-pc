@@ -48,7 +48,7 @@ static void write_fixture(const char *path, const void *data, size_t size)
 
 int main(void)
 {
-    assert(SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy"));
+    assert(SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE));
     assert(SDL_Init(SDL_INIT_AUDIO));
     assert(!pe_imp_mkdirs(STORE "/sample/" HASH "/0"));
     static const char catalog[] =

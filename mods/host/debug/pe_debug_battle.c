@@ -1,4 +1,5 @@
 /* Debug-control battle commands. See docs/DEBUG_CONTROL.md. */
+#include "../pe_file_io.h"
 #include "pe_debug_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -59,7 +60,7 @@ static void pe_ctl_battle_state(const char *args) {
     FILE *f;
     (void)args;
     pe_debug_path(path, sizeof path, "out");
-    if (!(f = fopen(path, "a"))) return;
+    if (!(f = pe_file_open(path, "a"))) return;
     fputs("ok battle-state ", f);
     pe_debug_battle_write(f);
     fputc('\n', f);

@@ -10,14 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <direct.h>
-#define MKDIR(p) _mkdir(p)
-#else
-#include <sys/stat.h>
-#define MKDIR(p) mkdir(p, 0755)
-#endif
-
+#include "../pe_file_io.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_pictures.h"
@@ -33,16 +26,16 @@ int pe_imp_mkdirs(const char *path) {
         if (*s != '/' && *s != '\\') continue;
         char c = *s;
         *s = 0;
-        if (!(s > p && s[-1] == ':')) MKDIR(p);
+        if (!(s > p && s[-1] == ':')) pe_file_mkdir(p);
         *s = c;
     }
-    MKDIR(p);
+    pe_file_mkdir(p);
     FILE *probe;
     char test[PE_IMP_PATH_MAX];
     snprintf(test, sizeof test, "%s/.probe", p);
-    if (!(probe = fopen(test, "wb"))) return -1;
+    if (!(probe = pe_file_open(test, "wb"))) return -1;
     fclose(probe);
-    remove(test);
+    pe_file_remove(test);
     return 0;
 }
 
@@ -211,8 +204,9 @@ static int entry_cmp(const void *a, const void *b) { return strcmp(((const Entry
 
 static int cat_save(Catalog *c, const char *path) {
     char tmp[PE_IMP_PATH_MAX];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
+    int len = snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if (len < 0 || (size_t)len >= sizeof tmp) return -1;
+    FILE *f = pe_file_open(tmp, "wb");
     if (!f) return -1;
     qsort(c->e, (size_t)c->n, sizeof *c->e, entry_cmp);
     fputs("{\n", f);
@@ -236,9 +230,11 @@ static int cat_save(Catalog *c, const char *path) {
         fputs("]}", f);
     }
     fputs(first ? "}\n" : "\n}\n", f);
-    if (fclose(f)) return -1;
-    remove(path);
-    return rename(tmp, path);
+    int flushed = pe_profile_flush(f);
+    int closed = fclose(f);
+    if (!flushed || closed) { pe_file_remove(tmp); return -1; }
+    if (!pe_profile_replace(tmp, path)) { pe_file_remove(tmp); return -1; }
+    return 0;
 }
 
 static void cat_note(Catalog *c, const char *game, const char *proposed, const char *name, uint32_t type,
@@ -396,7 +392,7 @@ static int store_file(Catalog *c, const char *root, const PeImpReader *rd, const
         : rd->read(data, size, path, sink, why, sizeof why);
     if (!rc && pe_imp_mkdirs(dir)) rc = -1, snprintf(why, sizeof why, "can't create the store folder");
     snprintf(p, sizeof p, "%s/items.json", dir);
-    remove(p);                                         /* items.json last: absent = not committed */
+    pe_file_remove(p);                                         /* items.json last: absent = not committed */
     FILE *list = NULL;
     for (int i = 0; !rc && i < sink->items; i++) {
         Item *it = &sink->item[i];
@@ -406,7 +402,7 @@ static int store_file(Catalog *c, const char *root, const PeImpReader *rd, const
     }
     if (!rc) {
         snprintf(p, sizeof p, "%s/source.json", dir);
-        FILE *f = fopen(p, "wb");
+        FILE *f = pe_file_open(p, "wb");
         if (!f) rc = -1;
         else {
             fputs("{\"game\": ", f), pj_write_string(f, rd->game);
@@ -420,7 +416,7 @@ static int store_file(Catalog *c, const char *root, const PeImpReader *rd, const
     }
     if (!rc) {
         snprintf(p, sizeof p, "%s/items.json", dir);
-        list = fopen(p, "wb");
+        list = pe_file_open(p, "wb");
         if (!list) rc = -1;
         else {
             fputs("[", list);

@@ -4,6 +4,7 @@
  * before the mods start, and each row picks up its saved value when it
  * registers; it is written when the panel closes. Lines for rows that no
  * longer exist are kept, so turning a mod off never loses its settings. */
+#include "pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +45,7 @@ static PeSaved *pe_saved_find(const char *key) {
 void pe_menu_load_settings(void) {
     char path[1100], line[256];
     FILE *f;
-    if (pe_mod_path(path, sizeof(path), "pe_mods.ini") != 0 || !(f = fopen(path, "r"))) return;
+    if (pe_mod_path(path, sizeof(path), "pe_mods.ini") != 0 || !(f = pe_file_open(path, "r"))) return;
     while (fgets(line, sizeof(line), f) && s_saved_count < PE_MAX_SAVED) {
         char *eq = strrchr(line, '=');
         if (!eq || line[0] == '#') continue;

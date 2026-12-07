@@ -45,6 +45,47 @@ static inline unsigned char *pe_text_from_ascii(unsigned char *out, unsigned siz
     return out;
 }
 
+/* Fit a single-line label in place. All scans are bounded and cuts are at
+ * glyph boundaries; even a truncated input is terminated before measurement.
+ * Dialogue control streams belong to PeText, not this label helper. */
+static inline unsigned char *pe_text_fit(unsigned char *text, size_t size, int width) {
+    size_t n = 0;
+    int truncated;
+    if (!text || !size) return text;
+    if (width <= 0) { text[0] = G_END; return text; }
+    while (n + 1 < size && text[n] != G_END) {
+        size_t bytes = 1;
+        if (text[n] == 0xF1u) {
+            if (size - n < 4) break;
+            if (text[n + 1] == 0xC5u) {
+                if (!Pe_ExtendedGlyph(text + n, NULL)) break;
+                bytes = 4;
+            }
+        }
+        if (bytes >= size - n) break;
+        n += bytes;
+    }
+    truncated = text[n] != G_END;
+    text[n] = G_END;
+    if (!truncated && Draw_MeasureTextWidth(text) <= width) return text;
+    for (;;) {
+        if (size - n >= 4) {
+            text[n] = text[n + 1] = text[n + 2] = pe_glyph('.');
+            text[n + 3] = G_END;
+            if (Draw_MeasureTextWidth(text) <= width) return text;
+        }
+        if (!n) { text[0] = G_END; return text; }
+        /* The suffix may have been overwritten, but the prefix is intact. */
+        size_t prev = 0, at = 0;
+        while (at < n) {
+            prev = at;
+            at += n - at >= 4 && text[at] == 0xF1u &&
+                Pe_ExtendedGlyph(text + at, NULL) ? 4u : 1u;
+        }
+        n = prev;
+    }
+}
+
 /* A game message back to ASCII, for logs: line breaks as " / ", other codes as {XX}. */
 static inline char *pe_text_to_ascii(char *out, unsigned size, const unsigned char *msg) {
     unsigned n = 0, i;

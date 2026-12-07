@@ -1,0 +1,30 @@
+{
+  "description": "Mandatory source-only filesystem, import and UI regressions; no retail fixtures",
+  "targets": [
+    "test-file-io",
+    "test-skin-write",
+    "test-mod-catalog-commit",
+    "test-mod-import",
+    "test-mod-bestiary-menu",
+    "test-host-settings",
+    "test-menu-call-abi",
+    "test-mod-assets",
+    "test-mod-catalog-menu",
+    "test-mod-combat-styles",
+    "test-mod-skin-bounds"
+  ],
+  "tests": [
+    "mod-file-io",
+    "mod-skin-write",
+    "mod-catalog-commit",
+    "mod-import",
+    "mod-bestiary-menu",
+    "required-suite-runner",
+    "host-settings",
+    "original-menu-call-abi",
+    "mod-assets",
+    "mod-catalog-menu",
+    "mod-combat-styles",
+    "mod-skin-bounds"
+  ]
+}

@@ -1,4 +1,6 @@
 /* Wardrobe preview assets. Private copies only: no gameplay skin loader, live rows or GPU writes. */
+#include "pe_file_io.h"
+#include "../pe_wardrobe/pe_skin_transaction.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +25,7 @@ static int pe_read(const char *folder, const char *name, uint8_t **data, uint32_
         return 1;
     }
     if (snprintf(rel, sizeof rel, "pe_skins/%s/%s", folder, name) >= (int)sizeof rel ||
-        pe_mod_path(path, sizeof path, rel) != 0 || !(f = fopen(path, "rb"))) return 0;
+        pe_mod_path(path, sizeof path, rel) != 0 || !(f = pe_file_open(path, "rb"))) return 0;
     if (fseek(f, 0, SEEK_END) || (n = ftell(f)) < 8 || n > 0x400000 || fseek(f, 0, SEEK_SET)) { fclose(f); return 0; }
     *data = malloc((size_t)n);
     if (!*data) { fclose(f); return 0; }
@@ -37,10 +39,17 @@ int pe_model_skin_load(const PeModelSource *src, PeModel *out) {
     PeRoomBlobs assets = {0};
     int ok;
     memset(out, 0, sizeof *out);
+    FILE *lock = NULL;
+    if (src->folder && *src->folder && src->folder[0] != '@') {
+        char rel[240], folder[PE_SKIN_PATH_MAX];
+        if (snprintf(rel, sizeof rel, "pe_skins/%s", src->folder) >= (int)sizeof rel ||
+            pe_mod_path(folder, sizeof folder, rel) || !(lock = pe_skin_read_begin(folder))) return 0;
+    }
     if (src->folder && *src->folder) {
         ok = pe_read(src->folder, "model.bin", &assets.data, &assets.data_size) &&
              pe_read(src->folder, "texture.bin", &assets.texture, &assets.texture_size);
     } else ok = pe_disc_player(src->map, &assets);
+    if (lock) fclose(lock);
     if (ok) ok = pe_model_decode_player(&assets, out);
     pe_disc_room_free(&assets);
     if (!ok) pe_mod_log(NULL, "wardrobe: preview unavailable for %s (bank %u)", src->folder ? src->folder : "Aya", src->map);

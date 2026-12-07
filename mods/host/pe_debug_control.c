@@ -1,5 +1,6 @@
 /* Opt-in debug-control transport and module dispatch. Gameplay handlers live in debug/.
  * Protocol and command documentation: docs/DEBUG_CONTROL.md. */
+#include "pe_file_io.h"
 #include "debug/pe_debug_internal.h"
 #include "pe_mod_host.h"
 #include "pe_hooks.h"
@@ -53,7 +54,7 @@ void pe_debug_reply(const char *fmt, const char *command, const char *detail) {
     snprintf(line, sizeof line, fmt, command, detail ? detail : "");
     pe_debug_remember(line);
     pe_debug_path(path, sizeof path, "out");
-    if (!(f = fopen(path, "a"))) return;
+    if (!(f = pe_file_open(path, "a"))) return;
     fprintf(f, fmt, command, detail ? detail : "");
     fputc('\n', f);
     fclose(f);
@@ -127,11 +128,11 @@ void pe_debug_control_poll(void) {
     pe_debug_path(claimed, sizeof claimed, "cmd.processing");
     /* Claim before replying: a client may publish its next command as soon
      * as it sees a response. Never remove that newly published command. */
-    if (rename(path, claimed)) return;
-    if (!(f = fopen(claimed, "r"))) { remove(claimed); return; }
+    if (!pe_file_publish_new(path, claimed)) return;
+    if (!(f = pe_file_open(claimed, "r"))) { pe_file_remove(claimed); return; }
     while (fgets(line, sizeof line, f)) pe_ctl_run(line);
     fclose(f);
-    remove(claimed);
+    pe_file_remove(claimed);
 }
 
 static int pe_ctl_frame(void *ctx, void *user) {

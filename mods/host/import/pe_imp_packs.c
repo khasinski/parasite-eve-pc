@@ -5,6 +5,7 @@
  * The same pack id and folder names as tools/re2-skin, so a costume's key ("re2-local/claire.re2")
  * is the same whichever builder made it. Format 1 reads only the keys it names, so the `source`
  * block (where the asset came from) is safe. */
+#include "../pe_file_io.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,7 +18,7 @@ static const char k_license[] =
     "For personal use only: do not share, upload or sell this pack.\n";
 
 static int write_text(const char *path, const char *text) {
-    FILE *f = fopen(path, "wb");
+    FILE *f = pe_file_open(path, "wb");
     if (!f) return -1;
     int bad = fputs(text, f) < 0;
     return fclose(f) || bad ? -1 : 0;
@@ -45,10 +46,10 @@ int pe_imp_pack_character(const char *packs, const PeImpAsset *a, const char *bu
         return -1;
     }
     snprintf(path, sizeof path, "%s/pack.json", pack);
-    FILE *probe = fopen(path, "rb");
+    FILE *probe = pe_file_open(path, "rb");
     if (probe) fclose(probe);
     else {
-        FILE *f = fopen(path, "wb");
+        FILE *f = pe_file_open(path, "wb");
         if (!f) { if (why && n) snprintf(why, n, "can't write %s", path); return -1; }
         fprintf(f, "{\n  \"format\": 1,\n  \"id\": \"%s-local\",\n  \"name\": ", game);
         char title[96];
@@ -59,7 +60,7 @@ int pe_imp_pack_character(const char *packs, const PeImpAsset *a, const char *bu
         if (fclose(f)) { if (why && n) snprintf(why, n, "can't write %s", path); return -1; }
     }
     snprintf(path, sizeof path, "%s/LICENSE", pack);
-    probe = fopen(path, "rb");
+    probe = pe_file_open(path, "rb");
     if (probe) fclose(probe);
     else if (write_text(path, k_license)) { if (why && n) snprintf(why, n, "can't write %s", path); return -1; }
     /* "Claire (RE2)" */
@@ -69,7 +70,7 @@ int pe_imp_pack_character(const char *packs, const PeImpAsset *a, const char *bu
     up[k] = 0;
     snprintf(display, sizeof display, "%s (%s)", a->name, up);
     snprintf(path, sizeof path, "%s/character.json", folder);
-    FILE *f = fopen(path, "wb");
+    FILE *f = pe_file_open(path, "wb");
     if (!f) { if (why && n) snprintf(why, n, "can't write %s", path); return -1; }
     fputs("{\n  \"name\": ", f), pj_write_string(f, display);
     fputs(",\n  \"group\": ", f), pj_write_string(f, pe_imp_game_group(game));

@@ -93,8 +93,8 @@ void Draw_PrintRawText(u8 *text) {
     assert(Draw_MeasureTextWidth(text)<=print_limit);++print_count;
     int copy=0;do {last_text[copy]=text[copy];}while(text[copy++]!=0xFF&&copy<127);
     for(u8 *p=text;*p!=0xFF;++p)frame_bytes+=sizeof(RenderTexturedQuad);
-    u8 word[32];pe_text_from_ascii(word,sizeof word,"Weapon");if(!memcmp(word,text,7))type_labels|=1;
-    pe_text_from_ascii(word,sizeof word,"Armor");if(!memcmp(word,text,6))type_labels|=2;
+    u8 word[32];pe_text_from_ascii(word,sizeof word,"Weapon");if(copy==7 && !memcmp(word,text,7))type_labels|=1;
+    pe_text_from_ascii(word,sizeof word,"Armor");if(copy==6 && !memcmp(word,text,6))type_labels|=2;
 }
 void MenuWidget_DrawList(MenuWidgetNode *n,void (*draw)(int)) {
     for(int row=0;row<n->visible_rows;++row) {

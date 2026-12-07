@@ -4,6 +4,7 @@
  * PE_HOOK_INIT starts the host: settings are read, mods start in dependency
  * order, and the Mods panel is installed for interactive runs. Hooks before
  * that do nothing. */
+#include "pe_file_io.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,7 +106,7 @@ void pe_log(const char *tag, const char *fmt, ...) {
         /* Keep play events in the same opt-in session as CRT and mod output. */
         (void)path;
 #else
-        if (pe_mod_path(path, sizeof(path), "pe_play.log") == 0) { play = fopen(path, "a"); }
+        if (pe_mod_path(path, sizeof(path), "pe_play.log") == 0) { play = pe_file_open(path, "a"); }
 #endif
     }
     if (play) {
@@ -493,7 +494,7 @@ static void pe_host_start(const PeHookInit *init) {
     }
 #ifndef PE_PS5_PLUGINS
     if (pe_mod_path(log_path, sizeof(log_path), "pe_mods.log") == 0)
-        s_log = fopen(log_path, "w");
+        s_log = pe_file_open(log_path, "w");
 #else
     /* PS5 diagnostics already reach stderr and its per-launch session sink.
      * Do not truncate a second shared log behind the manager's back. */
