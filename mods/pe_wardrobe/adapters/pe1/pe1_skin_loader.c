@@ -27,6 +27,7 @@
  * again the way the room load does it (Scene_InitEntityPlayer step 0x27). No room reload.
  * Nothing while Liberate runs (flags 0x20000) or outside the gameplay banks 10-13.
  */
+#include "../../../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,7 +93,7 @@ static int pe_read(const char *folder, const char *name, PeBlob *b) {
         return 1;
     }
     snprintf(rel, sizeof rel, "pe_skins/%s/%s", folder, name);
-    if (pe_mod_path(path, sizeof path, rel) != 0 || !(f = fopen(path, "rb"))) return 0;
+    if (pe_mod_path(path, sizeof path, rel) != 0 || !(f = pe_file_open(path, "rb"))) return 0;
     fseek(f, 0, SEEK_END);
     n = ftell(f);
     fseek(f, 0, SEEK_SET);
@@ -208,7 +209,7 @@ int pe1_skin_on_disk(const char *folder) {
         k->checked = 1;
         if (folder[0] == '@') return k->present = pe_pack_has(folder, "model.bin");
         snprintf(rel, sizeof rel, "pe_skins/%s/model.bin", folder);
-        if (pe_mod_path(path, sizeof path, rel) == 0 && (f = fopen(path, "rb"))) { fclose(f); k->present = 1; }
+        if (pe_mod_path(path, sizeof path, rel) == 0 && (f = pe_file_open(path, "rb"))) { fclose(f); k->present = 1; }
     }
     return k->present;
 }

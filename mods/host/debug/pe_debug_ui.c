@@ -1,5 +1,6 @@
 /* Debug-control UI state: the native menu layer, open dialogue boxes and the pages dialogue
  * recently showed. See docs/DEBUG_CONTROL.md. Reads only. */
+#include "../pe_file_io.h"
 #include "pe_debug_internal.h"
 #include <stdint.h>
 #include <string.h>
@@ -90,7 +91,7 @@ static void pe_ctl_ui_state(const char *args) {
     FILE *f;
     (void)args;
     pe_debug_path(path, sizeof path, "out");
-    if (!(f = fopen(path, "a"))) return;
+    if (!(f = pe_file_open(path, "a"))) return;
     fputs("ok ui-state ", f);
     pe_debug_ui_write(f);
     fputc('\n', f);

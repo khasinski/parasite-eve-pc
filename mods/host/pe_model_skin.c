@@ -1,4 +1,5 @@
 /* Wardrobe preview assets. Private copies only: no gameplay skin loader, live rows or GPU writes. */
+#include "pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +24,7 @@ static int pe_read(const char *folder, const char *name, uint8_t **data, uint32_
         return 1;
     }
     if (snprintf(rel, sizeof rel, "pe_skins/%s/%s", folder, name) >= (int)sizeof rel ||
-        pe_mod_path(path, sizeof path, rel) != 0 || !(f = fopen(path, "rb"))) return 0;
+        pe_mod_path(path, sizeof path, rel) != 0 || !(f = pe_file_open(path, "rb"))) return 0;
     if (fseek(f, 0, SEEK_END) || (n = ftell(f)) < 8 || n > 0x400000 || fseek(f, 0, SEEK_SET)) { fclose(f); return 0; }
     *data = malloc((size_t)n);
     if (!*data) { fclose(f); return 0; }

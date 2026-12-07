@@ -82,6 +82,17 @@ elseif(MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:C>:/Gy>" "$<$<COMPILE_LANGUAGE:C>:/Gw>")
 endif()
 
+# Instrument our code and isolated fixtures, leaving the SDK/SDL dependency
+# build unchanged. This option is separate from coverage and release builds.
+option(PE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(PE_SANITIZERS)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" OR WIN32 OR PE_PS5_GAME)
+        message(FATAL_ERROR "PE_SANITIZERS requires a native Unix GCC/Clang build")
+    endif()
+    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined -fno-sanitize-recover=all)
+endif()
+
 # Whole original modules may contain entry points not yet called by each test.
 # Keep function-level linking instead of splitting source files for test targets.
 if(APPLE)

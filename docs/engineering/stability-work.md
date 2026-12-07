@@ -1,0 +1,35 @@
+# Stabilizacja po audycie 2026-12-07
+
+Zakres: wszystkie siedem punktów audytu, bez zmiany zachowania oryginalnej gry.
+Bazowy commit: 539d6ae4e7c69aab3ecffa73cfa37ca4111fd983.
+
+Żaden punkt nie jest ukończony bez opisanej poniżej weryfikacji.
+
+| Obszar | Stan | Wymagany dowód domknięcia |
+| --- | --- | --- |
+| UTF-8 I/O i transakcje | w toku | Unicode/long-path/UNC, błędy zapisu/close/rename, przerwanie wieloplikowego commit i recovery; migracja wszystkich writerów |
+| Ekwipunek i kombinacje modów | do zrobienia | wspólne operacje mutacji, regresje #366 i profile vanilla/stacks/catalog/shops/mods-off/load/EX/capacity |
+| Tekst i lifecycle UI | w toku | wspólny helper, CJK/truncated/tiny/variable metrics pod ASan; reset/nesting i własność ekranów |
+| Reset gry i format dysku | do zrobienia | kontrakty właścicieli, wspólny bounded reader, cold/new/load/death/reset/disc/EX USA/JP |
+| CI i scenariusze | do zrobienia | ASan/UBSan, parser fuzz smoke, manifest wymaganych testów bez skip; retail replay i Android device evidence |
+| Odpowiedzialności hosta | do zrobienia | doprecyzowane zasady architektury, moduły I/O i paczek, niezmienione publiczne zachowanie |
+| Dojrzałość i wydania | do zrobienia | status/zależności/testy modułów, manifest SHA/PR/version/artifacts/checksums/signatures/smoke przed publish |
+
+## Bieżące zmiany
+
+- Wspólny helper label fitting w pe_gametext.h, używany przez ekran oraz viewer.
+- Regresje granic glifów i niezamkniętych małych buforów w fixture Bestiary.
+- Windowsowe I/O: ścisła konwersja UTF-8 do UTF-16, absolutne ścieżki extended/UNC, operacje W.
+- Catalog commit zachowuje poprzedni plik, jeśli podmiana się nie powiedzie.
+
+## Walidacja etapu pierwszego
+
+- Natywny executable z domyślnymi modami: build Debug zakończony powodzeniem.
+- Sześć wymaganych scenariuszy CTest: passed, zero skips; powtórzone z PE_SANITIZERS=ON (ASan+UBSan).
+- Program Windows / MinGW uruchomiony pod Wine z ACP 1252: UTF-8 open/mkdir/remove/publish/replace i ścieżka >260 znaków passed. Sprawdzono konwersję UNC; zdalny udział UNC i fizyczny Windows pozostają do sprawdzenia.
+- JSON libFuzzer: 10000 deterministycznych wejść pod LLVM ASan/UBSan, bez błędów. Apple Clang na tym Macu nie zawiera libFuzzer runtime: workflow używa pełnego Homebrew LLVM. Target CMake z pełnym LLVM również zbudowany, fuzz smoke CTest passed.
+- Runner suite testowany przez rzeczywisty CTest: odrzuca missing/duplicate/skip/failure, akceptuje pass.
+
+To nie domyka całych obszarów. Nadal wymagane są recovery wieloplikowe, lifecycle UI, scenariusze ekwipunku, reset gry, retail replay, urządzenie Android i pipeline wydania.
+
+- Dodatkowo: host-settings passed pod ASan/UBSan; pełny native executable również zbudowany z sanitizatorami.

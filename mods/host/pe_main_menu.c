@@ -345,13 +345,7 @@ void pe_screen_rows(PeScreen *s, int rows, int cursor) {
 int pe_screen_title_base(void) { return PE_TITLE_BASE; }
 
 void pe_screen_text_fit(unsigned char *text, size_t size, int max_width) {
-    size_t n = 0;
-    if (!text || size == 0 || max_width <= 0) return;
-    while (n < size - 1 && text[n] != G_END) ++n;
-    if (Draw_MeasureTextWidth(text) <= max_width) return;
-    while (n && (text[n] = G_END, Draw_MeasureTextWidth(text) > max_width)) --n;
-    if (n >= 3) text[n - 3] = text[n - 2] = text[n - 1] = pe_glyph('.');
-    while (n && Draw_MeasureTextWidth(text) > max_width) text[--n] = G_END;
+    pe_text_fit(text, size, max_width);
 }
 
 void pe_screen_print_fit(const char *ascii) {

@@ -21,7 +21,7 @@ typedef struct {
 } PeSkinWriteFile;
 
 static int pe_skin_write_blob(const char *path, const PeImpBuf *b, int *owned) {
-    FILE *f = fopen(path, "wbx");
+    FILE *f = pe_file_open(path, "wbx");
     if (!f) return 0;
     *owned = 1;
     int ok = (!b->n || fwrite(b->b, 1, b->n, f) == b->n) && pe_profile_flush(f);
@@ -30,13 +30,13 @@ static int pe_skin_write_blob(const char *path, const PeImpBuf *b, int *owned) {
 }
 
 static int pe_skin_backup(const char *path, const char *backup, int *existed, int *owned) {
-    FILE *in = fopen(path, "rb"), *out;
+    FILE *in = pe_file_open(path, "rb"), *out;
     unsigned char block[16384];
     size_t n;
     *existed = 0;
     if (!in) return errno == ENOENT;
     *existed = 1;
-    out = fopen(backup, "wbx");
+    out = pe_file_open(backup, "wbx");
     if (!out) { fclose(in); return 0; }
     *owned = 1;
     int ok = 1;
@@ -74,7 +74,7 @@ static int pe_skin_write_files(const PeSkinOut *skin, const char *folder, char *
         if (!pe_profile_replace(files[i].staged, files[i].path)) {
             for (int j = i - 1; j >= 0; --j) {
                 PeSkinWriteFile *f = &files[j];
-                if (f->existed ? !pe_profile_replace(f->backup, f->path) : remove(f->path) != 0) recovery = 1;
+                if (f->existed ? !pe_profile_replace(f->backup, f->path) : pe_file_remove(f->path) != 0) recovery = 1;
             }
             goto done;
         }
@@ -82,8 +82,8 @@ static int pe_skin_write_files(const PeSkinOut *skin, const char *folder, char *
     ok = 1;
 done:
     if (files) for (int i = 0; i < 12; ++i) {
-        if (files[i].staged_owned) remove(files[i].staged);
-        if (!recovery && files[i].backup_owned) remove(files[i].backup);
+        if (files[i].staged_owned) pe_file_remove(files[i].staged);
+        if (!recovery && files[i].backup_owned) pe_file_remove(files[i].backup);
     }
     if (!ok && why && size) snprintf(why, size, "%s", recovery ?
         "Could not restore the previous costume; its backup files were retained." : "Could not write the costume; the previous files were preserved.");

@@ -2,6 +2,7 @@
  * form 1) or a cooked .iso (2048). Files come from the ISO 9660 file system, any depth, with
  * limits on depth, count and directory size so a broken or hostile image can't loop or exhaust
  * memory. stdio only (PC and PS5). */
+#include "../pe_file_io.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,7 +58,7 @@ static int ends_with(const char *s, const char *tail) {
 
 /* The .bin of the cue's first data track, beside the cue. */
 static int cue_bin(const char *cue, char *out, size_t size, char *why, size_t n) {
-    FILE *f = fopen(cue, "rb");
+    FILE *f = pe_file_open(cue, "rb");
     if (!f) return fail(why, n, "can't open %s", base_name(cue));
     char text[65536];
     size_t len = fread(text, 1, sizeof text - 1, f);
@@ -201,7 +202,7 @@ PeImpDisc *pe_imp_disc_open(const char *path, char *why, size_t n) {
     PeImpDisc *d = calloc(1, sizeof *d);
     if (!d) return NULL;
     snprintf(d->label, sizeof d->label, "%s", base_name(path));
-    d->f = fopen(bin, "rb");
+    d->f = pe_file_open(bin, "rb");
     if (!d->f) {
         fail(why, n, "can't open %s", base_name(bin));
         free(d);

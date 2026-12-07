@@ -32,12 +32,12 @@ static int test_replace(const char *a, const char *b) {
     if (++replaces == fail_replace) { errno = EACCES; return 0; }
     return pe_profile_replace(a, b);
 }
-#define fopen test_open
+#define pe_file_open test_open
 #define fclose test_close
 #define fwrite test_write
 #define pe_profile_replace test_replace
 #include "../mods/pe_wardrobe/pe_skin_write_files.h"
-#undef fopen
+#undef pe_file_open
 #undef fclose
 #undef fwrite
 #undef pe_profile_replace

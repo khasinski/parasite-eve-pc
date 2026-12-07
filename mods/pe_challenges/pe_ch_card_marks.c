@@ -18,6 +18,7 @@
  * Reading only: no save, companion or record is written. Works for any card file, whatever build
  * wrote it; a save without the record is just not Hardcore.
  */
+#include "../host/pe_file_io.h"
 #include <stdio.h>
 #include <string.h>
 #include <psyz/system.h>
@@ -83,7 +84,7 @@ static void pe_check_slot(int port, int index, const MemCardSaveSlot *slot, PeSl
     m->key_flag = slot->titleStyleFlag;
     snprintf(card_name, sizeof card_name, g_MemCardFilenameFormatPtr, port, slot->titleStyleFlag + '0', index + 'A');
     Psyz_AdjustPath(path, card_name, (int)sizeof path);
-    if (!(f = fopen(path, "rb"))) { pe_log("challenge_card", "card=%d slot=%d unreadable path=%s", port + 1, index + 1, path); return; }
+    if (!(f = pe_file_open(path, "rb"))) { pe_log("challenge_card", "card=%d slot=%d unreadable path=%s", port + 1, index + 1, path); return; }
     if (fread(s_card, 1, sizeof s_card, f) != sizeof s_card) {
         fclose(f);
         pe_log("challenge_card", "card=%d slot=%d short file", port + 1, index + 1);

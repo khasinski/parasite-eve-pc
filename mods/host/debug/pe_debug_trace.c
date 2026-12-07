@@ -1,4 +1,5 @@
 /* Debug-control trace commands. See docs/DEBUG_CONTROL.md. */
+#include "../pe_file_io.h"
 #include "pe_debug_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +26,7 @@ static int pe_ctl_trace_attack_windows(void *ctx, void *user) {
     if (active != s_attack_mask) {
         char path[1100];
         pe_debug_path(path, sizeof path, "battle.jsonl");
-        FILE *f = fopen(path, "a");
+        FILE *f = pe_file_open(path, "a");
         if (f) {
             const unsigned opened = active & ~s_attack_mask;
             const FieldActor *p = g_PlayerEntity;
@@ -65,7 +66,7 @@ static int pe_ctl_trace_event(void *ctx, void *user) {
         return 0;
     }
     pe_debug_path(path, sizeof path, "battle.jsonl");
-    if (!(f = fopen(path, "a"))) return 0;
+    if (!(f = pe_file_open(path, "a"))) return 0;
     fprintf(f, "{\"frame\":%u,\"battle_frame\":%d,", pe_debug_frame(), g_BattleFrameCounter);
     if (kind == PE_HOOK_ENEMY_HIT_END && ctx == hit && hit && hit->core) {
         int hp = ((EnemyCombatant *)hit->core)->hp;
@@ -145,7 +146,7 @@ static void pe_ctl_trace_frame(void) {
     if (!s_trace) { initialized = 0; return; }
     if (initialized && active && was_battle && p && previous_hp != p->curHP) {
         pe_debug_path(path, sizeof path, "battle.jsonl");
-        if ((f = fopen(path, "a"))) {
+        if ((f = pe_file_open(path, "a"))) {
             fprintf(f, "{\"frame\":%u,\"event\":\"player_hp_changed\",\"before\":%d,\"after\":%u}\n",
                     pe_debug_frame(), previous_hp, p->curHP);
             fclose(f);
@@ -155,7 +156,7 @@ static void pe_ctl_trace_frame(void) {
     if (!initialized || active != was_battle || bp != g_AyaSaveState.bonus_points ||
         exp != g_AyaSaveState.total_exp || level != g_AyaSaveState.level) {
         pe_debug_path(path, sizeof path, "battle.jsonl");
-        if ((f = fopen(path, "a"))) {
+        if ((f = pe_file_open(path, "a"))) {
             fprintf(f, "{\"frame\":%u,\"event\":\"resources\",\"battle\":%s,\"bp\":%u,\"exp\":%u,\"level\":%u}\n",
                     pe_debug_frame(), active ? "true" : "false", g_AyaSaveState.bonus_points,
                     g_AyaSaveState.total_exp, g_AyaSaveState.level + 1);
