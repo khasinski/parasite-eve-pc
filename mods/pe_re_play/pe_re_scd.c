@@ -253,6 +253,13 @@ static int16_t calc(int a, int op, int b) {
     }
 }
 
+/* STAT_XA_VOICE: while a voice line plays, as the host's audio reports it; without audio (headless)
+ * whatever the flag holds, so nothing waits on a voice that never plays */
+static int voice_playing(const Vm *vm) {
+    return vm->run->voice_managed ? vm->run->voice_busy != 0
+                                  : pe_re_flag(vm->flags, PE_RE_FG_STATUS, PE_RE_STAT_XA_VOICE);
+}
+
 static int step(Vm *vm, PeReScdTask *t);
 
 /* While_main: the first term, then "s16 and(0) / or, the next term" up to `len` bytes on */
@@ -331,8 +338,11 @@ static int step(Vm *vm, PeReScdTask *t) {
         if (l < 0 || --t->lcnt[s][l] <= 0) { t->pc += 3; if (l >= 0) (*loop)--; }
         return YIELD;
     case OP_WSLEEP: if (l < 3) (*loop)++; t->pc += 1; return CONTINUE;
-    case OP_WSLEEPING:                                      /* until the message is gone */
-        if (!(vm->host && vm->host->talking && vm->host->talking(vm->host->ctx))) { t->pc += 1; if (l >= 0) (*loop)--; }
+    case OP_WSLEEPING:                                      /* until the message is gone and the voice ends */
+        if (!(vm->host && vm->host->talking && vm->host->talking(vm->host->ctx)) && !voice_playing(vm)) {
+            t->pc += 1;
+            if (l >= 0) (*loop)--;
+        }
         return YIELD;
     case OP_FOR: case OP_FOR2: {
         const int count = code == OP_FOR ? s16(ins + 4) : vm->flags->work[ins[5]];
@@ -409,8 +419,8 @@ static int step(Vm *vm, PeReScdTask *t) {
         return CONTINUE;
     case OP_CK: {
         t->pc += 4;
-        const int flag = ins[1] == PE_RE_FG_STATUS && ins[2] == 5 && vm->run->voice_managed
-            ? vm->run->voice_busy : pe_re_flag(vm->flags, ins[1], ins[2]);
+        const int flag = ins[1] == PE_RE_FG_STATUS && ins[2] == PE_RE_STAT_XA_VOICE
+            ? voice_playing(vm) : pe_re_flag(vm->flags, ins[1], ins[2]);
         return flag == (ins[3] != 0) ? CONTINUE : FALSE_COND;
     }
     case OP_SET:
@@ -858,6 +868,8 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     pe_re_flag_set(flags, PE_RE_FG_STOP, PE_RE_STOP_PAD_LOCK, 0);
     pe_re_flag_set(flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS, 0);
     pe_re_flag_set(flags, PE_RE_FG_STATUS, PE_RE_STAT_CINESCO, 0);
+    /* System_flg isn't in the save: the US game sets this at boot and never clears it */
+    pe_re_flag_set(flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ALT_DATA_SET, 1);
     roll_random(flags);
     work_clr(flags);
     task_start(&out->task[0], proc_start(&vm, 0, 0));      /* Event_exec(0, 0) on the init script */

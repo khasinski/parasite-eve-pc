@@ -14,10 +14,11 @@
  * calls Sce_scheduler each frame: Event_exec(0, 1), then every task, then Sce_work_clr).
  * gosub and evt_exec index the main script, as the game's do.
  *   control  if / else / endif (if pushes its block end; a false condition pops it and jumps there;
- *            outside any if the task waits, retrying it next frame), gosub / return, goto, evt_end
+ *            outside any if the task stops for the frame and goes on after it), gosub / return, goto, evt_end
  *   loops    for / for2 / next, while / ewhile, do / edwhile (conditions joined by and / or),
  *            switch / case / default / eswitch, break
- *   waits    sleep / sleeping (frames), wsleep / wsleeping (while a message is up), evt_next
+ *   waits    sleep / sleeping (frames), wsleep / wsleeping (while a message is up or a voice line
+ *            plays: SCE1.C Wsleeping checks STAT_XA_VOICE too), evt_next
  *   tasks    evt_exec (the first free task 2-9), evt_kill, evt_chain
  *   flags    ck / set (36 groups of 256: script bits count from each word's top bit, so FG_STATUS
  *            bit 0 is STAT_PLAYER, off Leon, on Claire; bit 1 STAT_SCENARIO_B: bio2-ds def/FLAG.H)
@@ -53,7 +54,12 @@
 #include "pe_imp_rdt.h"
 
 #define PE_RE_FLAG_GROUPS 36                   /* RE2 scripts set groups 0-35 */
+/* Script bit n of a group is bit (31 - n) of its 32-bit word, so FLAG.H's (1 << k) is script bit 31 - k. */
+#define PE_RE_FG_SYSTEM 0
+#define PE_RE_SYS_ALT_DATA_SET 25              /* (1 << 6): set at boot on the US game (MAIN.C Init_system),
+                                                * never cleared; scripts pick enemy sets by it (1-00) */
 #define PE_RE_FG_STATUS 1
+#define PE_RE_STAT_XA_VOICE 26                 /* (1 << 5): a voice line is playing (SCE2.C Xa_on sets it) */
 #define PE_RE_FG_STOP 2
 #define PE_RE_FG_PRI 13
 #define PE_RE_PRI_CAMERAS 16

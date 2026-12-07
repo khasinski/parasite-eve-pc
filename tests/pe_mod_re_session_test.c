@@ -798,6 +798,57 @@ static void test_movie_script(void) {
     free(logic);
 }
 
+/* System and status bits the US game owns (bio2-ds def/FLAG.H; script bit n is 1 << (31 - n)).
+ * Main proc 0 (task 1, runs on across frames): if SYS_ALT_DATA_SET (system bit 25, set at boot) ->
+ * Common bit 0x31; then wsleep / wsleeping -> 0x32, which waits for the voice as well as the message
+ * (SCE1.C Wsleeping; it ends the frame's run either way, so 0x32 comes a frame after the wait).
+ * Main proc 1 (every frame): if STAT_XA_VOICE (status 26) -> 0x33; if STAT_EASY_MODE (status 5) -> 0x34. */
+static void test_system_and_voice_bits(void) {
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 4, 0, 26, 0,
+        0x06, 0, 10, 0, 0x21, 0, 25, 1, 0x22, 4, 0x31, 1, 0x08, 0,
+        0x0b, 0x0c,
+        0x22, 4, 0x32, 1,
+        0x01, 0,
+        0x06, 0, 10, 0, 0x21, 1, 26, 1, 0x22, 4, 0x33, 1, 0x08, 0,
+        0x06, 0, 10, 0, 0x21, 1, 5, 1, 0x22, 4, 0x34, 1, 0x08, 0,
+        0x01, 0
+    };
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_flag_set(&flags, PE_RE_FG_STATUS, PE_RE_STAT_XA_VOICE, 1);   /* no audio host: the flag itself */
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ALT_DATA_SET) && pe_re_flag(&flags, 4, 0x31));
+    CHECK(!pe_re_flag(&flags, 4, 0x32));                   /* wsleeping waits on STAT_XA_VOICE */
+
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x33) && !pe_re_flag(&flags, 4, 0x34) && !pe_re_flag(&flags, 4, 0x32));
+
+    pe_re_flag_set(&flags, PE_RE_FG_STATUS, PE_RE_STAT_XA_VOICE, 0);
+    pe_re_flag_set(&flags, 4, 0x33, 0);
+    run.voice_managed = 1, run.voice_busy = 1;            /* the host's audio: a voice line playing */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x33));                    /* STAT_XA_VOICE reads the voice */
+    CHECK(!pe_re_flag(&flags, 4, 0x34));                   /* STAT_EASY_MODE doesn't */
+    CHECK(!pe_re_flag(&flags, 4, 0x32));                   /* still waiting */
+
+    pe_re_flag_set(&flags, 4, 0x33, 0);
+    run.voice_busy = 0;                                    /* the line ends */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!pe_re_flag(&flags, 4, 0x33) && !pe_re_flag(&flags, 4, 0x32));
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x32));
+    free(logic);
+}
+
 typedef struct {
     unsigned count, stage, room;
     uint16_t cue;
@@ -1079,6 +1130,7 @@ int main(int argc, char **argv) {
     test_ground_enemy_variants();
     test_move_pocket_ammo();
     test_movie_script();
+    test_system_and_voice_bits();
     test_music_table_script();
     test_part_commands();
     test_cutscene_turn();

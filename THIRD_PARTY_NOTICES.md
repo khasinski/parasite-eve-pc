@@ -343,6 +343,9 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEAL
   consulted `EM_SET.C` (Emd_load_file) for Leon's and Claire's enemy archive routing and
   `EM21.C`, `EM22.C`, `EM24.C`, `EM29.C`, `EM2F.C`, and `EM3A.C` for enemy locomotion.
   `EM10.C`, `SCE0.C`, and `SND.C` were also consulted for zombie sound cues and enemy bank layout.
+  The script audit also used its PC port, [khasinski/resident-evil-2-pc](https://github.com/khasinski/resident-evil-2-pc),
+  for the system flag the US game sets at boot (`MAIN.C` Init_system, SYS_ALT_DATA_SET), the voice
+  flag and the voice wait (`SCE2.C` Xa_on, `SCE1.C` Wsleeping, STAT_XA_VOICE).
   `EM20.C`, `EM22.C`, and `EM24.C` were consulted for dog and Licker sound cues.
   For the RE2 story runs we also consulted `SCE2.C` Plc_motion / Plc_dest / Plc_stop (scripted moves,
   and an arrival flag of 0 that still counts, with `SPL_SCE.C`), `SCE1.C` Cut_chg / Cut_old (the
