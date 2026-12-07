@@ -1805,6 +1805,36 @@ int pe_re_scd_line(const PeReScdRun *run, unsigned line, int *dx, int *dy) {
     return 1;
 }
 
+int pe_re_scd_shadows(const PeReScdRun *run, PeReActorShadow *out, int max) {
+    if (!run || !out || max <= 0) return 0;
+    int count = 0;
+    for (int a = 0; a < PE_RE_LOOK_ACTORS && count < max; a++) {
+        const uint8_t *rgb = run->looks.shadow[a].rgb;
+        if (!run->looks.shadow[a].set) continue;
+        if (!(rgb[0] | rgb[1] | rgb[2])) continue;
+        if (run->looks.shadow[a].half_x <= 0 || run->looks.shadow[a].half_z <= 0) continue;
+        if (a == 1 && !run->works[1][0]) continue;
+        if (a >= 2 && (!run->works[a][0] || run->em_dead[a - 2])) continue;
+        int wx = 0, wy = 0, wz = 0, wdir = 0;
+        if (!pe_re_scd_world(run, a, &wx, &wy, &wz, &wdir)) continue;
+        const double yaw = wdir * (acos(-1.0) / 2048.0);
+        const double cs = cos(yaw), sn = sin(yaw);
+        const int ox = run->looks.shadow[a].off_x, oz = run->looks.shadow[a].off_z;
+        out[count++] = (PeReActorShadow){
+            .work = a,
+            .r = rgb[0], .g = rgb[1], .b = rgb[2],
+            .half_x = run->looks.shadow[a].half_x,
+            .half_z = run->looks.shadow[a].half_z,
+            .off_x = (int16_t)ox, .off_z = (int16_t)oz,
+            .x = (double)wx + ox * cs + oz * sn,
+            .y = (double)wy,
+            .z = (double)wz - ox * sn + oz * cs,
+            .dir = wdir
+        };
+    }
+    return count;
+}
+
 int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir) {
     if (!run || work < 0 || work >= PE_RE_WORKS) return 0;
     const int16_t *w = run->works[work];

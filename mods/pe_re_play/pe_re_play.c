@@ -842,6 +842,24 @@ static void show_fades(int off) {
         if (off || !pe_re_scd_rumble(&s_session.run, &small, &large)) small = large = 0;
         h->rumble(small, large);
     }
+    if (RE_HOST_HAS(h, set_shadows)) {
+        if (off) {
+            h->set_shadows(NULL, 0);
+        } else {
+            PeReActorShadow shadows[PE_RE_LOOK_ACTORS];
+            const int n = pe_re_scd_shadows(&s_session.run, shadows, PE_RE_LOOK_ACTORS);
+            for (int i = 0; i < n; i++) {
+                if (shadows[i].work == 0 && !s_session.run.looks.super[0]) {
+                    const double yaw = s_session.cdir_y * (acos(-1.0) / 2048.0);
+                    shadows[i].x = s_session.x + shadows[i].off_x * cos(yaw) + shadows[i].off_z * sin(yaw);
+                    shadows[i].y = -(double)s_session.floor * PE_RE2_FLOOR_HEIGHT;
+                    shadows[i].z = s_session.z - shadows[i].off_x * sin(yaw) + shadows[i].off_z * cos(yaw);
+                    shadows[i].dir = s_session.cdir_y;
+                }
+            }
+            h->set_shadows(shadows, n);
+        }
+    }
 }
 
 static void apply_collision(int all) {

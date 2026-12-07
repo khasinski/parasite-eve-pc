@@ -1135,6 +1135,20 @@ static void test_actor_looks(void) {
           lk->neck[2].attr == 0x1122);
     CHECK(lk->shadow[2].set && lk->shadow[2].rgb[2] == 30 && lk->shadow[2].half_x == 0x100 &&
           lk->shadow[2].half_z == 0x80 && lk->shadow[2].off_x == 4 && lk->shadow[2].off_z == -4);
+    {   /* pe_re_scd_shadows resolves work 2 (on parent at 1000,0,-100 facing 0x800 = 180 deg,
+         * so rotated off=(4,-4) flips to (-4,+4)) and drops dead/zero-rgb/zero-size shadows. */
+        run.works[2][0] = 1;
+        PeReActorShadow sh[4];
+        int n = pe_re_scd_shadows(&run, sh, 4);
+        CHECK(n == 1 && sh[0].work == 2 && sh[0].r == 10 && sh[0].g == 20 && sh[0].b == 30);
+        CHECK(sh[0].half_x == 0x100 && sh[0].half_z == 0x80);
+        CHECK(fabs(sh[0].x - 996.0) < 0.01 && fabs(sh[0].y - 0.0) < 0.01 && fabs(sh[0].z - (-96.0)) < 0.01);
+        run.em_dead[0] = 1;
+        CHECK(pe_re_scd_shadows(&run, sh, 4) == 0);
+        run.em_dead[0] = 0;
+        run.looks.shadow[2].rgb[0] = run.looks.shadow[2].rgb[1] = run.looks.shadow[2].rgb[2] = 0;
+        CHECK(pe_re_scd_shadows(&run, sh, 4) == 0);
+    }
     CHECK(lk->color_cycle[2].set && lk->color_cycle[2].ctr == 1 && lk->color_cycle[2].num == 4);
     CHECK(run.works[2][PE_RE_MEMBER_ROUTINE0] == 4 && run.works[2][PE_RE_MEMBER_ROUTINE1] == 7);
     CHECK(lk->rbj_resets == 1);

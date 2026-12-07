@@ -99,6 +99,24 @@ static int s_shake[2];
 static int s_lines_on;
 static int16_t s_line_dx[RE_LINES], s_line_dy[RE_LINES];
 static RenderTexturedQuad s_line_quads[2][2 * FIELD_H];
+/* Actor floor shadows (re_host set_shadows, RE2 Kage_set): feathered 8-triangle subtractive ovals. */
+#define SHADOW_SEGMENTS 8
+typedef struct {
+    RenderNativeTag tag;
+    u8 r0, g0, b0, code;
+    s16 x0, y0;
+    u8 r1, g1, b1, pad1;
+    s16 x1, y1;
+    u8 r2, g2, b2, pad2;
+    s16 x2, y2;
+} ShadowGouraudTri;
+typedef struct {
+    RenderDrawModePacket mode;
+    ShadowGouraudTri tri;
+} ShadowTriPacket;
+static PeReActorShadow s_shadows[PE_RE_LOOK_ACTORS];
+static int s_shadow_count;
+static ShadowTriPacket s_shadow_tris[2][PE_RE_LOOK_ACTORS * SHADOW_SEGMENTS];
 typedef struct {
     RenderNativeTag tag;
     u8 r, g, b, code;
@@ -2068,6 +2086,56 @@ static int field_face_texture(const PeImpModel *model, const PeImpFace *face, co
     return 1;
 }
 
+static void draw_shadows(RenderNativeTag *ordering, int slot, unsigned shade) {
+    static const double k_cos[SHADOW_SEGMENTS] = {1.0, 0.70710678, 0.0, -0.70710678, -1.0, -0.70710678, 0.0, 0.70710678};
+    static const double k_sin[SHADOW_SEGMENTS] = {0.0, 0.70710678, 1.0, 0.70710678, 0.0, -0.70710678, -1.0, -0.70710678};
+    int used = 0;
+    const int cap = PE_RE_LOOK_ACTORS * SHADOW_SEGMENTS;
+    for (int i = 0; i < s_shadow_count && used < cap; i++) {
+        const PeReActorShadow *sh = &s_shadows[i];
+        const double cx = sh->x;
+        const double cy = (sh->work == 0 && s_walk.active) ? s_walk.y : sh->y;
+        const double cz = sh->z;
+        double center[3];
+        if (!project_field_point(cx, cy, cz, center)) continue;
+        const double yaw = sh->dir * FIELD_TURN_RADIANS;
+        const double cs = cos(yaw), sn = sin(yaw);
+        double rim[SHADOW_SEGMENTS][3];
+        int rim_ok[SHADOW_SEGMENTS];
+        for (int k = 0; k < SHADOW_SEGMENTS; k++) {
+            const double lx = (double)sh->half_x * k_cos[k];
+            const double lz = (double)sh->half_z * k_sin[k];
+            rim_ok[k] = project_field_point(cx + lx * cs + lz * sn, cy, cz - lx * sn + lz * cs, rim[k]);
+        }
+        const u8 cr = (u8)((unsigned)sh->r * shade / 128u);
+        const u8 cg = (u8)((unsigned)sh->g * shade / 128u);
+        const u8 cb = (u8)((unsigned)sh->b * shade / 128u);
+        if (!(cr | cg | cb)) continue;
+        for (int k = 0; k < SHADOW_SEGMENTS && used < cap; k++) {
+            const int next = (k + 1) % SHADOW_SEGMENTS;
+            if (!rim_ok[k] || !rim_ok[next]) continue;
+            const double *a = center, *b = rim[k], *c = rim[next];
+            if ((a[0] < 0 && b[0] < 0 && c[0] < 0) || (a[0] >= PIC_W && b[0] >= PIC_W && c[0] >= PIC_W) ||
+                (a[1] < 0 && b[1] < 0 && c[1] < 0) || (a[1] >= FIELD_H && b[1] >= FIELD_H && c[1] >= FIELD_H)) continue;
+            int bucket = (int)((a[2] + b[2] + c[2]) / 3.0) + 2;
+            if (bucket <= FIELD_UI_OT_LAST) bucket = FIELD_UI_OT_LAST + 1;
+            if (bucket >= ROOM_BACKGROUND_OT) bucket = ROOM_BACKGROUND_OT - 1;
+            ShadowTriPacket *p = &s_shadow_tris[slot][used++];
+            memset(p, 0, sizeof *p);
+            SetDrawTPage(&p->mode, 0, 1, GetTPage(0, 2, 0, 0)); /* abr = 2: subtractive (B - F) */
+            p->tri.tag.length = 6;
+            p->tri.code = 0x32;                                /* semi-transparent POLY_G3 */
+            p->tri.r0 = cr; p->tri.g0 = cg; p->tri.b0 = cb;
+            p->tri.x0 = (s16)lround(a[0]); p->tri.y0 = (s16)lround(a[1]);
+            p->tri.x1 = (s16)lround(b[0]); p->tri.y1 = (s16)lround(b[1]);
+            p->tri.x2 = (s16)lround(c[0]); p->tri.y2 = (s16)lround(c[1]);
+            MargePrim(&p->mode, &p->tri);
+            p->mode.tag.address = ordering[bucket].address;
+            ordering[bucket].address = (uintptr_t)p;
+        }
+    }
+}
+
 static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned shade) {
     static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
     const uint64_t vblanks = (uint32_t)Psyz_VideoVSync(-1);
@@ -2712,6 +2780,7 @@ static int on_background(void *ctx, void *user) {
         link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[1]);
     }
     memset(s_effect_pose, 0, sizeof s_effect_pose);
+    if (s_shadow_count > 0 && !s_hold) draw_shadows(ordering, b->slot, shade);
     if ((s_placement_meshes || s_scene_count) && !s_hold) {
         prepare_field_texture();
         draw_placement_meshes(ordering, b->slot, shade);
@@ -2757,6 +2826,7 @@ static int on_scene(void *ctx, void *user) {
     clear_movie();
     backdrop_off(0);                                   /* a new room's pages and camera are coming */
     clear_climb();
+    s_shadow_count = 0;
     clear_player_clip();
     clear_effects(0);
     clear_field_texture();
@@ -2776,6 +2846,7 @@ void pe_re_stage_hide(void) {
     memset(s_fade, 0, sizeof s_fade);
     s_shake[0] = s_shake[1] = 0;
     s_lines_on = 0;
+    s_shadow_count = 0;
     clear_climb();
     clear_player_clip();
     clear_effects(1);
@@ -2801,6 +2872,16 @@ void pe_re_stage_set_placement_meshes(int on) {
     clear_field_texture();
     load_field_meshes();
 }
+void pe_re_stage_set_shadows(const PeReActorShadow *shadows, int count) {
+    if (!shadows || count <= 0) {
+        s_shadow_count = 0;
+        return;
+    }
+    if (count > PE_RE_LOOK_ACTORS) count = PE_RE_LOOK_ACTORS;
+    memcpy(s_shadows, shadows, (size_t)count * sizeof *shadows);
+    s_shadow_count = count;
+}
+
 void pe_re_stage_set_placements(const PeReEnemyPlacement *placements, int count) {
     const uint32_t now = (uint32_t)Psyz_VideoVSync(-1);
     int changed = count != s_placement_count;
@@ -2983,6 +3064,7 @@ void pe_re_stage_shutdown(void) {
     clear_actor_banks();
     s_show = s_walk.active = 0;
     clear_climb();
+    s_shadow_count = 0;
     clear_player_clip();
     clear_effects(1);
     clear_field_texture();

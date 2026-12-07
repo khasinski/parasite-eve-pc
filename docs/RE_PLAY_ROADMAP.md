@@ -67,7 +67,7 @@ it yet. Take them in the order the playtest showed they're missed.
       the room file (its `pScrl` table) above the picture, Scrl_y rows of it.
       The importer doesn't extract that image yet, and the stage would need
       VRAM for it.
-- [ ] Actor shadows (Kage_set).
+- [x] Actor shadows (Kage_set).
 - [ ] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [ ] 3D sprite effects (Sce_espr3d_on / on2) and Esp_ctrl.
 - [ ] Player and partner part transforms for attached effects.

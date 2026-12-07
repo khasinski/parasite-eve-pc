@@ -350,6 +350,21 @@ int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);
 /* Sce_line_main this tick: 1 when line `line` (0-239) is drawn from `dy` lines down, `dx` pixels over. */
 int pe_re_scd_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);
 
+/* Resolved floor shadow for an actor (RE2 Kage_set): subtractive darkness rgb, oval half-extents
+ * half_x/half_z, center (x, y, z) on the actor's floor including rotated (off_x, off_z), and facing dir. */
+typedef struct PeReActorShadow {
+    int work;                   /* 0 player, 1 partner, 2..17 enemy slot (work - 2) */
+    uint8_t r, g, b;
+    int16_t half_x, half_z;
+    int16_t off_x, off_z;
+    double x, y, z;
+    int dir;
+} PeReActorShadow;
+
+/* Active Kage_set shadows this frame (set, non-zero rgb, positive half_x/half_z, live actor).
+ * Writes at most `max` entries and returns how many. */
+int pe_re_scd_shadows(const PeReScdRun *run, PeReActorShadow *out, int max);
+
 /* What the scripts ask of the game. */
 typedef struct {
     int (*has)(void *ctx, uint16_t item);      /* keep_item_ck: the pocket holds it */

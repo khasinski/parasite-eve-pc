@@ -64,6 +64,14 @@ static int build_synthetic_store(const char *store) {
     *p++ = 0x5A; *p++ = 0;
     /* Sce_shake_on (3 bytes): op, slide, copy */
     *p++ = 0x5C; *p++ = 3; *p++ = 2;
+    /* Kage_set (14 bytes): op=0x60, work_type=1 (player), id=0, rgb=(0x40,0x30,0x20),
+     * half_x=300, half_z=250, off_x=10, off_z=-20 */
+    *p++ = 0x60; *p++ = 1; *p++ = 0;
+    *p++ = 0x40; *p++ = 0x30; *p++ = 0x20;
+    *p++ = (uint8_t)(300 & 0xFF); *p++ = (uint8_t)(300 >> 8);
+    *p++ = (uint8_t)(250 & 0xFF); *p++ = (uint8_t)(250 >> 8);
+    *p++ = (uint8_t)(10 & 0xFF);  *p++ = (uint8_t)(10 >> 8);
+    *p++ = (uint8_t)((uint16_t)(int16_t)-20 & 0xFF); *p++ = (uint8_t)((uint16_t)(int16_t)-20 >> 8);
     /* Evt_end (2 bytes) */
     *p++ = 0x01; *p++ = 0;
 
@@ -162,6 +170,9 @@ static void test_full_stub_host(const char *store) {
     CHECK(st->heal_calls >= 1);
     CHECK(st->cure_poison_calls >= 1);
     CHECK(st->equip_calls >= 1 && st->equipped_item == 0);
+    CHECK(st->saw_shadows && st->shadow_count == 1 && st->last_shadow_work == 0 &&
+          st->last_shadow_rgb[0] == 0x40 && st->last_shadow_rgb[1] == 0x30 && st->last_shadow_rgb[2] == 0x20 &&
+          st->last_shadow_half_x == 300 && st->last_shadow_half_z == 250);
 
     /* Pause menu uses ReHostGame.name ("Back to Stub Host") and neutral "Title menu". */
     pump_frames(st, 1, RE_HOST_SELECT);
@@ -179,6 +190,7 @@ static void test_full_stub_host(const char *store) {
     CHECK(st->fades[0].blend == -1);
     CHECK(st->shake_dx == 0 && st->shake_dy == 0);
     CHECK(st->rumble_small == 0 && st->rumble_large == 0);
+    CHECK(st->shadow_count == 0);
 
     pe_re_play_shutdown();
     CHECK(st->shutdown_calls == 1);

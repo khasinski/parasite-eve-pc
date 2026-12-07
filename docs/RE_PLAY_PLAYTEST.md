@@ -39,6 +39,12 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       picture; the foreground moves with it (each piece as its middle line).
 - [ ] No gaps or torn strips once the effect ends.
 
+## Actor shadows (Kage_set)
+
+- [ ] Rooms whose scripts call `Kage_set` draw soft dark oval shadows under
+      the actor's feet on the floor, following Aya and live enemies cleanly.
+- [ ] Shadows fade with room transitions and clear when leaving the room.
+
 ## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
 
 - [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the
@@ -77,7 +83,7 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
 These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
 them yet. Missing them is not a bug; note any scene where they're badly missed:
 
-- Room lights changing, shadows, head turns, the mirror, water ripples, the
+- Room lights changing, head turns, the mirror, water ripples, the
   background scroll, door models, 3D sprite effects (Sce_espr3d_on).
 - The map hint (St_map_hint): RE-Play has no map screen.
 - Objects carried by another (Super_set) turn with their parent's yaw only.

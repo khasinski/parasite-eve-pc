@@ -9,6 +9,7 @@
 
 struct PeReEnemyPlacement;
 struct PeReSceneActor;
+struct PeReActorShadow;
 typedef int (*ReHostCallback)(void *event, void *user);
 
 /* Held buttons, active high in RE's byte order. */
@@ -213,6 +214,9 @@ typedef struct ReHost {
      * drawn from dy[n] lines further down and moved dx[n] pixels (dx <= 0, left); 0, 0 leaves a line as
      * it is. NULL, NULL when there are none. Sent every frame the room runs. */
     void (*screen_lines)(const int16_t *dx, const int16_t *dy);
+    /* Optional. Actor floor shadows set by room scripts (RE2 Kage_set). Sent every frame the room runs;
+     * NULL, 0 clears them. */
+    void (*set_shadows)(const struct PeReActorShadow *shadows, int count);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

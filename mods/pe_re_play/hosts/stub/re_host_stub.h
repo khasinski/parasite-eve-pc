@@ -57,6 +57,10 @@ typedef struct ReHostStubState {
     int shake_dx, shake_dy, last_shake_dx, last_shake_dy, saw_shake;
     int saw_lines, lines_nonzero;
     int rumble_small, rumble_large, saw_rumble;
+    int shadow_count, saw_shadows;
+    int last_shadow_work;
+    uint8_t last_shadow_rgb[3];
+    int16_t last_shadow_half_x, last_shadow_half_z;
 
     /* Lifecycle & title hooks registered by the runtime */
     ReHostCallback frame, save_read, new_game, save_committed;

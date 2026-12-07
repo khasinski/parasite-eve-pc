@@ -1,5 +1,6 @@
 /* Standalone stub ReHost adapter: proves the ReHost boundary without any PE1 engine code. */
 #include "re_host_stub.h"
+#include "pe_re_scd.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -164,6 +165,18 @@ static void stub_screen_lines(const int16_t *dx, const int16_t *dy) {
         }
     }
 }
+static void stub_set_shadows(const PeReActorShadow *shadows, int count) {
+    s.shadow_count = shadows && count > 0 ? count : 0;
+    if (s.shadow_count > 0) {
+        s.saw_shadows = 1;
+        s.last_shadow_work = shadows[0].work;
+        s.last_shadow_rgb[0] = shadows[0].r;
+        s.last_shadow_rgb[1] = shadows[0].g;
+        s.last_shadow_rgb[2] = shadows[0].b;
+        s.last_shadow_half_x = shadows[0].half_x;
+        s.last_shadow_half_z = shadows[0].half_z;
+    }
+}
 
 const ReHost *re_host(void) {
     static const ReHost k_full = {
@@ -216,6 +229,7 @@ const ReHost *re_host(void) {
         .player_poisoned = stub_player_poisoned,
         .player_cure_poison = stub_player_cure_poison,
         .screen_lines = stub_screen_lines,
+        .set_shadows = stub_set_shadows,
     };
 
     /* Minimal host: only required callbacks up through bind_lifecycle; struct_size truncated
