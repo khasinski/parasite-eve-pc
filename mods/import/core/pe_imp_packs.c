@@ -12,7 +12,7 @@
 #include "pe_imp_internal.h"
 
 static const char k_license[] =
-    "These costumes were built on this computer or console by Parasite Eve PC's importer (F1 > Import)\n"
+    "These costumes were built on this computer or console by the game's importer (F1 > Import)\n"
     "from the player's own copy of another game. The models and textures belong to that game's owner.\n"
     "For personal use only: do not share, upload or sell this pack.\n";
 
@@ -54,7 +54,7 @@ int pe_imp_pack_character(const char *packs, const PeImpAsset *a, const char *bu
         char title[96];
         snprintf(title, sizeof title, "%s (built locally)", pe_imp_game_title(game));
         pj_write_string(f, title);
-        fputs(",\n  \"version\": \"1\",\n  \"author\": \"built with Parasite Eve PC's importer\",\n"
+        fputs(",\n  \"version\": \"1\",\n  \"author\": \"built with the game's importer\",\n"
               "  \"license\": \"personal use only, see LICENSE\",\n  \"kind\": \"assets\",\n  \"min_wardrobe\": 1\n}\n", f);
         if (fclose(f)) { if (why && n) snprintf(why, n, "can't write %s", path); return -1; }
     }

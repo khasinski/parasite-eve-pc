@@ -288,6 +288,12 @@ static int enable_progress(void)
     return pe_extension_enable(&s_progress) == PE_REG_OK ? 0 : -1;
 }
 
+/* Parasite Eve, as the shared runtime names it: the title switcher's first channel, the pause menu. */
+static const ReHostGame k_pe1_game = {
+    .id = "pe1", .label = "PARASITE EVE", .name = "Parasite Eve", .crossover = "AYA BREA CROSSOVER",
+    .accent = {122, 208, 232}
+};
+
 const ReHost *re_host(void) {
     static const ReHost host = {
         .struct_size = sizeof host,
@@ -365,6 +371,7 @@ const ReHost *re_host(void) {
         .title_movie_stop = pe_re_stage_title_movie_stop,
         .title_picture = pe_re_stage_title_picture,
         .set_host_blackout = pe_re_stage_set_blackout,
+        .game = &k_pe1_game,
     };
     return &host;
 }

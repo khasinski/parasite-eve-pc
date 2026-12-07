@@ -623,9 +623,16 @@ static void open_title(void);
 static void stop(void);
 static void update_crash_note(int force);
 enum { PAUSE_RESUME, PAUSE_UNSTICK, PAUSE_LAST_ROOM, PAUSE_TITLE, PAUSE_QUIT, PAUSE_REPORT };
+/* The host game's name in sentences, from its ReHostGame. */
+static const char *host_game_name(void) {
+    const ReHost *h = re_host();
+    return RE_HOST_HAS(h, game) && h->game->name ? h->game->name : "the host game";
+}
 static void open_pause(void) {
-    static const char *const options[] = {"Resume", "Unstick scene", "Back to last room", "RE2 title menu",
-                                          "Back to Parasite Eve", "Write a bug report"};
+    static char back[64];
+    snprintf(back, sizeof back, "Back to %s", host_game_name());
+    const char *const options[] = {"Resume", "Unstick scene", "Back to last room", "RE2 title menu",
+                                   back, "Write a bug report"};
     if (re_host()->choose("Paused", options, 6, PAUSE_RESUME)) s_pick = PICK_PAUSE;
 }
 static void bug_report(void);
@@ -762,13 +769,13 @@ static void picked(void) {
         else if (c == PAUSE_LAST_ROOM) {
             if (load_checkpoint()) say("There's no checkpoint for the last room yet.");
             else resume();
-        } else if (c == PAUSE_TITLE) {                    /* out of the room, then the menu once PE's field is free */
+        } else if (c == PAUSE_TITLE) {                    /* out of the room, then the menu once the host's field is free */
             stop();
             s_resume = 0;
             s_title = TITLE_WAIT_FIELD;
             snprintf(s_status, sizeof s_status, "Opening the RE2 title menu...");
         }
-        else if (c == PAUSE_QUIT) { stop(); snprintf(s_status, sizeof s_status, "Back in Parasite Eve. Continue picks the RE game up again."); }
+        else if (c == PAUSE_QUIT) { stop(); snprintf(s_status, sizeof s_status, "Back in %s. Continue picks the RE game up again.", host_game_name()); }
         return;
     }
     if (c < 0) return;                                      /* backed out */
@@ -1205,6 +1212,7 @@ static void format_re2_hint(const PeReSaved *saved, char *out, size_t n) {
 static void sync_title_ui_info(void) {
     if (!s_title_ui_synced) {
         s_title_ui_synced = 1;
+        pe_re_title_set_host_game(&s_title_ui, RE_HOST_HAS(re_host(), game) ? re_host()->game : NULL);
         pe_re_title_clear_games(&s_title_ui);
         /* Register only imported playable games (RE1/RE3 appear automatically once playable). */
         for (int i = 0; i < PE_RE_GAMES; ++i) {
@@ -1397,7 +1405,7 @@ static int on_frame(void *ctx, void *user) {
         }
         s_typing = TYPE_NONE;
     }
-    if (re_host()->native_menu_active()) {            /* PE's own menu (the save screen) has the pad */
+    if (re_host()->native_menu_active()) {            /* the host's own menu (the save screen) has the pad */
         pe_re_music_suspend();
         return 0;
     }

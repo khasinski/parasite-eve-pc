@@ -19,7 +19,7 @@ enum {
 };
 
 typedef enum ReTitleState {
-    RE_TITLE_STATE_PE_NATIVE = 0,
+    RE_TITLE_STATE_NATIVE = 0,
     RE_TITLE_STATE_BROWSE_SWITCHER,
     RE_TITLE_STATE_TRANSITION,
     RE_TITLE_STATE_RE_MENU,
@@ -40,7 +40,7 @@ typedef enum ReTitleAction {
 typedef struct ReTitleGameDesc {
     const char *id;            /* "pe1", "re2", "re1", "re3" */
     const char *label;         /* "PARASITE EVE", "RESIDENT EVIL 2" */
-    const char *title_bgm;     /* e.g. "re2:music/main00", NULL for PE1 */
+    const char *title_bgm;     /* e.g. "re2:music/main00", NULL for the host game */
     const char *title_bg_pic;  /* optional native 320x240 TIM background (e.g. "re2:title/bg") */
     const char *title_ui_pic;  /* optional native TIM logo/menu sheet (e.g. "re2:title/ui") */
     const char *backdrop_mov;  /* e.g. "re2:movie/titlel" */
@@ -65,7 +65,7 @@ typedef struct ReTitleResumeInfo {
 typedef struct PeReTitle {
     ReTitleGameDesc games[RE_TITLE_MAX_GAMES];
     int game_count;
-    int active_game;       /* index in games[], 0 = PE */
+    int active_game;       /* index in games[], 0 = the host game */
     int browse_game;       /* highlighted game while browsing switcher */
     int target_game;       /* destination during transition */
     int trans_dir;         /* +1 left-to-right, -1 right-to-left */
@@ -88,25 +88,28 @@ typedef struct PeReTitle {
     ReTitleAction pending_action;
     ReTitleResumeInfo resume;
 
-    int pe_snap_valid;
+    int native_snap_valid;
     int re_backdrop_valid;
     int re_backdrop_game;
     int re_backdrop_alt;
     int music_active;
-    int pe_bar_dirty;
+    int native_bar_dirty;
 
-    uint8_t *pe_snap;      /* 320*240*3 RGB24 snapshot of PE's native title */
+    uint8_t *native_snap;  /* 320*240*3 RGB24 snapshot of the host's native title */
     uint8_t *re_backdrop;  /* 320*240*3 RGB24 decoded backdrop for active RE game */
     uint8_t *frame_buf;    /* 320*240*3 RGB24 scratch composite buffer */
     uint8_t *ui_pal0;      /* optional decoded native UI sheet (palette 0 = silver) */
     uint8_t *ui_pal1;      /* optional decoded native UI sheet (palette 1 = crimson/logo) */
     unsigned ui_w, ui_h;
     int ui_game;
+    ReHostGame host_game;  /* channel 0: the host game (pe_re_title_set_host_game) */
 } PeReTitle;
 
 void pe_re_title_init(PeReTitle *t);
 void pe_re_title_shutdown(PeReTitle *t);
-/* Modular game registration: clear resets to PE1 only; add_game/add_known append imported games. */
+/* The host game's channel (NULL: a plain "host game" entry). Takes effect at the next clear_games. */
+void pe_re_title_set_host_game(PeReTitle *t, const ReHostGame *game);
+/* Modular game registration: clear resets to the host game only; add_game/add_known append imported games. */
 void pe_re_title_clear_games(PeReTitle *t);
 int pe_re_title_add_game(PeReTitle *t, const ReTitleGameDesc *desc);
 int pe_re_title_add_known(PeReTitle *t, const char *game_id, int playable);

@@ -1209,7 +1209,18 @@ static void test_title_switcher(void) {
     pe_re_title_clear_games(&t);
     CHECK(pe_re_title_add_known(&t, "re2", 1) == 1);
     CHECK(pe_re_title_add_known(&t, "re3", 0) == 1);
-    CHECK(t.game_count == 3); /* PE, RE2, RE3 */
+    CHECK(t.game_count == 3); /* the host game, RE2, RE3 */
+    CHECK(!strcmp(t.games[0].id, "host") && !strcmp(t.games[0].label, "HOST GAME"));   /* no ReHostGame */
+    {
+        PeReTitle named;
+        const ReHostGame game = {.id = "pe2", .label = "SECOND HOST", .name = "Second Host", .accent = {1, 2, 3}};
+        pe_re_title_init(&named);
+        pe_re_title_set_host_game(&named, &game);
+        pe_re_title_clear_games(&named);
+        CHECK(named.game_count == 1 && !strcmp(named.games[0].id, "pe2") && !strcmp(named.games[0].label, "SECOND HOST"));
+        CHECK(named.games[0].accent[2] == 3 && !strcmp(named.host_game.crossover, "CROSSOVER"));
+        pe_re_title_shutdown(&named);
+    }
 
     /* 1. Browse without committing; cancel with Circle must suppress native until Circle is released. */
     ReHostTitleEvent ev = {.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
@@ -1218,7 +1229,7 @@ static void test_title_switcher(void) {
 
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CIRCLE, .dt_ms = 33};
     pe_re_title_event(&t, &host, &ev);
-    CHECK(t.state == RE_TITLE_STATE_PE_NATIVE && t.active_game == 0 && ev.suppress_native == 1);
+    CHECK(t.state == RE_TITLE_STATE_NATIVE && t.active_game == 0 && ev.suppress_native == 1);
     /* While Circle is still held on the next frame, PE native input remains suppressed! */
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CIRCLE, .dt_ms = 33};
     pe_re_title_event(&t, &host, &ev);
@@ -1262,13 +1273,13 @@ static void test_title_switcher(void) {
         ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 80};
         pe_re_title_event(&t, &host, &ev);
     }
-    CHECK(t.state == RE_TITLE_STATE_PE_NATIVE && t.active_game == 0 && t.pe_bar_dirty == 2);
+    CHECK(t.state == RE_TITLE_STATE_NATIVE && t.active_game == 0 && t.native_bar_dirty == 2);
     /* Both double-buffered VRAM pages must restore before PE native regains input. */
     for (int p = 0; p < 2; ++p) {
         ev = (ReHostTitleEvent){.stage = 2, .menu_ready = 1};
         pe_re_title_event(&t, &host, &ev);
     }
-    CHECK(t.pe_bar_dirty == 0);
+    CHECK(t.native_bar_dirty == 0);
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
     pe_re_title_event(&t, &host, &ev);
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};

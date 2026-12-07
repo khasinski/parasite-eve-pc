@@ -748,7 +748,7 @@ static void build(void) {
         const PeWardrobePacksApi *w = pe_service_get("wardrobe_packs", 1);
         int n = !tg->place && w && w->struct_size >= sizeof *w ? w->add_new(added, sizeof added) : 0;
         snprintf(s_build, sizeof s_build, "%s built (%s). %s", it->label, log,
-                 tg->place ? "" : n ? "It's in the Wardrobe now." : "Rebuilt: it shows when Aya next changes clothes or the game restarts.");
+                 tg->place ? "" : n ? "It's in the Wardrobe now." : "Rebuilt: it shows at the next change of clothes or when the game restarts.");
     }
     pe_mod_log(MOD_ID, "build: %s", s_build);
     pe_toast(s_build);

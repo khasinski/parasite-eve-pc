@@ -65,6 +65,16 @@ typedef struct ReRoundEntry {
     unsigned count;           /* rounds in reserve */
 } ReRoundEntry;
 
+/* The host game, as the shared runtime names it to the player: the title switcher's first channel and
+ * the pause menu's way back. Absent: a plain "host game" entry. */
+typedef struct ReHostGame {
+    const char *id;            /* the switcher's id for it, such as "pe1" */
+    const char *label;         /* its channel name, in capitals */
+    const char *name;          /* in sentences ("Back to ...") */
+    const char *crossover;     /* under a playable imported game's name on the switcher */
+    uint8_t accent[3];         /* its channel's RGB accent */
+} ReHostGame;
+
 typedef struct ReHost {
     uint32_t struct_size;
     void (*init)(const char *mod_id, const char *store);
@@ -179,6 +189,8 @@ typedef struct ReHost {
     void (*open_re2_load_screen)(void);
     /* Optional. Skip rendering the host PE room (e.g. Central Park) and draw black while an imported session is loading/transitioning. */
     void (*set_host_blackout)(int on);
+    /* Optional. The host game's names (ReHostGame); the table lasts for the process. */
+    const ReHostGame *game;
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

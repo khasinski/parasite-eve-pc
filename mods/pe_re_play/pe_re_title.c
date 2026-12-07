@@ -141,10 +141,10 @@ static void draw_text_centered(uint8_t *buf, int cx, int y, const char *s, int s
 }
 
 static int ensure_buffers(PeReTitle *t) {
-    if (!t->pe_snap) t->pe_snap = calloc(1, RGB24_BYTES);
+    if (!t->native_snap) t->native_snap = calloc(1, RGB24_BYTES);
     if (!t->re_backdrop) t->re_backdrop = calloc(1, RGB24_BYTES);
     if (!t->frame_buf) t->frame_buf = calloc(1, RGB24_BYTES);
-    return t->pe_snap && t->re_backdrop && t->frame_buf;
+    return t->native_snap && t->re_backdrop && t->frame_buf;
 }
 
 static void play_sfx(const PeReTitle *t, const ReHost *host, int kind) {
@@ -358,7 +358,7 @@ static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
         fill_rect(buf, 54, 108, 212, 92, 0, 0, 0, 175);
         draw_text_centered(buf, 160, 22, g->label, 2, 245, 238, 232, 255);
         draw_text_centered(buf, 160, 42,
-                           g->playable ? "AYA BREA CROSSOVER" : "PREVIEW CHANNEL - INTRO ONLY",
+                           g->playable ? t->host_game.crossover : "PREVIEW CHANNEL - INTRO ONLY",
                            1, g->accent[0], g->accent[1], g->accent[2], 230);
     }
     if (g->theme_primary && g->theme_alt) {
@@ -421,8 +421,8 @@ static void compose_transition(PeReTitle *t, uint8_t *buf) {
     const ReTitleGameDesc *dst = &t->games[t->target_game];
     if (t->trans_ms < RE_TITLE_TRANS_DEPART_MS) {
         const int p = (int)(t->trans_ms * 255u / RE_TITLE_TRANS_DEPART_MS);
-        if (t->active_game == 0 && t->pe_snap_valid) {
-            memcpy(buf, t->pe_snap, RGB24_BYTES);
+        if (t->active_game == 0 && t->native_snap_valid) {
+            memcpy(buf, t->native_snap, RGB24_BYTES);
         } else {
             compose_re_menu(t, buf, 0);
         }
@@ -453,7 +453,7 @@ static void compose_transition(PeReTitle *t, uint8_t *buf) {
         const int p = (int)((t->trans_ms - RE_TITLE_TRANS_SWAP_MS) * 255u / (unsigned)(span > 0 ? span : 1));
         const int bright = p > 255 ? 255 : p;
         if (t->active_game == 0) {
-            if (t->pe_snap_valid) memcpy(buf, t->pe_snap, RGB24_BYTES);
+            if (t->native_snap_valid) memcpy(buf, t->native_snap, RGB24_BYTES);
             else memset(buf, 0, RGB24_BYTES);
             draw_channel_bar(t, buf, 0);
         } else {
@@ -467,11 +467,11 @@ static void compose_transition(PeReTitle *t, uint8_t *buf) {
 
 static void start_transition(PeReTitle *t, const ReHost *host, int target, int dir, unsigned held) {
     if (t->active_game == 0 && host && RE_HOST_HAS(host, title_snapshot_native) && ensure_buffers(t)) {
-        /* Always refresh PE's snapshot right before leaving, and clear the channel bar band
-         * so the active browse bar is never baked into the saved PE screen. */
-        t->pe_snap_valid = host->title_snapshot_native(t->pe_snap);
-        if (t->pe_snap_valid) {
-            memset(t->pe_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3, 0, RE_TITLE_BAR_H * RE_TITLE_W * 3);
+        /* Always refresh the host's snapshot right before leaving, and clear the channel bar band
+         * so the active browse bar is never baked into the saved host screen. */
+        t->native_snap_valid = host->title_snapshot_native(t->native_snap);
+        if (t->native_snap_valid) {
+            memset(t->native_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3, 0, RE_TITLE_BAR_H * RE_TITLE_W * 3);
         }
     }
     t->target_game = target;
@@ -541,27 +541,40 @@ static const ReTitleGameDesc k_known_title_games[] = {
     },
 };
 
+void pe_re_title_set_host_game(PeReTitle *t, const ReHostGame *game) {
+    static const ReHostGame plain = {
+        .id = "host", .label = "HOST GAME", .name = "the host game", .crossover = "CROSSOVER",
+        .accent = {200, 200, 200}
+    };
+    t->host_game = game && game->id && game->label ? *game : plain;
+    if (!t->host_game.name) t->host_game.name = plain.name;
+    if (!t->host_game.crossover) t->host_game.crossover = plain.crossover;
+}
+
 void pe_re_title_init(PeReTitle *t) {
     memset(t, 0, sizeof *t);
     t->re_backdrop_game = -1;
     t->ui_game = -1;
+    pe_re_title_set_host_game(t, NULL);
 }
 
 void pe_re_title_shutdown(PeReTitle *t) {
     stop_title_music(t);
     clear_ui_sheets(t);
-    free(t->pe_snap);
+    free(t->native_snap);
     free(t->re_backdrop);
     free(t->frame_buf);
     memset(t, 0, sizeof *t);
     t->re_backdrop_game = -1;
     t->ui_game = -1;
+    pe_re_title_set_host_game(t, NULL);
 }
 
 void pe_re_title_clear_games(PeReTitle *t) {
     t->game_count = 0;
+    const ReHostGame *h = &t->host_game;
     t->games[t->game_count++] = (ReTitleGameDesc){
-        .id = "pe1", .label = "PARASITE EVE", .accent = {122, 208, 232}, .playable = 1
+        .id = h->id, .label = h->label, .accent = {h->accent[0], h->accent[1], h->accent[2]}, .playable = 1
     };
     if (t->active_game >= t->game_count) t->active_game = 0;
     if (t->browse_game >= t->game_count) t->browse_game = t->active_game;
@@ -629,7 +642,7 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
     t->prev_buttons = btn;
 
     /* If returning from an RE session, land straight onto that RE title screen once menu_ready. */
-    if (t->return_to_re > 0 && t->state == RE_TITLE_STATE_PE_NATIVE) {
+    if (t->return_to_re > 0 && t->state == RE_TITLE_STATE_NATIVE) {
         t->active_game = t->return_to_re;
         t->browse_game = t->active_game;
         t->return_to_re = 0;
@@ -640,13 +653,13 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
     }
 
     switch (t->state) {
-        case RE_TITLE_STATE_PE_NATIVE:
-            /* Wait until PE's top-level [parasite eve] menu rows are live. */
+        case RE_TITLE_STATE_NATIVE:
+            /* Wait until the host's top-level menu rows are live (menu_ready). */
             if (!ev->menu_ready) {
-                t->pe_snap_valid = 0;
+                t->native_snap_valid = 0;
                 return;
             }
-            if (t->pe_bar_dirty > 0) {
+            if (t->native_bar_dirty > 0) {
                 /* Hold native input for 2 frames while both double-buffered VRAM pages restore. */
                 ev->suppress_native = 1;
                 ev->skip_redraw = 1;
@@ -685,14 +698,14 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
                 if (t->browse_game != t->active_game) {
                     start_transition(t, host, t->browse_game, t->trans_dir, btn | commit_btn);
                 } else {
-                    t->state = (t->active_game == 0) ? RE_TITLE_STATE_PE_NATIVE : RE_TITLE_STATE_RE_MENU;
+                    t->state = (t->active_game == 0) ? RE_TITLE_STATE_NATIVE : RE_TITLE_STATE_RE_MENU;
                     t->wait_release_mask |= btn | commit_btn;
                     play_sfx(t, host, RE_TITLE_SFX_CANCEL);
                 }
             } else if ((edges & (RE_TITLE_CIRCLE | RE_TITLE_UP | RE_TITLE_DOWN)) ||
                        t->browse_ms >= RE_TITLE_BROWSE_TIMEOUT_MS) {
                 t->browse_game = t->active_game;
-                t->state = (t->active_game == 0) ? RE_TITLE_STATE_PE_NATIVE : RE_TITLE_STATE_RE_MENU;
+                t->state = (t->active_game == 0) ? RE_TITLE_STATE_NATIVE : RE_TITLE_STATE_RE_MENU;
                 t->wait_release_mask |= btn;
                 if (edges) play_sfx(t, host, RE_TITLE_SFX_CANCEL);
             }
@@ -726,9 +739,9 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
                 }
             }
             if (t->trans_ms >= RE_TITLE_TRANS_TOTAL_MS) {
-                t->state = (t->active_game == 0) ? RE_TITLE_STATE_PE_NATIVE : RE_TITLE_STATE_RE_MENU;
+                t->state = (t->active_game == 0) ? RE_TITLE_STATE_NATIVE : RE_TITLE_STATE_RE_MENU;
                 t->wait_release_mask |= btn;
-                if (t->active_game == 0) t->pe_bar_dirty = 2; /* restore both double-buffered pages */
+                if (t->active_game == 0) t->native_bar_dirty = 2; /* restore both double-buffered pages */
             }
             break;
 
@@ -850,22 +863,22 @@ static void tick_stage_input(PeReTitle *t, const ReHost *host, ReHostTitleEvent 
 static void tick_stage_render(PeReTitle *t, const ReHost *host) {
     if (t->game_count <= 1 || !host || !RE_HOST_HAS(host, title_draw_rgb24) || !ensure_buffers(t)) return;
 
-    if (t->state == RE_TITLE_STATE_PE_NATIVE) {
-        if (!t->pe_snap_valid && RE_HOST_HAS(host, title_snapshot_native)) {
-            t->pe_snap_valid = host->title_snapshot_native(t->pe_snap);
+    if (t->state == RE_TITLE_STATE_NATIVE) {
+        if (!t->native_snap_valid && RE_HOST_HAS(host, title_snapshot_native)) {
+            t->native_snap_valid = host->title_snapshot_native(t->native_snap);
         }
-        if (t->pe_bar_dirty > 0 && t->pe_snap_valid) {
-            /* Restore full PE screen on BOTH double-buffered pages after returning from RE. */
-            memcpy(t->frame_buf, t->pe_snap, RGB24_BYTES);
+        if (t->native_bar_dirty > 0 && t->native_snap_valid) {
+            /* Restore the full host screen on BOTH double-buffered pages after returning from RE. */
+            memcpy(t->frame_buf, t->native_snap, RGB24_BYTES);
             draw_channel_bar(t, t->frame_buf, 0);
             host->title_draw_rgb24(t->frame_buf, 0, RE_TITLE_H);
-            t->pe_bar_dirty--;
+            t->native_bar_dirty--;
             return;
         }
-        /* Composite only the bottom 28-px channel strip over PE's saved strip. */
-        if (t->pe_snap_valid) {
+        /* Composite only the bottom 28-px channel strip over the host's saved strip. */
+        if (t->native_snap_valid) {
             memcpy(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
-                   t->pe_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
+                   t->native_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
                    RE_TITLE_BAR_H * RE_TITLE_W * 3);
         } else {
             memset(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3, 0, RE_TITLE_BAR_H * RE_TITLE_W * 3);
@@ -876,9 +889,9 @@ static void tick_stage_render(PeReTitle *t, const ReHost *host) {
     }
 
     if (t->state == RE_TITLE_STATE_BROWSE_SWITCHER && t->active_game == 0) {
-        if (t->pe_snap_valid) {
+        if (t->native_snap_valid) {
             memcpy(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
-                   t->pe_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
+                   t->native_snap + RE_TITLE_BAR_Y * RE_TITLE_W * 3,
                    RE_TITLE_BAR_H * RE_TITLE_W * 3);
         } else {
             memset(t->frame_buf + RE_TITLE_BAR_Y * RE_TITLE_W * 3, 0, RE_TITLE_BAR_H * RE_TITLE_W * 3);
@@ -918,8 +931,8 @@ void pe_re_title_event(PeReTitle *t, const ReHost *host, ReHostTitleEvent *ev) {
         return;
     }
     if (ev->stage == 2) {
-        /* Only render on PE native once PE's menu rows are ready (avoid drawing over logo fade). */
-        if (t->state == RE_TITLE_STATE_PE_NATIVE && !ev->menu_ready) return;
+        /* Only render on the host's native title once its menu rows are ready (avoid drawing over logo fade). */
+        if (t->state == RE_TITLE_STATE_NATIVE && !ev->menu_ready) return;
         tick_stage_render(t, host);
     }
 }
