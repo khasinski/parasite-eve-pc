@@ -316,7 +316,7 @@ typedef struct {
     int naot_on;
     PeReEffect effects[PE_RE_EFFECT_MAX];
     int effect_count;
-    int heals;                                 /* Plc_heal run: the player to full life, for a host that keeps it */
+    int heals;                                 /* Plc_heal run (the host's heal does it, when it has one) */
     uint8_t se_scaled, se_percent;             /* Se_vol: effects at se_percent of their volume while scaled */
     PeReFade fade[PE_RE_FADES];                /* Sce_fade_set / Sce_fade_adjust, off on entry */
     int8_t shake_dx, shake_dy;                 /* Sce_shake_on this tick: the picture moved by (0, 0 none) */
@@ -372,6 +372,11 @@ typedef struct {
     /* Item_aot_set2 / Sce_em_set2 (Extreme Battle): is this the room's first visit (Map_flg clear)? Only
      * then do they roll whether each placement is there this time. NULL: never rolled, so all of them are. */
     int (*first_visit)(void *ctx);
+    /* The player's condition (SCE2.C Plc_heal, Poison_ck, Poison_clr): life back to full with no poison;
+     * poisoned now?; the poison gone. NULL: Plc_heal is only counted, nobody is poisoned. */
+    void (*heal)(void *ctx);
+    int (*poisoned)(void *ctx);
+    void (*cure_poison)(void *ctx);
 } PeReScdHost;
 
 /* Enter room `l`: start its init and main tasks and run every task until it yields. RE2 only;

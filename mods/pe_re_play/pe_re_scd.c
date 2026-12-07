@@ -967,7 +967,9 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return clear ? CONTINUE : FALSE_COND;
     }
-    case OP_POISON_CK: t->pc += n; return FALSE_COND;     /* Poison_timer: RE-Play has no poison yet */
+    case OP_POISON_CK:                                     /* SCE2.C Poison_ck: Poison_timer running */
+        t->pc += n;
+        return vm->host && vm->host->poisoned && vm->host->poisoned(vm->host->ctx) ? CONTINUE : FALSE_COND;
     case OP_BREAK_POINT: t->pc += n; return CONTINUE;
     case OP_FADE_SET:                                      /* SCE2.C Sce_fade_set through MAIN.C Fade_set: */
         if (ins[1] < PE_RE_FADES) {                        /* fade ins[1], blend ins[2], mask ins[3], step */
@@ -1002,11 +1004,13 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;     /* SCE1.C Break_point: a debugger's stop, nothing in retail */
     case OP_PLC_HEAL:                                      /* SCE2.C Plc_heal: full life, the poison gone */
-        vm->run->heals++;                                  /* for a host that keeps the player's life; none does yet */
+        vm->run->heals++;
+        if (vm->host && vm->host->heal) vm->host->heal(vm->host->ctx);
         t->pc += n;
         return CONTINUE;
     case OP_POISON_CLR:                                    /* SCE2.C Poison_clr: no poison, and the player's */
         release_player(vm->run);                           /* routine back to normal control (Routine 1, 0, 0, 0) */
+        if (vm->host && vm->host->cure_poison) vm->host->cure_poison(vm->host->ctx);
         t->pc += n;
         return CONTINUE;
     case OP_EVT_NEXT2: t->pc += n; return CONTINUE;       /* SCE2.C Evt_next2: the partner's life to 200 and on, */

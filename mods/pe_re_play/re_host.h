@@ -204,6 +204,11 @@ typedef struct ReHost {
     /* Optional. The pad's motors as the scripts drive them (Vib_set0/1, Vib_fade_set): the small one on
      * or off, the large one's power 0-255. Sent every frame the room runs; 0, 0 when they stop. */
     void (*rumble)(int small, int large);
+    /* Optional. The scripts' player condition (RE2 Plc_heal, Poison_ck, Poison_clr): the host's player
+     * to full life with no poison; is the player poisoned now; the poison gone (an immunity stays). */
+    void (*player_heal)(void);
+    int (*player_poisoned)(void);
+    void (*player_cure_poison)(void);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

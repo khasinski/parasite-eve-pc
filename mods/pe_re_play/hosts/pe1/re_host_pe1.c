@@ -6,6 +6,8 @@
 #include "pe_game.h"
 #include "pe_extension_section.h"
 #include "pe_mod_host.h"
+#include "pe1/aya.h"
+#include "pe1/battle_ailment.h"
 #include "pe1/field_movement.h"
 #include "pe1/akao/spu_voice.h"
 #include "pe1/game_state.h"
@@ -295,6 +297,25 @@ static const ReHostGame k_pe1_game = {
     .accent = {122, 208, 232}
 };
 
+/* RE2's Plc_heal / Poison_ck / Poison_clr on Aya. Her life is in two places, her combatant and the saved
+ * character; poison is her combatant's state (battle_ailment.h), where Cure-P's immunity is kept too. */
+static void pe1_player_heal(void) {
+    Combatant *aya = pe_aya_core();
+    if (aya) {
+        aya->curHP = aya->maxHP;
+        if ((aya->stateFlags & AYA_POISON_MASK) == AYA_POISON) aya->stateFlags &= ~AYA_POISON_MASK;
+    }
+    g_AyaSaveState.current_hp = g_AyaSaveState.max_hp;
+}
+static int pe1_player_poisoned(void) {
+    const Combatant *aya = pe_aya_core();
+    return aya && (aya->stateFlags & AYA_POISON_MASK) == AYA_POISON;
+}
+static void pe1_player_cure_poison(void) {
+    Combatant *aya = pe_aya_core();
+    if (aya && (aya->stateFlags & AYA_POISON_MASK) == AYA_POISON) aya->stateFlags &= ~AYA_POISON_MASK;
+}
+
 const ReHost *re_host(void) {
     static const ReHost host = {
         .struct_size = sizeof host,
@@ -377,6 +398,9 @@ const ReHost *re_host(void) {
         .screen_fade = pe_re_stage_screen_fade,
         .screen_shake = pe_re_stage_screen_shake,
         .rumble = pe_re_stage_rumble,
+        .player_heal = pe1_player_heal,
+        .player_poisoned = pe1_player_poisoned,
+        .player_cure_poison = pe1_player_cure_poison,
     };
     return &host;
 }

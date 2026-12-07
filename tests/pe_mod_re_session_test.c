@@ -1284,6 +1284,35 @@ static void test_extreme_placements(void) {
     free(logic);
 }
 
+static int s_poison, s_heals;
+static int test_poisoned(void *ctx) { (void)ctx; return s_poison; }
+static void test_cure(void *ctx) { (void)ctx; s_poison = 0; }
+static void test_heal(void *ctx) { (void)ctx; s_heals++, s_poison = 0; }
+
+/* Poison_ck asks the host; Poison_clr and Plc_heal tell it. */
+static void test_player_condition(void) {
+    const uint8_t code[] = {
+        0x06, 0, 7, 0, 0x86, 0x22, 4, 0x60, 1, 0x08, 0,        /* poisoned: bit 0x60 */
+        0x87,                                                  /* cured */
+        0x06, 0, 7, 0, 0x86, 0x22, 4, 0x61, 1, 0x08, 0,        /* poisoned still: bit 0x61 */
+        0x83,                                                  /* healed */
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeReScdHost host = {0};
+    host.poisoned = test_poisoned, host.cure_poison = test_cure, host.heal = test_heal;
+    s_poison = 1, s_heals = 0;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && pe_re_flag(&flags, 4, 0x60) && !pe_re_flag(&flags, 4, 0x61));
+    CHECK(s_heals == 1 && run.heals == 1 && !s_poison);
+    pe_re_scd_run(logic, &flags, NULL, &run);              /* no host: never poisoned, heal counted */
+    CHECK(run.skipped == 0 && run.heals == 1);
+    free(logic);
+}
+
 /* calc's shifts by 16-31, as the R3000 shifts (the count's low 5 bits): a value shifted out, or down
  * to its sign. */
 static void test_calc_shifts(void) {
@@ -1733,6 +1762,7 @@ int main(int argc, char **argv) {
     test_room_looks();
     test_vibration();
     test_extreme_placements();
+    test_player_condition();
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();

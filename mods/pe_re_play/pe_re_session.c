@@ -143,6 +143,9 @@ static void equip(void *ctx, uint16_t item) {
     for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++)
         if (p->weapons[i].item == item) { p->equipped_weapon = item; return; }
 }
+static void heal(void *ctx) { PeReSession *s = ctx; if (s->heal) s->heal(); }
+static int poisoned(void *ctx) { const PeReSession *s = ctx; return s->poisoned && s->poisoned(); }
+static void cure_poison(void *ctx) { PeReSession *s = ctx; if (s->cure_poison) s->cure_poison(); }
 static const PeRe2RoomCollision *room_collision(void *ctx) {
     const PeReSession *s = ctx;
     return s->collision ? s->collision() : NULL;
@@ -180,6 +183,7 @@ static int core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEff
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
                      equipped_count, room_collision, equip};
+    h.heal = heal, h.poisoned = poisoned, h.cure_poison = cure_poison;
     return h;
 }
 

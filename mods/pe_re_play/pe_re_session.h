@@ -87,6 +87,11 @@ typedef struct {
     /* Weapon_chg: the host equips `item` (0: its own weapon) and keeps progress.equipped_weapon. NULL:
      * the session sets progress.equipped_weapon itself, for a carried weapon or 0. */
     void (*equip_weapon)(uint16_t item);
+    /* Plc_heal / Poison_ck / Poison_clr: the host's player to full life without poison, poisoned now?,
+     * the poison gone. NULL: no one's life changes and no one is poisoned. */
+    void (*heal)(void);
+    int (*poisoned)(void);
+    void (*cure_poison)(void);
     PeRePickupRoute pickup_ammo;
     PeRePickupRoute pickup_weapon;
     int doors_taken;
