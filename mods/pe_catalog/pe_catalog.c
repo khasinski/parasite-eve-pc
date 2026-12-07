@@ -132,7 +132,8 @@ static int pe_armor_bag_bonus_after(const ItemDataRecord *rec, int slot, int new
 /* True when resizing the equipped armor's bag bonus from `old_bonus` to `new_bonus` cannot strand
  * any carried item. Growing or staying at the same effective limit is always safe. */
 static int pe_bag_can_resize(int old_bonus, int new_bonus) {
-    const int old_limit = pe_bag_clamp_limit(old_bonus);
+    const int effective_old = g_InvBonusSlotCount > old_bonus ? g_InvBonusSlotCount : old_bonus;
+    const int old_limit = pe_bag_clamp_limit(effective_old);
     const int new_limit = pe_bag_clamp_limit(new_bonus);
     int tail_used = 0, lower_free = 0, i;
     if (new_limit >= old_limit) return 1;
@@ -148,7 +149,8 @@ static int pe_bag_can_resize(int old_bonus, int new_bonus) {
  * equipped-slot indices consistent, then update g_InvBonusSlotCount immediately. */
 static void pe_bag_apply_resize(int old_bonus, int new_bonus) {
     s16 *bag = g_AyaSaveState.inventory_items;
-    const int old_limit = pe_bag_clamp_limit(old_bonus);
+    const int effective_old = g_InvBonusSlotCount > old_bonus ? g_InvBonusSlotCount : old_bonus;
+    const int old_limit = pe_bag_clamp_limit(effective_old);
     const int new_limit = pe_bag_clamp_limit(new_bonus);
     if (new_limit < old_limit) {
         int from, hole = 0;
