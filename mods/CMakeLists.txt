@@ -775,14 +775,14 @@ if(BUILD_TESTING)
         $<TARGET_OBJECTS:pe-import-core>)
     target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
     # The shared and guest layers linked with no host (docs/CROSS_GAME_HOSTING.md): no engine headers,
-    # defines or libraries. With the mod framework's core, the headless RE host and tests/pe_null_host.c
-    # are the whole host contract.
+    # defines or libraries. With the mod framework's core and F1 rows, the headless RE host,
+    # tests/pe_null_host.c and the test's backend are the whole host contract.
     file(GLOB pe_host_free_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)
     file(GLOB pe_host_free_import CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
     add_executable(test-host-free-link ${PROJECT_SOURCE_DIR}/tests/pe_host_free_link_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         ${pe_import_core_sources} ${pe_host_free_guests}
-        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c)
+        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c)
     target_compile_definitions(test-host-free-link PRIVATE PE_HEADLESS_REAL_MOD_CORE)
     file(GLOB pe_host_free_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
     # Only these: not the directory-wide PE1 target folder (import/targets/pe1).

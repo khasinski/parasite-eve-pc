@@ -1,12 +1,14 @@
 /* Links every shared and guest layer (docs/CROSS_GAME_HOSTING.md) with no host: none of a host
- * engine's headers, defines or libraries, the mod framework's core (pe_mod_core.c) and stubs for what a host supplies
- * (tests/pe_re_headless_host.c, tests/pe_null_host.c). A symbol only an engine defines fails the
- * link. Then it starts the guests and the runtime, and checks the core's services and events. */
+ * engine's headers, defines or libraries. It links the mod framework's core (pe_mod_core.c,
+ * pe_mod_menu.c) and, for the rest a host supplies, tests/pe_re_headless_host.c, tests/pe_null_host.c
+ * and the backend below. A symbol only an engine defines fails the link. Then the core starts the
+ * guest mods, and the test checks Manage mods, services and events. */
 #include <stdio.h>
 #include <string.h>
 
 #include "pe_mod_api.h"
 #include "pe_mod_core.h"
+#include "pe_mod_menu.h"
 #include "re_play_api.h"
 #include "pe_imp.h"
 #include "pe_re_play_runtime.h"
@@ -14,15 +16,31 @@
 extern const PeMod pe_mod_pe_src_re1, pe_mod_pe_src_re2, pe_mod_pe_src_re3, pe_mod_pe_src_dc1,
     pe_mod_pe_src_ff7, pe_mod_pe_import;
 
+static const PeMod *const s_mods[] = { &pe_mod_pe_src_re1, &pe_mod_pe_src_re2, &pe_mod_pe_src_re3,
+                                        &pe_mod_pe_src_dc1, &pe_mod_pe_src_ff7, &pe_mod_pe_import, NULL };
+
+/* A host with no hooks of its own; FF7's reader starts off, as a host's default would have it. */
+static int default_on(const PeMod *mod) { return strcmp(mod->id, "pe_src_ff7") != 0; }
+const PeModBackend *pe_mod_backend(void) {
+    static const PeModBackend backend = { sizeof(PeModBackend), 0, NULL, NULL, NULL, -1, 1,
+                                          default_on, NULL };
+    return &backend;
+}
+
 static int failures, heard;
 static int hear(void *ctx, void *user) { (void)user; heard += *(int *)ctx; return 1; }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 int main(void) {
-    const PeMod *guests[] = { &pe_mod_pe_src_re1, &pe_mod_pe_src_re2, &pe_mod_pe_src_re3, &pe_mod_pe_src_dc1,
-                              &pe_mod_pe_src_ff7 };
-    for (unsigned i = 0; i < sizeof guests / sizeof guests[0]; i++)
-        CHECK(guests[i]->init && guests[i]->init() == 0);     /* readers register with the importer */
+    pe_mod_core_open(NULL, 0);
+    pe_mod_core_start_mods(s_mods);                          /* every init, in dependency order */
+    CHECK(pe_mod_core_count() == 6);
+    CHECK(pe_mod_core_running_count() == 4);                 /* all but FF7's reader and the import menu */
+    CHECK(pe_mod_is_running("pe_src_re2") && !pe_mod_is_running("pe_src_ff7"));
+    /* The import menu needs PE1's wardrobe (pe_wardrobe), which no other host has: it stays off. */
+    CHECK(!pe_mod_is_running("pe_import"));
+    CHECK(pe_mod_requested("pe_src_re1") && !pe_mod_requested("pe_src_ff7"));
+    CHECK(pe_menu_row_count() >= 7);                          /* Manage mods: All mods and a row each */
     CHECK(pe_imp_readers() > 0);
     CHECK(pe_mod_pe_import.init != NULL);
     CHECK(pe_re_play_init(".") == 0);                       /* the runtime starts on the headless host */
@@ -34,6 +52,7 @@ int main(void) {
     CHECK(pe_event_emit(room, &two) == 0 && heard == 0);                       /* not started yet */
     pe_mod_core_start();
     CHECK(pe_event_emit(room, &two) == 1 && heard == 2);
+    CHECK(pe_mod_active("pe_src_re3") && !pe_mod_active("pe_src_ff7") && pe_mod_active(NULL));
     if (failures) return 1;
     printf("host-free link passed: %d readers\n", pe_imp_readers());
     return 0;

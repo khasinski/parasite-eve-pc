@@ -8,8 +8,8 @@ file(GLOB_RECURSE readers "${mods}/pe_src_*/*.c" "${mods}/pe_src_*/*.h")
 file(GLOB import_mod "${mods}/pe_import/*.c" "${mods}/pe_import/*.h")
 # The contract other mods read about a game being played.
 file(GLOB contracts "${mods}/host/re_play_api.h" "${mods}/host/pe_trip_result.*" "${mods}/host/re_field_audio.h")
-# The mod framework's API and core; each host's backend (pe_mod_host.c for PE1) is apart.
-file(GLOB framework "${mods}/host/pe_mod_api.h" "${mods}/host/pe_mod_core.*")
+# The mod framework's API, core and F1 rows; each host's backend (pe_mod_host.c for PE1) is apart.
+file(GLOB framework "${mods}/host/pe_mod_api.h" "${mods}/host/pe_mod_core.*" "${mods}/host/pe_mod_menu.*")
 
 # Older CMake (including Android's) can compile at most nine capture groups.
 set(literal [=["[^"\\]*(\\.[^"\\]*)*"|'[^'\\]*(\\.[^'\\]*)*']=])

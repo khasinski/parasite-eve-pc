@@ -20,7 +20,7 @@ reaches into a guest's internals.
 
 | # | Layer | Side | Code today | Rule |
 |---|-------|------|-----------|------|
-| 1 | Mod framework API and core | shared | `mods/host/pe_mod_api.h`, `pe_mod_core.*` | no engine |
+| 1 | Mod framework API and core | shared | `mods/host/pe_mod_api.h`, `pe_mod_core.*`, `pe_mod_menu.*` | no engine |
 | 1b | Mod framework backend | host | `mods/host/pe_mod_host.c`, `pe_hooks.h` (PE1) | one per host |
 | 2 | Disc, store, catalog | shared | `mods/import/core` | no engine, no guest |
 | 3 | Guest readers | guest | `mods/pe_src_<game>` | no engine |
@@ -46,9 +46,11 @@ What a new native port, such as RE2's, writes. Nothing in the shared or guest
 layers changes.
 
 - [ ] A mod framework backend (1b) on the shared core (`pe_mod_core.h`): its
-      `pe_mod_backend()` (its hook count, when registration is locked, whether a
-      mod's saved data is loaded, hook names), which mods run, its frame, input,
-      save and draw points as hooks, and the F1 panel drawn by it.
+      `pe_mod_backend()` (its hook count and frame hook, when registration is
+      locked, whether a mod's saved data is loaded, hook names, and which mods
+      start on or ignore All mods), a call to `pe_mod_core_start_mods()` with its
+      mod list, its frame, input, save and draw points as hooks, and the F1 panel
+      drawn by it.
 - [ ] An import host (4b).
 - [ ] Build targets for its formats (5): skins onto its player, imported enemies,
       sounds.
@@ -88,10 +90,10 @@ What a host provides, as the linker sees it (the test links the shared core,
 `pe_mod_core.c`, and its stand-ins for the rest are in `tests/pe_null_host.c`
 and `tests/pe_re_headless_host.c`):
 
-- Its mod framework backend: `pe_mod_backend()` for the core, which mods run
-  (`pe_mod_active`, `pe_mod_requested`), crash notes, the F1 menu
-  (`pe_menu_*`) and `pe_toast`. Services, events, files and the log are the
-  core's.
+- Its mod framework backend: `pe_mod_backend()` and its mod list for the core,
+  the F1 panel (`pe_menu_confirm`, `pe_mod_panel_close`) and `pe_toast`. Starting
+  the mods, Manage mods, services, events, files, the log and the F1 rows are
+  the core's.
 - `import_host()`, the import host (4b).
 - `re_host()`, the runtime host (7).
 
@@ -103,9 +105,14 @@ Still to do:
       numbered from `PE_EVENT_FIRST`, so the core doesn't need PE1's hook list.
       `pe_mod_host.c` keeps PE1's policy: which mods run, the save work around
       its hooks, hook names, crash reports and checkpoints.
-- [ ] Move the rest a second host would share into the core: starting mods in
-      dependency order, running alone, Manage mods, and the F1 rows and
-      `pe_mods.ini` (`pe_mod_menu.c`). Saves (`pe_save.c`) stay per host until a
+- [x] Starting the mods in dependency order, running alone, Manage mods, the F1
+      rows and `pe_mods.ini` are in the core too. The backend says which mods
+      start on (PE1: the randomizer starts off) and which ignore All mods (PE1:
+      language packs and the font). The link test starts its mods through them.
+- [ ] The import menu (`pe_import`) requires `pe_wardrobe`, a PE1 mod, so on any
+      other host it stays off. The link test found this. Its skins should go
+      through the import host (4b) instead.
+- [ ] Saves (`pe_save.c`) and the F1 panel (`pe_mod_panel.c`) stay per host until a
       second host needs them.
 - [ ] Host assumptions left in the core: rig profiles (`pe_imp_rig.h`) fit onto
       Aya's skeleton, and enemy profiles and the model guess (`pe_imp_enemy.h`,

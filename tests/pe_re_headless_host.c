@@ -170,6 +170,7 @@ const ReHost *re_host(void) {
 /* The shared mod-host services the production mod uses. The registered callbacks and save bytes
  * let the test exercise the same paths as the game menu, encounter service and companion store. */
 void pe_mod_panel_close(void) {}
+#ifndef PE_HEADLESS_REAL_MOD_CORE   /* the F1 rows */
 void pe_menu_begin(const char *page) { (void)page; }
 int pe_menu_top_page(const char *page, const char *desc, int order) { (void)page; (void)desc; (void)order; return 0; }
 int pe_menu_register_action(const char *sub, const char *label, const char *desc, PeMenuAction action) {
@@ -200,10 +201,12 @@ int pe_menu_register_dynamic_choice(const char *sub, const char *label, const ch
                                     unsigned max, PeMenuChoiceCount count, PeMenuChoiceName name) {
     (void)sub; (void)label; (void)desc; (void)value; (void)max; (void)count; (void)name; return 0;
 }
+#endif
 void pe_toast(const char *text) { (void)text; }
-void pe_mod_crash_note(const char *mod_id, const char *text) { (void)mod_id; snprintf(s.crash_note, sizeof s.crash_note, "%s", text); }
-/* The mod framework core's calls, unless the test links the real core (pe_mod_core.c). */
+/* The mod framework core's calls (above: its F1 rows), unless the test links the real ones
+ * (pe_mod_core.c, pe_mod_menu.c). */
 #ifndef PE_HEADLESS_REAL_MOD_CORE
+void pe_mod_crash_note(const char *mod_id, const char *text) { (void)mod_id; snprintf(s.crash_note, sizeof s.crash_note, "%s", text); }
 int pe_mod_path(char *out, size_t n, const char *file) { (void)file; return snprintf(out, n, "%s", s.store) >= (int)n; }
 void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id; (void)fmt; }
 int pe_event_id(const char *name) {

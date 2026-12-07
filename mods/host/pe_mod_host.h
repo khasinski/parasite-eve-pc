@@ -10,9 +10,6 @@
 void pe_mods_shutdown_now(void);
 
 /* host internals shared by its own files */
-void pe_menu_load_settings(void);
-void pe_menu_alias_setting(const char *key, const char *legacy);
-void pe_menu_save_settings(void);
 /* Explicit UI requests only; running mod set stays unchanged until restart. */
 int pe_mod_master_active_now(void);
 int pe_mod_master_requested(void);
