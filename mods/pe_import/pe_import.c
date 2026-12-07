@@ -18,7 +18,7 @@
 #include "pe_imp_mdec.h"
 #include "pe_imp_room.h"
 #include "pe_import.h"
-#include "pe_mod_host.h"
+#include "pe_mod_api.h"
 #include "pe_mod_menu.h"
 #include "pe_services.h"
 

@@ -1,7 +1,7 @@
 /* FFVII PS1's main instrument bank. These are raw sample auditions. */
 #include <stdio.h>
 #include "pe_imp_spu.h"
-#include "pe_mod_host.h"
+#include "pe_mod_api.h"
 #include "pe_src_ff7.h"
 #include <stdlib.h>
 #include <string.h>

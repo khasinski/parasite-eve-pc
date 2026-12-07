@@ -1,6 +1,6 @@
 /* Source game: Resident Evil 2. Registers its readers and naming table with the importer; the
  * importer itself never names a game. Import mode only: nothing here runs during play. */
-#include "pe_mod_host.h"
+#include "pe_mod_api.h"
 #include "pe_imp_enemy.h"
 #include "pe_src_re2.h"
 

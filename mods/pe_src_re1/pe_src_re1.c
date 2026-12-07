@@ -1,6 +1,6 @@
 /* Source game: Resident Evil (Director's Cut). Registers its reader, naming table and rig with
  * the importer. Import mode only: nothing here runs during play. */
-#include "pe_mod_host.h"
+#include "pe_mod_api.h"
 #include "pe_imp_enemy.h"
 #include "pe_src_re1.h"
 

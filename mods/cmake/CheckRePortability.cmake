@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 set(mods "${CMAKE_CURRENT_LIST_DIR}/..")
 file(GLOB_RECURSE importer "${mods}/import/core/*.c" "${mods}/import/core/*.h")
 file(GLOB runtime "${mods}/pe_re_play/*.c" "${mods}/pe_re_play/*.h")
-file(GLOB_RECURSE readers "${mods}/pe_src_re[123]/*.c" "${mods}/pe_src_re[123]/*.h")
+file(GLOB_RECURSE readers "${mods}/pe_src_*/*.c" "${mods}/pe_src_*/*.h")
 # The import mod's menu and job; its adapter is under pe_import/hosts/.
 file(GLOB import_mod "${mods}/pe_import/*.c" "${mods}/pe_import/*.h")
 # The contract other mods read about a game being played.
@@ -17,7 +17,7 @@ set(line_comment [=[//[^
 set(directive_space "[ 	]|${block_comment}")
 set(engine_header [=[([^
 >"]*/)?(pe1/[^
->"]+|pe_game\.h|pe_hooks\.h|pe_imp_pe\.h)]=])
+>"]+|pe_game\.h|pe_hooks\.h|pe_imp_pe\.h|pe_mod_host\.h)]=])
 set(include "#(${directive_space})*include(${directive_space})*[<\"]${engine_header}[>\"]")
 set(errors "")
 foreach(file IN LISTS importer runtime readers import_mod contracts)
@@ -40,7 +40,7 @@ foreach(file IN LISTS importer runtime readers import_mod contracts)
     endforeach()
     list(FILTER tokens INCLUDE REGEX "^(#|g_|PE_HOOK_)")
     list(REMOVE_DUPLICATES tokens)
-    string(REGEX MATCH "^pe_src_(re[123])/" reader "${path}")
+    string(REGEX MATCH "^pe_src_([a-z0-9]+)/" reader "${path}")
     set(reader_game "${CMAKE_MATCH_1}")
     foreach(token IN LISTS tokens)
         # Disc reader descriptors and naming tables are portable globals in the source mods.

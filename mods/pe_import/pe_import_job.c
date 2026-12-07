@@ -18,7 +18,7 @@
 #include "pe_imp_logic.h"
 #include "pe_imp_pictures.h"
 #include "pe_import.h"
-#include "pe_mod_host.h"
+#include "pe_mod_api.h"
 
 #define MAX_IMAGES 64
 

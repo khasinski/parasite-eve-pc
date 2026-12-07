@@ -1,6 +1,6 @@
 /* Source game: Resident Evil 3: Nemesis. Registers its reader, naming table and rig with the
  * importer. Import mode only: nothing here runs during play. */
-#include "pe_mod_host.h"
+#include "pe_mod_api.h"
 #include "pe_src_re3.h"
 
 /* Built by themselves once the disc is in the import folder (F1 > Import). */

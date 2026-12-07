@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.16)
 set(fixture "${CMAKE_CURRENT_BINARY_DIR}/re-portability-guard-fixture")
 file(MAKE_DIRECTORY "${fixture}/cmake" "${fixture}/pe_re_play/hosts/pe1"
-    "${fixture}/import/core" "${fixture}/pe_src_re2" "${fixture}/pe_import/hosts/pe1")
+    "${fixture}/import/core" "${fixture}/pe_src_re2" "${fixture}/pe_src_ff7" "${fixture}/pe_import/hosts/pe1")
 configure_file("${guard}" "${fixture}/cmake/CheckRePortability.cmake" COPYONLY)
 set(check "${CMAKE_COMMAND}" -P "${fixture}/cmake/CheckRePortability.cmake")
 
@@ -14,6 +14,7 @@ const char *example = "escaped quote: \" #include <pe1/in_string.h> g_String";
 file(WRITE "${fixture}/pe_re_play/hosts/pe1/fixture.c"
     "#include <pe1/game_state.h>\nint g_PlayerEntity;\n")
 file(WRITE "${fixture}/pe_src_re2/fixture.c" "int g_re2_reader;\n")
+file(WRITE "${fixture}/pe_src_ff7/fixture.c" "#include \"pe_mod_api.h\"\nint g_ff7_reader;\n")
 file(WRITE "${fixture}/import/core/fixture.h" "#include <stdint.h>\n")
 file(WRITE "${fixture}/pe_import/fixture.c" "#include \"import_host.h\"\n")
 file(WRITE "${fixture}/host/re_play_api.h" "#include <stdint.h>\n")
@@ -34,6 +35,7 @@ int fixture(void) { return g_PlayerEntity + PE_HOOK_FRAME; }
 ]=])
 file(APPEND "${fixture}/import/core/fixture.h" "extern int g_ImporterEngineGlobal;\n")
 file(APPEND "${fixture}/pe_src_re2/fixture.c" "extern int g_ReaderEngineGlobal;\n")
+file(APPEND "${fixture}/pe_src_ff7/fixture.c" "#include \"pe_mod_host.h\"\n")
 file(APPEND "${fixture}/pe_import/fixture.c" "#include \"pe_imp_pe.h\"\nextern int g_ImportMenuGlobal;\n")
 file(APPEND "${fixture}/host/re_play_api.h" "#include \"pe1/battle_runtime.h\"\n")
 file(APPEND "${fixture}/pe_re_play/fixture.c" [=[
@@ -48,6 +50,7 @@ if(result STREQUAL "0")
 endif()
 foreach(expected IN ITEMS pe1/game_state.h pe_game.h pe_hooks.h g_PlayerEntity PE_HOOK_FRAME
         g_ImporterEngineGlobal g_ReaderEngineGlobal pe_imp_pe.h g_ImportMenuGlobal pe1/battle_runtime.h
+        "pe_src_ff7/fixture.c: #include \"pe_mod_host.h\""
         "Back to Parasite Eve" "Aya walks in" "pe1")
     string(FIND "${diagnostic}" "${expected}" found)
     if(found EQUAL -1)

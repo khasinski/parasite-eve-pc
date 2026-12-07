@@ -3,7 +3,8 @@
 /*
  * The importer core (design: "Cross-Game Asset Import"): other PlayStation games the player owns,
  * read from disc images in import mode, into a store of neutral data and a catalog of stable IDs,
- * then built into Parasite Eve packs. Plain C with stdio only, for PC and PS5.
+ * then built into packs for the host game by its targets (PE1's today). Plain C with stdio only,
+ * for PC and PS5. See docs/CROSS_GAME_HOSTING.md.
  *
  *   disc images   pe_imp_disc_*: a .cue (first data track), a raw .bin or an .iso; ISO 9660 files
  *   data types    Model and Sound, with bounded save and load
