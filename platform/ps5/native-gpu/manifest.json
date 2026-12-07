@@ -4598,7 +4598,7 @@
     },
     {
       "path": "src/main/item/swap.c",
-      "sha256": "ce8ed34a086cd6d146cc9b82b8ce126237161d9d7fa155b2f89b861daec3d597"
+      "sha256": "a96ccdfd6873b3b39be13a3f9b5111de0c2eb92f25d15f98a4efff369e980a1a"
     },
     {
       "path": "src/main/memcard/save_flow.c",
