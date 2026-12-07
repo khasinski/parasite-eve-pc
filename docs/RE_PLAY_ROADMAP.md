@@ -1,0 +1,116 @@
+# RE-Play roadmap
+
+The big items left to build, in the order we plan to take them. Each has a short
+checklist to start from; when we pick one up, we break it down further (in its
+own doc, or here) before building. Tick a box with the commit that closes it.
+
+Where things stand (2026-12-07, PR #283): RE2 rooms are playable in PE. Every
+RE2 room-script opcode is handled, with none skipped. PE-style fights happen in
+RE rooms through battle phases 0-5. The shared RE code is kept apart from the
+PE1 adapter.
+
+---
+
+## 1. RE2 playtest and fixes
+
+Play through RE2 in PE and fix what turns up. Everything below this item is
+easier to judge after it.
+
+- [ ] Run [RE_PLAY_PLAYTEST.md](RE_PLAY_PLAYTEST.md) end to end: Scripts line,
+      fades, shake, vibration, weapon change, effects volume, heal and poison.
+- [ ] Note which effects that aren't drawn are actually missed (this sets the
+      order of item 4).
+- [ ] Fix what the playtest finds; re-run the failed lines.
+
+## 2. Finish RE2 battles
+
+Close the open exit checks in [RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md).
+
+- [ ] Phase 4 full wave: more than seven eligible enemies all join through the
+      waiting list. The adapter still keeps at most seven native foe records.
+- [ ] Phase 4 floor check: in 1-03, only enemies on Aya's floor join.
+- [ ] Phase 6: live boss roster integration (G embryos join the G fight; the
+      Alligator canister and Tyrant launcher finishes; the five story routes).
+- [ ] S5 / D16: decide between a fixed battle scale and scaled weapon ranges,
+      based on how it plays.
+- [ ] The off-screen target arrow sits about 30 px low.
+- [ ] G4: positional sound at the off-map anchor.
+- [ ] G5: place first-frame enemy packs with a fixed map of PE's battle VRAM.
+- [ ] Check Aya passing behind a foreground object in battle.
+
+## 3. Scripted enemies and bosses to match retail
+
+Replace the encounter-specific stand-ins with the enemies' own routines. Detail:
+"Scripted enemy and boss audit" in [RE2_SCENE_SCRIPTS.md](RE2_SCENE_SCRIPTS.md).
+
+- [ ] Port the enemy-owned routines alongside the shared clip sampler: a
+      command, clip and completion event for each variant.
+- [ ] Mr. X entrances (1-17, 2-0C, 2-0D, 5-07, 6-02).
+- [ ] 4-0A Alligator: the approach, both defeat paths, and the camera and input
+      restoration.
+- [ ] G forms: 5-00 and 5-09 (pods, shell, unfolding), 6-17 (lift), 7-04 (the
+      final form and the train).
+- [ ] 7-02 Super Tyrant: from the plugs through the launcher to the exit.
+- [ ] Window zombies and the Licker reveals (1-01, 2-04).
+- [ ] Crows' flight (1-09), spiders mounting and dropping (3-02, 6-13).
+- [ ] The replay coverage list in RE2_SCENE_SCRIPTS.md, run on a machine with
+      the disc.
+
+## 4. Draw what the scripts set (PE1 renderer)
+
+The scripts already keep all of this in `PeReScdRun.looks`. PE1 draws none of
+it yet. Take them in the order the playtest showed they're missed.
+
+- [ ] Per-line screen moves (`pe_re_scd_line`) and the background scroll. They
+      are close to the shake code, so they're the cheapest.
+- [ ] Actor shadows (Kage_set).
+- [ ] Room lights per camera (Light_*_set and the *2 forms) on actors.
+- [ ] 3D sprite effects (Sce_espr3d_on / on2) and Esp_ctrl.
+- [ ] Player and partner part transforms for attached effects.
+- [ ] Head turns (Plc_neck), part edits (Parts_set), colour cycles
+      (Col_chg_set).
+- [ ] The mirror (Mirror_set) and water ripples (Mizu_div_set).
+- [ ] Door models (Door_model_set).
+- [ ] Super_on's full rotation (pitch and roll as well as yaw).
+
+## 5. RE2 game features RE-Play doesn't have yet
+
+- [ ] A map screen, so St_map_hint has something to open (the session hook
+      `map_hint` is ready).
+- [ ] Footstep sounds by floor (Flr_set's per-floor switches are kept).
+- [ ] Partner life (Evt_next2), if partners take damage in RE-Play.
+- [ ] Map_flg (rooms visited), which also lets Extreme Battle roll its
+      placements (`first_visit`).
+- [ ] Field ailments: check whether PE clears poison when a fight ends, and
+      decide what RE2's poison checks should see.
+
+## 6. Disc-backed verification
+
+Needs a machine with the RE2 discs (the Windows setup). Nothing here is new code.
+
+- [ ] Gated `PE_TEST_RE2_DISC` sweeps: the five story routes and the new-game
+      sweep.
+- [ ] Audio cue coverage over every room and player variant
+      ([RE2_AUDIO.md](RE2_AUDIO.md), plan step 6), on both discs.
+- [ ] Common effect assets labelled against retail frames (RE2_SCENE_SCRIPTS.md).
+
+## 7. Portability clean-up
+
+Keep the shared RE code usable with any host game.
+
+- [ ] Rename the RE2-specific names in shared code ("RE2 title menu",
+      `open_re2_load_screen`, the RE2 new-game actions in the title).
+- [ ] Keep the portability guard and `CheckRePortability.cmake` passing.
+- [ ] A second host adapter, or a stub one, to prove the `ReHost` boundary
+      ([RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)).
+
+## 8. RE1 and RE3 rooms
+
+The biggest item. Their collision and camera zones import already.
+
+- [ ] A script VM for each (RE1's and RE3's own opcode sets).
+- [ ] Collision readers in the shared layer.
+- [ ] Enemy and person kinds (`pe_src_re1_emd.c`, `pe_src_re3_emd.c`).
+- [ ] Battle rules tables (pursuit, bosses, camera zones), then phases 3-6's exit
+      checks in one room of each (RE_PLAY_BATTLES.md, "Per-game adjustments").
+- [ ] RE3: Nemesis follows between rooms but joins only in Aya's room (D10).
