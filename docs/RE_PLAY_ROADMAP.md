@@ -83,7 +83,7 @@ it yet. Take them in the order the playtest showed they're missed.
       `map_hint` is ready).
 - [ ] Footstep sounds by floor (Flr_set's per-floor switches are kept).
 - [ ] Partner life (Evt_next2), if partners take damage in RE-Play.
-- [ ] Map_flg (rooms visited), which also lets Extreme Battle roll its
+- [x] Map_flg (rooms visited), which also lets Extreme Battle roll its
       placements (`first_visit`).
 - [ ] Field ailments: check whether PE clears poison when a fight ends, and
       decide what RE2's poison checks should see.

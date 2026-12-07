@@ -1284,6 +1284,104 @@ static void test_extreme_placements(void) {
     free(logic);
 }
 
+/* Session Map_flg tracking (PE_RE_FG_MAP, bit (stage << 5) | room) and Extreme Battle first_visit. */
+static void test_map_flg_and_first_visit(void) {
+    CHECK(pe_re_map_bit(0, 0) == 0);
+    CHECK(pe_re_map_bit(1, 3) == 0x23);
+    CHECK(pe_re_map_bit(7, 31) == 255);
+    CHECK(pe_re_map_bit(8, 0) == -1 && pe_re_map_bit(0, 32) == -1);
+
+    /* Room 1-00: checks Map_flg bit 0 (0 -> sets Common bit 0x70; 1 -> sets Common bit 0x71),
+     * plus Extreme Battle Item_aot_set2 (flag 50, rate 0 -> rolled away on first visit) and
+     * Sce_em_set2 (slot 0, flag 30, rate 100 -> kept on first visit in ExData2). */
+    uint8_t code100[2 * 14 + 2 * 24];
+    memset(code100, 0, sizeof code100);
+    uint8_t *p = code100;
+    /* if (!Ck(FG_MAP, 0, 1)) Set(Common, 0x70, 1) */
+    *p++ = 0x06; *p++ = 0; *p++ = 10; *p++ = 0;  /* IF block len 10 */
+    *p++ = 0x21; *p++ = PE_RE_FG_MAP; *p++ = 0; *p++ = 0;  /* Ck(FG_MAP, 0) == 0 */
+    *p++ = 0x22; *p++ = 4; *p++ = 0x70; *p++ = 1;          /* Set(Common, 0x70, 1) */
+    *p++ = 0x08; *p++ = 0;                                 /* ENDIF */
+    /* if (Ck(FG_MAP, 0, 1)) Set(Common, 0x71, 1) */
+    *p++ = 0x06; *p++ = 0; *p++ = 10; *p++ = 0;
+    *p++ = 0x21; *p++ = PE_RE_FG_MAP; *p++ = 0; *p++ = 1;  /* Ck(FG_MAP, 0) == 1 */
+    *p++ = 0x22; *p++ = 4; *p++ = 0x71; *p++ = 1;          /* Set(Common, 0x71, 1) */
+    *p++ = 0x08; *p++ = 0;
+    /* Item_aot_set2 (24 bytes): zone 7, flag 50, rate 0 */
+    p[0] = 0x8d; p[1] = 7; p[0x12] = 50; p[0x14] = 0xff; p[0x16] = 0;
+    p += 24;
+    /* Sce_em_set2 (24 bytes): slot 0, id 0x10, flag 30, rate 100 */
+    p[0] = 0x8e; p[2] = 0; p[3] = 0x10; p[9] = 30; p[22] = 100;
+    p += 24;
+    const size_t len100 = (size_t)(p - code100);
+
+    /* Room 2-03: Item_aot_set2 (zone 8, flag 51, rate 0) */
+    uint8_t code203[24];
+    memset(code203, 0, sizeof code203);
+    code203[0] = 0x8d; code203[1] = 8; code203[0x12] = 51; code203[0x14] = 0xff; code203[0x16] = 0;
+
+    const char *store = "pe-re-map-flg-test";
+    char sha[65], f0[180], f1[180], cat_path[180];
+    memset(sha, 'c', 64);
+    sha[64] = 0;
+    snprintf(f0, sizeof f0, "%s/re2/%s/0", store, sha);
+    snprintf(f1, sizeof f1, "%s/re2/%s/1", store, sha);
+    CHECK(!pe_imp_mkdirs(f0) && !pe_imp_mkdirs(f1));
+    PeImpRoomLogic *l0 = script_room(code100, len100);
+    PeImpRoomLogic *l1 = script_room(code203, sizeof code203);
+    CHECK(l0 && l1);
+    if (!l0 || !l1) { free(l0); free(l1); return; }
+    CHECK(!pe_imp_logic_save(l0, f0, NULL, 0) && !pe_imp_logic_save(l1, f1, NULL, 0));
+    free(l0); free(l1);
+    snprintf(cat_path, sizeof cat_path, "%s/re2/catalog.json", store);
+    FILE *cat = fopen(cat_path, "wb");
+    CHECK(cat);
+    if (!cat) return;
+    fprintf(cat,
+            "{\"re2:logic/100-0\":{\"type\":\"RoomLogic\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"0\"}]},"
+            "\"re2:logic/203-0\":{\"type\":\"RoomLogic\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"1\"}]},"
+            "\"re2:room/100\":{\"type\":\"ImageSet\"}}\n",
+            sha, sha);
+    CHECK(!fclose(cat));
+
+    static PeReSession s, resumed;
+    char why[128] = "";
+    const PeReGame *g = pe_re_game_named("re2");
+    CHECK(!pe_re_session_start(&s, store, g, 0, why, sizeof why));
+    /* First visit to 1-00: init script saw Map_flg clear, rolled Extreme Battle placements, then Map_flg was set. */
+    CHECK(pe_re_flag(&s.progress.flags, 4, 0x70) && !pe_re_flag(&s.progress.flags, 4, 0x71));
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_ITEM, 50) && pe_re_flag(&s.progress.flags, PE_RE_FG_EX0 + 2, 30));
+    CHECK(pe_re_session_room_visited(&s, 0, 0) && !pe_re_session_room_visited(&s, 1, 3) &&
+          !pe_re_session_room_visited(&s, 0, 5) && !pe_re_session_room_visited(&s, 8, 0));
+    CHECK(!s.first_visit);
+
+    /* Visit 2-03: Map_flg bit 0x23 set, item 51 rolled away on first visit. */
+    CHECK(!pe_re_session_enter(&s, store, 1, 3, 0, 0, 0, 0, why, sizeof why));
+    CHECK(pe_re_session_room_visited(&s, 0, 0) && pe_re_session_room_visited(&s, 1, 3));
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_ITEM, 51));
+
+    /* Return to 1-00: Map_flg already set -> revisited branch runs, and clearing item 50 stays clear (no re-roll). */
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_ITEM, 50, 0);
+    CHECK(!pe_re_session_enter(&s, store, 0, 0, 0, 0, 0, 0, why, sizeof why));
+    CHECK(pe_re_flag(&s.progress.flags, 4, 0x71));
+    CHECK(!pe_re_flag(&s.progress.flags, PE_RE_FG_ITEM, 50));
+
+    /* Save and resume round-trip preserves Map_flg and avoids re-rolling on resume. */
+    uint8_t bytes[PE_RE_SAVE_SIZE];
+    PeReSaved saved;
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_ITEM, 51, 0);
+    CHECK(!pe_re_session_enter(&s, store, 1, 3, 0, 0, 0, 0, why, sizeof why));
+    CHECK(!pe_re_flag(&s.progress.flags, PE_RE_FG_ITEM, 51));
+    pe_re_save_encode(&s, 1, bytes);
+    CHECK(!pe_re_save_decode(bytes, &saved));
+    CHECK(!pe_re_session_resume(&resumed, store, &saved, why, sizeof why));
+    CHECK(pe_re_session_room_visited(&resumed, 0, 0) && pe_re_session_room_visited(&resumed, 1, 3));
+    CHECK(!pe_re_flag(&resumed.progress.flags, PE_RE_FG_ITEM, 51));
+
+    pe_re_session_end(&resumed);
+    pe_re_session_end(&s);
+}
+
 static int s_poison, s_heals;
 static int test_poisoned(void *ctx) { (void)ctx; return s_poison; }
 static void test_cure(void *ctx) { (void)ctx; s_poison = 0; }
@@ -1792,6 +1890,7 @@ int main(int argc, char **argv) {
     test_room_looks();
     test_vibration();
     test_extreme_placements();
+    test_map_flg_and_first_visit();
     test_player_condition();
     test_ex_data_groups();
     test_music_table_script();

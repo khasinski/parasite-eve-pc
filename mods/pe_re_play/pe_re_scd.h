@@ -72,6 +72,7 @@
 #define PE_RE_STAT_CINESCO 27
 #define PE_RE_STAT_BG_JUST_DRAWN 11          /* (1 << 20): set by Cut_chg / Cut_old (SCE1.C) */
 #define PE_RE_FG_ITEM 8
+#define PE_RE_FG_MAP 9                         /* Map_flg: rooms visited, bit (stage << 5) | room (stages 0-7, rooms 0-31) */
 #define PE_RE_FG_ITEM2 34                      /* Item_flg2: taken items from stage 5 on (SCE_AT.C, Stage_no >= 4) */
 #define PE_RE_WORK 256
 #define PE_RE_LIVE_MAX 256
@@ -117,6 +118,8 @@ typedef struct {
 
 int pe_re_flag(const PeReFlags *f, unsigned group, unsigned bit);
 void pe_re_flag_set(PeReFlags *f, unsigned group, unsigned bit, int on);
+/* Bit index in PE_RE_FG_MAP for (stage, room), or -1 if out of range (stage >= 8 or room >= 32). */
+int pe_re_map_bit(unsigned stage, unsigned room);
 
 typedef struct { uint8_t id, sce, sat; uint8_t data[6]; } PeReReset;
 

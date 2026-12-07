@@ -180,11 +180,23 @@ static int core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEff
     return pe_imp_re2_core_bank_effect(s->core_effect_bank, s->core_effect_palettes, id, palette, out);
 }
 
+static int session_first_visit(void *ctx) {
+    const PeReSession *s = ctx;
+    return s->first_visit;
+}
+
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
                      equipped_count, room_collision, equip};
     h.heal = heal, h.poisoned = poisoned, h.cure_poison = cure_poison;
+    h.first_visit = session_first_visit;
     return h;
+}
+
+int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t room) {
+    if (!s) return 0;
+    const int bit = pe_re_map_bit(stage, room);
+    return bit >= 0 && pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)bit);
 }
 
 static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room, char *why, size_t n) {
@@ -203,9 +215,13 @@ static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room
     if (s->entry_bgm_overridden) s->entry_bgm = s->bgm_override[bgm_index];
     ++s->room_loads;
     s->progress.item_group = stage >= 4 ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM;   /* Item_flg2 from stage 5 on */
+    const int map_bit = pe_re_map_bit(stage, room);
+    s->first_visit = map_bit >= 0 && !pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit);
     const PeReScdHost host = host_of(s);
     memset(s->progress.flags.bits[PE_RE_FG_USE], 0, sizeof s->progress.flags.bits[PE_RE_FG_USE]);   /* Sce_work_clr */
     pe_re_scd_run(l, &s->progress.flags, &host, &s->run);   /* what its scripts set up */
+    if (map_bit >= 0) pe_re_flag_set(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit, 1);
+    s->first_visit = 0;
     s->auto_message = -1;
     s->at_zone = 255;
     return 0;
@@ -241,6 +257,7 @@ int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *
     pe_re_flag_set(&s->progress.flags, PE_RE_FG_STATUS, 6, 1);   /* STAT_SPECIAL_RUN (1 << 25) */
     s->player_id = 12;                                     /* HUNK (To-fu: 13) */
     free(s->logic), s->logic = NULL;                       /* his first room instead: 3-04, as Title_game_init puts him */
+    memset(s->progress.flags.bits[PE_RE_FG_MAP], 0, sizeof s->progress.flags.bits[PE_RE_FG_MAP]);
     int16_t *w = s->progress.flags.work;
     w[PE_RE_WORK_STAGE] = 2, w[PE_RE_WORK_ROOM] = 4, w[PE_RE_WORK_CUT] = 3;
     if (pe_re_session_enter(s, store, 2, 4, 3, -0x1CFF, -0x5FAC, pe_re_facing_of(0x800), why, n)) { s->game = NULL; return -1; }

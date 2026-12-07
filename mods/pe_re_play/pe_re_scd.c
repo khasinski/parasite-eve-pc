@@ -57,6 +57,9 @@ void pe_re_flag_set(PeReFlags *f, unsigned group, unsigned bit, int on) {
     if (on) f->bits[group][bit >> 3] |= (uint8_t)(1u << (bit & 7));
     else f->bits[group][bit >> 3] &= (uint8_t)~(1u << (bit & 7));
 }
+int pe_re_map_bit(unsigned stage, unsigned room) {
+    return stage < 8 && room < 32 ? (int)((stage << 5) | room) : -1;
+}
 
 static uint32_t le16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 static int16_t s16(const uint8_t *p) { return (int16_t)le16(p); }

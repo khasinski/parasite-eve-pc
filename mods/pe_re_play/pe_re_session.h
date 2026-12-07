@@ -105,6 +105,7 @@ typedef struct {
     int16_t cdir_y;                   /* her facing as the scripts last wrote it (unwrapped: a turn may count past 4095) */
     int16_t player_id;                /* the player's Id as the scripts read it (member 6); set for RE2's HUNK (12) */
     int uses;                         /* items used on the room */
+    int first_visit;                  /* 1 while the room's entry scripts run with Map_flg still clear, 0 after */
 } PeReSession;
 
 /* PE_RE_SAID: nothing moved, but `said` has something to show (a locked door, a pickup, a message).
@@ -125,6 +126,8 @@ int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *
  * left as it is: set s->floor (pe_re_floor_of) for a landing on another. */
 int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint32_t room, int camera, double x,
                         double z, int facing, char *why, size_t n);
+/* 1 if (stage, room) is marked visited in Map_flg (PE_RE_FG_MAP), 0 otherwise. */
+int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t room);
 /* A door's sound in the store: its door file is DOOR<texture, 2 hex digits>.DO2 (the game picks it by
  * the door's Dtex_type: bio2-ds DOOR.C Dtex_file, read for behaviour; 55 and up reuse DOOR00), whose
  * sound bank the importer files as sound/door<nn>; `wave` from 1 ("re2:sound/door0a/wave01"). */
