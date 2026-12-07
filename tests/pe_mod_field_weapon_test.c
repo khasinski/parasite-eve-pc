@@ -69,7 +69,7 @@ int CdRom_CopyArchiveSectors(u32 sector, void *dst, u32 count) {
     (void)sector; (void)dst; (void)count;
     return 0;
 }
-const u16 *Psyz_GpuGetVramCopy(const u8 **known_out) {
+static const u16 *test_Psyz_GpuGetVramCopy(const u8 **known_out) {
     *known_out = s_vram_known;
     return s_vram;
 }
@@ -91,7 +91,9 @@ void Render_TransformMorphVertices(RenderObjectEntity *e, u32 *scratch) { (void)
 void Render_DrawEntity(RenderObjectEntity *e, void *scratch) { (void)e; (void)scratch; ++s_draw_calls; }
 int Render_ResetGteScreenOffset(void) { return 0; }
 
+#define Psyz_GpuGetVramCopy test_Psyz_GpuGetVramCopy
 #include "../mods/pe_qol/pe_field_weapon.c"
+#undef Psyz_GpuGetVramCopy
 
 int main(void) {
     pe_field_weapon_register("pe_qol");
