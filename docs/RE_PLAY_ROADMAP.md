@@ -69,7 +69,13 @@ it yet. Take them in the order the playtest showed they're missed.
       VRAM for it.
 - [x] Actor shadows (Kage_set).
 - [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
-- [ ] 3D sprite effects (Sce_espr3d_on / on2) and Esp_ctrl.
+- [x] 3D sprite effects (Sce_espr3d_on / on2): started as Sce_espr_on's sprites
+      (`start_effect` in `pe_re_scd.c`), so the existing effect renderer draws
+      them and Sce_espr_task ends them. The renderer's sprites face the camera,
+      so the 3D direction isn't used; the scale byte is read where Sce_espr_on
+      keeps it (16 when 0, a guess).
+- [ ] Esp_ctrl (Sce_espr_control): recorded in `looks.espr_ctrl`, not acted
+      on. What it does to a running sprite needs the RE2 source (SCE2.C).
 - [ ] Player and partner part transforms for attached effects.
 - [x] Head turns (Plc_neck) and part edits (Parts_set) on imported actors
       (`pe_re_scd_neck`, `pe_re_scd_part_edits`, `PeReSceneActor.neck_*` /

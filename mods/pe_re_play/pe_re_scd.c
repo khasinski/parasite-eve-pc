@@ -409,6 +409,33 @@ static void on_parent(const PeReScdRun *r, int parent, const int local[3], int o
 /* The look tables' actor index for a work, -1 for a scene object or a door */
 static int look_actor(int work) { return work >= 0 && work < PE_RE_LOOK_ACTORS ? work : -1; }
 
+/* Sce_espr_on / on2 and Sce_espr3d_on / on2: start effect `id` (the room's, else the common bank's with
+ * palette type >> 3) at (x, y, z) on work `attachment` / `target`. -1 when it can't run. */
+static int start_effect(Vm *vm, unsigned handle, unsigned id, unsigned type, unsigned attachment, unsigned target,
+                        unsigned scale, int x, int y, int z, int tagged) {
+    PeReScdRun *r = vm->run;
+    PeImpRe2RoomEffect asset;
+    PeImpRe2CoreEffect common = {0};
+    const int enemy_part = (attachment & 0xe0) == 0xc0 && target < PE_RE_ENEMIES_MAX;
+    if ((attachment > 4 && !enemy_part) || r->effect_count == PE_RE_EFFECT_MAX) return -1;
+    if (pe_imp_re2_room_effect(vm->rdt, vm->size, id, &asset)) {
+        if (!vm->host || !vm->host->core_effect || vm->host->core_effect(vm->host->ctx, id, type >> 3, &common)) return -1;
+        asset = common.sequence;
+    }
+    unsigned duration = 0;
+    PeImpRe2EffectFrame frame;
+    for (unsigned i = 0; !pe_imp_re2_effect_frame(&asset, i, &frame) && frame.time && frame.time != 0xff; i++)
+        duration += frame.time;
+    if (!duration || duration > UINT16_MAX / 2) return -1;
+    const int loop = !vm->flags->work[PE_RE_WORK_STAGE] && !vm->flags->work[PE_RE_WORK_ROOM] && (id == 0x0d || id == 0x0e);
+    r->effects[r->effect_count++] = (PeReEffect){
+        .x = x, .y = y, .z = z, .duration = (uint16_t)(duration * 2), .id = (uint8_t)id, .type = (uint8_t)type,
+        .scale = (uint8_t)scale, .attachment = (uint8_t)attachment, .target = (uint8_t)target, .handle = (uint8_t)handle,
+        .loop = (uint8_t)loop, .tagged = (uint8_t)tagged, .common = common
+    };
+    return 0;
+}
+
 /* Item_aot_set2 / Sce_em_set2 on the room's first visit: `rate` percent of the time ExData's bit `bit`
  * (the placement stays), else the main group's (it is gone, as if taken or killed). RE-Play draws from
  * the scripts' own sequence where the game calls Rnd_s32. */
@@ -960,34 +987,11 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     case OP_ESPR_ON:
-    case OP_ESPR_ON2: {
-        PeReScdRun *r = vm->run;
-        PeImpRe2RoomEffect asset;
-        PeImpRe2CoreEffect common = {0};
-        const unsigned attachment = ins[4];
-        const int enemy_part = (attachment & 0xe0) == 0xc0 && ins[5] < PE_RE_ENEMIES_MAX;
-        if ((attachment > 4 && !enemy_part) || r->effect_count == PE_RE_EFFECT_MAX) goto unsupported;
-        if (pe_imp_re2_room_effect(vm->rdt, vm->size, ins[2], &asset)) {
-            if (!vm->host || !vm->host->core_effect ||
-                vm->host->core_effect(vm->host->ctx, ins[2], ins[3] >> 3, &common)) goto unsupported;
-            asset = common.sequence;
-        }
-        unsigned duration = 0;
-        PeImpRe2EffectFrame frame;
-        for (unsigned i = 0; !pe_imp_re2_effect_frame(&asset, i, &frame) && frame.time && frame.time != 0xff; i++)
-            duration += frame.time;
-        if (!duration || duration > UINT16_MAX / 2) goto unsupported;
-        const int loop = !vm->flags->work[PE_RE_WORK_STAGE] && !vm->flags->work[PE_RE_WORK_ROOM] &&
-                         (ins[2] == 0x0d || ins[2] == 0x0e);
-        r->effects[r->effect_count++] = (PeReEffect){
-            .x = s16(ins + 8), .y = s16(ins + 10), .z = s16(ins + 12),
-            .duration = duration * 2, .id = ins[2], .type = ins[3], .scale = ins[7],
-            .attachment = ins[4], .target = ins[5], .handle = ins[1], .loop = loop,
-            .tagged = code == OP_ESPR_ON2, .common = common
-        };
+    case OP_ESPR_ON2:
+        if (start_effect(vm, ins[1], ins[2], ins[3], ins[4], ins[5], ins[7], s16(ins + 8), s16(ins + 10), s16(ins + 12),
+                         code == OP_ESPR_ON2)) goto unsupported;
         t->pc += n;
         return CONTINUE;
-    }
     case OP_ESPR_KILL:
     case OP_ESPR_KILL2: {
         PeReScdRun *r = vm->run;
@@ -1280,6 +1284,12 @@ static int step(Vm *vm, PeReScdTask *t) {
         *e = (PeReEspr3d){.on2 = code == OP_ESPR3D_ON2, .arg = ins[1], .kind = ins[4], .target = (int8_t)ins[5],
                           .d0 = (uint16_t)le16(ins + 2), .bit = (uint16_t)le16(ins + 6), .dir_y = s16(ins + 20)};
         for (int k = 0; k < 3; k++) e->pos[k] = s16(ins + 8 + 2 * k), e->pos2[k] = s16(ins + 14 + 2 * k);
+        /* Drawn as Sce_espr_on's sprite (ID d0's low byte, type its high one) at pos on the work: the
+         * renderer's sprites face the camera, so pos2's direction isn't used. The scale byte sits where
+         * Sce_espr_on keeps its own (16 when it's 0, a guess). An effect the room doesn't have is only
+         * recorded. */
+        start_effect(vm, e->arg, e->d0 & 0xFF, e->d0 >> 8, e->kind, (uint8_t)e->target,
+                     (e->bit >> 8) ? (e->bit >> 8) : 16, e->pos[0], e->pos[1], e->pos[2], e->on2);
         t->pc += n;
         return CONTINUE;
     }

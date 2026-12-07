@@ -83,6 +83,13 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       line "Door model N: no ..." means that object wasn't found.
 - [ ] Doors are gone after leaving the room and on returning to PE.
 
+## 3D sprite effects (Sce_espr3d_on)
+
+- [ ] Scenes with 3D sprite effects (sparks, splashes, smoke set as 3D
+      sprites) now show them, where the scene puts them, and they end on
+      their own. Note any that look far too big or too small: their size is
+      read by a guess.
+
 ## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
 
 - [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the
@@ -135,5 +142,5 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
 These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
 them yet. Missing them is not a bug; note any scene where they're badly missed:
 
-- The mirror, water ripples, the background scroll,
-  3D sprite effects (Sce_espr3d_on).
+- The mirror, water ripples, the background scroll, and what Esp_ctrl does to
+  a running sprite.

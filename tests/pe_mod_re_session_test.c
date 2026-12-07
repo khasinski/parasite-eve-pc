@@ -1328,6 +1328,64 @@ static void test_room_looks(void) {
     free(logic);
 }
 
+/* Sce_espr3d_on / on2 start the same sprites as Sce_espr_on: here from the common bank (the room has no
+ * effects of its own), at the scale byte (16 when 0), on the world or a work; Sce_espr_task ends them. */
+static const uint8_t s_fake_frames[] = {0, 1, 3, 0, 0, 0, 0, 0,  0, 1, 4, 0, 0, 0, 0, 0};
+static const uint8_t s_fake_sprites[] = {0, 0, 0, 0};
+static int s_core_asks;
+static int fake_core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEffect *out) {
+    (void)ctx;
+    s_core_asks++;
+    if (id != 0x20 || palette != 1) return -1;
+    *out = (PeImpRe2CoreEffect){.sequence = {.frames = s_fake_frames, .sprites = s_fake_sprites,
+                                             .frame_count = 2, .sprite_count = 1}};
+    return 0;
+}
+
+static void test_espr3d_effects(void) {
+    const uint8_t code[] = {
+        0x54, 4, 0x20, 0x08, 0, 0, 0, 0x30, 100, 0, 0xce, 0xff, 200, 0, 1, 0, 2, 0, 3, 0, 0, 0,   /* world */
+        0x75, 5, 0x20, 0x08, 1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,             /* on the player */
+        0x54, 6, 0x21, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,             /* not in the bank */
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeReScdHost host = {0};
+    host.core_effect = fake_core_effect;
+    s_core_asks = 0;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && run.looks.nespr3d == 3 && s_core_asks == 3);
+    CHECK(run.effect_count == 2);
+    PeReEffect effects[PE_RE_EFFECT_MAX];
+    run.works[0][PE_RE_MEMBER_POS_X] = 1000, run.works[0][PE_RE_MEMBER_CDIR_Y] = 0;
+    CHECK(pe_re_scd_effects(&run, effects) == 2);
+    CHECK(effects[0].id == 0x20 && effects[0].type == 0x08 && effects[0].scale == 0x30 && effects[0].handle == 4 &&
+          !effects[0].tagged && effects[0].x == 100 && effects[0].y == -50 && effects[0].z == 200 &&
+          effects[0].duration == 14 && !effects[0].loop);
+    CHECK(effects[1].scale == 16 && effects[1].tagged && effects[1].attachment == 1 && effects[1].x == 1010);
+    for (int i = 0; i < 13; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.effect_count == 2);
+    pe_re_scd_tick(logic, &flags, &host, &run);                     /* 14 frames: both done */
+    CHECK(run.effect_count == 0);
+    free(logic);
+
+    const uint8_t kill[] = {
+        0x54, 4, 0x20, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x75, 5, 0x20, 0x08, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x82, 1, 0,                                                      /* the player's sprites gone */
+    };
+    logic = script_room(kill, sizeof kill);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].attachment == 0);
+    CHECK(run.looks.nespr3d == 1 && run.looks.espr3d[0].kind == 0);
+    free(logic);
+}
+
 /* RDT LIT section (section 9) + Light_*_set(*2) overrides + pe_re_light_sample attenuation. */
 static void test_room_light_sampling(void) {
     uint8_t rdt[240];
@@ -2168,6 +2226,7 @@ int main(int argc, char **argv) {
     test_screen_shake();
     test_actor_looks();
     test_room_looks();
+    test_espr3d_effects();
     test_room_light_sampling();
     test_floor_surface_footsteps();
     test_map_screen();
