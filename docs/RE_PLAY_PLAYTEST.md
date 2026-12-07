@@ -33,6 +33,12 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       only the picture and masks shift).
 - [ ] The picture is back in place once the shake stops.
 
+## Wavy and sliding lines (Sce_line_main)
+
+- [ ] Scenes that ripple or slide the screen line by line show it on the room
+      picture; the foreground moves with it (each piece as its middle line).
+- [ ] No gaps or torn strips once the effect ends.
+
 ## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
 
 - [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the
@@ -72,7 +78,6 @@ These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
 them yet. Missing them is not a bug; note any scene where they're badly missed:
 
 - Room lights changing, shadows, head turns, the mirror, water ripples, the
-  background scroll, wavy per-line screen effects, door models, 3D sprite
-  effects (Sce_espr3d_on).
+  background scroll, door models, 3D sprite effects (Sce_espr3d_on).
 - The map hint (St_map_hint): RE-Play has no map screen.
 - Objects carried by another (Super_set) turn with their parent's yaw only.
