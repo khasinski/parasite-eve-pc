@@ -4902,7 +4902,11 @@
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
-      "sha256": "c1ddd0afafdbe28a378227c808850d57bf526a202828cc01f115dbcfc69c5c86"
+      "sha256": "e65b0e5a6365dded01abb5021df4b15cc1360d78124dcb086705413584e99521"
+    },
+    {
+      "path": "mods/cmake/PortabilityHostPe1.cmake",
+      "sha256": "ff03bccc24bd1ee2d0d8e4b5588cc97c3e6bd33d7f45904efd39119e9b11da45"
     },
     {
       "path": "mods/host/pe_mod_api.h",
@@ -5154,7 +5158,7 @@
     },
     {
       "path": "tests/pe_enemy_guess_test.c",
-      "sha256": "5db31a2301ef934c17345ff3025a267ee0c4a30ad765314d07bdedac3b78ab4e"
+      "sha256": "39382e3587a737d75c3a4ca281b2dda64a5d08bcca3359073a52a7ad0dab942a"
     },
     {
       "path": "tests/pe_mod_re3_enemy_test.c",
@@ -5162,11 +5166,11 @@
     },
     {
       "path": "mods/import/core/pe_imp_guess.c",
-      "sha256": "25ff43c89c58a86c375f02ea9d4e3d9a7817672e9bea18afb3fc565d5843af04"
+      "sha256": "d4964eadd66b113778056fa69a3f51dd4df2e5ce5746eb43041dc04233eee363"
     },
     {
       "path": "mods/import/core/pe_imp_guess.h",
-      "sha256": "e5548ac2205265c1a73bc7e6453c75d9772b125506663f843a9da8774fe1bae9"
+      "sha256": "f50ddfc9a5bc5db33ae43f2e9ecdca6314d38c99006d56b695b4df089203f107"
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_enemies.c",

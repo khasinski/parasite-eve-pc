@@ -1,4 +1,7 @@
 # Check the portable code without requiring a compiler, Python, or imported discs.
+# Per-host forbidden lists can be supplied with -DHOST_RULES="path1;path2" (each file appends to
+# PORTABILITY_ENGINE_HEADERS, PORTABILITY_TOKEN_REGEXES, PORTABILITY_HOST_TEXT_REGEXES and
+# PORTABILITY_HOST_IDS). Defaults to PortabilityHostPe1.cmake when present.
 cmake_minimum_required(VERSION 3.16)
 set(mods "${CMAKE_CURRENT_LIST_DIR}/..")
 file(GLOB_RECURSE importer "${mods}/import/core/*.c" "${mods}/import/core/*.h")
@@ -11,6 +14,36 @@ file(GLOB contracts "${mods}/host/re_play_api.h" "${mods}/host/pe_trip_result.*"
     "${mods}/host/pe_shared_services.h")
 # The mod framework's API, core and F1 rows; each host's backend (pe_mod_host.c for PE1) is apart.
 file(GLOB framework "${mods}/host/pe_mod_api.h" "${mods}/host/pe_mod_core.*" "${mods}/host/pe_mod_menu.*")
+
+set(PORTABILITY_ENGINE_HEADERS "")
+set(PORTABILITY_TOKEN_REGEXES "")
+set(PORTABILITY_HOST_TEXT_REGEXES "")
+set(PORTABILITY_HOST_IDS "")
+
+if(DEFINED HOST_RULES AND NOT HOST_RULES STREQUAL "")
+    foreach(rule_file IN LISTS HOST_RULES)
+        if(NOT EXISTS "${rule_file}")
+            message(FATAL_ERROR "Portability host rules file not found: ${rule_file}")
+        endif()
+        include("${rule_file}")
+    endforeach()
+elseif(EXISTS "${CMAKE_CURRENT_LIST_DIR}/PortabilityHostPe1.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/PortabilityHostPe1.cmake")
+else()
+    # Built-in PE1 fallback when CheckRePortability.cmake is copied standalone.
+    list(APPEND PORTABILITY_ENGINE_HEADERS
+        "pe1/[^
+>\"]+"
+        "pe_game\\.h"
+        "pe_hooks\\.h"
+        "pe_imp_pe\\.h"
+        "pe_mod_host\\.h"
+        "pe_services\\.h"
+    )
+    list(APPEND PORTABILITY_TOKEN_REGEXES "^(g_|PE_HOOK_)")
+    list(APPEND PORTABILITY_HOST_TEXT_REGEXES "parasite eve|aya brea|(^|[^a-z])aya([^a-z]|$)")
+    list(APPEND PORTABILITY_HOST_IDS "pe1")
+endif()
 
 # Every other mod folder is a host's own mod (PE1's wardrobe, economy...). Shared and guest code
 # never names one: not in its requires, not to ask whether it runs. What it needs from a host goes
@@ -30,10 +63,14 @@ set(block_comment [=[/\*([^*]|\*+[^*/])*\*+/]=])
 set(line_comment [=[//[^
 ]*]=])
 set(directive_space "[ 	]|${block_comment}")
-set(engine_header [=[([^
->"]*/)?(pe1/[^
->"]+|pe_game\.h|pe_hooks\.h|pe_imp_pe\.h|pe_mod_host\.h|pe_services\.h)]=])
-set(include "#(${directive_space})*include(${directive_space})*[<\"]${engine_header}[>\"]")
+set(include "")
+if(PORTABILITY_ENGINE_HEADERS)
+    string(JOIN "|" engine_headers_joined ${PORTABILITY_ENGINE_HEADERS})
+    set(engine_header "([^
+>\"]*/)?(${engine_headers_joined})")
+    set(include "#(${directive_space})*include(${directive_space})*[<\"](${engine_header})[>\"]")
+endif()
+
 set(errors "")
 foreach(file IN LISTS importer runtime readers import_mod contracts framework)
     file(READ "${file}" code)
@@ -42,14 +79,34 @@ foreach(file IN LISTS importer runtime readers import_mod contracts framework)
     string(REPLACE "\\\n" "" code "${code}")
     string(REGEX REPLACE "[][;]" " " code "${code}")
     # Recognize complete comments and literals before looking for engine tokens inside them.
-    string(REGEX MATCHALL "${block_comment}|${line_comment}|${literal}|${include}|[A-Za-z_][A-Za-z_0-9]*" tokens "${code}")
+    if(include)
+        string(REGEX MATCHALL "${block_comment}|${line_comment}|${literal}|${include}|[A-Za-z_][A-Za-z_0-9]*" tokens "${code}")
+    else()
+        string(REGEX MATCHALL "${block_comment}|${line_comment}|${literal}|[A-Za-z_][A-Za-z_0-9]*" tokens "${code}")
+    endif()
     # The host game's names belong to its adapter (ReHostGame, the import host): text the player
     # reads in shared code names no host game.
     set(literals "${tokens}")
     list(FILTER literals INCLUDE REGEX "^[\"']")
     foreach(literal_token IN LISTS literals)
         string(TOLOWER "${literal_token}" lower)
-        if(lower MATCHES "parasite eve|aya brea|(^|[^a-z])aya([^a-z]|$)" OR lower STREQUAL "\"pe1\"")
+        set(host_named FALSE)
+        foreach(text_rx IN LISTS PORTABILITY_HOST_TEXT_REGEXES)
+            if(lower MATCHES "${text_rx}")
+                set(host_named TRUE)
+                break()
+            endif()
+        endforeach()
+        if(NOT host_named)
+            foreach(host_id IN LISTS PORTABILITY_HOST_IDS)
+                string(TOLOWER "\"${host_id}\"" quoted_id)
+                if(lower STREQUAL "${quoted_id}")
+                    set(host_named TRUE)
+                    break()
+                endif()
+            endforeach()
+        endif()
+        if(host_named)
             string(APPEND errors "\n  ${path}: host game named in ${literal_token}")
         endif()
         string(REGEX REPLACE "^[\"'](.*)[\"']$" "\\1" literal_text "${literal_token}")
@@ -57,11 +114,23 @@ foreach(file IN LISTS importer runtime readers import_mod contracts framework)
             string(APPEND errors "\n  ${path}: host mod named in ${literal_token}")
         endif()
     endforeach()
-    list(FILTER tokens INCLUDE REGEX "^(#|g_|PE_HOOK_)")
-    list(REMOVE_DUPLICATES tokens)
+    set(bad_tokens "")
+    foreach(tok IN LISTS tokens)
+        if(tok MATCHES "^#")
+            list(APPEND bad_tokens "${tok}")
+        elseif(NOT tok MATCHES "^(/\\*|//|[\"'])")
+            foreach(tok_rx IN LISTS PORTABILITY_TOKEN_REGEXES)
+                if(tok MATCHES "${tok_rx}")
+                    list(APPEND bad_tokens "${tok}")
+                    break()
+                endif()
+            endforeach()
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES bad_tokens)
     string(REGEX MATCH "^pe_src_([a-z0-9]+)/" reader "${path}")
     set(reader_game "${CMAKE_MATCH_1}")
-    foreach(token IN LISTS tokens)
+    foreach(token IN LISTS bad_tokens)
         # Disc reader descriptors and naming tables are portable globals in the source mods.
         if(reader AND token MATCHES "^g_${reader_game}_")
             continue()

@@ -58,8 +58,8 @@ layers changes.
       passed to `pe_imp_enemy_defaults`.
 - [ ] A runtime host (7) for each guest runtime it wants to play
       ([RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)).
-- [ ] Its own forbidden list in the portability check, so its engine can't leak
-      into shared code either.
+- [ ] Its own forbidden list in the portability check (`-DHOST_RULES=<file>`, modeled on
+      `mods/cmake/PortabilityHostPe1.cmake`), so its engine can't leak into shared code either.
 
 ## Mods on both sides
 
@@ -159,7 +159,15 @@ Still to do:
       stands in its units: RE 2900). The host gives how tall that man stands in
       its own units (PE1: `PE1_PERSON`, 551). RE in PE1 still comes out at
       190 per mille.
-- [ ] The enemy profile's balance (hp, speed, radius from size) and its pack
-      format are PE1's battle format. A host with other battles writes its own
-      enemies target. It can reuse the neutral measuring (`pe_imp_enemy_look`)
-      and the move picking in `pe_imp_guess.c`.
+- [x] Neutral enemy measuring (`pe_imp_enemy_look`) and move picking
+      (`pe_imp_enemy_pick_moves`) are separate from PE1's battle balance:
+      `pe_imp_enemy_guess_with` lets any host supply its own balance callback
+      (hp, speed, radius, attack powers) without touching PE1's formulas or
+      enemy pack format (`mod-enemy-guess`, `mod-host-free-link`).
+- [x] The portability check (`mods/cmake/CheckRePortability.cmake`) loads
+      per-host forbidden lists (`mods/cmake/PortabilityHostPe1.cmake`, or one
+      or more files via `-DHOST_RULES=...`), verified with a second host's
+      rules and combined multi-host checks (`mod-re-portability-guard`).
+- [x] A standalone stub second `ReHost` adapter
+      (`mods/pe_re_play/hosts/stub/re_host_stub.c`, `mod-re-host-stub`) proves
+      the runtime boundary with no PE1 headers, libraries or host mods.
