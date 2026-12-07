@@ -1634,7 +1634,30 @@ static int on_frame(void *ctx, void *user) {
     }
     if (s_playing && !pe_re_door_busy()) {
         report_enemies();
-        if (!locked && re_host()->field_free() && !re_host()->dialogue_busy()) advance_enemies(x, z, s_session.floor);
+        if (!locked && re_host()->field_free() && !re_host()->dialogue_busy()) {
+            advance_enemies(x, z, s_session.floor);
+            static double foot_x, foot_z, foot_dist;
+            static int foot_valid, foot_right;
+            static unsigned foot_room_loads;
+            if (!foot_valid || foot_room_loads != s_session.room_loads) {
+                foot_x = x; foot_z = z; foot_dist = 0.0;
+                foot_valid = 1; foot_room_loads = s_session.room_loads;
+            } else {
+                const double moved = hypot(x - foot_x, z - foot_z);
+                foot_x = x; foot_z = z;
+                if (moved > 1.0 && moved < 2000.0) {
+                    foot_dist += moved;
+                    if (foot_dist >= 900.0) {
+                        foot_dist -= 900.0;
+                        if (foot_dist > 900.0) foot_dist = 0.0;
+                        foot_right ^= 1;
+                        const int surface = pe_re_scd_floor_surface(s_session.logic, &s_session.run,
+                                                                    x, z, s_session.floor);
+                        pe_re_music_footstep(&s_session, surface >= 0 ? (unsigned)surface : 0u, foot_right);
+                    }
+                }
+            }
+        }
     }
     /* the survivors' grace after an escape runs in the field (D18) */
     if (s_playing && s_battle_ready && s_battle.phase == PE_RE_BATTLE_GRACE)

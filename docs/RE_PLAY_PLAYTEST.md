@@ -76,6 +76,12 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       (or her own weapon, for "none").
 - [ ] Sound effects dip during the scenes that turn them down and come back.
 
+## Footstep sounds by floor (Flr_set)
+
+- [ ] Walking across different floor materials (e.g. concrete, puddles, metal
+      grates, stairs) plays alternating left/right footsteps matched to the
+      room's FLR zones and `Flr_set` overrides, respecting `Se_vol`.
+
 ## Healing and poison (Plc_heal, Poison_ck, Poison_clr)
 
 - [ ] Where an RE2 scene restores the player (Plc_heal), Aya's HP goes to full,

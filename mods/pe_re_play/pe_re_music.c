@@ -355,6 +355,42 @@ void pe_re_music_sfx(const char *sound_id)
     assets->release(h);
 }
 
+void pe_re_footstep_sound_id(unsigned player, unsigned surface, int right_foot, char *out, size_t size)
+{
+    if (!out || !size) return;
+    const unsigned bank = player ? 1u : 0u;
+    const unsigned wave = 4u + (surface & 7u) * 2u + (right_foot ? 1u : 0u);
+    snprintf(out, size, "re2:sound/core%02u/wave%02u", bank, wave);
+}
+
+void pe_re_music_footstep(const PeReSession *session, unsigned surface, int right_foot)
+{
+    if (!session || !session->game || strcmp(session->game->game, "re2") != 0) return;
+    const PeFieldAudioApi *audio = audio_api();
+    const PeAssetsApi *assets = song_assets();
+    if (!audio || !assets ||
+        audio->struct_size < offsetof(PeFieldAudioApi, play_clip) + sizeof audio->play_clip ||
+        !audio->play_clip || !assets->acquire_sound) {
+        return;
+    }
+    char id[40];
+    pe_re_footstep_sound_id(session->player, surface, right_foot, id, sizeof id);
+    PeAssetHandle h = assets->acquire_sound(id);
+    if (!h) return;
+    const float gain = pe_re_scd_effect_gain(&session->run) * 0.55f;
+    if (audio->play_clip(h, gain)) {
+        assets->release(h);
+        return;
+    }
+    for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
+        if (!s_effects[i]) {
+            s_effects[i] = h;
+            return;
+        }
+    }
+    assets->release(h);
+}
+
 void pe_re_music_update(PeReSession *session)
 {
     if (strcmp(session->game->game, "re2")) {

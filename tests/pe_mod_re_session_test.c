@@ -11,6 +11,7 @@
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_room.h"
+#include "pe_re_music.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
 #include "pe_re_title.h"
@@ -1338,6 +1339,70 @@ static void test_room_light_sampling(void) {
     free(logic);
 }
 
+/* RDT FLR section (section 11) + Flr_set overrides + pe_re_footstep_sound_id mapping. */
+static void test_floor_surface_footsteps(void) {
+    uint8_t rdt[220];
+    memset(rdt, 0, sizeof rdt);
+    rdt[1] = 1;
+    rdt[8 + 11 * 4] = 100; /* pFlr: u16 count + 3 x 12 bytes = 38 bytes at 100..137 */
+    rdt[8 + 16 * 4] = 140; /* pScdx at 140 */
+
+    /* 3 floor zones:
+     * 0: x=0..1000, z=0..1000, se_no=2 (metal), floor=0
+     * 1: x=1000..2000, z=0..1000, se_no=0x81 (puddle, muted initially), floor=0
+     * 2: x=0..1000, z=0..1000, se_no=3 (wood), floor=1 */
+    uint8_t *flr = rdt + 100;
+    flr[0] = 3;
+    uint8_t *r0 = flr + 2;
+    r0[4] = (uint8_t)(1000 & 0xFF); r0[5] = (uint8_t)(1000 >> 8);
+    r0[6] = (uint8_t)(1000 & 0xFF); r0[7] = (uint8_t)(1000 >> 8);
+    r0[8] = 2; r0[10] = 0;
+    uint8_t *r1 = flr + 14;
+    r1[0] = (uint8_t)(1000 & 0xFF); r1[1] = (uint8_t)(1000 >> 8);
+    r1[4] = (uint8_t)(1000 & 0xFF); r1[5] = (uint8_t)(1000 >> 8);
+    r1[6] = (uint8_t)(1000 & 0xFF); r1[7] = (uint8_t)(1000 >> 8);
+    r1[8] = 0x81; r1[10] = 0;
+    uint8_t *r2 = flr + 26;
+    r2[4] = (uint8_t)(1000 & 0xFF); r2[5] = (uint8_t)(1000 >> 8);
+    r2[6] = (uint8_t)(1000 & 0xFF); r2[7] = (uint8_t)(1000 >> 8);
+    r2[8] = 3; r2[10] = 1;
+
+    /* Init script: Flr_set(0, 0) mutes zone 0; Flr_set(1, 1) enables zone 1. */
+    uint8_t *sc = rdt + 140;
+    sc[0] = 2; sc[1] = 0;
+    const uint8_t init_code[] = {0x38, 0, 0, 0x38, 1, 1, 0x01};
+    memcpy(sc + 2, init_code, sizeof init_code);
+
+    char why[160] = "";
+    PeImpRoomLogic *logic = pe_imp_rdt_logic(PE_IMP_RE2, 0, 0, 0, rdt, sizeof rdt, why, sizeof why);
+    CHECK(logic != NULL);
+    if (!logic) return;
+
+    /* Before script overrides: zone 0 = 2, zone 1 muted = -1, zone 2 on floor 1 = 3, outside = -1. */
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 500.0, 500.0, 0) == 2);
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 1500.0, 500.0, 0) == -1);
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 500.0, 500.0, 1) == 3);
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 3000.0, 500.0, 0) == -1);
+
+    /* After script Flr_set overrides: zone 0 muted (-1), zone 1 unmuted (1), zone 2 unchanged (3). */
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    CHECK(pe_re_scd_floor_surface(logic, &run, 500.0, 500.0, 0) == -1);
+    CHECK(pe_re_scd_floor_surface(logic, &run, 1500.0, 500.0, 0) == 1);
+    CHECK(pe_re_scd_floor_surface(logic, &run, 500.0, 500.0, 1) == 3);
+
+    char id[40];
+    pe_re_footstep_sound_id(0, 0, 0, id, sizeof id);
+    CHECK(strcmp(id, "re2:sound/core00/wave04") == 0);
+    pe_re_footstep_sound_id(0, 0, 1, id, sizeof id);
+    CHECK(strcmp(id, "re2:sound/core00/wave05") == 0);
+    pe_re_footstep_sound_id(1, 2, 1, id, sizeof id);
+    CHECK(strcmp(id, "re2:sound/core01/wave09") == 0);
+    free(logic);
+}
+
 /* PAD.C's vibration queues: Vib_set0 (the small motor, after its delay), Vib_set1 (the large one at a
  * power), Vib_fade_set (the large one ramping); each tick the strongest request runs its motor. */
 static void test_vibration(void) {
@@ -2007,6 +2072,7 @@ int main(int argc, char **argv) {
     test_actor_looks();
     test_room_looks();
     test_room_light_sampling();
+    test_floor_surface_footsteps();
     test_vibration();
     test_extreme_placements();
     test_map_flg_and_first_visit();

@@ -85,7 +85,9 @@ it yet. Take them in the order the playtest showed they're missed.
 
 - [ ] A map screen, so St_map_hint has something to open (the session hook
       `map_hint` is ready).
-- [ ] Footstep sounds by floor (Flr_set's per-floor switches are kept).
+- [x] Footstep sounds by floor (`pe_re_scd_floor_surface` reads RDT section 11
+      `FLR` zones + `Flr_set` switches; `pe_re_music_footstep` plays alternating
+      left/right `CORE` footsteps on player stride in `pe_re_play.c`).
 - [ ] Partner life (Evt_next2), if partners take damage in RE-Play.
 - [x] Map_flg (rooms visited), which also lets Extreme Battle roll its
       placements (`first_visit`).

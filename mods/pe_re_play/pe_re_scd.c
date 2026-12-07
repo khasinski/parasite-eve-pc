@@ -2040,6 +2040,32 @@ int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]) {
     return 1;
 }
 
+int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, double x, double z, int floor) {
+    uint32_t rdt_size = 0, off = 0, len = 0;
+    const uint8_t *rdt = logic ? pe_imp_logic_section(logic, PE_IMP_LOGIC_RDT0, NULL, &rdt_size) : NULL;
+    if (!rdt || pe_imp_rdt_section(rdt, rdt_size, 11, &off, &len) || len < 2) return -1;
+    const uint8_t *flr = rdt + off;
+    const unsigned count = le16(flr);
+    if (!count || 2u + count * 12u > len) return -1;
+    for (unsigned i = 0; i < count; i++) {
+        const uint8_t *rec = flr + 2u + i * 12u;
+        const int rx = s16(rec + 0), rz = s16(rec + 2);
+        const unsigned rw = le16(rec + 4), rd = le16(rec + 6);
+        unsigned se = le16(rec + 8);
+        const unsigned fl = le16(rec + 10);
+        if (x < (double)rx || x >= (double)rx + (double)rw || z < (double)rz || z >= (double)rz + (double)rd)
+            continue;
+        if ((fl & 0xFFu) != 0xFFu && (int)(fl & 0xFFu) != floor) continue;
+        if (run && i < sizeof run->looks.floor_set) {
+            if (run->looks.floor_set[i] == 1) se &= ~0x80u;
+            else if (run->looks.floor_set[i] == 2) se |= 0x80u;
+        }
+        if (se & 0x80u) continue;
+        return (int)(se & 0x7Fu);
+    }
+    return -1;
+}
+
 int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy) {
     if (!run || !(run->shake_dx | run->shake_dy)) return 0;
     if (dx) *dx = run->shake_dx;

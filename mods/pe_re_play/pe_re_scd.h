@@ -350,6 +350,11 @@ int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z,
 /* Col_chg_set tint multiplier (0..255 per channel) for `work`. Returns 1 when active, 0 (white) otherwise. */
 int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]);
 
+/* RDT FLR (section 11) footstep surface at room point (x, z) on `floor`, honoring script Flr_set
+ * overrides in `run->looks.floor_set`. Returns the active surface ID (0..127), or -1 if no active
+ * floor zone covers that point (caller falls back to default surface 0). */
+int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, double x, double z, int floor);
+
 /* The pad's motors this tick (Vib_set0/1, Vib_fade_set): 1 when either runs, small 0/1, large 0-255. */
 int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);
 
