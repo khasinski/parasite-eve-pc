@@ -372,8 +372,18 @@ static int pe_tool_overwritten(const ItemDataRecord *dest, int value) {
     return 0;
 }
 
-static int s_learn_on_tool = 1;
+static const char *const s_learn_mode_names[PE_TOOL_LEARN_MODES] = {
+    "Off", "Super Tool", "Tool + Super Tool",
+};
+static int s_learn_on_tool = PE_TOOL_LEARN_SUPER_TOOL;
 int *pe_dismantle_learn_on_tool(void) { return &s_learn_on_tool; }
+const char *const *pe_dismantle_learn_mode_names(void) { return s_learn_mode_names; }
+
+static int pe_should_learn_moved(int flags) {
+    if (s_learn_on_tool == PE_TOOL_LEARN_ANY_TOOL) return 1;
+    if (s_learn_on_tool == PE_TOOL_LEARN_SUPER_TOOL) return (flags & 1) != 0;
+    return 0;
+}
 
 static int pe_catalog_unlock_effect(int which, int effect) {
     const int limit = which == PE_GUN ? PE_GUN_EFFECTS : PE_ARMOR_EFFECTS;
@@ -408,7 +418,7 @@ static int pe_on_tool_transfer(void *ctx, void *user) {
         if (fits) {
             const int old = pe_tool_overwritten(dest, moved_byte);
             const int learned_old = (old && old != moved) ? pe_catalog_unlock_effect(dest_which, old) : 0;
-            const int learned_moved = s_learn_on_tool ? pe_catalog_unlock_effect(which, moved) : 0;
+            const int learned_moved = pe_should_learn_moved(t->flags) ? pe_catalog_unlock_effect(which, moved) : 0;
             kept_new = learned_old + learned_moved;
             if ((t->flags & 1) && kept_new) {
                 if (learned_moved && learned_old)

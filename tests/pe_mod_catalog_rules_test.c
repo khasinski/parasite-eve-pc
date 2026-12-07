@@ -102,10 +102,10 @@ int main(void) {
     assert(junk==balance && cat->rebuild_count==1 && !g_AyaSaveState.inventory_items[3]);
     assert(!memcmp(&saved,rebuilt,sizeof saved));
 
-    /* Issue #366: Learn mods in Mod Catalog on Tool / Super Tool transfer. */
+    /* Issue #366: Learn mods in Mod Catalog on Tool / Super Tool transfer (Super Tool default). */
     pe_dismantle_register("pe_catalog");
     assert(tool_transfer_hook != NULL);
-    assert(*pe_dismantle_learn_on_tool() == 1);
+    assert(*pe_dismantle_learn_on_tool() == PE_TOOL_LEARN_SUPER_TOOL);
     cat->bits[0] = 0; cat->bits[1] = 0; cat->rebuild_count = 0;
     /* Donor gun in bag slot 0 (ROF 5 = 0x23, Heat = 0x09), Dest gun in bag slot 1 (ROF 2 = 0x21). */
     g_InventoryRuntime.equipment[0] = (ItemDataRecord){.iconId=1,.itemId=0x45,.kind=1,.tailCount=2,.tailCapacity=2,.tailData={0x23,0x09}};
@@ -114,8 +114,8 @@ int main(void) {
     g_AyaSaveState.inventory_items[1] = 0x101;
     g_InvSavedSelectionFromStorage[0] = 0; g_InvSavedSelectionIndex[0] = 0;
     g_InvSavedSelectionFromStorage[1] = 0; g_InvSavedSelectionIndex[1] = 1;
-    /* 1. Super Tool (flags=1) moving ROF 5 onto ROF 2: learns both ROF 5 (moved) and ROF 2 (overwritten),
-     *    without salvaging donor or paying Junk. */
+    /* 1. Default (Super Tool only): Super Tool (flags=1) moving ROF 5 onto ROF 2 learns both
+     *    ROF 5 (moved) and ROF 2 (overwritten), without salvaging donor or paying Junk. */
     balance = junk;
     PeHookToolTransfer tx = {.selection=0, .modifier=0, .flags=1, .cost=1};
     tool_transfer_hook(&tx, NULL);
@@ -126,22 +126,29 @@ int main(void) {
     tx = (PeHookToolTransfer){.selection=0, .modifier=1, .flags=1, .cost=1};
     tool_transfer_hook(&tx, NULL);
     assert(!pe_catalog_is_unlocked(0, 9));
-    /* 3. Regular Tool (flags=0) moving Heat (9) into an open slot: learns Heat (9) AND salvages donor
-     *    without double-paying Junk for Heat. */
+    /* 3. Default (Super Tool only): regular Tool (flags=0) moving Heat (9) does NOT learn Heat (9),
+     *    while still salvaging remaining donor mod ROF 5 (3). */
     g_InventoryRuntime.equipment[1].tailData[1] = 0;
     cat->bits[0] = 0; cat->rebuild_count = 0; balance = junk;
     tx = (PeHookToolTransfer){.selection=0, .modifier=1, .flags=0, .cost=1};
     tool_transfer_hook(&tx, NULL);
+    assert(!pe_catalog_is_unlocked(0, 9) && pe_catalog_is_unlocked(0, 3));
+    assert(cat->rebuild_count == 1 && junk > balance);
+    /* 4. Opt-in (Tool + Super Tool): regular Tool (flags=0) moving Heat (9) DOES learn Heat (9)
+     *    AND salvages remaining donor mod ROF 5 (3). */
+    *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_ANY_TOOL;
+    cat->bits[0] = 0; cat->rebuild_count = 0; balance = junk;
+    tool_transfer_hook(&tx, NULL);
     assert(pe_catalog_is_unlocked(0, 9) && pe_catalog_is_unlocked(0, 3));
     assert(cat->rebuild_count == 1 && junk > balance);
-    /* 4. Toggle OFF: Super Tool does not learn moved mod, but still protects overwritten mod. */
-    *pe_dismantle_learn_on_tool() = 0;
+    /* 5. Mode OFF: Super Tool does not learn moved mod, but still protects overwritten mod. */
+    *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_OFF;
     cat->bits[0] = 0;
     tx = (PeHookToolTransfer){.selection=0, .modifier=0, .flags=1, .cost=1};
     tool_transfer_hook(&tx, NULL);
     assert(!pe_catalog_is_unlocked(0, 3) && pe_catalog_is_unlocked(0, 1));
-    *pe_dismantle_learn_on_tool() = 1;
-    /* 5. Economy OFF: nothing learned. */
+    *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_SUPER_TOOL;
+    /* 6. Economy OFF: nothing learned. */
     enabled = 0; cat->bits[0] = 0;
     tool_transfer_hook(&tx, NULL);
     assert(cat->bits[0] == 0);

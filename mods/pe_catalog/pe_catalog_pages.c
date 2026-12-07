@@ -231,9 +231,9 @@ void pe_catalog_pages_register(void) {
     pe_menu_register_info(PE_PAGE_CATALOG, "Replaces", "What installing takes out of the item.", pe_replaces_text);
     pe_menu_register_action(PE_PAGE_CATALOG, "Install", "Press twice: put the effect in the slot.", pe_install_press);
     pe_menu_register_action(PE_PAGE_CATALOG, "Remove", "Empty the slot. The effect stays unlocked.", pe_remove);
-    pe_menu_register_toggle(PE_PAGE_CATALOG, "Learn on Tool transfer",
-                            "Unlock a mod in the Mod Catalog when moving it with a Tool or Super Tool.",
-                            pe_dismantle_learn_on_tool(), NULL);
+    pe_menu_register_choice(PE_PAGE_CATALOG, "Learn on Tool transfer",
+                            "Unlock a moved mod: Off, Super Tool only (default), or Tool + Super Tool.",
+                            pe_dismantle_learn_on_tool(), pe_dismantle_learn_mode_names(), PE_TOOL_LEARN_MODES);
     pe_menu_register_info(PE_PAGE_CATALOG, "Result", "What the last action did.", pe_result_text);
 
     pe_menu_register_info(PE_PAGE_DISMANTLE, "Your Junk", "Junk you have now.", pe_junk_text);

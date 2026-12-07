@@ -71,7 +71,14 @@ const char *pe_dismantle_list_name(unsigned i);
 int *pe_dismantle_choice(void);
 uint32_t pe_dismantle_selected_payout(int *unlocks_out);  /* 0 when nothing is selected */
 void pe_dismantle_run(void);                              /* press twice */
-int *pe_dismantle_learn_on_tool(void);                    /* toggle: unlock mod on Tool/Super Tool transfer */
+enum {
+    PE_TOOL_LEARN_OFF = 0,
+    PE_TOOL_LEARN_SUPER_TOOL = 1,   /* default: balanced, Super Tool only */
+    PE_TOOL_LEARN_ANY_TOOL = 2,     /* opt-in: both Tool and Super Tool */
+    PE_TOOL_LEARN_MODES = 3,
+};
+int *pe_dismantle_learn_on_tool(void);                    /* choice: PE_TOOL_LEARN_* */
+const char *const *pe_dismantle_learn_mode_names(void);
 unsigned pe_rebuild_list_count(void);
 const char *pe_rebuild_list_name(unsigned i);
 int *pe_rebuild_choice(void);
