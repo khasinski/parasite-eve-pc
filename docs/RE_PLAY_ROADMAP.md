@@ -100,8 +100,8 @@ Needs a machine with the RE2 discs (the Windows setup). Nothing here is new code
 
 ## 7. Portability clean-up
 
-Keep the shared code usable with any host game. The two-way plan (the RE2 port
-hosting PE1 content) is in [CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md).
+Keep the shared code usable with any host game. The host and guest model is in
+[CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md).
 
 - [x] Source readers and the import menu use only the neutral mod API. The
       guard covers every `pe_src_*` reader and rejects `pe_mod_host.h`.
@@ -111,20 +111,10 @@ hosting PE1 content) is in [CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md).
 - [ ] A second host adapter, or a stub one, to prove the `ReHost` boundary
       ([RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)).
 
-## 9. RE2 hosts PE content
+## 9. Keep hosts and guests apart
 
-The same import system in the RE2 port, importing PE1 (then PE2). The plan and
-its checklist are in [CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md): the mod
-framework on RE2, PE1 as a source game, the core's remaining PE1 assumptions,
-RE2 build targets, a runtime for PE content, and RE2 host adapters.
-
-## 8. RE1 and RE3 rooms
-
-The biggest item. Their collision and camera zones import already.
-
-- [ ] A script VM for each (RE1's and RE3's own opcode sets).
-- [ ] Collision readers in the shared layer.
-- [ ] Enemy and person kinds (`pe_src_re1_emd.c`, `pe_src_re3_emd.c`).
-- [ ] Battle rules tables (pursuit, bosses, camera zones), then phases 3-6's exit
-      checks in one room of each (RE_PLAY_BATTLES.md, "Per-game adjustments").
-- [ ] RE3: Nemesis follows between rooms but joins only in Aya's room (D10).
+One relationship, host and guest ([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).
+A new host, such as the RE2 PC port, writes only adapters. A new guest, such as
+PE1, writes only a reader. On our side: link the shared layers without any
+host, split the mod framework's backend from its API, and let the host supply
+the player skeleton, scale and facing that the core now takes from Aya.
