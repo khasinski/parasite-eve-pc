@@ -11,6 +11,7 @@
 #include "pe_mod_api.h"
 #include "pe_mod_core.h"
 #include "pe_mod_menu.h"
+#include "pe_mod_panel_core.h"
 #include "re_play_api.h"
 #include "pe_imp.h"
 #include "pe_imp_enemy.h"
@@ -28,7 +29,7 @@ static const PeMod *const s_mods[] = { &pe_mod_pe_src_re1, &pe_mod_pe_src_re2, &
 static int default_on(const PeMod *mod) { return strcmp(mod->id, "pe_src_ff7") != 0; }
 const PeModBackend *pe_mod_backend(void) {
     static const PeModBackend backend = { sizeof(PeModBackend), 0, NULL, NULL, NULL, -1, 1,
-                                          default_on, NULL };
+                                          default_on, NULL, "STUB HOST" };
     return &backend;
 }
 
@@ -129,6 +130,71 @@ static void check_second_host_enemy_and_guest(void) {
           guess.p.attack[0].anim && guess.p.attack[0].power == 35);
 }
 
+static char s_panel_info_text[32] = "ready";
+static void panel_info_fn(char *out, unsigned size) { snprintf(out, size, "%s", s_panel_info_text); }
+
+static void check_panel_core(void) {
+    static int toggle_v = 0, seed_v = 1234;
+    PePanelModel panel;
+    char help[320], hints[128];
+
+    CHECK(strcmp(pe_panel_host_title(), "STUB HOST") == 0);
+    pe_menu_top_page("Panel Test", "Host-neutral panel test page.", 1);
+    pe_menu_begin("Panel Test");
+    CHECK(pe_menu_register_toggle(NULL, "Flag", "A flag row.", &toggle_v, NULL) == 0);
+    CHECK(pe_menu_register_digits("Sub", "Seed", "Four-digit seed.", &seed_v, 4) == 0);
+    CHECK(pe_menu_register_info("Sub", "Status", "Live status row.", panel_info_fn) == 0);
+    pe_menu_page("Sub", "Sub-page description.", 10);
+    pe_menu_begin(0);
+
+    pe_panel_model_init(&panel);
+    panel.open = 1;
+    pe_panel_open_page(&panel);
+    CHECK(pe_panel_at_top(&panel));
+    int top_link = pe_panel_link_index(&panel, "Panel Test");
+    CHECK(top_link >= 0);
+    panel.cursor = top_link;
+    pe_panel_clamp_cursor(&panel);
+    CHECK(strstr(pe_panel_key_hints(&panel, NULL, hints, sizeof hints), "Enter open") != NULL);
+
+    /* Open "Panel Test", toggle its flag, enter "Panel Test/Sub", edit digits, watch info changes. */
+    pe_panel_accept(&panel);
+    CHECK(strcmp(panel.path, "Panel Test") == 0 && panel.count == 2);
+    CHECK(panel.entries[0].row >= 0 && toggle_v == 0);
+    pe_panel_accept(&panel);
+    CHECK(toggle_v == 1);
+    pe_panel_move(&panel, 1);
+    CHECK(panel.entries[panel.cursor].row < 0);
+    pe_panel_accept(&panel);
+    CHECK(strcmp(panel.path, "Panel Test/Sub") == 0 && panel.count == 2);
+
+    /* Digit editing on the Seed row. */
+    pe_panel_accept(&panel);
+    CHECK(panel.edit.row >= 0);
+    CHECK(strstr(pe_panel_key_hints(&panel, NULL, hints, sizeof hints), "0-9 type") != NULL);
+    pe_panel_edit_type(&panel, 5);
+    pe_panel_edit_type(&panel, 6);
+    pe_panel_edit_bump(&panel, 1);
+    pe_panel_edit_done(&panel, 1);
+    CHECK(panel.edit.row == -1 && seed_v == 5644);
+
+    /* Info-row watcher detects changes in visible info text. */
+    pe_panel_watch_info(&panel);
+    panel.dirty = 0;
+    CHECK(pe_panel_watch_info(&panel) == 0 && panel.dirty == 0);
+    snprintf(s_panel_info_text, sizeof s_panel_info_text, "done");
+    CHECK(pe_panel_watch_info(&panel) == 1 && panel.dirty == 1);
+
+    /* Going back remembers position and lands on the link we came from; back at top closes panel. */
+    CHECK(pe_panel_help_text(&panel, NULL, help, sizeof help) != NULL);
+    pe_panel_back(&panel);
+    CHECK(strcmp(panel.path, "Panel Test") == 0 && panel.cursor == 1);
+    pe_panel_back(&panel);
+    CHECK(pe_panel_at_top(&panel) && panel.cursor == top_link);
+    pe_panel_back(&panel);
+    CHECK(panel.open == 0);
+}
+
 int main(void) {
     pe_imp_mkdirs(PE_HOST_FREE_DIR);                         /* the "preferences" folder: the build's */
     pe_mod_core_open(PE_HOST_FREE_DIR "/prefs.ini", 0);
@@ -155,6 +221,7 @@ int main(void) {
         CHECK(pe_imp_rig_resolve(pe_imp_rig_for_game("re2"), &no_hands, &out) == -1);
     }
     check_second_host_enemy_and_guest();
+    check_panel_core();
     CHECK(pe_mod_pe_import.init != NULL);
     CHECK(pe_re_play_init(".") == 0);                       /* the runtime starts on the headless host */
     CHECK(pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION) != NULL);   /* published to the core */

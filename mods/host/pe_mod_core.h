@@ -25,8 +25,12 @@ typedef struct PeModBackend {
     int all_mods_default;                         /* All mods' row before the player sets it */
     int (*default_on)(const PeMod *mod);          /* a mod's own row before the player sets it; NULL: on */
     int (*needs_master)(const PeMod *mod);        /* held back while All mods is off; NULL: every mod */
+    const char *game_title;                       /* optional host title for panel headers; NULL: "MODS" */
 } PeModBackend;
 const PeModBackend *pe_mod_backend(void);
+
+#define PE_MOD_BACKEND_HAS(b, field) \
+    ((b) && (b)->size >= offsetof(PeModBackend, field) + sizeof((b)->field) && (b)->field)
 
 /* Start-up: the preferences folder (from the preferences file's path) and pe_mods.log beside it. */
 void pe_mod_core_open(const char *prefs_file, int interactive);

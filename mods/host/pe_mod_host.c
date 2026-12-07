@@ -76,7 +76,7 @@ const PeModBackend *pe_mod_backend(void) {
 #else
         0,
 #endif
-        pe_default_on, pe_needs_master };
+        pe_default_on, pe_needs_master, "PARASITE EVE" };
     return &backend;
 }
 

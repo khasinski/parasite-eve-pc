@@ -125,7 +125,8 @@ set(pe_host_sources
     host/pe_mod_core.c      # hooks, services, events, files, logs (any host)
     host/pe_mod_host.c      # PE1 backend: which mods run, saves around hooks
     host/pe_mod_menu.c      # Mods panel rows and pe_mods.ini
-    host/pe_mod_panel.c     # the F1 panel: navigation and input
+    host/pe_mod_panel_core.c # the F1 panel: host-neutral navigation and page model
+    host/pe_mod_panel.c     # the F1 panel: SDL3/PsyZ renderer and modal input
     host/pe_combat_presets.c # combined presets; features retain their own settings
     host/pe_pages.c         # PE Enhancements page layout
     host/pe_game.c          # game access helpers
@@ -783,7 +784,7 @@ if(BUILD_TESTING)
     add_executable(test-host-free-link ${PROJECT_SOURCE_DIR}/tests/pe_host_free_link_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         ${pe_import_core_sources} ${pe_host_free_guests}
-        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c)
+        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c host/pe_mod_panel_core.c)
     target_compile_definitions(test-host-free-link PRIVATE PE_HEADLESS_REAL_MOD_CORE
         PE_HOST_FREE_DIR="${CMAKE_CURRENT_BINARY_DIR}/host-free-link")
     file(GLOB pe_host_free_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
@@ -931,7 +932,7 @@ if(BUILD_TESTING AND "pe_phone" IN_LIST PE_MOD_LIST)
         PE_PHONE_PACK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1")
 endif()
 if(BUILD_TESTING)
-    pe_feature_test(title-choice ${PROJECT_SOURCE_DIR}/tests/pe_mod_title_choice_test.c)
+    pe_feature_test(title-choice ${PROJECT_SOURCE_DIR}/tests/pe_mod_title_choice_test.c host/pe_mod_panel_core.c)
 endif()
 if(BUILD_TESTING AND "pe_challenges" IN_LIST pe_enabled_mods)   # opt-in: usually via PE_EXTRA_MODS
     pe_feature_test(challenge-start ${PROJECT_SOURCE_DIR}/tests/pe_mod_challenge_start_test.c)
