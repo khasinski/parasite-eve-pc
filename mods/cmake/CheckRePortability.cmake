@@ -28,6 +28,16 @@ foreach(file IN LISTS importer runtime readers import_mod contracts)
     string(REGEX REPLACE "[][;]" " " code "${code}")
     # Recognize complete comments and literals before looking for engine tokens inside them.
     string(REGEX MATCHALL "${block_comment}|${line_comment}|${literal}|${include}|[A-Za-z_][A-Za-z_0-9]*" tokens "${code}")
+    # The host game's names belong to its adapter (ReHostGame, the import host): text the player
+    # reads in shared code names no host game.
+    set(literals "${tokens}")
+    list(FILTER literals INCLUDE REGEX "^[\"']")
+    foreach(literal_token IN LISTS literals)
+        string(TOLOWER "${literal_token}" lower)
+        if(lower MATCHES "parasite eve|aya brea|(^|[^a-z])aya([^a-z]|$)" OR lower STREQUAL "\"pe1\"")
+            string(APPEND errors "\n  ${path}: host game named in ${literal_token}")
+        endif()
+    endforeach()
     list(FILTER tokens INCLUDE REGEX "^(#|g_|PE_HOOK_)")
     list(REMOVE_DUPLICATES tokens)
     string(REGEX MATCH "^pe_src_(re[123])/" reader "${path}")

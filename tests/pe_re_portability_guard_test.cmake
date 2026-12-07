@@ -36,13 +36,19 @@ file(APPEND "${fixture}/import/core/fixture.h" "extern int g_ImporterEngineGloba
 file(APPEND "${fixture}/pe_src_re2/fixture.c" "extern int g_ReaderEngineGlobal;\n")
 file(APPEND "${fixture}/pe_import/fixture.c" "#include \"pe_imp_pe.h\"\nextern int g_ImportMenuGlobal;\n")
 file(APPEND "${fixture}/host/re_play_api.h" "#include \"pe1/battle_runtime.h\"\n")
+file(APPEND "${fixture}/pe_re_play/fixture.c" [=[
+const char *back = "Back to Parasite Eve";
+const char *who = "Aya walks in";
+const char *host_id = "pe1";
+]=])
 
 execute_process(COMMAND ${check} RESULT_VARIABLE result ERROR_VARIABLE diagnostic)
 if(result STREQUAL "0")
     message(FATAL_ERROR "Guard accepted engine dependencies")
 endif()
 foreach(expected IN ITEMS pe1/game_state.h pe_game.h pe_hooks.h g_PlayerEntity PE_HOOK_FRAME
-        g_ImporterEngineGlobal g_ReaderEngineGlobal pe_imp_pe.h g_ImportMenuGlobal pe1/battle_runtime.h)
+        g_ImporterEngineGlobal g_ReaderEngineGlobal pe_imp_pe.h g_ImportMenuGlobal pe1/battle_runtime.h
+        "Back to Parasite Eve" "Aya walks in" "pe1")
     string(FIND "${diagnostic}" "${expected}" found)
     if(found EQUAL -1)
         message(FATAL_ERROR "Guard missed ${expected}:\n${diagnostic}")
