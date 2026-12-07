@@ -12,6 +12,7 @@
 #include "pe_mod_core.h"
 #include "pe_mod_menu.h"
 #include "pe_mod_panel_core.h"
+#include "pe_save_core.h"
 #include "re_play_api.h"
 #include "pe_imp.h"
 #include "pe_imp_enemy.h"
@@ -195,6 +196,35 @@ static void check_panel_core(void) {
     CHECK(panel.open == 0);
 }
 
+static void check_save_core(void) {
+    static uint32_t active_val = 0, off_val = 0;
+    static const PeSaveCoreRecord rec_active = {"pe_src_re3.state", 1, &active_val, sizeof active_val, NULL, NULL, NULL, NULL};
+    static const PeSaveCoreRecord rec_off = {"pe_src_ff7.state", 1, &off_val, sizeof off_val, NULL, NULL, NULL, NULL};
+    PeSaveCore saver, loader;
+    uint8_t blob[256];
+    unsigned written = 0, ver = 0;
+    uint32_t peeked = 0;
+
+    CHECK(pe_save_core_init(&saver, sizeof blob) == 0);
+    CHECK(pe_save_core_register(&saver, &rec_active, "pe_src_re3") == 0);
+    CHECK(pe_save_core_register(&saver, &rec_off, "pe_src_ff7") == 0);
+    active_val = 0x12345678u;
+    off_val = 0xCAFEBABEu;
+    /* pe_src_re3 is active, pe_src_ff7 is off: only active mod's record is serialized. */
+    CHECK(pe_save_core_write(&saver, blob, sizeof blob, &written) == 0 && written > PE_SAVE_CORE_HEADER_SIZE);
+    CHECK(pe_save_core_peek(blob, sizeof blob, "pe_src_re3.state", &ver, &peeked, sizeof peeked, NULL) == 1 &&
+          ver == 1u && peeked == 0x12345678u);
+    CHECK(pe_save_core_peek(blob, sizeof blob, "pe_src_ff7.state", &ver, &peeked, sizeof peeked, NULL) == 0);
+
+    active_val = 0;
+    CHECK(pe_save_core_init(&loader, sizeof blob) == 0);
+    CHECK(pe_save_core_register(&loader, &rec_active, "pe_src_re3") == 0);
+    pe_save_core_read(&loader, blob, sizeof blob);
+    CHECK(active_val == 0x12345678u && pe_save_core_record_load(&loader, "pe_src_re3.state") == PE_SAVE_CORE_RECORD_LOADED);
+    pe_save_core_new_game(&loader);
+    CHECK(active_val == 0u);
+}
+
 int main(void) {
     pe_imp_mkdirs(PE_HOST_FREE_DIR);                         /* the "preferences" folder: the build's */
     pe_mod_core_open(PE_HOST_FREE_DIR "/prefs.ini", 0);
@@ -233,6 +263,7 @@ int main(void) {
     pe_mod_core_start();
     CHECK(pe_event_emit(room, &two) == 1 && heard == 2);
     CHECK(pe_mod_active("pe_src_re3") && !pe_mod_active("pe_src_ff7") && pe_mod_active(NULL));
+    check_save_core();
     if (failures) return 1;
     printf("host-free link passed: %d readers\n", pe_imp_readers());
     return 0;

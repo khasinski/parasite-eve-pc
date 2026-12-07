@@ -135,7 +135,8 @@ set(pe_host_sources
     host/pe_main_menu.c     # extra rows in Aya's main menu, screens from game widgets
     host/pe_equip_sync.c    # edited equipment reaches the next battle
     host/pe_save_query.c
-    host/pe_save.c          # mods' per-save data: records the host saves, loads and carries
+    host/pe_save_core.c     # host-neutral PEMC mod save container (any host)
+    host/pe_save.c          # mods' per-save data: PE1 card-tail backend and legacy window
     host/pe_recovery_snapshot.c
     host/pe_legacy_guard.c
     host/pe_api_native.c
@@ -383,6 +384,10 @@ if(BUILD_TESTING)
     target_compile_definitions(test-mod-save PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-save PRIVATE psyz)
     add_test(NAME mod-save-records COMMAND test-mod-save)
+    add_executable(test-mod-save-core ${PROJECT_SOURCE_DIR}/tests/pe_save_core_test.c host/pe_save_core.c)
+    set_property(TARGET test-mod-save-core PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
+    target_compile_options(test-mod-save-core PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    add_test(NAME mod-save-core COMMAND test-mod-save-core)
     add_executable(test-portable-checkpoint ${PROJECT_SOURCE_DIR}/tests/pe_checkpoint_portable_test.c
         host/pe_save.c host/pe_extension_store.c)
     target_include_directories(test-portable-checkpoint PRIVATE ${PROJECT_SOURCE_DIR}/include host)
@@ -784,7 +789,7 @@ if(BUILD_TESTING)
     add_executable(test-host-free-link ${PROJECT_SOURCE_DIR}/tests/pe_host_free_link_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         ${pe_import_core_sources} ${pe_host_free_guests}
-        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c host/pe_mod_panel_core.c)
+        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c host/pe_mod_panel_core.c host/pe_save_core.c)
     target_compile_definitions(test-host-free-link PRIVATE PE_HEADLESS_REAL_MOD_CORE
         PE_HOST_FREE_DIR="${CMAKE_CURRENT_BINARY_DIR}/host-free-link")
     file(GLOB pe_host_free_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
