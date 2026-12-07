@@ -329,7 +329,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEAL
   `def/SCENARIO.H`), the pad's key bits for script key checks (`PAD.C`, `SCE2.C`), the frame's order
   and its every-frame handler (`GAME.C`, `SCE0.C` Sce_scheduler / Sce_work_clr), and item use, item
   scripts and item boxes (`ST_SUB00.C`, `SCE2.C`, `SCE_AT.C`), and enemy placements (`SCE2.C`
-  Sce_em_set, `EM_SET.H`), camera cuts (`SCE1.C` Cut_chg / Cut_old / Cut_auto), door-lock flags
+  Sce_em_set, `EM_SET.H`), camera cuts (`SCE1.C` Cut_chg / Cut_old / Cut_auto, and Cut_be_set with `MAIN.C` Cut_check), door-lock flags
   (`SCE_AT.C` Sce_Door, Key_flg) and the main hall's door-lock computer (`PC_EVENT.C`), the scripts'
   objects and their fields (`SCE1.C` Work_set / Member_* / Pos_set / Dir_set, `def/SCENARIO.H`
   MEMBER_* and WORK_TYPE_*), the zone the player last touched (`SCE_AT.C` At_sce_no) and the walk to

@@ -27,7 +27,7 @@ enum {
     OP_SPEED_SET = 0x2F, OP_ADD_SPEED = 0x30, OP_ADD_ASPEED = 0x31, OP_OBJ_MODEL_SET = 0x2D,
     OP_MOVIE_ON = 0x6F, OP_SPLC_RET = 0x70, OP_SPLC_SCE = 0x71, OP_SCE_RND = 0x28, OP_CUT_REPLACE = 0x4B,
     OP_AOT_SET_4P = 0x67, OP_DOOR_AOT_SET_4P = 0x68, OP_ITEM_AOT_SET_4P = 0x69,
-    OP_DIR_CK = 0x39, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86
+    OP_DIR_CK = 0x39, OP_CUT_BE_SET = 0x61, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -515,6 +515,24 @@ static int step(Vm *vm, PeReScdTask *t) {
     }
     case OP_CUT_AUTO: vm->run->camera_lock = ins[1] != 1; t->pc += n; return CONTINUE;
     case OP_SCE_RND: roll_random(vm->flags); t->pc += n; return CONTINUE;
+    case OP_CUT_BE_SET: {                                  /* Cut_be_set (SCE1.C): a camera switch zone on or off */
+        /* the first zone (RVD, 20-byte records) leaving camera ins[1], then ins[2] records on: its Be_flg.
+         * Zone numbers as cut_replace left them; the game edits the loaded room, so a room's entry resets it. */
+        PeReScdRun *r = vm->run;
+        uint32_t off, len;
+        if (!pe_imp_rdt_section(vm->rdt, vm->size, 8, &off, &len)) {
+            const uint32_t count = len / 20;
+            uint32_t first = count;
+            for (uint32_t k = 0; k < count && le16(vm->rdt + off + 20 * k) != 0xFFFF; k++) {
+                const uint8_t from = vm->rdt[off + 20 * k + 2];
+                if ((r->cut_swapped ? r->cut_to[from] : from) == ins[1]) { first = k; break; }
+            }
+            const uint32_t at = first + ins[2];
+            if (first < count && at < count && at < PE_RE_CUT_ZONES) r->cut_be[at] = (uint16_t)(0x100 | ins[3]);
+        }
+        t->pc += n;
+        return CONTINUE;
+    }
     case OP_CUT_REPLACE: {                                 /* Cut_replace (SCE1.C): swap two cameras in the switch zones */
         PeReScdRun *r = vm->run;
         if (!r->cut_swapped)

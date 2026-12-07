@@ -932,6 +932,50 @@ static void test_condition_checks(void) {
     free(logic);
 }
 
+/* Cut_be_set: a script switches camera 0's switch zone to camera 1 off, then back on. */
+static void test_cut_be_set(void) {
+    PeImpCameraZone cz[4];
+    memset(cz, 0, sizeof cz);
+    for (int i = 0; i < 4; i++) cz[i].flag = 0xff01;
+    cz[0].from = 0, cz[0].to = 0, rect(cz[0].x, cz[0].z, 0, 0, 2100, 1000);
+    cz[1].from = 0, cz[1].to = 1, rect(cz[1].x, cz[1].z, 2000, 0, 4000, 1000);
+    cz[2].from = 1, cz[2].to = 0, rect(cz[2].x, cz[2].z, 0, 0, 4000, 1000);
+    cz[3].from = 1, cz[3].to = 0, rect(cz[3].x, cz[3].z, 0, 0, 1800, 1000);
+    static uint8_t rdt[400];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 8 * 4] = 200, rdt[8 + 17 * 4] = 100;            /* RVD at 200, the main script at 100 */
+    const uint8_t script[] = {
+        4, 0, 14, 0,
+        0x61, 0, 1, 0, 0x22, 4, 0x50, 1, 0x01, 0,              /* camera 0's first zone + 1 off; a flag */
+        0x01, 0                                                /* proc 1 */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    for (int k = 0; k < 4; k++) {
+        uint8_t *r = rdt + 200 + 20 * k;
+        r[0] = 0x01, r[1] = 0xff, r[2] = cz[k].from, r[3] = cz[k].to;
+        for (int c = 0; c < 4; c++) {
+            r[4 + 4 * c] = (uint8_t)cz[k].x[c], r[5 + 4 * c] = (uint8_t)(cz[k].x[c] >> 8);
+            r[6 + 4 * c] = (uint8_t)cz[k].z[c], r[7 + 4 * c] = (uint8_t)(cz[k].z[c] >> 8);
+        }
+    }
+    rdt[280] = rdt[281] = 0xff;
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(b && !pe_imp_logic_add(b, PE_IMP_LOGIC_RDT0, 1, rdt, 300) && !pe_imp_logic_add_camera_zone(b, cz, 4));
+    PeImpRoomLogic *l = b ? pe_imp_logic_finish(b) : NULL;
+    CHECK(l);
+    if (!l) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(l, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x50) && run.cut_be[1] == 0x100);
+    CHECK(pe_re_camera_at(l, 0, 0, 2500, 500) == 1);                 /* as built */
+    CHECK(pe_re_camera_at_run(l, &run, 0, 0, 2500, 500) == 0);      /* switched off: the camera holds */
+    CHECK(pe_re_camera_at_run(l, &run, 1, 0, 1000, 500) == 0);      /* camera 1's own switch still works */
+    run.cut_be[1] = 0x101;                                           /* on again (Be_flg 1) */
+    CHECK(pe_re_camera_at_run(l, &run, 0, 0, 2500, 500) == 1);
+    free(l);
+}
+
 typedef struct {
     unsigned count, stage, room;
     uint16_t cue;
@@ -1215,6 +1259,7 @@ int main(int argc, char **argv) {
     test_movie_script();
     test_system_and_voice_bits();
     test_condition_checks();
+    test_cut_be_set();
     test_music_table_script();
     test_part_commands();
     test_cutscene_turn();

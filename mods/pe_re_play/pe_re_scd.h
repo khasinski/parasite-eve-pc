@@ -80,6 +80,7 @@
 #define PE_RE_FG_USE 10                        /* Use_flg: items usable here (bit = item) */
 #define PE_RE_FG_KEY 31                        /* Key_flg: door locks opened (bit = lock id & 0x3F) */
 #define PE_RE_LEVELS 4                         /* gosub levels a task keeps */
+#define PE_RE_CUT_ZONES 160                    /* camera switch zones kept (PE_IMP_RDT_CUTS) */
 #define PE_RE_WORKS 64                         /* objects: 0 player, 1 partner, 2-17 enemies, 18-49 scene objects, 50-63 doors */
 #define PE_RE_PATCHES 512                      /* work_copy: values written into the room's script (a hash) */
 #define PE_RE_MEMBERS 44                       /* MEMBER_BE_FLAG0 .. MEMBER_DAMAGE_CNT */
@@ -217,6 +218,8 @@ typedef struct {
     int bg_drawn, bg_camera;                   /* STAT_BG_JUST_DRAWN's ticks left, the camera it last saw */
     uint8_t cut_swapped;                       /* cut_replace has run: cut_to / cut_from below hold */
     uint8_t cut_to[256], cut_from[256];        /* cut_replace's camera swaps in the switch zones, both ways */
+    uint16_t cut_be[PE_RE_CUT_ZONES];          /* cut_be_set: switch zone n (RVD order) on or off, 0x100 | its
+                                                * Be_flg (0: as built) */
     uint16_t arrived[PE_RE_WORKS];             /* plc_dest's arrival flag (Room_flg bit) plus one per walker, set
                                                 * every frame from the next one until plc_dest / plc_ret again; 0 none.
                                                 * Bit 0 counts: SCE2.C Plc_dest keeps Set_no as given (2-02, 4-09). */

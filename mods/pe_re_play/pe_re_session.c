@@ -62,7 +62,7 @@ int pe_re_in_quad(const int16_t x[4], const int16_t z[4], double px, double pz) 
 /* Switch zones come grouped by the camera they leave. Each group opens with that camera's own area,
  * not a switch: RE2 and RE3 store it as the group's first record ("from 1 to 0" in room 1-00, a
  * zone covering cameras 0 and 1, which taken as a switch flips 0 and 1 for ever); RE1 flags it 1. */
-static int camera_switch_at(const PeImpRoomLogic *l, int camera, int floor, double x, double z) {
+static int camera_switch_at(const PeImpRoomLogic *l, const PeReScdRun *run, int camera, int floor, double x, double z) {
     uint32_t n = 0;
     int group = -1;
     if (!l || !pe_imp_logic_section(l, PE_IMP_LOGIC_CAMZ, &n, NULL)) return camera;
@@ -76,7 +76,8 @@ static int camera_switch_at(const PeImpRoomLogic *l, int camera, int floor, doub
          * Opposite cuts can share a footprint when they serve different floors. */
         if (l->game == PE_IMP_RE2) {
             const int zone_floor = c.flag >> 8;
-            if (!(c.flag & 0xff) || (zone_floor != 0xff && zone_floor != floor)) continue;
+            const unsigned be = run && i < PE_RE_CUT_ZONES && run->cut_be[i] ? run->cut_be[i] & 0xff : c.flag & 0xff;
+            if (!be || (zone_floor != 0xff && zone_floor != floor)) continue;   /* cut_be_set's Be_flg */
         }
         if (pe_re_in_quad(c.x, c.z, x, z)) return c.to;
     }
@@ -84,10 +85,14 @@ static int camera_switch_at(const PeImpRoomLogic *l, int camera, int floor, doub
 }
 
 int pe_re_camera_at(const PeImpRoomLogic *l, int camera, int floor, double x, double z) {
-    const int next = camera_switch_at(l, camera, floor, x, z);
+    return pe_re_camera_at_run(l, NULL, camera, floor, x, z);
+}
+
+int pe_re_camera_at_run(const PeImpRoomLogic *l, const PeReScdRun *run, int camera, int floor, double x, double z) {
+    const int next = camera_switch_at(l, run, camera, floor, x, z);
     /* Where both cuts apply, keep the view the player entered with until
      * they reach the part of the switch that only points one way. */
-    if (next != camera && l->game == PE_IMP_RE2 && camera_switch_at(l, next, floor, x, z) == camera)
+    if (next != camera && l->game == PE_IMP_RE2 && camera_switch_at(l, run, next, floor, x, z) == camera)
         return camera;
     return next;
 }
@@ -432,7 +437,7 @@ camera:
      * the camera their target now names (SCE1.C Cut_replace rewrites each zone's Fcut and Tcut) */
     const PeReScdRun *r = &s->run;
     const int from = r->cut_swapped && s->camera >= 0 && s->camera < 256 ? r->cut_from[s->camera] : s->camera;
-    int camera = pe_re_camera_at(s->logic, from, s->floor, x, z);
+    int camera = pe_re_camera_at_run(s->logic, s->run.ran ? &s->run : NULL, from, s->floor, x, z);
     if (camera == from) camera = s->camera;
     else if (r->cut_swapped && camera >= 0 && camera < 256) camera = r->cut_to[camera];
     if (camera == s->camera) return PE_RE_STAY;

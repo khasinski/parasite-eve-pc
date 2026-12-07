@@ -47,6 +47,8 @@ int pe_re_imported(const char *store, const PeReGame *g);
 int pe_re_in_quad(const int16_t x[4], const int16_t z[4], double px, double pz);
 /* The camera to show from `camera` at (x, z): a switch zone's target, else `camera`. */
 int pe_re_camera_at(const PeImpRoomLogic *l, int camera, int floor, double x, double z);
+/* The same, with the zones the room's scripts switched on or off (cut_be_set); run may be NULL. */
+int pe_re_camera_at_run(const PeImpRoomLogic *l, const PeReScdRun *run, int camera, int floor, double x, double z);
 /* The door whose zone holds (x, z), or -1. `run` (may be NULL): only doors the room's scripts set
  * up, and not turned into something else by an aot_reset. */
 int pe_re_door_at(const PeImpRoomLogic *l, const PeReScdRun *run, double x, double z, PeImpDoor *door);
