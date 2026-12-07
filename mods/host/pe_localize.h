@@ -26,7 +26,24 @@ static inline const char *pe_format_next(const char *p, unsigned *length) {
     }
     return NULL;
 }
+/* Every % in text is %% or starts a complete directive: nothing a printf could misread. */
+static inline int pe_format_well_formed(const char *text) {
+    const char *p = text;
+    unsigned directives = 0;
+    while ((p = strchr(p, '%')) != NULL) {
+        unsigned length = 0;
+        if (p[1] == '%') { p += 2; continue; }
+        if (pe_format_next(p, &length) != p || !length) return 0;   /* a stray or unfinished % */
+        if (strchr("n*", p[length - 1]) || memchr(p, '*', length)) return 0;
+        if (++directives > 16) return 0;
+        p += length;
+    }
+    return 1;
+}
+/* A source with a plain "%" ("Ammo 6 90%") is a label, never a format, so its translation may have
+ * one too; a source that could be a format needs a translation that could be one as well. */
 static inline int pe_format_compatible(const char *source, const char *translated) {
+    if (pe_format_well_formed(source) && !pe_format_well_formed(translated)) return 0;
     for (;;) {
         unsigned a = 0, b = 0;
         source = pe_format_next(source, &a); translated = pe_format_next(translated, &b);
@@ -52,5 +69,16 @@ static inline const char *pe_l10n_ui(const char *source) {
     if (!source || !api || !api->localize) return source;
     const char *translated = api->localize(source);
     return translated && pe_format_compatible(source, translated) ? translated : source;
+}
+typedef struct PeLanguageApi {
+    const char *(*code)(void);         /* active language pack's code ("fr", "es", "ja"), or NULL for English */
+} PeLanguageApi;
+static inline const char *pe_l10n_language(void) {
+#ifdef PE_INTERFACE_TEXT_FALLBACK
+    return NULL;
+#else
+    const PeLanguageApi *api = (const PeLanguageApi *)pe_service_get("language", 1);
+    return api && api->code ? api->code() : NULL;
+#endif
 }
 #endif

@@ -1,0 +1,48 @@
+format = 2
+
+# Parasite Eve's own calls. How calls are written: README.txt beside this folder.
+#
+# All calls are outgoing: Aya dials, the other party answers. Establish who she reached and why
+# she called before the other party responds to her situation. Make the hello earn its box: give
+# Aya a reason to call in her first line, or let her open the call herself.
+#
+# Priorities, highest first: 13 Wayne at Central Park (gameplay, with Warner's supplies on);
+# 10-12 the day's set calls at their phones; 5 Ruth at the precinct; 1 the crossover calls;
+# 0 the random calls. Keep it spoiler-safe: nothing from after the call's day.
+
+[pack pe1]
+title = Parasite Eve
+author = Phone Calls
+version = 2
+
+# The crossover pool (built into the game, with its F1 switch) holds one pool per game.
+[pool raccoon]
+parent = crossover
+
+[pool ff]
+parent = crossover
+
+[pool dino]
+parent = crossover
+
+# Characters who call more than once: their name, written once.
+[caller chief_baker]
+name = Chief Baker
+
+[caller daniel]
+name = Daniel
+
+[caller desk_sergeant]
+name = Desk Sergeant
+
+[caller dispatch]
+name = Dispatch
+
+[caller emergency_line]
+name = Emergency Line
+
+[caller maeda]
+name = Maeda
+
+[caller wayne]
+name = Wayne

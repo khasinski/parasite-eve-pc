@@ -19,7 +19,7 @@ static void pe_set_menu_value(const char *args, int live) {
     for (i = 0; i < pe_menu_row_count(); ++i) {
         PeMenuRow *r = pe_menu_row(i);
         snprintf(row_key, sizeof row_key, "%s/%s", r->page, r->label);
-        if (strcmp(key, row_key)) continue;
+        if (strcmp(key, row_key) && !(r->key && !strcmp(key, r->key))) continue;   /* PAGE/LABEL, or a fixed key */
         if (live) {
             if (r->kind != PE_ROW_LIVE_INT || !pe_menu_row_active(r) || !r->set ||
                 value < r->minimum || value > r->maximum || !r->set((int)value)) goto invalid;

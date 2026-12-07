@@ -56,6 +56,59 @@ static void pe_junk_give(void) {
     pe_col_say(msg);
 }
 
+static int pe_bestiary_studied(void) {
+    int h, met = 0;
+    if (!g_pe_bestiary_api.info || !g_pe_bestiary_api.state) return 0;
+    for (h = 0; h < 128 && g_pe_bestiary_api.info(h); ++h)
+        if (g_pe_bestiary_api.state(h) & PE_BESTIARY_MET) ++met;
+    return met >= 3;
+}
+
+static const char k_collection_calls[] =
+    "format = 2\n"
+    "\n"
+    "[defaults]\n"
+    "needs = mod.pe_collection bestiary.studied\n"
+    "once = yes\n"
+    "\n"
+    "[pack collection]\n"
+    "title = Bestiary Field Notes\n"
+    "author = PE Enhancements\n"
+    "version = 1\n"
+    "\n"
+    "[maeda_notes]\n"
+    "caller = maeda\n"
+    "kind = story\n"
+    "tone = serious\n"
+    "day = 3-5\n"
+    "priority = 9\n"
+    "them: Maeda speaking. {name}, are you still keeping notes on the creatures?\n"
+    "aya: Every one I run into.\n"
+    "them: Good. Knowing how they react may save your life before this is over.\n"
+    "\n"
+    "[lab_samples]\n"
+    "caller = Crime Lab\n"
+    "kind = story\n"
+    "tone = serious\n"
+    "disc = 2\n"
+    "priority = 8\n"
+    "them: Crime lab. We got your field reports on the mutated animals.\n"
+    "aya: Anything useful?\n"
+    "them: More than anything we have here. Keep logging their weaknesses.\n";
+
+static void pe_collection_tick(void) {
+    static int s_phone_tried;
+    if (!s_phone_tried) {
+        const PePhoneCallsApiV2 *v2 = (const PePhoneCallsApiV2 *)pe_service_get("phonecalls", 2);
+        s_phone_tried = 1;
+        if (v2) {
+            (void)v2->add_condition("bestiary.studied", pe_bestiary_studied);
+            (void)v2->add_file("collection", "bestiary.txt", k_collection_calls);
+        }
+    }
+    pe_profile_tick();
+}
+
 /* ---- the mod ---- */
 static void pe_reset(void) {
     pe_profile_clear();
@@ -75,7 +128,7 @@ static int collection_init(void) {
     pe_bestiary_menu_register(MOD_ID);
     pe_pack_pe1_register();
     pe_menu_register_action(PE_PAGE_DEBUG_COLLECTION, "Reset collection", "Forget all Bestiary unlocks (the Wardrobe has its own reset).", pe_reset);
-    pe_menu_register_tick(pe_profile_tick);
+    pe_menu_register_tick(pe_collection_tick);
     return 0;
 }
 

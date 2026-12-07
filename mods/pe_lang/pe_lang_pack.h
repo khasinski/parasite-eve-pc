@@ -34,6 +34,7 @@ typedef struct PeLangPack {
     unsigned names_offset, name_count; /* v4: the name letters' Unicode, letter 1 first */
     unsigned *unicode; /* 241 codes when it has any (owned), else NULL: the fixed codes hold */
     char lang[16], name[32];
+    char target_game[16]; /* optional target game ("pe1", "pe2", "re2", "any"; empty = "pe1") */
     char **utf8; /* optional decoded plain interface labels, owned; never serialized */
     PeLangPictures pictures; /* a zipped file's pictures.bin (pe_lang_bundle.c), owned; else empty */
 } PeLangPack;
@@ -87,13 +88,16 @@ int pe_lang_pack_parse(PeLangPack *pack, unsigned char *data, size_t size);
 int pe_lang_pack_load(PeLangPack *pack, const char *path);
 void pe_lang_pack_free(PeLangPack *pack);
 
+/* Whether `pack` is valid for `game_id` ("any" matches all; empty target_game matches "pe1"). */
+int pe_lang_pack_matches_game(const PeLangPack *pack, const char *game_id);
+
 /* The translation of `key` (glyph bytes ending in FF), or NULL when the pack has none. */
 const unsigned char *pe_lang_pack_find(const PeLangPack *pack, const char *key);
 
-/* The translation for a resident text table lookup (PE_HOOK_TEXT_LOOKUP): table 4 is system
- * messages ("sys/NNN"), 8 item names ("item/NNN"), 12 item descriptions ("desc/NNN"), 16 the
- * rest ("misc/NNN"), 20 the battle messages in the boot program ("battle/NNN"); NULL for anything
- * else. */
+/* Generic table lookup by prefix ("item", "sys", "file", etc.) and 0..999 index. */
+const unsigned char *pe_lang_pack_table_with(const PeLangPack *pack, const char *prefix, unsigned index);
+
+/* PE1 convenience wrapper for resident tables 4/8/12/16/20. */
 const unsigned char *pe_lang_pack_table(const PeLangPack *pack, unsigned table, unsigned index);
 
 /* A room's message bank, as extract_text.py measures it: pages FE <id> text FF|F9, one after

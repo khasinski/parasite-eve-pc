@@ -1,0 +1,80 @@
+format = 2
+
+# Day 2: the precinct, the museum, Central Park.
+# The day's set calls: each plays once at its phones, highest priority first, before any
+# random call. Chain them with after so the story carries on from phone to phone.
+
+[defaults]
+day = 2
+kind = story
+
+# ---- Day 2: the precinct ----
+
+[precinct_lab]
+caller = Crime Lab
+tone = serious
+phones = precinct
+priority = 10
+once = yes
+them: Crime lab.
+aya: Brea. Anything from Carnegie Hall?
+them: We can map where the fire reached. Not where it started.
+aya: Start with the stage.
+them: We did. The stage is the one part that didn't burn.
+
+# ---- Day 2: the museum ----
+
+[museum_records]
+caller = Records
+tone = serious
+phones = museum_first
+priority = 10
+once = yes
+them: Records.
+aya: Brea. What do we have on the lab at the museum?
+them: One line in the directory. Second floor, Research.
+aya: Research into what?
+them: Doesn't say. The rest of the page is gift shop hours.
+
+# ---- Day 2: Central Park ----
+# With Warner's supplies on (Economy > Warner helps out, Junk economy on), Aya reaches Wayne first.
+
+[park_wayne]
+caller = wayne
+tone = serious
+phones = central_park
+priority = 13
+kind = gameplay
+once = yes
+needs = warner.supplies
+them: Armory, Wayne.
+aya: Wayne, it's {name}. I'm at Central Park and running low on ammo.
+them: Already handled. Torres had me load Warner up for you.
+aya: Where do I find him?
+them: He's on his way to you. He'll hold what you can't carry, too.
+aya: Thanks, Wayne. Tell Torres thanks too.
+them: Tell him yourself. He'll pretend he didn't hear you.
+
+[park_wall]
+caller = Cathy
+tone = serious
+phones = central_park
+priority = 11
+once = yes
+them: 17th Precinct, Cathy speaking.
+aya: It's {name}. Has anyone reached the park gate?
+them: Daniel radioed in from there. Nobody's getting through from our side.
+aya: Then ask them to keep a car at the gate for me.
+them: Will do. Anything else?
+aya: Tell them to stay back from the wall.
+
+[park_zoo]
+caller = Zoo Hotline
+tone = funny
+phones = central_park
+priority = 10
+once = yes
+them: You've reached the Central Park Zoo. We're closed for the holiday.
+aya: Security? I need another way out of the park.
+them: Please do not feed the animals.
+aya: Too late. They're feeding themselves.

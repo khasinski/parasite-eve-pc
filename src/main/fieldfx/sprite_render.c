@@ -288,6 +288,14 @@ void FieldFx_DrawBillboard(FieldBillboard *board)
     int projectedWidth;
     int projectedHeight;
     FieldStripLink link;
+    RenderGpuTag *entry;
+    const int slot = g_ActiveDrawSlot;
+    const int offset = g_DrawPacketOffset;
+
+    if ((unsigned)slot >= 2 || !D_800B0E38.ordering[slot] || !g_RenderAnimBufferBase[slot] ||
+        offset < 0 || offset > RENDER_ANIM_BUFFER_BYTES - (int)sizeof(*packet)) {
+        return;
+    }
 
     g_FieldFxBillboardScratch = &s_FieldSpriteWorkspace.billboard;
     g_FieldFxBillboardScratch->v = board->cell & 0xF0;
@@ -342,7 +350,13 @@ void FieldFx_DrawBillboard(FieldBillboard *board)
         (height << 5) * distance / (g_FieldFxBillboardScratch->depth * 4 + distance);
     halfWidth = projectedWidth >> 1;
     halfHeight = projectedHeight >> 1;
-    packet = (FieldStripPacket *)(g_RenderAnimBufferBase[g_ActiveDrawSlot] + g_DrawPacketOffset);
+    const int layer = g_FieldFxBillboardScratch->depth + board->depth;
+    if ((unsigned)layer >= 0x1000) {
+        Psyz_GteSetPgxpEffectMode(0);
+        return;
+    }
+    entry = (RenderGpuTag *)D_800B0E38.ordering[slot] + layer;
+    packet = (FieldStripPacket *)(g_RenderAnimBufferBase[slot] + offset);
     packet->tag.length = 9;
     packet->code = 0x2C;
     /* PSY-Q setSemiTrans(packet, g_FieldFxSpriteSemiTrans). */
@@ -451,9 +465,9 @@ void FieldFx_DrawBillboard(FieldBillboard *board)
     packet->v2 = g_FieldFxBillboardScratch->v + g_FieldFxSpriteCellVExtent;
     packet->u3 = g_FieldFxBillboardScratch->u + g_FieldFxSpriteCellUMax;
     packet->v3 = g_FieldFxBillboardScratch->v + g_FieldFxSpriteCellVExtent;
-    packet->tag.address = STRIP_OT(g_FieldFxBillboardScratch->depth + board->depth)->address;
+    packet->tag.address = entry->address;
     link.tag = &packet->tag;
-    STRIP_OT(g_FieldFxBillboardScratch->depth + board->depth)->address = link.word;
+    entry->address = link.word;
     g_DrawPacketOffset += sizeof(FieldStripPacket);
 }
 

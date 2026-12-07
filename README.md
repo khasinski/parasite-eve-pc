@@ -31,7 +31,9 @@ You can also [download the pack manually](https://pe.polanka.ovh/). See [how to 
 The left stick provides analog movement. **Escape → Controls → Field run threshold** sets how far to push it before Aya runs (85% by default).
 Settings and selected disc paths are saved automatically. Memory cards are kept in `memory-cards` beside your user preferences. Older `bu00`/`bu10` cards from the launch or executable folder are imported once, keeping the original files.
 
-For portable storage, create an empty `portable.txt` beside the executable (beside the `.app` on macOS), or launch with `--portable`. Settings, memory cards, mods and downloaded backgrounds then use the `userdata` folder there. Keep the application in a writable folder. An explicit `PE_CONFIG_HOME` takes precedence. Existing user saves remain in their original location; copy your preferences folder into `userdata` to move them.
+Saves imported on desktop in 0.17 or 0.17.1 into the stray `memory-cards/b/bu00` or `memory-cards/b/bu10` folder are recovered automatically on launch into `memory-cards/bu00` and `memory-cards/bu10` without overwriting existing saves (leaving `memory-cards/b` intact). If a slot was already occupied, you can still import the file into a free slot via **Settings → Discs → Import saves** (**All files**).
+
+For portable storage, create an empty `portable.txt` beside the executable (beside the `.app` on macOS), or launch with `--portable`. Settings, memory cards, mods and downloaded backgrounds then use the `userdata` folder there. Downloaded background packs stay available when this folder is moved or renamed; older absolute pack paths are migrated automatically. Keep the application in a writable folder. An explicit `PE_CONFIG_HOME` takes precedence. Existing user saves remain in their original location; copy your preferences folder into `userdata` to move them.
 RecompLauncher stores settings, saves, mods, backgrounds and logs in its `recompdata` folder (`RECOMPLAUNCHER_DATA`). An explicit `PE_CONFIG_HOME` keeps its priority, and `--portable` still selects `userdata` for game data. If you used RecompLauncher before this update, copy the contents of your old preferences folder into `recompdata` before playing, including `memory-cards`, `quicksave_*.mcd` and `quicksave_*.pec`. Default old locations are `%APPDATA%\Parasite Eve` on Windows, `~/Library/Application Support/Parasite Eve` on macOS, `~/.config/parasite-eve` on Linux, or `userdata` beside a portable game. Copy older RecompLauncher save backups there by hand too. The old folder is left intact.
 
 The game ships with no translations. Put a `.pelang` language pack in the `lang` folder beside the game and start it: the first start that finds packs asks which language to use. To change it later, choose it under **F1 → Language** and restart. Language packs work with **All mods** off. Missing translations use the original text.
@@ -68,10 +70,14 @@ Settings are saved in `pe_mods.ini`. The [mod directory](docs/MODS.md) lists ava
 
 **In game, press F1 and open PE Enhancements.**
 
-- [PE Enhancements player guide](docs/pe-enhancements/README.md) explains movement, combat,
-  inventory, shops, and collection features, including what’s enabled by default.
+- [PE Enhancements player guide](docs/pe-enhancements/README.md) covers QoL settings, the sewer and
+  Chrysler minimaps, combat and EX options, Wayne's equipment services, Bestiary, and Wardrobe.
 - [Super Junk and Duper Junk](docs/pe-enhancements/economy.md#super-junk-and-duper-junk) explains
   how to earn bundles, turn them into spendable Junk, and change the rules.
+
+- **Phone Calls** (`pe_phone`): **F1 → Phone Calls** — optional short calls after saving at a phone,
+  with editable call files in `pe_calls/`, pools, actions, conditions, and translations. See the
+  [player overview](docs/PHONE_CALLS.md) and the full [Phone Calls Writer & Modder Guide](mods/pe_phone/README.md).
 
 - **Randomizer** (`pe_randomizer`): **F1 → Randomizer**, before New Game — shuffles items and keys
   from a six-digit seed, with keys moved only where the key logic allows, and writes a spoiler file. It runs alone: with

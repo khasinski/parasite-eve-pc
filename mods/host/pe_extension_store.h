@@ -25,6 +25,8 @@ int pe_checkpoint_slot_state(const char *checkpoint, const char *legacy);
 /* Exactly one 8 KB card file; admit it with pe_mod_load_admit once its native checks pass. */
 int pe_checkpoint_read_legacy(const char *path, unsigned char *block);
 void pe_extension_refill_stacks(short *lists[3], const unsigned sizes[3]);
+/* A validated section in the prepared load, before any live state is replaced. */
+int pe_extension_load_has(const PeExtensionSection *section);
 /* Snapshot into caller memory only; patch replaces an existing v1 section in the copy.
  * Neutral filename/generation are rebound by Restore. No callbacks, allocation, I/O or live changes. */
 int pe_extension_snapshot(unsigned char *out,unsigned capacity,unsigned *size,unsigned char link[20],

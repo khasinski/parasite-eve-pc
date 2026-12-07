@@ -54,6 +54,18 @@ static PeLangOpen parse_zip(PeLangPack *pack, const unsigned char *bytes, size_t
     if ((data = zip_part(&zip, PE_LANG_BUNDLE_TEXT, PE_LANG_PACK_MAX, &part_size, &found)))
         result = pe_lang_pack_parse(pack, data, part_size) ? PE_LANG_OPEN_BAD_PACK : PE_LANG_OPEN_OK;
     if (result == PE_LANG_OPEN_OK) {
+        /* Optional game.txt tags which game this bundle targets ("pe1", "pe2", "re2", "any"). */
+        data = zip_part(&zip, "game.txt", 64, &part_size, &found);
+        if (found && data) {
+            size_t n = 0;
+            while (n < part_size && n + 1 < sizeof pack->target_game &&
+                   data[n] != '\r' && data[n] != '\n' && data[n] != ' ' && data[n] != '\t') {
+                pack->target_game[n] = (char)data[n];
+                ++n;
+            }
+            pack->target_game[n] = '\0';
+            free(data);
+        }
         /* Pictures are optional, but a file whose pictures are damaged is refused whole. */
         data = zip_part(&zip, PE_LANG_BUNDLE_PICTURES, PE_LANG_PICTURES_MAX, &part_size, &found);
         if (found && (!data || pe_lang_pictures_parse(&pack->pictures, data, part_size))) {

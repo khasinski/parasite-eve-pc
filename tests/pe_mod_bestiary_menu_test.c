@@ -2,7 +2,9 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "pe_test_state_writer.h"
 #include "../mods/host/pe_main_menu.c"
+#include "../mods/host/pe_viewer.c"
 #include "../mods/pe_collection/pe_bestiary_menu.c"
 static size_t frame_bytes, max_frame_bytes;
 _Alignas(RenderTexturedQuad) static unsigned char packet_arena[0x4000];
@@ -142,21 +144,62 @@ static unsigned encode(unsigned char *out,unsigned size,const char *text) {
  unsigned n=0;for(;*text && n+4<size;++text) {if(*text==' '){out[n++]=0x0F;}else{out[n++]=0xF1;out[n++]=0xC5;out[n++]=1;out[n++]=1;}}
  out[n]=G_END;return n;
 }
+/* A hostile language pack (translation hardening): random text, stray and changed % directives,
+ * over-long lines, English with words around it. pe_l10n_ui must turn away what a printf could
+ * misread, and the screens must fit whatever it lets through. */
+static int fuzz_l10n;
+static uint32_t s_fz=0x2545F491u;
+static uint32_t fz(void) {s_fz^=s_fz<<13;s_fz^=s_fz>>17;s_fz^=s_fz<<5;return s_fz;}
+static uint32_t lz(void);
+static void fz_words(char *out,unsigned n) {
+ static const char letters[]="abcdefghij KLMNOP  qrstuvwxyz.,:()-";
+ for(unsigned i=0;i<n;++i)out[i]=letters[lz()%(sizeof letters-1)];out[n]=0;
+}
+/* One pack at a time: the same source gives the same text until s_pack changes (a real pack is
+ * fixed, and the screens measure a text once and draw it later). */
+static uint32_t s_pack=1,s_lz;
+static uint32_t lz(void) {s_lz^=s_lz<<13;s_lz^=s_lz>>17;s_lz^=s_lz<<5;return s_lz;}
+static const char *localize(const char *source) {
+ static char ring[16][420];static unsigned slot;
+ char *out=ring[slot++%16];
+ const size_t len=strlen(source);
+ uint32_t h=2166136261u;for(const char *c=source;*c;++c)h=(h^(unsigned char)*c)*16777619u;
+ s_lz=(h^s_pack)|1u;
+ switch(fuzz_l10n?lz()%6:0) {
+ case 0:return NULL;                                       /* no translation */
+ case 1:{static const char wild[]="aZ %%%%dsuxn*.-+#0123456789lhzq ";   /* anything, a stray % included */
+  const unsigned n=lz()%400;for(unsigned i=0;i<n;++i)out[i]=wild[lz()%(sizeof wild-1)];out[n]=0;return out;}
+ case 2:{char a[200],b[200];fz_words(a,lz()%200);fz_words(b,lz()%200);   /* the English, longer */
+  snprintf(out,420,"%s%s%s",a,source,b);return out;}
+ case 3:{snprintf(out,420,"%s",source);                   /* one byte changed */
+  if(len){static const char swap[]="%%dsnu*. 9";out[lz()%len]=swap[lz()%(sizeof swap-1)];}return out;}
+ case 4:snprintf(out,420,"%s %%",source);return out;       /* a stray % at the end */
+ default:fz_words(out,1+lz()%40);return out;               /* a short word, no directives */
+ }
+}
 const void *pe_service_get(const char *name,int version) {
- static const PeInterfaceTextApi api={.encode=encode};(void)version;
- return extended&&!strcmp(name,"interface_text")?&api:NULL;
+ static const PeInterfaceTextApi api={.localize=localize,.encode=encode},plain={.localize=localize};(void)version;
+ if(strcmp(name,"interface_text"))return NULL;
+ return extended?&api:fuzz_l10n?&plain:NULL;
 }
 static int shows, hides;
+static unsigned held;                                 /* the held pad state, in menu bits */
+int Draw_RemapStatusFlags(void) { return (int)held; }
+static const PeModel *const stub_model=(const PeModel *)&held;   /* never read: only "a model on show" */
+void pe_stage_fullscreen_top(PeModelStage *s,int lines) {s->fullscreen_top=lines;}
+void pe_stage_reset_yaw(PeModelStage *s) {s->manual=0;s->yaw=PE_STAGE_FRONT_YAW;}
+int pe_stage_anim(const PeModelStage *s,int *count,int *row) {if(count)*count=s->model?3:1;if(row)*row=-1;return s->anim;}
+int pe_stage_set_anim(PeModelStage *s,int i) {s->anim=((i%3)+3)%3;return s->anim;}
 void pe_stage_init(PeModelStage *s,int slot,uint32_t rgb) {memset(s,0,sizeof *s);s->slot=slot;s->box_rgb=rgb;}
 void pe_stage_place(PeModelStage *s,int x,int y,int w,int h) {s->x=x;s->y=y;s->w=w;s->h=h;}
 int pe_stage_show(PeModelStage *s,const PeModelSource *src,int silhouette) {
-    (void)silhouette;++shows;s->has_source=src!=NULL;if(src)s->source=*src;return src!=NULL;
+    (void)silhouette;++shows;s->has_source=src!=NULL;s->model=src?stub_model:NULL;s->anim=0;if(src)s->source=*src;return src!=NULL;
 }
 void pe_stage_pause(PeModelStage *s,int p) {s->paused=p;}
 void pe_stage_draw(PeModelStage *s) {(void)s;}
 void pe_stage_fullscreen(PeModelStage *s,int on) {s->fullscreen=on;}
-void pe_stage_turn(PeModelStage *s,int delta) {s->yaw+=delta;}
-void pe_stage_hide(PeModelStage *s) {++hides;s->has_source=0;s->fullscreen=0;}
+void pe_stage_turn(PeModelStage *s,int delta) {s->manual=1;s->yaw+=delta;}
+void pe_stage_hide(PeModelStage *s) {++hides;s->has_source=0;s->model=NULL;s->fullscreen=0;}
 static void send(unsigned b) {
     MenuWidgetNode *node=current;
     while(node) { if(node->update && node->update(node,b))return; node=node->parent; }
@@ -173,8 +216,8 @@ static void draw_all(void) {
 /* Whether the title bar ever offers L2 R2 over a full cycle of its pages. */
 static int help_offers_scroll(void) {
  u8 want[8];int seen=0;pe_text_from_ascii(want,sizeof want,"L2 R2");
- s_said_tick=-100000;
- for(s_tick=0;s_tick<4*PE_HELP_TICKS;s_tick+=PE_HELP_TICKS) {u8 *text=NULL;pe_on_help_text(&text,NULL);assert(text);seen|=!memcmp(text,want,5);}
+ s_said_tick=-100000;pe_viewer_note(&s_viewer,NULL);
+ for(s_tick=0;s_tick<8*PE_HELP_TICKS;s_tick+=PE_HELP_TICKS) {u8 *text=NULL;pe_on_help_text(&text,NULL);assert(text);seen|=!memcmp(text,want,5);}
  return seen;
 }
 static void check_all_lines(void) {
@@ -192,13 +235,83 @@ static void check_all_lines(void) {
  }
  for(int i=0;i<4;++i) {while(s_info_text[i][offsets[i]]==0x0F)++offsets[i];assert(s_info_text[i][offsets[i]]==G_END);}
  int selected=s_screen.list->cursor_y;
- while(s_info_top<s_info_count-PE_INFO_ROWS) {send(PE_MENU_R2|PE_MENU_REPEAT);draw_all();}
+ while(s_info_top<s_info_count-PE_INFO_ROWS) {send(PE_MENU_R2|PE_VIEWER_REPEAT);draw_all();}
  assert(s_screen.list->cursor_y==selected);
  int last=s_info_top;send(PE_MENU_R2);assert(s_info_top==last);
- while(s_info_top)send(PE_MENU_L2|PE_MENU_REPEAT);
+ while(s_info_top)send(PE_MENU_L2|PE_VIEWER_REPEAT);
  send(PE_MENU_L2);assert(s_info_top==0);
 }
+static void test_formats_and_fit(void) {
+ /* what a pack's printf template may be */
+ assert(pe_format_well_formed("Junk %u (%d%%)") && pe_format_well_formed("no directive"));
+ assert(!pe_format_well_formed("100%") && !pe_format_well_formed("%y") && !pe_format_well_formed("% "));
+ assert(!pe_format_well_formed("%n") && !pe_format_well_formed("%*d") && !pe_format_well_formed("%.*s"));
+ assert(pe_format_compatible("Need %u Junk (have %u)","Faltan %u de chatarra (tienes %u)"));
+ assert(pe_format_compatible("Need %u Junk (have %u)","%u / %u (100%%)"));
+ assert(!pe_format_compatible("Need %u Junk (have %u)","Faltan %u (tienes %u) 100%"));   /* a stray % */
+ assert(!pe_format_compatible("Loot: %u Junk","Botín: %u %y"));
+ assert(!pe_format_compatible("Need %u","Faltan %s") && !pe_format_compatible("%s %u","%u %s"));
+ assert(!pe_format_compatible("Need %u","Faltan %u %n") && !pe_format_compatible("Need %u","Faltan"));
+ assert(pe_format_compatible("Drop 90%","Botín 90%"));    /* a label with a plain % is no format */
+ assert(pe_l10n_ui("Need %u")!=NULL);
+ /* fitting a title: whole glyphs, "..." where cut, never past the width or the buffer */
+ u8 text[64],dots[8];unsigned n;
+ extended=1;font_advance=7;
+ pe_tr_ascii(text,sizeof text,"ABCDEFGH");assert(text[32]==G_END);
+ assert(pe_viewer_fit(text,sizeof text,56)==text && text[32]==G_END);   /* fits: untouched */
+ pe_viewer_fit(text,sizeof text,35);
+ pe_text_from_ascii(dots,sizeof dots,"...");
+ for(n=0;text[n]!=G_END;n+=Pe_ExtendedGlyph(text+n,NULL)?4:1)assert(n<sizeof text);
+ assert(Draw_MeasureTextWidth(text)<=35 && n==8+3 && !memcmp(text+8,dots,3));   /* 2 glyphs + "..." */
+ pe_tr_ascii(text,sizeof text,"ABCDEFGH");pe_viewer_fit(text,sizeof text,14);assert(text[0]==G_END);   /* not even "..." */
+ const u8 half[6]={0xF1,0xC5,1,1,0xF1,0xC5};            /* a glyph cut short, no terminator */
+ memcpy(text,half,6);pe_viewer_fit(text,6,1000);assert(!memcmp(text,dots,3) && text[3]==G_END);   /* cut: "..." */
+ memcpy(text,half,6);pe_viewer_fit(text,6,7);assert(text[0]==G_END);
+ pe_tr_ascii(text,sizeof text,"ABCDEFGH");pe_viewer_fit(text,13,1000);   /* cut by size, not width */
+ assert(Draw_MeasureTextWidth(text)==5*7 && !memcmp(text+8,dots,3) && text[11]==G_END);
+ extended=0;
+ pe_text_from_ascii(text,sizeof text,"Plain title");pe_viewer_fit(text,sizeof text,1000);
+ for(n=0;text[n]!=G_END;++n){}assert(n==11);
+}
+/* Random translations through every screen the Bestiary draws: lists, details, the title bar's
+ * pages, notes. Every printf template a pack offers is checked as the screens would use it (the
+ * Windows C runtime prints a stray % quietly, so the check is asserted, not left to a crash);
+ * under -Sanitize an overrun stops the test. */
+static void test_hostile_pack(void) {
+ static const unsigned keys[]={PE_MENU_R2,PE_MENU_L2,PE_MENU_R1,PE_MENU_L1,0x4000,PE_VIEWER_SQUARE,PE_VIEWER_START};
+ const unsigned saved_known=known;
+ fuzz_l10n=1;
+ for(int round=0;round<4000;++round) {
+  extended=(int)(fz()&1);font_advance=4+(int)(fz()%7);s_pack=fz()|1u;
+  known=(unsigned[]){0,PE_BESTIARY_MET,7}[fz()%3];
+  if(fz()%8==0)send(s_viewer.stage.fullscreen?PE_MENU_CROSS:PE_MENU_TRIANGLE);
+  else send(keys[fz()%(sizeof keys/sizeof keys[0])]);
+  pe_build_info();draw_all();
+  for(int i=0;i<s_info_count;++i) {
+   const PeInfoLine *line=&s_info_lines[i];
+   memcpy(s_text,s_info_text[line->source]+line->start,line->length);s_text[line->length]=G_END;
+   assert(Draw_MeasureTextWidth(s_text)<=s_info->draw_state-4);
+  }
+  { static const char *const templates[]={"%s  HP %u  Def %u  Kills %u","Need %u Junk (have %u)",
+     "L2 R2: Info   %u / %u","Loot: %u Junk","Drop: %s","Learn its %s for %u Junk?","%s   %d / %d   Junk %u"};
+   for(unsigned i=0;i<sizeof templates/sizeof templates[0];++i) {
+    const char *r=pe_l10n_ui(templates[i]);
+    assert(r==templates[i] || (pe_format_well_formed(r) && pe_format_compatible(templates[i],r)));
+   }
+  }
+  s_said_tick=fz()%2?s_tick:-100000;
+  for(int page=0;page<8;++page) {
+   u8 *text=NULL;s_tick+=PE_HELP_TICKS;pe_on_help_text(&text,NULL);assert(text);
+   unsigned n=0;while(n<sizeof s_text&&text[n]!=G_END)++n;
+   assert(n<sizeof s_text && Draw_MeasureTextWidth(text)<=PE_VIEWER_TITLE_WIDTH);
+  }
+ }
+ fuzz_l10n=0;extended=0;font_advance=7;known=saved_known;
+ if(s_viewer.stage.fullscreen)send(PE_MENU_CROSS);
+ draw_all();
+}
 int main(void) {
+ test_formats_and_fit();
  g_DrawPacketArenaBase=g_DrawPacketCursor=packet_arena;g_DrawOrderingTableEntry=(unsigned int *)&ordering;
  pe_bestiary_menu_register("test");MenuWidgetNode from={0};pe_open(&from);
  /* right of the icon rail, under the title bar, out to the status screen's right edge */
@@ -209,11 +322,57 @@ int main(void) {
  send(PE_MENU_R2);assert(s_info_top==1);
  send(0x4000);draw_all();assert(s_info_top==0 && pe_current()==1);
  send(PE_MENU_R1);draw_all();assert(s_info_top==0 && pe_current()==7);
- send(PE_MENU_TRIANGLE);assert(s_stage.fullscreen);
- send(PE_MENU_CROSS);assert(!s_stage.fullscreen);
- int yaw=s_stage.yaw;send(PE_MENU_RIGHT);assert(s_stage.yaw==yaw+96);
- send(PE_MENU_LEFT);assert(s_stage.yaw==yaw);
- send(PE_MENU_SQUARE);assert(s_paused);
+ send(PE_MENU_TRIANGLE);assert(s_viewer.stage.fullscreen);
+ send(PE_MENU_CROSS);assert(!s_viewer.stage.fullscreen);
+ send(PE_VIEWER_SQUARE);assert(s_viewer.paused);
+ { /* the shared viewer's watchdog: no menu frame drawn for 3 game frames hides the picture, once */
+  draw_all();const int before=hides;
+  pe_on_frame(NULL,NULL);pe_on_frame(NULL,NULL);assert(hides==before && s_shown>=0);
+  pe_on_frame(NULL,NULL);assert(hides==before+1 && s_shown==-1);
+  pe_on_frame(NULL,NULL);assert(hides==before+1);
+  draw_all();assert(s_shown>=0);
+  assert(!pe_input(s_screen.panel,PE_VIEWER_SQUARE|PE_VIEWER_REPEAT) && s_viewer.paused);   /* a held Square doesn't toggle */
+ }
+ { /* the button table (pe_viewer.h), box and full screen */
+  u8 want[64];u8 *text;
+  send(PE_VIEWER_SQUARE);assert(!s_viewer.paused && !strcmp(pe_viewer_note_text(&s_viewer),"Playing"));
+  int yaw=s_viewer.stage.yaw;
+  send(PE_VIEWER_RIGHT);assert(s_viewer.stage.yaw==yaw);          /* the press alone doesn't turn */
+  held=PE_VIEWER_RIGHT;draw_all();draw_all();assert(s_viewer.stage.yaw==yaw+2*PE_VIEWER_TURN_FRAME);   /* held: every frame */
+  held=PE_VIEWER_LEFT;draw_all();assert(s_viewer.stage.yaw==yaw+PE_VIEWER_TURN_FRAME);
+  held=PE_VIEWER_LEFT|PE_VIEWER_RIGHT;draw_all();assert(s_viewer.stage.yaw==yaw+PE_VIEWER_TURN_FRAME);
+  held=0;draw_all();assert(s_viewer.stage.yaw==yaw+PE_VIEWER_TURN_FRAME && s_viewer.stage.manual);
+  send(PE_VIEWER_START);assert(s_viewer.stage.yaw==PE_STAGE_FRONT_YAW && !s_viewer.stage.manual);   /* front again */
+  assert(!strcmp(pe_viewer_note_text(&s_viewer),"Front view"));
+  send(PE_MENU_R2);assert(s_viewer.stage.anim==0 && s_info_top==1);   /* box: L2 R2 scroll the details */
+  send(PE_MENU_L2);assert(s_info_top==0);
+  assert(!pe_input(s_screen.panel,0x200));                       /* box: an unused button isn't taken */
+  assert(s_viewer.stage.fullscreen_top==32);                      /* full screen under the title bar */
+  send(PE_MENU_TRIANGLE);assert(s_viewer.stage.fullscreen);
+  send(PE_MENU_R2);assert(s_viewer.stage.anim==1 && s_info_top==0 && !strcmp(pe_viewer_note_text(&s_viewer),"Animation 2 / 3"));
+  { /* the live state for test tools says the same */
+   const char *st=pe_test_state("bestiary_screen");
+   assert(st && strstr(st,"open=true;") && strstr(st,"viewer={;") && strstr(st,"fullscreen=true;"));
+   assert(strstr(st,"anim=1;anim_count=3;anim_row=-1;note=Animation 2 / 3;") && strstr(st,"rows="));
+  }
+  send(PE_MENU_L2);send(PE_MENU_L2);assert(s_viewer.stage.anim==2);   /* wraps */
+  assert(pe_input(s_screen.panel,0x200) && s_viewer.stage.fullscreen);   /* full screen takes every button */
+  /* L1 / R1 land on a creature with a picture, and name the area */
+  const int area=s_area;
+  known=0;send(PE_MENU_L1);assert(s_area==area);known=7;          /* nothing to show anywhere: stays */
+  send(PE_MENU_L1);draw_all();assert(s_area!=area && pe_current()==1 && !strcmp(pe_viewer_note_text(&s_viewer),"Day 1   Rat"));
+  assert(s_viewer.stage.anim==0);                                  /* a new creature starts at its idle */
+  send(0x4000);draw_all();assert(pe_current()==2 && !strcmp(pe_viewer_note_text(&s_viewer),"A longer creature"));   /* browsed: named */
+  pe_viewer_note(&s_viewer,NULL);s_said_tick=-100000;s_tick=0;text=NULL;pe_on_help_text(&text,NULL);
+  pe_text_from_ascii(want,sizeof want,"A longer creature");assert(text && !memcmp(text,want,17));   /* full screen: its name first */
+  { /* the help pages name the full screen's buttons, the animation among them */
+   int anim_page=0;u8 anim[24];pe_text_from_ascii(anim,sizeof anim,"L2 R2: Animation");
+   for(s_tick=0;s_tick<8*PE_HELP_TICKS;s_tick+=PE_HELP_TICKS){text=NULL;pe_on_help_text(&text,NULL);anim_page|=!memcmp(text,anim,16);}
+   assert(anim_page);
+  }
+  send(PE_MENU_CROSS);assert(!s_viewer.stage.fullscreen);          /* back */
+  send(0x1000);send(PE_MENU_R1);draw_all();assert(pe_current()==7);   /* as it was: Rat remembered, Eve shown */
+ }
  known=PE_BESTIARY_MET;draw_all();check_all_lines();
  known=0;draw_all();assert(s_info_top==0);
  assert(s_info_count<=PE_INFO_ROWS && !help_offers_scroll());   /* one page: no Info page in the title bar */
@@ -237,9 +396,10 @@ int main(void) {
  extended=1;draw_all();check_all_lines();
  for(int i=0;i<s_info_count;++i) {const PeInfoLine *l=&s_info_lines[i];assert(s_info_text[l->source][l->start]!=0xC5);}
  extended=0;
+ test_hostile_pack();
  send(PE_MENU_CIRCLE);assert(current==&from && !s_screen.list);
  pe_open(&from);draw_all();assert(s_info_top==0);
  send(PE_MENU_CIRCLE);for(int i=0;i<24;++i)assert(!used[i]);
- printf("Bestiary checks passed: full-width panel, complete wrapped details, overflowing-space breaks, bounded scrolling, Info page only when it scrolls, selection reset, locked tiers, viewer controls, teardown; peak %zu bytes.\n",max_frame_bytes);
+ printf("Bestiary checks passed: full-width panel, complete wrapped details, overflowing-space breaks, bounded scrolling, Info page only when it scrolls, selection reset, locked tiers, viewer controls, live state, hostile translations, teardown; peak %zu bytes.\n",max_frame_bytes);
  return 0;
 }

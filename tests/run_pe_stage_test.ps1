@@ -1,4 +1,5 @@
-param([string]$BuildDirectory)
+# -Sanitize: build with AddressSanitizer and UBSan (clang), so a bad read or write stops the test.
+param([string]$BuildDirectory, [switch]$Sanitize)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if (!$BuildDirectory) { $BuildDirectory=Join-Path $root 'build-mods' }
@@ -14,6 +15,7 @@ foreach ($path in @('include','mods/host','third_party/psyz/psyz/include','third
 $compileArgs+=Join-Path $root 'tests/pe_mod_stage_test.c'
 $compileArgs+=Join-Path $root 'mods/host/pe_model_stage.c'
 $compileArgs+=Join-Path $root 'mods/host/pe_preview_graphics.c'
+if ($Sanitize) { $compileArgs+=@('-g','-fsanitize=address,undefined','-fno-sanitize-recover=undefined') }
 $compileArgs+='-o'; $compileArgs+=$output
 & $compiler @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Stage test compilation failed.' }

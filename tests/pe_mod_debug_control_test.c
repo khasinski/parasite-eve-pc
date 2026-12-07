@@ -54,6 +54,7 @@
 
 #define PE_SCRIPT_SCAN 0x8000
 #define TEST_SAVE_EVENT PE_HOOK_COUNT        /* pe_event_id("save.committed") */
+static PeHookFn s_title_poll;
 static PeHookFn s_hooks[PE_HOOK_COUNT + 1];
 static void *s_hook_users[PE_HOOK_COUNT + 1];
 u32 g_BootHostVBlankCount;
@@ -169,6 +170,7 @@ void Psyz_AdjustPath(char *dst, const char *src, int maxlen) {   /* "bu00:NAME" 
 }
 void pe_mod_save_cancelled(void) { ++s_cancelled; }
 int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod) {
+    if (id == PE_HOOK_TITLE_FRAME && priority == PE_PRIORITY_EARLY) s_title_poll = fn;
     s_hooks[id] = fn; s_hook_users[id] = user; (void)priority; (void)mod;
     return 0;
 }
@@ -232,6 +234,16 @@ int main(void) {
     assert(!pe_debug_control_start(""));
     assert(!s_hooks[PE_HOOK_FRAME]);
     assert(pe_debug_control_start(DIR));
+    assert(s_title_poll);
+    {
+        FILE *f = fopen(DIR "/cmd", "w");
+        assert(f); fputs("ping\n", f); fclose(f);
+        unsigned frame = pe_debug_frame();
+        s_title_poll(NULL, NULL);
+        assert(pe_debug_frame() == frame); /* a title poll is not a field tick */
+        FILE *reply = fopen(DIR "/out", "r");
+        assert(reply); fclose(reply);
+    }
     assert(!pe_debug_control_start(DIR));  /* no repeated hook installation */
     {
         size_t count, m, c, other, index;

@@ -46,10 +46,14 @@ mods/
     pe_present.*         image presenter: the only code that puts pictures into the game's frame
                          (pasted at PE_HOOK_FRAME_DRAWN; box now, strips as a test; never read back)
     pe_disc_assets.*     read-only game data from the player's disc (a room's blobs)
-    pe_model.*           decoded game models: geometry, textures (private VRAM), idle animation
+    pe_model.*           decoded game models: geometry, textures (private VRAM), every animation
+                         (enemies: their slot's rows; Aya and skins: their bundle's), idle first
     pe_model_view.*      a model posed, turned, fitted and drawn into a picture (no game state)
-    pe_model_stage.*     a model on show for a screen: turning, idle animation, pause, silhouette,
+    pe_model_stage.*     a model on show for a screen: turning, an animation, pause, silhouette,
                          its box or full screen, through the presenter (Bestiary, test pages)
+    pe_viewer.*          a screen's model viewer: the stage, the standard buttons (turn, L2 / R2
+                         animation, Square pause, Start front view, Triangle full screen), the title
+                         bar's notes and help pages, the watchdog (Bestiary, Wardrobe)
     ui/                  drawing (pe_ui_raster), the overlay quad (pe_ui_gpu), toasts
   pe_qol/              quality of life: movement, encounters, key item pocket, bag sort, Key Items menu
   pe_rebalance/        mod effects, Parasite Energy balance, half-bar turns / Quick powers, Combine
@@ -64,7 +68,7 @@ mods/
   pe_quicksave/        10 quick save slots in the game's own save format (F10 / F11 / F12)
   pe_cheats/           god mode, infinite ammo and PE, instant win, all PE powers
   pe_enemy_import/     F1 > PE Enhancements > Debug > Fights: start a chosen random battle in its own room; imported enemy packs
-  pe_phone/            Phone Calls: after saving at a phone, "Stay on the line?" and a short call
+  pe_phone/            Phone Calls: after saving at a phone, "Stay on the line?" and a short call (see pe_phone/README.md)
   pe_challenges/       optional harder rules per run (one file per challenge, Hardcore permadeath),
                        bundles, assisted marker, run summary (opt-in via PE_MOD_LIST)
   pe_lang/             language packs: the game's text from a .pelang pack, F1 > Language (not built
@@ -293,15 +297,18 @@ screen). Nothing in the game's scripts is patched.
 - A real save: the host's `save.committed` event (`PE_EVENT_SAVE_COMMITTED`, from
   `pe_mod_save_committed` once the card file is published). Quick saves and room checkpoints
   never commit, so they never ask.
-- **Calls are text files anyone can read and change.** The game's own are
-  `pe_phone/calls/pe1.txt` (its top explains the format), built into the game by CMake. The
-  first start writes a copy to `pe_calls/pe1.txt` beside the preferences; that copy, when present,
-  replaces the built-in calls (delete it to go back), and every other `.txt` in `pe_calls` adds
-  its calls. The copy's first line is a stamp (the hash of the calls it was written from): while
-  the rest still matches it, nobody edited the file and a newer game rewrites it with its calls;
-  an edited copy is never overwritten, and the game's calls go beside it as `pe1.txt.new` (not
-  loaded). A copy without a stamp (older builds) is adopted when it equals the built-in calls,
-  otherwise treated as edited. A call looks like:
+- **Calls are text files anyone can read and change.** The game's own are the pe1 pack,
+  `pe_phone/calls/pe1/*.txt` (pack, places, a file per day, chatter, crossover), built into the
+  game by CMake as a table. At start `pe_calls/` beside the preferences gets `README.txt` (the
+  format, generated from the settings table) and a copy of the pack in `pe_calls/pe1/`. A newer
+  release updates that copy call by call (a three-way merge against `.base/pe1/`): unchanged calls
+  take the release's version, edited ones are kept, and a call both sides changed gets the
+  release's version in `<file>.new`; `update-report.txt`, `.backup/<time>/` (last three) and
+  `updates = no` in `[pack pe1]`. A broken edit of one of the game's calls or sections falls back
+  to the shipped block. Every other folder is a pack, every loose `.txt` adds calls. An edited
+  `pe1.txt` from before the folder still plays until F1 > Writing calls > Upgrade call files moves
+  it in. `mods/pe_phone/tools/phone_calls_changelog.py <old ref> [new ref]` lists what a release changed, call by
+  call, for the release notes. A call looks like (format 1 shown; `README.txt` has format 2):
 
   ```
   [mine/pizza2]            key: pack/name (saves remember it: don't rename)
@@ -317,26 +324,44 @@ screen). Nothing in the game's scripts is patched.
   Mistakes go to `pe_mods.log` with the file and line; a call with a mistake is left out, the
   rest load. F1 > Phone Calls > Writing calls: Open calls folder, Reload calls (no restart), Try
   call (pick any call by key), Play it now / Ask now (no save needed), Check calls (the game's font).
-- Mods can still add calls in code: the `phonecalls` v1 service (host/pe_services.h): `add`,
-  `find`, `pick`, `heard`, `reset`, `add_condition`; events `phone.call_start` / `phone.call_end`
-  (ctx: the call). A call has a key, caller, tone (serious / funny), lines, weight, `once`, story
-  days (the save screen's Day) or a variable 74 range, phone rooms, priority, `after` and `needs`.
-- Set calls: rooms + priority + a single day, chained with `after`; the header of `calls/pe1.txt`
-  lists every phone's room, place and day. One day each keeps the record at 48 bytes: its once list
+- Mods add calls through the `phonecalls` service (host/pe_services.h). v1: `add`, `find`,
+  `pick`, `heard`, `reset`, `add_condition`; events `phone.call_start` / `phone.call_end` (ctx:
+  the call). v2 (`pe_service_get("phonecalls", 2)`) adds `add_file(pack, file, text)` (the way to
+  ship calls now: the pack shows as `pe_calls/<pack>/`, updated call by call like pe1, read from
+  the next frame; v1 `add` is deprecated), `add_action` (kept; calls run actions in phase 2),
+  `find_phone` / `phone_at`, and `offer_spot(game, room, ...)`: a save at another game's call
+  point (RE play's typewriters, later) gets the Phone calls setting's question and that game's
+  calls. Event `phone.call_ended` (`PePhoneCallEnded`): `finished` (heard to its last box) or
+  cut short (hung up, a box gone, a room change).
+- Games: a call plays only in its own game (`game =`, from its phones; none: `pe1`; `game = any`
+  everywhere). Other games' rooms are names (`rooms = 1-03`), given ids from 1000 up. What a call
+  needs from the game goes through an adapter (pe_phone_game.c): Parasite Eve's has its phones'
+  sounds and Aya's pose; other games get a plain one (no sounds, no pose) until they have their own.
+- `mod.<id>` conditions come free for every mod (`needs = mod.pe_economy`): on while that mod runs.
+- Set calls: rooms + priority + a single day, chained with `after`; `calls/pe1/places.txt`
+  names every phone's room, place and area. One day each keeps the record at 48 bytes: its once list
   (16) forgets the oldest, and a forgotten set call can't fit its day again.
 - Conditions: `needs = warner.supplies` plays a call only while another mod's feature is on. The
   mod that owns the feature offers the name with `add_condition(name, holds)`; a name nobody offers
   never holds, so neither mod needs the other. Offered now: `warner.supplies` (pe_shops: Warner
   helps out and the Junk economy on), used by `pe1/park_wayne`, Wayne's call at Central Park;
   `phone.crossovers` (Phone Calls itself: F1 > Phone Calls > Crossover calls, on by default),
-  used by the Raccoon City and Final Fantasy calls in `pe1.txt`.
+  used by v1 crossover calls; the pe1 pack's own use the `crossover` pool and its switch.
 - Picking: a set call (priority > 0) not heard yet first; else weighted random among the calls
   that fit, leaving out the last five played.
 - Text: ASCII in the game's glyphs (letters, digits, space, `. , : ! ? ' - + * % /`, `{name}`).
   Lines are wrapped with the game's glyph widths and the player's name, at most three lines a
   box; a longer line runs on into another box. Debug > Check calls measures every call.
 - Per save: record `pe_phone.heard` v1 (48 bytes): the last five calls and up to 16 one-time
-  calls heard, as 16-bit key hashes. New Game resets it; F1 > Forget heard calls clears it.
+  calls heard, as 16-bit key hashes. Beside it, the companion section `pe_phone/kept` v1 (400
+  bytes, in `.pe-ext`): 48 tagged 8-byte entries keyed by the 32-bit key hash: finished gameplay
+  calls, pool counters (day, playthrough, cooldown; per visit and per phone are not saved), the
+  call log (last 16), and types for later (actions, groups, kept messages). It is switched on only
+  when a save first has a finished gameplay call or a limited pool played; full, the oldest log
+  entries go first and finished calls last. If the shared store refuses it, calls still play and
+  F1 > Calls says those are only remembered until you quit. A gameplay call counts as heard only
+  when finished, so a cut-short one comes back; chatter and story calls count as before. New Game
+  resets both; F1 > Forget heard calls clears both.
 - Aya stays on the phone (pe_phone_hold.c): when the save is written, the phone's task already
   waits (opcode 48) for her put-down animation (0x26 from frame 0x3C, receiver at her ear). While
   the question and the call are up her animation step is 0 (PE_HOOK_ACTOR_STEP, a local value), so
@@ -369,11 +394,15 @@ Files (one job each; they talk only through `pe_phone.h`):
 | `pe_phone_box.c` | the game side: our dialogue box, field lock, taking the pad, the font |
 | `pe_phone_sound.c` | the phone's own sounds: pick up and ring, put down |
 | `pe_phone_hold.c` | keeping Aya at the phone, receiver at her ear, until the call ends |
-| `calls/pe1.txt` | Parasite Eve's own calls, as text |
-| `pe_phone_packs.c` | call files: the built-in pe1.txt and the `pe_calls` folder, reload, open folder |
+| `calls/pe1/` | Parasite Eve's own calls, as text (the pe1 pack) |
+| `pe_phone_packs.c` | call files: the built-in pe1 pack and the `pe_calls` folder, updates, fallback, upgrade, reload |
+| `pe_phone_update.c`, `pe_phone_upgrade.c` | the pure release update (three-way, block by block) and format 1 to 2 upgrade |
+| `pe_phone_kept.c` | the pure companion record (`pe_phone/kept`): tagged entries, the log, pool counters |
+| `pe_phone_game.c` | game adapters: Parasite Eve's (sounds, Aya's pose) and the plain one for other games |
+| `pe_phone_v2.c` | the `phonecalls` v2 service |
 | `pe_phone_file.c`, `pe_phone_text.c`, `pe_phone_record.c`, `pe_phone_pick.c` | the pure core (`pe_phone_core.h`): reading call files, pages and wrapping, the heard record, picking |
 
-`tests/pe_mod_phone_test.c` (CTest `mod-phone`) checks the pure core and `calls/pe1.txt` without the game;
+`tests/pe_mod_phone_test.c` (CTest `mod-phone`) checks the pure core and `calls/pe1/` (it plays exactly what the old pe1.txt did) without the game;
 pe-native-debug's `scenarios/phone_calls.py` checks the game side through real phone saves.
 
 ## Cheats (pe_cheats)
@@ -1169,11 +1198,13 @@ In pe_collection/:
   guess the last registered species. Later import/randomizer resolvers still take precedence.
 - `pe_bestiary_menu.c`: a Bestiary row in Aya's main menu (icon: the B of the BP icon) once a creature is
   met: the area's creatures (L1 / R1 change area; unmet ones "???"), the model turning with its idle
-  animation in a game panel (host pe_model_stage; Left / Right turn it, Triangle full screen, Square
-  pause, Select the next form), and what is known by tier below. The browser sits in the game's
+  animation in a game panel (host pe_viewer: held Left / Right turn it, L2 / R2 its animations in
+  full screen, Square pause, Start front view, Triangle full screen; Select the next form, at its
+  idle; in full screen L1 / R1 skip to the next area with a creature to show), and what is known by
+  tier below. The browser sits in the game's
   screen area (right of the icon rail, under the title bar), widened to the status screen's right
   edge. Details wrap to the panel width and native drawing budget;
-  L2 / R2 scroll the information independently of the creature list. Changing creatures or
+  in the box, L2 / R2 scroll the information independently of the creature list. Changing creatures or
   unlocking a tier returns to the first detail line. Unmet creatures of a reached area
   show as a silhouette; others and bosses show nothing. Cross buys the next tier after the game's
   Yes / No (host `pe_confirm`). NEW: tiers not looked at yet (profile `seen`) list in the game's
@@ -1220,15 +1251,18 @@ In pe_wardrobe/:
   the loader fix: updating the game executable does not repair existing skin assets.
 - `pe_wardrobe_menu.c`: a Wardrobe row in Aya's main menu (icon: the Equip Armor icon, twice) once a
   costume is owned. Uses the Bestiary's six-row list, right-hand model preview and three-row details
-  panel (outfit name, wear status/action, and preview control; no cast/category detail row). L1/R1 filter owned outfits by registered group; Left/Right rotate, Triangle opens/closes
-  full view, Square (default keyboard V) pauses. Previews start facing the viewer. Both Wardrobe
+  panel (outfit name, wear status/action, and preview control; no cast/category detail row). L1/R1 filter owned outfits by registered group; Select switches Outfits / Weapons, each with
+  its own group and row. The model is host pe_viewer's: held Left/Right rotate, L2 / R2 animations,
+  Triangle opens/closes full view, Square (default keyboard V) pauses, Start faces front again.
+  Previews start facing the viewer. Both Wardrobe
   and Bestiary use `pe_screen_preview_input` to pass Left/Right through the native list to rotation. Cross wears the selected outfit when the menu closes; Circle returns.
   There are no purchases, prices or unlock actions here. Missing outfits stay out of the list, and
   so do unowned ones while unlock rules apply (below).
   Names are fitted to the native font and capped to leave room for the title and side rail in the
   16 KB menu drawing buffer. Groups remember their scroll position while the screen is open.
   Preview loading is separate from equipment: `host/pe_model_skin.c` reads standalone skin blobs
-  or Aya's original disc bundles into private model/texture memory, using player idle row 0x15.
+  or Aya's original disc bundles into private model/texture memory, every row of the bundle with
+  player idle row 0x15 first (16 on the USA disc; a skin's day and room rows are left out).
   It never calls a costume's gameplay `load` callback. Callback-only costumes without standalone
   assets remain wearable with a Preview unavailable message. Presenter slot 3 is reserved for this
   screen (Bestiary uses 2). `tests/run_pe_wardrobe_menu_test.ps1` covers controls, scrolling, long

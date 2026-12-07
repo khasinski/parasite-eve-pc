@@ -171,6 +171,12 @@ void pe_imp_shoulder_deltas(const PeImpMd *src, const PeImpMd *dst, const PeImpM
 void pe_imp_retarget_world(const PeImpMd *src, const int (*ang)[3], int nang, const PeImpMd *dst,
                            const PeImpMap *mp, const int (*idle)[3], int nidle, const PeImpCorr *corr,
                            const uint8_t *straight, int (*out)[3]) {
+    pe_imp_retarget_world_with(src, ang, nang, dst, mp, idle, nidle, corr, straight, pe_imp_to_yxz, out);
+}
+
+void pe_imp_retarget_world_with(const PeImpMd *src, const int (*ang)[3], int nang, const PeImpMd *dst,
+                                const PeImpMap *mp, const int (*idle)[3], int nidle, const PeImpCorr *corr,
+                                const uint8_t *straight, PeImpToYxz to_yxz, int (*out)[3]) {
     PeM3 sw[PE_IMP_PARTS_MAX], tw[PE_IMP_PARTS_MAX];
     uint8_t shas[PE_IMP_PARTS_MAX];
     int parent[PE_IMP_PARTS_MAX];
@@ -188,7 +194,7 @@ void pe_imp_retarget_world(const PeImpMd *src, const int (*ang)[3], int nang, co
             if (corr && corr->has[c]) pe_imp_mm(want, corr->m[c], want);
             pe_imp_transpose(pw, t);
             pe_imp_mm(t, want, local);
-            pe_imp_to_yxz(local, out[c]);
+            to_yxz(local, out[c]);
         } else {
             if (straight && straight[c]) out[c][0] = out[c][1] = out[c][2] = 0;
             else if (c < nidle) memcpy(out[c], idle[c], sizeof out[c]);

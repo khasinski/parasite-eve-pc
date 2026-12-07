@@ -3,8 +3,10 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include "pe_test_state_writer.h"
 #include "../mods/host/pe_main_menu.c"
-#include "../mods/pe_wardrobe/pe_wardrobe_menu.c"
+#include "../mods/host/pe_viewer.c"
+#include "../mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
 static size_t frame_bytes, max_frame_bytes;
 _Alignas(RenderTexturedQuad) static unsigned char packet_arena[0x4000];
 static RenderNativeTag ordering;
@@ -137,16 +139,23 @@ const char *pe_ward_weapon_note(int k) {return k==0?"Every gun Aya holds":"Impor
 int pe_ward_weapon_source(int k,PeModelSource *src) {
     memset(src,0,sizeof *src);if(k<0||k>=3)return 0;src->kind=PE_MODEL_CALLBACK;src->user=(void *)(intptr_t)(k+1);return 1;
 }
+static unsigned held;                                 /* the held pad state, in menu bits */
+int Draw_RemapStatusFlags(void) { return (int)held; }
+static const PeModel *const stub_model=(const PeModel *)&held;   /* never read: only "a model on show" */
+void pe_stage_fullscreen_top(PeModelStage *s,int lines) {s->fullscreen_top=lines;}
+void pe_stage_reset_yaw(PeModelStage *s) {s->manual=0;s->yaw=PE_STAGE_FRONT_YAW;}
+int pe_stage_anim(const PeModelStage *s,int *count,int *row) {if(count)*count=s->model?3:1;if(row)*row=-1;return s->anim;}
+int pe_stage_set_anim(PeModelStage *s,int i) {s->anim=((i%3)+3)%3;return s->anim;}
 void pe_stage_init(PeModelStage *s,int slot,uint32_t rgb) {memset(s,0,sizeof *s);s->slot=slot;s->box_rgb=rgb;}
 void pe_stage_place(PeModelStage *s,int x,int y,int w,int h) {s->x=x;s->y=y;s->w=w;s->h=h;}
 int pe_stage_show(PeModelStage *s,const PeModelSource *src,int silhouette) {
-    (void)silhouette;++shows;s->has_source=src!=NULL;if(src)s->source=*src;return src!=NULL;
+    (void)silhouette;++shows;s->has_source=src!=NULL;s->model=src?stub_model:NULL;s->anim=0;if(src)s->source=*src;return src!=NULL;
 }
 void pe_stage_pause(PeModelStage *s,int p) {s->paused=p;}
 void pe_stage_draw(PeModelStage *s) {(void)s;}
 void pe_stage_fullscreen(PeModelStage *s,int on) {s->fullscreen=on;}
-void pe_stage_turn(PeModelStage *s,int delta) {s->yaw+=delta;}
-void pe_stage_hide(PeModelStage *s) {++hides;s->has_source=0;s->fullscreen=0;}
+void pe_stage_turn(PeModelStage *s,int delta) {s->manual=1;s->yaw+=delta;}
+void pe_stage_hide(PeModelStage *s) {++hides;s->has_source=0;s->model=NULL;s->fullscreen=0;}
 static void send(unsigned b) {
     MenuWidgetNode *node=current;
     while(node) { if(node->update && node->update(node,b))return; node=node->parent; }
@@ -164,66 +173,87 @@ int main(void) {
     costumes[0].bank=10; costumes[1].load=provider; costumes[1].bundle=NULL;
     worn=&costumes[39];
     g_DrawPacketArenaBase=g_DrawPacketCursor=packet_arena;g_DrawOrderingTableEntry=(unsigned int *)&ordering;
-    pe_wardrobe_menu_register("test");assert(s_stage.slot==3);
+    pe_wardrobe_menu_register("test");assert(s_viewer.stage.slot==3);
     MenuWidgetNode from={0}; pe_open(&from);
     assert(current==s_screen.list && s_screen.list->visible_rows_mirror==6 && s_info->visible_rows_mirror==3);
     assert(s_screen.list->draw_state==112 && s_frame->draw_state==112);
-    assert(s_stage.x>=156 && s_stage.w<=128 && s_info->parent->y<224);
+    assert(s_viewer.stage.x>=156 && s_viewer.stage.w<=128 && s_info->parent->y<224);
     assert(s_members==41 && pe_current()==40 && s_screen.list->scroll_y==35);
-    draw_all();assert(!wears && !provider_loads && s_stage.source.kind==PE_MODEL_SKIN);
+    draw_all();assert(!wears && !provider_loads && s_viewer.stage.source.kind==PE_MODEL_SKIN);
     /* Costumes are cosmetic: combat styles are their own mod (pe_styles). */
     assert(worn==&costumes[39] && !wears);
-    assert(!strcmp(s_stage.source.folder,"harlequin"));
-    send(PE_TRIANGLE);assert(s_stage.fullscreen);
-    send(PE_MENU_CROSS);assert(!s_stage.fullscreen && !wears); /* fullscreen Cross only exits */
+    assert(!strcmp(s_viewer.stage.source.folder,"harlequin"));
+    send(PE_VIEWER_TRIANGLE);assert(s_viewer.stage.fullscreen);
+    send(PE_MENU_CROSS);assert(!s_viewer.stage.fullscreen && !wears); /* fullscreen Cross only exits */
     int selected=s_screen.list->cursor_y;
     assert(s_screen.list->update==pe_screen_preview_input);
-    send(PE_RIGHT);assert(s_stage.yaw==96 && s_screen.list->cursor_y==selected);
-    send(PE_LEFT);assert(s_stage.yaw==0 && s_screen.list->cursor_y==selected);
+    send(PE_VIEWER_RIGHT);assert(s_viewer.stage.yaw==0 && s_screen.list->cursor_y==selected);   /* turned as it draws: */
+    held=PE_VIEWER_RIGHT;draw_all();assert(s_viewer.stage.yaw==PE_VIEWER_TURN_FRAME);           /* held, every frame */
+    held=PE_VIEWER_LEFT;draw_all();assert(s_viewer.stage.yaw==0 && s_screen.list->cursor_y==selected);held=0;
+    send(PE_VIEWER_START);assert(s_viewer.stage.yaw==PE_STAGE_FRONT_YAW && !s_viewer.stage.manual);   /* front again */
+    assert(s_viewer.stage.fullscreen_top==24);                       /* full screen under the title bar (the screen area's top) */
+    send(PE_VIEWER_R2);assert(s_viewer.stage.anim==1 && !strcmp(pe_viewer_note_text(&s_viewer),"Animation 2 / 3"));   /* L2 R2: animation */
+    { const char *st=pe_test_state("wardrobe_screen");   /* the live state for test tools */
+      assert(st && strstr(st,"open=true;mode=outfits;") && strstr(st,"anim=1;anim_count=3;")); }
+    send(PE_VIEWER_L2);assert(s_viewer.stage.anim==0 && s_mode==0); /* no longer outfits / weapons */
     send(0x1000);assert(s_screen.list->cursor_y==selected-1);draw_all();
     send(0x4000);assert(s_screen.list->cursor_y==selected);draw_all();
-    send(PE_SQUARE);assert(!pe_input(s_screen.panel,PE_SQUARE|PE_REPEAT));assert(s_paused);draw_all();assert(s_stage.paused);
+    send(PE_VIEWER_SQUARE);assert(!pe_input(s_screen.panel,PE_VIEWER_SQUARE|PE_VIEWER_REPEAT));assert(s_viewer.paused);draw_all();assert(s_viewer.stage.paused);
     send(PE_R1);assert(s_members==1 && pe_current()==0);draw_all();
-    assert(s_stage.source.folder==NULL && s_stage.source.map==10);
+    assert(s_viewer.stage.source.folder==NULL && s_viewer.stage.source.map==10);
     send(PE_MENU_CROSS);assert(wears==1 && !worn);
-    send(PE_R1);assert(s_members==20);draw_all();assert(s_stage.source.map==10);
+    send(PE_R1);assert(s_members==20);draw_all();assert(s_viewer.stage.source.map==10);
     pe_info_row(1);
     u8 wear_label[32]; pe_text_from_ascii(wear_label,sizeof wear_label,"X: Wear this outfit");
     assert(!memcmp(last_text,wear_label,20)); /* complete action label, including terminator */
     s_screen.list->cursor_y=1;draw_all();assert(!s_preview && !provider_loads);
-    send(PE_TRIANGLE);assert(!s_stage.fullscreen);
+    send(PE_VIEWER_TRIANGLE);assert(!s_viewer.stage.fullscreen);
     send(PE_MENU_CROSS);assert(wears==2 && worn==&costumes[1] && !provider_loads);
     s_screen.list->cursor_y=19;s_screen.list->scroll_y=14;draw_all();
     send(PE_R1);draw_all();send(PE_L1);assert(s_screen.list->cursor_y==19 && s_screen.list->scroll_y==14);
     for(int advance=4;advance<=10;++advance) {font_advance=advance;draw_all();u8 *help=NULL;pe_on_help_text(&help,NULL);assert(help && Draw_MeasureTextWidth(help)<=278);}
-    for(int i=0;i<3;++i)pe_on_frame(NULL,NULL);assert(!s_stage.has_source && s_shown==-1);
-    draw_all();assert(s_stage.has_source);
-    /* L2 / R2: weapons, looked at only */
+    for(int i=0;i<3;++i)pe_on_frame(NULL,NULL);assert(!s_viewer.stage.has_source && s_shown==-1);
+    draw_all();assert(s_viewer.stage.has_source);
+    /* Select: weapons, looked at only; outfits keep their place meanwhile */
     assert(weapon_refreshes==2);   /* registered, opened */
-    send(PE_R2);assert(s_mode==1 && s_members==3 && s_groups==3 && pe_current()==0);draw_all();
-    assert(s_stage.source.kind==PE_MODEL_CALLBACK && s_stage.source.user==(void *)1 && s_preview);
+    const int outfit_group=s_category,outfit_row=s_screen.list->cursor_y;
+    send(PE_SELECT);assert(!strcmp(pe_viewer_note_text(&s_viewer),"Weapons"));
+    assert(s_mode==1 && s_members==3 && s_groups==3 && pe_current()==0);draw_all();
+    assert(s_viewer.stage.source.kind==PE_MODEL_CALLBACK && s_viewer.stage.source.user==(void *)1 && s_preview);
     send(PE_MENU_CROSS);assert(wears==2 && worn==&costumes[1]);   /* Cross never wears a weapon */
     /* View only: no button in Weapons changes what Aya wears or runs a provider's gameplay loader */
     for(unsigned bit=0;bit<16;++bit) {
         const unsigned b=1u<<bit;
-        if(b&(PE_L2|PE_R2|PE_MENU_CIRCLE))continue;               /* leave the mode or the screen */
-        if(b&(0x1000u|0x4000u|PE_LEFT|PE_RIGHT|PE_L1|PE_R1|PE_TRIANGLE|PE_SQUARE|PE_MENU_CROSS)) {
-            pe_input(s_screen.panel,b);if(s_stage.fullscreen)pe_stage_fullscreen(&s_stage,0);draw_all();
+        if(b&(PE_SELECT|PE_MENU_CIRCLE))continue;                   /* leave the mode or the screen */
+        if(b&(0x1000u|0x4000u|PE_VIEWER_LEFT|PE_VIEWER_RIGHT|PE_L1|PE_R1|PE_VIEWER_L2|PE_VIEWER_R2|PE_VIEWER_START|PE_VIEWER_TRIANGLE|PE_VIEWER_SQUARE|PE_MENU_CROSS)) {
+            pe_input(s_screen.panel,b);if(s_viewer.stage.fullscreen)pe_viewer_fullscreen(&s_viewer,0);draw_all();
         }
         assert(s_mode==1 && wears==2 && worn==&costumes[1] && !provider_loads);
     }
-    if(s_paused){send(PE_SQUARE);}
+    if(s_viewer.paused){send(PE_VIEWER_SQUARE);}
     memset(s_cursor,0,sizeof s_cursor);s_category=0;pe_set_group(0);
     pe_info_row(1);{u8 note[32];pe_text_from_ascii(note,sizeof note,"Every gun Aya holds");assert(!memcmp(last_text,note,19));}
     send(PE_R1);assert(s_members==1);send(PE_R1);assert(s_members==2 && pe_current()==1);draw_all();
-    assert(s_stage.source.user==(void *)2);
-    send(PE_TRIANGLE);assert(s_stage.fullscreen);send(PE_MENU_CIRCLE);assert(!s_stage.fullscreen);
+    assert(s_viewer.stage.source.user==(void *)2);
+    send(PE_VIEWER_TRIANGLE);assert(s_viewer.stage.fullscreen);
+    { /* full screen takes every button; L1 R1 and Select still work there, and say what changed */
+        assert(pe_input(s_screen.panel,0x200) && s_viewer.stage.fullscreen);
+        send(PE_L1);assert(s_viewer.stage.fullscreen && !strcmp(pe_viewer_note_text(&s_viewer),s_group[s_category]));
+        send(PE_R1);assert(s_members==2);
+        send(0x4000);draw_all();assert(!strcmp(pe_viewer_note_text(&s_viewer),pe_item_name(pe_current())));   /* browsed: named */
+        send(0x1000);draw_all();assert(pe_current()==1);
+        pe_viewer_note(&s_viewer,NULL);s_tick=0;u8 *help=NULL,want[64];pe_on_help_text(&help,NULL);
+        pe_text_from_ascii(want,sizeof want,pe_item_name(1));assert(help && !memcmp(help,want,strlen(pe_item_name(1))));   /* its name first */
+    }
+    send(PE_MENU_CIRCLE);assert(!s_viewer.stage.fullscreen);
     for(int advance=4;advance<=10;++advance) {font_advance=advance;s_tick+=150;u8 *help=NULL;pe_on_help_text(&help,NULL);assert(help && Draw_MeasureTextWidth(help)<=278);}
-    send(PE_L2);assert(s_mode==0 && s_members==41 && pe_current()==2);draw_all();   /* outfits, on the one worn */
-    assert(!s_preview && !s_stage.has_source && !provider_loads);   /* the worn one has no preview */
-    send(PE_MENU_CIRCLE);assert(weapon_releases==1);assert(current==&from && !s_screen.list && !s_stage.has_source);
+    send(PE_SELECT);assert(s_mode==0 && s_category==outfit_group && s_screen.list->cursor_y==outfit_row);draw_all();   /* outfits, where they were */
+    send(PE_SELECT);assert(s_mode==1 && pe_current()==1);send(PE_SELECT);   /* weapons, where they were */
+    s_category=0;pe_set_group(0);s_screen.list->cursor_y=2;draw_all();   /* the worn one: no preview */
+    assert(!s_preview && !s_viewer.stage.has_source && !provider_loads);
+    send(PE_MENU_CIRCLE);assert(weapon_releases==1);assert(current==&from && !s_screen.list && !s_viewer.stage.has_source);
     for(int i=0;i<24;++i)assert(!used[i]);
     assert(!provider_loads && wears==2);
-    printf("Wardrobe checks passed: owned-only, equip-only, previews, grouping, scrolling, long text, fullscreen, pause, weapons, teardown; body peak %zu bytes.\n",max_frame_bytes);
+    printf("Wardrobe checks passed: owned-only, equip-only, previews, grouping, scrolling, long text, fullscreen, pause, smooth turn, animation, live state, Select for weapons with each mode's place, teardown; body peak %zu bytes.\n",max_frame_bytes);
     return 0;
 }

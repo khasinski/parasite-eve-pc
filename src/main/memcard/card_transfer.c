@@ -58,7 +58,7 @@ int CardTransfer_ExportImage(const CardStore *store, int card, uint8_t out[CARD_
 }
 
 int CardTransfer_InboxDir(const CardStore *store, char *out, size_t size) {
-    int n = snprintf(out, size, "%simport/", store->root);
+    int n = snprintf(out, size, "%simport%c", store->root, CardStore_Sep(store->root));
     if (n < 0 || (size_t)n >= size) return 0;
     return CardStore_Exists(out) || SDL_CreateDirectory(out);
 }
@@ -98,7 +98,7 @@ int CardTransfer_InboxDone(const CardStore *store, const char *name) {
         !CardTransfer_InboxDir(store, dir, sizeof(dir)))
         return 0;
     snprintf(from, sizeof(from), "%s%s", dir, name);
-    snprintf(done, sizeof(done), "%simported/", dir);
+    snprintf(done, sizeof(done), "%simported%c", dir, CardStore_Sep(store->root));
     if (!CardStore_Exists(from) || (!CardStore_Exists(done) && !SDL_CreateDirectory(done))) return 0;
     snprintf(to, sizeof(to), "%s%s", done, name);
     for (int n = 2; CardStore_Exists(to) && n < 1000; ++n) snprintf(to, sizeof(to), "%s%s-%d", done, name, n);
@@ -107,7 +107,7 @@ int CardTransfer_InboxDone(const CardStore *store, const char *name) {
 
 int CardTransfer_InInbox(const CardStore *store, const char *path, const char **name) {
     char dir[4224];
-    int n = snprintf(dir, sizeof(dir), "%simport/", store->root);
+    int n = snprintf(dir, sizeof(dir), "%simport%c", store->root, CardStore_Sep(store->root));
     if (!path || n <= 0 || (size_t)n >= sizeof(dir) || strncmp(path, dir, (size_t)n)) return 0;
     const char *rest = path + n;
     if (!*rest || strchr(rest, '/') || strchr(rest, '\\')) return 0;

@@ -383,3 +383,8 @@ int main(void) {
     puts("Economy policy section: save, load, New Game, damage, providers and repeated Apply passed");
     return 0;
 }
+
+/* Native floor persistence has a separate fixture; this host fixture has no game. */
+void pe_chrysler_save_install(void) {}
+int pe_chrysler_save_capture(void) { return 0; }
+void pe_chrysler_save_restore(void) {}

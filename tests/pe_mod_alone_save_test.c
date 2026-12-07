@@ -120,3 +120,8 @@ int main(void) {
     puts("pe_mod_alone_save: ok");
     return 0;
 }
+
+/* Native floor persistence has a separate fixture; this host fixture has no game. */
+void pe_chrysler_save_install(void) {}
+int pe_chrysler_save_capture(void) { return 0; }
+void pe_chrysler_save_restore(void) {}

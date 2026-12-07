@@ -169,8 +169,14 @@ entry and nothing else when debug control is off. Providers so far:
 | `pe_challenges` | `run` | active challenges with levels, ever/dropped masks, assisted, cheats, underway, locked, run id, battles, seconds, the rows' next pick |
 | `pe_bp` | `bp` | unspent BP, feature flags, Defense and Mastery ranks by id, Fortitude mode, resets, Active Time steps, the EX Game carryover |
 | `pe_phone` | `calls` | mode, tone, ask-without-saving, a question or call up (`busy`, `box_open`, `holding`), the phone save waiting for its question (`saved_at`), the last phone seen, calls loaded and the keys this save heard |
+| `pe_collection` | `bestiary_screen` | the Bestiary screen: open, area, row and rows, the creature (handle, English name, met), form, info scroll; `viewer` (below) |
+| `pe_wardrobe` | `wardrobe_screen` | the Wardrobe screen: open, mode (`outfits` / `weapons`), group, row and rows, the item's name; `viewer` (below) |
 
 `pe_challenges` and `pe_bp` are opt-in mods (`PE_EXTRA_MODS`); their providers build with them.
+
+Both screens' `viewer` object comes from `pe_viewer_state` (mods/host/pe_viewer.h): `shown`, `has_model`,
+`fullscreen`, `paused`, `manual` (turned by hand), `yaw` (0-4095), `silhouette`, `anim` (0 = the idle),
+`anim_count`, `anim_row` (the model's row id, -1 for none) and the title bar's `note` (or null).
 
 ### Failure capture
 
@@ -278,3 +284,5 @@ advance until its answer appears.
 
 `mod-debug-control` (`tests/pe_mod_debug_control_test.c`) runs every command against a stand-in
 game, through the real `cmd` / `out` files.
+
+The opt-in channel also polls at the title, before title actions run. This allows `mod-action Quick save/Load` to test a cold quick load. Commands requiring a loaded field still refuse there; title polling does not emit field-frame observations.

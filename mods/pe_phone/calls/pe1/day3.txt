@@ -1,0 +1,50 @@
+format = 2
+
+# Day 3: the blocked-off street and the precinct after the attack.
+# The day's set calls: each plays once at its phones, highest priority first, before any
+# random call. Chain them with after so the story carries on from phone to phone.
+
+[defaults]
+day = 3
+kind = story
+
+# ---- Day 3: the morning after ----
+
+[street_dispatch]
+caller = Warner
+tone = serious
+phones = street_day3
+priority = 11
+once = yes
+them: Warner here.
+aya: Warner, it's Brea. I'm at the barricade. Where did everybody go?
+them: Evacuation order came down last night. We're moving people over the bridges.
+aya: Who's staying?
+them: Us. Baker volunteered the whole precinct.
+
+[street_hotel]
+caller = Hotel Desk
+tone = funny
+phones = street_day3
+priority = 10
+once = yes
+them: Front desk.
+aya: Officer Brea, NYPD. Dr. Maeda is with me. Has anyone been in his room?
+them: Only housekeeping. They came straight back out.
+aya: Why?
+them: There's a jar on his desk. They say it moved.
+aya: Tell housekeeping to trust that instinct.
+
+# ---- Day 3: the precinct after the attack ----
+
+[precinct_down]
+caller = Midtown North
+tone = serious
+phones = precinct_attack
+priority = 10
+once = yes
+them: Midtown North.
+aya: Brea at the 17th. We were hit. We need medics and every unit you can send.
+them: Hit by who?
+aya: By what. Tell them to come in armed.
+them: Half of Manhattan's precincts called in the same thing this morning.

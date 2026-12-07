@@ -13,6 +13,7 @@
 #endif
 
 #include "pe_game.h"
+#include "pe_chrysler_save.h"
 #include "pe_main_menu.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
@@ -513,6 +514,7 @@ static void pe_host_start(const PeHookInit *init) {
     pe_pages_describe();
     pe_registry_reset(); /* bind registry affinity before any provider initialization */
     pe_extension_install();
+    pe_chrysler_save_install();
     pe_inventory_api_install();
     pe_shop_api_install();
     pe_profile_transactions_install();
@@ -667,6 +669,11 @@ int pe_hook_dispatch(int id, void *ctx) {
         }
     }
     if (id == PE_HOOK_SAVE_WRITE && ctx) {
+        if (pe_chrysler_save_capture() < 0) {
+            --s_dispatch_depth;
+            pe_toast("Cannot save Chrysler floor data; previous save kept");
+            return -1;
+        }
         int result = pe_save_begin_write();
         if (result < 0) { --s_dispatch_depth; pe_save_report_refusal(result); return result; }
     }
@@ -676,11 +683,12 @@ int pe_hook_dispatch(int id, void *ctx) {
         if (alone) pe_mod_stand_alone(alone);    /* first: the other mods' records load as off */
         pe_save_on_read((const uint8_t *)ctx);
         pe_extension_apply_load();
+        pe_chrysler_save_restore();
         pe_inventory_api_loaded(); pe_shop_api_loaded(); pe_economy_policy_reset();
         pe_profile_transactions_loaded();
     }
     /* A new game: every record resets, and nothing carries over, before any mod hears of it. */
-    if (id == PE_HOOK_NEW_GAME) { pe_save_new_game(); pe_extension_new_game(); pe_shop_api_loaded(); pe_economy_policy_reset(); }
+    if (id == PE_HOOK_NEW_GAME) { pe_save_new_game(); pe_extension_new_game(); pe_chrysler_save_restore(); pe_shop_api_loaded(); pe_economy_policy_reset(); }
     for (i = 0; i < s_handler_count; i++) {
         int result;
         if (s_handlers[i].id < id) continue;

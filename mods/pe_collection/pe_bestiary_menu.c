@@ -9,9 +9,13 @@
  *   below  what is known, by tier: basics, weaknesses, loot; a locked tier says how to unlock it
  *
  * Unmet creatures (decisions, plan section 9): in an area the player has reached, a black silhouette;
- * in areas not reached, and bosses, nothing (their shapes are reveals). Triangle shows the model full
- * screen (Triangle, Cross or Circle back), Square pauses the animation, Select shows the next form
- * (parts, phases), Circle goes back. The model on show is a host stage (pe_model_stage.h).
+ * in areas not reached, and bosses, nothing (their shapes are reveals). The model on show is a host
+ * viewer (pe_viewer.h), with its standard buttons: Left / Right turn (smoothly while held), Square
+ * pauses, Start faces it front again, Triangle shows it full screen (Triangle, Cross or Circle back).
+ * Select shows the next form (parts, phases), L2 / R2 scroll the details in the box and step through
+ * the creature's animations full screen, Circle goes back. Full screen takes every button, keeps
+ * Up / Down and L1 / R1 browsing (an area change lands on a creature with a picture), and names in the
+ * title bar what changed.
  *
  * Cross buys the next tier of a met creature with Junk, after the game's Yes / No (pe_confirm).
  * NEW: a creature with tiers not looked at yet is listed in the game's yellow; looking at it for a
@@ -27,7 +31,7 @@
 #include "pe_main_menu.h"
 #include "pe_mod_host.h"
 #include "pe_translate.h"
-#include "pe_model_stage.h"
+#include "pe_viewer.h"
 #include "pe1/draw_state.h"
 #include "pe1/menu_draw_list.h"
 #include "pe1/menu_sound.h"
@@ -40,21 +44,15 @@
 #define PE_INFO_ROWS      4
 #define PE_LIST_W         124     /* the creature list; the model's frame takes the rest */
 #define PE_GAP            4
-#define PE_PICTURE        128     /* largest model picture in the box */
 #define PE_SLOT           2       /* presenter slot (the viewer test uses 0 and 1) */
 #define PE_BOX_RGB        0x101828u
-#define PE_TURN_HAND      96      /* 4096 a turn */
 #define PE_MENU_L1        0x4u
 #define PE_MENU_R1        0x8u
 #define PE_MENU_L2        0x1u
 #define PE_MENU_R2        0x2u
-#define PE_MENU_LEFT      0x8000u
-#define PE_MENU_RIGHT     0x2000u
 #define PE_MENU_TRIANGLE  0x10u
 #define PE_MENU_SELECT    0x100u
-#define PE_MENU_SQUARE    0x80u
 #define PE_MENU_PRESS     0x20u           /* Cross down (PE_MENU_CROSS comes on its release) */
-#define PE_MENU_REPEAT    0x20000u        /* a held button's repeat */
 #define PE_COLOR_NEW      0x408080        /* the game's yellow (a better stat) */
 #define PE_COLOR_TEXT     0x808080
 #define PE_LOOK_TICKS     30              /* selected this long: looked at, no longer NEW */
@@ -77,9 +75,10 @@ static int s_areas, s_area, s_member[PE_MAX], s_members;
 static int s_cursor[PE_AREAS];                      /* remembered per area */
 
 /* the model on show */
-static PeModelStage s_stage;
-static int s_shown = -1, s_shown_form = -1, s_shown_mode = -1, s_form, s_paused;
-static int s_tick, s_drawn_tick;
+static PeViewer s_viewer;
+static int s_shown = -1, s_shown_form = -1, s_shown_mode = -1, s_form;
+static int s_tick;
+static int s_announced = -1;                        /* full screen: a creature already named in the title bar */
 
 /* NEW marks and buying */
 static unsigned s_fresh;                            /* the selected creature's NEW tiers when reached */
@@ -138,11 +137,24 @@ static int pe_current(void) {
     return row >= 0 && row < s_members ? s_member[row] : -1;
 }
 
+static const char *pe_name(int h) {
+    const PeCreatureInfo *c = h >= 0 ? pe_b()->info(h) : NULL;
+    return c && pe_met(h) ? pe_l10n_ui(c->name) : "???";
+}
+
+/* Full screen, an area change: the remembered creature if it has a picture, else the area's first
+ * that has one; -1 if none has. (pe_view_mode reads s_area: call with the area already chosen.) */
+static int pe_showable_row(int remembered) {
+    int i;
+    if (remembered >= 0 && remembered < s_members && pe_view_mode(s_member[remembered])) return remembered;
+    for (i = 0; i < s_members; ++i) if (pe_view_mode(s_member[i])) return i;
+    return -1;
+}
+
 /* ---- the list ---- */
 static int pe_list_text(int h) {
-    const PeCreatureInfo *c = pe_b()->info(h);
     unsigned pos = 0, glyphs = 0;
-    pe_tr_ascii(s_text, sizeof s_text, pe_met(h) ? pe_l10n_ui(c->name) : "???");
+    pe_tr_ascii(s_text, sizeof s_text, pe_name(h));
     while (s_text[pos] != G_END) {
         const unsigned next = pos + (Pe_ExtendedGlyph(s_text + pos, NULL) ? 4u : 1u);
         const u8 saved = s_text[next];
@@ -156,7 +168,7 @@ static int pe_list_text(int h) {
 }
 
 static void pe_row(int row) {
-    const int h = row < s_members ? s_member[row] : -1;
+    const int h = row >= 0 && row < s_members ? s_member[row] : -1;
     const PeCreatureInfo *c = h >= 0 ? pe_b()->info(h) : NULL;
     if (!c) return;
     if (!pe_met(h)) Draw_SetTextDimmed(1);
@@ -183,23 +195,26 @@ static void pe_update_new(int h, int changed) {
 /* ---- the model ---- */
 static void pe_update_model(void) {
     const int h = pe_current(), mode = h >= 0 ? pe_view_mode(h) : 0;
-    s_drawn_tick = s_tick;
+    pe_viewer_drawn(&s_viewer);
     pe_update_new(h, h != s_shown);
     if (pe_confirm_open()) {                        /* the Yes / No sits where the model would paste over it */
-        pe_stage_hide(&s_stage);
+        pe_viewer_hide(&s_viewer);
         s_shown_mode = -1;                          /* shown again once it closes */
         return;
     }
     if (h != s_shown || s_form != s_shown_form || mode != s_shown_mode) {
         PeModelSource src;
-        if (h != s_shown) s_form = 0;
+        if (h != s_shown) {
+            s_form = 0;
+            if (s_viewer.stage.fullscreen && s_shown >= 0 && h != s_announced) pe_viewer_note(&s_viewer, pe_name(h));   /* browsed */
+            s_announced = -1;
+        }
         s_shown = h;
         s_shown_form = s_form;
         s_shown_mode = mode;
-        pe_stage_show(&s_stage, mode && pe_b()->model(h, s_form, &src) ? &src : NULL, mode == 1);
+        pe_viewer_show(&s_viewer, mode && pe_b()->model(h, s_form, &src) ? &src : NULL, mode == 1);
     }
-    pe_stage_pause(&s_stage, s_paused);
-    pe_stage_draw(&s_stage);
+    pe_viewer_draw(&s_viewer);
 }
 
 static void pe_draw_list(MenuWidgetNode *node) {
@@ -351,8 +366,36 @@ static void pe_set_area(int area) {
     pe_screen_rows(&s_screen, s_members ? s_members : 1, s_cursor[s_area]);
 }
 
+/* Full screen, L1 / R1: the next area (in that direction) with a creature to show, landing on it, so
+ * the picture never goes empty; named in the title bar. 0 if no other area has one. */
+static int pe_step_area_showable(int step) {
+    const int from = s_area;
+    int k, row;
+    for (k = 1; k < s_areas; ++k) {
+        s_area = ((from + step * k) % s_areas + s_areas) % s_areas;
+        pe_build_members();
+        if ((row = pe_showable_row(s_cursor[s_area])) >= 0) {
+            const int to = s_area;
+            s_area = from;
+            pe_build_members();
+            pe_set_area(to);
+            char line[96];
+            if (!s_members) return 0;                     /* the list came out empty after all */
+            if (row >= s_members) row = 0;
+            pe_screen_rows(&s_screen, s_members, row);
+            s_announced = s_member[row];
+            snprintf(line, sizeof line, "%s   %s", pe_l10n_ui(s_area_name[s_area]), pe_name(s_announced));
+            pe_viewer_note(&s_viewer, line);
+            return 1;
+        }
+    }
+    s_area = from;
+    pe_build_members();
+    return 0;
+}
+
 static void pe_close(void) {
-    pe_stage_hide(&s_stage);
+    pe_viewer_hide(&s_viewer);
     s_cursor[s_area] = MenuWidget_GridCellIndex(s_screen.list);
     pe_screen_close(&s_screen);
     s_frame = s_info = NULL;
@@ -405,13 +448,9 @@ static void pe_buy(int h) {
 static int pe_input(MenuWidgetNode *panel, unsigned int buttons) {
     const int h = pe_current();
     if (panel != s_screen.panel) return 0;
-    if (s_stage.fullscreen && (buttons & (PE_MENU_CIRCLE | PE_MENU_CROSS | PE_MENU_TRIANGLE))) {   /* back */
-        pe_stage_fullscreen(&s_stage, 0);
-        Menu_PlayCancelSound();
-        return 1;
-    }
+    if (pe_viewer_input_fullscreen(&s_viewer, buttons)) return 1;
     if (buttons & PE_MENU_CIRCLE) { pe_close(); Menu_PlayCancelSound(); return 1; }
-    if (buttons & (PE_MENU_L2 | PE_MENU_R2)) {
+    if (!s_viewer.stage.fullscreen && (buttons & (PE_MENU_L2 | PE_MENU_R2))) {   /* full screen: animation */
         pe_build_info();
         const int max_top = s_info_count > PE_INFO_ROWS ? s_info_count - PE_INFO_ROWS : 0;
         const int next = s_info_top + ((buttons & PE_MENU_R2) ? 1 : -1);
@@ -420,30 +459,26 @@ static int pe_input(MenuWidgetNode *panel, unsigned int buttons) {
     }
     if (buttons & PE_MENU_PRESS) return 1;          /* Cross down: acted on at its release */
     if (buttons & PE_MENU_CROSS) { pe_buy(h); return 1; }
-    if (buttons & PE_MENU_TRIANGLE) {               /* the model full screen */
-        if (h < 0 || !pe_view_mode(h)) { Menu_PlayErrorSound(); return 1; }
-        pe_stage_fullscreen(&s_stage, 1);
-        Menu_PlayConfirmSound();
-        return 1;
-    }
     if (buttons & (PE_MENU_L1 | PE_MENU_R1)) {
-        pe_set_area(s_area + ((buttons & PE_MENU_R1) ? 1 : -1));
+        const int step = (buttons & PE_MENU_R1) ? 1 : -1;
+        if (!s_viewer.stage.fullscreen) pe_set_area(s_area + step);
+        else if (!pe_step_area_showable(step)) { Menu_PlayErrorSound(); return 1; }
         Menu_PlayMoveSound();
         return 1;
     }
-    if (buttons & (PE_MENU_LEFT | PE_MENU_RIGHT)) {
-        pe_stage_turn(&s_stage, (buttons & PE_MENU_RIGHT) ? PE_TURN_HAND : -PE_TURN_HAND);
-        return 1;
-    }
-    if ((buttons & PE_MENU_SQUARE) && !(buttons & PE_MENU_REPEAT)) { s_paused = !s_paused; Menu_PlayMoveSound(); return 1; }
     if (buttons & PE_MENU_SELECT) {
+        char line[48];
         if (h >= 0 && pe_view_mode(h) && pe_b()->model(h, s_form + 1, NULL)) ++s_form;
         else if (s_form) s_form = 0;
         else { Menu_PlayErrorSound(); return 1; }
+        snprintf(line, sizeof line, "%s %d", pe_l10n_ui("Form"), s_form + 1);
+        pe_viewer_note(&s_viewer, line);
         Menu_PlayMoveSound();
         return 1;
     }
-    if (buttons & ~PE_MENU_REPEAT) pe_log("bestiary", "screen buttons=0x%X (unhandled)", buttons);
+    /* Triangle full screen (a creature with a model), Left / Right, L2 / R2 (full screen), Square, Start */
+    if (pe_viewer_input(&s_viewer, buttons, h >= 0 && pe_view_mode(h))) return 1;
+    if (buttons & ~PE_VIEWER_REPEAT) pe_log("bestiary", "screen buttons=0x%X (unhandled)", buttons);
     return 0;
 }
 
@@ -456,23 +491,32 @@ static int pe_on_help_text(void *ctx, void *user) {
     if (!s_screen.list || MenuWidget_GetCurrentNode() != s_screen.list) return 0;
     if (s_tick - s_said_tick < PE_SAID_TICKS) {
         snprintf(line, sizeof line, "%s", s_said);
+    } else if (pe_viewer_note_text(&s_viewer)) {
+        snprintf(line, sizeof line, "%s", pe_viewer_note_text(&s_viewer));
     } else {
-        int pages;
+        /* In turn: what's on show (box: the area's count; full screen: the creature), browsing, the
+         * viewer's pages, this screen's own, and in the box the Info page when the details scroll. */
+        const int full = s_viewer.stage.fullscreen, viewer = pe_viewer_help_pages(&s_viewer, 0);
+        int info, page;
         pe_build_info();
-        pages = s_info_count > PE_INFO_ROWS ? s_info_count - PE_INFO_ROWS + 1 : 1;
-        switch ((s_tick / PE_HELP_TICKS) % (pages > 1 ? 4 : 3)) {   /* the Info page only when it scrolls */
-        case 0:
+        info = !full && s_info_count > PE_INFO_ROWS ? s_info_count - PE_INFO_ROWS + 1 : 1;
+        page = (s_tick / PE_HELP_TICKS) % (3 + viewer + (info > 1));
+        if (page == 0 && full) {
+            snprintf(line, sizeof line, "%s", pe_name(pe_current()));
+        } else if (page == 0) {
             for (i = 0; i < s_members; ++i) met += pe_met(s_member[i]);
             snprintf(line, sizeof line, pe_l10n_ui("%s   %d / %d   Junk %u"), s_areas ? pe_l10n_ui(s_area_name[s_area]) : "", met, s_members, pe_col_junk());
-            break;
-        case 1: snprintf(line, sizeof line, "%s", pe_l10n_ui("L1 R1: Area   Left Right: Turn")); break;
-        case 2: snprintf(line, sizeof line, "%s", pe_l10n_ui("X: Buy   Triangle: View   Square: Pause")); break;
-        default:
-            snprintf(line, sizeof line, pe_l10n_ui("L2 R2: Info   %u / %u"), (unsigned)s_info_top + 1, (unsigned)pages);
-            break;
+        } else if (page == 1) {
+            snprintf(line, sizeof line, "%s", pe_l10n_ui("Up Down: Pick   L1 R1: Area"));
+        } else if (page < 2 + viewer) {
+            pe_viewer_help(&s_viewer, 0, page - 2, line, sizeof line);
+        } else if (page == 2 + viewer) {
+            snprintf(line, sizeof line, "%s", pe_l10n_ui(full ? "Select: Form" : "X: Buy   Select: Form"));
+        } else {
+            snprintf(line, sizeof line, pe_l10n_ui("L2 R2: Info   %u / %u"), (unsigned)s_info_top + 1, (unsigned)info);
         }
     }
-    *text = pe_tr_ascii(s_text, sizeof s_text, line);
+    *text = pe_viewer_fit(pe_tr_ascii(s_text, sizeof s_text, line), sizeof s_text, PE_VIEWER_TITLE_WIDTH);
     return 0;
 }
 
@@ -481,7 +525,7 @@ static int pe_on_frame(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     ++s_tick;
-    if (s_shown >= 0 && s_tick - s_drawn_tick > 2) { pe_stage_hide(&s_stage); s_shown = -1; }
+    if (pe_viewer_frame(&s_viewer, s_shown >= 0)) s_shown = -1;
     return 0;
 }
 
@@ -504,10 +548,9 @@ static void pe_open(MenuWidgetNode *main_list) {
     pe_screen_inside(s_screen.list, &ix, &iy, &iw, &ih);
     s_info = pe_screen_panel(&s_screen, x, iy + ih + 3 * PE_GAP, width, PE_INFO_ROWS, pe_draw_info);
     pe_screen_inside(s_frame, &bx, &by, &bw, &bh);
-    if (bw > PE_PICTURE) bx += (bw - PE_PICTURE) / 2, bw = PE_PICTURE;
-    if (bh > PE_PICTURE) by += (bh - PE_PICTURE) / 2, bh = PE_PICTURE;
-    pe_stage_place(&s_stage, bx, by, bw, bh);
-    pe_log("bestiary", "screen: list %d,%d %dx%d  model box %d,%d %dx%d", ix, iy, iw, ih, bx, by, bw, bh);
+    pe_viewer_place(&s_viewer, bx, by, bw, bh, y);   /* full screen: under the title bar */
+    pe_log("bestiary", "screen: list %d,%d %dx%d  model box %d,%d %dx%d", ix, iy, iw, ih,
+           s_viewer.stage.x, s_viewer.stage.y, s_viewer.stage.w, s_viewer.stage.h);
     s_shown = -1;
     s_info_creature = -1;
     s_info_top = 0;
@@ -538,8 +581,28 @@ static void pe_icon(PeHookMainMenuIcon *icon) {
 
 static const PeMainMenuRow s_row = { "Bestiary", 0, pe_row_shown, pe_open, pe_icon };
 
+/* Live state for test tools (pe_mod_state.h): where the screen is and what the viewer shows.
+ * Names are the English ones, whatever the language. Reads only. */
+static void pe_menu_state(PeStateWriter *w, void *user) {
+    const int h = pe_current();
+    const PeCreatureInfo *c = h >= 0 ? pe_b()->info(h) : NULL;
+    (void)user;
+    pe_state_bool(w, "open", s_screen.list != NULL);
+    pe_state_text(w, "area", s_area >= 0 && s_area < s_areas ? s_area_name[s_area] : NULL);
+    pe_state_int(w, "row", s_screen.list ? MenuWidget_GridCellIndex(s_screen.list) : -1);
+    pe_state_int(w, "rows", s_members);
+    pe_state_int(w, "creature", h);
+    pe_state_text(w, "name", c ? c->name : NULL);
+    pe_state_bool(w, "met", c && pe_met(h));
+    pe_state_int(w, "form", s_form);
+    pe_state_int(w, "info_top", s_info_top);
+    pe_state_int(w, "info_lines", s_info_count);
+    pe_viewer_state(w, "viewer", &s_viewer);
+}
+
 void pe_bestiary_menu_register(const char *mod_id) {
-    pe_stage_init(&s_stage, PE_SLOT, PE_BOX_RGB);
+    pe_viewer_init(&s_viewer, PE_SLOT, PE_BOX_RGB);
+    (void)pe_mod_state_provider("bestiary_screen", pe_menu_state, NULL);
     pe_main_menu_add(&s_row, 25);                   /* between Key Items and the Wardrobe */
     pe_hook_add(PE_HOOK_HELP_TEXT, pe_on_help_text, NULL, PE_PRIORITY_LATE, mod_id);
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_NORMAL, mod_id);
@@ -547,6 +610,6 @@ void pe_bestiary_menu_register(const char *mod_id) {
 
 #if PE_NATIVE_STATE_CPU_COMPONENTS
 #include "pe_checkpoint_collection.h"
-const char*pe_bestiary_menu_checkpoint_blocker(void){if(s_stage.rgba)return "Collection preview cache is retained; restart before checkpointing";return "Close the Bestiary screen and pending purchase first";}
-int pe_bestiary_menu_checkpoint_walk(const unsigned char*in,unsigned char*out,int apply){(void)in;(void)out;if(s_screen.panel||s_screen.list||s_buying>=0||s_stage.shown||s_stage.has_source||s_stage.model||s_stage.rgba)return 0;for(unsigned i=0;i<PE_SCREEN_EXTRA;i++)if(s_screen.extra[i])return 0;if(apply){memset(&s_screen,0,sizeof s_screen);s_frame=s_info=0;s_shown=s_shown_form=s_shown_mode=-1;s_text[0]=0;s_said[0]=0;s_fresh=0;s_looked=0;s_look_tick=0;}return 1;}
+const char*pe_bestiary_menu_checkpoint_blocker(void){if(s_viewer.stage.rgba)return "Collection preview cache is retained; restart before checkpointing";return "Close the Bestiary screen and pending purchase first";}
+int pe_bestiary_menu_checkpoint_walk(const unsigned char*in,unsigned char*out,int apply){(void)in;(void)out;if(s_screen.panel||s_screen.list||s_buying>=0||s_viewer.stage.shown||s_viewer.stage.has_source||s_viewer.stage.model||s_viewer.stage.rgba)return 0;for(unsigned i=0;i<PE_SCREEN_EXTRA;i++)if(s_screen.extra[i])return 0;if(apply){memset(&s_screen,0,sizeof s_screen);s_frame=s_info=0;s_shown=s_shown_form=s_shown_mode=-1;s_text[0]=0;s_said[0]=0;s_fresh=0;s_looked=0;s_look_tick=0;}return 1;}
 #endif

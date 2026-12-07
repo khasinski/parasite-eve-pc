@@ -141,6 +141,7 @@ set(pe_host_sources
     host/pe_inventory_api.c
     host/pe_shop_api.c
     host/pe_extension_store.c
+    host/pe_chrysler_save.c
     host/pe_checkpoint_game.c
     host/pe_economy_policy.c
     host/pe_content_api.c
@@ -156,6 +157,7 @@ set(pe_host_sources
     host/pe_preview_graphics.c # effective host graphics snapshot for 3D previews
     host/pe_preview_gpu.c   # optional SDL3 GPU high-res preview backend (activates with PsyZ hooks)
     host/pe_model_stage.c   # a model on show: turning, idle animation, box or full screen
+    host/pe_viewer.c        # a menu screen's model viewer: stage, standard buttons, watchdog
     host/ui/pe_ui_raster.c  # drawing: boxes and text
     host/ui/pe_ui_gpu.c     # the overlay quad
     host/ui/pe_toast.c)     # one-line messages
@@ -206,17 +208,55 @@ foreach(mod IN LISTS pe_enabled_mods)
 endforeach()
 configure_file(pe_mod_list.c.in ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c @ONLY)
 
-# Phone Calls: the game's calls are a text file (pe_phone/calls/pe1.txt), built into the game as
-# bytes; players get an editable copy in their pe_calls folder. Editing it reconfigures the build.
+# Phone Calls: core lives in mods/pe_phone/*.c (game-agnostic), game adapter in
+# mods/pe_phone/adapters/<PE_PHONE_GAME>/*.c, and built-in calls in mods/pe_phone/calls/<PE_PHONE_GAME>/*.txt.
 if("pe_phone" IN_LIST PE_MOD_LIST)
-    set(pe_calls_txt ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1.txt)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${pe_calls_txt})
-    file(READ ${pe_calls_txt} pe_calls_hex HEX)
-    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," pe_calls_bytes "${pe_calls_hex}")
+    set(PE_PHONE_GAME "pe1" CACHE STRING "Game adapter and built-in call pack for pe_phone")
+    file(GLOB pe_phone_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/adapters/${PE_PHONE_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_phone_adapter_files})
+    set(pe_calls_dir ${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/${PE_PHONE_GAME})
+    file(GLOB pe_calls_files CONFIGURE_DEPENDS RELATIVE ${pe_calls_dir} ${pe_calls_dir}/*.txt)
+    list(SORT pe_calls_files)
+    set(pe_calls_arrays "")
+    set(pe_calls_entries "")
+    set(pe_calls_count 0)
+    foreach(pe_calls_name ${pe_calls_files})
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${pe_calls_dir}/${pe_calls_name})
+        file(READ ${pe_calls_dir}/${pe_calls_name} pe_calls_hex HEX)
+        string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," pe_calls_bytes "${pe_calls_hex}")
+        string(APPEND pe_calls_arrays "static const unsigned char k_file${pe_calls_count}[] = {${pe_calls_bytes} 0};\n")
+        string(APPEND pe_calls_entries "    {\"${pe_calls_name}\", (const char *)k_file${pe_calls_count}, sizeof k_file${pe_calls_count} - 1},\n")
+        math(EXPR pe_calls_count "${pe_calls_count} + 1")
+    endforeach()
     file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c CONTENT
-        "/* Generated from mods/pe_phone/calls/pe1.txt: edit that file, not this one. */\nconst unsigned char g_pe_calls_pe1_txt[] = {@pe_calls_bytes@ 0};\nconst unsigned g_pe_calls_pe1_txt_size = sizeof g_pe_calls_pe1_txt - 1;\n"
+        "/* Generated from mods/pe_phone/calls/@PE_PHONE_GAME@/: edit those files, not this one. */\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/pe_phone/pe_phone_core.h\"\n\n@pe_calls_arrays@\nconst PePhoneText g_pe_calls_builtin[] = {\n@pe_calls_entries@};\nconst int g_pe_calls_builtin_count = @pe_calls_count@;\n"
         @ONLY)
     list(APPEND pe_mod_sources ${CMAKE_CURRENT_BINARY_DIR}/pe_calls_builtin.c)
+endif()
+
+# Wardrobe: portable core in mods/pe_wardrobe/*.c (zero pe1/ includes); game adapter in
+# mods/pe_wardrobe/adapters/<PE_WARDROBE_GAME>/*.c.
+if("pe_wardrobe" IN_LIST PE_MOD_LIST)
+    set(PE_WARDROBE_GAME "pe1" CACHE STRING "Game adapter for pe_wardrobe")
+    file(GLOB pe_wardrobe_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_wardrobe/adapters/${PE_WARDROBE_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_wardrobe_adapter_files})
+endif()
+
+# Language packs & Fonts: game-agnostic cores live in mods/pe_lang/*.c and mods/pe_fonts/*.c;
+# per-game adapters live in adapters/<PE_LANG_GAME>/ and adapters/<PE_FONTS_GAME>/.
+if("pe_lang" IN_LIST PE_MOD_LIST)
+    set(PE_LANG_GAME "pe1" CACHE STRING "Game adapter for pe_lang")
+    file(GLOB pe_lang_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_lang/adapters/${PE_LANG_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_lang_adapter_files})
+endif()
+if("pe_fonts" IN_LIST PE_MOD_LIST)
+    set(PE_FONTS_GAME "pe1" CACHE STRING "Game adapter for pe_fonts")
+    file(GLOB pe_fonts_adapter_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_fonts/adapters/${PE_FONTS_GAME}/*.c)
+    list(APPEND pe_mod_sources ${pe_fonts_adapter_files})
 endif()
 
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
@@ -651,6 +691,15 @@ function(pe_feature_test name)
     add_test(NAME mod-${name} COMMAND test-mod-${name})
 endfunction()
 if(BUILD_TESTING)
+    add_executable(test-skin-write ${PROJECT_SOURCE_DIR}/tests/skin_write.c
+        ${PROJECT_SOURCE_DIR}/tests/skin_write_header.c)
+    if(MSVC)
+        target_compile_options(test-skin-write PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-skin-write PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME mod-skin-write COMMAND ${Python3_EXECUTABLE} -I
+        ${PROJECT_SOURCE_DIR}/tests/skin_write.py $<TARGET_FILE:test-skin-write>)
     # Importer core and the RE2 reader on made-up data; PE_TEST_RE2_DISC adds the real disc.
     pe_feature_test(import ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_test.c ${pe_import_sources}
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_sound.c pe_src_re2/pe_src_re2_music.c)
@@ -713,7 +762,7 @@ if(BUILD_TESTING)
     # PE_TEST_DISC / PE_TEST_RE1/2/3_DISC Aya's held gun and the RE games' weapons, listed by name and
     # drawn as the screen draws them (PE_TEST_WEAPONS_ALL: every one).
     pe_feature_test(weapon-view ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_view_test.c ${pe_import_core_sources}
-        host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/pe_wardrobe_weapons.c
+        host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/adapters/pe1/pe1_weapons.c
         pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_rbj.c
         pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_objects.c)
@@ -756,10 +805,18 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-model-audit PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3)
     # The skins builder against tools/re2-skin's output: needs PE_TEST_DISC and PE_TEST_RE2_DISC.
     pe_feature_test(skin-build ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_build_test.c ${pe_import_sources}
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_rbj.c pe_wardrobe/pe_skin_build.c)
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_rbj.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-skin-build PRIVATE import/core pe_src_re2)
     target_compile_definitions(test-mod-skin-build PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
     set_tests_properties(mod-skin-build PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+    # Parasite Eve's own characters as skins against build_skin.py: needs PE_TEST_DISC and/or PE_TEST_JP_DISC.
+    pe_feature_test(pe1-npc-skin ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_npc_skin_test.c ${pe_import_sources}
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-pe1-npc-skin PRIVATE import/core pe_wardrobe)
+    set_tests_properties(mod-pe1-npc-skin PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
     if(TARGET pe_download_json AND TARGET pe_download_zip)
         # F1 > Import's scan and build, then the Wardrobe's pack reader loading the result.
         pe_feature_test(import-flow ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_flow_test.c ${pe_import_sources}
@@ -767,7 +824,7 @@ if(BUILD_TESTING)
             pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_sound.c pe_src_re3/pe_src_re3_music.c pe_src_re3/pe_src_re3_rooms.c pe_src_re3/pe_src_re3_logic.c pe_src_re3/pe_src_re3_door.c pe_src_re3/pe_src_re3_items.c pe_src_re3/pe_src_re3_movies.c pe_src_re3/pe_src_re3_files.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3.c
             pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c
             pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/pe_src_dc1_sound.c pe_src_dc1/pe_src_dc1_music.c pe_src_dc1/pe_src_dc1.c
-            pe_wardrobe/pe_skin_build.c pe_wardrobe/pe_skin_target.c
+            pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_wardrobe_game.c
             pe_wardrobe/pe_packs.c pe_import/pe_import_job.c
             pe_enemy_import/pe_enemy_pack.c pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_target.c)
         target_include_directories(test-mod-import-flow PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_import pe_enemy_import)
@@ -796,6 +853,7 @@ if(BUILD_TESTING AND "pe_economy" IN_LIST PE_MOD_LIST)
 endif()
 if(BUILD_TESTING)
     pe_feature_test(registry ${PROJECT_SOURCE_DIR}/tests/pe_mod_registry_test.c host/pe_registry.c)
+    pe_feature_test(chrysler-save ${PROJECT_SOURCE_DIR}/tests/pe_chrysler_save_test.c)
     pe_feature_test(debug-control ${PROJECT_SOURCE_DIR}/tests/pe_mod_debug_control_test.c ${pe_debug_sources})   # host: any mod list
     pe_feature_test(combat-presets ${PROJECT_SOURCE_DIR}/tests/pe_combat_presets_test.c host/pe_combat_presets.c)
     target_compile_definitions(test-mod-combat-presets PRIVATE PE_COMBAT_PRESETS=1)
@@ -830,9 +888,15 @@ if(BUILD_TESTING AND "pe_phone" IN_LIST PE_MOD_LIST)
     # The pure core and the game's own pack; the game side is covered by pe-native-debug's
     # scenarios/phone_calls.py.
     pe_feature_test(phone-cancel ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_cancel_test.c)
+    pe_feature_test(phone-rewards ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_rewards_test.c pe_phone/pe_phone_kept.c)
     pe_feature_test(phone ${PROJECT_SOURCE_DIR}/tests/pe_mod_phone_test.c pe_phone/pe_phone_text.c
-        pe_phone/pe_phone_record.c pe_phone/pe_phone_pick.c pe_phone/pe_phone_file.c)
-    target_compile_definitions(test-mod-phone PRIVATE PE_PHONE_CALLS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1.txt")
+        pe_phone/adapters/pe1/pe1_text.c
+        pe_phone/pe_phone_record.c pe_phone/pe_phone_pick.c pe_phone/pe_phone_file.c
+        pe_phone/pe_phone_settings.c pe_phone/pe_phone_resolve.c pe_phone/pe_phone_update.c pe_phone/pe_phone_upgrade.c
+        pe_phone/pe_phone_kept.c pe_phone/pe_phone_report.c pe_phone/pe_phone_lang.c)
+    # the v1 pe1.txt (kept as a test file) and the pe1 pack it became: they must play the same calls
+    target_compile_definitions(test-mod-phone PRIVATE PE_PHONE_CALLS_FILE="${PROJECT_SOURCE_DIR}/tests/data/pe_phone_pe1_v1.txt"
+        PE_PHONE_PACK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1")
 endif()
 if(BUILD_TESTING)
     pe_feature_test(title-choice ${PROJECT_SOURCE_DIR}/tests/pe_mod_title_choice_test.c)
@@ -851,14 +915,20 @@ if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(wardrobe-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_menu_test.c)
     # Match the standalone fixture: eliminate unused native inline helpers.
     target_compile_options(test-mod-wardrobe-menu PRIVATE $<IF:$<BOOL:${MSVC}>,/O1,-O1>)
-    pe_feature_test(packs ${PROJECT_SOURCE_DIR}/tests/pe_mod_packs_test.c pe_wardrobe/pe_packs.c)
+    pe_feature_test(packs ${PROJECT_SOURCE_DIR}/tests/pe_mod_packs_test.c pe_wardrobe/pe_packs.c pe_wardrobe/pe_wardrobe_game.c)
     target_link_libraries(test-mod-packs PRIVATE pe_download_json pe_download_zip)
     set_tests_properties(mod-packs PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+    pe_feature_test(wardrobe-port ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_port_test.c
+        pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_packs.c pe_wardrobe/pe_skin_quant.c)
+    target_include_directories(test-mod-wardrobe-port PRIVATE import/core)
+    target_link_libraries(test-mod-wardrobe-port PRIVATE pe_download_json pe_download_zip)
+    set_tests_properties(mod-wardrobe-port PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(collection ${PROJECT_SOURCE_DIR}/tests/pe_mod_collection_test.c pe_collection/pe_collection.c pe_collection/pe_profile.c pe_collection/pe_bestiary.c pe_collection/pe_pack_pe1.c
-        pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c pe_wardrobe/pe_pack_pe1_costumes.c
-        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_skin_build.c host/pe_preview_graphics.c ${pe_import_sources})   # the Wardrobe registers the skins target
+        pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c
+        pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c pe_wardrobe/adapters/pe1/pe1_costumes.c
+        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c host/pe_preview_graphics.c ${pe_import_sources})   # the Wardrobe registers the skins target
     target_include_directories(test-mod-collection PRIVATE import/core)
     set_tests_properties(mod-collection PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 endif()
@@ -866,8 +936,10 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST)
     pe_feature_test(model ${PROJECT_SOURCE_DIR}/tests/pe_mod_model_test.c host/pe_model.c host/pe_model_skin.c host/pe_model_view.c)
     set_tests_properties(mod-model PROPERTIES ENVIRONMENT "PE_MODEL_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     pe_feature_test(present ${PROJECT_SOURCE_DIR}/tests/pe_mod_present_test.c host/pe_present.c)
-    pe_feature_test(pe1-skins ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_skins_test.c pe_wardrobe/pe_pe1_skin_builder.c)
-    target_include_directories(test-mod-pe1-skins PRIVATE import/core import/targets/pe1)
+    pe_feature_test(pe1-skins ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_skins_test.c pe_wardrobe/adapters/pe1/pe1_disc_builder.c
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c ${pe_import_sources})
+    target_include_directories(test-mod-pe1-skins PRIVATE import/core import/targets/pe1 pe_wardrobe)
     pe_feature_test(stage ${PROJECT_SOURCE_DIR}/tests/pe_mod_stage_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
     pe_feature_test(preview-graphics ${PROJECT_SOURCE_DIR}/tests/pe_mod_preview_graphics_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
 endif()
@@ -925,6 +997,17 @@ if(BUILD_TESTING)
         target_compile_options(test-mod-lang-selection PRIVATE -UNDEBUG)
     endif()
     add_test(NAME mod-lang-selection COMMAND test-mod-lang-selection)
+
+    add_executable(test-mod-lang-port ${PROJECT_SOURCE_DIR}/tests/pe_mod_lang_port_test.c
+        pe_lang/pe_lang_game.c pe_lang/pe_lang_pack.c pe_lang/pe_lang_text.c pe_lang/pe_lang_font.c
+        pe_fonts/pe_fonts_game.c)
+    target_include_directories(test-mod-lang-port PRIVATE pe_lang pe_fonts)
+    if(MSVC)
+        target_compile_options(test-mod-lang-port PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-mod-lang-port PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME mod-lang-port COMMAND test-mod-lang-port)
 endif()
 
 # Rust save-editor interoperability uses the actual C serializer, including the

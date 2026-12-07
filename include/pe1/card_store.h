@@ -39,8 +39,14 @@ unsigned Card_QuarantineSweep(const char *card_dir, const char *label, const cha
 #include "pe1/card_plan.h"
 
 typedef struct CardStore {
-    char root[4096];        /* the memory-cards folder, ending with '/' */
+    char root[4096];        /* the memory-cards folder, ending with '/' or '\\' */
 } CardStore;
+
+/* Path separator for store->root: '\\' under Windows extended-length \\?\ paths, else '/'. */
+static inline char CardStore_Sep(const char *root) {
+    return (root && root[0] == '\\' && root[1] == '\\' && root[2] == '?' && root[3] == '\\')
+               ? '\\' : '/';
+}
 
 /* Points the store at a memory-cards folder (a trailing separator is optional) and creates it
  * and both card folders when missing. Returns 0 when the path is too long or can't be made. */

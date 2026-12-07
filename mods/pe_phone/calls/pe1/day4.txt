@@ -1,0 +1,48 @@
+format = 2
+
+# Day 4: St. Francis Hospital.
+# The day's set calls: each plays once at its phones, highest priority first, before any
+# random call. Chain them with after so the story carries on from phone to phone.
+
+[defaults]
+day = 4
+kind = story
+
+# ---- Day 4: St. Francis Hospital ----
+
+[hospital_records]
+caller = City Records
+tone = serious
+phones = hospital
+priority = 12
+once = yes
+them: City Records.
+aya: I need to know if I was ever a patient at St. Francis Hospital.
+them: Name?
+aya: {name} Brea.
+them: Old files are in their basement. Nobody's going down there today.
+aya: I might be.
+
+[hospital_maeda]
+caller = maeda
+tone = serious
+phones = hospital
+priority = 11
+once = yes
+after = pe1/hospital_records
+them: Hello? Maeda speaking.
+aya: It's {name}. If they kept my file, it's in the basement. I'm going down.
+them: Alone? It's still hot out here. Please be careful down there.
+aya: I'll be fine. I still have the bell.
+them: Good. I wish I had something more useful to give you.
+aya: Just stay where I can find you.
+
+[hospital_pharmacy]
+caller = Pharmacy
+tone = funny
+phones = hospital
+priority = 10
+once = yes
+them: St. Francis Pharmacy. We're closed due to... We're closed.
+aya: Officer Brea. I'm upstairs. Why'd you close the pharmacy?
+them: You're upstairs? Then you know why we're closed.

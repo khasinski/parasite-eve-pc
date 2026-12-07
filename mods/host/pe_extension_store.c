@@ -197,6 +197,10 @@ int pe_extension_available(const PeExtensionSection *d) {
            !s_staged &&
            (!s_sections[index_of(d)].owner[0] || pe_mod_is_running(s_sections[index_of(d)].owner));
 }
+int pe_extension_load_has(const PeExtensionSection *d) {
+    int at = index_of(d);
+    return s_pending_valid && s_pending_size && at >= 0 && s_candidate_status[at] == 1;
+}
 void pe_extension_new_game(void) {
     s_source = 1;
     s_disk_size = s_pending_size = 0;
@@ -396,7 +400,8 @@ static int validate_load(const char *path, const unsigned char *block, const uns
     int prepared=pe_save_prepare_load(block);
     pe_reg_readonly_end();
     if(prepared)return -1;
-    for(int i=0;i<s_count;i++)if(!strcmp(s_sections[i].key,"pe_host/content")&&s_candidate_status[i]<0)return -1;
+    for(int i=0;i<s_count;i++)if((!strcmp(s_sections[i].key,"pe_host/content") ||
+        !strcmp(s_sections[i].key,"pe_host/chrysler")) && s_candidate_status[i]<0)return -1;
     s_pending_size = n;
     s_pending_valid = 1;
     return 0;

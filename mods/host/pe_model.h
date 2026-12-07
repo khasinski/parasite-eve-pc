@@ -31,7 +31,23 @@ typedef struct PeModel {
     uint16_t *vram;                      /* a private 1024 x 512 copy of the room's textures */
     uint8_t *anim;                       /* the idle animation row (a copy), or NULL */
     uint32_t anim_size;
+    /* Every animation row of the model (enemies: its bank slot's group; players and skins: every row
+     * of the bundle, not the day or room rows), idle first, then by row id, rows identical to an
+     * earlier one left out. anims[0] is anim. NULL when a loader keeps only `anim` (providers): such
+     * a model has the one animation. */
+    struct PeModelAnim *anims;
+    int anim_count;
+    /* A hand-held object (a weapon), stored as the hand holds it: when it stands upright, the viewer
+     * lays it level, its grip down (pe_model_fit). Set by the loader; 0 for everything else. */
+    uint8_t held;
 } PeModel;
+
+/* One animation row: the game's row id (which differs per creature: only the idle is fixed) and a copy. */
+typedef struct PeModelAnim {
+    uint8_t id;
+    uint8_t *data;
+    uint32_t size;
+} PeModelAnim;
 
 /* Load a model (PE_MODEL_ROOM: room and bank slot on the bound disc; PE_MODEL_SKIN: standalone
  * skin folder or native player bank, decoded with player idle; PE_MODEL_CALLBACK: the
@@ -39,13 +55,16 @@ typedef struct PeModel {
  * pe_model_release or until it falls out of that cache. NULL (and a log line) on failure. */
 const PeModel *pe_model_load(const PeModelSource *src);
 void pe_model_release_all(void);
+/* The model already in the cache for src, or NULL: no loading, no eviction, nothing changed. For
+ * queries between draws, where a pointer kept from an earlier load may since have been reused. */
+const PeModel *pe_model_cached(const PeModelSource *src);
 /* A PE_MODEL_CALLBACK provider about to free a model it returned: the cache drops it first. */
 void pe_model_forget(const PeModel *external);
 
 /* Decode a model from a room's blobs (for tests and pe_model_load). 1 on success. */
 struct PeRoomBlobs;
 int pe_model_decode(const struct PeRoomBlobs *room, int slot, PeModel *out);
-/* Player bundles have slot 0 and idle row 0x15, independent of enemy row grouping. */
+/* Player bundles have slot 0 and idle row 0x15; every bundle row is kept, whatever its group. */
 int pe_model_decode_player(const struct PeRoomBlobs *room, PeModel *out);
 /* The gun Aya holds (pe_disc_held_gun's blobs). Scene_LoadRoom sets it up with no prim block
  * init, so its faces keep their own page (x 704) and palettes (row 450). No animation. 1 on success. */
@@ -73,5 +92,12 @@ int pe_model_check_skin(const PeSkinFiles *files, char *why, size_t size);
  * angles (4096 = a full turn), as the game decodes them. */
 int pe_model_frames(const PeModel *m);
 void pe_model_frame(const PeModel *m, int frame, int translation[3], uint16_t (*angles)[3]);
+
+/* All of its animations, by index (0 = the idle, as above). The count is at least 1; an index out of
+ * range means the idle. The row id is the game's (its meaning differs per creature), -1 if unknown. */
+int pe_model_anim_count(const PeModel *m);
+int pe_model_anim_id(const PeModel *m, int index);
+int pe_model_frames_of(const PeModel *m, int index);
+void pe_model_frame_of(const PeModel *m, int index, int frame, int translation[3], uint16_t (*angles)[3]);
 
 #endif

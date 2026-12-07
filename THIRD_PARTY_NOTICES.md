@@ -400,3 +400,6 @@ dispatcher, as studied in [MeganGrass/bio2-ds](https://github.com/MeganGrass/bio
 `SCE2.C`, `EM_SUB.C`): turn toward the point, then step a per-actor speed while steering. The speed and
 turn values per actor row are the numbers in its `SPL_TBL.H`. Kendo's alternate texture (`SPL.C`
 `Spl_chenge02`) is reimplemented in `pe_re_stage.c`. No source code was incorporated.
+## psxrecomp-decomp-bridge — MIT
+
+Adapted: `mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.c`, `pe1_aya_layout.c` and `pe1_disc_layout.c` port the bridge's `tools/pe_assets` costume builder (`build_skin.py`, with `render_models.py`'s `relocate` / `upload_tims` and `retarget.py`'s `to_yxz`) to C, byte for byte; `mods/host/import/pe_imp_pe*.c` port the same tools. https://github.com/sirebacon/psxrecomp-decomp-bridge, under the MIT License.

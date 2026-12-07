@@ -36,6 +36,11 @@ int pe_menu_confirm(const char *title, const char *help);
 
 int pe_menu_register_toggle(const char *sub, const char *label, const char *description,
                             int *flag, PeMenuPerFrame per_frame);
+/* A toggle saved under a fixed key ("phone.pool.crossover") instead of its page and label, so
+ * rewording or translating the label keeps the player's choice. A value saved under the page and
+ * label before is read once, then saved under the key. */
+int pe_menu_register_toggle_key(const char *sub, const char *key, const char *label, const char *description,
+                                int *flag, PeMenuPerFrame per_frame);
 int pe_menu_register_action(const char *sub, const char *label, const char *description,
                             PeMenuAction action);
 int pe_menu_register_choice(const char *sub, const char *label, const char *description,
@@ -119,6 +124,7 @@ typedef struct PeMenuRow {
     PeMenuChoiceName name_fn;
     PeMenuText text_fn;
     const char *mod_id;  /* the mod that registered it (NULL: the host) */
+    const char *key;     /* saved under this, not page/label (pe_menu_register_toggle_key) */
 } PeMenuRow;
 
 /* The row's mod is active: settings of an inactive mod can still be set (saved), but its live

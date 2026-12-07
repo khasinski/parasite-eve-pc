@@ -51,6 +51,16 @@
     ]
   },
   {
+    "key": "mod/ui/1b081479",
+    "text": "All weapons",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "All weapons",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/1babfa0d",
     "source": "Aya: long dress",
     "text": "Aya: long dress",
@@ -58,6 +68,16 @@
     "width": 320,
     "contexts": [
       "collection names or difficulty"
+    ]
+  },
+  {
+    "key": "mod/ui/1f73a178",
+    "text": "Up Down: Pick   L1 R1: Group",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Up Down: Pick   L1 R1: Group",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
     ]
   },
   {
@@ -78,6 +98,16 @@
     "width": 320,
     "contexts": [
       "collection names or difficulty"
+    ]
+  },
+  {
+    "key": "mod/ui/2c967f08",
+    "text": "Square: Pause   Start: Front view",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Square: Pause   Start: Front view",
+    "contexts": [
+      "mods/host/pe_viewer.c"
     ]
   },
   {
@@ -108,6 +138,46 @@
     "width": 320,
     "contexts": [
       "collection names or difficulty"
+    ]
+  },
+  {
+    "key": "mod/ui/31d24219",
+    "text": "Select: Outfits",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Select: Outfits",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/32235635",
+    "text": "Select: Form",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Select: Form",
+    "contexts": [
+      "mods/pe_collection/pe_bestiary_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/325d9ad8",
+    "text": "Left Right: Turn   Triangle: Back",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Left Right: Turn   Triangle: Back",
+    "contexts": [
+      "mods/host/pe_viewer.c"
+    ]
+  },
+  {
+    "key": "mod/ui/34e0c401",
+    "text": "X: Buy   Select: Form",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "X: Buy   Select: Form",
+    "contexts": [
+      "mods/pe_collection/pe_bestiary_menu.c"
     ]
   },
   {
@@ -173,13 +243,13 @@
     "format": "Learned its %s   Junk %u"
   },
   {
-    "key": "mod/ui/4153258a",
-    "text": "L1 R1: Area   Left Right: Turn",
+    "key": "mod/ui/41e389fd",
+    "text": "Animation",
     "max_glyphs": 128,
     "width": 320,
-    "source": "L1 R1: Area   Left Right: Turn",
+    "source": "Animation",
     "contexts": [
-      "mods/pe_collection/pe_bestiary_menu.c"
+      "mods/host/pe_viewer.c"
     ]
   },
   {
@@ -194,6 +264,17 @@
     "format": "%s   %d / %d   Junk %u"
   },
   {
+    "key": "mod/ui/4e64059e",
+    "text": "%s   %d outfits",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "%s   %d outfits",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ],
+    "format": "%s   %d outfits"
+  },
+  {
     "key": "mod/ui/550683a8",
     "text": "acid",
     "max_glyphs": 128,
@@ -204,6 +285,17 @@
     ]
   },
   {
+    "key": "mod/ui/55c74518",
+    "text": "L2 R2: Info   %u / %u",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "L2 R2: Info   %u / %u",
+    "contexts": [
+      "mods/pe_collection/pe_bestiary_menu.c"
+    ],
+    "format": "L2 R2: Info   %u / %u"
+  },
+  {
     "key": "mod/ui/56b69fe0",
     "source": "Usher",
     "text": "Usher",
@@ -211,6 +303,16 @@
     "width": 320,
     "contexts": [
       "collection names or difficulty"
+    ]
+  },
+  {
+    "key": "mod/ui/56d7d556",
+    "text": "Weapons",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Weapons",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
     ]
   },
   {
@@ -276,6 +378,16 @@
     ]
   },
   {
+    "key": "mod/ui/5cead4ea",
+    "text": "Left Right: Turn   Triangle: View",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Left Right: Turn   Triangle: View",
+    "contexts": [
+      "mods/host/pe_viewer.c"
+    ]
+  },
+  {
     "key": "mod/ui/63868f1e",
     "source": "PE Enhancements: rebalance",
     "text": "PE Enhancements: rebalance",
@@ -315,6 +427,17 @@
       "mods/pe_collection/pe_bestiary_menu.c"
     ],
     "format": "Weaknesses: Scan, %s or %u Junk"
+  },
+  {
+    "key": "mod/ui/7430dc7f",
+    "text": "%s   %d weapons",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "%s   %d weapons",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ],
+    "format": "%s   %d weapons"
   },
   {
     "key": "mod/ui/746a8992",
@@ -367,6 +490,26 @@
     ]
   },
   {
+    "key": "mod/ui/896bc418",
+    "text": "Up Down: Pick   L1 R1: Area",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Up Down: Pick   L1 R1: Area",
+    "contexts": [
+      "mods/pe_collection/pe_bestiary_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/915ea234",
+    "text": "Select: Weapons",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Select: Weapons",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/95615aae",
     "source": "Police officer (cap)",
     "text": "Police officer  cap ",
@@ -408,6 +551,16 @@
     ]
   },
   {
+    "key": "mod/ui/a848978f",
+    "text": "Outfits",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Outfits",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/aa817c40",
     "text": "Back to her own clothes",
     "max_glyphs": 128,
@@ -415,6 +568,16 @@
     "source": "Back to her own clothes",
     "contexts": [
       "mods/pe_collection/pe_wardrobe_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/abcc3bc9",
+    "text": "Front view",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Front view",
+    "contexts": [
+      "mods/host/pe_viewer.c"
     ]
   },
   {
@@ -439,16 +602,6 @@
     "format": "%s  HP %u  Def %u  Kills %u"
   },
   {
-    "key": "mod/ui/ad06282b",
-    "text": "X: Buy   Triangle: View   Square: Pause",
-    "max_glyphs": 128,
-    "width": 320,
-    "source": "X: Buy   Triangle: View   Square: Pause",
-    "contexts": [
-      "mods/pe_collection/pe_bestiary_menu.c"
-    ]
-  },
-  {
     "key": "mod/ui/ada7afdb",
     "text": "none",
     "max_glyphs": 128,
@@ -469,6 +622,16 @@
     ]
   },
   {
+    "key": "mod/ui/bab3fd84",
+    "text": "All outfits",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "All outfits",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/bf959361",
     "text": "The clothes the story gives Aya",
     "max_glyphs": 128,
@@ -476,6 +639,16 @@
     "source": "The clothes the story gives Aya",
     "contexts": [
       "mods/pe_collection/pe_wardrobe_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/c0851367",
+    "text": "Form",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Form",
+    "contexts": [
+      "mods/pe_collection/pe_bestiary_menu.c"
     ]
   },
   {
@@ -489,6 +662,16 @@
     ]
   },
   {
+    "key": "mod/ui/c452093d",
+    "text": "X: Wear   Select: Weapons",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "X: Wear   Select: Weapons",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/c739848c",
     "text": "Not met yet: defeat one to learn about it",
     "max_glyphs": 128,
@@ -497,6 +680,17 @@
     "contexts": [
       "mods/pe_collection/pe_bestiary_menu.c"
     ]
+  },
+  {
+    "key": "mod/ui/c797064e",
+    "text": "%s when you close the menu",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "%s when you close the menu",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ],
+    "format": "%s when you close the menu"
   },
   {
     "key": "mod/ui/cb5adc60",
@@ -569,6 +763,36 @@
     ]
   },
   {
+    "key": "mod/ui/dd2bb507",
+    "text": "Not observed yet: encounter this mutation in EX or Chrysler combat",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Not observed yet: encounter this mutation in EX or Chrysler combat",
+    "contexts": [
+      "mods/pe_collection/pe_bestiary_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/de281feb",
+    "text": "Paused",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Paused",
+    "contexts": [
+      "mods/host/pe_viewer.c"
+    ]
+  },
+  {
+    "key": "mod/ui/df450ad5",
+    "text": "Playing",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Playing",
+    "contexts": [
+      "mods/host/pe_viewer.c"
+    ]
+  },
+  {
     "key": "mod/ui/dfb6e340",
     "text": "Bestiary",
     "max_glyphs": 128,
@@ -607,6 +831,16 @@
     "width": 320,
     "contexts": [
       "collection names or difficulty"
+    ]
+  },
+  {
+    "key": "mod/ui/efd5c26b",
+    "text": "L2 R2: Animation",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "L2 R2: Animation",
+    "contexts": [
+      "mods/host/pe_viewer.c"
     ]
   },
   {

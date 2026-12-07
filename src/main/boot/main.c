@@ -411,8 +411,36 @@ static int HdName(const char *s){
 }
 static const char *HdString(const cJSON *j,const char *key){const cJSON *v=cJSON_GetObjectItemCaseSensitive(j,key);return cJSON_IsString(v)?v->valuestring:NULL;}
 static cJSON *HdJsonFile(const char *path,size_t limit){size_t n=0;char *data=SDL_LoadFile(path,&n);if(!data)return NULL;cJSON *j=n<=limit?cJSON_ParseWithLength(data,n):NULL;SDL_free(data);return j;}
+/* active.json belongs to this mods/upscale directory, including after relocation. */
+static int HdInstalledLeaf(const char *leaf,const char *version,const char *sha){
+    char prefix[96];
+    if(!leaf||!version||!*version||strlen(version)>=sizeof(host_hd.version)||!HdHex(sha))return 0;
+    for(const char *p=version;*p;++p)if(!strchr("0123456789.",*p))return 0;
+    int n=snprintf(prefix,sizeof(prefix),"v%s-%.16s-",version,sha);
+    if(n<0||(size_t)n>=sizeof(prefix)||strncmp(leaf,prefix,(size_t)n)||!leaf[n])return 0;
+    for(const char *p=leaf;*p;++p)if(!((*p>='a'&&*p<='z')||(*p>='A'&&*p<='Z')||(*p>='0'&&*p<='9')||strchr("._-",*p)))return 0;
+    return 1;
+}
+static int HdResolvePointer(char *out,size_t size,const char *stored,const char *version,const char *sha){
+    char normalized[4096],root[4096],manifest_path[4096];
+    if(!stored||strlen(stored)>=sizeof(normalized))return 0;
+    SDL_strlcpy(normalized,stored,sizeof(normalized));SDL_strlcpy(root,host_hd.root,sizeof(root));
+    for(char *p=normalized;*p;++p)if(*p=='\\')*p='/';
+    for(char *p=root;*p;++p)if(*p=='\\')*p='/';
+    char *slash=strrchr(normalized,'/');const char *leaf=slash?slash+1:normalized;
+    if(slash){
+        *slash=0;size_t n=strlen(normalized);
+        int absolute=normalized[0]=='/'||(n>2&&normalized[1]==':'&&normalized[2]=='/');
+        if(strcmp(normalized,root)&&!(absolute&&n>=13&&!strcmp(normalized+n-13,"/mods/upscale")))return 0;
+    }
+    if(!HdInstalledLeaf(leaf,version,sha)||!HdPath(out,size,host_hd.root,leaf)||!HdPath(manifest_path,sizeof(manifest_path),out,"manifest.json"))return 0;
+    cJSON *manifest=HdJsonFile(manifest_path,8*1024*1024);const char *installed=HdString(manifest,"version");
+    int ok=installed&&!strcmp(installed,version);cJSON_Delete(manifest);return ok;
+}
 static int HdSavePointer(const char *directory,const char *version,const char *sha){
-    cJSON *j=cJSON_CreateObject();if(!j)return 0;cJSON_AddStringToObject(j,"directory",directory);cJSON_AddStringToObject(j,"version",version);cJSON_AddStringToObject(j,"sha256",sha);char *text=cJSON_PrintUnformatted(j);cJSON_Delete(j);if(!text)return 0;
+    size_t root_length=strlen(host_hd.root);
+    if(strncmp(directory,host_hd.root,root_length)||directory[root_length]!='/'||!HdInstalledLeaf(directory+root_length+1,version,sha))return 0;
+    cJSON *j=cJSON_CreateObject();if(!j)return 0;cJSON_AddStringToObject(j,"directory",directory+root_length+1);cJSON_AddStringToObject(j,"version",version);cJSON_AddStringToObject(j,"sha256",sha);char *text=cJSON_PrintUnformatted(j);cJSON_Delete(j);if(!text)return 0;
     char path[4096]={0},tmp[4096]={0},name[96];
     snprintf(name,sizeof(name),"active.new-%016llx-%08x.json",(unsigned long long)SDL_GetPerformanceCounter(),(unsigned)SDL_rand(0x7fffffff));
     int ok=HdPath(path,sizeof(path),host_hd.root,"active.json")&&HdPath(tmp,sizeof(tmp),host_hd.root,name)&&SDL_SaveFile(tmp,text,strlen(text))&&SDL_RenamePath(tmp,path);
@@ -541,7 +569,16 @@ static void Host_HdAction(int row){
 static void Host_HdInit(void){
     const char *slash=strrchr(host_options.user_file,'/');const char *back=strrchr(host_options.user_file,'\\');if(back&&(!slash||back>slash))slash=back;if(!slash)return;
     int n=snprintf(host_hd.root,sizeof(host_hd.root),"%.*s/mods/upscale",(int)(slash-host_options.user_file),host_options.user_file);if(n<0||(size_t)n>=sizeof(host_hd.root)||!SDL_CreateDirectory(host_hd.root))return;
-    char path[4096];if(HdPath(path,sizeof(path),host_hd.root,"active.json")){cJSON *j=HdJsonFile(path,16384);const char *directory=HdString(j,"directory"),*version=HdString(j,"version"),*sha=HdString(j,"sha256");if(directory&&version&&sha&&strlen(directory)<sizeof(host_hd.active)&&strlen(version)<sizeof(host_hd.version)&&HdHex(sha)&&!strncmp(directory,host_hd.root,strlen(host_hd.root))&&directory[strlen(host_hd.root)]=='/'){SDL_strlcpy(host_hd.active,directory,sizeof(host_hd.active));SDL_strlcpy(host_hd.version,version,sizeof(host_hd.version));SDL_strlcpy(host_hd.archive_sha,sha,sizeof(host_hd.archive_sha));host_hd.enabled=host_options.hd_backgrounds;}cJSON_Delete(j);}
+    char path[4096];
+    if(HdPath(path,sizeof(path),host_hd.root,"active.json")){
+        cJSON *j=HdJsonFile(path,16384);
+        const char *directory=HdString(j,"directory"),*version=HdString(j,"version"),*sha=HdString(j,"sha256");
+        if(HdResolvePointer(host_hd.active,sizeof(host_hd.active),directory,version,sha)){
+            SDL_strlcpy(host_hd.version,version,sizeof(host_hd.version));SDL_strlcpy(host_hd.archive_sha,sha,sizeof(host_hd.archive_sha));host_hd.enabled=host_options.hd_backgrounds;
+            if(strchr(directory,'/')||strchr(directory,'\\'))HdSavePointer(host_hd.active,version,sha);
+        }else host_hd.active[0]=0;
+        cJSON_Delete(j);
+    }
     const char *dev=SDL_getenv("PE_HD_BACKGROUNDS");if(dev&&*dev){host_hd.development=1;host_hd.enabled=1;SDL_strlcpy(host_hd.active,dev,sizeof(host_hd.active));}
     else if(*host_hd.active)SDL_setenv_unsafe("PE_HD_BACKGROUNDS",host_hd.active,1);
     Psyz_GpuSetSpriteAtlasesEnabled(host_hd.enabled);curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -1211,45 +1248,73 @@ static void Host_CardDiagnostic(const char *operation, const char *path) {
     (void)operation; (void)path;
 #endif
 }
+/* Format the mapped memory-cards root directory (".../memory-cards", without a
+ * trailing separator) from host_options.user_file, applying Windows' extended-length
+ * prefix when needed. Single source of truth for Host_CardPath, Host_InstallCardPaths,
+ * and Host_ImportStore (no magic suffix stripping). */
+static int Host_FormatCardRoot(char *dst, int capacity) {
+    const char *slash = strrchr(host_options.user_file, '/');
+    const char *backslash = strrchr(host_options.user_file, '\\');
+    if (backslash && (!slash || backslash > slash)) slash = backslash;
+    if (!slash) {
+        Host_CardDiagnostic("preferences-no-parent", host_options.user_file);
+        return 0;
+    }
+    if (capacity <= 0) {
+        Host_CardDiagnostic("invalid-capacity", "memory-cards");
+        return 0;
+    }
+    int n = snprintf(
+        dst,
+        (size_t)capacity,
+        "%.*s/memory-cards",
+        (int)(slash - host_options.user_file),
+        host_options.user_file
+    );
+    if (n < 0 || n >= capacity) {
+        Host_CardDiagnostic("directory-format-truncated", "memory-cards");
+        dst[0] = '\0';
+        return 0;
+    }
+#ifdef _WIN32
+    /* Leave short portable paths unchanged; apply \\?\ when card paths may exceed 200 chars. */
+    if (n + 5 >= 200 && dst[1] == ':' && (dst[2] == '/' || dst[2] == '\\')) {
+        if (n + 4 >= capacity) { dst[0] = '\0'; return 0; }
+        memmove(dst + 4, dst, n + 1); memcpy(dst, "\\\\?\\", 4); n += 4;
+    } else if (n + 5 >= 200 && dst[0] == '\\' && dst[1] == '\\' && strncmp(dst, "\\\\?\\", 4)) {
+        if (n + 6 >= capacity) { dst[0] = '\0'; return 0; }
+        memmove(dst + 8, dst + 2, n - 1); memcpy(dst, "\\\\?\\UNC\\", 8); n += 6;
+    }
+    if (!strncmp(dst, "\\\\?\\", 4)) {
+        for (char *p = dst; *p; ++p) if (*p == '/') *p = '\\';
+    }
+#endif
+    return 1;
+}
+
 static int Host_CardPath(char *dst, const char *src, int capacity) {
     if (strlen(src) < 5 || src[0] != 'b' || src[1] != 'u' || src[4] != ':' ||
         src[2] < '0' || src[2] > '1' || src[3] < '0' || src[3] > '3') {
         Host_CardDiagnostic("invalid-device", src);
         return -1;
     }
-    const char *slash = strrchr(host_options.user_file, '/');
-    const char *backslash = strrchr(host_options.user_file, '\\');
-    if (backslash && (!slash || backslash > slash)) slash = backslash;
-    if (!slash) {
-        Host_CardDiagnostic("preferences-no-parent", host_options.user_file);
-        return -1;
+    if (!Host_FormatCardRoot(dst, capacity)) {
+        return !strrchr(host_options.user_file, '/') && !strrchr(host_options.user_file, '\\') ? -1 : 0;
     }
-    if (capacity <= 0) {
-        Host_CardDiagnostic("invalid-capacity", src);
+    char separator = '/';
+#ifdef _WIN32
+    if (!strncmp(dst, "\\\\?\\", 4)) separator = '\\';
+#endif
+    size_t root_len = strlen(dst);
+    int added_card = snprintf(dst + root_len, (size_t)capacity - root_len, "%c%.4s", separator, src);
+    if (added_card < 0 || (size_t)added_card >= (size_t)capacity - root_len) {
+        Host_CardDiagnostic("directory-format-truncated", src);
+        dst[0] = '\0';
         return 0;
     }
-
-    int n = snprintf(
-        dst,
-        (size_t)capacity,
-        "%.*s/memory-cards/%.4s",
-        (int)(slash - host_options.user_file),
-        host_options.user_file,
-        src
-    );
-    if (n < 0 || n >= capacity) { Host_CardDiagnostic("directory-format-truncated", src); dst[0] = '\0'; return 0; }
+    int n = (int)(root_len + (size_t)added_card);
 #ifdef _WIN32
-    /* SDL's Win32 calls also need the extended prefix for long paths. Leave
-     * short portable paths unchanged, including their usual slash spelling. */
-    if (n >= 200 && dst[1] == ':' && (dst[2] == '/' || dst[2] == '\\')) {
-        if (n + 4 >= capacity) { dst[0] = '\0'; return 0; }
-        memmove(dst + 4, dst, n + 1); memcpy(dst, "\\\\?\\", 4); n += 4;
-    } else if (n >= 200 && dst[0] == '\\' && dst[1] == '\\' && strncmp(dst, "\\\\?\\", 4)) {
-        if (n + 6 >= capacity) { dst[0] = '\0'; return 0; }
-        memmove(dst + 8, dst + 2, n - 1); memcpy(dst, "\\\\?\\UNC\\", 8); n += 6;
-    }
     if (!strncmp(dst, "\\\\?\\", 4)) {
-        for (char *p = dst; *p; ++p) if (*p == '/') *p = '\\';
         /* SDL's recursive mkdir treats a leading UNC separator as an empty
          * parent. Create ancestors individually, preserving the volume root. */
         char *parent = dst + 4;
@@ -1272,10 +1337,6 @@ static int Host_CardPath(char *dst, const char *src, int capacity) {
     if (*name == '*') {
         name = "";
     }
-    char separator = '/';
-#ifdef _WIN32
-    if (!strncmp(dst, "\\\\?\\", 4)) separator = '\\';
-#endif
     int added = snprintf(dst + n, (size_t)(capacity - n), "%c%s", separator, name);
     if (added < 0 || added >= capacity - n) {
         Host_CardDiagnostic("filename-format-truncated", src);
@@ -1296,6 +1357,7 @@ typedef struct HostCardImport {
     unsigned count, kept, rejected;
     char *created[128];
     const char *listed;     /* the marker's list, "\n"-delimited; NULL when none */
+    const char *entry_prefix; /* "" for legacy roots, "b/" for 0.17 stray memory-cards/b */
     SDL_Time before;        /* an empty 0.7 marker's write time, else 0 */
     char *added;            /* entries considered by this pass, "\n"-delimited */
     size_t added_length;
@@ -1346,7 +1408,8 @@ static SDL_EnumerationResult SDLCALL Host_ImportCard(void *userdata, const char 
     /* Port is encoded by the legacy directory supplied to EnumerateDirectory. */
     size_t length = strlen(dirname);
     unsigned port = length >= 4 && dirname[length - 3] == '1';
-    snprintf(entry, sizeof(entry), "\nbu%u0/%s\n", port, name);
+    snprintf(entry, sizeof(entry), "\n%sbu%u0/%s\n",
+             import->entry_prefix ? import->entry_prefix : "", port, name);
     if (Host_CardImportListed(import, entry)) return SDL_ENUM_CONTINUE;
     if (!Host_CardImportRecord(import, entry)) { import->ok = 0; return SDL_ENUM_CONTINUE; }
     SDL_Time arrived = info.create_time > info.modify_time ? info.create_time : info.modify_time;
@@ -1387,9 +1450,18 @@ static SDL_EnumerationResult SDLCALL Host_ImportCard(void *userdata, const char 
 }
 
 static int Host_InstallCardPaths(const char *base) {
-    char marker[4096], card[4096];
-    if (Host_CardPath(card, "bu00:*", sizeof(card)) || !*card) { Host_CardDiagnostic("install-card-callback", "bu00:*"); return 0; }
-    snprintf(marker, sizeof(marker), "%.*s.legacy-imported", (int)strlen(card) - 5, card);
+    char marker[4096], card[4096], root_dir[4096], stray_b[4096];
+    if (!Host_FormatCardRoot(root_dir, sizeof(root_dir)) ||
+        Host_CardPath(card, "bu00:*", sizeof(card)) || !*card) {
+        Host_CardDiagnostic("install-card-callback", "bu00:*");
+        return 0;
+    }
+    char sep = '/';
+#ifdef _WIN32
+    if (!strncmp(root_dir, "\\\\?\\", 4)) sep = '\\';
+#endif
+    snprintf(marker, sizeof(marker), "%s%c.legacy-imported", root_dir, sep);
+    snprintf(stray_b, sizeof(stray_b), "%s%cb%c", root_dir, sep, sep);
     HostCardImport import = {.ok = 1};
     SDL_PathInfo info;
     size_t bytes = 0;
@@ -1415,8 +1487,11 @@ static int Host_InstallCardPaths(const char *base) {
 #else
     char *cwd = SDL_GetCurrentDirectory();
 #endif
-    const char *roots[] = {cwd, base};
-    for (unsigned root = 0; root < 2; ++root) if (roots[root]) {
+    /* Also recover saves stranded in memory-cards/b/bu00..bu10 by desktop 0.17 / 0.17.1
+     * imports (issue #350), once and without overwriting existing saves. */
+    const char *roots[] = {cwd, base, stray_b};
+    for (unsigned root = 0; root < sizeof(roots) / sizeof(roots[0]); ++root) if (roots[root]) {
+        import.entry_prefix = (roots[root] == stray_b) ? "b/" : "";
         for (unsigned port = 0; port < 2; ++port) {
             char source[8192];
             snprintf(source, sizeof(source), "%sbu%u0", roots[root], port);
@@ -1460,7 +1535,7 @@ static int Host_InstallCardPaths(const char *base) {
     if (import.count || import.kept)
         fprintf(stderr, "Memory cards: imported %u old save(s); kept %u current save(s) over older copies.\n",
                 import.count, import.kept);
-    fprintf(stderr, "Memory cards: %.*s (bu00 is card 1, bu10 card 2)\n", (int)strlen(card) - 6, card);
+    fprintf(stderr, "Memory cards: %s (bu00 is card 1, bu10 card 2)\n", root_dir);
     Psyz_AdjustPathCB(Host_CardPath);
     return 1;
 }
@@ -2271,13 +2346,12 @@ static void Host_CardTitleScreen(void) {
 #endif
 
 static int Host_ImportStore(CardStore *store, const CardProfile **profile) {
-    char card[4096];
-    if (Host_CardPath(card, "bu00:*", sizeof(card)) || strlen(card) < 5) return 0;
-    card[strlen(card) - 4] = '\0';      /* ".../memory-cards/" */
+    char root[4096];
+    if (!Host_FormatCardRoot(root, sizeof(root))) return 0;
     const char *format = g_MemCardFilenameFormatPtr;
     *profile = format && strlen(format) > 18 && !strncmp(format + 6, g_CardProfileJapan.prefix, 12)
                    ? &g_CardProfileJapan : &g_CardProfileUsa;
-    return CardStore_Init(store, card);
+    return CardStore_Init(store, root);
 }
 
 /* Opens the panel on a file, with the picker when path is NULL, or on Save history. return_to is

@@ -31,6 +31,8 @@
  * the field state (0x154 .. 0x258) and ends unless Cross was pressed. Only a task past those
  * checks is his talk, so the menu no longer waits for the player to walk away.
  */
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "pe_shops.h"
@@ -330,14 +332,131 @@ static int pe_on_textboxes(void *ctx, void *user) {
  * park_wayne) only while he really offers them. */
 static int pe_warner_supplies(void) { return s_enabled && pe_shopw_enabled(); }
 
+/* Phase 4 phone actions: economy.junk <n> grants a small one-time Junk stipend; warner.arrive
+ * acknowledges Warner's dispatch after a call finishes. */
+static int pe_action_junk(const char *arg) {
+    char *end = NULL;
+    unsigned long n;
+    char msg[64];
+    if (!pe_game_loaded() || !pe_shopw_enabled() || !arg || !*arg) return -1;
+    n = strtoul(arg, &end, 10);
+    if (!end || *end || n == 0 || n > 500) return -1;
+    pe_shopw_give_junk((uint32_t)n);
+    snprintf(msg, sizeof msg, "Armory credit: +%lu Junk", n);
+    pe_toast(msg);
+    return 0;
+}
+
+static int pe_action_warner_arrive(const char *arg) {
+    (void)arg;
+    if (!pe_game_loaded() || !pe_warner_supplies()) return -1;
+    pe_toast("Warner is on his way with supplies.");
+    return 0;
+}
+
+static const char k_shops_calls[] =
+    "format = 2\n"
+    "\n"
+    "[defaults]\n"
+    "needs = mod.pe_shops warner.supplies\n"
+    "\n"
+    "[pack shops]\n"
+    "title = Armory and Supplies\n"
+    "author = PE Enhancements\n"
+    "version = 1\n"
+    "\n"
+    "[warner_checkin]\n"
+    "caller = Warner\n"
+    "kind = story\n"
+    "tone = serious\n"
+    "day = 2\n"
+    "phones = central_park\n"
+    "priority = 12\n"
+    "once = yes\n"
+    "after = pe1/park_wayne\n"
+    "does = warner.arrive\n"
+    "them: Warner here. Wayne told me you're in the park.\n"
+    "aya: {name}. Where are you set up?\n"
+    "them: Right past the gate. Bring whatever you can't carry.\n"
+    "\n"
+    "[hospital_supply]\n"
+    "caller = wayne\n"
+    "kind = gameplay\n"
+    "tone = serious\n"
+    "day = 4\n"
+    "phones = hospital\n"
+    "priority = 14\n"
+    "once = yes\n"
+    "needs = mod.pe_shops warner.supplies aya.ammo.low\n"
+    "does = economy.junk 50\n"
+    "them: Armory, Wayne. Warner says you're burning through rounds over there.\n"
+    "aya: It's busy at St. Francis.\n"
+    "them: I logged an emergency requisition credit under your badge. Put it to use.\n"
+    "\n"
+    "[ex_armory]\n"
+    "caller = wayne\n"
+    "kind = gameplay\n"
+    "tone = serious\n"
+    "day = 2-6\n"
+    "priority = 15\n"
+    "once = yes\n"
+    "needs = mod.pe_shops warner.supplies playthrough.ex\n"
+    "does = economy.junk 100\n"
+    "them: Armory, Wayne. You're handling that gear like you've done this before.\n"
+    "aya: Feels like it, doesn't it?\n"
+    "them: Either way, Torres approved a veteran stipend. It's on your tab.\n"
+    "\n"
+    "[disc2_reward]\n"
+    "caller = wayne\n"
+    "kind = gameplay\n"
+    "tone = serious\n"
+    "disc = 2\n"
+    "priority = 16\n"
+    "once = yes\n"
+    "ask = no\n"
+    "does = economy.junk 150\n"
+    "them: Armory, Wayne. Glad to hear your voice after what happened at the 17th.\n"
+    "aya: I'm still standing. How's the rest of the precinct?\n"
+    "them: Holding together. I salvaged some requisition parts and credited 150 Junk to you.\n"
+    "\n"
+    "[low_hp_care]\n"
+    "caller = daniel\n"
+    "kind = story\n"
+    "tone = serious\n"
+    "priority = 13\n"
+    "group = care_package\n"
+    "needs = mod.pe_shops warner.supplies aya.hp.low\n"
+    "does = economy.junk 40\n"
+    "them: Dollis. You sound rough, {name}. Take a breather.\n"
+    "aya: Just a few scratches, Daniel.\n"
+    "them: Sure. Wayne put 40 Junk on your tab for supplies. Use it.\n"
+    "\n"
+    "[high_bp_tip]\n"
+    "caller = wayne\n"
+    "kind = story\n"
+    "tone = funny\n"
+    "priority = 11\n"
+    "group = care_package\n"
+    "needs = mod.pe_shops warner.supplies bp.over.500\n"
+    "them: Armory, Wayne. Word is you're sitting on a pile of Bonus Points.\n"
+    "aya: Saving them for a rainy day.\n"
+    "them: It's raining monsters, {name}. Upgrade your gear.\n";
+
 /* Offered from the first frame, when every mod has started: pe_phone may start after this mod. */
 static void pe_offer_phone_condition(void) {
     static int s_tried;
+    const PePhoneCallsApiV2 *v2;
     const PePhoneCallsApi *phone;
     if (s_tried) return;
     s_tried = 1;
-    if ((phone = (const PePhoneCallsApi *)pe_service_get("phonecalls", 1)) != NULL)
+    if ((v2 = (const PePhoneCallsApiV2 *)pe_service_get("phonecalls", 2)) != NULL) {
+        (void)v2->add_condition("warner.supplies", pe_warner_supplies);
+        (void)v2->add_action("economy.junk", pe_action_junk);
+        (void)v2->add_action("warner.arrive", pe_action_warner_arrive);
+        (void)v2->add_file("shops", "warner.txt", k_shops_calls);
+    } else if ((phone = (const PePhoneCallsApi *)pe_service_get("phonecalls", 1)) != NULL) {
         (void)phone->add_condition("warner.supplies", pe_warner_supplies);
+    }
 }
 
 /* Every frame: once the field is unlocked again, open the storage screen chosen. */

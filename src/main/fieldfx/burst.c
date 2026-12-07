@@ -311,7 +311,12 @@ int FieldFx_ProcessInterleavedPoints(void *argument0, void *argument1, void *arg
     void * arg0=argument0;
     void * arg1=argument1;
     FieldFxRadialParticles * anim=argument2;
-    unsigned int i;
+    const int count = anim->count;
+    int i;
+
+    if (count <= 0 || count > (int)(sizeof(anim->points) / sizeof(anim->points[0]))) {
+        return 0;
+    }
 
     FieldFx_SetSpriteTexturePreset(3);
     FieldFx_SetSpriteColorMode(0x10);
@@ -323,7 +328,7 @@ int FieldFx_ProcessInterleavedPoints(void *argument0, void *argument1, void *arg
     g_PointSpriteState0.oriented.scale.z = (s16)anim->extent[0];
     g_PointSpriteState0.billboard.brightness = anim->scale;
 
-    for (i = 0; i < anim->count; i++) {
+    for (i = 0; i < count; i++) {
         g_PointSpriteState0.billboard.position.x = anim->points[i].position.x;
         g_PointSpriteState0.billboard.position.y = anim->points[i].position.y;
         g_PointSpriteState0.billboard.position.z = anim->points[i].position.z;
@@ -450,9 +455,15 @@ int PointSprite_UpdateRadialParticles(void *argument0, void *argument1, void *ar
     void * arg0=argument0;
     FieldFxSlot * state=argument1;
     FieldFxRadialParticles * anim=argument2;
+    const int count = anim->count;
     int i;
 
-    for (i = 0; i < anim->count; i++) {
+    if (count <= 0 || count > (int)(sizeof(anim->points) / sizeof(anim->points[0]))) {
+        state->flag = 2;
+        return 0;
+    }
+
+    for (i = 0; i < count; i++) {
         anim->points[i].position.x += anim->velocity[i].x >> 9;
         anim->points[i].position.y += anim->velocity[i].y >> 9;
         anim->points[i].position.z += anim->velocity[i].z >> 9;
@@ -1391,7 +1402,23 @@ int BurstEffectC_UpdateTimedSpark(void *argument0, void *argument1, void *argume
 FieldActor *g_PointSpriteOwner;
 FieldFxPointTriple g_PointSpriteActorPosition;
 FieldFxSpriteState g_PointSpriteGroundRingSprite, g_PointSpriteState3, g_PointSpriteState4, g_PointSpriteStreakSprite, g_PointSpriteState0, g_PointSpriteState1;
-int g_PointSpriteScript[22] = {4194304,268566528,269680641,270663682,65541,131076,65538,1245216,1310752,1376288,65537,131076,1048704,1114240,1179776,65536,131074,65539,65540,131080,65536,-1};
+/* Three variants chosen by vars[0]; the branches at 1-3 jump to 4, 22 and 38.
+ * The retail table holds all 54 words; a 22-word copy runs variants 1 and 2 off its end. */
+int g_PointSpriteScript[54] = {
+    0x00400000, 0x10020000, 0x10130001, 0x10220002,
+    /* 4: vars[0] == 0 */
+    0x00010005, 0x00020004, 0x00010002, 0x00130020, 0x00140020, 0x00150020, 0x00010001,
+    0x00020004, 0x00100080, 0x00110080, 0x00120080, 0x00010000, 0x00020002, 0x00010003,
+    0x00010004, 0x00020008, 0x00010000, -1,
+    /* 22: vars[0] == 1 */
+    0x00010005, 0x00010002, 0x00020004, 0x00100040, 0x00110040, 0x00120000, 0x00010000,
+    0x00010000, 0x00020003, 0x00010000, 0x00020002, 0x00010003, 0x00010004, 0x00020008,
+    0x00010000, -1,
+    /* 38: vars[0] == 2 */
+    0x00010005, 0x00010002, 0x00020004, 0x00100040, 0x00110000, 0x00120040, 0x00010000,
+    0x00010000, 0x00020003, 0x00010000, 0x00020002, 0x00010003, 0x00010004, 0x00020008,
+    0x00010000, -1,
+};
 FieldFxHandler g_PointSpriteInitList[7] = {PointSprite_InitRisingStreak,FieldFx_InitRadialEntries,PointSprite_InitGroundRing,PointSprite_InitBillboard,FieldFx_InitScatteredParticles,PointSprite_InitOrientedFlash,(FieldFxHandler)(intptr_t)-1};
 FieldFxHandler g_PointSpriteDrawList[7] = {PointSprite_DrawRisingStreak,FieldFx_ProcessInterleavedPoints,PointSprite_DrawGroundRing,PointSprite_DrawBillboardFlash,FieldFx_ProcessPointTriples,PointSprite_DrawOrientedFlash,(FieldFxHandler)(intptr_t)-1};
 FieldFxHandler g_PointSpriteUpdateList[7] = {PointSprite_UpdateRisingStreak,PointSprite_UpdateRadialParticles,PointSprite_UpdateGroundRing,PointSprite_UpdateBillboardFlash,PointSprite_UpdateScatteredParticles,PointSprite_UpdateOrientedFlash,(FieldFxHandler)(intptr_t)-1};

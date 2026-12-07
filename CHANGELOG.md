@@ -1,8 +1,38 @@
 # Changelog
 
-## 0.16-beta
+## 0.17.2-beta
+
+- Fixed overlapping nested menus and clipped EX option text in Wayne's Workshop.
+
+- Fixed desktop save import, export and history using a different memory-card folder than gameplay. Saves stranded by 0.17/0.17.1 imports are recovered into empty slots automatically; occupied saves are kept intact.
+- Fixed card-store path separators for Windows extended-length paths.
+- Bestiary and Wardrobe previews can play every available model animation. Use L2/R2 to switch animations (Bestiary: in full screen), Square to pause, Start for front view, and Triangle for full screen.
+- Unified preview controls and improved viewer stability, text fitting and validation of translated format strings.
+
+## 0.17.1-beta
+
+- Fixed the crash when buying Daniel in Wardrobe and corrected native costume generation for the North American and Japanese discs, including skeleton fitting, textures and room animations.
+- Costume writes now stage all files, close each file once and restore the previous costume if replacement fails.
+- Downloaded HD backgrounds remain available after moving or renaming a portable installation. Older absolute paths migrate automatically without downloading a duplicate pack.
+- Wardrobe weapon previews show supported guns level with their grip down.
+
+## 0.17-beta
+
+- Fixed Acid Bullets freezing or crashing combat, including weapons combined with Tranquilizer and Burst Spray.
+- New Chrysler Building saves retain the exact floor, shuffled layout and door selection across quick loads, restarts and game over. Quick loads from the title no longer leave the field locked. Older Chrysler checkpoints without floor data are refused instead of loading the wrong floor; use a regular save or make a new quick save while the correct floor is running.
+- Phone Calls v2 adds story-aware call packs, conditions, pools, translations, a call log and optional rewards. Granted rewards remain once per playthrough even when the call history fills up.
+- Added optional Better AI movement, attack coordination and weapon-aware tactics, plus Mitochondrial Mutation enemy traits and optional EX Mode Balance settings. Mutations default to EX playthroughs.
+- Added discoverable minimaps for the Chinatown sewers and Chrysler Building, including a revealed-floor view and scripted boss/elevator connections.
+- Added optional glints for verified hidden items and secret entrances, and optional passive effects for Maeda's Good Luck Charms.
+- Wardrobe previews follow the game's graphics settings. Native PE1 outfits are prepared on demand instead of during startup; outfit, language and font support now use game adapters.
+- Improved Android controller defaults, controller settings shortcuts and save export snapshots.
+- Improved save/import safety and fixed EX Game reward scope, Wayne's archive-capacity checks, city-map widescreen jitter and stale effect callbacks.
+- Expanded the PE Enhancements and Phone Calls player guides.
 
 - Started from RecompLauncher, the game now keeps settings, saves, mods and logs in the launcher's `recompdata` folder. Existing users should copy their old preferences folder there before playing, including `memory-cards`, `quicksave_*.mcd` and `quicksave_*.pec`; older launcher backups also need copying by hand. The old folder is left intact. See the [storage and migration instructions](README.md).
+
+## 0.16-beta
+
 - Set a six-digit seed under **F1 → Randomizer** before starting a New Game to shuffle items and keys. Enemy randomization has its own toggle. Loading a save restores its seed and layout.
 - EX Game now preserves the quantities of stacked items in storage when it resets the starting bag.
 - The experimental Android ARM64 build can import both game discs into private app storage and transfer saves through the system file picker. See the [Android setup guide](android/README.md).

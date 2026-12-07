@@ -1,0 +1,191 @@
+format = 2
+
+# Calls to characters from other games, December 24-29, 1997. They wait until the day's own
+# set calls are heard, then play once each at any phone on their day. F1 > Phone Calls >
+# Crossover calls turns them all off.
+
+[defaults]
+kind = story
+priority = 1
+
+# ======== Raccoon City, December 24-29, 1997 ========
+# Crossover calls (F1 > Phone Calls > Crossover calls, on by default). One call per story day.
+# The sewer emergency call still takes precedence at its phone.
+
+[raccoon_irons]
+pool = raccoon
+caller = Chief Irons
+tone = serious
+day = 1
+once = yes
+them: Raccoon City Police. Chief Irons speaking.
+aya: Brea, NYPD. Dispatch said you had officers in town. Can you spare them?
+them: That little fire at the opera? Surely New York has a fire department.
+aya: We do. They're asking for backup too.
+them: In my city, Officer, we'd have had it out before the first call.
+aya: I'll tell them you said that.
+
+[raccoon_umbrella]
+pool = raccoon
+caller = Umbrella Hotline
+tone = funny
+day = 2
+once = yes
+them: Thank you for calling Umbrella. How can we help you feel better?
+aya: Can a drug make your own cells turn on you?
+them: Let me transfer you to Product Safety.
+aya: What if it happens to everyone in the room?
+them: Product Safety. How many doses were administered?
+aya: One. That's what I'm trying to tell you.
+them: For a group rate, let me transfer you to Sales.
+
+[raccoon_annette]
+pool = raccoon
+caller = Annette Birkin
+tone = serious
+day = 3
+once = yes
+them: Who gave you this number?
+aya: Dr. Maeda. He wanted a second opinion from your husband.
+them: My husband doesn't take calls.
+aya: The cells on his slide changed in seconds.
+them: Was he wearing gloves?
+aya: He was just looking through the scope.
+them: That wasn't what I asked.
+
+[raccoon_chris]
+pool = raccoon
+caller = Chris Redfield
+tone = funny
+day = 4
+once = yes
+them: S.T.A.R.S. office. Redfield. If it's the cat again, try tuna.
+aya: Brea, NYPD. I heard your unit handles strange animal attacks.
+them: Strange? We get cats up trees. How's New York?
+aya: I chased something up a tree. Then it chased me down.
+them: See, that's the kind of call I signed up for.
+aya: I'll trade you. How much tuna have you got?
+
+[raccoon_kendo]
+pool = raccoon
+caller = Robert Kendo
+tone = serious
+day = 5
+once = yes
+them: Kendo Gun Shop. Robert speaking.
+aya: Wayne at the NYPD armory says you might have recoil springs.
+them: Tell Wayne I've got a drawer full. What's he building?
+aya: Whatever he can get out of a bag of junk.
+them: My kind of guy. I'll ship today. Nothing ever happens here anyway.
+
+[raccoon_wesker]
+pool = raccoon
+caller = Albert Wesker
+tone = serious
+day = 6
+once = yes
+them: S.T.A.R.S. office. Wesker.
+aya: Officer Brea, NYPD. We asked your unit for backup.
+them: Officer Brea. The one who walked out of Carnegie Hall without a burn.
+aya: How do you know that?
+them: I've read your blood work. Fascinating.
+aya: That report isn't public.
+them: No. We'll be in touch.
+
+# ======== Final Fantasy, December 24-29, 1997 ========
+# Crossover calls, as above. One call per story day. Matching Raccoon City calls have first pick
+# when both are eligible.
+
+[ff_celes]
+pool = ff
+caller = Celes
+tone = serious
+day = 1
+once = yes
+them: Celes. If this is about the encore, the answer is still no.
+aya: It's about the stage. With the house lights down, can you see the back row?
+them: I can barely see the first. The lights blind you. Why?
+aya: The actress tonight looked straight at me.
+them: Then she wasn't looking with her eyes.
+
+[ff_red_xiii]
+pool = ff
+caller = Red XIII
+tone = funny
+day = 2
+once = yes
+them: Cosmo Canyon Observatory.
+aya: They told me to ask for the animal expert.
+them: They told you to ask for the animal.
+aya: Then maybe you can tell me why the tracks stop at the fence.
+them: Because whatever made them went up. You might want to look up.
+
+[ff_yuffie]
+pool = ff
+caller = Yuffie
+tone = funny
+day = 3
+once = yes
+them: Yuffie! Lost something? I probably found it.
+aya: Somebody got into our evidence locker last night. Your name came up.
+them: Mine? I'm hurt. And your lock only takes twelve seconds.
+aya: That's oddly specific.
+them: Relax, I put the jar back! It was moving.
+
+[ff_tifa]
+pool = ff
+caller = Tifa
+tone = serious
+day = 4
+once = yes
+them: Seventh Heaven. Kitchen's closed, bar's open.
+aya: Officer Brea. I need somewhere that will take people in off the street.
+them: Then you found it. How many?
+aya: A dozen, maybe. They're scared.
+them: Back door's unlocked. Tell them to knock twice.
+
+[ff_cloud]
+pool = ff
+caller = Cloud
+tone = funny
+day = 5
+once = yes
+them: Cloud here.
+aya: Cloud, it's Aya. I'm checking on that pickup.
+them: You said one scientist and one case.
+aya: That's right. Don't open the case.
+them: Does it open from the inside?
+aya: ...I'll get you a different case.
+them: I'll wait.
+
+[ff_sephiroth]
+pool = ff
+caller = Sephiroth
+tone = serious
+day = 6
+once = yes
+them: Sephiroth.
+aya: Officer Brea. I was told you knew something about the fire.
+them: I've watched a town burn. The ones it spares always ask the same question.
+aya: Which is?
+them: Why the heat never touched them.
+aya: I never told anyone it didn't.
+them: You just did.
+
+# ======== Dino Crisis ========
+
+[dc_regina]
+pool = dino
+caller = Regina
+tone = funny
+day = 5
+areas = museum
+once = yes
+them: S.O.R.T. Headquarters. Who is this?
+them: How'd you get this number?
+aya: I found it on the desk here.
+them: Where's here?
+aya: The Museum of Natural History.
+aya: There are dinosaurs running around, somehow...
+them: Have you tried shooting them?
+them: It's always worked for us!
