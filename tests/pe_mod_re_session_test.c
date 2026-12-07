@@ -932,6 +932,46 @@ static void test_condition_checks(void) {
     free(logic);
 }
 
+/* calc's shifts by 16-31, as the R3000 shifts (the count's low 5 bits): a value shifted out, or down
+ * to its sign. */
+static void test_calc_shifts(void) {
+    static uint8_t rdt[300];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 104;
+    const uint8_t setup[] = {
+        0x24, 8, 0x34, 0x12,   0x26, 0, 9, 8, 16, 0,       /* work 8 = 0x1234 << 16 */
+        0x24, 9, 0xfe, 0xff,   0x26, 0, 11, 9, 20, 0,      /* work 9 = -2 >> 20 (arithmetic) */
+        0x24, 10, 0xfe, 0xff,  0x26, 0, 10, 10, 17, 0,     /* work 10 = 0xFFFE >> 17 (logical) */
+        0x24, 11, 0xf0, 0x00,  0x26, 0, 9, 11, 36, 0       /* work 11 = 0xF0 << 36: by 4 */
+    };
+    memcpy(rdt + at, setup, sizeof setup), at += (int)sizeof setup;
+    const uint8_t zero8[] = { 0x23, 0, 8, 0, 0, 0 }, minus9[] = { 0x23, 0, 9, 0, 0xff, 0xff };
+    const uint8_t zero10[] = { 0x23, 0, 10, 0, 0, 0 }, by4[] = { 0x23, 0, 11, 0, 0x00, 0x0f };
+    put_if(rdt, &at, zero8, 6, 0x60);
+    put_if(rdt, &at, minus9, 6, 0x61);
+    put_if(rdt, &at, zero10, 6, 0x62);
+    put_if(rdt, &at, by4, 6, 0x63);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x60));
+    CHECK(pe_re_flag(&flags, 4, 0x61));
+    CHECK(pe_re_flag(&flags, 4, 0x62));
+    CHECK(pe_re_flag(&flags, 4, 0x63));
+    free(logic);
+}
+
 /* Plc_heal, Poison_clr, Evt_next2 and Break_point run (none is skipped); Poison_clr ends the player's
  * scripted walk as plc_ret does. `last` is the opcode after the heal: Poison_clr, or a Break_point. */
 static void heal_run(uint8_t last, PeReScdRun *run) {
@@ -1321,6 +1361,7 @@ int main(int argc, char **argv) {
     test_condition_checks();
     test_cut_be_set();
     test_heal_and_poison_clear();
+    test_calc_shifts();
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();

@@ -300,9 +300,11 @@ static int16_t calc(int a, int op, int b) {
     case 6: return (int16_t)(a & b);
     case 7: return (int16_t)(a ^ b);
     case 8: return (int16_t)~a;
-    case 9: return (int16_t)(a << (b & 15));
-    case 10: return (int16_t)((uint16_t)a >> (b & 15));
-    case 11: return (int16_t)(a >> (b & 15));
+    /* SCE1.C Calc_branch shifts a word by the operand; the R3000 shifts by its low 5 bits, so 16-31
+     * shift a value right out (0) or, for the arithmetic shift, down to its sign (0 or -1). */
+    case 9: return (int16_t)((uint32_t)(uint16_t)a << (b & 31));
+    case 10: return (int16_t)((uint32_t)(uint16_t)a >> (b & 31));
+    case 11: return (int16_t)((int32_t)(int16_t)a >> (b & 31));
     default: return (int16_t)a;
     }
 }
