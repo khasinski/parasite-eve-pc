@@ -1,0 +1,78 @@
+# RE-Play playtest checklist (RE2)
+
+What to try in the game after the December 2026 script work (PR #283), and what
+each result should look like. Mark a line with what you saw and the room it was
+in. Anything that looks wrong: note the room (stage-room, e.g. 1-00), the camera,
+and the F1 **Scripts** line (below) at the time.
+
+Setup: PE's title, into RE-Play with the RE2 store, a controller with rumble
+connected.
+
+## Every room: the Scripts line
+
+F1 > RE-Play > **Scripts** shows what the room's scripts did:
+`N tasks running; N instructions, N skipped (first 0xNN), N over budget; ...`
+
+- [ ] **skipped is 0** in every room you enter. Every RE2 opcode is handled
+      now, so a nonzero count (and its first opcode) is a bug to report.
+- [ ] **over budget stays 0**. A count there means a script looped without
+      yielding.
+
+## Fades (Sce_fade_set / Sce_fade_adjust)
+
+- [ ] Story scenes that fade to black fade smoothly, not with a cut.
+- [ ] A white or red flash (shots in cutscenes, the G / Tyrant scenes) shows and
+      clears by itself.
+- [ ] Leaving the room mid-fade leaves no tint on the next room or on PE.
+
+## Shake (Sce_shake_on)
+
+- [ ] Quakes and impacts shake the room picture and its foreground together
+      (they must not come apart).
+- [ ] Aya, the enemies and the collision don't move with the shake (by design:
+      only the picture and masks shift).
+- [ ] The picture is back in place once the shake stops.
+
+## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
+
+- [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the
+      small motor) and longer, stronger or ramping ones (the large motor).
+- [ ] The rumble stops when the scene ends, on leaving the room, and on
+      returning to PE. It never keeps going.
+
+## Weapon change and effects volume (Weapon_chg, Se_vol)
+
+- [ ] Where a scene hands the player a weapon, Aya ends up with it equipped
+      (or her own weapon, for "none").
+- [ ] Sound effects dip during the scenes that turn them down and come back.
+
+## Healing and poison (Plc_heal, Poison_ck, Poison_clr)
+
+- [ ] Where an RE2 scene restores the player (Plc_heal), Aya's HP goes to full,
+      on the field and on the status screen, and any poison is gone.
+- [ ] Poison from a PE fight: if it is still on Aya in an RE2 room, scenes that
+      check for poison see it, and a script cure clears it (Cure-P immunity
+      stays). If PE clears ailments when a fight ends, nothing here shows.
+
+## Fights (docs/RE_PLAY_BATTLES.md, open exit checks)
+
+- [ ] **Full wave:** a room with more than seven zombies (Claire B 1-1D has
+      seven, 1-03 nine): every one in view joins over the fight, past the cap
+      of seven by the waiting list.
+- [ ] **Floor check:** in 1-03, only enemies on Aya's floor take part.
+- [ ] **Bosses:** G's embryos join the G fight; the Alligator canister and the
+      Tyrant launcher finishes still work.
+- [ ] **Escape grace:** after Escape, no fight starts during the grace period;
+      the survivors stand where the fight left them.
+- [ ] The off-screen target arrow: note whether it still sits about 30 px low.
+
+## Not expected to show yet
+
+These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
+them yet. Missing them is not a bug; note any scene where they're badly missed:
+
+- Room lights changing, shadows, head turns, the mirror, water ripples, the
+  background scroll, wavy per-line screen effects, door models, 3D sprite
+  effects (Sce_espr3d_on).
+- The map hint (St_map_hint): RE-Play has no map screen.
+- Objects carried by another (Super_set) turn with their parent's yaw only.
