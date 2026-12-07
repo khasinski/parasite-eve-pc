@@ -84,6 +84,9 @@ typedef struct {
     PeImpDoor door;                   /* the last door taken (for its transition) */
     int (*talking)(void);             /* a message is up (scripts' wsleeping waits on it); NULL: never */
     const PeRe2RoomCollision *(*collision)(void);   /* the room's walls now (line-of-sight checks); NULL: none */
+    /* Weapon_chg: the host equips `item` (0: its own weapon) and keeps progress.equipped_weapon. NULL:
+     * the session sets progress.equipped_weapon itself, for a carried weapon or 0. */
+    void (*equip_weapon)(uint16_t item);
     PeRePickupRoute pickup_ammo;
     PeRePickupRoute pickup_weapon;
     int doors_taken;

@@ -180,6 +180,25 @@ static void restore(void) {
     }
 }
 
+/* A script's Weapon_chg: a carried RE weapon (mounted on a PE base) or, for 0, the PE weapon she had
+ * before the RE game's. A weapon not carried changes nothing, as the game finds no slot for it. */
+void pe_re_weapon_equip(const char *game, uint16_t item) {
+    if (!progress || !game_id || strcmp(game, game_id)) return;
+    if (!item) {
+        sync();
+        if (progress->equipped_weapon) equip(native_weapon);
+        progress->equipped_weapon = 0;
+        return;
+    }
+    for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
+        if (progress->weapons[i].item != item || !mounted[i]) continue;
+        sync();
+        equip(mounted[i]);
+        progress->equipped_weapon = item;
+        return;
+    }
+}
+
 void pe_re_weapon_loadout(const char *game, PeReProgress *state) {
     if (!progress) {
         progress = state;

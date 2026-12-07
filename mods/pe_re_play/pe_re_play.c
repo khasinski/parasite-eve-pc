@@ -807,6 +807,11 @@ static void picked(void) {
 }
 
 /* The scripts' wall switches (sca_id_set) to the walker: after a tick, and again once a room's shown */
+/* A script's Weapon_chg, for the playing game's weapons (re_host equip_weapon). */
+static void equip_weapon(uint16_t item) {
+    if (s_session.game) re_host()->equip_weapon(s_session.game->game, item);
+}
+
 static void apply_collision(int all) {
     if (!re_host()->set_collision_id || (!all && !s_session.run.sca_changed)) return;
     for (unsigned k = 0; k < 256; k++)
@@ -1450,6 +1455,7 @@ static int on_frame(void *ctx, void *user) {
     if (movie_frame() || tick_ending()) return 0;
     s_session.talking = re_host()->dialogue_busy;
     s_session.collision = RE_HOST_HAS(re_host(), room_collision) ? re_host()->room_collision : NULL;
+    s_session.equip_weapon = RE_HOST_HAS(re_host(), equip_weapon) ? equip_weapon : NULL;
     s_session.pickup_ammo = RE_HOST_HAS(re_host(), pickup_ammo) ? re_host()->pickup_ammo : NULL;
     s_session.pickup_weapon = RE_HOST_HAS(re_host(), pickup_weapon) ? re_host()->pickup_weapon : NULL;
     /* ammo already in the pocket (picked up before typed reserves, or taken from the item box) joins

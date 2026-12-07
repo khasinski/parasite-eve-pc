@@ -932,6 +932,43 @@ static void test_condition_checks(void) {
     free(logic);
 }
 
+/* Weapon_chg asks the host for the weapon by item, then for none (0); it isn't skipped. */
+typedef struct { uint16_t item[4]; int count; } EquipLog;
+static void log_equip(void *ctx, uint16_t item) {
+    EquipLog *l = ctx;
+    if (l->count < 4) l->item[l->count++] = item;
+}
+
+static void test_weapon_change(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 10, 0,
+        0x5a, 0x0f, 0x5a, 0x00,                            /* the SMG, then nothing */
+        0x01, 0,
+        0x01, 0                                            /* proc 1 */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    EquipLog log = {0};
+    const PeReScdHost host = {.ctx = &log, .equip = log_equip};
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(log.count == 2 && log.item[0] == 0x0f && log.item[1] == 0);
+    CHECK(run.skipped == 0);
+    pe_re_scd_run(logic, &flags, NULL, &run);                /* no host: nothing to ask, still not skipped */
+    CHECK(run.skipped == 0);
+    free(logic);
+}
+
 /* calc's shifts by 16-31, as the R3000 shifts (the count's low 5 bits): a value shifted out, or down
  * to its sign. */
 static void test_calc_shifts(void) {
@@ -1373,6 +1410,7 @@ int main(int argc, char **argv) {
     test_cut_be_set();
     test_heal_and_poison_clear();
     test_calc_shifts();
+    test_weapon_change();
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();

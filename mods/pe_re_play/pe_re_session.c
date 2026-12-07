@@ -135,6 +135,14 @@ static int equipped_count(void *ctx) {
         if (p->weapons[i].item == p->equipped_weapon) return p->weapons[i].loaded;
     return -1;
 }
+static void equip(void *ctx, uint16_t item) {
+    PeReSession *s = ctx;
+    if (s->equip_weapon) { s->equip_weapon(item); return; }
+    PeReProgress *p = &s->progress;
+    if (!item) { p->equipped_weapon = 0; return; }
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++)
+        if (p->weapons[i].item == item) { p->equipped_weapon = item; return; }
+}
 static const PeRe2RoomCollision *room_collision(void *ctx) {
     const PeReSession *s = ctx;
     return s->collision ? s->collision() : NULL;
@@ -171,7 +179,7 @@ static int core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEff
 
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
-                     equipped_count, room_collision};
+                     equipped_count, room_collision, equip};
     return h;
 }
 

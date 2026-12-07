@@ -191,6 +191,9 @@ typedef struct ReHost {
     void (*set_host_blackout)(int on);
     /* Optional. The host game's names (ReHostGame); the table lasts for the process. */
     const ReHostGame *game;
+    /* Optional. A script's Weapon_chg: equip the carried weapon `item` of `game`, or 0 for the host's
+     * own weapon, and keep progress->equipped_weapon in step. An item not carried changes nothing. */
+    void (*equip_weapon)(const char *game, uint16_t item);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

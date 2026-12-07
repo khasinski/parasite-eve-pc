@@ -274,6 +274,9 @@ typedef struct {
     /* Sce_em_pos_ck: the room's walls, as the walker has them now (wall switches included). NULL, or
      * a NULL result: nothing blocks the line. */
     const PeRe2RoomCollision *(*collision)(void *ctx);
+    /* Weapon_chg: equip the carried weapon `item`, or 0 for none (the host's own weapon). An item not
+     * carried equips nothing, as the game's Search_item_id finds no slot. NULL: ignored. */
+    void (*equip)(void *ctx, uint16_t item);
 } PeReScdHost;
 
 /* Enter room `l`: start its init and main tasks and run every task until it yields. RE2 only;

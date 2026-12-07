@@ -28,7 +28,7 @@ enum {
     OP_MOVIE_ON = 0x6F, OP_SPLC_RET = 0x70, OP_SPLC_SCE = 0x71, OP_SCE_RND = 0x28, OP_CUT_REPLACE = 0x4B,
     OP_AOT_SET_4P = 0x67, OP_DOOR_AOT_SET_4P = 0x68, OP_ITEM_AOT_SET_4P = 0x69,
     OP_DIR_CK = 0x39, OP_CUT_BE_SET = 0x61, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86,
-    OP_BREAK_POINT = 0x1C, OP_PLC_HEAL = 0x83, OP_POISON_CLR = 0x87, OP_EVT_NEXT2 = 0x89
+    OP_BREAK_POINT = 0x1C, OP_WEAPON_CHG = 0x5A, OP_PLC_HEAL = 0x83, OP_POISON_CLR = 0x87, OP_EVT_NEXT2 = 0x89
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -911,7 +911,11 @@ static int step(Vm *vm, PeReScdTask *t) {
         return clear ? CONTINUE : FALSE_COND;
     }
     case OP_POISON_CK: t->pc += n; return FALSE_COND;     /* Poison_timer: RE-Play has no poison yet */
-    case OP_BREAK_POINT: t->pc += n; return CONTINUE;     /* SCE1.C Break_point: a debugger's stop, nothing in retail */
+    case OP_BREAK_POINT: t->pc += n; return CONTINUE;
+    case OP_WEAPON_CHG:                                    /* SCE2.C Weapon_chg: the player's weapon, by item */
+        if (vm->host && vm->host->equip) vm->host->equip(vm->host->ctx, ins[1]);
+        t->pc += n;
+        return CONTINUE;     /* SCE1.C Break_point: a debugger's stop, nothing in retail */
     case OP_PLC_HEAL:                                      /* SCE2.C Plc_heal: full life, the poison gone */
         vm->run->heals++;                                  /* for a host that keeps the player's life; none does yet */
         t->pc += n;
