@@ -826,6 +826,11 @@ static void show_fades(int off) {
         if (off || !pe_re_scd_shake(&s_session.run, &dx, &dy)) dx = dy = 0;
         h->screen_shake(dx, dy);
     }
+    if (RE_HOST_HAS(h, rumble)) {
+        int small = 0, large = 0;
+        if (off || !pe_re_scd_rumble(&s_session.run, &small, &large)) small = large = 0;
+        h->rumble(small, large);
+    }
 }
 
 static void apply_collision(int all) {

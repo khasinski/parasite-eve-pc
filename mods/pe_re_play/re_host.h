@@ -201,6 +201,9 @@ typedef struct ReHost {
     /* Optional. A script's screen shake this frame: the picture moved dx pixels (negative left) and dy
      * (negative up), as RE2 shifts the drawn lines; 0, 0 for none. Sent every frame the room runs. */
     void (*screen_shake)(int dx, int dy);
+    /* Optional. The pad's motors as the scripts drive them (Vib_set0/1, Vib_fade_set): the small one on
+     * or off, the large one's power 0-255. Sent every frame the room runs; 0, 0 when they stop. */
+    void (*rumble)(int small, int large);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

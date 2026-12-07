@@ -2874,6 +2874,22 @@ void pe_re_stage_fade(int shade, int curtain, int hold) { s_shade = shade, s_cur
 
 void pe_re_stage_screen_shake(int dx, int dy) { s_shake[0] = dx, s_shake[1] = dy; }
 
+/* The scripts' pad vibration on every open gamepad: the DualShock's small motor (on or off) as SDL's
+ * high-frequency one, the large (0-255) as its low-frequency one. Each frame renews a short rumble, so
+ * it stops by itself if frames stop coming; one 0, 0 call ends it at once. */
+void pe_re_stage_rumble(int small, int large) {
+    static int s_running;
+    if (!small && !large && !s_running) return;
+    s_running = small || large;
+    int count = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count; i++) {
+        SDL_Gamepad *pad = SDL_GetGamepadFromID(ids[i]);
+        if (pad) SDL_RumbleGamepad(pad, (Uint16)(large * 257), small ? 0xC000 : 0, s_running ? 100 : 0);
+    }
+    SDL_free(ids);
+}
+
 void pe_re_stage_screen_fade(unsigned layer, int blend, uint8_t r, uint8_t g, uint8_t b) {
     if (layer >= 4) return;
     s_fade[layer].on = blend >= 0 && blend <= 3;
