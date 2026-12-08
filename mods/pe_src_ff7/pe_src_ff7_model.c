@@ -25,8 +25,8 @@
  *   and quads), u16 polygons offset at 14, u32 data pointer at 24: u32 flags, then the
  *   vertices (8 B each). Animation 0 (16 B header, data pointer at 12): per bone 8 B, u8 flags,
  *   rx ry rz (u8, << 4 for 4096 a turn, when its flag bit is clear), tx ty tz (indexes into the
- *   static translations, 0xFF: none). The faces' textures are in FIELD.TDB, not read yet: the
- *   textured faces (eyes, mouth) are kept in their own colour.
+ *   static translations, 0xFF: none). The textured faces are the eyes and mouth, from
+ *   FIELD.TDB (face_picture); without it they keep their own colour.
  *
  * Battle models face -x and are turned a quarter to face -z as RE's do ((x, y, z) ->
  * (-z, y, x)); field models already face -z. Both are scaled to RE's size (one constant per
@@ -296,6 +296,8 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
     Build b;
     Pose p;
     Tim tim;
+    enum { TOUCH_MAX = 4096 };
+    struct Touch { uint8_t rgb[3], u, v, row; } *touch = NULL;
     memset(&b, 0, sizeof b), memset(&p, 0, sizeof p), memset(&tim, 0, sizeof tim);
     memset(m, 0, sizeof *m);
     b.turn = 1, b.scale = BATTLE_SCALE;
@@ -367,6 +369,13 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
     while (t < sections && !(ok(&x, off[t], 4) && u32at(&x, off[t]) == 0x10)) t++;
     if (t == sections || read_tim(&x, off[t], off[t + 1], &tim)) BAD("FF7 battle: no texture");
     int used[64] = {0}, u_lo = 255, u_hi = 0;
+    /* Colour 0 is see-through on the PS1 (the head's own colour shows behind the eyes). The skin:
+     * per palette row, the colour the colour faces give the corners they share with its textured
+     * faces where the texture is see-through (the other corners meet hair, bandanas and the like) */
+    touch = calloc(TOUCH_MAX, sizeof *touch);
+    int touches = 0;
+    static struct { uint8_t row, u, v; } mark[VERTS_MAX];
+    if (!touch) BAD("out of memory");
     /* the meshes */
     for (int k = 0; k < p.bones; k++) {
         if (!mesh[k]) continue;
@@ -382,6 +391,7 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
             apply(&p, k, l, world[v]);
         }
         q += vbytes;
+        memset(mark, 0, nv * sizeof mark[0]);
         static const uint32_t rec[4] = {16, 20, 20, 24};
         for (int kind = 0; kind < 4; kind++) {
             if (!ok(&x, q, 4)) BAD("FF7 battle: bone %d's faces", k);
@@ -407,6 +417,10 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
                         BAD("FF7 battle: a face's palette is outside the texture's");
                     unsigned r = (row - tim.cy) * (tim.cw / per) + (col - tim.cx) / per;
                     used[r] = 1;
+                    for (int j = 0; j < corners; j++) {
+                        uint32_t v = u16at(&x, q + 2 * (uint32_t)j) / 8;
+                        mark[v].row = (uint8_t)(r + 1), mark[v].u = f.uv[j][0], mark[v].v = f.uv[j][1];
+                    }
                     f.clut = (uint16_t)r;                     /* renumbered below */
                     f.page = 0x0080;
                     for (int j = 0; j < corners; j++) {
@@ -417,6 +431,12 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
                 } else {
                     f.page = PE_IMP_PAGE_COLOUR;
                     for (int j = 0; j < corners; j++) for (int c = 0; c < 3; c++) f.rgb[j][c] = x.b[q + 8 + 4 * (uint32_t)j + (uint32_t)c];
+                    for (int j = 0; j < corners && touches < TOUCH_MAX; j++) {
+                        uint32_t v = u16at(&x, q + 2 * (uint32_t)j) / 8;
+                        if (!mark[v].row) continue;
+                        struct Touch *t = &touch[touches++];
+                        memcpy(t->rgb, f.rgb[j], 3), t->row = (uint8_t)(mark[v].row - 1), t->u = mark[v].u, t->v = mark[v].v;
+                    }
                 }
                 if (add_face(&b, owner[k], w, corners, &f)) BAD("FF7 battle: a vertex out of range");
             }
@@ -440,7 +460,28 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
         if (!rows) rows = 1, rank[0] = 0;
         uint16_t (*pal)[256] = calloc((size_t)rows, sizeof *pal);
         if (!pal) BAD("out of memory");
-        for (uint32_t r = 0; r < all; r++) if (rank[r] >= 0) memcpy(pal[rank[r]], tim.pal[r], sizeof pal[0]);
+        for (uint32_t r = 0; r < all; r++) {
+            if (rank[r] < 0) continue;
+            memcpy(pal[rank[r]], tim.pal[r], sizeof pal[0]);
+            if (pal[rank[r]][0]) continue;
+            int best = -1, most = 0;
+            for (int i = 0; i < touches; i++) {
+                const struct Touch *a = &touch[i];
+                int u = a->u - u_off, n = 0;
+                if (a->row != r || u < 0 || u >= (int)tim.w || tim.image[a->v * tim.w + (uint32_t)u]) continue;
+                for (int k = 0; k < touches; k++) {
+                    const struct Touch *c = &touch[k];
+                    int cu = c->u - u_off;
+                    n += c->row == r && cu >= 0 && cu < (int)tim.w && !tim.image[c->v * tim.w + (uint32_t)cu] && !memcmp(c->rgb, a->rgb, 3);
+                }
+                if (n > most) most = n, best = i;
+            }
+            if (best >= 0) {
+                const uint8_t *c = touch[best].rgb;
+                uint16_t sk = (uint16_t)((c[0] >> 3) | (c[1] >> 3) << 5 | (c[2] >> 3) << 10);
+                pal[rank[r]][0] = sk ? sk : 0x0421;
+            }
+        }
         for (int r = 0; r < RE; r++)
             for (int k = 0; k < 2; k++)
                 for (uint32_t i = 0; i < b.part[r][k].count; i++) {
@@ -449,7 +490,7 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
                     f->clut = (uint16_t)(rank[f->clut] << 6);
                     for (int j = 0; j < (k ? 4 : 3); j++) f->uv[j][0] = (uint8_t)(f->uv[j][0] - u_off);
                 }
-        free(tim.pal);
+        free(tim.pal), free(touch);
         tim.pal = NULL;
         uint8_t *image = tim.image;
         tim.image = NULL;
@@ -460,15 +501,48 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
     }
 bad:
     build_free(&b);
-    free(tim.image), free(tim.pal);
+    free(tim.image), free(tim.pal), free(touch);
     pe_imp_model_free(m);
     return other ? -2 : -1;
 #undef BAD
 }
 
 /* ---- field ---- */
-int ff7_field_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *why, size_t n) {
+/* The field faces' eyes and mouth: FIELD.TDB (after LZS: u32 size, u16 textures, u16 palettes, u32
+ * textures offset, u32 palettes offset; a texture is 32 x 32 at 4 bits, 512 B, a palette 16
+ * colours). A person's face id picks a palette and, as the game shows a standing face, eye texture
+ * id * 8 (open) for both eyes and texture 126 (none: the mouth closed) for the mouth. The game
+ * puts them where face slot 0's faces look: eyes side by side at (0, 0), the mouth at (0, 160).
+ * Colour 0 is see-through: the eyes and mouth are decals on the face, so it becomes the skin. */
+#define FACE_W 64
+#define FACE_H 192
+static int face_picture(const uint8_t *tdb, uint32_t size, int face, const uint8_t skin[3], uint8_t **image,
+                        uint16_t (**pal)[256]) {
+    Buf t = {tdb, size};
+    if (face < 0 || !ok(&t, 0, 16)) return -1;
+    uint32_t textures = u16at(&t, 4), palettes = u16at(&t, 6), to = u32at(&t, 8), po = u32at(&t, 12);
+    if ((uint32_t)face >= palettes || textures < 127 || !ok(&t, to, 512ull * textures) || !ok(&t, po, 32ull * palettes)) return -1;
+    *image = calloc(FACE_W * FACE_H, 1), *pal = calloc(1, sizeof **pal);
+    if (!*image || !*pal) { free(*image), free(*pal); return -1; }
+    const struct { uint32_t tex, x, y; } put[3] = {{(uint32_t)face * 8, 0, 0}, {(uint32_t)face * 8, 32, 0}, {126, 0, 160}};
+    for (int k = 0; k < 3; k++)
+        for (uint32_t y = 0; y < 32; y++)
+            for (uint32_t x = 0; x < 32; x++) {
+                uint8_t v = tdb[to + 512 * put[k].tex + y * 16 + x / 2];
+                (*image)[(put[k].y + y) * FACE_W + put[k].x + x] = (uint8_t)(x & 1 ? v >> 4 : v & 15);
+            }
+    for (uint32_t c = 1; c < 16; c++) (*pal)[0][c] = (uint16_t)u16at(&t, po + 32 * (uint32_t)face + 2 * c);
+    uint16_t sk = (uint16_t)((skin[0] >> 3) | (skin[1] >> 3) << 5 | (skin[2] >> 3) << 10);
+    (*pal)[0][0] = sk ? sk : 0x0421;
+    return 0;
+}
+
+int ff7_field_parse(const uint8_t *data, uint32_t size, const uint8_t *tdb, uint32_t tdb_size, int face, PeImpModel *m,
+                    char *why, size_t n) {
     Buf x = {data, size};
+    uint8_t skin[3] = {0, 0, 0};
+    int textured = 0, have_skin = 0;
+    struct RawFace { int corners, tex; uint8_t ix[4], rgb[4][3], uv[4][2]; } *rf = NULL;
     Build b;
     Pose p;
     memset(&b, 0, sizeof b), memset(&p, 0, sizeof p);
@@ -548,39 +622,99 @@ int ff7_field_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *why
             double l[3] = {s16at(&x, d + 4 + 8 * v), s16at(&x, d + 6 + 8 * v), s16at(&x, d + 8 + 8 * v)};
             apply(&p, k, l, world[v]);
         }
-        /* GT4 GT3 FT4 FT3 F3 F4 G3 G4: size, corners, colours (0: one), colour offset */
-        static const struct { uint32_t size; int corners, colours; } kind[8] = {
-            {0x18, 4, 4}, {0x14, 3, 3}, {0x0C, 4, 1}, {0x0C, 3, 1}, {0x08, 3, 1}, {0x08, 4, 1}, {0x10, 3, 3}, {0x14, 4, 4}};
-        uint32_t q = d + poly;
+        /* GT4 GT3 FT4 FT3 F3 F4 G3 G4: size, corners, colours (1: one), where the texture coordinates'
+         * indexes are (textured kinds). The textured faces take, in order, one texture flag byte each:
+         * its low 4 bits pick the part's texture word, whose low 6 bits say eyes (0), mouth (1) or
+         * the room's own (2; never on the party, and kept in colour). */
+        static const struct { uint32_t size; int corners, colours; uint32_t uv; } kind[8] = {
+            {0x18, 4, 4, 20}, {0x14, 3, 3, 16}, {0x0C, 4, 1, 8}, {0x0C, 3, 1, 8}, {0x08, 3, 1, 0}, {0x08, 4, 1, 0},
+            {0x10, 3, 3, 0},  {0x14, 4, 4, 0}};
+        uint32_t ntc = x.b[h + 3], ntex = x.b[h + 12], tco = u16at(&x, h + 16), tw = u16at(&x, h + 18), tfl = u16at(&x, h + 20);
+        uint32_t q = d + poly, nf = 0, ti = 0;
+        free(rf);
+        rf = calloc(8 * 255, sizeof *rf);
+        if (!rf) BAD("out of memory");
         for (int t = 0; t < 8; t++) {
             uint32_t count = x.b[h + 4 + (uint32_t)t];
             if (!ok(&x, q, (uint64_t)count * kind[t].size)) BAD("FF7 field: part %d's faces", pi);
             for (uint32_t i = 0; i < count; i++, q += kind[t].size) {
-                PeImpFace f;
-                double w[4][3];
-                memset(&f, 0, sizeof f);
-                f.page = PE_IMP_PAGE_COLOUR;
-                for (int j = 0; j < kind[t].corners; j++) {
-                    uint32_t ix = x.b[q + (uint32_t)j];
-                    if (ix >= nv) BAD("FF7 field: part %d's face points past its vertices", pi);
-                    memcpy(w[j], world[ix], sizeof w[j]);
+                struct RawFace *r = &rf[nf++];
+                r->corners = kind[t].corners, r->tex = 0;
+                for (int j = 0; j < r->corners; j++) {
+                    r->ix[j] = x.b[q + (uint32_t)j];
+                    if (r->ix[j] >= nv) BAD("FF7 field: part %d's face points past its vertices", pi);
                     uint32_t ci = q + 4 + 4 * (uint32_t)(kind[t].colours == 1 ? 0 : j);
-                    for (int c = 0; c < 3; c++) f.rgb[j][c] = x.b[ci + (uint32_t)c];
+                    for (int c = 0; c < 3; c++) r->rgb[j][c] = x.b[ci + (uint32_t)c];
                 }
-                if (add_face(&b, owner[k], w, kind[t].corners, &f)) BAD("FF7 field: a vertex out of range");
+                if (!kind[t].uv) continue;
+                uint32_t fl = ti++;                             /* a textured kind */
+                if (!tdb || !ok(&x, d + tfl + fl, 1)) continue;
+                uint32_t which = x.b[d + tfl + fl] & 15u;
+                if (which >= ntex || !ok(&x, d + tw + 4 * which, 4)) continue;
+                uint32_t mode = u32at(&x, d + tw + 4 * which) & 63u, inside = 1;
+                if (mode > 1) continue;
+                for (int j = 0; j < r->corners; j++) {
+                    uint32_t k2 = x.b[q + kind[t].uv + (uint32_t)j];
+                    if (k2 >= ntc || !ok(&x, d + tco + 2 * k2, 2)) { inside = 0; break; }
+                    r->uv[j][0] = x.b[d + tco + 2 * k2], r->uv[j][1] = x.b[d + tco + 2 * k2 + 1];
+                    inside &= mode ? r->uv[j][0] < 32 && r->uv[j][1] >= 160 && r->uv[j][1] < FACE_H
+                                   : r->uv[j][0] < FACE_W && r->uv[j][1] < 32;
+                }
+                r->tex = inside ? (int)mode + 1 : 0;              /* 1 an eye, 2 the mouth */
             }
         }
+        /* the skin: of this part's colour faces, the colour sharing the most corners with its mouth
+         * (hair frames a face and touches the eyes at the brows), else with its eyes */
+        for (int want = 2; want >= 1 && !have_skin; want--) {
+            uint32_t best = 0;
+            for (uint32_t a = 0; a < nf; a++) {
+                uint32_t shared = 0;
+                for (uint32_t e = 0; e < nf; e++) {
+                    if (rf[e].tex || memcmp(rf[e].rgb[0], rf[a].rgb[0], 3)) continue;
+                    for (uint32_t t = 0; t < nf; t++)
+                        if (rf[t].tex == want)
+                            for (int j = 0; j < rf[e].corners; j++)
+                                for (int i = 0; i < rf[t].corners; i++) shared += rf[e].ix[j] == rf[t].ix[i];
+                }
+                if (!rf[a].tex && shared > best) best = shared, memcpy(skin, rf[a].rgb[0], 3);
+            }
+            have_skin = best > 0;
+        }
+        for (uint32_t a = 0; a < nf; a++) {
+            PeImpFace f;
+            double w[4][3];
+            memset(&f, 0, sizeof f);
+            for (int j = 0; j < rf[a].corners; j++) memcpy(w[j], world[rf[a].ix[j]], sizeof w[j]);
+            memcpy(f.rgb, rf[a].rgb, sizeof f.rgb);             /* a decal's too, if there is no picture */
+            f.page = PE_IMP_PAGE_COLOUR;
+            if (rf[a].tex) {
+                f.page = 0x0080, f.clut = 0, textured = 1;
+                memcpy(f.uv, rf[a].uv, sizeof f.uv);
+            }
+            if (add_face(&b, owner[k], w, rf[a].corners, &f)) BAD("FF7 field: a vertex out of range");
+        }
     }
+    free(rf), rf = NULL;
     {
         uint8_t *image;
         uint16_t (*pal)[256];
-        if (blank_picture(&image, &pal)) BAD("out of memory");
-        int rc = finish(&b, m, image, 1, 1, pal, 1, why, n);
+        uint32_t w = FACE_W, hh = FACE_H;
+        if (textured && face_picture(tdb, tdb_size, face, skin, &image, &pal)) textured = 0;
+        if (!textured) {                              /* no face picture: the decals in their own colour */
+            for (int r = 0; r < RE; r++)
+                for (int qd = 0; qd < 2; qd++)
+                    for (uint32_t i = 0; i < b.part[r][qd].count; i++)
+                        b.part[r][qd].f[i].page = PE_IMP_PAGE_COLOUR;
+            if (blank_picture(&image, &pal)) BAD("out of memory");
+            w = hh = 1;
+        }
+        int rc = finish(&b, m, image, w, hh, pal, 1, why, n);
         build_free(&b);
         if (rc) pe_imp_model_free(m);
         return rc;
     }
 bad:
+    free(rf);
     build_free(&b);
     pe_imp_model_free(m);
     return other ? -2 : -1;
@@ -630,14 +764,28 @@ static int read_battle(const uint8_t *data, uint32_t size, const char *path, PeI
     return emit(sink, "battle", path, m);
 }
 
-static int read_field(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
-    uint8_t *raw;
-    uint32_t raw_size;
+/* A field person's face id (FIELD.TDB's palette and eyes), by file: the game's party order. */
+int ff7_field_face(const char *path) {
+    static const char *const k[] = {"CLOUD", "EARITH", "BALLET", "TIFA", "RED", "CID", "YUFI", "KETCY", "VINCENT"};
+    const char *f = strrchr(path, '/');
+    f = f ? f + 1 : path;
+    for (int i = 0; i < (int)(sizeof k / sizeof *k); i++) {
+        size_t l = strlen(k[i]);
+        if (!strncmp(f, k[i], l) && f[l] == '.') return i;
+    }
+    return -1;
+}
+
+static int read_field(const uint8_t *data, uint32_t size, const uint8_t *tdb_lzs, uint32_t tdb_lzs_size, const char *path,
+                      PeImpSink *sink, char *why, size_t n) {
+    uint8_t *raw, *tdb = NULL;
+    uint32_t raw_size, tdb_size = 0;
     if (ff7_lzs(data, size, &raw, &raw_size)) { snprintf(why, n, "FF7 field: not LZS"); return -1; }
+    if (tdb_lzs_size && ff7_lzs(tdb_lzs, tdb_lzs_size, &tdb, &tdb_size)) tdb = NULL, tdb_size = 0;   /* faces in colour */
     PeImpModel *m = calloc(1, sizeof *m);
-    if (!m) { free(raw); return -1; }
-    int rc = ff7_field_parse(raw, raw_size, m, why, n);
-    free(raw);
+    if (!m) { free(raw), free(tdb); return -1; }
+    int rc = ff7_field_parse(raw, raw_size, tdb, tdb_size, ff7_field_face(path), m, why, n);
+    free(raw), free(tdb);
     if (rc) { free(m); return rc == -2 ? 0 : -1; }
     return emit(sink, "field", path, m);
 }
@@ -645,14 +793,14 @@ static int read_field(const uint8_t *data, uint32_t size, const char *path, PeIm
 const PeImpReader g_ff7_battle_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "ff7", .platform = "ps1", .format = "battle-lzs",
-    .version = 1, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
+    .version = 2, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
     .tags = "human player battle", .read = read_battle};
 
 const PeImpReader g_ff7_field_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "ff7", .platform = "ps1", .format = "field-bcx",
-    .version = 1, .produces = PE_IMP_MODEL, .match = "FIELD/*.BCX",
-    .tags = "human player field", .read = read_field};
+    .version = 2, .produces = PE_IMP_MODEL, .match = "FIELD/*.BCX",
+    .tags = "human player field", .companion = "FIELD/FIELD.TDB", .read_pair = read_field};
 
 /* The rig: RE2's fit (pe_src_re2_pld.c explains each line); FF7's meshes are whole at the waist. */
 #define B(x) {PE_SEG_BONE, x, 0}

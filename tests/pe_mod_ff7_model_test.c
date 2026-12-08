@@ -280,7 +280,7 @@ static void test_field(void) {
     uint32_t size = field_fixture();
     PeImpModel m;
     char why[200] = "";
-    int rc = ff7_field_parse(buf, size, &m, why, sizeof why);
+    int rc = ff7_field_parse(buf, size, NULL, 0, -1, &m, why, sizeof why);
     if (rc) fprintf(stderr, "field: %s\n", why);
     assert(!rc);
     check_people(&m, 16, 0);
@@ -289,7 +289,7 @@ static void test_field(void) {
     pe_imp_model_free(&m);
     for (uint32_t cut = 0; cut < size; cut += 5) {
         PeImpModel c;
-        if (!ff7_field_parse(buf, cut, &c, why, sizeof why)) pe_imp_model_free(&c);
+        if (!ff7_field_parse(buf, cut, NULL, 0, -1, &c, why, sizeof why)) pe_imp_model_free(&c);
     }
 }
 
@@ -329,6 +329,12 @@ static void disc(const char *cue) {
         PeImpDisc *d = pe_imp_disc_open(cue, why, sizeof why);
         assert(d);
         static const char *files[2] = {"ENEMY6/CLOUD.LZS", "FIELD/CLOUD.BCX"};
+        uint8_t *tdb_lzs, *tdb;                                 /* the field faces' eyes and mouth */
+        uint32_t tdb_lzs_size, tdb_size;
+        int kt = pe_imp_disc_find(d, "FIELD/FIELD.TDB");
+        assert(kt >= 0 && !pe_imp_disc_read(d, kt, &tdb_lzs, &tdb_lzs_size, why, sizeof why));
+        assert(!ff7_lzs(tdb_lzs, tdb_lzs_size, &tdb, &tdb_size));
+        assert(ff7_field_face("FIELD/CLOUD.BCX") == 0 && ff7_field_face("FIELD/VINCENT.BCX") == 8 && ff7_field_face("FIELD/X.BCX") < 0);
         for (int i = 0; i < 2; i++) {
             uint8_t *data, *raw;
             uint32_t size, raw_size;
@@ -336,14 +342,24 @@ static void disc(const char *cue) {
             assert(k >= 0 && !pe_imp_disc_read(d, k, &data, &size, why, sizeof why));
             assert(!ff7_lzs(data, size, &raw, &raw_size));
             PeImpModel m;
-            int r = i ? ff7_field_parse(raw, raw_size, &m, why, sizeof why) : ff7_battle_parse(raw, raw_size, &m, why, sizeof why);
+            int r = i ? ff7_field_parse(raw, raw_size, tdb, tdb_size, 0, &m, why, sizeof why)
+                      : ff7_battle_parse(raw, raw_size, &m, why, sizeof why);
             printf("  %s: %s%s\n", files[i], r ? "refused: " : "read", r ? why : "");
             assert(!r);
             printf("    %u colour faces, %u textured, joints from y %d (head) to %d (foot)\n", (unsigned)faces_of(&m, 1),
                    (unsigned)faces_of(&m, 0), (int)m.pos[8][1], (int)m.pos[4][1]);
+            if (i) {                                            /* the field face: 6 decals on a 64 x 192 picture */
+                assert(faces_of(&m, 0) == 6 && m.w == 64 && m.h == 192 && m.pal_rows == 1);
+                int eye = 0;
+                for (uint32_t t = 0; t < 64u * 32u; t++) eye += m.image[t] != 0;
+                assert(eye > 200 && m.pal[0][0] != 0);          /* the eyes drawn; colour 0 the skin */
+            } else {                                            /* battle: no palette row left see-through */
+                for (uint32_t r = 0; r < m.pal_rows; r++) assert(m.pal[r][0] != 0);
+            }
             pe_imp_model_free(&m);
             free(raw), free(data);
         }
+        free(tdb), free(tdb_lzs);
         pe_imp_disc_close(d);
     }
     PeImpScan sc;

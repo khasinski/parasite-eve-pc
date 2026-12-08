@@ -6,8 +6,9 @@ readers (`mods/pe_src_ff7/pe_src_ff7_model.c`), Model v3 colours, the colour bak
 and field models (Cloud, Barret, Tifa, Aerith, Yuffie, Vincent, Cid, and Cloud's detailed battle
 model HICLOUD: 15 costumes) fit and build as costumes that pass the game's skin check and draw in
 the Wardrobe's preview code. Red XIII and Cait Sith (a moogle carrying a cat) are left out: not
-shaped like a person (a Cait Sith table was tried; the moogle comes out a shapeless lump). Not done
-yet: the field face texture (FIELD.TDB), weapons, FF8. Not yet worn in the running game.
+shaped like a person (a Cait Sith table was tried; the moogle comes out a shapeless lump). The
+faces are drawn: battle eyes and mouths from each model's own TIM, field ones from FIELD.TDB. Not
+done yet: weapons, FF8. Not yet worn in the running game.
 
 Scope of this pass: FF7 battle models, FF7 field ("chibi") models, FF7 weapons; FF8 one model per
 character plus weapons. Done for the first pass: one FF7 battle model and one field model import
@@ -48,7 +49,22 @@ Bones are 4 B: `s16 length, s8 parent (-1 root), u8 has-mesh`. Parts are 32 B he
 their bone and counting eight polygon kinds (textured Gouraud/flat quads and triangles, flat and
 Gouraud triangles and quads) with u8 vertex indices. Cloud: 22 bones, 15 parts, 3 animations;
 again only the head has textured faces (6). The BCX carries **no texture**: the face texture
-is in `FIELD/FIELD.TDB` (*from the docs*; to be confirmed).
+is in `FIELD/FIELD.TDB` (confirmed on CD1).
+
+**FIELD.TDB** (LZS): u32 size, u16 textures (127), u16 palettes (34), u32 offset of the textures,
+u32 offset of the palettes. A texture is 32 x 32 at 4 bits (512 B), a palette 16 colours. Each
+party member has a face number (the BCX names in order: CLOUD 0, EARITH 1, BALLET 2, TIFA 3, RED 4,
+CID 5, YUFI 6, KETCY 7, VINCENT 8) picking palette `face` and, standing still, eye texture
+`face * 8` for both eyes and texture 126 (closed, blank) for the mouth. In the BCX part header,
++3 counts texture coordinates, +12 texture words, +16/+18/+20 give the offsets (from the part's
+data) of the texture coordinates, the texture words and one flag byte per textured face; the flag
+picks a word whose low 6 bits say eyes (0), mouth (1) or the room's own (2). The reader pairs each
+BCX with FIELD.TDB and builds a 64 x 192 picture: both eyes at the top, the mouth at v 160.
+
+**See-through colour.** Colour 0 (0x0000) of the face palettes, battle and field, is see-through
+on the PS1: the head's own colour shows round the eyes. The reader fills it with the skin: the
+colour the head's colour faces give the corners they share with the textured faces (field: the
+mouth's; battle: those whose texel is see-through, so not where the eyes meet hair or a headband).
 
 ### FF8 (all discs): one `FF8DISCn.IMG` archive
 The ISO holds only `FF8DISC1.IMG` (636 MB) and the executable: no file names. The importer needs
@@ -164,7 +180,7 @@ layouts (enemies) are passed over quietly.
 ## 6. Order of work
 
 1. FF7 battle Cloud: reader, pose, remap, Model v3 colours, builder bake, Wardrobe preview. Done.
-2. FF7 field Cloud: done, without the FIELD.TDB face texture (the face is its colour faces).
+2. FF7 field Cloud: done; the FIELD.TDB face texture too.
 3. The rest of FF7's party and naming tables: done (not Red XIII or Cait Sith). Weapons next.
 4. FF8: IMG file table, the one-model-per-character pick, weapons.
 

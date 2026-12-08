@@ -927,7 +927,9 @@ BALLET is Barret). Each is posed in the first frame of its first animation, rema
 15-part order and scaled (battle x3, field x4); its colour faces are kept (Model v3) and baked into
 texture by the fit layer. Skeletons are read by their layout, one table per party member (battle:
 Cloud, HICLOUD, Barret, Tifa, Aerith, Yuffie, Vincent, Cid; field: the same but HICLOUD); Red XIII
-and Cait Sith aren't shaped like a person and, like enemies, are passed over. They fit as costumes
+and Cait Sith aren't shaped like a person and, like enemies, are passed over. Faces are textured:
+battle eyes and mouths from the model's own TIM, field ones from `FIELD/FIELD.TDB` (read as the
+BCX's companion), with the PS1's see-through colour filled with the skin. They fit as costumes
 like the RE players. Design and plan: [IMPORT_FF7_FF8.md](../docs/IMPORT_FF7_FF8.md).
 `mod-ff7-model` tests it on made-up models and, with `PE_TEST_FF7_DISC` (and `PE_TEST_DISC` for the
 costume builds), on CD1.
