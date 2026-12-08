@@ -166,6 +166,7 @@ static struct {
     RenderLightColor light, saved_light;               /* the room's light (from the shell room), the PE room's */
     s8 tint_level, saved_tint_level;
     u8 shade, light_up, light_down;                    /* Aya's lighting in the room, given to every actor */
+    s16 saved_sound_near, saved_sound_far;             /* G4: Akao_Calc3DPan depth bounds during off-map battle */
 } s_backdrop;
 static struct { int kind; double x, z; } s_marks[PE_RE_STAGE_MARKS];   /* draw_marks */
 static RenderColorTrianglePacket s_mark_packets[2][PE_RE_STAGE_MARKS];
@@ -965,6 +966,20 @@ static void restore_effect_textures(void);
 static void clear_field_texture(void);
 static void free_door_meshes(void);
 
+static GteMatrix backdrop_view_matrix(void) {
+    GteMatrix v = s_camera.view;
+    const double delta[3] = {
+        (s_backdrop.room[0] - s_camera.eye[0]) / RE_UNITS_PER_PE_UNIT - s_backdrop.anchor[0],
+        (s_backdrop.room[1] - s_camera.eye[1]) / RE_UNITS_PER_PE_UNIT - s_backdrop.anchor[1],
+        (s_backdrop.room[2] - s_camera.eye[2]) / RE_UNITS_PER_PE_UNIT - s_backdrop.anchor[2]
+    };
+    for (int row = 0; row < 3; row++) {
+        const s16 *m = v.m[row];
+        v.t[row] = (s32)lround((m[0] * delta[0] + m[1] * delta[1] + m[2] * delta[2]) / 4096.0);
+    }
+    return v;
+}
+
 static void backdrop_off(int restore) {
     battle_walk_off();
     battle_angles_back();
@@ -975,6 +990,8 @@ static void backdrop_off(int restore) {
         if (c->matrixWords) *(GteMatrix *)c->matrixWords = s_backdrop.saved_view;
         if (c->projectionDistance) *c->projectionDistance = s_backdrop.saved_distance;
         c->lightTint = s_backdrop.saved_light, c->meshTintLevel = s_backdrop.saved_tint_level;
+        g_GameState.bank_value_f8 = s_backdrop.saved_sound_near;
+        g_GameState.bank_value_fa = s_backdrop.saved_sound_far;
         /* the room stays up through a battle: its current camera's picture (the battle may have
          * changed camera); else what the battle covered */
         const uint16_t *pages = s_show && s_picture ? s_picture : s_backdrop.saved_pages;
@@ -1007,6 +1024,14 @@ static void backdrop_on(const FieldActor *aya) {
     s_backdrop.saved_view = *(GteMatrix *)c->matrixWords;
     s_backdrop.saved_distance = *c->projectionDistance;
     s_backdrop.saved_light = c->lightTint, s_backdrop.saved_tint_level = c->meshTintLevel;
+    s_backdrop.saved_sound_near = g_GameState.bank_value_f8;
+    s_backdrop.saved_sound_far = g_GameState.bank_value_fa;
+    /* G4: immediately publish the anchored RE2 view matrix and PE's standard 3D audio depth range
+     * so Akao_Calc3DPan projects positional battle sounds accurately from frame 0 at the anchor. */
+    *(GteMatrix *)c->matrixWords = backdrop_view_matrix();
+    *c->projectionDistance = s_camera.distance;
+    g_GameState.bank_value_f8 = 0x100;
+    g_GameState.bank_value_fa = 0x800;
     DrawSync(0);
     if ((s_backdrop.saved_pages = malloc(PIC_W * PIC_H * sizeof *s_backdrop.saved_pages)) != NULL) {
         StoreImage(&r, s_backdrop.saved_pages);
@@ -1021,16 +1046,7 @@ static void backdrop_on(const FieldActor *aya) {
  * actors drawn through the same view (`out`). */
 static void backdrop_camera(PeHookFieldCamera *out) {
     GeomScrollCoordinates *c = &g_GeomScroll.state.position;
-    GteMatrix v = s_camera.view;
-    const double delta[3] = {
-        (s_backdrop.room[0] - s_camera.eye[0]) / RE_UNITS_PER_PE_UNIT - s_backdrop.anchor[0],
-        (s_backdrop.room[1] - s_camera.eye[1]) / RE_UNITS_PER_PE_UNIT - s_backdrop.anchor[1],
-        (s_backdrop.room[2] - s_camera.eye[2]) / RE_UNITS_PER_PE_UNIT - s_backdrop.anchor[2]
-    };
-    for (int row = 0; row < 3; row++) {
-        const s16 *m = v.m[row];
-        v.t[row] = (s32)lround((m[0] * delta[0] + m[1] * delta[1] + m[2] * delta[2]) / 4096.0);
-    }
+    const GteMatrix v = backdrop_view_matrix();
     *(GteMatrix *)c->matrixWords = v;
     *(GteMatrix *)out->matrix = v;
     out->distance = s_camera.distance;

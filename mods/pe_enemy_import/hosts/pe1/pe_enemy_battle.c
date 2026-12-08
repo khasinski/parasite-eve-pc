@@ -919,8 +919,16 @@ static int pe_on_tim_upload(void *ctx, void *user) {
 }
 
 static int pe_vram_reserved(int x, int y, int w, int h) {
-    /* Keep out of PE's system font / menu / victory UI CLUT band below the two 224-line display pages. */
+    /* G5: Fixed PE1 battle VRAM map so first-frame enemy pack placement (before any battle frames
+     * are sampled) never overwrites PE's display buffers, fonts, battle HUD, or FieldFX pages:
+     *   (0, 0, 320, 448)     two 320x224 display/draw buffers
+     *   (0, 448, 320, 64)    battle HUD (0x100,0x1E0), HUD CLUTs (0x130,0x1F8..0x1FD), FieldFX CLUTs
+     *   (320, 0, 192, 256)   system/dialogue font (0x140,0) + battle status/end-panel font (0x1C0,0)
+     *   (832, 256, 192, 256) FieldFX weapon/spell effect pages (0x340,0x100 and 0x380,0x100) */
+    if (pe_overlap(x, y, w, h, 0, 0, 320, 448)) return 1;
     if (pe_overlap(x, y, w, h, 0, 448, 320, 64)) return 1;
+    if (pe_overlap(x, y, w, h, 320, 0, 192, 256)) return 1;
+    if (pe_overlap(x, y, w, h, 832, 256, 192, 256)) return 1;
     for (int i = 0; i < s_ui_upload_count; i++) {
         const RECT *r = &s_ui_uploads[i];
         if (pe_overlap(x, y, w, h, r->x, r->y, r->w, r->h)) return 1;

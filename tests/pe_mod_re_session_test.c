@@ -11,6 +11,7 @@
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_room.h"
+#include "pe_re_battle.h"
 #include "pe_re_music.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
@@ -31,6 +32,14 @@ static void rect(int16_t x[4], int16_t z[4], int x0, int z0, int x1, int z1) {
 
 #define ROOMS_MAX 512
 static const char *s_store = "pe-re-session-test/store";
+
+static int always_in_view(const PeReEnemyPlacement *p) { (void)p; return 1; }
+
+static int has_catalog_asset(const PeImpAsset *assets, int count, const char *id) {
+    for (int i = 0; i < count; i++)
+        if (!strcmp(assets[i].id, id)) return 1;
+    return 0;
+}
 
 static int clear_approach(double x, double z, double target_x, double target_z) {
     (void)x; (void)z; (void)target_x; (void)target_z;
@@ -2769,7 +2778,8 @@ int main(int argc, char **argv) {
     PeImpScan sc;
     pe_imp_registry_reset();
     CHECK(!pe_imp_add_reader(&g_re2_logic_ps1) && !pe_imp_add_reader(&g_re2_rooms_ps1) && !pe_imp_add_reader(&g_re2_items_ps1) &&
-          !pe_imp_add_reader(&g_re2_door_ps1) &&
+          !pe_imp_add_reader(&g_re2_door_ps1) && !pe_imp_add_reader(&g_re2_sound_ps1) && !pe_imp_add_reader(&g_re2_voice_ps1) &&
+          !pe_imp_add_reader(&g_re2_core_effects_ps1) &&
           !pe_imp_add_reader(&g_re2_core_bank_ps1) && !pe_imp_add_reader(&g_re2_core_palette_ps1));
     CHECK(!pe_imp_set_naming("re2", g_re2_naming));
     CHECK(!pe_imp_scan(s_store, re2, NULL, &sc));
@@ -3246,6 +3256,157 @@ int main(int argc, char **argv) {
      * have no free floor near (stairs and slopes count as solid for now; the stage walks Aya freely
      * until she's clear): 7 of 263 on disc 1, was 40 before floors. Guard the count. */
     CHECK(missing * 20 <= doors && no_camera == 0 && stuck * 20 <= doors);
+
+    /* Phase 4 floor check (1-03 / multi-floor rooms): only enemies on Aya's floor join a battle. */
+    {
+        static const struct { uint32_t st, rm; int b; const char *name; } rooms_try[] = {
+            {0, 0x03, 1, "1-03B"}, {5, 0x0E, 0, "6-0E"}, {0, 0x00, 0, "1-00"}
+        };
+        const PeReBattleRules *rules = pe_re_battle_rules("re2");
+        CHECK(rules != NULL);
+        int verified = 0;
+        for (size_t r = 0; rules && !verified && r < sizeof rooms_try / sizeof rooms_try[0]; r++) {
+            static PeReSession v;
+            const int started = rooms_try[r].b
+                ? !pe_re_session_start_b(&v, s_store, pe_re_game_named("re2"), scenario, why, sizeof why)
+                : !pe_re_session_start(&v, s_store, pe_re_game_named("re2"), scenario, why, sizeof why);
+            if (!started || pe_re_session_enter(&v, s_store, rooms_try[r].st, rooms_try[r].rm, 0, 0, 0, 0, why, sizeof why))
+                continue;
+            for (int f = 0; f < 30; f++) pe_re_session_tick(&v);
+            PeReEnemyPlacement e[PE_RE_ENEMIES_MAX];
+            int ne = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+            int c0 = 0, c1 = 0, last_c0 = -1, last_c1 = -1;
+            for (int i = 0; i < ne; i++) {
+                if (!rules->combatant(&v, &e[i])) continue;
+                if (e[i].floor == 0) c0++, last_c0 = i;
+                else c1++, last_c1 = i;
+            }
+            if (c0 + c1 < 2) { pe_re_session_end(&v); continue; }
+            if (c0 == 0 && last_c1 >= 0) {
+                v.run.works[2 + e[last_c1].slot][PE_RE_MEMBER_NFLOOR] = 0;
+                ne = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+            } else if (c1 == 0 && last_c0 >= 0) {
+                v.run.works[2 + e[last_c0].slot][PE_RE_MEMBER_NFLOOR] = 1;
+                ne = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+            }
+            c0 = c1 = 0;
+            int lead0 = -1, lead1 = -1;
+            for (int i = 0; i < ne; i++) {
+                if (!rules->combatant(&v, &e[i])) continue;
+                if (e[i].floor == 0) { c0++; if (lead0 < 0) lead0 = i; }
+                else { c1++; if (lead1 < 0) lead1 = i; }
+            }
+            CHECK(lead0 >= 0 && lead1 >= 0);
+            if (lead0 >= 0) {
+                PeReBattle b;
+                pe_re_battle_init(&b);
+                v.floor = 0;
+                CHECK(pe_re_battle_begin(&b, &v, rules, &e[lead0], always_in_view) == 0);
+                CHECK(b.initial_count > 0 && b.initial_count <= c0);
+                for (int i = 0; i < b.initial_count; i++) {
+                    int found = 0;
+                    for (int j = 0; j < ne; j++)
+                        if (e[j].slot == b.initial_slots[i]) { found = 1; CHECK(e[j].floor == 0); }
+                    CHECK(found);
+                }
+            }
+            if (lead1 >= 0) {
+                PeReBattle b;
+                pe_re_battle_init(&b);
+                v.floor = e[lead1].floor;
+                CHECK(pe_re_battle_begin(&b, &v, rules, &e[lead1], always_in_view) == 0);
+                CHECK(b.initial_count > 0 && b.initial_count <= c1);
+                for (int i = 0; i < b.initial_count; i++) {
+                    int found = 0;
+                    for (int j = 0; j < ne; j++)
+                        if (e[j].slot == b.initial_slots[i]) { found = 1; CHECK(e[j].floor == v.floor); }
+                    CHECK(found);
+                }
+            }
+            printf("battle floor check (%s): %d enemies (%d floor-0 combatants, %d other-floor combatants), floor filter passed\n",
+                   rooms_try[r].name, ne, c0, c1);
+            pe_re_session_end(&v);
+            verified = 1;
+        }
+        CHECK(verified);
+    }
+
+    /* Item 3/6 replay coverage: 1-01 Kendo, 1-09 crows, 2-04 Licker, 4-0A Alligator, 7-02 Tyrant. */
+    {
+        static const struct { uint32_t st, rm; const char *label; } scenes[] = {
+            {0, 0x01, "1-01 Kendo"}, {0, 0x09, "1-09 Crows"}, {1, 0x04, "2-04 Licker"},
+            {3, 0x0A, "4-0A Alligator"}, {6, 0x02, "7-02 Super Tyrant"}
+        };
+        int checked = 0;
+        for (size_t i = 0; i < sizeof scenes / sizeof scenes[0]; i++) {
+            static PeReSession v;
+            if (!pe_re_session_start(&v, s_store, pe_re_game_named("re2"), scenario, why, sizeof why) &&
+                !pe_re_session_enter(&v, s_store, scenes[i].st, scenes[i].rm, 0, 0, 0, 0, why, sizeof why)) {
+                for (int f = 0; f < 60; f++) pe_re_session_tick(&v);
+                CHECK(v.run.ran && v.run.skipped == 0);
+                checked++;
+                pe_re_session_end(&v);
+            }
+        }
+        printf("RE2 replay coverage scenes: %d of 5 entered and ticked with 0 skipped opcodes\n", checked);
+        CHECK(checked == 5);
+    }
+
+    /* Item 6 audio cue & common effect coverage sweep across every room and player variant on disc. */
+    {
+        PeImpAsset *assets = NULL;
+        const int nassets = pe_imp_catalog_assets(s_store, "re2", &assets);
+        CHECK(nassets > 0 && assets != NULL);
+        int room_sounds = 0, core_sounds = 0, voice_assets = 0, core_effects = 0;
+        for (int i = 0; i < nassets; i++) {
+            if (!strncmp(assets[i].id, "re2:sound/room", 14)) room_sounds++;
+            else if (!strncmp(assets[i].id, "re2:sound/core", 14)) core_sounds++;
+            else if (!strncmp(assets[i].id, "re2:voice/", 10)) voice_assets++;
+            else if (!strncmp(assets[i].id, "re2:effects/core", 16)) core_effects++;
+        }
+        int audio_rooms = 0, se_fired = 0, se_hit = 0, se_miss = 0, xa_fired = 0, xa_hit = 0, xa_miss = 0;
+        for (uint32_t pl = 0; pl < 2; pl++)
+            for (uint32_t st = 0; st < 7; st++)
+                for (uint32_t rm = 0; rm < 64; rm++) {
+                    char lid[PE_IMP_ID_MAX];
+                    PeImpRoomLogic *rl = NULL;
+                    pe_re_logic_id("re2", st, rm, pl, lid, sizeof lid);
+                    if (pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0)) continue;
+                    static PeReScdRun run;
+                    memset(&fresh, 0, sizeof fresh);
+                    pe_re_scd_run(rl, &fresh.flags, NULL, &run);
+                    audio_rooms++;
+                    for (int f = 0; f < 120; f++) {
+                        pe_re_scd_tick(rl, &fresh.flags, NULL, &run);
+                        for (unsigned c = 0; c < run.sound_count; c++) {
+                            char sid[64];
+                            snprintf(sid, sizeof sid, "re2:sound/room%x%02x%u/wave%02u", st + 1, rm, pl, run.sound_cues[c]);
+                            se_fired++;
+                            if (has_catalog_asset(assets, nassets, sid)) se_hit++;
+                            else se_miss++;
+                        }
+                        run.sound_count = 0;
+                        if (run.voice_pending) {
+                            char vid[64];
+                            snprintf(vid, sizeof vid, "re2:voice/%u/%u/%u", pl, run.voice_mode ? 0 : st + 1, run.voice_track);
+                            run.voice_pending = 0;
+                            if (pl == scenario) {
+                                xa_fired++;
+                                if (has_catalog_asset(assets, nassets, vid)) xa_hit++;
+                                else xa_miss++;
+                            }
+                        }
+                    }
+                    free(rl);
+                }
+        printf("RE2 audio coverage: %d room variants, catalog has %d room sounds, %d core sounds, %d voices, %d core effects; "
+               "fired SE %d (%d resolved, %d missing), disc-player XA %d (%d resolved, %d missing)\n",
+               audio_rooms, room_sounds, core_sounds, voice_assets, core_effects,
+               se_fired, se_hit, se_miss, xa_fired, xa_hit, xa_miss);
+        CHECK(audio_rooms >= 100 && room_sounds > 0 && core_sounds > 0 && voice_assets > 0 && core_effects > 0);
+        CHECK(se_miss == 0 && xa_miss == 0);
+        free(assets);
+    }
 
     printf(s_fail ? "re session FAILED\n" : "re session passed\n");
     return s_fail;
