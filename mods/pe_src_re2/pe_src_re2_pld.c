@@ -226,7 +226,30 @@ const char g_re2_naming[] =
     " \"player/pl0c\": {\"id\": \"player/hunk\", \"name\": \"HUNK\"},"
     " \"player/pl0d\": {\"id\": \"player/tofu\", \"name\": \"Tofu\"},"
     " \"player/pl0e\": {\"id\": \"player/ada\", \"name\": \"Ada\"},"
-    " \"player/pl0f\": {\"id\": \"player/sherry\", \"name\": \"Sherry\"}}";
+    " \"player/pl0f\": {\"id\": \"player/sherry\", \"name\": \"Sherry\"},"
+    /* the people among the enemies (pe_src_re2_emd.c): ids kept, names only. Numbers as BioRand's
+     * Re2EnemyIds (MIT); Irons, Kendo and Marvin checked by sight, the rest agree by height and by
+     * which disc holds them. EM4B (the Mayor's daughter) has one bone. */
+    " \"enemy/em40\": {\"name\": \"Chief Irons\"},"
+    " \"enemy/em41\": {\"name\": \"Ada (NPC)\"},"
+    " \"enemy/em42\": {\"name\": \"Chief Irons (2)\"},"
+    " \"enemy/em43\": {\"name\": \"Ada (NPC 2)\"},"
+    " \"enemy/em44\": {\"name\": \"Ben\"},"
+    " \"enemy/em45\": {\"name\": \"Sherry (pendant)\"},"
+    " \"enemy/em46\": {\"name\": \"Ben (2)\"},"
+    " \"enemy/em47\": {\"name\": \"Annette\"},"
+    " \"enemy/em48\": {\"name\": \"Kendo\"},"
+    " \"enemy/em49\": {\"name\": \"Annette (2)\"},"
+    " \"enemy/em4a\": {\"name\": \"Marvin\"},"
+    " \"enemy/em4b\": {\"name\": \"Mayor's daughter\"},"
+    " \"enemy/em4f\": {\"name\": \"Sherry (jacket)\"},"
+    " \"enemy/em50\": {\"name\": \"Leon (RPD, NPC)\"},"
+    " \"enemy/em51\": {\"name\": \"Claire (NPC)\"},"
+    " \"enemy/em54\": {\"name\": \"Leon (bandaged)\"},"
+    " \"enemy/em55\": {\"name\": \"Claire (no jacket)\"},"
+    " \"enemy/em58\": {\"name\": \"Leon (cap, tank top)\"},"
+    " \"enemy/em59\": {\"name\": \"Claire (cowgirl)\"},"
+    " \"enemy/em5a\": {\"name\": \"Leon (black leather)\"}}";
 
 int re2_object_parse(const uint8_t *data, uint32_t size, uint32_t md1, uint32_t tim, PeImpModel *m, char *why, size_t n) {
     Buf x = {data, size};

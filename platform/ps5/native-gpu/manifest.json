@@ -4754,7 +4754,7 @@
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1.c",
-      "sha256": "0de3141d133d614729693b30d9e405bbb1b86a260ceb7693730d2d5ebe728d4f"
+      "sha256": "2bcdfdb654a1f5ce93a11746d05c85d1fb01d94100e39d5a7f1c35f53266156e"
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1.h",
@@ -4774,7 +4774,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2.c",
-      "sha256": "e93ff2e401f2846d02cd53b3841e04d9e56e7384cfcc4effa06e8269863a5c42"
+      "sha256": "322b9256f75336c733f065b7fe84221d2775551221743cef91f14b0a63dc6c3a"
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2.h",
@@ -4782,7 +4782,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_pld.c",
-      "sha256": "79834912e006a89a480d6bccfcedd42195622bb62b7a1f0cc11c5b0398063f85"
+      "sha256": "1c26c100614c3cfbb52aaed9d19527c5caf33bbde10d253c2878829f1504c8c3"
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_music.c",
