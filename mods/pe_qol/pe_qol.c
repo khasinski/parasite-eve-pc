@@ -14,6 +14,7 @@ void pe_dialogue_skip_register(const char *mod_id);
 void pe_quick_send_register(const char *mod_id);
 void pe_charms_register(const char *mod_id);
 void pe_field_weapon_register(const char *mod_id);
+void pe_chrysler_elevator_register(const char *mod_id);
 void pe_minimap_register(const char *mod_id);
 void pe_minimap_shutdown(void);
 void pe_hidden_sparkles_register(const char *mod_id);
@@ -33,6 +34,7 @@ static int qol_init(void) {
     pe_dialogue_skip_register(MOD_ID);
     pe_charms_register(MOD_ID);
 #ifndef PE_PS5_GPU_NATIVE
+    pe_chrysler_elevator_register(MOD_ID);
     pe_hidden_sparkles_register(MOD_ID);
 #endif
     return 0;

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "pe_hooks.h"
 #include "pe1/script_expression.h"
 #include "pe1/fixed_point.h"
 #include "pe1/battle_runtime.h"
@@ -134,8 +135,15 @@ int Script_DispatchCmd(int **args) {
     case 1: {
         u32 mask;
         u32 state;
+        PeHookScriptPad pad;
         state = g_FieldPadPressed;
         mask = *args[1];
+        pad.mode = mode;
+        pad.mask = mask;
+        pad.state = state;
+        if (PE_HOOK(PE_HOOK_SCRIPT_PAD, &pad)) {
+            state = pad.state;
+        }
         if ((state & mask) == mask) {
             *args[2] = 1;
         } else {
