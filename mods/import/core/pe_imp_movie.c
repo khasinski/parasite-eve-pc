@@ -369,9 +369,10 @@ static int stream_fail(char *why, size_t n, const char *msg) {
 }
 
 static int stream_push_frame(PeImpMovieStream *s, const uint8_t *bytes, uint32_t size, uint32_t sector) {
-    if (s->fq_count == s->fq_cap) {
+    if (s->fq_head + s->fq_count == s->fq_cap) {
         if (s->fq_head) {
-            memmove(s->fq, s->fq + s->fq_head, s->fq_count * sizeof *s->fq);
+            if (s->fq_count)
+                memmove(s->fq, s->fq + s->fq_head, s->fq_count * sizeof *s->fq);
             s->fq_head = 0;
         }
         if (s->fq_count == s->fq_cap) {
