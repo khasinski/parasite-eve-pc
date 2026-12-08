@@ -4,7 +4,7 @@
 # are available in standard builds, but the original text remains the default and no pack ships.
 # pe_fonts adds F1 > Font (Original, or a picture from mods/fonts/); Original is the default.
 set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_rewards pe_catalog pe_shops pe_collection pe_wardrobe pe_styles pe_stacks pe_warp pe_quicksave pe_cheats pe_ammo_types pe_phone pe_randomizer
-    pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_import)   # F1 > Import: source games first, then the page
+    pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_src_ff8 pe_import)   # F1 > Import: source games first, then the page
 if(NOT PE_PS5_GAME)
     list(PREPEND pe_default_mods pe_assets)
     list(REMOVE_ITEM pe_default_mods pe_import)
@@ -52,6 +52,7 @@ set(pe_import_core_sources
     import/core/pe_imp_disc_pool.c  # per-thread LRU pool of open disc handles for on-demand loads
     import/core/pe_imp_scan_mt.c    # host-free parallel-for runner for deterministic disc scanning
     import/core/pe_imp_rofs.c       # RE3 PC rofs*.dat archives, a game folder read like a disc
+    import/core/pe_imp_ff8_img.c    # FF8 PS1 FF8DISC?.IMG monolithic archive virtual entries
     import/core/pe_imp_json.c       # a small bounded JSON reader and writer (no cJSON on PS5)
     import/core/pe_imp_sha256.c     # store keys
     import/core/pe_imp_model.c      # the Model type: check, store, load
@@ -738,6 +739,10 @@ if(BUILD_TESTING)
     pe_feature_test(dc1 ${PROJECT_SOURCE_DIR}/tests/pe_mod_dc1_test.c ${pe_import_sources}
         pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/pe_src_dc1_sound.c)
     target_include_directories(test-mod-dc1 PRIVATE import/core pe_src_dc1)
+    # The FF8 battle character reader on a made-up .DAT; PE_TEST_FF8_DISC adds all 17 party models.
+    pe_feature_test(ff8 ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff8_test.c ${pe_import_sources}
+        pe_src_ff8/pe_src_ff8_model.c)
+    target_include_directories(test-mod-ff8 PRIVATE import/core pe_src_ff8)
     # Music playback on made-up songs; PE_TEST_RE2_DISC adds RE2's MAIN00 (PE_TEST_SEQ_WAV writes it out).
     pe_feature_test(seq ${PROJECT_SOURCE_DIR}/tests/pe_mod_seq_test.c ${pe_import_sources}
         pe_src_re2/pe_src_re2_music.c pe_src_re1/pe_src_re1_music.c pe_src_re3/pe_src_re3_music.c)

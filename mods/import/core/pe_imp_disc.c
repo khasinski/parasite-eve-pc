@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_imp_ff8_img.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_rofs.h"
 
@@ -225,6 +226,10 @@ PeImpDisc *pe_imp_disc_open(const char *path, char *why, size_t n) {
     }
     d->count = (uint32_t)(size / d->sector);
     if (walk(d, why, n)) goto bad;
+    if (pe_imp_ff8_img_expand(d, add_file)) {
+        fail(why, n, "%s has too many files", d->label);
+        goto bad;
+    }
     return d;
 bad:
     pe_imp_disc_close(d);

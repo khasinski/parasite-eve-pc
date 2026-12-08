@@ -22,10 +22,11 @@
 #include "pe_re_play_runtime.h"
 
 extern const PeMod pe_mod_pe_src_re1, pe_mod_pe_src_re2, pe_mod_pe_src_re3, pe_mod_pe_src_dc1,
-    pe_mod_pe_src_ff7, pe_mod_pe_import;
+    pe_mod_pe_src_ff7, pe_mod_pe_src_ff8, pe_mod_pe_import;
 
 static const PeMod *const s_mods[] = { &pe_mod_pe_src_re1, &pe_mod_pe_src_re2, &pe_mod_pe_src_re3,
-                                        &pe_mod_pe_src_dc1, &pe_mod_pe_src_ff7, &pe_mod_pe_import, NULL };
+                                        &pe_mod_pe_src_dc1, &pe_mod_pe_src_ff7, &pe_mod_pe_src_ff8,
+                                        &pe_mod_pe_import, NULL };
 
 /* A host with no hooks of its own; FF7's reader starts off, as a host's default would have it. */
 static int default_on(const PeMod *mod) { return strcmp(mod->id, "pe_src_ff7") != 0; }
@@ -278,15 +279,15 @@ int main(void) {
     pe_imp_mkdirs(PE_HOST_FREE_DIR);                         /* the "preferences" folder: the build's */
     pe_mod_core_open(PE_HOST_FREE_DIR "/prefs.ini", 0);
     pe_mod_core_start_mods(s_mods);                          /* every init, in dependency order */
-    CHECK(pe_mod_core_count() == 6);
-    CHECK(pe_mod_core_running_count() == 5);                 /* all but FF7's reader */
+    CHECK(pe_mod_core_count() == 7);
+    CHECK(pe_mod_core_running_count() == 6);                 /* all but FF7's reader */
     /* The import menu needs only the guest readers: it runs on a host with none of PE1's mods. */
-    CHECK(pe_mod_is_running("pe_src_re2") && pe_mod_is_running("pe_import") && !pe_mod_is_running("pe_src_ff7"));
+    CHECK(pe_mod_is_running("pe_src_re2") && pe_mod_is_running("pe_src_ff8") && pe_mod_is_running("pe_import") && !pe_mod_is_running("pe_src_ff7"));
     CHECK(pe_mod_requested("pe_src_re1") && !pe_mod_requested("pe_src_ff7"));
     CHECK(pe_menu_row_count() >= 20);                          /* Manage mods: All mods and a row each */
     CHECK(pe_imp_readers() > 0);
     {   /* every guest's person rig fits a host skeleton that isn't Aya's */
-        const char *games[] = {"re1", "re2", "re3", "dc1"};
+        const char *games[] = {"re1", "re2", "re3", "dc1", "ff8"};
         for (unsigned i = 0; i < sizeof games / sizeof games[0]; i++) {
             const struct PeImpRig *rig = pe_imp_rig_for_game(games[i]);
             PeImpRig out;

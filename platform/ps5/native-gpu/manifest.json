@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "e69cb99952b9adab5ccd1f454fda5aa15b72942fe444b661c8075d28e9c798cb"
+      "sha256": "dce203333f816d3235881fbdbd8ebc7b6749361335d3f497915d2ae826bb0472"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4958,7 +4958,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_disc.c",
-      "sha256": "5a815aa4326f11f26b56b2f1116a2efd8c981594c001c23d18ef59d43957b6cd"
+      "sha256": "2f1aba885d22758b9efe68220ec0f6ef01d136f3dc7f4a176016cb440e8b4000"
     },
     {
       "path": "mods/import/core/pe_imp_disc_pool.c",
