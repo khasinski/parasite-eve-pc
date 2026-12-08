@@ -75,6 +75,12 @@ static int read_voice(const uint8_t *data, uint32_t size, const char *path, PeIm
             ++count;
         }
         if (!count) continue;
+        char id[32];
+        snprintf(id, sizeof id, "voice/%u/%u/%u", player, stage, i);
+        if (pe_imp_sink_indexing(sink)) {
+            if (pe_imp_emit(sink, PE_IMP_SONG, id, id, NULL)) return -1;
+            continue;
+        }
         PeImpSong *song = pe_imp_song_alloc(PE_IMP_SONG_PSX_XA, 16, 0, 0, count * 2304u);
         if (!song) { snprintf(why, n, "XA cue exceeds asset budget"); return -1; }
         memcpy(song->payload, "XAS1", 4);
@@ -86,8 +92,6 @@ static int read_voice(const uint8_t *data, uint32_t size, const char *path, PeIm
         for (unsigned k = 0; k < count; ++k)
             memcpy(song->payload + 16 + 2304u * k,
                    data + (size_t)(first + k * 16) * PE_IMP_XA_RECORD + 4, 2304);
-        char id[32];
-        snprintf(id, sizeof id, "voice/%u/%u/%u", player, stage, i);
         if (pe_imp_emit(sink, PE_IMP_SONG, id, id, song)) return -1;
     }
     return 0;

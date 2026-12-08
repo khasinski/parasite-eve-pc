@@ -261,6 +261,8 @@ typedef struct PeImpSink PeImpSink;
 int pe_imp_emit(PeImpSink *s, uint32_t type, const char *proposed, const char *name, void *obj);
 /* Catalog another ID for the last emitted object, sharing its stored data. */
 int pe_imp_emit_alias(PeImpSink *s, const char *proposed, const char *name);
+/* 1 while scanning a disc to index asset IDs (pe_imp_emit accepts obj == NULL in this mode). */
+int pe_imp_sink_indexing(const PeImpSink *s);
 typedef int (*PeImpReadFn)(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink,
                            char *why, size_t n);
 typedef int (*PeImpReadPairFn)(const uint8_t *primary, uint32_t primary_size,

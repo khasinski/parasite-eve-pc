@@ -53,11 +53,22 @@ int pe_imp_spu_emit(PeImpSink *sink, const char *bank, unsigned wave,
 {
     if (!bytes || bytes % PE_IMP_SPU_BLOCK)
         return reject(why, n, "invalid SPU waveform size");
-    PeImpSound *clip = pe_imp_sound_alloc(PREVIEW_RATE, bytes / PE_IMP_SPU_BLOCK * PE_IMP_SPU_FRAMES);
-    if (!clip) return reject(why, n, "SPU waveform exceeds the Sound budget");
-    if (pe_imp_spu_decode(data, bytes, clip->pcm)) {
-        free(clip);
-        return reject(why, n, "invalid SPU ADPCM block");
+    const uint32_t frames = bytes / PE_IMP_SPU_BLOCK * PE_IMP_SPU_FRAMES;
+    PeImpSound *clip = NULL;
+    if (pe_imp_sink_indexing(sink)) {
+        if (!frames || frames > PREVIEW_RATE * 10u)
+            return reject(why, n, "SPU waveform exceeds the Sound budget");
+        for (uint32_t block = 0; block < bytes; block += PE_IMP_SPU_BLOCK) {
+            if ((data[block] >> 4) >= 5 || (data[block] & 15) > 12)
+                return reject(why, n, "invalid SPU ADPCM block");
+        }
+    } else {
+        clip = pe_imp_sound_alloc(PREVIEW_RATE, frames);
+        if (!clip) return reject(why, n, "SPU waveform exceeds the Sound budget");
+        if (pe_imp_spu_decode(data, bytes, clip->pcm)) {
+            free(clip);
+            return reject(why, n, "invalid SPU ADPCM block");
+        }
     }
     char id[48], name[48], label[32];
     snprintf(label, sizeof label, "%s", bank);

@@ -173,9 +173,21 @@ int pe_imp_emit_re_room(PeImpSink *sink, unsigned game, const char *path,
         else return 0;
     }
     int re1 = game == PE_IMP_RE1;
+    uint32_t slot_size = re1 ? 0x8000 : 0x10000, count = 0;
+    if (pe_imp_sink_indexing(sink)) {
+        for (uint32_t slot = 0; slot < PE_IMP_IMAGESET_VIEWS && slot * slot_size + 12 <= bss_size; slot++) {
+            const uint8_t *hdr = bss + slot * slot_size;
+            uint32_t version = le16(hdr + 6);
+            if (!le16(hdr) || le16(hdr + 2) != 0x3800 || (version != 2 && version != 3)) continue;
+            char id[32], name[48];
+            snprintf(id, sizeof id, "room/%s", digits);
+            snprintf(name, sizeof name, "Room %c-%s", digits[0], digits + 1);
+            return pe_imp_emit(sink, PE_IMP_IMAGESET, id, name, NULL) ? -1 : 0;
+        }
+        return 0;
+    }
     Bytes rdt = {rdt_data, rdt_size};
     if (game == PE_IMP_RE3) rdt = ard_rdt(rdt);
-    uint32_t slot_size = re1 ? 0x8000 : 0x10000, count = 0;
     uint32_t sizes[PE_IMP_IMAGESET_VIEWS], extras[PE_IMP_IMAGESET_VIEWS];
     RoomFrame frames[PE_IMP_IMAGESET_VIEWS] = {0};
     for (uint32_t slot = 0; slot < PE_IMP_IMAGESET_VIEWS && slot * slot_size + 12 <= bss_size; slot++) {
