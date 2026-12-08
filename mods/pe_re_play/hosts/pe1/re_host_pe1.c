@@ -405,6 +405,7 @@ const ReHost *re_host(void) {
         .set_room_light = pe_re_stage_set_room_light,
         .set_door_models = pe_re_stage_set_door_models,
         .set_part_fx = pe_re_stage_set_part_fx,
+        .set_mirror = pe_re_stage_set_mirror,
         .player_heal = pe1_player_heal,
         .player_poisoned = pe1_player_poisoned,
         .player_cure_poison = pe1_player_cure_poison,

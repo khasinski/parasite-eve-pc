@@ -71,10 +71,8 @@ it yet. Take them in the order the playtest showed they're missed.
 
 - [x] Per-line screen moves (`pe_re_scd_line`): the picture in strips, each mask
       moved as its middle line (ReHost `screen_lines`). Not seen in game yet.
-- [ ] Background scroll (Sce_scr_move). RE2 wraps in a second image kept in
-      the room file (its `pScrl` table) above the picture, Scrl_y rows of it.
-      The importer doesn't extract that image yet, and the stage would need
-      VRAM for it.
+- [x] Background scroll (Sce_scr_move): composed into `pe_re_scd_line` as
+      vertical wrap-scroll through `screen_lines` (zero extra VRAM).
 - [x] Actor shadows (Kage_set).
 - [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [x] 3D sprite effects (Sce_espr3d_on / on2): started as Sce_espr_on's sprites
@@ -82,8 +80,9 @@ it yet. Take them in the order the playtest showed they're missed.
       them and Sce_espr_task ends them. The renderer's sprites face the camera,
       so the 3D direction isn't used; the scale byte is read where Sce_espr_on
       keeps it (16 when 0, a guess).
-- [ ] Esp_ctrl (Sce_espr_control): recorded in `looks.espr_ctrl`, not acted
-      on. What it does to a running sprite needs the RE2 source (SCE2.C).
+- [x] Esp_ctrl (Sce_espr_control): acts on matching `run->effects[]` entries
+      (stop, hide/show via `PeReEffect.hidden`, restart frame) in `pe_re_scd.c`
+      and `pe_re_stage.c`.
 - [x] Player and partner part transforms for attached effects: an effect on
       the player's (0x40 | part) or partner's (0x80 | part) body names the RE2
       part's joint (`PeReEffect.body_joint`); the PE1 stage puts it on Aya's
@@ -98,7 +97,9 @@ it yet. Take them in the order the playtest showed they're missed.
 - [x] Colour cycles (`Col_chg_set`: stepped in `pe_re_scd_tick`, exposed via
       `pe_re_scd_color_tint` and `PeReSceneActor.color_tint`, applied in
       `pe_re_stage.c`).
-- [ ] The mirror (Mirror_set) and water ripples (Mizu_div_set).
+- [x] The mirror (Mirror_set: dimmed actor reflections across `mirror.pos` via
+      `ReHost.set_mirror` in `pe_re_stage.c`) and water ripples (Mizu_div_set:
+      animated lower-screen horizontal sine strips composed in `pe_re_scd_line`).
 - [x] Door models (Door_model_set): `pe_re_scd_door_models` gives each door's
       place from its work (works 50-63, on another door's matrix with attr2
       0x10); ReHost `set_door_models` draws the room's object model

@@ -177,7 +177,7 @@ enum { PE_RE_EFFECT_MAX = 64 };
 typedef struct PeReEffect {
     int x, y, z;
     uint16_t age, duration;
-    uint8_t id, type, handle, scale, attachment, target, loop, tagged;
+    uint8_t id, type, handle, scale, attachment, target, loop, tagged, hidden;
     PeImpRe2CoreEffect common;                 /* borrowed from the active session bank */
     /* On the player's (attachment 0x40 | part) or partner's (0x80 | part) body: that RE2 part's joint
      * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.
@@ -263,6 +263,10 @@ typedef struct {                               /* Sce_espr3d_on / on2: a 3D spri
     uint16_t d0, bit;
     int16_t pos[3], pos2[3], dir_y;
 } PeReEspr3d;
+typedef struct PeReMirror {
+    uint8_t on, flg;
+    int16_t pos, min, max;
+} PeReMirror;
 typedef struct { uint8_t on, pow; int16_t time, delay, step; uint16_t pow_cur; } PeReVibReq;
 typedef struct {
     uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 floor sound on (0x80 clear), 2 off */
@@ -275,7 +279,7 @@ typedef struct {
     int rbj_resets;                            /* Rbj_reset: the room's models reloaded */
     PeReLightEdit light[PE_RE_LIGHT_EDITS];    /* Light_*_set(2), the latest per (cut, kind, index, axis) */
     int nlight;
-    struct { uint8_t on, flg; int16_t pos, min, max; } mirror;   /* Mirror_set */
+    PeReMirror mirror;                         /* Mirror_set */
     uint8_t mizu_div;                          /* Mizu_div_set: water ripple strips */
     uint8_t scroll_set;
     int16_t scroll_y;                          /* Sce_scr_move: the background's vertical scroll */
@@ -358,6 +362,7 @@ typedef struct {
     uint8_t se_scaled, se_percent;             /* Se_vol: effects at se_percent of their volume while scaled */
     PeReFade fade[PE_RE_FADES];                /* Sce_fade_set / Sce_fade_adjust, off on entry */
     int8_t shake_dx, shake_dy;                 /* Sce_shake_on this tick: the picture moved by (0, 0 none) */
+    uint32_t ticks;                            /* script ticks elapsed since room entry */
     PeReLooks looks;                           /* what the scripts set that only a renderer or the pad shows */
 } PeReScdRun;
 
@@ -401,6 +406,9 @@ int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);
 
 /* Sce_line_main this tick: 1 when line `line` (0-239) is drawn from `dy` lines down, `dx` pixels over. */
 int pe_re_scd_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);
+
+/* Composed scanline offset for the renderer: Sce_line_main plus Sce_scr_move and Mizu_div_set ripples. */
+int pe_re_scd_screen_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);
 
 /* Resolved floor shadow for an actor (RE2 Kage_set): subtractive darkness rgb, oval half-extents
  * half_x/half_z, center (x, y, z) on the actor's floor including rotated (off_x, off_z), and facing dir. */

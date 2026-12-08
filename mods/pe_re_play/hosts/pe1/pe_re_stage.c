@@ -230,6 +230,9 @@ static StagePartFx s_part_fx[PE_RE_PART_FX_MAX];
 static int s_part_fx_count;
 static FieldTexturedTriangle s_part_tex_packets[2][PE_RE_PART_FX_MAX][PART_FX_TRIANGLES];
 static RenderColorTrianglePacket s_part_color_packets[2][PE_RE_PART_FX_MAX][PART_FX_TRIANGLES];
+static PeReMirror s_mirror;
+enum { MIRROR_TRIANGLES = 128 };
+static RenderColorTrianglePacket s_mirror_packets[2][PE_RE_ENEMIES_MAX][MIRROR_TRIANGLES];
 enum { FIELD_MESH_KINDS = 256 };
 static int s_trace_scene;                      /* PE_TEST_RE_SCENE: log effect starts and scripted clip frames */
 /* Each atlas column is placed on its own wherever VRAM is free: a three-column Kendo atlas rarely
@@ -2409,6 +2412,7 @@ static void free_door_mesh(int i) {
 static void free_door_meshes(void) {
     s_door_count = 0;
     s_part_fx_count = 0;
+    s_mirror = (PeReMirror){0};
     for (int i = 0; i < PE_RE_DOOR_MODELS; i++) free_door_mesh(i);
 }
 
@@ -3129,10 +3133,12 @@ static int aya_joint_room(int joint, double out[3]) {
     return 1;
 }
 
+static void draw_mirror_actors(RenderNativeTag *ordering, int slot, unsigned shade);
 static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
     unsigned emitted = 0;
     for (int i = 0; i < s_effect_count; i++) {
         const PeReEffect *e = &s_effects[i];
+        if (e->hidden) continue;
         const EffectTexture *texture = effect_texture(e);
         if (!texture || !texture->width) continue;
         double screen[3];
@@ -3393,6 +3399,7 @@ static int on_background(void *ctx, void *user) {
     if ((s_placement_meshes || s_scene_count) && !s_hold) {
         prepare_field_texture();
         draw_placement_meshes(ordering, b->slot, shade);
+        if (s_mirror.on) draw_mirror_actors(ordering, b->slot, shade);
     }
     if (s_part_fx_count > 0 && !s_hold) draw_part_fx(ordering, b->slot, shade);
     if (!s_hold) draw_effects(ordering, b->slot, shade);
@@ -3507,6 +3514,78 @@ void pe_re_stage_set_door_models(const PeReDoorModelDraw *doors, int count) {
     s_door_count = count;
     for (int d = 0; d < count; d++)
         if (doors[d].index < PE_RE_DOOR_MODELS && doors[d].asset[0]) load_door_mesh(doors[d].index, doors[d].asset);
+}
+
+static void draw_mirror_actors(RenderNativeTag *ordering, int slot, unsigned shade) {
+    if (!s_mirror.on) return;
+    static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
+    const unsigned mshade = shade * 3u / 5u;
+    const int z_plane = (s_mirror.flg & 1) != 0;
+    for (int i = 0; i < s_placement_count && i < PE_RE_ENEMIES_MAX; i++) {
+        const PeReEnemyPlacement *p = &s_placements[i];
+        if (!show_placement_mesh(p)) continue;
+        const PeReSceneActor *scene = scene_actor_for(p);
+        if (!scene && pe_re_scene_kind(p->kind)) continue;
+        const double ox = scene ? scene->x : p->x;
+        const double oy = scene && !scene->field_pose ? scene->y : p->y - (double)s_field_mesh[p->kind].foot_y;
+        const double oz = scene ? scene->z : p->z;
+        const double span = z_plane ? ox : oz;
+        if (span < s_mirror.min || span > s_mirror.max) continue;
+        const double wx = z_plane ? ox : 2.0 * s_mirror.pos - ox;
+        const double wz = z_plane ? 2.0 * s_mirror.pos - oz : oz;
+        const int odir = scene ? scene->dir : p->dir;
+        const double angle = (z_plane ? (-odir & 4095) : ((2048 - odir) & 4095)) * FIELD_TURN_RADIANS;
+        const double cs = cos(angle), sn = sin(angle);
+        const PeImpModel *model = &s_field_mesh[p->kind].model;
+        const unsigned first_page = s_field_mesh[p->kind].first_page;
+        const unsigned first_palette = s_field_mesh[p->kind].first_palette;
+        int emitted = 0;
+        for (uint32_t b = 0; b < model->parts && b < model->bones && emitted < MIRROR_TRIANGLES; b++) {
+            if (scene && b < 32 && (scene->part_hidden >> b & 1)) continue;
+            const PeImpPart *part = &model->part[b];
+            for (int quad = 0; quad < 2 && emitted < MIRROR_TRIANGLES; quad++) {
+                const PeImpFace *faces = quad ? part->quad : part->tri;
+                const uint32_t count = quad ? part->quads : part->tris;
+                for (uint32_t j = 0; j < count && emitted < MIRROR_TRIANGLES; j++) {
+                    const PeImpFace *f = &faces[j];
+                    double screen[4][3];
+                    int visible = 0;
+                    for (int k = 0; k < 3 + quad; k++) {
+                        const double mx = (double)f->v[k][0] + model->pos[b][0];
+                        const double my = (double)f->v[k][1] + model->pos[b][1];
+                        const double mz = (double)f->v[k][2] + model->pos[b][2];
+                        if (project_field_point(wx + cs * mx + sn * mz, oy + my, wz - sn * mx + cs * mz, screen[k]))
+                            visible |= 1 << k;
+                    }
+                    for (int t = 0; t <= quad && emitted < MIRROR_TRIANGLES; t++) {
+                        const int *v = split[t];
+                        if ((visible & (t ? 14 : 7)) != (t ? 14 : 7)) continue;
+                        const double *a = screen[v[0]], *d = screen[v[1]], *c = screen[v[2]];
+                        if ((a[0] < 0 && d[0] < 0 && c[0] < 0) || (a[0] >= PIC_W && d[0] >= PIC_W && c[0] >= PIC_W) ||
+                            (a[1] < 0 && d[1] < 0 && c[1] < 0) || (a[1] >= FIELD_H && d[1] >= FIELD_H && c[1] >= FIELD_H)) continue;
+                        const unsigned rgb = face_colour(model, f, v, first_page, first_palette);
+                        if (!rgb) continue;
+                        const int depth = (int)((a[2] + d[2] + c[2]) / 3.0);
+                        const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
+                        RenderColorTrianglePacket *pkt = &s_mirror_packets[slot][i][emitted++];
+                        *pkt = (RenderColorTrianglePacket){
+                            .color.bytes = {(u8)((rgb & 31) * 8 * mshade / 255u),
+                                            (u8)(((rgb >> 5) & 31) * 8 * mshade / 255u),
+                                            (u8)(((rgb >> 10) & 31) * 8 * mshade / 255u), 0x20},
+                            .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+                            .x1 = (uint16_t)(int)lround(d[0]), .y1 = (uint16_t)(int)lround(d[1]),
+                            .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1])
+                        };
+                        link_field_triangle(&ordering[bucket], pkt);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void pe_re_stage_set_mirror(const PeReMirror *mirror) {
+    s_mirror = mirror ? *mirror : (PeReMirror){0};
 }
 
 void pe_re_stage_set_part_fx(const PeRePartFx *fx, int count) {

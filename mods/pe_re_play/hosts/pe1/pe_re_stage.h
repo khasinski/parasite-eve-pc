@@ -48,7 +48,9 @@ void pe_re_stage_set_scene_actors(const struct PeReSceneActor *actors, int count
  * everything (Aya too), and no walking while `hold`. */
 void pe_re_stage_set_player_clip(const char *asset, unsigned move, unsigned player, unsigned frame, int loop,
                                  int reverse);
+struct PeReMirror;
 struct PeRePartFx;
+void pe_re_stage_set_mirror(const struct PeReMirror *mirror);
 void pe_re_stage_set_part_fx(const struct PeRePartFx *fx, int count);
 void pe_re_stage_scene_controls(int locked, int move_mode);
 void pe_re_stage_screen_shake(int dx, int dy);

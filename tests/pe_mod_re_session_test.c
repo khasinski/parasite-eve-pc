@@ -1985,7 +1985,11 @@ static void test_enemy_routines(void)
 {
     const uint8_t rdt[] = {
         [8 + 17 * 4] = 100,
-        [100] = 2, 0,
+        [100] = 10, 0, 12, 0, 20, 0, 28, 0, 36, 0,
+        0x01, 0,
+        0x52, 7, 1, 0, 6, 0, 0x01, 0,      /* proc 1: hide eid 7 */
+        0x52, 7, 3, 0, 6, 0, 0x01, 0,      /* proc 2: reset+show eid 7 */
+        0x52, 7, 0, 0, 6, 0, 0x01, 0,      /* proc 3: kill eid 7 */
         0x01, 0
     };
     PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
@@ -2041,6 +2045,32 @@ static void test_enemy_routines(void)
     CHECK(run.scene[0].active && run.scene[0].routine && run.scene[0].move == 0);
     for (int i = 0; i < 65; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
     CHECK(!(run.works[2][PE_RE_MEMBER_SCE_FREE0] & 0x10));
+
+    /* 4. Sce_scr_move and Mizu_div_set compose into pe_re_scd_screen_line. */
+    run.looks.scroll_set = 1;
+    run.looks.scroll_y = 20;
+    int ldx = 0, ldy = 0;
+    CHECK(pe_re_scd_screen_line(&run, 10, &ldx, &ldy) && ldy == 20);
+    run.looks.scroll_set = 0;
+    run.looks.scroll_y = 0;
+    run.looks.mizu_div = 16;
+    int mizu_hit = 0;
+    for (unsigned y = 176; y < 240; y++)
+        if (pe_re_scd_screen_line(&run, y, &ldx, &ldy) && ldx < 0) { mizu_hit = 1; break; }
+    CHECK(mizu_hit);
+
+    /* 5. OP_ESPR_CONTROL hide / reset+show / kill on run.effects[]. */
+    run.effects[0] = (PeReEffect){ .id = 7, .age = 15, .duration = 60 };
+    run.effect_count = 1;
+    pe_re_scd_exec(logic, &run, 2, 1);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.effect_count == 1 && run.effects[0].hidden == 1);
+    pe_re_scd_exec(logic, &run, 2, 2);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.effect_count == 1 && run.effects[0].hidden == 0 && run.effects[0].age <= 1);
+    pe_re_scd_exec(logic, &run, 2, 3);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.effect_count == 0);
 
     free(logic);
 }

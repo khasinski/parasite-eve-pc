@@ -1272,11 +1272,35 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_ESPR_CONTROL:                                  /* SCE2.C Sce_espr_control: Esp_ctrl on a sprite */
-        memcpy(vm->run->looks.espr_ctrl, ins + 1, 5);      /* type ins[1..3], on work ins[4], ins[5] */
-        vm->run->looks.espr_ctrls++;
+    case OP_ESPR_CONTROL: {                                /* SCE2.C Sce_espr_control: Esp_ctrl on a sprite */
+        PeReScdRun *r = vm->run;
+        memcpy(r->looks.espr_ctrl, ins + 1, 5);            /* id ins[1], cmd ins[2], flags ins[3], work ins[4..5] */
+        r->looks.espr_ctrls++;
+        const uint8_t eid = ins[1], cmd = ins[2], wkind = ins[4], wno = ins[5];
+        const int any_work = wkind == 6 || wkind == 0xff;
+        if (cmd == 0) {
+            int kept = 0;
+            for (int i = 0; i < r->effect_count; i++) {
+                const PeReEffect *e = &r->effects[i];
+                const int match = (eid == 0xff || e->id == eid) &&
+                                  (any_work || (e->attachment == wkind && e->target == wno));
+                if (!match) r->effects[kept++] = r->effects[i];
+            }
+            r->effect_count = kept;
+        } else {
+            for (int i = 0; i < r->effect_count; i++) {
+                PeReEffect *e = &r->effects[i];
+                const int match = (eid == 0xff || e->id == eid) &&
+                                  (any_work || (e->attachment == wkind && e->target == wno));
+                if (!match) continue;
+                if (cmd == 1) e->hidden = 1;
+                else if (cmd == 2) e->hidden = 0;
+                else if (cmd == 3) e->age = 0, e->hidden = 0;
+            }
+        }
         t->pc += n;
         return CONTINUE;
+    }
     case OP_ESPR_TASK: {                                   /* SCE2.C Sce_espr_task: kill the sprites on work */
         PeReScdRun *r = vm->run;                           /* ins[1], ins[2], or all of them (type 6) */
         const int all = ins[1] == 6;
@@ -1939,6 +1963,7 @@ static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     Vm vm;
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
+    run->ticks++;
     run->movie_request = 0;                              /* a headless caller advances without presentation */
     run->shake_dx = run->shake_dy = 0;                   /* a shake lasts the frame it's asked for */
     if (run->looks.nlines) {                               /* so do line moves */
@@ -2029,6 +2054,32 @@ int pe_re_scd_line(const PeReScdRun *run, unsigned line, int *dx, int *dy) {
     if (!run || line >= PE_RE_LINES || !run->looks.line_set[line]) return 0;
     if (dx) *dx = run->looks.line_dx[line];
     if (dy) *dy = run->looks.line_dy[line];
+    return 1;
+}
+
+int pe_re_scd_screen_line(const PeReScdRun *run, unsigned line, int *dx, int *dy) {
+    if (!run || line >= PE_RE_LINES) return 0;
+    int rx = 0, ry = 0, hit = 0;
+    if (pe_re_scd_line(run, line, &rx, &ry)) {
+        hit = 1;
+    } else if (run->looks.scroll_set && run->looks.scroll_y) {
+        int src = ((int)line + (int)run->looks.scroll_y) % (int)PE_RE_LINES;
+        if (src < 0) src += (int)PE_RE_LINES;
+        ry = src - (int)line;
+        hit = ry != 0;
+    }
+    if (run->looks.mizu_div > 0) {
+        const unsigned band = (unsigned)run->looks.mizu_div * 4u;
+        const unsigned start = band < PE_RE_LINES ? PE_RE_LINES - band : 0u;
+        if (line >= start) {
+            const double phase = run->ticks * 0.14 + (double)(line - start) * 0.25;
+            const int ripple = -(int)lround(1.0 + sin(phase));
+            if (ripple < 0) rx += ripple, hit = 1;
+        }
+    }
+    if (!hit) return 0;
+    if (dx) *dx = rx;
+    if (dy) *dy = ry;
     return 1;
 }
 

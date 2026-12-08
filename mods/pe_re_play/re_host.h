@@ -11,6 +11,7 @@ struct PeReEnemyPlacement;
 struct PeReSceneActor;
 struct PeReActorShadow;
 struct PeReDoorModelDraw;
+struct PeReMirror;
 struct PeRePartFx;
 struct PeReRoomLight;
 typedef int (*ReHostCallback)(void *event, void *user);
@@ -229,6 +230,8 @@ typedef struct ReHost {
     /* Optional. Detached or bursted actor mesh parts (RE2 0x7A Parts_bomb, 0x7B Parts_down).
      * Sent every frame the room runs; NULL, 0 clears them. */
     void (*set_part_fx)(const struct PeRePartFx *fx, int count);
+    /* Optional. Room mirror plane (RE2 Mirror_set). NULL clears it. */
+    void (*set_mirror)(const struct PeReMirror *mirror);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

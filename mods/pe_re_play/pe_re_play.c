@@ -913,7 +913,7 @@ static void show_fades(int off) {
         int any = 0;
         for (unsigned n = 0; !off && n < PE_RE_LINES; n++) {
             int x = 0, y = 0;
-            if (pe_re_scd_line(&s_session.run, n, &x, &y)) any = 1;
+            if (pe_re_scd_screen_line(&s_session.run, n, &x, &y)) any = 1;
             dx[n] = (int16_t)x, dy[n] = (int16_t)y;
         }
         if (any) h->screen_lines(dx, dy);
@@ -961,6 +961,10 @@ static void show_fades(int off) {
         PeRePartFx fx[PE_RE_PART_FX_MAX];
         const int n = off ? 0 : pe_re_scd_part_fx(&s_session.run, fx, PE_RE_PART_FX_MAX);
         h->set_part_fx(n ? fx : NULL, n);
+    }
+    if (RE_HOST_HAS(h, set_mirror)) {
+        const PeReMirror *m = (!off && s_session.run.looks.mirror.on) ? &s_session.run.looks.mirror : NULL;
+        h->set_mirror(m);
     }
 }
 
