@@ -113,7 +113,11 @@ int pe_imp_fit_deny(const char *asset_id, unsigned uses, const char *reason);   
 Consumers:
 - The costume target (`pe_wardrobe/pe_skin_target.c`) fits for `PE_IMP_USE_COSTUME`. It uses the
   rig registered for the asset's id, else the game's human rig (`pe_imp_rig_for_game`) when the fit
-  finds a person; that brings RE2's people among its enemies to the Wardrobe.
+  finds a person; that brings RE2's people among its enemies to the Wardrobe. F1 > Import > Build by
+  hand only lists models with a registered rig, so `pe_src_re2` registers RE2's human rig for each
+  of those people's ids (`enemy/em40` to `enemy/em5a`, not the one-bone `em4b`) and names them in its
+  naming table (ids kept). Kendo (`em48`), Chief Irons (`em40`) and Marvin (`em4a`) are built
+  automatically, as are Ada and Sherry (`player/ada`, `player/sherry`) and RE1's Rebecca.
 - The enemy target (`pe_enemy_import/pe_enemy_target.c`) fits for `PE_IMP_USE_ENEMY`.
 
 Consumers keep their own last checks (as `texture_fits` in the costume builder) and don't trust the
@@ -135,7 +139,8 @@ Repacked for the first time:
 - RE2 `pl0a`, `pl0d` and `pl0d`'s weapons;
 - the RE2 people em40 (Irons), em44/em46 (Ben), em4a (Marvin) and em59/em5a (Claire and Leon outfits).
 
-The costume builder repacks them (below). Only Marvin has been built through the repack so far, in the
+The costume builder repacks them (below). Marvin and Chief Irons are built through the repack by the
+automatic import (mod-import-flow); before that, only Marvin had been, in the
 skin-build test; the others pass the fit and should repack the same way.
 
 Still refused:

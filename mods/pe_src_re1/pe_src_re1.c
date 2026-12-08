@@ -4,13 +4,14 @@
 #include "pe_imp_enemy.h"
 #include "pe_src_re1.h"
 
-/* Built by themselves once the disc is in the import folder (F1 > Import). Barry, Rebecca, the
- * other NPCs and the Director's Cut outfits are built by hand. */
+/* Built by themselves once the disc is in the import folder (F1 > Import). Barry, the other NPCs
+ * and the Director's Cut outfits are built by hand. */
 static const PeImpAuto k_autos[] = {
     {"re1:player/chris", "skins", "Resident Evil disc (Chris)"},
     {"re1:player/jill", "skins", "Resident Evil disc (Jill)"},
     {"re1:player/wesker", "skins", "Resident Evil disc (Wesker)"},
     {"re1:player/forrest", "skins", "Resident Evil disc (Forrest)"},
+    {"re1:player/rebecca", "skins", "Resident Evil disc (Rebecca)"},
 };
 
 static int init(void) {
