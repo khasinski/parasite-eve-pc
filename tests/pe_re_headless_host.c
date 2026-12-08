@@ -17,7 +17,9 @@
 #include "re_host.h"
 #include "pe_re_play_runtime.h"
 
+#ifndef PE_HEADLESS_REAL_MOD_CORE
 extern const PeMod pe_mod_pe_re_play;
+#endif
 
 static struct {
     char room[PE_IMP_ID_MAX], text[200];
@@ -223,6 +225,7 @@ const void *pe_service_get(const char *name, int version) {
     return version == RE_PLAY_SERVICE_VERSION && !strcmp(name, RE_PLAY_SERVICE) ? s.api : NULL;
 }
 #endif
+#ifndef PE_HEADLESS_REAL_MOD_CORE
 static void frames(unsigned count, uint16_t held) {
     s.buttons = held;
     for (unsigned i = 0; i < count; i++) s.frame(NULL, NULL);
@@ -438,7 +441,7 @@ static int play(unsigned scenario) {
     s.typewriter();
     frames(1, 0);
     frames(1, RE_HOST_CROSS);
-    EXPECT(s.busy && !strcmp(s.text, "Use an Ink Ribbon to save?"));
+    EXPECT(s.busy && !strcmp(s.text, "Use an Ink Ribbon to save? (1 left)"));
     frames(1, 0);
     /* No, picked with Cross: that Cross is the box's, so it mustn't examine the typewriter again */
     s.busy = 0, s.choice = 1;
@@ -446,7 +449,7 @@ static int play(unsigned scenario) {
     EXPECT(!s.busy && s.saves == 0);
     frames(1, 0);
     frames(1, RE_HOST_CROSS);
-    EXPECT(s.busy && !strcmp(s.text, "Use an Ink Ribbon to save?"));
+    EXPECT(s.busy && !strcmp(s.text, "Use an Ink Ribbon to save? (1 left)"));
     s.busy = 0;
     s.choice = 0;
     frames(2, 0);
@@ -678,3 +681,4 @@ int re_headless_smoke(const char *store, unsigned scenario) {
     EXPECT(explored);
     return 0;
 }
+#endif

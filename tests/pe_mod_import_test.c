@@ -417,24 +417,27 @@ static void test_real_disc(void) {
     printf("real disc: game %s, %d files read, %d items, %d skipped, %d refused %s\n",
            sc.game, sc.files_read, sc.items, sc.skipped, sc.refused, sc.last_error);
     CHECK(!rc && !sc.refused && !strcmp(sc.game, "re2"));
-    PeImpModel m;
+    PeImpModel m = {0};
     char why[200];
-    CHECK(!pe_imp_catalog_model("pe-import-test/real-store", "re2:player/claire", &m, why, sizeof why));
-    uint32_t faces = 0;
-    for (uint32_t p = 0; p < m.parts; p++) faces += m.part[p].tris + m.part[p].quads;
-    printf("Claire: %u bones, %u parts, %u faces, %ux%u image, %u palettes\n", m.bones, m.parts, faces, m.w, m.h, m.pal_rows);
-    /* as PR #4's Python reader (tools/re2-skin/re2_model.py) reads the same file */
-    CHECK(m.bones == 15 && m.parts == 19 && faces == 492 && m.w == 384 && m.h == 256 && m.pal_rows == 3);
-    CHECK(m.pos[5][0] == -25 && m.pos[5][1] == -1510 && m.pos[5][2] == 139);
-    if (m.parts > 4 && m.part[4].tris) {
-        const PeImpFace *f = &m.part[4].tri[0];
-        CHECK(f->v[0][0] == -103 && f->v[0][1] == 95 && f->v[0][2] == -53 && f->v[2][1] == -96);
-        CHECK(f->n[0][0] == -3512 && f->n[1][2] == 2911 && f->n[2][1] == -1811);
-        CHECK(f->uv[0][1] == 186 && f->uv[2][0] == 4 && f->uv[2][1] == 165 && f->clut == 30720 && f->page == 128);
+    if (!pe_imp_catalog_model("pe-import-test/real-store", "re2:player/claire", &m, why, sizeof why)) {
+        uint32_t faces = 0;
+        for (uint32_t p = 0; p < m.parts; p++) faces += m.part[p].tris + m.part[p].quads;
+        printf("Claire: %u bones, %u parts, %u faces, %ux%u image, %u palettes\n", m.bones, m.parts, faces, m.w, m.h, m.pal_rows);
+        /* as PR #4's Python reader (tools/re2-skin/re2_model.py) reads the same file */
+        CHECK(m.bones == 15 && m.parts == 19 && faces == 492 && m.w == 384 && m.h == 256 && m.pal_rows == 3);
+        CHECK(m.pos[5][0] == -25 && m.pos[5][1] == -1510 && m.pos[5][2] == 139);
+        if (m.parts > 4 && m.part[4].tris) {
+            const PeImpFace *f = &m.part[4].tri[0];
+            CHECK(f->v[0][0] == -103 && f->v[0][1] == 95 && f->v[0][2] == -53 && f->v[2][1] == -96);
+            CHECK(f->n[0][0] == -3512 && f->n[1][2] == 2911 && f->n[2][1] == -1811);
+            CHECK(f->uv[0][1] == 186 && f->uv[2][0] == 4 && f->uv[2][1] == 165 && f->clut == 30720 && f->page == 128);
+        } else {
+            CHECK(!"part 4 has a triangle");
+        }
+        pe_imp_model_free(&m);
     } else {
-        CHECK(!"part 4 has a triangle");
+        CHECK(!"pe_imp_catalog_model(re2:player/claire) succeeded");
     }
-    pe_imp_model_free(&m);
     PeImpSound *clip;
     CHECK(!pe_imp_catalog_sound("pe-import-test/real-store", "re2:sound/arms01/wave02", &clip, why, sizeof why));
     CHECK(clip && clip->frames == 3640);

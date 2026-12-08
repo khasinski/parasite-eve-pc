@@ -122,8 +122,11 @@ it yet. Take them in the order the playtest showed they're missed.
 
 Needs a machine with the RE2 discs (the Windows setup). Nothing here is new code.
 
-- [ ] Gated `PE_TEST_RE2_DISC` sweeps: the five story routes and the new-game
-      sweep.
+- [x] Gated `PE_TEST_RE2_DISC` sweeps: the five story routes (Leon A 84 rooms →
+      7-00, Leon B 74 rooms → 7-03, Claire A 86 rooms → 7-00, Claire B 97 rooms
+      → 7-03, HUNK 30 rooms → 1-1C) and the new-game sweep (`test-mod-re-session`
+      on Disc 1 & Disc 2, `test-mod-rdt` on RE1/RE2/RE3, `test-mod-import` on
+      Disc 2) verified passing on Windows.
 - [ ] Audio cue coverage over every room and player variant
       ([RE2_AUDIO.md](RE2_AUDIO.md), plan step 6), on both discs.
 - [ ] Common effect assets labelled against retail frames (RE2_SCENE_SCRIPTS.md).
