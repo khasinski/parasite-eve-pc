@@ -251,6 +251,27 @@ static int on_title(void *ctx, void *user) {
     return 0;
 }
 
+int Menu_ClampRange(int value);
+int Menu_GetItemContextFlag(void);
+
+/* Unlock Aya's Parasite Energy (battle PE gauge + P.E. command in battle and field menus): PE1 New
+ * Game initializes menu_clamp_value to 0x3D (pre-awakening Carnegie Hall, bit 1 clear), and RE-Play
+ * skips the opera awakening scene. */
+static void ensure_parasite_energy_unlocked(void) {
+    if (!(g_AyaSaveState.menu_clamp_value & 0x02))
+        g_AyaSaveState.menu_clamp_value |= 0x02;
+    if (!(Menu_GetItemContextFlag() & 0x02))
+        Menu_ClampRange(g_AyaSaveState.menu_clamp_value);
+    if (!g_AyaSaveState.parasite_spell_flags)
+        g_AyaSaveState.parasite_spell_flags = 1;
+}
+
+static int show_room(const char *room_id, const PeImpRoomLogic *logic, int camera, int floor, int place,
+                     double x, double z, int facing, char *why, size_t n) {
+    ensure_parasite_energy_unlocked();
+    return pe_re_stage_show(room_id, logic, camera, floor, place, x, z, facing, why, n);
+}
+
 static int start_ready(void) {
     const unsigned token = (unsigned)g_SceneDispatchToken;
     if (token == PE_TITLE_SCENE || token == PE_PROLOGUE_SCENE ||
@@ -260,6 +281,7 @@ static int start_ready(void) {
          * to give the imported room an initialized field without its opening dialogue. */
         int target = PE_HOST_FIELD_SCENE, *args[] = {&target};
         g_ScriptVariableBank[PE_STORY_VAR] = PE_HOST_FREE_FIELD_STORY;
+        ensure_parasite_energy_unlocked();
         Script_EncodeBarcode(args);
         s_opening_transfer = 0;
         return 0;
@@ -323,7 +345,7 @@ const ReHost *re_host(void) {
         .struct_size = sizeof host,
         .init = init,
         .shutdown = pe_re_stage_shutdown,
-        .show_room = pe_re_stage_show,
+        .show_room = show_room,
         .hide_room = pe_re_stage_hide,
         .room_active = pe_re_stage_active,
         .room_fade = pe_re_stage_fade,
