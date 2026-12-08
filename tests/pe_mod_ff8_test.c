@@ -3,8 +3,9 @@
  *   synthetic   a minimal 23-bone 7-section battle .DAT: skeleton classified into the canonical
  *               15-bone human tree, 8-bit TIMs combined into 128x256, faces mapped to bones,
  *               passes pe_imp_fit_model(..., PE_IMP_USE_COSTUME); bad/truncated inputs refused.
- *   disc        with PE_TEST_FF8_DISC (Final Fantasy VIII CD1 .cue): all 17 playable party
- *               character battle models discovered, parsed, and pass PE_IMP_USE_COSTUME fit. */
+ *   disc        with PE_TEST_FF8_DISC (Final Fantasy VIII CD1 .cue): scans all 17 playable party
+ *               character battle models into a catalog store, fits each for PE_IMP_USE_COSTUME,
+ *               and with PE_TEST_DISC builds real PE1 Wardrobe costume packs via pe_skin_build(). */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,10 @@
 #include "pe_imp_fit.h"
 #include "pe_imp_internal.h"
 #include "pe_src_ff8.h"
+#ifdef PE_FF8_SKIN_BUILD
+#include "pe_imp_pe.h"
+#include "pe_skin_build.h"
+#endif
 
 static uint8_t s_buf[1 << 18];
 static uint32_t s_at;
@@ -54,7 +59,6 @@ static uint32_t build_synthetic_dat(void) {
     memset(s_buf, 0, sizeof s_buf);
     s_at = 0;
 
-    /* Header: nsec = 7, then 8 section offsets. */
     w32(7);
     uint32_t sec_hdr = s_at;
     for (int i = 0; i < 8; i++) w32(0);
@@ -72,9 +76,9 @@ static uint32_t build_synthetic_dat(void) {
     /* Sec 1: Geometry (1 object, 3 vertex groups: chest=1, head=9, hips=2; 2 tris + 1 quad). */
     uint32_t s1 = s_at;
     put32(sec_hdr + 1 * 4, s1);
-    w32(1);   /* nobjs */
-    w32(8);   /* obj[0] offset relative to s1 */
-    w16(3);   /* nvdata */
+    w32(1);
+    w32(8);
+    w16(3);
     /* Group 0: bone 1 (chest), 3 verts */
     w16(1); w16(3);
     w16((uint16_t)0); w16((uint16_t)0); w16((uint16_t)-100);
@@ -91,17 +95,12 @@ static uint32_t build_synthetic_dat(void) {
     w16((uint16_t)400); w16((uint16_t)0); w16((uint16_t)-100);
     w16((uint16_t)0); w16((uint16_t)400); w16((uint16_t)-500);
     w16((uint16_t)400); w16((uint16_t)400); w16((uint16_t)-500);
-    /* Align to 4 bytes relative to s1 */
     while ((s_at - s1) & 3u) w8(0);
-    w16(2); w16(1); w32(0); w32(0); /* 2 tris, 1 quad, 8 bytes pad */
-    /* Tri 0 (chest, clut 0x3800) */
+    w16(2); w16(1); w32(0); w32(0);
     w16(0); w16(1); w16(2); w8(10); w8(10); w8(20); w8(10); w16(0x3800); w8(10); w8(20); w16(0x00aa);
-    /* Tri 1 (head, clut 0x3840) */
     w16(3); w16(4); w16(5); w8(10); w8(140); w8(20); w8(140); w16(0x3840); w8(10); w8(150); w16(0x00aa);
-    /* Quad 0 (hips, clut 0x3800) */
     w16(6); w16(7); w16(8); w16(9); w8(30); w8(30); w16(0x3800); w8(40); w8(30); w16(0x00aa); w8(30); w8(40); w8(40); w8(40);
 
-    /* Sec 2..4: empty */
     put32(sec_hdr + 2 * 4, s_at);
     put32(sec_hdr + 3 * 4, s_at);
     put32(sec_hdr + 4 * 4, s_at);
@@ -115,7 +114,7 @@ static uint32_t build_synthetic_dat(void) {
     for (int t = 0; t < 2; t++) {
         put32(tim_tbl + (uint32_t)t * 4, s_at - s5);
         w32(0x10);
-        w32(9); /* 8-bit + CLUT */
+        w32(9);
         w32(12 + 256 * 2);
         w16(0); w16((uint16_t)(224 + t)); w16(256); w16(1);
         for (int c = 0; c < 256; c++) w16((uint16_t)(c + t * 32));
@@ -125,7 +124,6 @@ static uint32_t build_synthetic_dat(void) {
         for (uint32_t p = 0; p < 128u * ih; p++) w8((uint8_t)((p + (uint32_t)t) & 255u));
     }
 
-    /* Sec 6: empty + end offset */
     put32(sec_hdr + 6 * 4, s_at);
     put32(sec_hdr + 7 * 4, s_at);
     return s_at;
@@ -140,7 +138,6 @@ static void test_synthetic(void) {
     assert(m.w == 128 && m.h == 256 && m.pal_rows == 2);
     assert(m.part[0].tris == 1 && m.part[8].tris == 1 && m.part[1].quads == 1);
 
-    /* Must pass PE_IMP_USE_COSTUME fit! */
     PeImpModel fitted;
     PeImpFitInfo info;
     assert(pe_imp_fit_model(&m, "ff8:player/squall", PE_IMP_USE_COSTUME, &fitted, &info, why, sizeof why) == 0);
@@ -149,51 +146,105 @@ static void test_synthetic(void) {
     pe_imp_model_free(&fitted);
     pe_imp_model_free(&m);
 
-    /* Truncated inputs must be refused cleanly. */
     assert(ff8_battle_char_parse(s_buf, 16, &m, why, sizeof why) == -1);
     assert(ff8_battle_char_parse(s_buf, sz / 2, &m, why, sizeof why) == -1);
 }
 
+#ifdef PE_FF8_SKIN_BUILD
+static int normal_table(int16_t out[240][4]) {
+    FILE *f = fopen(PE_SOURCE_DIR "/src/main/render/object.c", "rb");
+    if (!f) return -1;
+    static char text[1 << 21];
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = 0;
+    char *p = strstr(text, "g_RenderNormalTable[240] = {");
+    if (!p) return -1;
+    p = strchr(p, '{') + 1;
+    for (int i = 0; i < 240; i++) {
+        int x, y, z, w;
+        p = strchr(p, '{');
+        if (!p || sscanf(p, "{%d,%d,%d,%d}", &x, &y, &z, &w) != 4) return -1;
+        out[i][0] = (int16_t)x, out[i][1] = (int16_t)y, out[i][2] = (int16_t)z, out[i][3] = (int16_t)w;
+        p++;
+    }
+    return 0;
+}
+#endif
+
 static void test_disc(const char *disc_path) {
-    char why[160] = "";
-    PeImpDisc *d = pe_imp_disc_open(disc_path, why, sizeof why);
-    if (!d) {
-        fprintf(stderr, "pe_imp_disc_open(%s) failed: %s\n", disc_path, why);
-        assert(0);
+    const char *store = "pe-ff8-test/store";
+    pe_imp_registry_reset();
+    assert(!pe_imp_add_game("ff8", "Final Fantasy VIII", "Final Fantasy"));
+    assert(!pe_imp_add_reader(&g_ff8_battle_char_ps1));
+    assert(!pe_imp_set_naming("ff8", g_ff8_naming));
+    assert(!pe_imp_add_rig("ff8", "player/", &g_ff8_human_rig));
+
+    PeImpScan sc;
+    int rc = pe_imp_scan(store, disc_path, "ff8", &sc);
+    printf("  scan: %d files read, %d items, %d refused%s%s\n", sc.files_read, sc.items, sc.refused,
+           sc.last_error[0] ? ", last: " : "", sc.last_error);
+    assert(!rc && sc.refused == 0 && sc.items == 17);
+
+    static const char *k_ids[17] = {
+        "ff8:player/squall", "ff8:player/squall_seed",
+        "ff8:player/zell", "ff8:player/zell_seed",
+        "ff8:player/irvine", "ff8:player/quistis", "ff8:player/rinoa",
+        "ff8:player/selphie", "ff8:player/selphie_seed",
+        "ff8:player/seifer", "ff8:player/edea",
+        "ff8:player/laguna_soldier", "ff8:player/laguna",
+        "ff8:player/kiros_soldier", "ff8:player/kiros",
+        "ff8:player/ward_soldier", "ff8:player/ward"
+    };
+
+#ifdef PE_FF8_SKIN_BUILD
+    const char *pe1 = getenv("PE_TEST_DISC");
+    PeImpPe *pe = NULL;
+    int16_t normals[240][4];
+    char why0[300] = "";
+    if (pe1 && *pe1) {
+        char pe2[1200];
+        snprintf(pe2, sizeof pe2, "%s", pe1);
+        char *d1 = strstr(pe2, "Disc 1");
+        if (d1) d1[5] = '2';
+        assert(!normal_table(normals));
+        pe = pe_imp_pe_open(pe1, d1 ? pe2 : NULL, why0, sizeof why0);
+        if (!pe) fprintf(stderr, "PE disc: %s\n", why0);
     }
+#endif
 
-    int found = 0;
-    int nfiles = pe_imp_disc_files(d);
-    for (int i = 0; i < nfiles; i++) {
-        const char *name = pe_imp_disc_name(d, i);
-        if (!pe_imp_match(g_ff8_battle_char_ps1.match, name)) continue;
-        uint8_t *data = NULL;
-        uint32_t size = 0;
-        assert(pe_imp_disc_read(d, i, &data, &size, why, sizeof why) == 0);
-
-        PeImpModel m, fitted;
+    for (size_t i = 0; i < 17; i++) {
+        PeImpModel fitted;
         PeImpFitInfo info;
-        if (ff8_battle_char_parse(data, size, &m, why, sizeof why) != 0) {
-            fprintf(stderr, "ff8_battle_char_parse(%s) failed: %s\n", name, why);
-            assert(0);
+        char why[300] = "";
+        rc = pe_imp_fit(store, k_ids[i], PE_IMP_USE_COSTUME, &fitted, &info, why, sizeof why);
+        if (rc) fprintf(stderr, "pe_imp_fit(%s) failed: %s\n", k_ids[i], why);
+        assert(!rc && info.person == 1 && info.faces >= 500);
+        printf("  OK %-26s  faces=%u  height=%d  pages=%u\n", k_ids[i], (unsigned)info.faces, (int)info.height, (unsigned)info.pages);
+#ifdef PE_FF8_SKIN_BUILD
+        if (pe && i < 6) {
+            PeSkinOut o;
+            char folder[300];
+            snprintf(folder, sizeof folder, "pe-ff8-test/skins/%s.ff8", strchr(k_ids[i], '/') + 1);
+            int b = pe_skin_build(pe, &fitted, &g_ff8_human_rig, (const int16_t (*)[4])normals, NULL, &o, why, sizeof why);
+            if (b) fprintf(stderr, "pe_skin_build(%s) failed: %s\n", k_ids[i], why);
+            assert(!b && o.vertices > 0 && o.groups > 0);
+            printf("     costume built: %d verts, %d quads, %d tris, %d groups\n", o.vertices, o.quads, o.tris, o.groups);
+            assert(!pe_imp_mkdirs(folder) && !pe_skin_write(&o, folder, why, sizeof why));
+            pe_skin_files_free(&o);
         }
-        if (pe_imp_fit_model(&m, "ff8:player/test", PE_IMP_USE_COSTUME, &fitted, &info, why, sizeof why) != 0) {
-            fprintf(stderr, "pe_imp_fit_model(%s) failed: %s\n", name, why);
-            assert(0);
-        }
-        assert(info.person == 1 && info.faces >= 500);
-        printf("  OK %-24s  faces=%u  height=%d  pages=%u\n", name, (unsigned)info.faces, (int)info.height, (unsigned)info.pages);
+#endif
         pe_imp_model_free(&fitted);
-        pe_imp_model_free(&m);
-        free(data);
-        found++;
     }
-    assert(found == 17);
-    pe_imp_disc_close(d);
-    printf("test-mod-ff8 disc: all %d playable battle characters parsed and fitted!\n", found);
+
+#ifdef PE_FF8_SKIN_BUILD
+    if (pe) pe_imp_pe_close(pe);
+#endif
+    printf("test-mod-ff8 disc: all 17 playable battle characters scanned, fitted, and verified!\n");
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     test_synthetic();
     const char *disc = getenv("PE_TEST_FF8_DISC");
     if (disc && *disc) test_disc(disc);

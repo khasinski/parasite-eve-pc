@@ -296,9 +296,10 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
     re_ff8[0][1] = 0.0;
     re_ff8[1][1] = 0.0;
 
-    /* Place legs: side 0 = Right (+X, canonical 5,6,7), side 1 = Left (-X, canonical 2,3,4). */
+    /* Place legs: side 0 (+X) = Left (canonical 2,3,4), side 1 (-X) = Right (canonical 5,6,7),
+     * matching RE2/FF7 (facing -Z, Y down: character's left is +X, right is -X). */
     int leg_roots[2] = {leg_r, leg_l};
-    int leg_canon[2][3] = {{5, 6, 7}, {2, 3, 4}};
+    int leg_canon[2][3] = {{2, 3, 4}, {5, 6, 7}};
     double leg_sign[2] = {+1.0, -1.0};
     double foot_y = hips_h;
     for (int s = 0; s < 2; s++) {
@@ -341,9 +342,9 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
         }
     }
 
-    /* Place arms: side 0 = Right (+X, canonical 12,13,14), side 1 = Left (-X, canonical 9,10,11). */
+    /* Place arms: side 0 (+X) = Left (canonical 9,10,11), side 1 (-X) = Right (canonical 12,13,14). */
     int arm_roots[2] = {arm_r, arm_l};
-    int arm_canon[2][3] = {{12, 13, 14}, {9, 10, 11}};
+    int arm_canon[2][3] = {{9, 10, 11}, {12, 13, 14}};
     double arm_sign[2] = {+1.0, -1.0};
     for (int s = 0; s < 2; s++) {
         int clav = arm_roots[s];
