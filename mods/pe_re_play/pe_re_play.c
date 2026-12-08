@@ -957,6 +957,11 @@ static void show_fades(int off) {
                      (unsigned)s_session.stage + 1, (unsigned)s_session.room, (unsigned)doors[i].model);
         h->set_door_models(n ? doors : NULL, n);
     }
+    if (RE_HOST_HAS(h, set_part_fx)) {
+        PeRePartFx fx[PE_RE_PART_FX_MAX];
+        const int n = off ? 0 : pe_re_scd_part_fx(&s_session.run, fx, PE_RE_PART_FX_MAX);
+        h->set_part_fx(n ? fx : NULL, n);
+    }
 }
 
 static void apply_collision(int all) {

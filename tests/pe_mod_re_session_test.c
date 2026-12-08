@@ -1959,9 +1959,25 @@ static void test_part_commands(void) {
     CHECK(fall->action == PE_RE_PART_FALL && fall->heading == 0x353 && fall->speed == 200);
     CHECK(fall->gravity == 20 && fall->spin[0] == 0 && fall->spin[1] == 0 && fall->spin[2] == 0);
     CHECK(run.enemy_parts[0][12].action == PE_RE_PART_ATTACHED);
+    {
+        PeRePartFx fx[PE_RE_PART_FX_MAX];
+        CHECK(pe_re_scd_part_fx(&run, fx, PE_RE_PART_FX_MAX) == 2);
+        CHECK(fx[0].slot == 4 && fx[0].kind == 0x1f && fx[0].part == 12 && fx[0].action == PE_RE_PART_BURST && fx[0].seq > 0);
+        CHECK(fx[1].slot == 4 && fx[1].kind == 0x1f && fx[1].part == 13 && fx[1].action == PE_RE_PART_FALL && fx[1].seq > fx[0].seq);
+        PeReSceneActor actors[16];
+        const int nactors = pe_re_scd_scene_actors(&run, actors, 16);
+        int found = 0;
+        for (int i = 0; i < nactors; i++)
+            if (actors[i].slot == 4) { found = 1; CHECK(actors[i].part_hidden == ((1u << 12) | (1u << 13))); }
+        CHECK(found);
+    }
     pe_re_scd_exec(logic, &run, 2, 3);
     pe_re_scd_tick(logic, &flags, NULL, &run);
     CHECK(burst->action == PE_RE_PART_ATTACHED && fall->action == PE_RE_PART_ATTACHED);
+    {
+        PeRePartFx fx[PE_RE_PART_FX_MAX];
+        CHECK(pe_re_scd_part_fx(&run, fx, PE_RE_PART_FX_MAX) == 0);
+    }
     free(logic);
 }
 

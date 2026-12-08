@@ -884,15 +884,16 @@ static int step(Vm *vm, PeReScdTask *t) {
         if (!enemy_work(t->work) || part >= PE_RE_ACTOR_PARTS || !vm->run->works[t->work][0])
             goto unsupported;
         PeRePartCommand *cmd = &vm->run->enemy_parts[t->work - 2][part];
+        const uint32_t seq = ++vm->run->part_cmd_seq;
         if (code == 0x7a) {
             *cmd = (PeRePartCommand){
-                .action = PE_RE_PART_BURST, .rgb = {ins[3], ins[4], ins[5]},
+                .seq = seq, .action = PE_RE_PART_BURST, .rgb = {ins[3], ins[4], ins[5]},
                 .heading = s16(ins + 6), .speed = s16(ins + 8), .drag = s16(ins + 10),
                 .vertical_speed = s16(ins + 12), .gravity = s16(ins + 14)
             };
         } else {
             *cmd = (PeRePartCommand){
-                .action = PE_RE_PART_FALL, .heading = s16(ins + 2), .speed = s16(ins + 4),
+                .seq = seq, .action = PE_RE_PART_FALL, .heading = s16(ins + 2), .speed = s16(ins + 4),
                 .vertical_speed = s16(ins + 6), .gravity = (int8_t)ins[8],
                 .spin = {s16(ins + 10), s16(ins + 12), s16(ins + 14)}
             };
@@ -1473,7 +1474,10 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
         const int16_t *work = run->works[2 + slot];
         const unsigned kind = (unsigned)work[PE_RE_MEMBER_ID];
         const PeReSceneMotion *motion = &run->scene[slot];
-        const int destination_pose = run->enemy_dest[slot].owned && !motion->active;
+        int has_part_fx = 0;
+        for (unsigned p = 0; p < PE_RE_ACTOR_PARTS; p++)
+            if (run->enemy_parts[slot][p].action != PE_RE_PART_ATTACHED) { has_part_fx = 1; break; }
+        const int destination_pose = (run->enemy_dest[slot].owned || has_part_fx) && !motion->active;
         const int field_pose = destination_pose || (motion->active && (motion->direct || (kind >= 0x10 && kind < 0x20)));
         if (!work[0] || run->em_dead[slot] || (!field_pose && !pe_re_scene_kind(kind))) continue;
         PeReSceneActor *actor = &out[count++];
@@ -2101,6 +2105,35 @@ void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor
         if (pos) d->pos[axis] = e->value, d->pos_set |= (uint8_t)(1u << axis);
         else d->rot[axis] = e->value, d->rot_set |= (uint8_t)(1u << axis);
     }
+    if (work >= 2 && work - 2 < PE_RE_ENEMIES_MAX) {
+        const PeRePartCommand *parts = run->enemy_parts[work - 2];
+        for (unsigned p = 0; p < PE_RE_ACTOR_PARTS; p++)
+            if (parts[p].action != PE_RE_PART_ATTACHED) actor->part_hidden |= 1u << p;
+    }
+}
+
+int pe_re_scd_part_fx(const PeReScdRun *run, PeRePartFx *out, int max) {
+    int count = 0;
+    if (!run || !out || max <= 0) return 0;
+    for (unsigned slot = 0; slot < PE_RE_ENEMIES_MAX && count < max; slot++) {
+        const int16_t *w = run->works[2 + slot];
+        if (!w[0]) continue;
+        for (unsigned part = 0; part < PE_RE_ACTOR_PARTS && count < max; part++) {
+            const PeRePartCommand *cmd = &run->enemy_parts[slot][part];
+            if (cmd->action == PE_RE_PART_ATTACHED) continue;
+            out[count++] = (PeRePartFx){
+                .seq = cmd->seq, .slot = (uint8_t)slot, .kind = (uint8_t)w[PE_RE_MEMBER_ID],
+                .part = (uint8_t)part, .action = cmd->action,
+                .rgb = {cmd->rgb[0], cmd->rgb[1], cmd->rgb[2]},
+                .heading = cmd->heading, .speed = cmd->speed,
+                .vertical_speed = cmd->vertical_speed, .gravity = cmd->gravity, .drag = cmd->drag,
+                .spin = {cmd->spin[0], cmd->spin[1], cmd->spin[2]},
+                .actor_x = w[PE_RE_MEMBER_POS_X], .actor_y = w[PE_RE_MEMBER_POS_Y],
+                .actor_z = w[PE_RE_MEMBER_POS_Z], .actor_dir = w[PE_RE_MEMBER_CDIR_Y]
+            };
+        }
+    }
+    return count;
 }
 
 int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max) {

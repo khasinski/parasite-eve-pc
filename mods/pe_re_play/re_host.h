@@ -11,6 +11,7 @@ struct PeReEnemyPlacement;
 struct PeReSceneActor;
 struct PeReActorShadow;
 struct PeReDoorModelDraw;
+struct PeRePartFx;
 struct PeReRoomLight;
 typedef int (*ReHostCallback)(void *event, void *user);
 
@@ -225,6 +226,9 @@ typedef struct ReHost {
     /* Optional. The doors room scripts place as models (RE2 Door_model_set): each the room's object
      * model `asset` at its place and angles. Sent every frame the room runs; NULL, 0 clears them. */
     void (*set_door_models)(const struct PeReDoorModelDraw *doors, int count);
+    /* Optional. Detached or bursted actor mesh parts (RE2 0x7A Parts_bomb, 0x7B Parts_down).
+     * Sent every frame the room runs; NULL, 0 clears them. */
+    void (*set_part_fx)(const struct PeRePartFx *fx, int count);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

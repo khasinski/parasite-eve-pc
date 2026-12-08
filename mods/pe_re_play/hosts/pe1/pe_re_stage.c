@@ -215,6 +215,21 @@ static PeReDoorModelDraw s_doors[PE_RE_DOOR_MODELS];
 static int s_door_count;
 static FieldTexturedTriangle s_door_tex_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIANGLES];
 static RenderColorTrianglePacket s_door_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIANGLES];
+enum { PART_FX_TRIANGLES = 128, PART_BURST_SHARDS = 12, PART_BURST_TICKS = 24 };
+typedef struct {
+    uint32_t seq;
+    uint8_t spawned, settled;
+    uint8_t slot, kind, part, action;
+    uint8_t rgb[3];
+    double x, y, z, vx, vy, vz, gravity, drag, floor_y;
+    double rot[3], spin[3];
+    double age;
+    uint32_t last_vblank;
+} StagePartFx;
+static StagePartFx s_part_fx[PE_RE_PART_FX_MAX];
+static int s_part_fx_count;
+static FieldTexturedTriangle s_part_tex_packets[2][PE_RE_PART_FX_MAX][PART_FX_TRIANGLES];
+static RenderColorTrianglePacket s_part_color_packets[2][PE_RE_PART_FX_MAX][PART_FX_TRIANGLES];
 enum { FIELD_MESH_KINDS = 256 };
 static int s_trace_scene;                      /* PE_TEST_RE_SCENE: log effect starts and scripted clip frames */
 /* Each atlas column is placed on its own wherever VRAM is free: a three-column Kendo atlas rarely
@@ -2275,6 +2290,7 @@ static void free_door_mesh(int i) {
 
 static void free_door_meshes(void) {
     s_door_count = 0;
+    s_part_fx_count = 0;
     for (int i = 0; i < PE_RE_DOOR_MODELS; i++) free_door_mesh(i);
 }
 
@@ -2598,6 +2614,165 @@ static void link_field_triangle(RenderNativeTag *entry, RenderColorTrianglePacke
     packet->tag.length = 4;
     packet->tag.address = entry->address;
     entry->address = (uintptr_t)packet;
+}
+
+static void draw_part_fx(RenderNativeTag *ordering, int slot, unsigned shade) {
+    static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
+    const uint32_t vblanks = (uint32_t)Psyz_VideoVSync(-1);
+    for (int i = 0; i < s_part_fx_count; i++) {
+        StagePartFx *pf = &s_part_fx[i];
+        if (!pf->spawned) {
+            if (pf->slot < PE_RE_ENEMIES_MAX && pf->part < s_effect_pose[pf->slot].bones) {
+                const FieldBonePose *bp = &s_effect_pose[pf->slot].pose[pf->part];
+                const double cs = s_effect_pose[pf->slot].cs, sn = s_effect_pose[pf->slot].sn;
+                pf->x = s_effect_pose[pf->slot].x + cs * bp->t[0] + sn * bp->t[2];
+                pf->y = s_effect_pose[pf->slot].y + bp->t[1];
+                pf->z = s_effect_pose[pf->slot].z - sn * bp->t[0] + cs * bp->t[2];
+                pf->floor_y = s_effect_pose[pf->slot].y;
+            }
+            pf->spawned = 1;
+            pf->last_vblank = vblanks;
+            if (s_trace_scene)
+                pe_mod_log("pe_re_play", "part_fx: EM%02x slot %u part %u action %u at (%.0f,%.0f,%.0f)",
+                           pf->kind, pf->slot, pf->part, pf->action, pf->x, pf->y, pf->z);
+        }
+        double dt = (double)(vblanks - pf->last_vblank) * 0.5;
+        if (dt < 0.0) dt = 0.0;
+        if (dt > 2.0) dt = 2.0;
+        pf->last_vblank = vblanks;
+
+        if (pf->action == PE_RE_PART_BURST) {
+            pf->age += dt;
+            if (pf->age >= PART_BURST_TICKS) continue;
+            const double fade = 1.0 - pf->age / PART_BURST_TICKS;
+            const double size = 55.0 * (0.4 + 0.6 * fade);
+            const u8 cr = (u8)((unsigned)(pf->rgb[0] < 128 ? pf->rgb[0] * 2 : 255) * shade / 255u * fade);
+            const u8 cg = (u8)((unsigned)(pf->rgb[1] < 128 ? pf->rgb[1] * 2 : 255) * shade / 255u * fade);
+            const u8 cb = (u8)((unsigned)(pf->rgb[2] < 128 ? pf->rgb[2] * 2 : 255) * shade / 255u * fade);
+            const double t = pf->age;
+            const double damp = pf->drag > 0 ? 1.0 / (1.0 + 0.015 * pf->drag * t) : 1.0;
+            int emitted = 0;
+            for (int k = 0; k < PART_BURST_SHARDS && emitted < PART_FX_TRIANGLES; k++) {
+                const double fan = ((k - PART_BURST_SHARDS / 2) * 0.28);
+                const double dir = atan2(-pf->vz, pf->vx) + fan;
+                const double spd = hypot(pf->vx, pf->vz) * (0.55 + 0.12 * (k % 5)) * damp;
+                const double lift = pf->vy - 35.0 * (1 + (k % 4));
+                double sx = pf->x + cos(dir) * spd * t;
+                double sz = pf->z - sin(dir) * spd * t;
+                double sy = pf->y + lift * t + 0.5 * pf->gravity * t * t;
+                if (sy > pf->floor_y) sy = pf->floor_y;
+                double p0[3], p1[3], p2[3];
+                const double a0 = dir + t * 0.35 + k * 0.9;
+                if (!project_field_point(sx + cos(a0) * size, sy - size * 0.7, sz - sin(a0) * size, p0)) continue;
+                if (!project_field_point(sx - cos(a0) * size, sy + size * 0.5, sz + sin(a0) * size, p1)) continue;
+                if (!project_field_point(sx - sin(a0) * size * 0.8, sy + size * 0.2, sz - cos(a0) * size * 0.8, p2)) continue;
+                const int depth = (int)((p0[2] + p1[2] + p2[2]) / 3.0);
+                const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
+                RenderColorTrianglePacket *pkt = &s_part_color_packets[slot][i][emitted++];
+                *pkt = (RenderColorTrianglePacket){
+                    .color.bytes = {cr, cg, cb, 0x20},
+                    .x0 = (uint16_t)(int)lround(p0[0]), .y0 = (uint16_t)(int)lround(p0[1]),
+                    .x1 = (uint16_t)(int)lround(p1[0]), .y1 = (uint16_t)(int)lround(p1[1]),
+                    .x2 = (uint16_t)(int)lround(p2[0]), .y2 = (uint16_t)(int)lround(p2[1])
+                };
+                link_field_triangle(&ordering[bucket], pkt);
+            }
+            continue;
+        }
+
+        if (!pf->settled && dt > 0.0) {
+            pf->x += pf->vx * dt;
+            pf->z += pf->vz * dt;
+            pf->y += pf->vy * dt;
+            pf->vy += pf->gravity * dt;
+            for (int a = 0; a < 3; a++) pf->rot[a] += pf->spin[a] * dt;
+            if (pf->y >= pf->floor_y) {
+                pf->y = pf->floor_y;
+                pf->vx *= 0.35;
+                pf->vz *= 0.35;
+                pf->vy = 0.0;
+                for (int a = 0; a < 3; a++) pf->spin[a] *= 0.2;
+                if (fabs(pf->vx) + fabs(pf->vz) < 4.0) pf->settled = 1;
+            }
+        }
+        const PeImpModel *model = &s_field_mesh[pf->kind].model;
+        if (!model->parts || pf->part >= model->parts) continue;
+        const PeImpPart *part = &model->part[pf->part];
+        const double rx = pf->rot[0] * FIELD_TURN_RADIANS;
+        const double ry = pf->rot[1] * FIELD_TURN_RADIANS;
+        const double rz = pf->rot[2] * FIELD_TURN_RADIANS;
+        const double sx = sin(rx), cx = cos(rx), sy = sin(ry), cy = cos(ry), sz = sin(rz), cz = cos(rz);
+        const double rm[3][3] = {
+            {cz * cy, -sz * cy, sy},
+            {sz * cx + cz * sy * sx, cz * cx - sz * sy * sx, -cy * sx},
+            {sz * sx - cz * sy * cx, cz * sx + sz * sy * cx, cy * cx}
+        };
+        uint8_t lit[3] = {255, 255, 255};
+        if (s_room_light.active) pe_re_light_sample(&s_room_light, pf->x, pf->y, pf->z, lit);
+        const u8 tr = (u8)((unsigned)lit[0] * shade / 255u);
+        const u8 tg = (u8)((unsigned)lit[1] * shade / 255u);
+        const u8 tb = (u8)((unsigned)lit[2] * shade / 255u);
+        const unsigned first_page = s_field_mesh[pf->kind].first_page;
+        const unsigned first_palette = s_field_mesh[pf->kind].first_palette;
+        const FieldTexture *texture = s_texture_by_kind[pf->kind];
+        int emitted = 0;
+        for (int quad = 0; quad < 2; quad++) {
+            const PeImpFace *faces = quad ? part->quad : part->tri;
+            const uint32_t count = quad ? part->quads : part->tris;
+            for (uint32_t j = 0; j < count && emitted < PART_FX_TRIANGLES; j++) {
+                const PeImpFace *f = &faces[j];
+                double screen[4][3];
+                int visible = 0;
+                for (int k = 0; k < 3 + quad; k++) {
+                    const double mx = f->v[k][0], my = f->v[k][1], mz = f->v[k][2];
+                    const double wx = pf->x + rm[0][0] * mx + rm[0][1] * my + rm[0][2] * mz;
+                    const double wy = pf->y + rm[1][0] * mx + rm[1][1] * my + rm[1][2] * mz;
+                    const double wz = pf->z + rm[2][0] * mx + rm[2][1] * my + rm[2][2] * mz;
+                    if (project_field_point(wx, wy, wz, screen[k])) visible |= 1 << k;
+                }
+                for (int t = 0; t <= quad && emitted < PART_FX_TRIANGLES; t++) {
+                    const int *v = split[t];
+                    if ((visible & (t ? 14 : 7)) != (t ? 14 : 7)) continue;
+                    const double *a = screen[v[0]], *d = screen[v[1]], *c = screen[v[2]];
+                    if ((a[0] < 0 && d[0] < 0 && c[0] < 0) || (a[0] >= PIC_W && d[0] >= PIC_W && c[0] >= PIC_W) ||
+                        (a[1] < 0 && d[1] < 0 && c[1] < 0) || (a[1] >= FIELD_H && d[1] >= FIELD_H && c[1] >= FIELD_H)) continue;
+                    const int depth = (int)((a[2] + d[2] + c[2]) / 3.0);
+                    const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
+                    unsigned clut, u_shift = 0;
+                    const RECT *area;
+                    if (texture && field_face_texture(model, f, v, first_page, first_palette, texture, &clut, &area, 0, &u_shift)) {
+                        const unsigned u_offset = (unsigned)(area->x % 64) * 2, v_offset = (unsigned)area->y % 256;
+                        FieldTexturedTriangle *pkt = &s_part_tex_packets[slot][i][emitted++];
+                        *pkt = (FieldTexturedTriangle){
+                            .color.bytes = {tr, tg, tb, 0x24},
+                            .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+                            .x1 = (uint16_t)(int)lround(d[0]), .y1 = (uint16_t)(int)lround(d[1]),
+                            .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
+                            .u0 = u_offset + (f->uv[v[0]][0] - u_shift) / 2, .v0 = v_offset + f->uv[v[0]][1] / 2, .clut = clut,
+                            .u1 = u_offset + (f->uv[v[1]][0] - u_shift) / 2, .v1 = v_offset + f->uv[v[1]][1] / 2,
+                            .page = 0x80u | (area->x / 64) | (area->y / 256) << 4,
+                            .u2 = u_offset + (f->uv[v[2]][0] - u_shift) / 2, .v2 = v_offset + f->uv[v[2]][1] / 2
+                        };
+                        pkt->tag.length = 7;
+                        pkt->tag.address = ordering[bucket].address;
+                        ordering[bucket].address = (uintptr_t)pkt;
+                        continue;
+                    }
+                    const unsigned rgb = face_colour(model, f, v, first_page, first_palette);
+                    if (!rgb) continue;
+                    RenderColorTrianglePacket *pkt = &s_part_color_packets[slot][i][emitted++];
+                    *pkt = (RenderColorTrianglePacket){
+                        .color.bytes = {(u8)((rgb & 31) * 8 * tr / 128), (u8)(((rgb >> 5) & 31) * 8 * tg / 128),
+                                        (u8)(((rgb >> 10) & 31) * 8 * tb / 128), 0x20},
+                        .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+                        .x1 = (uint16_t)(int)lround(d[0]), .y1 = (uint16_t)(int)lround(d[1]),
+                        .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1])
+                    };
+                    link_field_triangle(&ordering[bucket], pkt);
+                }
+            }
+        }
+    }
 }
 
 static void draw_placement_markers(RenderNativeTag *ordering, int slot, unsigned shade) {
@@ -3097,6 +3272,7 @@ static int on_background(void *ctx, void *user) {
         prepare_field_texture();
         draw_placement_meshes(ordering, b->slot, shade);
     }
+    if (s_part_fx_count > 0 && !s_hold) draw_part_fx(ordering, b->slot, shade);
     if (!s_hold) draw_effects(ordering, b->slot, shade);
     if ((s_placement_markers || s_placement_meshes) && !s_hold) draw_placement_markers(ordering, b->slot, shade);
     if (s_foreground) {
@@ -3209,6 +3385,39 @@ void pe_re_stage_set_door_models(const PeReDoorModelDraw *doors, int count) {
     s_door_count = count;
     for (int d = 0; d < count; d++)
         if (doors[d].index < PE_RE_DOOR_MODELS && doors[d].asset[0]) load_door_mesh(doors[d].index, doors[d].asset);
+}
+
+void pe_re_stage_set_part_fx(const PeRePartFx *fx, int count) {
+    if (!fx || count <= 0) {
+        s_part_fx_count = 0;
+        return;
+    }
+    if (count > PE_RE_PART_FX_MAX) count = PE_RE_PART_FX_MAX;
+    StagePartFx next[PE_RE_PART_FX_MAX];
+    int next_count = 0;
+    for (int i = 0; i < count; i++) {
+        int found = -1;
+        for (int j = 0; j < s_part_fx_count; j++)
+            if (s_part_fx[j].seq == fx[i].seq) { found = j; break; }
+        if (found >= 0) {
+            next[next_count++] = s_part_fx[found];
+            continue;
+        }
+        const double yaw = fx[i].heading * FIELD_TURN_RADIANS;
+        next[next_count++] = (StagePartFx){
+            .seq = fx[i].seq, .slot = fx[i].slot, .kind = fx[i].kind,
+            .part = fx[i].part, .action = fx[i].action,
+            .rgb = {fx[i].rgb[0], fx[i].rgb[1], fx[i].rgb[2]},
+            .x = fx[i].actor_x, .y = fx[i].actor_y - 900.0, .z = fx[i].actor_z,
+            .vx = cos(yaw) * fx[i].speed, .vy = fx[i].vertical_speed, .vz = -sin(yaw) * fx[i].speed,
+            .gravity = fx[i].gravity ? (double)fx[i].gravity : 18.0, .drag = fx[i].drag,
+            .floor_y = fx[i].actor_y,
+            .rot = {0.0, fx[i].actor_dir, 0.0},
+            .spin = {fx[i].spin[0], fx[i].spin[1], fx[i].spin[2]}
+        };
+    }
+    memcpy(s_part_fx, next, (size_t)next_count * sizeof *next);
+    s_part_fx_count = next_count;
 }
 
 void pe_re_stage_set_shadows(const PeReActorShadow *shadows, int count) {

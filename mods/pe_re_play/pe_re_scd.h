@@ -123,15 +123,25 @@ int pe_re_map_bit(unsigned stage, unsigned room);
 
 typedef struct { uint8_t id, sce, sat; uint8_t data[6]; } PeReReset;
 
-enum { PE_RE_KENDO = 0x48, PE_RE_ACTOR_PARTS = 32 };
+enum { PE_RE_KENDO = 0x48, PE_RE_ACTOR_PARTS = 32, PE_RE_PART_FX_MAX = 16 };
 typedef enum { PE_RE_PART_ATTACHED, PE_RE_PART_BURST, PE_RE_PART_FALL } PeRePartAction;
 
 typedef struct {
+    uint32_t seq;
     uint8_t action;
     uint8_t rgb[3];
     int16_t heading, speed, vertical_speed, gravity, drag;
     int16_t spin[3];
 } PeRePartCommand;
+
+typedef struct PeRePartFx {
+    uint32_t seq;
+    uint8_t slot, kind, part, action;
+    uint8_t rgb[3];
+    int16_t heading, speed, vertical_speed, gravity, drag;
+    int16_t spin[3];
+    int16_t actor_x, actor_y, actor_z, actor_dir;
+} PeRePartFx;
 
 enum { PE_RE_ACTOR_EDITS = 8, PE_RE_NECK_YAW_MAX = 0x300, PE_RE_NECK_PITCH_MAX = 0x200 };
 typedef struct {
@@ -323,6 +333,7 @@ typedef struct {
     uint8_t player_row;                        /* the player's row in RE2's walk tables (Id + 0x10); 0 unknown */
     PeReActorDestination enemy_dest[PE_RE_ENEMIES_MAX];
     PeRePartCommand enemy_parts[PE_RE_ENEMIES_MAX][PE_RE_ACTOR_PARTS];
+    uint32_t part_cmd_seq;                      /* increments on every 0x7A/0x7B part burst/detach */
     uint8_t actor_stopped[PE_RE_WORKS];         /* plc_stop suspends the active scripted action */
     int16_t works[PE_RE_WORKS][PE_RE_MEMBERS]; /* the objects' fields (the player's kept current by the caller) */
     int player_set;                            /* pos_set / dir_set moved the player: works[0] */
@@ -489,5 +500,8 @@ void pe_re_scd_exec(const PeImpRoomLogic *l, PeReScdRun *run, unsigned level, un
 uint32_t pe_re_scd_keys(uint16_t pad);
 /* Is a task running main-script procedure `proc`? */
 int pe_re_scd_running(const PeReScdRun *run, unsigned proc);
+
+/* Active detached/bursted actor parts (RE2 0x7A Parts_bomb, 0x7B Parts_down). */
+int pe_re_scd_part_fx(const PeReScdRun *run, PeRePartFx *out, int max);
 
 #endif
