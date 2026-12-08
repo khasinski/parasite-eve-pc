@@ -54,6 +54,7 @@ set(pe_import_core_sources
     host/import/pe_imp_sha256.c     # store keys
     host/import/pe_imp_model.c      # the Model type: check, store, load
     host/import/pe_imp_fit.c        # the fit layer: a Model made fit for one use (docs/IMPORT_MODELS.md)
+    host/import/pe_imp_bake.c       # colour faces (FF7) baked into texture, for the fit layer and viewers
     host/import/pe_imp_anim.c       # the Animation type: moves with per-frame events
     host/import/pe_imp_sound.c      # the Sound type: bounded PCM
     host/import/pe_imp_song.c       # the Song type: sequenced source music
@@ -678,8 +679,16 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-xa PRIVATE host/import pe_src_dc1)
     # AKAO (FF7) playback on made-up songs; PE_TEST_FF7_DISC adds FF7 CD1's music.
     pe_feature_test(akao ${PROJECT_SOURCE_DIR}/tests/pe_mod_akao_test.c ${pe_import_core_sources}
-        pe_src_ff7/pe_src_ff7.c pe_src_ff7/pe_src_ff7_music.c)
+        pe_src_ff7/pe_src_ff7.c pe_src_ff7/pe_src_ff7_music.c pe_src_ff7/pe_src_ff7_model.c)
     target_include_directories(test-mod-akao PRIVATE host/import pe_src_ff7)
+    # FF7's people (battle and field models) and colour faces on made-up models; PE_TEST_FF7_DISC
+    # reads Cloud's from disc 1, and with PE_TEST_DISC builds them as costumes.
+    pe_feature_test(ff7-model ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff7_model_test.c ${pe_import_core_sources}
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_music.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-ff7-model PRIVATE host/import pe_src_ff7)
+    target_compile_definitions(test-mod-ff7-model PRIVATE PE_FF7_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+    set_tests_properties(mod-ff7-model PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 600)
     # MDEC frames and room backgrounds; PE_TEST_RE1/2/3_DISC decode every room view on those discs
     # (PE_TEST_ROOMS_DIR writes them out).
     pe_feature_test(mdec ${PROJECT_SOURCE_DIR}/tests/pe_mod_mdec_test.c ${pe_import_core_sources}

@@ -63,7 +63,9 @@ static int init(void)
 {
     return pe_imp_add_game("ff7", "Final Fantasy VII", "Final Fantasy") ||
            pe_imp_add_reader(&g_ff7_instruments_ps1) || pe_imp_add_reader(&g_ff7_field_music_ps1) ||
-           pe_imp_add_reader(&g_ff7_cue_music_ps1);
+           pe_imp_add_reader(&g_ff7_cue_music_ps1) || pe_imp_add_reader(&g_ff7_battle_ps1) ||
+           pe_imp_add_reader(&g_ff7_field_ps1) || pe_imp_set_naming("ff7", g_ff7_naming) ||
+           pe_imp_add_rig("ff7", "battle/", &g_ff7_human_rig) || pe_imp_add_rig("ff7", "field/", &g_ff7_human_rig);
 }
 
 const PeMod pe_mod_pe_src_ff7 = {"pe_src_ff7", "Import source: Final Fantasy VII", "0.1", NULL, init, NULL};

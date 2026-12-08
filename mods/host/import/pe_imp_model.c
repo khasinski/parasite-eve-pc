@@ -10,6 +10,9 @@
  * Version 2 (a model with skinned parts) adds, after the image: parts x u8 (1: skinned), then per
  * skinned part, per triangle then quad corner, u8 bone and u8 second bone (PE_IMP_NO_BONE: none).
  * A model without skinned parts is still written as version 1.
+ * Version 3 (a model with colour faces, page PE_IMP_PAGE_COLOUR) has version 2's skin flags and
+ * skins (every flag 0 when nothing is skinned), then per part, per triangle then quad, per corner,
+ * u8 r g b. A model without colour faces is still written as version 1 or 2.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,6 +81,42 @@ static void face_out(Out *o, const PeImpFace *f, int k) {
     w16(o, f->clut), w16(o, f->page);
 }
 
+/* a deep copy; on failure `d` holds what was copied so far (free it) */
+int pe_imp_model_copy(const PeImpModel *s, PeImpModel *d) {
+    memset(d, 0, sizeof *d);
+    d->bones = s->bones, d->parts = s->parts, d->pal_rows = s->pal_rows, d->w = s->w, d->h = s->h;
+    d->parent = malloc(s->bones * sizeof *d->parent);
+    d->rel = malloc(s->bones * sizeof *d->rel), d->pos = malloc(s->bones * sizeof *d->pos);
+    d->part = calloc(s->parts ? s->parts : 1, sizeof *d->part);
+    d->pal = malloc((s->pal_rows ? s->pal_rows : 1) * sizeof *d->pal);
+    d->image = malloc((size_t)s->w * s->h ? (size_t)s->w * s->h : 1);
+    if (!d->parent || !d->rel || !d->pos || !d->part || !d->pal || !d->image) return -1;
+    memcpy(d->parent, s->parent, s->bones * sizeof *d->parent);
+    memcpy(d->rel, s->rel, s->bones * sizeof *d->rel), memcpy(d->pos, s->pos, s->bones * sizeof *d->pos);
+    memcpy(d->pal, s->pal, s->pal_rows * sizeof *d->pal), memcpy(d->image, s->image, (size_t)s->w * s->h);
+    for (uint32_t p = 0; p < s->parts; p++) {
+        const PeImpPart *a = &s->part[p];
+        PeImpPart *b = &d->part[p];
+        b->tris = a->tris, b->quads = a->quads;
+        if (a->tris && !(b->tri = malloc(a->tris * sizeof *b->tri))) return -1;
+        if (a->quads && !(b->quad = malloc(a->quads * sizeof *b->quad))) return -1;
+        if (a->tris) memcpy(b->tri, a->tri, a->tris * sizeof *b->tri);
+        if (a->quads) memcpy(b->quad, a->quad, a->quads * sizeof *b->quad);
+        if (a->tri_skin && a->tris && !(b->tri_skin = malloc(a->tris * sizeof *b->tri_skin))) return -1;
+        if (a->quad_skin && a->quads && !(b->quad_skin = malloc(a->quads * sizeof *b->quad_skin))) return -1;
+        if (b->tri_skin) memcpy(b->tri_skin, a->tri_skin, a->tris * sizeof *b->tri_skin);
+        if (b->quad_skin) memcpy(b->quad_skin, a->quad_skin, a->quads * sizeof *b->quad_skin);
+    }
+    return 0;
+}
+
+int pe_imp_model_has_colour(const PeImpModel *m) {
+    for (uint32_t p = 0; p < m->parts; p++)
+        for (uint32_t i = 0; i < m->part[p].tris + m->part[p].quads; i++)
+            if ((i < m->part[p].tris ? m->part[p].tri[i] : m->part[p].quad[i - m->part[p].tris]).page == PE_IMP_PAGE_COLOUR) return 1;
+    return 0;
+}
+
 static int skinned(const PeImpModel *m) {
     for (uint32_t p = 0; p < m->parts; p++) if (m->part[p].tri_skin || m->part[p].quad_skin) return 1;
     return 0;
@@ -85,7 +124,9 @@ static int skinned(const PeImpModel *m) {
 
 int pe_imp_model_save(const PeImpModel *m, const char *folder, char *why, size_t n) {
     if (pe_imp_model_check(m, why, n)) return -1;
-    const int version = skinned(m) ? PE_IMP_MODEL_SKIN_VERSION : PE_IMP_MODEL_VERSION;
+    const int version = pe_imp_model_has_colour(m) ? PE_IMP_MODEL_COLOUR_VERSION
+                        : skinned(m)               ? PE_IMP_MODEL_SKIN_VERSION
+                                                   : PE_IMP_MODEL_VERSION;
     char path[PE_IMP_PATH_MAX];
     snprintf(path, sizeof path, "%s/model.bin", folder);
     Out o = {fopen(path, "wb"), 0};
@@ -102,7 +143,7 @@ int pe_imp_model_save(const PeImpModel *m, const char *folder, char *why, size_t
     }
     for (uint32_t r = 0; r < m->pal_rows; r++) for (int c = 0; c < 256; c++) w16(&o, m->pal[r][c]);
     o.bad |= fwrite(m->image, 1, (size_t)m->w * m->h, o.f) != (size_t)m->w * m->h;
-    if (version == PE_IMP_MODEL_SKIN_VERSION) {
+    if (version >= PE_IMP_MODEL_SKIN_VERSION) {
         for (uint32_t p = 0; p < m->parts; p++) w8(&o, m->part[p].tri_skin || m->part[p].quad_skin);
         for (uint32_t p = 0; p < m->parts; p++) {
             const PeImpPart *pt = &m->part[p];
@@ -111,6 +152,12 @@ int pe_imp_model_save(const PeImpModel *m, const char *folder, char *why, size_t
             for (uint32_t i = 0; i < pt->quads; i++) for (int k = 0; k < 4; k++) w8(&o, pt->quad_skin[i][k][0]), w8(&o, pt->quad_skin[i][k][1]);
         }
     }
+    if (version == PE_IMP_MODEL_COLOUR_VERSION)
+        for (uint32_t p = 0; p < m->parts; p++) {
+            const PeImpPart *pt = &m->part[p];
+            for (uint32_t i = 0; i < pt->tris; i++) for (int k = 0; k < 3; k++) for (int c = 0; c < 3; c++) w8(&o, pt->tri[i].rgb[k][c]);
+            for (uint32_t i = 0; i < pt->quads; i++) for (int k = 0; k < 4; k++) for (int c = 0; c < 3; c++) w8(&o, pt->quad[i].rgb[k][c]);
+        }
     o.bad |= fclose(o.f) != 0;
     if (o.bad) return fail(why, n, "can't write the store (model.bin)", 0, 0);
 
@@ -157,8 +204,8 @@ int pe_imp_model_load(const char *folder, PeImpModel *m, char *why, size_t n) {
     In in = {buf + 4, buf + size, 0};
     int rc = -1;
     uint32_t version = memcmp(buf, "PEIM", 4) ? 0 : r32(&in);
-    if (version != PE_IMP_MODEL_VERSION && version != PE_IMP_MODEL_SKIN_VERSION) {
-        fail(why, n, "model.bin: not a Model v%ld or v%ld", PE_IMP_MODEL_VERSION, PE_IMP_MODEL_SKIN_VERSION);
+    if (version != PE_IMP_MODEL_VERSION && version != PE_IMP_MODEL_SKIN_VERSION && version != PE_IMP_MODEL_COLOUR_VERSION) {
+        fail(why, n, "model.bin: not a Model v%ld to v%ld", PE_IMP_MODEL_VERSION, PE_IMP_MODEL_COLOUR_VERSION);
         goto out;
     }
     m->bones = r32(&in), m->parts = r32(&in), m->pal_rows = r32(&in), m->w = r32(&in), m->h = r32(&in);
@@ -197,7 +244,7 @@ int pe_imp_model_load(const char *folder, PeImpModel *m, char *why, size_t n) {
     for (uint32_t r = 0; r < m->pal_rows; r++) for (int c = 0; c < 256; c++) m->pal[r][c] = (uint16_t)r16(&in);
     memcpy(m->image, in.p, (size_t)m->w * m->h);
     in.p += (size_t)m->w * m->h;
-    if (version == PE_IMP_MODEL_SKIN_VERSION) {
+    if (version >= PE_IMP_MODEL_SKIN_VERSION) {
         if (!left(&in, m->parts)) { fail(why, n, "model.bin: no skin flags", 0, 0); goto out; }
         const uint8_t *flag = in.p;
         in.p += m->parts;
@@ -217,6 +264,13 @@ int pe_imp_model_load(const char *folder, PeImpModel *m, char *why, size_t n) {
                 for (int k = 0; k < 4; k++) pt->quad_skin[i][k][0] = (uint8_t)r8(&in), pt->quad_skin[i][k][1] = (uint8_t)r8(&in);
         }
     }
+    if (version == PE_IMP_MODEL_COLOUR_VERSION)
+        for (uint32_t p = 0; p < m->parts; p++) {
+            PeImpPart *pt = &m->part[p];
+            if (!left(&in, (size_t)pt->tris * 9 + (size_t)pt->quads * 12)) { fail(why, n, "model.bin: part %ld's colours are cut short", (long)p, 0); goto out; }
+            for (uint32_t i = 0; i < pt->tris; i++) for (int k = 0; k < 3; k++) for (int c = 0; c < 3; c++) pt->tri[i].rgb[k][c] = (uint8_t)r8(&in);
+            for (uint32_t i = 0; i < pt->quads; i++) for (int k = 0; k < 4; k++) for (int c = 0; c < 3; c++) pt->quad[i].rgb[k][c] = (uint8_t)r8(&in);
+        }
     if (in.bad || in.p != in.end) { fail(why, n, "model.bin: wrong length", 0, 0); goto out; }
     rc = pe_imp_model_check(m, why, n);
 out:

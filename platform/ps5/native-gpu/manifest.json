@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "6c8699fc432fb1e1a11294f6cc548ee0e75f9fb76662b6d8b31e38e1476c2969"
+      "sha256": "76089b8b6cd0e22af6997eba906fe84fb52fafc161ba28477b68c10eb025dd6d"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4606,7 +4606,7 @@
     },
     {
       "path": "mods/host/import/pe_imp.h",
-      "sha256": "e6c79beec8e7ecd64baf18b45948049f94bcc908869cbb0629e6e9b27f76f242"
+      "sha256": "158c80060eaff8702eedc5dc3fecc17e2e3b1d5bfd66e0010f5e8f5d65a054ec"
     },
     {
       "path": "mods/host/import/pe_imp_internal.h",
@@ -4670,7 +4670,7 @@
     },
     {
       "path": "mods/host/import/pe_imp_model.c",
-      "sha256": "6c5f592161dae3eab54a8045eedc76ed153a09e0418d2adef74e535097b87703"
+      "sha256": "c563f6aa8a5242bf43bf090ce9465c18ca94ba5381e487d923ed96331795d3d2"
     },
     {
       "path": "mods/host/import/pe_imp_registry.c",
@@ -5006,15 +5006,15 @@
     },
     {
       "path": "mods/host/import/pe_imp_fit.c",
-      "sha256": "52792b6b84ad0052b3534d4c21583f0a87a4f6fb409709e98019a7189963f7d7"
+      "sha256": "5a5c15625deeee77c1f467bfb7c50a8529eafe7558083dabd930fb9fcdfa92db"
     },
     {
       "path": "mods/host/import/pe_imp_fit.h",
-      "sha256": "e813e7caf153489bfbab947409d1300492bbf263a2a35ddab1fa6745898ed5b5"
+      "sha256": "ef78c7b4e93fc4946c6ad5dc72037c7c403be69a1b08cab4062ddd73a9bfe1ee"
     },
     {
       "path": "mods/host/pe_model_imp.c",
-      "sha256": "a97369da27ad45db038c5c7f1ffce26acc8f2f820847b9236455c3a13ec0a45b"
+      "sha256": "d111db8bcbc4383108c4eed5eca54811b552af116638d3f6f44bafcd0a26a172"
     },
     {
       "path": "mods/host/pe_model_imp.h",
@@ -5122,7 +5122,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_quant.c",
-      "sha256": "2a016e54500ac9737ce0979603e22be303ae8360ea8e669d0fdcdecbce242781"
+      "sha256": "0466ac7353e95fef2792b91f14e0e8c66288c6bbaa8e59200eef766c9bfb60a0"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_quant.h",
@@ -5171,6 +5171,10 @@
     {
       "path": "mods/pe_wardrobe/pe_skin_write_files.h",
       "sha256": "c14bf61fda534c4da52533685fc8b7aafa54256dc3ed0254b6ad63d0fc150373"
+    },
+    {
+      "path": "mods/host/import/pe_imp_bake.c",
+      "sha256": "ff2f1124da2008aff178b7eff42dc99ed43b7dbb8273d3992afad6a401136624"
     }
   ]
 }

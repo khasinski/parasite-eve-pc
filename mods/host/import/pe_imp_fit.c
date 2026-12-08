@@ -72,34 +72,6 @@ static int stub(const PeImpPart *pt) {
     return 1;
 }
 
-static int copy_model(const PeImpModel *s, PeImpModel *d) {
-    memset(d, 0, sizeof *d);
-    d->bones = s->bones, d->parts = s->parts, d->pal_rows = s->pal_rows, d->w = s->w, d->h = s->h;
-    d->parent = malloc(s->bones * sizeof *d->parent);
-    d->rel = malloc(s->bones * sizeof *d->rel), d->pos = malloc(s->bones * sizeof *d->pos);
-    d->part = calloc(s->parts ? s->parts : 1, sizeof *d->part);
-    d->pal = malloc((s->pal_rows ? s->pal_rows : 1) * sizeof *d->pal);
-    d->image = malloc((size_t)s->w * s->h ? (size_t)s->w * s->h : 1);
-    if (!d->parent || !d->rel || !d->pos || !d->part || !d->pal || !d->image) return -1;
-    memcpy(d->parent, s->parent, s->bones * sizeof *d->parent);
-    memcpy(d->rel, s->rel, s->bones * sizeof *d->rel), memcpy(d->pos, s->pos, s->bones * sizeof *d->pos);
-    memcpy(d->pal, s->pal, s->pal_rows * sizeof *d->pal), memcpy(d->image, s->image, (size_t)s->w * s->h);
-    for (uint32_t p = 0; p < s->parts; p++) {
-        const PeImpPart *a = &s->part[p];
-        PeImpPart *b = &d->part[p];
-        b->tris = a->tris, b->quads = a->quads;
-        if (a->tris && !(b->tri = malloc(a->tris * sizeof *b->tri))) return -1;
-        if (a->quads && !(b->quad = malloc(a->quads * sizeof *b->quad))) return -1;
-        if (a->tris) memcpy(b->tri, a->tri, a->tris * sizeof *b->tri);
-        if (a->quads) memcpy(b->quad, a->quad, a->quads * sizeof *b->quad);
-        if (a->tri_skin && a->tris && !(b->tri_skin = malloc(a->tris * sizeof *b->tri_skin))) return -1;
-        if (a->quad_skin && a->quads && !(b->quad_skin = malloc(a->quads * sizeof *b->quad_skin))) return -1;
-        if (b->tri_skin) memcpy(b->tri_skin, a->tri_skin, a->tris * sizeof *b->tri_skin);
-        if (b->quad_skin) memcpy(b->quad_skin, a->quad_skin, a->quads * sizeof *b->quad_skin);
-    }
-    return 0;
-}
-
 /* keep the faces `keep` says (per face of the part, triangles then quads), skins in step */
 static void keep_faces(PeImpPart *pt, const uint8_t *keep) {
     uint32_t t = 0, q = 0;
@@ -133,20 +105,12 @@ int pe_imp_fit_model(const PeImpModel *src, const char *asset_id, PeImpUse use, 
 
     /* measure */
     in.height = joint_height(src);
-    in.facing = asset_id && (!strncmp(asset_id, "re1:", 4) || !strncmp(asset_id, "re2:", 4) || !strncmp(asset_id, "re3:", 4)) ? -1 : 0;
+    /* -z: the RE games, and the readers that turn their models to face as RE's do (FF7) */
+    in.facing = asset_id && (!strncmp(asset_id, "re1:", 4) || !strncmp(asset_id, "re2:", 4) || !strncmp(asset_id, "re3:", 4) ||
+                             !strncmp(asset_id, "ff7:", 4)) ? -1 : 0;
     in.person = src->bones == 15 && in.height >= PERSON_MIN && in.height <= PERSON_MAX;
     for (uint32_t b = 0; in.person && b < 15; b++) in.person = src->parent[b] == k_human[b];
-    uint32_t lo = 15, hi = 0;
-    for (uint32_t p = 0; p < src->parts; p++) {
-        const PeImpPart *pt = &src->part[p];
-        in.skinned |= pt->tri_skin || pt->quad_skin;
-        for (uint32_t i = 0; i < pt->tris + pt->quads; i++) {
-            uint32_t pg = face_at(pt, i)->page & 15u;
-            if (pg < lo) lo = pg;
-            if (pg > hi) hi = pg;
-        }
-    }
-    in.page_first = lo <= hi ? lo : 0, in.pages = lo <= hi ? hi - lo + 1 : 0;
+    for (uint32_t p = 0; p < src->parts; p++) in.skinned |= src->part[p].tri_skin || src->part[p].quad_skin;
 
     /* classify */
     int wearable = use == PE_IMP_USE_COSTUME || use == PE_IMP_USE_WEAPON;
@@ -159,8 +123,17 @@ int pe_imp_fit_model(const PeImpModel *src, const char *asset_id, PeImpUse use, 
         if (in.skinned) REFUSE("skinned: the costume builder takes rigid parts");
     }
 
-    /* normalize, on a copy */
-    if (copy_model(src, out)) { pe_imp_model_free(out); REFUSE("out of memory"); }
+    /* normalize, on a copy: colour faces become textured ones first (every use draws from a texture) */
+    if (pe_imp_model_copy(src, out)) { pe_imp_model_free(out); REFUSE("out of memory"); }
+    if (pe_imp_bake_colour(out, &in.baked_colour, check, sizeof check)) { pe_imp_model_free(out); REFUSE("%s", check); }
+    uint32_t lo = 15, hi = 0;
+    for (uint32_t p = 0; p < out->parts; p++)
+        for (uint32_t i = 0; i < out->part[p].tris + out->part[p].quads; i++) {
+            uint32_t pg = face_at(&out->part[p], i)->page & 15u;
+            if (pg < lo) lo = pg;
+            if (pg > hi) hi = pg;
+        }
+    in.page_first = lo <= hi ? lo : 0, in.pages = lo <= hi ? hi - lo + 1 : 0;
     for (uint32_t p = 0; p < out->parts; p++) {
         PeImpPart *pt = &out->part[p];
         uint32_t nf = pt->tris + pt->quads;
