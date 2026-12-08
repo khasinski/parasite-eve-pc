@@ -3214,6 +3214,9 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
 
 static void draw_marks(RenderNativeTag *ordering, int slot) {
     const double k = RE_UNITS_PER_PE_UNIT, cx = PIC_W / 2.0, cy = FIELD_H / 2.0;
+    /* Keep the off-screen target arrow above PE's bottom battle HUD (~32 px high). */
+    const double hud_top = 10.0, hud_bottom = FIELD_H - 42.0;
+    const double hud_cy = (hud_top + hud_bottom) * 0.5, hud_hy = (hud_bottom - hud_top) * 0.5;
     if (!s_camera.distance) return;
     for (int i = 0; i < PE_RE_STAGE_MARKS; i++) {
         if (!s_marks[i].kind) continue;
@@ -3233,14 +3236,15 @@ static void draw_marks(RenderNativeTag *ordering, int slot) {
         const int on = view[2] > 1 && fabs(dx) < cx - 4 && fabs(dy) < cy - 4;
         double ex, ey, ux, uy;                          /* where, and which way the arrow points */
         if (cue && on) {
-            ex = cx + dx, ey = cy + dy - 8, ux = 0, uy = 1;
+            ex = cx + dx, ey = fmin(hud_bottom, cy + dy - 8), ux = 0, uy = 1;
         } else {
             const double len = sqrt(dx * dx + dy * dy);
             if (len < 1e-6) continue;
             ux = dx / len, uy = dy / len;
-            const double tx = fabs(ux) > 1e-6 ? (cx - 10) / fabs(ux) : 1e9, ty = fabs(uy) > 1e-6 ? (cy - 10) / fabs(uy) : 1e9;
+            const double tx = fabs(ux) > 1e-6 ? (cx - 10) / fabs(ux) : 1e9;
+            const double ty = fabs(uy) > 1e-6 ? hud_hy / fabs(uy) : 1e9;
             const double t = tx < ty ? tx : ty;
-            ex = cx + ux * t, ey = cy + uy * t;
+            ex = cx + ux * t, ey = hud_cy + uy * t;
         }
         RenderColorTrianglePacket *p = &s_mark_packets[slot][i];
         *p = (RenderColorTrianglePacket){

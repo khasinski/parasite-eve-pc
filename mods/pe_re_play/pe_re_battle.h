@@ -47,6 +47,8 @@ typedef struct {
     PeReBattleSettings settings;
     PeReBattleGrace grace[PE_RE_ENEMIES_MAX];
     int grace_frames; /* longest active grace remaining */
+    int boss_fight;
+    PeReBossFight boss;
 } PeReBattle;
 
 typedef enum {

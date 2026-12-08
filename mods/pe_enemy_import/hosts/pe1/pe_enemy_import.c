@@ -154,7 +154,8 @@ static struct {
     int state, fight, frames, travel, same_room, live_enemies, saw_enemies, imported_room_paused, preview, automatic;
     int here, move_lock;     /* started in place; the field's movement lock bit 1 before it */
     int directed;            /* RE play's battle director runs this battle (docs/RE_PLAY_BATTLES.md) */
-    unsigned dead_slots;     /* room slots whose foes died in it, reported to the director */
+    unsigned dead_slots;     /* room slots whose foes died in it */
+    unsigned reported_dead;  /* room slots whose native slots freed and were reported to the director */
     int anchored, aya_floorless;            /* Aya's native position moved off the host room's map (D14) */
     unsigned host_token;     /* the host room when the battle started: it must not change (I5) */
     int room_pos_known;      /* her room position at the encounter (RE play can't say once paused) */
@@ -508,9 +509,14 @@ static void pe_direct_battle(const PeRePlayApi *api) {
         if (foes[i].alive > 0) {
             double rx, rz;
             if (!api->battle_point(1, foes[i].x, foes[i].z, &rx, &rz)) api->battle_foe_moved((uint8_t)slot, rx, rz);
-        } else if (foes[i].alive == 0 && !(s.dead_slots & (1u << slot))) {
+        } else if (foes[i].alive == -2) {
             s.dead_slots |= 1u << slot;
-            api->battle_foe_died((uint8_t)slot);
+        } else if (foes[i].alive == 0) {
+            s.dead_slots |= 1u << slot;
+            if (!(s.reported_dead & (1u << slot))) {
+                s.reported_dead |= 1u << slot;
+                api->battle_foe_died((uint8_t)slot);
+            }
         }
     }
     const int time_runs = g_BattleModeState == 0 && !(g_GameStateFlags & (4 | 0x100));
@@ -524,7 +530,7 @@ static void pe_direct_battle(const PeRePlayApi *api) {
         if (!got || pt) continue;
         if (pe_enemy_battle_join(pack, joins[i].slot, (int)lround(hx * 65536.0), (int)lround(hz * 65536.0)) < 0)
             continue;
-        if (s_trip.count < PE_TRIP_FOES_MAX) s_trip.slot[s_trip.count++] = joins[i].slot;
+        pe_trip_add_slot(&s_trip, joins[i].slot);
         s_cue[s_cue_next].slot = joins[i].slot, s_cue[s_cue_next].frames = PE_CUE_FRAMES;   /* D19 */
         s_cue_next = (s_cue_next + 1) % PE_CUES;
         joined = 1;
@@ -599,9 +605,9 @@ static int pe_room_creature(const PeRePlayApi *api) {
         if (!room.count) return 0;
         /* an approach's battle: RE play's director picks who is in it (the one that reached her and
          * the others in view) and runs it from here (docs/RE_PLAY_BATTLES.md, phases 4-5) */
-        s.directed = 0, s.dead_slots = 0;
+        s.directed = 0, s.dead_slots = 0, s.reported_dead = 0;
         memset(s_cue, 0, sizeof s_cue);
-        if (s.automatic == PE_PROXIMITY_FIGHT && pe_director(api)) {
+        if ((s.automatic == PE_PROXIMITY_FIGHT || s.automatic == PE_SCRIPTED_FIGHT) && pe_director(api)) {
             uint8_t slots[PE_TRIP_FOES_MAX];
             if (api->battle_settings) api->battle_settings(s_grace_seconds, s_grace_distance, s_grace_halve);
             const int n = api->battle_begin(close[0].slot, slots, PE_TRIP_FOES_MAX);
@@ -779,7 +785,7 @@ static void pe_step(void) {
             for (int i = 0; i < nf; i++) {
                 const unsigned slot = (unsigned)foes[i].room_slot;
                 if (slot >= 32) continue;
-                if (!s.live_enemies || foes[i].alive == 0) s.dead_slots |= 1u << slot;
+                if (!s.live_enemies || foes[i].alive == 0 || foes[i].alive == -2) s.dead_slots |= 1u << slot;
                 if (api && api->battle_foe_died && (s.dead_slots & (1u << slot)))
                     api->battle_foe_died((uint8_t)slot);
             }

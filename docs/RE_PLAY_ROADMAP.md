@@ -26,14 +26,21 @@ easier to judge after it.
 
 Close the open exit checks in [RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md).
 
-- [ ] Phase 4 full wave: more than seven eligible enemies all join through the
-      waiting list. The adapter still keeps at most seven native foe records.
-- [ ] Phase 4 floor check: in 1-03, only enemies on Aya's floor join.
-- [ ] Phase 6: live boss roster integration (G embryos join the G fight; the
-      Alligator canister and Tyrant launcher finishes; the five story routes).
+- [x] Phase 4 full wave: `PeTripResult` tracks up to 16 room slots across a
+      wave (`pe_trip_add_slot`), `pe_enemy_battle.c` recycles freed dead foe
+      slots once their native death animation releases `g_BattleEnemySlots`, and
+      `pe_enemy_import.c` reports `battle_foe_died` once the slot is free so
+      >7 enemies roll in through the waiting list.
+- [ ] Phase 4 floor check: in 1-03, only enemies on Aya's floor join (in-game
+      verification).
+- [x] Phase 6: live boss roster integration (`pe_re_battle_begin` /
+      `pe_re_battle_step` accept `rules->boss` / `rules->joins_boss`, and
+      `pe_enemy_import.c` runs `PE_SCRIPTED_FIGHT` through the director so G
+      embryos join G while Alligator canister and Tyrant launcher stay armed).
 - [ ] S5 / D16: decide between a fixed battle scale and scaled weapon ranges,
       based on how it plays.
-- [ ] The off-screen target arrow sits about 30 px low.
+- [x] The off-screen target arrow: clamped vertically above PE's bottom battle
+      HUD (`y <= FIELD_H - 42`) in `pe_re_stage.c` (`draw_marks`).
 - [ ] G4: positional sound at the off-map anchor.
 - [ ] G5: place first-frame enemy packs with a fixed map of PE's battle VRAM.
 - [ ] Check Aya passing behind a foreground object in battle.

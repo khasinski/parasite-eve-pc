@@ -11,6 +11,7 @@
 #include "re_play_api.h"
 
 #define PE_TRIP_FOES_MAX PE_RE_BATTLE_MAX_FOES
+#define PE_TRIP_SLOTS_MAX 16   /* full-wave battles can roll through all 16 room slots */
 #define PE_TRIP_GROUP_MAX 3    /* pe_trip_approach's group, by distance (without a camera to ask) */
 
 typedef struct {
@@ -20,7 +21,7 @@ typedef struct {
     int canister_detonated;
     uint32_t stage, room;
     char game[16];
-    uint8_t slot[PE_TRIP_FOES_MAX];
+    uint8_t slot[PE_TRIP_SLOTS_MAX];
 } PeTripResult;
 
 /* Keep up to PE_TRIP_FOES_MAX mapped placements whose packs the caller accepts, in room order.
@@ -37,6 +38,8 @@ int pe_trip_approach(const PeReRoomEvent *room, double x, double z, int floor,
 int pe_trip_select_approach(const PeRePlayApi *api, const PeReRoomEvent *room, double x, double z, int floor,
                             PeReEnemyPlacement *out);
 int pe_trip_select_boss(const PeRePlayApi *api, const PeReRoomEvent *room, PeReEnemyPlacement *out);
+/* Append a room slot that joined mid-battle (wave reinforcement) if not already recorded. */
+int pe_trip_add_slot(PeTripResult *t, uint8_t slot);
 void pe_trip_defeated(PeTripResult *t, unsigned defeated);
 /* Records consecutive defeats for callers that only have a count. */
 void pe_trip_won(PeTripResult *t, int defeated);

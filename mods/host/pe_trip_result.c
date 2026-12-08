@@ -48,6 +48,15 @@ void pe_trip_won(PeTripResult *t, int defeated) {
     pe_trip_defeated(t, defeated > 0 && defeated <= t->count ? (1u << defeated) - 1 : 0);
 }
 
+int pe_trip_add_slot(PeTripResult *t, uint8_t slot) {
+    if (!t || !t->armed) return -1;
+    for (int i = 0; i < t->count; i++)
+        if (t->slot[i] == slot) return i;
+    if (t->count >= PE_TRIP_SLOTS_MAX) return -1;
+    t->slot[t->count] = slot;
+    return t->count++;
+}
+
 void pe_trip_defeated(PeTripResult *t, unsigned defeated) {
     if (t->armed) t->defeated = defeated & ((1u << t->count) - 1);
 }

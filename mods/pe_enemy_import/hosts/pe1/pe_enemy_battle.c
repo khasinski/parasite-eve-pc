@@ -622,12 +622,24 @@ static void pe_set_combat_stats(EnemyCombatant *core, const PeEnemyPack *pack) {
     core->hpMirror = (u16)(pack->exp > 0xFFFF ? 0xFFFF : pack->exp);
 }
 
+static int pe_foe_slot_free(const PeFoe *f) {
+    return f->dead && (!f->actor || !pe_core(f) || (f->actor->flags & 0x10));
+}
+
+static int pe_alloc_foe_slot(void) {
+    if (s.foes < PE_FOES_MAX) return s.foes;
+    for (int i = 0; i < s.foes; i++)
+        if (pe_foe_slot_free(&s.foe[i])) return i;
+    return -1;
+}
+
 static int pe_spawn(PeBattlePack *resource, int entrance, int wake, int loop, int x, int y, int z) {
     const PeEnemyPack *pack = &resource->pack;
-    PeFoe *f = &s.foe[s.foes];
+    const int idx = pe_alloc_foe_slot();
     FieldActor *a, *aya = g_PlayerEntity;
     EnemyCombatant *core;
-    if (s.foes >= PE_FOES_MAX || !(a = pe_new_actor())) return 0;
+    if (idx < 0 || !(a = pe_new_actor())) return 0;
+    PeFoe *f = &s.foe[idx];
     a->pos_x = a->base_x = x;
     a->pos_y = a->base_y = y;
     a->pos_z = a->base_z = z;
@@ -663,10 +675,10 @@ static int pe_spawn(PeBattlePack *resource, int entrance, int wake, int loop, in
         pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
     }
     pe_place_targets(f);
-    s.foes++;
-    pe_mod_log(MOD_ID, "battle: %s joins at %d,%d (enemy place bit %d, hp %d%s)", pack->name, x >> 16, z >> 16,
-               core->slotBit, pack->hp, a->collision_face ? "" : ", no floor found");
-    return 1;
+    if (idx == s.foes) s.foes++;
+    pe_mod_log(MOD_ID, "battle: %s joins at %d,%d (slot %d, enemy place bit %d, hp %d%s)", pack->name, x >> 16, z >> 16,
+               idx, core->slotBit, pack->hp, a->collision_face ? "" : ", no floor found");
+    return idx + 1;
 }
 
 /* A room enemy out of the battle, as if never there: no EXP, no death steps. One already at 0 HP
@@ -1771,7 +1783,7 @@ void pe_enemy_battle_init(void) {
 int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     char dir[1200];
     FieldActor *aya = g_PlayerEntity;
-    if (!s.active || !s.joined || !aya || s.foes >= PE_FOES_MAX) return -1;
+    if (!s.active || !s.joined || !aya || pe_alloc_foe_slot() < 0) return -1;
     const int written = snprintf(dir, sizeof dir, "%s/%s", s_dir, pack);
     if (written < 0 || (size_t)written >= sizeof dir) return -1;
     PeBattlePack *resource = pe_load(dir);
@@ -1780,12 +1792,15 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
         pe_mod_log(MOD_ID, "battle: no VRAM left for %s to join", resource->pack.name);
         return -1;
     }
-    if (!pe_spawn(resource, -1, -1, 0, x, aya->pos_y, z)) return -1;
+    const int spawned = pe_spawn(resource, -1, -1, 0, x, aya->pos_y, z);
+    if (!spawned) return -1;
     if (!resource->uploaded) pe_vram(resource, 0);
-    PeFoe *f = &s.foe[s.foes - 1];
+    const int idx = spawned - 1;
+    PeFoe *f = &s.foe[idx];
     f->room_slot = room_slot;
-    pe_mod_log(MOD_ID, "battle: room slot %d (%s) joins at %d,%d", room_slot, resource->pack.name, x >> 16, z >> 16);
-    return s.foes - 1;
+    pe_mod_log(MOD_ID, "battle: room slot %d (%s) joins in slot %d at %d,%d", room_slot, resource->pack.name, idx,
+               x >> 16, z >> 16);
+    return idx;
 }
 
 int pe_enemy_battle_foe_slots(PeEnemyBattleFoe *out, int max) {
@@ -1797,7 +1812,7 @@ int pe_enemy_battle_foe_slots(PeEnemyBattleFoe *out, int max) {
         out[n].room_slot = f->room_slot;
         out[n].x = core ? f->actor->pos_x / 65536.0 : 0;
         out[n].z = core ? f->actor->pos_z / 65536.0 : 0;
-        out[n].alive = f->dead ? 0 : core ? core->hpAlive > 0 : -1;
+        out[n].alive = pe_foe_slot_free(f) ? 0 : f->dead ? -2 : core ? core->hpAlive > 0 : -1;
         n++;
     }
     return n;

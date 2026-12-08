@@ -307,6 +307,12 @@ static void test_boss_rules(void) {
     s.run.works[2][PE_RE_MEMBER_SCE_FREE0] = 3;
     CHECK(rules->boss(&s, &fight) && fight.lead.slot == 0 &&
           fight.effect == PE_RE_BOSS_LAUNCHER && !fight.needs_choice);
+    {
+        PeReBattle b;
+        pe_re_battle_init(&b);
+        CHECK(!pe_re_battle_begin(&b, &s, rules, &fight.lead, view));
+        CHECK(b.boss_fight && b.initial_count == 1 && b.initial_slots[0] == 0);
+    }
     s.stage = 3;
     s.room = 0x0a;
     s.run.works[2][PE_RE_MEMBER_ID] = 0x23;

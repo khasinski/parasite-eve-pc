@@ -4890,7 +4890,7 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.c",
-      "sha256": "56087eb3eda5ae95950e4abea9b5de87f7675f2a27851276d82e39a3e08b6b9f"
+      "sha256": "9d2495f786459ff37f214734bf018ca427528b1aa9e2fc2ba692293a13b69bd5"
     },
     {
       "path": "mods/pe_re_play/re_host.h",
@@ -5154,7 +5154,7 @@
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
-      "sha256": "18d32ccf45cf6229829bd77e2503ae949c0df3145a892d8a6ef85745358e444d"
+      "sha256": "9824826b43a525502a9ef3d6912702105f7a1d94d721c229ad423256c0cdfa0c"
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_build.c",

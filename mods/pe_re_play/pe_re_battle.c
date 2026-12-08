@@ -68,9 +68,12 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
                        const PeReEnemyPlacement *lead, int (*in_view)(const PeReEnemyPlacement *)) {
     if (!rules || !s->game || strcmp(s->game->game, rules->game) ||
         !lead || lead->slot >= PE_RE_ENEMIES_MAX || lead->floor != s->floor ||
-        !pe_re_battle_encounter_allowed_for(battle, s, lead->slot) || !rules->combatant(s, lead) ||
+        !pe_re_battle_encounter_allowed_for(battle, s, lead->slot) ||
         rules->max_foes < 1 || rules->max_foes > PE_RE_ENEMIES_MAX)
         return -1;
+    PeReBossFight bf = {0};
+    const int is_boss = rules->boss && rules->boss(s, &bf) && bf.lead.slot == lead->slot;
+    if (!is_boss && !rules->combatant(s, lead)) return -1;
 
     const int retain_grace = same_room(battle, s);
     if (!retain_grace) {
@@ -82,8 +85,24 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
     battle->stage = s->stage, battle->room = s->room, battle->floor = s->floor;
     battle->aya_x = s->x, battle->aya_z = s->z, battle->camera = s->camera;
     battle->joined = battle->initial_count = battle->waiting_count = 0;
+    battle->boss_fight = is_boss;
+    battle->boss = bf;
     memset(battle->foe, 0, sizeof battle->foe);
     join_initial(battle, lead, in_view && in_view(lead) == 1);
+    if (is_boss) {
+        if (!rules->joins_boss) return 0;
+        PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
+        const int count = pe_re_session_enemies(s, enemies, PE_RE_ENEMIES_MAX);
+        for (int i = 0; i < count && battle->joined < rules->max_foes; ++i) {
+            const PeReEnemyPlacement *enemy = &enemies[i];
+            if (enemy->slot >= PE_RE_ENEMIES_MAX || enemy->slot == lead->slot ||
+                battle->foe[enemy->slot].state != PE_RE_BATTLE_FOE_NONE ||
+                !rules->joins_boss(s, &bf, enemy))
+                continue;
+            join_initial(battle, enemy, in_view ? in_view(enemy) == 1 : 1);
+        }
+        return 0;
+    }
     if (!in_view) return 0;
 
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
@@ -195,10 +214,12 @@ int pe_re_battle_step(PeReBattle *battle, PeReSession *s, double x, double z, in
         if (foe->state == PE_RE_BATTLE_FOE_JOINED) {
             enemy->x = room_coord(foe->x);
             enemy->z = room_coord(foe->z);
+        } else if (battle->boss_fight) {
+            if (!battle->rules->joins_boss || !battle->rules->joins_boss(s, &battle->boss, enemy)) continue;
         } else if (!battle->rules->combatant(s, enemy)) {
             continue;
         }
-        foe->visible = in_view && in_view(enemy) == 1;
+        foe->visible = battle->boss_fight ? 1 : (in_view && in_view(enemy) == 1);
         by_slot[enemy->slot] = enemy;
     }
     queue_visible(battle, by_slot);
@@ -211,7 +232,7 @@ int pe_re_battle_step(PeReBattle *battle, PeReSession *s, double x, double z, in
         if (!enemy) {
             battle->foe[slot] = (PeReBattleFoe){0};
         } else if (battle->foe[slot].visible && emitted < max && battle->joined < battle->rules->max_foes &&
-                   distance_squared(enemy->x, enemy->z, x, z) <= join_radius * join_radius) {
+                   (battle->boss_fight || distance_squared(enemy->x, enemy->z, x, z) <= join_radius * join_radius)) {
             join(battle, enemy, 1);
             ev[emitted++] = (PeReBattleEvent){.kind = PE_RE_BATTLE_EV_JOIN, .slot = slot};
         } else {
