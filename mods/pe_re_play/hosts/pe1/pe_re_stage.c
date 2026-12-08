@@ -283,9 +283,13 @@ static struct {
 } s_walk;
 static struct {
     PeImpBuf row;
+    PeImpBuf fall_row;
+    PeImpBuf land_row;
     unsigned frame, frames, land_frame;
-    int reverse;
+    unsigned fall_start, fall_frames, land_start;
+    int reverse, down;
     double x, z;
+    double fall_y0, fall_y1;
     int floor;
 } s_climb;
 static struct {
@@ -441,6 +445,8 @@ static int on_move(void *ctx, void *user) {
 
 static void clear_climb(void) {
     free(s_climb.row.b);
+    free(s_climb.fall_row.b);
+    free(s_climb.land_row.b);
     memset(&s_climb, 0, sizeof s_climb);
 }
 
@@ -594,9 +600,9 @@ done:
     return ok;
 }
 
-static int climb_row(const char *asset, unsigned player) {
-    /* The human one-level climb in pl_mv08 uses room move 6 and lands at frame 29. */
-    return retarget_re2_row(asset, 6, player, 50, &s_climb.row, NULL);
+static int climb_row(const char *asset, unsigned player, unsigned *out_frames) {
+    /* The human one-level climb in pl_mv08 uses room move 6 (typically 50 frames, landing at 29). */
+    return retarget_re2_row(asset, 6, player, 0, &s_climb.row, out_frames);
 }
 
 static int climb_surface(const PeRe2Collider *c, int floor) {
@@ -605,73 +611,166 @@ static int climb_surface(const PeRe2Collider *c, int floor) {
            top == (floor + 1) * PE_RE2_FLOOR_HEIGHT;
 }
 
+static int climb_down_zone(const PeRe2Collider *c, int floor) {
+    return c->shape == 10 && (c->id & 0x8000) && (c->floors & (1u << floor));
+}
+
+/* Check if (x, z) stands in front of box c's near edge when facing cardinal dir (0:+X, 1024:-Z, 2048:-X, 3072:+Z).
+ * On match, writes a landing point inside c on `dest_floor` clear of walls. */
+static int climb_into_box(const PeRe2Collider *c, double x, double z, int dir, unsigned dest_floor,
+                          int allow_deep_offsets, double *land_x, double *land_z) {
+    const double reach = AYA_ROOM_RADIUS + 420.0;
+    const double perp_pad = 150.0;
+    double dist, edge, depth, perp, p0, p1;
+    int horiz, sign;
+    if (dir == 0) { horiz = 1; sign = 1; edge = c->x0; depth = c->x1 - c->x0; dist = c->x0 - x; perp = z; p0 = c->z0; p1 = c->z1; }
+    else if (dir == 2048) { horiz = 1; sign = -1; edge = c->x1; depth = c->x1 - c->x0; dist = x - c->x1; perp = z; p0 = c->z0; p1 = c->z1; }
+    else if (dir == 1024) { horiz = 0; sign = -1; edge = c->z1; depth = c->z1 - c->z0; dist = z - c->z1; perp = x; p0 = c->x0; p1 = c->x1; }
+    else { horiz = 0; sign = 1; edge = c->z0; depth = c->z1 - c->z0; dist = c->z0 - z; perp = x; p0 = c->x0; p1 = c->x1; }
+    if (dist < -120.0 || dist > reach || perp < p0 - perp_pad || perp > p1 + perp_pad) return 0;
+    double lp = perp;
+    if (p1 - p0 >= 2.0 * AYA_ROOM_RADIUS) lp = fmin(p1 - AYA_ROOM_RADIUS, fmax(p0 + AYA_ROOM_RADIUS, lp));
+    else lp = (p0 + p1) * 0.5;
+    static const double extra[] = {120.0, 260.0, 420.0};
+    const int tries = allow_deep_offsets ? 3 : 2;
+    for (int t = 0; t < tries; t++) {
+        double inset = AYA_ROOM_RADIUS + extra[t];
+        if (depth > 0.0 && inset > depth * 0.5 && !allow_deep_offsets) inset = depth * 0.5;
+        const double along = edge + sign * inset;
+        const double lx = horiz ? along : lp, lz = horiz ? lp : along;
+        if (!pe_imp_re2_blocked_on(&s_walk.collision, dest_floor, lx, lz, AYA_ROOM_RADIUS)) {
+            *land_x = lx, *land_z = lz;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Fallback for elevated shape-9 platforms without an adjacent shape-10 drop-off box:
+ * check if (x, z) stands on c facing off its far edge, landing cleanly outside c on floor - 1. */
+static int climb_off_box(const PeRe2Collider *c, double x, double z, int dir, unsigned dest_floor,
+                         double *land_x, double *land_z) {
+    const double pad = AYA_ROOM_RADIUS + 200.0;
+    if (x < c->x0 - pad || x > c->x1 + pad || z < c->z0 - pad || z > c->z1 + pad) return 0;
+    double dist, edge, perp, p0, p1;
+    int horiz, sign;
+    if (dir == 0) { horiz = 1; sign = 1; edge = c->x1; dist = c->x1 - x; perp = z; p0 = c->z0; p1 = c->z1; }
+    else if (dir == 2048) { horiz = 1; sign = -1; edge = c->x0; dist = x - c->x0; perp = z; p0 = c->z0; p1 = c->z1; }
+    else if (dir == 1024) { horiz = 0; sign = -1; edge = c->z0; dist = z - c->z0; perp = x; p0 = c->x0; p1 = c->x1; }
+    else { horiz = 0; sign = 1; edge = c->z1; dist = c->z1 - z; perp = x; p0 = c->x0; p1 = c->x1; }
+    if (dist < -200.0 || dist > AYA_ROOM_RADIUS + 480.0 || perp < p0 - 150.0 || perp > p1 + 150.0) return 0;
+    static const double extra[] = {120.0, 260.0, 420.0};
+    for (int t = 0; t < 3; t++) {
+        const double along = edge + sign * (AYA_ROOM_RADIUS + extra[t]);
+        const double lx = horiz ? along : perp, lz = horiz ? perp : along;
+        if (!pe_imp_re2_blocked_on(&s_walk.collision, dest_floor, lx, lz, AYA_ROOM_RADIUS)) {
+            *land_x = lx, *land_z = lz;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
     if (s_climb.row.b) {
         ++s_climb.frame;
-        if (s_climb.frame == s_climb.land_frame) {
+        if (s_climb.down && !s_climb.reverse) {
+            if (s_climb.frame == s_climb.fall_start) {
+                s_walk.x = s_climb.x, s_walk.z = s_climb.z, s_walk.floor = s_climb.floor;
+                s_walk.y = s_climb.fall_y0;
+            } else if (s_climb.frame > s_climb.fall_start && s_climb.frame < s_climb.land_start && s_climb.fall_frames) {
+                const double t = (double)(s_climb.frame - s_climb.fall_start) / (double)s_climb.fall_frames;
+                s_walk.y = s_climb.fall_y0 + (s_climb.fall_y1 - s_climb.fall_y0) * (t * t);
+            } else if (s_climb.frame == s_climb.land_start) {
+                s_walk.y = s_climb.fall_y1;
+            }
+        } else if (s_climb.frame == s_climb.land_frame) {
             s_walk.x = s_climb.x, s_walk.z = s_climb.z, s_walk.floor = s_climb.floor;
             s_walk.y = -(double)s_walk.floor * PE_RE2_FLOOR_HEIGHT;
         }
         if (s_climb.frame < s_climb.frames) return 1;
+        s_walk.x = s_climb.x, s_walk.z = s_climb.z, s_walk.floor = s_climb.floor;
+        s_walk.y = -(double)s_walk.floor * PE_RE2_FLOOR_HEIGHT;
         clear_climb();
         return 2;
     }
     if (!pressed || !*asset || !s_show || !s_walk.active || s_hold || s_walk.floor < 0 || s_walk.floor >= 31) return 0;
     const int dir = (s_walk.yaw + 1024 + 512) & 0xc00;
-    const double angle = dir * FIELD_TURN_RADIANS, dx = cos(angle), dz = -sin(angle);
-    const double probe_x = s_walk.x + 800 * dx, probe_z = s_walk.z + 800 * dz;
-    const double landing_x = s_walk.x + 1000 * dx, landing_z = s_walk.z + 1000 * dz;
+    double landing_x = 0.0, landing_z = 0.0;
     /* 1. Climb UP onto an adjacent elevated platform (floor -> floor + 1). */
     for (unsigned i = 0; i < s_walk.collision.count; i++) {
         const PeRe2Collider *c = &s_walk.collision.entries[i];
-        if (!climb_surface(c, s_walk.floor) ||
-            probe_x < c->x0 || probe_x > c->x1 || probe_z < c->z0 || probe_z > c->z1) continue;
-        if (pe_imp_re2_blocked_on(&s_walk.collision, (unsigned)s_walk.floor + 1, landing_x, landing_z, AYA_ROOM_RADIUS)) continue;
-        if (!climb_row(asset, player)) {
+        if (!climb_surface(c, s_walk.floor)) continue;
+        if (!climb_into_box(c, s_walk.x, s_walk.z, dir, (unsigned)s_walk.floor + 1, 0, &landing_x, &landing_z)) continue;
+        unsigned nframes = 0;
+        if (!climb_row(asset, player, &nframes) || !nframes) {
             pe_mod_log("pe_re_play", "cannot retarget climb %s move 6 for player %u", asset, player);
             return 0;
         }
         s_walk.yaw = pe_re_facing_of(dir);
         s_climb.x = landing_x, s_climb.z = landing_z, s_climb.floor = s_walk.floor + 1;
-        s_climb.frames = 100;
-        s_climb.land_frame = 29 * 2;
+        s_climb.frames = nframes * 2u;
+        s_climb.land_frame = (nframes == 50u ? 29u : (nframes * 29u / 50u)) * 2u;
         s_climb.reverse = 0;
+        s_climb.down = 0;
         walk_input(0, 0, 0);
-        pe_mod_log("pe_re_play", "climb %s move 6: floor %d to %d", asset, s_walk.floor, s_climb.floor);
+        pe_mod_log("pe_re_play", "climb %s move 6 (%u frames): floor %d to %d", asset, nframes, s_walk.floor, s_climb.floor);
         return 1;
     }
     /* 2. Climb DOWN off an elevated platform (floor -> floor - 1). */
     if (s_walk.floor > 0) {
-        const double pad = AYA_ROOM_RADIUS + 200.0;
-        for (unsigned i = 0; i < s_walk.collision.count; i++) {
+        int found = 0;
+        for (unsigned i = 0; i < s_walk.collision.count && !found; i++) {
             const PeRe2Collider *c = &s_walk.collision.entries[i];
-            if (!climb_surface(c, s_walk.floor - 1)) continue;
-            /* Standing on (or right on the rim of) this platform, facing off its edge. */
-            if (s_walk.x < c->x0 - pad || s_walk.x > c->x1 + pad ||
-                s_walk.z < c->z0 - pad || s_walk.z > c->z1 + pad) continue;
-            if (probe_x >= c->x0 && probe_x <= c->x1 && probe_z >= c->z0 && probe_z <= c->z1) continue;
-            if (pe_imp_re2_blocked_on(&s_walk.collision, (unsigned)(s_walk.floor - 1),
-                                      landing_x, landing_z, AYA_ROOM_RADIUS)) continue;
-            unsigned nframes = 0;
-            unsigned move_used = 7;
-            int rev = 0;
-            if (!retarget_re2_row(asset, 7, player, 0, &s_climb.row, &nframes) || nframes == 0) {
-                if (!climb_row(asset, player)) {
-                    pe_mod_log("pe_re_play", "cannot retarget climb down %s for player %u", asset, player);
-                    return 0;
-                }
-                move_used = 6;
-                nframes = 50;
-                rev = 1;
+            if (climb_down_zone(c, s_walk.floor) &&
+                climb_into_box(c, s_walk.x, s_walk.z, dir, (unsigned)(s_walk.floor - 1), 1, &landing_x, &landing_z))
+                found = 1;
+        }
+        for (unsigned i = 0; i < s_walk.collision.count && !found; i++) {
+            const PeRe2Collider *c = &s_walk.collision.entries[i];
+            if (climb_surface(c, s_walk.floor - 1) &&
+                climb_off_box(c, s_walk.x, s_walk.z, dir, (unsigned)(s_walk.floor - 1), &landing_x, &landing_z))
+                found = 1;
+        }
+        if (found) {
+            unsigned jump_frames = 0, fall_frames_anim = 0, land_frames = 0;
+            if (retarget_re2_row(asset, 7, player, 0, &s_climb.row, &jump_frames) && jump_frames >= 2) {
+                retarget_re2_row(asset, 8, player, 0, &s_climb.fall_row, &fall_frames_anim);
+                retarget_re2_row(asset, 9, player, 0, &s_climb.land_row, &land_frames);
+                /* Move 7 frames 0..N-2 step off the ledge; at N-1 RE2 snaps to floor - 1 mid-air,
+                 * falls smoothly to floor - 1, then plays move 9 (landing crouch -> stand). */
+                const unsigned step_off = (jump_frames - 1u) * 2u;
+                const unsigned drop_ticks = 12u;
+                const unsigned land_ticks = land_frames ? land_frames * 2u : 0u;
+                s_walk.yaw = pe_re_facing_of(dir);
+                s_climb.x = landing_x, s_climb.z = landing_z, s_climb.floor = s_walk.floor - 1;
+                s_climb.down = 1;
+                s_climb.reverse = 0;
+                s_climb.fall_start = step_off;
+                s_climb.fall_frames = drop_ticks;
+                s_climb.land_start = step_off + drop_ticks;
+                s_climb.frames = s_climb.land_start + land_ticks;
+                s_climb.fall_y0 = -(double)s_walk.floor * PE_RE2_FLOOR_HEIGHT + 476.0;
+                s_climb.fall_y1 = -(double)s_climb.floor * PE_RE2_FLOOR_HEIGHT;
+                walk_input(0, 0, 0);
+                pe_mod_log("pe_re_play", "climb down %s move 7+%s9: floor %d to %d",
+                           asset, s_climb.fall_row.b ? "8+" : "", s_walk.floor, s_climb.floor);
+                return 1;
             }
-            s_walk.yaw = pe_re_facing_of(dir);
+            unsigned nframes = 0;
+            if (!climb_row(asset, player, &nframes) || !nframes) {
+                pe_mod_log("pe_re_play", "cannot retarget climb down %s for player %u", asset, player);
+                return 0;
+            }
+            /* Reversing move 6 steps backwards off the ledge, so face toward the ledge. */
+            s_walk.yaw = pe_re_facing_of((dir + 2048) & 4095);
             s_climb.x = landing_x, s_climb.z = landing_z, s_climb.floor = s_walk.floor - 1;
-            s_climb.frames = nframes * 2;
-            s_climb.land_frame = (rev ? 21u : (nframes * 3u / 5u)) * 2u;
-            s_climb.reverse = rev;
+            s_climb.frames = nframes * 2u;
+            s_climb.land_frame = (nframes == 50u ? 21u : (nframes * 21u / 50u)) * 2u;
+            s_climb.reverse = 1;
+            s_climb.down = 1;
             walk_input(0, 0, 0);
-            pe_mod_log("pe_re_play", "climb down %s move %u%s: floor %d to %d",
-                       asset, move_used, rev ? " (rev)" : "", s_walk.floor, s_climb.floor);
+            pe_mod_log("pe_re_play", "climb down %s move 6 (rev): floor %d to %d", asset, s_walk.floor, s_climb.floor);
             return 1;
         }
     }
@@ -684,24 +783,43 @@ static int on_player_scene_render(void *ctx, void *user) {
     FieldActor *aya = draw->actor;
     const int clip = !s_climb.row.b && s_player_clip.active && s_player_clip.row.b;
     if ((!s_climb.row.b && !clip && !s_scene_locked) || !aya || aya != g_PlayerEntity) return 0;
-    RenderAnimationDataHeader *row = s_climb.row.b ? (RenderAnimationDataHeader *)s_climb.row.b :
-                                     clip ? (RenderAnimationDataHeader *)s_player_clip.row.b :
-                                     g_GameState.bank_rows[0][s_scene_pose];
-    RenderObjectEntity *object = &aya->render_object;
-    if (!row || !row->frame_count || !object->header || row->last_bone_index >= object->header->part_count) return 0;
-    unsigned frame;
+    RenderAnimationDataHeader *row = NULL;
+    unsigned frame = 0;
     if (s_climb.row.b) {
-        frame = s_climb.frame / 2;
-        if (frame >= row->frame_count) frame = row->frame_count - 1;
-        if (s_climb.reverse) frame = row->frame_count - 1 - frame;
+        if (s_climb.down && !s_climb.reverse && s_climb.frame >= s_climb.land_start && s_climb.land_row.b) {
+            row = (RenderAnimationDataHeader *)s_climb.land_row.b;
+            frame = (s_climb.frame - s_climb.land_start) / 2;
+        } else if (s_climb.down && !s_climb.reverse && s_climb.frame >= s_climb.fall_start) {
+            if (s_climb.fall_row.b) {
+                row = (RenderAnimationDataHeader *)s_climb.fall_row.b;
+                frame = ((s_climb.frame - s_climb.fall_start) / 2) % (row->frame_count ? row->frame_count : 1);
+            } else {
+                row = (RenderAnimationDataHeader *)s_climb.row.b;
+                frame = row->frame_count > 1 ? row->frame_count - 2 : 0;
+            }
+        } else {
+            row = (RenderAnimationDataHeader *)s_climb.row.b;
+            frame = s_climb.frame / 2;
+            if (s_climb.down && !s_climb.reverse && row->frame_count > 1 && frame >= row->frame_count - 1)
+                frame = row->frame_count - 2;
+            if (frame >= row->frame_count) frame = row->frame_count - 1;
+            if (s_climb.reverse) frame = row->frame_count - 1 - frame;
+        }
+        if (row && frame >= row->frame_count) frame = row->frame_count - 1;
     } else if (clip) {
+        row = (RenderAnimationDataHeader *)s_player_clip.row.b;
         frame = s_player_clip.loop ? s_player_clip.frame % row->frame_count :
                 s_player_clip.frame < row->frame_count ? s_player_clip.frame : row->frame_count - 1;
         if (s_player_clip.reverse) frame = row->frame_count - 1 - frame;
     } else {
-        frame = (s_scene_frame / 2) % row->frame_count;
-        if (s_scene_reverse) frame = row->frame_count - 1 - frame;
+        row = g_GameState.bank_rows[0][s_scene_pose];
+        if (row && row->frame_count) {
+            frame = (s_scene_frame / 2) % row->frame_count;
+            if (s_scene_reverse) frame = row->frame_count - 1 - frame;
+        }
     }
+    RenderObjectEntity *object = &aya->render_object;
+    if (!row || !row->frame_count || !object->header || row->last_bone_index >= object->header->part_count) return 0;
     uint32_t *view = (uint32_t *)draw->view;
     Render_InitRoomPrimState(object);
     Anim_BuildRotationMatrices(object, row, frame);

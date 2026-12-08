@@ -1699,7 +1699,7 @@ static int on_frame(void *ctx, void *user) {
         s_square_held = square, s_start_held = start, s_select_held = select;
     }
     const int cross = (re_host()->held_buttons() & RE_HOST_CROSS) != 0;
-    const int pressed = cross && !s_cross_held && !locked && !re_host()->dialogue_busy() &&
+    int pressed = cross && !s_cross_held && !locked && !re_host()->dialogue_busy() &&
                         !(s_box_buttons & RE_HOST_CROSS);   /* a box's Cross is the box's */
     s_cross_held = cross;
     const ReHost *host = re_host();
@@ -1709,6 +1709,7 @@ static int on_frame(void *ctx, void *user) {
         const int climb = host->climb(pressed, asset, s_session.player_id == 12 ? 12 : s_session.player);
         s_climbing = climb == 1;
         if (s_climbing) return 0;
+        if (climb == 2) pressed = 0;                        /* consume Cross on finish frame, still refresh camera */
     }
     double x, z;
     int facing;

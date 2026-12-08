@@ -2529,6 +2529,13 @@ int main(int argc, char **argv) {
     CHECK(!pe_imp_re2_ground(&ramps, 1500, 250, &gy));
     CHECK(!pe_imp_re2_blocked_on(&ramps, 0, 500, 250, 50));           /* ramps never block */
     CHECK(pe_imp_re2_blocked_on(&ramps, 1, -450, 250, 50) && !pe_imp_re2_blocked_on(&ramps, 0, -450, 250, 50));
+    {   /* shape 10 (SCA_JUMP_DOWN, e.g. 1-18 dumpster sides): blocks walking off floor 1 into midair, open on floor 0 */
+        const PeRe2RoomCollision drop = {.count = 1, .entries = {{
+            .x0 = -25131, .z0 = -7975, .x1 = -23362, .z1 = -5177, .shape = 10, .type = 0x904a, .floors = 2u, .id = 0xfc0a
+        }}};
+        CHECK(pe_imp_re2_blocked_on(&drop, 1, -24000, -6500, 50));
+        CHECK(!pe_imp_re2_blocked_on(&drop, 0, -24000, -6500, 50));
+    }
 
     /* RPD main hall 2-00: the upper landing's wall exists on floor 0
      * and reaches within Aya's collision radius of the stair midpoint. */

@@ -315,7 +315,7 @@ static int blocked(const PeRe2RoomCollision *room, int floor, double x, double z
     if (fabs(x) > 32000 || fabs(z) > 32000) return 1;
     for (unsigned i = 0; i < room->count; i++) {
         const PeRe2Collider *c = &room->entries[i];
-        if (floor >= 0 && (!(c->floors & (1u << floor)) || c->shape >= 10 || !(c->id & 0x8000))) continue;
+        if (floor >= 0 && (!(c->floors & (1u << floor)) || c->shape >= 11 || !(c->id & 0x8000))) continue;
         double dx = x - fmin(c->x1, fmax(c->x0, x));
         double dz = z - fmin(c->z1, fmax(c->z0, z));
         if (dx * dx + dz * dz > radius * radius) continue;
