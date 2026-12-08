@@ -155,6 +155,9 @@ static int has_px(const Cover *c, int key) {
 }
 
 static PeSkinRgb colour(const PeImpModel *m, int x, int y, int row) {
+    /* The 1-texel pad round a face can fall off the image's edge. */
+    x = x < 0 ? 0 : x >= (int)m->w ? (int)m->w - 1 : x;
+    y = y < 0 ? 0 : y >= (int)m->h ? (int)m->h - 1 : y;
     unsigned c = m->pal[row][m->image[(size_t)y * m->w + (size_t)x]];
     PeSkinRgb o = {0, 0, 0};
     if (c) o.r = (int)((c & 31) << 3), o.g = (int)(((c >> 5) & 31) << 3), o.b = (int)(((c >> 10) & 31) << 3);

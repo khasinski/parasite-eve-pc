@@ -961,6 +961,19 @@ resampled to 44.1 kHz); readers set `xa` to get a file's audio sectors (`pe_imp_
 raw `.bin` images only). `mod-xa` tests it on made-up sectors and on Dino Crisis's tracks with
 `PE_TEST_DC1_DISC` (`PE_TEST_XA_WAV`).
 
+**FF7 models (PC).** `pe_src_ff7` also reads Final Fantasy VII's people: battle models
+(`ENEMY6/*.LZS`, `ff7:battle/<name>`) and field models (`FIELD/*.BCX`, `ff7:field/<name>`;
+BALLET is Barret). Each is posed in the first frame of its first animation, remapped into RE2's
+15-part order and scaled (battle x3, field x4); its colour faces are kept (Model v3) and baked into
+texture by the fit layer. Skeletons are read by their layout, one table per party member (battle:
+Cloud, HICLOUD, Barret, Tifa, Aerith, Yuffie, Vincent, Cid; field: the same but HICLOUD); Red XIII
+and Cait Sith aren't shaped like a person and, like enemies, are passed over. Faces are textured:
+battle eyes and mouths from the model's own TIM, field ones from `FIELD/FIELD.TDB` (read as the
+BCX's companion), with the PS1's see-through colour filled with the skin. They fit as costumes
+like the RE players. Design and plan: [IMPORT_FF7_FF8.md](../docs/IMPORT_FF7_FF8.md).
+`mod-ff7-model` tests it on made-up models and, with `PE_TEST_FF7_DISC` (and `PE_TEST_DISC` for the
+costume builds), on CD1.
+
 **Rooms.** F1 > Import > Rooms lists the room backgrounds after scanning a Resident Evil
 (Director's Cut, RE2, or RE3) PS1 disc. Each ImageSet holds 320 × 240 MDEC frames in their
 original BSS slot order, plus the matching camera and any foreground data. The importer pairs

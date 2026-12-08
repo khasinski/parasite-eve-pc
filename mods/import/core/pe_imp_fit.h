@@ -8,7 +8,8 @@
  *              RE human skeleton (RE2's 15-bone tree, which RE1's and RE3's players are read into)
  *              standing at a person's height, rigid parts, and every face inside its texture (on
  *              three pages the costume builder repacks it). An enemy or a prop takes any model with faces.
- *   normalize  on the copy, for that use only: zero-area faces dropped (all uses); placeholder parts
+ *   normalize  on the copy, for that use only: colour faces baked into texture (all uses);
+ *              zero-area faces dropped (all uses); placeholder parts
  *              (one face within a 16-unit box) emptied for costumes and weapons, their bones kept;
  *              faces outside the texture dropped for props (refused for costumes).
  *   report     what it is and what was dropped (PeImpFitInfo). Height and facing are measured, not
@@ -19,7 +20,7 @@
 
 typedef enum { PE_IMP_USE_COSTUME = 1, PE_IMP_USE_ENEMY, PE_IMP_USE_WEAPON, PE_IMP_USE_PROP } PeImpUse;
 
-#define PE_IMP_FIT_VERSION 2
+#define PE_IMP_FIT_VERSION 3                 /* 3: colour faces baked into texture */
 
 typedef struct {
     int person;                    /* the RE human skeleton at a standing height */
@@ -29,6 +30,7 @@ typedef struct {
     uint32_t page_first, pages;    /* the texture pages its faces use */
     uint32_t faces;                /* faces kept */
     uint32_t dropped_degenerate, dropped_stub, dropped_off_texture;
+    uint32_t baked_colour;         /* colour faces turned into textured ones (pe_imp_bake_colour) */
 } PeImpFitInfo;
 
 /* Fit `src` for `use` into `out` (a copy; free it with pe_imp_model_free). `asset_id` (may be NULL)

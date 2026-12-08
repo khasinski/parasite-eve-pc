@@ -73,7 +73,13 @@ typedef struct {
     int16_t v[4][3], n[4][3];
     uint8_t uv[4][2];
     uint16_t clut, page;                      /* the PS1 words as stored */
+    uint8_t rgb[4][3];                        /* a colour face's corner colours (below); else unused */
 } PeImpFace;
+/* A face drawn in colour, not texture (Final Fantasy VII's bodies): page PE_IMP_PAGE_COLOUR, its
+ * corners' colours in rgb (0-255, as the GPU's untextured polygons take them; equal corners: flat),
+ * uv and clut unused. model.bin v3. Consumers that draw from the texture take the copy the fit
+ * layer bakes (pe_imp_bake_colour), where every colour face has become a textured one. */
+#define PE_IMP_PAGE_COLOUR 0xFFFFu
 typedef struct {
     PeImpFace *tri, *quad;
     uint32_t tris, quads;
@@ -96,6 +102,7 @@ typedef struct {
 } PeImpModel;
 #define PE_IMP_MODEL_VERSION 1                /* the store's stamp: v1 files and v2 (skinned) both load */
 #define PE_IMP_MODEL_SKIN_VERSION 2           /* model.bin of a model with skinned parts */
+#define PE_IMP_MODEL_COLOUR_VERSION 3         /* model.bin of a model with colour faces (and maybe skin) */
 #define PE_IMP_MODEL_BONES_MAX 256
 #define PE_IMP_MODEL_PARTS_MAX 256
 #define PE_IMP_MODEL_FACES_MAX 65536
@@ -103,6 +110,16 @@ void pe_imp_model_free(PeImpModel *m);
 int pe_imp_model_check(const PeImpModel *m, char *why, size_t n);
 int pe_imp_model_save(const PeImpModel *m, const char *folder, char *why, size_t n);
 int pe_imp_model_load(const char *folder, PeImpModel *m, char *why, size_t n);
+/* A deep copy into `d`: 0, or -1 (out of memory; free `d` with pe_imp_model_free). */
+int pe_imp_model_copy(const PeImpModel *s, PeImpModel *d);
+/* 1 if any face is a colour face. */
+int pe_imp_model_has_colour(const PeImpModel *m);
+/* Turn every colour face of `m` (in place) into a textured face: small tiles of its colours
+ * (flat: one shared tile per colour; shaded: a gradient tile, shared by faces of the same
+ * colours) on texture pages after the ones the model uses, with palette rows after its own.
+ * `baked` (may be NULL) gets the number of faces changed. 0, or -1 with a reason (out of pages,
+ * palette rows or memory; the model is then unchanged). pe_imp_bake.c. */
+int pe_imp_bake_colour(PeImpModel *m, uint32_t *baked, char *why, size_t n);
 
 /* ---- Animation: a model's moves ----
  * Frames at `fps`, in-between steps already expanded. Per frame: the root's offset s16[3] (model

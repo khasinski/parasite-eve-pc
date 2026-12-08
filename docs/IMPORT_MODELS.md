@@ -159,6 +159,24 @@ out exactly as before. A model on three pages is repacked:
 
 A texture that doesn't fit even repacked is refused with that reason.
 
+### Colour faces (Model v3)
+
+Some games draw people in colour polygons rather than texture: Final Fantasy VII's are almost all
+Gouraud-shaded colour faces. A Model keeps them as they are (`PeImpFace.rgb`, one colour per corner,
+`page = PE_IMP_PAGE_COLOUR`), saved as Model version 3 (`PE_IMP_MODEL_COLOUR_VERSION`; models
+without colour faces are still written as before). Every builder draws from a texture, so
+`pe_imp_bake_colour` (`import/core/pe_imp_bake.c`) turns them into textured faces, on a copy:
+- the fit layer bakes before it measures pages (`PeImpFitInfo.baked_colour`), and
+  `pe_model_from_imp` bakes for the viewer;
+- a 4 x 4 tile per flat colour and per shaded face (faces with the same corner colours share one),
+  on the pages after the model's own, in palette rows after its own;
+- tiles are grouped by colour (24 clusters, an empty row between them) so the costume builder's
+  16-colour groups hold like colours;
+- more than half a page of shaded tiles and every face is baked flat, the average of its corners,
+  so a dense model still fits a costume's 256 x 255.
+
+Tests: `test-mod-ff7-model` (the bake on a fixture, v3 save and load, FF7 Cloud on the disc).
+
 ## Showing an imported model
 
 A screen that only shows a model (no wearing, no fighting) doesn't need a builder:

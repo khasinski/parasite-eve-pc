@@ -417,3 +417,7 @@ turn values per actor row are the numbers in its `SPL_TBL.H`. Kendo's alternate 
 ## psxrecomp-decomp-bridge — MIT
 
 Adapted: `mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.c`, `pe1_aya_layout.c` and `pe1_disc_layout.c` port the bridge's `tools/pe_assets` costume builder (`build_skin.py`, with `render_models.py`'s `relocate` / `upload_tims` and `retarget.py`'s `to_yxz`) to C, byte for byte; `mods/host/import/pe_imp_pe*.c` port the same tools. https://github.com/sirebacon/psxrecomp-decomp-bridge, under the MIT License.
+
+## Final Fantasy VII model formats — consulted, no code taken
+
+Consulted: `mods/pe_src_ff7/pe_src_ff7_model.c` reads Final Fantasy VII's battle (`ENEMY6/*.LZS`) and field (`FIELD/*.BCX`) models from layouts written down by the Qhimm / FFRTT wiki ("FF7/Battle model format (PSX)", "FF7/Field/BCX"; https://wiki.ffrtt.ru) and by Xeeynamo's ff7-decomp (`BattleModelAnimReadBitStream`, the field model bone, part and animation structures, and the field face texture code that reads `FIELD.TDB`; https://github.com/Xeeynamo/ff7-decomp, AGPL-3.0). Every layout was checked against the game's own disc; no text or code from either was copied.
