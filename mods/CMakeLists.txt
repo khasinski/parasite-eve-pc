@@ -50,6 +50,7 @@ endif()
 set(pe_import_core_sources
     import/core/pe_imp_disc.c       # PS1 disc images: .cue / .bin / .iso, ISO 9660
     import/core/pe_imp_disc_pool.c  # per-thread LRU pool of open disc handles for on-demand loads
+    import/core/pe_imp_scan_mt.c    # host-free parallel-for runner for deterministic disc scanning
     import/core/pe_imp_rofs.c       # RE3 PC rofs*.dat archives, a game folder read like a disc
     import/core/pe_imp_json.c       # a small bounded JSON reader and writer (no cJSON on PS5)
     import/core/pe_imp_sha256.c     # store keys

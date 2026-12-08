@@ -496,6 +496,66 @@ int pe_imp_disc_probe_str(PeImpDisc *d, int i, int *has_video, char sha_out[65],
     return 0;
 }
 
+int pe_imp_disc_fingerprint(PeImpDisc *d, int i, int xa_mode, char sha_out[65], char *why, size_t n) {
+    enum { FAST_MIN_BYTES = 256u * 1024u, WIN_SECTORS = 16u, SAMPLE_BYTES = 64u };
+    if (sha_out) sha_out[0] = 0;
+    if (!d || i < 0 || i >= d->files) return fail(why, n, "%s", "no such file");
+    if (d->rofs) return 0;
+    const File *f = &d->file[i];
+    if (f->size <= FAST_MIN_BYTES) return 0;
+    if (f->size > PE_IMP_FILE_MAX) return fail(why, n, "%s is too large", f->name);
+    if ((xa_mode == 1 || xa_mode == PE_IMP_XA_INDEXED) && d->sector != RAW) return 0;
+
+    uint32_t count = 0;
+    if (d->sector == RAW) {
+        uint8_t first[RAW];
+        if (f->lba >= d->count) return fail(why, n, "%s", "sectors outside the image");
+        if (fseek(d->f, (long)(f->lba * (long long)RAW), SEEK_SET) || fread(first, 1, RAW, d->f) != RAW)
+            return fail(why, n, "%s", "read error in the image");
+        const int form2 = (f->xa_attributes & 0x1000) || (first[15] == 2 && (first[18] & 0x20));
+        const unsigned unit = form2 && f->size % XA_EXTENT_UNIT == 0 ? XA_EXTENT_UNIT : COOKED;
+        count = (f->size + unit - 1) / unit;
+    } else {
+        count = (f->size + COOKED - 1) / COOKED;
+    }
+    if (!count || f->lba > d->count || count > d->count - f->lba)
+        return fail(why, n, "%s", "sectors outside the image");
+
+    uint32_t starts[3];
+    starts[0] = 0;
+    starts[1] = count > WIN_SECTORS ? (count - WIN_SECTORS) / 2u : 0u;
+    starts[2] = count > WIN_SECTORS ? count - WIN_SECTORS : 0u;
+
+    uint8_t sample[3 * WIN_SECTORS * SAMPLE_BYTES + 160];
+    size_t sample_len = 0;
+    for (unsigned w = 0; w < 3; w++) {
+        const uint32_t s0 = starts[w];
+        const uint32_t nsec = count - s0 < WIN_SECTORS ? count - s0 : WIN_SECTORS;
+        for (uint32_t k = 0; k < nsec; k++) {
+            if (d->sector == RAW) {
+                uint8_t sec[RAW];
+                if (fseek(d->f, (long)((f->lba + s0 + k) * (long long)RAW), SEEK_SET) ||
+                    fread(sec, 1, RAW, d->f) != RAW)
+                    return fail(why, n, "%s", "read error in the image");
+                if (memcmp(sec, k_sync, sizeof k_sync))
+                    return fail(why, n, "%s", "a sector has no sync pattern");
+                const uint8_t *body = sec + (sec[15] == 2 ? 16 : 16);
+                memcpy(sample + sample_len, body, SAMPLE_BYTES);
+            } else {
+                uint8_t sec[COOKED];
+                if (sectors(d, f->lba + s0 + k, 1, sec, why, n)) return -1;
+                memcpy(sample + sample_len, sec, SAMPLE_BYTES);
+            }
+            sample_len += SAMPLE_BYTES;
+        }
+    }
+    int meta = snprintf((char *)sample + sample_len, sizeof sample - sample_len,
+                        "|fp1|%u|%u|%d|%u", f->size, count, xa_mode, f->lba);
+    if (meta > 0 && (size_t)meta < sizeof sample - sample_len) sample_len += (size_t)meta;
+    if (sha_out) pe_imp_sha256_hex(sample, sample_len, sha_out);
+    return 1;
+}
+
 int pe_imp_disc_str_info(PeImpDisc *d, int i, PeImpDiscStrInfo *out, char *why, size_t n) {
     memset(out, 0, sizeof *out);
     if (!d || i < 0 || i >= d->files) return fail(why, n, "%s", "no such file");

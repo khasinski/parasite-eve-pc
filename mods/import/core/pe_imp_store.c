@@ -29,6 +29,7 @@
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_pictures.h"
+#include "pe_imp_scan_mt.h"
 
 #define MAX_ITEMS 4096
 #define MAX_ENTRIES 20000
@@ -582,6 +583,12 @@ static void note_meta_items(Catalog *c, const PeImpReader *rd, const char *image
     }
 }
 
+static int srcidx_cache_match(const SourceIndex *si, const PeImpReader *rd, const char *sha) {
+    const SrcMeta *m = srcidx_find((SourceIndex *)si, sha);
+    return m && !strcmp(m->reader, rd->format) && !strcmp(m->platform, rd->platform) &&
+           m->reader_version == rd->version && m->schema == schema_stamp(rd->produces);
+}
+
 static int index_cached_hit(Catalog *c, SourceIndex *si, const PeImpReader *rd, const char *image,
                             const char *path, const char *sha) {
     SrcMeta *m = srcidx_find(si, sha);
@@ -592,108 +599,6 @@ static int index_cached_hit(Catalog *c, SourceIndex *si, const PeImpReader *rd, 
     return 1;
 }
 
-static int index_movie_fast(Catalog *c, SourceIndex *si, const PeImpReader *rd, const char *image,
-                            PeImpDisc *d, int file_idx, PeImpScan *out) {
-    char sha[65], why[200] = "";
-    const char *path = pe_imp_disc_name(d, file_idx);
-    int has_video = 0;
-    if (pe_imp_disc_probe_str(d, file_idx, &has_video, sha, why, sizeof why)) {
-        out->refused++;
-        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why);
-        return -1;
-    }
-    out->files_read++;
-    if (!has_video) return 0;
-    if (index_cached_hit(c, si, rd, image, path, sha)) { out->skipped++; return 0; }
-
-    const char *base = strrchr(path, '/');
-    base = base ? base + 1 : path;
-    char stem[32] = "", id[PE_IMP_ID_MAX], name[PE_IMP_NAME_MAX];
-    size_t k = 0;
-    for (const char *ch = base; *ch && *ch != '.' && k + 1 < sizeof stem; ch++)
-        stem[k++] = (char)(*ch >= 'A' && *ch <= 'Z' ? *ch + 32 : *ch);
-    stem[k] = 0;
-    if (!k) return 0;
-    snprintf(id, sizeof id, "movie/%s", stem);
-    snprintf(name, sizeof name, "Movie %.*s",
-             (int)(strchr(base, '.') ? strchr(base, '.') - base : (long)strlen(base)), base);
-    if (!local_id_ok(id)) return 0;
-
-    SrcMeta *m = srcidx_upsert(si, sha);
-    if (!m || !(m->items = calloc(1, sizeof *m->items))) return -1;
-    snprintf(m->platform, sizeof m->platform, "%s", rd->platform);
-    snprintf(m->reader, sizeof m->reader, "%s", rd->format);
-    m->reader_version = rd->version;
-    m->schema = schema_stamp(rd->produces);
-    snprintf(m->items[0].id, sizeof m->items[0].id, "%s", id);
-    snprintf(m->items[0].name, sizeof m->items[0].name, "%s", name);
-    snprintf(m->items[0].type, sizeof m->items[0].type, "%s", pe_imp_type_name(PE_IMP_MOVIE));
-    snprintf(m->items[0].dir, sizeof m->items[0].dir, "0");
-    m->nitems = 1;
-    note_meta_items(c, rd, image, path, m);
-    out->items += 1;
-    return 0;
-}
-
-static int index_file(Catalog *c, SourceIndex *si, const PeImpReader *rd, const char *image, const char *path,
-                      const uint8_t *data, uint32_t size, const char *primary_sha,
-                      const uint8_t *companion, uint32_t companion_size, PeImpScan *out) {
-    char sha[65], why[200] = "";
-    if (primary_sha && primary_sha[0]) memcpy(sha, primary_sha, sizeof sha);
-    else pe_imp_sha256_hex(data, size, sha);
-    if (rd->read_pair) {
-        char pair[192], secondary[65], logical_path[65];
-        pe_imp_sha256_hex(companion ? companion : (const uint8_t *)"", companion_size, secondary);
-        pe_imp_sha256_hex((const uint8_t *)path, strlen(path), logical_path);
-        memcpy(pair, sha, 64);
-        memcpy(pair + 64, secondary, 64);
-        memcpy(pair + 128, logical_path, 64);
-        pe_imp_sha256_hex((const uint8_t *)pair, sizeof pair, sha);
-    } else if (rd->path_key) {
-        char key[64 + PE_IMP_PATH_MAX];
-        memcpy(key, sha, 64);
-        int len = snprintf(key + 64, sizeof key - 64, "%s/%s/%s", rd->platform, rd->format, path);
-        if (len < 0 || (size_t)len >= sizeof key - 64) return -1;
-        pe_imp_sha256_hex((const uint8_t *)key, 64 + (size_t)len, sha);
-    }
-    if (index_cached_hit(c, si, rd, image, path, sha)) { out->skipped++; return 0; }
-
-    PeImpSink *sink = calloc(1, sizeof *sink);
-    if (!sink) return -1;
-    sink->index_only = 1;
-    int rc = rd->read_pair
-        ? rd->read_pair(data, size, companion, companion_size, path, sink, why, sizeof why)
-        : rd->read(data, size, path, sink, why, sizeof why);
-    if (!rc) {
-        SrcMeta *m = srcidx_upsert(si, sha);
-        if (!m || (sink->items && !(m->items = calloc((size_t)sink->items, sizeof *m->items)))) {
-            rc = -1;
-            snprintf(why, sizeof why, "out of memory");
-        } else {
-            snprintf(m->platform, sizeof m->platform, "%s", rd->platform);
-            snprintf(m->reader, sizeof m->reader, "%s", rd->format);
-            m->reader_version = rd->version;
-            m->schema = schema_stamp(rd->produces);
-            m->nitems = sink->items;
-            for (int i = 0; i < sink->items; i++) {
-                snprintf(m->items[i].id, sizeof m->items[i].id, "%s", sink->item[i].id);
-                snprintf(m->items[i].name, sizeof m->items[i].name, "%s", sink->item[i].name);
-                snprintf(m->items[i].type, sizeof m->items[i].type, "%s", pe_imp_type_name(sink->item[i].type));
-                snprintf(m->items[i].dir, sizeof m->items[i].dir, "%d", sink->item[i].storage);
-            }
-            note_meta_items(c, rd, image, path, m);
-            out->items += sink->items;
-        }
-    }
-    if (rc) {
-        out->refused++;
-        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why[0] ? why : "index failed");
-    }
-    sink_free(sink);
-    free(sink);
-    return rc;
-}
-
 typedef struct {
     int xa_mode;
     int failed;
@@ -702,97 +607,6 @@ typedef struct {
     char sha[65];
     char why[200];
 } ScanFileCache;
-
-static int read_disc_companion(PeImpDisc *d, const char *path, const PeImpReader *rd,
-                               uint8_t **comp_out, uint32_t *comp_size_out, char *why, size_t n) {
-    *comp_out = NULL;
-    *comp_size_out = 0;
-    if (rd->xa == PE_IMP_XA_BOTH) return 0;
-    if (rd->find_companion) {
-        int index = rd->find_companion(d, path);
-        if (index >= 0 && pe_imp_disc_read(d, index, comp_out, comp_size_out, why, n))
-            return -1;
-    } else if (rd->companion) {
-        char sibling[PE_IMP_PATH_MAX];
-        const char *name = rd->companion;
-        if (name[0] == '.') {
-            const char *dot = strrchr(path, '.');
-            const char *slash = strrchr(path, '/');
-            if (!dot || (slash && dot < slash) ||
-                snprintf(sibling, sizeof sibling, "%.*s%s", (int)(dot - path), path, name) >= (int)sizeof sibling)
-                sibling[0] = 0;
-            name = sibling;
-        }
-        int index = pe_imp_disc_find(d, name);
-        if (index < 0 || pe_imp_disc_size(d, index) == 0 ||
-            pe_imp_disc_read(d, index, comp_out, comp_size_out, why, n)) {
-            if (why && n) snprintf(why, n, "can't read companion %s", name);
-            return -1;
-        }
-    }
-    return 0;
-}
-
-static void scan_file(Catalog *cat, SourceIndex *si, const char *label, PeImpDisc *d, int i,
-                      const PeImpReader *rd, ScanFileCache *cache, PeImpScan *out) {
-    char why[200] = "";
-    const char *path = pe_imp_disc_name(d, i);
-    if (rd->produces == PE_IMP_MOVIE && rd->xa == PE_IMP_XA_BOTH) {
-        index_movie_fast(cat, si, rd, label, d, i, out);
-        return;
-    }
-    if (rd->xa == PE_IMP_XA_BOTH) {
-        uint8_t *data = NULL, *companion = NULL;
-        uint32_t size = 0, companion_size = 0;
-        if (read_disc_inputs(d, i, rd, &data, &size, &companion, &companion_size, why, sizeof why)) {
-            out->refused++;
-            snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why);
-            return;
-        }
-        out->files_read += companion ? 2 : 1;
-        index_file(cat, si, rd, label, path, data, size, NULL, companion, companion_size, out);
-        free(companion);
-        free(data);
-        return;
-    }
-    if (cache->xa_mode != rd->xa) {
-        free(cache->data);
-        cache->data = NULL;
-        cache->size = 0;
-        cache->sha[0] = 0;
-        cache->why[0] = 0;
-        cache->failed = 0;
-        cache->xa_mode = rd->xa;
-        int read_error;
-        if (rd->xa == PE_IMP_XA_INDEXED)
-            read_error = pe_imp_disc_xa_indexed(d, i, &cache->data, &cache->size, cache->why, sizeof cache->why);
-        else if (rd->xa == 1)
-            read_error = pe_imp_disc_xa(d, i, &cache->data, &cache->size, cache->why, sizeof cache->why);
-        else
-            read_error = pe_imp_disc_read(d, i, &cache->data, &cache->size, cache->why, sizeof cache->why);
-        if (read_error) {
-            cache->failed = 1;
-        } else {
-            pe_imp_sha256_hex(cache->data, cache->size, cache->sha);
-            out->files_read++;
-        }
-    }
-    if (cache->failed) {
-        out->refused++;
-        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, cache->why);
-        return;
-    }
-    uint8_t *companion = NULL;
-    uint32_t companion_size = 0;
-    if (read_disc_companion(d, path, rd, &companion, &companion_size, why, sizeof why)) {
-        out->refused++;
-        snprintf(out->last_error, sizeof out->last_error, "%s: %s", path, why);
-        return;
-    }
-    if (companion) out->files_read++;
-    index_file(cat, si, rd, label, path, cache->data, cache->size, cache->sha, companion, companion_size, out);
-    free(companion);
-}
 
 static int reader_for(const char *game, const char *path) {
     for (int r = 0; r < pe_imp_readers(); r++) {
@@ -830,6 +644,377 @@ static const char *pick_game(PeImpDisc *d) {
         if (n > best_n) best = g, best_n = n;
     }
     return best;
+}
+
+typedef enum {
+    SCAN_RES_EMPTY = 0,
+    SCAN_RES_CACHED,
+    SCAN_RES_INDEXED,
+    SCAN_RES_REFUSED
+} ScanResultKind;
+
+typedef struct {
+    ScanResultKind kind;
+    int files_read;
+    char sha[65];
+    char why[200];
+    SrcItem *items;
+    int nitems;
+} ScanReaderResult;
+
+enum { SCAN_JOB_MAX_READERS = 32 };
+typedef struct {
+    int file_idx;
+    int readers[SCAN_JOB_MAX_READERS];
+    int nreaders;
+} ScanJob;
+
+typedef struct {
+    ScanReaderResult *out;
+    int count;
+} ScanJobResult;
+
+typedef struct {
+    const char *image;
+    PeImpDisc *main_disc;
+    const SourceIndex *readonly_si;
+    const ScanJob *jobs;
+    ScanJobResult *results;
+} ScanParallelCtx;
+
+static int compute_final_sha(const PeImpReader *rd, const char *path, const char primary_sha[65],
+                             const char *companion_sha, const uint8_t *companion, uint32_t companion_size,
+                             char out_sha[65]) {
+    memcpy(out_sha, primary_sha, 65);
+    if (rd->read_pair) {
+        char pair[192], secondary[65], logical_path[65];
+        if (companion_sha && companion_sha[0]) memcpy(secondary, companion_sha, 65);
+        else pe_imp_sha256_hex(companion ? companion : (const uint8_t *)"", companion_size, secondary);
+        pe_imp_sha256_hex((const uint8_t *)path, strlen(path), logical_path);
+        memcpy(pair, out_sha, 64);
+        memcpy(pair + 64, secondary, 64);
+        memcpy(pair + 128, logical_path, 64);
+        pe_imp_sha256_hex((const uint8_t *)pair, sizeof pair, out_sha);
+    } else if (rd->path_key) {
+        char key[64 + PE_IMP_PATH_MAX];
+        memcpy(key, out_sha, 64);
+        int len = snprintf(key + 64, sizeof key - 64, "%s/%s/%s", rd->platform, rd->format, path);
+        if (len < 0 || (size_t)len >= sizeof key - 64) return -1;
+        pe_imp_sha256_hex((const uint8_t *)key, 64 + (size_t)len, out_sha);
+    }
+    return 0;
+}
+
+static int find_companion_index(PeImpDisc *d, const char *path, const PeImpReader *rd,
+                                char *missing_name, size_t mn) {
+    if (rd->xa == PE_IMP_XA_BOTH) return -2;
+    if (rd->find_companion) return rd->find_companion(d, path);
+    if (rd->companion) {
+        char sibling[PE_IMP_PATH_MAX];
+        const char *name = rd->companion;
+        if (name[0] == '.') {
+            const char *dot = strrchr(path, '.');
+            const char *slash = strrchr(path, '/');
+            if (!dot || (slash && dot < slash) ||
+                snprintf(sibling, sizeof sibling, "%.*s%s", (int)(dot - path), path, name) >= (int)sizeof sibling)
+                sibling[0] = 0;
+            name = sibling;
+        }
+        int index = pe_imp_disc_find(d, name);
+        if (index < 0 || pe_imp_disc_size(d, index) == 0) {
+            if (missing_name && mn) snprintf(missing_name, mn, "%s", name);
+            return -3;
+        }
+        return index;
+    }
+    return -2;
+}
+
+static void run_reader_job(PeImpDisc *d, const SourceIndex *readonly_si, int file_idx,
+                           const PeImpReader *rd, ScanFileCache *cache, ScanReaderResult *res) {
+    const char *path = pe_imp_disc_name(d, file_idx);
+    char why[200] = "";
+
+    /* Fast path for STR movies: probe at most 64 sectors. */
+    if (rd->produces == PE_IMP_MOVIE && rd->xa == PE_IMP_XA_BOTH) {
+        int has_video = 0;
+        char sha[65] = "";
+        if (pe_imp_disc_probe_str(d, file_idx, &has_video, sha, why, sizeof why)) {
+            res->kind = SCAN_RES_REFUSED;
+            snprintf(res->why, sizeof res->why, "%s: %s", path, why);
+            return;
+        }
+        res->files_read = 1;
+        if (!has_video) { res->kind = SCAN_RES_EMPTY; return; }
+        memcpy(res->sha, sha, sizeof res->sha);
+        if (srcidx_cache_match(readonly_si, rd, sha)) {
+            res->kind = SCAN_RES_CACHED;
+            return;
+        }
+        const char *base = strrchr(path, '/');
+        base = base ? base + 1 : path;
+        char stem[32] = "", id[PE_IMP_ID_MAX], name[PE_IMP_NAME_MAX];
+        size_t k = 0;
+        for (const char *ch = base; *ch && *ch != '.' && k + 1 < sizeof stem; ch++)
+            stem[k++] = (char)(*ch >= 'A' && *ch <= 'Z' ? *ch + 32 : *ch);
+        stem[k] = 0;
+        if (!k) { res->kind = SCAN_RES_EMPTY; return; }
+        snprintf(id, sizeof id, "movie/%s", stem);
+        snprintf(name, sizeof name, "Movie %.*s",
+                 (int)(strchr(base, '.') ? strchr(base, '.') - base : (long)strlen(base)), base);
+        if (!local_id_ok(id)) { res->kind = SCAN_RES_EMPTY; return; }
+        res->items = calloc(1, sizeof *res->items);
+        if (!res->items) {
+            res->kind = SCAN_RES_REFUSED;
+            snprintf(res->why, sizeof res->why, "%s: out of memory", path);
+            return;
+        }
+        snprintf(res->items[0].id, sizeof res->items[0].id, "%s", id);
+        snprintf(res->items[0].name, sizeof res->items[0].name, "%s", name);
+        snprintf(res->items[0].type, sizeof res->items[0].type, "%s", pe_imp_type_name(PE_IMP_MOVIE));
+        snprintf(res->items[0].dir, sizeof res->items[0].dir, "0");
+        res->nitems = 1;
+        res->kind = SCAN_RES_INDEXED;
+        return;
+    }
+
+    /* Non-movie XA_BOTH readers (uncommon): read directly. */
+    if (rd->xa == PE_IMP_XA_BOTH) {
+        uint8_t *data = NULL, *companion = NULL;
+        uint32_t size = 0, companion_size = 0;
+        if (read_disc_inputs(d, file_idx, rd, &data, &size, &companion, &companion_size, why, sizeof why)) {
+            res->kind = SCAN_RES_REFUSED;
+            snprintf(res->why, sizeof res->why, "%s: %s", path, why);
+            return;
+        }
+        res->files_read = companion ? 2 : 1;
+        char psha[65], sha[65];
+        pe_imp_sha256_hex(data, size, psha);
+        if (compute_final_sha(rd, path, psha, NULL, companion, companion_size, sha)) {
+            free(companion);
+            free(data);
+            res->kind = SCAN_RES_REFUSED;
+            snprintf(res->why, sizeof res->why, "%s: key too long", path);
+            return;
+        }
+        memcpy(res->sha, sha, sizeof res->sha);
+        if (srcidx_cache_match(readonly_si, rd, sha)) {
+            free(companion);
+            free(data);
+            res->kind = SCAN_RES_CACHED;
+            return;
+        }
+        PeImpSink *sink = calloc(1, sizeof *sink);
+        if (!sink) {
+            free(companion);
+            free(data);
+            res->kind = SCAN_RES_REFUSED;
+            snprintf(res->why, sizeof res->why, "%s: out of memory", path);
+            return;
+        }
+        sink->index_only = 1;
+        int rc = rd->read_pair
+            ? rd->read_pair(data, size, companion, companion_size, path, sink, why, sizeof why)
+            : rd->read(data, size, path, sink, why, sizeof why);
+        free(companion);
+        free(data);
+        if (!rc && sink->items) {
+            res->items = calloc((size_t)sink->items, sizeof *res->items);
+            if (!res->items) rc = -1, snprintf(why, sizeof why, "out of memory");
+            else {
+                res->nitems = sink->items;
+                for (int i = 0; i < sink->items; i++) {
+                    snprintf(res->items[i].id, sizeof res->items[i].id, "%s", sink->item[i].id);
+                    snprintf(res->items[i].name, sizeof res->items[i].name, "%s", sink->item[i].name);
+                    snprintf(res->items[i].type, sizeof res->items[i].type, "%s", pe_imp_type_name(sink->item[i].type));
+                    snprintf(res->items[i].dir, sizeof res->items[i].dir, "%d", sink->item[i].storage);
+                }
+            }
+        }
+        sink_free(sink);
+        free(sink);
+        if (rc) {
+            free(res->items);
+            res->items = NULL;
+            res->nitems = 0;
+            res->kind = SCAN_RES_REFUSED;
+            snprintf(res->why, sizeof res->why, "%s: %s", path, why[0] ? why : "index failed");
+        } else {
+            res->kind = SCAN_RES_INDEXED;
+        }
+        return;
+    }
+
+    /* Fast O(1) fingerprint check for large files (>256 KB, e.g. raw XA voices / large BSS):
+     * on warm re-scans, this hits SourceIndex without reading multi-megabyte files at all. */
+    char fp_sha[65] = "";
+    int fp_rc = pe_imp_disc_fingerprint(d, file_idx, rd->xa, fp_sha, why, sizeof why);
+    if (fp_rc < 0) {
+        res->kind = SCAN_RES_REFUSED;
+        snprintf(res->why, sizeof res->why, "%s: %s", path, why);
+        return;
+    }
+    if (fp_rc == 1 && !rd->read_pair) {
+        char sha[65];
+        if (!compute_final_sha(rd, path, fp_sha, NULL, NULL, 0, sha) &&
+            srcidx_cache_match(readonly_si, rd, sha)) {
+            memcpy(res->sha, sha, sizeof res->sha);
+            res->files_read = 1;
+            res->kind = SCAN_RES_CACHED;
+            return;
+        }
+    }
+
+    /* Load primary file once per (file_idx, xa_mode) across all matching readers. */
+    if (cache->xa_mode != rd->xa) {
+        free(cache->data);
+        cache->data = NULL;
+        cache->size = 0;
+        cache->sha[0] = 0;
+        cache->why[0] = 0;
+        cache->failed = 0;
+        cache->xa_mode = rd->xa;
+        int read_error;
+        if (rd->xa == PE_IMP_XA_INDEXED)
+            read_error = pe_imp_disc_xa_indexed(d, file_idx, &cache->data, &cache->size, cache->why, sizeof cache->why);
+        else if (rd->xa == 1)
+            read_error = pe_imp_disc_xa(d, file_idx, &cache->data, &cache->size, cache->why, sizeof cache->why);
+        else
+            read_error = pe_imp_disc_read(d, file_idx, &cache->data, &cache->size, cache->why, sizeof cache->why);
+        if (read_error) {
+            cache->failed = 1;
+        } else {
+            if (fp_rc == 1) memcpy(cache->sha, fp_sha, sizeof cache->sha);
+            else pe_imp_sha256_hex(cache->data, cache->size, cache->sha);
+            res->files_read++;
+        }
+    }
+    if (cache->failed) {
+        res->kind = SCAN_RES_REFUSED;
+        snprintf(res->why, sizeof res->why, "%s: %s", path, cache->why);
+        return;
+    }
+
+    /* Companion handling: check fast fingerprint on large companions too. */
+    uint8_t *companion = NULL;
+    uint32_t companion_size = 0;
+    char comp_fp_sha[65] = "";
+    char missing_comp[PE_IMP_PATH_MAX] = "";
+    int comp_idx = find_companion_index(d, path, rd, missing_comp, sizeof missing_comp);
+    if (comp_idx == -3) {
+        res->kind = SCAN_RES_REFUSED;
+        snprintf(res->why, sizeof res->why, "%s: can't read companion %s", path, missing_comp);
+        return;
+    }
+    if (comp_idx >= 0) {
+        int cfp = pe_imp_disc_fingerprint(d, comp_idx, 0, comp_fp_sha, why, sizeof why);
+        if (cfp < 0) {
+            res->kind = SCAN_RES_REFUSED;
+            snprintf(res->why, sizeof res->why, "%s: %s", path, why);
+            return;
+        }
+        if (cfp == 1 && rd->read_pair) {
+            char sha[65];
+            if (!compute_final_sha(rd, path, cache->sha, comp_fp_sha, NULL, 0, sha) &&
+                srcidx_cache_match(readonly_si, rd, sha)) {
+                memcpy(res->sha, sha, sizeof res->sha);
+                res->files_read++;
+                res->kind = SCAN_RES_CACHED;
+                return;
+            }
+        }
+        if (pe_imp_disc_read(d, comp_idx, &companion, &companion_size, why, sizeof why)) {
+            res->kind = SCAN_RES_REFUSED;
+            snprintf(res->why, sizeof res->why, "%s: %s", path, why);
+            return;
+        }
+        res->files_read++;
+    }
+
+    char sha[65];
+    if (compute_final_sha(rd, path, cache->sha, comp_fp_sha[0] ? comp_fp_sha : NULL,
+                          companion, companion_size, sha)) {
+        free(companion);
+        res->kind = SCAN_RES_REFUSED;
+        snprintf(res->why, sizeof res->why, "%s: key too long", path);
+        return;
+    }
+    memcpy(res->sha, sha, sizeof res->sha);
+    if (srcidx_cache_match(readonly_si, rd, sha)) {
+        free(companion);
+        res->kind = SCAN_RES_CACHED;
+        return;
+    }
+
+    PeImpSink *sink = calloc(1, sizeof *sink);
+    if (!sink) {
+        free(companion);
+        res->kind = SCAN_RES_REFUSED;
+        snprintf(res->why, sizeof res->why, "%s: out of memory", path);
+        return;
+    }
+    sink->index_only = 1;
+    int rc = rd->read_pair
+        ? rd->read_pair(cache->data, cache->size, companion, companion_size, path, sink, why, sizeof why)
+        : rd->read(cache->data, cache->size, path, sink, why, sizeof why);
+    free(companion);
+    if (!rc && sink->items) {
+        res->items = calloc((size_t)sink->items, sizeof *res->items);
+        if (!res->items) rc = -1, snprintf(why, sizeof why, "out of memory");
+        else {
+            res->nitems = sink->items;
+            for (int i = 0; i < sink->items; i++) {
+                snprintf(res->items[i].id, sizeof res->items[i].id, "%s", sink->item[i].id);
+                snprintf(res->items[i].name, sizeof res->items[i].name, "%s", sink->item[i].name);
+                snprintf(res->items[i].type, sizeof res->items[i].type, "%s", pe_imp_type_name(sink->item[i].type));
+                snprintf(res->items[i].dir, sizeof res->items[i].dir, "%d", sink->item[i].storage);
+            }
+        }
+    }
+    sink_free(sink);
+    free(sink);
+    if (rc) {
+        free(res->items);
+        res->items = NULL;
+        res->nitems = 0;
+        res->kind = SCAN_RES_REFUSED;
+        snprintf(res->why, sizeof res->why, "%s: %s", path, why[0] ? why : "index failed");
+    } else {
+        res->kind = SCAN_RES_INDEXED;
+    }
+}
+
+static void *scan_worker_init(int worker_id, void *shared_ctx) {
+    ScanParallelCtx *ctx = (ScanParallelCtx *)shared_ctx;
+    if (worker_id == 0) return ctx->main_disc;
+    return pe_imp_disc_open(ctx->image, NULL, 0);
+}
+
+static void scan_worker_free(int worker_id, void *worker_ctx, void *shared_ctx) {
+    (void)shared_ctx;
+    if (worker_id != 0 && worker_ctx) pe_imp_disc_close((PeImpDisc *)worker_ctx);
+}
+
+static void scan_worker_run(int worker_id, int job_index, void *worker_ctx, void *shared_ctx) {
+    (void)worker_id;
+    ScanParallelCtx *ctx = (ScanParallelCtx *)shared_ctx;
+    const ScanJob *job = &ctx->jobs[job_index];
+    ScanJobResult *jr = &ctx->results[job_index];
+    PeImpDisc *d = (PeImpDisc *)worker_ctx;
+    jr->out = calloc((size_t)job->nreaders, sizeof *jr->out);
+    jr->count = jr->out ? job->nreaders : 0;
+    if (!jr->out) return;
+    if (!d) {
+        for (int k = 0; k < job->nreaders; k++) {
+            jr->out[k].kind = SCAN_RES_REFUSED;
+            snprintf(jr->out[k].why, sizeof jr->out[k].why, "worker could not open disc image");
+        }
+        return;
+    }
+    ScanFileCache cache = {.xa_mode = -1};
+    for (int k = 0; k < job->nreaders; k++)
+        run_reader_job(d, ctx->readonly_si, job->file_idx, pe_imp_reader(job->readers[k]), &cache, &jr->out[k]);
+    free(cache.data);
 }
 
 static int scan_disc(const char *root, const char *image, const char *game, const char *selected, PeImpScan *out) {
@@ -879,16 +1064,80 @@ static int scan_disc(const char *root, const char *image, const char *game, cons
             if (strcmp(e->src[s].image, label)) e->src[kept++] = e->src[s];
         e->srcs = kept;
     }
-    for (int i = 0; i < pe_imp_disc_files(d); i++) {
-        ScanFileCache cache = {.xa_mode = -1};
+
+    /* Phase 1 (main thread): collect all matching (file_idx, readers[]) jobs. */
+    const int nfiles = pe_imp_disc_files(d);
+    ScanJob *jobs = nfiles > 0 ? calloc((size_t)nfiles, sizeof *jobs) : NULL;
+    int njobs = 0;
+    for (int i = 0; jobs && i < nfiles; i++) {
         const char *path = pe_imp_disc_name(d, i);
-        for (int r = 0; r < pe_imp_readers(); r++) {
+        ScanJob job = {.file_idx = i};
+        for (int r = 0; r < pe_imp_readers() && job.nreaders < SCAN_JOB_MAX_READERS; r++) {
             const PeImpReader *rd = pe_imp_reader(r);
             if ((!game || !strcmp(rd->game, game)) && pe_imp_match(rd->match, path))
-                scan_file(&cat, &si, label, d, i, rd, &cache, out);
+                job.readers[job.nreaders++] = r;
         }
-        free(cache.data);
+        if (job.nreaders > 0) jobs[njobs++] = job;
     }
+
+    /* Phase 2 (parallel workers): each worker uses its own PeImpDisc* and writes only to results[j]. */
+    ScanJobResult *results = njobs > 0 ? calloc((size_t)njobs, sizeof *results) : NULL;
+    if (jobs && results && njobs > 0) {
+        ScanParallelCtx pctx = {
+            .image = image,
+            .main_disc = d,
+            .readonly_si = &si,
+            .jobs = jobs,
+            .results = results
+        };
+        pe_imp_parallel_for(njobs, 0, scan_worker_init, scan_worker_run, scan_worker_free, &pctx);
+
+        /* Phase 3 (main thread): deterministic sequential merge in exact disc+reader order. */
+        for (int j = 0; j < njobs; j++) {
+            const ScanJob *job = &jobs[j];
+            const char *path = pe_imp_disc_name(d, job->file_idx);
+            ScanJobResult *jr = &results[j];
+            for (int k = 0; k < jr->count; k++) {
+                const PeImpReader *rd = pe_imp_reader(job->readers[k]);
+                ScanReaderResult *res = &jr->out[k];
+                out->files_read += res->files_read;
+                if (res->kind == SCAN_RES_REFUSED) {
+                    out->refused++;
+                    snprintf(out->last_error, sizeof out->last_error, "%s", res->why);
+                } else if (res->kind == SCAN_RES_CACHED) {
+                    if (index_cached_hit(&cat, &si, rd, label, path, res->sha)) out->skipped++;
+                } else if (res->kind == SCAN_RES_INDEXED) {
+                    if (index_cached_hit(&cat, &si, rd, label, path, res->sha)) {
+                        out->skipped++;
+                        free(res->items);
+                        res->items = NULL;
+                    } else {
+                        SrcMeta *m = srcidx_upsert(&si, res->sha);
+                        if (!m) {
+                            out->refused++;
+                            snprintf(out->last_error, sizeof out->last_error, "%s: out of memory", path);
+                            free(res->items);
+                            res->items = NULL;
+                        } else {
+                            snprintf(m->platform, sizeof m->platform, "%s", rd->platform);
+                            snprintf(m->reader, sizeof m->reader, "%s", rd->format);
+                            m->reader_version = rd->version;
+                            m->schema = schema_stamp(rd->produces);
+                            m->nitems = res->nitems;
+                            m->items = res->items;
+                            res->items = NULL;
+                            note_meta_items(&cat, rd, label, path, m);
+                            out->items += m->nitems;
+                        }
+                    }
+                }
+                free(res->items);
+            }
+            free(jr->out);
+        }
+    }
+    free(results);
+    free(jobs);
 
     int rc = discmap_save(&dm, discs_path);
     if (!rc) rc = srcidx_save(&si, src_path);
