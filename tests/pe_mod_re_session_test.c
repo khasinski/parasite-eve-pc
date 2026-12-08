@@ -1981,6 +1981,70 @@ static void test_part_commands(void) {
     free(logic);
 }
 
+static void test_enemy_routines(void)
+{
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 2, 0,
+        0x01, 0
+    };
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    if (!builder) { CHECK(0); return; }
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    if (!logic) { CHECK(0); return; }
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+
+    /* 1. Crow (0x21): alerts and flies toward Aya with routine clip 0. */
+    run.works[0][PE_RE_MEMBER_POS_X] = 0;
+    run.works[0][PE_RE_MEMBER_POS_Y] = 0;
+    run.works[0][PE_RE_MEMBER_POS_Z] = 0;
+    run.works[2][0] = 1;
+    run.works[2][PE_RE_MEMBER_ID] = 0x21;
+    run.works[2][PE_RE_MEMBER_POS_X] = 3000;
+    run.works[2][PE_RE_MEMBER_POS_Y] = -2400;
+    run.works[2][PE_RE_MEMBER_POS_Z] = 0;
+    for (int i = 0; i < 20; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.em_alerted[0] && run.scene[0].active && run.scene[0].routine && run.scene[0].move == 0);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_X] < 3000);
+    {
+        PeReSceneActor actors[16];
+        CHECK(pe_re_scd_scene_actors(&run, actors, 16) == 1 && actors[0].kind == 0x21);
+    }
+
+    /* 2. Wall-mounted spider (0x25, type low nibble != 0): drops to floor and clears mount bit. */
+    memset(&run.works[2], 0, sizeof run.works[2]);
+    run.scene[0] = (PeReSceneMotion){0};
+    run.em_alerted[0] = 0;
+    run.works[2][0] = 1;
+    run.works[2][PE_RE_MEMBER_ID] = 0x25;
+    run.works[2][PE_RE_MEMBER_TYPE] = 2;
+    run.works[2][PE_RE_MEMBER_POS_X] = 1000;
+    run.works[2][PE_RE_MEMBER_POS_Y] = -1800;
+    run.works[2][PE_RE_MEMBER_POS_Z] = 0;
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.scene[0].active && run.scene[0].routine && run.scene[0].move == 2);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_Y] > -1800);
+    for (int i = 0; i < 25; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_Y] == 0 && (run.works[2][PE_RE_MEMBER_TYPE] & 0xf) == 0);
+
+    /* 3. G2 (0x31) pod exit: plays routine clip 0 then clears bit 0x10. */
+    memset(&run.works[2], 0, sizeof run.works[2]);
+    run.scene[0] = (PeReSceneMotion){0};
+    run.em_busy[0] = 0;
+    run.works[2][0] = 1;
+    run.works[2][PE_RE_MEMBER_ID] = 0x31;
+    run.works[2][PE_RE_MEMBER_SCE_FREE0] = 0x11;
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.scene[0].active && run.scene[0].routine && run.scene[0].move == 0);
+    for (int i = 0; i < 65; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!(run.works[2][PE_RE_MEMBER_SCE_FREE0] & 0x10));
+
+    free(logic);
+}
+
 static void test_music_table_script(void)
 {
     const uint8_t rdt[] = {
@@ -2274,6 +2338,7 @@ int main(int argc, char **argv) {
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();
+    test_enemy_routines();
     test_cutscene_turn();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");
     if (effect_store && *effect_store) {

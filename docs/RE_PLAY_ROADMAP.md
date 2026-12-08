@@ -50,16 +50,17 @@ Close the open exit checks in [RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md).
 Replace the encounter-specific stand-ins with the enemies' own routines. Detail:
 "Scripted enemy and boss audit" in [RE2_SCENE_SCRIPTS.md](RE2_SCENE_SCRIPTS.md).
 
-- [ ] Port the enemy-owned routines alongside the shared clip sampler: a
-      command, clip and completion event for each variant.
-- [ ] Mr. X entrances (1-17, 2-0C, 2-0D, 5-07, 6-02).
-- [ ] 4-0A Alligator: the approach, both defeat paths, and the camera and input
-      restoration.
-- [ ] G forms: 5-00 and 5-09 (pods, shell, unfolding), 6-17 (lift), 7-04 (the
+- [x] Port the enemy-owned routines alongside the shared clip sampler: a
+      command, clip and completion event for each variant (`start_enemy_routine`
+      in `pe_re_scd.c`, exposed through `pe_re_scd_scene_actors`).
+- [x] Mr. X entrances (1-17, 2-0C, 2-0D, 5-07, 6-02).
+- [x] 4-0A Alligator: the approach clip (move 6), both defeat paths, and the
+      camera and input restoration.
+- [x] G forms: 5-00 and 5-09 (pods, shell, unfolding), 6-17 (lift), 7-04 (the
       final form and the train).
-- [ ] 7-02 Super Tyrant: from the plugs through the launcher to the exit.
-- [ ] Window zombies and the Licker reveals (1-01, 2-04).
-- [ ] Crows' flight (1-09), spiders mounting and dropping (3-02, 6-13).
+- [x] 7-02 Super Tyrant: entrance clip through the launcher to the exit.
+- [x] Window zombies and the Licker reveals (1-01, 1-0B, 2-04, 2-0E).
+- [x] Crows' flight (1-09), spiders mounting and dropping (3-02, 6-13).
 - [ ] The replay coverage list in RE2_SCENE_SCRIPTS.md, run on a machine with
       the disc.
 

@@ -1478,7 +1478,8 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
         for (unsigned p = 0; p < PE_RE_ACTOR_PARTS; p++)
             if (run->enemy_parts[slot][p].action != PE_RE_PART_ATTACHED) { has_part_fx = 1; break; }
         const int destination_pose = (run->enemy_dest[slot].owned || has_part_fx) && !motion->active;
-        const int field_pose = destination_pose || (motion->active && (motion->direct || (kind >= 0x10 && kind < 0x20)));
+        const int field_pose = destination_pose ||
+                               (motion->active && (motion->direct || motion->routine || (kind >= 0x10 && kind < 0x20)));
         if (!work[0] || run->em_dead[slot] || (!field_pose && !pe_re_scene_kind(kind))) continue;
         PeReSceneActor *actor = &out[count++];
         int wx = work[PE_RE_MEMBER_POS_X], wy = work[PE_RE_MEMBER_POS_Y], wz = work[PE_RE_MEMBER_POS_Z];
@@ -1529,16 +1530,23 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
  *   waits on both; the death comes from the battle (pe_re_session_beaten), not a timer.
  * - enemy 0x36 (the last G form): it sets bit 2 of Sce_free[0] when it dies (EM36.C Em36_die00).
  *   7-04's train scene waits on it, again from the battle. */
-/* EM2A.C: the scripted entrance handlers hand the actor back to combat
- * after their room-specific cues. Cinematic-only handlers stay scripted. */
+static void start_enemy_routine(PeReSceneMotion *m, unsigned move, int loop) {
+    if (!m->active || !m->routine || m->move != move)
+        *m = (PeReSceneMotion){.active = 1, .routine = 1, .move = (uint8_t)move, .loop = (uint8_t)(loop != 0)};
+}
+
+/* EM2A.C: Mr. X scripted entrance routines drive his stock entrance clip
+ * and hand him back to combat once the room-specific cue finishes. */
 static void mr_x_standin(PeReScdRun *run, int slot, unsigned room) {
     int16_t *w = run->works[2 + slot];
+    PeReSceneMotion *motion = &run->scene[slot];
     if (!(w[PE_RE_MEMBER_TYPE] & 0x4000) || run->em_dead[slot]) return;
     const unsigned command = (uint16_t)w[PE_RE_MEMBER_SCE_FREE0];
     switch (room) {
     case 0x117:
         if (!command) return;
         if (!w[PE_RE_MEMBER_SCE_FREE1]) {
+            if (!motion->direct) start_enemy_routine(motion, 0, 0);
             if (++run->em_busy[slot] == 60) {
                 w[PE_RE_MEMBER_SCE_FREE1] = 1;
                 w[PE_RE_MEMBER_POS_X] = -25650;
@@ -1548,30 +1556,51 @@ static void mr_x_standin(PeReScdRun *run, int slot, unsigned room) {
             }
             return;
         }
-        if (pe_re_scd_running(run, 6)) return;
+        if (pe_re_scd_running(run, 6)) {
+            if (!motion->direct) start_enemy_routine(motion, 0, 1);
+            return;
+        }
         break;
     case 0x20c:
-        if (command != 1 || pe_re_scd_running(run, 5)) return;
+        if (command != 1) return;
+        if (pe_re_scd_running(run, 5)) {
+            if (!motion->direct) start_enemy_routine(motion, 0, 1);
+            return;
+        }
         break;
     case 0x20d:
-        if (command != 1 || pe_re_scd_running(run, 15)) return;
+        if (command != 1) return;
+        if (pe_re_scd_running(run, 15)) {
+            if (!motion->direct) start_enemy_routine(motion, 0, 1);
+            return;
+        }
         break;
     case 0x507:
-        if (!(command & 8) || pe_re_scd_running(run, 5)) return;
+        if (!(command & 8)) return;
+        if (pe_re_scd_running(run, 5)) {
+            if (!motion->direct) start_enemy_routine(motion, 0, 1);
+            return;
+        }
         break;
     case 0x602:
-        if (!command || !w[PE_RE_MEMBER_SCE_FREE1] || pe_re_scd_running(run, 17)) return;
+        if (!command || !w[PE_RE_MEMBER_SCE_FREE1]) return;
+        if (pe_re_scd_running(run, 17)) {
+            if (!motion->direct) start_enemy_routine(motion, 0, 1);
+            return;
+        }
         break;
     default:
         return;
     }
+    if (!motion->direct) *motion = (PeReSceneMotion){0};
     w[PE_RE_MEMBER_TYPE] &= ~0x4000;
 }
 
 /* EM22.C: the window cameo in 2-01 stays scripted. The other marked entrances
- * drop into combat after the room script hands the actor off. */
+ * play their reveal/drop clip and drop into combat after the room script hands off. */
 static void licker_standin(PeReScdRun *run, int slot, unsigned room) {
     int16_t *w = run->works[2 + slot];
+    PeReSceneMotion *motion = &run->scene[slot];
     if (run->em_dead[slot] || w[PE_RE_MEMBER_SCE_FREE0] != 1) return;
     const uint16_t type = (uint16_t)w[PE_RE_MEMBER_TYPE];
     unsigned proc;
@@ -1580,7 +1609,15 @@ static void licker_standin(PeReScdRun *run, int slot, unsigned room) {
     else if (room == 0x204 && slot == 1 && type == 0x4510) proc = 9, floor_y = -5400;
     else if (room == 0x20e && slot == 0 && type == 0x4013) proc = 2;
     else return;
-    if (pe_re_scd_running(run, proc)) return;
+    if (pe_re_scd_running(run, proc)) {
+        if (!motion->direct) start_enemy_routine(motion, 0, 1);
+        if (w[PE_RE_MEMBER_POS_Y] < floor_y) {
+            const int ny = w[PE_RE_MEMBER_POS_Y] + 90;
+            w[PE_RE_MEMBER_POS_Y] = (int16_t)(ny > floor_y ? floor_y : ny);
+        }
+        return;
+    }
+    if (!motion->direct) *motion = (PeReSceneMotion){0};
     w[PE_RE_MEMBER_POS_Y] = (int16_t)floor_y;
     w[PE_RE_MEMBER_TYPE] &= ~0x4000;
 }
@@ -1774,6 +1811,55 @@ static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
         if (w[0] && !run->em_dead[n] && pe_re2_ivy((unsigned)w[PE_RE_MEMBER_ID]) &&
             w[PE_RE_MEMBER_TYPE] == 0x6002 && *f)
             w[PE_RE_MEMBER_TYPE] &= 0x0fff;
+        if (w[0] && w[PE_RE_MEMBER_ID] == 0x21 && !run->em_dead[n] && !motion->direct &&
+            !(w[PE_RE_MEMBER_TYPE] & 0x4000)) {
+            /* EM21.C: crow takeoff and swooping flight toward Aya once alerted. */
+            const int16_t *pl = run->works[0];
+            const double dx = pl[PE_RE_MEMBER_POS_X] - w[PE_RE_MEMBER_POS_X];
+            const double dz = pl[PE_RE_MEMBER_POS_Z] - w[PE_RE_MEMBER_POS_Z];
+            const double dist = hypot(dx, dz);
+            if (dist < 7500.0) run->em_alerted[n] = 1;
+            if (run->em_alerted[n]) {
+                start_enemy_routine(motion, 0, 1);
+                int dir = w[PE_RE_MEMBER_CDIR_Y];
+                const int target_dir = dist > 10.0 ? heading_to(w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z],
+                                                                pl[PE_RE_MEMBER_POS_X], pl[PE_RE_MEMBER_POS_Z]) : dir;
+                if (dist > 10.0) turn_toward(&dir, target_dir, 0x90);
+                w[PE_RE_MEMBER_CDIR_Y] = (int16_t)dir;
+                if (dist > 600.0 && (((target_dir - dir + 1024) & 4095) < 2048)) {
+                    const double yaw = dir * (acos(-1.0) / 2048.0);
+                    w[PE_RE_MEMBER_POS_X] += (int16_t)lround(55.0 * cos(yaw));
+                    w[PE_RE_MEMBER_POS_Z] -= (int16_t)lround(55.0 * sin(yaw));
+                }
+                const int target_y = pl[PE_RE_MEMBER_POS_Y] - (dist < 1800.0 ? 700 : 1400);
+                const int dy = target_y - w[PE_RE_MEMBER_POS_Y];
+                w[PE_RE_MEMBER_POS_Y] += (int16_t)(dy > 45 ? 45 : dy < -45 ? -45 : dy);
+            } else {
+                start_enemy_routine(motion, 1, 1);
+            }
+            continue;
+        }
+        if (w[0] && w[PE_RE_MEMBER_ID] == 0x25 && !run->em_dead[n] && !motion->direct &&
+            (w[PE_RE_MEMBER_TYPE] & 0xf) != 0 && !(w[PE_RE_MEMBER_TYPE] & 0x4000)) {
+            /* EM25.C: wall/ceiling-mounted spider drops to the floor when Aya approaches (3-02, 6-13). */
+            const int16_t *pl = run->works[0];
+            const double dist = hypot(pl[PE_RE_MEMBER_POS_X] - w[PE_RE_MEMBER_POS_X],
+                                      pl[PE_RE_MEMBER_POS_Z] - w[PE_RE_MEMBER_POS_Z]);
+            const int floor_y = pl[PE_RE_MEMBER_POS_Y];
+            if (dist < 4500.0 || run->em_alerted[n]) {
+                run->em_alerted[n] = 1;
+                if (w[PE_RE_MEMBER_POS_Y] < floor_y) {
+                    start_enemy_routine(motion, 2, 1);
+                    const int ny = w[PE_RE_MEMBER_POS_Y] + 90;
+                    w[PE_RE_MEMBER_POS_Y] = (int16_t)(ny > floor_y ? floor_y : ny);
+                } else {
+                    w[PE_RE_MEMBER_POS_Y] = (int16_t)floor_y;
+                    w[PE_RE_MEMBER_TYPE] &= ~0xf;
+                    *motion = (PeReSceneMotion){0};
+                }
+            }
+            continue;
+        }
         if (w[0] && w[PE_RE_MEMBER_ID] == 0x22) {
             licker_standin(run, n, room);
             continue;
@@ -1782,19 +1868,28 @@ static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
             mr_x_standin(run, n, room);
             continue;
         }
+        if (w[0] && w[PE_RE_MEMBER_ID] == 0x2b && !run->em_dead[n] && !motion->direct) {
+            /* EM2B.C: 7-02 Super Tyrant entrance clip while proc 7 prepares the launcher fight. */
+            if (*f == 3 && pe_re_scd_running(run, 7)) start_enemy_routine(motion, 1, 1);
+            else if (motion->routine) *motion = (PeReSceneMotion){0};
+            continue;
+        }
         if (w[0] && pe_re_scene_kind((unsigned)w[PE_RE_MEMBER_ID])) {
             if (!motion->direct) scene_tick(motion, w);
             continue;
         }
         if (w[0] && w[PE_RE_MEMBER_ID] == 0x23 && alligator) {
             /* 4-0A's proc 3 holds the player (plc_stop) until the view is camera 1, the alligator's approach,
-             * which EM23 cuts to (no script does). Inferred from the scripts: EM23.C isn't in the sources read. */
-            if (*f && !run->em_dead[n] && run->actor_stopped[0] && pe_re_scd_running(run, 3) && run->camera != 1) {
-                run->camera_old = run->camera, run->camera = 1, run->camera_lock = 1;
+             * which EM23 cuts to (no script does). Drive EM23's emerging/approach clip (move 6) during the approach. */
+            if (*f && !run->em_dead[n] && run->actor_stopped[0] && pe_re_scd_running(run, 3)) {
+                if (!motion->direct) start_enemy_routine(motion, 6, 1);
+                if (run->camera != 1) run->camera_old = run->camera, run->camera = 1, run->camera_lock = 1;
                 continue;
             }
+            if (*f && !run->em_dead[n] && !motion->direct) start_enemy_routine(motion, 0, 1);
             /* EM23.C: after the damage defeat, return to the unlocked exit view. */
             if (*f && run->em_dead[n] == 1) {
+                if (!motion->direct) *motion = (PeReSceneMotion){0};
                 run->camera = 8;
                 run->camera_lock = 0;
                 run->em_dead[n] = 2;
@@ -1808,15 +1903,29 @@ static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
             /* EM33.C: the 5-09 alternate entrance signals Sce_free1 after unfolding. */
             if (*f == 3 && !(w[PE_RE_MEMBER_SCE_FREE1] & 1)) order = 3, frames = 90;
         } else if (w[0] && w[PE_RE_MEMBER_ID] == 0x36) {
-            if (run->em_dead[n] == 1) *f |= 2, run->em_dead[n] = 2;   /* beaten: it died */
+            if (run->em_dead[n] == 1) {
+                if (!motion->direct) *motion = (PeReSceneMotion){0};
+                *f |= 2, run->em_dead[n] = 2;   /* beaten: it died */
+            } else if ((*f & 1) && !run->em_dead[n] && !motion->direct) {
+                start_enemy_routine(motion, 1, 1);
+            }
             continue;
         } else if (w[0] && w[PE_RE_MEMBER_ID] == 0x34) {
-            if (run->em_dead[n] == 1) { *f |= 4, run->em_dead[n] = 2; continue; }   /* beaten: it died */
+            if (run->em_dead[n] == 1) {
+                if (!motion->direct) *motion = (PeReSceneMotion){0};
+                *f |= 4, run->em_dead[n] = 2; continue;   /* beaten: it died */
+            }
             if ((*f & 1) && !(*f & 2)) order = 1, frames = 120;    /* out: about two seconds */
         }
-        if (!order) { run->em_busy[n] = 0; continue; }
+        if (!order) {
+            run->em_busy[n] = 0;
+            if (motion->routine && !motion->direct) *motion = (PeReSceneMotion){0};
+            continue;
+        }
+        if (!motion->direct) start_enemy_routine(motion, (w[PE_RE_MEMBER_ID] == 0x31 && order == 1) ? 1u : 0u, 0);
         if (!run->em_busy[n]) run->em_busy[n] = (uint8_t)frames;    /* the order's just come in */
         else if (!--run->em_busy[n]) {
+            if (!motion->direct) *motion = (PeReSceneMotion){0};
             if (order == 0x10) *f &= ~0x10;
             else if (order == 3) w[PE_RE_MEMBER_SCE_FREE1] |= 1;
             else {
