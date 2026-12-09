@@ -204,7 +204,7 @@ static void bone_rotation(const int rot[3], Mat3 out) {
 
 /* Every bone's rotation and origin in frame 0 of animation 0; -1 if the section doesn't read. */
 static int ff8_pose(const Buf *x, uint32_t sec, uint32_t sec_end, const int16_t *size, const int *parent, int nbones,
-                    Mat3 *R, double (*T)[3]) {
+                    Mat3 *L, Mat3 *R, double (*T)[3]) {
     if (!ok(x, sec, 8) || sec + 8u > sec_end || !u32at(x, sec)) return -1;
     uint32_t anim = sec + u32at(x, sec + 4);
     if (anim + 1u >= sec_end || !x->b[anim]) return -1;
@@ -222,6 +222,7 @@ static int ff8_pose(const Buf *x, uint32_t sec, uint32_t sec_end, const int16_t 
             }
         Mat3 local;
         bone_rotation(rot, local);
+        memcpy(L[k], local, sizeof local);
         if (parent[k] < 0) {
             memcpy(R[k], local, sizeof local);
             T[k][0] = T[k][1] = T[k][2] = 0;
@@ -233,6 +234,18 @@ static int ff8_pose(const Buf *x, uint32_t sec, uint32_t sec_end, const int16_t 
         for (int c = 0; c < 3; c++) T[k][c] = R[pk][c][2] * size[pk] + T[pk][c];
     }
     return 0;
+}
+
+/* Pose again every bone below `root` from its local turn (R and T of `root` already set). */
+static void ff8_repose(int root, const int16_t *size, const int *parent, int nbones, Mat3 *L, Mat3 *R, double (*T)[3]) {
+    for (int k = root + 1; k < nbones; k++) {
+        int a = parent[k];
+        while (a >= 0 && a != root) a = parent[a];
+        if (a < 0) continue;
+        const int pk = parent[k];
+        mat_mul(R[pk], L[k], R[k]);
+        for (int c = 0; c < 3; c++) T[k][c] = R[pk][c][2] * size[pk] + T[pk][c];
+    }
 }
 
 static void ff8_posed(Mat3 R, const double T[3], const int16_t v[3], double out[3]) {
@@ -300,9 +313,9 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
     }
 
     /* ---- Section 2: the pose every bone holds in frame 0 of the first (idle) animation ---- */
-    Mat3 R[FF8_MAX_BONES];
+    Mat3 L[FF8_MAX_BONES], R[FF8_MAX_BONES];
     double T[FF8_MAX_BONES][3];
-    if (nsec < 4 || ff8_pose(&x, sec_off[2], sec_off[3], bsize, bparent, nbones, R, T)) {
+    if (nsec < 4 || ff8_pose(&x, sec_off[2], sec_off[3], bsize, bparent, nbones, L, R, T)) {
         if (why && n) snprintf(why, n, "FF8 DAT: the first animation's first frame doesn't read");
         goto bad;
     }
@@ -448,6 +461,82 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
         }
         if (lx[0] < lx[1]) { int t = leg_r; leg_r = leg_l, leg_l = t; t = foot_of[0]; foot_of[0] = foot_of[1], foot_of[1] = t; }
         if (ax[0] < ax[1]) { int t = arm_r; arm_r = arm_l, arm_l = t; t = hand_of[0]; hand_of[0] = hand_of[1], hand_of[1] = t; }
+
+        /* Stand them square. The battle stance turns the hips off the feet, the shoulders off the
+         * hips and the head toward the enemy; a costume faces ahead. So: forward is square to the
+         * hips (the line between the thighs, on the side the feet point); the upper body (bone 1
+         * and all it carries) turns about up until the shoulders are square to it too; and the
+         * neck and head lose their own turn (the bones from the neck to the head's mesh, as in the
+         * model's rest, where every bone shares its parent's axes), so the head sits as the chest
+         * does. Hair, ponytails, arms and coats keep their own pose. */
+        const int th0 = deepest_child(fb, nbones, leg_r), th1 = deepest_child(fb, nbones, leg_l);
+        double h[3], hl = 0, hd = 0;
+        for (int c = 0; c < 3; c++) h[c] = T[th0][c] - T[th1][c], hd += h[c] * up[c];
+        for (int c = 0; c < 3; c++) h[c] -= hd * up[c], hl += h[c] * h[c];
+        if (th0 >= 0 && th1 >= 0 && hl > 1e-6) {
+            if (h[0] * left[0] + h[1] * left[1] + h[2] * left[2] < 0) for (int c = 0; c < 3; c++) h[c] = -h[c];
+            for (int c = 0; c < 3; c++) left[c] = h[c] / sqrt(hl);
+            fwd[0] = left[1] * up[2] - left[2] * up[1];               /* left x up */
+            fwd[1] = left[2] * up[0] - left[0] * up[2];
+            fwd[2] = left[0] * up[1] - left[1] * up[0];
+        }
+        int big = -1;                                                /* the head's mesh */
+        for (int b = 0; b < nbones; b++) {
+            int a = b;
+            while (a >= 0 && a != head_root) a = fb[a].parent;
+            if (a >= 0 && (big < 0 || fb[b].nv > fb[big].nv)) big = b;
+        }
+        Mat3 was;                                                    /* the head as posed, to compare */
+        memcpy(was, R[big], sizeof was);
+        for (int a = big; a >= 0; a = a == head_root ? -1 : fb[a].parent) {
+            memset(L[a], 0, sizeof L[a]);
+            L[a][0][0] = L[a][1][1] = L[a][2][2] = 1;
+        }
+        const int sh0 = deepest_child(fb, nbones, arm_r), sh1 = deepest_child(fb, nbones, arm_l);
+        double sv[3], sd = 0;
+        for (int c = 0; c < 3; c++) sv[c] = T[sh0][c] - T[sh1][c], sd += sv[c] * up[c];
+        for (int c = 0; c < 3; c++) sv[c] -= sd * up[c];
+        const double cs = sv[0] * left[0] + sv[1] * left[1] + sv[2] * left[2];
+        const double sn = up[0] * (left[1] * sv[2] - left[2] * sv[1]) + up[1] * (left[2] * sv[0] - left[0] * sv[2]) +
+                          up[2] * (left[0] * sv[1] - left[1] * sv[0]);
+        const double turn = (sh0 >= 0 && sh1 >= 0 && cs * cs + sn * sn > 1e-6) ? -atan2(sn, cs) : 0;
+        Mat3 Q, q1;                                                  /* about up, by turn (Rodrigues) */
+        const double co = cos(turn), si = sin(turn);
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) Q[i][j] = (i == j ? co : 0) + (1 - co) * up[i] * up[j];
+        Q[0][1] -= si * up[2], Q[0][2] += si * up[1];
+        Q[1][0] += si * up[2], Q[1][2] -= si * up[0];
+        Q[2][0] -= si * up[1], Q[2][1] += si * up[0];
+        mat_mul(Q, R[1], q1);
+        memcpy(R[1], q1, sizeof q1);
+        ff8_repose(1, bsize, bparent, nbones, L, R, T);
+        /* A head whose own axes are not its chest's (Irvine's faces the other way at rest) would
+         * now look over its shoulder: no idle stance turns a head that far, so turn it back. */
+        mat_mul(Q, was, q1);
+        double yaw[2];
+        int col = 0;
+        for (int w = 0; w < 2; w++) {
+            const Mat3 *M = w ? (const Mat3 *)&R[big] : (const Mat3 *)&q1;
+            double best = -1, v[3] = {0, 0, 0};
+            for (int c2 = 0; c2 < 3; c2++) {                         /* the posed head's most level axis */
+                if (w && c2 != col) continue;
+                double t[3], td = 0, tl = 0;
+                for (int c = 0; c < 3; c++) t[c] = (*M)[c][c2], td += t[c] * up[c];
+                for (int c = 0; c < 3; c++) t[c] -= td * up[c], tl += t[c] * t[c];
+                if (tl > best) best = tl, col = c2, memcpy(v, t, sizeof v);
+            }
+            yaw[w] = atan2(v[0] * fwd[0] + v[1] * fwd[1] + v[2] * fwd[2], v[0] * left[0] + v[1] * left[1] + v[2] * left[2]);
+        }
+        double dy = yaw[1] - yaw[0];
+        while (dy > 3.14159265358979323846) dy -= 2 * 3.14159265358979323846;
+        while (dy < -3.14159265358979323846) dy += 2 * 3.14159265358979323846;
+        if (fabs(dy) > 2.0 * 3.14159265358979323846 / 3.0) {
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++) Q[i][j] = (i == j ? -1 : 0) + 2 * up[i] * up[j];   /* half a turn about up */
+            mat_mul(Q, R[head_root], q1);
+            memcpy(R[head_root], q1, sizeof q1);
+            ff8_repose(head_root, bsize, bparent, nbones, L, R, T);
+        }
     }
 #define FRAME(p, out) do { \
         (out)[0] = (p)[0] * left[0] + (p)[1] * left[1] + (p)[2] * left[2]; \
@@ -824,7 +913,7 @@ static int read_battle_char(const uint8_t *data, uint32_t size, const char *path
 }
 
 const PeImpReader g_ff8_battle_char_ps1 = {
-    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "ff8", "ps1", "battle-char", 3, PE_IMP_MODEL,
+    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "ff8", "ps1", "battle-char", 4, PE_IMP_MODEL,
     "FF8/BATTLE/D*C*.DAT", "human player", read_battle_char};
 
 /* Canonical 15-bone human rig (same joint mapping as Dino Crisis / RE2). */
