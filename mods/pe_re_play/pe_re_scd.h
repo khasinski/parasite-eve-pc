@@ -1,0 +1,515 @@
+#ifndef PE_RE_SCD_H
+#define PE_RE_SCD_H
+/* The RE2 room script interpreter. Instruction set: IntelOrca's biohazard-utils / BioRand
+ * (Bio2ConstantTable.cs g_instructionSignatures, OpcodeV2.cs; MIT). How the engine runs them: the
+ * bio2-ds decompilation of RE2 Dual Shock (SCE0.C Sce_scheduler_main / Event_exec / Event_init,
+ * SCE1.C's handlers), read for behaviour only, no code taken. PE-free: it reads the stored room file
+ * (RoomLogic RDT0), the game's flags and work variables, and says which zone instructions ran.
+ *
+ * Tasks, as the game keeps them: up to 10 room tasks, each a script position with its own gosub
+ * levels, open ifs and loops. Entering a room starts task 0 on the init script's (RDT section 16)
+ * procedure 0 and task 1 on the main script's (17) procedure 0, then runs every task until it
+ * yields (pe_re_scd_run); each frame after runs them again from where they stopped (pe_re_scd_tick),
+ * after restarting task 0 on the main script's procedure 1, the room's every-frame handler (GAME.C
+ * calls Sce_scheduler each frame: Event_exec(0, 1), then every task, then Sce_work_clr).
+ * gosub and evt_exec index the main script, as the game's do.
+ *   control  if / else / endif (if pushes its block end; a false condition pops it and jumps there;
+ *            outside any if the task stops for the frame and goes on after it), gosub / return, goto, evt_end
+ *   loops    for / for2 / next, while / ewhile, do / edwhile (conditions joined by and / or),
+ *            switch / case / default / eswitch, break
+ *   waits    sleep / sleeping (frames), wsleep / wsleeping (while a message is up or a voice line
+ *            plays: SCE1.C Wsleeping checks STAT_XA_VOICE too), evt_next
+ *   tasks    evt_exec (the first free task 2-9), evt_kill, evt_chain
+ *   flags    ck / set (36 groups of 256: script bits count from each word's top bit, so FG_STATUS
+ *            bit 0 is STAT_PLAYER, off Leon, on Claire; bit 1 STAT_SCENARIO_B: bio2-ds def/FLAG.H)
+ *   work     cmp / save / copy / calc / calc2 on the game's work variables (save-data halfwords,
+ *            so they last across rooms)
+ *   items    keep_item_ck (the pocket), sce_item_lost / sce_item_ck_lost (out of it, all or some),
+ *            sce_item_get (into it) (SCE2.C Sce_Item_lost / Sce_Item_lost2 / Sce_Item_get)
+ *   pad      sce_key_ck (held) / sce_trg_ck (pressed this frame) against the game's key bits
+ *            (bio2-ds SCE2.C Sce_key_ck / Sce_trg_ck; PAD.C Pad_set's Key_type table)
+ *   zones    aot_set, door_aot_se, item_aot_set and their 4-point forms: run = live, in the slot
+ *            of its id (a later zone with the same id replaces it, and clears that id's
+ *            aot_reset); aot_reset: a zone's kind, check bits and data replaced (kind 0: gone)
+ *   text     message_on: the room's message, for the caller to show
+ *   objects  work_set picks a task's object (the player, the partner, an enemy, a scene object,
+ *            a door); member_set / member_set2 / member_copy / member_cmp / member_calc /
+ *            member_calc2 / pos_set / dir_set read and write its fields (SCE1.C, def/SCENARIO.H's
+ *            MEMBER_*). The player's position, facing and floor follow the session; pos_set or
+ *            dir_set on her moves her (the caller places her). sce_em_set fills its enemy's.
+ *   actors   plc_motion submits a clip for an imported enemy or person; plc_dest moves the selected
+ *            enemy or player over successive ticks and publishes its Room_flg on arrival.
+ *            plc_ret releases the command, plc_stop suspends it, and plc_flg / plc_rot / plc_cnt
+ *            update its script flags, scratch words and starting sample.
+ *   camera   cut_chg (that camera; camera zones locked out), cut_old (back to the one before,
+ *            unlocked), cut_auto (lock on / off) (SCE1.C Cut_chg / Cut_old / Cut_auto)
+ *   enemies  sce_em_set: run = placed (its offset kept; the caller reads the record)
+ * Every other instruction is skipped (counted). Entering a room, and the end of every frame's run,
+ * clears what the frame's zones and item use left (Sce_work_clr): F_atari (work 0), U_atari (1),
+ * Use_id (2) and Get_id (3) become -1, and Use_flg (group 10) and Room_flg's second word (group 5,
+ * bits 32-63) are cleared. So the zone check after a frame's run sets them for the next one. */
+#include <stdint.h>
+
+#include "pe_imp_logic.h"
+#include "pe_imp_rdt.h"
+#include "pe_imp_room.h"
+
+#define PE_RE_FLAG_GROUPS 40                   /* SCE1.C Flg_addr: groups 0-39 */
+#define PE_RE_FG_EX0 36                        /* ExData0-3 (36-39): the Dual Shock disc's Item_aot_set2 and
+                                                * Sce_em_set2 keep their rolls there (Extreme Battle rooms only);
+                                                * not in the save (pe_re_save.h) */
+/* Script bit n of a group is bit (31 - n) of its 32-bit word, so FLAG.H's (1 << k) is script bit 31 - k. */
+#define PE_RE_FG_SYSTEM 0
+#define PE_RE_SYS_ALT_DATA_SET 25              /* (1 << 6): set at boot on the US game (MAIN.C Init_system),
+                                                * never cleared; scripts pick enemy sets by it (1-00) */
+#define PE_RE_FG_STATUS 1
+#define PE_RE_STAT_XA_VOICE 26                 /* (1 << 5): a voice line is playing (SCE2.C Xa_on sets it) */
+#define PE_RE_FG_STOP 2
+#define PE_RE_FG_PRI 13
+#define PE_RE_PRI_CAMERAS 16
+#define PE_RE_STOP_PAD_LOCK 7
+#define PE_RE_STOP_EVENTS 6
+#define PE_RE_STAT_CINESCO 27
+#define PE_RE_STAT_BG_JUST_DRAWN 11          /* (1 << 20): set by Cut_chg / Cut_old (SCE1.C) */
+#define PE_RE_FG_ITEM 8
+#define PE_RE_FG_MAP 9                         /* Map_flg: rooms visited, bit (stage << 5) | room (stages 0-7, rooms 0-31) */
+#define PE_RE_FG_ITEM2 34                      /* Item_flg2: taken items from stage 5 on (SCE_AT.C, Stage_no >= 4) */
+#define PE_RE_WORK 256
+#define PE_RE_LIVE_MAX 256
+#define PE_RE_RESETS_MAX 64
+#define PE_RE_TASKS 10
+#define PE_RE_AOT_ON_MAX 8
+#define PE_RE_ENEMIES_MAX 16
+#define PE_RE_FG_ENEMY 6                       /* Enemy_flg: placements killed (Enemy_flg2, 7, from stage 4) */
+#define PE_RE_FG_USE 10                        /* Use_flg: items usable here (bit = item) */
+#define PE_RE_FG_KEY 31                        /* Key_flg: door locks opened (bit = lock id & 0x3F) */
+#define PE_RE_LEVELS 4                         /* gosub levels a task keeps */
+#define PE_RE_CUT_ZONES 160                    /* camera switch zones kept (PE_IMP_RDT_CUTS) */
+#define PE_RE_WORKS 64                         /* objects: 0 player, 1 partner, 2-17 enemies, 18-49 scene objects, 50-63 doors */
+#define PE_RE_PATCHES 512                      /* work_copy: values written into the room's script (a hash) */
+#define PE_RE_MEMBERS 44                       /* MEMBER_BE_FLAG0 .. MEMBER_DAMAGE_CNT */
+enum { PE_RE_MEMBER_ID = 6, PE_RE_MEMBER_TYPE = 7, PE_RE_MEMBER_SCE_FLAGS = 22, PE_RE_MEMBER_SCE_FREE0 = 23, PE_RE_MEMBER_SCE_FREE1 = 24,
+       PE_RE_MEMBER_SCE_FREE3 = 26,
+       PE_RE_MEMBER_DEST_X = 20, PE_RE_MEMBER_DEST_Z = 21,
+       PE_RE_MEMBER_AT_SCE_NO = 9, PE_RE_MEMBER_POS_X = 11, PE_RE_MEMBER_POS_Y = 12, PE_RE_MEMBER_POS_Z = 13, PE_RE_MEMBER_CDIR_Y = 15,
+       PE_RE_MEMBER_NFLOOR = 17, PE_RE_MEMBER_ROUTINE0 = 2, PE_RE_MEMBER_ROUTINE1 = 3 };
+
+typedef enum {
+    PE_RE_ZOMBIE_IDLE, PE_RE_ZOMBIE_PURSUIT, PE_RE_ZOMBIE_CRAWL, PE_RE_ZOMBIE_PRONE,
+    PE_RE_ZOMBIE_CORPSE, PE_RE_ZOMBIE_FEEDING, PE_RE_ZOMBIE_SCRIPT, PE_RE_ZOMBIE_UNSUPPORTED
+} PeReZombieMode;
+
+PeReZombieMode pe_re_zombie_mode(unsigned type, int routine);
+#define PE_RE_SLOTS 256                        /* zone ids */
+#define PE_RE_WORK_F_ATARI 0                   /* the zone hit in front of the player (SCE_AT.C) */
+#define PE_RE_WORK_U_ATARI 1                   /* the zone hit under the player */
+#define PE_RE_WORK_USE_ID 2                    /* the item last used */
+#define PE_RE_WORK_GET_ID 3                    /* the item last picked up */
+#define PE_RE_WORK_STAGE 0x18                  /* Stage_no, Room_no, Cut_no (MEM_CARD.H's SaveData order) */
+#define PE_RE_WORK_ROOM 0x19
+#define PE_RE_WORK_CUT 0x1A
+#define PE_RE_WORK_RANDOM 0x1D                 /* Sce_random: rolled each frame, at room entry and by sce_rnd */
+#define PE_RE_WORK_ROOM_OLD 0x1B               /* the room before: room + (stage + 1) * 256 */
+
+typedef struct {
+    uint8_t bits[PE_RE_FLAG_GROUPS][32];
+    int16_t work[PE_RE_WORK];                  /* the game's work variables (not in the save yet) */
+} PeReFlags;
+
+int pe_re_flag(const PeReFlags *f, unsigned group, unsigned bit);
+void pe_re_flag_set(PeReFlags *f, unsigned group, unsigned bit, int on);
+/* Bit index in PE_RE_FG_MAP for (stage, room), or -1 if out of range (stage >= 8 or room >= 32). */
+int pe_re_map_bit(unsigned stage, unsigned room);
+
+typedef struct { uint8_t id, sce, sat; uint8_t data[6]; } PeReReset;
+
+enum { PE_RE_KENDO = 0x48, PE_RE_ACTOR_PARTS = 32, PE_RE_PART_FX_MAX = 16 };
+typedef enum { PE_RE_PART_ATTACHED, PE_RE_PART_BURST, PE_RE_PART_FALL } PeRePartAction;
+
+typedef struct {
+    uint32_t seq;
+    uint8_t action;
+    uint8_t rgb[3];
+    int16_t heading, speed, vertical_speed, gravity, drag;
+    int16_t spin[3];
+} PeRePartCommand;
+
+typedef struct PeRePartFx {
+    uint32_t seq;
+    uint8_t slot, kind, part, action;
+    uint8_t rgb[3];
+    int16_t heading, speed, vertical_speed, gravity, drag;
+    int16_t spin[3];
+    int16_t actor_x, actor_y, actor_z, actor_dir;
+} PeRePartFx;
+
+enum { PE_RE_ACTOR_EDITS = 8, PE_RE_NECK_YAW_MAX = 0x300, PE_RE_NECK_PITCH_MAX = 0x200 };
+typedef struct {
+    uint8_t part;
+    uint8_t pos_set, rot_set;        /* bit k: pos[k] / rot[k] replaces the model's */
+    int16_t pos[3], rot[3];
+} PeReActorPartEdit;
+
+typedef struct PeReSceneActor {
+    uint8_t slot, kind, move;
+    uint16_t frame;
+    int16_t x, y, z, dir;
+    int16_t dir_x, dir_z;            /* full 3D pitch & roll (Super_on / Super_set / work Cdir_x/z) */
+    uint8_t color_tint[3];           /* Col_chg_set tint multiplier (255,255,255 = neutral) */
+    int16_t part_y[3]; /* EM3F: parts 1, 2 and 4/6/8/10 */
+    uint8_t absolute_parts;
+    uint8_t field_pose;              /* field clip laid over the actor's simulated position */
+    uint8_t direct, room_clip, reverse, start_frame, destination_pose;
+    uint8_t loop;                    /* a direct clip that loops (Sce_flg 0x04) rather than holding its last frame */
+    char bank[PE_IMP_ID_MAX];
+    /* Plc_neck: the head's turn from the body (4096 a full turn; yaw as dir, pitch > 0 down), clamped
+     * as a neck can; 0, 0 when it looks ahead. */
+    int16_t neck_yaw, neck_pitch;
+    /* Parts_set, read with the works' member numbers (an assumption until checked against the game):
+     * member 0 (Be_flg) 0 hides part n (bit n of part_hidden); 11-13 replace its offset from its
+     * parent, 14-16 its angles. */
+    uint32_t part_hidden;
+    uint8_t nedits;
+    PeReActorPartEdit edit[PE_RE_ACTOR_EDITS];
+} PeReSceneActor;
+
+enum { PE_RE_EFFECT_MAX = 64 };
+typedef struct PeReEffect {
+    int x, y, z;
+    uint16_t age, duration;
+    uint8_t id, type, handle, scale, attachment, target, loop, tagged, hidden;
+    PeImpRe2CoreEffect common;                 /* borrowed from the active session bank */
+    /* On the player's (attachment 0x40 | part) or partner's (0x80 | part) body: that RE2 part's joint
+     * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.
+     * pe_re_scd_effects places it at the body's origin; a host that draws that body can move it to
+     * its own bone for the joint. */
+    uint8_t body_joint;
+    int16_t body_off[3];
+} PeReEffect;
+
+/* A scripted clip (plc_motion). For the player, the partner and people (0x40 up) the mode picks the
+ * bank as Spl_Scenario does (SPL_SCE.C): 0 the room's clips, 1 the actor's own, 2 and 3 its two sub
+ * banks; 10-13 the same with authored root motion (not applied yet). Sce_flg: 0x04 loops it (else it
+ * holds its last frame), 0x08 plays it at double speed, 0x10 at half (EM_SUB.H SCE_FLG_*). */
+enum { PE_RE_CLIP_ROOM, PE_RE_CLIP_OWN, PE_RE_CLIP_SUB0, PE_RE_CLIP_SUB1, PE_RE_CLIP_LEGACY = 0xFF };
+typedef struct {
+    uint8_t active, move, reverse, next;
+    uint8_t routine;                           /* a walk or idle clip the actor's scenario routine plays, not a script's */
+    uint16_t elapsed;                          /* sequence frames played: one per 30 Hz script tick, by its speed */
+    uint8_t reset_parts, direct, start_frame;
+    uint8_t mode, bank, loop, speed, half;     /* plc_motion's mode, PE_RE_CLIP_*, loop, 2 double 0 half 1 normal */
+    uint16_t ticks;                            /* frames since it started, whatever its speed */
+} PeReSceneMotion;
+
+typedef struct {
+    uint8_t moving, owned, mode;
+    uint16_t arrival;                          /* the Room_flg bit to set on arrival, plus one (0 none) */
+    int16_t x, z;
+    /* RE2's scenario walks (SPL_SCE.C Spl_sce04-09): `retail` when the actor has a row in the speed
+     * table. Phase 0 turns toward the point, phase 1 steps `speed` a tick along the facing while
+     * steering by `turn`. */
+    uint8_t retail, phase;
+    int16_t speed, turn;
+} PeReActorDestination;
+
+/* Advance in RE2 room units, returning true on arrival. Facing is RE2 yaw. */
+enum { PE_RE_DEST_TURN = 0x15 };
+int pe_re_actor_destination_step(PeReActorDestination *dest, double *x, double *z, int *facing);
+
+typedef struct {
+    uint8_t status;                            /* 0 idle */
+    int16_t proc;                              /* the main script's procedure it started on (-1 init) */
+    int8_t work;                               /* work_set's object, -1 none */
+    int16_t spd[12];                           /* speed_set: speed x/y/z, turn x/y/z, then their accelerations */
+    int8_t sub;                                /* gosub level */
+    int8_t ifel[PE_RE_LEVELS], loop[PE_RE_LEVELS], loop_if[PE_RE_LEVELS][4];
+    uint32_t pc, ret[PE_RE_LEVELS];
+    uint32_t ifend[PE_RE_LEVELS][8];
+    uint32_t lstack[PE_RE_LEVELS][4], lbreak[PE_RE_LEVELS][4];
+    int16_t lcnt[PE_RE_LEVELS][4];
+} PeReScdTask;
+
+/* MAIN.C's four screen fades (Main.Fade): a full-screen tile whose brightness (Kido, 0 to 0x7FFF; below 0
+ * the fade is off) steps by Add each frame, in the colours its mask lets through, blended by the GPU's
+ * semi-transparency mode (Hrate). */
+#define PE_RE_FADES 4
+typedef struct {
+    int16_t kido, add;
+    uint8_t on, blend, mask;
+    uint8_t shown, rgb[3];                     /* this frame's tile, as System_trans set it */
+} PeReFade;
+
+/* SCE2.C's actor and room looks, kept as the scripts set them, for a host that draws them (RE-Play
+ * draws none yet) and for the scripts' own member reads. Actor entries are by work (0 the player, 1
+ * the partner, 2 on enemies). All of it is the room's: cleared on entry. */
+#define PE_RE_LOOK_ACTORS 18                   /* the player, the partner, 16 enemies */
+#define PE_RE_LIGHT_EDITS 32
+#define PE_RE_PART_EDITS 32
+#define PE_RE_DOOR_MODELS 14                   /* work_set type 5's door works */
+#define PE_RE_ESPR3D 16
+#define PE_RE_LINES 240                        /* the screen's scanlines */
+#define PE_RE_VIB_REQS 8                       /* per motor (the game queues 32) */
+enum { PE_RE_LIGHT_POS, PE_RE_LIGHT_KIDO, PE_RE_LIGHT_COLOR };
+typedef struct { uint8_t cut, kind, index, axis; int16_t value; uint8_t rgb[3]; } PeReLightEdit;
+typedef struct { uint8_t work; int8_t part, field; int16_t value; } PeRePartEdit;
+typedef struct {
+    uint8_t set, id, type, be, model;
+    uint16_t attr2;                            /* 0x10: on door (attr2 & 15)'s matrix; 0x800: its sound on */
+    int16_t attr, pos[3], dir[3];
+} PeReDoorModel;
+typedef struct {                               /* Sce_espr3d_on / on2: a 3D sprite on a work's matrix */
+    uint8_t on2, arg, kind;
+    int8_t target;
+    uint16_t d0, bit;
+    int16_t pos[3], pos2[3], dir_y;
+} PeReEspr3d;
+typedef struct PeReMirror {
+    uint8_t on, flg;
+    int16_t pos, min, max;
+} PeReMirror;
+typedef struct { uint8_t on, pow; int16_t time, delay, step; uint16_t pow_cur; } PeReVibReq;
+typedef struct {
+    uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 floor sound on (0x80 clear), 2 off */
+    int16_t super[PE_RE_WORKS];                /* Super_set: the work's parent, 0x100 | Sup_val, 0 none */
+    struct { uint8_t set, mode; int16_t point[3]; uint16_t attr; } neck[PE_RE_LOOK_ACTORS];   /* Plc_neck */
+    struct { uint8_t set, rgb[3]; int16_t half_x, half_z, off_x, off_z; } shadow[PE_RE_LOOK_ACTORS];   /* Kage_set */
+    struct { uint8_t set, ctr, cnt, wait, num, wait_rem; } color_cycle[PE_RE_WORKS];   /* Col_chg_set */
+    PeRePartEdit part_edit[PE_RE_PART_EDITS];  /* Parts_set, the latest per (work, part, field) */
+    int nparts;
+    int rbj_resets;                            /* Rbj_reset: the room's models reloaded */
+    PeReLightEdit light[PE_RE_LIGHT_EDITS];    /* Light_*_set(2), the latest per (cut, kind, index, axis) */
+    int nlight;
+    PeReMirror mirror;                         /* Mirror_set */
+    uint8_t mizu_div;                          /* Mizu_div_set: water ripple strips */
+    uint8_t scroll_set;
+    int16_t scroll_y;                          /* Sce_scr_move: the background's vertical scroll */
+    uint8_t line_on, line_ot;                  /* Sce_line_start: where this frame's moves chain */
+    int16_t line_prio;
+    uint8_t line_set[PE_RE_LINES];             /* Sce_line_main this tick: line n from (dx, dy) */
+    int16_t line_dx[PE_RE_LINES], line_dy[PE_RE_LINES];
+    int nlines;
+    PeReDoorModel door[PE_RE_DOOR_MODELS];     /* Door_model_set */
+    uint8_t espr_ctrl[5];                      /* Sce_espr_control's last record */
+    int espr_ctrls;
+    PeReEspr3d espr3d[PE_RE_ESPR3D];           /* the latest Sce_espr3d_on / on2 calls, oldest first */
+    int nespr3d;
+    PeReVibReq vib[2][PE_RE_VIB_REQS];         /* Vib_set0 (small motor), Vib_set1 / Vib_fade_set (large) */
+    uint8_t rumble[2];                         /* this tick's motors: small 0/1, large 0-255 */
+    uint8_t map_hint;                          /* St_map_hint: the status screen's map, plus one; 0 none */
+    int map_hints;
+} PeReLooks;
+
+typedef struct {
+    int ran;                                   /* 1: the scripts ran (else every record is live) */
+    uint32_t live[PE_RE_LIVE_MAX];             /* RDT offsets of zone instructions that ran */
+    int nlive;
+    uint32_t slot[PE_RE_SLOTS];                /* each zone id's instruction (RDT offset), 0 none */
+    PeReReset reset[PE_RE_RESETS_MAX];         /* aot_reset, in order */
+    int nreset;
+    int executed, skipped, stopped;            /* instructions run, skipped (not handled), budgets run out */
+    uint8_t first_skipped;                     /* an opcode skipped, for the log */
+    uint16_t skipped_by_op[256];               /* how often each skipped opcode was met (saturates) */
+    int message;                               /* message_on's message, waiting to be shown; -1 none */
+    unsigned movie_task;                       /* interrupted task plus one */
+    unsigned movie_request;                    /* Movie_on ID plus one, 0 when idle */
+    int messages;                              /* message_on run so far */
+    PeReScdTask task[PE_RE_TASKS];
+    uint32_t sec[2], len[2];                   /* init and main scripts in the room file */
+    int waiting;                               /* tasks running after the last tick */
+    uint8_t aot_on[PE_RE_AOT_ON_MAX];          /* aot_on: zones the scripts set off, for the caller */
+    uint32_t enemy[PE_RE_ENEMIES_MAX];         /* sce_em_set instructions that ran (RDT offsets) */
+    uint8_t sound_cues[16], sound_count;
+    uint16_t voice_track;
+    uint8_t voice_mode, voice_pending, voice_busy, voice_managed, voice_volume, voice_volume_set;
+    uint32_t bgm_revision[3];
+    uint8_t bgm_command[3];
+    int camera, camera_old;                    /* the camera now (the caller keeps it current), the last */
+    int camera_lock;                           /* the scripts hold the camera: zones don't switch it */
+    int bg_drawn, bg_camera;                   /* STAT_BG_JUST_DRAWN's ticks left, the camera it last saw */
+    uint8_t cut_swapped;                       /* cut_replace has run: cut_to / cut_from below hold */
+    uint8_t cut_to[256], cut_from[256];        /* cut_replace's camera swaps in the switch zones, both ways */
+    uint16_t cut_be[PE_RE_CUT_ZONES];          /* cut_be_set: switch zone n (RVD order) on or off, 0x100 | its
+                                                * Be_flg (0: as built) */
+    uint16_t arrived[PE_RE_WORKS];             /* plc_dest's arrival flag (Room_flg bit) plus one per walker, set
+                                                * every frame from the next one until plc_dest / plc_ret again; 0 none.
+                                                * Bit 0 counts: SCE2.C Plc_dest keeps Set_no as given (2-02, 4-09). */
+    PeReActorDestination player_dest;
+    uint8_t player_row;                        /* the player's row in RE2's walk tables (Id + 0x10); 0 unknown */
+    PeReActorDestination enemy_dest[PE_RE_ENEMIES_MAX];
+    PeRePartCommand enemy_parts[PE_RE_ENEMIES_MAX][PE_RE_ACTOR_PARTS];
+    uint32_t part_cmd_seq;                      /* increments on every 0x7A/0x7B part burst/detach */
+    uint8_t actor_stopped[PE_RE_WORKS];         /* plc_stop suspends the active scripted action */
+    int16_t works[PE_RE_WORKS][PE_RE_MEMBERS]; /* the objects' fields (the player's kept current by the caller) */
+    int player_set;                            /* pos_set / dir_set moved the player: works[0] */
+    struct { uint32_t at; int16_t value; uint8_t wide; } patch[PE_RE_PATCHES];  /* work_copy's script patches,
+                                                * by address (0 empty) */
+    int npatch;
+    uint16_t sca_id[256];                      /* sca_id_set: box slot -> its Id's top bits | 1 (0: as built) */
+    int sca_changed;                           /* set when one changes: the caller tells the walker, clears it */
+    uint8_t em_busy[16];                       /* enemy stand-ins: frames left on a scripted order (see the .c) */
+    uint8_t em_ready[16];                      /* emergence acknowledged, even after the script clears its reply */
+    uint8_t alligator_chosen;                  /* the player chose how to enter the battle in 4-0A */
+    uint8_t em_dead[16];                       /* beaten (pe_re_session_beaten): 1, then 2 once the stand-in saw it */
+    uint8_t em_alerted[16];                    /* room-local awareness survives movement and camera cuts */
+    uint16_t em_idle_ticks[16];                /* standing zombie's time since script release */
+    PeReSceneMotion scene[16];
+    PeReSceneMotion pl_motion[2];              /* the player's and the partner's scripted clips (works 0, 1) */
+    int nenemy;
+    int naot_on;
+    PeReEffect effects[PE_RE_EFFECT_MAX];
+    int effect_count;
+    int heals;                                 /* Plc_heal run (the host's heal does it, when it has one) */
+    uint8_t se_scaled, se_percent;             /* Se_vol: effects at se_percent of their volume while scaled */
+    PeReFade fade[PE_RE_FADES];                /* Sce_fade_set / Sce_fade_adjust, off on entry */
+    int8_t shake_dx, shake_dy;                 /* Sce_shake_on this tick: the picture moved by (0, 0 none) */
+    uint32_t ticks;                            /* script ticks elapsed since room entry */
+    PeReLooks looks;                           /* what the scripts set that only a renderer or the pad shows */
+} PeReScdRun;
+
+/* The gain for the room's sound effects now: 1, or Se_vol's share while a script holds it down. */
+float pe_re_scd_effect_gain(const PeReScdRun *run);
+
+int pe_re_scene_kind(unsigned kind);
+int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max);
+int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]);
+
+/* Layer `i`'s tile this frame: 1 with its blend mode (0 half each, 1 add, 2 subtract, 3 add a quarter)
+ * and colour, or 0 when it isn't drawn. */
+int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]);
+
+/* Sce_shake_on this frame: 1 with how far the picture moves (dx < 0 left, dy < 0 up), or 0. */
+int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy);
+
+/* Work `work`'s place in the room: its own, or with Super_set's parent applied (the parent's place and
+ * full 3D rotation; a parent part counts as the parent itself). 0 when there is no such work. */
+int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir);
+int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z, int *rx, int *ry, int *rz);
+
+/* Plc_neck for `work` standing at (x, y, z) facing `dir`: the head's turn toward what it looks at, as
+ * PeReSceneActor.neck_yaw / neck_pitch. Mode 0 (front) and 6 (auto, not kept) look ahead; 5 traces a
+ * work; the others look at the script's point. 1 when the head turns. */
+int pe_re_scd_neck(const PeReScdRun *run, int work, int x, int y, int z, int dir, int16_t *yaw, int16_t *pitch);
+
+/* Parts_set for `work` into `actor`'s part_hidden and edit list (see PeReSceneActor). */
+void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor);
+
+/* Col_chg_set tint multiplier (0..255 per channel) for `work`. Returns 1 when active, 0 (white) otherwise. */
+int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]);
+
+/* RDT FLR (section 11) footstep surface at room point (x, z) on `floor`, honoring script Flr_set
+ * overrides in `run->looks.floor_set`. Returns the active surface ID (0..127), or -1 if no active
+ * floor zone covers that point (caller falls back to default surface 0). */
+int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, double x, double z, int floor);
+
+/* The pad's motors this tick (Vib_set0/1, Vib_fade_set): 1 when either runs, small 0/1, large 0-255. */
+int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);
+
+/* Sce_line_main this tick: 1 when line `line` (0-239) is drawn from `dy` lines down, `dx` pixels over. */
+int pe_re_scd_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);
+
+/* Composed scanline offset for the renderer: Sce_line_main plus Sce_scr_move and Mizu_div_set ripples. */
+int pe_re_scd_screen_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);
+
+/* Resolved floor shadow for an actor (RE2 Kage_set): subtractive darkness rgb, oval half-extents
+ * half_x/half_z, center (x, y, z) on the actor's floor including rotated (off_x, off_z), and facing dir. */
+typedef struct PeReActorShadow {
+    int work;                   /* 0 player, 1 partner, 2..17 enemy slot (work - 2) */
+    uint8_t r, g, b;
+    int16_t half_x, half_z;
+    int16_t off_x, off_z;
+    double x, y, z;
+    int dir;
+} PeReActorShadow;
+
+/* Active Kage_set shadows this frame (set, non-zero rgb, positive half_x/half_z, live actor).
+ * Writes at most `max` entries and returns how many. */
+int pe_re_scd_shadows(const PeReScdRun *run, PeReActorShadow *out, int max);
+
+/* A door Door_model_set placed, this frame: the room's object model `model` at its door work (works
+ * 50-63, which the scripts may move or turn), on another door's matrix when its attr2 has 0x10. */
+typedef struct PeReDoorModelDraw {
+    uint8_t index, model;
+    int16_t x, y, z, dir_x, dir_y, dir_z;
+    char asset[PE_IMP_ID_MAX];       /* the model's catalog id: set by the caller, which knows the room */
+} PeReDoorModelDraw;
+
+/* Door models set and live this frame (asset left empty). Writes at most `max`; returns how many. */
+int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max);
+
+/* Resolved lighting for one camera cut: RDT LIT base (section 9) plus script Light_*_set(*2) edits. */
+typedef struct PeReRoomLightSource {
+    int16_t pos[3];             /* world position (x, y, z) in RE room units */
+    uint16_t kido;              /* luminosity / falloff radius (0 = off) */
+    uint8_t rgb[3];             /* light colour (0-255) */
+    uint8_t type;               /* 0 = point light */
+} PeReRoomLightSource;
+
+typedef struct PeReRoomLight {
+    int active;                 /* 1 when base LIT data or script edits apply to this camera */
+    uint8_t ambient[3];         /* ambient RGB (0-255) */
+    PeReRoomLightSource light[3];
+} PeReRoomLight;
+
+/* Resolve lighting for `camera` from `logic`'s RDT LIT section (section 9) overlaid with `run->looks.light`.
+ * Returns 1 if active lighting was found, 0 if none (out->active == 0). */
+int pe_re_scd_room_light(const PeImpRoomLogic *logic, const PeReScdRun *run, int camera, PeReRoomLight *out);
+
+/* Evaluate room light at room point (x, y, z) into 0-255 RGB (neutral 255,255,255 when inactive). */
+void pe_re_light_sample(const PeReRoomLight *light, double x, double y, double z, uint8_t rgb[3]);
+
+/* What the scripts ask of the game. */
+typedef struct {
+    int (*has)(void *ctx, uint16_t item);      /* keep_item_ck: the pocket holds it */
+    int (*talking)(void *ctx);                 /* wsleeping: a message is still up */
+    uint32_t key, key_trg;                     /* the game's key bits held / pressed this frame
+                                                  (pe_re_scd_keys) */
+    void *ctx;
+    void (*lose)(void *ctx, uint16_t item, uint16_t count);   /* count 0: all of it */
+    void (*give)(void *ctx, uint16_t item, uint16_t count);
+    int (*set_room_bgm)(void *ctx, unsigned stage, unsigned room, uint16_t cue);
+    int (*core_effect)(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEffect *out);
+    /* Sce_Item_cmp: the equipped item's count (a gun's loaded rounds), 0 with nothing equipped, or -1
+     * when it isn't known (PE's own gun): the check then counts it as 1. NULL: -1. */
+    int (*equipped_count)(void *ctx);
+    /* Sce_em_pos_ck: the room's walls, as the walker has them now (wall switches included). NULL, or
+     * a NULL result: nothing blocks the line. */
+    const PeRe2RoomCollision *(*collision)(void *ctx);
+    /* Weapon_chg: equip the carried weapon `item`, or 0 for none (the host's own weapon). An item not
+     * carried equips nothing, as the game's Search_item_id finds no slot. NULL: ignored. */
+    void (*equip)(void *ctx, uint16_t item);
+    /* St_map_hint: open the status screen on map `map` (the game's St.dm00). NULL: only recorded. */
+    void (*map_hint)(void *ctx, unsigned map);
+    /* Item_aot_set2 / Sce_em_set2 (Extreme Battle): is this the room's first visit (Map_flg clear)? Only
+     * then do they roll whether each placement is there this time. NULL: never rolled, so all of them are. */
+    int (*first_visit)(void *ctx);
+    /* The player's condition (SCE2.C Plc_heal, Poison_ck, Poison_clr): life back to full with no poison;
+     * poisoned now?; the poison gone. NULL: Plc_heal is only counted, nobody is poisoned. */
+    void (*heal)(void *ctx);
+    int (*poisoned)(void *ctx);
+    void (*cure_poison)(void *ctx);
+} PeReScdHost;
+
+/* Enter room `l`: start its init and main tasks and run every task until it yields. RE2 only;
+ * another game, or a room without its file, gives ran = 0. */
+void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *out);
+/* A frame: every task again, from where it stopped. */
+void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run);
+/* Did the zone instruction at `at` run? (1 when the scripts didn't run, or `at` is 0: a record
+ * stored before RoomLogic kept its origin, ZAT0.) */
+int pe_re_scd_live(const PeReScdRun *r, uint32_t at);
+/* Diagnostics: every skipped instruction met so far, by opcode, across every run. */
+extern uint32_t pe_re_scd_skips[256];
+
+/* Start procedure `proc` of the main script on task `level` (10 and up: the first free task 2-9),
+ * as an event zone does (Event_exec). It runs from the next tick. */
+void pe_re_scd_exec(const PeImpRoomLogic *l, PeReScdRun *run, unsigned level, unsigned proc);
+/* The game's key bits for a pad in libetc order (up 0x1000, cross 0x40, ...): bit n is set when the
+ * pad holds Key_type[0][n]'s button (bit 6/7/12 Cross, 8 R1, 9 Square, 13 Triangle, 14 Circle). */
+uint32_t pe_re_scd_keys(uint16_t pad);
+/* Is a task running main-script procedure `proc`? */
+int pe_re_scd_running(const PeReScdRun *run, unsigned proc);
+
+/* Active detached/bursted actor parts (RE2 0x7A Parts_bomb, 0x7B Parts_down). */
+int pe_re_scd_part_fx(const PeReScdRun *run, PeRePartFx *out, int max);
+
+#endif

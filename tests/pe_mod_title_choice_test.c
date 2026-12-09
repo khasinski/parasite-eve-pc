@@ -84,6 +84,12 @@ void pe_menu_row_step(PeMenuRow *r, int d) {
   (void)d;
 }
 void pe_menu_row_accept(PeMenuRow *r) { (void)r; }
+int pe_menu_row_copy(PeMenuRow *r) { (void)r; return 0; }
+int pe_menu_row_paste(PeMenuRow *r) { (void)r; return 0; }
+const PeModBackend *pe_mod_backend(void) {
+  static const PeModBackend b = {sizeof(PeModBackend), 0, NULL, NULL, NULL, -1, 0, NULL, NULL, "TEST"};
+  return &b;
+}
 void pe_mod_manage_refresh(void) {}
 const void *pe_service_get(const char *name, int version) {
   (void)name;

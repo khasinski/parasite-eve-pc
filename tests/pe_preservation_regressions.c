@@ -159,7 +159,13 @@ int existing_extension_tests_main(int argc,char**argv){
         unsigned char b[8192]={0};save(b,1);r->baseStats[0]++;assert(pe_extension_validate_load(card_path,b)==0);pe_save_on_read(b);pe_extension_apply_load();pe_inventory_api_loaded();assert(pe_inventory_inspect(id,&v)==PE_REG_OK&&v.state==PE_INSTANCE_UNCERTAIN);assert(pe_inventory_destroy(id)==PE_REG_UNAVAILABLE);
     }else if(!strcmp(test,"unknown-preservation")){
         memset(opaque,42,sizeof opaque);assert(pe_extension_enable(&opaque_section)==PE_REG_OK);
-        unsigned char first[8192]={0};save(first,1);opaque_section.version=1;
+        unsigned char first[8192]={0};save(first,1);
+        unsigned char preview[sizeof opaque];
+        unsigned preview_version, preview_size;
+        assert(pe_extension_peek(card_path,first,"mod_c/opaque",&preview_version,preview,sizeof preview,&preview_size)==1);
+        assert(preview_version==2 && preview_size==sizeof opaque && !memcmp(preview,opaque,sizeof opaque));
+        assert(pe_extension_peek(card_path,first,"mod_c/missing",&preview_version,preview,sizeof preview,&preview_size)==0);
+        opaque_section.version=1;
         assert(pe_extension_validate_load(card_path,first)==0);pe_save_on_read(first);pe_extension_apply_load();assert(pe_extension_enable(&opaque_section)==PE_REG_UNSAVEABLE);
         s_stopped[0]="mod_c";memset(opaque,99,sizeof opaque);unsigned char second[8192]={0};save(second,1);
         unsigned char link[20];unsigned ver,n;assert(pe_save_peek(second,"pe_host.extlink",&ver,link,sizeof link,&n)==1);

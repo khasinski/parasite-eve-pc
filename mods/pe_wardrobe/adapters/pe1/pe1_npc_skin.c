@@ -2,7 +2,7 @@
  *
  * Ported from psxrecomp-decomp-bridge tools/pe_assets (build_skin.py with its gown legs and
  * movement radius, retarget.py; MIT) on top of the importer's
- * byte-exact ports of the same tools (mods/host/import/pe_imp_pe*.c). Python's evaluation order is
+ * byte-exact ports of the same tools (mods/import/targets/pe1/pe_imp_pe*.c). Python's evaluation order is
  * kept: sums start at 0 and add left to right, round() is half to even (nearbyint), dicts keep the
  * last value written for a key, sorted() sorts. */
 #include <math.h>

@@ -10,6 +10,7 @@
 #include "pe_present.h"
 #include "ui/pe_ui.h"
 #include "pe_save.h"
+#include "pe_save_emission.h"
 #include "pe1/draw_state.h"
 #include "pe1/draw_buffers.h"
 #include "pe1/display_env.h"
@@ -243,10 +244,12 @@ static int pe_map_frame(void *ctx, void *user) {
         cell >= 0 && !pe_grid_visited(cell);
     if (discovered) {
         area->visits[room / 8] |= (uint8_t)(1u << (room % 8));
+        (void)pe_save_enable_record(&s_save);
         pe_log("minimap", "discovered room=%d", area->rooms[room].id);
     }
     if (!in_chrysler && discovered_cell) {
         s_grid_visits[cell / 8] |= (uint8_t)(1u << (cell % 8));
+        (void)pe_save_enable_record(&s_grid_save);
         pe_log("minimap", "discovered tunnel row=%u column=%u",
                g_ScriptVariableBank[SEWER_GRID_ROW_VAR], g_ScriptVariableBank[SEWER_GRID_COL_VAR]);
     }
@@ -364,8 +367,8 @@ void pe_minimap_shutdown(void) {
 
 void pe_minimap_register(const char *mod_id) {
     static const PeSystemMenuRow row = { "Map", "Show or hide the minimap", pe_map_menu_shown, pe_map_open };
-    if (pe_save_register(&s_save) != 0) return;
-    if (pe_save_register(&s_grid_save) != 0) return;
+    if (pe_save_register_conditional(&s_save) != 0) return;
+    if (pe_save_register_conditional(&s_grid_save) != 0) return;
     pe_chrysler_map_register();
     pe_menu_register_toggle("Map", "Minimap",
         "Show explored rooms and Aya's current location in the Chinatown sewers and Chrysler Building.",

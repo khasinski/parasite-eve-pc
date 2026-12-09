@@ -1,0 +1,3413 @@
+/* The play session (mods/pe_re_play/pe_re_session.c), without the game: zones, camera switches and
+ * doors on a made-up room; then, with PE_TEST_RE2_DISC, RE2 imported and walked door by door from
+ * the street: every door must lead to an imported room that has the camera it names, and should
+ * put the player on free floor. No disc data is kept. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pe_imp.h"
+#include "pe_imp_internal.h"
+#include "pe_imp_logic.h"
+#include "pe_imp_room.h"
+#include "pe_re_battle.h"
+#include "pe_re_music.h"
+#include "pe_re_save.h"
+#include "pe_re_session.h"
+#include "pe_re_title.h"
+#include "pe_src_re2.h"
+#include "pe_trip_result.h"
+#include "re_encounter_rooms.h"
+
+int re_headless_smoke(const char *store, unsigned scenario);
+
+static int s_fail;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); s_fail = 1; } } while (0)
+
+static void rect(int16_t x[4], int16_t z[4], int x0, int z0, int x1, int z1) {
+    x[0] = (int16_t)x0, z[0] = (int16_t)z0, x[1] = (int16_t)x1, z[1] = (int16_t)z0;
+    x[2] = (int16_t)x1, z[2] = (int16_t)z1, x[3] = (int16_t)x0, z[3] = (int16_t)z1;
+}
+
+#define ROOMS_MAX 512
+static const char *s_store = "pe-re-session-test/store";
+
+static int always_in_view(const PeReEnemyPlacement *p) { (void)p; return 1; }
+
+static int has_catalog_asset(const PeImpAsset *assets, int count, const char *id) {
+    for (int i = 0; i < count; i++)
+        if (!strcmp(assets[i].id, id)) return 1;
+    return 0;
+}
+
+static int clear_approach(double x, double z, double target_x, double target_z) {
+    (void)x; (void)z; (void)target_x; (void)target_z;
+    return 1;
+}
+
+/* A frame of the room's scripts without a session: the player's scripted walk (plc_dest) is done at
+ * once, as the session's walk would finish it, so a scene waiting on her arrival flag goes on. */
+static void scene_tick(const PeImpRoomLogic *logic, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
+    pe_re_scd_tick(logic, flags, host, run);
+    if (run->player_dest.moving && !run->actor_stopped[0]) {
+        run->player_dest.moving = 0;
+        run->arrived[0] = run->player_dest.arrival;
+    }
+}
+
+static void test_mr_x(const PeReGame *game, unsigned player) {
+    char id[PE_IMP_ID_MAX];
+    PeReSession scene = {.game = game, .stage = 4, .room = 7};
+    PeReFlags *flags = &scene.progress.flags;
+    PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX] = {0};
+    pe_re_logic_id("re2", scene.stage, scene.room, player, id, sizeof id);
+    CHECK(!pe_imp_catalog_roomlogic(s_store, id, &scene.logic, NULL, 0));
+    if (!scene.logic) return;
+    flags->work[PE_RE_WORK_STAGE] = scene.stage;
+    flags->work[PE_RE_WORK_ROOM] = scene.room;
+    flags->work[PE_RE_WORK_CUT] = 8;
+    pe_re_flag_set(flags, PE_RE_FG_ITEM2, 9, 1);  /* proc 2 checks the sewer lift's item flag */
+    pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
+    CHECK(pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX) == 1);
+    CHECK(enemies[0].kind == 0x2a && !pe_re2_mr_x_fightable(&enemies[0]));
+    pe_re_scd_exec(scene.logic, &scene.run, 2, 2);
+    for (int tick = 0; tick < 20; tick++) pe_re_scd_tick(scene.logic, flags, NULL, &scene.run);
+    CHECK(pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX) == 1);
+    CHECK(pe_re2_mr_x_fightable(&enemies[0]) && enemies[0].killed_flag == 0x8e);
+    CHECK(enemies[0].x != -32000 && enemies[0].z != -32000);
+    PeReRoomEvent room = {sizeof room, "re2", scene.stage, scene.room, 0, 1, enemies};
+    PeReEnemyPlacement nearby[PE_TRIP_FOES_MAX];
+    CHECK(!pe_trip_approach(&room, enemies[0].x, enemies[0].z, enemies[0].floor + 1, clear_approach, nearby));
+    CHECK(pe_trip_approach(&room, enemies[0].x, enemies[0].z, enemies[0].floor, clear_approach, nearby) == 1);
+    CHECK(!pe_re_session_beaten(&scene, enemies[0].slot, enemies[0].killed_flag));
+    CHECK(pe_re_flag(flags, PE_RE_FG_ENEMY + 1, 0x8e));
+    CHECK(!pe_re_flag(flags, PE_RE_FG_ENEMY, 0xc4));
+    CHECK(pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX) == 0);
+    pe_re_session_end(&scene);
+}
+
+static void test_licker(const PeReGame *game, unsigned player) {
+    char id[PE_IMP_ID_MAX];
+    PeReSession scene = {.game = game, .stage = 1, .room = 4};
+    PeReFlags *flags = &scene.progress.flags;
+    PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX] = {0}, nearby[PE_TRIP_FOES_MAX];
+    pe_re_logic_id("re2", scene.stage, scene.room, player, id, sizeof id);
+    CHECK(!pe_imp_catalog_roomlogic(s_store, id, &scene.logic, NULL, 0));
+    if (!scene.logic) return;
+    flags->work[PE_RE_WORK_STAGE] = scene.stage;
+    flags->work[PE_RE_WORK_ROOM] = scene.room;
+    pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
+    pe_re_scd_exec(scene.logic, &scene.run, 2, 2);
+    scene_tick(scene.logic, flags, NULL, &scene.run);
+    const int16_t *licker = scene.run.works[3];
+    CHECK(licker[0] && licker[PE_RE_MEMBER_ID] == 0x22 && licker[PE_RE_MEMBER_TYPE] == 0x4510);
+    PeReRoomEvent room = {sizeof room, "re2", scene.stage, scene.room, 0, 0, enemies};
+    room.count = pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX);
+    CHECK(!pe_trip_approach(&room, 32000, 32000, 0, clear_approach, nearby));
+
+    pe_re_scd_exec(scene.logic, &scene.run, 2, 9);
+    int saw_entrance = 0;
+    for (int tick = 0; tick < 600; tick++) {
+        scene_tick(scene.logic, flags, NULL, &scene.run);
+        if (pe_re_scd_running(&scene.run, 9) && licker[PE_RE_MEMBER_SCE_FREE0] == 1) {
+            saw_entrance = 1;
+            CHECK(licker[PE_RE_MEMBER_TYPE] == 0x4510);
+        }
+    }
+    CHECK(saw_entrance && licker[PE_RE_MEMBER_TYPE] == 0x0510);
+    room.count = pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX);
+    CHECK(pe_trip_approach(&room, -14869, -3479, 0, clear_approach, nearby) > 0);
+    CHECK(nearby[0].kind == 0x22 && nearby[0].slot == 1 && nearby[0].killed_flag == 0x3d && nearby[0].y == -5400);
+    CHECK(!pe_re_session_beaten(&scene, 1, 0x3d));
+    CHECK(pe_re_flag(flags, PE_RE_FG_ENEMY, 0x3d));
+    pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
+    pe_re_scd_exec(scene.logic, &scene.run, 2, 2);
+    scene_tick(scene.logic, flags, NULL, &scene.run);
+    room.count = pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX);
+    CHECK(!pe_trip_approach(&room, -14869, -3479, 0, clear_approach, nearby));
+    pe_re_session_end(&scene);
+}
+
+static void test_adult_g(const PeReGame *game, unsigned player) {
+    char id[PE_IMP_ID_MAX];
+    PeReSession scene = {.game = game, .stage = 2, .room = player ? 9 : 3};
+    const unsigned setup = player ? 5 : 11;
+    PeReFlags *flags = &scene.progress.flags;
+    PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX], nearby[PE_TRIP_FOES_MAX] = {0};
+    pe_re_logic_id("re2", scene.stage, scene.room, player, id, sizeof id);
+    CHECK(!pe_imp_catalog_roomlogic(s_store, id, &scene.logic, NULL, 0));
+    if (!scene.logic) return;
+    flags->work[PE_RE_WORK_STAGE] = scene.stage;
+    flags->work[PE_RE_WORK_ROOM] = scene.room;
+    pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
+    pe_re_scd_exec(scene.logic, &scene.run, 2, setup);
+    pe_re_scd_tick(scene.logic, flags, NULL, &scene.run);
+    PeReRoomEvent room = {sizeof room, "re2", scene.stage, scene.room, 0, 0, enemies};
+    room.count = pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX);
+    PeTripResult trip;
+    CHECK(!pe_trip_arm(&trip, &room, NULL, NULL));
+    pe_re_scd_exec(scene.logic, &scene.run, 2, player ? 10 : 16);
+    for (int tick = 0; tick < 1200; tick++) pe_re_scd_tick(scene.logic, flags, NULL, &scene.run);
+    CHECK(scene.run.works[2][PE_RE_MEMBER_SCE_FREE0] & 1);
+    room.count = pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX);
+    int found = 0;
+    for (int i = 0; i < room.count; i++) {
+        const PeReEnemyPlacement *adult = &enemies[i];
+        if (adult->kind != 0x28 || adult->slot != 0) continue;
+        found = 1;
+        CHECK(pe_trip_approach(&room, adult->x, adult->z, adult->floor, clear_approach, nearby) == 2);
+        CHECK(nearby[0].killed_flag == 0x62 && nearby[1].kind == 0x27 && nearby[1].killed_flag == 0xff);
+    }
+    CHECK(found);
+    CHECK(pe_trip_arm(&trip, &room, NULL, NULL) == 2 && trip.slot[0] == 0 && trip.slot[1] == 1);
+    CHECK(!pe_re_session_beaten(&scene, 0, 0x62));
+    CHECK(pe_re_flag(flags, PE_RE_FG_ENEMY, 0x62));
+    room.count = pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX);
+    for (int i = 0; i < room.count; i++) CHECK(enemies[i].kind != 0x28 && enemies[i].kind != 0x27);
+    pe_re_session_end(&scene);
+}
+
+static void test_licker_variants(const PeReGame *game, unsigned player) {
+    const struct {
+        unsigned stage, room, cut, setup, entrance;
+        uint16_t initial, released;
+    } placements[] = {
+        {0, 0x0b, 0, 4, 13, 0x4011, 0x0011},
+        {1, 0x0e, 3, 0, 2, 0x4013, 0x0013},
+        {1, 0x01, 0, 2, 4, 0x4402, 0x4402},
+    };
+    for (int i = 0; i < 3; i++) {
+        char id[PE_IMP_ID_MAX];
+        PeReSession scene = {.game = game, .stage = placements[i].stage, .room = placements[i].room};
+        PeReFlags *flags = &scene.progress.flags;
+        pe_re_logic_id("re2", scene.stage, scene.room, player, id, sizeof id);
+        CHECK(!pe_imp_catalog_roomlogic(s_store, id, &scene.logic, NULL, 0));
+        if (!scene.logic) continue;
+        flags->work[PE_RE_WORK_STAGE] = scene.stage;
+        flags->work[PE_RE_WORK_ROOM] = scene.room;
+        flags->work[PE_RE_WORK_CUT] = (int16_t)placements[i].cut;
+        pe_re_flag_set(flags, PE_RE_FG_STATUS, 1, !scene.stage);
+        pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
+        if (placements[i].setup) pe_re_scd_exec(scene.logic, &scene.run, 2, placements[i].setup);
+        pe_re_scd_tick(scene.logic, flags, NULL, &scene.run);
+        const int16_t *licker = scene.run.works[2];
+        CHECK(licker[0] && licker[PE_RE_MEMBER_ID] == 0x22 && licker[PE_RE_MEMBER_TYPE] == placements[i].initial);
+        if (!pe_re_scd_running(&scene.run, placements[i].entrance))
+            pe_re_scd_exec(scene.logic, &scene.run, 2, placements[i].entrance);
+        for (int tick = 0; tick < 1200; tick++) pe_re_scd_tick(scene.logic, flags, NULL, &scene.run);
+        CHECK(licker[PE_RE_MEMBER_SCE_FREE0] == 1 && licker[PE_RE_MEMBER_TYPE] == placements[i].released);
+        pe_re_session_end(&scene);
+    }
+}
+
+/* 2-02's Marvin scene (proc 3): the player's plc_motion 02 02 04 is her sub bank's idle, looping; Marvin's
+ * 02 00 14 a sub-bank clip that loops at half speed (SPL_SCE.C modes, EM_SUB.H SCE_FLG_*). */
+static void test_scripted_clips(const PeReGame *game, unsigned player) {
+    char id[PE_IMP_ID_MAX];
+    PeReSession scene = {.game = game, .stage = 1, .room = 2};
+    PeReFlags *flags = &scene.progress.flags;
+    if (player) return;                                       /* Leon's room file */
+    pe_re_logic_id("re2", scene.stage, scene.room, player, id, sizeof id);
+    CHECK(!pe_imp_catalog_roomlogic(s_store, id, &scene.logic, NULL, 0));
+    if (!scene.logic) return;
+    flags->work[PE_RE_WORK_STAGE] = scene.stage;
+    flags->work[PE_RE_WORK_ROOM] = scene.room;
+    pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
+    CHECK(scene.run.works[2][0] && scene.run.works[2][PE_RE_MEMBER_ID] == 0x4a);
+    pe_re_scd_exec(scene.logic, &scene.run, 2, 3);
+    int player_seen = 0, marvin_seen = 0;
+    for (int tick = 0; tick < 400 && !(player_seen && marvin_seen); tick++) {
+        scene_tick(scene.logic, flags, NULL, &scene.run);
+        const PeReSceneMotion *pl = &scene.run.pl_motion[0], *m = &scene.run.scene[0];
+        if (pl->active && pl->mode == 2) {
+            CHECK(pl->bank == PE_RE_CLIP_SUB0 && pl->move == 2 && pl->loop && pl->speed == 1);
+            player_seen = 1;
+        }
+        if (m->active && m->direct && m->mode == 2) {
+            const uint16_t before = m->elapsed;
+            scene_tick(scene.logic, flags, NULL, &scene.run);
+            scene_tick(scene.logic, flags, NULL, &scene.run);
+            CHECK(m->bank == PE_RE_CLIP_SUB0 && m->move == 0 && m->loop && m->speed == 0);
+            CHECK(m->elapsed == before + 1);                    /* half speed: one clip frame in two */
+            PeReSceneActor actors[16];
+            const int n = pe_re_scd_scene_actors(&scene.run, actors, 16);
+            CHECK(n >= 1 && actors[0].slot == 0 && actors[0].direct && actors[0].loop && !actors[0].room_clip);
+            marvin_seen = 1;
+        }
+    }
+    CHECK(player_seen && marvin_seen);
+    {   /* Unstick scene (the testers' way out): the scene's tasks end, she's free, the report names the place */
+        char report[600];
+        CHECK(pe_re_scd_running(&scene.run, 3));
+        const int ended = pe_re_session_unstick(&scene, report, sizeof report);
+        CHECK(ended >= 1 && !pe_re_scd_running(&scene.run, 3) && !pe_re_session_controls_locked(&scene));
+        CHECK(strstr(report, "2-02") && strstr(report, "proc 3"));
+    }
+    pe_re_session_end(&scene);
+}
+
+/* 1-07's entry script swaps cameras 0/6 and 1/7 in its switch zones once Common 0x03 is set (cut_replace),
+ * and every room entry rolls the scripts' random value (Sce_random). */
+static void test_cut_replace(const PeReGame *game, unsigned player) {
+    char id[PE_IMP_ID_MAX];
+    PeReSession scene = {.game = game, .stage = 0, .room = 7};
+    PeReFlags *flags = &scene.progress.flags;
+    if (player) return;                                       /* Leon's room file */
+    pe_re_logic_id("re2", scene.stage, scene.room, player, id, sizeof id);
+    CHECK(!pe_imp_catalog_roomlogic(s_store, id, &scene.logic, NULL, 0));
+    if (!scene.logic) return;
+    flags->work[PE_RE_WORK_STAGE] = scene.stage;
+    flags->work[PE_RE_WORK_ROOM] = scene.room;
+    pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
+    CHECK(!scene.run.cut_swapped);
+    const int16_t first = flags->work[PE_RE_WORK_RANDOM];
+    pe_re_flag_set(flags, 4, 0x03, 1);
+    pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
+    CHECK(flags->work[PE_RE_WORK_RANDOM] != first);
+    CHECK(scene.run.cut_swapped && scene.run.cut_to[0] == 6 && scene.run.cut_to[6] == 0 &&
+          scene.run.cut_to[1] == 7 && scene.run.cut_to[7] == 1 && scene.run.cut_to[2] == 2);
+    CHECK(scene.run.cut_from[6] == 0 && scene.run.cut_from[7] == 1);
+    pe_re_session_end(&scene);
+}
+
+static void test_alligator(const PeReGame *game, unsigned player) {
+    char id[PE_IMP_ID_MAX];
+    PeReSession boss = {.game = game, .stage = 3, .room = 0x0a};
+    PeReFlags *flags = &boss.progress.flags;
+    pe_re_logic_id("re2", boss.stage, boss.room, player, id, sizeof id);
+    CHECK(!pe_imp_catalog_roomlogic(s_store, id, &boss.logic, NULL, 0));
+    if (!boss.logic) return;
+    flags->work[PE_RE_WORK_STAGE] = boss.stage;
+    flags->work[PE_RE_WORK_ROOM] = boss.room;
+    pe_re_flag_set(flags, PE_RE_FG_STATUS, 0, player != 0);
+    pe_re_scd_run(boss.logic, flags, NULL, &boss.run);
+    CHECK(boss.run.works[2][0] && boss.run.works[2][PE_RE_MEMBER_ID] == 0x23);
+    CHECK(pe_re_session_ready_boss(&boss) == -1);
+
+    pe_re_scd_exec(boss.logic, &boss.run, 2, 2);
+    for (int ticks = 0; ticks < 800 && pe_re_session_ready_boss(&boss) < 0; ticks++) {
+        /* Claire A's partner scene waits for the approach to cross these two camera zones. */
+        if (player) flags->work[PE_RE_WORK_CUT] = ticks < 300 ? 12 : 10;
+        scene_tick(boss.logic, flags, NULL, &boss.run);
+    }
+    CHECK(pe_re_session_ready_boss(&boss) == 0);
+    const PeReFlags entrance_flags = *flags;
+    const PeReScdRun entrance_run = boss.run;
+    CHECK(!pe_re_session_beaten(&boss, 0, 0));
+    scene_tick(boss.logic, flags, NULL, &boss.run);
+    CHECK(boss.run.camera == 8 && !boss.run.camera_lock);
+    CHECK(pe_re_session_ready_boss(&boss) == -1 && pe_re_flag(flags, PE_RE_FG_ENEMY + 1, 0));
+    pe_re_scd_run(boss.logic, flags, NULL, &boss.run);
+    CHECK(!boss.run.works[2][0]);
+
+    *flags = entrance_flags;
+    boss.run = entrance_run;
+    CHECK(!pe_re_session_canister_ready(&boss));
+    CHECK(pe_re_session_canister_win(&boss, 0, 0) < 0);
+    pe_re_session_release_canister(&boss);
+    for (int ticks = 0; ticks < 150 && pe_re_scd_running(&boss.run, 10); ticks++)
+        scene_tick(boss.logic, flags, NULL, &boss.run);
+    CHECK(pe_re_session_canister_ready(&boss));
+    CHECK(pe_re_session_canister_win(&boss, 1, 0) < 0);
+    CHECK(!pe_re_session_canister_win(&boss, 0, 0));
+    CHECK(pe_re_flag(flags, 5, 0x1d) && pe_re_flag(flags, 5, 0x1e));
+    CHECK(pe_re_flag(flags, PE_RE_FG_ENEMY + 1, 0) && pe_re_session_ready_boss(&boss) == -1);
+    pe_re_session_end(&boss);
+}
+
+static void test_final_tyrant(const PeReGame *game, unsigned player) {
+    char id[PE_IMP_ID_MAX];
+    PeReSession boss = {.game = game, .stage = 6, .room = 2};
+    PeReFlags *flags = &boss.progress.flags;
+    pe_re_logic_id("re2", boss.stage, boss.room, player, id, sizeof id);
+    CHECK(!pe_imp_catalog_roomlogic(s_store, id, &boss.logic, NULL, 0));
+    if (!boss.logic) return;
+    flags->work[PE_RE_WORK_STAGE] = boss.stage;
+    flags->work[PE_RE_WORK_ROOM] = boss.room;
+    pe_re_flag_set(flags, PE_RE_FG_STATUS, 0, player != 0);
+    pe_re_flag_set(flags, PE_RE_FG_STATUS, 1, 1);
+    pe_re_scd_run(boss.logic, flags, NULL, &boss.run);
+    CHECK(boss.run.works[2][0] && boss.run.works[2][PE_RE_MEMBER_ID] == 0x2b);
+    CHECK(pe_re_session_final_tyrant(&boss, 0) && !pe_re_session_final_tyrant(&boss, 1));
+    CHECK(pe_re_session_ready_boss(&boss) == -1);
+
+    pe_re_scd_exec(boss.logic, &boss.run, 2, 7);
+    for (int ticks = 0; ticks < 1000 && pe_re_session_ready_boss(&boss) < 0; ticks++)
+        pe_re_scd_tick(boss.logic, flags, NULL, &boss.run);
+    CHECK(pe_re_session_ready_boss(&boss) == 0);
+    CHECK(!pe_re_session_beaten(&boss, 0, 0x28));
+    for (int ticks = 0; ticks < 500 && !pe_re_flag(flags, 4, 0x97); ticks++)
+        pe_re_scd_tick(boss.logic, flags, NULL, &boss.run);
+    CHECK(pe_re_flag(flags, 4, 0x97) && pe_re_session_ready_boss(&boss) == -1);
+    CHECK(!pe_re_session_final_tyrant(&boss, 0));
+    pe_re_session_end(&boss);
+}
+
+static void test_lift_boss(const PeReGame *game, unsigned player) {
+    char id[PE_IMP_ID_MAX];
+    PeImpRoomLogic *logic = NULL;
+    PeReSession boss = {.game = game, .stage = 5, .room = 0x17};
+    PeReFlags *flags = &boss.progress.flags;
+    pe_re_logic_id("re2", boss.stage, boss.room, player, id, sizeof id);
+    CHECK(!pe_imp_catalog_roomlogic(s_store, id, &logic, NULL, 0));
+    if (!logic) return;
+    flags->work[PE_RE_WORK_STAGE] = boss.stage;
+    flags->work[PE_RE_WORK_ROOM] = boss.room;
+    pe_re_scd_run(logic, flags, NULL, &boss.run);
+    CHECK(pe_re_session_ready_boss(&boss) == -1);
+    pe_re_scd_exec(logic, &boss.run, 2, 7);
+    for (int ticks = 0; ticks < 800; ticks++) scene_tick(logic, flags, NULL, &boss.run);
+    CHECK(pe_re_session_ready_boss(&boss) == 0);
+    CHECK(!pe_re_session_beaten(&boss, 0, 0xff));
+    scene_tick(logic, flags, NULL, &boss.run);
+    CHECK(pe_re_session_ready_boss(&boss) == -1 && boss.run.em_dead[0] == 2);
+    free(logic);
+}
+
+/* Run the retail room procedures that order the three scene actors. */
+static void test_scene_actors(unsigned player) {
+    static const struct {
+        unsigned room, kind, procedure;
+    } cases[] = {{0x03, 0x2c, 27}, {0x08, 0x3f, 5}, {0x0d, 0x3e, 6}};
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char id[PE_IMP_ID_MAX];
+        PeImpRoomLogic *logic = NULL;
+        pe_re_logic_id("re2", 5, cases[i].room, player, id, sizeof id);
+        CHECK(!pe_imp_catalog_roomlogic(s_store, id, &logic, NULL, 0));
+        if (!logic) continue;
+        PeReFlags flags = {0};
+        PeReScdRun run;
+        PeReSceneActor actor;
+        pe_re_scd_run(logic, &flags, NULL, &run);
+        if (cases[i].kind == 0x2c) {
+            /* Room 603's story checks before it creates the actor and starts its child procedure. */
+            pe_re_flag_set(&flags, 1, 1, 1);
+            pe_re_flag_set(&flags, 4, 0x73, 0);
+            pe_re_flag_set(&flags, 4, 0x5c, 1);
+            pe_re_scd_exec(logic, &run, 2, cases[i].procedure);
+            pe_re_scd_tick(logic, &flags, NULL, &run);
+        }
+        const int placed = pe_re_scd_scene_actors(&run, &actor, 1);
+        CHECK(placed == 1 && actor.kind == cases[i].kind);
+        if (placed != 1) { free(logic); continue; }
+        const int original_x = actor.x, original_z = actor.z;
+        if (cases[i].kind != 0x2c) pe_re_scd_exec(logic, &run, 2, cases[i].procedure);
+        unsigned moves = 0;
+        int advanced = 0, moved = 0, reversed = 0, part_moved = 0, last_frame = -1;
+        unsigned last_move = 255;
+        for (int ticks = 0; ticks < 1300; ticks++) {
+            pe_re_scd_tick(logic, &flags, NULL, &run);
+            if (!pe_re_scd_scene_actors(&run, &actor, 1)) continue;
+            moves |= 1u << actor.move;
+            advanced |= actor.frame > 0;
+            moved |= actor.x != original_x || actor.z != original_z;
+            reversed |= last_move == actor.move && last_frame > actor.frame;
+            part_moved |= actor.part_y[0] > 0;
+            last_frame = actor.frame;
+            last_move = actor.move;
+        }
+        CHECK(advanced);
+        if (cases[i].kind == 0x2c) CHECK(moved && actor.frame == 65);
+        if (cases[i].kind == 0x3e) {
+            CHECK(moved && reversed && (moves & 0x17) == 0x17);
+            CHECK(!pe_re_scd_running(&run, cases[i].procedure));
+        }
+        if (cases[i].kind == 0x3f) {
+            CHECK(part_moved && actor.frame == 59);
+            pe_re_flag_set(&flags, 4, 0x6a, 1);
+            pe_re_scd_exec(logic, &run, 2, 6);
+            for (int ticks = 0; ticks < 8; ticks++) pe_re_scd_tick(logic, &flags, NULL, &run);
+            CHECK(pe_re_scd_scene_actors(&run, &actor, 1) == 1 && actor.absolute_parts && actor.part_y[1] == -103);
+        }
+        printf("RE2 room 6-%02x: scene actor %02x, moves 0x%x, last frame %u\n",
+               cases[i].room, cases[i].kind, moves, (unsigned)actor.frame);
+        free(logic);
+    }
+}
+
+static void test_room_effects(const char *store) {
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeImpRoomLogic *room = NULL;
+    PeReEffect effects[PE_RE_EFFECT_MAX];
+    CHECK(!pe_imp_catalog_roomlogic(store, "re2:logic/100-0", &room, NULL, 0));
+    if (!room) return;
+    uint32_t coll_size = 0;
+    const uint8_t *raw = pe_imp_logic_section(room, PE_IMP_LOGIC_COLL, NULL, &coll_size);
+    PeRe2RoomCollision collision;
+    if (!pe_imp_re2_collision_all(raw, coll_size, &collision)) {
+        PeReSession street = {.game = pe_re_game_named("re2")};
+        PeReEnemyPlacement zombie = {.slot = 0, .kind = 0x1f, .behaviour = 0x10c6,
+                                    .killed_flag = 0x23, .x = 22813, .z = 210};
+        street.run.works[2][0] = 1;
+        street.run.works[2][PE_RE_MEMBER_ID] = zombie.kind;
+        CHECK(pe_imp_re2_blocked_on(&collision, 0, zombie.x, zombie.z, 240));
+        CHECK(pe_re_session_chase(&street, &collision, &zombie, 1, 20888, 7, 0) == 1);
+        CHECK(!pe_imp_re2_blocked_on(&collision, 0, zombie.x, zombie.z, 240));
+    }
+    pe_re_scd_run(room, &flags, NULL, &run);
+    pe_re_scd_exec(room, &run, 2, 6);
+    pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(pe_re_scd_effects(&run, effects) >= 10 && effects[0].loop);
+    pe_re_scd_exec(room, &run, 2, 7);
+    pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(pe_re_scd_effects(&run, effects) == 3);
+    free(room);
+
+    room = NULL;
+    memset(&flags, 0, sizeof flags);
+    flags.work[PE_RE_WORK_ROOM] = 1;
+    CHECK(!pe_imp_catalog_roomlogic(store, "re2:logic/101-0", &room, NULL, 0));
+    if (!room) return;
+    pe_re_scd_run(room, &flags, NULL, &run);
+    pe_re_scd_exec(room, &run, 2, 13);
+    pe_re_scd_tick(room, &flags, NULL, &run);
+    const int count = pe_re_scd_effects(&run, effects);
+    CHECK(count > 1 && effects[0].id == 0x13 && !effects[0].loop);
+    if (count) {
+        /* Exercise the actor transform with one of the real glass instances. */
+        const int x = effects[0].x;
+        run.effects[0].attachment = 1;
+        run.works[0][PE_RE_MEMBER_CDIR_Y] = 0;
+        run.works[0][PE_RE_MEMBER_POS_X] = 500;
+        CHECK(pe_re_scd_effects(&run, effects) == count && effects[0].x == x + 500);
+        run.works[0][PE_RE_MEMBER_POS_X] = 700;
+        CHECK(pe_re_scd_effects(&run, effects) == count && effects[0].x == x + 700);
+    }
+    /* The full room can issue more bursts. Check expiry of this spawn in isolation. */
+    memset(run.task, 0, sizeof run.task);
+    run.len[1] = 0;
+    for (int i = 0; i < 120; i++) pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(pe_re_scd_effects(&run, effects) == 0);
+    free(room);
+}
+
+static void test_re2_script_mask_groups(const char *store) {
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeImpRoomLogic *room = NULL;
+    CHECK(!pe_imp_catalog_roomlogic(store, "re2:logic/105-0", &room, NULL, 0));
+    if (!room) return;
+    pe_re_scd_run(room, &flags, NULL, &run);
+    /* Room 1-05's entry script disables group 1 on camera 6. */
+    CHECK(!pe_re_flag(&flags, PE_RE_FG_PRI + 6, 1));
+    CHECK(pe_re_flag(&flags, PE_RE_FG_PRI + 6, 2));
+    CHECK(pe_re_flag(&flags, PE_RE_FG_PRI + 5, 1));
+    free(room);
+}
+
+static void test_kendo_zombies(const char *store) {
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeImpRoomLogic *room = NULL;
+    flags.work[PE_RE_WORK_ROOM] = 1;
+    CHECK(!pe_imp_catalog_roomlogic(store, "re2:logic/101-0", &room, NULL, 0));
+    if (!room) return;
+    pe_re_scd_run(room, &flags, NULL, &run);
+    /* The opening setup parks all four window actors outside the shot. */
+    for (int slot = 1; slot <= 4; slot++) {
+        const int16_t *work = run.works[2 + slot];
+        CHECK(work[0] && work[PE_RE_MEMBER_ID] == 0x1f);
+        CHECK(work[PE_RE_MEMBER_POS_X] == -32000);
+    }
+    pe_re_scd_exec(room, &run, 2, 10);  /* the shop's window event */
+    int entered = 0, advanced = 0, fed = 0, released = 0;
+    int last_x = 0, last_z = 0;
+    for (int tick = 0; tick < 450; tick++) {
+        pe_re_scd_tick(room, &flags, NULL, &run);
+        const int16_t *work = run.works[6];  /* first zombie that attacks Kendo */
+        if (run.camera == 9 && work[PE_RE_MEMBER_POS_X] > -30000) entered = 1;
+        if (work[PE_RE_MEMBER_ROUTINE0] == 8 && run.scene[4].active && run.scene[4].move == 4) {
+            if (run.scene[4].elapsed && (last_x != work[PE_RE_MEMBER_POS_X] || last_z != work[PE_RE_MEMBER_POS_Z]))
+                advanced = 1;
+            last_x = work[PE_RE_MEMBER_POS_X], last_z = work[PE_RE_MEMBER_POS_Z];
+        }
+        if (advanced && run.scene[4].active && run.scene[4].move == 20) fed = 1;
+        if (fed && work[PE_RE_MEMBER_ROUTINE0] == 1 && !(work[PE_RE_MEMBER_TYPE] & 0x4000)) released = 1;
+    }
+    CHECK(entered && advanced && fed && released);
+    free(room);
+}
+
+static void test_kendo_common_effects(const PeReGame *game, unsigned player) {
+    if (player) return;                         /* this common muzzle cue is in Leon's procedure 31 */
+    PeReSession s;
+    char why[100];
+    CHECK(!pe_re_session_start(&s, s_store, game, player, why, sizeof why));
+    if (!s.game) return;
+    if (pe_re_session_enter(&s, s_store, 0, 1, 0, -16000, -14000, 0, why, sizeof why)) {
+        CHECK(0);
+        pe_re_session_end(&s);
+        return;
+    }
+    pe_re_scd_exec(s.logic, &s.run, 2, 31);
+    int seen = 0;
+    for (int tick = 0; tick < 8 && !seen; tick++) {
+        pe_re_session_tick(&s);
+        PeReEffect effects[PE_RE_EFFECT_MAX];
+        const int count = pe_re_scd_effects(&s.run, effects);
+        for (int i = 0; i < count; i++) {
+            if (effects[i].id != 1 || effects[i].attachment != 0xcb) continue;
+            CHECK(effects[i].target == 0 && effects[i].common.page && effects[i].common.palette);
+            CHECK(effects[i].duration > 0 && effects[i].x == 150 && (effects[i].y == 1300 || effects[i].y == 1800));
+            seen = 1;
+        }
+    }
+    CHECK(seen);
+    pe_re_session_end(&s);
+}
+
+static void test_cutscene_turn(void) {
+    PeReActorDestination turn = {.mode = PE_RE_DEST_TURN, .x = 440, .z = 64};
+    double x = -16233, z = -12483;
+    int facing = 4032;
+    CHECK(!pe_re_actor_destination_step(&turn, &x, &z, &facing));
+    CHECK(facing == 4096 && x == -16233 && z == -12483);
+    for (int i = 0; i < 5; i++)
+        CHECK(!pe_re_actor_destination_step(&turn, &x, &z, &facing));
+    CHECK(pe_re_actor_destination_step(&turn, &x, &z, &facing));
+    CHECK(facing == 4416 && x == -16233 && z == -12483);
+
+    /* Kendo's walk (mode 4, SPL_TBL.H row 8: 0x3C a tick, turn 0x30): turn in place until within 0x15E of
+     * the point, then step 60 a tick while steering, stopping within 100 of it. */
+    PeReActorDestination walk = {.moving = 1, .mode = 4, .x = 0, .z = 0, .retail = 1, .speed = 0x3C, .turn = 0x30};
+    x = -3000, z = 0, facing = 2048 + 1024;                   /* 90 degrees off the point */
+    int ticks = 0, turned = 0;
+    while (!pe_re_actor_destination_step(&walk, &x, &z, &facing) && ++ticks < 200) {
+        if (!walk.phase) CHECK(x == -3000 && z == 0);
+        else if (!turned) turned = ticks;
+    }
+    CHECK(turned > 1 && ticks < 200 && hypot(x, z) < 100 && hypot(x, z) > 0);
+    CHECK(ticks - turned >= (3000 - 100) / 0x3C - 1);
+    /* mode 9 (Subpl_dir) turns toward the point and arrives without moving */
+    PeReActorDestination look = {.moving = 1, .mode = 9, .x = 0, .z = 3000, .retail = 1, .turn = 0x58};
+    x = 0, z = 0, facing = 0;
+    for (ticks = 0; ticks < 100 && !pe_re_actor_destination_step(&look, &x, &z, &facing); ticks++) {}
+    CHECK(ticks < 100 && x == 0 && z == 0 && ((facing - 3072) & 4095) <= 0x15E);
+}
+
+static void test_kendo_player_control(const char *store) {
+    static PeReSession s;
+    char why[128] = "";
+    CHECK(!pe_re_session_start(&s, store, pe_re_game_named("re2"), 0, why, sizeof why));
+    if (!s.game) return;
+    if (pe_re_session_enter(&s, store, 0, 1, 0, -16000, -14000, 0, why, sizeof why)) {
+        CHECK(0);
+        pe_re_session_end(&s);
+        return;
+    }
+    int locked = 0, approached = 0, arrived = 0, returned = 0, cut = 0, kendo_animated = 0;
+    for (int tick = 0; tick < 2400; tick++) {
+        const int moving = s.run.player_dest.moving;
+        s.key_trg = tick % 30 == 15 ? 0xFFFFFFFFu : 0; /* advance cutscene dialogue */
+        pe_re_session_step(&s, store, s.x, s.z, 0, why, sizeof why);
+        if (pe_re_session_tick(&s) == PE_RE_CAMERA) cut = 1;
+        if (pe_re_session_controls_locked(&s)) locked = 1;
+        kendo_animated |= s.run.scene[0].active && s.run.scene[0].elapsed > 1;
+        if (s.run.player_dest.moving) {
+            CHECK(!s.run.arrived[0]);
+            if (s.moved && hypot(s.x - s.run.player_dest.x, s.z - s.run.player_dest.z) > 500) approached = 1;
+        } else if (moving && s.run.arrived[0]) {
+            /* RE2 walks stop within 100 of the point (Spl_sce_mv02); mode 9 only turns toward it */
+            CHECK(s.run.player_dest.mode == 9 || hypot(s.x - s.run.player_dest.x, s.z - s.run.player_dest.z) < 100);
+            arrived = 1;
+        }
+        s.moved = 0;
+        if (locked && !pe_re_session_controls_locked(&s)) {
+            returned = 1;
+            break;
+        }
+    }
+    CHECK(locked && approached && arrived && cut && returned && kendo_animated);
+
+    /* Exercise Kendo's authored turn in procedure 30 independently of the room trigger. */
+    pe_re_scd_exec(s.logic, &s.run, 2, 30);
+    int turning = 0;
+    for (int tick = 0; tick < 120 && !turning; tick++) {
+        const int16_t *kendo = s.run.works[2];
+        const int x = kendo[PE_RE_MEMBER_POS_X], z = kendo[PE_RE_MEMBER_POS_Z];
+        pe_re_session_tick(&s);
+        const PeReActorDestination *dest = &s.run.enemy_dest[0];
+        if (dest->moving && dest->mode == PE_RE_DEST_TURN) {
+            CHECK(kendo[PE_RE_MEMBER_POS_X] == x && kendo[PE_RE_MEMBER_POS_Z] == z);
+            CHECK(dest->x == 440 && dest->z == 64);
+            turning = 1;
+        }
+    }
+    CHECK(turning);
+    char bank[PE_IMP_ID_MAX];
+    PeImpAnimation clips = {0};
+    CHECK(!pe_re_session_enemy_room_move(&s, 0, bank, sizeof bank));
+    CHECK(!strcmp(bank, "re2:roomanim/101-0-p0"));
+    CHECK(!pe_imp_catalog_animation(store, bank, &clips, why, sizeof why));
+    if (clips.moves > 12) {
+        CHECK(clips.move[11].frames == 15);
+        CHECK(clips.move[12].frames == 34);
+    } else CHECK(0);
+    pe_imp_animation_free(&clips);
+
+    unsigned death_moves = 0;
+    for (int tick = 0; tick < 120 && death_moves != 3; tick++) {
+        pe_re_session_tick(&s);
+        const PeReSceneMotion *motion = &s.run.scene[0];
+        if (!motion->active || !motion->direct || (motion->move != 11 && motion->move != 12)) continue;
+        CHECK(motion->bank == PE_RE_CLIP_ROOM);
+        death_moves |= 1u << (motion->move - 11);
+    }
+    CHECK(death_moves == 3);
+    pe_re_session_end(&s);
+}
+
+static void test_climb_camera_floors(const char *store) {
+    for (int player = 0; player < 2; player++) {
+        char id[PE_IMP_ID_MAX];
+        pe_re_logic_id("re2", 0, 0x18, player, id, sizeof id);
+        PeImpRoomLogic *room = NULL;
+        CHECK(!pe_imp_catalog_roomlogic(store, id, &room, NULL, 0));
+        if (!room) continue;
+        /* The dumpster camera's two switch polygons both contain this point. */
+        CHECK(pe_re_camera_at(room, 7, 0, -21000, -7000) == 7);
+        CHECK(pe_re_camera_at(room, 8, 0, -21000, -7000) == 7);
+        CHECK(pe_re_camera_at(room, 7, 1, -21000, -7000) == 8);
+        CHECK(pe_re_camera_at(room, 8, 1, -21000, -7000) == 8);
+        free(room);
+    }
+}
+
+static void test_reciprocal_camera_overlap(const char *store) {
+    static const struct {
+        unsigned stage, room;
+        int a, b, x, overlap_z, forward_z, reverse_z;
+    } cases[] = {
+        {0, 0x0a, 13, 14, -17400, 310, 1000, 0},
+        {5, 0x03, 8, 10, -16410, -16490, -18530, -13210},
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+        for (int player = 0; player < 2; player++) {
+            char id[PE_IMP_ID_MAX];
+            pe_re_logic_id("re2", cases[i].stage, cases[i].room, player, id, sizeof id);
+            PeImpRoomLogic *room = NULL;
+            CHECK(!pe_imp_catalog_roomlogic(store, id, &room, NULL, 0));
+            if (!room) continue;
+            const int a = cases[i].a, b = cases[i].b, x = cases[i].x, seam = cases[i].overlap_z;
+            CHECK(pe_re_camera_at(room, a, 0, x, seam) == a);
+            CHECK(pe_re_camera_at(room, a, 0, x, cases[i].forward_z) == b);
+            CHECK(pe_re_camera_at(room, b, 0, x, seam) == b);
+            CHECK(pe_re_camera_at(room, b, 0, x, cases[i].reverse_z) == a);
+            free(room);
+        }
+    }
+}
+
+static void test_enemy_room_bindings(const char *store) {
+    static PeReSession s;
+    s.game = pe_re_game_named("re2");
+    char asset[PE_IMP_ID_MAX];
+    /* Kendo's room has player and enemy-slot-zero bindings in the same record. */
+    s.room = 1;
+    CHECK(!pe_imp_catalog_roomlogic(store, "re2:logic/101-0", &s.logic, NULL, 0));
+    if (s.logic) {
+        CHECK(!pe_re_session_player_room_move(&s, asset, sizeof asset));
+        CHECK(!pe_re_session_enemy_room_move(&s, 0, asset, sizeof asset));
+        CHECK(!strcmp(asset, "re2:roomanim/101-0-p0"));
+        CHECK(pe_re_session_enemy_room_move(&s, 1, asset, sizeof asset) == -1);
+        free(s.logic);
+        s.logic = NULL;
+    }
+    /* The final Tyrant room binds player and partner. No enemy owns this bank. */
+    s.stage = 6, s.room = 2;
+    CHECK(!pe_imp_catalog_roomlogic(store, "re2:logic/702-0", &s.logic, NULL, 0));
+    if (s.logic) {
+        CHECK(pe_re_session_enemy_room_move(&s, 0, asset, sizeof asset) == -1);
+        free(s.logic);
+        s.logic = NULL;
+    }
+}
+
+static void test_ground_enemy_assets(const char *store) {
+    static const unsigned kinds[] = {0x24, 0x2e, 0x39, 0x25};
+    for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; i++) {
+        char id[PE_IMP_ID_MAX], why[128];
+        PeImpModel model = {0};
+        PeImpAnimation animation = {0};
+        snprintf(id, sizeof id, "re2:enemy/em%02x", kinds[i]);
+        CHECK(!pe_imp_catalog_model(store, id, &model, why, sizeof why));
+        snprintf(id, sizeof id, "re2:enemy/em%02x/moves", kinds[i]);
+        CHECK(!pe_imp_catalog_animation(store, id, &animation, why, sizeof why));
+        const unsigned walk = kinds[i] == 0x25 ? 2 : 1;
+        CHECK(model.bones == animation.bones && animation.moves > walk && animation.move[walk].frames);
+        for (unsigned b = 0; b < model.bones; b++)
+            CHECK(model.parent[b] < (int)b && (!b || model.parent[b] >= 0));
+        for (unsigned b = 0; b < model.parts && b < model.bones; b++)
+            CHECK(!model.part[b].tri_skin && !model.part[b].quad_skin);
+        pe_imp_model_free(&model);
+        pe_imp_animation_free(&animation);
+    }
+}
+
+static void test_ground_enemy_variants(void) {
+    static PeReSession s;
+    s.game = pe_re_game_named("re2");
+    s.room = 1;
+    const PeRe2RoomCollision room = {0};
+    int16_t *work = s.run.works[2];
+    work[0] = 1;
+    static const unsigned kinds[] = {0x24, 0x2e, 0x39, 0x25};
+    for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; i++) {
+        const unsigned kind = kinds[i];
+        PeReEnemyPlacement enemy = {.kind = kind};
+        work[PE_RE_MEMBER_ID] = kind;
+        s.run.em_alerted[0] = 0;
+        CHECK(!pe_re_session_chase(&s, &room, &enemy, 1, -2400, 0, 0));
+        CHECK(!pe_re_session_chase(&s, &room, &enemy, 1, 2400, 0, 1));
+        enemy.behaviour = 0x4000;
+        CHECK(!pe_re_session_chase(&s, &room, &enemy, 1, 2400, 0, 0));
+        enemy.behaviour = 0;
+        work[PE_RE_MEMBER_ROUTINE0] = 8;
+        CHECK(!pe_re_session_chase(&s, &room, &enemy, 1, 2400, 0, 0));
+        work[PE_RE_MEMBER_ROUTINE0] = 1;
+        for (int tick = 0; tick < 6; tick++)
+            CHECK(pe_re_session_chase(&s, &room, &enemy, 1, 2400, 0, 0) == 1);
+        CHECK(enemy.x > 0 && enemy.z == 0 && enemy.dir == 0);
+        if (kind == 0x24 || kind == 0x25) {
+            enemy.behaviour = kind == 0x25 ? 3 : 2;   /* mounted variants need their own routines */
+            CHECK(!pe_re_session_chase(&s, &room, &enemy, 1, 2400, 0, 0));
+        }
+    }
+}
+
+static void test_movie_script(void) {
+    /* Main proc 1 requests two movies, then sets a flag. The every-frame
+     * procedure must resume after each request instead of restarting. */
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 4, 0, 6, 0,
+        0x01, 0,
+        0x6f, 8,
+        0x6f, 11,
+        0x22, 4, 0x30, 1,
+        0x01, 0
+    };
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.movie_request == 9 && !pe_re_flag(&flags, 4, 0x30));
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.movie_request == 12 && !pe_re_flag(&flags, 4, 0x30));
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!run.movie_request && pe_re_flag(&flags, 4, 0x30));
+    free(logic);
+}
+
+/* System and status bits the US game owns (bio2-ds def/FLAG.H; script bit n is 1 << (31 - n)).
+ * Main proc 0 (task 1, runs on across frames): if SYS_ALT_DATA_SET (system bit 25, set at boot) ->
+ * Common bit 0x31; then wsleep / wsleeping -> 0x32, which waits for the voice as well as the message
+ * (SCE1.C Wsleeping; it ends the frame's run either way, so 0x32 comes a frame after the wait).
+ * Main proc 1 (every frame): if STAT_XA_VOICE (status 26) -> 0x33; if STAT_EASY_MODE (status 5) -> 0x34. */
+static void test_system_and_voice_bits(void) {
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 4, 0, 26, 0,
+        0x06, 0, 10, 0, 0x21, 0, 25, 1, 0x22, 4, 0x31, 1, 0x08, 0,
+        0x0b, 0x0c,
+        0x22, 4, 0x32, 1,
+        0x01, 0,
+        0x06, 0, 10, 0, 0x21, 1, 26, 1, 0x22, 4, 0x33, 1, 0x08, 0,
+        0x06, 0, 10, 0, 0x21, 1, 5, 1, 0x22, 4, 0x34, 1, 0x08, 0,
+        0x01, 0
+    };
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_flag_set(&flags, PE_RE_FG_STATUS, PE_RE_STAT_XA_VOICE, 1);   /* no audio host: the flag itself */
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ALT_DATA_SET) && pe_re_flag(&flags, 4, 0x31));
+    CHECK(!pe_re_flag(&flags, 4, 0x32));                   /* wsleeping waits on STAT_XA_VOICE */
+
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x33) && !pe_re_flag(&flags, 4, 0x34) && !pe_re_flag(&flags, 4, 0x32));
+
+    pe_re_flag_set(&flags, PE_RE_FG_STATUS, PE_RE_STAT_XA_VOICE, 0);
+    pe_re_flag_set(&flags, 4, 0x33, 0);
+    run.voice_managed = 1, run.voice_busy = 1;            /* the host's audio: a voice line playing */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x33));                    /* STAT_XA_VOICE reads the voice */
+    CHECK(!pe_re_flag(&flags, 4, 0x34));                   /* STAT_EASY_MODE doesn't */
+    CHECK(!pe_re_flag(&flags, 4, 0x32));                   /* still waiting */
+
+    pe_re_flag_set(&flags, 4, 0x33, 0);
+    run.voice_busy = 0;                                    /* the line ends */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!pe_re_flag(&flags, 4, 0x33) && !pe_re_flag(&flags, 4, 0x32));
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x32));
+    free(logic);
+}
+
+/* The condition checks the audit found missing: cmp AND, Dir_ck, Sce_Item_cmp, Sce_em_pos_ck, Poison_ck. */
+typedef struct { int count; const PeRe2RoomCollision *walls; } CheckHost;
+static int check_count(void *ctx) { return ((const CheckHost *)ctx)->count; }
+static const PeRe2RoomCollision *check_walls(void *ctx) { return ((const CheckHost *)ctx)->walls; }
+
+static void put_if(uint8_t *rdt, int *at, const uint8_t *cond, int n, uint8_t bit) {
+    const uint8_t head[] = { 0x06, 0, (uint8_t)(n + 6), 0 }, tail[] = { 0x22, 4, bit, 1, 0x08, 0 };
+    memcpy(rdt + *at, head, 4), *at += 4;
+    memcpy(rdt + *at, cond, (size_t)n), *at += n;
+    memcpy(rdt + *at, tail, 6), *at += 6;
+}
+
+static PeImpRoomLogic *condition_room(void) {
+    static uint8_t rdt[400];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 104;
+    const uint8_t setup[] = {
+        0x2e, 1, 0, 0x32, 0, 0, 0, 0, 0, 0, 0, 0x33, 0, 0, 0, 0, 0, 0, 0,   /* the player at 0, 0 facing 0 */
+        0x2e, 3, 0, 0x32, 0, 0xd0, 0x07, 0, 0, 0, 0,                         /* enemy 0 at x 2000 */
+        0x2e, 1, 0, 0x24, 8, 6, 0                                            /* work 8 = 6 */
+    };
+    memcpy(rdt + at, setup, sizeof setup), at += (int)sizeof setup;
+    const uint8_t east[] = { 0x39, 0, 0xe8, 0x03, 0, 0, 0, 0x01 };           /* x 1000, z 0: angle 0 */
+    const uint8_t south[] = { 0x39, 0, 0, 0, 0xe8, 0x03, 0, 0x01 };          /* x 0, z 1000: angle 0xC00 */
+    const uint8_t diag_in[] = { 0x39, 0, 0xe8, 0x03, 0x18, 0xfc, 0x01, 0x02 }; /* (1000, -1000): 0x200, within 0x201 */
+    const uint8_t diag_out[] = { 0x39, 0, 0xe8, 0x03, 0x18, 0xfc, 0xff, 0x01 }; /* not within 0x1FF */
+    const uint8_t and_hit[] = { 0x23, 0, 8, 6, 2, 0 }, and_miss[] = { 0x23, 0, 8, 6, 1, 0 };
+    const uint8_t armed[] = { 0x81, 1, 0 }, five[] = { 0x81, 0, 5 };
+    const uint8_t sight[] = { 0x85, 0, 2, 0, 0, 0x84 }, poison[] = { 0x86 };
+    put_if(rdt, &at, east, 8, 0x40);
+    put_if(rdt, &at, south, 8, 0x41);
+    put_if(rdt, &at, diag_in, 8, 0x42);
+    put_if(rdt, &at, diag_out, 8, 0x43);
+    put_if(rdt, &at, and_hit, 6, 0x44);
+    put_if(rdt, &at, and_miss, 6, 0x45);
+    put_if(rdt, &at, armed, 3, 0x46);
+    put_if(rdt, &at, five, 3, 0x47);
+    put_if(rdt, &at, sight, 6, 0x48);
+    put_if(rdt, &at, poison, 1, 0x49);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);                            /* proc 1: just evt_end */
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    if (!builder) return NULL;
+    if (pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at)) return NULL;
+    return pe_imp_logic_finish(builder);
+}
+
+static unsigned condition_bits(const PeImpRoomLogic *logic, const PeReScdHost *host) {
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, host, &run);
+    unsigned bits = 0;
+    for (unsigned i = 0; i < 10; i++) bits |= (unsigned)pe_re_flag(&flags, 4, 0x40 + i) << i;
+    return bits;
+}
+
+static void test_condition_checks(void) {
+    PeImpRoomLogic *logic = condition_room();
+    CHECK(logic);
+    if (!logic) return;
+    static PeRe2RoomCollision wall;
+    wall.count = 1;
+    wall.entries[0] = (PeRe2Collider){ 900, -100, 1100, 100, 0, 0, 1, 0x8000, 1 };   /* between them */
+
+    /* no host: the count isn't known (counts as 1), nothing walls the line */
+    unsigned b = condition_bits(logic, NULL);
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 8));
+
+    CheckHost five = { 5, &wall };
+    const PeReScdHost h5 = { .ctx = &five, .equipped_count = check_count, .collision = check_walls };
+    b = condition_bits(logic, &h5);
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 7));          /* 5 loaded; the wall blocks */
+
+    CheckHost empty = { 0, &wall };
+    wall.entries[0].id = 0x0200;                                             /* another attribute: not tested */
+    const PeReScdHost h0 = { .ctx = &empty, .equipped_count = check_count, .collision = check_walls };
+    b = condition_bits(logic, &h0);
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 8));                     /* 0 loaded: neither item check */
+    free(logic);
+}
+
+/* Weapon_chg asks the host for the weapon by item, then for none (0); it isn't skipped. */
+typedef struct { uint16_t item[4]; int count; } EquipLog;
+static void log_equip(void *ctx, uint16_t item) {
+    EquipLog *l = ctx;
+    if (l->count < 4) l->item[l->count++] = item;
+}
+
+static void test_weapon_change(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 10, 0,
+        0x5a, 0x0f, 0x5a, 0x00,                            /* the SMG, then nothing */
+        0x01, 0,
+        0x01, 0                                            /* proc 1 */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    EquipLog log = {0};
+    const PeReScdHost host = {.ctx = &log, .equip = log_equip};
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(log.count == 2 && log.item[0] == 0x0f && log.item[1] == 0);
+    CHECK(run.skipped == 0);
+    pe_re_scd_run(logic, &flags, NULL, &run);                /* no host: nothing to ask, still not skipped */
+    CHECK(run.skipped == 0);
+    free(logic);
+}
+
+/* Se_vol toggles: the first scales the room's effects to its percent, the next puts them back. */
+static void test_effect_volume(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 11, 0,
+        0x80, 50,                                          /* down to half */
+        0x09, 0, 2, 0,                                     /* sleep 2 frames */
+        0x0a, 0, 0,                                        /* (its sleeping) */
+        0x80, 30,                                          /* back to full: the percent is ignored */
+        0x01, 0,
+    };
+    uint8_t body[sizeof script];
+    memcpy(body, script, sizeof script);
+    body[2] = 17;                                          /* proc 1 after the evt_end */
+    memcpy(rdt + 100, body, sizeof body);
+    rdt[117] = 0x01, rdt[118] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    CHECK(pe_re_scd_effect_gain(NULL) == 1.0f);
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && pe_re_scd_effect_gain(&run) == 0.5f);
+    for (int i = 0; i < 4; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && pe_re_scd_effect_gain(&run) == 1.0f);
+    free(logic);
+}
+
+/* Screen fades, as MAIN.C System_trans steps them: fade 0 rises from 0 in red only (subtract), fade 1
+ * falls from the top in white (add) and goes off once it passes 0; fade_adjust sets a brightness. */
+static void test_screen_fades(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 22, 0,
+        0x53, 0, 2, 4, 0x00, 0x10,                         /* fade 0: subtract, red, +0x1000 a frame */
+        0x53, 1, 1, 7, 0x00, 0xd0,                         /* fade 1: add, white, -0x3000 a frame */
+        0x74, 2, 0x80, 0x3f,                               /* fade 2: brightness 0x3F80 (level 127) */
+        0x01, 0,
+        0x01, 0                                            /* proc 1 */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    int blend = -1;
+    uint8_t rgb[3];
+    CHECK(!pe_re_scd_fade(&run, 0, &blend, rgb));            /* nothing drawn before the first frame */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_scd_fade(&run, 0, &blend, rgb) && blend == 2 && rgb[0] == 0 && rgb[1] == 0);
+    CHECK(pe_re_scd_fade(&run, 1, &blend, rgb) && blend == 1 && rgb[0] == 0xa0 && rgb[2] == 0xa0);   /* from 0x5000 */
+    CHECK(pe_re_scd_fade(&run, 2, &blend, rgb) && rgb[0] == 0 && rgb[1] == 0);   /* no mask: black */
+    CHECK(!pe_re_scd_fade(&run, 3, NULL, NULL));
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_scd_fade(&run, 0, NULL, rgb) && rgb[0] == 0x20 && rgb[2] == 0);
+    CHECK(pe_re_scd_fade(&run, 1, NULL, rgb) && rgb[1] == 0x40);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!pe_re_scd_fade(&run, 1, NULL, NULL));             /* 0x2000 - 0x3000: below 0, off */
+    CHECK(pe_re_scd_fade(&run, 0, NULL, rgb) && rgb[0] == 0x40);
+    free(logic);
+}
+
+/* Sce_shake_on lasts the frame it's asked for: 3 left and 2 up, then nothing; a slide the other way
+ * (negative) does nothing, as line_trans skips it. */
+static void test_screen_shake(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 15, 0,
+        0x5c, 3, 2,                                        /* this frame: 3 left, 2 up */
+        0x09, 0, 1, 0, 0x0a, 0, 0,                         /* the next frame: nothing */
+        0x5c, 0xfd, 0,                                     /* then a slide of -3: skipped */
+        0x01, 0,
+    };
+    uint8_t body[sizeof script];
+    memcpy(body, script, sizeof script);
+    body[2] = (uint8_t)sizeof script;                      /* proc 1 after the evt_end */
+    memcpy(rdt + 100, body, sizeof body);
+    rdt[100 + sizeof script] = 0x01;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    int dx = 0, dy = 0;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && pe_re_scd_shake(&run, &dx, &dy) && dx == -3 && dy == -2);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!pe_re_scd_shake(&run, &dx, &dy));
+    for (int i = 0; i < 3; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && !pe_re_scd_shake(&run, NULL, NULL));
+    free(logic);
+}
+
+/* A room whose main script's procedure 0 is `code` then evt_end; procedure 1 only ends. */
+static PeImpRoomLogic *script_room(const uint8_t *code, size_t n) {
+    static uint8_t rdt[700];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const size_t end = 4 + n + 2;
+    if (100 + end + 1 > sizeof rdt) return NULL;
+    const uint8_t head[] = { 4, 0, (uint8_t)end, 0 };
+    memcpy(rdt + 100, head, 4);
+    memcpy(rdt + 104, code, n);
+    rdt[104 + n] = 0x01;
+    rdt[100 + end] = 0x01;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    if (!builder) return NULL;
+    if (pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt)) return NULL;
+    return pe_imp_logic_finish(builder);
+}
+
+/* SCE2.C's actor opcodes: Flr_set, Super_set / reset / on (parenting by yaw), Parts_set, Plc_neck,
+ * Kage_set, Col_chg_set, Plc_gun, Plc_gun_eff, Rbj_reset. */
+static void test_actor_looks(void) {
+    const uint8_t code[] = {
+        0x38, 2, 1, 0x38, 3, 0,                                          /* floor 2 sound on, 3 off */
+        0x2e, 1, 0, 0x32, 0, 0xe8, 0x03, 0, 0, 0, 0,                     /* the player at x 1000 */
+        0x33, 0, 0, 0, 0x00, 0x04, 0, 0,                                 /* facing 0x400 */
+        0x2e, 3, 0,                                                      /* enemy 0 rides on the player: */
+        0x48, 0, 0x40, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0x04, 0, 0,       /* 100 along its x, turned 0x400 */
+        0x6e, 0, 3, 5, 0x11, 0x11, 0x6e, 0, 3, 5, 0x34, 0x12,            /* part 3 field 5: the latest kept */
+        0x41, 5, 2, 0, 0, 0, 0, 0, 0x22, 0x11,                           /* neck: trace the partner */
+        0x60, 3, 0, 10, 20, 30, 0, 1, 0x80, 0, 4, 0, 0xfc, 0xff,         /* enemy 0's shadow */
+        0x45, 1, 2, 3, 4,                                                /* its colour cycle */
+        0x4a, 7, 0x63, 0x6c,                                             /* aiming, step 7; gun_eff; rbj */
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    const PeReLooks *lk = &run.looks;
+    CHECK(run.skipped == 0);
+    CHECK(lk->floor_set[2] == 1 && lk->floor_set[3] == 2 && lk->floor_set[0] == 0);
+    int x, y, z, dir;
+    CHECK(lk->super[2] == 0x140);
+    CHECK(pe_re_scd_world(&run, 2, &x, &y, &z, &dir) && x == 1000 && y == 0 && z == -100 && dir == 0x800);
+    CHECK(lk->nparts == 1 && lk->part_edit[0].work == 2 && lk->part_edit[0].part == 3 &&
+          lk->part_edit[0].field == 5 && lk->part_edit[0].value == 0x1234);
+    CHECK(lk->neck[2].set && lk->neck[2].mode == 5 && lk->neck[2].point[0] == 1 && lk->neck[2].point[1] == -0x8000 &&
+          lk->neck[2].attr == 0x1122);
+    CHECK(lk->shadow[2].set && lk->shadow[2].rgb[2] == 30 && lk->shadow[2].half_x == 0x100 &&
+          lk->shadow[2].half_z == 0x80 && lk->shadow[2].off_x == 4 && lk->shadow[2].off_z == -4);
+    {   /* pe_re_scd_shadows resolves work 2 (on parent at 1000,0,-100 facing 0x800 = 180 deg,
+         * so rotated off=(4,-4) flips to (-4,+4)) and drops dead/zero-rgb/zero-size shadows. */
+        run.works[2][0] = 1;
+        PeReActorShadow sh[4];
+        int n = pe_re_scd_shadows(&run, sh, 4);
+        CHECK(n == 1 && sh[0].work == 2 && sh[0].r == 10 && sh[0].g == 20 && sh[0].b == 30);
+        CHECK(sh[0].half_x == 0x100 && sh[0].half_z == 0x80);
+        CHECK(fabs(sh[0].x - 996.0) < 0.01 && fabs(sh[0].y - 0.0) < 0.01 && fabs(sh[0].z - (-96.0)) < 0.01);
+        run.em_dead[0] = 1;
+        CHECK(pe_re_scd_shadows(&run, sh, 4) == 0);
+        run.em_dead[0] = 0;
+        run.looks.shadow[2].rgb[0] = run.looks.shadow[2].rgb[1] = run.looks.shadow[2].rgb[2] = 0;
+        CHECK(pe_re_scd_shadows(&run, sh, 4) == 0);
+    }
+    CHECK(lk->color_cycle[2].set && lk->color_cycle[2].ctr == 1 && lk->color_cycle[2].num == 4);
+    CHECK(run.works[2][PE_RE_MEMBER_ROUTINE0] == 4 && run.works[2][PE_RE_MEMBER_ROUTINE1] == 7);
+    CHECK(lk->rbj_resets == 1);
+    {   /* Plc_neck resolved for drawing: the head's turn from the body, clamped as a neck can. */
+        int16_t yaw, pitch;
+        PeReScdRun *r = &run;
+        memset(r->looks.super, 0, sizeof r->looks.super);
+        memset(&r->looks.neck[2], 0, sizeof r->looks.neck[2]);
+        r->looks.neck[2].set = 1, r->looks.neck[2].mode = 1;
+        r->looks.neck[2].point[0] = 1000, r->looks.neck[2].point[1] = -2600, r->looks.neck[2].point[2] = -1000;
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == 512 && pitch == 0);   /* 45 deg left */
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 512, &yaw, &pitch) == 0 && yaw == 0);           /* already facing */
+        r->looks.neck[2].point[0] = -1000, r->looks.neck[2].point[2] = 0;                    /* behind: clamped */
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && (yaw == PE_RE_NECK_YAW_MAX || yaw == -PE_RE_NECK_YAW_MAX));
+        r->looks.neck[2].point[0] = 1000, r->looks.neck[2].point[1] = 0;                     /* at the feet: down */
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == 0 && pitch == PE_RE_NECK_PITCH_MAX);
+        r->looks.neck[2].mode = 0;                                                            /* front */
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) == 0 && yaw == 0 && pitch == 0);
+        r->looks.neck[2].mode = 5;                                                            /* trace */
+        r->looks.neck[2].point[0] = 0, r->looks.neck[2].point[1] = -0x8000, r->looks.neck[2].point[2] = 0;
+        r->works[0][PE_RE_MEMBER_POS_X] = 0, r->works[0][PE_RE_MEMBER_POS_Y] = 0, r->works[0][PE_RE_MEMBER_POS_Z] = 2000;
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == -PE_RE_NECK_YAW_MAX && pitch == 0);
+        r->looks.neck[2].point[0] = 5;                                                        /* an absent enemy */
+        r->works[5][0] = 0;
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) == 0);
+        CHECK(pe_re_scd_neck(r, 40, 0, 0, 0, 0, &yaw, &pitch) == 0);                        /* not a look actor */
+    }
+    {   /* Parts_set read with the works' member numbers: Be_flg hides, 11-13 offset, 14-16 angles. */
+        PeReScdRun *r = &run;
+        r->looks.nparts = 0;
+        const PeRePartEdit e[] = {{2, 3, 0, 0}, {2, 4, 12, 50}, {2, 4, 15, 0x100}, {2, 5, 5, 9},
+                                  {3, 4, 12, 70}, {2, 6, 0, 0}, {2, 6, 0, 1}};
+        memcpy(r->looks.part_edit, e, sizeof e);
+        r->looks.nparts = (int)(sizeof e / sizeof e[0]);
+        PeReSceneActor a = {0};
+        pe_re_scd_part_edits(r, 2, &a);
+        CHECK(a.part_hidden == 1u << 3);
+        CHECK(a.nedits == 1 && a.edit[0].part == 4 && a.edit[0].pos_set == 2 && a.edit[0].pos[1] == 50 &&
+              a.edit[0].rot_set == 2 && a.edit[0].rot[1] == 0x100);
+        pe_re_scd_part_edits(r, 3, &a);
+        CHECK(a.part_hidden == 0 && a.nedits == 1 && a.edit[0].pos[1] == 70);
+        r->looks.nparts = 0;
+    }
+    free(logic);
+
+    const uint8_t off[] = {                                              /* off the parent, then onto it */
+        0x2e, 1, 0, 0x32, 0, 0xe8, 0x03, 0, 0, 0, 0, 0x33, 0, 0, 0, 0x00, 0x04, 0, 0,
+        0x2e, 3, 0, 0x48, 0, 0x40, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x49, 0, 1, 0, 2, 0, 3, 0,                                       /* reset: stays at (1000, -100) */
+        0x2e, 3, 1, 0x72, 0, 0x40, 0, 0, 0, 0, 0, 200, 0, 0, 0, 0, 0x01, 0, 0,   /* enemy 1 200 ahead */
+    };
+    logic = script_room(off, sizeof off);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && run.looks.super[2] == 0);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_X] == 1000 && run.works[2][PE_RE_MEMBER_POS_Z] == -100);
+    CHECK(run.works[2][14] == 1 && run.works[2][PE_RE_MEMBER_CDIR_Y] == 2 && run.works[2][16] == 3);
+    CHECK(run.works[3][PE_RE_MEMBER_POS_X] == 1200 && run.works[3][PE_RE_MEMBER_POS_Z] == 0 &&
+          run.works[3][PE_RE_MEMBER_CDIR_Y] == 0x500);
+    free(logic);
+
+    /* Full 3D Super_on + Super_set rotation (parent pitched 90 deg around X = 0x400:
+     * local +Y=(0, 100, 0) maps to (0, 0, +100); local pitch +0x200 composes to 0x600)
+     * and Col_chg_set colour-cycle stepping + PeReSceneActor propagation. */
+    const uint8_t rot3d[] = {
+        0x2e, 1, 0, 0x32, 0, 0, 0, 0, 0, 0, 0,                           /* player at origin */
+        0x33, 0, 0x00, 0x04, 0, 0, 0, 0,                                 /* player pitched rx=0x400 (+90 deg) */
+        0x2e, 3, 0,                                                      /* enemy 0: Super_on local (0,100,0), rx=0x200 */
+        0x72, 0, 0x40, 0, 0, 0, 100, 0, 0, 0, 0x00, 0x02, 0, 0, 0, 0,
+        0x2e, 3, 1,                                                      /* enemy 1: Super_set on player, local (0,100,0), rx=0x100 */
+        0x48, 0, 0x40, 0, 0, 0, 100, 0, 0, 0, 0x00, 0x01, 0, 0, 0, 0,
+        0x45, 0x07, 0, 0, 3,                                             /* ping-pong colour cycle (red boosted, 3 steps, wait=0) */
+    };
+    logic = script_room(rot3d, sizeof rot3d);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    /* Rx(+90): (0, 100, 0) -> (0, 0, +100); composed rx = 0x400 + 0x200 = 0x600. */
+    CHECK(run.works[2][PE_RE_MEMBER_POS_X] == 0 && run.works[2][PE_RE_MEMBER_POS_Y] == 0 &&
+          run.works[2][PE_RE_MEMBER_POS_Z] == 100);
+    CHECK(run.works[2][14] == 0x600 && run.works[2][PE_RE_MEMBER_CDIR_Y] == 0 && run.works[2][16] == 0);
+    int wx = 0, wy = 0, wz = 0, wrx = 0, wry = 0, wrz = 0;
+    CHECK(pe_re_scd_world_rot(&run, 3, &wx, &wy, &wz, &wrx, &wry, &wrz));
+    CHECK(wx == 0 && wy == 0 && wz == 100 && wrx == 0x500 && wry == 0 && wrz == 0);
+    uint8_t tint0[3] = {0}, tint1[3] = {0};
+    CHECK(pe_re_scd_color_tint(&run, 3, tint0) == 1);
+    CHECK(tint0[0] == 255 && tint0[1] == 144 && tint0[2] == 144);
+    /* Step two ticks: ping-pong cnt 0 -> 1 -> 2, brightness rises to 255. */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_scd_color_tint(&run, 3, tint1) == 1 && tint1[1] == 255);
+    /* Verify PeReSceneActor exposes both 3D pitch/roll and colour tint. */
+    run.works[3][0] = 1;
+    run.works[3][PE_RE_MEMBER_ID] = 0x3f;
+    PeReSceneActor actors[4];
+    int nact = pe_re_scd_scene_actors(&run, actors, 4);
+    CHECK(nact == 1 && actors[0].slot == 1 && actors[0].dir_x == 0x500 && actors[0].z == 100 &&
+          actors[0].color_tint[0] == 255 && actors[0].color_tint[1] == 255);
+    free(logic);
+}
+
+static unsigned s_map_hint = 0xFFFF;
+static void note_map_hint(void *ctx, unsigned map) { (void)ctx; s_map_hint = map; }
+
+/* SCE2.C's room opcodes: the lights (this cut's and a named cut's), Mirror_set, Mizu_div_set,
+ * Sce_scr_move, the line moves (for the frame), Door_model_set, Sce_espr_control / espr3d / espr_task,
+ * St_map_hint. */
+static void test_room_looks(void) {
+    const uint8_t code[] = {
+        0x6a, 0, 1, 12, 0xf4, 0x01,                                      /* this cut's light 1 y = 500 */
+        0x6b, 2, 0x80, 0,                                                /* its light 2's brightness */
+        0x7c, 0, 9, 8, 7, 0,                                             /* its light 0's colour */
+        0x7d, 5, 1, 12, 0x58, 0x02,                                      /* cut 5's light 1 y = 600 */
+        0x7e, 0, 5, 2, 0x40, 0,
+        0x7f, 5, 0, 1, 2, 3,
+        0x6a, 0, 1, 12, 0xbc, 0x02,                                      /* this cut's light 1 y again: 700 */
+        0x73, 1, 100, 0, 0xfb, 0xff, 50, 0,                              /* the mirror */
+        0x5d, 4, 0x6d, 0, 0xf0, 0xff,                                    /* water strips; scroll -16 */
+        0x77, 0, 7, 0, 0x78, 10, 0xfe, 0xff, 1, 0, 0x78, 11, 2, 0, 0, 0, 0x79,   /* line 10; 11 skipped */
+        0x4d, 1, 3, 4, 1, 9, 0x10, 0x08, 0, 0, 10, 0, 20, 0, 30, 0, 0, 0, 0, 0x04, 0, 0,   /* door model 1 */
+        0x52, 1, 2, 3, 4, 5,
+        0x54, 0, 0x02, 0x01, 3, 0, 0x10, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 0xff, 0xff,
+        0x75, 0, 0x02, 0x01, 1, 0, 0x10, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 0, 0,
+        0x82, 3, 0,                                                      /* enemy 0's sprites gone */
+        0x84, 7,
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    flags.work[PE_RE_WORK_CUT] = 3;
+    PeReScdHost host = {0};
+    host.map_hint = note_map_hint;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    const PeReLooks *lk = &run.looks;
+    CHECK(run.skipped == 0);
+    CHECK(lk->nlight == 6);
+    CHECK(lk->light[0].cut == 3 && lk->light[0].kind == PE_RE_LIGHT_POS && lk->light[0].index == 1 &&
+          lk->light[0].axis == 1 && lk->light[0].value == 700);
+    CHECK(lk->light[1].cut == 3 && lk->light[1].kind == PE_RE_LIGHT_KIDO && lk->light[1].index == 2 &&
+          lk->light[1].value == 0x80);
+    CHECK(lk->light[2].kind == PE_RE_LIGHT_COLOR && lk->light[2].rgb[0] == 9 && lk->light[2].rgb[2] == 7);
+    CHECK(lk->light[3].cut == 5 && lk->light[3].value == 600);
+    CHECK(lk->light[4].cut == 5 && lk->light[4].index == 2 && lk->light[4].value == 0x40);
+    CHECK(lk->light[5].cut == 5 && lk->light[5].index == 0 && lk->light[5].rgb[1] == 2);
+    CHECK(lk->mirror.on && lk->mirror.flg == 1 && lk->mirror.pos == 100 && lk->mirror.min == -5 && lk->mirror.max == 50);
+    CHECK(lk->mizu_div == 4 && lk->scroll_set && lk->scroll_y == -16);
+    int dx, dy;
+    CHECK(lk->line_on && lk->line_prio == 7 && lk->nlines == 1);
+    CHECK(pe_re_scd_line(&run, 10, &dx, &dy) && dx == -2 && dy == 1 && !pe_re_scd_line(&run, 11, NULL, NULL));
+    CHECK(lk->door[1].set && lk->door[1].id == 3 && lk->door[1].model == 9 && lk->door[1].attr2 == 0x810 &&
+          lk->door[1].pos[2] == 30 && lk->door[1].dir[1] == 0x400);
+    CHECK(run.works[51][0] == 1 && run.works[51][PE_RE_MEMBER_POS_Y] == 20);
+    {   /* the doors to draw: door 1's model at its work; its attr2 0x10 puts it on door 0 once that is there */
+        PeReDoorModelDraw doors[PE_RE_DOOR_MODELS];
+        CHECK(pe_re_scd_door_models(&run, doors, PE_RE_DOOR_MODELS) == 1 && doors[0].index == 1 && doors[0].model == 9 &&
+              doors[0].x == 10 && doors[0].y == 20 && doors[0].z == 30 && doors[0].dir_y == 0x400 && !doors[0].asset[0]);
+        run.works[50][0] = 1, run.works[50][PE_RE_MEMBER_POS_X] = 1000;     /* door 0's work, not a model */
+        CHECK(pe_re_scd_door_models(&run, doors, PE_RE_DOOR_MODELS) == 1 && doors[0].x == 1010 &&
+              doors[0].y == 20 && doors[0].z == 30 && doors[0].dir_y == 0x400);
+        run.works[50][0] = 0, run.works[50][PE_RE_MEMBER_POS_X] = 0;
+        run.works[51][0] = 0;                                               /* a door gone from the room */
+        CHECK(pe_re_scd_door_models(&run, doors, PE_RE_DOOR_MODELS) == 0);
+        run.works[51][0] = 1;
+        CHECK(pe_re_scd_door_models(&run, doors, 0) == 0);
+    }
+    CHECK(lk->espr_ctrls == 1 && lk->espr_ctrl[4] == 5);
+    CHECK(lk->nespr3d == 1 && lk->espr3d[0].on2 && lk->espr3d[0].kind == 1 && lk->espr3d[0].d0 == 0x102 &&
+          lk->espr3d[0].pos2[2] == 6);
+    CHECK(lk->map_hint == 8 && s_map_hint == 7);
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!pe_re_scd_line(&run, 10, NULL, NULL) && run.looks.nlines == 0 && run.skipped == 0);
+    free(logic);
+}
+
+/* Sce_espr3d_on / on2 start the same sprites as Sce_espr_on: here from the common bank (the room has no
+ * effects of its own), at the scale byte (16 when 0), on the world or a work; Sce_espr_task ends them. */
+static const uint8_t s_fake_frames[] = {0, 1, 3, 0, 0, 0, 0, 0,  0, 1, 4, 0, 0, 0, 0, 0};
+static const uint8_t s_fake_sprites[] = {0, 0, 0, 0};
+static int s_core_asks;
+static int fake_core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEffect *out) {
+    (void)ctx;
+    s_core_asks++;
+    if (id != 0x20 || palette != 1) return -1;
+    *out = (PeImpRe2CoreEffect){.sequence = {.frames = s_fake_frames, .sprites = s_fake_sprites,
+                                             .frame_count = 2, .sprite_count = 1}};
+    return 0;
+}
+
+static void test_espr3d_effects(void) {
+    const uint8_t code[] = {
+        0x54, 4, 0x20, 0x08, 0, 0, 0, 0x30, 100, 0, 0xce, 0xff, 200, 0, 1, 0, 2, 0, 3, 0, 0, 0,   /* world */
+        0x75, 5, 0x20, 0x08, 1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,             /* on the player */
+        0x54, 6, 0x21, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,             /* not in the bank */
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeReScdHost host = {0};
+    host.core_effect = fake_core_effect;
+    s_core_asks = 0;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && run.looks.nespr3d == 3 && s_core_asks == 3);
+    CHECK(run.effect_count == 2);
+    PeReEffect effects[PE_RE_EFFECT_MAX];
+    run.works[0][PE_RE_MEMBER_POS_X] = 1000, run.works[0][PE_RE_MEMBER_CDIR_Y] = 0;
+    CHECK(pe_re_scd_effects(&run, effects) == 2);
+    CHECK(effects[0].id == 0x20 && effects[0].type == 0x08 && effects[0].scale == 0x30 && effects[0].handle == 4 &&
+          !effects[0].tagged && effects[0].x == 100 && effects[0].y == -50 && effects[0].z == 200 &&
+          effects[0].duration == 14 && !effects[0].loop);
+    CHECK(effects[1].scale == 16 && effects[1].tagged && effects[1].attachment == 1 && effects[1].x == 1010);
+    for (int i = 0; i < 13; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.effect_count == 2);
+    pe_re_scd_tick(logic, &flags, &host, &run);                     /* 14 frames: both done */
+    CHECK(run.effect_count == 0);
+    free(logic);
+
+    const uint8_t kill[] = {
+        0x54, 4, 0x20, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x75, 5, 0x20, 0x08, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x82, 1, 0,                                                      /* the player's sprites gone */
+    };
+    logic = script_room(kill, sizeof kill);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].attachment == 0);
+    CHECK(run.looks.nespr3d == 1 && run.looks.espr3d[0].kind == 0);
+    free(logic);
+
+    /* On the player's body (0x40 | part) and the partner's (0x80 | part): the RE2 part's joint, the
+     * offset turned with the body, placed at the body's origin until a host moves it to its bone. */
+    const uint8_t body[] = {
+        0x3a, 1, 0x20, 0x08, 0x4b, 0, 0, 8, 100, 0, 0xec, 0xff, 0, 0, 0, 0,     /* the player's left hand */
+        0x64, 2, 0x20, 0x08, 0x88, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* the partner's head */
+        0x3a, 3, 0x20, 0x08, 0x4f, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* part 15: no such part */
+    };
+    logic = script_room(body, sizeof body);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 1 && run.effect_count == 2);
+    run.works[0][PE_RE_MEMBER_POS_X] = 1000, run.works[0][PE_RE_MEMBER_POS_Z] = 500;
+    run.works[0][PE_RE_MEMBER_CDIR_Y] = 0x400;
+    run.works[1][PE_RE_MEMBER_POS_X] = -300, run.works[1][PE_RE_MEMBER_CDIR_Y] = 0;
+    CHECK(pe_re_scd_effects(&run, effects) == 2);
+    CHECK(effects[0].body_joint == PE_JOINT_HAND_L + 1 && effects[0].body_off[0] == 0 && effects[0].body_off[1] == -20 &&
+          effects[0].body_off[2] == -100 && effects[0].x == 1000 && effects[0].y == -20 && effects[0].z == 400);
+    CHECK(effects[1].body_joint == PE_JOINT_HEAD + 1 && effects[1].x == -300 && effects[1].tagged);
+    free(logic);
+}
+
+/* RDT LIT section (section 9) + Light_*_set(*2) overrides + pe_re_light_sample attenuation. */
+static void test_room_light_sampling(void) {
+    uint8_t rdt[240];
+    memset(rdt, 0, sizeof rdt);
+    rdt[1] = 2; /* 2 cameras */
+    rdt[8 + 9 * 4] = 100;  /* pLit: 2 x 40 bytes at 100..179 */
+    rdt[8 + 16 * 4] = 180; /* pScdx at 180 */
+
+    /* Camera 0 base LIT at 100: ambient (40, 40, 40), light 0 rgb (100, 50, 0) at (1000, 0, 0) kido 2000 */
+    uint8_t *c0 = rdt + 100;
+    c0[4] = 100; c0[5] = 50; c0[6] = 0;
+    c0[13] = 40; c0[14] = 40; c0[15] = 40;
+    c0[16] = (uint8_t)(1000 & 0xFF); c0[17] = (uint8_t)(1000 >> 8);
+    c0[34] = (uint8_t)(2000 & 0xFF); c0[35] = (uint8_t)(2000 >> 8);
+
+    /* Camera 1 base LIT at 140: ambient (20, 30, 80), light 1 rgb (0, 200, 0) at (0, 0, 0) kido 1000 */
+    uint8_t *c1 = rdt + 140;
+    c1[7] = 0; c1[8] = 200; c1[9] = 0;
+    c1[13] = 20; c1[14] = 30; c1[15] = 80;
+    c1[36] = (uint8_t)(1000 & 0xFF); c1[37] = (uint8_t)(1000 >> 8);
+
+    /* Script at 180: override camera 0 light 0 colour to (200, 100, 0), and camera 1 light 1 kido to 0 (off) */
+    rdt[180] = 2; rdt[181] = 0;
+    uint8_t *p = rdt + 182;
+    *p++ = 0x7C; *p++ = 0; *p++ = 200; *p++ = 100; *p++ = 0; *p++ = 0;       /* Light_color_set(0, 200,100,0) */
+    *p++ = 0x7E; *p++ = 0; *p++ = 1; *p++ = 1; *p++ = 0; *p++ = 0;           /* Light_kido_set2(cut=1, idx=1, 0) */
+    *p++ = 0x01; *p++ = 0;
+
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(b && !pe_imp_logic_add(b, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(b);
+    CHECK(logic);
+    if (!logic) return;
+
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+
+    PeReRoomLight l0, l1, none;
+    uint8_t rgb[3];
+    /* Camera 0: base LIT + script colour override (200, 100, 0) at (1000, 0, 0) radius 2000 */
+    CHECK(pe_re_scd_room_light(logic, &run, 0, &l0) && l0.active);
+    CHECK(l0.ambient[0] == 40 && l0.light[0].rgb[0] == 200 && l0.light[0].rgb[1] == 100 &&
+          l0.light[0].pos[0] == 1000 && l0.light[0].kido == 2000);
+    pe_re_light_sample(&l0, 1000.0, 0.0, 0.0, rgb);            /* at light: full ambient + colour */
+    CHECK(rgb[0] == 240 && rgb[1] == 140 && rgb[2] == 40);
+    pe_re_light_sample(&l0, 0.0, 0.0, 0.0, rgb);              /* half radius: ambient + 50% colour */
+    CHECK(rgb[0] == 140 && rgb[1] == 90 && rgb[2] == 40);
+    pe_re_light_sample(&l0, -2000.0, 0.0, 0.0, rgb);          /* past radius: ambient only */
+    CHECK(rgb[0] == 40 && rgb[1] == 40 && rgb[2] == 40);
+
+    /* Camera 1: script turned light 1 kido to 0 -> ambient only */
+    CHECK(pe_re_scd_room_light(logic, &run, 1, &l1) && l1.active && l1.light[1].kido == 0);
+    pe_re_light_sample(&l1, 0.0, 0.0, 0.0, rgb);
+    CHECK(rgb[0] == 20 && rgb[1] == 30 && rgb[2] == 80);
+
+    /* Inactive / missing camera falls back to neutral (255, 255, 255) */
+    CHECK(!pe_re_scd_room_light(logic, &run, 9, &none) && !none.active);
+    pe_re_light_sample(&none, 0.0, 0.0, 0.0, rgb);
+    CHECK(rgb[0] == 255 && rgb[1] == 255 && rgb[2] == 255);
+    free(logic);
+}
+
+/* RDT FLR section (section 11) + Flr_set overrides + pe_re_footstep_sound_id mapping. */
+static void test_floor_surface_footsteps(void) {
+    uint8_t rdt[220];
+    memset(rdt, 0, sizeof rdt);
+    rdt[1] = 1;
+    rdt[8 + 11 * 4] = 100; /* pFlr: u16 count + 3 x 12 bytes = 38 bytes at 100..137 */
+    rdt[8 + 16 * 4] = 140; /* pScdx at 140 */
+
+    /* 3 floor zones:
+     * 0: x=0..1000, z=0..1000, se_no=2 (metal), floor=0
+     * 1: x=1000..2000, z=0..1000, se_no=0x81 (puddle, muted initially), floor=0
+     * 2: x=0..1000, z=0..1000, se_no=3 (wood), floor=1 */
+    uint8_t *flr = rdt + 100;
+    flr[0] = 3;
+    uint8_t *r0 = flr + 2;
+    r0[4] = (uint8_t)(1000 & 0xFF); r0[5] = (uint8_t)(1000 >> 8);
+    r0[6] = (uint8_t)(1000 & 0xFF); r0[7] = (uint8_t)(1000 >> 8);
+    r0[8] = 2; r0[10] = 0;
+    uint8_t *r1 = flr + 14;
+    r1[0] = (uint8_t)(1000 & 0xFF); r1[1] = (uint8_t)(1000 >> 8);
+    r1[4] = (uint8_t)(1000 & 0xFF); r1[5] = (uint8_t)(1000 >> 8);
+    r1[6] = (uint8_t)(1000 & 0xFF); r1[7] = (uint8_t)(1000 >> 8);
+    r1[8] = 0x81; r1[10] = 0;
+    uint8_t *r2 = flr + 26;
+    r2[4] = (uint8_t)(1000 & 0xFF); r2[5] = (uint8_t)(1000 >> 8);
+    r2[6] = (uint8_t)(1000 & 0xFF); r2[7] = (uint8_t)(1000 >> 8);
+    r2[8] = 3; r2[10] = 1;
+
+    /* Init script: Flr_set(0, 0) mutes zone 0; Flr_set(1, 1) enables zone 1. */
+    uint8_t *sc = rdt + 140;
+    sc[0] = 2; sc[1] = 0;
+    const uint8_t init_code[] = {0x38, 0, 0, 0x38, 1, 1, 0x01};
+    memcpy(sc + 2, init_code, sizeof init_code);
+
+    char why[160] = "";
+    PeImpRoomLogic *logic = pe_imp_rdt_logic(PE_IMP_RE2, 0, 0, 0, rdt, sizeof rdt, why, sizeof why);
+    CHECK(logic != NULL);
+    if (!logic) return;
+
+    /* Before script overrides: zone 0 = 2, zone 1 muted = -1, zone 2 on floor 1 = 3, outside = -1. */
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 500.0, 500.0, 0) == 2);
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 1500.0, 500.0, 0) == -1);
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 500.0, 500.0, 1) == 3);
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 3000.0, 500.0, 0) == -1);
+
+    /* After script Flr_set overrides: zone 0 muted (-1), zone 1 unmuted (1), zone 2 unchanged (3). */
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    CHECK(pe_re_scd_floor_surface(logic, &run, 500.0, 500.0, 0) == -1);
+    CHECK(pe_re_scd_floor_surface(logic, &run, 1500.0, 500.0, 0) == 1);
+    CHECK(pe_re_scd_floor_surface(logic, &run, 500.0, 500.0, 1) == 3);
+
+    char id[40];
+    pe_re_footstep_sound_id(0, 0, 0, id, sizeof id);
+    CHECK(strcmp(id, "re2:sound/core00/wave04") == 0);
+    pe_re_footstep_sound_id(0, 0, 1, id, sizeof id);
+    CHECK(strcmp(id, "re2:sound/core00/wave05") == 0);
+    pe_re_footstep_sound_id(1, 2, 1, id, sizeof id);
+    CHECK(strcmp(id, "re2:sound/core01/wave09") == 0);
+    free(logic);
+}
+
+static void test_map_screen(void) {
+    PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.stage = 0;
+    s.room = 0x03;
+
+    /* Mark rooms 1-00, 1-03 (current), 1-0A, and 2-01 visited in Map_flg. */
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re_map_bit(0, 0x00), 1);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re_map_bit(0, 0x03), 1);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re_map_bit(0, 0x0A), 1);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re_map_bit(1, 0x01), 1);
+
+    CHECK(pe_re_session_stage_visited_count(&s, 0) == 3);
+    CHECK(pe_re_session_stage_visited_count(&s, 1) == 1);
+    CHECK(pe_re_session_stage_visited_count(&s, 2) == 0);
+
+    uint8_t rooms[8] = {0};
+    CHECK(pe_re_session_stage_rooms(&s, 0, rooms, 8) == 3);
+    CHECK(rooms[0] == 0x00 && rooms[1] == 0x03 && rooms[2] == 0x0A);
+
+    /* Attach a room logic with two live doors: 1-00 (visited) and 1-05 (new). */
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0x03);
+    PeImpDoor doors[2] = {
+        {.stage = 0, .room = 0x00, .zone = {.id = 1, .sce = 1}},
+        {.stage = 0, .room = 0x05, .zone = {.id = 2, .sce = 1}},
+    };
+    pe_imp_logic_add_door(b, doors, 2);
+    s.logic = pe_imp_logic_finish(b);
+    CHECK(s.logic != NULL);
+
+    char text[256] = "";
+    CHECK(pe_re_session_format_map(&s, 0, text, sizeof text) > 0);
+    CHECK(strstr(text, "Stage 1 (Streets & R.P.D. 1F):") != NULL);
+    CHECK(strstr(text, "1-00, 1-03*, 1-0A") != NULL);
+    CHECK(strstr(text, "1-00(visited)") != NULL);
+    CHECK(strstr(text, "1-05(new)") != NULL);
+
+    char empty[128] = "";
+    CHECK(pe_re_session_format_map(&s, 2, empty, sizeof empty) > 0);
+    CHECK(strstr(empty, "no rooms visited yet.") != NULL);
+
+    free(s.logic);
+}
+
+/* PAD.C's vibration queues: Vib_set0 (the small motor, after its delay), Vib_set1 (the large one at a
+ * power), Vib_fade_set (the large one ramping); each tick the strongest request runs its motor. */
+static void test_vibration(void) {
+    const uint8_t code[] = {
+        0x8a, 0, 2, 0, 1, 0,                                             /* small: 2 frames after 1 */
+        0x8b, 200, 3, 0, 0, 0,                                           /* large 200 for 3 frames */
+        0x8c, 0, 0, 128, 4, 0, 0, 0,                                     /* large 0 to 128 over 4 */
+        0x8a, 0, 0, 0, 0, 0,                                             /* no time: nothing */
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    const int want[5][2] = { {0, 200}, {1, 200}, {1, 200}, {0, 128}, {0, 0} };
+    for (int i = 0; i < 5; i++) {
+        int small = -1, large = -1;
+        pe_re_scd_tick(logic, &flags, NULL, &run);
+        const int on = pe_re_scd_rumble(&run, &small, &large);
+        if (want[i][0] || want[i][1]) CHECK(on && small == want[i][0] && large == want[i][1]);
+        else CHECK(!on);
+    }
+    free(logic);
+}
+
+static int s_first_visit;
+static int first_visit(void *ctx) { (void)ctx; return s_first_visit; }
+
+/* Item_aot_set2 / Sce_em_set2 (Extreme Battle): set as their plain forms, but on a first visit each
+ * rolls: at rate 100 ExData's bit (it stays), at rate 0 the main group's (gone: no spawn). */
+static void test_extreme_placements(void) {
+    uint8_t code[4 * 24];
+    memset(code, 0, sizeof code);
+    for (int i = 0; i < 2; i++) {                          /* items: zone 5 + i, flag 40 + i, rate 100 / 0 */
+        uint8_t *p = code + 24 * i;
+        p[0] = 0x8d, p[1] = (uint8_t)(5 + i), p[0x12] = (uint8_t)(40 + i), p[0x14] = 0xff, p[0x16] = i ? 0 : 100;
+    }
+    for (int i = 0; i < 2; i++) {                          /* enemies 0 and 1, flags 20 + i, rate 100 / 0 */
+        uint8_t *p = code + 48 + 24 * i;
+        p[0] = 0x8e, p[2] = (uint8_t)i, p[3] = 0x10, p[9] = (uint8_t)(20 + i), p[22] = i ? 0 : 100;
+    }
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeReScdHost host = {0};
+    host.first_visit = first_visit;
+    s_first_visit = 1;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && run.slot[5] && run.slot[6]);
+    CHECK(pe_re_flag(&flags, PE_RE_FG_EX0, 40) && !pe_re_flag(&flags, PE_RE_FG_ITEM, 40));
+    CHECK(pe_re_flag(&flags, PE_RE_FG_ITEM, 41) && !pe_re_flag(&flags, PE_RE_FG_EX0, 41));
+    CHECK(pe_re_flag(&flags, PE_RE_FG_EX0 + 2, 20) && run.works[2][0] == 1);
+    CHECK(pe_re_flag(&flags, PE_RE_FG_ENEMY, 21) && run.works[3][0] == 0);
+    PeReFlags later = {0};                                  /* not a first visit: no roll, all there */
+    s_first_visit = 0;
+    pe_re_scd_run(logic, &later, &host, &run);
+    CHECK(!pe_re_flag(&later, PE_RE_FG_ITEM, 41) && run.works[2][0] == 1 && run.works[3][0] == 1);
+    free(logic);
+}
+
+/* Session Map_flg tracking (PE_RE_FG_MAP, bit (stage << 5) | room) and Extreme Battle first_visit. */
+static void test_map_flg_and_first_visit(void) {
+    CHECK(pe_re_map_bit(0, 0) == 0);
+    CHECK(pe_re_map_bit(1, 3) == 0x23);
+    CHECK(pe_re_map_bit(7, 31) == 255);
+    CHECK(pe_re_map_bit(8, 0) == -1 && pe_re_map_bit(0, 32) == -1);
+
+    /* Room 1-00: checks Map_flg bit 0 (0 -> sets Common bit 0x70; 1 -> sets Common bit 0x71),
+     * plus Extreme Battle Item_aot_set2 (flag 50, rate 0 -> rolled away on first visit) and
+     * Sce_em_set2 (slot 0, flag 30, rate 100 -> kept on first visit in ExData2). */
+    uint8_t code100[2 * 14 + 2 * 24];
+    memset(code100, 0, sizeof code100);
+    uint8_t *p = code100;
+    /* if (!Ck(FG_MAP, 0, 1)) Set(Common, 0x70, 1) */
+    *p++ = 0x06; *p++ = 0; *p++ = 10; *p++ = 0;  /* IF block len 10 */
+    *p++ = 0x21; *p++ = PE_RE_FG_MAP; *p++ = 0; *p++ = 0;  /* Ck(FG_MAP, 0) == 0 */
+    *p++ = 0x22; *p++ = 4; *p++ = 0x70; *p++ = 1;          /* Set(Common, 0x70, 1) */
+    *p++ = 0x08; *p++ = 0;                                 /* ENDIF */
+    /* if (Ck(FG_MAP, 0, 1)) Set(Common, 0x71, 1) */
+    *p++ = 0x06; *p++ = 0; *p++ = 10; *p++ = 0;
+    *p++ = 0x21; *p++ = PE_RE_FG_MAP; *p++ = 0; *p++ = 1;  /* Ck(FG_MAP, 0) == 1 */
+    *p++ = 0x22; *p++ = 4; *p++ = 0x71; *p++ = 1;          /* Set(Common, 0x71, 1) */
+    *p++ = 0x08; *p++ = 0;
+    /* Item_aot_set2 (24 bytes): zone 7, flag 50, rate 0 */
+    p[0] = 0x8d; p[1] = 7; p[0x12] = 50; p[0x14] = 0xff; p[0x16] = 0;
+    p += 24;
+    /* Sce_em_set2 (24 bytes): slot 0, id 0x10, flag 30, rate 100 */
+    p[0] = 0x8e; p[2] = 0; p[3] = 0x10; p[9] = 30; p[22] = 100;
+    p += 24;
+    const size_t len100 = (size_t)(p - code100);
+
+    /* Room 2-03: Item_aot_set2 (zone 8, flag 51, rate 0) */
+    uint8_t code203[24];
+    memset(code203, 0, sizeof code203);
+    code203[0] = 0x8d; code203[1] = 8; code203[0x12] = 51; code203[0x14] = 0xff; code203[0x16] = 0;
+
+    const char *store = "pe-re-map-flg-test";
+    char sha[65], f0[180], f1[180], cat_path[180];
+    memset(sha, 'c', 64);
+    sha[64] = 0;
+    snprintf(f0, sizeof f0, "%s/re2/%s/0", store, sha);
+    snprintf(f1, sizeof f1, "%s/re2/%s/1", store, sha);
+    CHECK(!pe_imp_mkdirs(f0) && !pe_imp_mkdirs(f1));
+    PeImpRoomLogic *l0 = script_room(code100, len100);
+    PeImpRoomLogic *l1 = script_room(code203, sizeof code203);
+    CHECK(l0 && l1);
+    if (!l0 || !l1) { free(l0); free(l1); return; }
+    CHECK(!pe_imp_logic_save(l0, f0, NULL, 0) && !pe_imp_logic_save(l1, f1, NULL, 0));
+    free(l0); free(l1);
+    snprintf(cat_path, sizeof cat_path, "%s/re2/catalog.json", store);
+    FILE *cat = fopen(cat_path, "wb");
+    CHECK(cat);
+    if (!cat) return;
+    fprintf(cat,
+            "{\"re2:logic/100-0\":{\"type\":\"RoomLogic\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"0\"}]},"
+            "\"re2:logic/203-0\":{\"type\":\"RoomLogic\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"1\"}]},"
+            "\"re2:room/100\":{\"type\":\"ImageSet\"}}\n",
+            sha, sha);
+    CHECK(!fclose(cat));
+
+    static PeReSession s, resumed;
+    char why[128] = "";
+    const PeReGame *g = pe_re_game_named("re2");
+    CHECK(!pe_re_session_start(&s, store, g, 0, why, sizeof why));
+    /* First visit to 1-00: init script saw Map_flg clear, rolled Extreme Battle placements, then Map_flg was set. */
+    CHECK(pe_re_flag(&s.progress.flags, 4, 0x70) && !pe_re_flag(&s.progress.flags, 4, 0x71));
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_ITEM, 50) && pe_re_flag(&s.progress.flags, PE_RE_FG_EX0 + 2, 30));
+    CHECK(pe_re_session_room_visited(&s, 0, 0) && !pe_re_session_room_visited(&s, 1, 3) &&
+          !pe_re_session_room_visited(&s, 0, 5) && !pe_re_session_room_visited(&s, 8, 0));
+    CHECK(!s.first_visit);
+
+    /* Visit 2-03: Map_flg bit 0x23 set, item 51 rolled away on first visit. */
+    CHECK(!pe_re_session_enter(&s, store, 1, 3, 0, 0, 0, 0, why, sizeof why));
+    CHECK(pe_re_session_room_visited(&s, 0, 0) && pe_re_session_room_visited(&s, 1, 3));
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_ITEM, 51));
+
+    /* Return to 1-00: Map_flg already set -> revisited branch runs, and clearing item 50 stays clear (no re-roll). */
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_ITEM, 50, 0);
+    CHECK(!pe_re_session_enter(&s, store, 0, 0, 0, 0, 0, 0, why, sizeof why));
+    CHECK(pe_re_flag(&s.progress.flags, 4, 0x71));
+    CHECK(!pe_re_flag(&s.progress.flags, PE_RE_FG_ITEM, 50));
+
+    /* Save and resume round-trip preserves Map_flg and avoids re-rolling on resume. */
+    uint8_t bytes[PE_RE_SAVE_SIZE];
+    PeReSaved saved;
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_ITEM, 51, 0);
+    CHECK(!pe_re_session_enter(&s, store, 1, 3, 0, 0, 0, 0, why, sizeof why));
+    CHECK(!pe_re_flag(&s.progress.flags, PE_RE_FG_ITEM, 51));
+    pe_re_save_encode(&s, 1, bytes);
+    CHECK(!pe_re_save_decode(bytes, &saved));
+    CHECK(!pe_re_session_resume(&resumed, store, &saved, why, sizeof why));
+    CHECK(pe_re_session_room_visited(&resumed, 0, 0) && pe_re_session_room_visited(&resumed, 1, 3));
+    CHECK(!pe_re_flag(&resumed.progress.flags, PE_RE_FG_ITEM, 51));
+
+    pe_re_session_end(&resumed);
+    pe_re_session_end(&s);
+}
+
+static int s_poison, s_heals;
+static int test_poisoned(void *ctx) { (void)ctx; return s_poison; }
+static void test_cure(void *ctx) { (void)ctx; s_poison = 0; }
+static void test_heal(void *ctx) { (void)ctx; s_heals++, s_poison = 0; }
+
+/* Poison_ck asks the host; Poison_clr and Plc_heal tell it. */
+static void test_player_condition(void) {
+    const uint8_t code[] = {
+        0x06, 0, 7, 0, 0x86, 0x22, 4, 0x60, 1, 0x08, 0,        /* poisoned: bit 0x60 */
+        0x87,                                                  /* cured */
+        0x06, 0, 7, 0, 0x86, 0x22, 4, 0x61, 1, 0x08, 0,        /* poisoned still: bit 0x61 */
+        0x83,                                                  /* healed */
+    };
+    PeImpRoomLogic *logic = script_room(code, sizeof code);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeReScdHost host = {0};
+    host.poisoned = test_poisoned, host.cure_poison = test_cure, host.heal = test_heal;
+    s_poison = 1, s_heals = 0;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && pe_re_flag(&flags, 4, 0x60) && !pe_re_flag(&flags, 4, 0x61));
+    CHECK(s_heals == 1 && run.heals == 1 && !s_poison);
+    pe_re_scd_run(logic, &flags, NULL, &run);              /* no host: never poisoned, heal counted */
+    CHECK(run.skipped == 0 && run.heals == 1);
+    free(logic);
+}
+
+/* calc's shifts by 16-31, as the R3000 shifts (the count's low 5 bits): a value shifted out, or down
+ * to its sign. */
+static void test_calc_shifts(void) {
+    static uint8_t rdt[300];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 104;
+    const uint8_t setup[] = {
+        0x24, 8, 0x34, 0x12,   0x26, 0, 9, 8, 16, 0,       /* work 8 = 0x1234 << 16 */
+        0x24, 9, 0xfe, 0xff,   0x26, 0, 11, 9, 20, 0,      /* work 9 = -2 >> 20 (arithmetic) */
+        0x24, 10, 0xfe, 0xff,  0x26, 0, 10, 10, 17, 0,     /* work 10 = 0xFFFE >> 17 (logical) */
+        0x24, 11, 0xf0, 0x00,  0x26, 0, 9, 11, 36, 0       /* work 11 = 0xF0 << 36: by 4 */
+    };
+    memcpy(rdt + at, setup, sizeof setup), at += (int)sizeof setup;
+    const uint8_t zero8[] = { 0x23, 0, 8, 0, 0, 0 }, minus9[] = { 0x23, 0, 9, 0, 0xff, 0xff };
+    const uint8_t zero10[] = { 0x23, 0, 10, 0, 0, 0 }, by4[] = { 0x23, 0, 11, 0, 0x00, 0x0f };
+    put_if(rdt, &at, zero8, 6, 0x60);
+    put_if(rdt, &at, minus9, 6, 0x61);
+    put_if(rdt, &at, zero10, 6, 0x62);
+    put_if(rdt, &at, by4, 6, 0x63);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x60));
+    CHECK(pe_re_flag(&flags, 4, 0x61));
+    CHECK(pe_re_flag(&flags, 4, 0x62));
+    CHECK(pe_re_flag(&flags, 4, 0x63));
+    free(logic);
+}
+
+/* Plc_heal, Poison_clr, Evt_next2 and Break_point run (none is skipped); Poison_clr ends the player's
+ * scripted walk as plc_ret does. `last` is the opcode after the heal: Poison_clr, or a Break_point. */
+static void heal_run(uint8_t last, PeReScdRun *run) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 25, 0,
+        0x2e, 1, 0,                                        /* the player */
+        0x40, 0, 4, 0x10, 0xe8, 0x03, 0, 0,                /* plc_dest: walk to x 1000 */
+        0x83, 0x1c, 0x89, last,                            /* Plc_heal, Break_point, Evt_next2, then `last` */
+        0x22, 4, 0x50, 1, 0x01, 0,                         /* a flag: the task got here */
+        0x01, 0                                            /* proc 1 */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, run);
+    CHECK(pe_re_flag(&flags, 4, 0x50));
+    CHECK(run->skipped == 0);
+    CHECK(run->heals == 1);
+    free(logic);
+}
+
+static void test_heal_and_poison_clear(void) {
+    static PeReScdRun run;
+    heal_run(0x1c, &run);
+    CHECK(run.player_dest.moving);                         /* nothing ended the walk */
+    heal_run(0x87, &run);
+    CHECK(!run.player_dest.moving && !run.pl_motion[0].active);
+}
+
+/* Cut_be_set: a script switches camera 0's switch zone to camera 1 off, then back on. */
+static void test_cut_be_set(void) {
+    PeImpCameraZone cz[4];
+    memset(cz, 0, sizeof cz);
+    for (int i = 0; i < 4; i++) cz[i].flag = 0xff01;
+    cz[0].from = 0, cz[0].to = 0, rect(cz[0].x, cz[0].z, 0, 0, 2100, 1000);
+    cz[1].from = 0, cz[1].to = 1, rect(cz[1].x, cz[1].z, 2000, 0, 4000, 1000);
+    cz[2].from = 1, cz[2].to = 0, rect(cz[2].x, cz[2].z, 0, 0, 4000, 1000);
+    cz[3].from = 1, cz[3].to = 0, rect(cz[3].x, cz[3].z, 0, 0, 1800, 1000);
+    static uint8_t rdt[400];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 8 * 4] = 200, rdt[8 + 17 * 4] = 100;            /* RVD at 200, the main script at 100 */
+    const uint8_t script[] = {
+        4, 0, 14, 0,
+        0x61, 0, 1, 0, 0x22, 4, 0x50, 1, 0x01, 0,              /* camera 0's first zone + 1 off; a flag */
+        0x01, 0                                                /* proc 1 */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    for (int k = 0; k < 4; k++) {
+        uint8_t *r = rdt + 200 + 20 * k;
+        r[0] = 0x01, r[1] = 0xff, r[2] = cz[k].from, r[3] = cz[k].to;
+        for (int c = 0; c < 4; c++) {
+            r[4 + 4 * c] = (uint8_t)cz[k].x[c], r[5 + 4 * c] = (uint8_t)(cz[k].x[c] >> 8);
+            r[6 + 4 * c] = (uint8_t)cz[k].z[c], r[7 + 4 * c] = (uint8_t)(cz[k].z[c] >> 8);
+        }
+    }
+    rdt[280] = rdt[281] = 0xff;
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(b && !pe_imp_logic_add(b, PE_IMP_LOGIC_RDT0, 1, rdt, 300) && !pe_imp_logic_add_camera_zone(b, cz, 4));
+    PeImpRoomLogic *l = b ? pe_imp_logic_finish(b) : NULL;
+    CHECK(l);
+    if (!l) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(l, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x50) && run.cut_be[1] == 0x100);
+    CHECK(pe_re_camera_at(l, 0, 0, 2500, 500) == 1);                 /* as built */
+    CHECK(pe_re_camera_at_run(l, &run, 0, 0, 2500, 500) == 0);      /* switched off: the camera holds */
+    CHECK(pe_re_camera_at_run(l, &run, 1, 0, 1000, 500) == 0);      /* camera 1's own switch still works */
+    run.cut_be[1] = 0x101;                                           /* on again (Be_flg 1) */
+    CHECK(pe_re_camera_at_run(l, &run, 0, 0, 2500, 500) == 1);
+    free(l);
+}
+
+/* Flag groups 36-39 (ExData0-3): set and checked like the others (Dual Shock room B-16 checks 38, 172). */
+static void test_ex_data_groups(void) {
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 4, 0, 26, 0,
+        0x22, 38, 172, 1, 0x22, 39, 255, 1,
+        0x06, 0, 10, 0, 0x21, 38, 172, 1, 0x22, 4, 0x52, 1, 0x08, 0,
+        0x01, 0
+    };
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(b && !pe_imp_logic_add(b, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *l = b ? pe_imp_logic_finish(b) : NULL;
+    CHECK(l);
+    if (!l) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(l, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 38, 172) && pe_re_flag(&flags, 39, 255) && pe_re_flag(&flags, 4, 0x52));
+    CHECK(!pe_re_flag(&flags, 40, 0));                                       /* past Flg_addr: none */
+    free(l);
+}
+
+typedef struct {
+    unsigned count, stage, room;
+    uint16_t cue;
+} MusicTableWrite;
+
+static int capture_music_table(void *ctx, unsigned stage, unsigned room, uint16_t cue)
+{
+    if (pe_re2_bgm_room_index(stage, room) < 0) return -1;
+    MusicTableWrite *write = ctx;
+    *write = (MusicTableWrite){write->count + 1, stage, room, cue};
+    return 0;
+}
+
+static void test_part_commands(void) {
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 8, 0, 10, 0, 12, 0, 49, 0,
+        1, 0, 1, 0,
+        0x2e, 3, 4,
+        0x7a, 0, 12, 64, 16, 16, 0x53, 3, 100, 0, 10, 0, 0, 0, 20, 0,
+        0x7b, 13, 0x53, 3, 200, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+        1, 0,
+        0x44, 0, 4, 0x1f, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        1, 0
+    };
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 1);
+    if (!builder) { CHECK(0); return; }
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    if (!logic) { CHECK(0); return; }
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    pe_re_scd_exec(logic, &run, 2, 3);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.works[6][PE_RE_MEMBER_ID] == 0x1f);
+    pe_re_scd_exec(logic, &run, 2, 2);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    const PeRePartCommand *burst = &run.enemy_parts[4][12], *fall = &run.enemy_parts[4][13];
+    CHECK(burst->action == PE_RE_PART_BURST && burst->heading == 0x353 && burst->speed == 100);
+    CHECK(burst->rgb[0] == 64 && burst->rgb[1] == 16 && burst->rgb[2] == 16);
+    CHECK(burst->drag == 10 && burst->vertical_speed == 0 && burst->gravity == 20);
+    CHECK(fall->action == PE_RE_PART_FALL && fall->heading == 0x353 && fall->speed == 200);
+    CHECK(fall->gravity == 20 && fall->spin[0] == 0 && fall->spin[1] == 0 && fall->spin[2] == 0);
+    CHECK(run.enemy_parts[0][12].action == PE_RE_PART_ATTACHED);
+    {
+        PeRePartFx fx[PE_RE_PART_FX_MAX];
+        CHECK(pe_re_scd_part_fx(&run, fx, PE_RE_PART_FX_MAX) == 2);
+        CHECK(fx[0].slot == 4 && fx[0].kind == 0x1f && fx[0].part == 12 && fx[0].action == PE_RE_PART_BURST && fx[0].seq > 0);
+        CHECK(fx[1].slot == 4 && fx[1].kind == 0x1f && fx[1].part == 13 && fx[1].action == PE_RE_PART_FALL && fx[1].seq > fx[0].seq);
+        PeReSceneActor actors[16];
+        const int nactors = pe_re_scd_scene_actors(&run, actors, 16);
+        int found = 0;
+        for (int i = 0; i < nactors; i++)
+            if (actors[i].slot == 4) { found = 1; CHECK(actors[i].part_hidden == ((1u << 12) | (1u << 13))); }
+        CHECK(found);
+    }
+    pe_re_scd_exec(logic, &run, 2, 3);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(burst->action == PE_RE_PART_ATTACHED && fall->action == PE_RE_PART_ATTACHED);
+    {
+        PeRePartFx fx[PE_RE_PART_FX_MAX];
+        CHECK(pe_re_scd_part_fx(&run, fx, PE_RE_PART_FX_MAX) == 0);
+    }
+    free(logic);
+}
+
+static void test_enemy_routines(void)
+{
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 10, 0, 12, 0, 20, 0, 28, 0, 36, 0,
+        0x01, 0,
+        0x52, 7, 1, 0, 6, 0, 0x01, 0,      /* proc 1: hide eid 7 */
+        0x52, 7, 3, 0, 6, 0, 0x01, 0,      /* proc 2: reset+show eid 7 */
+        0x52, 7, 0, 0, 6, 0, 0x01, 0,      /* proc 3: kill eid 7 */
+        0x01, 0
+    };
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    if (!builder) { CHECK(0); return; }
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    if (!logic) { CHECK(0); return; }
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+
+    /* 1. Crow (0x21): alerts and flies toward Aya with routine clip 0. */
+    run.works[0][PE_RE_MEMBER_POS_X] = 0;
+    run.works[0][PE_RE_MEMBER_POS_Y] = 0;
+    run.works[0][PE_RE_MEMBER_POS_Z] = 0;
+    run.works[2][0] = 1;
+    run.works[2][PE_RE_MEMBER_ID] = 0x21;
+    run.works[2][PE_RE_MEMBER_POS_X] = 3000;
+    run.works[2][PE_RE_MEMBER_POS_Y] = -2400;
+    run.works[2][PE_RE_MEMBER_POS_Z] = 0;
+    for (int i = 0; i < 20; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.em_alerted[0] && run.scene[0].active && run.scene[0].routine && run.scene[0].move == 0);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_X] < 3000);
+    {
+        PeReSceneActor actors[16];
+        CHECK(pe_re_scd_scene_actors(&run, actors, 16) == 1 && actors[0].kind == 0x21);
+    }
+
+    /* 2. Wall-mounted spider (0x25, type low nibble != 0): drops to floor and clears mount bit. */
+    memset(&run.works[2], 0, sizeof run.works[2]);
+    run.scene[0] = (PeReSceneMotion){0};
+    run.em_alerted[0] = 0;
+    run.works[2][0] = 1;
+    run.works[2][PE_RE_MEMBER_ID] = 0x25;
+    run.works[2][PE_RE_MEMBER_TYPE] = 2;
+    run.works[2][PE_RE_MEMBER_POS_X] = 1000;
+    run.works[2][PE_RE_MEMBER_POS_Y] = -1800;
+    run.works[2][PE_RE_MEMBER_POS_Z] = 0;
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.scene[0].active && run.scene[0].routine && run.scene[0].move == 2);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_Y] > -1800);
+    for (int i = 0; i < 25; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_Y] == 0 && (run.works[2][PE_RE_MEMBER_TYPE] & 0xf) == 0);
+
+    /* 3. G2 (0x31) pod exit: plays routine clip 0 then clears bit 0x10. */
+    memset(&run.works[2], 0, sizeof run.works[2]);
+    run.scene[0] = (PeReSceneMotion){0};
+    run.em_busy[0] = 0;
+    run.works[2][0] = 1;
+    run.works[2][PE_RE_MEMBER_ID] = 0x31;
+    run.works[2][PE_RE_MEMBER_SCE_FREE0] = 0x11;
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.scene[0].active && run.scene[0].routine && run.scene[0].move == 0);
+    for (int i = 0; i < 65; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!(run.works[2][PE_RE_MEMBER_SCE_FREE0] & 0x10));
+
+    /* 4. Sce_scr_move and Mizu_div_set compose into pe_re_scd_screen_line. */
+    run.looks.scroll_set = 1;
+    run.looks.scroll_y = 20;
+    int ldx = 0, ldy = 0;
+    CHECK(pe_re_scd_screen_line(&run, 10, &ldx, &ldy) && ldy == 20);
+    run.looks.scroll_set = 0;
+    run.looks.scroll_y = 0;
+    run.looks.mizu_div = 16;
+    int mizu_hit = 0;
+    for (unsigned y = 176; y < 240; y++)
+        if (pe_re_scd_screen_line(&run, y, &ldx, &ldy) && ldx < 0) { mizu_hit = 1; break; }
+    CHECK(mizu_hit);
+
+    /* 5. OP_ESPR_CONTROL hide / reset+show / kill on run.effects[]. */
+    run.effects[0] = (PeReEffect){ .id = 7, .age = 15, .duration = 60 };
+    run.effect_count = 1;
+    pe_re_scd_exec(logic, &run, 2, 1);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.effect_count == 1 && run.effects[0].hidden == 1);
+    pe_re_scd_exec(logic, &run, 2, 2);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.effect_count == 1 && run.effects[0].hidden == 0 && run.effects[0].age <= 1);
+    pe_re_scd_exec(logic, &run, 2, 3);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.effect_count == 0);
+
+    free(logic);
+}
+
+static void test_music_table_script(void)
+{
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 4, 0, 6, 0,
+        0x01, 0,
+        0x57, 0, 0x09, 0x01, 0x1e, 0x07, 0x40, 0x80,
+        0x57, 0, 0xff, 0x01, 0xff, 0x00, 0, 0,
+        0x01, 0
+    };
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    PeReFlags flags = {0};
+    PeReScdRun run;
+    MusicTableWrite write = {0};
+    const PeReScdHost host = {.ctx = &write, .set_room_bgm = capture_music_table};
+    pe_re_scd_run(logic, &flags, &host, &run);
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(write.count == 1 && write.stage == 0 && write.room == 9 && write.cue == 0x875e);
+    CHECK(run.skipped_by_op[0x57] == 1);
+    CHECK(pe_re2_bgm_room_index(6, 7) == 141 && pe_re2_bgm_room_index(6, 8) == -1);
+    free(logic);
+}
+
+static unsigned routed_rounds;
+static unsigned weapon_grants;
+static int weapon_bag_full;
+
+static int route_test_weapon(const char *game, uint16_t item, unsigned count) {
+    if (strcmp(game, "re2") || item != 0x07) return 0;
+    if (count != 5 || weapon_bag_full) return -1;
+    weapon_grants++;
+    return 1;
+}
+
+static int route_test_pickup(const char *game, uint16_t item, unsigned count) {
+    if (strcmp(game, "re2") || item != 0x14) return 0;
+    if (count > 999 - routed_rounds) return -1;
+    routed_rounds += count;
+    return 1;
+}
+
+/* Pocket ammo moves into the reserve whole, when it fits; other items stay. */
+static void test_move_pocket_ammo(void) {
+    PeReProgress p = {0};
+    CHECK(!pe_re_give(&p, 0x14, 15) && !pe_re_give(&p, 0x1D, 36) && !pe_re_give(&p, 0x5A, 1));
+    routed_rounds = 990;
+    CHECK(pe_re_move_ammo(&p, "re2", route_test_pickup) == 0 && pe_re_has(&p, 0x14));   /* no room yet */
+    routed_rounds = 0;
+    CHECK(pe_re_move_ammo(&p, "re2", route_test_pickup) == 1 && routed_rounds == 15);
+    CHECK(!pe_re_has(&p, 0x14) && pe_re_has(&p, 0x1D) && pe_re_has(&p, 0x5A) && p.held == 2);
+    CHECK(pe_re_move_ammo(&p, "re2", NULL) == 0);
+}
+
+static int s_mock_movie_on, s_mock_draw_calls;
+static int mock_title_movie_start(const char *asset) { (void)asset; s_mock_movie_on = 1; return 1; }
+static int mock_title_movie_tick(uint8_t *rgb, unsigned dt) { (void)rgb; (void)dt; return s_mock_movie_on; }
+static void mock_title_movie_stop(void) { s_mock_movie_on = 0; }
+static void mock_title_draw(const uint8_t *rgb, int y, int h) { (void)rgb; (void)y; (void)h; s_mock_draw_calls++; }
+static int mock_title_snap(uint8_t *rgb) { memset(rgb, 0x22, RE_TITLE_W * RE_TITLE_H * 3); return 1; }
+
+static void test_title_switcher(void) {
+    PeReTitle t;
+    ReHost host = {
+        .struct_size = sizeof host,
+        .title_draw_rgb24 = mock_title_draw,
+        .title_snapshot_native = mock_title_snap,
+        .title_movie_start = mock_title_movie_start,
+        .title_movie_tick = mock_title_movie_tick,
+        .title_movie_stop = mock_title_movie_stop,
+    };
+    s_mock_movie_on = 0;
+    s_mock_draw_calls = 0;
+    pe_re_title_init(&t);
+    pe_re_title_clear_games(&t);
+    CHECK(pe_re_title_add_known(&t, "re2", 1) == 1);
+    CHECK(pe_re_title_add_known(&t, "re3", 0) == 1);
+    CHECK(t.game_count == 3); /* the host game, RE2, RE3 */
+    CHECK(!strcmp(t.games[0].id, "host") && !strcmp(t.games[0].label, "HOST GAME"));   /* no ReHostGame */
+    {
+        PeReTitle named;
+        const ReHostGame game = {.id = "pe2", .label = "SECOND HOST", .name = "Second Host", .accent = {1, 2, 3}};
+        pe_re_title_init(&named);
+        pe_re_title_set_host_game(&named, &game);
+        pe_re_title_clear_games(&named);
+        CHECK(named.game_count == 1 && !strcmp(named.games[0].id, "pe2") && !strcmp(named.games[0].label, "SECOND HOST"));
+        CHECK(named.games[0].accent[2] == 3 && !strcmp(named.host_game.crossover, "CROSSOVER"));
+        pe_re_title_shutdown(&named);
+    }
+
+    /* 1. Browse without committing; cancel with Circle must suppress native until Circle is released. */
+    ReHostTitleEvent ev = {.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_BROWSE_SWITCHER && t.browse_game == 1 && ev.suppress_native == 1);
+
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CIRCLE, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_NATIVE && t.active_game == 0 && ev.suppress_native == 1);
+    /* While Circle is still held on the next frame, PE native input remains suppressed! */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CIRCLE, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(ev.suppress_native == 1);
+    /* Once released, PE native regains control cleanly. */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(ev.suppress_native == 0);
+
+    /* 2. First switch to RE2 kicks in the skippable intro movie; holding Cross from commit does NOT skip it. */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_TRANSITION && t.target_game == 1);
+    for (int i = 0; i < 4; ++i) {
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 80};
+        pe_re_title_event(&t, &host, &ev);
+        CHECK(ev.suppress_native == 1 && ev.reset_timer == 1);
+    }
+    CHECK(t.state == RE_TITLE_STATE_RE_ATTRACT && t.active_game == 1 && s_mock_movie_on == 1);
+    /* Release Cross, then tap Cross to skip intro -> lands on RE2 menu without bleeding into submenu! */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && s_mock_movie_on == 0);
+    /* Still holding Cross after skip: no bleed into submenu! */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU);
+
+    /* 2b. Switch back to PE, then back to RE2 a second time: already saw intro -> goes straight to RE2 menu! */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_LEFT, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    for (int i = 0; i < 12; ++i) {
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 80};
+        pe_re_title_event(&t, &host, &ev);
+    }
+    CHECK(t.state == RE_TITLE_STATE_NATIVE && t.active_game == 0 && t.native_bar_dirty == 2);
+    /* Both double-buffered VRAM pages must restore before PE native regains input. */
+    for (int p = 0; p < 2; ++p) {
+        ev = (ReHostTitleEvent){.stage = 2, .menu_ready = 1};
+        pe_re_title_event(&t, &host, &ev);
+    }
+    CHECK(t.native_bar_dirty == 0);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_RIGHT, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    for (int i = 0; i < 12; ++i) {
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 80};
+        pe_re_title_event(&t, &host, &ev);
+    }
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && t.active_game == 1 && s_mock_movie_on == 0);
+
+    /* Release Cross, then press Cross to open scenario submenu and launch Claire A. */
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_DOWN, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    {
+        const char *game_id = NULL;
+        int scenario = -1;
+        CHECK(pe_re_title_take_action(&t, &game_id, &scenario) == RE_TITLE_ACT_NEW_GAME);
+        CHECK(game_id && !strcmp(game_id, "re2") && scenario == 1);
+    }
+    CHECK(t.return_to_re == 1);
+
+    /* 3. Stage 0 skips PE's intro FMV when returning to RE2. */
+    ev = (ReHostTitleEvent){.stage = 0, .menu_ready = 0};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(ev.skip_intro_video == 1);
+
+    /* 4. 30-second idle triggers attract movie; pressing Cross skips without opening submenu. */
+    t.state = RE_TITLE_STATE_RE_MENU;
+    t.idle_ms = 0;
+    t.wait_release_mask = 0;
+    t.prev_buttons = 0;
+    for (int i = 0; i < 310; ++i) {
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 100};
+        pe_re_title_event(&t, &host, &ev);
+    }
+    CHECK(t.state == RE_TITLE_STATE_RE_ATTRACT && s_mock_movie_on == 1);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && s_mock_movie_on == 0);
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU); /* Cross from skip did not bleed! */
+
+    /* 5. Render stage produces RGB24 output cleanly. */
+    ev = (ReHostTitleEvent){.stage = 2, .menu_ready = 1};
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(s_mock_draw_calls > 0);
+
+    /* The card picker is available even without a session or a room checkpoint. */
+    t.menu_cursor = 2;
+    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .dt_ms = 33};
+    pe_re_title_event(&t, &host, &ev);
+    ev.buttons = RE_TITLE_CROSS;
+    pe_re_title_event(&t, &host, &ev);
+    CHECK(ev.suppress_native);
+    {
+        const char *game_id = NULL;
+        int scenario = -1;
+        CHECK(pe_re_title_take_action(&t, &game_id, &scenario) == RE_TITLE_ACT_LOAD_CARD);
+        CHECK(game_id && !strcmp(game_id, "re2") && scenario == 0);
+        CHECK(pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NONE);
+    }
+
+    /* A game with no scenario list launches New Game directly without a submenu. */
+    {
+        const ReTitleGameDesc single = {.id = "custom", .label = "CUSTOM GAME", .playable = 1};
+        CHECK(pe_re_title_add_game(&t, &single) == 1);
+        t.active_game = t.game_count - 1;
+        t.state = RE_TITLE_STATE_RE_MENU;
+        t.menu_cursor = 0;
+        t.wait_release_mask = 0;
+        t.prev_buttons = 0;
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
+        pe_re_title_event(&t, &host, &ev);
+        const char *game_id = NULL;
+        int scenario = -1;
+        CHECK(t.state == RE_TITLE_STATE_RE_MENU);
+        CHECK(pe_re_title_take_action(&t, &game_id, &scenario) == RE_TITLE_ACT_NEW_GAME);
+        CHECK(game_id && !strcmp(game_id, "custom") && scenario == 0);
+    }
+
+    pe_re_title_shutdown(&t);
+}
+
+static void test_re2_rig_mapping(void) {
+    /* Guard against swapping chest/pelvis or arms/legs in RE2 human retargeting. The rig names
+     * joints; the host maps them to its bones (PE1: pe1_skin_packer.c, g_pe1_skeleton). */
+    const PeImpRig *r = &g_re2_human_rig;
+    CHECK(r->parts == 15);
+    CHECK(r->part[0].bone == PE_JOINT_CHEST);   /* RE2 bone 0 = chest */
+    CHECK(r->part[1].bone == PE_JOINT_HIPS);    /* RE2 bone 1 = pelvis/hips */
+    CHECK(r->part[2].bone == PE_JOINT_THIGH_L && r->part[3].bone == PE_JOINT_SHIN_L &&
+          r->part[4].bone == PE_JOINT_FOOT_L);  /* RE2 bones 2..4 = one leg */
+    CHECK(r->part[5].bone == PE_JOINT_THIGH_R && r->part[6].bone == PE_JOINT_SHIN_R &&
+          r->part[7].bone == PE_JOINT_FOOT_R);  /* RE2 bones 5..7 = the other */
+    CHECK(r->part[8].bone == PE_JOINT_HEAD);    /* RE2 bone 8 = head */
+    CHECK(r->part[9].bone == PE_JOINT_UPPER_ARM_L && r->part[10].bone == PE_JOINT_FOREARM_L &&
+          r->part[11].bone == PE_JOINT_HAND_L); /* RE2 bones 9..11 = one arm */
+    CHECK(r->part[12].bone == PE_JOINT_UPPER_ARM_R && r->part[13].bone == PE_JOINT_FOREARM_R &&
+          r->part[14].bone == PE_JOINT_HAND_R); /* RE2 bones 12..14 = the other */
+}
+
+int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
+    test_re2_rig_mapping();
+    test_title_switcher();
+    test_ground_enemy_variants();
+    test_move_pocket_ammo();
+    test_movie_script();
+    test_system_and_voice_bits();
+    test_condition_checks();
+    test_cut_be_set();
+    test_heal_and_poison_clear();
+    test_calc_shifts();
+    test_weapon_change();
+    test_effect_volume();
+    test_screen_fades();
+    test_screen_shake();
+    test_actor_looks();
+    test_room_looks();
+    test_espr3d_effects();
+    test_room_light_sampling();
+    test_floor_surface_footsteps();
+    test_map_screen();
+    test_vibration();
+    test_extreme_placements();
+    test_map_flg_and_first_visit();
+    test_player_condition();
+    test_ex_data_groups();
+    test_music_table_script();
+    test_part_commands();
+    test_enemy_routines();
+    test_cutscene_turn();
+    const char *effect_store = getenv("PE_TEST_RE2_STORE");
+    if (effect_store && *effect_store) {
+        test_room_effects(effect_store);
+        test_kendo_zombies(effect_store);
+        test_re2_script_mask_groups(effect_store);
+        test_kendo_player_control(effect_store);
+        test_climb_camera_floors(effect_store);
+        test_reciprocal_camera_overlap(effect_store);
+        test_enemy_room_bindings(effect_store);
+        test_ground_enemy_assets(effect_store);
+    }
+    char why[200] = "";
+
+    {   /* Story triggers depend on the room's live work fields, including the train's parked flag. */
+        PeReSession boss = {.game = pe_re_game_named("re2"), .stage = 4, .room = 9};
+        int16_t *work = boss.run.works[2];
+        work[0] = 1;
+        work[PE_RE_MEMBER_ID] = 0x31;
+        work[PE_RE_MEMBER_SCE_FREE0] = 1;
+        CHECK(pe_re_session_ready_boss(&boss) == -1);
+        work[PE_RE_MEMBER_SCE_FREE0] = 3;
+        CHECK(pe_re_session_ready_boss(&boss) == -1);
+        work[PE_RE_MEMBER_SCE_FREE0] = 4;
+        CHECK(pe_re_session_ready_boss(&boss) == 0);
+        work[PE_RE_MEMBER_ID] = 0x33;
+        work[PE_RE_MEMBER_SCE_FREE0] = 3;
+        CHECK(pe_re_session_ready_boss(&boss) == -1);
+        work[PE_RE_MEMBER_SCE_FREE1] = 1;
+        CHECK(pe_re_session_ready_boss(&boss) == 0);
+        boss.stage = 5; boss.room = 0x17;
+        work[PE_RE_MEMBER_ID] = 0x34;
+        work[PE_RE_MEMBER_SCE_FREE0] = 0;
+        CHECK(pe_re_session_ready_boss(&boss) == -1);
+        boss.run.em_ready[0] = 1;
+        CHECK(pe_re_session_ready_boss(&boss) == 0);
+        CHECK(!pe_re_session_beaten(&boss, 0, 0xff) && pe_re_session_ready_boss(&boss) == -1);
+        boss.stage = 6; boss.room = 4;
+        boss.run.em_dead[0] = 0;
+        work[PE_RE_MEMBER_ID] = 0x36;
+        work[PE_RE_MEMBER_SCE_FREE0] = 1;
+        work[PE_RE_MEMBER_TYPE] = (int16_t)0x8000;
+        CHECK(pe_re_session_ready_boss(&boss) == -1);
+        work[PE_RE_MEMBER_TYPE] = 0;
+        CHECK(pe_re_session_ready_boss(&boss) == 0);
+    }
+
+    /* A script can replace or move a placement without changing the list length. */
+    {
+        const PeReEnemyPlacement original[] = {{.slot = 1, .kind = 3, .killed_flag = 8, .x = 20}};
+        PeReEnemyPlacement updated[] = {original[0]};
+        CHECK(pe_re_enemy_lists_equal(original, updated, 1));
+        updated[0].x = 21;
+        CHECK(!pe_re_enemy_lists_equal(original, updated, 1));
+        updated[0] = original[0];
+        updated[0].kind = 4;
+        CHECK(!pe_re_enemy_lists_equal(original, updated, 1));
+        CHECK(pe_re_enemy_lists_equal(original, updated, 0));
+    }
+
+    /* zones: a square and a slanted four-corner zone */
+    int16_t x[4], z[4];
+    rect(x, z, 0, 0, 1000, 1000);
+    CHECK(pe_re_in_quad(x, z, 500, 500) && !pe_re_in_quad(x, z, 1500, 500) && !pe_re_in_quad(x, z, 500, -1));
+    const int16_t sx[4] = {0, 1000, 1500, 500}, sz[4] = {0, 0, 1000, 1000};
+    CHECK(pe_re_in_quad(sx, sz, 1200, 800) && !pe_re_in_quad(sx, sz, 100, 800));
+
+    /* the game's zone check (pe_re_zone.h) on made-up zones */
+    {
+        double fx, fz;
+        pe_re_front(0, 0, 0, &fx, &fz);
+        CHECK(fx > -1 && fx < 1 && fz > -621 && fz < -619);    /* facing 0: -z */
+        pe_re_front(0, 0, 1024, &fx, &fz);
+        CHECK(fx > -621 && fx < -619 && fz > -1 && fz < 1);    /* 1024: -x */
+        CHECK(pe_re_scd_keys(0x0040) == (1u << 6 | 1u << 7 | 1u << 12));   /* Cross */
+        CHECK(pe_re_scd_keys(0x1000) == (1u << 0 | 1u << 4) && pe_re_scd_keys(0x0020) == 1u << 14);
+        PeImpTrigger tz[4];
+        memset(tz, 0, sizeof tz);
+        tz[0].zone.id = 3, tz[0].zone.sce = PE_RE_ZONE_MESSAGE, tz[0].zone.sat = 0x31;      /* examine, in front */
+        rect(tz[0].zone.x, tz[0].zone.z, 0, 0, 1000, 1000);
+        tz[0].data[0] = 7;
+        tz[1].zone.id = 1, tz[1].zone.sce = PE_RE_ZONE_NOTHING, tz[1].zone.sat = 0x31;      /* kind 0: only F_atari */
+        rect(tz[1].zone.x, tz[1].zone.z, 0, 0, 1000, 1000);
+        tz[2].zone.id = 4, tz[2].zone.sce = PE_RE_ZONE_EVENT, tz[2].zone.sat = 0x41;        /* walk-in, underfoot */
+        rect(tz[2].zone.x, tz[2].zone.z, 0, 1000, 1000, 2000);
+        tz[2].data[0] = 10, tz[2].data[3] = 2;
+        tz[3].zone.id = 5, tz[3].zone.sce = PE_RE_ZONE_FLAG, tz[3].zone.sat = 0x41, tz[3].zone.floor = 1;   /* upstairs */
+        rect(tz[3].zone.x, tz[3].zone.z, 0, 1000, 1000, 2000);
+        PeImpLogicBuilder *zb = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+        CHECK(zb && !pe_imp_logic_add_trigger(zb, tz, 4));
+        PeImpRoomLogic *zl = pe_imp_logic_finish(zb);
+        CHECK(zl != NULL);
+        if (zl) {
+            PeReProgress zp;
+            PeReZoneHit hit[4];
+            memset(&zp, 0, sizeof zp);
+            int16_t *w = zp.flags.work;
+            w[0] = w[1] = -1;
+            /* standing in it facing away: the front point is outside; facing it from 620 off: a hit */
+            CHECK(pe_re_zone_check(zl, NULL, &zp, 500, 500, 2048, 0, 1, w, hit, 1) == 0 && w[0] == -1);
+            CHECK(pe_re_zone_check(zl, NULL, &zp, 500, 1100, 0, 0, 1, w, hit, 1) == 1 && hit[0].id == 3 &&
+                  hit[0].data[0] == 7 && w[0] == 3);           /* zone 1 (kind 0) hit first, looked past */
+            CHECK(pe_re_zone_check(zl, NULL, &zp, 500, 1100, 0, 0, 0, w, hit, 4) == 1 && hit[0].id == 4 && w[1] == 4);
+            CHECK(pe_re_zone_check(zl, NULL, &zp, 500, 1500, 0, 1, 0, w, hit, 4) == 1 && hit[0].id == 5);   /* floor 1 */
+            CHECK(pe_re_zone_check(zl, NULL, &zp, 500, 5000, 0, 0, 0, w, hit, 4) == 0);
+            free(zl);
+        }
+    }
+
+    /* the pocket (eight slots), losing items, the item box, using an item */
+    {
+        static PeReProgress ip;
+        memset(&ip, 0, sizeof ip);
+        for (uint16_t it = 1; it <= PE_RE_POCKET_SLOTS; it++) CHECK(!pe_re_give(&ip, it, 1));
+        CHECK(pe_re_give(&ip, 99, 1) < 0 && !pe_re_give(&ip, 3, 5) && ip.held == PE_RE_POCKET_SLOTS);   /* full; stacks */
+        CHECK(!pe_re_lose(&ip, 3, 2) && pe_re_has(&ip, 3) && ip.pocket[2].count == 4);
+        CHECK(!pe_re_lose(&ip, 3, 0) && !pe_re_has(&ip, 3) && ip.held == 7 && ip.pocket[2].item == 4);   /* moved up */
+        CHECK(pe_re_lose(&ip, 3, 0) < 0);
+        CHECK(!pe_re_box_put(&ip, 0) && ip.boxed == 1 && ip.box[0].item == 1 && !pe_re_has(&ip, 1) && ip.held == 6);
+        CHECK(!pe_re_give(&ip, 1, 2) && !pe_re_box_put(&ip, ip.held - 1) && ip.boxed == 1 && ip.box[0].count == 3);
+        CHECK(!pe_re_box_take(&ip, 0) && ip.boxed == 0 && pe_re_has(&ip, 1) && pe_re_box_take(&ip, 0) < 0);
+        while (ip.held < PE_RE_POCKET_SLOTS) pe_re_give(&ip, (uint16_t)(50 + ip.held), 1);
+        ip.box[0].item = 77, ip.box[0].count = 1, ip.boxed = 1;
+        CHECK(pe_re_box_take(&ip, 0) < 0 && ip.boxed == 1);   /* pocket full: stays in the box */
+        static PeReSession us;
+        memset(&us, 0, sizeof us);
+        us.game = pe_re_game_named("re2");
+        pe_re_give(&us.progress, 0x40, 1);
+        us.progress.flags.work[PE_RE_WORK_USE_ID] = -1;
+        CHECK(pe_re_session_use(&us, 0x40) == PE_RE_SAID && strstr(us.said, "can't use") &&
+              us.progress.flags.work[PE_RE_WORK_USE_ID] == -1);
+        pe_re_flag_set(&us.progress.flags, PE_RE_FG_USE, 0x40, 1);
+        CHECK(pe_re_session_use(&us, 0x40) == PE_RE_STAY && us.progress.flags.work[PE_RE_WORK_USE_ID] == 0x40);
+        CHECK(pe_re_session_use(&us, 0x41) == PE_RE_STAY && us.uses == 1);   /* not held: nothing */
+    }
+
+    /* a made-up room: camera 0 -> 1 past x 2000, back past x 1800; a door at the far end */
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    PeImpCameraZone cz[4];                  /* as RE2 stores them: each camera's own area first */
+    memset(cz, 0, sizeof cz);
+    for (int i = 0; i < 4; i++) cz[i].flag = 0xff01;  /* enabled on every floor */
+    cz[0].from = 0, cz[0].to = 0, rect(cz[0].x, cz[0].z, 0, 0, 2100, 1000);
+    cz[1].from = 0, cz[1].to = 1, rect(cz[1].x, cz[1].z, 2000, 0, 4000, 1000);
+    cz[2].from = 1, cz[2].to = 0, rect(cz[2].x, cz[2].z, 0, 0, 4000, 1000);   /* camera 1's area, not a switch */
+    cz[3].from = 1, cz[3].to = 0, rect(cz[3].x, cz[3].z, 0, 0, 1800, 1000);
+    PeImpDoor door;
+    memset(&door, 0, sizeof door);
+    rect(door.zone.x, door.zone.z, 3800, 0, 4000, 1000);
+    door.stage = 14, door.room = 0xEE, door.camera = 2, door.next_x = 100, door.next_z = 200, door.next_dir = 1024;
+    CHECK(b && !pe_imp_logic_add_camera_zone(b, cz, 4) && !pe_imp_logic_add_door(b, &door, 1));
+    PeImpRoomLogic *l = pe_imp_logic_finish(b);
+    CHECK(l != NULL);
+    if (l) {
+        CHECK(pe_re_camera_at(l, 0, 0, 1000, 500) == 0 && pe_re_camera_at(l, 0, 0, 2500, 500) == 1);
+        CHECK(pe_re_camera_at(l, 1, 0, 1900, 500) == 1 && pe_re_camera_at(l, 1, 0, 1000, 500) == 0);   /* no flicker at the seam */
+        CHECK(pe_re_camera_at(l, 1, 0, 3000, 500) == 1);          /* in camera 1's own area: stays */
+        PeImpDoor d;
+        CHECK(pe_re_door_at(l, NULL, 3900, 500, &d) == 0 && d.room == 0xEE && pe_re_door_at(l, NULL, 3000, 500, NULL) < 0);
+        PeReSession s;                                          /* steps on a session holding it */
+        memset(&s, 0, sizeof s);
+        s.game = pe_re_game_named("re2"), s.logic = l;
+        CHECK(pe_re_session_step(&s, s_store, 1000, 500, 0, why, sizeof why) == PE_RE_STAY && s.camera == 0);
+        CHECK(pe_re_session_step(&s, s_store, 2500, 500, 0, why, sizeof why) == PE_RE_CAMERA && s.camera == 1);
+        CHECK(pe_re_session_step(&s, s_store, 3900, 500, 0, why, sizeof why) == PE_RE_STAY);   /* no Cross */
+        CHECK(pe_re_session_step(&s, s_store, 3900, 500, 1, why, sizeof why) == PE_RE_STAY && *why);   /* room F-EE: no such room */
+        printf("made-up door: %s\n", why);
+        pe_re_session_end(&s);                                  /* frees l */
+    }
+
+    /* rules on made-up records: a keyed door, a bolted pair, a pickup, a message */
+    PeReProgress pr;
+    memset(&pr, 0, sizeof pr);
+    PeImpDoor kd;
+    char say[200];
+    memset(&kd, 0, sizeof kd);
+    kd.lock_id = 138, kd.lock_type = 88;
+    CHECK(pe_re_door_try(&pr, &kd, NULL, say, sizeof say) == PE_RE_DOOR_LOCKED && !strcmp(say, "It's locked. It needs the item 88."));
+    CHECK(!pe_re_give(&pr, 88, 1) && pe_re_has(&pr, 88));
+    CHECK(pe_re_door_try(&pr, &kd, NULL, say, sizeof say) == PE_RE_DOOR_UNLOCKED && strstr(say, "Used the"));
+    CHECK(pe_re_door_try(&pr, &kd, NULL, say, sizeof say) == PE_RE_DOOR_OPEN && !*say);   /* stays open */
+    PeImpDoor far = kd, near = kd;                              /* one lock, two sides */
+    far.lock_id = near.lock_id = 131, far.lock_type = PE_RE_LOCK_OTHER_SIDE, near.lock_type = PE_RE_LOCK_BOLT;
+    CHECK(pe_re_door_try(&pr, &far, NULL, say, sizeof say) == PE_RE_DOOR_LOCKED && strstr(say, "other side"));
+    CHECK(pe_re_door_try(&pr, &near, NULL, say, sizeof say) == PE_RE_DOOR_UNLOCKED);
+    CHECK(pe_re_door_try(&pr, &far, NULL, say, sizeof say) == PE_RE_DOOR_OPEN);
+    b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 5);
+    PeImpPickup pk[2];
+    PeImpTrigger tg;
+    memset(pk, 0, sizeof pk), memset(&tg, 0, sizeof tg);
+    rect(pk[0].zone.x, pk[0].zone.z, 0, 0, 500, 500), pk[0].item = 88, pk[0].count = 1, pk[0].flag = 4;
+    pk[1] = pk[0];                                              /* the same pickup on another branch */
+    rect(tg.zone.x, tg.zone.z, 1000, 0, 1500, 500), tg.zone.sce = PE_RE_SCE_MESSAGE, tg.zone.sat = 0x31, tg.data[0] = 1;
+    static const char text[] = "\nFirst.\0A paper,#\nnothing useful.\0";
+    CHECK(b && !pe_imp_logic_add_pickup(b, pk, 2) && !pe_imp_logic_add_trigger(b, &tg, 1) &&
+          !pe_imp_logic_add(b, PE_IMP_LOGIC_TEXT, 2, text, sizeof text - 1));
+    l = pe_imp_logic_finish(b);
+    CHECK(l != NULL);
+    if (l) {
+        PeReProgress q;
+        PeImpPickup got;
+        memset(&q, 0, sizeof q);
+        CHECK(pe_re_pickup_at(l, NULL, &q, 100, 100, &got) == 0 && got.item == 88);
+        CHECK(!pe_re_take(&q, l, &got, NULL, say, sizeof say) && !strcmp(say, "Picked up the item 88.") && pe_re_has(&q, 88));
+        CHECK(pe_re_pickup_at(l, NULL, &q, 100, 100, NULL) < 0);     /* both copies gone: same flag */
+        memset(&q, 0, sizeof q);
+        got.item = 0x14;
+        got.count = 15;
+        routed_rounds = 990;
+        CHECK(pe_re_take_routed(&q, l, &got, NULL, say, sizeof say, "re2", route_test_pickup) < 0);
+        CHECK(routed_rounds == 990 && q.ntaken == 0 && !q.held);
+        CHECK(pe_re_pickup_at(l, NULL, &q, 100, 100, NULL) == 0);
+        routed_rounds = 900;
+        CHECK(!pe_re_take_routed(&q, l, &got, NULL, say, sizeof say, "re2", route_test_pickup));
+        CHECK(routed_rounds == 915 && q.ntaken == 1 && !q.held);
+        CHECK(pe_re_pickup_at(l, NULL, &q, 100, 100, NULL) < 0);
+        memset(&q, 0, sizeof q);
+        got.item = 0x07;
+        got.count = 5;
+        weapon_bag_full = 1;
+        CHECK(pe_re_take_equipment_or_item(&q, l, &got, NULL, say, sizeof say, "re2",
+                                           route_test_weapon, route_test_pickup) < 0);
+        CHECK(!q.ntaken && !q.held && !weapon_grants);
+        weapon_bag_full = 0;
+        CHECK(!pe_re_take_equipment_or_item(&q, l, &got, NULL, say, sizeof say, "re2",
+                                            route_test_weapon, route_test_pickup));
+        CHECK(q.ntaken == 1 && !q.held && weapon_grants == 1);
+        CHECK(pe_re_take_equipment_or_item(&q, l, &got, NULL, say, sizeof say, "re2",
+                                           route_test_weapon, route_test_pickup) < 0 && weapon_grants == 1);
+        memset(&q, 0, sizeof q);
+        CHECK(!pe_re_take_equipment_or_item(&q, l, &got, NULL, say, sizeof say, "re3",
+                                            route_test_weapon, route_test_pickup));
+        CHECK(q.ntaken == 1 && pe_re_has(&q, 0x07) && weapon_grants == 1);
+        CHECK(pe_re_message_at(l, NULL, 1200, 100) == 1 && pe_re_message_at(l, NULL, 600, 100) < 0);
+        CHECK(!pe_re_message(l, 1, say, sizeof say) && !strcmp(say, "A paper, nothing useful."));
+        CHECK(!pe_re_message(l, 0, say, sizeof say) && !strcmp(say, "First.") && pe_re_message(l, 2, say, sizeof say));
+        free(l);
+    }
+
+    /* ramps: a slope rising toward +x to floor 1; stairs rising toward -z from floor 1 to floor 2 */
+    static PeRe2RoomCollision ramps;
+    memset(&ramps, 0, sizeof ramps);
+    ramps.count = 3;
+    ramps.entries[0] = (PeRe2Collider){0, 0, 1000, 500, 11, (uint16_t)(1u << 6 | 0u << 4), 1};
+    ramps.entries[1] = (PeRe2Collider){2000, 0, 2500, 1000, 12, (uint16_t)(2u << 6 | 3u << 4), 2};
+    ramps.entries[2] = (PeRe2Collider){-500, 0, -400, 500, 0, 0, 2, 0x8000, 3};   /* a wall on floor 1 only */
+    double gy = 1;
+    CHECK(pe_imp_re2_ground(&ramps, 0, 250, &gy) && gy == 0);
+    CHECK(pe_imp_re2_ground(&ramps, 400, 250, &gy) && gy == -720 && pe_re_floor_of((int)gy) == 0);
+    CHECK(pe_imp_re2_ground(&ramps, 500, 250, &gy) && gy == -900 && pe_re_floor_of((int)gy) == 1);   /* halfway: up, as the game rounds */
+    CHECK(pe_imp_re2_ground(&ramps, 1000, 250, &gy) && gy == -1800 && pe_re_floor_of((int)gy) == 1);
+    CHECK(pe_imp_re2_ground(&ramps, 2200, 1000, &gy) && gy == -1800);   /* stairs' bottom: their lowest floor */
+    CHECK(pe_imp_re2_ground(&ramps, 2200, 0, &gy) && gy == -3600 && pe_re_floor_of((int)gy) == 2);
+    CHECK(!pe_imp_re2_ground(&ramps, 1500, 250, &gy));
+    CHECK(!pe_imp_re2_blocked_on(&ramps, 0, 500, 250, 50));           /* ramps never block */
+    CHECK(pe_imp_re2_blocked_on(&ramps, 1, -450, 250, 50) && !pe_imp_re2_blocked_on(&ramps, 0, -450, 250, 50));
+    {   /* shape 10 (SCA_JUMP_DOWN, e.g. 1-18 dumpster sides): blocks walking off floor 1 into midair, open on floor 0 */
+        const PeRe2RoomCollision drop = {.count = 1, .entries = {{
+            .x0 = -25131, .z0 = -7975, .x1 = -23362, .z1 = -5177, .shape = 10, .type = 0x904a, .floors = 2u, .id = 0xfc0a
+        }}};
+        CHECK(pe_imp_re2_blocked_on(&drop, 1, -24000, -6500, 50));
+        CHECK(!pe_imp_re2_blocked_on(&drop, 0, -24000, -6500, 50));
+    }
+
+    /* RPD main hall 2-00: the upper landing's wall exists on floor 0
+     * and reaches within Aya's collision radius of the stair midpoint. */
+    static const PeRe2RoomCollision rpd_stair = {.count = 2, .entries = {
+        {-15614, -22780, -11384, -21700, 12, 0x907c, 3, 0xde0c, 6},
+        {-17014, -32000, -9814, -22110, 0, 0x900c, 1, 0xfe80, 24},
+    }};
+    double stair_x = -13500, stair_y = -1800, stair_z = -23000;
+    int stair_floor = 1;
+    for (int i = 0; i < 16; i++)
+        pe_imp_re2_walk(&rpd_stair, &stair_floor, &stair_x, &stair_y, &stair_z, 0, 100, 280);
+    CHECK(stair_z == -21400 && stair_floor == 0 && stair_y == 0);
+    for (int i = 0; i < 16; i++)
+        pe_imp_re2_walk(&rpd_stair, &stair_floor, &stair_x, &stair_y, &stair_z, 0, -100, 280);
+    CHECK(stair_z == -23000 && stair_floor == 1 && stair_y == -1800);
+    stair_z = -22220, stair_floor = 0;
+    for (int i = 0; i < 8; i++)
+        pe_imp_re2_walk(&rpd_stair, &stair_floor, &stair_x, &stair_y, &stair_z, 0, 100, 280);
+    CHECK(stair_z == -21420 && stair_floor == 0 && stair_y == 0);
+    stair_z = -23000, stair_floor = 1;
+    pe_imp_re2_walk(&rpd_stair, &stair_floor, &stair_x, &stair_y, &stair_z, 0, 1600, 280);
+    CHECK(fabs(stair_z + 21400) < 0.01 && stair_floor == 0 && stair_y == 0);
+
+    /* Field chase uses the encounter snapshot and the same floor-filtered walls as walking. */
+    PeReSession chase = {.game = pe_re_game_named("re2"), .stage = 1};
+    PeReEnemyPlacement foes[] = {
+        {.slot = 0, .kind = 0x1f, .killed_flag = 1},
+        {.slot = 1, .kind = 0x20, .killed_flag = 2, .behaviour = 2, .z = 400},
+        {.slot = 2, .kind = 0x1f, .killed_flag = 3, .floor = 1, .y = -1800},
+        {.slot = 3, .kind = 0x1f, .killed_flag = 4, .behaviour = 2},
+        {.slot = 4, .kind = 0x1f, .killed_flag = 5, .behaviour = 0x4000},
+        {.slot = 5, .kind = 0x1f, .killed_flag = 6},
+    };
+    for (unsigned i = 0; i < sizeof foes / sizeof *foes; i++) {
+        chase.run.works[2 + i][0] = 1;
+        chase.run.works[2 + i][PE_RE_MEMBER_ID] = foes[i].kind;
+    }
+    chase.run.task[2].status = 1;
+    chase.run.task[2].work = 7;
+    static PeRe2RoomCollision chase_room = {
+        .count = 1, .entries = {{600, -5000, 660, 5000, 0, 0, 1, 0x8000, 0}}
+    };
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes, 6, 2300, 0, 0) == 2);
+    CHECK(foes[0].x > 0 && foes[1].x > foes[0].x && foes[0].dir == 0);
+    CHECK(foes[2].x == 0 && foes[3].x == 0 && foes[4].x == 0 && foes[5].x == 0);
+    CHECK(chase.run.works[2][PE_RE_MEMBER_POS_X] == foes[0].x);
+    for (int tick = 0; tick < 64; tick++) pe_re_session_chase(&chase, &chase_room, foes, 6, 2300, 0, 0);
+    CHECK(foes[0].x < 360 && foes[1].x < 390);  /* each body stops short of the wall */
+    pe_imp_re2_collision_set_id(&chase_room, 0, 0);  /* the room script opens it */
+    for (int tick = 0; tick < 64; tick++) pe_re_session_chase(&chase, &chase_room, foes, 6, 2300, 0, 0);
+    CHECK(foes[0].x > 660 && foes[1].x > 660);
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes, 6, 2300, 0, 1) == 1);
+    CHECK(foes[2].x > 0 && foes[2].y == -1800);
+
+    /* Use the behaviour words from the opening street's room script. */
+    chase.stage = 0;
+    foes[4].behaviour = 0x1040;
+    foes[5].behaviour = 0x10c6;
+    chase.run.task[2].status = 0;
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes + 4, 2, 2300, 0, 0) == 2);
+    foes[5].behaviour = 0x50c2;  /* the prone zombie stays down */
+    const int prone_x = foes[5].x;
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes + 4, 2, 2300, 0, 0) == 1);
+    CHECK(foes[5].x == prone_x);
+    CHECK(chase.enemy_state[4] == PE_RE_ENEMY_MOVING && chase.enemy_state[5] == PE_RE_ENEMY_PRONE);
+
+    chase.room = 1;
+    foes[4].behaviour = 0;
+    chase.run.works[6][PE_RE_MEMBER_ROUTINE0] = 8;
+    CHECK(!pe_re_session_chase(&chase, &chase_room, foes + 4, 1, 2300, 0, 0));
+    CHECK(chase.enemy_state[4] == PE_RE_ENEMY_SCRIPTED);
+    chase.run.works[6][PE_RE_MEMBER_ROUTINE0] = 1;
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes + 4, 1, 2300, 0, 0) == 1);
+    const int before_cut = foes[4].x;
+    chase.camera++;
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes + 4, 1, 2300, 0, 0) == 1);
+    CHECK(foes[4].x > before_cut && chase.run.works[6][PE_RE_MEMBER_POS_X] == foes[4].x);
+    const int before_idle = foes[4].x;
+    const double stationary_aya = before_idle + 3800; /* outside acquisition, inside retention */
+    for (int tick = 0; tick < 3; tick++)
+        CHECK(pe_re_session_chase(&chase, &chase_room, foes + 4, 1, stationary_aya, 0, 0) == 1);
+    CHECK(foes[4].x > before_idle && chase.run.em_alerted[foes[4].slot]);
+
+    chase.stage = 1;
+    foes[4].kind = 0x22;
+    chase.run.works[6][PE_RE_MEMBER_ID] = 0x22;
+    foes[4].behaviour = 0x4510;
+    CHECK(!pe_re_session_chase(&chase, &chase_room, foes + 4, 1, 3100, 0, 0));
+    foes[4].behaviour = 0x0510;
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes + 4, 1, 3100, 0, 0) == 1);
+
+    /* An idle zombie does not acquire Aya from behind on distance alone.
+     * After its idle check, the first turn is bounded and the step is forward. */
+    foes[4].kind = 0x1f, foes[4].behaviour = 0, foes[4].dir = 0;
+    chase.run.works[6][PE_RE_MEMBER_ID] = 0x1f;
+    chase.run.em_alerted[4] = 0;
+    chase.run.em_idle_ticks[4] = 0;
+    const int zombie_x = foes[4].x;
+    CHECK(!pe_re_session_chase(&chase, &chase_room, foes + 4, 1, zombie_x - 2500, 0, 0));
+    CHECK(foes[4].x == zombie_x && foes[4].dir == 0);
+    chase.run.em_idle_ticks[4] = 299;
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes + 4, 1, zombie_x - 2500, 0, 0) == 1);
+    CHECK(foes[4].dir == 4096 - 24 && foes[4].x > zombie_x);
+
+    /* A no-defeat-flag crawler animates and advances as field scenery. */
+    foes[4].behaviour = 0x2003, foes[4].killed_flag = 0xff, foes[4].dir = 0;
+    CHECK(!pe_re2_proximity_enemy(&foes[4], 0));
+    CHECK(pe_re_session_chase(&chase, &chase_room, foes + 4, 1, foes[4].x + 2400, 0, 0) == 1);
+    CHECK(chase.enemy_state[4] == PE_RE_ENEMY_MOVING);
+    foes[4].behaviour = 5;
+    CHECK(!pe_re_session_chase(&chase, &chase_room, foes + 4, 1, 2300, 0, 0));
+    CHECK(chase.enemy_state[4] == PE_RE_ENEMY_CORPSE);
+    foes[4].behaviour = 8;
+    CHECK(!pe_re_session_chase(&chase, &chase_room, foes + 4, 1, 2300, 0, 0));
+    CHECK(chase.enemy_state[4] == PE_RE_ENEMY_FEEDING);
+    foes[4].behaviour = 0x0a;
+    CHECK(!pe_re_session_chase(&chase, &chase_room, foes + 4, 1, 2300, 0, 0));
+    CHECK(chase.enemy_state[4] == PE_RE_ENEMY_VARIANT);
+
+    char id[PE_IMP_ID_MAX];
+    pe_re_logic_id("re2", 0, 0x0a, 1, id, sizeof id);
+    CHECK(!strcmp(id, "re2:logic/10a-1"));
+    pe_re_logic_id("re3", 1, 0x10, 0, id, sizeof id);
+    CHECK(!strcmp(id, "re3:logic/210"));
+    pe_re_room_id("re1", 0, 6, id, sizeof id);
+    CHECK(!strcmp(id, "re1:room/106"));
+    CHECK(pe_re_game_named("re2")->playable && !pe_re_game_named("re1")->playable && !pe_re_game_named("dc1"));
+
+    CHECK(!re_headless_smoke(NULL, 0));
+    const char *re2 = getenv("PE_TEST_RE2_DISC");
+    if (!re2 || !*re2) {
+        printf("PE_TEST_RE2_DISC not set: the RE2 walk skipped\n");
+        printf(s_fail ? "re session FAILED\n" : "re session passed\n");
+        return s_fail;
+    }
+    PeImpScan sc;
+    pe_imp_registry_reset();
+    CHECK(!pe_imp_add_reader(&g_re2_logic_ps1) && !pe_imp_add_reader(&g_re2_rooms_ps1) && !pe_imp_add_reader(&g_re2_items_ps1) &&
+          !pe_imp_add_reader(&g_re2_door_ps1) && !pe_imp_add_reader(&g_re2_sound_ps1) && !pe_imp_add_reader(&g_re2_voice_ps1) &&
+          !pe_imp_add_reader(&g_re2_core_effects_ps1) &&
+          !pe_imp_add_reader(&g_re2_core_bank_ps1) && !pe_imp_add_reader(&g_re2_core_palette_ps1));
+    CHECK(!pe_imp_set_naming("re2", g_re2_naming));
+    CHECK(!pe_imp_scan(s_store, re2, NULL, &sc));
+    const PeReGame *g = pe_re_game_named("re2");
+    CHECK(pe_re_imported(s_store, g) && !pe_re_imported(s_store, pe_re_game_named("re3")));
+
+    PeReSession probe;
+    const unsigned scenario = pe_re_session_start(&probe, s_store, g, 0, why, sizeof why) != 0;
+    pe_re_session_end(&probe);
+    CHECK(!re_headless_smoke(s_store, scenario));
+    test_scene_actors(scenario);
+    test_kendo_common_effects(g, scenario);
+    test_mr_x(g, scenario);
+    test_licker(g, scenario);
+    test_licker_variants(g, scenario);
+    test_adult_g(g, scenario);
+    test_scripted_clips(g, scenario);
+    test_cut_replace(g, scenario);
+    test_alligator(g, scenario);
+    test_lift_boss(g, scenario);
+    test_final_tyrant(g, scenario);
+
+    /* every room reachable through doors from the street, breadth first */
+    static uint32_t queue[ROOMS_MAX];
+    static uint8_t seen[16][256];
+    int head = 0, tail = 0, doors = 0, missing = 0, no_camera = 0, blocked = 0, stuck = 0, facing_known = 0, facing_re = 0, facing_stage = 0;
+    PeReSession s;
+    CHECK(!pe_re_session_start(&s, s_store, g, scenario, why, sizeof why));
+    pe_re_session_end(&s);
+    queue[tail++] = g->stage << 8 | g->room, seen[g->stage][g->room] = 1;
+    while (head < tail) {
+        const uint32_t stage = queue[head] >> 8, room = queue[head] & 0xFF;
+        head++;
+        char lid[PE_IMP_ID_MAX];
+        PeImpRoomLogic *rl = NULL;
+        pe_re_logic_id("re2", stage, room, scenario, lid, sizeof lid);
+        if (pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0)) continue;
+        uint32_t n = 0;
+        pe_imp_logic_section(rl, PE_IMP_LOGIC_DOOR, &n, NULL);
+        for (uint32_t i = 0; i < n; i++) {
+            PeImpDoor d;
+            if (pe_imp_logic_door(rl, i, &d)) continue;
+            doors++;
+            const uint32_t ts = d.stage == PE_RE_STAGE_HERE ? stage : d.stage;
+            if (ts >= 16) { missing++; continue; }
+            PeReSession t;                                  /* take the door as the runtime does */
+            memset(&t, 0, sizeof t);
+            t.game = g, t.player = scenario;
+            if (pe_re_session_enter(&t, s_store, ts, d.room, d.camera, d.next_x, d.next_z, d.next_dir, NULL, 0)) {
+                missing++;
+                continue;
+            }
+            char rid[PE_IMP_ID_MAX];
+            PeImpImageSet *set = NULL;
+            pe_re_room_id("re2", ts, d.room, rid, sizeof rid);
+            if (pe_imp_catalog_imageset(s_store, rid, &set, NULL, 0) || d.camera >= set->count) no_camera++;
+            uint32_t coll = 0;
+            const uint8_t *data = pe_imp_logic_section(t.logic, PE_IMP_LOGIC_COLL, NULL, &coll);
+            PeRe2RoomCollision c;
+            if (data && !pe_imp_re2_collision_all(data, coll, &c)) {
+                const int fl = pe_re_floor_of(d.next_y);
+                double fx = d.next_x, fz = d.next_z;
+                if (pe_imp_re2_blocked_on(&c, (unsigned)fl, fx, fz, 280)) blocked++;
+                if (!pe_re_free_spot(&c, fl, &fx, &fz, 280, 2000)) {      /* as the stage places Aya */
+                    stuck++;
+                    if (getenv("PE_TEST_RE_STUCK"))
+                        printf("  stuck: %x%02x door %u -> %x%02x at %d,%d (y %d), %u colliders\n", stage + 1, room, i,
+                               ts + 1, d.room, d.next_x, d.next_z, d.next_y, c.count);
+                }
+            }
+            {   /* which way she faces on landing: away from the door back, into the room */
+                uint32_t nb = 0;
+                double best = 1e18, vx = 0, vz = 0;
+                pe_imp_logic_section(t.logic, PE_IMP_LOGIC_DOOR, &nb, NULL);
+                for (uint32_t k = 0; k < nb; k++) {
+                    PeImpDoor b;
+                    if (pe_imp_logic_door(t.logic, k, &b) || b.room != room) continue;
+                    double bx = 0, bz = 0;
+                    for (int c4 = 0; c4 < 4; c4++) bx += b.zone.x[c4] / 4.0, bz += b.zone.z[c4] / 4.0;
+                    const double dd = (bx - d.next_x) * (bx - d.next_x) + (bz - d.next_z) * (bz - d.next_z);
+                    if (dd < best) best = dd, vx = d.next_x - bx, vz = d.next_z - bz;
+                }
+                if (best < 1e18 && (vx || vz)) {
+                    const double a = (d.next_dir & 4095) * (acos(-1.0) / 2048.0);
+                    facing_known++;
+                    facing_re += vx * cos(a) - vz * sin(a) > 0;          /* RE2's Rot_vector: 0 faces +x */
+                    const double y = pe_re_facing_of(d.next_dir) * (acos(-1.0) / 2048.0);
+                    facing_stage += -vx * sin(y) - vz * cos(y) > 0;      /* as the session turns her: 0 faces -z */
+                }
+            }
+            free(set);
+            pe_re_session_end(&t);
+            if (!seen[ts][d.room] && tail < ROOMS_MAX) seen[ts][d.room] = 1, queue[tail++] = ts << 8 | d.room;
+        }
+        free(rl);
+    }
+    /* every door's sound bank is in the store (as the importer files them) */
+    {
+        PeImpAsset *assets = NULL;
+        const int na = pe_imp_catalog_assets(s_store, "re2", &assets);
+        int with = 0, without = 0, waves[4] = {0};
+        for (uint32_t st = 0; st < 7; st++)
+            for (uint32_t rm = 0; rm < 64; rm++) {
+                char lid[PE_IMP_ID_MAX];
+                PeImpRoomLogic *rl = NULL;
+                pe_re_logic_id("re2", st, rm, scenario, lid, sizeof lid);
+                if (pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0)) continue;
+                uint32_t n = 0;
+                pe_imp_logic_section(rl, PE_IMP_LOGIC_DOOR, &n, NULL);
+                for (uint32_t i = 0; i < n; i++) {
+                    PeImpDoor d;
+                    char sid[PE_IMP_ID_MAX];
+                    int found = 0;
+                    if (pe_imp_logic_door(rl, i, &d)) continue;
+                    for (unsigned w = 1; w <= 4; w++) {
+                        pe_re_door_sound_id("re2", &d, w, sid, sizeof sid);
+                        for (int a = 0; a < na; a++) if (!strcmp(assets[a].id, sid)) { found = 1, waves[w - 1]++; break; }
+                    }
+                    found ? with++ : without++;
+                }
+                free(rl);
+            }
+        free(assets);
+        printf("door sounds: %d doors with their bank, %d without; waves 1-4 present %d %d %d %d\n", with, without,
+               waves[0], waves[1], waves[2], waves[3]);
+        CHECK(with > 0 && without * 10 <= with);
+    }
+    printf("door landings facing into the room: %d of %d by RE2's angle, %d by the stage's\n", facing_re, facing_known,
+           facing_stage);
+    printf("RE2 from the street: %d rooms reached, %d doors, %d to rooms not imported, %d without their camera, "
+           "%d onto blocked floor, %d with no free floor near\n", tail, doors, missing, no_camera, blocked, stuck);
+    CHECK(tail >= 40 && doors >= 100);
+    CHECK(facing_known > 100 && facing_stage == facing_re && facing_stage * 10 >= facing_known * 9);
+
+    /* The detailed key, script and placement expectations below describe Leon A. */
+    if (scenario) {
+        CHECK(missing * 20 <= doors && no_camera == 0 && stuck * 20 <= doors);
+        printf(s_fail ? "Claire room walk FAILED\n" : "Claire room walk passed\n");
+        return s_fail;
+    }
+
+    /* RE2's own rules: 1-05 holds the Cabin Key and the door to 1-06 that needs it */
+    PeReSession r;
+    CHECK(!pe_re_session_start(&r, s_store, g, 0, why, sizeof why) && r.items);
+    if (r.logic && !pe_re_session_enter(&r, s_store, 0, 0x05, 0, 0, 0, 0, why, sizeof why)) {
+        PeImpPickup key;
+        PeImpDoor cabin;
+        int ki = -1, di = -1;
+        uint32_t n = 0;
+        pe_imp_logic_section(r.logic, PE_IMP_LOGIC_PICK, &n, NULL);
+        for (uint32_t i = 0; i < n && ki < 0; i++) if (!pe_imp_logic_pickup(r.logic, i, &key) && key.item == 88) ki = (int)i;
+        pe_imp_logic_section(r.logic, PE_IMP_LOGIC_DOOR, &n, NULL);
+        for (uint32_t i = 0; i < n && di < 0; i++) if (!pe_imp_logic_door(r.logic, i, &cabin) && cabin.lock_type == 88) di = (int)i;
+        CHECK(ki >= 0 && di >= 0);
+        if (ki >= 0 && di >= 0) {
+            double dx = 0, dz = 0, kx = 0, kz = 0;
+            for (int k = 0; k < 4; k++) dx += cabin.zone.x[k] / 4.0, dz += cabin.zone.z[k] / 4.0, kx += key.zone.x[k] / 4.0, kz += key.zone.z[k] / 4.0;
+            CHECK(pe_re_session_step(&r, s_store, dx, dz, 1, why, sizeof why) == PE_RE_SAID);
+            printf("1-05 door: %s\n", r.said);
+            CHECK(!strcmp(r.said, "It's locked. It needs the Cabin Key."));
+            CHECK(pe_re_session_step(&r, s_store, kx, kz, 1, why, sizeof why) == PE_RE_SAID);
+            printf("1-05 pickup: %s\n", r.said);
+            CHECK(!strcmp(r.said, "Picked up the Cabin Key.") && pe_re_has(&r.progress, 88));
+            CHECK(pe_re_session_step(&r, s_store, kx, kz, 1, why, sizeof why) != PE_RE_SAID || strcmp(r.said, "Picked up the Cabin Key."));
+            CHECK(pe_re_session_step(&r, s_store, dx, dz, 1, why, sizeof why) == PE_RE_ROOM && r.room == 0x06);
+            printf("1-05 door again: %s -> room %x-%02X\n", r.said, (unsigned)r.stage + 1, (unsigned)r.room);
+            CHECK(!strcmp(r.said, "Used the Cabin Key."));
+        }
+    }
+    if (!pe_re_session_enter(&r, s_store, 0, 0x01, 0, 0, 0, 0, why, sizeof why)) {   /* 1-01's papers */
+        char m[200];
+        CHECK(!pe_re_message(r.logic, 13, m, sizeof m) && !strcmp(m, "Paper dated Sep. 18th. It looks irrelevant."));
+        CHECK(!pe_re_message(r.logic, 19, m, sizeof m) && !strcmp(m, "Gun cases and related paraphernalia."));
+        CHECK(r.run.ran && r.run.nlive > 0);
+    }
+    /* 1-05 again: the Cabin Key was taken, so its FG_ITEM flag is set: the script still runs its
+     * item_aot_set (RE2 doesn't guard them), and the flag keeps it from being placed, as the engine does */
+    if (!pe_re_session_enter(&r, s_store, 0, 0x05, 0, 0, 0, 0, why, sizeof why)) {
+        uint32_t n = 0;
+        int placed = 0, found = 0;
+        pe_imp_logic_section(r.logic, PE_IMP_LOGIC_PICK, &n, NULL);
+        for (uint32_t i = 0; i < n; i++) {
+            PeImpPickup pk, again;
+            if (pe_imp_logic_pickup(r.logic, i, &pk) || pk.item != 88) continue;
+            placed += pe_re_scd_live(&r.run, pk.at);
+            double kx = 0, kz = 0;
+            for (int k = 0; k < 4; k++) kx += pk.zone.x[k] / 4.0, kz += pk.zone.z[k] / 4.0;
+            found += pe_re_pickup_at(r.logic, &r.run, &r.progress, kx, kz, &again) >= 0 && again.item == 88;
+        }
+        printf("1-05 after the key: its item_aot_set ran %d times, pickable %d\n", placed, found);
+        CHECK(r.run.ran && placed >= 1 && !found && pe_re_flag(&r.progress.flags, PE_RE_FG_ITEM, 4));
+    }
+    /* saved and loaded: the bytes round-trip, and a resumed session is where it was, with what it had */
+    if (r.game) {
+        static uint8_t bytes[PE_RE_SAVE_SIZE], again[PE_RE_SAVE_SIZE];
+        PeReSaved saved;
+        PeReSession back;
+        r.x = 1234, r.z = -5678, r.facing = 1024, r.camera = 0;
+        r.progress.box[0].item = 0x40, r.progress.box[0].count = 2, r.progress.boxed = 1;   /* v2: the box, work */
+        r.progress.flags.work[20] = 1234;
+        r.progress.weapons[0] = (PeReOwnedWeapon){0x07, 5, 0x15};
+        r.progress.equipped_weapon = 0x07;
+        pe_re_save_encode(&r, 1, bytes);
+        {
+            static uint8_t up[PE_RE_SAVE_SIZE];
+            PeReSaved old;
+            CHECK(!pe_re_save_upgrade(up, bytes, PE_RE_SAVE_SIZE_V1, 1) && !pe_re_save_decode(up, &old) &&
+                  old.room == 0x05 && pe_re_has(&old.progress, 88) && !old.progress.boxed && !old.progress.flags.work[20]);
+            CHECK(pe_re_save_upgrade(up, bytes, PE_RE_SAVE_SIZE_V1, 3) < 0);
+            CHECK(!pe_re_save_upgrade(up, bytes, PE_RE_SAVE_SIZE_V2, 2) && !pe_re_save_decode(up, &old) &&
+                  old.progress.flags.work[20] == 1234 && !old.progress.weapons[0].item);
+            memcpy(up, bytes, sizeof up);
+            CHECK(!pe_re_save_decode_checkpoint(up, PE_RE_SAVE_SIZE_V2, &old) &&
+                  !old.progress.equipped_weapon);
+            memcpy(up, bytes, sizeof up);
+            up[PE_RE_SAVE_SIZE_V2] = 0xff;
+            CHECK(pe_re_save_decode(up, &old) < 0); /* Equipped ID has no owned weapon. */
+        }
+        CHECK(!pe_re_save_decode(bytes, &saved) && saved.game == g && saved.playing && saved.room == 0x05 &&
+              saved.x == 1234 && saved.z == -5678 && saved.facing == 1024 && pe_re_has(&saved.progress, 88));
+        CHECK(!pe_re_session_resume(&back, s_store, &saved, why, sizeof why) && back.room == 0x05 && back.x == 1234);
+        CHECK(pe_re_has(&back.progress, 88) && pe_re_flag(&back.progress.flags, PE_RE_FG_ITEM, 4));
+        CHECK(back.progress.equipped_weapon == 0x07 && back.progress.weapons[0].item == 0x07 &&
+              back.progress.weapons[0].loaded == 5 && back.progress.weapons[0].ammo_item == 0x15);
+        CHECK(!memcmp(back.progress.unlocked, r.progress.unlocked, sizeof r.progress.unlocked));
+        CHECK(back.progress.boxed == 1 && back.progress.box[0].item == 0x40 && back.progress.box[0].count == 2 &&
+              back.progress.flags.work[20] == 1234);
+        back.progress.flags.work[PE_RE_WORK_RANDOM] = r.progress.flags.work[PE_RE_WORK_RANDOM];   /* re-rolled on entry */
+        pe_re_save_encode(&back, 1, again);
+        CHECK(!memcmp(bytes, again, sizeof bytes));               /* stable */
+        PeImpDoor cabin;                                          /* the cabin door stays open */
+        uint32_t n = 0;
+        int di = -1;
+        pe_imp_logic_section(back.logic, PE_IMP_LOGIC_DOOR, &n, NULL);
+        for (uint32_t i = 0; i < n && di < 0; i++) if (!pe_imp_logic_door(back.logic, i, &cabin) && cabin.lock_type == 88) di = (int)i;
+        if (di >= 0) {
+            double dx = 0, dz = 0;
+            for (int k = 0; k < 4; k++) dx += cabin.zone.x[k] / 4.0, dz += cabin.zone.z[k] / 4.0;
+            CHECK(pe_re_session_step(&back, s_store, dx, dz, 1, why, sizeof why) == PE_RE_ROOM && back.room == 0x06 && !back.said[0]);
+        }
+        printf("saved %d bytes; resumed in %x-%02X with the Cabin Key, its door open\n", PE_RE_SAVE_SIZE,
+               (unsigned)saved.stage + 1, (unsigned)saved.room);
+        pe_re_session_end(&back);
+        memset(bytes, 0, sizeof bytes);
+        CHECK(!pe_re_save_decode(bytes, &saved) && !saved.game);  /* a save without a game */
+        bytes[0] = 9;
+        CHECK(pe_re_save_decode(bytes, &saved) < 0);
+    }
+    pe_re_session_end(&r);
+
+    /* using an item where a room takes it, end to end: 1-08's valve spot. Standing facing it, the
+     * every-frame zone check sets its Use_flg bit and F_atari; using the item sets Use_id; the next
+     * frame's handler (main procedure 1) sees both and starts the room's event, which switches the
+     * spot off (aot_reset). Away from it, the item can't be used. */
+    {
+        static PeReSession v;
+        if (!pe_re_session_start(&v, s_store, pe_re_game_named("re2"), 0, why, sizeof why) &&
+            !pe_re_session_enter(&v, s_store, 0, 0x08, 0, 0, 0, 0, why, sizeof why)) {
+            uint32_t n = 0;
+            PeImpTrigger spot;
+            int have = 0;
+            pe_imp_logic_section(v.logic, PE_IMP_LOGIC_TRIG, &n, NULL);
+            for (uint32_t i = 0; i < n && !have; i++)
+                if (!pe_imp_logic_trigger(v.logic, i, &spot) && pe_re_scd_live(&v.run, spot.at) &&
+                    spot.zone.sce == PE_RE_ZONE_FLAG && (spot.data[0] | spot.data[1] << 8) == PE_RE_FG_USE)
+                    have = 1;
+            CHECK(have);
+            if (have) {
+                const uint16_t item = (uint16_t)(spot.data[2] | spot.data[3] << 8);
+                double cx = 0, cz = 0;
+                for (int c = 0; c < 4; c++) cx += spot.zone.x[c] / 4.0, cz += spot.zone.z[c] / 4.0;
+                pe_re_give(&v.progress, item, 1);
+                for (int f = 0; f < 30; f++) pe_re_session_tick(&v);     /* the room settles */
+                v.facing = 0, v.floor = 0;
+                pe_re_session_step(&v, s_store, cx, cz + 3000, 0, why, sizeof why);   /* far off */
+                CHECK(pe_re_session_use(&v, item) == PE_RE_SAID);
+                pe_re_session_tick(&v);
+                pe_re_session_step(&v, s_store, cx, cz + PE_RE_FRONT_REACH, 0, why, sizeof why);   /* facing it */
+                CHECK(v.progress.flags.work[PE_RE_WORK_F_ATARI] == spot.zone.id && pe_re_flag(&v.progress.flags, PE_RE_FG_USE, item));
+                const int resets = v.run.nreset;
+                CHECK(pe_re_session_use(&v, item) == PE_RE_STAY);
+                int cuts = 0, held = 0;
+                for (int f = 0; f < 5; f++) cuts += pe_re_session_tick(&v) == PE_RE_CAMERA;
+                CHECK(v.run.nreset > resets && pe_re_zone_kind(&v.run, spot.zone.id, spot.zone.sce, NULL) == 0);
+                CHECK(v.progress.flags.work[PE_RE_WORK_USE_ID] == -1);   /* cleared after the frame */
+                for (int f = 0; f < 600; f++) {                  /* the event plays: its camera cuts */
+                    cuts += pe_re_session_tick(&v) == PE_RE_CAMERA;
+                    held += v.run.camera_lock;
+                }
+                CHECK(cuts >= 2 && held > 0);
+                printf("1-08 item %u used at zone %u: %d zones switched by its event, %d camera cuts, last camera %d\n",
+                       (unsigned)item, (unsigned)spot.zone.id, v.run.nreset - resets, cuts, v.camera);
+            }
+        } else {
+            printf("1-08: %s\n", why);
+            CHECK(0);
+        }
+        pe_re_session_end(&v);
+    }
+
+    /* enemies: the street's placements reported; one beaten stays gone when she comes back */
+    {
+        static PeReSession v;
+        PeReEnemyPlacement e[PE_RE_ENEMIES_MAX];
+        if (!pe_re_session_start(&v, s_store, pe_re_game_named("re2"), 0, why, sizeof why)) {
+            for (int f = 0; f < 30; f++) pe_re_session_tick(&v);
+            const int n = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+            int flagged = -1;
+            for (int i = 0; i < n && flagged < 0; i++) if (e[i].killed_flag != 0xFF) flagged = i;
+            printf("RE2 street: %d enemies placed (first kind 0x%02X at %d,%d)\n", n, n ? e[0].kind : 0, n ? e[0].x : 0,
+                   n ? e[0].z : 0);
+            CHECK(n > 0 && flagged >= 0);
+            if (flagged >= 0) {
+                const uint8_t flag = e[flagged].killed_flag;
+                CHECK(!pe_re_session_defeated(&v, flag) && pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX) == n - 1);
+                CHECK(!pe_re_session_enter(&v, s_store, v.stage, v.room, 0, v.x, v.z, 0, why, sizeof why));
+                for (int f = 0; f < 30; f++) pe_re_session_tick(&v);
+                int back = 0;
+                const int m = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+                for (int i = 0; i < m; i++) back |= e[i].killed_flag == flag;
+                CHECK(m == n - 1 && !back);
+                uint8_t saved[PE_RE_SAVE_SIZE];
+                PeReSaved decoded;
+                pe_re_save_encode(&v, 1, saved);
+                const int decoded_ok = !pe_re_save_decode(saved, &decoded);
+                CHECK(decoded_ok);
+                pe_re_session_end(&v);
+                const int resumed = decoded_ok ? pe_re_session_resume(&v, s_store, &decoded, why, sizeof why) : -1;
+                CHECK(!resumed);
+                if (!resumed) {
+                    for (int f = 0; f < 30; f++) pe_re_session_tick(&v);
+                    const int remaining = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+                    CHECK(remaining == n - 1);
+                    for (int i = 0; i < remaining; i++) CHECK(e[i].killed_flag != flag);
+                }
+            }
+            CHECK(pe_re_session_defeated(&v, 0xFF) < 0);
+        }
+        pe_re_session_end(&v);
+    }
+
+    /* a typewriter and an item box (2-08): examined from in front, they're handed to the mod */
+    {
+        static PeReSession v;
+        if (!pe_re_session_start(&v, s_store, pe_re_game_named("re2"), 0, why, sizeof why) &&
+            !pe_re_session_enter(&v, s_store, 1, 0x08, 0, 0, 0, 0, why, sizeof why)) {
+            for (int f = 0; f < 30; f++) pe_re_session_tick(&v);
+            const int want[2] = {PE_RE_ZONE_SAVE, PE_RE_ZONE_ITEMBOX};
+            for (int w = 0; w < 2; w++) {
+                uint32_t n = 0;
+                PeImpTrigger tz;
+                int have = 0;
+                pe_imp_logic_section(v.logic, PE_IMP_LOGIC_TRIG, &n, NULL);
+                for (uint32_t i = 0; i < n && !have; i++)
+                    have = !pe_imp_logic_trigger(v.logic, i, &tz) && pe_re_scd_live(&v.run, tz.at) &&
+                           pe_re_zone_kind(&v.run, tz.zone.id, tz.zone.sce, NULL) == want[w];
+                CHECK(have);
+                if (!have) continue;
+                double cx = 0, cz = 0;
+                for (int c = 0; c < 4; c++) cx += tz.zone.x[c] / 4.0, cz += tz.zone.z[c] / 4.0;
+                v.facing = 0, v.floor = 0;
+                pe_re_session_tick(&v);
+                const PeReChange ch = pe_re_session_step(&v, s_store, cx, cz + PE_RE_FRONT_REACH, 1, why, sizeof why);
+                printf("2-08 kind %d zone %u (sat %02x floor %02x super %02x): change %d, zone kind %u\n", want[w],
+                       (unsigned)tz.zone.id, (unsigned)tz.zone.sat, (unsigned)tz.zone.floor, (unsigned)tz.zone.super,
+                       (int)ch, (unsigned)v.zone.sce);
+                CHECK(ch == PE_RE_ZONE && v.zone.sce == want[w]);
+            }
+        } else {
+            printf("2-08: %s\n", why);
+            CHECK(0);
+        }
+        pe_re_session_end(&v);
+    }
+
+    /* every room's scripts, as a new game (Leon A): what ran, what was skipped */
+    PeReProgress fresh;
+    int rooms = 0, ran = 0, live_doors = 0, all_doors = 0, live_items = 0, all_items = 0;
+    long executed = 0, skipped = 0, stopped = 0;
+    int placed = 0, enem_records = 0;
+    int kinds[16] = {0}, manual = 0, events = 0, events_found = 0, events_started = 0, use_zones = 0, use_found = 0;
+    for (uint32_t st = 0; st < 7; st++)
+        for (uint32_t rm = 0; rm < 64; rm++) {
+            char lid[PE_IMP_ID_MAX];
+            PeImpRoomLogic *rl = NULL;
+            pe_re_logic_id("re2", st, rm, 0, lid, sizeof lid);
+            if (pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0)) continue;
+            static PeReScdRun run;
+            memset(&fresh, 0, sizeof fresh);
+            pe_re_scd_run(rl, &fresh.flags, NULL, &run);
+            for (int f = 0; f < 120; f++) pe_re_scd_tick(rl, &fresh.flags, NULL, &run);   /* four seconds of play */
+            rooms++, ran += run.ran, executed += run.executed, skipped += run.skipped, stopped += run.stopped;
+            placed += run.nenemy;
+            { uint32_t ne = 0; pe_imp_logic_section(rl, PE_IMP_LOGIC_ENEM, &ne, NULL); enem_records += (int)ne; }
+            if (run.messages && getenv("PE_TEST_RE_MESSAGES"))
+                printf("  %x%02x: message_on %d times in 4 s, %d tasks running, %d over budget\n", st + 1, rm,
+                       run.messages, run.waiting, run.stopped);
+            uint32_t n = 0;
+            pe_imp_logic_section(rl, PE_IMP_LOGIC_DOOR, &n, NULL);
+            for (uint32_t i = 0; i < n; i++) {
+                PeImpDoor d;
+                if (!pe_imp_logic_door(rl, i, &d)) all_doors++, live_doors += pe_re_scd_live(&run, d.at);
+            }
+            pe_imp_logic_section(rl, PE_IMP_LOGIC_PICK, &n, NULL);
+            for (uint32_t i = 0; i < n; i++) {
+                PeImpPickup pk;
+                if (!pe_imp_logic_pickup(rl, i, &pk)) all_items++, live_items += pe_re_scd_live(&run, pk.at);
+            }
+            /* the zones the scripts left: by kind; each event zone found where the game looks for it,
+             * and its task starting */
+            pe_imp_logic_section(rl, PE_IMP_LOGIC_TRIG, &n, NULL);
+            for (uint32_t i = 0; i < n; i++) {
+                PeImpTrigger tr;
+                if (pe_imp_logic_trigger(rl, i, &tr) || !pe_re_scd_live(&run, tr.at)) continue;
+                const int k = pe_re_zone_kind(&run, tr.zone.id, tr.zone.sce, tr.data);
+                kinds[k & 15]++, manual += (tr.zone.sat & 0x10) != 0;
+                if (k == PE_RE_ZONE_FLAG && (tr.data[0] | tr.data[1] << 8) == PE_RE_FG_USE && tr.data[4]) {
+                    /* an item usable here: a flag-change zone that sets its Use_flg bit (SCE_AT.C Sce_Flg_chg
+                     * writes through the same flag table as the scripts' set) while she stands in it */
+                    double cx = 0, cz = 0;
+                    PeReZoneHit hit[16];
+                    for (int c = 0; c < 4; c++) cx += tr.zone.x[c] / 4.0, cz += tr.zone.z[c] / 4.0;
+                    const int under = (tr.zone.sat & PE_RE_SAT_UNDER) != 0;
+                    const int nh = pe_re_zone_check(rl, &run, &fresh, cx, under ? cz : cz + PE_RE_FRONT_REACH, 0,
+                                                    tr.zone.floor & 0x80 ? 0 : tr.zone.floor, 0, NULL, hit, 16);
+                    int found = 0;
+                    for (int h = 0; h < nh; h++) found |= hit[h].id == tr.zone.id;
+                    use_zones++, use_found += found;
+                    if (getenv("PE_TEST_RE_EVENTS"))
+                        printf("  %x%02x zone %u: item %u usable here, sat %02x%s\n", st + 1, rm, (unsigned)tr.zone.id,
+                               (unsigned)(tr.data[2] | tr.data[3] << 8), (unsigned)tr.zone.sat, found ? "" : " NOT FOUND");
+                }
+                if (k != PE_RE_ZONE_EVENT || !(tr.zone.sat & 1) || (tr.zone.super & 0x80)) continue;
+                events++;
+                double cx = 0, cz = 0;
+                for (int c = 0; c < 4; c++) cx += tr.zone.x[c] / 4.0, cz += tr.zone.z[c] / 4.0;
+                const int under = (tr.zone.sat & PE_RE_SAT_UNDER) != 0;
+                PeReZoneHit hit[16];
+                int16_t work[4] = {-1, -1, -1, -1};
+                const int floor = tr.zone.floor & 0x80 ? 0 : tr.zone.floor;
+                const int nh = pe_re_zone_check(rl, &run, &fresh, cx, under ? cz : cz + PE_RE_FRONT_REACH, 0, floor,
+                                                (tr.zone.sat & 0x10) != 0, work, hit, 16);
+                int found = 0;
+                for (int h = 0; h < nh; h++) found |= hit[h].id == tr.zone.id;
+                found |= work[under ? 1 : 0] == tr.zone.id;   /* an examine stopped at an earlier zone */
+                events_found += found;
+                const unsigned level = (unsigned)tr.data[0] | (unsigned)tr.data[1] << 8, proc = tr.data[3];
+                pe_re_scd_exec(rl, &run, level, proc);
+                events_started += pe_re_scd_running(&run, proc);
+                if (getenv("PE_TEST_RE_EVENTS"))
+                    printf("  %x%02x zone %u: event level %u proc %u sat %02x floor %02x%s%s\n", st + 1, rm,
+                           (unsigned)tr.zone.id, level, proc, (unsigned)tr.zone.sat, (unsigned)tr.zone.floor,
+                           found ? "" : " NOT FOUND", pe_re_scd_running(&run, proc) ? "" : " not started");
+            }
+            free(rl);
+        }
+    printf("RE2 zones, new game: %d message, %d event, %d flag, %d save, %d item box, %d other; %d of them examined; "
+           "event zones found %d of %d, started %d\n", kinds[PE_RE_ZONE_MESSAGE], kinds[PE_RE_ZONE_EVENT],
+           kinds[PE_RE_ZONE_FLAG], kinds[PE_RE_ZONE_SAVE], kinds[PE_RE_ZONE_ITEMBOX],
+           kinds[0] + kinds[3] + kinds[7] + kinds[8] + kinds[11] + kinds[12] + kinds[13] + kinds[14], manual,
+           events_found, events, events_started);
+    CHECK(events > 0 && events_found * 10 >= events * 9 && events_started * 10 >= events * 9);
+    CHECK(kinds[PE_RE_ZONE_SAVE] > 0 && kinds[PE_RE_ZONE_ITEMBOX] > 0);
+    printf("RE2 enemies, new game: %d placements run of %d in the rooms' scripts\n", placed, enem_records);
+    CHECK(placed > 50 && placed <= enem_records);
+    printf("RE2 item use, new game: %d zones make an item usable, %d found where she stands; %d pocket zones\n",
+           use_zones, use_found, kinds[PE_RE_ZONE_STATUS]);
+    CHECK(use_zones > 5 && use_found * 10 >= use_zones * 9);
+    printf("RE2 scripts, new game: %d rooms, %d ran; %ld instructions run, %ld skipped, %ld tasks over the frame budget "
+           "(4 s of play); doors set up %d of %d, pickups %d of %d\n", rooms, ran, executed, skipped, stopped,
+           live_doors, all_doors, live_items, all_items);
+    CHECK(rooms >= 100 && ran == rooms && live_doors * 10 >= all_doors * 7 && live_items > 0 && live_items < all_items);
+    /* Landings are checked against their own floor's collision (1,800 units a floor). A few still
+     * have no free floor near (stairs and slopes count as solid for now; the stage walks Aya freely
+     * until she's clear): 7 of 263 on disc 1, was 40 before floors. Guard the count. */
+    CHECK(missing * 20 <= doors && no_camera == 0 && stuck * 20 <= doors);
+
+    /* Phase 4 floor check (1-03 / multi-floor rooms): only enemies on Aya's floor join a battle. */
+    {
+        static const struct { uint32_t st, rm; int b; const char *name; } rooms_try[] = {
+            {0, 0x03, 1, "1-03B"}, {5, 0x0E, 0, "6-0E"}, {0, 0x00, 0, "1-00"}
+        };
+        const PeReBattleRules *rules = pe_re_battle_rules("re2");
+        CHECK(rules != NULL);
+        int verified = 0;
+        for (size_t r = 0; rules && !verified && r < sizeof rooms_try / sizeof rooms_try[0]; r++) {
+            static PeReSession v;
+            const int started = rooms_try[r].b
+                ? !pe_re_session_start_b(&v, s_store, pe_re_game_named("re2"), scenario, why, sizeof why)
+                : !pe_re_session_start(&v, s_store, pe_re_game_named("re2"), scenario, why, sizeof why);
+            if (!started || pe_re_session_enter(&v, s_store, rooms_try[r].st, rooms_try[r].rm, 0, 0, 0, 0, why, sizeof why))
+                continue;
+            for (int f = 0; f < 30; f++) pe_re_session_tick(&v);
+            PeReEnemyPlacement e[PE_RE_ENEMIES_MAX];
+            int ne = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+            int c0 = 0, c1 = 0, last_c0 = -1, last_c1 = -1;
+            for (int i = 0; i < ne; i++) {
+                if (!rules->combatant(&v, &e[i])) continue;
+                if (e[i].floor == 0) c0++, last_c0 = i;
+                else c1++, last_c1 = i;
+            }
+            if (c0 + c1 < 2) { pe_re_session_end(&v); continue; }
+            if (c0 == 0 && last_c1 >= 0) {
+                v.run.works[2 + e[last_c1].slot][PE_RE_MEMBER_NFLOOR] = 0;
+                ne = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+            } else if (c1 == 0 && last_c0 >= 0) {
+                v.run.works[2 + e[last_c0].slot][PE_RE_MEMBER_NFLOOR] = 1;
+                ne = pe_re_session_enemies(&v, e, PE_RE_ENEMIES_MAX);
+            }
+            c0 = c1 = 0;
+            int lead0 = -1, lead1 = -1;
+            for (int i = 0; i < ne; i++) {
+                if (!rules->combatant(&v, &e[i])) continue;
+                if (e[i].floor == 0) { c0++; if (lead0 < 0) lead0 = i; }
+                else { c1++; if (lead1 < 0) lead1 = i; }
+            }
+            CHECK(lead0 >= 0 && lead1 >= 0);
+            if (lead0 >= 0) {
+                PeReBattle b;
+                pe_re_battle_init(&b);
+                v.floor = 0;
+                CHECK(pe_re_battle_begin(&b, &v, rules, &e[lead0], always_in_view) == 0);
+                CHECK(b.initial_count > 0 && b.initial_count <= c0);
+                for (int i = 0; i < b.initial_count; i++) {
+                    int found = 0;
+                    for (int j = 0; j < ne; j++)
+                        if (e[j].slot == b.initial_slots[i]) { found = 1; CHECK(e[j].floor == 0); }
+                    CHECK(found);
+                }
+            }
+            if (lead1 >= 0) {
+                PeReBattle b;
+                pe_re_battle_init(&b);
+                v.floor = e[lead1].floor;
+                CHECK(pe_re_battle_begin(&b, &v, rules, &e[lead1], always_in_view) == 0);
+                CHECK(b.initial_count > 0 && b.initial_count <= c1);
+                for (int i = 0; i < b.initial_count; i++) {
+                    int found = 0;
+                    for (int j = 0; j < ne; j++)
+                        if (e[j].slot == b.initial_slots[i]) { found = 1; CHECK(e[j].floor == v.floor); }
+                    CHECK(found);
+                }
+            }
+            printf("battle floor check (%s): %d enemies (%d floor-0 combatants, %d other-floor combatants), floor filter passed\n",
+                   rooms_try[r].name, ne, c0, c1);
+            pe_re_session_end(&v);
+            verified = 1;
+        }
+        CHECK(verified);
+    }
+
+    /* Item 3/6 replay coverage: 1-01 Kendo, 1-09 crows, 2-04 Licker, 4-0A Alligator, 7-02 Tyrant. */
+    {
+        static const struct { uint32_t st, rm; const char *label; } scenes[] = {
+            {0, 0x01, "1-01 Kendo"}, {0, 0x09, "1-09 Crows"}, {1, 0x04, "2-04 Licker"},
+            {3, 0x0A, "4-0A Alligator"}, {6, 0x02, "7-02 Super Tyrant"}
+        };
+        int checked = 0;
+        for (size_t i = 0; i < sizeof scenes / sizeof scenes[0]; i++) {
+            static PeReSession v;
+            if (!pe_re_session_start(&v, s_store, pe_re_game_named("re2"), scenario, why, sizeof why) &&
+                !pe_re_session_enter(&v, s_store, scenes[i].st, scenes[i].rm, 0, 0, 0, 0, why, sizeof why)) {
+                for (int f = 0; f < 60; f++) pe_re_session_tick(&v);
+                CHECK(v.run.ran && v.run.skipped == 0);
+                checked++;
+                pe_re_session_end(&v);
+            }
+        }
+        printf("RE2 replay coverage scenes: %d of 5 entered and ticked with 0 skipped opcodes\n", checked);
+        CHECK(checked == 5);
+    }
+
+    /* Item 6 audio cue & common effect coverage sweep across every room and player variant on disc. */
+    {
+        PeImpAsset *assets = NULL;
+        const int nassets = pe_imp_catalog_assets(s_store, "re2", &assets);
+        CHECK(nassets > 0 && assets != NULL);
+        int room_sounds = 0, core_sounds = 0, voice_assets = 0, core_effects = 0;
+        for (int i = 0; i < nassets; i++) {
+            if (!strncmp(assets[i].id, "re2:sound/room", 14)) room_sounds++;
+            else if (!strncmp(assets[i].id, "re2:sound/core", 14)) core_sounds++;
+            else if (!strncmp(assets[i].id, "re2:voice/", 10)) voice_assets++;
+            else if (!strncmp(assets[i].id, "re2:effects/core", 16)) core_effects++;
+        }
+        int audio_rooms = 0, se_fired = 0, se_hit = 0, se_miss = 0, xa_fired = 0, xa_hit = 0, xa_miss = 0;
+        for (uint32_t pl = 0; pl < 2; pl++)
+            for (uint32_t st = 0; st < 7; st++)
+                for (uint32_t rm = 0; rm < 64; rm++) {
+                    char lid[PE_IMP_ID_MAX];
+                    PeImpRoomLogic *rl = NULL;
+                    pe_re_logic_id("re2", st, rm, pl, lid, sizeof lid);
+                    if (pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0)) continue;
+                    static PeReScdRun run;
+                    memset(&fresh, 0, sizeof fresh);
+                    pe_re_scd_run(rl, &fresh.flags, NULL, &run);
+                    audio_rooms++;
+                    for (int f = 0; f < 120; f++) {
+                        pe_re_scd_tick(rl, &fresh.flags, NULL, &run);
+                        for (unsigned c = 0; c < run.sound_count; c++) {
+                            char sid[64];
+                            snprintf(sid, sizeof sid, "re2:sound/room%x%02x%u/wave%02u", st + 1, rm, pl, run.sound_cues[c]);
+                            se_fired++;
+                            if (has_catalog_asset(assets, nassets, sid)) se_hit++;
+                            else se_miss++;
+                        }
+                        run.sound_count = 0;
+                        if (run.voice_pending) {
+                            char vid[64];
+                            snprintf(vid, sizeof vid, "re2:voice/%u/%u/%u", pl, run.voice_mode ? 0 : st + 1, run.voice_track);
+                            run.voice_pending = 0;
+                            if (pl == scenario) {
+                                xa_fired++;
+                                if (has_catalog_asset(assets, nassets, vid)) xa_hit++;
+                                else xa_miss++;
+                            }
+                        }
+                    }
+                    free(rl);
+                }
+        printf("RE2 audio coverage: %d room variants, catalog has %d room sounds, %d core sounds, %d voices, %d core effects; "
+               "fired SE %d (%d resolved, %d missing), disc-player XA %d (%d resolved, %d missing)\n",
+               audio_rooms, room_sounds, core_sounds, voice_assets, core_effects,
+               se_fired, se_hit, se_miss, xa_fired, xa_hit, xa_miss);
+        CHECK(audio_rooms >= 100 && room_sounds > 0 && core_sounds > 0 && voice_assets > 0 && core_effects > 0);
+        CHECK(se_miss == 0 && xa_miss == 0);
+        free(assets);
+    }
+
+    printf(s_fail ? "re session FAILED\n" : "re session passed\n");
+    return s_fail;
+}

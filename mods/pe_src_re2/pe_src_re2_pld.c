@@ -176,42 +176,51 @@ const PeImpReader g_re2_pld_ps1 = {
     {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "re2", "ps1", "pld", 1, PE_IMP_MODEL,
     "PL?/PLD/PL??.PLD", "human player", read_pld};
 
-/* RE2's 15-part human on Aya's 29-part skeleton (build_re2_skin.py PARTS and friends): each part
- * is bound to the Aya bone it matches; a segment end is a bone, the midpoint of two, or a part's
- * mesh centre. Left / right are swapped when RE2's z side doesn't match Aya's. */
+/* RE2's 15-part human on a person's joints (build_re2_skin.py PARTS and friends; the host maps the
+ * joints to its own bones, PE1 to Aya's 29 parts): each part is bound to the joint it matches; a
+ * segment end is a bone, the midpoint of two, or a part's mesh centre. Left / right are swapped
+ * when RE2's z side doesn't match the host's. */
 #define B(x) {PE_SEG_BONE, x, 0}
 #define MID(x, y) {PE_SEG_MID, x, y}
 #define MESH(x) {PE_SEG_MESH, x, 0}
+#define J(x) PE_JOINT_##x                        /* the person's side: joints, never a host's bones */
+#define JB(x) B(J(x))
+#define JMID(x, y) MID(J(x), J(y))
+#define JMESH(x) MESH(J(x))
 const PeImpRig g_re2_human_rig = {
     "re2/human", 15,
     {
-        {1,  {B(0), B(8)},          {B(1), B(10)}},              /* chest */
-        {20, {B(1), MID(2, 5)},     {B(20), MID(22, 26)}},       /* hips */
-        {22, {B(2), B(3)},          {B(22), B(23)}},             /* thigh */
-        {23, {B(3), B(4)},          {B(23), B(24)}},             /* shin */
-        {24, {B(4), MESH(4)},       {B(24), MESH(24)}},          /* foot */
-        {26, {B(5), B(6)},          {B(26), B(27)}},
-        {27, {B(6), B(7)},          {B(27), B(28)}},
-        {28, {B(7), MESH(7)},       {B(28), MESH(28)}},
-        {11, {B(8), MESH(8)},       {B(10), MESH(11)}},          /* head (with the neck) */
-        {4,  {B(9), B(10)},         {B(4), B(5)}},               /* upper arm */
-        {5,  {B(10), B(11)},        {B(5), B(6)}},               /* forearm */
-        {6,  {B(11), MESH(11)},     {B(6), MESH(6)}},            /* hand */
-        {14, {B(12), B(13)},        {B(14), B(15)}},
-        {15, {B(13), B(14)},        {B(15), B(16)}},
-        {16, {B(14), MESH(14)},     {B(16), MESH(16)}},
+        {J(CHEST),       {B(0), B(8)},      {JB(CHEST), JB(NECK)}},                 /* chest */
+        {J(HIPS),        {B(1), MID(2, 5)}, {JB(HIPS), JMID(THIGH_L, THIGH_R)}},    /* hips */
+        {J(THIGH_L),     {B(2), B(3)},      {JB(THIGH_L), JB(SHIN_L)}},             /* thigh */
+        {J(SHIN_L),      {B(3), B(4)},      {JB(SHIN_L), JB(FOOT_L)}},              /* shin */
+        {J(FOOT_L),      {B(4), MESH(4)},   {JB(FOOT_L), JMESH(FOOT_L)}},           /* foot */
+        {J(THIGH_R),     {B(5), B(6)},      {JB(THIGH_R), JB(SHIN_R)}},
+        {J(SHIN_R),      {B(6), B(7)},      {JB(SHIN_R), JB(FOOT_R)}},
+        {J(FOOT_R),      {B(7), MESH(7)},   {JB(FOOT_R), JMESH(FOOT_R)}},
+        {J(HEAD),        {B(8), MESH(8)},   {JB(NECK), JMESH(HEAD)}},               /* head (with the neck) */
+        {J(UPPER_ARM_L), {B(9), B(10)},     {JB(UPPER_ARM_L), JB(FOREARM_L)}},      /* upper arm */
+        {J(FOREARM_L),   {B(10), B(11)},    {JB(FOREARM_L), JB(HAND_L)}},           /* forearm */
+        {J(HAND_L),      {B(11), MESH(11)}, {JB(HAND_L), JMESH(HAND_L)}},           /* hand */
+        {J(UPPER_ARM_R), {B(12), B(13)},    {JB(UPPER_ARM_R), JB(FOREARM_R)}},
+        {J(FOREARM_R),   {B(13), B(14)},    {JB(FOREARM_R), JB(HAND_R)}},
+        {J(HAND_R),      {B(14), MESH(14)}, {JB(HAND_R), JMESH(HAND_R)}},
     },
     {-1, -1, 5, 6, 7, 2, 3, 4, -1, 12, 13, 14, 9, 10, 11},
     /* end pieces take the turn of the part above them; the head (-1) stays upright */
     {-2, -2, -2, -2, 3, -2, -2, 6, -1, -2, -2, 10, -2, -2, 13},
     {0, 0, 0, 0, 1, 0, 0, 1},
-    {0, 1}, {B(8), MID(2, 5)}, {B(10), MID(22, 26)},
+    {0, 1}, {B(8), MID(2, 5)}, {JB(NECK), JMID(THIGH_L, THIGH_R)},
     1, -120, 110, 0.7,
     4, 2, 5,
     0, 1};
 #undef B
 #undef MID
 #undef MESH
+#undef J
+#undef JB
+#undef JMID
+#undef JMESH
 
 /* Hand-kept: the reader proposes player/pl01; people know her as Claire. Never rename an id that
  * a recipe uses. Unnamed models keep their proposed id. */
@@ -226,7 +235,30 @@ const char g_re2_naming[] =
     " \"player/pl0c\": {\"id\": \"player/hunk\", \"name\": \"HUNK\"},"
     " \"player/pl0d\": {\"id\": \"player/tofu\", \"name\": \"Tofu\"},"
     " \"player/pl0e\": {\"id\": \"player/ada\", \"name\": \"Ada\"},"
-    " \"player/pl0f\": {\"id\": \"player/sherry\", \"name\": \"Sherry\"}}";
+    " \"player/pl0f\": {\"id\": \"player/sherry\", \"name\": \"Sherry\"},"
+    /* the people among the enemies (pe_src_re2_emd.c): ids kept, names only. Numbers as BioRand's
+     * Re2EnemyIds (MIT); Irons, Kendo and Marvin checked by sight, the rest agree by height and by
+     * which disc holds them. EM4B (the Mayor's daughter) has one bone. */
+    " \"enemy/em40\": {\"name\": \"Chief Irons\"},"
+    " \"enemy/em41\": {\"name\": \"Ada (NPC)\"},"
+    " \"enemy/em42\": {\"name\": \"Chief Irons (2)\"},"
+    " \"enemy/em43\": {\"name\": \"Ada (NPC 2)\"},"
+    " \"enemy/em44\": {\"name\": \"Ben\"},"
+    " \"enemy/em45\": {\"name\": \"Sherry (pendant)\"},"
+    " \"enemy/em46\": {\"name\": \"Ben (2)\"},"
+    " \"enemy/em47\": {\"name\": \"Annette\"},"
+    " \"enemy/em48\": {\"name\": \"Kendo\"},"
+    " \"enemy/em49\": {\"name\": \"Annette (2)\"},"
+    " \"enemy/em4a\": {\"name\": \"Marvin\"},"
+    " \"enemy/em4b\": {\"name\": \"Mayor's daughter\"},"
+    " \"enemy/em4f\": {\"name\": \"Sherry (jacket)\"},"
+    " \"enemy/em50\": {\"name\": \"Leon (RPD, NPC)\"},"
+    " \"enemy/em51\": {\"name\": \"Claire (NPC)\"},"
+    " \"enemy/em54\": {\"name\": \"Leon (bandaged)\"},"
+    " \"enemy/em55\": {\"name\": \"Claire (no jacket)\"},"
+    " \"enemy/em58\": {\"name\": \"Leon (cap, tank top)\"},"
+    " \"enemy/em59\": {\"name\": \"Claire (cowgirl)\"},"
+    " \"enemy/em5a\": {\"name\": \"Leon (black leather)\"}}";
 
 int re2_object_parse(const uint8_t *data, uint32_t size, uint32_t md1, uint32_t tim, PeImpModel *m, char *why, size_t n) {
     Buf x = {data, size};
