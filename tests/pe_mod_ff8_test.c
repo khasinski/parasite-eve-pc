@@ -29,6 +29,12 @@ static void w32(uint32_t v) { w16(v & 0xFFFFu); w16(v >> 16); }
 static void put32(uint32_t where, uint32_t v) {
     for (int i = 0; i < 4; i++) s_buf[where + (uint32_t)i] = (uint8_t)(v >> (8 * i));
 }
+/* an LSB-first bit stream, as FF8's animation frames are */
+static uint32_t s_bit;
+static void wbits(uint32_t v, int count) {
+    for (int i = 0; i < count; i++, s_bit++)
+        if ((v >> i) & 1u) s_buf[s_at + (s_bit >> 3)] |= (uint8_t)(1u << (s_bit & 7));
+}
 
 /* Build a minimal valid 7-section, 23-bone Squall-like FF8 battle character .DAT. */
 static uint32_t build_synthetic_dat(void) {
@@ -73,12 +79,13 @@ static uint32_t build_synthetic_dat(void) {
         for (int k = 0; k < 22; k++) w16(0);
     }
 
-    /* Sec 1: Geometry (1 object, 3 vertex groups: chest=1, head=9, hips=2; 2 tris + 1 quad). */
+    /* Sec 1: Geometry (1 object, 5 vertex groups: chest=1, head=9, hips=2, then one toe on each
+     * foot (19, 20) to say which way the body faces; 2 tris + 1 quad). */
     uint32_t s1 = s_at;
     put32(sec_hdr + 1 * 4, s1);
     w32(1);
     w32(8);
-    w16(3);
+    w16(5);
     /* Group 0: bone 1 (chest), 3 verts */
     w16(1); w16(3);
     w16((uint16_t)0); w16((uint16_t)0); w16((uint16_t)-100);
@@ -95,13 +102,28 @@ static uint32_t build_synthetic_dat(void) {
     w16((uint16_t)400); w16((uint16_t)0); w16((uint16_t)-100);
     w16((uint16_t)0); w16((uint16_t)400); w16((uint16_t)-500);
     w16((uint16_t)400); w16((uint16_t)400); w16((uint16_t)-500);
+    /* Groups 3, 4: the feet (bones 19, 20), a toe each */
+    for (int f = 0; f < 2; f++) { w16((uint16_t)(19 + f)); w16(1); w16((uint16_t)-600); w16(0); w16(0); }
     while ((s_at - s1) & 3u) w8(0);
     w16(2); w16(1); w32(0); w32(0);
     w16(0); w16(1); w16(2); w8(10); w8(10); w8(20); w8(10); w16(0x3800); w8(10); w8(20); w16(0x00aa);
     w16(3); w16(4); w16(5); w8(10); w8(140); w8(20); w8(140); w16(0x3840); w8(10); w8(150); w16(0x00aa);
     w16(6); w16(7); w16(8); w16(9); w8(30); w8(30); w16(0x3800); w8(40); w8(30); w16(0x00aa); w8(30); w8(40); w8(40); w8(40);
 
-    put32(sec_hdr + 2 * 4, s_at);
+    /* Sec 2: one animation of one frame: the root at 0, then every bone unturned but the hips
+     * (bone 2) and the clavicles (3, 5), half a turn about X so legs and arms hang down. */
+    uint32_t s2 = s_at;
+    put32(sec_hdr + 2 * 4, s2);
+    w32(1); w32(8); w8(1);
+    s_bit = 0;
+    for (int c = 0; c < 3; c++) wbits(0, 2), wbits(0, 3);             /* position: 3-bit zeros */
+    wbits(0, 1);                                                       /* no extra values */
+    for (int b = 0; b < 23; b++)
+        for (int c = 0; c < 3; c++) {
+            if ((b == 2 || b == 3 || b == 5) && c == 0) wbits(1, 1), wbits(3, 2), wbits(0x800, 12);   /* -180 degrees */
+            else wbits(0, 1);
+        }
+    s_at += (s_bit + 7) / 8;
     put32(sec_hdr + 3 * 4, s_at);
     put32(sec_hdr + 4 * 4, s_at);
 
@@ -137,6 +159,7 @@ static void test_synthetic(void) {
     assert(m.bones == 15 && m.parts == 15);
     assert(m.w == 128 && m.h == 256 && m.pal_rows == 2);
     assert(m.part[0].tris == 1 && m.part[8].tris == 1 && m.part[1].quads == 1);
+    assert(m.pos[4][1] > m.pos[1][1] && m.pos[1][1] > m.pos[8][1]);   /* posed: feet below hips below neck */
 
     PeImpModel fitted;
     PeImpFitInfo info;

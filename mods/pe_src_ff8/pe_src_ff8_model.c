@@ -15,8 +15,11 @@
  *             Each TIM is 8-bit indexed (128x128 at VRAM y=0 and 128x96..128 at y=128) with a
  *             256-color CLUT. Combined into one 128x256 8-bit sheet with ntim palette rows.
  *
- * FF8's 23..41 bones are classified automatically into the canonical 15-bone human skeleton
- * (matching RE2/DC1) in a clean upright standing rest pose facing -Z (Y down, height ~1900). */
+ *   sec 2     Animations: frame 0 of the first (the battle idle) poses every bone (ff8_pose).
+ *
+ * FF8's 23..41 bones are sorted automatically into the canonical 15-bone human skeleton (matching
+ * RE2/DC1); the joints and every vertex sit where that frame puts them, turned to face -Z (Y down,
+ * left +X) by the body's own frame, and scaled to a height of ~1900. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,21 +109,6 @@ static void mark_subtree(Ff8Bone *b, int nb, int root, int canon, int up) {
     }
 }
 
-/* Transform a local FF8 bone vertex into world-space FF8 units (Y down, facing -Z, det = +1). */
-static void ff8_vert_world(const Ff8Bone *bone, const int16_t lv[3], double out[3]) {
-    if (bone->up) {
-        /* Upward bone (chest/neck/head): X = -y, Y = +z, Z = -x  (det = +1) */
-        out[0] = bone->pos[0] - (double)lv[1];
-        out[1] = bone->pos[1] + (double)lv[2];
-        out[2] = bone->pos[2] - (double)lv[0];
-    } else {
-        /* Downward bone (hips/legs/arms): X = -y, Y = -z, Z = +x (det = +1) */
-        out[0] = bone->pos[0] - (double)lv[1];
-        out[1] = bone->pos[1] - (double)lv[2];
-        out[2] = bone->pos[2] + (double)lv[0];
-    }
-}
-
 /* Compute flat unit normal scaled to 4096 for lighting. */
 static void compute_face_normal(PeImpFace *f, int corners) {
     double ax = (double)(f->v[1][0] - f->v[0][0]);
@@ -151,6 +139,105 @@ static int16_t clamp_s16(double v) {
     if (r < -32768) r = -32768;
     if (r > 32767) r = 32767;
     return (int16_t)r;
+}
+
+/* ---- The pose: frame 0 of the first animation (section 2) ----
+ * Adapted from OpenVIII (MaKiPL/OpenVIII-monogame, MIT): Core/ExtapathyExtended.cs's BitReader and
+ * Core/Battle/Dat/AnimationFrame.cs. A frame is an LSB-first bit stream: the root's position
+ * (three values: 2 bits pick 3/6/9/16 bits, signed), 1 bit "extra per bone", then per bone three
+ * rotations (1 bit present; 2 bits pick 3/6/8/12 bits, signed; 4096 = 360 degrees), and with the
+ * extra bit three more values per bone (1 bit, then 16 bits) that are skipped. A bone's matrix is
+ * Z(-z) after Y(-y) after X(-x), each step transposed as OpenVIII does; a child sits its parent's
+ * length along the parent's third axis. Vertices are (-x, -y, z) in that space. */
+typedef struct { const Buf *x; uint64_t at, end; } Bits;
+
+static int bits_read(Bits *r, int count, int *out) {
+    if (r->at + (uint64_t)count > r->end * 8u) return -1;
+    uint32_t v = 0;
+    for (int i = 0; i < count; i++, r->at++) v |= (uint32_t)((r->x->b[r->at >> 3] >> (r->at & 7)) & 1u) << i;
+    *out = (v & (1u << (count - 1))) ? (int)v - (int)(1u << count) : (int)v;
+    return 0;
+}
+
+static int bits_position(Bits *r, int *out) {
+    static const int width[4] = {3, 6, 9, 16};
+    int k;
+    return bits_read(r, 2, &k) || bits_read(r, width[k & 3], out);
+}
+
+static int bits_rotation(Bits *r, int *out) {
+    static const int width[4] = {3, 6, 8, 12};
+    int on, k;
+    *out = 0;
+    if (bits_read(r, 1, &on)) return -1;
+    if (!(on & 1)) return 0;
+    return bits_read(r, 2, &k) || bits_read(r, width[k & 3], out);
+}
+
+typedef double Mat3[3][3];
+
+static void mat_mul(Mat3 a, Mat3 b, Mat3 out) {
+    Mat3 t;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) t[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+    memcpy(out, t, sizeof t);
+}
+
+/* (a b) transposed: OpenVIII's MatrixMultiply_transpose */
+static void mat_mul_t(Mat3 a, Mat3 b, Mat3 out) {
+    Mat3 t;
+    mat_mul(a, b, t);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) out[i][j] = t[j][i];
+}
+
+static void bone_rotation(const int rot[3], Mat3 out) {
+    double r[3];
+    for (int c = 0; c < 3; c++) r[c] = -rot[c] / 4096.0 * 2.0 * 3.14159265358979323846;
+    Mat3 X = {{1, 0, 0}, {0, cos(r[0]), -sin(r[0])}, {0, sin(r[0]), cos(r[0])}};
+    Mat3 Y = {{cos(r[1]), 0, sin(r[1])}, {0, 1, 0}, {-sin(r[1]), 0, cos(r[1])}};
+    Mat3 Z = {{cos(r[2]), -sin(r[2]), 0}, {sin(r[2]), cos(r[2]), 0}, {0, 0, 1}};
+    Mat3 a;
+    mat_mul_t(Y, X, a);
+    mat_mul_t(Z, a, out);
+}
+
+/* Every bone's rotation and origin in frame 0 of animation 0; -1 if the section doesn't read. */
+static int ff8_pose(const Buf *x, uint32_t sec, uint32_t sec_end, const int16_t *size, const int *parent, int nbones,
+                    Mat3 *R, double (*T)[3]) {
+    if (!ok(x, sec, 8) || sec + 8u > sec_end || !u32at(x, sec)) return -1;
+    uint32_t anim = sec + u32at(x, sec + 4);
+    if (anim + 1u >= sec_end || !x->b[anim]) return -1;
+    Bits r = {x, (uint64_t)(anim + 1u) * 8u, sec_end};
+    int pos, extra, v;
+    for (int c = 0; c < 3; c++) if (bits_position(&r, &pos)) return -1;   /* the root's place: not used */
+    if (bits_read(&r, 1, &extra)) return -1;
+    for (int k = 0; k < nbones; k++) {
+        int rot[3];
+        for (int c = 0; c < 3; c++) if (bits_rotation(&r, &rot[c])) return -1;
+        if (extra & 1)
+            for (int c = 0; c < 3; c++) {
+                int on;
+                if (bits_read(&r, 1, &on) || ((on & 1) && bits_read(&r, 16, &v))) return -1;
+            }
+        Mat3 local;
+        bone_rotation(rot, local);
+        if (parent[k] < 0) {
+            memcpy(R[k], local, sizeof local);
+            T[k][0] = T[k][1] = T[k][2] = 0;
+            continue;
+        }
+        if (parent[k] >= k) return -1;                  /* parents come first */
+        const int pk = parent[k];
+        mat_mul(R[pk], local, R[k]);
+        for (int c = 0; c < 3; c++) T[k][c] = R[pk][c][2] * size[pk] + T[pk][c];
+    }
+    return 0;
+}
+
+static void ff8_posed(Mat3 R, const double T[3], const int16_t v[3], double out[3]) {
+    const double a[3] = {-(double)v[0], -(double)v[1], (double)v[2]};
+    for (int c = 0; c < 3; c++) out[c] = R[c][0] * a[0] + R[c][1] * a[1] + R[c][2] * a[2] + T[c];
 }
 
 #define NEED(at, len, what) do { \
@@ -196,6 +283,8 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
     }
 
     Ff8Bone fb[FF8_MAX_BONES];
+    int16_t bsize[FF8_MAX_BONES];
+    int bparent[FF8_MAX_BONES];
     memset(fb, 0, sizeof fb);
     for (int i = 0; i < nbones; i++) {
         uint32_t at = s0 + 16u + (uint32_t)i * 48u;
@@ -207,7 +296,18 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
             goto bad;
         }
         fb[i].len = len < 0 ? -len : len;
+        bsize[i] = len, bparent[i] = fb[i].parent;
     }
+
+    /* ---- Section 2: the pose every bone holds in frame 0 of the first (idle) animation ---- */
+    Mat3 R[FF8_MAX_BONES];
+    double T[FF8_MAX_BONES][3];
+    if (nsec < 4 || ff8_pose(&x, sec_off[2], sec_off[3], bsize, bparent, nbones, R, T)) {
+        if (why && n) snprintf(why, n, "FF8 DAT: the first animation's first frame doesn't read");
+        goto bad;
+    }
+    double vsum[FF8_MAX_BONES][3];
+    memset(vsum, 0, sizeof vsum);
 
     /* ---- Section 1: Pre-scan vertex counts per bone ---- */
     uint32_t s1 = sec_off[1], s1_end = sec_off[2];
@@ -230,7 +330,15 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
             uint16_t nv = (uint16_t)u16at(&x, p + 2);
             p += 4;
             NEED(p, (uint64_t)nv * 6, "vertices");
-            if (b < (uint16_t)nbones) fb[b].nv += nv;
+            if (b < (uint16_t)nbones) {
+                fb[b].nv += nv;
+                for (uint16_t v = 0; v < nv; v++) {
+                    const int16_t lv[3] = {s16at(&x, p + 6u * v), s16at(&x, p + 6u * v + 2), s16at(&x, p + 6u * v + 4)};
+                    double w[3];
+                    ff8_posed(R[b], T[b], lv, w);
+                    for (int c = 0; c < 3; c++) vsum[b][c] += w[c];
+                }
+            }
             p += (uint32_t)nv * 6u;
         }
         if (p > s1_end) {
@@ -288,6 +396,64 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
         if (why && n) snprintf(why, n, "FF8 DAT: couldn't identify head bone");
         goto bad;
     }
+
+    /* The posed body's own frame: up from the hips to the neck, forward the way the feet point
+     * (from each foot's joint to its mesh), left = up x forward. Every posed point is then read in
+     * that frame as the importer wants it (left +X, Y down, facing -Z): a rotation, never a mirror. */
+    double up[3], fwd[3] = {0, 0, 0}, left[3];
+    int foot_of[2] = {-1, -1}, hand_of[2] = {-1, -1};
+    {
+        double l = 0;
+        for (int c = 0; c < 3; c++) up[c] = T[head_root][c] - T[2][c], l += up[c] * up[c];
+        if (l < 1e-6) { if (why && n) snprintf(why, n, "FF8 DAT: no height between hips and neck"); goto bad; }
+        for (int c = 0; c < 3; c++) up[c] /= sqrt(l);
+        const int legs[2] = {leg_r, leg_l}, arms[2] = {arm_r, arm_l};
+        for (int s = 0; s < 2; s++) {
+            int k = legs[s];
+            for (int d = 0; d < 3 && k >= 0; d++) k = deepest_child(fb, nbones, k);   /* hip > thigh > shin > foot */
+            foot_of[s] = k;
+            k = arms[s];
+            for (int d = 0; d < 4 && k >= 0; d++) k = deepest_child(fb, nbones, k);   /* clavicle > ... > hand */
+            hand_of[s] = k;
+            if (foot_of[s] < 0 || hand_of[s] < 0) { if (why && n) snprintf(why, n, "FF8 DAT: a limb is too short"); goto bad; }
+            double sum[3] = {0, 0, 0};
+            int cnt = 0;
+            for (int b = 0; b < nbones; b++) {                      /* the foot's subtree: the foot and toes */
+                int a = b;
+                while (a >= 0 && a != foot_of[s]) a = fb[a].parent;
+                if (a < 0) continue;
+                for (int c = 0; c < 3; c++) sum[c] += vsum[b][c];
+                cnt += fb[b].nv;
+            }
+            if (cnt)
+                for (int c = 0; c < 3; c++) fwd[c] += sum[c] / cnt - T[foot_of[s]][c];
+        }
+        double d = fwd[0] * up[0] + fwd[1] * up[1] + fwd[2] * up[2];
+        l = 0;
+        for (int c = 0; c < 3; c++) fwd[c] -= d * up[c], l += fwd[c] * fwd[c];
+        if (l < 1e-6) { if (why && n) snprintf(why, n, "FF8 DAT: can't tell which way the feet point"); goto bad; }
+        for (int c = 0; c < 3; c++) fwd[c] /= sqrt(l);
+        /* The party faces the enemy, -Z in this space. The feet give the stance's turn (Zell's and
+         * Rinoa's are well off it), but feet hidden under a dress (Edea's hem) can point back. */
+        if (fwd[2] > 0)
+            for (int c = 0; c < 3; c++) fwd[c] = -fwd[c];
+        left[0] = up[1] * fwd[2] - up[2] * fwd[1];
+        left[1] = up[2] * fwd[0] - up[0] * fwd[2];
+        left[2] = up[0] * fwd[1] - up[1] * fwd[0];
+        /* side 0 is the character's left (+X): swap the pairs whose first member is on the right */
+        double lx[2], ax[2];
+        for (int s = 0; s < 2; s++) {
+            lx[s] = ax[s] = 0;
+            for (int c = 0; c < 3; c++) lx[s] += T[foot_of[s]][c] * left[c], ax[s] += T[hand_of[s]][c] * left[c];
+        }
+        if (lx[0] < lx[1]) { int t = leg_r; leg_r = leg_l, leg_l = t; t = foot_of[0]; foot_of[0] = foot_of[1], foot_of[1] = t; }
+        if (ax[0] < ax[1]) { int t = arm_r; arm_r = arm_l, arm_l = t; t = hand_of[0]; hand_of[0] = hand_of[1], hand_of[1] = t; }
+    }
+#define FRAME(p, out) do { \
+        (out)[0] = (p)[0] * left[0] + (p)[1] * left[1] + (p)[2] * left[2]; \
+        (out)[1] = -((p)[0] * up[0] + (p)[1] * up[1] + (p)[2] * up[2]); \
+        (out)[2] = -((p)[0] * fwd[0] + (p)[1] * fwd[1] + (p)[2] * fwd[2]); \
+    } while (0)
 
     /* Place canonical 15-bone rest positions in FF8 units (Y down, facing -Z). */
     double re_ff8[BONES][3];
@@ -401,8 +567,31 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
         }
     }
 
-    /* Scale skeleton so standing joint height (foot_y - head_y) == FF8_TARGET_HEIGHT (~1900). */
-    double ff8_joint_h = foot_y - (-chest_h);
+    /* The joints where the pose puts them (the lines above only sort the bones into parts): each
+     * part's joint is its first bone's origin, read in the body's frame. */
+    {
+        int at[BONES];
+        for (int r = 0; r < BONES; r++) at[r] = -1;
+        at[0] = 1, at[1] = 2, at[8] = head_root;
+        const int legs[2] = {leg_r, leg_l}, arms[2] = {arm_r, arm_l};
+        for (int s = 0; s < 2; s++) {
+            int th = deepest_child(fb, nbones, legs[s]);
+            int sn = th >= 0 ? deepest_child(fb, nbones, th) : -1;
+            int ua = deepest_child(fb, nbones, arms[s]);              /* the shoulder */
+            int el = ua >= 0 ? deepest_child(fb, nbones, ua) : -1;
+            int fa = el >= 0 ? deepest_child(fb, nbones, el) : -1;
+            at[2 + 3 * s] = th, at[3 + 3 * s] = sn, at[4 + 3 * s] = foot_of[s];
+            at[9 + 3 * s] = ua, at[10 + 3 * s] = fa, at[11 + 3 * s] = hand_of[s];
+        }
+        for (int r = 0; r < BONES; r++) {
+            if (at[r] < 0) { if (why && n) snprintf(why, n, "FF8 DAT: joint %d not found", r); goto bad; }
+            FRAME(T[at[r]], re_ff8[r]);
+        }
+        foot_y = re_ff8[4][1] > re_ff8[7][1] ? re_ff8[4][1] : re_ff8[7][1];
+    }
+    (void)chest_h;
+    /* Scale skeleton so standing joint height (foot_y - neck_y) == FF8_TARGET_HEIGHT (~1900). */
+    double ff8_joint_h = foot_y - re_ff8[8][1];
     if (ff8_joint_h < 100.0) ff8_joint_h = 20000.0;
     double scale = FF8_TARGET_HEIGHT / ff8_joint_h;
 
@@ -553,8 +742,9 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
                 memset(&f, 0, sizeof f);
                 for (int j = 0; j < corners; j++) {
                     int s = k_wind[j];
-                    double w[3];
-                    ff8_vert_world(&fb[vbone[vi[s]]], vpos[vi[s]], w);
+                    double pw[3], w[3];
+                    ff8_posed(R[vbone[vi[s]]], T[vbone[vi[s]]], vpos[vi[s]], pw);
+                    FRAME(pw, w);
                     for (int c = 0; c < 3; c++)
                         f.v[j][c] = clamp_s16(w[c] * scale - (double)re_pos[owner][c]);
                     uint32_t uat = a + (kind ? uv4[s] : uv3[s]);
@@ -634,7 +824,7 @@ static int read_battle_char(const uint8_t *data, uint32_t size, const char *path
 }
 
 const PeImpReader g_ff8_battle_char_ps1 = {
-    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "ff8", "ps1", "battle-char", 2, PE_IMP_MODEL,
+    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "ff8", "ps1", "battle-char", 3, PE_IMP_MODEL,
     "FF8/BATTLE/D*C*.DAT", "human player", read_battle_char};
 
 /* Canonical 15-bone human rig (same joint mapping as Dino Crisis / RE2). */
@@ -691,9 +881,9 @@ const char g_ff8_naming[] =
     " \"player/d5c001\":  {\"id\": \"player/selphie_seed\",   \"name\": \"Selphie (SeeD)\"},"
     " \"player/d6c000\":  {\"id\": \"player/seifer\",         \"name\": \"Seifer\"},"
     " \"player/d7c000\":  {\"id\": \"player/edea\",           \"name\": \"Edea\"},"
-    " \"player/d8c000\":  {\"id\": \"player/laguna_soldier\", \"name\": \"Laguna (Soldier)\"},"
-    " \"player/d8c001\":  {\"id\": \"player/laguna\",         \"name\": \"Laguna\"},"
-    " \"player/d9c000\":  {\"id\": \"player/kiros_soldier\",  \"name\": \"Kiros (Soldier)\"},"
-    " \"player/d9c001\":  {\"id\": \"player/kiros\",          \"name\": \"Kiros\"},"
-    " \"player/d10c000\": {\"id\": \"player/ward_soldier\",   \"name\": \"Ward (Soldier)\"},"
-    " \"player/d10c001\": {\"id\": \"player/ward\",           \"name\": \"Ward\"}}";
+    " \"player/d8c000\":  {\"id\": \"player/laguna\",         \"name\": \"Laguna\"},"
+    " \"player/d8c001\":  {\"id\": \"player/laguna_soldier\", \"name\": \"Laguna (Soldier)\"},"
+    " \"player/d9c000\":  {\"id\": \"player/kiros\",          \"name\": \"Kiros\"},"
+    " \"player/d9c001\":  {\"id\": \"player/kiros_soldier\",  \"name\": \"Kiros (Soldier)\"},"
+    " \"player/d10c000\": {\"id\": \"player/ward\",           \"name\": \"Ward\"},"
+    " \"player/d10c001\": {\"id\": \"player/ward_soldier\",   \"name\": \"Ward (Soldier)\"}}";

@@ -421,3 +421,17 @@ Adapted: `mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.c`, `pe1_aya_layout.c` and 
 ## Final Fantasy VII model formats — consulted, no code taken
 
 Consulted: `mods/pe_src_ff7/pe_src_ff7_model.c` reads Final Fantasy VII's battle (`ENEMY6/*.LZS`) and field (`FIELD/*.BCX`) models from layouts written down by the Qhimm / FFRTT wiki ("FF7/Battle model format (PSX)", "FF7/Field/BCX"; https://wiki.ffrtt.ru) and by Xeeynamo's ff7-decomp (`BattleModelAnimReadBitStream`, the field model bone, part and animation structures, and the field face texture code that reads `FIELD.TDB`; https://github.com/Xeeynamo/ff7-decomp, AGPL-3.0). Every layout was checked against the game's own disc; no text or code from either was copied.
+
+## Final Fantasy VIII battle models — OpenVIII (MIT)
+
+Adapted: `mods/pe_src_ff8/pe_src_ff8_model.c` poses each FF8 party battle model (`FF8/BATTLE/D*C*.DAT`) in the first frame of its first animation with a decoder ported to C from OpenVIII's `Core/ExtapathyExtended.cs` (the bit reader) and `Core/Battle/Dat/AnimationFrame.cs` (the frame's position and rotation encoding and how each bone's matrix is built from its parent's). https://github.com/MaKiPL/OpenVIII-monogame, under the MIT License:
+
+> Copyright (c) 2019 OpenVIII team
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Consulted: the Qhimm / FFRTT wiki's "FF8/FileFormat_DAT" (sections and the skeleton; https://wiki.ffrtt.ru) and roengstrom's ff8-decomp (CC0; https://github.com/roengstrom/ff8-decomp), whose battle posing routine is not yet decompiled. Every layout was checked against the game's own disc.
