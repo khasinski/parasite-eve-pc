@@ -175,7 +175,7 @@ static int normal_table(int16_t out[240][4]) {
 static void test_disc(const char *disc_path) {
     const char *store = "pe-ff8-test/store";
     pe_imp_registry_reset();
-    assert(!pe_imp_add_game("ff8", "Final Fantasy VIII", "Final Fantasy"));
+    assert(!pe_imp_add_game("ff8", "Final Fantasy VIII", "Final Fantasy VIII"));
     assert(!pe_imp_add_reader(&g_ff8_battle_char_ps1));
     assert(!pe_imp_set_naming("ff8", g_ff8_naming));
     assert(!pe_imp_add_rig("ff8", "player/", &g_ff8_human_rig));
@@ -222,7 +222,7 @@ static void test_disc(const char *disc_path) {
         assert(!rc && info.person == 1 && info.faces >= 500);
         printf("  OK %-26s  faces=%u  height=%d  pages=%u\n", k_ids[i], (unsigned)info.faces, (int)info.height, (unsigned)info.pages);
 #ifdef PE_FF8_SKIN_BUILD
-        if (pe && i < 6) {
+        if (pe && (i < 6 || getenv("PE_TEST_FF8_ALL"))) {
             PeSkinOut o;
             char folder[300];
             snprintf(folder, sizeof folder, "pe-ff8-test/skins/%s.ff8", strchr(k_ids[i], '/') + 1);

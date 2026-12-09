@@ -18,7 +18,7 @@ static const PeImpAuto k_autos[] = {
 
 static int init(void) {
     for (unsigned i = 0; i < sizeof k_autos / sizeof k_autos[0]; i++) pe_imp_add_auto(&k_autos[i]);
-    if (pe_imp_add_game("ff8", "Final Fantasy VIII", "Final Fantasy") ||
+    if (pe_imp_add_game("ff8", "Final Fantasy VIII", "Final Fantasy VIII") ||
         pe_imp_add_reader(&g_ff8_battle_char_ps1) ||
         pe_imp_set_naming("ff8", g_ff8_naming) ||
         pe_imp_add_rig("ff8", "player/", &g_ff8_human_rig)) {

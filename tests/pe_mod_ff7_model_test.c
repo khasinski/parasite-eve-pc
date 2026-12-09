@@ -320,7 +320,7 @@ static int normal_table(int16_t out[240][4]) {
 static void disc(const char *cue) {
     const char *store = "pe-ff7-model-test/store";
     pe_imp_registry_reset();
-    assert(!pe_imp_add_game("ff7", "Final Fantasy VII", "Final Fantasy"));
+    assert(!pe_imp_add_game("ff7", "Final Fantasy VII", "Final Fantasy VII"));
     assert(!pe_imp_add_reader(&g_ff7_battle_ps1) && !pe_imp_add_reader(&g_ff7_field_ps1));
     assert(!pe_imp_set_naming("ff7", g_ff7_naming));
     assert(!pe_imp_add_rig("ff7", "battle/", &g_ff7_human_rig) && !pe_imp_add_rig("ff7", "field/", &g_ff7_human_rig));

@@ -7,6 +7,7 @@
  *      its pack folder already holds a build of the same source file by the same builder;
  *   3. what's still missing is listed by the disc to put in the folder.
  * The Wardrobe is told on the main thread afterwards (pe_import.c). */
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -91,16 +92,25 @@ static int wanted(const Found *f, const char *path) {
 typedef struct { char path[1100], game[16]; long long size, mtime; } IndexEntry;
 typedef struct { IndexEntry *e; int n, cap; char readers[1024]; } Index;
 
+/* Every reader and its version, and the store's own versions, hashed: the list outgrew a fixed
+ * buffer (72 readers, ~1,500 characters), and a cut-off signature hid later readers' version bumps
+ * (FF7's, FF8's), so their discs were skipped as unchanged. FNV-1a 64 over the whole text. */
+static void sig_add(uint64_t *h, const char *text) {
+    for (const unsigned char *c = (const unsigned char *)text; *c; c++) *h = (*h ^ *c) * 0x100000001b3ull;
+}
+
 static void readers_signature(char *out, size_t size) {
-    out[0] = 0;
+    uint64_t h = 0xcbf29ce484222325ull;
+    char part[512];
     for (int r = 0; r < pe_imp_readers(); r++) {
         const PeImpReader *rd = pe_imp_reader(r);
-        size_t u = strlen(out);
-        snprintf(out + u, size - u, "%s/%s/%s %u;", rd->game, rd->platform, rd->format, rd->version);
+        snprintf(part, sizeof part, "%s/%s/%s %u;", rd->game, rd->platform, rd->format, rd->version);
+        sig_add(&h, part);
     }
-    size_t u = strlen(out);
-    snprintf(out + u, size - u, "store disc-backed-1 model %d sound %d song %d imageset %d roomlogic %d door %d items %d movie %d pictures %d naming %08x", PE_IMP_MODEL_VERSION, PE_IMP_SOUND_VERSION,
+    snprintf(part, sizeof part, "store disc-backed-1 model %d sound %d song %d imageset %d roomlogic %d door %d items %d movie %d pictures %d naming %08x", PE_IMP_MODEL_VERSION, PE_IMP_SOUND_VERSION,
              PE_IMP_SONG_VERSION, PE_IMP_IMAGESET_VERSION, PE_IMP_ROOMLOGIC_VERSION, PE_IMP_DOORSCENE_VERSION, PE_IMP_ITEMTABLE_VERSION, PE_IMP_MOVIE_VERSION, PE_IMP_PICTURES_VERSION, (unsigned)pe_imp_naming_hash());
+    sig_add(&h, part);
+    snprintf(out, size, "readers-fnv64 %d %016llx", pe_imp_readers(), (unsigned long long)h);
 }
 
 static IndexEntry *index_find(Index *ix, const char *path) {
@@ -239,13 +249,16 @@ static const PeImpTarget *target_for(const char *module) {
     return NULL;
 }
 
-/* Already built from this file by this builder, every file there? (character.json's source) */
-static int current(const char *folder, const PeImpAsset *a, const char *builder) {
+/* Already built from this file by this builder, every file there, and filed under its game's
+ * current Wardrobe group? (character.json's source and group: a game moved to a group of its own,
+ * as FF7 and FF8 were from "Final Fantasy", is rebuilt so the Wardrobe lists it there) */
+static int current(const char *folder, const PeImpAsset *a, const char *builder, const char *game) {
     char path[1200];
     snprintf(path, sizeof path, "%s/character.json", folder);
     PjNode *j = pj_load(path, NULL, 0);
     const PjNode *s = pj_get(j, "source");
-    int ok = s && !strcmp(pj_str(pj_get(s, "sha256"), ""), a->sha256) && !strcmp(pj_str(pj_get(s, "builder"), ""), builder);
+    int ok = s && !strcmp(pj_str(pj_get(s, "sha256"), ""), a->sha256) && !strcmp(pj_str(pj_get(s, "builder"), ""), builder) &&
+             !strcmp(pj_str(pj_get(j, "group"), ""), pe_imp_game_group(game));
     pj_free(j);
     static const char *const files[] = {"model.bin", "texture.bin", "day1.bin", "day8.bin", "rooms.bin", "meta.bin"};
     for (unsigned i = 0; ok && i < sizeof files / sizeof *files; i++) {
@@ -268,7 +281,7 @@ static int need(const PeImportJob *j, const PeImpAuto *au, const PeImpTarget **t
     snprintf(game, gn, "%.*s", (int)(colon - a->id), a->id);
     snprintf(folder, fn, "%s/%s-local/characters/%.30s.%s", j->packs, game, last ? last + 1 : colon + 1, game);
     if ((*tg)->current) return (*tg)->current(a, builder) ? 0 : 1;   /* a target with its own place */
-    return current(folder, a, builder) ? 0 : 1;
+    return current(folder, a, builder, game) ? 0 : 1;
 }
 
 static int auto_selected(const PeImportJob *j, const PeImpAuto *entry) {

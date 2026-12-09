@@ -61,7 +61,7 @@ const PeImpReader g_ff7_instruments_ps1 = {
 
 static int init(void)
 {
-    return pe_imp_add_game("ff7", "Final Fantasy VII", "Final Fantasy") ||
+    return pe_imp_add_game("ff7", "Final Fantasy VII", "Final Fantasy VII") ||
            pe_imp_add_reader(&g_ff7_instruments_ps1) || pe_imp_add_reader(&g_ff7_field_music_ps1) ||
            pe_imp_add_reader(&g_ff7_cue_music_ps1) || pe_imp_add_reader(&g_ff7_battle_ps1) ||
            pe_imp_add_reader(&g_ff7_field_ps1) || pe_imp_set_naming("ff7", g_ff7_naming) ||
