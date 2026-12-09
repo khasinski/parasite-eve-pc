@@ -352,7 +352,7 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
         int ua   = sh >= 0 ? deepest_child(fb, nbones, sh) : -1;
         int fa   = ua >= 0 ? deepest_child(fb, nbones, ua) : -1;
         int ha   = fa >= 0 ? deepest_child(fb, nbones, fa) : -1;
-        double ax = arm_sign[s] * ((double)fb[clav].len + (sh >= 0 ? (double)fb[sh].len * 0.5 : 0.0));
+        double ax = arm_sign[s] * (double)fb[clav].len;
         double ay0 = -chest_h;
         fb[clav].pos[0] = arm_sign[s] * (double)fb[clav].len;
         fb[clav].pos[1] = ay0;
@@ -522,8 +522,11 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
             uint32_t stride = kind ? 20u : 16u;
             int corners = kind ? 4 : 3;
             uint32_t fbase = p + (kind ? (uint32_t)ntri * 16u : 0u);
-            static const uint8_t uv3[3] = {6, 8, 12};
+            static const uint8_t uv3[3] = {8, 12, 6};
             static const uint8_t uv4[4] = {8, 12, 16, 18};
+            /* FF8 raw faces have inward (v1-v0)x(v2-v0) winding; swap corners 1<->2 so both
+             * triangles (0,2,1) and Z-order quads (0,2,1,3) have outward winding and normals. */
+            static const int k_wind[4] = {0, 2, 1, 3};
             for (uint32_t i = 0; i < count; i++) {
                 uint32_t a = fbase + i * stride;
                 uint16_t vi[4];
@@ -549,11 +552,12 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
                 PeImpFace f;
                 memset(&f, 0, sizeof f);
                 for (int j = 0; j < corners; j++) {
+                    int s = k_wind[j];
                     double w[3];
-                    ff8_vert_world(&fb[vbone[vi[j]]], vpos[vi[j]], w);
+                    ff8_vert_world(&fb[vbone[vi[s]]], vpos[vi[s]], w);
                     for (int c = 0; c < 3; c++)
                         f.v[j][c] = clamp_s16(w[c] * scale - (double)re_pos[owner][c]);
-                    uint32_t uat = a + (kind ? uv4[j] : uv3[j]);
+                    uint32_t uat = a + (kind ? uv4[s] : uv3[s]);
                     uint8_t u = x.b[uat], v = x.b[uat + 1];
                     if (u >= m->w) u = (uint8_t)(m->w - 1);
                     if (v >= m->h) v = (uint8_t)(m->h - 1);
@@ -630,7 +634,7 @@ static int read_battle_char(const uint8_t *data, uint32_t size, const char *path
 }
 
 const PeImpReader g_ff8_battle_char_ps1 = {
-    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "ff8", "ps1", "battle-char", 1, PE_IMP_MODEL,
+    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "ff8", "ps1", "battle-char", 2, PE_IMP_MODEL,
     "FF8/BATTLE/D*C*.DAT", "human player", read_battle_char};
 
 /* Canonical 15-bone human rig (same joint mapping as Dino Crisis / RE2). */
