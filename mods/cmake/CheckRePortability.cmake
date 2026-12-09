@@ -87,7 +87,8 @@ if(all_engine_headers)
     string(JOIN "|" engine_headers_joined ${all_engine_headers})
     set(engine_header "([^
 >\"]*/)?(${engine_headers_joined})")
-    set(include "#(${directive_space})*include(${directive_space})*[<\"](${engine_header})[>\"]")
+    # Nine groups at most in one regex: CMake 3.22 (Android's) refuses a tenth.
+    set(include "#(${directive_space})*include(${directive_space})*[<\"]${engine_header}[>\"]")
 endif()
 
 set(errors "")

@@ -140,6 +140,10 @@ void pe_mod_call_end(void) {}
 int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod) {
     (void)id; (void)fn; (void)user; (void)priority; (void)mod; return 0;
 }
+const PeModBackend *pe_mod_backend(void) {   /* the menu only asks for the frame hook */
+    static const PeModBackend b = {sizeof(PeModBackend), 0, NULL, NULL, NULL, 0, 0, NULL, NULL, "TEST"};
+    return &b;
+}
 int main(int argc, char **argv) {
     assert(argc == 2); mod_test_directory = argv[1];
     assert(SDL_CreateDirectory(mod_test_directory));
