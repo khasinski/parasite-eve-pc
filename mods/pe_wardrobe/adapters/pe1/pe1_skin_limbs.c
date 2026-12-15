@@ -1,30 +1,36 @@
 /* The costume's own proportions (pe1_skin_fit.h, PeSkinFitOptions.proportions): its limb lengths on
- * Aya's skeleton, and her animations' legs solved again for them. */
+ * Aya's skeleton, and her animations' arms and legs solved again for them. */
 #include "pe1_skin_fit.h"
 
-/* ---- legs of other lengths than Aya's ----
+/* ---- limbs of other lengths than Aya's ----
  * Her rows hold angles. On a thigh and shin of other lengths the same angles put the ankle elsewhere
- * as soon as the knee bends, so the feet leave her floor. Each frame's legs are solved again: the
- * hip stays, the ankle goes where her own leg puts it, the knee bends in the same plane, and the
- * foot keeps its world rotation. */
+ * as soon as the knee bends, so the feet leave her floor; on other arms her hands miss each other,
+ * the door's handle and the telephone. Each frame's limbs are solved again: the hip or shoulder stays,
+ * the ankle or wrist goes where her own limb puts it, the knee or elbow bends in the same plane, and
+ * the foot or hand (with the gun in it) keeps its world rotation. */
+
+static double angles_off(const PeM3 want, const double a[3], PeM3 R) {
+    const int at[3] = {(int)lround(a[0]), (int)lround(a[1]), (int)lround(a[2])};
+    double err = 0;
+    pe_imp_rot_yxz(at, R);
+    for (int i = 0; i < 9; i++) { const double e = want[i / 3][i % 3] - R[i / 3][i % 3]; err += e * e; }
+    return err;
+}
 
 /* The angles nearest to `ang` (in units of `unit`) whose rotation is `want`. From the old angles by
  * damped least squares, not read off the matrix: a leg hangs near the quarter-turn pitch where y and
- * z turn about one axis, and reading them there would jump from frame to frame. */
+ * z turn about one axis, and reading them there would jump from frame to frame. A step that brings
+ * them no closer is taken again shorter; should that stall, they are read off the matrix after all. */
 static void angles_near(const PeM3 want, int unit, int ang[3]) {
-    double a[3] = {ang[0], ang[1], ang[2]};
-    const double step = 4.0;
-    for (int it = 0; it < 12; it++) {
-        double J[3][9], e[9], H[3][4];
-        PeM3 R;
-        int at[3];
-        for (int k = 0; k < 3; k++) at[k] = (int)lround(a[k]);
-        pe_imp_rot_yxz(at, R);
-        double err = 0;
-        for (int i = 0; i < 9; i++) e[i] = want[i / 3][i % 3] - R[i / 3][i % 3], err += e[i] * e[i];
-        if (err < 1e-8) break;
+    double a[3] = {ang[0], ang[1], ang[2]}, damp = 1e-9;
+    const double step = 4.0, settled = 1e-5;                   /* settled: about a tenth of a degree */
+    PeM3 R;
+    double err = angles_off(want, a, R);
+    for (int it = 0; it < 40 && err >= 1e-8 && damp < 1; it++) {
+        double J[3][9], H[3][4], to[3];
+        PeM3 Rt;
         for (int k = 0; k < 3; k++) {
-            int hi[3] = {at[0], at[1], at[2]}, lo[3] = {at[0], at[1], at[2]};
+            int hi[3] = {(int)lround(a[0]), (int)lround(a[1]), (int)lround(a[2])}, lo[3] = {hi[0], hi[1], hi[2]};
             PeM3 P, M;
             hi[k] += (int)step, lo[k] -= (int)step;
             pe_imp_rot_yxz(hi, P), pe_imp_rot_yxz(lo, M);
@@ -32,9 +38,9 @@ static void angles_near(const PeM3 want, int unit, int ang[3]) {
         }
         for (int r = 0; r < 3; r++) {
             for (int c = 0; c < 3; c++) { H[r][c] = 0; for (int i = 0; i < 9; i++) H[r][c] += J[r][i] * J[c][i]; }
-            H[r][r] += 1e-9;
+            H[r][r] += damp;
             H[r][3] = 0;
-            for (int i = 0; i < 9; i++) H[r][3] += J[r][i] * e[i];
+            for (int i = 0; i < 9; i++) H[r][3] += J[r][i] * (want[i / 3][i % 3] - R[i / 3][i % 3]);
         }
         for (int r = 0; r < 3; r++)                            /* positive definite: no pivoting needed */
             for (int q = 0; q < 3; q++) {
@@ -42,7 +48,16 @@ static void angles_near(const PeM3 want, int unit, int ang[3]) {
                 const double f = H[q][r] / H[r][r];
                 for (int c = r; c < 4; c++) H[q][c] -= f * H[r][c];
             }
-        for (int k = 0; k < 3; k++) a[k] += H[k][3] / H[k][k];
+        for (int k = 0; k < 3; k++) to[k] = a[k] + H[k][3] / H[k][k];
+        const double now = angles_off(want, to, Rt);
+        if (now < err) memcpy(a, to, sizeof a), memcpy(R, Rt, sizeof R), err = now, damp = damp > 1e-9 ? damp / 4 : damp;
+        else if (err < settled) break;
+        else damp *= 8;
+    }
+    if (err >= settled) {
+        int read[3];
+        pe_imp_to_yxz(want, read);
+        for (int k = 0; k < 3; k++) a[k] = read[k];
     }
     /* onto the row's units: the best of the neighbours */
     int base[3], best[3] = {0, 0, 0};
@@ -72,64 +87,63 @@ static void aim_bone(const PeM3 parent, double sign, const double *dir, int unit
     pe_imp_mm(parent, local, rot);
 }
 
-/* One frame's leg angles (ang, by Aya's parts) for md's thighs and shins, where `leg` (thigh, shin
- * per side) are the lengths the frame was made for. */
-void pe1_fit_solve_legs(const PeImpMd *md, const double leg[2][2], const int tr[3], int unit, int (*ang)[3]) {
-    PeM3 rot[MAXP];
+void pe1_fit_solve_limb(const PeImpMd *md, int limb, const double made[2], const int tr[3], int unit, int (*ang)[3],
+                        const double *at, const double (*turn)[3]) {
+    const int up = pe1_limb_bone(limb, LIMB_UPPER), lo = pe1_limb_bone(limb, LIMB_LOWER), end = pe1_limb_bone(limb, LIMB_END);
+    const double l1 = fabs((double)md->ptab[lo].tz), l2 = fabs((double)md->ptab[end].tz);
+    const double s1 = md->ptab[lo].tz < 0 ? -1 : 1, s2 = md->ptab[end].tz < 0 ? -1 : 1;
+    PeM3 rot[MAXP], keep, Pt, local;
     double pos[MAXP][3];
     uint8_t has[MAXP];
     int parent[MAXP];
-    if (pe_imp_parents(md, parent)) return;
+    V3 mid, to, u, side, dir, t;
+    if (l1 <= 0 || l2 <= 0 || (!at && fabs(l1 - made[0]) < 1 && fabs(l2 - made[1]) < 1) || pe_imp_parents(md, parent)) return;
     pe_imp_pose_mats(md, tr, (const int (*)[3])ang, md->parts, rot, pos, has);
-    for (int l = 0; l < 2; l++) {
-        const int th = pe1_leg_bone(l, LEG_THIGH), sh = pe1_leg_bone(l, LEG_SHIN), ft = pe1_leg_bone(l, LEG_FOOT);
-        const double l1 = fabs((double)md->ptab[sh].tz), l2 = fabs((double)md->ptab[ft].tz);
-        const double s1 = md->ptab[sh].tz < 0 ? -1 : 1, s2 = md->ptab[ft].tz < 0 ? -1 : 1;
-        if (!has[ft] || parent[th] < 0 || parent[sh] != th || parent[ft] != sh || l1 <= 0 || l2 <= 0) continue;
-        if (fabs(l1 - leg[l][0]) < 1 && fabs(l2 - leg[l][1]) < 1) continue;
-        V3 knee, ankle, to, u, side, dir, t;
-        for (int c = 0; c < 3; c++) {                          /* from the hip */
-            knee[c] = rot[th][c][2] * s1 * leg[l][0];
-            ankle[c] = knee[c] + rot[sh][c][2] * s2 * leg[l][1];
-        }
-        memcpy(to, ankle, sizeof to);
-        double d = vnorm(to);
-        const double most = l1 + l2, least = fabs(l1 - l2);
-        if (d <= 0) continue;
-        vunit(to, u);
-        d = d > most ? most : d < least ? least : d;
-        const double x = (d * d + l1 * l1 - l2 * l2) / (2 * d), hh = l1 * l1 - x * x, h = hh > 0 ? sqrt(hh) : 0;
-        vmul(u, vdot(knee, u), t), vsub(knee, t, side);
-        vunit(side, side);                                     /* a straight leg: no side, and h is about 0 */
-        vmul(u, x, dir), vmul(side, h, t), vadd(dir, t, dir);
-        PeM3 foot, Pt, local;
-        memcpy(foot, rot[ft], sizeof foot);
-        aim_bone(rot[parent[th]], s1, dir, unit, ang[th], rot[th]);
-        for (int c = 0; c < 3; c++) dir[c] = ankle[c] - rot[th][c][2] * s1 * l1;   /* from where the rounded thigh put the knee */
-        aim_bone(rot[th], s2, dir, unit, ang[sh], rot[sh]);
-        pe_imp_transpose(rot[sh], Pt);
-        pe_imp_mm(Pt, foot, local);
-        angles_near(local, unit, ang[ft]);
+    if (!has[end] || parent[up] < 0 || parent[lo] != up || parent[end] != lo) return;
+    for (int c = 0; c < 3; c++) {                              /* from the hip or shoulder */
+        mid[c] = rot[up][c][2] * s1 * made[0];
+        to[c] = at ? at[c] - pos[up][c] : mid[c] + rot[lo][c][2] * s2 * made[1];
     }
+    double d = vnorm(to);
+    const double most = l1 + l2, least = fabs(l1 - l2);
+    if (d <= 0) return;
+    vunit(to, u);
+    d = d > most ? most : d < least ? least : d;
+    const double x = (d * d + l1 * l1 - l2 * l2) / (2 * d), hh = l1 * l1 - x * x, h = hh > 0 ? sqrt(hh) : 0;
+    vmul(u, vdot(mid, u), t), vsub(mid, t, side);
+    vunit(side, side);                                         /* a straight limb: no side, and h is about 0 */
+    vmul(u, x, dir), vmul(side, h, t), vadd(dir, t, dir);
+    memcpy(keep, turn ? turn : (const double (*)[3])rot[end], sizeof keep);
+    aim_bone(rot[parent[up]], s1, dir, unit, ang[up], rot[up]);
+    for (int c = 0; c < 3; c++) dir[c] = to[c] - rot[up][c][2] * s1 * l1;   /* from where the rounded upper bone put the middle */
+    aim_bone(rot[up], s2, dir, unit, ang[lo], rot[lo]);
+    pe_imp_transpose(rot[lo], Pt);
+    pe_imp_mm(Pt, keep, local);
+    angles_near(local, unit, ang[end]);
 }
 
-/* One of her rows with its legs solved for md: every other channel is kept byte for byte, and the
- * legs' keep the row's format (whole halfwords, or bytes of 16 units). */
-int pe1_fit_legs_row(const PeImpBuf *in, const PeImpMd *md, const double leg[2][2], PeImpBuf *out) {
-    int bones[6];
-    for (int q = 0; q < 6; q++) bones[q] = pe1_leg_bone(q / 3, q % 3);
+void pe1_fit_solve_limbs(const PeImpMd *md, const double made[LIMBS][2], const int tr[3], int unit, int (*ang)[3]) {
+    for (int l = 0; l < LIMBS; l++) pe1_fit_solve_limb(md, l, made[l], tr, unit, ang, NULL, NULL);
+}
+
+/* One of her rows with its limbs solved for md: every other channel is kept byte for byte, and the
+ * limbs' keep the row's format (whole halfwords, or bytes of 16 units). */
+int pe1_fit_limbs_row(const PeImpBuf *in, const PeImpMd *md, const double made[LIMBS][2], PeImpBuf *out) {
+    enum { BONES = 3 * LIMBS };
+    int bones[BONES];
+    for (int q = 0; q < BONES; q++) bones[q] = pe1_limb_bone(q / 3, q % 3);
     uint32_t len;
     if (in->n < 12 || pe_imp_row_length(in->b, in->n, 0, &len) || len > in->n) return -1;
     const int frames = in->b[2] > 1 ? in->b[2] : 1, parts = in->b[1] + 1, wide = (in->b[0] & 3) == 2;
     const size_t stride = (size_t)((in->b[2] >> 1) + 1) * 4, bstride = wide ? stride : (size_t)((in->b[2] >> 2) + 1) * 4;
-    int (*a)[6][3] = malloc((size_t)frames * sizeof *a);
-    out->b = malloc(len + 18 * bstride), out->n = 0;
+    int (*a)[BONES][3] = malloc((size_t)frames * sizeof *a);
+    out->b = malloc(len + 3 * BONES * bstride), out->n = 0;
     if (!a || !out->b) { free(a), pe_imp_buf_free(out); return -1; }
     for (int f = 0; f < frames; f++) {
         PeImpFrame fr;
         if (pe_imp_anim_frame(in, 0, f, &fr)) { free(a), pe_imp_buf_free(out); return -1; }
-        pe1_fit_solve_legs(md, leg, fr.tr, wide ? 1 : 16, fr.ang);
-        for (int k = 0; k < 6; k++) memcpy(a[f][k], fr.ang[bones[k]], sizeof a[f][k]);
+        pe1_fit_solve_limbs(md, made, fr.tr, wide ? 1 : 16, fr.ang);
+        for (int k = 0; k < BONES; k++) memcpy(a[f][k], fr.ang[bones[k]], sizeof a[f][k]);
     }
     size_t at = 12, n = 12;
     memcpy(out->b, in->b, 12);
@@ -137,22 +151,22 @@ int pe1_fit_legs_row(const PeImpBuf *in, const PeImpMd *md, const double leg[2][
         const int hw = ch < 3 || wide, fixed = hw ? (in->b[at] | in->b[at + 1]) != 0 : in->b[at] != 0;
         const size_t size = fixed ? 4 : hw ? stride : bstride;
         int k = -1;
-        for (int q = 0; q < 6; q++) if (ch >= 3 && (ch - 3) / 3 == bones[q]) k = q;
+        for (int q = 0; q < BONES; q++) if (ch >= 3 && (ch - 3) / 3 == bones[q]) k = q;
         if (k < 0) memcpy(out->b + n, in->b + at, size), n += size;
         else {
             const int axis = (ch - 3) % 3;
             int same = 1;
             for (int f = 1; f < frames; f++) same &= a[f][k][axis] == a[0][k][axis];
             uint8_t *o = out->b + n;
-            const size_t made = same ? 4 : bstride;
-            memset(o, 0, made);
+            const size_t wrote = same ? 4 : bstride;
+            memset(o, 0, wrote);
             o[0] = (uint8_t)same;
             for (int f = 0; f < (same ? 1 : frames); f++) {
                 const int v = a[f][k][axis];
                 if (wide) o[2 + 2 * f] = (uint8_t)v, o[3 + 2 * f] = (uint8_t)(v >> 8);
                 else o[1 + f] = (uint8_t)(v >> 4);
             }
-            n += made;
+            n += wrote;
         }
         at += size;
     }
@@ -165,9 +179,10 @@ int pe1_fit_legs_row(const PeImpBuf *in, const PeImpMd *md, const double leg[2][
  * A bone's length is the tz of the bone at its far end (its offset along its parent's z). For each
  * fitted part whose segment runs from one Aya bone to its child, the model's segment at the fit's
  * scale over Aya's: a share, kept within the limits, the two sides averaged (one body), and each
- * leg's two shares scaled back so thigh and shin together are her leg: her hips stay where they
- * are, and her rows are solved onto the new legs (pe1_fit_solve_legs), so her feet stay on the floor her
- * animations expect. */
+ * limb's two shares scaled back so together they are her leg's or arm's length: the knees and elbows
+ * are the costume's, the reach is hers. Her rows are solved onto the new limbs (pe1_fit_solve_limb),
+ * so her feet stay on her floor and her hands on what they hold. An arm longer than hers would meet
+ * the same hand only by standing with bent elbows. */
 
 /* The bones whose length is a limb segment's, in left and right pairs: forearm and hand (the upper
  * arm's and forearm's lengths), shin and foot (the thigh's and shin's). Not the chest's to the neck:
@@ -206,17 +221,17 @@ void pe1_fit_own_lengths(const PeImpModel *m, Aya *a, const PeImpRig *rig, const
         const int other = other_side(b), c = other < 0 ? 0 : count[b] + count[other];
         share[b] = c ? (got[b] + got[other]) / c : 1.0;
     }
-    for (int leg = 0; leg < 2; leg++) {                              /* thigh (tz of the shin bone) + shin (of the foot) */
-        const int th = pe1_leg_bone(leg, LEG_SHIN), sh = pe1_leg_bone(leg, LEG_FOOT);
+    for (int l = 0; l < LIMBS; l++) {                                 /* upper (tz of the lower bone) + lower (of the end) */
+        const int th = pe1_limb_bone(l, LIMB_LOWER), sh = pe1_limb_bone(l, LIMB_END);
         const double at = fabs((double)a->md.ptab[th].tz), as = fabs((double)a->md.ptab[sh].tz);
         const double k = (at + as) / (share[th] * at + share[sh] * as);
         share[th] *= k, share[sh] *= k;
     }
-    for (int leg = 0; leg < 2; leg++)
+    for (int l = 0; l < LIMBS; l++)
         for (int k = 0; k < 2; k++) {
-            const int b = pe1_leg_bone(leg, k ? LEG_FOOT : LEG_SHIN);
-            a->leg[leg][k] = fabs((double)a->md.ptab[b].tz);
-            if (lround((double)a->md.ptab[b].tz * share[b]) != a->md.ptab[b].tz) a->own_legs = 1;
+            const int b = pe1_limb_bone(l, k ? LIMB_END : LIMB_LOWER);
+            a->limb[l][k] = fabs((double)a->md.ptab[b].tz);
+            if (lround((double)a->md.ptab[b].tz * share[b]) != a->md.ptab[b].tz) a->own_limbs = 1;
         }
     size_t used = strlen(log);
     for (int b = 0; b < a->md.parts; b++) {
@@ -226,6 +241,6 @@ void pe1_fit_own_lengths(const PeImpModel *m, Aya *a, const PeImpRig *rig, const
         if (b <= other_side(b) && used < logn)                        /* one side of each pair in the log */
             used += (size_t)snprintf(log + used, logn - used, "%sbone %d %.2f", used ? ", " : "lengths: ", b, share[b]);
     }
-    if (a->own_legs) pe1_fit_solve_legs(&a->md, a->leg, a->idle.tr, 16, a->idle.ang);
+    if (a->own_limbs) pe1_fit_solve_limbs(&a->md, a->limb, a->idle.tr, 16, a->idle.ang);
     pe1_fit_pose_aya(a);
 }

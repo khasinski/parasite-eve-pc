@@ -5,8 +5,8 @@
  * sees only pe_skin_build.h.
  *
  *   pe1_skin_place.c    the rigid fit: turn, scale, and each part over the Aya bone it matches
- *   pe1_skin_legs.c     PeSkinFitOptions.proportions: the costume's bone lengths, and Aya's animations
- *                       solved again for its legs
+ *   pe1_skin_limbs.c    PeSkinFitOptions.proportions: the costume's bone lengths, and Aya's animations
+ *                       solved again for its arms and legs
  *   pe1_skin_joints.c   PeSkinFitOptions.bind: the vertices past a joint, on the bone beyond it
  *   pe1_skin_width.c    PeSkinFitOptions.width: parts sized across to Aya's
  *
@@ -27,13 +27,19 @@
 /* Aya's bone for a joint (PE_JOINT_...). */
 static inline int pe1_bone(int joint) { return g_pe1_skeleton.bone[joint]; }
 
-/* Her legs by joint, left then right: thigh, shin, foot. A shin's or foot's tz is the length of the
- * bone above it. */
-enum { LEG_THIGH, LEG_SHIN, LEG_FOOT };
-static inline int pe1_leg_bone(int side, int which) {
-    static const int joint[2][3] = {{PE_JOINT_THIGH_L, PE_JOINT_SHIN_L, PE_JOINT_FOOT_L}, {PE_JOINT_THIGH_R, PE_JOINT_SHIN_R, PE_JOINT_FOOT_R}};
-    return pe1_bone(joint[side][which]);
+/* Her limbs by joint: the left and right legs, then the arms, each an upper bone, a lower one and the
+ * end (foot or hand). A lower bone's or end's tz is the length of the bone above it. */
+enum { LIMB_LEG, LIMB_ARM = 2, LIMBS = 4 };
+enum { LIMB_UPPER, LIMB_LOWER, LIMB_END };
+static inline int pe1_limb_bone(int limb, int which) {
+    static const int joint[LIMBS][3] = {{PE_JOINT_THIGH_L, PE_JOINT_SHIN_L, PE_JOINT_FOOT_L},
+                                        {PE_JOINT_THIGH_R, PE_JOINT_SHIN_R, PE_JOINT_FOOT_R},
+                                        {PE_JOINT_UPPER_ARM_L, PE_JOINT_FOREARM_L, PE_JOINT_HAND_L},
+                                        {PE_JOINT_UPPER_ARM_R, PE_JOINT_FOREARM_R, PE_JOINT_HAND_R}};
+    return pe1_bone(joint[limb][which]);
 }
+enum { LEG_THIGH = LIMB_UPPER, LEG_SHIN = LIMB_LOWER, LEG_FOOT = LIMB_END };
+static inline int pe1_leg_bone(int side, int which) { return pe1_limb_bone(LIMB_LEG + side, which); }
 
 typedef double V3[3];
 
@@ -94,8 +100,9 @@ typedef struct {
     double (*world)[3];
     uint8_t *wvalid;
     PeImpBuf raw;
-    double leg[2][2];            /* her own thigh's and shin's lengths, for pe1_fit_solve_legs */
-    int own_legs;                /* pe1_fit_own_lengths changed them: her rows are solved onto the new ones */
+    double limb[LIMBS][2];       /* her own limbs' upper and lower lengths, for pe1_fit_solve_limb */
+    int own;                     /* the costume keeps its own proportions */
+    int own_limbs;               /* pe1_fit_own_lengths changed them: her rows are solved onto the new ones */
 } Aya;
 
 /* ---- the source model ---- */
@@ -162,16 +169,21 @@ void pe1_fit_vertex_raw(const Fit *fit, const Placed *pl, const int16_t *vv, dou
 void pe1_fit_vertex(const Fit *fit, const Placed *pl, const int16_t *vv, double *o);
 void pe1_fit_normal(const Fit *fit, const Placed *pl, const int16_t *nn, double *o);
 
-/* ---- pe1_skin_legs.c ---- */
+/* ---- pe1_skin_limbs.c ---- */
 /* The costume's own limb lengths written into Aya's skeleton (a->md), and her idle pose on it; after
- * pe1_fit_frames, which then runs again. Sets a->own_legs when her legs' lengths changed. */
+ * pe1_fit_frames, which then runs again. Sets a->own_limbs when her limbs' lengths changed. */
 void pe1_fit_own_lengths(const PeImpModel *m, Aya *a, const PeImpRig *rig, const Fit *fit, const PeSkinFitOptions *o,
                          char *log, size_t logn);
-/* One frame's leg angles (ang, by Aya's parts, in steps of `unit`) for md's thighs and shins, where
- * `leg` (thigh, shin per side) are the lengths the frame was made for. */
-void pe1_fit_solve_legs(const PeImpMd *md, const double leg[2][2], const int tr[3], int unit, int (*ang)[3]);
-/* One of her rows with its legs solved for md, every other channel kept byte for byte. -1: failed. */
-int pe1_fit_legs_row(const PeImpBuf *in, const PeImpMd *md, const double leg[2][2], PeImpBuf *out);
+/* One frame's angles (ang, by Aya's parts, in steps of `unit`) for one limb of md's lengths, where
+ * `made` (upper, lower) are the lengths the frame was made for. The foot or hand goes to `at` (world),
+ * or with NULL to where the limb it was made for puts it, and is turned as `turn` (world), or with
+ * NULL as it was. */
+void pe1_fit_solve_limb(const PeImpMd *md, int limb, const double made[2], const int tr[3], int unit, int (*ang)[3],
+                        const double *at, const double (*turn)[3]);
+/* All four, with no `at` or `turn`. */
+void pe1_fit_solve_limbs(const PeImpMd *md, const double made[LIMBS][2], const int tr[3], int unit, int (*ang)[3]);
+/* One of her rows with its limbs solved for md, every other channel kept byte for byte. -1: failed. */
+int pe1_fit_limbs_row(const PeImpBuf *in, const PeImpMd *md, const double made[LIMBS][2], PeImpBuf *out);
 
 /* ---- pe1_skin_joints.c ---- */
 /* The planes vertices cross to another bone at (Fit.joint). -1: her bone tree can't be read. */

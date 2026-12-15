@@ -19,7 +19,9 @@
  * under three quarters as much. Sized across to Aya's as well (PeSkinFitOptions.width, the sixth
  * stage), loose (the default) and tight: no part is wider and no joint opens more, tight is no
  * wider than loose, and summed they are under three quarters (loose) and half (tight) as much wider
- * than hers. The rest is listed.
+ * than hers. Every animation the game can play on her plays on the costume as it expects, its hands
+ * and feet where the game's are (pe1_anim_check), and a costume broken on purpose is caught. The
+ * rest is listed.
  * PE_TEST_PE1_SKINS: which characters (default daniel,baker,ben,wayne,klamp; maya is not
  * recognised once taken as a Model: a leg has no knee). PE_SNAP=<folder>: each fit, and Aya, posed
  * idle and with her hands together, written there as triangles (<name>.tri) to draw. */
@@ -31,6 +33,7 @@
 #include "pe_imp_recognise.h"
 #include "pe_imp_pe.h"
 #include "pe_skin_build.h"
+#include "adapters/pe1/pe1_anim_check.h"
 #include "adapters/pe1/pe1_fit_check.h"
 #include "adapters/pe1/pe1_npc_skin.h"
 #include "adapters/pe1/pe1_skins_table.h"
@@ -278,6 +281,55 @@ static int ankles(const PeImpBuf *aya, const PeImpBuf *skin, double *off, double
     return frames;
 }
 
+/* The costume's animations, and that a row missing, of another length or with a hand moved is seen. */
+static void animations(PeImpPe *pe, PeSkinOut *built) {
+    Pe1AnimCheck a;
+    char why[200] = "";
+    CHECK(!pe1_anim_check(pe, built, NULL, NULL, &a, why, sizeof why));
+    printf("    %d of her animations, %d of days, %d of rooms, %d of dresses, %d frames: hands at most %.2f%% of her height off (%.1f degrees), "
+           "ankles %.2f%%, a joint moving %.2f%% more between frames\n", a.rows[PE1_ANIM_AYA], a.rows[PE1_ANIM_DAY], a.rows[PE1_ANIM_ROOM],
+           a.rows[PE1_ANIM_DRESS], a.frames, 100 * a.hand.hand, a.turn.turn, 100 * a.foot.foot, 100 * a.jump.jump);
+    if (a.faults) fprintf(stderr, "%s\n", a.why);
+    CHECK(!a.faults && a.rows[PE1_ANIM_AYA] > 10 && a.rows[PE1_ANIM_DAY] > 50 && a.rows[PE1_ANIM_ROOM] > 0 && a.rows[PE1_ANIM_DRESS] > 0);
+    CHECK(a.hand.hand < 0.025 && a.turn.turn < 2.5 && a.foot.foot < 0.01);
+
+    uint8_t *rooms = built->rooms.b;                       /* a room's animation gone */
+    CHECK(built->room_rows > 2);
+    rooms[8] ^= 1;
+    CHECK(!pe1_anim_check(pe, built, NULL, NULL, &a, why, sizeof why) && a.faults >= 1 && strstr(a.why, "has no copy"));
+    rooms[8] ^= 1;
+    const int idle = row_offset(&built->model, 0x15), walk = row_offset(&built->model, 0x16);
+    CHECK(idle > 0 && walk > 0);
+    built->model.b[idle + 1]--;                            /* one for another skeleton */
+    CHECK(!pe1_anim_check(pe, built, NULL, NULL, &a, why, sizeof why) && a.faults == 1 && strstr(a.why, "number of bones"));
+    built->model.b[idle + 1]++;
+    built->model.b[walk + 2]--;                            /* one shorter */
+    CHECK(!pe1_anim_check(pe, built, NULL, NULL, &a, why, sizeof why) && a.faults == 1 && strstr(a.why, "another length"));
+    built->model.b[walk + 2]++;
+    built->model.b[walk + 4] ^= 1;                         /* its hit moved */
+    CHECK(!pe1_anim_check(pe, built, NULL, NULL, &a, why, sizeof why) && a.faults == 1 && strstr(a.why, "hit window"));
+    built->model.b[walk + 4] ^= 1;
+    PeImpRec *recs = NULL;                                 /* a longer forearm, her animations as they were */
+    CHECK(pe_imp_records(&built->model, 0x0C, &recs) > 0);
+    PeImpMd md;
+    CHECK(!pe_imp_md_decode(&built->model, recs[0].off, &md));
+    const int32_t tz = md.ptab[6].tz;
+    int at = -1;
+    for (uint32_t i = recs[0].off; i + 4 <= built->model.n && at < 0; i += 4)     /* the hand's entry in the part table */
+        if (i + 8 * 4 < built->model.n && !memcmp(built->model.b + i, &tz, 4)) {
+            PeImpMd moved;
+            const int32_t longer = tz * 2;
+            memcpy(built->model.b + i, &longer, 4);
+            if (!pe_imp_md_decode(&built->model, recs[0].off, &moved)) { if (moved.ptab[6].tz == longer) at = (int)i; pe_imp_md_free(&moved); }
+            if (at < 0) memcpy(built->model.b + i, &tz, 4);
+        }
+    CHECK(at > 0);
+    CHECK(!pe1_anim_check(pe, built, NULL, NULL, &a, why, sizeof why) && !a.faults && a.hand.hand > 0.05);
+    if (at > 0) memcpy(built->model.b + at, &tz, 4);
+    CHECK(!pe1_anim_check(pe, built, NULL, NULL, &a, why, sizeof why) && !a.faults && a.hand.hand < 0.025);
+    pe_imp_md_free(&md), free(recs);
+}
+
 int main(void) {
     const char *disc1 = getenv("PE_TEST_DISC");
     if (!disc1 || !*disc1) { printf("PE_TEST_DISC not set: skipped\n"); return 77; }
@@ -354,6 +406,9 @@ int main(void) {
             printf("    ankles in %d frames: at most %.2f%% of her height off hers; a knee moves at most %.2f%% more between frames; room rows %d (rigid %d)\n",
                    nf, 100 * off / c[1].height, 100 * jump / c[1].height, fits[1].room_rows, fits[0].room_rows);
             CHECK(nf > 100 && off < 0.01 * c[1].height && jump < 0.03 * c[1].height);
+            CHECK(fits[1].anims > 80 && !fits[0].anims);
+            animations(pe, &fits[3]);
+            CHECK(c[1].hands < 0.01);                             /* where hers meet, the costume's do */
             CHECK(c[1].feet <= c[0].feet + 0.005);                /* her floor: as the rigid fit's soles */
             CHECK(fits[1].room_rows >= fits[0].room_rows);        /* and rooms' rows for her own skeleton, where the scan has any */
             if (snap_dir && *snap_dir) {

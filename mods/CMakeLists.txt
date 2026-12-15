@@ -108,8 +108,9 @@ set(pe_import_world_sources
 set(pe_import_sources ${pe_import_core_sources} ${pe_import_world_sources} ${pe_import_pe1_sources})
 # The costume packer and its fitting stages (pe1_skin_fit.h): everything that builds a costume links these.
 set(pe_skin_packer_sources pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c
-    pe_wardrobe/adapters/pe1/pe1_skin_place.c pe_wardrobe/adapters/pe1/pe1_skin_legs.c
-    pe_wardrobe/adapters/pe1/pe1_skin_joints.c pe_wardrobe/adapters/pe1/pe1_skin_width.c)
+    pe_wardrobe/adapters/pe1/pe1_skin_place.c pe_wardrobe/adapters/pe1/pe1_skin_limbs.c
+    pe_wardrobe/adapters/pe1/pe1_skin_joints.c pe_wardrobe/adapters/pe1/pe1_skin_width.c
+    pe_wardrobe/adapters/pe1/pe1_anim_check.c)
 
 set(pe_re_portability_check "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckRePortability.cmake")
 add_custom_target(pe-re-portability

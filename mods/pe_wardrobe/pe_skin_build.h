@@ -17,6 +17,8 @@ typedef struct {
     double stretch;          /* the most a limb part was stretched along its bone to fit, |log k| (0: none) */
     int bound;               /* vertices bound across a joint to the bone beyond it (PeSkinFitOptions.bind) */
     double narrowest;        /* the smallest width a part was narrowed to, share of its own (1: none) */
+    int anims;               /* with its own proportions: animations checked against the game's (pe1_anim_check), */
+    double anim_hand;        /* and the farthest a hand comes from where the game's has it, share of Aya's height */
     char log[512];
 } PeSkinOut;
 
@@ -31,9 +33,11 @@ int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *rig, const
 typedef struct {
     /* 1: the costume keeps its own proportions. Its upper arms, forearms, thighs and shins get their
      * lengths from the model (at the fit's scale), written into model.bin, and the parts
-     * are fitted onto that skeleton. Her hip height is kept (each leg's thigh and shin share her
-     * leg's length), and the legs in her animations are solved again for the new lengths, so her
-     * ankles stay where Aya's are in every frame. */
+     * are fitted onto that skeleton. Each limb's two lengths share hers, so her hip height and
+     * reach are kept, and the arms and legs in every animation are solved again for them: the
+     * ankles stay where Aya's are, and the hands on the door, the telephone and the gun. The
+     * result is checked against every animation the game has for her (pe1_anim_check.h): one that
+     * couldn't play as the game expects fails the build. */
     int proportions;
     double min, max;      /* each length within these shares of Aya's (0: 0.7 and 1.4) */
     /* 1: vertices are bound across joints (stage 5). A part's vertices past a joint go to the bone

@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "10347d2a032c43b86e159e8ed4c20cafd0ad1be2de5269aba19f0135e464cd06"
+      "sha256": "c4b66cf6f85b23e265f994704e4dabe67cdf9dd61f7dd58d71770ccfc325396d"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4626,11 +4626,11 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_build.h",
-      "sha256": "05b4dc3284982a081d371fbcfa4261022a166572a85ea951b74d0f4de25e5a1b"
+      "sha256": "1f4cabaf7d49f413b4dcdc795fd68f749b9ab56bf05b024f58538d2db382babf"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_target.c",
-      "sha256": "d6ceffbd9efe8d610b239ab9a9f62ebdf1f66735befb893b081a63889be76ec6"
+      "sha256": "a927a2bfedcb114563854a05ad2ae66a781f8494a5251d6ddec664eabcc639d5"
     },
     {
       "path": "mods/pe_import/pe_import.c",
@@ -5286,7 +5286,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
-      "sha256": "2704b9d7b924cde3f6aea6037cc6eccad45180b701969c2713dc0fc2143a3f2b"
+      "sha256": "9e42503189ce3bba0e0621bb5005a35a2f02823322c0e83aac9a8c57369be9b7"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h",
@@ -5434,15 +5434,15 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_fit.h",
-      "sha256": "1ad4244e92799a953e6a1447158ea069d6881ad2482c05aa5f29dc1ba682dc8f"
+      "sha256": "e7d06883f3fdc72b9a9abc3b1ccede91747dc693d0bc12a15175ffc13f1df060"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_place.c",
       "sha256": "c8690f95eaff2201f6e2c66c1bcfd90eda34c879a545b5a9b7d5fc0b75cd0770"
     },
     {
-      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_legs.c",
-      "sha256": "91a4c8a28bbd3bde443945b6a77927510bb4c3305d8800f6066710500b604d24"
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_limbs.c",
+      "sha256": "09014ddf94d74325bd6dd6100ce9a416aaabacf35cf45561f06305d018368832"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_joints.c",
@@ -5451,6 +5451,13 @@
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_width.c",
       "sha256": "c18cca2438fa58a1a04d9c8a58df604c5982b5495c5a5a8ddccf9522a1471f83"
-    }
-  ]
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_anim_check.c",
+      "sha256": "8dd00cb3c4c410b7dea6815a3fe15fa54d9e9424c81214bf895ce4e99a38fa80"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_anim_check.h",
+      "sha256": "01a41f4c7489a1469740a881d855e969affde7608dfb2a90500ef7e76205aaca"
+    }  ]
 }

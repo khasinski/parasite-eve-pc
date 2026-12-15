@@ -13,12 +13,14 @@
  *   4. model.bin (Aya's bundle with the new mesh), day1-8.bin, texture.bin, meta.bin.
  *   5. rooms.bin: the rows rooms install for Aya's 31- and 23-part skeletons, retarget to 29. */
 #include "pe1_skin_fit.h"
+#include "pe1_anim_check.h"
 #include "../../pe_skin_quant.h"
 #include "pe1_wardrobe_adapter.h"
 
 #define AYA_ENTRY 20
 #define AYA_TEX 15
-#define FP_BYTES 372
+#define FP_BYTES 372     /* build_re2_skin.py takes no shorter row: it misses a pose of the 23-part dress, */
+#define ROW_LEAST 300    /* which is this long, and the loader takes */
 
 /* ---- Aya ---- */
 static void aya_free(Aya *a) {
@@ -354,11 +356,11 @@ static int aya_rows(const PeImpBuf *blob, RowList *l) {
 }
 
 /* Her rows on the costume's legs (rows of another skeleton are left as they are). */
-static int rows_on_legs(const Aya *a, RowList *l) {
-    for (int i = 0; a->own_legs && i < l->n; i++) {
+static int rows_on_limbs(const Aya *a, RowList *l) {
+    for (int i = 0; a->own_limbs && i < l->n; i++) {
         PeImpBuf solved;
         if (l->rows[i].n < 12 || l->rows[i].b[1] + 1 != a->md.parts) continue;
-        if (pe1_fit_legs_row(&l->rows[i], &a->md, a->leg, &solved)) return -1;
+        if (pe1_fit_limbs_row(&l->rows[i], &a->md, a->limb, &solved)) return -1;
         pe_imp_buf_free(&l->rows[i]);
         l->rows[i] = solved;
     }
@@ -420,8 +422,8 @@ static int row_frames(const PeImpBuf *row, int *frames) {
     return 0;
 }
 
-static int dress_row(const PeImpBuf *data, const PeImpMd *md_new, const PeImpFrame *idle, const Alt *alt, int nalt, const double (*leg)[2],
-                     PeImpBuf *out, int *done) {
+static int dress_row(const PeImpBuf *data, const PeImpMd *mesh, const PeImpMd *md_new, const PeImpFrame *idle, const Alt *alt, int nalt,
+                     const double (*made)[2], PeImpBuf *out, int *done) {
     *done = 0;
     int parts = data->b[1] + 1;
     const Alt *al = NULL;
@@ -431,7 +433,7 @@ static int dress_row(const PeImpBuf *data, const PeImpMd *md_new, const PeImpFra
     int feet_src[2], nfs = 0, frames;
     for (int q = 0; q < 2; q++) if (al->mp.map[feet[q]] >= 0) feet_src[nfs++] = al->mp.map[feet[q]];
     uint8_t straight[MAXP];
-    pe_imp_straight_parts(md_new, straight);
+    pe_imp_straight_parts(mesh, straight);
     if (row_frames(data, &frames)) return -1;
     double (*trs)[3] = malloc((size_t)frames * sizeof *trs), *drops = malloc((size_t)frames * sizeof *drops);
     int (*angs)[3] = malloc((size_t)frames * md_new->parts * sizeof *angs);
@@ -446,7 +448,22 @@ static int dress_row(const PeImpBuf *data, const PeImpMd *md_new, const PeImpFra
         int skin[MAXP][3];
         memset(skin, 0, sizeof skin);
         pe_imp_retarget_world(&al->src, fr.ang, fr.n, md_new, &al->mp, idle->ang, idle->n, &al->corr, straight, skin);
-        if (leg) pe1_fit_solve_legs(md_new, leg, fr.tr, 16, skin);
+        if (made) {
+            /* her feet as her own would stand, her hands where the dress's are; the root's drop below
+             * (her heels) then moves both, as the game's own rows differ between the bodies */
+            PeM3 rot[MAXP], turn[MAXP];
+            double pos[MAXP][3];
+            uint8_t has[MAXP], turns[MAXP];
+            pe_imp_world_rotations(md_new, (const int (*)[3])skin, md_new->parts, turn, turns);
+            /* the angles as pe_imp_encode_row will round them, so the limbs make up for the body's */
+            for (int p = 0; p < md_new->parts; p++) for (int k = 0; k < 3; k++) skin[p][k] = (skin[p][k] + 8) & 4080;
+            pe_imp_pose_mats(&al->src, fr.tr, (const int (*)[3])fr.ang, fr.n, rot, pos, has);
+            for (int l = 0; l < LIMBS; l++) {
+                const int hand = l >= LIMB_ARM ? al->mp.map[pe1_limb_bone(l, LIMB_END)] : -1;
+                pe1_fit_solve_limb(md_new, l, made[l], fr.tr, 16, skin, hand >= 0 && has[hand] ? pos[hand] : NULL,
+                                   (const double (*)[3])turn[pe1_limb_bone(l, LIMB_END)]);
+            }
+        }
         double a = sole(&al->src, fr.tr, fr.ang, fr.n, feet_src, nfs, w, valid);
         double b = sole(md_new, fr.tr, (const int (*)[3])skin, md_new->parts, feet, 2, w, valid);
         double d = a - b;
@@ -472,7 +489,7 @@ out:
 }
 
 static int retarget_row(const PeImpBuf *data, const PeImpMd *aya, const PeImpMd *md, const PeImpMap *mp,
-                        const PeImpFrame *idle, const PeImpCorr *corr, const Alt *alt, int nalt, const double (*leg)[2], PeImpBuf *out) {
+                        const PeImpFrame *idle, const PeImpCorr *corr, const Alt *alt, int nalt, const double (*made)[2], PeImpBuf *out) {
     int frames, parts = data->b[1] + 1;
     if (row_frames(data, &frames)) return -1;
     const PeImpMd *src = aya;
@@ -492,7 +509,7 @@ static int retarget_row(const PeImpBuf *data, const PeImpMd *aya, const PeImpMd 
         int skin[MAXP][3];
         memset(skin, 0, sizeof skin);
         pe_imp_retarget_world(src, fr.ang, fr.n, md, smp, idle->ang, idle->n, scorr, straight, skin);
-        if (leg) pe1_fit_solve_legs(md, leg, fr.tr, 16, skin);
+        if (made) pe1_fit_solve_limbs(md, made, fr.tr, 16, skin);
         memcpy(angs + (size_t)f * md->parts, skin, (size_t)md->parts * sizeof *angs);
         for (int c = 0; c < 3; c++) trs[f][c] = fr.tr[c] * 1.0;
     }
@@ -504,7 +521,11 @@ out:
     return rc;
 }
 
+/* The rows of her other skeletons are mapped onto hers by their meshes. `mesh` is the mesh read for
+ * hers: the costume's own, as build_re2_skin.py does (a thin or bulky arm can then pass for another
+ * joint, and the hands come out twisted), or with the costume's own proportions Aya's. */
 static int write_rooms(PeImpPe *pe, const Aya *a, const PeImpMd *md_new, PeImpBuf *out, int *count, const PeImpProgress *prog) {
+    const PeImpMd *mesh = a->own ? &a->md : md_new;
     Alt alt[2];
     int nalt = 0, rc = -1;
     memset(alt, 0, sizeof alt);
@@ -519,13 +540,13 @@ static int write_rooms(PeImpPe *pe, const Aya *a, const PeImpMd *md_new, PeImpBu
         memset(&sidle, 0, sizeof sidle);
         if (row_of[IDLE_ROW] >= 0) { if (pe_imp_anim_frame(&b, (uint32_t)row_of[IDLE_ROW], 0, &sidle)) { pe_imp_buf_free(&b); goto out; } }
         else sidle.n = al->src.parts;
-        pe_imp_semantic_mapping(&al->src, md_new, &al->mp);
-        pe_imp_shoulder_deltas(&al->src, md_new, &al->mp, sidle.ang, sidle.n, a->idle.ang, a->idle.n, &al->corr);
+        pe_imp_semantic_mapping(&al->src, mesh, &al->mp);
+        pe_imp_shoulder_deltas(&al->src, mesh, &al->mp, sidle.ang, sidle.n, a->idle.ang, a->idle.n, &al->corr);
         al->parts = al->src.parts, al->img = area + 8;
         nalt++;
         pe_imp_buf_free(&b);
     }
-    for (int i = 0; i < nalt; i++) if (full_legs(&alt[i].src, md_new, &alt[i].mp)) goto out;
+    for (int i = 0; i < nalt; i++) if (full_legs(&alt[i].src, mesh, &alt[i].mp)) goto out;
     static const struct { int parts, img; } dress[2] = {{31, 18}, {23, 19}};
     for (int q = 0; q < 2; q++) {                                      /* dress_feet */
         Alt *al = NULL;
@@ -549,7 +570,7 @@ static int write_rooms(PeImpPe *pe, const Aya *a, const PeImpMd *md_new, PeImpBu
             al->corr.has[p] = 1;
         }
     }
-    /* the rows: rooms' (not already for this skeleton, unless its legs are the costume's: those are
+    /* the rows: rooms' (not already for this skeleton, unless its limbs are the costume's: those are
      * solved onto them), then the dress bundles' own */
     PeImpRoomRow *rr = NULL;
     int nrr = 0;
@@ -560,14 +581,14 @@ static int write_rooms(PeImpPe *pe, const Aya *a, const PeImpMd *md_new, PeImpBu
     memset(dl, 0, sizeof dl);
     int ni = 0;
     if (!items) { pe_imp_room_rows_free(rr, nrr); goto out; }
-    for (int i = 0; i < nrr; i++) if (a->own_legs || rr[i].data.b[1] + 1 != md_new->parts) items[ni].fp = rr[i].fp, items[ni].d = &rr[i].data, ni++;
+    for (int i = 0; i < nrr; i++) if (a->own_limbs || rr[i].data.b[1] + 1 != md_new->parts) items[ni].fp = rr[i].fp, items[ni].d = &rr[i].data, ni++;
     for (int q = 0; q < 2; q++) {
         PeImpBuf b;
         if (pe_imp_pe_image(pe, 18 + q, &b) || aya_rows(&b, &dl[q])) { pe_imp_buf_free(&b); goto rows_out; }
         pe_imp_buf_free(&b);
         for (int i = 0; i < dl[q].n; i++) {
             const PeImpBuf *d = &dl[q].rows[i];
-            if (d->n < FP_BYTES || d->b[1] + 1 == md_new->parts) continue;
+            if (d->n < (a->own ? ROW_LEAST : FP_BYTES) || d->b[1] + 1 == md_new->parts) continue;
             uint32_t len, fp;
             if (pe_imp_row_length(d->b, d->n, 0, &len)) goto rows_out;
             fp = pe_imp_fingerprint(d->b, len < d->n ? len : d->n);
@@ -590,12 +611,12 @@ static int write_rooms(PeImpPe *pe, const Aya *a, const PeImpMd *md_new, PeImpBu
         for (int i = 0; i < ni && ok; i++) {
             PeImpBuf row;
             int done;
-            const double (*leg)[2] = a->own_legs ? a->leg : NULL;
-            if (leg && items[i].d->b[1] + 1 == md_new->parts) {
-                if (pe1_fit_legs_row(items[i].d, md_new, leg, &row)) { ok = 0; break; }
+            const double (*made)[2] = a->own ? a->limb : NULL;
+            if (a->own_limbs && items[i].d->b[1] + 1 == md_new->parts) {
+                if (pe1_fit_limbs_row(items[i].d, md_new, made, &row)) { ok = 0; break; }
             } else {
-                if (dress_row(items[i].d, md_new, &a->idle, alt, nalt, leg, &row, &done)) { ok = 0; break; }
-                if (!done && retarget_row(items[i].d, &a->md, md_new, &mp, &a->idle, &corr, alt, nalt, leg, &row)) { ok = 0; break; }
+                if (dress_row(items[i].d, mesh, md_new, &a->idle, alt, nalt, made, &row, &done)) { ok = 0; break; }
+                if (!done && retarget_row(items[i].d, &a->md, md_new, &mp, &a->idle, &corr, alt, nalt, made, &row)) { ok = 0; break; }
             }
             uint32_t vals[3] = {items[i].fp, head + (uint32_t)bn, row.n};
             for (int k = 0; k < 3; k++) for (int q = 0; q < 4; q++) table[12 * i + 4 * k + q] = (uint8_t)(vals[k] >> 8 * q);
@@ -665,6 +686,7 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
     pe1_fit_frames(src, &a, rig, &fit);
     char lengths[256] = "";
     if (opt && opt->proportions) {                                    /* the costume's lengths, then the frame again on them */
+        a.own = 1;
         pe1_fit_own_lengths(src, &a, rig, &fit, opt, lengths, sizeof lengths);
         pe1_fit_frames(src, &a, rig, &fit);
     }
@@ -696,14 +718,14 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
         const size_t u = strlen(out->log);
         snprintf(out->log + u, sizeof out->log - u, "%snarrowed to at most %.2f of its width", u ? "; " : "", out->narrowest);
     }
-    if (aya_rows(&a.blob, &rows) || rows_on_legs(&a, &rows)) FAIL("Aya's rows could not be read");
+    if (aya_rows(&a.blob, &rows) || rows_on_limbs(&a, &rows)) FAIL("Aya's rows could not be read");
     PeImpBlobModel bm = {raw.b, raw.n, 0, a.trailing};
     if (blob_of_rows(&bm, 1, &rows, &out->model)) FAIL("out of memory");
     for (int d = 0; d < 8; d++) {
         PeImpBuf b;
         RowList dr;
         if (pe_imp_pe_image(pe, 0x16 + 8 + d + 1, &b)) FAIL("a day's rows could not be read");
-        int bad = aya_rows(&b, &dr) || rows_on_legs(&a, &dr) || blob_of_rows(NULL, 0, &dr, &out->day[d]);
+        int bad = aya_rows(&b, &dr) || rows_on_limbs(&a, &dr) || blob_of_rows(NULL, 0, &dr, &out->day[d]);
         pe_imp_buf_free(&b), rowlist_free(&dr);
         if (bad) FAIL("a day's rows could not be read");
     }
@@ -718,6 +740,13 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
         int bad = write_rooms(pe, &a, &md_new, &out->rooms, &out->room_rows, prog);
         pe_imp_md_free(&md_new);
         if (bad) FAIL("the room animations could not be retargeted");
+    }
+    if (a.own) {
+        Pe1AnimCheck ac;
+        if (pe1_anim_check(pe, out, NULL, NULL, &ac, why, n)) goto out;
+        if (ac.faults) FAIL(ac.why);
+        for (int k = 0; k < PE1_ANIM_KINDS; k++) out->anims += ac.rows[k];
+        out->anim_hand = ac.hand.hand;
     }
     rc = 0;
 out:
@@ -759,8 +788,10 @@ static int pe1_pack_and_write_with(const void *build_ctx, const void *model, con
                          f.vertices, f.groups, f.room_rows, exp(f.stretch));
         if (f.bound && u > 0 && (size_t)u < logn) u += snprintf(log + u, logn - (size_t)u, "; %d vertices bound across joints", f.bound);
         if (opt.width && u > 0 && (size_t)u < logn)
-            snprintf(log + u, logn - (size_t)u, "; parts at most %.0f%% wider than Aya's, narrowed to at least %.2f of their width",
-                     100 * (opt.clearance - 1), f.narrowest);
+            u += snprintf(log + u, logn - (size_t)u, "; parts at most %.0f%% wider than Aya's, narrowed to at least %.2f of their width",
+                          100 * (opt.clearance - 1), f.narrowest);
+        if (f.anims && u > 0 && (size_t)u < logn)
+            snprintf(log + u, logn - (size_t)u, "; %d animations checked, hands within %.1f%% of her height of Aya's", f.anims, 100 * f.anim_hand);
     }
     rc = pe_skin_write(&f, folder, why, n);
     pe_skin_files_free(&f);
