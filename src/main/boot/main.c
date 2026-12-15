@@ -1385,6 +1385,64 @@ static int Host_IsCardImage(const char *name) {
     return 0;
 }
 
+/* A save written with mod extension data names a companion file, "<card>/.pe-ext/<save>.<generation>.pex"
+ * (mods/host/pe_extension_store.c); without it the game refuses the save as unreadable (#379). Saves
+ * imported from a legacy folder before 0.17.3 came without theirs, so every start copies companions
+ * missing from the card folder out of the legacy folders. Only those of a save on the card, never over
+ * an existing file; the save names the generation it needs, so an unrelated one is never read. */
+typedef struct HostCompanionCopy {
+    const char *card_dir, *target_dir;
+    unsigned copied;
+    int ok;
+} HostCompanionCopy;
+
+static SDL_EnumerationResult SDLCALL Host_ImportCompanion(void *userdata, const char *dirname, const char *name) {
+    HostCompanionCopy *copy = userdata;
+    char save[8192], source[8192], target[8192], temporary[8256];
+    size_t length = strlen(name);
+    SDL_PathInfo info;
+    if (length < 26 || name[20] != '.' || SDL_strcasecmp(name + length - 4, ".pex") ||
+        (strncmp(name, "BASLUS-00662", 12) && strncmp(name, "BISLPS-01230", 12)))
+        return SDL_ENUM_CONTINUE;
+    snprintf(save, sizeof(save), "%s%.20s", copy->card_dir, name);
+    if (!SDL_GetPathInfo(save, &info) || info.type != SDL_PATHTYPE_FILE) return SDL_ENUM_CONTINUE;
+    snprintf(source, sizeof(source), "%s%s", dirname, name);
+    if (snprintf(target, sizeof(target), "%s%s", copy->target_dir, name) >= (int)sizeof(target) ||
+        SDL_GetPathInfo(target, &info))
+        return SDL_ENUM_CONTINUE;
+    if (!SDL_CreateDirectory(copy->target_dir)) {
+        Host_CardDiagnostic("import-companion-directory", copy->target_dir);
+        copy->ok = 0;
+        return SDL_ENUM_FAILURE;
+    }
+    snprintf(temporary, sizeof(temporary), "%s.pe-save-import-%llu.tmp", target,
+             (unsigned long long)SDL_GetTicksNS());
+    if (!SDL_CopyFile(source, temporary) || !SDL_RenamePath(temporary, target)) {
+        Host_CardDiagnostic("import-companion", source);
+        SDL_RemovePath(temporary);
+        copy->ok = 0;
+    } else {
+        ++copy->copied;
+    }
+    return SDL_ENUM_CONTINUE;
+}
+
+/* legacy_card and card_dir end with a separator. */
+static unsigned Host_ImportCompanions(const char *legacy_card, const char *card_dir) {
+    char source_dir[8192], target_dir[4224];
+    SDL_PathInfo info;
+    size_t n = strlen(card_dir);
+    char separator = n ? card_dir[n - 1] : '/';
+    snprintf(source_dir, sizeof(source_dir), "%s.pe-ext", legacy_card);
+    if (!SDL_GetPathInfo(source_dir, &info) || info.type != SDL_PATHTYPE_DIRECTORY) return 0;
+    if (snprintf(target_dir, sizeof(target_dir), "%s.pe-ext%c", card_dir, separator) >= (int)sizeof(target_dir))
+        return 0;
+    HostCompanionCopy copy = {card_dir, target_dir, 0, 1};
+    if (!SDL_EnumerateDirectory(source_dir, Host_ImportCompanion, &copy) || !copy.ok)
+        fprintf(stderr, "Memory cards: some mod data in %s could not be copied to %s.\n", source_dir, target_dir);
+    return copy.copied;
+}
+
 static SDL_EnumerationResult SDLCALL Host_ImportCard(void *userdata, const char *dirname, const char *name) {
     HostCardImport *import = userdata;
     char source[8192], target[4096], device[64], temporary[4160], entry[64];
@@ -1443,6 +1501,7 @@ static SDL_EnumerationResult SDLCALL Host_ImportCard(void *userdata, const char 
         char *created = SDL_strdup(target);
         if (!created) { Host_CardDiagnostic("import-track-allocation", target); SDL_RemovePath(target); import->ok = 0; }
         else import->created[import->count++] = created;
+
     }
     return SDL_ENUM_CONTINUE;
 }
@@ -1495,6 +1554,19 @@ static int Host_InstallCardPaths(const char *base) {
             snprintf(source, sizeof(source), "%sbu%u0", roots[root], port);
             if (SDL_GetPathInfo(source, &info) && info.type == SDL_PATHTYPE_DIRECTORY &&
                 !SDL_EnumerateDirectory(source, Host_ImportCard, &import)) { Host_CardDiagnostic("import-enumerate", source); import.ok = 0; }
+        }
+    }
+    /* After the saves: a companion is only copied next to a save that is on the card. */
+    for (unsigned root = 0; root < sizeof(roots) / sizeof(roots[0]); ++root) if (roots[root]) {
+        for (unsigned port = 0; port < 2; ++port) {
+            char legacy[8192], device[8], card_dir[4096];
+            SDL_PathInfo legacy_info;
+            snprintf(legacy, sizeof(legacy), "%sbu%u0%c", roots[root], port, sep);
+            snprintf(device, sizeof(device), "bu%u0:*", port);
+            if (!SDL_GetPathInfo(legacy, &legacy_info) || legacy_info.type != SDL_PATHTYPE_DIRECTORY ||
+                Host_CardPath(card_dir, device, sizeof(card_dir)) || !*card_dir) continue;
+            unsigned copied = Host_ImportCompanions(legacy, card_dir);
+            if (copied) fprintf(stderr, "Memory cards: restored mod data for %u imported save(s) from %s.\n", copied, legacy);
         }
     }
     SDL_free(cwd);
