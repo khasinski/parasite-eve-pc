@@ -34,6 +34,15 @@ static SDL_GPUFence *test_submit(SDL_GPUCommandBuffer *cmd) {
     if(fail_submit){SDL_CancelGPUCommandBuffer(cmd);return NULL;}
     return SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
 }
+/* The synchronous submit (SubmitCmdAndWait) submits without a fence and waits for idle. */
+static bool test_submit_plain(SDL_GPUCommandBuffer *cmd) {
+    if(fail_submit){SDL_CancelGPUCommandBuffer(cmd);return false;}
+    return SDL_SubmitGPUCommandBuffer(cmd);
+}
+static bool test_wait_idle(SDL_GPUDevice *device) {
+    bool done=SDL_WaitForGPUIdle(device);
+    return fail_wait?false:done;
+}
 static bool test_swapchain_params(
     SDL_GPUDevice *device, SDL_Window *window,
     SDL_GPUSwapchainComposition composition, SDL_GPUPresentMode mode) {
@@ -50,6 +59,8 @@ static bool test_swapchain_params(
 #define SDL_WaitForGPUFences test_wait
 #define SDL_SubmitGPUCommandBufferAndAcquireFence test_submit
 #define SDL_SetGPUSwapchainParameters test_swapchain_params
+#define SDL_SubmitGPUCommandBuffer test_submit_plain
+#define SDL_WaitForGPUIdle test_wait_idle
 #include "../third_party/psyz/psyz/src/platform/sdl3_gpu.c"
 #undef SDL_CreateGPUTexture
 #undef SDL_AcquireGPUCommandBuffer
@@ -57,6 +68,8 @@ static bool test_swapchain_params(
 #undef SDL_WaitForGPUFences
 #undef SDL_SubmitGPUCommandBufferAndAcquireFence
 #undef SDL_SetGPUSwapchainParameters
+#undef SDL_SubmitGPUCommandBuffer
+#undef SDL_WaitForGPUIdle
 /* Exercise the production waiter with a real, permanently hidden swapchain.
  * Long scheduler stalls are allowed; early submission bursts are not. */
 static int test_present_pacing(void) {
