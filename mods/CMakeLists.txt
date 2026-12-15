@@ -106,6 +106,10 @@ set(pe_import_world_sources
 
 # Tests link everything; the game links the world half only with PE_RE_PLAY.
 set(pe_import_sources ${pe_import_core_sources} ${pe_import_world_sources} ${pe_import_pe1_sources})
+# The costume packer and its fitting stages (pe1_skin_fit.h): everything that builds a costume links these.
+set(pe_skin_packer_sources pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c
+    pe_wardrobe/adapters/pe1/pe1_skin_place.c pe_wardrobe/adapters/pe1/pe1_skin_legs.c
+    pe_wardrobe/adapters/pe1/pe1_skin_joints.c pe_wardrobe/adapters/pe1/pe1_skin_width.c)
 
 set(pe_re_portability_check "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckRePortability.cmake")
 add_custom_target(pe-re-portability
@@ -778,9 +782,9 @@ if(BUILD_TESTING)
     # The FF8 battle character reader on a made-up .DAT; PE_TEST_FF8_DISC adds all 17 party models,
     # and with PE_TEST_DISC builds them as PE1 Wardrobe costumes.
     pe_feature_test(ff8 ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff8_test.c ${pe_import_sources}
-        pe_src_ff8/pe_src_ff8_model.c
-        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
-    target_include_directories(test-mod-ff8 PRIVATE import/core pe_src_ff8)
+        pe_src_ff8/pe_src_ff8_model.c pe_wardrobe/adapters/pe1/pe1_fit_check.c
+        ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-ff8 PRIVATE import/core pe_src_ff8 pe_wardrobe)
     target_compile_definitions(test-mod-ff8 PRIVATE PE_FF8_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
     set_tests_properties(mod-ff8 PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 600)
     # Music playback on made-up songs; PE_TEST_RE2_DISC adds RE2's MAIN00 (PE_TEST_SEQ_WAV writes it out).
@@ -799,7 +803,7 @@ if(BUILD_TESTING)
     # reads Cloud's from disc 1, and with PE_TEST_DISC builds them as costumes.
     pe_feature_test(ff7-model ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff7_model_test.c ${pe_import_sources}
         pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/world/pe_src_ff7_music.c
-        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+        ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-ff7-model PRIVATE import/core pe_src_ff7)
     target_compile_definitions(test-mod-ff7-model PRIVATE PE_FF7_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
     set_tests_properties(mod-ff7-model PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 600)
@@ -907,7 +911,7 @@ if(BUILD_TESTING)
     # The skins builder against tools/re2-skin's output: needs PE_TEST_DISC and PE_TEST_RE2_DISC.
     pe_feature_test(skin-build ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_build_test.c ${pe_import_sources}
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
-        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+        ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-skin-build PRIVATE import/core pe_src_re2)
     target_compile_definitions(test-mod-skin-build PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
     set_tests_properties(mod-skin-build PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
@@ -915,7 +919,7 @@ if(BUILD_TESTING)
     pe_feature_test(pe1-npc-skin ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_npc_skin_test.c ${pe_import_sources}
         pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
         pe_wardrobe/adapters/pe1/pe1_disc_layout.c
-        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+        ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-pe1-npc-skin PRIVATE import/core pe_wardrobe)
     set_tests_properties(mod-pe1-npc-skin PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
     # The costume check (phase 1 of the general costume import): made-up models; with PE_TEST_DISC,
@@ -924,7 +928,7 @@ if(BUILD_TESTING)
         pe_wardrobe/adapters/pe1/pe1_fit_check.c
         pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
         pe_wardrobe/adapters/pe1/pe1_disc_layout.c
-        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+        ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-fit-check PRIVATE import/core pe_wardrobe)
     set_tests_properties(mod-fit-check PROPERTIES TIMEOUT 1800)
     # Skeleton recognition: the canonical tree against the six games' hand rigs; with PE_TEST_DISC,
@@ -933,7 +937,7 @@ if(BUILD_TESTING)
     pe_feature_test(recognise ${PROJECT_SOURCE_DIR}/tests/pe_mod_recognise_test.c ${pe_import_sources} ${pe_recognise_guests}
         pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
         pe_wardrobe/adapters/pe1/pe1_disc_layout.c
-        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+        ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     file(GLOB pe_recognise_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
     target_include_directories(test-mod-recognise PRIVATE import/core pe_wardrobe ${pe_recognise_guest_dirs})
     set_tests_properties(mod-recognise PROPERTIES TIMEOUT 1800)
@@ -943,7 +947,7 @@ if(BUILD_TESTING)
         pe_wardrobe/adapters/pe1/pe1_fit_check.c
         pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
         pe_wardrobe/adapters/pe1/pe1_disc_layout.c
-        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+        ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-proportions PRIVATE import/core pe_wardrobe)
     target_compile_definitions(test-mod-proportions PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
     set_tests_properties(mod-proportions PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
@@ -960,7 +964,7 @@ if(BUILD_TESTING)
             pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_sound.c pe_src_re3/world/pe_src_re3_music.c pe_src_re3/world/pe_src_re3_rooms.c pe_src_re3/world/pe_src_re3_logic.c pe_src_re3/world/pe_src_re3_door.c pe_src_re3/world/pe_src_re3_items.c pe_src_re3/world/pe_src_re3_movies.c pe_src_re3/world/pe_src_re3_files.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c pe_src_re3/pe_src_re3.c pe_src_re3/world/pe_src_re3_world.c
             pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c
             pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/world/pe_src_dc1_sound.c pe_src_dc1/world/pe_src_dc1_music.c pe_src_dc1/pe_src_dc1.c pe_src_dc1/world/pe_src_dc1_world.c
-            pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_wardrobe_game.c
+            ${pe_skin_packer_sources} pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_wardrobe_game.c
             pe_wardrobe/pe_packs.c pe_import/pe_import_job.c
             pe_enemy_import/pe_enemy_pack.c pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_target.c)
         target_include_directories(test-mod-import-flow PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_import pe_enemy_import)
@@ -1064,7 +1068,7 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST AND "pe_wardrobe" IN_LI
     pe_feature_test(collection ${PROJECT_SOURCE_DIR}/tests/pe_mod_collection_test.c pe_collection/pe_collection.c pe_collection/pe_profile.c pe_collection/pe_bestiary.c pe_collection/pe_pack_pe1.c
         pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c
         pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c pe_wardrobe/adapters/pe1/pe1_costumes.c
-        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c host/pe_preview_graphics.c ${pe_import_sources})   # the Wardrobe registers the skins target
+        pe_wardrobe/pe_skin_target.c ${pe_skin_packer_sources} host/pe_preview_graphics.c ${pe_import_sources})   # the Wardrobe registers the skins target
     target_include_directories(test-mod-collection PRIVATE import/core)
     set_tests_properties(mod-collection PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 endif()

@@ -5,7 +5,9 @@
  *               passes pe_imp_fit_model(..., PE_IMP_USE_COSTUME); bad/truncated inputs refused.
  *   disc        with PE_TEST_FF8_DISC (Final Fantasy VIII CD1 .cue): scans all 17 playable party
  *               character battle models into a catalog store, fits each for PE_IMP_USE_COSTUME,
- *               and with PE_TEST_DISC builds real PE1 Wardrobe costume packs via pe_skin_build(). */
+ *               and with PE_TEST_DISC builds real PE1 Wardrobe costume packs via pe_skin_build(),
+ *               and the own-proportions fits of Squall (SeeD), whose knee opened, and Edea, whose
+ *               halo was squashed with her chest. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +20,7 @@
 #ifdef PE_FF8_SKIN_BUILD
 #include "pe_imp_pe.h"
 #include "pe_skin_build.h"
+#include "adapters/pe1/pe1_fit_check.h"
 #endif
 
 static uint8_t s_buf[1 << 18];
@@ -195,6 +198,46 @@ static int normal_table(int16_t out[240][4]) {
 }
 #endif
 
+#ifdef PE_FF8_SKIN_BUILD
+/* The chest part's width in a built costume, across its bone. */
+static int chest_width(const PeImpBuf *model) {
+    PeImpRec *recs = NULL;
+    PeImpMd md;
+    assert(pe_imp_records(model, 0x0C, &recs) > 0 && !pe_imp_md_decode(model, recs[0].off, &md));
+    free(recs);
+    const PeImpPtab *t = &md.ptab[g_pe1_skeleton.bone[PE_JOINT_CHEST]];
+    int lo = 32767, hi = -32768;
+    for (int i = t->vs; i < t->vs + t->vc; i++) {
+        if (md.V[i][0] < lo) lo = md.V[i][0];
+        if (md.V[i][0] > hi) hi = md.V[i][0];
+    }
+    pe_imp_md_free(&md);
+    return hi - lo;
+}
+
+static void test_own_fit(PeImpPe *pe, const char *id, const PeImpModel *m, const int16_t (*normals)[4]) {
+    const PeSkinFitOptions opt[2] = {{.proportions = 1, .bind = 1}, {.proportions = 1, .bind = 1, .width = 1}};
+    const int edea = strstr(id, "edea") != NULL;
+    PeImpBuf aya;
+    Pe1FitCheck c[2];
+    int chest[2];
+    char why[300] = "";
+    assert(!pe_imp_pe_image(pe, 20, &aya));
+    for (int i = 0; i < 2; i++) {
+        PeSkinOut o;
+        assert(!pe_skin_build_with(pe, m, &g_ff8_human_rig, normals, &opt[i], NULL, &o, why, sizeof why));
+        assert(!pe1_fit_check(&aya, &o.model, 0, NULL, &c[i], why, sizeof why));
+        chest[i] = chest_width(&o.model);
+        pe_skin_files_free(&o);
+    }
+    pe_imp_buf_free(&aya);
+    printf("     own proportions: joint gap %.2f%% bound, %.2f%% sized; chest and what's on it %d wide, %d sized\n",
+           100 * c[0].gap, 100 * c[1].gap, chest[0], chest[1]);
+    assert(c[1].gap < 0.02);                                   /* Squall (SeeD)'s knee: 4.9% when its two sides were cut apart */
+    if (edea) assert(chest[0] > 500 && abs(chest[1] - chest[0]) <= 2);   /* her halo, whole: it was 0.6 of its width */
+}
+#endif
+
 static void test_disc(const char *disc_path) {
     const char *store = "pe-ff8-test/store";
     pe_imp_registry_reset();
@@ -256,6 +299,8 @@ static void test_disc(const char *disc_path) {
             assert(!pe_imp_mkdirs(folder) && !pe_skin_write(&o, folder, why, sizeof why));
             pe_skin_files_free(&o);
         }
+        if (pe && (!strcmp(k_ids[i], "ff8:player/squall_seed") || !strcmp(k_ids[i], "ff8:player/edea")))
+            test_own_fit(pe, k_ids[i], &fitted, (const int16_t (*)[4])normals);
 #endif
         pe_imp_model_free(&fitted);
     }

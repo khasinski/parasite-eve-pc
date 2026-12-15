@@ -31,8 +31,9 @@ int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *rig, const
 typedef struct {
     /* 1: the costume keeps its own proportions. Its upper arms, forearms, thighs and shins get their
      * lengths from the model (at the fit's scale), written into model.bin, and the parts
-     * are fitted onto that skeleton; Aya's animations play on it as they are. Her hip height is
-     * kept (each leg's thigh and shin share her leg's length), so she stands on the floor. */
+     * are fitted onto that skeleton. Her hip height is kept (each leg's thigh and shin share her
+     * leg's length), and the legs in her animations are solved again for the new lengths, so her
+     * ankles stay where Aya's are in every frame. */
     int proportions;
     double min, max;      /* each length within these shares of Aya's (0: 0.7 and 1.4) */
     /* 1: vertices are bound across joints (stage 5). A part's vertices past a joint go to the bone
@@ -42,7 +43,8 @@ typedef struct {
     int bind;
     /* 1: the body and limb parts are sized across to Aya's (stage 6): a part wider than her mesh for
      * its bone by more than `clearance` (0: PE_SKIN_WIDTH_LOOSE) is narrowed on that axis to it,
-     * toward her mesh's middle, never below 0.6 of its own width. Wider parts are what her arms
+     * toward her mesh's middle, never below 0.6 of its own width. A loose piece worn on the
+     * body far past it (a halo) keeps its size. Wider parts are what her arms
      * clip into; narrower ones are left as they are. The head, hands and feet keep their size. */
     int width;
     double clearance;

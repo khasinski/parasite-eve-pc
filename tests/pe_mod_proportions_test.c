@@ -11,7 +11,8 @@
  * (pe1_fit_check). The character's own skin
  * (pe1_npc_skin: its own model and skeleton) is measured too, for comparison.
  *
- * Checked: both fits build; Aya's hip height is kept (her leg's length is unchanged); the own
+ * Checked: both fits build; Aya's hip height is kept (her leg's length is unchanged), and in every
+ * frame of every row so are her ankles, with no knee jumping between frames where hers doesn't; the own
  * proportions stretch the limb parts less (the point: the costume keeps its shape); and its joints
  * open no more than GAP_SLACK beyond the rigid fit's (rigid parts part at a bend, whatever their
  * lengths). Bound across joints, no joint opens more, and summed over the characters they open
@@ -234,6 +235,49 @@ static int leg_length(const PeImpBuf *bundle, int *out) {
     return 0;
 }
 
+/* The ankles of every frame of every row against Aya's: the farthest apart, share of her height
+ * (*off), and the most a knee moves between two frames beyond what hers does (*jump). */
+static int ankles(const PeImpBuf *aya, const PeImpBuf *skin, double *off, double *jump) {
+    static const int knee[2] = {23, 27}, ankle[2] = {24, 28};
+    const PeImpBuf *b[2] = {aya, skin};
+    PeImpMd md[2];
+    int frames = 0;
+    *off = *jump = 0;
+    for (int i = 0; i < 2; i++) {
+        PeImpRec *recs = NULL;
+        if (pe_imp_records(b[i], 0x0C, &recs) < 1 || pe_imp_md_decode(b[i], recs[0].off, &md[i])) { free(recs); return 0; }
+        free(recs);
+    }
+    for (int row = 0; row < 256; row++) {
+        const int at[2] = {row_offset(aya, row), row_offset(skin, row)};
+        double was[2][2][3];
+        if (at[0] < 0 || at[1] < 0) continue;
+        CHECK(aya->b[at[0] + 2] == skin->b[at[1] + 2]);
+        for (int fr = 0; fr < aya->b[at[0] + 2]; fr++, frames++) {
+            double pos[2][PE_IMP_PARTS_MAX][3];
+            for (int i = 0; i < 2; i++) {
+                PeImpFrame f;
+                PeM3 rot[PE_IMP_PARTS_MAX];
+                uint8_t has[PE_IMP_PARTS_MAX];
+                if (pe_imp_anim_frame(b[i], (uint32_t)at[i], fr, &f)) return 0;
+                pe_imp_pose_mats(&md[i], f.tr, (const int (*)[3])f.ang, f.n, rot, pos[i], has);
+            }
+            for (int s = 0; s < 2; s++) {
+                double d = 0, m[2] = {0, 0};
+                for (int c = 0; c < 3; c++) {
+                    d += pow(pos[1][ankle[s]][c] - pos[0][ankle[s]][c], 2);
+                    for (int i = 0; i < 2 && fr; i++) m[i] += pow(pos[i][knee[s]][c] - was[i][s][c], 2);
+                    for (int i = 0; i < 2; i++) was[i][s][c] = pos[i][knee[s]][c];
+                }
+                if (sqrt(d) > *off) *off = sqrt(d);
+                if (sqrt(m[1]) - sqrt(m[0]) > *jump) *jump = sqrt(m[1]) - sqrt(m[0]);
+            }
+        }
+    }
+    pe_imp_md_free(&md[0]), pe_imp_md_free(&md[1]);
+    return frames;
+}
+
 int main(void) {
     const char *disc1 = getenv("PE_TEST_DISC");
     if (!disc1 || !*disc1) { printf("PE_TEST_DISC not set: skipped\n"); return 77; }
@@ -305,6 +349,13 @@ int main(void) {
             CHECK(!leg_length(&fits[1].model, leg));
             /* her hip height: each leg within a unit or two of hers (rounding) */
             CHECK(abs(leg[0] - aya_leg[0]) <= 2 && abs(leg[1] - aya_leg[1]) <= 2);
+            double off, jump;
+            const int nf = ankles(&aya, &fits[1].model, &off, &jump);
+            printf("    ankles in %d frames: at most %.2f%% of her height off hers; a knee moves at most %.2f%% more between frames; room rows %d (rigid %d)\n",
+                   nf, 100 * off / c[1].height, 100 * jump / c[1].height, fits[1].room_rows, fits[0].room_rows);
+            CHECK(nf > 100 && off < 0.01 * c[1].height && jump < 0.03 * c[1].height);
+            CHECK(c[1].feet <= c[0].feet + 0.005);                /* her floor: as the rigid fit's soles */
+            CHECK(fits[1].room_rows >= fits[0].room_rows);        /* and rooms' rows for her own skeleton, where the scan has any */
             if (snap_dir && *snap_dir) {
                 char nm[96];
                 for (int f = 0; f < NFITS; f++) {
