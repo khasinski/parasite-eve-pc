@@ -214,10 +214,15 @@ void Inv_TransferItemAlt(void) {
             if (!Inv_CanAddActiveListItemToAya(i))
                 g_InvActiveListItems[i] = 0;
         } else if (id < 512) {
-            int slot = FindFreeActiveSlot();
-            if (slot >= 0) {
-                g_InvItemPtr[slot] = id;
+            s32 add_id = id;
+            if (PE_HOOK(PE_HOOK_ITEM_ADD, &add_id)) {
                 g_InvActiveListItems[i] = 0;
+            } else if (add_id > 0) {
+                int slot = FindFreeActiveSlot();
+                if (slot >= 0) {
+                    g_InvItemPtr[slot] = (s16)add_id;
+                    g_InvActiveListItems[i] = 0;
+                }
             }
         }
     }
