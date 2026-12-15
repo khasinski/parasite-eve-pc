@@ -4242,7 +4242,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_catalog.c",
-      "sha256": "d96909b4eba84e8e05532acdd86a3264a33319218520f7c44335253291d4d67a"
+      "sha256": "d7ac0fa77b51a718816a2a44a43901036f2e0ab57fb265d17949e2d9a7a689a5"
     },
     {
       "path": "mods/pe_catalog/pe_catalog.h",
@@ -4270,7 +4270,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_catalog_menu_view.c",
-      "sha256": "45e3284e78220c549fb04c820048f8c083c96bd724e7096320701c09a4bfbf96"
+      "sha256": "f60d952b21eb4ac659d88b9f95bb76fad5e721213400eb23e8156a8555f4a8cf"
     },
     {
       "path": "mods/pe_catalog/pe_catalog_menu_view.h",
@@ -4286,7 +4286,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_catalog_pages.c",
-      "sha256": "f029588be8ce7a3b5d1afea56717a5399e48813d3657083d6b2ef573f743ecff"
+      "sha256": "12fdebc5d9cd40211a65f0596cd9634fb90722f09a5d3cbd2effaea31b4c80c0"
     },
     {
       "path": "mods/pe_catalog/pe_catalog_wallet.c",

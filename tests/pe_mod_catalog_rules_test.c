@@ -3,13 +3,26 @@
 #include <string.h>
 #include "pe_catalog.h"
 #include "pe_catalog_mod.h"
+#include "pe_mod_host.h"
+#include "pe_mod_menu.h"
+#include "pe_save.h"
 #include "pe_services.h"
+#include "pe1/inventory_slots.h"
 SaveRuntimeState g_SaveRuntimeState;
 GameStateBlock g_GameStateBlock;
 Pe1GameState g_GameState;
 InventoryItemWorkspace g_InventoryItemWorkspace;
 static ItemDataRecord bases[256];
 int g_InvBonusSlotCount;
+s16 *g_InvActiveListOverride;
+int g_InvOverrideSlotLimit;
+s32 g_InvSavedSelectionFromStorage[2], g_InvSavedSelectionIndex[2];
+int pe_service_publish(const char *n,int v,const void *a,const char *m){(void)n;(void)v;(void)a;(void)m;return 0;}
+int pe_save_register(const PeSaveRecord *b){(void)b;return 0;}
+int pe_menu_register_int(const char *p,const char *l,const char *d,int *v,int lo,int hi,int step){(void)p;(void)l;(void)d;(void)v;(void)lo;(void)hi;(void)step;return 0;}
+void pe_catalog_pages_register(void){}
+void pe_mod_log(const char *m,const char *fmt,...){(void)m;(void)fmt;}
+int pe_hook_add(int id,PeHookFn fn,void *u,int p,const char *m){(void)id;(void)fn;(void)u;(void)p;(void)m;return 0;}
 static unsigned junk=1000;
 static int enabled=1;
 int pe_game_loaded(void) { return 1; }
@@ -59,8 +72,46 @@ int main(void) {
     assert(pe_cat_install(0,2,20,0)==PE_CAT_OK && gun->tailData[2]==0x74 && g_AyaSaveState.inventory_items[2]==0x16 && stack_extra==1 && junk==balance-80);
     gun->tailData[2]=0;stack_extra=0;balance=junk;
     assert(pe_cat_install(0,2,20,0)==PE_CAT_OK && gun->tailData[2]==0x74 && g_AyaSaveState.inventory_items[2]==0 && junk==balance-80);
-    armor->tailData[0]=0xa9;
-    assert(pe_cat_remove(1,0,0)==PE_CAT_BAG && pe_cat_install(1,0,12,0)==PE_CAT_BAG);
+    /* Issue #366: Stash-space armor mods (Bag +1/+2/+4) can be upgraded on a full bag,
+     * downgraded/removed when enough free slots exist (compacting tail slots safely),
+     * and refused only when shrinking would strand items. */
+    cat->bits[1]=(1u<<8)|(1u<<9)|(1u<<10)|(1u<<12);
+    armor->tailData[0]=0xa9; /* Bag +2 -> limit 12 */
+    g_InvBonusSlotCount=2;
+    for(int i=2;i<12;++i) g_AyaSaveState.inventory_items[i]=0x06; /* 12/12 full bag */
+    assert(pe_cat_remove(1,0,1)==PE_CAT_BAG && pe_cat_remove(1,0,0)==PE_CAT_BAG);
+    assert(pe_cat_install(1,0,12,0)==PE_CAT_BAG && pe_cat_install(1,0,8,0)==PE_CAT_BAG);
+    assert(armor->tailData[0]==0xa9 && g_InvBonusSlotCount==2);
+    /* Upgrading Bag +2 -> Bag +4 on a 100% full bag succeeds and grows g_InvBonusSlotCount immediately. */
+    assert(pe_cat_install(1,1,10,1)==PE_CAT_OK);
+    assert(pe_cat_install(1,1,10,0)==PE_CAT_OK);
+    assert(armor->tailData[0]==0 && armor->tailData[1]==0xaa && g_InvBonusSlotCount==4);
+    /* Downgrading Bag +4 -> Bag +1 when items sit in tail slots [11..13] compacts them safely. */
+    for(int i=2;i<14;++i) g_AyaSaveState.inventory_items[i]=0;
+    g_AyaSaveState.inventory_items[1]=0;
+    g_AyaSaveState.inventory_items[12]=0x06;
+    g_AyaSaveState.inventory_items[13]=0x101; /* equipped armor parked in tail slot 13 */
+    g_AyaSaveState.equipped_armor_slot=13;
+    g_InventoryRuntime.tracked[2]=13;
+    assert(pe_cat_install(1,1,8,1)==PE_CAT_OK && g_AyaSaveState.equipped_armor_slot==13 && g_InvBonusSlotCount==4);
+    assert(pe_cat_install(1,1,8,0)==PE_CAT_OK);
+    assert(armor->tailData[1]==0xa8 && g_InvBonusSlotCount==1);
+    assert(!g_AyaSaveState.inventory_items[12] && !g_AyaSaveState.inventory_items[13]);
+    assert(g_AyaSaveState.equipped_armor_slot>=0 && g_AyaSaveState.equipped_armor_slot<11);
+    assert(g_InventoryRuntime.tracked[2]==g_AyaSaveState.equipped_armor_slot);
+    assert(g_AyaSaveState.inventory_items[g_AyaSaveState.equipped_armor_slot]==0x101);
+    /* Removing Bag +1 with plenty of free space succeeds and drops bonus to 0. */
+    assert(pe_cat_remove(1,1,0)==PE_CAT_OK && armor->tailData[1]==0 && g_InvBonusSlotCount==0);
+    /* At the 50-slot cap, removing Bag +4 is always allowed even when all 50 slots are full. */
+    g_AyaSaveState.inventory_slot_count=50;
+    armor->tailData[0]=0xaa;g_InvBonusSlotCount=4;
+    for(int i=0;i<50;++i) if(!g_AyaSaveState.inventory_items[i]) g_AyaSaveState.inventory_items[i]=0x06;
+    assert(pe_cat_remove(1,0,0)==PE_CAT_OK && armor->tailData[0]==0 && g_InvBonusSlotCount==0);
+    /* Restore clean bag state for the dismantle/rebuild test below. */
+    g_AyaSaveState.inventory_slot_count=10;g_InvBonusSlotCount=0;
+    memset(g_AyaSaveState.inventory_items,0,sizeof g_AyaSaveState.inventory_items);
+    g_AyaSaveState.inventory_items[0]=0x100;g_AyaSaveState.inventory_items[1]=0x101;
+    g_AyaSaveState.equipped_weapon_slot=0;g_AyaSaveState.equipped_armor_slot=1;
     enabled=0;before=*gun;balance=junk;
     assert(pe_cat_install(0,0,1,0)==PE_CAT_OFF && !memcmp(&before,gun,sizeof before) && junk==balance);
     enabled=1;
