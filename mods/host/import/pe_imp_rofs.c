@@ -7,6 +7,7 @@
  *           "Hi_Comp" = packed), then block count u32 keys and u32 block lengths; the blocks follow
  *           the header, each encrypted with its key and, when packed, LZSS packed (32 KiB out).
  * Every count and offset is checked against the archive's size. */
+#include "../pe_file_io.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,7 +124,7 @@ static size_t name_at(const uint8_t *buf, size_t len, size_t p, char *out, size_
 
 int pe_imp_rofs_list(const char *archive, char names[2][32], PeImpRofsEntry **out, int *count, char *why, size_t n) {
     *out = NULL, *count = 0;
-    FILE *f = fopen(archive, "rb");
+    FILE *f = pe_file_open(archive, "rb");
     if (!f) return fail(why, n, "can't open %s", base_name(archive));
     uint8_t hdr[4096], *dir = NULL;
     PeImpRofsEntry *e = NULL;
@@ -171,7 +172,7 @@ int pe_imp_rofs_read(const char *archive, uint32_t offset, uint32_t want, uint8_
                      char *why, size_t n) {
     *data = NULL, *got = 0;
     if (want > PE_IMP_FILE_MAX) return fail(why, n, "%s", "file too large");
-    FILE *f = fopen(archive, "rb");
+    FILE *f = pe_file_open(archive, "rb");
     if (!f) return fail(why, n, "can't open %s", base_name(archive));
     long long size = file_size(f);
     uint8_t head[16], *tab = NULL, *blk = NULL, *buf = NULL;

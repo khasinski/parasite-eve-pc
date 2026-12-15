@@ -27,6 +27,8 @@
  * again the way the room load does it (Scene_InitEntityPlayer step 0x27). No room reload.
  * Nothing while Liberate runs (flags 0x20000) or outside the gameplay banks 10-13.
  */
+#include "../../pe_skin_transaction.h"
+#include "../../../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,7 +94,7 @@ static int pe_read(const char *folder, const char *name, PeBlob *b) {
         return 1;
     }
     snprintf(rel, sizeof rel, "pe_skins/%s/%s", folder, name);
-    if (pe_mod_path(path, sizeof path, rel) != 0 || !(f = fopen(path, "rb"))) return 0;
+    if (pe_mod_path(path, sizeof path, rel) != 0 || !(f = pe_file_open(path, "rb"))) return 0;
     fseek(f, 0, SEEK_END);
     n = ftell(f);
     fseek(f, 0, SEEK_SET);
@@ -125,7 +127,7 @@ static void pe_read_rooms(PeSkin *k) {
 }
 
 /* A room pack: rooms.bin alone, for one of the game's own outfits (PeCostume.bank >= 0). */
-static PeSkin *pe_load_rooms(const char *folder) {
+static PeSkin *pe_load_rooms_unlocked(const char *folder) {
     PeSkin *k = pe_find(folder, 1);
     if (!k) return NULL;
     if (!k->loaded) {
@@ -139,7 +141,7 @@ static PeSkin *pe_load_rooms(const char *folder) {
     return k->ok ? k : NULL;
 }
 
-static PeSkin *pe_load(const char *folder) {
+static PeSkin *pe_load_unlocked(const char *folder) {
     PeSkin *k = pe_find(folder, 1);
     PeBlob meta = { 0, 0 };
     char name[16];
@@ -198,6 +200,20 @@ static const PeSkinAutoBuilder *find_builder(const char *folder) {
     return NULL;
 }
 
+static PeSkin *pe_skin_locked_load(const char *folder, int rooms_only) {
+    FILE *lock = NULL;
+    if (folder && folder[0] != '@') {
+        char rel[240], path[PE_SKIN_PATH_MAX];
+        if (snprintf(rel, sizeof rel, "pe_skins/%s", folder) >= (int)sizeof rel ||
+            pe_mod_path(path, sizeof path, rel) || !(lock = pe_skin_read_begin(path))) return NULL;
+    }
+    PeSkin *skin = rooms_only ? pe_load_rooms_unlocked(folder) : pe_load_unlocked(folder);
+    if (lock) fclose(lock);
+    return skin;
+}
+static PeSkin *pe_load(const char *folder) { return pe_skin_locked_load(folder, 0); }
+static PeSkin *pe_load_rooms(const char *folder) { return pe_skin_locked_load(folder, 1); }
+
 int pe1_skin_on_disk(const char *folder) {
     char rel[160], path[1200];
     FILE *f;
@@ -208,7 +224,7 @@ int pe1_skin_on_disk(const char *folder) {
         k->checked = 1;
         if (folder[0] == '@') return k->present = pe_pack_has(folder, "model.bin");
         snprintf(rel, sizeof rel, "pe_skins/%s/model.bin", folder);
-        if (pe_mod_path(path, sizeof path, rel) == 0 && (f = fopen(path, "rb"))) { fclose(f); k->present = 1; }
+        if (pe_mod_path(path, sizeof path, rel) == 0 && (f = pe_file_open(path, "rb"))) { fclose(f); k->present = 1; }
     }
     return k->present;
 }

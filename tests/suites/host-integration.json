@@ -1,0 +1,27 @@
+{
+  "description": "Required Windows scenarios, including CTest fixture setup; no retail images",
+  "targets": [],
+  "tests": [
+    "host-card-store",
+    "host-card-store-sweep",
+    "host-card-import",
+    "host-card-journal-clean",
+    "host-card-journal",
+    "host-android_controller_defaults_host",
+    "host-controller_settings_chord_host",
+    "host-android_launcher_action_host",
+    "host-android_save_export_snapshot_host",
+    "mod-charms",
+    "mod-skin-write",
+    "mod-ex-reward-scope",
+    "mod-carryover",
+    "mod-chrysler-save",
+    "mod-phone-cancel",
+    "mod-phone-rewards",
+    "mod-phone",
+    "mod-wardrobe-port",
+    "mod-pe1-skins",
+    "mod-preview-graphics",
+    "mod-lang-port"
+  ]
+}

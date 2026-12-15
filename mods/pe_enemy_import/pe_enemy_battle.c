@@ -22,6 +22,7 @@
  * one was.
  * The texture goes to a VRAM block no battle room uses (x 320..511, y 256..511, palettes at
  * x 512, y 500..), saved before and put back when the battle ends. */
+#include "../host/pe_file_io.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,7 +131,7 @@ static void pe_scan(void) {
         if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE) continue;
         snprintf(s_list[s_listed].folder, sizeof s_list[0].folder, "%s", list[i]);
         snprintf(s_list[s_listed].name, sizeof s_list[0].name, "%s", list[i]);
-        if ((f = fopen(path, "rb"))) {   /* the name, for the list; the full check is at load */
+        if ((f = pe_file_open(path, "rb"))) {   /* the name, for the list; the full check is at load */
             char text[512], *p;
             size_t n = fread(text, 1, sizeof text - 1, f);
             text[n] = 0;

@@ -632,6 +632,31 @@ function(pe_feature_test name)
     add_test(NAME mod-${name} COMMAND test-mod-${name})
 endfunction()
 if(BUILD_TESTING)
+    add_test(NAME required-suite-runner COMMAND ${Python3_EXECUTABLE} -I
+        ${PROJECT_SOURCE_DIR}/tests/test_suite_runner.py)
+    option(PE_FUZZERS "Build bounded libFuzzer parser targets" OFF)
+    if(PE_FUZZERS)
+        if(NOT PE_SANITIZERS OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+            message(FATAL_ERROR "PE_FUZZERS requires Clang and PE_SANITIZERS=ON")
+        endif()
+        add_executable(fuzz-import-json ${PROJECT_SOURCE_DIR}/tests/fuzz/import_json.c
+            host/import/pe_imp_json.c)
+        target_include_directories(fuzz-import-json PRIVATE host/import)
+        target_compile_options(fuzz-import-json PRIVATE -fsanitize=fuzzer)
+        target_link_options(fuzz-import-json PRIVATE -fsanitize=fuzzer)
+        add_test(NAME fuzz-import-json-smoke COMMAND fuzz-import-json -runs=10000 -max_len=4096 -seed=20261207)
+        set_tests_properties(fuzz-import-json-smoke PROPERTIES TIMEOUT 90)
+    endif()
+    add_executable(test-file-io ${PROJECT_SOURCE_DIR}/tests/file_io.c)
+    if(MSVC)
+        target_compile_options(test-file-io PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-file-io PRIVATE -UNDEBUG)
+    endif()
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/file-io")
+    add_test(NAME mod-file-io COMMAND test-file-io)
+    set_tests_properties(mod-file-io PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/file-io")
     add_executable(test-skin-write ${PROJECT_SOURCE_DIR}/tests/skin_write.c
         ${PROJECT_SOURCE_DIR}/tests/skin_write_header.c)
     if(MSVC)
@@ -641,6 +666,15 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME mod-skin-write COMMAND ${Python3_EXECUTABLE} -I
         ${PROJECT_SOURCE_DIR}/tests/skin_write.py $<TARGET_FILE:test-skin-write>)
+    # PE/COFF linkers retain public functions from the included store unit;
+    # provide its real importer closure instead of relying on ELF/Mach-O GC.
+    set(pe_catalog_commit_sources ${pe_import_core_sources})
+    list(REMOVE_ITEM pe_catalog_commit_sources host/import/pe_imp_store.c)
+    pe_feature_test(catalog-commit ${PROJECT_SOURCE_DIR}/tests/catalog_commit.c ${pe_catalog_commit_sources})
+    target_include_directories(test-mod-catalog-commit PRIVATE host/import)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/catalog-commit")
+    set_tests_properties(mod-catalog-commit PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/catalog-commit")
     # Importer core and the RE2 reader on made-up data; PE_TEST_RE2_DISC adds the real disc.
     pe_feature_test(import ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_test.c ${pe_import_core_sources}
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_sound.c pe_src_re2/pe_src_re2_music.c)
@@ -813,6 +847,8 @@ if(BUILD_TESTING AND "pe_styles" IN_LIST PE_MOD_LIST)
         pe_styles/pe_style_striker.c pe_styles/pe_style_bulwark.c)
 endif()
 if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
+    pe_feature_test(bestiary-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_bestiary_menu_test.c)
+    target_compile_options(test-mod-bestiary-menu PRIVATE $<IF:$<BOOL:${MSVC}>,/O1,-O1>)
     pe_feature_test(skin-bounds ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_bounds_test.c)
     pe_feature_test(wardrobe-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_menu_test.c)
     # Match the standalone fixture: eliminate unused native inline helpers.

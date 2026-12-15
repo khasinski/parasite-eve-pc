@@ -1,0 +1,40 @@
+name: native-sanitizers
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-sanitizers:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      PSYZ_HEADLESS: '1'
+      SDL_AUDIODRIVER: dummy
+      UBSAN_OPTIONS: print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned SDK and SDL
+        run: |
+          git submodule update --init third_party/psyz
+          git -C third_party/psyz submodule update --init external/SDL
+      - name: Install LLVM with libFuzzer runtime
+        run: brew install llvm
+      - name: Configure instrumented game code and fixtures
+        run: cmake -S . -B build -DCMAKE_C_COMPILER="$(brew --prefix llvm)/bin/clang" -DBUILD_TESTING=ON -DPE_MODS=ON -DPE_SANITIZERS=ON -DPE_FUZZERS=ON -DCMAKE_BUILD_TYPE=Debug
+      - name: Build and run required scenarios with zero skips
+        run: python3 tools/run_test_suite.py build tests/suites/source-sanitizers.json --build --parallel 4
+      - name: Fuzz import metadata parser
+        run: |
+          cmake --build build --target fuzz-import-json --parallel 4
+          ctest --test-dir build --output-on-failure --no-tests=error -R '^fuzz-import-json-smoke$'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sanitizer-evidence
+          path: |
+            build/source-sanitizers.junit.xml
+            build/Testing/Temporary/LastTest.log
+          if-no-files-found: warn

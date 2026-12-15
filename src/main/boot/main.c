@@ -12,6 +12,7 @@
 static int host_open_assists;
 #endif
 #include "common.h"
+#include "pe1/host_file_io.h"
 #include <ctype.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -1046,17 +1047,9 @@ static int Host_ParseOptionValue(const char *section, const char *key, char *val
     return 1;
 }
 
-/* SDL paths are UTF-8; the Windows CRT's narrow fopen uses the local ANSI
- * code page. Keep the existing TOML parser/writer on a Unicode FILE stream. */
-static FILE *Host_OptionsFile(const char *path,const char *mode) {
-#ifdef _WIN32
-    wchar_t *wide_path=(wchar_t *)SDL_iconv_string("UTF-16LE","UTF-8",path,strlen(path)+1);
-    wchar_t *wide_mode=(wchar_t *)SDL_iconv_string("UTF-16LE","UTF-8",mode,strlen(mode)+1);
-    FILE *file=wide_path&&wide_mode?_wfopen(wide_path,wide_mode):NULL;
-    SDL_free(wide_path);SDL_free(wide_mode);return file;
-#else
-    return fopen(path,mode);
-#endif
+/* Preferences and mods use the same UTF-8 filesystem boundary. */
+static FILE *Host_OptionsFile(const char *path, const char *mode) {
+    return pe_file_open(path, mode);
 }
 
 static void Host_LoadOptions(const char *path) {
