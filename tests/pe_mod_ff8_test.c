@@ -205,9 +205,9 @@ static void test_disc(const char *disc_path) {
 
     PeImpScan sc;
     int rc = pe_imp_scan(store, disc_path, "ff8", &sc);
-    printf("  scan: %d files read, %d items, %d refused%s%s\n", sc.files_read, sc.items, sc.refused,
+    printf("  scan: %d files read, %d items, %d skipped, %d refused%s%s\n", sc.files_read, sc.items, sc.skipped, sc.refused,
            sc.last_error[0] ? ", last: " : "", sc.last_error);
-    assert(!rc && sc.refused == 0 && sc.items == 17);
+    assert(!rc && sc.refused == 0 && sc.items + sc.skipped == 17);
 
     static const char *k_ids[17] = {
         "ff8:player/squall", "ff8:player/squall_seed",

@@ -25,7 +25,7 @@
 #define SAME_PLACE 0.01      /* the chest may sit this share of the height below the hips */
 #define FEET_APART 0.04      /* two feet at least this far apart across */
 #define FEET_LOW 0.25        /* the second foot within this share of the height of the lowest */
-#define HANDS_OUT 0.06       /* a hand at least this far out from the middle */
+#define HANDS_OUT 0.045      /* a hand or arm at least this far out from the middle */
 #define FEET_BELOW 0.2       /* both feet at least this far below the hips (standing) */
 #define MESH_MIN 3           /* corners a bone needs to count as carrying mesh (one face); fewer are markers */
 #define UPPER_MIN 0.5        /* an upper arm (thigh) at least this share of the forearm (shin)... */
@@ -160,13 +160,14 @@ int pe_imp_recognise(const PeImpBody *b, PeImpJoints *out, char *why, size_t n) 
         }
     if (h <= 0 || bh[0] - bl[0] > h || bh[2] - bl[2] > h) { snprintf(why, n, "not upright: the model is not tallest along y"); return 0; }
 
-    /* two feet */
+    /* two feet (separated horizontally in xz: models may face x or z) */
     int f1 = -1, f2 = -1;
     for (int i = 0; i < b->bones; i++)
         if (f1 < 0 || b->pos[i][1] > b->pos[f1][1]) f1 = i;
     for (int i = 0; i < b->bones; i++) {
         const int a = lca(b, i, f1);
-        if (a < 0 || a == i || a == f1 || fabs(b->pos[i][0] - b->pos[f1][0]) < FEET_APART * h) continue;
+        const double sep = hypot(b->pos[i][0] - b->pos[f1][0], b->pos[i][2] - b->pos[f1][2]);
+        if (a < 0 || a == i || a == f1 || sep < FEET_APART * h) continue;
         if (b->pos[f1][1] - b->pos[i][1] > FEET_LOW * h) continue;
         if (f2 < 0 || b->pos[i][1] > b->pos[f2][1]) f2 = i;
     }
@@ -176,16 +177,31 @@ int pe_imp_recognise(const PeImpBody *b, PeImpJoints *out, char *why, size_t n) 
     int legs[2] = {child_toward(b, hips, f1), child_toward(b, hips, f2)};
     if (legs[0] > legs[1]) { const int t = legs[0]; legs[0] = legs[1], legs[1] = t; }   /* _L: the lower-numbered */
 
-    /* two hands, off the legs */
-    const double cx = b->pos[hips][0];
-    int h1 = -1, h2 = -1;
-    for (int i = 0; i < b->bones; i++)
-        if (!in_limbs(b, legs, 2, i) && (h1 < 0 || fabs(b->pos[i][0] - cx) > fabs(b->pos[h1][0] - cx))) h1 = i;
-    for (int i = 0; h1 >= 0 && i < b->bones; i++) {
-        if (in_limbs(b, legs, 2, i) || (b->pos[i][0] - cx) * (b->pos[h1][0] - cx) >= 0) continue;
-        if (h2 < 0 || fabs(b->pos[i][0] - cx) > fabs(b->pos[h2][0] - cx)) h2 = i;
+    /* lateral (left-right) horizontal unit axis from the two legs */
+    double lx = b->pos[legs[0]][0] - b->pos[legs[1]][0], lz = b->pos[legs[0]][2] - b->pos[legs[1]][2];
+    double ll = hypot(lx, lz);
+    if (ll < 1e-6) {
+        lx = b->pos[f1][0] - b->pos[f2][0], lz = b->pos[f1][2] - b->pos[f2][2];
+        ll = hypot(lx, lz);
     }
-    if (h1 < 0 || h2 < 0 || fabs(b->pos[h1][0] - cx) < HANDS_OUT * h || fabs(b->pos[h2][0] - cx) < HANDS_OUT * h) {
+    lx /= ll, lz /= ll;
+
+    /* two hands, off the legs, measured along the lateral axis */
+    const double cx = b->pos[hips][0], cz = b->pos[hips][2];
+    int h1 = -1, h2 = -1;
+    double l1 = 0, l2 = 0;
+    for (int i = 0; i < b->bones; i++) {
+        if (in_limbs(b, legs, 2, i)) continue;
+        const double lat = (b->pos[i][0] - cx) * lx + (b->pos[i][2] - cz) * lz;
+        if (h1 < 0 || fabs(lat) > fabs(l1)) h1 = i, l1 = lat;
+    }
+    for (int i = 0; h1 >= 0 && i < b->bones; i++) {
+        if (in_limbs(b, legs, 2, i)) continue;
+        const double lat = (b->pos[i][0] - cx) * lx + (b->pos[i][2] - cz) * lz;
+        if (lat * l1 >= 0) continue;
+        if (h2 < 0 || fabs(lat) > fabs(l2)) h2 = i, l2 = lat;
+    }
+    if (h1 < 0 || h2 < 0 || fabs(l1) < HANDS_OUT * h || fabs(l2) < HANDS_OUT * h) {
         snprintf(why, n, "no two arms: nothing reaches out on both sides");
         return 0;
     }
@@ -207,9 +223,13 @@ int pe_imp_recognise(const PeImpBody *b, PeImpJoints *out, char *why, size_t n) 
         return 0;
     }
     if (limb_pair(b, chest, arm_end, arm)) { snprintf(why, n, "an arm has no elbow (its two segments are too unequal)"); return 0; }
-    /* the _L arm on the _L leg's side */
-    const double leg_side = b->pos[leg[0][0]][0] - cx;
-    if ((b->pos[arm[0][2]][0] - b->pos[chest][0]) * leg_side < 0) {
+    /* the _L arm on the _L leg's side: compare relative shoulder-to-shoulder against thigh-to-thigh
+     * along the lateral axis (immune to shifted stances and crossed hands) */
+    const double leg_side = (b->pos[leg[0][0]][0] - b->pos[leg[1][0]][0]) * lx +
+                            (b->pos[leg[0][0]][2] - b->pos[leg[1][0]][2]) * lz;
+    const double arm_side = (b->pos[arm[0][0]][0] - b->pos[arm[1][0]][0]) * lx +
+                            (b->pos[arm[0][0]][2] - b->pos[arm[1][0]][2]) * lz;
+    if (arm_side * leg_side < 0) {
         int t[3];
         memcpy(t, arm[0], sizeof t), memcpy(arm[0], arm[1], sizeof t), memcpy(arm[1], t, sizeof t);
     }
@@ -230,7 +250,7 @@ int pe_imp_recognise(const PeImpBody *b, PeImpJoints *out, char *why, size_t n) 
     out->bone[PE_JOINT_THIGH_R] = leg[1][0], out->bone[PE_JOINT_SHIN_R] = leg[1][1], out->bone[PE_JOINT_FOOT_R] = leg[1][2];
     out->bone[PE_JOINT_UPPER_ARM_L] = arm[0][0], out->bone[PE_JOINT_FOREARM_L] = arm[0][1], out->bone[PE_JOINT_HAND_L] = arm[0][2];
     out->bone[PE_JOINT_UPPER_ARM_R] = arm[1][0], out->bone[PE_JOINT_FOREARM_R] = arm[1][1], out->bone[PE_JOINT_HAND_R] = arm[1][2];
-    out->side = leg_side >= 0 ? 1 : -1;
+    out->side = (b->pos[leg[0][0]][0] - b->pos[leg[1][0]][0]) >= 0 ? 1 : -1;
     why[0] = 0;
     return 1;
 }
@@ -238,7 +258,7 @@ int pe_imp_recognise(const PeImpBody *b, PeImpJoints *out, char *why, size_t n) 
 int pe_imp_body_of_model(const PeImpModel *m, PeImpBody *out, char *why, size_t n) {
     memset(out, 0, sizeof *out);
     if (m->bones > PE_IMP_BODY_BONES) { snprintf(why, n, "%u bones: more than %d", m->bones, PE_IMP_BODY_BONES); return -1; }
-    if (m->parts != m->bones) { snprintf(why, n, "%u parts for %u bones: not one part per bone", m->parts, m->bones); return -1; }
+    if (m->parts < m->bones) { snprintf(why, n, "%u parts for %u bones: fewer parts than bones", m->parts, m->bones); return -1; }
     out->bones = (int)m->bones;
     int any = 0;
     for (uint32_t i = 0; i < m->bones; i++) {

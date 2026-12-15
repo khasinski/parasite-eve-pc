@@ -133,6 +133,19 @@ static void canonical(void) {
         CHECK(j.bone[PE_JOINT_UPPER_ARM_L + k] == order[(l ? 12 : 9) + k] && j.bone[PE_JOINT_UPPER_ARM_R + k] == order[(l ? 9 : 12) + k]);
     }
 
+    /* turned a quarter turn about y (left-right along z, as RE2 is): still recognised cleanly */
+    body(&r, NULL, 0);
+    for (int i = 0; i < 15; i++) { const double t = r.pos[i][0]; r.pos[i][0] = r.pos[i][2], r.pos[i][2] = t; }
+    { const double t = r.lo[0]; r.lo[0] = r.lo[2], r.lo[2] = t; const double u = r.hi[0]; r.hi[0] = r.hi[2], r.hi[2] = u; }
+    CHECK(pe_imp_recognise(&r, &j, why, sizeof why) == 1);
+    for (int i = 0; i < PE_JOINTS; i++) CHECK(j.bone[i] == want[i]);
+
+    /* both thighs shifted to one side of the hips (as FF8 Kiros's stance): arms stay on their own sides */
+    body(&r, NULL, 0);
+    for (int i = 2; i <= 7; i++) r.pos[i][0] -= 150;
+    CHECK(pe_imp_recognise(&r, &j, why, sizeof why) == 1);
+    for (int i = 0; i < PE_JOINTS; i++) CHECK(j.bone[i] == want[i]);
+
     /* not people */
     body(&r, NULL, 1);
     CHECK(pe_imp_recognise(&r, &j, why, sizeof why) == 0 && strstr(why, "lying"));      /* a T pose lying down */

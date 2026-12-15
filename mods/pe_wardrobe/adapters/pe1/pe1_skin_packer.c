@@ -446,8 +446,8 @@ static int place(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit *fi
     return 0;
 }
 
-/* f(v): a source vertex (in its bone's frame) to Aya's world. */
-static void place_v(const Fit *fit, const Placed *pl, const int16_t *vv, double *o) {
+/* f(v): a source vertex (in its bone's frame) to Aya's world, before width sizing. */
+static void place_v_raw(const Fit *fit, const Placed *pl, const int16_t *vv, double *o) {
     double v[3] = {vv[0], vv[1], vv[2]};
     if (pl->hips && vv[1] < fit->rig->hip_ring) v[1] = vv[1] - fit->rig->hip_lift;
     V3 bv, x, t;
@@ -464,6 +464,11 @@ static void place_v(const Fit *fit, const Placed *pl, const int16_t *vv, double 
     vadd(xs, us, x);
     pe_imp_mv(pl->Q, x, t);
     vadd(pl->a0, t, o);
+}
+
+/* f(v) with stage 6 width sizing applied. */
+static void place_v(const Fit *fit, const Placed *pl, const int16_t *vv, double *o) {
+    place_v_raw(fit, pl, vv, o);
     if (fit->width && fit->wf[pl->bone][0] > 0) {          /* across the bone, in its own frame */
         PeM3 Rt;
         V3 l, d;
@@ -613,22 +618,37 @@ static int width_bone(int bone) {
 }
 
 /* Each body and limb bone's parts, measured across in the bone's frame against Aya's mesh for it
- * (her vertices are stored in that frame), narrowed where wider by more than the clearance. The
- * rigid fit's leg slimming is replaced by this on those bones. Returns the narrowest factor. */
+ * (her vertices are stored in that frame), narrowed where wider by more than the clearance. Only
+ * vertices within Aya's longitudinal (z) band for that bone (+20% margin) set the width, so long
+ * flared coat tails or robes hanging past the torso don't crush the shoulders. The rigid fit's leg
+ * slimming is replaced by this on those bones. Returns the narrowest factor. */
 static double fit_width(const PeImpModel *m, const Aya *a, Fit *fit, double clearance) {
-    double lo[MAXP][2], hi[MAXP][2], narrowest = 1;
-    uint8_t seen[MAXP] = {0};
+    double alo[MAXP][3], ahi[MAXP][3];
+    double lo[MAXP][2], hi[MAXP][2], clo[MAXP][2], chi[MAXP][2], narrowest = 1;
+    uint8_t has_a[MAXP] = {0}, seen[MAXP] = {0}, cseen[MAXP] = {0};
     const PeImpRig *rig = fit->rig;
+    for (int b = 0; b < a->md.parts && b < MAXP; b++) {
+        const PeImpPtab *t = &a->md.ptab[b];
+        if (!t->vc) continue;
+        for (int i = t->vs; i < t->vs + t->vc; i++)
+            for (int c = 0; c < 3; c++) {
+                if (i == t->vs || a->md.V[i][c] < alo[b][c]) alo[b][c] = a->md.V[i][c];
+                if (i == t->vs || a->md.V[i][c] > ahi[b][c]) ahi[b][c] = a->md.V[i][c];
+            }
+        has_a[b] = 1;
+    }
     for (int p = 0; p < rig->parts; p++) if (width_bone(fit->part[p].bone) && !fit->part[p].feet) fit->part[p].w = 1.0;
     for (int p = 0; p < rig->parts; p++) {
         const Placed *pl = &fit->part[p];
         const int b = pl->bone;
-        if (!width_bone(b) || pl->feet) continue;
+        if (!width_bone(b) || pl->feet || b >= MAXP || !has_a[b]) continue;
         PeM3 Rt;
         pe_imp_transpose(a->rot[b], Rt);
+        const double zpad = 0.20 * (ahi[b][2] - alo[b][2]);
+        const double zlo = alo[b][2] - zpad, zhi = ahi[b][2] + zpad;
         FOR_CORNERS(m, p, f, k, {
             V3 w, d, l;
-            place_v(fit, pl, f->v[k], w);
+            place_v_raw(fit, pl, f->v[k], w);
             vsub(w, a->pos[b], d);
             pe_imp_mv(Rt, d, l);
             for (int c = 0; c < 2; c++) {
@@ -636,22 +656,24 @@ static double fit_width(const PeImpModel *m, const Aya *a, Fit *fit, double clea
                 if (!seen[b] || l[c] > hi[b][c]) hi[b][c] = l[c];
             }
             seen[b] = 1;
+            if (l[2] >= zlo && l[2] <= zhi) {
+                for (int c = 0; c < 2; c++) {
+                    if (!cseen[b] || l[c] < clo[b][c]) clo[b][c] = l[c];
+                    if (!cseen[b] || l[c] > chi[b][c]) chi[b][c] = l[c];
+                }
+                cseen[b] = 1;
+            }
         })
     }
     for (int b = 0; b < a->md.parts && b < MAXP; b++) {
-        const PeImpPtab *t = &a->md.ptab[b];
-        if (!seen[b] || !t->vc) continue;
-        double alo[2], ahi[2];
-        for (int i = t->vs; i < t->vs + t->vc; i++)
-            for (int c = 0; c < 2; c++) {
-                if (i == t->vs || a->md.V[i][c] < alo[c]) alo[c] = a->md.V[i][c];
-                if (i == t->vs || a->md.V[i][c] > ahi[c]) ahi[c] = a->md.V[i][c];
-            }
+        if (!seen[b] || !has_a[b]) continue;
+        const double *mlo = cseen[b] ? clo[b] : lo[b];
+        const double *mhi = cseen[b] ? chi[b] : hi[b];
         for (int c = 0; c < 2; c++) {
-            const double have = hi[b][c] - lo[b][c], want = clearance * (ahi[c] - alo[c]);
+            const double have = mhi[c] - mlo[c], want = clearance * (ahi[b][c] - alo[b][c]);
             double f = have > want && have > 0 ? want / have : 1.0;
             f = f > WIDTH_MIN ? f : WIDTH_MIN;
-            fit->wf[b][c] = f, fit->wc[b][c] = (alo[c] + ahi[c]) / 2;
+            fit->wf[b][c] = f, fit->wc[b][c] = (alo[b][c] + ahi[b][c]) / 2;
             if (f < narrowest) narrowest = f;
         }
         memcpy(fit->wR[b], a->rot[b], sizeof fit->wR[b]), memcpy(fit->wP[b], a->pos[b], sizeof fit->wP[b]);
@@ -713,11 +735,12 @@ static int bind_joints(const Aya *a, Fit *fit) {
     return 0;
 }
 
-/* The Aya bone a corner of placed part `pl` goes on: its part's bone, or the one beyond a joint. */
+/* The Aya bone a corner of placed part `pl` goes on: its part's bone, or the one beyond a joint.
+ * Measured before width sizing so lateral narrowing never perturbs which vertices cross a tilted joint plane. */
 static int corner_bone(const Fit *fit, const Placed *pl, const int16_t *v) {
     if (!fit->bind) return pl->bone;
     V3 w, d;
-    place_v(fit, pl, v, w);
+    place_v_raw(fit, pl, v, w);
     for (int i = 0; i < fit->njoints; i++) {
         const BindJoint *b = &fit->joint[i];
         if (pl->bone != b->a && pl->bone != b->c) continue;
@@ -1196,6 +1219,9 @@ static void own_lengths(const PeImpModel *m, Aya *a, const PeImpRig *rig, const 
     for (int p = 0; p < rig->parts; p++) {
         const PeImpSeg *s = rig->part[p].src, *d = rig->part[p].dst;
         if (s[0].kind != PE_SEG_BONE || s[1].kind != PE_SEG_BONE || d[0].kind != PE_SEG_BONE || d[1].kind != PE_SEG_BONE) continue;
+        /* a placeholder stub (e.g. RE2 Ada's 1-quad upper arms/thighs, whose real mesh rides on the
+         * chest) must not stretch its bone and pull the child limb away from that mesh */
+        if ((uint32_t)p < m->parts && m->part[p].tris + m->part[p].quads < 3) continue;
         const int b = d[1].a;
         if (b < 0 || b >= a->md.parts || parent[b] != d[0].a || !a->md.ptab[b].tz || !limb_bone(b)) continue;
         V3 x, y, t;

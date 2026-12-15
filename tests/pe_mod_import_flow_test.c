@@ -346,7 +346,7 @@ int main(int argc, char **argv) {
     assert(pe_mod_pe_src_re1.init() == 0 && pe_mod_pe_src_re2.init() == 0 && pe_mod_pe_src_re3.init() == 0 && pe_mod_pe_src_dc1.init() == 0);
     extern void pe1_skin_packer_register(void);
     pe1_skin_packer_register();
-    assert(!pe_skin_target_register() && pe_imp_targets() == 1 && pe_imp_autos() == 21);   /* 15 costumes, and RE3 PC enemies: Nemesis, Zombie, Cerberus, Hunter, Giant Spider, Drain Deimos */
+    assert(!pe_skin_target_register() && pe_imp_targets() == 2 && pe_imp_autos() == 21);   /* skins + skins_own; 15 costumes, and RE3 PC enemies: Nemesis, Zombie, Cerberus, Hunter, Giant Spider, Drain Deimos */
     /* RE2's people among the enemies take the human rig (so Build by hand lists them), the other
      * archives' copies too; the one-bone Mayor's daughter and the monsters don't */
     assert(pe_imp_rig_for("re2:enemy/em48") && pe_imp_rig_for("re2:enemy/em40-cdemd1") && pe_imp_rig_for("re2:player/pl0e"));
