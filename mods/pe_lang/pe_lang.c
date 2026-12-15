@@ -190,6 +190,60 @@ static const char *file_name(const char *path) {
     return name;
 }
 
+static int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* The name a picked file is copied under. Android's picker hands back a content:// URI whose last
+ * segment is an escaped document ID ("primary%3ADocs%2FFrench.pelang", "msf%3A1234"), so unescape
+ * it and keep what follows the last '/' or ':'. Empty, unsafe or dot-only results are left empty. */
+static void picked_name(char *out, size_t size, const char *path) {
+    size_t n = 0;
+    const char *name;
+    out[0] = 0;
+    if (SDL_strncasecmp(path, "content://", 10)) {
+        snprintf(out, size, "%s", file_name(path));
+        return;
+    }
+    for (const char *p = file_name(path); *p && n + 1 < size; ++p) {
+        int hi, lo;
+        char c = *p;
+        if (c == '%' && (hi = hex_digit(p[1])) >= 0 && (lo = hex_digit(p[2])) >= 0) {
+            c = (char)(hi * 16 + lo);
+            p += 2;
+        }
+        out[n++] = c;
+    }
+    out[n] = 0;
+    name = out;
+    for (const char *p = out; *p; ++p)
+        if (*p == '/' || *p == '\\' || *p == ':') name = p + 1;
+    memmove(out, name, strlen(name) + 1);
+    for (char *p = out; *p; ++p)
+        if ((unsigned char)*p < 0x20 || strchr("<>\"|?*", *p)) *p = '_';
+    if (!strcmp(out, ".") || !strcmp(out, "..")) out[0] = 0;
+}
+
+/* Reads the whole file through SDL, which also opens Android content:// URIs that fopen() can't. */
+static PeLangOpen load_picked(PeLangPack *pack, const char *path, void **bytes, size_t *size) {
+    SDL_IOStream *io = SDL_IOFromFile(path, "rb");
+    Sint64 length = io ? SDL_GetIOSize(io) : -1;
+    *bytes = NULL;
+    *size = 0;
+    memset(pack, 0, sizeof *pack);
+    if (!io) return PE_LANG_OPEN_UNREADABLE;
+    if (length <= 0 || (Uint64)length > PE_LANG_BUNDLE_MAX) {
+        SDL_CloseIO(io);
+        return PE_LANG_OPEN_UNREADABLE;
+    }
+    *bytes = SDL_LoadFile_IO(io, size, true);
+    if (!*bytes) return PE_LANG_OPEN_UNREADABLE;
+    return pe_lang_bundle_parse(pack, *bytes, *size);
+}
+
 static int same_file(const char *a, const char *b) {
 #ifdef _WIN32
     for (; *a && *b; ++a, ++b) {
@@ -204,25 +258,37 @@ static int same_file(const char *a, const char *b) {
 }
 
 static void add_translation(const char *path) {
-    char dir[4096], dest[4096], toast[160];
-    const char *name = file_name(path);
-    size_t len = strlen(name);
+    char dir[4096], dest[4096], toast[160], name[256];
+    size_t len;
+    void *bytes;
+    size_t size;
     PeLangPack loaded;
-    PeLangOpen result = pe_lang_bundle_load(&loaded, path);
+    PeLangOpen result = load_picked(&loaded, path, &bytes, &size);
     if (result != PE_LANG_OPEN_OK) {
+        SDL_free(bytes);
         pe_mod_log(MOD_ID, "could not add %s: %s", path, pe_lang_bundle_error(result));
         snprintf(toast, sizeof toast, "Not added: %s.", pe_lang_bundle_error(result));
         pe_toast(toast);
         return;
     }
-    /* Copied under its own name, given the .pelang ending if it lacks it, so the folder scan finds it. */
+    /* Copied under its own name, given the .pelang ending if it lacks it, so the folder scan finds it.
+     * A picked document with no usable name (an Android "msf:1234" ID) is named after the pack. */
+    picked_name(name, sizeof name, path);
+    len = strlen(name);
     int has_ending = len >= 7 && !SDL_strcasecmp(name + len - 7, ".pelang");
+    if (!has_ending && !SDL_strncasecmp(path, "content://", 10)) {
+        snprintf(name, sizeof name, "%s-%s", loaded.lang[0] ? loaded.lang : "pack", loaded.name);
+        for (char *p = name; *p; ++p)
+            if (!SDL_isalnum((unsigned char)*p) && *p != '-' && *p != '_') *p = '_';
+    }
     int copied = !pe_mod_path(dir, sizeof dir, "lang/") && SDL_CreateDirectory(dir);
     if (copied) {
         int n = snprintf(dest, sizeof dest, "%s%s%s", dir, name, has_ending ? "" : ".pelang");
         copied = n > 0 && (size_t)n < sizeof dest;
     }
-    if (copied && !same_file(path, dest)) copied = SDL_CopyFile(path, dest);
+    /* Written from the bytes already read: the picked file may be a URI only SDL can open. */
+    if (copied && !same_file(path, dest)) copied = SDL_SaveFile(dest, bytes, size);
+    SDL_free(bytes);
     if (copied) pe_mod_log(MOD_ID, "added %s as %s", path, dest);
     else pe_mod_log(MOD_ID, "could not copy %s into the user folder: %s", path, SDL_GetError());
 
