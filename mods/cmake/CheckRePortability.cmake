@@ -14,7 +14,7 @@ file(GLOB contracts "${mods}/host/re_play_api.h" "${mods}/host/pe_trip_result.*"
     "${mods}/host/pe_shared_services.h")
 # The mod framework's API, core, F1 rows, panel navigation and portable save container; each host's backend (pe_mod_host.c for PE1) is apart.
 file(GLOB framework "${mods}/host/pe_mod_api.h" "${mods}/host/pe_mod_core.*" "${mods}/host/pe_mod_menu.*"
-    "${mods}/host/pe_mod_panel_core.*" "${mods}/host/pe_save_core.*")
+    "${mods}/host/pe_mod_panel_core.*" "${mods}/host/pe_save_core.*" "${mods}/host/pe_tex_types.h" "${mods}/host/pe_tex_mgr.*")
 
 set(all_engine_headers "")
 set(all_token_regexes "")

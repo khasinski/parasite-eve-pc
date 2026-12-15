@@ -23,6 +23,7 @@
 #include "pe_pages.h"
 #include "pe_present.h"
 #include "pe_preview_graphics.h"
+#include "pe_tex_host_pe1.h"
 #include "pe_registry.h"
 #include "pe_save.h"
 #include "pe_save_dispatch.h"
@@ -80,7 +81,10 @@ const PeModBackend *pe_mod_backend(void) {
     return &backend;
 }
 
-void pe_mods_shutdown_now(void) { pe_mod_core_shutdown(); }
+void pe_mods_shutdown_now(void) {
+    pe_mod_core_shutdown();
+    pe_tex_host_pe1_shutdown();
+}
 
 static void pe_host_start(const PeHookInit *init) {
     pe_mod_core_open(init ? init->prefs_file : NULL, init && init->interactive);
@@ -109,6 +113,7 @@ static void pe_host_start(const PeHookInit *init) {
     pe_service_publish("catalog_entries",1,&g_pe_catalog_entries_api,NULL);
     pe_service_publish("economy_shop",1,&g_pe_economy_shop_api,NULL);
     pe_service_publish("economy_policy",1,&g_pe_economy_policy_api,NULL);
+    pe_tex_host_pe1_install();
     s_save_committed_event = pe_event_id(PE_EVENT_SAVE_COMMITTED);
     pe_save_committed_listener = pe_announce_save_committed;
     pe_mod_core_start_mods(g_pe_mods);
