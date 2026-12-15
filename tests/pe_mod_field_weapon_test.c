@@ -1,0 +1,206 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "pe_game.h"
+#include "pe_mod_host.h"
+#include "pe_mod_menu.h"
+#include "pe_services.h"
+#include "pe1/battle.h"
+#include "pe1/cdrom.h"
+#include "pe1/entity_frame_update.h"
+#include "pe1/game_state.h"
+#include "pe1/item_ids.h"
+#include "pe1/pe_image.h"
+#include "pe1/player_entity.h"
+#include "pe1/render_buffers.h"
+#include "pe1/render_setup.h"
+#include "pe1/scene_assets.h"
+#include "pe1/scene_dispatch.h"
+
+/* Stubs for game/host state referenced by pe_field_weapon.c. */
+u8 g_GameRegion = PE_REGION_USA;
+int g_FieldMoveLock;
+GameStateBlock g_GameStateBlock;
+Pe1GameState g_GameState;
+FieldActor *g_PlayerEntity;
+s32 g_SceneDispatchToken;
+u32 g_EntityRenderScratch[16];
+
+static int s_loaded = 1;
+static int s_free_field = 1;
+static int s_costume_worn;
+static ItemDataRecord s_weapon;
+static int s_pose_calls;
+static int s_last_pose_frame = -1;
+static int s_draw_calls;
+static int *s_registered_mode;
+static unsigned s_registered_mode_count;
+static u16 s_vram[1024 * 512];
+static u8 s_vram_known[1024 * 512];
+
+static const PeCostume *test_costume_worn(void) {
+    static const int dummy_costume = 1;
+    return s_costume_worn ? (const PeCostume *)&dummy_costume : NULL;
+}
+static const PeCostumesApi s_costumes_api = { .worn = test_costume_worn };
+
+int pe_game_loaded(void) { return s_loaded; }
+int pe_free_field(void) { return s_free_field; }
+ItemDataRecord *pe_equipped(int armor) { return armor ? NULL : &s_weapon; }
+const void *pe_service_get(const char *name, int version) {
+    (void)version;
+    return !strcmp(name, "costumes") ? &s_costumes_api : NULL;
+}
+void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
+int pe_hook_add(int id, PeHookFn fn, void *user, int prio, const char *mod) {
+    (void)id; (void)fn; (void)user; (void)prio; (void)mod;
+    return 0;
+}
+int pe_menu_register_choice(const char *sub, const char *label, const char *desc,
+                            int *value, const char *const *names, unsigned count) {
+    (void)sub; (void)label; (void)desc; (void)names;
+    s_registered_mode = value;
+    s_registered_mode_count = count;
+    return 0;
+}
+
+int CdRom_CopyArchiveSectors(u32 sector, void *dst, u32 count) {
+    (void)sector; (void)dst; (void)count;
+    return 0;
+}
+static const u16 *test_Psyz_GpuGetVramCopy(const u8 **known_out) {
+    *known_out = s_vram_known;
+    return s_vram;
+}
+void Anim_ApplyAyaArmPose(RenderObjectEntity *object, RenderAnimationDataHeader *data, int frame) {
+    (void)object; (void)data;
+    ++s_pose_calls;
+    s_last_pose_frame = frame;
+}
+int Render_SetupEntityPrims(RenderObjectEntity *e, RenderObjectHeader *h, u8 *w,
+                            s16 a, s16 b, s16 c, s16 d, s16 f, s8 **out, int g) {
+    (void)e; (void)h; (void)w; (void)a; (void)b; (void)c; (void)d; (void)f; (void)g;
+    if (out) *out = NULL;
+    return 0;
+}
+int Render_InitRoomPrimState(void *e) { (void)e; return 0; }
+int Render_SetGteScreenOffset(void) { return 0; }
+void Render_TransformVertices(RenderObjectEntity *e) { (void)e; }
+void Render_TransformMorphVertices(RenderObjectEntity *e, u32 *scratch) { (void)e; (void)scratch; }
+void Render_DrawEntity(RenderObjectEntity *e, void *scratch) { (void)e; (void)scratch; ++s_draw_calls; }
+int Render_ResetGteScreenOffset(void) { return 0; }
+
+#define Psyz_GpuGetVramCopy test_Psyz_GpuGetVramCopy
+#include "../mods/pe_qol/pe_field_weapon.c"
+#undef Psyz_GpuGetVramCopy
+
+int main(void) {
+    pe_field_weapon_register("pe_qol");
+    assert(s_registered_mode == &s_mode && s_registered_mode_count == PE_FIELD_WEAPON_MODES);
+    assert(s_mode == PE_FIELD_WEAPON_EQUIPPED);
+
+    /* Pure carry-frame mapping: idle=0, walk/run proportional, non-locomotion=-1. */
+    assert(pe_field_carry_frame(21, 9, 12, 18) == 0);
+    assert(pe_field_carry_frame(21, 0, 0, 18) == 0);
+    assert(pe_field_carry_frame(22, 6, 12, 18) == 9);
+    assert(pe_field_carry_frame(23, 3, 9, 18) == 6);
+    assert(pe_field_carry_frame(22, 3, 0, 18) == -1);
+    assert(pe_field_carry_frame(31, 0, 12, 18) == -1);
+
+    /* Set up Aya with a Shotgun (kind 3 -> s_weapon_banks[2]) and matching mock VRAM textures. */
+    FieldActor aya;
+    RenderObjectHeader hdr;
+    RenderAnimationDataHeader move_clip, carry_clip;
+    TimUploadRecord mock_records[11];
+    memset(&aya, 0, sizeof aya);
+    memset(&hdr, 0, sizeof hdr);
+    memset(&move_clip, 0, sizeof move_clip);
+    memset(&carry_clip, 0, sizeof carry_clip);
+    memset(mock_records, 0, sizeof mock_records);
+    memset(s_vram, 0, sizeof s_vram);
+    memset(s_vram_known, 1, sizeof s_vram_known);
+    memset(s_texture, 0, sizeof s_texture);
+
+    hdr.part_count = 29;
+    move_clip.frame_count = 12;
+    carry_clip.frame_count = 18;
+    carry_clip.last_bone_index = 28;
+    aya.render_object.header = &hdr;
+    aya.render_object.variant_visible = 1;
+    aya.action_data = &move_clip;
+    g_PlayerEntity = &aya;
+
+    s_weapon.kind = 3; /* Shotgun (two-handed) */
+    s_bank = pe_field_bank(&s_weapon);
+    s_prepared = 1;
+    s_carry_animation = &carry_clip;
+    s_records = mock_records;
+
+    /* 1. Standing idle (mode 21) applies frame 0 of carry clip instead of resetting to pistol stance. */
+    aya.mode = 21;
+    aya.anim.parts.integer = 7;
+    s_pose_calls = 0; s_last_pose_frame = -1;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 1);
+    assert(s_pose_calls == 1 && s_last_pose_frame == 0);
+
+    /* 2. Walk (mode 22) and run (mode 23) map frames proportionally. */
+    aya.mode = 22; aya.anim.parts.integer = 6;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 9);
+    aya.mode = 23; aya.anim.parts.integer = 4;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 6);
+
+    /* 3. Interact / Pause menu / Room change -> returning to idle (mode 21) restores carry pose immediately. */
+    aya.mode = 21;
+    g_FieldMoveLock = 1; /* interacting */
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
+    g_FieldMoveLock = 0;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 0);
+
+    s_free_field = 0; /* Pause menu open */
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
+    s_free_field = 1;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 0);
+
+    pe_retry_rifle(NULL, NULL); /* room transition */
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 0);
+
+    /* 4. Handgun (kind 1) keeps vanilla one-handed stance (never applies two-handed carry clip). */
+    s_weapon.kind = 1;
+    s_bank = pe_field_bank(&s_weapon);
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
+
+    /* Restore Shotgun for draw/unarmed tests. */
+    s_weapon.kind = 3;
+    s_bank = pe_field_bank(&s_weapon);
+    s_draw_calls = 0;
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 1 && s_draw_calls == 1);
+
+    /* 5. Unarmed mode: suppresses field weapon draw (returns 1 without Render_DrawEntity)
+     *    and skips carry pose, across USA/Japan and even with costumes worn, while leaving
+     *    battle and cutscenes untouched. */
+    s_mode = PE_FIELD_WEAPON_UNARMED;
+    s_draw_calls = 0;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 1 && s_draw_calls == 0);
+    g_GameRegion = PE_REGION_JAPAN;
+    s_costume_worn = 1;
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 1 && s_draw_calls == 0);
+    g_GameRegion = PE_REGION_USA;
+    s_costume_worn = 0;
+    /* In battle or cutscene, unarmed mode must NOT suppress the weapon. */
+    g_GameStateFlags = 2;
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 0);
+    g_GameStateFlags = 0;
+    s_free_field = 0;
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 0);
+    s_free_field = 1;
+
+    /* 6. Off (vanilla) mode: neither pose nor draw hooks intervene. */
+    s_mode = PE_FIELD_WEAPON_VANILLA;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 0);
+
+    puts("Passed field weapon tests: idle/walk/run carry pose persistence, interact/menu/room recovery, unarmed mode suppression, battle/cutscene safety, and vanilla fallback.");
+    return 0;
+}
