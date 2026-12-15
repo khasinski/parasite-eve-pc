@@ -1,7 +1,9 @@
 /* Collection and Wardrobe fixture: both mods' production registries, profiles and PE packs (each
  * its own translation unit), reached only the way another mod would (services, hooks, F1 rows),
  * with the host and game isolated. The two are separate mods since November 2026; the Wardrobe's
- * profile is imported once from the Collection's (pe_wardrobe_profile.c). */
+ * profile is imported once from the Collection's (pe_wardrobe_profile.c). The Wardrobe core is
+ * game-agnostic; the real PE1 adapter (adapters/pe1/pe1_wardrobe_adapter.c, pe1_costumes.c) is
+ * registered as in the game, so its bank validation and player-bank hook are covered here. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
