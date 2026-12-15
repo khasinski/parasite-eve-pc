@@ -34,20 +34,28 @@ int pe_imp_pack_character(const char *packs, const PeImpAsset *a, const char *bu
     return pe_imp_pack_character_as(packs, a, builder, NULL, NULL, folder, fn, why, n);
 }
 
-int pe_imp_pack_character_as(const char *packs, const PeImpAsset *a, const char *builder, const char *tag,
-                             const char *label, char *folder, size_t fn, char *why, size_t n) {
-    char game[16] = "", local[PE_IMP_ID_MAX] = "", name[48], pack[PE_IMP_PATH_MAX], path[PE_IMP_PATH_MAX];
+int pe_imp_pack_folder(const char *packs, const PeImpAsset *a, const char *tag, char *folder, size_t fn) {
+    char local[PE_IMP_ID_MAX], name[48];
     const char *colon = strchr(a->id, ':');
-    if (!colon || (size_t)(colon - a->id) >= sizeof game) { if (why && n) snprintf(why, n, "bad asset ID %s", a->id); return -1; }
-    memcpy(game, a->id, (size_t)(colon - a->id));
+    if (!colon || colon - a->id >= 16) return -1;
+    const int gn = (int)(colon - a->id);
     const char *last = strrchr(colon + 1, '/');
     snprintf(local, sizeof local, "%s", last ? last + 1 : colon + 1);
     /* folder "<name>.<game>": letters, digits, . _ - $ as pe_packs.c accepts, at most 47 */
-    if (tag && *tag) snprintf(name, sizeof name, "%.24s_%.5s.%s", local, tag, game);
-    else snprintf(name, sizeof name, "%.30s.%s", local, game);
+    if (tag && *tag) snprintf(name, sizeof name, "%.24s_%.5s.%.*s", local, tag, gn, a->id);
+    else snprintf(name, sizeof name, "%.30s.%.*s", local, gn, a->id);
     for (char *c = name; *c; c++) if (!(isalnum((unsigned char)*c) || strchr("._-$", *c))) *c = '_';
+    return snprintf(folder, fn, "%s/%.*s-local/characters/%s", packs, gn, a->id, name) >= (int)fn ? -1 : 0;
+}
+
+int pe_imp_pack_character_as(const char *packs, const PeImpAsset *a, const char *builder, const char *tag,
+                             const char *label, char *folder, size_t fn, char *why, size_t n) {
+    char game[16] = "", pack[PE_IMP_PATH_MAX], path[PE_IMP_PATH_MAX];
+    const char *colon = strchr(a->id, ':');
+    if (!colon || (size_t)(colon - a->id) >= sizeof game) { if (why && n) snprintf(why, n, "bad asset ID %s", a->id); return -1; }
+    memcpy(game, a->id, (size_t)(colon - a->id));
     snprintf(pack, sizeof pack, "%s/%s-local", packs, game);
-    if (snprintf(folder, fn, "%s/characters/%s", pack, name) >= (int)fn || pe_imp_mkdirs(folder)) {
+    if (pe_imp_pack_folder(packs, a, tag, folder, fn) || pe_imp_mkdirs(folder)) {
         if (why && n) snprintf(why, n, "can't create %s", folder);
         return -1;
     }

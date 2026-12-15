@@ -58,7 +58,8 @@ static int ends_with(const char *s, const char *tail) {
     return 1;
 }
 
-/* The .bin of the cue's first data track, beside the cue. */
+/* The .bin of the cue's first data track, beside the cue. Scan workers open the same cue at once,
+ * so its lines are split here and not with strtok, whose place is shared between threads. */
 static int cue_bin(const char *cue, char *out, size_t size, char *why, size_t n) {
     FILE *f = fopen(cue, "rb");
     if (!f) return fail(why, n, "can't open %s", base_name(cue));
@@ -67,7 +68,9 @@ static int cue_bin(const char *cue, char *out, size_t size, char *why, size_t n)
     fclose(f);
     text[len] = 0;
     char file[512] = "";
-    for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
+    for (char *line = text, *next; line; line = next) {
+        next = strpbrk(line, "\r\n");
+        if (next) *next++ = 0;
         while (*line == ' ' || *line == '\t') line++;
         if (!strncmp(line, "FILE ", 5) || !strncmp(line, "file ", 5)) {
             const char *s = line + 5;

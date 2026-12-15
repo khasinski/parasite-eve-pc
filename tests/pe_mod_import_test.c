@@ -17,6 +17,7 @@
 #include "pe_imp_disc_pool.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_pe.h"
+#include "pe_imp_scan_mt.h"
 #include "pe_src_re2.h"
 
 static int s_fail;
@@ -488,6 +489,32 @@ static void test_music_disc(void) {
     }
 }
 
+/* Scan workers each open the disc's cue, all at once: every one must get the same files. */
+enum { OPEN_JOBS = 4000 };
+typedef struct { const char *cue; int files; uint8_t ok[OPEN_JOBS]; } OpenTest;
+static void open_job(int worker, int job, void *wctx, void *shared) {
+    (void)worker, (void)wctx;
+    OpenTest *t = shared;
+    PeImpDisc *d = pe_imp_disc_open(t->cue, NULL, 0);
+    if (!d) return;
+    t->ok[job] = pe_imp_disc_files(d) == t->files;
+    pe_imp_disc_close(d);
+}
+static void test_open_together(void) {                       /* after test_scan, which writes the disc */
+    static OpenTest t;
+    t.cue = "pe-import-test/discs/Made Up.cue";
+    PeImpDisc *d = pe_imp_disc_open(t.cue, NULL, 0);
+    CHECK(d);
+    if (!d) return;
+    t.files = pe_imp_disc_files(d);
+    pe_imp_disc_close(d);
+    pe_imp_parallel_for(OPEN_JOBS, 8, NULL, open_job, NULL, &t);
+    int bad = 0;
+    for (int i = 0; i < OPEN_JOBS; i++) bad += !t.ok[i];
+    if (bad) fprintf(stderr, "%d of %d opens at once failed\n", bad, OPEN_JOBS);
+    CHECK(!bad);
+}
+
 static void test_disc_backed(void) {
     uint32_t psize;
     uint8_t *pld = make_pld(&psize);
@@ -560,6 +587,7 @@ int main(void) {
     test_basics();
     test_pld();
     test_scan();
+    test_open_together();
     test_disc_backed();
     test_sound();
     test_to_yxz();

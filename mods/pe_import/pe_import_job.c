@@ -5,7 +5,9 @@
  *      (once per file: unchanged files are skipped);
  *   2. every asset a source game marks automatic (pe_imp_add_auto) is built by its module, unless
  *      its pack folder already holds a build of the same source file by the same builder;
- *   3. what's still missing is listed by the disc to put in the folder.
+ *   3. what's still missing is listed by the disc to put in the folder;
+ *   4. a variant costume the player built by hand (own proportions) is built again when its builder
+ *      or its source file has changed since; one that isn't there is left for them to build.
  * The Wardrobe is told on the main thread afterwards (pe_import.c). */
 #include <stdint.h>
 #include <stdio.h>
@@ -338,6 +340,62 @@ static void build_autos(PeImportJob *j) {
     import_host_close_targets(j->host, targets);
 }
 
+/* ---- variants built by hand, kept up to date ---- */
+
+/* Whether `folder` holds a costume of this asset, and the builder that made it. */
+static int built_from(const char *folder, const PeImpAsset *a, char *builder, size_t n) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/character.json", folder);
+    PjNode *j = pj_load(path, NULL, 0);
+    const PjNode *s = pj_get(j, "source");
+    const int ok = s && !strcmp(pj_str(pj_get(s, "asset"), ""), a->id);
+    if (ok) snprintf(builder, n, "%s", pj_str(pj_get(s, "builder"), ""));
+    pj_free(j);
+    return ok;
+}
+
+static void rebuild_variant(PeImportJob *j, const PeImpTarget *tg, const PeImpAsset *a, const char *game, const void **targets) {
+    char folder[1100], builder[64], was[64], why[240] = "", log[160] = "", label[128], what[160];
+    if (pe_imp_pack_folder(j->packs, a, tg->variant_tag, folder, sizeof folder) || !built_from(folder, a, was, sizeof was)) return;
+    snprintf(builder, sizeof builder, "pe_import 1, %s %u", tg->module, tg->version);
+    if (current(folder, a, builder, game)) return;
+    snprintf(label, sizeof label, "%s (%s), %s", a->name, pe_imp_game_title(game), tg->variant_name);
+    snprintf(what, sizeof what, "rebuilding %s", label);
+    PE_IMP_PROGRESS(j->progress, what, 1, 1);
+    if (!*targets && !(*targets = import_host_open_targets(j->host, why, sizeof why))) {
+        j->failed++, snprintf(j->problem, sizeof j->problem, "%s", why);
+        return;
+    }
+    if (pe_imp_target_place(tg, j->packs, a, builder, folder, sizeof folder, why, sizeof why) ||
+        tg->build(&(PeImpBuild){j->store, *targets, j->step}, a->id, folder, log, sizeof log, why, sizeof why)) {
+        j->failed++, snprintf(j->problem, sizeof j->problem, "%s: %s", a->name, why);
+        /* it is still the older build: say so, and the next run tries again */
+        pe_imp_target_place(tg, j->packs, a, was, folder, sizeof folder, why, sizeof why);
+        return;
+    }
+    j->built++;
+    add_text(j->built_names, sizeof j->built_names, label);
+}
+
+static void rebuild_variants(PeImportJob *j) {
+    const void *targets = NULL;                                     /* the game's data, opened once */
+    for (int r = 0; r < pe_imp_readers(); r++) {
+        const char *game = pe_imp_reader(r)->game;
+        int seen = j->game && strcmp(j->game, game);
+        for (int earlier = 0; earlier < r && !seen; earlier++) seen = !strcmp(game, pe_imp_reader(earlier)->game);
+        if (seen) continue;
+        PeImpAsset *a = NULL;
+        const int n = pe_imp_catalog_assets(j->store, game, &a);
+        for (int i = 0; i < n; i++)
+            for (int t = 0; !strcmp(a[i].type, "Model") && t < pe_imp_targets(); t++) {
+                const PeImpTarget *tg = pe_imp_target(t);
+                if (tg->variant_tag && *tg->variant_tag && !tg->place) rebuild_variant(j, tg, &a[i], game, &targets);
+            }
+        free(a);
+    }
+    if (targets) import_host_close_targets(j->host, targets);
+}
+
 static int compare_asset_id(const void *id, const void *item) {
     const PeImpAsset *asset = item;
     return strcmp(id, asset->id);
@@ -425,6 +483,7 @@ void pe_import_job_run(PeImportJob *j) {
     if (!j->enemies_only) {
         scan(j);
         build_autos(j);
+        rebuild_variants(j);
     }
     if (j->prepare_enemies) prepare_enemies(j);
     pe_imp_catalog_release();

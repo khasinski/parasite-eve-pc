@@ -442,6 +442,8 @@ int pe_imp_catalog_assets(const char *root, const char *game, PeImpAsset **out);
  * receives that character folder's path. */
 int pe_imp_pack_character(const char *packs, const PeImpAsset *a, const char *builder,
                           char *folder, size_t fn, char *why, size_t n);
+/* That folder's path alone, nothing created (tag: a variant's, or NULL). -1: a bad asset ID, or too long. */
+int pe_imp_pack_folder(const char *packs, const PeImpAsset *a, const char *tag, char *folder, size_t fn);
 /* The same for a variant (PeImpTarget.variant_tag, variant_name; NULL: as above). */
 int pe_imp_pack_character_as(const char *packs, const PeImpAsset *a, const char *builder, const char *tag,
                              const char *label, char *folder, size_t fn, char *why, size_t n);

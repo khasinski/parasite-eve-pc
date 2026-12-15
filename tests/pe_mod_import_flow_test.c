@@ -315,6 +315,47 @@ static void test_enemy_sounds(const char *store) {
     }
 }
 
+static int file_has(const char *folder, const char *file, const char *text) {
+    char path[1300], buf[2048];
+    snprintf(path, sizeof path, "%s/%s", folder, file);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    buf[fread(buf, 1, sizeof buf - 1, f)] = 0;
+    fclose(f);
+    return !text || strstr(buf, text) != NULL;
+}
+
+/* A costume built by hand with its own proportions is built again when its builder changes, and
+ * only then; one that was never built isn't made; a failed rebuild is tried again. */
+static void test_variant_rebuild(PeImportJob *j) {
+    const PeImpTarget *own = NULL;
+    for (int t = 0; t < pe_imp_targets(); t++) if (!strcmp(pe_imp_target(t)->module, "skins_own")) own = pe_imp_target(t);
+    PeImpAsset *a, claire;
+    int found = 0;
+    const int n = pe_imp_catalog_assets(j->store, "re2", &a);
+    for (int i = 0; i < n; i++) if (!strcmp(a[i].id, "re2:player/claire")) claire = a[i], found = 1;
+    free(a);
+    assert(own && found);
+    char folder[1100], why[200], now[64];
+    assert(!pe_imp_pack_folder(j->packs, &claire, own->variant_tag, folder, sizeof folder));
+    assert(!file_has(folder, "character.json", NULL));              /* the runs so far made none */
+    snprintf(now, sizeof now, "\"pe_import 1, skins_own %u\"", own->version);
+    assert(!pe_imp_target_place(own, j->packs, &claire, "pe_import 1, skins_own 1", folder, sizeof folder, why, sizeof why));
+
+    SDL_setenv_unsafe("PE_COSTUME_WIDTH", "nonsense", 1);              /* the build refuses */
+    pe_import_job_run(j);
+    assert(j->failed == 1 && j->built == 0 && file_has(folder, "character.json", "skins_own 1\""));
+    SDL_unsetenv_unsafe("PE_COSTUME_WIDTH");
+
+    pe_import_job_run(j);
+    assert(!j->failed && j->built == 1 && strstr(j->built_names, "Claire") && strstr(j->built_names, "own proportions"));
+    assert(file_has(folder, "character.json", now) && file_has(folder, "model.bin", NULL));
+    pe_import_job_run(j);
+    assert(!j->failed && j->built == 0 && j->current == 5);
+    printf("a costume with its own proportions from an older builder: built again, once\n");
+    remove_tree(folder);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     const char *test_dir = getenv("PE_TEST_DIR") ? getenv("PE_TEST_DIR") : ".";
@@ -399,6 +440,8 @@ int main(int argc, char **argv) {
            j.built, j.current, j.missing);
     assert(j.discs_read == 0 && j.unchanged == 1 && j.built == 0 && j.current == 5 && j.missing == 10 && !j.failed);
     assert(pe_packs_add_new(added, sizeof added) == 0);
+
+    test_variant_rebuild(&j);
 
     /* an added folder: the folder of games the disc came from (one game per subfolder, other
      * games' discs beside it). RE1, RE2 disc 1, RE3 and Dino Crisis are there, so Chris, Jill,
