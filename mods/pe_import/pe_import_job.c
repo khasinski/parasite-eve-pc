@@ -340,7 +340,7 @@ static void build_autos(PeImportJob *j) {
     import_host_close_targets(j->host, targets);
 }
 
-/* ---- variants built by hand, kept up to date ---- */
+/* ---- costumes built by hand, kept up to date ---- */
 
 /* Whether `folder` holds a costume of this asset, and the builder that made it. */
 static int built_from(const char *folder, const PeImpAsset *a, char *builder, size_t n) {
@@ -354,12 +354,20 @@ static int built_from(const char *folder, const PeImpAsset *a, char *builder, si
     return ok;
 }
 
+/* build_autos has seen to this one. */
+static int is_auto(const PeImpTarget *tg, const PeImpAsset *a) {
+    for (int i = 0; i < pe_imp_autos(); i++)
+        if (!strcmp(pe_imp_auto(i)->module, tg->module) && !strcmp(pe_imp_auto(i)->asset_id, a->id)) return 1;
+    return 0;
+}
+
 static void rebuild_variant(PeImportJob *j, const PeImpTarget *tg, const PeImpAsset *a, const char *game, const void **targets) {
     char folder[1100], builder[64], was[64], why[240] = "", log[160] = "", label[128], what[160];
     if (pe_imp_pack_folder(j->packs, a, tg->variant_tag, folder, sizeof folder) || !built_from(folder, a, was, sizeof was)) return;
     snprintf(builder, sizeof builder, "pe_import 1, %s %u", tg->module, tg->version);
     if (current(folder, a, builder, game)) return;
-    snprintf(label, sizeof label, "%s (%s), %s", a->name, pe_imp_game_title(game), tg->variant_name);
+    snprintf(label, sizeof label, "%s (%s)%s%s", a->name, pe_imp_game_title(game), tg->variant_name ? ", " : "",
+             tg->variant_name ? tg->variant_name : "");
     snprintf(what, sizeof what, "rebuilding %s", label);
     PE_IMP_PROGRESS(j->progress, what, 1, 1);
     if (!*targets && !(*targets = import_host_open_targets(j->host, why, sizeof why))) {
@@ -389,7 +397,7 @@ static void rebuild_variants(PeImportJob *j) {
         for (int i = 0; i < n; i++)
             for (int t = 0; !strcmp(a[i].type, "Model") && t < pe_imp_targets(); t++) {
                 const PeImpTarget *tg = pe_imp_target(t);
-                if (tg->variant_tag && *tg->variant_tag && !tg->place) rebuild_variant(j, tg, &a[i], game, &targets);
+                if (tg->consumes == PE_IMP_MODEL && !tg->place && !is_auto(tg, &a[i])) rebuild_variant(j, tg, &a[i], game, &targets);
             }
         free(a);
     }

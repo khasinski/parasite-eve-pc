@@ -19,8 +19,7 @@
 
 #define AYA_ENTRY 20
 #define AYA_TEX 15
-#define FP_BYTES 372     /* build_re2_skin.py takes no shorter row: it misses a pose of the 23-part dress, */
-#define ROW_LEAST 300    /* which is this long, and the loader takes */
+#define ROW_LEAST 300    /* the shortest row the loader takes: one frame on the 23-part dress */
 
 /* ---- Aya ---- */
 static void aya_free(Aya *a) {
@@ -521,11 +520,11 @@ out:
     return rc;
 }
 
-/* The rows of her other skeletons are mapped onto hers by their meshes. `mesh` is the mesh read for
- * hers: the costume's own, as build_re2_skin.py does (a thin or bulky arm can then pass for another
- * joint, and the hands come out twisted), or with the costume's own proportions Aya's. */
+/* The rows of her other skeletons are mapped onto hers by their meshes: Aya's own for hers, since a
+ * costume's has her bones but not her vertices, and a thin or bulky arm could pass for another joint
+ * (the hands came out twisted on about half the RE2 and FF8 models). */
 static int write_rooms(PeImpPe *pe, const Aya *a, const PeImpMd *md_new, PeImpBuf *out, int *count, const PeImpProgress *prog) {
-    const PeImpMd *mesh = a->own ? &a->md : md_new;
+    const PeImpMd *mesh = &a->md;
     Alt alt[2];
     int nalt = 0, rc = -1;
     memset(alt, 0, sizeof alt);
@@ -588,7 +587,7 @@ static int write_rooms(PeImpPe *pe, const Aya *a, const PeImpMd *md_new, PeImpBu
         pe_imp_buf_free(&b);
         for (int i = 0; i < dl[q].n; i++) {
             const PeImpBuf *d = &dl[q].rows[i];
-            if (d->n < (a->own ? ROW_LEAST : FP_BYTES) || d->b[1] + 1 == md_new->parts) continue;
+            if (d->n < ROW_LEAST || d->b[1] + 1 == md_new->parts) continue;
             uint32_t len, fp;
             if (pe_imp_row_length(d->b, d->n, 0, &len)) goto rows_out;
             fp = pe_imp_fingerprint(d->b, len < d->n ? len : d->n);
@@ -741,7 +740,7 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
         pe_imp_md_free(&md_new);
         if (bad) FAIL("the room animations could not be retargeted");
     }
-    if (a.own) {
+    {
         Pe1AnimCheck ac;
         if (pe1_anim_check(pe, out, NULL, NULL, &ac, why, n)) goto out;
         if (ac.faults) FAIL(ac.why);

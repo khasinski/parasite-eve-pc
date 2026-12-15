@@ -325,34 +325,37 @@ static int file_has(const char *folder, const char *file, const char *text) {
     return !text || strstr(buf, text) != NULL;
 }
 
-/* A costume built by hand with its own proportions is built again when its builder changes, and
+/* A costume built by hand, as `module` builds them, is built again when its builder changes, and
  * only then; one that was never built isn't made; a failed rebuild is tried again. */
-static void test_variant_rebuild(PeImportJob *j) {
+static void test_hand_rebuild(PeImportJob *j, const char *module, const char *asset, const char *name) {
     const PeImpTarget *own = NULL;
-    for (int t = 0; t < pe_imp_targets(); t++) if (!strcmp(pe_imp_target(t)->module, "skins_own")) own = pe_imp_target(t);
-    PeImpAsset *a, claire;
+    for (int t = 0; t < pe_imp_targets(); t++) if (!strcmp(pe_imp_target(t)->module, module)) own = pe_imp_target(t);
+    PeImpAsset *a, found_asset;
     int found = 0;
     const int n = pe_imp_catalog_assets(j->store, "re2", &a);
-    for (int i = 0; i < n; i++) if (!strcmp(a[i].id, "re2:player/claire")) claire = a[i], found = 1;
+    for (int i = 0; i < n; i++) if (!strcmp(a[i].id, asset)) found_asset = a[i], found = 1;
     free(a);
     assert(own && found);
-    char folder[1100], why[200], now[64];
-    assert(!pe_imp_pack_folder(j->packs, &claire, own->variant_tag, folder, sizeof folder));
+    char folder[1100], why[200], now[64], old[64];
+    assert(!pe_imp_pack_folder(j->packs, &found_asset, own->variant_tag, folder, sizeof folder));
     assert(!file_has(folder, "character.json", NULL));              /* the runs so far made none */
-    snprintf(now, sizeof now, "\"pe_import 1, skins_own %u\"", own->version);
-    assert(!pe_imp_target_place(own, j->packs, &claire, "pe_import 1, skins_own 1", folder, sizeof folder, why, sizeof why));
+    snprintf(now, sizeof now, "\"pe_import 1, %s %u\"", module, own->version);
+    snprintf(old, sizeof old, "pe_import 1, %s 1", module);
+    assert(!pe_imp_target_place(own, j->packs, &found_asset, old, folder, sizeof folder, why, sizeof why));
 
-    SDL_setenv_unsafe("PE_COSTUME_WIDTH", "nonsense", 1);              /* the build refuses */
-    pe_import_job_run(j);
-    assert(j->failed == 1 && j->built == 0 && file_has(folder, "character.json", "skins_own 1\""));
-    SDL_unsetenv_unsafe("PE_COSTUME_WIDTH");
+    if (own->variant_tag) {
+        SDL_setenv_unsafe("PE_COSTUME_WIDTH", "nonsense", 1);          /* the build refuses */
+        pe_import_job_run(j);
+        assert(j->failed == 1 && j->built == 0 && file_has(folder, "character.json", old));
+        SDL_unsetenv_unsafe("PE_COSTUME_WIDTH");
+    }
 
     pe_import_job_run(j);
-    assert(!j->failed && j->built == 1 && strstr(j->built_names, "Claire") && strstr(j->built_names, "own proportions"));
+    assert(!j->failed && j->built == 1 && strstr(j->built_names, name));
     assert(file_has(folder, "character.json", now) && file_has(folder, "model.bin", NULL));
     pe_import_job_run(j);
     assert(!j->failed && j->built == 0 && j->current == 5);
-    printf("a costume with its own proportions from an older builder: built again, once\n");
+    printf("%s from an older builder: built again, once\n", name);
     remove_tree(folder);
 }
 
@@ -441,7 +444,8 @@ int main(int argc, char **argv) {
     assert(j.discs_read == 0 && j.unchanged == 1 && j.built == 0 && j.current == 5 && j.missing == 10 && !j.failed);
     assert(pe_packs_add_new(added, sizeof added) == 0);
 
-    test_variant_rebuild(&j);
+    test_hand_rebuild(&j, "skins_own", "re2:player/claire", "Claire (Resident Evil 2), own proportions");
+    test_hand_rebuild(&j, "skins", "re2:enemy/em51", "Claire (NPC) (Resident Evil 2)");   /* not one the importer makes itself */
 
     /* an added folder: the folder of games the disc came from (one game per subfolder, other
      * games' discs beside it). RE1, RE2 disc 1, RE3 and Dino Crisis are there, so Chris, Jill,

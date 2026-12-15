@@ -406,7 +406,8 @@ int main(void) {
             printf("    ankles in %d frames: at most %.2f%% of her height off hers; a knee moves at most %.2f%% more between frames; room rows %d (rigid %d)\n",
                    nf, 100 * off / c[1].height, 100 * jump / c[1].height, fits[1].room_rows, fits[0].room_rows);
             CHECK(nf > 100 && off < 0.01 * c[1].height && jump < 0.03 * c[1].height);
-            CHECK(fits[1].anims > 80 && !fits[0].anims);
+            CHECK(fits[1].anims > 80 && fits[0].anims == fits[1].anims);
+            CHECK(fits[0].anim_hand < 0.05);                      /* the rigid fit: dress arms a little off hers, none twisted */
             animations(pe, &fits[3]);
             CHECK(c[1].hands < 0.01);                             /* where hers meet, the costume's do */
             CHECK(c[1].feet <= c[0].feet + 0.005);                /* her floor: as the rigid fit's soles */
