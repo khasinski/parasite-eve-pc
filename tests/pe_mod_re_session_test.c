@@ -3597,6 +3597,27 @@ int main(int argc, char **argv) {
             free(zl);
         }
     }
+    {   /* Water_ck: a water zone's surface y wherever it lies, whatever its floor and check bits */
+        PeImpTrigger wz[2];
+        memset(wz, 0, sizeof wz);
+        wz[0].zone.id = 2, wz[0].zone.sce = PE_RE_ZONE_WATER, wz[0].zone.sat = 0x41, wz[0].zone.floor = 3;
+        rect(wz[0].zone.x, wz[0].zone.z, 0, 0, 1000, 1000);
+        wz[0].data[0] = (uint8_t)(-600 & 0xFF), wz[0].data[1] = (uint8_t)((-600 >> 8) & 0xFF);   /* -600 */
+        wz[1].zone.id = 6, wz[1].zone.sce = PE_RE_ZONE_MESSAGE, wz[1].zone.sat = 0x41;
+        rect(wz[1].zone.x, wz[1].zone.z, 2000, 0, 3000, 1000);
+        wz[1].data[0] = 9;
+        PeImpLogicBuilder *wb = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+        CHECK(wb && !pe_imp_logic_add_trigger(wb, wz, 2));
+        PeImpRoomLogic *wl = pe_imp_logic_finish(wb);
+        CHECK(wl != NULL);
+        if (wl) {
+            CHECK(pe_re_zone_water(wl, NULL, 500, 500) == -600);
+            CHECK(pe_re_zone_water(wl, NULL, 2500, 500) == 0);     /* a message zone isn't water */
+            CHECK(pe_re_zone_water(wl, NULL, 500, 1500) == 0);
+            CHECK(pe_re_zone_water(NULL, NULL, 500, 500) == 0);
+            free(wl);
+        }
+    }
 
     /* the pocket (eight slots), losing items, the item box, using an item */
     {

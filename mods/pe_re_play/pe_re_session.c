@@ -183,6 +183,41 @@ static int core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEff
     return pe_imp_re2_core_bank_effect(s->core_effect_bank, s->core_effect_palettes, id, palette, out);
 }
 
+/* SND.C Core_edh and Arms_edh: the COREnn file for core_type_no (Change_player in a game), the ARMSnn
+ * file for arms_type_no (the weapon's number, G.Player.Type & 0xFFF) */
+static const uint8_t k_core_file[24] = {0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x0B,
+                                        0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x00, 0x00};
+static const uint8_t k_arms_file[20] = {0x01, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+                                        0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13};
+
+/* PeReScdHost.bank_waves: Snd bank 4 is the player's core bank, 1 the weapon in hand's (the first
+ * weapon bank with none) */
+static unsigned bank_waves(void *ctx, unsigned bank, unsigned se, uint8_t out[8], uint8_t *code) {
+    PeReSession *s = ctx;
+    if (!s->store || (bank != 1 && bank != 4)) return 0;
+    const int k = bank == 4 ? 0 : 1;
+    const unsigned weapon = s->progress.equipped_weapon;
+    const uint8_t file = k == 0 ? k_core_file[s->player < 24 ? s->player : 0] : k_arms_file[weapon < 20 ? weapon : 0];
+    if (!s->sound_table_read[k] || s->sound_table_no[k] != file) {
+        char id[40], why[120];
+        free(s->sound_table[k]);
+        s->sound_table[k] = NULL;
+        snprintf(id, sizeof id, "re2:soundtable/%s%02x", k == 0 ? "core" : "arms", file);
+        if (pe_imp_catalog_roomlogic(s->store, id, &s->sound_table[k], why, sizeof why)) {
+            free(s->sound_table[k]);
+            s->sound_table[k] = NULL;
+        }
+        s->sound_table_read[k] = 1, s->sound_table_no[k] = file;
+    }
+    if (!s->sound_table[k]) return 0;
+    uint32_t el = 0, vl = 0;
+    const uint8_t *edt = pe_imp_logic_section(s->sound_table[k], PE_IMP_SOUND_EDT0, NULL, &el);
+    const uint8_t *vh = pe_imp_logic_section(s->sound_table[k], PE_IMP_SOUND_VAB0, NULL, &vl);
+    if (!edt || !vh) return 0;
+    *code = (uint8_t)((k == 0 ? PE_RE_SOUND_CORE : PE_RE_SOUND_ARMS) | file);
+    return pe_re_se_waves(edt, el, se, vh, vl, out);
+}
+
 static int session_first_visit(void *ctx) {
     const PeReSession *s = ctx;
     return s->first_visit;
@@ -265,6 +300,7 @@ static PeReScdHost host_of(PeReSession *s) {
     h.map_hint = session_map_hint;
     h.clip_frames = session_clip_frames;
     h.clip_speed = session_clip_speed;
+    h.bank_waves = bank_waves;
     return h;
 }
 
@@ -619,7 +655,10 @@ static PeReChange zone_act(PeReSession *s, const char *store, const PeReZoneHit 
     case PE_RE_ZONE_SAVE: case PE_RE_ZONE_ITEMBOX: case PE_RE_ZONE_STATUS: case PE_RE_ZONE_WINDOWS:
         /* for the mod: a typewriter, an item box, the pocket, a computer (pe_re_session_computer) */
         return PE_RE_ZONE;
-    default: return PE_RE_STAY;                            /* water, damage, drawers, ...: not yet */
+    case PE_RE_ZONE_WATER:                                 /* Sce_Water: the player's water surface */
+        s->run.player_water = (int16_t)(h->data[0] | h->data[1] << 8);
+        return PE_RE_STAY;
+    default: return PE_RE_STAY;                            /* damage, drawers, ...: not yet */
     }
 }
 
@@ -649,6 +688,7 @@ PeReChange pe_re_session_step(PeReSession *s, const char *store, double x, doubl
         if (message >= 0 && !pe_re_message(s->logic, (uint32_t)message, s->said, sizeof s->said)) return PE_RE_SAID;
     }
 every_frame:;                                              /* every frame: the zones that don't wait for an examine */
+    s->run.player_water = 0;                               /* Sce_at clears G.Player.Water before the check */
     const int nh = pe_re_zone_check(s->logic, &s->run, &s->progress, x, z, s->facing, s->floor, 0,
                                     s->progress.flags.work, hits, 16);
     if (nh > 0) s->at_zone = hits[nh - 1].id;              /* the last one handled, as Sce_at_check leaves it */
@@ -722,7 +762,9 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         int16_t *me = s->run.works[0];
         if (s->player_id) me[PE_RE_MEMBER_ID] = s->player_id;
         s->run.player_row = (uint8_t)((s->player_id ? s->player_id : s->player) + 0x10);   /* SPL_TBL.H rows: Id + 0x10 */
-        me[0] = 1, me[PE_RE_MEMBER_POS_X] = (int16_t)lround(s->x), me[PE_RE_MEMBER_POS_Z] = (int16_t)lround(s->z);
+        const int16_t px = (int16_t)lround(s->x), pz = (int16_t)lround(s->z);
+        s->run.player_walking = me[0] && (me[PE_RE_MEMBER_POS_X] != px || me[PE_RE_MEMBER_POS_Z] != pz);
+        me[0] = 1, me[PE_RE_MEMBER_POS_X] = px, me[PE_RE_MEMBER_POS_Z] = pz;
         me[PE_RE_MEMBER_POS_Y] = (int16_t)(-1800 * s->floor), me[PE_RE_MEMBER_NFLOOR] = (int16_t)s->floor;
         if (pe_re_facing_of(s->cdir_y) != s->facing) s->cdir_y = (int16_t)((s->facing + 1024) & 4095);
         me[PE_RE_MEMBER_CDIR_Y] = s->cdir_y;              /* the game's Cdir_y isn't wrapped */
@@ -1142,5 +1184,7 @@ void pe_re_session_end(PeReSession *s) {
     free(s->items);
     free(s->core_effect_bank);
     free(s->core_effect_palettes);
+    free(s->sound_table[0]);
+    free(s->sound_table[1]);
     memset(s, 0, sizeof *s);
 }

@@ -65,6 +65,13 @@ static UCHAR Rnd(VOID) {
 }
 #define Rnd_s32() ((LONG)Rnd())
 
+unsigned pe_re_esp_rnd(PeReEspPool *pool) {
+    const uint16_t w = pool->random, c = (uint16_t)((w >> 7) & 0xFF);
+    const uint8_t low = (uint8_t)((w & 0xFF) + c);
+    pool->random = (uint16_t)(low | c << 8);
+    return low;
+}
+
 /* ESP_WORK+0x14: Free4 and Free5 read as one LONG (ESP_R.H ESP_GROUND_Y) */
 #define GROUND_GET(p) ((LONG)((ULONG)(p)->Free4 | (ULONG)(p)->Free5 << 16))
 #define GROUND_SET(p, v) do { const ULONG gv_ = (ULONG)(LONG)(v); (p)->Free4 = (USHORT)gv_; (p)->Free5 = (USHORT)(gv_ >> 16); } while (0)

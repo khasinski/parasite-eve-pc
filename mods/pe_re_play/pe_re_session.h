@@ -75,6 +75,10 @@ typedef struct {
     int floor;                        /* 0 ground; floor n stands at y = -1800 * n */
     PeImpRoomLogic *core_effect_bank, *core_effect_palettes;
     uint8_t core_effect_checked;
+    /* the player's sound banks as the game loads them (SND.C Snd_sys_core_set, Snd_sys_arms_set): [0] the
+     * core bank COREnn, [1] the weapon bank ARMSnn, each "re2:soundtable/<bank>" read once per number */
+    PeImpRoomLogic *sound_table[2];
+    uint8_t sound_table_no[2], sound_table_read[2];
     PeImpRoomLogic *logic;            /* the room's record (owned) */
     PeImpRoomLogic *items;            /* the game's ItemTable, for names (owned; may be NULL) */
     PeReProgress progress;            /* locks opened, pickups taken, the pocket, the game's flags */

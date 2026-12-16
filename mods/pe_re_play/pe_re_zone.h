@@ -69,4 +69,8 @@ int pe_re_zone_check_actor(const PeImpRoomLogic *room, const PeReScdRun *run, co
 int pe_re_zone_by_id(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, uint8_t id,
                      PeReZoneHit *out);
 
+/* SCE_AT.C Water_ck: the water's surface y at (x, z) from the room's water zones (kind 7) as the scripts
+ * left them, whatever their floor and check bits; 0 when no water zone holds the point. */
+int16_t pe_re_zone_water(const PeImpRoomLogic *room, const PeReScdRun *run, double x, double z);
+
 #endif

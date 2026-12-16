@@ -5,6 +5,7 @@
 
 #include "pe_re_scd.h"
 #include "pe_re2_decomp.h"
+#include "pe_re_zone.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
 #include "pe_imp_rig.h"
@@ -70,6 +71,7 @@ static int16_t s16(const uint8_t *p) { return (int16_t)le16(p); }
 typedef struct {
     const uint8_t *rdt;
     uint32_t size;
+    const PeImpRoomLogic *logic;               /* the room's zones, for Water_ck */
     PeReFlags *flags;
     const PeReScdHost *host;
     PeReScdRun *run;
@@ -660,15 +662,27 @@ static int32_t esp_ground(void *ctx, const int32_t pos[3], int *inside) {
     return ground;
 }
 
-/* SND.C Snd_se_stad: only the room's bank (2) is loaded here; its waves go out as Se_on's do */
+/* SND.C Snd_se_stad: the room's bank (2, and 5, which ROOM.C points at the same table) from the room
+ * file; the player's weapon bank (1) and core bank (4) from the host. The door bank (0) and the enemies'
+ * (3) aren't played here. Its waves go out as Se_on's do. */
 static void esp_sound(void *ctx, uint32_t code, const int32_t pos[3]) {
     Vm *vm = ctx;
     (void)pos;
-    if (code >> 24 != 2) return;
-    uint8_t waves[8];
-    const unsigned nw = room_se_waves(vm, (code >> 16) & 0xFF, waves);
+    const unsigned bank = code >> 24, se = (code >> 16) & 0xFF;
+    uint8_t waves[8], cue = PE_RE_SOUND_ROOM;
+    unsigned nw = 0;
+    if (bank == 2 || bank == 5) nw = room_se_waves(vm, se, waves);
+    else if ((bank == 1 || bank == 4) && vm->host && vm->host->bank_waves)
+        nw = vm->host->bank_waves(vm->host->ctx, bank, se, waves, &cue);
+    if (nw > 8) nw = 8;
     for (unsigned k = 0; k < nw && vm->run->sound_count < sizeof vm->run->sound_cues; k++)
-        vm->run->sound_cues[vm->run->sound_count++] = waves[k];
+        vm->run->sound_bank[vm->run->sound_count] = cue, vm->run->sound_cues[vm->run->sound_count++] = waves[k];
+}
+
+/* SCE_AT.C Water_ck: the surface y of the room's water zone at (x, z), 0 for none */
+static int32_t esp_water(void *ctx, int32_t x, int32_t z) {
+    const Vm *vm = ctx;
+    return pe_re_zone_water(vm->logic, vm->run, x, z);
 }
 
 static int esp_flag(void *ctx, unsigned group, unsigned bit) {
@@ -684,7 +698,27 @@ static void esp_player(void *ctx, unsigned *type, int32_t *head_y) {
 }
 
 static PeReEspHost esp_host(Vm *vm) {
-    return (PeReEspHost){vm, esp_data, esp_matrix, esp_ground, NULL, esp_sound, esp_flag, esp_player};
+    return (PeReEspHost){vm, esp_data, esp_matrix, esp_ground, esp_water, esp_sound, esp_flag, esp_player};
+}
+
+/* PLAYER.C's walk (pl_mv01) in water: every other frame of the walk, a ripple (ESP 0x1A, 0x60C plus a
+ * random step of 4) at each of the parts 0xB and 0xE, 300 below them, while the surface is less than
+ * 300 under that part (y grows downward). RE2's parts 0xB and 0xE are the hands (pe_re_scd.c body_joint),
+ * so the ripples follow them; the part's height isn't kept here, so a hand is taken at
+ * PE_RE_WADE_HAND_HEIGHT above her feet. Move_cnt is the script tick here. */
+#define PE_RE_WADE_HAND_HEIGHT 900
+static void player_wade(Vm *vm) {
+    PeReScdRun *r = vm->run;
+    if (!r->player_water || !r->player_walking || !r->works[0][0] || !(r->ticks & 1)) return;
+    const int32_t hand_y = r->works[0][PE_RE_MEMBER_POS_Y] - PE_RE_WADE_HAND_HEIGHT;
+    if (r->player_water >= hand_y + 300) return;
+    const PeReEspHost h = esp_host(vm);
+    static const int16_t ofs[3] = {0, 300, 0};
+    for (int part = 0xB; part <= 0xE; part += 3) {
+        const uint32_t bit = (0x60Cu + pe_re_esp_rnd(&r->esp) * 4u) | 0x1A000000u;
+        pe_re_esp_call(&r->esp, &h, PE_RE_ESP_CALL, bit, (uint16_t)r->works[0][PE_RE_MEMBER_CDIR_Y],
+                       pe_re_esp_mat(0x80 | part, 0), ofs, NULL);
+    }
 }
 
 /* ESP.C Esp_move once a script tick, after Sce_scheduler as MAIN.C runs them; Stop_flg's 0x10000000
@@ -1279,6 +1313,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             uint8_t waves[8];
             const unsigned nw = room_se_waves(vm, ins[2], waves);
             for (unsigned k = 0; k < nw && vm->run->sound_count < sizeof vm->run->sound_cues; k++)
+                vm->run->sound_bank[vm->run->sound_count] = PE_RE_SOUND_ROOM,
                 vm->run->sound_cues[vm->run->sound_count++] = waves[k];
         }
         t->pc += n;
@@ -1728,6 +1763,7 @@ static int setup(Vm *vm, const PeImpRoomLogic *l, PeReFlags *flags, const PeReSc
     const uint8_t *rdt = pe_imp_logic_section(l, PE_IMP_LOGIC_RDT0, NULL, &size);
     if (!rdt) return 0;
     vm->rdt = rdt, vm->size = size, vm->flags = flags, vm->host = host, vm->run = run, vm->budget = budget;
+    vm->logic = l;
     vm->door = 0;
     return 1;
 }
@@ -2641,6 +2677,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
         run->movie_task = 0;
         schedule(&vm);
     }
+    player_wade(&vm);                                      /* the player's move, before Esp_move */
     esp_move(&vm);                                         /* MAIN.C: Esp_move every frame */
     work_clr(flags);
     step_fades(run);

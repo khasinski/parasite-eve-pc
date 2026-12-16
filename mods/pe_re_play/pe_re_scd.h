@@ -360,6 +360,13 @@ typedef struct {
     uint8_t aot_on[PE_RE_AOT_ON_MAX];          /* aot_on: zones the scripts set off, for the caller */
     uint32_t enemy[PE_RE_ENEMIES_MAX];         /* sce_em_set instructions that ran (RDT offsets) */
     uint8_t sound_cues[16], sound_count;
+    /* each cue's bank: PE_RE_SOUND_ROOM (the room's own, bank 2), or the core bank (Snd bank 4) or a
+     * weapon's bank (Snd bank 1) or'ed with that bank's file number (COREnn, ARMSnn) */
+    uint8_t sound_bank[16];
+    /* the player in water, for PLAYER.C's wading: the surface y the player's water zone gives
+     * (G.Player.Water, 0 for none) and whether she walked since the last tick; the session sets both */
+    int16_t player_water;
+    uint8_t player_walking;
     uint8_t door_se[8], door_se_count;         /* a door's script: Se_on in its own bank, for the caller (it clears them) */
     uint8_t door_close_sound;                  /* a door's script: a Door_model_set with attr2 0x800 ran */
     uint16_t door_frames;                      /* a door's script: frames run (DOOR.C pDoor->Ctr2) */
@@ -571,7 +578,13 @@ typedef struct {
     /* Spd_get's source: frame `frame` of that move's travel (PeImpMove.speed: x, y, z, a running total in
      * the model's frame). 1 when known; NULL, or 0: the stand-ins don't move the body by its moves. */
     int (*clip_speed)(void *ctx, unsigned slot, unsigned bank, unsigned move, unsigned frame, int16_t out[3]);
+    /* SND.C Snd_se_stad for the banks the room file doesn't hold: sound `se` of Snd bank `bank` (1 the
+     * player's weapon, 4 the player's core bank) as its waves; *code is that bank's PE_RE_SOUND_* code.
+     * How many waves; NULL, or 0: not played. */
+    unsigned (*bank_waves)(void *ctx, unsigned bank, unsigned se, uint8_t out[8], uint8_t *code);
 } PeReScdHost;
+
+enum { PE_RE_SOUND_ROOM = 0, PE_RE_SOUND_CORE = 0x40, PE_RE_SOUND_ARMS = 0x80 };
 
 /* Enter room `l`: start its init and main tasks and run every task until it yields. RE2 only;
  * another game, or a room without its file, gives ran = 0. */

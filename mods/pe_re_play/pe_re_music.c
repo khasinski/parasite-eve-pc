@@ -201,8 +201,13 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
             while (free_slot < PENDING_EFFECTS && s_effects[free_slot]) ++free_slot;
             if (free_slot == PENDING_EFFECTS) break;
             char id[56];
-            snprintf(id, sizeof id, "re2:sound/room%x%02x%u/wave%02u",
-                     session->stage + 1, session->room, session->player, run->sound_cues[cue]);
+            const unsigned bank = run->sound_bank[cue];
+            if (bank & (PE_RE_SOUND_CORE | PE_RE_SOUND_ARMS))   /* the player's core or weapon bank */
+                snprintf(id, sizeof id, "re2:sound/%s%02x/wave%02u", bank & PE_RE_SOUND_CORE ? "core" : "arms",
+                         bank & 0x3Fu, run->sound_cues[cue]);
+            else
+                snprintf(id, sizeof id, "re2:sound/room%x%02x%u/wave%02u",
+                         session->stage + 1, session->room, session->player, run->sound_cues[cue]);
             s_effects[free_slot++] = assets->acquire_sound(id);
             pe_mod_log("pe_re_play", "script sound cue %s", id);
         }

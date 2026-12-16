@@ -105,6 +105,8 @@ enum { PE_RE_ESP_RUN = 0x8000, PE_RE_ESP_SHOWN = 0xA000, PE_RE_ESP_FLAT = 0x200,
 enum { PE_RE_ESP_CALL, PE_RE_ESP_CALL2, PE_RE_ESP_CALL3, PE_RE_ESP_CALL3D, PE_RE_ESP_CALL3D2 };
 
 void pe_re_esp_init(PeReEspPool *pool);
+/* EM_SUB.C Rnd on the pool's G.Random, for a host that calls an effect as the game's own code does */
+unsigned pe_re_esp_rnd(PeReEspPool *pool);
 /* The parent's slot; 0xFF when the data or matrix is missing or the pool is full, 0xFE when it ran
  * out while placing the children (the parent and the children placed stay). */
 unsigned pe_re_esp_call(PeReEspPool *pool, const PeReEspHost *host, int variant, uint32_t bit, uint32_t dir,

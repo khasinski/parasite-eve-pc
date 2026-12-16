@@ -130,6 +130,22 @@ static int zone_check_as(const PeImpRoomLogic *room, const PeReScdRun *run, cons
     return found < max ? found : max;
 }
 
+int16_t pe_re_zone_water(const PeImpRoomLogic *room, const PeReScdRun *run, double x, double z) {
+    uint32_t nt = 0;
+    if (!room) return 0;
+    pe_imp_logic_section(room, PE_IMP_LOGIC_TRIG, &nt, NULL);
+    for (uint32_t i = 0; i < nt; i++) {                    /* the zones in the order the game holds them */
+        PeImpTrigger t;
+        Candidate c;
+        PeImpZone placed;
+        if (pe_imp_logic_trigger(room, i, &t) || !counts(run, t.at)) continue;
+        as_left(run, &t.zone, t.data, i, PE_RE_FROM_TRIGGER, &c);
+        if (c.hit.sce != PE_RE_ZONE_WATER || pe_re_zone_placed(run, &c.zone, &placed)) continue;
+        if (pe_re_in_quad(placed.x, placed.z, x, z)) return (int16_t)(c.hit.data[0] | c.hit.data[1] << 8);
+    }
+    return 0;
+}
+
 int pe_re_zone_check(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, double x, double z,
                      int facing, int floor, int manual, int16_t *work, PeReZoneHit *hits, int max) {
     return zone_check_as(room, run, p, x, z, facing, floor, PE_RE_SAT_PLAYER, manual, work, hits, max);
