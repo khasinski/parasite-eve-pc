@@ -709,9 +709,9 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return (hit ? ins[1] : ins[1] ^ 1) ? CONTINUE : FALSE_COND;
     }
-    case OP_MOVIE_ON:                                            /* SCE2.C Movie_on: one-byte movie table index */
-        vm->run->movie_request = 1u + ins[1];
-        t->pc += n;
+    case OP_MOVIE_ON:                                            /* SCE2.C Movie_on: one-byte movie table index. RE2 */
+        vm->run->movie_request = 1u + ins[1];                    /* goes on with the script and plays the movie when */
+        t->pc += n;                                              /* the frame is drawn; here the script waits for it */
         return YIELD;
     case OP_MESSAGE_ON: vm->run->message = ins[2], vm->run->messages++; t->pc += n; return CONTINUE;   /* SCE1.C Message_on */
     case OP_ITEM_AOT_SET2: {                               /* SCE1.C Item_aot_set2: item_aot_set, rolled */
@@ -857,9 +857,9 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_PLC_ROT:   /* SCE2.C Plc_rot */
-        if (t->work < 0 || ins[1] > 1) goto unsupported;
-        *member(vm, t, PE_RE_MEMBER_SCE_FREE0 + ins[1]) = s16(ins + 2);
+    case OP_PLC_ROT:   /* SCE2.C Plc_rot: Sce_free0 or 1 (kind 0, 1) to the s16 at 2; another kind does nothing */
+        if (t->work < 0) goto unsupported;
+        if (ins[1] <= 1) *member(vm, t, PE_RE_MEMBER_SCE_FREE0 + ins[1]) = s16(ins + 2);
         t->pc += n;
         return CONTINUE;
     case OP_PLC_CNT:   /* SCE2.C Plc_cnt */
@@ -875,8 +875,8 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->scene[t->work - 2].elapsed = 0;
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_STOP:   /* SCE2.C Plc_stop */
-        if (t->work != 0 && !enemy_work(t->work)) goto unsupported;
+    case OP_PLC_STOP:   /* SCE2.C Plc_stop: any work's routine to 0x1404 and back, a toggle */
+        if (t->work < 0 || t->work >= PE_RE_WORKS) goto unsupported;
         vm->run->actor_stopped[t->work] ^= 1;
         t->pc += n;
         return CONTINUE;

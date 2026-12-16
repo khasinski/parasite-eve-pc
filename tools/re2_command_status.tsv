@@ -78,28 +78,28 @@
 0x4C	approximate	not compared line by line yet
 0x4D	approximate	record layout matches; drawn only in a door's scene (pe_re_door), as the door file's model Model_no (DOOR.C Door_model_init: its triangle object; DoorSort draws no quads); Be_flg as given, Sound_flg for attr2 0x800, the 0x100 ramp and the 0x400 layer change as Door_Trans and DoorSort; not copied: 0x2000's z scale, 0x20's subdivision
 0x4E	approximate	not compared line by line yet
-0x4F	approximate	not compared line by line yet
-0x50	approximate	not compared line by line yet
-0x51	approximate	not compared line by line yet
+0x4F	matched	the answer byte 1 for a match, 1 ^ it otherwise; the 16-bit mask against the held keys (an answer byte of 2 or more, not seen in scripts, would mean a stop in RE2)
+0x50	matched	as Sce_key_ck against the keys pressed this frame
+0x51	approximate	channel byte 1 (0-2) and command byte 2 (1-5) kept for the music player; bytes 3-5 of Snd_bgm_ctr's argument are not used
 0x52	approximate	not compared line by line yet
 0x53	approximate	not compared line by line yet
 0x54	approximate	size as Esp_call3D and TRANS.C: Mag from the 16-bit Bit, Transx and Transy from the first move step, and Be_flg 0x200 (Free3) drawn at the projection distance's scale as Esp_trans_3d; not run: the move routines, child effects, the turn the record's second vector gives (Cdir)
 0x55	approximate	depends on RE-Play's member() map of the work fields
 0x56	approximate	depends on RE-Play's member() map of the work fields
 0x57	approximate	not compared line by line yet
-0x58	approximate	not compared line by line yet
+0x58	approximate	Sce_free0 or 1 (kind 0, 1) to the s16 at 2, another kind does nothing, as SCE2.C; depends on RE-Play's member() map of the work fields
 0x5A	approximate	not compared line by line yet
-0x5B	approximate	not compared line by line yet
+0x5B	approximate	the clip's start frame, for a direct clip only; RE2 sets Move_cnt on any work
 0x5C	approximate	not compared line by line yet
-0x5D	approximate	not compared line by line yet
-0x5E	approximate	not compared line by line yet
+0x5D	approximate	the strip count kept for the host; RE2 builds the GT4 strips, and a count of 0 returns without moving on (not seen in scripts)
+0x5E	approximate	the host's inventory stands in for Search_item_id
 0x60	approximate	not compared line by line yet
 0x61	approximate	not compared line by line yet
 0x62	approximate	not compared line by line yet
 0x63	approximate	not compared line by line yet
 0x64	approximate	as Sce_espr_on
 0x65	approximate	not compared line by line yet
-0x66	approximate	not compared line by line yet
+0x66	approximate	any work, a toggle as SCE2.C's swap of the routine word with 0x1404; RE-Play keeps a stop flag rather than the routine word
 0x67	matched	as Aot_set; the four points come from the importer's zone
 0x68	matched	as Door_aot_set, 40 bytes; the four points come from the importer's zone
 0x69	approximate	not compared line by line yet
@@ -108,9 +108,9 @@
 0x6C	approximate	not compared line by line yet
 0x6D	matched	drawn as MAIN.C Swap_Cbuff loads it: the picture down Scrl_y lines, the bottom of the room's scroll picture (pScrl) above it (re_host screen_scroll)
 0x6E	matched	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*
-0x6F	approximate	not compared line by line yet
-0x70	approximate	not compared line by line yet
-0x71	approximate	not compared line by line yet
+0x6F	approximate	the script waits for the movie here; RE2 runs Init_movie_work, goes on with the script and plays the movie when the frame is drawn. The movie's skip and end rules follow MOVIE.C (pe_re_movie.c)
+0x70	approximate	sets STAT_SUB_PLAYER only; the partner's routine (1), neck, Type bits and life (SaveData Dummy[0], max 200) are not kept
+0x71	approximate	clears STAT_SUB_PLAYER only; the partner's routine (0x604), neck, Type bits and life -1 are not kept
 0x72	approximate	not compared line by line yet
 0x73	approximate	not compared line by line yet
 0x74	approximate	not compared line by line yet
@@ -126,13 +126,13 @@
 0x80	approximate	not compared line by line yet
 0x81	approximate	not compared line by line yet
 0x82	approximate	not compared line by line yet
-0x83	approximate	not compared line by line yet
+0x83	approximate	through the host: full life and the poison gone, as Life = Max_life and both poison counters 0
 0x84	approximate	not compared line by line yet
 0x85	approximate	not compared line by line yet
-0x86	approximate	not compared line by line yet
-0x87	approximate	not compared line by line yet
+0x86	approximate	through the host's poison state, as Poison_timer != 0
+0x87	approximate	the player back to normal control (Routine 1) and the poison cleared through the host
 0x88	approximate	not compared line by line yet
-0x89	approximate	not compared line by line yet
+0x89	approximate	RE-Play keeps no partner life (SaveData Dummy[0] and the partner's Life and Max_life to 200)
 0x8A	approximate	not compared line by line yet
 0x8B	approximate	not compared line by line yet
 0x8C	approximate	not compared line by line yet

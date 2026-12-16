@@ -690,6 +690,27 @@ static void test_partner_walk(void) {
 
 /* SCE1.C Cut_chg: bit 7 clears Bg_chg_flg after Cut_chg_main, so Cut_no moves on (the zones and the
  * scripts go by it) while Swap_Cbuff draws no new background and sets no new view. */
+/* SCE2.C Plc_rot ignores a kind other than 0 and 1, and Plc_stop toggles the partner too. */
+static void test_plc_rot_stop(void) {
+    static const uint8_t code[] = {
+        0x58, 2, 0x34, 0x12,                                        /* Plc_rot kind 2: nothing */
+        0x58, 1, 0x34, 0x12,                                        /* Sce_free1 = 0x1234 */
+        0x2E, 2, 0,                                                 /* Work_set: the partner */
+        0x66,                                                       /* Plc_stop */
+        0x22, 4, 0x30, 1,                                           /* then on */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.works[0][PE_RE_MEMBER_SCE_FREE0 + 1] == 0x1234);
+    CHECK(run.actor_stopped[1] && pe_re_flag(&flags, 4, 0x30));
+    free(room);
+    printf("ok: Plc_rot and Plc_stop as SCE2.C\n");
+}
+
 /* MOVIE.C: which presses skip a movie, the chained skip, and the picture after it. */
 static void test_movie_rules(void) {
     PeReMovieState m = {0};
@@ -3016,6 +3037,7 @@ int main(int argc, char **argv) {
     test_partner_walk();
     test_cut_chg_keeps_picture();
     test_movie_rules();
+    test_plc_rot_stop();
     test_background_scroll();
     test_cutscene_turn();
     test_person_walk_clips();
