@@ -7,8 +7,8 @@
 #include "common.h"
 #ifdef PE_PS5_GPU_NATIVE
 #include "pe1/dialogue_alpha.h"
-#include "pe1/entity_allocation.h"
 #endif
+#include "pe1/entity_allocation.h"
 #include "pe_hooks.h"
 #include <stdio.h>
 #include <stdlib.h>

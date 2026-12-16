@@ -170,14 +170,14 @@ The Wardrobe lets Aya wear other outfits. Unlocks are kept across every game in 
 - **Buying**: buy outfits once with Junk under **F1 → PE Enhancements → Collection → Wardrobe**,
   or in Wayne's Workshop.
 - **Wearing**: once you own one, **Wardrobe** appears in Aya's main menu. Character
-  costumes change in place; Aya's own outfits reload the room.
+  costumes change in place; Aya's own outfits can reload the room.
 - **Group** and **Costume** browse the collection. **Wear Aya's own** returns to her current story outfit.
 - **In the Wardrobe menu**, L1/R1 change the group, Cross wears the outfit when the menu closes and
   Select switches between **Outfits** and **Weapons**; each keeps its own place. The model is
   looked at as in the [Bestiary](#bestiary): turn, animations (Aya's 16 moves; a costume not built
   yet shows its character's own), pause, front view, full screen.
 - **Instant swap** is on by default: character costumes change in place. Turn it off to reload the room
-  instead. Aya's own outfits always reload it.
+  instead. Aya's own outfits can still reload it.
 - **Costume unlock rules** controls which installed outfits require a purchase. See
   [the economy guide](economy.md#economy-junk) for how this affects ownership.
 - **Outfits**: the evening dress and T-shirt use the game's own data, so they are always offered.
