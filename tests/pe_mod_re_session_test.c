@@ -1187,20 +1187,24 @@ static void test_actor_looks(void) {
         CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) == 0);
         CHECK(pe_re_scd_neck(r, 40, 0, 0, 0, 0, &yaw, &pitch) == 0);                        /* not a look actor */
     }
-    {   /* Parts_set read with the works' member numbers: Be_flg hides, 11-13 offset, 14-16 angles. */
+    {   /* Parts_set's own fields (SCENARIO.H PARTS_*): 2 Be_flg low half (PARTS_BE_PRESENT draws the
+         * part), 4-6 Cdir (angles); 0-1 colour and 3 Be_flg high half are kept, not drawn. */
         PeReScdRun *r = &run;
         r->looks.nparts = 0;
-        const PeRePartEdit e[] = {{2, 3, 0, 0}, {2, 4, 12, 50}, {2, 4, 15, 0x100}, {2, 5, 5, 9},
-                                  {3, 4, 12, 70}, {2, 6, 0, 0}, {2, 6, 0, 1}};
+        const PeRePartEdit e[] = {{2, 3, PE_RE2_PARTS_BE_FLAG0, 0}, {2, 4, PE_RE2_PARTS_CDIR_Y, 0x100},
+                                  {2, 4, PE_RE2_PARTS_POLY_RGB0, 50}, {2, 5, PE_RE2_PARTS_POLY_RGB1, 9},
+                                  {3, 4, PE_RE2_PARTS_CDIR_Y, 70}, {2, 6, PE_RE2_PARTS_BE_FLAG0, 0},
+                                  {2, 6, PE_RE2_PARTS_BE_FLAG0, PE_RE2_PARTS_BE_PRESENT | PE_RE2_PARTS_BE_CUT_CK},
+                                  {2, 7, PE_RE2_PARTS_BE_FLAG1, 0}, {2, 8, 12, 50}};
         memcpy(r->looks.part_edit, e, sizeof e);
         r->looks.nparts = (int)(sizeof e / sizeof e[0]);
         PeReSceneActor a = {0};
         pe_re_scd_part_edits(r, 2, &a);
-        CHECK(a.part_hidden == 1u << 3);
-        CHECK(a.nedits == 1 && a.edit[0].part == 4 && a.edit[0].pos_set == 2 && a.edit[0].pos[1] == 50 &&
+        CHECK(a.part_hidden == 1u << 3);                    /* colour 0 on part 4 hides nothing */
+        CHECK(a.nedits == 1 && a.edit[0].part == 4 && a.edit[0].pos_set == 0 &&
               a.edit[0].rot_set == 2 && a.edit[0].rot[1] == 0x100);
         pe_re_scd_part_edits(r, 3, &a);
-        CHECK(a.part_hidden == 0 && a.nedits == 1 && a.edit[0].pos[1] == 70);
+        CHECK(a.part_hidden == 0 && a.nedits == 1 && a.edit[0].rot[1] == 70);
         r->looks.nparts = 0;
     }
     free(logic);

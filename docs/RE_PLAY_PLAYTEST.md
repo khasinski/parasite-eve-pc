@@ -68,9 +68,9 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
 - [ ] In scenes where an RE2 character (Ada, Ben, Marvin, Annette, a zombie)
       turns their head to look at Aya, another character or a spot, the head
       turns that way, and no further than a neck can (about 65 degrees aside).
-- [ ] Parts a scene hides or moves (Parts_set) disappear or move. If a part
-      vanishes, jumps or twists where it shouldn't, note the room: the part
-      fields are read by a guess that needs checking.
+- [ ] Parts a scene hides or turns (Parts_set) disappear or turn. If a part
+      vanishes, jumps or twists where it shouldn't, note the room. The fields
+      now follow the decompiled game (colour changes no longer hide a part).
 - [ ] Aya's own head doesn't turn: she is PE's model, not RE2's (by design for now).
 
 ## Door models (Door_model_set)
@@ -79,8 +79,10 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       the room rather than through the door screen) show it where the door
       is, turning when the scene opens it.
 - [ ] Wrong model, wrong place or wrong turn: note the room. The model number
-      is read as one of the room's own objects, which needs checking. A log
-      line "Door model N: no ..." means that object wasn't found.
+      is read as one of the room's own objects, but the decompiled game takes
+      it from the door file's models (RE_PLAY_ROADMAP.md item 10), so a wrong
+      model here is expected for now. A log line "Door model N: no ..." means
+      that object wasn't found.
 - [ ] Doors are gone after leaving the room and on returning to PE.
 
 ## 3D sprite effects (Sce_espr3d_on)

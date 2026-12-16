@@ -103,7 +103,9 @@ it yet. Take them in the order the playtest showed they're missed.
       `edit` / `part_hidden`, drawn in `pe_re_stage.c`). Aya is PE's own model and
       the partner isn't drawn, so theirs are kept, not shown. Parts_set's fields are
       read as the works' member numbers (0 Be_flg, 11-13 offset, 14-16 angles):
-      check that against the game.
+      check that against the game. (2026-12-16: checked against the decompilation.
+      Parts_set has its own field numbers, PARTS_* in SCENARIO.H: 0-1 colour, 2-3
+      Be_flg, 4-6 angles. RE-Play now reads those; see item 10.)
 - [x] Colour cycles (`Col_chg_set`: stepped in `pe_re_scd_tick`, exposed via
       `pe_re_scd_color_tint` and `PeReSceneActor.color_tint`, applied in
       `pe_re_stage.c`).
@@ -115,7 +117,10 @@ it yet. Take them in the order the playtest showed they're missed.
       0x10); ReHost `set_door_models` draws the room's object model
       (`re2:object/<room>-<model>`, RDT section 10) rigid in `pe_re_stage.c`.
       That the model number indexes the room's objects is an assumption: check
-      it in game. Obj_model_set's scene objects aren't drawn yet.
+      it in game. (2026-12-16: the decompilation says otherwise. Door_model_set
+      runs in the door files' own scripts, Door_scheduler_main, and its model is
+      one of the door file's models, DOOR.C Door_model_init, not one of the
+      room's objects. The record layout matches. Open decision in item 10.) Obj_model_set's scene objects aren't drawn yet.
 - [x] `Super_on` / `Super_set` full 3D rotation (pitch and roll as well as yaw
       via PS1 `RotMatrix` order in `pe_re_scd.c`, `PeReSceneActor.dir_x/dir_z`,
       and `pe_re_stage.c`).
@@ -215,3 +220,24 @@ neutral move picking (`pe_imp_enemy_pick_moves`) and custom host balance
 PE1's SDL3/PsyZ renderer (`pe_mod_panel.c`) and card-tail wrapper (`pe_save.c`)
 remain PE1's backend; the remaining open checklists in `CROSS_GAME_HOSTING.md`
 belong to a future second native port or a new guest reader.
+
+## 10. Match the decompiled game
+
+RE2's decompilation (khasinski/resident-evil-2-pc, used with permission) settles what
+RE-Play used to guess. `tools/re2_decomp_tables.py` reads it and writes
+`mods/pe_re_play/pe_re2_decomp.h` (opcodes, record sizes, SCENARIO.H constants) and
+[RE2_SCRIPT_COMMANDS.md](RE2_SCRIPT_COMMANDS.md) (every command, its decompiled function,
+and whether RE-Play's handler was checked). `test-re2-decomp` keeps RE-Play's sizes and
+citations in line with it. The game itself is still Capcom's.
+
+- [x] Generate the opcode numbers, record sizes and constants; RE-Play's opcode and
+      member numbers come from the generated header. Endif's size was 1, the game's 2.
+- [x] Parts_set reads PARTS_* fields (it read MEMBER_* numbers).
+- [ ] Door_model_set: stop drawing room objects for it, or play RE2's door files'
+      own scripts (the 3D door as you pass through). Decide which.
+- [ ] Every case in `pe_re_scd.c` names its decompiled function (28 of 103 one-case
+      lines do now); mark each command checked or differs in
+      `tools/re2_command_status.tsv`.
+- [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.
+- [ ] Compare state traces with the RE2 port once it plays past the street.
+

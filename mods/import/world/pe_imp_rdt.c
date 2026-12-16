@@ -16,9 +16,11 @@
 #include "pe_imp_pictures.h"
 #include "pe_imp_spu.h"
 
-/* biohazard-utils Bio2ConstantTable.cs g_instructionSizes (MIT, Ted John) */
+/* biohazard-utils Bio2ConstantTable.cs g_instructionSizes (MIT, Ted John), checked against the sizes the
+ * decompiled handlers move past (tests/pe_re2_decomp_test.c, docs/RE2_SCRIPT_COMMANDS.md): Endif (0x08)
+ * is 2, as SCE1.C's Endif steps, not 1. */
 static const uint8_t k_re2_sizes[] = {
-    1, 2, 1, 4, 4, 2, 4, 4, 1, 4, 3, 1, 1, 6, 2, 4,
+    1, 2, 1, 4, 4, 2, 4, 4, 2, 4, 3, 1, 1, 6, 2, 4,
     2, 4, 2, 4, 6, 2, 2, 6, 2, 2, 2, 6, 1, 4, 1, 1,
     1, 4, 4, 6, 4, 3, 6, 4, 1, 2, 1, 6, 20, 38, 3, 4,
     1, 1, 8, 8, 4, 3, 12, 4, 3, 8, 16, 32, 2, 3, 6, 4,

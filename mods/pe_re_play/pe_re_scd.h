@@ -53,6 +53,7 @@
 #include "pe_imp_logic.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
+#include "pe_re2_decomp.h"
 
 #define PE_RE_FLAG_GROUPS 40                   /* SCE1.C Flg_addr: groups 0-39 */
 #define PE_RE_FG_EX0 36                        /* ExData0-3 (36-39): the Dual Shock disc's Item_aot_set2 and
@@ -88,11 +89,11 @@
 #define PE_RE_WORKS 64                         /* objects: 0 player, 1 partner, 2-17 enemies, 18-49 scene objects, 50-63 doors */
 #define PE_RE_PATCHES 512                      /* work_copy: values written into the room's script (a hash) */
 #define PE_RE_MEMBERS 44                       /* MEMBER_BE_FLAG0 .. MEMBER_DAMAGE_CNT */
-enum { PE_RE_MEMBER_ID = 6, PE_RE_MEMBER_TYPE = 7, PE_RE_MEMBER_SCE_FLAGS = 22, PE_RE_MEMBER_SCE_FREE0 = 23, PE_RE_MEMBER_SCE_FREE1 = 24,
-       PE_RE_MEMBER_SCE_FREE3 = 26,
-       PE_RE_MEMBER_DEST_X = 20, PE_RE_MEMBER_DEST_Z = 21,
-       PE_RE_MEMBER_AT_SCE_NO = 9, PE_RE_MEMBER_POS_X = 11, PE_RE_MEMBER_POS_Y = 12, PE_RE_MEMBER_POS_Z = 13, PE_RE_MEMBER_CDIR_Y = 15,
-       PE_RE_MEMBER_NFLOOR = 17, PE_RE_MEMBER_ROUTINE0 = 2, PE_RE_MEMBER_ROUTINE1 = 3 };
+enum { PE_RE_MEMBER_ID = PE_RE2_MEMBER_ID, PE_RE_MEMBER_TYPE = PE_RE2_MEMBER_TYPE, PE_RE_MEMBER_SCE_FLAGS = PE_RE2_MEMBER_SCE_FLAG, PE_RE_MEMBER_SCE_FREE0 = PE_RE2_MEMBER_SCE_FREE0, PE_RE_MEMBER_SCE_FREE1 = PE_RE2_MEMBER_SCE_FREE1,
+       PE_RE_MEMBER_SCE_FREE3 = PE_RE2_MEMBER_SCE_FREE3,
+       PE_RE_MEMBER_DEST_X = PE_RE2_MEMBER_DEST_X, PE_RE_MEMBER_DEST_Z = PE_RE2_MEMBER_DEST_Z,
+       PE_RE_MEMBER_AT_SCE_NO = PE_RE2_MEMBER_AT_SCE_NO, PE_RE_MEMBER_POS_X = PE_RE2_MEMBER_POS_X, PE_RE_MEMBER_POS_Y = PE_RE2_MEMBER_POS_Y, PE_RE_MEMBER_POS_Z = PE_RE2_MEMBER_POS_Z, PE_RE_MEMBER_CDIR_Y = PE_RE2_MEMBER_CDIR_Y,
+       PE_RE_MEMBER_NFLOOR = PE_RE2_MEMBER_NFLOOR, PE_RE_MEMBER_ROUTINE0 = PE_RE2_MEMBER_ROUTINE0, PE_RE_MEMBER_ROUTINE1 = PE_RE2_MEMBER_ROUTINE1 };
 
 typedef enum {
     PE_RE_ZOMBIE_IDLE, PE_RE_ZOMBIE_PURSUIT, PE_RE_ZOMBIE_CRAWL, PE_RE_ZOMBIE_PRONE,
@@ -165,9 +166,10 @@ typedef struct PeReSceneActor {
     /* Plc_neck: the head's turn from the body (4096 a full turn; yaw as dir, pitch > 0 down), clamped
      * as a neck can; 0, 0 when it looks ahead. */
     int16_t neck_yaw, neck_pitch;
-    /* Parts_set, read with the works' member numbers (an assumption until checked against the game):
-     * member 0 (Be_flg) 0 hides part n (bit n of part_hidden); 11-13 replace its offset from its
-     * parent, 14-16 its angles. */
+    /* Parts_set, with its own field numbers (SCENARIO.H PARTS_*, through pe_re2_decomp.h): Be_flg's
+     * low half without PARTS_BE_PRESENT hides part n (bit n of part_hidden); Cdir x, y, z replace its
+     * angles. The colour fields and Be_flg's high half are kept, not drawn. RE2's Parts_set has no
+     * position fields, so it never sets an edit's pos. */
     uint32_t part_hidden;
     uint8_t nedits;
     PeReActorPartEdit edit[PE_RE_ACTOR_EDITS];

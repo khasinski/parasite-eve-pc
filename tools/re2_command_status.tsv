@@ -1,0 +1,7 @@
+# The status column of docs/RE2_SCRIPT_COMMANDS.md: opcode, status, note (tab-separated).
+# checked: RE-Play's handler was compared with the decompiled one and does the same.
+# differs: compared, and RE-Play does something else (on purpose, or until it's fixed); say what.
+# Anything not listed is "not checked". Run tools/re2_decomp_tables.py after editing.
+0x08	checked	record size 2 (was 1 in RE-Play's reader)
+0x4D	differs	record layout matches; the game takes the model from the door file's own list (DOOR.C Door_model_init, run by the door scripts), RE-Play from the room's objects
+0x6E	checked	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*

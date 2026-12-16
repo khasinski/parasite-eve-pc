@@ -4,40 +4,42 @@
 #include <math.h>
 
 #include "pe_re_scd.h"
+#include "pe_re2_decomp.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
 #include "pe_imp_rig.h"
 #include "re_encounter_rooms.h"
 
+/* Opcode numbers come from the decompilation (pe_re2_decomp.h, generated: see docs/RE2_SCRIPT_COMMANDS.md). */
 enum {
-    OP_NOP = 0x00, OP_EVT_END = 0x01, OP_EVT_NEXT = 0x02, OP_EVT_CHAIN = 0x03, OP_EVT_EXEC = 0x04, OP_EVT_KILL = 0x05,
-    OP_IF = 0x06, OP_ELSE = 0x07, OP_ENDIF = 0x08, OP_SLEEP = 0x09, OP_SLEEPING = 0x0A, OP_WSLEEP = 0x0B,
-    OP_WSLEEPING = 0x0C, OP_FOR = 0x0D, OP_NEXT = 0x0E, OP_WHILE = 0x0F, OP_EWHILE = 0x10, OP_DO = 0x11,
-    OP_EDWHILE = 0x12, OP_SWITCH = 0x13, OP_CASE = 0x14, OP_DEFAULT = 0x15, OP_ESWITCH = 0x16, OP_GOTO = 0x17,
-    OP_GOSUB = 0x18, OP_RETURN = 0x19, OP_BREAK = 0x1A, OP_FOR2 = 0x1B,
-    OP_CK = 0x21, OP_SET = 0x22, OP_CMP = 0x23, OP_SAVE = 0x24, OP_COPY = 0x25, OP_CALC = 0x26, OP_CALC2 = 0x27,
-    OP_MESSAGE_ON = 0x2B, OP_AOT_SET = 0x2C, OP_DOOR_AOT_SE = 0x3B, OP_AOT_RESET = 0x46, OP_ITEM_AOT_SET = 0x4E,
-    OP_AOT_ON = 0x47, OP_SCE_KEY_CK = 0x4F, OP_SCE_TRG_CK = 0x50, OP_BGM_CONTROL = 0x51, OP_BGM_TABLE_SET = 0x57, OP_KEEP_ITEM_CK = 0x5E, OP_ITEM_LOST = 0x62,
-    OP_ITEM_GET = 0x76, OP_ITEM_CK_LOST = 0x88, OP_SCE_EM_SET = 0x44, OP_CUT_CHG = 0x29, OP_CUT_OLD = 0x2A,
-    OP_CUT_AUTO = 0x3C, OP_ESPR_ON = 0x3A, OP_ESPR_KILL = 0x4C,
-    OP_ESPR_ON2 = 0x64, OP_ESPR_KILL2 = 0x65,
-    OP_PLC_MOTION = 0x3F, OP_PLC_DEST = 0x40, OP_PLC_FLG = 0x43,
-    OP_PLC_ROT = 0x58, OP_PLC_CNT = 0x5B, OP_PLC_STOP = 0x66, OP_WORK_SET = 0x2E, OP_POS_SET = 0x32, OP_DIR_SET = 0x33,
-    OP_MEMBER_SET = 0x34, OP_MEMBER_SET2 = 0x35, OP_MEMBER_COPY = 0x3D, OP_MEMBER_CMP = 0x3E, OP_MEMBER_CALC = 0x55,
-    OP_MEMBER_CALC2 = 0x56, OP_WORK_COPY = 0x1D, OP_SCA_ID_SET = 0x37, OP_PLC_RET = 0x42,
-    OP_SPEED_SET = 0x2F, OP_ADD_SPEED = 0x30, OP_ADD_ASPEED = 0x31, OP_OBJ_MODEL_SET = 0x2D,
-    OP_MOVIE_ON = 0x6F, OP_SPLC_RET = 0x70, OP_SPLC_SCE = 0x71, OP_SCE_RND = 0x28, OP_CUT_REPLACE = 0x4B,
-    OP_AOT_SET_4P = 0x67, OP_DOOR_AOT_SET_4P = 0x68, OP_ITEM_AOT_SET_4P = 0x69,
-    OP_DIR_CK = 0x39, OP_CUT_BE_SET = 0x61, OP_ITEM_CMP = 0x81, OP_EM_POS_CK = 0x85, OP_POISON_CK = 0x86,
-    OP_BREAK_POINT = 0x1C, OP_WEAPON_CHG = 0x5A, OP_SE_VOL = 0x80, OP_FADE_SET = 0x53, OP_FADE_ADJUST = 0x74, OP_SHAKE_ON = 0x5C, OP_PLC_HEAL = 0x83, OP_POISON_CLR = 0x87, OP_EVT_NEXT2 = 0x89,
-    OP_FLR_SET = 0x38, OP_SUPER_SET = 0x48, OP_SUPER_RESET = 0x49, OP_SUPER_ON = 0x72, OP_PARTS_SET = 0x6E,
-    OP_RBJ_RESET = 0x6C, OP_PLC_NECK = 0x41, OP_KAGE_SET = 0x60, OP_COL_CHG_SET = 0x45, OP_PLC_GUN = 0x4A,
-    OP_PLC_GUN_EFF = 0x63, OP_LIGHT_POS_SET = 0x6A, OP_LIGHT_KIDO_SET = 0x6B, OP_LIGHT_COLOR_SET = 0x7C,
-    OP_LIGHT_POS_SET2 = 0x7D, OP_LIGHT_KIDO_SET2 = 0x7E, OP_LIGHT_COLOR_SET2 = 0x7F, OP_MIRROR_SET = 0x73,
-    OP_MIZU_DIV_SET = 0x5D, OP_SCR_MOVE = 0x6D, OP_LINE_START = 0x77, OP_LINE_MAIN = 0x78, OP_LINE_END = 0x79,
-    OP_DOOR_MODEL_SET = 0x4D, OP_ESPR_CONTROL = 0x52, OP_ESPR_TASK = 0x82, OP_ESPR3D_ON = 0x54,
-    OP_ESPR3D_ON2 = 0x75, OP_VIB_SET0 = 0x8A, OP_VIB_SET1 = 0x8B, OP_VIB_FADE_SET = 0x8C, OP_ST_MAP_HINT = 0x84,
-    OP_ITEM_AOT_SET2 = 0x8D, OP_SCE_EM_SET2 = 0x8E
+    OP_NOP = PE_RE2_OP_NOP_00, OP_EVT_END = PE_RE2_OP_EVT_END, OP_EVT_NEXT = PE_RE2_OP_EVT_NEXT, OP_EVT_CHAIN = PE_RE2_OP_EVT_CHAIN, OP_EVT_EXEC = PE_RE2_OP_EVT_EXEC, OP_EVT_KILL = PE_RE2_OP_EVT_KILL,
+    OP_IF = PE_RE2_OP_IFEL_CK, OP_ELSE = PE_RE2_OP_ELSE_CK, OP_ENDIF = PE_RE2_OP_ENDIF, OP_SLEEP = PE_RE2_OP_SLEEP, OP_SLEEPING = PE_RE2_OP_SLEEPING, OP_WSLEEP = PE_RE2_OP_WSLEEP,
+    OP_WSLEEPING = PE_RE2_OP_WSLEEPING, OP_FOR = PE_RE2_OP_FOR, OP_NEXT = PE_RE2_OP_NEXT, OP_WHILE = PE_RE2_OP_WHILE, OP_EWHILE = PE_RE2_OP_EWHILE, OP_DO = PE_RE2_OP_DO,
+    OP_EDWHILE = PE_RE2_OP_EDWHILE, OP_SWITCH = PE_RE2_OP_SWITCH, OP_CASE = PE_RE2_OP_CASE, OP_DEFAULT = PE_RE2_OP_DEFAULT, OP_ESWITCH = PE_RE2_OP_ESWITCH, OP_GOTO = PE_RE2_OP_GOTO,
+    OP_GOSUB = PE_RE2_OP_GOSUB, OP_RETURN = PE_RE2_OP_RETURN, OP_BREAK = PE_RE2_OP_BREAK, OP_FOR2 = PE_RE2_OP_FOR2,
+    OP_CK = PE_RE2_OP_CK, OP_SET = PE_RE2_OP_SET, OP_CMP = PE_RE2_OP_CMP, OP_SAVE = PE_RE2_OP_SAVE, OP_COPY = PE_RE2_OP_COPY, OP_CALC = PE_RE2_OP_CALC, OP_CALC2 = PE_RE2_OP_CALC2,
+    OP_MESSAGE_ON = PE_RE2_OP_MESSAGE_ON, OP_AOT_SET = PE_RE2_OP_AOT_SET, OP_DOOR_AOT_SE = PE_RE2_OP_DOOR_AOT_SET, OP_AOT_RESET = PE_RE2_OP_AOT_RESET, OP_ITEM_AOT_SET = PE_RE2_OP_ITEM_AOT_SET,
+    OP_AOT_ON = PE_RE2_OP_AOT_ON, OP_SCE_KEY_CK = PE_RE2_OP_SCE_KEY_CK, OP_SCE_TRG_CK = PE_RE2_OP_SCE_TRG_CK, OP_BGM_CONTROL = PE_RE2_OP_SCE_BGM_CONTROL, OP_BGM_TABLE_SET = PE_RE2_OP_SCE_BGMTBL_SET, OP_KEEP_ITEM_CK = PE_RE2_OP_KEEP_ITEM_CK, OP_ITEM_LOST = PE_RE2_OP_SCE_ITEM_LOST,
+    OP_ITEM_GET = PE_RE2_OP_SCE_ITEM_GET, OP_ITEM_CK_LOST = PE_RE2_OP_SCE_ITEM_LOST2, OP_SCE_EM_SET = PE_RE2_OP_SCE_EM_SET, OP_CUT_CHG = PE_RE2_OP_CUT_CHG, OP_CUT_OLD = PE_RE2_OP_CUT_OLD,
+    OP_CUT_AUTO = PE_RE2_OP_CUT_AUTO, OP_ESPR_ON = PE_RE2_OP_SCE_ESPR_ON, OP_ESPR_KILL = PE_RE2_OP_SCE_ESPR_KILL,
+    OP_ESPR_ON2 = PE_RE2_OP_SCE_ESPR_ON2, OP_ESPR_KILL2 = PE_RE2_OP_SCE_ESPR_KILL2,
+    OP_PLC_MOTION = PE_RE2_OP_PLC_MOTION, OP_PLC_DEST = PE_RE2_OP_PLC_DEST, OP_PLC_FLG = PE_RE2_OP_PLC_FLG,
+    OP_PLC_ROT = PE_RE2_OP_PLC_ROT, OP_PLC_CNT = PE_RE2_OP_PLC_CNT, OP_PLC_STOP = PE_RE2_OP_PLC_STOP, OP_WORK_SET = PE_RE2_OP_WORK_SET, OP_POS_SET = PE_RE2_OP_POS_SET, OP_DIR_SET = PE_RE2_OP_DIR_SET,
+    OP_MEMBER_SET = PE_RE2_OP_MEMBER_SET, OP_MEMBER_SET2 = PE_RE2_OP_MEMBER_SET2, OP_MEMBER_COPY = PE_RE2_OP_MEMBER_COPY, OP_MEMBER_CMP = PE_RE2_OP_MEMBER_CMP, OP_MEMBER_CALC = PE_RE2_OP_MEMBER_CALC,
+    OP_MEMBER_CALC2 = PE_RE2_OP_MEMBER_CALC2, OP_WORK_COPY = PE_RE2_OP_WORK_COPY, OP_SCA_ID_SET = PE_RE2_OP_SCA_ID_SET, OP_PLC_RET = PE_RE2_OP_PLC_RET,
+    OP_SPEED_SET = PE_RE2_OP_SPEED_SET, OP_ADD_SPEED = PE_RE2_OP_ADD_SPEED, OP_ADD_ASPEED = PE_RE2_OP_ADD_ASPEED, OP_OBJ_MODEL_SET = PE_RE2_OP_OBJ_MODEL_SET,
+    OP_MOVIE_ON = PE_RE2_OP_MOVIE_ON, OP_SPLC_RET = PE_RE2_OP_SPLC_RET, OP_SPLC_SCE = PE_RE2_OP_SPLC_SCE, OP_SCE_RND = PE_RE2_OP_SCE_RND, OP_CUT_REPLACE = PE_RE2_OP_CUT_REPLACE,
+    OP_AOT_SET_4P = PE_RE2_OP_AOT_SET_4P, OP_DOOR_AOT_SET_4P = PE_RE2_OP_DOOR_AOT_SET_4P, OP_ITEM_AOT_SET_4P = PE_RE2_OP_ITEM_AOT_SET_4P,
+    OP_DIR_CK = PE_RE2_OP_DIR_CK, OP_CUT_BE_SET = PE_RE2_OP_CUT_BE_SET, OP_ITEM_CMP = PE_RE2_OP_SCE_ITEM_CMP, OP_EM_POS_CK = PE_RE2_OP_SCE_EM_POS_CK, OP_POISON_CK = PE_RE2_OP_POISON_CK,
+    OP_BREAK_POINT = PE_RE2_OP_BREAK_POINT, OP_WEAPON_CHG = PE_RE2_OP_WEAPON_CHG, OP_SE_VOL = PE_RE2_OP_SE_VOL, OP_FADE_SET = PE_RE2_OP_SCE_FADE_SET, OP_FADE_ADJUST = PE_RE2_OP_SCE_FADE_ADJUST, OP_SHAKE_ON = PE_RE2_OP_SCE_SHAKE_ON, OP_PLC_HEAL = PE_RE2_OP_PLC_HEAL, OP_POISON_CLR = PE_RE2_OP_POISON_CLR, OP_EVT_NEXT2 = PE_RE2_OP_EVT_NEXT2,
+    OP_FLR_SET = PE_RE2_OP_FLR_SET, OP_SUPER_SET = PE_RE2_OP_SUPER_SET, OP_SUPER_RESET = PE_RE2_OP_SUPER_RESET, OP_SUPER_ON = PE_RE2_OP_SUPER_ON, OP_PARTS_SET = PE_RE2_OP_PARTS_SET,
+    OP_RBJ_RESET = PE_RE2_OP_RBJ_RESET, OP_PLC_NECK = PE_RE2_OP_PLC_NECK, OP_KAGE_SET = PE_RE2_OP_KAGE_SET, OP_COL_CHG_SET = PE_RE2_OP_COL_CHG_SET, OP_PLC_GUN = PE_RE2_OP_PLC_GUN,
+    OP_PLC_GUN_EFF = PE_RE2_OP_PLC_GUN_EFF, OP_LIGHT_POS_SET = PE_RE2_OP_LIGHT_POS_SET, OP_LIGHT_KIDO_SET = PE_RE2_OP_LIGHT_KIDO_SET, OP_LIGHT_COLOR_SET = PE_RE2_OP_LIGHT_COLOR_SET,
+    OP_LIGHT_POS_SET2 = PE_RE2_OP_LIGHT_POS_SET2, OP_LIGHT_KIDO_SET2 = PE_RE2_OP_LIGHT_KIDO_SET2, OP_LIGHT_COLOR_SET2 = PE_RE2_OP_LIGHT_COLOR_SET2, OP_MIRROR_SET = PE_RE2_OP_MIRROR_SET,
+    OP_MIZU_DIV_SET = PE_RE2_OP_MIZU_DIV_SET, OP_SCR_MOVE = PE_RE2_OP_SCE_SCR_MOVE, OP_LINE_START = PE_RE2_OP_SCE_LINE_START, OP_LINE_MAIN = PE_RE2_OP_SCE_LINE_MAIN, OP_LINE_END = PE_RE2_OP_SCE_LINE_END,
+    OP_DOOR_MODEL_SET = PE_RE2_OP_DOOR_MODEL_SET, OP_ESPR_CONTROL = PE_RE2_OP_SCE_ESPR_CONTROL, OP_ESPR_TASK = PE_RE2_OP_SCE_ESPR_TASK, OP_ESPR3D_ON = PE_RE2_OP_SCE_ESPR3D_ON,
+    OP_ESPR3D_ON2 = PE_RE2_OP_SCE_ESPR3D_ON2, OP_VIB_SET0 = PE_RE2_OP_VIB_SET0, OP_VIB_SET1 = PE_RE2_OP_VIB_SET1, OP_VIB_FADE_SET = PE_RE2_OP_VIB_FADE_SET, OP_ST_MAP_HINT = PE_RE2_OP_ST_MAP_HINT,
+    OP_ITEM_AOT_SET2 = PE_RE2_OP_ITEM_AOT_SET2, OP_SCE_EM_SET2 = PE_RE2_OP_SCE_EM_SET2
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -1135,7 +1137,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_PARTS_SET: {                                   /* SCE2.C Parts_set: one field (ins[3]) of part ins[2] */
+    case OP_PARTS_SET: {                                   /* SCE1.C Parts_set: one field (ins[3]) of part ins[2] */
         PeReLooks *lk = &vm->run->looks;                   /* of the work, the latest kept */
         if (t->work >= 0) {
             const PeRePartEdit e = {(uint8_t)t->work, (int8_t)ins[2], (int8_t)ins[3], s16(ins + 4)};
@@ -2248,22 +2250,21 @@ void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor
     for (int i = 0; i < run->looks.nparts; i++) {
         const PeRePartEdit *e = &run->looks.part_edit[i];
         if (e->work != work || e->part < 0 || e->part >= 32) continue;
-        if (e->field == 0) {                               /* Be_flg: 0 hides the part */
-            if (e->value) actor->part_hidden &= ~(1u << e->part);
+        /* Parts_set's field numbers are PARTS_*, not the work's MEMBER_* numbers (SCENARIO.H) */
+        if (e->field == PE_RE2_PARTS_BE_FLAG0) {           /* Be_flg's low half: PARTS_BE_PRESENT draws it */
+            if (e->value & PE_RE2_PARTS_BE_PRESENT) actor->part_hidden &= ~(1u << e->part);
             else actor->part_hidden |= 1u << e->part;
             continue;
         }
-        const int pos = e->field >= PE_RE_MEMBER_POS_X && e->field <= PE_RE_MEMBER_POS_Z;
-        const int rot = e->field >= 14 && e->field <= 16;
-        if (!pos && !rot) continue;                        /* other members: kept, not drawn */
+        if (e->field < PE_RE2_PARTS_CDIR_X || e->field > PE_RE2_PARTS_CDIR_Z)
+            continue;                                      /* colour, Be_flg's high half: kept, not drawn */
         int k = 0;
         while (k < actor->nedits && actor->edit[k].part != e->part) k++;
         if (k == PE_RE_ACTOR_EDITS) continue;
         if (k == actor->nedits) actor->edit[actor->nedits++] = (PeReActorPartEdit){.part = (uint8_t)e->part};
         PeReActorPartEdit *d = &actor->edit[k];
-        const int axis = e->field - (pos ? PE_RE_MEMBER_POS_X : 14);
-        if (pos) d->pos[axis] = e->value, d->pos_set |= (uint8_t)(1u << axis);
-        else d->rot[axis] = e->value, d->rot_set |= (uint8_t)(1u << axis);
+        const int axis = e->field - PE_RE2_PARTS_CDIR_X;   /* the part's Cdir: its turn, fed to RotMatrix */
+        d->rot[axis] = e->value, d->rot_set |= (uint8_t)(1u << axis);
     }
     if (work >= 2 && work - 2 < PE_RE_ENEMIES_MAX) {
         const PeRePartCommand *parts = run->enemy_parts[work - 2];
