@@ -30,6 +30,14 @@ static bool test_wait(SDL_GPUDevice *device,bool all,SDL_GPUFence *const *fences
     bool done=SDL_WaitForGPUFences(device,all,fences,count);
     return fail_wait?false:done;
 }
+static bool test_wait_idle(SDL_GPUDevice *device) {
+    bool done=SDL_WaitForGPUIdle(device);
+    return fail_wait?false:done;
+}
+static bool test_submit_unfenced(SDL_GPUCommandBuffer *cmd) {
+    if(fail_submit){SDL_CancelGPUCommandBuffer(cmd);return false;}
+    return SDL_SubmitGPUCommandBuffer(cmd);
+}
 static SDL_GPUFence *test_submit(SDL_GPUCommandBuffer *cmd) {
     if(fail_submit){SDL_CancelGPUCommandBuffer(cmd);return NULL;}
     return SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
@@ -48,6 +56,8 @@ static bool test_swapchain_params(
 #define SDL_AcquireGPUCommandBuffer test_acquire
 #define SDL_MapGPUTransferBuffer test_map
 #define SDL_WaitForGPUFences test_wait
+#define SDL_WaitForGPUIdle test_wait_idle
+#define SDL_SubmitGPUCommandBuffer test_submit_unfenced
 #define SDL_SubmitGPUCommandBufferAndAcquireFence test_submit
 #define SDL_SetGPUSwapchainParameters test_swapchain_params
 #include "../third_party/psyz/psyz/src/platform/sdl3_gpu.c"
@@ -55,6 +65,8 @@ static bool test_swapchain_params(
 #undef SDL_AcquireGPUCommandBuffer
 #undef SDL_MapGPUTransferBuffer
 #undef SDL_WaitForGPUFences
+#undef SDL_WaitForGPUIdle
+#undef SDL_SubmitGPUCommandBuffer
 #undef SDL_SubmitGPUCommandBufferAndAcquireFence
 #undef SDL_SetGPUSwapchainParameters
 /* Exercise the production waiter with a real, permanently hidden swapchain.
