@@ -122,6 +122,10 @@ int pe_re_flag(const PeReFlags *f, unsigned group, unsigned bit);
 void pe_re_flag_set(PeReFlags *f, unsigned group, unsigned bit, int on);
 /* Bit index in PE_RE_FG_MAP for (stage, room), or -1 if out of range (stage >= 8 or room >= 32). */
 int pe_re_map_bit(unsigned stage, unsigned room);
+/* SND.C Snd_se_stad: the waves (one-based, the importer's waveNN) that SE `se` of a bank plays, from the
+ * bank's EDT table and its VAB header ("pBAV"). 0 when the entry is empty or doesn't fit. */
+unsigned pe_re_se_waves(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
+                        uint8_t out[8]);
 
 typedef struct { uint8_t id, sce, sat; uint8_t data[6]; } PeReReset;
 

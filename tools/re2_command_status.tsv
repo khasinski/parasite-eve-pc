@@ -53,7 +53,7 @@
 0x33	matched
 0x34	matched	the field sizes as ENEMY_WORK: a byte field keeps the low byte, MEMBER_SPD_X_BYTE is Spd_x's low byte
 0x35	matched	as Member_set, from a work variable
-0x36	approximate	the room's bank (2) picks its waves as SND.C Snd_se_stad: the EDT entry (RDT section 0) gives program, tone and the extra tones, the VAB header (section 1) each tone's wave; the tone's pitch, volume and the 3D position are not applied. A door's script plays bank 0 (DOOR.C Door_snd_trans), whose EDT the PC door file's first 16 bytes probably hold but the importer doesn't keep, so sound n is still taken as wave n + 1 (unchecked in game)
+0x36	approximate	the room's bank (2) picks its waves as SND.C Snd_se_stad: the EDT entry (RDT section 0) gives program, tone and the extra tones, the VAB header (section 1) each tone's wave; the tone's pitch, volume and the 3D position are not applied. A door's script plays bank 0 (DOOR.C Door_snd_trans) the same way, from the door file's first 16 bytes (the importer's EDT0, read as the PS1's DOOR_SND_HEAD cut down) and its VAB; a door imported before EDT0 was kept, or an entry that names no wave, falls back to wave n + 1. That PC layout is unchecked against the disc
 0x37	matched	box ins[1] + 1 keeps its low 7 Id bits and takes the record's top bits (pe_imp_re2_collision_set_id)
 0x38	approximate	records floor ins[1] on (mode 1 clears its 0x80) or off for the host; the bound is RE-Play's table, not the room's floor count
 0x39	approximate	Goto00_ck line for line, but Direction_ck goes through libgte catan, which the decomp lacks; RE-Play uses atan2 and can round one unit apart

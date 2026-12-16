@@ -1,5 +1,5 @@
 /* Resident Evil door transitions as DoorScene records (pe_imp_logic.h).
- *   RE2  COMMON/DOOR/DOORnn.DO2: 16 bytes, then a VAB (its header, 8 bytes, its samples; the total
+ *   RE2  COMMON/DOOR/DOORnn.DO2: 16 bytes (EDT0, the sound table's head), then a VAB (its header, 8 bytes, its samples; the total
  *        at +12 of the header leaves out those 8), then from the next 2 KB boundary the scene
  *        (animation, the door model, its TIM). VAB0 keeps the VAB with the gap as stored.
  *        The samples are also cataloged as Sounds in bank "doornn".
@@ -47,6 +47,7 @@ int pe_imp_emit_re_door(PeImpSink *sink, unsigned game, const char *path, const 
             if (why && n) snprintf(why, n, "%s: a damaged sound bank", path);
             return -1;
         }
+        pe_imp_logic_add(b, PE_IMP_DOOR_EDT0, 0, data, 16);
         pe_imp_logic_add(b, PE_IMP_DOOR_VAB0, 0, data + 16, vab + 8);
         uint32_t scene = (16 + vab + 8 + 2047) & ~2047u;
         if (scene < size) pe_imp_logic_add(b, PE_IMP_DOOR_SCN0, 0, data + scene, size - scene);

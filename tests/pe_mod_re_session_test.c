@@ -13,6 +13,7 @@
 #include "pe_imp_logic.h"
 #include "pe_imp_room.h"
 #include "pe_re_battle.h"
+#include "pe_re_door.h"
 #include "pe_re_movie.h"
 #include "pe_re_music.h"
 #include "pe_re_save.h"
@@ -1663,6 +1664,35 @@ static void note_map_hint(void *ctx, unsigned map) { (void)ctx; s_map_hint = map
 /* SCE2.C's room opcodes: the lights (this cut's and a named cut's), Mirror_set, Mizu_div_set,
  * Sce_scr_move, the line moves (for the frame), Door_model_set, Sce_espr_control / espr3d / espr_task,
  * St_map_hint. */
+/* A door file's sounds: Se_on(0, n) through the file's head (EDT0, read as DOOR_SND_HEAD cut down) and
+ * its VAB, as SND.C Snd_se_stad; wave n + 1 where there's no table or it names no wave. */
+static void test_door_sounds(void) {
+    static uint8_t vab[0x820 + 512];
+    memset(vab, 0, sizeof vab);
+    memcpy(vab, "pBAV", 4);
+    vab[18] = 1, vab[22] = 3;                                            /* 1 program, 3 waves */
+    vab[0x820 + 1 * 32 + 22] = 3, vab[0x820 + 2 * 32 + 22] = 1, vab[0x820 + 3 * 32 + 22] = 2;   /* tones 1-3 */
+    static const uint8_t head[16] = {
+        0, 0, 0x10, 0x20,                                                /* SE 0: program 0, tone 1 and one more */
+        1, 0, 0x30, 0,                                                   /* SE 1: tone 3 */
+        16, 0, 0, 0, 0, 0, 0, 0};                                        /* Vh_offset 16, Pad */
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    pe_imp_logic_add(b, PE_IMP_DOOR_EDT0, 0, head, sizeof head);
+    pe_imp_logic_add(b, PE_IMP_DOOR_VAB0, 0, vab, sizeof vab);
+    PeImpRoomLogic *l = pe_imp_logic_finish(b);
+    uint8_t w[8];
+    CHECK(l && pe_re_door_se_waves(l, 0, w) == 2 && w[0] == 3 && w[1] == 1);
+    CHECK(pe_re_door_se_waves(l, 1, w) == 1 && w[0] == 2);             /* the closing sound */
+    CHECK(pe_re_door_se_waves(l, 2, w) == 1 && w[0] == 3);             /* past the table: n + 1 */
+    free(l);
+    b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);                         /* imported before EDT0 was kept */
+    pe_imp_logic_add(b, PE_IMP_DOOR_VAB0, 0, vab, sizeof vab);
+    l = pe_imp_logic_finish(b);
+    CHECK(l && pe_re_door_se_waves(l, 0, w) == 1 && w[0] == 1);
+    CHECK(pe_re_door_se_waves(NULL, 4, w) == 1 && w[0] == 5);
+    free(l);
+}
+
 /* A door file's scene (DOOR.C): its script on tasks 10-13, its models, sounds and layer change. */
 static void test_door_scene(void) {
     static const uint8_t script[] = {
@@ -3348,6 +3378,7 @@ int main(int argc, char **argv) {
     test_actor_looks();
     test_room_looks();
     test_door_scene();
+    test_door_sounds();
     test_espr3d_effects();
     test_room_light_sampling();
     test_floor_surface_footsteps();

@@ -17,9 +17,11 @@
  * the next room goes up, and it fades in.
  *
  * Sounds: the door file's bank is the importer's sound/door<nn>, its waves numbered from 1. Se_on names a
- * sound by its number in the bank's EDT table, which the PC file doesn't carry where the PS1's does; sound
- * n is taken as wave n + 1, and the closing sound (SE 1) as wave 2. That mapping is a guess, listed in
- * tools/re2_command_status.tsv. */
+ * sound by its number in the bank's EDT table (SND.C Snd_se_stad), and the closing sound is SE 1. The PS1
+ * file starts with that table (DOOR.H DOOR_SND_HEAD); the PC's keeps 16 bytes there (the importer's EDT0),
+ * read the same way: entry, program, tones, waves from the VAB header. Where a door has no EDT0 (imported
+ * before it was kept) or its entry names no wave, sound n falls back to wave n + 1. The PC layout is read
+ * from the PS1 code, not yet checked against the disc; listed in tools/re2_command_status.tsv. */
 #include "pe_imp_logic.h"
 #include "pe_re_scd.h"
 
@@ -34,6 +36,9 @@ PeReDoorStep pe_re_door_step(void);
 int pe_re_door_busy(void);
 int pe_re_door_scene_playing(void);      /* the door file's scene is up (not the fallback) */
 void pe_re_door_cancel(void);            /* drop it at once: no fade, sounds released, the scene gone */
+/* The waves SE `se` of a door file's bank plays (see Sounds above); the n + 1 fallback when `l` has no
+ * table that names one. */
+unsigned pe_re_door_se_waves(const PeImpRoomLogic *l, unsigned se, uint8_t out[8]);
 
 /* The door file's scene and model ids in the store, "re2:door/0a" and "re2:doormodel/0a" for Dtex_type
  * 10. 55 and up reuse DOOR00, as the door sounds do. */

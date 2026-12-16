@@ -79,6 +79,33 @@ static void cue(unsigned wave) {
     }
 }
 
+/* The PC file's 16-byte head (EDT0), read as the PS1's DOOR_SND_HEAD cut down: the EDT table, then
+ * Vh_offset, which points just past the head at the VAB. Where a word that would be Vh_offset reads 16
+ * the table stops before it; otherwise all 16 bytes are taken as table. */
+static uint32_t edt_len(const uint8_t *h, uint32_t n) {
+    if (n < 16) return n;
+    for (uint32_t at = 4; at <= 12; at += 4)
+        if ((h[at] | h[at + 1] << 8 | (uint32_t)h[at + 2] << 16 | (uint32_t)h[at + 3] << 24) == 16) return at;
+    return 16;
+}
+
+unsigned pe_re_door_se_waves(const PeImpRoomLogic *l, unsigned se, uint8_t out[8]) {
+    uint32_t el = 0, vl = 0;
+    const uint8_t *edt = l ? pe_imp_logic_section(l, PE_IMP_DOOR_EDT0, NULL, &el) : NULL;
+    const uint8_t *vh = l ? pe_imp_logic_section(l, PE_IMP_DOOR_VAB0, NULL, &vl) : NULL;
+    const unsigned n = pe_re_se_waves(edt, edt_len(edt, el), se, vh, vl, out);
+    if (n) return n;
+    out[0] = (uint8_t)(se + 1);                         /* no table, or it doesn't name a wave: the old guess */
+    return se < 0xFF ? 1 : 0;
+}
+
+/* SE `se` of the door file's bank (Se_on(0, se), Snd_se_stad(se << 16)) */
+static void cue_se(unsigned se) {
+    uint8_t waves[8];
+    const unsigned n = pe_re_door_se_waves(s.logic, se, waves);
+    for (unsigned k = 0; k < n; k++) cue(waves[k]);
+}
+
 static void play_cues(void) {
     const PeAssetsApi *a = pe_service_get("assets", 1);
     const PeFieldAudioApi *audio = field_audio();
@@ -200,7 +227,7 @@ static PeReDoorStep scene_step(int f) {
     int running = 1;
     for (int t = 0; t < DOOR_TICKS && running; t++) {
         running = pe_re_scd_door_tick(s.scene, s.size, s.flags, NULL, &s.run);
-        for (unsigned i = 0; i < s.run.door_se_count && i < sizeof s.run.door_se; i++) cue(s.run.door_se[i] + 1u);
+        for (unsigned i = 0; i < s.run.door_se_count && i < sizeof s.run.door_se; i++) cue_se(s.run.door_se[i]);
         s.run.door_se_count = 0;
     }
     play_cues();
@@ -210,7 +237,7 @@ static PeReDoorStep scene_step(int f) {
         return f == 0 ? PE_RE_DOOR_SWAP : PE_RE_DOOR_RUNNING;
     }
     if (running) pe_mod_log("pe_re_play", "door: the scene ran %d frames without ending; cut off", f);
-    if (s.run.door_close_sound) cue(2);                  /* Door_exit: Snd_se_stad(0x10000), the bank's SE 1 */
+    if (s.run.door_close_sound) cue_se(1);                  /* Door_exit: Snd_se_stad(0x10000), the bank's SE 1 */
     play_cues();
     scene_off();                                         /* Door_exit: black at once (Fade_adjust) */
     s.mode = MODE_SCENE_IN, s.in_frame = 0;

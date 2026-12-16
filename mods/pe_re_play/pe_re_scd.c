@@ -77,27 +77,34 @@ typedef struct {
     int door;                                  /* a door file's script (DOOR.C): tasks 10-13 are run->task[0-3] */
 } Vm;
 
-/* SND.C Snd_se_stad for the room's bank (2, ROOM.C's pEdt0 and pVh0: RDT sections 0 and 1): SE `se`'s
- * 4-byte EDT entry (id_check, pan_prog, tone_pri, monopoly; all 0xFF for none) names program
- * pan_prog & 0x7F, tone tone_pri >> 4 and monopoly >> 5 more tones after it; each tone's VagAtr in the
- * VAB header (0x820 + program * 512 + tone * 32) holds its wave, one-based, at +22 (the importer's
- * waveNN). Returns how many waves it wrote to `out`. */
-static unsigned room_se_waves(const Vm *vm, unsigned se, uint8_t out[8])
+/* SND.C Snd_se_stad: SE `se`'s 4-byte EDT entry (id_check, pan_prog, tone_pri, monopoly; all 0xFF for
+ * none) names program pan_prog & 0x7F, tone tone_pri >> 4 and monopoly >> 5 more tones after it; each
+ * tone's VagAtr in the VAB header (0x820 + program * 512 + tone * 32) holds its wave, one-based, at +22
+ * (the importer's waveNN). Returns how many waves it wrote to `out`. */
+unsigned pe_re_se_waves(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
+                        uint8_t out[8])
 {
-    uint32_t eo, el, vo, vl;
-    if (pe_imp_rdt_section(vm->rdt, vm->size, 0, &eo, &el) || pe_imp_rdt_section(vm->rdt, vm->size, 1, &vo, &vl) ||
-        (se + 1) * 4 > el || vl < 0x820 || memcmp(vm->rdt + vo, "pBAV", 4)) return 0;
-    const uint8_t *e = vm->rdt + eo + se * 4, *vh = vm->rdt + vo;
+    if (!edt || !vh || (se + 1) * 4 > edt_len || vh_len < 0x820 || memcmp(vh, "pBAV", 4)) return 0;
+    const uint8_t *e = edt + se * 4;
     if (e[0] == 0xFF && e[1] == 0xFF && e[2] == 0xFF && e[3] == 0xFF) return 0;
     const unsigned program = e[1] & 0x7F, waves = le16(vh + 22);
     unsigned tone = e[2] >> 4, n = 0;
-    for (unsigned k = 0; k <= (unsigned)(e[3] >> 5) && tone < 16; k++, tone++) {
+    for (unsigned k = 0; k <= (unsigned)(e[3] >> 5) && tone < 16 && n < 8; k++, tone++) {
         const uint32_t at = 0x820 + program * 512 + tone * 32;
-        if (at + 24 > vl) break;
+        if (at + 24 > vh_len) break;
         const unsigned wave = le16(vh + at + 22);
         if (wave && wave <= waves) out[n++] = (uint8_t)wave;
     }
     return n;
+}
+
+/* the room's bank (2, ROOM.C's pEdt0 and pVh0: RDT sections 0 and 1) */
+static unsigned room_se_waves(const Vm *vm, unsigned se, uint8_t out[8])
+{
+    uint32_t eo, el, vo, vl;
+    if (pe_imp_rdt_section(vm->rdt, vm->size, 0, &eo, &el) || pe_imp_rdt_section(vm->rdt, vm->size, 1, &vo, &vl))
+        return 0;
+    return pe_re_se_waves(vm->rdt + eo, el, se, vm->rdt + vo, vl, out);
 }
 
 /* procedure `proc` of script `script` (0 init, 1 main): where it starts in the room file, or 0 */
