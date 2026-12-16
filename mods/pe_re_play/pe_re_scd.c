@@ -823,9 +823,13 @@ static int step(Vm *vm, PeReScdTask *t) {
         if ((t->work == 0 || t->work == 1) && clip_mode_ok(ins[1])) {   /* the player, the partner: Spl_Scenario */
             vm->run->pl_motion[t->work] = scripted_clip(ins, 1);
             *member(vm, t, PE_RE_MEMBER_SCE_FLAGS) = ins[3];
+            *member(vm, t, PE_RE_MEMBER_SCE_FREE0) = *member(vm, t, PE_RE_MEMBER_SCE_FREE1) = 0;
+            *member(vm, t, PE_RE_MEMBER_ROUTINE0) = 4, *member(vm, t, PE_RE_MEMBER_ROUTINE1) = ins[1];
+            *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 1) = *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 2) = 0;
             vm->run->actor_stopped[t->work] = 0;
             vm->run->arrived[t->work] = 0;
             if (t->work == 0) vm->run->player_dest.moving = 0;      /* the clip replaces a walk (Routine_1) */
+            else vm->run->partner_dest = (PeReActorDestination){0};
             t->pc += n;
             return CONTINUE;
         }
@@ -833,6 +837,8 @@ static int step(Vm *vm, PeReScdTask *t) {
             goto unsupported;
         vm->run->scene[t->work - 2] = scripted_clip(ins, (uint16_t)*member(vm, t, PE_RE_MEMBER_ID) >= 0x40);
         *member(vm, t, PE_RE_MEMBER_SCE_FLAGS) = ins[3];
+        *member(vm, t, PE_RE_MEMBER_SCE_FREE0) = *member(vm, t, PE_RE_MEMBER_SCE_FREE1) = 0;   /* as the game; its
+                                                            * Routine word (4, mode) stays the stand-ins' here */
         vm->run->actor_stopped[t->work] = 0;
         vm->run->arrived[t->work] = 0;
         vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
@@ -874,23 +880,27 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_PLC_DEST: {                                    /* SCE2.C Plc_dest: actor routine, arrival flag, and two mode-specific operands */
         PeReScdRun *r = vm->run;
         const int16_t x = s16(ins + 4), z = s16(ins + 6);
-        const int scenario_turn = ins[2] == PE_RE_DEST_TURN && enemy_work(t->work) &&
-            (uint16_t)*member(vm, t, PE_RE_MEMBER_ID) >= 0x40;
-        if (t->work == 0 || scenario_turn || (enemy_work(t->work) && walking_mode(ins[2]))) {
-            PeReActorDestination *dest = t->work == 0 ? &r->player_dest : &r->enemy_dest[t->work - 2];
+        const int partner = t->work == 1;
+        const int scenario_turn = ins[2] == PE_RE_DEST_TURN && (partner ||
+            (enemy_work(t->work) && (uint16_t)*member(vm, t, PE_RE_MEMBER_ID) >= 0x40));
+        if (t->work == 0 || scenario_turn || ((partner || enemy_work(t->work)) && walking_mode(ins[2]))) {
+            PeReActorDestination *dest = t->work == 0 ? &r->player_dest : partner ? &r->partner_dest : &r->enemy_dest[t->work - 2];
+            PeReSceneMotion *clip = partner ? &r->pl_motion[1] : t->work ? &r->scene[t->work - 2] : NULL;
             *dest = (PeReActorDestination){.moving = 1, .owned = 1, .mode = ins[2], .arrival = (uint16_t)(ins[3] + 1), .x = x, .z = z};
             const int id = (uint16_t)*member(vm, t, PE_RE_MEMBER_ID);
-            /* People (0x40 up) and the player walk as RE2's scenario routine does; zombies keep the shared step. */
+            /* People (0x40 up), the partner and the player walk as RE2's scenario routine does (Subpl rows:
+             * Id + 0x10 under 0x10, Id - 0x40 for people); zombies keep the shared step. */
             if (t->work == 0) retail_walk(dest, r->player_row ? r->player_row : -1);
             else if (id >= 0x40) retail_walk(dest, id - 0x40);
+            else if (partner && id < 0x10) retail_walk(dest, id + 0x10);
             *member(vm, t, PE_RE_MEMBER_DEST_X) = x;
             *member(vm, t, PE_RE_MEMBER_DEST_Z) = z;
             r->arrived[t->work] = 0;
             r->actor_stopped[t->work] = 0;
             pe_re_flag_set(vm->flags, 5, ins[3], 0);
-            if (t->work && r->scene[t->work - 2].direct) r->scene[t->work - 2] = (PeReSceneMotion){0};
-            if (t->work && dest->retail) {          /* Spl_sce04-09: the walk, or 07/08's back step */
-                r->scene[t->work - 2] = walk_clip(dest->mode);
+            if (clip && clip->direct) *clip = (PeReSceneMotion){0};
+            if (clip && dest->retail) {             /* Spl_sce04-09: the walk, or 07/08's back step */
+                *clip = walk_clip(dest->mode);
                 *member(vm, t, PE_RE_MEMBER_SCE_FLAGS) &= ~0x80;
             }
             if (t->work == 0) r->pl_motion[0] = (PeReSceneMotion){0};
@@ -928,7 +938,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         if (look_actor(t->work) >= 0) vm->run->looks.neck[t->work].flags = 0;   /* Neck_flg 0: the head comes back */
         if (t->work == 0) release_player(vm->run);
-        if (t->work == 1) vm->run->pl_motion[1] = (PeReSceneMotion){0};
+        if (t->work == 1) vm->run->pl_motion[1] = (PeReSceneMotion){0}, vm->run->partner_dest = (PeReActorDestination){0};
         if (enemy_work(t->work)) {
             vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
             if (vm->run->scene[t->work - 2].direct) vm->run->scene[t->work - 2] = (PeReSceneMotion){0};
@@ -977,6 +987,8 @@ static int step(Vm *vm, PeReScdTask *t) {
             int16_t *w = r->works[1];
             memset(w, 0, sizeof r->works[1]);
             r->actor_stopped[1] = r->arrived[1] = 0;
+            r->partner_dest = (PeReActorDestination){0}, r->pl_motion[1] = (PeReSceneMotion){0};
+            r->partner_model_type = ins[8];
             em_set_work(w, ins);
         } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
             int16_t *w = r->works[slot];
@@ -1616,6 +1628,31 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             actor->part_y[2] = (int16_t)(scene_part_delta(frame, 47, 7, 12) + scene_part_delta(frame, 54, 6, 11));
         }
     }
+    /* The partner (work 1, from Sce_em_set's Em_no 0xFF): its placement's slot 0xFF, posed by a scripted
+     * clip or walk (pl_motion[1], partner_dest) as a person enemy is */
+    const int16_t *pw = run->works[1];
+    const PeReSceneMotion *pm = &run->pl_motion[1];
+    if (count < max && pw[0] && (pm->active || run->partner_dest.owned)) {
+        PeReSceneActor *actor = &out[count++];
+        int wx = pw[PE_RE_MEMBER_POS_X], wy = pw[PE_RE_MEMBER_POS_Y], wz = pw[PE_RE_MEMBER_POS_Z];
+        int wrx = pw[14], wry = pw[PE_RE_MEMBER_CDIR_Y], wrz = pw[16];
+        pe_re_scd_world_rot(run, 1, &wx, &wy, &wz, &wrx, &wry, &wrz);
+        uint8_t tint[3] = {255, 255, 255};
+        pe_re_scd_color_tint(run, 1, tint);
+        *actor = (PeReSceneActor){
+            .slot = 0xFF, .kind = (uint8_t)pw[PE_RE_MEMBER_ID], .move = pm->move, .frame = pm->elapsed,
+            .direct = pm->direct, .start_frame = pm->start_frame, .destination_pose = !pm->active,
+            .room_clip = pm->direct && pm->bank == PE_RE_CLIP_ROOM, .loop = pm->direct && pm->loop,
+            .reverse = pm->direct && !pm->routine && (pw[PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0,
+            .clip_bank = pm->direct ? pm->bank : PE_RE_CLIP_LEGACY,
+            .own_from_player = (run->partner_model_type & 0x40) != 0,
+            .x = (int16_t)wx, .y = (int16_t)wy, .z = (int16_t)wz,
+            .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
+            .color_tint = {tint[0], tint[1], tint[2]}, .field_pose = 1
+        };
+        pe_re_scd_neck_turn(run, 1, &actor->neck_yaw, &actor->neck_pitch);
+        pe_re_scd_part_edits(run, 1, actor);
+    }
     return count;
 }
 
@@ -2103,21 +2140,24 @@ int pe_re_actor_destination_step(PeReActorDestination *dest, double *x, double *
     return 0;
 }
 
+/* The enemies' and the partner's (work 1, slot PE_RE_ENEMIES_MAX here) scripted walks. */
 static void step_enemy_destinations(PeReScdRun *run) {
-    for (unsigned slot = 0; slot < PE_RE_ENEMIES_MAX; slot++) {
-        PeReActorDestination *dest = &run->enemy_dest[slot];
-        int16_t *work = run->works[2 + slot];
-        if (!dest->moving || !work[0] || run->em_dead[slot] || run->actor_stopped[2 + slot]) continue;
+    for (unsigned slot = 0; slot <= PE_RE_ENEMIES_MAX; slot++) {
+        const int partner = slot == PE_RE_ENEMIES_MAX, wn = partner ? 1 : 2 + (int)slot;
+        PeReActorDestination *dest = partner ? &run->partner_dest : &run->enemy_dest[slot];
+        PeReSceneMotion *clip = partner ? &run->pl_motion[1] : &run->scene[slot];
+        int16_t *work = run->works[wn];
+        if (!dest->moving || !work[0] || (!partner && run->em_dead[slot]) || run->actor_stopped[wn]) continue;
         double x = work[PE_RE_MEMBER_POS_X], z = work[PE_RE_MEMBER_POS_Z];
         int facing = work[PE_RE_MEMBER_CDIR_Y];
         const int phase = dest->phase;
         if (pe_re_actor_destination_step(dest, &x, &z, &facing)) {
-            run->arrived[2 + slot] = dest->arrival;
+            run->arrived[wn] = dest->arrival;
             dest->moving = 0;
             /* Routine_1 6: the actor's idle loop (Spl_sce06, move 2) until the script moves it again */
-            if (dest->retail && run->scene[slot].routine) run->scene[slot] = routine_clip(PE_RE_CLIP_SUB0, 2);
+            if (dest->retail && clip->routine) *clip = routine_clip(PE_RE_CLIP_SUB0, 2);
         } else if (dest->retail && dest->mode == 5 && dest->phase != phase) {
-            run->scene[slot] = routine_clip(PE_RE_CLIP_SUB0, 1);  /* Spl_sce05 runs once facing the point */
+            *clip = routine_clip(PE_RE_CLIP_SUB0, 1);  /* Spl_sce05 runs once facing the point */
         }
         work[PE_RE_MEMBER_POS_X] = (int16_t)lround(x);
         work[PE_RE_MEMBER_POS_Z] = (int16_t)lround(z);

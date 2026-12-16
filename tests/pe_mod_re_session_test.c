@@ -656,6 +656,37 @@ static void test_person_walk_clips(void) {
     }
 }
 
+/* The partner (work 1, Em_no 0xFF) walks on Plc_dest as a person does (SCE2.C Plc_dest, Spl_sce04-06),
+ * drawn as its placement's slot 0xFF; Plc_motion's clip then replaces the walk. */
+static void test_partner_walk(void) {
+    const uint8_t code[] = {
+        0x44, 0, 0xff, 0x48, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0x08, 0, 0, 0, 0,   /* partner Kendo, back to x+ */
+        0x2e, 2, 0,                                                    /* work: the partner */
+        0x40, 0, 4, 0x10, 0xe8, 0x03, 0, 0                             /* plc_dest: walk to x 1000 */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.partner_dest.moving && run.partner_dest.retail && run.partner_dest.mode == 4);
+    PeReSceneActor actors[17];
+    int n = pe_re_scd_scene_actors(&run, actors, 17);
+    const PeReSceneActor *a = find_actor(actors, n, 0xFF);
+    CHECK(a && a->kind == 0x48 && a->direct && a->clip_bank == PE_RE_CLIP_SUB0 && a->move == 0 && a->loop);
+    int ticks = 0;
+    for (; ticks < 400 && run.partner_dest.moving; ticks++) pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(ticks < 400 && abs(run.works[1][PE_RE_MEMBER_POS_X] - 1000) < 100 && run.arrived[1] == 0x11);
+    n = pe_re_scd_scene_actors(&run, actors, 17);
+    a = find_actor(actors, n, 0xFF);
+    CHECK(a && a->clip_bank == PE_RE_CLIP_SUB0 && a->move == 2);   /* Spl_sce06's idle */
+    CHECK(!find_actor(actors, n, 0));                             /* no enemy 0 here */
+    free(room);
+    printf("ok: the partner walks on plc_dest\n");
+}
+
 static void test_kendo_player_control(const char *store) {
     static PeReSession s;
     char why[128] = "";
@@ -2850,6 +2881,7 @@ int main(int argc, char **argv) {
     test_entrance_routines();
     test_travel_routines();
     test_partner_em_set();
+    test_partner_walk();
     test_cutscene_turn();
     test_person_walk_clips();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");

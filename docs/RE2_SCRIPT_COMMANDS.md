@@ -81,8 +81,8 @@ approximate. 0 record sizes disagree.
 | 0x3C | Cut_auto | SCE1.C:959 | 2 / 2 | `OP_CUT_AUTO` | matched |
 | 0x3D | Member_copy | SCE1.C:2019 | - / 3 | `OP_MEMBER_COPY` | approximate: depends on RE-Play's member() map of the work fields |
 | 0x3E | Member_cmp | SCE1.C:2046 | - / 6 | `OP_MEMBER_CMP` | approximate: depends on RE-Play's member() map of the work fields |
-| 0x3F | Plc_motion | SCE2.C:745 | 4 / 4 | `OP_PLC_MOTION` | approximate: not compared line by line yet |
-| 0x40 | Plc_dest | SCE2.C:769 | - / 8 | `OP_PLC_DEST` | approximate: people's walk modes 4, 5, 7, 8, 9 follow Spl_sce04-09 (speeds, turns, facing away on 7 and 8; clips: sub bank 0 walk, run and idle, own bank moves 0 and 1 for the back steps, played forward); not copied: Sce_flg HOLD_STEP repeating a step, modes 0x12 and up |
+| 0x3F | Plc_motion | SCE2.C:745 | 4 / 4 | `OP_PLC_MOTION` | approximate: the clip (Move_no, mode as bank, Sce_flg) and Sce_free0/1 cleared as the game; the player's and partner's Routine word set (4, mode), an enemy's kept for its stand-in; modes 4-9 are Plc_dest's walks, not taken here |
+| 0x40 | Plc_dest | SCE2.C:769 | - / 8 | `OP_PLC_DEST` | approximate: people's and the partner's walk modes 4, 5, 7, 8, 9 follow Spl_sce04-09 (Subpl rows Id + 0x10 under 0x10, Id - 0x40 for people; speeds, turns, facing away on 7 and 8; clips: sub bank 0 walk, run and idle, own bank moves 0 and 1 for the back steps, played forward); not copied: Sce_flg HOLD_STEP repeating a step, modes 0x12 and up |
 | 0x41 | Plc_neck | SCE2.C:899 | 10 / 10 | `OP_PLC_NECK` | approximate: Neck_flg for each mode as Plc_neck, and stepped each frame as EM_SUB.C Rot_neck at the record's speeds within 0x200 and 0x138; the body turn is the work's own facing (the root part's and the clip's own neck turn taken as 0), eyes taken at 2600 units up, and mode 6 (auto) looks ahead instead of picking a target |
 | 0x42 | Plc_ret | SCE2.C:969 | - / 1 | `OP_PLC_RET` | approximate: clears Neck_flg as Plc_ret does; the Type bits are not kept here |
 | 0x43 | Plc_flg | SCE2.C:1006 | 4 / 4 | `OP_PLC_FLG` | matched: a work RE-Play doesn't keep counts as a skip |

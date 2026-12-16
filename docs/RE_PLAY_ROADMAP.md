@@ -100,8 +100,8 @@ it yet. Take them in the order the playtest showed they're missed.
       Get_matrix reads it, names the RE2 part's joint on the person's own side
       (part 11, the weapon hand, is the right hand: PL_WEP.C) in
       `PeReEffect.body_joint`; the PE1 stage puts it on Aya's
-      bone for that joint (`g_pe1_skeleton`, her last drawn pose). The partner
-      isn't drawn, so its effects stay at the partner's place.
+      bone for that joint (`g_pe1_skeleton`, her last drawn pose). The partner's
+      effects stay at the partner's place (its joints aren't fed back yet).
 - [x] Head turns (Plc_neck) and part edits (Parts_set) on imported actors
       (`pe_re_scd_neck`, `pe_re_scd_part_edits`, `PeReSceneActor.neck_*` /
       `edit` / `part_hidden`, drawn in `pe_re_stage.c`). Aya is PE's own model and
@@ -278,6 +278,11 @@ citations in line with it. The game itself is still Capcom's.
       Spd_get and Add_speedXZ do (clip_speed). Mr. X's Em2a_604l and Em2a_604c
       (Type 4 and 5) now walk the room's moves, and Mot_play_sp carries Mr. X
       and the Alligator through their own moves.
+- [x] The partner as a work: Sce_em_set's Em_no 0xFF (Ada, Sherry, Ben...) fills
+      work 1, as SCE2.C does (Em_no + 2), and a zone on G.pEnemy[n] goes with work
+      n. Plc_dest walks the partner as a person (Subpl rows, Spl_sce04-09) and
+      Plc_motion plays its clip; it is drawn, as its placement's slot 0xFF, while
+      a script moves it (`partner_dest`, `pl_motion[1]`).
 - [ ] Work through the remaining approximate commands (the notes in
       RE2_SCRIPT_COMMANDS.md say how each differs).
 - [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.

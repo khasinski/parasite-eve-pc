@@ -1039,7 +1039,7 @@ static int room_move(const PeReSession *s, unsigned bit, char *asset, size_t siz
 
 int pe_re_session_enemy_room_move(const PeReSession *s, unsigned slot, char *asset, size_t size) {
     /* Rbj_set addresses the actor table: player, partner, then enemy slot 0. */
-    return slot < 16 ? room_move(s, slot + 2, asset, size) : -1;
+    return slot < 16 ? room_move(s, slot + 2, asset, size) : slot == 0xFF ? room_move(s, 1, asset, size) : -1;   /* 0xFF: the partner */
 }
 
 int pe_re_session_player_room_move(const PeReSession *s, char *asset, size_t size) {

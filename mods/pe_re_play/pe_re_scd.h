@@ -362,6 +362,7 @@ typedef struct {
     PeReActorDestination player_dest;
     uint8_t player_row;                        /* the player's row in RE2's walk tables (Id + 0x10); 0 unknown */
     PeReActorDestination enemy_dest[PE_RE_ENEMIES_MAX];
+    PeReActorDestination partner_dest;         /* Plc_dest on work 1 (the partner), walked as a person's */
     PeRePartCommand enemy_parts[PE_RE_ENEMIES_MAX][PE_RE_ACTOR_PARTS];
     uint32_t part_cmd_seq;                      /* increments on every 0x7A/0x7B part burst/detach */
     uint8_t actor_stopped[PE_RE_WORKS];         /* plc_stop suspends the active scripted action */
@@ -378,6 +379,7 @@ typedef struct {
     uint8_t em_dead[16];                       /* beaten (pe_re_session_beaten): 1, then 2 once the stand-in saw it */
     uint8_t em_alerted[16];                    /* room-local awareness survives movement and camera cuts */
     uint16_t em_idle_ticks[16];                /* standing zombie's time since script release */
+    uint8_t partner_model_type;                /* Sce_em_set's Model_type for work 1 (Em_no 0xFF) */
     uint8_t em_model_type[16];                 /* Sce_em_set's Model_type: 0x40 shares the player's own bank (EM_SET.C) */
     /* An enemy routine a stand-in follows step by step (Mr. X's Em2a_117 and the others, the alligator's
      * Em23_ent): which (0 not begun, 0xFF over), its Routine_2, Move_no in `bank` (0xFF none), Move_cnt
