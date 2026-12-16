@@ -42,6 +42,7 @@
 #include "pe1/inventory_queries.h"
 #include "pe1/inventory_slots.h"
 #include "pe1/inventory_state.h"
+#include "pe1/item_ids.h"
 #include "pe1/menu_context_help.h"
 #include "pe1/menu_equipment.h"
 #include "pe1/menu_inventory.h"
@@ -260,14 +261,14 @@ static const PeStacksApi s_api = {
 };
 
 static void pe_sync_tool_counts(void) {
-    static const uint16_t k_tools[2] = { 0x0B, 0x0C };
+    static const uint16_t k_tools[2] = { ITEM_TOOL, ITEM_SUPER_TOOL };
     if (!g_MenuLayoutLocked) return;
     for (int l = 0; l < 2; ++l) {
+        if (l == 1 && !g_MenuEquipMode) continue;
         for (int t = 0; t < 2; ++t) {
             int idx = l * 2 + t;
-            /* Values the game pinned (0 when the equipment view is off, 999
-             * while a kit covers Tools) must win over the real crate counts. */
-            if (g_StatBaseTable[idx] <= 0 || g_StatBaseTable[idx] >= 999) continue;
+            /* Preserve the game's 999 sentinel while a Tool Kit / Super Tool Kit covers it. */
+            if (g_StatBaseTable[idx] >= 999) continue;
             int total = pe_api_total(l, k_tools[t]);
             if (total > 998) total = 998;
             g_StatBaseTable[idx] = total;

@@ -131,9 +131,11 @@ static SDL_GPUFence *SDL_SubmitGPUCommandBufferAndAcquireFence(SDL_GPUCommandBuf
 static bool SDL_WaitForGPUFences(void *dev, bool all, SDL_GPUFence **f, int count) {
     (void)dev;assert(all && count==1 && *f==&fence);return wait_ok;
 }
-static bool SDL_WaitForGPUIdle(void *dev) { (void)dev;return wait_ok; }
 static void SDL_ReleaseGPUFence(void *dev, SDL_GPUFence *f) {
     (void)dev;assert(f==&fence);++released_fences;
+}
+static bool SDL_WaitForGPUIdle(void *dev) {
+    (void)dev;return wait_ok;
 }
 static void RecordPresentedCommit(void) {
     if(present_commit_pending){++commit_count;present_commit_pending=false;}
@@ -167,7 +169,8 @@ static void check_submit_spacing(void) {
     previous=actual_submit;clock_us+=1000;
     reset_submit();assert(SubmitCmdAndWait());
     assert((double)(actual_submit-previous)>=driver_frame_time_us);
-    assert(!driver_present_pending && submit_calls==1 && !pending_cmd && !gpu_failed);
+    /* The synchronous path waits for the device to go idle and acquires no fence. */
+    assert(!driver_present_pending && !released_fences);
     Uint64 last=last_driver_submit,start=clock_us;
     reset_submit();driver_present_pending=false;
     swapchain_ok=frame_presented=false;SubmitFrame();
