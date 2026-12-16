@@ -160,4 +160,4 @@ approximate. 0 record sizes disagree.
 | 0x8B | Vib_set1 | SCE2.C:2263 | 6 / 6 | `OP_VIB_SET1` | approximate: not compared line by line yet |
 | 0x8C | Vib_fade_set | SCE2.C:2278 | 8 / 8 | `OP_VIB_FADE_SET` | approximate: not compared line by line yet |
 | 0x8D | Item_aot_set2 | SCE1.C:1186 | - / 24 | `OP_ITEM_AOT_SET2` | approximate: not compared line by line yet |
-| 0x8E | Sce_em_set2 | SCE2.C:1250 | 24 / 24 | `OP_SCE_EM_SET2` | approximate: not compared line by line yet |
+| 0x8E | Sce_em_set2 | SCE2.C:1250 | 24 / 24 | `OP_SCE_EM_SET2` | approximate: on a room's first visit (Map_flg) the record's rate (byte 22) in 100 keeps it in ExData2/3, else marks it gone, then as Sce_em_set; the roll draws from the scripts' sequence, not Rnd_s32's |

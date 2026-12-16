@@ -137,4 +137,4 @@
 0x8B	approximate	not compared line by line yet
 0x8C	approximate	not compared line by line yet
 0x8D	approximate	not compared line by line yet
-0x8E	approximate	not compared line by line yet
+0x8E	approximate	on a room's first visit (Map_flg) the record's rate (byte 22) in 100 keeps it in ExData2/3, else marks it gone, then as Sce_em_set; the roll draws from the scripts' sequence, not Rnd_s32's
