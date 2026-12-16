@@ -1,5 +1,5 @@
 /* Final Fantasy VII: the music and instrument readers, registered by pe_src_ff7.c's init when the
- * build has RE-Play (PE_RE_PLAY). */
+ * build has the world layer (PE_IMPORT_WORLD). */
 #include "pe_mod_api.h"
 #include "../pe_src_ff7.h"
 

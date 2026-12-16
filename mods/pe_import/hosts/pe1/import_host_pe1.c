@@ -12,7 +12,7 @@
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
 #include "pe_services.h"
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
 #include "pe_imp_mdec.h"
 #endif
 #include "pe_imp_pe.h"
@@ -58,7 +58,7 @@ static int game_room(void *user, int map, int disc, PeImpBuf *out) {
 }
 
 static void init(void) {
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
     pe_imp_mdec_set_table(MdecDiag_ExpandDecoderTable);      /* the game's own MDEC table, for rooms */
 #endif
 }

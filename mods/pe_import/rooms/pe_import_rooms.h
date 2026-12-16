@@ -1,7 +1,7 @@
 #ifndef PE_IMPORT_ROOMS_H
 #define PE_IMPORT_ROOMS_H
 /* F1 > Import > Rooms (pe_import_rooms.c), built with RE-Play only: pe_import.c guards every call
- * with PE_RE_PLAY. */
+ * with PE_IMPORT_WORLD. */
 #include <SDL3/SDL.h>
 
 /* The store folder, the page's job state (0 idle), how to open a folder, and the page's own

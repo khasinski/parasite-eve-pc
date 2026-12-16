@@ -1,5 +1,5 @@
 /* F1 > Import > Rooms: room backgrounds from the scanned discs (ImageSets), exported as pictures,
- * foreground masks and camera JSON to look at. Built with RE-Play only (PE_RE_PLAY): it decodes
+ * foreground masks and camera JSON to look at. Built with the world layer only (PE_IMPORT_WORLD): it decodes
  * MDEC frames and room cameras, which Model Import leaves out. pe_import.c calls in through
  * pe_import_rooms.h. */
 #include <stdio.h>

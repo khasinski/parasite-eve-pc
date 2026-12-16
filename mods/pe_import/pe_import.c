@@ -16,7 +16,7 @@
 
 #include "pe_imp.h"
 #include "pe_import.h"
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
 #include "rooms/pe_import_rooms.h"
 #endif
 #include "pe_mod_api.h"
@@ -348,7 +348,7 @@ static void refresh(void) {
     s_sound_loaded_game = -1;
     s_music_loaded_game = -1;
     s_music_games_count = s_songs_count = 0;
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
     pe_import_rooms_reset();
 #endif
     const PeAssetsApi *assets = assets_api();
@@ -386,7 +386,7 @@ static void refresh(void) {
             snprintf(s_sound_games[s_sound_game_count++], sizeof s_sound_games[0], "%s", games[g]);
         if (assets && has_songs)
             snprintf(s_music_games[s_music_games_count++], sizeof s_music_games[0], "%s", games[g]);
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
         if (has_rooms) pe_import_rooms_note_game(games[g]);
 #else
         (void)has_rooms;
@@ -679,7 +679,7 @@ static int import_init(void) {
     if (pe_mod_path(s_job.discs, sizeof s_job.discs, "import/discs") || pe_mod_path(s_job.store, sizeof s_job.store, "import/store") ||
         pe_mod_path(s_job.packs, sizeof s_job.packs, "packs"))
         return 1;
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
     if (pe_import_rooms_init(s_job.store, &s_state, open_path, listed)) return 1;
 #endif
     s_job.host = import_host();
@@ -708,7 +708,7 @@ static int import_init(void) {
     pe_menu_register_info("Build by hand", "From", "Where the selected model comes from.", text_asset);
     pe_menu_register_action("Build by hand", "Build selected model", "Builds a costume or an enemy, depending on the model.", build);
     pe_menu_register_info("Build by hand", "Last build", "What the last build did.", text_build);
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
     pe_import_rooms_register_page();
 #endif
     if (host_previews()) {
