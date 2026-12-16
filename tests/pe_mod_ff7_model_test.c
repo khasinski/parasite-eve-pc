@@ -433,6 +433,7 @@ static void cloud_weapon(int slot) {
         for (int k = 0; k < 4; k++) u16(0), u16(0);
         return;
     }
+    if (slot == 3) u32(0), u16(0), u16((unsigned)-25 & 0xffff), u32(12);   /* as on the disc: the root alone, its mesh at 12 */
     const double lo[3] = {-60, -5, 10}, hi[3] = {slot == 3 ? 700 : 500, 5, 70};
     box(lo, hi, sword_src);
     mesh_of_boxes();                                   /* slots 0 and 1 the same: 1 passed over */

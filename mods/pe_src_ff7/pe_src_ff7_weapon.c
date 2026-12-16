@@ -7,7 +7,9 @@
  * (ff7-decomp, BattleLoadPlayerModel), so the weapons are the sections after the TIM that are
  * also among the last 16. The Qhimm/FFRTT wiki ("FF7/Battle model format (PSX)") says they are
  * laid out as the first section, a skeleton with its meshes, and drawn only in colour; ff7-decomp
- * starts them with a bone count (BattleGetWeaponBoneNumAndInitBones). Both forms are read:
+ * starts them with a bone count (BattleGetWeaponBoneNumAndInitBones). On the USA disc every one is
+ * the root form below. All three are read:
+ *   root      u32 0 (no bones under the root), u16 0, s16 length, u32 12, then the mesh at 12
  *   skeleton  u32 bones (1..8), 8 bytes, per bone u16 parent (1-based, 0 the root), s16 length,
  *             u32 mesh offset (from the section's start, 0: none); meshes as the body's
  *   mesh      a lone mesh as the body's (u32 vertex bytes, ...), in the hand bone's frame
@@ -256,6 +258,8 @@ int ff7_weapon_mesh(const uint8_t *data, uint32_t size, double scale, int on_axi
             if (mesh < table || mesh >= size) BAD("FF7 weapon: bone %u's mesh out of place", (unsigned)k);
             if (mesh_read(&x, mesh, size, along[k], &g, why, n)) goto out;
         }
+    } else if (!first && ok(&x, 0, 12) && u32at(&x, 8) == 12) {          /* the root alone, with the mesh */
+        if (mesh_read(&x, 12, size, 0, &g, why, n)) goto out;
     } else if (first % 8 == 0 && first) {                               /* a lone mesh */
         if (mesh_read(&x, 0, size, 0, &g, why, n)) goto out;
     } else {
@@ -394,7 +398,7 @@ static int read_weapons(const uint8_t *data, uint32_t size, const char *path, Pe
 const PeImpReader g_ff7_weapon_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "ff7", .platform = "ps1", .format = "battle-weapon",
-    .version = 1, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
+    .version = 2, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
     .tags = "weapon", .read = read_weapons};
 
 /* ---- describe ---- */
