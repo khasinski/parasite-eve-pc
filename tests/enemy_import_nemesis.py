@@ -5,12 +5,13 @@ battle record and its own fight logic); nothing of the room is replaced.
 A New Game is played to the first free field (as enemy_import_fights.py), Aya goes to level 30 and
 God mode keeps her up, and the picker starts M075's Bear fight with the pack's enemy.
   alone   Room's enemies "Sent away": the battle's only enemy is the imported one (its own actor
-          type, the pack's HP); its model is drawn every frame and its texture is in VRAM.
+          type, the pack's HP); its model is drawn every frame and its texture is loaded (texture=),
+          but not into the game's own VRAM.
           Aya waits: it walks to her (the distance shrinks), its time bar fills, it attacks and its
           blow lands through the game's enemy-hit path (Aya loses HP: the game's damage from the
           pack's attack power). Then Aya shoots: its HP goes down, it plays its hurt animation,
           then its death animation; the battle is won, the picker says "won", the status
-          "beaten", and the VRAM block is given back.
+          "beaten", and the game's VRAM never had the texture.
   with    Room's enemies "Fight too": the Bear and the imported enemy are both in the battle, the
           imported one standing apart; Aya runs away, the picker says "ran away" and the imported
           enemy is gone with the battle ("left behind").
@@ -34,7 +35,6 @@ AREA, FIGHT, MAP = 1, 10, '75'     # Day 2 Central Park, M075: Bear
 TEST_HP = 100
 REACH = 900                        # the Nemesis pack's attack reach
 FOE_TYPE = 0xEE                    # the imported enemy's actor type
-TEX_X, TEX_Y = 320, 256
 HAS_SOUNDS = False                 # the pack lists sounds: its moves' sound frames play
 
 
@@ -57,9 +57,12 @@ def num(st, key):
         return -1
 
 
-def vram_block(path, width, height):
-    data = Path(path).read_bytes()
-    return [data[((TEX_Y + y) * 1024 + TEX_X) * 2:((TEX_Y + y) * 1024 + TEX_X) * 2 + width] for y in range(height)]
+def texture_in(vram, rows):
+    """Whether the texture's first full, not blank rows are anywhere in the game's VRAM."""
+    data = Path(vram).read_bytes()
+    busy = [row for row in rows if len(set(row)) > 8][:4]
+    F.check(busy, 'the pack texture is blank')
+    return any(row in data for row in busy)
 
 
 def wait_joined(game, limit=3000):
@@ -73,7 +76,7 @@ def wait_joined(game, limit=3000):
     raise F.Failed(f'the imported enemy never joined: {game.picker()}')
 
 
-def part_alone(game, work, rows, tex_w, tex_h):
+def part_alone(game, work, rows):
     game.ask("ini-set PE Enhancements/Debug/Fights/Room's enemies 1")
     F.start_fight(game, AREA, FIGHT)
     F.check(F.wait_battle(game) is not None, 'alone: the M075 battle did not start')
@@ -88,7 +91,8 @@ def part_alone(game, work, rows, tex_w, tex_h):
     game.raw(f'capture {work / "appears"}')
     st = status(game)
     F.check(num(st, 'tris') > 0 and num(st, 'frames') > 0, f'alone: not drawn: {st["text"]}')
-    F.check(vram_block(work / 'appears.vram', tex_w, tex_h) == rows, 'alone: the pack texture is not in VRAM')
+    F.check(st.get('texture') == 'loaded', f'alone: the pack texture is not loaded: {st["text"]}')
+    F.check(not texture_in(work / 'appears.vram', rows), "alone: the pack texture is in the game's VRAM")
     first_dist = num(st, 'dist')
     print(f'alone: joined: {st["text"]}', flush=True)
 
@@ -148,7 +152,7 @@ def part_alone(game, work, rows, tex_w, tex_h):
     F.check(last.endswith(': won'), f'alone: Last fight is {last!r}')
     F.check('beaten (beaten 1 of 1)' in text, f'alone: Imported status says {text!r}')
     game.raw(f'capture {work / "after"}')
-    F.check(vram_block(work / 'after.vram', tex_w, tex_h) != rows, 'alone: the VRAM block was not given back')
+    F.check(not texture_in(work / 'after.vram', rows), "alone: the pack texture is in the game's VRAM after the battle")
 
 
 def part_with(game, work):
@@ -194,7 +198,7 @@ def run(exe, disc, pack, work):
         game.ask('set-stat level 30')
         game.ask('trace on')
         game.ask('ini-set PE Enhancements/Debug/Fights/Imported enemy 1')
-        part_alone(game, work, rows, tex_w, tex_h)
+        part_alone(game, work, rows)
         part_with(game, work)
         losses = []
         trace = game.ctl / 'battle.jsonl'

@@ -162,13 +162,13 @@ its death animation, then the game's own death fade, EXP (hpMirror = exp) and fr
 PE_HOOK_ACTOR_RENDER (Entity_FrameUpdate, before posing) the mod poses the pack's model (every
 vertex on its bone, joint vertices half and half on two) and links it as textured triangles,
 depth-sorted like the game's, and returns nonzero so the game skips its own posing, draw and
-shadow for that actor. The texture goes to VRAM x 320..511, y 256..511 (palettes x 512, y 500..),
-which no battle room uses; what was there is saved and put back after the battle. Pack fields the
-brain reads: hp, defense, exp; "behavior" {speed, charge, radius, stagger}; per attack "power"
+shadow for that actor. The texture comes from the host's `texture_memory` service (docs/MOD_API.md,
+Model textures) for the length of the battle, beside the game's own video memory. With no room there
+the imported enemy doesn't join and the room's own enemies stay. Pack fields the brain reads: hp, defense, exp; "behavior" {speed, charge, radius, stagger}; per attack "power"
 (else "damage"), "range" and "hit" (else half the animation). Tests: `mod-enemy-pack` (loader,
 refusals, posing, behavior fields; a real pack with PE_TEST_ENEMY_PACK) and `enemy-import-nemesis`
 (PE_TEST_DISC + PE_TEST_ENEMY_PACK: alone and beside the room's enemies, it appears, walks,
-attacks, is hurt, dies, the battle is won and the VRAM block given back).
+attacks, is hurt, dies, and the battle is won).
 
 **Built in the game (F1 > Import)**, the same way as costumes: a source game's mod registers
 readers, a naming table and an **enemy profile** (`host/import/pe_imp_enemy.h`: moves for the
