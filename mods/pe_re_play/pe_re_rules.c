@@ -68,6 +68,15 @@ int pe_re_box_take(PeReProgress *p, int i) {
     return 0;
 }
 
+int pe_re_box_take_routed(PeReProgress *p, int i, const char *game, int (*weapon)(const char *, uint16_t, unsigned)) {
+    if (i < 0 || i >= p->boxed) return -1;
+    const int routed = weapon ? weapon(game, p->box[i].item, p->box[i].count) : 0;
+    if (routed < 0) return -1;
+    if (!routed) return pe_re_box_take(p, i);
+    drop_slot(p->box, &p->boxed, i);
+    return 0;
+}
+
 void pe_re_item_name(const PeImpRoomLogic *items, uint16_t item, char *out, size_t n) {
     uint32_t count = 0;
     if (items && pe_imp_logic_section(items, PE_IMP_ITEM_NAME, &count, NULL))

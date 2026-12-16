@@ -480,12 +480,13 @@ void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
         for (int i = 0; i < 3; i++) box_add(p, 0x23, 1);   /* Item_boxwork[1-3]: first aid sprays */
         return;
     }
-    /* Arrange: Item_work[0-1] the SMG (0x0F, 0xFF rounds: endless), in hand; the easy bullets go */
-    p->weapons[0] = (PeReOwnedWeapon){0x0F, 100, 0x1B};
+    /* Arrange (STATUS.C): Item_work[0-1] the SMG with 0xFF rounds, endless, in hand; the easy
+     * bullets go */
+    p->weapons[0] = (PeReOwnedWeapon){0x0F, 0xFF, 0x1B};
     p->equipped_weapon = 0x0F;
-    box_add(p, 0x12, 1);                                   /* Item_boxwork[0]: the Gatling Gun */
+    box_add(p, 0x12, 0xFF);                                /* Item_boxwork[0]: the Gatling Gun, 0xFF */
     for (int i = 0; i < 3; i++) box_add(p, 0x23, 1);       /* [1-3]: Easy's first aid sprays */
-    box_add(p, 0x11, 1);                                   /* [4]: the Rocket Launcher */
+    box_add(p, 0x11, 0xFF);                                /* [4]: the Rocket Launcher, 0xFF: endless */
     box_add(p, 0x01, 1);                                   /* knife */
     if (s->player) box_add(p, 0x03, 13);                   /* Claire's handgun */
     else box_add(p, 0x02, 18);                             /* Leon's */

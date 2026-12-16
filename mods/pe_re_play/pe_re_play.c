@@ -619,7 +619,10 @@ static int s_pick_slot[RE_HOST_DIALOGUE_CHOICES];        /* pocket slot, or -1 -
 static void held_label(const PeReHeld *h, const char *verb, char *out, size_t n) {
     char name[48];
     pe_re_item_name(s_session.items, h->item, name, sizeof name);
-    if (h->count > 1) snprintf(out, n, "%s%s x%u", verb, name, (unsigned)h->count);
+    if (h->count == 0xFF && s_session.game && !strcmp(s_session.game->game, "re2") &&
+        (h->item == 0x0F || h->item == 0x11 || h->item == 0x12))
+        snprintf(out, n, "%s%s (endless)", verb, name);            /* RE2 draws its count as infinite */
+    else if (h->count > 1) snprintf(out, n, "%s%s x%u", verb, name, (unsigned)h->count);
     else snprintf(out, n, "%s%s", verb, name);
 }
 
@@ -985,7 +988,9 @@ static void picked(void) {
         return;
     }
     const int slot = s_pick_slot[c];                        /* the box: put in or take out, and stay */
-    if (slot >= 0 ? pe_re_box_put(&s_session.progress, slot) : pe_re_box_take(&s_session.progress, -1 - slot)) {
+    if (slot >= 0 ? pe_re_box_put(&s_session.progress, slot)
+                  : pe_re_box_take_routed(&s_session.progress, -1 - slot, s_session.game ? s_session.game->game : NULL,
+                                          s_session.pickup_weapon)) {
         say(slot >= 0 ? "The item box is full." : "You can't carry any more.");
         return;
     }

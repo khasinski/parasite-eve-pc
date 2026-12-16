@@ -45,7 +45,21 @@ static const ReWeapon weapons[] = {
     {"re2", 0x0C, 0x1D, ITEM_MP5K, "re2.bolts", PE_RE_WEAPON_DEFAULT, NULL, 0},
     {"re2", 0x0E, 0x1C, ITEM_MP5A5, "re2.spark", PE_RE_WEAPON_SPARK_BEAM, NULL, 0},
     {"re2", 0x0F, 0x1B, ITEM_MP5K, NULL, PE_RE_WEAPON_DEFAULT, NULL, 0},
+    /* the arrange box's: the Rocket Launcher on PE's, with its Rockets, and the Gatling Gun on PE's
+     * strongest machine gun. Neither has rounds to pick up in RE2. */
+    {"re2", 0x11, 0, ITEM_AT4, "re2.rocket", PE_RE_WEAPON_DEFAULT, NULL, 0},
+    {"re2", 0x12, 0, ITEM_P90, "re2.smg", PE_RE_WEAPON_DEFAULT, NULL, 0},
 };
+
+/* Endless rounds, as RE2 counts them (STATUS.C Tama_ck_i, Tama_decrease_i): the sub-machine gun and
+ * the Rocket Launcher when their count is 0xFF (the arrange game's), and the Gatling Gun always
+ * (Weapon_mugen's 0x12 bit, set at every new game). An endless weapon keeps 0xFF as its count; the PE
+ * record it's mounted on is kept full. */
+#define ENDLESS 0xFFu
+static int endless_item(const char *game, uint16_t item, unsigned count) {
+    if (!game || strcmp(game, "re2")) return 0;
+    return item == 0x12 || (count == ENDLESS && (item == 0x0F || item == 0x11));
+}
 static PeReProgress *progress;
 static const char *game_id;
 static int mounted[PE_RE_OWNED_WEAPONS]; /* native inventory value, 0 when unmounted */
@@ -118,6 +132,8 @@ static int selected(void) {
  * RE gun), 0 with nothing in hand */
 int pe_re_weapon_held_rounds(void) {
     const int value = selected();
+    for (unsigned i = 0; progress && value && i < PE_RE_OWNED_WEAPONS; i++)
+        if (mounted[i] == value && progress->weapons[i].loaded == ENDLESS) return ENDLESS;
     return value - 0x100U < 0x80U ? g_InventoryRuntime.equipment[value - 0x100].ammo : 0;
 }
 
@@ -138,7 +154,9 @@ static int mount(unsigned i, const ReWeapon *rule, unsigned loaded) {
     ItemDataRecord *record = Inv_FindSlotByIndex(rule->base);
     Inv_SelectActiveList(override);
     if (!record) return 0;
-    record->ammo = (u16)loaded;
+    const int capacity = record->baseStats[2] + record->bonusStats[2];
+    record->ammo = (u16)(loaded == ENDLESS && endless_item(game_id ? game_id : "re2", rule->item, loaded)
+                         ? (capacity > 0 ? capacity : 1) : loaded);
     mounted[i] = 0x100 + (int)(record - g_InventoryRuntime.equipment);
     if (progress && progress->weapons[i].item == rule->item) apply_round_effect(i, rule);
     return mounted[i];
@@ -160,7 +178,8 @@ static void sync(void) {
     int chosen = 0;
     for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
         if (!mounted[i]) continue;
-        progress->weapons[i].loaded = g_InventoryRuntime.equipment[mounted[i] - 0x100].ammo;
+        if (progress->weapons[i].loaded != ENDLESS)
+            progress->weapons[i].loaded = g_InventoryRuntime.equipment[mounted[i] - 0x100].ammo;
         if (mounted[i] == value) chosen = progress->weapons[i].item;
     }
     if (chosen || value) progress->equipped_weapon = (uint16_t)chosen;
@@ -235,9 +254,10 @@ int pe_re_weapon_pickup(const char *game, uint16_t item, unsigned count) {
     if (!base || slot == PE_RE_OWNED_WEAPONS) return -1;
     const int capacity = base->baseStats[2] + base->bonusStats[2];
     if (capacity <= 0) return -1;
-    const unsigned loaded = count < (unsigned)capacity ? count : (unsigned)capacity;
+    const int endless = endless_item(game, item, count);
+    const unsigned loaded = endless ? ENDLESS : count < (unsigned)capacity ? count : (unsigned)capacity;
     if (!mount(slot, rule, loaded)) return -1;
-    if (count > loaded && pe_re_ammo_pickup(game, rule->ammo_item, count - loaded) != 1) {
+    if (!endless && count > loaded && pe_re_ammo_pickup(game, rule->ammo_item, count - loaded) != 1) {
         remove_mounted(slot);
         return -1;
     }
@@ -348,7 +368,20 @@ static int guard_equipment(void *ctx, void *user) {
     return 0;
 }
 
+/* Every battle frame: an endless weapon's record full again, as RE2 never takes its rounds. */
+static int refill_endless(void *ctx, void *user) {
+    (void)ctx, (void)user;
+    for (unsigned i = 0; progress && i < PE_RE_OWNED_WEAPONS; i++) {
+        if (!mounted[i] || progress->weapons[i].loaded != ENDLESS) continue;
+        ItemDataRecord *record = &g_InventoryRuntime.equipment[mounted[i] - 0x100];
+        const int capacity = record->baseStats[2] + record->bonusStats[2];
+        if (capacity > 0 && record->ammo != capacity) record->ammo = (u16)capacity;
+    }
+    return 0;
+}
+
 void pe_re_weapon_hooks(void) {
+    pe_hook_add(PE_HOOK_BATTLE_UPDATE, refill_endless, NULL, PE_PRIORITY_NORMAL, "pe_re_play");
     pe_hook_add(PE_HOOK_SAVE_INVENTORY, save_inventory, NULL, PE_PRIORITY_NORMAL, "pe_re_play");
     pe_hook_add(PE_HOOK_EQUIPMENT_GUARD, guard_equipment, NULL, PE_PRIORITY_NORMAL, "pe_re_play");
 }

@@ -382,6 +382,19 @@ static const ReTitleCell k_level[3] = {                    /* cells 8, 10, 12: n
 static const ReTitleCell k_arrange[2] = {                  /* cells 14, 16 */
     {32, 152, 0, 0x80, 256, "ARRANGE GAME"}, {32, 172, 0, 0xB0, 256, "EXIT"}};
 static const int k_slide[4] = {0, 0x14, 0x21, 0};          /* Moji_SelectMode's Dis for the row a submenu opens */
+/* RE-Play's Continue (the last room's checkpoint), a row under RE2's four in the same 16-line step. RE2
+ * has no such row, so no strip in the sheet: its word is drawn in the font. */
+static const ReTitleCell k_continue = {32, 196, 0, 0, 256, "CONTINUE"};
+
+static int native_rows(const PeReTitle *t) {
+    const ReTitleGameDesc *g = &t->games[t->active_game];
+    return g->playable && t->resume.has_continue ? 5 : 4;
+}
+
+static void draw_text_cell(uint8_t *buf, const ReTitleCell *c, int lit, int pct) {
+    const int v = (lit ? 255 : 190) * (pct > 100 ? 100 : pct) / 100;
+    draw_text_centered(buf, c->x + c->w / 2, c->y + 4, c->text, 1, (uint8_t)v, (uint8_t)v, (uint8_t)v, 255);
+}
 
 static void add_rgba_rect(uint8_t *dst, int dst_x, int dst_y, const uint8_t *src, unsigned src_w, unsigned src_h,
                           int sx, int sy, int sw, int sh, int pct) {
@@ -447,6 +460,10 @@ static void compose_native_menu(PeReTitle *t, uint8_t *buf, int browsing) {
         const int dy = sub ? -k_slide[r] * ease / 100 : 0;
         const int lit = r == row && !browsing;
         draw_cell(t, buf, &k_rows[r], dy, lit, lit && !sub ? flicker_pct(t) : 100);
+    }
+    if (native_rows(t) > 4) {
+        const int lit = row == RE_TITLE_ROW_CONTINUE && !browsing && !sub;
+        draw_text_cell(buf, &k_continue, lit, sub ? q : lit ? flicker_pct(t) : 100);
     }
     if (!sub) return;
     const int pulse = p * flicker_pct(t) / 100;            /* Moji_kido2 + Disp_cnt */
@@ -875,7 +892,7 @@ static int native_main_input(PeReTitle *t, const ReHost *host, unsigned edges, u
     const ReTitleGameDesc *g = &t->games[t->active_game];
     if (edges & (RE_TITLE_UP | RE_TITLE_DOWN)) {
         const int to = t->menu_cursor + ((edges & RE_TITLE_DOWN) ? 1 : -1);
-        if (to >= 0 && to < 4) {
+        if (to >= 0 && to < native_rows(t)) {
             t->menu_cursor = to;
             play_sfx(t, host, RE_TITLE_SFX_MOVE);
         }
@@ -883,7 +900,16 @@ static int native_main_input(PeReTitle *t, const ReHost *host, unsigned edges, u
     }
     if (!(edges & (RE_TITLE_CROSS | RE_TITLE_START))) return 0;
     t->wait_release_mask |= btn;
+    if (t->menu_cursor >= native_rows(t)) t->menu_cursor = RE_TITLE_ROW_OPTION;
     switch (g->playable ? t->menu_cursor : RE_TITLE_ROW_OPTION) {
+    case RE_TITLE_ROW_CONTINUE:                            /* the last room's checkpoint */
+        t->pending_action = RE_TITLE_ACT_CONTINUE;
+        t->pending_game_id = g->id;
+        t->pending_scenario = 0;
+        t->return_to_re = t->active_game;
+        stop_title_music(t);
+        play_sfx(t, host, RE_TITLE_SFX_START);
+        break;
     case RE_TITLE_ROW_LOAD:
         t->pending_action = RE_TITLE_ACT_LOAD_CARD;
         t->pending_game_id = g->id;

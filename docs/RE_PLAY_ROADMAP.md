@@ -181,6 +181,15 @@ it yet. Take them in the order the playtest showed they're missed.
       anything (PE has no rumble or panning to give them); Yes to reset on the
       title just closes it. Needs a re-import for CONFIG.TIM ("re2:config/ui");
       without it the words are drawn in the font at the same places.
+- [x] The arrange game's guns (STATUS.C's new game): the SMG in hand with 0xFF
+      rounds, and the Gatling Gun and Rocket Launcher in the box, all endless
+      as `Tama_ck_i` treats them (0x0F and 0x11 at 0xFF, 0x12 always). Taken
+      from the box they mount as real guns: the Gatling on PE's P90 and the
+      rocket launcher on the AT4, so their damage is PE's. A gun can't go back
+      into the box yet.
+- [x] Continue on RE2's title menu: RE-Play's own fifth row under Option, there
+      only while a room checkpoint can be resumed. RE2 has no such row, so its
+      word is drawn in the font.
 - [x] Field ailments: PE clears every ailment and immunity when a fight starts
       and on every way it ends (`Battle_ResetEnemyStats`), so RE2's `Poison_ck`
       sees Aya unpoisoned in RE2 rooms. We keep PE's rule

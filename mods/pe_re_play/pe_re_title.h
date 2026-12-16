@@ -35,7 +35,8 @@ typedef enum ReTitleState {
 enum { RE_TITLE_SFX_START = 3 };
 
 /* The RE2 title's own menu (TITLE.C), when a game's desc asks for it: its rows in its order. */
-enum { RE_TITLE_ROW_LOAD = 0, RE_TITLE_ROW_NEW, RE_TITLE_ROW_ARRANGE, RE_TITLE_ROW_OPTION };
+enum { RE_TITLE_ROW_LOAD = 0, RE_TITLE_ROW_NEW, RE_TITLE_ROW_ARRANGE, RE_TITLE_ROW_OPTION,
+       RE_TITLE_ROW_CONTINUE };   /* RE-Play's own row under RE2's four, while a checkpoint can resume */
 /* What the submenu shows: the original's difficulty (Title_sel_mode) and arrange mode
  * (Title_game_mode_sel) choices, then the scenario, which the PC can't take from the disc. */
 enum { RE_TITLE_SUB_SCENARIO = 0, RE_TITLE_SUB_LEVEL, RE_TITLE_SUB_ARRANGE, RE_TITLE_SUB_OPTION };

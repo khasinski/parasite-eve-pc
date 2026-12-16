@@ -3153,6 +3153,14 @@ static void mock_title_draw(const uint8_t *rgb, int y, int h) { (void)rgb; (void
 static int mock_title_snap(uint8_t *rgb) { memset(rgb, 0x22, RE_TITLE_W * RE_TITLE_H * 3); return 1; }
 
 /* The title's Easy and arrange game (STATUS.C Status_init, the EMxx life tables) */
+static unsigned s_routed_item, s_routed_count;
+static int route_gatling(const char *game, uint16_t item, unsigned count) {
+    (void)game;
+    if (item != 0x12 && item != 0x11) return 0;
+    s_routed_item = item, s_routed_count = count;
+    return 1;
+}
+
 static void test_new_game_modes(void) {
     static PeReSession s;
     memset(&s, 0, sizeof s);
@@ -3173,10 +3181,17 @@ static void test_new_game_modes(void) {
     pe_re_session_new_game_mode(&s, PE_RE_MODE_ARRANGE);
     CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
           pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));
-    CHECK(s.progress.held == 0 && s.progress.weapons[0].item == 0x0F && s.progress.equipped_weapon == 0x0F);
+    CHECK(s.progress.held == 0 && s.progress.weapons[0].item == 0x0F && s.progress.weapons[0].loaded == 0xFF &&
+          s.progress.equipped_weapon == 0x0F);
+    CHECK(s.progress.box[0].count == 0xFF && s.progress.box[4].count == 0xFF);           /* endless */
     CHECK(s.progress.boxed == 8 && s.progress.box[0].item == 0x12 && s.progress.box[4].item == 0x11 &&
           s.progress.box[5].item == 0x01 && s.progress.box[6].item == 0x03 && s.progress.box[6].count == 13 &&
           s.progress.box[7].item == 0x14);
+    /* taking the Gatling Gun out goes to the host's guns, the knife to the pocket */
+    CHECK(!pe_re_box_take_routed(&s.progress, 0, "re2", route_gatling) && s_routed_item == 0x12 &&
+          s_routed_count == 0xFF && s.progress.boxed == 7 && s.progress.held == 0);
+    CHECK(!pe_re_box_take_routed(&s.progress, 4, "re2", route_gatling) && s.progress.held == 1 &&
+          s.progress.pocket[0].item == 0x01);
 }
 
 static void test_title_switcher(void) {
@@ -3357,6 +3372,33 @@ static void test_title_switcher(void) {
         t.settings_changed = 0;
     }
     pe_re_music_set_volumes(100, 100);
+    /* Continue: RE-Play's own fifth row, there only while a room checkpoint can be resumed */
+    t.state = RE_TITLE_STATE_RE_MENU;
+    t.menu_cursor = RE_TITLE_ROW_OPTION;
+    t.resume.has_continue = 0;
+    TITLE_PRESS(RE_TITLE_DOWN, 33);
+    CHECK(t.menu_cursor == RE_TITLE_ROW_OPTION);                         /* no row without a checkpoint */
+    t.resume.has_continue = 1;
+    TITLE_PRESS(RE_TITLE_DOWN, 33);
+    CHECK(t.menu_cursor == RE_TITLE_ROW_CONTINUE);
+    TITLE_PRESS(RE_TITLE_DOWN, 33);
+    CHECK(t.menu_cursor == RE_TITLE_ROW_CONTINUE);                       /* the last row */
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    {
+        const char *game_id = NULL;
+        int scenario = -1;
+        CHECK(pe_re_title_take_action(&t, &game_id, &scenario) == RE_TITLE_ACT_CONTINUE);
+        CHECK(game_id && !strcmp(game_id, "re2"));
+    }
+    t.resume.has_continue = 0;
+    t.state = RE_TITLE_STATE_RE_MENU;
+    t.menu_cursor = RE_TITLE_ROW_CONTINUE;                               /* the checkpoint went away */
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU && t.sub_kind == RE_TITLE_SUB_OPTION);
+    TITLE_PRESS(RE_TITLE_CIRCLE, 33);
+    TITLE_PRESS(0, 200);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && !t.cfg && t.menu_cursor == RE_TITLE_ROW_OPTION);
+    t.settings_changed = 0;
 #undef TITLE_PRESS
 
     /* 3. Stage 0 skips PE's intro FMV when returning to RE2. */

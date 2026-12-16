@@ -71,6 +71,9 @@ int pe_re_move_ammo(PeReProgress *p, const char *game, int (*credit)(const char 
  * slot, the box or the pocket full). */
 int pe_re_box_put(PeReProgress *p, int i);
 int pe_re_box_take(PeReProgress *p, int i);
+/* Take box item i out, a weapon the host carries (`weapon`, as a pickup's route: 1 carried) going to
+ * the host's guns and anything else to the pocket. 0, or -1 (no room). */
+int pe_re_box_take_routed(PeReProgress *p, int i, const char *game, int (*weapon)(const char *, uint16_t, unsigned));
 
 /* An item's name from the game's ItemTable (NULL table or unknown: "item <n>"). */
 void pe_re_item_name(const PeImpRoomLogic *items, uint16_t item, char *out, size_t n);
