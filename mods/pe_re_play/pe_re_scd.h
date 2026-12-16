@@ -155,6 +155,7 @@ typedef struct {
 /* An enemy routine a stand-in follows step by step (PeReScdRun.em_routine). */
 typedef struct {
     uint8_t routine, step, bank, move, move_cnt, timer;
+    int16_t spd_base[3];                       /* EM_SUB.C Spd_get's Spd_base: the travel read last */
 } PeReEnemyRoutine;
 
 typedef struct PeReSceneActor {
@@ -531,6 +532,9 @@ typedef struct {
      * follow an enemy's own routine frame by frame (Mr. X's and the alligator's entrances) wait on it.
      * NULL, or 0: not known, and they assume a length (see the .c). */
     int (*clip_frames)(void *ctx, unsigned slot, unsigned bank, unsigned move);
+    /* Spd_get's source: frame `frame` of that move's travel (PeImpMove.speed: x, y, z, a running total in
+     * the model's frame). 1 when known; NULL, or 0: the stand-ins don't move the body by its moves. */
+    int (*clip_speed)(void *ctx, unsigned slot, unsigned bank, unsigned move, unsigned frame, int16_t out[3]);
 } PeReScdHost;
 
 /* Enter room `l`: start its init and main tasks and run every task until it yields. RE2 only;

@@ -61,6 +61,9 @@ int pe_re_free_spot(const PeRe2RoomCollision *c, int floor, double *x, double *z
 enum { PE_RE2_BGM_ROOMS = 142 };
 int pe_re2_bgm_room_index(unsigned stage, unsigned room);
 
+/* Move_cnt is a byte: no enemy move is read past its 256th frame. */
+enum { PE_RE_TRAVEL_FRAMES = 256 };
+
 typedef struct {
     const PeReGame *game;
     uint32_t stage, room, player;
@@ -112,6 +115,10 @@ typedef struct {
      * few read: each asset's move count (0: it couldn't be read) and frames per move. */
     struct { char asset[PE_IMP_ID_MAX]; uint16_t moves; uint16_t frames[64]; } clip_sets[4];
     uint8_t clip_set_next;
+    /* The moves whose travel they asked for (PeReScdHost.clip_speed), the last two read: frames 0 when
+     * the move has none (or couldn't be read); a move past PE_RE_TRAVEL_FRAMES keeps its first ones. */
+    struct { char asset[PE_IMP_ID_MAX]; uint16_t move, frames; int16_t speed[PE_RE_TRAVEL_FRAMES][3]; } travel[2];
+    uint8_t travel_next;
 } PeReSession;
 
 /* PE_RE_SAID: nothing moved, but `said` has something to show (a locked door, a pickup, a message).

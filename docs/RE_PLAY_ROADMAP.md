@@ -273,9 +273,11 @@ citations in line with it. The game itself is still Capcom's.
       Mr. X runs the scene routine his Type picks (EM2A.C Em2a_117, 30a, 602,
       507, 20d and 612) frame by frame, and the Alligator runs Em23_ent (its cuts,
       letterbox and hand-off). Clip lengths come from the host (clip_frames).
-- [ ] Mr. X's Em2a_604l and Em2a_604c (Type 4 and 5) walk the room's moves by
-      their root motion, which isn't read yet; they keep the room stand-in. Root
-      motion is also left out of the Alligator's moves.
+- [x] Moves that carry the body: the importer keeps each RE2 move's travel
+      (Animation v2, PeImpMove.speed) and the stand-ins move enemies by it as
+      Spd_get and Add_speedXZ do (clip_speed). Mr. X's Em2a_604l and Em2a_604c
+      (Type 4 and 5) now walk the room's moves, and Mot_play_sp carries Mr. X
+      and the Alligator through their own moves.
 - [ ] Work through the remaining approximate commands (the notes in
       RE2_SCRIPT_COMMANDS.md say how each differs).
 - [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.

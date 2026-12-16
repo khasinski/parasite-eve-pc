@@ -2425,6 +2425,99 @@ static void test_entrance_routines(void)
     free(logic);
 }
 
+/* Travel: room moves 1 to 4 last 8 frames (move 0, 16) and carry the body 100 a frame forward (z, model frame);
+ * the alligator's own move 6 carries it 50 a frame; Mr. X's own moves don't move him. */
+static int travel_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned move) {
+    (void)ctx, (void)slot;
+    if (bank == PE_RE_CLIP_ROOM && move <= 4) return move ? 8 : 16;
+    if (bank == PE_RE_CLIP_SUB0) return move == 0xE ? 70 : 10;
+    return entrance_clip_frames(ctx, slot, bank, move);
+}
+static int travel_clip_speed(void *ctx, unsigned slot, unsigned bank, unsigned move, unsigned frame, int16_t out[3]) {
+    (void)ctx, (void)slot;
+    const int step = bank == PE_RE_CLIP_ROOM && move <= 4 ? 100 : bank == PE_RE_CLIP_OWN && move == 6 ? 50 : 0;
+    if (!step) return 0;
+    out[0] = 0, out[1] = 0, out[2] = (int16_t)(step * (int)frame);
+    return 1;
+}
+
+/* EM_SUB2.C Mot_play_sp and EM2A.C's 604 routines move the body by its moves' travel (Spd_get,
+ * Add_speedXZ: the step turned by Cdir_y, none on the frame a Mot_play_sp move ends). */
+static void test_travel_routines(void)
+{
+    const uint8_t rdt[] = {[8 + 17 * 4] = 100, [100] = 2, 0, 0x01, 0};
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 5, 4);
+    if (!builder) { CHECK(0); return; }
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    if (!logic) { CHECK(0); return; }
+    const PeReScdHost host = {.clip_frames = travel_clip_frames, .clip_speed = travel_clip_speed};
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    flags.work[PE_RE_WORK_STAGE] = 5, flags.work[PE_RE_WORK_ROOM] = 4;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    int16_t *w = run.works[2];
+
+    /* Em2a_604c (Type 5): his own moves in place, then the room's move 1 walks him on */
+    w[0] = 1, w[PE_RE_MEMBER_ID] = 0x2a, w[PE_RE_MEMBER_TYPE] = 0x4005;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.scene[0].move == 1 && run.scene[0].bank == PE_RE_CLIP_SUB0 && run.em_routine[0].step == 2);
+    w[PE_RE_MEMBER_SCE_FREE0] = 2;
+    for (int i = 0; i < 20; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.em_routine[0].step == 4 && !w[PE_RE_MEMBER_POS_X] && !w[PE_RE_MEMBER_POS_Z]);
+    w[PE_RE_MEMBER_SCE_FREE0] = 6;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    w[PE_RE_MEMBER_SCE_FREE0] = 3;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.em_routine[0].step == 6 && !w[PE_RE_MEMBER_POS_Z]);
+    for (int i = 0; i < 3; i++) pe_re_scd_tick(logic, &flags, &host, &run);   /* frames 0, 1, 2 */
+    CHECK(run.scene[0].bank == PE_RE_CLIP_ROOM && run.scene[0].move == 1 && run.scene[0].elapsed == 2);
+    CHECK(w[PE_RE_MEMBER_POS_Z] == 200 && !w[PE_RE_MEMBER_POS_X]);
+    for (int i = 0; i < 5; i++) pe_re_scd_tick(logic, &flags, &host, &run);   /* to its end, the last frame moving too */
+    CHECK(w[PE_RE_MEMBER_POS_Z] == 700 && run.em_routine[0].step == 7);
+    w[PE_RE_MEMBER_SCE_FREE0] = 4;                                             /* turns about */
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(w[PE_RE_MEMBER_CDIR_Y] == 0x800 && w[PE_RE_MEMBER_POS_Z] == 700 && run.em_routine[0].step == 8);
+    w[PE_RE_MEMBER_SCE_FREE0] = 5;                                             /* room move 4, back the way he came */
+    for (int i = 0; i < 8; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.em_routine[0].step == 10 && w[PE_RE_MEMBER_POS_Z] == 700 - 600 && !w[PE_RE_MEMBER_POS_X]);
+    pe_re_scd_tick(logic, &flags, &host, &run);                               /* a quarter turn; move 0 from frame 10 */
+    CHECK(w[PE_RE_MEMBER_CDIR_Y] == 0xC00 && run.em_routine[0].step == 11 && run.scene[0].elapsed == 10);
+    CHECK(w[PE_RE_MEMBER_POS_Z] == 100 && !w[PE_RE_MEMBER_POS_X]);              /* its travel read from frame 10 */
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(w[PE_RE_MEMBER_POS_X] == -100 && w[PE_RE_MEMBER_POS_Z] == 100);
+
+    /* Em2a_604l (Type 4): drops 1000 a frame on frame 0x33 of move 14 until y -0x4650 */
+    memset(&run.works[2], 0, sizeof run.works[2]);
+    run.scene[0] = (PeReSceneMotion){0}, run.em_routine[0] = (PeReEnemyRoutine){0};
+    w[0] = 1, w[PE_RE_MEMBER_ID] = 0x2a, w[PE_RE_MEMBER_TYPE] = 0x4004;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(w[PE_RE_MEMBER_POS_Y] == -0x61A8 && run.em_routine[0].step == 1);
+    w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    for (int i = 0; i < 6; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(w[PE_RE_MEMBER_POS_Y] == -0x4650 && run.em_routine[0].step == 3 && run.scene[0].elapsed == 0x33);
+    free(logic);
+
+    /* Em23_ent: move 6 carries the alligator along its facing until the move's last frame */
+    const uint8_t rdt4[] = {[8 + 17 * 4] = 100, [100] = 2, 0, 0x01, 0};
+    builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 3, 0x0a);
+    if (!builder) { CHECK(0); return; }
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt4, sizeof rdt4));
+    logic = pe_imp_logic_finish(builder);
+    if (!logic) { CHECK(0); return; }
+    memset(&flags, 0, sizeof flags);
+    flags.work[PE_RE_WORK_STAGE] = 3, flags.work[PE_RE_WORK_ROOM] = 0x0a;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    w[0] = 1, w[PE_RE_MEMBER_ID] = 0x23, w[PE_RE_MEMBER_CDIR_Y] = 0x100, w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    for (int i = 0; i < 0x46; i++) pe_re_scd_tick(logic, &flags, &host, &run);   /* frames 0 to 0x45 */
+    CHECK(w[PE_RE_MEMBER_POS_X] == 19 * 0x45 && w[PE_RE_MEMBER_POS_Z] == 46 * 0x45);   /* 50 turned by 0x100 */
+    for (int i = 0; i < 90 - 0x46; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(w[PE_RE_MEMBER_POS_X] == 19 * 88 && w[PE_RE_MEMBER_POS_Z] == -0x52DC && run.em_routine[0].step == 2);
+    free(logic);
+}
+
 static void test_music_table_script(void)
 {
     const uint8_t rdt[] = {
@@ -2724,6 +2817,7 @@ int main(int argc, char **argv) {
     test_part_commands();
     test_enemy_routines();
     test_entrance_routines();
+    test_travel_routines();
     test_cutscene_turn();
     test_person_walk_clips();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");

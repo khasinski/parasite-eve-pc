@@ -192,19 +192,19 @@ static void session_map_hint(void *ctx, unsigned map) {
 
 /* PeReScdHost.clip_frames: the move's frame count in its set's own catalog asset (pe_src_re2_emd.c's
  * "<enemy>/own", "/sub0", "/sub1"; the room's moves for that slot), each set read once. */
-static int session_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned move) {
+static int clip_asset(const PeReSession *s, unsigned slot, unsigned bank, char *asset, size_t size) {
     static const char *const k_set[] = {"", "own", "sub0", "sub1"};
+    if (!s->store || slot >= 16) return -1;
+    if (bank == PE_RE_CLIP_ROOM) return pe_re_session_enemy_room_move(s, slot, asset, size) ? -1 : 0;
+    if (bank < PE_RE_CLIP_OWN || bank > PE_RE_CLIP_SUB1) return -1;
+    snprintf(asset, size, "re2:enemy/em%02x/%s", (unsigned)(uint16_t)s->run.works[2 + slot][PE_RE_MEMBER_ID], k_set[bank]);
+    return 0;
+}
+
+static int session_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned move) {
     PeReSession *s = ctx;
     char asset[PE_IMP_ID_MAX];
-    if (!s->store || slot >= 16 || move >= 64) return 0;
-    if (bank == PE_RE_CLIP_ROOM) {
-        if (pe_re_session_enemy_room_move(s, slot, asset, sizeof asset)) return 0;
-    } else if (bank >= PE_RE_CLIP_OWN && bank <= PE_RE_CLIP_SUB1) {
-        snprintf(asset, sizeof asset, "re2:enemy/em%02x/%s", (unsigned)(uint16_t)s->run.works[2 + slot][PE_RE_MEMBER_ID],
-                 k_set[bank]);
-    } else {
-        return 0;
-    }
+    if (move >= 64 || clip_asset(s, slot, bank, asset, sizeof asset)) return 0;
     const size_t sets = sizeof s->clip_sets / sizeof *s->clip_sets;
     for (size_t i = 0; i < sets; i++)
         if (!strcmp(s->clip_sets[i].asset, asset))
@@ -222,6 +222,38 @@ static int session_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned
     return move < set->moves ? set->frames[move] : 0;
 }
 
+/* PeReScdHost.clip_speed: the move's travel from the same asset (PeImpMove.speed), each move read once
+ * while it's among the last two asked for. */
+static int session_clip_speed(void *ctx, unsigned slot, unsigned bank, unsigned move, unsigned frame, int16_t out[3]) {
+    PeReSession *s = ctx;
+    char asset[PE_IMP_ID_MAX];
+    if (clip_asset(s, slot, bank, asset, sizeof asset)) return 0;
+    const size_t n = sizeof s->travel / sizeof *s->travel;
+    __typeof__(s->travel[0]) *t = NULL;
+    for (size_t i = 0; i < n && !t; i++)
+        if (s->travel[i].move == move && !strcmp(s->travel[i].asset, asset)) t = &s->travel[i];
+    if (!t) {
+        t = &s->travel[s->travel_next++ % n];
+        memset(t, 0, sizeof *t);
+        snprintf(t->asset, sizeof t->asset, "%s", asset);
+        t->move = (uint16_t)move;
+        PeImpAnimation animation = {0};
+        char why[160];
+        if (!pe_imp_catalog_animation(s->store, asset, &animation, why, sizeof why)) {
+            if (move < animation.moves && animation.move[move].speed) {
+                const PeImpMove *m = &animation.move[move];
+                t->frames = (uint16_t)(m->frames < PE_RE_TRAVEL_FRAMES ? m->frames : PE_RE_TRAVEL_FRAMES);
+                for (unsigned f = 0; f < t->frames; f++)
+                    for (int k = 0; k < 3; k++) t->speed[f][k] = m->speed[3 * f + (unsigned)k];
+            }
+            pe_imp_animation_free(&animation);
+        }
+    }
+    if (frame >= t->frames) return 0;
+    for (int k = 0; k < 3; k++) out[k] = t->speed[frame][k];
+    return 1;
+}
+
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
                      equipped_count, room_collision, equip};
@@ -229,6 +261,7 @@ static PeReScdHost host_of(PeReSession *s) {
     h.first_visit = session_first_visit;
     h.map_hint = session_map_hint;
     h.clip_frames = session_clip_frames;
+    h.clip_speed = session_clip_speed;
     return h;
 }
 
