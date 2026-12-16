@@ -350,6 +350,23 @@ static const PeRePlayApi s_api = {
     api_battle_bolt
 };
 
+/* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come
+ * from one move set of its model, numbered as the game numbers it ("<enemy>/own", "/sub0", "/sub1",
+ * pe_src_re2_emd.c), or for a Model_type 0x40 person's own bank the player's moves (EM_SET.C shares
+ * the player's pKan_t_ptr). Every other clip reads the room's moves (Rbj_set), as before. */
+static void scene_clip_asset(PeReSceneActor *a) {
+    static const char *const k_set[] = {"", "own", "sub0", "sub1"};
+    a->bank[0] = 0;
+    if (a->room_clip || a->clip_bank < PE_RE_CLIP_OWN || a->clip_bank > PE_RE_CLIP_SUB1) {
+        pe_re_session_enemy_room_move(&s_session, a->slot, a->bank, sizeof a->bank);
+    } else if (a->clip_bank == PE_RE_CLIP_OWN && a->own_from_player) {
+        const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
+        snprintf(a->bank, sizeof a->bank, "re2:player/%s/moves", player == 12 ? "hunk" : player ? "claire" : "leon");
+    } else {
+        snprintf(a->bank, sizeof a->bank, "re2:enemy/em%02x/%s", a->kind, k_set[a->clip_bank]);
+    }
+}
+
 static void report_enemies(void) {
     PeReEnemyPlacement placements[PE_RE_ENEMIES_MAX];
     const int fresh = !s_room_reported;
@@ -363,7 +380,7 @@ static void report_enemies(void) {
         PeReSceneActor actors[16];
         const int count = pe_re_scd_scene_actors(&s_session.run, actors, 16);
         for (int i = 0; i < count; i++)
-            if (actors[i].direct) pe_re_session_enemy_room_move(&s_session, actors[i].slot, actors[i].bank, sizeof actors[i].bank);
+            if (actors[i].direct) scene_clip_asset(&actors[i]);
         host->set_scene_actors(actors, count);
     }
     if (host->struct_size >= offsetof(ReHost, set_effects) + sizeof host->set_effects && host->set_effects) {

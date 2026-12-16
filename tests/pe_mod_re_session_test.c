@@ -588,6 +588,74 @@ static void test_cutscene_turn(void) {
     CHECK(ticks < 100 && x == 0 && z == 0 && ((facing - 3072) & 4095) <= 0x15E);
 }
 
+/* Plc_dest's clips for a person (Kendo, Id 0x48), as Spl_sce04-09 play them (SPL_SCE.C): the walk is
+ * move 0 of sub bank 0, the back steps (modes 7 and 8) moves 0 and 1 of the actor's own bank (the bank
+ * Spl_Scenario is handed, SPL.C), played forward, and the idle after arriving move 2 of sub bank 0.
+ * Playing sub bank 0's walk (reversed or not) for a back step, or naming the wrong bank, had people walk
+ * one way while their legs walked the other. */
+static PeImpRoomLogic *script_room(const uint8_t *code, size_t n);
+static void person_walk_run(uint8_t mode, uint8_t model_type, PeReScdRun *run, PeImpRoomLogic **out) {
+    const uint8_t code[] = {
+        0x44, 0, 0, 0x48, 0, 0, 0, 0, model_type, 0xff, 0, 0, 0, 0, 0, 0, 0, 0x08, 0, 0, 0, 0,   /* Kendo, slot 0, back to x+ */
+        0x2e, 3, 0,                                                    /* work: enemy 0 */
+        0x40, 0, mode, 0x10, 0xe8, 0x03, 0, 0                          /* plc_dest: to x 1000 */
+    };
+    *out = script_room(code, sizeof code);
+    CHECK(*out);
+    if (!*out) return;
+    PeReFlags flags = {0};
+    memset(run, 0, sizeof *run);
+    pe_re_scd_run(*out, &flags, NULL, run);
+}
+
+static const PeReSceneActor *find_actor(PeReSceneActor *actors, int n, unsigned slot) {
+    for (int i = 0; i < n; i++)
+        if (actors[i].slot == slot) return &actors[i];
+    return NULL;
+}
+
+static void test_person_walk_clips(void) {
+    static const struct { uint8_t mode, bank, move; } k[] = {
+        {4, PE_RE_CLIP_SUB0, 0}, {5, PE_RE_CLIP_SUB0, 0}, {7, PE_RE_CLIP_OWN, 0}, {8, PE_RE_CLIP_OWN, 1},
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        static PeReScdRun run;
+        PeImpRoomLogic *room = NULL;
+        person_walk_run(k[i].mode, i == 2 ? 0x40 : 0, &run, &room);
+        if (!room) continue;
+        CHECK(run.enemy_dest[0].moving && run.enemy_dest[0].retail && run.enemy_dest[0].mode == k[i].mode);
+        PeReSceneActor actors[16];
+        int n = pe_re_scd_scene_actors(&run, actors, 16);
+        const PeReSceneActor *a = find_actor(actors, n, 0);
+        CHECK(a && a->direct && a->clip_bank == k[i].bank && a->move == k[i].move && !a->reverse && a->loop);
+        CHECK(a && a->own_from_player == (i == 2));
+        /* walk to the point: back steps face away from it the whole way (Spl_sce_mv02's negated turn) */
+        PeReFlags flags = {0};
+        int ticks = 0, wrong_way = 0, ran = 0;
+        for (; ticks < 400 && run.enemy_dest[0].moving; ticks++) {
+            pe_re_scd_tick(room, &flags, NULL, &run);
+            const int facing = run.works[2][PE_RE_MEMBER_CDIR_Y] & 4095;
+            if (k[i].mode >= 7 && run.enemy_dest[0].moving && ((facing - 2048) & 4095) > 0x200 &&
+                ((2048 - facing) & 4095) > 0x200) wrong_way = 1;
+            if (k[i].mode == 5 && run.enemy_dest[0].phase) {     /* Spl_sce05 runs (sub bank 0, move 1) once facing it */
+                CHECK(run.scene[0].bank == PE_RE_CLIP_SUB0 && run.scene[0].move == 1);
+                ran = 1;
+                break;
+            }
+        }
+        if (k[i].mode == 5) {
+            CHECK(ran);
+            free(room);
+            continue;
+        }
+        CHECK(ticks < 400 && !wrong_way && abs(run.works[2][PE_RE_MEMBER_POS_X] - 1000) < 100);
+        n = pe_re_scd_scene_actors(&run, actors, 16);
+        a = find_actor(actors, n, 0);
+        CHECK(a && a->clip_bank == PE_RE_CLIP_SUB0 && a->move == 2 && !a->reverse);   /* Spl_sce06's idle */
+        free(room);
+    }
+}
+
 static void test_kendo_player_control(const char *store) {
     static PeReSession s;
     char why[128] = "";
@@ -2433,6 +2501,7 @@ int main(int argc, char **argv) {
     test_part_commands();
     test_enemy_routines();
     test_cutscene_turn();
+    test_person_walk_clips();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");
     if (effect_store && *effect_store) {
         test_room_effects(effect_store);

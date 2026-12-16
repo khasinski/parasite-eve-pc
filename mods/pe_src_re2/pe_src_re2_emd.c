@@ -5,7 +5,9 @@
  * (EDD, EMR) at 1-2, 3-4, 5-6, and the MD1 mesh at 7. The first set's EMR is the skeleton. The model
  * is read as a PLD's (pe_src_re2_pld.c) with the TIM before it; the sets' moves as RE2's room
  * animations (pe_src_re2_rbj.c), back to back in one Animation at 30 frames a second. Each becomes
- * "enemy/<archive>-<n>" (n in archive order) and its moves. Which enemy each is: the disc's executable
+ * "enemy/<archive>-<n>" (n in archive order) and its moves. Each set is also an Animation of its own,
+ * numbered as the game numbers it: "<id>/own" (EM_SET.C's pKan_t_ptr / pSeq_t_ptr, the bank
+ * Spl_Scenario is handed), "<id>/sub0" and "<id>/sub1" (pSub0_ / pSub1_), as a scene's clips need. Which enemy each is: the disc's executable
  * (SLUS_*) holds the archives' tables, 32 bytes per enemy: (sector, size) of two sound entries, the
  * TIM and the EMD. In the main archive's table (CDEMD0 on disc 1, CDEMD1 on disc 2) record k is
  * enemy 0x10 + k: lined up with biohazard-utils' Bio2ConstantTable g_enemyNames, every record's bone
@@ -37,15 +39,21 @@ static int emd_at(const uint8_t *b, uint32_t size, uint32_t at, uint32_t sec[9])
     return 1;
 }
 
+/* set s's moves (0 own, 1 sub bank 0, 2 sub bank 1), else NULL (empty, or not `bones` bones) */
+static PeImpAnimation *set_moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones, int s) {
+    uint32_t edd = sec[1 + 2 * s], emr = sec[2 + 2 * s], next = sec[3 + 2 * s];
+    if (emr - edd < 4 || next - emr < 8) return NULL;                   /* an empty set */
+    PeImpAnimation *a = re2_moves(b, size, emr, edd, emr, next);
+    if (a && a->bones != bones) pe_imp_animation_free(a), free(a), a = NULL;
+    return a;
+}
+
 /* the three sets' moves, back to back */
 static PeImpAnimation *moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones) {
     PeImpAnimation *set[3] = {0};
     uint32_t total = 0;
     for (int s = 0; s < 3; s++) {
-        uint32_t edd = sec[1 + 2 * s], emr = sec[2 + 2 * s], next = sec[3 + 2 * s];
-        if (emr - edd < 4 || next - emr < 8) continue;                  /* an empty set */
-        set[s] = re2_moves(b, size, emr, edd, emr, next);
-        if (set[s] && set[s]->bones != bones) pe_imp_animation_free(set[s]), free(set[s]), set[s] = NULL;
+        set[s] = set_moves(b, size, sec, bones, s);
         if (set[s]) total += set[s]->moves;
     }
     PeImpAnimation *a = total && total <= PE_IMP_ANIM_MOVES_MAX ? calloc(1, sizeof *a) : NULL;
@@ -159,6 +167,19 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
             snprintf(mid, sizeof mid, "%s/moves", alias);
             if (pe_imp_emit_alias(sink, mid, name)) { snprintf(why, n, "could not catalog %s", mid); return -1; }
         }
+        static const char *const k_set[3] = {"own", "sub0", "sub1"};
+        for (int s = 0; s < 3; s++) {
+            PeImpAnimation *one = set_moves(data, size, sec, m->bones, s);
+            if (!one) continue;
+            char set_name[64];
+            snprintf(mid, sizeof mid, "%s/%s", id, k_set[s]);
+            snprintf(set_name, sizeof set_name, "%.40s (%s)", name, k_set[s]);
+            if (pe_imp_emit(sink, PE_IMP_ANIMATION, mid, set_name, one)) { snprintf(why, n, "could not catalog %s", mid); return -1; }
+            if (alias[0]) {
+                snprintf(mid, sizeof mid, "%s/%s", alias, k_set[s]);
+                if (pe_imp_emit_alias(sink, mid, set_name)) { snprintf(why, n, "could not catalog %s", mid); return -1; }
+            }
+        }
     }
     return 0;
 }
@@ -166,7 +187,7 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
 const PeImpReader g_re2_emd_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re2", .platform = "ps1", .format = "ems",
-    .version = 4, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",
+    .version = 5, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",   /* 5: sets apart */
     .tags = "enemy", .read_pair = read_ems, .find_companion = find_exe
 };
 

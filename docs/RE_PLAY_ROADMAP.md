@@ -240,6 +240,14 @@ citations in line with it. The game itself is still Capcom's.
       plays (sound n is taken as wave n + 1, a guess), and the locked-door message
       (Dtex 0x32 and 0x34), which isn't drawn. Not copied: attr2 0x2000's z scale
       and 0x20's subdivision.
+- [x] People's scripted walks (Plc_dest) play the clips Spl_sce04-09 play: the walk,
+      run and idle from sub bank 0, the back steps (modes 7 and 8) from the actor's own
+      bank (moves 0 and 1), forward. The scene told the host only a move number, which
+      it read from the start of all three of the model's move sets run together, so a
+      walk could play the back step (people walking backwards, as in Kendo's scene).
+      Scene actors now carry the bank, and the enemy reader also catalogs each set as
+      `re2:enemy/emNN/own`, `/sub0` and `/sub1`; a Model_type 0x40 person's own bank is
+      the player's moves (EM_SET.C). Not copied: HOLD_STEP repeating a back step.
 - [ ] Every case in `pe_re_scd.c` names its decompiled function (28 of 103 one-case
       lines do now); mark each command checked or differs in
       `tools/re2_command_status.tsv`.

@@ -98,6 +98,19 @@ place of the room, the door opening in 3D, its sounds, then the next room fades 
 - [ ] Rooms whose own scripts used to show a door model in the room (a door that
       swung in place) no longer do: Door_model_set belongs to the door scenes.
 
+## People walking in scenes (Plc_dest)
+
+People in cutscenes take their walk, run and idle from their model's second move set and their
+back steps from its first, as RE2 does (SPL_SCE.C Spl_sce04-09). Before, the clip came from the
+wrong set, so legs could walk one way while the body went the other. The disc has to be scanned
+again once for the new move sets (the enemy reader's version went up).
+
+- [ ] Kendo's gun shop scene (Leon, room 101): whenever Kendo walks, his legs step the way he
+      moves, and he goes to his idle pose when he stops.
+- [ ] Anyone who backs away in a scene steps backward with a back step, facing away from where
+      they're going, not a forward walk played in reverse.
+- [ ] Aya, when a scene backs her up, plays her walk in reverse for both back step kinds.
+
 ## 3D sprite effects (Sce_espr3d_on)
 
 - [ ] Scenes with 3D sprite effects (sparks, splashes, smoke set as 3D

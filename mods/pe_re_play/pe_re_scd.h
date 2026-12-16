@@ -162,7 +162,10 @@ typedef struct PeReSceneActor {
     uint8_t field_pose;              /* field clip laid over the actor's simulated position */
     uint8_t direct, room_clip, reverse, start_frame, destination_pose;
     uint8_t loop;                    /* a direct clip that loops (Sce_flg 0x04) rather than holding its last frame */
-    char bank[PE_IMP_ID_MAX];
+    /* A direct clip's bank (PE_RE_CLIP_*): `move` counts from the start of that bank, not of the
+     * actor's whole move list. own_from_player: Model_type 0x40, the own bank is the player's. */
+    uint8_t clip_bank, own_from_player;
+    char bank[PE_IMP_ID_MAX];        /* the asset that holds clip_bank's moves (or the room's), when known */
     /* Plc_neck: the head's turn from the body (4096 a full turn; yaw as dir, pitch > 0 down), clamped
      * as a neck can; 0, 0 when it looks ahead. */
     int16_t neck_yaw, neck_pitch;
@@ -360,6 +363,7 @@ typedef struct {
     uint8_t em_dead[16];                       /* beaten (pe_re_session_beaten): 1, then 2 once the stand-in saw it */
     uint8_t em_alerted[16];                    /* room-local awareness survives movement and camera cuts */
     uint16_t em_idle_ticks[16];                /* standing zombie's time since script release */
+    uint8_t em_model_type[16];                 /* Sce_em_set's Model_type: 0x40 shares the player's own bank (EM_SET.C) */
     PeReSceneMotion scene[16];
     PeReSceneMotion pl_motion[2];              /* the player's and the partner's scripted clips (works 0, 1) */
     int nenemy;

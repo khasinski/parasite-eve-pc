@@ -174,10 +174,17 @@ static PeReSceneMotion scripted_clip(const uint8_t *ins, int by_mode) {
         .loop = (flags & 4) != 0, .speed = (uint8_t)(flags & 8 ? 2 : flags & 0x10 ? 0 : 1)
     };
 }
-/* A clip an actor's own routine plays from its own bank (SPL_SCE.C: walk 0, run 1, idle 2), looping. */
-static PeReSceneMotion routine_clip(unsigned move) {
-    return (PeReSceneMotion){.active = 1, .direct = 1, .move = (uint8_t)move, .mode = 2, .bank = PE_RE_CLIP_SUB0,
-                             .loop = 1, .speed = 1, .routine = 1};
+/* A clip a person's scenario routine plays, looping (SPL_SCE.C): from sub bank 0 the walk (move 0), run
+ * (1) and idle (2) of Spl_sce04-06 and 09; from the own bank (the Kan/Seq Spl_Scenario is handed, SPL.C)
+ * the back step (move 0) of Spl_sce07 and the slow back step (move 1) of Spl_sce08. */
+static PeReSceneMotion routine_clip(unsigned bank, unsigned move) {
+    return (PeReSceneMotion){.active = 1, .direct = 1, .move = (uint8_t)move, .mode = (uint8_t)bank,
+                             .bank = (uint8_t)bank, .loop = 1, .speed = 1, .routine = 1};
+}
+/* Plc_dest's clip for a walking mode: 7 and 8 step back with their own clips, played forward. */
+static PeReSceneMotion walk_clip(unsigned mode) {
+    return mode == 7 ? routine_clip(PE_RE_CLIP_OWN, 0) : mode == 8 ? routine_clip(PE_RE_CLIP_OWN, 1)
+                     : routine_clip(PE_RE_CLIP_SUB0, 0);
 }
 static void clip_step(PeReSceneMotion *m) {
     if (!m->active || !m->direct) return;
@@ -846,8 +853,8 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->actor_stopped[t->work] = 0;
             pe_re_flag_set(vm->flags, 5, ins[3], 0);
             if (t->work && r->scene[t->work - 2].direct) r->scene[t->work - 2] = (PeReSceneMotion){0};
-            if (t->work && dest->retail) {          /* Spl_sce04-09 play the actor's own walk (move 0) */
-                r->scene[t->work - 2] = routine_clip(0);
+            if (t->work && dest->retail) {          /* Spl_sce04-09: the walk, or 07/08's back step */
+                r->scene[t->work - 2] = walk_clip(dest->mode);
                 *member(vm, t, PE_RE_MEMBER_SCE_FLAGS) &= ~0x80;
             }
             if (t->work == 0) r->pl_motion[0] = (PeReSceneMotion){0};
@@ -935,6 +942,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->em_alerted[slot - 2] = 0;
             r->em_idle_ticks[slot - 2] = 0;
             r->em_ready[slot - 2] = 0;
+            r->em_model_type[slot - 2] = ins[8];           /* SCE_EM_SET_WORK.Model_type (DOOR.H) */
             r->scene[slot - 2] = (PeReSceneMotion){0};
             r->enemy_dest[slot - 2] = (PeReActorDestination){0};
             memset(r->enemy_parts[slot - 2], 0, sizeof r->enemy_parts[slot - 2]);
@@ -1541,8 +1549,10 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .room_clip = motion->direct && (motion->bank == PE_RE_CLIP_LEGACY ? (work[PE_RE_MEMBER_SCE_FLAGS] & 8) != 0 :
                                             motion->bank == PE_RE_CLIP_ROOM),
             .loop = motion->direct && motion->loop,
-            .reverse = motion->direct && (motion->routine ? (run->enemy_dest[slot].moving && run->enemy_dest[slot].mode == 7)
-                                                          : (work[PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0),
+            /* a routine's clips play forward: 07/08 step back with clips of their own (SPL_SCE.C) */
+            .reverse = motion->direct && !motion->routine && (work[PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0,
+            .clip_bank = motion->direct ? motion->bank : PE_RE_CLIP_LEGACY,
+            .own_from_player = (run->em_model_type[slot] & 0x40) != 0,
             .x = (int16_t)wx, .y = (int16_t)wy, .z = (int16_t)wz,
             .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
             .color_tint = {tint[0], tint[1], tint[2]}, .field_pose = field_pose
@@ -1819,9 +1829,9 @@ static void step_enemy_destinations(PeReScdRun *run) {
             run->arrived[2 + slot] = dest->arrival;
             dest->moving = 0;
             /* Routine_1 6: the actor's idle loop (Spl_sce06, move 2) until the script moves it again */
-            if (dest->retail && run->scene[slot].routine) run->scene[slot] = routine_clip(2);
+            if (dest->retail && run->scene[slot].routine) run->scene[slot] = routine_clip(PE_RE_CLIP_SUB0, 2);
         } else if (dest->retail && dest->mode == 5 && dest->phase != phase) {
-            run->scene[slot] = routine_clip(1);  /* Spl_sce05 runs once facing the point */
+            run->scene[slot] = routine_clip(PE_RE_CLIP_SUB0, 1);  /* Spl_sce05 runs once facing the point */
         }
         work[PE_RE_MEMBER_POS_X] = (int16_t)lround(x);
         work[PE_RE_MEMBER_POS_Z] = (int16_t)lround(z);

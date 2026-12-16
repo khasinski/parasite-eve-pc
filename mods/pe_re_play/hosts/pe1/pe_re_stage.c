@@ -2211,7 +2211,10 @@ static void clear_actor_banks(void) {
 
 static const PeImpAnimation *field_actor_moves(const PeReSceneActor *scene, const PeImpModel *model,
                                                const PeImpAnimation *stock) {
-    if (!scene->direct || (!scene->room_clip && scene->move < stock->moves)) return stock;
+    /* a person's bank clip numbers its moves within that bank (scene->bank holds it); other clips
+     * index the actor's whole move list, or the room's past its end */
+    const int banked = !scene->room_clip && scene->clip_bank >= PE_RE_CLIP_OWN && scene->clip_bank <= PE_RE_CLIP_SUB1;
+    if (!scene->direct || (!scene->room_clip && !banked && scene->move < stock->moves)) return stock;
     if (!scene->bank[0] || scene->slot >= PE_RE_ENEMIES_MAX || !field_rig_supported(model)) return scene->room_clip ? NULL : stock;
     const unsigned slot = scene->slot;
     if (strcmp(s_actor_bank[slot].asset, scene->bank)) {
@@ -3941,7 +3944,7 @@ void pe_re_stage_set_player_clip(const char *asset, unsigned move, unsigned play
 void pe_re_stage_scene_controls(int locked, int move_mode) {
     /* The PE field banks already have Aya's standing, walking and running poses. */
     const int pose = !move_mode ? 21 : move_mode == 5 ? 23 : 22;
-    const int reverse = move_mode == 7;
+    const int reverse = move_mode == 7 || move_mode == 8;   /* Plc_dest's back steps (SPL_SCE.C Spl_sce07/08) */
     s_scene_frame = locked && s_scene_locked && pose == s_scene_pose && reverse == s_scene_reverse ? s_scene_frame + 1 : 0;
     s_scene_locked = locked;
     s_scene_pose = pose;
