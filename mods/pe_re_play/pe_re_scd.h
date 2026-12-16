@@ -354,6 +354,8 @@ typedef struct {
     uint8_t voice_mode, voice_pending, voice_busy, voice_managed, voice_volume, voice_volume_set;
     uint32_t bgm_revision[3];
     uint8_t bgm_command[3];
+    uint8_t bgm_volume[2];                     /* Sce_bgm_control's master volume plus one, 0 none: the main
+                                                * VAB's (channel 0), the sub VAB's (1 and 2), SND.C Snd_bgm_ctr */
     int camera, camera_old;                    /* the camera now (the caller keeps it current), the last */
     int camera_lock;                           /* the scripts hold the camera: zones don't switch it */
     int bg_drawn, bg_camera;                   /* STAT_BG_JUST_DRAWN's ticks left, the camera it last saw */

@@ -256,6 +256,25 @@ static const PeAssetsApi *song_assets(void)
         assets->acquire_song && assets->release ? assets : NULL;
 }
 
+/* Sce_bgm_control's master volumes as song gain (127 is the VAB's full volume), each frame because a
+ * song that starts plays at full gain; back to full once a room sets none */
+static void bgm_volume(const PeReScdRun *run, const PeFieldAudioApi *audio)
+{
+    static uint8_t applied[2];
+    if (audio->struct_size < offsetof(PeFieldAudioApi, set_song_gain) + sizeof audio->set_song_gain ||
+        !audio->set_song_gain) return;
+    for (unsigned v = 0; v < 2; ++v) {
+        if (!run->bgm_volume[v] && !applied[v]) continue;
+        applied[v] = run->bgm_volume[v];
+        const float gain = applied[v] ? (applied[v] - 1) / 127.0f : 1.0f;
+        if (v == 0) audio->set_song_gain(PE_FIELD_MUSIC_MAIN, gain);
+        else {
+            audio->set_song_gain(PE_FIELD_MUSIC_SUB_FIRST, gain);
+            audio->set_song_gain(PE_FIELD_MUSIC_SUB_SECOND, gain);
+        }
+    }
+}
+
 static void poll_slot(unsigned slot, const PeFieldAudioApi *audio, const PeAssetsApi *assets, const char *context)
 {
     MusicSlot *song = &s_slots[slot];
@@ -422,6 +441,7 @@ void pe_re_music_update(PeReSession *session)
     }
 
     script_audio(session, audio, assets);
+    bgm_volume(&session->run, audio);
     for (unsigned slot = 0; slot < MUSIC_SLOTS; ++slot) {
         MusicSlot *song = &s_slots[slot];
         if (song->revision != session->run.bgm_revision[slot]) {

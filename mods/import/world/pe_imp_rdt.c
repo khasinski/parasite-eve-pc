@@ -606,9 +606,10 @@ int pe_imp_re_room_name(unsigned game, const char *path, uint32_t *stage, uint32
 }
 
 /* the room's sound bank (RE1 sections 17/18, RE2 1/2: a VAB header and its samples) as Sounds in
- * bank "room<stage><room>"; 0 if there is none */
-static int emit_room_sounds(PeImpSink *sink, unsigned game, uint32_t stage, uint32_t room, const uint8_t *rdt,
-                            uint32_t size, char *why, size_t n) {
+ * bank "room<stage><room>", RE2's "room<stage><room><player>" (Leon's and Claire's rooms each carry
+ * their own bank, and RE-Play picks a wave by the room's own VAB header); 0 if there is none */
+static int emit_room_sounds(PeImpSink *sink, unsigned game, uint32_t stage, uint32_t room, uint32_t player,
+                            const uint8_t *rdt, uint32_t size, char *why, size_t n) {
     uint32_t vh, vh_len, vb, vb_len;
     unsigned hi = game == PE_IMP_RE1 ? 17 : 1, bi = game == PE_IMP_RE1 ? 18 : 2;
     if (game == PE_IMP_RE3 || section(game, rdt, size, hi, &vh, &vh_len) || section(game, rdt, size, bi, &vb, &vb_len) ||
@@ -620,7 +621,10 @@ static int emit_room_sounds(PeImpSink *sink, unsigned game, uint32_t stage, uint
     for (uint32_t i = 1; i <= waves; i++) samples += le16(rdt + vh + 32 + 2048 + programs * 512 + 2 * i) * 8u;
     if (samples > vb_len) return 0;
     char bank[24];
-    snprintf(bank, sizeof bank, "room%x%02x", (unsigned)stage + 1, (unsigned)room);
+    if (game == PE_IMP_RE2)
+        snprintf(bank, sizeof bank, "room%x%02x%u", (unsigned)stage + 1, (unsigned)room, (unsigned)player);
+    else
+        snprintf(bank, sizeof bank, "room%x%02x", (unsigned)stage + 1, (unsigned)room);
     return pe_imp_vab_read(sink, bank, rdt + vh, header, rdt + vb, samples, why, n);
 }
 
@@ -632,7 +636,7 @@ static int emit_logic(PeImpSink *sink, unsigned game, const char *path, const ui
                                                                           (the Japanese Director's Cut has one) */
     PeImpRoomLogic *l = build_logic(game, player, stage, room, rdt, size, ard, ard_size, why, n);
     if (!l) return -1;
-    if (emit_room_sounds(sink, game, stage, room, rdt, size, why, n)) { free(l); return -1; }
+    if (emit_room_sounds(sink, game, stage, room, player, rdt, size, why, n)) { free(l); return -1; }
     char id[32], name[48];
     if (game == PE_IMP_RE3) {
         snprintf(id, sizeof id, "logic/%x%02x", (unsigned)stage + 1, (unsigned)room);

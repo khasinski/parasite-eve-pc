@@ -2422,6 +2422,79 @@ static void test_message_stop(void) {
     printf("ok: Message_on's stop bits until the message closes\n");
 }
 
+/* Se_on in the room's bank finds its waves as SND.C Snd_se_stad does: the EDT entry (RDT section 0)
+ * names a program, a tone and how many tones follow, and each tone's VagAtr in the VAB header
+ * (section 1) its wave; an entry of 0xFF bytes and one past the table play nothing */
+static void test_room_se_waves(void) {
+    static uint8_t rdt[3000];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    rdt[8 + 0 * 4] = 200;                                  /* EDT, three entries */
+    rdt[8 + 1 * 4] = 212;                                  /* VAB header */
+    const uint8_t edt[] = {0, 1, 0x20, 0x20, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0};
+    memcpy(rdt + 200, edt, sizeof edt);
+    uint8_t *vh = rdt + 212;
+    memcpy(vh, "pBAV", 4);
+    vh[22] = 9;                                            /* waves */
+    vh[0x820 + 512 + 2 * 32 + 22] = 7;                     /* program 1, tone 2 */
+    vh[0x820 + 512 + 3 * 32 + 22] = 8;                     /* its extra tone */
+    vh[0x820 + 0 * 32 + 22] = 3;                           /* program 0, tone 0 */
+    const uint8_t script[] = {
+        2, 0,
+        0x36, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* SE 0: two tones */
+        0x36, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* SE 1: none */
+        0x36, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* SE 2: one tone */
+        0x36, 2, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* past the table */
+        0x01, 0
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.sound_count == 3 && run.sound_cues[0] == 7 && run.sound_cues[1] == 8 && run.sound_cues[2] == 3);
+    free(logic);
+    printf("ok: Se_on plays the waves its EDT entry names\n");
+}
+
+/* Sce_bgm_control reads its channel and command from the low nibbles, as Snd_bgm_ctr's code word does,
+ * and a master volume byte (stored plus one) for the channel's VAB; a program's volume changes nothing */
+static void test_bgm_control_bytes(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        2, 0,
+        0x51, 0x12, 0x31, 0, 0x41, 0,                      /* channel 2: play, the sub VAB at 0x40 */
+        0x51, 0, 6, 2, 0x20, 5,                            /* no command; program 2's volume and pan */
+        0x51, 0, 0, 0, 0x50, 0,                            /* channel 0: the main VAB at 0x4F */
+        0x01, 0
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.bgm_command[2] == 1 && run.bgm_revision[2] == 1);
+    CHECK(run.bgm_revision[0] == 0 && run.bgm_command[0] == 0);
+    CHECK(run.bgm_volume[1] == 0x41 && run.bgm_volume[0] == 0x50);
+    CHECK(run.skipped == 0);
+    free(logic);
+    printf("ok: Sce_bgm_control's channel, command and master volume bytes\n");
+}
+
 /* Plc_heal, Poison_clr, Evt_next2 and Break_point run (none is skipped); Poison_clr ends the player's
  * scripted walk as plc_ret does. `last` is the opcode after the heal: Poison_clr, or a Break_point. */
 static void heal_run(uint8_t last, PeReScdRun *run) {
@@ -3205,6 +3278,8 @@ int main(int argc, char **argv) {
     test_member_fields();
     test_obj_model_set();
     test_message_stop();
+    test_room_se_waves();
+    test_bgm_control_bytes();
     test_weapon_change();
     test_effect_volume();
     test_sleep_counts();

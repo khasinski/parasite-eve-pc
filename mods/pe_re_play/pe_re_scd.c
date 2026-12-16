@@ -77,6 +77,29 @@ typedef struct {
     int door;                                  /* a door file's script (DOOR.C): tasks 10-13 are run->task[0-3] */
 } Vm;
 
+/* SND.C Snd_se_stad for the room's bank (2, ROOM.C's pEdt0 and pVh0: RDT sections 0 and 1): SE `se`'s
+ * 4-byte EDT entry (id_check, pan_prog, tone_pri, monopoly; all 0xFF for none) names program
+ * pan_prog & 0x7F, tone tone_pri >> 4 and monopoly >> 5 more tones after it; each tone's VagAtr in the
+ * VAB header (0x820 + program * 512 + tone * 32) holds its wave, one-based, at +22 (the importer's
+ * waveNN). Returns how many waves it wrote to `out`. */
+static unsigned room_se_waves(const Vm *vm, unsigned se, uint8_t out[8])
+{
+    uint32_t eo, el, vo, vl;
+    if (pe_imp_rdt_section(vm->rdt, vm->size, 0, &eo, &el) || pe_imp_rdt_section(vm->rdt, vm->size, 1, &vo, &vl) ||
+        (se + 1) * 4 > el || vl < 0x820 || memcmp(vm->rdt + vo, "pBAV", 4)) return 0;
+    const uint8_t *e = vm->rdt + eo + se * 4, *vh = vm->rdt + vo;
+    if (e[0] == 0xFF && e[1] == 0xFF && e[2] == 0xFF && e[3] == 0xFF) return 0;
+    const unsigned program = e[1] & 0x7F, waves = le16(vh + 22);
+    unsigned tone = e[2] >> 4, n = 0;
+    for (unsigned k = 0; k <= (unsigned)(e[3] >> 5) && tone < 16; k++, tone++) {
+        const uint32_t at = 0x820 + program * 512 + tone * 32;
+        if (at + 24 > vl) break;
+        const unsigned wave = le16(vh + at + 22);
+        if (wave && wave <= waves) out[n++] = (uint8_t)wave;
+    }
+    return n;
+}
+
 /* procedure `proc` of script `script` (0 init, 1 main): where it starts in the room file, or 0 */
 static uint32_t proc_start(const Vm *vm, int script, unsigned proc) {
     const uint32_t off = vm->run->sec[script], len = vm->run->len[script];
@@ -1154,8 +1177,13 @@ static int step(Vm *vm, PeReScdTask *t) {
             t->pc += n;
             return CONTINUE;
         }
-        if (ins[1] != 2 || vm->run->sound_count >= sizeof vm->run->sound_cues) goto unsupported;
-        vm->run->sound_cues[vm->run->sound_count++] = ins[2];
+        if (ins[1] != 2) goto unsupported;
+        {
+            uint8_t waves[8];
+            const unsigned nw = room_se_waves(vm, ins[2], waves);
+            for (unsigned k = 0; k < nw && vm->run->sound_count < sizeof vm->run->sound_cues; k++)
+                vm->run->sound_cues[vm->run->sound_count++] = waves[k];
+        }
         t->pc += n;
         return CONTINUE;
     case 0x59: /* Xa_on */
@@ -1180,14 +1208,21 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_BGM_CONTROL:   /* SCE2.C Sce_bgm_control */
-        if (ins[1] >= 3 || ins[2] > 5) goto unsupported;
-        if (ins[2]) {
-            vm->run->bgm_command[ins[1]] = ins[2];
-            ++vm->run->bgm_revision[ins[1]];
+    case OP_BGM_CONTROL: {   /* SCE2.C Sce_bgm_control: SND.C Snd_bgm_ctr(ch << 28 | cmd << 24 | idx << 16 |
+                              * vol << 8 | pan), its bytes ins[1-5] */
+        const unsigned ch = ins[1] & 0xF, cmd = ins[2] & 0xF;
+        if (ch >= 3) goto unsupported;                     /* Seq_ctr has three channels */
+        if (cmd >= 1 && cmd <= 5) {                        /* play, stop, replay, pause, fade out */
+            vm->run->bgm_command[ch] = (uint8_t)cmd;
+            ++vm->run->bgm_revision[ch];
         }
+        /* a volume byte (vol - 1) sets the channel VAB's master volume when idx is 0 (the main VAB for
+         * channel 0, the sub VAB for 1 and 2); a program's volume (idx > 0) and the pan bytes have
+         * nothing to act on in a recorded song */
+        if (ins[4] && !ins[3]) vm->run->bgm_volume[ch ? 1 : 0] = ins[4];
         t->pc += n;
         return CONTINUE;
+    }
     case OP_AOT_ON:                                        /* SCE1.C Aot_on: the zone acts now, as if set off */
         if (vm->run->naot_on < PE_RE_AOT_ON_MAX) vm->run->aot_on[vm->run->naot_on++] = ins[1];
         t->pc += n;
