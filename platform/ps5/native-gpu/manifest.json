@@ -3030,7 +3030,7 @@
     },
     {
       "path": "include/pe1/memcard.h",
-      "sha256": "7c8f7bcfbb5054e7229b2583d1d4ccce4728e48926d1bfa1cf9cb15df384610b"
+      "sha256": "8a128560c8ad768372cca9b670aa922c8f0b2888532b2b6f2f5ec731c66a4838"
     },
     {
       "path": "include/pe1/memcard_save_state.h",
@@ -4890,7 +4890,7 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.c",
-      "sha256": "a6ac5b5daa0e8b83a3745775c5f5e8599db6c261796b30228460a491ee85f166"
+      "sha256": "d7f6e6ba00dadd47b0870aa4230e5e84c34b81d146064be71b12dffb7fee8c5e"
     },
     {
       "path": "mods/pe_re_play/re_host.h",
@@ -4898,7 +4898,7 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/re_host_pe1.c",
-      "sha256": "9584840736eb7fac89767ffe1a0651562de5daac34156d382a3ab420caf2fc3a"
+      "sha256": "4c872d73f60c81601f15265d0a2d7238e2a37445612fc3621fdf5c085275f69d"
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_box.h",
@@ -4906,7 +4906,7 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.h",
-      "sha256": "ced4685ffd80a00cc9e76db3675947b9625c163fb6b8747582733164edd1ef5f"
+      "sha256": "30478a9dd2f392e4bf7a2db5ebfbbe6723ba501b0085c9b8780376374ef02a8d"
     },
     {
       "path": "mods/host/pe_extension_section.h",

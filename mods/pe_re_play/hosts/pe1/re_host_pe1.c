@@ -136,10 +136,12 @@ enum {
 };
 
 static int s_title_request;
+static int s_title_card;                        /* 1 RE2's load screen asked for, 2 shown */
 
 static void open_load_screen(void) {
     if ((unsigned)g_SceneDispatchToken == PE_TITLE_SCENE) {
         s_title_request = PE_TITLE_LOAD_RE2;
+        s_title_card = 1;
         return;
     }
     Render_BeginSceneLoad();
@@ -293,9 +295,25 @@ static int start_ready(void) {
     return pe_free_field();
 }
 
+/* Each pad read (once a frame in the title's card dialog loop): RE2's load screen over PE's dialog. */
+static int on_pad_read(void *ctx, void *user) {
+    (void)ctx, (void)user;
+    if (!s_title_card) return 0;
+    if ((unsigned)g_SceneDispatchToken != PE_TITLE_SCENE) {
+        pe_re_stage_title_card();                  /* closes it if it was up */
+        s_title_card = 0;
+        return 0;
+    }
+    const int shown = pe_re_stage_title_card();
+    if (shown > 0) s_title_card = 2;
+    else if (shown < 0 || s_title_card == 2) s_title_card = 0;
+    return 0;
+}
+
 static void bind_lifecycle(const char *mod_id, ReHostCallback frame, ReHostCallback save_read,
                            ReHostCallback new_game) {
     pe_hook_add(PE_HOOK_TITLE_FRAME, on_title, NULL, PE_PRIORITY_LATE, mod_id);
+    pe_hook_add(PE_HOOK_PAD_READ, on_pad_read, NULL, PE_PRIORITY_LATE, mod_id);
     pe_hook_add(PE_HOOK_FRAME, frame, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_SAVE_READ, save_read, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_NEW_GAME, new_game, NULL, PE_PRIORITY_NORMAL, mod_id);

@@ -94,6 +94,9 @@ void pe_re_stage_title_movie_stop(void);
  * or 0 (PE's own screen) without the imported background and font or outside RE2's rooms. It closes
  * itself with the dialog. */
 int pe_re_stage_card_open(void);
+/* Each title frame while RE-Play's load screen was asked for: 1 RE2's load screen is shown, 0 the
+ * card dialog isn't open (or has closed), -1 RE2's pictures weren't imported (PE's dialog shows). */
+int pe_re_stage_title_card(void);
 int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t **out_rgba, unsigned *out_w, unsigned *out_h);
 /* Skip host PE room background tiles and cover the field with black between RE loads/movies. */
 void pe_re_stage_set_blackout(int on);

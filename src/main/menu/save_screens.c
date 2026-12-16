@@ -542,7 +542,7 @@ void Menu_SetRe2CardArt(int on) {
 /* The dialog's own boxes: the cards (0x24), each card's files (0x25, 0x26, with the card label 0x3F
  * inside) and the help line (0x13). Anything else over them (0x28 and up) still draws. */
 int Menu_Re2CardHidesNode(const MenuWidgetNode *node) {
-    if (!s_re2_card_art || !node || node->mode != 1 || !Menu_IsRe2CardSave()) return 0;
+    if (!s_re2_card_art || !node || node->mode != 1 || (!Menu_IsRe2CardSave() && !Menu_IsRe2CardLoad())) return 0;
     return node->selected_base == 0x24 || node->selected_base == 0x25 || node->selected_base == 0x26 ||
            node->selected_base == 0x13;
 }
@@ -559,7 +559,8 @@ int Menu_GetRe2CardView(Re2CardView *v) {
     MenuWidgetNode *cards, *list, *node;
     int port;
 
-    if (!Menu_IsRe2CardSave()) return 0;
+    if (!Menu_IsRe2CardSave() && !Menu_IsRe2CardLoad()) return 0;
+    v->load = Menu_IsRe2CardLoad();
     cards = MenuWidget_FindByModeAndSelectedBase(2, 0x24);
     v->port = -1;
     v->cursor = cards ? MenuWidget_GetCellIndex(cards) : 0;
@@ -648,6 +649,7 @@ void Menu_OpenRe2CardLoad(void) {
     Menu_OpenStartupMemCardDialog();
     g_McDialogMode = 0;
     s_re2_card_load = 1;
+    s_re2_card_art = 0;
 }
 
 void Menu_OpenRe2CardSave(void) {

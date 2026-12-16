@@ -163,6 +163,11 @@ it yet. Take them in the order the playtest showed they're missed.
       (`msg_space` is declared in MOJIDISP.H but defined nowhere in the
       decompilation), the cursor (the system 14-dot font isn't imported) and
       the name colours.
+- [x] RE2's load screen on the title (Load from card 1 or 2, Do not load, Now
+      loading..., MEM_CARD.C messages 6, 1 and 16): PE's card dialog still runs
+      the load, with RE-Play's picture in place of the title's still picture.
+      PE's menu uploads that picture 204 lines tall, so the screen's top 11 and
+      bottom 9 lines stay black where RE2 shows its background.
 - [x] Field ailments: PE clears every ailment and immunity when a fight starts
       and on every way it ends (`Battle_ResetEnemyStats`), so RE2's `Poison_ck`
       sees Aya unpoisoned in RE2 rooms. We keep PE's rule

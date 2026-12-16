@@ -205,10 +205,11 @@ typedef struct Re2CardView {
     int top;       /* the first file the list shows */
     int busy;      /* the card is being read or written */
     int other;     /* another box (a question, an error) is over the dialog */
+    int load;      /* 1: the load dialog (Menu_OpenRe2CardLoad), 0: the save dialog */
 } Re2CardView;
-/* 1 and `v` while the RE2 save dialog (Menu_OpenRe2CardSave) is open, else 0. */
+/* 1 and `v` while the RE2 save or load dialog (Menu_OpenRe2CardSave / Load) is open, else 0. */
 int Menu_GetRe2CardView(Re2CardView *v);
-/* While on, the RE2 save dialog's own boxes (the cards, the files, the help line) aren't drawn: the
+/* While on, the RE2 save or load dialog's own boxes (the cards, the files, the help line) aren't drawn: the
  * mod draws the screen. Questions and errors still show. Off again when the dialog opens. */
 void Menu_SetRe2CardArt(int on);
 struct MenuWidgetNode;

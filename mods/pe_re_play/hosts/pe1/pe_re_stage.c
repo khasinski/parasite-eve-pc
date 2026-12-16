@@ -1801,6 +1801,7 @@ static struct {
     PeReCardView last;
     int drawn;
     unsigned tick;
+    int title;                                 /* on the title screen (pe_re_stage_title_card) */
     RenderTexturedQuad quads[2][2];
 } *s_card;
 
@@ -1820,9 +1821,9 @@ static void card_close(void) {
     s_card = NULL;
 }
 
-int pe_re_stage_card_open(void) {
+/* The pictures and the screen's state; `title`: shown on the title (no room picture to keep). */
+static int card_art_open(int title) {
     card_close();
-    if (strncmp(s_walk.room_id, "re2:", 4)) return 0;            /* RE2's screen for RE2's rooms */
     uint8_t *bg = NULL, *font = NULL;
     unsigned bw = 0, bh = 0, fw = 0, fh = 0;
     if (!pe_re_stage_title_picture("re2:card/bg", 0, &bg, &bw, &bh) ||
@@ -1836,18 +1837,28 @@ int pe_re_stage_card_open(void) {
         return 0;                                                   /* PE's card screen */
     }
     free(bg);
-    RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
-    DrawSync(0);
-    StoreImage(&r, s_card->saved);
-    DrawSync(0);
-    s_card->on = 1;
+    s_card->title = title;
+    if (!title) {
+        RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
+        DrawSync(0);
+        StoreImage(&r, s_card->saved);
+        DrawSync(0);
+        s_card->on = 1;
+    }
     Menu_SetRe2CardArt(1);
     return 1;
+}
+
+int pe_re_stage_card_open(void) {
+    card_close();
+    if (strncmp(s_walk.room_id, "re2:", 4)) return 0;            /* RE2's screen for RE2's rooms */
+    return card_art_open(0);
 }
 
 static void card_view(const Re2CardView *native, PeReCardView *v) {
     memset(v, 0, sizeof *v);
     v->port = native->port, v->cursor = native->cursor, v->top = native->top, v->busy = native->busy;
+    v->load = native->load;
     v->blink = (int)(s_card->tick >> 4 & 1);
     for (int i = 0; native->port >= 0 && i < PE_RE_CARD_FILES; i++) {
         PeReCardFile *f = &v->files[i];
@@ -1891,6 +1902,38 @@ static int card_frame(PeHookFieldBackground *b) {
     picture_quad(&q[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
     link_quad(&((RenderNativeTag *)b->ordering)[0], &q[0]);        /* in front of the whole field */
     link_quad(&((RenderNativeTag *)b->ordering)[0], &q[1]);
+    return 1;
+}
+
+/* RE2's load screen on the title. The title's card dialog runs over a still picture that PE's menu
+ * code uploads every frame (Draw_SetPresentImage: 320 x 204 at screen line 11); RE-Play's picture takes
+ * its place. The card picture sits as it does over a room (its line 8 at the top of the screen), so
+ * its lines 19 to 222 show, and the screen's top 11 and bottom 9 lines stay black. */
+#define TITLE_PIC_LINES 0xCC
+#define TITLE_PIC_FIRST (PIC_TOP + 11)
+void Draw_SetPresentImage(void *image);
+static uint16_t s_title_pic[PIC_W * TITLE_PIC_LINES];
+
+int pe_re_stage_title_card(void) {
+    Re2CardView native;
+    if (!Menu_GetRe2CardView(&native) || !native.load) {
+        if (s_card && s_card->title) card_close();
+        return 0;
+    }
+    if (!s_card) {
+        if (!card_art_open(1)) return -1;
+    } else if (!s_card->title) {
+        return 0;
+    }
+    PeReCardView v;
+    s_card->tick++;
+    card_view(&native, &v);
+    if (!s_card->drawn || memcmp(&v, &s_card->last, sizeof v)) {
+        pe_re_card_draw(&s_card->art, &v, s_card->frame);
+        memcpy(s_title_pic, &s_card->frame[TITLE_PIC_FIRST * PIC_W], sizeof s_title_pic);
+        s_card->last = v, s_card->drawn = 1;
+    }
+    Draw_SetPresentImage(s_title_pic);
     return 1;
 }
 
@@ -3539,7 +3582,7 @@ void pe_re_stage_battle_bolt(double x0, double z0, double x1, double z1, int fra
 static int on_background(void *ctx, void *user) {
     (void)user;
     PeHookFieldBackground *b = ctx;
-    if (s_card && card_frame(b)) return 1;            /* RE2's save screen in place of PE's */
+    if (s_card && !s_card->title && card_frame(b)) return 1;            /* RE2's save screen in place of PE's */
     if (s_door_scene) {                                /* a door's scene in place of the room */
         if (b->stage == 0) return 1;
         if (b->slot < 0 || b->slot > 1 || !b->ordering) return 1;
