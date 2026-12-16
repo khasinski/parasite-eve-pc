@@ -5,11 +5,13 @@
  *   PE_TEST_RE2_DISC         Resident Evil 2 (USA) disc 2 .cue
  *   PE_TEST_SKIN_REFERENCE   optional: the Python build's character folder (re2-local/characters/claire.re2)
  * Every file must match the reference byte for byte except texture.bin (our colour reduction
- * replaces Pillow's); building twice must give the same bytes. */
+ * replaces Pillow's); building twice must give the same bytes. Then every person on the disc is built,
+ * in Aya's proportions and in their own, and checked to be whole (pe_costume_check.h). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "pe_costume_check.h"
 #include "pe_imp.h"
 #include "pe_imp_fit.h"
 #include "pe_imp_internal.h"
@@ -106,6 +108,41 @@ static void compare_rooms(const char *ref, const PeImpBuf *mine) {
            rows_same, n, gimbal, heights, other);
     CHECK(other == 0);
     pe_imp_buf_free(&r);
+}
+
+/* Every person on the disc, in both fits. The four whose picture is more than one costume page holds
+ * get two; everyone else one. */
+static void build_everyone(PeImpPe *pe, const char *store, const int16_t (*normals)[4]) {
+    static const char *const big[] = {"re2:enemy/em46", "re2:enemy/em59", "re2:enemy/em59-cdemd3", "re2:enemy/em5a"};
+    PeImpAsset *a = NULL;
+    const int n = pe_imp_catalog_assets(store, "re2", &a);
+    int people = 0, two = 0, tofu = 0;
+    for (int i = 0; i < n; i++) {
+        PeImpModel m;
+        PeImpFitInfo fit;
+        char why[300] = "";
+        if (strcmp(a[i].type, "Model") || pe_imp_fit(store, a[i].id, PE_IMP_USE_COSTUME, &m, &fit, why, sizeof why)) continue;
+        people++;
+        for (int own = 0; own < 2; own++) {
+            const PeSkinFitOptions opt = {.proportions = 1, .bind = 1, .width = 1, .clearance = PE_SKIN_WIDTH_LOOSE};
+            PeSkinOut o;
+            const int rc = pe_skin_build_with(pe, &m, &g_re2_human_rig, normals, own ? &opt : NULL, NULL, &o, why, sizeof why);
+            if (rc) { fprintf(stderr, "%s (%s): %s\n", a[i].id, own ? "own" : "Aya's", why); s_fail = 1; continue; }
+            if (!costume_whole(&o)) {
+                fprintf(stderr, "%s (%s): %d vertices hidden, %d thick, %d pages\n", a[i].id, own ? "own" : "Aya's",
+                        costume_hidden(&o.model), costume_thin(&o.model), costume_pages(&o));
+                s_fail = 1;
+            }
+            two += costume_pages(&o) == 2;
+            for (size_t b = 0; b < sizeof big / sizeof *big; b++) if (!strcmp(a[i].id, big[b])) CHECK(costume_pages(&o) == 2);
+            tofu += strstr(a[i].id, "tofu") != NULL;             /* no foot: the rig says which way they face */
+            pe_skin_files_free(&o);
+        }
+        pe_imp_model_free(&m);
+    }
+    free(a);
+    printf("  everyone: %d people built in both fits, %d costumes on two pages\n", people, two);
+    CHECK(people > 20 && two >= 2 && tofu == 2);
 }
 
 int main(void) {
@@ -208,6 +245,7 @@ int main(void) {
         pe_imp_model_free(&wide);
     }
     if (!tried) printf("  no three-page person in this store; repack skipped\n");
+    build_everyone(pe, "pe-skin-build-test/store", (const int16_t (*)[4])normals);
     pe_imp_pe_close(pe);
     pe_imp_model_free(&claire);
     if (!s_fail) printf("skins builder passed\n");

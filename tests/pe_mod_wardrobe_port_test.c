@@ -164,6 +164,48 @@ static int mock_pe2_pack(const void *ctx, const void *m, const void *rig,
     return 0;
 }
 
+/* The 4-bit index the atlas holds at x, y. */
+static int atlas_index(const uint16_t *words, int x, int y) { return words[y * 64 + x / 4] >> 4 * (x % 4) & 15; }
+
+/* A picture with a see-through square in a drawn face, and see-through filler round a second piece. */
+static void test_see_through_texels(void) {
+    static uint8_t img[128 * 256];
+    static uint16_t pal_rows[1][256], words[255 * 64], pal[512];
+    PeImpModel m;
+    PeImpFace f[2];
+    PeSkinFace fs[2];
+    int face_pal[2], groups = 0, pages = 0, x, y, i, seen = 0;
+    char why[128];
+    memset(&m, 0, sizeof m), memset(f, 0, sizeof f), memset(fs, 0, sizeof fs);
+    for (i = 1; i < 256; ++i) pal_rows[0][i] = (uint16_t)(i % 31 + 1);      /* reds; 0 is see-through */
+    m.w = 128; m.h = 256; m.image = img; m.pal_rows = 1; m.pal = pal_rows;
+    for (y = 4; y < 36; ++y) for (x = 4; x < 36; ++x) img[y * 128 + x] = (uint8_t)(x > 12 && x < 20 && y > 12 && y < 20 ? 0 : x);
+    for (y = 100; y < 120; ++y) for (x = 60; x < 80; ++x) img[y * 128 + x] = 9;
+    for (i = 0; i < 2; ++i) {
+        const int u = i ? 60 : 4, v = i ? 100 : 4, w = i ? 20 : 32;
+        for (int k = 0; k < 4; ++k) f[i].uv[k][0] = (uint8_t)(u + (k & 1) * w), f[i].uv[k][1] = (uint8_t)(v + (k >> 1) * w);
+        fs[i].f = &f[i]; fs[i].corners = 4;
+    }
+    f[1].page = PE_IMP_FACE_BLEND;
+    assert(pe_skin_atlas_fit(&m, fs, 2, 8, &pages, why, sizeof why) == 0 && pages == 1);
+    assert(pe_skin_build_atlas_4bpp(&m, fs, 2, words, pal, face_pal, &groups) == 0 && groups == 2);
+#define PAL(face, index) pal[face_pal[face] / 16 * 256 + face_pal[face] % 16 * 16 + (index)]
+    /* the hole is see-through and nothing else is */
+    assert(PAL(0, 0) == 0);
+    for (y = 4; y < 36; ++y) for (x = 4; x < 36; ++x) {
+        const int index = atlas_index(words, x + fs[0].dx, y + fs[0].dy), hole = x > 12 && x < 20 && y > 12 && y < 20;
+        assert((index == 0) == hole && (hole || PAL(0, index)));
+        seen += hole;
+    }
+    assert(seen == 49);
+    for (i = 1; i < 16; ++i) assert(PAL(0, i) && !(PAL(0, i) & 0x8000u));
+    /* the second piece has none: its edge takes its own colour, not the filler's, and it blends */
+    for (y = 98; y < 122; ++y) for (x = 58; x < 82; ++x)
+        assert((PAL(1, atlas_index(words, x + fs[1].dx, y + fs[1].dy)) & 0x7FFF) == pal_rows[0][9]);
+    for (i = 0; i < 16; ++i) assert(PAL(1, i) & 0x8000u);
+#undef PAL
+}
+
 static void test_portable_quantizer_and_packer(void) {
     /* 1. Deterministic 16-color median-cut quantizer */
     PeSkinRgb cols[32], qpal[16];
@@ -261,6 +303,7 @@ int main(void) {
     test_multi_char_and_slot_profile();
     test_pack_target_game_filtering();
     test_portable_quantizer_and_packer();
+    test_see_through_texels();
     puts("pe_wardrobe_port: all checks passed");
     return 0;
 }

@@ -43,6 +43,8 @@ typedef struct PeImpRig {
     double slim_min;                             /* legs narrowed to the host's width, at most this much */
     int ref_foot, ref_thigh_l, ref_thigh_r;      /* source foot and thigh bones that set the frame */
     int chest_part, bury_lids;                   /* drop the hips' and chest's hidden lids (RE2) */
+    int faces[3];                                /* the way its people face, y down, for one whose ref_foot doesn't
+                                                  * point anywhere (no foot of its own); 0, 0, 0: not known */
 } PeImpRig;
 
 /* `rig` with its joints made `host`'s bones (part[].bone, part[].dst, torso_dst), for the host's

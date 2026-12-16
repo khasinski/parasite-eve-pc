@@ -95,7 +95,7 @@ static int knee_of(int bone, int *thigh, int *shin) {
     return 0;
 }
 
-void pe1_fit_frames(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit *fit) {
+int pe1_fit_frames(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit *fit) {
     const int foot = pe1_leg_bone(0, LEG_FOOT), thigh_l = pe1_leg_bone(0, LEG_THIGH), thigh_r = pe1_leg_bone(1, LEG_THIGH);
     PeImpSeg am = {PE_SEG_MESH, foot, 0}, rm = {PE_SEG_MESH, rig->ref_foot, 0};
     V3 fa, fr, down = {0, 1, 0}, t, ca, cr, rp;
@@ -107,6 +107,8 @@ void pe1_fit_frames(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit 
     for (int c = 0; c < 3; c++) rp[c] = m->pos[rig->ref_foot][c];
     vsub(t, rp, fr);
     fr[1] = 0;
+    if (vnorm(fr) == 0) for (int c = 0; c < 3; c += 2) fr[c] = rig->faces[c];      /* no direction in its foot */
+    if (vnorm(fr) == 0) return -1;                                              /* G would flatten the model */
     vunit(fr, fr);
     PeM3 A, B, Bt;
     vcross(fa, down, ca);
@@ -140,6 +142,7 @@ void pe1_fit_frames(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit 
     PeM3 Y;
     yaw(heading(ha) - heading(hr), Y);
     pe_imp_mm(Y, fit->G, fit->G);
+    return 0;
 }
 
 static double span_of(const double (*pts)[3], int n, const double *d) {

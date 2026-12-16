@@ -75,6 +75,9 @@ typedef struct {
     uint16_t clut, page;                      /* the PS1 words as stored */
     uint8_t rgb[4][3];                        /* a colour face's corner colours (below); else unused */
 } PeImpFace;
+/* In `page`, a bit the PS1 word has no use for, set by a reader whose game says so: the face is drawn
+ * half see-through (a veil, glass). */
+#define PE_IMP_FACE_BLEND 0x8000u
 /* A face drawn in colour, not texture (Final Fantasy VII's bodies): page PE_IMP_PAGE_COLOUR, its
  * corners' colours in rgb (0-255, as the GPU's untextured polygons take them; equal corners: flat),
  * uv and clut unused. model.bin v3. Consumers that draw from the texture take the copy the fit

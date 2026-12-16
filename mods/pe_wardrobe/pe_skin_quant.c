@@ -151,7 +151,7 @@ static int in_tri(double px, double py, const int *a, const int *b, const int *c
     return (d[0] <= pad && d[1] <= pad && d[2] <= pad) || (d[0] >= -pad && d[1] >= -pad && d[2] >= -pad);
 }
 
-typedef struct { int *px; int n; } Cover;
+typedef struct { int *px; uint8_t *own; int n; } Cover;      /* own: drawn by the face itself, not its 1-texel pad */
 
 static int cover_face(const PeSkinFace *fc, Cover *cv) {
     int pts[4][2], n = fc->corners, mnx = 1 << 30, mxx = -1, mny = 1 << 30, mxy = -1;
@@ -165,13 +165,16 @@ static int cover_face(const PeSkinFace *fc, Cover *cv) {
     int x0 = mnx - 1 > 0 ? mnx - 1 : 0, x1 = mxx + 1 < 255 ? mxx + 1 : 255;
     int y0 = mny - 1 > 0 ? mny - 1 : 0, y1 = mxy + 1 < 254 ? mxy + 1 : 254;
     int cap = (x1 >= x0 && y1 >= y0) ? (x1 - x0 + 1) * (y1 - y0 + 1) : 0;
-    cv->px = malloc((size_t)(cap ? cap : 1) * sizeof *cv->px), cv->n = 0;
-    if (!cv->px) return -1;
+    cv->px = malloc((size_t)(cap ? cap : 1) * sizeof *cv->px), cv->own = malloc((size_t)(cap ? cap : 1)), cv->n = 0;
+    if (!cv->px || !cv->own) return -1;
     for (int x = x0; x <= x1; x++)
         for (int y = y0; y <= y1; y++) {
             int hit = in_tri(x + 0.5, y + 0.5, pts[0], pts[1], pts[2], 1.0) ||
                       (n == 4 && in_tri(x + 0.5, y + 0.5, pts[1], pts[3], pts[2], 1.0));
-            if (hit) cv->px[cv->n++] = x * 256 + y;
+            if (!hit) continue;
+            cv->own[cv->n] = (uint8_t)(in_tri(x + 0.5, y + 0.5, pts[0], pts[1], pts[2], 0) ||
+                                       (n == 4 && in_tri(x + 0.5, y + 0.5, pts[1], pts[3], pts[2], 0)));
+            cv->px[cv->n++] = x * 256 + y;
         }
     return 0;
 }
@@ -182,14 +185,30 @@ static int has_px(const Cover *c, int key) {
     return 0;
 }
 
-static PeSkinRgb colour(const PeImpModel *m, int x, int y, int row) {
+/* The source texel there, 0 where the PS1 draws nothing. */
+static unsigned texel(const PeImpModel *m, int x, int y, int row) {
     /* The 1-texel pad round a face can fall off the image's edge. */
     x = x < 0 ? 0 : x >= (int)m->w ? (int)m->w - 1 : x;
     y = y < 0 ? 0 : y >= (int)m->h ? (int)m->h - 1 : y;
-    unsigned c = m->pal[row][m->image[(size_t)y * m->w + (size_t)x]];
+    return m->pal[row][m->image[(size_t)y * m->w + (size_t)x]];
+}
+
+static PeSkinRgb colour(const PeImpModel *m, int x, int y, int row) {
+    unsigned c = texel(m, x, y, row);
     PeSkinRgb o = {0, 0, 0};
     if (c) o.r = (int)((c & 31) << 3), o.g = (int)(((c >> 5) & 31) << 3), o.b = (int)(((c >> 10) & 31) << 3);
     return o;
+}
+
+/* at[] of the first texel beside `key` (x * 256 + y) that has one, its sides before its corners; else 0. */
+#define SPREAD 3
+static int beside(const int *at, int key) {
+    static const int near[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+    for (int k = 0; k < 8; k++) {
+        const int x = key / 256 + near[k][0], y = key % 256 + near[k][1];
+        if (x >= 0 && y >= 0 && x < 256 && y < 255 && at[x * 256 + y] > 0) return at[x * 256 + y];
+    }
+    return 0;
 }
 
 typedef struct { int lo, hi; } Box;
@@ -202,13 +221,13 @@ static int rgb_cmp(const void *a, const void *b) {
     return (x->r - y->r) ? x->r - y->r : (x->g - y->g) ? x->g - y->g : x->b - y->b;
 }
 
-void pe_skin_quantize16(const PeSkinRgb *cols, int n, PeSkinRgb pal[16], int *npal, uint8_t *idx) {
+static void quantize(const PeSkinRgb *cols, int n, int most, PeSkinRgb pal[16], int *npal, uint8_t *idx) {
     PeSkinRgb *c = malloc((size_t)(n ? n : 1) * sizeof *c);
     Box box[16];
     int nb = 1;
     memcpy(c, cols, (size_t)n * sizeof *c);
     box[0].lo = 0, box[0].hi = n;
-    while (nb < 16) {
+    while (nb < most) {
         int best = -1, bch = 0, brange = 0;
         for (int i = 0; i < nb; i++) {
             if (box[i].hi - box[i].lo < 2) continue;
@@ -246,6 +265,10 @@ void pe_skin_quantize16(const PeSkinRgb *cols, int n, PeSkinRgb pal[16], int *np
     free(c);
 }
 
+void pe_skin_quantize16(const PeSkinRgb *cols, int n, PeSkinRgb pal[16], int *npal, uint8_t *idx) {
+    quantize(cols, n, 16, pal, npal, idx);
+}
+
 static int clut_index(const int *rows, int nrows, int r) {
     for (int i = 0; i < nrows; i++) if (rows[i] == r) return i;
     return 0;
@@ -265,8 +288,9 @@ int pe_skin_build_atlas_4bpp(const PeImpModel *m, const PeSkinFace *fs, int nf,
     Cover *cv = calloc((size_t)(nf ? nf : 1), sizeof *cv);
     int *par = malloc((size_t)(nf ? nf : 1) * sizeof *par), *owner = malloc(256 * 256 * sizeof *owner);
     int *gid = malloc((size_t)(nf ? nf : 1) * sizeof *gid), *gorder = malloc((size_t)(nf ? nf : 1) * sizeof *gorder);
+    int *at = malloc(256 * 256 * sizeof *at);
     uint8_t *img = calloc(256 * 255, 1);
-    if (!cv || !par || !owner || !gid || !gorder || !img) goto out;
+    if (!cv || !par || !owner || !gid || !gorder || !img || !at) goto out;
     for (int i = 0; i < 256 * 256; i++) owner[i] = -1;
     for (int i = 0; i < nf; i++) { par[i] = i; if (cover_face(&fs[i], &cv[i])) goto out; }
     for (int i = 0; i < nf; i++)
@@ -333,26 +357,64 @@ int pe_skin_build_atlas_4bpp(const PeImpModel *m, const PeSkinFace *fs, int nf,
         PIXELS_OF(g, { (void)key; n++; });
         int *keys = malloc((size_t)(n ? n : 1) * sizeof *keys);
         PeSkinRgb *cols = malloc((size_t)(n ? n : 1) * sizeof *cols);
-        uint8_t *idx = malloc((size_t)(n ? n : 1));
-        if (!keys || !cols || !idx) { free(keys), free(cols), free(idx); free(gpix), free(slot), free(mark), free(cnt), free(mean); goto out; }
-        int k2 = 0, firstf = -1;
+        uint8_t *idx = malloc((size_t)(n ? n : 1)), *clear = calloc((size_t)(n ? n : 1), 1);
+        int *next = malloc((size_t)(n ? n : 1) * sizeof *next);
+        if (!keys || !cols || !idx || !clear || !next) { free(keys), free(cols), free(idx), free(clear), free(next); free(gpix), free(slot), free(mark), free(cnt), free(mean); goto out; }
+        int k2 = 0, firstf = -1, holes = 0, solid = 0;
         for (int i = 0; i < nf && firstf < 0; i++) if (gid[i] == g) firstf = i;
         PIXELS_OF(g, { keys[k2++] = key; });
         for (int j = 0; j < n; j++) {
             int x = keys[j] / 256, y = keys[j] % 256, row = CLUT_OF(fs[firstf].f), here = firstf;
             for (int i = 0; i < nf; i++) if (gid[i] == g && has_px(&cv[i], keys[j])) { row = CLUT_OF(fs[i].f); here = i; break; }
-            cols[j] = colour(m, x - fs[here].dx, y - fs[here].dy, row);
+            const int sx = x - fs[here].dx, sy = y - fs[here].dy;
+            cols[j] = colour(m, sx, sy, row);
+            clear[j] = texel(m, sx, sy, row) == 0;
         }
+        /* `at`: where each of the group's texels is in keys, + 1, negative for one only in a pad */
+        memset(at, 0, 256 * 256 * sizeof *at);
+        for (int j = 0; j < n; j++) at[keys[j]] = -(j + 1);
+        for (int i = 0; i < nf; i++)
+            for (int k = 0; k < cv[i].n && gid[i] == g; k++) if (cv[i].own[k]) at[cv[i].px[k]] = abs(at[cv[i].px[k]]);
+        /* A pad's see-through texel is between the source's pieces, where a face's edge can still read
+         * it, so it takes what the drawn texel beside it has, from the pieces' edges outwards. */
+        for (int j = 0; j < n; j++) holes |= clear[j] && at[keys[j]] > 0;
+        for (int step = 0; step < SPREAD; step++) {
+            for (int j = 0; j < n; j++) next[j] = clear[j] && at[keys[j]] < 0 ? beside(at, keys[j]) : 0;
+            for (int j = 0; j < n; j++) {
+                const int from = next[j] - 1;
+                if (from >= 0) cols[j] = cols[from], clear[j] = clear[from], at[keys[j]] = j + 1;
+            }
+        }
+        /* A group whose faces draw see-through texels keeps index 0 for them, as the PS1 reads it, and
+         * has 15 colours; in any other, one left in a pad is black. */
+        if (holes) {
+            for (int j = 0; j < n; j++) if (!clear[j]) cols[solid++] = cols[j];
+        } else solid = n;
         PeSkinRgb qp[16];
         int np;
-        pe_skin_quantize16(cols, n, qp, &np, idx);
+        unsigned blend = 0;                                       /* only colours with the top bit blend, on faces that do */
+        for (int i = 0; i < nf; i++) if (gid[i] == g && fs[i].f->page & PE_IMP_FACE_BLEND) blend = 0x8000u;
+        quantize(cols, solid, holes ? 15 : 16, qp, &np, idx);
+        if (holes) {                                              /* back to every texel, from the last */
+            for (int j = n - 1, from = solid; j >= 0; j--) idx[j] = clear[j] ? 0 : (uint8_t)(idx[--from] + 1);
+        }
         for (int k = 0; k < 16; k++) {
-            unsigned c = k < np ? (unsigned)((qp[k].r >> 3) | ((qp[k].g >> 3) << 5) | ((qp[k].b >> 3) << 10)) : 0;
-            pal[(s / 16) * 256 + (s % 16) * 16 + k] = (uint16_t)(c ? c : 0x0421);
+            const int q = k - holes;
+            unsigned c = q >= 0 && q < np ? (unsigned)((qp[q].r >> 3) | ((qp[q].g >> 3) << 5) | ((qp[q].b >> 3) << 10)) : 0;
+            pal[(s / 16) * 256 + (s % 16) * 16 + k] = (uint16_t)(holes && !k ? 0 : (c ? c : 0x0421) | blend);
         }
         for (int j = 0; j < n; j++) img[(keys[j] % 256) * 256 + keys[j] / 256] = idx[j];
         for (int i = 0; i < nf; i++) if (gid[i] == g) face_pal[i] = s;
-        free(keys), free(cols), free(idx);
+        free(keys), free(cols), free(idx), free(clear), free(next);
+    }
+    /* a little of each piece's edge over the empty texels round it, for a pixel read just past the pad */
+    for (int key = 0; key < 256 * 256; key++) at[key] = owner[key] >= 0 ? key + 1 : 0;
+    for (int step = 0; step < SPREAD; step++) {
+        memcpy(owner, at, 256 * 256 * sizeof *at);
+        for (int key = 0; key < 256 * 256; key++) {
+            const int from = owner[key] || key % 256 == 255 ? 0 : beside(owner, key);
+            if (from) img[key % 256 * 256 + key / 256] = img[(from - 1) % 256 * 256 + (from - 1) / 256], at[key] = key + 1;
+        }
     }
     for (int y = 0; y < 255; y++)
         for (int hx = 0; hx < 64; hx++) {
@@ -364,8 +426,8 @@ int pe_skin_build_atlas_4bpp(const PeImpModel *m, const PeSkinFace *fs, int nf,
     free(gpix), free(slot), free(mark), free(cnt), free(mean);
     rc = 0;
 out:
-    if (cv) for (int i = 0; i < nf; i++) free(cv[i].px);
-    free(cv), free(par), free(owner), free(gid), free(gorder), free(img);
+    if (cv) for (int i = 0; i < nf; i++) free(cv[i].px), free(cv[i].own);
+    free(cv), free(par), free(owner), free(gid), free(gorder), free(img), free(at);
     return rc;
 #undef PIXELS_OF
 #undef CLUT_OF

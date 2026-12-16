@@ -151,13 +151,25 @@ Still refused:
 ### Texture repacking (costume builder)
 
 A costume's texture is 256 x 255 at 4 bits. A model's faces keep their texel positions (pages
-counted from the first one used) when they fit, as every two-page model does, so those costumes come
-out exactly as before. A model on three pages is repacked:
+counted from the first one used) when they fit, as every two-page model does, so those costumes keep
+the source's layout. A model on three pages is repacked:
 - faces whose texels may touch (their boxes, with the builder's 1-texel pad, overlap) stay together;
 - those pieces are shelf-packed into 256 x 255, tallest first, ties in face order;
 - each face's UVs move with its piece, and colours are read at the original position.
 
-A texture that doesn't fit even repacked is refused with that reason.
+A texture that doesn't fit even repacked is spread over as few pages as it needs, up to 8
+([pe_skin_pages.h](../mods/host/pe_skin_pages.h)). Only a single piece wider than a page is refused.
+
+A source texel of colour 0, which the PS1 doesn't draw, stays see-through in the costume. In the thin
+edge added round a piece it takes the colour beside it instead, so no dark dots show along the joins.
+A reader marks a face the source draws half see-through with `PE_IMP_FACE_BLEND` in `PeImpFace.page`,
+and the costume draws it that way too.
+
+The builder learns which way a person faces from their feet. A model whose foot points nowhere (a block
+of tofu) needs `PeImpRig.faces`; without it the build is refused with that reason.
+
+Every costume a disc test builds is checked by `tests/pe_costume_check.h`: no vertex on a body part the
+game hides, a body with some depth, and a texture that reads back.
 
 ### Colour faces (Model v3)
 

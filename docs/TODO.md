@@ -114,8 +114,12 @@ enemies, and for
 - [x] Let a costume use more than one 256 x 255 page
       ([pe_skin_pages.h](../mods/host/pe_skin_pages.h)), and build the four RE2
       outfits that were too big. Without extra pages they can't be worn.
-- [ ] Add disc tests for the four outfits, a viewer test for a second page, and
+- [x] Add disc tests for the four outfits, a viewer test for a second page, and
       a check that no vertex is on a hidden body part.
+- [x] Build and wear every person on the Resident Evil 1 and 2, Dino Crisis,
+      Final Fantasy VII and VIII discs, in both fits.
+- [ ] Wear two that aren't built like the others: the mayor's daughter (one
+      solid piece) and Red XIII and Cait Sith (not human shapes).
 
 ### Opera scene weapon
 

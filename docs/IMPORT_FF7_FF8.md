@@ -111,6 +111,10 @@ is what `PeImpModel` expects. That needs the animation decoders (battle: bit-pac
 field: BCX's own frames). Fallback if a decoder fights back: a hand-kept standing pose per rig (a
 table of angles, a person's call, kept as data).
 
+FF7's fighting stance stands side on, so after posing, the reader turns the chest and arms square with the
+hips, and the head so its eyes and mouth look straight ahead. FF7 lists a face's corners the other way
+round from the RE games; the reader's normals allow for that.
+
 FF8 battle skeletons carry rest rotations; FF8 field vertices are already in a model frame.
 Both remap to RE's order the same way, each face going to the bone most of its corners follow
 (as Dino Crisis does).

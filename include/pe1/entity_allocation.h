@@ -23,6 +23,9 @@ extern EntityAllocationBlock g_EntityAllocationTable[ENTITY_ALLOCATION_SLOTS];
 /* Native packet links are wider than PS1 DMA words. Keep the original
  * sixteen-slot/1-2-4-8-block allocation policy with room for native packets. */
 #define ENTITY_ALLOCATION_BLOCK_SIZE (0x47E0u * (sizeof(uintptr_t) / sizeof(u32)))
+/* The original's runs are 1, 2, 4 or 8 blocks. Native adds one of 16, for a costume bigger than any model of the
+ * game's, and only in the overflow. Nothing bigger can be allocated: whoever brings a model in checks it first. */
+#define ENTITY_ALLOCATION_LARGEST (16 * ENTITY_ALLOCATION_BLOCK_SIZE)
 
 /* Fourteen original actor slots, stored at the native actor stride. */
 extern FieldActor g_EntityPool[14];

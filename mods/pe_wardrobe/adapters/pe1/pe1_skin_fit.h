@@ -160,8 +160,8 @@ void pe1_fit_pose_aya(Aya *a);
 void pe1_fit_source_point(const PeImpModel *m, const PeImpSeg *p, double *o);
 /* Aya's upper arms, forearms, thighs and shins: the segments a costume's proportions change. */
 int pe1_fit_limb_segment(int bone);
-/* How the model turns and scales onto her (Fit.G, scale, swap). */
-void pe1_fit_frames(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit *fit);
+/* How the model turns and scales onto her (Fit.G, scale, swap). -1: nothing says which way it faces. */
+int pe1_fit_frames(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit *fit);
 /* Each part over its bone (Fit.part, side, rig, stretch); the legs' slimming in log. -1: failed. */
 int pe1_fit_place(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit *fit, char *log, size_t logn);
 /* A source vertex (in its bone's frame) in Aya's world: before width sizing, and with it. */

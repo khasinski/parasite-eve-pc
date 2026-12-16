@@ -13,7 +13,7 @@
 
 void pe_log(const char *tag, const char *fmt, ...);   /* pe_mod_host.h; the fixture stubs it */
 
-#define PE_MAX_SKINS     64
+#define PE_MAX_SKINS     1024        /* as many as the Wardrobe lists (pe_wardrobe.c); their files load when worn */
 #define PE_ROWS_PER_BANK 48
 #define PE_ROOM_SLOT0    24          /* room animation rows: bank_rows[0][24..47] */
 #define PE_ROOM_SLOTS    24

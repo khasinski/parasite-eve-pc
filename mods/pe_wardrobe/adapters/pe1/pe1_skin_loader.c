@@ -130,7 +130,13 @@ static PeSkin *pe_find(const char *folder, int create) {
     int i;
     if (!folder || !*folder) return NULL;
     for (i = 0; i < s_skins; ++i) if (strcmp(s_skin[i].folder, folder) == 0) return &s_skin[i];
-    if (!create || s_skins == PE_MAX_SKINS || strlen(folder) >= sizeof s_skin[0].folder) return NULL;
+    if (!create || strlen(folder) >= sizeof s_skin[0].folder) return NULL;
+    if (s_skins == PE_MAX_SKINS) {
+        static int said;
+        if (!said) pe_log("skin", "more than %d costumes: %s and any after it are not offered", PE_MAX_SKINS, folder);
+        said = 1;
+        return NULL;
+    }
     snprintf(s_skin[s_skins].folder, sizeof s_skin[0].folder, "%s", folder);
     return &s_skin[s_skins++];
 }
@@ -162,6 +168,14 @@ static PeSkin *pe_load_rooms(const char *folder) {
     return k->ok ? k : NULL;
 }
 
+/* Whether the game can give a model its packets: a bigger one would leave the player without a body. The blob's
+ * directory and first model are checked by pe_skin_normalize_movement. */
+static int pe_model_allocates(const PeBlob *b) {
+    const u32 records = rd32(b->data, rd32(b->data, 4) + 12u) & 0x3FFFFFu;
+    return Entity_ModelAllocationSize((const RenderObjectHeader *)(b->data + (rd32(b->data, records + 4u) & 0xFFFFFFu)), 1) <=
+           ENTITY_ALLOCATION_LARGEST;
+}
+
 static PeSkin *pe_load(const char *folder) {
     PeSkin *k = pe_find(folder, 1);
     PeBlob meta = { 0, 0 };
@@ -174,6 +188,10 @@ static PeSkin *pe_load(const char *folder) {
     /* Costumes must not change movement clearance. Applies to loose skins and
      * character packs without rewriting installed assets or combat hit bounds. */
     if (!pe_skin_normalize_movement(k->model.data, k->model.size)) return pe_load_failed(folder, "model.bin collision bounds");
+    if (!pe_model_allocates(&k->model)) {
+        pe_log("skin", "%s: more faces than the game can draw on one model, skin not worn", folder);
+        return NULL;
+    }
     if (!pe_read(folder, "texture.bin", &k->tex) || !pe_dir(&k->tex)) return pe_load_failed(folder, "texture.bin");
     if (!(k->pages = pe_skin_pages(k->tex.data, k->tex.size))) return pe_load_failed(folder, "texture.bin pages");
     for (d = 1; d <= 8; ++d) {

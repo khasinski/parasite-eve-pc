@@ -700,7 +700,7 @@ static int char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, double 
                     if (tim_clut_word[t] == raw_clut) { pal_idx = t; break; }
                 }
                 f.clut = (uint16_t)(pal_idx << 6);
-                f.page = 0x80;
+                f.page = (uint16_t)(0x80u | (u16at(&x, a + 14) & 0x200u ? PE_IMP_FACE_BLEND : 0u));   /* Edea's veil, no one else's */
                 if (++total_faces > PE_IMP_MODEL_FACES_MAX || fl_push(&out[owner][kind], &f)) {
                     if (why && n) snprintf(why, n, "FF8 DAT: too many faces");
                     goto bad;
@@ -774,7 +774,7 @@ static int read_battle_char(const uint8_t *data, uint32_t size, const char *path
 }
 
 const PeImpReader g_ff8_battle_char_ps1 = {
-    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "ff8", "ps1", "battle-char", 4, PE_IMP_MODEL,
+    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "ff8", "ps1", "battle-char", 5, PE_IMP_MODEL,
     "FF8/BATTLE/D*C*.DAT", "human player", read_battle_char};
 
 /* Canonical 15-bone human rig (same joint mapping as Dino Crisis / RE2). */

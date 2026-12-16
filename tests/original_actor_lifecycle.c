@@ -221,7 +221,7 @@ static int bigger_model(void)
     static FieldActor actor, other;
     RenderObjectHeader small={.part_count=29,.animation_entry_count=15,.packet34_count=239,.packet28_count=250};
     RenderObjectHeader big={.part_count=29,.animation_entry_count=15,.packet34_count=175,.packet28_count=532};
-    RenderObjectHeader huge={.part_count=29,.packet28_count=4000};
+    RenderObjectHeader huge={.part_count=29,.packet28_count=8000};
     unsigned char *memory=malloc(16u*ENTITY_ALLOCATION_BLOCK_SIZE);
     CHECK(memory);
     g_RenderScratchBufferBase[0]=memory;

@@ -36,7 +36,7 @@ int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, int max_pages
 
 /* Groups faces sharing texels into <=32 16-color CLUT groups, quantizes each group to 4bpp PS1
  * VRAM words (255 * 64 uint16_t) and 15-bit RGB555 palettes (512 uint16_t), and writes each
- * face's CLUT index into face_pal[i]. One atlas page: the faces given are all on it.
+ * face's CLUT index into face_pal[i]. A see-through source texel (colour 0) stays see-through. One atlas page: the faces given are all on it.
  * Returns 0 on success, -1 on failure. */
 int pe_skin_build_atlas_4bpp(const PeImpModel *m, const PeSkinFace *fs, int nf,
                              uint16_t *words, uint16_t *pal, int *face_pal, int *ngroups);

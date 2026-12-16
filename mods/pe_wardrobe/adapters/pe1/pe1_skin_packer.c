@@ -323,7 +323,7 @@ static int build_model(const Aya *a, const Fit *fit, const Face *fs, int nf, con
                 if (k < 0) { bad = 1; break; }
                 ids[j] = (uint16_t)keys[k].index;
             }
-            D[dn++] = 0x80, D[dn++] = 0x80, D[dn++] = 0x80, D[dn++] = quad ? 0x0a : 0x0f;
+            D[dn++] = 0x80, D[dn++] = 0x80, D[dn++] = 0x80, D[dn++] = (uint8_t)((quad ? 0x0a : 0x0f) + (fs[i].f->page & PE_IMP_FACE_BLEND ? 1 : 0));   /* 0x0b, 0x10: blended */
             for (int j = 0; j < 4; j++) D[dn++] = (uint8_t)ids[j], D[dn++] = (uint8_t)(ids[j] >> 8);
             int gi = face_pal[i];
             unsigned clut = (unsigned)(((448 + 2 * fs[i].page + gi / 16) << 6) | (gi % 16));
@@ -723,12 +723,12 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
     if ((int)src->parts < rig->parts || (int)src->bones <= rig->ref_thigh_r) FAIL("the model doesn't match its rig profile");
     for (int i = 0; i < 240; i++) { V3 v = {normals[i][0], normals[i][1], normals[i][2]}; vunit(v, tab[i]); }
     PE_IMP_PROGRESS(prog, "fitting the model", 1, 4);
-    pe1_fit_frames(src, &a, rig, &fit);
+    if (pe1_fit_frames(src, &a, rig, &fit)) FAIL("the model's foot doesn't show which way it faces, and its rig doesn't say");
     char lengths[256] = "";
     if (opt && opt->proportions) {                                    /* the costume's lengths, then the frame again on them */
         a.own = 1;
         pe1_fit_own_lengths(src, &a, rig, &fit, opt, lengths, sizeof lengths);
-        pe1_fit_frames(src, &a, rig, &fit);
+        if (pe1_fit_frames(src, &a, rig, &fit)) FAIL("the model's foot doesn't show which way it faces, and its rig doesn't say");
     }
     if (pe1_fit_place(src, &a, rig, &fit, out->log, sizeof out->log)) FAIL("fitting failed");
     if (opt && opt->width && (out->narrowest = pe1_fit_width(src, &a, &fit, opt->clearance > 0 ? opt->clearance : PE_SKIN_WIDTH_LOOSE)) < 0)

@@ -9,7 +9,8 @@
  *               character battle models into a catalog store, fits each for PE_IMP_USE_COSTUME,
  *               and with PE_TEST_DISC builds real PE1 Wardrobe costume packs via pe_skin_build(),
  *               and the own-proportions fits of Squall (SeeD), whose knee opened, and Edea, whose
- *               halo was squashed with her chest. */
+ *               halo was squashed with her chest. Every costume built is whole (pe_costume_check.h),
+ *               and only Edea's veil is half see-through. PE_TEST_FF8_ALL builds all 17, not six. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -21,6 +22,7 @@
 #include "pe_imp_internal.h"
 #include "pe_src_ff8.h"
 #ifdef PE_FF8_SKIN_BUILD
+#include "pe_costume_check.h"
 #include "pe_imp_pe.h"
 #include "pe_skin_build.h"
 #include "adapters/pe1/pe1_fit_check.h"
@@ -113,7 +115,7 @@ static uint32_t build_synthetic_dat(void) {
     while ((s_at - s1) & 3u) w8(0);
     w16(2); w16(1); w32(0); w32(0);
     w16(0); w16(1); w16(2); w8(10); w8(10); w8(20); w8(10); w16(0x3800); w8(10); w8(20); w16(0x00aa);
-    w16(3); w16(4); w16(5); w8(10); w8(140); w8(20); w8(140); w16(0x3840); w8(10); w8(150); w16(0x00aa);
+    w16(3); w16(4); w16(5); w8(10); w8(140); w8(20); w8(140); w16(0x3840); w8(10); w8(150); w16(0x02aa);   /* half see-through */
     w16(6); w16(7); w16(8); w16(9); w8(30); w8(30); w16(0x3800); w8(40); w8(30); w16(0x00aa); w8(30); w8(40); w8(40); w8(40);
 
     /* Sec 2: one animation of one frame: the root at 0, then every bone unturned but the hips
@@ -165,6 +167,8 @@ static void test_synthetic(void) {
     assert(m.bones == 15 && m.parts == 15);
     assert(m.w == 128 && m.h == 256 && m.pal_rows == 2);
     assert(m.part[0].tris == 1 && m.part[8].tris == 1 && m.part[1].quads == 1);
+    assert(m.part[8].tri[0].page & PE_IMP_FACE_BLEND);
+    assert(!(m.part[0].tri[0].page & PE_IMP_FACE_BLEND) && !(m.part[1].quad[0].page & PE_IMP_FACE_BLEND));
     assert(m.pos[4][1] > m.pos[1][1] && m.pos[1][1] > m.pos[8][1]);   /* posed: feet below hips below neck */
 
     PeImpModel fitted;
@@ -394,6 +398,7 @@ static void test_own_fit(PeImpPe *pe, const char *id, const PeImpModel *m, const
     for (int i = 0; i < 2; i++) {
         PeSkinOut o;
         assert(!pe_skin_build_with(pe, m, &g_ff8_human_rig, normals, &opt[i], NULL, &o, why, sizeof why));
+        assert(costume_whole(&o) && (costume_blended(&o.model) > 0) == edea);
         assert(!pe1_fit_check(&aya, &o.model, 0, NULL, &c[i], why, sizeof why));
         chest[i] = chest_width(&o.model);
         pe_skin_files_free(&o);
@@ -462,7 +467,8 @@ static void test_disc(const char *disc_path) {
             snprintf(folder, sizeof folder, "pe-ff8-test/skins/%s.ff8", strchr(k_ids[i], '/') + 1);
             int b = pe_skin_build(pe, &fitted, &g_ff8_human_rig, (const int16_t (*)[4])normals, NULL, &o, why, sizeof why);
             if (b) fprintf(stderr, "pe_skin_build(%s) failed: %s\n", k_ids[i], why);
-            assert(!b && o.vertices > 0 && o.groups > 0);
+            assert(!b && o.vertices > 0 && o.groups > 0 && costume_whole(&o));
+            assert((costume_blended(&o.model) > 0) == (strstr(k_ids[i], "edea") != NULL));
             printf("     costume built: %d verts, %d quads, %d tris, %d groups\n", o.vertices, o.quads, o.tris, o.groups);
             assert(!pe_imp_mkdirs(folder) && !pe_skin_write(&o, folder, why, sizeof why));
             pe_skin_files_free(&o);

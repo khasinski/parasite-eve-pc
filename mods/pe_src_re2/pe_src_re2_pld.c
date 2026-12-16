@@ -213,7 +213,8 @@ const PeImpRig g_re2_human_rig = {
     {0, 1}, {B(8), MID(2, 5)}, {JB(NECK), JMID(THIGH_L, THIGH_R)},
     1, -120, 110, 0.7,
     4, 2, 5,
-    0, 1};
+    0, 1,
+    {1, 0, 0}};                                  /* Tofu's parts below the body are flat stubs */
 #undef B
 #undef MID
 #undef MESH
@@ -227,8 +228,15 @@ const PeImpRig g_re2_human_rig = {
 const char g_re2_naming[] =
     "{\"player/pl00\": {\"id\": \"player/leon\", \"name\": \"Leon\"},"
     " \"player/pl01\": {\"id\": \"player/claire\", \"name\": \"Claire\"},"
-    /* named by sight from the discs' own textures (2026-11-18); PL02-PL07 (Leon and Claire
-     * variants whose in-game use isn't known) keep their proposed IDs */
+    /* named by sight from the discs' own textures (2026-11-18); PL02-PL07 and PL0B by sight in the
+     * game (2026-12-16), names only: they keep their proposed IDs */
+    " \"player/pl02\": {\"name\": \"Leon (side pack)\"},"
+    " \"player/pl03\": {\"name\": \"Claire (side pack)\"},"
+    " \"player/pl04\": {\"name\": \"Leon (bandaged)\"},"
+    " \"player/pl05\": {\"name\": \"Claire (no jacket)\"},"
+    " \"player/pl06\": {\"name\": \"Leon (bandaged, side pack)\"},"
+    " \"player/pl07\": {\"name\": \"Claire (no jacket, side pack)\"},"
+    " \"player/pl0b\": {\"name\": \"Chris\"},"
     " \"player/pl08\": {\"id\": \"player/leon_tank_top\", \"name\": \"Tank Top Leon\"},"
     " \"player/pl09\": {\"id\": \"player/claire_flame_jacket\", \"name\": \"Flame Jacket Claire\"},"
     " \"player/pl0a\": {\"id\": \"player/leon_leather_jacket\", \"name\": \"Leather Jacket Leon\"},"
@@ -257,7 +265,7 @@ const char g_re2_naming[] =
     " \"enemy/em54\": {\"name\": \"Leon (bandaged)\"},"
     " \"enemy/em55\": {\"name\": \"Claire (no jacket)\"},"
     " \"enemy/em58\": {\"name\": \"Leon (cap, tank top)\"},"
-    " \"enemy/em59\": {\"name\": \"Claire (cowgirl)\"},"
+    " \"enemy/em59\": {\"name\": \"Claire (flame jacket)\"},"
     " \"enemy/em5a\": {\"name\": \"Leon (black leather)\"}}";
 
 int re2_object_parse(const uint8_t *data, uint32_t size, uint32_t md1, uint32_t tim, PeImpModel *m, char *why, size_t n) {
