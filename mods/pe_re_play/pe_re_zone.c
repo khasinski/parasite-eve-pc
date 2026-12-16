@@ -18,7 +18,9 @@ int pe_re_zone_placed(const PeReScdRun *run, const PeImpZone *z, PeImpZone *out)
     if (!(z->super & 0x80)) return 0;
     /* SCE_AT.C: 0x40, G.pEnemy[n] (0 the player, 1 the partner, 2 on the enemies); else Ob_model[n] */
     const int n = z->super & 0x3F, slot = z->super & 0x40 ? (n < 18 ? n : -1) : (n < 32 ? 18 + n : -1);
-    if (!run || slot < 0 || !run->works[slot][0]) return -1;  /* its object isn't placed */
+    /* SCE_AT.C reads an object's position whether or not it's enabled (one never placed is at 0, 0);
+     * an enemy that isn't there has no work to read here */
+    if (!run || slot < 0 || (slot < 18 && !run->works[slot][0])) return -1;
     for (int c = 0; c < 4; c++) {                          /* its points are from the object's position */
         out->x[c] = (int16_t)(z->x[c] + run->works[slot][PE_RE_MEMBER_POS_X]);
         out->z[c] = (int16_t)(z->z[c] + run->works[slot][PE_RE_MEMBER_POS_Z]);

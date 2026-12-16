@@ -2297,6 +2297,80 @@ static void test_calc_shifts(void) {
     free(logic);
 }
 
+/* SCE1.C Member_set, Member_copy, Member_cmp and Member_calc on the fields as ENEMY_WORK sizes them:
+ * a byte field keeps the low byte, Member_calc on Routine_0 carries into Routine_1, an unsigned
+ * field's 0x8000 isn't equal to the s16 -32768, MEMBER_SPD_X_BYTE is Spd_x's low byte, and an
+ * operator past CMP_AND is false. */
+static void test_member_fields(void) {
+    static uint8_t rdt[300];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 104;
+    const uint8_t setup[] = {
+        0x2e, 2, 0,                                     /* the partner */
+        0x34, 2, 0xff, 0x01,                            /* Routine_0 = 0x1FF: 0xFF */
+        0x34, 3, 0x01, 0x00,                            /* Routine_1 = 1 */
+        0x34, 7, 0x00, 0x80,                            /* Type = 0x8000 */
+        0x34, 27, 0x34, 0x12,                           /* Spd_x's low byte = 0x34 */
+        0x55, 0, 0x00, 0x02, 0x01, 0x00,                /* Routine_0 += 1: 0x01FF + 1, so 0 and Routine_1 2 */
+        0x3d, 8, 7, 0x3d, 9, 3, 0x3d, 10, 27,           /* work 8, 9, 10 = Type, Routine_1, Spd_x's low byte */
+    };
+    memcpy(rdt + at, setup, sizeof setup), at += (int)sizeof setup;
+    const uint8_t type_eq[] = { 0x3e, 0, 7, 0, 0x00, 0x80 }, type_and[] = { 0x3e, 0, 7, 6, 0x00, 0x80 };
+    const uint8_t op7[] = { 0x3e, 0, 2, 7, 0, 0 }, ge[] = { 0x3e, 0, 2, 2, 0, 0 };
+    put_if(rdt, &at, type_eq, 6, 0x60);
+    put_if(rdt, &at, type_and, 6, 0x61);
+    put_if(rdt, &at, op7, 6, 0x62);
+    put_if(rdt, &at, ge, 6, 0x63);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.works[1][PE_RE_MEMBER_ROUTINE0] == 0 && run.works[1][PE_RE_MEMBER_ROUTINE1] == 2);
+    CHECK(run.works[1][PE_RE2_MEMBER_SPD_X] == 0x34);
+    CHECK(flags.work[8] == -32768 && flags.work[9] == 2 && flags.work[10] == 0x34);
+    CHECK(!pe_re_flag(&flags, 4, 0x60));
+    CHECK(pe_re_flag(&flags, 4, 0x61));
+    CHECK(!pe_re_flag(&flags, 4, 0x62));
+    CHECK(pe_re_flag(&flags, 4, 0x63));
+    free(logic);
+    printf("ok: member fields sized as ENEMY_WORK\n");
+}
+
+/* SCE1.C Obj_model_set: a second call takes a placed object off, OM_DISABLED_2 in the attribute
+ * leaves OM_ENABLED clear, and the record's id, floor, type, offset and box go to the fields. */
+static void test_obj_model_set(void) {
+    uint8_t code[3 * 0x26];
+    memset(code, 0, sizeof code);
+    for (int i = 0; i < 3; i++) {
+        uint8_t *r = code + i * 0x26;
+        r[0] = 0x2d, r[1] = i == 2 ? 1 : 0, r[2] = 7, r[6] = 1, r[8] = 0x34, r[9] = 0x12, r[10] = 0x10;
+        r[14] = 100, r[32] = 50, r[36] = 60;
+        if (i == 2) r[12] = 0x20;                           /* object 1: OM_DISABLED_2 */
+    }
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    pe_re_scd_run(room, &flags, NULL, &run);
+    const int16_t *a = run.works[18], *b = run.works[19];
+    CHECK(a[0] == 0 && a[PE_RE_MEMBER_POS_X] == 100);       /* set twice: off */
+    CHECK(b[0] == 0x10 && b[PE_RE_MEMBER_ID] == 7 && b[PE_RE_MEMBER_NFLOOR] == 1 && b[PE_RE_MEMBER_TYPE] == 0x1234);
+    CHECK(b[PE_RE2_MEMBER_ATTRIBUTE] == 0x20 && b[PE_RE2_MEMBER_AT_W] == 50 && b[PE_RE2_MEMBER_AT_D] == 60);
+    free(room);
+    printf("ok: Obj_model_set as SCE1.C\n");
+}
+
 /* Plc_heal, Poison_clr, Evt_next2 and Break_point run (none is skipped); Poison_clr ends the player's
  * scripted walk as plc_ret does. `last` is the opcode after the heal: Poison_clr, or a Break_point. */
 static void heal_run(uint8_t last, PeReScdRun *run) {
@@ -3077,6 +3151,8 @@ int main(int argc, char **argv) {
     test_cut_be_set();
     test_heal_and_poison_clear();
     test_calc_shifts();
+    test_member_fields();
+    test_obj_model_set();
     test_weapon_change();
     test_effect_volume();
     test_sleep_counts();

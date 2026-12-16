@@ -200,6 +200,62 @@ static int16_t *member(Vm *vm, const PeReScdTask *t, unsigned m) {
     return &vm->run->works[t->work][m];
 }
 
+/* SCE1.C Member_set_branch, Load_member_branch and Load_member_addr_branch, on the work's fields as
+ * ENEMY_WORK lays them out (EM_SUB.H). Each member keeps one 16-bit slot here; what the game's field
+ * size changes is kept: a byte field takes the low byte of what's set and reads back 0-255, an
+ * unsigned 16-bit field reads back 0-65535 (so Member_cmp's equal test against a negative value
+ * fails, as the game's), and MEMBER_SPD_X_BYTE is the low byte of Spd_x. The 32-bit fields
+ * (Attribute, the position) are set from a signed 16-bit value and Member_calc only changes their
+ * low half, so a 16-bit slot holds them. */
+enum { MEM_S16, MEM_U16, MEM_U8 };
+static int16_t calc(int a, int op, int b);
+static const uint8_t member_kind[PE_RE_MEMBERS] = {
+    MEM_U16, MEM_U16, MEM_U8, MEM_U8, MEM_U8, MEM_U8, MEM_U8, MEM_U16,   /* Be_flg halves, Routine_0-3, Id, Type */
+    MEM_U8, MEM_U8, MEM_S16, MEM_S16, MEM_S16, MEM_S16,                  /* At_obj_no, At_sce_no, Attribute, Pos */
+    MEM_S16, MEM_S16, MEM_S16, MEM_U8, MEM_U16, MEM_S16, MEM_S16, MEM_S16, /* Cdir, nFloor, Status_flg, Ground, Dest */
+    MEM_U16, MEM_S16, MEM_S16, MEM_S16, MEM_S16,                          /* Sce_flg, Sce_free0-3 */
+    MEM_U8, MEM_S16, MEM_S16, MEM_S16, MEM_U8,                            /* Spd_x's low byte, Spd, Hokan_flg */
+    MEM_S16, MEM_S16, MEM_S16, MEM_U16, MEM_U16, MEM_U16,                 /* Atd[0] Ofs, At_w, At_h, At_d */
+    MEM_S16, MEM_S16, MEM_S16, MEM_U16, MEM_U16, MEM_U8,                  /* Parts0_pos_y, Sca_old, Free[1] halves, Damage_cnt */
+};
+
+static int member_get(Vm *vm, const PeReScdTask *t, unsigned m) {   /* Load_member_branch: 0 past the table */
+    if (m == PE_RE2_MEMBER_SPD_X_BYTE) return (uint8_t)*member(vm, t, PE_RE2_MEMBER_SPD_X);
+    const int v = *member(vm, t, m);
+    if (m >= PE_RE_MEMBERS) return 0;
+    return member_kind[m] == MEM_U8 ? (uint8_t)v : member_kind[m] == MEM_U16 ? (uint16_t)v : v;
+}
+
+static void member_put(Vm *vm, const PeReScdTask *t, unsigned m, int v) {   /* Member_set_branch */
+    if (m >= PE_RE_MEMBERS) return;
+    int16_t *slot = member(vm, t, m == PE_RE2_MEMBER_SPD_X_BYTE ? PE_RE2_MEMBER_SPD_X : m);
+    if (m == PE_RE2_MEMBER_SPD_X_BYTE) *slot = (int16_t)((*slot & 0xFF00) | (v & 0xFF));
+    else *slot = member_kind[m] == MEM_U8 ? (int16_t)(v & 0xFF) : (int16_t)v;
+}
+
+/* Member_calc: Calc_branch on the SHORT at the member's address. A byte field's word takes the
+ * following byte as its high half: Routine_0-3 run into each other and Routine_3 into Id, At_obj_no
+ * into At_sce_no; past the other byte fields lie fields not kept here, read as 0 and not written.
+ * MEMBER_SPD_X_BYTE works on all of Spd_x, as the game's address table gives it. */
+static void member_calc(Vm *vm, const PeReScdTask *t, unsigned m, int op, int b) {
+    if (m >= PE_RE_MEMBERS) return;
+    if (m == PE_RE2_MEMBER_SPD_X_BYTE) m = PE_RE2_MEMBER_SPD_X;
+    if (member_kind[m] != MEM_U8) {
+        int16_t *slot = member(vm, t, m);
+        *slot = calc(*slot, op, b);
+        return;
+    }
+    const int next = (m >= PE_RE2_MEMBER_ROUTINE0 && m <= PE_RE2_MEMBER_ROUTINE3) || m == PE_RE2_MEMBER_AT_OBJ_NO;
+    int16_t *lo = member(vm, t, m);
+    const int word = (int16_t)((next ? (*member(vm, t, m + 1) & 0xFF) << 8 : 0) | (*lo & 0xFF));
+    const int out = (uint16_t)calc(word, op, b);
+    *lo = (int16_t)(out & 0xFF);
+    if (next) {
+        int16_t *hi = member(vm, t, m + 1);
+        *hi = (int16_t)(out >> 8);
+    }
+}
+
 static void task_start(PeReScdTask *t, uint32_t pc) {      /* Event_init */
     t->status = pc != 0;
     t->ifel[0] = -1, t->loop[0] = -1;
@@ -843,25 +899,25 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_MEMBER_SET: *member(vm, t, ins[1]) = s16(ins + 2); if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;   /* SCE1.C Member_set */
-    case OP_MEMBER_SET2: *member(vm, t, ins[1]) = vm->flags->work[ins[2]]; if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;   /* SCE1.C Member_set2 */
-    case OP_MEMBER_COPY: vm->flags->work[ins[1]] = *member(vm, t, ins[2]); t->pc += n; return CONTINUE;   /* SCE1.C Member_copy */
+    case OP_MEMBER_SET: member_put(vm, t, ins[1], s16(ins + 2)); if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;   /* SCE1.C Member_set */
+    case OP_MEMBER_SET2: member_put(vm, t, ins[1], vm->flags->work[ins[2]]); if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;   /* SCE1.C Member_set2 */
+    case OP_MEMBER_COPY: vm->flags->work[ins[1]] = (int16_t)member_get(vm, t, ins[2]); t->pc += n; return CONTINUE;   /* SCE1.C Member_copy */
     case OP_MEMBER_CMP: {                                  /* SCE1.C Member_cmp: the comparison word: operator << 8 | member */
         const unsigned word = le16(ins + 2);
-        const int v = *member(vm, t, word & 0xFF), want = s16(ins + 4), op = (int)(word >> 8);
+        const int v = member_get(vm, t, word & 0xFF), want = s16(ins + 4), op = (int)(word >> 8);
         t->pc += n;
-        return compare(v, op, want) ? CONTINUE : FALSE_COND;
+        return op < 7 && compare(v, op, want) ? CONTINUE : FALSE_COND;   /* an operator past CMP_AND is false */
     }
     case OP_MEMBER_CALC: {                                 /* SCE1.C Member_calc: the command word: member << 8 | operation */
         const unsigned word = le16(ins + 2);
-        int16_t *m = member(vm, t, word >> 8);
-        *m = calc(*m, (int)(word & 0xFF), s16(ins + 4));
+        member_calc(vm, t, word >> 8, (int)(word & 0xFF), s16(ins + 4));
+        if (t->work == 0) vm->run->player_set = 1;
         t->pc += n;
         return CONTINUE;
     }
     case OP_MEMBER_CALC2: {   /* SCE1.C Member_calc2 */
-        int16_t *m = member(vm, t, ins[2]);
-        *m = calc(*m, ins[1], vm->flags->work[ins[3]]);
+        member_calc(vm, t, ins[2], ins[1], vm->flags->work[ins[3]]);
+        if (t->work == 0) vm->run->player_set = 1;
         t->pc += n;
         return CONTINUE;
     }
@@ -1064,8 +1120,15 @@ static int step(Vm *vm, PeReScdTask *t) {
         const int slot = work_slot(4, ins[1]);             /* (zones on it are placed by it: pe_re_zone_base) */
         if (slot >= 0) {
             int16_t *w = vm->run->works[slot];
-            w[0] = 1;
-            for (int k = 0; k < 3; k++) w[PE_RE_MEMBER_POS_X + k] = s16(ins + 14 + 2 * k), w[14 + k] = s16(ins + 20 + 2 * k);
+            /* Be_flg: a placed object is taken off (0), else the record's flags and OM_ENABLED, which
+             * the attribute's OM_DISABLED_2 (0x20) clears again; the other fields as the record has them */
+            w[0] = w[0] ? 0 : (int16_t)((le16(ins + 10) | 1) & ~(s16(ins + 12) & 0x20 ? 1 : 0));
+            w[PE_RE_MEMBER_ID] = ins[2], w[PE_RE_MEMBER_NFLOOR] = ins[6], w[PE_RE_MEMBER_TYPE] = (int16_t)le16(ins + 8);
+            w[PE_RE2_MEMBER_ATTRIBUTE] = s16(ins + 12);
+            for (int k = 0; k < 3; k++) {
+                w[PE_RE_MEMBER_POS_X + k] = s16(ins + 14 + 2 * k), w[14 + k] = s16(ins + 20 + 2 * k);
+                w[PE_RE2_MEMBER_OFS_X + k] = s16(ins + 26 + 2 * k), w[PE_RE2_MEMBER_AT_W + k] = s16(ins + 32 + 2 * k);
+            }
             /* a colour (0x80) or texture (0x40) change in ins[3]: a Cc_parts slot, ctr ins[3], wait ins[4],
              * num ins[5], cnt 0, the only works Col_chg_set reaches */
             if (ins[3] & 0xC0)
