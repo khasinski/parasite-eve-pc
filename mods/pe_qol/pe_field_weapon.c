@@ -8,6 +8,7 @@
 #include "pe_mod_menu.h"
 #include "pe_pages.h"
 #include "pe_services.h"
+#include "pe_shared_services.h"
 #include "pe1/battle.h"
 #include "pe1/cdrom.h"
 #include "pe1/entity_frame_update.h"
@@ -61,12 +62,14 @@ static int s_opera_ready;
 static int s_opera_pose_applied;
 static RenderObjectEntity s_opera_rifle;
 static _Alignas(RenderPrimHead) u8 s_opera_work[64 * 1024];
-enum { OPERA_W = 19, OPERA_H = 118, OPERA_MAP = 0xA80002C8u };
-static _Alignas(u_long) u16 s_opera_image[OPERA_W * OPERA_H];
-static _Alignas(u_long) u16 s_opera_saved_image[OPERA_W * OPERA_H];
-static _Alignas(u_long) u16 s_opera_palette[TEXTURE_RECORDS][16];
-static _Alignas(u_long) u16 s_opera_saved_palette[TEXTURE_RECORDS][16];
+/* The rifle's part of its battle texture page: 19 halfwords by 118 rows at (718, 138), on page 11. */
+enum { OPERA_W = 19, OPERA_H = 118, OPERA_X = 718, OPERA_Y = 138, OPERA_U = (OPERA_X - 704) * 4,
+       OPERA_MAP = 0xA80002C8u };
+static u16 s_opera_image[OPERA_W * OPERA_H];
+static u16 s_opera_palette[TEXTURE_RECORDS][16];
 static u16 s_opera_clut[TEXTURE_RECORDS];
+static PeTexHandle s_opera_texture;    /* held by the host's texture manager for the length of the room */
+static PeTexPlacement s_opera_place;
 static FieldActor *s_opera_actor;
 
 static int s_prepared;
@@ -84,11 +87,15 @@ static _Alignas(u32) u8 s_texture[TEXTURE_SECTORS * 2048];
 static const TimUploadRecord *s_records;
 
 static void pe_opera_release(void);
+static void pe_opera_texture_release(void);
 
 static int pe_retry_rifle(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     pe_opera_release();
+    /* The texture went with the last room. */
+    pe_opera_texture_release();
+    s_opera_ready = 0;
     s_opera_actor = NULL;
     s_opera_seen_entry = 0;
     s_field_rifle_owner = NULL;
@@ -135,45 +142,43 @@ static int pe_opera_context(void) {
         (weapon->itemId == ITEM_M16A1 || weapon->itemId == ITEM_M16A2);
 }
 
-static RECT pe_opera_texture_rect(int i) {
-    if (i == -1) return (RECT){736, 64, OPERA_W, OPERA_H};
-    return (RECT){768 + (i % 4) * 16, 259 + i / 4, 16, 1};
-}
+static const PeTexApi *pe_tex_api(void) { return pe_service_get(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION); }
 
 static void pe_opera_release(void) {
     if (!s_opera_active) return;
-    for (int i = -1; i < TEXTURE_RECORDS; i++) {
-        RECT rect = pe_opera_texture_rect(i);
-        u16 *saved = i < 0 ? s_opera_saved_image : s_opera_saved_palette[i];
-        const u16 *uploaded = i < 0 ? s_opera_image : s_opera_palette[i];
-        _Alignas(u_long) u16 current[OPERA_W * OPERA_H];
-        StoreImage(&rect, (void *)current);
-        /* If the engine has already repurposed a region, preserve its writes. */
-        if (!memcmp(current, uploaded, (size_t)rect.w * rect.h * sizeof(u16)))
-            LoadImage(&rect, (void *)saved);
-    }
     s_opera_active = 0;
     s_opera_pose_applied = 0;
-    pe_log("cutscene_weapon", "Opera texture scope ended");
+    pe_log("cutscene_weapon", "Opera scene weapon ended");
 }
 
-static int pe_opera_load(void) {
-    /* Admit the traced slots only while they still match the empty baseline. */
-    for (int i = -1; i < TEXTURE_RECORDS; i++) {
-        RECT rect = pe_opera_texture_rect(i);
-        u16 *saved = i < 0 ? s_opera_saved_image : s_opera_saved_palette[i];
-        if (StoreImage(&rect, (void *)saved) < 0) return 0;
-        for (int word = 0; word < rect.w * rect.h; word++)
-            if (saved[word]) return 0;
-    }
-    for (int i = -1; i < TEXTURE_RECORDS; i++) {
-        RECT rect = pe_opera_texture_rect(i);
-        u16 *pixels = i < 0 ? s_opera_image : s_opera_palette[i];
-        LoadImage(&rect, (void *)pixels);
-    }
-    s_opera_active = 1;
-    pe_log("cutscene_weapon", "Opera texture scope started");
-    return 1;
+static void pe_opera_texture_release(void) {
+    const PeTexApi *tex = pe_tex_api();
+    if (s_opera_texture && tex) tex->release(s_opera_texture);
+    s_opera_texture = PE_TEX_INVALID;
+}
+
+static int pe_opera_texture_held(void) {
+    const PeTexApi *tex = pe_tex_api();
+    PeTexPlacement at = {.struct_size = sizeof at};
+    return s_opera_texture && tex && tex->get(s_opera_texture, &at) == 0;
+}
+
+/* Extra pages only: without them, or with no room there, the scene keeps the game's own prop. */
+static int pe_opera_texture_load(void) {
+    const PeTexApi *tex = pe_tex_api();
+    pe_opera_texture_release();
+    if (!tex) return 0;
+    s_opera_place = (PeTexPlacement){.struct_size = sizeof s_opera_place};
+    s_opera_texture = tex->alloc(&(PeTexRequest){
+        .struct_size = sizeof(PeTexRequest), .owner = "pe_qol", .tag = "opera scene weapon",
+        .kind = PE_TEX_KIND_MODEL, .scope = PE_TEX_SCOPE_ROOM,
+        .flags = PE_TEX_FLAG_EXTRA_ONLY | PE_TEX_FLAG_ALLOW_SUBPAGE, .bpp = PE_TEX_4BPP,
+        .tex_w = OPERA_W, .tex_h = OPERA_H, .pixels = s_opera_image,
+        .clut_count = TEXTURE_RECORDS, .cluts = s_opera_palette[0], .priority = PE_TEX_PRI_NORMAL,
+    }, &s_opera_place);
+    pe_log("cutscene_weapon", s_opera_texture ? "Opera scene weapon texture loaded" :
+        "no texture memory for the Opera scene weapon; the game's own stays");
+    return s_opera_texture != PE_TEX_INVALID;
 }
 
 static int pe_opera_palette_slot(u16 clut) {
@@ -182,16 +187,17 @@ static int pe_opera_palette_slot(u16 clut) {
     return -1;
 }
 
-static int pe_opera_remap(u16 *clut, u16 page, u8 *u, u8 *v, int vertices) {
+/* Point one face of the rifle at its texture's place; its blend mode (page bits 5 and 6) stays. */
+static int pe_opera_remap(u16 *clut, u16 *page, u8 *u, u8 *v, int vertices) {
     const int slot = pe_opera_palette_slot(*clut);
-    if (slot < 0 || (page & 0x19f) != 11) return 0;
+    if (slot < 0 || (*page & 0x19f) != 11) return 0;
     for (int i = 0; i < vertices; i++) {
-        if (u[i] < 56 || u[i] > 131 || v[i] < 138) return 0;
-        u[i] += 72;
-        v[i] -= 74;
+        if (u[i] < OPERA_U || u[i] >= OPERA_U + OPERA_W * 4 || v[i] < OPERA_Y) return 0;
+        u[i] = (u8)(u[i] - OPERA_U + s_opera_place.u_offset);
+        v[i] = (u8)(v[i] - OPERA_Y + s_opera_place.v_offset);
     }
-    const RECT rect = pe_opera_texture_rect(slot);
-    *clut = GetClut(rect.x, rect.y);
+    *page = (u16)(s_opera_place.tpage | (*page & 0x60));
+    *clut = pe_tex_clut_row(s_opera_place.clut_base, slot);
     return 1;
 }
 
@@ -202,15 +208,18 @@ static int pe_opera_prepare(void) {
         const int x = (packed >> 10) & 0x7ff, y = packed >> 21, w = packed & 0x3ff;
         const int height = tim->image_source.bytes.height;
         const u8 *image = s_texture + (tim->image_source.offsetAndHeight & 0xffffff);
-        const int left = x < 718 ? 718 : x, right = x + w > 737 ? 737 : x + w;
-        const int top = y < 138 ? 138 : y, bottom = y + height > 256 ? 256 : y + height;
+        const int left = x < OPERA_X ? OPERA_X : x;
+        const int right = x + w > OPERA_X + OPERA_W ? OPERA_X + OPERA_W : x + w;
+        const int top = y < OPERA_Y ? OPERA_Y : y;
+        const int bottom = y + height > OPERA_Y + OPERA_H ? OPERA_Y + OPERA_H : y + height;
         for (int row = top; row < bottom && left < right; row++)
-            memcpy(&s_opera_image[(row - 138) * OPERA_W + left - 718],
+            memcpy(&s_opera_image[(row - OPERA_Y) * OPERA_W + left - OPERA_X],
                    image + 2 * ((row - y) * w + left - x), 2 * (right - left));
         const u32 palette = tim->secondary_rectangle;
         s_opera_clut[i] = GetClut((palette >> 10) & 0x7ff, palette >> 21);
         memcpy(s_opera_palette[i], image + (tim->secondary_source.offsetAndHeight & 0xffffff), 32);
     }
+    if (!pe_opera_texture_load()) return 0;
 
     s8 *texture_setup;
     Render_SetupEntityPrims(&s_opera_rifle, (RenderObjectHeader *)(s_model + MODEL_OFFSET),
@@ -223,7 +232,7 @@ static int pe_opera_prepare(void) {
     for (int i = 0; i < 2 * s_opera_rifle.header->packet34_count; i++, quad++) {
         u8 u[] = {quad->u0, quad->u1, quad->u2, quad->u3};
         u8 v[] = {quad->v0, quad->v1, quad->v2, quad->v3};
-        if (!pe_opera_remap(&quad->clut, quad->page_bits, u, v, 4)) return 0;
+        if (!pe_opera_remap(&quad->clut, &quad->page_bits, u, v, 4)) return 0;
         quad->u0 = u[0]; quad->u1 = u[1]; quad->u2 = u[2]; quad->u3 = u[3];
         quad->v0 = v[0]; quad->v1 = v[1]; quad->v2 = v[2]; quad->v3 = v[3];
     }
@@ -231,11 +240,16 @@ static int pe_opera_prepare(void) {
     for (int i = 0; i < 2 * s_opera_rifle.header->packet28_count; i++, tri++) {
         u8 u[] = {tri->u0, tri->u1, tri->u2};
         u8 v[] = {tri->v0, tri->v1, tri->v2};
-        if (!pe_opera_remap(&tri->clut, tri->page_bits, u, v, 3)) return 0;
+        if (!pe_opera_remap(&tri->clut, &tri->page_bits, u, v, 3)) return 0;
         tri->u0 = u[0]; tri->u1 = u[1]; tri->u2 = u[2];
         tri->v0 = v[0]; tri->v1 = v[1]; tri->v2 = v[2];
     }
     return 1;
+}
+
+static void pe_opera_setup(void) {
+    s_opera_ready = pe_opera_prepare() ? 1 : -1;
+    if (s_opera_ready < 0) pe_opera_texture_release();
 }
 
 static int pe_prepare_rifle(void *ctx, void *user) {
@@ -258,8 +272,7 @@ static int pe_prepare_rifle(void *ctx, void *user) {
     const PeFieldWeaponBank *bank = opera || pe_field_context() ? pe_field_bank(pe_equipped(0)) : NULL;
     if (!bank) return 0;
     if (s_bank == bank) {
-        if (s_prepared && opera && !s_opera_ready)
-            s_opera_ready = pe_opera_prepare() ? 1 : -1;
+        if (s_prepared && opera && !s_opera_ready) pe_opera_setup();
         return 0;
     }
     s_bank = bank;
@@ -294,7 +307,7 @@ static int pe_prepare_rifle(void *ctx, void *user) {
     s_rifle.lightPositiveY = 0x18;
     Render_InitRoomPrimState(&s_rifle);
     s_prepared = 1;
-    if (opera) s_opera_ready = pe_opera_prepare() ? 1 : -1;
+    if (opera) pe_opera_setup();
     return 0;
 }
 
@@ -394,7 +407,9 @@ static int pe_opera_pose(void *ctx, void *user) {
         const int eligible = s_opera_seen_entry && s_opera_actor == g_PlayerEntity &&
             s_opera_ready == 1 && g_PlayerEntity->anim.parts.integer == 0;
         s_opera_seen_entry = 0;
-        if (!eligible || !pe_opera_load()) return 0;
+        if (!eligible || !pe_opera_texture_held()) return 0;
+        s_opera_active = 1;
+        pe_log("cutscene_weapon", "Opera scene weapon started");
     }
     /* Initial support-arm adjustment for the Opera camera, on the native clock. */
     const unsigned frame = g_PlayerEntity->anim.parts.integer;

@@ -6,6 +6,7 @@
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_services.h"
+#include "pe_shared_services.h"
 #include "pe1/battle.h"
 #include "pe1/cdrom.h"
 #include "pe1/entity_frame_update.h"
@@ -45,12 +46,36 @@ static const PeCostume *test_costume_worn(void) {
 }
 static const PeCostumesApi s_costumes_api = { .worn = test_costume_worn };
 
+/* One texture's worth of the host's texture manager: extra bank 2, page 5, a quarter down the page. */
+static PeTexRequest s_asked;
+static PeTexHandle s_tex_live;
+static int s_tex_full, s_tex_made;
+static PeTexHandle test_tex_alloc(const PeTexRequest *req, PeTexPlacement *out) {
+    if (s_tex_full) return PE_TEX_INVALID;
+    assert(!s_tex_live);
+    s_asked = *req;
+    s_tex_live = (PeTexHandle)++s_tex_made;
+    out->tpage = 5 | PE_TEX_TPAGE_BANK(2);
+    out->clut_base = (u16)(400 << 6 | 48);
+    out->u_offset = 64;
+    out->v_offset = 32;
+    return s_tex_live;
+}
+static int test_tex_get(PeTexHandle h, PeTexPlacement *out) { (void)out; return h && h == s_tex_live ? 0 : -1; }
+static void test_tex_release(PeTexHandle h) { if (h == s_tex_live) s_tex_live = PE_TEX_INVALID; }
+static const PeTexApi s_tex_api = { .alloc = test_tex_alloc, .get = test_tex_get, .release = test_tex_release };
+static const RenderObjectEntity *s_opera_entity;
+static u16 s_opera_face_clut;
+static RenderObjectHeader s_opera_header;
+static _Alignas(16) u8 s_opera_prims[2 * (sizeof(RenderPacket34) + sizeof(RenderPacket28))];
+
 int pe_game_loaded(void) { return s_loaded; }
 int pe_free_field(void) { return s_free_field; }
 ItemDataRecord *pe_equipped(int armor) { return armor ? NULL : &s_weapon; }
 const void *pe_service_get(const char *name, int version) {
     (void)version;
-    return !strcmp(name, "costumes") ? &s_costumes_api : NULL;
+    return !strcmp(name, "costumes") ? (const void *)&s_costumes_api :
+        !strcmp(name, PE_TEX_SERVICE) ? (const void *)&s_tex_api : NULL;
 }
 void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
 int pe_hook_add(int id, PeHookFn fn, void *user, int prio, const char *mod) {
@@ -84,7 +109,25 @@ int Render_SetupEntityPrims(RenderObjectEntity *e, RenderObjectHeader *h, u8 *w,
     if (out) *out = NULL;
     return 0;
 }
-int Render_InitRoomPrimState(void *e) { (void)e; return 0; }
+/* The Opera rifle's faces as the game sets them up: page 11, the second record's palette. */
+int Render_InitRoomPrimState(void *object) {
+    RenderObjectEntity *e = object;
+    if (e != s_opera_entity) return 0;
+    e->header = &s_opera_header;
+    e->primitive_buffer = (void *)s_opera_prims;
+    RenderPacket34 *quad = (RenderPacket34 *)s_opera_prims;
+    for (int i = 0; i < 2; ++i, ++quad) {
+        quad->u0 = quad->u2 = 56; quad->u1 = quad->u3 = 131;
+        quad->v0 = quad->v1 = 138; quad->v2 = quad->v3 = 255;
+        quad->clut = s_opera_face_clut; quad->page_bits = 11 | 0x20;
+    }
+    RenderPacket28 *tri = (RenderPacket28 *)quad;
+    for (int i = 0; i < 2; ++i, ++tri) {
+        tri->u0 = tri->u1 = 60; tri->u2 = 100; tri->v0 = 140; tri->v1 = tri->v2 = 200;
+        tri->clut = s_opera_face_clut; tri->page_bits = 11;
+    }
+    return 0;
+}
 int Render_SetGteScreenOffset(void) { return 0; }
 void Render_TransformVertices(RenderObjectEntity *e) { (void)e; }
 void Render_TransformMorphVertices(RenderObjectEntity *e, u32 *scratch) { (void)e; (void)scratch; }
@@ -95,7 +138,106 @@ int Render_ResetGteScreenOffset(void) { return 0; }
 #include "../mods/pe_qol/pe_field_weapon.c"
 #undef Psyz_GpuGetVramCopy
 
+/* The Opera scene's rifle: its texture comes from the manager for the length of the room, nothing is copied into
+ * the game's own video memory (LoadImage and StoreImage aren't even linked), and without a place for it the
+ * game's own prop stays. */
+static void test_opera_scene_weapon(void) {
+    static FieldActor aya;
+    static RenderObjectHeader hdr;
+    static TimUploadRecord records[TEXTURE_RECORDS];
+    u16 *image = (u16 *)s_texture;
+    RenderObjectEntity *body = &aya.render_object;
+    memset(s_texture, 0, sizeof s_texture);
+    /* Record 0 is the whole page part, one column and one row wider than the rifle's; every palette follows it. */
+    for (int i = 0; i < 20 * 119; ++i) image[i] = (u16)(i + 1);
+    for (int i = 0; i < TEXTURE_RECORDS; ++i) {
+        records[i].image_rectangle = i ? 0 : (u32)137 << 21 | (u32)717 << 10 | 20;
+        records[i].image_source.offsetAndHeight = 0;
+        records[i].image_source.bytes.height = i ? 0 : 119;
+        records[i].secondary_rectangle = (u32)(480 + i) << 21 | (u32)320 << 10 | 16;
+        records[i].secondary_source.offsetAndHeight = 5000 + i * 32;
+        for (int c = 0; c < 16; ++c) ((u16 *)(s_texture + 5000))[i * 16 + c] = (u16)(0x100 * i + c);
+    }
+    s_records = records;
+    s_opera_header.packet34_count = s_opera_header.packet28_count = 1;
+    s_opera_entity = &s_opera_rifle;
+    s_opera_face_clut = GetClut(320, 481);
+
+    hdr.part_count = 31;
+    body->header = &hdr;
+    body->variant_visible = 1;
+    g_PlayerEntity = &aya;
+    g_SceneDispatchToken = (s32)OPERA_MAP;
+    g_GameState.current_story_day = 1;
+    s_weapon.kind = 4;
+    s_weapon.itemId = ITEM_M16A1;
+    s_bank = pe_field_bank(&s_weapon);
+    s_prepared = 1;
+
+    /* Switched off, as shipped: no texture is asked for. */
+    assert(!s_cutscene_enabled);
+    aya.mode = 21;
+    pe_prepare_rifle(NULL, NULL);
+    assert(!s_tex_made && !s_opera_ready);
+
+    s_cutscene_enabled = 1;
+    for (int room = 0; room < 2; ++room) {
+        aya.mode = 21;
+        pe_prepare_rifle(NULL, NULL);
+        pe_prepare_rifle(NULL, NULL);
+        assert(s_opera_ready == 1 && s_tex_made == room + 1);
+        assert(s_asked.scope == PE_TEX_SCOPE_ROOM && (s_asked.flags & PE_TEX_FLAG_EXTRA_ONLY));
+        assert(s_asked.tex_w == 19 && s_asked.tex_h == 118 && s_asked.clut_count == 10);
+        assert(s_asked.pixels[0] == 22 && s_asked.pixels[18] == 40 && s_asked.pixels[19 * 117] == 20 * 118 + 2);
+        assert(s_asked.cluts[16 * 9 + 3] == 0x903);
+        const RenderPacket34 *quad = (const RenderPacket34 *)s_opera_prims;
+        const RenderPacket28 *tri = (const RenderPacket28 *)(quad + 2);
+        for (int i = 0; i < 2; ++i) {
+            assert(quad[i].u0 == 64 && quad[i].u1 == 139 && quad[i].v0 == 32 && quad[i].v3 == 149);
+            assert(quad[i].page_bits == (5 | 0x20 | PE_TEX_TPAGE_BANK(2)) && quad[i].clut == (401 << 6 | 48));
+            assert(tri[i].u0 == 68 && tri[i].v0 == 34 && tri[i].page_bits == (5 | PE_TEX_TPAGE_BANK(2)));
+        }
+        aya.mode = 31;
+        g_FieldMoveLock = 1;
+        aya.anim.parts.integer = 0;
+        pe_prepare_rifle(NULL, NULL);
+        s_draw_calls = 0;
+        assert(pe_opera_pose(body, NULL) == 1 && pe_draw_rifle(body, NULL) == 1 && s_draw_calls == 1);
+        body->rotation_overrides[0].matrix_index = 0;
+        s_tex_live = PE_TEX_INVALID;       /* the room ended: the manager let go of it */
+        pe_retry_rifle(NULL, NULL);
+        assert(!s_opera_active && !s_opera_ready && !s_opera_texture);
+        g_FieldMoveLock = 0;
+    }
+
+    /* No place for it: neither the pose nor the rifle, and it isn't asked for again in this room. */
+    s_tex_full = 1;
+    aya.mode = 21;
+    pe_prepare_rifle(NULL, NULL);
+    assert(s_opera_ready == -1);
+    s_tex_full = 0;
+    pe_prepare_rifle(NULL, NULL);
+    aya.mode = 31;
+    g_FieldMoveLock = 1;
+    pe_prepare_rifle(NULL, NULL);
+    assert(s_tex_made == 2 && pe_opera_pose(body, NULL) == 0);
+    g_FieldMoveLock = 0;
+    pe_retry_rifle(NULL, NULL);
+
+    /* A face that isn't in the rifle's part of the page: refused, and the texture is given back. */
+    s_opera_face_clut = GetClut(0, 0);
+    aya.mode = 21;
+    pe_prepare_rifle(NULL, NULL);
+    assert(s_opera_ready == -1 && s_tex_made == 3 && !s_tex_live);
+    pe_retry_rifle(NULL, NULL);
+    s_cutscene_enabled = 0;
+    g_SceneDispatchToken = 0;
+    g_GameState.current_story_day = 0;
+    s_weapon.itemId = 0;
+}
+
 int main(void) {
+    test_opera_scene_weapon();
     pe_field_weapon_register("pe_qol");
     assert(s_registered_mode == &s_mode && s_registered_mode_count == PE_FIELD_WEAPON_MODES);
     assert(s_mode == PE_FIELD_WEAPON_EQUIPPED);

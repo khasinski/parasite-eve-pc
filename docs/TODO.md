@@ -117,9 +117,9 @@ these files first.
 [pe_field_weapon.c](../mods/pe_qol/pe_field_weapon.c). A prototype that is
 switched off.
 
-- [ ] Ask the manager for its texture in place of its fixed spot and saved
-      copies.
-- [ ] Leave the rest of the mod, and the switch, as they are.
+- [x] Ask the manager for its texture in place of its fixed spot and saved
+      copies. It uses extra pages only; without them the game's own prop shows.
+- [x] Leave the rest of the mod, and the switch, as they are.
 
 ### Staying as they are
 
