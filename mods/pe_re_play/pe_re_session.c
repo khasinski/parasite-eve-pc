@@ -190,12 +190,45 @@ static void session_map_hint(void *ctx, unsigned map) {
     if (s->map_hint) s->map_hint(map);
 }
 
+/* PeReScdHost.clip_frames: the move's frame count in its set's own catalog asset (pe_src_re2_emd.c's
+ * "<enemy>/own", "/sub0", "/sub1"; the room's moves for that slot), each set read once. */
+static int session_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned move) {
+    static const char *const k_set[] = {"", "own", "sub0", "sub1"};
+    PeReSession *s = ctx;
+    char asset[PE_IMP_ID_MAX];
+    if (!s->store || slot >= 16 || move >= 64) return 0;
+    if (bank == PE_RE_CLIP_ROOM) {
+        if (pe_re_session_enemy_room_move(s, slot, asset, sizeof asset)) return 0;
+    } else if (bank >= PE_RE_CLIP_OWN && bank <= PE_RE_CLIP_SUB1) {
+        snprintf(asset, sizeof asset, "re2:enemy/em%02x/%s", (unsigned)(uint16_t)s->run.works[2 + slot][PE_RE_MEMBER_ID],
+                 k_set[bank]);
+    } else {
+        return 0;
+    }
+    const size_t sets = sizeof s->clip_sets / sizeof *s->clip_sets;
+    for (size_t i = 0; i < sets; i++)
+        if (!strcmp(s->clip_sets[i].asset, asset))
+            return move < s->clip_sets[i].moves ? s->clip_sets[i].frames[move] : 0;
+    __typeof__(s->clip_sets[0]) *set = &s->clip_sets[s->clip_set_next++ % sets];
+    memset(set, 0, sizeof *set);
+    snprintf(set->asset, sizeof set->asset, "%s", asset);
+    PeImpAnimation animation = {0};
+    char why[160];
+    if (!pe_imp_catalog_animation(s->store, asset, &animation, why, sizeof why)) {
+        set->moves = (uint16_t)(animation.moves < 64 ? animation.moves : 64);
+        for (unsigned m = 0; m < set->moves; m++) set->frames[m] = (uint16_t)animation.move[m].frames;
+        pe_imp_animation_free(&animation);
+    }
+    return move < set->moves ? set->frames[move] : 0;
+}
+
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
                      equipped_count, room_collision, equip};
     h.heal = heal, h.poisoned = poisoned, h.cure_poison = cure_poison;
     h.first_visit = session_first_visit;
     h.map_hint = session_map_hint;
+    h.clip_frames = session_clip_frames;
     return h;
 }
 
@@ -933,8 +966,9 @@ int pe_re_session_ready_boss(const PeReSession *s) {
     const unsigned kind = (unsigned)work[PE_RE_MEMBER_ID];
     const unsigned command = (uint16_t)work[PE_RE_MEMBER_SCE_FREE0];
     /* 4-0A calls proc 11 from proc 2 to set the entrance command. Let proc 2
-     * finish releasing the player before the host takes over for the battle. */
-    if (alligator && kind == 0x23 && command && !pe_re_scd_running(&s->run, 2)) return 0;
+     * finish releasing the player, and EM23's entrance play out, before the host
+     * takes over for the battle. */
+    if (alligator && kind == 0x23 && command && !pe_re_scd_running(&s->run, 2) && !s->run.scene[0].active) return 0;
     if (sewer && kind == 0x31 && (command & 4)) return 0;
     if (sewer && kind == 0x33 && command == 3 && (work[PE_RE_MEMBER_SCE_FREE1] & 1)) return 0;
     if (lift && kind == 0x34 && s->run.em_ready[0]) return 0;

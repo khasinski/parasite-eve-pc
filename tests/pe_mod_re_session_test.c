@@ -2248,6 +2248,111 @@ static void test_enemy_routines(void)
     free(logic);
 }
 
+static int entrance_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned move) {
+    (void)ctx, (void)slot;
+    if (bank == PE_RE_CLIP_SUB0 && move == 14) return 70;      /* Mr. X's entrance move */
+    if (bank == PE_RE_CLIP_OWN && move == 6) return 90;        /* the alligator's: up, then the approach */
+    if (bank == PE_RE_CLIP_OWN && move == 3) return 40;
+    return 0;
+}
+
+/* Mr. X's (EM2A.C) and the alligator's (EM23.C) entrance routines, frame by frame. */
+static void test_entrance_routines(void)
+{
+    const uint8_t rdt[] = {[8 + 17 * 4] = 100, [100] = 2, 0, 0x01, 0};
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    if (!builder) { CHECK(0); return; }
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    if (!logic) { CHECK(0); return; }
+    const PeReScdHost host = {.clip_frames = entrance_clip_frames};
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    flags.work[PE_RE_WORK_STAGE] = 0, flags.work[PE_RE_WORK_ROOM] = 0x17;
+    pe_re_scd_run(logic, &flags, &host, &run);
+
+    /* Em2a_117 (Type 0): nothing until Sce_free0, then sub 0's move 14 from the ceiling */
+    int16_t *w = run.works[2];
+    w[0] = 1, w[PE_RE_MEMBER_ID] = 0x2a, w[PE_RE_MEMBER_TYPE] = 0x4100;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!run.scene[0].active && run.em_routine[0].routine == 1);
+    w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(w[PE_RE_MEMBER_POS_X] == -0x5D3B && w[PE_RE_MEMBER_POS_Y] == -0x2C88 && w[PE_RE_MEMBER_CDIR_Y] == 0x800);
+    CHECK(run.camera_lock && !run.scene[0].active);
+    for (int i = 0; i < 0x33; i++) pe_re_scd_tick(logic, &flags, &host, &run);   /* frames 0 to 0x32 */
+    CHECK(run.scene[0].active && run.scene[0].direct && run.scene[0].routine && run.scene[0].bank == PE_RE_CLIP_SUB0);
+    CHECK(run.scene[0].move == 14 && run.scene[0].elapsed == 0x32 && w[PE_RE_MEMBER_POS_Y] == -0x2C88 - 1000);
+    for (int i = 0; i < 9; i++) pe_re_scd_tick(logic, &flags, &host, &run);    /* frame 0x32 held, rising */
+    CHECK(run.scene[0].elapsed == 0x32 && w[PE_RE_MEMBER_POS_Y] == -0x2C88 - 10000 && w[PE_RE_MEMBER_SCE_FREE1] == 1);
+    CHECK(w[PE_RE_MEMBER_TYPE] & 0x4000);
+    pe_re_scd_tick(logic, &flags, &host, &run);                                 /* then down where he lands */
+    CHECK(w[PE_RE_MEMBER_POS_X] == -0x6432 && w[PE_RE_MEMBER_POS_Z] == -0x1068 && w[PE_RE_MEMBER_CDIR_Y] == 0xC20);
+    CHECK(!(w[PE_RE_MEMBER_TYPE] & 0x4000) && run.scene[0].active);
+    int ticks = 0;
+    while (run.scene[0].active && ticks++ < 100) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(ticks == 70 - 0x33 && run.em_routine[0].routine == 0xFF);           /* the move's last frames, then fights */
+
+    /* Em2a_602 (Type 2): fightable at once, dropping 1000 a frame on frame 0x33, then waits for Sce_free1 */
+    memset(&run.works[2], 0, sizeof run.works[2]);
+    run.scene[0] = (PeReSceneMotion){0}, run.em_routine[0] = (PeReEnemyRoutine){0};
+    w[0] = 1, w[PE_RE_MEMBER_ID] = 0x2a, w[PE_RE_MEMBER_TYPE] = 0x4202;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!(w[PE_RE_MEMBER_TYPE] & 0x4000) && w[PE_RE_MEMBER_POS_Y] == -3000 && run.scene[0].elapsed == 0x33);
+    for (int i = 0; i < 3 + (70 - 0x34) + 5; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!w[PE_RE_MEMBER_POS_Y] && run.em_routine[0].step == 4 && run.scene[0].active);
+    w[PE_RE_MEMBER_SCE_FREE1] = 1;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!run.scene[0].active && run.em_routine[0].routine == 0xFF);
+
+    /* placed to fight (no Type 0x4000): no routine */
+    memset(&run.works[2], 0, sizeof run.works[2]);
+    run.scene[0] = (PeReSceneMotion){0}, run.em_routine[0] = (PeReEnemyRoutine){0};
+    w[0] = 1, w[PE_RE_MEMBER_ID] = 0x2a, w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!run.scene[0].active && run.em_routine[0].routine == 0xFF && !w[PE_RE_MEMBER_POS_X]);
+
+    /* Em23_ent in 4-0A: move 6 cuts to camera 0 at frame 0x46 and camera 1 at its end, then move 3 */
+    free(logic);
+    const uint8_t rdt4[] = {[8 + 17 * 4] = 100, [100] = 2, 0, 0x01, 0};
+    builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 3, 0x0a);
+    if (!builder) { CHECK(0); return; }
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt4, sizeof rdt4));
+    logic = pe_imp_logic_finish(builder);
+    if (!logic) { CHECK(0); return; }
+    memset(&flags, 0, sizeof flags);
+    flags.work[PE_RE_WORK_STAGE] = 3, flags.work[PE_RE_WORK_ROOM] = 0x0a;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    run.camera = 4;
+    w[0] = 1, w[PE_RE_MEMBER_ID] = 0x23, w[PE_RE_MEMBER_CDIR_Y] = 0x100;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!run.scene[0].active && run.camera == 4);
+    w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    for (int i = 0; i < 0x46; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.camera == 4 && run.camera_lock && pe_re_flag(&flags, PE_RE_FG_STATUS, PE_RE_STAT_CINESCO));
+    CHECK(run.scene[0].move == 6 && run.scene[0].bank == PE_RE_CLIP_OWN && run.scene[0].elapsed == 0x45);
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.camera == 0 && run.scene[0].elapsed == 0x46);
+    for (int i = 0; i < 90 - 0x47; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.camera == 1 && w[PE_RE_MEMBER_POS_Z] == -0x52DC);
+    for (int i = 0; i < 39; i++) pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(run.scene[0].move == 3 && run.scene[0].elapsed == 38 && run.camera_lock);
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!run.scene[0].active && !run.camera_lock && w[PE_RE_MEMBER_CDIR_Y] == 0x500);
+    CHECK(!pe_re_flag(&flags, PE_RE_FG_STATUS, PE_RE_STAT_CINESCO));
+
+    /* without the clip lengths it still plays through, on assumed ones */
+    memset(&flags, 0, sizeof flags);
+    flags.work[PE_RE_WORK_STAGE] = 3, flags.work[PE_RE_WORK_ROOM] = 0x0a;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    w[0] = 1, w[PE_RE_MEMBER_ID] = 0x23, w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    for (ticks = 0; ticks < 400 && run.em_routine[0].routine != 0xFF; ticks++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.em_routine[0].routine == 0xFF && run.camera == 1 && !run.camera_lock);
+    free(logic);
+}
+
 static void test_music_table_script(void)
 {
     const uint8_t rdt[] = {
@@ -2544,6 +2649,7 @@ int main(int argc, char **argv) {
     test_music_table_script();
     test_part_commands();
     test_enemy_routines();
+    test_entrance_routines();
     test_cutscene_turn();
     test_person_walk_clips();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");

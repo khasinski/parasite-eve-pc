@@ -152,6 +152,11 @@ typedef struct {
     int16_t pos[3], rot[3];
 } PeReActorPartEdit;
 
+/* An enemy routine a stand-in follows step by step (PeReScdRun.em_routine). */
+typedef struct {
+    uint8_t routine, step, bank, move, move_cnt, timer;
+} PeReEnemyRoutine;
+
 typedef struct PeReSceneActor {
     uint8_t slot, kind, move;
     uint16_t frame;
@@ -373,6 +378,10 @@ typedef struct {
     uint8_t em_alerted[16];                    /* room-local awareness survives movement and camera cuts */
     uint16_t em_idle_ticks[16];                /* standing zombie's time since script release */
     uint8_t em_model_type[16];                 /* Sce_em_set's Model_type: 0x40 shares the player's own bank (EM_SET.C) */
+    /* An enemy routine a stand-in follows step by step (Mr. X's Em2a_117 and the others, the alligator's
+     * Em23_ent): which (0 not begun, 0xFF over), its Routine_2, Move_no in `bank` (0xFF none), Move_cnt
+     * (the frame Joint_move shows next) and Timer0. */
+    PeReEnemyRoutine em_routine[16];
     PeReSceneMotion scene[16];
     PeReSceneMotion pl_motion[2];              /* the player's and the partner's scripted clips (works 0, 1) */
     int nenemy;
@@ -517,6 +526,11 @@ typedef struct {
     void (*heal)(void *ctx);
     int (*poisoned)(void *ctx);
     void (*cure_poison)(void *ctx);
+    /* Joint_move's f_num: how many frames move `move` of enemy slot `slot` has in `bank` (PE_RE_CLIP_ROOM:
+     * the room's moves for it; OWN, SUB0, SUB1: its own sets as EM_SET.C loads them). The stand-ins that
+     * follow an enemy's own routine frame by frame (Mr. X's and the alligator's entrances) wait on it.
+     * NULL, or 0: not known, and they assume a length (see the .c). */
+    int (*clip_frames)(void *ctx, unsigned slot, unsigned bank, unsigned move);
 } PeReScdHost;
 
 /* Enter room `l`: start its init and main tasks and run every task until it yields. RE2 only;

@@ -108,6 +108,10 @@ typedef struct {
     int16_t player_id;                /* the player's Id as the scripts read it (member 6); set for RE2's HUNK (12) */
     int uses;                         /* items used on the room */
     int first_visit;                  /* 1 while the room's entry scripts run with Map_flg still clear, 0 after */
+    /* The move sets whose clip lengths the enemy stand-ins asked for (PeReScdHost.clip_frames), the last
+     * few read: each asset's move count (0: it couldn't be read) and frames per move. */
+    struct { char asset[PE_IMP_ID_MAX]; uint16_t moves; uint16_t frames[64]; } clip_sets[4];
+    uint8_t clip_set_next;
 } PeReSession;
 
 /* PE_RE_SAID: nothing moved, but `said` has something to show (a locked door, a pickup, a message).

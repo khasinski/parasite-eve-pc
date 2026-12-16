@@ -1618,9 +1618,167 @@ static void start_enemy_routine(PeReSceneMotion *m, unsigned move, int loop) {
         *m = (PeReSceneMotion){.active = 1, .routine = 1, .move = (uint8_t)move, .loop = (uint8_t)(loop != 0)};
 }
 
-/* EM2A.C: Mr. X scripted entrance routines drive his stock entrance clip
- * and hand him back to combat once the room-specific cue finishes. */
-static void mr_x_standin(PeReScdRun *run, int slot, unsigned room) {
+/* An enemy routine followed frame by frame (PeReScdRun.em_routine). JOINT.C Joint_move shows frame
+ * Move_cnt of move `move` and steps it; past the clip's last frame (f_num, the host's clip_frames) it
+ * goes back to 0 and returns 1. Without the host's length the clip is taken as `guess` frames long. The
+ * actor draws it from `bank` (a routine clip: direct, not a script's), unless a script's own clip is on. */
+static int em_joint(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned bank, unsigned move, unsigned guess) {
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    PeReSceneMotion *m = &run->scene[slot];
+    r->bank = (uint8_t)bank, r->move = (uint8_t)move;
+    if (!(m->direct && !m->routine)) {
+        if (!m->active || !m->direct || m->bank != bank || m->move != move)
+            *m = (PeReSceneMotion){.active = 1, .direct = 1, .routine = 1, .move = (uint8_t)move,
+                                   .mode = (uint8_t)bank, .bank = (uint8_t)bank, .speed = 1};
+        m->elapsed = r->move_cnt;
+    }
+    const int known = host && host->clip_frames ? host->clip_frames(host->ctx, (unsigned)slot, bank, move) : 0;
+    const unsigned frames = known > 0 ? (known > 255 ? 255u : (unsigned)known) : guess;   /* Move_cnt is a byte */
+    if (++r->move_cnt < frames) return 0;
+    r->move_cnt = 0;
+    return 1;
+}
+/* EM_SUB2.C Mot_play_sp (and Mot_play): a new move starts at frame 0, then Joint_move. */
+static int em_play(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned bank, unsigned move, unsigned guess) {
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    if (r->move != move || r->bank != bank) r->move_cnt = 0;
+    return em_joint(run, host, slot, bank, move, guess);
+}
+/* Routine 0x101: the routine is over and the enemy fights; its routine clip goes. */
+static void em_routine_end(PeReScdRun *run, int slot) {
+    run->em_routine[slot].routine = 0xFF;
+    if (!(run->scene[slot].direct && !run->scene[slot].routine)) run->scene[slot] = (PeReSceneMotion){0};
+}
+static void em_cut(PeReScdRun *run, int camera) {         /* Cut_change */
+    if (run->camera != camera) run->camera_old = run->camera, run->camera = camera;
+}
+
+/* Clip lengths assumed when the host can't say (headless runs): long enough for each routine's own frame
+ * checks (Mr. X's move 14 holds at frame 0x33, the alligator's move 6 cuts at 0x46). */
+enum { EM_GUESS_FRAMES = 60, EM_GUESS_LONG = 0x50 };
+
+/* EM2A.C: Mr. X with Type bit 0x4000 runs the scene routine Em2a_sce_rtn[Type & 0xF] (Em2a_init), on
+ * the move set that Em2a_init swaps into his main one (sub 0; Type 7 keeps his own). Each waits on the
+ * room script's Sce_free0, plays his moves and, where it has one, hands him to combat (Routine 0x101).
+ * Type 4 and 5 (Em2a_604l, Em2a_604c) walk the room's moves by their root motion, which isn't read
+ * yet, so they keep the room stand-in below. Their case 0 also clears Sce_free0 (and 602's Sce_free1)
+ * as the routine starts; here a script's early write is kept. */
+static void mr_x_room_standin(PeReScdRun *run, int slot, unsigned room);
+static void mr_x_standin(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned room) {
+    int16_t *w = run->works[2 + slot];
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    if (run->em_dead[slot]) return;
+    if (!r->routine) {
+        if (!(w[PE_RE_MEMBER_TYPE] & 0x4000)) { r->routine = 0xFF; return; }   /* placed to fight */
+        r->routine = (uint8_t)(1 + (w[PE_RE_MEMBER_TYPE] & 0xf)), r->move = 0xFF;
+    }
+    if (r->routine == 0xFF) return;
+    const unsigned type = r->routine - 1u, bank = type == 7 ? PE_RE_CLIP_OWN : PE_RE_CLIP_SUB0;
+    const unsigned f0 = (uint16_t)w[PE_RE_MEMBER_SCE_FREE0];
+    switch (type) {
+    case 0:                                                /* Em2a_117: through the ceiling, then down */
+        switch (r->step) {
+        case 0: r->timer = 10, r->step = 1; /* fall through */
+        case 1:
+            if (!f0) return;
+            run->camera_lock = 1;                          /* STAT_CAM_LOCK */
+            w[PE_RE_MEMBER_POS_X] = -0x5D3B, w[PE_RE_MEMBER_POS_Y] = -0x2C88, w[PE_RE_MEMBER_POS_Z] = 0x1F8;
+            w[PE_RE_MEMBER_CDIR_Y] = 0x800;
+            r->step = 2;
+            return;
+        case 2:
+            if (em_play(run, host, slot, bank, 14, EM_GUESS_LONG)) { em_routine_end(run, slot); return; }
+            if (r->move_cnt != 0x33) return;
+            if (r->timer) {                                /* frame 0x32 held ten frames while he rises */
+                w[PE_RE_MEMBER_POS_Y] = (int16_t)(w[PE_RE_MEMBER_POS_Y] - 1000);
+                if (!--r->timer) w[PE_RE_MEMBER_SCE_FREE1] = 1;
+                r->move_cnt = 0x32;
+            } else {
+                w[PE_RE_MEMBER_POS_X] = -0x6432, w[PE_RE_MEMBER_POS_Y] = -0x3841, w[PE_RE_MEMBER_POS_Z] = -0x1068;
+                w[PE_RE_MEMBER_CDIR_Y] = 0xC20;
+                w[PE_RE_MEMBER_TYPE] &= ~0x4000;
+            }
+        }
+        return;
+    case 1:                                                /* Em2a_30a: stays the script's */
+        switch (r->step) {
+        case 0: r->step = 1; /* fall through */
+        case 1: if (!(f0 & 1)) return; r->step = 2; /* fall through */
+        case 2:
+            em_play(run, host, slot, bank, 1, EM_GUESS_FRAMES);
+            if (!(f0 & 2)) return;
+            r->step = 3, r->bank = PE_RE_CLIP_ROOM, r->move = 0, r->move_cnt = 0;
+            return;
+        case 3: em_joint(run, host, slot, PE_RE_CLIP_ROOM, 0, EM_GUESS_FRAMES); if (f0 & 4) r->step = 4; return;
+        default: em_play(run, host, slot, bank, 1, EM_GUESS_FRAMES); return;
+        }
+    case 2:                                                /* Em2a_602: drops in, waits for Sce_free1 */
+        switch (r->step) {
+        case 0: r->step = 1; /* fall through */
+        case 1:
+            if (!f0) return;
+            w[PE_RE_MEMBER_TYPE] &= ~0x4000;
+            w[PE_RE_MEMBER_POS_Y] = -0xFA0;
+            r->step = 2, r->bank = (uint8_t)bank, r->move = 14;
+            /* fall through */
+        case 2:
+            r->move_cnt = 0x33;
+            em_joint(run, host, slot, bank, 14, EM_GUESS_LONG);
+            w[PE_RE_MEMBER_POS_Y] = (int16_t)(w[PE_RE_MEMBER_POS_Y] + 1000);
+            if (!w[PE_RE_MEMBER_POS_Y]) r->step = 3;
+            return;
+        case 3: r->step = (uint8_t)(r->step + em_joint(run, host, slot, bank, 14, EM_GUESS_LONG)); return;
+        default: if (w[PE_RE_MEMBER_SCE_FREE1]) em_routine_end(run, slot); return;
+        }
+    case 3:                                                /* Em2a_507 */
+        switch (r->step) {
+        case 0: r->step = 1; /* fall through */
+        case 1:
+            if (f0 & 8) { r->step = 5; return; }
+            if (!f0) return;
+            r->step = 2;
+            /* fall through */
+        case 2: em_play(run, host, slot, bank, 1, EM_GUESS_FRAMES); if (!(f0 & 2)) return; r->step = 3; /* fall through */
+        case 3:
+            em_play(run, host, slot, bank, 12, EM_GUESS_FRAMES);
+            r->move_cnt = 1;                               /* held on its first frames */
+            if (!(f0 & 4)) return;
+            r->move_cnt = 0, r->step = 4;
+            /* fall through */
+        case 4: r->step = (uint8_t)(r->step + em_play(run, host, slot, bank, 12, EM_GUESS_FRAMES)); return;
+        default:
+            if (f0 & 8) { w[PE_RE_MEMBER_TYPE] &= ~0x4000; em_routine_end(run, slot); }
+            return;
+        }
+    case 6:                                                /* Em2a_20d: move 16 from its frame 0x1A */
+        switch (r->step) {
+        case 0: r->move_cnt = 0, r->step = 1; /* fall through */
+        case 1:
+            if (f0 != 1) return;
+            r->move_cnt = 0x1A, r->move = 0x10, r->bank = (uint8_t)bank, r->step = 2;
+            /* fall through */
+        case 2: r->step = (uint8_t)(r->step + em_play(run, host, slot, bank, 0x10, EM_GUESS_FRAMES)); return;
+        default: w[PE_RE_MEMBER_TYPE] &= ~0x4000; em_routine_end(run, slot); return;
+        }
+    case 7:                                                /* Em2a_612: his own move 0 until Sce_free0 is 2 */
+        switch (r->step) {
+        case 0: em_play(run, host, slot, bank, 0, EM_GUESS_FRAMES); r->step = 1; /* fall through */
+        case 1: if (!f0) return; r->step = 2; /* fall through */
+        case 2: em_play(run, host, slot, bank, 0, EM_GUESS_FRAMES); if (f0 == 2) r->step = 3; return;
+        default: return;
+        }
+    case 4: case 5:
+        mr_x_room_standin(run, slot, room);
+        return;
+    default:                                               /* Em2a_sce_rtn has 8: Type 8 up reads past it */
+        r->routine = 0xFF;
+        return;
+    }
+}
+
+/* EM2A.C Em2a_604l and Em2a_604c (see above): the room's cue drives his routine clip and, when the
+ * room's proc is done, hands him to combat. */
+static void mr_x_room_standin(PeReScdRun *run, int slot, unsigned room) {
     int16_t *w = run->works[2 + slot];
     PeReSceneMotion *motion = &run->scene[slot];
     if (!(w[PE_RE_MEMBER_TYPE] & 0x4000) || run->em_dead[slot]) return;
@@ -1866,7 +2024,7 @@ static void step_enemy_destinations(PeReScdRun *run) {
     }
 }
 
-static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
+static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost *host) {
     const int alligator = flags->work[PE_RE_WORK_STAGE] == 3 && flags->work[PE_RE_WORK_ROOM] == 0x0a;
     const int sewer = flags->work[PE_RE_WORK_STAGE] == 4 && flags->work[PE_RE_WORK_ROOM] == 9;
     const unsigned room = (unsigned)(flags->work[PE_RE_WORK_STAGE] + 1) * 256 + flags->work[PE_RE_WORK_ROOM];
@@ -1877,6 +2035,8 @@ static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
         PeReSceneMotion *motion = &run->scene[n];
         if (run->actor_stopped[2 + n]) continue;
         clip_step(motion);
+        /* an enemy routine's clip (start_enemy_routine) plays on: one frame a tick, wrapping as it loops */
+        if (motion->active && motion->routine && !motion->direct && motion->elapsed < UINT16_MAX) motion->elapsed++;
         /* a person (0x40 up, e.g. Marvin 0x4A in 2-02) given a scripted move with Type bit 0x200 set: the bit
          * clears once the move has played (about two seconds), which the scene waits for */
         if (w[0] && w[PE_RE_MEMBER_ID] >= 0x40 && (w[PE_RE_MEMBER_TYPE] & 0x200) && motion->direct && motion->active &&
@@ -1948,7 +2108,7 @@ static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
             continue;
         }
         if (w[0] && w[PE_RE_MEMBER_ID] == 0x2a) {
-            mr_x_standin(run, n, room);
+            mr_x_standin(run, host, n, room);
             continue;
         }
         if (w[0] && w[PE_RE_MEMBER_ID] == 0x2b && !run->em_dead[n] && !motion->direct) {
@@ -1962,14 +2122,35 @@ static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
             continue;
         }
         if (w[0] && w[PE_RE_MEMBER_ID] == 0x23 && alligator) {
-            /* 4-0A's proc 3 holds the player (plc_stop) until the view is camera 1, the alligator's approach,
-             * which EM23 cuts to (no script does). Drive EM23's emerging/approach clip (move 6) during the approach. */
-            if (*f && !run->em_dead[n] && run->actor_stopped[0] && pe_re_scd_running(run, 3)) {
-                if (!motion->direct) start_enemy_routine(motion, 6, 1);
-                if (run->camera != 1) run->camera_old = run->camera, run->camera = 1, run->camera_lock = 1;
+            /* EM23.C Em23_ent, its first routine: on Sce_free0 it locks the camera in the letterbox and plays
+             * its own move 6, cutting to camera 0 at frame 0x46 and, as the move ends, to camera 1 (4-0A's
+             * proc 3 holds the player until then; no script cuts there) with the body moved to z -0x52DC.
+             * Then move 3; at its end the view is let go, it turns a quarter and fights. Its moves' root
+             * motion isn't applied. */
+            PeReEnemyRoutine *r = &run->em_routine[n];
+            if (!run->em_dead[n] && r->routine != 0xFF) {
+                r->routine = 1;
+                if (r->step == 0) {
+                    if (!*f) continue;
+                    r->step = 1, r->move = 0xFF;
+                }
+                if (r->step == 1) {
+                    pe_re_flag_set(flags, PE_RE_FG_STATUS, PE_RE_STAT_CINESCO, 1);
+                    run->camera_lock = 1;                  /* STAT_CAM_LOCK */
+                    if (r->move == 6 && r->move_cnt == 0x46) em_cut(run, 0);
+                    if (em_play(run, host, n, PE_RE_CLIP_OWN, 6, EM_GUESS_LONG)) {
+                        em_cut(run, 1);
+                        w[PE_RE_MEMBER_POS_Z] = -0x52DC;
+                        r->step = 2;
+                    }
+                } else if (em_play(run, host, n, PE_RE_CLIP_OWN, 3, EM_GUESS_FRAMES)) {
+                    pe_re_flag_set(flags, PE_RE_FG_STATUS, PE_RE_STAT_CINESCO, 0);
+                    run->camera_lock = 0;
+                    w[PE_RE_MEMBER_CDIR_Y] = (int16_t)(w[PE_RE_MEMBER_CDIR_Y] + 0x400);
+                    em_routine_end(run, n);
+                }
                 continue;
             }
-            if (*f && !run->em_dead[n] && !motion->direct) start_enemy_routine(motion, 0, 1);
             /* EM23.C: after the damage defeat, return to the unlocked exit view. */
             if (*f && run->em_dead[n] == 1) {
                 if (!motion->direct) *motion = (PeReSceneMotion){0};
@@ -2051,7 +2232,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     for (int a = 0; a < PE_RE_LOOK_ACTORS; a++) pe_re_scd_neck_step(run, a);   /* the works' moves turn their heads */
     for (int w = 0; w < PE_RE_WORKS; w++)                  /* repeat arrival flags until that actor gets a new order */
         if (run->arrived[w]) pe_re_flag_set(flags, 5, run->arrived[w] - 1, 1);   /* set again after each frame's clear */
-    enemy_standins(run, flags);
+    enemy_standins(run, flags, host);
     for (int w = 0; w < 2; w++)                            /* the player's and partner's scripted clips */
         if (!run->actor_stopped[w]) clip_step(&run->pl_motion[w]);
     int kept = 0;

@@ -268,8 +268,14 @@ citations in line with it. The game itself is still Capcom's.
       turns toward its aim at the record's speed each frame, within 0x200 aside and
       0x138 up or down (EM_SUB.C Rot_neck); nods (mode 3) and shakes (mode 4) play,
       and Plc_ret lets the head come back. Not copied: mode 6 picking a target.
-- [ ] Which arm an attached effect sits on, and Mr. X's and the Alligator's
-      entrances, checked against the decompilation.
+- [x] Which arm an attached effect sits on (SCE2.C Get_matrix).
+- [x] Mr. X's and the Alligator's entrances, checked against the decompilation:
+      Mr. X runs the scene routine his Type picks (EM2A.C Em2a_117, 30a, 602,
+      507, 20d and 612) frame by frame, and the Alligator runs Em23_ent (its cuts,
+      letterbox and hand-off). Clip lengths come from the host (clip_frames).
+- [ ] Mr. X's Em2a_604l and Em2a_604c (Type 4 and 5) walk the room's moves by
+      their root motion, which isn't read yet; they keep the room stand-in. Root
+      motion is also left out of the Alligator's moves.
 - [ ] Work through the remaining approximate commands (the notes in
       RE2_SCRIPT_COMMANDS.md say how each differs).
 - [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.
