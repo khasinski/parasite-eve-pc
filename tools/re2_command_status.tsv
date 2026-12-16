@@ -77,34 +77,34 @@
 0x4B	approximate	not compared line by line yet
 0x4C	approximate	not compared line by line yet
 0x4D	approximate	record layout matches; drawn only in a door's scene (pe_re_door), as the door file's model Model_no (DOOR.C Door_model_init: its triangle object; DoorSort draws no quads); Be_flg as given, Sound_flg for attr2 0x800, the 0x100 ramp and the 0x400 layer change as Door_Trans and DoorSort; not copied: 0x2000's z scale, 0x20's subdivision
-0x4E	approximate	not compared line by line yet
+0x4E	approximate	the zone as Aot_set; a taken item's flag (Item_flg, Item_flg2 from stage 5) stops the pickup when checked rather than clearing the zone's Id; the item's object model (byte 0x14, action byte 0x15) is not hidden here
 0x4F	matched	the answer byte 1 for a match, 1 ^ it otherwise; the 16-bit mask against the held keys (an answer byte of 2 or more, not seen in scripts, would mean a stop in RE2)
 0x50	matched	as Sce_key_ck against the keys pressed this frame
 0x51	approximate	channel byte 1 (0-2) and command byte 2 (1-5) kept for the music player; bytes 3-5 of Snd_bgm_ctr's argument are not used
 0x52	approximate	not compared line by line yet
-0x53	approximate	not compared line by line yet
+0x53	matched	Fade_set then Fade_adjust as Sce_fade_set: blend byte 2, mask byte 3 (4 red, 2 green, 1 blue), step at 4, brightness 0 or, falling, the step + 0x8000; stepped as System_trans. Fades 0 and 1 draw over the picture and under the actors (pOt2), 2 and 3 over everything (pOt0)
 0x54	approximate	size as Esp_call3D and TRANS.C: Mag from the 16-bit Bit, Transx and Transy from the first move step, and Be_flg 0x200 (Free3) drawn at the projection distance's scale as Esp_trans_3d; not run: the move routines, child effects, the turn the record's second vector gives (Cdir)
 0x55	approximate	depends on RE-Play's member() map of the work fields
 0x56	approximate	depends on RE-Play's member() map of the work fields
 0x57	approximate	not compared line by line yet
 0x58	approximate	Sce_free0 or 1 (kind 0, 1) to the s16 at 2, another kind does nothing, as SCE2.C; depends on RE-Play's member() map of the work fields
-0x5A	approximate	not compared line by line yet
+0x5A	approximate	through the host's weapon change; Type's low bits, Equip_item_no and Pl_weapon_ch are the host's
 0x5B	approximate	the clip's start frame, for a direct clip only; RE2 sets Move_cnt on any work
 0x5C	approximate	not compared line by line yet
 0x5D	approximate	the strip count kept for the host; RE2 builds the GT4 strips, and a count of 0 returns without moving on (not seen in scripts)
 0x5E	approximate	the host's inventory stands in for Search_item_id
 0x60	approximate	not compared line by line yet
 0x61	approximate	not compared line by line yet
-0x62	approximate	not compared line by line yet
+0x62	matched	the item's whole stack goes and the rest move up (Sort_item), on RE-Play's pocket list
 0x63	approximate	not compared line by line yet
 0x64	approximate	as Sce_espr_on
 0x65	approximate	not compared line by line yet
 0x66	approximate	any work, a toggle as SCE2.C's swap of the routine word with 0x1404; RE-Play keeps a stop flag rather than the routine word
 0x67	matched	as Aot_set; the four points come from the importer's zone
 0x68	matched	as Door_aot_set, 40 bytes; the four points come from the importer's zone
-0x69	approximate	not compared line by line yet
-0x6A	approximate	not compared line by line yet
-0x6B	approximate	not compared line by line yet
+0x69	approximate	as Item_aot_set with four corners (flag at 26, model byte 0x1C)
+0x6A	matched	light byte 2's x, y or z (member 11, 12, 13; another does nothing) of this cut to the s16 at 4, kept as an edit of the room's light table
+0x6B	matched	light byte 1's brightness of this cut to the s16 at 2
 0x6C	approximate	not compared line by line yet
 0x6D	matched	drawn as MAIN.C Swap_Cbuff loads it: the picture down Scrl_y lines, the bottom of the room's scroll picture (pScrl) above it (re_host screen_scroll)
 0x6E	matched	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*
@@ -113,28 +113,28 @@
 0x71	approximate	clears STAT_SUB_PLAYER only; the partner's routine (0x604), neck, Type bits and life -1 are not kept
 0x72	approximate	not compared line by line yet
 0x73	approximate	not compared line by line yet
-0x74	approximate	not compared line by line yet
+0x74	matched	Fade_adjust: the fade's brightness to the s16 at 2
 0x75	approximate	as Sce_espr3d_on
-0x76	approximate	not compared line by line yet
+0x76	approximate	through RE-Play's pocket list (pe_re_give, count byte 2); Set_item's own rules and the item picture read are not followed
 0x77	approximate	not compared line by line yet
 0x78	approximate	not compared line by line yet
 0x79	approximate	not compared line by line yet
-0x7C	approximate	not compared line by line yet
-0x7D	approximate	not compared line by line yet
-0x7E	approximate	not compared line by line yet
-0x7F	approximate	not compared line by line yet
-0x80	approximate	not compared line by line yet
-0x81	approximate	not compared line by line yet
+0x7C	matched	light byte 1's colour of this cut to bytes 2-4
+0x7D	matched	as Light_pos_set for cut byte 1
+0x7E	matched	light byte 3's brightness of cut byte 2 to the s16 at 4
+0x7F	matched	light byte 2's colour of cut byte 1 to bytes 3-5
+0x80	matched	a toggle: the first scales the effects' volume to byte 1 percent, the next puts it back (Sce.Se_vol, cleared per room)
+0x81	approximate	the comparisons as SCE2.C; RE2 counts nothing equipped as 0, here an unknown weapon (PE's own, or none) counts as 1
 0x82	approximate	not compared line by line yet
 0x83	approximate	through the host: full life and the poison gone, as Life = Max_life and both poison counters 0
 0x84	approximate	not compared line by line yet
 0x85	approximate	not compared line by line yet
 0x86	approximate	through the host's poison state, as Poison_timer != 0
 0x87	approximate	the player back to normal control (Routine 1) and the poison cleared through the host
-0x88	approximate	not compared line by line yet
+0x88	approximate	byte 2 taken from the item's count, the slot gone at 0, and 0 taking nothing, as SCE2.C; taking more than held wraps the count in RE2 (UCHAR) and removes the item here
 0x89	approximate	RE-Play keeps no partner life (SaveData Dummy[0] and the partner's Life and Max_life to 200)
 0x8A	approximate	not compared line by line yet
 0x8B	approximate	not compared line by line yet
 0x8C	approximate	not compared line by line yet
-0x8D	approximate	not compared line by line yet
+0x8D	approximate	on the room's first visit (Map_flg) the rate (byte 0x16) in 100 sets the Ex flag, else the item flag, then as Item_aot_set
 0x8E	approximate	on a room's first visit (Map_flg) the record's rate (byte 22) in 100 keeps it in ExData2/3, else marks it gone, then as Sce_em_set; the roll draws from the scripts' sequence, not Rnd_s32's

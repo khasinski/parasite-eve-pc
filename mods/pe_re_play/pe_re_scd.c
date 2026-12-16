@@ -1072,8 +1072,8 @@ static int step(Vm *vm, PeReScdTask *t) {
         return CONTINUE;
     case OP_ITEM_LOST: case OP_ITEM_CK_LOST: case OP_ITEM_GET:   /* SCE2.C Sce_Item_lost, Sce_Item_lost2, Sce_Item_get */
         if (vm->host && code == OP_ITEM_GET && vm->host->give) vm->host->give(vm->host->ctx, ins[1], n > 2 ? ins[2] : 1);
-        else if (vm->host && code != OP_ITEM_GET && vm->host->lose)
-            vm->host->lose(vm->host->ctx, ins[1], code == OP_ITEM_CK_LOST && n > 2 ? ins[2] : 0);
+        else if (vm->host && code != OP_ITEM_GET && vm->host->lose && !(code == OP_ITEM_CK_LOST && !ins[2]))
+            vm->host->lose(vm->host->ctx, ins[1], code == OP_ITEM_CK_LOST ? ins[2] : 0);   /* Sce_Item_lost2 taking 0 takes nothing */
         t->pc += n;
         return CONTINUE;
     case OP_AOT_RESET:   /* SCE1.C Aot_reset */
