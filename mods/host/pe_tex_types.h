@@ -31,7 +31,8 @@ typedef enum PeTexKind {
 
 typedef enum PeTexScope {
     PE_TEX_SCOPE_BATTLE = 0,  /* released automatically on battle end, room change, load, reset */
-    PE_TEX_SCOPE_ROOM = 1,    /* released automatically on room change, load, reset */
+    PE_TEX_SCOPE_ROOM = 1,    /* released automatically when the room ends, on load, reset; one
+                               * made while the next room loads is that room's */
     PE_TEX_SCOPE_SESSION = 2  /* survives room/battle changes; released on load, reset, or caller */
 } PeTexScope;
 

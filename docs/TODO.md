@@ -33,11 +33,11 @@ enemies and the randomizer are on it.
 - [ ] Notice when the game loads over a texture that fell back to the game's own
       memory. Today the manager doesn't, so a mod must ask for
       `PE_TEX_FLAG_EXTRA_ONLY` to be safe.
-- [ ] End a room's textures when the new room starts to load, not after. A mod
-      that loads a texture during the room load can't use `PE_TEX_SCOPE_ROOM`
-      until then. RE-Play needs this checked before it moves.
-- [ ] Pack large textures more tightly. A bank holds about 4 of the largest
-      enemies today, though they fill only half of it.
+- [x] End a room's textures when the old room stops, not after the new one has
+      loaded (`PE_HOOK_SCENE_END`). A mod can now load a texture during the room
+      load and hold it with `PE_TEX_SCOPE_ROOM`.
+- [x] Pack large textures more tightly. A bank holds 7 of the largest enemies
+      now, up from 4, and all the banks together hold 48, up from 27.
 - [ ] Show in F1 who is using texture memory and how much is left (`stats` and
       `inspect` already report it).
 - [ ] Write a short how-to for mod makers in [MOD_API.md](MOD_API.md), with the
@@ -89,9 +89,8 @@ enemies, and for
 
 - [x] Let one enemy draw from its own page and palettes. Its model says which,
       so the game's code and the room's record didn't need a new way.
-- [x] Ask the manager for a swapped enemy's texture. It is held for the session
-      and let go at the next room load: the manager ends a room's textures just
-      after the new room has loaded, so `PE_TEX_SCOPE_ROOM` would drop it at once.
+- [x] Ask the manager for a swapped enemy's texture. It is held for the length
+      of the room (`PE_TEX_SCOPE_ROOM`).
 - [x] Check that a swap refused today with "doesn't fit" now works.
 - [x] Keep the old place, the game's enemy area, for renderers without extra
       pages. A seed must give the same enemies everywhere.

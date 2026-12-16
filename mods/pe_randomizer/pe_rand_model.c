@@ -195,10 +195,8 @@ static int pe_put_in_extra(uint8_t *model, unsigned entity, int count) {
     const int w = (blocks + 1) / 2 * 64, h = blocks > 1 ? 256 : 128;
     for (int y = 0; y < h; ++y) memcpy(pixels + y * w, &s_picture.pixels[y * (PE_RAND_BLOCKS / 2 * 64)], 2 * (size_t)w);
     PeTexPlacement at = {.struct_size = sizeof at};
-    /* for the session, not the room: the manager ends a room's textures after the new room has loaded, so
-     * they would go at once. pe_rand_model_release lets go of them at the next load. */
     s_textures[entity] = api->alloc(&(PeTexRequest){.struct_size = sizeof(PeTexRequest), .owner = MOD_ID, .tag = "swapped enemy",
-        .kind = PE_TEX_KIND_MODEL, .scope = PE_TEX_SCOPE_SESSION, .flags = PE_TEX_FLAG_EXTRA_ONLY, .bpp = PE_TEX_8BPP,
+        .kind = PE_TEX_KIND_MODEL, .scope = PE_TEX_SCOPE_ROOM, .flags = PE_TEX_FLAG_EXTRA_ONLY, .bpp = PE_TEX_8BPP,
         .tex_w = w, .tex_h = h, .pixels = pixels, .clut_count = rows, .cluts = s_picture.palettes,
         .priority = PE_TEX_PRI_NORMAL, .on_evict = pe_texture_gone, .evict_user = &s_textures[entity]}, &at);
     if (!s_textures[entity]) return 0;

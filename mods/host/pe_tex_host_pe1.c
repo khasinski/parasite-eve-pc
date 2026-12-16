@@ -25,7 +25,6 @@
 static PeTexMgr *s_mgr;
 static int s_installed;
 static int s_was_battle;
-static int s_last_room = -1;
 static int s_menu_suspended;
 
 /* ---- PsyZ / VRAM backend callbacks ---- */
@@ -167,7 +166,6 @@ static const PeTexApi s_api = {
 static void sync_lifecycle(void) {
     if (!s_mgr) return;
     const int in_battle = pe_in_battle() != 0;
-    const int room = pe_room_number();
 
     if (in_battle && !s_was_battle) {
         s_was_battle = 1;
@@ -180,11 +178,6 @@ static void sync_lifecycle(void) {
         }
         pe_tex_mgr_on_event(s_mgr, PE_TEX_EVENT_BATTLE_END);
     }
-
-    if (room >= 0 && s_last_room >= 0 && room != s_last_room) {
-        pe_tex_mgr_on_event(s_mgr, PE_TEX_EVENT_ROOM_CHANGE);
-    }
-    if (room >= 0) s_last_room = room;
 
     const int menu_open = pe_game_loaded() && (g_GameState.flags & 0x9000) != 0;
     if (menu_open && !s_menu_suspended) {
@@ -208,13 +201,23 @@ static int on_scene_start(void *ctx, void *user) {
     (void)user;
     if (!s_mgr) return 0;
     s_was_battle = pe_in_battle() != 0;
-    s_last_room = pe_room_number();
+    pe1_reserve_active_envs();
+    return 0;
+}
+
+/* The room's textures end here, between its last frame and the next room's load: what a mod loads for the
+ * new room while it loads stays, and VRAM a fallback texture borrowed is put back before the new room's
+ * own pictures arrive, not over them. */
+static int on_scene_end(void *ctx, void *user) {
+    (void)ctx;
+    (void)user;
+    if (!s_mgr) return 0;
+    s_was_battle = 0;
     if (s_menu_suspended) {
         s_menu_suspended = 0;
         pe_tex_mgr_resume_fallback(s_mgr);
     }
     pe_tex_mgr_on_event(s_mgr, PE_TEX_EVENT_ROOM_CHANGE);
-    pe1_reserve_active_envs();
     return 0;
 }
 
@@ -223,7 +226,6 @@ static int on_load_or_new_game(void *ctx, void *user) {
     (void)user;
     if (!s_mgr) return 0;
     s_was_battle = 0;
-    s_last_room = -1;
     s_menu_suspended = 0;
     pe_tex_mgr_on_event(s_mgr, PE_TEX_EVENT_LOAD_SAVE);
     return 0;
@@ -262,12 +264,12 @@ void pe_tex_host_pe1_install(void) {
     if (!s_mgr) return;
     pe1_register_fixed_reservations();
     s_was_battle = 0;
-    s_last_room = -1;
     s_menu_suspended = 0;
     s_installed = 1;
 
     pe_service_publish(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION, &s_api, NULL);
     pe_hook_add(PE_HOOK_SCENE_START, on_scene_start, NULL, PE_PRIORITY_EARLY, NULL);
+    pe_hook_add(PE_HOOK_SCENE_END, on_scene_end, NULL, PE_PRIORITY_LATE, NULL);
     pe_hook_add(PE_HOOK_FRAME, on_frame, NULL, PE_PRIORITY_EARLY, NULL);
     pe_hook_add(PE_HOOK_BATTLE_UPDATE, on_frame, NULL, PE_PRIORITY_EARLY, NULL);
     pe_hook_add(PE_HOOK_SAVE_READ, on_load_or_new_game, NULL, PE_PRIORITY_EARLY, NULL);

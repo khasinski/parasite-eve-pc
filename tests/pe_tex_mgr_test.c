@@ -435,6 +435,43 @@ static void test_scalability_dynamic_growth_and_inspect(void) {
     pe_tex_mgr_destroy(m);
 }
 
+/* Palettes share one corner of a bank, so they cost it one texture's place, not a whole page row: seven of the
+ * largest textures a bank, with every pixel and palette where its placement says. */
+static void test_large_textures_pack_tightly(void) {
+    static MockGpu g;
+    static uint16_t tex[256 * 256], cluts[12 * 256];
+    static PeTexPlacement at[8];
+    mock_init(&g, 1);
+    PeTexBackend b = mock_backend(&g);
+    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
+    assert(m != NULL);
+    for (int i = 0; i < 8; ++i) {
+        fill_pattern(tex, 256 * 256, (uint16_t)(0x0100 * i + 1));
+        fill_pattern(cluts, 12 * 256, (uint16_t)(0x0100 * i + 0x55));
+        PeTexRequest r = make_req("mod", "large", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_ROOM, PE_TEX_FLAG_EXTRA_ONLY,
+                                  PE_TEX_8BPP, 0, 256, 256, tex, 12, cluts);
+        const PeTexHandle h = pe_tex_mgr_alloc(m, &r, &at[i]);
+        assert((h != PE_TEX_INVALID) == (i < 7));
+    }
+    /* small ones still find the corner's free columns */
+    fill_pattern(tex, 64 * 128, 0x7777);
+    PeTexRequest small = make_req("mod", "small", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_ROOM, PE_TEX_FLAG_EXTRA_ONLY | PE_TEX_FLAG_ALLOW_SUBPAGE,
+                                  PE_TEX_4BPP, 0, 64, 128, tex, 2, cluts);
+    assert(pe_tex_mgr_alloc(m, &small, &at[7]) != PE_TEX_INVALID);
+    for (int i = 0; i < 7; ++i) {
+        fill_pattern(tex, 256 * 256, (uint16_t)(0x0100 * i + 1));
+        fill_pattern(cluts, 12 * 256, (uint16_t)(0x0100 * i + 0x55));
+        const int tx = (at[i].tpage & 15) * 64, ty = ((at[i].tpage >> 4) & 1) * 256;
+        for (int y = 0; y < 256; ++y)
+            assert(!memcmp(&g.extra[1][(ty + y) * PE_TEX_VRAM_W + tx], &tex[y * 256], 512));
+        for (int row = 0; row < 12; ++row) {
+            const uint16_t cw = pe_tex_clut_row(at[i].clut_base, row);
+            assert(!memcmp(&g.extra[1][(cw >> 6) * PE_TEX_VRAM_W + (cw & 63) * 16], &cluts[row * 256], 512));
+        }
+    }
+    pe_tex_mgr_destroy(m);
+}
+
 /* A full battle: seven different imported enemies at the pack builder's limit (512x256 texels, 12
  * palettes) beside a weapon look. All in extra pages, and all of it gone with the battle. */
 static void test_full_battle_of_imported_enemies(void) {
@@ -467,6 +504,7 @@ static void test_full_battle_of_imported_enemies(void) {
 }
 
 int main(void) {
+    test_large_textures_pack_tightly();
     test_full_battle_of_imported_enemies();
     test_extra_banks_preferred_and_encoding();
     test_multibank_spillover_and_reuse();

@@ -250,6 +250,7 @@ loop_end_check:
         ClearImage(&clear_rect, 0, 0, 1);
     }
     DrawSync(0);
+    PE_HOOK(PE_HOOK_SCENE_END, NULL);
     Psyz_GpuClearInterpolationPackets();
     Akao_Cmd_F1();
     Render_Noop();

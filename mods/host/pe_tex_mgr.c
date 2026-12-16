@@ -234,6 +234,21 @@ static int find_clut_rect(PeTexMgr *m, int bank, int clut_w, int clut_h,
     int64_t best_cost = INT64_MAX;
     int found = 0;
 
+    if (bank > 0) {
+        /* Extra banks: stack the palettes in one corner, the lower right, a column at a time and upwards,
+         * the lower page row before the upper. Textures fill from the upper left in whole pages, so a
+         * palette out on its own would cost one a page. */
+        for (int bottom = PE_TEX_VRAM_H; bottom > 0; bottom -= 256)
+            for (int x = PE_TEX_VRAM_W - clut_w; x >= 0; x -= 16)
+                for (int y = bottom - clut_h; y >= bottom - 256; --y) {
+                    PeTexRect cand = {x, y, clut_w, clut_h};
+                    if (!grid_rect_free(g, &cand, tex_rect)) continue;
+                    *out = cand;
+                    return 1;
+                }
+        return 0;
+    }
+
     /* Search bottom-up so CLUT strips stay away from page-aligned textures anchored at y=0/256. */
     const int x_step = clut_w >= 256 ? 64 : 16;
     for (int y = PE_TEX_VRAM_H - clut_h; y >= 0; --y) {

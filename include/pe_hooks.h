@@ -131,6 +131,9 @@ typedef enum PeHookId {
     PE_HOOK_TITLE_UI,    /* PeHookTitleUi: title screen overlay / switcher (stage 0 pre-FMV, 1 input, 2 RGB24 render) */
     PE_HOOK_HELD_WEAPON, /* PeHookHeldWeapon: the weapon in Aya's hand is about to be set up, in a battle or
                           * the field; a mod may give it another model and working space of its own */
+    PE_HOOK_SCENE_END,   /* NULL: a field scene stopped running: its last frame is drawn (DrawSync), and nothing
+                          * of the next one is loaded yet. Every PE_HOOK_SCENE_START has one after it; a load
+                          * that never got to its first frame has one too */
     PE_HOOK_COUNT
 } PeHookId;
 

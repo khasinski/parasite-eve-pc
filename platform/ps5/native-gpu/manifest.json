@@ -149,7 +149,7 @@
       "size": 10118,
       "before": "e3f55ebc813c7967383e06f21cc3e5379172671e57ad88f99ee8c96fa1a12175",
       "after": "1d80811ab9abb593ffe0bafd9ccc53897a37ab585dcf510ac9ff9c164fbb1015",
-      "sha256": "7a8f3b1c1a11b5b8c9a11a8b9e578d3d8ddf046937ec527d277bfc3cd2347e62"
+      "sha256": "6e05b6d9feb441d598c4f016d61fb9ed542f87f3286ae9c6bdc11b2a34165feb"
     },
     {
       "component": "game",
@@ -166,7 +166,7 @@
       "size": 11543,
       "before": "2551915e3524bd18f8d4a62106c458a4f7904c5e9d2ea5ac15bcf95e4b7cfce2",
       "after": "15dc14eb7a8ffb23c48d1ba344944995c21f7230fef49e27aed544b558ceed26",
-      "sha256": "96e6ffa7c28cc1ad89f9edf5790338362cd10a09f6ec599cf8c017d36a67d3da"
+      "sha256": "1ac5fdf3c34b48671ac6133037b3a4ed965c36a8abca49ca0949b4870500473a"
     },
     {
       "component": "game",
@@ -231,7 +231,7 @@
       "size": 29578,
       "before": "00d27dc3dbb60c67e3f582a26944da45b04349f21334f4e3fec8bd6482707f4f",
       "after": "01290997a8ec6c2d5e463c1b66177fe7ab0a9d3eada233225af7a6c75da38dba",
-      "sha256": "6cf5b16c2824c1b167971e5db6a08b1162fed6994af6c580cec21bc41129ed8b"
+      "sha256": "00e4ffa35d78c4c9f970226ac14cad006b767fe075ea8bf105e6594a363bf53b"
     },
     {
       "component": "game",
@@ -3846,7 +3846,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "81310eb5703a419a5ed853860eb52f923ee7902bda4bd3d38882e3ca4ddea841"
+      "sha256": "6e05b6d9feb441d598c4f016d61fb9ed542f87f3286ae9c6bdc11b2a34165feb"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "96e6ffa7c28cc1ad89f9edf5790338362cd10a09f6ec599cf8c017d36a67d3da"
+      "sha256": "1ac5fdf3c34b48671ac6133037b3a4ed965c36a8abca49ca0949b4870500473a"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4066,7 +4066,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "3468bd1daf3dc30673cf902a542e03e03c50ff4f8da6dd3490864cdcf5b7baf8"
+      "sha256": "00e4ffa35d78c4c9f970226ac14cad006b767fe075ea8bf105e6594a363bf53b"
     },
     {
       "path": "mods/host/pe_mod_host.h",
