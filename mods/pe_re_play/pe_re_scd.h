@@ -115,6 +115,13 @@ PeReZombieMode pe_re_zombie_mode(unsigned type, int routine);
 #define PE_RE_WORK_CUT 0x1A
 #define PE_RE_WORK_RANDOM 0x1D                 /* Sce_random: rolled each frame, at room entry and by sce_rnd */
 #define PE_RE_WORK_ROOM_OLD 0x1B               /* the room before: room + (stage + 1) * 256 */
+/* The partner's life and poison, which RE2 keeps in SaveData Dummy[0] and Dummy1[1]: outside the 256
+ * words the scripts reach (F_atari on), so RE-Play keeps them in two of the work words no script uses
+ * (they lie in Pri_be_flg's place, which RE-Play keeps as flags). STATE bit 0 is Dummy1[1] bit 0
+ * (poisoned), bit 15 says LIFE has been set (a save from before this reads as a new game's 200). */
+#define PE_RE_WORK_SPL_LIFE 0xFE
+#define PE_RE_WORK_SPL_STATE 0xFF
+#define PE_RE_SPL_MAX_LIFE 200                 /* SCE2.C Splc_ret, Evt_next2; TITLE.C's new game */
 
 typedef struct {
     uint8_t bits[PE_RE_FLAG_GROUPS][32];
@@ -214,7 +221,8 @@ typedef struct PeReEffect {
     /* On the player's (attachment 0x80 | part) or partner's (0xA0 | part) body: that RE2 part's joint
      * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.
      * pe_re_scd_effects places it at the body's origin; a host that draws that body can move it to
-     * its own bone for the joint. */
+     * its own bone for the joint. The partner's (0xA0) offset is in the part's own frame instead, not
+     * turned, as the partner is drawn with RE2's model and its part (attachment & 31) can be posed. */
     uint8_t body_joint;
     int16_t body_off[3];
 } PeReEffect;
@@ -410,6 +418,10 @@ typedef struct {
     uint8_t em_alerted[16];                    /* room-local awareness survives movement and camera cuts */
     uint16_t em_idle_ticks[16];                /* standing zombie's time since script release */
     uint8_t partner_model_type;                /* Sce_em_set's Model_type for work 1 (Em_no 0xFF) */
+    /* SPL_AUTO.C's state for the partner following the player (Routine_0 1): Routine_1, Routine_2
+     * (0 until the routine's first frame), Timer0 and Timer1, and D_life_u (0 well, 1 hurt, 2 badly) */
+    uint8_t partner_routine, partner_step, partner_life_u;
+    uint8_t partner_timer[2];
     uint8_t em_model_type[16];                 /* Sce_em_set's Model_type: 0x40 shares the player's own bank (EM_SET.C) */
     /* An enemy routine a stand-in follows step by step (Mr. X's Em2a_117 and the others, the alligator's
      * Em23_ent): which (0 not begun, 0xFF over), its Routine_2, Move_no in `bank` (0xFF none), Move_cnt
@@ -599,6 +611,18 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
 int pe_re_scd_effect_start(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
                            uint32_t bit, uint32_t dir, const int16_t pos[3]);
 void pe_re_scd_effects_step(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run);
+/* The partner's life (SaveData Dummy[0]) and whether she's poisoned (Dummy1[1] bit 0). */
+int pe_re_scd_partner_life(const PeReFlags *flags);
+int pe_re_scd_partner_poisoned(const PeReFlags *flags);
+/* One frame of SPL_AUTO.C's partner (Aida_move, or Sherry_move for 0x45 and 0x4F) while she follows the
+ * player: work 1 with Routine_0 1, STAT_SUB_PLAYER on, nothing in Stop_flg 0x40000000 and no script
+ * clip or walk holding her. With no enemy near (RE-Play's battles are PE's, so the partner never sees
+ * one) her goal is the nearer of the two points beside the player (Spl_soba_pos_set, Spl_r_pos) and
+ * she idles, walks, runs, steps back and turns to it as the routines' distance tests say. Her facing
+ * and clip are set; the step she wants is left in `dx`, `dz` (room units) for the caller to slide
+ * through the room's walls. `water` is the surface y under her (0 none): wading slows her by a third.
+ * 1 when she's hers to move this frame. */
+int pe_re_scd_partner_follow(PeReScdRun *run, const PeReFlags *flags, int water, double *dx, double *dz);
 /* A door transition (DOOR.C Door_init / Door_move / Door_scheduler_main): the door file's own script,
  * run on this interpreter with the game's flags and work variables. `scene` is the file's scene as the
  * importer keeps it (DoorScene SCN0, DOOR.H DOOR_DATA: u32 offsets of the door's model and texture,

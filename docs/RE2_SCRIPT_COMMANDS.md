@@ -84,7 +84,7 @@ approximate. 0 record sizes disagree.
 | 0x3F | Plc_motion | SCE2.C:745 | 4 / 4 | `OP_PLC_MOTION` | approximate: the clip (Move_no, mode as bank, Sce_flg) and Sce_free0/1 cleared as the game; the player's and partner's Routine word set (4, mode), an enemy's kept for its stand-in; modes 4-9 are Plc_dest's walks, not taken here |
 | 0x40 | Plc_dest | SCE2.C:769 | - / 8 | `OP_PLC_DEST` | approximate: people's and the partner's walk modes 4, 5, 7, 8, 9 follow Spl_sce04-09 (Subpl rows Id + 0x10 under 0x10, Id - 0x40 for people; speeds, turns, facing away on 7 and 8; clips: sub bank 0 walk, run and idle, own bank moves 0 and 1 for the back steps, played forward); not copied: Sce_flg HOLD_STEP repeating a step, modes 0x12 and up |
 | 0x41 | Plc_neck | SCE2.C:899 | 10 / 10 | `OP_PLC_NECK` | approximate: Neck_flg for each mode as Plc_neck, and stepped each frame as EM_SUB.C Rot_neck at the record's speeds within 0x200 and 0x138; the body turn is the work's own facing (the root part's and the clip's own neck turn taken as 0), eyes taken at 2600 units up, and mode 6 (auto) looks ahead instead of picking a target |
-| 0x42 | Plc_ret | SCE2.C:969 | - / 1 | `OP_PLC_RET` | approximate: clears Neck_flg as Plc_ret does; the Type bits are not kept here |
+| 0x42 | Plc_ret | SCE2.C:969 | - / 1 | `OP_PLC_RET` | approximate: clears Neck_flg as Plc_ret does, and for the partner sets Routine 1 (following, Spl_auto) with its idle clip; the Type bits are not kept here |
 | 0x43 | Plc_flg | SCE2.C:1006 | 4 / 4 | `OP_PLC_FLG` | matched: a work RE-Play doesn't keep counts as a skip |
 | 0x44 | Sce_em_set | SCE2.C:1065 | 22 / 22 | `OP_SCE_EM_SET` | approximate: Em_no + 2 is the work (0xFF the partner's) with the fields the game gives it; Timer0/1 (Motion, Ctr_flg) and Neck_flg are not kept, and the model loads by the host |
 | 0x45 | Col_chg_set | SCE2.C:2167 | 5 / 5 | `OP_COL_CHG_SET` | approximate: only a Cc_parts slot from Obj_model_set takes it, as in RE2; the host shows it as a tint, not OM.C's colour or texture change |
@@ -130,8 +130,8 @@ approximate. 0 record sizes disagree.
 | 0x6D | Sce_scr_move | SCE2.C:2018 | 4 / 4 | `OP_SCR_MOVE` | matched: drawn as MAIN.C Swap_Cbuff loads it: the picture down Scrl_y lines, the bottom of the room's scroll picture (pScrl) above it (re_host screen_scroll) |
 | 0x6E | Parts_set | SCE1.C:1793 | 6 / 6 | `OP_PARTS_SET` | matched: field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_* |
 | 0x6F | Movie_on | SCE2.C:2054 | 2 / 2 | `OP_MOVIE_ON` | approximate: the script waits for the movie here; RE2 runs Init_movie_work, goes on with the script and plays the movie when the frame is drawn. The movie's skip and end rules follow MOVIE.C (pe_re_movie.c) |
-| 0x70 | Splc_ret | SCE2.C:2066 | - / 1 | `OP_SPLC_RET` | approximate: as SCE2.C the work's routine (1, 0, 0, 0), its Type bits (0x400 on, 0x5000 off) and STAT_SUB_PLAYER; RE-Play keeps no partner life (SaveData Dummy[0], max 200) and no neck target, and Ada's and Sherry's Free[2] bit is not cleared |
-| 0x71 | Splc_sce | SCE2.C:2087 | - / 1 | `OP_SPLC_SCE` | approximate: as SCE2.C the work's routine (4, 6, 0, 0), its Type bits (0x5000 on, 0x400 off) and STAT_SUB_PLAYER cleared; RE-Play keeps no partner life (-1 here) and no neck lock |
+| 0x70 | Splc_ret | SCE2.C:2066 | - / 1 | `OP_SPLC_RET` | approximate: as SCE2.C the work's routine (1, 0, 0, 0), its Type bits (0x400 on, 0x5000 off) and STAT_SUB_PLAYER; the partner's life lives in work words 0xFE/0xFF (SaveData Dummy[0] is past the 256 kept, max 200); no neck target, and Ada's and Sherry's Free[2] bit is not cleared |
+| 0x71 | Splc_sce | SCE2.C:2087 | - / 1 | `OP_SPLC_SCE` | approximate: as SCE2.C the work's routine (4, 6, 0, 0, Spl_sce06 idle on sub bank move 2), its Type bits (0x5000 on, 0x400 off) and STAT_SUB_PLAYER cleared; no neck lock |
 | 0x72 | Super_on | SCE1.C:1629 | - / 16 | `OP_SUPER_ON` | approximate: Bow_3D direction ported; a part parent (Sup_no bit 7) uses the whole body |
 | 0x73 | Mirror_set | SCE2.C:2113 | 8 / 8 | `OP_MIRROR_SET` | matched: the plane kept and STAT_MIRROR_MATRIX (status bit 16) set; Set_room's mask clears it on the next room |
 | 0x74 | Sce_fade_adjust | SCE2.C:1561 | - / 4 | `OP_FADE_ADJUST` | matched: Fade_adjust: the fade's brightness to the s16 at 2 |
@@ -155,7 +155,7 @@ approximate. 0 record sizes disagree.
 | 0x86 | Poison_ck | SCE2.C:2236 | - / 1 | `OP_POISON_CK` | approximate: through the host's poison state, as Poison_timer != 0 |
 | 0x87 | Poison_clr | SCE2.C:2242 | - / 1 | `OP_POISON_CLR` | approximate: the player back to normal control (Routine 1) and the poison cleared through the host |
 | 0x88 | Sce_Item_lost2 | SCE2.C:1802 | - / 3 | `OP_ITEM_CK_LOST` | approximate: byte 2 taken from the item's count, the slot gone at 0, and 0 taking nothing, as SCE2.C; taking more than held wraps the count in RE2 (UCHAR) and removes the item here |
-| 0x89 | Evt_next2 | SCE2.C:2103 | - / 1 | `OP_EVT_NEXT2` | approximate: RE-Play keeps no partner life (SaveData Dummy[0] and the partner's Life and Max_life to 200) |
+| 0x89 | Evt_next2 | SCE2.C:2103 | - / 1 | `OP_EVT_NEXT2` | approximate: the partner's life to 200 and the poison bit off, kept in work words 0xFE/0xFF as SaveData Dummy[0] and Dummy1[1] are past the 256 kept; the partner work's own Life and Max_life aren't a separate field here |
 | 0x8A | Vib_set0 | SCE2.C:2251 | 6 / 6 | `OP_VIB_SET0` | matched: Pad_vib_set0: queue of 32, power 1, delay as given |
 | 0x8B | Vib_set1 | SCE2.C:2263 | 6 / 6 | `OP_VIB_SET1` | matched: Pad_vib_set1: queue of 32, power ins[1] |
 | 0x8C | Vib_fade_set | SCE2.C:2278 | 8 / 8 | `OP_VIB_FADE_SET` | matched: Pad_vib_fade_set: step (end - start) * 128 / time; a reused slot's old power is not kept |

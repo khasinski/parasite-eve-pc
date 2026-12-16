@@ -115,7 +115,8 @@ it yet. Take them in the order the playtest showed they're missed.
       (part 11, the weapon hand, is the right hand: PL_WEP.C) in
       `PeReEffect.body_joint`; the PE1 stage puts it on Aya's
       bone for that joint (`g_pe1_skeleton`, her last drawn pose). The partner's
-      effects stay at the partner's place (its joints aren't fed back yet).
+      go on the partner part's drawn pose (`pe_re_stage.c`, slot 0xFF), with the
+      0xA0 offset in the part's own frame.
 - [x] Head turns (Plc_neck) and part edits (Parts_set) on imported actors
       (`pe_re_scd_neck`, `pe_re_scd_part_edits`, `PeReSceneActor.neck_*` /
       `edit` / `part_hidden`, drawn in `pe_re_stage.c`). Aya is PE's own model and
@@ -148,7 +149,10 @@ it yet. Take them in the order the playtest showed they're missed.
 - [x] Footstep sounds by floor (`pe_re_scd_floor_surface` reads RDT section 11
       `FLR` zones + `Flr_set` switches; `pe_re_music_footstep` plays alternating
       left/right `CORE` footsteps on player stride in `pe_re_play.c`).
-- [ ] Partner life (Evt_next2), if partners take damage in RE-Play.
+- [x] Partner life (Evt_next2): kept in work words 0xFE/0xFF (SaveData
+      Dummy[0] and Dummy1[1] are past the 256 kept), 200 at most
+      (`pe_re_scd_partner_life`). Nothing damages the partner yet: battles are
+      PE's, and RE2's friendly fire and spits aren't there.
 - [x] Map_flg (rooms visited), which also lets Extreme Battle roll its
       placements (`first_visit`).
 - [x] Field ailments: PE clears every ailment and immunity when a fight starts
@@ -297,6 +301,16 @@ citations in line with it. The game itself is still Capcom's.
       n. Plc_dest walks the partner as a person (Subpl rows, Spl_sce04-09) and
       Plc_motion plays its clip; it is drawn, as its placement's slot 0xFF, while
       a script moves it (`partner_dest`, `pl_motion[1]`).
+- [x] The partner idle and following (2026-12-16): Spl_Init's routine by Type
+      0x400 (follow, Spl_auto) or not (Spl_sce06 idle on sub bank move 2), with
+      STAT_SUB_PLAYER cleared for 0x41, 0x43, 0x45 and 0x4F; Plc_ret, Splc_ret and
+      Splc_sce reset it. `pe_re_scd_partner_follow` runs SPL_AUTO.C's Aida and
+      Sherry routines (idle, walk, run, face the player, step back, turn to the
+      goal) with their distances, turn speeds and timers, the goal at the nearer
+      of Spl_r_pos's two points beside the player, and a third off in deep water.
+      RE-Play's own: no Root_ck routing (it slides on walls), speeds from the Subpl
+      rows rather than the clip's root motion, no enemy-aware routines or routine
+      3, and no Sca_info wall turns or Sherry's far crouch.
 - [ ] Work through the remaining approximate commands (the notes in
       RE2_SCRIPT_COMMANDS.md say how each differs).
 - [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.

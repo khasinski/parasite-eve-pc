@@ -747,6 +747,27 @@ static void re2_partner(PeReSession *s) {
     if (pe_re_flag(f, RE2_COMMON, 0x6D) && !pe_re_flag(f, RE2_COMMON, 0x78)) pe_re_flag_set(f, PE_RE_FG_STATUS, 3, 0);
 }
 
+/* SPL.C Spl_Init's Atd[0] width by Id - 0x40: how close the partner may come to a wall (Sca_ck_em) */
+static const uint16_t k_spl_width[28] = {500, 350, 500, 350, 86, 250, 86, 350, 450, 350, 450, 350, 0, 0,
+                                          0, 250, 450, 350, 450, 350, 450, 350, 450, 350, 450, 350, 450, 450};
+
+/* The following partner's step (pe_re_scd_partner_follow), slid along the room's walls as the player is. */
+static void partner_follow(PeReSession *s) {
+    int16_t *w = s->run.works[1];
+    if (!w[0]) return;
+    const int water = s->logic ? pe_re_zone_water(s->logic, &s->run, w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z]) : 0;
+    double dx, dz;
+    if (!pe_re_scd_partner_follow(&s->run, &s->progress.flags, water, &dx, &dz) || (!dx && !dz)) return;
+    double x = w[PE_RE_MEMBER_POS_X], z = w[PE_RE_MEMBER_POS_Z];
+    const PeRe2RoomCollision *walls = s->collision ? s->collision() : NULL;
+    const unsigned id = (uint16_t)w[PE_RE_MEMBER_ID];
+    const double radius = id >= 0x40 && id < 0x40 + 28 && k_spl_width[id - 0x40] ? k_spl_width[id - 0x40] : 350;
+    if (walls) pe_imp_re2_slide_on(walls, (unsigned)w[PE_RE_MEMBER_NFLOOR], &x, &z, dx, dz, radius);
+    else x += dx, z += dz;
+    if (x < INT16_MIN || x > INT16_MAX || z < INT16_MIN || z > INT16_MAX) return;
+    w[PE_RE_MEMBER_POS_X] = (int16_t)lround(x), w[PE_RE_MEMBER_POS_Z] = (int16_t)lround(z);
+}
+
 /* Script coordinates are authoritative: these paths may cross room collision
  * that the scene is about to toggle. Keep fractional progress until arrival. */
 static void step_player_destination(PeReSession *s) {
@@ -796,6 +817,7 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         s->at_zone = 255;
         s->run.player_set = 0;
     }
+    partner_follow(s);
     /* a message Message_on put up has been handed on (run.message back to -1) and is no longer showing */
     if (s->run.stop_held && s->run.message < 0 && !(s->talking && s->talking()))
         pe_re_scd_message_closed(&s->progress.flags, &s->run);

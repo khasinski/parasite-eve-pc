@@ -2276,7 +2276,8 @@ static struct {
     double x, y, z, cs, sn;
     unsigned bones;
     FieldBonePose pose[PE_IMP_MODEL_BONES_MAX];
-} s_effect_pose[PE_RE_ENEMIES_MAX];
+} s_effect_pose[PE_RE_ENEMIES_MAX + 1];   /* the enemies' slots, then the partner's (placement slot 0xFF) */
+#define PARTNER_POSE PE_RE_ENEMIES_MAX
 
 /* RE2's human rig (15 bones: players, zombies, the people): bone 8 is the head with the neck. */
 #define HUMAN_RIG_BONES 15
@@ -2740,6 +2741,7 @@ static void draw_door_scene(RenderNativeTag *ordering, int slot) {
 static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned shade) {
     static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
     const uint64_t vblanks = (uint32_t)Psyz_VideoVSync(-1);
+    s_effect_pose[PARTNER_POSE].bones = 0;               /* posed again below while the partner is drawn */
     for (int i = 0; i < s_placement_count; i++) {
         const PeReEnemyPlacement *p = &s_placements[i];
         if (!show_placement_mesh(p) || (p->slot < 32 && s_hidden_actors >> p->slot & 1)) continue;
@@ -2826,14 +2828,14 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
             field_pose(model, NULL, NULL, scene, scene, pose);
             animated = 1;
         }
-        if (p->slot < PE_RE_ENEMIES_MAX) {
+        if (p->slot < PE_RE_ENEMIES_MAX || p->slot == 0xFF) {
             if (!animated) {
                 for (unsigned bone = 0; bone < model->bones; bone++) {
                     pose[bone] = (FieldBonePose){.r = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
                     for (int axis = 0; axis < 3; axis++) pose[bone].t[axis] = model->pos[bone][axis];
                 }
             }
-            const unsigned actor = p->slot;
+            const unsigned actor = p->slot == 0xFF ? PARTNER_POSE : p->slot;
             s_effect_pose[actor].x = world_x;
             s_effect_pose[actor].y = world_y;
             s_effect_pose[actor].z = world_z;
@@ -3339,6 +3341,17 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             x = s_effect_pose[actor].x + cs * local[0] + sn * local[2];
             y = s_effect_pose[actor].y + local[1];
             z = s_effect_pose[actor].z - sn * local[0] + cs * local[2];
+        } else if ((e->attachment & 0xe0) == 0xa0 && (e->attachment & 31) < s_effect_pose[PARTNER_POSE].bones) {
+            /* on the partner's body: its own RE2 part, as drawn this frame */
+            const FieldBonePose *joint = &s_effect_pose[PARTNER_POSE].pose[e->attachment & 31];
+            const double ox = e->body_off[0], oy = e->body_off[1], oz = e->body_off[2];
+            double local[3];
+            for (int row = 0; row < 3; row++)
+                local[row] = joint->t[row] + joint->r[row][0] * ox + joint->r[row][1] * oy + joint->r[row][2] * oz;
+            const double cs = s_effect_pose[PARTNER_POSE].cs, sn = s_effect_pose[PARTNER_POSE].sn;
+            x = s_effect_pose[PARTNER_POSE].x + cs * local[0] + sn * local[2];
+            y = s_effect_pose[PARTNER_POSE].y + local[1];
+            z = s_effect_pose[PARTNER_POSE].z - sn * local[0] + cs * local[2];
         } else if (e->body_joint && (e->attachment & 0xe0) == 0x80) {
             /* on the player's body: Aya's own bone for that joint (else her origin, as sent) */
             double bone[3];

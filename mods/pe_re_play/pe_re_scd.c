@@ -209,6 +209,7 @@ static PeReSceneMotion scripted_clip(const uint8_t *ins, int by_mode) {
 /* A clip a person's scenario routine plays, looping (SPL_SCE.C): from sub bank 0 the walk (move 0), run
  * (1) and idle (2) of Spl_sce04-06 and 09; from the own bank (the Kan/Seq Spl_Scenario is handed, SPL.C)
  * the back step (move 0) of Spl_sce07 and the slow back step (move 1) of Spl_sce08. */
+static void partner_life_set(PeReFlags *f, int life, int poisoned);
 static PeReSceneMotion routine_clip(unsigned bank, unsigned move) {
     return (PeReSceneMotion){.active = 1, .direct = 1, .move = (uint8_t)move, .mode = (uint8_t)bank,
                              .bank = (uint8_t)bank, .loop = 1, .speed = 1, .routine = 1};
@@ -1198,7 +1199,12 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         if (look_actor(t->work) >= 0) vm->run->looks.neck[t->work].flags = 0;   /* Neck_flg 0: the head comes back */
         if (t->work == 0) release_player(vm->run);
-        if (t->work == 1) vm->run->pl_motion[1] = (PeReSceneMotion){0}, vm->run->partner_dest = (PeReActorDestination){0};
+        if (t->work == 1) {                                /* Routine_0 1: Spl_Auto, which idles until it follows */
+            vm->run->partner_dest = (PeReActorDestination){0};
+            vm->run->partner_routine = vm->run->partner_step = 0;
+            vm->run->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
+            *member(vm, t, PE_RE_MEMBER_ROUTINE0) = 1, *member(vm, t, PE_RE_MEMBER_ROUTINE1) = 0;
+        }
         if (enemy_work(t->work)) {
             vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
             if (vm->run->scene[t->work - 2].direct) vm->run->scene[t->work - 2] = (PeReSceneMotion){0};
@@ -1250,6 +1256,17 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->partner_dest = (PeReActorDestination){0}, r->pl_motion[1] = (PeReSceneMotion){0};
             r->partner_model_type = ins[8];
             em_set_work(w, ins);
+            /* SPL.C Spl_Init: Type 0x400 makes it the following partner (Routine_0 1, STAT_SUB_PLAYER on, its
+             * life from Dummy[0]); else it's the scene's (Routine 4 / 6, Spl_sce06), and Ada, Sherry and
+             * their other forms (0x41, 0x43, 0x45, 0x4F) take STAT_SUB_PLAYER off. Either way it stands in
+             * its idle loop (sub bank move 2) until its routine or a script moves it. */
+            const int follows = (uint16_t)w[PE_RE_MEMBER_TYPE] & 0x400;
+            w[PE_RE_MEMBER_ROUTINE0] = follows ? 1 : 4, w[PE_RE_MEMBER_ROUTINE1] = follows ? 0 : 6;
+            if (follows) pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 1);
+            else if (ins[3] == 0x41 || ins[3] == 0x43 || ins[3] == 0x45 || ins[3] == 0x4F)
+                pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 0);
+            r->partner_routine = r->partner_step = r->partner_life_u = 0;
+            r->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
         } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
             int16_t *w = r->works[slot];
             memset(w, 0, sizeof r->works[slot]);
@@ -1276,6 +1293,11 @@ static int step(Vm *vm, PeReScdTask *t) {
         *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 1) = *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 2) = 0;
         *type = (int16_t)(back ? ((uint16_t)*type & 0xAFFF) | 0x400 : ((uint16_t)*type | 0x5000) & 0xFBFF);
         pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, back);   /* bit 28 */
+        if (t->work == 1) {                                /* the partner stands in its idle loop until it moves */
+            vm->run->partner_routine = vm->run->partner_step = 0;
+            if (!vm->run->pl_motion[1].active || vm->run->pl_motion[1].routine)
+                vm->run->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);   /* Spl_sce06 / Aida_mv00 */
+        }
         t->pc += n;
         return CONTINUE;
     }
@@ -1461,8 +1483,10 @@ static int step(Vm *vm, PeReScdTask *t) {
         if (vm->host && vm->host->cure_poison) vm->host->cure_poison(vm->host->ctx);
         t->pc += n;
         return CONTINUE;
-    case OP_EVT_NEXT2: t->pc += n; return CONTINUE;       /* SCE2.C Evt_next2: the partner's life to 200 and on, */
-                                                           /* no yield; RE-Play keeps no partner life */
+    case OP_EVT_NEXT2:                                     /* SCE2.C Evt_next2: the partner's life (Dummy[0]) to 200 */
+        partner_life_set(vm->flags, PE_RE_SPL_MAX_LIFE, 0);   /* and her poison (Dummy1[1]) off; no yield */
+        t->pc += n;
+        return CONTINUE;
     case OP_FLR_SET:                                       /* SCE2.C Flr_set: floor ins[1]'s footstep sound */
         if (ins[1] < sizeof vm->run->looks.floor_set)      /* on (mode 1 clears its 0x80) or off */
             vm->run->looks.floor_set[ins[1]] = ins[2] == 1 ? 1 : 2;
@@ -2389,6 +2413,142 @@ static int retail_step(PeReActorDestination *d, double *x, double *z, int *facin
     return hypot(d->x - *x, d->z - *z) < 100;
 }
 
+/* The partner following the player: RE-Play's own code for what SPL_AUTO.C's Aida_move and Sherry_move
+ * do with no enemy near. Numbers from SPL_AUTO.C and SPL.C. */
+static const int16_t k_spl_side[2][3] = {{1000, 1300, -1300}, {700, 1100, -1100}};   /* Spl_r_pos row 0, 1 */
+enum { SPL_IDLE = 0, SPL_WALK = 1, SPL_RUN = 2, SPL_TO_PLAYER = 4, SPL_AS_PLAYER = 11, SPL_BACK = 12,
+       SPL_TO_GOAL = 13 };
+
+int pe_re_scd_partner_life(const PeReFlags *f) {
+    return (uint16_t)f->work[PE_RE_WORK_SPL_STATE] & 0x8000 ? f->work[PE_RE_WORK_SPL_LIFE] : PE_RE_SPL_MAX_LIFE;
+}
+
+int pe_re_scd_partner_poisoned(const PeReFlags *f) {
+    return ((uint16_t)f->work[PE_RE_WORK_SPL_STATE] & 0x8001) == 0x8001;
+}
+
+static void partner_life_set(PeReFlags *f, int life, int poisoned) {
+    f->work[PE_RE_WORK_SPL_LIFE] = (int16_t)life;
+    f->work[PE_RE_WORK_SPL_STATE] = (int16_t)(0x8000 | (poisoned ? 1 : 0));
+}
+
+/* EM_SUB.C Goto00_ck with a positive step: 0 once `dir` is within twice the step of the facing */
+static int off_course(int facing, int dir, int step) {
+    return ((step + dir - facing) & 4095) >= 2 * step;
+}
+
+static void partner_go(PeReScdRun *run, unsigned routine) {
+    run->partner_routine = (uint8_t)routine;
+    run->partner_step = 0;
+}
+
+static void partner_clip(PeReScdRun *run, unsigned bank, unsigned move) {
+    PeReSceneMotion *m = &run->pl_motion[1];
+    if (!m->active || !m->routine || m->bank != bank || m->move != move) *m = routine_clip(bank, move);
+}
+
+int pe_re_scd_partner_follow(PeReScdRun *run, const PeReFlags *flags, int water, double *dx, double *dz) {
+    *dx = *dz = 0;
+    int16_t *w = run->works[1];
+    const int16_t *pl = run->works[0];
+    const PeReSceneMotion *clip = &run->pl_motion[1];
+    /* Spl: Stop_flg 0x40000000 freezes slot 1; Spl_Root_ck_sys only aims at the player with STAT_SUB_PLAYER */
+    if (!w[0] || w[PE_RE_MEMBER_ROUTINE0] != 1 || !pe_re_flag(flags, PE_RE_FG_STATUS, 3) ||
+        pe_re_flag(flags, PE_RE_FG_STOP, 1) || run->actor_stopped[1] || run->partner_dest.owned ||
+        (clip->active && !clip->routine)) return 0;
+    const unsigned id = (uint16_t)w[PE_RE_MEMBER_ID];
+    const int row = id >= 0x40 ? (int)id - 0x40 : (int)id + 0x10;
+    if (row < 0 || row >= 32 || !k_walk[row][0]) return 0;
+    const int sherry = id == 0x45 || id == 0x4F;
+    const double x = w[PE_RE_MEMBER_POS_X], z = w[PE_RE_MEMBER_POS_Z];
+    const double px = pl[PE_RE_MEMBER_POS_X], pz = pl[PE_RE_MEMBER_POS_Z];
+    const int pdir = pl[PE_RE_MEMBER_CDIR_Y] & 4095;
+    /* Spl_soba_pos_set: the first point, or the second when it's nearer (RotMatrix about y on (ll, 0, 0)) */
+    double gx = 0, gz = 0, best = -1;
+    for (int k = 1; k <= 2; k++) {
+        const double a = (pdir + k_spl_side[sherry][k]) * (acos(-1.0) / 2048.0), ll = k_spl_side[sherry][0];
+        const double cx = px + ll * cos(a), cz = pz - ll * sin(a), d = hypot(x - cx, z - cz);
+        if (best < 0 || d < best) best = d, gx = cx, gz = cz;
+    }
+    const double dist = best, to_player = hypot(x - px, z - pz);
+    int facing = w[PE_RE_MEMBER_CDIR_Y] & 4095;
+    const int goal_dir = heading_to(x, z, gx, gz), player_dir = heading_to(x, z, px, pz);
+    const int behind = off_course(facing, goal_dir, 0x400);
+    const unsigned u = run->partner_life_u < 3 ? run->partner_life_u : 0;
+    double speed = 0;
+    switch (run->partner_routine) {
+    case SPL_IDLE:
+        if (!run->partner_step) {                          /* Aida_mv00_br / Sherry_mv00_br: D_life_u */
+            const int rate = pe_re_scd_partner_life(flags) * 4096 / PE_RE_SPL_MAX_LIFE;
+            run->partner_life_u = pe_re_scd_partner_poisoned(flags) || rate < 2000 ? 1 : 0;
+            if (rate < 800) run->partner_life_u = 2;
+            run->partner_step = 1;
+        }
+        if (sherry ? dist > 1500 && dist < 8000 : dist > 3000) {
+            partner_go(run, behind ? SPL_BACK : SPL_WALK);
+            break;
+        }
+        partner_clip(run, PE_RE_CLIP_SUB0, (unsigned[]){2, 5, 8}[run->partner_life_u]);   /* Pl_taiki_mot */
+        break;
+    case SPL_WALK:                                         /* Aida_mv01_br, Sherry_mv01_br, then Aida_mv01 */
+        if (sherry && dist > 8000) { partner_go(run, SPL_IDLE); break; }
+        if (dist < (sherry ? 150 : 300)) { partner_go(run, SPL_AS_PLAYER); break; }
+        if (dist > (sherry ? 2000 : 5000)) { partner_go(run, SPL_RUN); break; }
+        if (!run->partner_step) run->partner_step = 1, run->partner_timer[1] = 60;
+        if (to_player < 1500) {
+            if (!--run->partner_timer[1]) { partner_go(run, SPL_TO_PLAYER); break; }
+        } else {
+            run->partner_timer[1] = 60;
+        }
+        turn_toward(&facing, goal_dir, 0x28);
+        partner_clip(run, PE_RE_CLIP_SUB0, (unsigned[]){0, 3, 6}[u]);
+        speed = k_walk[row][0];
+        break;
+    case SPL_RUN:                                          /* Aida_mv02_br, Sherry_mv02_br, then Aida_mv02 */
+        if (sherry && dist > 8000) { partner_go(run, SPL_IDLE); break; }
+        if (dist < (sherry ? 1000 : 3000)) { partner_go(run, SPL_WALK); break; }
+        turn_toward(&facing, goal_dir, 0x38);
+        partner_clip(run, PE_RE_CLIP_SUB0, (unsigned[]){1, 4, 7}[u]);
+        speed = k_run[row][0];
+        break;
+    case SPL_TO_PLAYER:                                    /* Aida_mv04_br: face the player, then idle */
+        if (!off_course(facing, player_dir, 0x50)) { partner_go(run, SPL_IDLE); break; }
+        turn_toward(&facing, player_dir, 0x50);
+        partner_clip(run, PE_RE_CLIP_SUB0, (unsigned[]){0, 3, 6}[u]);
+        break;
+    case SPL_AS_PLAYER:                                    /* Aida_mv0a, Sherry_mv06: face the way the player does */
+        if (!off_course(facing, pdir, 0x50)) { partner_go(run, SPL_IDLE); break; }
+        turn_toward(&facing, pdir, 0xA0);
+        partner_clip(run, PE_RE_CLIP_SUB0, (unsigned[]){0, 3, 6}[u]);
+        break;
+    case SPL_BACK:                                         /* Aida_mv0b, Sherry_mv0b_br, then Aida_mv03 */
+        if (!run->partner_step) run->partner_step = 1, run->partner_timer[0] = sherry ? 50 : 60;
+        if (run->partner_timer[0]) run->partner_timer[0]--;
+        if (dist < (sherry ? 100 : 200)) { partner_go(run, SPL_AS_PLAYER); break; }
+        if ((run->partner_timer[0] < 30 && dist > 1000) || !run->partner_timer[0]) {
+            partner_go(run, SPL_TO_GOAL);
+            break;
+        }
+        turn_toward(&facing, goal_dir, -0x30);             /* its back to the goal */
+        partner_clip(run, PE_RE_CLIP_OWN, (unsigned[]){0, 9, 9}[u]);   /* Pl_backwalk_mot */
+        speed = -(double)k_back[row][0];
+        break;
+    case SPL_TO_GOAL:                                      /* Aida_mv0c_br: face the goal, then walk */
+        if (!off_course(facing, goal_dir, 0x50)) { partner_go(run, SPL_WALK); break; }
+        turn_toward(&facing, goal_dir, 0xA0);
+        partner_clip(run, PE_RE_CLIP_SUB0, (unsigned[]){0, 3, 6}[u]);
+        break;
+    default:
+        partner_go(run, SPL_IDLE);
+    }
+    /* Aida_mv01 / 02: wading takes a third off (Water above Ground - 500; y grows downward) */
+    if (speed && water && water < w[PE_RE2_MEMBER_GROUND] - 500) speed -= (double)((int)speed / 3);
+    w[PE_RE_MEMBER_CDIR_Y] = (int16_t)facing;
+    const double yaw = facing * (acos(-1.0) / 2048.0);
+    *dx = speed * cos(yaw), *dz = -speed * sin(yaw);
+    return 1;
+}
+
 /* RE2 mode 0x15 uses Goto01. The operands are a heading and a turn step.
  * Translation from the native turning clip still needs a root-motion sampler. */
 int pe_re_actor_destination_step(PeReActorDestination *dest, double *x, double *z, int *facing) {
@@ -3246,6 +3406,9 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
             if (body_joint(kind) >= 0) {
                 e.body_joint = (uint8_t)(body_joint(kind) + 1);
                 e.body_off[0] = (int16_t)ox, e.body_off[1] = (int16_t)e.y, e.body_off[2] = (int16_t)oz;
+                /* the partner is drawn with RE2's own model: its part is posed as an enemy's, so the
+                 * offset stays in the part's own frame (Get_matrix's pSin_parts_ptr[part].Workm) */
+                if ((kind & 0xe0) == 0xa0) e.body_off[0] = (int16_t)x, e.body_off[2] = (int16_t)z;
             }
             e.x = work[PE_RE_MEMBER_POS_X] + ox;
             e.y += work[PE_RE_MEMBER_POS_Y];
