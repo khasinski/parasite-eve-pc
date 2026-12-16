@@ -115,6 +115,7 @@ void pe_equip_sync_init(void) {}
 void pe_present_install(void) {}
 void pe_preview_gpu_install(void) {}
 void pe_tex_host_pe1_install(void) {}
+void pe_tex_host_pe1_shutdown(void) {}
 /* Debug transport is outside this economy/host test. */
 void pe_debug_control_install(void) {}
 void pe_menu_begin(const char *page) { (void)page; }
