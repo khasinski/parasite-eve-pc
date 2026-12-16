@@ -127,6 +127,9 @@ typedef enum PeHookId {
     PE_HOOK_BATTLE_SCRIPT_BRANCH, /* PeHookBattleScriptBranch: optional redirect of a battle script jump */
     PE_HOOK_ENEMY_ATTACK_READY, /* PeHookEnemyAttackReady: return nonzero to retry an unstarted native attack */
     PE_HOOK_ENEMY_AI_DECISION, /* PeHookEnemyAiDecision: accepted native decision change, read-only */
+    PE_HOOK_SCENE_END, /* NULL: a field scene stopped running: its last frame is drawn (DrawSync), and nothing
+                        * of the next one is loaded yet. Every PE_HOOK_SCENE_START has one after it; a load
+                        * that never got to its first frame has one too */
     PE_HOOK_COUNT
 } PeHookId;
 
