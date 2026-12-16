@@ -121,13 +121,26 @@ typedef struct PeHabit {
     double retreat_step, knock_step; /* body radii per frame */
     double push;                     /* a landed blow shoves Aya back this many body radii */
     int bleed;                       /* flecks per hit */
+    uint8_t rgb[3];                  /* the flecks' colour at full strength */
 } PeHabit;
-static const PeHabit k_zombie = {"zombie", 1.4, 1.6, 1, 0, 0.0, 0.12, 0.0, 10};
+static const PeHabit k_zombie = {"zombie", 1.4, 1.6, 1, 0, 0.0, 0.12, 0.0, 10, {0xC0, 0x10, 0x08}};
 /* dogs: a long, quick leap from well out, a bite, and a few quick steps back before the next run */
-static const PeHabit k_dog = {"dog", 2.4, 1.3, 0, 14, 0.25, 0.18, 0.0, 8};
+static const PeHabit k_dog = {"dog", 2.4, 1.3, 0, 14, 0.25, 0.18, 0.0, 8, {0xC0, 0x10, 0x08}};
 /* lickers: a pounce from further out than a zombie's lunge, a heavy slash that shoves Aya away; they
  * barely flinch */
-static const PeHabit k_licker = {"licker", 1.9, 1.5, 0, 6, 0.15, 0.04, 2.5, 12};
+static const PeHabit k_licker = {"licker", 1.9, 1.5, 0, 6, 0.15, 0.04, 2.5, 12, {0xC0, 0x10, 0x08}};
+/* crows: a swoop from far off, a peck, and a long climb away before the next */
+static const PeHabit k_crow = {"crow", 3.0, 1.2, 0, 22, 0.3, 0.2, 0.0, 4, {0xA0, 0x10, 0x10}};
+/* spiders: a short scuttle in, a bite, a scuttle back; they bleed pale green */
+static const PeHabit k_spider = {"spider", 1.6, 1.4, 0, 10, 0.2, 0.1, 0.0, 8, {0x70, 0xA0, 0x30}};
+/* plants: rooted, so no lunge or backing off; a lash that shoves Aya away; green sap */
+static const PeHabit k_ivy = {"plant", 1.0, 1.6, 0, 0, 0.0, 0.0, 1.5, 8, {0x30, 0x90, 0x20}};
+/* moths: a short dive and a flutter back */
+static const PeHabit k_moth = {"moth", 1.5, 1.3, 0, 12, 0.2, 0.15, 0.0, 4, {0x90, 0x90, 0x40}};
+/* G's young: a quick lunge and they latch on and bite like a zombie's hold */
+static const PeHabit k_embryo = {"G young", 1.6, 1.3, 1, 0, 0.0, 0.15, 0.0, 6, {0xB0, 0x20, 0x20}};
+/* G and its forms, and the Super Tyrant: slow, heavy, a blow that throws Aya back, hardly moved by shots */
+static const PeHabit k_heavy = {"heavy", 1.3, 1.4, 0, 0, 0.0, 0.03, 2.0, 14, {0xC0, 0x10, 0x08}};
 
 /* Blood from a hit: small red flecks thrown from the wound that fall and fade (RE-Play's own effect). */
 enum { PE_BLOOD_MAX = 48, PE_BLOOD_LIFE = 18 };
@@ -994,7 +1007,9 @@ static void pe_draw_flecks(PeFoe *f, const GteMatrix *view, double x, double y, 
         PeF3 *prim = &prims[n++];
         RenderNativeTag *entry = &D_800B0E38.ordering[g_ActiveDrawSlot][otz];
         prim->tag.length = 4;
-        prim->color = (u32)fade | 0x20u << 24;      /* flat, red */
+        const uint8_t *rgb = f->habit->rgb;
+        prim->color = (u32)(fade * rgb[0] >> 7) | (u32)(fade * rgb[1] >> 7) << 8 | (u32)(fade * rgb[2] >> 7) << 16 |
+                      0x20u << 24;                 /* flat, the kind's colour */
         prim->xy0 = (u32)sxy[0], prim->xy1 = (u32)sxy[1], prim->xy2 = (u32)sxy[2];
         prim->tag.address = entry->address;
         entry->address = (uintptr_t)&prim->tag;
@@ -1700,7 +1715,9 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
         const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
         const int kind = api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1;
         f->habit = kind >= 0x10 && kind <= 0x1F ? &k_zombie : kind == 0x20 ? &k_dog
-                 : kind == 0x22 || kind == 0x24 ? &k_licker : NULL;
+                 : kind == 0x22 || kind == 0x24 ? &k_licker : kind == 0x21 ? &k_crow : kind == 0x25 ? &k_spider
+                 : kind == 0x2E || kind == 0x39 ? &k_ivy : kind == 0x3A ? &k_moth : kind == 0x27 ? &k_embryo
+                 : kind == 0x28 || kind == 0x2B || (kind >= 0x30 && kind <= 0x36) ? &k_heavy : NULL;
         if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights with %s habits", room_slot, f->habit->name);
     }
     pe_scale_life(f);
