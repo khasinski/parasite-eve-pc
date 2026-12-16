@@ -12,12 +12,12 @@ if(NOT PE_PS5_GAME)
 endif()
 set(PE_MOD_LIST ${pe_default_mods} CACHE STRING "Mods built into the game (folder names)")
 
-# The world layer (PE_RE_PLAY, named for RE-Play, which builds on it): importing what only playing
-# another game's rooms needs (rooms, room logic, doors, items, audio, movies). OFF builds Model Import
-# alone: costumes, weapons and enemies from the other games' discs. ON keeps every current feature.
-option(PE_RE_PLAY "Build the world layer: import other games' rooms, audio and movies" ON)
-if(PE_RE_PLAY)
-    add_compile_definitions(PE_RE_PLAY=1)
+# The world layer (PE_IMPORT_WORLD): importing what only playing another game's rooms needs (rooms,
+# room logic, doors, items, audio, movies). OFF builds Model Import alone: costumes, weapons and
+# enemies from the other games' discs. ON, the default, keeps every current feature.
+option(PE_IMPORT_WORLD "Build the world layer: import other games' rooms, audio and movies" ON)
+if(PE_IMPORT_WORLD)
+    add_compile_definitions(PE_IMPORT_WORLD=1)
 else()
     list(REMOVE_ITEM PE_MOD_LIST pe_rooms)
 endif()
@@ -92,7 +92,7 @@ set(pe_import_pe1_sources
     import/targets/pe1/pe_imp_pe_retarget.c)   # Aya's rows on another skeleton; the rows rooms install
 include_directories(import/targets/pe1)
 
-# The importer's RE-Play half (PE_RE_PLAY): what only playing an imported game needs. The core and
+# The importer's world layer (PE_IMPORT_WORLD): what only playing an imported game needs. The core and
 # the model readers never include these headers; pe-import-core can't see them.
 set(pe_import_world_sources
     import/world/pe_imp_mdec.c      # MDEC frames (room backgrounds) to RGB
@@ -105,7 +105,7 @@ set(pe_import_world_sources
     import/world/pe_imp_room.c      # Resident Evil PS1 cameras and foreground masks
     import/world/pe_imp_world_types.c)   # those types' store loaders (pe_imp_add_type)
 
-# Tests link everything; the game links the world half only with PE_RE_PLAY.
+# Tests link everything; the game links the world half only with PE_IMPORT_WORLD.
 set(pe_import_sources ${pe_import_core_sources} ${pe_import_world_sources} ${pe_import_pe1_sources})
 # The costume packer and its fitting stages (pe1_skin_fit.h): everything that builds a costume links these.
 set(pe_skin_packer_sources pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c
@@ -130,7 +130,7 @@ target_include_directories(pe-import-core PRIVATE import/core)
 # pe_imp_mdec.c builds its tables once across threads with SDL's init-state helpers.
 target_include_directories(pe-import-core PRIVATE "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
 add_dependencies(pe-import-core pe-re-portability)
-if(PE_RE_PLAY OR BUILD_TESTING)
+if(PE_IMPORT_WORLD OR BUILD_TESTING)
     add_library(pe-import-world OBJECT ${pe_import_world_sources})
     target_include_directories(pe-import-world PRIVATE import/core import/world)
     target_include_directories(pe-import-world PRIVATE "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
@@ -224,13 +224,13 @@ foreach(mod IN LISTS pe_enabled_mods)
     elseif(mod STREQUAL "pe_import")
         file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
         list(APPEND pe_mod_sources ${mod_files} pe_import/hosts/pe1/import_host_pe1.c)   # the menu, then its PE1 adapter
-        if(PE_RE_PLAY)
+        if(PE_IMPORT_WORLD)
             list(APPEND pe_mod_sources pe_import/rooms/pe_import_rooms.c)   # F1 > Import > Rooms
         endif()
     else()
         file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/*.c)
         list(APPEND pe_mod_sources ${mod_files})
-        if(PE_RE_PLAY AND IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/world)   # a source game's RE-Play readers
+        if(PE_IMPORT_WORLD AND IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/world)   # a source game's RE-Play readers
             file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/world/*.c)
             list(APPEND pe_mod_sources ${mod_files})
         endif()
@@ -295,14 +295,14 @@ add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_
 
 # The game and the full-runtime test executables need the same mod objects.
 set(pe_mod_runtime_objects $<TARGET_OBJECTS:pe-mods> $<TARGET_OBJECTS:pe-import-core>)
-if(PE_RE_PLAY)
+if(PE_IMPORT_WORLD)
     list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-import-world>)
 endif()
 set(pe_mod_runtime_objects "${pe_mod_runtime_objects}" PARENT_SCOPE)
 add_dependencies(pe-mods pe-re-portability)
 target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host import/core pe_import
     "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
-if(PE_RE_PLAY)
+if(PE_IMPORT_WORLD)
     target_include_directories(pe-mods PRIVATE import/world)
 endif()
 target_compile_definitions(pe-mods PRIVATE __psyz PE_COMBAT_PRESETS=1)
@@ -1150,7 +1150,7 @@ if(BUILD_TESTING)
     endif()
 endif()
 
-# Tests read the RE-Play import types whatever PE_RE_PLAY says (they link pe_import_sources).
+# Tests read the world import types whatever PE_IMPORT_WORLD says (they link pe_import_sources).
 get_property(pe_dir_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(t IN LISTS pe_dir_targets)
     if(t MATCHES "^test-")

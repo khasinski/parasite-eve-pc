@@ -42,7 +42,7 @@ static int init(void) {
         return 1;
     }
     if (pe_re2_enemies_register()) pe_mod_log("pe_src_re2", "enemy kinds or strengths refused by the importer");
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
     if (pe_src_re2_world_init()) return 1;   /* rooms, audio, movies: RE-Play only (world/) */
 #endif
     return 0;

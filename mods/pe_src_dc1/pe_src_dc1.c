@@ -18,7 +18,7 @@ static int init(void) {
         pe_mod_log("pe_src_dc1", "readers refused by the importer");
         return 1;
     }
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
     if (pe_src_dc1_world_init()) return 1;   /* rooms, audio, movies: RE-Play only (world/) */
 #endif
     return 0;

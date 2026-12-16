@@ -1,5 +1,5 @@
 /* Final Fantasy VII: battle and field party models as costumes. Its music and instrument readers
- * (world/) are registered only when the build has RE-Play (PE_RE_PLAY). */
+ * (world/) are registered only when the build has the world layer (PE_IMPORT_WORLD). */
 #include "pe_mod_api.h"
 #include "pe_src_ff7.h"
 
@@ -10,7 +10,7 @@ static int init(void)
         pe_imp_set_naming("ff7", g_ff7_naming) ||
         pe_imp_add_rig("ff7", "battle/", &g_ff7_human_rig) || pe_imp_add_rig("ff7", "field/", &g_ff7_human_rig))
         return 1;
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
     if (pe_src_ff7_world_init()) return 1;   /* music: RE-Play only (world/) */
 #endif
     return 0;
