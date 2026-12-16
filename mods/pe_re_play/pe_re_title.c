@@ -457,18 +457,6 @@ static void compose_native_menu(PeReTitle *t, uint8_t *buf, int browsing) {
         draw_cell(t, buf, &k_level[2], 0, !on_level, !on_level ? pulse : p);
     } else if (t->sub_kind == RE_TITLE_SUB_ARRANGE) {
         for (int i = 0; i < 2; ++i) draw_cell(t, buf, &k_arrange[i], 0, t->sub_cursor == i, t->sub_cursor == i ? pulse : p);
-    } else if (t->sub_kind == RE_TITLE_SUB_OPTION) {     /* CONFIG.C's sound rows, in the font */
-        int vol[2];
-        pe_re_music_volumes(&vol[0], &vol[1]);
-        static const char *const names[] = {"BGM", "SE"};
-        for (int i = RE_TITLE_OPT_BGM; i <= RE_TITLE_OPT_EXIT; ++i) {
-            char line[32];
-            if (i == RE_TITLE_OPT_EXIT) snprintf(line, sizeof line, "EXIT");
-            else snprintf(line, sizeof line, "%s  < %3d >", names[i], vol[i]);
-            const int lit = i == t->sub_cursor;
-            const uint8_t c = (uint8_t)((lit ? 255 : 150) * (lit ? pulse : p) / 100);
-            draw_text_centered(buf, 160, 150 + i * 14, line, 1, c, c, c, 255);
-        }
     } else {                                               /* which scenario: the PC has no disc to say */
         const int count = g->scenario_count > RE_TITLE_MAX_SCENARIOS ? RE_TITLE_MAX_SCENARIOS
                         : g->scenario_count < 0 ? 0 : g->scenario_count;
@@ -481,8 +469,14 @@ static void compose_native_menu(PeReTitle *t, uint8_t *buf, int browsing) {
     }
 }
 
+static void config_text(uint8_t *rgb24, int x, int y, const char *s, uint8_t r, uint8_t g, uint8_t b);
+
 static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
     const ReTitleGameDesc *g = &t->games[t->active_game];
+    if (t->state == RE_TITLE_STATE_RE_SUBMENU && t->sub_kind == RE_TITLE_SUB_OPTION && t->cfg) {
+        pe_re_config_draw(t->cfg, buf, t->cfg_pal0, t->cfg_pal1, t->cfg_w, t->cfg_h, config_text);
+        return;
+    }
     const int native_ui_sheet = (t->ui_pal0 && t->ui_pal1 && t->ui_w >= 384 && t->ui_h >= 240);
     const int bg_dim = (native_ui_sheet && t->backdrop_alt == 0) ? 235 : 165;
     for (int i = 0; i < RGB24_BYTES; ++i) {
@@ -666,6 +660,52 @@ static int start_attract(PeReTitle *t, const ReHost *host, unsigned held) {
     return 0;
 }
 
+static void clear_config_sheet(PeReTitle *t) {
+    free(t->cfg_pal0);
+    free(t->cfg_pal1);
+    t->cfg_pal0 = t->cfg_pal1 = NULL;
+    t->cfg_w = t->cfg_h = 0;
+    t->cfg_game = -1;
+}
+
+/* Open the option screen on the kept settings, with CONFIG.TIM when it's imported (its words drawn
+ * in the font at their places when it isn't). */
+static int open_config(PeReTitle *t, const ReHost *host) {
+    const ReTitleGameDesc *g = &t->games[t->active_game];
+    if (t->cfg_game != t->active_game) {
+        clear_config_sheet(t);
+        t->cfg_game = t->active_game;
+        unsigned w0 = 0, h0 = 0, w1 = 0, h1 = 0;
+        if (g->config_pic && host && RE_HOST_HAS(host, title_picture) &&
+            host->title_picture(g->config_pic, 0, &t->cfg_pal0, &w0, &h0)) {
+            t->cfg_w = w0, t->cfg_h = h0;
+            if (!host->title_picture(g->config_pic, 1, &t->cfg_pal1, &w1, &h1) || w1 != w0 || h1 != h0) {
+                free(t->cfg_pal1);
+                t->cfg_pal1 = NULL;
+            }
+        }
+    }
+    free(t->cfg);
+    if (!(t->cfg = malloc(sizeof *t->cfg))) return 0;
+    PeReConfigSettings now;
+    if (t->settings) now = *t->settings;
+    else pe_re_config_defaults(&now);
+    int bgm = 100, se = 100;
+    pe_re_music_volumes(&bgm, &se);
+    now.bgm = (uint8_t)bgm, now.se = (uint8_t)se;                /* the volumes as they play now */
+    pe_re_config_open(t->cfg, &now);
+    t->cfg_ticks = 0;
+    t->sub_kind = RE_TITLE_SUB_OPTION;
+    t->sub_cursor = 0;
+    t->slide_dir = 0, t->slide_ms = 0;
+    t->state = RE_TITLE_STATE_RE_SUBMENU;
+    return 1;
+}
+
+static void config_text(uint8_t *rgb24, int x, int y, const char *s, uint8_t r, uint8_t g, uint8_t b) {
+    draw_text(rgb24, x, y, s, 1, r, g, b, 255);
+}
+
 static const ReTitleGameDesc k_known_title_games[] = {
     {
         .id = "re2", .label = "RESIDENT EVIL 2",
@@ -678,7 +718,7 @@ static const ReTitleGameDesc k_known_title_games[] = {
         .sfx_cancel = "re2:sound/core00/wave03",
         /* TITLE.C: Capcom_logo's Snd_sys_core_set(17) loads CORE11 as bank 4; the menu plays its SE 4 to
          * move, 6 to choose, 5 to back out and 0 as a game or a load begins */
-        .native_menu = 1, .sfx_table = "re2:soundtable/core11",
+        .native_menu = 1, .sfx_table = "re2:soundtable/core11", .config_pic = "re2:config/ui",
         .se_move = 4, .se_confirm = 6, .se_cancel = 5, .se_start = 0,
         .theme_primary = "LEON", .theme_alt = "CLAIRE",
         .scenarios = {"LEON A", "CLAIRE A", "LEON B", "CLAIRE B"}, .scenario_count = 4,
@@ -726,12 +766,15 @@ void pe_re_title_init(PeReTitle *t) {
     t->sfx_table_game = -1;
     t->re_backdrop_game = -1;
     t->ui_game = -1;
+    t->cfg_game = -1;
     pe_re_title_set_host_game(t, NULL);
 }
 
 void pe_re_title_shutdown(PeReTitle *t) {
     stop_title_music(t);
     clear_ui_sheets(t);
+    clear_config_sheet(t);
+    free(t->cfg);
     free(t->sfx_table);
     free(t->native_snap);
     free(t->re_backdrop);
@@ -740,6 +783,7 @@ void pe_re_title_shutdown(PeReTitle *t) {
     t->sfx_table_game = -1;
     t->re_backdrop_game = -1;
     t->ui_game = -1;
+    t->cfg_game = -1;
     pe_re_title_set_host_game(t, NULL);
 }
 
@@ -781,6 +825,10 @@ int pe_re_title_add_known(PeReTitle *t, const char *game_id, int playable) {
 
 void pe_re_title_set_resume(PeReTitle *t, const ReTitleResumeInfo *info) {
     if (info) t->resume = *info;
+}
+
+void pe_re_title_set_settings(PeReTitle *t, PeReConfigSettings *settings) {
+    if (t) t->settings = settings;
 }
 
 void pe_re_title_set_store(PeReTitle *t, const char *store) {
@@ -853,13 +901,9 @@ static int native_main_input(PeReTitle *t, const ReHost *host, unsigned edges, u
         t->state = RE_TITLE_STATE_RE_SUBMENU;
         play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
         break;
-    case RE_TITLE_ROW_OPTION:                              /* CONFIG.C: the sound settings */
-        t->sub_kind = RE_TITLE_SUB_OPTION;
-        t->sub_cursor = RE_TITLE_OPT_BGM;
-        t->opt_hold_ms = 0, t->opt_steps = 0;
-        t->slide_dir = 1, t->slide_ms = 0;
-        t->state = RE_TITLE_STATE_RE_SUBMENU;
-        play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
+    case RE_TITLE_ROW_OPTION:                              /* CONFIG.C: the option screen */
+        if (open_config(t, host)) play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
+        else play_sfx(t, host, RE_TITLE_SFX_CANCEL);
         break;
     default:
         play_sfx(t, host, RE_TITLE_SFX_CANCEL);
@@ -868,50 +912,38 @@ static int native_main_input(PeReTitle *t, const ReHost *host, unsigned edges, u
     return 1;
 }
 
-/* The option screen (CONFIG.C Config_padd_snd): up and down stop at the ends; left and right change
- * the BGM or SE volume by 1, by 10 once held a while, and stop at 0 and 100 (no sound there); Exit or
- * Circle backs out. The BGM volume takes at once, as SsSeqSetVol does. */
 static void native_back(PeReTitle *t, const ReHost *host);
 
-static void option_input(PeReTitle *t, const ReHost *host, unsigned edges, unsigned btn) {
-    if (edges & (RE_TITLE_UP | RE_TITLE_DOWN)) {
-        const int to = t->sub_cursor + ((edges & RE_TITLE_DOWN) ? 1 : -1);
-        if (to >= RE_TITLE_OPT_BGM && to <= RE_TITLE_OPT_EXIT) {
-            t->sub_cursor = to;
-            play_sfx(t, host, RE_TITLE_SFX_MOVE);
+/* The option screen (CONFIG.C, pe_re_config.c) over the whole picture: run 60 times a second on the
+ * buttons held; its volumes take at once, its other settings are kept when it closes. */
+static void config_input(PeReTitle *t, const ReHost *host, unsigned btn) {
+    if (!t->cfg) {
+        t->state = RE_TITLE_STATE_RE_MENU;
+        return;
+    }
+    t->cfg_ticks += t->last_dt * 60u;
+    while (t->cfg_ticks >= 1000u && t->cfg) {
+        t->cfg_ticks -= 1000u;
+        const int bgm_was = t->cfg->set.bgm;
+        unsigned sfx = 0;
+        const int r = pe_re_config_frame(t->cfg, btn, &sfx);
+        pe_re_music_set_volumes(t->cfg->set.bgm, t->cfg->set.se);
+        if (t->cfg->set.bgm != bgm_was) pe_re_music_title_gain(1.0f);
+        if (sfx & PE_RE_CFG_SFX_CANCEL) play_sfx(t, host, RE_TITLE_SFX_CANCEL);
+        else if (sfx & PE_RE_CFG_SFX_CONFIRM) play_sfx(t, host, RE_TITLE_SFX_CONFIRM);
+        else if (sfx & PE_RE_CFG_SFX_MOVE) play_sfx(t, host, RE_TITLE_SFX_MOVE);
+        if (r == PE_RE_CFG_OPEN) continue;
+        /* closed: Exit, or Yes to reset, which on the title has nothing to reset */
+        if (t->settings) {
+            if (memcmp(t->settings, &t->cfg->set, sizeof t->cfg->set)) t->settings_changed = 1;
+            *t->settings = t->cfg->set;
         }
-        return;
-    }
-    if ((edges & RE_TITLE_CIRCLE) ||
-        ((edges & (RE_TITLE_CROSS | RE_TITLE_START)) && t->sub_cursor == RE_TITLE_OPT_EXIT)) {
+        free(t->cfg);
+        t->cfg = NULL;
+        t->cfg_ticks = 0;
         t->wait_release_mask |= btn;
-        native_back(t, host);
-        return;
+        t->state = RE_TITLE_STATE_RE_MENU;
     }
-    const unsigned lr = btn & (RE_TITLE_LEFT | RE_TITLE_RIGHT);
-    if (!lr || t->sub_cursor == RE_TITLE_OPT_EXIT) {
-        t->opt_hold_ms = 0, t->opt_steps = 0;
-        return;
-    }
-    int step = 0;
-    if (edges & lr) step = 1;
-    else if ((t->opt_hold_ms += t->last_dt) >= 300) {      /* the pad's repeat */
-        t->opt_hold_ms -= 66;
-        step = 1;
-    }
-    if (!step) return;
-    if (++t->opt_steps > 9) step = 10;
-    int bgm, se;
-    pe_re_music_volumes(&bgm, &se);
-    int *v = t->sub_cursor == RE_TITLE_OPT_BGM ? &bgm : &se;
-    const int was = *v;
-    *v += (lr & RE_TITLE_LEFT) ? -step : step;
-    if (*v < 0) *v = 0;
-    if (*v > 100) *v = 100;
-    if (*v == was) return;
-    pe_re_music_set_volumes(bgm, se);
-    if (t->sub_cursor == RE_TITLE_OPT_BGM) pe_re_music_title_gain(1.0f);
-    if (*v > 0 && *v < 100) play_sfx(t, host, RE_TITLE_SFX_MOVE);
 }
 
 static void native_back(PeReTitle *t, const ReHost *host) {
@@ -924,6 +956,10 @@ static void native_back(PeReTitle *t, const ReHost *host) {
  * backs out (SE 5) and the row slides back down before the main menu takes presses again. */
 static void native_sub_input(PeReTitle *t, const ReHost *host, unsigned edges, unsigned btn) {
     const ReTitleGameDesc *g = &t->games[t->active_game];
+    if (t->sub_kind == RE_TITLE_SUB_OPTION) {
+        config_input(t, host, btn);
+        return;
+    }
     if (t->slide_dir && t->slide_ms < RE_TITLE_SLIDE_MS) return;          /* still sliding */
     if (t->slide_dir < 0) {
         t->slide_dir = 0;
@@ -931,10 +967,6 @@ static void native_sub_input(PeReTitle *t, const ReHost *host, unsigned edges, u
         return;
     }
     t->slide_dir = 0;
-    if (t->sub_kind == RE_TITLE_SUB_OPTION) {
-        option_input(t, host, edges, btn);
-        return;
-    }
     const int count = g->scenario_count > RE_TITLE_MAX_SCENARIOS ? RE_TITLE_MAX_SCENARIOS
                     : g->scenario_count < 0 ? 0 : g->scenario_count;
     const int rows = t->sub_kind == RE_TITLE_SUB_SCENARIO ? count + 1 : 2;

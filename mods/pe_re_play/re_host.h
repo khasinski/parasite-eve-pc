@@ -29,7 +29,8 @@ enum {
     RE_TITLE_CROSS    = 1u << 4,
     RE_TITLE_CIRCLE   = 1u << 5,
     RE_TITLE_START    = 1u << 6,
-    RE_TITLE_TRIANGLE = 1u << 7
+    RE_TITLE_TRIANGLE = 1u << 7,
+    RE_TITLE_SELECT   = 1u << 8
 };
 
 enum { RE_TITLE_SFX_MOVE = 0, RE_TITLE_SFX_CONFIRM = 1, RE_TITLE_SFX_CANCEL = 2 };
@@ -189,7 +190,9 @@ typedef struct ReHost {
     int (*title_movie_start)(const char *asset);
     int (*title_movie_tick)(uint8_t *rgb24_320x240, unsigned dt_ms);
     void (*title_movie_stop)(void);
-    /* Optional. Decode an imported title TIM picture (PE_IMP_PICTURES) into malloc'd RGBA32 using CLUT row `palette_row`. */
+    /* Optional. Decode an imported title TIM picture (PE_IMP_PICTURES) into malloc'd RGBA32 using CLUT row `palette_row`:
+     * alpha 0 for colour 0 (see-through), 128 for a colour with the STP bit (half see-through when the
+     * sprite blends), else 255. */
     int (*title_picture)(const char *asset, unsigned palette_row, uint8_t **out_rgba, unsigned *out_w, unsigned *out_h);
     void (*open_load_screen)(void);
     /* Optional. Skip rendering the host PE room (e.g. Central Park) and draw black while an imported session is loading/transitioning. */

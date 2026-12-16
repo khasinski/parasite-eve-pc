@@ -166,6 +166,7 @@ static unsigned map_title_pad(unsigned pad) {
     if (pad & 0x0040u) out |= RE_TITLE_CIRCLE;
     if (pad & 0x0800u) out |= RE_TITLE_START;
     if (pad & 0x0010u) out |= RE_TITLE_TRIANGLE;
+    if (pad & 0x0100u) out |= RE_TITLE_SELECT;
     return out;
 }
 

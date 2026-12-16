@@ -168,6 +168,19 @@ it yet. Take them in the order the playtest showed they're missed.
       the load, with RE-Play's picture in place of the title's still picture.
       PE's menu uploads that picture 204 lines tall, so the screen's top 11 and
       bottom 9 lines stay black where RE2 shows its background.
+- [x] RE2's option screen on the title's Option row (`pe_re_config.c`, after
+      CONFIG.C): the list and its five pages (key config, vibration, sound,
+      monitor adjust, reset) with CONFIG.TIM's letters at CONFIG.C's places
+      (`pe_re2_config.h`, from `tools/re2_config_tables.py`), the cursor's
+      pulse, held-key steps (12 frames, then every 4; volume steps of 10 after
+      ten), the menu sounds (bank 4: 4, 6, 5) and the moving picture bands.
+      The settings are kept in `re_play_config.bin` beside the checkpoint and
+      the volumes apply at start. Not yet: the key config and monitor pages'
+      pictures (PADDU/PADDDSU/COLOR.TIM aren't imported), the fades between
+      pages, and the control type, vibration and monaural setting changing
+      anything (PE has no rumble or panning to give them); Yes to reset on the
+      title just closes it. Needs a re-import for CONFIG.TIM ("re2:config/ui");
+      without it the words are drawn in the font at the same places.
 - [x] Field ailments: PE clears every ailment and immunity when a fight starts
       and on every way it ends (`Battle_ResetEnemyStats`), so RE2's `Poison_ck`
       sees Aya unpoisoned in RE2 rooms. We keep PE's rule

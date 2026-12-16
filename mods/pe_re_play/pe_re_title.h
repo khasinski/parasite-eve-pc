@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "re_host.h"
+#include "pe_re_config.h"
 
 enum {
     RE_TITLE_W = 320,
@@ -39,7 +40,6 @@ enum { RE_TITLE_ROW_LOAD = 0, RE_TITLE_ROW_NEW, RE_TITLE_ROW_ARRANGE, RE_TITLE_R
  * (Title_game_mode_sel) choices, then the scenario, which the PC can't take from the disc. */
 enum { RE_TITLE_SUB_SCENARIO = 0, RE_TITLE_SUB_LEVEL, RE_TITLE_SUB_ARRANGE, RE_TITLE_SUB_OPTION };
 /* The option screen's rows (CONFIG.C Config_padd_snd): BGM and SE volume, 0-100, then Exit. */
-enum { RE_TITLE_OPT_BGM = 0, RE_TITLE_OPT_SE, RE_TITLE_OPT_EXIT };
 /* pending_mode bits: the difficulty and mode chosen (SYS_EASY_MODE, SYS_ARRANGE) */
 enum { RE_TITLE_MODE_EASY = 1, RE_TITLE_MODE_ARRANGE = 2 };
 
@@ -78,6 +78,9 @@ typedef struct ReTitleGameDesc {
      * older import): sfx_move/confirm/cancel. */
     const char *sfx_table;
     uint8_t se_move, se_confirm, se_cancel, se_start;
+    /* The option screen's sheet (RE2 CONFIG.TIM, "re2:config/ui"): with native_menu, Option opens
+     * RE-Play's copy of the game's option screen (pe_re_config.c). */
+    const char *config_pic;
 } ReTitleGameDesc;
 
 typedef struct ReTitleResumeInfo {
@@ -119,8 +122,6 @@ typedef struct PeReTitle {
     unsigned slide_ms;     /* how far the slide is (the game's 8 frames: RE_TITLE_SLIDE_MS) */
     unsigned flicker_ms;   /* the highlighted row's pulse (Title_disp_flicker) */
     unsigned last_dt;      /* this frame's ms, for held presses */
-    unsigned opt_hold_ms;  /* option screen: how long left or right has been held */
-    int opt_steps;         /* steps taken while held (Cnf_se_ctr_c: past 9 a step is 10) */
     const char *store;     /* the import store, for sfx_table (pe_re_title_set_store) */
     void *sfx_table;       /* PeImpRoomLogic: the loaded sfx_table of sfx_table_game */
     int sfx_table_game;
@@ -140,6 +141,13 @@ typedef struct PeReTitle {
     unsigned ui_w, ui_h;
     int ui_game;
     ReHostGame host_game;  /* channel 0: the host game (pe_re_title_set_host_game) */
+    PeReConfig *cfg;       /* the option screen while it's open */
+    unsigned cfg_ticks;    /* its time left over, in 60ths of a millisecond */
+    uint8_t *cfg_pal0, *cfg_pal1;  /* its sheet with the words' and the pictures' palettes */
+    unsigned cfg_w, cfg_h;
+    int cfg_game;          /* the game the sheet is for, -1 none */
+    PeReConfigSettings *settings;  /* the kept option settings (pe_re_title_set_settings), or NULL */
+    int settings_changed;  /* the option screen stored a change; the owner keeps it and clears this */
 } PeReTitle;
 
 void pe_re_title_init(PeReTitle *t);
@@ -153,6 +161,8 @@ int pe_re_title_add_known(PeReTitle *t, const char *game_id, int playable);
 void pe_re_title_set_resume(PeReTitle *t, const ReTitleResumeInfo *info);
 /* The import store (kept, not copied), where the games' sound tables are read from. */
 void pe_re_title_set_store(PeReTitle *t, const char *store);
+/* The option settings (kept, not copied): the option screen opens on them and stores into them. */
+void pe_re_title_set_settings(PeReTitle *t, PeReConfigSettings *settings);
 /* The difficulty and mode chosen with the last new game (RE_TITLE_MODE_*). */
 int pe_re_title_mode(const PeReTitle *t);
 void pe_re_title_remember_return(PeReTitle *t, int game_index);

@@ -1774,7 +1774,7 @@ int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t *
                 dst[0] = (uint8_t)(((c & 31u) * 255u) / 31u);
                 dst[1] = (uint8_t)((((c >> 5) & 31u) * 255u) / 31u);
                 dst[2] = (uint8_t)((((c >> 10) & 31u) * 255u) / 31u);
-                dst[3] = (c == 0) ? 0 : 255;
+                dst[3] = (c == 0) ? 0 : (c & 0x8000u) ? 128 : 255;   /* 128: the STP bit, see-through when blended */
             }
         }
     } else {

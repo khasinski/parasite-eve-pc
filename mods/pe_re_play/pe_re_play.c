@@ -51,6 +51,36 @@ static uint8_t s_saved[PE_RE_SAVE_SIZE];
 /* Room checkpoints, for testers: the progress as it was when she came into the room, kept beside the
  * import store (one file, overwritten each room), for the title and pause menus' "last room". */
 static void checkpoint_path(char *out, size_t n) { snprintf(out, n, "%s/../re_play_checkpoint.bin", s_store[0] ? s_store : "."); }
+/* The option screen's settings (pe_re_config.c), kept beside the checkpoint between runs. RE2 kept its
+ * volume, stereo and control type in each save (MEM_CARD.C); RE-Play keeps one set for every game. */
+static PeReConfigSettings s_settings;
+static void settings_path(char *out, size_t n) { snprintf(out, n, "%s/../re_play_config.bin", s_store[0] ? s_store : "."); }
+static void load_settings(void) {
+    char path[1200];
+    uint8_t bytes[PE_RE_CONFIG_BYTES + 1];
+    pe_re_config_defaults(&s_settings);
+    settings_path(path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        const size_t got = fread(bytes, 1, sizeof bytes, f);
+        fclose(f);
+        if (got != PE_RE_CONFIG_BYTES || pe_re_config_decode(bytes, (unsigned)got, &s_settings)) {
+            pe_mod_log("pe_re_play", "option settings: %s isn't one, using RE2's", path);
+            pe_re_config_defaults(&s_settings);
+        }
+    }
+    pe_re_music_set_volumes(s_settings.bgm, s_settings.se);
+}
+static void save_settings(void) {
+    char path[1200];
+    uint8_t bytes[PE_RE_CONFIG_BYTES];
+    pe_re_config_encode(&s_settings, bytes);
+    settings_path(path, sizeof path);
+    FILE *f = fopen(path, "wb");
+    if (!f) { pe_mod_log("pe_re_play", "option settings: can't write %s", path); return; }
+    const int ok = fwrite(bytes, 1, sizeof bytes, f) == sizeof bytes;
+    if (fclose(f) || !ok) pe_mod_log("pe_re_play", "option settings: write failed");
+}
 static const ReHostProgress s_progress = {"pe_re_play/progress", PE_RE_SAVE_VERSION, PE_RE_SAVE_VERSION,
                                           sizeof s_saved, s_saved, pe_re_save_upgrade};
 static int s_registered, s_enabled, s_resume;
@@ -1528,6 +1558,10 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
     if (ev->stage == 0) s_title_ui_synced = 0;
     if (ev->stage == 1 && !s_title_ui_synced) sync_title_ui_info();
     pe_re_title_event(&s_title_ui, re_host(), ev);
+    if (s_title_ui.settings_changed) {
+        s_title_ui.settings_changed = 0;
+        save_settings();
+    }
     if (ev->stage != 1) return;
 
     const char *game_id = NULL;
@@ -2220,6 +2254,8 @@ int pe_re_play_init(const char *store) {
     re_host()->init(MOD_ID, s_store);
     re_host()->bind_lifecycle(MOD_ID, on_frame, on_save_read, on_new_game);
     pe_re_title_init(&s_title_ui);
+    load_settings();
+    pe_re_title_set_settings(&s_title_ui, &s_settings);
     s_title_ui_synced = 0;
     if (RE_HOST_HAS(host, bind_title)) host->bind_title(MOD_ID, on_title_ui_event, NULL);
     s_enabled = 0;

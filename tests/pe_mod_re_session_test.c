@@ -3322,15 +3322,23 @@ static void test_title_switcher(void) {
     TITLE_PRESS(RE_TITLE_CROSS, 33);
     CHECK(pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NEW_GAME &&
           pe_re_title_mode(&t) == (RE_TITLE_MODE_EASY | RE_TITLE_MODE_ARRANGE));
-    /* Option: the sound settings (CONFIG.C Config_padd_snd) */
-    t.state = RE_TITLE_STATE_RE_MENU;
-    t.menu_cursor = RE_TITLE_ROW_OPTION;
-    TITLE_PRESS(RE_TITLE_CROSS, 33);
-    CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU && t.sub_kind == RE_TITLE_SUB_OPTION && t.sub_cursor == RE_TITLE_OPT_BGM);
-    TITLE_PRESS(0, 200);
+    /* Option: RE2's option screen (CONFIG.C, pe_re_config.c), on the kept settings */
     {
+        PeReConfigSettings kept;
+        pe_re_config_defaults(&kept);
+        pe_re_title_set_settings(&t, &kept);
+        t.state = RE_TITLE_STATE_RE_MENU;
+        t.menu_cursor = RE_TITLE_ROW_OPTION;
+        TITLE_PRESS(RE_TITLE_CROSS, 33);
+        CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU && t.sub_kind == RE_TITLE_SUB_OPTION && t.cfg &&
+              t.cfg->page == PE_RE_CFG_MAIN && t.cfg->cur[PE_RE_CFG_MAIN] == 0);
+        TITLE_PRESS(RE_TITLE_DOWN, 33);
+        TITLE_PRESS(RE_TITLE_DOWN, 33);
+        TITLE_PRESS(RE_TITLE_CROSS, 33);                                 /* SOUND */
+        CHECK(t.cfg && t.cfg->page == PE_RE_CFG_SOUND);
+        TITLE_PRESS(RE_TITLE_DOWN, 33);
+        TITLE_PRESS(RE_TITLE_LEFT, 33);                                  /* BGM 100 -> 99, at once */
         int bgm = 0, se = 0;
-        TITLE_PRESS(RE_TITLE_LEFT, 33);                                  /* BGM 100 -> 99 */
         pe_re_music_volumes(&bgm, &se);
         CHECK(bgm == 99 && se == 100);
         for (int i = 0; i < 40; ++i) {                                  /* held: repeats, then steps of 10 */
@@ -3339,21 +3347,15 @@ static void test_title_switcher(void) {
         }
         pe_re_music_volumes(&bgm, &se);
         CHECK(bgm < 80 && bgm >= 0 && se == 100);
-        TITLE_PRESS(RE_TITLE_DOWN, 33);
-        TITLE_PRESS(RE_TITLE_RIGHT, 33);                                 /* SE stays at 100 */
-        pe_re_music_volumes(NULL, &se);
-        CHECK(t.sub_cursor == RE_TITLE_OPT_SE && se == 100);
-        TITLE_PRESS(RE_TITLE_LEFT, 33);
-        pe_re_music_volumes(NULL, &se);
-        CHECK(se == 99);
+        TITLE_PRESS(RE_TITLE_CIRCLE, 33);                                /* back to the list */
+        CHECK(t.cfg && t.cfg->page == PE_RE_CFG_MAIN);
+        TITLE_PRESS(RE_TITLE_CIRCLE, 33);                                /* and out, keeping it */
+        CHECK(t.state == RE_TITLE_STATE_RE_MENU && !t.cfg && t.settings_changed && kept.bgm == bgm);
+        TITLE_PRESS(0, 200);
+        CHECK(pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NONE);
+        pe_re_title_set_settings(&t, NULL);
+        t.settings_changed = 0;
     }
-    TITLE_PRESS(RE_TITLE_DOWN, 33);
-    TITLE_PRESS(RE_TITLE_DOWN, 33);                                      /* stops at Exit */
-    CHECK(t.sub_cursor == RE_TITLE_OPT_EXIT);
-    TITLE_PRESS(RE_TITLE_CROSS, 33);
-    CHECK(t.slide_dir == -1);
-    TITLE_PRESS(0, 200);
-    CHECK(t.state == RE_TITLE_STATE_RE_MENU && pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NONE);
     pe_re_music_set_volumes(100, 100);
 #undef TITLE_PRESS
 

@@ -3,6 +3,7 @@
  * then its 4-bit text pages, in the game's file order: document k is item 0x68 + k (Chris's diary to
  * the second hint file, as in biohazard-utils' item list), so DOCS names each by its item. Read only. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "pe_imp_pictures.h"
@@ -176,4 +177,39 @@ const PeImpReader g_re2_font_ps1 = {
     .game = "re2", .platform = "ps1", .format = "font",
     .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/ST1_FONT.TIM",
     .tags = "card", .read = read_font
+};
+
+/* COMMON/DATA/CONFIG.TIM: the option screen's letters and pictures (CONFIG.C), an 8-bit 256 x 256 TIM
+ * whose one palette row is the words' (CLUT 0x7F80). The pictures behind the pages take a second
+ * palette (CLUT 0x7FC0), the 256 colours stored right after the TIM in the same file. Kept as one TIM
+ * with both rows, palette 0 and palette 1: "config/ui". */
+static int read_config(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)path;
+    const uint32_t tim = pe_imp_tim_size(data, size);
+    if (!tim || size < 20 || data[4] != 9 || (data[8] | data[9] << 8) != 12 + 2 * 256 || (data[16] | data[17] << 8) != 256 ||
+        (data[18] | data[19] << 8) != 1) {
+        snprintf(why, n, "CONFIG.TIM: not an 8-bit TIM with one palette row");
+        return -1;
+    }
+    if (size < tim + 512)                                       /* no second palette: as stored */
+        return pe_imp_emit_tims(sink, "config/ui", "Option screen", data, tim, 0, why, n);
+    uint8_t *two = malloc((size_t)tim + 512);
+    if (!two) { snprintf(why, n, "out of memory"); return -1; }
+    const uint32_t clut_end = 8 + 12 + 512;
+    memcpy(two, data, clut_end);
+    memcpy(two + clut_end, data + tim, 512);                    /* the second row */
+    memcpy(two + clut_end + 512, data + clut_end, tim - clut_end);
+    const uint32_t len = 12 + 2 * 512;
+    two[8] = (uint8_t)len, two[9] = (uint8_t)(len >> 8), two[10] = two[11] = 0;
+    two[18] = 2, two[19] = 0;                                   /* two rows */
+    const int r = pe_imp_emit_tims(sink, "config/ui", "Option screen", two, tim + 512, 0, why, n);
+    free(two);
+    return r;
+}
+
+const PeImpReader g_re2_config_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "config-ui",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/CONFIG.TIM",
+    .tags = "title", .read = read_config
 };
