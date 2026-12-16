@@ -15,8 +15,7 @@
  * Static and self-contained, as pe1_skin_rows.h: included by the loader and by its test. */
 #include <stdlib.h>
 #include <string.h>
-#include "pe_mod_host.h"
-#include "pe_shared_services.h"
+#include "pe_tex_api.h"
 #include "pe1/render_object.h"
 #include "pe1_skin_rows.h"
 #include "../../../host/pe_skin_pages.h"
@@ -28,8 +27,6 @@ typedef struct {
     uint16_t pixels[PE_SKIN_PAGE_W * PE_SKIN_PAGE_H];
     uint16_t palettes[PE_SKIN_PAL_W * PE_SKIN_PAL_ROWS];
 } PeSkinPicture;
-
-static const PeTexApi *pe_skin_tex_api(void) { return pe_service_get(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION); }
 
 /* One rectangle of a TIM record into the picture; 0 if it lies outside Aya's place or the file. */
 static int pe_skin_take_rect(PeSkinPicture *to, const PeBlob *b, u32 at, u32 rect, unsigned h) {
@@ -125,7 +122,7 @@ static int pe_skin_point_faces(PeSkin *k, const PeTexPlacement *at) {
             const u8 *f = pe_skin_face(uv, quads, i);
             memcpy(&own[2 * i], f + 6, 2);
             memcpy(&own[2 * i + 1], f + 2, 2);
-            const int p = PE_SKIN_PAGE - (own[2 * i] & (PE_TEX_TPAGE_BANK_MASK | 0x1F));
+            const int p = PE_SKIN_PAGE - (own[2 * i] & PE_TEX_TPAGE_PLACE_MASK);
             const int row = (own[2 * i + 1] >> 6) - PE_SKIN_PAL_Y;
             if (p < 0 || p >= k->pages || (own[2 * i + 1] & 63u) >= PE_SKIN_PAL_W / 16u || row < 0 || row / PE_SKIN_PAL_ROWS != p) {
                 free(own);
@@ -138,9 +135,8 @@ static int pe_skin_point_faces(PeSkin *k, const PeTexPlacement *at) {
         u8 *f = pe_skin_face(uv, quads, i);
         uint16_t page = k->faces[2 * i], clut = k->faces[2 * i + 1];
         if (at) {
-            const uint16_t place = pe_tex_tpage_col(at->tpage, PE_SKIN_PAGE - (page & 0x1F));
-            page = (uint16_t)((place & (PE_TEX_TPAGE_BANK_MASK | 0x1Fu)) | (page & 0x1E0u));
-            clut = (uint16_t)(pe_tex_clut_row(at->clut_base, (int)(clut >> 6) - PE_SKIN_PAL_Y) + (clut & 63u));
+            page = pe_tex_face_page(at, page, PE_SKIN_PAGE - (page & 0x1F));
+            clut = pe_tex_face_clut(at, (int)(clut >> 6) - PE_SKIN_PAL_Y, clut & 63);
         }
         memcpy(f + 6, &page, 2);
         memcpy(f + 2, &clut, 2);
@@ -148,45 +144,27 @@ static int pe_skin_point_faces(PeSkin *k, const PeTexPlacement *at) {
     return 1;
 }
 
-static void pe_skin_texture_gone(PeTexHandle handle, PeTexEvictReason reason, void *user) {
-    PeSkin *k = user;
-    (void)reason;
-    if (k->texture == handle) k->texture = PE_TEX_INVALID;     /* a save or a new game: asked for again at its load */
-}
-
 /* The skin's texture in its extra page and its faces at it (already: nothing to do). 0: not possible, and the
  * model is as built. */
 static int pe_skin_texture_take(PeSkin *k) {
-    const PeTexApi *api = pe_skin_tex_api();
     uint16_t *pixels;
-    PeTexPlacement at = {.struct_size = sizeof at};
-    if (k->texture) return 1;
-    if (api && (pixels = pe_skin_pixels(&k->tex, k->pages)) != NULL) {
+    if (pe_tex_held(&k->texture)) return 1;                    /* not after a save or a new game */
+    if ((pixels = pe_skin_pixels(&k->tex, k->pages)) != NULL) {
         const int w = k->pages * PE_SKIN_PAGE_W;
         /* 8 bits a texel: only so that a palette row is 256 wide, as hers are; each face keeps its own depth. */
-        k->texture = api->alloc(&(PeTexRequest){.struct_size = sizeof(PeTexRequest), .owner = "pe_wardrobe", .tag = "costume",
-            .kind = PE_TEX_KIND_MODEL, .scope = PE_TEX_SCOPE_SESSION, .flags = PE_TEX_FLAG_EXTRA_ONLY, .bpp = PE_TEX_8BPP,
-            .tex_w = w, .tex_h = PE_SKIN_PAGE_H, .pixels = pixels,
-            .clut_count = k->pages * PE_SKIN_PAL_ROWS, .cluts = pixels + w * PE_SKIN_PAGE_H, .priority = PE_TEX_PRI_HIGH,
-            .on_evict = pe_skin_texture_gone, .evict_user = k}, &at);
+        const PeTexRequest req = {.struct_size = sizeof req, .owner = "pe_wardrobe", .tag = "costume", .scope = PE_TEX_SCOPE_SESSION,
+            .bpp = PE_TEX_8BPP, .tex_w = w, .tex_h = PE_SKIN_PAGE_H, .pixels = pixels,
+            .clut_count = k->pages * PE_SKIN_PAL_ROWS, .cluts = pixels + w * PE_SKIN_PAGE_H};
+        const int held = pe_tex_hold(&k->texture, &req);
         free(pixels);
-        if (k->texture && pe_skin_point_faces(k, &at)) return 1;
-    }
-    if (k->texture) {
-        const PeTexHandle handle = k->texture;
-        k->texture = PE_TEX_INVALID;
-        api->release(handle);
+        if (held && pe_skin_point_faces(k, &k->texture.at)) return 1;
+        pe_tex_drop(&k->texture);
     }
     pe_skin_point_faces(k, NULL);
     return 0;
 }
 
-static void pe_skin_texture_release(PeSkin *k) {
-    const PeTexApi *api = pe_skin_tex_api();
-    const PeTexHandle handle = k->texture;
-    k->texture = PE_TEX_INVALID;
-    if (handle && api) api->release(handle);
-}
+static void pe_skin_texture_release(PeSkin *k) { pe_tex_drop(&k->texture); }
 
 /* The skin's files are about to be freed. */
 static void pe_skin_texture_forget(PeSkin *k) {

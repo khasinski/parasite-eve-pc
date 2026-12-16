@@ -14,12 +14,13 @@ static PeTexHandle test_alloc(const PeTexRequest *req, PeTexPlacement *out) {
     if (s_full) return PE_TEX_INVALID;
     assert(!s_live);
     s_asked = *req;
-    out->tpage = (uint16_t)(PE_TEX_TPAGE_BANK(s_second ? 3 : 2) | 0x80 | (s_second ? 0x12 : 5));   /* 8 bits, as asked */
+    out->tpage = (uint16_t)((s_second ? 3 : 2) << 9 | 0x80 | (s_second ? 0x12 : 5));   /* 8 bits, as asked */
     out->clut_base = s_second ? 17 << 6 : 400 << 6;
     return s_live = s_next++;
 }
-static void test_release(PeTexHandle h) { assert(h == s_live); s_live = PE_TEX_INVALID; }
-static const PeTexApi s_api = {.alloc = test_alloc, .release = test_release};
+static int test_get(PeTexHandle h, PeTexPlacement *out) { (void)out; return h == s_live ? 0 : -1; }
+static void test_release(PeTexHandle h) { if (h == s_live) s_live = PE_TEX_INVALID; }
+static const PeTexApi s_api = {.alloc = test_alloc, .get = test_get, .release = test_release};
 const void *pe_service_get(const char *name, int version) {
     assert(!strcmp(name, PE_TEX_SERVICE) && version == PE_TEX_SERVICE_VERSION);
     return s_absent ? NULL : &s_api;
@@ -83,26 +84,25 @@ static void check_at(PeSkin *k, unsigned page, unsigned clut_row) {
 
 int main(void) {
     PeSkin k = build();
-    assert(pe_skin_texture_take(&k) && k.texture == s_live);
+    assert(pe_skin_texture_take(&k) && k.texture.handle == s_live);
     assert(s_asked.tex_w == 64 && s_asked.tex_h == 256 && s_asked.clut_count == 2 && s_asked.bpp == PE_TEX_8BPP);
-    assert(s_asked.flags == PE_TEX_FLAG_EXTRA_ONLY && s_asked.scope == PE_TEX_SCOPE_SESSION && s_asked.kind == PE_TEX_KIND_MODEL);
+    assert(!s_asked.flags && s_asked.scope == PE_TEX_SCOPE_SESSION);
     for (unsigned i = 0; i < 64 * 256; ++i) assert(s_asked.pixels[i] == i + 1);
     for (unsigned i = 0; i < 512; ++i) assert(s_asked.cluts[i] == (0x8000 | i));
-    check_at(&k, PE_TEX_TPAGE_BANK(2) | 5, 400);
-    const PeTexHandle first = k.texture;
-    assert(pe_skin_texture_take(&k) && k.texture == first);    /* worn already */
+    check_at(&k, 2 << 9 | 5, 400);
+    const PeTexHandle first = k.texture.handle;
+    assert(pe_skin_texture_take(&k) && k.texture.handle == first);    /* worn already */
 
     /* A save was loaded: the manager let go, and the next load gets another place. */
     s_live = PE_TEX_INVALID;
-    s_asked.on_evict(first, PE_TEX_EVICT_SCOPE, s_asked.evict_user);
-    assert(!k.texture);
+    assert(!pe_tex_held(&k.texture));
     s_second = 1;
-    assert(pe_skin_texture_take(&k) && k.texture != first);
-    check_at(&k, PE_TEX_TPAGE_BANK(3) | 0x12, 17);
+    assert(pe_skin_texture_take(&k) && k.texture.handle != first);
+    check_at(&k, 3 << 9 | 0x12, 17);
 
     /* Taken off and put on again with no place left, then with no such service: as built. */
     pe_skin_texture_release(&k);
-    assert(!s_live && !k.texture);
+    assert(!s_live && !k.texture.handle);
     s_full = 1;
     assert(!pe_skin_texture_take(&k) && !memcmp(s_model, s_built, sizeof s_model));
     s_full = 0;
@@ -155,7 +155,7 @@ int main(void) {
         u16 p, c;
         memcpy(&p, pe_skin_face(uv, q, (unsigned)i) + 6, 2);
         memcpy(&c, pe_skin_face(uv, q, (unsigned)i) + 2, 2);
-        assert(p == (PE_TEX_TPAGE_BANK(2) | (i == 3 ? 6 | 0x20 : 5 | (k_page[i] & 0x60))));
+        assert(p == (2 << 9 | (i == 3 ? 6 | 0x20 : 5 | (k_page[i] & 0x60))));
         assert(c == (i == 3 ? 403 << 6 | 9 : ((400 + (k_clut[i] >> 6) - 448) << 6 | (k_clut[i] & 63))));
     }
     pe_skin_texture_forget(&k);

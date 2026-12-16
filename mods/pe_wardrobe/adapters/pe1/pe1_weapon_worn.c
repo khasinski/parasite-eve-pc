@@ -22,7 +22,7 @@
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_pages.h"
-#include "pe_shared_services.h"
+#include "pe_tex_api.h"
 #include "pe1/entity_frame_update.h"
 #include "pe1/field_effect_modules.h"
 #include "pe1/game_state.h"
@@ -45,7 +45,7 @@ typedef struct {
     PeImpModel m;
     PeImpWeaponInfo info;
     Pe1WeaponArt art;
-    PeTexHandle tex[PE1_WEAPON_PAGES];
+    PeTexHold tex[PE1_WEAPON_PAGES];
 } Look;
 static Look s_look[2];
 
@@ -67,57 +67,27 @@ static int s_walking = 1;
 int pe1_weapon_worn_on(void) { return s_on.look != NULL; }
 
 /* ---- the picture ---- */
-static void on_evict(PeTexHandle handle, PeTexEvictReason reason, void *user) {
-    Look *l = user;
-    (void)reason;
-    for (int i = 0; i < PE1_WEAPON_PAGES; i++) if (l->tex[i] == handle) l->tex[i] = PE_TEX_INVALID;
-}
-
-static const PeTexApi *tex_api(void) { return pe_service_get(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION); }
-
 static void tex_release(Look *l) {
-    const PeTexApi *t = tex_api();
-    for (int i = 0; i < PE1_WEAPON_PAGES; i++) {
-        const PeTexHandle h = l->tex[i];
-        l->tex[i] = PE_TEX_INVALID;
-        if (h && t) t->release(h);
-    }
+    for (int i = 0; i < PE1_WEAPON_PAGES; i++) pe_tex_drop(&l->tex[i]);
 }
 
 static int tex_ready(const Look *l) {
-    for (int i = 0; i < l->art.pages; i++) if (!l->tex[i]) return 0;
+    for (int i = 0; i < l->art.pages; i++) if (!pe_tex_held(&l->tex[i])) return 0;
     return l->art.pages > 0;
 }
 
 static int tex_place(Look *l, Pe1WeaponSpot *spots, char *why, size_t n) {
-    const PeTexApi *t = tex_api();
-    PeTexPlacement at[PE1_WEAPON_PAGES];
     PeTexRequest req[PE1_WEAPON_PAGES];
-    if (!t) { snprintf(why, n, "no texture manager"); return -1; }
-    memset(at, 0, sizeof at), memset(req, 0, sizeof req);
-    if (tex_ready(l)) {
-        int ok = 1;
+    if (!tex_ready(l)) {
         for (int i = 0; i < l->art.pages; i++) {
-            at[i].struct_size = sizeof at[i];
-            ok &= t->get(l->tex[i], &at[i]) == 0;
+            const Pe1WeaponPage *p = &l->art.page[i];
+            req[i] = (PeTexRequest){.struct_size = sizeof req[i], .owner = OWNER, .tag = "weapon look", .scope = PE_TEX_SCOPE_SESSION,
+                .bpp = PE_TEX_8BPP, .tex_w = p->w, .tex_h = p->h, .pixels = p->pixels, .clut_count = p->rows, .cluts = p->cluts};
         }
-        if (ok) goto placed;
+        if (!pe_tex_hold_all(l->tex, req, l->art.pages)) { snprintf(why, n, "its picture: %s", pe_tex_why_not()); return -1; }
+        pe_log("weapon_look", "picture of %s: %d extra page(s)", l->id, l->art.pages);
     }
-    tex_release(l);
-    for (int i = 0; i < l->art.pages; i++) {
-        const Pe1WeaponPage *p = &l->art.page[i];
-        req[i] = (PeTexRequest){.struct_size = sizeof req[i], .owner = OWNER, .tag = "weapon look", .kind = PE_TEX_KIND_MODEL,
-            /* Not the game's own video memory: it loads rooms and battles over any free place there, and a
-             * weapon drawn from what it put there is worse than the game's own weapon. */
-            .flags = PE_TEX_FLAG_EXTRA_ONLY, .scope = PE_TEX_SCOPE_SESSION, .bpp = PE_TEX_8BPP, .tex_w = p->w, .tex_h = p->h, .pixels = p->pixels,
-            .clut_count = p->rows, .cluts = p->cluts, .priority = PE_TEX_PRI_NORMAL, .on_evict = on_evict, .evict_user = l};
-        at[i].struct_size = sizeof at[i];
-    }
-    if (t->alloc_batch(req, l->art.pages, at)) { snprintf(why, n, "no extra texture pages free for its picture"); return -1; }
-    for (int i = 0; i < l->art.pages; i++) l->tex[i] = at[i].handle;
-    pe_log("weapon_look", "picture of %s: %d extra page(s)", l->id, l->art.pages);
-placed:
-    for (int i = 0; i < l->art.pages; i++) spots[i] = (Pe1WeaponSpot){at[i].tpage, at[i].clut_base};
+    for (int i = 0; i < l->art.pages; i++) spots[i] = (Pe1WeaponSpot){l->tex[i].at.tpage, l->tex[i].at.clut_base};
     return 0;
 }
 

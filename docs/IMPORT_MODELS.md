@@ -208,7 +208,7 @@ A screen that only shows a model (no wearing, no fighting) doesn't need a builde
 - In the game, `pe1_weapon_pack.c` writes a look as one of her own weapon models and `pe1_weapon_worn.c`
   puts it in her hand: `PE_HOOK_HELD_WEAPON` swaps the model as a scene sets her weapon up, and the
   muzzle flash moves out with the barrel. Only the look changes; damage, range, sounds and moves stay
-  the equipped weapon's. Its picture goes to extra texture pages (`PE_TEX_FLAG_EXTRA_ONLY`); without
+  the equipped weapon's. Its picture goes to extra texture pages (`pe_tex_api.h`); without
   them, or if anything else fails, the game's own weapon stays and pe_mods.log says why.
   Which part of her holds it depends on her outfit: see [AYA_BODIES.md](AYA_BODIES.md).
   `pe_weapon_look.c` holds the choice, one for guns and one for melee. Until the Weapons page sets it,

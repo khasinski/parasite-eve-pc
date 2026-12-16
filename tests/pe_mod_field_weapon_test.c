@@ -6,7 +6,7 @@
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_services.h"
-#include "pe_shared_services.h"
+#include "pe_tex_api.h"
 #include "pe1/battle.h"
 #include "pe1/cdrom.h"
 #include "pe1/entity_frame_update.h"
@@ -64,7 +64,7 @@ static PeTexHandle test_tex_alloc(const PeTexRequest *req, PeTexPlacement *out) 
     assert(!s_tex_live);
     s_asked = *req;
     s_tex_live = (PeTexHandle)++s_tex_made;
-    out->tpage = 5 | PE_TEX_TPAGE_BANK(2);
+    out->tpage = 5 | 2 << 9;
     out->clut_base = (u16)(400 << 6 | 48);
     out->u_offset = 64;
     out->v_offset = 32;
@@ -239,7 +239,7 @@ static void test_opera_scene_weapon(void) {
             pe_prepare_rifle(NULL, NULL);
             pe_prepare_rifle(NULL, NULL);
             assert(s_opera_ready == 1 && s_tex_made == ++made && s_lit == made);
-            assert(s_asked.scope == PE_TEX_SCOPE_ROOM && (s_asked.flags & PE_TEX_FLAG_EXTRA_ONLY));
+            assert(s_asked.scope == PE_TEX_SCOPE_ROOM && s_asked.flags == PE_TEX_FLAG_ALLOW_SUBPAGE);
             assert(s_asked.tex_w == W && s_asked.tex_h == H && s_asked.clut_count == (int)s_bank->texture_records);
             for (int i = 0; i < W * H; ++i) assert(s_asked.pixels[i] == i + 1);
             assert(s_asked.cluts[16 * 6 + 3] == 0x603);
@@ -247,8 +247,8 @@ static void test_opera_scene_weapon(void) {
             const RenderPacket28 *tri = (const RenderPacket28 *)(quad + 2);
             for (int i = 0; i < 2; ++i) {
                 assert(quad[i].u0 == 68 && quad[i].u1 == 143 && quad[i].v0 == 33 && quad[i].v3 == 150);
-                assert(quad[i].page_bits == (5 | 0x20 | PE_TEX_TPAGE_BANK(2)) && quad[i].clut == (401 << 6 | 48));
-                assert(tri[i].u0 == 72 && tri[i].v0 == 35 && tri[i].page_bits == (5 | PE_TEX_TPAGE_BANK(2)));
+                assert(quad[i].page_bits == (5 | 0x20 | 2 << 9) && quad[i].clut == (401 << 6 | 48));
+                assert(tri[i].u0 == 72 && tri[i].v0 == 35 && tri[i].page_bits == (5 | 2 << 9));
             }
             /* Nothing of it before the scene takes over. */
             assert(pe_opera_pose(body, NULL) == 0 && pe_draw_rifle(body, NULL) == 0);
@@ -275,7 +275,7 @@ static void test_opera_scene_weapon(void) {
             assert(pe_opera_pose(body, NULL) == 0 && pe_draw_rifle(body, NULL) == 0);
             s_tex_live = PE_TEX_INVALID;       /* the room ended: the manager let go of it */
             pe_retry_rifle(NULL, NULL);
-            assert(!s_opera_ready && !s_opera_texture);
+            assert(!s_opera_ready && !s_opera_texture.handle);
             g_FieldMoveLock = 0;
         }
 

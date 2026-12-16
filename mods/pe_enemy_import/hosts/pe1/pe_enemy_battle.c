@@ -40,6 +40,7 @@
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_services.h"
+#include "pe_tex_api.h"
 #include "pe1/battle.h"
 #include "pe1/battle_entity_anim.h"
 #include "pe1/battle_runtime.h"
@@ -88,8 +89,7 @@ typedef struct PeBattlePack {
     PeEnemyPack pack;
     struct PeBattlePack *next;
     char path[1200];
-    PeTexHandle texture;             /* PE_TEX_INVALID: not loaded */
-    PeTexPlacement at;               /* where it is, while loaded */
+    PeTexHold texture;
     int height;
     int refused;                     /* no room for it: not asked for again until a foe joins with it */
 } PeBattlePack;
@@ -203,45 +203,24 @@ static int pe_pack_height(const PeEnemyPack *pack) {
  * One 8-bit picture and its palettes per pack, shared by every foe made from it. The manager lets go
  * of it when the battle ends, the room changes or a save loads; a foe still drawn then asks again. */
 
-static const PeTexApi *pe_tex_api(void) { return pe_service_get(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION); }
-
-static void pe_texture_gone(PeTexHandle handle, PeTexEvictReason reason, void *user) {
-    PeBattlePack *resource = user;
-    (void)reason;
-    if (resource->texture == handle) resource->texture = PE_TEX_INVALID;
-}
-
 static void pe_texture_release(PeBattlePack *resource) {
-    const PeTexApi *api = pe_tex_api();
-    const PeTexHandle handle = resource->texture;
-    resource->texture = PE_TEX_INVALID;
+    pe_tex_drop(&resource->texture);
     resource->refused = 0;
-    if (handle && api) api->release(handle);
 }
 
-/* 1 when the pack's texture is loaded. Only ever in the extra pages: the game loads rooms, menus and
- * effects over any free place of its own video memory. */
+/* 1 when the pack's texture is loaded. */
 static int pe_texture_load(PeBattlePack *resource) {
     const PeEnemyPack *pack = &resource->pack;
-    const PeTexApi *api = pe_tex_api();
-    if (resource->texture) return 1;
-    resource->at = (PeTexPlacement){.struct_size = sizeof resource->at};
-    if (api)
-        resource->texture = api->alloc(&(PeTexRequest){.struct_size = sizeof(PeTexRequest), .owner = MOD_ID,
-            .tag = pack->name, .kind = PE_TEX_KIND_MODEL, .scope = PE_TEX_SCOPE_BATTLE, .flags = PE_TEX_FLAG_EXTRA_ONLY,
-            .bpp = PE_TEX_8BPP, .tex_w = pack->tex_w / 2, .tex_h = pack->tex_h,
-            .pixels = (const uint16_t *)(const void *)pack->pixels, .clut_count = pack->palettes, .cluts = pack->palette,
-            .priority = PE_TEX_PRI_NORMAL, .on_evict = pe_texture_gone, .evict_user = resource}, &resource->at);
-    resource->refused = !resource->texture;
-    if (resource->texture) {
+    const PeTexRequest req = {.struct_size = sizeof req, .owner = MOD_ID, .tag = pack->name, .scope = PE_TEX_SCOPE_BATTLE,
+        .bpp = PE_TEX_8BPP, .tex_w = pack->tex_w / 2, .tex_h = pack->tex_h,
+        .pixels = (const uint16_t *)(const void *)pack->pixels, .clut_count = pack->palettes, .cluts = pack->palette};
+    if (pe_tex_held(&resource->texture)) return 1;
+    resource->refused = !pe_tex_hold(&resource->texture, &req);
+    if (resource->refused)
+        pe_mod_log(MOD_ID, "battle: no texture memory for %s: %s", pack->name, pe_tex_why_not());
+    else
         pe_mod_log(MOD_ID, "battle: %s texture loaded (%dx%d, %d palettes)", pack->name, pack->tex_w, pack->tex_h, pack->palettes);
-    } else {
-        PeTexStats st = {.struct_size = sizeof st};
-        if (api) api->stats(&st);
-        pe_mod_log(MOD_ID, "battle: no texture memory for %s: %s", pack->name, !api ? "no texture manager" :
-                   st.extra_bank_count ? "the extra pages are full" : "this build has no extra pages");
-    }
-    return resource->texture != PE_TEX_INVALID;
+    return !resource->refused;
 }
 
 static void pe_free_resources(void) {
@@ -275,7 +254,7 @@ static PeBattlePack *pe_load(const char *dir) {
     snprintf(resource->path, sizeof resource->path, "%s", dir);
     resource->height = pe_pack_height(pack);
     resource->next = NULL;
-    resource->texture = PE_TEX_INVALID;
+    resource->texture = (PeTexHold){0};
     resource->refused = 0;
     s_resource_count++;
     pe_mod_log(MOD_ID, "enemy pack %s loaded: %s, %d bones, %d vertices, %d triangles, %d anims, %d attacks, hp %d",
@@ -293,7 +272,7 @@ int pe_enemy_battle_preview(PeEnemyPack *pack) {
     resource->path[0] = 0;
     resource->height = pe_pack_height(pack);
     resource->next = NULL;
-    resource->texture = PE_TEX_INVALID;
+    resource->texture = (PeTexHold){0};
     resource->refused = 0;
     s_roster[0] = resource;
     s_entrance[0].pose = s_entrance[0].wake = -1;
@@ -750,7 +729,7 @@ static void pe_release_dead_packs(void) {
     for (int i = 0; i < s_resource_count; ++i) {
         PeBattlePack *r = &s_resources[i];
         int live = 0;
-        if (!r->texture) continue;
+        if (!pe_tex_held(&r->texture)) continue;
         for (int f = 0; f < s.foes && !live; ++f) live = s.foe[f].resource == r && pe_actor_live(&s.foe[f]);
         if (live) continue;
         pe_texture_release(r);
@@ -1214,7 +1193,7 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     SetGeomScreen((long)view_words[8]);
     if (!core) shade = 0;   /* freed: the game's fade is over */
     else if (core->deathAnimPhase >= 2) shade = 0x80 - core->deathFadeStep * 16;
-    if (shade <= 0 || (!resource->texture && (resource->refused || !pe_texture_load(resource)))) { f->tris = 0; return; }
+    if (shade <= 0 || (!pe_tex_held(&resource->texture) && (resource->refused || !pe_texture_load(resource)))) { f->tris = 0; return; }
 
     {   /* screen points for the game's panels: feet, and the middle for damage numbers */
         GteShortVector feet = {0, 0, 0, 0}, mid = {0, (s16)(-resource->height * 6 / 10), 0, 0};
@@ -1255,8 +1234,8 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
         base = umin / 128 * 128;
         {
             PeFt3 *q = &prims[n++];
-            const u32 tpage = pe_tex_tpage_col(resource->at.tpage, base / 128);   /* 128 texels: one page column */
-            const u32 clut = pe_tex_clut_row(resource->at.clut_base, t->palette);
+            const u32 tpage = pe_tex_tpage_col(resource->texture.at.tpage, base / 128);   /* 128 texels: one page column */
+            const u32 clut = pe_tex_clut_row(resource->texture.at.clut_base, t->palette);
             RenderNativeTag *entry = &D_800B0E38.ordering[g_ActiveDrawSlot][otz];
             q->tag.length = 7;
             q->color = (u32)light | (u32)light << 8 | (u32)light << 16 | 0x24u << 24;
@@ -1453,7 +1432,7 @@ void pe_enemy_status_text(char *out, unsigned size) {
     snprintf(out, size, "%s hp=%d/%d anim=%s lift=%d frames=%d tris=%d seen=%s hits=%d damage=%d dist=%d charge=%d foes=%d room=%d sent=%d sounds=%d texture=%s rot=%d to_aya=%d",
              resource->pack.name, core ? core->hpAlive : 0, resource->pack.hp, f->role >= 0 ? k_role_names[f->role] : "-",
              f->lift, f->drawn_frames, f->tris, seen, f->hits, f->damage_done, dist, core ? (int)core->curHP : 0, s.foes,
-             s.room_enemies, s.sent_away, f->sounds, resource->texture ? "loaded" : "none", f->actor ? f->actor->rot_y & 0xFFF : -1,
+             s.room_enemies, s.sent_away, f->sounds, pe_tex_held(&resource->texture) ? "loaded" : "none", f->actor ? f->actor->rot_y & 0xFFF : -1,
              f->actor && g_PlayerEntity ? pe_angle_to(f->actor, g_PlayerEntity) : -1);
 }
 

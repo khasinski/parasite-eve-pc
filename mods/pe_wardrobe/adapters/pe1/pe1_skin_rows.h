@@ -10,6 +10,7 @@
 #include "pe1/game_state.h"
 #include "pe1/player_entity.h"
 #include "pe1/scene_assets.h"
+#include "pe_tex_api.h"
 
 void pe_log(const char *tag, const char *fmt, ...);   /* pe_mod_host.h; the fixture stubs it */
 
@@ -29,7 +30,7 @@ typedef struct {
     PeBlob model, tex, day[9], rooms;
     u32 nrooms;
     int gun_part;
-    u32 texture;            /* its place in the shared texture memory (pe1_skin_texture.h), 0: none */
+    PeTexHold texture;      /* its place in the shared texture memory (pe1_skin_texture.h) */
     u16 *faces;             /* the model's faces' own page and palette words, once it has been moved there */
     int idle;               /* frames its place has gone unused */
     int pages;              /* its texture's pages (host/pe_skin_pages.h) */

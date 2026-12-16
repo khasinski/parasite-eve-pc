@@ -10,7 +10,7 @@
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
-#include "pe_shared_services.h"
+#include "pe_tex_api.h"
 #include "pe1/field_effect_modules.h"
 #include "pe1/game_state.h"
 #include "pe1/player_entity.h"
@@ -91,15 +91,16 @@ int pe_mod_path(char *out, size_t n, const char *name) { snprintf(out, n, "%s", 
 static int s_room = 1, s_live;
 static PeTexRequest s_req;
 static PeTexHandle s_next = 1;
-static int t_batch(const PeTexRequest *r, int n, PeTexPlacement *out) {
-    if (!s_room || n != 1) return -1;
-    s_req = r[0], s_live++;
-    out[0].handle = s_next++, out[0].tpage = 0x283, out[0].clut_base = 0x4010, out[0].in_extra_bank = 1;
-    return 0;
+static PeTexHandle t_alloc(const PeTexRequest *r, PeTexPlacement *out) {
+    if (!s_room) return PE_TEX_INVALID;
+    s_req = *r, s_live++;
+    out->handle = s_next++, out->tpage = 0x283, out->clut_base = 0x4010;
+    return out->handle;
 }
-static int t_get(PeTexHandle h, PeTexPlacement *out) { out->handle = h, out->tpage = 0x283, out->clut_base = 0x4010; return s_live ? 0 : -1; }
-static void t_release(PeTexHandle h) { CHECK(h && s_live > 0); s_live--; }
-static const PeTexApi s_tex = {.struct_size = sizeof s_tex, .alloc_batch = t_batch, .get = t_get, .release = t_release};
+static int t_get(PeTexHandle h, PeTexPlacement *out) { (void)h, (void)out; return s_live ? 0 : -1; }
+static void t_stats(PeTexStats *out) { out->banks = 7; }
+static void t_release(PeTexHandle h) { CHECK(h); if (s_live) s_live--; }   /* one taken back already: nothing */
+static const PeTexApi s_tex = {.struct_size = sizeof s_tex, .alloc = t_alloc, .get = t_get, .release = t_release, .stats = t_stats};
 const void *pe_service_get(const char *name, int version) { return !strcmp(name, PE_TEX_SERVICE) && version == 1 ? &s_tex : NULL; }
 
 /* ---- the imports: "x:gun" (a gun), "x:blade" (both), "x:whip" (bends) ---- */
@@ -188,7 +189,6 @@ int main(void) {
     set_up(1, 1);
     CHECK(!own_on() && pe1_weapon_worn_on() && s_live == 1 && s_reads == 1);
     CHECK(s_model->vertex_count == 4 && s_model->packet28_count == 1);
-    CHECK(s_req.flags & PE_TEX_FLAG_EXTRA_ONLY);                        /* never the game's own video memory */
     CHECK(s_req.scope == PE_TEX_SCOPE_SESSION && s_req.tex_w == 5 && s_req.tex_h == 8);
     CHECK(g_GlowEffectFlareOffsets[0].z == -190 && g_GlowEffectHaloOffsets[0].z == -140 && g_GlowEffectPointOffset.z == -190);
     CHECK(g_GlowEffectFlareOffsets[1].z == -250 && g_FourLayerGlowFlareOffsets[5].z == 200);       /* the other kinds' stay */
@@ -210,7 +210,6 @@ int main(void) {
 
     /* the manager takes the picture back (a load): placed again */
     s_live = 0;
-    s_req.on_evict(s_next - 1, PE_TEX_EVICT_SCOPE, s_req.evict_user);
     run(PE_HOOK_BATTLE_UPDATE, NULL);
     CHECK(!own_on() && s_live == 1);
 
@@ -295,7 +294,7 @@ int main(void) {
     pe_ward_weapon_look_set(gun, "x:gun");
     s_room = 0;
     set_up(1, 1);
-    CHECK(own_on() && flash_own() && strstr(s_why, "no extra texture pages"));
+    CHECK(own_on() && flash_own() && strstr(s_why, "no room in the extra texture pages"));
     s_room = 1;
     set_up(1, 1);
     CHECK(!own_on() && s_live == 1);

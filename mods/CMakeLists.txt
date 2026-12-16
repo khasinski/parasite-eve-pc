@@ -169,8 +169,8 @@ set(pe_host_sources
     host/pe_equip_sync.c    # edited equipment reaches the next battle
     host/pe_save_query.c
     host/pe_save_core.c     # host-neutral PEMC mod save container (any host)
-    host/pe_tex_mgr.c       # host-neutral shared texture memory manager (any host)
-    host/pe_tex_host_pe1.c  # PE1 backend for shared texture memory manager
+    host/pe_tex_mgr.c       # model textures in the renderer's extra banks (any host)
+    host/pe_tex_host_pe1.c  # PE1's: the "texture_memory" service
     host/pe_save.c          # mods' per-save data: PE1 card-tail backend and legacy window
     host/pe_recovery_snapshot.c
     host/pe_legacy_guard.c
@@ -441,13 +441,14 @@ if(BUILD_TESTING)
     add_test(NAME mod-save-core COMMAND test-mod-save-core)
     add_executable(test-tex-mgr ${PROJECT_SOURCE_DIR}/tests/pe_tex_mgr_test.c host/pe_tex_mgr.c)
     set_property(TARGET test-tex-mgr PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
-    target_compile_options(test-tex-mgr PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    add_executable(test-tex-host ${PROJECT_SOURCE_DIR}/tests/pe_tex_host_test.c host/pe_tex_host_pe1.c host/pe_tex_mgr.c)
+    set_property(TARGET test-tex-host PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test-tex-host PRIVATE __psyz PE_MODS=1)
+    foreach(target test-tex-mgr test-tex-host)
+        target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    endforeach()
     add_test(NAME mod-tex-mgr COMMAND test-tex-mgr)
-    add_executable(test-tex-host-room ${PROJECT_SOURCE_DIR}/tests/pe_tex_host_room_test.c host/pe_tex_host_pe1.c host/pe_tex_mgr.c)
-    set_property(TARGET test-tex-host-room PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
-    target_compile_definitions(test-tex-host-room PRIVATE __psyz PE_MODS=1)
-    target_compile_options(test-tex-host-room PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
-    add_test(NAME mod-tex-host-room COMMAND test-tex-host-room)
+    add_test(NAME mod-tex-host COMMAND test-tex-host)
     add_executable(test-portable-checkpoint ${PROJECT_SOURCE_DIR}/tests/pe_checkpoint_portable_test.c
         host/pe_save.c host/pe_extension_store.c)
     target_include_directories(test-portable-checkpoint PRIVATE ${PROJECT_SOURCE_DIR}/include host)

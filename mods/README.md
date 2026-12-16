@@ -164,8 +164,8 @@ PE_HOOK_ACTOR_RENDER (Entity_FrameUpdate, before posing) the mod poses the pack'
 vertex on its bone, joint vertices half and half on two) and links it as textured triangles,
 depth-sorted like the game's, and returns nonzero so the game skips its own posing, draw and
 shadow for that actor. Its texture and palettes are held by the host's `"texture_memory"` service for
-the length of the battle (PE_TEX_SCOPE_BATTLE), one copy for all foes of a kind, and only ever in
-the extra pages (PE_TEX_FLAG_EXTRA_ONLY): nothing of the room's is overwritten or has to be put
+the length of the battle (PE_TEX_SCOPE_BATTLE), one copy for all foes of a kind, in the renderer's
+extra texture pages: nothing of the room's is overwritten or has to be put
 back. With no room for it the foe doesn't join, and if none can, the room's own enemies stay. Pack fields the
 brain reads: hp, defense, exp; "behavior" {speed, charge, radius, stagger}; per attack "power"
 (else "damage"), "range" and "hit" (else half the animation). Tests: `mod-enemy-pack` (loader,

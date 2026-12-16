@@ -9,12 +9,11 @@
  *   "assets"      v1  the host's catalog preview (PE1: pe_assets)
  *   "audio"       v1  the host's sound and song playback (PE1: pe_assets)
  *   "enemy_build" v1  pe_import: an imported enemy model built into an enemy pack now
+ *   "texture_memory" v1 the host's room for model textures: pe_tex_api.h
  *   (re_field_audio.h: "field_audio", the host's positional sound for RE rooms) */
 
 #include <stddef.h>
 #include <stdint.h>
-
-#include "pe_tex_types.h"
 
 /* No payload. The importer has finished publishing its catalog changes on the main thread. */
 #define PE_EVENT_IMPORT_PUBLISHED "import.published"
@@ -82,22 +81,5 @@ typedef struct PeEnemyBuildApi {
     uint32_t struct_size;
     int (*ensure)(const char *asset_id, char *why, size_t n);
 } PeEnemyBuildApi;
-
-/* "texture_memory" v1 (host): shared texture memory manager (pe_tex_types.h). Mods request space
- * without seeing VRAM addresses; extra banks are preferred and free normal VRAM is the fallback.
- * If nothing fits, alloc returns PE_TEX_INVALID (0) and the caller keeps the game's own art. */
-#define PE_TEX_SERVICE "texture_memory"
-#define PE_TEX_SERVICE_VERSION 1
-typedef struct PeTexApi {
-    uint32_t struct_size;
-    PeTexHandle (*alloc)(const PeTexRequest *req, PeTexPlacement *out);
-    int (*alloc_batch)(const PeTexRequest *reqs, int count, PeTexPlacement *out_placements);
-    int (*update)(PeTexHandle handle, const uint16_t *pixels, const uint16_t *cluts);
-    int (*get)(PeTexHandle handle, PeTexPlacement *out);
-    void (*release)(PeTexHandle handle);
-    void (*release_owner)(const char *owner);
-    void (*stats)(PeTexStats *out);
-    int (*inspect)(PeTexVisitFn visit, void *user);
-} PeTexApi;
 
 #endif

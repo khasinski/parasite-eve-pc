@@ -32,7 +32,7 @@
 #include "pe_game.h"
 #include "pe_hooks.h"
 #include "pe_disc_assets.h"
-#include "pe_shared_services.h"
+#include "pe_tex_api.h"
 #include "pe1/game_state.h"
 #include "pe1/psyq_gpu.h"
 #include "pe1/render_setup.h"
@@ -52,7 +52,7 @@ static unsigned s_map_count;
 static PeRoomBlobs s_rooms[PE_RAND_TYPES];
 static unsigned s_room_count;
 static void *s_given[PE_RAND_TYPES];
-static PeTexHandle s_textures[PE_RAND_TYPES];   /* by bank slot; none: the swap is in the enemy area */
+static PeTexHold s_textures[PE_RAND_TYPES];   /* by bank slot; none: the swap is in the enemy area */
 
 static uint32_t pe_word(const uint8_t *p, uint32_t at) { uint32_t v; memcpy(&v, p + at, 4); return v; }
 
@@ -152,8 +152,6 @@ static void pe_put_in_area(int block, int count, unsigned row) {
 
 /* ---- the extra pages ---- */
 
-static const PeTexApi *pe_tex_api(void) { return pe_service_get(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION); }
-
 /* Face i's UV record: the quads' (16 bytes), then the triangles' (12), after the matrix commands
  * (Render_SetupEntityPrims). Both start with u0 v0, palette, u1 v1, page. */
 static uint8_t *pe_face(uint8_t *model, unsigned i) {
@@ -169,19 +167,11 @@ static uint8_t *pe_face(uint8_t *model, unsigned i) {
 
 static uint16_t pe_half(const uint8_t *p) { uint16_t v; memcpy(&v, p, 2); return v; }
 
-static void pe_texture_gone(PeTexHandle handle, PeTexEvictReason reason, void *user) {
-    PeTexHandle *held = user;
-    (void)reason;
-    if (*held == handle) *held = PE_TEX_INVALID;
-}
-
 /* The picture into the extra pages for bank slot `entity`, and the model's faces pointed at it. 0: no such
  * pages, no room there, or a face this can't move; the model is as it was. */
 static int pe_put_in_extra(uint8_t *model, unsigned entity, int count) {
-    const PeTexApi *api = pe_tex_api();
     int blocks = count, rows = count;
     uint8_t *f;
-    if (!api) return 0;
     for (unsigned i = 0; (f = pe_face(model, i)); ++i) {
         const unsigned page = pe_half(f + 6), clut = pe_half(f + 2);
         const int block = (int)((page & 15) - 8) * 2 + f[1] / 128, row = (int)(clut >> 6) - PE_RAND_PAL_ROW;
@@ -194,16 +184,14 @@ static int pe_put_in_extra(uint8_t *model, unsigned entity, int count) {
     static uint16_t pixels[sizeof s_picture.pixels / 2];
     const int w = (blocks + 1) / 2 * 64, h = blocks > 1 ? 256 : 128;
     for (int y = 0; y < h; ++y) memcpy(pixels + y * w, &s_picture.pixels[y * (PE_RAND_BLOCKS / 2 * 64)], 2 * (size_t)w);
-    PeTexPlacement at = {.struct_size = sizeof at};
-    s_textures[entity] = api->alloc(&(PeTexRequest){.struct_size = sizeof(PeTexRequest), .owner = MOD_ID, .tag = "swapped enemy",
-        .kind = PE_TEX_KIND_MODEL, .scope = PE_TEX_SCOPE_ROOM, .flags = PE_TEX_FLAG_EXTRA_ONLY, .bpp = PE_TEX_8BPP,
-        .tex_w = w, .tex_h = h, .pixels = pixels, .clut_count = rows, .cluts = s_picture.palettes,
-        .priority = PE_TEX_PRI_NORMAL, .on_evict = pe_texture_gone, .evict_user = &s_textures[entity]}, &at);
-    if (!s_textures[entity]) return 0;
+    const PeTexRequest req = {.struct_size = sizeof req, .owner = MOD_ID, .tag = "swapped enemy", .scope = PE_TEX_SCOPE_ROOM,
+        .bpp = PE_TEX_8BPP, .tex_w = w, .tex_h = h, .pixels = pixels, .clut_count = rows, .cluts = s_picture.palettes};
+    PeTexHold *tex = &s_textures[entity];
+    if (!pe_tex_hold(tex, &req)) return 0;
     for (unsigned i = 0; (f = pe_face(model, i)); ++i) {
         const unsigned page = pe_half(f + 6), clut = pe_half(f + 2);
-        const uint16_t to_page = (uint16_t)((pe_tex_tpage_col(at.tpage, (int)(page & 15) - 8) & (PE_TEX_TPAGE_BANK_MASK | 0x1F)) | (page & 0x1E0));
-        const uint16_t to_clut = (uint16_t)(pe_tex_clut_row(at.clut_base, (int)(clut >> 6) - PE_RAND_PAL_ROW) + (clut & 63));
+        const uint16_t to_page = pe_tex_face_page(&tex->at, (uint16_t)page, (int)(page & 15) - 8);
+        const uint16_t to_clut = pe_tex_face_clut(&tex->at, (int)(clut >> 6) - PE_RAND_PAL_ROW, (int)(clut & 63));
         memcpy(f + 6, &to_page, 2);
         memcpy(f + 2, &to_clut, 2);
     }
@@ -222,12 +210,7 @@ static void pe_rand_model_release(void) {
     for (unsigned i = 0; i < s_room_count; ++i) pe_disc_room_free(&s_rooms[i]);
     s_room_count = 0;
     memset(s_given, 0, sizeof(s_given));
-    const PeTexApi *api = pe_tex_api();
-    for (unsigned e = 0; e < PE_RAND_TYPES; ++e) {
-        const PeTexHandle handle = s_textures[e];
-        s_textures[e] = PE_TEX_INVALID;
-        if (handle && api) api->release(handle);
-    }
+    for (unsigned e = 0; e < PE_RAND_TYPES; ++e) pe_tex_drop(&s_textures[e]);
 }
 
 int pe_rand_model_apply(int room) {

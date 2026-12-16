@@ -4,8 +4,7 @@ What is left to finish weapon looks from other games, and to move the mods onto
 the shared texture memory manager. Tick a box with the commit that closes it.
 
 **The new place.** A mod asks the host's `"texture_memory"` service
-(`PeTexApi`, [pe_shared_services.h](../mods/host/pe_shared_services.h) and
-[pe_tex_types.h](../mods/host/pe_tex_types.h)) for space and gets back the page
+([pe_tex_api.h](../mods/host/pe_tex_api.h)) for space and gets back the page
 and palette numbers to draw with. It never picks an address. Models go to extra
 texture pages that the game doesn't use, so they can't overwrite its art. The
 pages need PsyZ `7be68d526` or later, which came with 0.17.3.
@@ -30,18 +29,20 @@ enemies and the randomizer are on it.
 
 ## 2. Get the manager ready for more mods
 
-- [ ] Notice when the game loads over a texture that fell back to the game's own
-      memory. Today the manager doesn't, so a mod must ask for
-      `PE_TEX_FLAG_EXTRA_ONLY` to be safe.
+- [x] Never borrow the game's own memory. The manager did unless a mod asked it
+      not to, and didn't notice when the game loaded over it. Extra pages only
+      now; with none free, the mod keeps the game's art.
+- [x] One helper for holding a texture (`PeTexHold`) and for pointing faces at it,
+      in place of five copies.
 - [x] End a room's textures when the old room stops, not after the new one has
       loaded (`PE_HOOK_SCENE_END`). A mod can now load a texture during the room
       load and hold it with `PE_TEX_SCOPE_ROOM`.
 - [x] Pack large textures more tightly. A bank holds 7 of the largest enemies
       now, up from 4, and all the banks together hold 48, up from 27.
-- [ ] Show in F1 who is using texture memory and how much is left (`stats` and
-      `inspect` already report it).
-- [ ] Write a short how-to for mod makers in [MOD_API.md](MOD_API.md), with the
-      weapon looks as the example. It doesn't mention the manager yet.
+- [ ] Show in F1 who is using texture memory and how much is left (the manager
+      already lists it: `pe_tex_mgr_each`).
+- [x] Write a short how-to for mod makers: "Model textures" in
+      [MOD_API.md](MOD_API.md).
 - [ ] Measure memory use above normal resolution with the new PsyZ, with a
       memory limit set.
 

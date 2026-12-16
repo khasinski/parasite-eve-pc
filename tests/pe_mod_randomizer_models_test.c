@@ -47,6 +47,7 @@
 #include "pe1/script_queue.h"
 #include "pe_mod_api.h"
 #include "pe_shared_services.h"
+#include "pe_tex_api.h"
 #include "pe_tex_mgr.h"
 #include "pe_randomizer.h"
 #include "pe_rand_enemies.h"
@@ -245,13 +246,12 @@ static int put_extra(void *user, int bank, int x, int y, int w, int h, const uin
     for (int r = 0; r < h; ++r) memcpy(&pages[bank - 1][y + r][x], px + (size_t)r * (size_t)w, 2 * (size_t)w);
     return 0;
 }
-static int clear_extra(void *user, int bank) { (void)user; memset(pages[bank - 1], 0, sizeof(pages[0])); return 0; }
-static int no_save(void *user, int x, int y, int w, int h, uint16_t *out) { (void)user; (void)x; (void)y; (void)w; (void)h; (void)out; return -1; }
-static int no_put(void *user, int x, int y, int w, int h, const uint16_t *px) { (void)user; (void)x; (void)y; (void)w; (void)h; (void)px; return -1; }
+static void clear_extra(void *user, int bank) { (void)user; memset(pages[bank - 1], 0, sizeof(pages[0])); }
 static PeTexHandle tex_alloc(const PeTexRequest *r, PeTexPlacement *out) { return pe_tex_mgr_alloc(mgr, r, out); }
 static void tex_release(PeTexHandle h) { pe_tex_mgr_release(mgr, h); }
-static const PeTexApi tex_api = {.struct_size = sizeof(PeTexApi), .alloc = tex_alloc, .release = tex_release};
-static int held(void) { PeTexStats st = {.struct_size = sizeof st}; pe_tex_mgr_stats(mgr, &st); return st.active_count; }
+static int tex_get(PeTexHandle h, PeTexPlacement *out) { return pe_tex_mgr_get(mgr, h, out); }
+static const PeTexApi tex_api = {.struct_size = sizeof(PeTexApi), .alloc = tex_alloc, .get = tex_get, .release = tex_release};
+static int held(void) { PeTexStats st = {.struct_size = sizeof st}; pe_tex_mgr_stats(mgr, &st); return st.held; }
 
 static unsigned extra_swaps, extra_faces;
 
@@ -367,8 +367,8 @@ int main(int argc, char **argv) {
     const Placed *no_a = NULL, *no_b = NULL;
     static struct { const Placed *a, *b; } done[PE_RAND_ENEMIES];
     unsigned done_count = 0;
-    const PeTexBackend backend = {sizeof(PeTexBackend), bank_count, put_extra, clear_extra, no_save, no_put, NULL, NULL};
-    if (!(pages = calloc(7, sizeof(*pages))) || !(mgr = pe_tex_mgr_create(&backend, NULL))) return 1;
+    const PeTexBackend backend = {bank_count, put_extra, clear_extra, NULL};
+    if (!(pages = calloc(7, sizeof(*pages))) || !(mgr = pe_tex_mgr_create(&backend))) return 1;
     pe_service_publish(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION, &tex_api, NULL);   /* no pages yet: every request refused */
     for (unsigned j = 0; j < placed_count; ++j) {
         unsigned k;

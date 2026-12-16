@@ -394,7 +394,7 @@ static void pe_release_unworn(const PeSkin *wanted) {
     int i;
     for (i = 0; i < s_skins; ++i) {
         PeSkin *k = &s_skin[i];
-        if (!k->texture || k == wanted || k == s_tex || k == s_pointed) k->idle = 0;
+        if (!pe_tex_held(&k->texture) || k == wanted || k == s_tex || k == s_pointed) k->idle = 0;
         else if (++k->idle > 4) pe_skin_texture_release(k);
     }
 }

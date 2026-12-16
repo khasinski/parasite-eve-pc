@@ -1,6 +1,5 @@
-/* Unit tests for the host-neutral shared texture memory manager (mods/host/pe_tex_mgr.c).
- * Uses an in-memory mock PeTexBackend with configurable extra banks and a 1024x512 sentinel-filled
- * bank-0 VRAM. No engine headers, SDL, GPU, or disc images required. */
+/* The texture manager (mods/host/pe_tex_mgr.c) over banks in plain memory: where textures go, that
+ * nothing lands on anything else, and that a refusal leaves everything as it was. No game, no GPU. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -9,508 +8,282 @@
 
 #include "pe_tex_mgr.h"
 
-typedef struct MockGpu {
-    int extra_banks;
-    int fail_extra_once;    /* if >= 0, fail upload_extra only on this exact call index */
-    int fail_vram_once;     /* if >= 0, fail upload_vram only on this exact call index */
-    int prefer_right_half;  /* when 1, bank0_cost returns 0 for x >= 512 and 100 for x < 512 */
-    int upload_extra_calls;
-    int upload_vram_calls;
-    int clear_calls[PE_TEX_MAX_EXTRA_BANKS + 1];
-    uint16_t vram[PE_TEX_VRAM_H * PE_TEX_VRAM_W];
-    uint16_t extra[PE_TEX_MAX_EXTRA_BANKS + 1][PE_TEX_VRAM_H * PE_TEX_VRAM_W];
-    int extra_populated[PE_TEX_MAX_EXTRA_BANKS + 1];
-} MockGpu;
+enum { W = PE_TEX_BANK_W, H = PE_TEX_BANK_H };
 
-static uint16_t sentinel_pixel(int x, int y) {
-    return (uint16_t)(((unsigned)(y * 37 + x * 13 + 0x1234) & 0x7FFFu) | 1u);
-}
+static struct {
+    int banks;
+    int fail;                      /* this upload from now fails (1: the next one); 0: none */
+    int cleared[PE_TEX_BANKS + 1];
+    uint16_t px[PE_TEX_BANKS + 1][W * H];
+} gpu;
 
-static void mock_init(MockGpu *g, int extra_banks) {
-    memset(g, 0, sizeof *g);
-    g->extra_banks = extra_banks;
-    g->fail_extra_once = -1;
-    g->fail_vram_once = -1;
-    for (int y = 0; y < PE_TEX_VRAM_H; ++y)
-        for (int x = 0; x < PE_TEX_VRAM_W; ++x)
-            g->vram[y * PE_TEX_VRAM_W + x] = sentinel_pixel(x, y);
-}
-
-static int mock_bank_count(void *user) { return ((MockGpu *)user)->extra_banks; }
-
-static int mock_upload_extra(void *user, int bank, int x, int y, int w, int h, const uint16_t *px) {
-    MockGpu *g = user;
-    assert(bank >= 1 && bank <= g->extra_banks);
-    assert(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= PE_TEX_VRAM_W && y + h <= PE_TEX_VRAM_H);
-    const int call = g->upload_extra_calls++;
-    if (g->fail_extra_once >= 0 && call == g->fail_extra_once) return -1;
-    g->extra_populated[bank] = 1;
-    for (int r = 0; r < h; ++r)
-        memcpy(&g->extra[bank][(y + r) * PE_TEX_VRAM_W + x], px + (size_t)r * (size_t)w,
-               (size_t)w * sizeof(uint16_t));
+static int gpu_banks(void *user) { (void)user; return gpu.banks; }
+static int gpu_upload(void *user, int bank, int x, int y, int w, int h, const uint16_t *px) {
+    (void)user;
+    assert(bank >= 1 && bank <= gpu.banks && x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= W && y + h <= H);
+    if (gpu.fail && !--gpu.fail) return -1;
+    for (int r = 0; r < h; ++r) memcpy(&gpu.px[bank][(y + r) * W + x], px + r * w, (size_t)w * 2);
     return 0;
 }
-
-static int mock_clear_extra(void *user, int bank) {
-    MockGpu *g = user;
-    assert(bank >= 1 && bank <= g->extra_banks);
-    g->clear_calls[bank]++;
-    g->extra_populated[bank] = 0;
-    memset(g->extra[bank], 0, sizeof g->extra[bank]);
-    return 0;
+static void gpu_clear(void *user, int bank) {
+    (void)user;
+    assert(bank >= 1 && bank <= gpu.banks);
+    gpu.cleared[bank]++;
+    memset(gpu.px[bank], 0, sizeof gpu.px[bank]);
 }
 
-static int mock_save_vram(void *user, int x, int y, int w, int h, uint16_t *out) {
-    MockGpu *g = user;
-    assert(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= PE_TEX_VRAM_W && y + h <= PE_TEX_VRAM_H);
-    for (int r = 0; r < h; ++r)
-        memcpy(out + (size_t)r * (size_t)w, &g->vram[(y + r) * PE_TEX_VRAM_W + x],
-               (size_t)w * sizeof(uint16_t));
-    return 0;
+static PeTexMgr *start(int banks) {
+    memset(&gpu, 0, sizeof gpu);
+    gpu.banks = banks;
+    PeTexMgr *m = pe_tex_mgr_create(&(PeTexBackend){gpu_banks, gpu_upload, gpu_clear, NULL});
+    assert(m);
+    return m;
 }
 
-static int mock_upload_vram(void *user, int x, int y, int w, int h, const uint16_t *px) {
-    MockGpu *g = user;
-    assert(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= PE_TEX_VRAM_W && y + h <= PE_TEX_VRAM_H);
-    const int call = g->upload_vram_calls++;
-    if (g->fail_vram_once >= 0 && call == g->fail_vram_once) return -1;
-    for (int r = 0; r < h; ++r)
-        memcpy(&g->vram[(y + r) * PE_TEX_VRAM_W + x], px + (size_t)r * (size_t)w,
-               (size_t)w * sizeof(uint16_t));
-    return 0;
+static uint16_t s_tex[W * 256], s_clut[64 * 256];
+static void paint(unsigned seed) {
+    for (unsigned i = 0; i < W * 256; ++i) s_tex[i] = (uint16_t)(seed * 7919u + i * 31u + 1u);
+    for (unsigned i = 0; i < 64 * 256; ++i) s_clut[i] = (uint16_t)(seed * 104729u + i * 17u + 2u);
 }
 
-static int64_t mock_bank0_cost(void *user, int x, int y, int w, int h) {
-    const MockGpu *g = user;
-    (void)y;
-    (void)w;
-    (void)h;
-    if (!g->prefer_right_half) return 0;
-    return x >= 512 ? 0 : 100;
+static PeTexRequest ask(uint32_t scope, uint32_t bpp, int w, int h, int palettes) {
+    return (PeTexRequest){.struct_size = sizeof(PeTexRequest), .owner = "test", .tag = "picture", .scope = scope, .bpp = bpp,
+        .tex_w = w, .tex_h = h, .pixels = s_tex, .clut_count = palettes, .cluts = palettes ? s_clut : NULL};
 }
 
-static PeTexBackend mock_backend(MockGpu *g) {
-    PeTexBackend b;
-    memset(&b, 0, sizeof b);
-    b.struct_size = sizeof(PeTexBackend);
-    b.extra_bank_count = mock_bank_count;
-    b.upload_extra = mock_upload_extra;
-    b.clear_extra_bank = mock_clear_extra;
-    b.save_vram = mock_save_vram;
-    b.upload_vram = mock_upload_vram;
-    b.bank0_cost = g->prefer_right_half ? mock_bank0_cost : NULL;
-    b.user = g;
-    return b;
-}
+static PeTexPlacement none(void) { return (PeTexPlacement){.struct_size = sizeof(PeTexPlacement)}; }
+static PeTexStats stats(const PeTexMgr *m) { PeTexStats s = {.struct_size = sizeof s}; pe_tex_mgr_stats(m, &s); return s; }
+static int bank_of(const PeTexPlacement *at) { return (at->tpage & PE_TEX_TPAGE_BANK_MASK) >> 9; }
 
-static int vram_all_sentinel(const MockGpu *g) {
-    for (int y = 0; y < PE_TEX_VRAM_H; ++y)
-        for (int x = 0; x < PE_TEX_VRAM_W; ++x)
-            if (g->vram[y * PE_TEX_VRAM_W + x] != sentinel_pixel(x, y)) return 0;
-    return 1;
-}
-
-static void fill_pattern(uint16_t *buf, size_t n, uint16_t seed) {
-    for (size_t i = 0; i < n; ++i) buf[i] = (uint16_t)((seed + i * 31u) & 0x7FFFu);
-}
-
-static PeTexRequest make_req(const char *owner, const char *tag, uint32_t kind, uint32_t scope,
-                             uint32_t flags, uint32_t bpp, uint32_t abr, int tw, int th,
-                             const uint16_t *px, int clut_count, const uint16_t *cluts) {
-    PeTexRequest r;
-    memset(&r, 0, sizeof r);
-    r.struct_size = sizeof(PeTexRequest);
-    r.owner = owner;
-    r.tag = tag;
-    r.kind = kind;
-    r.scope = scope;
-    r.flags = flags;
-    r.bpp = bpp;
-    r.abr = abr;
-    r.tex_w = tw;
-    r.tex_h = th;
-    r.pixels = px;
-    r.clut_count = clut_count;
-    r.cluts = cluts;
-    r.priority = PE_TEX_PRI_NORMAL;
-    return r;
-}
-
-static void test_extra_banks_preferred_and_encoding(void) {
-    static MockGpu g;
-    static uint16_t tex[256 * 256], cluts[4 * 256];
-    mock_init(&g, 7);
-    PeTexBackend b = mock_backend(&g);
-    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
-    assert(m != NULL);
-
-    fill_pattern(tex, 64 * 128, 0x1111);
-    fill_pattern(cluts, 4 * 16, 0x2222);
-
-    PeTexRequest req4 = make_req("pe_wardrobe", "gun_0", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_SESSION, 0,
-                                 PE_TEX_4BPP, 2, 64, 128, tex, 4, cluts);
-    PeTexPlacement p4;
-    PeTexHandle h4 = pe_tex_mgr_alloc(m, &req4, &p4);
-    assert(h4 != PE_TEX_INVALID);
-    assert(p4.in_extra_bank == 1);
-    assert(((p4.tpage & PE_TEX_TPAGE_BANK_MASK) >> 9) == 1u);
-    assert(((p4.tpage >> 7) & 3u) == PE_TEX_4BPP);
-    assert(((p4.tpage >> 5) & 3u) == 2u);
-    assert(p4.u_offset == 0 && p4.v_offset == 0);
-    assert(p4.clut_count == 4);
-    assert(vram_all_sentinel(&g));
-
-    const int tx = (p4.tpage & 15) * 64;
-    const int ty = ((p4.tpage >> 4) & 1) * 256;
-    assert(g.extra[1][ty * PE_TEX_VRAM_W + tx] == tex[0]);
-    for (int r = 0; r < 4; ++r) {
-        const uint16_t cw = pe_tex_clut_row(p4.clut_base, r);
-        const int cx = (cw & 0x3F) * 16;
-        const int cy = (cw >> 6) & 511;
-        assert(g.extra[1][cy * PE_TEX_VRAM_W + cx] == cluts[r * 16]);
+/* What a polygon would read at its place is what was asked for, as painted last. */
+static void check_pixels(const PeTexRequest *r, const PeTexPlacement *at) {
+    const uint16_t *px = gpu.px[bank_of(at)];
+    const int x = (at->tpage & 15) * 64 + (at->u_offset >> (2 - r->bpp)), y = (at->tpage >> 4 & 1) * 256 + at->v_offset;
+    const int row = r->bpp == PE_TEX_4BPP ? 16 : 256;
+    assert((at->tpage >> 7 & 3) == r->bpp && !(at->tpage & 0x60));
+    for (int i = 0; i < r->tex_h; ++i) assert(!memcmp(&px[(y + i) * W + x], &s_tex[i * r->tex_w], (size_t)r->tex_w * 2));
+    for (int i = 0; i < r->clut_count; ++i) {
+        const uint16_t c = pe_tex_clut_row(at->clut_base, i);
+        assert(!memcmp(&px[(c >> 6) * W + (c & 63) * 16], &s_clut[i * row], (size_t)row * 2));
     }
+}
 
-    fill_pattern(tex, 256 * 256, 0x3333);
-    fill_pattern(cluts, 2 * 256, 0x4444);
-    PeTexRequest req8 = make_req("pe_enemy_import", "foe_0", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_BATTLE, 0,
-                                 PE_TEX_8BPP, 0, 256, 256, tex, 2, cluts);
-    PeTexPlacement p8;
-    PeTexHandle h8 = pe_tex_mgr_alloc(m, &req8, &p8);
-    assert(h8 != PE_TEX_INVALID && p8.in_extra_bank == 1);
-    const uint16_t col3 = pe_tex_tpage_col(p8.tpage, 3);
-    assert(((col3 & PE_TEX_TPAGE_BANK_MASK) >> 9) == 1u);
-    assert((col3 & 15) == ((p8.tpage & 15) + 3));
-
-    PeTexRequest req15 = make_req("pe_re_play", "bg_0", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_ROOM, 0,
-                                  PE_TEX_15BPP, 1, 160, 240, tex, 0, NULL);
-    PeTexPlacement p15;
-    PeTexHandle h15 = pe_tex_mgr_alloc(m, &req15, &p15);
-    assert(h15 != PE_TEX_INVALID && p15.in_extra_bank == 1 && p15.clut_base == 0);
-
-    pe_tex_mgr_release(m, h4);
-    assert(g.clear_calls[1] == 0);
-    pe_tex_mgr_release(m, h8);
-    assert(g.clear_calls[1] == 0);
-    pe_tex_mgr_release(m, h15);
-    assert(g.clear_calls[1] == 1 && !g.extra_populated[1]);
-
+static void test_every_depth_lands_where_it_says(void) {
+    PeTexMgr *m = start(7);
+    const PeTexRequest r[] = {ask(PE_TEX_SCOPE_SESSION, PE_TEX_4BPP, 64, 128, 4), ask(PE_TEX_SCOPE_SESSION, PE_TEX_8BPP, 256, 256, 2),
+        ask(PE_TEX_SCOPE_SESSION, PE_TEX_15BPP, 160, 240, 0), ask(PE_TEX_SCOPE_SESSION, PE_TEX_8BPP, 1024, 256, 0)};
+    PeTexHandle h[4];
+    PeTexPlacement at[4];
+    for (int i = 0; i < 4; ++i) {
+        at[i] = none();
+        paint((unsigned)i);
+        h[i] = pe_tex_mgr_alloc(m, &r[i], &at[i]);
+        assert(h[i] && at[i].handle == h[i] && !at[i].u_offset && !at[i].v_offset);
+    }
+    for (int i = 0; i < 4; ++i) { paint((unsigned)i); check_pixels(&r[i], &at[i]); }
+    assert(!at[2].clut_base && stats(m).held == 4);
     pe_tex_mgr_destroy(m);
 }
 
-static void test_multibank_spillover_and_reuse(void) {
-    static MockGpu g;
-    static uint16_t tex[512 * 256];
-    mock_init(&g, 2);
-    PeTexBackend b = mock_backend(&g);
-    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
-    fill_pattern(tex, 512 * 256, 0x5555);
-
-    PeTexRequest req = make_req("mod_big", "tile", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_SESSION,
-                                PE_TEX_FLAG_EXTRA_ONLY, PE_TEX_15BPP, 0, 512, 256, tex, 0, NULL);
-    PeTexHandle hs[9];
-    PeTexPlacement ps[9];
+static void test_banks_fill_in_turn_and_empty(void) {
+    PeTexMgr *m = start(2);
+    const PeTexRequest r = ask(PE_TEX_SCOPE_SESSION, PE_TEX_15BPP, 512, 256, 0);       /* four to a bank */
+    PeTexHandle h[8];
     for (int i = 0; i < 8; ++i) {
-        hs[i] = pe_tex_mgr_alloc(m, &req, &ps[i]);
-        assert(hs[i] != PE_TEX_INVALID);
-        assert(((ps[i].tpage & PE_TEX_TPAGE_BANK_MASK) >> 9) == (unsigned)(i < 4 ? 1 : 2));
+        PeTexPlacement at = none();
+        h[i] = pe_tex_mgr_alloc(m, &r, &at);
+        assert(h[i] && bank_of(&at) == (i < 4 ? 1 : 2));
     }
-    hs[8] = pe_tex_mgr_alloc(m, &req, &ps[8]);
-    assert(hs[8] == PE_TEX_INVALID && vram_all_sentinel(&g));
-
-    PeTexStats st;
-    pe_tex_mgr_stats(m, &st);
-    assert(st.active_count == 8 && st.extra_allocs == 8 && st.fallback_allocs == 0);
-    assert(st.active_banks_mask == ((UINT64_C(1) << 1) | (UINT64_C(1) << 2)));
-    assert(st.alloc_failures == 1);
-
-    for (int i = 0; i < 4; ++i) pe_tex_mgr_release(m, hs[i]);
-    assert(g.clear_calls[1] == 1 && g.clear_calls[2] == 0);
-    PeTexPlacement reused;
-    PeTexHandle hr = pe_tex_mgr_alloc(m, &req, &reused);
-    assert(hr != PE_TEX_INVALID && ((reused.tpage & PE_TEX_TPAGE_BANK_MASK) >> 9) == 1u);
-
+    PeTexPlacement at = none();
+    assert(!pe_tex_mgr_alloc(m, &r, &at) && !at.handle && !at.tpage);
+    PeTexStats s = stats(m);
+    assert(s.banks == 2 && s.banks_used == 2 && s.held == 8 && s.refused == 1);        /* and all eight still there */
+    for (int i = 0; i < 4; ++i) pe_tex_mgr_release(m, h[i]);
+    assert(gpu.cleared[1] == 1 && !gpu.cleared[2] && stats(m).banks_used == 1);
+    assert(pe_tex_mgr_alloc(m, &r, &at) && bank_of(&at) == 1);
     pe_tex_mgr_destroy(m);
-    assert(g.clear_calls[1] == 2 && g.clear_calls[2] == 1);
+    assert(gpu.cleared[1] == 2 && gpu.cleared[2] == 1);
 }
 
-static void test_fallback_vram_reservations_cost_and_suspend_resume(void) {
-    static MockGpu g;
-    static uint16_t tex[128 * 256], cluts[2 * 256];
-    mock_init(&g, 0);
-    g.prefer_right_half = 1; /* Custom host bank0_cost scorer prefers x >= 512 */
-    PeTexBackend b = mock_backend(&g);
-    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
-
-    assert(pe_tex_mgr_reserve(m, 0, 0, 320, 448, 0) == 0);
-    assert(pe_tex_mgr_reserve(m, 0, 448, 320, 64, 0) == 0);
-    assert(pe_tex_mgr_reserve(m, 320, 0, 192, 256, 0) == 0);
-    assert(pe_tex_mgr_reserve(m, 832, 256, 192, 256, 0) == 0);
-    /* Redundant rect inside (0,0,320,448) must be subsumed without growing reserved_count. */
-    assert(pe_tex_mgr_reserve(m, 16, 16, 64, 64, 1) == 0);
-    PeTexStats st0;
-    pe_tex_mgr_stats(m, &st0);
-    assert(st0.reserved_count == 4);
-
-    fill_pattern(tex, 128 * 256, 0x6100);
-    fill_pattern(cluts, 2 * 256, 0x7200);
-    PeTexRequest req = make_req("pe_enemy_import", "foe", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_BATTLE, 0,
-                                PE_TEX_8BPP, 0, 128, 256, tex, 2, cluts);
-    PeTexPlacement p;
-    PeTexHandle h = pe_tex_mgr_alloc(m, &req, &p);
-    assert(h != PE_TEX_INVALID && p.in_extra_bank == 0);
-    const int tx = (p.tpage & 15) * 64;
-    const int ty = ((p.tpage >> 4) & 1) * 256;
-    assert(tx >= 512); /* bank0_cost hook steered placement into right half! */
-    assert(g.vram[ty * PE_TEX_VRAM_W + tx] == tex[0]);
-
-    for (int y = 0; y < 512; ++y)
-        for (int x = 0; x < 320; ++x)
-            assert(g.vram[y * PE_TEX_VRAM_W + x] == sentinel_pixel(x, y));
-
-    pe_tex_mgr_suspend_fallback(m);
-    assert(vram_all_sentinel(&g));
-    g.vram[ty * PE_TEX_VRAM_W + tx] = 0x7E00;
-    pe_tex_mgr_resume_fallback(m);
-    assert(g.vram[ty * PE_TEX_VRAM_W + tx] == tex[0]);
-
-    g.vram[ty * PE_TEX_VRAM_W + tx] = 0x0000;
-    pe_tex_mgr_on_event(m, PE_TEX_EVENT_GRAPHICS_RESET);
-    assert(g.vram[ty * PE_TEX_VRAM_W + tx] == tex[0]);
-
-    tex[0] = 0x1357;
-    assert(pe_tex_mgr_update(m, h, tex, NULL) == 0);
-    assert(g.vram[ty * PE_TEX_VRAM_W + tx] == 0x1357);
-
-    pe_tex_mgr_release(m, h);
-    assert(g.vram[ty * PE_TEX_VRAM_W + tx] == 0x0000);
-    pe_tex_mgr_destroy(m);
-}
-
-typedef struct EvictLog {
-    int count;
-    PeTexHandle handles[16];
-    PeTexEvictReason reasons[16];
-} EvictLog;
-
-static void record_evict(PeTexHandle h, PeTexEvictReason reason, void *user) {
-    EvictLog *log = user;
-    assert(log->count < 16);
-    log->handles[log->count] = h;
-    log->reasons[log->count] = reason;
-    log->count++;
-}
-
-static void test_priority_eviction_and_atomic_batch(void) {
-    static MockGpu g;
-    static uint16_t tex[512 * 256];
-    mock_init(&g, 1); /* 1 extra bank holds exactly 4 blocks of 512x256 */
-    PeTexBackend b = mock_backend(&g);
-    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
-    fill_pattern(tex, 512 * 256, 0x3300);
-
-    EvictLog log;
-    memset(&log, 0, sizeof log);
-
-    /* Fill bank 1: 1 pinned (non-evictable), 1 HIGH evictable, 2 LOW evictable (oldest + newer). */
-    PeTexRequest r_pin = make_req("m", "pin", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_SESSION,
-                                  PE_TEX_FLAG_EXTRA_ONLY, PE_TEX_15BPP, 0, 512, 256, tex, 0, NULL);
-    PeTexRequest r_hi = make_req("m", "hi", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_SESSION,
-                                 PE_TEX_FLAG_EXTRA_ONLY | PE_TEX_FLAG_EVICTABLE, PE_TEX_15BPP, 0, 512, 256, tex, 0, NULL);
-    r_hi.priority = PE_TEX_PRI_HIGH;
-    r_hi.on_evict = record_evict;
-    r_hi.evict_user = &log;
-
-    PeTexRequest r_lo = r_hi;
-    r_lo.priority = PE_TEX_PRI_LOW;
-    r_lo.tag = "lo_old";
-
-    PeTexHandle h_pin = pe_tex_mgr_alloc(m, &r_pin, NULL);
-    PeTexHandle h_hi = pe_tex_mgr_alloc(m, &r_hi, NULL);
-    PeTexHandle h_lo_old = pe_tex_mgr_alloc(m, &r_lo, NULL);
-    r_lo.tag = "lo_new";
-    PeTexHandle h_lo_new = pe_tex_mgr_alloc(m, &r_lo, NULL);
-    assert(h_pin && h_hi && h_lo_old && h_lo_new);
-
-    /* NORMAL request must evict oldest LOW first (h_lo_old), NOT h_pin or h_hi. */
-    PeTexRequest r_norm = r_pin;
-    r_norm.priority = PE_TEX_PRI_NORMAL;
-    PeTexHandle h_n1 = pe_tex_mgr_alloc(m, &r_norm, NULL);
-    assert(h_n1 != PE_TEX_INVALID);
-    assert(log.count == 1 && log.handles[0] == h_lo_old && log.reasons[0] == PE_TEX_EVICT_PRESSURE);
-    assert(pe_tex_mgr_get(m, h_lo_old, NULL) == -1);
-    assert(pe_tex_mgr_get(m, h_lo_new, NULL) == 0);
-    assert(pe_tex_mgr_get(m, h_hi, NULL) == 0 && pe_tex_mgr_get(m, h_pin, NULL) == 0);
-
-    /* Next NORMAL request evicts h_lo_new; after that only pinned + HIGH remain so a NORMAL
-     * request MUST fail cleanly without evicting HIGH! */
-    PeTexHandle h_n2 = pe_tex_mgr_alloc(m, &r_norm, NULL);
-    assert(h_n2 != PE_TEX_INVALID && log.count == 2 && log.handles[1] == h_lo_new);
-    assert(pe_tex_mgr_alloc(m, &r_norm, NULL) == PE_TEX_INVALID);
-    assert(pe_tex_mgr_get(m, h_hi, NULL) == 0);
-
-    /* Atomic batch allocation: clear all, then attempt an oversized batch of 5 EVICTABLE items
-     * into 4 slots -> must fail atomically without cannibalizing its own items and leave bank empty! */
-    pe_tex_mgr_release_owner(m, "m");
-    assert(g.clear_calls[1] == 1);
-    PeTexRequest batch[5];
-    PeTexPlacement bp[5];
-    for (int i = 0; i < 5; ++i) {
-        batch[i] = r_lo;
-        batch[i].on_evict = NULL;
-    }
-    assert(pe_tex_mgr_alloc_batch(m, batch, 5, bp) == -1);
-    PeTexStats st;
-    pe_tex_mgr_stats(m, &st);
-    assert(st.active_count == 0 && g.clear_calls[1] == 2);
-
-    /* Batch of 4 succeeds atomically. */
-    assert(pe_tex_mgr_alloc_batch(m, batch, 4, bp) == 0);
-    pe_tex_mgr_stats(m, &st);
-    assert(st.active_count == 4);
-
-    pe_tex_mgr_destroy(m);
-}
-
-static int count_visitor(const PeTexEntryInfo *info, void *user) {
-    int *n = user;
-    assert(info->struct_size == sizeof(PeTexEntryInfo));
-    assert(info->owner[0] != '\0');
-    (*n)++;
-    return 0;
-}
-
-static void test_scalability_dynamic_growth_and_inspect(void) {
-    static MockGpu g;
-    static uint16_t tex[16 * 32], clut[16];
-    mock_init(&g, 7);
-    PeTexBackend b = mock_backend(&g);
-    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
-    fill_pattern(tex, 16 * 32, 0x0900);
-    fill_pattern(clut, 16, 0x0A00);
-
-    /* Allocate 200 concurrent sub-page textures (> initial 32 cap and > old 128 fixed cap). */
-    PeTexHandle handles[200];
-    PeTexRequest req = make_req("mod_many", "prop", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_SESSION,
-                                PE_TEX_FLAG_ALLOW_SUBPAGE | PE_TEX_FLAG_EXTRA_ONLY,
-                                PE_TEX_4BPP, 0, 16, 32, tex, 1, clut);
-    for (int i = 0; i < 200; ++i) {
-        handles[i] = pe_tex_mgr_alloc(m, &req, NULL);
-        assert(handles[i] != PE_TEX_INVALID);
-    }
-
-    PeTexStats st;
-    pe_tex_mgr_stats(m, &st);
-    assert(st.active_count == 200 && st.extra_allocs == 200 && st.slot_capacity >= 200);
-
-    int visited = 0;
-    assert(pe_tex_mgr_inspect(m, count_visitor, &visited) == 200);
-    assert(visited == 200);
-
-    /* Reserve 60 disjoint dynamic rects (grows reserved array beyond initial 32 cap). */
-    for (int i = 0; i < 60; ++i)
-        assert(pe_tex_mgr_reserve(m, (i % 30) * 32, (i / 30) * 32, 16, 16, 1) == 0);
-    pe_tex_mgr_stats(m, &st);
-    assert(st.reserved_count == 60);
-
-    /* Stale handle ABA check + rollback on bank-0 upload failure. */
-    pe_tex_mgr_release(m, handles[0]);
-    assert(pe_tex_mgr_get(m, handles[0], NULL) == -1);
-
-    /* Lifecycle LOAD_SAVE clears all 199 remaining + all 60 dynamic reservations. */
-    pe_tex_mgr_on_event(m, PE_TEX_EVENT_LOAD_SAVE);
-    pe_tex_mgr_stats(m, &st);
-    assert(st.active_count == 0 && st.reserved_count == 0 && st.active_banks_mask == 0);
-
-    /* Test sprite restriction + bank-0 upload failure atomic rollback. */
-    PeTexRequest spr_bad = make_req("ui", "s", PE_TEX_KIND_SPRITE, PE_TEX_SCOPE_ROOM,
-                                    PE_TEX_FLAG_EXTRA_ONLY, PE_TEX_4BPP, 0, 16, 32, tex, 1, clut);
-    assert(pe_tex_mgr_alloc(m, &spr_bad, NULL) == PE_TEX_INVALID);
-
-    g.fail_vram_once = 1; /* Fail CLUT upload after texel upload succeeds -> rollback restores VRAM! */
-    PeTexRequest spr = make_req("ui", "s", PE_TEX_KIND_SPRITE, PE_TEX_SCOPE_ROOM, 0,
-                                PE_TEX_4BPP, 0, 16, 32, tex, 1, clut);
-    assert(pe_tex_mgr_alloc(m, &spr, NULL) == PE_TEX_INVALID);
-    assert(vram_all_sentinel(&g));
-
-    pe_tex_mgr_destroy(m);
-}
-
-/* Palettes share one corner of a bank, so they cost it one texture's place, not a whole page row: seven of the
- * largest textures a bank, with every pixel and palette where its placement says. */
+/* Palettes share one corner, so they cost a bank of eight large textures one of them, not four. */
 static void test_large_textures_pack_tightly(void) {
-    static MockGpu g;
-    static uint16_t tex[256 * 256], cluts[12 * 256];
-    static PeTexPlacement at[8];
-    mock_init(&g, 1);
-    PeTexBackend b = mock_backend(&g);
-    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
-    assert(m != NULL);
-    for (int i = 0; i < 8; ++i) {
-        fill_pattern(tex, 256 * 256, (uint16_t)(0x0100 * i + 1));
-        fill_pattern(cluts, 12 * 256, (uint16_t)(0x0100 * i + 0x55));
-        PeTexRequest r = make_req("mod", "large", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_ROOM, PE_TEX_FLAG_EXTRA_ONLY,
-                                  PE_TEX_8BPP, 0, 256, 256, tex, 12, cluts);
-        const PeTexHandle h = pe_tex_mgr_alloc(m, &r, &at[i]);
-        assert((h != PE_TEX_INVALID) == (i < 7));
-    }
-    /* small ones still find the corner's free columns */
-    fill_pattern(tex, 64 * 128, 0x7777);
-    PeTexRequest small = make_req("mod", "small", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_ROOM, PE_TEX_FLAG_EXTRA_ONLY | PE_TEX_FLAG_ALLOW_SUBPAGE,
-                                  PE_TEX_4BPP, 0, 64, 128, tex, 2, cluts);
-    assert(pe_tex_mgr_alloc(m, &small, &at[7]) != PE_TEX_INVALID);
+    PeTexMgr *m = start(1);
+    const PeTexRequest large = ask(PE_TEX_SCOPE_ROOM, PE_TEX_8BPP, 256, 256, 12);
+    PeTexRequest small = ask(PE_TEX_SCOPE_ROOM, PE_TEX_4BPP, 64, 128, 2);
+    PeTexPlacement at[7], in_corner = none();
     for (int i = 0; i < 7; ++i) {
-        fill_pattern(tex, 256 * 256, (uint16_t)(0x0100 * i + 1));
-        fill_pattern(cluts, 12 * 256, (uint16_t)(0x0100 * i + 0x55));
-        const int tx = (at[i].tpage & 15) * 64, ty = ((at[i].tpage >> 4) & 1) * 256;
-        for (int y = 0; y < 256; ++y)
-            assert(!memcmp(&g.extra[1][(ty + y) * PE_TEX_VRAM_W + tx], &tex[y * 256], 512));
-        for (int row = 0; row < 12; ++row) {
-            const uint16_t cw = pe_tex_clut_row(at[i].clut_base, row);
-            assert(!memcmp(&g.extra[1][(cw >> 6) * PE_TEX_VRAM_W + (cw & 63) * 16], &cluts[row * 256], 512));
+        at[i] = none();
+        paint((unsigned)i);
+        assert(pe_tex_mgr_alloc(m, &large, &at[i]));
+    }
+    assert(!pe_tex_mgr_alloc(m, &large, NULL));
+    small.flags = PE_TEX_FLAG_ALLOW_SUBPAGE;
+    assert(pe_tex_mgr_alloc(m, &small, &in_corner));
+    for (int i = 0; i < 7; ++i) { paint((unsigned)i); check_pixels(&large, &at[i]); }
+    pe_tex_mgr_destroy(m);
+}
+
+/* Many small ones of every depth inside shared pages: each still reads its own pixels, also after
+ * every other one made way for new ones. */
+static void test_small_textures_share_pages(void) {
+    enum { N = 300 };
+    static PeTexPlacement at[N];
+    static PeTexRequest r[N];
+    static unsigned seed[N];
+    PeTexMgr *m = start(7);
+    int shared = 0;
+    for (int round = 0; round < 2; ++round) {
+        for (int i = round; i < N; i += 1 + round) {
+            if (round) pe_tex_mgr_release(m, at[i].handle);
+            seed[i] = (unsigned)(i + round * N);
+            r[i] = ask(PE_TEX_SCOPE_ROOM, (uint32_t)(i % 3), 1 + i * 7 % 64, 1 + i * 13 % 60, i % 3 == 2 ? 0 : i % 4);
+            r[i].flags = PE_TEX_FLAG_ALLOW_SUBPAGE;
+            at[i] = none();
+            paint(seed[i]);
+            assert(pe_tex_mgr_alloc(m, &r[i], &at[i]));
+            shared += at[i].u_offset || at[i].v_offset;
         }
+        for (int i = 0; i < N; ++i) { paint(seed[i]); check_pixels(&r[i], &at[i]); }
+    }
+    assert(shared > N / 2 && stats(m).held == N);
+    pe_tex_mgr_destroy(m);
+}
+
+static void test_each_scope_ends_the_shorter_ones(void) {
+    PeTexMgr *m = start(7);
+    for (int end = PE_TEX_SCOPE_BATTLE; end <= PE_TEX_SCOPE_SESSION; ++end) {
+        PeTexHandle h[3];
+        for (int s = 0; s < 3; ++s) {
+            const PeTexRequest r = ask((uint32_t)s, PE_TEX_8BPP, 64, 256, 1);
+            h[s] = pe_tex_mgr_alloc(m, &r, NULL);
+            assert(h[s]);
+        }
+        pe_tex_mgr_end(m, (PeTexScope)end);
+        for (int s = 0; s < 3; ++s) {
+            PeTexPlacement at = none();
+            assert((pe_tex_mgr_get(m, h[s], &at) == 0) == (s > end) && !!at.handle == (s > end));
+            pe_tex_mgr_release(m, h[s]);                                              /* gone already: nothing */
+        }
+        assert(!stats(m).held && !stats(m).banks_used);
     }
     pe_tex_mgr_destroy(m);
 }
 
-/* A full battle: seven different imported enemies at the pack builder's limit (512x256 texels, 12
- * palettes) beside a weapon look. All in extra pages, and all of it gone with the battle. */
-static void test_full_battle_of_imported_enemies(void) {
-    static MockGpu g;
-    static uint16_t tex[256 * 256], cluts[12 * 256];
-    static int gone;
-    mock_init(&g, 7);
-    PeTexBackend b = mock_backend(&g);
-    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
-    PeTexPlacement at;
-    assert(m != NULL);
-    fill_pattern(tex, 256 * 256, 0x0101);
-    fill_pattern(cluts, 12 * 256, 0x0202);
-    PeTexRequest look = make_req("pe_wardrobe", "weapon look", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_SESSION,
-                                 PE_TEX_FLAG_EXTRA_ONLY, PE_TEX_4BPP, 0, 64, 256, tex, 8, cluts);
-    PeTexHandle worn = pe_tex_mgr_alloc(m, &look, &at), foe[7];
-    assert(worn != PE_TEX_INVALID);
-    for (int i = 0; i < 7; ++i) {
-        PeTexRequest r = make_req("pe_enemy_import", "foe", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_BATTLE,
-                                  PE_TEX_FLAG_EXTRA_ONLY, PE_TEX_8BPP, 0, 256, 256, tex, 12, cluts);
-        foe[i] = pe_tex_mgr_alloc(m, &r, &at);
-        assert(foe[i] != PE_TEX_INVALID && at.in_extra_bank && at.u_offset == 0 && at.v_offset == 0);
-        assert((at.tpage & 15) + 3 <= 15);            /* its four page columns stay in one page row */
-    }
-    assert(vram_all_sentinel(&g));
-    pe_tex_mgr_on_event(m, PE_TEX_EVENT_BATTLE_END);
-    for (int i = 0; i < 7; ++i) gone += pe_tex_mgr_get(m, foe[i], &at) != 0;
-    assert(gone == 7 && pe_tex_mgr_get(m, worn, &at) == 0 && vram_all_sentinel(&g));
+/* A handle kept too long never reaches the texture that took its place. */
+static void test_an_old_handle_stays_dead(void) {
+    PeTexMgr *m = start(1);
+    const PeTexRequest r = ask(PE_TEX_SCOPE_ROOM, PE_TEX_4BPP, 64, 64, 1);
+    const PeTexHandle old = pe_tex_mgr_alloc(m, &r, NULL);
+    pe_tex_mgr_release(m, old);
+    const PeTexHandle now = pe_tex_mgr_alloc(m, &r, NULL);
+    assert(now && now != old && pe_tex_mgr_get(m, old, NULL) == -1);
+    pe_tex_mgr_release(m, old);
+    assert(pe_tex_mgr_get(m, now, NULL) == 0);
+    pe_tex_mgr_release(m, PE_TEX_INVALID);
+    pe_tex_mgr_release(m, 0xFFFFFFFFu);
+    assert(stats(m).held == 1);
     pe_tex_mgr_destroy(m);
+}
+
+static void test_a_failed_upload_leaves_nothing(void) {
+    PeTexMgr *m = start(1);
+    const PeTexRequest r = ask(PE_TEX_SCOPE_ROOM, PE_TEX_4BPP, 64, 64, 1);
+    for (int at = 1; at <= 2; ++at) {                                                 /* its pixels, its palettes */
+        gpu.fail = at;
+        assert(!pe_tex_mgr_alloc(m, &r, NULL));
+        assert(!stats(m).held && gpu.cleared[1] == at);
+    }
+    const PeTexHandle kept = pe_tex_mgr_alloc(m, &r, NULL);
+    gpu.fail = 2;
+    assert(kept && !pe_tex_mgr_alloc(m, &r, NULL) && stats(m).held == 1 && gpu.cleared[1] == 2);
+    pe_tex_mgr_destroy(m);
+}
+
+static void test_wrong_requests_are_refused_with_the_reason(void) {
+    PeTexMgr *m = start(7);
+    const PeTexRequest good = ask(PE_TEX_SCOPE_ROOM, PE_TEX_8BPP, 64, 64, 1);
+    PeTexRequest bad[13];
+    for (int i = 0; i < 13; ++i) bad[i] = good;
+    bad[0].struct_size = 0;      bad[1].owner = "";          bad[2].scope = 3;    bad[3].flags = 1u << 9; bad[4].bpp = 3;
+    bad[5].pixels = NULL;        bad[6].tex_w = 0;           bad[7].tex_w = 1025; bad[8].tex_h = 257;     bad[9].clut_count = 65;
+    bad[10].bpp = PE_TEX_15BPP;  bad[11].cluts = NULL;       bad[12].owner = NULL;
+    for (int i = 0; i < 13; ++i) {
+        PeTexPlacement at = none();
+        assert(pe_tex_mgr_fault(&bad[i], &at) && !pe_tex_mgr_alloc(m, &bad[i], &at) && !at.handle);
+    }
+    PeTexPlacement unset = {0};
+    assert(!pe_tex_mgr_fault(&good, NULL) && pe_tex_mgr_fault(&good, &unset) && !pe_tex_mgr_alloc(m, &good, &unset));
+    assert(!pe_tex_mgr_alloc(m, NULL, NULL) && !pe_tex_mgr_alloc(NULL, &good, NULL) && !stats(m).held);
+    pe_tex_mgr_destroy(m);
+
+    m = start(0);                                                                     /* a renderer without banks */
+    assert(!pe_tex_mgr_alloc(m, &good, NULL) && !stats(m).banks);
+    pe_tex_mgr_destroy(m);
+}
+
+/* A mod built against another version of the structs. A smaller one isn't written past; a larger one
+ * keeps its new fields to itself. */
+static void test_other_versions_of_the_structs(void) {
+    PeTexMgr *m = start(1);
+    struct { PeTexRequest r; int later; } newer = {ask(PE_TEX_SCOPE_ROOM, PE_TEX_8BPP, 64, 64, 1), 77};
+    struct { PeTexPlacement at; uint32_t after[4]; } place = {{0}, {1, 2, 3, 4}};
+    struct { PeTexStats st; uint32_t after[4]; } count = {{0}, {1, 2, 3, 4}};
+    newer.r.struct_size = sizeof newer;
+    place.at.struct_size = sizeof place;
+    count.st.struct_size = sizeof count;
+    const PeTexHandle h = pe_tex_mgr_alloc(m, &newer.r, &place.at);
+    assert(h && place.at.handle == h && place.at.struct_size == sizeof place && place.after[0] == 1 && place.after[3] == 4);
+    pe_tex_mgr_stats(m, &count.st);
+    assert(count.st.held == 1 && count.st.struct_size == sizeof count && count.after[0] == 1 && count.after[3] == 4);
+
+    /* too small for even the first version: untouched */
+    unsigned char bytes[sizeof(PeTexPlacement)];
+    const uint32_t four = 4;
+    memset(bytes, 0xAB, sizeof bytes);
+    memcpy(bytes, &four, 4);
+    PeTexPlacement tiny;
+    memcpy(&tiny, bytes, sizeof tiny);
+    assert(pe_tex_mgr_get(m, h, &tiny) == -1 && !pe_tex_mgr_alloc(m, &newer.r, &tiny) && !memcmp(&tiny, bytes, sizeof tiny));
+    pe_tex_mgr_destroy(m);
+}
+
+static void see(const PeTexEntry *e, void *user) {
+    assert(!strcmp(e->owner, "test") && e->bank == 1 && e->tex_w == 64 && e->clut_count == 1);
+    ++*(int *)user;
+}
+
+static void test_a_list_of_what_is_held(void) {
+    PeTexMgr *m = start(1);
+    const PeTexRequest r = ask(PE_TEX_SCOPE_ROOM, PE_TEX_4BPP, 64, 64, 1);
+    const PeTexHandle first = pe_tex_mgr_alloc(m, &r, NULL);
+    assert(first && pe_tex_mgr_alloc(m, &r, NULL) && pe_tex_mgr_alloc(m, &r, NULL));
+    pe_tex_mgr_release(m, first);
+    int n = 0;
+    pe_tex_mgr_each(m, see, &n);
+    assert(n == 2);
+    pe_tex_mgr_destroy(m);
+}
+
+static void test_moving_a_face(void) {
+    const PeTexPlacement at = {.struct_size = sizeof at, .tpage = 3u << 9 | PE_TEX_8BPP << 7 | 1 << 4 | 5, .clut_base = 300 << 6 | 48};
+    const uint16_t page = PE_TEX_4BPP << 7 | 2 << 5 | 0x1F;                           /* 4-bit, blended, the game's last page */
+    assert(pe_tex_face_page(&at, page, 2) == (3u << 9 | PE_TEX_4BPP << 7 | 2 << 5 | 1 << 4 | 7));
+    assert(pe_tex_face_clut(&at, 4, 0) == (304 << 6 | 48) && pe_tex_face_clut(&at, 0, 3) == (300 << 6 | 51));
+    assert(pe_tex_tpage_col(at.tpage, -1) == (at.tpage ^ 1) && pe_tex_clut_row(at.clut_base, -1) == (299 << 6 | 48));
 }
 
 int main(void) {
+    test_every_depth_lands_where_it_says();
+    test_banks_fill_in_turn_and_empty();
     test_large_textures_pack_tightly();
-    test_full_battle_of_imported_enemies();
-    test_extra_banks_preferred_and_encoding();
-    test_multibank_spillover_and_reuse();
-    test_fallback_vram_reservations_cost_and_suspend_resume();
-    test_priority_eviction_and_atomic_batch();
-    test_scalability_dynamic_growth_and_inspect();
-    printf("pe_tex_mgr_test: all tests passed\n");
+    test_small_textures_share_pages();
+    test_each_scope_ends_the_shorter_ones();
+    test_an_old_handle_stays_dead();
+    test_a_failed_upload_leaves_nothing();
+    test_wrong_requests_are_refused_with_the_reason();
+    test_other_versions_of_the_structs();
+    test_a_list_of_what_is_held();
+    test_moving_a_face();
+    puts("pe_tex_mgr_test: all tests passed");
     return 0;
 }

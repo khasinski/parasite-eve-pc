@@ -129,9 +129,67 @@ headers.
 The host also publishes `content_registry`, `inventory_actions`, `equipment_effects`,
 `catalog_entries`, `economy_shop`, `economy_policy`, `profile_transactions` and `equipment_guard`,
 all described in `EXTENSION_APIS.md`.
+`texture_memory` is the host's too: see [Model textures](#model-textures).
 
 Events let a mod announce something without knowing who listens. Existing events include
 `bestiary.unlock`, `wardrobe.worn` and `play.log`.
+
+### Model textures
+
+The game fills the PS1's video memory, so a mod's model has no safe place for a texture there. The
+renderer has extra texture banks beside it, and the `texture_memory` service shares them out. You
+ask for room, get a place back, and point your model's faces at it. The service never hands out the
+game's own video memory, so your texture and the game's can't overwrite each other.
+
+`mods/host/pe_tex_api.h` has everything. A mod that gives a model its own 8-bit, 256x256 texture:
+
+```c
+#include "pe_tex_api.h"
+
+static PeTexHold s_skin;                              /* all zeroes: holds nothing */
+
+static int skin_ready(void) {
+    if (pe_tex_held(&s_skin)) return 1;               /* still there */
+    const PeTexRequest req = {
+        .struct_size = sizeof req,
+        .owner = MOD_ID, .tag = "skin",               /* for the log */
+        .scope = PE_TEX_SCOPE_ROOM,
+        .bpp = PE_TEX_8BPP, .tex_w = 128, .tex_h = 256,   /* width in halfwords: 2 texels each */
+        .pixels = s_pixels, .clut_count = 1, .cluts = s_palette,
+    };
+    if (pe_tex_hold(&s_skin, &req)) return 1;
+    pe_mod_log(MOD_ID, "no skin: %s", pe_tex_why_not());
+    return 0;                                         /* draw the game's own */
+}
+
+/* For each face, once the texture is held: */
+face->tpage = pe_tex_face_page(&s_skin.at, face->tpage, 0);   /* 1 for the next 64 halfwords, ... */
+face->clut = pe_tex_face_clut(&s_skin.at, 0, 0);              /* palette row 0 */
+```
+
+- **The host takes it back for you**, at the end of its scope:
+
+  | Scope | Released |
+  | --- | --- |
+  | `PE_TEX_SCOPE_BATTLE` | When the battle ends, or any of the below |
+  | `PE_TEX_SCOPE_ROOM` | When the room ends, or the below. One made while a room loads belongs to that room |
+  | `PE_TEX_SCOPE_SESSION` | When a save loads or a new game starts |
+
+  Nothing is called when that happens. Ask `pe_tex_held` before you draw with it, and hold it again
+  if it's gone. The new place may be another one, so point the faces at it again. `pe_tex_drop`
+  gives it back early.
+- **Always have a way out.** `pe_tex_hold` returns 0 when the banks are full or the build has none
+  (PSP and PS5 today). Keep the game's own model or texture then. A refusal never disturbs a texture
+  that another mod holds. `pe_mods.log` says what was refused, and who holds the room.
+- **Size.** A texture is up to 1024 halfwords wide and 256 rows high, with up to 64 palettes. For one
+  wider than a page (64 halfwords), pass each face's column to `pe_tex_face_page`. Textures that are
+  only any use together go through `pe_tex_hold_all`: all of them, or none.
+- **Small textures** can share a page with `PE_TEX_FLAG_ALLOW_SUBPAGE`. Add `at.u_offset` and
+  `at.v_offset` to the model's texture coordinates.
+- **Models only.** Sprites and tiles can't read the extra banks.
+- Call it from the main thread. The pixels are copied, so you can free yours after the call.
+
+`PE_HOOK_SCENE_END` marks the end of a room, between its last frame and the next room's load.
 
 ### Imported sound previews
 
