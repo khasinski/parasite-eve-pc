@@ -1,5 +1,5 @@
 /*
- * Maeda's Good Luck Charms (issue #237): optional off-by-default passive buffs
+ * Maeda's Good Luck Charms (issue #237): optional on-by-default passive buffs
  * while Aya carries Maeda's three key-item charms (in her bag or Key Pocket).
  *
  *   - Special Good Luck Charm (Hamaya, 0xCD, Day 3 NYPD): -10% PE spell cost.
@@ -24,7 +24,7 @@
 #include "pe1/menu_context_help.h"
 #include "pe1/text.h"
 
-static int s_enabled;
+static int s_enabled = 1;
 static unsigned s_ailment_tick;
 static u8 s_help_text[96];
 
