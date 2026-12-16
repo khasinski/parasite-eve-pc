@@ -814,12 +814,13 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-xa PRIVATE import/core pe_src_dc1)
     # AKAO (FF7) playback on made-up songs; PE_TEST_FF7_DISC adds FF7 CD1's music.
     pe_feature_test(akao ${PROJECT_SOURCE_DIR}/tests/pe_mod_akao_test.c ${pe_import_sources}
-        pe_src_ff7/pe_src_ff7.c pe_src_ff7/world/pe_src_ff7_world.c pe_src_ff7/world/pe_src_ff7_instruments.c pe_src_ff7/world/pe_src_ff7_music.c pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c)
+        pe_src_ff7/pe_src_ff7.c pe_src_ff7/world/pe_src_ff7_world.c pe_src_ff7/world/pe_src_ff7_instruments.c pe_src_ff7/world/pe_src_ff7_music.c pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c
+        pe_src_ff7/pe_src_ff7_weapon.c)
     target_include_directories(test-mod-akao PRIVATE import/core pe_src_ff7)
-    # FF7's people (battle and field models) and colour faces on made-up models; PE_TEST_FF7_DISC
-    # reads Cloud's from disc 1, and with PE_TEST_DISC builds them as costumes.
+    # FF7's people (battle and field models), their weapons and colour faces on made-up models;
+    # PE_TEST_FF7_DISC reads Cloud's from disc 1, and with PE_TEST_DISC builds them as costumes.
     pe_feature_test(ff7-model ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff7_model_test.c ${pe_import_sources}
-        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/world/pe_src_ff7_music.c
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/pe_src_ff7_weapon.c pe_src_ff7/world/pe_src_ff7_music.c
         ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-ff7-model PRIVATE import/core pe_src_ff7)
     target_compile_definitions(test-mod-ff7-model PRIVATE PE_FF7_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
@@ -849,18 +850,21 @@ if(BUILD_TESTING)
     pe_feature_test(weapon-view ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_view_test.c ${pe_import_core_sources}
         host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/pe_weapon_list.c pe_wardrobe/adapters/pe1/pe1_weapons.c
         pe_src_ff8/pe_src_ff8_model.c pe_src_ff8/pe_src_ff8_weapon.c
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/pe_src_ff7_weapon.c
         pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
         pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
-    target_include_directories(test-mod-weapon-view PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_src_ff8 pe_wardrobe)
+    target_include_directories(test-mod-weapon-view PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_src_ff7 pe_src_ff8 pe_wardrobe)
     set_tests_properties(mod-weapon-view PROPERTIES TIMEOUT 600 ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
-    # How Aya holds them (made-up); with PE_TEST_FF8_DISC that game's looks, and with PE_TEST_DISC too a
-    # picture of each in her hand beside her own weapons (weapon-hold.ppm). The test includes host/pe_model*.c.
+    # How Aya holds them (made-up, and a made-up FF7 weapon); with PE_TEST_FF8_DISC that game's looks, and
+    # with PE_TEST_DISC too a picture of each in her hand beside her own weapons (weapon-hold.ppm). The
+    # test includes host/pe_model*.c.
     pe_feature_test(weapon-hold ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_hold_test.c ${pe_import_core_sources}
         host/pe_model_imp.c pe_wardrobe/adapters/pe1/pe1_weapon_fit.c pe_wardrobe/adapters/pe1/pe1_weapon_pack.c
         pe_wardrobe/adapters/pe1/pe1_bodies.c
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/pe_src_ff7_weapon.c
         pe_src_ff8/pe_src_ff8_model.c pe_src_ff8/pe_src_ff8_weapon.c)
-    target_include_directories(test-mod-weapon-hold PRIVATE import/core pe_src_ff8 pe_wardrobe)
+    target_include_directories(test-mod-weapon-hold PRIVATE import/core pe_src_ff7 pe_src_ff8 pe_wardrobe)
     set_tests_properties(mod-weapon-hold PROPERTIES TIMEOUT 600 ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     # A look in her hand: when it goes on and comes off, with the game, imports and texture manager faked.
     pe_feature_test(weapon-worn ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_worn_test.c pe_wardrobe/pe_weapon_look.c
