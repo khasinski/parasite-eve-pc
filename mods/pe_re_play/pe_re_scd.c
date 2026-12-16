@@ -227,6 +227,19 @@ static void live(Vm *vm, uint32_t at) {
     if (vm->run->nlive < PE_RE_LIVE_MAX) vm->run->live[vm->run->nlive++] = at;
 }
 
+/* SCE2.C Sce_em_set: the fields it gives a new work from its SCE_EM_SET_WORK record (the work cleared first) */
+static void em_set_work(int16_t *w, const uint8_t *ins) {
+    const int16_t x = s16(ins + 10), z = s16(ins + 14);
+    w[PE_RE2_MEMBER_BE_FLAG0] = 1, w[PE_RE_MEMBER_ID] = ins[3], w[PE_RE_MEMBER_TYPE] = s16(ins + 4);
+    w[PE_RE_MEMBER_NFLOOR] = ins[6], w[PE_RE2_MEMBER_GROUND] = (int16_t)(-1800 * ins[6]);
+    w[PE_RE_MEMBER_POS_X] = x, w[PE_RE_MEMBER_POS_Y] = s16(ins + 12), w[PE_RE_MEMBER_POS_Z] = z;
+    w[PE_RE_MEMBER_CDIR_Y] = s16(ins + 16);
+    w[PE_RE2_MEMBER_SCA_OLD_X] = x, w[PE_RE2_MEMBER_SCA_OLD_Z] = z;
+    w[PE_RE2_MEMBER_PARTS0_POS_Y] = 0x1000;
+    w[PE_RE2_MEMBER_OFS_Y] = -0x5FA;                       /* Atd[0] */
+    w[PE_RE2_MEMBER_AT_W] = 0x1C2, w[PE_RE2_MEMBER_AT_H] = 0x5FA, w[PE_RE2_MEMBER_AT_D] = 0x1C2;
+}
+
 /* A zone instruction ran: it takes its id's slot. The zone that held it is gone, and so is any
  * aot_reset of that id (the game writes the new zone over the slot). */
 static void zone_set(Vm *vm, uint8_t id, uint32_t at) {
@@ -958,8 +971,14 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->enemy[k] = t->pc;
             if (k == r->nenemy) r->nenemy++;
         }
-        const int slot = work_slot(3, (int8_t)ins[2]);
-        if (slot >= 0) {                                   /* SCE_EM_SET_WORK: id, type, floor, position, facing */
+        /* Em_no + 2 is the work (G.pEnemy): -1 is the partner's (Ada, Sherry, Ben...), 0 up the enemies' */
+        const int slot = (int8_t)ins[2] == -1 ? 1 : work_slot(3, (int8_t)ins[2]);
+        if (slot == 1) {
+            int16_t *w = r->works[1];
+            memset(w, 0, sizeof r->works[1]);
+            r->actor_stopped[1] = r->arrived[1] = 0;
+            em_set_work(w, ins);
+        } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
             int16_t *w = r->works[slot];
             memset(w, 0, sizeof r->works[slot]);
             r->em_dead[slot - 2] = r->em_busy[slot - 2] = 0;
@@ -971,11 +990,8 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->enemy_dest[slot - 2] = (PeReActorDestination){0};
             memset(r->enemy_parts[slot - 2], 0, sizeof r->enemy_parts[slot - 2]);
             r->actor_stopped[slot] = r->arrived[slot] = 0;
-            if (pe_re_scene_kind(ins[3])) {
-                w[PE_RE_MEMBER_ROUTINE0] = ins[3] == 0x2c ? 1 : 2;
-            }
-            w[0] = 1, w[6] = ins[3], w[7] = s16(ins + 4), w[17] = ins[6];
-            w[11] = s16(ins + 10), w[12] = s16(ins + 12), w[13] = s16(ins + 14), w[15] = s16(ins + 16);
+            em_set_work(w, ins);
+            if (pe_re_scene_kind(ins[3])) w[PE_RE_MEMBER_ROUTINE0] = ins[3] == 0x2c ? 1 : 2;
         }
         t->pc += n;
         return CONTINUE;

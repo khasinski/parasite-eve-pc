@@ -2518,6 +2518,37 @@ static void test_travel_routines(void)
     free(logic);
 }
 
+/* Sce_em_set (SCE2.C): Em_no + 2 is the work, so Em_no 0xFF is the partner's (work 1), with the
+ * fields the game gives a new work; a zone on G.pEnemy[n] (Super 0xC0 | n) goes with work n itself. */
+static void test_partner_em_set(void) {
+    const uint8_t code[] = {
+        0x44, 0, 0xff, 0x50, 0, 0, 1, 0, 0, 0xff, 0xd2, 0x04, 0, 0, 0x2e, 0xfb, 0, 0x04, 0, 0, 0, 0,   /* partner: x 1234, z -1234, floor 1 */
+        0x44, 0, 0, 0x10, 0, 0, 0, 0, 0, 0xff, 0x10, 0, 0, 0, 0x20, 0, 0, 0, 0, 0, 0, 0                /* enemy 0: x 16, z 32 */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, NULL, &run);
+    const int16_t *p = run.works[1], *e = run.works[2];
+    CHECK(p[0] == 1 && p[PE_RE_MEMBER_ID] == 0x50 && p[PE_RE_MEMBER_POS_X] == 1234 && p[PE_RE_MEMBER_POS_Z] == -1234);
+    CHECK(p[PE_RE_MEMBER_NFLOOR] == 1 && p[PE_RE2_MEMBER_GROUND] == -1800 && p[PE_RE_MEMBER_CDIR_Y] == 0x400);
+    CHECK(p[PE_RE2_MEMBER_AT_H] == 0x5FA && p[PE_RE2_MEMBER_SCA_OLD_X] == 1234 && p[PE_RE2_MEMBER_PARTS0_POS_Y] == 0x1000);
+    CHECK(e[0] == 1 && e[PE_RE_MEMBER_ID] == 0x10 && e[PE_RE_MEMBER_POS_X] == 16 && e[PE_RE_MEMBER_POS_Z] == 32);
+    PeImpZone z = {0}, placed;
+    z.super = 0xC1;                                         /* on G.pEnemy[1]: the partner */
+    for (int c = 0; c < 4; c++) z.x[c] = (int16_t)(c * 10), z.z[c] = 5;
+    CHECK(!pe_re_zone_placed(&run, &z, &placed) && placed.x[2] == 1254 && placed.z[0] == -1229);
+    z.super = 0xC2;                                         /* G.pEnemy[2]: enemy 0 */
+    CHECK(!pe_re_zone_placed(&run, &z, &placed) && placed.x[1] == 26 && placed.z[3] == 37);
+    z.super = 0xC3;                                         /* G.pEnemy[3]: no enemy 1 here */
+    CHECK(pe_re_zone_placed(&run, &z, &placed));
+    free(room);
+    printf("ok: partner em_set and enemy-borne zones\n");
+}
+
 static void test_music_table_script(void)
 {
     const uint8_t rdt[] = {
@@ -2818,6 +2849,7 @@ int main(int argc, char **argv) {
     test_enemy_routines();
     test_entrance_routines();
     test_travel_routines();
+    test_partner_em_set();
     test_cutscene_turn();
     test_person_walk_clips();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");

@@ -16,7 +16,8 @@ void pe_re_front(double x, double z, int facing, double *fx, double *fz) {
 int pe_re_zone_placed(const PeReScdRun *run, const PeImpZone *z, PeImpZone *out) {
     *out = *z;
     if (!(z->super & 0x80)) return 0;
-    const int n = z->super & 0x3F, slot = z->super & 0x40 ? (n < 16 ? 2 + n : -1) : (n < 32 ? 18 + n : -1);
+    /* SCE_AT.C: 0x40, G.pEnemy[n] (0 the player, 1 the partner, 2 on the enemies); else Ob_model[n] */
+    const int n = z->super & 0x3F, slot = z->super & 0x40 ? (n < 18 ? n : -1) : (n < 32 ? 18 + n : -1);
     if (!run || slot < 0 || !run->works[slot][0]) return -1;  /* its object isn't placed */
     for (int c = 0; c < 4; c++) {                          /* its points are from the object's position */
         out->x[c] = (int16_t)(z->x[c] + run->works[slot][PE_RE_MEMBER_POS_X]);

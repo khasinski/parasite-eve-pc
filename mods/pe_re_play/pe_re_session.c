@@ -804,8 +804,8 @@ int pe_re_session_enemies(const PeReSession *s, PeReEnemyPlacement *out, int max
         p->x = (int16_t)(e[10] | e[11] << 8), p->y = (int16_t)(e[12] | e[13] << 8);
         p->z = (int16_t)(e[14] | e[15] << 8), p->dir = (int16_t)(e[16] | e[17] << 8);
         p->motion = (int16_t)(e[18] | e[19] << 8), p->ctr = (int16_t)(e[20] | e[21] << 8);
-        if (p->slot < 16) {
-            const int16_t *work = s->run.works[2 + p->slot];
+        if (p->slot < 16 || p->slot == 0xFF) {             /* Em_no 0xFF: the partner's work (1) */
+            const int16_t *work = s->run.works[p->slot == 0xFF ? 1 : 2 + p->slot];
             if (work[0] && work[PE_RE_MEMBER_ID] == p->kind) {
                 p->behaviour = (uint16_t)work[PE_RE_MEMBER_TYPE];
                 p->x = work[PE_RE_MEMBER_POS_X], p->y = work[PE_RE_MEMBER_POS_Y], p->z = work[PE_RE_MEMBER_POS_Z];

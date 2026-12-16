@@ -43,7 +43,7 @@
 0x29	approximate	the 0x80 bit (Bg_chg_flg, a background change) is not used
 0x2A	matched	Main.Bg_chg_flg is not kept; the camera change redraws the background anyway
 0x2B	approximate	no Stop_flg: the game stops the works while the message shows
-0x2C	approximate	not compared line by line yet
+0x2C	matched	the record becomes zone id ins[1]; a zone or aot_reset that held the id is replaced
 0x2D	approximate	not compared line by line yet
 0x2E	matched	also clears the work's twelve speeds (fixed: it used to keep them)
 0x2F	matched
@@ -54,11 +54,11 @@
 0x34	approximate	depends on RE-Play's member() map of the work fields
 0x35	approximate	depends on RE-Play's member() map of the work fields
 0x36	approximate	bank 2 (the room's) and, in a door's script, bank 0 (the door file's, DOOR.C Door_snd_trans); the PC door file keeps no EDT, so sound n is taken as wave n + 1 (a guess, unchecked in game)
-0x37	approximate	not compared line by line yet
+0x37	matched	box ins[1] + 1 keeps its low 7 Id bits and takes the record's top bits (pe_imp_re2_collision_set_id)
 0x38	approximate	records floor ins[1] on (mode 1 clears its 0x80) or off for the host; the bound is RE-Play's table, not the room's floor count
 0x39	approximate	Goto00_ck line for line, but Direction_ck goes through libgte catan, which the decomp lacks; RE-Play uses atan2 and can round one unit apart
 0x3A	approximate	size as TRANS.C Esp_trans_main: the record's 16-bit Bit as Mag (0 draws nothing) times the first move step's Transx and Transy; not run: the move routines, child effects
-0x3B	approximate	not compared line by line yet
+0x3B	matched	as Aot_set, 32 bytes
 0x3C	matched
 0x3D	approximate	depends on RE-Play's member() map of the work fields
 0x3E	approximate	depends on RE-Play's member() map of the work fields
@@ -67,9 +67,9 @@
 0x41	approximate	Neck_flg for each mode as Plc_neck, and stepped each frame as EM_SUB.C Rot_neck at the record's speeds within 0x200 and 0x138; the body turn is the work's own facing (the root part's and the clip's own neck turn taken as 0), eyes taken at 2600 units up, and mode 6 (auto) looks ahead instead of picking a target
 0x42	approximate	clears Neck_flg as Plc_ret does; the Type bits are not kept here
 0x43	matched	a work RE-Play doesn't keep counts as a skip
-0x44	approximate	not compared line by line yet
+0x44	approximate	Em_no + 2 is the work (0xFF the partner's) with the fields the game gives it; Timer0/1 (Motion, Ctr_flg) and Neck_flg are not kept, and the model loads by the host
 0x45	approximate	not compared line by line yet
-0x46	approximate	not compared line by line yet
+0x46	matched	kind, check bits and the 6 data bytes of zone ins[1] as the game rewrites them; its place and shape stay
 0x47	approximate	the zone's handler runs once the frame's scripts finish, not inside the command
 0x48	approximate	not compared line by line yet
 0x49	approximate	not compared line by line yet
@@ -100,8 +100,8 @@
 0x64	approximate	as Sce_espr_on
 0x65	approximate	not compared line by line yet
 0x66	approximate	not compared line by line yet
-0x67	approximate	not compared line by line yet
-0x68	approximate	not compared line by line yet
+0x67	matched	as Aot_set; the four points come from the importer's zone
+0x68	matched	as Door_aot_set, 40 bytes; the four points come from the importer's zone
 0x69	approximate	not compared line by line yet
 0x6A	approximate	not compared line by line yet
 0x6B	approximate	not compared line by line yet
