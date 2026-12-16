@@ -4,13 +4,23 @@
 # are available in standard builds, but the original text remains the default and no pack ships.
 # pe_fonts adds F1 > Font (Original, or a picture from mods/fonts/); Original is the default.
 set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_rewards pe_catalog pe_shops pe_collection pe_wardrobe pe_styles pe_stacks pe_warp pe_quicksave pe_cheats pe_phone pe_randomizer
-    pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_import)   # F1 > Import: source games first, then the page
+    pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_src_ff8 pe_import)   # F1 > Import: source games first, then the page
 if(NOT PE_PS5_GAME)
     list(PREPEND pe_default_mods pe_assets)
     list(REMOVE_ITEM pe_default_mods pe_import)
     list(APPEND pe_default_mods pe_src_ff7 pe_import pe_lang pe_fonts pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
 endif()
 set(PE_MOD_LIST ${pe_default_mods} CACHE STRING "Mods built into the game (folder names)")
+
+# The world layer (PE_RE_PLAY, named for RE-Play, which builds on it): importing what only playing
+# another game's rooms needs (rooms, room logic, doors, items, audio, movies). OFF builds Model Import
+# alone: costumes, weapons and enemies from the other games' discs. ON keeps every current feature.
+option(PE_RE_PLAY "Build the world layer: import other games' rooms, audio and movies" ON)
+if(PE_RE_PLAY)
+    add_compile_definitions(PE_RE_PLAY=1)
+else()
+    list(REMOVE_ITEM PE_MOD_LIST pe_rooms)
+endif()
 
 # Off: a release holds no translated files. Players add .pelang packs themselves (lang/ beside the
 # game, or F1 > Language > Add a translation). ON compiles the languages submitted under
@@ -48,34 +58,77 @@ endif()
 # The importer core (design: Cross-Game Asset Import). Plain C, PC and PS5. Source games register
 # their readers from their own mods (pe_src_<game>); nothing here names a game.
 set(pe_import_core_sources
-    host/import/pe_imp_disc.c       # PS1 disc images: .cue / .bin / .iso, ISO 9660
-    host/import/pe_imp_rofs.c       # RE3 PC rofs*.dat archives, a game folder read like a disc
-    host/import/pe_imp_json.c       # a small bounded JSON reader and writer (no cJSON on PS5)
-    host/import/pe_imp_sha256.c     # store keys
-    host/import/pe_imp_model.c      # the Model type: check, store, load
-    host/import/pe_imp_fit.c        # the fit layer: a Model made fit for one use (docs/IMPORT_MODELS.md)
-    host/import/pe_imp_anim.c       # the Animation type: moves with per-frame events
-    host/import/pe_imp_sound.c      # the Sound type: bounded PCM
-    host/import/pe_imp_song.c       # the Song type: sequenced source music
-    host/import/pe_imp_imageset.c   # the ImageSet type: still pictures (room backgrounds)
-    host/import/pe_imp_spu.c        # shared PS1 sound decoder
-    host/import/pe_imp_seq.c        # PS1 sequences (SEQ + VAB) played as PCM
-    host/import/pe_imp_xa.c         # CD-XA streamed audio: decoding and playback
-    host/import/pe_imp_akao.c       # Square's AKAO sequences (FF7) played as PCM
-    host/import/pe_imp_mdec.c       # MDEC frames (room backgrounds) to RGB
-    host/import/pe_imp_rdt.c        # RE1-3 rooms: doors, trigger zones, items, camera zones
-    host/import/pe_imp_logic.c      # the RoomLogic type: what happens in a room, for the runtime
-    host/import/pe_imp_door.c       # RE door transitions as DoorScene records
-    host/import/pe_imp_items.c      # a game's item table (names, icons)
-    host/import/pe_imp_movie.c      # PS1 STR movies, copied once
-    host/import/pe_imp_pictures.c   # TIM pictures (files, maps) kept as stored, and a TIM decoder
-    host/import/pe_imp_room.c       # Resident Evil PS1 cameras and foreground masks
-    host/import/pe_imp_registry.c   # readers, file patterns, naming tables
-    host/import/pe_imp_store.c      # the extract-once store and the catalog
-    host/import/pe_imp_packs.c      # packs in the format the Wardrobe loads
-    host/import/pe_imp_pe_disc.c    # Aya's bundles and rooms from the player's PE disc images
-    host/import/pe_imp_pe_model.c   # PE models and animation rows: decode, encode, pose
-    host/import/pe_imp_pe_retarget.c)   # Aya's rows on another skeleton; the rows rooms install
+    import/core/pe_imp_disc.c       # PS1 disc images: .cue / .bin / .iso, ISO 9660
+    import/core/pe_imp_disc_pool.c  # per-thread LRU pool of open disc handles for on-demand loads
+    import/core/pe_imp_scan_mt.c    # host-free parallel-for runner for deterministic disc scanning
+    import/core/pe_imp_rofs.c       # RE3 PC rofs*.dat archives, a game folder read like a disc
+    import/core/pe_imp_ff8_img.c    # FF8 PS1 FF8DISC?.IMG monolithic archive virtual entries
+    import/core/pe_imp_json.c       # a small bounded JSON reader and writer (no cJSON on PS5)
+    import/core/pe_imp_sha256.c     # store keys
+    import/core/pe_imp_model.c      # the Model type: check, store, load
+    import/core/pe_imp_fit.c        # the fit layer: a Model made fit for one use (docs/IMPORT_MODELS.md)
+    import/core/pe_imp_bake.c       # colour faces (FF7) baked into texture, for the fit layer and viewers
+    import/core/pe_imp_rig.c        # guest rigs on a host's skeleton (joints to bones)
+    import/core/pe_imp_anim.c       # the Animation type: moves with per-frame events
+    import/core/pe_imp_sound.c      # the Sound type: bounded PCM
+    import/core/pe_imp_song.c       # the Song type: sequenced source music
+    import/core/pe_imp_imageset.c   # the ImageSet type: still pictures (room backgrounds)
+    import/core/pe_imp_spu.c        # shared PS1 sound decoder
+    import/core/pe_imp_seq.c        # PS1 sequences (SEQ + VAB) played as PCM
+    import/core/pe_imp_xa.c         # CD-XA streamed audio: decoding and playback
+    import/core/pe_imp_akao.c       # Square's AKAO sequences (FF7) played as PCM
+    import/core/pe_imp_guess.c      # an enemy profile guessed from a model's moves; profile.json
+    import/core/pe_imp_registry.c   # readers, file patterns, naming tables
+    import/core/pe_imp_store.c      # the extract-once store and the catalog
+    import/core/pe_imp_packs.c)     # packs in the format the Wardrobe loads
+# The importer's PE1 targets: Parasite Eve's own formats, outside the game-neutral core. PE2 adds
+# import/targets/pe2 beside it. Their header (pe_imp_pe.h) is for PE1 code only; the portability
+# check refuses it in the core.
+set(pe_import_pe1_sources
+    import/targets/pe1/pe_imp_pe_disc.c    # Aya's bundles and rooms from the player's PE disc images
+    import/targets/pe1/pe_imp_pe_model.c   # PE models and animation rows: decode, encode, pose
+    import/targets/pe1/pe_imp_pe_retarget.c)   # Aya's rows on another skeleton; the rows rooms install
+include_directories(import/targets/pe1)
+
+# The importer's RE-Play half (PE_RE_PLAY): what only playing an imported game needs. The core and
+# the model readers never include these headers; pe-import-core can't see them.
+set(pe_import_world_sources
+    import/world/pe_imp_mdec.c      # MDEC frames (room backgrounds) to RGB
+    import/world/pe_imp_rdt.c       # RE1-3 rooms: doors, trigger zones, items, camera zones
+    import/world/pe_imp_logic.c     # the RoomLogic type: what happens in a room, for the runtime
+    import/world/pe_imp_door.c      # RE door transitions as DoorScene records
+    import/world/pe_imp_items.c     # a game's item table (names, icons)
+    import/world/pe_imp_movie.c     # PS1 STR movies, streamed from the disc
+    import/world/pe_imp_pictures.c  # TIM pictures (files, maps) kept as stored, and a TIM decoder
+    import/world/pe_imp_room.c      # Resident Evil PS1 cameras and foreground masks
+    import/world/pe_imp_world_types.c)   # those types' store loaders (pe_imp_add_type)
+
+# Tests link everything; the game links the world half only with PE_RE_PLAY.
+set(pe_import_sources ${pe_import_core_sources} ${pe_import_world_sources} ${pe_import_pe1_sources})
+
+set(pe_re_portability_check "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckRePortability.cmake")
+add_custom_target(pe-re-portability
+    COMMAND "${CMAKE_COMMAND}" -P "${pe_re_portability_check}"
+    COMMENT "Check that the shared RE code has no PE1 dependencies"
+    VERBATIM)
+if(BUILD_TESTING)
+    add_test(NAME mod-re-portability COMMAND "${CMAKE_COMMAND}" -P "${pe_re_portability_check}")
+    add_test(NAME mod-re-portability-guard
+        COMMAND "${CMAKE_COMMAND}" "-Dguard=${pe_re_portability_check}"
+            -P "${PROJECT_SOURCE_DIR}/tests/pe_re_portability_guard_test.cmake")
+endif()
+
+add_library(pe-import-core OBJECT ${pe_import_core_sources})
+target_include_directories(pe-import-core PRIVATE import/core)
+# pe_imp_mdec.c builds its tables once across threads with SDL's init-state helpers.
+target_include_directories(pe-import-core PRIVATE "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+add_dependencies(pe-import-core pe-re-portability)
+if(PE_RE_PLAY OR BUILD_TESTING)
+    add_library(pe-import-world OBJECT ${pe_import_world_sources})
+    target_include_directories(pe-import-world PRIVATE import/core import/world)
+    target_include_directories(pe-import-world PRIVATE "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+    add_dependencies(pe-import-world pe-re-portability)
+endif()
 
 set(pe_debug_sources
     host/pe_debug_control.c
@@ -93,9 +146,13 @@ set(pe_debug_sources
 )
 
 set(pe_host_sources
-    host/pe_mod_host.c      # registry, hooks, services, events, logs
+    host/pe_trip_result.c
+    host/pe_battle_space.c  # where an imported room's battle is fought (docs/RE_PLAY_BATTLES.md)
+    host/pe_mod_core.c      # hooks, services, events, files, logs (any host)
+    host/pe_mod_host.c      # PE1 backend: which mods run, saves around hooks
     host/pe_mod_menu.c      # Mods panel rows and pe_mods.ini
-    host/pe_mod_panel.c     # the F1 panel: navigation and input
+    host/pe_mod_panel_core.c # the F1 panel: host-neutral navigation and page model
+    host/pe_mod_panel.c     # the F1 panel: SDL3/PsyZ renderer and modal input
     host/pe_combat_presets.c # combined presets; features retain their own settings
     host/pe_pages.c         # PE Enhancements page layout
     host/pe_game.c          # game access helpers
@@ -104,7 +161,10 @@ set(pe_host_sources
     host/pe_main_menu.c     # extra rows in Aya's main menu, screens from game widgets
     host/pe_equip_sync.c    # edited equipment reaches the next battle
     host/pe_save_query.c
-    host/pe_save.c          # mods' per-save data: records the host saves, loads and carries
+    host/pe_save_core.c     # host-neutral PEMC mod save container (any host)
+    host/pe_tex_mgr.c       # model textures in the renderer's extra banks (any host)
+    host/pe_tex_host_pe1.c  # PE1's: the "texture_memory" service
+    host/pe_save.c          # mods' per-save data: PE1 card-tail backend and legacy window
     host/pe_recovery_snapshot.c
     host/pe_legacy_guard.c
     host/pe_api_native.c
@@ -118,7 +178,7 @@ set(pe_host_sources
     host/pe_economy_policy.c
     host/pe_content_api.c
     host/pe_registry.c      # mods' definitions: collected at start, sealed, then read-only
-    ${pe_import_core_sources}   # the importer core: other games' disc images, import mode only
+    ${pe_import_pe1_sources}  # the PE1 output formats
     ${pe_debug_sources}    # opt-in transport and independently compiled command modules
     host/pe_present.c       # image presenter: pictures pasted into the finished frame
     host/pe_disc_assets.c   # read-only game data from the player's disc (rooms)
@@ -150,8 +210,24 @@ set(pe_mod_sources ${pe_host_sources})
 set(pe_mod_decls "")
 set(pe_mod_refs "")
 foreach(mod IN LISTS pe_enabled_mods)
-    file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/*.c)
-    list(APPEND pe_mod_sources ${mod_files})
+    if(mod STREQUAL "pe_enemy_import")
+        file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_enemy_import/*.c)
+        list(APPEND pe_mod_sources ${mod_files}
+            pe_enemy_import/hosts/pe1/pe_enemy_import.c pe_enemy_import/hosts/pe1/pe_enemy_battle.c)
+    elseif(mod STREQUAL "pe_import")
+        file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
+        list(APPEND pe_mod_sources ${mod_files} pe_import/hosts/pe1/import_host_pe1.c)   # the menu, then its PE1 adapter
+        if(PE_RE_PLAY)
+            list(APPEND pe_mod_sources pe_import/rooms/pe_import_rooms.c)   # F1 > Import > Rooms
+        endif()
+    else()
+        file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/*.c)
+        list(APPEND pe_mod_sources ${mod_files})
+        if(PE_RE_PLAY AND IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/world)   # a source game's RE-Play readers
+            file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/world/*.c)
+            list(APPEND pe_mod_sources ${mod_files})
+        endif()
+    endif()
     string(APPEND pe_mod_decls "extern const PeMod pe_mod_${mod};\n")
     string(APPEND pe_mod_refs "    &pe_mod_${mod},\n")
 endforeach()
@@ -209,8 +285,19 @@ if("pe_fonts" IN_LIST PE_MOD_LIST)
 endif()
 
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
-target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host host/import
+
+# The game and the full-runtime test executables need the same mod objects.
+set(pe_mod_runtime_objects $<TARGET_OBJECTS:pe-mods> $<TARGET_OBJECTS:pe-import-core>)
+if(PE_RE_PLAY)
+    list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-import-world>)
+endif()
+set(pe_mod_runtime_objects "${pe_mod_runtime_objects}" PARENT_SCOPE)
+add_dependencies(pe-mods pe-re-portability)
+target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host import/core pe_import
     "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+if(PE_RE_PLAY)
+    target_include_directories(pe-mods PRIVATE import/world)
+endif()
 target_compile_definitions(pe-mods PRIVATE __psyz PE_COMBAT_PRESETS=1)
 if(PE_MELEE_PROTOTYPE)
     target_compile_definitions(pe-mods PRIVATE PE_MELEE_PROTOTYPE=1)
@@ -265,7 +352,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-mod-settings PRIVATE psyz)
     add_test(NAME mod-settings-save-safety COMMAND test-mod-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-evidence")
 
-    add_executable(test-mod-crash-tail ${PROJECT_SOURCE_DIR}/tests/pe_mod_crash_tail_test.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+    add_executable(test-mod-crash-tail ${PROJECT_SOURCE_DIR}/tests/pe_mod_crash_tail_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-crash-tail PRIVATE ${PROJECT_SOURCE_DIR}/include host
@@ -275,7 +362,7 @@ if(BUILD_TESTING)
     add_test(NAME mod-crash-save-tail COMMAND test-mod-crash-tail)
 
     add_executable(test-mod-econ-store ${PROJECT_SOURCE_DIR}/tests/pe_mod_econ_store_test.c pe_economy/pe_econ_store.c pe_economy/pe_econ_config.c pe_economy/pe_econ_engine.c
-        host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+        host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-econ-store PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_economy
@@ -285,7 +372,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-mod-econ-store PRIVATE psyz)
     add_test(NAME mod-econ-store COMMAND test-mod-econ-store)
 
-    add_executable(test-mod-alone-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_alone_save_test.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+    add_executable(test-mod-alone-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_alone_save_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-alone-save PRIVATE ${PROJECT_SOURCE_DIR}/include host
@@ -324,6 +411,20 @@ if(BUILD_TESTING)
     target_compile_definitions(test-mod-save PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-save PRIVATE psyz)
     add_test(NAME mod-save-records COMMAND test-mod-save)
+    add_executable(test-mod-save-core ${PROJECT_SOURCE_DIR}/tests/pe_save_core_test.c host/pe_save_core.c)
+    set_property(TARGET test-mod-save-core PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
+    target_compile_options(test-mod-save-core PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    add_test(NAME mod-save-core COMMAND test-mod-save-core)
+    add_executable(test-tex-mgr ${PROJECT_SOURCE_DIR}/tests/pe_tex_mgr_test.c host/pe_tex_mgr.c)
+    set_property(TARGET test-tex-mgr PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
+    add_executable(test-tex-host ${PROJECT_SOURCE_DIR}/tests/pe_tex_host_test.c host/pe_tex_host_pe1.c host/pe_tex_mgr.c)
+    set_property(TARGET test-tex-host PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test-tex-host PRIVATE __psyz PE_MODS=1)
+    foreach(target test-tex-mgr test-tex-host)
+        target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    endforeach()
+    add_test(NAME mod-tex-mgr COMMAND test-tex-mgr)
+    add_test(NAME mod-tex-host COMMAND test-tex-host)
     add_executable(test-portable-checkpoint ${PROJECT_SOURCE_DIR}/tests/pe_checkpoint_portable_test.c
         host/pe_save.c host/pe_extension_store.c)
     target_include_directories(test-portable-checkpoint PRIVATE ${PROJECT_SOURCE_DIR}/include host)
@@ -385,7 +486,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
@@ -411,7 +512,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
@@ -435,13 +536,13 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
         $<TARGET_OBJECTS:parasite-eve-original-shadow>)
     target_include_directories(test-mod-randomizer-models PRIVATE ${PROJECT_SOURCE_DIR}/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer ${CMAKE_CURRENT_SOURCE_DIR}/host "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-models PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-models PRIVATE psyz)
     if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
@@ -458,7 +559,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
@@ -645,107 +746,124 @@ if(BUILD_TESTING)
     add_test(NAME mod-skin-write COMMAND ${Python3_EXECUTABLE} -I
         ${PROJECT_SOURCE_DIR}/tests/skin_write.py $<TARGET_FILE:test-skin-write>)
     # Importer core and the RE2 reader on made-up data; PE_TEST_RE2_DISC adds the real disc.
-    pe_feature_test(import ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_test.c ${pe_import_core_sources}
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_sound.c pe_src_re2/pe_src_re2_music.c)
-    target_include_directories(test-mod-import PRIVATE host/import pe_src_re2)
+    pe_feature_test(import ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_test.c ${pe_import_sources}
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/world/pe_src_re2_music.c)
+    target_include_directories(test-mod-import PRIVATE import/core pe_src_re2)
     if(NOT PE_PS5_GAME)
         pe_feature_test(assets ${PROJECT_SOURCE_DIR}/tests/pe_mod_assets_test.c
-            pe_assets/pe_assets.c ${pe_import_core_sources})
-        target_include_directories(test-mod-assets PRIVATE host/import)
+            pe_assets/pe_assets.c ${pe_import_sources})
+        target_include_directories(test-mod-assets PRIVATE import/core)
     endif()
     # The RE3 reader on a made-up person; PE_TEST_RE3_DISC adds every player file on the disc.
-    pe_feature_test(re3 ${PROJECT_SOURCE_DIR}/tests/pe_mod_re3_test.c ${pe_import_core_sources}
-        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_objects.c)
-    target_include_directories(test-mod-re3 PRIVATE host/import pe_src_re3)
+    pe_feature_test(re3 ${PROJECT_SOURCE_DIR}/tests/pe_mod_re3_test.c ${pe_import_sources}
+        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+    target_include_directories(test-mod-re3 PRIVATE import/core pe_src_re3)
     # RE3's enemies: the PC folder (rofs archives), EMD models with their moves, enemy sound banks,
     # on made-up data; PE_TEST_RE3_PC (the RE3 PC folder) adds Nemesis (EM34, E_34) read for real.
-    pe_feature_test(re3-enemy ${PROJECT_SOURCE_DIR}/tests/pe_mod_re3_enemy_test.c ${pe_import_core_sources}
-        pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_objects.c)
-    target_include_directories(test-mod-re3-enemy PRIVATE host/import pe_src_re3)
+    pe_feature_test(re3-enemy ${PROJECT_SOURCE_DIR}/tests/pe_mod_re3_enemy_test.c ${pe_import_sources}
+        pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+    target_include_directories(test-mod-re3-enemy PRIVATE import/core pe_src_re3)
     set_tests_properties(mod-re3-enemy PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     # The RE1 reader on a made-up person; PE_TEST_RE1_DISC adds the four people on the disc.
-    pe_feature_test(re1 ${PROJECT_SOURCE_DIR}/tests/pe_mod_re1_test.c ${pe_import_core_sources}
-        pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c)
-    target_include_directories(test-mod-re1 PRIVATE host/import pe_src_re1)
+    pe_feature_test(re1 ${PROJECT_SOURCE_DIR}/tests/pe_mod_re1_test.c ${pe_import_sources}
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c)
+    target_include_directories(test-mod-re1 PRIVATE import/core pe_src_re1)
     # The Dino Crisis reader on a made-up archive; PE_TEST_DC1_DISC adds Regina's four outfits.
-    pe_feature_test(dc1 ${PROJECT_SOURCE_DIR}/tests/pe_mod_dc1_test.c ${pe_import_core_sources}
-        pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/pe_src_dc1_sound.c)
-    target_include_directories(test-mod-dc1 PRIVATE host/import pe_src_dc1)
+    pe_feature_test(dc1 ${PROJECT_SOURCE_DIR}/tests/pe_mod_dc1_test.c ${pe_import_sources}
+        pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/world/pe_src_dc1_sound.c)
+    target_include_directories(test-mod-dc1 PRIVATE import/core pe_src_dc1)
+    # The FF8 battle character reader on a made-up .DAT; PE_TEST_FF8_DISC adds all 17 party models,
+    # and with PE_TEST_DISC builds them as PE1 Wardrobe costumes.
+    pe_feature_test(ff8 ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff8_test.c ${pe_import_sources}
+        pe_src_ff8/pe_src_ff8_model.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-ff8 PRIVATE import/core pe_src_ff8)
+    target_compile_definitions(test-mod-ff8 PRIVATE PE_FF8_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+    set_tests_properties(mod-ff8 PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 600)
     # Music playback on made-up songs; PE_TEST_RE2_DISC adds RE2's MAIN00 (PE_TEST_SEQ_WAV writes it out).
-    pe_feature_test(seq ${PROJECT_SOURCE_DIR}/tests/pe_mod_seq_test.c ${pe_import_core_sources}
-        pe_src_re2/pe_src_re2_music.c pe_src_re1/pe_src_re1_music.c pe_src_re3/pe_src_re3_music.c)
-    target_include_directories(test-mod-seq PRIVATE host/import pe_src_re2 pe_src_re1 pe_src_re3)
+    pe_feature_test(seq ${PROJECT_SOURCE_DIR}/tests/pe_mod_seq_test.c ${pe_import_sources}
+        pe_src_re2/world/pe_src_re2_music.c pe_src_re1/world/pe_src_re1_music.c pe_src_re3/world/pe_src_re3_music.c)
+    target_include_directories(test-mod-seq PRIVATE import/core pe_src_re2 pe_src_re1 pe_src_re3)
     # Streamed (CD-XA) audio on made-up sectors; PE_TEST_DC1_DISC adds Dino Crisis's music.
-    pe_feature_test(xa ${PROJECT_SOURCE_DIR}/tests/pe_mod_xa_test.c ${pe_import_core_sources}
-        pe_src_dc1/pe_src_dc1_music.c)
-    target_include_directories(test-mod-xa PRIVATE host/import pe_src_dc1)
+    pe_feature_test(xa ${PROJECT_SOURCE_DIR}/tests/pe_mod_xa_test.c ${pe_import_sources}
+        pe_src_dc1/world/pe_src_dc1_music.c)
+    target_include_directories(test-mod-xa PRIVATE import/core pe_src_dc1)
     # AKAO (FF7) playback on made-up songs; PE_TEST_FF7_DISC adds FF7 CD1's music.
-    pe_feature_test(akao ${PROJECT_SOURCE_DIR}/tests/pe_mod_akao_test.c ${pe_import_core_sources}
-        pe_src_ff7/pe_src_ff7.c pe_src_ff7/pe_src_ff7_music.c)
-    target_include_directories(test-mod-akao PRIVATE host/import pe_src_ff7)
+    pe_feature_test(akao ${PROJECT_SOURCE_DIR}/tests/pe_mod_akao_test.c ${pe_import_sources}
+        pe_src_ff7/pe_src_ff7.c pe_src_ff7/world/pe_src_ff7_world.c pe_src_ff7/world/pe_src_ff7_instruments.c pe_src_ff7/world/pe_src_ff7_music.c pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c)
+    target_include_directories(test-mod-akao PRIVATE import/core pe_src_ff7)
+    # FF7's people (battle and field models) and colour faces on made-up models; PE_TEST_FF7_DISC
+    # reads Cloud's from disc 1, and with PE_TEST_DISC builds them as costumes.
+    pe_feature_test(ff7-model ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff7_model_test.c ${pe_import_sources}
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/world/pe_src_ff7_music.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-ff7-model PRIVATE import/core pe_src_ff7)
+    target_compile_definitions(test-mod-ff7-model PRIVATE PE_FF7_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+    set_tests_properties(mod-ff7-model PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 600)
     # MDEC frames and room backgrounds; PE_TEST_RE1/2/3_DISC decode every room view on those discs
     # (PE_TEST_ROOMS_DIR writes them out).
-    pe_feature_test(mdec ${PROJECT_SOURCE_DIR}/tests/pe_mod_mdec_test.c ${pe_import_core_sources}
-        pe_src_re1/pe_src_re1_rooms.c pe_src_re2/pe_src_re2_rooms.c pe_src_re3/pe_src_re3_rooms.c
+    pe_feature_test(mdec ${PROJECT_SOURCE_DIR}/tests/pe_mod_mdec_test.c ${pe_import_sources}
+        pe_src_re1/world/pe_src_re1_rooms.c pe_src_re2/world/pe_src_re2_rooms.c pe_src_re3/world/pe_src_re3_rooms.c
         ${PROJECT_SOURCE_DIR}/src/overlays/mdec_diag/vlc_build.c)
-    target_include_directories(test-mod-mdec PRIVATE host/import pe_src_re1 pe_src_re2 pe_src_re3)
+    target_include_directories(test-mod-mdec PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3)
     # RE2/RE3 room logic on a made-up room; PE_TEST_RE2_DISC / PE_TEST_RE3_DISC read every room's scripts.
-    pe_feature_test(rdt ${PROJECT_SOURCE_DIR}/tests/pe_mod_rdt_test.c ${pe_import_core_sources}
-        pe_src_re2/pe_src_re2_logic.c pe_src_re1/pe_src_re1_door.c pe_src_re2/pe_src_re2_door.c pe_src_re3/pe_src_re3_door.c
-        pe_src_re1/pe_src_re1_items.c pe_src_re2/pe_src_re2_items.c pe_src_re3/pe_src_re3_items.c pe_src_re3/pe_src_re3_logic.c pe_src_re3/pe_src_re3_music.c
-        pe_src_re1/pe_src_re1_movies.c pe_src_re2/pe_src_re2_movies.c pe_src_re3/pe_src_re3_movies.c
-        pe_src_re1/pe_src_re1_files.c pe_src_re2/pe_src_re2_files.c pe_src_re3/pe_src_re3_files.c
-        pe_src_re2/pe_src_re2_objects.c pe_src_re2/pe_src_re2_pld.c pe_src_re3/pe_src_re3_objects.c pe_src_re1/pe_src_re1_objects.c
-        pe_src_re2/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_emd.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_logic.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_pld.c
+    pe_feature_test(rdt ${PROJECT_SOURCE_DIR}/tests/pe_mod_rdt_test.c ${pe_import_sources}
+        pe_src_re2/world/pe_src_re2_logic.c pe_src_re1/world/pe_src_re1_door.c pe_src_re2/world/pe_src_re2_door.c pe_src_re3/world/pe_src_re3_door.c
+        pe_src_re1/world/pe_src_re1_items.c pe_src_re2/world/pe_src_re2_items.c pe_src_re3/world/pe_src_re3_items.c pe_src_re3/world/pe_src_re3_logic.c pe_src_re3/world/pe_src_re3_music.c
+        pe_src_re1/world/pe_src_re1_movies.c pe_src_re2/world/pe_src_re2_movies.c pe_src_re3/world/pe_src_re3_movies.c
+        pe_src_re1/world/pe_src_re1_files.c pe_src_re2/world/pe_src_re2_files.c pe_src_re3/world/pe_src_re3_files.c
+        pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/pe_src_re2_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c pe_src_re1/world/pe_src_re1_objects.c
+        pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c pe_src_re2/pe_src_re2_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_logic.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_pld.c
         ${PROJECT_SOURCE_DIR}/src/overlays/mdec_diag/vlc_build.c)
-    target_include_directories(test-mod-rdt PRIVATE host/import pe_src_re1 pe_src_re2 pe_src_re3)
+    target_include_directories(test-mod-rdt PRIVATE host import/core pe_src_re1 pe_src_re2 pe_src_re3)
     # The fit layer on made-up models (no disc): people, refusals with reasons, what each use drops.
     pe_feature_test(fit ${PROJECT_SOURCE_DIR}/tests/pe_mod_fit_test.c ${pe_import_core_sources})
-    target_include_directories(test-mod-fit PRIVATE host/import)
+    target_include_directories(test-mod-fit PRIVATE import/core)
     # The Wardrobe's weapons on view: imported models as viewer models (made-up), and with
     # PE_TEST_DISC / PE_TEST_RE1/2/3_DISC Aya's held gun and the RE games' weapons, listed by name and
     # drawn as the screen draws them (PE_TEST_WEAPONS_ALL: every one).
     pe_feature_test(weapon-view ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_view_test.c ${pe_import_core_sources}
         host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/adapters/pe1/pe1_weapons.c
-        pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_rbj.c
-        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_objects.c)
-    target_include_directories(test-mod-weapon-view PRIVATE host/import pe_src_re1 pe_src_re2 pe_src_re3 pe_wardrobe)
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+    target_include_directories(test-mod-weapon-view PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_wardrobe)
     set_tests_properties(mod-weapon-view PROPERTIES TIMEOUT 600 ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     # Model audit (not pass/fail): every Model on PE_TEST_RE1/2/3_DISC checked and measured into a CSV
     # (PE_AUDIT_OUT), to plan the model clean-up layer. Run by hand: build test-mod-model-audit, run it.
-    pe_feature_test(model-audit ${PROJECT_SOURCE_DIR}/tests/pe_model_audit.c ${pe_import_core_sources}
-        pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1_objects.c
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_objects.c pe_src_re2/pe_src_re2_rbj.c
-        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_objects.c)
-    target_include_directories(test-mod-model-audit PRIVATE host/import pe_src_re1 pe_src_re2 pe_src_re3)
+    pe_feature_test(model-audit ${PROJECT_SOURCE_DIR}/tests/pe_model_audit.c ${pe_import_sources}
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/world/pe_src_re1_objects.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+    target_include_directories(test-mod-model-audit PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3)
     # The skins builder against tools/re2-skin's output: needs PE_TEST_DISC and PE_TEST_RE2_DISC.
-    pe_feature_test(skin-build ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_build_test.c ${pe_import_core_sources}
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_rbj.c
+    pe_feature_test(skin-build ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_build_test.c ${pe_import_sources}
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
         pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
-    target_include_directories(test-mod-skin-build PRIVATE host/import pe_src_re2)
+    target_include_directories(test-mod-skin-build PRIVATE import/core pe_src_re2)
     target_compile_definitions(test-mod-skin-build PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
     set_tests_properties(mod-skin-build PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
     # Parasite Eve's own characters as skins against build_skin.py: needs PE_TEST_DISC and/or PE_TEST_JP_DISC.
-    pe_feature_test(pe1-npc-skin ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_npc_skin_test.c ${pe_import_core_sources}
+    pe_feature_test(pe1-npc-skin ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_npc_skin_test.c ${pe_import_sources}
         pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
         pe_wardrobe/adapters/pe1/pe1_disc_layout.c
         pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
-    target_include_directories(test-mod-pe1-npc-skin PRIVATE host/import pe_wardrobe)
+    target_include_directories(test-mod-pe1-npc-skin PRIVATE import/core pe_wardrobe)
     set_tests_properties(mod-pe1-npc-skin PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
     if(TARGET pe_download_json AND TARGET pe_download_zip)
         # F1 > Import's scan and build, then the Wardrobe's pack reader loading the result.
-        pe_feature_test(import-flow ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_flow_test.c ${pe_import_core_sources}
-            pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_sound.c pe_src_re1/pe_src_re1_music.c pe_src_re1/pe_src_re1_rooms.c pe_src_re1/pe_src_re1_logic.c pe_src_re1/pe_src_re1_door.c pe_src_re1/pe_src_re1_items.c pe_src_re1/pe_src_re1_movies.c pe_src_re1/pe_src_re1_files.c pe_src_re1/pe_src_re1_objects.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1.c pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_sound.c pe_src_re2/pe_src_re2_music.c pe_src_re2/pe_src_re2_rooms.c pe_src_re2/pe_src_re2_logic.c pe_src_re2/pe_src_re2_door.c pe_src_re2/pe_src_re2_items.c pe_src_re2/pe_src_re2_movies.c pe_src_re2/pe_src_re2_files.c pe_src_re2/pe_src_re2_objects.c pe_src_re2/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2.c
-            pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_sound.c pe_src_re3/pe_src_re3_music.c pe_src_re3/pe_src_re3_rooms.c pe_src_re3/pe_src_re3_logic.c pe_src_re3/pe_src_re3_door.c pe_src_re3/pe_src_re3_items.c pe_src_re3/pe_src_re3_movies.c pe_src_re3/pe_src_re3_files.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3.c
-            pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c
-            pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/pe_src_dc1_sound.c pe_src_dc1/pe_src_dc1_music.c pe_src_dc1/pe_src_dc1.c
+        pe_feature_test(import-flow ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_flow_test.c ${pe_import_sources}
+            pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_sound.c pe_src_re1/world/pe_src_re1_music.c pe_src_re1/world/pe_src_re1_rooms.c pe_src_re1/world/pe_src_re1_logic.c pe_src_re1/world/pe_src_re1_door.c pe_src_re1/world/pe_src_re1_items.c pe_src_re1/world/pe_src_re1_movies.c pe_src_re1/world/pe_src_re1_files.c pe_src_re1/world/pe_src_re1_objects.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/pe_src_re1.c pe_src_re1/world/pe_src_re1_world.c pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/world/pe_src_re2_music.c pe_src_re2/world/pe_src_re2_rooms.c pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_door.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_movies.c pe_src_re2/world/pe_src_re2_files.c pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2.c pe_src_re2/world/pe_src_re2_world.c pe_src_re2/pe_src_re2_enemies.c
+            pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_sound.c pe_src_re3/world/pe_src_re3_music.c pe_src_re3/world/pe_src_re3_rooms.c pe_src_re3/world/pe_src_re3_logic.c pe_src_re3/world/pe_src_re3_door.c pe_src_re3/world/pe_src_re3_items.c pe_src_re3/world/pe_src_re3_movies.c pe_src_re3/world/pe_src_re3_files.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c pe_src_re3/pe_src_re3.c pe_src_re3/world/pe_src_re3_world.c
+            pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c
+            pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/world/pe_src_dc1_sound.c pe_src_dc1/world/pe_src_dc1_music.c pe_src_dc1/pe_src_dc1.c pe_src_dc1/world/pe_src_dc1_world.c
             pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_wardrobe_game.c
-            pe_wardrobe/pe_packs.c pe_import/pe_import_job.c)
-        target_include_directories(test-mod-import-flow PRIVATE host/import pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_import)
+            pe_wardrobe/pe_packs.c pe_import/pe_import_job.c
+            pe_enemy_import/pe_enemy_pack.c pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_target.c)
+        target_include_directories(test-mod-import-flow PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_import pe_enemy_import)
         target_compile_definitions(test-mod-import-flow PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
         target_link_libraries(test-mod-import-flow PRIVATE pe_download_json pe_download_zip)
-        set_tests_properties(mod-import-flow PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600
+        set_tests_properties(mod-import-flow PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800
             ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     endif()
 endif()
@@ -773,6 +891,7 @@ if(BUILD_TESTING)
     pe_feature_test(combat-presets ${PROJECT_SOURCE_DIR}/tests/pe_combat_presets_test.c host/pe_combat_presets.c)
     target_compile_definitions(test-mod-combat-presets PRIVATE PE_COMBAT_PRESETS=1)
     pe_feature_test(encounter ${PROJECT_SOURCE_DIR}/tests/pe_encounter_test.c host/pe_encounter.c)   # random-encounter spots
+    pe_feature_test(battle-space ${PROJECT_SOURCE_DIR}/tests/pe_battle_space_test.c host/pe_battle_space.c)   # T1, T2
 endif()
 if(BUILD_TESTING AND "pe_enemy_import" IN_LIST PE_MOD_LIST)
     # Imported enemy packs: loading, refusals, posing; with PE_TEST_ENEMY_PACK also a real pack.
@@ -783,11 +902,20 @@ if(BUILD_TESTING AND "pe_enemy_import" IN_LIST PE_MOD_LIST)
     # The enemies builder: a made-up model and moves -> a pack that loads back (events, sounds, hit
     # frames); PE_TEST_RE3_PC adds Nemesis built from the RE3 PC folder through the importer's store.
     pe_feature_test(enemy-build ${PROJECT_SOURCE_DIR}/tests/pe_enemy_build_test.c pe_enemy_import/pe_enemy_build.c
-        pe_enemy_import/pe_enemy_pack.c ${pe_import_core_sources}
-        pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_objects.c)
-    target_include_directories(test-mod-enemy-build PRIVATE pe_enemy_import host/import pe_src_re3)
+        pe_enemy_import/pe_enemy_pack.c ${pe_import_sources}
+        pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+    target_include_directories(test-mod-enemy-build PRIVATE pe_enemy_import import/core pe_src_re3)
     target_link_libraries(test-mod-enemy-build PRIVATE pe_download_json)
     set_tests_properties(mod-enemy-build PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 300)
+    # The profile guesser: idle, walk, hurt, die and attacks picked from a model's own moves.
+    pe_feature_test(enemy-guess ${PROJECT_SOURCE_DIR}/tests/pe_enemy_guess_test.c
+        pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_pack.c ${pe_import_core_sources}
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/world/pe_src_re1_objects.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+    target_include_directories(test-mod-enemy-guess PRIVATE pe_enemy_import import/core pe_src_re1 pe_src_re2 pe_src_re3)
+    target_link_libraries(test-mod-enemy-guess PRIVATE pe_download_json)
+    set_tests_properties(mod-enemy-guess PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 300)
 endif()
 if(BUILD_TESTING AND "pe_phone" IN_LIST PE_MOD_LIST)
     # The pure core and the game's own pack; the game side is covered by pe-native-debug's
@@ -804,7 +932,7 @@ if(BUILD_TESTING AND "pe_phone" IN_LIST PE_MOD_LIST)
         PE_PHONE_PACK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/pe_phone/calls/pe1")
 endif()
 if(BUILD_TESTING)
-    pe_feature_test(title-choice ${PROJECT_SOURCE_DIR}/tests/pe_mod_title_choice_test.c)
+    pe_feature_test(title-choice ${PROJECT_SOURCE_DIR}/tests/pe_mod_title_choice_test.c host/pe_mod_panel_core.c)
 endif()
 if(BUILD_TESTING AND "pe_challenges" IN_LIST pe_enabled_mods)   # opt-in: usually via PE_EXTRA_MODS
     pe_feature_test(challenge-start ${PROJECT_SOURCE_DIR}/tests/pe_mod_challenge_start_test.c)
@@ -825,7 +953,7 @@ if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     set_tests_properties(mod-packs PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     pe_feature_test(wardrobe-port ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_port_test.c
         pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_packs.c pe_wardrobe/pe_skin_quant.c)
-    target_include_directories(test-mod-wardrobe-port PRIVATE host/import)
+    target_include_directories(test-mod-wardrobe-port PRIVATE import/core)
     target_link_libraries(test-mod-wardrobe-port PRIVATE pe_download_json pe_download_zip)
     set_tests_properties(mod-wardrobe-port PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 endif()
@@ -833,8 +961,8 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST AND "pe_wardrobe" IN_LI
     pe_feature_test(collection ${PROJECT_SOURCE_DIR}/tests/pe_mod_collection_test.c pe_collection/pe_collection.c pe_collection/pe_profile.c pe_collection/pe_bestiary.c pe_collection/pe_pack_pe1.c
         pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c
         pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c pe_wardrobe/adapters/pe1/pe1_costumes.c
-        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c host/pe_preview_graphics.c ${pe_import_core_sources})
-    target_include_directories(test-mod-collection PRIVATE host/import)
+        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c host/pe_preview_graphics.c ${pe_import_sources})   # the Wardrobe registers the skins target
+    target_include_directories(test-mod-collection PRIVATE import/core)
     set_tests_properties(mod-collection PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST)
@@ -843,8 +971,8 @@ if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST)
     pe_feature_test(present ${PROJECT_SOURCE_DIR}/tests/pe_mod_present_test.c host/pe_present.c)
     pe_feature_test(pe1-skins ${PROJECT_SOURCE_DIR}/tests/pe_mod_pe1_skins_test.c pe_wardrobe/adapters/pe1/pe1_disc_builder.c
         pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
-        pe_wardrobe/adapters/pe1/pe1_disc_layout.c ${pe_import_core_sources})
-    target_include_directories(test-mod-pe1-skins PRIVATE host/import pe_wardrobe)
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c ${pe_import_sources})
+    target_include_directories(test-mod-pe1-skins PRIVATE import/core import/targets/pe1 pe_wardrobe)
     pe_feature_test(stage ${PROJECT_SOURCE_DIR}/tests/pe_mod_stage_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
     pe_feature_test(preview-graphics ${PROJECT_SOURCE_DIR}/tests/pe_mod_preview_graphics_test.c host/pe_model_stage.c host/pe_preview_graphics.c)
 endif()
@@ -961,3 +1089,11 @@ if(BUILD_TESTING)
             ${PROJECT_SOURCE_DIR}/tests/pe_compatibility_export_test.cjs ${CMAKE_CURRENT_BINARY_DIR})
     endif()
 endif()
+
+# Tests read the RE-Play import types whatever PE_RE_PLAY says (they link pe_import_sources).
+get_property(pe_dir_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(t IN LISTS pe_dir_targets)
+    if(t MATCHES "^test-")
+        target_include_directories(${t} PRIVATE import/world)
+    endif()
+endforeach()

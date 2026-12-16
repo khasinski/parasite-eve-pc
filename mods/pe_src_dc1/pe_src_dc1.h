@@ -12,4 +12,8 @@ extern const PeImpReader g_dc1_core_ps1, g_dc1_music_ps1;
 extern const PeImpReader g_dc1_sound_ps1;
 extern const char g_dc1_naming[];
 
+/* RE-Play only (world/pe_src_dc1_world.c): registers the room, audio and movie readers. 0, or 1
+ * (logged) if the importer refused one. */
+int pe_src_dc1_world_init(void);
+
 #endif
