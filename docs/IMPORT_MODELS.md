@@ -4,7 +4,7 @@ How to make an imported model usable by a mod (costumes, enemies, held weapons, 
 where each kind of fix belongs. Read this before changing a model reader, the costume builder,
 the enemy builder, or any mod that shows imported models.
 
-Baseline: feat/pe-import after the fit layer (see `git log -- mods/host/import/pe_imp_fit.c`). The model audit covered RE1 (Director's Cut Dual
+Baseline: feat/pe-import after the fit layer (see `git log -- mods/import/core/pe_imp_fit.c`). The model audit covered RE1 (Director's Cut Dual
 Shock), RE2 disc 1 and RE3: 2,360 models, none failing to load. Results are in
 `PE_Model_Audit_2026-11-19.md` (kept beside the repo; it lists ids and measurements only).
 
@@ -19,7 +19,7 @@ always versioned, always with a reason when something is refused.
 | The problem | Example | Fix it in |
 |---|---|---|
 | **The reader reads the disc wrong** | a wrong texture/skeleton pairing, a wrong control code, the wrong section | **The reader** (`mods/pe_src_reN/`). Bump the reader's `.version` so stores re-read. Never work around a reading bug downstream. |
-| **The data is true to the game but awkward to use** | placeholder (stub) parts, degenerate faces, faces outside the texture, scale, facing (RE models face −z) | **The fit layer** (`mods/host/import/pe_imp_fit.c`, see below). Applied per use, on a copy. |
+| **The data is true to the game but awkward to use** | placeholder (stub) parts, degenerate faces, faces outside the texture, scale, facing (RE models face −z) | **The fit layer** (`mods/import/core/pe_imp_fit.c`, see below). Applied per use, on a copy. |
 | **One consumer can't take it** | a costume texture holds 2 pages and 16 colours per group; the costume builder is rigid-only | **That consumer's builder** (`pe_wardrobe/pe_skin_build.c`, `pe_enemy_import/`). Convert it, or refuse with a reason. |
 | **One asset needs a person's call** | "this 15-bone model isn't a person", a height or name override | **A data table** in the game module, like the naming tables (`g_re2_naming`, `pe_imp_set_naming`). Not code. |
 
@@ -74,7 +74,7 @@ ids and measurements, or fixtures cut from real files.
 
 ## The fit layer
 
-`mods/host/import/pe_imp_fit.h` / `.c`. Mods ask for a model fitted for a use instead of loading it raw:
+`mods/import/core/pe_imp_fit.h` / `.c`. Mods ask for a model fitted for a use instead of loading it raw:
 
 ```c
 int pe_imp_fit(const char *root, const char *asset_id, PeImpUse use,   /* COSTUME, ENEMY, WEAPON, PROP */
@@ -113,7 +113,11 @@ int pe_imp_fit_deny(const char *asset_id, unsigned uses, const char *reason);   
 Consumers:
 - The costume target (`pe_wardrobe/pe_skin_target.c`) fits for `PE_IMP_USE_COSTUME`. It uses the
   rig registered for the asset's id, else the game's human rig (`pe_imp_rig_for_game`) when the fit
-  finds a person; that brings RE2's people among its enemies to the Wardrobe.
+  finds a person; that brings RE2's people among its enemies to the Wardrobe. F1 > Import > Build by
+  hand only lists models with a registered rig, so `pe_src_re2` registers RE2's human rig for each
+  of those people's ids (`enemy/em40` to `enemy/em5a`, not the one-bone `em4b`) and names them in its
+  naming table (ids kept). Kendo (`em48`), Chief Irons (`em40`) and Marvin (`em4a`) are built
+  automatically, as are Ada and Sherry (`player/ada`, `player/sherry`) and RE1's Rebecca.
 - The enemy target (`pe_enemy_import/pe_enemy_target.c`) fits for `PE_IMP_USE_ENEMY`.
 
 Consumers keep their own last checks (as `texture_fits` in the costume builder) and don't trust the
@@ -135,7 +139,8 @@ Repacked for the first time:
 - RE2 `pl0a`, `pl0d` and `pl0d`'s weapons;
 - the RE2 people em40 (Irons), em44/em46 (Ben), em4a (Marvin) and em59/em5a (Claire and Leon outfits).
 
-The costume builder repacks them (below). Only Marvin has been built through the repack so far, in the
+The costume builder repacks them (below). Marvin and Chief Irons are built through the repack by the
+automatic import (mod-import-flow); before that, only Marvin had been, in the
 skin-build test; the others pass the fit and should repack the same way.
 
 Still refused:
@@ -153,6 +158,24 @@ out exactly as before. A model on three pages is repacked:
 - each face's UVs move with its piece, and colours are read at the original position.
 
 A texture that doesn't fit even repacked is refused with that reason.
+
+### Colour faces (Model v3)
+
+Some games draw people in colour polygons rather than texture: Final Fantasy VII's are almost all
+Gouraud-shaded colour faces. A Model keeps them as they are (`PeImpFace.rgb`, one colour per corner,
+`page = PE_IMP_PAGE_COLOUR`), saved as Model version 3 (`PE_IMP_MODEL_COLOUR_VERSION`; models
+without colour faces are still written as before). Every builder draws from a texture, so
+`pe_imp_bake_colour` (`import/core/pe_imp_bake.c`) turns them into textured faces, on a copy:
+- the fit layer bakes before it measures pages (`PeImpFitInfo.baked_colour`), and
+  `pe_model_from_imp` bakes for the viewer;
+- a 4 x 4 tile per flat colour and per shaded face (faces with the same corner colours share one),
+  on the pages after the model's own, in palette rows after its own;
+- tiles are grouped by colour (24 clusters, an empty row between them) so the costume builder's
+  16-colour groups hold like colours;
+- more than half a page of shaded tiles and every face is baked flat, the average of its corners,
+  so a dense model still fits a costume's 256 x 255.
+
+Tests: `test-mod-ff7-model` (the bake on a fixture, v3 save and load, FF7 Cloud on the disc).
 
 ## Showing an imported model
 

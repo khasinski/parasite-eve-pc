@@ -4,8 +4,8 @@
  * <preferences>/import/discs/, loose or one folder deep. When the player first opens Import, a worker thread runs
  * the automatic import (pe_import_job.c): new or changed disc images are read into the store, and
  * everything the source games mark automatic (RE2: Claire, Leon) is built into packs in
- * <preferences>/packs/. On the main thread the Wardrobe then adds the new costumes at once
- * (wardrobe_packs service), no restart. The page shows what's ready and which discs are missing,
+ * <preferences>/packs/. On the main thread the host then adds the new costumes at once
+ * (ImportHost.packs_built; PE1: the Wardrobe), no restart. The page shows what's ready and which discs are missing,
  * and still builds any other catalogued model by hand.
  *
  * Other games' files are read only by the importer, never by gameplay. PC and PS5 (stdio, SDL). */
@@ -15,15 +15,13 @@
 #include <SDL3/SDL.h>
 
 #include "pe_imp.h"
-#include "pe_imp_mdec.h"
-#include "pe_imp_room.h"
-#include "pe_imp_pe.h"
 #include "pe_import.h"
-#include "pe_mod_host.h"
+#if PE_IMPORT_WORLD
+#include "rooms/pe_import_rooms.h"
+#endif
+#include "pe_mod_api.h"
 #include "pe_mod_menu.h"
-#include "pe_services.h"
-#include "pe1/boot_display.h"
-#include "pe1/render_object.h"
+#include "pe_shared_services.h"
 
 #define MOD_ID "pe_import"
 #define PAGE "Import"
@@ -33,9 +31,11 @@ static PeImportJob s_job;
 static SDL_Thread *s_thread;
 static SDL_AtomicInt s_state;                 /* 0 idle, 1 working, 2 done (to be published) */
 static int s_started;
+static int s_prepare_enemies, s_re2_only;
 static char s_auto[400] = "Waiting for the first scan";
 static char s_scan[240] = "-";
 static char s_build[240] = "-";
+static char s_enemy_build_summary[128] = "-";
 
 /* ---- folders the player added (import/folders.txt: one per line, # for comments) ----
  * So disc images can stay where they are (a folder of games, one per subfolder). PC adds them with
@@ -44,6 +44,7 @@ static char s_folders_file[1100];
 static SDL_AtomicInt s_picked;                /* 1: s_pick_path holds a folder from the picker */
 static char s_pick_path[1100];
 static int start_job(void);
+static int start_import(const char *game, int prepare, int enemies_only);
 static void poll(void);
 
 static void folders_load(void) {
@@ -336,172 +337,7 @@ static void music_source(char *out, unsigned size) {
     snprintf(out, size, "%s (source sequence)", s_songs[s_song_pick].id);
 }
 
-/* ---- Rooms: room backgrounds (ImageSets), exported as pictures to look at ---- */
-enum { ROOMS_MAX = 256, ROOM_GAMES_MAX = 16 };
-static char s_room_games[ROOM_GAMES_MAX][16];
-static int s_room_games_count, s_room_game, s_room_pick, s_rooms_loaded_game = -1, s_nrooms;
-static PeImpAsset s_rooms[ROOMS_MAX];
-static char s_rooms_dir[1100], s_room_status[300] = "Choose a room and export its pictures.";
 static void listed(void);
-
-static void room_rows(void) {
-    if (s_rooms_loaded_game == s_room_game) return;
-    s_nrooms = 0;
-    if (s_room_game < s_room_games_count && SDL_GetAtomicInt(&s_state) == 0) {
-        PeImpAsset *a;
-        int n = pe_imp_catalog_assets(s_job.store, s_room_games[s_room_game], &a);
-        for (int i = 0; i < n && s_nrooms < ROOMS_MAX; i++)
-            if (!strcmp(a[i].type, "ImageSet")) s_rooms[s_nrooms++] = a[i];
-        free(a);
-    }
-    s_rooms_loaded_game = s_room_game;
-    if (s_room_pick >= s_nrooms) s_room_pick = 0;
-}
-
-static unsigned room_game_count(void) {
-    listed();
-    return s_room_games_count ? (unsigned)s_room_games_count : 1;
-}
-static const char *room_game_name(unsigned i) {
-    return i < (unsigned)s_room_games_count ? pe_imp_game_title(s_room_games[i]) : "No rooms scanned";
-}
-static unsigned room_count(void) {
-    listed();
-    room_rows();
-    return s_nrooms ? (unsigned)s_nrooms : 1;
-}
-static const char *room_name(unsigned i) { return i < (unsigned)s_nrooms ? s_rooms[i].name : "-"; }
-
-typedef struct { int pictures, cameras, masks, errors; } RoomExport;
-
-static int save_room_bmp(const char *path, const PeImpImageSet *set, uint8_t *pixels,
-                         SDL_PixelFormat format, int bytes_per_pixel) {
-    SDL_Surface *surface = SDL_CreateSurfaceFrom((int)set->width, (int)set->height, format,
-                                                 pixels, (int)set->width * bytes_per_pixel);
-    if (!surface) return 0;
-    int ok = SDL_SaveBMP(surface, path);
-    SDL_DestroySurface(surface);
-    return ok;
-}
-
-static void write_room_view(FILE *file, uint32_t frame, const PeImpRoomView *view, int foreground) {
-    fprintf(file, "    {\"frame\": %u, \"slot\": %u", frame, view->slot);
-    if (view->game) {
-        fprintf(file, ", \"eye\": [%d, %d, %d], \"target\": [%d, %d, %d], \"projection_raw\": %u",
-                view->eye[0], view->eye[1], view->eye[2], view->target[0], view->target[1], view->target[2],
-                view->projection);
-    }
-    fprintf(file, ", \"foreground_exported\": %s, \"masks\": [", foreground ? "true" : "false");
-    for (uint32_t i = 0; i < view->mask_count; i++) {
-        const PeImpRoomMask *m = &view->masks[i];
-        fprintf(file, "%s\n      {\"atlas\": [%u, %u], \"screen\": [%d, %d], "
-                      "\"size\": [%u, %u], \"depth_raw\": %u}",
-                i ? "," : "", (unsigned)m->u, (unsigned)m->v, m->x, m->y,
-                (unsigned)m->width, (unsigned)m->height, (unsigned)m->depth);
-    }
-    fprintf(file, "%s]}", view->mask_count ? "\n    " : "");
-}
-
-static RoomExport export_room(const PeImpAsset *a, char *why, size_t n) {
-    PeImpImageSet *set;
-    if (pe_imp_catalog_imageset(s_job.store, a->id, &set, why, n)) return (RoomExport){.errors = 1};
-    const char *colon = strchr(a->id, ':'), *slash = strrchr(a->id, '/');
-    const char *room = slash ? slash + 1 : a->id;
-    char game[16] = "", folder[1200], path[1300];
-    snprintf(game, sizeof game, "%.*s", colon ? (int)(colon - a->id) : 0, a->id);
-    snprintf(folder, sizeof folder, "%s/%s", s_rooms_dir, game);
-    size_t pixels = (size_t)set->width * set->height;
-    PeImpRoomView *view = malloc(sizeof *view);
-    uint8_t *rgb = malloc(pixels * 3), *rgba = malloc(pixels * 4);
-    RoomExport result = {0};
-    if (!view || !rgb || !rgba || pe_imp_mkdirs(folder)) {
-        snprintf(why, n, "Couldn't prepare the room export.");
-        result.errors++;
-    } else {
-        snprintf(path, sizeof path, "%s/%s_cameras.json", folder, room);
-        FILE *json = fopen(path, "wb");
-        if (json) fprintf(json, "{\n  \"game\": \"%s\", \"room\": \"%s\", \"views\": [\n", game, room);
-        else result.errors++;
-        for (uint32_t v = 0; v < set->count; v++) {
-            uint32_t size;
-            const uint8_t *f = pe_imp_imageset_frame(set, v, &size);
-            snprintf(path, sizeof path, "%s/%s_%u.bmp", folder, room, v);
-            if (!pe_imp_mdec_decode(f, size, set->width, set->height, rgb, why, n) &&
-                save_room_bmp(path, set, rgb, SDL_PIXELFORMAT_RGB24, 3)) result.pictures++;
-            else result.errors++;
-
-            int rc = pe_imp_room_view(set, v, view), foreground = 0;
-            if (rc < 0) {
-                result.errors++;
-                *view = (PeImpRoomView){.slot = v};
-            } else {
-                result.cameras += view->game != 0;
-                rc = pe_imp_room_foreground(set, v, view, rgba);
-                if (rc == 0) {
-                    snprintf(path, sizeof path, "%s/%s_%u_mask.bmp", folder, room, v);
-                    foreground = save_room_bmp(path, set, rgba, SDL_PIXELFORMAT_RGBA32, 4);
-                    result.masks += foreground;
-                    result.errors += !foreground;
-                } else if (rc < 0) result.errors++;
-            }
-            if (json) {
-                if (v) fputs(",\n", json);
-                write_room_view(json, v, view, foreground);
-            }
-        }
-        if (json) {
-            fputs("\n  ]\n}\n", json);
-            if (ferror(json)) result.errors++;
-            if (fclose(json)) result.errors++;
-        }
-    }
-    free(view);
-    free(rgba);
-    free(rgb);
-    free(set);
-    return result;
-}
-
-static int rooms_ready(void) {
-    room_rows();
-    if (s_nrooms && SDL_GetAtomicInt(&s_state) == 0) return 1;
-    snprintf(s_room_status, sizeof s_room_status, "%s",
-             s_nrooms ? "A scan is running; try again when it's done." : "Scan a disc with rooms first.");
-    return 0;
-}
-
-static void export_selected_room(void) {
-    if (!rooms_ready()) return;
-    char why[200] = "";
-    const PeImpAsset *a = &s_rooms[s_room_pick < s_nrooms ? s_room_pick : 0];
-    RoomExport counts = export_room(a, why, sizeof why);
-    if (!counts.pictures && why[0]) snprintf(s_room_status, sizeof s_room_status, "%s. %s", a->name, why);
-    else snprintf(s_room_status, sizeof s_room_status, "%s. %d pictures, %d cameras, %d masks, %d errors",
-                  a->name, counts.pictures, counts.cameras, counts.masks, counts.errors);
-}
-
-static void export_game_rooms(void) {
-    if (!rooms_ready()) return;
-    char why[200];
-    RoomExport total = {0};
-    for (int i = 0; i < s_nrooms; i++) {
-        RoomExport counts = export_room(&s_rooms[i], why, sizeof why);
-        total.pictures += counts.pictures;
-        total.cameras += counts.cameras;
-        total.masks += counts.masks;
-        total.errors += counts.errors;
-    }
-    snprintf(s_room_status, sizeof s_room_status, "%s. %d pictures, %d cameras, %d masks, %d errors",
-             room_game_name((unsigned)s_room_game), total.pictures, total.cameras, total.masks, total.errors);
-}
-
-static void room_from(char *out, unsigned size) {
-    room_rows();
-    if (!s_nrooms) { snprintf(out, size, "-"); return; }
-    const PeImpAsset *a = &s_rooms[s_room_pick < s_nrooms ? s_room_pick : 0];
-    snprintf(out, size, "%s, %s %s", a->id, a->platform, a->path);
-}
-static void room_status(char *out, unsigned size) { snprintf(out, size, "%s", s_room_status); }
 
 static void refresh(void) {
     char games[32][16];
@@ -512,8 +348,9 @@ static void refresh(void) {
     s_sound_loaded_game = -1;
     s_music_loaded_game = -1;
     s_music_games_count = s_songs_count = 0;
-    s_room_games_count = 0;
-    s_rooms_loaded_game = -1;
+#if PE_IMPORT_WORLD
+    pe_import_rooms_reset();
+#endif
     const PeAssetsApi *assets = assets_api();
     for (int r = 0; r < pe_imp_readers() && ng < 32; r++) {
         int seen = 0;
@@ -544,10 +381,12 @@ static void refresh(void) {
             snprintf(s_sound_games[s_sound_game_count++], sizeof s_sound_games[0], "%s", games[g]);
         if (assets && has_songs)
             snprintf(s_music_games[s_music_games_count++], sizeof s_music_games[0], "%s", games[g]);
-        if (has_rooms && s_room_games_count < ROOM_GAMES_MAX)
-            snprintf(s_room_games[s_room_games_count++], sizeof s_room_games[0], "%s", games[g]);
+#if PE_IMPORT_WORLD
+        if (has_rooms) pe_import_rooms_note_game(games[g]);
+#else
+        (void)has_rooms;
+#endif
     }
-    if (s_room_game >= s_room_games_count) s_room_game = 0;
     if (s_sound_game >= s_sound_game_count) s_sound_game = 0;
     if (s_music_game >= s_music_games_count) s_music_game = 0;
     if (s_pick >= s_nitems) s_pick = 0;
@@ -623,21 +462,29 @@ static void say_builds(void) {
 static int worker(void *user) {
     (void)user;
     pe_import_job_run(&s_job);
+    pe_imp_catalog_release();
     SDL_SetAtomicInt(&s_state, 2);
     return 0;
 }
 
 static int start_job(void) {
+    return start_import(s_re2_only ? "re2" : NULL, s_prepare_enemies, 0);
+}
+
+static int start_import(const char *game, int prepare, int enemies_only) {
     if (SDL_GetAtomicInt(&s_state) != 0) return 0;
     s_started = 1;
     SDL_SetAtomicInt(&s_state, 1);
-    snprintf(s_auto, sizeof s_auto, "working: reading your disc images and building...");
+    if (!enemies_only) snprintf(s_auto, sizeof s_auto, "working: reading your disc images and building...");
     if (!s_lock) s_lock = SDL_CreateMutex();
     if (s_lock) SDL_LockMutex(s_lock);
     memset(&s_prog, 0, sizeof s_prog);
     s_builds_said = 0;
     if (s_lock) SDL_UnlockMutex(s_lock);
     s_job.progress = &k_job_progress, s_job.step = &k_step_progress;
+    s_job.game = game;
+    s_job.prepare_enemies = prepare;
+    s_job.enemies_only = enemies_only;
     if (!(s_thread = SDL_CreateThread(worker, "pe_import", NULL))) {
         pe_import_job_run(&s_job);                                    /* no threads: do it here */
         SDL_SetAtomicInt(&s_state, 2);
@@ -645,37 +492,60 @@ static int start_job(void) {
     return 1;
 }
 
-/* The job's results, on the main thread: tell the Wardrobe, say what happened. */
+/* Whether the host plays previews (the Sounds and Music pages need them). */
+static int host_previews(void) {
+    const ImportHost *h = import_host();
+    return IMPORT_HOST_HAS(h, previews) && h->previews();
+}
+
+/* New packs in the store: the host loads them now if it can. */
+static int packs_built(char *names, size_t size) {
+    const ImportHost *h = import_host();
+    if (names && size) names[0] = 0;
+    return IMPORT_HOST_HAS(h, packs_built) ? h->packs_built(names, size) : 0;
+}
+
+/* The job's results, on the main thread: tell the host, say what happened. */
 static void publish(void) {
     if (s_thread) SDL_WaitThread(s_thread, NULL), s_thread = NULL;
     const PeImportJob *j = &s_job;
     char added[400] = "";
     int n = 0;
     if (j->built) {
-        const PeWardrobePacksApi *w = pe_service_get("wardrobe_packs", 1);
-        if (w && w->struct_size >= sizeof *w) n = w->add_new(added, sizeof added);
+        n = packs_built(added, sizeof added);
     }
-    int ready = j->built + j->current;
-    if (j->failed) snprintf(s_auto, sizeof s_auto, "%d costume%s ready; problem: %s", ready, ready == 1 ? "" : "s", j->problem);
-    else if (j->missing) snprintf(s_auto, sizeof s_auto, "%d costume%s ready; for the rest, add: %s", ready, ready == 1 ? "" : "s", j->missing_discs);
-    else snprintf(s_auto, sizeof s_auto, "all %d costume%s ready", ready, ready == 1 ? "" : "s");
-    snprintf(s_scan, sizeof s_scan, "%d new disc%s read, %d unchanged (%s); %d not supported yet", j->discs_read,
-             j->discs_read == 1 ? "" : "s", j->unchanged, j->games[0] ? j->games : "none", j->unknown);
-    pe_mod_log(MOD_ID, "automatic import: %s; scan: %s; built: %s", s_auto, s_scan, j->built_names[0] ? j->built_names : "nothing new");
+    if (!j->enemies_only) {
+        int ready = j->built + j->current;
+        if (j->failed) snprintf(s_auto, sizeof s_auto, "%d costume%s ready; problem: %s", ready, ready == 1 ? "" : "s", j->problem);
+        else if (j->missing) snprintf(s_auto, sizeof s_auto, "%d costume%s ready; for the rest, add: %s", ready, ready == 1 ? "" : "s", j->missing_discs);
+        else snprintf(s_auto, sizeof s_auto, "all %d costume%s ready", ready, ready == 1 ? "" : "s");
+        snprintf(s_scan, sizeof s_scan, "%s: %d new disc%s read, %d unchanged (%s); %d unsupported; %d failed",
+                 j->game ? "RE2" : "All games", j->discs_read,
+                 j->discs_read == 1 ? "" : "s", j->unchanged, j->games[0] ? j->games : "none", j->unknown, j->failed);
+    }
+    if (j->prepare_enemies) {
+        snprintf(s_enemy_build_summary, sizeof s_enemy_build_summary, "%d complete, %d incomplete, %d failed%s",
+                 j->enemies_complete, j->enemies_partial, j->enemies_failed,
+                 j->enemy_report_saved ? "" : " (report unavailable)");
+        pe_mod_log(MOD_ID, "%s enemy preparation: %s", j->game ? "RE2" : "All games", s_enemy_build_summary);
+        if (j->enemies_only) pe_toast(s_enemy_build_summary);
+    }
+    if (!j->enemies_only) pe_mod_log(MOD_ID, "automatic import: %s; scan: %s; built: %s", s_auto, s_scan, j->built_names[0] ? j->built_names : "nothing new");
     if (n) {
         char msg[480];
-        snprintf(msg, sizeof msg, "New in the Wardrobe: %s", added);
+        snprintf(msg, sizeof msg, "New costumes ready: %s", added);
         pe_toast(msg);
     } else if (j->built) {
-        pe_toast("Imported costumes are ready: restart the game to find them in the Wardrobe");
+        pe_toast("Imported costumes are ready: restart the game to find them");
     } else if (j->failed) {
         pe_toast("Import: a problem, see F1 > Import");
     }
     SDL_SetAtomicInt(&s_state, 0);
     refresh();
+    pe_event_emit(pe_event_id(PE_EVENT_IMPORT_PUBLISHED), NULL);
 }
 
-/* Main thread, whenever it can: hand finished results to the Wardrobe, take a picked folder.
+/* Main thread, whenever it can: hand finished results to the host, take a picked folder.
  * Called every field frame and from the page's own lines (frames stop while F1 is open; the
  * game sends no title-screen frames to mods). */
 static void poll(void) {
@@ -697,6 +567,16 @@ static void scan_again(void) {
     else pe_toast("Import: reading your disc images...");
 }
 
+static void scan_re2(void) {
+    if (!start_import("re2", 0, 0)) pe_toast("Import: already working");
+    else pe_toast("Import: scanning Resident Evil 2");
+}
+
+static void prepare_re2(void) {
+    if (!start_import("re2", 1, 1)) pe_toast("Import: already working");
+    else pe_toast("Import: preparing Resident Evil 2 enemy packs");
+}
+
 /* ---- by hand: any catalogued model ---- */
 static void build(void) {
     if (SDL_GetAtomicInt(&s_state) != 0) { pe_toast("Import: still working, try again in a moment"); return; }
@@ -706,20 +586,19 @@ static void build(void) {
     const PeImpTarget *tg = pe_imp_target(it->target);
     char why[240] = "", folder[1100], log[160] = "", builder[64], added[200] = "";
     snprintf(builder, sizeof builder, "pe_import 1, %s %u", tg->module, tg->version);
-    PeImpPe *pe = pe_import_game_source(why, sizeof why);
-    int rc = !pe;
-    if (pe) {
-        PeImpBuild ctx = {s_job.store, pe, (const int16_t (*)[4])g_RenderNormalTable};
+    const void *targets = import_host_open_targets(s_job.host, why, sizeof why);
+    int rc = !targets;
+    if (targets) {
+        PeImpBuild ctx = {s_job.store, targets, NULL};
         rc = pe_imp_target_place(tg, s_job.packs, &it->a, builder, folder, sizeof folder, why, sizeof why) ||
              tg->build(&ctx, it->a.id, folder, log, sizeof log, why, sizeof why);
-        pe_imp_pe_close(pe);
+        import_host_close_targets(s_job.host, targets);
     }
     if (rc) snprintf(s_build, sizeof s_build, "%s: %s", it->label, why);
     else {
-        const PeWardrobePacksApi *w = pe_service_get("wardrobe_packs", 1);
-        int n = !tg->place && w && w->struct_size >= sizeof *w ? w->add_new(added, sizeof added) : 0;
+        int n = !tg->place ? packs_built(added, sizeof added) : 0;
         snprintf(s_build, sizeof s_build, "%s built (%s). %s", it->label, log,
-                 tg->place ? "" : n ? "It's in the Wardrobe now." : "Rebuilt: it shows when Aya next changes clothes or the game restarts.");
+                 tg->place ? "" : n ? "It's ready to wear now." : "Rebuilt: it shows at the next change of clothes or when the game restarts.");
     }
     pe_mod_log(MOD_ID, "build: %s", s_build);
     pe_toast(s_build);
@@ -739,7 +618,6 @@ static void open_path(const char *dir) {
     if (!SDL_OpenURL(url)) pe_toast("Import: couldn't open the folder; it is shown on this page");
 }
 static void open_folder(void) { open_path(s_job.discs); }
-static void open_rooms_folder(void) { open_path(s_rooms_dir); }
 
 static void text_auto(char *out, unsigned size) {                    /* F1 is open: no frames, so poll here */
     if (!pe_mod_active(MOD_ID)) {
@@ -753,6 +631,7 @@ static void text_auto(char *out, unsigned size) {                    /* F1 is op
 }
 static void text_folder(char *out, unsigned size) { snprintf(out, size, "%s", s_job.discs); }
 static void text_scan(char *out, unsigned size) { poll(); snprintf(out, size, "%s", s_scan); }
+static void text_enemy_builds(char *out, unsigned size) { poll(); snprintf(out, size, "%s", s_enemy_build_summary); }
 static void text_build(char *out, unsigned size) { snprintf(out, size, "%s", s_build); }
 static void text_asset(char *out, unsigned size) {
     listed();
@@ -761,14 +640,46 @@ static void text_asset(char *out, unsigned size) {
     snprintf(out, size, "%s, %s %s", it->a.id, it->a.platform, it->a.path);
 }
 
+/* ---- "enemy_build" (pe_services.h): a fight from an imported room brings that room's creature ---- */
+static int enemy_ensure(const char *asset_id, char *why, size_t n) {
+    const PeImpTarget *tg = NULL;
+    const char *colon = asset_id ? strchr(asset_id, ':') : NULL;
+    char game[16], builder[64], folder[1100], log[160] = "";
+    if (!colon || colon - asset_id >= (long)sizeof game) { snprintf(why, n, "not an asset ID"); return -1; }
+    if (SDL_GetAtomicInt(&s_state) != 0) { snprintf(why, n, "the importer is busy"); return -1; }
+    for (int i = 0; i < pe_imp_targets() && !tg; i++)
+        if (!strcmp(pe_imp_target(i)->module, "enemies")) tg = pe_imp_target(i);
+    if (!tg || !tg->place) { snprintf(why, n, "no enemies builder"); return -1; }
+    if (tg->accepts && !tg->accepts(asset_id)) { snprintf(why, n, "%s is not a fightable model", asset_id); return -1; }
+    snprintf(game, sizeof game, "%.*s", (int)(colon - asset_id), asset_id);
+    PeImpAsset *list = NULL, a;
+    const int count = pe_imp_catalog_assets(s_job.store, game, &list);
+    int found = 0;
+    for (int i = 0; i < count && !found; i++) if (!strcmp(list[i].id, asset_id)) a = list[i], found = 1;
+    free(list);
+    if (!found) { snprintf(why, n, "%s isn't in the import catalog (scan its disc in F1 > Import)", asset_id); return -1; }
+    snprintf(builder, sizeof builder, "pe_import 1, %s %u", tg->module, tg->version);
+    if (tg->current && tg->current(&a, builder)) return 0;   /* built already, and not changed since */
+    const void *targets = import_host_open_targets(s_job.host, why, n);
+    if (!targets) return -1;
+    PeImpBuild ctx = {s_job.store, targets, NULL};
+    const int rc = tg->place(&a, builder, folder, sizeof folder, why, n) || tg->build(&ctx, a.id, folder, log, sizeof log, why, n);
+    import_host_close_targets(s_job.host, targets);
+    if (!rc) pe_mod_log("pe_import", "enemy %s built for a fight: %s", asset_id, log);
+    return rc ? -1 : 0;
+}
+static const PeEnemyBuildApi s_enemy_build = {sizeof s_enemy_build, enemy_ensure};
+
 static int import_init(void) {
     if (pe_mod_path(s_job.discs, sizeof s_job.discs, "import/discs") || pe_mod_path(s_job.store, sizeof s_job.store, "import/store") ||
         pe_mod_path(s_job.packs, sizeof s_job.packs, "packs"))
         return 1;
-    if (pe_mod_path(s_rooms_dir, sizeof s_rooms_dir, "import/rooms")) return 1;
-    pe_imp_mdec_set_table(MdecDiag_ExpandDecoderTable);      /* the game's own MDEC table, for rooms */
-    s_job.pe_source = pe_import_game_source;
-    s_job.normals = (const int16_t (*)[4])g_RenderNormalTable;
+#if PE_IMPORT_WORLD
+    if (pe_import_rooms_init(s_job.store, &s_state, open_path, listed)) return 1;
+#endif
+    s_job.host = import_host();
+    pe_service_publish(PE_ENEMY_BUILD_SERVICE, PE_ENEMY_BUILD_SERVICE_VERSION, &s_enemy_build, "pe_import");
+    import_host_init(s_job.host);                                     /* the game's own tables (PE1: MDEC) */
     pe_imp_mkdirs(s_job.discs);
     if (pe_mod_path(s_folders_file, sizeof s_folders_file, "import/folders.txt")) return 1;
     folders_load();
@@ -780,23 +691,22 @@ static int import_init(void) {
     pe_menu_register_info(0, "Added folders", "More folders disc images are read from, where they already are.", text_folders);
     pe_menu_register_action(0, "Add a folder", "Pick a folder that holds disc images (loose or one game per subfolder). Adding one starts a scan.", add_folder);
     pe_menu_register_action(0, "Forget added folders", "Stop reading the added folders. Costumes already built stay.", forget_folders);
-    pe_menu_register_action(0, "Scan again", "Reads new disc images and builds what's missing. The first scan runs when you open Import.", scan_again);
+    pe_menu_register_action(0, "Scan again", "Indexes new disc images for on-demand playback and builds missing costumes. The first scan runs when you open Import.", scan_again);
+    pe_menu_register_toggle(0, "Only scan RE2", "Limit automatic and manual rescans to Resident Evil 2. Existing imports stay available.", &s_re2_only, NULL);
+    pe_menu_register_action(0, "Scan RE2", "Index Resident Evil 2 discs for on-demand play without bulk enemy preparation.", scan_re2);
+    pe_menu_register_action(0, "Prepare RE2 enemy packs", "Build missing Resident Evil 2 packs on demand from indexed discs without rescanning.", prepare_re2);
     pe_menu_register_info(0, "Last scan", "What the last scan found.", text_scan);
-    pe_menu_page("Build by hand", "Any other model from your scanned discs, built as a costume.", 10);
+    pe_menu_register_toggle(0, "Prepare enemy packs", "Builds missing or changed enemy packs in the background after a disc scan. Use Scan again to start now.", &s_prepare_enemies, NULL);
+    pe_menu_register_info(0, "Enemy packs", "See import/store/enemy-report.tsv or re2-enemy-report.tsv for animation and audio coverage.", text_enemy_builds);
+    pe_menu_page("Build by hand", "Build a model from your scanned discs as a costume or enemy.", 10);
     pe_menu_register_dynamic_choice("Build by hand", "Model", "A model from your scanned discs.", &s_pick, MAX_ITEMS, item_count, item_name);
     pe_menu_register_info("Build by hand", "From", "Where the selected model comes from.", text_asset);
-    pe_menu_register_action("Build by hand", "Build as a costume", "Builds the selected model as a Wardrobe costume, in a pack of your own. For personal use only.", build);
+    pe_menu_register_action("Build by hand", "Build selected model", "Builds a costume or an enemy, depending on the model.", build);
     pe_menu_register_info("Build by hand", "Last build", "What the last build did.", text_build);
-    pe_menu_page("Rooms", "Room backgrounds from your scanned discs, one picture per camera view, exported to look at.", 40);
-    pe_menu_register_dynamic_choice("Rooms", "Source game", "Choose a game with imported rooms.",
-                                    &s_room_game, ROOM_GAMES_MAX, room_game_count, room_game_name);
-    pe_menu_register_dynamic_choice("Rooms", "Room", "Choose an imported room.", &s_room_pick, ROOMS_MAX, room_count, room_name);
-    pe_menu_register_info("Rooms", "From", "Catalog ID of the selected room.", room_from);
-    pe_menu_register_action("Rooms", "Export pictures", "Exports the room backgrounds, transparent foreground masks, and camera JSON.", export_selected_room);
-    pe_menu_register_action("Rooms", "Export every room", "Exports backgrounds, foreground masks, and camera JSON for every room of this game.", export_game_rooms);
-    pe_menu_register_action("Rooms", "Open the pictures folder", "Opens the folder the pictures are written to.", open_rooms_folder);
-    pe_menu_register_info("Rooms", "Last export", "What the last export did.", room_status);
-    if (pe_mod_requested("pe_assets")) {
+#if PE_IMPORT_WORLD
+    pe_import_rooms_register_page();
+#endif
+    if (host_previews()) {
         pe_menu_page("Sounds", "Audition short sounds from your scanned discs.", 20);
         pe_menu_register_dynamic_choice("Sounds", "Source game", "Choose a game with imported sounds.",
                                         &s_sound_game, SOUND_GAMES_MAX, sound_game_count, sound_game_name);
@@ -819,7 +729,7 @@ static int import_init(void) {
         pe_menu_register_action("Music", "Stop", "Stops the track that's playing.", stop_track);
         pe_menu_register_info("Music", "Playback", "What's playing.", music_status);
     }
-    pe_hook_add(PE_HOOK_FRAME, on_frame, NULL, PE_PRIORITY_LATE, MOD_ID);
+    import_host_bind_frame(s_job.host, MOD_ID, on_frame);
     return 0;
 }
 
@@ -827,8 +737,9 @@ static void import_shutdown(void) {
     release_preview();
     release_song();
     if (s_thread) SDL_WaitThread(s_thread, NULL), s_thread = NULL;  /* never leave a build half-written */
+    pe_imp_catalog_release();
     if (s_lock) SDL_DestroyMutex(s_lock), s_lock = NULL;
 }
 
-static const char *const k_requires[] = {"pe_wardrobe", "pe_src_re1", "pe_src_re2", "pe_src_re3", "pe_src_dc1", NULL};
+static const char *const k_requires[] = {"pe_src_re1", "pe_src_re2", "pe_src_re3", "pe_src_dc1", NULL};
 const PeMod pe_mod_pe_import = {MOD_ID, "Import from other games", "0.2", k_requires, import_init, import_shutdown};

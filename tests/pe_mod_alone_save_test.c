@@ -48,6 +48,8 @@ void pe_main_menu_init(void) {}
 void pe_equip_sync_init(void) {}
 void pe_present_install(void) {}
 void pe_preview_gpu_install(void) {}
+void pe_tex_host_pe1_install(void) {}
+void pe_tex_host_pe1_shutdown(void) {}
 void pe_menu_begin(const char *page) { (void)page; }
 void pe_menu_load_settings(void) {}
 void pe_menu_alias_setting(const char *key, const char *legacy) { (void)key; (void)legacy; }
