@@ -5154,7 +5154,7 @@
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
-      "sha256": "72139c6f68255c9927399f7038849d350fe280cf92ebdc502633e872c4351904"
+      "sha256": "8734ccf17747316e4d244dbb4ac1fc22af9ddf733dd45760be1dcb1dd6ae3bae"
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_build.c",
@@ -5198,7 +5198,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_enemies.c",
-      "sha256": "1608034b160e81650fbbfd8c0c42a5ab0584095aac7ec8d945c6417c635a1d82"
+      "sha256": "51ae88db8f0280233b9aa00bd8203d0900c6a8f0d9756297152c97afb825b924"
     },
     {
       "path": "tests/enemy_import_fights.py",

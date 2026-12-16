@@ -107,38 +107,78 @@ typedef struct {
     unsigned seen;                   /* bit per role: idle walk hurt die, attack = 1 << 4 */
     int room_slot;                   /* the imported room's enemy slot it stands for; -1: a summon */
     const struct PeHabit *habit;     /* RE-Play's own habits for its kind (zombie, dog, licker), or NULL */
-    int hold;                        /* frames left holding Aya */
+    int hold, holding;               /* the hold's timer (RE2 units), and 1 while it holds Aya */
     double reach_pe;                 /* the habit's reach in PE field units, 0: none */
-    int blow_damage;                 /* RE2 life points the blow being taken now takes, 0: PE's rule */
+    int blow_damage;                 /* RE2 life points the blow being taken now takes, 0: PE's rule, -1: none */
     int hold_frame;                  /* frames into the hold */
 } PeFoe;
 
 /* What RE2 does, per kind of enemy, as numbers read from the decompilation (the routines themselves are
- * not copied: RE-Play's own code below uses only these values). 0 leaves the shared battle rule. Distances
- * are RE2 units, frames are RE2's 30 a second, damage is RE2 life points out of the player's 200. */
+ * not copied: RE-Play's own code below uses only these values). Distances are RE2 units, frames are RE2's
+ * 30 a second, damage is RE2 life points out of the player's 200 (0: the shared battle rule; -1: RE2's
+ * blow takes no life). first_only: the importer takes RE2's own move for its first attack clip
+ * (pe_src_re2_enemies.c), and the damage is that move's; any other clip is the importer's guess, so it
+ * is not used. */
 typedef struct PeHabit {
     const char *name;
     int reach;                       /* it starts its attack within this distance of Aya */
     int cone;                        /* ... and with her within this turn of its facing (4096 a turn) */
     int damage;                      /* a landed blow takes this share of 200 from Aya's life */
-    int hold;                        /* a landed blow is a hold that lasts this many frames ... */
+    int hold;                        /* a landed blow is a hold: its timer starts here, falls 2 a frame
+                                      * and 5 more for each button she presses, and lets go below 0 */
     int bite_frame, bite_damage;     /* ... biting at this frame of each round of its attack clip */
     int bleed;                       /* flecks per hit (RE-Play's stand-in for RE2's blood effect) */
+    int first_only;                  /* only its first attack clip (RE2's own move) */
 } PeHabit;
 /* EM10.C: grabs within 1200 when Aya is within 0x100 of its facing either side; the hold's timer starts
- * at 148 and falls 2 a frame (74 frames, less while she struggles); it bites on frame 16 for 20. */
-static const PeHabit k_zombie = {"zombie", 1200, 0x100, 0, 74, 16, 20, 10};
-static const PeHabit k_dog = {"dog", 0, 0, 20, 0, 0, 0, 8};            /* EM20.C: its bite takes 20 */
-static const PeHabit k_crow = {"crow", 0, 0, 5, 0, 0, 0, 4};           /* EM21.C: its peck takes 5 */
-static const PeHabit k_licker = {"licker", 0, 0, 0, 0, 0, 0, 12};      /* EM22.C: 15 and 25, not yet tied to a clip */
-static const PeHabit k_spider = {"spider", 0, 0, 0, 0, 0, 0, 8};       /* EM25.C: no direct life loss found */
-static const PeHabit k_ivy = {"plant", 0, 0, 20, 0, 0, 0, 8};          /* EM2E.C: its lash takes 20 */
-static const PeHabit k_moth = {"moth", 0, 0, 20, 0, 0, 0, 4};          /* EM3A.C: its strike takes 20 */
-static const PeHabit k_embryo = {"G young", 700, 0, 10, 0, 0, 0, 6};   /* EM27.C: attacks within 700, takes 10 */
-static const PeHabit k_g_adult = {"G adult", 2000, 0, 30, 0, 0, 0, 14}; /* EM28.C: attacks within 2000, takes 30 */
-static const PeHabit k_heavy = {"G forms", 0, 0, 0, 0, 0, 0, 14};      /* EM30-36.C: several attacks, not yet tied */
-static const PeHabit k_mr_x = {"Mr. X", 2200, 0, 0, 0, 0, 0, 4};       /* EM2A.C: attacks within 0x898 */
-static const PeHabit k_alligator = {"Alligator", 0, 0, 0, 0, 0, 0, 10}; /* EM23.C: its damage is worked out */
+ * at 148 and falls 2 a frame, 5 more when a button is pressed; it bites on frame 16 for 20. */
+static const PeHabit k_zombie = {"zombie", 1200, 0x100, 0, 148, 16, 20, 10, 0};
+static const PeHabit k_dog = {"dog", 0, 0, 20, 0, 0, 0, 8, 0};             /* EM20.C: every bite takes 20 */
+static const PeHabit k_crow = {"crow", 0, 0, 5, 0, 0, 0, 4, 0};            /* EM21.C: its peck (move 5) takes 5 */
+static const PeHabit k_licker = {"licker", 2000, 0, 15, 0, 0, 0, 12, 1};   /* EM22/24.C: its claw takes 15 */
+static const PeHabit k_alligator = {"Alligator", 0, 0, 60, 0, 0, 0, 10, 1}; /* EM23.C: its bite (move 4) takes 60 */
+static const PeHabit k_spider = {"spider", 1500, 0, 20, 0, 0, 0, 8, 1};    /* EM25.C: its strike (move 7) takes 20 */
+static const PeHabit k_small_spider = {"small spider", 0, 0, 1, 0, 0, 0, 2, 0}; /* EM26.C: its leap takes 1 */
+static const PeHabit k_embryo = {"G young", 700, 0, 10, 0, 0, 0, 6, 0};    /* EM27.C: attacks within 700, takes 10 */
+static const PeHabit k_g_adult = {"G adult", 2000, 0, 30, 0, 0, 0, 14, 0}; /* EM28.C: attacks within 2000, takes 30 */
+static const PeHabit k_roach = {"roaches", 0, 0, -1, 0, 0, 0, 2, 0};       /* EM29.C: they cling, taking no life */
+static const PeHabit k_mr_x = {"Mr. X", 2200, 0, 20, 0, 0, 0, 4, 1};       /* EM2A.C: right punch (move 6), 20 */
+static const PeHabit k_super_tyrant = {"Super Tyrant", 2300, 0, 15, 0, 0, 0, 6, 1}; /* EM2B.C: move 2, 15 */
+static const PeHabit k_ivy = {"plant", 0, 0, 15, 0, 0, 0, 8, 1};           /* EM2E.C: its arm strike (move 2), 15 */
+static const PeHabit k_vine = {"vine", 0, 0, 5, 0, 0, 0, 4, 1};            /* EM2F.C: its strike (move 4), 5 */
+static const PeHabit k_g1 = {"G first form", 0, 0, 20, 0, 0, 0, 14, 1};    /* EM30.C: its swipe (move 2), 20 */
+static const PeHabit k_g2 = {"G second form", 0, 0, 20, 0, 0, 0, 14, 1};   /* EM31.C: its swipe (move 7), 20 */
+static const PeHabit k_g3 = {"G third form", 0, 0, 20, 0, 0, 0, 14, 1};   /* EM33.C: its arm (move 7), 20 */
+static const PeHabit k_g4 = {"G fourth form", 0, 0, 20, 0, 0, 0, 14, 1};   /* EM34.C: its blow (move 0), 20 */
+static const PeHabit k_g_arm = {"G's arm", 0, 0, 15, 0, 0, 0, 6, 0};       /* EM37.C: every blow takes 15 */
+static const PeHabit k_moth = {"moth", 0, 0, 20, 0, 0, 0, 4, 1};           /* EM3A.C: its body strike (move 4), 20 */
+
+/* G's last form (0x36) is left out: the move the importer takes for it (9) is its swallow, which RE2
+ * gives 500 (death) in a scene; 0x2D, 0x3B and the scene-only kinds take no life in a blow of their own. */
+static const PeHabit *pe_habit_of(int kind) {
+    switch (kind) {
+    case 0x20: return &k_dog;
+    case 0x21: return &k_crow;
+    case 0x22: case 0x24: return &k_licker;
+    case 0x23: return &k_alligator;
+    case 0x25: return &k_spider;
+    case 0x26: return &k_small_spider;
+    case 0x27: return &k_embryo;
+    case 0x28: return &k_g_adult;
+    case 0x29: return &k_roach;
+    case 0x2A: return &k_mr_x;
+    case 0x2B: return &k_super_tyrant;
+    case 0x2E: case 0x39: return &k_ivy;
+    case 0x2F: return &k_vine;
+    case 0x30: return &k_g1;
+    case 0x31: return &k_g2;
+    case 0x33: return &k_g3;
+    case 0x34: return &k_g4;
+    case 0x37: return &k_g_arm;
+    case 0x3A: return &k_moth;
+    default: return kind >= 0x10 && kind <= 0x1F ? &k_zombie : NULL;
+    }
+}
 
 /* Blood from a hit: small red flecks thrown from the wound that fall and fade (RE-Play's own effect). */
 enum { PE_BLOOD_MAX = 48, PE_BLOOD_LIFE = 18 };
@@ -1033,8 +1073,8 @@ static void pe_land_blow(PeFoe *f, int power) {
  * round of its attack clip. 1 while it holds. */
 static int pe_step_hold(PeFoe *f, const PeEnemyPack *pack) {
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
-    if (!f->hold) return 0;
-    if (!aya || !aya->state || !((Combatant *)aya->state)->curHP) { f->hold = 0; return 0; }
+    if (!f->holding) return 0;
+    if (!aya || !aya->state || !((Combatant *)aya->state)->curHP) { f->holding = 0; return 0; }
     const double ang = a->rot_y * 2 * PE_PI / 4096.0, arm = pack->radius * 1.6;
     aya->pos_x = a->pos_x + (int)(sin(ang) * arm * 65536.0);
     aya->pos_z = a->pos_z + (int)(cos(ang) * arm * 65536.0);
@@ -1045,7 +1085,12 @@ static int pe_step_hold(PeFoe *f, const PeEnemyPack *pack) {
         pe_land_blow(f, 1);
     }
     f->hold_frame++;
-    if (!--f->hold && pack->role[PE_ANIM_IDLE] >= 0) pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
+    /* she struggles free: the timer falls 2 a frame, and 5 more on a frame she presses a button */
+    f->hold -= 2 + (g_FieldPadPressed ? 5 : 0);
+    if (f->hold < 0) {
+        f->holding = 0;
+        if (pack->role[PE_ANIM_IDLE] >= 0) pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
+    }
     return 1;
 }
 
@@ -1165,7 +1210,7 @@ static void pe_foe_think(PeFoe *f) {
                 /* the enemy-hit path: the attack record (power, ready), the hit bits on the
                  * enemy and on Aya; Menu_MainUpdate takes the HP with her defense and armor */
                 if (f->habit && f->habit->hold) {          /* a hold: the bites take the life, not the grab */
-                    f->hold = f->habit->hold, f->hold_frame = 0;
+                    f->hold = f->habit->hold, f->holding = 1, f->hold_frame = 0;
                 } else {
                     f->blow_damage = f->habit ? f->habit->damage : 0;
                     pe_land_blow(f, atk->power);
@@ -1191,8 +1236,9 @@ static void pe_foe_think(PeFoe *f) {
 
     /* attack when its time bar is full and Aya is in reach of one of its attacks */
     if (pack->attacks && core->curHP >= PE_CHARGE_FULL && abs(diff) < (f->habit && f->habit->cone ? f->habit->cone : 0x200)) {
-        for (int k = 0; k < pack->attacks; ++k) {
-            const int c = (f->attacks_started + k) % pack->attacks;
+        const int choices = f->habit && f->habit->first_only ? 1 : pack->attacks;
+        for (int k = 0; k < choices; ++k) {
+            const int c = (f->attacks_started + k) % choices;
             if (dist <= (f->reach_pe > 0 ? f->reach_pe : pe_reach(pack, c))) {
                 f->attack = c + 1;
                 f->blow_done = 0;
@@ -1456,6 +1502,8 @@ static int pe_on_hp_loss(void *ctx, void *user) {
         const Combatant *ayc = g_PlayerEntity ? (const Combatant *)g_PlayerEntity->state : NULL;
         if (s.last_blow->blow_damage > 0 && ayc && ayc->maxHP)   /* RE2's share of its 200, of her life */
             *h->loss = (int)lround((double)s.last_blow->blow_damage * ayc->maxHP / 200.0);
+        else if (s.last_blow->blow_damage < 0)                   /* RE2's blow takes no life */
+            *h->loss = 0;
         s.last_blow->blow_damage = 0;
         s.last_blow->damage_done += *h->loss;
         s.last_blow = NULL;
@@ -1651,11 +1699,7 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     {
         const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
         const int kind = api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1;
-        f->habit = kind >= 0x10 && kind <= 0x1F ? &k_zombie : kind == 0x20 ? &k_dog
-                 : kind == 0x22 || kind == 0x24 ? &k_licker : kind == 0x21 ? &k_crow : kind == 0x25 ? &k_spider
-                 : kind == 0x2E || kind == 0x39 ? &k_ivy : kind == 0x3A ? &k_moth : kind == 0x27 ? &k_embryo
-                 : kind == 0x28 ? &k_g_adult : kind == 0x2B || (kind >= 0x30 && kind <= 0x36) ? &k_heavy
-                 : kind == 0x2A ? &k_mr_x : kind == 0x23 ? &k_alligator : NULL;
+        f->habit = pe_habit_of(kind);
         const double per = api && api->struct_size >= offsetof(PeRePlayApi, units_per_pe_unit) + sizeof api->units_per_pe_unit &&
                            api->units_per_pe_unit ? api->units_per_pe_unit() : 0;
         f->reach_pe = f->habit && f->habit->reach && per > 0 ? f->habit->reach / per : 0;
