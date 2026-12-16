@@ -1048,6 +1048,78 @@ static void test_weapon_change(void) {
     free(logic);
 }
 
+/* Sleeping counts down as 16 bits and stops only at 0 (SCE1.C): a count of 0x9000 isn't over at
+ * once, and a count of 0 waits the whole 65,536 frames. */
+static void test_sleep_counts(void) {
+    static const uint16_t counts[] = { 3, 0x9000, 0 };
+    for (unsigned c = 0; c < sizeof counts / sizeof counts[0]; c++) {
+        static uint8_t rdt[200];
+        memset(rdt, 0, sizeof rdt);
+        rdt[8 + 17 * 4] = 100;                             /* the init script */
+        const uint8_t script[] = {
+            4, 0, 11, 0,
+            0x09, 0x0a, (uint8_t)counts[c], (uint8_t)(counts[c] >> 8),   /* sleep, its sleeping inside */
+            0x22, 0, 5, 1,                                 /* set flag 0:5 */
+            0x01, 0,
+        };
+        uint8_t body[sizeof script];
+        memcpy(body, script, sizeof script);
+        body[2] = 14;
+        memcpy(rdt + 100, body, sizeof body);
+        rdt[114] = 0x01, rdt[118] = 0;
+        PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+        CHECK(builder);
+        if (!builder) return;
+        CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+        PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+        CHECK(logic);
+        if (!logic) return;
+        static PeReScdRun run;
+        PeReFlags flags = {0};
+        const unsigned frames = counts[c] ? counts[c] : 65536u;
+        pe_re_scd_run(logic, &flags, NULL, &run);          /* the first frame counts one */
+        for (unsigned i = 1; i < frames; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+        CHECK(!pe_re_flag(&flags, 0, 5));                  /* the last frame of the count still sleeps */
+        pe_re_scd_tick(logic, &flags, NULL, &run);
+        CHECK(pe_re_flag(&flags, 0, 5));
+        free(logic);
+    }
+}
+
+/* Plc_flg (SCE2.C): or, equal and xor into the work's Sce_flg; an operation past xor does nothing
+ * and isn't a skip. */
+static void test_plc_flg(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 11, 0,
+        0x43, 1, 0x10, 0x00,                               /* equal 0x10 */
+        0x43, 0, 0x05, 0x00,                               /* or 5: 0x15 */
+        0x43, 2, 0x11, 0x00,                               /* xor 0x11: 4 */
+        0x43, 3, 0xff, 0x7f,                               /* nothing */
+        0x01, 0,
+    };
+    uint8_t body[sizeof script];
+    memcpy(body, script, sizeof script);
+    body[2] = 22;
+    memcpy(rdt + 100, body, sizeof body);
+    rdt[122] = 0x01;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.works[0][PE_RE_MEMBER_SCE_FLAGS] == 4);
+    CHECK(run.skipped == 0);
+    free(logic);
+}
+
 /* Se_vol toggles: the first scales the room's effects to its percent, the next puts them back. */
 static void test_effect_volume(void) {
     static uint8_t rdt[200];
@@ -2632,6 +2704,8 @@ int main(int argc, char **argv) {
     test_calc_shifts();
     test_weapon_change();
     test_effect_volume();
+    test_sleep_counts();
+    test_plc_flg();
     test_screen_fades();
     test_screen_shake();
     test_actor_looks();

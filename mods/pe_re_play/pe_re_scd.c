@@ -586,9 +586,11 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += 1;
         if (l < 3) t->lcnt[s][++*loop] = (int16_t)le16(ins + 2);
         return CONTINUE;
-    case OP_SLEEPING:   /* SCE1.C Sleeping */
-        if (l < 0 || --t->lcnt[s][l] <= 0) { t->pc += 3; if (l >= 0) (*loop)--; }
+    case OP_SLEEPING: {   /* SCE1.C Sleeping: the count wraps as 16 bits and ends only at 0, so 0 waits 65,536 frames */
+        if (l >= 0) t->lcnt[s][l] = (int16_t)(uint16_t)((uint16_t)t->lcnt[s][l] - 1u);
+        if (l < 0 || t->lcnt[s][l] == 0) { t->pc += 3; if (l >= 0) (*loop)--; }
         return YIELD;
+    }
     case OP_WSLEEP: if (l < 3) (*loop)++; t->pc += 1; return CONTINUE;   /* SCE1.C Wsleep */
     case OP_WSLEEPING:                                      /* SCE1.C Wsleeping: until the message is gone and the voice ends */
         if (!(vm->host && vm->host->talking && vm->host->talking(vm->host->ctx)) && !voice_playing(vm)) {
@@ -823,13 +825,13 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_FLG: {   /* SCE2.C Plc_flg */
-        if (t->work < 0 || ins[1] > 2) goto unsupported;
+    case OP_PLC_FLG: {   /* SCE2.C Plc_flg: or, equal or xor into Sce_flg; any other operation does nothing */
+        if (t->work < 0) goto unsupported;
         int16_t *flags = member(vm, t, PE_RE_MEMBER_SCE_FLAGS);
         const int16_t value = s16(ins + 2);
         if (ins[1] == 0) *flags |= value;
         else if (ins[1] == 1) *flags = value;
-        else *flags ^= value;
+        else if (ins[1] == 2) *flags ^= value;
         t->pc += n;
         return CONTINUE;
     }

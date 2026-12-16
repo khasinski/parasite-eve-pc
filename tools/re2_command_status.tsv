@@ -12,7 +12,7 @@
 0x07	matched
 0x08	matched	record size 2 (was 1 in RE-Play's reader)
 0x09	matched
-0x0A	approximate	a count of 0 ends at once; in the game it waits 65536 frames
+0x0A	matched	counts down as 16 bits and ends only at 0, so 0 waits 65536 frames
 0x0B	matched
 0x0C	matched
 0x0D	matched
@@ -41,7 +41,7 @@
 0x27	matched
 0x28	matched	the extreme battle mode has no use here
 0x29	approximate	the 0x80 bit (Bg_chg_flg, a background change) is not used
-0x2A	approximate	follows Cut_chg
+0x2A	matched	Main.Bg_chg_flg is not kept; the camera change redraws the background anyway
 0x2B	approximate	no Stop_flg: the game stops the works while the message shows
 0x2C	approximate	not compared line by line yet
 0x2D	approximate	not compared line by line yet
@@ -55,8 +55,8 @@
 0x35	approximate	depends on RE-Play's member() map of the work fields
 0x36	approximate	bank 2 (the room's) and, in a door's script, bank 0 (the door file's, DOOR.C Door_snd_trans); the PC door file keeps no EDT, so sound n is taken as wave n + 1 (a guess, unchecked in game)
 0x37	approximate	not compared line by line yet
-0x38	approximate	not compared line by line yet
-0x39	approximate	not compared line by line yet
+0x38	approximate	records floor ins[1] on (mode 1 clears its 0x80) or off for the host; the bound is RE-Play's table, not the room's floor count
+0x39	approximate	Goto00_ck line for line, but Direction_ck goes through libgte catan, which the decomp lacks; RE-Play uses atan2 and can round one unit apart
 0x3A	approximate	size as TRANS.C Esp_trans_main: the record's 16-bit Bit as Mag (0 draws nothing) times the first move step's Transx and Transy; not run: the move routines, child effects
 0x3B	approximate	not compared line by line yet
 0x3C	matched
@@ -66,11 +66,11 @@
 0x40	approximate	people's walk modes 4, 5, 7, 8, 9 follow Spl_sce04-09 (speeds, turns, facing away on 7 and 8; clips: sub bank 0 walk, run and idle, own bank moves 0 and 1 for the back steps, played forward); not copied: Sce_flg HOLD_STEP repeating a step, modes 0x12 and up
 0x41	approximate	Neck_flg for each mode as Plc_neck, and stepped each frame as EM_SUB.C Rot_neck at the record's speeds within 0x200 and 0x138; the body turn is the work's own facing (the root part's and the clip's own neck turn taken as 0), eyes taken at 2600 units up, and mode 6 (auto) looks ahead instead of picking a target
 0x42	approximate	clears Neck_flg as Plc_ret does; the Type bits are not kept here
-0x43	approximate	not compared line by line yet
+0x43	matched	a work RE-Play doesn't keep counts as a skip
 0x44	approximate	not compared line by line yet
 0x45	approximate	not compared line by line yet
 0x46	approximate	not compared line by line yet
-0x47	approximate	not compared line by line yet
+0x47	approximate	the zone's handler runs once the frame's scripts finish, not inside the command
 0x48	approximate	not compared line by line yet
 0x49	approximate	not compared line by line yet
 0x4A	approximate	not compared line by line yet
