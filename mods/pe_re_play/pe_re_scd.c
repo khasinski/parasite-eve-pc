@@ -295,23 +295,49 @@ static int facing(int x, int z, int cdir, int tx, int tz, int add) {
  * inside its box, or the line across one of its diagonals). The checked shapes are Sca_no_ck_tbl's;
  * Flg's height pass (the line over or under a box) isn't modelled: with it, a box in the plan still
  * counts. No story script asks for the height pass (1-09's check passes 0). */
-static int line_blocked(const PeRe2RoomCollision *room, int ax, int az, int bx, int bz, unsigned att) {
+/* The two sign tests SCA.C Sca_ck_line makes in one plane: the segment (a, b) crosses the box
+ * (u0, v0) to (u0 + w, v0 + h) when it straddles a diagonal and the diagonal straddles it. 1 the
+ * first diagonal crosses, 0 neither does (as its Ck_work < 0, then >= 0). */
+static int straddles(int64_t au, int64_t av, int64_t bu, int64_t bv, int64_t u0, int64_t v0, int64_t w, int64_t h) {
+    const int64_t lu = au - bu, lv = av - bv;
+    int64_t c = (w * (av - v0) - h * (au - u0)) ^ (w * (bv - v0) - h * (bu - u0));
+    c &= (lu * (v0 - av) - lv * (u0 - au)) ^ (lu * (v0 + h - av) - lv * (u0 + w - au));
+    if (c < 0) return 1;
+    c = (w * (v0 + h - av) - h * (au - u0)) ^ (w * (v0 + h - bv) - h * (bu - u0));
+    c &= (lu * (v0 + h - av) - lv * (u0 - au)) ^ (lu * (v0 - av) - lv * (u0 + w - au));
+    return c < 0;
+}
+
+/* SCA.C Sca_ck_line: whether a wall of attribute att lies between a and b. Flg (ins[3] of
+ * Sce_em_pos_ck) also asks that it reach their height: its box from the lowest of its floors up
+ * by Type's levels (1800 each, SCA_LEVEL_H) and steps (100 each), crossed in z-y and then x-y. */
+static int line_blocked(const PeRe2RoomCollision *room, const int a[3], const int b[3], unsigned att, unsigned flg) {
     static const uint8_t no_ck[16] = { 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 };
     if (!room) return 0;
     for (unsigned i = 0; i < room->count; i++) {
         const PeRe2Collider *c = &room->entries[i];
         if (!(c->id & att) || no_ck[c->id & 15]) continue;
-        const int64_t w = c->x1 - c->x0, d = c->z1 - c->z0;
-        if ((uint64_t)(ax - c->x0) < (uint64_t)w && (uint64_t)(az - c->z0) < (uint64_t)d) return 1;
-        if ((uint64_t)(bx - c->x0) < (uint64_t)w && (uint64_t)(bz - c->z0) < (uint64_t)d) return 1;
-        const int64_t lx = ax - bx, lz = az - bz;
-        /* the diagonal (x0, z0)-(x1, z1), then (x0, z1)-(x1, z0): its sides of the line and the line's of it */
-        for (int k = 0; k < 2; k++) {
-            const int64_t cz0 = k ? c->z1 : c->z0, dd = k ? -d : d;
-            const int64_t s1 = (w * (az - cz0) - dd * (ax - c->x0)), s2 = (w * (bz - cz0) - dd * (bx - c->x0));
-            const int64_t t1 = lx * (cz0 - az) - lz * (c->x0 - ax), t2 = lx * (cz0 + dd - az) - lz * (c->x1 - ax);
-            if (((s1 < 0) != (s2 < 0)) && ((t1 < 0) != (t2 < 0))) return 1;
+        const int64_t x0 = c->x0, z0 = c->z0, w = c->x1 - c->x0, d = c->z1 - c->z0;
+        const int in1 = (uint64_t)(a[0] - x0) < (uint64_t)w && (uint64_t)(a[2] - z0) < (uint64_t)d;
+        const int in2 = (uint64_t)(b[0] - x0) < (uint64_t)w && (uint64_t)(b[2] - z0) < (uint64_t)d;
+        int in_flg = in1 ? 2 : in2 ? 2 : 3;
+        if (!in1 && !in2 && !straddles(a[0], a[2], b[0], b[2], x0, z0, w, d)) continue;
+        if (!flg) return 1;
+        if (!c->floors) continue;
+        int64_t low = 0;
+        for (uint32_t f = c->floors; !(f & 1); f >>= 1) low -= 0x708;
+        const int64_t high = -(int64_t)((c->type >> 6) & 0x1F) * 0x708 + (int64_t)(c->type >> 11) * -100, h = low - high;
+        if (((uint64_t)(a[1] - high) < (uint64_t)h && (uint64_t)(a[2] - z0) < (uint64_t)d) ||
+            ((uint64_t)(b[1] - high) < (uint64_t)h && (uint64_t)(b[2] - z0) < (uint64_t)d))
+            in_flg ^= 2;
+        else if (!straddles(a[2], a[1], b[2], b[1], z0, high, d, h))
+            continue;
+        if (((uint64_t)(a[1] - high) < (uint64_t)h && (uint64_t)(a[0] - x0) < (uint64_t)w) ||
+            ((uint64_t)(b[1] - high) < (uint64_t)h && (uint64_t)(b[0] - x0) < (uint64_t)w)) {
+            if (in_flg) return 1;
+            continue;
         }
+        if (straddles(a[0], a[1], b[0], b[1], x0, high, w, h)) return 1;
     }
     return 0;
 }
@@ -358,12 +384,13 @@ static int voice_playing(const Vm *vm) {
 
 static int step(Vm *vm, PeReScdTask *t);
 
-/* Super_set's Sup_val: the parent's work (0x40 the player, 0x80 + n enemy n, 0xC0 + n scene object n),
- * or -1 for none (0x00, the identity matrix) */
+/* Super_set's Sup_val: the parent's work, or -1 for none (0x00, the identity matrix). As SCENARIO.H's
+ * SUPER_WORK_TYPE_* read it: 0x40 the player, 0x80 + n G.pEnemy[n] (0 the player, 1 the partner, 2 on
+ * the enemies, which is the work index here), 0xC0 + n scene object n. */
 static int super_parent(unsigned val) {
     switch (val & 0xC0) {
     case 0x40: return 0;
-    case 0x80: return work_slot(3, (int)(val - 0x80));
+    case 0x80: return (int)(val - 0x80) < 2 + PE_RE_ENEMIES_MAX ? (int)(val - 0x80) : -1;
     case 0xC0: return work_slot(4, (int)(val - 0xC0));
     default: return -1;
     }
@@ -417,6 +444,13 @@ static void compose_rot_3d(int prx, int pry, int prz, int lrx, int lry, int lrz,
     out[2] = (int16_t)lround(rz * to_ps1);
 }
 
+/* PL_WEP2.C Rot_3D: the 12-bit angle of (vx, vz), with libgte catan (atan of a 4.12 ratio) */
+static int rot_3d(long vx, long vz) {
+    if (!vx) return vz > 0 ? 0xC00 : 0x400;
+    const long k = lround(atan((double)((vz * 4096) / vx) / 4096.0) * (2048.0 / acos(-1.0)));
+    return (int)(((vx < 0 ? 0x800 : 0x1000) - k) & 0xFFF);
+}
+
 /* A point `local` on work `parent` in the room (placed and rotated by the parent's full
  * 3D RotMatrix (Cdir_x, Cdir_y, Cdir_z); reduces to yaw-only when Cdir_x == Cdir_z == 0). */
 static void on_parent(const PeReScdRun *r, int parent, const int local[3], int out[3]) {
@@ -462,6 +496,17 @@ static int body_joint(unsigned attachment) {
 
 /* Sce_espr_on / on2 and Sce_espr3d_on / on2: start effect `id` (the room's, else the common bank's with
  * palette type >> 3) at (x, y, z) on work `attachment` / `target`. -1 when it can't run. */
+/* SCE2.C Get_matrix: whether two (work kind, work no) pairs name the same matrix, as Esp_kill,
+ * Esp_ctrl and Sce_espr_task compare them. Kind 0 is GsIDMATRIX whatever the no; the player (1)
+ * and partner (2) ignore the no; enemies (3) and objects (4) use it. A part kind (0x80 bit) is
+ * that work's part kind & 0x1F, and only the enemy's (0xC0) uses the no. */
+static int same_matrix(unsigned ka, unsigned na, unsigned kb, unsigned nb) {
+    ka &= 0xFF, kb &= 0xFF, na &= 0xFF, nb &= 0xFF;
+    if (ka != kb) return 0;
+    if (ka & 0x80) return (ka & 0x60) != 0x40 || na == nb;
+    return ka <= 2 || na == nb;
+}
+
 static int start_effect(Vm *vm, unsigned handle, unsigned id, unsigned type, unsigned attachment, unsigned target,
                         unsigned mag, int x, int y, int z, int tagged) {
     PeReScdRun *r = vm->run;
@@ -490,7 +535,7 @@ static int start_effect(Vm *vm, unsigned handle, unsigned id, unsigned type, uns
         .handle = (uint8_t)handle, .loop = (uint8_t)loop, .tagged = (uint8_t)tagged,
         .mag = (uint16_t)mag, .transx = moves ? motion.transx : 0x1000, .transy = moves ? motion.transy : 0x1000,
         .flat = (uint8_t)(moves && (motion.routine0 == 1 || motion.routine0 == 2) && (motion.free3 & 0x200)),
-        .common = common
+        .routine = (uint8_t)(moves ? motion.routine0 : 0), .common = common
     };
     return 0;
 }
@@ -1021,6 +1066,11 @@ static int step(Vm *vm, PeReScdTask *t) {
             int16_t *w = vm->run->works[slot];
             w[0] = 1;
             for (int k = 0; k < 3; k++) w[PE_RE_MEMBER_POS_X + k] = s16(ins + 14 + 2 * k), w[14 + k] = s16(ins + 20 + 2 * k);
+            /* a colour (0x80) or texture (0x40) change in ins[3]: a Cc_parts slot, ctr ins[3], wait ins[4],
+             * num ins[5], cnt 0, the only works Col_chg_set reaches */
+            if (ins[3] & 0xC0)
+                vm->run->looks.color_cycle[slot] = (PeReColorCycle){.set = 1, .ctr = ins[3], .wait = ins[4],
+                                                                     .num = ins[5], .wait_rem = ins[4]};
         }
         t->pc += n;
         return CONTINUE;
@@ -1096,8 +1146,10 @@ static int step(Vm *vm, PeReScdTask *t) {
         int kept = 0;
         for (int i = 0; i < r->effect_count; i++) {
             const PeReEffect *e = &r->effects[i];
-            const int match = code == OP_ESPR_KILL2 ? e->tagged && e->handle == ins[1] :
-                e->id == ins[1] && e->type == ins[2] && e->attachment == ins[3] && e->target == ins[4];
+            /* ESP.C Esp_kill2 compares Id2, which only the *2 calls set (to ins[1]); every other sprite's
+             * is 0, so killing 0 takes those too. Esp_kill compares the matrix (same_matrix). */
+            const int match = code == OP_ESPR_KILL2 ? (e->tagged ? e->handle : 0) == ins[1] :
+                e->id == ins[1] && e->type == ins[2] && same_matrix(e->attachment, e->target, ins[3], ins[4]);
             if (!match) r->effects[kept++] = *e;
         }
         r->effect_count = kept;
@@ -1122,8 +1174,9 @@ static int step(Vm *vm, PeReScdTask *t) {
         int clear = 1;
         if (a < 2 + PE_RE_ENEMIES_MAX && b < 2 + PE_RE_ENEMIES_MAX) {
             const int16_t *p = vm->run->works[a], *q = vm->run->works[b];
-            clear = !line_blocked(room, p[PE_RE_MEMBER_POS_X], p[PE_RE_MEMBER_POS_Z], q[PE_RE_MEMBER_POS_X],
-                                  q[PE_RE_MEMBER_POS_Z], le16(ins + 4));
+            const int pa[3] = {p[PE_RE_MEMBER_POS_X], p[PE_RE_MEMBER_POS_Y], p[PE_RE_MEMBER_POS_Z]};
+            const int pb[3] = {q[PE_RE_MEMBER_POS_X], q[PE_RE_MEMBER_POS_Y], q[PE_RE_MEMBER_POS_Z]};
+            clear = !line_blocked(room, pa, pb, le16(ins + 4), ins[3]);
         }
         t->pc += n;
         return clear ? CONTINUE : FALSE_COND;
@@ -1206,14 +1259,23 @@ static int step(Vm *vm, PeReScdTask *t) {
         int place[3] = {local[0], local[1], local[2]};
         if (parent >= 0) on_parent(vm->run, parent, local, place);
         for (int k = 0; k < 3; k++) *member(vm, t, PE_RE_MEMBER_POS_X + k) = (int16_t)place[k];
-        int16_t rot[3] = {s16(ins + 10), s16(ins + 12), s16(ins + 14)};
+        /* Its direction is the world matrix's +X (1000 along it, ApplyMatrixSV) as PL_WEP2.C Bow_3D
+         * reads it: Cdir_x 0, Cdir_y the yaw and Cdir_z the pitch, Bow_3D's (pitch - 0x400) & 0xFFF
+         * plus 0x400. The record's turn about +X is lost, as in RE2. */
+        double l[3][3], pm[3][3], d[3];
+        rot_matrix_3d(s16(ins + 10), s16(ins + 12), s16(ins + 14), l);
         if (parent >= 0) {
             const int16_t *p = vm->run->works[parent];
-            compose_rot_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], rot[0], rot[1], rot[2], rot);
+            rot_matrix_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], pm);
+        } else {
+            rot_matrix_3d(0, 0, 0, pm);
         }
-        *member(vm, t, 14) = rot[0];
-        *member(vm, t, PE_RE_MEMBER_CDIR_Y) = rot[1];
-        *member(vm, t, 16) = rot[2];
+        for (int i = 0; i < 3; i++) d[i] = 1000.0 * (pm[i][0] * l[0][0] + pm[i][1] * l[1][0] + pm[i][2] * l[2][0]);
+        const long dx = lround(d[0]), dy = lround(d[1]), dz = lround(d[2]);
+        const int yaw = rot_3d(dx, dz), pitch = rot_3d(lround(sqrt((double)(dx * dx + dz * dz))), -dy);
+        *member(vm, t, 14) = 0;
+        *member(vm, t, PE_RE_MEMBER_CDIR_Y) = (int16_t)yaw;
+        *member(vm, t, 16) = (int16_t)(((pitch - 0x400) & 0xFFF) + 0x400);
         t->pc += n;
         return CONTINUE;
     }
@@ -1265,8 +1327,8 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_COL_CHG_SET:                                   /* SCE2.C Col_chg_set: the work's colour cycle */
-        if (t->work >= 0) {
+    case OP_COL_CHG_SET:                                   /* SCE2.C Col_chg_set: the work's colour cycle, */
+        if (t->work >= 0 && vm->run->looks.color_cycle[t->work].set) {   /* only one Obj_model_set made */
             PeReLooks *lk = &vm->run->looks;
             lk->color_cycle[t->work].set = 1;
             lk->color_cycle[t->work].ctr = (uint8_t)(ins[1] | (lk->color_cycle[t->work].ctr & 0xC0));
@@ -1361,32 +1423,24 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_ESPR_CONTROL: {                                /* SCE2.C Sce_espr_control: Esp_ctrl on a sprite */
-        PeReScdRun *r = vm->run;
-        memcpy(r->looks.espr_ctrl, ins + 1, 5);            /* id ins[1], cmd ins[2], flags ins[3], work ins[4..5] */
+    case OP_ESPR_CONTROL: {                                /* SCE2.C Sce_espr_control: ESP.C Esp_ctrl */
+        PeReScdRun *r = vm->run;                           /* id ins[1], type ins[2], routine ins[3], work ins[4..5] */
+        memcpy(r->looks.espr_ctrl, ins + 1, 5);
         r->looks.espr_ctrls++;
-        const uint8_t eid = ins[1], cmd = ins[2], wkind = ins[4], wno = ins[5];
-        const int any_work = wkind == 6 || wkind == 0xff;
-        if (cmd == 0) {
-            int kept = 0;
-            for (int i = 0; i < r->effect_count; i++) {
-                const PeReEffect *e = &r->effects[i];
-                const int match = (eid == 0xff || e->id == eid) &&
-                                  (any_work || (e->attachment == wkind && e->target == wno));
-                if (!match) r->effects[kept++] = r->effects[i];
+        /* Esp_ctrl sets Routine0, the index into ESP.C Esp_tblj, on each sprite of that id and type on
+         * that matrix. It kills nothing (routine 0 is Esp_00, which does nothing). RE-Play doesn't run
+         * the ESP_R.C routines, so the index is only kept on the effect, except Esp_23, which ends the
+         * sprite on its next frame. */
+        int kept = 0;
+        for (int i = 0; i < r->effect_count; i++) {
+            PeReEffect e = r->effects[i];
+            if (e.id == ins[1] && e.type == ins[2] && same_matrix(e.attachment, e.target, ins[4], ins[5])) {
+                if (ins[3] == 0x23) continue;
+                e.routine = ins[3];
             }
-            r->effect_count = kept;
-        } else {
-            for (int i = 0; i < r->effect_count; i++) {
-                PeReEffect *e = &r->effects[i];
-                const int match = (eid == 0xff || e->id == eid) &&
-                                  (any_work || (e->attachment == wkind && e->target == wno));
-                if (!match) continue;
-                if (cmd == 1) e->hidden = 1;
-                else if (cmd == 2) e->hidden = 0;
-                else if (cmd == 3) e->age = 0, e->hidden = 0;
-            }
+            r->effects[kept++] = e;
         }
+        r->effect_count = kept;
         t->pc += n;
         return CONTINUE;
     }
@@ -1395,12 +1449,12 @@ static int step(Vm *vm, PeReScdTask *t) {
         const int all = ins[1] == 6;
         int kept = 0;
         for (int i = 0; i < r->effect_count; i++)
-            if (!all && !(r->effects[i].attachment == ins[1] && r->effects[i].target == ins[2]))
+            if (!all && !same_matrix(r->effects[i].attachment, r->effects[i].target, ins[1], ins[2]))
                 r->effects[kept++] = r->effects[i];
         r->effect_count = kept;
         kept = 0;
         for (int i = 0; i < r->looks.nespr3d; i++)
-            if (!all && !(r->looks.espr3d[i].kind == ins[1] && (uint8_t)r->looks.espr3d[i].target == ins[2]))
+            if (!all && !same_matrix(r->looks.espr3d[i].kind, (uint8_t)r->looks.espr3d[i].target, ins[1], ins[2]))
                 r->looks.espr3d[kept++] = r->looks.espr3d[i];
         r->looks.nespr3d = kept;
         t->pc += n;

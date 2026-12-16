@@ -196,6 +196,7 @@ typedef struct PeReEffect {
      * also grows with the camera's projection distance, else a sprite facing the camera. */
     uint16_t mag, transx, transy;
     uint8_t flat;
+    uint8_t routine;                           /* Routine0, the ESP.C Esp_tblj index; Esp_ctrl sets it */
     PeImpRe2CoreEffect common;                 /* borrowed from the active session bank */
     /* On the player's (attachment 0x80 | part) or partner's (0xA0 | part) body: that RE2 part's joint
      * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.
@@ -289,6 +290,8 @@ typedef struct PeReMirror {
     int16_t pos, min, max;
 } PeReMirror;
 typedef struct { uint8_t on, pow; int16_t time, delay, step; uint16_t pow_cur; } PeReVibReq;
+typedef struct PeReColorCycle { uint8_t set, ctr, cnt, wait, num, wait_rem; } PeReColorCycle;
+
 typedef struct {
     uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 floor sound on (0x80 clear), 2 off */
     int16_t super[PE_RE_WORKS];                /* Super_set: the work's parent, 0x100 | Sup_val, 0 none */
@@ -296,7 +299,7 @@ typedef struct {
      * (its scratch for nodding and shaking), and the head's turn from the body (N_rot_y, N_rot_z) */
     struct { uint8_t set, mode, flags; int16_t point[3]; uint16_t attr; int16_t turn_y, turn_z; } neck[PE_RE_LOOK_ACTORS];
     struct { uint8_t set, rgb[3]; int16_t half_x, half_z, off_x, off_z; } shadow[PE_RE_LOOK_ACTORS];   /* Kage_set */
-    struct { uint8_t set, ctr, cnt, wait, num, wait_rem; } color_cycle[PE_RE_WORKS];   /* Col_chg_set */
+    PeReColorCycle color_cycle[PE_RE_WORKS];   /* Obj_model_set's Cc_parts slot, Col_chg_set */
     PeRePartEdit part_edit[PE_RE_PART_EDITS];  /* Parts_set, the latest per (work, part, field) */
     int nparts;
     int rbj_resets;                            /* Rbj_reset: the room's models reloaded */

@@ -1130,7 +1130,7 @@ static PeImpRoomLogic *condition_room(void) {
     int at = 104;
     const uint8_t setup[] = {
         0x2e, 1, 0, 0x32, 0, 0, 0, 0, 0, 0, 0, 0x33, 0, 0, 0, 0, 0, 0, 0,   /* the player at 0, 0 facing 0 */
-        0x2e, 3, 0, 0x32, 0, 0xd0, 0x07, 0, 0, 0, 0,                         /* enemy 0 at x 2000 */
+        0x2e, 3, 0, 0x32, 0, 0xd0, 0x07, 0x7c, 0xfc, 0, 0,                   /* enemy 0 at x 2000, y -900 */
         0x2e, 1, 0, 0x24, 8, 6, 0                                            /* work 8 = 6 */
     };
     memcpy(rdt + at, setup, sizeof setup), at += (int)sizeof setup;
@@ -1141,6 +1141,7 @@ static PeImpRoomLogic *condition_room(void) {
     const uint8_t and_hit[] = { 0x23, 0, 8, 6, 2, 0 }, and_miss[] = { 0x23, 0, 8, 6, 1, 0 };
     const uint8_t armed[] = { 0x81, 1, 0 }, five[] = { 0x81, 0, 5 };
     const uint8_t sight[] = { 0x85, 0, 2, 0, 0, 0x84 }, poison[] = { 0x86 };
+    const uint8_t sight_high[] = { 0x85, 0, 2, 1, 0, 0x84 };                 /* Flg: the walls' height too */
     put_if(rdt, &at, east, 8, 0x40);
     put_if(rdt, &at, south, 8, 0x41);
     put_if(rdt, &at, diag_in, 8, 0x42);
@@ -1151,6 +1152,7 @@ static PeImpRoomLogic *condition_room(void) {
     put_if(rdt, &at, five, 3, 0x47);
     put_if(rdt, &at, sight, 6, 0x48);
     put_if(rdt, &at, poison, 1, 0x49);
+    put_if(rdt, &at, sight_high, 6, 0x4A);
     rdt[at++] = 0x01, rdt[at++] = 0;
     rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);                            /* proc 1: just evt_end */
     rdt[at++] = 0x01, rdt[at++] = 0;
@@ -1165,7 +1167,7 @@ static unsigned condition_bits(const PeImpRoomLogic *logic, const PeReScdHost *h
     PeReFlags flags = {0};
     pe_re_scd_run(logic, &flags, host, &run);
     unsigned bits = 0;
-    for (unsigned i = 0; i < 10; i++) bits |= (unsigned)pe_re_flag(&flags, 4, 0x40 + i) << i;
+    for (unsigned i = 0; i < 11; i++) bits |= (unsigned)pe_re_flag(&flags, 4, 0x40 + i) << i;
     return bits;
 }
 
@@ -1179,18 +1181,22 @@ static void test_condition_checks(void) {
 
     /* no host: the count isn't known (counts as 1), nothing walls the line */
     unsigned b = condition_bits(logic, NULL);
-    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 8));
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 8 | 1u << 10));
 
     CheckHost five = { 5, &wall };
     const PeReScdHost h5 = { .ctx = &five, .equipped_count = check_count, .collision = check_walls };
     b = condition_bits(logic, &h5);
-    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 7));          /* 5 loaded; the wall blocks */
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 7 | 1u << 10));   /* 5 loaded; the wall blocks,
+                                                                                 * but has no height for Flg */
+    wall.entries[0].type = 1 << 6;                                           /* one level: 0 up to -1800 */
+    b = condition_bits(logic, &h5);
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 7));          /* now it blocks at y -450 too */
 
     CheckHost empty = { 0, &wall };
     wall.entries[0].id = 0x0200;                                             /* another attribute: not tested */
     const PeReScdHost h0 = { .ctx = &empty, .equipped_count = check_count, .collision = check_walls };
     b = condition_bits(logic, &h0);
-    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 8));                     /* 0 loaded: neither item check */
+    CHECK(b == (1u << 0 | 1u << 2 | 1u << 4 | 1u << 8 | 1u << 10));          /* 0 loaded: neither item check */
     free(logic);
 }
 
@@ -1448,7 +1454,7 @@ static void test_actor_looks(void) {
         0x6e, 0, 3, 5, 0x11, 0x11, 0x6e, 0, 3, 5, 0x34, 0x12,            /* part 3 field 5: the latest kept */
         0x41, 5, 2, 0, 0, 0, 0, 0, 0x22, 0x11,                           /* neck: trace the partner */
         0x60, 3, 0, 10, 20, 30, 0, 1, 0x80, 0, 4, 0, 0xfc, 0xff,         /* enemy 0's shadow */
-        0x45, 1, 2, 3, 4,                                                /* its colour cycle */
+        0x45, 1, 2, 3, 4,                                                /* no colour change on an enemy */
         0x4a, 7, 0x63, 0x6c,                                             /* aiming, step 7; gun_eff; rbj */
     };
     PeImpRoomLogic *logic = script_room(code, sizeof code);
@@ -1483,7 +1489,7 @@ static void test_actor_looks(void) {
         run.looks.shadow[2].rgb[0] = run.looks.shadow[2].rgb[1] = run.looks.shadow[2].rgb[2] = 0;
         CHECK(pe_re_scd_shadows(&run, sh, 4) == 0);
     }
-    CHECK(lk->color_cycle[2].set && lk->color_cycle[2].ctr == 1 && lk->color_cycle[2].num == 4);
+    CHECK(!lk->color_cycle[2].set);
     CHECK(run.works[2][PE_RE_MEMBER_ROUTINE0] == 4 && run.works[2][PE_RE_MEMBER_ROUTINE1] == 7);
     CHECK(lk->rbj_resets == 1);
     {   /* Plc_neck resolved for drawing: the head's turn from the body, clamped as a neck can. */
@@ -1578,11 +1584,28 @@ static void test_actor_looks(void) {
     CHECK(run.works[2][PE_RE_MEMBER_POS_X] == 1000 && run.works[2][PE_RE_MEMBER_POS_Z] == -100);
     CHECK(run.works[2][14] == 1 && run.works[2][PE_RE_MEMBER_CDIR_Y] == 2 && run.works[2][16] == 3);
     CHECK(run.works[3][PE_RE_MEMBER_POS_X] == 1200 && run.works[3][PE_RE_MEMBER_POS_Z] == 0 &&
-          run.works[3][PE_RE_MEMBER_CDIR_Y] == 0x500);
+          run.works[3][PE_RE_MEMBER_CDIR_Y] == 0x500 && run.works[3][14] == 0 && run.works[3][16] == 0x1000);
     free(logic);
 
-    /* Full 3D Super_on + Super_set rotation (parent pitched 90 deg around X = 0x400:
-     * local +Y=(0, 100, 0) maps to (0, 0, +100); local pitch +0x200 composes to 0x600)
+    /* Super_on's pitch (Bow_3D: a +X tipped up by Rz(0x200) reads as pitch 0x200, kept as 0x200 + 0x1000
+     * less 0x400 plus 0x400), and SUPER_WORK_TYPE_ENEMY's n is G.pEnemy[n]: 0x81 is the partner. */
+    const uint8_t on_partner[] = {
+        0x2e, 2, 0, 0x32, 0, 0xe8, 0x03, 0, 0, 0, 0, 0x33, 0, 0, 0, 0, 0, 0, 0,   /* partner at x 1000 */
+        0x2e, 3, 0, 0x72, 0, 0x81, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02,  /* enemy 0 on it, tipped */
+        0x2e, 3, 1, 0x48, 0, 0x82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,     /* enemy 1 rides enemy 0 */
+    };
+    logic = script_room(on_partner, sizeof on_partner);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0 && run.works[2][PE_RE_MEMBER_POS_X] == 1000);
+    CHECK(run.works[2][14] == 0 && run.works[2][PE_RE_MEMBER_CDIR_Y] == 0 && (run.works[2][16] & 0xFFF) == 0x200);
+    CHECK(run.looks.super[3] == 0x182);
+    run.looks.super[3] = 0;
+    free(logic);
+
+    /* Super_on + Super_set rotation (parent pitched 90 deg around X = 0x400:
+     * local +Y=(0, 100, 0) maps to (0, 0, +100))
      * and Col_chg_set colour-cycle stepping + PeReSceneActor propagation. */
     const uint8_t rot3d[] = {
         0x2e, 1, 0, 0x32, 0, 0, 0, 0, 0, 0, 0,                           /* player at origin */
@@ -1591,6 +1614,9 @@ static void test_actor_looks(void) {
         0x72, 0, 0x40, 0, 0, 0, 100, 0, 0, 0, 0x00, 0x02, 0, 0, 0, 0,
         0x2e, 3, 1,                                                      /* enemy 1: Super_set on player, local (0,100,0), rx=0x100 */
         0x48, 0, 0x40, 0, 0, 0, 100, 0, 0, 0, 0x00, 0x01, 0, 0, 0, 0,
+        0x45, 0x07, 0, 0, 3,                                             /* enemy 1 has no colour change: nothing */
+        0x2D, 0, 0, 0x81, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* object 0 with one (ctr 0x81) */
+        0x2e, 4, 0,
         0x45, 0x07, 0, 0, 3,                                             /* ping-pong colour cycle (red boosted, 3 steps, wait=0) */
     };
     logic = script_room(rot3d, sizeof rot3d);
@@ -1598,27 +1624,32 @@ static void test_actor_looks(void) {
     if (!logic) return;
     pe_re_scd_run(logic, &flags, NULL, &run);
     CHECK(run.skipped == 0);
-    /* Rx(+90): (0, 100, 0) -> (0, 0, +100); composed rx = 0x400 + 0x200 = 0x600. */
+    /* Rx(+90): (0, 100, 0) -> (0, 0, +100). Super_on turns it by PL_WEP2.C Bow_3D of the world +X,
+     * which both turns about X leave alone: no yaw, and a level pitch (Cdir_z 0xC00 + 0x400). */
     CHECK(run.works[2][PE_RE_MEMBER_POS_X] == 0 && run.works[2][PE_RE_MEMBER_POS_Y] == 0 &&
           run.works[2][PE_RE_MEMBER_POS_Z] == 100);
-    CHECK(run.works[2][14] == 0x600 && run.works[2][PE_RE_MEMBER_CDIR_Y] == 0 && run.works[2][16] == 0);
+    CHECK(run.works[2][14] == 0 && run.works[2][PE_RE_MEMBER_CDIR_Y] == 0 && run.works[2][16] == 0x1000);
     int wx = 0, wy = 0, wz = 0, wrx = 0, wry = 0, wrz = 0;
     CHECK(pe_re_scd_world_rot(&run, 3, &wx, &wy, &wz, &wrx, &wry, &wrz));
     CHECK(wx == 0 && wy == 0 && wz == 100 && wrx == 0x500 && wry == 0 && wrz == 0);
+    /* SCE2.C Col_chg_set only reaches a Cc_parts slot, which SCE1.C Obj_model_set makes for an object */
     uint8_t tint0[3] = {0}, tint1[3] = {0};
-    CHECK(pe_re_scd_color_tint(&run, 3, tint0) == 1);
+    CHECK(pe_re_scd_color_tint(&run, 3, tint0) == 0);
+    CHECK(run.looks.color_cycle[18].set && run.looks.color_cycle[18].ctr == 0x87 && run.looks.color_cycle[18].num == 3);
+    CHECK(pe_re_scd_color_tint(&run, 18, tint0) == 1);
     CHECK(tint0[0] == 255 && tint0[1] == 144 && tint0[2] == 144);
     /* Step two ticks: ping-pong cnt 0 -> 1 -> 2, brightness rises to 255. */
     pe_re_scd_tick(logic, &flags, NULL, &run);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(pe_re_scd_color_tint(&run, 3, tint1) == 1 && tint1[1] == 255);
-    /* Verify PeReSceneActor exposes both 3D pitch/roll and colour tint. */
+    CHECK(pe_re_scd_color_tint(&run, 18, tint1) == 1 && tint1[1] == 255);
+    /* PeReSceneActor exposes the 3D pitch and roll. */
     run.works[3][0] = 1;
     run.works[3][PE_RE_MEMBER_ID] = 0x3f;
     PeReSceneActor actors[4];
     int nact = pe_re_scd_scene_actors(&run, actors, 4);
     CHECK(nact == 1 && actors[0].slot == 1 && actors[0].dir_x == 0x500 && actors[0].z == 100 &&
           actors[0].color_tint[0] == 255 && actors[0].color_tint[1] == 255);
+    memset(run.looks.color_cycle, 0, sizeof run.looks.color_cycle);
     free(logic);
 }
 
@@ -1809,6 +1840,34 @@ static void test_espr3d_effects(void) {
     pe_re_scd_run(logic, &flags, &host, &run);
     CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].attachment == 0);
     CHECK(run.looks.nespr3d == 1 && run.looks.espr3d[0].kind == 0);
+    free(logic);
+
+    /* ESP.C Esp_kill on a position (kind 0): Get_matrix gives GsIDMATRIX for every work no, so the
+     * kill takes the position sprites of that id and type whatever their no. */
+    const uint8_t kill_pos[] = {
+        0x54, 4, 0x20, 0x08, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x54, 5, 0x20, 0x08, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x54, 6, 0x20, 0x08, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x4C, 0x20, 0x08, 0, 7,                                          /* both position sprites */
+    };
+    logic = script_room(kill_pos, sizeof kill_pos);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].attachment == 1);
+    free(logic);
+
+    /* ESP.C Esp_kill2: Id2 is ins[1] only for the *2 calls and 0 for the rest, so 0 takes those. */
+    const uint8_t kill_id2[] = {
+        0x54, 4, 0x20, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x75, 5, 0x20, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x65, 0,                                                         /* the untagged one */
+    };
+    logic = script_room(kill_id2, sizeof kill_id2);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].tagged && run.effects[0].handle == 5);
     free(logic);
 
     /* On the player's body (0x80 | part) and the partner's (0xA0 | part), as SCE2.C Get_matrix reads
@@ -2413,11 +2472,12 @@ static void test_enemy_routines(void)
 {
     const uint8_t rdt[] = {
         [8 + 17 * 4] = 100,
-        [100] = 10, 0, 12, 0, 20, 0, 28, 0, 36, 0,
+        [100] = 12, 0, 14, 0, 22, 0, 30, 0, 38, 0, 46, 0,
         0x01, 0,
-        0x52, 7, 1, 0, 6, 0, 0x01, 0,      /* proc 1: hide eid 7 */
-        0x52, 7, 3, 0, 6, 0, 0x01, 0,      /* proc 2: reset+show eid 7 */
-        0x52, 7, 0, 0, 6, 0, 0x01, 0,      /* proc 3: kill eid 7 */
+        0x52, 7, 1, 0x16, 3, 0, 0x01, 0,   /* proc 1: id 7 type 1 on enemy 0 to routine 0x16 */
+        0x52, 7, 1, 5, 3, 2, 0x01, 0,      /* proc 2: on enemy 2 to routine 5 */
+        0x52, 7, 1, 9, 0, 9, 0x01, 0,      /* proc 3: at a position (any no) to routine 9 */
+        0x52, 7, 1, 0x23, 3, 2, 0x01, 0,   /* proc 4: on enemy 2 to Esp_23, which ends it */
         0x01, 0
     };
     PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
@@ -2488,18 +2548,25 @@ static void test_enemy_routines(void)
         if (pe_re_scd_screen_line(&run, y, &ldx, &ldy) && ldx < 0) { mizu_hit = 1; break; }
     CHECK(mizu_hit);
 
-    /* 5. OP_ESPR_CONTROL hide / reset+show / kill on run.effects[]. */
-    run.effects[0] = (PeReEffect){ .id = 7, .age = 15, .duration = 60 };
-    run.effect_count = 1;
+    /* 5. OP_ESPR_CONTROL (ESP.C Esp_ctrl): sets the routine of the sprites of that id and type on that
+     * matrix and kills none. A position's matrix is the same for every work no. */
+    run.effects[0] = (PeReEffect){ .id = 7, .type = 1, .attachment = 3, .target = 0 };
+    run.effects[1] = (PeReEffect){ .id = 7, .type = 1, .attachment = 3, .target = 2 };
+    run.effects[2] = (PeReEffect){ .id = 7, .type = 1, .attachment = 0, .target = 4 };
+    run.effects[3] = (PeReEffect){ .id = 7, .type = 2, .attachment = 0, .target = 4 };
+    run.effect_count = 4;
     pe_re_scd_exec(logic, &run, 2, 1);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.effect_count == 1 && run.effects[0].hidden == 1);
+    CHECK(run.effect_count == 4 && run.effects[0].routine == 0x16 && !run.effects[1].routine);
     pe_re_scd_exec(logic, &run, 2, 2);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.effect_count == 1 && run.effects[0].hidden == 0 && run.effects[0].age <= 1);
+    CHECK(run.effects[0].routine == 0x16 && run.effects[1].routine == 5 && !run.effects[2].routine);
     pe_re_scd_exec(logic, &run, 2, 3);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.effect_count == 0);
+    CHECK(run.effect_count == 4 && run.effects[2].routine == 9 && !run.effects[3].routine);
+    pe_re_scd_exec(logic, &run, 2, 4);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.effect_count == 3 && run.effects[1].attachment == 0 && run.effects[0].routine == 0x16);
 
     free(logic);
 }
