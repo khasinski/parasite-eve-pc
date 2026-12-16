@@ -26,6 +26,11 @@ typedef struct PeReCardFile {
     uint8_t state;             /* PE_RE_CARD_* */
     uint8_t player;            /* RE-Play save: 0 Leon, 1 Claire */
     char place[28];            /* RE-Play save: where it was made, ASCII */
+    /* RE-Play's version 4 saves: what RE2's row shows (MEM_CARD.C Card_mess_disp) */
+    uint8_t known;             /* 1: the three below are kept (else the row shows `place`) */
+    uint8_t scenario_b;        /* STAT_SCENARIO_B: "LeonB", "ClaireB" */
+    uint8_t area;              /* Save_area: the typewriter's place name (messages 43 on) */
+    uint16_t count;            /* Save_cnt: saves made, shown as /NN/ */
 } PeReCardFile;
 
 typedef struct PeReCardView {

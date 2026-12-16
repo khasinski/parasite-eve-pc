@@ -155,6 +155,14 @@ it yet. Take them in the order the playtest showed they're missed.
       PE's, and RE2's friendly fire and spits aren't there.
 - [x] Map_flg (rooms visited), which also lets Extreme Battle roll its
       placements (`first_visit`).
+- [x] Save screen file rows (MEM_CARD.C): the save count (`Save_cnt`, raised
+      before the write and taken back on a back-out), the typewriter's area
+      (`Save_area` from the SAVE zone's first data byte) and the LeonA /
+      ClaireA / LeonB / ClaireB names, drawn as `name/NN/area` from save v4.
+      Older saves keep the old row. Not done: RE2's letter spacing
+      (`msg_space` is declared in MOJIDISP.H but defined nowhere in the
+      decompilation), the cursor (the system 14-dot font isn't imported) and
+      the name colours.
 - [x] Field ailments: PE clears every ailment and immunity when a fight starts
       and on every way it ends (`Battle_ResetEnemyStats`), so RE2's `Poison_ck`
       sees Aya unpoisoned in RE2 rooms. We keep PE's rule

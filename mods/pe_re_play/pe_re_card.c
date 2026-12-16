@@ -144,6 +144,30 @@ static void file_number(const PeReCardArt *art, uint16_t *out, int x0, int y, in
     glyph(art, out, x0 + 0x19, y, CODE_DOT);
 }
 
+/* MEM_CARD.C's Save_area names (its messages 43-63, Mess_text read as RE2's character codes). */
+static const char *const k_areas[] = {
+    "Waiting Room", "Hall", "Dark Room", "Storeroom L", "Storeroom R", "Control Room1", "Control Room2",
+    "Water Pool", "Factory", "Pump Room", "Security Room", "Monitor Room", "Gun Shop", "Cabin", "Train",
+    "Scenario 1st", "Scenario 2nd", "4th Survivor", "EX Battle 1", "EX Battle 2", "EX Battle 3"};
+
+/* Card_mess_disp's file row for a save that keeps RE2's fields: the name (messages 31-34, "LeonA  " to
+ * "ClaireB"), then at the widest name's width message 42 "/00/" with Save_cnt's tens and units added to
+ * its two zeros (as character codes, so past 99 the tens run on past '9' as the game's do), then the
+ * area's name. */
+static void game_row(const PeReCardArt *art, uint16_t *out, int x, int y, int name_w, const PeReCardFile *f) {
+    static const char *const names[4] = {"LeonA", "ClaireA", "LeonB", "ClaireB"};
+    print(art, out, x, y, names[(f->scenario_b ? 2 : 0) + (f->player ? 1 : 0)]);
+    x += name_w;
+    const unsigned zero = pe_re_card_code('0');
+    const unsigned codes[4] = {pe_re_card_code('/'), zero + f->count / 10u, zero + f->count % 10u, pe_re_card_code('/')};
+    for (int i = 0; i < 4; i++) {
+        const unsigned code = codes[i] & 0xFF;
+        if (code) glyph(art, out, x - art->left[code], y, code);
+        x += art->advance[code];
+    }
+    if (f->area < sizeof k_areas / sizeof *k_areas) print(art, out, x, y, k_areas[f->area]);
+}
+
 static void files(const PeReCardArt *art, const PeReCardView *view, uint16_t *out) {
     const int name_w = pe_re_card_width(art, "ClaireB");          /* message 0x22, the widest name */
     const int x0 = (0x68 - name_w) / 2;
@@ -157,6 +181,10 @@ static void files(const PeReCardArt *art, const PeReCardView *view, uint16_t *ou
         const PeReCardFile *f = &view->files[no];
         switch (f->state) {
         case PE_RE_CARD_REPLAY:
+            if (f->known) {
+                game_row(art, out, x0 + 0x25, y, name_w, f);
+                break;
+            }
             print(art, out, x0 + 0x25, y, f->player ? "Claire" : "Leon");
             print(art, out, x0 + 0x25 + name_w, y, f->place);
             break;

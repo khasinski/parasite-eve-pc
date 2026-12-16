@@ -189,6 +189,14 @@ int Menu_IsRe2CardSave(void);
 void Menu_OpenRe2CardSave(void);
 /* The RE2 save's player (0 Leon, 1 Claire), or -1 where MemCard_GetImportedLocation has none. */
 int MemCard_GetImportedPlayer(unsigned port, int slot);
+/* What RE2's file row shows (MEM_CARD.C Card_mess_disp): the save count (Save_cnt), the typewriter's
+ * area (Save_area) and the scenario. 0 where the save is older than RE-Play's version 4 layout. */
+typedef struct Re2SaveInfo {
+    int known;
+    unsigned short count;
+    unsigned char area, scenario_b;
+} Re2SaveInfo;
+int MemCard_GetImportedSaveInfo(unsigned port, int slot, Re2SaveInfo *out);
 /* What the card dialog shows, for a mod that draws RE2's save screen in its place
  * (mods/pe_re_play, pe_re_card.h). */
 typedef struct Re2CardView {

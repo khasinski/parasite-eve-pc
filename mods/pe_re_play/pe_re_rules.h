@@ -51,6 +51,8 @@ typedef struct PeReProgress {
     int boxed;
     PeReOwnedWeapon weapons[PE_RE_OWNED_WEAPONS];
     uint16_t equipped_weapon;                    /* source item ID, 0 for native equipment */
+    uint16_t save_count;                           /* RE2 SaveData.Save_cnt: card saves made (MEM_CARD.C) */
+    uint8_t save_area;                             /* RE2 SaveData.Save_area: the last typewriter's (Sce_Save) */
     uint8_t item_group;                            /* the taken-item flags for this room's stage (not saved:
                                                     * set on each room's load; 0 reads as Item_flg) */
 } PeReProgress;

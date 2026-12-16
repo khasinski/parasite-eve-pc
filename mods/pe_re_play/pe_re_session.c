@@ -664,7 +664,10 @@ static PeReChange zone_act(PeReSession *s, const char *store, const PeReZoneHit 
         pe_re_flag_set(&s->progress.flags, (unsigned)h->data[0] | (unsigned)h->data[1] << 8,
                        ((unsigned)h->data[2] | (unsigned)h->data[3] << 8) & 0xFF, h->data[4] | h->data[5]);
         return PE_RE_STAY;
-    case PE_RE_ZONE_SAVE: case PE_RE_ZONE_ITEMBOX: case PE_RE_ZONE_STATUS: case PE_RE_ZONE_WINDOWS:
+    case PE_RE_ZONE_SAVE:                                  /* Sce_Save: Save_area from the zone's first byte */
+        s->progress.save_area = h->data[0];
+        return PE_RE_ZONE;
+    case PE_RE_ZONE_ITEMBOX: case PE_RE_ZONE_STATUS: case PE_RE_ZONE_WINDOWS:
         /* for the mod: a typewriter, an item box, the pocket, a computer (pe_re_session_computer) */
         return PE_RE_ZONE;
     case PE_RE_ZONE_WATER:                                 /* Sce_Water: the player's water surface */

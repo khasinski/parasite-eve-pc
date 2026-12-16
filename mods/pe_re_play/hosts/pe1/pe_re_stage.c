@@ -1860,6 +1860,9 @@ static void card_view(const Re2CardView *native, PeReCardView *v) {
         f->player = MemCard_GetImportedPlayer((unsigned)native->port, i) == 1;
         if (!strncmp(where, "RE2 ", 4)) where += 4;
         snprintf(f->place, sizeof f->place, "%s", where);
+        Re2SaveInfo info;
+        if (MemCard_GetImportedSaveInfo((unsigned)native->port, i, &info))
+            f->known = 1, f->scenario_b = info.scenario_b, f->area = info.area, f->count = info.count;
     }
 }
 

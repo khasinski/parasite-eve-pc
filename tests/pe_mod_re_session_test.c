@@ -4125,6 +4125,7 @@ int main(int argc, char **argv) {
         r.progress.flags.work[20] = 1234;
         r.progress.weapons[0] = (PeReOwnedWeapon){0x07, 5, 0x15};
         r.progress.equipped_weapon = 0x07;
+        r.progress.save_count = 12, r.progress.save_area = 3;              /* v4: Save_cnt, Save_area */
         pe_re_save_encode(&r, 1, bytes);
         {
             static uint8_t up[PE_RE_SAVE_SIZE];
@@ -4140,11 +4141,14 @@ int main(int argc, char **argv) {
             memcpy(up, bytes, sizeof up);
             up[PE_RE_SAVE_SIZE_V2] = 0xff;
             CHECK(pe_re_save_decode(up, &old) < 0); /* Equipped ID has no owned weapon. */
+            CHECK(!pe_re_save_upgrade(up, bytes, PE_RE_SAVE_SIZE_V3, 3) && !pe_re_save_decode(up, &old) &&
+                  old.progress.equipped_weapon == 0x07 && !old.progress.save_count && !old.progress.save_area);
         }
         CHECK(!pe_re_save_decode(bytes, &saved) && saved.game == g && saved.playing && saved.room == 0x05 &&
               saved.x == 1234 && saved.z == -5678 && saved.facing == 1024 && pe_re_has(&saved.progress, 88));
         CHECK(!pe_re_session_resume(&back, s_store, &saved, why, sizeof why) && back.room == 0x05 && back.x == 1234);
         CHECK(pe_re_has(&back.progress, 88) && pe_re_flag(&back.progress.flags, PE_RE_FG_ITEM, 4));
+        CHECK(back.progress.save_count == 12 && back.progress.save_area == 3);
         CHECK(back.progress.equipped_weapon == 0x07 && back.progress.weapons[0].item == 0x07 &&
               back.progress.weapons[0].loaded == 5 && back.progress.weapons[0].ammo_item == 0x15);
         CHECK(!memcmp(back.progress.unlocked, r.progress.unlocked, sizeof r.progress.unlocked));

@@ -86,6 +86,18 @@ int main(void) {
     assert(any_white(out, 0, 0x14, PE_RE_CARD_W, 0x14 + GL));                         /* "Memory card 1" */
     /* The panel behind the files is darker than the background around it. */
     assert(out[(0x32 + 1) * PE_RE_CARD_W + x0] != out[0] && out[0x30 * PE_RE_CARD_W + x0] == out[0]);
+    /* A version 4 save: RE2's own row ("ClaireB/12/Hall"), the same place the old row's text took. */
+    {
+        uint16_t *before = malloc(sizeof(uint16_t) * PE_RE_CARD_W * PE_RE_CARD_H);
+        memcpy(before, out, sizeof(uint16_t) * PE_RE_CARD_W * PE_RE_CARD_H);
+        v.files[3].known = 1, v.files[3].scenario_b = 1, v.files[3].count = 12, v.files[3].area = 1;
+        pe_re_card_draw(art, &v, out);
+        assert(any_white(out, x0 + 0x25 + name_w, 0x38, PE_RE_CARD_W, 0x38 + GL));
+        assert(memcmp(before, out, sizeof(uint16_t) * PE_RE_CARD_W * PE_RE_CARD_H));
+        v.files[3].known = 0;
+        pe_re_card_draw(art, &v, out);
+        free(before);
+    }
     v.blink = 1;
     pe_re_card_draw(art, &v, out);
     assert(!any_white(out, 0x99, 0x24, 0x99 + GL, 0x24 + GL));                       /* blinked off */

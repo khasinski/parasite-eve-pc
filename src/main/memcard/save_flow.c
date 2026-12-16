@@ -779,6 +779,7 @@ static inline void MemCard_FormatSlotFileName(MemCardPortState *state,
 /* Preview data is separate from the original memory-card slot ABI. */
 static char s_imported_location[2][15][32];
 static signed char s_imported_player[2][15];
+static Re2SaveInfo s_imported_info[2][15];
 
 const char *MemCard_GetImportedLocation(unsigned port, int slot) {
     if (port >= 2 || slot < 0 || slot >= 15) return NULL;
@@ -790,14 +791,22 @@ int MemCard_GetImportedPlayer(unsigned port, int slot) {
     return s_imported_player[port][slot];
 }
 
-static int MemCard_ReadRe2Progress(const char *path, const unsigned char *block, unsigned char *progress) {
+int MemCard_GetImportedSaveInfo(unsigned port, int slot, Re2SaveInfo *out) {
+    if (!MemCard_GetImportedLocation(port, slot) || !s_imported_info[port][slot].known) return 0;
+    *out = s_imported_info[port][slot];
+    return 1;
+}
+
+static int MemCard_ReadRe2Progress(const char *path, const unsigned char *block, unsigned char *progress,
+                                   unsigned *out_version) {
     unsigned version, size;
     if (pe_extension_peek(path, block, "pe_re_play/progress", &version, progress, 2048, &size) != 1)
         return 0;
-    /* RE-Play's progress header is shared by versions 1 through 3. Byte 1
+    *out_version = version;
+    /* RE-Play's progress header is shared by versions 1 through 4. Byte 1
      * distinguishes an active imported save from dormant Continue progress. */
     return ((version == 1 && size == 1040) || (version == 2 && size == 1808) ||
-            (version == 3 && size == 1954)) &&
+            (version == 3 && size == 1954) || (version == 4 && size == 1958)) &&
            progress[0] == 2 && progress[1] == 1 && progress[2] <= 1;
 }
 
@@ -807,9 +816,19 @@ static void MemCard_ReadImportedLocation(int port, int slot) {
     char path[4096];
     location[0] = 0;
     Psyz_AdjustPath(path, g_MemCardFilePath, sizeof path);
-    if (pe_checkpoint_read_legacy(path, block) || !MemCard_ReadRe2Progress(path, block, progress))
+    unsigned version = 0;
+    if (pe_checkpoint_read_legacy(path, block) || !MemCard_ReadRe2Progress(path, block, progress, &version))
         return;
     s_imported_player[port][slot] = (signed char)progress[2];
+    /* version 4: the save count, the typewriter's area and the scenario (mods/pe_re_play/pe_re_save.h) */
+    Re2SaveInfo *info = &s_imported_info[port][slot];
+    memset(info, 0, sizeof *info);
+    if (version >= 4) {
+        info->known = 1;
+        info->count = (unsigned short)(progress[1954] | progress[1955] << 8);
+        info->area = progress[1956];
+        info->scenario_b = progress[1957] & 1;
+    }
     const char *name = pe_re2_room_name(progress[3], progress[4]);
     if (name)
         snprintf(location, sizeof s_imported_location[0][0], "RE2 %s", name);
@@ -1366,7 +1385,9 @@ void Save_LoadCardFileIntoRuntime(void) {
         char mapped_load_path[4096];
         Psyz_AdjustPath(mapped_load_path,g_MemCardFilePath,sizeof mapped_load_path);
         unsigned char progress[2048];
-        if ((Menu_IsRe2CardLoad() && !MemCard_ReadRe2Progress(mapped_load_path, g_MemCardFileBuffer, progress)) ||
+        unsigned progress_version;
+        if ((Menu_IsRe2CardLoad() &&
+             !MemCard_ReadRe2Progress(mapped_load_path, g_MemCardFileBuffer, progress, &progress_version)) ||
             pe_mod_load_admit(mapped_load_path, g_MemCardFileBuffer) < 0) {
             Menu_DestroyMemCardProgressWidget();Menu_CreateTwoLineDialog(0x55,0x56);return;
         }

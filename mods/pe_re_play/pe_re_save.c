@@ -13,6 +13,7 @@
 #define WORK_AT 1296
 #define EQUIPPED_AT PE_RE_SAVE_SIZE_V2
 #define WEAPONS_AT (EQUIPPED_AT + 2)
+#define SAVES_AT PE_RE_SAVE_SIZE_V3        /* v4 */
 
 static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *p, uint32_t v) { put16(p, v & 0xFFFF), put16(p + 2, v >> 16); }
@@ -49,6 +50,9 @@ void pe_re_save_encode(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE
         put16(record + 2, weapon->loaded);
         put16(record + 4, weapon->ammo_item);
     }
+    put16(out + SAVES_AT, p->save_count);
+    out[SAVES_AT + 2] = p->save_area;
+    out[SAVES_AT + 3] = (uint8_t)(pe_re_flag(&p->flags, PE_RE_FG_STATUS, 1) != 0);   /* STAT_SCENARIO_B */
 }
 
 int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
@@ -92,18 +96,21 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
         equipped_found |= weapon->item == p->equipped_weapon;
     }
     if (!equipped_found) return -1;
+    p->save_count = (uint16_t)get16(in + SAVES_AT), p->save_area = in[SAVES_AT + 2];
     return 0;
 }
 
 int pe_re_save_decode_checkpoint(uint8_t bytes[PE_RE_SAVE_SIZE], size_t size, PeReSaved *out) {
-    if (size != PE_RE_SAVE_SIZE && size != PE_RE_SAVE_SIZE_V2 && size != PE_RE_SAVE_SIZE_V1) return -1;
+    if (size != PE_RE_SAVE_SIZE && size != PE_RE_SAVE_SIZE_V3 && size != PE_RE_SAVE_SIZE_V2 &&
+        size != PE_RE_SAVE_SIZE_V1) return -1;
     memset(bytes + size, 0, PE_RE_SAVE_SIZE - size);
     return pe_re_save_decode(bytes, out);
 }
 
 int pe_re_save_upgrade(void *candidate, const void *old, unsigned size, unsigned version) {
     if (!((version == 1 && size == PE_RE_SAVE_SIZE_V1) ||
-          (version == 2 && size == PE_RE_SAVE_SIZE_V2))) return -1;
+          (version == 2 && size == PE_RE_SAVE_SIZE_V2) ||
+          (version == 3 && size == PE_RE_SAVE_SIZE_V3))) return -1;
     memset(candidate, 0, PE_RE_SAVE_SIZE);
     memcpy(candidate, old, size);
     return 0;

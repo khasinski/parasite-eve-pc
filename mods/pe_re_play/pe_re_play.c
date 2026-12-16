@@ -1677,6 +1677,7 @@ static int on_frame(void *ctx, void *user) {
         /* Sync Aya's exact position/facing at the typewriter before encoding the card save. */
         re_host()->player_pose(&s_session.x, &s_session.z, &s_session.facing);
         s_session.floor = re_host()->player_floor();
+        s_session.progress.save_count++;                         /* MEM_CARD.C: Save_cnt++ before the write */
         if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);   /* the ribbon already used */
         pe_re_music_suspend();
         re_host()->open_save_screen();
@@ -1687,6 +1688,7 @@ static int on_frame(void *ctx, void *user) {
     if (s_typing == TYPE_SCREEN && re_host()->room_active() && re_host()->field_free() && !re_host()->native_menu_active()) {
         if (!s_typed) {
             pe_re_give(&s_session.progress, PE_RE2_INK_RIBBON, 1);   /* backed out: not used */
+            s_session.progress.save_count--;                     /* and not counted, as a failed write */
             if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);
             snprintf(s_status, sizeof s_status, "Not saved.");
         } else {
