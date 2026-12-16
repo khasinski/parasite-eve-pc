@@ -1,7 +1,7 @@
 #ifndef PE_MODEL_IMP_H
 #define PE_MODEL_IMP_H
 
-/* An imported Model (host/import/pe_imp.h) as a PeModel (pe_model.h), for the viewers (the
+/* An imported Model (import/core/pe_imp.h) as a PeModel (pe_model.h), for the viewers (the
  * Wardrobe's weapons). Data only: nothing is drawn or uploaded to the game's VRAM. */
 
 #include <stddef.h>

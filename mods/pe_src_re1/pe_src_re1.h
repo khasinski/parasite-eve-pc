@@ -1,5 +1,7 @@
 #ifndef PE_SRC_RE1_H
 #define PE_SRC_RE1_H
+
+int pe_re1_enemy_sounds_register(void);
 #include "pe_imp.h"
 #include "pe_imp_rig.h"
 
@@ -11,5 +13,9 @@ extern const PeImpReader g_re1_sound_ps1, g_re1_music_ps1, g_re1_rooms_ps1, g_re
 /* RE1 moves: the EMR at emr (s16 angles) and the EDD at edd, inside data[0, size) */
 PeImpAnimation *re1_moves(const uint8_t *data, uint32_t size, uint32_t emr, uint32_t edd);
 extern const char g_re1_naming[];
+
+/* RE-Play only (world/pe_src_re1_world.c): registers the room, audio and movie readers. 0, or 1
+ * (logged) if the importer refused one. */
+int pe_src_re1_world_init(void);
 
 #endif
