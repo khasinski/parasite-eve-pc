@@ -50,6 +50,8 @@ Close the open exit checks in [RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md).
       `pe_vram_reserved()` in `pe_enemy_battle.c` hard-reserves PE1's display
       buffers `(0,0,320,448)`, battle HUD & CLUT band `(0,448,320,64)`, font
       pages `(320,0,192,256)`, and FieldFX pages `(832,256,192,256)`.
+      (2026-12-15: no longer needed. Packs moved to the shared texture memory's extra
+      pages, and that code is gone.)
 - [ ] Check Aya passing behind a foreground object in battle.
 
 ## 3. Scripted enemies and bosses to match retail

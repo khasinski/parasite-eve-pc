@@ -1,0 +1,129 @@
+# To do: weapon looks and shared texture memory
+
+What is left to finish weapon looks from other games, and to move the mods onto
+the shared texture memory manager. Tick a box with the commit that closes it.
+
+**The new place.** A mod asks the host's `"texture_memory"` service
+(`PeTexApi`, [pe_shared_services.h](../mods/host/pe_shared_services.h) and
+[pe_tex_types.h](../mods/host/pe_tex_types.h)) for space and gets back the page
+and palette numbers to draw with. It never picks an address. Models go to extra
+texture pages that the game doesn't use, so they can't overwrite its art. The
+pages need PsyZ `7be68d526` or later, which came with 0.17.3.
+
+**Where things stand (2026-12-15):** weapon looks and imported enemies are on it.
+
+## 1. Finish weapon looks
+
+- [x] Read FF8's weapons and show them in the Wardrobe (`1a46ee07d`).
+- [x] Size and place them in Aya's hand (`1a46ee07d`).
+- [x] Draw them in the field and in battle, chosen by `PE_WEAPON_LOOK_GUN` and
+      `PE_WEAPON_LOOK_MELEE` (`1a46ee07d`).
+- [ ] Try those looks by hand in a normal game window.
+- [ ] Pick a look on the Weapons page, and save it. "Game's own" takes it off.
+      Done when it survives a room change, a battle, a reload and a weapon
+      change.
+- [ ] Check size and grip in the game for the 11 FF8 looks not tried yet (only
+      Valiant and Revolver have been), and on Aya's transformed body.
+- [ ] Wear one Resident Evil 2 weapon the same way, with no change to shared
+      code.
+
+## 2. Get the manager ready for more mods
+
+- [ ] Notice when the game loads over a texture that fell back to the game's own
+      memory. Today the manager doesn't, so a mod must ask for
+      `PE_TEX_FLAG_EXTRA_ONLY` to be safe.
+- [ ] Show in F1 who is using texture memory and how much is left (`stats` and
+      `inspect` already report it).
+- [ ] Write a short how-to for mod makers in [MOD_API.md](MOD_API.md), with the
+      weapon looks as the example. It doesn't mention the manager yet.
+- [ ] Measure memory use above normal resolution with the new PsyZ, with a
+      memory limit set.
+
+## 3. Move the mods over
+
+All of them move except the two under "Staying as they are". One mod at a time,
+imported enemies first. RE-Play is next, but while it waits the ones after it can
+go ahead. Each is done when its own save, restore and
+free-space code is gone, its textures still look right through a battle, a room
+change, the menu and a reload, and the game's own art shows if nothing fits.
+
+### Imported enemies
+
+[pe_enemy_battle.c](../mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c)
+
+- [x] Ask the manager for each enemy's texture and palettes, for the length of
+      the battle (`PE_TEX_SCOPE_BATTLE`).
+- [x] Draw with the page and palette numbers it returns.
+- [x] Remove `pe_vram`, the search for a free block and the saved copies.
+- [x] Keep the room's own enemies when an imported one can't be loaded.
+- [x] Test a battle with several imported enemies and a weapon look at once.
+- [ ] Test two different kinds in one RE-Play fight. `enemy_import_fights.py
+      --imported-room` should do this, but it stops earlier: the zombie on the
+      ground never gets up. It stops there without this change too.
+
+### RE-Play
+
+[pe_re_stage.c](../mods/pe_re_play/hosts/pe1/pe_re_stage.c). Wait for imported
+enemies, and for
+[PR 372](https://github.com/khasinski/parasite-eve-pc/pull/372) to be settled.
+
+- [ ] Actors, props and doors (`upload_model_texture`): ask for space for the
+      length of the room (`PE_TEX_SCOPE_ROOM`).
+- [ ] Effects (`s_effect_pages`): they are textured quads that carry their own
+      page number, so they can use extra pages too.
+- [ ] Remove the free-space search, the fixed effect pages and the code that
+      checks and repairs them after a battle.
+- [ ] Remove `vram_reserved`. Imported enemies were its only user.
+- [ ] Leave room pictures and movies where they are. They are drawn in the
+      game's own background area.
+
+### Randomizer
+
+[pe_rand_model.c](../mods/pe_randomizer/pe_rand_model.c)
+
+- [ ] Add a way for a mod to say which page and palettes one enemy draws with.
+      The room's own record, which it rewrites today, can only name places in
+      the game's enemy area.
+- [ ] Ask the manager for a swapped enemy's texture, for the length of the room
+      (`PE_TEX_SCOPE_ROOM`).
+- [ ] Check that swaps refused today with "doesn't fit" now work. The area holds
+      8 blocks for the whole room.
+
+### Costumes
+
+[pe1_skin_loader.c](../mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c). Costume
+fitting is still being worked on in `feat/costume-fit`, so agree on who edits
+these files first.
+
+- [ ] Ask the manager for the worn costume's texture, and draw Aya with it. Her
+      own texture stays loaded underneath, so taking a costume off needs no
+      reload.
+- [ ] Check everything else that uses Aya's texture: mirrors, battles, and
+      places where the game changes her colours.
+- [ ] Then let a costume use more than one 256 x 255 page, and build the four
+      RE2 outfits that are too big today.
+
+### Opera scene weapon
+
+[pe_field_weapon.c](../mods/pe_qol/pe_field_weapon.c). A prototype that is
+switched off.
+
+- [ ] Ask the manager for its texture in place of its fixed spot and saved
+      copies.
+- [ ] Leave the rest of the mod, and the switch, as they are.
+
+### Staying as they are
+
+- **Fonts and languages** change the game's own font page, and the text is flat
+  sprites, which can't use extra pages.
+- **Full-screen pictures** (`pe_present.c`) are pasted into the finished frame.
+
+## 4. Get it into the main game
+
+- [ ] Bring `feat/re-play`, `refactor/import-split`, `feat/costume-fit` and
+      `feat/shared-tex-mgr` up to 0.17.3. Each has one conflict with it.
+- [ ] Merge them in that order, then `feat/weapon-looks`, which is built on them.
+- [ ] Test on Windows.
+- [ ] PS5's native graphics package is pinned to an older PsyZ with no extra
+      pages, and its file list lacks the manager's files (`mods/host/pe_tex_*`).
+      Update both, or imported enemies and weapon looks won't show there.

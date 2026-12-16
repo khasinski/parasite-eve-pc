@@ -27,7 +27,7 @@ void pe_enemy_battle_set_room_slot(int i, int slot);
  * pack's speed. */
 void pe_enemy_battle_set_slot_speed(int slot, double speed);
 /* A running battle takes in one more of the room's enemies: its pack (folder under the enemy packs),
- * at x, z (16.16 field units). The foe's index, or -1 (no battle, no place, no VRAM). */
+ * at x, z (16.16 field units). The foe's index, or -1 (no battle, no place, no texture memory). */
 int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z);
 typedef struct { int room_slot; double x, z; int alive; } PeEnemyBattleFoe;
 /* Foes tied to room placements. alive: 1 live, 0 confirmed dead, -1 released during cleanup. */

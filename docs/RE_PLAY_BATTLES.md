@@ -330,7 +330,9 @@ is shared with `pe_re_stage_show` as `install_picture`); `battle_follow` asks
 `pe_re_camera_at` each battle frame at her battle position; masks and effects draw in front
 of the battle; at the battle's end the current camera's picture goes back and Aya keeps her
 battle position. G2: `pe_re_stage_vram_reserved` (ReHost and API `vram_reserved`, appended)
-lists the picture, effect pages and mesh texture, and `pe_place` keeps out of them. Exit
+lists the picture, effect pages and mesh texture, and `pe_place` keeps out of them. (Since 2026-12-15 enemy
+packs live in the shared texture memory's extra pages, so G2 and G5 can't happen and nothing
+reads `vram_reserved`.) Exit
 check (from PE's title into Leon A's street, user's store): camera 0 -> 1 mid-battle; the
 picture, foreground and fires follow; the zombie's texture went to 640,0, not the effect
 pages, and the fires draw clean; both zombies shot dead; after the battle Aya stands in

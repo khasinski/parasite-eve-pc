@@ -27,6 +27,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 START, UP, DOWN, TRIANGLE, CROSS = 8, 16, 64, 4096, 16384
@@ -217,8 +218,8 @@ def part_win(game):
 
 def part_profile_editor(game, profile_path):
     before = profile_path.read_bytes()
-    game.ask('ini-set Fights/Imported enemy 17')
-    page = 'Fights/Enemy profile'
+    game.ask('ini-set PE Enhancements/Debug/Fights/Imported enemy 17')
+    page = 'PE Enhancements/Debug/Fights/Enemy profile'
     game.ask(f'mod-action {page}/Load selected enemy')
     game.ask(f'mod-set {page}/HP 123')
     game.ask(f'mod-set {page}/Speed 5')
@@ -244,7 +245,7 @@ def part_profile_editor(game, profile_path):
     check(edited['anims'][edited['attacks'][0]['anim']] == 0, edited)
     built = json.loads(profile_path.with_name('enemy.json').read_text(encoding='utf-8'))
     check(built['hp'] == 123 and built['behavior']['speed'] == 5, built)
-    game.ask('ini-set Fights/Imported enemy 0')
+    game.ask('ini-set PE Enhancements/Debug/Fights/Imported enemy 0')
     print('profile editor: previewed a source move without saving, then applied HP, speed and attack')
 
 
@@ -320,8 +321,8 @@ def part_flight(exe, disc, work, pack):
 
     game = Game(exe, disc, work / 'flyer', setup=setup, ini='Cheats/God mode=1\n')
     try:
-        game.ask('ini-set Fights/Imported enemy 1')
-        game.ask('ini-set Fights/Room\'s enemies 1')
+        game.ask('ini-set PE Enhancements/Debug/Fights/Imported enemy 1')
+        game.ask('ini-set PE Enhancements/Debug/Fights/Room\'s enemies 1')
         start_fight(game, 0, 1)
         check(wait_battle(game) is not None, 'flyer: no battle')
         cruise = dive = False
@@ -346,11 +347,31 @@ def part_flight(exe, disc, work, pack):
         game.quit()
 
 
-def part_imported_room(exe, disc, work, re2_disc, boss_forms=False, profile_editor=False):
+def imported_store(exe, disc, work, re2_disc):
+    """The import/store folder of a game that has read the RE2 disc: discs are read when the player asks,
+    and Play imported games lists what was there when the game started."""
     def setup(config):
-        folders = config / 'import' / 'folders.txt'
-        folders.parent.mkdir()
-        folders.write_text(f'{re2_disc.parent}\n', encoding='utf-8')
+        (config / 'import').mkdir()
+        (config / 'import' / 'folders.txt').write_text(f'{re2_disc.parent}\n', encoding='utf-8')
+
+    game = Game(exe, disc, work / 'import', setup=setup)
+    try:
+        game.ask('mod-action Import/Scan RE2')
+        for _ in range(240):
+            if 'automatic import:' in (game.config / 'pe_mods.log').read_text(encoding='utf-8', errors='replace'):
+                return game.config / 'import'
+            time.sleep(0.5)
+            game.adv(2)
+        raise Failed('the RE2 disc was not read')
+    finally:
+        game.quit()
+
+
+def part_imported_room(exe, disc, work, re2_disc, boss_forms=False, profile_editor=False):
+    imported = imported_store(exe, disc, work, re2_disc)
+
+    def setup(config):
+        shutil.copytree(imported, config / 'import')
         # Fill the manual menu so the room's pack must load directly by name.
         for i in range(16):
             folder = config / 'pe_enemies' / f'aaa-test-{i:02}'
@@ -362,7 +383,7 @@ def part_imported_room(exe, disc, work, re2_disc, boss_forms=False, profile_edit
         return {row['label']: row['value'] for row in rows}
 
     game = Game(exe, disc, work / 'imported-room', setup=setup,
-                ini='Cheats/God mode=1\nManage mods/Play imported games=1\nFights/RE2 street encounters=0\n',
+                ini='Cheats/God mode=1\nManage mods/Play imported games=1\nPE Enhancements/Debug/Fights/RE2 street encounters=0\n',
                 limit=FIELD + 60000)
     try:
         game.ask('mod-action Play imported games/Start')
@@ -377,7 +398,7 @@ def part_imported_room(exe, disc, work, re2_disc, boss_forms=False, profile_edit
         while game.vblank < end and 'hp=' not in game.picker()['Imported status']:
             game.adv(10)
         status = game.picker()['Imported status']
-        check('hp=' in status and 'foes=3' in status, f'imported room: expected three street foes, got {status}')
+        check('hp=' in status and 'foes=5' in status, f'imported room: expected five street foes, got {status}')
         log = (game.config / 'pe_mods.log').read_text(encoding='utf-8', errors='replace')
         check(log.count('battle: EM1F-CDEMD0 starts with start_prone_2') == 1,
               'imported room: expected one prone zombie in the first street fight')
@@ -400,9 +421,9 @@ def part_imported_room(exe, disc, work, re2_disc, boss_forms=False, profile_edit
         check_home(game, where, 'imported room')
         after = room_rows(game)
         check(after['Status'] == before['Status'] and
-              int(after['Enemies'].split()[0]) == int(before['Enemies'].split()[0]) - 3, (before, after))
-        check('imported room: 3 selected placements beaten' in game.picker_log(), 'imported room: wrong defeat count')
-        print('imported room: three street foes joined and were defeated, and Aya returned to the same room and pose')
+              int(after['Enemies'].split()[0]) == int(before['Enemies'].split()[0]) - 5, (before, after))
+        check('imported room: 5 selected placements beaten' in game.picker_log(), 'imported room: wrong defeat count')
+        print('imported room: five street foes joined and were defeated, and Aya returned to the same room and pose')
         if profile_editor:
             part_profile_editor(game, packs[0].parent / 'profile.json')
             resumed = room_rows(game)
@@ -440,8 +461,8 @@ def part_imported_room(exe, disc, work, re2_disc, boss_forms=False, profile_edit
             raise Failed('mixed room: both imported enemies did not join')
         log = (game.config / 'pe_mods.log').read_text(encoding='utf-8', errors='replace')
         check(all(f'battle: EM{kind}-CDEMD0 joins' in log for kind in ('12', '13')), 'mixed room: wrong actor models')
-        textures = re.findall(r'battle: EM1[23]-CDEMD0 texture at (\d+,\d+)', log)
-        check(len(set(textures)) == 2, f'mixed room: expected separate texture origins, got {textures}')
+        textures = re.findall(r'battle: (EM1[23])-CDEMD0 texture loaded', log)
+        check(set(textures) == {'EM12', 'EM13'}, f'mixed room: expected a texture for each enemy, got {textures}')
         if boss_forms:
             boss_slot = None
             for kind, hp in (('31', 700), ('33', 900), ('34', 1100), ('36', 600)):
@@ -532,7 +553,7 @@ def part_street(exe, disc, work, re2_disc):
             approach()
         else:
             check(wait_battle(game) is not None, 'opening street: the new encounter did not start')
-        game.ask('ini-set Fights/RE2 street encounters 0')
+        game.ask('ini-set PE Enhancements/Debug/Fights/RE2 street encounters 0')
         win_when_ready(game)
         wait_home(game, after=12)
         check(game.picker()['Last fight'] == 'RE2 opening street: won', game.picker())
@@ -555,7 +576,7 @@ def part_rpd(exe, disc, work, re2_disc):
         folders.write_text(f'{re2_disc.parent}\n', encoding='utf-8')
 
     game = Game(exe, disc, work / 'rpd', setup=setup,
-                ini='Cheats/God mode=1\nManage mods/Play imported games=1\nFights/RE2 RPD encounters=0\n')
+                ini='Cheats/God mode=1\nManage mods/Play imported games=1\nPE Enhancements/Debug/Fights/RE2 RPD encounters=0\n')
 
     def room_rows():
         rows = json.loads(game.ask('mod-state pe_re_play'))['rows']
@@ -571,7 +592,7 @@ def part_rpd(exe, disc, work, re2_disc):
         game.adv(90)
         check(game.picker()['Status'] == 'Ready', 'RPD fight started with the toggle off')
         # The debug arrival point is already within reach of the nearest group.
-        game.ask('ini-set Fights/RE2 RPD encounters 1')
+        game.ask('ini-set PE Enhancements/Debug/Fights/RE2 RPD encounters 1')
         check(wait_battle(game) is not None, 'RPD: the nearby zombies did not start a fight')
         until = game.vblank + 2500
         while game.vblank < until:

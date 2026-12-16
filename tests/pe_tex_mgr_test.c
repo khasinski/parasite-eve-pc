@@ -435,7 +435,39 @@ static void test_scalability_dynamic_growth_and_inspect(void) {
     pe_tex_mgr_destroy(m);
 }
 
+/* A full battle: seven different imported enemies at the pack builder's limit (512x256 texels, 12
+ * palettes) beside a weapon look. All in extra pages, and all of it gone with the battle. */
+static void test_full_battle_of_imported_enemies(void) {
+    static MockGpu g;
+    static uint16_t tex[256 * 256], cluts[12 * 256];
+    static int gone;
+    mock_init(&g, 7);
+    PeTexBackend b = mock_backend(&g);
+    PeTexMgr *m = pe_tex_mgr_create(&b, NULL);
+    PeTexPlacement at;
+    assert(m != NULL);
+    fill_pattern(tex, 256 * 256, 0x0101);
+    fill_pattern(cluts, 12 * 256, 0x0202);
+    PeTexRequest look = make_req("pe_wardrobe", "weapon look", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_SESSION,
+                                 PE_TEX_FLAG_EXTRA_ONLY, PE_TEX_4BPP, 0, 64, 256, tex, 8, cluts);
+    PeTexHandle worn = pe_tex_mgr_alloc(m, &look, &at), foe[7];
+    assert(worn != PE_TEX_INVALID);
+    for (int i = 0; i < 7; ++i) {
+        PeTexRequest r = make_req("pe_enemy_import", "foe", PE_TEX_KIND_MODEL, PE_TEX_SCOPE_BATTLE,
+                                  PE_TEX_FLAG_EXTRA_ONLY, PE_TEX_8BPP, 0, 256, 256, tex, 12, cluts);
+        foe[i] = pe_tex_mgr_alloc(m, &r, &at);
+        assert(foe[i] != PE_TEX_INVALID && at.in_extra_bank && at.u_offset == 0 && at.v_offset == 0);
+        assert((at.tpage & 15) + 3 <= 15);            /* its four page columns stay in one page row */
+    }
+    assert(vram_all_sentinel(&g));
+    pe_tex_mgr_on_event(m, PE_TEX_EVENT_BATTLE_END);
+    for (int i = 0; i < 7; ++i) gone += pe_tex_mgr_get(m, foe[i], &at) != 0;
+    assert(gone == 7 && pe_tex_mgr_get(m, worn, &at) == 0 && vram_all_sentinel(&g));
+    pe_tex_mgr_destroy(m);
+}
+
 int main(void) {
+    test_full_battle_of_imported_enemies();
     test_extra_banks_preferred_and_encoding();
     test_multibank_spillover_and_reuse();
     test_fallback_vram_reservations_cost_and_suspend_resume();

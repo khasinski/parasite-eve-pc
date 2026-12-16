@@ -5150,11 +5150,11 @@
     },
     {
       "path": "mods/README.md",
-      "sha256": "a6f1ee73faca131a5718b9e3f527b2aac624d5dbe4af256d2fc75399d747df96"
+      "sha256": "61ea943b48cc873c0cf60308c1e199505d57b5057a4d15b3927def7bc83804dd"
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
-      "sha256": "f72e969df7247e8b8549b639f8e44a01c703444aef41b467fa134cbcb90f2ebe"
+      "sha256": "a54c19ba8c4b5df97278340fc35e500c6bea6482504387cd9633e45a091fe283"
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_build.c",
@@ -5170,11 +5170,11 @@
     },
     {
       "path": "tests/enemy_import_nemesis.py",
-      "sha256": "a2a5a97f493bfab24b80c983dafe28e811f8d708d65d874e72ba728b5ea5bc41"
+      "sha256": "84c292ba9ab5e8c8162140bf3470367a045e0db9378064c176a75ce115586827"
     },
     {
       "path": "tests/enemy_import_rooms.py",
-      "sha256": "806be6e8e4b583770f925ef8cc36ec53b2e9ab91df92ce5b7edd9c99a318fa9c"
+      "sha256": "8246c974790b93de8979502faa2b1663ee460a6f932e0c37398ff2a06c531b36"
     },
     {
       "path": "tests/pe_enemy_build_test.c",
@@ -5202,7 +5202,7 @@
     },
     {
       "path": "tests/enemy_import_fights.py",
-      "sha256": "3ce016337d7661571a20d882a284343e501effc8f6950e0388384262b6c4bb43"
+      "sha256": "f0af83d46d4cbdfc35dc6c033977035cf42863fbd6ca8a4a5828aa56c6dde5bc"
     },
     {
       "path": "mods/host/re_encounter_rooms.h",

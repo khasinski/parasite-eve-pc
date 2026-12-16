@@ -23,8 +23,8 @@
  * through yet, as M118's), the imported enemy joins then but the room's enemies stay until the
  * clock runs (Aya's time bar moves): the opening's scene uses them (M118's Giant Dogman), and
  * sent away mid-scene it never ends, nor the battle.
- * The texture and palettes go to VRAM blocks the room is not using, chosen per battle (see
- * "where the texture goes"), saved before and put back when the battle ends. */
+ * The texture and palettes are held by the host's texture manager ("texture_memory") in extra
+ * pages the game never reads or writes, so nothing of the room's has to be saved or put back. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +47,6 @@
 #include "pe1/battle_turn.h"
 #include "pe1/memcard.h"
 #include "pe1/menu_inventory.h"
-#include "pe1/display_env.h"
 #include "pe1/draw_buffers.h"
 #include "pe1/entity_allocation.h"
 #include "pe1/entity_frame_update.h"
@@ -58,7 +57,6 @@
 #include "pe1/gte_types.h"
 #include "pe1/player_entity.h"
 #include "pe1/psyq_gpu.h"
-#include "pe1/psyq_tim.h"
 #include "pe1/render_camera.h"
 #include "pe1/render_object.h"
 #include "pe1/render_packets.h"
@@ -68,12 +66,8 @@
 _Static_assert(PE_FOES_MAX <= sizeof g_BattleEnemySlots / sizeof *g_BattleEnemySlots, "Imported foes must fit native enemy slots");
 _Static_assert(PE_FOES_MAX <= BATTLE_TARGET_CAPACITY, "All imported foes must fit the native target list");
 #define PE_FORMS_MAX 5
-#define PE_TEX_X 320          /* the texture's first choice when free (Central Park leaves it free) */
-#define PE_TEX_Y 256
-#define PE_TEX_W 256          /* VRAM words: 512 8-bit texels, the pack builder's limit */
+#define PE_TEX_W 256          /* 16-bit words: 512 8-bit texels, the pack builder's limit */
 #define PE_TEX_H 256
-#define PE_CLUT_X 512         /* the palettes' first choice when free */
-#define PE_CLUT_Y 500
 #define PE_CLUTS_MAX 12
 #define PE_PI 3.14159265358979323846
 #define PE_FOE_TYPE 0xEE      /* actor type no room uses: no PE model, voice or script tables */
@@ -94,9 +88,10 @@ typedef struct PeBattlePack {
     PeEnemyPack pack;
     struct PeBattlePack *next;
     char path[1200];
-    RECT texture, clut;
-    int height, uploaded;
-    u16 saved_tex[PE_TEX_W * PE_TEX_H], saved_clut[PE_CLUTS_MAX][256];
+    PeTexHandle texture;             /* PE_TEX_INVALID: not loaded */
+    PeTexPlacement at;               /* where it is, while loaded */
+    int height;
+    int refused;                     /* no room for it: not asked for again until a foe joins with it */
 } PeBattlePack;
 
 typedef struct {
@@ -134,6 +129,7 @@ static struct {
     int direct;                      /* started in place: no room enemies, the imported ones join at once */
     int away_later;                  /* joined during the opening: send the room's enemies away
                                       * once the clock runs */
+    int stay;                        /* no imported enemy could join: the room's enemies stay */
     PeFoe foe[PE_FOES_MAX];
     int foes, placed_foes;
     PeFoe *last_blow;                /* the foe whose blow the game is taking now */
@@ -203,8 +199,56 @@ static int pe_pack_height(const PeEnemyPack *pack) {
     return top > 50 ? top : 500;
 }
 
+/* ---- its texture ----
+ * One 8-bit picture and its palettes per pack, shared by every foe made from it. The manager lets go
+ * of it when the battle ends, the room changes or a save loads; a foe still drawn then asks again. */
+
+static const PeTexApi *pe_tex_api(void) { return pe_service_get(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION); }
+
+static void pe_texture_gone(PeTexHandle handle, PeTexEvictReason reason, void *user) {
+    PeBattlePack *resource = user;
+    (void)reason;
+    if (resource->texture == handle) resource->texture = PE_TEX_INVALID;
+}
+
+static void pe_texture_release(PeBattlePack *resource) {
+    const PeTexApi *api = pe_tex_api();
+    const PeTexHandle handle = resource->texture;
+    resource->texture = PE_TEX_INVALID;
+    resource->refused = 0;
+    if (handle && api) api->release(handle);
+}
+
+/* 1 when the pack's texture is loaded. Only ever in the extra pages: the game loads rooms, menus and
+ * effects over any free place of its own video memory. */
+static int pe_texture_load(PeBattlePack *resource) {
+    const PeEnemyPack *pack = &resource->pack;
+    const PeTexApi *api = pe_tex_api();
+    if (resource->texture) return 1;
+    resource->at = (PeTexPlacement){.struct_size = sizeof resource->at};
+    if (api)
+        resource->texture = api->alloc(&(PeTexRequest){.struct_size = sizeof(PeTexRequest), .owner = MOD_ID,
+            .tag = pack->name, .kind = PE_TEX_KIND_MODEL, .scope = PE_TEX_SCOPE_BATTLE, .flags = PE_TEX_FLAG_EXTRA_ONLY,
+            .bpp = PE_TEX_8BPP, .tex_w = pack->tex_w / 2, .tex_h = pack->tex_h,
+            .pixels = (const uint16_t *)(const void *)pack->pixels, .clut_count = pack->palettes, .cluts = pack->palette,
+            .priority = PE_TEX_PRI_NORMAL, .on_evict = pe_texture_gone, .evict_user = resource}, &resource->at);
+    resource->refused = !resource->texture;
+    if (resource->texture) {
+        pe_mod_log(MOD_ID, "battle: %s texture loaded (%dx%d, %d palettes)", pack->name, pack->tex_w, pack->tex_h, pack->palettes);
+    } else {
+        PeTexStats st = {.struct_size = sizeof st};
+        if (api) api->stats(&st);
+        pe_mod_log(MOD_ID, "battle: no texture memory for %s: %s", pack->name, !api ? "no texture manager" :
+                   st.extra_bank_count ? "the extra pages are full" : "this build has no extra pages");
+    }
+    return resource->texture != PE_TEX_INVALID;
+}
+
 static void pe_free_resources(void) {
-    for (int i = 0; i < s_resource_count; i++) pe_enemy_pack_free(&s_resources[i].pack);
+    for (int i = 0; i < s_resource_count; i++) {
+        pe_texture_release(&s_resources[i]);
+        pe_enemy_pack_free(&s_resources[i].pack);
+    }
     s_resource_count = 0;
     s_summon.offspring = NULL;
 }
@@ -231,7 +275,8 @@ static PeBattlePack *pe_load(const char *dir) {
     snprintf(resource->path, sizeof resource->path, "%s", dir);
     resource->height = pe_pack_height(pack);
     resource->next = NULL;
-    resource->uploaded = 0;
+    resource->texture = PE_TEX_INVALID;
+    resource->refused = 0;
     s_resource_count++;
     pe_mod_log(MOD_ID, "enemy pack %s loaded: %s, %d bones, %d vertices, %d triangles, %d anims, %d attacks, hp %d",
                pack->folder, pack->name, pack->bones, pack->vertices, pack->triangles, pack->anims,
@@ -248,7 +293,8 @@ int pe_enemy_battle_preview(PeEnemyPack *pack) {
     resource->path[0] = 0;
     resource->height = pe_pack_height(pack);
     resource->next = NULL;
-    resource->uploaded = 0;
+    resource->texture = PE_TEX_INVALID;
+    resource->refused = 0;
     s_roster[0] = resource;
     s_entrance[0].pose = s_entrance[0].wake = -1;
     s_entrance[0].loop = 0;
@@ -440,6 +486,7 @@ static int s_here_hidden_n, s_here_seen;
 
 int pe_enemy_battle_start_here(int mode) {
     if (s_here_phase >= 0 || s.active) return -1;
+    if (s_armed && !pe_texture_load(s_roster[0])) return -1;     /* no room enemies to fall back on */
     s_here_phase = 0, s_here_mode = mode;
     s_here_direct = 1;
     s_here_hidden_n = s_here_seen = 0;
@@ -697,339 +744,35 @@ static void pe_send_away(FieldActor *a) {
     s.sent_away++;
 }
 
-/* ---- VRAM ---- */
-
-static void pe_vram(PeBattlePack *resource, int put_back) {
-    RECT tex = resource->texture;
-    const PeEnemyPack *pack = &resource->pack;
-    const int clut_x = resource->clut.x, clut_y = resource->clut.y;
-    int i;
-    if (!put_back) {   /* save what is there, then ours */
-        StoreImage(&tex, resource->saved_tex);
-        for (i = 0; i < pack->palettes; ++i) {
-            RECT c = {(short)clut_x, (short)(clut_y + i), 256, 1};
-            StoreImage(&c, resource->saved_clut[i]);
-        }
-        DrawSync(0);
-        LoadImage(&tex, pack->pixels);
-        for (i = 0; i < pack->palettes; ++i) {
-            RECT c = {(short)clut_x, (short)(clut_y + i), 256, 1};
-            LoadImage(&c, pack->palette + 256 * i);
-        }
-    } else {
-        LoadImage(&tex, resource->saved_tex);
-        for (i = 0; i < pack->palettes; ++i) {
-            RECT c = {(short)clut_x, (short)(clut_y + i), 256, 1};
-            LoadImage(&c, resource->saved_clut[i]);
-        }
-    }
-    DrawSync(0);
-    resource->uploaded = !put_back;
-}
-
-/* ---- where the texture goes ----
- * Rooms keep their pictures in VRAM in no fixed place: background tiles, enemy and effect
- * textures (M152 keeps background tiles where Central Park leaves VRAM free). So the blocks for
- * the imported enemy's texture and palettes are chosen per battle. While the battle opens, every
- * textured packet of each frame marks the VRAM it reads (texels and palette) in s_used, a map of
- * 16-pixel columns per VRAM line; the display and draw areas are marked too. At the join, each
- * block goes where nothing drawn read, with the fewest non-black pixels (pictures loaded but not
- * drawn yet, like menus and effects, are not black); the first choice wins a tie. */
-
-#define PE_COLS (1024 / 16)
-#ifndef PSYZ_MERGED_PRIM_NOP
-#define PSYZ_MERGED_PRIM_NOP 0x005A4D50U   /* PsyZ libgpu.h: marks a merged packet's packed words */
-#endif
-static u8 s_used[512][PE_COLS];
-static u16 s_vram[1024 * 512];
-static int s_used_frames;
-
-static void pe_mark(int x0, int y0, int x1, int y1) {
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > 1023) x1 = 1023;
-    if (y1 > 511) y1 = 511;
-    if (x0 > x1) return;
-    for (int y = y0; y <= y1; ++y) memset(&s_used[y][x0 >> 4], 1, (size_t)((x1 >> 4) - (x0 >> 4) + 1));
-}
-
-static void pe_mark_rect(const RECT *r) {
-    if (r->w > 0 && r->h > 0) pe_mark(r->x, r->y, r->x + r->w - 1, r->y + r->h - 1);
-}
-
-/* Texels u0..u1, v0..v1 of a texture page and the palette they use. */
-static void pe_mark_texels(u32 tpage, u32 clut, int u0, int v0, int u1, int v1) {
-    const int bx = (int)(tpage & 15) * 64, by = (int)((tpage >> 4) & 1) * 256;
-    const int depth = (int)((tpage >> 7) & 3), shift = depth == 0 ? 2 : depth == 1 ? 1 : 0;
-    const int cx = (int)(clut & 0x3F) * 16, cy = (int)((clut >> 6) & 0x1FF);
-    pe_mark(bx + (u0 >> shift), by + v0, bx + (u1 >> shift), by + v1);
-    if (depth < 2) pe_mark(cx, cy, cx + (depth ? 255 : 15), cy);
-}
-
-/* One packet's GPU commands (32-bit words); tpage follows the draw mode as the GPU does. */
-static void pe_mark_words(const u32 *w, int n, u32 *tpage) {
-    int i = 0;
-    while (i < n) {
-        const u32 c = w[i] >> 24;
-        int len = 1;
-        if (c >= 0x20 && c < 0x40) {   /* polygons */
-            const int gouraud = (c & 0x10) != 0, tex = (c & 4) != 0, verts = (c & 8) ? 4 : 3;
-            len = 1 + verts * (tex ? 2 : 1) + (gouraud ? verts - 1 : 0);
-            if (i + len > n) return;
-            if (tex) {
-                int u0 = 255, u1 = 0, v0 = 255, v1 = 0;
-                u32 clut = 0;
-                for (int k = 0; k < verts; ++k) {
-                    const u32 uv = w[i + (gouraud ? 2 + 3 * k : 2 + 2 * k)];
-                    const int u = (int)(uv & 0xFF), v = (int)((uv >> 8) & 0xFF);
-                    if (u < u0) u0 = u;
-                    if (u > u1) u1 = u;
-                    if (v < v0) v0 = v;
-                    if (v > v1) v1 = v;
-                    if (k == 0) clut = uv >> 16;
-                    if (k == 1) *tpage = (uv >> 16) & 0x1FF;
-                }
-                pe_mark_texels(*tpage, clut, u0, v0, u1, v1);
-            }
-        } else if (c >= 0x40 && c < 0x60) {   /* lines: no texture */
-            if (c & 8) {   /* a polyline ends at its 0x5xxx5xxx word */
-                for (len = 2; i + len < n && (w[i + len] & 0xF000F000u) != 0x50005000u; ++len) {}
-                ++len;
-            } else {
-                len = (c & 0x10) ? 4 : 3;
-            }
-        } else if (c >= 0x60 && c < 0x80) {   /* rectangles */
-            const int tex = (c & 4) != 0, size = (int)((c >> 3) & 3);
-            len = 2 + tex + (size == 0);
-            if (i + len > n) return;
-            if (tex) {
-                const u32 uv = w[i + 2];
-                const int u = (int)(uv & 0xFF), v = (int)((uv >> 8) & 0xFF);
-                int ww = size == 1 ? 1 : size == 2 ? 8 : 16, hh = ww;
-                if (size == 0) {
-                    ww = (int)(w[i + 3] & 0x3FF);
-                    hh = (int)((w[i + 3] >> 16) & 0x1FF);
-                }
-                if (ww > 0 && hh > 0)
-                    pe_mark_texels(*tpage, uv >> 16, u, v, u + ww - 1 > 255 ? 255 : u + ww - 1,
-                                   v + hh - 1 > 255 ? 255 : v + hh - 1);
-            }
-        } else if (c == 0x02 || (c >= 0xC0 && c < 0xE0)) {
-            len = 3;
-        } else if (c >= 0x80 && c < 0xA0) {
-            len = 4;
-        } else if (c >= 0xA0 && c < 0xC0) {   /* an upload carries its pixels */
-            if (i + 3 > n) return;
-            len = 3 + (int)(((w[i + 2] & 0xFFFF) * (w[i + 2] >> 16) + 1) / 2);
-        } else if (c == 0xE1) {
-            *tpage = w[i] & 0x1FF;
-        }
-        i += len;
-    }
-}
-
-/* Stage 1 of the room picture hook: the frame is linked, from entry 4095 (drawn first) down. Looked at
- * through the opening, and every fourth frame of the battle after it: an enemy that joins later
- * (docs/RE_PLAY_BATTLES.md, D6) keeps out of what the battle itself reads (G5). */
-static int pe_on_background(void *ctx, void *user) {
-    static unsigned s_tick;
-    const PeHookFieldBackground *b = (const PeHookFieldBackground *)ctx;
-    const RenderNativeTag *p;
-    u32 tpage = 0, words[256];
-    int guard = 0;
-    (void)user;
-    if (b->stage != 1 || !s.active || !b->ordering || (s.joined && (s_tick++ & 3))) return 0;
-    for (p = (const RenderNativeTag *)b->ordering + 4095; p && guard < 1000000; ++guard) {
-        const int n = (int)p->length;
-        if (n > 0 && n <= 256) {
-            const u32 *w = (const u32 *)(p + 1);
-            int packed = (w[0] >> 24) >= 0x20 && (w[0] >> 24) < 0x80;
-            for (int i = 0; i < n && !packed; ++i) packed = w[i] == PSYZ_MERGED_PRIM_NOP;
-            if (packed) {
-                pe_mark_words(w, n, &tpage);
-            } else {   /* a u_long stream: each element's low word is the command word */
-                const uintptr_t *lw = (const uintptr_t *)(p + 1);
-                for (int i = 0; i < n; ++i) words[i] = (u32)lw[i];
-                pe_mark_words(words, n, &tpage);
-            }
-        }
-        if (p->address == 0xFFFFFF || p->address == 0) break;
-        p = (const RenderNativeTag *)p->address;
-    }
-    s_used_frames++;
-    return 0;
-}
-
-/* Cells the room read (times a million) plus pixels that are not black, in a VRAM block. */
-static long long pe_block_cost(int x, int y, int w, int h) {
-    long long used = 0, lit = 0;
-    for (int j = y; j < y + h; ++j) {
-        for (int c = x >> 4; c <= (x + w - 1) >> 4; ++c) used += s_used[j][c];
-        for (int i = x; i < x + w; ++i) lit += s_vram[j * 1024 + i] != 0;
-    }
-    return used * 1000000LL + lit;
-}
-
-static int pe_overlap(int ax, int ay, int aw, int ah, int bx, int by, int bw, int bh) {
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-/* What an imported room's drawing uses (its picture, effect pages, mesh texture: G2), asked for each
- * time a pack is placed: the packs keep out of it, or its fires turned to noise in battle. */
-#define PE_ROOM_RECTS_MAX 64
-static int s_room_rects[PE_ROOM_RECTS_MAX * 4], s_room_rect_count;
-
-static void pe_room_vram(void) {
-    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
-    s_room_rect_count = api && api->struct_size >= offsetof(PeRePlayApi, vram_reserved) + sizeof api->vram_reserved &&
-                        api->vram_reserved ? api->vram_reserved(s_room_rects, PE_ROOM_RECTS_MAX) : 0;
-}
-
-/* What the battle uploads while it runs (G5), plus persistent system UI / font / HUD TIMs
- * uploaded before play or during native menus: they keep their places in VRAM so battle enemy
- * packs never overwrite PE's fonts, menus, or victory/level-up screens. */
-#define PE_BATTLE_UPLOADS_MAX 32
-#define PE_UI_UPLOADS_MAX 64
-static RECT s_battle_uploads[PE_BATTLE_UPLOADS_MAX];
-static int s_battle_upload_count;
-static RECT s_ui_uploads[PE_UI_UPLOADS_MAX];
-static int s_ui_upload_count;
-
-static void record_vram_rect(RECT *list, int *count, int max, RECT r) {
-    if (r.w <= 0 || r.h <= 0) return;
-    for (int i = 0; i < *count; i++)
-        if (!memcmp(&list[i], &r, sizeof r)) return;
-    if (*count < max) list[(*count)++] = r;
-}
-
-static int pe_on_tim_upload(void *ctx, void *user) {
-    const TimFile *tim = ctx;
-    (void)user;
-    if (!tim) return 0;
-    const int is_ui = !pe_game_loaded() || (g_GameState.flags & 0x9000) != 0;
-    if (!s.active && !is_ui) return 0;
-    const TimBlock *block = &tim->first_block;
-    for (int k = 0; k < ((tim->flags & 8) ? 2 : 1); k++) {
-        const RECT r = block->header.rect;
-        if (s.active) record_vram_rect(s_battle_uploads, &s_battle_upload_count, PE_BATTLE_UPLOADS_MAX, r);
-        if (is_ui) record_vram_rect(s_ui_uploads, &s_ui_upload_count, PE_UI_UPLOADS_MAX, r);
-        block = (const TimBlock *)&block->bytes[block->header.length];
-    }
-    return 0;
-}
-
-static int pe_vram_reserved(int x, int y, int w, int h) {
-    /* G5: Fixed PE1 battle VRAM map so first-frame enemy pack placement (before any battle frames
-     * are sampled) never overwrites PE's display buffers, fonts, battle HUD, or FieldFX pages:
-     *   (0, 0, 320, 448)     two 320x224 display/draw buffers
-     *   (0, 448, 320, 64)    battle HUD (0x100,0x1E0), HUD CLUTs (0x130,0x1F8..0x1FD), FieldFX CLUTs
-     *   (320, 0, 192, 256)   system/dialogue font (0x140,0) + battle status/end-panel font (0x1C0,0)
-     *   (832, 256, 192, 256) FieldFX weapon/spell effect pages (0x340,0x100 and 0x380,0x100) */
-    if (pe_overlap(x, y, w, h, 0, 0, 320, 448)) return 1;
-    if (pe_overlap(x, y, w, h, 0, 448, 320, 64)) return 1;
-    if (pe_overlap(x, y, w, h, 320, 0, 192, 256)) return 1;
-    if (pe_overlap(x, y, w, h, 832, 256, 192, 256)) return 1;
-    for (int i = 0; i < s_ui_upload_count; i++) {
-        const RECT *r = &s_ui_uploads[i];
-        if (pe_overlap(x, y, w, h, r->x, r->y, r->w, r->h)) return 1;
-    }
-    for (int i = 0; i < s_battle_upload_count; i++) {
-        const RECT *r = &s_battle_uploads[i];
-        if (pe_overlap(x, y, w, h, r->x, r->y, r->w, r->h)) return 1;
-    }
-    for (int i = 0; i < s_room_rect_count; i++) {
-        const int *r = &s_room_rects[i * 4];
-        if (pe_overlap(x, y, w, h, r[0], r[1], r[2], r[3])) return 1;
-    }
-    for (int i = 0; i < s_resource_count; i++) {
-        const PeBattlePack *p = &s_resources[i];
-        if (!p->uploaded) continue;
-        if (pe_overlap(x, y, w, h, p->texture.x, p->texture.y, p->texture.w, p->texture.h) ||
-            pe_overlap(x, y, w, h, p->clut.x, p->clut.y, p->clut.w, p->clut.h)) return 1;
-    }
-    return 0;
-}
-
-static int pe_vram_suspended;
-static unsigned pe_vram_suspended_mask;
-
-/* Release VRAM for any battle pack whose foes have all finished dying and been freed by PE,
- * opening pages + CLUTs immediately for chained / multi-wave enemies. */
+/* Let go of any pack whose foes have all finished dying and been freed by PE, so a long battle's
+ * later enemies find room. */
 static void pe_release_dead_packs(void) {
     for (int i = 0; i < s_resource_count; ++i) {
         PeBattlePack *r = &s_resources[i];
-        if (!r->uploaded) continue;
         int live = 0;
-        for (int f = 0; f < s.foes; ++f) {
-            if (s.foe[f].resource == r && pe_actor_live(&s.foe[f])) {
-                live = 1;
-                break;
-            }
-        }
-        if (!live) {
-            pe_vram(r, 1);
-            pe_mod_log(MOD_ID, "battle: released finished pack %s VRAM early", r->pack.name);
-        }
+        if (!r->texture) continue;
+        for (int f = 0; f < s.foes && !live; ++f) live = s.foe[f].resource == r && pe_actor_live(&s.foe[f]);
+        if (live) continue;
+        pe_texture_release(r);
+        pe_mod_log(MOD_ID, "battle: %s texture released", r->pack.name);
     }
-}
-
-static int pe_place(PeBattlePack *resource) {
-    pe_release_dead_packs();
-    const PeEnemyPack *pack = &resource->pack;
-    const int tw = pack->tex_w / 2, th = pack->tex_h, rows = pack->palettes;
-    RECT all = {0, 0, 1024, 512};
-    long long best, cost;
-    pe_room_vram();
-    for (int i = 0; i < 2; ++i) {
-        pe_mark_rect(&g_RenderDrawEnvArray[i].clip);
-        pe_mark_rect(&g_RenderDispEnvArray[i].disp);
-    }
-    StoreImage(&all, s_vram);
-    DrawSync(0);
-    /* the texture: a texture page column (x a multiple of 64), its lines inside one page row */
-    RECT texture = {PE_TEX_X, PE_TEX_Y, (short)tw, (short)th};
-    best = pe_vram_reserved(texture.x, texture.y, tw, th) ? -1 : pe_block_cost(texture.x, texture.y, tw, th);
-    for (int page = 0; page < 2; ++page)
-        for (int dy = 0; dy + th <= 256; dy += 16)
-            for (int x = 0; x + tw <= 1024; x += 64)
-                if (!pe_vram_reserved(x, page * 256 + dy, tw, th) &&
-                    ((cost = pe_block_cost(x, page * 256 + dy, tw, th)) < best || best < 0)) {
-                    best = cost;
-                    texture.x = x;
-                    texture.y = page * 256 + dy;
-                }
-    if (best < 0) return 0;
-    pe_mod_log(MOD_ID, "battle: %s texture at %d,%d (%lld cells read by the room, %lld pixels not black; %d frames looked at)",
-               pack->name, texture.x, texture.y, best / 1000000LL, best % 1000000LL, s_used_frames);
-    /* the palettes: 256 wide (x a multiple of 256), clear of the texture */
-    RECT clut = {PE_CLUT_X, PE_CLUT_Y, 256, (short)rows};
-    best = pe_overlap(clut.x, clut.y, 256, rows, texture.x, texture.y, tw, th) ||
-           pe_vram_reserved(clut.x, clut.y, 256, rows) ? -1 : pe_block_cost(clut.x, clut.y, 256, rows);
-    for (int x = 0; x < 1024; x += 256)
-        for (int y = 0; y + rows <= 512; ++y)
-            if (!pe_overlap(x, y, 256, rows, texture.x, texture.y, tw, th) &&
-                !pe_vram_reserved(x, y, 256, rows) &&
-                ((cost = pe_block_cost(x, y, 256, rows)) < best || best < 0)) {
-                best = cost;
-                clut.x = x;
-                clut.y = y;
-            }
-    if (best < 0) return 0;
-    pe_mod_log(MOD_ID, "battle: %s palettes at %d,%d (%lld cells read by the room, %lld pixels not black)",
-               pack->name, clut.x, clut.y, best / 1000000LL, best % 1000000LL);
-    resource->texture = texture;
-    resource->clut = clut;
-    return 1;
 }
 
 /* ---- the battle ---- */
 
 static void pe_join(int early) {
     FieldActor *a, *first = NULL, *aya = g_PlayerEntity;
-    int x, y, z, i;
+    int x, y, z, i, count = 0;
     s.joined = 1;
-    s.away_later = s_send_away && early;
     if (!aya) return;
+    while (count < s_count && pe_texture_load(s_roster[count])) ++count;
+    if (!count) {   /* nobody can come: the room's enemies stay and fight */
+        pe_mod_log(MOD_ID, "battle: no foe joined for %s", s_roster[0]->pack.name);
+        s.stay = 1;
+        pe_toast("No texture memory for the imported enemy: the room's own fight.");
+        return;
+    }
+    s.away_later = s_send_away && early;
     for (a = g_FieldActorListHead; a; a = a->next)
         if (pe_is_room_enemy(a) && !(a->flags & 0x4000) && ((EnemyCombatant *)a->state)->hpAlive > 0) {
             if (!first) first = a;
@@ -1045,25 +788,20 @@ static void pe_join(int early) {
         for (a = g_FieldActorListHead; a; a = a->next)
             if (pe_is_room_enemy(a)) pe_send_away(a);
     int radius = 0;
-    for (i = 0; i < s_count; ++i)
+    for (i = 0; i < count; ++i)
         if (s_roster[i]->pack.radius > radius) radius = s_roster[i]->pack.radius;
-    for (i = 0; i < s_count; ++i) {
+    for (i = 0; i < count; ++i) {
         PeBattlePack *resource = s_roster[i];
         /* more than one: side by side across Aya's view of the spot; beside the room's enemy
          * when it stays */
         const double ang = atan2((x - aya->pos_x) / 65536.0, (z - aya->pos_z) / 65536.0) + PE_PI / 2;
-        double side = (i - (s_count - 1) / 2.0) * (radius * 3.0);
+        double side = (i - (count - 1) / 2.0) * (radius * 3.0);
         if ((!s_send_away || s.away_later) && first) side += radius * 3.0;
-        if (!resource->uploaded && !pe_place(resource)) {
-            pe_mod_log(MOD_ID, "battle: no VRAM left for %s", resource->pack.name);
-            break;
-        }
         int fx = x + (int)(sin(ang) * side * 65536.0), fz = z + (int)(cos(ang) * side * 65536.0);
         if (s_start[i].set)
             fx = aya->pos_x + (int)(s_start[i].dx * 65536.0), fz = aya->pos_z + (int)(s_start[i].dz * 65536.0);
         if (!pe_spawn(resource, s_entrance[i].pose, s_entrance[i].wake, s_entrance[i].loop, fx, y, fz)) break;
         if (s_start[i].has_slot) s.foe[s.foes - 1].room_slot = s_start[i].slot;
-        if (!resource->uploaded) pe_vram(resource, 0);
     }
     s.placed_foes = s.foes;
     if (!s.foes) {
@@ -1075,9 +813,6 @@ static void pe_join(int early) {
 
 static void pe_begin(void) {
     memset(&s, 0, sizeof s);
-    memset(s_used, 0, sizeof s_used);
-    s_used_frames = 0;
-    s_battle_upload_count = 0;
     s.active = 1;
     s.canister_exposed = s_canister_armed;
     if (s_here_direct) {        /* no room enemies to take their places and start the clock: now */
@@ -1100,10 +835,7 @@ static void pe_end(const char *why) {
         }
         beaten += f->dead;
     }
-    for (i = 0; i < s_resource_count; ++i)
-        if (s_resources[i].uploaded) pe_vram(&s_resources[i], 1);
-    pe_vram_suspended = 0;
-    pe_vram_suspended_mask = 0;
+    for (i = 0; i < s_resource_count; ++i) pe_texture_release(&s_resources[i]);
     snprintf(s.result, sizeof s.result, "%s %s (beaten %d of %d)",
              s_resource_count == 1 ? s_roster[0]->pack.name : "Room enemies", why, beaten, s.foes);
     pe_mod_log(MOD_ID, "battle over: %s", s.result);
@@ -1113,18 +845,7 @@ static void pe_end(const char *why) {
 static int pe_transform(PeFoe *f, EnemyCombatant *core) {
     PeBattlePack *old = f->resource, *next = old->next;
     if (!next || f->forms >= PE_FORMS_MAX - 1) return 0;
-    int shared = 0;
-    for (int i = 0; i < s.foes; i++)
-        if (&s.foe[i] != f && s.foe[i].resource == old && pe_actor_live(&s.foe[i])) shared = 1;
-    if (!shared) pe_vram(old, 1);
-    if (!next->uploaded) {
-        if (!pe_place(next)) {
-            if (!shared) pe_vram(old, 0);
-            pe_mod_log(MOD_ID, "battle: no VRAM left for next form %s", next->pack.name);
-            return 0;
-        }
-        pe_vram(next, 0);
-    }
+    if (!pe_texture_load(next)) return 0;    /* (the old form's goes with pe_release_dead_packs) */
     ++f->forms;
     f->resource = next;
     f->attack = f->stagger = f->entrance_frames = 0;
@@ -1162,13 +883,12 @@ static void pe_step_lift(PeFoe *f, const FieldActor *aya, int hp) {
 static void pe_summon(PeFoe *parent) {
     PeBattlePack *offspring = s_summon.offspring;
     s_summon.offspring = NULL;
-    if (!offspring->uploaded && !pe_place(offspring)) return;
+    if (!pe_texture_load(offspring)) return;
     const FieldActor *a = parent->actor;
     const double angle = (a->rot_y + 768) * 2 * PE_PI / 4096.0;
     const double offset = (parent->resource->pack.radius + offspring->pack.radius) * 65536.0;
     if (pe_spawn(offspring, -1, -1, 0, a->pos_x + (int)(sin(angle) * offset), a->pos_y,
                  a->pos_z + (int)(cos(angle) * offset))) {
-        if (!offspring->uploaded) pe_vram(offspring, 0);
         pe_mod_log(MOD_ID, "battle: %s summoned %s", parent->resource->pack.name, offspring->pack.name);
     }
 }
@@ -1418,7 +1138,7 @@ static int pe_on_battle(void *ctx, void *user) {
         pe_mod_log(MOD_ID, "battle: the clock runs; the room's enemies go");
         s.away_later = 0;
     }
-    if (s_send_away && !s.away_later) {   /* a room enemy that turns up later goes too */
+    if (s_send_away && !s.away_later && !s.stay) {   /* a room enemy that turns up later goes too */
         for (FieldActor *a = g_FieldActorListHead; a; a = a->next)
             if (pe_is_room_enemy(a) && !(a->flags & 0x10)) pe_send_away(a);
     }
@@ -1449,30 +1169,7 @@ static int pe_on_frame(void *ctx, void *user) {
         pe_free_resources();
         pe_scan();
     }
-    if (s.active && pe_in_battle()) {
-        pe_release_dead_packs();
-        const int menu_open = (g_GameState.flags & 0x9000) != 0 || g_BattleSaveOverlayActive != 0;
-        if (menu_open && !pe_vram_suspended) {
-            pe_vram_suspended_mask = 0;
-            for (int i = 0; i < s_resource_count && i < 32; ++i) {
-                if (s_resources[i].uploaded) {
-                    pe_vram(&s_resources[i], 1);
-                    pe_vram_suspended_mask |= 1u << (unsigned)i;
-                }
-            }
-            pe_vram_suspended = 1;
-        } else if (!menu_open && pe_vram_suspended) {
-            for (int i = 0; i < s_resource_count && i < 32; ++i) {
-                if (!(pe_vram_suspended_mask & (1u << (unsigned)i))) continue;
-                int live = 0;
-                for (int f = 0; f < s.foes; ++f)
-                    if (s.foe[f].resource == &s_resources[i] && pe_actor_live(&s.foe[f])) { live = 1; break; }
-                if (live && !s_resources[i].uploaded) pe_vram(&s_resources[i], 0);
-            }
-            pe_vram_suspended = 0;
-            pe_vram_suspended_mask = 0;
-        }
-    }
+    if (s.active && pe_in_battle()) pe_release_dead_packs();
     if (s.active && !pe_in_battle()) {
         int beaten = 0;
         for (int i = 0; i < s.foes; ++i) beaten += s.foe[i].dead;
@@ -1481,23 +1178,11 @@ static int pe_on_frame(void *ctx, void *user) {
     return 0;
 }
 
-/* Restore borrowed enemy VRAM before PE draws the Victory / Level-Up / Parasite Power screens
- * (which run while pe_in_battle() is still true, before pe_end()). */
-static int pe_on_battle_rewards(void *ctx, void *user) {
-    (void)ctx; (void)user;
-    if (!s.active) return 0;
-    for (int i = 0; i < s_resource_count; ++i)
-        if (s_resources[i].uploaded) pe_vram(&s_resources[i], 1);
-    pe_vram_suspended = 0;
-    pe_vram_suspended_mask = 0;
-    return 0;
-}
-
 /* ---- drawing ---- */
 
 static void pe_draw(PeFoe *f, const u32 *view_words) {
     FieldActor *a = f->actor;
-    const PeBattlePack *resource = f->resource;
+    PeBattlePack *resource = f->resource;
     const PeEnemyPack *pack = &resource->pack;
     EnemyCombatant *core = (EnemyCombatant *)a->state;
     const GteMatrix *view = (const GteMatrix *)view_words;
@@ -1529,7 +1214,7 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     SetGeomScreen((long)view_words[8]);
     if (!core) shade = 0;   /* freed: the game's fade is over */
     else if (core->deathAnimPhase >= 2) shade = 0x80 - core->deathFadeStep * 16;
-    if (shade <= 0) { f->tris = 0; return; }
+    if (shade <= 0 || (!resource->texture && (resource->refused || !pe_texture_load(resource)))) { f->tris = 0; return; }
 
     {   /* screen points for the game's panels: feet, and the middle for damage numbers */
         GteShortVector feet = {0, 0, 0, 0}, mid = {0, (s16)(-resource->height * 6 / 10), 0, 0};
@@ -1570,16 +1255,15 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
         base = umin / 128 * 128;
         {
             PeFt3 *q = &prims[n++];
-            const int px = resource->texture.x + base / 2, dv = resource->texture.y & 255;
-            const u32 tpage = 0x80u | ((unsigned)(resource->texture.y / 256) << 4) | (unsigned)(px >> 6);
-            const u32 clut = ((unsigned)(resource->clut.y + t->palette) << 6) | ((unsigned)resource->clut.x >> 4);
+            const u32 tpage = pe_tex_tpage_col(resource->at.tpage, base / 128);   /* 128 texels: one page column */
+            const u32 clut = pe_tex_clut_row(resource->at.clut_base, t->palette);
             RenderNativeTag *entry = &D_800B0E38.ordering[g_ActiveDrawSlot][otz];
             q->tag.length = 7;
             q->color = (u32)light | (u32)light << 8 | (u32)light << 16 | 0x24u << 24;
             q->xy0 = (u32)sxy[0]; q->xy1 = (u32)sxy[1]; q->xy2 = (u32)sxy[2];
-            q->uv0 = (u32)(t->u[0] - base) | (u32)(t->t[0] + dv) << 8 | clut << 16;
-            q->uv1 = (u32)(t->u[1] - base) | (u32)(t->t[1] + dv) << 8 | tpage << 16;
-            q->uv2 = (u32)(t->u[2] - base) | (u32)(t->t[2] + dv) << 8;
+            q->uv0 = (u32)(t->u[0] - base) | (u32)t->t[0] << 8 | clut << 16;
+            q->uv1 = (u32)(t->u[1] - base) | (u32)t->t[1] << 8 | tpage << 16;
+            q->uv2 = (u32)(t->u[2] - base) | (u32)t->t[2] << 8;
             q->tag.address = entry->address;
             entry->address = (uintptr_t)&q->tag;
         }
@@ -1766,10 +1450,10 @@ void pe_enemy_status_text(char *out, unsigned size) {
         if (f->seen & (1u << i)) snprintf(seen + strlen(seen), sizeof seen - strlen(seen), "%s%s", seen[0] ? "+" : "", k_role_names[i]);
     core = pe_core(f);
     if (core && g_PlayerEntity) dist = (int)pe_dist(f->actor, g_PlayerEntity);
-    snprintf(out, size, "%s hp=%d/%d anim=%s lift=%d frames=%d tris=%d seen=%s hits=%d damage=%d dist=%d charge=%d foes=%d room=%d sent=%d sounds=%d vram=%d,%d rot=%d to_aya=%d",
+    snprintf(out, size, "%s hp=%d/%d anim=%s lift=%d frames=%d tris=%d seen=%s hits=%d damage=%d dist=%d charge=%d foes=%d room=%d sent=%d sounds=%d texture=%s rot=%d to_aya=%d",
              resource->pack.name, core ? core->hpAlive : 0, resource->pack.hp, f->role >= 0 ? k_role_names[f->role] : "-",
              f->lift, f->drawn_frames, f->tris, seen, f->hits, f->damage_done, dist, core ? (int)core->curHP : 0, s.foes,
-             s.room_enemies, s.sent_away, f->sounds, resource->texture.x, resource->texture.y, f->actor ? f->actor->rot_y & 0xFFF : -1,
+             s.room_enemies, s.sent_away, f->sounds, resource->texture ? "loaded" : "none", f->actor ? f->actor->rot_y & 0xFFF : -1,
              f->actor && g_PlayerEntity ? pe_angle_to(f->actor, g_PlayerEntity) : -1);
 }
 
@@ -1778,15 +1462,12 @@ void pe_enemy_battle_init(void) {
     pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_on_battle, NULL, PE_PRIORITY_EARLY, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_ACTOR_RENDER, pe_on_render, NULL, PE_PRIORITY_NORMAL, MOD_ID);
-    pe_hook_add(PE_HOOK_FIELD_BACKGROUND, pe_on_background, NULL, PE_PRIORITY_LATE, MOD_ID);
-    pe_hook_add(PE_HOOK_TIM_UPLOAD, pe_on_tim_upload, NULL, PE_PRIORITY_LATE, MOD_ID);
     pe_hook_add(PE_HOOK_HP_LOSS, pe_on_hp_loss, NULL, PE_PRIORITY_EARLY, MOD_ID);
     pe_hook_add(PE_HOOK_ENEMY_DAMAGE, pe_on_enemy_damage, NULL, PE_PRIORITY_LATE + 50, MOD_ID);
-    pe_hook_add(PE_HOOK_BATTLE_REWARDS, pe_on_battle_rewards, NULL, PE_PRIORITY_EARLY, MOD_ID);
 }
 
 /* An imported room's enemy joins the running battle (docs/RE_PLAY_BATTLES.md, D6, D19): its pack
- * (shared with any of the same kind already in it), its place in VRAM, and an actor at x, z (16.16)
+ * (shared with any of the same kind already in it), its texture, and an actor at x, z (16.16)
  * walking in from where it stood, its attack clock empty. The foe's index, or -1. */
 int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     char dir[1200];
@@ -1796,13 +1477,9 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     if (written < 0 || (size_t)written >= sizeof dir) return -1;
     PeBattlePack *resource = pe_load(dir);
     if (!resource) return -1;
-    if (!resource->uploaded && !pe_place(resource)) {
-        pe_mod_log(MOD_ID, "battle: no VRAM left for %s to join", resource->pack.name);
-        return -1;
-    }
+    if (!pe_texture_load(resource)) return -1;
     const int spawned = pe_spawn(resource, -1, -1, 0, x, aya->pos_y, z);
     if (!spawned) return -1;
-    if (!resource->uploaded) pe_vram(resource, 0);
     const int idx = spawned - 1;
     PeFoe *f = &s.foe[idx];
     f->room_slot = room_slot;

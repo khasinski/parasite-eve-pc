@@ -1,14 +1,13 @@
 """Real-disc test: an imported enemy (mods/pe_enemy_import) joining a fight leaves the room's picture
 alone, in every fight of F1 > Fights.
 
-The enemy's texture goes into a block of VRAM the room is not using. Rooms keep their background
-pictures in VRAM as small tiles in no fixed place (M152 has some where the first version put the
-texture, and its floor broke up into noise when the enemy joined), so the block is chosen per
-battle. For each fight in the list, with Room's enemies "Sent away":
+The enemy's texture goes to the host's extra texture pages, never into the game's own VRAM. Rooms
+keep their background pictures there as small tiles in no fixed place (M152 has some where the first
+version put the texture, and its floor broke up into noise when the enemy joined). For each fight in the list, with Room's enemies "Sent away":
   - the frame a moment before the enemy joins and the frame after it joined are compared in
     16x16 cells: the room's enemies go away and the imported one comes in, but the room's picture
     stays: only a few cells may change;
-  - the imported enemy is drawn (tris > 0) and its texture is where the mod says it put it (vram=);
+  - the imported enemy is drawn (tris > 0), its texture is loaded (texture=), and none of it is in the game's VRAM;
   - Cheats > Win this battle ends the fight and the trip comes back.
 Frames (PPM) and VRAM of each fight are kept in the work folder.
 
@@ -63,12 +62,6 @@ def changed_share(before, after):
     return changed / cells
 
 
-def texture_at(vram, x, y, rows):
-    data = Path(vram).read_bytes()
-    width = len(rows[0])
-    return all(data[((y + j) * 1024 + x) * 2:((y + j) * 1024 + x) * 2 + width] == rows[j] for j in range(len(rows)))
-
-
 def one_fight(game, work, area, pick, rows):
     label = f'area {area} fight {pick}'
     folder = work / f'a{area}f{pick}'
@@ -89,10 +82,10 @@ def one_fight(game, work, area, pick, rows):
     game.raw(f'capture {folder / "after"}')
     st = N.status(game)
     share = changed_share(folder / 'before.ppm', folder / 'after.ppm')
-    print(f'{label}: M{int(room):03d} vram={st.get("vram")} changed {share:.0%} of the screen', flush=True)
+    print(f'{label}: M{int(room):03d} texture={st.get("texture")} changed {share:.0%} of the screen', flush=True)
     F.check(N.num(st, 'tris') > 0, f'{label}: the enemy is not drawn: {st["text"]}')
-    x, y = (int(v) for v in st.get('vram', '-1,-1').split(','))
-    F.check(x >= 0 and texture_at(folder / 'after.vram', x, y, rows), f'{label}: the texture is not at vram={x},{y}')
+    F.check(st.get('texture') == 'loaded', f'{label}: the texture is not loaded: {st["text"]}')
+    F.check(not N.texture_in(folder / 'after.vram', rows), f"{label}: the texture is in the game's VRAM")
     F.check(share <= MAX_CHANGED, f'{label}: M{int(room):03d}: {share:.0%} of the screen changed when the enemy joined')
     F.win_when_ready(game)
     F.wait_home(game)
@@ -115,14 +108,14 @@ def run(exe, disc, pack, work, only):
             if game is None:
                 n += 1
                 game = F.Game(exe, disc, work / f'game{n}', ini='Cheats/God mode=1\n', setup=setup)
-                game.ask('ini-set Fights/Imported enemy 1')
-                game.ask("ini-set Fights/Room's enemies 1")
+                game.ask('ini-set PE Enhancements/Debug/Fights/Imported enemy 1')
+                game.ask("ini-set PE Enhancements/Debug/Fights/Room's enemies 1")
             try:
-                game.ask(f'ini-set Fights/Area {area}')
+                game.ask(f'ini-set PE Enhancements/Debug/Fights/Area {area}')
             except F.Failed:
                 break
             try:
-                game.ask(f'ini-set Fights/Fight {pick}')
+                game.ask(f'ini-set PE Enhancements/Debug/Fights/Fight {pick}')
             except F.Failed:
                 area, pick = area + 1, 0
                 continue
