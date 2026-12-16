@@ -744,13 +744,17 @@ static int esp_start(Vm *vm, int variant, const uint8_t *ins, unsigned kind, uns
     return pe_re_esp_call(&vm->run->esp, &h, variant, bit, dir, pe_re_esp_mat(kind, no), sv, dsv ? dv : NULL) == 0xFF ? -1 : 0;
 }
 
+/* G.Random, which EM_SUB.C Rnd steps: seeded once (MAIN.C 0xD2706CA4, kept to its 16 bits) and carried
+ * from room to room in the effect pool, which the effects step as well. */
+static uint16_t s_g_random = (uint16_t)0xD2706CA4u;
+
 /* Item_aot_set2 / Sce_em_set2 on the room's first visit: `rate` percent of the time ExData's bit `bit`
- * (the placement stays), else the main group's (it is gone, as if taken or killed). RE-Play draws from
- * the scripts' own sequence where the game calls Rnd_s32. */
+ * (the placement stays), else the main group's (it is gone, as if taken or killed). The draw is Rnd's,
+ * as SCE1.C (Rnd_s32 * 100 / 256 < Rate) and SCE2.C ((Rnd_s32 * 100) >> 8 < Prob) take it. */
 static void placement_roll(Vm *vm, unsigned main_group, unsigned ex_group, unsigned bit, unsigned rate) {
     if (!vm->host || !vm->host->first_visit || !vm->host->first_visit(vm->host->ctx)) return;
-    roll_random(vm->flags);
-    const unsigned roll = ((unsigned)vm->flags->work[PE_RE_WORK_RANDOM] & 0xFF) * 100 / 256;
+    const unsigned roll = pe_re_esp_rnd(&vm->run->esp) * 100u / 256u;
+    s_g_random = vm->run->esp.random;
     pe_re_flag_set(vm->flags, roll < rate ? ex_group : main_group, bit, 1);
 }
 
@@ -1800,6 +1804,7 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     Vm vm;
     memset(out, 0, sizeof *out);
     pe_re_esp_init(&out->esp);
+    out->esp.random = s_g_random;
     out->message = -1;
     out->camera = out->camera_old = out->bg_camera = flags ? flags->work[PE_RE_WORK_CUT] : 0;
     /* Sce work initialization enables every group in each fixed camera. */
@@ -2822,6 +2827,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     Vm vm;
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
     run->ticks++;
+    s_g_random = run->esp.random;                          /* what last frame's effects left in G.Random */
     run->movie_request = 0;                              /* a headless caller advances without presentation */
     run->shake_dx = run->shake_dy = 0;                   /* a shake lasts the frame it's asked for */
     if (run->looks.nlines) {                               /* so do line moves */
@@ -3272,6 +3278,7 @@ int pe_re_scd_door_start(const uint8_t *scene, uint32_t size, PeReFlags *flags, 
     Vm vm;
     memset(out, 0, sizeof *out);
     pe_re_esp_init(&out->esp);
+    out->esp.random = s_g_random;
     out->message = -1;
     if (!door_setup(&vm, scene, size, flags, host, out, BUDGET_ENTRY)) return 0;
     out->sec[1] = 8, out->len[1] = vm.size - 8;                /* Sce.pCScd: the door's script */

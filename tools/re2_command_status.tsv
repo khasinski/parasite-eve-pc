@@ -131,10 +131,10 @@
 0x85	matched	SCA.C Sca_ck_line ported, with Flg (ins[3]) checking the walls' height
 0x86	approximate	through the host's poison state, as Poison_timer != 0
 0x87	approximate	the player back to normal control (Routine 1) and the poison cleared through the host
-0x88	approximate	byte 2 taken from the item's count, the slot gone at 0, and 0 taking nothing, as SCE2.C; taking more than held wraps the count in RE2 (UCHAR) and removes the item here
+0x88	matched	byte 2 taken from the item's count as a UCHAR, so taking more than held wraps it; the slot goes at 0, and 0 takes nothing, as SCE2.C
 0x89	approximate	the partner's life to 200 and the poison bit off, kept in work words 0xFE/0xFF as SaveData Dummy[0] and Dummy1[1] are past the 256 kept; the partner work's own Life and Max_life aren't a separate field here
 0x8A	matched	Pad_vib_set0: queue of 32, power 1, delay as given
 0x8B	matched	Pad_vib_set1: queue of 32, power ins[1]
 0x8C	matched	Pad_vib_fade_set: step (end - start) * 128 / time; a reused slot's old power is not kept
-0x8D	approximate	on the room's first visit (Map_flg) the rate (byte 0x16) in 100 sets the Ex flag, else the item flag, then as Item_aot_set
-0x8E	approximate	on a room's first visit (Map_flg) the record's rate (byte 22) in 100 keeps it in ExData2/3, else marks it gone, then as Sce_em_set; the roll draws from the scripts' sequence, not Rnd_s32's
+0x8D	approximate	on the room's first visit (Map_flg) the rate (byte 0x16) in 100 sets the Ex flag, else the item flag, drawn by EM_SUB.C Rnd on G.Random as SCE1.C does; then as Item_aot_set (0x4E says how that differs)
+0x8E	approximate	on a room's first visit (Map_flg) the record's rate (byte 22) in 100 keeps it in ExData2/3, else marks it gone, drawn by EM_SUB.C Rnd on G.Random as SCE2.C does; then as Sce_em_set (0x44 says how that differs). G.Random is stepped by RE-Play's effects but not its enemies, so the draws come out in a different order than the game's

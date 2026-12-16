@@ -30,7 +30,12 @@ static void drop_slot(PeReHeld *list, int *n, int i) {           /* Sort_item: t
 int pe_re_lose(PeReProgress *p, uint16_t item, uint16_t count) {
     for (int i = 0; i < p->held; i++)
         if (p->pocket[i].item == item) {
-            if (count && p->pocket[i].count > count) p->pocket[i].count = (uint16_t)(p->pocket[i].count - count);
+            /* SCE2.C Sce_Item_lost2: the count is a UCHAR, so taking more than held wraps it, and the
+             * slot goes only at 0 (Sce_Item_lost, a count of 0 here, takes the whole slot) */
+            uint16_t left = 0;
+            if (count) left = p->pocket[i].count > count ? (uint16_t)(p->pocket[i].count - count)
+                                                         : (uint8_t)(p->pocket[i].count - count);
+            if (left) p->pocket[i].count = left;
             else drop_slot(p->pocket, &p->held, i);
             return 0;
         }

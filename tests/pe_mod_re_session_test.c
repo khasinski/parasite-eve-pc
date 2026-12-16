@@ -3672,6 +3672,12 @@ int main(int argc, char **argv) {
         CHECK(!pe_re_lose(&ip, 3, 2) && pe_re_has(&ip, 3) && ip.pocket[2].count == 4);
         CHECK(!pe_re_lose(&ip, 3, 0) && !pe_re_has(&ip, 3) && ip.held == 7 && ip.pocket[2].item == 4);   /* moved up */
         CHECK(pe_re_lose(&ip, 3, 0) < 0);
+        {   /* Sce_Item_lost2 on a UCHAR: taking 3 of 2 leaves 255, and the slot stays */
+            PeReProgress w = {0};
+            w.pocket[0] = (PeReHeld){.item = 7, .count = 2}, w.held = 1;
+            CHECK(!pe_re_lose(&w, 7, 3) && w.held == 1 && w.pocket[0].count == 255);
+            CHECK(!pe_re_lose(&w, 7, 255) && w.held == 0);
+        }
         CHECK(!pe_re_box_put(&ip, 0) && ip.boxed == 1 && ip.box[0].item == 1 && !pe_re_has(&ip, 1) && ip.held == 6);
         CHECK(!pe_re_give(&ip, 1, 2) && !pe_re_box_put(&ip, ip.held - 1) && ip.boxed == 1 && ip.box[0].count == 3);
         CHECK(!pe_re_box_take(&ip, 0) && ip.boxed == 0 && pe_re_has(&ip, 1) && pe_re_box_take(&ip, 0) < 0);
