@@ -109,8 +109,8 @@
 0x6D	matched	drawn as MAIN.C Swap_Cbuff loads it: the picture down Scrl_y lines, the bottom of the room's scroll picture (pScrl) above it (re_host screen_scroll)
 0x6E	matched	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*
 0x6F	approximate	the script waits for the movie here; RE2 runs Init_movie_work, goes on with the script and plays the movie when the frame is drawn. The movie's skip and end rules follow MOVIE.C (pe_re_movie.c)
-0x70	approximate	sets STAT_SUB_PLAYER only; the partner's routine (1), neck, Type bits and life (SaveData Dummy[0], max 200) are not kept
-0x71	approximate	clears STAT_SUB_PLAYER only; the partner's routine (0x604), neck, Type bits and life -1 are not kept
+0x70	approximate	as SCE2.C the work's routine (1, 0, 0, 0), its Type bits (0x400 on, 0x5000 off) and STAT_SUB_PLAYER; RE-Play keeps no partner life (SaveData Dummy[0], max 200) and no neck target, and Ada's and Sherry's Free[2] bit is not cleared
+0x71	approximate	as SCE2.C the work's routine (4, 6, 0, 0), its Type bits (0x5000 on, 0x400 off) and STAT_SUB_PLAYER cleared; RE-Play keeps no partner life (-1 here) and no neck lock
 0x72	approximate	Bow_3D direction ported; a part parent (Sup_no bit 7) uses the whole body
 0x73	matched	the plane kept and STAT_MIRROR_MATRIX (status bit 16) set; Set_room's mask clears it on the next room
 0x74	matched	Fade_adjust: the fade's brightness to the s16 at 2
@@ -124,7 +124,7 @@
 0x7E	matched	light byte 3's brightness of cut byte 2 to the s16 at 4
 0x7F	matched	light byte 2's colour of cut byte 1 to bytes 3-5
 0x80	matched	a toggle: the first scales the effects' volume to byte 1 percent, the next puts it back (Sce.Se_vol, cleared per room)
-0x81	approximate	the comparisons as SCE2.C; RE2 counts nothing equipped as 0, here an unknown weapon (PE's own, or none) counts as 1
+0x81	matched	the comparisons as SCE2.C, on the rounds loaded in the weapon in hand (the host's held_rounds: Aya's own gun or a carried RE2 gun), 0 with nothing in hand as St.Equip_item_no's 0x80; a host without held_rounds counts its own gun as 1
 0x82	matched	matrix as Get_matrix gives it; kind 6 is Esp_kill_all
 0x83	approximate	through the host: full life and the poison gone, as Life = Max_life and both poison counters 0
 0x84	approximate	the host opens its map on ins[1]; RE2's door-demo fade out and Stop_bak are not followed

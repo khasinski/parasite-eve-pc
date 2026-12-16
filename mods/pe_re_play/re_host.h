@@ -246,6 +246,9 @@ typedef struct ReHost {
      * black when `above` is NULL. The foreground masks move with the picture; the actors don't. 0 for
      * none. Sent every frame the room runs; `above` lasts until the next call. */
     void (*screen_scroll)(int rows, const uint8_t *above);
+    /* Optional. Rounds loaded in the weapon in hand, the host's own weapon or a carried game's, 0 with
+     * none in hand (RE2 Sce_Item_cmp reads the equipped item's count, 0 with nothing equipped). */
+    int (*held_rounds)(void);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

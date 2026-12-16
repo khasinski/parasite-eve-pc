@@ -127,9 +127,12 @@ static int has_item(void *ctx, uint16_t item) { return pe_re_has(&((PeReSession 
 static int talking(void *ctx) { const PeReSession *s = ctx; return s->talking && s->talking(); }
 static void lose_item(void *ctx, uint16_t item, uint16_t count) { pe_re_lose(&((PeReSession *)ctx)->progress, item, count); }
 static void give_item(void *ctx, uint16_t item, uint16_t count) { pe_re_give(&((PeReSession *)ctx)->progress, item, count); }
-/* Sce_Item_cmp's count: an RE gun's loaded rounds; PE's own gun (no source item) isn't known */
+/* Sce_Item_cmp's count: the host's, for whatever is in hand; else an RE gun's loaded rounds, and the
+ * host's own gun (no source item) isn't known */
 static int equipped_count(void *ctx) {
-    const PeReProgress *p = &((const PeReSession *)ctx)->progress;
+    const PeReSession *s = ctx;
+    if (s->held_rounds) return s->held_rounds();
+    const PeReProgress *p = &s->progress;
     if (!p->equipped_weapon) return -1;
     for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++)
         if (p->weapons[i].item == p->equipped_weapon) return p->weapons[i].loaded;

@@ -1676,6 +1676,7 @@ static int on_frame(void *ctx, void *user) {
     s_session.equip_weapon = RE_HOST_HAS(re_host(), equip_weapon) ? equip_weapon : NULL;
     s_session.heal = RE_HOST_HAS(re_host(), player_heal) ? re_host()->player_heal : NULL;
     s_session.poisoned = RE_HOST_HAS(re_host(), player_poisoned) ? re_host()->player_poisoned : NULL;
+    s_session.held_rounds = RE_HOST_HAS(re_host(), held_rounds) ? re_host()->held_rounds : NULL;
     s_session.cure_poison = RE_HOST_HAS(re_host(), player_cure_poison) ? re_host()->player_cure_poison : NULL;
     s_session.map_hint = on_map_hint;
     s_session.pickup_ammo = RE_HOST_HAS(re_host(), pickup_ammo) ? re_host()->pickup_ammo : NULL;

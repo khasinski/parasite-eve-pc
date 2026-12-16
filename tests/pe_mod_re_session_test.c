@@ -2495,6 +2495,49 @@ static void test_bgm_control_bytes(void) {
     printf("ok: Sce_bgm_control's channel, command and master volume bytes\n");
 }
 
+/* Splc_sce and Splc_ret set the work's routine and Type bits as SCE2.C does, with STAT_SUB_PLAYER */
+static void test_partner_held(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        2, 0,
+        0x2e, 2, 0,                                        /* the partner */
+        0x71,                                              /* held by the scene */
+        0x01, 0
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_flag_set(&flags, PE_RE_FG_STATUS, 3, 1);
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    const int16_t *w = run.works[1];
+    CHECK(w[PE_RE_MEMBER_ROUTINE0] == 4 && w[PE_RE_MEMBER_ROUTINE1] == 6 && !w[PE_RE_MEMBER_ROUTINE1 + 1]);
+    CHECK((uint16_t)w[PE_RE_MEMBER_TYPE] == 0x5000 && !pe_re_flag(&flags, PE_RE_FG_STATUS, 3));
+    free(logic);
+    rdt[105] = 0x70;                                       /* back to following */
+    builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    w = run.works[1];
+    CHECK(w[PE_RE_MEMBER_ROUTINE0] == 1 && !w[PE_RE_MEMBER_ROUTINE1]);
+    CHECK((uint16_t)w[PE_RE_MEMBER_TYPE] == 0x400 && pe_re_flag(&flags, PE_RE_FG_STATUS, 3));
+    free(logic);
+    printf("ok: Splc_sce and Splc_ret set the partner's routine and Type\n");
+}
+
 /* Plc_heal, Poison_clr, Evt_next2 and Break_point run (none is skipped); Poison_clr ends the player's
  * scripted walk as plc_ret does. `last` is the opcode after the heal: Poison_clr, or a Break_point. */
 static void heal_run(uint8_t last, PeReScdRun *run) {
@@ -3280,6 +3323,7 @@ int main(int argc, char **argv) {
     test_message_stop();
     test_room_se_waves();
     test_bgm_control_bytes();
+    test_partner_held();
     test_weapon_change();
     test_effect_volume();
     test_sleep_counts();

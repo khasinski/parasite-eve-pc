@@ -97,6 +97,9 @@ typedef struct {
     void (*heal)(void);
     int (*poisoned)(void);
     void (*cure_poison)(void);
+    /* Sce_Item_cmp: rounds loaded in the weapon in hand, 0 with none. NULL: the session counts a
+     * carried game's weapon's own, and the host's weapon as unknown. */
+    int (*held_rounds)(void);
     /* St_map_hint: a room script asked to open the map screen for `map`. NULL: ignored. */
     void (*map_hint)(unsigned map);
     PeRePickupRoute pickup_ammo;

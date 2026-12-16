@@ -1144,10 +1144,17 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SPLC_RET: case OP_SPLC_SCE:                    /* SCE2.C Splc_ret, Splc_sce: the partner back to following / held by the scene: */
-        pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, code == OP_SPLC_RET);   /* STAT_SUB_PLAYER (SCE2.C) */
+    case OP_SPLC_RET: case OP_SPLC_SCE: {                  /* SCE2.C Splc_ret, Splc_sce: the work (the partner) back to */
+        const int back = code == OP_SPLC_RET;              /* following, or held by the scene: its routine 1, 0, 0, 0 or */
+        int16_t *type = member(vm, t, PE_RE_MEMBER_TYPE);   /* 4, 6, 0, 0, its Type bits, and STAT_SUB_PLAYER */
+        *member(vm, t, PE_RE_MEMBER_ROUTINE0) = back ? 1 : 4;
+        *member(vm, t, PE_RE_MEMBER_ROUTINE1) = back ? 0 : 6;
+        *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 1) = *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 2) = 0;
+        *type = (int16_t)(back ? ((uint16_t)*type & 0xAFFF) | 0x400 : ((uint16_t)*type | 0x5000) & 0xFBFF);
+        pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, back);   /* bit 28 */
         t->pc += n;
         return CONTINUE;
+    }
     case OP_OBJ_MODEL_SET: {                               /* SCE1.C Obj_model_set: a scene object (a shelf): where it stands, its facing */
         const int slot = work_slot(4, ins[1]);             /* (zones on it are placed by it: pe_re_zone_base) */
         if (slot >= 0) {

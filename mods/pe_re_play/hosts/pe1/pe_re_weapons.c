@@ -109,6 +109,13 @@ static int selected(void) {
     return slot >= 0 && slot < 50 ? g_AyaInventoryItems[slot] : 0;
 }
 
+/* re_host held_rounds: the loaded rounds of the equipment record in hand (Aya's own gun or a mounted
+ * RE gun), 0 with nothing in hand */
+int pe_re_weapon_held_rounds(void) {
+    const int value = selected();
+    return value - 0x100U < 0x80U ? g_InventoryRuntime.equipment[value - 0x100].ammo : 0;
+}
+
 static void equip(int value) {
     for (int i = 0; value && i < Inv_GetAyaSlotLimit() && i < 50; i++) {
         if (g_AyaInventoryItems[i] != value) continue;
