@@ -254,6 +254,9 @@ typedef struct ReHost {
      * G.Cccut), so one in another camera's area, behind a wall, isn't seen. They still take part in the
      * room. Sent every frame the room runs; 0 hides none. */
     void (*set_hidden_actors)(uint32_t slots);
+    /* Optional. The game's own item number for an equipment record that stands for one of its weapons
+     * (RE2's weapon numbers), 0 for any other. */
+    int (*weapon_item)(const void *weapon);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

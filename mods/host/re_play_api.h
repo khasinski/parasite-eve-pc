@@ -143,6 +143,9 @@ typedef struct PeRePlayApi {
      * 0 facing +x): at host position x, z and `up` room units above the player's floor. The pool runs
      * and is drawn over the battle while the battle runs. 0, or -1 (no battle, or no free slot). */
     int (*battle_effect)(double x, double z, double up, uint32_t bit, int dir);
+    /* Optional. The imported game's own item number for an equipment record that stands for one of its
+     * weapons (RE2's weapon numbers: 2 the handgun, 7 the shotgun, 9 the launcher), 0 for any other. */
+    int (*weapon_item)(const void *weapon);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

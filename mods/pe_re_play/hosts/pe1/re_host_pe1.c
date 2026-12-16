@@ -33,6 +33,7 @@ void pe_re_weapon_unload(int inventory_replaced);
 void pe_re_weapon_equip(const char *game, uint16_t item);
 int pe_re_weapon_held_rounds(void);
 int pe_re_weapon_role(const void *weapon);
+int pe_re_weapon_item(const void *weapon);
 int pe_re_weapon_round_entries(const char *game, ReRoundEntry *out, int max);
 int pe_re_weapon_load_round(const char *game, uint16_t item, char *say, size_t n);
 
@@ -436,6 +437,7 @@ const ReHost *re_host(void) {
         .player_poisoned = pe1_player_poisoned,
         .player_cure_poison = pe1_player_cure_poison,
         .set_hidden_actors = pe_re_stage_set_hidden_actors,
+        .weapon_item = pe_re_weapon_item,
     };
     return &host;
 }

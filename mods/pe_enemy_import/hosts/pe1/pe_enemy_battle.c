@@ -114,6 +114,8 @@ typedef struct {
     int still;                       /* 1 while its clipless attack (PeHabit.still) plays */
     int blow_damage;                 /* RE2 life points the blow being taken now takes, 0: PE's rule, -1: none */
     int hold_frame;                  /* frames into the hold */
+    int flinch_count, flinch_timer;  /* PE_FLINCH_COUNT: the hits' count, and frames to its next fall */
+    int flinch_low_done;             /* its low-life flinch has come */
 } PeFoe;
 
 /* What RE2 does, per kind of enemy, as numbers read from the decompilation (the routines themselves are
@@ -160,7 +162,20 @@ typedef struct PeHabit {
     int bleed;                       /* flecks per hit (RE-Play's own), where `blood` is 0 */
     uint32_t blood;                  /* RE2's blood effect for a hit (Esp_call's bit), started in RE-Play's
                                       * effect pool when it runs in the battle; 0: flecks */
+    /* When a hit makes it flinch (PE_FLINCH_*), and which clip: a hit from behind plays hurt_back where
+     * the pack has it, one from the front hurt; `flinch_alt16` in 16 play hurt_alt instead (from the
+     * front, or from either side with `flinch_alt_any`). */
+    int flinch, flinch_alt16, flinch_alt_any;
+    const unsigned char *flinch_by_weapon; /* PE_FLINCH_WEAPON: per RE2 weapon number, 0 none, 1 hurt_alt, 2 a side's */
+    /* PE_FLINCH_COUNT: a hit adds flinch_add[weapon - 1] (flinch_add_low below flinch_low of its RE2 life
+     * flinch_life); it flinches at flinch_need and starts again from 0. The count falls 1 every
+     * flinch_decay frames (0: it doesn't). flinch_low_force: going below flinch_low flinches it once;
+     * flinch_low_alt: below it, a flinch plays hurt_alt. */
+    int flinch_need, flinch_decay, flinch_life, flinch_low, flinch_low_force, flinch_low_alt;
+    const unsigned char *flinch_add, *flinch_add_low;
 } PeHabit;
+
+enum { PE_FLINCH_EVERY, PE_FLINCH_NONE, PE_FLINCH_WEAPON, PE_FLINCH_COUNT };
 
 #define PE_BLOWS_END {-1, 0, 0, 0, 0}
 /* EM10.C: grabs within 1200 when Aya is within 0x100 of its facing either side; the hold's timer starts
@@ -168,60 +183,105 @@ typedef struct PeHabit {
  * Esp_call(0x17D0) at the part hit. */
 static const PeHabit k_zombie = {"zombie", .reach = 1200, .cone = 0x100, .hold = 148, .hold_fall = 2, .hold_press = 5,
                                  .hold_keys = PE_KEYS_GACHA, .bite_frame = 16, .bite_damage = 20, .bleed = 10, .blood = 0x17D0};
-static const PeHabit k_dog = {"dog", .damage = 20, .bleed = 8};              /* EM20.C: every bite takes 20 */
-static const PeHabit k_crow = {"crow", .damage = 5, .bleed = 4};             /* EM21.C: its peck (move 5) takes 5 */
+/* EM20.C: every bite takes 20; a hit plays move 17 (Em20_Dmg_nml00) and bleeds blood_id_tbl[0] (id 0,
+ * type 1, zoom 0x1000) */
+static const PeHabit k_dog = {"dog", .damage = 20, .bleed = 8, .blood = 0x11000};
+/* EM21.C: its peck (move 5) takes 5; a hit plays move 9 and Em_21_blood_call's Esp_call(0x12800) */
+static const PeHabit k_crow = {"crow", .damage = 5, .bleed = 4, .blood = 0x12800};
 /* EM22.C: its claw (move 21) takes 15, its tongue (move 7, after 6) 25; it attacks within 2000 */
 static const PeBlow k_licker_blows[] = {{21, 15}, {7, 25}, PE_BLOWS_END};
-static const PeHabit k_licker = {"licker", .reach = 2000, .blows = k_licker_blows, .bleed = 12};
+/* Em22_damage_ck: by RE2 weapon, no flinch (the handguns 1-3, 13, 16, 18, 19), its small one (move 8: 4,
+ * 10, 12, 14, 15, 17), or one by side (5-9, 11: from behind move 10, from the front move 9), 5 in 16 of
+ * those its small one instead. Its blood for a handgun's hit is Wep_blood_tbl[2]: id 0, type 6, 0x2000. */
+static const unsigned char k_licker_flinch[20] = {0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 1, 2, 1, 0, 1, 1, 0, 1, 0, 0};
+static const PeHabit k_licker = {"licker", .reach = 2000, .blows = k_licker_blows, .bleed = 12, .blood = 0x62000,
+                                 .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch,
+                                 .flinch_alt16 = 5, .flinch_alt_any = 1};
 /* EM24.C: the same, its claw being move 15 */
 static const PeBlow k_licker2_blows[] = {{15, 15}, {7, 25}, PE_BLOWS_END};
-static const PeHabit k_licker2 = {"licker", .reach = 2000, .blows = k_licker2_blows, .bleed = 12};
+/* Em24_damage_ck: the same by weapon, without the 5 in 16 */
+static const PeHabit k_licker2 = {"licker", .reach = 2000, .blows = k_licker2_blows, .bleed = 12, .blood = 0x62000,
+                                  .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch};
 /* EM23.C: its bite (move 4) takes 60; Dm_eff_blood(1, id 0, type 6, zoom 0x2800) */
 static const PeBlow k_alligator_blows[] = {{4, 60}, PE_BLOWS_END};
 static const PeHabit k_alligator = {"Alligator", .blows = k_alligator_blows, .bleed = 10, .blood = 0x62800};
 /* EM25.C: its strike (move 7) takes 20 within 1500; from 1000 to 6000 out it may spit (move 11), which
  * takes no life and poisons (Set_poison 0x88/0x89: ESP_R.C sets the poison when it hits) */
 static const PeBlow k_spider_blows[] = {{7, 20}, {11, 0, 1, 6000, 1000}, PE_BLOWS_END};
-static const PeHabit k_spider = {"spider", .reach = 1500, .blows = k_spider_blows, .bleed = 8};
-static const PeHabit k_small_spider = {"small spider", .damage = 1, .bleed = 2};     /* EM26.C: its leap takes 1 */
-static const PeHabit k_embryo = {"G young", .reach = 700, .damage = 10, .bleed = 6}; /* EM27.C: within 700, 10 */
-static const PeHabit k_g_adult = {"G adult", .reach = 2000, .damage = 30, .bleed = 14}; /* EM28.C: within 2000, 30 */
+/* a hit plays move 1 (Em25_dm_nml00) and bleeds blood_id_tbl[0]: id 0, type 25, zoom 8192 */
+static const PeHabit k_spider = {"spider", .reach = 1500, .blows = k_spider_blows, .bleed = 8, .blood = 0x192000};
+/* EM26.C: its leap takes 1; a handgun's hit kills it with blood_id_tbl[0] (id 0, type 25, zoom 4096) */
+static const PeHabit k_small_spider = {"small spider", .damage = 1, .bleed = 2, .blood = 0x191000};
+/* EM27.C: within 700, 10; a hit kills it with Esp_call(0x817D0) (Em27_die00) */
+static const PeHabit k_embryo = {"G young", .reach = 700, .damage = 10, .bleed = 6, .blood = 0x817D0};
+/* EM28.C: within 2000, 30; a hit bleeds Esp_call(0x91FA0 + Rnd() * 8) (Em28_Damage) */
+static const PeHabit k_g_adult = {"G adult", .reach = 2000, .damage = 30, .bleed = 14, .blood = 0x91FA0};
 /* EM29.C: a roach clings (no life): its hold lasts 90 + Rnd()/16 frames, falling 1 a frame, 8 on a frame
  * any button is pressed */
 static const PeHabit k_roach = {"roaches", .damage = -1, .hold = 90, .hold_spread = 15, .hold_fall = 1, .hold_press = 7,
-                                .hold_keys = PE_KEYS_ANY, .cling = 1, .bleed = 2};
+                                .hold_keys = PE_KEYS_ANY, .cling = 1, .bleed = 2,
+                                .blood = 0x101000};   /* a handgun's hit: Dm_eff_disp(id 0, type 16, 0x1000) */
 /* EM2A.C: within 2200: right punch (move 6) and left (move 7) 20, the swing (move 12) 40, move 3 30;
  * its blood, Dm_eff_blood(1, id 0, type 6, zoom 0x1000) for a handgun's hit */
 static const PeBlow k_mr_x_blows[] = {{6, 20}, {7, 20}, {12, 40}, {3, 30}, PE_BLOWS_END};
-static const PeHabit k_mr_x = {"Mr. X", .reach = 2200, .blows = k_mr_x_blows, .bleed = 4, .blood = 0x61000};
+static const PeHabit k_mr_x = {"Mr. X", .reach = 2200, .blows = k_mr_x_blows, .bleed = 4, .blood = 0x61000,
+                               .flinch_alt16 = 8};
 /* EM2B.C: within 0x8FC (2300): its swing (move 2) 15, the other (move 4) 25 */
 static const PeBlow k_super_tyrant_blows[] = {{2, 15}, {4, 25}, PE_BLOWS_END};
-static const PeHabit k_super_tyrant = {"Super Tyrant", .reach = 2300, .blows = k_super_tyrant_blows, .bleed = 6};
+/* its blood for a handgun's hit: Dm_eff_blood(1, id 0, type 6, zoom 0x2000) */
+static const PeHabit k_super_tyrant = {"Super Tyrant", .reach = 2300, .blows = k_super_tyrant_blows, .bleed = 6,
+                                       .blood = 0x62000, .flinch_alt16 = 8};
 /* EM2E.C: its arm strike (move 2) 15, its catch (move 9) 20 */
 static const PeBlow k_ivy_blows[] = {{2, 15}, {9, 20}, PE_BLOWS_END};
-static const PeHabit k_ivy = {"plant", .blows = k_ivy_blows, .bleed = 8};
+/* a hit doesn't stop it (Em2e_dmg_nml: no move of its own) and bleeds blood_id_tbl[1]: id 0, type 1, 0x1000 */
+static const PeHabit k_ivy = {"plant", .blows = k_ivy_blows, .bleed = 8, .blood = 0x11000, .flinch = PE_FLINCH_NONE};
 /* EM2E.C for 0x39: the same, and its breath from 4000 to 9000 out within 0x100 of its facing, a cloud
  * whose type has 8 added for this kind (Em2e_Mv_poison00), so it poisons (ESP_R.C); 0x2E's doesn't */
-static const PeHabit k_poison_ivy = {"poison plant", .blows = k_ivy_blows, .bleed = 8,
+static const PeHabit k_poison_ivy = {"poison plant", .blows = k_ivy_blows, .bleed = 8, .blood = 0x11000,
+                                     .flinch = PE_FLINCH_NONE,
                                      .still = {.least = 4000, .reach = 9000, .cone = 0x100, .land = 9000, .poison = 1}};
 static const PeBlow k_vine_blows[] = {{4, 5}, PE_BLOWS_END};          /* EM2F.C: its strike (move 4), 5 */
-static const PeHabit k_vine = {"vine", .blows = k_vine_blows, .bleed = 4};
+/* a hit plays move 5 and bleeds blood_id_tbl[1]: id 0, type 17, 0x800 (Em2f_dmg_fall) */
+static const PeHabit k_vine = {"vine", .blows = k_vine_blows, .bleed = 4, .blood = 0x110800};
 static const PeBlow k_g1_blows[] = {{2, 20}, {8, 30}, PE_BLOWS_END};  /* EM30.C: move 2 20, move 8 30 */
-static const PeHabit k_g1 = {"G first form", .blows = k_g1_blows, .bleed = 14};
+/* EM30.C: a hit adds Em30_Dm_cnt[weapon - 1], which falls 1 every 15 frames; at 12 it flinches, from behind
+ * move 9, from the front move 10; below 200 of its 500 life the count jumps to 50 once. Its blood is
+ * Esp_call(0x117D0 + Rnd() * 8). */
+static const unsigned char k_g1_flinch[18] = {1, 4, 4, 4, 10, 20, 6, 7, 10, 10, 20, 6, 4, 20, 1, 0, 20, 2};
+static const PeHabit k_g1 = {"G first form", .blows = k_g1_blows, .bleed = 14, .blood = 0x117D0,
+                             .flinch = PE_FLINCH_COUNT, .flinch_add = k_g1_flinch, .flinch_need = 12,
+                             .flinch_decay = 15, .flinch_life = 500, .flinch_low = 200, .flinch_low_force = 1};
 static const PeBlow k_g2_blows[] = {{7, 20}, PE_BLOWS_END};           /* EM31.C: move 7 20 */
-static const PeHabit k_g2 = {"G second form", .blows = k_g2_blows, .bleed = 14};
+/* EM31.C: the same with Em31_Dm_cnt, from behind move 3, from the front move 4, life 700 */
+static const unsigned char k_g2_flinch[18] = {1, 4, 4, 3, 10, 20, 6, 10, 8, 20, 8, 3, 2, 20, 1, 0, 20, 2};
+static const PeHabit k_g2 = {"G second form", .blows = k_g2_blows, .bleed = 14, .blood = 0x117D0,
+                             .flinch = PE_FLINCH_COUNT, .flinch_add = k_g2_flinch, .flinch_need = 12,
+                             .flinch_decay = 15, .flinch_life = 700, .flinch_low = 200, .flinch_low_force = 1};
 static const PeBlow k_g3_blows[] = {{7, 20}, {9, 10}, PE_BLOWS_END};  /* EM33.C: its arm (move 7) 20, a combo (move 9) 10 */
-static const PeHabit k_g3 = {"G third form", .blows = k_g3_blows, .bleed = 14};
+/* EM33.C (Em33_dmg_nml00): a hit takes yoro_tbl00[weapon - 1] from 40 while its life is 600 or more of
+ * 900, yoro_tbl01 below; at 0 it staggers (move 4), below 600 it roars (move 6). Its blood is
+ * blood_id_tbl[dieblood_type_tbl[1]]: id 0, type 1, 6144. */
+static const unsigned char k_g3_flinch[20] = {10, 10, 10, 10, 20, 10, 10, 10, 10, 40, 10, 10, 10, 20, 4, 4, 40, 4, 10, 10};
+static const unsigned char k_g3_flinch_low[20] = {10, 10, 10, 10, 20, 10, 20, 40, 20, 40, 40, 10, 10, 40, 10, 20, 40, 4, 10, 10};
+static const PeHabit k_g3 = {"G third form", .blows = k_g3_blows, .bleed = 14, .blood = 0x11800,
+                             .flinch = PE_FLINCH_COUNT, .flinch_add = k_g3_flinch, .flinch_add_low = k_g3_flinch_low,
+                             .flinch_need = 40, .flinch_life = 900, .flinch_low = 600, .flinch_low_alt = 1};
 /* EM34.C: move 0 20, move 6 15, move 14 30, move 26 20; its blood Esp_call(0x17D0 + Rnd() * 8) */
 static const PeBlow k_g4_blows[] = {{0, 20}, {6, 15}, {14, 30}, {26, 20}, PE_BLOWS_END};
-static const PeHabit k_g4 = {"G fourth form", .blows = k_g4_blows, .bleed = 14, .blood = 0x17D0};
+/* a hit doesn't stop it (Em34_Damage_34 only counts it, and now and then it leaps) */
+static const PeHabit k_g4 = {"G fourth form", .blows = k_g4_blows, .bleed = 14, .blood = 0x17D0, .flinch = PE_FLINCH_NONE};
 /* EM36.C: its mouth reaches out (a morph, no clip) when Aya is within 6000 and 0x80 of its facing, and
  * takes 40 within 1500 of the mouth, which reaches 3700 out (Em37_K_mv01); its swallow is a death scene */
-static const PeHabit k_g5 = {"G last form", .bleed = 14,
+/* EM36.C: a hit adds Em36_Dm_cnt[weapon - 1], falling 1 every 15 frames; at 15 it recoils (move 8). Its
+ * blood is Esp_call(0x11FA0 + Rnd() * 8). */
+static const unsigned char k_g5_flinch[18] = {5, 5, 5, 5, 14, 20, 14, 20, 14, 14, 14, 5, 5, 20, 1, 1, 20, 1};
+static const PeHabit k_g5 = {"G last form", .bleed = 14, .blood = 0x11FA0,
+                             .flinch = PE_FLINCH_COUNT, .flinch_add = k_g5_flinch, .flinch_need = 15, .flinch_decay = 15,
                              .still = {.reach = 6000, .cone = 0x80, .land = 3700 + 1500, .damage = 40}};
 static const PeHabit k_g_arm = {"G's arm", .damage = 15, .bleed = 6};       /* EM37.C: every blow takes 15 */
 static const PeBlow k_moth_blows[] = {{4, 20}, PE_BLOWS_END};         /* EM3A.C: its body strike (move 4), 20 */
-static const PeHabit k_moth = {"moth", .blows = k_moth_blows, .bleed = 4};
+/* a hit doesn't stop it (only its last one does) and bleeds blood_id_tbl[0]: id 0, type 1, 0x2000 */
+static const PeHabit k_moth = {"moth", .blows = k_moth_blows, .bleed = 4, .blood = 0x12000, .flinch = PE_FLINCH_NONE};
 
 /* 0x2D, 0x3B and the scene-only kinds take no life in a blow of their own. */
 static const PeHabit *pe_habit_of(int kind) {
@@ -1238,18 +1298,71 @@ static double pe_attack_reach(const PeFoe *f, const PeEnemyPack *pack, int c) {
 /* The flinch for a hit: from behind (Aya more than a quarter turn off its facing) its "hurt_back" where
  * RE2 has one, from the front its "hurt" or, half the time, its "hurt_alt" (EM2A.C and EM2B.C pick one
  * of two at random for a hit from the front, and a third for one from behind) */
-static int pe_flinch(const PeFoe *f, const PeEnemyPack *pack) {
+/* The RE2 weapon number of the gun in Aya's hand (RE-Play's rule for a hit's weapon): a mounted RE2 gun
+ * is its own; of Aya's own guns her shotguns count as RE2's shotgun (7), her launchers as its grenade
+ * launcher (9) and the rest as its handgun (2). */
+static int pe_re2_weapon(void) {
+    const ItemDataRecord *gun = pe_equipped(0);
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    if (gun && api && api->struct_size >= offsetof(PeRePlayApi, weapon_item) + sizeof api->weapon_item &&
+        api->weapon_item) {
+        const int item = api->weapon_item(gun);
+        if (item > 0 && item < 20) return item;
+    }
+    return gun && gun->kind == 2 ? 7 : gun && gun->kind == 5 ? 9 : 2;
+}
+
+/* A hit that took life: the clip it flinches with, or -1 (its habit's rule says it doesn't). Counts the
+ * hit for a PE_FLINCH_COUNT habit even when it then can't flinch. */
+static int pe_flinch(PeFoe *f, const PeEnemyPack *pack, int hp) {
+    const PeHabit *h = f->habit;
     const FieldActor *aya = g_PlayerEntity;
+    const int hurt = pack->role[PE_ANIM_HURT];
+    const int back = pe_enemy_pack_anim(pack, "hurt_back"), alt = pe_enemy_pack_anim(pack, "hurt_alt");
+    const double alt_chance = h ? h->flinch_alt16 / 16.0 : 0.5;
+    if (h && h->flinch == PE_FLINCH_NONE) return -1;
+    if (h && h->flinch == PE_FLINCH_WEAPON) {
+        const int w = pe_re2_weapon();
+        const int k = h->flinch_by_weapon[w];
+        if (!k) return -1;
+        if (k == 1) return alt >= 0 ? alt : hurt;
+    }
+    if (h && h->flinch == PE_FLINCH_COUNT) {
+        const EnemyCombatant *core = pe_core(f);
+        const int cap = core ? core->hpAliveCap : 0;
+        const int low = h->flinch_low > 0 && cap > 0 && (long long)hp * h->flinch_life < (long long)h->flinch_low * cap;
+        const unsigned char *add = low && h->flinch_add_low ? h->flinch_add_low : h->flinch_add;
+        const int w = pe_re2_weapon();
+        if (low && h->flinch_low_force && !f->flinch_low_done) {
+            f->flinch_low_done = 1;
+            f->flinch_count = 50;
+        }
+        f->flinch_count += w >= 1 && w <= 18 ? add[w - 1] : 0;
+        if (f->flinch_timer <= 0) f->flinch_timer = h->flinch_decay;
+        if (f->flinch_count < h->flinch_need) return -1;
+        f->flinch_count = 0;
+        if (low && h->flinch_low_alt) return alt >= 0 ? alt : hurt;
+    }
+    if (alt >= 0 && h && h->flinch_alt_any && pe_fleck_rand() < alt_chance) return alt;
     if (aya) {
         const int diff = pe_turn_diff(f->actor->rot_y, pe_angle_to(f->actor, aya));
-        const int back = pe_enemy_pack_anim(pack, "hurt_back"), alt = pe_enemy_pack_anim(pack, "hurt_alt");
         if (abs(diff) > 0x400) {
             if (back >= 0) return back;
-        } else if (alt >= 0 && pe_fleck_rand() < 0.5) {
+        } else if (alt >= 0 && pe_fleck_rand() < alt_chance) {
             return alt;
         }
     }
-    return pack->role[PE_ANIM_HURT];
+    return hurt;
+}
+
+/* A PE_FLINCH_COUNT habit's count falls with time, while the battle runs */
+static void pe_step_flinch(PeFoe *f) {
+    const PeHabit *h = f->habit;
+    if (!h || h->flinch != PE_FLINCH_COUNT || !h->flinch_decay || !f->flinch_count) return;
+    if (--f->flinch_timer <= 0) {
+        f->flinch_count--;
+        f->flinch_timer = h->flinch_decay;
+    }
 }
 
 /* What a landed blow takes: the attack's own numbers, else the habit's */
@@ -1361,12 +1474,16 @@ static void pe_foe_think(PeFoe *f) {
             return;
         }
     }
-    /* hurt: a shot stops it for its hurt anim, unless it is mid-attack */
-    if (hp < f->last_hp && !f->attack && !f->still && pack->stagger && pack->role[PE_ANIM_HURT] >= 0) {
-        f->role = -1;
-        pe_set_anim(f, PE_ANIM_HURT, pe_flinch(f, pack));
-        f->stagger = 1;
-        done = 0;
+    /* hurt: a shot stops it for its hurt anim, unless it is mid-attack or its habit says it doesn't */
+    pe_step_flinch(f);
+    if (hp < f->last_hp && pack->stagger && pack->role[PE_ANIM_HURT] >= 0) {
+        const int flinch = pe_flinch(f, pack, hp);
+        if (flinch >= 0 && !f->attack && !f->still) {
+            f->role = -1;
+            pe_set_anim(f, PE_ANIM_HURT, flinch);
+            f->stagger = 1;
+            done = 0;
+        }
     }
     if (hp < f->last_hp && pack->role[PE_ANIM_HURT] < 0) pe_play_sound(f, (unsigned)pack->hurt_sound);
     f->last_hp = hp;

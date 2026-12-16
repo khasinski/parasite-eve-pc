@@ -104,6 +104,11 @@ int pe_re_weapon_role(const void *weapon) {
     return rule ? rule->role : PE_RE_WEAPON_DEFAULT;
 }
 
+int pe_re_weapon_item(const void *weapon) {
+    const ReWeapon *rule = mounted_rule(weapon);
+    return rule ? rule->item : 0;
+}
+
 static int selected(void) {
     const int slot = g_AyaSaveState.equipped_weapon_slot;
     return slot >= 0 && slot < 50 ? g_AyaInventoryItems[slot] : 0;
