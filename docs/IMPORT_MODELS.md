@@ -197,11 +197,15 @@ A screen that only shows a model (no wearing, no fighting) doesn't need a builde
   Pass a part number to show only that part.
 - A source game says what its `<game>:weapon/...` Models are by registering a `PeImpWeaponSource`
   (pe_imp_weapon.h, `pe_imp_add_weapons`): gun, melee or both, and either the weapon's part in a Model
-  of the player holding it (RE2 and RE3: 11, RE1: 14) or `PE_IMP_WEAPON_GRIPPED`, a Model of the weapon
+  of somebody holding it (to look at only) or `PE_IMP_WEAPON_GRIPPED`, a Model of the weapon
   alone in the neutral frame: origin at the grip, the barrel or blade toward -Z, its top toward -Y, one
   part per hand. Shared code asks `pe_imp_weapon_info` and never names a game.
   A GRIPPED weapon also says where the middle of its handle is (`grip`) and how far its barrel points
   below -Z (`droop`), so another character can hold it.
+- A game that models the hand and the weapon as one part (RE1, RE2, RE3) has its reader take the weapon
+  out with `pe_imp_weapon_take_emit` (pe_imp_weapon_take.c), given which way that game's hands close:
+  `<game>:weapon/<name>` stays the player holding it, `<game>:weapon/<name>/held` is the weapon alone.
+  RE3 is untested: no disc was at hand.
 - Parasite Eve's side of holding one is `pe_wardrobe/adapters/pe1/pe1_weapon_fit.c`: for each of her 8
   kinds of weapon, where the points go in her fist, and how big. Worn, jointed and paired weapons are
   refused with the reason. `test-mod-weapon-hold` draws every look in her own battle poses.
@@ -211,8 +215,10 @@ A screen that only shows a model (no wearing, no fighting) doesn't need a builde
   the equipped weapon's. Its picture goes to extra texture pages (`pe_tex_api.h`); without
   them, or if anything else fails, the game's own weapon stays and pe_mods.log says why.
   Which part of her holds it depends on her outfit: see [AYA_BODIES.md](AYA_BODIES.md).
-  `pe_weapon_look.c` holds the choice, one for guns and one for melee. Until the Weapons page sets it,
-  it comes from `PE_WEAPON_LOOK_GUN` and `PE_WEAPON_LOOK_MELEE` (`ff8:weapon/valiant`).
+  `pe_weapon_look.c` holds the choice, one for guns and one for melee. The player makes it on the
+  Wardrobe's Weapons page with Cross (a gunblade is used for both), and it is kept in the profile
+  (`worn aya gun_look ff8:weapon/valiant`). `PE_WEAPON_LOOK_GUN` and `PE_WEAPON_LOOK_MELEE` choose one
+  for a test run.
 - Hand the result to a model stage through a `PE_MODEL_CALLBACK` source. The provider owns what it
   returns; before freeing it, call `pe_model_forget` so the model cache drops its pointer.
 

@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "53a4b0073ab98a11fa4b5b0be974e6988eac78d9a3268f2f256f9fb72f59e6ab"
+      "sha256": "58b4e5fb06d4f222d8ec019268c15fa2d77e0e9b46ca51ebe7876e4e06ad837e"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4590,7 +4590,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.h",
-      "sha256": "f850c03b2221a8ceccd2d3b038391b33565a0dc41bb9a3ea65334d8cbe810c87"
+      "sha256": "766a1b4bfb049c930c9e882b1085e312584eec9dd46f5d37e6ccedfd2a0f4a61"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_mod.c",
@@ -4598,7 +4598,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_profile.c",
-      "sha256": "ca9f9d9123a87340b08710420f94ac3f6828efd7e40f60078e03a9711789069d"
+      "sha256": "d45db93623291f00b3d8baf0c39eb06af335731b8bf317ad40079934e9070bd4"
     },
     {
       "path": "mods/pe_warp/pe_warp.c",
@@ -4686,7 +4686,7 @@
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1_emd.c",
-      "sha256": "592c3a4791f8d4c2b3725b748943ba985de4efd5be9eee5b69618e447cd2ed45"
+      "sha256": "f53e1260435cf95677dc764ee99fb0eb36954a10044c3ffabf42fd9313a08768"
     },
     {
       "path": "mods/pe_src_re1/world/pe_src_re1_music.c",
@@ -4726,7 +4726,7 @@
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3_pld.c",
-      "sha256": "d769ba1cc813e1bf4f261f2a05607966d3535b6d8aa8c968b23167d521a61144"
+      "sha256": "9d054323a4ff498660f30236818bbb53eba49873a08e46d0c07d7dda4f7defc4"
     },
     {
       "path": "mods/pe_src_re3/world/pe_src_re3_music.c",
@@ -4846,7 +4846,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_emd.c",
-      "sha256": "a80793fbc4f325a6c45d2e218d805e94a15743afedb708452674f998016f4de8"
+      "sha256": "1526b9f1eb44a9536ee71da32f5e474ae7c02c78f78b465331861bacf2990f3d"
     },
     {
       "path": "mods/host/pe_model_imp.c",
@@ -5226,7 +5226,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_menu.c",
-      "sha256": "9f63c82b9628fef6b368c6bdf6787bea4a097ec01fcff3fed0626fbc3fa020b2"
+      "sha256": "a35aca800aa632e5d167768282b039b6edef21d6327c164de32e082dd1b04d8e"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_gown.h",
@@ -5438,7 +5438,11 @@
     },
     {
       "path": "mods/import/core/pe_imp_weapon.h",
-      "sha256": "5bb39d5bd4e811f4dff5abca3e1700a8710fb129926c8d8c77393ea9a334e8b8"
+      "sha256": "0c16d1df3613004b3afef8d41bc697aae769965b706c99fc052e70832446e183"
+    },
+    {
+      "path": "mods/import/core/pe_imp_weapon_take.c",
+      "sha256": "f1a9254d3ee005c3a77db1a918a12cdd0c2864d1e4a06e0c40eb63f7c2a6d4e2"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_fit_check.c",
@@ -5490,11 +5494,11 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_weapon_fit.c",
-      "sha256": "32543d46bfc95e103acd5f04cb32424087cc2e7f1b566e26435f841c609acb2e"
+      "sha256": "fe8e102d9f98c94cab9ba52b261ae5ecfa0f2fae699f3fa80c0fe9d8ba2d6800"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_weapon_fit.h",
-      "sha256": "f7b41799d9760d48a41f365f5dd60dada582bfd600cc29e2be2465605dbff529"
+      "sha256": "b01038bac27ec4030725f0e23e1f31fd47a648b086a717dceeb02ccf0a8a2df5"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_weapon_pack.c",
@@ -5506,15 +5510,15 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_weapon_worn.c",
-      "sha256": "143cd8e097b77e32b206c7909d705f5c6de431c61132bd36bf76a95976099e41"
+      "sha256": "472212f3e444bd745a2f70c3dbaaeae103585f043def24d95e0fe7f517d9a56d"
     },
     {
       "path": "mods/pe_wardrobe/pe_weapon_list.c",
-      "sha256": "6de2244bf614ca27ce0974010198b8eeef7d9a833c6c483179d06f630aa5852b"
+      "sha256": "e96a7fcef4c79794ff1ea71325d52073a415da5f11c3cb5cac596668e08e6288"
     },
     {
       "path": "mods/pe_wardrobe/pe_weapon_look.c",
-      "sha256": "3238579a73f5512ccb21b053087ab60ec5ca8fd6b9af80db9703792ac28af43b"
+      "sha256": "8a43d59d2f96add5ffe5451c42afaaa5155341f4fad1b35e33e5b34c6ad825bc"
     }
   ]
 }

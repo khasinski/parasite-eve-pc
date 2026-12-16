@@ -3,7 +3,10 @@
  * handle in her fist and barrel level, and packed as one of her models (pe1_weapon_pack.c); with PE_TEST_DISC as well, a picture of each beside her own
  * weapon, in her own battle moves (PE_TEST_DIR/weapon-hold.ppm: a row a look, a column a kind, the
  * club last). The disc's layout is read here, not by the game. Also a made-up Final Fantasy VII
- * weapon section (pe_src_ff7_weapon.c) read, described, baked, held and packed: colour only, no picture. */
+ * weapon section (pe_src_ff7_weapon.c) read, described, baked, held and packed: colour only, no picture.
+ * With PE_TEST_RE1/2/3_DISC and PE_TEST_FF7_DISC, every weapon of those games she can hold, held and
+ * packed, and with PE_TEST_DISC a picture of each (weapon-hold-<game>.ppm, 8 to a row: a gun as her
+ * handgun, a blade as her club). */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +17,9 @@
 #include "pe_model_imp.h"
 #include "pe_src_ff7.h"
 #include "pe_src_ff8.h"
+#include "pe_src_re1.h"
+#include "pe_src_re2.h"
+#include "pe_src_re3.h"
 #include "adapters/pe1/pe1_bodies.h"
 #include "adapters/pe1/pe1_weapon_fit.h"
 #include "adapters/pe1/pe1_weapon_pack.h"
@@ -88,7 +94,7 @@ static void made_up_test(void) {
         {PE_IMP_WEAPON_MELEE, PE_IMP_WEAPON_GRIPPED | PE_IMP_WEAPON_WORN, 1, 555, PE1_WEAPON_CLUB, "worn"},
         {PE_IMP_WEAPON_MELEE, PE_IMP_WEAPON_GRIPPED | PE_IMP_WEAPON_JOINTED, 1, 555, PE1_WEAPON_CLUB, "bends"},
         {PE_IMP_WEAPON_MELEE, PE_IMP_WEAPON_GRIPPED, 2, 555, PE1_WEAPON_CLUB, "pair"},
-        {PE_IMP_WEAPON_GUN, 0, 1, 555, PE1_WEAPON_RIFLE, "held isn't known"},
+        {PE_IMP_WEAPON_GUN, 0, 1, 555, PE1_WEAPON_RIFLE, "grip isn't known"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 0, PE1_WEAPON_RIFLE, "size"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 555, 0, "no such kind"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 555, PE1_WEAPON_KINDS, "no such kind"}};
@@ -453,6 +459,80 @@ static void pictures(const char *disc) {
     pe_imp_disc_close(d);
 }
 
+/* ---- the other games: every weapon she can hold ---- */
+static void game_test(const char *game, const char *env, const PeImpReader *reader, const PeImpWeaponSource *source,
+                      const char *naming, int least, const char *disc) {
+    enum { COLS = 8 };
+    const char *from = getenv(env);
+    char why[300] = "";
+    PeImpScan sc;
+    PeImpAsset *a = NULL;
+    if (!from || !*from) { printf("%s not set: skipped\n", env); return; }
+    pe_imp_registry_reset();
+    CHECK(!pe_imp_add_game(game, game, game) && !pe_imp_add_reader(reader) && !pe_imp_add_weapons(source) && !pe_imp_set_naming(game, naming));
+    CHECK(!pe_imp_scan(k_store, from, NULL, &sc));
+    const int n = pe_imp_catalog_assets(k_store, game, &a);
+
+    /* her, and a file of hers for the aim and one for the strike */
+    PeImpDisc *d = disc && *disc ? pe_imp_disc_open(disc, why, sizeof why) : NULL;
+    PeModel aya = {0};
+    PeBuf tex = {0}, data = {0}, file[2] = {{0}}, row[2] = {{0}};
+    if (d) {
+        static const int k_run[2] = {30 + PE1_WEAPON_HANDGUN, 30 + PE1_WEAPON_CLUB};
+        const uint32_t base = pe_imp_disc_lba(d, pe_imp_disc_find(d, "PE.IMG"));
+        tex = run_of(d, base, 15), data = run_of(d, base, 20);
+        const PeRoomBlobs player = {NULL, (uint8_t *)tex.p, (uint8_t *)data.p, 0, tex.n, data.n};
+        CHECK(pe_model_decode_player(&player, &aya));
+        for (int i = 0; i < 2; i++) file[i] = run_of(d, base, k_run[i]), row[i] = record_of(file[i], PE_DIR_ROWS, i ? 7 : 8);
+    }
+    const int rows = n / COLS + 1, width = COLS * CELL, height = rows * CELL;
+    uint8_t *sheet = d ? calloc((size_t)width * (size_t)height, 3) : NULL;
+    int held = 0, refused = 0;
+    for (int i = 0; i < n; i++) {
+        PeImpWeaponInfo in;
+        PeImpModel m;
+        PeModel w;
+        Pe1WeaponHold h;
+        Pe1WeaponArt art;
+        Pe1WeaponBlock b;
+        _Alignas(8) uint8_t own[1024];
+        const Pe1WeaponSpot spots[PE1_WEAPON_PAGES] = {{0x0283, 0x4010}, {0x0284, 0x4010}, {0x0285, 0x4010}, {0x0286, 0x4010}};
+        double facing = 0;
+        if (strcmp(a[i].type, "Model") || pe_imp_weapon_info(a[i].id, &in)) continue;
+        const int blade = !(in.uses & PE_IMP_WEAPON_GUN), kind = blade ? PE1_WEAPON_CLUB : PE1_WEAPON_HANDGUN;
+        if (!pe1_weapon_suits(&in, kind, why, sizeof why)) { refused++; continue; }
+        CHECK(!pe_imp_catalog_model(k_store, a[i].id, &m, why, sizeof why));
+        if (pe_imp_model_has_colour(&m)) CHECK(!pe_imp_bake_colour(&m, NULL, why, sizeof why));
+        own_make(own, -1);
+        why[0] = 0;
+        const int ok = !pe1_weapon_art(&m, in.part, &art, why, sizeof why) && !pe1_weapon_hold(&m, &in, kind, &h, why, sizeof why) &&
+            !pe1_weapon_pack(&m, in.part, &h, &art, spots, own, (const int16_t (*)[4])s_normals, kind, 0, &b, why, sizeof why);
+        printf("  %2d %s: %s: %s, %.0f long, %.2f of its true size %s\n", held, a[i].id, a[i].name, blade ? "blade" : "gun", h.length,
+               h.scale * in.owner_height / 555, why);
+        CHECK(ok && h.length > 30 && b.tip > 20 && b.tip <= 266);
+        if (ok) { CHECK(block_check(&b, own, &art, &facing)); free(b.model); }
+        pe1_weapon_art_free(&art);
+        CHECK(!pe_model_from_imp(&m, in.part, &w, why, sizeof why));
+        pe1_weapon_place(&h, w.vert, w.verts);
+        if (sheet) CHECK(draw_held(sheet, width, held % COLS, held / COLS, &aya, &w, 1, row[blade], row[blade].p[2] / (blade ? 3 : 2),
+                                   blade ? 2560 : 3584) > 2000);
+        pe_model_free(&w), pe_imp_model_free(&m), held++;
+    }
+    printf("%s: %d she can hold, %d she can't\n", game, held, refused);
+    CHECK(held >= least);
+    if (sheet) {
+        const char *dir = getenv("PE_TEST_DIR");
+        char path[1200];
+        snprintf(path, sizeof path, "%s/weapon-hold-%s.ppm", dir && *dir ? dir : ".", game);
+        FILE *f = fopen(path, "wb");
+        if (f) fprintf(f, "P6\n%d %d\n255\n", width, (held / COLS + 1) * CELL), fwrite(sheet, 3, (size_t)width * (size_t)(held / COLS + 1) * CELL, f), fclose(f);
+        pe_model_free(&aya);
+    }
+    free(sheet), free(a), free((void *)tex.p), free((void *)data.p), free((void *)file[0].p), free((void *)file[1].p);
+    if (d) pe_imp_disc_close(d);
+    pe_imp_registry_reset();
+}
+
 /* ---- a Final Fantasy VII weapon: its own reader's output, held and packed ---- */
 static void ff7_test(void) {
     /* One colour box, 120 long along the source's +x (the far end ahead), as FF7 stores a weapon mesh:
@@ -537,6 +617,10 @@ int main(void) {
         else printf("PE_TEST_DISC not set: no pictures\n");
         pe_imp_registry_reset();
     } else printf("PE_TEST_FF8_DISC not set: its looks skipped\n");
+    game_test("ff7", "PE_TEST_FF7_DISC", &g_ff7_weapon_ps1, &g_ff7_weapon_source, g_ff7_naming, 30, pe1);
+    game_test("re1", "PE_TEST_RE1_DISC", &g_re1_weapons_ps1, &g_re1_weapon_source, g_re1_naming, 10, pe1);
+    game_test("re2", "PE_TEST_RE2_DISC", &g_re2_weapons_ps1, &g_re2_weapon_source, g_re2_naming, 10, pe1);
+    game_test("re3", "PE_TEST_RE3_DISC", &g_re3_weapons_ps1, &g_re3_weapon_source, g_re3_naming, 10, pe1);
     if (!s_fail) printf("weapon hold: ok\n");
     return s_fail;
 }

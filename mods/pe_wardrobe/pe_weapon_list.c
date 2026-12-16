@@ -1,7 +1,7 @@
 /* Weapons on view in the Wardrobe screen: the game's own (PeWardrobeWeapons, optional) and every
  * weapon of every registered source (pe_imp_weapon.h) the player has imported. Knows no game by name.
- * View only, by design: nothing here equips, unlocks, buys or changes a weapon, and nothing here
- * reads or writes game state, the inventory, saves or the game's VRAM. Imported models are read
+ * Nothing here equips, unlocks, buys or changes a weapon (choosing a look is pe_weapon_look.c), and
+ * nothing here reads or writes game state, the inventory, saves or the game's VRAM. Imported models are read
  * through the import store into private copies, drawn by the model stage's own presenter slot. The
  * list is read when the screen opens, as long as it needs to be; models load when shown. Tested by
  * pe_mod_weapon_view_test.c. */
@@ -99,6 +99,9 @@ int pe_ward_weapons_count(void) { return s_count; }
 const char *pe_ward_weapon_name(int k) { return k >= 0 && k < s_count ? s_list[k].name : ""; }
 const char *pe_ward_weapon_group(int k) { return k >= 0 && k < s_count ? s_list[k].group : ""; }
 const char *pe_ward_weapon_note(int k) { return k >= 0 && k < s_count ? s_list[k].note : ""; }
+
+const char *pe_ward_weapon_id(int k) { return k >= 0 && k < s_count ? s_list[k].id : ""; }
+const PeImpWeaponInfo *pe_ward_weapon_info(int k) { return k >= 0 && k < s_count && s_list[k].id[0] ? &s_list[k].info : NULL; }
 
 static PeModel *pe_load_own(void) {
     if (s_own_state) return s_own_state > 0 ? &s_own : NULL;

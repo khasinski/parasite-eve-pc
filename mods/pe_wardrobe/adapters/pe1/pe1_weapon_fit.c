@@ -33,14 +33,22 @@ const Pe1WeaponKind *pe1_weapon_kind(int kind) {
 int pe1_weapon_suits(const PeImpWeaponInfo *info, int kind, char *why, size_t n) {
     const Pe1WeaponKind *k = pe1_weapon_kind(kind);
     const char *no = !k ? "no such kind of weapon"
-                   : !(info->uses & k->use) ? (k->use == PE_IMP_WEAPON_GUN ? "it isn't a gun" : "it isn't a melee weapon")
-                   : info->traits & PE_IMP_WEAPON_WORN ? "it is worn, not held"
-                   : info->traits & PE_IMP_WEAPON_JOINTED ? "it bends, and hers are stiff"
-                   : info->hands != 1 ? "it comes in a pair, and she holds one"
-                   : !(info->traits & PE_IMP_WEAPON_GRIPPED) ? "where it is held isn't known"
-                   : info->owner_height <= 0 ? "its size beside a person isn't known" : NULL;
+                   : !(info->uses & k->use) ? (k->use == PE_IMP_WEAPON_GUN ? "It isn't a gun" : "It isn't a melee weapon")
+                   : info->traits & PE_IMP_WEAPON_WORN ? "It is worn, not held"
+                   : info->traits & PE_IMP_WEAPON_JOINTED ? "It bends, hers are stiff"
+                   : info->hands != 1 ? "It comes in a pair"
+                   : !(info->traits & PE_IMP_WEAPON_GRIPPED) ? "Its grip isn't known"
+                   : info->owner_height <= 0 ? "Its size isn't known" : NULL;
     if (no) snprintf(why, n, "%s", no);
     return !no;
+}
+
+uint32_t pe1_weapon_uses(const PeImpWeaponInfo *info, char *why, size_t n) {
+    uint32_t uses = 0;
+    for (int kind = PE1_WEAPON_HANDGUN; kind < PE1_WEAPON_KINDS; kind++)
+        if ((info->uses & k_kinds[kind].use) && pe1_weapon_suits(info, kind, why, n)) uses |= k_kinds[kind].use;
+    if (!info->uses) snprintf(why, n, "It has no use");
+    return uses;
 }
 
 /* how far it goes ahead of the grip and behind it, along the barrel or blade, in the Model's units */

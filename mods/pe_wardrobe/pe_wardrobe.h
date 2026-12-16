@@ -111,6 +111,7 @@ void pe_wardrobe_set_default_game(const char *id);
  *   worn <key>                            (legacy PE1 shorthand for: worn <default_char> body <key>)
  *   worn <character> <slot> <key>         (multi-character / multi-slot worn entry)
  * Records of packs/characters/games that aren't loaded are kept as read. */
+#define PE_WARD_KEY_MAX 64                    /* a key or look ID, with its end */
 void pe_ward_profile_load(void);
 void pe_ward_profile_transactions_init(void);
 int  pe_ward_profile_save(void);              /* checked staged write; 0 keeps dirty state */
@@ -168,9 +169,12 @@ const char *pe_ward_weapon_name(int k);
 const char *pe_ward_weapon_group(int k);
 const char *pe_ward_weapon_note(int k);
 int  pe_ward_weapon_source(int k, PeModelSource *src);
+const char *pe_ward_weapon_id(int k);                  /* what to choose as a look; "": the game's own */
+const struct PeImpWeaponInfo *pe_ward_weapon_info(int k);   /* NULL: the game's own */
 
 /* ---- the weapon look worn (pe_weapon_look.c) ----
- * `use`: PE_IMP_WEAPON_GUN or PE_IMP_WEAPON_MELEE (pe_imp_weapon.h), one look for each. */
+ * `use`: PE_IMP_WEAPON_GUN or PE_IMP_WEAPON_MELEE (pe_imp_weapon.h), one look for each, kept in the
+ * profile per character. */
 const char *pe_ward_weapon_look(uint32_t use);              /* its catalog ID, or NULL: the game's own */
 int  pe_ward_weapon_look_set(uint32_t use, const char *id); /* "" or NULL: the game's own. 0, or -1 */
 

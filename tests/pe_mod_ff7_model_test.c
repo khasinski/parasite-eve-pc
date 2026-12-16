@@ -440,11 +440,11 @@ static void cloud_weapon(int slot) {
 }
 
 /* Vincent's gun, as a skeleton: two bones, the barrel, a sight and a catch on the first, the handle
- * on the second (40 along the first's z). Designed in the neutral frame (barrel toward -z), stored
- * turned: source (x, y, z) = neutral (z, x, y), a turn. */
-static void gun_src(const double n[3], int16_t o[3]) { o[0] = (int16_t)n[2], o[1] = (int16_t)n[0], o[2] = (int16_t)n[1]; }
+ * on the second (40 along the first's z). Stored as the disc's are: barrel toward -z, top toward -y,
+ * which is the neutral frame already. */
+static void gun_src(const double n[3], int16_t o[3]) { o[0] = (int16_t)n[0], o[1] = (int16_t)n[1], o[2] = (int16_t)n[2]; }
 static void gun_src_handle(const double n[3], int16_t o[3]) {
-    const double m[3] = {n[0], n[1] - 40, n[2]};     /* the second bone's mesh sits 40 lower */
+    const double m[3] = {n[0], n[1], n[2] - 40};     /* the second bone's mesh sits 40 further back */
     gun_src(m, o);
 }
 static void vincent_weapon(int slot) {
@@ -544,9 +544,9 @@ static void test_weapons(void) {
         if (i == 0) {   /* the sword: tip ahead (-z) at 500, pommel behind at 60, gripped on its axis */
             assert(abs(lo[2] - (int)lround(-500 * s)) <= 2 && abs(hi[2] - (int)lround(60 * s)) <= 2);
             for (int c = 0; c < 2; c++) assert(abs(lo[c] + hi[c]) <= 2 && hi[c] <= (int)lround(30 * s) + 2);
-        } else {        /* the gun: as designed, give or take the few degrees its handle tilts the long axis */
+        } else {        /* the gun: as designed, its handle not tilting it */
             static const double want_lo[3] = {-40, -70, -420}, want_hi[3] = {40, 80, 30};
-            const double slack = 0.06 * 450 * s;       /* 6% of its length */
+            const double slack = 2;
             for (int c = 0; c < 3; c++)
                 assert(fabs(lo[c] - want_lo[c] * s) <= slack && fabs(hi[c] - want_hi[c] * s) <= slack);
         }

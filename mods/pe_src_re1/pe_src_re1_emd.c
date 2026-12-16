@@ -472,6 +472,7 @@ static int find_char(PeImpDisc *d, const char *path) {
     return best;
 }
 
+static const PeImpHand k_hand = {{0, 1, 0}, {1, 0, 0}};                  /* the fist: out along +y, its thumb at +x */
 static int read_weapon(const uint8_t *data, uint32_t size, const uint8_t *chr, uint32_t chr_size, const char *path,
                        PeImpSink *sink, char *why, size_t n) {
     if (!chr || size < 64) return 0;
@@ -509,6 +510,12 @@ static int read_weapon(const uint8_t *data, uint32_t size, const uint8_t *chr, u
     if ((wx >> 4) < 4u) snprintf(who, sizeof who, "%s", k_who[wx >> 4]);
     else snprintf(who, sizeof who, "W%Xx", wx >> 4);
     snprintf(name, sizeof name, "%s (%s)", weapon, who);
+    char held[40];
+    snprintf(held, sizeof held, "%s/held", id);                          /* first: a scan's emit frees the Model */
+    if ((wx & 15u) && pe_imp_weapon_take_emit(sink, m, to, &k_hand, (wx & 15u) == 1 ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN, held, name, why, n)) {
+        pe_imp_model_free(m), free(m);
+        return -1;
+    }
     if (pe_imp_emit(sink, PE_IMP_MODEL, id, name, m)) { snprintf(why, n, "could not catalog %s", id); return -1; }
     return 0;
 }
@@ -516,16 +523,16 @@ static int read_weapon(const uint8_t *data, uint32_t size, const uint8_t *chr, u
 const PeImpReader g_re1_weapons_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re1", .platform = "ps1", .format = "emw",
-    .version = 3, .produces = PE_IMP_MODEL, .match = "*/PLAYERS/W??.EMW",   /* 3: named */
+    .version = 4, .produces = PE_IMP_MODEL, .match = "*/PLAYERS/W??.EMW",   /* 4: out of the hand too */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_char
 };
 
-/* "weapon/wxy": y the weapon's number, 0 an empty hand and 1 the knife; the Model is a whole person
- * (read_weapon), the weapon and its hand in part 14. */
+/* "weapon/wxy/held": y the weapon's number, 1 the knife; the weapon alone, taken out of the whole
+ * person "weapon/wxy" (read_weapon). A hand with nothing in it has none. */
 static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
-    if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 10 || strchr(local_id + 7, '/') || local_id[9] == '0') return -1;
+    if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 15 || strcmp(local_id + 10, "/held")) return -1;
     out->uses = local_id[9] == '1' ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
-    out->part = 14;
+    out->traits = PE_IMP_WEAPON_GRIPPED, out->owner_height = PE_IMP_WEAPON_TAKEN_HEIGHT;
     return 0;
 }
 

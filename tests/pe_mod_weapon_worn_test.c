@@ -72,6 +72,15 @@ int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod) 
     return 0;
 }
 static int run(int id, void *ctx) { return s_hook[id].fn(ctx, s_hook[id].user); }
+/* the profile's worn slots, and the host */
+static char s_slot[2][64], s_who[24];
+const char *pe_ward_profile_worn_for(const char *who, const char *slot) { snprintf(s_who, sizeof s_who, "%s", who); return s_slot[!strcmp(slot, "melee_look")]; }
+void pe_ward_profile_set_worn_for(const char *who, const char *slot, const char *key) {
+    (void)who, snprintf(s_slot[!strcmp(slot, "melee_look")], 64, "%s", key ? key : "");
+}
+static const char *active(void) { return "aya"; }
+static const PeWardrobeHost s_host = {.active_character = active};
+const PeWardrobeHost *pe_wardrobe_host(void) { return &s_host; }
 static int *s_walking;
 int pe_menu_register_toggle(const char *page, const char *label, const char *help, int *value, PeMenuPerFrame changed) {
     (void)page, (void)label, (void)help, (void)changed;
@@ -299,6 +308,22 @@ int main(void) {
     set_up(1, 1);
     CHECK(!own_on() && s_live == 1);
 
+    /* picked in the menu: on as it closes; kept in the profile, under whoever is played */
+    {
+        pe_ward_weapon_look_set(gun, "");
+        set_up(0, 1);
+        const int before = s_setups;
+        g_GameStateFlags |= 4, pe_ward_weapon_look_set(gun, "x:gun");
+        run(PE_HOOK_FRAME, NULL);
+        CHECK(s_setups == before && own_on());
+        g_GameStateFlags &= ~4;
+        run(PE_HOOK_FRAME, NULL);
+        CHECK(s_setups == before + 1 && pe1_weapon_worn_on());
+        CHECK(!strcmp(s_slot[0], "x:gun") && !strcmp(s_who, "aya"));
+        char far_too_long[80];
+        memset(far_too_long, 'x', sizeof far_too_long), far_too_long[79] = 0;
+        CHECK(pe_ward_weapon_look_set(gun, far_too_long) == -1 && !strcmp(s_slot[0], "x:gun"));
+    }
     CHECK(pe_ward_weapon_look_set(4, "x:gun") == -1 && !strcmp(pe_ward_weapon_look(gun), "x:gun"));
     if (!s_fail) printf("weapon worn: ok\n");
     return s_fail;

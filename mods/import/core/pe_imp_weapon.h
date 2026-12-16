@@ -20,7 +20,7 @@ enum {                                  /* PeImpWeaponInfo.traits */
     PE_IMP_WEAPON_WORN = 1u << 2        /* worn on the hand or arm rather than held (a glove) */
 };
 
-typedef struct {
+typedef struct PeImpWeaponInfo {
     uint32_t uses, traits;
     int part;                           /* the Model's part that is the weapon; -1: all of it */
     int hands;                          /* hands it takes a piece in: 1, or 2 (a pair) */
@@ -45,6 +45,21 @@ int pe_imp_weapon_sources(void);
 const PeImpWeaponSource *pe_imp_weapon_source(int i);   /* in the order added; NULL past the end */
 /* Describe "<game>:<local id>": 0, or -1 when it isn't a registered source's weapon. */
 int pe_imp_weapon_info(const char *asset_id, PeImpWeaponInfo *out);
+
+/* ---- a weapon modelled in its owner's hand ----
+ * Some games store a weapon as one part with the hand round it. This takes the weapon out, into a
+ * one-part Model in the neutral frame: GRIPPED, nothing left to put right (grip and droop 0), its
+ * owner PE_IMP_WEAPON_TAKEN_HEIGHT tall. The hand says how that game's hands close, in the part's
+ * own frame: `out` away from the wrist, where a gun points, and `thumb`, the side a gun's top is on
+ * and a blade comes out of (or the opposite side, held the other way up). Both unit length.
+ * `from` keeps everything. 0; 1 when the hand is empty; -1 with the reason. */
+typedef struct { double out[3], thumb[3]; } PeImpHand;
+#define PE_IMP_WEAPON_TAKEN_HEIGHT 2400
+int pe_imp_weapon_take(const PeImpModel *from, int part, const PeImpHand *hand, uint32_t use, PeImpModel *out, char *why, size_t n);
+/* The same for a reader: catalogs it as `id`, if there is a weapon there. 0, or -1 with the reason. */
+int pe_imp_weapon_take_emit(PeImpSink *sink, const PeImpModel *from, int part, const PeImpHand *hand, uint32_t use,
+                            const char *id, const char *name, char *why, size_t n);
+
 void pe_imp_weapons_reset(void);                        /* with pe_imp_registry_reset (tests) */
 
 #endif

@@ -65,7 +65,8 @@ gun-arms (gun) and Tifa's gloves (melee) worn, so Aya doesn't hold them.
 The neutral frame is guessed from the shape, since the disc says only that a weapon's origin is
 the hand bone's: forward is its longest way through (principal axis), toward the end farther from
 the hand; guns and worn weapons are held at the hand bone's origin, the rest where the axis passes
-the hand; up is the side its bulk lies to across the axis, else its second longest way through.
+the hand; up is the side its bulk lies to across the axis (a gun's is FF7's own up,
+as all of Vincent's are modelled), else its second longest way through.
 To check on the disc (`PE_TEST_FF7_DISC` with the weapon-view and ff7-model tests): that the
 sections are where the reader looks and in one of the two forms; how many each person has; that
 blades point ahead and guns' barrels run level from the fist (the handle of a gun tilts the axis

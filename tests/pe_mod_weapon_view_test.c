@@ -148,11 +148,14 @@ static void sources_test(void) {
           !pe_imp_add_weapons(&g_re3_weapon_source) && !pe_imp_add_weapons(&g_ff8_weapon_source) &&
           !pe_imp_add_weapons(&g_ff7_weapon_source));
     CHECK(pe_imp_add_weapons(&g_re2_weapon_source) && pe_imp_add_weapons(NULL) && pe_imp_weapon_sources() == 5);
-    CHECK(part_of("re2:weapon/pl00w02", gun) == 11 && part_of("re3:weapon/pl08w02", gun) == 11);
-    CHECK(part_of("re1:weapon/w02", gun) == 14 && part_of("re1:weapon/w1b", gun) == 14);
-    CHECK(part_of("re1:weapon/w01", melee) == 14 && part_of("re2:weapon/pl01w01", melee) == 11);      /* the knives */
-    CHECK(part_of("re2:weapon/pl00w00", 0) < 0 && part_of("re3:weapon/pl08w00", 0) < 0 &&
-          part_of("re1:weapon/w00", 0) < 0 && part_of("re1:weapon/w30", 0) < 0);                      /* empty hands */
+    static const char *const guns[] = {"re2:weapon/pl00w02/held", "re3:weapon/pl08w02/held", "re1:weapon/w02/held", "re1:weapon/w1b/held"};
+    static const char *const knives[] = {"re1:weapon/w01/held", "re2:weapon/pl01w01/held", "re3:weapon/pl08w01/held"};
+    for (int i = 0; i < 7; i++) {                                        /* out of the hand: all of the Model */
+        const char *id = i < 4 ? guns[i] : knives[i - 4];
+        CHECK(!pe_imp_weapon_info(id, &in) && in.uses == (i < 4 ? gun : melee) && in.part == -1 && in.hands == 1 &&
+              in.traits == PE_IMP_WEAPON_GRIPPED && in.owner_height == PE_IMP_WEAPON_TAKEN_HEIGHT);
+    }
+    CHECK(part_of("re2:weapon/pl00w02", 0) < 0 && part_of("re3:weapon/pl08w02", 0) < 0 && part_of("re1:weapon/w02", 0) < 0);  /* its owner */
     CHECK(part_of("re2:weapon/pl00w02/moves", 0) < 0 && part_of("re2:player/leon", 0) < 0 &&
           part_of("dc1:weapon/x", 0) < 0 && part_of("weapon/w02", 0) < 0 && part_of(NULL, 0) < 0);
     CHECK(!pe_imp_weapon_info("ff8:weapon/revolver", &in) && in.uses == (gun | melee) && in.part == -1 &&
@@ -168,6 +171,58 @@ static void sources_test(void) {
     CHECK(pe_imp_weapon_info("ff7:weapon/cloud/17", &in) && pe_imp_weapon_info("ff7:battle/cloud", &in));
     pe_imp_registry_reset();
     CHECK(pe_imp_weapon_sources() == 0);
+}
+
+/* ---- a weapon out of a made-up hand (pe_imp_weapon_take) ---- */
+static void add_box(PeImpPart *p, const double lo[3], const double hi[3], int page, int clut) {
+    static const int side[6][4] = {{0, 1, 2, 3}, {4, 5, 6, 7}, {0, 1, 4, 5}, {2, 3, 6, 7}, {0, 2, 4, 6}, {1, 3, 5, 7}};
+    p->quad = realloc(p->quad, (p->quads + 6) * sizeof *p->quad);
+    for (int s = 0; s < 6; s++) {
+        PeImpFace *f = &p->quad[p->quads++];
+        memset(f, 0, sizeof *f);
+        f->page = (uint16_t)page, f->clut = (uint16_t)(clut << 6);
+        for (int j = 0; j < 4; j++)
+            for (int c = 0; c < 3; c++) f->v[j][c] = (int16_t)(side[s][j] >> c & 1 ? hi[c] : lo[c]);
+    }
+}
+static void bounds(const PeImpModel *m, int lo[3], int hi[3]) {
+    for (int c = 0; c < 3; c++) lo[c] = 99999, hi[c] = -99999;
+    for (uint32_t i = 0; i < m->part[0].quads; i++)
+        for (int j = 0; j < 4; j++)
+            for (int c = 0; c < 3; c++) {
+                const int v = m->part[0].quad[i].v[j][c];
+                if (v < lo[c]) lo[c] = v;
+                if (v > hi[c]) hi[c] = v;
+            }
+}
+static void take_test(void) {
+    static const PeImpHand hand = {{0, 1, 0}, {1, 0, 0}};
+    char why[200] = "";
+    PeImpModel m, w;
+    int lo[3], hi[3];
+    made_up(&m);
+    m.pos[1][1] = 2400;                                                  /* its height: the units stay */
+    free(m.part[1].quad), memset(&m.part[1], 0, sizeof m.part[1]);
+    add_box(&m.part[1], (const double[]){-80, 0, -80}, (const double[]){80, 400, 80}, 3, 7);            /* the hand: page 3 */
+    add_box(&m.part[1], (const double[]){20, 100, 60}, (const double[]){70, 200, 90}, 3, 7);            /* its thumb */
+    CHECK(pe_imp_weapon_take(&m, 1, &hand, PE_IMP_WEAPON_GUN, &w, why, sizeof why) == 1 && strstr(why, "empty"));
+    add_box(&m.part[1], (const double[]){100, 150, -20}, (const double[]){140, 900, 20}, 4, 9);         /* a barrel over the fist */
+    CHECK(!pe_imp_weapon_take(&m, 1, &hand, PE_IMP_WEAPON_GUN, &w, why, sizeof why));
+    CHECK(w.parts == 1 && w.part[0].quads == 6 && !w.part[0].tris);
+    bounds(&w, lo, hi);                                                  /* the fist's middle (0, 256, 0): ahead -z, top -y */
+    CHECK(lo[2] == -644 && hi[2] == 106 && lo[1] == -140 && hi[1] == -100 && lo[0] == -20 && hi[0] == 20);
+    CHECK(w.w == 128 && w.pal_rows == 1 && w.pal[0][5] == 31 && w.image[0] == 5);          /* its own page and palette only */
+    pe_imp_model_free(&w);
+    m.part[1].quads = 12;
+    add_box(&m.part[1], (const double[]){-500, 240, -5}, (const double[]){60, 270, 5}, 4, 9);           /* a blade, held downward */
+    CHECK(!pe_imp_weapon_take(&m, 1, &hand, PE_IMP_WEAPON_MELEE, &w, why, sizeof why));
+    bounds(&w, lo, hi);
+    CHECK(lo[2] == -500 && hi[2] == 60 && hi[1] - lo[1] == 30);
+    pe_imp_model_free(&w);
+    m.part[1].quads = 6, m.part[1].quad[0].v[0][1] = 2000;               /* no hand to be seen */
+    CHECK(pe_imp_weapon_take(&m, 1, &hand, PE_IMP_WEAPON_GUN, &w, why, sizeof why) == -1 && strstr(why, "told"));
+    CHECK(pe_imp_weapon_take(&m, 7, &hand, PE_IMP_WEAPON_GUN, &w, why, sizeof why) == -1);
+    pe_imp_model_free(&m);
 }
 
 /* A game nobody has heard of, with more weapons than any fixed list would hold, through the same
@@ -260,6 +315,7 @@ int main(void) {
     PeModel out;
 
     sources_test();
+    take_test();
     made_up_game_test();
 
     made_up(&m);                                                          /* the whole model */
@@ -303,7 +359,7 @@ int main(void) {
             if (!strcmp(pe_ward_weapon_group(k), "Resident Evil 2")) { if (first < 0) first = k; listed++; }
         printf("weapons listed: %d (Resident Evil 2: %d)\n", pe_ward_weapons_count(), listed);
         CHECK(!strcmp(pe_ward_weapon_name(0), "Aya's gun") && !strcmp(pe_ward_weapon_group(0), "Parasite Eve"));
-        CHECK(listed >= 25 && first == 1);       /* disc 2: 32 files, empty hands left out */
+        CHECK(listed >= 20 && first == 1);       /* disc 2: 32 files, those with nothing in the hand left out */
         for (int k = first; k < first + listed; k++)                     /* named "<weapon> (<who>)" */
             CHECK(strchr(pe_ward_weapon_name(k), '(') && strncmp(pe_ward_weapon_name(k), "No weapon", 9));
         CHECK(!strcmp(pe_ward_weapon_name(first), "Knife (Claire)"));

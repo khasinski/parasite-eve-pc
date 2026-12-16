@@ -81,6 +81,7 @@ set(pe_import_core_sources
     import/core/pe_imp_guess.c      # an enemy profile guessed from a model's moves; profile.json
     import/core/pe_imp_registry.c   # readers, file patterns, naming tables
     import/core/pe_imp_weapon.c     # weapon sources: what each game's weapons are, in one form
+    import/core/pe_imp_weapon_take.c # a weapon out of the hand it is modelled in
     import/core/pe_imp_store.c      # the extract-once store and the catalog
     import/core/pe_imp_packs.c)     # packs in the format the Wardrobe loads
 # The importer's PE1 targets: Parasite Eve's own formats, outside the game-neutral core. PE2 adds
@@ -846,8 +847,11 @@ if(BUILD_TESTING)
         host/pe_model_imp.c pe_wardrobe/adapters/pe1/pe1_weapon_fit.c pe_wardrobe/adapters/pe1/pe1_weapon_pack.c
         pe_wardrobe/adapters/pe1/pe1_bodies.c
         pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/pe_src_ff7_weapon.c
-        pe_src_ff8/pe_src_ff8_model.c pe_src_ff8/pe_src_ff8_weapon.c)
-    target_include_directories(test-mod-weapon-hold PRIVATE import/core pe_src_ff7 pe_src_ff8 pe_wardrobe)
+        pe_src_ff8/pe_src_ff8_model.c pe_src_ff8/pe_src_ff8_weapon.c
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+    target_include_directories(test-mod-weapon-hold PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_src_ff7 pe_src_ff8 pe_wardrobe)
     set_tests_properties(mod-weapon-hold PROPERTIES TIMEOUT 600 ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     # A look in her hand: when it goes on and comes off, with the game, imports and texture manager faked.
     pe_feature_test(weapon-worn ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_worn_test.c pe_wardrobe/pe_weapon_look.c
@@ -1010,6 +1014,7 @@ if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(skin-bounds ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_bounds_test.c)
     pe_feature_test(skin-texture ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_texture_test.c)
     pe_feature_test(wardrobe-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_menu_test.c)
+    target_include_directories(test-mod-wardrobe-menu PRIVATE import/core)
     # Match the standalone fixture: eliminate unused native inline helpers.
     target_compile_options(test-mod-wardrobe-menu PRIVATE $<IF:$<BOOL:${MSVC}>,/O1,-O1>)
     pe_feature_test(packs ${PROJECT_SOURCE_DIR}/tests/pe_mod_packs_test.c pe_wardrobe/pe_packs.c pe_wardrobe/pe_wardrobe_game.c)

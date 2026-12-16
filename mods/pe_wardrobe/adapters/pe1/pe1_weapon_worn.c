@@ -242,6 +242,7 @@ static int on_frame(void *ctx, void *user) {
     (void)ctx, (void)user;
     if (!s_on.known || !pe_game_loaded() || g_GameState.scene_init_subphase || !g_GameState.scene_object.header ||
         !g_GameState.scene_object.animation_source || battle != s_on.own.in_battle) return 0;
+    if (g_GameStateFlags & 4) return 0;                          /* a look picked in the menu goes on as it closes */
     /* in a battle the game itself sets the new weapon up */
     const int kind = battle ? s_on.kind : held_kind();
     if (kind == s_on.kind && !strcmp(wanted(kind), s_on.asked) &&

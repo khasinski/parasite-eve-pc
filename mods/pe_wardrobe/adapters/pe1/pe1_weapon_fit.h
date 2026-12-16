@@ -35,6 +35,8 @@ typedef struct {
 
 /* May it stand in for this kind at all? 1, or 0 with the reason in `why`. */
 int pe1_weapon_suits(const PeImpWeaponInfo *info, int kind, char *why, size_t n);
+/* The uses (PE_IMP_WEAPON_GUN, _MELEE) she can hold it for: 0 with the reason in `why`. */
+uint32_t pe1_weapon_uses(const PeImpWeaponInfo *info, char *why, size_t n);
 /* 0, or -1 with the reason in `why`. */
 int pe1_weapon_hold(const PeImpModel *m, const PeImpWeaponInfo *info, int kind, Pe1WeaponHold *out, char *why, size_t n);
 /* `count` points, in place, rounded and kept in range. */

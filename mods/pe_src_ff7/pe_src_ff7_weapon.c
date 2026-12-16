@@ -201,6 +201,9 @@ static int neutral_frame(const Gather *g, int on_axis, double rot[3][3], double 
         if (fabs(d) > fabs(far)) far = d;
     }
     if (far < 0) for (int c = 0; c < 3; c++) f[c] = -f[c];
+    if (!on_axis)                                        /* a gun is modelled square to the hand: its stock */
+        for (int c = 0; c < 3; c++)                      /* only tilts the long way through it */
+            if (fabs(f[c]) > 0.85) { for (int k = 0; k < 3; k++) f[k] = k == c ? (f[c] < 0 ? -1 : 1) : 0; break; }
     if (on_axis) {
         const double t = -dot(mean, f);                  /* the origin, onto the axis through the mean */
         for (int c = 0; c < 3; c++) grip[c] = mean[c] + t * f[c];
@@ -213,9 +216,10 @@ static int neutral_frame(const Gather *g, int on_axis, double rot[3][3], double 
         const double l = sqrt(dot(d, d));
         if (l > extent) extent = l;
     }
-    /* up: where its bulk lies across the axis, else the second longest way through it */
-    double up[3];
-    for (int c = 0; c < 3; c++) up[c] = mean[c] - grip[c];
+    /* up: where its bulk lies across the axis, else the second longest way through it. A gun's is the
+     * source's own (y is down there): all 13 of Vincent's, seen in pictures. */
+    double up[3] = {0, -extent, 0};
+    if (on_axis || fabs(f[1]) > 0.85) for (int c = 0; c < 3; c++) up[c] = mean[c] - grip[c];
     const double along = dot(up, f);
     for (int c = 0; c < 3; c++) up[c] -= along * f[c];
     if (sqrt(dot(up, up)) < 0.02 * extent) {
@@ -398,7 +402,7 @@ static int read_weapons(const uint8_t *data, uint32_t size, const char *path, Pe
 const PeImpReader g_ff7_weapon_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "ff7", .platform = "ps1", .format = "battle-weapon",
-    .version = 2, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
+    .version = 3, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
     .tags = "weapon", .read = read_weapons};
 
 /* ---- describe ---- */

@@ -1,8 +1,10 @@
 /* Wardrobe in Aya's menu: Bestiary-style owned outfit browser and an isolated model stage.
  * Cross only wears; this screen never purchases, unlocks or invokes a provider's gameplay loader.
  * Ownership, availability and deferred equipment changes remain in pe_wardrobe.c.
- * Select switches between outfits and weapons on view (pe_weapon_list.c): Aya's gun and imported
- * weapons, to look at only (Cross does nothing there); each keeps its own group and place. The model
+ * Select switches between outfits and weapons (pe_weapon_list.c): Aya's gun and imported weapons;
+ * each keeps its own group and place. Cross on an imported weapon makes it the look of her guns, her
+ * melee weapon or both, whichever it can stand in for (pe_weapon_look.c), and on the look in use
+ * takes it off; on Aya's gun, both looks come off. Looks only: what she has equipped stays. The model
  * is a host viewer (pe_viewer.h), with its standard buttons: Left / Right turn (smoothly while held),
  * L2 / R2 step through animations, Square pauses, Start faces it front, Triangle shows it full screen
  * (Triangle, Cross or Circle back). Full screen takes every button, keeps Up / Down and L1 / R1
@@ -11,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "pe1_wardrobe_adapter.h"
+#include "pe1_weapon_fit.h"
 #include "pe_gametext.h"
 #include "pe_main_menu.h"
 #include "pe_mod_host.h"
@@ -61,6 +64,45 @@ static const char *pe_item_name(int i) {
     const PeCostume *c = pe_costume(i);
     return s_mode ? pe_ward_weapon_name(i) : c ? c->name : "Aya's own clothes";
 }
+
+/* ---- weapon looks ---- */
+static const uint32_t k_use[2] = {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_MELEE};
+/* What weapon `i` can be a look for; 0 with the reason in `why`. Her own gun: everything. */
+static uint32_t pe_look_uses(int i, char *why, size_t n) {
+    const PeImpWeaponInfo *info = pe_ward_weapon_info(i);
+    return info ? pe1_weapon_uses(info, why, n) : k_use[0] | k_use[1];
+}
+/* The uses whose look is weapon `i` now (her own gun: those without one). */
+static uint32_t pe_look_on(int i) {
+    const char *id = pe_ward_weapon_id(i);
+    uint32_t on = 0;
+    for (int k = 0; k < 2; k++) {
+        const char *look = pe_ward_weapon_look(k_use[k]);
+        if (!strcmp(look ? look : "", id)) on |= k_use[k];
+    }
+    return on;
+}
+/* What Cross does, or why nothing. */
+static const char *pe_look_line(int i, char *why, size_t n) {
+    const uint32_t uses = pe_look_uses(i, why, n);
+    const int own = !*pe_ward_weapon_id(i);
+    if (!uses) return why;
+    if (pe_look_on(i) == uses) return own ? "In use" : "In use   X: Take off";
+    return own ? "X: Back to her own" : uses == (k_use[0] | k_use[1]) ? "X: Use for all weapons"
+         : uses == k_use[0] ? "X: Use for guns" : "X: Use for melee";
+}
+/* 0 when there is nothing to change. `note` says what will. */
+static int pe_look_pick(int i, char *note, size_t n) {
+    char why[96] = "";
+    const uint32_t uses = pe_look_uses(i, why, sizeof why);
+    const char *id = pe_ward_weapon_id(i);
+    const int off = !*id || pe_look_on(i) == uses;
+    if (!uses || (!*id && pe_look_on(i) == uses)) return 0;
+    for (int k = 0; k < 2; k++) if ((uses & k_use[k]) && pe_ward_weapon_look_set(k_use[k], off ? "" : id)) return 0;
+    snprintf(note, n, "%s", pe_l10n_ui(off ? "Back to her own weapon" : "New weapon look"));   /* on as the menu closes */
+    return 1;
+}
+
 static int pe_current(void) {
     int row = s_screen.list ? MenuWidget_GridCellIndex(s_screen.list) : -1;
     return row >= 0 && row < s_members ? s_member[row] : -1;
@@ -96,7 +138,7 @@ static void pe_row(int row) {
     const PeCostume *c;
     if (row < 0 || row >= s_members) return;
     c = pe_costume(s_member[row]);
-    if (!s_mode && pe_wardrobe_worn() == c) Draw_SetColor(0x408080);   /* worn outfit in the game's yellow */
+    if (s_mode ? pe_look_on(s_member[row]) != 0 : pe_wardrobe_worn() == c) Draw_SetColor(0x408080);   /* worn: the game's yellow */
     pe_print(pe_item_name(s_member[row]), s_screen.list->draw_state - 4, 16);
     Draw_SetColor(0x808080);
 }
@@ -140,10 +182,12 @@ static void pe_info_row(int row) {
     int index = pe_current();
     const PeCostume *c = pe_costume(index);
     const char *line = "";
+    char why[96] = "";
     if (index < 0) return;
     /* Costumes are cosmetic. Combat styles are their own mod (pe_styles). */
     if (row == 0) line = pe_item_name(index);
-    if (row == 1) line = s_mode ? pe_ward_weapon_note(index) : pe_wardrobe_worn() == c ? "Worn" : "X: Wear this outfit";
+    if (row == 1) line = s_mode ? pe_look_line(index, why, sizeof why) : pe_wardrobe_worn() == c ? "Worn" : "X: Wear this outfit";
+    if (row == 2 && s_mode) line = pe_ward_weapon_info(index) ? pe_ward_weapon_group(index) : pe_ward_weapon_note(index);
     static const unsigned caps[3] = {28, 24, 20};
     pe_print(line, s_info->draw_state - 4, caps[row]);
 }
@@ -208,7 +252,12 @@ static int pe_input(MenuWidgetNode *panel, unsigned int buttons) {
     }
     if (buttons & PE_MENU_CROSS) {
         char note[96];
-        if (s_mode || index < 0 || (index > 0 && !c) || pe_wardrobe_worn() == c) { Menu_PlayErrorSound(); return 1; }
+        if (s_mode) {
+            if (index < 0 || !pe_look_pick(index, note, sizeof note)) { Menu_PlayErrorSound(); return 1; }
+            pe_viewer_note(&s_viewer, note);
+            Menu_PlayConfirmSound(); return 1;
+        }
+        if (index < 0 || (index > 0 && !c) || pe_wardrobe_worn() == c) { Menu_PlayErrorSound(); return 1; }
         pe_wardrobe_wear_later(c);
         snprintf(note, sizeof note, pe_l10n_ui("%s when you close the menu"), c ? pe_l10n_ui("Wearing it") : pe_l10n_ui("Back to her own clothes"));
         pe_viewer_note(&s_viewer, note);
@@ -239,7 +288,7 @@ static int pe_on_help_text(void *ctx, void *user) {
         else if (page == 0) snprintf(line, sizeof line, pe_l10n_ui("%s   %d outfits"), pe_l10n_ui(s_group[s_category]), s_members);
         else if (page == 1) snprintf(line, sizeof line, "%s", pe_l10n_ui("Up Down: Pick   L1 R1: Group"));
         else if (page < 2 + viewer) pe_viewer_help(&s_viewer, 1, page - 2, line, sizeof line);
-        else snprintf(line, sizeof line, "%s", pe_l10n_ui(s_mode ? "Select: Outfits" : full ? "Select: Weapons" : "X: Wear   Select: Weapons"));
+        else snprintf(line, sizeof line, "%s", pe_l10n_ui(s_mode ? (full ? "Select: Outfits" : "X: Use   Select: Outfits") : full ? "Select: Weapons" : "X: Wear   Select: Weapons"));
     }
     *(u8 **)ctx = pe_viewer_fit(pe_tr_ascii(s_text, sizeof s_text, line), sizeof s_text, PE_VIEWER_TITLE_WIDTH);
     return 0;
@@ -304,6 +353,8 @@ static void pe_menu_state(PeStateWriter *w, void *user) {
     pe_state_int(w, "row", s_screen.list ? MenuWidget_GridCellIndex(s_screen.list) : -1);
     pe_state_int(w, "rows", s_members);
     pe_state_text(w, "item", i >= 0 ? pe_item_name(i) : NULL);
+    pe_state_text(w, "gun_look", pe_ward_weapon_look(PE_IMP_WEAPON_GUN));
+    pe_state_text(w, "melee_look", pe_ward_weapon_look(PE_IMP_WEAPON_MELEE));
     pe_viewer_state(w, "viewer", &s_viewer);
 }
 
