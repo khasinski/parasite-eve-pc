@@ -5467,6 +5467,10 @@
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_anim_check.h",
       "sha256": "01a41f4c7489a1469740a881d855e969affde7608dfb2a90500ef7e76205aaca"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_texture.h",
+      "sha256": "99cf06824d08791179e3422b2537b40e7bc227767b7a58a585c7400eb8bd9eec"
     }
   ]
 }
