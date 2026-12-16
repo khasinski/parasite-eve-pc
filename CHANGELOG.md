@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.3-beta
+
+- Fixed Tune-Up with stacked Tools and Super Tools: the counter no longer drops to zero and falls through to Super Tools. With Item Stacking on, **All** on the battle rewards screen folds drops onto existing stacks instead of stopping when the free slots run out.
+- The Mod Catalog now allows upgrading, downgrading and removing the Bag +1/+2/+4 armor mods when the bag has room for the change.
+- Visible field weapons keep Aya's two-handed carry stance while standing, after interacting, after closing the menu and after a room change. A new **Unarmed** mode hides the weapon on the field.
+- Android: translations picked through the system file picker (`content://` documents) are imported and load after a restart.
+- Saves imported from an older storage folder bring their mod companion files along, so they no longer show "Data is unreadable". Already imported saves are repaired on the next start.
+- Updated PsyZ and SDL 3.4.20, including Metal fixes, extra texture banks and safer GPU readback.
+
 ## 0.17.2-beta
 
 - Fixed overlapping nested menus and clipped EX option text in Wayne's Workshop.
