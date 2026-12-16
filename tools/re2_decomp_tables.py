@@ -18,7 +18,10 @@ Usage:
 
 The decompilation is khasinski/resident-evil-2-pc (Bio2/prog), used with permission. Only names,
 numbers and sizes are taken from it; no game code is copied. The status column of the command list
-comes from tools/re2_command_status.tsv, kept by hand.
+comes from tools/re2_command_status.tsv, kept by hand: every command RE-Play handles is either
+*matched* (compared with the decompiled handler and does the same) or *approximate* (does something
+close, with a note saying how it differs). tests/pe_re2_decomp_test.c fails when a handled command has
+no row there, or when a case in pe_re_scd.c doesn't name the decompiled file and function it follows.
 """
 import argparse
 import os
@@ -161,12 +164,11 @@ def re_play_ops(enums):
         cases = re.findall(r"case\s+(OP_\w+)\s*:", line)
         if not cases:
             continue
-        cite = re.search(r"/\*\s*\w+\.C\s+(\w+)", line) if len(cases) == 1 else None
+        comment = line[line.index("/*"):] if "/*" in line else ""
         for c in cases:
             if c in enum:
                 handled[enum[c]] = c
-                if cite:
-                    cited[enum[c]] = cite.group(1)
+                cited[enum[c]] = comment
     return handled, cited
 
 
@@ -224,6 +226,12 @@ def generate(decomp):
     for i in range(0, len(names), 6):
         h.append("    " + " ".join('"%s",' % n for n in names[i:i + 6]) + " \\")
     h += ["}", "",
+          "/* The decompiled file each opcode's function is in (\"-\" for the jump table's stand-ins). */",
+          "#define PE_RE2_OP_FILES { \\"]
+    files = [funcs[n][0] if n in funcs else "-" for n in names]
+    for i in range(0, len(files), 8):
+        h.append("    " + " ".join('"%s",' % f for f in files[i:i + 8]) + " \\")
+    h += ["}", "",
           "/* The record size each handler moves past; 0 where the handler doesn't say it plainly",
           " * (jumps, loops, a cursor kept elsewhere). */",
           "#define PE_RE2_OP_SIZES { \\"]
@@ -248,12 +256,13 @@ def generate(decomp):
             "  plainly) and the size RE-Play's reader uses (`pe_imp_rdt.c`). They have to agree.",
             "- **RE-Play:** the case that handles the command in `pe_re_scd.c`, or *size only* when",
             "  RE-Play only steps over it.",
-            "- **Status:** *checked* means someone compared RE-Play's handler with the decompiled one;",
-            "  *differs* means they were compared and RE-Play does something else on purpose or for now;",
-            "  *not checked* is everything else.", "",
+            "- **Status:** *matched* means RE-Play's handler was compared with the decompiled one and",
+            "  does the same; *approximate* means it does something close, and the note says how it",
+            "  differs or what hasn't been compared yet. Every command RE-Play handles has one of the two.",
+            "  Each case in `pe_re_scd.c` names the decompiled file and function it follows.", "",
             "| Op | Decompiled function | File | Size | RE-Play | Status |",
             "| --- | --- | --- | --- | --- | --- |"]
-    counts = {"handled": 0, "checked": 0, "differs": 0, "mismatch": 0}
+    counts = {"handled": 0, "matched": 0, "approximate": 0, "mismatch": 0}
     for op, name in enumerate(names):
         where = "%s:%d" % funcs[name][:2] if name in funcs else "-"
         mine_size = mine[op] if op < len(mine) else 0
@@ -264,15 +273,15 @@ def generate(decomp):
         case = handled.get(op)
         if case:
             counts["handled"] += 1
-        state, note = status.get(op, ("not checked", ""))
+        state, note = status.get(op, ("missing" if case else "", ""))
         if state in counts:
             counts[state] += 1
         rows.append("| 0x%02X | %s | %s | %s | %s | %s |" % (
             op, name, where, size, "`%s`" % case if case else "*size only*",
-            state + (": " + note if note else "")))
-    rows[6:6] = ["RE-Play handles %d of the %d commands; %d are checked against the decompiled handler, %d"
-                 % (counts["handled"], len(names), counts["checked"], counts["differs"]),
-                 "differ on purpose or for now, and %d record sizes disagree." % counts["mismatch"], ""]
+            (state + (": " + note if note else "")) or "-"))
+    rows[6:6] = ["RE-Play handles %d of the %d commands: %d matched with the decompiled handler, %d"
+                 % (counts["handled"], len(names), counts["matched"], counts["approximate"]),
+                 "approximate. %d record sizes disagree." % counts["mismatch"], ""]
     return "\n".join(h), "\n".join(rows) + "\n", rec, mine, cited, names
 
 
@@ -291,12 +300,14 @@ def main():
         with open(p, "w", encoding="utf-8", newline="\n") as f:
             f.write(t)
     bad = [op for op in range(len(names)) if rec[op] and op < len(mine) and rec[op] != mine[op]]
-    wrong = [(op, c) for op, c in sorted(cited.items()) if c != names[op]]
+    files = {n: f for n, (f, _, _) in functions(os.path.join(os.path.abspath(args.decomp), "Bio2", "prog")).items()}
+    wrong = [(op, c) for op, c in sorted(cited.items())
+             if not re.search(r"\b%s\b" % re.escape(names[op]), c) or files.get(names[op], "-") not in c]
     print("wrote %s and %s" % (os.path.relpath(HEADER, ROOT), os.path.relpath(LIST, ROOT)))
     print("sizes known from the decompilation: %d of %d; disagreeing with RE-Play: %s"
           % (sum(1 for v in rec if v), len(names), ", ".join("0x%02X" % op for op in bad) or "none"))
-    print("RE-Play cases citing another function: %s"
-          % (", ".join("0x%02X %s (is %s)" % (op, c, names[op]) for op, c in wrong) or "none"))
+    print("RE-Play cases not naming their decompiled function: %s"
+          % (", ".join("0x%02X (%s)" % (op, names[op]) for op, _ in wrong) or "none"))
     return 0
 
 

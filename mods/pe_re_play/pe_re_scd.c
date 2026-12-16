@@ -425,6 +425,11 @@ static void on_parent(const PeReScdRun *r, int parent, const int local[3], int o
 /* The look tables' actor index for a work, -1 for a scene object or a door */
 static int look_actor(int work) { return work >= 0 && work < PE_RE_LOOK_ACTORS ? work : -1; }
 
+/* EM_SUB.H NECK_FLG_*, as Plc_neck sets them */
+enum { NECK_LOCK_YAW = 2, NECK_TARGET = 4, NECK_FIXED = 8, NECK_FREEZE_PITCH = 0x10, NECK_NOD = 0x20,
+       NECK_SHAKE = 0x40, NECK_SCE = 0x80 };
+#define NECK_EYE_HEIGHT 2600             /* feet to eyes of an RE person (y down), in room units */
+
 /* An effect's attachment on the player's (0x40 | part) or partner's (0x80 | part) body: RE2's human
  * rig part (PL?? and the people's EMDs) as a joint, the same table the skins use (pe_src_re2's
  * re2/human rig). -1 for any other attachment. */
@@ -441,7 +446,7 @@ static int body_joint(unsigned attachment) {
 /* Sce_espr_on / on2 and Sce_espr3d_on / on2: start effect `id` (the room's, else the common bank's with
  * palette type >> 3) at (x, y, z) on work `attachment` / `target`. -1 when it can't run. */
 static int start_effect(Vm *vm, unsigned handle, unsigned id, unsigned type, unsigned attachment, unsigned target,
-                        unsigned scale, int x, int y, int z, int tagged) {
+                        unsigned mag, int x, int y, int z, int tagged) {
     PeReScdRun *r = vm->run;
     PeImpRe2RoomEffect asset;
     PeImpRe2CoreEffect common = {0};
@@ -458,10 +463,17 @@ static int start_effect(Vm *vm, unsigned handle, unsigned id, unsigned type, uns
         duration += frame.time;
     if (!duration || duration > UINT16_MAX / 2) return -1;
     const int loop = !vm->flags->work[PE_RE_WORK_STAGE] && !vm->flags->work[PE_RE_WORK_ROOM] && (id == 0x0d || id == 0x0e);
+    /* ESP.C Esp_call*: Mag is Bit as given; the first move step sets Transx/Transy, and routines 1 and
+     * 2 (ESP_R.C Esp_01/02) make its Free3 the Be_flg, whose 0x200 draws it flat (TRANS.C) */
+    PeImpRe2EffectMotion motion;
+    const int moves = !pe_imp_re2_effect_motion(&asset, type, &motion);
     r->effects[r->effect_count++] = (PeReEffect){
         .x = x, .y = y, .z = z, .duration = (uint16_t)(duration * 2), .id = (uint8_t)id, .type = (uint8_t)type,
-        .scale = (uint8_t)scale, .attachment = (uint8_t)attachment, .target = (uint8_t)target, .handle = (uint8_t)handle,
-        .loop = (uint8_t)loop, .tagged = (uint8_t)tagged, .common = common
+        .scale = (uint8_t)(mag >> 8), .attachment = (uint8_t)attachment, .target = (uint8_t)target,
+        .handle = (uint8_t)handle, .loop = (uint8_t)loop, .tagged = (uint8_t)tagged,
+        .mag = (uint16_t)mag, .transx = moves ? motion.transx : 0x1000, .transy = moves ? motion.transy : 0x1000,
+        .flat = (uint8_t)(moves && (motion.routine0 == 1 || motion.routine0 == 2) && (motion.free3 & 0x200)),
+        .common = common
     };
     return 0;
 }
@@ -528,23 +540,23 @@ static int step(Vm *vm, PeReScdTask *t) {
     const int s = t->sub, l = *loop;
     vm->run->executed++;
     switch (code) {
-    case OP_NOP: case 0x1E: case 0x1F: case 0x20:          /* SCE0.C: Nop, and Nop_1E-20 in Sce_jmp_tbl */
+    case OP_NOP: case 0x1E: case 0x1F: case 0x20:          /* SCE1.C Nop: 0x1E-0x20 are Nop too in SCE0.C Sce_jmp_tbl */
         t->pc += 1;
         return CONTINUE;
-    case OP_EVT_END: case OP_RETURN:                       /* back to the gosub, or the task ends */
+    case OP_EVT_END: case OP_RETURN:                       /* SCE1.C Evt_end, Return: back to the gosub, or the task ends */
         if (t->sub > 0) { t->sub--; t->pc = t->ret[t->sub]; return CONTINUE; }
         t->status = 0;
         return YIELD;
-    case OP_EVT_NEXT: t->pc += 1; return YIELD;
-    case OP_EVT_CHAIN: task_start(t, proc_start(vm, 1, ins[3])); return CONTINUE;
-    case OP_EVT_EXEC: t->pc += 4; exec_task(vm, ins[1], ins[3]); return CONTINUE;
-    case OP_EVT_KILL: {                                    /* a door's script names its tasks 10-13 */
+    case OP_EVT_NEXT: t->pc += 1; return YIELD;   /* SCE1.C Evt_next */
+    case OP_EVT_CHAIN: task_start(t, proc_start(vm, 1, ins[3])); return CONTINUE;   /* SCE1.C Evt_chain */
+    case OP_EVT_EXEC: t->pc += 4; exec_task(vm, ins[1], ins[3]); return CONTINUE;   /* SCE1.C Evt_exec */
+    case OP_EVT_KILL: {                                    /* SCE1.C Evt_kill: a door's script names its tasks 10-13 */
         const unsigned k = vm->door ? ins[1] - 10u : ins[1];
         if (k < (vm->door ? 4u : PE_RE_TASKS)) vm->run->task[k].status = 0;
         t->pc += 2;
         return CONTINUE;
     }
-    case OP_GOSUB: {
+    case OP_GOSUB: {   /* SCE1.C Gosub */
         const uint32_t to = proc_start(vm, 1, ins[1]);
         t->pc += 2;
         if (!to || t->sub + 1 >= PE_RE_LEVELS) return CONTINUE;
@@ -554,33 +566,33 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc = to;
         return CONTINUE;
     }
-    case OP_IF:
+    case OP_IF:   /* SCE1.C Ifel_ck */
         t->pc += 4;
         if (*ifel < 7) t->ifend[s][++*ifel] = t->pc + le16(ins + 2);
         return CONTINUE;
-    case OP_ELSE:                                           /* the true branch ran: past the else's block */
+    case OP_ELSE:                                           /* SCE1.C Else_ck: the true branch ran: past the else's block */
         if (*ifel >= 0) (*ifel)--;
         t->pc += le16(ins + 2);
         return CONTINUE;
-    case OP_ENDIF:
+    case OP_ENDIF:   /* SCE1.C Endif */
         if (*ifel >= 0) (*ifel)--;
         t->pc += 2;
         return CONTINUE;
-    case OP_SLEEP:                                          /* then sleeping counts the frames down */
+    case OP_SLEEP:                                          /* SCE1.C Sleep: then sleeping counts the frames down */
         t->pc += 1;
         if (l < 3) t->lcnt[s][++*loop] = (int16_t)le16(ins + 2);
         return CONTINUE;
-    case OP_SLEEPING:
+    case OP_SLEEPING:   /* SCE1.C Sleeping */
         if (l < 0 || --t->lcnt[s][l] <= 0) { t->pc += 3; if (l >= 0) (*loop)--; }
         return YIELD;
-    case OP_WSLEEP: if (l < 3) (*loop)++; t->pc += 1; return CONTINUE;
-    case OP_WSLEEPING:                                      /* until the message is gone and the voice ends */
+    case OP_WSLEEP: if (l < 3) (*loop)++; t->pc += 1; return CONTINUE;   /* SCE1.C Wsleep */
+    case OP_WSLEEPING:                                      /* SCE1.C Wsleeping: until the message is gone and the voice ends */
         if (!(vm->host && vm->host->talking && vm->host->talking(vm->host->ctx)) && !voice_playing(vm)) {
             t->pc += 1;
             if (l >= 0) (*loop)--;
         }
         return YIELD;
-    case OP_FOR: case OP_FOR2: {
+    case OP_FOR: case OP_FOR2: {   /* SCE1.C For, For2 */
         const int count = code == OP_FOR ? s16(ins + 4) : vm->flags->work[ins[5]];
         const int brk = s16(ins + 2);
         if (count && l < 3) {
@@ -594,11 +606,11 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         return CONTINUE;
     }
-    case OP_NEXT:
+    case OP_NEXT:   /* SCE1.C Next */
         if (l >= 0 && --t->lcnt[s][l]) t->pc = t->lstack[s][l];
         else { t->pc += 2; if (l >= 0) (*loop)--; }
         return CONTINUE;
-    case OP_WHILE:
+    case OP_WHILE:   /* SCE1.C While */
         if (l >= 3) { t->status = 0; return YIELD; }
         (*loop)++;
         t->lstack[s][*loop] = t->pc;                        /* ewhile comes back to the while itself */
@@ -607,22 +619,22 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->loop_if[s][*loop] = *ifel;
         if (!conditions(vm, t, ins[1])) { t->pc = t->lbreak[s][*loop]; (*loop)--; }
         return CONTINUE;
-    case OP_EWHILE:
+    case OP_EWHILE:   /* SCE1.C Ewhile */
         if (l >= 0) { t->pc = t->lstack[s][l]; (*loop)--; } else t->pc += 2;
         return CONTINUE;
-    case OP_DO:
+    case OP_DO:   /* SCE1.C Do */
         if (l >= 3) { t->status = 0; return YIELD; }
         (*loop)++;
         t->pc += 4;
         t->lstack[s][*loop] = t->pc, t->lbreak[s][*loop] = (uint32_t)((int32_t)t->pc + s16(ins + 2));
         t->loop_if[s][*loop] = *ifel;
         return CONTINUE;
-    case OP_EDWHILE:
+    case OP_EDWHILE:   /* SCE1.C Edwhile */
         t->pc += 2;
         if (conditions(vm, t, ins[1]) && l >= 0) t->pc = t->lstack[s][l];
         else if (l >= 0) (*loop)--;
         return CONTINUE;
-    case OP_SWITCH: {
+    case OP_SWITCH: {   /* SCE1.C Switch */
         if (l >= 3) { t->status = 0; return YIELD; }
         (*loop)++;
         uint32_t p = t->pc + 4;
@@ -641,58 +653,59 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc = p;
         return CONTINUE;
     }
-    case OP_CASE: t->pc += 6; return CONTINUE;
-    case OP_DEFAULT: t->pc += 2; return CONTINUE;
-    case OP_ESWITCH: if (l >= 0) (*loop)--; t->pc += 2; return CONTINUE;
-    case OP_GOTO:
+    case OP_CASE: t->pc += 6; return CONTINUE;   /* SCE1.C Case */
+    case OP_DEFAULT: t->pc += 2; return CONTINUE;   /* SCE1.C Default */
+    case OP_ESWITCH: if (l >= 0) (*loop)--; t->pc += 2; return CONTINUE;   /* SCE1.C Eswitch */
+    case OP_GOTO:   /* SCE1.C Goto */
         *ifel = (int8_t)ins[1], *loop = (int8_t)ins[2];
         if (*ifel > 7) *ifel = 7;
         if (*loop > 3) *loop = 3;
         t->pc = (uint32_t)((int32_t)t->pc + s16(ins + 4));
         return CONTINUE;
-    case OP_BREAK:
+    case OP_BREAK:   /* SCE1.C Break */
         if (l >= 0) { t->pc = t->lbreak[s][l]; *ifel = t->loop_if[s][l]; (*loop)--; } else t->pc += 2;
         return CONTINUE;
-    case OP_CK: {
+    case OP_CK: {   /* SCE1.C Ck */
         t->pc += 4;
         const int flag = ins[1] == PE_RE_FG_STATUS && ins[2] == PE_RE_STAT_XA_VOICE
             ? voice_playing(vm) : pe_re_flag(vm->flags, ins[1], ins[2]);
         return flag == (ins[3] != 0) ? CONTINUE : FALSE_COND;
     }
-    case OP_SET:
-        pe_re_flag_set(vm->flags, ins[1], ins[2], ins[3] == 7 ? !pe_re_flag(vm->flags, ins[1], ins[2]) : ins[3] != 0);
+    case OP_SET:                                            /* SCE1.C Set: 0 clears, 1 sets, 7 flips; others do nothing */
+        if (ins[3] <= 1 || ins[3] == 7)
+            pe_re_flag_set(vm->flags, ins[1], ins[2], ins[3] == 7 ? !pe_re_flag(vm->flags, ins[1], ins[2]) : ins[3]);
         t->pc += 4;
         return CONTINUE;
-    case OP_CMP: t->pc += n; return compare(vm->flags->work[ins[2]], ins[3], s16(ins + 4)) ? CONTINUE : FALSE_COND;
-    case OP_SAVE: vm->flags->work[ins[1]] = s16(ins + 2); t->pc += n; return CONTINUE;
-    case OP_COPY: vm->flags->work[ins[1]] = vm->flags->work[ins[2]]; t->pc += n; return CONTINUE;
-    case OP_CALC: vm->flags->work[ins[3]] = calc(vm->flags->work[ins[3]], ins[2], s16(ins + 4)); t->pc += n; return CONTINUE;
-    case OP_CALC2: vm->flags->work[ins[2]] = calc(vm->flags->work[ins[2]], ins[1], vm->flags->work[ins[3]]); t->pc += n; return CONTINUE;
-    case OP_KEEP_ITEM_CK:
+    case OP_CMP: t->pc += n; return compare(vm->flags->work[ins[2]], ins[3], s16(ins + 4)) ? CONTINUE : FALSE_COND;   /* SCE1.C Cmp */
+    case OP_SAVE: vm->flags->work[ins[1]] = s16(ins + 2); t->pc += n; return CONTINUE;   /* SCE1.C Save */
+    case OP_COPY: vm->flags->work[ins[1]] = vm->flags->work[ins[2]]; t->pc += n; return CONTINUE;   /* SCE1.C Copy */
+    case OP_CALC: vm->flags->work[ins[3]] = calc(vm->flags->work[ins[3]], ins[2], s16(ins + 4)); t->pc += n; return CONTINUE;   /* SCE1.C Calc */
+    case OP_CALC2: vm->flags->work[ins[2]] = calc(vm->flags->work[ins[2]], ins[1], vm->flags->work[ins[3]]); t->pc += n; return CONTINUE;   /* SCE1.C Calc2 */
+    case OP_KEEP_ITEM_CK:   /* SCE2.C Keep_Item_ck */
         t->pc += n;
         return vm->host && vm->host->has && vm->host->has(vm->host->ctx, ins[1]) ? CONTINUE : FALSE_COND;
-    case OP_SCE_KEY_CK: case OP_SCE_TRG_CK: {          /* byte 1: the answer when a key matches */
+    case OP_SCE_KEY_CK: case OP_SCE_TRG_CK: {          /* SCE2.C Sce_key_ck, Sce_trg_ck: byte 1: the answer when a key matches */
         const uint32_t keys = !vm->host ? 0 : code == OP_SCE_KEY_CK ? vm->host->key : vm->host->key_trg;
         const int hit = (keys & le16(ins + 2)) != 0;
         t->pc += n;
         return (hit ? ins[1] : ins[1] ^ 1) ? CONTINUE : FALSE_COND;
     }
-    case OP_MOVIE_ON:                                            /* Movie_on: one-byte movie table index */
+    case OP_MOVIE_ON:                                            /* SCE2.C Movie_on: one-byte movie table index */
         vm->run->movie_request = 1u + ins[1];
         t->pc += n;
         return YIELD;
-    case OP_MESSAGE_ON: vm->run->message = ins[2], vm->run->messages++; t->pc += n; return CONTINUE;
-    case OP_ITEM_AOT_SET2: {                               /* SCE2.C Item_aot_set2: item_aot_set, rolled */
+    case OP_MESSAGE_ON: vm->run->message = ins[2], vm->run->messages++; t->pc += n; return CONTINUE;   /* SCE1.C Message_on */
+    case OP_ITEM_AOT_SET2: {                               /* SCE1.C Item_aot_set2: item_aot_set, rolled */
         const int late = vm->flags->work[PE_RE_WORK_STAGE] >= 4;   /* first: flag at 0x12, rate at 0x16 */
         placement_roll(vm, late ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM, PE_RE_FG_EX0 + late, le16(ins + 0x12), ins[0x16]);
     }
     /* fall through */
-    case OP_AOT_SET: case OP_DOOR_AOT_SE: case OP_ITEM_AOT_SET:
-    case OP_AOT_SET_4P: case OP_DOOR_AOT_SET_4P: case OP_ITEM_AOT_SET_4P:
+    case OP_AOT_SET: case OP_DOOR_AOT_SE: case OP_ITEM_AOT_SET:   /* SCE1.C Aot_set, Door_aot_set, Item_aot_set */
+    case OP_AOT_SET_4P: case OP_DOOR_AOT_SET_4P: case OP_ITEM_AOT_SET_4P:   /* SCE1.C Aot_set_4p, Door_aot_set_4p, Item_aot_set_4p */
         zone_set(vm, ins[1], t->pc);
         t->pc += n;
         return CONTINUE;
-    case OP_CUT_CHG: case OP_CUT_OLD: {                    /* Cut_chg_main: the last camera kept */
+    case OP_CUT_CHG: case OP_CUT_OLD: {                    /* SCE1.C Cut_chg, Cut_old: Cut_chg_main: the last camera kept */
         PeReScdRun *r = vm->run;
         const int to = code == OP_CUT_CHG ? ins[1] & 0x7F : r->camera_old;
         r->camera_old = r->camera, r->camera = to, r->camera_lock = code == OP_CUT_CHG;
@@ -701,8 +714,8 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_CUT_AUTO: vm->run->camera_lock = ins[1] != 1; t->pc += n; return CONTINUE;
-    case OP_SCE_RND: roll_random(vm->flags); t->pc += n; return CONTINUE;
+    case OP_CUT_AUTO: vm->run->camera_lock = ins[1] != 1; t->pc += n; return CONTINUE;   /* SCE1.C Cut_auto */
+    case OP_SCE_RND: roll_random(vm->flags); t->pc += n; return CONTINUE;   /* SCE1.C Sce_rnd */
     case OP_CUT_BE_SET: {                                  /* Cut_be_set (SCE1.C): a camera switch zone on or off */
         /* the first zone (RVD, 20-byte records) leaving camera ins[1], then ins[2] records on: its Be_flg.
          * Zone numbers as cut_replace left them; the game edits the loaded room, so a room's entry resets it. */
@@ -735,7 +748,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_WORK_COPY: {                                   /* a work value into the script, ins[2] bytes past this */
+    case OP_WORK_COPY: {                                   /* SCE1.C Work_copy: a work value into the script, ins[2] bytes past this */
         PeReScdRun *r = vm->run;
         const uint32_t at = t->pc + 4 + ins[2];
         const int k = patch_slot(r, at);
@@ -746,42 +759,46 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SCA_ID_SET:                                    /* box ins[1] + 1's Id top bits: a wall on or off */
+    case OP_SCA_ID_SET:                                    /* SCE2.C Sca_id_set: box ins[1] + 1's Id top bits: a wall on or off */
         vm->run->sca_id[(ins[1] + 1) & 0xFF] = (uint16_t)((le16(ins + 2) & 0xFF80) | 1);
         vm->run->sca_changed = 1;
         t->pc += n;
         return CONTINUE;
-    case OP_WORK_SET: t->work = (int8_t)work_slot(ins[1], (int8_t)ins[2]); t->pc += n; return CONTINUE;
-    case OP_POS_SET: case OP_DIR_SET: {
+    case OP_WORK_SET:                                       /* SCE1.C Work_set: a new work, and the task's 12 speeds cleared */
+        t->work = (int8_t)work_slot(ins[1], (int8_t)ins[2]);
+        memset(t->spd, 0, sizeof t->spd);
+        t->pc += n;
+        return CONTINUE;
+    case OP_POS_SET: case OP_DIR_SET: {   /* SCE1.C Pos_set, Dir_set */
         const unsigned at = code == OP_POS_SET ? PE_RE_MEMBER_POS_X : 14;
         for (int k = 0; k < 3; k++) *member(vm, t, at + (unsigned)k) = s16(ins + 2 + 2 * k);
         if (t->work == 0) vm->run->player_set = 1;
         t->pc += n;
         return CONTINUE;
     }
-    case OP_MEMBER_SET: *member(vm, t, ins[1]) = s16(ins + 2); if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;
-    case OP_MEMBER_SET2: *member(vm, t, ins[1]) = vm->flags->work[ins[2]]; if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;
-    case OP_MEMBER_COPY: vm->flags->work[ins[1]] = *member(vm, t, ins[2]); t->pc += n; return CONTINUE;
-    case OP_MEMBER_CMP: {                                  /* the comparison word: operator << 8 | member */
+    case OP_MEMBER_SET: *member(vm, t, ins[1]) = s16(ins + 2); if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;   /* SCE1.C Member_set */
+    case OP_MEMBER_SET2: *member(vm, t, ins[1]) = vm->flags->work[ins[2]]; if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;   /* SCE1.C Member_set2 */
+    case OP_MEMBER_COPY: vm->flags->work[ins[1]] = *member(vm, t, ins[2]); t->pc += n; return CONTINUE;   /* SCE1.C Member_copy */
+    case OP_MEMBER_CMP: {                                  /* SCE1.C Member_cmp: the comparison word: operator << 8 | member */
         const unsigned word = le16(ins + 2);
         const int v = *member(vm, t, word & 0xFF), want = s16(ins + 4), op = (int)(word >> 8);
         t->pc += n;
         return compare(v, op, want) ? CONTINUE : FALSE_COND;
     }
-    case OP_MEMBER_CALC: {                                 /* the command word: member << 8 | operation */
+    case OP_MEMBER_CALC: {                                 /* SCE1.C Member_calc: the command word: member << 8 | operation */
         const unsigned word = le16(ins + 2);
         int16_t *m = member(vm, t, word >> 8);
         *m = calc(*m, (int)(word & 0xFF), s16(ins + 4));
         t->pc += n;
         return CONTINUE;
     }
-    case OP_MEMBER_CALC2: {
+    case OP_MEMBER_CALC2: {   /* SCE1.C Member_calc2 */
         int16_t *m = member(vm, t, ins[2]);
         *m = calc(*m, ins[1], vm->flags->work[ins[3]]);
         t->pc += n;
         return CONTINUE;
     }
-    case OP_PLC_MOTION:
+    case OP_PLC_MOTION:   /* SCE2.C Plc_motion */
         /* SCE2.C Plc_motion takes any mode (Routine_1); here the other modes only for people (0x40 up),
          * whose scripted move clears Type bit 0x200 when it's played (enemy_standins) */
         if ((t->work == 0 || t->work == 1) && clip_mode_ok(ins[1])) {   /* the player, the partner: Spl_Scenario */
@@ -802,7 +819,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_FLG: {
+    case OP_PLC_FLG: {   /* SCE2.C Plc_flg */
         if (t->work < 0 || ins[1] > 2) goto unsupported;
         int16_t *flags = member(vm, t, PE_RE_MEMBER_SCE_FLAGS);
         const int16_t value = s16(ins + 2);
@@ -812,12 +829,12 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_PLC_ROT:
+    case OP_PLC_ROT:   /* SCE2.C Plc_rot */
         if (t->work < 0 || ins[1] > 1) goto unsupported;
         *member(vm, t, PE_RE_MEMBER_SCE_FREE0 + ins[1]) = s16(ins + 2);
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_CNT:
+    case OP_PLC_CNT:   /* SCE2.C Plc_cnt */
         if (t->work == 0 || t->work == 1) {
             if (!vm->run->pl_motion[t->work].direct) goto unsupported;
             vm->run->pl_motion[t->work].start_frame = ins[1];
@@ -830,12 +847,12 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->scene[t->work - 2].elapsed = 0;
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_STOP:
+    case OP_PLC_STOP:   /* SCE2.C Plc_stop */
         if (t->work != 0 && !enemy_work(t->work)) goto unsupported;
         vm->run->actor_stopped[t->work] ^= 1;
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_DEST: {                                    /* actor routine, arrival flag, and two mode-specific operands */
+    case OP_PLC_DEST: {                                    /* SCE2.C Plc_dest: actor routine, arrival flag, and two mode-specific operands */
         PeReScdRun *r = vm->run;
         const int16_t x = s16(ins + 4), z = s16(ins + 6);
         const int scenario_turn = ins[2] == PE_RE_DEST_TURN && enemy_work(t->work) &&
@@ -869,11 +886,11 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SPEED_SET:                                     /* one of the task's 12 speeds */
+    case OP_SPEED_SET:                                     /* SCE1.C Speed_set: one of the task's 12 speeds */
         if (ins[1] < 12) t->spd[ins[1]] = s16(ins + 2);
         t->pc += n;
         return CONTINUE;
-    case OP_ADD_SPEED:                                     /* its object moves and turns by them */
+    case OP_ADD_SPEED:                                     /* SCE1.C Add_speed: its object moves and turns by them */
         for (int k = 0; k < 3; k++) {
             *member(vm, t, PE_RE_MEMBER_POS_X + (unsigned)k) += t->spd[k];
             *member(vm, t, 14 + (unsigned)k) += t->spd[3 + k];
@@ -881,15 +898,16 @@ static int step(Vm *vm, PeReScdTask *t) {
         if (t->work == 0) vm->run->player_set = 1;
         t->pc += n;
         return CONTINUE;
-    case OP_ADD_ASPEED:                                    /* the speeds change by their accelerations */
+    case OP_ADD_ASPEED:                                    /* SCE1.C Add_aspeed: the speeds change by their accelerations */
         for (int k = 0; k < 6; k++) t->spd[k] = (int16_t)(t->spd[k] + t->spd[6 + k]);
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_RET:                                       /* back to normal: no more arrival flag */
+    case OP_PLC_RET:                                       /* SCE2.C Plc_ret: back to normal: no more arrival flag */
         if (t->work >= 0) {
             vm->run->arrived[t->work] = 0;
             vm->run->actor_stopped[t->work] = 0;
         }
+        if (look_actor(t->work) >= 0) vm->run->looks.neck[t->work].flags = 0;   /* Neck_flg 0: the head comes back */
         if (t->work == 0) release_player(vm->run);
         if (t->work == 1) vm->run->pl_motion[1] = (PeReSceneMotion){0};
         if (enemy_work(t->work)) {
@@ -921,7 +939,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SCE_EM_SET: case OP_SCE_EM_SET2: {             /* SCE2.C: the last successful spawn owns the slot. */
+    case OP_SCE_EM_SET: case OP_SCE_EM_SET2: {             /* SCE2.C Sce_em_set, Sce_em_set2: the last successful spawn owns the slot. */
         const unsigned late = vm->flags->work[PE_RE_WORK_STAGE] >= 3 || pe_re_flag(vm->flags, PE_RE_FG_STATUS, 6);
         const unsigned group = PE_RE_FG_ENEMY + late;
         if (code == OP_SCE_EM_SET2)                        /* Sce_em_set2: first rolled (ExData2/3, rate at 22) */
@@ -956,11 +974,11 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SPLC_RET: case OP_SPLC_SCE:                    /* the partner back to following / held by the scene: */
+    case OP_SPLC_RET: case OP_SPLC_SCE:                    /* SCE2.C Splc_ret, Splc_sce: the partner back to following / held by the scene: */
         pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, code == OP_SPLC_RET);   /* STAT_SUB_PLAYER (SCE2.C) */
         t->pc += n;
         return CONTINUE;
-    case OP_OBJ_MODEL_SET: {                               /* a scene object (a shelf): where it stands, its facing */
+    case OP_OBJ_MODEL_SET: {                               /* SCE1.C Obj_model_set: a scene object (a shelf): where it stands, its facing */
         const int slot = work_slot(4, ins[1]);             /* (zones on it are placed by it: pe_re_zone_base) */
         if (slot >= 0) {
             int16_t *w = vm->run->works[slot];
@@ -995,7 +1013,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_BGM_TABLE_SET: {
+    case OP_BGM_TABLE_SET: {   /* SCE2.C Sce_bgmtbl_set */
         /* Stage is one-based. Each bank ID has a separate control byte. */
         const uint16_t cue = (uint16_t)((ins[4] | ins[6]) | (ins[5] | ins[7]) << 8);
         if (!ins[3] || (vm->host && vm->host->set_room_bgm &&
@@ -1003,7 +1021,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_BGM_CONTROL:
+    case OP_BGM_CONTROL:   /* SCE2.C Sce_bgm_control */
         if (ins[1] >= 3 || ins[2] > 5) goto unsupported;
         if (ins[2]) {
             vm->run->bgm_command[ins[1]] = ins[2];
@@ -1011,17 +1029,17 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_AOT_ON:                                        /* the zone acts now, as if set off */
+    case OP_AOT_ON:                                        /* SCE1.C Aot_on: the zone acts now, as if set off */
         if (vm->run->naot_on < PE_RE_AOT_ON_MAX) vm->run->aot_on[vm->run->naot_on++] = ins[1];
         t->pc += n;
         return CONTINUE;
-    case OP_ITEM_LOST: case OP_ITEM_CK_LOST: case OP_ITEM_GET:
+    case OP_ITEM_LOST: case OP_ITEM_CK_LOST: case OP_ITEM_GET:   /* SCE2.C Sce_Item_lost, Sce_Item_lost2, Sce_Item_get */
         if (vm->host && code == OP_ITEM_GET && vm->host->give) vm->host->give(vm->host->ctx, ins[1], n > 2 ? ins[2] : 1);
         else if (vm->host && code != OP_ITEM_GET && vm->host->lose)
             vm->host->lose(vm->host->ctx, ins[1], code == OP_ITEM_CK_LOST && n > 2 ? ins[2] : 0);
         t->pc += n;
         return CONTINUE;
-    case OP_AOT_RESET:
+    case OP_AOT_RESET:   /* SCE1.C Aot_reset */
         if (vm->run->nreset < PE_RE_RESETS_MAX) {
             PeReReset *r = &vm->run->reset[vm->run->nreset++];
             r->id = ins[1], r->sce = ins[2], r->sat = ins[3];
@@ -1029,14 +1047,14 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_ESPR_ON:
-    case OP_ESPR_ON2:
-        if (start_effect(vm, ins[1], ins[2], ins[3], ins[4], ins[5], ins[7], s16(ins + 8), s16(ins + 10), s16(ins + 12),
+    case OP_ESPR_ON:   /* SCE2.C Sce_espr_on */
+    case OP_ESPR_ON2:   /* SCE2.C Sce_espr_on2 */
+        if (start_effect(vm, ins[1], ins[2], ins[3], ins[4], ins[5], le16(ins + 6), s16(ins + 8), s16(ins + 10), s16(ins + 12),
                          code == OP_ESPR_ON2)) goto unsupported;
         t->pc += n;
         return CONTINUE;
-    case OP_ESPR_KILL:
-    case OP_ESPR_KILL2: {
+    case OP_ESPR_KILL:   /* SCE2.C Sce_espr_kill */
+    case OP_ESPR_KILL2: {   /* SCE2.C Sce_espr_kill2 */
         PeReScdRun *r = vm->run;
         int kept = 0;
         for (int i = 0; i < r->effect_count; i++) {
@@ -1049,19 +1067,19 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_DIR_CK: {                                      /* the work faces a point (work_copy may fill it) */
+    case OP_DIR_CK: {                                      /* SCE1.C Dir_ck: the work faces a point (work_copy may fill it) */
         const int x = *member(vm, t, PE_RE_MEMBER_POS_X), z = *member(vm, t, PE_RE_MEMBER_POS_Z);
         const int ok = facing(x, z, *member(vm, t, PE_RE_MEMBER_CDIR_Y), s16(ins + 2), s16(ins + 4), s16(ins + 6));
         t->pc += n;
         return ok ? CONTINUE : FALSE_COND;
     }
-    case OP_ITEM_CMP: {                                    /* the equipped item's count against ins[2] */
+    case OP_ITEM_CMP: {                                    /* SCE2.C Sce_Item_cmp: the equipped item's count against ins[2] */
         int num = vm->host && vm->host->equipped_count ? vm->host->equipped_count(vm->host->ctx) : -1;
         if (num < 0) num = 1;
         t->pc += n;
         return item_cmp((uint8_t)num, ins[1], ins[2]) ? CONTINUE : FALSE_COND;
     }
-    case OP_EM_POS_CK: {                                   /* nothing walls works ins[1] and ins[2] apart */
+    case OP_EM_POS_CK: {                                   /* SCE2.C Sce_em_pos_ck: nothing walls works ins[1] and ins[2] apart */
         const unsigned a = ins[1], b = ins[2];           /* G.pEnemy: 0 the player, 1 the partner, 2 on enemies */
         const PeRe2RoomCollision *room = vm->host && vm->host->collision ? vm->host->collision(vm->host->ctx) : NULL;
         int clear = 1;
@@ -1076,7 +1094,7 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_POISON_CK:                                     /* SCE2.C Poison_ck: Poison_timer running */
         t->pc += n;
         return vm->host && vm->host->poisoned && vm->host->poisoned(vm->host->ctx) ? CONTINUE : FALSE_COND;
-    case OP_BREAK_POINT: t->pc += n; return CONTINUE;
+    case OP_BREAK_POINT: t->pc += n; return CONTINUE;   /* SCE1.C Break_point */
     case OP_FADE_SET:                                      /* SCE2.C Sce_fade_set through MAIN.C Fade_set: */
         if (ins[1] < PE_RE_FADES) {                        /* fade ins[1], blend ins[2], mask ins[3], step */
             PeReFade *f = &vm->run->fade[ins[1]];          /* s16 at 4: rising from 0, or falling from the top */
@@ -1126,7 +1144,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             vm->run->looks.floor_set[ins[1]] = ins[2] == 1 ? 1 : 2;
         t->pc += n;
         return CONTINUE;
-    case OP_SUPER_SET: {                                   /* SCE2.C Super_set: the work rides on a parent (ins[2]; */
+    case OP_SUPER_SET: {                                   /* SCE1.C Super_set: the work rides on a parent (ins[2]; */
         const int parent = super_parent(ins[2]);           /* a part of it, ins[3] & 0x80, counts as the whole), */
         if (t->work >= 0)                                  /* placed and turned relative to it */
             vm->run->looks.super[t->work] = parent >= 0 && parent != t->work ? (int16_t)(0x100 | ins[2]) : 0;
@@ -1135,7 +1153,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SUPER_RESET:                                   /* SCE2.C Super_reset: off the parent, where it is now */
+    case OP_SUPER_RESET:                                   /* SCE1.C Super_reset: off the parent, where it is now */
         if (t->work >= 0) {
             int place[3];
             if (pe_re_scd_world(vm->run, t->work, &place[0], &place[1], &place[2], NULL))
@@ -1145,7 +1163,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_SUPER_ON: {                                    /* SCE2.C Super_on: put the work at a point on a */
+    case OP_SUPER_ON: {                                    /* SCE1.C Super_on: put the work at a point on a */
         const int parent = super_parent(ins[2]);           /* parent, with composed 3D pitch/yaw/roll */
         const int local[3] = {s16(ins + 4), s16(ins + 6), s16(ins + 8)};
         int place[3] = {local[0], local[1], local[2]};
@@ -1177,11 +1195,16 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_RBJ_RESET: vm->run->looks.rbj_resets++; t->pc += n; return CONTINUE;   /* SCE2.C: Replace_rdt */
+    case OP_RBJ_RESET: vm->run->looks.rbj_resets++; t->pc += n; return CONTINUE;   /* SCE1.C Rbj_reset: reloads the room objects (ROOM.C Replace_rdt) */
     case OP_PLC_NECK: {                                    /* SCE2.C Plc_neck: where the work's head looks */
         const int a = look_actor(t->work);                 /* (mode ins[1]: 0 front ... 5 trace, 6 auto) */
         if (a >= 0) {
             PeReLooks *lk = &vm->run->looks;
+            static const uint8_t mode_flags[7] = {         /* Neck_flg for modes 0-6, with SCE_SPEED */
+                NECK_SCE | NECK_LOCK_YAW | NECK_FREEZE_PITCH, NECK_SCE | NECK_TARGET, NECK_SCE | NECK_FIXED,
+                NECK_SCE | NECK_LOCK_YAW | NECK_FIXED | NECK_NOD, NECK_SCE | NECK_FIXED | NECK_FREEZE_PITCH | NECK_SHAKE,
+                NECK_SCE | NECK_TARGET, 0};
+            lk->neck[a].flags = ins[1] < 7 ? mode_flags[ins[1]] : NECK_SCE;
             lk->neck[a].set = 1, lk->neck[a].mode = ins[1], lk->neck[a].attr = (uint16_t)le16(ins + 8);
             for (int k = 0; k < 3; k++) lk->neck[a].point[k] = s16(ins + 2 + 2 * k);
             if (ins[1] == 5) {                             /* PLC_NECK_TRACE: x a work type, y an enemy: as a */
@@ -1221,21 +1244,21 @@ static int step(Vm *vm, PeReScdTask *t) {
         *member(vm, t, PE_RE_MEMBER_SCE_FREE0) = *member(vm, t, PE_RE_MEMBER_SCE_FREE1) = 0;
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_GUN_EFF: t->pc += n; return CONTINUE;     /* SCE2.C: stack stores only, nothing kept */
-    case OP_LIGHT_POS_SET: case OP_LIGHT_KIDO_SET: case OP_LIGHT_COLOR_SET:   /* SCE2.C Light_*_set: the lights */
-    case OP_LIGHT_POS_SET2: case OP_LIGHT_KIDO_SET2: case OP_LIGHT_COLOR_SET2: {   /* of this cut or cut ins[1/2] */
+    case OP_PLC_GUN_EFF: t->pc += n; return CONTINUE;     /* SCE2.C Plc_gun_eff: stack stores only, nothing kept */
+    case OP_LIGHT_POS_SET: case OP_LIGHT_KIDO_SET: case OP_LIGHT_COLOR_SET:   /* SCE2.C Light_pos_set, Light_kido_set, Light_color_set: the lights */
+    case OP_LIGHT_POS_SET2: case OP_LIGHT_KIDO_SET2: case OP_LIGHT_COLOR_SET2: {   /* SCE2.C Light_pos_set2, Light_kido_set2, Light_color_set2: of this cut or cut ins[1/2] */
         PeReLightEdit e = {0};
         const int here = code == OP_LIGHT_POS_SET || code == OP_LIGHT_KIDO_SET || code == OP_LIGHT_COLOR_SET;
         const int cam = vm->run->camera;
         switch (code) {
-        case OP_LIGHT_POS_SET: case OP_LIGHT_POS_SET2:     /* light ins[2]'s x, y or z (member 11, 12, 13) */
+        case OP_LIGHT_POS_SET: case OP_LIGHT_POS_SET2:     /* SCE2.C Light_pos_set, Light_pos_set2: light ins[2]'s x, y or z (member 11, 12, 13) */
             e = (PeReLightEdit){.cut = here ? (uint8_t)cam : ins[1], .kind = PE_RE_LIGHT_POS, .index = ins[2],
                                 .axis = (uint8_t)(ins[3] - PE_RE_MEMBER_POS_X), .value = s16(ins + 4)};
             break;
-        case OP_LIGHT_KIDO_SET:
+        case OP_LIGHT_KIDO_SET:   /* SCE2.C Light_kido_set */
             e = (PeReLightEdit){.cut = (uint8_t)cam, .kind = PE_RE_LIGHT_KIDO, .index = ins[1], .value = s16(ins + 2)};
             break;
-        case OP_LIGHT_KIDO_SET2:
+        case OP_LIGHT_KIDO_SET2:   /* SCE2.C Light_kido_set2 */
             e = (PeReLightEdit){.cut = ins[2], .kind = PE_RE_LIGHT_KIDO, .index = ins[3], .value = s16(ins + 4)};
             break;
         default:
@@ -1263,7 +1286,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_MIZU_DIV_SET: vm->run->looks.mizu_div = ins[1]; t->pc += n; return CONTINUE;   /* water strips */
+    case OP_MIZU_DIV_SET: vm->run->looks.mizu_div = ins[1]; t->pc += n; return CONTINUE;   /* SCE2.C Mizu_div_set: water strips */
     case OP_SCR_MOVE:                                      /* SCE2.C Sce_scr_move: the background's scroll */
         vm->run->looks.scroll_set = 1, vm->run->looks.scroll_y = s16(ins + 2);
         t->pc += n;
@@ -1346,23 +1369,23 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_ESPR3D_ON: case OP_ESPR3D_ON2: {               /* SCE2.C Sce_espr3d_on / on2: a 3D sprite */
+    case OP_ESPR3D_ON: case OP_ESPR3D_ON2: {               /* SCE2.C Sce_espr3d_on, Sce_espr3d_on2: a 3D sprite */
         PeReLooks *lk = &vm->run->looks;
         if (lk->nespr3d == PE_RE_ESPR3D) memmove(lk->espr3d, lk->espr3d + 1, sizeof lk->espr3d - sizeof *lk->espr3d), lk->nespr3d--;
         PeReEspr3d *e = &lk->espr3d[lk->nespr3d++];
         *e = (PeReEspr3d){.on2 = code == OP_ESPR3D_ON2, .arg = ins[1], .kind = ins[4], .target = (int8_t)ins[5],
                           .d0 = (uint16_t)le16(ins + 2), .bit = (uint16_t)le16(ins + 6), .dir_y = s16(ins + 20)};
         for (int k = 0; k < 3; k++) e->pos[k] = s16(ins + 8 + 2 * k), e->pos2[k] = s16(ins + 14 + 2 * k);
-        /* Drawn as Sce_espr_on's sprite (ID d0's low byte, type its high one) at pos on the work: the
-         * renderer's sprites face the camera, so pos2's direction isn't used. The scale byte sits where
-         * Sce_espr_on keeps its own (16 when it's 0, a guess). An effect the room doesn't have is only
-         * recorded. */
+        /* ESP.C Esp_call3D / 3D2: Sce_espr_on's start (ID d0's low byte, type its high one, Mag = Bit)
+         * at pos on the work, plus pos2 as the effect's Cdir (its turn when drawn flat). The renderer
+         * doesn't turn flat effects yet, so pos2 and dir_y are only kept. An effect the room doesn't
+         * have is only recorded. */
         start_effect(vm, e->arg, e->d0 & 0xFF, e->d0 >> 8, e->kind, (uint8_t)e->target,
-                     (e->bit >> 8) ? (e->bit >> 8) : 16, e->pos[0], e->pos[1], e->pos[2], e->on2);
+                     e->bit, e->pos[0], e->pos[1], e->pos[2], e->on2);
         t->pc += n;
         return CONTINUE;
     }
-    case OP_VIB_SET0: case OP_VIB_SET1: case OP_VIB_FADE_SET: {   /* PAD.C Pad_vib_set0/1, Pad_vib_fade_set */
+    case OP_VIB_SET0: case OP_VIB_SET1: case OP_VIB_FADE_SET: {   /* SCE2.C Vib_set0, Vib_set1, Vib_fade_set, which call PAD.C Pad_vib_set0/1, Pad_vib_fade_set */
         const int fade = code == OP_VIB_FADE_SET, motor = code != OP_VIB_SET0;
         const int time = le16(ins + (fade ? 4 : 2)), delay = le16(ins + (fade ? 6 : 4));
         PeReVibReq *q = time ? vib_request(vm->run, motor) : NULL;
@@ -1557,7 +1580,7 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
             .color_tint = {tint[0], tint[1], tint[2]}, .field_pose = field_pose
         };
-        pe_re_scd_neck(run, 2 + (int)slot, wx, wy, wz, wry, &actor->neck_yaw, &actor->neck_pitch);
+        pe_re_scd_neck_turn(run, 2 + (int)slot, &actor->neck_yaw, &actor->neck_pitch);
         pe_re_scd_part_edits(run, 2 + (int)slot, actor);
         if (kind != 0x3f || motion->direct) continue;
         if (motion->reset_parts) {
@@ -2021,6 +2044,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     if (run->camera != run->bg_camera) run->bg_drawn = 2, run->bg_camera = run->camera;
     if (run->bg_drawn) pe_re_flag_set(flags, PE_RE_FG_STATUS, PE_RE_STAT_BG_JUST_DRAWN, --run->bg_drawn > 0);
     step_enemy_destinations(run);
+    for (int a = 0; a < PE_RE_LOOK_ACTORS; a++) pe_re_scd_neck_step(run, a);   /* the works' moves turn their heads */
     for (int w = 0; w < PE_RE_WORKS; w++)                  /* repeat arrival flags until that actor gets a new order */
         if (run->arrived[w]) pe_re_flag_set(flags, 5, run->arrived[w] - 1, 1);   /* set again after each frame's clear */
     enemy_standins(run, flags);
@@ -2244,7 +2268,6 @@ int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int
     return pe_re_scd_world_rot(run, work, x, y, z, NULL, dir, NULL);
 }
 
-#define NECK_EYE_HEIGHT 2600             /* feet to eyes of an RE person (y down), in room units */
 
 static int clamp_angle(int a, int max) {
     a &= 4095;
@@ -2259,11 +2282,12 @@ int pe_re_scd_neck(const PeReScdRun *run, int work, int x, int y, int z, int dir
     const int mode = run->looks.neck[a].mode;
     const int16_t *point = run->looks.neck[a].point;
     int tx, ty, tz;
-    if (mode == 0 || mode == 6) return 0;                  /* front; auto picks its own target (not kept) */
-    if (mode == 5 || point[1] == -0x8000) {                /* trace a work: its eyes */
+    if (mode != 1 && mode != 5) return 0;                  /* the other modes aim at no point */
+    if (mode == 5 || point[1] == -0x8000) {                /* trace a work: its eyes (0x15: its own) */
         int d;
-        if (point[0] == work || !pe_re_scd_world(run, point[0], &tx, &ty, &tz, &d) ||
-            (point[0] >= 2 && !run->works[point[0]][0])) return 0;   /* an enemy that isn't there */
+        if (point[0] == work || point[0] == 0x15) return 0;
+        if (!pe_re_scd_world(run, point[0], &tx, &ty, &tz, &d) ||
+            (point[0] >= 2 && !run->works[point[0]][0])) return -1;  /* an enemy that isn't there */
         ty -= NECK_EYE_HEIGHT;
     } else {
         tx = point[0], ty = point[1], tz = point[2];
@@ -2275,6 +2299,74 @@ int pe_re_scd_neck(const PeReScdRun *run, int work, int x, int y, int z, int dir
     const int to = (int)lround(atan2(-dz, dx) * 2048.0 / acos(-1.0));
     *yaw = (int16_t)clamp_angle(to - dir, PE_RE_NECK_YAW_MAX);
     *pitch = (int16_t)clamp_angle((int)lround(atan2(dy, flat) * 2048.0 / acos(-1.0)), PE_RE_NECK_PITCH_MAX);
+    return *yaw || *pitch;
+}
+
+static int signed12(int a) { a &= 0xFFF; return a >= 0x800 ? a - 0x1000 : a; }
+
+/* EM_SUB.C Rot_neck for look actor `a`, once a frame, with the body's own turn B as Cdir_y (the root
+ * part's and the clip's own neck turn taken as 0): the aim as an absolute yaw and a pitch, then each
+ * axis turned toward it by Add_dir a frame (Plc_neck's speeds, else 0x60) within L_rot. */
+void pe_re_scd_neck_step(PeReScdRun *run, int work) {
+    const int a = look_actor(work);
+    if (!run || a < 0) return;
+    __typeof__(run->looks.neck[0]) *nk = &run->looks.neck[a];
+    int x, y, z, body;
+    if (!nk->set || !pe_re_scd_world(run, a, &x, &y, &z, &body)) return;
+    const int ly = PE_RE_NECK_YAW_MAX, lz = PE_RE_NECK_PITCH_MAX;
+    const int sce = (nk->flags & NECK_SCE) != 0;
+    int16_t aim_y = 0, aim_z = 0;
+    int rot_y = body + nk->turn_y, rot_z = nk->turn_z;     /* no aim: hold */
+    if ((nk->flags & NECK_TARGET) && pe_re_scd_neck(run, a, x, y, z, body, &aim_y, &aim_z) >= 0)
+        rot_y = body + aim_y, rot_z = aim_z;
+    if (nk->flags & NECK_FIXED) rot_y = body + nk->point[1], rot_z = nk->point[2];
+    if (nk->flags & NECK_SHAKE) {
+        if (!nk->point[2]) nk->point[2] = 1, nk->point[1] = (int16_t)(ly + body - 0x80);
+        rot_y = nk->point[1];
+    }
+    if (nk->flags & NECK_LOCK_YAW) rot_y = body;
+    if (nk->flags & NECK_FREEZE_PITCH) rot_z = 0;
+    if (!sce && !(nk->flags & NECK_TARGET)) rot_y = body, rot_z = 0;   /* auto: a person looks ahead */
+    int add = sce ? (nk->attr & 0xFF) : 0x60;
+    if (((rot_y - body + ly) & 0xFFF) > ly * 2) rot_y = (rot_y - body) & 0x800 ? body - ly : body + ly;
+    int d = (add + (rot_y - (nk->turn_y + body))) & 0xFFF;
+    int turn = nk->turn_y - add;
+    if (!(d & 0x800)) turn += add * 2;
+    if (d < add * 2) {
+        turn = rot_y - body;
+        if (nk->flags & NECK_SHAKE) {
+            if (--nk->point[0] == 0) nk->flags = NECK_LOCK_YAW | NECK_FREEZE_PITCH;
+            nk->point[1] = (int16_t)(2 * body + 0x80 - nk->point[1]);   /* the other side */
+        }
+    }
+    nk->turn_y = (int16_t)signed12(turn);
+    if (nk->flags & NECK_NOD) {
+        if (!nk->point[2]) nk->point[2] = 1, nk->point[1] = (int16_t)lz;
+        rot_z = nk->point[1];
+    }
+    add = sce ? nk->attr >> 8 : 0x60;
+    if (((rot_z + lz) & 0xFFF) > lz * 2) rot_z = rot_z & 0x800 ? -lz : lz;
+    d = (add + (rot_z - nk->turn_z)) & 0xFFF;
+    turn = nk->turn_z - add;
+    if (!(d & 0x800)) turn += add * 2;
+    if (d < add * 2) {
+        turn = rot_z;
+        if (nk->flags & NECK_NOD) {
+            if (rot_z) {
+                if (--nk->point[0] == 0) nk->flags = NECK_LOCK_YAW | NECK_FREEZE_PITCH;
+                nk->point[1] = 0;
+            }
+            if ((nk->flags & NECK_NOD) && !rot_z) nk->point[1] = (int16_t)lz;
+        }
+    }
+    nk->turn_z = (int16_t)signed12(turn);
+}
+
+int pe_re_scd_neck_turn(const PeReScdRun *run, int work, int16_t *yaw, int16_t *pitch) {
+    const int a = look_actor(work);
+    *yaw = *pitch = 0;
+    if (!run || a < 0 || !run->looks.neck[a].set) return 0;
+    *yaw = run->looks.neck[a].turn_y, *pitch = run->looks.neck[a].turn_z;
     return *yaw || *pitch;
 }
 

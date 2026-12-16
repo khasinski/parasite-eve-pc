@@ -144,7 +144,8 @@ typedef struct PeRePartFx {
     int16_t actor_x, actor_y, actor_z, actor_dir;
 } PeRePartFx;
 
-enum { PE_RE_ACTOR_EDITS = 8, PE_RE_NECK_YAW_MAX = 0x300, PE_RE_NECK_PITCH_MAX = 0x200 };
+/* the neck's turn limits, for the player and the people (PLAYER.C / SPL.C: L_rot_y, L_rot_z of part 8) */
+enum { PE_RE_ACTOR_EDITS = 8, PE_RE_NECK_YAW_MAX = 0x200, PE_RE_NECK_PITCH_MAX = 0x138 };
 typedef struct {
     uint8_t part;
     uint8_t pos_set, rot_set;        /* bit k: pos[k] / rot[k] replaces the model's */
@@ -183,6 +184,12 @@ typedef struct PeReEffect {
     int x, y, z;
     uint16_t age, duration;
     uint8_t id, type, handle, scale, attachment, target, loop, tagged, hidden;
+    /* Its size, as ESP.C Esp_call* and TRANS.C draw it: Mag is the script's 16-bit Bit (0x1000 is
+     * 1.0; scale above is its high byte); Transx/Transy the effect's own first move step (0x1000 when
+     * it has none); flat when that step makes it a quad in the scene (Esp_trans_3d), whose size then
+     * also grows with the camera's projection distance, else a sprite facing the camera. */
+    uint16_t mag, transx, transy;
+    uint8_t flat;
     PeImpRe2CoreEffect common;                 /* borrowed from the active session bank */
     /* On the player's (attachment 0x40 | part) or partner's (0x80 | part) body: that RE2 part's joint
      * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.
@@ -279,7 +286,9 @@ typedef struct { uint8_t on, pow; int16_t time, delay, step; uint16_t pow_cur; }
 typedef struct {
     uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 floor sound on (0x80 clear), 2 off */
     int16_t super[PE_RE_WORKS];                /* Super_set: the work's parent, 0x100 | Sup_val, 0 none */
-    struct { uint8_t set, mode; int16_t point[3]; uint16_t attr; } neck[PE_RE_LOOK_ACTORS];   /* Plc_neck */
+    /* Plc_neck: the record, then EM_SUB.C Rot_neck's state, stepped each frame: Neck_flg, the point
+     * (its scratch for nodding and shaking), and the head's turn from the body (N_rot_y, N_rot_z) */
+    struct { uint8_t set, mode, flags; int16_t point[3]; uint16_t attr; int16_t turn_y, turn_z; } neck[PE_RE_LOOK_ACTORS];
     struct { uint8_t set, rgb[3]; int16_t half_x, half_z, off_x, off_z; } shadow[PE_RE_LOOK_ACTORS];   /* Kage_set */
     struct { uint8_t set, ctr, cnt, wait, num, wait_rem; } color_cycle[PE_RE_WORKS];   /* Col_chg_set */
     PeRePartEdit part_edit[PE_RE_PART_EDITS];  /* Parts_set, the latest per (work, part, field) */
@@ -397,10 +406,16 @@ int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy);
 int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int *dir);
 int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z, int *rx, int *ry, int *rz);
 
-/* Plc_neck for `work` standing at (x, y, z) facing `dir`: the head's turn toward what it looks at, as
- * PeReSceneActor.neck_yaw / neck_pitch. Mode 0 (front) and 6 (auto, not kept) look ahead; 5 traces a
- * work; the others look at the script's point. 1 when the head turns. */
+/* Plc_neck for `work` standing at (x, y, z) facing `dir`: where its head aims, as a turn from the body
+ * within the neck's limits (EM_SUB.C Neck_Dir_ZY). Only modes 1 (a point) and 5 (a work: its eyes)
+ * aim at something; 1 when the aim turns the head. */
 int pe_re_scd_neck(const PeReScdRun *run, int work, int x, int y, int z, int dir, int16_t *yaw, int16_t *pitch);
+/* The head's turn now, as EM_SUB.C Rot_neck steps it each frame toward the aim (or the mode's own
+ * angles: front, a fixed angle, nodding, shaking) at the record's speed: PeReSceneActor.neck_yaw /
+ * neck_pitch. 1 when the head is turned. */
+int pe_re_scd_neck_turn(const PeReScdRun *run, int work, int16_t *yaw, int16_t *pitch);
+/* One frame of Rot_neck for `work` (pe_re_scd_tick does this for every look actor). */
+void pe_re_scd_neck_step(PeReScdRun *run, int work);
 
 /* Parts_set for `work` into `actor`'s part_hidden and edit list (see PeReSceneActor). */
 void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor);

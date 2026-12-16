@@ -88,8 +88,10 @@ it yet. Take them in the order the playtest showed they're missed.
 - [x] 3D sprite effects (Sce_espr3d_on / on2): started as Sce_espr_on's sprites
       (`start_effect` in `pe_re_scd.c`), so the existing effect renderer draws
       them and Sce_espr_task ends them. The renderer's sprites face the camera,
-      so the 3D direction isn't used; the scale byte is read where Sce_espr_on
-      keeps it (16 when 0, a guess).
+      so the 3D direction isn't used. (2026-12-16: the size now follows TRANS.C:
+      the record's 16-bit Bit is the effect's Mag, times the first move step's
+      Transx and Transy, and effects whose step sets Be_flg 0x200 are sized as
+      Esp_trans_3d does, by the projection distance. See item 10.)
 - [x] Esp_ctrl (Sce_espr_control): acts on matching `run->effects[]` entries
       (stop, hide/show via `PeReEffect.hidden`, restart frame) in `pe_re_scd.c`
       and `pe_re_stage.c`.
@@ -105,7 +107,9 @@ it yet. Take them in the order the playtest showed they're missed.
       read as the works' member numbers (0 Be_flg, 11-13 offset, 14-16 angles):
       check that against the game. (2026-12-16: checked against the decompilation.
       Parts_set has its own field numbers, PARTS_* in SCENARIO.H: 0-1 colour, 2-3
-      Be_flg, 4-6 angles. RE-Play now reads those; see item 10.)
+      Be_flg, 4-6 angles. RE-Play now reads those; see item 10. Head turns now
+      step each frame as EM_SUB.C Rot_neck does: `pe_re_scd_neck_step`,
+      `pe_re_scd_neck_turn`.)
 - [x] Colour cycles (`Col_chg_set`: stepped in `pe_re_scd_tick`, exposed via
       `pe_re_scd_color_tint` and `PeReSceneActor.color_tint`, applied in
       `pe_re_stage.c`).
@@ -248,9 +252,24 @@ citations in line with it. The game itself is still Capcom's.
       Scene actors now carry the bank, and the enemy reader also catalogs each set as
       `re2:enemy/emNN/own`, `/sub0` and `/sub1`; a Model_type 0x40 person's own bank is
       the player's moves (EM_SET.C). Not copied: HOLD_STEP repeating a back step.
-- [ ] Every case in `pe_re_scd.c` names its decompiled function (28 of 103 one-case
-      lines do now); mark each command checked or differs in
-      `tools/re2_command_status.tsv`.
+- [x] Every case in `pe_re_scd.c` names its decompiled file and function, and every
+      command RE-Play handles is marked matched or approximate in
+      `tools/re2_command_status.tsv` (44 matched, 92 approximate on 2026-12-16);
+      `test-re2-decomp` fails when either is missing. Fixed on the way: Set only
+      clears, sets or flips (0, 1, 7), and Work_set clears the work's speeds.
+- [x] 3D effect size (Sce_espr3d_on / on2, and Sce_espr_on's): Mag is the record's
+      16-bit Bit (0 draws nothing, as in the game), scaled by the first move step's
+      Transx / Transy (`pe_imp_re2_effect_motion`); a step with Be_flg 0x200 draws
+      at the projection distance's scale (TRANS.C Esp_trans_3d). Not run yet: the
+      move routines, child effects, Esp_call3D's turn (Cdir).
+- [x] Head turns (Plc_neck): each mode sets Neck_flg as the game does, and the head
+      turns toward its aim at the record's speed each frame, within 0x200 aside and
+      0x138 up or down (EM_SUB.C Rot_neck); nods (mode 3) and shakes (mode 4) play,
+      and Plc_ret lets the head come back. Not copied: mode 6 picking a target.
+- [ ] Which arm an attached effect sits on, and Mr. X's and the Alligator's
+      entrances, checked against the decompilation.
+- [ ] Work through the remaining approximate commands (the notes in
+      RE2_SCRIPT_COMMANDS.md say how each differs).
 - [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.
 - [ ] Compare state traces with the RE2 port once it plays past the street.
 

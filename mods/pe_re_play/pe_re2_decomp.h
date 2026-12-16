@@ -182,6 +182,28 @@ enum {
     "Vib_set0", "Vib_set1", "Vib_fade_set", "Item_aot_set2", "Sce_em_set2", \
 }
 
+/* The decompiled file each opcode's function is in ("-" for the jump table's stand-ins). */
+#define PE_RE2_OP_FILES { \
+    "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", \
+    "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", \
+    "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", \
+    "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", \
+    "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", \
+    "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", \
+    "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE2.C", "SCE2.C", \
+    "SCE2.C", "SCE1.C", "SCE2.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE1.C", "SCE2.C", \
+    "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE1.C", "SCE1.C", \
+    "SCE1.C", "SCE1.C", "SCE2.C", "SCE1.C", "SCE2.C", "DOOR.C", "SCE1.C", "SCE2.C", \
+    "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE1.C", "SCE1.C", "SCE2.C", \
+    "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", \
+    "SCE2.C", "SCE1.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE1.C", \
+    "SCE1.C", "SCE1.C", "SCE2.C", "SCE2.C", "SCE1.C", "SCE2.C", "SCE1.C", "SCE2.C", \
+    "SCE2.C", "SCE2.C", "SCE1.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", \
+    "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", \
+    "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", \
+    "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE2.C", "SCE1.C", "SCE2.C", \
+}
+
 /* The record size each handler moves past; 0 where the handler doesn't say it plainly
  * (jumps, loops, a cursor kept elsewhere). */
 #define PE_RE2_OP_SIZES { \

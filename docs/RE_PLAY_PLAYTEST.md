@@ -67,7 +67,9 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
 
 - [ ] In scenes where an RE2 character (Ada, Ben, Marvin, Annette, a zombie)
       turns their head to look at Aya, another character or a spot, the head
-      turns that way, and no further than a neck can (about 65 degrees aside).
+      turns that way smoothly over a few frames, not in one jump, and no further
+      than RE2 lets a neck turn (45 degrees aside, about 27 up or down). A nod
+      or a head shake plays as a few dips or turns and then the head rests.
 - [ ] Parts a scene hides or turns (Parts_set) disappear or turn. If a part
       vanishes, jumps or twists where it shouldn't, note the room. The fields
       now follow the decompiled game (colour changes no longer hide a part).
@@ -115,8 +117,10 @@ again once for the new move sets (the enemy reader's version went up).
 
 - [ ] Scenes with 3D sprite effects (sparks, splashes, smoke set as 3D
       sprites) now show them, where the scene puts them, and they end on
-      their own. Note any that look far too big or too small: their size is
-      read by a guess.
+      their own. Their size now follows the game's own sizing: note any that
+      look far too big or too small, or any you expect that don't show at all
+      (an effect whose size is 0 stays hidden, as in the game, though a move
+      RE-Play doesn't run yet may grow it).
 
 ## Effects on Aya's body
 

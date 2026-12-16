@@ -50,7 +50,21 @@ int pe_imp_rdt_section(const uint8_t *rdt, uint32_t size, unsigned index, uint32
 typedef struct {
     const uint8_t *frames, *sprites, *tim;
     uint32_t frame_count, sprite_count, tim_size;
+    const uint8_t *moves;                          /* ESP.C pEspmv: the move tables after the sprites */
+    uint32_t move_size;                            /* bytes of them inside the effect's block (0: none) */
 } PeImpRe2RoomEffect;
+
+/* An effect's first move step for palette `type` (ESP.C Esp_call: pEspmv[id]'s table type & 7, its
+ * first group's first MSEQUENCE, ESP.H), which the game copies into the effect when it starts:
+ * routine0/1 (ESP_R.C Esp_00..), the x and y scale Transx/Transy (0x1000 is 1.0, TRANS.C) and Free3,
+ * which routines 1 and 2 (Esp_01/02) make the effect's Be_flg (0x200: drawn as a quad in the scene,
+ * TRANS.C Esp_trans_3d, else facing the camera, Esp_trans_main). `groups` is how many effects one
+ * start spawns (a parent and its children). */
+typedef struct {
+    uint8_t routine0, routine1;
+    uint16_t transx, transy, free3;
+    uint16_t groups;
+} PeImpRe2EffectMotion;
 
 typedef struct {
     uint8_t first_sprite, sprite_count, time, size;
@@ -66,6 +80,8 @@ typedef struct {
 int pe_imp_re2_room_effect(const uint8_t *rdt, uint32_t size, unsigned id, PeImpRe2RoomEffect *out);
 int pe_imp_re2_effect_frame(const PeImpRe2RoomEffect *effect, unsigned index, PeImpRe2EffectFrame *out);
 int pe_imp_re2_effect_sprite(const PeImpRe2RoomEffect *effect, unsigned index, PeImpRe2EffectSprite *out);
+/* 0, or -1 when the effect has no readable move table for `type` */
+int pe_imp_re2_effect_motion(const PeImpRe2RoomEffect *effect, unsigned type, PeImpRe2EffectMotion *out);
 enum {
     PE_IMP_RE2_CORE_SEQUENCES = PE_IMP_LOGIC_TAG('E', 'S', 'P', '0'),
     PE_IMP_RE2_CORE_PIXELS = PE_IMP_LOGIC_TAG('P', 'I', 'X', '0')

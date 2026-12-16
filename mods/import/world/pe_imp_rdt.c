@@ -121,7 +121,9 @@ int pe_imp_re2_room_effect(const uint8_t *rdt, uint32_t size, unsigned id, PeImp
     const uint32_t tim_size = pe_imp_tim_size(tim, tim_end - tim_at);
     if (!tim_size) return -1;
 
-    *out = (PeImpRe2RoomEffect){block + 8, block + sprite_at, tim, frames, sprites, tim_size};
+    const uint32_t move_at = sprite_at + sprites * 4;   /* ESP.C Esp_data_set0: (frames * 2 + sprites + 2) words on */
+    *out = (PeImpRe2RoomEffect){block + 8, block + sprite_at, tim, frames, sprites, tim_size,
+                                block + move_at, end - at - move_at};
     return 0;
 }
 
@@ -159,7 +161,9 @@ int pe_imp_re2_core_effect(const uint8_t *esp, uint32_t esp_size, const uint8_t 
         (uint64_t)w * h * 2 != clut_bytes - 12 || x < tx || x + 16 > tx + w || y < ty || y >= ty + h)
         return -1;
 
-    out->sequence = (PeImpRe2RoomEffect){block + 8, block + sprite_at, NULL, frames, sprites, 0};
+    const uint32_t move_at = sprite_at + sprites * 4;
+    out->sequence = (PeImpRe2RoomEffect){block + 8, block + sprite_at, NULL, frames, sprites, 0,
+                                         block + move_at, end - at - move_at};
     out->page = pixels + (page - 0x1e) * 128;
     out->palette = tex + 20 + ((y - ty) * w + x - tx) * 2;
     return 0;
@@ -190,6 +194,23 @@ int pe_imp_re2_effect_sprite(const PeImpRe2RoomEffect *effect, unsigned index, P
     if (index >= effect->sprite_count) return -1;
     const uint8_t *p = effect->sprites + index * 4;
     *out = (PeImpRe2EffectSprite){p[0], p[1], p[2] - (p[2] >= 128 ? 256 : 0), p[3] - (p[3] >= 128 ? 256 : 0)};
+    return 0;
+}
+
+int pe_imp_re2_effect_motion(const PeImpRe2RoomEffect *effect, unsigned type, PeImpRe2EffectMotion *out) {
+    *out = (PeImpRe2EffectMotion){0};
+    const uint8_t *mv = effect->moves;
+    const uint32_t n = effect->move_size;
+    if (!mv || n < 16) return -1;
+    /* the table: a word offset per type (& 7), then at it the group count, then each group's
+     * MSEQUENCE count and its 24-byte steps (ESP.C Esp_call: the parent's moves are the first group's) */
+    const uint32_t table = (uint32_t)le16(mv + 2 * (type & 7)) * 4;
+    if (table + 8 + 24 > n) return -1;
+    const uint32_t groups = le32(mv + table) & 0xFFFF, steps = le32(mv + table + 4) & 0xFFFF;
+    if (!groups || !steps) return -1;
+    const uint8_t *step = mv + table + 8;
+    *out = (PeImpRe2EffectMotion){step[0], step[1], le16(step + 4), le16(step + 6), le16(step + 0x12),
+                                  (uint16_t)groups};
     return 0;
 }
 

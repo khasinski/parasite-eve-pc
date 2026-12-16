@@ -1252,8 +1252,40 @@ static void test_actor_looks(void) {
         CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == -PE_RE_NECK_YAW_MAX && pitch == 0);
         r->looks.neck[2].point[0] = 5;                                                        /* an absent enemy */
         r->works[5][0] = 0;
-        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) == 0);
+        CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) < 0);                         /* nothing to aim at */
         CHECK(pe_re_scd_neck(r, 40, 0, 0, 0, 0, &yaw, &pitch) == 0);                        /* not a look actor */
+    }
+    {   /* Rot_neck: the head turns toward the aim a step a frame at Plc_neck's speed, within the limits;
+         * a nod (mode 3) dips and comes back the record's count of times, then the head rests ahead. */
+        int16_t yaw, pitch;
+        PeReScdRun *r = &run;
+        int x, y, z, dir;
+        CHECK(pe_re_scd_world(r, 2, &x, &y, &z, &dir));
+        memset(&r->looks.neck[2], 0, sizeof r->looks.neck[2]);
+        r->looks.neck[2].set = 1, r->looks.neck[2].mode = 2, r->looks.neck[2].flags = 0x80 | 8;   /* an angle */
+        r->looks.neck[2].point[1] = 0x180, r->looks.neck[2].attr = 0x2040;                       /* 0x40 a frame */
+        pe_re_scd_neck_step(r, 2);
+        CHECK(pe_re_scd_neck_turn(r, 2, &yaw, &pitch) && yaw == 0x40 && pitch == 0);
+        for (int f = 0; f < 10; f++) pe_re_scd_neck_step(r, 2);
+        CHECK(pe_re_scd_neck_turn(r, 2, &yaw, &pitch) && yaw == 0x180 && pitch == 0);
+        r->looks.neck[2].point[1] = 0x700;                                                       /* past the limit */
+        for (int f = 0; f < 10; f++) pe_re_scd_neck_step(r, 2);
+        CHECK(pe_re_scd_neck_turn(r, 2, &yaw, &pitch) && yaw == PE_RE_NECK_YAW_MAX);
+        r->looks.neck[2].flags = 0x80 | 2 | 0x10;                                                /* front */
+        for (int f = 0; f < 20; f++) pe_re_scd_neck_step(r, 2);
+        CHECK(!pe_re_scd_neck_turn(r, 2, &yaw, &pitch) && yaw == 0 && pitch == 0);
+        r->looks.neck[2].flags = 0x80 | 2 | 8 | 0x20;                                            /* nod twice */
+        r->looks.neck[2].point[0] = 2, r->looks.neck[2].point[1] = r->looks.neck[2].point[2] = 0;
+        int lowest = 0, dips = 0, was_down = 0;
+        for (int f = 0; f < 200 && r->looks.neck[2].flags != (2 | 0x10); f++) {
+            pe_re_scd_neck_step(r, 2);
+            pe_re_scd_neck_turn(r, 2, &yaw, &pitch);
+            if (pitch > lowest) lowest = pitch;
+            if (pitch == PE_RE_NECK_PITCH_MAX && !was_down) dips++;
+            was_down = pitch == PE_RE_NECK_PITCH_MAX;
+        }
+        CHECK(r->looks.neck[2].flags == (2 | 0x10) && dips == 2 && lowest == PE_RE_NECK_PITCH_MAX && yaw == 0);
+        memset(&r->looks.neck[2], 0, sizeof r->looks.neck[2]);
     }
     {   /* Parts_set's own fields (SCENARIO.H PARTS_*): 2 Be_flg low half (PARTS_BE_PRESENT draws the
          * part), 4-6 Cdir (angles); 0-1 colour and 3 Be_flg high half are kept, not drawn. */
@@ -1458,16 +1490,24 @@ static void test_room_looks(void) {
 }
 
 /* Sce_espr3d_on / on2 start the same sprites as Sce_espr_on: here from the common bank (the room has no
- * effects of its own), at the scale byte (16 when 0), on the world or a work; Sce_espr_task ends them. */
+ * effects of its own), at Mag = the record's Bit (ESP.C Esp_call3D: 0 stays 0), on the world or a work;
+ * the effect's first move step gives Transx/Transy and, through routine 1's Be_flg, whether it is drawn
+ * flat (TRANS.C Esp_trans_3d); Sce_espr_task ends them. */
 static const uint8_t s_fake_frames[] = {0, 1, 3, 0, 0, 0, 0, 0,  0, 1, 4, 0, 0, 0, 0, 0};
 static const uint8_t s_fake_sprites[] = {0, 0, 0, 0};
+static const uint8_t s_fake_moves[48] = {
+    4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0,            /* every type's table at word 4 */
+    1, 0, 0, 0,  1, 0, 0, 0,                                   /* one group of one step */
+    1, 0, 0, 0, 0x00, 0x08, 0x00, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x02, 0, 0, 0, 0,
+};
 static int s_core_asks;
 static int fake_core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEffect *out) {
     (void)ctx;
     s_core_asks++;
     if (id != 0x20 || palette != 1) return -1;
     *out = (PeImpRe2CoreEffect){.sequence = {.frames = s_fake_frames, .sprites = s_fake_sprites,
-                                             .frame_count = 2, .sprite_count = 1}};
+                                             .frame_count = 2, .sprite_count = 1,
+                                             .moves = s_fake_moves, .move_size = sizeof s_fake_moves}};
     return 0;
 }
 
@@ -1494,7 +1534,9 @@ static void test_espr3d_effects(void) {
     CHECK(effects[0].id == 0x20 && effects[0].type == 0x08 && effects[0].scale == 0x30 && effects[0].handle == 4 &&
           !effects[0].tagged && effects[0].x == 100 && effects[0].y == -50 && effects[0].z == 200 &&
           effects[0].duration == 14 && !effects[0].loop);
-    CHECK(effects[1].scale == 16 && effects[1].tagged && effects[1].attachment == 1 && effects[1].x == 1010);
+    CHECK(effects[0].mag == 0x3000 && effects[0].transx == 0x800 && effects[0].transy == 0x1000 && effects[0].flat);
+    CHECK(effects[1].mag == 0 && effects[1].scale == 0 && effects[1].tagged && effects[1].attachment == 1 &&
+          effects[1].x == 1010);
     for (int i = 0; i < 13; i++) pe_re_scd_tick(logic, &flags, &host, &run);
     CHECK(run.effect_count == 2);
     pe_re_scd_tick(logic, &flags, &host, &run);                     /* 14 frames: both done */

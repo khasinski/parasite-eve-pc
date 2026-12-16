@@ -3214,7 +3214,13 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             frame_index++;
         }
         if (pe_imp_re2_effect_frame(&texture->asset, frame_index, &frame) || !frame.time || frame.time == 0xff) continue;
-        const double scale = s_camera.distance * e->scale / (screen[2] * 4 * RE_UNITS_PER_PE_UNIT);
+        /* TRANS.C: pixels per texel. Esp_trans_main (facing the camera): Mag * Transx * H / (16 * SZ)
+         * over 0x10000; Esp_trans_3d (flat in the scene): a quad Mag * (H >> 4) * Transx >> 24 room
+         * units a texel, then seen at depth SZ. H is the cut's projection distance, SZ the depth. */
+        const double sz = screen[2] * 4 * RE_UNITS_PER_PE_UNIT, proj = s_camera.distance;
+        const double size = e->flat ? (double)((int)proj >> 4) * proj / (16777216.0 * sz)
+                                    : proj / (16.0 * 65536.0 * sz);
+        const double scale_x = size * e->mag * e->transx, scale_y = size * e->mag * e->transy;
         const unsigned palette = e->type >> 3;
         for (unsigned n = 0; n < frame.sprite_count && emitted < EFFECT_PACKET_MAX; n++) {
             PeImpRe2EffectSprite sprite;
@@ -3227,9 +3233,9 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             if (sprite.u + w >= texture->width) w = texture->width - 1 - sprite.u;
             if (sprite.v + h >= texture->height) h = texture->height - 1 - sprite.v;
             if (!w || !h) continue;
-            const int x = (int)lround(screen[0] + (sprite.x - frame.origin_x) * scale);
-            const int y = (int)lround(screen[1] + (sprite.y - frame.origin_y) * scale);
-            const int right = x + (int)lround(w * scale), bottom = y + (int)lround(h * scale);
+            const int x = (int)lround(screen[0] + (sprite.x - frame.origin_x) * scale_x);
+            const int y = (int)lround(screen[1] + (sprite.y - frame.origin_y) * scale_y);
+            const int right = x + (int)lround(w * scale_x), bottom = y + (int)lround(h * scale_y);
             if (right <= 0 || bottom <= 0 || x >= PIC_W || y >= FIELD_H || right == x || bottom == y) continue;
             RenderTexturedQuad *q = &s_effect_packets[slot][emitted++];
             *q = (RenderTexturedQuad){0};

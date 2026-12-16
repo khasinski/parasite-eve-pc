@@ -5,7 +5,9 @@
  *   - the record sizes RE-Play's reader steps (pe_imp_rdt.c k_re2_sizes) agree with every size a
  *     decompiled handler states;
  *   - every RE-Play opcode in pe_re_scd.c is one of the decompilation's;
- *   - a case in pe_re_scd.c that names its decompiled function ("FILE.C Name") names the right one.
+ *   - every case in pe_re_scd.c names, in its comment, the decompiled file and function of each
+ *     opcode it handles ("FILE.C Name");
+ *   - every opcode RE-Play handles is marked matched or approximate in tools/re2_command_status.tsv.
  *
  * Usage: test-re2-decomp <source root> */
 #undef NDEBUG
@@ -18,6 +20,7 @@
 
 static const char *const k_names[] = PE_RE2_OP_NAMES;
 static const unsigned k_sizes[] = PE_RE2_OP_SIZES;
+static const char *const k_files[] = PE_RE2_OP_FILES;
 static int s_failed;
 
 #define CHECK(c, ...) do { if (!(c)) { s_failed = 1; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
@@ -84,6 +87,8 @@ static void sizes(const char *root) {
     free(s);
 }
 
+static unsigned char handled[PE_RE2_OP_COUNT];
+
 static void cases(const char *root) {
     char *s = slurp(root, "mods/pe_re_play/pe_re_scd.c");
     /* RE-Play's opcode names: OP_X = PE_RE2_OP_Y */
@@ -106,39 +111,71 @@ static void cases(const char *root) {
         } else p++;
     }
     CHECK(nops > 100, "pe_re_scd.c: only %d opcodes found", nops);
-    /* "case OP_X: ... FILE.C Name" on a line with one case */
-    unsigned cited = 0, single = 0;
+    /* every "case OP_X:" line names, for each opcode on it, the decompiled file and function in its
+     * comment ("FILE.C Name", the name as a whole word) */
+    unsigned lines = 0;
     for (const char *line = s; line && *line; ) {
         const char *eol = strchr(line, '\n');
         const size_t len = eol ? (size_t)(eol - line) : strlen(line);
-        const char *c = strstr(line, "case OP_");
-        if (c && c < line + len) {
-            const char *again = strstr(c + 5, "case OP_");
-            if (!again || again >= line + len) {
-                const size_t n = ident(c + 5);
-                int op = -1;
-                for (int i = 0; i < nops; i++)
-                    if (ops[i].len == n && !memcmp(ops[i].name, c + 5, n)) op = ops[i].op;
-                const char *cm = strstr(c, "/*");
-                if (op >= 0) single++;
-                if (op >= 0 && cm && cm < line + len) {
-                    const char *w = cm + 2;
-                    while (*w == ' ') w++;
-                    const size_t f = ident(w);
-                    if (!strncmp(w + f, ".C ", 3)) {
-                        const char *fn = w + f + 3;
-                        const size_t fl = ident(fn);
-                        cited++;
-                        CHECK(strlen(k_names[op]) == fl && !memcmp(fn, k_names[op], fl),
-                              "pe_re_scd.c: case %.*s names %.*s, the decompiled handler is %s",
-                              (int)n, c + 5, (int)fl, fn, k_names[op]);
-                    }
-                }
+        const char *cm = NULL;
+        for (const char *q = line; q + 1 < line + len; q++)
+            if (q[0] == '/' && q[1] == '*') { cm = q; break; }
+        const size_t cml = cm ? (size_t)(line + len - cm) : 0;
+        int any = 0;
+        for (const char *c = line; (c = strstr(c, "case OP_")) && c < line + len; c += 8) {
+            if (cm && c > cm) break;
+            const size_t n = ident(c + 5);
+            int op = -1;
+            for (int i = 0; i < nops; i++)
+                if (ops[i].len == n && !memcmp(ops[i].name, c + 5, n)) op = ops[i].op;
+            CHECK(op >= 0, "pe_re_scd.c: case %.*s isn't one of RE-Play's opcodes", (int)n, c + 5);
+            if (op < 0) continue;
+            any = 1, handled[op] = 1;
+            const char *name = k_names[op], *file = k_files[op];
+            int named = 0, filed = 0;
+            const size_t nl = strlen(name), fl = strlen(file);
+            for (size_t i = 0; cm && i + nl <= cml; i++)
+                if (!memcmp(cm + i, name, nl) && !(isalnum((unsigned char)cm[i - 1]) || cm[i - 1] == '_') &&
+                    !(i + nl < cml && (isalnum((unsigned char)cm[i + nl]) || cm[i + nl] == '_'))) named = 1;
+            for (size_t i = 0; cm && i + fl <= cml; i++)
+                if (!memcmp(cm + i, file, fl)) filed = 1;
+            CHECK(named && filed, "pe_re_scd.c: case %.*s doesn't name its decompiled function (%s %s)",
+                  (int)n, c + 5, file, name);
+        }
+        lines += any;
+        line = eol ? eol + 1 : NULL;
+    }
+    printf("RE-Play opcodes: %d; case lines, each naming its decompiled function: %u\n", nops, lines);
+    free(s);
+}
+
+/* tools/re2_command_status.tsv: every command RE-Play handles is marked matched or approximate */
+static void statuses(const char *root) {
+    char *s = slurp(root, "tools/re2_command_status.tsv");
+    unsigned char seen[PE_RE2_OP_COUNT] = {0};
+    unsigned matched = 0, approximate = 0;
+    for (char *line = s; line && *line; ) {
+        char *eol = strchr(line, '\n');
+        if (eol) *eol = 0;
+        if (*line && *line != '#') {
+            char *tab = strchr(line, '\t');
+            const unsigned long op = strtoul(line, NULL, 0);
+            const char *st = tab ? tab + 1 : "";
+            const size_t sl = strcspn(st, "\t");
+            const int ok = (sl == 7 && !strncmp(st, "matched", 7)) || (sl == 11 && !strncmp(st, "approximate", 11));
+            CHECK(op < PE_RE2_OP_COUNT && ok, "re2_command_status.tsv: bad row \"%s\"", line);
+            if (op < PE_RE2_OP_COUNT && ok) {
+                CHECK(!seen[op], "re2_command_status.tsv: 0x%02lX listed twice", op);
+                CHECK(handled[op], "re2_command_status.tsv: 0x%02lX %s isn't handled by RE-Play", op, k_names[op]);
+                seen[op] = 1, matched += sl == 7, approximate += sl == 11;
             }
         }
         line = eol ? eol + 1 : NULL;
     }
-    printf("RE-Play opcodes: %d; one-case lines naming their decompiled function: %u of %u\n", nops, cited, single);
+    for (unsigned op = 0; op < PE_RE2_OP_COUNT; op++)
+        CHECK(!handled[op] || seen[op], "re2_command_status.tsv: 0x%02X %s is handled but not marked matched or approximate",
+              op, k_names[op]);
+    printf("commands handled: %u matched with the decompiled handler, %u approximate\n", matched, approximate);
     free(s);
 }
 
@@ -150,6 +187,7 @@ int main(int argc, char **argv) {
           "SCENARIO.H constants");
     sizes(root);
     cases(root);
+    statuses(root);
     printf(s_failed ? "pe_re2_decomp_test: FAILED\n" : "pe_re2_decomp_test: all tests passed\n");
     return s_failed;
 }
