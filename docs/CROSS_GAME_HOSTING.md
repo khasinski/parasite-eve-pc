@@ -35,8 +35,8 @@ reaches into a guest's internals.
 
 ## Model Import and RE-Play
 
-`-DPE_RE_PLAY=OFF` builds Model Import alone: costumes and enemies from the other games' discs, with
-no room runtime (layers 2b, 3b, 6 and 7 left out, and F1 > Import > Rooms with them). The default,
+`-DPE_IMPORT_WORLD=OFF` builds Model Import alone: costumes and enemies from the other games' discs,
+without the world layer (layers 2b and 3b left out, and F1 > Import > Rooms with them). The default,
 ON, builds both. The rule between them is one-way: RE-Play may call Model Import (the store,
 registry, models), never the reverse. RE-Play adds itself through `pe_imp_add_type` (the store's
 loaders for its asset types), `pe_imp_add_reader`, and `pe_src_<game>_world_init`. CI builds and

@@ -16,7 +16,7 @@
 #include "pe_imp.h"
 #include "pe_imp_enemy.h"
 #include "pe_imp_json.h"
-#if PE_RE_PLAY
+#if PE_IMPORT_WORLD
 #include "pe_imp_logic.h"
 #include "pe_imp_pictures.h"
 #else                                  /* a build without RE-Play stores none of these types */

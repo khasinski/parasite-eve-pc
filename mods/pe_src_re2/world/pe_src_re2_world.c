@@ -1,5 +1,5 @@
 /* Resident Evil 2: the readers only RE-Play needs (rooms, room logic, doors, items, pictures, audio,
- * movies), registered by pe_src_re2.c's init when the build has RE-Play (PE_RE_PLAY). The model
+ * movies), registered by pe_src_re2.c's init when the build has the world layer (PE_IMPORT_WORLD). The model
  * readers, rig, naming and enemy tables stay in pe_src_re2.c, so a build without RE-Play still
  * imports Resident Evil 2's costumes and enemies. */
 #include "pe_mod_api.h"
