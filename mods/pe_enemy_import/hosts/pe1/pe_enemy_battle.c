@@ -106,9 +106,28 @@ typedef struct {
     int event_frame, sounds;         /* last frame whose events ran; sounds played */
     unsigned seen;                   /* bit per role: idle walk hurt die, attack = 1 << 4 */
     int room_slot;                   /* the imported room's enemy slot it stands for; -1: a summon */
-    int zombie;                      /* RE-Play's own zombie habits: lunge, hold and bite, bleed */
+    const struct PeHabit *habit;     /* RE-Play's own habits for its kind (zombie, dog, licker), or NULL */
     int hold, bites, knock;          /* frames left holding Aya, bites still to come, knock-back frames */
+    int retreat;                     /* frames left backing off after a blow */
 } PeFoe;
+
+/* RE-Play's own habits per kind of enemy (written for RE-Play, not taken from the original game's code). */
+typedef struct PeHabit {
+    const char *name;
+    double lunge;                    /* starts an attack from this many times its reach and closes the rest */
+    double close;                    /* how near the lunge takes it, in body radii */
+    int hold;                        /* a landed blow holds Aya (and bites again) */
+    int retreat;                     /* frames it backs off after its blow */
+    double retreat_step, knock_step; /* body radii per frame */
+    double push;                     /* a landed blow shoves Aya back this many body radii */
+    int bleed;                       /* flecks per hit */
+} PeHabit;
+static const PeHabit k_zombie = {"zombie", 1.4, 1.6, 1, 0, 0.0, 0.12, 0.0, 10};
+/* dogs: a long, quick leap from well out, a bite, and a few quick steps back before the next run */
+static const PeHabit k_dog = {"dog", 2.4, 1.3, 0, 14, 0.25, 0.18, 0.0, 8};
+/* lickers: a pounce from further out than a zombie's lunge, a heavy slash that shoves Aya away; they
+ * barely flinch */
+static const PeHabit k_licker = {"licker", 1.9, 1.5, 0, 6, 0.15, 0.04, 2.5, 12};
 
 /* Blood from a hit: small red flecks thrown from the wound that fall and fade (RE-Play's own effect). */
 enum { PE_BLOOD_MAX = 48, PE_BLOOD_LIFE = 18 };
@@ -1028,9 +1047,29 @@ static void pe_step_knock(PeFoe *f, const PeEnemyPack *pack) {
     if (!f->knock) return;
     f->knock--;
     if (!aya) return;
-    const double ang = pe_angle_to(aya, a) * 2 * PE_PI / 4096.0, step = pack->radius * 0.12;
+    const double ang = pe_angle_to(aya, a) * 2 * PE_PI / 4096.0, step = pack->radius * (f->habit ? f->habit->knock_step : 0.12);
     a->pos_x += (int)(sin(ang) * step * 65536.0);
     a->pos_z += (int)(cos(ang) * step * 65536.0);
+}
+
+/* After its blow: a few steps straight back from Aya, facing her. */
+static void pe_step_retreat(PeFoe *f, const PeEnemyPack *pack) {
+    FieldActor *a = f->actor, *aya = g_PlayerEntity;
+    if (!f->retreat) return;
+    f->retreat--;
+    if (!aya || !f->habit) return;
+    const double ang = pe_angle_to(aya, a) * 2 * PE_PI / 4096.0, step = pack->radius * f->habit->retreat_step;
+    a->pos_x += (int)(sin(ang) * step * 65536.0);
+    a->pos_z += (int)(cos(ang) * step * 65536.0);
+}
+
+/* A heavy blow: Aya is pushed straight away from it. */
+static void pe_shove(PeFoe *f, const PeEnemyPack *pack, double radii) {
+    FieldActor *a = f->actor, *aya = g_PlayerEntity;
+    if (!aya) return;
+    const double ang = pe_angle_to(a, aya) * 2 * PE_PI / 4096.0, d = pack->radius * radii;
+    aya->pos_x += (int)(sin(ang) * d * 65536.0);
+    aya->pos_z += (int)(cos(ang) * d * 65536.0);
 }
 
 static void pe_foe_think(PeFoe *f) {
@@ -1111,13 +1150,14 @@ static void pe_foe_think(PeFoe *f) {
         return;
     }
 
-    if (f->zombie) {
+    if (f->habit) {
         pe_step_flecks(f);
         if (hp < f->last_hp) {
-            pe_bleed(f, 10);
+            pe_bleed(f, f->habit->bleed);
             if (!f->hold && !f->attack) f->knock = PE_KNOCK_FRAMES;
         }
         pe_step_knock(f, pack);
+        if (!f->attack) pe_step_retreat(f, pack);
         if (pe_step_hold(f, pack)) {
             f->last_hp = hp;
             pe_place_targets(f);
@@ -1143,8 +1183,8 @@ static void pe_foe_think(PeFoe *f) {
 
     if (f->attack) {
         const PeEnemyAttack *atk = &pack->attack[f->attack - 1];
-        if (f->zombie && !f->blow_done && aya && f->frame < atk->hit) {   /* the lunge: close in before the blow */
-            const double gap = dist - pack->radius * 1.6, left = (atk->hit - f->frame) * 30.0 / pack->fps;
+        if (f->habit && !f->blow_done && aya && f->frame < atk->hit) {   /* the lunge: close in before the blow */
+            const double gap = dist - pack->radius * f->habit->close, left = (atk->hit - f->frame) * 30.0 / pack->fps;
             if (gap > 0 && left > 0) {
                 const double step = gap / (left < 1 ? 1 : left), ang = want * 2 * PE_PI / 4096.0;
                 a->pos_x += (int)(sin(ang) * step * 65536.0);
@@ -1172,7 +1212,9 @@ static void pe_foe_think(PeFoe *f) {
                 f->hits++;
                 s.last_blow = f;
                 s.last_blow_frames = 3;
-                if (f->zombie) f->hold = PE_HOLD_FRAMES, f->bites = PE_HOLD_BITES;
+                if (f->habit && f->habit->hold) f->hold = PE_HOLD_FRAMES, f->bites = PE_HOLD_BITES;
+                if (f->habit && f->habit->push > 0) pe_shove(f, pack, f->habit->push);
+                if (f->habit) f->retreat = f->habit->retreat;
             }
         }
         if (!done) { pe_place_targets(f); return; }
@@ -1180,6 +1222,13 @@ static void pe_foe_think(PeFoe *f) {
         core->coreFlags &= 0x7FFFFFFFu;   /* a blow the game did not take is over */
     }
 
+    if (f->retreat) {                                      /* backing off: faces her, no attack or walk */
+        diff = pe_turn_diff(a->rot_y, want);
+        a->rot_y = (short)((a->rot_y + (diff > PE_TURN_STEP ? PE_TURN_STEP : diff < -PE_TURN_STEP ? -PE_TURN_STEP : diff)) & 0xFFF);
+        pe_set_anim(f, PE_ANIM_WALK, pack->role[PE_ANIM_WALK] >= 0 ? pack->role[PE_ANIM_WALK] : pack->role[PE_ANIM_IDLE]);
+        pe_place_targets(f);
+        return;
+    }
     /* turn toward Aya */
     diff = pe_turn_diff(a->rot_y, want);
     a->rot_y = (short)((a->rot_y + (diff > PE_TURN_STEP ? PE_TURN_STEP : diff < -PE_TURN_STEP ? -PE_TURN_STEP : diff)) & 0xFFF);
@@ -1196,7 +1245,7 @@ static void pe_foe_think(PeFoe *f) {
     if (pack->attacks && core->curHP >= PE_CHARGE_FULL && abs(diff) < 0x200) {
         for (int k = 0; k < pack->attacks; ++k) {
             const int c = (f->attacks_started + k) % pack->attacks;
-            if (dist <= pe_reach(pack, c) * (f->zombie ? 1.4 : 1.0)) {
+            if (dist <= pe_reach(pack, c) * (f->habit ? f->habit->lunge : 1.0)) {
                 f->attack = c + 1;
                 f->blow_done = 0;
                 f->attacks_started++;
@@ -1433,7 +1482,7 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     }
     f->tris = n;
     f->drawn_frames++;
-    if (f->zombie) pe_draw_flecks(f, view, a->pos_x / 65536.0, a->pos_y / 65536.0, a->pos_z / 65536.0);
+    if (f->habit) pe_draw_flecks(f, view, a->pos_x / 65536.0, a->pos_y / 65536.0, a->pos_z / 65536.0);
 }
 
 static int pe_on_render(void *ctx, void *user) {
@@ -1649,7 +1698,10 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     f->room_slot = room_slot;
     {
         const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
-        f->zombie = api && api->battle_foe_kind && room_zombie(api, f);
+        const int kind = api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1;
+        f->habit = kind >= 0x10 && kind <= 0x1F ? &k_zombie : kind == 0x20 ? &k_dog
+                 : kind == 0x22 || kind == 0x24 ? &k_licker : NULL;
+        if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights with %s habits", room_slot, f->habit->name);
     }
     pe_scale_life(f);
     pe_mod_log(MOD_ID, "battle: room slot %d (%s) joins in slot %d at %d,%d", room_slot, resource->pack.name, idx,
