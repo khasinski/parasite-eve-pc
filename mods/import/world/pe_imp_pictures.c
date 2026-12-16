@@ -221,6 +221,33 @@ int pe_imp_emit_documents(PeImpSink *sink, const char *id, const char *name, con
     return emit_tims(sink, id, name, data, size, step, 0, 1, first_item, why, n);
 }
 
+/* 16-bit pixels (PS1 15-bit colours), one picture width x height, as a 16-bit TIM (RE2's memory card
+ * background, COMMON/DATA/TYPE00.PIX). Anything but exactly that many bytes isn't one: 0, nothing. */
+int pe_imp_emit_pix16(PeImpSink *sink, const char *id, const char *name, const uint8_t *pixels, uint32_t size,
+                      uint32_t width, uint32_t height, char *why, size_t n) {
+    if (!width || width > 1024 || !height || height > 512 || size != 2 * width * height) return 0;
+    const uint32_t bytes = 12 + size, tim = 8 + bytes;
+    uint8_t *packed = malloc(4 + (size_t)tim);
+    if (!packed) { if (why && n) snprintf(why, n, "out of memory"); return -1; }
+    uint8_t *t = packed + 4, *img = t + 8;
+    for (int k = 0; k < 4; k++) packed[k] = (uint8_t)(tim >> 8 * k);
+    memset(t, 0, 8), t[0] = 0x10, t[4] = 2;                             /* 16-bit, no palette */
+    memset(img, 0, 12);
+    for (int k = 0; k < 4; k++) img[k] = (uint8_t)(bytes >> 8 * k);
+    img[8] = (uint8_t)width, img[9] = (uint8_t)(width >> 8), img[10] = (uint8_t)height, img[11] = (uint8_t)(height >> 8);
+    memcpy(img + 12, pixels, size);
+    PeImpLogicBuilder *b = pe_imp_logic_begin(0, 0, 0, 0);
+    pe_imp_logic_add(b, PE_IMP_PICTURE_TIMS, 1, packed, 4 + tim);
+    free(packed);
+    PeImpRoomLogic *l = pe_imp_logic_finish(b);
+    if (!l) { if (why && n) snprintf(why, n, "%s: too large", id); return -1; }
+    if (pe_imp_emit(sink, PE_IMP_PICTURES, id, name, l)) {
+        if (why && n) snprintf(why, n, "couldn't catalog %s", id);
+        return -1;
+    }
+    return 0;
+}
+
 int pe_imp_emit_pix8(PeImpSink *sink, const char *id, const char *name, const uint8_t *pixels, uint32_t size,
                      const uint8_t *palette, uint32_t width, uint32_t height, char *why, size_t n) {
     if (!width || width % 2 || width > 1024 || !height || height > 512) return 0;

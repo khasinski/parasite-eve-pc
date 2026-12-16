@@ -51,6 +51,9 @@ int pe_imp_emit_pix4(PeImpSink *sink, const char *id, const char *name, const ui
  * (512 bytes; RE1's item icons with its status screen's palette). */
 int pe_imp_emit_pix8(PeImpSink *sink, const char *id, const char *name, const uint8_t *pixels, uint32_t size,
                      const uint8_t *palette, uint32_t width, uint32_t height, char *why, size_t n);
+/* 16-bit pixels, one picture width x height, as a 16-bit TIM (exactly 2 x width x height bytes). */
+int pe_imp_emit_pix16(PeImpSink *sink, const char *id, const char *name, const uint8_t *pixels, uint32_t size,
+                      uint32_t width, uint32_t height, char *why, size_t n);
 int pe_imp_pictures_save(const PeImpRoomLogic *l, const char *folder, char *why, size_t n);
 int pe_imp_pictures_load(const char *folder, PeImpRoomLogic **l, char *why, size_t n);
 int pe_imp_catalog_pictures(const char *root, const char *asset_id, PeImpRoomLogic **l, char *why, size_t n);

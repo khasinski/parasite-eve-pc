@@ -148,3 +148,32 @@ const PeImpReader g_re2_core_effects_ps1 = {
     .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/CORE01.TIM",
     .tags = "effects", .read = read_core_effects
 };
+
+/* COMMON/DATA/TYPE00.PIX: the memory card screen's background (MEM_CARD.C, Cardaccess_init's "MEMORY
+ * CARD BG"), 320 x 240 raw 15-bit pixels with no header: "card/bg", a 16-bit TIM. */
+static int read_card_bg(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)path;
+    return pe_imp_emit_pix16(sink, "card/bg", "Memory card background", data, size, 320, 240, why, n);
+}
+
+const PeImpReader g_re2_card_bg_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "card-bg",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/TYPE00.PIX",
+    .tags = "card", .read = read_card_bg
+};
+
+/* COMMON/DATA/ST1_FONT.TIM: the message font (ROOM.C loads ST<n>_FONT.TIM for each stage; the menu
+ * text MEM_CARD.C prints is in every one), a 4-bit TIM of 14 x 14 glyphs, 18 a row from line 28
+ * (MOJIDISP.C, Mess_print). Kept as stored: "font/st1". */
+static int read_font(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)path;
+    return pe_imp_emit_tims(sink, "font/st1", "Message font", data, size, 0, why, n);
+}
+
+const PeImpReader g_re2_font_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "font",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/ST1_FONT.TIM",
+    .tags = "card", .read = read_font
+};

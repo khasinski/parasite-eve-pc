@@ -88,6 +88,10 @@ int pe_re_stage_title_movie_frame(const char *asset, unsigned frame_index, uint8
 int pe_re_stage_title_movie_start(const char *asset);
 int pe_re_stage_title_movie_tick(uint8_t *rgb24_320x240, unsigned dt_ms);
 void pe_re_stage_title_movie_stop(void);
+/* RE2's save screen (pe_re_card.h) over PE's card dialog, just opened with Menu_OpenRe2CardSave: 1,
+ * or 0 (PE's own screen) without the imported background and font or outside RE2's rooms. It closes
+ * itself with the dialog. */
+int pe_re_stage_card_open(void);
 int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t **out_rgba, unsigned *out_w, unsigned *out_h);
 /* Skip host PE room background tiles and cover the field with black between RE loads/movies. */
 void pe_re_stage_set_blackout(int on);

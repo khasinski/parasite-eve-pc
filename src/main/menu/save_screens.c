@@ -532,6 +532,51 @@ int Menu_IsRe2CardLoad(void) {
 int Menu_IsRe2CardSave(void) {
     return s_re2_card_save && MenuWidget_FindByModeAndSelectedBase(1, 0x24) != NULL;
 }
+
+static int s_re2_card_art;
+
+void Menu_SetRe2CardArt(int on) {
+    s_re2_card_art = on != 0;
+}
+
+/* The dialog's own boxes: the cards (0x24), each card's files (0x25, 0x26, with the card label 0x3F
+ * inside) and the help line (0x13). Anything else over them (0x28 and up) still draws. */
+int Menu_Re2CardHidesNode(const MenuWidgetNode *node) {
+    if (!s_re2_card_art || !node || node->mode != 1 || !Menu_IsRe2CardSave()) return 0;
+    return node->selected_base == 0x24 || node->selected_base == 0x25 || node->selected_base == 0x26 ||
+           node->selected_base == 0x13;
+}
+
+void Menu_Re2CardSettle(void) {
+    MenuWidgetNode *list;
+    int port;
+
+    for (port = 0; port < 2; port++)
+        if ((list = MenuWidget_FindByModeAndSelectedBase(2, 0x25 + port)) != NULL) list->scroll_adjust = 0;
+}
+
+int Menu_GetRe2CardView(Re2CardView *v) {
+    MenuWidgetNode *cards, *list, *node;
+    int port;
+
+    if (!Menu_IsRe2CardSave()) return 0;
+    cards = MenuWidget_FindByModeAndSelectedBase(2, 0x24);
+    v->port = -1;
+    v->cursor = cards ? MenuWidget_GetCellIndex(cards) : 0;
+    v->top = 0;
+    for (port = 0; port < 2; port++) {
+        list = MenuWidget_FindByModeAndSelectedBase(2, 0x25 + port);
+        if (list == NULL) continue;
+        v->port = port;
+        v->cursor = list->cursor_y;
+        v->top = list->scroll_y;
+    }
+    v->busy = MemCard_IsOperationPending() != 0;
+    v->other = 0;
+    for (node = g_MenuWidgetActiveListHead; node != NULL; node = node->next)   /* 0x27-0x2A: the card boxes */
+        if (node->mode == 1 && node->selected_base >= 0x27 && node->selected_base <= 0x2A) v->other = 1;
+    return 1;
+}
 #endif
 
 void Menu_OpenMemCardSelectDialog(s32 arg0) {
@@ -608,6 +653,7 @@ void Menu_OpenRe2CardLoad(void) {
 void Menu_OpenRe2CardSave(void) {
     Menu_OpenStartupMemCardDialog();
     s_re2_card_save = 1;
+    s_re2_card_art = 0;
 }
 #endif
 

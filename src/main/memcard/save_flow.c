@@ -778,10 +778,16 @@ static inline void MemCard_FormatSlotFileName(MemCardPortState *state,
 #ifdef PE_MODS
 /* Preview data is separate from the original memory-card slot ABI. */
 static char s_imported_location[2][15][32];
+static signed char s_imported_player[2][15];
 
 const char *MemCard_GetImportedLocation(unsigned port, int slot) {
     if (port >= 2 || slot < 0 || slot >= 15) return NULL;
     return s_imported_location[port][slot][0] ? s_imported_location[port][slot] : NULL;
+}
+
+int MemCard_GetImportedPlayer(unsigned port, int slot) {
+    if (!MemCard_GetImportedLocation(port, slot)) return -1;
+    return s_imported_player[port][slot];
 }
 
 static int MemCard_ReadRe2Progress(const char *path, const unsigned char *block, unsigned char *progress) {
@@ -803,6 +809,7 @@ static void MemCard_ReadImportedLocation(int port, int slot) {
     Psyz_AdjustPath(path, g_MemCardFilePath, sizeof path);
     if (pe_checkpoint_read_legacy(path, block) || !MemCard_ReadRe2Progress(path, block, progress))
         return;
+    s_imported_player[port][slot] = (signed char)progress[2];
     const char *name = pe_re2_room_name(progress[3], progress[4]);
     if (name)
         snprintf(location, sizeof s_imported_location[0][0], "RE2 %s", name);

@@ -8,6 +8,9 @@
 #include "pe1/menu_inventory.h"
 #include "pe1/menu_scroll_cursor.h"
 #include "pe1/menu_widget.h"
+#ifdef PE_RE_PLAY
+#include "pe1/memcard.h"
+#endif
 #include "pe1/psyq_cd.h"
 #include "pe1/psyq_gpu.h"
 #include "pe1/text.h"
@@ -436,6 +439,13 @@ void MenuWidget_UpdateAndDraw(void) {
             int enabled;
             int extra;
 
+#ifdef PE_RE_PLAY
+            if (node->mode == 1 && Menu_Re2CardHidesNode(node)) {   /* RE-Play draws RE2's save screen */
+                Menu_Re2CardSettle();
+                node = node->next;
+                continue;
+            }
+#endif
             if (node->mode == 1 && node->cursor_y == 0) {
                 if (node->disabled != 0) {
                     enabled = 0;

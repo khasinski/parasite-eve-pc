@@ -106,6 +106,7 @@ static void consume_native_interact(void) {
 static void open_save_screen(void) {
     Render_BeginSceneLoad();
     Menu_OpenRe2CardSave();
+    pe_re_stage_card_open();                      /* RE2's screen, where its pictures were imported */
     g_GameState.flags |= 0x9000;
     g_GameStateFlags |= 4;
 }

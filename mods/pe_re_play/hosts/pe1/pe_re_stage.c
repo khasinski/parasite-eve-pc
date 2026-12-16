@@ -15,6 +15,7 @@
 
 #include "pe_re_stage.h"
 #include "../../pe_re_session.h"
+#include "../../pe_re_card.h"
 #include "pe_re_box.h"
 
 #include "pe_imp.h"
@@ -31,6 +32,7 @@
 #include "pe1/boot_display.h"
 #include "pe1/field_movement.h"
 #include "pe1/game_state.h"
+#include "pe1/memcard.h"
 #include "pe1/geom_state.h"
 #include "pe1/pad_state.h"
 #include "pe1/player_entity.h"
@@ -1779,6 +1781,108 @@ int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t *
     return 1;
 }
 
+/* RE2's typewriter save screen (pe_re_card.h) in place of PE's card dialog: PE's dialog still runs
+ * (cards, files, writing, errors and the RE2 save safeguards) with its own boxes hidden
+ * (Menu_SetRe2CardArt), and the screen is drawn as one picture in the room picture's VRAM, over the
+ * field. Without the imported background or font, PE's dialog shows as before. */
+static struct {
+    int on;
+    PeReCardArt art;
+    uint16_t frame[PE_RE_CARD_W * PE_RE_CARD_H];
+    uint16_t saved[PIC_W * PIC_H];             /* the room picture under it */
+    PeReCardView last;
+    int drawn;
+    unsigned tick;
+    RenderTexturedQuad quads[2][2];
+} *s_card;
+
+static void link_quad(RenderNativeTag *entry, RenderTexturedQuad *quad);
+
+static void card_close(void) {
+    if (!s_card) return;
+    if (s_card->on) {
+        RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
+        DrawSync(0);
+        LoadImage(&r, s_card->saved);
+        DrawSync(0);
+    }
+    Menu_SetRe2CardArt(0);
+    pe_re_card_art_free(&s_card->art);
+    free(s_card);
+    s_card = NULL;
+}
+
+int pe_re_stage_card_open(void) {
+    card_close();
+    if (strncmp(s_walk.room_id, "re2:", 4)) return 0;            /* RE2's screen for RE2's rooms */
+    uint8_t *bg = NULL, *font = NULL;
+    unsigned bw = 0, bh = 0, fw = 0, fh = 0;
+    if (!pe_re_stage_title_picture("re2:card/bg", 0, &bg, &bw, &bh) ||
+        !pe_re_stage_title_picture("re2:font/st1", 0, &font, &fw, &fh) || !(s_card = calloc(1, sizeof *s_card)) ||
+        pe_re_card_art_init(&s_card->art, bg, bw, bh, font, fw, fh)) {
+        if (s_card) pe_mod_log(NULL, "re play: the RE2 save screen's pictures aren't the sizes RE2 uses");
+        free(bg);
+        free(font);
+        free(s_card);
+        s_card = NULL;
+        return 0;                                                   /* PE's card screen */
+    }
+    free(bg);
+    RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
+    DrawSync(0);
+    StoreImage(&r, s_card->saved);
+    DrawSync(0);
+    s_card->on = 1;
+    Menu_SetRe2CardArt(1);
+    return 1;
+}
+
+static void card_view(const Re2CardView *native, PeReCardView *v) {
+    memset(v, 0, sizeof *v);
+    v->port = native->port, v->cursor = native->cursor, v->top = native->top, v->busy = native->busy;
+    v->blink = (int)(s_card->tick >> 4 & 1);
+    for (int i = 0; native->port >= 0 && i < PE_RE_CARD_FILES; i++) {
+        PeReCardFile *f = &v->files[i];
+        const MemCardSaveSlot *slot = MemCard_GetSlot((unsigned)native->port, i);
+        const char *where = MemCard_GetImportedLocation((unsigned)native->port, i);
+        if (!slot || slot->state == MEMCARD_SLOT_EMPTY) continue;
+        if (slot->state != MEMCARD_SLOT_OCCUPIED) { f->state = PE_RE_CARD_UNUSABLE; continue; }
+        if (!where) { f->state = PE_RE_CARD_OTHER; continue; }
+        f->state = PE_RE_CARD_REPLAY;
+        f->player = MemCard_GetImportedPlayer((unsigned)native->port, i) == 1;
+        if (!strncmp(where, "RE2 ", 4)) where += 4;
+        snprintf(f->place, sizeof f->place, "%s", where);
+    }
+}
+
+/* The card screen this frame: 1 while it's up (the room isn't drawn), 0 once PE's dialog has closed. */
+static int card_frame(PeHookFieldBackground *b) {
+    Re2CardView native;
+    if (!Menu_GetRe2CardView(&native)) {
+        card_close();
+        return 0;
+    }
+    if (b->stage == 0) return 1;
+    if (b->slot < 0 || b->slot > 1 || !b->ordering) return 1;
+    PeReCardView v;
+    s_card->tick++;
+    card_view(&native, &v);
+    if (!s_card->drawn || memcmp(&v, &s_card->last, sizeof v)) {
+        pe_re_card_draw(&s_card->art, &v, s_card->frame);
+        RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
+        DrawSync(0);
+        LoadImage(&r, s_card->frame);
+        DrawSync(0);
+        s_card->last = v, s_card->drawn = 1;
+    }
+    RenderTexturedQuad *q = s_card->quads[b->slot];
+    picture_quad(&q[0], 0, PIC_TOP, PIC_SPLIT, PIC_TOP + FIELD_H);
+    picture_quad(&q[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
+    link_quad(&((RenderNativeTag *)b->ordering)[0], &q[0]);        /* in front of the whole field */
+    link_quad(&((RenderNativeTag *)b->ordering)[0], &q[1]);
+    return 1;
+}
+
 /* Move a quad's screen corners (the screen shake); its texture stays as it was. */
 static void shift_quad(RenderTexturedQuad *q, int dx, int dy) {
     if (!dx && !dy) return;
@@ -3416,6 +3520,7 @@ void pe_re_stage_battle_bolt(double x0, double z0, double x1, double z1, int fra
 static int on_background(void *ctx, void *user) {
     (void)user;
     PeHookFieldBackground *b = ctx;
+    if (s_card && card_frame(b)) return 1;            /* RE2's save screen in place of PE's */
     if (s_door_scene) {                                /* a door's scene in place of the room */
         if (b->stage == 0) return 1;
         if (b->slot < 0 || b->slot > 1 || !b->ordering) return 1;
@@ -3538,6 +3643,7 @@ static int on_background(void *ctx, void *user) {
 /* PE loaded another room of its own: its pages are already in VRAM, so just stop. */
 static int on_scene(void *ctx, void *user) {
     (void)ctx, (void)user;
+    card_close();
     s_door_scene = 0, s_scene_door_count = 0;
     clear_movie();
     backdrop_off(0);                                   /* a new room's pages and camera are coming */
