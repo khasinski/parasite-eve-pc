@@ -29,6 +29,9 @@ typedef struct {
     PeBlob model, tex, day[9], rooms;
     u32 nrooms;
     int gun_part;
+    u32 texture;            /* its place in the shared texture memory (pe1_skin_texture.h), 0: none */
+    u16 *faces;             /* the model's faces' own page and palette words, once it has been moved there */
+    int idle;               /* frames its place has gone unused */
 } PeSkin;
 
 static PeSkin s_skin[PE_MAX_SKINS];

@@ -16,8 +16,10 @@
  * them in g_GameState.bank_slots / bank_rows, so a skin goes in the same way, pointing at our copy
  * in host memory -- nothing in the game's own buffers is overwritten (the day blob's stream tables
  * feed the battle loader and stay the game's):
- *   - Aya's model load (PE_HOOK_PLAYER_BANK): at the texture upload (entity_texture_phase 3) the
- *     game's own texture blob is kept, and a worn skin's TIMs go to VRAM instead of Aya's;
+ *   - Aya's model load (PE_HOOK_PLAYER_BANK): at the texture upload (entity_texture_phase 3) a worn
+ *     skin's texture goes to an extra page of the host's texture memory, beside Aya's own, and its
+ *     model is pointed there (pe1_skin_texture.h). With no extra pages (an older renderer) its TIMs
+ *     go to VRAM instead of Aya's, whose texture blob is kept to put back;
  *   - before her actor takes its model and rows (PE_HOOK_PLAYER_ROWS), and every frame (day changes
  *     and battles re-resolve the game's rows), bank_slots[0] and the rows point at the skin;
  *   - the weapon follows the skin's own hand part (meta.bin), room animations (door opening, room
@@ -49,6 +51,7 @@
 #include "pe1/scene_room_load.h"
 #include "pe1/field_actor.h"
 #include "pe1_skin_rows.h"
+#include "pe1_skin_texture.h"
 
 #define PE_FILE_MAX      0x400000u   /* rooms.bin is ~800 KB */
 #define PE_GUN_AYA       0x12        /* Aya's right hand, second finger segment */
@@ -59,8 +62,9 @@
 
 static PeBlob s_game_tex;               /* the game's own player textures, kept at its upload */
 static int s_game_tex_bank = -1;
-static PeSkin *s_tex;                   /* whose textures are in VRAM: NULL the game's */
-static int s_tex_known;
+static PeSkin *s_tex;                   /* whose textures are ready to draw with: NULL the game's */
+static int s_tex_known;                 /* 0: a save was loaded, VRAM may hold anything */
+static PeSkin *s_over;                  /* no extra pages: the skin whose TIMs are over Aya's in VRAM */
 static PeSkin *s_pointed;               /* the skin bank_slots / rows point at, or NULL */
 static int s_gun_written = -1;
 static int s_instant;                   /* F1: swap in place (off until it is proven in game) */
@@ -249,10 +253,12 @@ void pe1_skin_invalidate_cache(const char *folder) {
         if (folder && strcmp(k->folder, folder) != 0) continue;
         if (s_pointed == k) s_pointed = NULL;
         if (s_tex == k) { s_tex = NULL; s_tex_known = 0; }
+        if (s_over == k) { s_over = NULL; s_tex_known = 0; }
+        pe_skin_texture_forget(k);
         free(k->tex.data);   k->tex.data = NULL;   k->tex.size = 0;
         free(k->model.data); k->model.data = NULL; k->model.size = 0;
         free(k->rooms.data); k->rooms.data = NULL; k->rooms.size = 0;
-        for (int d = 0; d < 8; ++d) { free(k->day[d].data); k->day[d].data = NULL; k->day[d].size = 0; }
+        for (int d = 0; d <= 8; ++d) { free(k->day[d].data); k->day[d].data = NULL; k->day[d].size = 0; }
         k->nrooms = 0;
         k->checked = 0;
         k->present = 0;
@@ -335,15 +341,29 @@ static void pe_keep_game_textures(void) {
     s_game_tex_bank = g_SceneAreaType;
 }
 
-/* Put `k`'s textures (NULL: the game's) in VRAM; 0 if the game's aren't at hand. */
+/* Have `k`'s textures (NULL: the game's) ready to draw with; 0 if the game's aren't at hand. */
 static int pe_textures(PeSkin *k) {
-    if (s_tex_known && s_tex == k) return 1;
-    if (k) pe_upload(&k->tex);
-    else if (s_game_tex.data && s_game_tex_bank == g_GameState.loaded_entity_bank) pe_upload(&s_game_tex);
-    else return 0;
+    if (!k || !pe_skin_texture_take(k)) {
+        if (!s_tex_known || s_over != k) {
+            if (k) pe_upload(&k->tex);
+            else if (s_game_tex.data && s_game_tex_bank == g_GameState.loaded_entity_bank) pe_upload(&s_game_tex);
+            else return 0;
+        }
+        s_over = k;
+        s_tex_known = 1;
+    }
     s_tex = k;
-    s_tex_known = 1;
     return 1;
+}
+
+/* Places of skins no longer worn, given back once nothing drawn with them is on the screen. */
+static void pe_release_unworn(void) {
+    int i;
+    for (i = 0; i < s_skins; ++i) {
+        PeSkin *k = &s_skin[i];
+        if (!k->texture || k == s_tex || k == s_pointed) k->idle = 0;
+        else if (++k->idle > 4) pe_skin_texture_release(k);
+    }
 }
 
 /* The weapon model follows the player's part animation_id (0x12, Aya's hand). */
@@ -476,7 +496,7 @@ static void pe_mirror(void) {
     if (!s_mirror) s_mirror_own = m->render_object;
     tmp = m->render_object;
     shadow = want->shadow_radius;                               /* the setup clears it in the shared header */
-    Render_SetupEntityPrims(&tmp, want, s_mirror_buf, 0x3C0, 0x100, 0, 0x1C0, 2, &setup, 1);
+    Render_SetupEntityPrims(&tmp, want, s_mirror_buf, 0x3C0, 0x100, 0, 0x1C0, 0, &setup, 1);   /* 0: its faces name their place */
     want->shadow_radius = shadow;
     pe_mirror_fields(&m->render_object, &tmp);
     s_mirror = m;
@@ -502,7 +522,7 @@ static int pe_on_player_bank(void *ctx, void *user) {
     if (g_GameState.entity_texture_phase == 0 && !(g_GameState.flags & PE_NEW_BUNDLE)) {
         /* Unknown after a load (VRAM may hold anything), or the game's not at hand: let the game
          * load its bundle again, through the upload above. */
-        if (!s_tex_known || (s_tex != k && !pe_textures(k))) {
+        if (!s_tex_known || !pe_textures(k)) {
             g_GameState.flags |= PE_NEW_BUNDLE;
             g_GameState.story_day_flags |= 1u;               /* a new bundle needs its own rows */
         }
@@ -510,7 +530,7 @@ static int pe_on_player_bank(void *ctx, void *user) {
     return 0;
 }
 
-/* The game just read Aya's texture blob: keep it, and put a worn skin's TIMs in VRAM instead. */
+/* The game just read Aya's texture blob. A worn skin's goes beside it, or (no extra pages) in its place. */
 static int pe_on_player_textures(void *ctx, void *user) {
     PeSkin *k;
     (void)user;
@@ -519,9 +539,15 @@ static int pe_on_player_textures(void *ctx, void *user) {
     k = pe_can_apply() ? pe_wanted() : NULL;
     s_tex = k;
     s_tex_known = 1;
+    s_over = NULL;
     if (!k) return 0;
+    if (pe_skin_texture_take(k)) {
+        pe_log("skin", "%s textures in, extra page", k->folder);
+        return 0;                                             /* the game puts Aya's in their place */
+    }
     pe_upload(&k->tex);
-    pe_log("skin", "%s textures in", k->folder);
+    s_over = k;
+    pe_log("skin", "%s textures in, over Aya's", k->folder);
     return 1;                                                 /* the game skips Aya's */
 }
 
@@ -547,6 +573,7 @@ static int pe_on_frame(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     if (!pe_game_loaded()) return 0;
+    pe_release_unworn();
     k = pe_can_apply() ? pe_wanted() : NULL;
     pe_keep_rooms();
     if (!s_tex_known && !k) return 0;                   /* nothing to put on; the next load tells us */
@@ -574,7 +601,7 @@ static int pe_on_load(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     s_tex_known = 0;
-    s_tex = s_pointed = s_room_pack = NULL;
+    s_tex = s_over = s_pointed = s_room_pack = NULL;
     s_fitting = 0;
     s_mirror = NULL;
     s_gun_written = -1;

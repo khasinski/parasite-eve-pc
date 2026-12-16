@@ -100,17 +100,19 @@ enemies, and for
 
 ### Costumes
 
-[pe1_skin_loader.c](../mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c). Costume
-fitting is still being worked on in `feat/costume-fit`, so agree on who edits
-these files first.
+[pe1_skin_loader.c](../mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c) and
+[pe1_skin_texture.h](../mods/pe_wardrobe/adapters/pe1/pe1_skin_texture.h).
 
-- [ ] Ask the manager for the worn costume's texture, and draw Aya with it. Her
-      own texture stays loaded underneath, so taking a costume off needs no
-      reload.
-- [ ] Check everything else that uses Aya's texture: mirrors, battles, and
-      places where the game changes her colours.
+- [x] Ask the manager for the worn costume's texture, and draw Aya with it. Her
+      own texture stays loaded, so taking a costume off doesn't load it again.
+      Without extra pages the costume goes over hers, as before.
+- [x] Check everything else that uses Aya's texture: mirrors, battles, fades,
+      and loading a save.
+- [ ] Decide whether "Instant swap" can be on by default. It is off, so the room
+      still reloads when a costume changes.
 - [ ] Then let a costume use more than one 256 x 255 page, and build the four
-      RE2 outfits that are too big today.
+      RE2 outfits that are too big today. This changes the costume builder, so
+      agree with the costume work (`feat/costume-fit`) first.
 
 ### Opera scene weapon
 
