@@ -190,9 +190,9 @@ static void test_full_stub_host(const char *store) {
     CHECK(st->saw_shadows && st->shadow_count == 1 && st->last_shadow_work == 0 &&
           st->last_shadow_rgb[0] == 0x40 && st->last_shadow_rgb[1] == 0x30 && st->last_shadow_rgb[2] == 0x20 &&
           st->last_shadow_half_x == 300 && st->last_shadow_half_z == 250);
-    CHECK(st->saw_doors && st->door_count == 1 && !strcmp(st->last_door_asset, "re2:object/100-5") &&
-          st->last_door_pos[0] == 100 && st->last_door_pos[1] == 0 && st->last_door_pos[2] == -200 &&
-          st->last_door_dir_y == 0x400);
+    /* The room's script ran a Door_model_set: a door file's command, drawn only in a door's scene
+     * (pe_re_door), so the room sends none. */
+    CHECK(!st->saw_doors && st->door_count == 0 && !st->saw_door_scene);
     CHECK(st->saw_room_light && st->room_light_active &&
           st->last_light_ambient[0] == 50 && st->last_light_ambient[1] == 60 && st->last_light_ambient[2] == 70 &&
           st->last_light0_rgb[0] == 200 && st->last_light0_rgb[1] == 100 && st->last_light0_rgb[2] == 50 &&

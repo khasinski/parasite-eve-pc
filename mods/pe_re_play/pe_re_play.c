@@ -950,12 +950,10 @@ static void show_fades(int off) {
             h->set_room_light(NULL);
     }
     if (RE_HOST_HAS(h, set_door_models)) {
-        PeReDoorModelDraw doors[PE_RE_DOOR_MODELS];
-        const int n = off ? 0 : pe_re_scd_door_models(&s_session.run, doors, PE_RE_DOOR_MODELS);
-        for (int i = 0; i < n; i++)        /* the room's objects (pe_src_re2 section 10 reader) */
-            snprintf(doors[i].asset, sizeof doors[i].asset, "%s:object/%x%02x-%u", s_session.game->game,
-                     (unsigned)s_session.stage + 1, (unsigned)s_session.room, (unsigned)doors[i].model);
-        h->set_door_models(n ? doors : NULL, n);
+        /* None in a room. In RE2 Door_model_set is a door file's command: its models are the door file's
+         * own and are drawn only in the door's scene (DOOR.C Door_Trans), which pe_re_door plays. A room
+         * script that ran one used to put a room object up as a stand-in, at the wrong place. */
+        h->set_door_models(NULL, 0);
     }
     if (RE_HOST_HAS(h, set_part_fx)) {
         PeRePartFx fx[PE_RE_PART_FX_MAX];
@@ -1725,7 +1723,7 @@ static int on_frame(void *ctx, void *user) {
     case PE_RE_ROOM:                             /* the door's transition puts the next room up at black */
         s_room_reported = 0;
         re_host()->set_placements(NULL, 0);
-        pe_re_door_begin(s_session.game->game, &s_session.door);
+        pe_re_door_begin(s_session.game->game, s_store, &s_session.door, &s_session.progress.flags);
         snprintf(s_status, sizeof s_status, "Through the door to %x-%02X.%s%s", (unsigned)s_session.stage + 1,
                  (unsigned)s_session.room, s_session.said[0] ? " " : "", s_session.said);
         break;

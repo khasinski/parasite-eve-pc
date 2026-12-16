@@ -39,7 +39,7 @@ enum {
     OP_MIZU_DIV_SET = PE_RE2_OP_MIZU_DIV_SET, OP_SCR_MOVE = PE_RE2_OP_SCE_SCR_MOVE, OP_LINE_START = PE_RE2_OP_SCE_LINE_START, OP_LINE_MAIN = PE_RE2_OP_SCE_LINE_MAIN, OP_LINE_END = PE_RE2_OP_SCE_LINE_END,
     OP_DOOR_MODEL_SET = PE_RE2_OP_DOOR_MODEL_SET, OP_ESPR_CONTROL = PE_RE2_OP_SCE_ESPR_CONTROL, OP_ESPR_TASK = PE_RE2_OP_SCE_ESPR_TASK, OP_ESPR3D_ON = PE_RE2_OP_SCE_ESPR3D_ON,
     OP_ESPR3D_ON2 = PE_RE2_OP_SCE_ESPR3D_ON2, OP_VIB_SET0 = PE_RE2_OP_VIB_SET0, OP_VIB_SET1 = PE_RE2_OP_VIB_SET1, OP_VIB_FADE_SET = PE_RE2_OP_VIB_FADE_SET, OP_ST_MAP_HINT = PE_RE2_OP_ST_MAP_HINT,
-    OP_ITEM_AOT_SET2 = PE_RE2_OP_ITEM_AOT_SET2, OP_SCE_EM_SET2 = PE_RE2_OP_SCE_EM_SET2
+    OP_ITEM_AOT_SET2 = PE_RE2_OP_ITEM_AOT_SET2, OP_SCE_EM_SET2 = PE_RE2_OP_SCE_EM_SET2, OP_SE_ON = PE_RE2_OP_SE_ON
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -74,6 +74,7 @@ typedef struct {
     const PeReScdHost *host;
     PeReScdRun *run;
     int budget;
+    int door;                                  /* a door file's script (DOOR.C): tasks 10-13 are run->task[0-3] */
 } Vm;
 
 /* procedure `proc` of script `script` (0 init, 1 main): where it starts in the room file, or 0 */
@@ -201,7 +202,12 @@ static void task_start(PeReScdTask *t, uint32_t pc) {      /* Event_init */
 }
 
 static void exec_task(Vm *vm, unsigned level, unsigned proc) {   /* Event_exec: 10 and up = the first free 2-9 */
-    if (level >= PE_RE_TASKS)
+    if (vm->door) {                                    /* the door's own: 14 and up = the first free 10-13 */
+        if (level >= 14)
+            for (level = 10; vm->run->task[level - 10].status && level != 13; level++) {}
+        if (level < 10 || level > 13) return;
+        level -= 10;
+    } else if (level >= PE_RE_TASKS)
         for (level = 2; vm->run->task[level].status && level != PE_RE_TASKS - 1; level++) {}
     PeReScdTask *t = &vm->run->task[level];
     memset(t, 0, sizeof *t);
@@ -525,7 +531,12 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_EVT_NEXT: t->pc += 1; return YIELD;
     case OP_EVT_CHAIN: task_start(t, proc_start(vm, 1, ins[3])); return CONTINUE;
     case OP_EVT_EXEC: t->pc += 4; exec_task(vm, ins[1], ins[3]); return CONTINUE;
-    case OP_EVT_KILL: if (ins[1] < PE_RE_TASKS) vm->run->task[ins[1]].status = 0; t->pc += 2; return CONTINUE;
+    case OP_EVT_KILL: {                                    /* a door's script names its tasks 10-13 */
+        const unsigned k = vm->door ? ins[1] - 10u : ins[1];
+        if (k < (vm->door ? 4u : PE_RE_TASKS)) vm->run->task[k].status = 0;
+        t->pc += 2;
+        return CONTINUE;
+    }
     case OP_GOSUB: {
         const uint32_t to = proc_start(vm, 1, ins[1]);
         t->pc += 2;
@@ -951,7 +962,13 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case 0x36: /* Se_on, room sound bank */
+    case OP_SE_ON:                                         /* SCE2.C Se_on: bank ins[1], sound ins[2] */
+        if (vm->door && ins[1] == 0) {                     /* a door's script: its file's bank, loaded as bank 0
+                                                            * (DOOR.C Door_snd_trans) */
+            if (vm->run->door_se_count < sizeof vm->run->door_se) vm->run->door_se[vm->run->door_se_count++] = ins[2];
+            t->pc += n;
+            return CONTINUE;
+        }
         if (ins[1] != 2 || vm->run->sound_count >= sizeof vm->run->sound_cues) goto unsupported;
         vm->run->sound_cues[vm->run->sound_count++] = ins[2];
         t->pc += n;
@@ -1262,10 +1279,12 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_DOOR_MODEL_SET: {                              /* DOOR.C Door_model_set: door model ins[1] */
         if (ins[1] < PE_RE_DOOR_MODELS) {
             PeReDoorModel *d = &vm->run->looks.door[ins[1]];
+            const uint16_t ramp = d->ramp;                 /* DOOR_WORK.Free: Door_model_init leaves it */
             *d = (PeReDoorModel){.set = 1, .id = ins[2], .type = ins[3], .be = ins[4], .model = ins[5],
-                                 .attr2 = (uint16_t)le16(ins + 6), .attr = s16(ins + 8)};
+                                 .attr2 = (uint16_t)le16(ins + 6), .attr = s16(ins + 8), .ramp = ramp, .rgb = 0x80};
             int16_t *w = vm->run->works[work_slot(5, ins[1])];   /* its work: work_set type 5 reads it */
-            w[0] = 1;
+            w[0] = ins[4];                                 /* Be_flg as the record gives it: 0 isn't drawn */
+            if (d->attr2 & 0x800) vm->run->door_close_sound = 1;   /* pDoor->Sound_flg: Door_exit's closing sound */
             for (int k = 0; k < 3; k++) {
                 d->pos[k] = s16(ins + 10 + 2 * k), d->dir[k] = s16(ins + 16 + 2 * k);
                 w[PE_RE_MEMBER_POS_X + k] = d->pos[k], w[14 + k] = d->dir[k];
@@ -1402,6 +1421,7 @@ static int setup(Vm *vm, const PeImpRoomLogic *l, PeReFlags *flags, const PeReSc
     const uint8_t *rdt = pe_imp_logic_section(l, PE_IMP_LOGIC_RDT0, NULL, &size);
     if (!rdt) return 0;
     vm->rdt = rdt, vm->size = size, vm->flags = flags, vm->host = host, vm->run = run, vm->budget = budget;
+    vm->door = 0;
     return 1;
 }
 
@@ -1962,6 +1982,19 @@ static void enemy_standins(PeReScdRun *run, const PeReFlags *flags) {
     }
 }
 
+static void step_fades(PeReScdRun *run) {
+    for (int i = 0; i < PE_RE_FADES; i++) {                /* MAIN.C System_trans: the tile, then the step */
+        PeReFade *f = &run->fade[i];
+        f->shown = f->on && f->kido >= 0;
+        if (!f->shown) continue;
+        const uint8_t level = (uint8_t)(f->kido >> 7);
+        f->rgb[0] = f->mask & 4 ? level : 0;
+        f->rgb[1] = f->mask & 2 ? level : 0;
+        f->rgb[2] = f->mask & 1 ? level : 0;
+        f->kido = (int16_t)(f->kido + f->add);             /* past the top it wraps below 0: off */
+    }
+}
+
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     Vm vm;
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
@@ -2000,16 +2033,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     run->movie_task = 0;
     schedule(&vm);
     work_clr(flags);
-    for (int i = 0; i < PE_RE_FADES; i++) {                /* MAIN.C System_trans: the tile, then the step */
-        PeReFade *f = &run->fade[i];
-        f->shown = f->on && f->kido >= 0;
-        if (!f->shown) continue;
-        const uint8_t level = (uint8_t)(f->kido >> 7);
-        f->rgb[0] = f->mask & 4 ? level : 0;
-        f->rgb[1] = f->mask & 2 ? level : 0;
-        f->rgb[2] = f->mask & 1 ? level : 0;
-        f->kido = (int16_t)(f->kido + f->add);             /* past the top it wraps below 0: off */
-    }
+    step_fades(run);
     for (int m = 0; m < 2; m++) {                          /* PAD.C SetPadActData: the strongest request */
         uint8_t top = 0;                                   /* past its delay drives the motor */
         for (int i = 0; i < PE_RE_VIB_REQS; i++) {
@@ -2315,10 +2339,67 @@ int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max
         out[count++] = (PeReDoorModelDraw){
             .index = (uint8_t)i, .model = d->model,
             .x = (int16_t)place[0], .y = (int16_t)place[1], .z = (int16_t)place[2],
-            .dir_x = rot[0], .dir_y = rot[1], .dir_z = rot[2]
+            .dir_x = rot[0], .dir_y = rot[1], .dir_z = rot[2],
+            .attr2 = d->attr2, .rgb = d->rgb ? d->rgb : (d->attr2 & 0x100 ? 0 : 0x80)
         };
     }
     return count;
+}
+
+/* The door file's script: from after the scene's two offsets up to the first thing they point at. */
+static int door_script(const uint8_t *scene, uint32_t size, uint32_t *len) {
+    if (!scene || size < 10) return 0;
+    uint32_t end = size;
+    for (int k = 0; k < 2; k++) {
+        const uint32_t at = le16(scene + 4 * k) | le16(scene + 4 * k + 2) << 16;
+        if (at > 8 && at < end) end = at;
+    }
+    *len = end - 8;
+    return *len >= 2;
+}
+
+static int door_setup(Vm *vm, const uint8_t *scene, uint32_t size, PeReFlags *flags, const PeReScdHost *host,
+                      PeReScdRun *run, int budget) {
+    uint32_t len;
+    if (!flags || !door_script(scene, size, &len)) return 0;
+    vm->rdt = scene, vm->size = 8 + len, vm->flags = flags, vm->host = host, vm->run = run, vm->budget = budget;
+    vm->door = 1;
+    return 1;
+}
+
+int pe_re_scd_door_start(const uint8_t *scene, uint32_t size, PeReFlags *flags, const PeReScdHost *host,
+                         PeReScdRun *out) {
+    Vm vm;
+    memset(out, 0, sizeof *out);
+    out->message = -1;
+    if (!door_setup(&vm, scene, size, flags, host, out, BUDGET_ENTRY)) return 0;
+    out->sec[1] = 8, out->len[1] = vm.size - 8;                /* Sce.pCScd: the door's script */
+    task_start(&out->task[0], proc_start(&vm, 1, 0));          /* Door_init: Event_init(task 10, 0) */
+    out->task[0].proc = 0;
+    out->ran = out->task[0].status != 0;
+    return out->ran;
+}
+
+int pe_re_scd_door_tick(const uint8_t *scene, uint32_t size, PeReFlags *flags, const PeReScdHost *host,
+                        PeReScdRun *run) {
+    Vm vm;
+    if (!run->ran || !door_setup(&vm, scene, size, flags, host, run, BUDGET_TICK)) return 0;
+    if (!run->task[0].status) return 0;                        /* Door_move: while task 10 runs */
+    run->ticks++;
+    run->shake_dx = run->shake_dy = 0;
+    schedule(&vm);                                             /* Door_scheduler_main */
+    for (int i = 0; i < PE_RE_DOOR_MODELS; i++) {              /* Door_Trans, for each drawn door */
+        PeReDoorModel *d = &run->looks.door[i];
+        if (!d->set || !run->works[work_slot(5, i)][0]) continue;
+        if ((d->attr2 & 0x400) && run->door_frames == d->type)  /* DoorSort: at frame Type it changes layer */
+            d->attr2 = (uint16_t)((d->attr2 & 0xC0) == 0xC0 ? d->attr2 & 0xFF7F : d->attr2 | 0x80);
+        if (!(d->attr2 & 0x100)) continue;                     /* its brightness ramp */
+        d->ramp = (uint16_t)((d->ramp + 8) & 0x1FF);
+        d->rgb = (uint16_t)(d->ramp & 0x100 ? 0x100 - (d->ramp & 0xFF) : d->ramp & 0xFF);
+    }
+    step_fades(run);
+    run->door_frames++;                                        /* pDoor->Ctr2 */
+    return run->task[0].status != 0;
 }
 
 int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]) {

@@ -40,6 +40,8 @@ struct PeReRoomLight;
 void pe_re_stage_set_effects(const PeImpRoomLogic *logic, const struct PeReEffect *effects, int count);
 void pe_re_stage_set_shadows(const struct PeReActorShadow *shadows, int count);
 void pe_re_stage_set_door_models(const struct PeReDoorModelDraw *doors, int count);
+/* A door's scene (ReHost.door_scene): black in place of the room, the door file's models in front. */
+void pe_re_stage_door_scene(int on, const struct PeReDoorModelDraw *doors, int count);
 void pe_re_stage_set_room_light(const struct PeReRoomLight *light);
 int pe_re_stage_climb(int pressed, const char *asset, unsigned player);
 int pe_re_stage_to_ledge(int *camera);

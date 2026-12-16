@@ -3,5 +3,6 @@
 # differs: compared, and RE-Play does something else (on purpose, or until it's fixed); say what.
 # Anything not listed is "not checked". Run tools/re2_decomp_tables.py after editing.
 0x08	checked	record size 2 (was 1 in RE-Play's reader)
-0x4D	differs	record layout matches; the game takes the model from the door file's own list (DOOR.C Door_model_init, run by the door scripts), RE-Play from the room's objects
+0x36	differs	bank 2 (the room's) and, in a door's script, bank 0 (the door file's, DOOR.C Door_snd_trans); the PC door file keeps no EDT, so sound n is taken as wave n + 1 (a guess, unchecked in game)
+0x4D	differs	record layout matches; drawn only in a door's scene (pe_re_door), as the door file's model Model_no (DOOR.C Door_model_init: its triangle object; DoorSort draws no quads); Be_flg as given, Sound_flg for attr2 0x800, the 0x100 ramp and the 0x400 layer change as Door_Trans and DoorSort; not copied: 0x2000's z scale, 0x20's subdivision
 0x6E	checked	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*

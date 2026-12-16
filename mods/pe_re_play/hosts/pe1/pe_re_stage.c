@@ -2547,6 +2547,159 @@ static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade
     }
 }
 
+/* A door's scene (pe_re_door; RE2 DOOR.C): black in place of the room, and the door file's own models
+ * seen from the door's fixed camera. */
+#define DOOR_EYE_X 10000.0               /* DOOR.C Door_camera: the eye at x 10000 looking at the origin */
+#define DOOR_SCREEN 290.0                /* Door_init: SetGeomScreen(0x122) */
+static int s_door_scene;
+static PeReDoorModelDraw s_scene_doors[PE_RE_DOOR_MODELS];
+static int s_scene_door_count;
+static BlackoutTile s_door_black[2];
+typedef struct { uintptr_t packet; uint32_t key; } DoorSceneTri;
+static DoorSceneTri s_door_tris[PE_RE_DOOR_MODELS * DOOR_TRIANGLES];
+
+/* The room camera's basis (prepare_camera) for that eye: right +z, down +y, forward -x. */
+static int project_door_point(const double p[3], double screen[3]) {
+    const double forward = DOOR_EYE_X - p[0];
+    if (forward < 1) return 0;
+    screen[0] = PIC_W / 2 + DOOR_SCREEN * p[2] / forward;
+    screen[1] = FIELD_H / 2 + DOOR_SCREEN * p[1] / forward;
+    screen[2] = forward;
+    return fabs(screen[0]) < 1024 && fabs(screen[1]) < 1024;
+}
+
+void pe_re_stage_door_scene(int on, const PeReDoorModelDraw *doors, int count) {
+    s_door_scene = on != 0;
+    if (!on || !doors || count <= 0) {
+        s_scene_door_count = 0;
+        return;
+    }
+    if (count > PE_RE_DOOR_MODELS) count = PE_RE_DOOR_MODELS;
+    memcpy(s_scene_doors, doors, (size_t)count * sizeof *doors);
+    s_scene_door_count = count;
+    for (int d = 0; d < count; d++)
+        if (doors[d].index < PE_RE_DOOR_MODELS && doors[d].asset[0]) load_door_mesh(doors[d].index, doors[d].asset);
+}
+
+static int door_tri_order(const void *a, const void *b) {
+    const uint32_t ka = ((const DoorSceneTri *)a)->key, kb = ((const DoorSceneTri *)b)->key;
+    return ka < kb ? -1 : ka > kb;
+}
+
+/* Door_Trans and DoorSort: each door's model `model` (its triangle object; DoorSort draws no quads),
+ * rotated by its angles at its place, front faces only, lit by the door's three lights over an ambient
+ * of 0x44 (0x88 with attr2 0x1000), times its colour (0x80 as made). Drawn after the black, far to near,
+ * attr2's layer first: 0x40 (G.pOt2, drawn before G.pOt1), then 0x80 (G.pOt1's far band), then the rest. */
+static void draw_door_scene(RenderNativeTag *ordering, int slot) {
+    static const double light[3][3] = {{400, 800, -500}, {-1800, -1000, -2700}, {3500, 6700, 1200}};
+    static const int corner[3] = {0, 1, 2};
+    int used = 0;
+    for (int d = 0; d < s_scene_door_count; d++) {
+        const PeReDoorModelDraw *door = &s_scene_doors[d];
+        const int i = door->index;
+        if (i >= PE_RE_DOOR_MODELS || !s_door_mesh[i].loaded) continue;
+        const PeImpModel *model = &s_door_mesh[i].model;
+        if (door->model >= model->parts) continue;
+        if (!s_door_mesh[i].texture && !s_door_mesh[i].texture_failed) {
+            char label[24];
+            snprintf(label, sizeof label, "door model %d", i);
+            s_door_mesh[i].texture = upload_model_texture(model, label);
+            s_door_mesh[i].texture_failed = !s_door_mesh[i].texture;
+        }
+        const int16_t angle[3] = {door->dir_x, door->dir_y, door->dir_z};
+        PeM3 rm;
+        re2_rotation(angle, rm);
+        const double ambient = (door->attr2 & 0x1000 ? 0x88 : 0x44) * 16.0;
+        const unsigned layer = door->attr2 & 0xC0;
+        const uint32_t rank = layer == 0x40 ? 0 : layer == 0x80 ? 1 : 2;
+        const PeImpPart *part = &model->part[door->model];
+        int emitted = 0;
+        for (uint32_t j = 0; j < part->tris && emitted < DOOR_TRIANGLES; j++) {
+            const PeImpFace *f = &part->tri[j];
+            double screen[3][3], lit = 0;
+            int visible = 1;
+            for (int k = 0; k < 3 && visible; k++) {
+                double world[3], normal[3] = {0}, length = 0;
+                for (int a = 0; a < 3; a++) {
+                    world[a] = rm[a][0] * f->v[k][0] + rm[a][1] * f->v[k][1] + rm[a][2] * f->v[k][2];
+                    normal[a] = rm[a][0] * f->n[k][0] + rm[a][1] * f->n[k][1] + rm[a][2] * f->n[k][2];
+                    length += normal[a] * normal[a];
+                }
+                world[0] += door->x, world[1] += door->y, world[2] += door->z;
+                visible = project_door_point(world, screen[k]);
+                length = sqrt(length);
+                double sum = ambient;                     /* gte_ncct: BK + LCM (all 1600) x the lights */
+                for (int l = 0; length > 0 && l < 3; l++) {
+                    const double dot = (light[l][0] * normal[0] + light[l][1] * normal[1] + light[l][2] * normal[2]) / length;
+                    if (dot > 0) sum += 1600.0 * dot / 4096.0;
+                }
+                lit += sum / 3.0;
+            }
+            if (!visible) continue;
+            const double *a = screen[0], *e = screen[1], *c = screen[2];
+            if ((e[0] - a[0]) * (c[1] - a[1]) - (e[1] - a[1]) * (c[0] - a[0]) < 0) continue;   /* gte_nclip: a back face */
+            if ((a[0] < 0 && e[0] < 0 && c[0] < 0) || (a[0] >= PIC_W && e[0] >= PIC_W && c[0] >= PIC_W) ||
+                (a[1] < 0 && e[1] < 0 && c[1] < 0) || (a[1] >= FIELD_H && e[1] >= FIELD_H && c[1] >= FIELD_H)) continue;
+            const double depth = (a[2] + e[2] + c[2]) / 3;
+            if (depth < 256) continue;                    /* DoorSort links none with its OTZ under 64 */
+            const double tint = door->rgb * lit / 4096.0;
+            const u8 tone = (u8)(tint > 255 ? 255 : tint < 0 ? 0 : tint);
+            const uint32_t far = depth >= 65535 ? 0 : 65535u - (uint32_t)depth;
+            const uint32_t key = rank << 16 | far;        /* the order they're drawn in */
+            unsigned clut, u_shift = 0;
+            const RECT *area;
+            const FieldTexture *texture = s_door_mesh[i].texture;
+            if (texture && field_face_texture(model, f, corner, s_door_mesh[i].first_page, s_door_mesh[i].first_palette,
+                                              texture, &clut, &area, 0, &u_shift)) {
+                const unsigned u_offset = (unsigned)(area->x % 64) * 2, v_offset = (unsigned)area->y % 256;
+                FieldTexturedTriangle *packet = &s_door_tex_packets[slot][i][emitted++];
+                *packet = (FieldTexturedTriangle){
+                    .color.bytes = {tone, tone, tone, 0x24},
+                    .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+                    .x1 = (uint16_t)(int)lround(e[0]), .y1 = (uint16_t)(int)lround(e[1]),
+                    .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
+                    .u0 = u_offset + (f->uv[0][0] - u_shift) / 2, .v0 = v_offset + f->uv[0][1] / 2, .clut = clut,
+                    .u1 = u_offset + (f->uv[1][0] - u_shift) / 2, .v1 = v_offset + f->uv[1][1] / 2,
+                    .page = 0x80u | (area->x / 64) | (area->y / 256) << 4,
+                    .u2 = u_offset + (f->uv[2][0] - u_shift) / 2, .v2 = v_offset + f->uv[2][1] / 2
+                };
+                packet->tag.length = 7;
+                s_door_tris[used].packet = (uintptr_t)packet, s_door_tris[used++].key = key;
+                continue;
+            }
+            const unsigned rgb = face_colour(model, f, corner, s_door_mesh[i].first_page, s_door_mesh[i].first_palette);
+            if (!rgb) continue;
+            RenderColorTrianglePacket *packet = &s_door_packets[slot][i][emitted++];
+            *packet = (RenderColorTrianglePacket){
+                .color.bytes = {(u8)((rgb & 31) * 8 * tone / 128 > 255 ? 255 : (rgb & 31) * 8 * tone / 128),
+                                (u8)(((rgb >> 5) & 31) * 8 * tone / 128 > 255 ? 255 : ((rgb >> 5) & 31) * 8 * tone / 128),
+                                (u8)(((rgb >> 10) & 31) * 8 * tone / 128 > 255 ? 255 : ((rgb >> 10) & 31) * 8 * tone / 128), 0x20},
+                .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+                .x1 = (uint16_t)(int)lround(e[0]), .y1 = (uint16_t)(int)lround(e[1]),
+                .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1])
+            };
+            packet->tag.length = 4;
+            s_door_tris[used].packet = (uintptr_t)packet, s_door_tris[used++].key = key;
+        }
+    }
+    /* one bucket in front of the room and Aya; a bucket draws its last-linked first, so the black goes in
+     * last and the triangles nearest-drawn first */
+    RenderNativeTag *bucket = &ordering[FIELD_UI_OT_LAST + 1];
+    qsort(s_door_tris, (size_t)used, sizeof *s_door_tris, door_tri_order);
+    for (int k = used - 1; k >= 0; k--) {
+        RenderNativeTag *tag = (RenderNativeTag *)s_door_tris[k].packet;
+        tag->address = bucket->address;
+        bucket->address = s_door_tris[k].packet;
+    }
+    BlackoutTile *t = &s_door_black[slot];
+    t->tag.length = 3;
+    t->r = t->g = t->b = 0;
+    t->code = 0x60;                                    /* opaque solid black TILE */
+    t->x0 = 0, t->y0 = 0, t->w = PIC_W, t->h = FIELD_H;
+    t->tag.address = bucket->address;
+    bucket->address = (uintptr_t)t;
+}
+
 static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned shade) {
     static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
     const uint64_t vblanks = (uint32_t)Psyz_VideoVSync(-1);
@@ -3347,6 +3500,26 @@ void pe_re_stage_battle_bolt(double x0, double z0, double x1, double z1, int fra
 static int on_background(void *ctx, void *user) {
     (void)user;
     PeHookFieldBackground *b = ctx;
+    if (s_door_scene) {                                /* a door's scene in place of the room */
+        if (b->stage == 0) return 1;
+        if (b->slot < 0 || b->slot > 1 || !b->ordering) return 1;
+        RenderNativeTag *ordering = b->ordering;
+        for (int i = 0; i < 4; i++) {                  /* the door script's fades, over its models */
+            if (!s_fade[i].on) continue;
+            RenderModeTilePacket *p = &s_fade_tiles[b->slot][i];
+            memset(p, 0, sizeof *p);
+            SetDrawTPage(&p->mode, 0, 1, GetTPage(0, s_fade[i].blend, 0, 0));
+            SetTile(&p->tile);
+            MargePrim(&p->mode, &p->tile);
+            SetSemiTrans(&p->tile, 1);
+            p->tile.r0 = s_fade[i].r, p->tile.g0 = s_fade[i].g, p->tile.b0 = s_fade[i].b;
+            p->tile.x0 = 0, p->tile.y0 = 0, p->tile.w = PIC_W, p->tile.h = FIELD_H;
+            p->mode.tag.address = ordering[FIELD_UI_OT_LAST + 1].address;
+            ordering[FIELD_UI_OT_LAST + 1].address = (uintptr_t)p;
+        }
+        draw_door_scene(ordering, b->slot);
+        return 1;
+    }
     if (s_backdrop.on) {                               /* a battle in front of the room's picture */
         if (b->stage == 0) return 1;
         if (b->slot < 0 || b->slot > 1 || !b->ordering) return 0;
@@ -3456,6 +3629,7 @@ static int on_background(void *ctx, void *user) {
 /* PE loaded another room of its own: its pages are already in VRAM, so just stop. */
 static int on_scene(void *ctx, void *user) {
     (void)ctx, (void)user;
+    s_door_scene = 0, s_scene_door_count = 0;
     clear_movie();
     backdrop_off(0);                                   /* a new room's pages and camera are coming */
     s_room_light.active = 0;
@@ -3475,6 +3649,7 @@ static int on_scene(void *ctx, void *user) {
 }
 
 void pe_re_stage_hide(void) {
+    s_door_scene = 0, s_scene_door_count = 0;
     pe_re_stage_movie_stop();
     clear_actor_banks();
     pe_re_stage_scene_controls(0, 0);

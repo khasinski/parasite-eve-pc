@@ -197,6 +197,13 @@ static void stub_set_door_models(const PeReDoorModelDraw *doors, int count) {
     }
 }
 
+static void stub_door_scene(int on, const PeReDoorModelDraw *doors, int count) {
+    s.door_scene_on = on;
+    s.door_scene_count = on && doors && count > 0 ? count : 0;
+    if (on) s.saw_door_scene = 1;
+    if (s.door_scene_count) snprintf(s.last_door_scene_asset, sizeof s.last_door_scene_asset, "%s", doors[0].asset);
+}
+
 const ReHost *re_host(void) {
     static const ReHost k_full = {
         .struct_size = sizeof(ReHost),
@@ -251,6 +258,7 @@ const ReHost *re_host(void) {
         .set_shadows = stub_set_shadows,
         .set_room_light = stub_set_room_light,
         .set_door_models = stub_set_door_models,
+        .door_scene = stub_door_scene,
     };
 
     /* Minimal host: only required callbacks up through bind_lifecycle; struct_size truncated

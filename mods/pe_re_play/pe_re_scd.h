@@ -256,8 +256,11 @@ typedef struct { uint8_t cut, kind, index, axis; int16_t value; uint8_t rgb[3]; 
 typedef struct { uint8_t work; int8_t part, field; int16_t value; } PeRePartEdit;
 typedef struct {
     uint8_t set, id, type, be, model;
-    uint16_t attr2;                            /* 0x10: on door (attr2 & 15)'s matrix; 0x800: its sound on */
+    uint16_t attr2;                            /* 0x10: on door (attr2 & 15)'s matrix; 0x100: its brightness
+                                                * ramps; 0x800: Door_exit's closing sound; 0x1000: brighter
+                                                * ambient (DOOR.H DOOR_ATTR2_*) */
     int16_t attr, pos[3], dir[3];
+    uint16_t ramp, rgb;                        /* DOOR_WORK.Free and its colour (0x80 as set, 0 to 0x100 ramping) */
 } PeReDoorModel;
 typedef struct {                               /* Sce_espr3d_on / on2: a 3D sprite on a work's matrix */
     uint8_t on2, arg, kind;
@@ -321,6 +324,9 @@ typedef struct {
     uint8_t aot_on[PE_RE_AOT_ON_MAX];          /* aot_on: zones the scripts set off, for the caller */
     uint32_t enemy[PE_RE_ENEMIES_MAX];         /* sce_em_set instructions that ran (RDT offsets) */
     uint8_t sound_cues[16], sound_count;
+    uint8_t door_se[8], door_se_count;         /* a door's script: Se_on in its own bank, for the caller (it clears them) */
+    uint8_t door_close_sound;                  /* a door's script: a Door_model_set with attr2 0x800 ran */
+    uint16_t door_frames;                      /* a door's script: frames run (DOOR.C pDoor->Ctr2) */
     uint16_t voice_track;
     uint8_t voice_mode, voice_pending, voice_busy, voice_managed, voice_volume, voice_volume_set;
     uint32_t bgm_revision[3];
@@ -433,10 +439,13 @@ typedef struct PeReDoorModelDraw {
     uint8_t index, model;
     int16_t x, y, z, dir_x, dir_y, dir_z;
     char asset[PE_IMP_ID_MAX];       /* the model's catalog id: set by the caller, which knows the room */
+    uint16_t attr2;                  /* Door_model_set's (PeReDoorModel.attr2) */
+    uint16_t rgb;                    /* its colour: 0x80 as set, 0 to 0x100 while it ramps (attr2 0x100) */
 } PeReDoorModelDraw;
 
 /* Door models set and live this frame (asset left empty). Writes at most `max`; returns how many. */
 int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max);
+
 
 /* Resolved lighting for one camera cut: RDT LIT base (section 9) plus script Light_*_set(*2) edits. */
 typedef struct PeReRoomLightSource {
@@ -496,6 +505,21 @@ typedef struct {
 void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *out);
 /* A frame: every task again, from where it stopped. */
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run);
+/* A door transition (DOOR.C Door_init / Door_move / Door_scheduler_main): the door file's own script,
+ * run on this interpreter with the game's flags and work variables. `scene` is the file's scene as the
+ * importer keeps it (DoorScene SCN0, DOOR.H DOOR_DATA: u32 offsets of the door's model and texture,
+ * then the script: a table of u16 procedure offsets, then the procedures). The game keeps the door's
+ * tasks as 10-13 (Evt_exec 14 and up picks the first free of them); here they are run->task[0-3].
+ * Start: task 10 on procedure 0, nothing run yet. 1 when it started, 0 when `scene` holds no script.
+ * The caller sets DSce_work (work 12-15) first, as Door_init does: Door_type & 0x7F, 1 while the next
+ * room loads, Door_type & 0x80, Dtex_type. */
+int pe_re_scd_door_start(const uint8_t *scene, uint32_t size, PeReFlags *flags, const PeReScdHost *host,
+                         PeReScdRun *out);
+/* One of the door's frames (the game runs them at 60 a second: Door_move sets Main.Vloop 0): every door
+ * task from where it stopped, then the fades and the doors' brightness ramps step. 1 while task 10 runs
+ * (the door is still playing), 0 once it has ended. */
+int pe_re_scd_door_tick(const uint8_t *scene, uint32_t size, PeReFlags *flags, const PeReScdHost *host,
+                        PeReScdRun *run);
 /* Did the zone instruction at `at` run? (1 when the scripts didn't run, or `at` is 0: a record
  * stored before RoomLogic kept its origin, ZAT0.) */
 int pe_re_scd_live(const PeReScdRun *r, uint32_t at);

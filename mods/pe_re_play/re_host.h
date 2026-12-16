@@ -232,6 +232,13 @@ typedef struct ReHost {
     void (*set_part_fx)(const struct PeRePartFx *fx, int count);
     /* Optional. Room mirror plane (RE2 Mirror_set). NULL clears it. */
     void (*set_mirror)(const struct PeReMirror *mirror);
+    /* Optional. A door transition as RE2 plays it (DOOR.C): with `on`, black in place of the room and its
+     * actors, and in front of it the door file's models (each `asset`'s part `model`, at its place and
+     * angles, colour `rgb` with 0x80 as made), seen from the door's own fixed camera (eye at x 10000 looking
+     * at the origin, 290 pixels from the screen: DOOR.C Door_camera, SetGeomScreen) and lit by its own
+     * lights (D_LIGHTMATRIX, D_COLORMATRIX, ambient 0x44 or 0x88 with attr2 0x1000). The scripts' screen
+     * fades come through screen_fade as in a room. Sent every frame of the scene; on 0 ends it. */
+    void (*door_scene)(int on, const struct PeReDoorModelDraw *doors, int count);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

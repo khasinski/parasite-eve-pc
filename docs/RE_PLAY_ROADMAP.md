@@ -112,15 +112,9 @@ it yet. Take them in the order the playtest showed they're missed.
 - [x] The mirror (Mirror_set: dimmed actor reflections across `mirror.pos` via
       `ReHost.set_mirror` in `pe_re_stage.c`) and water ripples (Mizu_div_set:
       animated lower-screen horizontal sine strips composed in `pe_re_scd_line`).
-- [x] Door models (Door_model_set): `pe_re_scd_door_models` gives each door's
-      place from its work (works 50-63, on another door's matrix with attr2
-      0x10); ReHost `set_door_models` draws the room's object model
-      (`re2:object/<room>-<model>`, RDT section 10) rigid in `pe_re_stage.c`.
-      That the model number indexes the room's objects is an assumption: check
-      it in game. (2026-12-16: the decompilation says otherwise. Door_model_set
-      runs in the door files' own scripts, Door_scheduler_main, and its model is
-      one of the door file's models, DOOR.C Door_model_init, not one of the
-      room's objects. The record layout matches. Open decision in item 10.) Obj_model_set's scene objects aren't drawn yet.
+- [x] Door models (Door_model_set): run where RE2 runs them, in the door files'
+      own scenes (item 10, `pe_re_door`). A room's script that runs one draws
+      nothing in the room any more. Obj_model_set's scene objects aren't drawn yet.
 - [x] `Super_on` / `Super_set` full 3D rotation (pitch and roll as well as yaw
       via PS1 `RotMatrix` order in `pe_re_scd.c`, `PeReSceneActor.dir_x/dir_z`,
       and `pe_re_stage.c`).
@@ -233,8 +227,19 @@ citations in line with it. The game itself is still Capcom's.
 - [x] Generate the opcode numbers, record sizes and constants; RE-Play's opcode and
       member numbers come from the generated header. Endif's size was 1, the game's 2.
 - [x] Parts_set reads PARTS_* fields (it read MEMBER_* numbers).
-- [ ] Door_model_set: stop drawing room objects for it, or play RE2's door files'
-      own scripts (the 3D door as you pass through). Decide which.
+- [x] Doors play RE2's door files' own scenes (the 3D door as you pass through):
+      `pe_re_door` runs the file's script (DoorScene SCN0) on the script
+      interpreter as tasks 10-13 at 60 frames a second (`pe_re_scd_door_start` /
+      `pe_re_scd_door_tick`), with DSce_work as Door_init sets it; its
+      Door_model_set places the file's models (`re2:doormodel/<nn>`), its Se_on
+      plays the file's sounds, and `ReHost.door_scene` draws them from the door's
+      fixed camera with its three lights (`pe_re_stage.c`, after DOOR.C Door_Trans
+      and DoorSort). Door_type 6 (no door), a door with no scene imported, another
+      game or a host without `door_scene` still fade through black. To check in
+      game (RE_PLAY_PLAYTEST.md): the picture, the camera, the timing, which sound
+      plays (sound n is taken as wave n + 1, a guess), and the locked-door message
+      (Dtex 0x32 and 0x34), which isn't drawn. Not copied: attr2 0x2000's z scale
+      and 0x20's subdivision.
 - [ ] Every case in `pe_re_scd.c` names its decompiled function (28 of 103 one-case
       lines do now); mark each command checked or differs in
       `tools/re2_command_status.tsv`.

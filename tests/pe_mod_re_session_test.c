@@ -1273,6 +1273,53 @@ static void note_map_hint(void *ctx, unsigned map) { (void)ctx; s_map_hint = map
 /* SCE2.C's room opcodes: the lights (this cut's and a named cut's), Mirror_set, Mizu_div_set,
  * Sce_scr_move, the line moves (for the frame), Door_model_set, Sce_espr_control / espr3d / espr_task,
  * St_map_hint. */
+/* A door file's scene (DOOR.C): its script on tasks 10-13, its models, sounds and layer change. */
+static void test_door_scene(void) {
+    static const uint8_t script[] = {
+        4, 0, 48, 0,                                                     /* procedures 0 and 1 */
+        /* procedure 0 (task 10): door 0 = the file's model 2, brightness ramp (0x100), closing sound (0x800),
+         * layer change at frame 3 (0x400, type 3) from 0xC0 */
+        0x4d, 0, 0, 3, 1, 2, 0xc0, 0x0d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x04, 0, 0,
+        0x36, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,                           /* Se_on: the door bank's sound 3 */
+        0x04, 14, 0, 1,                                                  /* Evt_exec 14: the first free door task */
+        0x09, 0x0a, 10, 0,                                               /* Sleep 10 */
+        0x01, 0,                                                         /* Evt_end: the door is done */
+        /* procedure 1 (task 11) */
+        0x36, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x09, 0x0a, 3, 0,
+        0x01, 0,
+    };
+    uint8_t scene[8 + sizeof script + 4] = {0};
+    const uint32_t end = 8 + sizeof script;                              /* the model and texture after the script */
+    scene[0] = (uint8_t)end, scene[4] = (uint8_t)end;
+    memcpy(scene + 8, script, sizeof script);
+    CHECK(sizeof script == 4 + 44 + 18 && sizeof script < 256);
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    flags.work[12] = 1, flags.work[13] = 1, flags.work[15] = 7;          /* DSce_work as Door_init sets it */
+    CHECK(!pe_re_scd_door_start(scene, 6, &flags, NULL, &run));          /* no script */
+    CHECK(pe_re_scd_door_start(scene, sizeof scene, &flags, NULL, &run) && run.task[0].status && !run.task[1].status);
+    PeReDoorModelDraw doors[PE_RE_DOOR_MODELS];
+    CHECK(pe_re_scd_door_models(&run, doors, PE_RE_DOOR_MODELS) == 0);
+    CHECK(pe_re_scd_door_tick(scene, sizeof scene, &flags, NULL, &run) == 1);
+    CHECK(pe_re_scd_door_models(&run, doors, PE_RE_DOOR_MODELS) == 1 && doors[0].index == 0 && doors[0].model == 2 &&
+          doors[0].rgb == 8 && (doors[0].attr2 & 0xC0) == 0xC0);       /* the ramp's first step */
+    CHECK(run.door_se_count == 2 && run.door_se[0] == 3 && run.door_se[1] == 5);   /* task 11 ran too */
+    CHECK(run.door_close_sound && run.task[1].status && run.task[1].proc == 1 && !run.task[2].status);
+    run.door_se_count = 0;
+    pe_re_scd_door_tick(scene, sizeof scene, &flags, NULL, &run);
+    pe_re_scd_door_tick(scene, sizeof scene, &flags, NULL, &run);
+    CHECK((run.looks.door[0].attr2 & 0xC0) == 0xC0);
+    pe_re_scd_door_tick(scene, sizeof scene, &flags, NULL, &run);        /* frame 3: DoorSort's layer change */
+    CHECK((run.looks.door[0].attr2 & 0xC0) == 0x40 && run.door_frames == 4);
+    CHECK(!run.task[1].status && run.door_se_count == 0);                /* task 11's Sleep 3 is over */
+    int frames = 4;
+    while (pe_re_scd_door_tick(scene, sizeof scene, &flags, NULL, &run) && frames < 40) frames++;
+    CHECK(frames == 10 && !run.task[0].status);                          /* task 10's Sleep 10, then Evt_end */
+    CHECK(!pe_re_scd_door_tick(scene, sizeof scene, &flags, NULL, &run));
+    CHECK(run.skipped == 0);
+}
+
 static void test_room_looks(void) {
     const uint8_t code[] = {
         0x6a, 0, 1, 12, 0xf4, 0x01,                                      /* this cut's light 1 y = 500 */
@@ -2372,6 +2419,7 @@ int main(int argc, char **argv) {
     test_screen_shake();
     test_actor_looks();
     test_room_looks();
+    test_door_scene();
     test_espr3d_effects();
     test_room_light_sampling();
     test_floor_surface_footsteps();

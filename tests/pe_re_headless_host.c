@@ -639,7 +639,7 @@ int re_headless_smoke(const char *store, unsigned scenario) {
     EXPECT(re_host()->struct_size == sizeof(ReHost));
     if (!store) {
         const PeImpDoor door = {0};
-        pe_re_door_begin("re2", &door);
+        pe_re_door_begin("re2", NULL, &door, NULL);     /* no store: the fallback fade */
         EXPECT(s.hold && s.shade == 128);
         unsigned swaps = 0;
         while (pe_re_door_busy()) {

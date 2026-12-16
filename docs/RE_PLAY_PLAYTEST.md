@@ -73,17 +73,30 @@ F1 > RE-Play > **Scripts** shows what the room's scripts did:
       now follow the decompiled game (colour changes no longer hide a part).
 - [ ] Aya's own head doesn't turn: she is PE's model, not RE2's (by design for now).
 
-## Door models (Door_model_set)
+## Doors (RE2's door scenes)
 
-- [ ] Rooms whose scripts place a door model (a door that swings or slides in
-      the room rather than through the door screen) show it where the door
-      is, turning when the scene opens it.
-- [ ] Wrong model, wrong place or wrong turn: note the room. The model number
-      is read as one of the room's own objects, but the decompiled game takes
-      it from the door file's models (RE_PLAY_ROADMAP.md item 10), so a wrong
-      model here is expected for now. A log line "Door model N: no ..." means
-      that object wasn't found.
-- [ ] Doors are gone after leaving the room and on returning to PE.
+Going through a door now plays the door file's own scene, as RE2 does: black in
+place of the room, the door opening in 3D, its sounds, then the next room fades in.
+
+- [ ] Each kind of door (wooden, double, metal, shutters, stairs up and down,
+      ladders) shows a door, not an empty black screen, and it opens the way it
+      does in RE2. Note the room and the door if not. A log line "door: no scene
+      for ..." means that door file wasn't imported; "Door model N: no ..." means
+      its model wasn't found.
+- [ ] The door fills the screen about as it does in RE2: not tiny, off to one
+      side, upside down or mirrored (the camera is the game's: x 10000 looking at
+      the origin, 290 pixels).
+- [ ] It's lit, not black or washed out, and doors that fade in (attr2 0x100)
+      brighten and dim smoothly.
+- [ ] The timing feels like RE2's: the scene runs at the game's 60 frames a
+      second. A scene that ran on for 30 seconds is cut off (log line "cut off").
+- [ ] The sounds: the opening sound as the door moves, and the closing sound at
+      the end for doors that have one. A wrong or missing sound means the guess
+      that the script's sound n is the bank's wave n + 1 is wrong: note the door.
+- [ ] Locked doors that RE2 shows with a message over the door (the door files
+      0x32 and 0x34): the message isn't drawn yet.
+- [ ] Rooms whose own scripts used to show a door model in the room (a door that
+      swung in place) no longer do: Door_model_set belongs to the door scenes.
 
 ## 3D sprite effects (Sce_espr3d_on)
 
