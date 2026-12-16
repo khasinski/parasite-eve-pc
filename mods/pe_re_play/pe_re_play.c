@@ -1850,7 +1850,9 @@ static int on_frame(void *ctx, void *user) {
     char why[200] = "";
     re_host()->player_pose(&x, &z, &facing);
     s_session.facing = facing, s_session.floor = re_host()->player_floor();
-    switch (pe_re_session_step(&s_session, s_store, x, z, pressed, why, sizeof why)) {
+    const PeReChange step = pe_re_session_step(&s_session, s_store, x, z, pressed, why, sizeof why);
+    if (RE_HOST_HAS(re_host(), set_player_water)) re_host()->set_player_water(s_session.run.player_water);
+    switch (step) {
     case PE_RE_CAMERA: show_room(1); break;
     case PE_RE_ROOM:                             /* the door's transition puts the next room up at black */
         s_room_reported = 0;

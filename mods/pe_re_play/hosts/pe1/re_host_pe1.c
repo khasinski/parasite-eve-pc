@@ -438,6 +438,7 @@ const ReHost *re_host(void) {
         .player_cure_poison = pe1_player_cure_poison,
         .set_hidden_actors = pe_re_stage_set_hidden_actors,
         .weapon_item = pe_re_weapon_item,
+        .set_player_water = pe_re_stage_set_player_water,
     };
     return &host;
 }

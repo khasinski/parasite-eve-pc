@@ -311,6 +311,11 @@ citations in line with it. The game itself is still Capcom's.
       RE-Play's own: no Root_ck routing (it slides on walls), speeds from the Subpl
       rows rather than the clip's root motion, no enemy-aware routines or routine
       3, and no Sca_info wall turns or Sherry's far crouch.
+- [x] Wading (2026-12-16): the water zone's surface (Sce_Water, G.Player.Water)
+      goes to the host each frame (`ReHost.set_player_water`), and her walk, run
+      and back steps lose a third while Water < Ground - 500, as PLAYER.C
+      pl_mv01-03 (and SPL_AUTO.C for the partner). PE's step stands in for Spd_x.
+      The walk's ripples were already there (`player_wade`).
 - [ ] Work through the remaining approximate commands (the notes in
       RE2_SCRIPT_COMMANDS.md say how each differs).
 - [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.

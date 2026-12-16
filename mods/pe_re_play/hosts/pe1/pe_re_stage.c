@@ -416,6 +416,10 @@ static void walk_input(unsigned buttons, int analog_x, int analog_y) {
     s_walk_input.right_z = s_camera.right_z;
 }
 
+/* RE2 G.Player.Water, from the session each frame (a water zone sets it, 0 for none). */
+static int s_player_water;
+void pe_re_stage_set_player_water(int water) { s_player_water = water; }
+
 static int on_move(void *ctx, void *user) {
     (void)user;
     const FieldActor *aya = ctx;
@@ -442,6 +446,9 @@ static int on_move(void *ctx, void *user) {
         double forward = (basis->m[0][2] * x + basis->m[2][2] * z) / 4096.0;
         double dx = right * s_walk_input.right_x - forward * s_walk_input.right_z;
         double dz = right * s_walk_input.right_z + forward * s_walk_input.right_x;
+        /* PLAYER.C pl_mv01-03 (walk, run, back): Spd_x - Spd_x / 3 while Water < Ground - 500, Y down.
+         * PE's own step stands in for Spd_x, so the third comes off the step. */
+        if (s_player_water < (int)lround(s_walk.y) - 500) dx -= dx / 3, dz -= dz / 3;
         if (dx || dz) {
             s_walk.yaw = (int)lround(atan2(-dx, -dz) * (2048.0 / acos(-1.0)));
             if (s_walk.ghost) {

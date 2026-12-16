@@ -257,6 +257,9 @@ typedef struct ReHost {
     /* Optional. The game's own item number for an equipment record that stands for one of its weapons
      * (RE2's weapon numbers), 0 for any other. */
     int (*weapon_item)(const void *weapon);
+    /* Optional. The water surface under the player this frame (RE2 G.Player.Water, set by a water zone,
+     * 0 for none). PLAYER.C's walk, run and back steps take a third off while Water < Ground - 500. */
+    void (*set_player_water)(int water);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

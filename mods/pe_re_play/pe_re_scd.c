@@ -2542,7 +2542,7 @@ int pe_re_scd_partner_follow(PeReScdRun *run, const PeReFlags *flags, int water,
         partner_go(run, SPL_IDLE);
     }
     /* Aida_mv01 / 02: wading takes a third off (Water above Ground - 500; y grows downward) */
-    if (speed && water && water < w[PE_RE2_MEMBER_GROUND] - 500) speed -= (double)((int)speed / 3);
+    if (speed && water < w[PE_RE2_MEMBER_GROUND] - 500) speed -= (double)((int)speed / 3);
     w[PE_RE_MEMBER_CDIR_Y] = (int16_t)facing;
     const double yaw = facing * (acos(-1.0) / 2048.0);
     *dx = speed * cos(yaw), *dz = -speed * sin(yaw);
