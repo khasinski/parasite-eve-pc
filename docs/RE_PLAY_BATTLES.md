@@ -70,6 +70,7 @@ Newest last. A decision changes only by adding a new entry that replaces it.
 | D24 | 2026-11-24 | An escape records only deaths confirmed before native actor cleanup. Removed actors are not evidence of death. | The native escape path releases surviving actors before the room is restored. |
 | D25 | 2026-11-24 | Supersedes D11's cap. The first RE2 iteration allows seven simultaneous enemies and keeps the existing native engine capacity. | The allocator and target list each have seven enemy entries. Aya has separate battle state. |
 | D26 | 2026-11-24 | A manually started imported fight with a full seven-foe roster uses in-place entry. | The legacy PE carrier can hold its own enemies through the opening. In-place entry makes all seven slots available to the imported roster. |
+| D27 | 2026-12-16 | Zombies get RE-Play's own habits in battle, written for RE-Play rather than copied from the original game's code: they lunge to close the gap as an attack starts (starting from 1.4x their reach), a blow that lands holds Aya for about a second and a half and bites twice more at half power, then they let go and stagger back; each hit throws a few flecks of blood and knocks them back a step. Other enemies keep the shared behaviour for now. | Accepted by the user: zombies first, the enemies' behaviour as RE-Play's own code. |
 
 ## Architecture
 

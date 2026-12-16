@@ -106,7 +106,17 @@ typedef struct {
     int event_frame, sounds;         /* last frame whose events ran; sounds played */
     unsigned seen;                   /* bit per role: idle walk hurt die, attack = 1 << 4 */
     int room_slot;                   /* the imported room's enemy slot it stands for; -1: a summon */
+    int zombie;                      /* RE-Play's own zombie habits: lunge, hold and bite, bleed */
+    int hold, bites, knock;          /* frames left holding Aya, bites still to come, knock-back frames */
 } PeFoe;
+
+/* Blood from a hit: small red flecks thrown from the wound that fall and fade (RE-Play's own effect). */
+enum { PE_BLOOD_MAX = 48, PE_BLOOD_LIFE = 18 };
+typedef struct {
+    RenderNativeTag tag;
+    u32 color, xy0, xy1, xy2;
+} PeF3;
+typedef struct { double x, y, z, vx, vy, vz; int life; } PeFleck;
 
 static struct { char folder[64], name[32]; } s_list[PE_ENEMY_PACKS_MAX];
 static int s_listed;
@@ -141,6 +151,9 @@ static struct {
 
 static int16_t s_posed[PE_ENEMY_MAX_VERTICES][3];
 static PeFt3 s_prims[PE_FOES_MAX][2][PE_ENEMY_MAX_TRIANGLES];
+static PeFleck s_flecks[PE_FOES_MAX][PE_BLOOD_MAX];       /* offsets from the foe's feet, PE field units */
+static PeF3 s_fleck_prims[PE_FOES_MAX][2][PE_BLOOD_MAX];
+static unsigned s_fleck_seed = 0x2545F491u;
 
 static const char *const k_role_names[] = {"idle", "walk", "hurt", "die", "attack", "entrance", "wake", "summon"};
 
@@ -700,6 +713,7 @@ static int pe_spawn(PeBattlePack *resource, int entrance, int wake, int loop, in
     core->effect = &core->records[0];
     core->effect->state = 0;
     memset(f, 0, sizeof *f);
+    memset(s_flecks[f - s.foe], 0, sizeof s_flecks[0]);
     f->room_slot = -1;
     f->actor = a;
     f->resource = resource;
@@ -891,6 +905,134 @@ static void pe_summon(PeFoe *parent) {
     }
 }
 
+
+/* ---- RE-Play's own zombie habits (written for RE-Play, not taken from the original game's code) ----
+ * Lunge: once it starts an attack it closes the last of the gap before the blow lands.
+ * Hold: a blow that lands keeps hold of Aya a moment (she can't walk off) and bites again, then it lets
+ * go and staggers back a step. Bleed: every hit throws a few flecks of blood from its body. */
+enum { PE_HOLD_FRAMES = 48, PE_HOLD_BITES = 2, PE_KNOCK_FRAMES = 8 };
+
+static double pe_fleck_rand(void) {             /* 0..1, a private sequence: the game's own isn't touched */
+    s_fleck_seed = s_fleck_seed * 1664525u + 1013904223u;
+    return (s_fleck_seed >> 8) / 16777216.0;
+}
+
+static void pe_bleed(PeFoe *f, int count) {
+    PeFleck *fl = s_flecks[f - s.foe];
+    const double mid = -f->resource->height * 0.6 + f->lift * 0.0, r = f->resource->pack.radius * 0.4;
+    const FieldActor *aya = g_PlayerEntity;
+    /* thrown away from Aya, the way the shot went */
+    const double away = aya ? atan2((f->actor->pos_x - aya->pos_x) / 65536.0, (f->actor->pos_z - aya->pos_z) / 65536.0) : 0;
+    for (int i = 0, made = 0; i < PE_BLOOD_MAX && made < count; i++) {
+        if (fl[i].life > 0) continue;
+        const double a = away + (pe_fleck_rand() - 0.5) * 2.0, speed = 6.0 + pe_fleck_rand() * 10.0;
+        fl[i] = (PeFleck){(pe_fleck_rand() - 0.5) * r, mid - f->lift + (pe_fleck_rand() - 0.5) * r, (pe_fleck_rand() - 0.5) * r,
+                          sin(a) * speed, -6.0 - pe_fleck_rand() * 8.0, cos(a) * speed, PE_BLOOD_LIFE};
+        made++;
+    }
+}
+
+static void pe_step_flecks(PeFoe *f) {
+    PeFleck *fl = s_flecks[f - s.foe];
+    for (int i = 0; i < PE_BLOOD_MAX; i++) {
+        if (fl[i].life <= 0) continue;
+        fl[i].x += fl[i].vx, fl[i].y += fl[i].vy, fl[i].z += fl[i].vz;
+        fl[i].vy += 1.6;                             /* falls (PE's y grows downward) */
+        fl[i].vx *= 0.9, fl[i].vz *= 0.9;
+        if (fl[i].y > 0) fl[i].y = 0, fl[i].vy = 0, fl[i].vx = fl[i].vz = 0;   /* settles on the floor */
+        fl[i].life--;
+    }
+}
+
+/* The flecks, drawn with the foe: `view` places world points, (x, y, z) is the foe's feet. */
+static void pe_draw_flecks(PeFoe *f, const GteMatrix *view, double x, double y, double z) {
+    PeFleck *fl = s_flecks[f - s.foe];
+    PeF3 *prims = s_fleck_prims[f - s.foe][g_ActiveDrawSlot & 1];
+    GteMatrix at;
+    for (int r = 0; r < 3; ++r) {
+        const double t[3] = {x, y, z};
+        double tr = view->t[r];
+        for (int c = 0; c < 3; ++c) at.m[r][c] = view->m[r][c], tr += view->m[r][c] * t[c] / 4096.0;
+        at.t[r] = (s32)lrint(tr);
+    }
+    SetRotMatrix(&at);
+    SetTransMatrix(&at);
+    for (int i = 0, n = 0; i < PE_BLOOD_MAX; i++) {
+        if (fl[i].life <= 0) continue;
+        const int size = 10, p = (int)fl[i].x, q = (int)fl[i].y, w = (int)fl[i].z;
+        const GteShortVector v[3] = {{(s16)(p - size), (s16)q, (s16)w, 0}, {(s16)(p + size), (s16)q, (s16)w, 0},
+                                     {(s16)p, (s16)(q - size * 2), (s16)w, 0}};
+        int sxy[3], zz = 0, pp, flag, k;
+        for (k = 0; k < 3; k++) {
+            int d = (int)RotTransPers(&v[k], &sxy[k], &pp, &flag);
+            if (d <= 0) break;
+            zz += d;
+        }
+        if (k < 3) continue;
+        const int otz = zz / 3 - 2;                  /* just in front of the body it comes from */
+        if (otz <= 0 || otz >= 0x1000) continue;
+        const int fade = 0x30 + 0x50 * fl[i].life / PE_BLOOD_LIFE;
+        PeF3 *prim = &prims[n++];
+        RenderNativeTag *entry = &D_800B0E38.ordering[g_ActiveDrawSlot][otz];
+        prim->tag.length = 4;
+        prim->color = (u32)fade | 0x20u << 24;      /* flat, red */
+        prim->xy0 = (u32)sxy[0], prim->xy1 = (u32)sxy[1], prim->xy2 = (u32)sxy[2];
+        prim->tag.address = entry->address;
+        entry->address = (uintptr_t)&prim->tag;
+    }
+}
+
+/* A held bite: the same blow through the game's enemy-hit path. */
+static void pe_land_blow(PeFoe *f, int power) {
+    FieldActor *aya = g_PlayerEntity;
+    EnemyCombatant *core = pe_core(f);
+    if (!aya || !aya->state || !core) return;
+    Combatant *ayc = (Combatant *)aya->state;
+    core->effect = &core->records[0];
+    core->effect->state = 1;
+    core->effect->effectType = 0;
+    core->effect->category = 0;
+    core->effect->power = (u16)power;
+    core->coreFlags = (core->coreFlags & ~(7u << 21)) | 0x80000000u;
+    ayc->stateFlags |= 0x4000;
+    f->hits++;
+    s.last_blow = f;
+    s.last_blow_frames = 3;
+}
+
+/* Holding Aya: she stays at arm's length in front of it; it bites, then lets go. 1 while it holds. */
+static int pe_step_hold(PeFoe *f, const PeEnemyPack *pack) {
+    FieldActor *a = f->actor, *aya = g_PlayerEntity;
+    if (!f->hold) return 0;
+    if (!aya || !aya->state || !((Combatant *)aya->state)->curHP) { f->hold = 0; return 0; }
+    const double ang = a->rot_y * 2 * PE_PI / 4096.0, arm = pack->radius * 1.6;
+    aya->pos_x = a->pos_x + (int)(sin(ang) * arm * 65536.0);
+    aya->pos_z = a->pos_z + (int)(cos(ang) * arm * 65536.0);
+    f->hold--;
+    if (f->bites && f->hold == f->bites * PE_HOLD_FRAMES / (PE_HOLD_BITES + 1)) {
+        f->bites--;
+        const int power = f->attack ? pack->attack[f->attack - 1].power : pack->attack[0].power;
+        pe_land_blow(f, power / 2 > 0 ? power / 2 : 1);
+    }
+    if (!f->hold) {
+        f->knock = PE_KNOCK_FRAMES;
+        if (pack->role[PE_ANIM_HURT] >= 0) pe_set_anim(f, PE_ANIM_HURT, pack->role[PE_ANIM_HURT]);
+        f->stagger = 1;
+    }
+    return 1;
+}
+
+/* A step back from Aya, over a few frames: after a hit, or as it lets go. */
+static void pe_step_knock(PeFoe *f, const PeEnemyPack *pack) {
+    FieldActor *a = f->actor, *aya = g_PlayerEntity;
+    if (!f->knock) return;
+    f->knock--;
+    if (!aya) return;
+    const double ang = pe_angle_to(aya, a) * 2 * PE_PI / 4096.0, step = pack->radius * 0.12;
+    a->pos_x += (int)(sin(ang) * step * 65536.0);
+    a->pos_z += (int)(cos(ang) * step * 65536.0);
+}
+
 static void pe_foe_think(PeFoe *f) {
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
     EnemyCombatant *core = pe_core(f);
@@ -969,6 +1111,19 @@ static void pe_foe_think(PeFoe *f) {
         return;
     }
 
+    if (f->zombie) {
+        pe_step_flecks(f);
+        if (hp < f->last_hp) {
+            pe_bleed(f, 10);
+            if (!f->hold && !f->attack) f->knock = PE_KNOCK_FRAMES;
+        }
+        pe_step_knock(f, pack);
+        if (pe_step_hold(f, pack)) {
+            f->last_hp = hp;
+            pe_place_targets(f);
+            return;
+        }
+    }
     /* hurt: a shot stops it for its hurt anim, unless it is mid-attack */
     if (hp < f->last_hp && !f->attack && pack->stagger && pack->role[PE_ANIM_HURT] >= 0) {
         f->role = -1;
@@ -988,6 +1143,15 @@ static void pe_foe_think(PeFoe *f) {
 
     if (f->attack) {
         const PeEnemyAttack *atk = &pack->attack[f->attack - 1];
+        if (f->zombie && !f->blow_done && aya && f->frame < atk->hit) {   /* the lunge: close in before the blow */
+            const double gap = dist - pack->radius * 1.6, left = (atk->hit - f->frame) * 30.0 / pack->fps;
+            if (gap > 0 && left > 0) {
+                const double step = gap / (left < 1 ? 1 : left), ang = want * 2 * PE_PI / 4096.0;
+                a->pos_x += (int)(sin(ang) * step * 65536.0);
+                a->pos_z += (int)(cos(ang) * step * 65536.0);
+                a->rot_y = (short)want;
+            }
+        }
         if (!f->blow_done && f->frame >= atk->hit) {
             f->blow_done = 1;
             diff = pe_turn_diff(a->rot_y, want);
@@ -1008,6 +1172,7 @@ static void pe_foe_think(PeFoe *f) {
                 f->hits++;
                 s.last_blow = f;
                 s.last_blow_frames = 3;
+                if (f->zombie) f->hold = PE_HOLD_FRAMES, f->bites = PE_HOLD_BITES;
             }
         }
         if (!done) { pe_place_targets(f); return; }
@@ -1031,7 +1196,7 @@ static void pe_foe_think(PeFoe *f) {
     if (pack->attacks && core->curHP >= PE_CHARGE_FULL && abs(diff) < 0x200) {
         for (int k = 0; k < pack->attacks; ++k) {
             const int c = (f->attacks_started + k) % pack->attacks;
-            if (dist <= pe_reach(pack, c)) {
+            if (dist <= pe_reach(pack, c) * (f->zombie ? 1.4 : 1.0)) {
                 f->attack = c + 1;
                 f->blow_done = 0;
                 f->attacks_started++;
@@ -1268,6 +1433,7 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     }
     f->tris = n;
     f->drawn_frames++;
+    if (f->zombie) pe_draw_flecks(f, view, a->pos_x / 65536.0, a->pos_y / 65536.0, a->pos_z / 65536.0);
 }
 
 static int pe_on_render(void *ctx, void *user) {
@@ -1481,6 +1647,10 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     const int idx = spawned - 1;
     PeFoe *f = &s.foe[idx];
     f->room_slot = room_slot;
+    {
+        const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+        f->zombie = api && api->battle_foe_kind && room_zombie(api, f);
+    }
     pe_scale_life(f);
     pe_mod_log(MOD_ID, "battle: room slot %d (%s) joins in slot %d at %d,%d", room_slot, resource->pack.name, idx,
                x >> 16, z >> 16);
