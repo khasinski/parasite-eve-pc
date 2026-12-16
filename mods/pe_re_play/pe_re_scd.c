@@ -814,7 +814,16 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->movie_request = 1u + ins[1];                    /* goes on with the script and plays the movie when */
         t->pc += n;                                              /* the frame is drawn; here the script waits for it */
         return YIELD;
-    case OP_MESSAGE_ON: vm->run->message = ins[2], vm->run->messages++; t->pc += n; return CONTINUE;   /* SCE1.C Message_on */
+    case OP_MESSAGE_ON: {                                  /* SCE1.C Message_on: Mess_set keeps Stop_flg, then */
+        vm->run->message = ins[2], vm->run->messages++;    /* the record's Stop_hi << 16 goes on until it closes */
+        if (!vm->run->stop_held) memcpy(vm->run->stop_keep, vm->flags->bits[PE_RE_FG_STOP], 4);
+        vm->run->stop_held = 1;
+        const unsigned stop = le16(ins + 4);
+        for (unsigned b = 0; b < 16; b++)                  /* Stop_flg bit 16 + b is index 15 - b */
+            if (stop >> b & 1) pe_re_flag_set(vm->flags, PE_RE_FG_STOP, 15 - b, 1);
+        t->pc += n;
+        return CONTINUE;
+    }
     case OP_ITEM_AOT_SET2: {                               /* SCE1.C Item_aot_set2: item_aot_set, rolled */
         const int late = vm->flags->work[PE_RE_WORK_STAGE] >= 4;   /* first: flag at 0x12, rate at 0x16 */
         placement_roll(vm, late ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM, PE_RE_FG_EX0 + late, le16(ins + 0x12), ins[0x16]);
@@ -1444,6 +1453,7 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_MIRROR_SET: {                                  /* SCE2.C Mirror_set: the room's mirror plane */
         PeReLooks *lk = &vm->run->looks;
         lk->mirror.on = 1, lk->mirror.flg = ins[1];
+        pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 31 - 16, 1);   /* STAT_MIRROR_MATRIX */
         lk->mirror.pos = s16(ins + 2), lk->mirror.min = s16(ins + 4), lk->mirror.max = s16(ins + 6);
         t->pc += n;
         return CONTINUE;
@@ -1630,7 +1640,10 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     /* These engine flags belong to the room's live scripts, including on reload. */
     pe_re_flag_set(flags, PE_RE_FG_STOP, PE_RE_STOP_PAD_LOCK, 0);
     pe_re_flag_set(flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS, 0);
-    pe_re_flag_set(flags, PE_RE_FG_STATUS, PE_RE_STAT_CINESCO, 0);
+    /* ROOM.C Set_room: Status_flg &= 0xFFF04000, every bit but 14 and 20-31 (CINESCO, the voice, the
+     * mirror and the status screen among them); here bit b is index 31 - b */
+    for (unsigned b = 0; b < 20; b++)
+        if (b != 14) pe_re_flag_set(flags, PE_RE_FG_STATUS, 31 - b, 0);
     /* System_flg isn't in the save: the US game sets this at boot and never clears it */
     pe_re_flag_set(flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ALT_DATA_SET, 1);
     roll_random(flags);
@@ -2474,6 +2487,12 @@ static void step_fades(PeReScdRun *run) {
     }
 }
 
+void pe_re_scd_message_closed(PeReFlags *flags, PeReScdRun *run) {
+    if (!run->stop_held) return;
+    memcpy(flags->bits[PE_RE_FG_STOP], run->stop_keep, 4);
+    run->stop_held = 0;
+}
+
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     Vm vm;
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
@@ -2489,11 +2508,13 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
      * here it's kept through one whole tick, so a task scheduled before the setter sees it too */
     if (run->camera != run->bg_camera) run->bg_drawn = 2, run->bg_camera = run->camera;
     if (run->bg_drawn) pe_re_flag_set(flags, PE_RE_FG_STATUS, PE_RE_STAT_BG_JUST_DRAWN, --run->bg_drawn > 0);
-    step_enemy_destinations(run);
+    /* STOP_ENEMY_MOVE (bit 29): every enemy's move returns at once, its scripted walk too */
+    const int enemies_stopped = pe_re_flag(flags, PE_RE_FG_STOP, 31 - 29);
+    if (!enemies_stopped) step_enemy_destinations(run);
     for (int a = 0; a < PE_RE_LOOK_ACTORS; a++) pe_re_scd_neck_step(run, a);   /* the works' moves turn their heads */
     for (int w = 0; w < PE_RE_WORKS; w++)                  /* repeat arrival flags until that actor gets a new order */
         if (run->arrived[w]) pe_re_flag_set(flags, 5, run->arrived[w] - 1, 1);   /* set again after each frame's clear */
-    enemy_standins(run, flags, host);
+    if (!enemies_stopped) enemy_standins(run, flags, host);
     for (int w = 0; w < 2; w++)                            /* the player's and partner's scripted clips */
         if (!run->actor_stopped[w]) clip_step(&run->pl_motion[w]);
     int kept = 0;
@@ -2506,12 +2527,16 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
         run->effects[kept++] = e;
     }
     run->effect_count = kept;
-    roll_random(flags);                                    /* Sce_scheduler rolls it first */
-    /* Event_exec(0, 1) normally restarts the every-frame handler. Finish a
-     * handler interrupted by a movie before restarting it next frame. */
-    if (run->movie_task != 1) exec_task(&vm, 0, 1);
-    run->movie_task = 0;
-    schedule(&vm);
+    /* SCE0.C Sce_scheduler runs nothing while STOP_ROOM_TRANS (bit 25) is on. Here only while a message
+     * holds it, so a stop the engine would clear elsewhere can't leave the scripts stopped for good. */
+    if (!(run->stop_held && pe_re_flag(flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS))) {
+        roll_random(flags);                                /* Sce_scheduler rolls it first */
+        /* Event_exec(0, 1) normally restarts the every-frame handler. Finish a
+         * handler interrupted by a movie before restarting it next frame. */
+        if (run->movie_task != 1) exec_task(&vm, 0, 1);
+        run->movie_task = 0;
+        schedule(&vm);
+    }
     work_clr(flags);
     step_fades(run);
     for (int m = 0; m < 2; m++) {                          /* PAD.C SetPadActData: the strongest request */

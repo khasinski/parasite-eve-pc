@@ -339,6 +339,8 @@ typedef struct {
     unsigned movie_task;                       /* interrupted task plus one */
     unsigned movie_request;                    /* Movie_on ID plus one, 0 when idle */
     int messages;                              /* message_on run so far */
+    uint8_t stop_held;                         /* Message_on's stop bits are on until the message closes */
+    uint8_t stop_keep[4];                      /* Stop_flg (PE_RE_FG_STOP 0-31) from before them (MOJIDISP.C Stop_keep) */
     PeReScdTask task[PE_RE_TASKS];
     uint32_t sec[2], len[2];                   /* init and main scripts in the room file */
     int waiting;                               /* tasks running after the last tick */
@@ -556,6 +558,8 @@ typedef struct {
  * another game, or a room without its file, gives ran = 0. */
 void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *out);
 /* A frame: every task again, from where it stopped. */
+/* MOJIDISP.C: the message closed, so Stop_flg goes back to what it was before Message_on. */
+void pe_re_scd_message_closed(PeReFlags *flags, PeReScdRun *run);
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run);
 /* A door transition (DOOR.C Door_init / Door_move / Door_scheduler_main): the door file's own script,
  * run on this interpreter with the game's flags and work variables. `scene` is the file's scene as the

@@ -1068,7 +1068,8 @@ static void test_movie_script(void) {
 static void test_system_and_voice_bits(void) {
     const uint8_t rdt[] = {
         [8 + 17 * 4] = 100,
-        [100] = 4, 0, 26, 0,
+        [100] = 4, 0, 30, 0,
+        0x22, 1, 26, 1,                                    /* STAT_XA_VOICE on (entering the room cleared it) */
         0x06, 0, 10, 0, 0x21, 0, 25, 1, 0x22, 4, 0x31, 1, 0x08, 0,
         0x0b, 0x0c,
         0x22, 4, 0x32, 1,
@@ -1746,6 +1747,18 @@ static void test_room_looks(void) {
     CHECK(lk->light[4].cut == 5 && lk->light[4].index == 2 && lk->light[4].value == 0x40);
     CHECK(lk->light[5].cut == 5 && lk->light[5].index == 0 && lk->light[5].rgb[1] == 2);
     CHECK(lk->mirror.on && lk->mirror.flg == 1 && lk->mirror.pos == 100 && lk->mirror.min == -5 && lk->mirror.max == 50);
+    CHECK(pe_re_flag(&flags, PE_RE_FG_STATUS, 31 - 16));     /* STAT_MIRROR_MATRIX */
+    {   /* Set_room's mask on the next room: the mirror and the status screen go, bits 14 and 20 up stay */
+        PeReFlags next = flags;
+        pe_re_flag_set(&next, PE_RE_FG_STATUS, 31 - 15, 1);
+        pe_re_flag_set(&next, PE_RE_FG_STATUS, 31 - 14, 1);
+        pe_re_flag_set(&next, PE_RE_FG_STATUS, 31 - 20, 1);
+        static PeReScdRun again;
+        pe_re_scd_run(logic, &next, NULL, &again);
+        CHECK(!pe_re_flag(&next, PE_RE_FG_STATUS, 31 - 15));
+        CHECK(pe_re_flag(&next, PE_RE_FG_STATUS, 31 - 14) && pe_re_flag(&next, PE_RE_FG_STATUS, 31 - 20));
+        CHECK(pe_re_flag(&next, PE_RE_FG_STATUS, 31 - 16));   /* the room's script sets the mirror again */
+    }
     CHECK(lk->mizu_div == 4 && lk->scroll_set && lk->scroll_y == -16);
     int dx, dy;
     CHECK(lk->line_on && lk->line_prio == 7 && lk->nlines == 1);
@@ -2369,6 +2382,44 @@ static void test_obj_model_set(void) {
     CHECK(b[PE_RE2_MEMBER_ATTRIBUTE] == 0x20 && b[PE_RE2_MEMBER_AT_W] == 50 && b[PE_RE2_MEMBER_AT_D] == 60);
     free(room);
     printf("ok: Obj_model_set as SCE1.C\n");
+}
+
+/* SCE1.C Message_on: the record's Stop_hi << 16 is on until the message closes (MOJIDISP.C puts
+ * back Stop_flg as it was); STOP_ROOM_TRANS stops the scheduler meanwhile. */
+static void test_message_stop(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    const uint8_t script[] = {
+        4, 0, 12, 0,
+        0x2b, 0, 3, 0, 0x00, 0x22,                         /* proc 0: message 3, stop bits 25 and 29 */
+        0x01, 0,
+        0x22, 4, 0x41, 1, 0x01, 0                          /* proc 1, every frame: a flag */
+    };
+    memcpy(rdt + 100, script, sizeof script);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_flag_set(&flags, PE_RE_FG_STOP, 31 - 27, 1);    /* on before: stays after */
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.message == 3 && run.stop_held);
+    CHECK(pe_re_flag(&flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS) && pe_re_flag(&flags, PE_RE_FG_STOP, 31 - 29));
+    pe_re_flag_set(&flags, 4, 0x41, 0);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!pe_re_flag(&flags, 4, 0x41));                   /* the scheduler waits */
+    pe_re_scd_message_closed(&flags, &run);
+    CHECK(!run.stop_held && !pe_re_flag(&flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS));
+    CHECK(!pe_re_flag(&flags, PE_RE_FG_STOP, 31 - 29) && pe_re_flag(&flags, PE_RE_FG_STOP, 31 - 27));
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x41));
+    free(logic);
+    printf("ok: Message_on's stop bits until the message closes\n");
 }
 
 /* Plc_heal, Poison_clr, Evt_next2 and Break_point run (none is skipped); Poison_clr ends the player's
@@ -3153,6 +3204,7 @@ int main(int argc, char **argv) {
     test_calc_shifts();
     test_member_fields();
     test_obj_model_set();
+    test_message_stop();
     test_weapon_change();
     test_effect_volume();
     test_sleep_counts();

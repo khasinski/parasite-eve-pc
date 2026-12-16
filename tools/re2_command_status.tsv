@@ -42,7 +42,7 @@
 0x28	matched	the extreme battle mode has no use here
 0x29	matched	with 0x80 the camera number moves on and the picture and view stay (Bg_chg_flg cleared), until the next cut change
 0x2A	matched	Main.Bg_chg_flg is not kept; the camera change redraws the background anyway
-0x2B	approximate	no Stop_flg: the game stops the works while the message shows
+0x2B	matched	the message as SCE1.C, and its Stop_hi << 16 on until it closes, as MOJIDISP.C keeps Stop_flg; STOP_ROOM_TRANS stops the scheduler only while a message holds it
 0x2C	matched	the record becomes zone id ins[1]; a zone or aot_reset that held the id is replaced
 0x2D	approximate	the fields, Be_flg (a second call takes it off, OM_DISABLED_2) and the colour change as SCE1.C; the parent (Sup_flg) and the room's model aren't kept, so an object with no model stays on
 0x2E	matched	also clears the work's twelve speeds (fixed: it used to keep them)
@@ -112,7 +112,7 @@
 0x70	approximate	sets STAT_SUB_PLAYER only; the partner's routine (1), neck, Type bits and life (SaveData Dummy[0], max 200) are not kept
 0x71	approximate	clears STAT_SUB_PLAYER only; the partner's routine (0x604), neck, Type bits and life -1 are not kept
 0x72	approximate	Bow_3D direction ported; a part parent (Sup_no bit 7) uses the whole body
-0x73	approximate	plane kept; STAT_MIRROR_MATRIX (status bit 16) is not set
+0x73	matched	the plane kept and STAT_MIRROR_MATRIX (status bit 16) set; Set_room's mask clears it on the next room
 0x74	matched	Fade_adjust: the fade's brightness to the s16 at 2
 0x75	approximate	as Sce_espr3d_on
 0x76	approximate	through RE-Play's pocket list (pe_re_give, count byte 2); Set_item's own rules and the item picture read are not followed

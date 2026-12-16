@@ -366,6 +366,7 @@ static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room
     s->first_visit = map_bit >= 0 && !pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit);
     const PeReScdHost host = host_of(s);
     memset(s->progress.flags.bits[PE_RE_FG_USE], 0, sizeof s->progress.flags.bits[PE_RE_FG_USE]);   /* Sce_work_clr */
+    pe_re_scd_message_closed(&s->progress.flags, &s->run);   /* a message's stop goes with the room it was in */
     pe_re_scd_run(l, &s->progress.flags, &host, &s->run);   /* what its scripts set up */
     if (map_bit >= 0) pe_re_flag_set(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit, 1);
     s->first_visit = 0;
@@ -674,6 +675,9 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         s->at_zone = 255;
         s->run.player_set = 0;
     }
+    /* a message Message_on put up has been handed on (run.message back to -1) and is no longer showing */
+    if (s->run.stop_held && s->run.message < 0 && !(s->talking && s->talking()))
+        pe_re_scd_message_closed(&s->progress.flags, &s->run);
     pe_re_scd_tick(s->logic, &s->progress.flags, &host, &s->run);
     if (s->run.player_set) {                               /* a script put her somewhere */
         const int16_t *me = s->run.works[0];
