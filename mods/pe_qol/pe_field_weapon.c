@@ -71,8 +71,6 @@ static const char *const s_mode_names[PE_FIELD_WEAPON_MODES] = {
 };
 /* Stored under the existing "Visible field weapons" label so 0=Off and 1=Equipped stay compatible. */
 static int s_mode = PE_FIELD_WEAPON_EQUIPPED;
-/* Keep the Opera prototype off until the cutscene option is ready to expose. */
-static int s_cutscene_enabled;
 static int s_opera_ready;          /* this room's weapon: 0 not tried, 1 ready, -1 the game's own stays */
 static int s_opera_pose_applied;   /* this frame */
 static int s_opera_logged;
@@ -141,7 +139,7 @@ static int pe_field_context(void) {
 }
 
 static int pe_opera_context(void) {
-    return s_cutscene_enabled && g_GameRegion == PE_REGION_USA &&
+    return s_mode == PE_FIELD_WEAPON_EQUIPPED && g_GameRegion == PE_REGION_USA &&
         (unsigned)g_SceneDispatchToken == OPERA_MAP &&
         pe_game_loaded() && !(g_GameStateFlags & 2) && !g_GameState.scene_init_subphase &&
         pe_opera_bank(pe_equipped(0));
