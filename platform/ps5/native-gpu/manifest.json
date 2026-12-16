@@ -3913,6 +3913,14 @@
       "sha256": "ff1b9cec3a6f202905aedfd9c4bc6efe162aa0634623a873f0a38cb80e4afce0"
     },
     {
+      "path": "mods/host/pe_battle_space.c",
+      "sha256": "fa42865606936186ba597526254327015e106ee33b6d063726c107dd4f635d88"
+    },
+    {
+      "path": "mods/host/pe_battle_space.h",
+      "sha256": "9f24a72fe7222edc509fbb0a8a9379b07db1bf706bc0ac78b5a16566946687b0"
+    },
+    {
       "path": "mods/host/pe_checkpoint_collection.h",
       "sha256": "3941617260d761c9b455b4ba7f28dcdaff6c835cd2e31a2898c0c52a6df402a8"
     },
@@ -5293,6 +5301,18 @@
       "sha256": "3ea2fc4da87c7725d4eb08b62dde5c65e6c5e752494249b734d7c7c716361504"
     },
     {
+      "path": "mods/host/pe_trip_result.c",
+      "sha256": "8a605a12a036ee0c48221c84d968187fdd00a92bd50c7961e309af79b6283341"
+    },
+    {
+      "path": "mods/host/pe_trip_result.h",
+      "sha256": "fb2d5a1194d0d3a0ca873757f236014c363313dbe4a1821eaf8a121bc629d619"
+    },
+    {
+      "path": "mods/host/re_field_audio.h",
+      "sha256": "1eed75ed9ebf51d2269f761e75057ef0af58c297623b99af6ddbf2472ab5133e"
+    },
+    {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.c",
       "sha256": "1ba460822e3824e449581731092d8e4f6f80fffbee5af423fd539cc1e5af5645"
     },
@@ -5327,6 +5347,22 @@
     {
       "path": "mods/import/core/pe_imp_bake.c",
       "sha256": "ff2f1124da2008aff178b7eff42dc99ed43b7dbb8273d3992afad6a401136624"
+    },
+    {
+      "path": "mods/import/core/pe_imp_ff8_img.c",
+      "sha256": "4aee0656c187e22310b30725e983134b49f52bd6334e7c98809a2d49aa39a025"
+    },
+    {
+      "path": "mods/import/core/pe_imp_ff8_img.h",
+      "sha256": "7fd9b81d1ca10089c9d037f6b7fbed8fdc3c4fe9c91ece3111c54489423fce99"
+    },
+    {
+      "path": "mods/import/core/pe_imp_scan_mt.c",
+      "sha256": "56a6322c74049a2c75720f0d7dae3a2ba025c27875e44a843a6c5ecd27561560"
+    },
+    {
+      "path": "mods/import/core/pe_imp_scan_mt.h",
+      "sha256": "134413a87a42c32d63961733c2ce39915b5e0c727835589321096797074b27df"
     },
     {
       "path": "mods/import/world/pe_imp_world.h",
