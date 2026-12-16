@@ -128,6 +128,15 @@ int pe_imp_door_save(const PeImpRoomLogic *l, const char *folder, char *why, siz
 int pe_imp_door_load(const char *folder, PeImpRoomLogic **l, char *why, size_t n);
 int pe_imp_catalog_doorscene(const char *root, const char *asset_id, PeImpRoomLogic **l, char *why, size_t n);
 
+/* SoundTable: a sound bank's effect table, stored as a RoomLogic record "soundtable/<bank>" next to the
+ * bank's waves (sound/<bank>/waveNN). `game` as above, the rest 0. Sections (the same tags as a
+ * DoorScene's):
+ *   EDT0  the EDT table as stored: 4-byte entries (id_check, pan_prog, tone_pri, monopoly), one per
+ *         sound effect number; records = entries
+ *   VAB0  the bank's VAB header without samples (programs and tones: each tone's wave at +22)
+ * The runtime turns an effect number into its waves as SND.C Snd_se_stad does (pe_re_se_waves). */
+enum { PE_IMP_SOUND_EDT0 = PE_IMP_LOGIC_TAG('E', 'D', 'T', '0'), PE_IMP_SOUND_VAB0 = PE_IMP_LOGIC_TAG('V', 'A', 'B', '0') };
+
 /* ItemTable: a game's items, in the same sectioned container, stored as itemtable.bin. `game` as
  * above, the rest 0. Sections:
  *   NAME  48-byte records: u16 item number (as pickups and scripts use it), u16 icon (index into

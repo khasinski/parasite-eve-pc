@@ -3249,25 +3249,57 @@ static void test_title_switcher(void) {
     }
     CHECK(t.state == RE_TITLE_STATE_RE_MENU && t.active_game == 1 && s_mock_movie_on == 0);
 
-    /* Release Cross, then press Cross to open scenario submenu and launch Claire A. */
-    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
-    pe_re_title_event(&t, &host, &ev);
-    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
-    pe_re_title_event(&t, &host, &ev);
-    CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU);
-    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
-    pe_re_title_event(&t, &host, &ev);
-    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_DOWN, .dt_ms = 33};
-    pe_re_title_event(&t, &host, &ev);
-    ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
-    pe_re_title_event(&t, &host, &ev);
+    /* RE2's own menu (TITLE.C): Load Game, New Game, Arrange, Option; the cursor stops at the ends.
+     * New Game opens the difficulty choice, which slides in before it takes presses; then the scenario. */
+#define TITLE_PRESS(b, ms) do { ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33}; \
+        pe_re_title_event(&t, &host, &ev); \
+        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = (b), .dt_ms = (ms)}; \
+        pe_re_title_event(&t, &host, &ev); } while (0)
+    CHECK(t.menu_cursor == RE_TITLE_ROW_LOAD);
+    TITLE_PRESS(RE_TITLE_UP, 33);
+    CHECK(t.menu_cursor == RE_TITLE_ROW_LOAD && t.state == RE_TITLE_STATE_RE_MENU);   /* no wrap */
+    TITLE_PRESS(RE_TITLE_DOWN, 33);
+    CHECK(t.menu_cursor == RE_TITLE_ROW_NEW);
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU && t.sub_kind == RE_TITLE_SUB_LEVEL && t.slide_dir == 1);
+    TITLE_PRESS(RE_TITLE_RIGHT, 33);                                     /* still sliding: ignored */
+    CHECK(t.easy == 0);
+    TITLE_PRESS(0, 200);
+    TITLE_PRESS(RE_TITLE_RIGHT, 33);                                     /* Easy */
+    CHECK(t.easy == 1 && t.state == RE_TITLE_STATE_RE_SUBMENU);
+    TITLE_PRESS(RE_TITLE_DOWN, 33);                                      /* Exit, then back out */
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    CHECK(t.slide_dir == -1 && t.easy == 0);
+    TITLE_PRESS(0, 200);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && t.menu_cursor == RE_TITLE_ROW_NEW);
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    TITLE_PRESS(0, 200);
+    TITLE_PRESS(RE_TITLE_CROSS, 33);                                     /* Normal: on to the scenario */
+    CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU && t.sub_kind == RE_TITLE_SUB_SCENARIO);
+    TITLE_PRESS(RE_TITLE_DOWN, 33);
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
     {
         const char *game_id = NULL;
         int scenario = -1;
         CHECK(pe_re_title_take_action(&t, &game_id, &scenario) == RE_TITLE_ACT_NEW_GAME);
-        CHECK(game_id && !strcmp(game_id, "re2") && scenario == 1);
+        CHECK(game_id && !strcmp(game_id, "re2") && scenario == 1 && pe_re_title_mode(&t) == 0);
     }
     CHECK(t.return_to_re == 1);
+    /* Arrange: its own submenu, then the scenario, chosen as Easy and Arrange */
+    t.state = RE_TITLE_STATE_RE_MENU;
+    t.menu_cursor = RE_TITLE_ROW_ARRANGE;
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    CHECK(t.sub_kind == RE_TITLE_SUB_ARRANGE);
+    TITLE_PRESS(0, 200);
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    CHECK(pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NEW_GAME &&
+          pe_re_title_mode(&t) == (RE_TITLE_MODE_EASY | RE_TITLE_MODE_ARRANGE));
+    /* Option has no screen here: nothing starts */
+    t.menu_cursor = RE_TITLE_ROW_OPTION;
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    CHECK(t.state == RE_TITLE_STATE_RE_MENU && pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NONE);
+#undef TITLE_PRESS
 
     /* 3. Stage 0 skips PE's intro FMV when returning to RE2. */
     ev = (ReHostTitleEvent){.stage = 0, .menu_ready = 0};
@@ -3296,8 +3328,8 @@ static void test_title_switcher(void) {
     pe_re_title_event(&t, &host, &ev);
     CHECK(s_mock_draw_calls > 0);
 
-    /* The card picker is available even without a session or a room checkpoint. */
-    t.menu_cursor = 2;
+    /* The card picker (Load Game) is available even without a session or a room checkpoint. */
+    t.menu_cursor = RE_TITLE_ROW_LOAD;
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .dt_ms = 33};
     pe_re_title_event(&t, &host, &ev);
     ev.buttons = RE_TITLE_CROSS;

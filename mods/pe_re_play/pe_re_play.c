@@ -1431,6 +1431,7 @@ static void sync_title_ui_info(void) {
     if (!s_title_ui_synced) {
         s_title_ui_synced = 1;
         pe_re_title_set_host_game(&s_title_ui, RE_HOST_HAS(re_host(), game) ? re_host()->game : NULL);
+        pe_re_title_set_store(&s_title_ui, s_store);
         pe_re_title_clear_games(&s_title_ui);
         /* Register only imported playable games (RE1/RE3 appear automatically once playable). */
         for (int i = 0; i < PE_RE_GAMES; ++i) {
@@ -1469,6 +1470,9 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
         const PeReGame *game = pe_re_game_named(game_id ? game_id : "re2");
         if (game && game->playable) {
             const unsigned idx = scenario >= 0 ? (unsigned)scenario : 0u;
+            if (pe_re_title_mode(&s_title_ui))                /* the title's Easy and Arrange: not played yet */
+                pe_mod_log(MOD_ID, "title: %s chosen; this plays as Normal for now",
+                           (pe_re_title_mode(&s_title_ui) & RE_TITLE_MODE_ARRANGE) ? "Arrange" : "Easy");
             const int scenario_b = idx >= 2;
             start_game(game, idx % 2, scenario_b,
                        scenario_b ? s_scenario_b_opening : s_scenario_a_opening);

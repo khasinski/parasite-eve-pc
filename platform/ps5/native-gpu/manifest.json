@@ -4706,7 +4706,7 @@
     },
     {
       "path": "mods/pe_src_re2/world/pe_src_re2_sound.c",
-      "sha256": "ef957a87130e6b99027629c804d6a1a09efa0d87112c92435db7673302b428a0"
+      "sha256": "00796f6297c3361bedba4cf89d6e5d1f2fa5cf9b28696f708973d8376f59e55c"
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3.c",
@@ -4874,7 +4874,7 @@
     },
     {
       "path": "mods/pe_re_play/pe_re_play.c",
-      "sha256": "b96c0eabbda46cd11af747c8a16ed81eb61542f732de00b1de87a2f68a8f2a9f"
+      "sha256": "d50afa49d2b8acf10ca6c6734686b3ad6807a16ae233af234f966287eb556f08"
     },
     {
       "path": "mods/pe_re_play/pe_re_save.c",
@@ -5090,7 +5090,7 @@
     },
     {
       "path": "mods/import/world/pe_imp_logic.h",
-      "sha256": "3664bea74922c5fa985b62ecfa07dc84e2fd7be448bcf465b3b318ae49dff22c"
+      "sha256": "b9b64344cfe670a3cca92373b985699e19578faafa89bc7d3dae4979cbb7395a"
     },
     {
       "path": "mods/import/world/pe_imp_door.c",

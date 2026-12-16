@@ -16,7 +16,8 @@ enum {
     RE_TITLE_TRANS_SWAP_MS   = 400,
     RE_TITLE_TRANS_TOTAL_MS  = 830,
     RE_TITLE_BROWSE_TIMEOUT_MS = 3500,
-    RE_TITLE_IDLE_ATTRACT_MS = 30000
+    RE_TITLE_IDLE_ATTRACT_MS = 30000,
+    RE_TITLE_SLIDE_MS = 133             /* TITLE.C's 8 frames at 60 a second */
 };
 
 typedef enum ReTitleState {
@@ -27,6 +28,18 @@ typedef enum ReTitleState {
     RE_TITLE_STATE_RE_SUBMENU,
     RE_TITLE_STATE_RE_ATTRACT
 } ReTitleState;
+
+/* Title sounds: the host's three, and a game's own "start" (the RE2 title's SE 0, played as a game or a
+ * load begins); hosts without it hear confirm. */
+enum { RE_TITLE_SFX_START = 3 };
+
+/* The RE2 title's own menu (TITLE.C), when a game's desc asks for it: its rows in its order. */
+enum { RE_TITLE_ROW_LOAD = 0, RE_TITLE_ROW_NEW, RE_TITLE_ROW_ARRANGE, RE_TITLE_ROW_OPTION };
+/* What the submenu shows: the original's difficulty (Title_sel_mode) and arrange mode
+ * (Title_game_mode_sel) choices, then the scenario, which the PC can't take from the disc. */
+enum { RE_TITLE_SUB_SCENARIO = 0, RE_TITLE_SUB_LEVEL, RE_TITLE_SUB_ARRANGE };
+/* pending_mode bits: the difficulty and mode chosen (SYS_EASY_MODE, SYS_ARRANGE) */
+enum { RE_TITLE_MODE_EASY = 1, RE_TITLE_MODE_ARRANGE = 2 };
 
 typedef enum ReTitleAction {
     RE_TITLE_ACT_NONE = 0,
@@ -55,6 +68,14 @@ typedef struct ReTitleGameDesc {
     unsigned backdrop_frame;   /* keyframe index to decode for backdrop */
     uint8_t accent[3];         /* RGB accent color */
     int playable;              /* 1 if playable now, 0 if intro-only */
+    /* The game's own title menu (RE2 TITLE.C): its four rows and submenus, drawn from title_ui_pic as
+     * Moji_work_tbl places them, with its sounds. 0: the generic menu. */
+    int native_menu;
+    /* The sounds as the game plays them: sound effects se_* of the bank whose table is sfx_table
+     * ("re2:soundtable/core11"); its waves are "<game>:sound/<bank>/waveNN". Without the table (an
+     * older import): sfx_move/confirm/cancel. */
+    const char *sfx_table;
+    uint8_t se_move, se_confirm, se_cancel, se_start;
 } ReTitleGameDesc;
 
 typedef struct ReTitleResumeInfo {
@@ -89,6 +110,15 @@ typedef struct PeReTitle {
     const char *pending_game_id;
     int pending_scenario;
     ReTitleResumeInfo resume;
+    int sub_kind;          /* RE_TITLE_SUB_*: what RE_TITLE_STATE_RE_SUBMENU shows */
+    int easy;              /* the difficulty row: 0 normal, 1 easy (Ti.Rookie_flg) */
+    int pending_mode;      /* RE_TITLE_MODE_* with the next RE_TITLE_ACT_NEW_GAME */
+    int slide_dir;         /* native menu: +1 a submenu sliding in, -1 out, 0 still */
+    unsigned slide_ms;     /* how far the slide is (the game's 8 frames: RE_TITLE_SLIDE_MS) */
+    unsigned flicker_ms;   /* the highlighted row's pulse (Title_disp_flicker) */
+    const char *store;     /* the import store, for sfx_table (pe_re_title_set_store) */
+    void *sfx_table;       /* PeImpRoomLogic: the loaded sfx_table of sfx_table_game */
+    int sfx_table_game;
 
     int native_snap_valid;
     int re_backdrop_valid;
@@ -116,6 +146,10 @@ void pe_re_title_clear_games(PeReTitle *t);
 int pe_re_title_add_game(PeReTitle *t, const ReTitleGameDesc *desc);
 int pe_re_title_add_known(PeReTitle *t, const char *game_id, int playable);
 void pe_re_title_set_resume(PeReTitle *t, const ReTitleResumeInfo *info);
+/* The import store (kept, not copied), where the games' sound tables are read from. */
+void pe_re_title_set_store(PeReTitle *t, const char *store);
+/* The difficulty and mode chosen with the last new game (RE_TITLE_MODE_*). */
+int pe_re_title_mode(const PeReTitle *t);
 void pe_re_title_remember_return(PeReTitle *t, int game_index);
 void pe_re_title_remember_game_id(PeReTitle *t, const char *game_id);
 

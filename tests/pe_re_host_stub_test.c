@@ -165,13 +165,7 @@ static void test_full_stub_host(const char *store) {
         ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 80};
         st->title_cb(&ev, st->title_user);
     }
-    /* Move down twice to Load Game (cursor 2) and confirm -> open_load_screen. */
-    for (int k = 0; k < 2; k++) {
-        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_DOWN, .dt_ms = 33};
-        st->title_cb(&ev, st->title_user);
-        ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = 0, .dt_ms = 33};
-        st->title_cb(&ev, st->title_user);
-    }
+    /* RE2's own menu opens on Load Game (row 0); confirm -> open_load_screen. */
     ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_CROSS, .dt_ms = 33};
     st->title_cb(&ev, st->title_user);
     CHECK(st->load_screen_calls == 1);
