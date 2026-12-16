@@ -15,6 +15,9 @@ enemies and the randomizer are on it.
 ## 1. Finish weapon looks
 
 - [x] Read FF8's weapons and show them in the Wardrobe (`1a46ee07d`).
+- [ ] Check FF7's weapons on a disc. The reader (`pe_src_ff7_weapon.c`) works on
+      made-up data; where they sit, how they point and their names are still guesses
+      (docs/IMPORT_FF7_FF8.md, "FF7 weapons").
 - [x] Size and place them in Aya's hand (`1a46ee07d`).
 - [x] Draw them in the field and in battle, chosen by `PE_WEAPON_LOOK_GUN` and
       `PE_WEAPON_LOOK_MELEE` (`1a46ee07d`).

@@ -2,7 +2,8 @@
  * through the arithmetic and every refusal; with PE_TEST_FF8_DISC that game's 13 gun and 8 blade looks,
  * handle in her fist and barrel level, and packed as one of her models (pe1_weapon_pack.c); with PE_TEST_DISC as well, a picture of each beside her own
  * weapon, in her own battle moves (PE_TEST_DIR/weapon-hold.ppm: a row a look, a column a kind, the
- * club last). The disc's layout is read here, not by the game. */
+ * club last). The disc's layout is read here, not by the game. Also a made-up Final Fantasy VII
+ * weapon section (pe_src_ff7_weapon.c) read, described, baked, held and packed: colour only, no picture. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +12,7 @@
 #include "pe_imp_internal.h"
 #include "pe_imp_weapon.h"
 #include "pe_model_imp.h"
+#include "pe_src_ff7.h"
 #include "pe_src_ff8.h"
 #include "adapters/pe1/pe1_bodies.h"
 #include "adapters/pe1/pe1_weapon_fit.h"
@@ -451,10 +453,78 @@ static void pictures(const char *disc) {
     pe_imp_disc_close(d);
 }
 
+/* ---- a Final Fantasy VII weapon: its own reader's output, held and packed ---- */
+static void ff7_test(void) {
+    /* One colour box, 120 long along the source's +x (the far end ahead), as FF7 stores a weapon mesh:
+     * u32 vertex bytes, vertices, then textured triangles and quads and colour triangles (none), then
+     * colour quads (FF7 winding: (c2 - c0) x (c1 - c0) points out). */
+    uint8_t sec[4 + 8 * 8 + 4 * 4 + 6 * 24];
+    uint32_t o = 0;
+#define W16(v) (sec[o] = (uint8_t)(v), sec[o + 1] = (uint8_t)((unsigned)(v) >> 8), o += 2)
+    const int lo[3] = {-20, -5, -5}, hi[3] = {100, 5, 5};
+    int c[8][3];
+    W16(64), W16(0);
+    for (int k = 0; k < 8; k++) {
+        for (int a = 0; a < 3; a++) c[k][a] = k >> a & 1 ? hi[a] : lo[a];
+        W16(c[k][0]), W16(c[k][1]), W16(c[k][2]), W16(0);
+    }
+    for (int i = 0; i < 3; i++) W16(0), W16(0);
+    W16(6), W16(0);
+    for (int a = 0; a < 3; a++)
+        for (int side = 0; side < 2; side++) {
+            const int u = (a + 1) % 3, w = (a + 2) % 3;
+            int q[4] = {side << a, side << a | 1 << u, side << a | 1 << w, side << a | 1 << u | 1 << w};
+            double e1[3], e2[3];
+            for (int k = 0; k < 3; k++) e1[k] = c[q[2]][k] - c[q[0]][k], e2[k] = c[q[1]][k] - c[q[0]][k];
+            const double out = e1[u] * e2[w] - e1[w] * e2[u];          /* the normal along axis a */
+            if ((out > 0) != side) { const int t = q[1]; q[1] = q[2], q[2] = t; }
+            for (int k = 0; k < 4; k++) W16(8 * q[k]);
+            for (int k = 0; k < 4; k++) sec[o++] = 180, sec[o++] = (uint8_t)(20 * a), sec[o++] = 40, sec[o++] = 0x38;
+        }
+#undef W16
+    CHECK(o == sizeof sec);
+    PeImpModel m;
+    PeImpWeaponInfo in = {0, 0, -1, 1, 0, {0, 0, 0}, 0};
+    Pe1WeaponHold h;
+    Pe1WeaponArt art;
+    Pe1WeaponBlock b;
+    char why[200] = "";
+    uint32_t baked = 0;
+    CHECK(!ff7_weapon_mesh(sec, sizeof sec, 1.0, 0, &m, why, sizeof why));
+    CHECK(!g_ff7_weapon_source.describe("weapon/vincent/01", &in) && in.uses == PE_IMP_WEAPON_GUN);
+    CHECK(pe1_weapon_art(&m, -1, &art, why, sizeof why) && strstr(why, "colours"));   /* baked first, as worn looks are */
+    CHECK(!pe_imp_bake_colour(&m, &baked, why, sizeof why) && baked == 6);
+    CHECK(!pe1_weapon_hold(&m, &in, PE1_WEAPON_HANDGUN, &h, why, sizeof why));
+    NEAR(h.scale, 555.0 / FF7_WEAPON_HEIGHT, 1e-9);
+    NEAR(h.length, 120 * 555.0 / FF7_WEAPON_HEIGHT, 1);
+    int16_t tip[1][3] = {{0, 0, -100}};                                          /* the far end, in her hand's frame */
+    pe1_weapon_place(&h, tip, 1);
+    NEAR(tip[0][1], 100 * 555.0 / FF7_WEAPON_HEIGHT, 1);
+    CHECK(!pe1_weapon_art(&m, -1, &art, why, sizeof why));
+    _Alignas(8) uint8_t own[1024];
+    own_make(own, -1);
+    const Pe1WeaponSpot spot = {0x0283, 0x4010};
+    double facing = 0;
+    CHECK(!pe1_weapon_pack(&m, -1, &h, &art, &spot, own, (const int16_t (*)[4])s_normals, PE1_WEAPON_HANDGUN, 0, &b, why, sizeof why));
+    CHECK(b.quads == 6 && block_check(&b, own, &art, &facing) && facing < -0.99);  /* every face out, run as hers do */
+    free(b.model);
+    pe1_weapon_art_free(&art);
+    pe_imp_model_free(&m);
+    /* the rest of the party: a sword is a club's look, never a gun's; gun-arms and gloves are worn */
+    memset(&in, 0, sizeof in), in.part = -1, in.hands = 1;
+    CHECK(!g_ff7_weapon_source.describe("weapon/cloud/03", &in) && pe1_weapon_suits(&in, PE1_WEAPON_CLUB, why, sizeof why));
+    CHECK(!pe1_weapon_suits(&in, PE1_WEAPON_HANDGUN, why, sizeof why) && strstr(why, "isn't a gun"));
+    CHECK(!g_ff7_weapon_source.describe("weapon/barret/01", &in) && !pe1_weapon_suits(&in, PE1_WEAPON_HANDGUN, why, sizeof why) &&
+          strstr(why, "worn"));
+    CHECK(!g_ff7_weapon_source.describe("weapon/tifa/01", &in) && !pe1_weapon_suits(&in, PE1_WEAPON_CLUB, why, sizeof why));
+    CHECK(g_ff7_weapon_source.describe("weapon/cloud", &in) && g_ff7_weapon_source.describe("battle/cloud", &in));
+}
+
 int main(void) {
     made_up_test();
     normals_make();
     pack_test();
+    ff7_test();
     const char *ff8 = getenv("PE_TEST_FF8_DISC"), *pe1 = getenv("PE_TEST_DISC");
     if (ff8 && *ff8) {
         PeImpScan sc;

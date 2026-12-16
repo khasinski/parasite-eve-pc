@@ -3,7 +3,7 @@
  * weapons drawn the way the Wardrobe screen draws them. Each picture must show textured pixels.
  *   PE_TEST_DISC       Parasite Eve (USA) disc 1 .cue: the held gun
  *   PE_TEST_RE2_DISC   Resident Evil 2 (USA) .cue: every weapon listed, three drawn
- *   PE_TEST_RE1_DISC, PE_TEST_RE3_DISC, PE_TEST_FF8_DISC   their weapons the same way
+ *   PE_TEST_RE1_DISC, PE_TEST_RE3_DISC, PE_TEST_FF7_DISC, PE_TEST_FF8_DISC   their weapons the same way
  *   PE_TEST_DIR        optional: the pictures written there as .ppm, to look at
  * Without the discs only the made-up model is checked. No disc data is kept. */
 #include <stdint.h>
@@ -22,6 +22,7 @@
 #include "pe_src_re1.h"
 #include "pe_src_re2.h"
 #include "pe_src_re3.h"
+#include "pe_src_ff7.h"
 #include "pe_src_ff8.h"
 #include "pe_wardrobe.h"
 #include "adapters/pe1/pe1_wardrobe_adapter.h"
@@ -144,8 +145,9 @@ static void sources_test(void) {
     pe_imp_registry_reset();
     CHECK(pe_imp_weapon_info("re2:weapon/pl00w02", &in));                /* nobody registered */
     CHECK(!pe_imp_add_weapons(&g_re1_weapon_source) && !pe_imp_add_weapons(&g_re2_weapon_source) &&
-          !pe_imp_add_weapons(&g_re3_weapon_source) && !pe_imp_add_weapons(&g_ff8_weapon_source));
-    CHECK(pe_imp_add_weapons(&g_re2_weapon_source) && pe_imp_add_weapons(NULL) && pe_imp_weapon_sources() == 4);
+          !pe_imp_add_weapons(&g_re3_weapon_source) && !pe_imp_add_weapons(&g_ff8_weapon_source) &&
+          !pe_imp_add_weapons(&g_ff7_weapon_source));
+    CHECK(pe_imp_add_weapons(&g_re2_weapon_source) && pe_imp_add_weapons(NULL) && pe_imp_weapon_sources() == 5);
     CHECK(part_of("re2:weapon/pl00w02", gun) == 11 && part_of("re3:weapon/pl08w02", gun) == 11);
     CHECK(part_of("re1:weapon/w02", gun) == 14 && part_of("re1:weapon/w1b", gun) == 14);
     CHECK(part_of("re1:weapon/w01", melee) == 14 && part_of("re2:weapon/pl01w01", melee) == 11);      /* the knives */
@@ -159,6 +161,11 @@ static void sources_test(void) {
     CHECK(!pe_imp_weapon_info("ff8:weapon/gauntlet", &in) && in.uses == melee && in.hands == 2 && (in.traits & PE_IMP_WEAPON_WORN));
     CHECK(!pe_imp_weapon_info("ff8:weapon/chain_whip", &in) && (in.traits & PE_IMP_WEAPON_JOINTED));
     CHECK(pe_imp_weapon_info("ff8:player/squall", &in));
+    CHECK(!pe_imp_weapon_info("ff7:weapon/cloud/01", &in) && in.uses == melee && in.part == -1 &&
+          in.traits == PE_IMP_WEAPON_GRIPPED && in.owner_height > 0);
+    CHECK(!pe_imp_weapon_info("ff7:weapon/vincent/16", &in) && in.uses == gun);
+    CHECK(!pe_imp_weapon_info("ff7:weapon/barret/02", &in) && in.uses == gun && (in.traits & PE_IMP_WEAPON_WORN));
+    CHECK(pe_imp_weapon_info("ff7:weapon/cloud/17", &in) && pe_imp_weapon_info("ff7:battle/cloud", &in));
     pe_imp_registry_reset();
     CHECK(pe_imp_weapon_sources() == 0);
 }
@@ -324,11 +331,12 @@ int main(void) {
         pe_model_release_all();
     } else printf("PE_TEST_RE2_DISC not set: imported weapons skipped\n");
 
-    /* RE1, RE3 and FF8 the same way: every weapon listed and named, some drawn (PE_TEST_WEAPONS_ALL: all) */
+    /* RE1, RE3, FF7 and FF8 the same way: every weapon listed and named, some drawn (PE_TEST_WEAPONS_ALL: all) */
     static const struct { const char *env, *game, *group; const PeImpReader *reader; const char *naming;
                           const PeImpWeaponSource *source; int least; } k_more[] = {
         {"PE_TEST_RE1_DISC", "re1", "Resident Evil", &g_re1_weapons_ps1, g_re1_naming, &g_re1_weapon_source, 10},
         {"PE_TEST_RE3_DISC", "re3", "Resident Evil 3", &g_re3_weapons_ps1, g_re3_naming, &g_re3_weapon_source, 10},
+        {"PE_TEST_FF7_DISC", "ff7", "Final Fantasy VII", &g_ff7_weapon_ps1, g_ff7_naming, &g_ff7_weapon_source, 7},
         {"PE_TEST_FF8_DISC", "ff8", "Final Fantasy VIII", &g_ff8_weapon_ps1, g_ff8_naming, &g_ff8_weapon_source, 32},
     };
     for (size_t g = 0; g < sizeof k_more / sizeof k_more[0]; g++) {

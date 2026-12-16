@@ -8,7 +8,11 @@ model HICLOUD: 15 costumes) fit and build as costumes that pass the game's skin 
 the Wardrobe's preview code. Red XIII and Cait Sith (a moogle carrying a cat) are left out: not
 shaped like a person (a Cait Sith table was tried; the moogle comes out a shapeless lump). The
 faces are drawn: battle eyes and mouths from each model's own TIM, field ones from FIELD.TDB. Not
-done yet: weapons, FF8. Not yet worn in the running game.
+yet worn in the running game.
+
+**FF7 weapons (2026-12-16).** Read by `mods/pe_src_ff7/pe_src_ff7_weapon.c` from the same battle
+files, on made-up data only so far: nothing about them has been checked on a disc yet (see "FF7
+weapons" below for what to check).
 
 Scope of this pass: FF7 battle models, FF7 field ("chibi") models, FF7 weapons; FF8 one model per
 character plus weapons. Done for the first pass: one FF7 battle model and one field model import
@@ -42,6 +46,31 @@ triangles (16 B: 4 u16 indices, uv0, CLUT, uv1, uv2), textured quads (20 B), **c
 
 Measured on Cloud: 23 bones, 17 with meshes, **every face is Gouraud colour except 11 textured
 triangles on the head** (eyes, mouth). Weapons have no textured faces at all.
+
+### FF7 weapons: the same `ENEMY6/<NAME>.LZS`
+The game takes weapon w (0-15) from the last 16 sections (ff7-decomp, BattleLoadPlayerModel), so
+the reader takes the sections after the face TIM that are also among the last 16. *From the docs*:
+each is laid out as section 0 (a skeleton with its meshes; ff7-decomp starts the weapon data with
+a bone count), colour faces only. The reader takes either a skeleton (u32 bones 1..8, then as
+section 0, bones chained straight along z) or a lone mesh, and passes over empty sections, ones
+with no faces, and a slot that repeats an earlier one byte for byte. Owners by file: CLOUD,
+BARRETT, TIFA, EARITH, YUFI, VINSENT, CID (HICLOUD, BARRETT2-4 and VINSENT2-3 repeat them).
+
+Ids are by slot, `ff7:weapon/cloud/01` to `/16`, named "Weapon 1 (Cloud)": the disc names none and
+the slot order isn't known, so no naming table yet. Each is one bone, one part, colour faces, a
+1 x 1 picture (the fit layer bakes the colours), sized so its owner stands 1900 (its describe's
+`owner_height`, as FF8's). Describe: Cloud, Aerith, Yuffie and Cid melee; Vincent gun; Barret's
+gun-arms (gun) and Tifa's gloves (melee) worn, so Aya doesn't hold them.
+
+The neutral frame is guessed from the shape, since the disc says only that a weapon's origin is
+the hand bone's: forward is its longest way through (principal axis), toward the end farther from
+the hand; guns and worn weapons are held at the hand bone's origin, the rest where the axis passes
+the hand; up is the side its bulk lies to across the axis, else its second longest way through.
+To check on the disc (`PE_TEST_FF7_DISC` with the weapon-view and ff7-model tests): that the
+sections are where the reader looks and in one of the two forms; how many each person has; that
+blades point ahead and guns' barrels run level from the fist (the handle of a gun tilts the axis
+a few degrees in the made-up test); Yuffie's shuriken (flat, so "forward" is a guess); and the
+real names in slot order, for a naming table.
 
 ### FF7 field: `FIELD/<NAME>.BCX` (9 party members), per-room `*.BSX`
 LZS; u32 size, u32 offset of the models header (36 B: bones, parts, animations, scale, offsets).
@@ -155,12 +184,12 @@ average, so it still fits a costume's 256 x 255.
 |---|---|---|
 | battle player | `ff7:battle/cloud` (naming table for BARRETT2-4, VINSENT2-3, HICLOUD) | costume (people), prop/enemy (Red XIII, Cait Sith) |
 | field player | `ff7:field/cloud` | costume (chibi proportions: the rig fit scales limbs to Aya's, so it reads as "chibi Cloud on Aya's frame" — a preview will tell) |
-| weapon | `ff7:weapon/cloud/01` (Buster Sword ...; names from a naming table) | Wardrobe Weapons view |
+| weapon | `ff7:weapon/cloud/01` (by slot, "Weapon 1 (Cloud)"; real names once a disc shows the order) | Wardrobe Weapons view, weapon looks |
 | FF8 | `ff8:player/squall`, `ff8:weapon/...` | as above |
 
 FF8's 32 weapons (`D<owner>W<nnn>.DAT`) are read: `pe_src_ff8_weapon.c` makes each a Model of the
 weapon alone in the neutral frame (docs/IMPORT_MODELS.md), sized with its owner, and registers what
-each one is (a gunblade is a gun and a melee weapon). FF7's will do the same. Barret's gun-arms replace his forearm+hand instead. Non-human party members are
+each one is (a gunblade is a gun and a melee weapon). FF7's do the same (above). Barret's gun-arms replace his forearm+hand, so they are described as worn. Non-human party members are
 refused as costumes by the existing person check (with a reason), not special-cased.
 
 Registered by `pe_src_ff7` (`pe_src_ff7_model.c`: both readers, the frame-0 pose, the remap; the
@@ -178,6 +207,11 @@ layouts (enemies) are passed over quietly.
 - `tests/pe_mod_ff7_model_test.c` (`mod-ff7-model`): made-up byte buffers (no disc data) for the battle section table,
   bone remap, mesh lists, the bounds refusals, the field part headers, and the pose bake.
 - Model v3 save/load round trip and the costume builder's colour bake (fixture model).
+- Weapons (`mod-ff7-model`): made-up weapon sections after the face in both forms, read through a
+  made-up disc image, their ids, the repeated and faceless slots passed over, the frame (a turn,
+  never a mirror: the faces still face out), describe, and a prop fit. `mod-weapon-hold` holds and
+  packs a made-up one as Aya's handgun; `mod-weapon-view` checks describe and, with
+  `PE_TEST_FF7_DISC`, lists and draws them.
 - Disc tests gated on `PE_TEST_FF7_DISC` (Cloud battle and field import, fit as a costume), and
   with `PE_TEST_DISC` too, the costume builds (`PE_TEST_FF7_SKINS` keeps them somewhere).
 
@@ -185,7 +219,8 @@ layouts (enemies) are passed over quietly.
 
 1. FF7 battle Cloud: reader, pose, remap, Model v3 colours, builder bake, Wardrobe preview. Done.
 2. FF7 field Cloud: done; the FIELD.TDB face texture too.
-3. The rest of FF7's party and naming tables: done (not Red XIII or Cait Sith). Weapons next.
+3. The rest of FF7's party and naming tables: done (not Red XIII or Cait Sith). Weapons: read
+   on made-up data, still to check on a disc.
 4. FF8: IMG file table, the one-model-per-character pick, weapons.
 
 Decided: colour option A. Still open: whether chibi field models should keep their proportions
