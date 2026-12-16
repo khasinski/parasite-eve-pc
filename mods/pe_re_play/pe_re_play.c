@@ -29,6 +29,7 @@
 #include "pe_re_play_runtime.h"
 #include "pe_re_door.h"
 #include "pe_re_music.h"
+#include "pe_re_movie.h"
 #include "pe_re_save.h"
 #include "pe_re2_room_names.h"
 #include "pe_re_battle.h"
@@ -97,6 +98,8 @@ static int s_nenemies, s_room_reported;
 static int s_enemy_debug_slot = -1;
 static int s_battle_paused;
 static int s_movie_playing, s_movie_cross;
+static PeReMovieState s_movie_rules;          /* MOVIE.C: skip and end rules, kept across movies */
+static unsigned s_black_room;                 /* the room (stage << 8 | room, + 1) a movie left black */
 enum { ENDING_NONE, ENDING_MOVIE, ENDING_RESULTS };
 static int s_ending;
 static int s_placement_markers;
@@ -911,6 +914,7 @@ static void equip_weapon(uint16_t item) {
     if (s_session.game) re_host()->equip_weapon(s_session.game->game, item);
 }
 
+static int movie_black(void);
 /* The scripts' screen fades and shake this frame, for the host to draw (or none). */
 static void show_fades(int off) {
     const ReHost *h = re_host();
@@ -927,7 +931,8 @@ static void show_fades(int off) {
     }
     if (RE_HOST_HAS(h, screen_scroll)) {                  /* Sce_scr_move: the picture down, pScrl above it */
         const uint8_t *above = NULL;
-        const int rows = off ? 0 : pe_re_scd_scroll(s_session.logic, &s_session.run, &above);
+        int rows = off ? 0 : pe_re_scd_scroll(s_session.logic, &s_session.run, &above);
+        if (!off && movie_black()) rows = 240, above = NULL;   /* Bg_mode 2: the whole picture black */
         h->screen_scroll(rows, rows ? above : NULL);
     }
     if (RE_HOST_HAS(h, screen_lines)) {
@@ -1051,6 +1056,7 @@ typedef struct {
     const char *asset, *claire_asset;
     unsigned start_sector, last_frame, claire_last_frame;
     int silent;
+    unsigned attr, cancel;     /* Movie_tbl Attribute and Cancel (pe_re_movie.h) */
 } ReMovie;
 
 enum {
@@ -1065,27 +1071,27 @@ enum {
 static const unsigned s_scenario_a_opening[] = {RE2_MOVIE_OPENING_FIRST, RE2_MOVIE_A_OPENING_SECOND, 0};
 static const unsigned s_scenario_b_opening[] = {RE2_MOVIE_OPENING_FIRST, RE2_MOVIE_B_OPENING_SECOND, 0};
 
-/* Entries from Movie_tbl. The alternate excerpts seek to five
+/* Entries from Movie_tbl, with its Attribute and Cancel words. The alternate excerpts seek to five
  * sectors per table offset unit. FILECODE.H maps character-specific names. */
 static const ReMovie s_movies[] = {
-    [1] = {.asset = "re2:movie/r200", .last_frame = 250},
-    [2] = {.asset = "re2:movie/r200", .last_frame = 146},
-    [RE2_MOVIE_OPENING_FIRST] = {.asset = "re2:movie/opn1stl", .claire_asset = "re2:movie/opn1stc"},
-    [4] = {.asset = "re2:movie/r10b", .last_frame = 150},
-    [5] = {.asset = "re2:movie/r200", .last_frame = 90},
-    [6] = {.asset = "re2:movie/r505", .last_frame = 598},
-    [7] = {.asset = "re2:movie/r505", .start_sector = 407 * 5, .last_frame = 598},
-    [8] = {.asset = "re2:movie/r108l", .claire_asset = "re2:movie/r108c", .last_frame = 1326},
-    [9] = {.asset = "re2:movie/r109", .last_frame = 676},
-    [10] = {.asset = "re2:movie/r204l", .claire_asset = "re2:movie/r204c", .last_frame = 500},
-    [11] = {.asset = "re2:movie/r409", .claire_asset = "re2:movie/r408", .last_frame = 4287},
-    [12] = {.asset = "re2:movie/r700l", .claire_asset = "re2:movie/r700c", .last_frame = 2125, .claire_last_frame = 3043},
-    [13] = {.asset = "re2:movie/r703l", .claire_asset = "re2:movie/r703c", .last_frame = 3115, .claire_last_frame = 2345},
-    [RE2_MOVIE_B_ENDING] = {.asset = "re2:movie/r704l", .claire_asset = "re2:movie/r704c", .last_frame = 9187},
-    [RE2_MOVIE_A_OPENING_SECOND] = {.asset = "re2:movie/opn2ndl", .claire_asset = "re2:movie/opn2ndc"},
-    [RE2_MOVIE_B_OPENING_SECOND] = {.asset = "re2:movie/opn2ndrl", .claire_asset = "re2:movie/opn2ndrc"},
+    [1] = {.asset = "re2:movie/r200", .last_frame = 250, .attr = 0x41, .cancel = 0x09F0},
+    [2] = {.asset = "re2:movie/r200", .last_frame = 146, .attr = 0x41, .cancel = 0x09F0},
+    [RE2_MOVIE_OPENING_FIRST] = {.asset = "re2:movie/opn1stl", .claire_asset = "re2:movie/opn1stc", .attr = 0x41, .cancel = 0x09F0},
+    [4] = {.asset = "re2:movie/r10b", .last_frame = 150, .attr = 0x08, .cancel = 0x09F0},
+    [5] = {.asset = "re2:movie/r200", .last_frame = 90, .attr = 0x08, .cancel = 0x09F0},
+    [6] = {.asset = "re2:movie/r505", .last_frame = 598, .attr = 0x08, .cancel = 0x09F0},
+    [7] = {.asset = "re2:movie/r505", .start_sector = 407 * 5, .last_frame = 598, .attr = 0x08, .cancel = 0x09F0},
+    [8] = {.asset = "re2:movie/r108l", .claire_asset = "re2:movie/r108c", .last_frame = 1326, .attr = 0x08, .cancel = 0x09F0},
+    [9] = {.asset = "re2:movie/r109", .last_frame = 676, .attr = 0x08, .cancel = 0x09F0},
+    [10] = {.asset = "re2:movie/r204l", .claire_asset = "re2:movie/r204c", .last_frame = 500, .attr = 0x08, .cancel = 0x09F0},
+    [11] = {.asset = "re2:movie/r409", .claire_asset = "re2:movie/r408", .last_frame = 4287, .attr = 0x08, .cancel = 0x09F0},
+    [12] = {.asset = "re2:movie/r700l", .claire_asset = "re2:movie/r700c", .last_frame = 2125, .claire_last_frame = 3043, .attr = 0x41, .cancel = 0},
+    [13] = {.asset = "re2:movie/r703l", .claire_asset = "re2:movie/r703c", .last_frame = 3115, .claire_last_frame = 2345, .attr = 0x0C, .cancel = 0},
+    [RE2_MOVIE_B_ENDING] = {.asset = "re2:movie/r704l", .claire_asset = "re2:movie/r704c", .last_frame = 9187, .attr = 0x41, .cancel = 0},
+    [RE2_MOVIE_A_OPENING_SECOND] = {.asset = "re2:movie/opn2ndl", .claire_asset = "re2:movie/opn2ndc", .attr = 0x43, .cancel = 0x09F0},
+    [RE2_MOVIE_B_OPENING_SECOND] = {.asset = "re2:movie/opn2ndrl", .claire_asset = "re2:movie/opn2ndrc", .attr = 0x43, .cancel = 0x09F0},
     [RE2_MOVIE_A_ENDING] = {.asset = "re2:movie/r704l", .claire_asset = "re2:movie/r704c",
-                           .start_sector = 4589 * 5, .last_frame = 9247, .silent = 1},
+                           .start_sector = 4589 * 5, .last_frame = 9247, .silent = 1, .attr = 0x41, .cancel = 0},
 };
 
 static void movie_input(unsigned buttons) {
@@ -1099,6 +1105,21 @@ static void movie_input(unsigned buttons) {
     sync_scene_controls();
 }
 
+static unsigned room_key(void) { return ((unsigned)s_session.stage << 8 | (unsigned)s_session.room) + 1; }
+
+/* Movie_end: a movie that leaves the background black keeps the room's picture off until the next
+ * room load or a movie that puts the picture back (pe_re_movie.h). */
+static void movie_done(void) {
+    if (pe_re_movie_leaves_black(&s_movie_rules)) s_black_room = room_key();
+    else if (pe_re_movie_restores_picture(&s_movie_rules)) s_black_room = 0;
+}
+
+/* 1 while a movie has left this room's picture black; a room change ends it. */
+static int movie_black(void) {
+    if (s_black_room && s_black_room != room_key()) s_black_room = 0;
+    return s_black_room != 0;
+}
+
 static int start_movie(unsigned id) {
     const ReHost *host = re_host();
     const ReMovie *movie = id < sizeof s_movies / sizeof *s_movies ? &s_movies[id] : NULL;
@@ -1108,10 +1129,16 @@ static int start_movie(unsigned id) {
         asset = movie->claire_asset;
         if (movie->claire_last_frame) last_frame = movie->claire_last_frame;
     }
-    if (s_movie_playing || !asset ||
-        !RE_HOST_HAS(host, movie_start) || !RE_HOST_HAS(host, movie_tick) || !RE_HOST_HAS(host, movie_stop) ||
+    if (s_movie_playing) return 0;
+    if (asset && pe_re_movie_begin(&s_movie_rules, movie->attr, movie->cancel)) {
+        pe_mod_log(MOD_ID, "Movie %u skipped with the one before it", id);
+        movie_done();
+        return 0;
+    }
+    if (!asset || !RE_HOST_HAS(host, movie_start) || !RE_HOST_HAS(host, movie_tick) || !RE_HOST_HAS(host, movie_stop) ||
         !host->movie_start(asset, movie->start_sector, last_frame, movie->silent)) {
         pe_mod_log(MOD_ID, "Movie %u unavailable for player %u", id, (unsigned)s_session.player);
+        if (asset) pe_re_movie_ended(&s_movie_rules);
         return 0;
     }
     pe_re_music_stop();
@@ -1129,9 +1156,14 @@ static int tick_movie(void) {
     if (!s_movie_playing) return 0;
     const ReHost *host = re_host();
     const unsigned buttons = host->held_buttons();
-    const int skip = (buttons & RE_HOST_CROSS) && !s_movie_cross;
+    /* Movie_main: START skips (Cross too, as RE-Play always had it) where the movie allows */
+    const int pressed = ((buttons & RE_HOST_CROSS) && !s_movie_cross) || ((buttons & RE_HOST_START) && !s_start_held);
+    const int skip = pe_re_movie_frame(&s_movie_rules, pressed);
     movie_input(buttons);
-    if (skip || !host->movie_tick()) stop_movie();
+    if (!skip && host->movie_tick()) return 1;
+    if (!skip) pe_re_movie_ended(&s_movie_rules);
+    stop_movie();
+    movie_done();
     return 1;
 }
 
@@ -1146,6 +1178,8 @@ static void stop(void) {
     show_fades(1);
     s_ending = ENDING_NONE;
     stop_movie();
+    s_black_room = 0;
+    s_movie_rules = (PeReMovieState){0};
     pe_re_music_stop();
     s_start_pending = 0;
     s_opening_movies = NULL;
@@ -1203,6 +1237,7 @@ static void start_room(void) {
     s_games_started++;
     s_start_pending = 0;
     s_opening_movies = NULL;
+    s_black_room = 0;
     s_playing = 1, s_cross_held = 1;           /* the Cross that chose Start isn't a door press */
     if (s_registered && !keep_progress()) pe_toast("Progress in this game won't be saved: the save's companion has no room.");
     re_host()->set_masks(s_masks);

@@ -32,6 +32,8 @@ static struct {
     int movie_enabled, movie_muted, movie_locked, movie_muted_at_room_start;
     char movie_assets[7][PE_IMP_ID_MAX];
     unsigned movie_cutoffs[7];
+    unsigned movie_lengths[7];   /* frames each movie plays; 0 for 4 */
+    int scroll_rows, scroll_rows_most;
     int choice, busy, menu, test_wall;
     uint16_t buttons;
     ReHostCallback frame, save_read, new_game, save_committed;
@@ -127,8 +129,13 @@ static int start_movie(const char *asset, unsigned start_sector, unsigned last_f
     } else if (s.test_room_movies) {
         if (!s.active || start_sector || !last_frame || silent) return 0;
     } else if (s.active || start_sector || last_frame || silent) return 0;
-    s.movie_frames = 4;
+    s.movie_frames = s.movie_lengths[index] ? s.movie_lengths[index] : 4;
     return 1;
+}
+static void scroll(int rows, const uint8_t *above) {
+    (void)above;
+    s.scroll_rows = rows;
+    if (rows > s.scroll_rows_most) s.scroll_rows_most = rows;
 }
 static int tick_movie(void) { return s.movie_frames && --s.movie_frames != 0; }
 static void stop_movie(void) { s.movie_stops++; s.movie_frames = 0; }
@@ -156,7 +163,7 @@ const ReHost *re_host(void) {
         .arm_backdrop = arm, .release_backdrop = release, .bind_lifecycle = bind,
         .register_progress = register_progress, .enable_progress = enable_progress,
         .movie_start = start_movie, .movie_tick = tick_movie, .movie_stop = stop_movie, .write_report = write_report,
-        .set_native_music_muted = mute, .scene_controls = scene_controls,
+        .set_native_music_muted = mute, .scene_controls = scene_controls, .screen_scroll = scroll,
     };
     if (!s_exploration_only) return &host;
     static ReHost exploration;
@@ -492,11 +499,11 @@ static int test_opening(void) {
     static const struct {
         int choice, skip, load_save;
         unsigned missing, stops;
-    } cases[] = {
+    } cases[] = {   /* skip 1: the first clip after two seconds (the second goes with it); 2: the second at once */
         {LEON_A, 0, 0, 0, 2},
-        {LEON_B, 1, 0, 0, 2},
-        {CLAIRE_A, 0, 0, 0, 2},
-        {CLAIRE_B, 1, 0, 0, 2},
+        {LEON_B, 1, 0, 0, 1},
+        {CLAIRE_A, 2, 0, 0, 2},
+        {CLAIRE_B, 1, 0, 0, 1},
         {LEON_B, 0, 0, 1, 1},   /* first missing */
         {LEON_A, 0, 0, 2, 1},   /* second missing */
         {LEON_A, 0, 0, 3, 0},   /* both missing */
@@ -507,6 +514,7 @@ static int test_opening(void) {
         s.store = store;
         s.movie_enabled = 1;
         s.movie_missing = cases[i].missing;
+        if (cases[i].skip) s.movie_lengths[0] = cases[i].skip == 1 ? 200 : 0, s.movie_lengths[1] = 200;
         EXPECT(!pe_mod_pe_re_play.init());
         s.title();
         frames(1, 0);
@@ -517,18 +525,26 @@ static int test_opening(void) {
         const int claire = cases[i].choice == CLAIRE_A || cases[i].choice == CLAIRE_B;
         const int scenario_b = cases[i].choice == LEON_B || cases[i].choice == CLAIRE_B;
         EXPECT(!strcmp(s.movie_assets[0], claire ? "re2:movie/opn1stc" : "re2:movie/opn1stl"));
-        if (cases[i].skip) {
+        const uint16_t skip_and_menu = RE_HOST_CROSS | RE_HOST_START | RE_HOST_SELECT;
+        if (cases[i].skip == 1) {
             EXPECT(!s.active && s.movie_locked && s.movie_muted);
             frames(1, RE_HOST_CROSS);  /* the menu press must not skip */
             EXPECT(s.movie_stops == 0);
             frames(1, 0);
-            frames(1, RE_HOST_CROSS);
-            EXPECT(s.movie_stops == 1 && !s.active);
-            frames(2, RE_HOST_CROSS);  /* the first skip must not skip clip two */
-            EXPECT(s.movie_starts == 2 && s.movie_stops == 1 && !s.active);
+            frames(1, RE_HOST_CROSS);  /* Movie_main: not in the first 61 frames */
+            EXPECT(s.movie_stops == 0);
             frames(1, 0);
-            const uint16_t skip_and_menu = RE_HOST_CROSS | RE_HOST_START | RE_HOST_SELECT;
-            frames(1, skip_and_menu);
+            frames(1, RE_HOST_START);
+            EXPECT(s.movie_stops == 0);
+            frames(60, 0);
+            frames(1, RE_HOST_START);  /* RE2's own skip button, two seconds in */
+            EXPECT(s.movie_stops == 1);
+            frames(2, RE_HOST_START);  /* Init_movie_work: clip two goes with the skipped one */
+            EXPECT(s.movie_starts == 1 && s.movie_stops == 1 && s.active && !s.busy);
+        } else if (cases[i].skip == 2) {
+            frames(6, 0);              /* clip one plays out */
+            EXPECT(s.movie_starts == 2 && s.movie_stops == 1 && !s.active);
+            frames(1, skip_and_menu);  /* clip two (a chain movie) skips at once */
             EXPECT(s.movie_stops == 2 && !s.active);
             frames(2, skip_and_menu);
             EXPECT(s.active && !s.busy);
@@ -546,8 +562,9 @@ static int test_opening(void) {
             static const char *const second[] = {
                 "re2:movie/opn2ndl", "re2:movie/opn2ndc", "re2:movie/opn2ndrl", "re2:movie/opn2ndrc",
             };
-            EXPECT(s.movie_starts == 2);
-            EXPECT(!strcmp(s.movie_assets[1], second[cases[i].choice]));
+            EXPECT(s.movie_starts == (cases[i].skip == 1 ? 1u : 2u));
+            if (cases[i].skip != 1) EXPECT(!strcmp(s.movie_assets[1], second[cases[i].choice]));
+            EXPECT(!s.scroll_rows);   /* the room load puts the picture back after the black opening */
             EXPECT(s.active && s.rooms == 1 && !strcmp(s.room, scenario_b ? "re2:room/104" : "re2:room/100"));
             EXPECT(!s.movie_muted_at_room_start);
         }
@@ -576,7 +593,10 @@ static int test_opening(void) {
         EXPECT(!strcmp(s.movie_assets[0], player ? "re2:movie/r704c" : "re2:movie/r704l"));
         if (!movie_missing) {
             EXPECT(s.movie_frames && s.movie_muted);
-            frames(player ? 8 : 1, player ? 0 : RE_HOST_CROSS);
+            frames(1, RE_HOST_START);  /* Movie_tbl Cancel 0: the endings can't be skipped */
+            frames(1, RE_HOST_CROSS);
+            EXPECT(s.movie_stops == 0);
+            frames(8, 0);
             EXPECT(s.movie_stops == 1);
         }
         frames(2, 0);
@@ -623,8 +643,16 @@ static int test_opening(void) {
         EXPECT(!pe_mod_pe_re_play.init());
         *s.scenario = (int)player;
         s.start();
-        for (unsigned frame = 0; frame < 90 && s.movie_stops < count; ++frame) frames(1, 0);
+        int black_after_r700 = 0;
+        for (unsigned frame = 0; frame < 90 && s.movie_stops < count; ++frame) {
+            frames(1, 0);
+            if (s.movie_stops == count - 1 && s.scroll_rows == 240) black_after_r700 = 1;
+        }
         EXPECT(s.active && s.movie_starts == count && s.movie_stops == count && !s.movie_locked);
+        /* Movie_end: R700 (0x41) leaves the picture black; R703 (0x0C) puts it back */
+        EXPECT(black_after_r700 && s.scroll_rows_most == 240);
+        frames(2, 0);
+        EXPECT(!s.scroll_rows);
         for (unsigned i = 0; i < count; ++i) {
             EXPECT(!strcmp(s.movie_assets[i], assets[player][i]));
             EXPECT(s.movie_cutoffs[i] == cutoffs[player][i]);

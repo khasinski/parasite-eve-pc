@@ -87,6 +87,17 @@ it yet. Take them in the order the playtest showed they're missed.
       picture (`pe_re_scd_scroll`, ReHost `screen_scroll`). Not seen in game yet.
 - [x] Cut_chg with 0x80: the camera number moves on (the zones and scripts go by
       it) while the picture and view stay, as SCE1.C clears Bg_chg_flg.
+- [x] Movie skip and end rules from MOVIE.C (`pe_re_movie.c`): Movie_tbl's
+      Cancel 0 movies (R700, R703 and both endings) can't be skipped; others
+      take START (or Cross) once 61 movie frames, about two seconds, have
+      played, and the opening's second clip (Attribute 0x02) at once. A skipped
+      first clip takes the second with it (Init_movie_work). After a movie
+      without Attribute 0x08 that ends black (0x40, or any skip), the room's
+      picture stays black, actors still drawn, until the next room load or a
+      0x08 movie (Movie_end, Set_door); ReHost `screen_scroll` draws it with
+      240 black rows. RE-Play counts movie frames by its own 30 Hz frames, and
+      RE2 also puts the picture back when the status screen closes, which isn't
+      followed here.
 - [x] Actor shadows (Kage_set).
 - [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [x] 3D sprite effects (Sce_espr3d_on / on2): started as Sce_espr_on's sprites

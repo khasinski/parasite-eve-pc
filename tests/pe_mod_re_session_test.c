@@ -13,6 +13,7 @@
 #include "pe_imp_logic.h"
 #include "pe_imp_room.h"
 #include "pe_re_battle.h"
+#include "pe_re_movie.h"
 #include "pe_re_music.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
@@ -689,6 +690,32 @@ static void test_partner_walk(void) {
 
 /* SCE1.C Cut_chg: bit 7 clears Bg_chg_flg after Cut_chg_main, so Cut_no moves on (the zones and the
  * scripts go by it) while Swap_Cbuff draws no new background and sets no new view. */
+/* MOVIE.C: which presses skip a movie, the chained skip, and the picture after it. */
+static void test_movie_rules(void) {
+    PeReMovieState m = {0};
+    CHECK(!pe_re_movie_begin(&m, 0x41, 0x09F0));               /* the opening's first clip */
+    for (unsigned f = 1; f < PE_RE_MOVIE_SKIP_FRAMES; f++) CHECK(!pe_re_movie_frame(&m, 1));
+    CHECK(pe_re_movie_frame(&m, 1) && m.eom == 2);             /* frame 61: the press counts */
+    CHECK(!pe_re_movie_frame(&m, 1));
+    CHECK(pe_re_movie_leaves_black(&m));
+    CHECK(pe_re_movie_begin(&m, 0x43, 0x09F0) && m.eom == 1);  /* the second clip goes with it */
+    CHECK(pe_re_movie_leaves_black(&m));
+    CHECK(!pe_re_movie_begin(&m, 0x43, 0x09F0));               /* after one that ended, it plays */
+    CHECK(pe_re_movie_frame(&m, 1));                           /* a chain clip skips at once */
+    CHECK(!pe_re_movie_begin(&m, 0x41, 0));                    /* Cancel 0: an ending */
+    for (unsigned f = 0; f < 200; f++) CHECK(!pe_re_movie_frame(&m, 1));
+    pe_re_movie_ended(&m);
+    CHECK(m.eom == 1 && pe_re_movie_leaves_black(&m));         /* 0x41 ends black even when played out */
+    CHECK(!pe_re_movie_begin(&m, 0x08, 0x09F0));
+    for (unsigned f = 1; f < PE_RE_MOVIE_SKIP_FRAMES; f++) CHECK(!pe_re_movie_frame(&m, 0));
+    CHECK(pe_re_movie_frame(&m, 1));
+    CHECK(!pe_re_movie_leaves_black(&m) && pe_re_movie_restores_picture(&m));   /* 0x08 puts it back */
+    CHECK(!pe_re_movie_begin(&m, 0x80, 0x09F0) && (pe_re_movie_frame(&m, 0), 1));
+    for (unsigned f = 1; f < PE_RE_MOVIE_SKIP_FRAMES; f++) pe_re_movie_frame(&m, 0);
+    CHECK(pe_re_movie_frame(&m, 1) && !(m.attr & 0x80) && pe_re_movie_leaves_black(&m));  /* a skip drops white */
+    printf("ok: movie skip and end rules\n");
+}
+
 static void test_cut_chg_keeps_picture(void) {
     static const uint8_t kept[] = {
         0x09, 0x0A, 1, 0, 0x29, 0x83,                               /* a frame on: Cut_chg 3 | 0x80 */
@@ -2988,6 +3015,7 @@ int main(int argc, char **argv) {
     test_partner_em_set();
     test_partner_walk();
     test_cut_chg_keeps_picture();
+    test_movie_rules();
     test_background_scroll();
     test_cutscene_turn();
     test_person_walk_clips();
