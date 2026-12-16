@@ -279,10 +279,16 @@ static int api_battle_begin(uint8_t lead_slot, uint8_t *slots, int max) {
     return -1;
 }
 
+static void report_effects(void);
+
 static int api_battle_step(double aya_x, double aya_z, int time_runs, PeReEnemyPlacement *joins, int max) {
     PeReBattleEvent ev[PE_RE_ENEMIES_MAX];
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
     if (!s_playing) return 0;
+    if (s_battle_paused && time_runs) {   /* the room's effects (an enemy's blood) run with the battle's clock */
+        pe_re_session_effects_step(&s_session);
+        report_effects();
+    }
     const int n = pe_re_battle_step(battle(), &s_session, aya_x, aya_z, time_runs, battle_in_view, ev,
                                     max < PE_RE_ENEMIES_MAX ? max : PE_RE_ENEMIES_MAX);
     const int placed = n ? pe_re_session_enemies(&s_session, enemies, PE_RE_ENEMIES_MAX) : 0;
@@ -293,6 +299,28 @@ static int api_battle_step(double aya_x, double aya_z, int time_runs, PeReEnemyP
             if (enemies[k].slot == ev[i].slot) { joins[count++] = enemies[k]; break; }
     }
     return count;
+}
+
+static int api_battle_point(int to_room, double x, double z, double *out_x, double *out_z);
+
+/* The room's effects as they stand, to the host to draw */
+static void report_effects(void) {
+    const ReHost *host = re_host();
+    if (host->struct_size < offsetof(ReHost, set_effects) + sizeof host->set_effects || !host->set_effects) return;
+    PeReEffect effects[PE_RE_EFFECT_MAX];
+    const int count = pe_re_scd_effects(&s_session.run, effects);
+    host->set_effects(s_session.logic, effects, count);
+}
+
+/* PeRePlayApi.battle_effect: an enemy's effect (its blood) started in the held room's pool, at the
+ * battle's host point taken to the room, `up` above the player's floor (y grows downward) */
+static int api_battle_effect(double x, double z, double up, uint32_t bit, int dir) {
+    double rx, rz;
+    if (!s_playing || !s_battle_paused || api_battle_point(1, x, z, &rx, &rz)) return -1;
+    const double y = s_session.run.works[0][PE_RE_MEMBER_POS_Y] - up;
+    const int16_t pos[3] = {(int16_t)fmax(-32768, fmin(32767, lround(rx))), (int16_t)fmax(-32768, fmin(32767, lround(y))),
+                            (int16_t)fmax(-32768, fmin(32767, lround(rz)))};
+    return pe_re_session_effect_start(&s_session, bit, (uint32_t)dir & 4095u, pos);
 }
 
 static void api_battle_foe_moved(uint8_t slot, double x, double z) { pe_re_battle_foe_moved(battle(), slot, x, z); }
@@ -355,7 +383,7 @@ static const PeRePlayApi s_api = {
     api_battle_begin, api_battle_step, api_battle_foe_moved, api_battle_foe_died, api_battle_end,
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
-    api_battle_bolt, api_battle_foe_life_percent
+    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come

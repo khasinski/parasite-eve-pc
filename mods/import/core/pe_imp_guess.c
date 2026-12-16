@@ -216,7 +216,7 @@ static int taken(const int *pick, int count, int k) {
     return 0;
 }
 
-enum { R_IDLE, R_WALK, R_HURT, R_DIE, R_ATTACK, R_ATTACK2, R_COUNT };
+enum { R_IDLE, R_WALK, R_HURT, R_DIE, R_ATTACK, R_ATTACK2, R_ATTACK3, R_ATTACK4, R_HURT_BACK, R_HURT_ALT, R_COUNT };
 
 static void pick_moves(const PeImpMoveLook *look, int moves, PeImpEnemyBody body, PeImpEnemyMoveHints hints, int pick[R_COUNT]) {
     const int low_body = body == PE_IMP_ENEMY_CRAWLER || body == PE_IMP_ENEMY_FLYER;
@@ -227,6 +227,12 @@ static void pick_moves(const PeImpMoveLook *look, int moves, PeImpEnemyBody body
     if (hints.die >= 0 && hints.die < moves && look[hints.die].frames) pick[R_DIE] = hints.die;
     if (mobile && hints.walk >= 0 && hints.walk < moves && look[hints.walk].frames)
         pick[R_WALK] = hints.walk;
+    /* the source's further attacks and side flinches: named only, never guessed */
+    for (int i = 0; i < 3; i++)
+        if (hints.more_attacks[i] > 0 && hints.more_attacks[i] < moves && look[hints.more_attacks[i]].frames)
+            pick[R_ATTACK2 + i] = hints.more_attacks[i];
+    if (hints.hurt_back > 0 && hints.hurt_back < moves && look[hints.hurt_back].frames) pick[R_HURT_BACK] = hints.hurt_back;
+    if (hints.hurt_alt > 0 && hints.hurt_alt < moves && look[hints.hurt_alt].frames) pick[R_HURT_ALT] = hints.hurt_alt;
     double best = 1e9;
     for (int k = 0; k < moves; k++) {                  /* idle (earlier moves win near ties) */
         const PeImpMoveLook *l = &look[k];
@@ -319,6 +325,7 @@ int pe_imp_enemy_pick_moves(const PeImpModel *m, const PeImpAnimation *a, PeImpE
     if (!out) { free(look); snprintf(why, n, "missing output"); return -1; }
     memset(out, 0, sizeof *out);
     out->idle = out->walk = out->hurt = out->die = out->attack = out->attack2 = -1;
+    out->attack3 = out->attack4 = out->hurt_back = out->hurt_alt = -1;
     if (!look) { snprintf(why, n, "out of memory"); return -1; }
     if (pe_imp_enemy_look(m, a, look, &h, why, n)) { free(look); return -1; }
     pick_moves(look, (int)a->moves, body, hints, pick);
@@ -330,6 +337,10 @@ int pe_imp_enemy_pick_moves(const PeImpModel *m, const PeImpAnimation *a, PeImpE
     out->die = pick[R_DIE];
     out->attack = pick[R_ATTACK];
     out->attack2 = pick[R_ATTACK2];
+    out->attack3 = pick[R_ATTACK3];
+    out->attack4 = pick[R_ATTACK4];
+    out->hurt_back = pick[R_HURT_BACK];
+    out->hurt_alt = pick[R_HURT_ALT];
     out->walk_motion = pick[R_WALK] >= 0 ? look[pick[R_WALK]].motion : 0;
     free(look);
     return 0;
@@ -361,8 +372,10 @@ int pe_imp_enemy_guess_with(const PeImpModel *m, const PeImpAnimation *a, const 
     PeImpEnemyMoves picked;
     memset(g, 0, sizeof *g);
     if (pe_imp_enemy_pick_moves(m, a, body, hints, &picked, why, n)) return -1;
-    const int pick[R_COUNT] = {picked.idle, picked.walk, picked.hurt, picked.die, picked.attack, picked.attack2};
-    static const char *const role[R_COUNT] = {"idle", "walk", "hurt", "die", "attack", "attack2"};
+    const int pick[R_COUNT] = {picked.idle, picked.walk, picked.hurt, picked.die, picked.attack, picked.attack2,
+                               picked.attack3, picked.attack4, picked.hurt_back, picked.hurt_alt};
+    static const char *const role[R_COUNT] = {"idle", "walk", "hurt", "die", "attack", "attack2",
+                                              "attack3", "attack4", "hurt_back", "hurt_alt"};
     PeImpEnemyProfile *p = &g->p;
     snprintf(g->name, sizeof g->name, "%s", name && *name ? name : "Enemy");
     snprintf(g->moves, sizeof g->moves, "%s", moves_id ? moves_id : "");
@@ -373,7 +386,7 @@ int pe_imp_enemy_guess_with(const PeImpModel *m, const PeImpAnimation *a, const 
         if (pick[r] < 0) continue;
         snprintf(g->anim[na], sizeof g->anim[na], "%s", role[r]);
         p->anim[na].name = g->anim[na], p->anim[na].move = pick[r];
-        if (r >= R_ATTACK) {
+        if (r >= R_ATTACK && r <= R_ATTACK4) {
             p->attack[nk].anim = g->anim[na];
             nk++;
         }

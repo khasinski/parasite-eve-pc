@@ -252,5 +252,9 @@ PeReComputer pe_re_session_computer(PeReSession *s, int use);
  * set off a zone the mod handles (aot_on), PE_RE_CAMERA when one cut to another camera (camera
  * zones stay out until it lets go); else PE_RE_STAY. */
 PeReChange pe_re_session_tick(PeReSession *s);
+/* The room's effect pool while a battle holds the room (pe_re_scd_effect_start, pe_re_scd_effects_step);
+ * the start gives 0, or -1 */
+int pe_re_session_effect_start(PeReSession *s, uint32_t bit, uint32_t dir, const int16_t pos[3]);
+void pe_re_session_effects_step(PeReSession *s);
 
 #endif

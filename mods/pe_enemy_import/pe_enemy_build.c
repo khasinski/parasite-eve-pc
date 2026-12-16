@@ -271,6 +271,9 @@ int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnem
         PeEnemyAttack *at = &p->attack[p->attacks];
         if ((at->anim = pe_enemy_pack_anim(p, prof->attack[i].anim)) < 0) { fail(why, n, "an attack names \"%s\", not in the profile's moves", prof->attack[i].anim, 0); goto out; }
         at->power = at->damage = prof->attack[i].power, at->range = prof->attack[i].range;
+        at->move = -1;                                 /* the source move its anim was made from */
+        for (int k = 0; k < PE_IMP_ENEMY_ANIMS && prof->anim[k].name; k++)
+            if (!strcmp(prof->anim[k].name, prof->attack[i].anim)) at->move = prof->anim[k].move;
         int hit = prof->attack[i].hit;                 /* the profile's own frame, when it has one */
         at->hit = hit > 0 && hit < p->anim[at->anim].frames ? hit : blow_frame(p, at->anim, pose);
         if (at->range <= 0) {   /* never inside its own body (radius): it would stand in Aya */
@@ -416,8 +419,10 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
     fprintf(f, "},\n  \"attacks\": [");
     for (int i = 0; i < p->attacks; i++) {
         const PeEnemyAttack *at = &p->attack[i];
-        fprintf(f, "%s{\"anim\": \"%s\", \"damage\": %d, \"power\": %d, \"range\": %d, \"hit\": %d}", i ? ", " : "",
+        fprintf(f, "%s{\"anim\": \"%s\", \"damage\": %d, \"power\": %d, \"range\": %d, \"hit\": %d", i ? ", " : "",
                 p->anim[at->anim].name, at->damage, at->power, at->range, at->hit);
+        if (at->move >= 0) fprintf(f, ", \"move\": %d", at->move);
+        fputc('}', f);
     }
     fprintf(f, "],\n  \"behavior\": {\"speed\": %d, \"charge\": %d, \"radius\": %d, \"stagger\": %d, \"altitude\": %d}",
             p->speed, p->charge, p->radius, p->stagger, p->altitude);

@@ -138,6 +138,11 @@ typedef struct PeRePlayApi {
     /* Optional. The share of its imported life, in percent, that the foe from room slot `slot` starts
      * a battle with: RE2's Easy lowers most enemies' life (100 otherwise). */
     int (*battle_foe_life_percent)(uint8_t slot);
+    /* Optional. One of the imported game's own effects started in the room's effect pool during a
+     * battle, as its enemies start them (RE2's Esp_call: `bit` its id, type and zoom, `dir` its turn,
+     * 0 facing +x): at host position x, z and `up` room units above the player's floor. The pool runs
+     * and is drawn over the battle while the battle runs. 0, or -1 (no battle, or no free slot). */
+    int (*battle_effect)(double x, double z, double up, uint32_t bit, int dir);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

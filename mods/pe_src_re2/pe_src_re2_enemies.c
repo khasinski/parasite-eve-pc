@@ -86,34 +86,38 @@ int pe_re2_enemies_register(void) {
      * jumps to attack, and has a procedural defeat. EM3B crawls on pose 0 and
      * holds pose 1 before releasing its attack effect. The Ivy forms use
      * the same frontal heavy-hit move. EM2D uses move 4 for its retreat on
-     * damage or defeat. EM27/29/37 have no separate flinch. Where RE2 has several attacks, the first
-     * attack is the one move whose damage the battle uses (pe_enemy_battle.c's habits): the licker's
-     * claw, the spider's strike, Mr. X's right punch, the Super Tyrant's and the plant's swing, the
-     * vine's strike and each G form's basic blow. */
+     * damage or defeat. EM27/29/37 have no separate flinch. Every attack named here is one RE2's
+     * routines play (pe_enemy_battle.c's habits give each its damage): the lickers' claw and tongue,
+     * the spider's strike and spit, Mr. X's two punches, swing and move 3, the Super Tyrant's two
+     * swings, the plants' strike and catch, the vine's strike, and the G forms' blows (G2's move 9 is
+     * left out: EM31.C gives it both 15 and 30). G's last form attacks only with its mouth, a morph
+     * with no move of its own; its move 9 is the swallow that follows a kill. Mr. X flinches with
+     * move 4 or 5 from the front and 9 from behind (EM2A.C), the Super Tyrant with 6 or 7, and 5. */
     enum { A = PE_IMP_MOVE_GUESS, N = PE_IMP_MOVE_NONE };
     static const struct { unsigned kind; PeImpEnemyMoveHints hints; } moves[] = {
         {0x21, {.attack = 5, .hurt = 9, .walk = A, .die = A}},
-        {0x22, {.attack = 21, .hurt = A, .walk = A, .die = A}},
+        {0x22, {.attack = 21, .hurt = A, .walk = A, .die = A, .more_attacks = {7}}},
         {0x23, {.attack = 4, .hurt = 10, .walk = 0, .die = A}},
-        {0x24, {.attack = 15, .hurt = A, .walk = A, .die = A}},
-        {0x25, {.attack = 7, .hurt = A, .walk = A, .die = A}},
+        {0x24, {.attack = 15, .hurt = A, .walk = A, .die = A, .more_attacks = {7}}},
+        {0x25, {.attack = 7, .hurt = A, .walk = A, .die = A, .more_attacks = {11}}},
         {0x26, {.attack = 0, .hurt = N, .walk = 0, .die = N,
                 .attack_frames = 16, .leap_height = 1100, .leap_reach = 1400}},
         {0x27, {.attack = 7, .hurt = N, .walk = 1, .die = 9}},
         {0x28, {.attack = 4, .hurt = 9, .walk = A, .die = 14}},
         {0x29, {.attack = 2, .hurt = N, .walk = A, .die = A}},
-        {0x2a, {.attack = 6, .hurt = A, .walk = A, .die = A}},
-        {0x2b, {.attack = 2, .hurt = 6, .walk = 1, .die = 5}},
+        {0x2a, {.attack = 6, .hurt = 4, .walk = A, .die = A, .more_attacks = {7, 12, 3},
+                .hurt_back = 9, .hurt_alt = 5}},
+        {0x2b, {.attack = 2, .hurt = 6, .walk = 1, .die = 5, .more_attacks = {4}, .hurt_back = 5, .hurt_alt = 7}},
         {0x2d, {.attack = 5, .hurt = 4, .walk = N, .die = 4}},
-        {0x2e, {.attack = 2, .hurt = 3, .walk = 1, .die = A}},
+        {0x2e, {.attack = 2, .hurt = 3, .walk = 1, .die = A, .more_attacks = {9}}},
         {0x2f, {.attack = 4, .hurt = 5, .walk = A, .die = 6}},
-        {0x30, {.attack = 2, .hurt = A, .walk = A, .die = A}},
+        {0x30, {.attack = 2, .hurt = A, .walk = A, .die = A, .more_attacks = {8}}},
         {0x31, {.attack = 7, .hurt = A, .walk = A, .die = A}},
-        {0x33, {.attack = 7, .hurt = A, .walk = A, .die = A}},
-        {0x34, {.attack = 0, .hurt = A, .walk = A, .die = A}},
-        {0x36, {.attack = 9, .hurt = 8, .walk = 1, .die = 10}},
+        {0x33, {.attack = 7, .hurt = A, .walk = A, .die = A, .more_attacks = {9}}},
+        {0x34, {.attack = 0, .hurt = A, .walk = A, .die = A, .more_attacks = {6, 14, 26}}},
+        {0x36, {.attack = N, .hurt = 8, .walk = 1, .die = 10}},
         {0x37, {.attack = 2, .hurt = N, .walk = A, .die = A}},
-        {0x39, {.attack = 2, .hurt = 3, .walk = 1, .die = A}},
+        {0x39, {.attack = 2, .hurt = 3, .walk = 1, .die = A, .more_attacks = {9}}},
         {0x3a, {.attack = 4, .hurt = A, .walk = A, .die = A}},
         {0x3b, {.attack = 1, .hurt = N, .walk = 0, .die = N, .attack_frames = 30}}
     };

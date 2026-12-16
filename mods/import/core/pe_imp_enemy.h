@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PE_IMP_ENEMY_ANIMS 8
+#define PE_IMP_ENEMY_ANIMS 16
 #define PE_IMP_ENEMY_ATTACKS 4
 enum { PE_IMP_CUE_ATTACK, PE_IMP_CUE_HURT, PE_IMP_CUE_DIE, PE_IMP_CUE_COUNT };
 typedef struct { const char *sound[PE_IMP_CUE_COUNT]; } PeImpEnemyCues;
@@ -69,6 +69,11 @@ typedef struct {
     int attack, hurt, walk, die;
     unsigned attack_frames; /* minimum duration for a source pose held by the AI */
     int leap_height, leap_reach; /* optional procedural hop in source model units */
+    /* The source's own further attacks ("attack2".."attack4") and its flinches from behind
+     * ("hurt_back") and a second one from the front ("hurt_alt"), by move; 0: none (a move 0 is
+     * never one of these). Unlike the four above, these are never guessed. */
+    int more_attacks[3];
+    int hurt_back, hurt_alt;
 } PeImpEnemyMoveHints;
 int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveHints hints);
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id);

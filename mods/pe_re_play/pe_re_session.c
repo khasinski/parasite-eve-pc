@@ -764,6 +764,18 @@ static void step_player_destination(PeReSession *s) {
     s->moved = 1;
 }
 
+int pe_re_session_effect_start(PeReSession *s, uint32_t bit, uint32_t dir, const int16_t pos[3]) {
+    if (!s->game || !s->logic) return -1;
+    const PeReScdHost host = host_of(s);
+    return pe_re_scd_effect_start(s->logic, &s->progress.flags, &host, &s->run, bit, dir, pos) < 0 ? -1 : 0;
+}
+
+void pe_re_session_effects_step(PeReSession *s) {
+    if (!s->game || !s->logic) return;
+    const PeReScdHost host = host_of(s);
+    pe_re_scd_effects_step(s->logic, &s->progress.flags, &host, &s->run);
+}
+
 PeReChange pe_re_session_tick(PeReSession *s) {
     if (!s->game || !s->logic) return PE_RE_STAY;
     re2_partner(s);

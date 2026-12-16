@@ -15,8 +15,8 @@
  *   triangles 16 bytes: u16 a, b, c; u16 u0, u1, u2 (texels); u8 v0, v1, v2, palette
  * texture.bin: char[4] "PEET", u16 version 1, width, height, palettes, 256 u16 colours per
  *   palette (PSX 15-bit, 0 = see-through), then width * height u8 colour indices.
- * enemy.json may add "behavior" {speed, charge, radius, stagger, altitude} and per attack "power" and
- *   "hit" (see PeEnemyPack, PeEnemyAttack); the imported enemy's own fight logic reads them.
+ * enemy.json may add "behavior" {speed, charge, radius, stagger, altitude} and per attack "power",
+ *   "hit" and "move" (see PeEnemyPack, PeEnemyAttack); the imported enemy's own fight logic reads them.
  * anims (version 1): char[4] "PEEA", u16 version, bones, frames, 0; per frame s16 root x, y, z,
  *   then s16 x, y, z angles per bone (4096 = a full turn; rotation = X * Y * Z, parent first).
  *   Version 2 adds a u16 event per frame after the frames: low byte = the sound it plays (an
@@ -31,7 +31,7 @@
 #define PE_ENEMY_MAX_BONES 32
 #define PE_ENEMY_MAX_VERTICES 4096
 #define PE_ENEMY_MAX_TRIANGLES 4096
-#define PE_ENEMY_MAX_ANIMS 16
+#define PE_ENEMY_MAX_ANIMS 24
 #define PE_ENEMY_MAX_ATTACKS 4
 #define PE_ENEMY_NO_BONE 0xFF
 #define PE_ENEMY_MAX_SOUNDS 32
@@ -58,6 +58,7 @@ typedef struct {
     int power;              /* attack power for the game's hit rules (Aya's defense and armor
                              * come off it); "power", else "damage" */
     int hit;                /* frame of the anim the blow lands on; "hit", else half way */
+    int move;               /* the source's move the anim was made from ("move"), -1: not known */
 } PeEnemyAttack;
 
 typedef struct {

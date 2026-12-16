@@ -2643,6 +2643,21 @@ void pe_re_scd_message_closed(PeReFlags *flags, PeReScdRun *run) {
     run->stop_held = 0;
 }
 
+int pe_re_scd_effect_start(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
+                           uint32_t bit, uint32_t dir, const int16_t pos[3]) {
+    Vm vm;
+    if (!run->ran || !setup(&vm, l, flags, host, run, 0)) return -1;
+    const PeReEspHost h = esp_host(&vm);
+    const unsigned slot = pe_re_esp_call(&run->esp, &h, PE_RE_ESP_CALL, bit, dir, pe_re_esp_mat(0, 0), pos, NULL);
+    return slot == 0xFF ? -1 : (int)slot;
+}
+
+void pe_re_scd_effects_step(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
+    Vm vm;
+    if (!run->ran || !setup(&vm, l, flags, host, run, 0)) return;
+    esp_move(&vm);
+}
+
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     Vm vm;
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;

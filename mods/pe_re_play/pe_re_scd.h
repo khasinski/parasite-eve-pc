@@ -593,6 +593,12 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
 /* MOJIDISP.C: the message closed, so Stop_flg goes back to what it was before Message_on. */
 void pe_re_scd_message_closed(PeReFlags *flags, PeReScdRun *run);
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run);
+/* The room's effect pool outside its scripts, while a battle holds the room: one effect started as an
+ * enemy starts one (Esp_call with the identity matrix, `pos` in room units), and the pool's frame
+ * (Esp_move) without a script tick. The start gives the slot, or -1. */
+int pe_re_scd_effect_start(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
+                           uint32_t bit, uint32_t dir, const int16_t pos[3]);
+void pe_re_scd_effects_step(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run);
 /* A door transition (DOOR.C Door_init / Door_move / Door_scheduler_main): the door file's own script,
  * run on this interpreter with the game's flags and work variables. `scene` is the file's scene as the
  * importer keeps it (DoorScene SCN0, DOOR.H DOOR_DATA: u32 offsets of the door's model and texture,

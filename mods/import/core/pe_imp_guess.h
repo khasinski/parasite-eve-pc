@@ -32,6 +32,7 @@ typedef struct PeImpEnemyMoves {
     double height;                            /* median standing height in source units */
     double walk_motion;                       /* walk move's body motion per frame (in heights), 0 if none */
     int idle, walk, hurt, die, attack, attack2;
+    int attack3, attack4, hurt_back, hurt_alt;   /* only from the source's hints (-1: none) */
 } PeImpEnemyMoves;
 
 /* Measure every move (pe_imp_enemy_look) and pick the six move roles. 0, or -1 (every move empty). */

@@ -261,6 +261,7 @@ int pe_enemy_pack_load(PeEnemyPack *p, const char *dir, char *err, unsigned es) 
         a->power = json_int(it, "power", a->damage, 0, 9999);
         a->range = json_int(it, "range", 0, 0, 30000);
         a->hit = json_int(it, "hit", p->anim[a->anim].frames / 2, 0, p->anim[a->anim].frames - 1);
+        a->move = json_int(it, "move", -1, -1, 0xFFFF);
         p->attacks++;
     }
     p->hurt_sound = json_int(j, "hurt_sound", 0, 0, p->sounds ? p->sounds - 1 : 0);
