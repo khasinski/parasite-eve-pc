@@ -205,10 +205,40 @@ static void test_portable_quantizer_and_packer(void) {
         memset(fs, 0, sizeof fs);
         fs[0].f = &f[0]; fs[0].corners = 3;
         fs[1].f = &f[1]; fs[1].corners = 3;
-        assert(pe_skin_atlas_fit(&m, fs, 2, why, sizeof why) == 0);
+        int pages = 0;
+        assert(pe_skin_atlas_fit(&m, fs, 2, 8, &pages, why, sizeof why) == 0 && pages == 1 && !fs[0].page && !fs[1].page);
         assert(pe_skin_build_atlas_4bpp(&m, fs, 2, words, pal, face_pal, &ngroups) == 0);
         assert(ngroups >= 1 && ngroups <= 2);
         assert(face_pal[0] >= 0 && face_pal[1] >= 0);
+
+        /* Two pieces that only fit a page each: refused on one page, spread over two, and each page's
+         * texels read from where the piece was. */
+        f[0].uv[1][0] = 120, f[0].uv[2][1] = 250;
+        f[1].uv[0][0] = 10, f[1].uv[1][0] = 120, f[1].uv[2][0] = 10, f[1].uv[2][1] = 250;
+        f[0].uv[0][0] = 4;
+        PeImpFace g[2] = {f[0], f[1]};                         /* a third page, as wide again */
+        static uint8_t wide[1024 * 256];
+        PeSkinFace four[4];
+        m.w = 1024, m.image = wide;
+        memset(wide, 1, sizeof wide);
+        g[0].page = 4, g[1].page = 6;
+        memset(four, 0, sizeof four);
+        for (i = 0; i < 4; ++i) four[i].f = i < 2 ? &f[i] : &g[i - 2], four[i].corners = 3;
+        assert(pe_skin_atlas_fit(&m, four, 4, 1, &pages, why, sizeof why) == -1 && strstr(why, "256 x 255"));
+        assert(pe_skin_atlas_fit(&m, four, 4, 8, &pages, why, sizeof why) == 0 && pages == 2);
+        for (i = 0; i < 4; ++i) {
+            int on = 0, k, x, y;
+            for (k = 0; k < 4; ++k) on += four[k].page == four[i].page;
+            assert(on == 2 && four[i].page >= 0 && four[i].page < 2);
+            for (k = 0; k < 3; ++k) {
+                pe_skin_face_atlas_xy(&four[i], k, &x, &y);
+                assert(x >= 0 && x < 256 && y >= 0 && y < 255);
+            }
+        }
+        assert(pe_skin_atlas_fit(&m, four, 4, 1, &pages, why, sizeof why) == -1);
+        f[0].page = 0, g[0].page = 2;                          /* one piece wider than a page: refused */
+        f[0].uv[1][0] = 127, f[1].page = 1, f[1].uv[0][0] = 0, f[1].uv[1][0] = 127, g[0].uv[0][0] = 0;
+        assert(pe_skin_atlas_fit(&m, four, 3, 8, &pages, why, sizeof why) == -1 && strstr(why, "8 pages"));
     }
 
     /* 3. Pluggable PeWardrobeSkinPacker registration */

@@ -47,6 +47,11 @@ static inline u32 Entity_ModelAllocationSize(const RenderObjectHeader *model, in
  * returns its address. */
 void *Entity_AllocBlock(u32 size);
 void Entity_FreeAllocationBlock(uintptr_t address);
+/* Native: makes the actor's block big enough for `model` with its packets, before the model is set up in it. The
+ * block is sized for the model the actor was made with, and a bigger one written into it runs over the next block.
+ * A block that is too small is exchanged: its shadow quads are kept, and the caller must then set the model up
+ * again, since the render object still points into the old block. 0: no space, and nothing changed. */
+int Entity_FitModelAllocation(FieldActor *actor, const RenderObjectHeader *model);
 void Entity_ResetAllPools(void);
 void Entity_InitFreePool(void);
 

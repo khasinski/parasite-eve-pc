@@ -33,9 +33,11 @@ static u8 s_model[4096], s_built[4096], s_tims[40000];
 static const u16 k_page[QUADS + TRIS] = {31, 31 | 0x20, 31, 31 | 0x40, 31};
 static const u16 k_clut[QUADS + TRIS] = {448 << 6, 448 << 6 | 15, 449 << 6 | 3, 449 << 6, 448 << 6 | 7};
 
+static u8 s_two[sizeof s_tims + PE_SKIN_PAGE_BYTES + PE_SKIN_PAGES_END];
+
 /* A skin as the packer writes it. */
 static PeSkin build(void) {
-    PeSkin k = {.model = {s_model, sizeof s_model}, .tex = {s_tims, sizeof s_tims}};
+    PeSkin k = {.model = {s_model, sizeof s_model}, .tex = {s_tims, sizeof s_tims}, .pages = 1};
     RenderObjectHeader h = {.part_count = PARTS, .vertex_count = VERTS, .packet34_count = QUADS, .packet28_count = TRIS, .matrix_command_bytes = 5};
     unsigned q, t;
     u8 *uv;
@@ -133,6 +135,37 @@ int main(void) {
     assert(!pe_skin_texture_take(&k) && !s_live);
     k.model.size = sizeof s_model;
     assert(pe_skin_texture_take(&k));
-    puts("Passed skin texture tests: extra page, faces, reload, no place, and refused files.");
+    pe_skin_texture_forget(&k);
+
+    /* Two pages: side by side with their palette rows in turn, each face on its own page's. */
+    k = build();
+    memcpy(s_two, s_tims, sizeof s_tims);
+    for (u32 i = 0; i < PE_SKIN_PAGE_BYTES / 2; ++i) { const u16 v = (u16)(0x4000 + i % 0x3000); memcpy(s_two + sizeof s_tims + i * 2, &v, 2); }
+    memcpy(s_two + sizeof s_two - 8, "PEXT\1\0\0", 8);
+    assert(pe_skin_pages(s_tims, sizeof s_tims) == 1 && pe_skin_pages(s_two, sizeof s_two) == 2);
+    k.tex.data = s_two, k.tex.size = sizeof s_two, k.pages = 2;
+    const u16 second = 30 | 0x20, second_clut = 451 << 6 | 9;
+    uv = pe_skin_faces(&k.model, &q, &t);
+    memcpy(pe_skin_face(uv, q, 3) + 6, &second, 2);
+    assert(!pe_skin_texture_take(&k) && !s_live);              /* page 1 with page 0's palettes */
+    memcpy(pe_skin_face(uv, q, 3) + 2, &second_clut, 2);
+    s_second = 0;
+    assert(pe_skin_texture_take(&k) && s_asked.tex_w == 128 && s_asked.tex_h == 256 && s_asked.clut_count == 4);
+    for (int i = 0; i < 5; ++i) {
+        u16 p, c;
+        memcpy(&p, pe_skin_face(uv, q, (unsigned)i) + 6, 2);
+        memcpy(&c, pe_skin_face(uv, q, (unsigned)i) + 2, 2);
+        assert(p == (PE_TEX_TPAGE_BANK(2) | (i == 3 ? 6 | 0x20 : 5 | (k_page[i] & 0x60))));
+        assert(c == (i == 3 ? 403 << 6 | 9 : ((400 + (k_clut[i] >> 6) - 448) << 6 | (k_clut[i] & 63))));
+    }
+    pe_skin_texture_forget(&k);
+    uint16_t *px = pe_skin_pixels(&k.tex, 2);
+    assert(px && px[0] == 1 && px[63] == 64 && px[64] == 0x4000 && px[128] == 65 && px[128 + 64] == 0x4000 + 64);
+    assert(px[128 * 256] == 0x8000 && px[128 * 256 + 512] == 0x4000 + PE_SKIN_PAGE_HALFWORDS % 0x3000);
+    free(px);
+    assert(!pe_skin_pixels(&k.tex, 1));                        /* a file that disagrees with the skin */
+    s_two[sizeof s_two - 4] = 3;
+    assert(!pe_skin_pages(s_two, sizeof s_two));               /* more pages than it holds */
+    puts("Passed skin texture tests: extra page, faces, reload, no place, refused files, and two pages.");
     return 0;
 }

@@ -46,6 +46,7 @@
 #include "pe1/player_entity.h"
 #include "pe1/render_lighting.h"
 #include "pe1/render_setup.h"
+#include "pe1/entity_allocation.h"
 #include "pe1/render_shadow.h"
 #include "pe1/scene_assets.h"
 #include "pe1/scene_room_load.h"
@@ -67,7 +68,7 @@ static int s_tex_known;                 /* 0: a save was loaded, VRAM may hold a
 static PeSkin *s_over;                  /* no extra pages: the skin whose TIMs are over Aya's in VRAM */
 static PeSkin *s_pointed;               /* the skin bank_slots / rows point at, or NULL */
 static int s_gun_written = -1;
-static int s_instant;                   /* F1: swap in place (off until it is proven in game) */
+static int s_instant = 1;               /* F1: swap in place, else with a room reload */
 static uint32_t s_checkpoint_epoch=1;
 static void pe_checkpoint_changed(void){if(s_checkpoint_epoch<UINT32_MAX)++s_checkpoint_epoch;}
 
@@ -174,6 +175,7 @@ static PeSkin *pe_load(const char *folder) {
      * character packs without rewriting installed assets or combat hit bounds. */
     if (!pe_skin_normalize_movement(k->model.data, k->model.size)) return pe_load_failed(folder, "model.bin collision bounds");
     if (!pe_read(folder, "texture.bin", &k->tex) || !pe_dir(&k->tex)) return pe_load_failed(folder, "texture.bin");
+    if (!(k->pages = pe_skin_pages(k->tex.data, k->tex.size))) return pe_load_failed(folder, "texture.bin pages");
     for (d = 1; d <= 8; ++d) {
         snprintf(name, sizeof name, "day%d.bin", d);
         if (!pe_read(folder, name, &k->day[d]) || !pe_dir(&k->day[d])) return pe_load_failed(folder, name);
@@ -196,7 +198,7 @@ static PeSkin *pe_load(const char *folder) {
         pe_log("skin", "%s: legacy gown leg animations repaired", folder);
     }
     free(meta.data);
-    pe_log("skin", "%s loaded: model %u, textures %u, rooms %u", folder, k->model.size, k->tex.size, k->nrooms);
+    pe_log("skin", "%s loaded: model %u, textures %u on %d page(s), rooms %u", folder, k->model.size, k->tex.size, k->pages, k->nrooms);
     k->ok = 1;
     return k;
 }
@@ -264,6 +266,7 @@ void pe1_skin_invalidate_cache(const char *folder) {
         k->present = 0;
         k->loaded = 0;
         k->ok = 0;
+        k->no_place = 0;
     }
 }
 
@@ -300,9 +303,21 @@ static int pe_gameplay_bank(void) { return g_SceneAreaType >= 10 && g_SceneAreaT
 /* pe_save_loaded, not pe_game_loaded: during a room load the player actor is rebuilt. */
 static int pe_can_apply(void) { return pe_save_loaded() && pe_gameplay_bank() && !(g_GameState.flags & PE_LIBERATE); }
 
+/* A texture of several pages can't go over Aya's, so it is worn only with a place in the extra pages:
+ * without one she keeps her own clothes, and each room load tries again. */
 static PeSkin *pe_wanted(void) {
     const PeCostume *c = pe_wardrobe_worn();
-    return c && c->bank < 0 && c->bundle ? pe_load(c->bundle) : NULL;
+    PeSkin *k = c && c->bank < 0 && c->bundle ? pe_load(c->bundle) : NULL;
+    if (!k || k->pages < 2) return k;
+    if (!k->no_place && !pe_skin_texture_take(k)) {
+        k->no_place = 1;
+        pe_log("skin", "%s not worn: no room for its %d texture pages", k->folder, k->pages);
+    }
+    return k->no_place ? NULL : k;
+}
+
+static void pe_try_places_again(void) {
+    for (int i = 0; i < s_skins; ++i) s_skin[i].no_place = 0;
 }
 
 /* The worn game outfit, while it is the loaded player bundle. */
@@ -357,11 +372,11 @@ static int pe_textures(PeSkin *k) {
 }
 
 /* Places of skins no longer worn, given back once nothing drawn with them is on the screen. */
-static void pe_release_unworn(void) {
+static void pe_release_unworn(const PeSkin *wanted) {
     int i;
     for (i = 0; i < s_skins; ++i) {
         PeSkin *k = &s_skin[i];
-        if (!k->texture || k == s_tex || k == s_pointed) k->idle = 0;
+        if (!k->texture || k == wanted || k == s_tex || k == s_pointed) k->idle = 0;
         else if (++k->idle > 4) pe_skin_texture_release(k);
     }
 }
@@ -416,10 +431,12 @@ static void pe_keep_rooms(void) {
     s_fitting |= pe_fit_rows();
 }
 
-/* Her actor takes the model and idle row again, as the room load does (step 0x27). */
-static void pe_rebind_player(void) {
+/* Her actor takes the model and idle row again, as the room load does (step 0x27). 0: no memory for
+ * the model's packets, and the actor is as it was. */
+static int pe_rebind_player(void) {
     FieldActor *player = g_PlayerEntity;
-    if (!player || !g_GameState.bank_slots[0]) return;
+    if (!player || !g_GameState.bank_slots[0]) return 0;
+    if (!Entity_FitModelAllocation(player, g_GameState.bank_slots[0])) return 0;
     player->model_state.model_header = g_GameState.bank_slots[0];
     player->action_data = g_GameState.bank_rows[0][PE_IDLE_MODE];
     Entity_SetActionMode((BattleEntity *)player, PE_IDLE_MODE);
@@ -428,6 +445,7 @@ static void pe_rebind_player(void) {
     Render_InitRoomPrimState(&player->render_object);
     Render_DrawWithAnim(&player->render_object, player->action_data, 0, &g_RenderLightingState);
     player->render_object.header->shadow_radius = player->render_object.hit_cylinder.radius * 2;
+    return 1;
 }
 
 /* ---- mirror ---- */
@@ -514,6 +532,7 @@ static int pe_on_player_bank(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     if (!pe_save_loaded()) return 0;
+    if (g_GameState.entity_texture_phase == 0) pe_try_places_again();
     k = pe_can_apply() ? pe_wanted() : NULL;
     if (g_GameState.entity_texture_phase == 0)
         pe_log("skin", "model load: bank %d (loaded %d) new=%d wanted=%s vram=%s", g_SceneAreaType,
@@ -569,18 +588,22 @@ static int pe_on_player_rows(void *ctx, void *user) {
 
 /* Every frame: keep the pointers; a costume changed in free field goes in at once. */
 static int pe_on_frame(void *ctx, void *user) {
-    PeSkin *k;
+    PeSkin *k, *const worn = s_pointed;
     (void)ctx;
     (void)user;
     if (!pe_game_loaded()) return 0;
-    pe_release_unworn();
     k = pe_can_apply() ? pe_wanted() : NULL;
+    pe_release_unworn(k);
     pe_keep_rooms();
     if (!s_tex_known && !k) return 0;                   /* nothing to put on; the next load tells us */
     if (s_instant && (k != s_tex || !s_tex_known) && !pe_in_battle() && pe_free_field() && g_PlayerEntity && pe_textures(k)) {
         pe_keep(k);
-        pe_rebind_player();
-        pe_log("skin", "wearing %s (instant)", k ? k->folder : "Aya's own");
+        if (pe_rebind_player()) {
+            pe_log("skin", "wearing %s (instant)", k ? k->folder : "Aya's own");
+        } else {                                        /* what she has on stays until there is memory */
+            pe_keep(worn);
+            pe_textures(worn);
+        }
     } else if (s_pointed || k) {
         pe_keep(s_tex == k ? k : s_pointed);
     }
@@ -601,6 +624,7 @@ static int pe_on_load(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     s_tex_known = 0;
+    pe_try_places_again();
     s_tex = s_over = s_pointed = s_room_pack = NULL;
     s_fitting = 0;
     s_mirror = NULL;
@@ -614,8 +638,8 @@ void pe1_skin_register(const char *mod_id) {
     pe_hook_add(PE_HOOK_PLAYER_BANK, pe_on_player_bank, NULL, PE_PRIORITY_LATE, mod_id);   /* after the Wardrobe's bank */
     pe_hook_add(PE_HOOK_PLAYER_TEXTURES, pe_on_player_textures, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_PLAYER_ROWS, pe_on_player_rows, NULL, PE_PRIORITY_NORMAL, mod_id);
-    pe_menu_register_toggle(PE_PAGE_WARDROBE, "Instant swap (experimental)",
-        "Swap skins in place, no room reload. Off: the room reloads, as the recomp did.", &s_instant, NULL);
+    pe_menu_register_toggle(PE_PAGE_WARDROBE, "Instant swap",
+        "Change into and out of character costumes in place. Off: the room reloads, as the recomp did.", &s_instant, NULL);
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_LATE, mod_id);
     pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_on_battle, NULL, PE_PRIORITY_LATE, mod_id);
     pe_hook_add(PE_HOOK_SAVE_READ, pe_on_load, NULL, PE_PRIORITY_NORMAL, mod_id);

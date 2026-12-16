@@ -215,6 +215,36 @@ static int cold_process_cleanup(void)
     return 0;
 }
 
+/* An actor given a bigger model than it was made with gets a bigger block; one that fits keeps its own. */
+static int bigger_model(void)
+{
+    static FieldActor actor, other;
+    RenderObjectHeader small={.part_count=29,.animation_entry_count=15,.packet34_count=239,.packet28_count=250};
+    RenderObjectHeader big={.part_count=29,.animation_entry_count=15,.packet34_count=175,.packet28_count=532};
+    RenderObjectHeader huge={.part_count=29,.packet28_count=4000};
+    unsigned char *memory=malloc(16u*ENTITY_ALLOCATION_BLOCK_SIZE);
+    CHECK(memory);
+    g_RenderScratchBufferBase[0]=memory;
+    Entity_ResetAllPools(); Entity_InitFreePool();
+    actor.allocation_block=(uintptr_t)Entity_AllocBlock(Entity_ModelAllocationSize(&small,1));
+    other.allocation_block=(uintptr_t)Entity_AllocBlock(Entity_ModelAllocationSize(&small,1));
+    const uintptr_t first=actor.allocation_block;
+    CHECK(first && other.allocation_block>first);
+    CHECK(Entity_ModelAllocationSize(&big,1)>other.allocation_block-first);
+    memset((void *)first,0x5A,2*sizeof(RenderShadowQuad));
+    CHECK(Entity_FitModelAllocation(&actor,&small) && actor.allocation_block==first);
+    CHECK(Entity_FitModelAllocation(&actor,&big) && actor.allocation_block!=first);
+    const uintptr_t moved=actor.allocation_block;
+    for(size_t i=0;i<2*sizeof(RenderShadowQuad);++i) CHECK(((u8 *)moved)[i]==0x5A);
+    CHECK(moved+Entity_ModelAllocationSize(&big,1)<=other.allocation_block || moved>other.allocation_block);
+    CHECK(Entity_FitModelAllocation(&actor,&small) && actor.allocation_block==moved);
+    CHECK((uintptr_t)Entity_AllocBlock(Entity_ModelAllocationSize(&small,1))==first);   /* the old one is free */
+    CHECK(!Entity_FitModelAllocation(&actor,&huge) && actor.allocation_block==moved);   /* no space: unchanged */
+    Entity_ResetAllPools();
+    g_RenderScratchBufferBase[0]=NULL; free(memory);
+    return 0;
+}
+
 int main(void)
 {
     g_PmTables=(PmTables){handlers,primary,secondary};
@@ -223,6 +253,7 @@ int main(void)
     CHECK(scene_initialization()==0);
     CHECK(command_addresses()==0);
     CHECK(frame_tasks()==0);
+    CHECK(bigger_model()==0);
     unsigned char *memory=malloc(16u*ENTITY_ALLOCATION_BLOCK_SIZE);
     CHECK(memory);
     g_RenderScratchBufferBase[0]=memory;

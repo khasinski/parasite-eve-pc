@@ -8,6 +8,7 @@
 #include "pe1/entity_frame_update.h"
 #include "pe1/render_buffers.h"
 #include "pe1/script_node.h"
+#include <string.h>
 
 /* MIPS word arithmetic wraps before signed comparisons and shifts. */
 static s32 signed_word(u32 value)
@@ -312,4 +313,27 @@ void Entity_FreeAllocationBlock(uintptr_t arg0) {
         }
         i++;
     }
+}
+
+int Entity_FitModelAllocation(FieldActor *actor, const RenderObjectHeader *model) {
+    const u32 need = Entity_ModelAllocationSize(model, 1);
+    const uintptr_t old = actor->allocation_block;
+    void *block;
+    int i;
+
+    for (i = 0; i < ENTITY_ALLOCATION_SLOTS; ++i) {
+        if (old && g_EntityAllocationTable[i].address == old &&
+            need <= g_EntityAllocationTable[i].blockCount * ENTITY_ALLOCATION_BLOCK_SIZE)
+            return 1;
+    }
+    block = Entity_AllocBlock(need);
+    if (!block) return 0;
+    if (old) {
+        memcpy(block, (const void *)old, 2 * sizeof(RenderShadowQuad));
+        Entity_FreeAllocationBlock(old);
+    } else {
+        memset(block, 0, 2 * sizeof(RenderShadowQuad));
+    }
+    actor->allocation_block = (uintptr_t)block;
+    return 1;
 }

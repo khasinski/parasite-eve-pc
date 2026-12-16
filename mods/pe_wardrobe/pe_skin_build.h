@@ -14,6 +14,7 @@
 typedef struct {
     PeImpBuf model, texture, day[8], rooms, meta;
     int vertices, quads, tris, groups, room_rows;
+    int pages;               /* texture pages (host/pe_skin_pages.h) */
     double stretch;          /* the most a limb part was stretched along its bone to fit, |log k| (0: none) */
     int bound;               /* vertices bound across a joint to the bone beyond it (PeSkinFitOptions.bind) */
     double narrowest;        /* the smallest width a part was narrowed to, share of its own (1: none) */

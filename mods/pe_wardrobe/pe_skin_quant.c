@@ -25,10 +25,35 @@ static int uf_find(int *par, int i) {
     return i;
 }
 
-static int repack(PeSkinFace *fs, int nf, char *why, size_t n) {
+/* Pieces over several pages: each on the first page with room, on its last shelf or a new one, tallest
+ * first (by_h). A box's pad past the picture's edge is left out when only that keeps it from fitting.
+ * Returns the pages used, 0 if more than max_pages are needed or a piece is larger than a page. */
+static int spread(int (*piece)[4], const int *by_h, int pieces, int max_pages, int *at, int *page) {
+    int cx[PE_SKIN_ATLAS_PAGES], cy[PE_SKIN_ATLAS_PAGES], shelf[PE_SKIN_ATLAS_PAGES], used = 0;
+    if (max_pages > PE_SKIN_ATLAS_PAGES) max_pages = PE_SKIN_ATLAS_PAGES;
+    for (int q = 0; q < pieces; q++) {
+        int p = by_h[q], w, h, g;
+        if (piece[p][3] > 254) piece[p][3] = 254;             /* no texel is read from the last row */
+        w = piece[p][2] - piece[p][0] + 1, h = piece[p][3] - piece[p][1] + 1;
+        if (w > 256 || h > 255) return 0;
+        for (g = 0; g < max_pages; g++) {
+            if (g == used) cx[g] = cy[g] = shelf[g] = 0, used++;
+            if (cx[g] + w <= 256 && cy[g] + h <= 255) break;
+            if (cy[g] + shelf[g] + h <= 255) { cx[g] = 0, cy[g] += shelf[g], shelf[g] = 0; break; }
+        }
+        if (g == max_pages) return 0;
+        page[p] = g, at[2 * p] = cx[g], at[2 * p + 1] = cy[g];
+        cx[g] += w;
+        if (h > shelf[g]) shelf[g] = h;
+    }
+    return used;
+}
+
+/* Returns the pages used, or -1. */
+static int repack(PeSkinFace *fs, int nf, int max_pages, char *why, size_t n) {
     int (*box)[4] = malloc((size_t)nf * sizeof *box), *par = malloc((size_t)nf * sizeof *par), *order = malloc((size_t)nf * sizeof *order);
-    int (*piece)[4] = malloc((size_t)nf * sizeof *piece), *at = malloc((size_t)nf * 2 * sizeof *at), rc = -1;
-    if (!box || !par || !order || !piece || !at) { if (why && n) snprintf(why, n, "out of memory"); goto done; }
+    int (*piece)[4] = malloc((size_t)nf * sizeof *piece), *at = malloc((size_t)nf * 2 * sizeof *at), *page = calloc((size_t)nf, sizeof *page), rc = -1;
+    if (!box || !par || !order || !piece || !at || !page) { if (why && n) snprintf(why, n, "out of memory"); goto done; }
     for (int i = 0; i < nf; i++) {
         int x, y;
         box[i][0] = box[i][1] = 1 << 30, box[i][2] = box[i][3] = -1, par[i] = i;
@@ -72,24 +97,26 @@ static int repack(PeSkinFace *fs, int nf, char *why, size_t n) {
         cx += w;
         if (h > shelf) shelf = h;
     }
+    if (!fit && max_pages > 1) fit = spread(piece, by_h, pieces, max_pages, at, page);
     free(by_h);
     if (!fit) {
-        if (why && n) snprintf(why, n, "the model's texture doesn't fit a costume's 256 x 255, even repacked");
+        if (why && n && max_pages > 1) snprintf(why, n, "the model's texture doesn't fit a costume's %d pages of 256 x 255, even repacked", max_pages);
+        else if (why && n) snprintf(why, n, "the model's texture doesn't fit a costume's 256 x 255, even repacked");
         goto done;
     }
     for (int i = 0; i < nf; i++) {
         int r = uf_find(par, i), p = 0;
         for (int q = 0; q < pieces; q++) if (uf_find(par, order[q]) == r) { p = q; break; }
-        fs[i].dx = at[2 * p] - piece[p][0], fs[i].dy = at[2 * p + 1] - piece[p][1];
+        fs[i].dx = at[2 * p] - piece[p][0], fs[i].dy = at[2 * p + 1] - piece[p][1], fs[i].page = page[p];
     }
-    rc = 0;
+    rc = fit;
 done:
-    free(box), free(par), free(order), free(piece), free(at);
+    free(page), free(box), free(par), free(order), free(piece), free(at);
     return rc;
 }
 
-int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, char *why, size_t n) {
-    int lo = 15, hi = 0;
+int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, int max_pages, int *pages, char *why, size_t n) {
+    int lo = 15, hi = 0, used = 1;
     for (int i = 0; i < nf; i++) {
         int pg = fs[i].f->page & 15;
         if (pg < lo) lo = pg;
@@ -97,7 +124,7 @@ int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, char *why, si
     }
     int off = 0;
     for (int i = 0; i < nf; i++) {
-        fs[i].page_base = nf ? lo : 0, fs[i].dx = fs[i].dy = 0;
+        fs[i].page_base = nf ? lo : 0, fs[i].dx = fs[i].dy = fs[i].page = 0;
         for (int j = 0; j < fs[i].corners; j++) {
             int x, y;
             pe_skin_face_src_xy(&fs[i], j, &x, &y);
@@ -108,7 +135,8 @@ int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, char *why, si
         if (why && n) snprintf(why, n, "%d of the model's faces point outside its %ux%u texture", off, (unsigned)m->w, (unsigned)m->h);
         return -1;
     }
-    if (nf && hi - lo > 1) return repack(fs, nf, why, n);
+    if (nf && hi - lo > 1 && (used = repack(fs, nf, max_pages, why, n)) < 0) return -1;
+    if (pages) *pages = used;
     return 0;
 }
 

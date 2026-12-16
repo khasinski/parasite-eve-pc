@@ -9,16 +9,19 @@
  *      With PeSkinFitOptions.width, body and limb parts narrowed to Aya's across (pe1_fit_width); with
  *      PeSkinFitOptions.bind, each vertex past a joint goes to the bone beyond it (pe1_fit_bind_joints,
  *      pe1_fit_corner_bone); neither is in build_re2_skin.py.
- *   3. Faces hidden inside the body left out; texture groups packed into Aya's 4-bit page.
+ *   3. Faces hidden inside the body left out; texture groups packed into Aya's 4-bit page, or, a texture
+ *      too big for it, over several (host/pe_skin_pages.h; not in build_re2_skin.py).
  *   4. model.bin (Aya's bundle with the new mesh), day1-8.bin, texture.bin, meta.bin.
  *   5. rooms.bin: the rows rooms install for Aya's 31- and 23-part skeletons, retarget to 29. */
 #include "pe1_skin_fit.h"
 #include "pe1_anim_check.h"
 #include "../../pe_skin_quant.h"
 #include "pe1_wardrobe_adapter.h"
+#include "../../../host/pe_skin_pages.h"
 
 #define AYA_ENTRY 20
 #define AYA_TEX 15
+#define PAGE_WORDS (64 * 255)   /* a page's picture as the atlas fills it */
 #define ROW_LEAST 300    /* the shortest row the loader takes: one frame on the 23-part dress */
 
 /* ---- Aya ---- */
@@ -100,7 +103,7 @@ static int collect_faces(const PeImpModel *m, const Fit *fit, Face **out, int *c
                     for (int k = 0; k < nc; k++) all &= f->v[k][1] > low - 10;
                     if (all) { lid_out++; continue; }
                 }
-                fs[n].f = f, fs[n].part = p, fs[n].corners = nc, fs[n].page_base = fs[n].dx = fs[n].dy = 0, n++;
+                fs[n].f = f, fs[n].part = p, fs[n].corners = nc, fs[n].page_base = fs[n].dx = fs[n].dy = fs[n].page = 0, n++;
             }
         }
     }
@@ -152,6 +155,44 @@ static int write_texture(PeImpPe *pe, const uint16_t *image, const uint16_t *pal
         }
     }
     return done_img && done_pal ? 0 : -1;
+}
+
+/* ---- a texture of several pages ---- */
+/* The faces sorted by page, the order within a page kept, with the first one model.bin writes (the quads,
+ * then the triangles) on page 0: pages swap numbers for that. start[g] is page g's first face. */
+static int sort_pages(Face *fs, int nf, int pages, int start[PE_SKIN_ATLAS_PAGES + 1]) {
+    int first = 0, n = 0;
+    while (first < nf && fs[first].corners != 4) first++;
+    first = nf ? fs[first < nf ? first : 0].page : 0;
+    Face *by = malloc((size_t)(nf ? nf : 1) * sizeof *by);
+    if (!by) return -1;
+    for (int i = 0; i < nf; i++) fs[i].page = fs[i].page == first ? 0 : fs[i].page == 0 ? first : fs[i].page;
+    for (int g = 0; g < pages; g++) {
+        start[g] = n;
+        for (int i = 0; i < nf; i++) if (fs[i].page == g) by[n++] = fs[i];
+    }
+    start[pages] = n;
+    memcpy(fs, by, (size_t)nf * sizeof *fs);
+    free(by);
+    return n == nf ? 0 : -1;
+}
+
+/* Pages 1 and up, after the texture's own data. words, pal: every page's, one after another. */
+static int append_pages(PeImpBuf *tex, const uint16_t *words, const uint16_t *pal, int pages) {
+    const size_t more = (size_t)(pages - 1) * PE_SKIN_PAGE_BYTES + PE_SKIN_PAGES_END;
+    if (pages < 2) return 0;
+    uint8_t *b = realloc(tex->b, tex->n + more), *o;
+    if (!b) return -1;
+    tex->b = b, o = b + tex->n, tex->n += (uint32_t)more;
+    memset(o, 0, more);
+    for (int g = 1; g < pages; g++, o += PE_SKIN_PAGE_BYTES) {
+        const uint16_t *w = words + (size_t)g * PAGE_WORDS, *c = pal + (size_t)g * PE_SKIN_PAGE_COLOURS;
+        uint8_t *oc = o + 2 * PE_SKIN_PAGE_HALFWORDS;
+        for (int k = 0; k < PAGE_WORDS; k++) o[2 * k] = (uint8_t)w[k], o[2 * k + 1] = (uint8_t)(w[k] >> 8);
+        for (int k = 0; k < PE_SKIN_PAGE_COLOURS; k++) oc[2 * k] = (uint8_t)c[k], oc[2 * k + 1] = (uint8_t)(c[k] >> 8);
+    }
+    memcpy(o, "PEXT", 4), o[4] = (uint8_t)(pages - 1);
+    return 0;
 }
 
 /* ---- model.bin's mesh ---- */
@@ -285,13 +326,13 @@ static int build_model(const Aya *a, const Fit *fit, const Face *fs, int nf, con
             D[dn++] = 0x80, D[dn++] = 0x80, D[dn++] = 0x80, D[dn++] = quad ? 0x0a : 0x0f;
             for (int j = 0; j < 4; j++) D[dn++] = (uint8_t)ids[j], D[dn++] = (uint8_t)(ids[j] >> 8);
             int gi = face_pal[i];
-            unsigned clut = (unsigned)(((448 + gi / 16) << 6) | (gi % 16));
+            unsigned clut = (unsigned)(((448 + 2 * fs[i].page + gi / 16) << 6) | (gi % 16));
             int uv[4][2];
             for (int j = 0; j < n; j++) {
                 pe_skin_face_atlas_xy(&fs[i], order[j], &uv[j][0], &uv[j][1]);
                 if (uv[j][0] > 255) bad = 1;                              /* struct 'B' would refuse it */
             }
-            unsigned rec[12] = {(unsigned)uv[0][0], (unsigned)uv[0][1], clut, (unsigned)uv[1][0], (unsigned)uv[1][1], 31,
+            unsigned rec[12] = {(unsigned)uv[0][0], (unsigned)uv[0][1], clut, (unsigned)uv[1][0], (unsigned)uv[1][1], 31u - (unsigned)fs[i].page,
                                 (unsigned)uv[2][0], (unsigned)uv[2][1], 0, 0, 0, 0};
             if (quad) rec[9] = (unsigned)uv[3][0], rec[10] = (unsigned)uv[3][1], rec[11] = 0;
             for (int q = 0; q < (quad ? 4 : 3); q++)
@@ -670,15 +711,15 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
     Aya a;
     Fit fit;
     Face *fs = NULL;
-    int nf = 0, *face_pal = NULL, rc = -1;
+    int nf = 0, *face_pal = NULL, pages = 1, start[PE_SKIN_ATLAS_PAGES + 1], rc = -1;
     double (*tab)[3] = malloc(240 * sizeof *tab);
-    uint16_t *words = malloc(64 * 255 * sizeof *words), *pal = malloc(512 * sizeof *pal);
+    uint16_t *words = NULL, *pal = NULL;
     PeImpBuf raw = {0};
     RowList rows = {0};
     memset(&fit, 0, sizeof fit);
 #define FAIL(msg) do { if (why && n) snprintf(why, n, "%s", msg); goto out; } while (0)
     if (load_aya(pe, &a)) { aya_free(&a); FAIL("Aya's bundle could not be read from the Parasite Eve disc"); }
-    if (!tab || !words || !pal) FAIL("out of memory");
+    if (!tab) FAIL("out of memory");
     if ((int)src->parts < rig->parts || (int)src->bones <= rig->ref_thigh_r) FAIL("the model doesn't match its rig profile");
     for (int i = 0; i < 240; i++) { V3 v = {normals[i][0], normals[i][1], normals[i][2]}; vunit(v, tab[i]); }
     PE_IMP_PROGRESS(prog, "fitting the model", 1, 4);
@@ -704,9 +745,17 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
     }
     PE_IMP_PROGRESS(prog, "packing the texture", 2, 4);
     if (collect_faces(src, &fit, &fs, &nf)) FAIL("out of memory");
-    if (pe_skin_atlas_fit(src, fs, nf, why, n)) goto out;             /* its reason is in `why` */
+    if (pe_skin_atlas_fit(src, fs, nf, PE_SKIN_PAGES_MAX, &pages, why, n)) goto out;             /* its reason is in `why` */
     face_pal = malloc((size_t)(nf ? nf : 1) * sizeof *face_pal);
-    if (!face_pal || pe_skin_build_atlas_4bpp(src, fs, nf, words, pal, face_pal, &out->groups)) FAIL("the texture could not be packed");
+    words = calloc((size_t)pages * PAGE_WORDS, sizeof *words), pal = calloc((size_t)pages * PE_SKIN_PAGE_COLOURS, sizeof *pal);
+    if (!face_pal || !words || !pal || sort_pages(fs, nf, pages, start)) FAIL("out of memory");
+    for (int g = 0; g < pages; g++) {                                 /* each page has its own 32 palettes */
+        int groups = 0;
+        if (pe_skin_build_atlas_4bpp(src, fs + start[g], start[g + 1] - start[g], words + (size_t)g * PAGE_WORDS,
+                                     pal + (size_t)g * PE_SKIN_PAGE_COLOURS, face_pal + start[g], &groups)) FAIL("the texture could not be packed");
+        out->groups += groups;
+    }
+    out->pages = pages;
     PE_IMP_PROGRESS(prog, "writing the model", 3, 4);
     if (build_model(&a, &fit, fs, nf, face_pal, (const double (*)[3])tab, &raw, out)) FAIL("the model could not be written");
     if (fit.bind) {
@@ -728,7 +777,7 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
         pe_imp_buf_free(&b), rowlist_free(&dr);
         if (bad) FAIL("a day's rows could not be read");
     }
-    if (write_texture(pe, words, pal, &out->texture)) FAIL("Aya's texture could not be rewritten");
+    if (write_texture(pe, words, pal, &out->texture) || append_pages(&out->texture, words, pal, pages)) FAIL("Aya's texture could not be rewritten");
     out->meta.b = malloc(8), out->meta.n = 8;
     if (!out->meta.b) FAIL("out of memory");
     memcpy(out->meta.b, "PEMT\x12\0\0\0", 8);
@@ -785,6 +834,7 @@ static int pe1_pack_and_write_with(const void *build_ctx, const void *model, con
     if (log && logn) {
         int u = snprintf(log, logn, "%d vertices, %d texture groups, %d room animations; limbs stretched at most %.2fx",
                          f.vertices, f.groups, f.room_rows, exp(f.stretch));
+        if (f.pages > 1 && u > 0 && (size_t)u < logn) u += snprintf(log + u, logn - (size_t)u, "; texture on %d pages", f.pages);
         if (f.bound && u > 0 && (size_t)u < logn) u += snprintf(log + u, logn - (size_t)u, "; %d vertices bound across joints", f.bound);
         if (opt.width && u > 0 && (size_t)u < logn)
             u += snprintf(log + u, logn - (size_t)u, "; parts at most %.0f%% wider than Aya's, narrowed to at least %.2f of their width",

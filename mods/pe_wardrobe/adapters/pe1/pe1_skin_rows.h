@@ -32,6 +32,8 @@ typedef struct {
     u32 texture;            /* its place in the shared texture memory (pe1_skin_texture.h), 0: none */
     u16 *faces;             /* the model's faces' own page and palette words, once it has been moved there */
     int idle;               /* frames its place has gone unused */
+    int pages;              /* its texture's pages (host/pe_skin_pages.h) */
+    int no_place;           /* several pages, and no place for them at the last try: not worn */
 } PeSkin;
 
 static PeSkin s_skin[PE_MAX_SKINS];

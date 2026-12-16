@@ -4,10 +4,12 @@
 /* ---- stage 5: vertices bound across joints ---- */
 #define BIND_BAND 0.15      /* share of the parent segment: a part's end this close before a joint goes past it */
 
+/* The nearest bone above `b` that is drawn. Her hidden ones (the hips' own, 21 and 25) have a dummy vertex
+ * each, but the game never places a hidden part's vertices. */
 static int mesh_ancestor(const PeImpMd *md, const int *parent, int b) {
     int q = parent[b];
     for (int guard = 0; q >= 0 && guard < PE_IMP_PARTS_MAX; guard++, q = parent[q])
-        if (md->ptab[q].vc > 0) return q;
+        if (md->ptab[q].vc > 0 && md->ptab[q].vis == 1) return q;
     return -1;
 }
 

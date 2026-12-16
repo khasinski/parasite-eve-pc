@@ -108,11 +108,14 @@ enemies, and for
       Without extra pages the costume goes over hers, as before.
 - [x] Check everything else that uses Aya's texture: mirrors, battles, fades,
       and loading a save.
-- [ ] Decide whether "Instant swap" can be on by default. It is off, so the room
-      still reloads when a costume changes.
-- [ ] Then let a costume use more than one 256 x 255 page, and build the four
-      RE2 outfits that are too big today. This changes the costume builder, so
-      agree with the costume work (`feat/costume-fit`) first.
+- [x] Turn "Instant swap" on by default. It crashed when the new model was bigger
+      than the one Aya's actor was made with; `Entity_FitModelAllocation` now gives
+      her a bigger drawing buffer first, here and in the room load.
+- [x] Let a costume use more than one 256 x 255 page
+      ([pe_skin_pages.h](../mods/host/pe_skin_pages.h)), and build the four RE2
+      outfits that were too big. Without extra pages they can't be worn.
+- [ ] Add disc tests for the four outfits, a viewer test for a second page, and
+      a check that no vertex is on a hidden body part.
 
 ### Opera scene weapon
 
