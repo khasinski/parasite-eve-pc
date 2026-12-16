@@ -234,6 +234,10 @@ typedef struct PeCostumesApi {
     int (*add)(const PeCostume *costume);   /* handle, or -1 (key taken, full); must outlive the game */
     const PeCostume *(*worn)(void);         /* NULL: Aya's own clothes */
     int (*reload)(void);                    /* the game's same-room reload, so a change shows now; 0 if not now */
+    /* Added to v1: the worn costume's own copy of one of her weapon moves (the game's weapon kind and the
+     * move's row in that kind's bank), in the game's animation format. NULL: the costume has none of its
+     * own, and she moves as the game's body she has on. Good until the costume or the room changes. */
+    const void *(*weapon_move)(int kind, unsigned row);
 } PeCostumesApi;
 
 /* "wardrobe_packs" v1 (pe_wardrobe): character packs added while the game runs (F1 > Import writes

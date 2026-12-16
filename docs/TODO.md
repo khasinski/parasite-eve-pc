@@ -120,6 +120,12 @@ switched off.
 - [x] Ask the manager for its texture in place of its fixed spot and saved
       copies. It uses extra pages only; without them the game's own prop shows.
 - [x] Leave the rest of the mod, and the switch, as they are.
+- [x] She holds each kind of gun as she aims it in battle. Handguns keep the
+      scene's own pose.
+- [x] The same in any costume. A character costume uses its own poses, through
+      `weapon_move` in the `costumes` service.
+- [ ] Try it with a weapon look worn.
+- [ ] Decide whether to switch it on.
 
 ### Staying as they are
 

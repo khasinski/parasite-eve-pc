@@ -131,6 +131,7 @@ int pe1_skin_preview_source(const char *folder, PeModelSource *out) {
 int pe1_skin_rebuild_ready(const char *folder) { (void)folder; return 0; }
 void pe1_skin_invalidate_cache(const char *folder) { (void)folder; }
 int pe1_skin_appearance_ready(const PeCostume *c) { (void)c; return 1; }
+const void *pe1_skin_weapon_move(int kind, unsigned row) { (void)kind; (void)row; return NULL; }
 int pe1_skin_register_builder(const PeSkinAutoBuilder *b) { (void)b; return 0; }
 int pe_pe1_skin_rebuild_one(const char *folder, char *why, size_t size) { (void)folder; (void)why; (void)size; return 0; }
 int pe_pe1_skin_build_all(int *b, int *s, int *f) { if (b) *b = 0; if (s) *s = 0; if (f) *f = 0; return 0; }

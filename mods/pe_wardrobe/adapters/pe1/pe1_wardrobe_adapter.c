@@ -117,6 +117,7 @@ static const PeWardrobeBackend k_pe1_backend = {
     pe1_skin_invalidate_cache,
     pe1_skin_instant,
     pe1_skin_appearance_ready,
+    pe1_skin_weapon_move,
     pe1_skin_register_builder,
     NULL,
 };

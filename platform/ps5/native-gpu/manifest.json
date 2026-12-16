@@ -3286,7 +3286,7 @@
     },
     {
       "path": "include/pe1/render_object.h",
-      "sha256": "ba7dbb52a553edbf3b60459640c7639d6156895052dbc2322ad7b763a4a970cc"
+      "sha256": "df5264def721bc591ac1a8102342c2365f39d55e82f4c95368e49a4ebed9f75e"
     },
     {
       "path": "include/pe1/render_packets.h",
@@ -4214,7 +4214,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "e24911ddad26c8216d0fbb91565410dbcabb0fa9778ccde989e88a896c1ff650"
+      "sha256": "92464f2b7f03e67f4563c2c09fd28fc036a8d23345b3a44c6d923d890483610e"
     },
     {
       "path": "mods/host/pe_shared_services.h",
@@ -4578,11 +4578,11 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.c",
-      "sha256": "77a98b9be1cfbcfd24ad026853547c88564831398c9e7afdfa65b7d6687fd105"
+      "sha256": "61d2e88e5c8e48ad7b13ab3c4f98b26d451c78271de7c8075411afdab26efe89"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.h",
-      "sha256": "82caec6710407a8c2987f35c99f02ebbb7f57c87808e9bdd83a56fe52a8b93c4"
+      "sha256": "f850c03b2221a8ceccd2d3b038391b33565a0dc41bb9a3ea65334d8cbe810c87"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_mod.c",
@@ -5282,7 +5282,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c",
-      "sha256": "c1e5ff795e7cbf2eeed566bd5043230327247449a2b68d85bd49579a28520966"
+      "sha256": "0a7c1956021b45a094bf7294b81b00e3f4291dc10908f659132854521bdede7f"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
@@ -5294,11 +5294,11 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c",
-      "sha256": "e5b0aac320f768422067466d45b296af4ffb71638b57b2724b11780d89306e1f"
+      "sha256": "20bd668588e2fb30301cf786dd7d45a363ee979e825f01fd32136ba8934aa427"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.h",
-      "sha256": "b4c694bd1d145e6fc8a6a6c04444a0ce906246fbc7528a99e56c0509103efa0d"
+      "sha256": "0620bc610dd53ab8bbedaa4b0027f8ec9dbfb47b0f1223c0b377e4864d63cf10"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_weapons.c",
@@ -5314,7 +5314,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_game.c",
-      "sha256": "71e7bbfd8f6649f1606b1bbc7da3a8bf3eff6e9217a46c8481e9cf13d4069284"
+      "sha256": "0584c3f34a5caf69ebbd3e36cc80dfc8af05865eaff1c4648624c871d0febb32"
     },
     {
       "path": "mods/host/pe_chrysler_save.c",

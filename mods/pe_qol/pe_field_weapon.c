@@ -20,7 +20,7 @@
 #include "pe1/render_setup.h"
 #include "pe1/scene_assets.h"
 
-enum { MODEL_SECTORS = 9, MODEL_OFFSET = 8, TEXTURE_SECTORS = 3, TEXTURE_RECORDS = 10 };
+enum { MODEL_SECTORS = 9, MODEL_OFFSET = 8, TEXTURE_SECTORS = 3, TEXTURE_RECORDS = 11 };
 
 typedef struct PeFieldWeaponBank {
     unsigned model_sector, model_sectors, texture_sector, texture_sectors, texture_records;
@@ -38,9 +38,26 @@ static const PeFieldWeaponBank s_weapon_banks[] = {
     {519, 7, 550, 3, 7, UINT64_C(0xc3aec2d2d2080d06), UINT64_C(0xe43df39fcca5e86f)},
 };
 
+/* The same for her evening dress (31 parts), her own clothes in the Opera scene. The textures are shared. No row
+ * for handguns: the scene's own pose is the handgun's. */
+static const PeFieldWeaponBank s_opera_banks[] = {
+    {434, 8, 539, 2, 7, UINT64_C(0x414479226f795bf1), UINT64_C(0x9372720fc7e6d467)},
+    {442, 6, 541, 3, 10, UINT64_C(0x0e5d64c0a0879e9c), UINT64_C(0xcca2a0da10a917df)},
+    {448, 8, 544, 3, 10, UINT64_C(0x963ddaecb2b271f5), UINT64_C(0xede0135c000519ef)},
+    {456, 8, 547, 3, 11, UINT64_C(0x81fc430d5d9dd7cd), UINT64_C(0xfc17e4a2618d8029)},
+    {464, 8, 550, 3, 7, UINT64_C(0x2b0ff029828ba9fa), UINT64_C(0xe43df39fcca5e86f)},
+};
+
 static const PeFieldWeaponBank *pe_field_bank(const ItemDataRecord *weapon) {
     return weapon && weapon->kind >= 1 && weapon->kind <= 7 ?
         &s_weapon_banks[weapon->kind == 7 ? 0 : weapon->kind - 1] : NULL;
+}
+
+/* The bank for the body she has on: her usual one, which every costume but the dress is built on, or the dress. */
+static const PeFieldWeaponBank *pe_opera_bank(const ItemDataRecord *weapon) {
+    const RenderObjectHeader *body = g_PlayerEntity ? g_PlayerEntity->render_object.header : NULL;
+    if (!body || !weapon || weapon->kind < 2 || weapon->kind > 6) return NULL;
+    return body->part_count == 31 ? &s_opera_banks[weapon->kind - 2] : body->part_count == 29 ? pe_field_bank(weapon) : NULL;
 }
 
 enum {
@@ -56,26 +73,25 @@ static const char *const s_mode_names[PE_FIELD_WEAPON_MODES] = {
 static int s_mode = PE_FIELD_WEAPON_EQUIPPED;
 /* Keep the Opera prototype off until the cutscene option is ready to expose. */
 static int s_cutscene_enabled;
-static int s_opera_active;
-static int s_opera_seen_entry;
-static int s_opera_ready;
-static int s_opera_pose_applied;
+static int s_opera_ready;          /* this room's weapon: 0 not tried, 1 ready, -1 the game's own stays */
+static int s_opera_pose_applied;   /* this frame */
+static int s_opera_logged;
 static RenderObjectEntity s_opera_rifle;
 static _Alignas(RenderPrimHead) u8 s_opera_work[64 * 1024];
-/* The rifle's part of its battle texture page: 19 halfwords by 118 rows at (718, 138), on page 11. */
-enum { OPERA_W = 19, OPERA_H = 118, OPERA_X = 718, OPERA_Y = 138, OPERA_U = (OPERA_X - 704) * 4,
-       OPERA_MAP = 0xA80002C8u };
-static u16 s_opera_image[OPERA_W * OPERA_H];
+enum { OPERA_MAP = 0xA80002C8u, OPERA_RAISE = 31, OPERA_FLINCH = 32, PAGE_W = 64, PAGE_H = 256 };
+/* The weapon's pieces of its battle texture page, put together, and where on that page they were. */
+static u16 s_opera_image[PAGE_W * PAGE_H];
+static RECT s_opera_box;
 static u16 s_opera_palette[TEXTURE_RECORDS][16];
 static u16 s_opera_clut[TEXTURE_RECORDS];
 static PeTexHandle s_opera_texture;    /* held by the host's texture manager for the length of the room */
 static PeTexPlacement s_opera_place;
-static FieldActor *s_opera_actor;
 
 static int s_prepared;
 static const PeFieldWeaponBank *s_bank;
 static const PeFieldWeaponBank *s_field_rifle_bank;
 static RenderAnimationDataHeader *s_carry_animation;
+static RenderAnimationDataHeader *s_aim_animation;
 static int s_drew_rifle;
 static const RenderObjectEntity *s_field_rifle_owner;
 static int s_field_handoff_logged;
@@ -86,18 +102,15 @@ static _Alignas(RenderPrimHead) u8 s_work[64 * 1024];
 static _Alignas(u32) u8 s_texture[TEXTURE_SECTORS * 2048];
 static const TimUploadRecord *s_records;
 
-static void pe_opera_release(void);
 static void pe_opera_texture_release(void);
 
 static int pe_retry_rifle(void *ctx, void *user) {
     (void)ctx;
     (void)user;
-    pe_opera_release();
     /* The texture went with the last room. */
     pe_opera_texture_release();
     s_opera_ready = 0;
-    s_opera_actor = NULL;
-    s_opera_seen_entry = 0;
+    s_opera_logged = 0;
     s_field_rifle_owner = NULL;
     s_field_handoff_logged = 0;
     if (!s_prepared) s_bank = NULL;
@@ -131,25 +144,23 @@ static int pe_field_context(void) {
 }
 
 static int pe_opera_context(void) {
-    const PeCostumesApi *costumes = pe_service_get("costumes", 1);
-    const ItemDataRecord *weapon = pe_equipped(0);
     return s_cutscene_enabled && g_GameRegion == PE_REGION_USA &&
-        (unsigned)g_SceneDispatchToken == OPERA_MAP && g_GameState.current_story_day == 1 &&
+        (unsigned)g_SceneDispatchToken == OPERA_MAP &&
         pe_game_loaded() && !(g_GameStateFlags & 2) && !g_GameState.scene_init_subphase &&
-        g_PlayerEntity && g_PlayerEntity->render_object.header &&
-        g_PlayerEntity->render_object.header->part_count == 31 &&
-        (!costumes || !costumes->worn()) && weapon &&
-        (weapon->itemId == ITEM_M16A1 || weapon->itemId == ITEM_M16A2);
+        pe_opera_bank(pe_equipped(0));
+}
+
+/* Her aim with this weapon (bank row 8): the worn costume's own, or the game's for her body. */
+static RenderAnimationDataHeader *pe_opera_aim(void) {
+    const PeCostumesApi *costumes = pe_service_get("costumes", 1);
+    const int parts = g_PlayerEntity->render_object.header->part_count;
+    RenderAnimationDataHeader *own = costumes && costumes->worn() && costumes->weapon_move ?
+        (RenderAnimationDataHeader *)costumes->weapon_move(pe_equipped(0)->kind, 8) : NULL;
+    RenderAnimationDataHeader *aim = own ? own : s_aim_animation;
+    return aim && aim->last_bone_index + 1 == parts && aim->frame_count ? aim : NULL;
 }
 
 static const PeTexApi *pe_tex_api(void) { return pe_service_get(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION); }
-
-static void pe_opera_release(void) {
-    if (!s_opera_active) return;
-    s_opera_active = 0;
-    s_opera_pose_applied = 0;
-    pe_log("cutscene_weapon", "Opera scene weapon ended");
-}
 
 static void pe_opera_texture_release(void) {
     const PeTexApi *tex = pe_tex_api();
@@ -173,8 +184,8 @@ static int pe_opera_texture_load(void) {
         .struct_size = sizeof(PeTexRequest), .owner = "pe_qol", .tag = "opera scene weapon",
         .kind = PE_TEX_KIND_MODEL, .scope = PE_TEX_SCOPE_ROOM,
         .flags = PE_TEX_FLAG_EXTRA_ONLY | PE_TEX_FLAG_ALLOW_SUBPAGE, .bpp = PE_TEX_4BPP,
-        .tex_w = OPERA_W, .tex_h = OPERA_H, .pixels = s_opera_image,
-        .clut_count = TEXTURE_RECORDS, .cluts = s_opera_palette[0], .priority = PE_TEX_PRI_NORMAL,
+        .tex_w = s_opera_box.w, .tex_h = s_opera_box.h, .pixels = s_opera_image,
+        .clut_count = (int)s_bank->texture_records, .cluts = s_opera_palette[0], .priority = PE_TEX_PRI_NORMAL,
     }, &s_opera_place);
     pe_log("cutscene_weapon", s_opera_texture ? "Opera scene weapon texture loaded" :
         "no texture memory for the Opera scene weapon; the game's own stays");
@@ -182,39 +193,56 @@ static int pe_opera_texture_load(void) {
 }
 
 static int pe_opera_palette_slot(u16 clut) {
-    for (int i = 0; i < TEXTURE_RECORDS; i++)
+    /* The last of two with one place: its upload is the one that stays there. */
+    for (int i = (int)s_bank->texture_records - 1; i >= 0; i--)
         if (s_opera_clut[i] == clut) return i;
     return -1;
 }
 
-/* Point one face of the rifle at its texture's place; its blend mode (page bits 5 and 6) stays. */
+/* Point one face of the weapon at its texture's place; its blend mode (page bits 5 and 6) stays. */
 static int pe_opera_remap(u16 *clut, u16 *page, u8 *u, u8 *v, int vertices) {
     const int slot = pe_opera_palette_slot(*clut);
-    if (slot < 0 || (*page & 0x19f) != 11) return 0;
+    const int left = (s_opera_box.x - (*page & 15) * PAGE_W) * 4, top = s_opera_box.y - (*page >> 4 & 1) * PAGE_H;
+    if (slot < 0 || *page & 0x180) return 0;                     /* 4-bit textures only */
     for (int i = 0; i < vertices; i++) {
-        if (u[i] < OPERA_U || u[i] >= OPERA_U + OPERA_W * 4 || v[i] < OPERA_Y) return 0;
-        u[i] = (u8)(u[i] - OPERA_U + s_opera_place.u_offset);
-        v[i] = (u8)(v[i] - OPERA_Y + s_opera_place.v_offset);
+        const int x = u[i] - left, y = v[i] - top;
+        if (x < 0 || x >= s_opera_box.w * 4 || y < 0 || y >= s_opera_box.h) return 0;
+        u[i] = (u8)(x + s_opera_place.u_offset);
+        v[i] = (u8)(y + s_opera_place.v_offset);
     }
     *page = (u16)(s_opera_place.tpage | (*page & 0x60));
     *clut = pe_tex_clut_row(s_opera_place.clut_base, slot);
     return 1;
 }
 
+static RECT pe_opera_piece(const TimUploadRecord *tim) {
+    const u32 packed = tim->image_rectangle;
+    return (RECT){(short)((packed >> 10) & 0x7ff), (short)(packed >> 21), (short)(packed & 0x3ff),
+                  (short)tim->image_source.bytes.height};
+}
+
 static int pe_opera_prepare(void) {
-    for (int i = 0; i < TEXTURE_RECORDS; i++) {
+    const int count = (int)s_bank->texture_records;
+    int right = 0, bottom = 0;
+    s_opera_box = pe_opera_piece(s_records);
+    for (int i = 0; i < count; i++) {
+        const RECT at = pe_opera_piece(&s_records[i]);
+        if (at.x < s_opera_box.x) s_opera_box.x = at.x;
+        if (at.y < s_opera_box.y) s_opera_box.y = at.y;
+        if (at.x + at.w > right) right = at.x + at.w;
+        if (at.y + at.h > bottom) bottom = at.y + at.h;
+    }
+    s_opera_box.w = (short)(right - s_opera_box.x);
+    s_opera_box.h = (short)(bottom - s_opera_box.y);
+    if (s_opera_box.w > PAGE_W || s_opera_box.h > PAGE_H) return 0;
+    memset(s_opera_image, 0, sizeof s_opera_image);
+    for (int i = 0; i < count; i++) {
         const TimUploadRecord *tim = &s_records[i];
-        const u32 packed = tim->image_rectangle;
-        const int x = (packed >> 10) & 0x7ff, y = packed >> 21, w = packed & 0x3ff;
-        const int height = tim->image_source.bytes.height;
+        const RECT at = pe_opera_piece(tim);
         const u8 *image = s_texture + (tim->image_source.offsetAndHeight & 0xffffff);
-        const int left = x < OPERA_X ? OPERA_X : x;
-        const int right = x + w > OPERA_X + OPERA_W ? OPERA_X + OPERA_W : x + w;
-        const int top = y < OPERA_Y ? OPERA_Y : y;
-        const int bottom = y + height > OPERA_Y + OPERA_H ? OPERA_Y + OPERA_H : y + height;
-        for (int row = top; row < bottom && left < right; row++)
-            memcpy(&s_opera_image[(row - OPERA_Y) * OPERA_W + left - OPERA_X],
-                   image + 2 * ((row - y) * w + left - x), 2 * (right - left));
+        for (int row = 0; row < at.h; row++)
+            memcpy(&s_opera_image[(at.y - s_opera_box.y + row) * s_opera_box.w + at.x - s_opera_box.x],
+                   image + 2 * row * at.w, 2u * (unsigned)at.w);
         const u32 palette = tim->secondary_rectangle;
         s_opera_clut[i] = GetClut((palette >> 10) & 0x7ff, palette >> 21);
         memcpy(s_opera_palette[i], image + (tim->secondary_source.offsetAndHeight & 0xffffff), 32);
@@ -227,7 +255,11 @@ static int pe_opera_prepare(void) {
     s_opera_rifle.shade = 0x80;
     s_opera_rifle.lightNegativeY = 0xc;
     s_opera_rifle.lightPositiveY = 0x18;
+    s_opera_rifle.animation_source = &g_PlayerEntity->render_object;
+    s_opera_rifle.animation_state = 3;
+    s_opera_rifle.animation_id = 0x12;
     Render_InitRoomPrimState(&s_opera_rifle);
+    Render_DrawWithAnim(&s_opera_rifle, NULL, 0, &g_RenderLightingState);   /* lights it, as the game lights its prop */
     RenderPacket34 *quad = (RenderPacket34 *)s_opera_rifle.primitive_buffer;
     for (int i = 0; i < 2 * s_opera_rifle.header->packet34_count; i++, quad++) {
         u8 u[] = {quad->u0, quad->u1, quad->u2, quad->u3};
@@ -262,14 +294,8 @@ static int pe_prepare_rifle(void *ctx, void *user) {
     }
     s_opera_pose_applied = 0;
     const int opera = pe_opera_context();
-    if (!opera || g_PlayerEntity != s_opera_actor || g_PlayerEntity->mode != 31)
-        pe_opera_release();
-    if (!opera || g_PlayerEntity != s_opera_actor) {
-        s_opera_actor = opera ? g_PlayerEntity : NULL;
-        s_opera_seen_entry = 0;
-    }
-    if (opera && g_PlayerEntity->mode == 21) s_opera_seen_entry = 1;
-    const PeFieldWeaponBank *bank = opera || pe_field_context() ? pe_field_bank(pe_equipped(0)) : NULL;
+    const PeFieldWeaponBank *bank = opera ? pe_opera_bank(pe_equipped(0)) :
+        pe_field_context() ? pe_field_bank(pe_equipped(0)) : NULL;
     if (!bank) return 0;
     if (s_bank == bank) {
         if (s_prepared && opera && !s_opera_ready) pe_opera_setup();
@@ -278,7 +304,7 @@ static int pe_prepare_rifle(void *ctx, void *user) {
     s_bank = bank;
     s_prepared = 0;
     s_opera_ready = 0;
-    s_carry_animation = NULL;
+    s_carry_animation = s_aim_animation = NULL;
     const size_t model_bytes = bank->model_sectors * 2048u;
     const size_t texture_bytes = bank->texture_sectors * 2048u;
     if (!CdRom_CopyArchiveSectors(bank->model_sector, s_model, bank->model_sectors) ||
@@ -294,10 +320,9 @@ static int pe_prepare_rifle(void *ctx, void *user) {
     directory = SCENE_ASSET_AT(view, view->header.directoryOffset);
     const SceneBankAssetRecord *rows = SCENE_ASSET_AT(view, directory->bankRowEntries & 0x3fffff);
     for (unsigned i = 0; i < directory->bankRowEntries >> 22; i++) {
-        if (rows[i].source.bytes.id == 5) {
-            s_carry_animation = SCENE_ASSET_AT(view, rows[i].source.offsetAndId & 0xffffff);
-            break;
-        }
+        RenderAnimationDataHeader *clip = SCENE_ASSET_AT(view, rows[i].source.offsetAndId & 0xffffff);
+        if (rows[i].source.bytes.id == 5) s_carry_animation = clip;
+        if (rows[i].source.bytes.id == 8) s_aim_animation = clip;
     }
     s8 *texture_setup;
     Render_SetupEntityPrims(&s_rifle, (RenderObjectHeader *)(s_model + MODEL_OFFSET),
@@ -393,30 +418,30 @@ static int pe_field_carry_pose(void *ctx, void *user) {
     return 1;
 }
 
+/* The scene's clips are the handgun's battle aim (bank row 8): she raises it by frame 14 of the first and holds
+ * it, and dips and raises it again in the second. The frame of another weapon's own aim that goes with each. */
+static int pe_opera_aim_frame(unsigned row, int frame, int aim_frames) {
+    int up;                     /* how far it is raised, of 14 */
+    if (row == OPERA_RAISE) up = frame <= 15 ? frame : 29 - frame;
+    else if (row == OPERA_FLINCH) up = frame <= 5 ? 14 - frame * 14 / 5 : (frame - 12) * 2;
+    else return -1;
+    up = up < 0 ? 0 : up > 14 ? 14 : up;
+    return (up * (aim_frames - 1) + 7) / 14;
+}
+
 static int pe_opera_pose(void *ctx, void *user) {
     (void)user;
     RenderObjectEntity *actor = ctx;
-    if (!pe_opera_context() || g_PlayerEntity->mode != 31 || g_FieldMoveLock != 1 ||
+    if (s_opera_ready != 1 || !pe_opera_context() || s_bank != pe_opera_bank(pe_equipped(0)) ||
+        actor != &g_PlayerEntity->render_object || g_FieldMoveLock != 1 ||
         !actor->variant_visible || (g_PlayerEntity->flags & 0x20000040) ||
         (g_GameState.flags & 0xc0000) || actor->rotation_overrides[0].matrix_index ||
-        actor->rotation_overrides[1].matrix_index) {
-        pe_opera_release();
-        return 0;
-    }
-    if (!s_opera_active) {
-        const int eligible = s_opera_seen_entry && s_opera_actor == g_PlayerEntity &&
-            s_opera_ready == 1 && g_PlayerEntity->anim.parts.integer == 0;
-        s_opera_seen_entry = 0;
-        if (!eligible || !pe_opera_texture_held()) return 0;
-        s_opera_active = 1;
-        pe_log("cutscene_weapon", "Opera scene weapon started");
-    }
-    /* Initial support-arm adjustment for the Opera camera, on the native clock. */
-    const unsigned frame = g_PlayerEntity->anim.parts.integer;
-    const unsigned progress = frame < 15 ? frame : 15;
-    actor->rotation_overrides[0] = (RenderRotationOverride){
-        .matrix_index = 5, .flags = 1, .x = (u16)(128 * progress / 15)
-    };
+        actor->rotation_overrides[1].matrix_index || !pe_opera_texture_held()) return 0;
+    RenderAnimationDataHeader *aim = pe_opera_aim();
+    const int frame = aim ? pe_opera_aim_frame(g_PlayerEntity->mode, g_PlayerEntity->anim.parts.integer,
+                                               aim->frame_count) : -1;
+    if (frame < 0) return 0;
+    Anim_ApplyAyaUpperBodyPose(actor, aim, frame);
     s_opera_pose_applied = 1;
     return 1;
 }
@@ -424,14 +449,13 @@ static int pe_opera_pose(void *ctx, void *user) {
 static int pe_draw_rifle(void *ctx, void *user) {
     (void)user;
     RenderObjectEntity *actor = ctx;
-    const int opera = s_opera_active && s_opera_pose_applied && s_opera_actor == g_PlayerEntity &&
-        g_PlayerEntity->mode == 31 && pe_opera_context();
+    const int opera = s_opera_pose_applied && pe_opera_context();
     /* Native battle-entry opcode 85 starts streaming while the field flag
      * is still active. The draw hook only sees the field prop in battle. */
     const unsigned entry_phase = g_GameState.memcard_init_phase;
     const int battle_handoff = (g_GameStateFlags & 2) != 0 ||
         (entry_phase >= 0x37 && entry_phase <= 0x3b);
-    if (battle_handoff) {
+    if (battle_handoff && !opera) {
         const ItemDataRecord *weapon = pe_equipped(0);
         if (s_mode != PE_FIELD_WEAPON_EQUIPPED || actor != s_field_rifle_owner ||
             !s_field_rifle_bank || pe_field_bank(weapon) != s_field_rifle_bank) return 0;
@@ -443,6 +467,9 @@ static int pe_draw_rifle(void *ctx, void *user) {
          * Leave the prop hidden until the native battle attachment is ready. */
         return 1;
     }
+    /* Another mod put its own weapon in her hand (a weapon look): the pose is enough. */
+    if (opera && g_GameState.scene_object_model && g_GameState.scene_object.header &&
+        g_GameState.scene_object.header != g_GameState.scene_object_model) return 0;
     /* Unarmed mode hides the field weapon prop while keeping battle and cutscene props untouched. */
     if (!opera && pe_field_unarmed_context()) return 1;
     if (!opera && (!s_prepared || s_bank != pe_field_bank(pe_equipped(0)) || !pe_field_context() || !actor->header ||
@@ -450,14 +477,17 @@ static int pe_draw_rifle(void *ctx, void *user) {
     RenderObjectEntity *rifle = opera ? &s_opera_rifle : &s_rifle;
     rifle->animation_source = actor;
     rifle->animation_state = 3;
-    rifle->animation_id = 0x12;
+    rifle->animation_id = opera && g_GameState.scene_object.animation_id > 0 ?
+        g_GameState.scene_object.animation_id : 0x12;             /* a costume may name another part */
     Render_SetGteScreenOffset();
     Render_TransformVertices(rifle);
     Render_TransformMorphVertices(rifle, g_EntityRenderScratch);
     Render_DrawEntity(rifle, g_EntityRenderScratch);
     Render_ResetGteScreenOffset();
-    if (opera && g_PlayerEntity->anim.parts.integer == 0)
-        pe_log("cutscene_weapon", "Opera M16 and pose drawn at frame 0");
+    if (opera && !s_opera_logged) {
+        pe_log("cutscene_weapon", "Opera scene weapon and pose drawn (kind %u)", (unsigned)pe_equipped(0)->kind);
+        s_opera_logged = 1;
+    }
     if (!opera) {
         s_drew_rifle = 1;
         s_field_rifle_owner = actor;
@@ -472,7 +502,7 @@ void pe_field_weapon_register(const char *mod_id) {
         "Off uses the stock prop, Equipped shows your weapon, Unarmed hides field weapons.",
         &s_mode, s_mode_names, PE_FIELD_WEAPON_MODES);
     pe_hook_add(PE_HOOK_FIELD_WEAPON_POSE, pe_field_carry_pose, NULL, PE_PRIORITY_NORMAL, mod_id);
-    pe_hook_add(PE_HOOK_CUTSCENE_WEAPON_POSE, pe_opera_pose, NULL, PE_PRIORITY_NORMAL, mod_id);
+    pe_hook_add(PE_HOOK_FIELD_WEAPON_POSE, pe_opera_pose, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_FRAME, pe_prepare_rifle, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_SCENE_START, pe_retry_rifle, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_FIELD_WEAPON_DRAW, pe_draw_rifle, NULL, PE_PRIORITY_NORMAL, mod_id);

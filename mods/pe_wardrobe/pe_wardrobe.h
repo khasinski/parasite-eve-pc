@@ -73,6 +73,7 @@ typedef struct PeWardrobeBackend {
     void (*invalidate_cache)(const char *folder);
     int  (*instant)(void);
     int  (*appearance_ready)(const PeCostume *c);
+    const void *(*weapon_move)(int kind, unsigned row); /* PeCostumesApi's; NULL: none */
     int  (*register_builder)(const PeSkinAutoBuilder *builder);
     int  (*validate_pack_char)(const PeWardrobePackAccess *acc, const char *folder, int is_source, char *why, size_t cap);
 } PeWardrobeBackend;
