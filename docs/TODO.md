@@ -72,17 +72,29 @@ change, the menu and a reload, and the game's own art shows if nothing fits.
 
 [pe_re_stage.c](../mods/pe_re_play/hosts/pe1/pe_re_stage.c). Wait for imported
 enemies, and for
-[PR 372](https://github.com/khasinski/parasite-eve-pc/pull/372) to be settled.
+[PR 372](https://github.com/khasinski/parasite-eve-pc/pull/372) to be settled
+(still open on 2026-12-16; it changes none of the files this move does, but check
+again before merging).
 
-- [ ] Actors, props and doors (`upload_model_texture`): ask for space for the
-      length of the room (`PE_TEX_SCOPE_ROOM`).
-- [ ] Effects (`s_effect_pages`): they are textured quads that carry their own
-      page number, so they can use extra pages too.
-- [ ] Remove the free-space search, the fixed effect pages and the code that
+- [x] Actors, props and doors (`upload_model_texture`): ask for space for the
+      length of the room (`PE_TEX_SCOPE_ROOM`). The atlas's columns now lie side
+      by side in one texture. When PE's room ends the host takes it back, and
+      it is held again the next time it is drawn (`field_texture_ready`).
+- [x] Effects: each is a 4-bit texture of its own, sharing pages
+      (`PE_TEX_FLAG_ALLOW_SUBPAGE`), held for the room the same way.
+- [x] Remove the free-space search, the fixed effect pages and the code that
       checks and repairs them after a battle.
-- [ ] Remove `vram_reserved`. Imported enemies were its only user.
-- [ ] Leave room pictures and movies where they are. They are drawn in the
+- [x] Remove `vram_reserved`. Imported enemies were its only user. The slot
+      stays in `ReHost` and the RE-Play API for their layout, and always gives 0.
+- [x] Leave room pictures and movies where they are. They are drawn in the
       game's own background area.
+- [ ] Play it: Leon A's street (the fires, a zombie fight with its backdrop),
+      a room with doors and props, and Kendo's shop. Check that actors, doors
+      and effects keep their textures through a battle, a PE room change and a
+      reload.
+- [ ] Without extra pages (PS5, PSP today) RE-Play's actors and doors are drawn
+      in flat colours and its effects not at all. Decide whether that's fine
+      until PS5 gets the newer PsyZ.
 
 ### Randomizer
 
