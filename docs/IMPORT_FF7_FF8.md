@@ -154,9 +154,9 @@ average, so it still fits a costume's 256 x 255.
 | weapon | `ff7:weapon/cloud/01` (Buster Sword ...; names from a naming table) | Wardrobe Weapons view |
 | FF8 | `ff8:player/squall`, `ff8:weapon/...` | as above |
 
-Weapons follow the RE convention the Weapons view already reads: a weapon Model is the
-character holding it, the weapon in the right-hand part, and `pe_imp_weapon_part` learns
-`ff7`/`ff8`. Barret's gun-arms replace his forearm+hand instead. Non-human party members are
+FF8's 32 weapons (`D<owner>W<nnn>.DAT`) are read: `pe_src_ff8_weapon.c` makes each a Model of the
+weapon alone in the neutral frame (docs/IMPORT_MODELS.md), sized with its owner, and registers what
+each one is (a gunblade is a gun and a melee weapon). FF7's will do the same. Barret's gun-arms replace his forearm+hand instead. Non-human party members are
 refused as costumes by the existing person check (with a reason), not special-cased.
 
 Registered by `pe_src_ff7` (`pe_src_ff7_model.c`: both readers, the frame-0 pose, the remap; the

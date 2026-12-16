@@ -10,10 +10,13 @@
  *   pe_wardrobe.c              the costume registry (`costumes` and `wardrobe` services); F1 pages
  *   pe_packs.c                 character packs from <preferences>/packs/ (zip or folder)
  *   pe_skin_target.c           importer target hook
+ *   pe_weapon_list.c           weapons on view: the game's own and every imported one
+ *   pe_weapon_look.c           which imported weapon's look is worn, for guns and for melee
  *
  * Game adapter (mods/pe_wardrobe/adapters/<PE_WARDROBE_GAME>/):
  *   PE1: pe1_wardrobe_adapter.c, pe1_costumes.c, pe1_skin_loader.c, pe1_disc_builder.c,
- *        pe1_menu.c, pe1_weapons.c
+ *        pe1_menu.c, pe1_weapons.c, pe1_weapon_fit.c (how she holds a look), pe1_weapon_pack.c
+ *        (a look as one of her models), pe1_weapon_worn.c (putting it in her hand)
  *
  * Other mods add costumes through the services (host/pe_services.h), never through these files. */
 
@@ -148,14 +151,27 @@ const PeCostume *pe_wardrobe_worn(void);
 const PeCostume *pe_wardrobe_browsed(void);
 void pe_wardrobe_wear_later(const PeCostume *c);
 
-/* Optional weapon viewer (e.g. adapters/pe1/pe1_weapons.c): */
+/* ---- weapons on view (pe_weapon_list.c) ----
+ * The host may add the weapon its own character holds; every registered source's imported weapons
+ * (pe_imp_weapon.h) follow it. */
+typedef struct PeWardrobeWeapons {
+    const char *name, *group, *note;        /* "Aya's gun", "Parasite Eve", "Every gun Aya holds" */
+    int (*load)(struct PeModel *out);            /* 1 with the model (freed by the list), 0 if it can't be read */
+} PeWardrobeWeapons;
+void pe_ward_weapons_host(const PeWardrobeWeapons *host);   /* kept, not copied; NULL: none */
 void pe_ward_weapons_refresh(void);
+int  pe_ward_weapons_stale(void);     /* a game registered its weapons, or a scan ran, since the last refresh */
 void pe_ward_weapons_release(void);
 int  pe_ward_weapons_count(void);
 const char *pe_ward_weapon_name(int k);
 const char *pe_ward_weapon_group(int k);
 const char *pe_ward_weapon_note(int k);
 int  pe_ward_weapon_source(int k, PeModelSource *src);
+
+/* ---- the weapon look worn (pe_weapon_look.c) ----
+ * `use`: PE_IMP_WEAPON_GUN or PE_IMP_WEAPON_MELEE (pe_imp_weapon.h), one look for each. */
+const char *pe_ward_weapon_look(uint32_t use);              /* its catalog ID, or NULL: the game's own */
+int  pe_ward_weapon_look_set(uint32_t use, const char *id); /* "" or NULL: the game's own. 0, or -1 */
 
 /* ---- character packs (pe_packs.c) ----
  * A pack costume's bundle is "@<pack id>/<folder>"; the skin backend reads its files through here. */

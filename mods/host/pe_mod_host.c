@@ -227,6 +227,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_ENEMY_FIELD] = "enemy field",
         [PE_HOOK_ENEMY_POWER] = "enemy power",
         [PE_HOOK_FIELD_WEAPON_DRAW] = "field weapon draw",
+        [PE_HOOK_HELD_WEAPON] = "held weapon",
         [PE_HOOK_CUTSCENE_WEAPON_POSE] = "cutscene weapon pose",
         [PE_HOOK_FIELD_WEAPON_POSE] = "field weapon pose",
         [PE_HOOK_EQUIP_ROW] = "equip row",

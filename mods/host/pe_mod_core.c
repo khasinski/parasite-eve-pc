@@ -257,6 +257,7 @@ int pe_mod_core_run(int id, void *ctx, int check_owner) {
         result = s_handlers[i].fn(ctx, s_handlers[i].user);
         pe_mod_call_end();
         if (result) handled = 1;
+        if (result == PE_HANDLED_STOP) break;
     }
     return handled;
 }

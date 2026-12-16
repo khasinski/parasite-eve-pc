@@ -1,7 +1,7 @@
 /* Wardrobe in Aya's menu: Bestiary-style owned outfit browser and an isolated model stage.
  * Cross only wears; this screen never purchases, unlocks or invokes a provider's gameplay loader.
  * Ownership, availability and deferred equipment changes remain in pe_wardrobe.c.
- * Select switches between outfits and weapons on view (pe1_weapons.c): Aya's gun and imported
+ * Select switches between outfits and weapons on view (pe_weapon_list.c): Aya's gun and imported
  * weapons, to look at only (Cross does nothing there); each keeps its own group and place. The model
  * is a host viewer (pe_viewer.h), with its standard buttons: Left / Right turn (smoothly while held),
  * L2 / R2 step through animations, Square pauses, Start faces it front, Triangle shows it full screen
@@ -26,7 +26,7 @@
 #define PE_LIST_W 124
 #define PE_GAP 4
 #define PE_GROUPS 258              /* one unique group per outfit, plus All outfits */
-#define PE_MAX 257                 /* wardrobe registry's 256, plus story clothes; weapons' 256 */
+#define PE_MAX 1024                /* outfits (the registry's 256, plus story clothes) or weapons */
 #define PE_ICON_SHIFT_X 3
 #define PE_ICON_SHIFT_Y 2
 #define PE_L1 0x4u
@@ -275,7 +275,12 @@ static void pe_open(MenuWidgetNode *main_list) {
 
 /* Once there's something to look at: an outfit owned, or a weapon imported (Aya's gun is always
  * listed). */
-static int pe_row_shown(void) { return pe_wardrobe_owned_count() > 0 || pe_ward_weapons_count() > 1; }
+/* Source games register after this mod starts, and a scan can run at any time: look again when either
+ * changed, but never under the open screen, whose rows are indexes into the list. */
+static int pe_row_shown(void) {
+    if (!s_screen.list && pe_ward_weapons_stale()) pe_ward_weapons_refresh();
+    return pe_wardrobe_owned_count() > 0 || pe_ward_weapons_count() > 1;
+}
 
 /* The Equip Armor icon twice, the one behind up and right; the pair centred on the icon's spot. */
 static void pe_icon(PeHookMainMenuIcon *icon) {
@@ -305,7 +310,6 @@ static void pe_menu_state(PeStateWriter *w, void *user) {
 void pe_wardrobe_menu_register(const char *mod_id) {
     pe_viewer_init(&s_viewer, 3, 0x101828u);  /* Bestiary owns slot 2; tools use 0 and 1 */
     (void)pe_mod_state_provider("wardrobe_screen", pe_menu_state, NULL);
-    pe_ward_weapons_refresh();               /* whether there's a weapon to show the row for */
     pe_main_menu_add(&s_row, 30);
     pe_hook_add(PE_HOOK_HELP_TEXT, pe_on_help_text, NULL, PE_PRIORITY_LATE, mod_id);
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_NORMAL, mod_id);

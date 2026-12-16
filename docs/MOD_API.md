@@ -90,6 +90,9 @@ int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_i
   that changes a value sees the previous handler's result.
 - Return 0 normally. Only hooks documented as replaceable act on a non-zero result, which makes the
   game skip its own code.
+- Every handler runs, even after one returned non-zero. A handler that replaces something which must
+  not be replaced twice (a weapon drawn by two mods) returns `PE_HANDLED_STOP`: handled, and the
+  handlers after it don't run.
 - Context pointers are valid only during the call. Don't keep them.
 - Registering a hook while one is dispatching is refused with -1. So are recursion into the same
   event and nesting beyond eight dispatches.

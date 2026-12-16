@@ -7,6 +7,7 @@
 #include "pe_imp.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_enemy.h"
+#include "pe_imp_weapon.h"
 
 #define MAX_READERS 128
 #define MAX_NAMING 64
@@ -456,4 +457,5 @@ void pe_imp_registry_reset(void) {
     for (int i = 0; i < s_namings; i++) pj_free(s_naming[i].root);
     s_readers = s_namings = s_games = s_rigs = s_targets = s_autos = s_enemies = s_enemy_games = 0;
     s_strengths = s_kinds = s_cues = 0;
+    pe_imp_weapons_reset();
 }

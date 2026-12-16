@@ -1905,8 +1905,12 @@ retry:
         } else {
             model = state->scene_object_model;
         }
-        Render_SetupEntityPrims(&state->scene_object, model,
-            state->scene_object_work, 0x2C0, 0x80, 0, 0x1C2, 0, &textureData, 1);
+        {
+            PeHookHeldWeapon held = {model, state->scene_object_work, (g_GameStateFlags & 2) != 0};
+            PE_HOOK(PE_HOOK_HELD_WEAPON, &held);
+            Render_SetupEntityPrims(&state->scene_object, held.model,
+                held.packets, 0x2C0, 0x80, 0, 0x1C2, 0, &textureData, 1);
+        }
         if (state->scene_object.animation_source == 0 && g_PlayerEntity != 0) {
             state->scene_object.animation_source = &g_PlayerEntity->render_object;
             state->scene_object.animation_state = 3;

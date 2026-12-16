@@ -28,33 +28,14 @@
 #include "pe_imp.h"
 #include "pe_imp_rig.h"
 #include "pe_src_ff8.h"
+#include "pe_src_ff8_dat.h"
 
 #define BONES 15
 #define FF8_MAX_BONES 64
 #define FF8_MAX_VERTS 8192
-#define FF8_TARGET_HEIGHT 1900.0
 
 /* Canonical 15-bone human parent table (matches pe_imp_fit.c k_human). */
 static const int16_t k_human_parent[BONES] = {-1, 0, 1, 2, 3, 1, 5, 6, 0, 0, 9, 10, 0, 12, 13};
-
-typedef struct { const uint8_t *b; uint32_t size; } Buf;
-static int ok(const Buf *x, uint64_t at, uint64_t len) { return at <= x->size && len <= x->size - at; }
-static unsigned u16at(const Buf *x, uint32_t at) { return (unsigned)x->b[at] | ((unsigned)x->b[at + 1] << 8); }
-static uint32_t u32at(const Buf *x, uint32_t at) { return u16at(x, at) | ((uint32_t)u16at(x, at + 2) << 16); }
-static int16_t s16at(const Buf *x, uint32_t at) { return (int16_t)u16at(x, at); }
-
-typedef struct { PeImpFace *f; uint32_t count, cap; } FaceList;
-static int fl_push(FaceList *l, const PeImpFace *f) {
-    if (l->count == l->cap) {
-        uint32_t cap = l->cap ? l->cap * 2 : 32;
-        PeImpFace *g = realloc(l->f, cap * sizeof *g);
-        if (!g) return -1;
-        l->f = g;
-        l->cap = cap;
-    }
-    l->f[l->count++] = *f;
-    return 0;
-}
 
 typedef struct {
     int parent;
@@ -109,133 +90,6 @@ static void mark_subtree(Ff8Bone *b, int nb, int root, int canon, int up) {
     }
 }
 
-/* Compute flat unit normal scaled to 4096 for lighting. */
-static void compute_face_normal(PeImpFace *f, int corners) {
-    double ax = (double)(f->v[1][0] - f->v[0][0]);
-    double ay = (double)(f->v[1][1] - f->v[0][1]);
-    double az = (double)(f->v[1][2] - f->v[0][2]);
-    double bx = (double)(f->v[2][0] - f->v[0][0]);
-    double by = (double)(f->v[2][1] - f->v[0][1]);
-    double bz = (double)(f->v[2][2] - f->v[0][2]);
-    double nx = ay * bz - az * by;
-    double ny = az * bx - ax * bz;
-    double nz = ax * by - ay * bx;
-    double len = sqrt(nx * nx + ny * ny + nz * nz);
-    int16_t n0 = 0, n1 = -4096, n2 = 0;
-    if (len > 1e-6) {
-        n0 = (int16_t)llround(nx / len * 4096.0);
-        n1 = (int16_t)llround(ny / len * 4096.0);
-        n2 = (int16_t)llround(nz / len * 4096.0);
-    }
-    for (int j = 0; j < corners; j++) {
-        f->n[j][0] = n0;
-        f->n[j][1] = n1;
-        f->n[j][2] = n2;
-    }
-}
-
-static int16_t clamp_s16(double v) {
-    long long r = llround(v);
-    if (r < -32768) r = -32768;
-    if (r > 32767) r = 32767;
-    return (int16_t)r;
-}
-
-/* ---- The pose: frame 0 of the first animation (section 2) ----
- * Adapted from OpenVIII (MaKiPL/OpenVIII-monogame, MIT): Core/ExtapathyExtended.cs's BitReader and
- * Core/Battle/Dat/AnimationFrame.cs. A frame is an LSB-first bit stream: the root's position
- * (three values: 2 bits pick 3/6/9/16 bits, signed), 1 bit "extra per bone", then per bone three
- * rotations (1 bit present; 2 bits pick 3/6/8/12 bits, signed; 4096 = 360 degrees), and with the
- * extra bit three more values per bone (1 bit, then 16 bits) that are skipped. A bone's matrix is
- * Z(-z) after Y(-y) after X(-x), each step transposed as OpenVIII does; a child sits its parent's
- * length along the parent's third axis. Vertices are (-x, -y, z) in that space. */
-typedef struct { const Buf *x; uint64_t at, end; } Bits;
-
-static int bits_read(Bits *r, int count, int *out) {
-    if (r->at + (uint64_t)count > r->end * 8u) return -1;
-    uint32_t v = 0;
-    for (int i = 0; i < count; i++, r->at++) v |= (uint32_t)((r->x->b[r->at >> 3] >> (r->at & 7)) & 1u) << i;
-    *out = (v & (1u << (count - 1))) ? (int)v - (int)(1u << count) : (int)v;
-    return 0;
-}
-
-static int bits_position(Bits *r, int *out) {
-    static const int width[4] = {3, 6, 9, 16};
-    int k;
-    return bits_read(r, 2, &k) || bits_read(r, width[k & 3], out);
-}
-
-static int bits_rotation(Bits *r, int *out) {
-    static const int width[4] = {3, 6, 8, 12};
-    int on, k;
-    *out = 0;
-    if (bits_read(r, 1, &on)) return -1;
-    if (!(on & 1)) return 0;
-    return bits_read(r, 2, &k) || bits_read(r, width[k & 3], out);
-}
-
-typedef double Mat3[3][3];
-
-static void mat_mul(Mat3 a, Mat3 b, Mat3 out) {
-    Mat3 t;
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) t[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
-    memcpy(out, t, sizeof t);
-}
-
-/* (a b) transposed: OpenVIII's MatrixMultiply_transpose */
-static void mat_mul_t(Mat3 a, Mat3 b, Mat3 out) {
-    Mat3 t;
-    mat_mul(a, b, t);
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) out[i][j] = t[j][i];
-}
-
-static void bone_rotation(const int rot[3], Mat3 out) {
-    double r[3];
-    for (int c = 0; c < 3; c++) r[c] = -rot[c] / 4096.0 * 2.0 * 3.14159265358979323846;
-    Mat3 X = {{1, 0, 0}, {0, cos(r[0]), -sin(r[0])}, {0, sin(r[0]), cos(r[0])}};
-    Mat3 Y = {{cos(r[1]), 0, sin(r[1])}, {0, 1, 0}, {-sin(r[1]), 0, cos(r[1])}};
-    Mat3 Z = {{cos(r[2]), -sin(r[2]), 0}, {sin(r[2]), cos(r[2]), 0}, {0, 0, 1}};
-    Mat3 a;
-    mat_mul_t(Y, X, a);
-    mat_mul_t(Z, a, out);
-}
-
-/* Every bone's rotation and origin in frame 0 of animation 0; -1 if the section doesn't read. */
-static int ff8_pose(const Buf *x, uint32_t sec, uint32_t sec_end, const int16_t *size, const int *parent, int nbones,
-                    Mat3 *L, Mat3 *R, double (*T)[3]) {
-    if (!ok(x, sec, 8) || sec + 8u > sec_end || !u32at(x, sec)) return -1;
-    uint32_t anim = sec + u32at(x, sec + 4);
-    if (anim + 1u >= sec_end || !x->b[anim]) return -1;
-    Bits r = {x, (uint64_t)(anim + 1u) * 8u, sec_end};
-    int pos, extra, v;
-    for (int c = 0; c < 3; c++) if (bits_position(&r, &pos)) return -1;   /* the root's place: not used */
-    if (bits_read(&r, 1, &extra)) return -1;
-    for (int k = 0; k < nbones; k++) {
-        int rot[3];
-        for (int c = 0; c < 3; c++) if (bits_rotation(&r, &rot[c])) return -1;
-        if (extra & 1)
-            for (int c = 0; c < 3; c++) {
-                int on;
-                if (bits_read(&r, 1, &on) || ((on & 1) && bits_read(&r, 16, &v))) return -1;
-            }
-        Mat3 local;
-        bone_rotation(rot, local);
-        memcpy(L[k], local, sizeof local);
-        if (parent[k] < 0) {
-            memcpy(R[k], local, sizeof local);
-            T[k][0] = T[k][1] = T[k][2] = 0;
-            continue;
-        }
-        if (parent[k] >= k) return -1;                  /* parents come first */
-        const int pk = parent[k];
-        mat_mul(R[pk], local, R[k]);
-        for (int c = 0; c < 3; c++) T[k][c] = R[pk][c][2] * size[pk] + T[pk][c];
-    }
-    return 0;
-}
-
 /* Pose again every bone below `root` from its local turn (R and T of `root` already set). */
 static void ff8_repose(int root, const int16_t *size, const int *parent, int nbones, Mat3 *L, Mat3 *R, double (*T)[3]) {
     for (int k = root + 1; k < nbones; k++) {
@@ -248,16 +102,11 @@ static void ff8_repose(int root, const int16_t *size, const int *parent, int nbo
     }
 }
 
-static void ff8_posed(Mat3 R, const double T[3], const int16_t v[3], double out[3]) {
-    const double a[3] = {-(double)v[0], -(double)v[1], (double)v[2]};
-    for (int c = 0; c < 3; c++) out[c] = R[c][0] * a[0] + R[c][1] * a[1] + R[c][2] * a[2] + T[c];
-}
-
 #define NEED(at, len, what) do { \
     if (!ok(&x, (at), (len))) { if (why && n) snprintf(why, n, "FF8 DAT: %s past the end", what); goto bad; } \
 } while (0)
 
-int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *why, size_t n) {
+static int char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, double *scale_out, char *why, size_t n) {
     Buf x = {data, size};
     FaceList out[BONES][2];
     memset(out, 0, sizeof out);
@@ -315,7 +164,7 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
     /* ---- Section 2: the pose every bone holds in frame 0 of the first (idle) animation ---- */
     Mat3 L[FF8_MAX_BONES], R[FF8_MAX_BONES];
     double T[FF8_MAX_BONES][3];
-    if (nsec < 4 || ff8_pose(&x, sec_off[2], sec_off[3], bsize, bparent, nbones, L, R, T)) {
+    if (nsec < 4 || ff8_pose(&x, sec_off[2], sec_off[3], 0, bsize, bparent, nbones, L, R, T, NULL)) {
         if (why && n) snprintf(why, n, "FF8 DAT: the first animation's first frame doesn't read");
         goto bad;
     }
@@ -683,6 +532,7 @@ int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, cha
     double ff8_joint_h = foot_y - re_ff8[8][1];
     if (ff8_joint_h < 100.0) ff8_joint_h = 20000.0;
     double scale = FF8_TARGET_HEIGHT / ff8_joint_h;
+    if (scale_out) *scale_out = scale;
 
     /* ---- Section N-2: TIM textures (8-bit indexed, combined into 128x256) ---- */
     uint32_t stex = sec_off[nsec - 2], stex_end = sec_off[nsec - 1];
@@ -893,6 +743,17 @@ bad:
     return -1;
 }
 
+int ff8_battle_char_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *why, size_t n) {
+    return char_parse(data, size, m, NULL, why, n);
+}
+
+int ff8_battle_char_scale(const uint8_t *data, uint32_t size, double *scale, char *why, size_t n) {
+    PeImpModel m;
+    if (char_parse(data, size, &m, scale, why, n)) return -1;
+    pe_imp_model_free(&m);
+    return 0;
+}
+
 /* "FF8/BATTLE/D0C000.DAT" -> proposed "player/d0c000", name "D0C000" */
 static int read_battle_char(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink,
                             char *why, size_t n) {
@@ -975,4 +836,36 @@ const char g_ff8_naming[] =
     " \"player/d9c000\":  {\"id\": \"player/kiros\",          \"name\": \"Kiros\"},"
     " \"player/d9c001\":  {\"id\": \"player/kiros_soldier\",  \"name\": \"Kiros (Soldier)\"},"
     " \"player/d10c000\": {\"id\": \"player/ward\",           \"name\": \"Ward\"},"
-    " \"player/d10c001\": {\"id\": \"player/ward_soldier\",   \"name\": \"Ward (Soldier)\"}}";
+    " \"player/d10c001\": {\"id\": \"player/ward_soldier\",   \"name\": \"Ward (Soldier)\"},"
+    " \"weapon/d0w000\": {\"id\": \"weapon/revolver\", \"name\": \"Revolver (Squall)\"},"
+    " \"weapon/d0w001\": {\"id\": \"weapon/shear_trigger\", \"name\": \"Shear Trigger (Squall)\"},"
+    " \"weapon/d0w002\": {\"id\": \"weapon/cutting_trigger\", \"name\": \"Cutting Trigger (Squall)\"},"
+    " \"weapon/d0w003\": {\"id\": \"weapon/flame_saber\", \"name\": \"Flame Saber (Squall)\"},"
+    " \"weapon/d0w004\": {\"id\": \"weapon/twin_lance\", \"name\": \"Twin Lance (Squall)\"},"
+    " \"weapon/d0w005\": {\"id\": \"weapon/punishment\", \"name\": \"Punishment (Squall)\"},"
+    " \"weapon/d0w006\": {\"id\": \"weapon/lion_heart\", \"name\": \"Lion Heart (Squall)\"},"
+    " \"weapon/d1w000\": {\"id\": \"weapon/metal_knuckle\", \"name\": \"Metal Knuckle (Zell)\"},"
+    " \"weapon/d1w001\": {\"id\": \"weapon/maverick\", \"name\": \"Maverick (Zell)\"},"
+    " \"weapon/d1w002\": {\"id\": \"weapon/gauntlet\", \"name\": \"Gauntlet (Zell)\"},"
+    " \"weapon/d1w003\": {\"id\": \"weapon/ehrgeiz\", \"name\": \"Ehrgeiz (Zell)\"},"
+    " \"weapon/d2w000\": {\"id\": \"weapon/valiant\", \"name\": \"Valiant (Irvine)\"},"
+    " \"weapon/d2w001\": {\"id\": \"weapon/ulysses\", \"name\": \"Ulysses (Irvine)\"},"
+    " \"weapon/d2w002\": {\"id\": \"weapon/bismarck\", \"name\": \"Bismarck (Irvine)\"},"
+    " \"weapon/d2w003\": {\"id\": \"weapon/exeter\", \"name\": \"Exeter (Irvine)\"},"
+    " \"weapon/d3w000\": {\"id\": \"weapon/chain_whip\", \"name\": \"Chain Whip (Quistis)\"},"
+    " \"weapon/d3w001\": {\"id\": \"weapon/slaying_tail\", \"name\": \"Slaying Tail (Quistis)\"},"
+    " \"weapon/d3w002\": {\"id\": \"weapon/red_scorpion\", \"name\": \"Red Scorpion (Quistis)\"},"
+    " \"weapon/d3w003\": {\"id\": \"weapon/save_the_queen\", \"name\": \"Save the Queen (Quistis)\"},"
+    " \"weapon/d4w000\": {\"id\": \"weapon/pinwheel\", \"name\": \"Pinwheel (Rinoa)\"},"
+    " \"weapon/d4w001\": {\"id\": \"weapon/valkyrie\", \"name\": \"Valkyrie (Rinoa)\"},"
+    " \"weapon/d4w002\": {\"id\": \"weapon/rising_sun\", \"name\": \"Rising Sun (Rinoa)\"},"
+    " \"weapon/d4w003\": {\"id\": \"weapon/cardinal\", \"name\": \"Cardinal (Rinoa)\"},"
+    " \"weapon/d4w004\": {\"id\": \"weapon/shooting_star\", \"name\": \"Shooting Star (Rinoa)\"},"
+    " \"weapon/d5w000\": {\"id\": \"weapon/flail\", \"name\": \"Flail (Selphie)\"},"
+    " \"weapon/d5w001\": {\"id\": \"weapon/morning_star\", \"name\": \"Morning Star (Selphie)\"},"
+    " \"weapon/d5w002\": {\"id\": \"weapon/crescent_wish\", \"name\": \"Crescent Wish (Selphie)\"},"
+    " \"weapon/d5w003\": {\"id\": \"weapon/strange_vision\", \"name\": \"Strange Vision (Selphie)\"},"
+    " \"weapon/d6w000\": {\"id\": \"weapon/hyperion\", \"name\": \"Hyperion (Seifer)\"},"
+    " \"weapon/d8w000\": {\"id\": \"weapon/machine_gun\", \"name\": \"Machine Gun (Laguna)\"},"
+    " \"weapon/d9w000\": {\"id\": \"weapon/katals\", \"name\": \"Katals (Kiros)\"},"
+    " \"weapon/d10w000\": {\"id\": \"weapon/harpoon\", \"name\": \"Harpoon (Ward)\"}}";

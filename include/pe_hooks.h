@@ -129,6 +129,8 @@ typedef enum PeHookId {
                         * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
     PE_HOOK_SAVE_INVENTORY, /* int *: 0 before native card serialization, 1 after (including failure) */
     PE_HOOK_TITLE_UI,    /* PeHookTitleUi: title screen overlay / switcher (stage 0 pre-FMV, 1 input, 2 RGB24 render) */
+    PE_HOOK_HELD_WEAPON, /* PeHookHeldWeapon: the weapon in Aya's hand is about to be set up, in a battle or
+                          * the field; a mod may give it another model and working space of its own */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -514,6 +516,14 @@ typedef struct PeHookMainMenuIcon {
     int action;  /* 0-8 the game's rows; 9 = a row past the last one */
     int sprite;  /* action + 0x56; may be changed; -1: the handler drew the icon itself */
 } PeHookMainMenuIcon;
+
+/* Render_SetupEntityPrims reads the model and keeps pointers into both, so what a mod gives must
+ * stay until the next of these. The space has to fit the model (pe1_weapon_pack.h counts it). */
+typedef struct PeHookHeldWeapon {
+    struct RenderObjectHeader *model;
+    unsigned char *packets;
+    int in_battle;        /* read only */
+} PeHookHeldWeapon;
 
 typedef struct PeHookTitleUi {
     int stage;            /* 0 = before PE intro FMV, 1 = before list input, 2 = RGB24 draw before VSync */

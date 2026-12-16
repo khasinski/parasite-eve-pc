@@ -42,6 +42,7 @@ static const PeImpSkeleton k_other = {
 
 static int failures, heard;
 static int hear(void *ctx, void *user) { (void)user; heard += *(int *)ctx; return 1; }
+static int hear_stop(void *ctx, void *user) { (void)user; heard += 10 * *(int *)ctx; return PE_HANDLED_STOP; }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 /* A second host's own battle balance: uses only neutral PeImpEnemyMoves, never PE1's formulas. */
@@ -308,11 +309,16 @@ int main(void) {
     CHECK(pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION) != NULL);   /* published to the core */
     int room = pe_event_id("test.link"), two = 2;
     CHECK(room >= PE_EVENT_FIRST && pe_event_id("test.link") == room);
+    const int once = pe_event_id("test.once");
+    CHECK(pe_hook_add(once, hear, NULL, PE_PRIORITY_NORMAL, "test") == 0);
+    CHECK(pe_hook_add(once, hear_stop, NULL, PE_PRIORITY_EARLY, "test") == 0);
     CHECK(pe_hook_add(room, hear, NULL, PE_PRIORITY_NORMAL, "test") == 0);
     CHECK(pe_hook_add(0, hear, NULL, PE_PRIORITY_NORMAL, "test") == -1);      /* this host has no hooks */
     CHECK(pe_event_emit(room, &two) == 0 && heard == 0);                       /* not started yet */
     pe_mod_core_start();
     CHECK(pe_event_emit(room, &two) == 1 && heard == 2);
+    heard = 0;
+    CHECK(pe_event_emit(once, &two) == 1 && heard == 20);                      /* the later handler never ran */
     CHECK(pe_mod_active("pe_src_re3") && !pe_mod_active("pe_src_ff7") && pe_mod_active(NULL));
     check_save_core();
     if (failures) return 1;

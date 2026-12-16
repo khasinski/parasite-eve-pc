@@ -128,9 +128,10 @@ int pe_skin_preview_source(const char *folder, PeModelSource *out) {
 }
 static void provider(int wearing) {(void)wearing;++provider_loads;}
 /* Weapons on view (pe_wardrobe_weapons.c), simulated: Aya's gun and two imported. */
-static int weapon_refreshes, weapon_releases;
+static int weapon_refreshes, weapon_releases, weapon_stale;
 static const char *const weapon_names[3]={"Aya's gun","Knife (Claire)","Handgun Claire (Claire)"};
-void pe_ward_weapons_refresh(void) {++weapon_refreshes;}
+void pe_ward_weapons_refresh(void) {++weapon_refreshes;weapon_stale=0;}
+int pe_ward_weapons_stale(void) {return weapon_stale;}
 void pe_ward_weapons_release(void) {++weapon_releases;}
 int pe_ward_weapons_count(void) {return 3;}
 const char *pe_ward_weapon_name(int k) {return k>=0&&k<3?weapon_names[k]:"";}
@@ -215,7 +216,11 @@ int main(void) {
     for(int i=0;i<3;++i)pe_on_frame(NULL,NULL);assert(!s_viewer.stage.has_source && s_shown==-1);
     draw_all();assert(s_viewer.stage.has_source);
     /* Select: weapons, looked at only; outfits keep their place meanwhile */
-    assert(weapon_refreshes==2);   /* registered, opened */
+    { const int before=weapon_refreshes;                /* a scan while playing: never under the open screen */
+      weapon_stale=1;assert(pe_row_shown() && weapon_refreshes==before && weapon_stale);
+      MenuWidgetNode *const list=s_screen.list;s_screen.list=NULL;
+      assert(pe_row_shown() && weapon_refreshes==before+1 && pe_row_shown() && weapon_refreshes==before+1);
+      s_screen.list=list; }
     const int outfit_group=s_category,outfit_row=s_screen.list->cursor_y;
     send(PE_SELECT);assert(!strcmp(pe_viewer_note_text(&s_viewer),"Weapons"));
     assert(s_mode==1 && s_members==3 && s_groups==3 && pe_current()==0);draw_all();

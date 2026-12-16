@@ -33,6 +33,10 @@ typedef struct PeMod {
 
 typedef int (*PeHookFn)(void *ctx, void *user);
 
+/* A handler's result that is nonzero (handled) and also keeps the handlers after it from running:
+ * for a replaceable moment that must not be replaced twice. */
+#define PE_HANDLED_STOP 0x53544F50
+
 enum { PE_PRIORITY_EARLY = -100, PE_PRIORITY_NORMAL = 0, PE_PRIORITY_LATE = 100 };
 
 /* Registration while dispatching is refused (-1). Same-event recursion and nesting beyond eight

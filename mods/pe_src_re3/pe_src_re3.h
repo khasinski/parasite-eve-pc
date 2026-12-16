@@ -1,6 +1,7 @@
 #ifndef PE_SRC_RE3_H
 #define PE_SRC_RE3_H
 #include "pe_imp.h"
+#include "pe_imp_weapon.h"
 #include "pe_imp_rig.h"
 
 extern const PeImpRig g_re3_human_rig;
@@ -32,6 +33,7 @@ int re3_md2_model(const uint8_t *data, uint32_t size, uint32_t md2, uint32_t tim
 #define RE3_NO_MESH 0xFFFFFFFFu
 int re3_object_parse(const uint8_t *data, uint32_t size, uint32_t mesh, uint32_t md2, uint32_t tim, PeImpModel *m);
 extern const PeImpReader g_re3_player_moves_ps1, g_re3_weapons_ps1, g_re3_effects_ps1, g_re3_core_effects_ps1;
+extern const PeImpWeaponSource g_re3_weapon_source;
 extern const PeImpEnemyProfile g_re3_nemesis, g_re3_zombie, g_re3_cerberus, g_re3_hunter, g_re3_spider,
     g_re3_drain_deimos;
 
