@@ -979,7 +979,14 @@ static void show_fades(int off) {
             h->set_shadows(NULL, 0);
         } else {
             PeReActorShadow shadows[PE_RE_LOOK_ACTORS];
-            const int n = pe_re_scd_shadows(&s_session.run, shadows, PE_RE_LOOK_ACTORS);
+            int n = pe_re_scd_shadows(&s_session.run, shadows, PE_RE_LOOK_ACTORS);
+            const int camera = pe_re_session_picture_camera(&s_session);
+            int kept = 0;                                  /* a character out of the camera's area: */
+            for (int i = 0; i < n; i++)                    /* no shadow either, as it isn't drawn */
+                if (shadows[i].work == 0 ||
+                    pe_re_in_camera_area(s_session.logic, &s_session.run, camera, shadows[i].x, shadows[i].z))
+                    shadows[kept++] = shadows[i];
+            n = kept;
             for (int i = 0; i < n; i++) {
                 if (shadows[i].work == 0 && !s_session.run.looks.super[0]) {
                     const double yaw = s_session.cdir_y * (acos(-1.0) / 2048.0);
