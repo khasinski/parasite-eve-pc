@@ -16,6 +16,9 @@ file(GLOB contracts "${mods}/host/re_play_api.h" "${mods}/host/pe_trip_result.*"
 file(GLOB framework "${mods}/host/pe_mod_api.h" "${mods}/host/pe_mod_core.*" "${mods}/host/pe_mod_menu.*"
     "${mods}/host/pe_mod_panel_core.*" "${mods}/host/pe_save_core.*" "${mods}/host/pe_tex_types.h" "${mods}/host/pe_tex_api.h" "${mods}/host/pe_tex_mgr.*")
 
+# The Wardrobe's weapon list: shared code inside a host's own mod, so it is named here by file.
+file(GLOB weapons "${mods}/pe_wardrobe/pe_weapon_*.c" "${mods}/pe_wardrobe/pe_weapon_*.h")
+
 set(all_engine_headers "")
 set(all_token_regexes "")
 set(rule_group_count 0)
@@ -92,7 +95,7 @@ if(all_engine_headers)
 endif()
 
 set(errors "")
-foreach(file IN LISTS importer runtime readers import_mod contracts framework)
+foreach(file IN LISTS importer runtime readers import_mod contracts framework weapons)
     file(READ "${file}" code)
     file(RELATIVE_PATH path "${mods}" "${file}")
     string(REGEX MATCH "^pe_src_([a-z0-9]+)/" reader "${path}")

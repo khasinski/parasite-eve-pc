@@ -88,6 +88,36 @@ static const struct {
     {48,  7, "FF8/BATTLE/D10C001.DAT"}, /* Ward */
 };
 
+/* The 32 weapons in the same block, after their owners: "FF8/BATTLE/D<owner>W<n>.DAT". */
+static const struct { int owner, slot, count; uint32_t nsec; } k_weapon_slots[] = {
+    { 0,  2, 7, 8},  /* Squall: the gunblades */
+    { 1, 12, 4, 5},  /* Zell: gloves */
+    { 2, 17, 4, 8},  /* Irvine */
+    { 3, 22, 4, 8},  /* Quistis */
+    { 4, 27, 5, 8},  /* Rinoa */
+    { 5, 34, 4, 8},  /* Selphie */
+    { 6, 39, 1, 8},  /* Seifer */
+    { 8, 43, 1, 8},  /* Laguna */
+    { 9, 46, 1, 5},  /* Kiros: a pair */
+    {10, 49, 1, 8},  /* Ward */
+};
+
+/* A weapon .DAT: 8 sections starting with a small skeleton, or 5 (hung on its owner's hands). */
+static int check_weapon_dat_header(const uint8_t sec[FF8_SECTOR], uint32_t sz, uint32_t nsec) {
+    const uint32_t s0 = 4u + (nsec + 1u) * 4u;
+    uint32_t prev = s0;
+    if (le32(sec) != nsec || le32(sec + 4) != s0) return 0;
+    for (uint32_t i = 0; i <= nsec; i++) {
+        const uint32_t o = le32(sec + 4 + i * 4);
+        if (o < prev || o > sz) return 0;
+        prev = o;
+    }
+    if (prev != sz) return 0;
+    if (nsec == 5) return 1;
+    const uint32_t bones = le16(sec + s0);
+    return bones >= 2 && bones <= 16 && le32(sec + 8) == s0 + 16u + bones * 48u;
+}
+
 int pe_imp_ff8_img_expand(struct PeImpDisc *d, PeImpDiscAddFileFn add_file) {
     int img_idx = -1;
     int nfiles = pe_imp_disc_files(d);
@@ -157,6 +187,18 @@ int pe_imp_ff8_img_expand(struct PeImpDisc *d, PeImpDiscAddFileFn add_file) {
             if (!check_char_dat_header(sec, sz, k_party_slots[i].nsec)) continue;
             if (add_file(d, k_party_slots[i].path, lba, sz)) { free(ovl); return -1; }
         }
+        for (size_t i = 0; i < sizeof k_weapon_slots / sizeof k_weapon_slots[0]; i++)
+            for (int w = 0; w < k_weapon_slots[i].count; w++) {
+                uint32_t off = (uint32_t)base_off + (uint32_t)(k_weapon_slots[i].slot + w) * 8u;
+                uint32_t lba = le32(ovl + off), sz = le32(ovl + off + 4u);
+                char path[40];
+                if (lba <= img_lba || lba >= disc_secs || sz < 1024u || sz > PE_IMP_FILE_MAX) continue;
+                if ((sz + FF8_SECTOR - 1u) / FF8_SECTOR > disc_secs - lba) continue;
+                if (pe_imp_disc_sectors(d, lba, 1, sec, NULL, 0)) continue;
+                if (!check_weapon_dat_header(sec, sz, k_weapon_slots[i].nsec)) continue;
+                snprintf(path, sizeof path, "FF8/BATTLE/D%dW%03d.DAT", k_weapon_slots[i].owner, w);
+                if (add_file(d, path, lba, sz)) { free(ovl); return -1; }
+            }
     }
 
     free(ovl);

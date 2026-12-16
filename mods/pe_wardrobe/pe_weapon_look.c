@@ -1,0 +1,41 @@
+/* Which weapon look is chosen: one for guns, one for melee weapons, each an imported weapon's
+ * catalog ID ("<game>:weapon/<name>") or none (the game's own). Knows no game; the adapter that
+ * draws it asks here. For now only test runs choose one, through the environment
+ * (PE_WEAPON_LOOK_GUN, PE_WEAPON_LOOK_MELEE); nothing is saved. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pe_imp_weapon.h"
+#include "pe_wardrobe.h"
+
+static struct { uint32_t use; const char *env; char id[PE_IMP_ID_MAX]; } s_look[] = {
+    {PE_IMP_WEAPON_GUN, "PE_WEAPON_LOOK_GUN", ""}, {PE_IMP_WEAPON_MELEE, "PE_WEAPON_LOOK_MELEE", ""}};
+enum { LOOKS = sizeof s_look / sizeof s_look[0] };
+static int s_read;
+
+static void read_env(void) {
+    if (s_read) return;
+    s_read = 1;
+    for (int i = 0; i < LOOKS; i++) {
+        const char *v = getenv(s_look[i].env);
+        if (v) snprintf(s_look[i].id, sizeof s_look[i].id, "%s", v);
+    }
+}
+
+const char *pe_ward_weapon_look(uint32_t use) {
+    read_env();
+    for (int i = 0; i < LOOKS; i++) if (s_look[i].use == use && s_look[i].id[0]) return s_look[i].id;
+    return NULL;
+}
+
+int pe_ward_weapon_look_set(uint32_t use, const char *id) {
+    read_env();
+    for (int i = 0; i < LOOKS; i++) {
+        if (s_look[i].use != use) continue;
+        if (id && strlen(id) >= sizeof s_look[i].id) return -1;
+        snprintf(s_look[i].id, sizeof s_look[i].id, "%s", id ? id : "");
+        return 0;
+    }
+    return -1;
+}

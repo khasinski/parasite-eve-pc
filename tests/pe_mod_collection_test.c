@@ -47,6 +47,9 @@ static int s_room = 374;
 static char s_dir[512];
 static uint32_t s_junk = 1000;
 
+void pe1_weapon_worn_register(const char *mod_id) { (void)mod_id; }   /* tests/pe_mod_weapon_worn_test.c */
+int pe1_weapon_worn_on(void) { return 0; }
+void pe1_weapons_register(void) {}          /* pe1_weapons.c: tests/pe_mod_weapon_view_test.c */
 int pe_game_loaded(void) { return 1; }
 int pe_free_field(void) { return !(g_GameStateFlags & 0x2006u) && !(g_GameStateFlagsWord & 0xB600u); }   /* as host/pe_game.c */
 int pe_save_loaded(void) { return 1; }
@@ -128,6 +131,7 @@ int pe1_skin_preview_source(const char *folder, PeModelSource *out) {
 int pe1_skin_rebuild_ready(const char *folder) { (void)folder; return 0; }
 void pe1_skin_invalidate_cache(const char *folder) { (void)folder; }
 int pe1_skin_appearance_ready(const PeCostume *c) { (void)c; return 1; }
+const void *pe1_skin_weapon_move(int kind, unsigned row) { (void)kind; (void)row; return NULL; }
 int pe1_skin_register_builder(const PeSkinAutoBuilder *b) { (void)b; return 0; }
 int pe_pe1_skin_rebuild_one(const char *folder, char *why, size_t size) { (void)folder; (void)why; (void)size; return 0; }
 int pe_pe1_skin_build_all(int *b, int *s, int *f) { if (b) *b = 0; if (s) *s = 0; if (f) *f = 0; return 0; }

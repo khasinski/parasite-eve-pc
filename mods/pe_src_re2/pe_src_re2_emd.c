@@ -346,3 +346,14 @@ const PeImpReader g_re2_weapons_ps1 = {
     .version = 3, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/PL??W??.PLW",   /* 3: named */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_pld
 };
+
+/* "weapon/plxxwyy": yy the weapon's number, 00 an empty hand and 01 the knife; the Model is a whole
+ * person (above), the weapon and its hand in part 11. */
+static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
+    if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 14 || strchr(local_id + 7, '/') || !strcmp(local_id + 12, "00")) return -1;
+    out->uses = !strcmp(local_id + 12, "01") ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
+    out->part = 11;
+    return 0;
+}
+
+const PeImpWeaponSource g_re2_weapon_source = {{PE_IMP_API_VERSION, sizeof(PeImpWeaponSource)}, "re2", describe_weapon};

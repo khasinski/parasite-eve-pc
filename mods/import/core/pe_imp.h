@@ -438,6 +438,8 @@ typedef struct PeImpAsset {
     char sha256[65], platform[16], path[128];               /* its first copy */
 } PeImpAsset;
 int pe_imp_catalog_assets(const char *root, const char *game, PeImpAsset **out);
+/* Changes whenever this run writes a catalog (a scan): for a list kept of what was imported. */
+unsigned pe_imp_catalog_changes(void);
 
 /* ---- packs (format 1, as the Wardrobe loads them today) ----
  * <packs>/<game>-local/: pack.json and LICENSE (written once), characters/<name>.<game>/ with

@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_imp_weapon.h"
 #include "pe_imp_rig.h"
 #include "pe_src_re1.h"
 
@@ -518,3 +519,14 @@ const PeImpReader g_re1_weapons_ps1 = {
     .version = 3, .produces = PE_IMP_MODEL, .match = "*/PLAYERS/W??.EMW",   /* 3: named */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_char
 };
+
+/* "weapon/wxy": y the weapon's number, 0 an empty hand and 1 the knife; the Model is a whole person
+ * (read_weapon), the weapon and its hand in part 14. */
+static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
+    if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 10 || strchr(local_id + 7, '/') || local_id[9] == '0') return -1;
+    out->uses = local_id[9] == '1' ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
+    out->part = 14;
+    return 0;
+}
+
+const PeImpWeaponSource g_re1_weapon_source = {{PE_IMP_API_VERSION, sizeof(PeImpWeaponSource)}, "re1", describe_weapon};
