@@ -133,7 +133,8 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
         if (!m) { snprintf(why, n, "out of memory"); return -1; }
         char quiet[160], id[40], mid[PE_IMP_ID_MAX], name[48], alias[48] = "";
         if (re2_skeleton_mesh(data, size, sec[2], sec[7], tim, m, quiet, sizeof quiet)) { free(m); continue; }
-        PeImpAnimation *a = moves(data, size, sec, m->bones);
+        uint32_t bones = m->bones;                                      /* a scan's emit frees the Model */
+        PeImpAnimation *a = moves(data, size, sec, bones);
         uint32_t em = 0;
         for (uint32_t j = 0; table >= 0 && !em && j < TABLE_ROWS; j++)
             if (is_record(exe, exe_size, (uint64_t)table + 32 * j, tim / 2048, at / 2048)) em = 0x10 + j;
@@ -169,7 +170,7 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
         }
         static const char *const k_set[3] = {"own", "sub0", "sub1"};
         for (int s = 0; s < 3; s++) {
-            PeImpAnimation *one = set_moves(data, size, sec, m->bones, s);
+            PeImpAnimation *one = set_moves(data, size, sec, bones, s);
             if (!one) continue;
             char set_name[64];
             snprintf(mid, sizeof mid, "%s/%s", id, k_set[s]);
@@ -187,7 +188,7 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
 const PeImpReader g_re2_emd_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re2", .platform = "ps1", .format = "ems",
-    .version = 5, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",   /* 5: sets apart */
+    .version = 6, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",   /* 5: sets apart; 6: numbered right */
     .tags = "enemy", .read_pair = read_ems, .find_companion = find_exe
 };
 
