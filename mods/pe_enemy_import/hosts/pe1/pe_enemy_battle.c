@@ -141,6 +141,10 @@ static const PeHabit k_moth = {"moth", 1.5, 1.3, 0, 12, 0.2, 0.15, 0.0, 4, {0x90
 static const PeHabit k_embryo = {"G young", 1.6, 1.3, 1, 0, 0.0, 0.15, 0.0, 6, {0xB0, 0x20, 0x20}};
 /* G and its forms, and the Super Tyrant: slow, heavy, a blow that throws Aya back, hardly moved by shots */
 static const PeHabit k_heavy = {"heavy", 1.3, 1.4, 0, 0, 0.0, 0.03, 2.0, 14, {0xC0, 0x10, 0x08}};
+/* Mr. X: a steady walk that doesn't stop for shots, and a punch that sends Aya well back */
+static const PeHabit k_mr_x = {"Mr. X", 1.2, 1.5, 0, 0, 0.0, 0.0, 3.0, 4, {0x70, 0x10, 0x10}};
+/* the Alligator: no lunge to speak of, but jaws that close on Aya and hold her */
+static const PeHabit k_alligator = {"Alligator", 1.0, 1.5, 1, 0, 0.0, 0.0, 0.0, 10, {0xC0, 0x10, 0x08}};
 
 /* Blood from a hit: small red flecks thrown from the wound that fall and fade (RE-Play's own effect). */
 enum { PE_BLOOD_MAX = 48, PE_BLOOD_LIFE = 18 };
@@ -1717,7 +1721,8 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
         f->habit = kind >= 0x10 && kind <= 0x1F ? &k_zombie : kind == 0x20 ? &k_dog
                  : kind == 0x22 || kind == 0x24 ? &k_licker : kind == 0x21 ? &k_crow : kind == 0x25 ? &k_spider
                  : kind == 0x2E || kind == 0x39 ? &k_ivy : kind == 0x3A ? &k_moth : kind == 0x27 ? &k_embryo
-                 : kind == 0x28 || kind == 0x2B || (kind >= 0x30 && kind <= 0x36) ? &k_heavy : NULL;
+                 : kind == 0x28 || kind == 0x2B || (kind >= 0x30 && kind <= 0x36) ? &k_heavy
+                 : kind == 0x2A ? &k_mr_x : kind == 0x23 ? &k_alligator : NULL;
         if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights with %s habits", room_slot, f->habit->name);
     }
     pe_scale_life(f);
