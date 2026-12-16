@@ -415,6 +415,58 @@ int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *
     return 0;
 }
 
+static void box_add(PeReProgress *p, uint16_t item, uint16_t count) {
+    if (p->boxed < PE_RE_BOX_MAX) p->box[p->boxed++] = (PeReHeld){item, count};
+}
+
+void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
+    if (!s || !s->game || !mode) return;
+    PeReProgress *p = &s->progress;
+    if (mode & PE_RE_MODE_ARRANGE) mode |= PE_RE_MODE_EASY;   /* TITLE.C sets SYS_ARRANGE | SYS_EASY_MODE */
+    pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE, 1);
+    pe_re_flag_set(&p->flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE, 1);
+    if (mode & PE_RE_MODE_ARRANGE) pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE, 1);
+    if (strcmp(s->game->game, "re2")) return;              /* the kits below are RE2's item numbers */
+    if (!(mode & PE_RE_MODE_ARRANGE)) {
+        pe_re_give(p, 0x14, 120);                          /* Item_work[3]: handgun bullets */
+        for (int i = 0; i < 3; i++) box_add(p, 0x23, 1);   /* Item_boxwork[1-3]: first aid sprays */
+        return;
+    }
+    /* Arrange: Item_work[0-1] the SMG (0x0F, 0xFF rounds: endless), in hand; the easy bullets go */
+    p->weapons[0] = (PeReOwnedWeapon){0x0F, 100, 0x1B};
+    p->equipped_weapon = 0x0F;
+    box_add(p, 0x12, 1);                                   /* Item_boxwork[0]: the Gatling Gun */
+    for (int i = 0; i < 3; i++) box_add(p, 0x23, 1);       /* [1-3]: Easy's first aid sprays */
+    box_add(p, 0x11, 1);                                   /* [4]: the Rocket Launcher */
+    box_add(p, 0x01, 1);                                   /* knife */
+    if (s->player) box_add(p, 0x03, 13);                   /* Claire's handgun */
+    else box_add(p, 0x02, 18);                             /* Leon's */
+    box_add(p, 0x14, 120);
+}
+
+int pe_re_session_life_percent(const PeReSession *s, unsigned kind) {
+    if (!s || !s->game || strcmp(s->game->game, "re2") ||
+        !pe_re_flag(&s->progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE)) return 100;
+    /* average easy / normal life of each EMxx Init's SYS_ALT_DATA_SET tables (the US game's) */
+    if (kind >= 0x10 && kind <= 0x1F) return 72;           /* EM10: zombies */
+    switch (kind) {
+    case 0x20: return 74;                                  /* EM20: dog */
+    case 0x22: return 84;                                  /* EM22: licker */
+    case 0x24: return 118;                                 /* EM24: its US easy table is the higher one */
+    case 0x25: return 70;                                  /* EM25: spider */
+    case 0x28: return 75;                                  /* EM28: G adult, 450 of 600 */
+    case 0x2A: return 78;                                  /* EM2A: Mr. X */
+    case 0x2E: return 81;                                  /* EM2E: ivy */
+    case 0x30: return 80;                                  /* EM30: G1, 400 of 500 */
+    case 0x31: return 86;                                  /* EM31: G2, 600 of 700 */
+    case 0x33: return 83;                                  /* EM33: G3, 750 of 900 */
+    case 0x34: return 90;                                  /* EM34: 900 of 1000 */
+    case 0x36: return 67;                                  /* EM36: G5, 400 of 600 */
+    case 0x3A: return 67;                                  /* EM3A: moth, 100 of 150 */
+    default: return 100;
+    }
+}
+
 int pe_re_session_picture_camera(const PeReSession *s) {
     return s->picture_held > 0 ? s->picture_held - 1 : s->camera;
 }

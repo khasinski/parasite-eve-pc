@@ -342,6 +342,11 @@ static int api_battle_foe_kind(uint8_t slot) {
     return -1;
 }
 
+static int api_battle_foe_life_percent(uint8_t slot) {
+    const int kind = api_battle_foe_kind(slot);
+    return kind < 0 ? 100 : pe_re_session_life_percent(&s_session, (unsigned)kind);
+}
+
 static const PeRePlayApi s_api = {
     sizeof s_api, api_room, api_defeated, pause_for_battle, resume_after_battle, api_defeated_slot, api_enemy_archive,
     api_enemy_room_move, encounter_position, encounter_reachable, encounter_boss, prepare_boss, api_canister_defeat,
@@ -350,7 +355,7 @@ static const PeRePlayApi s_api = {
     api_battle_begin, api_battle_step, api_battle_foe_moved, api_battle_foe_died, api_battle_end,
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
-    api_battle_bolt
+    api_battle_bolt, api_battle_foe_life_percent
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come
@@ -1257,6 +1262,8 @@ static void advance_start(void) {
     start_room();
 }
 
+static unsigned s_new_game_mode;                /* PE_RE_MODE_*: the title's choice, for the next start_game */
+
 static void start_game(const PeReGame *game, unsigned player, int scenario_b, const unsigned *opening_movies)
 {
     char why[200] = "";
@@ -1266,10 +1273,16 @@ static void start_game(const PeReGame *game, unsigned player, int scenario_b, co
     const int error = scenario_b ?
         pe_re_session_start_b(&s_session, s_store, game, player, why, sizeof why) :
         pe_re_session_start(&s_session, s_store, game, player, why, sizeof why);
+    const unsigned mode = s_new_game_mode;
+    s_new_game_mode = 0;
     if (error) {
         snprintf(s_status, sizeof s_status, "Couldn't start: %s.", why);
         pe_toast(s_status);
         return;
+    }
+    if (mode) {
+        pe_re_session_new_game_mode(&s_session, mode);
+        pe_mod_log(MOD_ID, "new game: %s", (mode & PE_RE_MODE_ARRANGE) ? "Arrange" : "Easy");
     }
     s_start_pending = 1;
     s_opening_movies = opening_movies;
@@ -1470,9 +1483,9 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
         const PeReGame *game = pe_re_game_named(game_id ? game_id : "re2");
         if (game && game->playable) {
             const unsigned idx = scenario >= 0 ? (unsigned)scenario : 0u;
-            if (pe_re_title_mode(&s_title_ui))                /* the title's Easy and Arrange: not played yet */
-                pe_mod_log(MOD_ID, "title: %s chosen; this plays as Normal for now",
-                           (pe_re_title_mode(&s_title_ui) & RE_TITLE_MODE_ARRANGE) ? "Arrange" : "Easy");
+            s_new_game_mode = 0;                              /* the title's Easy and Arrange */
+            if (pe_re_title_mode(&s_title_ui) & RE_TITLE_MODE_EASY) s_new_game_mode |= PE_RE_MODE_EASY;
+            if (pe_re_title_mode(&s_title_ui) & RE_TITLE_MODE_ARRANGE) s_new_game_mode |= PE_RE_MODE_ARRANGE;
             const int scenario_b = idx >= 2;
             start_game(game, idx % 2, scenario_b,
                        scenario_b ? s_scenario_b_opening : s_scenario_a_opening);

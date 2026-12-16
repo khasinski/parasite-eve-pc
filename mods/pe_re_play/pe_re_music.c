@@ -99,6 +99,23 @@ static const uint16_t k_room_music[5][PE_RE2_BGM_ROOMS] = {
 
 enum { MUSIC_SLOTS = PE_FIELD_DIALOGUE, VOICE_SLOT = PE_FIELD_DIALOGUE, PENDING_EFFECTS = 16 };
 static PeAssetHandle s_voice;
+/* The option screen's volumes, 0-100 (CONFIG.C Volume_Bgm and Volume_Se; MAIN.C starts both at 100). */
+static int s_vol_bgm = 100, s_vol_se = 100;
+
+void pe_re_music_set_volumes(int bgm, int se)
+{
+    s_vol_bgm = bgm < 0 ? 0 : bgm > 100 ? 100 : bgm;
+    s_vol_se = se < 0 ? 0 : se > 100 ? 100 : se;
+}
+
+void pe_re_music_volumes(int *bgm, int *se)
+{
+    if (bgm) *bgm = s_vol_bgm;
+    if (se) *se = s_vol_se;
+}
+
+float pe_re_music_se_gain(float gain) { return gain * (float)s_vol_se / 100.0f; }
+
 static PeAssetHandle s_effects[PENDING_EFFECTS];
 typedef struct {
     char id[32];
@@ -191,7 +208,7 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
         }
         for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
             if (!s_effects[i]) continue;
-            const int status = audio->play_clip(s_effects[i], pe_re_scd_effect_gain(run));
+            const int status = audio->play_clip(s_effects[i], pe_re_music_se_gain(pe_re_scd_effect_gain(run)));
             if (!status) continue;
             pe_mod_log("pe_re_play", "script sound %s", status > 0 ? "playing" : "unavailable");
             assets->release(s_effects[i]);
@@ -260,13 +277,14 @@ static const PeAssetsApi *song_assets(void)
  * song that starts plays at full gain; back to full once a room sets none */
 static void bgm_volume(const PeReScdRun *run, const PeFieldAudioApi *audio)
 {
-    static uint8_t applied[2];
+    static float applied[2] = {1.0f, 1.0f};
     if (audio->struct_size < offsetof(PeFieldAudioApi, set_song_gain) + sizeof audio->set_song_gain ||
         !audio->set_song_gain) return;
     for (unsigned v = 0; v < 2; ++v) {
-        if (!run->bgm_volume[v] && !applied[v]) continue;
-        applied[v] = run->bgm_volume[v];
-        const float gain = applied[v] ? (applied[v] - 1) / 127.0f : 1.0f;
+        /* the option screen's BGM volume scales it, as CONFIG.C's SsSeqSetVol does */
+        const float gain = (run->bgm_volume[v] ? (run->bgm_volume[v] - 1) / 127.0f : 1.0f) * s_vol_bgm / 100.0f;
+        if (gain >= 1.0f && applied[v] >= 1.0f) continue;
+        applied[v] = gain;
         if (v == 0) audio->set_song_gain(PE_FIELD_MUSIC_MAIN, gain);
         else {
             audio->set_song_gain(PE_FIELD_MUSIC_SUB_FIRST, gain);
@@ -329,7 +347,7 @@ void pe_re_music_title(const char *song_id)
         if (audio->struct_size >= offsetof(PeFieldAudioApi, play_clip) + sizeof audio->play_clip && audio->play_clip) {
             for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
                 if (!s_effects[i]) continue;
-                if (audio->play_clip(s_effects[i], 0.85f)) {
+                if (audio->play_clip(s_effects[i], pe_re_music_se_gain(0.85f))) {
                     assets->release(s_effects[i]);
                     s_effects[i] = 0;
                 }
@@ -345,7 +363,7 @@ void pe_re_music_title_gain(float gain)
     const PeFieldAudioApi *audio = audio_api();
     if (audio && audio->struct_size >= offsetof(PeFieldAudioApi, set_song_gain) + sizeof audio->set_song_gain &&
         audio->set_song_gain) {
-        audio->set_song_gain(PE_FIELD_MUSIC_MAIN, gain);
+        audio->set_song_gain(PE_FIELD_MUSIC_MAIN, gain * s_vol_bgm / 100.0f);
     }
 }
 
@@ -361,7 +379,7 @@ void pe_re_music_sfx(const char *sound_id)
     }
     PeAssetHandle h = assets->acquire_sound(sound_id);
     if (!h) return;
-    if (audio->play_clip(h, 0.85f)) {
+    if (audio->play_clip(h, pe_re_music_se_gain(0.85f))) {
         assets->release(h);
         return;
     }
@@ -397,7 +415,7 @@ void pe_re_music_footstep(const PeReSession *session, unsigned surface, int righ
     PeAssetHandle h = assets->acquire_sound(id);
     if (!h) return;
     const float gain = pe_re_scd_effect_gain(&session->run) * 0.55f;
-    if (audio->play_clip(h, gain)) {
+    if (audio->play_clip(h, pe_re_music_se_gain(gain))) {
         assets->release(h);
         return;
     }

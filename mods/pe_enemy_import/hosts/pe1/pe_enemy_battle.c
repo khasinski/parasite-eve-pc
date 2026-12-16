@@ -648,6 +648,21 @@ static void pe_set_combat_stats(EnemyCombatant *core, const PeEnemyPack *pack) {
     core->hpMirror = (u16)(pack->exp > 0xFFFF ? 0xFFFF : pack->exp);
 }
 
+/* RE play's Easy: the foe from a room slot starts with the share of its life the game gives it. */
+static void pe_scale_life(PeFoe *f) {
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    EnemyCombatant *core = pe_core(f);
+    if (f->room_slot < 0 || !core || !api ||
+        api->struct_size < offsetof(PeRePlayApi, battle_foe_life_percent) + sizeof api->battle_foe_life_percent ||
+        !api->battle_foe_life_percent) return;
+    const int pct = api->battle_foe_life_percent((uint8_t)f->room_slot);
+    if (pct == 100 || pct <= 0) return;
+    int hp = (int)(((long long)core->hpAlive * pct + 50) / 100);
+    if (hp < 1) hp = 1;
+    core->hpAlive = core->hpAliveCap = core->previousHP = hp;
+    f->last_hp = hp;
+}
+
 static int pe_foe_slot_free(const PeFoe *f) {
     return f->dead && (!f->actor || !pe_core(f) || (f->actor->flags & 0x10));
 }
@@ -780,7 +795,10 @@ static void pe_join(int early) {
         if (s_start[i].set)
             fx = aya->pos_x + (int)(s_start[i].dx * 65536.0), fz = aya->pos_z + (int)(s_start[i].dz * 65536.0);
         if (!pe_spawn(resource, s_entrance[i].pose, s_entrance[i].wake, s_entrance[i].loop, fx, y, fz)) break;
-        if (s_start[i].has_slot) s.foe[s.foes - 1].room_slot = s_start[i].slot;
+        if (s_start[i].has_slot) {
+            s.foe[s.foes - 1].room_slot = s_start[i].slot;
+            pe_scale_life(&s.foe[s.foes - 1]);
+        }
     }
     s.placed_foes = s.foes;
     if (!s.foes) {
@@ -831,6 +849,7 @@ static int pe_transform(PeFoe *f, EnemyCombatant *core) {
     f->wake_anim = -1;
     f->last_hp = next->pack.hp;
     pe_set_combat_stats(core, &next->pack);
+    pe_scale_life(f);
     core->coreFlags &= 0x7FFFFFFFu;
     core->atbCharge = 0;
     pe_set_anim(f, PE_ANIM_IDLE, next->pack.role[PE_ANIM_IDLE]);
@@ -1462,6 +1481,7 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     const int idx = spawned - 1;
     PeFoe *f = &s.foe[idx];
     f->room_slot = room_slot;
+    pe_scale_life(f);
     pe_mod_log(MOD_ID, "battle: room slot %d (%s) joins in slot %d at %d,%d", room_slot, resource->pack.name, idx,
                x >> 16, z >> 16);
     return idx;

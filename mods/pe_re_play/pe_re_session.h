@@ -140,6 +140,17 @@ int pe_re_session_start_b(PeReSession *s, const char *store, const PeReGame *g, 
 /* RE2's special run ("The 4th Survivor", HUNK): SYS_TIMER and STAT_SPECIAL_RUN set, player Id 12, from 3-04,
  * camera 3, as TITLE.C's new game puts him (Leon's room files). 0, or -1. */
 int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *g, char *why, size_t n);
+/* The title's difficulty for a game just started (TITLE.C, STATUS.C Status_init): PE_RE_MODE_EASY sets
+ * SYS_EASY_MODE and STAT_EASY_MODE (scripts and enemy life read them; both are in the save), puts 120
+ * handgun bullets in the pocket and three first aid sprays in the box. PE_RE_MODE_ARRANGE (with Easy,
+ * as the title sets it) sets SYS_ARRANGE and gives the arrange game's kit: the SMG in hand, and in the
+ * box the Gatling Gun, the Rocket Launcher, the knife, the player's handgun and 120 bullets. */
+#define PE_RE_MODE_EASY 1
+#define PE_RE_MODE_ARRANGE 2
+void pe_re_session_new_game_mode(PeReSession *s, unsigned mode);
+/* RE2's enemy life on Easy against Normal, in percent, by placement kind (the EMxx Init code's US
+ * life tables); 100 for a kind whose life doesn't change, or with Easy off. */
+int pe_re_session_life_percent(const PeReSession *s, unsigned kind);
 /* Load another room (a door's target): the new record replaces the old. 0 or -1. The floor is
  * left as it is: set s->floor (pe_re_floor_of) for a landing on another. */
 /* The camera whose picture and view are up: `camera`, or the one a Cut_chg with 0x80 left shown. */

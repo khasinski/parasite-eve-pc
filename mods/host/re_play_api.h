@@ -135,6 +135,9 @@ typedef struct PeRePlayApi {
     /* Optional. An electric bolt drawn over the battle from one host-unit floor point to another, for
      * `frames` frames (the Sparkshot). */
     void (*battle_bolt)(double x0, double z0, double x1, double z1, int frames);
+    /* Optional. The share of its imported life, in percent, that the foe from room slot `slot` starts
+     * a battle with: RE2's Easy lowers most enemies' life (100 otherwise). */
+    int (*battle_foe_life_percent)(uint8_t slot);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

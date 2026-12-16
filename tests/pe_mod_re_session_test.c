@@ -3152,6 +3152,33 @@ static void mock_title_movie_stop(void) { s_mock_movie_on = 0; }
 static void mock_title_draw(const uint8_t *rgb, int y, int h) { (void)rgb; (void)y; (void)h; s_mock_draw_calls++; }
 static int mock_title_snap(uint8_t *rgb) { memset(rgb, 0x22, RE_TITLE_W * RE_TITLE_H * 3); return 1; }
 
+/* The title's Easy and arrange game (STATUS.C Status_init, the EMxx life tables) */
+static void test_new_game_modes(void) {
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    CHECK(pe_re_session_life_percent(&s, 0x10) == 100);
+    pe_re_session_new_game_mode(&s, PE_RE_MODE_EASY);
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
+          pe_re_flag(&s.progress.flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE) &&
+          !pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));
+    CHECK(s.progress.held == 1 && s.progress.pocket[0].item == 0x14 && s.progress.pocket[0].count == 120);
+    CHECK(s.progress.boxed == 3 && s.progress.box[2].item == 0x23);
+    CHECK(pe_re_session_life_percent(&s, 0x10) == 72 && pe_re_session_life_percent(&s, 0x36) == 67 &&
+          pe_re_session_life_percent(&s, 0x21) == 100);
+
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.player = 1;
+    pe_re_session_new_game_mode(&s, PE_RE_MODE_ARRANGE);
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
+          pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));
+    CHECK(s.progress.held == 0 && s.progress.weapons[0].item == 0x0F && s.progress.equipped_weapon == 0x0F);
+    CHECK(s.progress.boxed == 8 && s.progress.box[0].item == 0x12 && s.progress.box[4].item == 0x11 &&
+          s.progress.box[5].item == 0x01 && s.progress.box[6].item == 0x03 && s.progress.box[6].count == 13 &&
+          s.progress.box[7].item == 0x14);
+}
+
 static void test_title_switcher(void) {
     PeReTitle t;
     ReHost host = {
@@ -3295,10 +3322,39 @@ static void test_title_switcher(void) {
     TITLE_PRESS(RE_TITLE_CROSS, 33);
     CHECK(pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NEW_GAME &&
           pe_re_title_mode(&t) == (RE_TITLE_MODE_EASY | RE_TITLE_MODE_ARRANGE));
-    /* Option has no screen here: nothing starts */
+    /* Option: the sound settings (CONFIG.C Config_padd_snd) */
+    t.state = RE_TITLE_STATE_RE_MENU;
     t.menu_cursor = RE_TITLE_ROW_OPTION;
     TITLE_PRESS(RE_TITLE_CROSS, 33);
+    CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU && t.sub_kind == RE_TITLE_SUB_OPTION && t.sub_cursor == RE_TITLE_OPT_BGM);
+    TITLE_PRESS(0, 200);
+    {
+        int bgm = 0, se = 0;
+        TITLE_PRESS(RE_TITLE_LEFT, 33);                                  /* BGM 100 -> 99 */
+        pe_re_music_volumes(&bgm, &se);
+        CHECK(bgm == 99 && se == 100);
+        for (int i = 0; i < 40; ++i) {                                  /* held: repeats, then steps of 10 */
+            ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = RE_TITLE_LEFT, .dt_ms = 33};
+            pe_re_title_event(&t, &host, &ev);
+        }
+        pe_re_music_volumes(&bgm, &se);
+        CHECK(bgm < 80 && bgm >= 0 && se == 100);
+        TITLE_PRESS(RE_TITLE_DOWN, 33);
+        TITLE_PRESS(RE_TITLE_RIGHT, 33);                                 /* SE stays at 100 */
+        pe_re_music_volumes(NULL, &se);
+        CHECK(t.sub_cursor == RE_TITLE_OPT_SE && se == 100);
+        TITLE_PRESS(RE_TITLE_LEFT, 33);
+        pe_re_music_volumes(NULL, &se);
+        CHECK(se == 99);
+    }
+    TITLE_PRESS(RE_TITLE_DOWN, 33);
+    TITLE_PRESS(RE_TITLE_DOWN, 33);                                      /* stops at Exit */
+    CHECK(t.sub_cursor == RE_TITLE_OPT_EXIT);
+    TITLE_PRESS(RE_TITLE_CROSS, 33);
+    CHECK(t.slide_dir == -1);
+    TITLE_PRESS(0, 200);
     CHECK(t.state == RE_TITLE_STATE_RE_MENU && pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NONE);
+    pe_re_music_set_volumes(100, 100);
 #undef TITLE_PRESS
 
     /* 3. Stage 0 skips PE's intro FMV when returning to RE2. */
@@ -3411,6 +3467,7 @@ int main(int argc, char **argv) {
     test_room_looks();
     test_door_scene();
     test_door_sounds();
+    test_new_game_modes();
     test_espr3d_effects();
     test_room_light_sampling();
     test_floor_surface_footsteps();

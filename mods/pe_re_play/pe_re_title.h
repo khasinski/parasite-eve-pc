@@ -37,7 +37,9 @@ enum { RE_TITLE_SFX_START = 3 };
 enum { RE_TITLE_ROW_LOAD = 0, RE_TITLE_ROW_NEW, RE_TITLE_ROW_ARRANGE, RE_TITLE_ROW_OPTION };
 /* What the submenu shows: the original's difficulty (Title_sel_mode) and arrange mode
  * (Title_game_mode_sel) choices, then the scenario, which the PC can't take from the disc. */
-enum { RE_TITLE_SUB_SCENARIO = 0, RE_TITLE_SUB_LEVEL, RE_TITLE_SUB_ARRANGE };
+enum { RE_TITLE_SUB_SCENARIO = 0, RE_TITLE_SUB_LEVEL, RE_TITLE_SUB_ARRANGE, RE_TITLE_SUB_OPTION };
+/* The option screen's rows (CONFIG.C Config_padd_snd): BGM and SE volume, 0-100, then Exit. */
+enum { RE_TITLE_OPT_BGM = 0, RE_TITLE_OPT_SE, RE_TITLE_OPT_EXIT };
 /* pending_mode bits: the difficulty and mode chosen (SYS_EASY_MODE, SYS_ARRANGE) */
 enum { RE_TITLE_MODE_EASY = 1, RE_TITLE_MODE_ARRANGE = 2 };
 
@@ -116,6 +118,9 @@ typedef struct PeReTitle {
     int slide_dir;         /* native menu: +1 a submenu sliding in, -1 out, 0 still */
     unsigned slide_ms;     /* how far the slide is (the game's 8 frames: RE_TITLE_SLIDE_MS) */
     unsigned flicker_ms;   /* the highlighted row's pulse (Title_disp_flicker) */
+    unsigned last_dt;      /* this frame's ms, for held presses */
+    unsigned opt_hold_ms;  /* option screen: how long left or right has been held */
+    int opt_steps;         /* steps taken while held (Cnf_se_ctr_c: past 9 a step is 10) */
     const char *store;     /* the import store, for sfx_table (pe_re_title_set_store) */
     void *sfx_table;       /* PeImpRoomLogic: the loaded sfx_table of sfx_table_game */
     int sfx_table_game;
