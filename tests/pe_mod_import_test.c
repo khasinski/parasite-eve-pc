@@ -206,6 +206,57 @@ static void write_file(const char *path, const void *data, size_t n) {
     fclose(f);
 }
 
+/* Several readers of the same file (an RE room's logic, objects, pictures...): each one's items stay in the
+ * catalog however often the disc is scanned, and when only one of the readers is a newer version. */
+static int read_one(PeImpSink *sink, const char *id) {
+    PeImpSound *clip = calloc(1, sizeof *clip + sizeof(int16_t));
+    if (!clip) return -1;
+    clip->rate = 22050, clip->frames = 1;
+    return pe_imp_emit(sink, PE_IMP_SOUND, id, id, clip);
+}
+static int read_first(const uint8_t *d, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)d, (void)size, (void)path, (void)why, (void)n;
+    return read_one(sink, "sound/first");
+}
+static int read_second(const uint8_t *d, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)d, (void)size, (void)path, (void)why, (void)n;
+    return read_one(sink, "sound/second");
+}
+static int read_third(const uint8_t *d, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)d, (void)size, (void)path, (void)why, (void)n;
+    return read_one(sink, "sound/third");
+}
+
+static void test_shared_file(void) {
+    static PeImpReader rd[3] = {{.read = read_first, .format = "first"}, {.read = read_second, .format = "second"},
+                                {.read = read_third, .format = "third"}};
+    const char *image = "pe-import-test/discs/shared.iso", *store = "pe-import-test/shared-store";
+    size_t size;
+    uint8_t *iso = make_iso((const uint8_t *)"shared file", 11, &size);
+    CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
+    write_file(image, iso, size);
+    free(iso);
+    remove("pe-import-test/shared-store/re2/catalog.json");
+    remove("pe-import-test/shared-store/re2/sources.json");
+    for (int i = 0; i < 3; i++) {
+        rd[i].api = (PeImpApi){PE_IMP_API_VERSION, sizeof(PeImpReader)};
+        rd[i].game = "re2", rd[i].platform = "ps1", rd[i].version = 1, rd[i].produces = PE_IMP_SOUND;
+        rd[i].match = "PL?/PLD/PL??.PLD", rd[i].tags = "sound";
+    }
+    for (int scan = 0; scan < 5; scan++) {
+        if (scan == 3) rd[1].version = 2;
+        pe_imp_registry_reset();
+        for (int i = 0; i < 3; i++) CHECK(!pe_imp_add_reader(&rd[i]));
+        PeImpScan sc;
+        CHECK(!pe_imp_scan(store, image, "re2", &sc) && !sc.refused);
+        CHECK(sc.skipped == (scan == 0 ? 0 : scan == 3 ? 2 : 3));
+        PeImpAsset *a;
+        const int n = pe_imp_catalog_assets(store, "re2", &a);
+        CHECK(n == 3 && !strcmp(a[0].id, "re2:sound/first") && !strcmp(a[1].id, "re2:sound/second") && !strcmp(a[2].id, "re2:sound/third"));
+        free(a);
+    }
+}
+
 static void test_sound(void) {
     W iso = {0};
     uint8_t header[3232] = {0}, vb[16] = {0};
@@ -590,6 +641,7 @@ int main(void) {
     test_open_together();
     test_disc_backed();
     test_sound();
+    test_shared_file();
     test_to_yxz();
     test_real_disc();
     test_music_disc();
