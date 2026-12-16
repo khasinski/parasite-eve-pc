@@ -3192,7 +3192,7 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             x = s_effect_pose[actor].x + cs * local[0] + sn * local[2];
             y = s_effect_pose[actor].y + local[1];
             z = s_effect_pose[actor].z - sn * local[0] + cs * local[2];
-        } else if (e->body_joint && (e->attachment & 0xe0) == 0x40) {
+        } else if (e->body_joint && (e->attachment & 0xe0) == 0x80) {
             /* on the player's body: Aya's own bone for that joint (else her origin, as sent) */
             double bone[3];
             if (aya_joint_room(e->body_joint - 1, bone))

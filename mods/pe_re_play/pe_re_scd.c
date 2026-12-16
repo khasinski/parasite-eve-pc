@@ -430,17 +430,21 @@ enum { NECK_LOCK_YAW = 2, NECK_TARGET = 4, NECK_FIXED = 8, NECK_FREEZE_PITCH = 0
        NECK_SHAKE = 0x40, NECK_SCE = 0x80 };
 #define NECK_EYE_HEIGHT 2600             /* feet to eyes of an RE person (y down), in room units */
 
-/* An effect's attachment on the player's (0x40 | part) or partner's (0x80 | part) body: RE2's human
- * rig part (PL?? and the people's EMDs) as a joint, the same table the skins use (pe_src_re2's
- * re2/human rig). -1 for any other attachment. */
+/* SCE2.C Get_matrix: a work kind with 0x80 set names a part, pSin_parts_ptr[kind & 0x1F], of the
+ * player's (0x80), partner's (0xA0) or enemy Work_no's (0xC0) body; 0xE0 and 0x40..0x7F name none.
+ * For the player and partner: RE2's human part (PL?? and the people's EMDs) as the person's joint.
+ * The side is the person's own: part 11 holds the weapon (PL_WEP.C Pl_weapon_init), the right hand,
+ * so 9..11 are the right arm and 12..14 the left; the legs follow the same order (2..4 right). The
+ * skins' rig (pe_src_re2's re2/human) pairs parts with sides by where they sit instead. -1 for any
+ * other attachment. */
 static int body_joint(unsigned attachment) {
     static const int8_t joint[15] = {
-        PE_JOINT_CHEST, PE_JOINT_HIPS, PE_JOINT_THIGH_L, PE_JOINT_SHIN_L, PE_JOINT_FOOT_L,
-        PE_JOINT_THIGH_R, PE_JOINT_SHIN_R, PE_JOINT_FOOT_R, PE_JOINT_HEAD,
-        PE_JOINT_UPPER_ARM_L, PE_JOINT_FOREARM_L, PE_JOINT_HAND_L,
-        PE_JOINT_UPPER_ARM_R, PE_JOINT_FOREARM_R, PE_JOINT_HAND_R};
+        PE_JOINT_CHEST, PE_JOINT_HIPS, PE_JOINT_THIGH_R, PE_JOINT_SHIN_R, PE_JOINT_FOOT_R,
+        PE_JOINT_THIGH_L, PE_JOINT_SHIN_L, PE_JOINT_FOOT_L, PE_JOINT_HEAD,
+        PE_JOINT_UPPER_ARM_R, PE_JOINT_FOREARM_R, PE_JOINT_HAND_R,
+        PE_JOINT_UPPER_ARM_L, PE_JOINT_FOREARM_L, PE_JOINT_HAND_L};
     const unsigned who = attachment & 0xe0, part = attachment & 31;
-    return (who == 0x40 || who == 0x80) && part < 15 ? joint[part] : -1;
+    return (who == 0x80 || who == 0xa0) && part < 15 ? joint[part] : -1;
 }
 
 /* Sce_espr_on / on2 and Sce_espr3d_on / on2: start effect `id` (the room's, else the common bank's with
@@ -2574,7 +2578,7 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
         if ((e.attachment & 0xe0) == 0xc0) {
             if (!run->works[2 + e.target][0] || run->em_dead[e.target]) continue;
         } else if (body_joint(e.attachment) >= 0) {           /* the body's origin, the offset turned with it */
-            const int16_t *work = run->works[(e.attachment & 0xe0) == 0x40 ? 0 : 1];
+            const int16_t *work = run->works[(e.attachment & 0xe0) == 0x80 ? 0 : 1];
             const double yaw = work[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
             const int x = e.x, z = e.z;
             e.body_joint = (uint8_t)(body_joint(e.attachment) + 1);

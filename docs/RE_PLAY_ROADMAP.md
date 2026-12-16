@@ -96,8 +96,10 @@ it yet. Take them in the order the playtest showed they're missed.
       (stop, hide/show via `PeReEffect.hidden`, restart frame) in `pe_re_scd.c`
       and `pe_re_stage.c`.
 - [x] Player and partner part transforms for attached effects: an effect on
-      the player's (0x40 | part) or partner's (0x80 | part) body names the RE2
-      part's joint (`PeReEffect.body_joint`); the PE1 stage puts it on Aya's
+      the player's (0x80 | part) or partner's (0xA0 | part) body, as SCE2.C
+      Get_matrix reads it, names the RE2 part's joint on the person's own side
+      (part 11, the weapon hand, is the right hand: PL_WEP.C) in
+      `PeReEffect.body_joint`; the PE1 stage puts it on Aya's
       bone for that joint (`g_pe1_skeleton`, her last drawn pose). The partner
       isn't drawn, so its effects stay at the partner's place.
 - [x] Head turns (Plc_neck) and part edits (Parts_set) on imported actors

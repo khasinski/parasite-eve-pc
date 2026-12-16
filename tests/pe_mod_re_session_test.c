@@ -1556,23 +1556,25 @@ static void test_espr3d_effects(void) {
     CHECK(run.looks.nespr3d == 1 && run.looks.espr3d[0].kind == 0);
     free(logic);
 
-    /* On the player's body (0x40 | part) and the partner's (0x80 | part): the RE2 part's joint, the
-     * offset turned with the body, placed at the body's origin until a host moves it to its bone. */
+    /* On the player's body (0x80 | part) and the partner's (0xA0 | part), as SCE2.C Get_matrix reads
+     * the work kind: the RE2 part's joint on the person's own side (part 11 holds the weapon: the right
+     * hand), the offset turned with the body, placed at the body's origin until a host moves it. */
     const uint8_t body[] = {
-        0x3a, 1, 0x20, 0x08, 0x4b, 0, 0, 8, 100, 0, 0xec, 0xff, 0, 0, 0, 0,     /* the player's left hand */
-        0x64, 2, 0x20, 0x08, 0x88, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* the partner's head */
-        0x3a, 3, 0x20, 0x08, 0x4f, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* part 15: no such part */
+        0x3a, 1, 0x20, 0x08, 0x8b, 0, 0, 8, 100, 0, 0xec, 0xff, 0, 0, 0, 0,     /* the player's right hand */
+        0x64, 2, 0x20, 0x08, 0xa8, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* the partner's head */
+        0x3a, 3, 0x20, 0x08, 0x8f, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* part 15: no such part */
+        0x3a, 4, 0x20, 0x08, 0x4b, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,             /* 0x40: no part in RE2 */
     };
     logic = script_room(body, sizeof body);
     CHECK(logic);
     if (!logic) return;
     pe_re_scd_run(logic, &flags, &host, &run);
-    CHECK(run.skipped == 1 && run.effect_count == 2);
+    CHECK(run.skipped == 2 && run.effect_count == 2);
     run.works[0][PE_RE_MEMBER_POS_X] = 1000, run.works[0][PE_RE_MEMBER_POS_Z] = 500;
     run.works[0][PE_RE_MEMBER_CDIR_Y] = 0x400;
     run.works[1][PE_RE_MEMBER_POS_X] = -300, run.works[1][PE_RE_MEMBER_CDIR_Y] = 0;
     CHECK(pe_re_scd_effects(&run, effects) == 2);
-    CHECK(effects[0].body_joint == PE_JOINT_HAND_L + 1 && effects[0].body_off[0] == 0 && effects[0].body_off[1] == -20 &&
+    CHECK(effects[0].body_joint == PE_JOINT_HAND_R + 1 && effects[0].body_off[0] == 0 && effects[0].body_off[1] == -20 &&
           effects[0].body_off[2] == -100 && effects[0].x == 1000 && effects[0].y == -20 && effects[0].z == 400);
     CHECK(effects[1].body_joint == PE_JOINT_HEAD + 1 && effects[1].x == -300 && effects[1].tagged);
     free(logic);

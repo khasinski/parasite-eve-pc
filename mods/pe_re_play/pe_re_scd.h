@@ -191,7 +191,7 @@ typedef struct PeReEffect {
     uint16_t mag, transx, transy;
     uint8_t flat;
     PeImpRe2CoreEffect common;                 /* borrowed from the active session bank */
-    /* On the player's (attachment 0x40 | part) or partner's (0x80 | part) body: that RE2 part's joint
+    /* On the player's (attachment 0x80 | part) or partner's (0xA0 | part) body: that RE2 part's joint
      * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.
      * pe_re_scd_effects places it at the body's origin; a host that draws that body can move it to
      * its own bone for the joint. */
