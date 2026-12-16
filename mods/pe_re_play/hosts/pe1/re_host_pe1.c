@@ -435,6 +435,7 @@ const ReHost *re_host(void) {
         .player_heal = pe1_player_heal,
         .player_poisoned = pe1_player_poisoned,
         .player_cure_poison = pe1_player_cure_poison,
+        .set_hidden_actors = pe_re_stage_set_hidden_actors,
     };
     return &host;
 }

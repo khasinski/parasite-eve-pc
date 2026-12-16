@@ -375,6 +375,23 @@ static void scene_clip_asset(PeReSceneActor *a) {
     }
 }
 
+/* RE2 draws a character only in the shown camera's own area (Joint_trans2): the rest wait out of view. */
+static void hide_outside_camera(const ReHost *host, const PeReEnemyPlacement *placements, int n) {
+    PeReSceneActor actors[16];
+    const int count = pe_re_scd_scene_actors(&s_session.run, actors, 16);
+    const int camera = pe_re_session_picture_camera(&s_session);
+    uint32_t hidden = 0;
+    for (int i = 0; i < n; i++) {
+        double x = placements[i].x, z = placements[i].z;
+        for (int a = 0; a < count; a++)                    /* a script moving it: where it stands now */
+            if (actors[a].slot == placements[i].slot && actors[a].kind == placements[i].kind)
+                x = actors[a].x, z = actors[a].z;
+        if (placements[i].slot < 32 && !pe_re_in_camera_area(s_session.logic, &s_session.run, camera, x, z))
+            hidden |= 1u << placements[i].slot;
+    }
+    host->set_hidden_actors(hidden);
+}
+
 static void report_enemies(void) {
     PeReEnemyPlacement placements[PE_RE_ENEMIES_MAX];
     const int fresh = !s_room_reported;
@@ -391,6 +408,7 @@ static void report_enemies(void) {
             if (actors[i].direct) scene_clip_asset(&actors[i]);
         host->set_scene_actors(actors, count);
     }
+    if (RE_HOST_HAS(host, set_hidden_actors)) hide_outside_camera(host, placements, n);
     if (host->struct_size >= offsetof(ReHost, set_effects) + sizeof host->set_effects && host->set_effects) {
         PeReEffect effects[PE_RE_EFFECT_MAX];
         const int count = pe_re_scd_effects(&s_session.run, effects);

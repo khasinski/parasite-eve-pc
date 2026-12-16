@@ -196,6 +196,7 @@ static int s_placement_idle;
 static PeReEnemyPlacement s_placements[PE_RE_ENEMIES_MAX];
 static uint32_t s_last_motion[PE_RE_ENEMIES_MAX];
 static PeReSceneActor s_scene_actors[16];
+static uint32_t s_hidden_actors;               /* placements out of the shown camera's area, by slot */
 static int s_scene_count;
 static int s_placement_count;
 static RenderColorTrianglePacket s_marker_packets[2][PE_RE_ENEMIES_MAX][2];
@@ -2741,7 +2742,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
     const uint64_t vblanks = (uint32_t)Psyz_VideoVSync(-1);
     for (int i = 0; i < s_placement_count; i++) {
         const PeReEnemyPlacement *p = &s_placements[i];
-        if (!show_placement_mesh(p)) continue;
+        if (!show_placement_mesh(p) || (p->slot < 32 && s_hidden_actors >> p->slot & 1)) continue;
         const PeReSceneActor *scene = scene_actor_for(p);
         if (!scene && pe_re_scene_kind(p->kind)) continue;
         const PeImpModel *model = &s_field_mesh[p->kind].model;
@@ -3727,7 +3728,7 @@ static void draw_mirror_actors(RenderNativeTag *ordering, int slot, unsigned sha
     const int z_plane = (s_mirror.flg & 1) != 0;
     for (int i = 0; i < s_placement_count && i < PE_RE_ENEMIES_MAX; i++) {
         const PeReEnemyPlacement *p = &s_placements[i];
-        if (!show_placement_mesh(p)) continue;
+        if (!show_placement_mesh(p) || (p->slot < 32 && s_hidden_actors >> p->slot & 1)) continue;
         const PeReSceneActor *scene = scene_actor_for(p);
         if (!scene && pe_re_scene_kind(p->kind)) continue;
         const double ox = scene ? scene->x : p->x;
@@ -3855,6 +3856,7 @@ void pe_re_stage_set_placements(const PeReEnemyPlacement *placements, int count)
     if (!count) s_scene_count = 0;
     if (changed) load_field_meshes();
 }
+void pe_re_stage_set_hidden_actors(uint32_t slots) { s_hidden_actors = slots; }
 void pe_re_stage_set_scene_actors(const PeReSceneActor *actors, int count) {
     if (count > PE_RE_ENEMIES_MAX) count = PE_RE_ENEMIES_MAX;
     int changed = count != s_scene_count;

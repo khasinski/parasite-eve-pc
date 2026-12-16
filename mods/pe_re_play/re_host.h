@@ -249,6 +249,11 @@ typedef struct ReHost {
     /* Optional. Rounds loaded in the weapon in hand, the host's own weapon or a carried game's, 0 with
      * none in hand (RE2 Sce_Item_cmp reads the equipped item's count, 0 with nothing equipped). */
     int (*held_rounds)(void);
+    /* Optional. The placements not to draw this frame, by bit (1u << slot, slots 0-31): RE2 draws a
+     * character only while it stands in the area the shown camera covers (JOINT.C Joint_trans2 with
+     * G.Cccut), so one in another camera's area, behind a wall, isn't seen. They still take part in the
+     * room. Sent every frame the room runs; 0 hides none. */
+    void (*set_hidden_actors)(uint32_t slots);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

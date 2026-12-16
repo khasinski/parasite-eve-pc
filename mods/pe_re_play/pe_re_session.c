@@ -84,6 +84,18 @@ static int camera_switch_at(const PeImpRoomLogic *l, const PeReScdRun *run, int 
     return camera;
 }
 
+int pe_re_in_camera_area(const PeImpRoomLogic *l, const PeReScdRun *run, int camera, double x, double z) {
+    uint32_t n = 0;
+    if (!l || l->game != PE_IMP_RE2 || !pe_imp_logic_section(l, PE_IMP_LOGIC_CAMZ, &n, NULL)) return 1;
+    const int from = run && run->cut_swapped && camera >= 0 && camera < 256 ? run->cut_from[camera] : camera;
+    for (uint32_t i = 0; i < n; i++) {                     /* Ccut_search: the first zone leaving the camera */
+        PeImpCameraZone c;
+        if (pe_imp_logic_camera_zone(l, i, &c)) continue;
+        if (c.from == from) return pe_re_in_quad(c.x, c.z, x, z);
+    }
+    return 1;
+}
+
 int pe_re_camera_at(const PeImpRoomLogic *l, int camera, int floor, double x, double z) {
     return pe_re_camera_at_run(l, NULL, camera, floor, x, z);
 }

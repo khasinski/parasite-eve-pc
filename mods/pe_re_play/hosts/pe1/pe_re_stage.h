@@ -46,6 +46,7 @@ void pe_re_stage_set_room_light(const struct PeReRoomLight *light);
 int pe_re_stage_climb(int pressed, const char *asset, unsigned player);
 int pe_re_stage_to_ledge(int *camera);
 void pe_re_stage_set_scene_actors(const struct PeReSceneActor *actors, int count);
+void pe_re_stage_set_hidden_actors(uint32_t slots);
 /* A door's transition: the picture's brightness (128 full, 0 black), a black curtain in front of
  * everything (Aya too), and no walking while `hold`. */
 void pe_re_stage_set_player_clip(const char *asset, unsigned move, unsigned player, unsigned frame, int loop,

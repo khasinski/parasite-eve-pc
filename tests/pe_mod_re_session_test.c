@@ -3666,6 +3666,17 @@ int main(int argc, char **argv) {
         CHECK(pe_re_camera_at(l, 0, 0, 1000, 500) == 0 && pe_re_camera_at(l, 0, 0, 2500, 500) == 1);
         CHECK(pe_re_camera_at(l, 1, 0, 1900, 500) == 1 && pe_re_camera_at(l, 1, 0, 1000, 500) == 0);   /* no flicker at the seam */
         CHECK(pe_re_camera_at(l, 1, 0, 3000, 500) == 1);          /* in camera 1's own area: stays */
+        /* Joint_trans2's Cccut: a character shows only in the shown camera's own area */
+        CHECK(pe_re_in_camera_area(l, NULL, 0, 1000, 500) && !pe_re_in_camera_area(l, NULL, 0, 3000, 500));
+        CHECK(pe_re_in_camera_area(l, NULL, 1, 3000, 500) && !pe_re_in_camera_area(l, NULL, 1, 3000, 5000));
+        CHECK(pe_re_in_camera_area(l, NULL, 9, 3000, 5000));       /* a camera with no zone hides nobody */
+        CHECK(pe_re_in_camera_area(NULL, NULL, 0, 3000, 5000));
+        {
+            PeReScdRun swapped;                                    /* cut_replace: camera 0 shows 1's view */
+            memset(&swapped, 0, sizeof swapped);
+            swapped.cut_swapped = 1, swapped.cut_from[0] = 1;
+            CHECK(pe_re_in_camera_area(l, &swapped, 0, 3000, 500));
+        }
         PeImpDoor d;
         CHECK(pe_re_door_at(l, NULL, 3900, 500, &d) == 0 && d.room == 0xEE && pe_re_door_at(l, NULL, 3000, 500, NULL) < 0);
         PeReSession s;                                          /* steps on a session holding it */

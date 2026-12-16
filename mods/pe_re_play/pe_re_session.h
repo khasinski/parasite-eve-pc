@@ -45,6 +45,10 @@ int pe_re_imported(const char *store, const PeReGame *g);
 
 /* ---- zones ---- */
 int pe_re_in_quad(const int16_t x[4], const int16_t z[4], double px, double pz);
+/* Is (x, z) in the area `camera` covers, its group's own zone (RE2 G.Cccut, the first switch zone of the
+ * camera's group)? RE2 draws a character only there (JOINT.C Joint_trans2), so one behind a wall, in
+ * another camera's area, isn't seen. 1 for other games, or a camera with no zone; run may be NULL. */
+int pe_re_in_camera_area(const PeImpRoomLogic *l, const PeReScdRun *run, int camera, double x, double z);
 /* The camera to show from `camera` at (x, z): a switch zone's target, else `camera`. */
 int pe_re_camera_at(const PeImpRoomLogic *l, int camera, int floor, double x, double z);
 /* The same, with the zones the room's scripts switched on or off (cut_be_set); run may be NULL. */
