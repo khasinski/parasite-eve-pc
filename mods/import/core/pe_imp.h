@@ -126,8 +126,11 @@ int pe_imp_bake_colour(PeImpModel *m, uint32_t *baked, char *why, size_t n);
  * frame, the source's units, y down), then s16[3] angles per bone (4096 = a full turn, -2048..2047;
  * rotation X * Y * Z as Resident Evil applies it, parent first), and one event word: the sound the
  * source plays on that frame (PE_IMP_EVENT_SOUND: 1-255, 0 none; a number in the model's sound
- * bank) and PE_IMP_EVENT_HIT on the frames a blow can land. */
-#define PE_IMP_ANIMATION_VERSION 1
+ * bank) and PE_IMP_EVENT_HIT on the frames a blow can land. A source that moves its model by the
+ * animation itself also gives each frame's travel, s16[3] (model frame, the source's units, as a
+ * running total from the move's start: a frame's step is its value less the frame before's);
+ * `speed` is NULL where the source has none. Version 2 added it; a version 1 store still loads. */
+#define PE_IMP_ANIMATION_VERSION 2
 #define PE_IMP_ANIM_MOVES_MAX 256
 #define PE_IMP_ANIM_FRAMES_MAX 4096           /* per move */
 enum { PE_IMP_EVENT_SOUND = 0x00ff, PE_IMP_EVENT_HIT = 0x0100 };
@@ -135,6 +138,7 @@ typedef struct {
     uint32_t frames;
     int16_t *data;                            /* frames * (3 + 3 * bones) */
     uint16_t *event;                          /* frames */
+    int16_t *speed;                           /* frames * 3, or NULL: the source's travel (above) */
 } PeImpMove;
 typedef struct {
     uint32_t bones, fps, moves;
