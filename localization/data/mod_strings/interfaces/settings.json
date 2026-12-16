@@ -1740,9 +1740,9 @@
     ]
   },
   {
-    "key": "mod/ui/aa7d19ae",
-    "source": "Instant swap (experimental)",
-    "text": "Instant swap  experimental ",
+    "key": "mod/ui/5c0287b1",
+    "source": "Instant swap",
+    "text": "Instant swap",
     "max_glyphs": 128,
     "width": 320,
     "contexts": [

@@ -116,6 +116,8 @@ set(pe_host_sources
     host/pe_chrysler_save.c
     host/pe_checkpoint_game.c
     host/pe_economy_policy.c
+    host/pe_tex_mgr.c       # model textures in the renderer's extra banks (any host)
+    host/pe_tex_host_pe1.c  # PE1's: the "texture_memory" service
     host/pe_content_api.c
     host/pe_registry.c      # mods' definitions: collected at start, sealed, then read-only
     ${pe_import_core_sources}   # the importer core: other games' disc images, import mode only
@@ -293,6 +295,17 @@ if(BUILD_TESTING)
     target_compile_definitions(test-mod-alone-save PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-alone-save PRIVATE psyz)
     add_test(NAME mod-alone-save COMMAND test-mod-alone-save)
+
+    add_executable(test-tex-mgr ${PROJECT_SOURCE_DIR}/tests/pe_tex_mgr_test.c host/pe_tex_mgr.c)
+    target_include_directories(test-tex-mgr PRIVATE host)          # host-neutral: no game headers
+    add_executable(test-tex-host ${PROJECT_SOURCE_DIR}/tests/pe_tex_host_test.c host/pe_tex_host_pe1.c host/pe_tex_mgr.c)
+    set_property(TARGET test-tex-host PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test-tex-host PRIVATE __psyz PE_MODS=1)
+    foreach(target test-tex-mgr test-tex-host)
+        target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    endforeach()
+    add_test(NAME mod-tex-mgr COMMAND test-tex-mgr)
+    add_test(NAME mod-tex-host COMMAND test-tex-host)
 endif()
 
 if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
@@ -817,6 +830,7 @@ if(BUILD_TESTING AND "pe_styles" IN_LIST PE_MOD_LIST)
 endif()
 if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(skin-bounds ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_bounds_test.c)
+    pe_feature_test(skin-texture ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_texture_test.c)
     pe_feature_test(wardrobe-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_menu_test.c)
     # Match the standalone fixture: eliminate unused native inline helpers.
     target_compile_options(test-mod-wardrobe-menu PRIVATE $<IF:$<BOOL:${MSVC}>,/O1,-O1>)
