@@ -560,7 +560,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-pad>
         $<TARGET_OBJECTS:parasite-eve-original-shadow>)
     target_include_directories(test-mod-randomizer-models PRIVATE ${PROJECT_SOURCE_DIR}/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer ${CMAKE_CURRENT_SOURCE_DIR}/host "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-models PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-models PRIVATE psyz)
     if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods

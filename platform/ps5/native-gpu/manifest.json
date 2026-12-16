@@ -166,7 +166,7 @@
       "size": 11543,
       "before": "2551915e3524bd18f8d4a62106c458a4f7904c5e9d2ea5ac15bcf95e4b7cfce2",
       "after": "15dc14eb7a8ffb23c48d1ba344944995c21f7230fef49e27aed544b558ceed26",
-      "sha256": "f241818da2dcf0b23df2d0440b69ffec5ddeae9c1d3259339e3c97a5c568e8b5"
+      "sha256": "96e6ffa7c28cc1ad89f9edf5790338362cd10a09f6ec599cf8c017d36a67d3da"
     },
     {
       "component": "game",
@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "6a544b9d67dd816e85cc34b5b5d32640ca851ffce9390e5b5869cf2fc343779a"
+      "sha256": "96e6ffa7c28cc1ad89f9edf5790338362cd10a09f6ec599cf8c017d36a67d3da"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",

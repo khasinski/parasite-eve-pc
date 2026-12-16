@@ -10,7 +10,8 @@ and palette numbers to draw with. It never picks an address. Models go to extra
 texture pages that the game doesn't use, so they can't overwrite its art. The
 pages need PsyZ `7be68d526` or later, which came with 0.17.3.
 
-**Where things stand (2026-12-15):** weapon looks and imported enemies are on it.
+**Where things stand (2026-12-15):** weapon looks, imported
+enemies and the randomizer are on it.
 
 ## 1. Finish weapon looks
 
@@ -32,6 +33,11 @@ pages need PsyZ `7be68d526` or later, which came with 0.17.3.
 - [ ] Notice when the game loads over a texture that fell back to the game's own
       memory. Today the manager doesn't, so a mod must ask for
       `PE_TEX_FLAG_EXTRA_ONLY` to be safe.
+- [ ] End a room's textures when the new room starts to load, not after. A mod
+      that loads a texture during the room load can't use `PE_TEX_SCOPE_ROOM`
+      until then. RE-Play needs this checked before it moves.
+- [ ] Pack large textures more tightly. A bank holds about 4 of the largest
+      enemies today, though they fill only half of it.
 - [ ] Show in F1 who is using texture memory and how much is left (`stats` and
       `inspect` already report it).
 - [ ] Write a short how-to for mod makers in [MOD_API.md](MOD_API.md), with the
@@ -81,13 +87,17 @@ enemies, and for
 
 [pe_rand_model.c](../mods/pe_randomizer/pe_rand_model.c)
 
-- [ ] Add a way for a mod to say which page and palettes one enemy draws with.
-      The room's own record, which it rewrites today, can only name places in
-      the game's enemy area.
-- [ ] Ask the manager for a swapped enemy's texture, for the length of the room
-      (`PE_TEX_SCOPE_ROOM`).
-- [ ] Check that swaps refused today with "doesn't fit" now work. The area holds
-      8 blocks for the whole room.
+- [x] Let one enemy draw from its own page and palettes. Its model says which,
+      so the game's code and the room's record didn't need a new way.
+- [x] Ask the manager for a swapped enemy's texture. It is held for the session
+      and let go at the next room load: the manager ends a room's textures just
+      after the new room has loaded, so `PE_TEX_SCOPE_ROOM` would drop it at once.
+- [x] Check that a swap refused today with "doesn't fit" now works.
+- [x] Keep the old place, the game's enemy area, for renderers without extra
+      pages. A seed must give the same enemies everywhere.
+- [ ] Decide whether seeds may use swaps that only fit in the extra pages. Today
+      1.4% of pairs don't fit, and a seed never picks them. Allowing them changes
+      what each seed gives, so it needs a new plan version.
 
 ### Costumes
 

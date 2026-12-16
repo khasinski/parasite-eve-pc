@@ -18,8 +18,12 @@
  *   blocks and rows, or both past them, as at home (the Monkey has a face on its thrown prop's block, the
  *   next slot's at home: counted, not failed).
  * And one swap that can't fit is refused (bank slot and VRAM untouched). One line per swap to argv[1].
+ * All of that is the swap without extra texture pages. Then the same creatures again with them (the host's
+ * manager over pages this test keeps), and the misfit, which now fits: the game's own VRAM is untouched, and
+ * every textured face of the spawned actor, the Monkey's prop included, reads from the extra pages the block and
+ * palette it reads at home.
  * Then seeds' foe plans (pe_rand_foes_generate, pe_rand_foes.h): each room with a planned swap loaded with all of
- * its swaps forced, model and AI, and every one done by the real switches (none refused for VRAM or its block).
+ * its swaps forced, model and AI, and every one done by the real switches (none refused for VRAM or its block), without and with the extra pages.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -37,9 +41,13 @@
 #include "pe1/game_state.h"
 #include "pe1/psyq_gpu.h"
 #include "pe1/render_object.h"
+#include "pe1/render_setup.h"
 #include "pe1/scene_room.h"
 #include "pe1/scene_room_load.h"
 #include "pe1/script_queue.h"
+#include "pe_mod_api.h"
+#include "pe_shared_services.h"
+#include "pe_tex_mgr.h"
 #include "pe_randomizer.h"
 #include "pe_rand_enemies.h"
 #include "pe_rand_foes.h"
@@ -225,7 +233,85 @@ static void swap(const Placed *a, const Placed *b, FILE *out, int expect_fit) {
     free(model);
 }
 
-static unsigned plan_rooms, plan_swaps;
+/* ---- the extra pages: the host's manager over pages kept here ---- */
+
+static u16 (*pages)[512][1024];   /* [bank - 1] */
+static int page_banks;
+static PeTexMgr *mgr;
+static int bank_count(void *user) { (void)user; return page_banks; }
+static int put_extra(void *user, int bank, int x, int y, int w, int h, const uint16_t *px) {
+    (void)user;
+    if (bank < 1 || bank > page_banks || x < 0 || y < 0 || x + w > 1024 || y + h > 512) return -1;
+    for (int r = 0; r < h; ++r) memcpy(&pages[bank - 1][y + r][x], px + (size_t)r * (size_t)w, 2 * (size_t)w);
+    return 0;
+}
+static int clear_extra(void *user, int bank) { (void)user; memset(pages[bank - 1], 0, sizeof(pages[0])); return 0; }
+static int no_save(void *user, int x, int y, int w, int h, uint16_t *out) { (void)user; (void)x; (void)y; (void)w; (void)h; (void)out; return -1; }
+static int no_put(void *user, int x, int y, int w, int h, const uint16_t *px) { (void)user; (void)x; (void)y; (void)w; (void)h; (void)px; return -1; }
+static PeTexHandle tex_alloc(const PeTexRequest *r, PeTexPlacement *out) { return pe_tex_mgr_alloc(mgr, r, out); }
+static void tex_release(PeTexHandle h) { pe_tex_mgr_release(mgr, h); }
+static const PeTexApi tex_api = {.struct_size = sizeof(PeTexApi), .alloc = tex_alloc, .release = tex_release};
+static int held(void) { PeTexStats st = {.struct_size = sizeof st}; pe_tex_mgr_stats(mgr, &st); return st.active_count; }
+
+static unsigned extra_swaps, extra_faces;
+
+static void swap_extra(const Placed *a, const Placed *b, FILE *out) {
+    if (!load(b->room)) { FAIL("M%03u doesn't load", b->room); return; }
+    grab(&home);
+    const u8 *src = (const u8 *)g_GameState.loaded_scene_assets, *rec = bank_record(b->entity);
+    const u32 model_size = word_at(rec, 0) & 0xFFFFFF;
+    u8 *model = malloc(model_size);
+    memcpy(model, src + (word_at(rec, 4) & 0xFFFFFF), model_size);
+    if (!load(a->room)) { FAIL("M%03u doesn't load", a->room); free(model); return; }
+    grab(&before);
+    pe_rand_model_clear();
+    pe_rand_model_force(a->room, a->entity, b->room, b->entity);
+    const int did = pe_rand_model_apply(a->room);
+    grab(&after);
+    const char *what = did != 1 ? "not applied" : memcmp(&before, &after, sizeof(before)) ? "the game's VRAM changed" :
+                       held() != 1 ? "not one texture held" : pe_rand_model_apply(a->room) ? "applied twice" : "";
+    if (!*what) {
+        Entity_InitFreePool(); Script_InitNodeFreeList(); Entity_RelocateSceneData();
+        u8 scene[2] = {a->entity, 0};
+        FieldActor *actor = Scene_LoadMap(scene, NULL, 1);
+        if (!actor || actor->model_state.model_header != g_GameState.bank_slots[a->entity]) what = "spawn";
+        else {
+            const RenderObjectEntity *o = &actor->render_object;
+            const RenderObjectHeader *h = o->header;
+            const RenderPacket34 *q = (const RenderPacket34 *)o->primitive_buffer;
+            const RenderPacket28 *t = (const RenderPacket28 *)(q + 2 * h->packet34_count);
+            const u8 *uv = model + ((const u8 *)o->matrix_commands - (const u8 *)h) + ((h->matrix_command_bytes + 3) & ~3);
+            for (int i = 0; i < h->packet34_count + h->packet28_count && !*what; ++i) {
+                const int quad = i < h->packet34_count, k = i - h->packet34_count;
+                const u8 *f = quad ? uv + 16 * i : uv + 16 * h->packet34_count + 12 * k;
+                u16 raw_clut, raw_page;
+                memcpy(&raw_clut, f + 2, 2); memcpy(&raw_page, f + 6, 2);
+                for (int side = 0; side < 2 && !*what; ++side) {
+                    const u16 page = quad ? q[2 * i + side].page_bits : t[2 * k + side].page_bits;
+                    const u16 clut = quad ? q[2 * i + side].clut : t[2 * k + side].clut;
+                    const u8 v = quad ? q[2 * i + side].v0 : t[2 * k + side].v0;
+                    const int bank = (page >> 9) & 7, x = (page & 15) * 64, y = (page & 16 ? 256 : 0) + (v & 128);
+                    const int block = b->block + ((raw_page & 15) - 8) * 2 + f[1] / 128;
+                    const unsigned row = b->row + (raw_clut >> 6) - PAL;
+                    if (bank < 1 || bank > page_banks) what = "a face not in the extra pages";
+                    else if ((page & 0x1E0) != (raw_page & 0x1E0) || (v & 127) != (f[1] & 127)) what = "a face drawn another way";
+                    else if (block < BLOCKS && row < PAL + PAL_ROWS) {
+                        for (int r = 0; r < 128 && !*what; ++r)
+                            if (memcmp(&pages[bank - 1][y + r][x], &home.tex[(block % 2 * 128 + r) * 256 + block / 2 * 64], 128)) what = "a face's texture";
+                        if (memcmp(&pages[bank - 1][clut >> 6][(clut & 63) * 16], &home.pal[row - PAL][(raw_clut & 63) * 16], 32)) what = "a face's palette";
+                    }
+                }
+                ++extra_faces;
+            }
+        }
+    }
+    if (*what) FAIL("M%03u e%u <- M%03u e%u, extra pages: %s", a->room, a->entity, b->room, b->entity, what);
+    else ++extra_swaps;
+    if (out) fprintf(out, "swap\tM%03u e%u <- M%03u e%u\textra pages\t%s\n", a->room, a->entity, b->room, b->entity, *what ? what : "ok");
+    free(model);
+}
+
+static unsigned plan_rooms, plan_swaps, plan_most;
 
 static void seed_plans(unsigned seeds, FILE *out) {
     static uint16_t plan[PE_RAND_FOES];
@@ -250,6 +336,8 @@ static void seed_plans(unsigned seeds, FILE *out) {
             const int models = pe_rand_model_apply((int)room), ais = pe_rand_ai_apply((int)room);
             if (models != want || ais != want)
                 FAIL("seed %u M%03u: %d swaps planned, %d models and %d scripts done", (unsigned)seed, room, want, models, ais);
+            if (page_banks && held() != want) FAIL("seed %u M%03u: %d of %d swaps in the extra pages", (unsigned)seed, room, held(), want);
+            if (page_banks && (unsigned)want > plan_most) plan_most = (unsigned)want;
             ++plan_rooms;
             plan_swaps += (unsigned)want;
         }
@@ -277,6 +365,11 @@ int main(int argc, char **argv) {
     for (unsigned i = 0; i < placed_count; ++i)
         for (unsigned j = 0; j < placed_count; ++j) { ++pairs; fit += fits(&placed[i], &placed[j]); }
     const Placed *no_a = NULL, *no_b = NULL;
+    static struct { const Placed *a, *b; } done[PE_RAND_ENEMIES];
+    unsigned done_count = 0;
+    const PeTexBackend backend = {sizeof(PeTexBackend), bank_count, put_extra, clear_extra, no_save, no_put, NULL, NULL};
+    if (!(pages = calloc(7, sizeof(*pages))) || !(mgr = pe_tex_mgr_create(&backend, NULL))) return 1;
+    pe_service_publish(PE_TEX_SERVICE, PE_TEX_SERVICE_VERSION, &tex_api, NULL);   /* no pages yet: every request refused */
     for (unsigned j = 0; j < placed_count; ++j) {
         unsigned k;
         for (k = 0; k < j && placed[k].creature != placed[j].creature; ++k) {}
@@ -284,19 +377,30 @@ int main(int argc, char **argv) {
         ++creatures;
         for (k = 0; k < placed_count; ++k) {
             const Placed *a = &placed[(next + k) % placed_count];
-            if (a->room != placed[j].room && fits(a, &placed[j])) { swap(a, &placed[j], out, 1); next = (next + k + 1) % placed_count; break; }
+            if (a->room != placed[j].room && fits(a, &placed[j])) { swap(a, &placed[j], out, 1); done[done_count].a = a; done[done_count++].b = &placed[j]; next = (next + k + 1) % placed_count; break; }
             if (!no_a && a->room != placed[j].room && !fits(a, &placed[j])) { no_a = a; no_b = &placed[j]; }
         }
         if (k == placed_count) FAIL("M%03u e%u: fits in no other room", placed[j].room, placed[j].entity);
     }
     if (no_a) swap(no_a, no_b, out, 0); else FAIL("no pair that doesn't fit");
     seed_plans(10, out);
+    const unsigned plain_rooms = plan_rooms, plain_swaps = plan_swaps;
+    page_banks = 7;
+    for (unsigned i = 0; i < done_count; ++i) swap_extra(done[i].a, done[i].b, out);
+    if (no_a) swap_extra(no_a, no_b, out);
+    seed_plans(10, NULL);
+    if (plan_rooms != 2 * plain_rooms || plan_swaps != 2 * plain_swaps) FAIL("the plans differ with the extra pages");
+    load(placed[0].room);
+    pe_rand_model_apply(placed[0].room);                     /* nothing to swap: the last room's are let go */
+    if (held()) FAIL("%d textures still held", held());
+    pe_tex_mgr_destroy(mgr);
+    free(pages);
     if (out) fclose(out);
     CdRom_BindImage(NULL, NULL); pe_disc_close(&disc);
     if (failures) { fprintf(stderr, "%u failures\n", failures); return 1; }
     printf("Randomizer models: %u placed enemy actors (%u of %u pairs fit alone); %u creatures swapped in and checked "
            "(model, rows, VRAM blocks and palettes, %u spawned faces, %u past its blocks as at home), %u misfit refused; "
-           "10 seeds' foe plans: %u room loads, %u swaps done\n",
-           placed_count, fit, pairs, swaps, spawned_faces, borrowed_faces, refused, plan_rooms, plan_swaps);
+           "%u again in the extra pages, %u faces; 10 seeds' foe plans, both ways: %u room loads, %u swaps done, %u at most in a room\n",
+           placed_count, fit, pairs, swaps, spawned_faces, borrowed_faces, refused, extra_swaps, extra_faces, plan_rooms, plan_swaps, plan_most);
     return 0;
 }
