@@ -336,11 +336,34 @@ static void test_emd(void) {
     }
     snprintf(folder, sizeof folder, "%s/anim", s_dir);
     pe_imp_mkdirs(folder);
+    {   /* no travel: a version 1 store (no travel block) still loads, with none */
+        assert(!pe_imp_animation_save(&a, folder, why, sizeof why));
+        char path[1200];
+        snprintf(path, sizeof path, "%s/anim.bin", folder);
+        FILE *fp = fopen(path, "rb");
+        assert(fp);
+        static uint8_t bin[1 << 16];
+        const size_t len = fread(bin, 1, sizeof bin, fp);
+        fclose(fp);
+        assert(len > 8 + 4 * a.moves && bin[4] == 2);
+        bin[4] = 1;
+        fp = fopen(path, "wb");
+        assert(fp && fwrite(bin, 1, len - 4 * a.moves, fp) == len - 4 * a.moves);
+        fclose(fp);
+        PeImpAnimation old;
+        assert(!pe_imp_animation_load(folder, &old, why, sizeof why));
+        assert(old.moves == 2 && old.move[1].frames == 3 && !old.move[0].speed && !old.move[1].speed);
+        pe_imp_animation_free(&old);
+    }
+    assert(a.move[1].frames == 3 && !a.move[1].speed);
+    a.move[1].speed = malloc(9 * sizeof *a.move[1].speed);   /* travel on one move */
+    for (int k = 0; k < 9; k++) a.move[1].speed[k] = (int16_t)(k * 100 - 300);
     assert(!pe_imp_animation_save(&a, folder, why, sizeof why));
     PeImpAnimation ab;
     assert(!pe_imp_animation_load(folder, &ab, why, sizeof why));
     assert(ab.moves == 2 && ab.move[1].frames == 3 && !memcmp(ab.move[1].data, a.move[1].data, 27 * 2) &&
            ab.move[1].event[2] == a.move[1].event[2]);
+    assert(!ab.move[0].speed && ab.move[1].speed && !memcmp(ab.move[1].speed, a.move[1].speed, 9 * 2));
     pe_imp_animation_free(&ab);
     pe_imp_model_free(&m);
     pe_imp_animation_free(&a);
@@ -355,7 +378,7 @@ static void test_emd(void) {
     for (uint32_t len = 0; len < tim.n; len += 5)
         assert(re3_emd_parse(emd.b, emd.n, tim.b, len, &m, &a, why, sizeof why) == -1);
     free(emd.b), free(tim.b);
-    printf("emd: skeleton, a rigid and a bound part, moves with events, store round trip\n");
+    printf("emd: skeleton, a rigid and a bound part, moves with events, store round trip with travel\n");
 }
 
 /* ---- tones ---- */
