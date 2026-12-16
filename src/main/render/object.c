@@ -1343,6 +1343,13 @@ void Render_InitPrimBlock(RenderObjectEntity *object, s16 x, s16 y, int unused, 
         {
             return;
         }
+#ifdef PSYZ_TPAGE_BANK_MASK
+        /* Faces on one of PsyZ's extra texture pages name their final place. */
+        if ((object->header->packet34_count ? quad->page_bits : ((RenderPacket28 *) quad)->page_bits) & PSYZ_TPAGE_BANK_MASK)
+        {
+            return;
+        }
+#endif
         if (quad)
         {
             page_offset = ((int) (((unsigned int) signed_page) << 16)) >> 17;
