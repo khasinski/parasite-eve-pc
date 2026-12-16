@@ -52,6 +52,8 @@ static void scan_room_anims(const char *cue, const char *game, const PeImpReader
     printf("%s room animations: %d from %u room files; %s has %u bones, %u moves, %u frames%s%s\n", game, anims, sc.files_read,
            first, an.bones, an.moves, frames, sc.refused ? ", refused: " : "", sc.refused ? sc.last_error : "");
     assert(!sc.refused && anims >= want && frames > 0);
+    if (!strcmp(game, "re2"))                              /* RE2's moves carry their travel (Spd_get) */
+        for (uint32_t m = 0; m < an.moves; m++) assert(!an.move[m].frames || an.move[m].speed);
     pe_imp_animation_free(&an);
 }
 

@@ -5,6 +5,7 @@
  *   "PEIA" u32 version, bones, fps, moves
  *   moves x (frames u32)
  *   per move, per frame: s16 root[3], s16 angles[3 * bones], u16 event
+ *   version 2: then per move, u32 1 when it has travel (then per frame s16 speed[3]), else 0
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +21,7 @@ static int fail(char *why, size_t n, const char *fmt, long a, long b) {
 void pe_imp_animation_free(PeImpAnimation *a) {
     if (!a) return;
     if (a->move)
-        for (uint32_t i = 0; i < a->moves; i++) free(a->move[i].data), free(a->move[i].event);
+        for (uint32_t i = 0; i < a->moves; i++) free(a->move[i].data), free(a->move[i].event), free(a->move[i].speed);
     free(a->move);
     memset(a, 0, sizeof *a);
 }
@@ -59,6 +60,12 @@ int pe_imp_animation_save(const PeImpAnimation *a, const char *folder, char *why
             for (size_t w = 0; w < frame_words(a); w++) W16(d[w]);
             W16(a->move[i].event[k]);
         }
+    for (uint32_t i = 0; i < a->moves; i++) {
+        const PeImpMove *m = &a->move[i];
+        const int has = m->frames && m->speed;
+        W32((uint32_t)has);
+        for (uint32_t k = 0; has && k < 3 * m->frames; k++) W16(m->speed[k]);
+    }
 #undef W16
 #undef W32
     bad |= fclose(f) != 0;
@@ -89,7 +96,8 @@ int pe_imp_animation_load(const char *folder, PeImpAnimation *a, char *why, size
     if (!buf || got != (size_t)size) { free(buf); return fail(why, n, "anim.bin: read error", 0, 0); }
     int rc = -1;
     const size_t total = (size_t)size;
-    if (memcmp(buf, "PEIA", 4) || g32(buf + 4) != PE_IMP_ANIMATION_VERSION) { fail(why, n, "anim.bin: not an Animation v%ld", PE_IMP_ANIMATION_VERSION, 0); goto out; }
+    const uint32_t version = size >= 8 ? g32(buf + 4) : 0;
+    if (memcmp(buf, "PEIA", 4) || version < 1 || version > PE_IMP_ANIMATION_VERSION) { fail(why, n, "anim.bin: not an Animation v%ld", PE_IMP_ANIMATION_VERSION, 0); goto out; }
     a->bones = g32(buf + 8), a->fps = g32(buf + 12), a->moves = g32(buf + 16);
     if (!a->bones || a->bones > PE_IMP_MODEL_BONES_MAX || !a->moves || a->moves > PE_IMP_ANIM_MOVES_MAX ||
         total < 20 + 4 * (size_t)a->moves) { fail(why, n, "anim.bin: bad header", 0, 0); goto out; }
@@ -109,6 +117,17 @@ int pe_imp_animation_load(const char *folder, PeImpAnimation *a, char *why, size
             m->event[k] = (uint16_t)(buf[at] | buf[at + 1] << 8);
             at += 2;
         }
+    }
+    for (uint32_t i = 0; version >= 2 && i < a->moves; i++) {
+        PeImpMove *m = &a->move[i];
+        if (total - at < 4) { fail(why, n, "anim.bin: move %ld's travel is cut short", (long)i, 0); goto out; }
+        const uint32_t has = g32(buf + at);
+        at += 4;
+        if (has > 1 || (has && !m->frames)) { fail(why, n, "anim.bin: move %ld's travel is bad", (long)i, 0); goto out; }
+        if (!has) continue;
+        if (6 * (size_t)m->frames > total - at) { fail(why, n, "anim.bin: move %ld's travel is cut short", (long)i, 0); goto out; }
+        if (!(m->speed = malloc(3 * (size_t)m->frames * sizeof *m->speed))) { fail(why, n, "out of memory", 0, 0); goto out; }
+        for (uint32_t k = 0; k < 3 * m->frames; k++, at += 2) m->speed[k] = (int16_t)(buf[at] | buf[at + 1] << 8);
     }
     if (at != total) { fail(why, n, "anim.bin: wrong length", 0, 0); goto out; }
     rc = pe_imp_animation_check(a, why, n);

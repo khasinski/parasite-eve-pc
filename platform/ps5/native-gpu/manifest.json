@@ -4898,7 +4898,7 @@
     },
     {
       "path": "mods/import/core/pe_imp.h",
-      "sha256": "e4c1f10cd724768e3d3f6bbb9d254d8c0cc6ef7186fc10ce652b6e7a8c1ad77d"
+      "sha256": "c352590a07e37e1ff7b1fe93fe8f79dc3de265d5fae35ff709f0dbcb11993ced"
     },
     {
       "path": "mods/import/core/pe_imp_internal.h",
@@ -5014,7 +5014,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_anim.c",
-      "sha256": "2d082b0bdf18dacf99beff14473c1a80709020c7d81aadce5dd9642be6fb33aa"
+      "sha256": "d2be07eff663c72ce13b66efd9232f84df762a60d46aec1ee8a145d22d8999ad"
     },
     {
       "path": "mods/import/core/pe_imp_rofs.c",
@@ -5138,7 +5138,7 @@
     },
     {
       "path": "tests/pe_mod_re3_enemy_test.c",
-      "sha256": "26eb800591d758033de49aa3de16b1d0d7177f34ab7137bc780990b7803daf97"
+      "sha256": "bc8c4ddbf1b90d8591deb6fbb6c9f45e971a6037d288be3a975c6992af6b7973"
     },
     {
       "path": "mods/import/core/pe_imp_guess.c",
@@ -5390,7 +5390,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_moves.c",
-      "sha256": "7c3908a8bb9d6dc31aa5c822de75b547efb36aac0772ce6c0a4907963894f8e4"
+      "sha256": "08a87a15980570d1de19fa447dbda45eb7a66e6586ee714feab03913f5e0506e"
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3_md2.c",
