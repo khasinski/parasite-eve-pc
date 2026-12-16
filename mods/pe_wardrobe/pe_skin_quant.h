@@ -13,6 +13,7 @@ typedef struct PeSkinFace {
     const PeImpFace *f;
     int part, corners;
     int page_base, dx, dy;   /* source page shift, then atlas repack offset */
+    int page;                /* the atlas page it is on (pe_skin_atlas_fit) */
 } PeSkinFace;
 
 typedef struct PeSkinRgb {
@@ -26,13 +27,17 @@ void pe_skin_quantize16(const PeSkinRgb *cols, int n, PeSkinRgb pal[16], int *np
 void pe_skin_face_src_xy(const PeSkinFace *fc, int corner, int *x, int *y);
 void pe_skin_face_atlas_xy(const PeSkinFace *fc, int corner, int *x, int *y);
 
-/* Validates face UVs against m->w x m->h and shelf-repacks >2-page models into 256x255.
- * Returns 0 on success, -1 with reason in `why`. */
-int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, char *why, size_t n);
+enum { PE_SKIN_ATLAS_PAGES = 8 };   /* the most pages a texture is spread over */
+
+/* Validates face UVs against m->w x m->h and shelf-repacks >2-page models into 256x255. One that
+ * doesn't fit a single page is spread over as few as it needs, up to max_pages: each face's `page`
+ * says which, and *pages (may be NULL) how many. Returns 0 on success, -1 with reason in `why`. */
+int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, int max_pages, int *pages, char *why, size_t n);
 
 /* Groups faces sharing texels into <=32 16-color CLUT groups, quantizes each group to 4bpp PS1
  * VRAM words (255 * 64 uint16_t) and 15-bit RGB555 palettes (512 uint16_t), and writes each
- * face's CLUT index into face_pal[i]. Returns 0 on success, -1 on failure. */
+ * face's CLUT index into face_pal[i]. A see-through source texel (colour 0) stays see-through. One atlas page: the faces given are all on it.
+ * Returns 0 on success, -1 on failure. */
 int pe_skin_build_atlas_4bpp(const PeImpModel *m, const PeSkinFace *fs, int nf,
                              uint16_t *words, uint16_t *pal, int *face_pal, int *ngroups);
 

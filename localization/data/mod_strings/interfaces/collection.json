@@ -51,6 +51,16 @@
     ]
   },
   {
+    "key": "mod/ui/1add8ef6",
+    "text": "X: Use   Select: Outfits",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "X: Use   Select: Outfits",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/1b081479",
     "text": "All weapons",
     "max_glyphs": 128,
@@ -138,6 +148,16 @@
     "width": 320,
     "contexts": [
       "collection names or difficulty"
+    ]
+  },
+  {
+    "key": "mod/ui/2ed6905c",
+    "text": "Back to her own weapon",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "Back to her own weapon",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
     ]
   },
   {
@@ -253,6 +273,16 @@
     ]
   },
   {
+    "key": "mod/ui/4a3d871e",
+    "text": "X: Use for guns",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "X: Use for guns",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/4e56dd8c",
     "text": "%s   %d / %d   Junk %u",
     "max_glyphs": 128,
@@ -273,6 +303,16 @@
       "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
     ],
     "format": "%s   %d outfits"
+  },
+  {
+    "key": "mod/ui/540a029c",
+    "text": "It bends, hers are stiff",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "It bends, hers are stiff",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
   },
   {
     "key": "mod/ui/550683a8",
@@ -388,6 +428,16 @@
     ]
   },
   {
+    "key": "mod/ui/5eadd0f2",
+    "text": "New weapon look",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "New weapon look",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/63868f1e",
     "source": "PE Enhancements: rebalance",
     "text": "PE Enhancements: rebalance",
@@ -460,6 +510,26 @@
     ]
   },
   {
+    "key": "mod/ui/79285e4e",
+    "text": "It is worn, not held",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "It is worn, not held",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/7c2301f8",
+    "text": "X: Back to her own",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "X: Back to her own",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/7c4a1c82",
     "source": "Opera (doublet)",
     "text": "Opera  doublet ",
@@ -480,6 +550,26 @@
     ]
   },
   {
+    "key": "mod/ui/80e10e5f",
+    "text": "X: Use for melee",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "X: Use for melee",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/841c6781",
+    "text": "In use   X: Take off",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "In use   X: Take off",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/88fa678b",
     "source": "Captain",
     "text": "Captain",
@@ -497,6 +587,16 @@
     "source": "Up Down: Pick   L1 R1: Area",
     "contexts": [
       "mods/pe_collection/pe_bestiary_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/89ccc995",
+    "text": "X: Use for all weapons",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "X: Use for all weapons",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
     ]
   },
   {
@@ -720,6 +820,16 @@
     "source": "Not met yet",
     "contexts": [
       "mods/pe_collection/pe_bestiary_menu.c"
+    ]
+  },
+  {
+    "key": "mod/ui/d42fa365",
+    "text": "It comes in a pair",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "It comes in a pair",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
     ]
   },
   {

@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_imp_weapon.h"
 #include "pe_imp_rig.h"
 #include "pe_src_re1.h"
 
@@ -188,35 +189,43 @@ const PeImpReader g_re1_emd_alt_ps1 = {
 #define B(x) {PE_SEG_BONE, x, 0}
 #define MID(x, y) {PE_SEG_MID, x, y}
 #define MESH(x) {PE_SEG_MESH, x, 0}
+#define J(x) PE_JOINT_##x                        /* the person's side: joints, never a host's bones */
+#define JB(x) B(J(x))
+#define JMID(x, y) MID(J(x), J(y))
+#define JMESH(x) MESH(J(x))
 const PeImpRig g_re1_human_rig = {
     "re1/human", 15,
     {
-        {1,  {B(0), B(8)},          {B(1), B(10)}},              /* chest */
-        {20, {B(1), MID(2, 5)},     {B(20), MID(22, 26)}},       /* hips */
-        {22, {B(2), B(3)},          {B(22), B(23)}},             /* thigh */
-        {23, {B(3), B(4)},          {B(23), B(24)}},             /* shin */
-        {24, {B(4), MESH(4)},       {B(24), MESH(24)}},          /* foot */
-        {26, {B(5), B(6)},          {B(26), B(27)}},
-        {27, {B(6), B(7)},          {B(27), B(28)}},
-        {28, {B(7), MESH(7)},       {B(28), MESH(28)}},
-        {11, {B(8), MESH(8)},       {B(10), MESH(11)}},          /* head (with the neck) */
-        {4,  {B(9), B(10)},         {B(4), B(5)}},               /* upper arm */
-        {5,  {B(10), B(11)},        {B(5), B(6)}},               /* forearm */
-        {6,  {B(11), MESH(11)},     {B(6), MESH(6)}},            /* hand */
-        {14, {B(12), B(13)},        {B(14), B(15)}},
-        {15, {B(13), B(14)},        {B(15), B(16)}},
-        {16, {B(14), MESH(14)},     {B(16), MESH(16)}},
+        {J(CHEST),       {B(0), B(8)},      {JB(CHEST), JB(NECK)}},                 /* chest */
+        {J(HIPS),        {B(1), MID(2, 5)}, {JB(HIPS), JMID(THIGH_L, THIGH_R)}},    /* hips */
+        {J(THIGH_L),     {B(2), B(3)},      {JB(THIGH_L), JB(SHIN_L)}},             /* thigh */
+        {J(SHIN_L),      {B(3), B(4)},      {JB(SHIN_L), JB(FOOT_L)}},              /* shin */
+        {J(FOOT_L),      {B(4), MESH(4)},   {JB(FOOT_L), JMESH(FOOT_L)}},           /* foot */
+        {J(THIGH_R),     {B(5), B(6)},      {JB(THIGH_R), JB(SHIN_R)}},
+        {J(SHIN_R),      {B(6), B(7)},      {JB(SHIN_R), JB(FOOT_R)}},
+        {J(FOOT_R),      {B(7), MESH(7)},   {JB(FOOT_R), JMESH(FOOT_R)}},
+        {J(HEAD),        {B(8), MESH(8)},   {JB(NECK), JMESH(HEAD)}},               /* head (with the neck) */
+        {J(UPPER_ARM_L), {B(9), B(10)},     {JB(UPPER_ARM_L), JB(FOREARM_L)}},      /* upper arm */
+        {J(FOREARM_L),   {B(10), B(11)},    {JB(FOREARM_L), JB(HAND_L)}},           /* forearm */
+        {J(HAND_L),      {B(11), MESH(11)}, {JB(HAND_L), JMESH(HAND_L)}},           /* hand */
+        {J(UPPER_ARM_R), {B(12), B(13)},    {JB(UPPER_ARM_R), JB(FOREARM_R)}},
+        {J(FOREARM_R),   {B(13), B(14)},    {JB(FOREARM_R), JB(HAND_R)}},
+        {J(HAND_R),      {B(14), MESH(14)}, {JB(HAND_R), JMESH(HAND_R)}},
     },
     {-1, -1, 5, 6, 7, 2, 3, 4, -1, 12, 13, 14, 9, 10, 11},
     {-2, -2, -2, -2, 3, -2, -2, 6, -1, -2, -2, 10, -2, -2, 13},
     {0, 0, 0, 0, 1, 0, 0, 1},
-    {0, 1}, {B(8), MID(2, 5)}, {B(10), MID(22, 26)},
+    {0, 1}, {B(8), MID(2, 5)}, {JB(NECK), JMID(THIGH_L, THIGH_R)},
     1, -32768, 0, 0.7,
     4, 2, 5,
     0, 0};
 #undef B
 #undef MID
 #undef MESH
+#undef J
+#undef JB
+#undef JMID
+#undef JMESH
 
 /* Hand-kept: the reader proposes player/char10 and so on; people know them by name. */
 const char g_re1_naming[] =
@@ -224,9 +233,19 @@ const char g_re1_naming[] =
     " \"player/char11\": {\"id\": \"player/jill\", \"name\": \"Jill\"},"
     " \"player/char12\": {\"id\": \"player/barry\", \"name\": \"Barry\"},"
     " \"player/char13\": {\"id\": \"player/rebecca\", \"name\": \"Rebecca\"},"
-    /* NPCs and outfits, named by BioRand's character IDs and by sight (2026-11-18). Left as
-     * proposed: EM1020-23 and EM102A-2D (the team again, as NPCs), EM1029 (Kenneth with empty
-     * hands), EM102E (Wesker's second model). */
+    /* NPCs and outfits, named by BioRand's character IDs and by sight (2026-11-18). Named
+     * only, their ids kept as proposed: EM1020-23 and EM102A-2D (the team again, as NPCs), EM1029
+     * (Kenneth with empty hands), EM102E (Wesker's second model). */
+    " \"player/em1020\": {\"name\": \"Chris (NPC)\"},"
+    " \"player/em1021\": {\"name\": \"Jill (NPC)\"},"
+    " \"player/em1022\": {\"name\": \"Barry (NPC)\"},"
+    " \"player/em1023\": {\"name\": \"Rebecca (NPC)\"},"
+    " \"player/em1029\": {\"name\": \"Kenneth (empty hands)\"},"
+    " \"player/em102a\": {\"name\": \"Barry (wounded)\"},"
+    " \"player/em102b\": {\"name\": \"Barry (NPC 2)\"},"
+    " \"player/em102c\": {\"name\": \"Rebecca (NPC 2)\"},"
+    " \"player/em102d\": {\"name\": \"Barry (NPC 3)\"},"
+    " \"player/em102e\": {\"name\": \"Wesker (2)\"},"
     " \"player/em1024\": {\"id\": \"player/wesker\", \"name\": \"Wesker\"},"
     " \"player/em1025\": {\"id\": \"player/kenneth\", \"name\": \"Kenneth\"},"
     " \"player/em1026\": {\"id\": \"player/forrest\", \"name\": \"Forrest\"},"
@@ -453,6 +472,7 @@ static int find_char(PeImpDisc *d, const char *path) {
     return best;
 }
 
+static const PeImpHand k_hand = {{0, 1, 0}, {1, 0, 0}};                  /* the fist: out along +y, its thumb at +x */
 static int read_weapon(const uint8_t *data, uint32_t size, const uint8_t *chr, uint32_t chr_size, const char *path,
                        PeImpSink *sink, char *why, size_t n) {
     if (!chr || size < 64) return 0;
@@ -490,6 +510,12 @@ static int read_weapon(const uint8_t *data, uint32_t size, const uint8_t *chr, u
     if ((wx >> 4) < 4u) snprintf(who, sizeof who, "%s", k_who[wx >> 4]);
     else snprintf(who, sizeof who, "W%Xx", wx >> 4);
     snprintf(name, sizeof name, "%s (%s)", weapon, who);
+    char held[40];
+    snprintf(held, sizeof held, "%s/held", id);                          /* first: a scan's emit frees the Model */
+    if ((wx & 15u) && pe_imp_weapon_take_emit(sink, m, to, &k_hand, (wx & 15u) == 1 ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN, held, name, why, n)) {
+        pe_imp_model_free(m), free(m);
+        return -1;
+    }
     if (pe_imp_emit(sink, PE_IMP_MODEL, id, name, m)) { snprintf(why, n, "could not catalog %s", id); return -1; }
     return 0;
 }
@@ -497,6 +523,17 @@ static int read_weapon(const uint8_t *data, uint32_t size, const uint8_t *chr, u
 const PeImpReader g_re1_weapons_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re1", .platform = "ps1", .format = "emw",
-    .version = 3, .produces = PE_IMP_MODEL, .match = "*/PLAYERS/W??.EMW",   /* 3: named */
+    .version = 4, .produces = PE_IMP_MODEL, .match = "*/PLAYERS/W??.EMW",   /* 4: out of the hand too */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_char
 };
+
+/* "weapon/wxy/held": y the weapon's number, 1 the knife; the weapon alone, taken out of the whole
+ * person "weapon/wxy" (read_weapon). A hand with nothing in it has none. */
+static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
+    if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 15 || strcmp(local_id + 10, "/held")) return -1;
+    out->uses = local_id[9] == '1' ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
+    out->traits = PE_IMP_WEAPON_GRIPPED, out->owner_height = PE_IMP_WEAPON_TAKEN_HEIGHT;
+    return 0;
+}
+
+const PeImpWeaponSource g_re1_weapon_source = {{PE_IMP_API_VERSION, sizeof(PeImpWeaponSource)}, "re1", describe_weapon};

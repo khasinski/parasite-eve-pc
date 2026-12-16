@@ -12,7 +12,21 @@
 static const PeImpFace *face_at(const PeImpPart *p, uint32_t i) { return i < p->tris ? &p->tri[i] : &p->quad[i - p->tris]; }
 static int skinned(const PeImpPart *p, uint32_t i) { return i < p->tris ? p->tri_skin != NULL : p->quad_skin != NULL; }
 
+static int from_imp(const PeImpModel *m, int part, PeModel *out, char *why, size_t n);
+
+/* Colour faces (FF7) are drawn from a baked copy, as the fit layer bakes them. */
 int pe_model_from_imp(const PeImpModel *m, int part, PeModel *out, char *why, size_t n) {
+    if (!m || !pe_imp_model_has_colour(m)) return from_imp(m, part, out, why, n);
+    PeImpModel c;
+    int rc = -1;
+    if (pe_imp_model_copy(m, &c)) snprintf(why, n, "out of memory");
+    else if (!pe_imp_bake_colour(&c, NULL, why, n)) rc = from_imp(&c, part, out, why, n);
+    else memset(out, 0, sizeof *out);
+    pe_imp_model_free(&c);
+    return rc;
+}
+
+static int from_imp(const PeImpModel *m, int part, PeModel *out, char *why, size_t n) {
     int rows[256], nrows = 0;
     uint32_t first = 16, faces = 0, verts = 0, p, i, k;
     memset(out, 0, sizeof *out);

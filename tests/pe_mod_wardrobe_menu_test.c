@@ -128,13 +128,22 @@ int pe_skin_preview_source(const char *folder, PeModelSource *out) {
 }
 static void provider(int wearing) {(void)wearing;++provider_loads;}
 /* Weapons on view (pe_wardrobe_weapons.c), simulated: Aya's gun and two imported. */
-static int weapon_refreshes, weapon_releases;
+static int weapon_refreshes, weapon_releases, weapon_stale;
 static const char *const weapon_names[3]={"Aya's gun","Knife (Claire)","Handgun Claire (Claire)"};
-void pe_ward_weapons_refresh(void) {++weapon_refreshes;}
+void pe_ward_weapons_refresh(void) {++weapon_refreshes;weapon_stale=0;}
+int pe_ward_weapons_stale(void) {return weapon_stale;}
 void pe_ward_weapons_release(void) {++weapon_releases;}
 int pe_ward_weapons_count(void) {return 3;}
 const char *pe_ward_weapon_name(int k) {return k>=0&&k<3?weapon_names[k]:"";}
 const char *pe_ward_weapon_group(int k) {return k==0?"Parasite Eve":"Resident Evil 2";}
+/* the second is a melee weapon, the third a gun; a fourth look can stand in for neither */
+static char gun_look[64],melee_look[64];
+static PeImpWeaponInfo infos[3]={{0},{.uses=PE_IMP_WEAPON_MELEE,.hands=1},{.uses=PE_IMP_WEAPON_GUN,.hands=1}};
+const char *pe_ward_weapon_id(int k) {static const char *const id[3]={"","re2:weapon/knife","re2:weapon/handgun"};return k>=0&&k<3?id[k]:"";}
+const PeImpWeaponInfo *pe_ward_weapon_info(int k) {return k>0&&k<3?&infos[k]:NULL;}
+uint32_t pe1_weapon_uses(const PeImpWeaponInfo *i,char *why,size_t n) {if(i->hands==1)return i->uses;snprintf(why,n,"it comes in a pair");return 0;}
+const char *pe_ward_weapon_look(uint32_t use) {const char *l=use==PE_IMP_WEAPON_GUN?gun_look:melee_look;return *l?l:NULL;}
+int pe_ward_weapon_look_set(uint32_t use,const char *id) {snprintf(use==PE_IMP_WEAPON_GUN?gun_look:melee_look,64,"%s",id?id:"");return 0;}
 const char *pe_ward_weapon_note(int k) {return k==0?"Every gun Aya holds":"Imported from Resident Evil 2";}
 int pe_ward_weapon_source(int k,PeModelSource *src) {
     memset(src,0,sizeof *src);if(k<0||k>=3)return 0;src->kind=PE_MODEL_CALLBACK;src->user=(void *)(intptr_t)(k+1);return 1;
@@ -214,14 +223,18 @@ int main(void) {
     for(int advance=4;advance<=10;++advance) {font_advance=advance;draw_all();u8 *help=NULL;pe_on_help_text(&help,NULL);assert(help && Draw_MeasureTextWidth(help)<=278);}
     for(int i=0;i<3;++i)pe_on_frame(NULL,NULL);assert(!s_viewer.stage.has_source && s_shown==-1);
     draw_all();assert(s_viewer.stage.has_source);
-    /* Select: weapons, looked at only; outfits keep their place meanwhile */
-    assert(weapon_refreshes==2);   /* registered, opened */
+    /* Select: weapons; outfits keep their place meanwhile */
+    { const int before=weapon_refreshes;                /* a scan while playing: never under the open screen */
+      weapon_stale=1;assert(pe_row_shown() && weapon_refreshes==before && weapon_stale);
+      MenuWidgetNode *const list=s_screen.list;s_screen.list=NULL;
+      assert(pe_row_shown() && weapon_refreshes==before+1 && pe_row_shown() && weapon_refreshes==before+1);
+      s_screen.list=list; }
     const int outfit_group=s_category,outfit_row=s_screen.list->cursor_y;
     send(PE_SELECT);assert(!strcmp(pe_viewer_note_text(&s_viewer),"Weapons"));
     assert(s_mode==1 && s_members==3 && s_groups==3 && pe_current()==0);draw_all();
     assert(s_viewer.stage.source.kind==PE_MODEL_CALLBACK && s_viewer.stage.source.user==(void *)1 && s_preview);
-    send(PE_MENU_CROSS);assert(wears==2 && worn==&costumes[1]);   /* Cross never wears a weapon */
-    /* View only: no button in Weapons changes what Aya wears or runs a provider's gameplay loader */
+    send(PE_MENU_CROSS);assert(wears==2 && worn==&costumes[1] && !*gun_look && !*melee_look);   /* her own, already in use */
+    /* No button in Weapons changes what Aya wears or runs a provider's gameplay loader */
     for(unsigned bit=0;bit<16;++bit) {
         const unsigned b=1u<<bit;
         if(b&(PE_SELECT|PE_MENU_CIRCLE))continue;                   /* leave the mode or the screen */
@@ -232,7 +245,7 @@ int main(void) {
     }
     if(s_viewer.paused){send(PE_VIEWER_SQUARE);}
     memset(s_cursor,0,sizeof s_cursor);s_category=0;pe_set_group(0);
-    pe_info_row(1);{u8 note[32];pe_text_from_ascii(note,sizeof note,"Every gun Aya holds");assert(!memcmp(last_text,note,19));}
+    pe_info_row(2);{u8 note[32];pe_text_from_ascii(note,sizeof note,"Every gun Aya holds");assert(!memcmp(last_text,note,19));}
     send(PE_R1);assert(s_members==1);send(PE_R1);assert(s_members==2 && pe_current()==1);draw_all();
     assert(s_viewer.stage.source.user==(void *)2);
     send(PE_VIEWER_TRIANGLE);assert(s_viewer.stage.fullscreen);
@@ -246,6 +259,22 @@ int main(void) {
         pe_text_from_ascii(want,sizeof want,pe_item_name(1));assert(help && !memcmp(help,want,strlen(pe_item_name(1))));   /* its name first */
     }
     send(PE_MENU_CIRCLE);assert(!s_viewer.stage.fullscreen);
+    /* Cross: a look for what it can stand in for, taken off by another Cross; her own gun takes both off */
+#define LINE(text) do {u8 l_[40];pe_info_row(1);pe_text_from_ascii(l_,sizeof l_,text);assert(!memcmp(last_text,l_,strlen(text)+1));} while(0)
+    *gun_look=*melee_look=0;font_advance=7;assert(pe_current()==1);LINE("X: Use for melee");
+    send(PE_MENU_CROSS);assert(!strcmp(melee_look,"re2:weapon/knife") && !*gun_look && wears==2);LINE("In use   X: Take off");
+    assert(!strcmp(pe_viewer_note_text(&s_viewer),"New weapon look"));
+    { const char *st=pe_test_state("wardrobe_screen");assert(st && strstr(st,"melee_look=re2:weapon/knife;")); }
+    send(0x4000);LINE("X: Use for guns");send(PE_MENU_CROSS);assert(!strcmp(gun_look,"re2:weapon/handgun") && *melee_look);
+    pe_row(1);assert(g_DrawPrimColor==0x808080);                       /* in yellow, then back to the list's colour */
+    send(PE_MENU_CROSS);assert(!*gun_look && *melee_look);LINE("X: Use for guns");
+    infos[2].uses=PE_IMP_WEAPON_GUN|PE_IMP_WEAPON_MELEE;LINE("X: Use for all weapons");                   /* a gunblade */
+    send(PE_MENU_CROSS);assert(!strcmp(gun_look,"re2:weapon/handgun") && !strcmp(melee_look,gun_look));LINE("In use   X: Take off");
+    infos[2].hands=2;LINE("it comes in a pair");send(PE_MENU_CROSS);assert(*gun_look && *melee_look);infos[2].hands=1;
+    send(0x1000);assert(pe_current()==1);
+    { int back=s_category;pe_set_group(0);s_screen.list->cursor_y=0;assert(pe_current()==0);LINE("X: Back to her own");
+      send(PE_MENU_CROSS);assert(!*gun_look && !*melee_look && wears==2);LINE("In use");
+      pe_set_group(back);assert(pe_current()==1); }
     for(int advance=4;advance<=10;++advance) {font_advance=advance;s_tick+=150;u8 *help=NULL;pe_on_help_text(&help,NULL);assert(help && Draw_MeasureTextWidth(help)<=278);}
     send(PE_SELECT);assert(s_mode==0 && s_category==outfit_group && s_screen.list->cursor_y==outfit_row);draw_all();   /* outfits, where they were */
     send(PE_SELECT);assert(s_mode==1 && pe_current()==1);send(PE_SELECT);   /* weapons, where they were */

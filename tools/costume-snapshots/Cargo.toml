@@ -1,0 +1,13 @@
+[package]
+name = "costume-snapshots"
+version = "0.1.0"
+edition = "2021"
+description = "Draw imported costumes beside Aya from mod-proportions' PE_SNAP triangle dumps"
+publish = false
+
+# No dependencies: the PNG writer, the renderer and the label font are all in src/.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+strip = false   # rust-objcopy fails on some installs; nothing to gain for a dev tool
