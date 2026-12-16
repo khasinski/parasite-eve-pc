@@ -8,6 +8,7 @@
 #include "pe_disc_assets.h"
 #include "pe_model.h"
 #include "pe_mod_host.h"
+#include "pe_skin_pages.h"
 
 #define PE_VRAM_W   1024
 #define PE_VRAM_H   512
@@ -63,6 +64,17 @@ static void pe_upload_tims(uint16_t *vram, PeBuf b) {
         const uint32_t sec = pe_u32(b, r + 12), rect2 = pe_u32(b, r + 16);
         pe_put_rect(vram, b, src & 0xFFFFFFu, rect, (src >> 24) ? (src >> 24) : 256u);
         if (sec & 0xFFFFFFu) pe_put_rect(vram, b, (src & 0xFFFFFFu) + (sec & 0xFFFFFFu), rect2, sec >> 24);
+    }
+}
+
+/* A skin's pages after the first, where its faces name them (pe_skin_pages.h). */
+static void pe_upload_pages(uint16_t *vram, PeBuf b) {
+    const int pages = pe_skin_pages(b.p, b.n);
+    int p;
+    for (p = 1; p < pages; ++p) {
+        const uint32_t at = (uint32_t)(pe_skin_page(b.p, b.n, pages, p) - b.p);
+        pe_put_rect(vram, b, at, (uint32_t)(960 - 64 * p) << 10 | 256u << 21 | 64u, 256);
+        pe_put_rect(vram, b, at + 2 * PE_SKIN_PAGE_HALFWORDS, (uint32_t)(448 + 2 * p) << 21 | 256u, 2);
     }
 }
 
@@ -213,6 +225,7 @@ static int pe_decode(const PeRoomBlobs *room, int slot, int player, PeModel *out
     if (!out->vram) { pe_model_free(out); return 0; }
     pe_upload_tims(out->vram, (PeBuf){room->scratch, room->scratch_size});
     pe_upload_tims(out->vram, (PeBuf){room->texture, room->texture_size});
+    if (player) pe_upload_pages(out->vram, (PeBuf){room->texture, room->texture_size});
     return player ? pe_decode_anims(data, -1, PE_PLAYER_IDLE_ROW, out) : pe_decode_anims(data, slot, PE_IDLE_ROW, out);
 }
 

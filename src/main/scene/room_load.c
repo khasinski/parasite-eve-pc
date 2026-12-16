@@ -7,6 +7,7 @@
 #include "common.h"
 #ifdef PE_PS5_GPU_NATIVE
 #include "pe1/dialogue_alpha.h"
+#include "pe1/entity_allocation.h"
 #endif
 #include "pe_hooks.h"
 #include <stdio.h>
@@ -1638,6 +1639,8 @@ s32 Scene_InitEntityPlayer(s32 resume) {
         }
         {
             FieldActor *player = g_PlayerEntity;
+            /* Her actor may have been made with a smaller model than the one just loaded. */
+            if (!Entity_FitModelAllocation(player, player->model_state.model_header)) return -1;
             Render_SetupPlayerModel(&player->render_object, player->model_state.model_header,
                                     (u8 *)player->allocation_block + 2 * sizeof(RenderShadowQuad), 1);
             PeModelTextures_Player(&player->render_object,g_GameState.loaded_entity_bank);

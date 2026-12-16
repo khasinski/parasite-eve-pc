@@ -113,17 +113,26 @@ again before merging).
 
 ### Costumes
 
-[pe1_skin_loader.c](../mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c). Costume
-fitting is still being worked on in `feat/costume-fit`, so agree on who edits
-these files first.
+[pe1_skin_loader.c](../mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c) and
+[pe1_skin_texture.h](../mods/pe_wardrobe/adapters/pe1/pe1_skin_texture.h).
 
-- [ ] Ask the manager for the worn costume's texture, and draw Aya with it. Her
-      own texture stays loaded underneath, so taking a costume off needs no
-      reload.
-- [ ] Check everything else that uses Aya's texture: mirrors, battles, and
-      places where the game changes her colours.
-- [ ] Then let a costume use more than one 256 x 255 page, and build the four
-      RE2 outfits that are too big today.
+- [x] Ask the manager for the worn costume's texture, and draw Aya with it. Her
+      own texture stays loaded, so taking a costume off doesn't load it again.
+      Without extra pages the costume goes over hers, as before.
+- [x] Check everything else that uses Aya's texture: mirrors, battles, fades,
+      and loading a save.
+- [x] Turn "Instant swap" on by default. It crashed when the new model was bigger
+      than the one Aya's actor was made with; `Entity_FitModelAllocation` now gives
+      her a bigger drawing buffer first, here and in the room load.
+- [x] Let a costume use more than one 256 x 255 page
+      ([pe_skin_pages.h](../mods/host/pe_skin_pages.h)), and build the four RE2
+      outfits that were too big. Without extra pages they can't be worn.
+- [x] Add disc tests for the four outfits, a viewer test for a second page, and
+      a check that no vertex is on a hidden body part.
+- [x] Build and wear every person on the Resident Evil 1 and 2, Dino Crisis,
+      Final Fantasy VII and VIII discs, in both fits.
+- [ ] Wear two that aren't built like the others: the mayor's daughter (one
+      solid piece) and Red XIII and Cait Sith (not human shapes).
 
 ### Opera scene weapon
 

@@ -122,8 +122,8 @@ static int add_face(Build *b, int r, double w[4][3], int k, const PeImpFace *src
             f.v[j][c] = (int16_t)lround(d);
         }
     }
-    double a[3], e[3], nrm[3];
-    for (int c = 0; c < 3; c++) a[c] = v[1][c] - v[0][c], e[c] = v[2][c] - v[0][c];
+    double a[3], e[3], nrm[3];                          /* outward: FF7's corners run the other way round */
+    for (int c = 0; c < 3; c++) a[c] = v[2][c] - v[0][c], e[c] = v[1][c] - v[0][c];
     nrm[0] = a[1] * e[2] - a[2] * e[1], nrm[1] = a[2] * e[0] - a[0] * e[2], nrm[2] = a[0] * e[1] - a[1] * e[0];
     double len = sqrt(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]);
     for (int j = 0; j < k; j++) for (int c = 0; c < 3; c++) f.n[j][c] = len > 0 ? (int16_t)lround(nrm[c] / len * 4096) : 0;
@@ -147,6 +147,44 @@ static void sides(Build *b, const Pose *p, int map[RE]) {
     if (r[0] > l[0]) for (int i = 0; i < 3; i++) { int t = map[9 + i]; map[9 + i] = map[12 + i], map[12 + i] = t; }
     to_re(b, joint_at(p, map[2]), r), to_re(b, joint_at(p, map[5]), l);
     if (r[0] > l[0]) for (int i = 0; i < 3; i++) { int t = map[2 + i]; map[2 + i] = map[5 + i], map[5 + i] = t; }
+}
+
+/* ---- the fighting stance undone: the chest and head over the hips ---- */
+static double heading(const double v[3]) { return atan2(v[2], v[0]); }
+
+/* The bones of parts `first` to `last`, and `also`, turned about the upright line through `at`. */
+static void turn_parts(Pose *p, const int owner[BONES_MAX], int first, int last, int also, const double at[3], double a) {
+    const double q[3][3] = {{cos(a), 0, -sin(a)}, {0, 1, 0}, {sin(a), 0, cos(a)}}, pivot[3] = {at[0], at[1], at[2]};
+    for (int k = 0; k < p->bones; k++) {
+        if ((owner[k] < first || owner[k] > last) && owner[k] != also) continue;
+        mul(q, p->rot[k], p->rot[k]);
+        for (int e = 0; e < 2; e++) {
+            double *o = e ? p->tip[k] : p->at[k];
+            const double x = o[0] - pivot[0], z = o[2] - pivot[2];
+            o[0] = pivot[0] + q[0][0] * x + q[0][2] * z, o[2] = pivot[2] + q[2][0] * x + q[2][2] * z;
+        }
+    }
+}
+
+/* From the part on one side to its twin, level. */
+static double across(const Pose *p, const int map[RE], int right, int left) {
+    double d[3];
+    for (int c = 0; c < 3; c++) d[c] = joint_at(p, map[left])[c] - joint_at(p, map[right])[c];
+    return heading(d);
+}
+
+/* Battle models are read in their stance, side on to the enemy. A costume keeps the turn its model's
+ * chest and head have from the hips, so here the shoulders come square with the hips. */
+static void square_shoulders(Pose *p, const int map[RE], const int owner[BONES_MAX]) {
+    turn_parts(p, owner, 8, 14, 0, joint_at(p, map[0]), across(p, map, 2, 5) - across(p, map, 9, 12));
+}
+
+/* The head the way the hips face; `face`: the way its eyes do, as posed. */
+static void face_forward(Pose *p, const int map[RE], const int owner[BONES_MAX], const double face[3]) {
+    const double quarter = 3.14159265358979323846 / 2;
+    double a = across(p, map, 2, 5) + quarter - heading(face);
+    if (cos(a) < 0) a += 2 * quarter;                        /* in front of the hips, not behind them */
+    if (face[0] || face[2]) turn_parts(p, owner, 8, 8, 8, joint_at(p, map[8]), a);
 }
 
 /* RE2's tree: each part's parent (pe_imp_fit.c) */
@@ -362,8 +400,34 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
     int map[RE], owner[BONES_MAX];
     memcpy(map, lay->map, sizeof map);
     sides(&b, &p, map);
-    for (int r = 0; r < RE; r++) to_re(&b, joint_at(&p, map[r]), b.joint[r]);
     owners(&p, map, owner);
+    square_shoulders(&p, map, owner);
+    /* the head's textured faces are its eyes and mouth: together they look where it does */
+    if (map[8] < END && mesh[map[8]] && ok(&x, s0 + mesh[map[8]], 4)) {
+        double face[3] = {0, 0, 0};
+        uint32_t q = s0 + mesh[map[8]], nv = u32at(&x, q) / 8, at = q + 4, size_of = 16;
+        q = nv <= VERTS_MAX ? at + nv * 8 : s0_end;
+        for (int kind = 0; kind < 2 && q < s0_end && ok(&x, q, 4); kind++, size_of = 20) {
+            uint32_t count = u16at(&x, q);
+            q += 4;
+            if (q + (uint64_t)count * size_of > s0_end) break;           /* refused below */
+            for (uint32_t i = 0; i < count; i++, q += size_of) {
+                double w[3][3], a[3], e[3];
+                int good = 1;
+                for (int j = 0; j < 3; j++) {
+                    uint32_t ix = u16at(&x, q + 2 * (uint32_t)j);
+                    if (ix % 8 || ix / 8 >= nv) { good = 0; break; }
+                    const double l[3] = {s16at(&x, at + ix), s16at(&x, at + ix + 2), s16at(&x, at + ix + 4)};
+                    apply(&p, map[8], l, w[j]);
+                }
+                if (!good) continue;
+                for (int c = 0; c < 3; c++) a[c] = w[2][c] - w[0][c], e[c] = w[1][c] - w[0][c];
+                face[0] += a[1] * e[2] - a[2] * e[1], face[2] += a[0] * e[1] - a[1] * e[0];
+            }
+        }
+        face_forward(&p, map, owner, face);
+    }
+    for (int r = 0; r < RE; r++) to_re(&b, joint_at(&p, map[r]), b.joint[r]);
     /* the face texture: the first TIM after the animations */
     uint32_t t = 3;
     while (t < sections && !(ok(&x, off[t], 4) && u32at(&x, off[t]) == 0x10)) t++;
@@ -793,13 +857,13 @@ static int read_field(const uint8_t *data, uint32_t size, const uint8_t *tdb_lzs
 const PeImpReader g_ff7_battle_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "ff7", .platform = "ps1", .format = "battle-lzs",
-    .version = 2, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
+    .version = 3, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
     .tags = "human player battle", .read = read_battle};
 
 const PeImpReader g_ff7_field_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "ff7", .platform = "ps1", .format = "field-bcx",
-    .version = 2, .produces = PE_IMP_MODEL, .match = "FIELD/*.BCX",
+    .version = 3, .produces = PE_IMP_MODEL, .match = "FIELD/*.BCX",
     .tags = "human player field", .companion = "FIELD/FIELD.TDB", .read_pair = read_field};
 
 /* The rig: RE2's fit (pe_src_re2_pld.c explains each line); FF7's meshes are whole at the waist.
@@ -858,6 +922,7 @@ const char g_ff7_naming[] =
     " \"battle/yufi\": {\"id\": \"battle/yuffie\", \"name\": \"Yuffie\"},"
     " \"battle/vinsent\": {\"id\": \"battle/vincent\", \"name\": \"Vincent\"},"
     " \"battle/cid\": {\"id\": \"battle/cid\", \"name\": \"Cid\"},"
+    " \"battle/enemy353\": {\"name\": \"Yuffie (as an enemy)\"},"
     " \"field/cloud\": {\"id\": \"field/cloud\", \"name\": \"Cloud (field)\"},"
     " \"field/ballet\": {\"id\": \"field/barret\", \"name\": \"Barret (field)\"},"
     " \"field/tifa\": {\"id\": \"field/tifa\", \"name\": \"Tifa (field)\"},"

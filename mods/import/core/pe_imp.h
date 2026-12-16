@@ -75,6 +75,9 @@ typedef struct {
     uint16_t clut, page;                      /* the PS1 words as stored */
     uint8_t rgb[4][3];                        /* a colour face's corner colours (below); else unused */
 } PeImpFace;
+/* In `page`, a bit the PS1 word has no use for, set by a reader whose game says so: the face is drawn
+ * half see-through (a veil, glass). */
+#define PE_IMP_FACE_BLEND 0x8000u
 /* A face drawn in colour, not texture (Final Fantasy VII's bodies): page PE_IMP_PAGE_COLOUR, its
  * corners' colours in rgb (0-255, as the GPU's untextured polygons take them; equal corners: flat),
  * uv and clut unused. model.bin v3. Consumers that draw from the texture take the copy the fit
@@ -373,6 +376,9 @@ typedef struct {
     int (*current)(const struct PeImpAsset *a, const char *builder);
     /* Optional: read the installed pack's coverage, or return -1 when unreadable. */
     int (*coverage)(const struct PeImpAsset *a, char *out, size_t size, char *audio, size_t audio_size);
+    /* Optional, with no place: a second way of building the same asset, kept beside the first in
+     * the Wardrobe's pack (its folder "<name>_<tag>.<game>", shown as "Claire (RE2, <name>)"). */
+    const char *variant_tag, *variant_name;
 } PeImpTarget;
 /* Where a target builds an asset: its place, else the Wardrobe's pack folder. */
 int pe_imp_target_place(const PeImpTarget *t, const char *packs, const struct PeImpAsset *a, const char *builder,
@@ -439,5 +445,10 @@ int pe_imp_catalog_assets(const char *root, const char *game, PeImpAsset **out);
  * receives that character folder's path. */
 int pe_imp_pack_character(const char *packs, const PeImpAsset *a, const char *builder,
                           char *folder, size_t fn, char *why, size_t n);
+/* That folder's path alone, nothing created (tag: a variant's, or NULL). -1: a bad asset ID, or too long. */
+int pe_imp_pack_folder(const char *packs, const PeImpAsset *a, const char *tag, char *folder, size_t fn);
+/* The same for a variant (PeImpTarget.variant_tag, variant_name; NULL: as above). */
+int pe_imp_pack_character_as(const char *packs, const PeImpAsset *a, const char *builder, const char *tag,
+                             const char *label, char *folder, size_t fn, char *why, size_t n);
 
 #endif

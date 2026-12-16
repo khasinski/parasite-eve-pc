@@ -113,7 +113,7 @@ static void text_folders(char *out, unsigned size) {
 }
 
 /* ---- the list of what can be built by hand ---- */
-typedef struct { PeImpAsset a; char label[96]; int target; } Item;
+typedef struct { PeImpAsset a; char label[128]; int target; } Item;
 static Item s_items[MAX_ITEMS];
 static int s_nitems, s_pick, s_listed;
 enum { SOUND_PAGE_SIZE = 64, SOUND_GAMES_MAX = 32 };
@@ -366,15 +366,20 @@ static void refresh(void) {
             has_sounds |= !strcmp(a[i].type, "Sound");
             has_songs |= !strcmp(a[i].type, "Song");
             if (s_nitems == MAX_ITEMS || strcmp(a[i].type, "Model")) continue;
-            for (int t = 0; t < pe_imp_targets(); t++) {
-                const PeImpTarget *tg = pe_imp_target(t);
-                if (!(tg->consumes & PE_IMP_MODEL) || (tg->needs_rig && !pe_imp_rig_for(a[i].id)) ||
-                    (tg->accepts && !tg->accepts(a[i].id))) continue;
-                Item *it = &s_items[s_nitems++];
-                it->a = a[i], it->target = t;
-                snprintf(it->label, sizeof it->label, "%s (%s)", a[i].name, pe_imp_game_title(games[g]));
-                break;
-            }
+            /* the first target that builds it, then any variant of a build beside it (own proportions) */
+            for (int pass = 0, found = 0; pass < 2 && (pass == 0 || found); pass++)
+                for (int t = 0; t < pe_imp_targets() && s_nitems < MAX_ITEMS; t++) {
+                    const PeImpTarget *tg = pe_imp_target(t);
+                    const int variant = tg->variant_tag && *tg->variant_tag;
+                    if (variant != pass || !(tg->consumes & PE_IMP_MODEL) || (tg->needs_rig && !pe_imp_rig_for(a[i].id)) ||
+                        (tg->accepts && !tg->accepts(a[i].id))) continue;
+                    Item *it = &s_items[s_nitems++];
+                    it->a = a[i], it->target = t;
+                    if (variant)
+                        snprintf(it->label, sizeof it->label, "%s (%s), %s", a[i].name, pe_imp_game_title(games[g]), tg->variant_name);
+                    else snprintf(it->label, sizeof it->label, "%s (%s)", a[i].name, pe_imp_game_title(games[g]));
+                    if (!pass) { found = 1; break; }
+                }
         }
         free(a);
         if (assets && has_sounds)
