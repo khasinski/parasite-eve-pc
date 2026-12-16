@@ -357,7 +357,6 @@ const ReHost *re_host(void) {
         .set_collision_id = pe_re_stage_collision_id,
         .place_at_ramp = pe_re_stage_to_ramp,
         .in_view = pe_re_stage_in_view,
-        .vram_reserved = pe_re_stage_vram_reserved,
         .battle_point = pe_re_stage_battle_point,
         .battle_mark = pe_re_stage_battle_mark,
         .pickup_ammo = pe_re_ammo_pickup,

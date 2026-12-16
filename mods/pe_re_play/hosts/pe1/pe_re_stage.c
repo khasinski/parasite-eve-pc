@@ -40,6 +40,7 @@
 #include "pe_hooks.h"
 #include "pe_model.h"
 #include "pe_model_view.h"
+#include "pe_tex_api.h"
 
 /* libetc's callback declarations conflict with the native PE callbacks. */
 extern long GetVideoMode(void);
@@ -58,8 +59,6 @@ enum { PE_RE_PAL = 1 };
 #define PE_AYA_BANK 10           /* her day-1 bundle: the model measured for her height */
 #define AYA_ROOM_RADIUS 280
 #define FIELD_MESH_TRIANGLES 1024
-#define FIELD_TEX_X 320
-#define FIELD_TEX_Y 64
 /* One 128-pixel column of an RE2 atlas (one native texture page), halved to 64 8-bit texels = 32 words. */
 #define FIELD_TEX_COLUMNS 4
 #define FIELD_TEX_COLUMN_WORDS 32
@@ -236,26 +235,24 @@ enum { MIRROR_TRIANGLES = 128 };
 static RenderColorTrianglePacket s_mirror_packets[2][PE_RE_ENEMIES_MAX][MIRROR_TRIANGLES];
 enum { FIELD_MESH_KINDS = 256 };
 static int s_trace_scene;                      /* PE_TEST_RE_SCENE: log effect starts and scripted clip frames */
-/* Each atlas column is placed on its own wherever VRAM is free: a three-column Kendo atlas rarely
- * finds 96 contiguous free words beside the room's other actors. */
+/* A model's atlas in the host's texture memory (the "texture_memory" service, pe_tex_api.h), in its
+ * extra texture pages, so the game's own VRAM and the room's picture are left alone. The atlas is
+ * halved to 8-bit texels, and its 128-pixel columns lie side by side, 32 words each: two to a texture
+ * page. Held for PE's room: when it ends the host takes it back, and it is held again when next
+ * drawn (field_texture_ready). */
 typedef struct FieldTexture {
-    RECT column[FIELD_TEX_COLUMNS], palette;
+    PeTexHold hold;
+    const PeImpModel *model;                   /* NULL: the slot is free */
     unsigned columns;
-    uint16_t words[FIELD_TEX_COLUMNS * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT];
-    uint16_t colours[FIELD_CLUT_ROWS][256];
+    char label[24];
 } FieldTexture;
 
 static FieldTexture s_field_textures[FIELD_TEXTURE_SLOTS];
-/* Native actor texture pages are live while imported effects are drawn. */
-enum { EFFECT_PAGE_Y = 256, EFFECT_FIRST_ROW = 24, EFFECT_PIXEL_END = 240, EFFECT_CLUT_Y = 244,
-       EFFECT_BANK_SIZE = 24, EFFECT_PACKET_MAX = 256 };
-/* effect pages: 64-wide columns of VRAM's lower half, used where empty; the first two are free
- * under Carnegie Hall's room, the last two also under Central Park's (whose Aya fills 640-767) */
-#define EFFECT_PAGES 4
-static const int s_effect_page_x[EFFECT_PAGES] = {640, 704, 832, 896};
+static uint16_t s_field_words[FIELD_TEX_COLUMNS * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT];
+/* Room effects are 4-bit pictures in texture memory too, small ones sharing a page. */
+enum { EFFECT_BANK_SIZE = 24, EFFECT_PACKET_MAX = 256 };
 static FieldTexture *s_texture_by_kind[FIELD_MESH_KINDS];
 static uint8_t s_texture_failed[FIELD_MESH_KINDS];
-static uint16_t s_vram_check[FIELD_TEX_WORDS * FIELD_TEX_HEIGHT];
 
 static struct {
     PeImpModel model;
@@ -933,36 +930,6 @@ static void battle_angles_back(void) {
     s_battle_angle.saved = s_battle_angle.on = 0;
 }
 
-static int restore_vram_rect(RECT rect, const uint16_t *data) {
-    DrawSync(0);
-    StoreImage(&rect, s_vram_check);
-    DrawSync(0);
-    if (!memcmp(s_vram_check, data, (size_t)rect.w * rect.h * sizeof *data)) return 0;
-    LoadImage(&rect, (void *)data);
-    DrawSync(0);
-    return 1;
-}
-
-/* Native battle assets can reuse field VRAM even when imported packs respect
- * our reservations. Reclaim the cached atlas before field drawing resumes. */
-static void restore_field_texture(void) {
-    for (unsigned kind = 0; kind < sizeof s_texture_by_kind / sizeof *s_texture_by_kind; kind++) {
-        FieldTexture *texture = s_texture_by_kind[kind];
-        if (!texture) continue;
-        for (unsigned j = 0; j <= texture->columns; j++) {
-            const int palette = j == texture->columns;
-            RECT rect = palette ? texture->palette : texture->column[j];
-            const uint16_t *pixels = palette ? &texture->colours[0][0] :
-                texture->words + j * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT;
-            if (!restore_vram_rect(rect, pixels)) continue;
-            if (s_trace_scene)
-                pe_mod_log("pe_re_play", "EM%02x restored field %s at %d,%d", kind,
-                           palette ? "palette" : "texture", rect.x, rect.y);
-        }
-    }
-}
-
-static void restore_effect_textures(void);
 static void clear_field_texture(void);
 static void free_door_meshes(void);
 
@@ -1001,10 +968,6 @@ static void backdrop_off(int restore) {
             LoadImage(&r, (void *)pages);
             DrawSync(0);
         }
-    }
-    if (restore && s_show) {
-        restore_field_texture();
-        restore_effect_textures();
     }
     free(s_backdrop.saved_pages);
     s_backdrop.saved_pages = NULL;
@@ -1241,7 +1204,7 @@ static void pe_re_scale(void) {
     s_scale = k < 1 ? 1 : k > 40 ? 40 : k;
 }
 
-static void clear_effects(int restore);
+static void clear_effects(void);
 
 
 /* The decoded picture into VRAM, kept for a battle backdrop, with its foreground masks. Takes `pix`. */
@@ -1269,7 +1232,7 @@ int pe_re_stage_show(const char *room_id, const PeImpRoomLogic *logic, int camer
                      double z, int facing, char *why, size_t n) {
     s_logic = logic;
     if (strcmp(room_id, s_walk.room_id)) {
-        clear_effects(1);
+        clear_effects();
         clear_field_texture();
     }
     PeImpImageSet *set = NULL;
@@ -1891,25 +1854,9 @@ int pe_re_stage_in_view(double x, double y, double z) {
 }
 
 static void release_field_texture_slot(FieldTexture *texture) {
-    if (!texture || !texture->columns) return;
-    RECT areas[FIELD_TEX_COLUMNS + 1];
-    const uint16_t *pixels[FIELD_TEX_COLUMNS + 1];
-    for (unsigned j = 0; j < texture->columns; j++)
-        areas[j] = texture->column[j], pixels[j] = texture->words + j * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT;
-    areas[texture->columns] = texture->palette, pixels[texture->columns] = &texture->colours[0][0];
-    for (unsigned j = 0; j <= texture->columns; j++) {
-        RECT rect = areas[j];
-        const size_t bytes = (size_t)rect.w * rect.h * sizeof(uint16_t);
-        DrawSync(0);
-        StoreImage(&rect, s_vram_check);
-        DrawSync(0);
-        /* A room transition can supersede an upload before this cleanup. */
-        if (memcmp(s_vram_check, pixels[j], bytes) != 0) continue;
-        memset(s_vram_check, 0, bytes);
-        LoadImage(&rect, s_vram_check);
-        DrawSync(0);
-    }
-    texture->columns = 0;
+    if (!texture || !texture->model) return;
+    pe_tex_drop(&texture->hold);
+    memset(texture, 0, sizeof *texture);
 }
 
 static void release_field_texture(unsigned kind) {
@@ -1988,15 +1935,6 @@ int pe_re_stage_to_ledge(int *camera) {
     return 0;
 }
 
-static int empty_texture_area(RECT *rect) {
-    DrawSync(0);
-    StoreImage(rect, s_vram_check);
-    DrawSync(0);
-    for (int i = 0; i < rect->w * rect->h; i++)
-        if (s_vram_check[i]) return 0;
-    return 1;
-}
-
 static const PeReSceneActor *scene_actor_for(const PeReEnemyPlacement *p) {
     for (int i = 0; i < s_scene_count; i++)
         if (s_scene_actors[i].slot == p->slot && s_scene_actors[i].kind == p->kind) return &s_scene_actors[i];
@@ -2011,117 +1949,55 @@ static int show_placement_mesh(const PeReEnemyPlacement *p) {
             ((p->kind >= 0x10 && p->kind < 0x20) || pe_re2_proximity_enemy(p, 0))));
 }
 
-static int rects_overlap(const RECT *a, int x, int y, int w, int h) {
-    return a->x < x + w && x < a->x + a->w && a->y < y + h && y < a->y + a->h;
-}
-
-/* Areas this renderer owns, which may hold zero words that read as empty VRAM. With effects, also the
- * effect bank's columns, which fill in as the room's effects start. */
-static int field_area_used(const RECT *r, int effects) {
-    if (rects_overlap(r, VRAM_X, VRAM_Y, PIC_W, PIC_H)) return 1;
-    for (int j = 0; j < FIELD_TEXTURE_SLOTS; j++) {
-        const FieldTexture *t = &s_field_textures[j];
-        if (!t->columns) continue;
-        if (rects_overlap(r, t->palette.x, t->palette.y, t->palette.w, t->palette.h)) return 1;
-        for (unsigned c = 0; c < t->columns; c++)
-            if (rects_overlap(r, t->column[c].x, t->column[c].y, t->column[c].w, t->column[c].h)) return 1;
+/* Hold `texture`'s model atlas in texture memory: 1, or 0 (logged) when there's no room. */
+static int field_texture_hold(FieldTexture *texture) {
+    const PeImpModel *model = texture->model;
+    const int words = (int)texture->columns * FIELD_TEX_COLUMN_WORDS, rows = (int)(model->h + 1) / 2;
+    memset(s_field_words, 0, sizeof s_field_words);
+    for (unsigned y = 0; y < model->h; y += 2)
+        for (unsigned x = 0; x < model->w; x += 2)
+            s_field_words[(y / 2) * words + x / 4] |= (uint16_t)model->image[y * model->w + x] << (8 * ((x / 2) & 1));
+    const PeTexRequest request = {
+        .struct_size = sizeof request, .owner = "pe_re_play", .tag = texture->label, .scope = PE_TEX_SCOPE_ROOM,
+        .bpp = PE_TEX_8BPP, .tex_w = words, .tex_h = rows, .pixels = s_field_words,
+        .clut_count = (int)model->pal_rows, .cluts = &model->pal[0][0],
+    };
+    if (!pe_tex_hold(&texture->hold, &request)) {
+        pe_mod_log("pe_re_play", "No texture memory for %s (%ux%u atlas): %s", texture->label, (unsigned)model->w,
+                   (unsigned)model->h, pe_tex_why_not());
+        return 0;
     }
-    if (effects)
-        for (int i = 0; i < EFFECT_PAGES; i++)
-            if (rects_overlap(r, s_effect_page_x[i], EFFECT_PAGE_Y, 64, 256)) return 1;
-    return 0;
+    pe_mod_log("pe_re_play", "%s texture in texture memory: page word 0x%04x, palette word 0x%04x", texture->label,
+               texture->hold.at.tpage, texture->hold.at.clut_base);
+    return 1;
 }
 
-/* A column's texels address one texture page, so its rows stay inside one 256-row band. The first
- * pass keeps clear of the effect bank's columns. */
-static int field_column_rect(RECT *rect, const uint16_t *vram) {
-    for (int pass = 0; pass < 2; pass++)
-        for (int step = 0; step < 512; step += 16) {
-            const int y = (FIELD_TEX_Y + step) % 512;
-            if (y % 256 + rect->h > 256) continue;
-            for (int x = FIELD_TEX_X; x + rect->w <= 1024; x += 16) {
-                rect->x = (short)x, rect->y = (short)y;
-                if (field_area_used(rect, !pass)) continue;
-                int empty = 1;
-                for (int row = 0; row < rect->h && empty; row++)
-                    for (int col = 0; col < rect->w; col++)
-                        if (vram[(y + row) * 1024 + x + col]) {
-                            empty = 0;
-                            break;
-                        }
-                if (empty) return 1;
-            }
-        }
-    return 0;
-}
-
-static int field_palette_rect(RECT *palette) {
-    static const int rows[] = {496, 475, 480, 488, 504};
-    for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) {
-        palette->y = rows[i];
-        if (palette->y + palette->h > 512) continue;
-        for (int x = 320; x + palette->w <= 1024; x += 16) {
-            /* Leave the effect palette columns (640 and up) at y=500 to the effect bank. */
-            if (palette->y + palette->h > 500 && x + palette->w > 640) continue;
-            palette->x = x;
-            if (!field_area_used(palette, 0) && empty_texture_area(palette)) return 1;
-        }
-    }
-    return 0;
-}
-
-/* Upload `model`'s 8-bit atlas and palettes into a free field texture slot. NULL (logged) when it
- * doesn't fit or VRAM has no room. */
+/* `model`'s atlas in a free slot, held in texture memory. NULL (logged) when it doesn't fit. */
 static FieldTexture *upload_model_texture(const PeImpModel *model, const char *label) {
     if (model->w > FIELD_TEX_WORDS * 4 || model->h > FIELD_TEX_HEIGHT * 2 || !model->pal_rows || model->pal_rows > FIELD_CLUT_ROWS) {
         pe_mod_log("pe_re_play", "%s texture exceeds the field atlas dimensions", label);
         return NULL;
     }
-    RECT palette = {0, 0, 256, (short)model->pal_rows};
-    if (!field_palette_rect(&palette)) {
-        pe_mod_log("pe_re_play", "No field palette space for %s", label);
-        return NULL;
-    }
     FieldTexture *texture = NULL;
     for (int slot = 0; slot < FIELD_TEXTURE_SLOTS && !texture; slot++)
-        if (!s_field_textures[slot].columns) texture = &s_field_textures[slot];
-    static uint16_t vram[1024 * 512];
-    RECT all = {0, 0, 1024, 512};
-    const unsigned columns = (model->w + 127) / 128;
-    if (texture && columns <= FIELD_TEX_COLUMNS) {
-        DrawSync(0);
-        StoreImage(&all, vram);
-        DrawSync(0);
-        memset(texture->words, 0, sizeof texture->words);
-        texture->palette = palette;
-        for (unsigned c = 0; c < columns; c++) {
-            const unsigned width = model->w - c * 128 < 128 ? model->w - c * 128 : 128;
-            RECT rect = {0, 0, (short)((width + 3) / 4), (short)((model->h + 1) / 2)};
-            if (!field_column_rect(&rect, vram)) break;
-            uint16_t *words = texture->words + c * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT;
-            for (unsigned y = 0; y < model->h; y += 2)
-                for (unsigned x = 0; x < width; x += 2)
-                    words[(y / 2) * rect.w + x / 4] |=
-                        (uint16_t)model->image[y * model->w + c * 128 + x] << (8 * ((x / 2) & 1));
-            texture->column[c] = rect;
-            texture->columns = c + 1;     /* the next column keeps clear of this one */
-        }
-        if (texture->columns == columns) {
-            for (unsigned c = 0; c < columns; c++)
-                LoadImage(&texture->column[c], texture->words + c * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT);
-            memcpy(texture->colours, model->pal, model->pal_rows * sizeof texture->colours[0]);
-            LoadImage(&palette, &texture->colours[0][0]);
-            DrawSync(0);
-            char where[96] = "";
-            for (unsigned c = 0, w = 0; c < columns && w < sizeof where; c++)
-                w += (unsigned)snprintf(where + w, sizeof where - w, " %d,%d", texture->column[c].x, texture->column[c].y);
-            pe_mod_log("pe_re_play", "%s texture columns at%s, palette %d,%d", label, where, palette.x, palette.y);
-            return texture;
-        }
-        texture->columns = 0;
+        if (!s_field_textures[slot].model) texture = &s_field_textures[slot];
+    if (!texture) {
+        pe_mod_log("pe_re_play", "No field texture slot for %s", label);
+        return NULL;
     }
-    pe_mod_log("pe_re_play", "No field texture page for %s (%ux%u atlas)", label, (unsigned)model->w, (unsigned)model->h);
+    *texture = (FieldTexture){.model = model, .columns = (model->w + 127) / 128};
+    snprintf(texture->label, sizeof texture->label, "%s", label);
+    if (field_texture_hold(texture)) return texture;
+    release_field_texture_slot(texture);
     return NULL;
+}
+
+/* 1 while `texture` is in texture memory. When the host has taken it back (PE's room ended), it is held
+ * again; when that's refused the slot is freed and 0 returned: the caller forgets it. */
+static int field_texture_ready(FieldTexture *texture) {
+    if (pe_tex_held(&texture->hold) || field_texture_hold(texture)) return 1;
+    release_field_texture_slot(texture);
+    return 0;
 }
 
 static void prepare_field_texture(void) {
@@ -2130,6 +2006,8 @@ static void prepare_field_texture(void) {
         if (!show_placement_mesh(placement)) continue;
         const unsigned kind = placement->kind;
         const PeImpModel *model = &s_field_mesh[kind].model;
+        if (s_texture_by_kind[kind] && !field_texture_ready(s_texture_by_kind[kind]))
+            s_texture_by_kind[kind] = NULL, s_texture_failed[kind] = 1;
         if (s_texture_by_kind[kind] || s_texture_failed[kind] || !model->parts) continue;
         char label[16];
         snprintf(label, sizeof label, "EM%02x", kind);
@@ -2339,9 +2217,14 @@ static int kendo_alternate_part(const PeReEnemyPlacement *p, unsigned part) {
     return p->kind == PE_RE_KENDO && (p->behaviour & 0x100) && part < 16 && (parts >> part & 1);
 }
 
+/* Where a face's texels are: its page word, and what to add to its (halved) u and v. */
+typedef struct {
+    unsigned page, u, v;
+} FieldFacePlace;
+
 static int field_face_texture(const PeImpModel *model, const PeImpFace *face, const int corners[3],
                               unsigned first_page, unsigned first_palette, const FieldTexture *texture, unsigned *clut,
-                              const RECT **area, int alternate, unsigned *u_shift_out) {
+                              FieldFacePlace *place, int alternate, unsigned *u_shift_out) {
     unsigned column = (face->page & 15u) - first_page;
     unsigned palette = (face->clut >> 6) - first_palette;
     if (alternate && texture->columns > 2 && model->pal_rows > 2) column = 2, palette = 2;
@@ -2351,10 +2234,8 @@ static int field_face_texture(const PeImpModel *model, const PeImpFace *face, co
     if (face->uv[corners[0]][0] >= 128 && face->uv[corners[1]][0] >= 128 && face->uv[corners[2]][0] >= 128) {
         u_shift = 128;
         column += 1;
-    } else if (column + 1 < texture->columns &&
-               texture->column[column + 1].y == texture->column[column].y &&
-               texture->column[column + 1].x == texture->column[column].x + texture->column[column].w) {
-        /* Adjacent columns placed contiguously in VRAM can be sampled directly across u = 0..255. */
+    } else if (column + 1 < texture->columns) {
+        /* The atlas's columns lie side by side, so u = 0..255 reads on into the next one. */
         max_u = 256;
     }
     if (column >= texture->columns || palette >= model->pal_rows) return 0;
@@ -2363,8 +2244,12 @@ static int field_face_texture(const PeImpModel *model, const PeImpFace *face, co
         if (u >= max_u || column * 128 + u >= model->w || v >= model->h)
             return 0;
     }
-    *area = &texture->column[column];
-    *clut = (texture->palette.y + palette) << 6 | (texture->palette.x / 16);
+    const PeTexPlacement *at = &texture->hold.at;
+    /* 8-bit: a column is 32 words, half a texture page */
+    place->page = pe_tex_face_page(at, 0x80u, (int)(column / 2));
+    place->u = at->u_offset + (column & 1u) * 64u;
+    place->v = at->v_offset;
+    *clut = pe_tex_face_clut(at, (int)palette, 0);
     if (u_shift_out) *u_shift_out = u_shift;
     return 1;
 }
@@ -2464,6 +2349,8 @@ static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade
         const int i = door->index;
         if (i >= PE_RE_DOOR_MODELS || !s_door_mesh[i].loaded) continue;
         const PeImpModel *model = &s_door_mesh[i].model;
+        if (s_door_mesh[i].texture && !field_texture_ready(s_door_mesh[i].texture))
+            s_door_mesh[i].texture = NULL, s_door_mesh[i].texture_failed = 1;
         if (!s_door_mesh[i].texture && !s_door_mesh[i].texture_failed) {
             char label[24];
             snprintf(label, sizeof label, "door model %d", i);
@@ -2506,11 +2393,11 @@ static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade
                         const int depth = (int)((a[2] + e[2] + c[2]) / 3);
                         const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
                         unsigned clut, u_shift = 0;
-                        const RECT *area;
+                        FieldFacePlace place;
                         const FieldTexture *texture = s_door_mesh[i].texture;
                         if (texture && field_face_texture(model, f, v, s_door_mesh[i].first_page, s_door_mesh[i].first_palette,
-                                                          texture, &clut, &area, 0, &u_shift)) {
-                            const unsigned u_offset = (unsigned)(area->x % 64) * 2, v_offset = (unsigned)area->y % 256;
+                                                          texture, &clut, &place, 0, &u_shift)) {
+                            const unsigned u_offset = place.u, v_offset = place.v;
                             FieldTexturedTriangle *packet = &s_door_tex_packets[slot][i][emitted++];
                             *packet = (FieldTexturedTriangle){
                                 .color.bytes = {tr, tg, tb, 0x24},
@@ -2519,7 +2406,7 @@ static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade
                                 .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
                                 .u0 = u_offset + (f->uv[v[0]][0] - u_shift) / 2, .v0 = v_offset + f->uv[v[0]][1] / 2, .clut = clut,
                                 .u1 = u_offset + (f->uv[v[1]][0] - u_shift) / 2, .v1 = v_offset + f->uv[v[1]][1] / 2,
-                                .page = 0x80u | (area->x / 64) | (area->y / 256) << 4,
+                                .page = (uint16_t)place.page,
                                 .u2 = u_offset + (f->uv[v[2]][0] - u_shift) / 2, .v2 = v_offset + f->uv[v[2]][1] / 2
                             };
                             packet->tag.length = 7;
@@ -2695,14 +2582,14 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                         const int depth = (int)((a[2] + d[2] + c[2]) / 3);
                         const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
                         unsigned clut;
-                        const RECT *area;
+                        FieldFacePlace place;
                         const unsigned first_page = s_field_mesh[p->kind].first_page;
                         const unsigned first_palette = s_field_mesh[p->kind].first_palette;
                         const FieldTexture *texture = s_texture_by_kind[p->kind];
                         unsigned u_shift = 0;
-                        if (texture && field_face_texture(model, f, v, first_page, first_palette, texture, &clut, &area,
+                        if (texture && field_face_texture(model, f, v, first_page, first_palette, texture, &clut, &place,
                                                           kendo_alternate_part(p, b), &u_shift)) {
-                            const unsigned u_offset = (unsigned)(area->x % 64) * 2, v_offset = (unsigned)area->y % 256;
+                            const unsigned u_offset = place.u, v_offset = place.v;
                             FieldTexturedTriangle *packet = &s_tex_packets[slot][i][emitted++];
                             *packet = (FieldTexturedTriangle){
                                 .color.bytes = {tr, tg, tb, 0x24},
@@ -2711,7 +2598,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                                 .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
                                 .u0 = u_offset + (f->uv[v[0]][0] - u_shift) / 2, .v0 = v_offset + f->uv[v[0]][1] / 2, .clut = clut,
                                 .u1 = u_offset + (f->uv[v[1]][0] - u_shift) / 2, .v1 = v_offset + f->uv[v[1]][1] / 2,
-                                .page = 0x80u | (area->x / 64) | (area->y / 256) << 4,
+                                .page = (uint16_t)place.page,
                                 .u2 = u_offset + (f->uv[v[2]][0] - u_shift) / 2, .v2 = v_offset + f->uv[v[2]][1] / 2
                             };
                             packet->tag.length = 7;
@@ -2852,6 +2739,8 @@ static void draw_part_fx(RenderNativeTag *ordering, int slot, unsigned shade) {
         const u8 tb = (u8)((unsigned)lit[2] * shade / 255u);
         const unsigned first_page = s_field_mesh[pf->kind].first_page;
         const unsigned first_palette = s_field_mesh[pf->kind].first_palette;
+        if (s_texture_by_kind[pf->kind] && !field_texture_ready(s_texture_by_kind[pf->kind]))
+            s_texture_by_kind[pf->kind] = NULL, s_texture_failed[pf->kind] = 1;
         const FieldTexture *texture = s_texture_by_kind[pf->kind];
         int emitted = 0;
         for (int quad = 0; quad < 2; quad++) {
@@ -2877,9 +2766,9 @@ static void draw_part_fx(RenderNativeTag *ordering, int slot, unsigned shade) {
                     const int depth = (int)((a[2] + d[2] + c[2]) / 3.0);
                     const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
                     unsigned clut, u_shift = 0;
-                    const RECT *area;
-                    if (texture && field_face_texture(model, f, v, first_page, first_palette, texture, &clut, &area, 0, &u_shift)) {
-                        const unsigned u_offset = (unsigned)(area->x % 64) * 2, v_offset = (unsigned)area->y % 256;
+                    FieldFacePlace place;
+                    if (texture && field_face_texture(model, f, v, first_page, first_palette, texture, &clut, &place, 0, &u_shift)) {
+                        const unsigned u_offset = place.u, v_offset = place.v;
                         FieldTexturedTriangle *pkt = &s_part_tex_packets[slot][i][emitted++];
                         *pkt = (FieldTexturedTriangle){
                             .color.bytes = {tr, tg, tb, 0x24},
@@ -2888,7 +2777,7 @@ static void draw_part_fx(RenderNativeTag *ordering, int slot, unsigned shade) {
                             .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
                             .u0 = u_offset + (f->uv[v[0]][0] - u_shift) / 2, .v0 = v_offset + f->uv[v[0]][1] / 2, .clut = clut,
                             .u1 = u_offset + (f->uv[v[1]][0] - u_shift) / 2, .v1 = v_offset + f->uv[v[1]][1] / 2,
-                            .page = 0x80u | (area->x / 64) | (area->y / 256) << 4,
+                            .page = (uint16_t)place.page,
                             .u2 = u_offset + (f->uv[v[2]][0] - u_shift) / 2, .v2 = v_offset + f->uv[v[2]][1] / 2
                         };
                         pkt->tag.length = 7;
@@ -2961,50 +2850,24 @@ static void draw_placement_markers(RenderNativeTag *ordering, int slot, unsigned
 static const PeImpRoomLogic *s_effect_room;
 static PeReEffect s_effects[PE_RE_EFFECT_MAX];
 static int s_effect_count;
-static struct {
-    unsigned height, palettes;
-} s_effect_pages[EFFECT_PAGES];
 typedef struct {
     PeImpRe2RoomEffect asset;
     const uint8_t *common_palette;
     unsigned u_origin, v_origin;
     uint8_t *frame_data;
-    const uint16_t *pixels, *colours;
-    unsigned width, height, v, palette, palette_count, page;
+    const uint16_t *pixels, *colours;          /* kept, to hold them again after the host took them back */
+    unsigned width, height, words, palette_count;   /* width in texels, 0: not drawn */
+    PeTexHold hold;
     uint8_t id;
 } EffectTexture;
 static EffectTexture s_effect_textures[EFFECT_BANK_SIZE];
 static unsigned s_effect_texture_count;
 static RenderTexturedQuad s_effect_packets[2][EFFECT_PACKET_MAX];
 
-static void restore_effect_textures(void) {
+static void clear_effects(void) {
     for (unsigned i = 0; i < s_effect_texture_count; i++) {
-        const EffectTexture *texture = &s_effect_textures[i];
-        if (!texture->width) continue;
-        const int x = s_effect_page_x[texture->page];
-        const RECT pixels = {x, EFFECT_PAGE_Y + texture->v, texture->width / 4, texture->height};
-        const RECT clut = {x, texture->palette, 16, texture->palette_count};
-        const int moved_pixels = restore_vram_rect(pixels, texture->pixels);
-        const int moved_clut = restore_vram_rect(clut, texture->colours);
-        if (s_trace_scene && (moved_pixels || moved_clut))
-            pe_mod_log("pe_re_play", "Effect %02x restored VRAM at %d,%d (pixels %d, palette %d)",
-                       texture->id, x, pixels.y, moved_pixels, moved_clut);
-    }
-}
-
-static void clear_effects(int restore) {
-    for (unsigned i = 0; i < s_effect_texture_count; i++) free(s_effect_textures[i].frame_data);
-    for (int i = 0; i < EFFECT_PAGES; i++) {
-        if (restore && s_effect_pages[i].height) {
-            RECT pixels = {s_effect_page_x[i], EFFECT_PAGE_Y + EFFECT_FIRST_ROW, 64, s_effect_pages[i].height};
-            RECT clut = {s_effect_page_x[i], EFFECT_PAGE_Y + EFFECT_CLUT_Y, 16, s_effect_pages[i].palettes};
-            DrawSync(0);
-            memset(s_vram_check, 0, sizeof s_vram_check);
-            LoadImage(&pixels, s_vram_check);
-            LoadImage(&clut, s_vram_check);
-            DrawSync(0);
-        }
-        s_effect_pages[i].height = s_effect_pages[i].palettes = 0;
+        pe_tex_drop(&s_effect_textures[i].hold);
+        free(s_effect_textures[i].frame_data);
     }
     s_effect_texture_count = 0;
     s_effect_room = NULL;
@@ -3015,8 +2878,27 @@ static unsigned effect_word(const uint8_t *p) {
     return p[0] | (unsigned)p[1] << 8;
 }
 
+/* Hold an effect's picture in texture memory: 1, or 0 (logged) when there's no room. */
+static int effect_texture_hold(EffectTexture *texture) {
+    const PeTexRequest request = {
+        .struct_size = sizeof request, .owner = "pe_re_play", .tag = "room effect", .scope = PE_TEX_SCOPE_ROOM,
+        .flags = PE_TEX_FLAG_ALLOW_SUBPAGE, .bpp = PE_TEX_4BPP, .tex_w = (int)texture->words,
+        .tex_h = (int)texture->height, .pixels = texture->pixels, .clut_count = (int)texture->palette_count,
+        .cluts = texture->colours,
+    };
+    if (!pe_tex_hold(&texture->hold, &request)) {
+        pe_mod_log("pe_re_play", "No texture memory for room effect 0x%02x: %s", texture->id, pe_tex_why_not());
+        return 0;
+    }
+    if (s_trace_scene)
+        pe_mod_log("pe_re_play", "Effect %02x in texture memory: %ux%u, page word 0x%04x at %u,%u, palette word 0x%04x",
+                   texture->id, texture->words, texture->height, texture->hold.at.tpage, texture->hold.at.u_offset,
+                   texture->hold.at.v_offset, texture->hold.at.clut_base);
+    return 1;
+}
+
 static void load_effect_texture(EffectTexture *texture, const PeImpRoomLogic *logic, const PeReEffect *effect) {
-    uint16_t cropped[64 * (EFFECT_PIXEL_END - EFFECT_FIRST_ROW)];
+    static uint16_t cropped[64 * PE_TEX_PAGE_H];
     const uint8_t *colours_bytes, *pixel_bytes;
     unsigned w, h, palettes;
     if (effect->common.page) {
@@ -3040,7 +2922,7 @@ static void load_effect_texture(EffectTexture *texture, const PeImpRoomLogic *lo
         bottom = bottom >= 256 ? 256 : bottom + 1;
         w = (right - left) / 4;
         h = bottom - top;
-        if (h > EFFECT_PIXEL_END - EFFECT_FIRST_ROW) return;
+        if (h > PE_TEX_PAGE_H) return;
         for (unsigned row = 0; row < h; row++) {
             const uint8_t *source = effect->common.page + (top + row) * 256 + left / 2;
             for (unsigned col = 0; col < w; col++) cropped[row * w + col] = effect_word(source + col * 2);
@@ -3063,53 +2945,32 @@ static void load_effect_texture(EffectTexture *texture, const PeImpRoomLogic *lo
         pixel_bytes = image + 12;
         colours_bytes = tim + 20;
     }
-    if (w > 64) return;
-    for (unsigned i = 0; i < EFFECT_PAGES; i++) {
-        const unsigned v = EFFECT_FIRST_ROW + s_effect_pages[i].height, p = s_effect_pages[i].palettes;
-        if (v + h > EFFECT_PIXEL_END || p + palettes > 256 - EFFECT_CLUT_Y) continue;
-        RECT reserved = {s_effect_page_x[i], EFFECT_PAGE_Y + v, 64, h};
-        RECT clut = {s_effect_page_x[i], EFFECT_PAGE_Y + EFFECT_CLUT_Y + p, 16, palettes};
-        if (field_area_used(&reserved, 0) || field_area_used(&clut, 0) || !empty_texture_area(&reserved) ||
-            !empty_texture_area(&clut)) continue;
-        const size_t frames = texture->asset.frame_count * 8, sprites = texture->asset.sprite_count * 4;
-        const size_t pixel_bytes_count = (size_t)w * h * sizeof(uint16_t);
-        texture->frame_data = malloc(frames + sprites + pixel_bytes_count + palettes * 16 * sizeof(uint16_t));
-        if (!texture->frame_data) return;
-        memcpy(texture->frame_data, texture->asset.frames, frames);
-        memcpy(texture->frame_data + frames, texture->asset.sprites, sprites);
-        texture->asset.frames = texture->frame_data;
-        texture->asset.sprites = texture->frame_data + frames;
-        texture->asset.tim = NULL;
-        RECT pixels = {s_effect_page_x[i], EFFECT_PAGE_Y + v, w, h};
-        uint16_t *saved_pixels = (uint16_t *)(texture->frame_data + frames + sprites);
-        uint16_t *colours = saved_pixels + w * h;
-        memcpy(saved_pixels, pixel_bytes, pixel_bytes_count);
-        texture->pixels = saved_pixels;
-        texture->colours = colours;
-        for (unsigned c = 0; c < palettes * 16; c++) {
-            const unsigned rgb = effect_word(colours_bytes + c * 2);
-            colours[c] = effect->common.page ? rgb : rgb ? rgb | 0x8000 : 0;
-        }
-        DrawSync(0);
-        LoadImage(&pixels, saved_pixels);
-        LoadImage(&clut, colours);
-        DrawSync(0);
-        texture->width = w * 4;
-        texture->height = h;
-        texture->v = v;
-        texture->palette = clut.y;
-        texture->palette_count = palettes;
-        texture->page = i;
-        s_effect_pages[i].height += h;
-        s_effect_pages[i].palettes += palettes;
-        if (s_trace_scene)
-            pe_mod_log("pe_re_play", "Effect %02x VRAM pixels %d,%d %dx%d palette %d,%d %dx%d",
-                       texture->id, pixels.x, pixels.y, pixels.w, pixels.h, clut.x, clut.y, clut.w, clut.h);
-        return;
+    if (!w || w > 64 || !h || h > PE_TEX_PAGE_H || !palettes || palettes > PE_TEX_PALETTES_MAX) return;
+    const size_t frames = texture->asset.frame_count * 8, sprites = texture->asset.sprite_count * 4;
+    const size_t pixel_bytes_count = (size_t)w * h * sizeof(uint16_t);
+    texture->frame_data = malloc(frames + sprites + pixel_bytes_count + palettes * 16 * sizeof(uint16_t));
+    if (!texture->frame_data) return;
+    memcpy(texture->frame_data, texture->asset.frames, frames);
+    memcpy(texture->frame_data + frames, texture->asset.sprites, sprites);
+    texture->asset.frames = texture->frame_data;
+    texture->asset.sprites = texture->frame_data + frames;
+    texture->asset.tim = NULL;
+    uint16_t *saved_pixels = (uint16_t *)(texture->frame_data + frames + sprites);
+    uint16_t *colours = saved_pixels + w * h;
+    memcpy(saved_pixels, pixel_bytes, pixel_bytes_count);
+    for (unsigned c = 0; c < palettes * 16; c++) {
+        const unsigned rgb = effect_word(colours_bytes + c * 2);
+        colours[c] = effect->common.page ? rgb : rgb ? rgb | 0x8000 : 0;
     }
+    texture->pixels = saved_pixels;
+    texture->colours = colours;
+    texture->words = w;
+    texture->height = h;
+    texture->palette_count = palettes;
+    if (effect_texture_hold(texture)) texture->width = w * 4;
 }
 
-static const EffectTexture *effect_texture(const PeReEffect *effect) {
+static EffectTexture *effect_texture(const PeReEffect *effect) {
     for (unsigned i = 0; i < s_effect_texture_count; i++)
         if (s_effect_textures[i].id == effect->id && s_effect_textures[i].common_palette == effect->common.palette)
             return &s_effect_textures[i];
@@ -3118,7 +2979,7 @@ static const EffectTexture *effect_texture(const PeReEffect *effect) {
 
 void pe_re_stage_set_effects(const PeImpRoomLogic *logic, const PeReEffect *effects, int count) {
     if (logic != s_effect_room) {
-        clear_effects(1);
+        clear_effects();
         s_effect_room = logic;
     }
     for (int i = 0; i < count; i++) {
@@ -3155,8 +3016,13 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
     for (int i = 0; i < s_effect_count; i++) {
         const PeReEffect *e = &s_effects[i];
         if (e->hidden) continue;
-        const EffectTexture *texture = effect_texture(e);
+        EffectTexture *texture = effect_texture(e);
         if (!texture || !texture->width) continue;
+        if (!pe_tex_held(&texture->hold) && !effect_texture_hold(texture)) {
+            texture->width = 0;                      /* the host took it back and has no room now */
+            continue;
+        }
+        const PeTexPlacement *at = &texture->hold.at;
         double screen[3];
         double x = e->x, y = e->y, z = e->z;
         if ((e->attachment & 0xe0) == 0xc0) {
@@ -3214,17 +3080,16 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             q->tag.length = 9;
             q->color.bytes.r = q->color.bytes.g = q->color.bytes.b = shade;
             q->color.bytes.code = 0x2e;
-            const unsigned page_x = s_effect_page_x[texture->page];
-            q->tpage = (page_x / 64) | (EFFECT_PAGE_Y / 256 << 4) | (1 << 5);
-            q->clut = ((texture->palette + (palette < texture->palette_count ? palette : 0)) << 6) | page_x / 16;
+            q->tpage = pe_tex_face_page(at, 1u << 5, 0);   /* 4-bit, additive */
+            q->clut = pe_tex_face_clut(at, palette < texture->palette_count ? (int)palette : 0, 0);
             q->x0 = q->x2 = x;
             q->x1 = q->x3 = right;
             q->y0 = q->y1 = y;
             q->y2 = q->y3 = bottom;
-            q->u0 = q->u2 = sprite.u;
-            q->u1 = q->u3 = sprite.u + w;
-            q->v0 = q->v1 = texture->v + sprite.v;
-            q->v2 = q->v3 = texture->v + sprite.v + h;
+            q->u0 = q->u2 = at->u_offset + sprite.u;
+            q->u1 = q->u3 = at->u_offset + sprite.u + w;
+            q->v0 = q->v1 = at->v_offset + sprite.v;
+            q->v2 = q->v3 = at->v_offset + sprite.v + h;
             const int depth = (int)screen[2];
             link_quad(&ordering[depth > FIELD_UI_OT_LAST ? depth : FIELD_UI_OT_LAST + 1], q);
         }
@@ -3357,7 +3222,7 @@ static int on_background(void *ctx, void *user) {
         link_quad(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], &quads[0]);
         link_quad(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], &quads[1]);
         /* D8: the room's effects and its foreground in front of the battle, as in the field (the
-         * enemy packs keep out of their VRAM: pe_re_stage_vram_reserved) */
+         * effects and the enemy packs are both in texture memory, so neither overwrites the other) */
         draw_effects((RenderNativeTag *)b->ordering, b->slot, 128);
         if (s_foreground) shift_masks(b->slot, 0, 0, 0);  /* a battle's picture doesn't shake */
         if (s_foreground)
@@ -3464,7 +3329,7 @@ static int on_scene(void *ctx, void *user) {
     s_shadow_count = 0;
     free_door_meshes();
     clear_player_clip();
-    clear_effects(0);
+    clear_effects();
     clear_field_texture();
     if (s_masks) DrawSync(0);
     free_masks();
@@ -3488,7 +3353,7 @@ void pe_re_stage_hide(void) {
     restore_room_light();
     clear_climb();
     clear_player_clip();
-    clear_effects(1);
+    clear_effects();
     clear_field_texture();
     if (s_original_picture) {
         RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
@@ -3832,7 +3697,7 @@ void pe_re_stage_shutdown(void) {
     s_shadow_count = 0;
     free_door_meshes();
     clear_player_clip();
-    clear_effects(1);
+    clear_effects();
     clear_field_texture();
     for (unsigned kind = 0; kind < FIELD_MESH_KINDS; kind++)
         if (s_field_mesh[kind].tried) free_field_mesh(kind);
@@ -3843,34 +3708,6 @@ void pe_re_stage_shutdown(void) {
     s_backdrop.armed = 0;
     free(s_picture);
     s_picture = NULL;
-}
-
-/* G2: the VRAM the room's drawing uses now, so a battle's enemy packs keep out of it: the picture,
- * the effect pages in use and their palettes, the field meshes' texture and palettes. Returns how
- * many rectangles (x, y, w, h) went to `out`, at most `max`. */
-int pe_re_stage_vram_reserved(int *out, int max) {
-    int n = 0;
-#define RESERVE(X, Y, W, H) do { if (n < max) { out[n * 4] = (X), out[n * 4 + 1] = (Y), out[n * 4 + 2] = (W), out[n * 4 + 3] = (H); n++; } } while (0)
-    if (!s_show) return 0;
-    RESERVE(VRAM_X, VRAM_Y, PIC_W, PIC_H);
-    for (int i = 0; i < EFFECT_PAGES; i++)
-        if (s_effect_pages[i].height) {
-            RESERVE(s_effect_page_x[i], EFFECT_PAGE_Y + EFFECT_FIRST_ROW, 64, (int)s_effect_pages[i].height);
-            RESERVE(s_effect_page_x[i], EFFECT_PAGE_Y + EFFECT_CLUT_Y, 16, (int)s_effect_pages[i].palettes);
-        }
-    /* During a battle (s_backdrop armed/on), field enemy meshes are not drawn and backdrop_off(1)
-     * restores s_field_textures after battle ends, so release those pages for battle enemy packs. */
-    if (!s_backdrop.on && !s_backdrop.armed) {
-        for (int i = 0; i < FIELD_TEXTURE_SLOTS; i++) {
-            const FieldTexture *texture = &s_field_textures[i];
-            if (!texture->columns) continue;
-            for (unsigned c = 0; c < texture->columns; c++)
-                RESERVE(texture->column[c].x, texture->column[c].y, texture->column[c].w, texture->column[c].h);
-            RESERVE(texture->palette.x, texture->palette.y, texture->palette.w, texture->palette.h);
-        }
-    }
-#undef RESERVE
-    return n;
 }
 
 /* The backdrop's mapping: room = room_at_start + (host - anchor) * k, with the anchor where Aya

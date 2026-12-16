@@ -155,8 +155,8 @@ typedef struct ReHost {
     int (*write_report)(const char *text, const void *progress, size_t size, char *where, size_t n);
     /* Optional. Whether a room point (x, z, standing on `y`) is in the current camera's picture. */
     int (*in_view)(double x, double y, double z);
-    /* Optional. The VRAM the room's drawing uses now, as (x, y, w, h) rectangles into `out` (at most
-     * `max`): a battle's own textures keep out of it (docs/RE_PLAY_BATTLES.md, G2). Returns how many. */
+    /* Retired, NULL: the room's textures are in texture memory now (pe_tex_api.h), and so are a battle's
+     * enemy packs, so they can't overwrite each other (docs/RE_PLAY_BATTLES.md, G2). Kept for the layout. */
     int (*vram_reserved)(int *out, int max);
     /* Optional. In battle: a host position to the room's (to_room) or back, by the backdrop's
      * mapping. 0, or -1 with no battle backdrop. */

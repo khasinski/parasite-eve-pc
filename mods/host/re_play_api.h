@@ -102,8 +102,8 @@ typedef struct PeRePlayApi {
     /* Optional. The room's bounds in room units, from its colliders (a battle fought off the host
      * room's map has to fit them: docs/RE_PLAY_BATTLES.md, D14). 0, or -1 while no room is up. */
     int (*room_extent)(double *x0, double *z0, double *x1, double *z1);
-    /* Optional. The VRAM the room's drawing uses now, as (x, y, w, h) rectangles into `out` (at most
-     * `max`): a battle's own textures keep out of it (G2). Returns how many, 0 when there's none. */
+    /* Retired: always 0. The room's textures and a battle's enemy packs are both in texture memory now
+     * (pe_tex_api.h), so neither can overwrite the other (G2). Kept for the layout. */
     int (*vram_reserved)(int *out, int max);
     /* Optional: the battle director (docs/RE_PLAY_BATTLES.md, layer 2), owned by RE play. The
      * adapter drives it; RE play steps its grace in the field. Slots are the room's enemy slots. */
