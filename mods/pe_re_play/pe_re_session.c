@@ -411,6 +411,10 @@ int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *
     return 0;
 }
 
+int pe_re_session_picture_camera(const PeReSession *s) {
+    return s->picture_held > 0 ? s->picture_held - 1 : s->camera;
+}
+
 int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint32_t room, int camera, double x,
                         double z, int facing, char *why, size_t n) {
     if (!s->game) { snprintf(why, n, "no session"); return -1; }
@@ -423,6 +427,7 @@ int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint3
     w[PE_RE_WORK_CUT] = (int16_t)camera;
     if (load(s, store, stage, room, why, n)) return -1;
     s->camera = s->run.ran ? s->run.camera : camera;
+    s->run.picture_kept = s->picture_held = 0;             /* GAME.C draws the room's cut afresh (Bg_chg_flg 1) */
     pe_re_session_place(s, x, z, facing);
     return 0;
 }
@@ -618,6 +623,7 @@ camera:
     else if (r->cut_swapped && camera >= 0 && camera < 256) camera = r->cut_to[camera];
     if (camera == s->camera) return PE_RE_STAY;
     s->camera = camera;
+    s->run.picture_kept = s->picture_held = 0;             /* Cut_check: Next_cut_no moves, Bg_draw follows */
     return PE_RE_CAMERA;
 }
 
@@ -695,9 +701,11 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         if (c == PE_RE_SAID || c == PE_RE_ZONE) { s->run.naot_on = 0; return c; }
     }
     s->run.naot_on = 0;
-    if (s->run.ran && s->run.camera != s->camera) {        /* a script cut to another camera */
-        s->camera = s->run.camera;
-        return PE_RE_CAMERA;
+    if (s->run.ran && (s->run.camera != s->camera || (s->picture_held && !s->run.picture_kept))) {
+        const int shown = pe_re_session_picture_camera(s);
+        s->camera = s->run.camera;                         /* a script cut to another camera */
+        s->picture_held = s->run.picture_kept ? shown + 1 : 0;   /* with 0x80 the picture and view stay (SCE1.C) */
+        if (!s->picture_held) return PE_RE_CAMERA;
     }
     const int m = s->run.message;
     s->run.message = -1;

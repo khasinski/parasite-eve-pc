@@ -40,7 +40,7 @@
 0x26	matched
 0x27	matched
 0x28	matched	the extreme battle mode has no use here
-0x29	approximate	the 0x80 bit (Bg_chg_flg, a background change) is not used
+0x29	matched	with 0x80 the camera number moves on and the picture and view stay (Bg_chg_flg cleared), until the next cut change
 0x2A	matched	Main.Bg_chg_flg is not kept; the camera change redraws the background anyway
 0x2B	approximate	no Stop_flg: the game stops the works while the message shows
 0x2C	matched	the record becomes zone id ins[1]; a zone or aot_reset that held the id is replaced
@@ -106,7 +106,7 @@
 0x6A	approximate	not compared line by line yet
 0x6B	approximate	not compared line by line yet
 0x6C	approximate	not compared line by line yet
-0x6D	approximate	not compared line by line yet
+0x6D	matched	drawn as MAIN.C Swap_Cbuff loads it: the picture down Scrl_y lines, the bottom of the room's scroll picture (pScrl) above it (re_host screen_scroll)
 0x6E	matched	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*
 0x6F	approximate	not compared line by line yet
 0x70	approximate	not compared line by line yet

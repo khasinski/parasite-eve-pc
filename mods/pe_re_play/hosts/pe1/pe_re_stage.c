@@ -73,6 +73,8 @@ typedef struct RoomMaskPacket {
     RenderTexturedQuad quad[2];
     uint16_t depth;
     int16_t shift[2][2];                 /* per draw slot: how far it is moved now (shake, line moves) */
+    int16_t scrolled[2];                 /* per draw slot: the background scroll its texture rows follow */
+    uint8_t off[2];                      /* per draw slot: scrolled below the screen */
 } RoomMaskPacket;
 
 static const char *s_store;
@@ -98,6 +100,14 @@ static int s_shake[2];
 static int s_lines_on;
 static int16_t s_line_dx[RE_LINES], s_line_dy[RE_LINES];
 static RenderTexturedQuad s_line_quads[2][2 * FIELD_H];
+/* The scripts' background scroll (re_host screen_scroll, RE2 Sce_scr_move as Swap_Cbuff loads it): the
+ * picture in texture memory is the room's picture moved down s_scroll_rows lines, with the bottom of
+ * the room's scroll picture above it. Forgotten (0) whenever the plain picture goes back up, so the
+ * next call puts the scroll back. */
+static int s_scroll_rows;
+static const uint8_t *s_scroll_above;
+static uint16_t *s_scroll_pixels;
+static void forget_scroll(void) { s_scroll_rows = 0, s_scroll_above = NULL; }
 /* Actor floor shadows (re_host set_shadows, RE2 Kage_set): feathered 8-triangle subtractive ovals. */
 #define SHADOW_SEGMENTS 8
 typedef struct {
@@ -967,6 +977,7 @@ static void backdrop_off(int restore) {
             DrawSync(0);
             LoadImage(&r, (void *)pages);
             DrawSync(0);
+            forget_scroll();
         }
     }
     free(s_backdrop.saved_pages);
@@ -1002,6 +1013,7 @@ static void backdrop_on(const FieldActor *aya) {
     }
     LoadImage(&r, s_picture);
     DrawSync(0);
+    forget_scroll();
     s_backdrop.on = 1;
 }
 
@@ -1175,6 +1187,8 @@ static int build_masks(const PeImpImageSet *set, const PeImpRoomView *view, Room
             picture_quad(&packet->quad[0], x, y, end_x, end_y);
             packet->quad[1] = packet->quad[0];
             memset(packet->shift, 0, sizeof packet->shift);
+            memset(packet->scrolled, 0, sizeof packet->scrolled);
+            memset(packet->off, 0, sizeof packet->off);
             packet->depth = (uint16_t)bucket;
             for (int row = y; row < end_y; row++) memset(depths + row * PIC_W + x, 0xff, width);
             x = end_x - 1;
@@ -1222,6 +1236,7 @@ static void install_picture(const uint8_t *rgb, uint16_t *pix, const PeImpImageS
     }
     LoadImage(&r, pix);
     DrawSync(0);                                     /* retires packets for the previous view */
+    forget_scroll();                                 /* Bg_draw puts the whole picture up first */
     free(s_picture);
     s_picture = pix;                                 /* kept for a battle backdrop */
     free_masks();
@@ -1510,6 +1525,7 @@ void pe_re_stage_movie_stop(void) {
     if (!s_movie.stream) return;
     if (s_movie.native_picture) upload_movie_picture(s_movie.native_picture);
     else if (s_show && s_picture) upload_movie_picture(s_picture);
+    forget_scroll();
     clear_movie();
 }
 
@@ -1778,10 +1794,19 @@ static void line_move(int line, int *dx, int *dy) {
 
 /* A slot's foreground masks to (dx, dy) from where they were built, each also by the line move at its
  * middle row when `lines` is set. */
-static void shift_masks(int slot, int dx, int dy, int lines) {
+static void shift_masks(int slot, int dx, int dy, int lines, int scroll) {
     for (size_t i = 0; i < s_mask_count; i++) {
         RoomMaskPacket *m = &s_masks[i];
-        int tx = dx, ty = dy;
+        RenderTexturedQuad *q = &m->quad[slot];
+        /* the last picture row it samples, as built (texture rows are 8 bits: they wrap) */
+        const int bottom = ((q->v2 > q->v0 ? q->v2 : q->v0) - m->scrolled[slot]) & 0xFF;
+        if (scroll != m->scrolled[slot]) {                 /* its picture rows sit `scroll` lower in VRAM now */
+            const int by = scroll - m->scrolled[slot];
+            q->v0 = (u8)(q->v0 + by), q->v1 = (u8)(q->v1 + by), q->v2 = (u8)(q->v2 + by), q->v3 = (u8)(q->v3 + by);
+            m->scrolled[slot] = (int16_t)scroll;
+        }
+        m->off[slot] = bottom + scroll > 255;              /* past the page: below the screen anyway */
+        int tx = dx, ty = dy + scroll;
         if (lines && s_lines_on) {
             int lx, ly;
             const int mid = ((int16_t)m->quad[slot].y0 + (int16_t)m->quad[slot].y2) / 2 - m->shift[slot][1] + PIC_TOP;
@@ -3406,9 +3431,10 @@ static int on_background(void *ctx, void *user) {
         /* D8: the room's effects and its foreground in front of the battle, as in the field (the
          * effects and the enemy packs are both in texture memory, so neither overwrites the other) */
         draw_effects((RenderNativeTag *)b->ordering, b->slot, 128);
-        if (s_foreground) shift_masks(b->slot, 0, 0, 0);  /* a battle's picture doesn't shake */
+        if (s_foreground) shift_masks(b->slot, 0, 0, 0, 0);   /* a battle's picture doesn't shake or scroll */
         if (s_foreground)
             for (size_t i = 0; i < s_mask_count; i++) {
+                if (s_masks[i].off[b->slot]) continue;
                 RenderTexturedQuad *m = &s_masks[i].quad[b->slot];
                 m->color.bytes.r = m->color.bytes.g = m->color.bytes.b = 128;
                 link_quad(&((RenderNativeTag *)b->ordering)[s_masks[i].depth], m);
@@ -3468,8 +3494,9 @@ static int on_background(void *ctx, void *user) {
     if (!s_hold) draw_effects(ordering, b->slot, shade);
     if ((s_placement_markers || s_placement_meshes) && !s_hold) draw_placement_markers(ordering, b->slot, shade);
     if (s_foreground) {
-        shift_masks(b->slot, s_shake[0], s_shake[1], 1);
+        shift_masks(b->slot, s_shake[0], s_shake[1], 1, s_scroll_rows);
         for (size_t i = 0; i < s_mask_count; i++) {
+            if (s_masks[i].off[b->slot]) continue;
             RenderTexturedQuad *m = &s_masks[i].quad[b->slot];
             m->color.bytes.r = m->color.bytes.g = m->color.bytes.b = shade;
             link_quad(&ordering[s_masks[i].depth], m);
@@ -3531,6 +3558,9 @@ void pe_re_stage_hide(void) {
     memset(s_fade, 0, sizeof s_fade);
     s_shake[0] = s_shake[1] = 0;
     s_lines_on = 0;
+    forget_scroll();
+    free(s_scroll_pixels);
+    s_scroll_pixels = NULL;
     s_shadow_count = 0;
     free_door_meshes();
     s_room_light.active = 0;
@@ -3826,6 +3856,30 @@ void pe_re_stage_scene_controls(int locked, int move_mode) {
 void pe_re_stage_fade(int shade, int curtain, int hold) { s_shade = shade, s_curtain = curtain, s_hold = hold; }
 
 void pe_re_stage_screen_shake(int dx, int dy) { s_shake[0] = dx, s_shake[1] = dy; }
+
+/* Swap_Cbuff's two loads: screen lines 0 .. rows-1 from the scroll picture's last `rows` lines, the rest
+ * from the picture's first 240 - rows. A colour of 0 is kept black and opaque, as in install_picture. */
+void pe_re_stage_screen_scroll(int rows, const uint8_t *above) {
+    rows = rows < 0 ? 0 : rows > PIC_H ? PIC_H : rows;
+    if (!rows) above = NULL;
+    if (!s_show || !s_picture || s_backdrop.on || s_movie.stream) return;
+    if (rows == s_scroll_rows && above == s_scroll_above) return;
+    RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
+    if (rows && !s_scroll_pixels && !(s_scroll_pixels = malloc(PIC_W * PIC_H * sizeof *s_scroll_pixels))) return;
+    if (rows) {
+        for (int y = 0; y < rows; y++)
+            for (int x = 0; x < PIC_W; x++) {
+                const uint8_t *p = above ? above + 2 * ((size_t)(PIC_H - rows + y) * PIC_W + x) : NULL;
+                const uint16_t v = p ? (uint16_t)(p[0] | p[1] << 8) : 0;
+                s_scroll_pixels[y * PIC_W + x] = v ? v : 0x8000;
+            }
+        memcpy(s_scroll_pixels + rows * PIC_W, s_picture, (size_t)(PIC_H - rows) * PIC_W * sizeof *s_scroll_pixels);
+    }
+    DrawSync(0);
+    LoadImage(&r, rows ? s_scroll_pixels : s_picture);
+    DrawSync(0);
+    s_scroll_rows = rows, s_scroll_above = above;
+}
 
 void pe_re_stage_screen_lines(const int16_t *dx, const int16_t *dy) {
     s_lines_on = dx && dy;

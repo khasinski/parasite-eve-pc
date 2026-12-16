@@ -352,6 +352,9 @@ typedef struct {
     int camera, camera_old;                    /* the camera now (the caller keeps it current), the last */
     int camera_lock;                           /* the scripts hold the camera: zones don't switch it */
     int bg_drawn, bg_camera;                   /* STAT_BG_JUST_DRAWN's ticks left, the camera it last saw */
+    int picture_kept;                          /* Cut_chg with 0x80: the camera number moved on, the picture and
+                                                * view stayed (SCE1.C clears Bg_chg_flg, so Swap_Cbuff draws no
+                                                * new background) until the next real cut change */
     uint8_t cut_swapped;                       /* cut_replace has run: cut_to / cut_from below hold */
     uint8_t cut_to[256], cut_from[256];        /* cut_replace's camera swaps in the switch zones, both ways */
     uint16_t cut_be[PE_RE_CUT_ZONES];          /* cut_be_set: switch zone n (RVD order) on or off, 0x100 | its
@@ -446,8 +449,15 @@ int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);
 /* Sce_line_main this tick: 1 when line `line` (0-239) is drawn from `dy` lines down, `dx` pixels over. */
 int pe_re_scd_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);
 
-/* Composed scanline offset for the renderer: Sce_line_main plus Sce_scr_move and Mizu_div_set ripples. */
+/* Composed scanline offset for the renderer: Sce_line_main plus Mizu_div_set ripples. */
 int pe_re_scd_screen_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);
+
+/* Sce_scr_move as MAIN.C Swap_Cbuff draws it: the room's picture moved down `rows` lines (0-240), and
+ * the screen's top `rows` lines filled from the bottom of the room's scroll picture (RDT section 15,
+ * pScrl: 320 x 240 PS1 15-bit pixels, little-endian). `above` gets that picture, or NULL when the room
+ * has none (those lines then stay black). Returns the rows, 0 when the background isn't scrolled. */
+#define PE_RE_SCROLL_PICTURE_BYTES (320u * 240u * 2u)
+int pe_re_scd_scroll(const PeImpRoomLogic *logic, const PeReScdRun *run, const uint8_t **above);
 
 /* Resolved floor shadow for an actor (RE2 Kage_set): subtractive darkness rgb, oval half-extents
  * half_x/half_z, center (x, y, z) on the actor's floor including rotated (off_x, off_z), and facing dir. */

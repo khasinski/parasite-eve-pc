@@ -687,6 +687,110 @@ static void test_partner_walk(void) {
     printf("ok: the partner walks on plc_dest\n");
 }
 
+/* SCE1.C Cut_chg: bit 7 clears Bg_chg_flg after Cut_chg_main, so Cut_no moves on (the zones and the
+ * scripts go by it) while Swap_Cbuff draws no new background and sets no new view. */
+static void test_cut_chg_keeps_picture(void) {
+    static const uint8_t kept[] = {
+        0x09, 0x0A, 1, 0, 0x29, 0x83,                               /* a frame on: Cut_chg 3 | 0x80 */
+        0x09, 0x0A, 1, 0, 0x29, 0x03,                               /* a frame on: a plain Cut_chg 3 */
+    };
+    PeImpRoomLogic *room = script_room(kept, sizeof kept);
+    CHECK(room);
+    if (!room) return;
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.logic = room;
+    pe_re_scd_run(room, &s.progress.flags, NULL, &s.run);
+    CHECK(s.camera == 0 && s.run.camera == 0);
+    CHECK(pe_re_session_tick(&s) != PE_RE_CAMERA);                 /* Cut_chg 0x83: no new picture */
+    CHECK(s.run.camera == 3 && s.run.camera_lock && s.run.picture_kept);
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_STATUS, PE_RE_STAT_BG_JUST_DRAWN));   /* still set */
+    CHECK(s.camera == 3 && pe_re_session_picture_camera(&s) == 0);   /* the number moved, camera 0's picture */
+    /* the next plain cut puts its picture up, even to the number already there */
+    CHECK(pe_re_session_tick(&s) == PE_RE_CAMERA && s.camera == 3 && pe_re_session_picture_camera(&s) == 3);
+    free(room);
+
+    static const uint8_t plain[] = {0x29, 0x83, 0x29, 0x02};        /* kept, then a plain Cut_chg 2 */
+    room = script_room(plain, sizeof plain);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.camera == 2 && run.camera_old == 3 && !run.picture_kept);
+    free(room);
+
+    static const uint8_t back[] = {0x29, 0x83, 0x2A};              /* kept, then Cut_old */
+    room = script_room(back, sizeof back);
+    CHECK(room);
+    if (!room) return;
+    memset(&flags, 0, sizeof flags);
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.camera == 0 && !run.picture_kept && !run.camera_lock);
+    free(room);
+    printf("ok: Cut_chg with 0x80 keeps the picture\n");
+}
+
+/* A script room whose RDT also has a scroll picture (section 15, pScrl): row r filled with r + 1. */
+static PeImpRoomLogic *scroll_room(const uint8_t *code, size_t n) {
+    enum { SCRIPT_AT = 100, PICTURE_AT = 1024 };
+    const size_t size = PICTURE_AT + PE_RE_SCROLL_PICTURE_BYTES;
+    uint8_t *rdt = calloc(1, size);
+    if (!rdt) return NULL;
+    rdt[8 + 17 * 4] = SCRIPT_AT;
+    rdt[8 + 15 * 4] = PICTURE_AT & 0xFF, rdt[8 + 15 * 4 + 1] = PICTURE_AT >> 8;
+    const size_t end = 4 + n + 2;
+    const uint8_t head[] = { 4, 0, (uint8_t)end, 0 };
+    memcpy(rdt + SCRIPT_AT, head, 4);
+    memcpy(rdt + SCRIPT_AT + 4, code, n);
+    rdt[SCRIPT_AT + 4 + n] = 0x01;
+    rdt[SCRIPT_AT + end] = 0x01;
+    for (unsigned r = 0; r < 240; r++)
+        for (unsigned x = 0; x < 320; x++) rdt[PICTURE_AT + 2 * (r * 320 + x)] = (uint8_t)(r + 1);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    PeImpRoomLogic *logic = NULL;
+    if (builder && !pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)size)) logic = pe_imp_logic_finish(builder);
+    free(rdt);
+    return logic;
+}
+
+/* SCE2.C Sce_scr_move as MAIN.C Swap_Cbuff draws it: the picture down Scrl_y lines, the scroll picture's
+ * bottom rows above it; not the picture wrapped round on itself. */
+static void test_background_scroll(void) {
+    static const struct { int16_t y; int rows; } k[] = {{80, 80}, {0, 0}, {-5, 0}, {300, 240}};
+    for (size_t i = 0; i < sizeof k / sizeof *k; i++) {
+        const uint8_t code[] = {0x6D, 0, (uint8_t)(k[i].y & 0xFF), (uint8_t)((uint16_t)k[i].y >> 8)};
+        PeImpRoomLogic *room = script_room(code, sizeof code);
+        CHECK(room);
+        if (!room) continue;
+        PeReFlags flags = {0};
+        static PeReScdRun run;
+        memset(&run, 0, sizeof run);
+        pe_re_scd_run(room, &flags, NULL, &run);
+        const uint8_t *above = (const uint8_t *)1;
+        CHECK(pe_re_scd_scroll(room, &run, &above) == k[i].rows && !above);   /* this room has no pScrl */
+        for (unsigned line = 0; line < PE_RE_LINES; line++) CHECK(!pe_re_scd_screen_line(&run, line, NULL, NULL));
+        free(room);
+    }
+    static const uint8_t code[] = {0x6D, 0, 0x50, 0};               /* Scrl_y 80 */
+    PeImpRoomLogic *room = scroll_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, NULL, &run);
+    const uint8_t *above = NULL;
+    CHECK(pe_re_scd_scroll(room, &run, &above) == 80 && above);
+    if (above) CHECK(above[0] == 1 && above[2 * 320 * 239] == 240);   /* rows 0 and 239 of the picture */
+    CHECK(pe_re_scd_scroll(room, NULL, &above) == 0 && !above);
+    free(room);
+    printf("ok: the background scroll as Swap_Cbuff draws it\n");
+}
+
 static void test_kendo_player_control(const char *store) {
     static PeReSession s;
     char why[128] = "";
@@ -2322,11 +2426,12 @@ static void test_enemy_routines(void)
     for (int i = 0; i < 65; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
     CHECK(!(run.works[2][PE_RE_MEMBER_SCE_FREE0] & 0x10));
 
-    /* 4. Sce_scr_move and Mizu_div_set compose into pe_re_scd_screen_line. */
+    /* 4. Mizu_div_set composes into pe_re_scd_screen_line; Sce_scr_move doesn't (Swap_Cbuff draws it from
+     * a second picture: pe_re_scd_scroll). */
     run.looks.scroll_set = 1;
     run.looks.scroll_y = 20;
     int ldx = 0, ldy = 0;
-    CHECK(pe_re_scd_screen_line(&run, 10, &ldx, &ldy) && ldy == 20);
+    CHECK(!pe_re_scd_screen_line(&run, 10, &ldx, &ldy) && pe_re_scd_scroll(logic, &run, NULL) == 20);
     run.looks.scroll_set = 0;
     run.looks.scroll_y = 0;
     run.looks.mizu_div = 16;
@@ -2882,6 +2987,8 @@ int main(int argc, char **argv) {
     test_travel_routines();
     test_partner_em_set();
     test_partner_walk();
+    test_cut_chg_keeps_picture();
+    test_background_scroll();
     test_cutscene_turn();
     test_person_walk_clips();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");

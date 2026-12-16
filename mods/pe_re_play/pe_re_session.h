@@ -68,6 +68,8 @@ typedef struct {
     const PeReGame *game;
     uint32_t stage, room, player;
     int camera;
+    int picture_held;                 /* a Cut_chg with 0x80 moved `camera` on and left the picture of camera
+                                       * picture_held - 1 up (0: the picture is `camera`'s) */
     double x, z;
     int facing;
     int floor;                        /* 0 ground; floor n stands at y = -1800 * n */
@@ -137,6 +139,9 @@ int pe_re_session_start_b(PeReSession *s, const char *store, const PeReGame *g, 
 int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *g, char *why, size_t n);
 /* Load another room (a door's target): the new record replaces the old. 0 or -1. The floor is
  * left as it is: set s->floor (pe_re_floor_of) for a landing on another. */
+/* The camera whose picture and view are up: `camera`, or the one a Cut_chg with 0x80 left shown. */
+int pe_re_session_picture_camera(const PeReSession *s);
+
 int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint32_t room, int camera, double x,
                         double z, int facing, char *why, size_t n);
 /* 1 if (stage, room) is marked visited in Map_flg (PE_RE_FG_MAP), 0 otherwise. */

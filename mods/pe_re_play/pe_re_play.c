@@ -373,8 +373,8 @@ static void report_enemies(void) {
     const int n = pe_re_session_enemies(&s_session, placements, PE_RE_ENEMIES_MAX);
     const ReHost *host = re_host();
     if (host->struct_size >= offsetof(ReHost, set_mask_groups) + sizeof host->set_mask_groups &&
-        host->set_mask_groups && (unsigned)s_session.camera < PE_RE_PRI_CAMERAS)
-        host->set_mask_groups(s_session.progress.flags.bits[PE_RE_FG_PRI + s_session.camera]);
+        host->set_mask_groups && (unsigned)pe_re_session_picture_camera(&s_session) < PE_RE_PRI_CAMERAS)
+        host->set_mask_groups(s_session.progress.flags.bits[PE_RE_FG_PRI + pe_re_session_picture_camera(&s_session)]);
     if (host->struct_size >= offsetof(ReHost, set_scene_actors) + sizeof host->set_scene_actors &&
         host->set_scene_actors) {
         PeReSceneActor actors[16];
@@ -925,6 +925,11 @@ static void show_fades(int off) {
         if (off || !pe_re_scd_shake(&s_session.run, &dx, &dy)) dx = dy = 0;
         h->screen_shake(dx, dy);
     }
+    if (RE_HOST_HAS(h, screen_scroll)) {                  /* Sce_scr_move: the picture down, pScrl above it */
+        const uint8_t *above = NULL;
+        const int rows = off ? 0 : pe_re_scd_scroll(s_session.logic, &s_session.run, &above);
+        h->screen_scroll(rows, rows ? above : NULL);
+    }
     if (RE_HOST_HAS(h, screen_lines)) {
         static int16_t dx[PE_RE_LINES], dy[PE_RE_LINES];
         int any = 0;
@@ -993,8 +998,8 @@ static void apply_collision(int all) {
 static void show_room(int place) {
     char room[PE_IMP_ID_MAX], why[200] = "";
     pe_re_room_id(s_session.game->game, s_session.stage, s_session.room, room, sizeof room);
-    if (re_host()->show_room(room, s_session.logic, s_session.camera, s_session.floor, place, s_session.x, s_session.z,
-                         s_session.facing, why, sizeof why)) {
+    if (re_host()->show_room(room, s_session.logic, pe_re_session_picture_camera(&s_session), s_session.floor, place,
+                             s_session.x, s_session.z, s_session.facing, why, sizeof why)) {
         snprintf(s_status, sizeof s_status, "Stopped: %s.", why);
         pe_re_door_cancel();
         re_host()->hide_room();

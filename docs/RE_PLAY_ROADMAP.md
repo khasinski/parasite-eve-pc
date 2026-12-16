@@ -81,8 +81,12 @@ it yet. Take them in the order the playtest showed they're missed.
 
 - [x] Per-line screen moves (`pe_re_scd_line`): the picture in strips, each mask
       moved as its middle line (ReHost `screen_lines`). Not seen in game yet.
-- [x] Background scroll (Sce_scr_move): composed into `pe_re_scd_line` as
-      vertical wrap-scroll through `screen_lines` (zero extra VRAM).
+- [x] Background scroll (Sce_scr_move), as MAIN.C Swap_Cbuff draws it: the
+      picture moved down Scrl_y lines and the bottom of the room's scroll
+      picture (RDT section 15, pScrl) above it, the masks moving with the
+      picture (`pe_re_scd_scroll`, ReHost `screen_scroll`). Not seen in game yet.
+- [x] Cut_chg with 0x80: the camera number moves on (the zones and scripts go by
+      it) while the picture and view stay, as SCE1.C clears Bg_chg_flg.
 - [x] Actor shadows (Kage_set).
 - [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [x] 3D sprite effects (Sce_espr3d_on / on2): started as Sce_espr_on's sprites

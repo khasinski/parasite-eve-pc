@@ -239,6 +239,12 @@ typedef struct ReHost {
      * lights (D_LIGHTMATRIX, D_COLORMATRIX, ambient 0x44 or 0x88 with attr2 0x1000). The scripts' screen
      * fades come through screen_fade as in a room. Sent every frame of the scene; on 0 ends it. */
     void (*door_scene)(int on, const struct PeReDoorModelDraw *doors, int count);
+    /* Optional. A script's background scroll (RE2 Sce_scr_move, drawn by MAIN.C Swap_Cbuff): the room's
+     * picture moved down `rows` lines (1-240) and the screen's top `rows` lines taken from the bottom rows
+     * of `above`, the room's scroll picture (320 x 240 PS1 15-bit pixels, little-endian, row by row), or
+     * black when `above` is NULL. The foreground masks move with the picture; the actors don't. 0 for
+     * none. Sent every frame the room runs; `above` lasts until the next call. */
+    void (*screen_scroll)(int rows, const uint8_t *above);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

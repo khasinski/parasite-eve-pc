@@ -56,6 +56,8 @@ typedef struct ReHostStubState {
     int saw_fade;
     int shake_dx, shake_dy, last_shake_dx, last_shake_dy, saw_shake;
     int saw_lines, lines_nonzero;
+    int scroll_rows;                  /* screen_scroll's last rows, and whether it had a picture above */
+    const uint8_t *scroll_above;
     int rumble_small, rumble_large, saw_rumble;
     int shadow_count, saw_shadows;
     int last_shadow_work;

@@ -165,6 +165,7 @@ static void stub_screen_lines(const int16_t *dx, const int16_t *dy) {
         }
     }
 }
+static void stub_screen_scroll(int rows, const uint8_t *above) { s.scroll_rows = rows, s.scroll_above = above; }
 static void stub_set_shadows(const PeReActorShadow *shadows, int count) {
     s.shadow_count = shadows && count > 0 ? count : 0;
     if (s.shadow_count > 0) {
@@ -255,6 +256,7 @@ const ReHost *re_host(void) {
         .player_poisoned = stub_player_poisoned,
         .player_cure_poison = stub_player_cure_poison,
         .screen_lines = stub_screen_lines,
+        .screen_scroll = stub_screen_scroll,
         .set_shadows = stub_set_shadows,
         .set_room_light = stub_set_room_light,
         .set_door_models = stub_set_door_models,

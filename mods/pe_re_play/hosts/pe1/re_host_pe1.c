@@ -422,6 +422,7 @@ const ReHost *re_host(void) {
         .screen_shake = pe_re_stage_screen_shake,
         .rumble = pe_re_stage_rumble,
         .screen_lines = pe_re_stage_screen_lines,
+        .screen_scroll = pe_re_stage_screen_scroll,
         .set_shadows = pe_re_stage_set_shadows,
         .set_room_light = pe_re_stage_set_room_light,
         .set_door_models = pe_re_stage_set_door_models,

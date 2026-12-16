@@ -728,6 +728,9 @@ static int step(Vm *vm, PeReScdTask *t) {
         PeReScdRun *r = vm->run;
         const int to = code == OP_CUT_CHG ? ins[1] & 0x7F : r->camera_old;
         r->camera_old = r->camera, r->camera = to, r->camera_lock = code == OP_CUT_CHG;
+        /* bit 7 clears Bg_chg_flg after Cut_chg_main: Cut_no and Next_cut_no agree, so no Bg_draw and no
+         * Set_view. The zones and the scripts go by the new number; the picture and view stay. */
+        r->picture_kept = code == OP_CUT_CHG && (ins[1] & 0x80) && (r->picture_kept || r->camera_old != to);
         r->bg_drawn = 2, r->bg_camera = to;                  /* STAT_BG_JUST_DRAWN, which scenes wait on (4-09) */
         pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, PE_RE_STAT_BG_JUST_DRAWN, 1);
         t->pc += n;
@@ -1751,7 +1754,7 @@ static void em_routine_end(PeReScdRun *run, int slot) {
     if (!(run->scene[slot].direct && !run->scene[slot].routine)) run->scene[slot] = (PeReSceneMotion){0};
 }
 static void em_cut(PeReScdRun *run, int camera) {         /* Cut_change */
-    if (run->camera != camera) run->camera_old = run->camera, run->camera = camera;
+    if (run->camera != camera) run->camera_old = run->camera, run->camera = camera, run->picture_kept = 0;
 }
 
 /* Clip lengths assumed when the host can't say (headless runs): long enough for each routine's own frame
@@ -2448,11 +2451,6 @@ int pe_re_scd_screen_line(const PeReScdRun *run, unsigned line, int *dx, int *dy
     int rx = 0, ry = 0, hit = 0;
     if (pe_re_scd_line(run, line, &rx, &ry)) {
         hit = 1;
-    } else if (run->looks.scroll_set && run->looks.scroll_y) {
-        int src = ((int)line + (int)run->looks.scroll_y) % (int)PE_RE_LINES;
-        if (src < 0) src += (int)PE_RE_LINES;
-        ry = src - (int)line;
-        hit = ry != 0;
     }
     if (run->looks.mizu_div > 0) {
         const unsigned band = (unsigned)run->looks.mizu_div * 4u;
@@ -2497,6 +2495,21 @@ int pe_re_scd_shadows(const PeReScdRun *run, PeReActorShadow *out, int max) {
         };
     }
     return count;
+}
+
+int pe_re_scd_scroll(const PeImpRoomLogic *logic, const PeReScdRun *run, const uint8_t **above) {
+    if (above) *above = NULL;
+    if (!run || !run->looks.scroll_set) return 0;
+    /* Swap_Cbuff loads Scrl_y lines from pScrl, then 240 - Scrl_y from the picture; G.Scrl_flg (which
+     * would swap the two) is never set, Scrl_h stays 240 and Scrl_ofs_y 0. Outside 0-240 the loads'
+     * heights go negative: kept to the screen here. */
+    const int rows = run->looks.scroll_y < 0 ? 0 : run->looks.scroll_y > (int)PE_RE_LINES ? (int)PE_RE_LINES
+                                                                                          : run->looks.scroll_y;
+    uint32_t rdt_size = 0, off = 0, len = 0;
+    const uint8_t *rdt = rows && logic ? pe_imp_logic_section(logic, PE_IMP_LOGIC_RDT0, NULL, &rdt_size) : NULL;
+    if (rdt && above && !pe_imp_rdt_section(rdt, rdt_size, 15, &off, &len) && len >= PE_RE_SCROLL_PICTURE_BYTES)
+        *above = rdt + off;
+    return rows;
 }
 
 int pe_re_scd_room_light(const PeImpRoomLogic *logic, const PeReScdRun *run, int camera, PeReRoomLight *out) {
