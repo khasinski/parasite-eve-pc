@@ -54,6 +54,7 @@
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
 #include "pe_re2_decomp.h"
+#include "pe_re_esp.h"
 
 #define PE_RE_FLAG_GROUPS 40                   /* SCE1.C Flg_addr: groups 0-39 */
 #define PE_RE_FG_EX0 36                        /* ExData0-3 (36-39): the Dual Shock disc's Item_aot_set2 and
@@ -185,18 +186,23 @@ typedef struct PeReSceneActor {
     PeReActorPartEdit edit[PE_RE_ACTOR_EDITS];
 } PeReSceneActor;
 
-enum { PE_RE_EFFECT_MAX = 64 };
+enum { PE_RE_EFFECT_MAX = PE_RE_ESP_SLOTS };
+/* An effect sprite as TRANS.C draws it this frame, from ESP.C's pool (pe_re_esp.h, which runs the
+ * game's own move routines): where it is, which of its animation frames shows, and how. */
 typedef struct PeReEffect {
     int x, y, z;
-    uint16_t age, duration;
-    uint8_t id, type, handle, scale, attachment, target, loop, tagged, hidden;
-    /* Its size, as ESP.C Esp_call* and TRANS.C draw it: Mag is the script's 16-bit Bit (0x1000 is
-     * 1.0; scale above is its high byte); Transx/Transy the effect's own first move step (0x1000 when
-     * it has none); flat when that step makes it a quad in the scene (Esp_trans_3d), whose size then
-     * also grows with the camera's projection distance, else a sprite facing the camera. */
+    /* Id, Type (its palette is type >> 3), Id2 (the *2 calls' tag: handle, tagged when not 0), Mag's
+     * high byte; the work it was started on (SCE2.C Get_matrix's kind and number) */
+    uint8_t id, type, handle, scale, attachment, target, tagged, hidden;
+    uint8_t frame;                             /* Anm_cnt: the SSEQUENCE frame drawn */
+    /* Mag is the script's 16-bit Bit (0x1000 is 1.0); Transx/Transy its move step's stretch. Flat
+     * (Be_flg 0x200) is a quad in the scene (Esp_trans_3d), turned by Cdir, whose size also grows with
+     * the camera's projection distance; else a sprite facing the camera. Half (Be_flg 0x1000) draws it
+     * semi-transparent (code 0x2E) with the blend in its Tpage's abr bits; else opaque (0x2C). */
     uint16_t mag, transx, transy;
-    uint8_t flat;
-    uint8_t routine;                           /* Routine0, the ESP.C Esp_tblj index; Esp_ctrl sets it */
+    uint8_t flat, half, abr;
+    uint8_t routine;                           /* Routine0, the ESP.C Esp_tblj index now running */
+    int16_t cdir[3];
     PeImpRe2CoreEffect common;                 /* borrowed from the active session bank */
     /* On the player's (attachment 0x80 | part) or partner's (0xA0 | part) body: that RE2 part's joint
      * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.
@@ -399,8 +405,11 @@ typedef struct {
     PeReSceneMotion pl_motion[2];              /* the player's and the partner's scripted clips (works 0, 1) */
     int nenemy;
     int naot_on;
-    PeReEffect effects[PE_RE_EFFECT_MAX];
-    int effect_count;
+    /* ESP.C's effect pool, run by the scripts' Sce_espr_* commands and moved once a script tick
+     * (pe_re_esp.h). The common bank's effects it uses are looked up once and kept here; a slot's tag
+     * is the entry's index plus one (0 for the room's own effects). */
+    PeReEspPool esp;
+    struct { uint8_t used, id, palette; PeImpRe2CoreEffect effect; } esp_common[16];
     int heals;                                 /* Plc_heal run (the host's heal does it, when it has one) */
     uint8_t se_scaled, se_percent;             /* Se_vol: effects at se_percent of their volume while scaled */
     PeReFade fade[PE_RE_FADES];                /* Sce_fade_set / Sce_fade_adjust, off on entry */

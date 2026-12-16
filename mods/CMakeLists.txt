@@ -876,9 +876,12 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-aya-bodies PRIVATE import/core import/targets/pe1 pe_wardrobe)
     pe_feature_test(re-battle ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_battle_test.c
         pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c
-        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_zone.c
+        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
+    # RE2's effect pool and move routines (pe_re_esp.c, from ESP.C and ESP_R.C) against a made-up effect.
+    pe_feature_test(re-esp ${PROJECT_SOURCE_DIR}/tests/pe_re_esp_test.c pe_re_play/pe_re_esp.c)
+    target_include_directories(test-mod-re-esp PRIVATE pe_re_play)
     # The shared and guest layers linked with no host (docs/CROSS_GAME_HOSTING.md): no engine headers,
     # defines or libraries. With the mod framework's core and F1 rows, the headless RE host,
     # tests/pe_null_host.c and the test's backend are the whole host contract.

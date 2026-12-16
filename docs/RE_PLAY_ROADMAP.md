@@ -101,15 +101,14 @@ it yet. Take them in the order the playtest showed they're missed.
 - [x] Actor shadows (Kage_set).
 - [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
 - [x] 3D sprite effects (Sce_espr3d_on / on2): started as Sce_espr_on's sprites
-      (`start_effect` in `pe_re_scd.c`), so the existing effect renderer draws
+      (now ESP.C's own Esp_call3D in `pe_re_esp.c`), so the existing effect renderer draws
       them and Sce_espr_task ends them. The renderer's sprites face the camera,
       so the 3D direction isn't used. (2026-12-16: the size now follows TRANS.C:
       the record's 16-bit Bit is the effect's Mag, times the first move step's
       Transx and Transy, and effects whose step sets Be_flg 0x200 are sized as
       Esp_trans_3d does, by the projection distance. See item 10.)
-- [x] Esp_ctrl (Sce_espr_control): acts on matching `run->effects[]` entries
-      (stop, hide/show via `PeReEffect.hidden`, restart frame) in `pe_re_scd.c`
-      and `pe_re_stage.c`.
+- [x] Esp_ctrl (Sce_espr_control): sets the routine on matching effects, which
+      the ported ESP_R.C routines then run (`pe_re_esp.c`).
 - [x] Player and partner part transforms for attached effects: an effect on
       the player's (0x80 | part) or partner's (0xA0 | part) body, as SCE2.C
       Get_matrix reads it, names the RE2 part's joint on the person's own side
@@ -277,8 +276,8 @@ citations in line with it. The game itself is still Capcom's.
 - [x] 3D effect size (Sce_espr3d_on / on2, and Sce_espr_on's): Mag is the record's
       16-bit Bit (0 draws nothing, as in the game), scaled by the first move step's
       Transx / Transy (`pe_imp_re2_effect_motion`); a step with Be_flg 0x200 draws
-      at the projection distance's scale (TRANS.C Esp_trans_3d). Not run yet: the
-      move routines, child effects, Esp_call3D's turn (Cdir).
+      at the projection distance's scale (TRANS.C Esp_trans_3d). The move routines
+      and child effects now run (see the adapter item below).
 - [x] Head turns (Plc_neck): each mode sets Neck_flg as the game does, and the head
       turns toward its aim at the record's speed each frame, within 0x200 aside and
       0x138 up or down (EM_SUB.C Rot_neck); nods (mode 3) and shakes (mode 4) play,
@@ -301,5 +300,18 @@ citations in line with it. The game itself is still Capcom's.
 - [ ] Work through the remaining approximate commands (the notes in
       RE2_SCRIPT_COMMANDS.md say how each differs).
 - [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.
+      Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
+      pool of 96 and all 96 ESP_R.C move routines are ported in
+      `pe_re_play/pe_re_esp.c`, from the decompilation's text, behind
+      `PeReEspHost` (the effect data, Get_matrix, the ground, water, sounds, a
+      flag). `pe_re_scd.c` starts and ends them as Sce_espr_* do and runs Esp_move
+      once a script tick; the PE1 stage draws the frame the routines chose (Anm_cnt),
+      opaque or semi-transparent with the Tpage's blend as TRANS.C does. Still
+      differing: the player's, partner's and body parts' effects follow that work
+      each frame (the game copies the matrix at the start; the session sets the
+      player's place only after the first scripts), the ground is the floor level
+      (no collision boxes), hits, water, banks 1 and 3 sounds and the Spark Shot's
+      flashes aren't run, and flat effects aren't turned by Cdir when drawn. Next:
+      Mr. X and the Alligator, piece by piece.
 - [ ] Compare state traces with the RE2 port once it plays past the street.
 

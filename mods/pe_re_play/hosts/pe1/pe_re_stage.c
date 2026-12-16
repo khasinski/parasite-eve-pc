@@ -3345,21 +3345,14 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
                 x = bone[0] + e->body_off[0], y = bone[1] + e->body_off[1], z = bone[2] + e->body_off[2];
         }
         const int projected = project_field_point(x, y, z, screen);
-        if (s_trace_scene && e->age <= 1 && slot == 0)
+        if (s_trace_scene && e->frame == 0 && slot == 0)
             pe_mod_log("pe_re_play", "effect 0x%02x type 0x%02x %s, attachment 0x%02x target %u at %.0f,%.0f,%.0f: %s %.0f,%.0f",
                        e->id, e->type, e->common.page ? "common" : "room", e->attachment, e->target, x, y, z,
                        projected ? "screen" : "not projected", projected ? screen[0] : 0.0, projected ? screen[1] : 0.0);
         if (!projected) continue;
-        const unsigned phase = e->loop ? (e->age + i * 6) % e->duration : e->age;
-        unsigned time = phase / 2;
+        /* TRANS.C: the frame the effect's routines left in Anm_cnt */
         PeImpRe2EffectFrame frame;
-        unsigned frame_index = 0;
-        while (!pe_imp_re2_effect_frame(&texture->asset, frame_index, &frame) &&
-               frame.time && frame.time != 0xff && time >= frame.time) {
-            time -= frame.time;
-            frame_index++;
-        }
-        if (pe_imp_re2_effect_frame(&texture->asset, frame_index, &frame) || !frame.time || frame.time == 0xff) continue;
+        if (pe_imp_re2_effect_frame(&texture->asset, e->frame, &frame) || !frame.sprite_count) continue;
         /* TRANS.C: pixels per texel. Esp_trans_main (facing the camera): Mag * Transx * H / (16 * SZ)
          * over 0x10000; Esp_trans_3d (flat in the scene): a quad Mag * (H >> 4) * Transx >> 24 room
          * units a texel, then seen at depth SZ. H is the cut's projection distance, SZ the depth. */
@@ -3387,8 +3380,10 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             *q = (RenderTexturedQuad){0};
             q->tag.length = 9;
             q->color.bytes.r = q->color.bytes.g = q->color.bytes.b = shade;
-            q->color.bytes.code = 0x2e;
-            q->tpage = pe_tex_face_page(at, 1u << 5, 0);   /* 4-bit, additive */
+            /* TRANS.C: semi-transparent (0x2E) with its Tpage's blend when Be_flg has 0x1000, else
+             * opaque (0x2C, its colour 0 still clear) */
+            q->color.bytes.code = e->half ? 0x2e : 0x2c;
+            q->tpage = pe_tex_face_page(at, (unsigned)e->abr << 5, 0);
             q->clut = pe_tex_face_clut(at, palette < texture->palette_count ? (int)palette : 0, 0);
             q->x0 = q->x2 = x;
             q->x1 = q->x3 = right;

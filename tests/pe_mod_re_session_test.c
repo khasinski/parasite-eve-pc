@@ -451,7 +451,7 @@ static void test_room_effects(const char *store) {
     pe_re_scd_run(room, &flags, NULL, &run);
     pe_re_scd_exec(room, &run, 2, 6);
     pe_re_scd_tick(room, &flags, NULL, &run);
-    CHECK(pe_re_scd_effects(&run, effects) >= 10 && effects[0].loop);
+    CHECK(pe_re_scd_effects(&run, effects) >= 10);
     pe_re_scd_exec(room, &run, 2, 7);
     pe_re_scd_tick(room, &flags, NULL, &run);
     CHECK(pe_re_scd_effects(&run, effects) == 3);
@@ -466,11 +466,14 @@ static void test_room_effects(const char *store) {
     pe_re_scd_exec(room, &run, 2, 13);
     pe_re_scd_tick(room, &flags, NULL, &run);
     const int count = pe_re_scd_effects(&run, effects);
-    CHECK(count > 1 && effects[0].id == 0x13 && !effects[0].loop);
+    CHECK(count > 1 && effects[0].id == 0x13);
     if (count) {
-        /* Exercise the actor transform with one of the real glass instances. */
+        /* Exercise the actor transform with one of the real glass instances: the first drawn, from
+         * slot 95 down, moved onto the player (whose effects follow the player) */
         const int x = effects[0].x;
-        run.effects[0].attachment = 1;
+        int first = PE_RE_ESP_SLOTS - 1;
+        while (first > 0 && !pe_re_esp_shown(&run.esp, (unsigned)first)) first--;
+        run.esp.slot[first].pMat = pe_re_esp_mat(1, 0);
         run.works[0][PE_RE_MEMBER_CDIR_Y] = 0;
         run.works[0][PE_RE_MEMBER_POS_X] = 500;
         CHECK(pe_re_scd_effects(&run, effects) == count && effects[0].x == x + 500);
@@ -552,7 +555,7 @@ static void test_kendo_common_effects(const PeReGame *game, unsigned player) {
         for (int i = 0; i < count; i++) {
             if (effects[i].id != 1 || effects[i].attachment != 0xcb) continue;
             CHECK(effects[i].target == 0 && effects[i].common.page && effects[i].common.palette);
-            CHECK(effects[i].duration > 0 && effects[i].x == 150 && (effects[i].y == 1300 || effects[i].y == 1800));
+            CHECK(effects[i].x == 150 && (effects[i].y == 1300 || effects[i].y == 1800));
             seen = 1;
         }
     }
@@ -1789,22 +1792,27 @@ static void test_room_looks(void) {
 }
 
 /* Sce_espr3d_on / on2 start the same sprites as Sce_espr_on: here from the common bank (the room has no
- * effects of its own), at Mag = the record's Bit (ESP.C Esp_call3D: 0 stays 0), on the world or a work;
- * the effect's first move step gives Transx/Transy and, through routine 1's Be_flg, whether it is drawn
- * flat (TRANS.C Esp_trans_3d); Sce_espr_task ends them. */
-static const uint8_t s_fake_frames[] = {0, 1, 3, 0, 0, 0, 0, 0,  0, 1, 4, 0, 0, 0, 0, 0};
+ * effects of its own), at Mag = the record's Bit, on the world or a work, run by ESP.C and ESP_R.C:
+ * the first move step (Esp_01) sets Be_flg from its Free3 (0xB203: drawn, half, flat, moving, animating)
+ * and goes on to the second, whose Transx/Transy stay; the frames show 4 and 5 game frames and then
+ * the effect ends. Sce_espr_task and Esp_kill* end them sooner. */
+static const uint8_t s_fake_block[] = {
+    2, 0, 1, 0, 0x40, 0, 0x1e, 0,                                 /* frames, sprites, Clut, Tpage */
+    0, 1, 3, 0, 0, 0, 0, 0,  0, 1, 4, 0, 0, 0, 0, 0,              /* two frames of one sprite */
+};
 static const uint8_t s_fake_sprites[] = {0, 0, 0, 0};
-static const uint8_t s_fake_moves[48] = {
+static const uint8_t s_fake_moves[16 + 8 + 48] = {
     4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0,            /* every type's table at word 4 */
-    1, 0, 0, 0,  1, 0, 0, 0,                                   /* one group of one step */
-    1, 0, 0, 0, 0x00, 0x08, 0x00, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x02, 0, 0, 0, 0,
+    1, 0, 0, 0,  2, 0, 0, 0,                                   /* one group of two steps */
+    1, 0, 0, 0, 0x00, 0x08, 0x00, 0x10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x03, 0xb2, 0, 0, 0, 0,   /* Esp_01 */
+    0, 0, 0, 0, 0x00, 0x08, 0x00, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,         /* Esp_00 */
 };
 static int s_core_asks;
 static int fake_core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEffect *out) {
     (void)ctx;
     s_core_asks++;
     if (id != 0x20 || palette != 1) return -1;
-    *out = (PeImpRe2CoreEffect){.sequence = {.frames = s_fake_frames, .sprites = s_fake_sprites,
+    *out = (PeImpRe2CoreEffect){.sequence = {.frames = s_fake_block + 8, .sprites = s_fake_sprites,
                                              .frame_count = 2, .sprite_count = 1,
                                              .moves = s_fake_moves, .move_size = sizeof s_fake_moves}};
     return 0;
@@ -1824,22 +1832,27 @@ static void test_espr3d_effects(void) {
     PeReScdHost host = {0};
     host.core_effect = fake_core_effect;
     s_core_asks = 0;
-    pe_re_scd_run(logic, &flags, &host, &run);
-    CHECK(run.skipped == 0 && run.looks.nespr3d == 3 && s_core_asks == 3);
-    CHECK(run.effect_count == 2);
+    pe_re_scd_run(logic, &flags, &host, &run);                      /* the scripts, then one Esp_move */
+    CHECK(run.skipped == 0 && run.looks.nespr3d == 3 && s_core_asks == 2);   /* 0x20 asked once, then kept */
     PeReEffect effects[PE_RE_EFFECT_MAX];
     run.works[0][PE_RE_MEMBER_POS_X] = 1000, run.works[0][PE_RE_MEMBER_CDIR_Y] = 0;
     CHECK(pe_re_scd_effects(&run, effects) == 2);
-    CHECK(effects[0].id == 0x20 && effects[0].type == 0x08 && effects[0].scale == 0x30 && effects[0].handle == 4 &&
+    CHECK(effects[0].id == 0x20 && effects[0].type == 0x08 && effects[0].scale == 0x30 && effects[0].handle == 0 &&
           !effects[0].tagged && effects[0].x == 100 && effects[0].y == -50 && effects[0].z == 200 &&
-          effects[0].duration == 14 && !effects[0].loop);
-    CHECK(effects[0].mag == 0x3000 && effects[0].transx == 0x800 && effects[0].transy == 0x1000 && effects[0].flat);
-    CHECK(effects[1].mag == 0 && effects[1].scale == 0 && effects[1].tagged && effects[1].attachment == 1 &&
-          effects[1].x == 1010);
-    for (int i = 0; i < 13; i++) pe_re_scd_tick(logic, &flags, &host, &run);
-    CHECK(run.effect_count == 2);
-    pe_re_scd_tick(logic, &flags, &host, &run);                     /* 14 frames: both done */
-    CHECK(run.effect_count == 0);
+          effects[0].frame == 0 && effects[0].cdir[0] == 1 && effects[0].cdir[2] == 3);
+    CHECK(effects[0].mag == 0x3000 && effects[0].transx == 0x800 && effects[0].transy == 0x1000 && effects[0].flat &&
+          effects[0].half && effects[0].routine == 0);
+    CHECK(effects[1].mag == 0 && effects[1].scale == 0 && effects[1].tagged && effects[1].handle == 5 &&
+          effects[1].attachment == 1 && effects[1].x == 1010);
+    int frame1 = 0;
+    for (int i = 0; i < 6; i++) {
+        pe_re_scd_tick(logic, &flags, &host, &run);
+        CHECK(pe_re_scd_effects(&run, effects) == 2);
+        frame1 |= effects[0].frame == 1;
+    }
+    CHECK(frame1);
+    pe_re_scd_tick(logic, &flags, &host, &run);                     /* 8 game frames: both done */
+    CHECK(pe_re_scd_effects(&run, effects) == 0);
     free(logic);
 
     const uint8_t kill[] = {
@@ -1851,7 +1864,7 @@ static void test_espr3d_effects(void) {
     CHECK(logic);
     if (!logic) return;
     pe_re_scd_run(logic, &flags, &host, &run);
-    CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].attachment == 0);
+    CHECK(run.skipped == 0 && pe_re_scd_effects(&run, effects) == 1 && effects[0].attachment == 0);
     CHECK(run.looks.nespr3d == 1 && run.looks.espr3d[0].kind == 0);
     free(logic);
 
@@ -1867,7 +1880,7 @@ static void test_espr3d_effects(void) {
     CHECK(logic);
     if (!logic) return;
     pe_re_scd_run(logic, &flags, &host, &run);
-    CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].attachment == 1);
+    CHECK(run.skipped == 0 && pe_re_scd_effects(&run, effects) == 1 && effects[0].attachment == 1);
     free(logic);
 
     /* ESP.C Esp_kill2: Id2 is ins[1] only for the *2 calls and 0 for the rest, so 0 takes those. */
@@ -1880,7 +1893,7 @@ static void test_espr3d_effects(void) {
     CHECK(logic);
     if (!logic) return;
     pe_re_scd_run(logic, &flags, &host, &run);
-    CHECK(run.skipped == 0 && run.effect_count == 1 && run.effects[0].tagged && run.effects[0].handle == 5);
+    CHECK(run.skipped == 0 && pe_re_scd_effects(&run, effects) == 1 && effects[0].tagged && effects[0].handle == 5);
     free(logic);
 
     /* On the player's body (0x80 | part) and the partner's (0xA0 | part), as SCE2.C Get_matrix reads
@@ -1896,11 +1909,10 @@ static void test_espr3d_effects(void) {
     CHECK(logic);
     if (!logic) return;
     pe_re_scd_run(logic, &flags, &host, &run);
-    CHECK(run.skipped == 2 && run.effect_count == 2);
     run.works[0][PE_RE_MEMBER_POS_X] = 1000, run.works[0][PE_RE_MEMBER_POS_Z] = 500;
     run.works[0][PE_RE_MEMBER_CDIR_Y] = 0x400;
     run.works[1][PE_RE_MEMBER_POS_X] = -300, run.works[1][PE_RE_MEMBER_CDIR_Y] = 0;
-    CHECK(pe_re_scd_effects(&run, effects) == 2);
+    CHECK(run.skipped == 2 && pe_re_scd_effects(&run, effects) == 2);
     CHECK(effects[0].body_joint == PE_JOINT_HAND_R + 1 && effects[0].body_off[0] == 0 && effects[0].body_off[1] == -20 &&
           effects[0].body_off[2] == -100 && effects[0].x == 1000 && effects[0].y == -20 && effects[0].z == 400);
     CHECK(effects[1].body_joint == PE_JOINT_HEAD + 1 && effects[1].x == -300 && effects[1].tagged);
@@ -2791,23 +2803,26 @@ static void test_enemy_routines(void)
 
     /* 5. OP_ESPR_CONTROL (ESP.C Esp_ctrl): sets the routine of the sprites of that id and type on that
      * matrix and kills none. A position's matrix is the same for every work no. */
-    run.effects[0] = (PeReEffect){ .id = 7, .type = 1, .attachment = 3, .target = 0 };
-    run.effects[1] = (PeReEffect){ .id = 7, .type = 1, .attachment = 3, .target = 2 };
-    run.effects[2] = (PeReEffect){ .id = 7, .type = 1, .attachment = 0, .target = 4 };
-    run.effects[3] = (PeReEffect){ .id = 7, .type = 2, .attachment = 0, .target = 4 };
-    run.effect_count = 4;
+    /* drawn but not running (no 0x8000), so Esp_move runs none of these routines: only Esp_ctrl moves them */
+    const PeReEspMat ctrl_mat[4] = {pe_re_esp_mat(3, 0), pe_re_esp_mat(3, 2), pe_re_esp_mat(0, 4), pe_re_esp_mat(0, 4)};
+    memset(run.esp.slot, 0, sizeof run.esp.slot);
+    for (int i = 0; i < 4; i++)
+        run.esp.slot[i] = (PeReEspWork){.Be_flg = 0x2000, .Id = 7, .Type = (uint8_t)(i == 3 ? 2 : 1), .pMat = ctrl_mat[i]};
     pe_re_scd_exec(logic, &run, 2, 1);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.effect_count == 4 && run.effects[0].routine == 0x16 && !run.effects[1].routine);
+    CHECK(run.esp.slot[0].Routine0 == 0x16 && !run.esp.slot[1].Routine0);
     pe_re_scd_exec(logic, &run, 2, 2);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.effects[0].routine == 0x16 && run.effects[1].routine == 5 && !run.effects[2].routine);
+    CHECK(run.esp.slot[0].Routine0 == 0x16 && run.esp.slot[1].Routine0 == 5 && !run.esp.slot[2].Routine0);
     pe_re_scd_exec(logic, &run, 2, 3);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.effect_count == 4 && run.effects[2].routine == 9 && !run.effects[3].routine);
+    CHECK(run.esp.slot[2].Routine0 == 9 && !run.esp.slot[3].Routine0);
     pe_re_scd_exec(logic, &run, 2, 4);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.effect_count == 3 && run.effects[1].attachment == 0 && run.effects[0].routine == 0x16);
+    CHECK(run.esp.slot[1].Routine0 == 0x23 && run.esp.slot[1].Be_flg == 0x2000 && run.esp.slot[0].Routine0 == 0x16);
+    run.esp.slot[1].Be_flg = 0xA000;                                 /* running: ESP_R.C Esp_23 ends it */
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!run.esp.slot[1].Be_flg && run.esp.slot[0].Be_flg == 0x2000);
 
     free(logic);
 }

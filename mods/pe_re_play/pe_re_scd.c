@@ -573,8 +573,6 @@ static int body_joint(unsigned attachment) {
     return (who == 0x80 || who == 0xa0) && part < 15 ? joint[part] : -1;
 }
 
-/* Sce_espr_on / on2 and Sce_espr3d_on / on2: start effect `id` (the room's, else the common bank's with
- * palette type >> 3) at (x, y, z) on work `attachment` / `target`. -1 when it can't run. */
 /* SCE2.C Get_matrix: whether two (work kind, work no) pairs name the same matrix, as Esp_kill,
  * Esp_ctrl and Sce_espr_task compare them. Kind 0 is GsIDMATRIX whatever the no; the player (1)
  * and partner (2) ignore the no; enemies (3) and objects (4) use it. A part kind (0x80 bit) is
@@ -586,37 +584,122 @@ static int same_matrix(unsigned ka, unsigned na, unsigned kb, unsigned nb) {
     return ka <= 2 || na == nb;
 }
 
-static int start_effect(Vm *vm, unsigned handle, unsigned id, unsigned type, unsigned attachment, unsigned target,
-                        unsigned mag, int x, int y, int z, int tagged) {
+/* ESP.C's effects (pe_re_esp.c) see the room through these; ctx is the Vm. */
+
+/* pEspdt[id] and pEspmv[id]: the room's own effect `id`, else the common bank's (CORE00.ESP) with
+ * palette type >> 3, looked up once per room and kept in run->esp_common. Clut and Tpage are the
+ * data header's words 2 and 3, just before its frames. */
+static int esp_data(void *ctx, unsigned id, unsigned type, PeReEspData *out) {
+    Vm *vm = ctx;
     PeReScdRun *r = vm->run;
-    PeImpRe2RoomEffect asset;
-    PeImpRe2CoreEffect common = {0};
-    const int enemy_part = (attachment & 0xe0) == 0xc0 && target < PE_RE_ENEMIES_MAX;
-    const int body_part = body_joint(attachment) >= 0;
-    if ((attachment > 4 && !enemy_part && !body_part) || r->effect_count == PE_RE_EFFECT_MAX) return -1;
-    if (pe_imp_re2_room_effect(vm->rdt, vm->size, id, &asset)) {
-        if (!vm->host || !vm->host->core_effect || vm->host->core_effect(vm->host->ctx, id, type >> 3, &common)) return -1;
-        asset = common.sequence;
+    PeImpRe2RoomEffect a;
+    unsigned tag = 0;
+    if (pe_imp_re2_room_effect(vm->rdt, vm->size, id, &a)) {
+        const unsigned palette = type >> 3, n = sizeof r->esp_common / sizeof *r->esp_common;
+        unsigned k = 0, spare = n;
+        for (; k < n; k++) {
+            if (r->esp_common[k].used && r->esp_common[k].id == id && r->esp_common[k].palette == palette) break;
+            if (!r->esp_common[k].used && spare == n) spare = k;
+        }
+        if (k == n) {
+            PeImpRe2CoreEffect c;
+            if (spare == n || !vm->host || !vm->host->core_effect || vm->host->core_effect(vm->host->ctx, id, palette, &c))
+                return -1;
+            k = spare;
+            r->esp_common[k].used = 1, r->esp_common[k].id = (uint8_t)id, r->esp_common[k].palette = (uint8_t)palette;
+            r->esp_common[k].effect = c;
+        }
+        a = r->esp_common[k].effect.sequence;
+        tag = k + 1;
     }
-    unsigned duration = 0;
-    PeImpRe2EffectFrame frame;
-    for (unsigned i = 0; !pe_imp_re2_effect_frame(&asset, i, &frame) && frame.time && frame.time != 0xff; i++)
-        duration += frame.time;
-    if (!duration || duration > UINT16_MAX / 2) return -1;
-    const int loop = !vm->flags->work[PE_RE_WORK_STAGE] && !vm->flags->work[PE_RE_WORK_ROOM] && (id == 0x0d || id == 0x0e);
-    /* ESP.C Esp_call*: Mag is Bit as given; the first move step sets Transx/Transy, and routines 1 and
-     * 2 (ESP_R.C Esp_01/02) make its Free3 the Be_flg, whose 0x200 draws it flat (TRANS.C) */
-    PeImpRe2EffectMotion motion;
-    const int moves = !pe_imp_re2_effect_motion(&asset, type, &motion);
-    r->effects[r->effect_count++] = (PeReEffect){
-        .x = x, .y = y, .z = z, .duration = (uint16_t)(duration * 2), .id = (uint8_t)id, .type = (uint8_t)type,
-        .scale = (uint8_t)(mag >> 8), .attachment = (uint8_t)attachment, .target = (uint8_t)target,
-        .handle = (uint8_t)handle, .loop = (uint8_t)loop, .tagged = (uint8_t)tagged,
-        .mag = (uint16_t)mag, .transx = moves ? motion.transx : 0x1000, .transy = moves ? motion.transy : 0x1000,
-        .flat = (uint8_t)(moves && (motion.routine0 == 1 || motion.routine0 == 2) && (motion.free3 & 0x200)),
-        .routine = (uint8_t)(moves ? motion.routine0 : 0), .common = common
-    };
+    if (!a.frames || !a.frame_count) return -1;
+    *out = (PeReEspData){a.frames, a.frame_count, a.moves, a.move_size, (uint16_t)le16(a.frames - 4),
+                         (uint16_t)le16(a.frames - 2), (uint16_t)tag};
     return 0;
+}
+
+/* Whether Get_matrix's (kind, no) is one pe_re_scd_effects places each frame: the player (1), the
+ * partner (2), a part of either's body, or a part of enemy no (0xC0). Their effects are run at the
+ * identity and keep their offset from that work, which then moves and turns them with it (the
+ * session sets the player's place only once the room runs, after its first scripts). */
+static int esp_follows(unsigned kind, unsigned no) {
+    if (kind == 1 || kind == 2) return 1;
+    if ((kind & 0xe0) == 0xc0) return no < PE_RE_ENEMIES_MAX;
+    return body_joint(kind) >= 0;
+}
+
+/* SCE2.C Get_matrix: an enemy's (3) or an object's (4) is its work's Cdir_y turn and Pos, as the game
+ * copies it into the effect when it starts. -1 for a kind RE-Play has no matrix for. */
+static int esp_matrix(void *ctx, PeReEspMat mat, PeReEspMatrix *out) {
+    Vm *vm = ctx;
+    *out = (PeReEspMatrix){{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}, {0, 0, 0}};
+    if (esp_follows(mat.kind, mat.no)) return 0;
+    const int slot = mat.kind == 3 || mat.kind == 4 ? work_slot(mat.kind, (int8_t)mat.no) : -1;
+    if (slot < 0) return -1;
+    const int16_t *w = vm->run->works[slot];
+    const double yaw = w[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
+    const int16_t c = (int16_t)lround(4096 * cos(yaw)), sn = (int16_t)lround(4096 * sin(yaw));
+    out->m[0][0] = c, out->m[0][2] = sn, out->m[2][0] = (int16_t)-sn, out->m[2][2] = c;
+    out->t[0] = w[PE_RE_MEMBER_POS_X], out->t[1] = w[PE_RE_MEMBER_POS_Y], out->t[2] = w[PE_RE_MEMBER_POS_Z];
+    return 0;
+}
+
+/* SCA.C Sca_get_ground, roughly: the floor at or below the point, floors standing 1800 apart
+ * (y = -1800 * n), and inside when below it. The room's collision boxes aren't read. */
+static int32_t esp_ground(void *ctx, const int32_t pos[3], int *inside) {
+    (void)ctx;
+    const int32_t y = pos[1], ground = y < 0 ? -1800 * (-y / 1800) : 0;
+    *inside = y > ground;
+    return ground;
+}
+
+/* SND.C Snd_se_stad: only the room's bank (2) is loaded here; its waves go out as Se_on's do */
+static void esp_sound(void *ctx, uint32_t code, const int32_t pos[3]) {
+    Vm *vm = ctx;
+    (void)pos;
+    if (code >> 24 != 2) return;
+    uint8_t waves[8];
+    const unsigned nw = room_se_waves(vm, (code >> 16) & 0xFF, waves);
+    for (unsigned k = 0; k < nw && vm->run->sound_count < sizeof vm->run->sound_cues; k++)
+        vm->run->sound_cues[vm->run->sound_count++] = waves[k];
+}
+
+static int esp_flag(void *ctx, unsigned group, unsigned bit) {
+    Vm *vm = ctx;
+    return vm->flags && pe_re_flag(vm->flags, group, bit);
+}
+
+/* G.Player.Type, and the player's feet for its head (the session doesn't keep Atd's offset) */
+static void esp_player(void *ctx, unsigned *type, int32_t *head_y) {
+    Vm *vm = ctx;
+    *type = (uint16_t)vm->run->works[0][PE_RE_MEMBER_TYPE];
+    *head_y = vm->run->works[0][PE_RE_MEMBER_POS_Y];
+}
+
+static PeReEspHost esp_host(Vm *vm) {
+    return (PeReEspHost){vm, esp_data, esp_matrix, esp_ground, NULL, esp_sound, esp_flag, esp_player};
+}
+
+/* ESP.C Esp_move once a script tick, after Sce_scheduler as MAIN.C runs them; Stop_flg's 0x10000000
+ * pauses all but a few. */
+static void esp_move(Vm *vm) {
+    const PeReEspHost h = esp_host(vm);
+    pe_re_esp_move(&vm->run->esp, &h, vm->flags && pe_re_flag(vm->flags, PE_RE_FG_STOP, 3));
+}
+
+/* Sce_espr_on, on2, Sce_espr3d_on and on2: Esp_call* with bit (D0 << 24) | (D0 >> 8 << 16) | Bit
+ * on Get_matrix(kind, no). Whether that matrix is one RE-Play has; 0xFF from Esp_call when the effect
+ * or a free slot isn't there. */
+static int esp_start(Vm *vm, int variant, const uint8_t *ins, unsigned kind, unsigned no, uint32_t dir,
+                     const uint8_t *svec, const uint8_t *dsv) {
+    if (!esp_follows(kind & 0xFF, no & 0xFF) && kind != 0 && kind != 3 && kind != 4) return -1;
+    const uint32_t d0 = le16(ins + 2);
+    const uint32_t bit = (d0 & 0xFF) << 24 | (d0 >> 8) << 16 | le16(ins + 6);
+    const int16_t sv[3] = {s16(svec), s16(svec + 2), s16(svec + 4)};
+    int16_t dv[3] = {0, 0, 0};
+    if (dsv) dv[0] = s16(dsv), dv[1] = s16(dsv + 2), dv[2] = s16(dsv + 4);
+    const PeReEspHost h = esp_host(vm);
+    return pe_re_esp_call(&vm->run->esp, &h, variant, bit, dir, pe_re_esp_mat(kind, no), sv, dsv ? dv : NULL) == 0xFF ? -1 : 0;
 }
 
 /* Item_aot_set2 / Sce_em_set2 on the room's first visit: `rate` percent of the time ExData's bit `bit`
@@ -1248,28 +1331,23 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_ESPR_ON:   /* SCE2.C Sce_espr_on */
-    case OP_ESPR_ON2:   /* SCE2.C Sce_espr_on2 */
-        if (start_effect(vm, ins[1], ins[2], ins[3], ins[4], ins[5], le16(ins + 6), s16(ins + 8), s16(ins + 10), s16(ins + 12),
-                         code == OP_ESPR_ON2)) goto unsupported;
+    case OP_ESPR_ON:   /* SCE2.C Sce_espr_on: Esp_call(bit, dir_y, Get_matrix(ins[4], ins[5]), svec) */
+    case OP_ESPR_ON2:   /* SCE2.C Sce_espr_on2: Esp_call2, Id2 ins[1] and dir_y the unsigned word */
+        if (esp_start(vm, code == OP_ESPR_ON2 ? PE_RE_ESP_CALL2 : PE_RE_ESP_CALL, ins, ins[4], ins[5],
+                      code == OP_ESPR_ON2 ? le16(ins + 14) << 16 | ins[1] : (uint32_t)(int32_t)s16(ins + 14),
+                      ins + 8, NULL)) goto unsupported;
         t->pc += n;
         return CONTINUE;
-    case OP_ESPR_KILL:   /* SCE2.C Sce_espr_kill */
-    case OP_ESPR_KILL2: {   /* SCE2.C Sce_espr_kill2 */
-        PeReScdRun *r = vm->run;
-        int kept = 0;
-        for (int i = 0; i < r->effect_count; i++) {
-            const PeReEffect *e = &r->effects[i];
-            /* ESP.C Esp_kill2 compares Id2, which only the *2 calls set (to ins[1]); every other sprite's
-             * is 0, so killing 0 takes those too. Esp_kill compares the matrix (same_matrix). */
-            const int match = code == OP_ESPR_KILL2 ? (e->tagged ? e->handle : 0) == ins[1] :
-                e->id == ins[1] && e->type == ins[2] && same_matrix(e->attachment, e->target, ins[3], ins[4]);
-            if (!match) r->effects[kept++] = *e;
-        }
-        r->effect_count = kept;
+    case OP_ESPR_KILL: {   /* SCE2.C Sce_espr_kill: ESP.C Esp_kill(id, type, Get_matrix(ins[3], ins[4])) */
+        const PeReEspMat m = pe_re_esp_mat(ins[3], ins[4]);
+        pe_re_esp_kill(&vm->run->esp, ins[1], ins[2], &m);
         t->pc += n;
         return CONTINUE;
     }
+    case OP_ESPR_KILL2:   /* SCE2.C Sce_espr_kill2: ESP.C Esp_kill2, by Id2 (0 for all but the *2 calls') */
+        pe_re_esp_kill2(&vm->run->esp, ins[1]);
+        t->pc += n;
+        return CONTINUE;
     case OP_DIR_CK: {                                      /* SCE1.C Dir_ck: the work faces a point (work_copy may fill it) */
         const int x = *member(vm, t, PE_RE_MEMBER_POS_X), z = *member(vm, t, PE_RE_MEMBER_POS_Z);
         const int ok = facing(x, z, *member(vm, t, PE_RE_MEMBER_CDIR_Y), s16(ins + 2), s16(ins + 4), s16(ins + 6));
@@ -1542,32 +1620,17 @@ static int step(Vm *vm, PeReScdTask *t) {
         PeReScdRun *r = vm->run;                           /* id ins[1], type ins[2], routine ins[3], work ins[4..5] */
         memcpy(r->looks.espr_ctrl, ins + 1, 5);
         r->looks.espr_ctrls++;
-        /* Esp_ctrl sets Routine0, the index into ESP.C Esp_tblj, on each sprite of that id and type on
-         * that matrix. It kills nothing (routine 0 is Esp_00, which does nothing). RE-Play doesn't run
-         * the ESP_R.C routines, so the index is only kept on the effect, except Esp_23, which ends the
-         * sprite on its next frame. */
-        int kept = 0;
-        for (int i = 0; i < r->effect_count; i++) {
-            PeReEffect e = r->effects[i];
-            if (e.id == ins[1] && e.type == ins[2] && same_matrix(e.attachment, e.target, ins[4], ins[5])) {
-                if (ins[3] == 0x23) continue;
-                e.routine = ins[3];
-            }
-            r->effects[kept++] = e;
-        }
-        r->effect_count = kept;
+        const PeReEspMat m = pe_re_esp_mat(ins[4], ins[5]);
+        pe_re_esp_ctrl(&r->esp, ins[1], ins[2], ins[3], &m);
         t->pc += n;
         return CONTINUE;
     }
     case OP_ESPR_TASK: {                                   /* SCE2.C Sce_espr_task: kill the sprites on work */
-        PeReScdRun *r = vm->run;                           /* ins[1], ins[2], or all of them (type 6) */
+        PeReScdRun *r = vm->run;                           /* ins[1], ins[2], or all of them (WORK_TYPE_ALL, 6) */
         const int all = ins[1] == 6;
+        if (all) pe_re_esp_kill_all(&r->esp);
+        else pe_re_esp_kill_on(&r->esp, pe_re_esp_mat(ins[1], ins[2]));
         int kept = 0;
-        for (int i = 0; i < r->effect_count; i++)
-            if (!all && !same_matrix(r->effects[i].attachment, r->effects[i].target, ins[1], ins[2]))
-                r->effects[kept++] = r->effects[i];
-        r->effect_count = kept;
-        kept = 0;
         for (int i = 0; i < r->looks.nespr3d; i++)
             if (!all && !same_matrix(r->looks.espr3d[i].kind, (uint8_t)r->looks.espr3d[i].target, ins[1], ins[2]))
                 r->looks.espr3d[kept++] = r->looks.espr3d[i];
@@ -1582,12 +1645,12 @@ static int step(Vm *vm, PeReScdTask *t) {
         *e = (PeReEspr3d){.on2 = code == OP_ESPR3D_ON2, .arg = ins[1], .kind = ins[4], .target = (int8_t)ins[5],
                           .d0 = (uint16_t)le16(ins + 2), .bit = (uint16_t)le16(ins + 6), .dir_y = s16(ins + 20)};
         for (int k = 0; k < 3; k++) e->pos[k] = s16(ins + 8 + 2 * k), e->pos2[k] = s16(ins + 14 + 2 * k);
-        /* ESP.C Esp_call3D / 3D2: Sce_espr_on's start (ID d0's low byte, type its high one, Mag = Bit)
-         * at pos on the work, plus pos2 as the effect's Cdir (its turn when drawn flat). The renderer
-         * doesn't turn flat effects yet, so pos2 and dir_y are only kept. An effect the room doesn't
-         * have is only recorded. */
-        start_effect(vm, e->arg, e->d0 & 0xFF, e->d0 >> 8, e->kind, (uint8_t)e->target,
-                     e->bit, e->pos[0], e->pos[1], e->pos[2], e->on2);
+        /* ESP.C Esp_call3D / 3D2: Esp_call's start at pos on the work, plus pos2 as the effect's Cdir
+         * (its turn when drawn flat); 3D2 tags it with Id2 ins[1]. An effect the room doesn't have is
+         * only recorded. */
+        esp_start(vm, code == OP_ESPR3D_ON2 ? PE_RE_ESP_CALL3D2 : PE_RE_ESP_CALL3D, ins, ins[4], ins[5],
+                  code == OP_ESPR3D_ON2 ? le16(ins + 20) << 16 | ins[1] : (uint32_t)(int32_t)s16(ins + 20),
+                  ins + 8, ins + 14);
         t->pc += n;
         return CONTINUE;
     }
@@ -1669,6 +1732,7 @@ float pe_re_scd_effect_gain(const PeReScdRun *run) {
 void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *out) {
     Vm vm;
     memset(out, 0, sizeof *out);
+    pe_re_esp_init(&out->esp);
     out->message = -1;
     out->camera = out->camera_old = out->bg_camera = flags ? flags->work[PE_RE_WORK_CUT] : 0;
     /* Sce work initialization enables every group in each fixed camera. */
@@ -1694,6 +1758,7 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     out->task[0].proc = -1;
     task_start(&out->task[1], proc_start(&vm, 1, 0));      /* Event_exec(1, 0) on the main script */
     schedule(&vm);
+    esp_move(&vm);
 }
 
 int pe_re_scene_kind(unsigned kind) {
@@ -2559,16 +2624,6 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     if (!enemies_stopped) enemy_standins(run, flags, host);
     for (int w = 0; w < 2; w++)                            /* the player's and partner's scripted clips */
         if (!run->actor_stopped[w]) clip_step(&run->pl_motion[w]);
-    int kept = 0;
-    for (int i = 0; i < run->effect_count; i++) {
-        PeReEffect e = run->effects[i];
-        if (++e.age == e.duration) {
-            if (!e.loop) continue;
-            e.age = 0;
-        }
-        run->effects[kept++] = e;
-    }
-    run->effect_count = kept;
     /* SCE0.C Sce_scheduler runs nothing while STOP_ROOM_TRANS (bit 25) is on. Here only while a message
      * holds it, so a stop the engine would clear elsewhere can't leave the scripts stopped for good. */
     if (!(run->stop_held && pe_re_flag(flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS))) {
@@ -2579,6 +2634,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
         run->movie_task = 0;
         schedule(&vm);
     }
+    esp_move(&vm);                                         /* MAIN.C: Esp_move every frame */
     work_clr(flags);
     step_fades(run);
     for (int m = 0; m < 2; m++) {                          /* PAD.C SetPadActData: the strongest request */
@@ -2996,6 +3052,7 @@ int pe_re_scd_door_start(const uint8_t *scene, uint32_t size, PeReFlags *flags, 
                          PeReScdRun *out) {
     Vm vm;
     memset(out, 0, sizeof *out);
+    pe_re_esp_init(&out->esp);
     out->message = -1;
     if (!door_setup(&vm, scene, size, flags, host, out, BUDGET_ENTRY)) return 0;
     out->sec[1] = 8, out->len[1] = vm.size - 8;                /* Sce.pCScd: the door's script */
@@ -3090,32 +3147,50 @@ int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]
     return 1;
 }
 
+/* TRANS.C's effects, drawn from slot 95 down: a sprite at Pos facing the camera, or (Be_flg 0x200) a
+ * quad at m (Hot + Mov) + t turned by Cdir. One that follows its work (esp_follows) is placed from it
+ * now; an enemy part's stays in that part's space for the host. */
 int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
     int count = 0;
-    for (int i = 0; i < run->effect_count; i++) {
-        PeReEffect e = run->effects[i];
-        if ((e.attachment & 0xe0) == 0xc0) {
-            if (!run->works[2 + e.target][0] || run->em_dead[e.target]) continue;
-        } else if (body_joint(e.attachment) >= 0) {           /* the body's origin, the offset turned with it */
-            const int16_t *work = run->works[(e.attachment & 0xe0) == 0x80 ? 0 : 1];
+    for (int i = PE_RE_ESP_SLOTS - 1; i >= 0; i--) {
+        if (!pe_re_esp_shown(&run->esp, (unsigned)i)) continue;
+        const PeReEspWork *p = &run->esp.slot[i];
+        const unsigned kind = p->pMat.kind, no = p->pMat.no;
+        PeReEffect e = {
+            .id = p->Id, .type = p->Type, .handle = p->Id2, .tagged = p->Id2 != 0, .scale = (uint8_t)(p->Mag >> 8),
+            .attachment = (uint8_t)(kind == PE_RE_ESP_MAT_SLOT ? 0 : kind), .target = (uint8_t)(kind == PE_RE_ESP_MAT_SLOT ? 0 : no),
+            .frame = p->Anm_cnt, .mag = p->Mag, .transx = p->Transx, .transy = p->Transy,
+            .flat = (p->Be_flg & PE_RE_ESP_FLAT) != 0, .half = (p->Be_flg & PE_RE_ESP_HALF) != 0,
+            .abr = (uint8_t)((p->Tpage >> 5) & 3), .routine = p->Routine0,
+            .cdir = {p->Cdir_x, p->Cdir_y, p->Cdir_z},
+        };
+        if (p->tag && p->tag <= sizeof run->esp_common / sizeof *run->esp_common) e.common = run->esp_common[p->tag - 1].effect;
+        if (e.flat) {
+            const int32_t v[3] = {p->Hot_x + p->Mov_x, p->Hot_y + p->Mov_y, p->Hot_z + p->Mov_z};
+            int32_t w[3];
+            for (int k = 0; k < 3; k++)
+                w[k] = (int32_t)(((int64_t)p->m[k][0] * v[0] + (int64_t)p->m[k][1] * v[1] + (int64_t)p->m[k][2] * v[2]) >> 12) + p->t[k];
+            e.x = w[0], e.y = w[1], e.z = w[2];
+        } else {
+            e.x = p->Pos_x, e.y = p->Pos_y, e.z = p->Pos_z;
+        }
+        if ((kind & 0xe0) == 0xc0) {
+            if (no >= PE_RE_ENEMIES_MAX || !run->works[2 + no][0] || run->em_dead[no]) continue;
+        } else if (kind == 3) {
+            const int slot = work_slot(3, (int8_t)no);
+            if (slot < 0 || !run->works[slot][0] || run->em_dead[no]) continue;
+        } else if (esp_follows(kind, no)) {                /* the player's, the partner's, or their body's */
+            const int16_t *work = run->works[(kind & 0xe0) == 0xa0 || kind == 2 ? 1 : 0];
             const double yaw = work[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
             const int x = e.x, z = e.z;
-            e.body_joint = (uint8_t)(body_joint(e.attachment) + 1);
-            e.body_off[0] = (int16_t)lround(x * cos(yaw) + z * sin(yaw));
-            e.body_off[1] = (int16_t)e.y;
-            e.body_off[2] = (int16_t)lround(z * cos(yaw) - x * sin(yaw));
-            e.x = work[PE_RE_MEMBER_POS_X] + e.body_off[0];
+            const int ox = (int)lround(x * cos(yaw) + z * sin(yaw)), oz = (int)lround(z * cos(yaw) - x * sin(yaw));
+            if (body_joint(kind) >= 0) {
+                e.body_joint = (uint8_t)(body_joint(kind) + 1);
+                e.body_off[0] = (int16_t)ox, e.body_off[1] = (int16_t)e.y, e.body_off[2] = (int16_t)oz;
+            }
+            e.x = work[PE_RE_MEMBER_POS_X] + ox;
             e.y += work[PE_RE_MEMBER_POS_Y];
-            e.z = work[PE_RE_MEMBER_POS_Z] + e.body_off[2];
-        } else if (e.attachment) {
-            const int slot = work_slot(e.attachment, (int8_t)e.target);
-            if (slot < 0 || (e.attachment == 3 && (!run->works[slot][0] || run->em_dead[e.target]))) continue;
-            const int16_t *work = run->works[slot];
-            const double yaw = work[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
-            const int x = e.x;
-            e.x = work[PE_RE_MEMBER_POS_X] + (int)lround(x * cos(yaw) + e.z * sin(yaw));
-            e.y += work[PE_RE_MEMBER_POS_Y];
-            e.z = work[PE_RE_MEMBER_POS_Z] + (int)lround(e.z * cos(yaw) - x * sin(yaw));
+            e.z = work[PE_RE_MEMBER_POS_Z] + oz;
         }
         out[count++] = e;
     }
