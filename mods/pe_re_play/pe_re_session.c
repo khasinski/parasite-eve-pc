@@ -761,7 +761,7 @@ static void partner_follow(PeReSession *s) {
     if (!w[0]) return;
     const int water = s->logic ? pe_re_zone_water(s->logic, &s->run, w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z]) : 0;
     double dx, dz;
-    if (!pe_re_scd_partner_follow(&s->run, &s->progress.flags, water, &dx, &dz) || (!dx && !dz)) return;
+    if (!pe_re_scd_partner_follow(s->logic, &s->run, &s->progress.flags, water, &dx, &dz) || (!dx && !dz)) return;
     double x = w[PE_RE_MEMBER_POS_X], z = w[PE_RE_MEMBER_POS_Z];
     const PeRe2RoomCollision *walls = s->collision ? s->collision() : NULL;
     const unsigned id = (uint16_t)w[PE_RE_MEMBER_ID];

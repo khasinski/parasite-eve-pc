@@ -2580,6 +2580,56 @@ static void test_partner_held(void) {
     printf("ok: Splc_sce and Splc_ret set the partner's routine and Type\n");
 }
 
+/* The following partner steers along the room's walking areas (RDT section 12; ROOT_CK.C read for
+ * behaviour): an L of three boxes, her in the first, the player in the third. The route is looked at on
+ * the seventh frame; the line from her to the second doorway passes inside the first doorway less 800 at
+ * each end, so she heads straight for the second. In the goal's own area she heads for the goal. */
+static void partner_route_room(uint8_t *rdt, size_t size) {
+    memset(rdt, 0, size);
+    rdt[8 + 17 * 4] = 100;
+    rdt[100] = 2, rdt[102] = 0x01;                        /* proc 0: evt_end */
+    rdt[8 + 12 * 4] = 120;                                /* pBlock */
+    static const int16_t box[3][6] = {{0, 0, 4000, 4000, 0, 2}, {4000, 0, 8000, 4000, 0, 5},
+                                      {4000, 4000, 8000, 8000, 0, 2}};
+    rdt[120] = 3;
+    for (int i = 0; i < 3; i++)
+        for (int k = 0; k < 6; k++) {
+            rdt[124 + 12 * i + 2 * k] = (uint8_t)(box[i][k] & 0xFF);
+            rdt[124 + 12 * i + 2 * k + 1] = (uint8_t)((uint16_t)box[i][k] >> 8);
+        }
+}
+
+static void test_partner_route(void) {
+    static uint8_t rdt[200];
+    partner_route_room(rdt, sizeof rdt);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    pe_re_flag_set(&flags, PE_RE_FG_STATUS, 3, 1);
+    int16_t *w = run.works[1], *pl = run.works[0];
+    w[0] = 1, w[PE_RE_MEMBER_ROUTINE0] = 1, w[PE_RE_MEMBER_ID] = 0x41;
+    w[PE_RE_MEMBER_POS_X] = 2000, w[PE_RE_MEMBER_POS_Z] = 2000;
+    pl[0] = 1, pl[PE_RE_MEMBER_POS_X] = 6000, pl[PE_RE_MEMBER_POS_Z] = 7000;
+    double dx, dz;
+    for (int i = 0; i < 6; i++) CHECK(pe_re_scd_partner_follow(logic, &run, &flags, 0, &dx, &dz));
+    CHECK(!run.partner_way_set);
+    CHECK(pe_re_scd_partner_follow(logic, &run, &flags, 0, &dx, &dz));
+    CHECK(run.partner_way_set && run.partner_way[0] == 6000 && run.partner_way[1] == 4000);
+    /* in the player's own area: the goal itself (Spl_r_pos row 0, the nearer of the two points) */
+    w[PE_RE_MEMBER_POS_X] = 7000, w[PE_RE_MEMBER_POS_Z] = 5000;
+    CHECK(pe_re_scd_partner_follow(logic, &run, &flags, 0, &dx, &dz));
+    CHECK(run.partner_way_set && run.partner_way[0] > 4000 && run.partner_way[1] > 4000);
+    free(logic);
+    printf("ok: the partner follows the room's walking areas\n");
+}
+
 /* Plc_heal, Poison_clr, Evt_next2 and Break_point run (none is skipped); Poison_clr ends the player's
  * scripted walk as plc_ret does. `last` is the opcode after the heal: Poison_clr, or a Break_point. */
 static void heal_run(uint8_t last, PeReScdRun *run) {
@@ -3528,6 +3578,7 @@ int main(int argc, char **argv) {
     test_travel_routines();
     test_partner_em_set();
     test_partner_walk();
+    test_partner_route();
     test_cut_chg_keeps_picture();
     test_movie_rules();
     test_plc_rot_stop();

@@ -422,6 +422,9 @@ typedef struct {
      * (0 until the routine's first frame), Timer0 and Timer1, and D_life_u (0 well, 1 hurt, 2 badly) */
     uint8_t partner_routine, partner_step, partner_life_u;
     uint8_t partner_timer[2];
+    /* ROOT_CK.C's route for her: Root_ck_cnt, and Dest_x and Dest_z once one is set */
+    uint8_t partner_route_cnt, partner_way_set;
+    int16_t partner_way[2];
     uint8_t em_model_type[16];                 /* Sce_em_set's Model_type: 0x40 shares the player's own bank (EM_SET.C) */
     /* An enemy routine a stand-in follows step by step (Mr. X's Em2a_117 and the others, the alligator's
      * Em23_ent): which (0 not begun, 0xFF over), its Routine_2, Move_no in `bank` (0xFF none), Move_cnt
@@ -617,12 +620,16 @@ int pe_re_scd_partner_poisoned(const PeReFlags *flags);
 /* One frame of SPL_AUTO.C's partner (Aida_move, or Sherry_move for 0x45 and 0x4F) while she follows the
  * player: work 1 with Routine_0 1, STAT_SUB_PLAYER on, nothing in Stop_flg 0x40000000 and no script
  * clip or walk holding her. With no enemy near (RE-Play's battles are PE's, so the partner never sees
- * one) her goal is the nearer of the two points beside the player (Spl_soba_pos_set, Spl_r_pos) and
- * she idles, walks, runs, steps back and turns to it as the routines' distance tests say. Her facing
+ * one) her goal is the nearer of the two points beside the player (Spl_soba_pos_set, Spl_r_pos), or the
+ * player's own spot when that point is outside the room's walking areas, and she idles, walks, runs,
+ * steps back and turns to it as the routines' distance tests say. Walking, running and stepping back
+ * steer along the route between the room's walking areas (RDT section 12, ROOT_CK.C) from `logic`'s RDT;
+ * a room without them steers straight at the goal. Her facing
  * and clip are set; the step she wants is left in `dx`, `dz` (room units) for the caller to slide
  * through the room's walls. `water` is the surface y under her (0 none): wading slows her by a third.
  * 1 when she's hers to move this frame. */
-int pe_re_scd_partner_follow(PeReScdRun *run, const PeReFlags *flags, int water, double *dx, double *dz);
+int pe_re_scd_partner_follow(const PeImpRoomLogic *logic, PeReScdRun *run, const PeReFlags *flags, int water,
+                             double *dx, double *dz);
 /* A door transition (DOOR.C Door_init / Door_move / Door_scheduler_main): the door file's own script,
  * run on this interpreter with the game's flags and work variables. `scene` is the file's scene as the
  * importer keeps it (DoorScene SCN0, DOOR.H DOOR_DATA: u32 offsets of the door's model and texture,

@@ -1,5 +1,6 @@
 /* The RE2 room script interpreter. See pe_re_scd.h. The handlers follow bio2-ds's SCE1.C in what
  * they do (read for behaviour, written here independently). */
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
@@ -1270,6 +1271,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             else if (ins[3] == 0x41 || ins[3] == 0x43 || ins[3] == 0x45 || ins[3] == 0x4F)
                 pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 0);
             r->partner_routine = r->partner_step = r->partner_life_u = 0;
+            r->partner_route_cnt = r->partner_way_set = 0;          /* a new ENEMY_WORK: no Dest yet */
             r->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
         } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
             int16_t *w = r->works[slot];
@@ -2452,7 +2454,155 @@ static void partner_clip(PeReScdRun *run, unsigned bank, unsigned move) {
     if (!m->active || !m->routine || m->bank != bank || m->move != move) *m = routine_clip(bank, move);
 }
 
-int pe_re_scd_partner_follow(PeReScdRun *run, const PeReFlags *flags, int water, double *dx, double *dz) {
+/* The room's walking areas: RE-Play's own code for how RE2 routes a walker between them (ROOT_CK.C
+ * Guide_check, Root_ck, kara_rootck2; read for behaviour). RDT section 12 (the header's pBlock) is a u16
+ * count and a spare word, then per area its box x0, z0, x1, z1, a spare word and the mask of the areas
+ * it opens onto. Masks are 16 bits, so only areas 0-15 can be routed through. */
+#define PE_RE_ROUTE_AREAS 32
+typedef struct { int16_t x0, z0, x1, z1; uint16_t next; } RouteArea;
+typedef struct { unsigned n; RouteArea a[PE_RE_ROUTE_AREAS]; } RouteRoom;
+typedef struct { int16_t x, z, x0, z0, x1, z1; uint8_t along_z; } RouteEdge;
+
+static int route_room(const PeImpRoomLogic *l, RouteRoom *out) {
+    uint32_t size = 0, off, len;
+    const uint8_t *rdt = l ? pe_imp_logic_section(l, PE_IMP_LOGIC_RDT0, NULL, &size) : NULL;
+    if (!rdt || pe_imp_rdt_section(rdt, size, 12, &off, &len) || len < 4) return 0;
+    const unsigned n = le16(rdt + off);
+    if (!n || n > PE_RE_ROUTE_AREAS || 4u + 12u * n > len) return 0;
+    out->n = n;
+    for (unsigned i = 0; i < n; i++) {
+        const uint8_t *e = rdt + off + 4 + 12 * i;
+        out->a[i] = (RouteArea){s16(e), s16(e + 2), s16(e + 4), s16(e + 6), (uint16_t)le16(e + 10)};
+    }
+    return 1;
+}
+
+/* The area a point stands in, the last listed winning; 0xFF in none. The tests wrap as 16-bit unsigned. */
+static unsigned route_area(const RouteRoom *r, int x, int z) {
+    for (unsigned i = r->n; i--;) {
+        const RouteArea *a = &r->a[i];
+        if ((uint16_t)(x - a->x0) < (uint16_t)(a->x1 - a->x0) && (uint16_t)(z - a->z0) < (uint16_t)(a->z1 - a->z0))
+            return i;
+    }
+    return 0xFF;
+}
+
+/* The doorway from area `a` into `b`: where their sides meet, its middle the point to walk through. Boxes
+ * touching along z (one's z0 on the other's z1) share a stretch of x; any others a stretch of z. */
+static RouteEdge route_edge(const RouteArea *a, const RouteArea *b) {
+    RouteEdge e;
+    if (a->z0 == b->z1 || a->z1 == b->z0) {
+        e.z0 = e.z1 = e.z = a->z1 == b->z0 ? a->z1 : a->z0;
+        e.x0 = a->x0 > b->x0 ? a->x0 : b->x0;
+        e.x1 = a->x1 < b->x1 ? a->x1 : b->x1;
+        e.x = (int16_t)((e.x0 + e.x1) >> 1);
+        e.along_z = 0;
+    } else {
+        e.x0 = e.x1 = e.x = a->x1 == b->x0 ? b->x0 : a->x0;
+        e.z0 = a->z0 > b->z0 ? a->z0 : b->z0;
+        e.z1 = a->z1 < b->z1 ? a->z1 : b->z1;
+        e.z = (int16_t)((e.z0 + e.z1) >> 1);
+        e.along_z = 1;
+    }
+    return e;
+}
+
+static long route_root(long v) { return v > 0 ? (long)sqrt((double)v) : 0; }
+
+typedef struct {
+    const RouteRoom *r;
+    unsigned goal;
+    int gx, gz;
+    long best;
+    unsigned path[16];         /* the areas walked so far, the start first */
+    RouteEdge door[16];        /* door[d]: the doorway out of path[d] */
+    RouteEdge first;           /* the best route's first doorway, and the point after it */
+    int next_x, next_z;
+} RouteSearch;
+
+/* Every route that visits no area twice. A route's length is the walk to each doorway's middle in steps
+ * along x and z (kept to 16 bits, as the game keeps it), then the last two legs straight, each counted at
+ * an eighth (both as RE2 counts them). Ties keep the first found: the goal's own doorway before the other
+ * areas, those lowest first. As in RE2, finding a better route leaves the next doorways at this depth
+ * measured from the route's second area, until a deeper search comes back. */
+static void route_walk(RouteSearch *s, unsigned depth, unsigned at, int wx, int wz, uint16_t walked, uint16_t seen) {
+    const RouteRoom *r = s->r;
+    uint16_t open = r->a[at].next & (uint16_t)~seen;
+    unsigned from = at;
+    if (s->goal < 16 && open & 1u << s->goal) {
+        open &= (uint16_t)~(1u << s->goal);
+        const RouteEdge e = route_edge(&r->a[at], &r->a[s->goal]);
+        const long ax = (wx - e.x) >> 3, az = (wz - e.z) >> 3, bx = (s->gx - e.x) >> 3, bz = (s->gz - e.z) >> 3;
+        const long length = walked + route_root(ax * ax + az * az) + route_root(bx * bx + bz * bz);
+        s->path[depth + 1] = s->goal;
+        if (length < s->best) {
+            s->best = length;
+            s->first = depth ? s->door[0] : e;
+            if (depth >= 2) s->next_x = s->door[1].x, s->next_z = s->door[1].z;
+            else if (depth == 1) s->next_x = e.x, s->next_z = e.z;
+            else s->next_x = s->gx, s->next_z = s->gz;
+            from = s->path[1];
+        }
+    }
+    for (unsigned b = 0; b < 16 && depth + 1 < 16; b++) {
+        if (!(open & 1u << b) || b >= r->n) continue;
+        const RouteEdge e = route_edge(&r->a[from], &r->a[b]);
+        s->door[depth] = e;
+        s->path[depth + 1] = b;
+        route_walk(s, depth + 1, b, e.x, e.z, (uint16_t)(walked + abs(wx - e.x) + abs(wz - e.z)),
+                   (uint16_t)(seen | 1u << b));
+        from = at;
+    }
+}
+
+/* Where a walker at (x, z) heads for (gx, gz) in another area: the best route's first doorway, eased 800
+ * back to her side of it when she meets it almost side-on, or straight on to the point after it when the
+ * line there passes inside the doorway less 800 at each end. 0 when no route reaches it. */
+static int route_find(const RouteRoom *r, unsigned at, unsigned goal, int x, int z, int gx, int gz, int *ox, int *oz) {
+    RouteSearch s = {r, goal, gx, gz, 0x7FFFFFFF};
+    s.path[0] = at;
+    if (at >= 16 || goal >= 16) return 0;
+    route_walk(&s, 0, at, x, z, 0, (uint16_t)(1u << at));
+    if (s.best == 0x7FFFFFFF) return 0;
+    int dx = s.first.x, dz = s.first.z, rx = 0, rz = 0;
+    const long across = s.first.along_z ? dx - x : dz - z, along = s.first.along_z ? dz - z : dx - x;
+    const long slope = across ? labs(along * 4096 / across) : 0x7FFFFFFF;
+    if (slope > 10000) {
+        if (s.first.along_z) dx += across < 0 ? 800 : -800;
+        else dz += across < 0 ? 800 : -800;
+    }
+    if (s.first.along_z) rz = 800; else rx = 800;
+    const long tx = s.next_x - x, tz = s.next_z - z;
+    const long ax = s.first.x0 - x + rx, az = s.first.z0 - z + rz, bx = s.first.x1 - x - rx, bz = s.first.z1 - z - rz;
+    const long long ca = (long long)az * tx - (long long)ax * tz, cb = (long long)bz * tx - (long long)bx * tz;
+    if ((ca < 0) != (cb < 0)) dx = s.next_x, dz = s.next_z;
+    *ox = dx, *oz = dz;
+    return 1;
+}
+
+/* Root_ck for the partner: in the goal's own area she heads for it; in another, the route is looked at
+ * again every seventh frame and she keeps to the last one between; outside every area she keeps her last
+ * point too. 1 with the point to head for. */
+static int partner_route(PeReScdRun *run, const RouteRoom *r, int x, int z, int gx, int gz, int *ox, int *oz) {
+    if (!(run->partner_route_cnt & 0x7F)) run->partner_route_cnt |= 7;
+    run->partner_route_cnt--;
+    const unsigned at = route_area(r, x, z), goal = route_area(r, gx, gz);
+    if (at != 0xFF && goal != 0xFF) {
+        if (at == goal) {
+            run->partner_way[0] = (int16_t)gx, run->partner_way[1] = (int16_t)gz, run->partner_way_set = 1;
+        } else if (!run->partner_route_cnt) {
+            int wx, wz;
+            if (route_find(r, at, goal, x, z, gx, gz, &wx, &wz))
+                run->partner_way[0] = (int16_t)wx, run->partner_way[1] = (int16_t)wz, run->partner_way_set = 1;
+        }
+    }
+    if (!run->partner_way_set) return 0;
+    *ox = run->partner_way[0], *oz = run->partner_way[1];
+    return 1;
+}
+
+int pe_re_scd_partner_follow(const PeImpRoomLogic *logic, PeReScdRun *run, const PeReFlags *flags, int water,
+                             double *dx, double *dz) {
     *dx = *dz = 0;
     int16_t *w = run->works[1];
     const int16_t *pl = run->works[0];
@@ -2475,9 +2625,20 @@ int pe_re_scd_partner_follow(PeReScdRun *run, const PeReFlags *flags, int water,
         const double cx = px + ll * cos(a), cz = pz - ll * sin(a), d = hypot(x - cx, z - cz);
         if (best < 0 || d < best) best = d, gx = cx, gz = cz;
     }
+    /* Spl_Root_ck_sys: a goal outside every walking area becomes the player's own spot; then the route */
+    RouteRoom room;
+    int wx = (int)lround(gx), wz = (int)lround(gz);
+    if (route_room(logic, &room)) {
+        if (route_area(&room, (int)lround(gx), (int)lround(gz)) == 0xFF) gx = px, gz = pz, best = hypot(x - px, z - pz);
+        if (!partner_route(run, &room, (int)x, (int)z, (int)lround(gx), (int)lround(gz), &wx, &wz))
+            wx = (int)lround(gx), wz = (int)lround(gz);
+    } else {
+        wx = (int)lround(gx), wz = (int)lround(gz);
+    }
     const double dist = best, to_player = hypot(x - px, z - pz);
     int facing = w[PE_RE_MEMBER_CDIR_Y] & 4095;
     const int goal_dir = heading_to(x, z, gx, gz), player_dir = heading_to(x, z, px, pz);
+    const int way_dir = heading_to(x, z, wx, wz);      /* Dest_x, Dest_z: walking and running steer here */
     const int behind = off_course(facing, goal_dir, 0x400);
     const unsigned u = run->partner_life_u < 3 ? run->partner_life_u : 0;
     double speed = 0;
@@ -2505,14 +2666,14 @@ int pe_re_scd_partner_follow(PeReScdRun *run, const PeReFlags *flags, int water,
         } else {
             run->partner_timer[1] = 60;
         }
-        turn_toward(&facing, goal_dir, 0x28);
+        turn_toward(&facing, way_dir, 0x28);
         partner_clip(run, PE_RE_CLIP_SUB0, (unsigned[]){0, 3, 6}[u]);
         speed = k_walk[row][0];
         break;
     case SPL_RUN:                                          /* Aida_mv02_br, Sherry_mv02_br, then Aida_mv02 */
         if (sherry && dist > 8000) { partner_go(run, SPL_IDLE); break; }
         if (dist < (sherry ? 1000 : 3000)) { partner_go(run, SPL_WALK); break; }
-        turn_toward(&facing, goal_dir, 0x38);
+        turn_toward(&facing, way_dir, 0x38);
         partner_clip(run, PE_RE_CLIP_SUB0, (unsigned[]){1, 4, 7}[u]);
         speed = k_run[row][0];
         break;
@@ -2534,7 +2695,7 @@ int pe_re_scd_partner_follow(PeReScdRun *run, const PeReFlags *flags, int water,
             partner_go(run, SPL_TO_GOAL);
             break;
         }
-        turn_toward(&facing, goal_dir, -0x30);             /* its back to the goal */
+        turn_toward(&facing, way_dir, -0x30);              /* its back to the route's point */
         partner_clip(run, PE_RE_CLIP_OWN, (unsigned[]){0, 9, 9}[u]);   /* Pl_backwalk_mot */
         speed = -(double)k_back[row][0];
         break;
