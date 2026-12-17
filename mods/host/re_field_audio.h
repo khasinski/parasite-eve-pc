@@ -24,9 +24,10 @@ typedef struct PeFieldAudioApi {
     int (*play_clip)(PeAssetHandle handle, float gain);
     int (*song_active)(unsigned slot);
     void (*set_song_gain)(unsigned slot, float gain);
-    /* play_clip at `pitch` times the clip's own rate (1 for as stored), as a PS1 voice keyed at another
-     * note plays its wave faster or slower. Check struct_size before calling. */
-    int (*play_clip_tuned)(PeAssetHandle handle, float gain, float pitch);
+    /* play_clip as a PS1 voice keys it: `left` and `right` the two sides' gains (0 to 1) and `pitch` times
+     * the clip's own rate (1 for as stored), as a voice keyed at another note plays its wave faster or
+     * slower. Check struct_size before calling. */
+    int (*play_clip_voice)(PeAssetHandle handle, float left, float right, float pitch);
 } PeFieldAudioApi;
 
 #endif

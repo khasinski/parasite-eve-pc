@@ -475,6 +475,7 @@ const ReHost *re_host(void) {
         .weapon_item = pe_re_weapon_item,
         .set_player_water = pe_re_stage_set_player_water,
         .part_matrix = pe_re_stage_part_matrix,
+        .camera_view = pe_re_stage_camera_view,
     };
     return &host;
 }

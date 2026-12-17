@@ -125,15 +125,32 @@ static unsigned room_se_tones(const Vm *vm, unsigned se, PeReSeTone out[8])
     return pe_re_se_tones(vm->rdt + eo, el, se, vm->rdt + vo, vl, out);
 }
 
-/* a cue for the host: SND.C Snd_se_call keys a flat sound at its tone's volume on both sides; a 3D one
- * (Snd_se_stad's low byte) takes Snd_se_3D's volumes instead, which aren't modelled, so it plays full */
-static void cue_tone(Vm *vm, uint8_t bank, uint8_t wave, unsigned vol, int semis, int flat) {
+/* a cue for the host at the two sides' volumes Snd_se_call keys it with */
+static void cue_tone(Vm *vm, uint8_t bank, uint8_t wave, unsigned left, unsigned right, int semis) {
     PeReScdRun *r = vm->run;
     if (r->sound_count >= sizeof r->sound_cues) return;
     r->sound_bank[r->sound_count] = bank;
-    r->sound_vol[r->sound_count] = flat ? (uint8_t)vol : PE_RE_SOUND_VOL_FULL;
+    r->sound_left[r->sound_count] = (uint8_t)left, r->sound_right[r->sound_count] = (uint8_t)right;
     r->sound_semis[r->sound_count] = (int8_t)semis;
     r->sound_cues[r->sound_count++] = wave;
+}
+
+/* SND.C Snd_se_call: a flat sound (Snd_se_stad's low byte 0) at its tone's volume on both sides; a 3D one at
+ * Snd_se_3D's volumes from the camera now shown, 10 louder for the weapon bank (1). Without the tables
+ * or a camera, full on both sides. */
+static void sound_sides(Vm *vm, unsigned bank, unsigned flag, const int32_t pos[3], unsigned tone_vol,
+                        uint8_t *left, uint8_t *right) {
+    if (!flag) { *left = *right = (uint8_t)tone_vol; return; }
+    *left = *right = 0x7F;
+    const PeReScdHost *h = vm->host;
+    const PeReExeTables *t = h && h->exe_tables ? h->exe_tables(h->ctx) : NULL;
+    int32_t eye[3], target[3];
+    if (!t || !h->camera_view || !h->camera_view(h->ctx, eye, target)) return;
+    pe_re_scd_sound_3d(t, h->collision ? h->collision(h->ctx) : NULL, eye, target, pos, flag, left, right);
+    if (bank == 1) {
+        *left = (uint8_t)(*left + 10 > 0x7F ? 0x7F : *left + 10);
+        *right = (uint8_t)(*right + 10 > 0x7F ? 0x7F : *right + 10);
+    }
 }
 
 /* procedure `proc` of script `script` (0 init, 1 main): where it starts in the room file, or 0 */
@@ -332,11 +349,23 @@ uint32_t pe_re_scd_keys(uint16_t pad) {
     return key;
 }
 
-/* EM_SUB.C Direction_ck: the angle from (x, z) to (tx, tz), 4,096 to a turn, as Cdir_y counts it. */
-static int direction_to(int x, int z, int tx, int tz) {
-    const int dx = (int16_t)tx - (int16_t)x, dz = (int16_t)tz - (int16_t)z;
+/* The arc tangent of slope / 4096 in 4096ths of a turn, rounded. RE2 takes it from libgte's catan,
+ * Sony's table-driven version, which can land one unit apart from this. */
+static long arc_tangent(int64_t slope) {
+    return lround(atan((double)slope / 4096.0) * (2048.0 / 3.14159265358979323846));
+}
+
+int pe_re_scd_direction(int32_t bx, int32_t bz, int32_t tx, int32_t tz) {
+    const int64_t dx = (int64_t)tx - bx, dz = (int64_t)tz - bz;
     if (!dx) return dz > 0 ? 0xC00 : 0x400;
-    return (int)lround(-atan2((double)dz, (double)dx) * (2048.0 / 3.14159265358979323846)) & 0xFFF;
+    const int64_t slope = dz * 4096 / dx;                  /* C divides towards 0, as RE2's DIV does */
+    return (int)(((dx < 0 ? 0x800 : 0x1000) - arc_tangent(slope)) & 0xFFF);
+}
+
+/* EM_SUB.C Direction_ck: the angle from (x, z) to (tx, tz), 4,096 to a turn, as Cdir_y counts it; the
+ * places are taken as 16-bit */
+static int direction_to(int x, int z, int tx, int tz) {
+    return pe_re_scd_direction((int16_t)x, (int16_t)z, (int16_t)tx, (int16_t)tz);
 }
 
 /* SCE1.C Dir_ck through EM_SUB.C Goto00_ck: the work faces (tx, tz) to within `add` either way. */
@@ -394,6 +423,42 @@ static int line_blocked(const PeRe2RoomCollision *room, const int a[3], const in
         if (straddles(a[0], a[1], b[0], b[1], x0, high, w, h)) return 1;
     }
     return 0;
+}
+
+static uint32_t isqrt64(uint64_t v) {                  /* the whole part of the square root */
+    uint64_t r = (uint64_t)sqrt((double)v);
+    while (r * r > v) r--;
+    while ((r + 1) * (r + 1) <= v) r++;
+    return (uint32_t)r;
+}
+
+void pe_re_scd_sound_3d(const PeReExeTables *t, const PeRe2RoomCollision *room, const int32_t eye[3],
+                        const int32_t target[3], const int32_t pos[3], unsigned flag, uint8_t *left, uint8_t *right) {
+    *left = *right = 0x7F;
+    if (!t || !t->have_sound) return;
+    const uint64_t ax = (uint64_t)llabs((long long)eye[0] - pos[0]), ay = (uint64_t)llabs((long long)eye[1] - pos[1]),
+                   az = (uint64_t)llabs((long long)eye[2] - pos[2]);
+    const uint64_t flat = isqrt64(ax * ax + az * az);      /* the ground distance, squared again whole */
+    uint32_t far = isqrt64(ay * ay + flat * flat) / 250;
+    if (far > 0x7F) far = 0x7F;
+    const int home = pe_re_scd_direction(0, 0, eye[0], eye[2]);
+    const int to_sound = pe_re_scd_direction(eye[0], eye[2], pos[0], pos[2]) - home;
+    const int to_view = pe_re_scd_direction(eye[0], eye[2], target[0], target[2]) - home;
+    int dir = to_sound < to_view ? to_sound - (to_view - 0x1000) : to_sound - to_view;
+    int l = 0x7F, r = 0x7F;
+    if (dir != 0 && dir != 0x1000 && dir != 0x800) {
+        const int right_far = (dir & 0x800) != 0;           /* the sound off the left: the right side drops */
+        dir &= 0x7FF;
+        if (dir & 0x400) dir = 0x800 - dir;
+        const int quiet = t->lrvt[dir / 8];
+        if (right_far) r = quiet; else l = quiet;
+    }
+    if (l > t->panvt[far]) l -= t->panvt[far];
+    if (r > t->panvt[far]) r -= t->panvt[far];
+    const int above[3] = {pos[0], pos[1] - 1500, pos[2]}, from[3] = {eye[0], eye[1], eye[2]};
+    if (flag != 2 && line_blocked(room, from, above, 0x8400, 1)) l = l * 65 / 100, r = r * 65 / 100;
+    *left = (uint8_t)(l > 0x7F ? 0x7F : l);
+    *right = (uint8_t)(r > 0x7F ? 0x7F : r);
 }
 
 static int item_cmp(int num, int op, int val) {     /* SCE2.C Sce_Item_cmp: the operand on the left */
@@ -801,12 +866,16 @@ static int32_t esp_ground(void *ctx, const int32_t pos[3], int *inside) {
  * (3) aren't played here. Its waves go out as Se_on's do. */
 static void esp_sound(void *ctx, uint32_t code, const int32_t pos[3]) {
     Vm *vm = ctx;
-    (void)pos;
-    const unsigned bank = code >> 24, se = (code >> 16) & 0xFF;
+    const unsigned bank = code >> 24, se = (code >> 16) & 0xFF, flag = code & 0xFF;
+    const int32_t at[3] = {pos ? pos[0] : 0, pos ? pos[1] : 0, pos ? pos[2] : 0};
+    uint8_t l, r;
     if (bank == 2 || bank == 5) {
         PeReSeTone t[8];
         const unsigned nt = room_se_tones(vm, se, t);
-        for (unsigned k = 0; k < nt; k++) cue_tone(vm, PE_RE_SOUND_ROOM, t[k].wave, t[k].vol, t[k].semis, !(code & 0xFF));
+        for (unsigned k = 0; k < nt; k++) {
+            sound_sides(vm, bank, flag, at, t[k].vol, &l, &r);
+            cue_tone(vm, PE_RE_SOUND_ROOM, t[k].wave, l, r, t[k].semis);
+        }
         return;
     }
     uint8_t waves[8], cue = PE_RE_SOUND_ROOM;
@@ -814,7 +883,8 @@ static void esp_sound(void *ctx, uint32_t code, const int32_t pos[3]) {
     if ((bank == 1 || bank == 4) && vm->host && vm->host->bank_waves)
         nw = vm->host->bank_waves(vm->host->ctx, bank, se, waves, &cue);
     if (nw > 8) nw = 8;
-    for (unsigned k = 0; k < nw; k++) cue_tone(vm, cue, waves[k], 0, 0, 0);
+    sound_sides(vm, bank, flag, at, 0x7F, &l, &r);          /* the host's banks don't give their tones' volume */
+    for (unsigned k = 0; k < nw; k++) cue_tone(vm, cue, waves[k], l, r, 0);
 }
 
 /* SCE_AT.C Water_ck: the surface y of the room's water zone at (x, z), 0 for none */
@@ -1094,9 +1164,19 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         if (ins[1] != 2) goto unsupported;
         {                                                  /* Snd_se_stad(bank << 24 | se << 16 | 3D flag) */
+            int32_t at[3] = {(int16_t)le16(ins + 6), (int16_t)le16(ins + 8), (int16_t)le16(ins + 10)};
+            const int slot = ins[4] == PE_RE2_WORK_TYPE_POSITION ? -1 : work_slot(ins[4], ins[5]);
+            if (slot >= 0 && slot < PE_RE_WORKS) {         /* plus the work's place (a door's isn't one RE2 reads) */
+                const int16_t *w = vm->run->works[slot];
+                at[0] += w[PE_RE_MEMBER_POS_X], at[1] += w[PE_RE_MEMBER_POS_Y], at[2] += w[PE_RE_MEMBER_POS_Z];
+            }
             PeReSeTone t[8];
+            uint8_t l, r;
             const unsigned nt = room_se_tones(vm, ins[2], t);
-            for (unsigned k = 0; k < nt; k++) cue_tone(vm, PE_RE_SOUND_ROOM, t[k].wave, t[k].vol, t[k].semis, !ins[3]);
+            for (unsigned k = 0; k < nt; k++) {
+                sound_sides(vm, 2, ins[3], at, t[k].vol, &l, &r);
+                cue_tone(vm, PE_RE_SOUND_ROOM, t[k].wave, l, r, t[k].semis);
+            }
         }
         t->pc += n;
         return CONTINUE;

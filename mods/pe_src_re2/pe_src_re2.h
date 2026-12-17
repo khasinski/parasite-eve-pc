@@ -22,6 +22,11 @@ extern const PeImpReader g_re2_sound_ps1, g_re2_enemy_sound_ps1, g_re2_voice_ps1
 extern const PeImpReader g_re2_music_ps1;
 extern const PeImpReader g_re2_rooms_ps1, g_re2_logic_ps1, g_re2_door_ps1, g_re2_items_ps1, g_re2_item_pictures_ps1, g_re2_movies_ps1, g_re2_player_movies_ps1, g_re2_files_ps1, g_re2_title_ps1, g_re2_maps_ps1, g_re2_card_bg_ps1, g_re2_font_ps1, g_re2_config_ps1, g_re2_config_pad_ps1, g_re2_config_color_ps1, g_re2_objects_ps1, g_re2_door_models_ps1, g_re2_rbj_ps1;
 extern const char g_re2_naming[];
+/* The executable's number tables (world/pe_src_re2_exe.c), stored as "exetables" (pe_imp_logic.h). */
+extern const PeImpReader g_re2_exe_tables_ps1;
+/* Where a table of `len` bytes with byte sum `sum` and 64-bit FNV-1a hash `fnv` starts in data, or -1. */
+int64_t pe_re2_find_table(const uint8_t *data, uint32_t size, uint32_t len, uint32_t sum, uint64_t fnv);
+uint64_t pe_re2_fnv64(const uint8_t *p, uint32_t len);
 
 /* RE2's enemy kinds (placement kind -> model) and known strengths, into the importer's registry
  * (pe_src_re2_enemies.c). 0, or -1 if any was refused. */

@@ -287,7 +287,7 @@ static struct {
 
 static struct {
     GteMatrix view;
-    double eye[3];
+    double eye[3], target[3];
     double right_x, right_z;
     int distance;
 } s_camera;
@@ -348,7 +348,7 @@ static void prepare_camera(const PeImpRoomView *view) {
     double rx = level ? z / level : 1.0, rz = level ? -x / level : 0.0;
     s_camera.right_x = rx;
     s_camera.right_z = rz;
-    for (int i = 0; i < 3; i++) s_camera.eye[i] = view->eye[i];
+    for (int i = 0; i < 3; i++) s_camera.eye[i] = view->eye[i], s_camera.target[i] = view->target[i];
     double basis[3][3] = {
         {rx, 0, rz},
         {y * rz / length, level / length, -y * rx / length},
@@ -358,6 +358,12 @@ static void prepare_camera(const PeImpRoomView *view) {
         for (int col = 0; col < 3; col++)
             s_camera.view.m[row][col] = (s16)lround(4096 * basis[row][col]);
     s_camera.distance = distance;
+}
+
+int pe_re_stage_camera_view(double eye[3], double target[3]) {
+    if (!s_camera.distance) return 0;
+    for (int i = 0; i < 3; i++) eye[i] = s_camera.eye[i], target[i] = s_camera.target[i];
+    return 1;
 }
 
 static int blocked_here(double x, double z) {

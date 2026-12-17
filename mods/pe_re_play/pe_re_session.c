@@ -9,6 +9,7 @@
 #include "pe_imp_rdt.h"
 #include "pe_imp_pictures.h"
 #include "re_encounter_rooms.h"
+#include "re_host.h"
 
 /* First rooms: RE2 and RE3 open in the street (room 1-00); RE1 in the mansion's main hall (1-06).
  * Only RE2 has the cameras and collision the runtime uses so far (design doc, phase 4). */
@@ -333,6 +334,44 @@ static int session_part_matrix(void *ctx, unsigned work, unsigned part, int16_t 
     return known;
 }
 
+/* PeReScdHost.exe_tables: "re2:exetables", read once a session */
+static const PeReExeTables *session_exe_tables(void *ctx) {
+    PeReSession *s = ctx;
+    if (!s->exe_tables_read) {
+        s->exe_tables_read = 1;
+        memset(&s->exe_tables, 0, sizeof s->exe_tables);
+        PeImpRoomLogic *l = NULL;
+        char why[120];
+        if (s->store && !pe_imp_catalog_roomlogic(s->store, "re2:exetables", &l, why, sizeof why) && l) {
+            uint32_t a = 0, b = 0, c = 0;
+            const uint8_t *lrvt = pe_imp_logic_section(l, PE_IMP_EXE_LRVT, NULL, &a);
+            const uint8_t *panv = pe_imp_logic_section(l, PE_IMP_EXE_PANV, NULL, &b);
+            const uint8_t *divp = pe_imp_logic_section(l, PE_IMP_EXE_DIVP, NULL, &c);
+            if (lrvt && panv && a >= sizeof s->exe_tables.lrvt && b >= sizeof s->exe_tables.panvt) {
+                memcpy(s->exe_tables.lrvt, lrvt, sizeof s->exe_tables.lrvt);
+                memcpy(s->exe_tables.panvt, panv, sizeof s->exe_tables.panvt);
+                s->exe_tables.have_sound = 1;
+            }
+            if (divp && c >= sizeof s->exe_tables.div_coord) {
+                memcpy(s->exe_tables.div_coord, divp, sizeof s->exe_tables.div_coord);
+                s->exe_tables.have_div = 1;
+            }
+        }
+        free(l);
+    }
+    return s->exe_tables.have_sound || s->exe_tables.have_div ? &s->exe_tables : NULL;
+}
+
+/* PeReScdHost.camera_view: the host's shown camera */
+static int session_camera_view(void *ctx, int32_t eye[3], int32_t target[3]) {
+    (void)ctx;
+    const ReHost *h = re_host();
+    double e[3], t[3];
+    if (!RE_HOST_HAS(h, camera_view) || !h->camera_view(e, t)) return 0;
+    for (int i = 0; i < 3; i++) eye[i] = (int32_t)lround(e[i]), target[i] = (int32_t)lround(t[i]);
+    return 1;
+}
+
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
                      equipped_count, room_collision, equip};
@@ -343,6 +382,8 @@ static PeReScdHost host_of(PeReSession *s) {
     h.clip_speed = session_clip_speed;
     h.bank_waves = bank_waves;
     h.part_matrix = session_part_matrix;
+    h.exe_tables = session_exe_tables;
+    h.camera_view = session_camera_view;
     return h;
 }
 

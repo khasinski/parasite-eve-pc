@@ -156,7 +156,23 @@ typedef struct { uint8_t wave, vol; int8_t semis; } PeReSeTone;
 unsigned pe_re_se_tones(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
                         PeReSeTone out[8]);
 
-enum { PE_RE_SOUND_VOL_FULL = 0xFF };
+/* Number tables from the player's own RE2 executable (the importer's "exetables"): SND.C LRVT (and the
+ * byte after it, which Snd_se_3D reads at the edge), PANVT and MIZU_SYS.C Div_prim_coord. */
+typedef struct {
+    uint8_t lrvt[129], panvt[128];
+    uint8_t div_coord[13][8];
+    uint8_t have_sound, have_div;
+} PeReExeTables;
+
+/* SND.C Snd_se_3D: the two sides' volumes (0 to 127) for a sound at pos heard from the camera at eye looking
+ * at target, as SND.C works them out: the far side by the angle off the view (LRVT), both lowered by the
+ * distance (PANVT), and by 65 in 100 when a wall (attribute 0x8400) stands between the eye and a point
+ * 1500 above the sound, unless flag is 2. room may be NULL (no walls). */
+void pe_re_scd_sound_3d(const PeReExeTables *t, const PeRe2RoomCollision *room, const int32_t eye[3],
+                        const int32_t target[3], const int32_t pos[3], unsigned flag, uint8_t *left, uint8_t *right);
+/* EM_SUB.C Direction_ck and SND.C Snd_se_dir_ck: the angle from (bx, bz) to (tx, tz), 4,096 to a turn,
+ * through the slope dz * 4096 / dx as RE2 divides it (towards 0). */
+int pe_re_scd_direction(int32_t bx, int32_t bz, int32_t tx, int32_t tz);
 
 typedef struct { uint8_t id, sce, sat; uint8_t data[6]; } PeReReset;
 
@@ -418,10 +434,10 @@ typedef struct {
     /* each cue's bank: PE_RE_SOUND_ROOM (the room's own, bank 2), or the core bank (Snd bank 4) or a
      * weapon's bank (Snd bank 1) or'ed with that bank's file number (COREnn, ARMSnn) */
     uint8_t sound_bank[16];
-    /* each cue's tone volume (0 to 127, both sides) when the script or effect plays it flat, as Snd_se_call
-     * keys it; PE_RE_SOUND_VOL_FULL for a 3D one (Snd_se_3D's place and distance volume isn't modelled) or a
-     * bank the host resolves. And its pitch, in semitones from the wave's own rate. */
-    uint8_t sound_vol[16];
+    /* each cue's two sides as Snd_se_call keys them (0 to 127, before Volume_Se): a flat sound at its
+     * tone's VAB volume, a 3D one at Snd_se_3D's (pe_re_scd_sound_3d), a bank the host resolves at 127.
+     * And its pitch, in semitones from the wave's own rate. */
+    uint8_t sound_left[16], sound_right[16];
     int8_t sound_semis[16];
     /* the player in water, for PLAYER.C's wading: the surface y the player's water zone gives
      * (G.Player.Water, 0 for none) and whether she walked since the last tick; the session sets both */
@@ -686,6 +702,11 @@ typedef struct {
      * 4096ths (row-major, as libgte's MATRIX), t its place in room units. 1 when known; NULL, or 0: the
      * work rides the whole body instead; 2: only t is known, and the part keeps the body's own turn. */
     int (*part_matrix)(void *ctx, unsigned work, unsigned part, int16_t m[3][3], int32_t t[3]);
+    /* The number tables read from the player's executable, or NULL when none were found. */
+    const PeReExeTables *(*exe_tables)(void *ctx);
+    /* The shown camera's eye and look-at point (RCUT View_p, View_r). 1 when known; NULL, or 0: a 3D
+     * sound plays at full volume on both sides. */
+    int (*camera_view)(void *ctx, int32_t eye[3], int32_t target[3]);
 } PeReScdHost;
 
 /* Ask the host again where the body parts that works ride on are (PeReScdHost.part_matrix). Each tick

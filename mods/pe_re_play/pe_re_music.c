@@ -118,8 +118,9 @@ void pe_re_music_volumes(int *bgm, int *se)
 float pe_re_music_se_gain(float gain) { return gain * (float)s_vol_se / 100.0f; }
 
 static PeAssetHandle s_effects[PENDING_EFFECTS];
-/* a script cue's tone: its share of the effect gain (the VAB volume over 127) and pitch in semitones */
-static float s_effect_vol[PENDING_EFFECTS];
+/* a script cue's voice: each side's share of the effect gain (Snd_se_call's volume over 127), and its pitch
+ * in semitones */
+static float s_effect_left[PENDING_EFFECTS], s_effect_right[PENDING_EFFECTS];
 static int8_t s_effect_semis[PENDING_EFFECTS];
 typedef struct {
     char id[32];
@@ -217,20 +218,21 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
             else
                 snprintf(id, sizeof id, "re2:sound/room%x%02x%u/wave%02u",
                          session->stage + 1, session->room, session->player, run->sound_cues[cue]);
-            const unsigned vol = run->sound_vol[cue];
-            s_effect_vol[free_slot] = vol == PE_RE_SOUND_VOL_FULL ? 1.0f : (float)vol / 127.0f;
+            s_effect_left[free_slot] = (float)run->sound_left[cue] / 127.0f;
+            s_effect_right[free_slot] = (float)run->sound_right[cue] / 127.0f;
             s_effect_semis[free_slot] = run->sound_semis[cue];
             s_effects[free_slot++] = assets->acquire_sound(id);
             pe_mod_log("pe_re_play", "script sound cue %s", id);
         }
         for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
             if (!s_effects[i]) continue;
-            const float gain = pe_re_music_se_gain(pe_re_scd_effect_gain(run) * s_effect_vol[i]);
-            const int tuned = audio->struct_size >= offsetof(PeFieldAudioApi, play_clip_tuned) +
-                              sizeof audio->play_clip_tuned && audio->play_clip_tuned;
-            const int status = tuned && s_effect_semis[i]
-                ? audio->play_clip_tuned(s_effects[i], gain, powf(2.0f, s_effect_semis[i] / 12.0f))
-                : audio->play_clip(s_effects[i], gain);
+            const float gain = pe_re_music_se_gain(pe_re_scd_effect_gain(run));
+            const float left = s_effect_left[i], right = s_effect_right[i];
+            const int voice = audio->struct_size >= offsetof(PeFieldAudioApi, play_clip_voice) +
+                              sizeof audio->play_clip_voice && audio->play_clip_voice;
+            const int status = voice && (left != right || s_effect_semis[i])
+                ? audio->play_clip_voice(s_effects[i], gain * left, gain * right, powf(2.0f, s_effect_semis[i] / 12.0f))
+                : audio->play_clip(s_effects[i], gain * (left > right ? left : right));
             if (!status) continue;
             pe_mod_log("pe_re_play", "script sound %s", status > 0 ? "playing" : "unavailable");
             assets->release(s_effects[i]);
@@ -408,7 +410,7 @@ void pe_re_music_sfx(const char *sound_id)
     for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
         if (!s_effects[i]) {
             s_effects[i] = h;
-            s_effect_vol[i] = 1.0f, s_effect_semis[i] = 0;
+            s_effect_left[i] = s_effect_right[i] = 1.0f, s_effect_semis[i] = 0;
             return;
         }
     }
@@ -445,7 +447,7 @@ void pe_re_music_footstep(const PeReSession *session, unsigned surface, int righ
     for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
         if (!s_effects[i]) {
             s_effects[i] = h;
-            s_effect_vol[i] = 1.0f, s_effect_semis[i] = 0;
+            s_effect_left[i] = s_effect_right[i] = 1.0f, s_effect_semis[i] = 0;
             return;
         }
     }

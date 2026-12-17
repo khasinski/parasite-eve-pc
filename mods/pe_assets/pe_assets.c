@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <psyz/audio.h>
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pe_imp.h"
@@ -294,44 +295,57 @@ static const PeAssetsApi k_assets = {
 };
 /* ---- effects: a few voices, each its own stream on the default device (SDL mixes them) ---- */
 #define VOICES 6
-static struct { SDL_AudioStream *stream; uint32_t rate, started; } s_voice[VOICES];
+static struct { SDL_AudioStream *stream; uint32_t rate, started, channels; } s_voice[VOICES];
 static uint32_t s_effects;
 
-static int play_tuned_effect(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume, float pitch);
+static int play_voice(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume, float left, float right,
+                      float pitch);
 
 static int play_effect(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume)
 {
-    return play_tuned_effect(pcm, frames, rate, volume, 1.0f);
+    return play_voice(pcm, frames, rate, volume, -1.0f, -1.0f, 1.0f);
 }
 
-static int play_tuned_effect(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume, float pitch)
+/* left < 0: mono at `volume`; otherwise both sides at their own gain, with `volume` over both */
+static int play_voice(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume, float left, float right,
+                      float pitch)
 {
+    const uint32_t channels = left < 0 ? 1 : 2;
     if (!pcm || !frames || rate < 8000 || rate > 48000 || frames > rate * 10) return -1;
     int v = 0;
     for (int i = 0; i < VOICES; ++i) {               /* a free voice, else the one started first */
         if (!s_voice[i].stream || !SDL_GetAudioStreamQueued(s_voice[i].stream)) { v = i; break; }
         if (s_voice[i].started < s_voice[v].started) v = i;
     }
-    if (s_voice[v].stream && s_voice[v].rate != rate) {
+    if (s_voice[v].stream && (s_voice[v].rate != rate || s_voice[v].channels != channels)) {
         SDL_DestroyAudioStream(s_voice[v].stream);
         s_voice[v].stream = NULL;
     }
     if (!s_voice[v].stream) {
-        SDL_AudioSpec spec = {.format = SDL_AUDIO_S16, .channels = 1, .freq = (int)rate};
+        SDL_AudioSpec spec = {.format = SDL_AUDIO_S16, .channels = (int)channels, .freq = (int)rate};
         if (!(s_voice[v].stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL))) return -1;
-        s_voice[v].rate = rate;
+        s_voice[v].rate = rate, s_voice[v].channels = channels;
     }
     if (volume < 0) volume = 0;
     if (volume > 1) volume = 1;
     if (!(pitch >= 0.0625f)) pitch = 0.0625f;          /* also catches NaN */
     if (pitch > 16.0f) pitch = 16.0f;
     s_voice[v].started = ++s_effects;
-    if (!SDL_ClearAudioStream(s_voice[v].stream) ||
-        !SDL_SetAudioStreamFrequencyRatio(s_voice[v].stream, pitch) ||
-        !SDL_SetAudioStreamGain(s_voice[v].stream, volume * (float)Psyz_AudioGetOutputVolume() / 100.0f) ||
-        !SDL_PutAudioStreamData(s_voice[v].stream, pcm, (int)(frames * sizeof *pcm)) ||
-        !SDL_FlushAudioStream(s_voice[v].stream) || !SDL_ResumeAudioStreamDevice(s_voice[v].stream)) return -1;
-    return 1;
+    int16_t *stereo = NULL;
+    if (channels == 2) {                             /* each side at its own gain */
+        if (!(stereo = malloc((size_t)frames * 2 * sizeof *stereo))) return -1;
+        const float l = left > 1 ? 1 : left, r = right < 0 ? 0 : right > 1 ? 1 : right;
+        for (uint32_t i = 0; i < frames; i++)
+            stereo[2 * i] = (int16_t)lrintf(pcm[i] * l), stereo[2 * i + 1] = (int16_t)lrintf(pcm[i] * r);
+    }
+    const int ok = SDL_ClearAudioStream(s_voice[v].stream) &&
+        SDL_SetAudioStreamFrequencyRatio(s_voice[v].stream, pitch) &&
+        SDL_SetAudioStreamGain(s_voice[v].stream, volume * (float)Psyz_AudioGetOutputVolume() / 100.0f) &&
+        SDL_PutAudioStreamData(s_voice[v].stream, stereo ? (const void *)stereo : (const void *)pcm,
+                               (int)(frames * channels * sizeof *pcm)) &&
+        SDL_FlushAudioStream(s_voice[v].stream) && SDL_ResumeAudioStreamDevice(s_voice[v].stream);
+    free(stereo);
+    return ok ? 1 : -1;
 }
 
 static void stop_effects(void)
@@ -419,19 +433,24 @@ static void pause_field_songs(int paused)
     }
 }
 
-static int play_field_clip_tuned(PeAssetHandle handle, float gain, float pitch)
+static int play_field_clip_voice(PeAssetHandle handle, float left, float right, float pitch)
 {
     const int ready = status(handle);
     if (ready != 1) return ready;
     Clip *clip = lookup(handle);
     if (!clip || clip->type != PE_IMP_SOUND) return -1;
     const PeImpSound *effect = clip->data;
-    return play_tuned_effect(effect->pcm, effect->frames, effect->rate, gain, pitch);
+    return play_voice(effect->pcm, effect->frames, effect->rate, 1.0f, left < 0 ? 0 : left, right, pitch);
 }
 
 static int play_field_clip(PeAssetHandle handle, float gain)
 {
-    return play_field_clip_tuned(handle, gain, 1.0f);
+    const int ready = status(handle);
+    if (ready != 1) return ready;
+    Clip *clip = lookup(handle);
+    if (!clip || clip->type != PE_IMP_SOUND) return -1;
+    const PeImpSound *effect = clip->data;
+    return play_effect(effect->pcm, effect->frames, effect->rate, gain);
 }
 
 static int field_song_active(unsigned slot)
@@ -460,7 +479,7 @@ static const PeFieldAudioApi k_field_audio = {
     .play_clip = play_field_clip,
     .song_active = field_song_active,
     .set_song_gain = set_field_song_gain,
-    .play_clip_tuned = play_field_clip_tuned,
+    .play_clip_voice = play_field_clip_voice,
 };
 
 static int init(void)

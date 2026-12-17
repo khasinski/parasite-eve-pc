@@ -276,6 +276,9 @@ typedef struct ReHost {
      * lasts and the host's own has let go: one point of RE2's 200 life, taken as the host's player sees
      * life (a host with another scale takes the same share of its maximum). Never the last point. */
     void (*player_lose_life)(void);
+    /* Optional. The shown camera's eye and the point it looks at, in room units (RE2 RCUT View_p and
+     * View_r, read for SND.C Snd_se_3D's volumes). 1 when known, 0 when no camera is shown. */
+    int (*camera_view)(double eye[3], double target[3]);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

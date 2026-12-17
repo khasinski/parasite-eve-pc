@@ -3820,6 +3820,58 @@ static void test_se_tones(void) {
     printf("ok: SE tones keep their volume and note\n");
 }
 
+static void test_sound_3d(void) {
+    /* Tables found in the game's program by length, sum and hash, never copied in */
+    static uint8_t exe[1000];
+    for (unsigned i = 0; i < sizeof exe; i++) exe[i] = (uint8_t)(i * 37 + 11);
+    uint8_t want[32];
+    for (unsigned i = 0; i < sizeof want; i++) want[i] = (uint8_t)(200 - i * 3);
+    memcpy(exe + 333, want, sizeof want);
+    uint32_t sum = 0;
+    for (unsigned i = 0; i < sizeof want; i++) sum += want[i];
+    memcpy(exe + 100, want, sizeof want);                 /* a decoy: same sum, other bytes */
+    exe[100] += 1, exe[101] -= 1;
+    CHECK(pe_re2_find_table(exe, sizeof exe, sizeof want, sum, pe_re2_fnv64(want, sizeof want)) == 333);
+    CHECK(pe_re2_find_table(exe, sizeof exe, sizeof want, sum + 1, pe_re2_fnv64(want, sizeof want)) < 0);
+
+    /* Direction_ck: straight along an axis, a corner, and the slope cut towards zero */
+    CHECK(pe_re_scd_direction(0, 0, 0, 5) == 0xC00 && pe_re_scd_direction(0, 0, 0, -5) == 0x400);
+    CHECK(pe_re_scd_direction(0, 0, 10, 0) == 0 && pe_re_scd_direction(0, 0, -10, 0) == 0x800);
+    CHECK(pe_re_scd_direction(0, 0, 10, 10) == 0xE00);
+    CHECK(pe_re_scd_direction(0, 0, 3, 1) == 0x1000 - 210 && pe_re_scd_direction(0, 0, -3, -1) == 0x800 - 210);
+
+    /* Snd_se_3D on made-up tables: one side drops by the angle, both by the distance */
+    PeReExeTables t;
+    memset(&t, 0, sizeof t);
+    for (unsigned i = 0; i < sizeof t.lrvt; i++) t.lrvt[i] = (uint8_t)(i / 2);
+    t.panvt[4] = 5;
+    t.have_sound = 1;
+    const int32_t eye[3] = {0, 0, 0}, ahead[3] = {0, 0, 1000};
+    const int32_t side_a[3] = {1000, 0, 0}, side_b[3] = {-1000, 0, 0};
+    uint8_t l, r;
+    pe_re_scd_sound_3d(&t, NULL, eye, ahead, ahead, 1, &l, &r);
+    CHECK(l == 122 && r == 122);
+    pe_re_scd_sound_3d(&t, NULL, eye, ahead, side_a, 1, &l, &r);
+    CHECK(l == 59 && r == 122);
+    pe_re_scd_sound_3d(&t, NULL, eye, ahead, side_b, 1, &l, &r);
+    CHECK(l == 122 && r == 59);
+    pe_re_scd_sound_3d(NULL, NULL, eye, ahead, side_a, 1, &l, &r);
+    CHECK(l == 127 && r == 127);
+
+    /* a sound wall (0x8400) between the camera and above the sound: both sides at 65% unless flag 2 */
+    static PeRe2RoomCollision room;
+    memset(&room, 0, sizeof room);
+    room.count = 1;
+    room.entries[0] = (PeRe2Collider){.x0 = -500, .z0 = -100, .x1 = 500, .z1 = 100, .shape = 0,
+                                      .type = 1 << 6, .floors = 1, .id = 0x8400};
+    const int32_t high_eye[3] = {0, -1000, -1000};
+    pe_re_scd_sound_3d(&t, &room, high_eye, ahead, ahead, 1, &l, &r);
+    CHECK(l == 82 && r == 82);
+    pe_re_scd_sound_3d(&t, &room, high_eye, ahead, ahead, 2, &l, &r);
+    CHECK(l == 127 && r == 127);
+    printf("ok: placed sounds follow the camera, distance and walls\n");
+}
+
 static void test_door_squeeze(void) {
     PeImpFace tri[2];
     memset(tri, 0, sizeof tri);
@@ -4207,6 +4259,7 @@ int main(int argc, char **argv) {
     test_weapon_chg_slot();
     test_door_squeeze();
     test_se_tones();
+    test_sound_3d();
     test_room_moves_reset();
     test_poison();
     test_aot_on_door_stops();
