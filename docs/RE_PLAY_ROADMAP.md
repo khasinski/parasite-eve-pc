@@ -439,7 +439,7 @@ citations in line with it. The game itself is still Capcom's.
       and back steps lose a third while Water < Ground - 500, as PLAYER.C
       pl_mv01-03 (and SPL_AUTO.C for the partner). PE's step stands in for Spd_x.
       The walk's ripples were already there (`player_wade`).
-- [ ] Work through the remaining approximate commands (the notes in
+- [x] Route the seven remaining approximate commands through the command table (the notes in
       RE2_SCRIPT_COMMANDS.md say how each differs).
 - [x] Run the decompiled handlers behind an adapter (2026-12-17): `pe_re_play/pe_re_sce.c`
       holds SCE0.C's Sce_scheduler_main (and DOOR.C's Door_scheduler_main for tasks
