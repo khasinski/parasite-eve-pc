@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_bytes.h"
 
 static int fail(char *why, size_t n, const char *fmt, long a, long b) {
     if (why && n) snprintf(why, n, fmt, a, b);
@@ -78,8 +79,6 @@ int pe_imp_animation_save(const PeImpAnimation *a, const char *folder, char *why
     return fclose(f) ? fail(why, n, "can't write the store (anim.json)", 0, 0) : 0;
 }
 
-static uint32_t g32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
-
 int pe_imp_animation_load(const char *folder, PeImpAnimation *a, char *why, size_t n) {
     memset(a, 0, sizeof *a);
     char path[PE_IMP_PATH_MAX];
@@ -96,15 +95,15 @@ int pe_imp_animation_load(const char *folder, PeImpAnimation *a, char *why, size
     if (!buf || got != (size_t)size) { free(buf); return fail(why, n, "anim.bin: read error", 0, 0); }
     int rc = -1;
     const size_t total = (size_t)size;
-    const uint32_t version = size >= 8 ? g32(buf + 4) : 0;
+    const uint32_t version = size >= 8 ? pe_le32(buf + 4) : 0;
     if (memcmp(buf, "PEIA", 4) || version < 1 || version > PE_IMP_ANIMATION_VERSION) { fail(why, n, "anim.bin: not an Animation v%ld", PE_IMP_ANIMATION_VERSION, 0); goto out; }
-    a->bones = g32(buf + 8), a->fps = g32(buf + 12), a->moves = g32(buf + 16);
+    a->bones = pe_le32(buf + 8), a->fps = pe_le32(buf + 12), a->moves = pe_le32(buf + 16);
     if (!a->bones || a->bones > PE_IMP_MODEL_BONES_MAX || !a->moves || a->moves > PE_IMP_ANIM_MOVES_MAX ||
         total < 20 + 4 * (size_t)a->moves) { fail(why, n, "anim.bin: bad header", 0, 0); goto out; }
     if (!(a->move = calloc(a->moves, sizeof *a->move))) { fail(why, n, "out of memory", 0, 0); goto out; }
     size_t at = 20 + 4 * (size_t)a->moves, per = 2 * (frame_words(a) + 1);
     for (uint32_t i = 0; i < a->moves; i++) {
-        uint32_t fr = g32(buf + 20 + 4 * i);
+        uint32_t fr = pe_le32(buf + 20 + 4 * i);
         if (fr > PE_IMP_ANIM_FRAMES_MAX || per * fr > total - at) { fail(why, n, "anim.bin: move %ld is cut short", (long)i, 0); goto out; }
         PeImpMove *m = &a->move[i];
         m->frames = fr;
@@ -121,7 +120,7 @@ int pe_imp_animation_load(const char *folder, PeImpAnimation *a, char *why, size
     for (uint32_t i = 0; version >= 2 && i < a->moves; i++) {
         PeImpMove *m = &a->move[i];
         if (total - at < 4) { fail(why, n, "anim.bin: move %ld's travel is cut short", (long)i, 0); goto out; }
-        const uint32_t has = g32(buf + at);
+        const uint32_t has = pe_le32(buf + at);
         at += 4;
         if (has > 1 || (has && !m->frames)) { fail(why, n, "anim.bin: move %ld's travel is bad", (long)i, 0); goto out; }
         if (!has) continue;

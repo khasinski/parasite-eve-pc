@@ -14,14 +14,12 @@
 
 #include "pe_imp_rdt.h"
 #include "../pe_src_re1.h"
-
-static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
+#include "pe_bytes.h"
 
 static int read_anims(const uint8_t *rdt, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     uint32_t stage, room, player;
     if (pe_imp_re_room_name(PE_IMP_RE1, path, &stage, &room, &player) || size < 0x48 + 19 * 4) return 0;
-    uint32_t emr = le32(rdt + 0x48 + 4 * 9), edd = le32(rdt + 0x48 + 4 * 10);
+    uint32_t emr = pe_le32(rdt + 0x48 + 4 * 9), edd = pe_le32(rdt + 0x48 + 4 * 10);
     PeImpAnimation *a = emr ? re1_moves(rdt, size, emr, edd) : NULL;    /* 0: the room has none */
     if (!a) return 0;                                                   /* not one we read */
     char id[40], name[48];

@@ -12,6 +12,7 @@
 #include "pe_imp_mdec.h"
 
 #include <SDL3/SDL.h>
+#include "pe_bytes.h"
 
 static void (*s_build)(void *);                   /* src/overlays/mdec_diag/vlc_build.c, handed in */
 
@@ -33,16 +34,14 @@ static const uint8_t *table(void) {
     return s_table;
 }
 
-static unsigned rd16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
-static uint32_t rd32(const uint8_t *p) { return rd16(p) | (uint32_t)rd16(p + 2) << 16; }
-static unsigned next16(const uint8_t *p, const uint8_t *end) { return p + 2 <= end ? rd16(p) : 0; }
+static unsigned next16(const uint8_t *p, const uint8_t *end) { return p + 2 <= end ? pe_le16(p) : 0; }
 
 /* step 1: the bitstream to run/level codes (u16 each) into out, at most `cap` of them */
 static int vlc(const uint8_t *frame, uint32_t size, uint16_t *out, uint32_t cap, uint32_t *count) {
     const uint8_t *t = table(), *src = frame + 12, *end = frame + size;
     if (!t || size < 12) return -1;
-    uint32_t bits = rd16(frame + 8) << 16 | rd16(frame + 10), used = 0;
-    uint32_t quant = rd16(frame + 4) << 10, block = rd16(frame + 6) >= 3 ? 1 : 0, pred[3] = {0, 0, 0};
+    uint32_t bits = pe_le16(frame + 8) << 16 | pe_le16(frame + 10), used = 0;
+    uint32_t quant = pe_le16(frame + 4) << 10, block = pe_le16(frame + 6) >= 3 ? 1 : 0, pred[3] = {0, 0, 0};
     uint32_t n = 0;
     /* past the end the stream reads as zeros (the reader looks ahead), up to a few words */
 #define NEXT16() do { if (used & 16) { used &= 15; if (src + 2 > end + 16) return -1; bits |= next16(src, end) << used; src += 2; } else used &= 15; } while (0)
@@ -53,7 +52,7 @@ static int vlc(const uint8_t *frame, uint32_t size, uint16_t *out, uint32_t cap,
         if (dc == (block ? 0x3ffu : 0x1ffu)) break;           /* end of frame */
         if (block) {
             const uint8_t *e = t + (block < 3 ? 0x400 : 0) + (bits >> 24) * 4;
-            uint32_t length = rd16(e), extra = rd16(e + 2);
+            uint32_t length = pe_le16(e), extra = pe_le16(e + 2);
             bits <<= length & 31;
             dc = 0;
             if (extra) {
@@ -78,13 +77,13 @@ static int vlc(const uint8_t *frame, uint32_t size, uint16_t *out, uint32_t cap,
         for (int guard = 0;; guard++) {
             if (guard > 256) return -1;
             const uint8_t *e = t + 0x800 + (bits >> 19) * 8;
-            uint32_t packed = rd32(e), extra = 0;
-            if (packed) extra = rd32(e + 4);
+            uint32_t packed = pe_le32(e), extra = 0;
+            if (packed) extra = pe_le32(e + 4);
             else {
                 bits <<= 8;
                 used += 8;
                 NEXT16();
-                packed = rd32(t + 0x10800 + (bits >> 23) * 4);
+                packed = pe_le32(t + 0x10800 + (bits >> 23) * 4);
             }
             uint32_t len = packed & 255;
             bits <<= len & 31;
@@ -180,7 +179,7 @@ static int block_of(const uint16_t *codes, uint32_t n, uint32_t *at, int block[6
 }
 
 int pe_imp_mdec_decode(const uint8_t *frame, uint32_t size, unsigned w, unsigned h, uint8_t *rgb, char *why, size_t n) {
-    if (size < 12 || rd16(frame + 2) != 0x3800 || (rd16(frame + 6) != 2 && rd16(frame + 6) != 3) || !w || !h ||
+    if (size < 12 || pe_le16(frame + 2) != 0x3800 || (pe_le16(frame + 6) != 2 && pe_le16(frame + 6) != 3) || !w || !h ||
         w % 16 || h % 16 || w > 1024 || h > 1024) {
         if (why && n) snprintf(why, n, "MDEC: not a version 2 or 3 frame");
         return -1;

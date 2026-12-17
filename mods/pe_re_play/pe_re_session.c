@@ -11,6 +11,7 @@
 #include "pe_imp_pictures.h"
 #include "re_encounter_rooms.h"
 #include "re_host.h"
+#include "pe_bytes.h"
 
 /* First rooms: RE2 and RE3 open in the street (room 1-00); RE1 in the mansion's main hall (1-06).
  * Only RE2 has the cameras and collision the runtime uses so far (design doc, phase 4). */
@@ -1253,23 +1254,19 @@ int pe_re_session_ready_boss(const PeReSession *s) {
     return -1;
 }
 
-static uint32_t room_move_word(const uint8_t *p) {
-    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
-
 static int room_move(const PeReSession *s, unsigned bit, char *asset, size_t size) {
     uint32_t bytes, at, length;
     if (!s->game || strcmp(s->game->game, "re2") || !s->logic || bit >= 32) return -1;
     const uint8_t *rdt = pe_imp_logic_section(s->logic, PE_IMP_LOGIC_RDT0, NULL, &bytes);
     if (!rdt || pe_imp_rdt_section(rdt, bytes, 22, &at, &length) || length < 8) return -1;
     const uint8_t *rbj = rdt + at;
-    const uint32_t table = room_move_word(rbj), count = room_move_word(rbj + 4);
+    const uint32_t table = pe_le32(rbj), count = pe_le32(rbj + 4);
     if (table > length || count > 64 || count > (length - table) / 8) return -1;
     /* Later records supersede earlier ones for the same actor. */
     for (uint32_t i = count; i > 0; i--) {
-        const uint32_t record = room_move_word(rbj + table + 8 * (i - 1));
+        const uint32_t record = pe_le32(rbj + table + 8 * (i - 1));
         if (!pe_re_scd_room_move_kept(&s->run, i - 1)) continue;   /* Rbj_reset dropped it */
-        if (record <= length - 4 && (room_move_word(rbj + record) & (1u << bit))) {
+        if (record <= length - 4 && (pe_le32(rbj + record) & (1u << bit))) {
             const int written = snprintf(asset, size, "re2:roomanim/%x%02x-%u-p%u",
                                          (unsigned)s->stage + 1, (unsigned)s->room, (unsigned)i - 1,
                                          (unsigned)s->player);

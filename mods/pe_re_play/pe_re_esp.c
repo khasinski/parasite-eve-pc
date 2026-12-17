@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "pe_bytes.h"
 
 typedef void VOID;
 typedef uint8_t UCHAR;
@@ -84,16 +85,13 @@ unsigned pe_re_esp_rnd(PeReEspPool *pool) {
 #define MAT_SLOT(p) ((PeReEspMat){PE_RE_ESP_MAT_SLOT, (UCHAR)((p) - Esp)})
 #define FLG_CK_COMMON(bit) (S.host && S.host->flag && S.host->flag(S.host->ctx, 4, (bit)))   /* Common_flg */
 
-static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
-static uint32_t rd32(const uint8_t *p) { return rd16(p) | rd16(p + 2) << 16; }
-
 /* pAnmseq[i]: frames past the data read as zeros (Time 0, pGp 0: the effect ends), as nothing past
  * the data can be read here. A copy, read at once. */
 static SSEQUENCE *ANM(const ESP_WORK *p, ULONG i) {
     static SSEQUENCE s;
     if (!p->anm || i >= p->anm_count) return memset(&s, 0, sizeof s);
     const uint8_t *a = p->anm + i * 8;
-    s = (SSEQUENCE){a[0], a[1], a[2], a[3], (SHORT)rd16(a + 4), (SHORT)rd16(a + 6)};
+    s = (SSEQUENCE){a[0], a[1], a[2], a[3], (SHORT)pe_le16(a + 4), (SHORT)pe_le16(a + 6)};
     return &s;
 }
 
@@ -103,10 +101,10 @@ static void MSEQ_LOAD(ESP_WORK *p, ULONG i) {
     const uint64_t at = (uint64_t)p->pMoveseq + (uint64_t)i * 24;
     if (p->moves && at + 24 <= p->move_size) memcpy(b, p->moves + at, 24);
     p->Routine0 = b[0], p->Routine1 = b[1], p->Free0 = b[2], p->Free1 = b[3];
-    p->Transx = (USHORT)rd16(b + 4), p->Transy = (USHORT)rd16(b + 6);
+    p->Transx = (USHORT)pe_le16(b + 4), p->Transy = (USHORT)pe_le16(b + 6);
     p->Add_x = (SCHAR)b[8], p->Add_y = (SCHAR)b[9], p->Add_z = (SCHAR)b[10], p->Free2 = b[11];
-    p->Speed_x = (SHORT)rd16(b + 12), p->Speed_y = (SHORT)rd16(b + 14), p->Speed_z = (SHORT)rd16(b + 16);
-    p->Free3 = (USHORT)rd16(b + 18), p->Free4 = (USHORT)rd16(b + 20), p->Free5 = (USHORT)rd16(b + 22);
+    p->Speed_x = (SHORT)pe_le16(b + 12), p->Speed_y = (SHORT)pe_le16(b + 14), p->Speed_z = (SHORT)pe_le16(b + 16);
+    p->Free3 = (USHORT)pe_le16(b + 18), p->Free4 = (USHORT)pe_le16(b + 20), p->Free5 = (USHORT)pe_le16(b + 22);
 }
 
 /* The game around the effects, through the host. */
@@ -197,8 +195,8 @@ static UCHAR esp_call(ULONG bit, ULONG dir, PeReEspMat pmat, const SVECTOR *svec
      * the first group's step count */
     ULONG table = 0, nseq = 1;
     if (d.moves && d.move_size >= 16) {
-        table = rd16(d.moves + 2 * (tp & 7)) * 4;
-        if (table + 4 <= d.move_size) nseq = rd32(d.moves + table) & 0xFFFF;
+        table = pe_le16(d.moves + 2 * (tp & 7)) * 4;
+        if (table + 4 <= d.move_size) nseq = pe_le32(d.moves + table) & 0xFFFF;
     }
     if (!nseq) nseq = 1;   /* HOST: a table of no groups would wrap the count */
     const ULONG first = table + 4;
@@ -260,7 +258,7 @@ found_child:
         ULONG j = nseq;
         do {
             j--;
-            const ULONG steps = pEsp->moves && grp + 4 <= pEsp->move_size ? rd32(pEsp->moves + grp) & 0xFFFF : 0;
+            const ULONG steps = pEsp->moves && grp + 4 <= pEsp->move_size ? pe_le32(pEsp->moves + grp) & 0xFFFF : 0;
             grp += (steps * 6 + 1) * 4;
         } while (j != 0);
         pEsp->pMoveseq = grp + 4;

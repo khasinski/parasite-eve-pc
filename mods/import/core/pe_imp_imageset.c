@@ -4,10 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pe_imp.h"
-
-static uint32_t get32(const uint8_t *p) {
-    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
+#include "pe_bytes.h"
 
 static void put32(uint8_t *p, uint32_t value) {
     for (unsigned i = 0; i < 4; ++i) p[i] = (uint8_t)(value >> (i * 8));
@@ -112,14 +109,14 @@ int pe_imp_imageset_load(const char *folder, PeImpImageSet **out, char *why, siz
     PeImpImageSet *set = NULL;
     uint32_t sizes[PE_IMP_IMAGESET_VIEWS], extra[PE_IMP_IMAGESET_VIEWS] = {0};
     if (fread(header, 20, 1, f) == 1 && !memcmp(header, "IMG", 3) && (header[3] == '1' || header[3] == '2')) {
-        uint32_t count = get32(header + 16);
+        uint32_t count = pe_le32(header + 16);
         int has_extra = header[3] == '2';
         if (count && count <= PE_IMP_IMAGESET_VIEWS && fread(header + 20, has_extra ? 8 : 4, count, f) == count) {
             for (uint32_t i = 0; i < count; i++) {
-                sizes[i] = get32(header + 20 + 4 * i);
-                if (has_extra) extra[i] = get32(header + 20 + 4 * (count + i));
+                sizes[i] = pe_le32(header + 20 + 4 * i);
+                if (has_extra) extra[i] = pe_le32(header + 20 + 4 * (count + i));
             }
-            set = pe_imp_imageset_alloc_extra(get32(header + 4), get32(header + 8), get32(header + 12), count, sizes, extra);
+            set = pe_imp_imageset_alloc_extra(pe_le32(header + 4), pe_le32(header + 8), pe_le32(header + 12), count, sizes, extra);
         }
     }
     int ok = 0;

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pe_re_save.h"
+#include "pe_bytes.h"
 
 #define LOW_GROUPS 10                      /* stored whole */
 #define ALL_GROUPS 36
@@ -17,8 +18,6 @@
 
 static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *p, uint32_t v) { put16(p, v & 0xFFFF), put16(p + 2, v >> 16); }
-static uint32_t get16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
-static uint32_t get32(const uint8_t *p) { return get16(p) | get16(p + 2) << 16; }
 
 static int game_number(const PeReGame *g) {
     for (int i = 0; i < PE_RE_GAMES; i++) if (pe_re_game(i) == g) return i + 1;
@@ -61,12 +60,12 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     out->game = pe_re_game(in[0] - 1);
     if (!out->game || in[2] > 1) return -1;
     out->playing = in[1] != 0, out->player = in[2], out->stage = in[3], out->room = in[4], out->camera = in[5];
-    out->facing = (int)get16(in + 6) & 4095, out->floor = (int)(get16(in + 6) >> 12);
-    out->x = (int32_t)get32(in + 8), out->z = (int32_t)get32(in + 12);
+    out->facing = (int)pe_le16(in + 6) & 4095, out->floor = (int)(pe_le16(in + 6) >> 12);
+    out->x = (int32_t)pe_le32(in + 8), out->z = (int32_t)pe_le32(in + 12);
     PeReProgress *p = &out->progress;
     memcpy(p->unlocked, in + 16, 32);
     for (int i = 0; i < PE_RE_POCKET_MAX; i++) {
-        const uint16_t item = (uint16_t)get16(in + 48 + 4 * i), count = (uint16_t)get16(in + 50 + 4 * i);
+        const uint16_t item = (uint16_t)pe_le16(in + 48 + 4 * i), count = (uint16_t)pe_le16(in + 50 + 4 * i);
         if (!item) break;
         p->pocket[p->held].item = item, p->pocket[p->held++].count = count;
     }
@@ -74,19 +73,19 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     for (int g = LOW_GROUPS; g < ALL_GROUPS && g < PE_RE_FLAG_GROUPS; g++)
         memcpy(p->flags.bits[g], in + 624 + HIGH_BYTES * (g - LOW_GROUPS), HIGH_BYTES);
     for (int i = 0; i < PE_RE_BOX_MAX; i++) {
-        const uint16_t item = (uint16_t)get16(in + BOX_AT + 4 * i), count = (uint16_t)get16(in + BOX_AT + 2 + 4 * i);
+        const uint16_t item = (uint16_t)pe_le16(in + BOX_AT + 4 * i), count = (uint16_t)pe_le16(in + BOX_AT + 2 + 4 * i);
         if (!item) break;
         p->box[p->boxed].item = item, p->box[p->boxed++].count = count;
     }
-    for (int i = 0; i < PE_RE_WORK; i++) p->flags.work[i] = (int16_t)get16(in + WORK_AT + 2 * i);
-    p->equipped_weapon = (uint16_t)get16(in + EQUIPPED_AT);
+    for (int i = 0; i < PE_RE_WORK; i++) p->flags.work[i] = (int16_t)pe_le16(in + WORK_AT + 2 * i);
+    p->equipped_weapon = (uint16_t)pe_le16(in + EQUIPPED_AT);
     int equipped_found = !p->equipped_weapon;
     for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
         const uint8_t *record = in + WEAPONS_AT + 6 * i;
         PeReOwnedWeapon *weapon = &p->weapons[i];
-        weapon->item = (uint16_t)get16(record);
-        weapon->loaded = (uint16_t)get16(record + 2);
-        weapon->ammo_item = (uint16_t)get16(record + 4);
+        weapon->item = (uint16_t)pe_le16(record);
+        weapon->loaded = (uint16_t)pe_le16(record + 2);
+        weapon->ammo_item = (uint16_t)pe_le16(record + 4);
         if (!weapon->item) {
             if (weapon->loaded || weapon->ammo_item) return -1;
             continue;
@@ -96,7 +95,7 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
         equipped_found |= weapon->item == p->equipped_weapon;
     }
     if (!equipped_found) return -1;
-    p->save_count = (uint16_t)get16(in + SAVES_AT), p->save_area = in[SAVES_AT + 2];
+    p->save_count = (uint16_t)pe_le16(in + SAVES_AT), p->save_area = in[SAVES_AT + 2];
     return 0;
 }
 

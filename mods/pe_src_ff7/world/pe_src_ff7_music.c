@@ -13,20 +13,18 @@
 
 #include "pe_imp.h"
 #include "../pe_src_ff7.h"
-
-static unsigned le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }
+#include "pe_bytes.h"
 
 /* a plausible AKAO block at `at`: its length inside the data, a channel mask, offsets inside */
 static uint32_t akao_at(const uint8_t *d, uint32_t size, uint32_t at) {
     if (at + 22 > size || memcmp(d + at, "AKAO", 4)) return 0;
-    uint32_t len = le16(d + at + 6), mask = le32(d + at + 16);
+    uint32_t len = pe_le16(d + at + 6), mask = pe_le32(d + at + 16);
     if (!len || len > size - at - 16 || !(mask & 0xffffff) || (mask & 0xff000000u)) return 0;
     unsigned channels = 0;
     for (uint32_t m = mask & 0xffffff; m; m &= m - 1) channels++;
     if (20 + 2 * channels > 16 + len) return 0;
     for (unsigned k = 0; k < channels; k++)
-        if (22 + 2 * k + le16(d + at + 20 + 2 * k) >= 16 + len) return 0;
+        if (22 + 2 * k + pe_le16(d + at + 20 + 2 * k) >= 16 + len) return 0;
     return 16 + len;
 }
 
@@ -41,7 +39,7 @@ static int emit_blocks(const uint8_t *d, uint32_t size, PeImpSink *sink, char *w
         memcpy(song->payload, "AKS1", 4);
         memcpy(song->payload + 8, "bank/instr", 10);
         memcpy(song->payload + 80, d + at, len);
-        unsigned id = le16(d + at + 4);
+        unsigned id = pe_le16(d + at + 4);
         char sid[48], name[48];
         snprintf(sid, sizeof sid, "music/akao_%02x", id);
         snprintf(name, sizeof name, "Track %02X", id);

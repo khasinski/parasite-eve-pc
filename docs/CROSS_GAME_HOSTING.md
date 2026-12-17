@@ -82,6 +82,25 @@ Moving from bulk extract-once storage to **disc-backed on-demand loading**:
   same `pe_imp_load_*` calls while disc-backed entries roll out (tracked in
   [RE_PLAY_ROADMAP.md](RE_PLAY_ROADMAP.md), item 8).
 
+## Reading game bytes safely
+
+Game files put numbers at any byte, so shared code (import/core, import/world, the RE-Play core and
+the `pe_src_*` readers) never reads a 16- or 32-bit number through a cast pointer: on an odd address
+that is undefined and can crash on some machines. `mods/import/core/pe_bytes.h` is the one way in:
+
+- `pe_le16`, `pe_le16s`, `pe_le32`, `pe_be16` and the rest read a number byte by byte, at any address,
+  the same on every machine; `pe_put_le16`/`pe_put_le32` write one.
+- `PeBytes` is a bounded view (`pe_bytes_le16(v, at)` returns 0 past the end) for readers that walk a file.
+- A struct laid over game bytes (a script record) sits between `PE_BYTES_VIEW_BEGIN` and
+  `PE_BYTES_VIEW_END`, which make it byte-aligned, and `PE_BYTES_VIEW_CHECK(Type, size)` fails the
+  build if the struct is not byte-aligned or not the record's size.
+
+`mods/cmake/CheckRawReads.cmake` (test `mod-re-raw-reads`) fails the build on a raw cast read, on a
+file's own copy of a byte reader, and on a `*_REC` struct with no `PE_BYTES_VIEW_CHECK`;
+`tests/pe_raw_reads_guard_test.cmake` (test `mod-re-raw-reads-guard`) keeps that check honest. A cast
+of the program's own field, `*(ULONG *)&work->Routine_0`, is allowed: that memory is aligned.
+A new guest adds no readers of its own and needs no change to the check.
+
 ## Adding a host
 
 What a new native port, such as RE2's, writes. Nothing in the shared or guest

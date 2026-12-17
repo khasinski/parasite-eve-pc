@@ -11,16 +11,15 @@
 #include "pe_imp_rdt.h"
 #include "pe_imp_spu.h"
 #include "../pe_src_re3.h"
-
-static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+#include "pe_bytes.h"
 
 /* the archive entry of `size` bytes (not the music, 0 and 1, nor the room, 8) */
 static const uint8_t *entry_of_size(const uint8_t *ard, uint32_t ard_size, uint32_t want) {
     if (ard_size < 2048 + 16) return NULL;
-    uint32_t entries = le32(ard + 4), pos = 2048;
+    uint32_t entries = pe_le32(ard + 4), pos = 2048;
     if (entries > 255 || 8 + entries * 8 > 2048) return NULL;
     for (uint32_t i = 0; i < entries; i++) {
-        uint32_t len = le32(ard + 8 + i * 8);
+        uint32_t len = pe_le32(ard + 8 + i * 8);
         if (pos > ard_size || len > ard_size - pos) return NULL;
         if (i >= 2 && i != 8 && len == want) return ard + pos;
         pos += (len + 2047) & ~2047u;
@@ -36,9 +35,9 @@ static int room_sounds(const uint8_t *ard, uint32_t size, const char *path, PeIm
         pe_imp_rdt_section(rdt, rdt_size, 1, &off, &len))
         return 0;
     const uint8_t *h = rdt + off;
-    while (len >= 32 && le32(h) == 0xFFFFFFFFu) h += 4, len -= 4;     /* padding before the header */
+    while (len >= 32 && pe_le32(h) == 0xFFFFFFFFu) h += 4, len -= 4;     /* padding before the header */
     if (len < 32) return 0;
-    uint32_t samples = le32(h);
+    uint32_t samples = pe_le32(h);
     const uint8_t *vb = entry_of_size(ard, size, samples);
     if (!vb) return 0;                                                  /* no sounds in this room */
     char quiet[8];

@@ -20,18 +20,17 @@
 #include <string.h>
 
 #include "pe_src_re2.h"
+#include "pe_bytes.h"
 
-static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-
-static int is_tim8(const uint8_t *p, uint32_t avail) { return avail >= 20 && le32(p) == 0x10 && le32(p + 4) == 9; }
+static int is_tim8(const uint8_t *p, uint32_t avail) { return avail >= 20 && pe_le32(p) == 0x10 && pe_le32(p + 4) == 9; }
 
 /* an EMD at `at`: its 8 section offsets (absolute), else 0 */
 static int emd_at(const uint8_t *b, uint32_t size, uint32_t at, uint32_t sec[9]) {
     if (at + 8 > size) return 0;
-    uint32_t dir = le32(b + at);
+    uint32_t dir = pe_le32(b + at);
     if (dir < 64 || dir > 0x100000 || at + dir + 32 > size) return 0;
     for (int i = 0; i < 8; i++) {
-        uint32_t o = le32(b + at + dir + 4 * (uint32_t)i);
+        uint32_t o = pe_le32(b + at + dir + 4 * (uint32_t)i);
         if (o < 8 || o >= dir || (i && o < sec[i - 1] - at)) return 0;
         sec[i] = at + o;
     }
@@ -71,7 +70,7 @@ static PeImpAnimation *moves(const uint8_t *b, uint32_t size, const uint32_t sec
 
 #define TABLE_ROWS 0x70
 static int is_record(const uint8_t *exe, uint32_t exe_size, uint64_t at, uint32_t t, uint32_t e) {
-    return at + 32 <= exe_size && le32(exe + at + 16) == t && le32(exe + at + 24) == e && le32(exe + at + 20) && le32(exe + at + 28);
+    return at + 32 <= exe_size && pe_le32(exe + at + 16) == t && pe_le32(exe + at + 24) == e && pe_le32(exe + at + 20) && pe_le32(exe + at + 28);
 }
 
 /* the archive's table in the executable: of the places the first pair's record sits (the executable
@@ -197,15 +196,12 @@ const PeImpReader g_re2_emd_ps1 = {
  * player model's part 11 (the right hand, here in RE2's part order), and its 56 x 32 picture goes into
  * page 1 of the player's texture at (72, 224), each colour the nearest in palette row 1 (TimExtensions
  * .WithWeaponTexture). */
-static uint32_t w_le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static unsigned w_le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
-
 static int weapon_texture(PeImpModel *m, const uint8_t *t, uint32_t size) {
-    if (size < 20 || w_le32(t) != 0x10 || (w_le32(t + 4) & 3) != 1 || !(w_le32(t + 4) & 8) || w_le16(t + 16) != 256) return -1;
-    uint32_t ln = w_le32(t + 8);
+    if (size < 20 || pe_le32(t) != 0x10 || (pe_le32(t + 4) & 3) != 1 || !(pe_le32(t + 4) & 8) || pe_le16(t + 16) != 256) return -1;
+    uint32_t ln = pe_le32(t + 8);
     if (ln < 12 + 512 || 8ull + ln + 12 > size) return -1;
     const uint8_t *img = t + 8 + ln;
-    uint32_t w = 2u * w_le16(img + 8), h = w_le16(img + 10);
+    uint32_t w = 2u * pe_le16(img + 8), h = pe_le16(img + 10);
     if (w != 56 || h != 32 || 8ull + ln + 12 + (uint64_t)w * h > size) return -1;
     if (m->w < 256 || m->h < 256 || m->pal_rows < 2) return -1;
     int16_t best[256];
@@ -214,7 +210,7 @@ static int weapon_texture(PeImpModel *m, const uint8_t *t, uint32_t size) {
         for (uint32_t x = 0; x < w; x++) {
             unsigned idx = img[12 + y * w + x];
             if (best[idx] < 0) {
-                unsigned c = w_le16(t + 20 + 2 * idx);
+                unsigned c = pe_le16(t + 20 + 2 * idx);
                 long bd = -1;
                 for (int k = 0; k < 256; k++) {
                     unsigned p = m->pal[1][k];
@@ -293,9 +289,9 @@ static int emit_weapon(const uint8_t *data, uint32_t size, const uint8_t *pld, u
     stem[k] = low[k] = 0;
     int weapon = strchr(base, '.') && !strcmp(strchr(base, '.'), ".PLW");
     if (size < 8) return 0;
-    uint32_t dir = le32(data);
+    uint32_t dir = pe_le32(data);
     if (dir < 16 || dir + 16 > size) return 0;
-    uint32_t edd = le32(data + dir), emr = le32(data + dir + 4), md1 = le32(data + dir + 8), tim = le32(data + dir + 12);
+    uint32_t edd = pe_le32(data + dir), emr = pe_le32(data + dir + 4), md1 = pe_le32(data + dir + 8), tim = pe_le32(data + dir + 12);
     if (!(edd < emr && emr < md1 && md1 < tim && tim < dir)) return 0;
     PeImpAnimation *a = re2_moves(data, size, emr, edd, emr, md1);
     if (weapon && pld) {

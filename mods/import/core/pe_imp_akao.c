@@ -18,6 +18,7 @@
 
 #include "pe_imp_akao.h"
 #include "pe_imp_spu.h"
+#include "pe_bytes.h"
 
 #define CHANNELS 24
 #define LOOP_DEPTH 4
@@ -65,9 +66,6 @@ struct PeImpAkaoPlayer {
     unsigned errors;
 };
 
-static unsigned le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }
-
 static void set_tempo(PeImpAkaoPlayer *p, unsigned tempo) {
     if (!tempo) return;
     double bpm = tempo / 214.998204, ticks = bpm * 48.0 / 60.0;
@@ -81,7 +79,7 @@ static const Wave *wave(PeImpAkaoPlayer *p, int ins) {
     if (w->decoded) return w->frames ? w : NULL;
     w->decoded = 1;
     const uint8_t *r = p->table + 64 * (ins & 127);
-    uint32_t addr = le32(r), loop = le32(r + 4);
+    uint32_t addr = pe_le32(r), loop = pe_le32(r + 4);
     if (addr < p->sample_base || addr - p->sample_base >= p->sample_size) return NULL;
     uint32_t start = addr - p->sample_base, end = start;
     int repeat = 0;
@@ -116,7 +114,7 @@ static uint32_t pitch_of(PeImpAkaoPlayer *p, int ins, int note, int fine) {
     if (note < 0) note = 0;
     if (note > 127) note = 127;
     int octave = note / 12;
-    uint32_t period = le32(p->table + 64 * (ins & 127) + 16 + 4 * (uint32_t)(note % 12));
+    uint32_t period = pe_le32(p->table + 64 * (ins & 127) + 16 + 4 * (uint32_t)(note % 12));
     if (fine) period = (uint32_t)((int64_t)period + (int64_t)period * fine / 128);
     if (octave >= 7) period <<= (octave - 6);
     else if (octave < 6) period >>= (6 - octave);
@@ -204,7 +202,7 @@ static int step_channel(PeImpAkaoPlayer *p, Channel *c) {
                 if (e + 5 > p->seq_size) { p->errors++; return 0; }
                 const uint8_t *m = p->seq + e;
                 load_envelope(p, c, m[0]);                /* the drum's sound, the channel's instrument kept */
-                key_on(p, c, m[0], m[1], (int)(le16(m + 2) >> 8) & 127, m[4] & 127);
+                key_on(p, c, m[0], m[1], (int)(pe_le16(m + 2) >> 8) & 127, m[4] & 127);
             } else {
                 key_on(p, c, c->instrument, c->octave * 12 + key + c->transpose, c->volume, c->pan);
             }
@@ -306,12 +304,12 @@ PeImpAkaoPlayer *pe_imp_akao_open(const uint8_t *seq, uint32_t seq_size, const u
     p->seq_size = seq_size, p->sample_size = sample_size, p->sample_base = sample_base;
     p->forever = !loops, p->loops_left = (int)loops;
     set_tempo(p, 25800);                          /* 120 bpm until the song sets its own */
-    uint32_t mask = le32(seq + 16) & 0xffffff, at = 20;
+    uint32_t mask = pe_le32(seq + 16) & 0xffffff, at = 20;
     int used = 0;
     for (int k = 0; k < CHANNELS; k++) {
         if (!(mask >> k & 1)) continue;
         if (at + 2 > seq_size) break;
-        uint32_t start = at + 2 + le16(seq + at);   /* from the end of its offset field */
+        uint32_t start = at + 2 + pe_le16(seq + at);   /* from the end of its offset field */
         Channel *c = &p->ch[k];
         if (start >= seq_size) { at += 2; continue; }
         if (!used) p->lead = k;

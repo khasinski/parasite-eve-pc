@@ -5,11 +5,7 @@
 #include "../pe_src_ff7.h"
 #include <stdlib.h>
 #include <string.h>
-
-static uint32_t le32(const uint8_t *p)
-{
-    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
+#include "pe_bytes.h"
 
 static int read_instruments(const uint8_t *table, uint32_t table_size,
                             const uint8_t *bank, uint32_t bank_size, const char *path,
@@ -18,12 +14,12 @@ static int read_instruments(const uint8_t *table, uint32_t table_size,
     enum { HEADER = 16, RECORD = 64, INSTRUMENTS = 128 };
     (void)path;
     if (table_size != RECORD * INSTRUMENTS || bank_size < HEADER) goto invalid;
-    uint32_t base = le32(bank), size = le32(bank + 4);
+    uint32_t base = pe_le32(bank), size = pe_le32(bank + 4);
     if (!size || size > bank_size - HEADER || size % PE_IMP_SPU_BLOCK) goto invalid;
     const uint8_t *body = bank + HEADER;
     unsigned count = 0;
     for (unsigned i = 0; i < INSTRUMENTS; ++i) {
-        uint32_t address = le32(table + i * RECORD);
+        uint32_t address = pe_le32(table + i * RECORD);
         if (!address) continue;
         if (address < base) goto invalid;
         uint32_t start = address - base;

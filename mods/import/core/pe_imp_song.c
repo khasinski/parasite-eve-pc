@@ -3,11 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pe_imp.h"
-
-static uint32_t get32(const uint8_t *p)
-{
-    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
+#include "pe_bytes.h"
 
 static void put32(uint8_t *p, uint32_t value)
 {
@@ -96,8 +92,8 @@ int pe_imp_song_load(const char *folder, PeImpSong **out, char *why, size_t n)
     uint8_t header[24];
     PeImpSong *song = NULL;
     if (fread(header, sizeof header, 1, f) == 1 && !memcmp(header, "SNG1", 4))
-        song = pe_imp_song_alloc(get32(header + 4), get32(header + 8), get32(header + 12),
-                                 get32(header + 16), get32(header + 20));
+        song = pe_imp_song_alloc(pe_le32(header + 4), pe_le32(header + 8), pe_le32(header + 12),
+                                 pe_le32(header + 16), pe_le32(header + 20));
     int ok = 0;
     if (song) {
         size_t bytes = (size_t)song->seq_size[0] + song->seq_size[1] + song->instrument_size + song->sample_size;

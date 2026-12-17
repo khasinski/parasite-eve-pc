@@ -8,6 +8,7 @@
 #include "pe_imp_pictures.h"
 #include "pe_imp_rdt.h"
 #include "../pe_src_re1.h"
+#include "pe_bytes.h"
 
 static int read_files(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     const char *base = strrchr(path, '/');
@@ -89,12 +90,11 @@ const PeImpReader g_re1_core_effects_ps1 = {
  * entries 13 to 15): 8 effect ids (0xFF unused), and per id in use a u32 offset of its TIM in the
  * room file (-1 none). The TIMs, in id order, become "effects/<stage><room>-<player>"; the EFF data stays as
  * stored in the room's RDT0. */
-static uint32_t rd32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 static int read_room_effects(const uint8_t *rdt, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     uint32_t stage, room, player;
     if (pe_imp_re_room_name(PE_IMP_RE1, path, &stage, &room, &player) || size < 0x48 + 19 * 4) return 0;
-    uint32_t ids = rd32(rdt + 0x48 + 4 * 13), tims = rd32(rdt + 0x48 + 4 * 15);
+    uint32_t ids = pe_le32(rdt + 0x48 + 4 * 13), tims = pe_le32(rdt + 0x48 + 4 * 15);
     if (!ids || !tims || ids + 8 > size || tims >= size) return 0;
     uint8_t *packed = malloc(size);
     uint32_t total = 0;
@@ -102,7 +102,7 @@ static int read_room_effects(const uint8_t *rdt, uint32_t size, const char *path
     for (uint32_t k = 0, used = 0; k < 8; k++) {
         if (rdt[ids + k] == 0xFF) continue;
         if (tims + 4ull * (used + 1) > size) break;
-        uint32_t at = rd32(rdt + tims + 4 * used++);               /* one entry per id in use */
+        uint32_t at = pe_le32(rdt + tims + 4 * used++);               /* one entry per id in use */
         if (at == 0xFFFFFFFFu || at >= size) continue;
         uint32_t t = pe_imp_tim_size(rdt + at, size - at);
         if (!t || total + ((t + 3) & ~3u) > size) continue;

@@ -91,6 +91,8 @@ set(pe_import_pe1_sources
     import/targets/pe1/pe_imp_pe_model.c   # PE models and animation rows: decode, encode, pose
     import/targets/pe1/pe_imp_pe_retarget.c)   # Aya's rows on another skeleton; the rows rooms install
 include_directories(import/targets/pe1)
+# pe_bytes.h: reading game data at any byte, for every reader, host and test (import/core/pe_bytes.h)
+include_directories(import/core)
 
 # The importer's RE-Play half (PE_RE_PLAY): what only playing an imported game needs. The core and
 # the model readers never include these headers; pe-import-core can't see them.
@@ -123,6 +125,12 @@ if(BUILD_TESTING)
     add_test(NAME mod-re-portability-guard
         COMMAND "${CMAKE_COMMAND}" "-Dguard=${pe_re_portability_check}"
             -P "${PROJECT_SOURCE_DIR}/tests/pe_re_portability_guard_test.cmake")
+    # Game data is read only in ways safe at any address (import/core/pe_bytes.h).
+    set(pe_raw_reads_check "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckRawReads.cmake")
+    add_test(NAME mod-re-raw-reads COMMAND "${CMAKE_COMMAND}" -P "${pe_raw_reads_check}")
+    add_test(NAME mod-re-raw-reads-guard
+        COMMAND "${CMAKE_COMMAND}" "-Dguard=${pe_raw_reads_check}"
+            -P "${PROJECT_SOURCE_DIR}/tests/pe_raw_reads_guard_test.cmake")
 endif()
 
 add_library(pe-import-core OBJECT ${pe_import_core_sources})

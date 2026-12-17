@@ -3,8 +3,7 @@
 #include "pe_imp_spu.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_room.h"                          /* PE_IMP_RE2 */
-
-static unsigned read16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
+#include "pe_bytes.h"
 
 /* ENEMSE stores each sound set as sector-aligned EDT/VAB header and sample blocks.
  * Consulted bio2-ds SND.C for the section layout and checked it against both US discs. */
@@ -17,13 +16,13 @@ static int read_enemy_banks(const uint8_t *data, uint32_t size, const char *path
         if (size - at < EDT + VAB_FIXED) break;
         const uint8_t *header = data + at + EDT;
         if (memcmp(header, "pBAV", 4)) break;
-        const unsigned programs = read16(header + 18), waves = read16(header + 22);
+        const unsigned programs = pe_le16(header + 18), waves = pe_le16(header + 22);
         if (!programs || programs > 128 || !waves || waves > 254) break;
         const unsigned table = VAB_FIXED + programs * 512, length = table + 512;
         const unsigned body = (EDT + length + SECTOR - 1) & ~(SECTOR - 1u);
         if (body > size - at) break;
         unsigned samples = 0;
-        for (unsigned i = 1; i <= waves; ++i) samples += 8u * read16(header + table + 2 * i);
+        for (unsigned i = 1; i <= waves; ++i) samples += 8u * pe_le16(header + table + 2 * i);
         if (!samples || samples > size - at - body) break;
         const unsigned next = body + ((samples + SECTOR - 1) & ~(SECTOR - 1u));
         if (next > size - at) break;
@@ -50,7 +49,7 @@ static int read_bank(const uint8_t *header, uint32_t header_size, const uint8_t 
     for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
         const unsigned at = offsets[i];
         if (header_size < at + 32 || memcmp(header + at, "pBAV", 4)) continue;
-        const unsigned programs = read16(header + at + 18);
+        const unsigned programs = pe_le16(header + at + 18);
         uint32_t vh = 32 + 2048 + programs * 512 + 512;
         if (programs > 128) return 0;
         if (vh > header_size - at) vh = header_size - at;

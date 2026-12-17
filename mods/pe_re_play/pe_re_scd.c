@@ -12,6 +12,7 @@
 #include "pe_imp_room.h"
 #include "pe_imp_rig.h"
 #include "re_encounter_rooms.h"
+#include "pe_bytes.h"
 
 /* Opcode numbers come from the decompilation (pe_re2_decomp.h, generated: see docs/RE2_SCRIPT_COMMANDS.md). */
 enum {
@@ -68,9 +69,6 @@ int pe_re_map_bit(unsigned stage, unsigned room) {
     return stage < 8 && room < 32 ? (int)((stage << 5) | room) : -1;
 }
 
-static uint32_t le16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
-static int16_t s16(const uint8_t *p) { return (int16_t)le16(p); }
-
 typedef struct {
     const uint8_t *rdt;
     uint32_t size;
@@ -102,12 +100,12 @@ unsigned pe_re_se_tones(const uint8_t *edt, uint32_t edt_len, unsigned se, const
     if (!edt || !vh || (se + 1) * 4 > edt_len || vh_len < 0x820 || memcmp(vh, "pBAV", 4)) return 0;
     const uint8_t *e = edt + se * 4;
     if (e[0] == 0xFF && e[1] == 0xFF && e[2] == 0xFF && e[3] == 0xFF) return 0;
-    const unsigned program = e[1] & 0x7F, waves = le16(vh + 22);
+    const unsigned program = e[1] & 0x7F, waves = pe_le16(vh + 22);
     unsigned tone = e[2] >> 4, n = 0;
     for (unsigned k = 0; k <= (unsigned)(e[3] >> 5) && tone < 16 && n < 8; k++, tone++) {
         const uint32_t at = 0x820 + program * 512 + tone * 32;
         if (at + 24 > vh_len) break;
-        const unsigned wave = le16(vh + at + 22);
+        const unsigned wave = pe_le16(vh + at + 22);
         if (wave && wave <= waves) {
             const int semis = (int)vh[at + 6] - (int)vh[at + 4];
             out[n++] = (PeReSeTone){(uint8_t)wave, (uint8_t)(vh[at + 2] & 0x7F),
@@ -158,9 +156,9 @@ static void sound_sides(Vm *vm, unsigned bank, unsigned flag, const int32_t pos[
 static uint32_t proc_start(const Vm *vm, int script, unsigned proc) {
     const uint32_t off = vm->run->sec[script], len = vm->run->len[script];
     if (!off || len < 2) return 0;
-    const uint32_t count = le16(vm->rdt + off) / 2;
+    const uint32_t count = pe_le16(vm->rdt + off) / 2;
     if (!count || count * 2 > len || proc >= count) return 0;
-    const uint32_t a = le16(vm->rdt + off + 2 * proc);
+    const uint32_t a = pe_le16(vm->rdt + off + 2 * proc);
     return a < len ? off + a : 0;
 }
 
@@ -313,11 +311,11 @@ static void live(Vm *vm, uint32_t at) {
 
 /* SCE2.C Sce_em_set: the fields it gives a new work from its SCE_EM_SET_WORK record (the work cleared first) */
 static void em_set_work(int16_t *w, const uint8_t *ins) {
-    const int16_t x = s16(ins + 10), z = s16(ins + 14);
-    w[PE_RE2_MEMBER_BE_FLAG0] = 1, w[PE_RE_MEMBER_ID] = ins[3], w[PE_RE_MEMBER_TYPE] = s16(ins + 4);
+    const int16_t x = pe_le16s(ins + 10), z = pe_le16s(ins + 14);
+    w[PE_RE2_MEMBER_BE_FLAG0] = 1, w[PE_RE_MEMBER_ID] = ins[3], w[PE_RE_MEMBER_TYPE] = pe_le16s(ins + 4);
     w[PE_RE_MEMBER_NFLOOR] = ins[6], w[PE_RE2_MEMBER_GROUND] = (int16_t)(-1800 * ins[6]);
-    w[PE_RE_MEMBER_POS_X] = x, w[PE_RE_MEMBER_POS_Y] = s16(ins + 12), w[PE_RE_MEMBER_POS_Z] = z;
-    w[PE_RE_MEMBER_CDIR_Y] = s16(ins + 16);
+    w[PE_RE_MEMBER_POS_X] = x, w[PE_RE_MEMBER_POS_Y] = pe_le16s(ins + 12), w[PE_RE_MEMBER_POS_Z] = z;
+    w[PE_RE_MEMBER_CDIR_Y] = pe_le16s(ins + 16);
     w[PE_RE2_MEMBER_SCA_OLD_X] = x, w[PE_RE2_MEMBER_SCA_OLD_Z] = z;
     w[PE_RE2_MEMBER_PARTS0_POS_Y] = 0x1000;
     w[PE_RE2_MEMBER_OFS_Y] = -0x5FA;                       /* Atd[0] */
@@ -489,7 +487,7 @@ static int voice_playing(const Vm *vm) {
  * still finds the object placed. The zone itself stays: the pickup checks the flag. */
 static void item_model(Vm *vm, const uint8_t *ins, int four) {
     const unsigned model = ins[four ? 0x1C : 0x14], action = ins[four ? 0x1D : 0x15];
-    const unsigned flag = le16(ins + (four ? 0x1A : 0x12));
+    const unsigned flag = pe_le16(ins + (four ? 0x1A : 0x12));
     const unsigned group = vm->flags->work[PE_RE_WORK_STAGE] >= 4 ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM;
     const int taken = pe_re_flag(vm->flags, group, flag);
     PeReScdRun *r = vm->run;
@@ -532,13 +530,13 @@ static int aot_on_now(Vm *vm, unsigned id) {
     if (!vm->logic || pe_re_zone_by_id(vm->logic, vm->run, NULL, (uint8_t)id, &h)) return 0;
     switch (h.sce) {
     case PE_RE_ZONE_EVENT:                                 /* Sce_Event: unless Stop_flg 0x2000000 */
-        if (!pe_re_flag(vm->flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS)) pe_re_sce_exec_now(le16(h.data), h.data[3]);
+        if (!pe_re_flag(vm->flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS)) pe_re_sce_exec_now(pe_le16(h.data), h.data[3]);
         return 1;
     case PE_RE_ZONE_FLAG:                                  /* Sce_Flg_chg: group, bit (low byte), on or off */
-        pe_re_flag_set(vm->flags, le16(h.data), le16(h.data + 2) & 0xFF, h.data[4] | h.data[5]);
+        pe_re_flag_set(vm->flags, pe_le16(h.data), pe_le16(h.data + 2) & 0xFF, h.data[4] | h.data[5]);
         return 1;
     case PE_RE_ZONE_WATER:                                 /* Sce_Water */
-        vm->run->player_water = s16(h.data);
+        vm->run->player_water = pe_le16s(h.data);
         return 1;
     case PE_RE_ZONE_NOTHING: case PE_RE_ZONE_NORMAL:       /* Nothing, Sce_Normal: nothing to do */
         return 1;
@@ -704,7 +702,7 @@ static void poison_step(PeReFlags *flags, const PeReScdHost *host) {
 static unsigned floor_records(const Vm *vm) {
     uint32_t rdt_size = 0, off = 0, len = 0;
     const uint8_t *rdt = pe_imp_logic_section(vm->logic, PE_IMP_LOGIC_RDT0, NULL, &rdt_size);
-    return rdt && !pe_imp_rdt_section(rdt, rdt_size, 11, &off, &len) && len >= 2 ? le16(rdt + off) : 0;
+    return rdt && !pe_imp_rdt_section(rdt, rdt_size, 11, &off, &len) && len >= 2 ? pe_le16(rdt + off) : 0;
 }
 
 static int world_rot_at(const PeReScdRun *run, int work, int depth, int pos[3], int16_t rot[3]);
@@ -822,8 +820,8 @@ static int esp_data(void *ctx, unsigned id, unsigned type, PeReEspData *out) {
         tag = k + 1;
     }
     if (!a.frames || !a.frame_count) return -1;
-    *out = (PeReEspData){a.frames, a.frame_count, a.moves, a.move_size, (uint16_t)le16(a.frames - 4),
-                         (uint16_t)le16(a.frames - 2), (uint16_t)tag};
+    *out = (PeReEspData){a.frames, a.frame_count, a.moves, a.move_size, (uint16_t)pe_le16(a.frames - 4),
+                         (uint16_t)pe_le16(a.frames - 2), (uint16_t)tag};
     return 0;
 }
 
@@ -994,7 +992,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->message = ins[2], vm->run->messages++;    /* the record's Stop_hi << 16 goes on until it closes */
         if (!vm->run->stop_held) memcpy(vm->run->stop_keep, vm->flags->bits[PE_RE_FG_STOP], 4);
         vm->run->stop_held = 1;
-        const unsigned stop = le16(ins + 4);
+        const unsigned stop = pe_le16(ins + 4);
         for (unsigned b = 0; b < 16; b++)                  /* Stop_flg bit 16 + b is index 15 - b */
             if (stop >> b & 1) pe_re_flag_set(vm->flags, PE_RE_FG_STOP, 15 - b, 1);
         t->pc += n;
@@ -1002,7 +1000,7 @@ static int step(Vm *vm, PeReScdTask *t) {
     }
     case OP_ITEM_AOT_SET2: {                               /* SCE1.C Item_aot_set2: item_aot_set, rolled */
         const int late = vm->flags->work[PE_RE_WORK_STAGE] >= 4;   /* first: flag at 0x12, rate at 0x16 */
-        placement_roll(vm, late ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM, PE_RE_FG_EX0 + late, le16(ins + 0x12), ins[0x16]);
+        placement_roll(vm, late ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM, PE_RE_FG_EX0 + late, pe_le16(ins + 0x12), ins[0x16]);
     }
     /* fall through */
     case OP_ITEM_AOT_SET: case OP_ITEM_AOT_SET_4P: {        /* SCE1.C Item_aot_set, Item_aot_set_4p */
@@ -1041,7 +1039,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         return CONTINUE;
     }
     case OP_SCA_ID_SET:                                    /* SCE2.C Sca_id_set: box ins[1] + 1's Id top bits: a wall on or off */
-        vm->run->sca_id[(ins[1] + 1) & 0xFF] = (uint16_t)((le16(ins + 2) & 0xFF80) | 1);
+        vm->run->sca_id[(ins[1] + 1) & 0xFF] = (uint16_t)((pe_le16(ins + 2) & 0xFF80) | 1);
         vm->run->sca_changed = 1;
         t->pc += n;
         return CONTINUE;
@@ -1055,14 +1053,14 @@ static int step(Vm *vm, PeReScdTask *t) {
         if (code == 0x7a) {
             *cmd = (PeRePartCommand){
                 .seq = seq, .action = PE_RE_PART_BURST, .rgb = {ins[3], ins[4], ins[5]},
-                .heading = s16(ins + 6), .speed = s16(ins + 8), .drag = s16(ins + 10),
-                .vertical_speed = s16(ins + 12), .gravity = s16(ins + 14)
+                .heading = pe_le16s(ins + 6), .speed = pe_le16s(ins + 8), .drag = pe_le16s(ins + 10),
+                .vertical_speed = pe_le16s(ins + 12), .gravity = pe_le16s(ins + 14)
             };
         } else {
             *cmd = (PeRePartCommand){
-                .seq = seq, .action = PE_RE_PART_FALL, .heading = s16(ins + 2), .speed = s16(ins + 4),
-                .vertical_speed = s16(ins + 6), .gravity = (int8_t)ins[8],
-                .spin = {s16(ins + 10), s16(ins + 12), s16(ins + 14)}
+                .seq = seq, .action = PE_RE_PART_FALL, .heading = pe_le16s(ins + 2), .speed = pe_le16s(ins + 4),
+                .vertical_speed = pe_le16s(ins + 6), .gravity = (int8_t)ins[8],
+                .spin = {pe_le16s(ins + 10), pe_le16s(ins + 12), pe_le16s(ins + 14)}
             };
         }
         t->pc += n;
@@ -1133,12 +1131,12 @@ static int step(Vm *vm, PeReScdTask *t) {
             int16_t *w = vm->run->works[slot];
             /* Be_flg: a placed object is taken off (0), else the record's flags and OM_ENABLED, which
              * the attribute's OM_DISABLED_2 (0x20) clears again; the other fields as the record has them */
-            w[0] = w[0] ? 0 : (int16_t)((le16(ins + 10) | 1) & ~(s16(ins + 12) & 0x20 ? 1 : 0));
-            w[PE_RE_MEMBER_ID] = ins[2], w[PE_RE_MEMBER_NFLOOR] = ins[6], w[PE_RE_MEMBER_TYPE] = (int16_t)le16(ins + 8);
-            w[PE_RE2_MEMBER_ATTRIBUTE] = s16(ins + 12);
+            w[0] = w[0] ? 0 : (int16_t)((pe_le16(ins + 10) | 1) & ~(pe_le16s(ins + 12) & 0x20 ? 1 : 0));
+            w[PE_RE_MEMBER_ID] = ins[2], w[PE_RE_MEMBER_NFLOOR] = ins[6], w[PE_RE_MEMBER_TYPE] = (int16_t)pe_le16(ins + 8);
+            w[PE_RE2_MEMBER_ATTRIBUTE] = pe_le16s(ins + 12);
             for (int k = 0; k < 3; k++) {
-                w[PE_RE_MEMBER_POS_X + k] = s16(ins + 14 + 2 * k), w[14 + k] = s16(ins + 20 + 2 * k);
-                w[PE_RE2_MEMBER_OFS_X + k] = s16(ins + 26 + 2 * k), w[PE_RE2_MEMBER_AT_W + k] = s16(ins + 32 + 2 * k);
+                w[PE_RE_MEMBER_POS_X + k] = pe_le16s(ins + 14 + 2 * k), w[14 + k] = pe_le16s(ins + 20 + 2 * k);
+                w[PE_RE2_MEMBER_OFS_X + k] = pe_le16s(ins + 26 + 2 * k), w[PE_RE2_MEMBER_AT_W + k] = pe_le16s(ins + 32 + 2 * k);
             }
             /* Sup_flg (ins[7]): the object rides on the player, enemy work n or object n, as Super_set's
              * works do (0x00, the identity matrix, rides on nothing); its place and turn are then local */
@@ -1165,7 +1163,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         if (ins[1] != 2) goto unsupported;
         {                                                  /* Snd_se_stad(bank << 24 | se << 16 | 3D flag) */
-            int32_t at[3] = {(int16_t)le16(ins + 6), (int16_t)le16(ins + 8), (int16_t)le16(ins + 10)};
+            int32_t at[3] = {(int16_t)pe_le16(ins + 6), (int16_t)pe_le16(ins + 8), (int16_t)pe_le16(ins + 10)};
             const int slot = ins[4] == PE_RE2_WORK_TYPE_POSITION ? -1 : work_slot(ins[4], ins[5]);
             if (slot >= 0 && slot < PE_RE_WORKS) {         /* plus the work's place (a door's isn't one RE2 reads) */
                 const int16_t *w = vm->run->works[slot];
@@ -1239,7 +1237,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         return CONTINUE;
     case OP_DIR_CK: {                                      /* SCE1.C Dir_ck: the work faces a point (work_copy may fill it) */
         const int x = *member(vm, t, PE_RE_MEMBER_POS_X), z = *member(vm, t, PE_RE_MEMBER_POS_Z);
-        const int ok = facing(x, z, *member(vm, t, PE_RE_MEMBER_CDIR_Y), s16(ins + 2), s16(ins + 4), s16(ins + 6));
+        const int ok = facing(x, z, *member(vm, t, PE_RE_MEMBER_CDIR_Y), pe_le16s(ins + 2), pe_le16s(ins + 4), pe_le16s(ins + 6));
         t->pc += n;
         return ok ? CONTINUE : FALSE_COND;
     }
@@ -1257,7 +1255,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             const int16_t *p = vm->run->works[a], *q = vm->run->works[b];
             const int pa[3] = {p[PE_RE_MEMBER_POS_X], p[PE_RE_MEMBER_POS_Y], p[PE_RE_MEMBER_POS_Z]};
             const int pb[3] = {q[PE_RE_MEMBER_POS_X], q[PE_RE_MEMBER_POS_Y], q[PE_RE_MEMBER_POS_Z]};
-            clear = !line_blocked(room, pa, pb, le16(ins + 4), ins[3]);
+            clear = !line_blocked(room, pa, pb, pe_le16(ins + 4), ins[3]);
         }
         t->pc += n;
         return clear ? CONTINUE : FALSE_COND;
@@ -1315,7 +1313,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             refresh_part(vm->run, vm->host, t->work);
         }
         for (int k = 0; k < 3; k++)
-            *member(vm, t, PE_RE_MEMBER_POS_X + k) = s16(ins + 4 + 2 * k), *member(vm, t, 14 + k) = s16(ins + 10 + 2 * k);
+            *member(vm, t, PE_RE_MEMBER_POS_X + k) = pe_le16s(ins + 4 + 2 * k), *member(vm, t, 14 + k) = pe_le16s(ins + 10 + 2 * k);
         t->pc += n;
         return CONTINUE;
     }
@@ -1325,13 +1323,13 @@ static int step(Vm *vm, PeReScdTask *t) {
             if (pe_re_scd_world(vm->run, t->work, &place[0], &place[1], &place[2], NULL))
                 for (int k = 0; k < 3; k++) vm->run->works[t->work][PE_RE_MEMBER_POS_X + k] = (int16_t)place[k];
             vm->run->looks.super[t->work] = 0, vm->run->looks.super_part[t->work] = 0;
-            for (int k = 0; k < 3; k++) vm->run->works[t->work][14 + k] = s16(ins + 2 + 2 * k);
+            for (int k = 0; k < 3; k++) vm->run->works[t->work][14 + k] = pe_le16s(ins + 2 + 2 * k);
         }
         t->pc += n;
         return CONTINUE;
     case OP_SUPER_ON: {                                    /* SCE1.C Super_on: put the work at a point on a */
         const int parent = super_parent(ins[2]);           /* parent, with composed 3D pitch/yaw/roll */
-        const int local[3] = {s16(ins + 4), s16(ins + 6), s16(ins + 8)};
+        const int local[3] = {pe_le16s(ins + 4), pe_le16s(ins + 6), pe_le16s(ins + 8)};
         int place[3] = {local[0], local[1], local[2]}, ppos[3] = {0, 0, 0};
         int16_t prot[3] = {0, 0, 0};
         if (parent >= 0) {                                 /* a person's or an enemy's part (ins[3] & 0x80): the host's */
@@ -1347,7 +1345,7 @@ static int step(Vm *vm, PeReScdTask *t) {
          * reads it: Cdir_x 0, Cdir_y the yaw and Cdir_z the pitch, Bow_3D's (pitch - 0x400) & 0xFFF
          * plus 0x400. The record's turn about +X is lost, as in RE2. */
         double l[3][3], pm[3][3], d[3];
-        rot_matrix_3d(s16(ins + 10), s16(ins + 12), s16(ins + 14), l);
+        rot_matrix_3d(pe_le16s(ins + 10), pe_le16s(ins + 12), pe_le16s(ins + 14), l);
         rot_matrix_3d(prot[0], prot[1], prot[2], pm);
         for (int i = 0; i < 3; i++) d[i] = 1000.0 * (pm[i][0] * l[0][0] + pm[i][1] * l[1][0] + pm[i][2] * l[2][0]);
         const long dx = lround(d[0]), dy = lround(d[1]), dz = lround(d[2]);
@@ -1361,7 +1359,7 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_PARTS_SET: {                                   /* SCE1.C Parts_set: one field (ins[3]) of part ins[2] */
         PeReLooks *lk = &vm->run->looks;                   /* of the work, the latest kept */
         if (t->work >= 0) {
-            const PeRePartEdit e = {(uint8_t)t->work, (int8_t)ins[2], (int8_t)ins[3], s16(ins + 4)};
+            const PeRePartEdit e = {(uint8_t)t->work, (int8_t)ins[2], (int8_t)ins[3], pe_le16s(ins + 4)};
             int i = 0;
             while (i < lk->nparts && !(lk->part_edit[i].work == e.work && lk->part_edit[i].part == e.part &&
                                        lk->part_edit[i].field == e.field)) i++;
@@ -1383,8 +1381,8 @@ static int step(Vm *vm, PeReScdTask *t) {
             PeReLooks *lk = &vm->run->looks;
             lk->shadow[a].set = 1;
             memcpy(lk->shadow[a].rgb, ins + 3, 3);
-            lk->shadow[a].half_x = s16(ins + 6), lk->shadow[a].half_z = s16(ins + 8);
-            lk->shadow[a].off_x = s16(ins + 10), lk->shadow[a].off_z = s16(ins + 12);
+            lk->shadow[a].half_x = pe_le16s(ins + 6), lk->shadow[a].half_z = pe_le16s(ins + 8);
+            lk->shadow[a].off_x = pe_le16s(ins + 10), lk->shadow[a].off_z = pe_le16s(ins + 12);
         }
         t->pc += n;
         return CONTINUE;
@@ -1405,12 +1403,12 @@ static int step(Vm *vm, PeReScdTask *t) {
             PeReDoorModel *d = &vm->run->looks.door[ins[1]];
             const uint16_t ramp = d->ramp;                 /* DOOR_WORK.Free: Door_model_init leaves it */
             *d = (PeReDoorModel){.set = 1, .id = ins[2], .type = ins[3], .be = ins[4], .model = ins[5],
-                                 .attr2 = (uint16_t)le16(ins + 6), .attr = s16(ins + 8), .ramp = ramp, .rgb = 0x80};
+                                 .attr2 = (uint16_t)pe_le16(ins + 6), .attr = pe_le16s(ins + 8), .ramp = ramp, .rgb = 0x80};
             int16_t *w = vm->run->works[work_slot(5, ins[1])];   /* its work: work_set type 5 reads it */
             w[0] = ins[4];                                 /* Be_flg as the record gives it: 0 isn't drawn */
             if (d->attr2 & 0x800) vm->run->door_close_sound = 1;   /* pDoor->Sound_flg: Door_exit's closing sound */
             for (int k = 0; k < 3; k++) {
-                d->pos[k] = s16(ins + 10 + 2 * k), d->dir[k] = s16(ins + 16 + 2 * k);
+                d->pos[k] = pe_le16s(ins + 10 + 2 * k), d->dir[k] = pe_le16s(ins + 16 + 2 * k);
                 w[PE_RE_MEMBER_POS_X + k] = d->pos[k], w[14 + k] = d->dir[k];
             }
         }
@@ -2262,12 +2260,12 @@ static int route_room(const PeImpRoomLogic *l, RouteRoom *out) {
     uint32_t size = 0, off, len;
     const uint8_t *rdt = l ? pe_imp_logic_section(l, PE_IMP_LOGIC_RDT0, NULL, &size) : NULL;
     if (!rdt || pe_imp_rdt_section(rdt, size, 12, &off, &len) || len < 4) return 0;
-    const unsigned n = le16(rdt + off);
+    const unsigned n = pe_le16(rdt + off);
     if (!n || n > PE_RE_ROUTE_AREAS || 4u + 12u * n > len) return 0;
     out->n = n;
     for (unsigned i = 0; i < n; i++) {
         const uint8_t *e = rdt + off + 4 + 12 * i;
-        out->a[i] = (RouteArea){s16(e), s16(e + 2), s16(e + 4), s16(e + 6), (uint16_t)le16(e + 10)};
+        out->a[i] = (RouteArea){pe_le16s(e), pe_le16s(e + 2), pe_le16s(e + 4), pe_le16s(e + 6), (uint16_t)pe_le16(e + 10)};
     }
     return 1;
 }
@@ -3019,10 +3017,10 @@ int pe_re_scd_room_light(const PeImpRoomLogic *logic, const PeReScdRun *run, int
         for (int k = 0; k < 3; k++) {
             PeReRoomLightSource *s = &out->light[k];
             memcpy(s->rgb, p + 4 + 3 * k, 3);
-            s->pos[0] = s16(p + 16 + 6 * k);
-            s->pos[1] = s16(p + 18 + 6 * k);
-            s->pos[2] = s16(p + 20 + 6 * k);
-            s->kido = (uint16_t)le16(p + 34 + 2 * k);
+            s->pos[0] = pe_le16s(p + 16 + 6 * k);
+            s->pos[1] = pe_le16s(p + 18 + 6 * k);
+            s->pos[2] = pe_le16s(p + 20 + 6 * k);
+            s->kido = (uint16_t)pe_le16(p + 34 + 2 * k);
             if (s->kido && (s->rgb[0] | s->rgb[1] | s->rgb[2])) any = 1;
         }
         if (any) out->active = 1;
@@ -3323,7 +3321,7 @@ static int door_script(const uint8_t *scene, uint32_t size, uint32_t *len) {
     if (!scene || size < 10) return 0;
     uint32_t end = size;
     for (int k = 0; k < 2; k++) {
-        const uint32_t at = le16(scene + 4 * k) | le16(scene + 4 * k + 2) << 16;
+        const uint32_t at = pe_le16(scene + 4 * k) | pe_le16(scene + 4 * k + 2) << 16;
         if (at > 8 && at < end) end = at;
     }
     *len = end - 8;
@@ -3391,7 +3389,7 @@ int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, 
     const uint8_t *rdt = logic ? pe_imp_logic_section(logic, PE_IMP_LOGIC_RDT0, NULL, &rdt_size) : NULL;
     if (!rdt || pe_imp_rdt_section(rdt, rdt_size, 11, &off, &len) || len < 2) return -1;
     const uint8_t *flr = rdt + off;
-    const unsigned count = le16(flr);
+    const unsigned count = pe_le16(flr);
     if (!count || 2u + count * 12u > len) return -1;
     /* As SCE_AT.C Floor_check: the last record first; a record whose floor word has 0x80 (Flr_set's
      * switch) is passed over, the rest must name this floor in its low 7 bits, and the box takes its
@@ -3399,13 +3397,13 @@ int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, 
     const long px = lround(x), pz = lround(z);
     for (unsigned i = count; i-- > 0;) {
         const uint8_t *rec = flr + 2u + i * 12u;
-        unsigned fl = le16(rec + 10);
+        unsigned fl = pe_le16(rec + 10);
         if (run && i < sizeof run->looks.floor_set) {
             if (run->looks.floor_set[i] == 1) fl &= ~0x80u;
             else if (run->looks.floor_set[i] == 2) fl |= 0x80u;
         }
         if ((fl & 0x80u) || (int)(fl & 0x7Fu) != floor) continue;
-        if ((unsigned long)(px - s16(rec + 0)) > le16(rec + 4) || (unsigned long)(pz - s16(rec + 2)) > le16(rec + 6))
+        if ((unsigned long)(px - pe_le16s(rec + 0)) > pe_le16(rec + 4) || (unsigned long)(pz - pe_le16s(rec + 2)) > pe_le16(rec + 6))
             continue;
         return rec[8];
     }

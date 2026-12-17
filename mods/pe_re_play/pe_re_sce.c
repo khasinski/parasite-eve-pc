@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "pe_re2_decomp.h"
+#include "pe_bytes.h"
 #include "pe_imp_rdt.h"
 
 typedef void VOID;
@@ -672,9 +673,9 @@ static UCHAR* Sce_proc(ULONG Evt_no) {
 }
 
 /* Unaligned reads and writes: RE2's records start at any byte here */
-static USHORT U16(const UCHAR* p) { return (USHORT)(p[0] | p[1] << 8); }
-static SHORT S16(const UCHAR* p) { return (SHORT)U16(p); }
-static VOID W16(UCHAR* p, SHORT v) { p[0] = (UCHAR)v, p[1] = (UCHAR)((USHORT)v >> 8); }
+static USHORT U16(const UCHAR* p) { return (USHORT)pe_le16(p); }
+static SHORT S16(const UCHAR* p) { return pe_le16s(p); }
+static VOID W16(UCHAR* p, SHORT v) { pe_put_le16(p, (USHORT)v); }
 
 /* Flg_addr[No]: the group's 256 bits as RE2 keeps them, eight ULONGs with bit 0 at the top of the
  * first. RE-Play keeps bit n in byte n >> 3 at (1 << (n & 7)). */
@@ -831,6 +832,7 @@ static ULONG Sce_call(SCE_TASK* pSce);
 static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT];
 
 #pragma pack(push, 1)
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct { UCHAR Dummy[2]; USHORT Ofs; } SCE_JMP_REC;
 typedef struct { UCHAR Dummy[2]; USHORT Sleep_cnt; } SCE_SLEEP_REC;
 typedef struct { UCHAR Dummy[2]; SHORT Brk_ofs; SHORT Lcnt; } SCE_FOR_REC;
@@ -848,6 +850,7 @@ typedef struct { UCHAR Dummy[2]; USHORT D0; UCHAR Dummy1[2]; USHORT Bit; SHORT v
 typedef struct { UCHAR Dummy[2]; USHORT D0; UCHAR Dummy1[2]; USHORT Bit; SHORT vx, vy, vz; SHORT Svec2[3]; USHORT dir_y; } SCE_ESPR3D2_REC;
 typedef struct { UCHAR Dummy[4]; SHORT Dest_x; SHORT Dest_z; } SCE_PLC_DEST_REC;
 typedef struct { UCHAR Dummy[2]; SHORT Px; SHORT Py; SHORT Pz; USHORT Attr; } SCE_PLC_NECK_REC;
+PE_BYTES_VIEW_END
 #pragma pack(pop)
 
 /* SCE1.C */
@@ -1781,11 +1784,13 @@ ULONG Work_set(SCE_TASK* pSce)
 }
 
 // Speed record: USHORT value at +2
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
     USHORT Spd_val; // speed value
 } SCE_SPEED_REC;
+PE_BYTES_VIEW_END
 
 ULONG Speed_set(SCE_TASK* pSce)
 {
@@ -1841,6 +1846,7 @@ ULONG Add_aspeed(SCE_TASK* pSce)
 }
 
 // Pos_set record: SHORT Pos_x at +2, SHORT Pos_y_s and Pos_z_s at +4, +6.
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
@@ -1848,6 +1854,7 @@ typedef struct
     SHORT Pos_y_s; // new Y position
     SHORT Pos_z_s; // new Z position
 } SCE_POS_REC;
+PE_BYTES_VIEW_END
 
 ULONG Pos_set(SCE_TASK* pSce)
 {
@@ -1872,6 +1879,7 @@ ULONG Pos_set(SCE_TASK* pSce)
 }
 
 // Dir_set record: SHORT Cdir_x at +2, SHORT Dir_y_s and Dir_z_s at +4, +6.
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
@@ -1879,6 +1887,7 @@ typedef struct
     SHORT Dir_y_s; // new direction Y
     SHORT Dir_z_s; // new direction Z
 } SCE_DIR_REC;
+PE_BYTES_VIEW_END
 
 ULONG Dir_set(SCE_TASK* pSce)
 {
@@ -1902,11 +1911,13 @@ ULONG Dir_set(SCE_TASK* pSce)
 }
 
 // Member_set record: SHORT value at +2
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
     SHORT D0; // value to store in the member field
 } SCE_MEMBER_SET_REC;
+PE_BYTES_VIEW_END
 
 ULONG Member_set(SCE_TASK* pSce)
 {
@@ -1996,12 +2007,14 @@ ULONG Member_copy(SCE_TASK* pSce)
 }
 
 // Member_cmp record: USHORT comparison word at +2 and SHORT value at +4.
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
     USHORT Cmp_word; // comparison operator and variable number, packed
     SHORT Cmp_val; // value to compare against
 } SCE_MEMBER_CMP_REC;
+PE_BYTES_VIEW_END
 
 ULONG Member_cmp(SCE_TASK* pSce)
 {
@@ -2453,55 +2466,72 @@ static VOID Pad_vib_fade_set(LONG Time, LONG Start, LONG End, LONG Attr)
 }
 
 // Plc_flg's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     USHORT Val;         // value to set/OR/XOR into Sce_flg
 } SCE_PLC_FLG_REC;
+PE_BYTES_VIEW_END
 // Plc_rot's script record (Val is kept signed)
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     SHORT Val;          // value to store into Sce_free0 or Sce_free1
 } SCE_PLC_ROT_REC;
+PE_BYTES_VIEW_END
 // Sce_key_ck and Sce_trg_ck's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     USHORT Mask;        // pad key mask to test
 } SCE_KEY_REC;
+PE_BYTES_VIEW_END
 // Sce_fade_set's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[4];    // unused
     SHORT Add;          // fade adjust, sign-extended
 } SCE_FADE_REC;
+PE_BYTES_VIEW_END
 // Sce_fade_adjust's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     SHORT Kido;         // fade intensity
 } SCE_FADE_ADJ_REC;
+PE_BYTES_VIEW_END
 // Sce_line_start's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     USHORT Prio;        // line_mode_set priority
 } SCE_LINE_START_REC;
+PE_BYTES_VIEW_END
 // Sce_line_main's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     SHORT Slide_ofs;    // line_trans slide offset
     SHORT Copy_ofs;     // line_trans copy offset
 } SCE_LINE_MAIN_REC;
+PE_BYTES_VIEW_END
 // Sce_scr_move's script record (Scrl_y is kept signed)
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     SHORT Scrl_y;       // new vertical scroll offset
 } SCE_SCR_MOVE_REC;
+PE_BYTES_VIEW_END
 // Mirror_set's script record (fields are kept signed)
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
@@ -2509,20 +2539,25 @@ typedef struct
     SHORT Mirror_min;   // mirror plane minimum
     SHORT Mirror_max;   // mirror plane maximum
 } SCE_MIRROR_REC;
+PE_BYTES_VIEW_END
 // Vib_set0 and Vib_set1's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     USHORT Time;         // rumble duration
     USHORT Attr;         // rumble attribute
 } SCE_VIB_REC;
+PE_BYTES_VIEW_END
 // Vib_fade_set's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[4];    // unused
     USHORT Time;         // ramp duration
     USHORT Attr;         // ramp attribute
 } SCE_VIB_FADE_REC;
+PE_BYTES_VIEW_END
 
 ULONG Plc_gun(SCE_TASK* pSce)
 {
@@ -2687,7 +2722,7 @@ ULONG Plc_neck(SCE_TASK* pSce)
     Py = ((SCE_PLC_NECK_REC*)pSce->Data)->Py;
     Pz = ((SCE_PLC_NECK_REC*)pSce->Data)->Pz;
     // the USHORT field is read through a SHORT lvalue, so it stays sign-extended
-    Attr = *(SHORT*)&((SCE_PLC_NECK_REC*)pSce->Data)->Attr;
+    Attr = (SHORT)((SCE_PLC_NECK_REC*)pSce->Data)->Attr;   // HOST: read through the view, not a SHORT*
 
     // case bodies are laid out as FRONT, ANGLE, YES, NO, COORD/TRACE, AUTO
     switch (Mode)
@@ -2988,25 +3023,31 @@ ULONG Sce_line_end(SCE_TASK* pSce)
 }
 
 // Light_pos_set and Light_pos_set2's script record (Val is kept signed)
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[4];    // unused
     USHORT Val;         // new axis position
 } SCE_LIGHT_POS_REC;
+PE_BYTES_VIEW_END
 
 // Light_kido_set's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[2];    // unused
     USHORT Val;         // new light intensity
 } SCE_LIGHT_KIDO_REC;
+PE_BYTES_VIEW_END
 
 // Light_kido_set2's script record
+PE_BYTES_VIEW_BEGIN                    // HOST: a view of script bytes, read at any address (pe_bytes.h)
 typedef struct
 {
     UCHAR Dummy[4];    // unused
     USHORT Val;         // new light intensity
 } SCE_LIGHT_KIDO2_REC;
+PE_BYTES_VIEW_END
 
 ULONG Light_pos_set(SCE_TASK* pSce)
 {
@@ -3476,3 +3517,42 @@ void pe_re_sce_release(void) {
     free(S.copy);
     S.copy = NULL, S.copy_size = 0;
 }
+
+/* HOST: every record above is a byte-aligned view of its command's bytes (pe_bytes.h), read wherever
+ * the command starts; the command's length is checked against the script before it runs. */
+PE_BYTES_VIEW_CHECK(SCE_JMP_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_SLEEP_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_FOR_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_BRK_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_COND_REC, 3);
+PE_BYTES_VIEW_CHECK(SCE_SWITCH_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_CASE_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_GOTO_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_CK_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_CMP_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_SAVE_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_CALC_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_ESPR2_REC, 16);
+PE_BYTES_VIEW_CHECK(SCE_ESPR3D_REC, 22);
+PE_BYTES_VIEW_CHECK(SCE_ESPR3D2_REC, 22);
+PE_BYTES_VIEW_CHECK(SCE_PLC_DEST_REC, 8);
+PE_BYTES_VIEW_CHECK(SCE_PLC_NECK_REC, 10);
+PE_BYTES_VIEW_CHECK(SCE_SPEED_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_POS_REC, 8);
+PE_BYTES_VIEW_CHECK(SCE_DIR_REC, 8);
+PE_BYTES_VIEW_CHECK(SCE_MEMBER_SET_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_MEMBER_CMP_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_PLC_FLG_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_PLC_ROT_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_KEY_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_FADE_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_FADE_ADJ_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_LINE_START_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_LINE_MAIN_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_SCR_MOVE_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_MIRROR_REC, 8);
+PE_BYTES_VIEW_CHECK(SCE_VIB_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_VIB_FADE_REC, 8);
+PE_BYTES_VIEW_CHECK(SCE_LIGHT_POS_REC, 6);
+PE_BYTES_VIEW_CHECK(SCE_LIGHT_KIDO_REC, 4);
+PE_BYTES_VIEW_CHECK(SCE_LIGHT_KIDO2_REC, 6);

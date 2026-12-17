@@ -6,16 +6,7 @@
 #include <string.h>
 #include "pe_imp_spu.h"
 #include "../pe_src_re2.h"
-
-static unsigned le16(const uint8_t *p)
-{
-    return p[0] | (unsigned)p[1] << 8;
-}
-
-static uint32_t le32(const uint8_t *p)
-{
-    return le16(p) | (uint32_t)le16(p + 2) << 16;
-}
+#include "pe_bytes.h"
 
 typedef struct {
     uint32_t secondary, instruments, instrument_size, samples, end;
@@ -26,12 +17,12 @@ static int ranges(const uint8_t *data, uint32_t size, unsigned seqs, BgmRanges *
     enum { SEQ_HEADER = 15, VAB_HEADER = 32, VAB_PROGRAMS = 128 * 16,
            VAB_TONES = 16 * 32, VAB_LENGTHS = 512, VB_GAP = 4 };
     uint32_t footer_size = (3 + seqs) * 4;
-    if (size < footer_size || le32(data + size - 4)) return 0;
+    if (size < footer_size || pe_le32(data + size - 4)) return 0;
 
     uint32_t end = size - footer_size;
-    uint32_t vh = le32(data + size - (seqs + 1) * 4);
-    uint32_t vb = le32(data + size - (seqs + 2) * 4);
-    uint32_t split = seqs == 2 ? le32(data + size - 8) : vh;
+    uint32_t vh = pe_le32(data + size - (seqs + 1) * 4);
+    uint32_t vb = pe_le32(data + size - (seqs + 2) * 4);
+    uint32_t split = seqs == 2 ? pe_le32(data + size - 8) : vh;
     if (split < SEQ_HEADER || split > vh || vh > vb || vb > end ||
         vb - vh < VAB_HEADER || memcmp(data, "pQES", 4) ||
         (seqs == 2 && (vh - split < SEQ_HEADER || memcmp(data + split, "pQES", 4))) ||
@@ -39,15 +30,15 @@ static int ranges(const uint8_t *data, uint32_t size, unsigned seqs, BgmRanges *
         return 0;
 
     const uint8_t *header = data + vh;
-    unsigned programs = le16(header + 18), waves = le16(header + 22);
+    unsigned programs = pe_le16(header + 18), waves = pe_le16(header + 22);
     uint32_t lengths = VAB_HEADER + VAB_PROGRAMS + programs * VAB_TONES;
     if (programs > 128 || waves > 254 || lengths + VAB_LENGTHS + VB_GAP != vb - vh ||
-        le32(header + 12) != end - vh - VB_GAP || le16(header + lengths))
+        pe_le32(header + 12) != end - vh - VB_GAP || pe_le16(header + lengths))
         return 0;
 
     uint32_t total = 0;
     for (unsigned i = 1; i <= waves; ++i) {
-        uint32_t bytes = le16(header + lengths + i * 2) * 8u;
+        uint32_t bytes = pe_le16(header + lengths + i * 2) * 8u;
         if (bytes % PE_IMP_SPU_BLOCK) return 0;
         total += bytes;
     }

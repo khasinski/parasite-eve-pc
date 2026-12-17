@@ -11,6 +11,7 @@
 #include "pe_imp_ff8_img.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_rofs.h"
+#include "pe_bytes.h"
 
 #define RAW 2352u
 #define COOKED 2048u
@@ -41,8 +42,6 @@ static int fail(char *why, size_t n, const char *fmt, const char *a) {
     if (why && n) snprintf(why, n, fmt, a ? a : "");
     return -1;
 }
-
-static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
 static const char *base_name(const char *p) {
     const char *s = strrchr(p, '/'), *b = strrchr(p, '\\');
@@ -144,7 +143,7 @@ static int walk(PeImpDisc *d, char *why, size_t n) {
     uint8_t *buf = malloc(MAX_DIR_BYTES);
     int ntodo = 0, nseen = 0, rc = 0;
     if (!todo || !seen || !buf) { rc = fail(why, n, "%s", "out of memory"); goto done; }
-    todo[ntodo++] = (Dir){"", le32(pvd + 156 + 2), le32(pvd + 156 + 10), 0};
+    todo[ntodo++] = (Dir){"", pe_le32(pvd + 156 + 2), pe_le32(pvd + 156 + 10), 0};
     while (ntodo && !rc) {
         Dir dir = todo[--ntodo];
         int dup = 0;
@@ -165,7 +164,7 @@ static int walk(PeImpDisc *d, char *why, size_t n) {
             }
             const uint8_t *rec = buf + at;
             at += len;
-            uint32_t elba = le32(rec + 2), esize = le32(rec + 10);
+            uint32_t elba = pe_le32(rec + 2), esize = pe_le32(rec + 10);
             unsigned flags = rec[25], nl = rec[32];
             if (nl == 1 && (rec[33] == 0 || rec[33] == 1)) continue;          /* . and .. */
             char name[NAME_MAX_LEN], full[NAME_MAX_LEN];
@@ -419,9 +418,6 @@ int pe_imp_disc_xa_indexed(PeImpDisc *d, int i, uint8_t **data, uint32_t *size, 
     return disc_xa(d, i, data, size, why, n, 1);
 }
 
-static uint32_t str_le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t str_le32(const uint8_t *p) { return str_le16(p) | str_le16(p + 2) << 16; }
-
 int pe_imp_disc_probe_str(PeImpDisc *d, int i, int *has_video, char sha_out[65], char *why, size_t n) {
     enum { PROBE_SECTORS = 64 };
     *has_video = 0;
@@ -444,9 +440,9 @@ int pe_imp_disc_probe_str(PeImpDisc *d, int i, int *has_video, char sha_out[65],
         probe = count < PROBE_SECTORS ? count : PROBE_SECTORS;
         for (uint32_t k = 0; k < probe; k++) {
             const uint8_t *s = buf + (size_t)k * COOKED;
-            if (str_le16(s) == 0x0160 && str_le16(s + 2) == 0x8001) {
-                uint32_t chunks = str_le16(s + 6), bytes = str_le32(s + 12);
-                uint32_t w = str_le16(s + 16), h = str_le16(s + 18);
+            if (pe_le16(s) == 0x0160 && pe_le16(s + 2) == 0x8001) {
+                uint32_t chunks = pe_le16(s + 6), bytes = pe_le32(s + 12);
+                uint32_t w = pe_le16(s + 16), h = pe_le16(s + 18);
                 if (chunks && bytes && bytes <= chunks * 2016u && w && h && w <= 1024 && h <= 1024) *has_video = 1;
             }
             memcpy(sample + sample_len, s, 32);
@@ -470,9 +466,9 @@ int pe_imp_disc_probe_str(PeImpDisc *d, int i, int *has_video, char sha_out[65],
             if (memcmp(sector, k_sync, sizeof k_sync)) return fail(why, n, "%s", "a sector has no sync pattern");
             const uint8_t *body = sector + (sector[15] == 2 ? 24 : 16);
             if (!(sector[15] == 2 && (sector[18] & 0x24) == 0x24) &&
-                str_le16(body) == 0x0160 && str_le16(body + 2) == 0x8001) {
-                uint32_t chunks = str_le16(body + 6), bytes = str_le32(body + 12);
-                uint32_t w = str_le16(body + 16), h = str_le16(body + 18);
+                pe_le16(body) == 0x0160 && pe_le16(body + 2) == 0x8001) {
+                uint32_t chunks = pe_le16(body + 6), bytes = pe_le32(body + 12);
+                uint32_t w = pe_le16(body + 16), h = pe_le16(body + 18);
                 if (chunks && bytes && bytes <= chunks * 2016u && w && h && w <= 1024 && h <= 1024) *has_video = 1;
             }
             memcpy(sample + sample_len, body, 32);
@@ -486,9 +482,9 @@ int pe_imp_disc_probe_str(PeImpDisc *d, int i, int *has_video, char sha_out[65],
         uint8_t sec[COOKED];
         for (uint32_t k = 0; k < probe; k++) {
             if (sectors(d, f->lba + k, 1, sec, why, n)) return -1;
-            if (str_le16(sec) == 0x0160 && str_le16(sec + 2) == 0x8001) {
-                uint32_t chunks = str_le16(sec + 6), bytes = str_le32(sec + 12);
-                uint32_t w = str_le16(sec + 16), h = str_le16(sec + 18);
+            if (pe_le16(sec) == 0x0160 && pe_le16(sec + 2) == 0x8001) {
+                uint32_t chunks = pe_le16(sec + 6), bytes = pe_le32(sec + 12);
+                uint32_t w = pe_le16(sec + 16), h = pe_le16(sec + 18);
                 if (chunks && bytes && bytes <= chunks * 2016u && w && h && w <= 1024 && h <= 1024) *has_video = 1;
             }
             memcpy(sample + sample_len, sec, 32);

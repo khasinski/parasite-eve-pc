@@ -21,20 +21,19 @@
 
 #include "pe_imp_spu.h"
 #include "../pe_src_re3.h"
+#include "pe_bytes.h"
 
 #define HDR 0x80
 #define OUT_RATE 22050
 #define TONES_MAX 128
-
-static unsigned u16le(const uint8_t *p) { return p[0] | p[1] << 8; }
 
 /* the tone table: where tone t's 32 bytes and the sample ends are; -1 if the VH isn't one */
 typedef struct { unsigned tones, samples; uint32_t at[TONES_MAX], ends; } Bank;
 
 static int bank(const uint8_t *vh, uint32_t vh_size, Bank *k) {
     if (vh_size < HDR + 32) return -1;
-    unsigned programs = u16le(vh + HDR + 18), header_tones = u16le(vh + HDR + 20);
-    k->samples = u16le(vh + HDR + 22);
+    unsigned programs = pe_le16(vh + HDR + 18), header_tones = pe_le16(vh + HDR + 20);
+    k->samples = pe_le16(vh + HDR + 22);
     if (!programs || programs > 128 || !k->samples || k->samples > 255 || HDR + 32 + 16ull * programs > vh_size) return -1;
     uint32_t base = HDR + 32 + 16 * programs;
     unsigned used = 0, total = 0, widest = 0;            /* programs with tones, tones in them, the most in one */
@@ -93,9 +92,9 @@ PeImpSound *re3_tone_sound(const uint8_t *vh, uint32_t vh_size, const uint8_t *v
     Bank k;
     if (bank(vh, vh_size, &k) || t < 0 || (unsigned)t >= k.tones) { snprintf(why, n, "VH: no tone %d", t); return NULL; }
     const uint8_t *tone = vh + k.at[t], *ends = vh + k.ends;
-    int sample = (int16_t)u16le(tone + 22);
+    int sample = (int16_t)pe_le16(tone + 22);
     if (sample < 1 || (unsigned)sample > k.samples) { snprintf(why, n, "VH: tone %d plays sample %d", t, sample); return NULL; }
-    uint32_t from = 8u * u16le(ends + 2 * (sample - 1)), to = 8u * u16le(ends + 2 * sample);
+    uint32_t from = 8u * pe_le16(ends + 2 * (sample - 1)), to = 8u * pe_le16(ends + 2 * sample);
     if (to <= from || to > vb_size || (to - from) % PE_IMP_SPU_BLOCK) { snprintf(why, n, "VH: tone %d's sample outside the VB", t); return NULL; }
     uint32_t frames = (to - from) / PE_IMP_SPU_BLOCK * PE_IMP_SPU_FRAMES;
     int16_t *pcm = malloc(frames * sizeof *pcm);

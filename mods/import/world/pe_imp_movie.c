@@ -9,14 +9,13 @@
 #include "pe_imp.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_xa.h"
+#include "pe_bytes.h"
 
 #define CHUNK 2016u
 #define MAX_FRAMES 65536u
 #define SECTOR_BYTES 2048u
 #define NO_SECTOR UINT32_MAX
 
-static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
 static void put32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i); }
 
 void pe_imp_movie_free(PeImpMovie *m) {
@@ -41,16 +40,16 @@ static PeImpMovie *movie_from_str(const uint8_t *str, uint32_t size, const uint8
     uint32_t number = 0, chunks = 0, expected = 0, bytes = 0, sector = 0;
     for (uint32_t at = 0; at + SECTOR_BYTES <= size && m->frames < cap; at += SECTOR_BYTES) {
         const uint8_t *s = str + at;
-        if (le16(s) != 0x0160 || le16(s + 2) != 0x8001) continue;
-        const uint32_t chunk = le16(s + 4), count = le16(s + 6), total = le32(s + 12);
-        const uint32_t w = le16(s + 16), h = le16(s + 18);
+        if (pe_le16(s) != 0x0160 || pe_le16(s + 2) != 0x8001) continue;
+        const uint32_t chunk = pe_le16(s + 4), count = pe_le16(s + 6), total = pe_le32(s + 12);
+        const uint32_t w = pe_le16(s + 16), h = pe_le16(s + 18);
         if (!count || chunk >= count || !total || total > count * CHUNK ||
             !w || !h || w > 1024 || h > 1024) continue;
         if (!chunk) {
-            number = le32(s + 8), chunks = 0, expected = count, bytes = total, sector = at / SECTOR_BYTES;
+            number = pe_le32(s + 8), chunks = 0, expected = count, bytes = total, sector = at / SECTOR_BYTES;
             if (!m->frames) m->width = w, m->height = h;
         }
-        if (chunk != chunks || count != expected || total != bytes || number != le32(s + 8) ||
+        if (chunk != chunks || count != expected || total != bytes || number != pe_le32(s + 8) ||
             w != m->width || h != m->height) {
             expected = 0;
             continue;
@@ -225,13 +224,13 @@ int pe_imp_movie_load(const char *folder, PeImpMovie **out, char *why, size_t n)
     uint8_t h[28];
     PeImpMovie *m = calloc(1, sizeof *m);
     if (!m || fread(h, 24, 1, f) != 1) goto fail;
-    const int numbered = !memcmp(h, "MOV3", 4) && le32(h + 4) == 3;
-    const int timed = numbered || (!memcmp(h, "MOV2", 4) && le32(h + 4) == 2);
-    if (!timed && (memcmp(h, "MOV1", 4) || le32(h + 4) != 1)) goto fail;
+    const int numbered = !memcmp(h, "MOV3", 4) && pe_le32(h + 4) == 3;
+    const int timed = numbered || (!memcmp(h, "MOV2", 4) && pe_le32(h + 4) == 2);
+    if (!timed && (memcmp(h, "MOV1", 4) || pe_le32(h + 4) != 1)) goto fail;
     if (timed && fread(h + 24, 4, 1, f) != 1) goto fail;
     const long header = timed ? 28 : 24;
-    m->width = le32(h + 8), m->height = le32(h + 12), m->frames = le32(h + 16), m->audio_records = le32(h + 20);
-    m->sectors = timed ? le32(h + 24) : 0;
+    m->width = pe_le32(h + 8), m->height = pe_le32(h + 12), m->frames = pe_le32(h + 16), m->audio_records = pe_le32(h + 20);
+    m->sectors = timed ? pe_le32(h + 24) : 0;
     const unsigned frame_index_size = numbered ? 16 : timed ? 12 : 8;
     const uint64_t index = (uint64_t)m->frames * frame_index_size + (timed ? (uint64_t)m->audio_records * 4 : 0);
     const uint64_t audio = (uint64_t)m->audio_records * PE_IMP_XA_RECORD;
@@ -255,15 +254,15 @@ int pe_imp_movie_load(const char *folder, PeImpMovie **out, char *why, size_t n)
     for (uint32_t i = 0; i < m->frames; i++) {
         uint8_t e[16];
         if (fread(e, frame_index_size, 1, f) != 1) goto fail;
-        m->offset[i] = le32(e), m->size[i] = le32(e + 4);
-        if (timed) m->frame_sector[i] = le32(e + 8);
-        if (numbered) m->frame_number[i] = le32(e + 12);
+        m->offset[i] = pe_le32(e), m->size[i] = pe_le32(e + 4);
+        if (timed) m->frame_sector[i] = pe_le32(e + 8);
+        if (numbered) m->frame_number[i] = pe_le32(e + 12);
     }
     if (m->audio_sector) {
         for (uint32_t i = 0; i < m->audio_records; i++) {
             uint8_t e[4];
             if (fread(e, sizeof e, 1, f) != 1) goto fail;
-            m->audio_sector[i] = le32(e);
+            m->audio_sector[i] = pe_le32(e);
         }
         if (m->audio_sector[0] == NO_SECTOR) {
             for (uint32_t i = 1; i < m->audio_records; i++)
@@ -545,7 +544,7 @@ static int stream_step_sector(PeImpMovieStream *s) {
         }
         return 1;
     }
-    if (le16(vsec) != 0x0160 || le16(vsec + 2) != 0x8001) {
+    if (pe_le16(vsec) != 0x0160 || pe_le16(vsec + 2) != 0x8001) {
         if (!s->clip_ended && s->next_read_sector >= s->disc_info.sectors) {
             s->clip_ended = 1;
             s->end_sector = s->disc_info.sectors;
@@ -553,8 +552,8 @@ static int stream_step_sector(PeImpMovieStream *s) {
         }
         return 1;
     }
-    const uint32_t chunk = le16(vsec + 4), count = le16(vsec + 6), total = le32(vsec + 12);
-    const uint32_t w = le16(vsec + 16), h = le16(vsec + 18);
+    const uint32_t chunk = pe_le16(vsec + 4), count = pe_le16(vsec + 6), total = pe_le32(vsec + 12);
+    const uint32_t w = pe_le16(vsec + 16), h = pe_le16(vsec + 18);
     if (!count || chunk >= count || !total || total > count * CHUNK ||
         !w || !h || w > 1024 || h > 1024) {
         if (!s->clip_ended && s->next_read_sector >= s->disc_info.sectors) {
@@ -566,7 +565,7 @@ static int stream_step_sector(PeImpMovieStream *s) {
     }
     if (!chunk) {
         if (s->asm_expected) stream_flush_pending_xa(s, cur);
-        s->asm_number = le32(vsec + 8);
+        s->asm_number = pe_le32(vsec + 8);
         s->asm_chunks = 0;
         s->asm_expected = count;
         s->asm_bytes = total;
@@ -574,7 +573,7 @@ static int stream_step_sector(PeImpMovieStream *s) {
         if (!s->frames_emitted) s->width = w, s->height = h;
     }
     if (chunk != s->asm_chunks || count != s->asm_expected || total != s->asm_bytes ||
-        s->asm_number != le32(vsec + 8) || w != s->width || h != s->height) {
+        s->asm_number != pe_le32(vsec + 8) || w != s->width || h != s->height) {
         s->asm_expected = 0;
         stream_flush_pending_xa(s, UINT32_MAX);
         if (!s->clip_ended && s->next_read_sector >= s->disc_info.sectors) {

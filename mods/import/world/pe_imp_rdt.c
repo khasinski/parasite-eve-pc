@@ -15,6 +15,7 @@
 #include "pe_imp_rdt.h"
 #include "pe_imp_pictures.h"
 #include "pe_imp_spu.h"
+#include "pe_bytes.h"
 
 /* biohazard-utils Bio2ConstantTable.cs g_instructionSizes (MIT, Ted John), checked against the sizes the
  * decompiled handlers move past (tests/pe_re2_decomp_test.c, docs/RE2_SCRIPT_COMMANDS.md): Endif (0x08)
@@ -57,10 +58,6 @@ typedef struct { uint8_t aot, aot4, door, door4, item, item4, enemy, item2, enem
 static const Ops k_re2_ops = {0x2C, 0x67, 0x3B, 0x68, 0x4E, 0x69, 0x44, 0x8D, 0x8E};
 static const Ops k_re3_ops = {0x63, 0x64, 0x61, 0x62, 0x67, 0x68, 0x7D, 0xFF, 0xFF};
 
-static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
-static int16_t s16(const uint8_t *p) { uint32_t v = le16(p); return (int16_t)(v < 0x8000 ? (int)v : (int)v - 0x10000); }
-
 uint32_t pe_imp_scd_size(unsigned game, uint8_t op) {
     if (game == PE_IMP_RE1) return op < sizeof k_re1_sizes ? k_re1_sizes[op] : 0;
     if (game == PE_IMP_RE2) return op < sizeof k_re2_sizes ? k_re2_sizes[op] : 0;
@@ -72,10 +69,10 @@ static int section(unsigned game, const uint8_t *rdt, uint32_t size, unsigned in
                    uint32_t *length) {
     uint32_t table = game == PE_IMP_RE1 ? 0x48 : 8, count = game == PE_IMP_RE1 ? 19 : 23;
     if (index >= count || size < table + count * 4) return -1;
-    uint32_t at = le32(rdt + table + index * 4), end = size;
+    uint32_t at = pe_le32(rdt + table + index * 4), end = size;
     if (!at || at >= size || at < table + count * 4) return -1;
     for (unsigned i = 0; i < count; i++) {
-        uint32_t o = le32(rdt + table + i * 4);
+        uint32_t o = pe_le32(rdt + table + i * 4);
         if (o > at && o < end) end = o;
     }
     *offset = at, *length = end - at;
@@ -93,7 +90,7 @@ int pe_imp_re2_room_effect(const uint8_t *rdt, uint32_t size, unsigned id, PeImp
         pe_imp_rdt_section(rdt, size, 19, &footer, &unused) || footer != start + span || size - footer < 4 ||
         pe_imp_rdt_section(rdt, size, 20, &textures, &texture_span) || texture_span < 32) return -1;
     /* Section 21 is an end marker and may equal the file size. */
-    texture_end = le32(rdt + 8 + 21 * 4);
+    texture_end = pe_le32(rdt + 8 + 21 * 4);
     if (texture_end != textures + texture_span) return -1;
 
     unsigned count = 0, slot = 8;
@@ -106,16 +103,16 @@ int pe_imp_re2_room_effect(const uint8_t *rdt, uint32_t size, unsigned id, PeImp
     /* bio2-ds ESP.C uses a reverse offset table for each bank. The data
      * table's first entry sits at section 19, while the TIM table ends at 21. */
     const uint32_t bank_end = span - (count - 1) * 4;
-    const uint32_t at = le32(rdt + footer - slot * 4);
-    const uint32_t end = slot + 1 < count ? le32(rdt + footer - (slot + 1) * 4) : bank_end;
+    const uint32_t at = pe_le32(rdt + footer - slot * 4);
+    const uint32_t end = slot + 1 < count ? pe_le32(rdt + footer - (slot + 1) * 4) : bank_end;
     if (at < 8 || end > bank_end || at > end || end - at < 8) return -1;
     const uint8_t *block = rdt + start + at;
-    const uint32_t frames = le16(block), sprites = le16(block + 2);
+    const uint32_t frames = pe_le16(block), sprites = pe_le16(block + 2);
     const uint32_t sprite_at = 8 + frames * 8;
     if (!frames || sprite_at + sprites * 4 > end - at) return -1;
 
-    const uint32_t tim_at = le32(rdt + texture_end - (slot + 1) * 4);
-    const uint32_t tim_end = slot + 1 < count ? le32(rdt + texture_end - (slot + 2) * 4) : texture_span - 32;
+    const uint32_t tim_at = pe_le32(rdt + texture_end - (slot + 1) * 4);
+    const uint32_t tim_end = slot + 1 < count ? pe_le32(rdt + texture_end - (slot + 2) * 4) : texture_span - 32;
     if (tim_at >= tim_end || tim_end > texture_span - 32) return -1;
     const uint8_t *tim = rdt + textures + tim_at;
     const uint32_t tim_size = pe_imp_tim_size(tim, tim_end - tim_at);
@@ -132,7 +129,7 @@ int pe_imp_re2_core_effect(const uint8_t *esp, uint32_t esp_size, const uint8_t 
                           PeImpRe2CoreEffect *out) {
     *out = (PeImpRe2CoreEffect){0};
     if (!esp || esp_size < 40 || !pixels || pixel_size != 65536 || !tex || tex_size < 20 ||
-        le32(tex) != 16 || !(le32(tex + 4) & 8) || palette_offset >= 32) return -1;
+        pe_le32(tex) != 16 || !(pe_le32(tex + 4) & 8) || palette_offset >= 32) return -1;
 
     unsigned count = 0, slot = 8;
     while (count < 8 && esp[count] != 0xff) {
@@ -141,22 +138,22 @@ int pe_imp_re2_core_effect(const uint8_t *esp, uint32_t esp_size, const uint8_t 
     }
     if (slot == 8) return -1;
     const uint32_t footer = esp_size - count * 4;
-    const uint32_t at = le32(esp + esp_size - (slot + 1) * 4);
-    const uint32_t end = slot + 1 < count ? le32(esp + esp_size - (slot + 2) * 4) : footer;
+    const uint32_t at = pe_le32(esp + esp_size - (slot + 1) * 4);
+    const uint32_t end = slot + 1 < count ? pe_le32(esp + esp_size - (slot + 2) * 4) : footer;
     if (at < 8 || end > footer || at > end || end - at < 8) return -1;
     const uint8_t *block = esp + at;
-    const uint32_t frames = le16(block), sprites = le16(block + 2);
+    const uint32_t frames = pe_le16(block), sprites = pe_le16(block + 2);
     const uint32_t sprite_at = 8 + frames * 8;
     if (!frames || sprite_at + sprites * 4 > end - at) return -1;
 
     /* CORE01 is uploaded at native VRAM (896, 256), 128 words per row.
      * Its CLUTs are in TEX.TIM, which retail loads separately. */
-    const unsigned page = le16(block + 6);
+    const unsigned page = pe_le16(block + 6);
     if (page != 0x1e && page != 0x1f) return -1;
-    const unsigned clut = le16(block + 4);
+    const unsigned clut = pe_le16(block + 4);
     const unsigned x = (clut & 63) * 16, y = (clut >> 6) + palette_offset;
-    const unsigned tx = le16(tex + 12), ty = le16(tex + 14), w = le16(tex + 16), h = le16(tex + 18);
-    const uint32_t clut_bytes = le32(tex + 8);
+    const unsigned tx = pe_le16(tex + 12), ty = pe_le16(tex + 14), w = pe_le16(tex + 16), h = pe_le16(tex + 18);
+    const uint32_t clut_bytes = pe_le32(tex + 8);
     if (clut_bytes < 12 || clut_bytes > tex_size - 8 ||
         (uint64_t)w * h * 2 != clut_bytes - 12 || x < tx || x + 16 > tx + w || y < ty || y >= ty + h)
         return -1;
@@ -186,7 +183,7 @@ int pe_imp_re2_effect_frame(const PeImpRe2RoomEffect *effect, unsigned index, Pe
     if (index >= effect->frame_count) return -1;
     const uint8_t *p = effect->frames + index * 8;
     if ((unsigned)p[0] + p[1] > effect->sprite_count) return -1;
-    *out = (PeImpRe2EffectFrame){p[0], p[1], p[2], p[3], s16(p + 4), s16(p + 6)};
+    *out = (PeImpRe2EffectFrame){p[0], p[1], p[2], p[3], pe_le16s(p + 4), pe_le16s(p + 6)};
     return 0;
 }
 
@@ -204,12 +201,12 @@ int pe_imp_re2_effect_motion(const PeImpRe2RoomEffect *effect, unsigned type, Pe
     if (!mv || n < 16) return -1;
     /* the table: a word offset per type (& 7), then at it the group count, then each group's
      * MSEQUENCE count and its 24-byte steps (ESP.C Esp_call: the parent's moves are the first group's) */
-    const uint32_t table = (uint32_t)le16(mv + 2 * (type & 7)) * 4;
+    const uint32_t table = (uint32_t)pe_le16(mv + 2 * (type & 7)) * 4;
     if (table + 8 + 24 > n) return -1;
-    const uint32_t groups = le32(mv + table) & 0xFFFF, steps = le32(mv + table + 4) & 0xFFFF;
+    const uint32_t groups = pe_le32(mv + table) & 0xFFFF, steps = pe_le32(mv + table + 4) & 0xFFFF;
     if (!groups || !steps) return -1;
     const uint8_t *step = mv + table + 8;
-    *out = (PeImpRe2EffectMotion){step[0], step[1], le16(step + 4), le16(step + 6), le16(step + 0x12),
+    *out = (PeImpRe2EffectMotion){step[0], step[1], pe_le16(step + 4), pe_le16(step + 6), pe_le16(step + 0x12),
                                   (uint16_t)groups};
     return 0;
 }
@@ -222,7 +219,7 @@ static int walk_re1(const uint8_t *rdt, uint32_t size, PeImpScdVisit visit, void
         if (section(PE_IMP_RE1, rdt, size, s, &off, &len)) continue;
         uint32_t p = off, stop = off + len;
         while (p + 2 <= stop) {
-            uint32_t n = le16(rdt + p);
+            uint32_t n = pe_le16(rdt + p);
             if (!n) break;
             if (n < 2 || n > stop - p) { (*bad)++; break; }
             uint32_t q = p + 2, end = p + n;
@@ -255,11 +252,11 @@ int pe_imp_scd_walk(unsigned game, const uint8_t *rdt, uint32_t size, PeImpScdVi
     for (unsigned s = 0; s < (game == PE_IMP_RE2 ? 2u : 1u); s++) {
         uint32_t off, len;
         if (section(game, rdt, size, sections[s], &off, &len) || len < 2) continue;
-        uint32_t count = le16(rdt + off) / 2;
+        uint32_t count = pe_le16(rdt + off) / 2;
         if (!count || count * 2 > len) { bad++; continue; }
         for (uint32_t k = 0; k < count; k++) {
-            uint32_t start = le16(rdt + off + 2 * k);
-            uint32_t end = k + 1 < count ? le16(rdt + off + 2 * (k + 1)) : len;
+            uint32_t start = pe_le16(rdt + off + 2 * k);
+            uint32_t end = k + 1 < count ? pe_le16(rdt + off + 2 * (k + 1)) : len;
             if (start >= len || end > len || end < start) { bad++; continue; }
             /* The whole procedure, to the next one's start: an evt_end can sit inside an if block
              * (RE2's rooms open with "if 4th Survivor: evt_end", the normal game's doors after it).
@@ -293,10 +290,10 @@ static const uint8_t *zone(const uint8_t *ins, int four, PeImpRdtZone *z) {
     const uint8_t *p = ins + 6;
     if (four) {
         z->corners = 4;
-        for (int i = 0; i < 4; i++) z->x[i] = s16(p + 4 * i), z->z[i] = s16(p + 4 * i + 2);
+        for (int i = 0; i < 4; i++) z->x[i] = pe_le16s(p + 4 * i), z->z[i] = pe_le16s(p + 4 * i + 2);
         return p + 16;
     }
-    int x = s16(p), zz = s16(p + 2), w = (int)le16(p + 4), d = (int)le16(p + 6);
+    int x = pe_le16s(p), zz = pe_le16s(p + 2), w = (int)pe_le16(p + 4), d = (int)pe_le16(p + 6);
     int xs[4] = {x, x + w, x + w, x}, zs[4] = {zz, zz, zz + d, zz + d};
     for (int i = 0; i < 4; i++)
         z->x[i] = (int16_t)(xs[i] > 32767 ? 32767 : xs[i]), z->z[i] = (int16_t)(zs[i] > 32767 ? 32767 : zs[i]);
@@ -309,7 +306,7 @@ typedef struct { const Ops *ops; PeImpRdt *out; } Walk;
 static void zone1(const uint8_t *ins, PeImpRdtZone *z) {
     memset(z, 0, sizeof *z);
     z->id = ins[1];
-    int x = s16(ins + 2), zz = s16(ins + 4), w = (int)le16(ins + 6), d = (int)le16(ins + 8);
+    int x = pe_le16s(ins + 2), zz = pe_le16s(ins + 4), w = (int)pe_le16(ins + 6), d = (int)pe_le16(ins + 8);
     int xs[4] = {x, x + w, x + w, x}, zs[4] = {zz, zz, zz + d, zz + d};
     for (int i = 0; i < 4; i++)
         z->x[i] = (int16_t)(xs[i] > 32767 ? 32767 : xs[i]), z->z[i] = (int16_t)(zs[i] > 32767 ? 32767 : zs[i]);
@@ -338,8 +335,8 @@ static void visit1(void *ctx, uint32_t proc, uint32_t at, const uint8_t *ins, ui
             d->animation = ins[12], d->lock_id = ins[14];
             unsigned t = ins[15];
             d->stage = (uint8_t)((t >> 5) ? (t >> 5) - 1 : 0xFF), d->room = (uint8_t)(t & 31);
-            d->next_x = s16(ins + 16), d->next_y = s16(ins + 18), d->next_z = s16(ins + 20);
-            d->next_dir = s16(ins + 22), d->lock_type = ins[24], d->free = ins[25], d->at = at;
+            d->next_x = pe_le16s(ins + 16), d->next_y = pe_le16s(ins + 18), d->next_z = pe_le16s(ins + 20);
+            d->next_dir = pe_le16s(ins + 22), d->lock_type = ins[24], d->free = ins[25], d->at = at;
         }
         r->doors++;
         break;
@@ -381,7 +378,7 @@ static void visit(void *ctx, uint32_t proc, uint32_t at, const uint8_t *ins, uin
         if (r->doors < PE_IMP_RDT_DOORS) {
             PeImpRdtDoor *d = &r->door[r->doors];
             const uint8_t *p = zone(ins, op == o->door4, &d->zone);
-            d->next_x = s16(p), d->next_y = s16(p + 2), d->next_z = s16(p + 4), d->next_dir = s16(p + 6);
+            d->next_x = pe_le16s(p), d->next_y = pe_le16s(p + 2), d->next_z = pe_le16s(p + 4), d->next_dir = pe_le16s(p + 6);
             p += 8;
             d->stage = p[0], d->room = p[1], d->camera = p[2], d->next_floor = p[3], d->texture = p[4];
             d->animation = p[5], d->sound = p[6], d->lock_id = p[7], d->lock_type = p[8], d->free = p[9];
@@ -392,7 +389,7 @@ static void visit(void *ctx, uint32_t proc, uint32_t at, const uint8_t *ins, uin
         if (r->items < PE_IMP_RDT_ITEMS) {
             PeImpRdtItem *it = &r->item[r->items];
             const uint8_t *p = zone(ins, op == o->item4, &it->zone);
-            it->item = (uint16_t)le16(p), it->count = (uint16_t)le16(p + 2), it->flag = (uint16_t)le16(p + 4);
+            it->item = (uint16_t)pe_le16(p), it->count = (uint16_t)pe_le16(p + 2), it->flag = (uint16_t)pe_le16(p + 4);
             it->model = p[6], it->action = p[7], it->at = at;
         }
         r->items++;
@@ -427,7 +424,7 @@ int pe_imp_rdt_read(unsigned game, const uint8_t *rdt, uint32_t size, PeImpRdt *
     uint32_t off, len;
     if (!section(game, rdt, size, game == PE_IMP_RE1 ? 0 : 8, &off, &len)) {
         for (uint32_t p = off; p + 20 <= off + len; p += 20) {
-            uint32_t flag = le16(rdt + p);
+            uint32_t flag = pe_le16(rdt + p);
             if (flag == 0xffff) break;
             if (out->cuts < PE_IMP_RDT_CUTS) {
                 PeImpRdtCut *c = &out->cut[out->cuts];
@@ -435,7 +432,7 @@ int pe_imp_rdt_read(unsigned game, const uint8_t *rdt, uint32_t size, PeImpRdt *
                     c->flag = flag == 9 ? 1 : 0, c->to = (uint8_t)flag, c->from = rdt[p + 2];
                 else
                     c->flag = (uint16_t)flag, c->from = rdt[p + 2], c->to = rdt[p + 3];
-                for (int i = 0; i < 4; i++) c->x[i] = s16(rdt + p + 4 + 4 * i), c->z[i] = s16(rdt + p + 6 + 4 * i);
+                for (int i = 0; i < 4; i++) c->x[i] = pe_le16s(rdt + p + 4 + 4 * i), c->z[i] = pe_le16s(rdt + p + 6 + 4 * i);
             }
             out->cuts++;
         }
@@ -487,12 +484,12 @@ static void add_text(PeImpLogicBuilder *b, unsigned game, const uint8_t *rdt, ui
     unsigned index = game == PE_IMP_RE1 ? 11 : game == PE_IMP_RE2 ? 14 : 13;
     if (section(game, rdt, size, index, &off, &len) || len < 2) return;
     const uint8_t *m = rdt + off;
-    uint32_t count = le16(m) / 2;
+    uint32_t count = pe_le16(m) / 2;
     if (!count || 2ull * count > len) return;
     size_t olen = 0, cap = 1024;
     char *o = malloc(cap), hex[8];
     for (uint32_t i = 0; i < count && o; i++) {
-        uint32_t at = le16(m + 2 * i), end = i + 1 < count ? le16(m + 2 * i + 2) : len;
+        uint32_t at = pe_le16(m + 2 * i), end = i + 1 < count ? pe_le16(m + 2 * i + 2) : len;
         if (end > len || at > end) at = end = 0;
         int text = !(game == PE_IMP_RE1 && at < end && m[at] == 0x04);
         for (uint32_t k = at; text && k < end; k++) {
@@ -526,13 +523,13 @@ static void add_text(PeImpLogicBuilder *b, unsigned game, const uint8_t *rdt, ui
  * u32 count, then per entry u32 index, u32 type, u32 size and the bytes, padded to 4 */
 static void add_archive(PeImpLogicBuilder *b, const uint8_t *ard, uint32_t size) {
     if (size < 2048 + 16) return;
-    uint32_t entries = le32(ard + 4);
+    uint32_t entries = pe_le32(ard + 4);
     if (entries < 9 || entries > 255 || 8 + entries * 8 > 2048) return;
     uint32_t pos = 2048, total = 4, count = 0;
     uint8_t *packed = malloc((size_t)size + 4 + entries * 16);
     if (!packed) return;
     for (uint32_t i = 0; i < entries; i++) {
-        uint32_t len = le32(ard + 8 + i * 8), type = le32(ard + 12 + i * 8);
+        uint32_t len = pe_le32(ard + 8 + i * 8), type = pe_le32(ard + 12 + i * 8);
         if (pos > size || len > size - pos) break;
         if (i >= 2 && i != 8) {
             uint8_t *e = packed + total;
@@ -615,10 +612,10 @@ static int emit_room_sounds(PeImpSink *sink, unsigned game, uint32_t stage, uint
     if (game == PE_IMP_RE3 || section(game, rdt, size, hi, &vh, &vh_len) || section(game, rdt, size, bi, &vb, &vb_len) ||
         vh_len < 32 || memcmp(rdt + vh, "pBAV", 4))
         return 0;
-    uint32_t programs = le16(rdt + vh + 18), waves = le16(rdt + vh + 22);
+    uint32_t programs = pe_le16(rdt + vh + 18), waves = pe_le16(rdt + vh + 22);
     uint32_t header = 32 + 2048 + programs * 512 + 512, samples = 0;
     if (!waves || programs > 128 || waves > 254 || header > vh_len) return 0;
-    for (uint32_t i = 1; i <= waves; i++) samples += le16(rdt + vh + 32 + 2048 + programs * 512 + 2 * i) * 8u;
+    for (uint32_t i = 1; i <= waves; i++) samples += pe_le16(rdt + vh + 32 + 2048 + programs * 512 + 2 * i) * 8u;
     if (samples > vb_len) return 0;
     char bank[24];
     if (game == PE_IMP_RE2)

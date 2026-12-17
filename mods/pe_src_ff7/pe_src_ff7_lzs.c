@@ -4,15 +4,14 @@
 #include <stdlib.h>
 
 #include "pe_src_ff7.h"
+#include "pe_bytes.h"
 
 #define LZS_MAX (2u << 20)
-
-static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 int ff7_lzs(const uint8_t *data, uint32_t size, uint8_t **out, uint32_t *out_size) {
     *out = NULL, *out_size = 0;
     if (size < 4) return -1;
-    uint32_t n = le32(data);
+    uint32_t n = pe_le32(data);
     if (n > size - 4) return -1;
     const uint8_t *src = data + 4;
     uint8_t ring[4096] = {0};

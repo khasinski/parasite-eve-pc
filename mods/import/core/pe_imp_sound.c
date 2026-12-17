@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pe_imp.h"
+#include "pe_bytes.h"
 
 static int valid(uint32_t rate, uint32_t frames)
 {
@@ -18,11 +19,6 @@ PeImpSound *pe_imp_sound_alloc(uint32_t rate, uint32_t frames)
         s->frames = frames;
     }
     return s;
-}
-
-static uint32_t get32(const uint8_t *p)
-{
-    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
 static void put32(uint8_t *p, uint32_t value)
@@ -69,7 +65,7 @@ int pe_imp_sound_load(const char *folder, PeImpSound **out, char *why, size_t n)
     uint8_t header[12];
     PeImpSound *s = NULL;
     if (fread(header, sizeof header, 1, f) == 1 && !memcmp(header, "PCM1", 4))
-        s = pe_imp_sound_alloc(get32(header + 4), get32(header + 8));
+        s = pe_imp_sound_alloc(pe_le32(header + 4), pe_le32(header + 8));
     int ok = s != NULL;
     for (uint32_t i = 0; ok && i < s->frames; ++i) {
         uint8_t bytes[2];

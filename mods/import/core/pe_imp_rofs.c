@@ -14,6 +14,7 @@
 
 #include "pe_imp.h"
 #include "pe_imp_rofs.h"
+#include "pe_bytes.h"
 
 #define DIR_MAX (1u << 20)
 #define FILES_MAX 8192
@@ -33,7 +34,6 @@ static int fail(char *why, size_t n, const char *fmt, const char *a) {
     if (why && n) snprintf(why, n, fmt, a ? a : "");
     return -1;
 }
-static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static const char *base_name(const char *p) {
     const char *s = strrchr(p, '/'), *b = strrchr(p, '\\');
     if (b && (!s || b > s)) s = b;
@@ -131,7 +131,7 @@ int pe_imp_rofs_list(const char *archive, char names[2][32], PeImpRofsEntry **ou
     PeImpRofsEntry *e = NULL;
     long long size = file_size(f);
     int rc = -1;
-    if (size < (long long)sizeof hdr || read_at(f, 0, hdr, sizeof hdr) || le32(hdr) != 3 || le32(hdr + 4) != 1) {
+    if (size < (long long)sizeof hdr || read_at(f, 0, hdr, sizeof hdr) || pe_le32(hdr) != 3 || pe_le32(hdr + 4) != 1) {
         fail(why, n, "%s is not a rofs archive", base_name(archive));
         goto done;
     }
@@ -139,7 +139,7 @@ int pe_imp_rofs_list(const char *archive, char names[2][32], PeImpRofsEntry **ou
     if (!k) { fail(why, n, "%s: bad folder name", base_name(archive)); goto done; }
     p += k + 1;
     if (p + 8 >= sizeof hdr) { fail(why, n, "%s: bad header", base_name(archive)); goto done; }
-    uint64_t at = (uint64_t)le32(hdr + p) * 8;
+    uint64_t at = (uint64_t)pe_le32(hdr + p) * 8;
     p += 8;
     if (!name_at(hdr, sizeof hdr, p, names[1], 32)) { fail(why, n, "%s: bad folder name", base_name(archive)); goto done; }
     uint64_t avail = (uint64_t)size > at ? (uint64_t)size - at : 0;
@@ -148,13 +148,13 @@ int pe_imp_rofs_list(const char *archive, char names[2][32], PeImpRofsEntry **ou
         fail(why, n, "%s: folder outside the archive", base_name(archive));
         goto done;
     }
-    uint32_t files = le32(dir), q = 4;
+    uint32_t files = pe_le32(dir), q = 4;
     if (files > FILES_MAX) { fail(why, n, "%s: too many files", base_name(archive)); goto done; }
     if (!(e = calloc(files ? files : 1, sizeof *e))) { fail(why, n, "%s", "out of memory"); goto done; }
     for (uint32_t i = 0; i < files; i++) {
         if ((uint64_t)q + 9 > dn) { fail(why, n, "%s: folder cut short", base_name(archive)); goto done; }
-        uint64_t off = (uint64_t)le32(dir + q) * 8;
-        e[i].size = le32(dir + q + 4);
+        uint64_t off = (uint64_t)pe_le32(dir + q) * 8;
+        e[i].size = pe_le32(dir + q + 4);
         q += 8;
         size_t len = name_at(dir, dn, q, e[i].name, sizeof e[i].name);
         if (!len || off + 16 > (uint64_t)size) { fail(why, n, "%s: bad file entry", base_name(archive)); goto done; }
@@ -179,7 +179,7 @@ int pe_imp_rofs_read(const char *archive, uint32_t offset, uint32_t want, uint8_
     uint8_t head[16], *tab = NULL, *blk = NULL, *buf = NULL;
     int rc = -1;
     if (read_at(f, offset, head, sizeof head)) { fail(why, n, "%s: file outside the archive", base_name(archive)); goto done; }
-    uint32_t hoff = head[0] | head[1] << 8, keys = head[2] | head[3] << 8, length = le32(head + 4);
+    uint32_t hoff = head[0] | head[1] << 8, keys = head[2] | head[3] << 8, length = pe_le32(head + 4);
     char id[9];
     for (int i = 0; i < 8; i++) id[i] = (char)(head[8 + i] ^ head[15]);
     id[8] = 0;
@@ -196,7 +196,7 @@ int pe_imp_rofs_read(const char *archive, uint32_t offset, uint32_t want, uint8_
     uint32_t used = 0;
     long long at = (long long)offset + hoff;
     for (uint32_t k = 0; k < keys && used < length; k++) {
-        uint32_t key = le32(tab + 4 * k), len = le32(tab + 4 * (keys + k));
+        uint32_t key = pe_le32(tab + 4 * k), len = pe_le32(tab + 4 * (keys + k));
         if (len > BLOCK_OUT * 2 || at + len > size || read_at(f, at, blk, len)) {
             fail(why, n, "%s: block outside the archive", base_name(archive));
             goto done;

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "pe_imp_logic.h"
+#include "pe_bytes.h"
 
 #define HEADER 28u                                   /* "RML1", version, game, player, stage, room, sections */
 
@@ -13,9 +14,6 @@ struct PeImpLogicBuilder {
     int failed;
 };
 
-static uint32_t get16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t get32(const uint8_t *p) { return get16(p) | get16(p + 2) << 16; }
-static int16_t gets16(const uint8_t *p) { uint32_t v = get16(p); return (int16_t)(v < 0x8000 ? (int)v : (int)v - 0x10000); }
 static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *p, uint32_t v) { put16(p, v & 0xffff), put16(p + 2, v >> 16); }
 
@@ -51,7 +49,7 @@ static void put_zone(uint8_t *p, const PeImpZone *z) {
 
 static void get_zone(const uint8_t *p, PeImpZone *z) {
     z->id = p[0], z->sce = p[1], z->sat = p[2], z->floor = p[3], z->super = p[4], z->corners = p[5];
-    for (int i = 0; i < 4; i++) z->x[i] = gets16(p + 6 + 2 * i), z->z[i] = gets16(p + 14 + 2 * i);
+    for (int i = 0; i < 4; i++) z->x[i] = pe_le16s(p + 6 + 2 * i), z->z[i] = pe_le16s(p + 14 + 2 * i);
 }
 
 /* adds n records of `bytes` each, packed by `pack` */
@@ -124,7 +122,7 @@ static int sections_ok(const uint8_t *p, uint32_t size, uint32_t sections) {
     uint32_t at = 0;
     for (uint32_t s = 0; s < sections; s++) {
         if (size - at < 12) return 0;
-        uint32_t tag = get32(p + at), records = get32(p + at + 4), bytes = get32(p + at + 8);
+        uint32_t tag = pe_le32(p + at), records = pe_le32(p + at + 4), bytes = pe_le32(p + at + 8);
         uint32_t padded = (bytes + 3) & ~3u;
         if (bytes > size || padded > size - at - 12) return 0;
         uint32_t each = tag == PE_IMP_LOGIC_DOOR ? PE_IMP_LOGIC_DOOR_BYTES : tag == PE_IMP_LOGIC_TRIG ? PE_IMP_LOGIC_TRIG_BYTES
@@ -152,7 +150,7 @@ PeImpRoomLogic *pe_imp_logic_finish(PeImpLogicBuilder *b) {
 const uint8_t *pe_imp_logic_section(const PeImpRoomLogic *l, uint32_t tag, uint32_t *records, uint32_t *bytes) {
     uint32_t at = 0;
     while (l->size - at >= 12) {
-        uint32_t t = get32(l->payload + at), r = get32(l->payload + at + 4), n = get32(l->payload + at + 8);
+        uint32_t t = pe_le32(l->payload + at), r = pe_le32(l->payload + at + 4), n = pe_le32(l->payload + at + 8);
         uint32_t padded = (n + 3) & ~3u;
         if (padded > l->size - at - 12) break;
         if (t == tag) {
@@ -181,7 +179,7 @@ static uint32_t origin(const PeImpRoomLogic *l, uint32_t tag, uint32_t i) {
     pe_imp_logic_section(l, PE_IMP_LOGIC_DOOR, &nd, NULL);
     pe_imp_logic_section(l, PE_IMP_LOGIC_TRIG, &nt, NULL);
     base = tag == PE_IMP_LOGIC_DOOR ? 0 : tag == PE_IMP_LOGIC_TRIG ? nd : nd + nt;
-    return base + i < n ? get32(z + 4 * (base + i)) : 0;
+    return base + i < n ? pe_le32(z + 4 * (base + i)) : 0;
 }
 
 int pe_imp_logic_door(const PeImpRoomLogic *l, uint32_t i, PeImpDoor *d) {
@@ -189,7 +187,7 @@ int pe_imp_logic_door(const PeImpRoomLogic *l, uint32_t i, PeImpDoor *d) {
     if (!p) return -1;
     memset(d, 0, sizeof *d);
     get_zone(p, &d->zone);
-    d->next_x = gets16(p + 22), d->next_y = gets16(p + 24), d->next_z = gets16(p + 26), d->next_dir = gets16(p + 28);
+    d->next_x = pe_le16s(p + 22), d->next_y = pe_le16s(p + 24), d->next_z = pe_le16s(p + 26), d->next_dir = pe_le16s(p + 28);
     d->stage = p[30], d->room = p[31], d->camera = p[32], d->next_floor = p[33], d->texture = p[34];
     d->animation = p[35], d->sound = p[36], d->lock_id = p[37], d->lock_type = p[38], d->free = p[39];
     d->at = origin(l, PE_IMP_LOGIC_DOOR, i);
@@ -209,7 +207,7 @@ int pe_imp_logic_pickup(const PeImpRoomLogic *l, uint32_t i, PeImpPickup *k) {
     if (!p) return -1;
     memset(k, 0, sizeof *k);
     get_zone(p, &k->zone);
-    k->item = (uint16_t)get16(p + 22), k->count = (uint16_t)get16(p + 24), k->flag = (uint16_t)get16(p + 26);
+    k->item = (uint16_t)pe_le16(p + 22), k->count = (uint16_t)pe_le16(p + 24), k->flag = (uint16_t)pe_le16(p + 26);
     k->model = p[28], k->action = p[29];
     k->at = origin(l, PE_IMP_LOGIC_PICK, i);
     return 0;
@@ -217,8 +215,8 @@ int pe_imp_logic_pickup(const PeImpRoomLogic *l, uint32_t i, PeImpPickup *k) {
 int pe_imp_logic_camera_zone(const PeImpRoomLogic *l, uint32_t i, PeImpCameraZone *c) {
     const uint8_t *p = record(l, PE_IMP_LOGIC_CAMZ, PE_IMP_LOGIC_CAMZ_BYTES, i);
     if (!p) return -1;
-    c->flag = (uint16_t)get16(p), c->from = p[2], c->to = p[3];
-    for (int k = 0; k < 4; k++) c->x[k] = gets16(p + 4 + 2 * k), c->z[k] = gets16(p + 12 + 2 * k);
+    c->flag = (uint16_t)pe_le16(p), c->from = p[2], c->to = p[3];
+    for (int k = 0; k < 4; k++) c->x[k] = pe_le16s(p + 4 + 2 * k), c->z[k] = pe_le16s(p + 12 + 2 * k);
     return 0;
 }
 
@@ -236,7 +234,7 @@ static int bad(char *why, size_t n) {
 static uint32_t count_sections(const PeImpRoomLogic *l) {
     uint32_t at = 0, n = 0;
     while (l->size - at >= 12) {
-        uint32_t padded = (get32(l->payload + at + 8) + 3) & ~3u;
+        uint32_t padded = (pe_le32(l->payload + at + 8) + 3) & ~3u;
         if (padded > l->size - at - 12) return UINT32_MAX;
         at += 12 + padded, n++;
     }
@@ -264,7 +262,7 @@ static int load_as(const char *folder, const char *file, PeImpRoomLogic **out, c
     uint8_t h[HEADER];
     PeImpRoomLogic *l = NULL;
     int ok = 0;
-    if (fread(h, sizeof h, 1, f) == 1 && !memcmp(h, "RML1", 4) && get32(h + 4) == PE_IMP_ROOMLOGIC_VERSION &&
+    if (fread(h, sizeof h, 1, f) == 1 && !memcmp(h, "RML1", 4) && pe_le32(h + 4) == PE_IMP_ROOMLOGIC_VERSION &&
         !fseek(f, 0, SEEK_END)) {
         long end = ftell(f);
         if (end >= (long)HEADER && (unsigned long)(end - (long)HEADER) <= PE_IMP_ROOMLOGIC_MAX &&
@@ -272,9 +270,9 @@ static int load_as(const char *folder, const char *file, PeImpRoomLogic **out, c
             uint32_t size = (uint32_t)(end - (long)HEADER);
             l = malloc(sizeof *l + size + 4);
             if (l && (!size || fread(l->payload, 1, size, f) == size)) {
-                l->game = get32(h + 8), l->player = get32(h + 12), l->stage = get32(h + 16), l->room = get32(h + 20);
+                l->game = pe_le32(h + 8), l->player = pe_le32(h + 12), l->stage = pe_le32(h + 16), l->room = pe_le32(h + 20);
                 l->size = size;
-                ok = sections_ok(l->payload, size, get32(h + 24));
+                ok = sections_ok(l->payload, size, pe_le32(h + 24));
             }
         }
     }
@@ -308,7 +306,7 @@ int pe_imp_items_load(const char *folder, PeImpRoomLogic **out, char *why, size_
 int pe_imp_item_name(const PeImpRoomLogic *l, uint32_t i, PeImpItemName *out) {
     const uint8_t *p = record(l, PE_IMP_ITEM_NAME, PE_IMP_ITEM_NAME_BYTES, i);
     if (!p) return -1;
-    out->item = (uint16_t)get16(p), out->icon = (uint16_t)get16(p + 2);
+    out->item = (uint16_t)pe_le16(p), out->icon = (uint16_t)pe_le16(p + 2);
     memcpy(out->name, p + 4, sizeof out->name);
     out->name[sizeof out->name - 1] = 0;
     return 0;

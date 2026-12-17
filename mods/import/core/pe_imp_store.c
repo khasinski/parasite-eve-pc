@@ -470,7 +470,7 @@ static int src_cmp(const void *a, const void *b) {
 static int entry_cmp(const void *a, const void *b) { return strcmp(((const Entry *)a)->id, ((const Entry *)b)->id); }
 
 static void cat_sort(Catalog *c) {
-    qsort(c->e, (size_t)c->n, sizeof *c->e, entry_cmp);
+    if (c->n > 1) qsort(c->e, (size_t)c->n, sizeof *c->e, entry_cmp);   /* an empty catalog may have no list at all */
     if (c->hash) hash_build(c);
 }
 
@@ -489,7 +489,7 @@ static int cat_save(Catalog *c, const char *path) {
         Entry *e = &c->e[i];
         if (!e->srcs) continue;
         fputs(first ? "" : ",\n", f), first = 0;
-        qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
+        if (e->srcs > 1) qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
         fputs(" ", f), pj_write_string(f, e->id), fputs(": {\"name\": ", f), pj_write_string(f, e->name);
         fputs(", \"type\": ", f), pj_write_string(f, e->type), fputs(", \"tags\": ", f), pj_write_string(f, e->tags);
         fputs(", \"sources\": [", f);
@@ -1186,7 +1186,7 @@ int pe_imp_catalog_assets(const char *root, const char *game, PeImpAsset **out) 
     cat_sort(&cat);
     for (int i = 0; i < cat.n; i++) {
         Entry *e = &cat.e[i];
-        qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
+        if (e->srcs > 1) qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
         snprintf(a[i].id, sizeof a[i].id, "%s", e->id);
         snprintf(a[i].name, sizeof a[i].name, "%s", e->name);
         snprintf(a[i].type, sizeof a[i].type, "%s", e->type);
@@ -1426,7 +1426,7 @@ int pe_imp_catalog_load(const char *root, const char *asset_id, uint32_t type, v
         return -1;
     }
 
-    qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
+    if (e->srcs > 1) qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
     const PeImpTypeOps *t = type_ops(type);
     if (!t || !t->prefer) {
         for (int i = 0; i < e->srcs; i++) {
@@ -1487,7 +1487,7 @@ int pe_imp_catalog_disc_sources(const char *root, const char *asset_id, uint32_t
         if (why && n) snprintf(why, n, "%s is a %s, expected %s", asset_id, e->type, pe_imp_type_name(type));
         return -1;
     }
-    qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
+    if (e->srcs > 1) qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
     int count = 0;
     for (int i = 0; i < e->srcs && count < max; i++) {
         const Source *src = &e->src[i];

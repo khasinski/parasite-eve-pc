@@ -17,20 +17,18 @@
 
 #include "pe_imp_rdt.h"
 #include "../pe_src_re2.h"
-
-static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
+#include "pe_bytes.h"
 
 static int read_rbj(const uint8_t *rdt, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     uint32_t stage, room, player, at, len;
     if (pe_imp_re_room_name(PE_IMP_RE2, path, &stage, &room, &player) || pe_imp_rdt_section(rdt, size, 22, &at, &len) ||
         len < 8)
         return 0;
-    uint32_t table = at + le32(rdt + at), count = le32(rdt + at + 4);
+    uint32_t table = at + pe_le32(rdt + at), count = pe_le32(rdt + at + 4);
     if (count > 64 || table > size || 8ull * count > size - table) return 0;
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t flags = at + le32(rdt + table + 8 * i), edd = at + le32(rdt + table + 8 * i + 4);
-        uint32_t end = i + 1 < count ? at + le32(rdt + table + 8 * (i + 1)) : table;
+        uint32_t flags = at + pe_le32(rdt + table + 8 * i), edd = at + pe_le32(rdt + table + 8 * i + 4);
+        uint32_t end = i + 1 < count ? at + pe_le32(rdt + table + 8 * (i + 1)) : table;
         PeImpAnimation *a = re2_moves(rdt, size, flags + 4, edd, end, edd);
         if (!a) continue;                                                /* not one we read */
         char id[40], name[48];

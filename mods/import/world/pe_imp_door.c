@@ -10,9 +10,7 @@
 
 #include "pe_imp_door.h"
 #include "pe_imp_spu.h"
-
-static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
+#include "pe_bytes.h"
 
 /* the door's name from its path: "00", "00k"; stage from an RE3 STAGEs folder (else 0) */
 static int door_name(const char *path, char out[8], unsigned *stage) {
@@ -38,7 +36,7 @@ int pe_imp_emit_re_door(PeImpSink *sink, unsigned game, const char *path, const 
     if (door_name(path, name, &stage)) return 0;                       /* not a door file */
     PeImpLogicBuilder *b = pe_imp_logic_begin(game, 0, stage, 0);
     if (game == PE_IMP_RE2 && size > 16 + 32 && !memcmp(data + 16, "pBAV", 4)) {
-        uint32_t vab = le32(data + 16 + 12), programs = le16(data + 16 + 18), waves = le16(data + 16 + 22);
+        uint32_t vab = pe_le32(data + 16 + 12), programs = pe_le16(data + 16 + 18), waves = pe_le16(data + 16 + 22);
         /* the samples start 8 bytes after the header (checked on all 55 US doors); the VAB's total
          * size counts the header and the samples, not the gap */
         uint32_t header = 32 + 2048 + programs * 512 + 512;

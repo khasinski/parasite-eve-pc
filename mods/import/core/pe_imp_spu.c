@@ -3,14 +3,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pe_imp_spu.h"
+#include "pe_bytes.h"
 
 enum { VAB_HEADER = 32, PROGRAM_TABLE = 128 * 16, TONES_PER_PROGRAM = 16 * 32,
        PREVIEW_RATE = 44100 };
-
-static unsigned le16(const uint8_t *p)
-{
-    return p[0] | (unsigned)p[1] << 8;
-}
 
 static int reject(char *why, size_t n, const char *message)
 {
@@ -86,15 +82,15 @@ int pe_imp_vab_read(PeImpSink *sink, const char *bank, const uint8_t *header, ui
 {
     if (header_size < VAB_HEADER || memcmp(header, "pBAV", 4))
         return reject(why, n, "missing VAB header");
-    unsigned programs = le16(header + 18), waves = le16(header + 22);
+    unsigned programs = pe_le16(header + 18), waves = pe_le16(header + 22);
     unsigned table = VAB_HEADER + PROGRAM_TABLE + programs * TONES_PER_PROGRAM;
     if (!programs || programs > 128 || !waves || waves > 254 ||
-        table + (waves + 1) * 2 > header_size || le16(header + table))
+        table + (waves + 1) * 2 > header_size || pe_le16(header + table))
         return reject(why, n, "invalid VAB size table");
 
     uint32_t offset = 0;
     for (unsigned i = 1; i <= waves; ++i) {
-        uint32_t bytes = le16(header + table + i * 2) * 8u;
+        uint32_t bytes = pe_le16(header + table + i * 2) * 8u;
         if (bytes > body_size - offset) return reject(why, n, "VAB waveform extends outside body");
         if (pe_imp_spu_emit(sink, bank, i, body + offset, bytes, why, n)) return -1;
         offset += bytes;

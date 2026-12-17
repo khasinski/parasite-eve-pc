@@ -11,19 +11,17 @@
 #include <stdlib.h>
 
 #include "pe_src_re2.h"
+#include "pe_bytes.h"
 
-static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
-static int16_t s16(const uint8_t *p) { uint32_t v = le16(p); return (int16_t)(v < 0x8000 ? (int)v : (int)v - 0x10000); }
 static int16_t angle(unsigned a) { return (int16_t)(a < 2048 ? (int)a : (int)a - 4096); }
 
 /* one RBJ animation (EMR at emr, EDD from edd to end, offsets inside rdt) as an Animation */
 PeImpAnimation *re2_moves(const uint8_t *rdt, uint32_t size, uint32_t emr, uint32_t edd, uint32_t end, uint32_t kf_end) {
     if (emr + 8 > size || edd + 4 > end || end > size || kf_end > size) return NULL;
-    uint32_t kf = emr + le16(rdt + emr + 2), bones = le16(rdt + emr + 4), kf_size = le16(rdt + emr + 6);
+    uint32_t kf = emr + pe_le16(rdt + emr + 2), bones = pe_le16(rdt + emr + 4), kf_size = pe_le16(rdt + emr + 6);
     if (!bones || bones > PE_IMP_MODEL_BONES_MAX || kf_size < 12 + (bones * 9 + 1) / 2 || kf > size) return NULL;
     uint32_t keys = (kf_end > kf ? kf_end - kf : 0) / kf_size;
-    uint32_t moves = le16(rdt + edd + 2) / 4;
+    uint32_t moves = pe_le16(rdt + edd + 2) / 4;
     if (!keys || !moves || moves > PE_IMP_ANIM_MOVES_MAX || edd + 4 * moves > end) return NULL;
     PeImpAnimation *a = calloc(1, sizeof *a);
     if (!a) return NULL;
@@ -31,7 +29,7 @@ PeImpAnimation *re2_moves(const uint8_t *rdt, uint32_t size, uint32_t emr, uint3
     a->move = calloc(moves, sizeof *a->move);
     if (!a->move) { free(a); return NULL; }
     for (uint32_t mv = 0; mv < moves; mv++) {
-        uint32_t frames = le16(rdt + edd + 4 * mv), at = edd + le16(rdt + edd + 4 * mv + 2);
+        uint32_t frames = pe_le16(rdt + edd + 4 * mv), at = edd + pe_le16(rdt + edd + 4 * mv + 2);
         if (!frames || frames > PE_IMP_ANIM_FRAMES_MAX || at + 4ull * frames > end) continue;   /* left empty */
         PeImpMove *m = &a->move[mv];
         m->data = calloc((size_t)frames * (3 + 3 * bones), sizeof *m->data);
@@ -40,12 +38,12 @@ PeImpAnimation *re2_moves(const uint8_t *rdt, uint32_t size, uint32_t emr, uint3
         if (!m->data || !m->event || !m->speed) { pe_imp_animation_free(a); free(a); return NULL; }
         m->frames = frames;
         for (uint32_t f = 0; f < frames; f++) {
-            uint32_t key = le32(rdt + at + 4 * f) & 0xFFF;
+            uint32_t key = pe_le32(rdt + at + 4 * f) & 0xFFF;
             if (key >= keys) key = keys - 1;
             const uint8_t *k = rdt + kf + key * kf_size;
             int16_t *out = m->data + (size_t)f * (3 + 3 * bones);
-            out[0] = s16(k), out[1] = s16(k + 2), out[2] = s16(k + 4);
-            m->speed[3 * f] = s16(k + 6), m->speed[3 * f + 1] = s16(k + 8), m->speed[3 * f + 2] = s16(k + 10);
+            out[0] = pe_le16s(k), out[1] = pe_le16s(k + 2), out[2] = pe_le16s(k + 4);
+            m->speed[3 * f] = pe_le16s(k + 6), m->speed[3 * f + 1] = pe_le16s(k + 8), m->speed[3 * f + 2] = pe_le16s(k + 10);
             for (uint32_t b = 0; b < bones; b++) {
                 const uint8_t *p = k + 12 + (b >> 1) * 9;
                 unsigned x, y, z;

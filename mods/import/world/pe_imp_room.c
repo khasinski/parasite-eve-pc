@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "pe_imp_room.h"
+#include "pe_bytes.h"
 
 enum { ROOM_WIDTH = 320, ROOM_HEIGHT = 240, ROOM_HEADER = 40, ROOM_HEADER_COLLISION = 44,
        TIM_MAX = 256 * 256 * 2 + 2048 };
@@ -15,8 +16,6 @@ typedef struct {
     uint32_t width, height, mode, size;
 } Tim;
 
-static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
 static int32_t signed32(uint32_t v) { return v <= INT32_MAX ? (int32_t)v : -1 - (int32_t)(UINT32_MAX - v); }
 static int32_t signed16(uint32_t v) { return v <= INT16_MAX ? (int32_t)v : (int32_t)v - 65536; }
 
@@ -57,10 +56,10 @@ int pe_imp_re_room_companion(PeImpDisc *disc, const char *path, unsigned game) {
 
 static Bytes ard_rdt(Bytes ard) {
     /* Entry 8 is the RDT. Entries start after the directory and have sector alignment. */
-    if (ard.size < 2048 || le32(ard.data + 4) < 9 || le32(ard.data + 4) > 255) return (Bytes){0};
+    if (ard.size < 2048 || pe_le32(ard.data + 4) < 9 || pe_le32(ard.data + 4) > 255) return (Bytes){0};
     uint32_t pos = 2048;
     for (unsigned i = 0; i <= 8; i++) {
-        uint32_t size = le32(ard.data + 8 + i * 8);
+        uint32_t size = pe_le32(ard.data + 8 + i * 8);
         if (pos > ard.size || size > ard.size - pos) return (Bytes){0};
         if (i == 8) return (Bytes){ard.data + pos, size};
         pos += (size + 2047u) & ~2047u;
@@ -77,7 +76,7 @@ int pe_imp_re3_ard_rdt(const uint8_t *ard, uint32_t size, const uint8_t **rdt, u
 static const uint8_t *camera(Bytes rdt, unsigned game, uint32_t slot) {
     int re1 = game == PE_IMP_RE1;
     if (rdt.size < (re1 ? 148u : 40u) || slot >= rdt.data[1]) return NULL;
-    uint32_t offset = re1 ? 148 : le32(rdt.data + 36);
+    uint32_t offset = re1 ? 148 : pe_le32(rdt.data + 36);
     uint32_t stride = re1 ? 44 : 32;
     if (offset < (re1 ? 148u : 40u) || offset > rdt.size || (slot + 1) * stride > rdt.size - offset) return NULL;
     return rdt.data + offset + slot * stride;
@@ -87,49 +86,49 @@ static const uint8_t *camera(Bytes rdt, unsigned game, uint32_t slot) {
  * can keep the original packed records in the store. */
 static uint32_t read_pri(Bytes pri, int re1, PeImpRoomView *view) {
     if (pri.size < 4) return 0;
-    uint32_t groups = le16(pri.data), count = 0, pos = 4 + 8 * groups;
+    uint32_t groups = pe_le16(pri.data), count = 0, pos = 4 + 8 * groups;
     if (!groups || groups > PE_IMP_ROOM_MASK_MAX || pos > pri.size) return 0;
     for (uint32_t g = 0; g < groups; g++) {
         const uint8_t *group = pri.data + 4 + g * 8;
-        uint32_t tiles = le16(group);
+        uint32_t tiles = pe_le16(group);
         if (tiles > PE_IMP_ROOM_MASK_MAX - count) return 0;
         for (uint32_t t = 0; t < tiles; t++) {
             if (pri.size - pos < 8) return 0;
             const uint8_t *p = pri.data + pos;
-            uint32_t square = re1 ? p[7] : le16(p + 6);
+            uint32_t square = re1 ? p[7] : pe_le16(p + 6);
             uint32_t stride = square ? 8 : 12;
             if (pri.size - pos < stride) return 0;
-            uint32_t w = square ? square : le16(p + 8), h = square ? square : le16(p + 10);
+            uint32_t w = square ? square : pe_le16(p + 8), h = square ? square : pe_le16(p + 10);
             if (!w || !h || w > ROOM_WIDTH || h > 256) return 0;
             if (view) view->masks[count] = (PeImpRoomMask){
-                signed16(le16(group + 4)) + p[2], signed16(le16(group + 6)) + p[3],
-                p[0], p[1], (uint16_t)w, (uint16_t)h, (uint16_t)le16(p + 4), (uint16_t)(groups - g)
+                signed16(pe_le16(group + 4)) + p[2], signed16(pe_le16(group + 6)) + p[3],
+                p[0], p[1], (uint16_t)w, (uint16_t)h, (uint16_t)pe_le16(p + 4), (uint16_t)(groups - g)
             };
             count++;
             pos += stride;
         }
     }
-    if (!count || (!re1 && count != le16(pri.data + 2))) return 0;
+    if (!count || (!re1 && count != pe_le16(pri.data + 2))) return 0;
     if (view) view->mask_count = count;
     return pos;
 }
 
 static int tim_read(Bytes bytes, unsigned game, Tim *tim) {
-    if (bytes.size < 20 || le32(bytes.data) != 0x10) return -1;
-    uint32_t flags = le32(bytes.data + 4), mode = flags & 7, pos = 8;
+    if (bytes.size < 20 || pe_le32(bytes.data) != 0x10) return -1;
+    uint32_t flags = pe_le32(bytes.data + 4), mode = flags & 7, pos = 8;
     if (flags & ~15u || mode > 2 || (mode < 2 && !(flags & 8))) return -1;
     const uint8_t *palette = NULL;
     if (flags & 8) {
         const uint8_t *clut = bytes.data + pos;
-        uint32_t len = le32(clut), colors = mode == 0 ? 16 : 256;
-        if (len < 12 + colors * 2 || len > bytes.size - pos || le16(clut + 8) < colors ||
-            !le16(clut + 10)) return -1;
+        uint32_t len = pe_le32(clut), colors = mode == 0 ? 16 : 256;
+        if (len < 12 + colors * 2 || len > bytes.size - pos || pe_le16(clut + 8) < colors ||
+            !pe_le16(clut + 10)) return -1;
         palette = clut + 12;
         pos += len;
     }
     if (bytes.size - pos < 12) return -1;
     const uint8_t *image = bytes.data + pos;
-    uint32_t len = le32(image), words = le16(image + 8), height = le16(image + 10);
+    uint32_t len = pe_le32(image), words = pe_le16(image + 8), height = pe_le16(image + 10);
     uint32_t width = words << (2 - mode);
     if (!words || width > 256 || !height || height > 256) return -1;
     uint32_t pixel_bytes = words * height * 2;
@@ -144,8 +143,8 @@ static int tim_read(Bytes bytes, unsigned game, Tim *tim) {
  * its offset and the count of additional files. A zero count is followed by slot padding. */
 static Bytes bss_atlas(Bytes frame, uint32_t *frame_size) {
     uint32_t end = *frame_size;
-    if (end < 20 || le32(frame.data + end - 4) != 1) return (Bytes){0};
-    uint32_t offset = le32(frame.data + end - 8);
+    if (end < 20 || pe_le32(frame.data + end - 4) != 1) return (Bytes){0};
+    uint32_t offset = pe_le32(frame.data + end - 8);
     if (offset < 12 || offset >= end - 8 || offset % 4) return (Bytes){0};
     *frame_size = offset;
     return (Bytes){frame.data + offset, end - 8 - offset};
@@ -177,8 +176,8 @@ int pe_imp_emit_re_room(PeImpSink *sink, unsigned game, const char *path,
     if (pe_imp_sink_indexing(sink)) {
         for (uint32_t slot = 0; slot < PE_IMP_IMAGESET_VIEWS && slot * slot_size + 12 <= bss_size; slot++) {
             const uint8_t *hdr = bss + slot * slot_size;
-            uint32_t version = le16(hdr + 6);
-            if (!le16(hdr) || le16(hdr + 2) != 0x3800 || (version != 2 && version != 3)) continue;
+            uint32_t version = pe_le16(hdr + 6);
+            if (!pe_le16(hdr) || pe_le16(hdr + 2) != 0x3800 || (version != 2 && version != 3)) continue;
             char id[32], name[48];
             snprintf(id, sizeof id, "room/%s", digits);
             snprintf(name, sizeof name, "Room %c-%s", digits[0], digits + 1);
@@ -193,8 +192,8 @@ int pe_imp_emit_re_room(PeImpSink *sink, unsigned game, const char *path,
     for (uint32_t slot = 0; slot < PE_IMP_IMAGESET_VIEWS && slot * slot_size + 12 <= bss_size; slot++) {
         uint32_t offset = slot * slot_size, len = bss_size - offset;
         Bytes frame = {bss + offset, len < slot_size ? len : slot_size};
-        uint32_t version = le16(frame.data + 6);
-        if (!le16(frame.data) || le16(frame.data + 2) != 0x3800 || (version != 2 && version != 3)) continue;
+        uint32_t version = pe_le16(frame.data + 6);
+        if (!pe_le16(frame.data) || pe_le16(frame.data + 2) != 0x3800 || (version != 2 && version != 3)) continue;
         len = frame.size;
         while (len > 12 && !frame.data[len - 1]) len--;
         len = (len + 3) & ~3u;
@@ -203,10 +202,10 @@ int pe_imp_emit_re_room(PeImpSink *sink, unsigned game, const char *path,
         const uint8_t *cam = camera(rdt, game, slot);
         Bytes pri = {0};
         if (cam) {
-            pri = tail(rdt, le32(cam + (re1 ? 0 : 28)));
+            pri = tail(rdt, pe_le32(cam + (re1 ? 0 : 28)));
             pri.size = read_pri(pri, re1, NULL);
             if (re1 && pri.size) {
-                atlas = tail(rdt, le32(cam + 4));
+                atlas = tail(rdt, pe_le32(cam + 4));
                 Tim tim;
                 atlas.size = tim_read(atlas, game, &tim) ? 0 : tim.size;
             }
@@ -234,7 +233,7 @@ int pe_imp_emit_re_room(PeImpSink *sink, unsigned game, const char *path,
         const uint8_t *cam = frame->cam;
         if (cam) {
             out[5] = (uint8_t)game;
-            put32(out + 8, le32(cam + (re1 ? 40 : 0)));
+            put32(out + 8, pe_le32(cam + (re1 ? 40 : 0)));
             memcpy(out + 12, cam + (re1 ? 8 : 4), 24);
         }
         put32(out + 36, frame->pri.size);
@@ -258,10 +257,10 @@ static int room_data(const PeImpImageSet *set, uint32_t frame, Bytes *data, Byte
     /* The collision preview stored an explicit atlas size and appended the SCA block. */
     int has_collision = data->data[3] == '2';
     uint32_t header = has_collision ? ROOM_HEADER_COLLISION : ROOM_HEADER;
-    uint32_t len = le32(data->data + 36);
+    uint32_t len = pe_le32(data->data + 36);
     if (header > data->size || len > data->size - header) return -1;
     uint32_t remaining = data->size - header - len;
-    uint32_t atlas_size = has_collision ? le32(data->data + 40) : remaining;
+    uint32_t atlas_size = has_collision ? pe_le32(data->data + 40) : remaining;
     if (atlas_size > remaining) return -1;
     *pri = (Bytes){data->data + header, len};
     *atlas = (Bytes){pri->data + len, atlas_size};
@@ -278,17 +277,17 @@ static int collision(const uint8_t *sca, uint32_t size, unsigned floor, int all,
     /* The count includes the 16-byte header. The next RDT section may
      * begin after padding, so only inspect the counted entries. */
     if (size < 16) return -1;
-    uint32_t count = le32(sca + 4);
+    uint32_t count = pe_le32(sca + 4);
     if (!count || count - 1 > PE_RE2_COLLIDER_MAX || count > size / 16) return -1;
     for (uint32_t i = 1; i < count; i++) {
         const uint8_t *p = sca + i * 16;
-        unsigned shape = le16(p + 8) & 15;
-        const uint32_t floors = le32(p + 12);
+        unsigned shape = pe_le16(p + 8) & 15;
+        const uint32_t floors = pe_le32(p + 12);
         if (shape > 12 || (!all && (floor > 31 || !(floors & (1u << floor))))) continue;   /* this floor's */
-        int32_t x = signed16(le16(p)), z = signed16(le16(p + 2));
+        int32_t x = signed16(pe_le16(p)), z = signed16(pe_le16(p + 2));
         out->entries[out->count++] = (PeRe2Collider){
-            x, z, x + (int32_t)le16(p + 4), z + (int32_t)le16(p + 6), (uint8_t)shape, (uint16_t)le16(p + 10), floors,
-            (uint16_t)le16(p + 8), (uint16_t)i
+            x, z, x + (int32_t)pe_le16(p + 4), z + (int32_t)pe_le16(p + 6), (uint8_t)shape, (uint16_t)pe_le16(p + 10), floors,
+            (uint16_t)pe_le16(p + 8), (uint16_t)i
         };
     }
     return out->count ? 0 : 1;
@@ -470,10 +469,10 @@ int pe_imp_room_view(const PeImpImageSet *set, uint32_t frame, PeImpRoomView *vi
     const uint8_t *p = data.data;
     view->slot = p[4];
     view->game = p[5];
-    view->projection = le32(p + 8);
+    view->projection = pe_le32(p + 8);
     for (unsigned i = 0; i < 3; i++) {
-        view->eye[i] = signed32(le32(p + 12 + 4 * i));
-        view->target[i] = signed32(le32(p + 24 + 4 * i));
+        view->eye[i] = signed32(pe_le32(p + 12 + 4 * i));
+        view->target[i] = signed32(pe_le32(p + 24 + 4 * i));
     }
     if (pri.size && read_pri(pri, view->game == PE_IMP_RE1, view) != pri.size) return -1;
     return 0;
@@ -485,7 +484,7 @@ static uint32_t unpack_atlas(Bytes src, unsigned game, uint8_t *out) {
     int re3 = game == PE_IMP_RE3;
     uint32_t pos = re3 ? 4 : 6, written = 0;
     if (src.size < pos) return 0;
-    uint32_t header = le32(src.data);
+    uint32_t header = pe_le32(src.data);
     uint32_t limit = re3 ? TIM_MAX : header, commands = re3 ? header : src.size;
     if (limit > TIM_MAX || commands > src.size - (re3 ? 4u : 0u)) return 0;
     while (commands && (re3 || written < limit)) {
@@ -532,9 +531,9 @@ static uint32_t unpack_atlas(Bytes src, unsigned game, uint8_t *out) {
 
 static uint32_t tim_pixel(const Tim *tim, uint32_t x, uint32_t y) {
     uint32_t i = y * tim->width + x;
-    if (tim->mode == 0) return le16(tim->palette + 2 * ((tim->pixels[i / 2] >> ((i & 1) * 4)) & 15));
-    if (tim->mode == 1) return le16(tim->palette + 2 * tim->pixels[i]);
-    return le16(tim->pixels + 2 * i);
+    if (tim->mode == 0) return pe_le16(tim->palette + 2 * ((tim->pixels[i / 2] >> ((i & 1) * 4)) & 15));
+    if (tim->mode == 1) return pe_le16(tim->palette + 2 * tim->pixels[i]);
+    return pe_le16(tim->pixels + 2 * i);
 }
 
 static uint8_t expand_5(uint32_t channel) {

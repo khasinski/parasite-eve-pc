@@ -9,8 +9,7 @@
 
 #include "pe_imp_rdt.h"
 #include "../pe_src_re2.h"
-
-static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+#include "pe_bytes.h"
 
 static int read_objects(const uint8_t *rdt, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     uint32_t stage, room, player, at, len;
@@ -20,7 +19,7 @@ static int read_objects(const uint8_t *rdt, uint32_t size, const char *path, PeI
     uint32_t count = rdt[2];
     if ((uint64_t)count * 8 > len) count = len / 8;
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t tim = le32(rdt + at + 8 * i), md1 = le32(rdt + at + 8 * i + 4);
+        uint32_t tim = pe_le32(rdt + at + 8 * i), md1 = pe_le32(rdt + at + 8 * i + 4);
         if (!md1 || md1 >= size || !tim || tim >= size) continue;      /* an empty slot */
         PeImpModel *m = calloc(1, sizeof *m);
         if (!m) { if (why && n) snprintf(why, n, "out of memory"); return -1; }
@@ -49,9 +48,9 @@ const PeImpReader g_re2_objects_ps1 = {
  * the scene's start; then the animation). The model becomes "doormodel/<nn>" (55; 1 to 5 parts). */
 static int read_door_model(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     if (size < 16 + 32 || memcmp(data + 16, "pBAV", 4)) return 0;
-    uint32_t vab = le32(data + 16 + 12), scene = (16 + vab + 8 + 2047) & ~2047u;
+    uint32_t vab = pe_le32(data + 16 + 12), scene = (16 + vab + 8 + 2047) & ~2047u;
     if (vab > size || scene + 8 > size) return 0;
-    uint32_t md1 = scene + le32(data + scene), tim = scene + le32(data + scene + 4);
+    uint32_t md1 = scene + pe_le32(data + scene), tim = scene + pe_le32(data + scene + 4);
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
     char stem[16] = "", id[40], name[48];

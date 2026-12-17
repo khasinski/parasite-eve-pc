@@ -22,6 +22,7 @@
 
 #include "pe_imp_seq.h"
 #include "pe_imp_spu.h"
+#include "pe_bytes.h"
 
 #define MAX_EVENTS_PER_RENDER 100000             /* a guard against zero-time loops */
 
@@ -66,8 +67,6 @@ struct PeImpSeqPlayer {
     uint64_t clock;
 };
 
-static unsigned le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
-
 static int fail(char *why, size_t n, const char *m) {
     if (why && n) snprintf(why, n, "song: %s", m);
     return -1;
@@ -82,19 +81,19 @@ static int load_bank(PeImpSeqPlayer *p, const uint8_t *vab, uint32_t size, const
                      char *why, size_t n) {
     enum { HEADER = 32, PROGRAMS = 128 * 16, TONES = 16 * 32 };
     if (size < HEADER + PROGRAMS || memcmp(vab, "pBAV", 4)) return fail(why, n, "no instrument bank");
-    unsigned present = le16(vab + 18), waves = le16(vab + 22);
+    unsigned present = pe_le16(vab + 18), waves = pe_le16(vab + 22);
     uint64_t sizes = HEADER + PROGRAMS + (uint64_t)present * TONES;
     if (present > 128 || waves > 254 || sizes + 512 > size) return fail(why, n, "instrument bank sizes");
     p->master = vab[24] ? vab[24] : 127;
     /* samples: decode each, find its loop */
     uint64_t frames = 0;
-    for (unsigned i = 1; i <= waves; i++) frames += le16(vab + sizes + 2 * i) * 8u / 16u * 28u;
+    for (unsigned i = 1; i <= waves; i++) frames += pe_le16(vab + sizes + 2 * i) * 8u / 16u * 28u;
     if (frames > (32u << 20)) return fail(why, n, "samples too long");
     p->pcm = malloc((size_t)(frames ? frames : 1) * sizeof *p->pcm);
     if (!p->pcm) return fail(why, n, "out of memory");
     uint32_t off = 0, at = 0;
     for (unsigned i = 1; i <= waves; i++) {
-        uint32_t bytes = le16(vab + sizes + 2 * i) * 8u;
+        uint32_t bytes = pe_le16(vab + sizes + 2 * i) * 8u;
         if (bytes % 16 || bytes > smp_size - off) return fail(why, n, "a sample runs past the bank");
         if (pe_imp_spu_decode(smp + off, bytes, p->pcm + at)) return fail(why, n, "a sample doesn't decode");
         Wave *w = &p->wave[i];
@@ -122,8 +121,8 @@ static int load_bank(PeImpSeqPlayer *p, const uint8_t *vab, uint32_t size, const
             Tone *x = &g->tone[t];
             x->vol = a[2], x->pan = a[3], x->center = a[4], x->fine = a[5], x->lo = a[6], x->hi = a[7];
             x->bend_down = a[12], x->bend_up = a[13];
-            x->adsr1 = (uint16_t)le16(a + 16), x->adsr2 = (uint16_t)le16(a + 18);
-            unsigned wv = le16(a + 22);
+            x->adsr1 = (uint16_t)pe_le16(a + 16), x->adsr2 = (uint16_t)pe_le16(a + 18);
+            unsigned wv = pe_le16(a + 22);
             x->wave = wv >= 1 && wv <= waves && p->wave[wv].frames ? (int)wv : -1;
         }
         block++;

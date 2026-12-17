@@ -17,12 +17,9 @@
 
 #include "pe_imp_spu.h"
 #include "../pe_src_re1.h"
+#include "pe_bytes.h"
 
 #define MIN_SEQUENCE 32                           /* shorter ones are placeholders */
-
-static unsigned le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
-static uint32_t le32(const uint8_t *p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }
-static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
 static int refuse(char *why, size_t n, const char *m) {
     if (why && n) snprintf(why, n, "SEP: %s", m);
@@ -33,8 +30,8 @@ static int read_sep(const uint8_t *data, uint32_t size, const char *path, PeImpS
     char stem[24];
     if (pe_imp_sound_bank_name(path, stem)) return refuse(why, n, "bad file name");
     if (size < 32 + 2048 + 512 + 6 || memcmp(data, "pBAV", 4)) return refuse(why, n, "no instrument bank");
-    unsigned programs = le16(data + 18);
-    uint32_t header = 32 + 2048 + programs * 512u + 512, total = le32(data + 12);
+    unsigned programs = pe_le16(data + 18);
+    uint32_t header = 32 + 2048 + programs * 512u + 512, total = pe_le32(data + 12);
     if (!programs || programs > 128 || total <= header + 4 || total - header > size - header - 6)
         return refuse(why, n, "bank sizes");
     uint32_t samples = total - header, samples_at = size - samples + 4;   /* after the 4-byte gap */
@@ -43,7 +40,7 @@ static int read_sep(const uint8_t *data, uint32_t size, const char *path, PeImpS
     for (uint32_t at = header + 6; at + 13 <= samples_at - 4;) {
         unsigned id = (unsigned)(data[at] << 8 | data[at + 1]);
         const uint8_t *timing = data + at + 2;    /* ticks (2), tempo (3), signature (2) */
-        uint32_t len = be32(data + at + 9);
+        uint32_t len = pe_be32(data + at + 9);
         if (!len) break;
         if (len > samples_at - 4 - at - 13) return refuse(why, n, "a sequence runs into the samples");
         if (len >= MIN_SEQUENCE && emitted < 32) {

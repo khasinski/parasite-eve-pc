@@ -11,8 +11,7 @@
 
 #include "pe_imp_rdt.h"
 #include "../pe_src_re3.h"
-
-static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+#include "pe_bytes.h"
 
 static int read_objects(const uint8_t *ard, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     uint32_t stage, room, player, at, len;
@@ -63,7 +62,7 @@ static int read_door_model(const uint8_t *data, uint32_t size, const char *path,
     stem[k] = 0;
     if (!k) return 0;
     for (uint32_t scene = 2048; scene + 8 <= size; scene += 2048) {
-        uint32_t md2 = scene + le32(data + scene), tim = scene + le32(data + scene + 4);
+        uint32_t md2 = scene + pe_le32(data + scene), tim = scene + pe_le32(data + scene + 4);
         if (md2 <= scene || md2 >= size || tim <= scene || tim >= size) continue;
         PeImpModel *m = calloc(1, sizeof *m);
         if (!m) { if (why && n) snprintf(why, n, "out of memory"); return -1; }

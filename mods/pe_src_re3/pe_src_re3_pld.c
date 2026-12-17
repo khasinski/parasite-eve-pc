@@ -25,6 +25,7 @@
 #include "pe_imp.h"
 #include "pe_imp_rig.h"
 #include "pe_src_re3.h"
+#include "pe_bytes.h"
 
 typedef struct { const uint8_t *b; uint32_t size; } Buf;
 
@@ -362,15 +363,12 @@ const char g_re3_naming[] =
  * player model's part 11 (the right hand, here in RE2's part order), and its 56 x 32 picture goes into
  * page 1 of the player's texture at (72, 224), each colour the nearest in palette row 1 (TimExtensions
  * .WithWeaponTexture). */
-static uint32_t w_le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static unsigned w_le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
-
 static int weapon_texture(PeImpModel *m, const uint8_t *t, uint32_t size) {
-    if (size < 20 || w_le32(t) != 0x10 || (w_le32(t + 4) & 3) != 1 || !(w_le32(t + 4) & 8) || w_le16(t + 16) != 256) return -1;
-    uint32_t ln = w_le32(t + 8);
+    if (size < 20 || pe_le32(t) != 0x10 || (pe_le32(t + 4) & 3) != 1 || !(pe_le32(t + 4) & 8) || pe_le16(t + 16) != 256) return -1;
+    uint32_t ln = pe_le32(t + 8);
     if (ln < 12 + 512 || 8ull + ln + 12 > size) return -1;
     const uint8_t *img = t + 8 + ln;
-    uint32_t w = 2u * w_le16(img + 8), h = w_le16(img + 10);
+    uint32_t w = 2u * pe_le16(img + 8), h = pe_le16(img + 10);
     if (w != 56 || h != 32 || 8ull + ln + 12 + (uint64_t)w * h > size) return -1;
     if (m->w < 256 || m->h < 256 || m->pal_rows < 2) return -1;
     int16_t best[256];
@@ -379,7 +377,7 @@ static int weapon_texture(PeImpModel *m, const uint8_t *t, uint32_t size) {
         for (uint32_t x = 0; x < w; x++) {
             unsigned idx = img[12 + y * w + x];
             if (best[idx] < 0) {
-                unsigned c = w_le16(t + 20 + 2 * idx);
+                unsigned c = pe_le16(t + 20 + 2 * idx);
                 long bd = -1;
                 for (int k = 0; k < 256; k++) {
                     unsigned p = m->pal[1][k];

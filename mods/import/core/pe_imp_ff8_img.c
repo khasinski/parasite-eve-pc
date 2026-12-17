@@ -17,16 +17,13 @@
 
 #include "pe_imp.h"
 #include "pe_imp_ff8_img.h"
+#include "pe_bytes.h"
 
 #define FF8_SECTOR      2048u
 #define FF8_ROOT_BATTLE 25u
 #define FF8_OVERLAY_MIN 0x30000u
 #define FF8_OVERLAY_MAX 0x100000u
 
-static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | (uint16_t)p[1] << 8); }
-static uint32_t le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
 
 static int is_ff8_img_name(const char *name) {
     /* Match "FF8DISC1.IMG" .. "FF8DISC4.IMG" (case-insensitive, root of ISO). */
@@ -43,20 +40,20 @@ static int is_ff8_img_name(const char *name) {
 
 /* Validate a battle character .DAT header in sector `sec` against expected `sz`. */
 static int check_char_dat_header(const uint8_t sec[FF8_SECTOR], uint32_t sz, uint32_t expect_nsec) {
-    uint32_t nsec = le32(sec);
+    uint32_t nsec = pe_le32(sec);
     if (expect_nsec ? (nsec != expect_nsec) : (nsec != 7 && nsec != 10)) return 0;
     uint32_t s0 = 4u + (nsec + 1u) * 4u;
-    if (le32(sec + 4) != s0) return 0;
+    if (pe_le32(sec + 4) != s0) return 0;
     uint32_t prev = s0;
     for (uint32_t i = 0; i <= nsec; i++) {
-        uint32_t o = le32(sec + 4 + i * 4);
+        uint32_t o = pe_le32(sec + 4 + i * 4);
         if (o < prev || o > sz) return 0;
         prev = o;
     }
     if (prev != sz) return 0;
     if (s0 + 16 > FF8_SECTOR) return 0;
-    uint16_t nbones = le16(sec + s0);
-    uint32_t s1 = le32(sec + 8);
+    uint16_t nbones = pe_le16(sec + s0);
+    uint32_t s1 = pe_le32(sec + 8);
     if (nbones < 15 || nbones > 64) return 0;
     if (s1 != s0 + 16u + (uint32_t)nbones * 48u) return 0;
     return 1;
@@ -106,16 +103,16 @@ static const struct { int owner, slot, count; uint32_t nsec; } k_weapon_slots[] 
 static int check_weapon_dat_header(const uint8_t sec[FF8_SECTOR], uint32_t sz, uint32_t nsec) {
     const uint32_t s0 = 4u + (nsec + 1u) * 4u;
     uint32_t prev = s0;
-    if (le32(sec) != nsec || le32(sec + 4) != s0) return 0;
+    if (pe_le32(sec) != nsec || pe_le32(sec + 4) != s0) return 0;
     for (uint32_t i = 0; i <= nsec; i++) {
-        const uint32_t o = le32(sec + 4 + i * 4);
+        const uint32_t o = pe_le32(sec + 4 + i * 4);
         if (o < prev || o > sz) return 0;
         prev = o;
     }
     if (prev != sz) return 0;
     if (nsec == 5) return 1;
-    const uint32_t bones = le16(sec + s0);
-    return bones >= 2 && bones <= 16 && le32(sec + 8) == s0 + 16u + bones * 48u;
+    const uint32_t bones = pe_le16(sec + s0);
+    return bones >= 2 && bones <= 16 && pe_le32(sec + 8) == s0 + 16u + bones * 48u;
 }
 
 int pe_imp_ff8_img_expand(struct PeImpDisc *d, PeImpDiscAddFileFn add_file) {
@@ -138,8 +135,8 @@ int pe_imp_ff8_img_expand(struct PeImpDisc *d, PeImpDiscAddFileFn add_file) {
     for (int try_i = 0; try_i < 2; try_i++) {
         uint8_t dir[FF8_SECTOR];
         if (pe_imp_disc_sectors(d, img_lba + k_dir_off[try_i], 1, dir, NULL, 0)) continue;
-        uint32_t l0 = le32(dir), s0 = le32(dir + 4);
-        uint32_t l25 = le32(dir + FF8_ROOT_BATTLE * 8u), s25 = le32(dir + FF8_ROOT_BATTLE * 8u + 4u);
+        uint32_t l0 = pe_le32(dir), s0 = pe_le32(dir + 4);
+        uint32_t l25 = pe_le32(dir + FF8_ROOT_BATTLE * 8u), s25 = pe_le32(dir + FF8_ROOT_BATTLE * 8u + 4u);
         if (l0 > img_lba && l0 < img_lba + img_secs && s0 > 0 && s0 < 0x100000u &&
             l25 > img_lba && l25 < img_lba + img_secs &&
             s25 >= FF8_OVERLAY_MIN && s25 <= FF8_OVERLAY_MAX) {
@@ -162,8 +159,8 @@ int pe_imp_ff8_img_expand(struct PeImpDisc *d, PeImpDiscAddFileFn add_file) {
     int base_off = -1;
     uint8_t sec[FF8_SECTOR];
     for (uint32_t off = 0; off + 50u * 8u <= ovl_sz; off += 4u) {
-        uint32_t l0 = le32(ovl + off), s0 = le32(ovl + off + 4u);
-        uint32_t l1 = le32(ovl + off + 8u), s1 = le32(ovl + off + 12u);
+        uint32_t l0 = pe_le32(ovl + off), s0 = pe_le32(ovl + off + 4u);
+        uint32_t l1 = pe_le32(ovl + off + 8u), s1 = pe_le32(ovl + off + 12u);
         if (l0 <= img_lba || l0 >= img_lba + img_secs) continue;
         if (s0 < 40000u || s0 > 150000u || s1 < 40000u || s1 > 150000u) continue;
         if (l1 != l0 + (s0 + FF8_SECTOR - 1u) / FF8_SECTOR) continue;
@@ -179,7 +176,7 @@ int pe_imp_ff8_img_expand(struct PeImpDisc *d, PeImpDiscAddFileFn add_file) {
     if (base_off >= 0) {
         for (size_t i = 0; i < sizeof k_party_slots / sizeof k_party_slots[0]; i++) {
             uint32_t off = (uint32_t)base_off + (uint32_t)k_party_slots[i].slot * 8u;
-            uint32_t lba = le32(ovl + off), sz = le32(ovl + off + 4u);
+            uint32_t lba = pe_le32(ovl + off), sz = pe_le32(ovl + off + 4u);
             if (lba <= img_lba || lba >= disc_secs || sz < 1024u || sz > PE_IMP_FILE_MAX) continue;
             uint32_t secs = (sz + FF8_SECTOR - 1u) / FF8_SECTOR;
             if (lba + secs > disc_secs) continue;
@@ -190,7 +187,7 @@ int pe_imp_ff8_img_expand(struct PeImpDisc *d, PeImpDiscAddFileFn add_file) {
         for (size_t i = 0; i < sizeof k_weapon_slots / sizeof k_weapon_slots[0]; i++)
             for (int w = 0; w < k_weapon_slots[i].count; w++) {
                 uint32_t off = (uint32_t)base_off + (uint32_t)(k_weapon_slots[i].slot + w) * 8u;
-                uint32_t lba = le32(ovl + off), sz = le32(ovl + off + 4u);
+                uint32_t lba = pe_le32(ovl + off), sz = pe_le32(ovl + off + 4u);
                 char path[40];
                 if (lba <= img_lba || lba >= disc_secs || sz < 1024u || sz > PE_IMP_FILE_MAX) continue;
                 if ((sz + FF8_SECTOR - 1u) / FF8_SECTOR > disc_secs - lba) continue;
