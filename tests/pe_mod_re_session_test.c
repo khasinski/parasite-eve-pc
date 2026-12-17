@@ -554,7 +554,6 @@ static void test_kendo_common_effects(const PeReGame *game, unsigned player) {
         pe_re_session_tick(&s);
         PeReEffect effects[PE_RE_EFFECT_MAX];
         const int count = pe_re_scd_effects(&s.run, effects);
-        for (int i = 0; i < count; i++) {
         /* Esp_move retires the 01 emitter before drawing. Check both the
          * authored attachment and the visible common 03 sprite at its muzzle. */
         int emitter = 0;
@@ -562,6 +561,7 @@ static void test_kendo_common_effects(const PeReGame *game, unsigned player) {
             const PeReEspWork *e = &s.run.esp.slot[j];
             if (e->Id == 1 && e->pMat.kind == 0xcb && !e->pMat.no && e->tag) emitter = 1;
         }
+        for (int i = 0; i < count; i++) {
             if (!emitter || effects[i].id != 3 || effects[i].attachment != 0xcb) continue;
             CHECK(effects[i].target == 0 && effects[i].common.page && effects[i].common.palette);
             CHECK(effects[i].x == 150 && (effects[i].y == 1300 || effects[i].y == 1800));
@@ -697,7 +697,6 @@ static void test_partner_walk(void) {
     CHECK(a && a->clip_bank == PE_RE_CLIP_SUB0 && a->move == 2);   /* Spl_sce06's idle */
     CHECK(!find_actor(actors, n, 0));                             /* no enemy 0 here */
     free(room);
-    printf("ok: the partner walks on plc_dest\n");
 
     /* A later visit to Claire 2-1B can run the partner's walk with no
      * visible actor. The next script waits for free flag 0x21. */
@@ -713,6 +712,7 @@ static void test_partner_walk(void) {
     for (ticks = 0; ticks < 400 && run.partner_dest.moving; ticks++) pe_re_scd_tick(room, &flags, NULL, &run);
     CHECK(ticks < 400 && run.arrived[1] == 0x22 && !run.works[1][0]);
     free(room);
+    printf("ok: the partner walks on plc_dest\n");
 }
 
 /* SCE1.C Cut_chg: bit 7 clears Bg_chg_flg after Cut_chg_main, so Cut_no moves on (the zones and the
@@ -3103,6 +3103,13 @@ static void test_message_stop(void) {
 /* Se_on in the room's bank finds its waves as SND.C Snd_se_stad does: the EDT entry (RDT section 0)
  * names a program, a tone and how many tones follow, and each tone's VagAtr in the VAB header
  * (section 1) its wave; an entry of 0xFF bytes and one past the table play nothing */
+static unsigned test_script_bank(void *ctx, unsigned bank, unsigned se, uint8_t waves[8], uint8_t *code) {
+    (void)ctx;
+    *code = bank == 4 ? PE_RE_SOUND_CORE : PE_RE_SOUND_ARMS;
+    waves[0] = (uint8_t)se;
+    return 1;
+}
+
 static void test_room_se_waves(void) {
     static uint8_t rdt[3000];
     memset(rdt, 0, sizeof rdt);
@@ -3123,6 +3130,8 @@ static void test_room_se_waves(void) {
         0x36, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* SE 1: none */
         0x36, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* SE 2: one tone */
         0x36, 2, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* past the table */
+        0x36, 1, 5, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+        0x36, 4, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0x01, 0
     };
     memcpy(rdt + 100, script, sizeof script);
@@ -3182,13 +3191,6 @@ static void test_partner_held(void) {
     memset(rdt, 0, sizeof rdt);
     rdt[8 + 17 * 4] = 100;
     const uint8_t script[] = {
-static unsigned test_script_bank(void *ctx, unsigned bank, unsigned se, uint8_t waves[8], uint8_t *code) {
-    (void)ctx;
-    *code = bank == 4 ? PE_RE_SOUND_CORE : PE_RE_SOUND_ARMS;
-    waves[0] = (uint8_t)se;
-    return 1;
-}
-
         2, 0,
         0x2e, 2, 0,                                        /* the partner */
         0x71,                                              /* held by the scene */
@@ -3209,8 +3211,6 @@ static unsigned test_script_bank(void *ctx, unsigned bank, unsigned se, uint8_t 
     const int16_t *w = run.works[1];
     CHECK(w[PE_RE_MEMBER_ROUTINE0] == 4 && w[PE_RE_MEMBER_ROUTINE1] == 6 && !w[PE_RE_MEMBER_ROUTINE1 + 1]);
     CHECK((uint16_t)w[PE_RE_MEMBER_TYPE] == 0x5000 && !pe_re_flag(&flags, PE_RE_FG_STATUS, 3));
-        0x36, 1, 5, 0, 1, 0, 0, 0, 0, 0, 0, 0,
-        0x36, 4, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     free(logic);
     rdt[105] = 0x70;                                       /* back to following */
     builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);

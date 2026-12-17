@@ -4,14 +4,23 @@
 
 #include "pe_re_battle.h"
 
-const PeReBattleRules *pe_re_battle_rules(const char *game) {
-    return game && !strcmp(game, pe_re_battle_re2_rules.game) ? &pe_re_battle_re2_rules : NULL;
+const PeReBattleRules *pe_re_battle_lookup(const PeReBattleRules *const *providers, size_t count, const char *game) {
+    const PeReBattleRules *found = NULL;
+    if (!game || !providers) return NULL;
+    for (size_t i = 0; i < count; ++i) {
+        const PeReBattleRules *p = providers[i];
+        if (!p || !p->game || strcmp(game, p->game)) continue;
+        if (found || !p->combatant || !p->encounter_radius || p->max_foes < 1 ||
+            p->max_foes > PE_RE_ENEMIES_MAX || !isfinite(p->alert_radius) || p->alert_radius < 0) return NULL;
+        found = p;
+    }
+    return found;
 }
 
-/* Room units. A pair can link at short range, but a chain can only span
- * three link lengths from the enemy that started the battle. */
-#define PE_RE_PACK_LINK_DISTANCE 600.0
-#define PE_RE_PACK_MAX_DISTANCE (3.0 * PE_RE_PACK_LINK_DISTANCE)
+const PeReBattleRules *pe_re_battle_rules(const char *game) {
+    static const PeReBattleRules *const providers[] = {&pe_re_battle_re2_rules};
+    return pe_re_battle_lookup(providers, sizeof providers / sizeof *providers, game);
+}
 
 static double distance_squared(double x, double z, double tx, double tz) {
     const double dx = x - tx, dz = z - tz;
@@ -44,29 +53,47 @@ void pe_re_battle_init(PeReBattle *battle) {
     *battle = (PeReBattle){.settings = {3.0, 4000.0, 1}};
 }
 
-static void queue_visible(PeReBattle *battle, const PeReEnemyPlacement *const *by_slot) {
-    for (;;) {
-        int best = -1;
-        double nearest = 0;
-        for (int slot = 0; slot < PE_RE_ENEMIES_MAX; ++slot) {
-            const PeReEnemyPlacement *enemy = by_slot[slot];
-            if (!enemy || !battle->foe[slot].visible || battle->foe[slot].state != PE_RE_BATTLE_FOE_NONE) continue;
-            const double distance = distance_squared(enemy->x, enemy->z, battle->aya_x, battle->aya_z);
-            if (best < 0 || distance < nearest) best = slot, nearest = distance;
+/* Rebuild the small queue by distance to the player. A camera cut cannot
+ * recruit a foe, and a stale queue entry cannot bypass grace or a wall. */
+static void queue_nearby(PeReBattle *b, const PeReSession *s, const PeReEnemyPlacement *const *by_slot,
+                         int advance) {
+    const double contact = b->rules->encounter_radius(s);
+    const double alert = fmax(contact, b->rules->alert_radius);
+    double distances[PE_RE_ENEMIES_MAX];
+    b->waiting_count = 0;
+    for (int slot = 0; slot < PE_RE_ENEMIES_MAX; ++slot) {
+        PeReBattleFoe *f = &b->foe[slot];
+        const PeReEnemyPlacement *e = by_slot[slot];
+        if (f->state == PE_RE_BATTLE_FOE_QUEUED) f->state = PE_RE_BATTLE_FOE_NONE;
+        if (!e || f->state != PE_RE_BATTLE_FOE_NONE || b->grace[slot].frames) {
+            b->alert[slot] = 0;
+            continue;
         }
-        if (best < 0) return;
-        const PeReEnemyPlacement *enemy = by_slot[best];
-        battle->foe[best] = (PeReBattleFoe){
-            .slot = (uint8_t)best, .state = PE_RE_BATTLE_FOE_QUEUED,
-            .x = enemy->x, .z = enemy->z, .visible = 1,
-        };
-        battle->waiting[battle->waiting_count++] = (uint8_t)best;
+        const double d = distance_squared(e->x, e->z, b->aya_x, b->aya_z);
+        if (!b->boss_fight) {
+            if (d > alert * alert || (b->reachable && !b->reachable(b->aya_x, b->aya_z, e->x, e->z))) {
+                b->alert[slot] = 0;
+                continue;
+            }
+            if (advance && b->alert[slot] < b->rules->alert_ticks) ++b->alert[slot];
+            if (d > contact * contact && b->alert[slot] < b->rules->alert_ticks) continue;
+        }
+        *f = (PeReBattleFoe){.slot = (uint8_t)slot, .state = PE_RE_BATTLE_FOE_QUEUED,
+                            .x = e->x, .z = e->z, .visible = f->visible};
+        int i = b->waiting_count++;
+        while (i && distances[i - 1] > d) {
+            distances[i] = distances[i - 1];
+            b->waiting[i] = b->waiting[i - 1];
+            --i;
+        }
+        distances[i] = d;
+        b->waiting[i] = (uint8_t)slot;
     }
 }
 
 int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules *rules,
                        const PeReEnemyPlacement *lead, int (*in_view)(const PeReEnemyPlacement *)) {
-    if (!rules || !s->game || strcmp(s->game->game, rules->game) ||
+    if (!rules || !rules->combatant || !rules->encounter_radius || !s->game || strcmp(s->game->game, rules->game) ||
         !lead || lead->slot >= PE_RE_ENEMIES_MAX || lead->floor != s->floor ||
         !pe_re_battle_encounter_allowed_for(battle, s, lead->slot) ||
         rules->max_foes < 1 || rules->max_foes > PE_RE_ENEMIES_MAX)
@@ -87,6 +114,7 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
     battle->joined = battle->initial_count = battle->waiting_count = 0;
     battle->boss_fight = is_boss;
     battle->boss = bf;
+    memset(battle->alert, 0, sizeof battle->alert);
     memset(battle->foe, 0, sizeof battle->foe);
     join_initial(battle, lead, in_view && in_view(lead) == 1);
     if (is_boss) {
@@ -103,39 +131,26 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
         }
         return 0;
     }
-    if (!in_view) return 0;
+
 
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
     const int count = pe_re_session_enemies(s, enemies, PE_RE_ENEMIES_MAX);
-    const PeReEnemyPlacement *visible[PE_RE_ENEMIES_MAX] = {0};
+    const PeReEnemyPlacement *by_slot[PE_RE_ENEMIES_MAX] = {0};
     for (int i = 0; i < count; ++i) {
         const PeReEnemyPlacement *enemy = &enemies[i];
-        if (enemy->slot >= PE_RE_ENEMIES_MAX || enemy->slot == lead->slot || visible[enemy->slot] ||
-            enemy->floor != battle->floor || !rules->combatant(s, enemy) || in_view(enemy) != 1)
-            continue;
-        visible[enemy->slot] = enemy;
-        battle->foe[enemy->slot].visible = 1;
+        if (enemy->slot >= PE_RE_ENEMIES_MAX || enemy->slot == lead->slot || by_slot[enemy->slot] ||
+            enemy->floor != battle->floor || !rules->combatant(s, enemy)) continue;
+        by_slot[enemy->slot] = enemy;
+        battle->foe[enemy->slot].visible = in_view && in_view(enemy) == 1;
     }
-    while (battle->joined < rules->max_foes) {
-        const PeReEnemyPlacement *next = NULL;
-        double nearest = 0;
-        for (int i = 0; i < count; ++i) {
-            const PeReEnemyPlacement *enemy = &enemies[i];
-            if (enemy->slot >= PE_RE_ENEMIES_MAX || visible[enemy->slot] != enemy ||
-                battle->foe[enemy->slot].state != PE_RE_BATTLE_FOE_NONE) continue;
-            if (distance_squared(enemy->x, enemy->z, lead->x, lead->z) >
-                PE_RE_PACK_MAX_DISTANCE * PE_RE_PACK_MAX_DISTANCE) continue;
-            for (int j = 0; j < battle->initial_count; ++j) {
-                const PeReBattleFoe *member = &battle->foe[battle->initial_slots[j]];
-                const double distance = distance_squared(enemy->x, enemy->z, member->x, member->z);
-                if (distance <= PE_RE_PACK_LINK_DISTANCE * PE_RE_PACK_LINK_DISTANCE &&
-                    (!next || distance < nearest)) next = enemy, nearest = distance;
-            }
-        }
-        if (!next) break;
-        join_initial(battle, next, 1);
+    queue_nearby(battle, s, by_slot, 0);
+    int taken = 0;
+    while (taken < battle->waiting_count && battle->joined < rules->max_foes) {
+        const uint8_t slot = battle->waiting[taken++];
+        join_initial(battle, by_slot[slot], battle->foe[slot].visible);
     }
-    queue_visible(battle, visible);
+    battle->waiting_count -= taken;
+    memmove(battle->waiting, battle->waiting + taken, (size_t)battle->waiting_count);
     return 0;
 }
 
@@ -171,6 +186,9 @@ static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacemen
         const PeReBattleFoeState state = battle->foe[enemy->slot].state;
         if ((state != PE_RE_BATTLE_FOE_NONE && state != PE_RE_BATTLE_FOE_QUEUED) ||
             !battle->rules->pursues(s, enemy)) continue;
+        if (!battle->boss_fight && battle->rules->alert_radius > 0 &&
+            distance_squared(enemy->x, enemy->z, battle->aya_x, battle->aya_z) >
+                battle->rules->alert_radius * battle->rules->alert_radius) continue;
         moving[n] = *enemy;
         index[n++] = i;
     }
@@ -194,7 +212,7 @@ int pe_re_battle_step(PeReBattle *battle, PeReSession *s, double x, double z, in
     battle->aya_x = x, battle->aya_z = z;
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
     const int count = pe_re_session_enemies(s, enemies, PE_RE_ENEMIES_MAX);
-    update_grace(battle, enemies, count, x, z);
+    if (time_runs || battle->phase == PE_RE_BATTLE_GRACE) update_grace(battle, enemies, count, x, z);
     if (battle->phase == PE_RE_BATTLE_GRACE) {
         if (!battle->grace_frames) battle->phase = PE_RE_BATTLE_IDLE;
         return 0;
@@ -222,24 +240,16 @@ int pe_re_battle_step(PeReBattle *battle, PeReSession *s, double x, double z, in
         foe->visible = battle->boss_fight ? 1 : (in_view && in_view(enemy) == 1);
         by_slot[enemy->slot] = enemy;
     }
-    queue_visible(battle, by_slot);
-
-    const double join_radius = PE_RE_PACK_LINK_DISTANCE;
-    int emitted = 0, pending = 0;
-    for (int i = 0; i < battle->waiting_count; ++i) {
-        const uint8_t slot = battle->waiting[i];
-        const PeReEnemyPlacement *enemy = by_slot[slot];
-        if (!enemy) {
-            battle->foe[slot] = (PeReBattleFoe){0};
-        } else if (battle->foe[slot].visible && emitted < max && battle->joined < battle->rules->max_foes &&
-                   (battle->boss_fight || distance_squared(enemy->x, enemy->z, x, z) <= join_radius * join_radius)) {
-            join(battle, enemy, 1);
-            ev[emitted++] = (PeReBattleEvent){.kind = PE_RE_BATTLE_EV_JOIN, .slot = slot};
-        } else {
-            battle->waiting[pending++] = slot;
-        }
+    if (!time_runs) return 0;
+    queue_nearby(battle, s, by_slot, 1);
+    int emitted = 0;
+    while (emitted < battle->waiting_count && emitted < max && battle->joined < battle->rules->max_foes) {
+        const uint8_t slot = battle->waiting[emitted];
+        join(battle, by_slot[slot], battle->foe[slot].visible);
+        ev[emitted++] = (PeReBattleEvent){.kind = PE_RE_BATTLE_EV_JOIN, .slot = slot};
     }
-    battle->waiting_count = pending;
+    battle->waiting_count -= emitted;
+    memmove(battle->waiting, battle->waiting + emitted, (size_t)battle->waiting_count);
     if (!battle->joined && emitted < max) {
         battle->phase = PE_RE_BATTLE_ENDING;
         ev[emitted++] = (PeReBattleEvent){.kind = PE_RE_BATTLE_EV_END};

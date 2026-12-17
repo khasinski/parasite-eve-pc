@@ -42,6 +42,8 @@ typedef struct {
     uint8_t initial_slots[PE_RE_ENEMIES_MAX]; /* first roster, in join order */
     int initial_count;
     int joined;
+    unsigned alert[PE_RE_ENEMIES_MAX];
+    int (*reachable)(double x, double z, double target_x, double target_z);
     uint8_t waiting[PE_RE_ENEMIES_MAX];
     int waiting_count;
     PeReBattleSettings settings;
@@ -60,7 +62,7 @@ typedef struct { PeReBattleEventKind kind; uint8_t slot; int camera; } PeReBattl
 void pe_re_battle_init(PeReBattle *);
 
 /* A zero-initialized director is also usable with grace disabled. The lead is already selected by the encounter adapter.
- * A null in_view adds only the lead. Other foes must return 1 to join. */
+ * Visibility affects targeting. Ordinary joins use distance and the optional reachability check. */
 int pe_re_battle_begin(PeReBattle *, PeReSession *, const PeReBattleRules *,
                        const PeReEnemyPlacement *lead, int (*in_view)(const PeReEnemyPlacement *));
 /* Drive once per frame, including during field grace. The visibility callback uses the

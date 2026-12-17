@@ -294,6 +294,22 @@ static int battle_in_view(const PeReEnemyPlacement *e) {
     return host->in_view(e->x, e->y, e->z);
 }
 
+static void report_bystanders(const PeReBattle *b, const PeReEnemyPlacement *enemies, int n) {
+    const ReHost *host = re_host();
+    if (!RE_HOST_HAS(host, battle_bystanders)) return;
+    uint32_t mask = 0;
+    for (int i = 0; i < n; ++i) {
+        const PeReEnemyPlacement *e = &enemies[i];
+        if (e->slot >= PE_RE_ENEMIES_MAX || e->slot >= 32) continue;
+        const PeReBattleFoeState state = b->foe[e->slot].state;
+        if ((state == PE_RE_BATTLE_FOE_NONE || state == PE_RE_BATTLE_FOE_QUEUED) &&
+            b->rules->combatant(&s_session, e))
+            mask |= 1u << e->slot;
+    }
+    if (mask) host->set_placements(enemies, n);
+    host->battle_bystanders(mask);
+}
+
 static int api_battle_begin(uint8_t lead_slot, uint8_t *slots, int max) {
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
     if (!s_playing || !s_session.game) return -1;
@@ -302,7 +318,9 @@ static int api_battle_begin(uint8_t lead_slot, uint8_t *slots, int max) {
     for (int i = 0; i < n; i++)
         if (enemies[i].slot == lead_slot) {
             PeReBattle *b = battle();
+            b->reachable = encounter_reachable;
             if (pe_re_battle_begin(b, &s_session, rules, &enemies[i], battle_in_view)) return -1;
+            report_bystanders(b, enemies, n);
             int count = 0;
             for (int k = 0; k < b->initial_count && count < max; k++) slots[count++] = b->initial_slots[k];
             return count;
@@ -322,7 +340,8 @@ static int api_battle_step(double aya_x, double aya_z, int time_runs, PeReEnemyP
     }
     const int n = pe_re_battle_step(battle(), &s_session, aya_x, aya_z, time_runs, battle_in_view, ev,
                                     max < PE_RE_ENEMIES_MAX ? max : PE_RE_ENEMIES_MAX);
-    const int placed = n ? pe_re_session_enemies(&s_session, enemies, PE_RE_ENEMIES_MAX) : 0;
+    const int placed = pe_re_session_enemies(&s_session, enemies, PE_RE_ENEMIES_MAX);
+    report_bystanders(battle(), enemies, placed);
     int count = 0;
     for (int i = 0; i < n; i++) {
         if (ev[i].kind != PE_RE_BATTLE_EV_JOIN || count >= max) continue;
@@ -602,6 +621,7 @@ static int pause_for_battle(void) {
 static void resume_after_battle(void) {
     if (!s_battle_paused) return;
     s_battle_paused = 0;
+    if (RE_HOST_HAS(re_host(), battle_bystanders)) re_host()->battle_bystanders(0);
     if (re_host()->release_backdrop) re_host()->release_backdrop();
     snprintf(s_status, sizeof s_status, "Room %x-%02X, camera %d.", (unsigned)s_session.stage + 1,
              (unsigned)s_session.room, s_session.camera);
