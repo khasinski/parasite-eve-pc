@@ -112,6 +112,8 @@ typedef struct {
     double per;                      /* RE2 units per PE field unit, 0: not known */
     const struct PeBlow *blow;       /* the habit's numbers for the attack under way, or NULL */
     int still;                       /* 1 while its clipless attack (PeHabit.still) plays */
+    int pending_frames, pending_move; /* HP commits identify the attacker, even in a flock */
+    int blast_frame;
     int blow_damage;                 /* RE2 life points the blow being taken now takes, 0: PE's rule, -1: none */
     int hold_frame;                  /* frames into the hold */
     int flinch_count, flinch_timer;  /* PE_FLINCH_COUNT: the hits' count, and frames to its next fall */
@@ -426,10 +428,10 @@ static struct {
     int stay;                        /* no imported enemy could join: the room's enemies stay */
     PeFoe foe[PE_FOES_MAX];
     int foes, placed_foes;
-    PeFoe *last_blow;                /* the foe whose blow the game is taking now */
     int poisoned, poison_frames;     /* RE2's poison on Aya (pe_poison) */
     int cling_time;                  /* EM29.C's Hold_time (pe_start_hold) */
-    int last_blow_frames;
+    PeFoe *killer;
+    int finish_age;
     int canister_exposed, canister_detonated;
     int launcher;
     char result[96];
@@ -1282,8 +1284,8 @@ static void pe_land_blow(PeFoe *f, int power) {
     core->coreFlags = (core->coreFlags & ~(7u << 21)) | 0x80000000u;
     ayc->stateFlags |= 0x4000;
     f->hits++;
-    s.last_blow = f;
-    s.last_blow_frames = 3;
+    f->pending_move = f->move;
+    f->pending_frames = 3;
 }
 
 /* RE2's poison (ESP_R.C sets it, PLAYER.C runs it): no life when it lands, then 1 of 200 every 30 frames
@@ -1818,29 +1820,50 @@ static void pe_foe_think(PeFoe *f) {
 
     /* the frame: idle and walk loop, the rest hold their last frame */
     loop = f->role == PE_ANIM_IDLE || f->role == PE_ANIM_WALK;
-    f->frame += pack->fps / 30.0;
+    if (!f->blast_frame) f->frame += pack->fps / 30.0;
     if (f->frame >= cur->frames) f->frame = loop ? fmod(f->frame, cur->frames) : cur->frames - 1;
     done = f->frame >= cur->frames - 1;
-    pe_play_events(f, (int)f->frame);
+    if (!f->blast_frame) pe_play_events(f, (int)f->frame);
     if (hp > 0 && (f->role == ROLE_ATTACK || f->role == PE_ANIM_HURT)) pe_step_travel(f, pack, done);
 
     if (hp <= 0) {   /* death: its anim plays, then the game fades and frees it */
         if (!f->dead) {
-            const int die = pack->role[PE_ANIM_DIE];
+            int die = pack->role[PE_ANIM_DIE];
+            if (f->habit == &k_alligator && s.canister_detonated) {
+                const int blast = pe_enemy_pack_anim(pack, "canister");
+                if (blast >= 0) die = blast;
+            }
+            if (f->habit == &k_super_tyrant && s.launcher == LAUNCHER_FIRED) {
+                die = f->anim;   /* freeze the hit pose as the parts fly */
+                pe_bleed(f, 16);
+                pe_blood(f);
+            }
             if (die < 0 && pe_play_sound(f, (unsigned)pack->death_sound))
                 pe_mod_log(MOD_ID, "battle: %s played its death cue", pack->name);
             const int frames = die >= 0 ? (int)(pack->anim[die].frames * 30.0 / pack->fps) : 1;
             f->dead = 1;
             f->attack = 0;
             core->coreFlags &= 0x7FFFFFFFu;
+            const double hit_frame = f->frame;
             pe_set_anim(f, PE_ANIM_DIE, die);
             /* the game's death steps wait while the actor's frame is below deathAnimFrame */
             core->deathAnimFrame = (u8)(frames > 250 ? 250 : frames < 1 ? 1 : frames);
+            if (f->habit == &k_super_tyrant && s.launcher == LAUNCHER_FIRED)
+                core->deathAnimFrame = 16;
             core->deathPersist = 1;
-            f->frame = 0;
+            f->frame = f->habit == &k_super_tyrant && s.launcher == LAUNCHER_FIRED ? hit_frame : 0;
+            a->anim.fixed = 0;
             done = 0;
         }
         int elapsed = (int)(f->frame * 30.0 / pack->fps);
+        if (f->habit == &k_super_tyrant && s.launcher == LAUNCHER_FIRED) {
+            if (f->blast_frame < 16) ++f->blast_frame;
+            pe_step_flecks(f);
+            a->anim.fixed = f->blast_frame << 16;
+            return;
+        }
+        if (f->habit == &k_alligator || f->habit == &k_mr_x)
+            pe_step_travel(f, pack, done);
         if (f->lift && elapsed >= core->deathAnimFrame) elapsed = core->deathAnimFrame - 1;
         a->anim.fixed = (done && !f->lift ? core->deathAnimFrame : elapsed) << 16;
         pe_place_targets(f);
@@ -2075,6 +2098,58 @@ static void pe_step_launcher(void) {
     }
 }
 
+/* Only reached after PE has ruled out both kinds of revival. The original
+ * player tracks are Leon/Claire skeletons. Keep Aya's native death pose. */
+static int pe_player_defeat(void *ctx, void *user) {
+    (void)ctx; (void)user;
+    PeFoe *f = s.killer;
+    FieldActor *aya = g_PlayerEntity;
+    if (!s.active || !aya || !f || !pe_core(f) || f->dead || !aya->state ||
+        (s16)((Combatant *)aya->state)->curHP > 0) return 0;
+    const int crow = f->habit == &k_crow;
+    const int age = s.finish_age++;
+    if (age >= 300) { s.killer = NULL; return 0; }
+    /* EM21: the flock waits 120 ticks before landing near the body. */
+
+    for (int i = 0; i < s.foes; ++i) {
+        PeFoe *g = &s.foe[i];
+        if (g != f && !(crow && g->habit == &k_crow)) continue;
+        if (!pe_core(g) || g->dead) continue;
+        if (crow && g != f && (g->per <= 0 || pe_dist(g->actor, aya) * g->per >= 1800)) continue;
+        const PeEnemyPack *p = &g->resource->pack;
+        if (crow && age < 120) {
+            pe_step_lift(g, aya, 1);
+            pe_turn_by(g->actor, pe_angle_to(g->actor, aya), 0x90);
+            pe_set_anim(g, PE_ANIM_WALK, p->role[PE_ANIM_WALK]);
+            g->frame = fmod(g->frame + p->fps / 30.0, p->anim[g->anim].frames);
+            continue;
+        }
+        if (crow) pe_step_lift(g, aya, 0);
+        const int land = crow ? pe_enemy_pack_anim(p, "land") : -1;
+        const int landing = land >= 0 && age - 120 < p->anim[land].frames * 30.0 / p->fps;
+        const int clip = landing ? land : pe_enemy_pack_anim(p, crow ? "feed" : "finish");
+        if (clip < 0) { if (g == f) { s.killer = NULL; return 0; } continue; }
+        pe_set_anim(g, ROLE_ATTACK, clip);
+        const int frames = p->anim[clip].frames;
+        if (g->frame >= frames - 1) {
+            if (!crow) { s.killer = NULL; return 0; }
+            g->frame = 0;
+        }
+        pe_play_events(g, (int)g->frame);
+        if (!crow) {
+            pe_step_travel(g, p, 0);
+            double pos[2];
+            const int part = g->habit == &k_mr_x ? 12 : 10;
+            if (g->habit != &k_alligator && !pe_part_xz(g, p, part, pos)) {
+                aya->pos_x = (s32)lround(pos[0] * 65536);
+                aya->pos_z = (s32)lround(pos[1] * 65536);
+            }
+        }
+        g->frame = fmin(frames - 1, g->frame + p->fps / 30.0);
+    }
+    return 1;
+}
+
 static int pe_on_battle(void *ctx, void *user) {
     (void)ctx; (void)user;
     if (s_here_phase == 0x3B) pe_enemy_battle_here_step();   /* the entry's last step, in the battle */
@@ -2113,11 +2188,14 @@ static int pe_on_battle(void *ctx, void *user) {
         for (FieldActor *a = g_FieldActorListHead; a; a = a->next)
             if (pe_is_room_enemy(a) && !(a->flags & 0x10)) pe_send_away(a);
     }
+    if (s.killer && g_PlayerEntity && g_PlayerEntity->state &&
+        (s16)((Combatant *)g_PlayerEntity->state)->curHP > 0) s.killer = NULL;
     pe_step_launcher();
     for (int i = 0; i < s.foes; ++i)
         if (pe_actor_live(&s.foe[i])) pe_foe_think(&s.foe[i]);
     pe_step_poison();
-    if (s.last_blow_frames && !--s.last_blow_frames) s.last_blow = NULL;
+    for (int i = 0; i < s.foes; ++i)
+        if (s.foe[i].pending_frames) --s.foe[i].pending_frames;
     return 0;
 }
 
@@ -2152,6 +2230,62 @@ static int pe_on_frame(void *ctx, void *user) {
 
 /* ---- drawing ---- */
 
+/* EM2B_SUB.C: the launcher throws fifteen rigid parts. Recompute the short
+ * trajectory from the hit pose so drawing twice never advances the clock.
+ * The seed belongs to the shot, not the battle or room random stream. */
+static unsigned blast_random(uint16_t *state) {
+    const unsigned carry = (*state >> 7) & 255;
+    *state = (uint16_t)((carry << 8) | ((*state + carry) & 255));
+    return *state & 255;
+}
+
+static int blast_part(int bone) {
+    return bone >= 0 && bone <= 20 && bone != 0 && bone != 3 && bone != 5 &&
+           bone != 7 && bone != 13 && bone != 20;
+}
+
+static void pe_tyrant_blast(const PeFoe *f, const PeEnemyPack *pack) {
+    uint16_t random = 0x2de4;
+    const double per = f->per;
+    if (per <= 0) return;
+    for (int bone = 0; bone < pack->bones && bone <= 20; ++bone) {
+        if (!blast_part(bone)) continue;
+        const double dir = blast_random(&random) * (2 * PE_PI / 256);
+        int speed = 200 + (int8_t)blast_random(&random) / 2;
+        int vy = -200 + (int8_t)blast_random(&random);
+        int spin = (int8_t)blast_random(&random) * 2;
+        double pivot[3];
+        if (pe_enemy_bone_at(pack, f->anim, (int)f->frame, bone, pivot)) continue;
+        double height = pivot[1] * per;
+        int distance = 0, angle = 0, t = 0;
+        for (int frame = 0; frame < f->blast_frame; ++frame) {
+            vy += 98 * (t + 1) * (t + 1) / 20 - 98 * t * t / 20;
+            ++t;
+            if (height >= 0) {
+                speed /= 20;
+                vy /= -28;
+                spin /= -20;
+                height = 0;
+                t = 0;
+            }
+            height += vy;
+            distance += speed;
+            angle += spin;
+        }
+        const double a = angle * (2 * PE_PI / 4096), c = cos(a), sn = sin(a);
+        const double x = pivot[0] + cos(dir) * distance / per;
+        const double z = -sin(dir) * distance / per;
+        for (int i = 0; i < pack->vertices; ++i) {
+            if (pack->vertex[i].bone != bone) continue;
+            int16_t *v = s_posed[i];
+            const double dx = v[0] - pivot[0], dy = v[1] - pivot[1];
+            v[0] = (int16_t)lround(x + c * dx - sn * dy);
+            v[1] = (int16_t)lround(height / per + sn * dx + c * dy);
+            v[2] = (int16_t)lround(v[2] + z);
+        }
+    }
+}
+
 static void pe_draw(PeFoe *f, const u32 *view_words) {
     FieldActor *a = f->actor;
     PeBattlePack *resource = f->resource;
@@ -2164,6 +2298,7 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     double cy, sy;
 
     pe_enemy_pose(pack, f->anim, (int)f->frame, s_posed);
+    if (f->blast_frame) pe_tyrant_blast(f, pack);
     yaw = (a->rot_y + pack->yaw) & 0xFFF;
     cy = cos(yaw * 2 * PE_PI / 4096.0);
     sy = sin(yaw * 2 * PE_PI / 4096.0);
@@ -2201,6 +2336,7 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
 
     for (i = 0; i < pack->triangles; ++i) {
         const PeEnemyTriangle *t = &pack->triangle[i];
+        if (f->blast_frame >= 16 && !blast_part(pack->vertex[t->v[0]].bone)) continue;
         int sxy[3], z[3], p, flag, k, otz, base, umin, light;
         double e1[3], e2[3], nx, ny, nz, len;
         for (k = 0; k < 3; ++k) {
@@ -2264,23 +2400,35 @@ static int pe_on_render(void *ctx, void *user) {
 static int pe_on_hp_loss(void *ctx, void *user) {
     PeHookHpLoss *h = (PeHookHpLoss *)ctx;
     (void)user;
-    if (s.active && s.last_blow && h->loss && h->source == 1) {
+    if (!s.active || !h->loss || h->source != 1 || !h->attacker_combatant) return 0;
+    for (int i = 0; i < s.foes; ++i) {
+        PeFoe *source = &s.foe[i];
+        if (!source->pending_frames || pe_core(source) != h->attacker_combatant) continue;
         const Combatant *ayc = g_PlayerEntity ? (const Combatant *)g_PlayerEntity->state : NULL;
-        if (s.last_blow->blow_damage > 0 && ayc && ayc->maxHP) {   /* RE2's share of its 200, of her life */
-            *h->loss = (int)lround((double)s.last_blow->blow_damage * ayc->maxHP / 200.0);
+        if (source->blow_damage > 0 && ayc && ayc->maxHP) {   /* RE2's share of its 200, of her life */
+            *h->loss = (int)lround((double)source->blow_damage * ayc->maxHP / 200.0);
             /* a blow she lives through that leaves her at least this (the leap's 40): RE2 ends her only
              * below 0 of its life */
-            const int floor_hp = (int)lround((double)s.last_blow->blow_floor * ayc->maxHP / 200.0);
+            const int floor_hp = (int)lround((double)source->blow_floor * ayc->maxHP / 200.0);
             const int left = (int)ayc->curHP - *h->loss;
-            if (s.last_blow->blow_floor && left >= 0 && left < floor_hp) *h->loss = (int)ayc->curHP - floor_hp;
+            if (source->blow_floor && left >= 0 && left < floor_hp) *h->loss = (int)ayc->curHP - floor_hp;
             if (*h->loss < 0) *h->loss = 0;
         }
-        else if (s.last_blow->blow_damage < 0)                   /* RE2's blow takes no life */
+        else if (source->blow_damage < 0)                   /* RE2's blow takes no life */
             *h->loss = 0;
-        s.last_blow->blow_damage = 0;
-        s.last_blow->blow_floor = 0;
-        s.last_blow->damage_done += *h->loss;
-        s.last_blow = NULL;
+        s.killer = NULL;
+        if (ayc && h->current_hp > 0 && *h->loss >= h->current_hp &&
+            (source->habit == &k_crow || source->habit == &k_alligator ||
+             (source->habit == &k_mr_x && source->pending_move == 2) ||
+             (source->habit == &k_super_tyrant && source->pending_move == 4))) {
+            s.killer = source;
+            s.finish_age = 0;
+        }
+        source->blow_damage = 0;
+        source->blow_floor = 0;
+        source->damage_done += *h->loss;
+        source->pending_frames = 0;
+        break;
     }
     return 0;
 }
@@ -2446,6 +2594,7 @@ void pe_enemy_status_text(char *out, unsigned size) {
 
 void pe_enemy_battle_init(void) {
     pe_scan();
+    pe_hook_add(PE_HOOK_PLAYER_DEFEAT, pe_player_defeat, NULL, PE_PRIORITY_EARLY, MOD_ID);
     pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_on_battle, NULL, PE_PRIORITY_EARLY, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_ACTOR_RENDER, pe_on_render, NULL, PE_PRIORITY_NORMAL, MOD_ID);

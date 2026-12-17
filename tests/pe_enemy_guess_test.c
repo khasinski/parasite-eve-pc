@@ -278,7 +278,8 @@ static int guess_one(const char *store, const char *asset, const char *name, PeI
     if (getenv("PE_GUESS_DUMP")) dump(asset, &m, &a);
     PeEnemyPack pk;
     PeEnemyBuildInfo info;
-    if (pe_imp_enemy_guess(&m, &a, name, moves + (colon - asset) + 1, yaw, scale, g, why, sizeof why) ||
+    if (pe_imp_enemy_guess_body(&m, &a, name, moves + (colon - asset) + 1, yaw, scale,
+                                pe_imp_enemy_body(asset), pe_imp_enemy_move_hints(asset), g, why, sizeof why) ||
         pe_enemy_build(&m, &a, &g->p, NULL, 0, asset, &pk, &info, why, sizeof why)) {
         printf("  %-28s refused: %s\n", asset, why);
         goto out;
@@ -288,6 +289,14 @@ static int guess_one(const char *store, const char *asset, const char *name, PeI
     pe_enemy_pack_free(&pk);
     if (pe_enemy_pack_load(&pk, folder, why, sizeof why)) printf("  %-28s load: %s\n", asset, why), assert(0);
     const PeImpEnemyProfile *p = &g->p;
+    if (!strcmp(asset, "re2:enemy/em21"))
+        assert(move_of(p, "die") == 11 && move_of(p, "land") == 3 && move_of(p, "feed") == 10);
+    if (!strcmp(asset, "re2:enemy/em23"))
+        assert(move_of(p, "die") == 8 && move_of(p, "canister") == 9 && move_of(p, "finish") == 5);
+    if (!strcmp(asset, "re2:enemy/em2a"))
+        assert(move_of(p, "die") == 10 && move_of(p, "grab") == 2 && move_of(p, "finish") == 12);
+    if (!strcmp(asset, "re2:enemy/em2b"))
+        assert(move_of(p, "die") == -1 && move_of(p, "finish") == 10);
     printf("  %-28s %4d tall  idle %2d walk %2d hurt %2d die %2d attack %2d %2d  (%d triangles, %d skipped)\n", asset,
            p->height, move_of(p, "idle"), move_of(p, "walk"), move_of(p, "hurt"), move_of(p, "die"), move_of(p, "attack"),
            move_of(p, "attack2"), pk.triangles, info.skipped);
@@ -361,7 +370,7 @@ static void test_re2_banks(const char *store, const char *first) {
 static void test_disc(const char *store, const char *env, const char *game) {
     const char *image = getenv(env);
     if (!image || !*image) { printf("real %s: skipped (no %s)\n", game, env); return; }
-    if (!strcmp(game, "re2")) assert(!pe_imp_add_reader(&g_re2_emd_ps1) && !pe_imp_set_naming("re2", g_re2_naming));
+    if (!strcmp(game, "re2")) assert(!pe_re2_enemies_register() && !pe_imp_add_reader(&g_re2_emd_ps1) && !pe_imp_set_naming("re2", g_re2_naming));
     else assert(!pe_imp_add_reader(&g_re1_emd_ps1) && !pe_imp_add_reader(&g_re1_monsters_ps1) && !pe_imp_set_naming("re1", g_re1_naming));
     assert(!pe_imp_set_enemy_frame(game, PE_RE_ENEMY_YAW, PE_RE_PERSON));
     scan(store, image, game);

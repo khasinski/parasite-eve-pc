@@ -1011,6 +1011,8 @@ static void backdrop_off(int restore) {
         g_GameState.bank_value_f8 = s_backdrop.saved_sound_near;
         g_GameState.bank_value_fa = s_backdrop.saved_sound_far;
         /* the room stays up through a battle: its current camera's picture (the battle may have
+static void pe_re_scale(void);
+
          * changed camera); else what the battle covered */
         const uint16_t *pages = s_show && s_picture ? s_picture : s_backdrop.saved_pages;
         if (pages) {
@@ -1037,6 +1039,7 @@ static void backdrop_on(const FieldActor *aya) {
     /* An off-map battle started in place (pe_anchor_battle) already placed Aya at her anchor. */
     s_backdrop.still = (aya->flags & 0x80) ? BACKDROP_SETTLE : 0;
     s_backdrop.saved_view = *(GteMatrix *)c->matrixWords;
+    pe_re_scale();
     s_backdrop.saved_distance = *c->projectionDistance;
     s_backdrop.saved_light = c->lightTint, s_backdrop.saved_tint_level = c->meshTintLevel;
     s_backdrop.saved_sound_near = g_GameState.bank_value_f8;
@@ -1069,6 +1072,7 @@ static void backdrop_camera(PeHookFieldCamera *out) {
     out->player_only = 0;
     *c->projectionDistance = s_camera.distance;
     c->screenOffsetX = 160, c->screenOffsetY = 112;
+    pe_re_scale();
     c->lightTint = s_backdrop.light, c->meshTintLevel = s_backdrop.tint_level;   /* lit as she was in the room */
     for (FieldActor *a = g_FieldActorListHead; a; a = a->next) {   /* not by the PE room's light zones */
         a->render_object.shade = s_backdrop.shade;
@@ -1255,7 +1259,8 @@ static double aya_height(void) {
 }
 
 static void pe_re_scale(void) {
-    double k = RE_PERSON_HEIGHT / aya_height() * 100.0 / (s_size > 0 ? s_size : 100);
+    const int size = s_backdrop.on || s_size <= 0 ? 100 : s_size;
+    double k = RE_PERSON_HEIGHT / aya_height() * 100.0 / size;
     s_scale = k < 1 ? 1 : k > 40 ? 40 : k;
 }
 
@@ -4480,7 +4485,8 @@ void pe_re_stage_screen_fade(unsigned layer, int blend, uint8_t r, uint8_t g, ui
     s_fade[layer].blend = blend, s_fade[layer].r = r, s_fade[layer].g = g, s_fade[layer].b = b;
 }
 void pe_re_stage_set_size(int percent) { if (percent != s_size) s_size = percent, pe_re_scale(); }
-double pe_re_stage_scale(void) { return s_scale; }
+/* The battle roster asks for its conversion before the backdrop is up. */
+double pe_re_stage_scale(void) { return fmax(1, fmin(40, RE_PERSON_HEIGHT / aya_height())); }
 
 void pe_re_stage_init(const char *mod_id, const char *store) {
     s_trace_scene = SDL_getenv("PE_TEST_RE_SCENE") != NULL;

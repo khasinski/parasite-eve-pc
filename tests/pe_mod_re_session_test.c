@@ -555,7 +555,14 @@ static void test_kendo_common_effects(const PeReGame *game, unsigned player) {
         PeReEffect effects[PE_RE_EFFECT_MAX];
         const int count = pe_re_scd_effects(&s.run, effects);
         for (int i = 0; i < count; i++) {
-            if (effects[i].id != 1 || effects[i].attachment != 0xcb) continue;
+        /* Esp_move retires the 01 emitter before drawing. Check both the
+         * authored attachment and the visible common 03 sprite at its muzzle. */
+        int emitter = 0;
+        for (int j = 0; j < PE_RE_ESP_SLOTS; ++j) {
+            const PeReEspWork *e = &s.run.esp.slot[j];
+            if (e->Id == 1 && e->pMat.kind == 0xcb && !e->pMat.no && e->tag) emitter = 1;
+        }
+            if (!emitter || effects[i].id != 3 || effects[i].attachment != 0xcb) continue;
             CHECK(effects[i].target == 0 && effects[i].common.page && effects[i].common.palette);
             CHECK(effects[i].x == 150 && (effects[i].y == 1300 || effects[i].y == 1800));
             seen = 1;
@@ -691,6 +698,21 @@ static void test_partner_walk(void) {
     CHECK(!find_actor(actors, n, 0));                             /* no enemy 0 here */
     free(room);
     printf("ok: the partner walks on plc_dest\n");
+
+    /* A later visit to Claire 2-1B can run the partner's walk with no
+     * visible actor. The next script waits for free flag 0x21. */
+    const uint8_t hidden[] = {
+        0x2e, 2, 0, 0x40, 0, 5, 0x21, 0xe8, 0x03, 0, 0
+    };
+    room = script_room(hidden, sizeof hidden);
+    CHECK(room);
+    if (!room) return;
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.partner_dest.moving && !run.works[1][0]);
+    for (ticks = 0; ticks < 400 && run.partner_dest.moving; ticks++) pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(ticks < 400 && run.arrived[1] == 0x22 && !run.works[1][0]);
+    free(room);
 }
 
 /* SCE1.C Cut_chg: bit 7 clears Bg_chg_flg after Cut_chg_main, so Cut_no moves on (the zones and the
@@ -3113,13 +3135,16 @@ static void test_room_se_waves(void) {
     if (!logic) return;
     static PeReScdRun run;
     PeReFlags flags = {0};
-    pe_re_scd_run(logic, &flags, NULL, &run);
-    CHECK(run.sound_count == 3 && run.sound_cues[0] == 7 && run.sound_cues[1] == 8 && run.sound_cues[2] == 3);
+    const PeReScdHost host = {.bank_waves = test_script_bank};
+    pe_re_scd_run(logic, &flags, &host, &run);
+    CHECK(!run.skipped && run.sound_bank[3] == PE_RE_SOUND_ARMS && run.sound_cues[3] == 5);
+    CHECK(run.sound_bank[4] == PE_RE_SOUND_CORE && run.sound_cues[4] == 6);
+    CHECK(run.sound_count == 5 && run.sound_cues[0] == 7 && run.sound_cues[1] == 8 && run.sound_cues[2] == 3);
     free(logic);
     printf("ok: Se_on plays the waves its EDT entry names\n");
 }
 
-/* Sce_bgm_control reads its channel and command from the low nibbles, as Snd_bgm_ctr's code word does,
+/* Sce_bgm_control packs the bytes before splitting channel and command, as Snd_bgm_ctr's code word does,
  * and a master volume byte (stored plus one) for the channel's VAB; a program's volume changes nothing */
 static void test_bgm_control_bytes(void) {
     static uint8_t rdt[200];
@@ -3127,7 +3152,7 @@ static void test_bgm_control_bytes(void) {
     rdt[8 + 17 * 4] = 100;
     const uint8_t script[] = {
         2, 0,
-        0x51, 0x12, 0x31, 0, 0x41, 0,                      /* channel 2: play, the sub VAB at 0x40 */
+        0x51, 0x10, 0x21, 0, 0x41, 0,                      /* channel 2: play, the sub VAB at 0x40 */
         0x51, 0, 6, 2, 0x20, 5,                            /* no command; program 2's volume and pan */
         0x51, 0, 0, 0, 0x50, 0,                            /* channel 0: the main VAB at 0x4F */
         0x01, 0
@@ -3157,6 +3182,13 @@ static void test_partner_held(void) {
     memset(rdt, 0, sizeof rdt);
     rdt[8 + 17 * 4] = 100;
     const uint8_t script[] = {
+static unsigned test_script_bank(void *ctx, unsigned bank, unsigned se, uint8_t waves[8], uint8_t *code) {
+    (void)ctx;
+    *code = bank == 4 ? PE_RE_SOUND_CORE : PE_RE_SOUND_ARMS;
+    waves[0] = (uint8_t)se;
+    return 1;
+}
+
         2, 0,
         0x2e, 2, 0,                                        /* the partner */
         0x71,                                              /* held by the scene */
@@ -3177,6 +3209,8 @@ static void test_partner_held(void) {
     const int16_t *w = run.works[1];
     CHECK(w[PE_RE_MEMBER_ROUTINE0] == 4 && w[PE_RE_MEMBER_ROUTINE1] == 6 && !w[PE_RE_MEMBER_ROUTINE1 + 1]);
     CHECK((uint16_t)w[PE_RE_MEMBER_TYPE] == 0x5000 && !pe_re_flag(&flags, PE_RE_FG_STATUS, 3));
+        0x36, 1, 5, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+        0x36, 4, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     free(logic);
     rdt[105] = 0x70;                                       /* back to following */
     builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);

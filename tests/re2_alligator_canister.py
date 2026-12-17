@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import time
 from pathlib import Path
 
 from enemy_import_fights import CROSS, Failed, Game, check, wait_battle, wait_home, win_when_ready
@@ -56,7 +57,17 @@ def run_route(exe, disc, re2_disc, work, shortcut):
     game = Game(exe, str(disc), work / f"alligator-{route}", setup=setup,
                 ini="Cheats/God mode=1\nManage mods/Play imported games=1\n")
     try:
+        game.ask("mod-action Import/Scan RE2")
+        for _ in range(240):
+            if "automatic import:" in encounter_log(game):
+                break
+            time.sleep(0.5)
+            game.adv(2)
+        else:
+            raise Failed("RE2 disc scan did not finish")
+        game.ask("mod-action Play imported games/Refresh the list")
         game.ask("mod-action Play imported games/Start")
+        check(room_state(game)["Status"].startswith("Room "), room_state(game))
         game.ask(f"ini-set {TESTING}/Stage 4")
         game.ask(f"ini-set {TESTING}/Room 10")
         jump = f"mod-action {TESTING}/Go to that room"
