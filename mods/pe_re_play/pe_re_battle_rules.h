@@ -18,6 +18,8 @@ typedef struct PeReBattleRules {
     unsigned alert_ticks;
     double hearing_radius;
     unsigned investigate_ticks;
+    /* Optional per-placement tuning. Providers may adjust the defaults. */
+    void (*awareness)(const PeReEnemyPlacement *, unsigned *delay, double *hearing);
     void (*heard)(PeReSession *, const PeReEnemyPlacement *);
     int (*combatant)(const PeReSession *, const PeReEnemyPlacement *);
     int (*pursues)(const PeReSession *, const PeReEnemyPlacement *);

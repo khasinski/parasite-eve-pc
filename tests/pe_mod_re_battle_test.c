@@ -42,6 +42,16 @@ static void test_round_trip(void) {
 static void test_re2_rules(void) {
     const PeReBattleRules *rules = pe_re_battle_rules("re2");
     CHECK(rules && rules->max_foes == 7 && rules->floor_height == 1800);
+    const unsigned kinds[] = {0x10, 0x20, 0x22, 0x24};
+    const unsigned delays[] = {36, 24, 30, 30};
+    const double ranges[] = {4000, 4600, 5000, 5000};
+    for (unsigned i = 0; i < 4; ++i) {
+        PeReEnemyPlacement e = {.kind = kinds[i]};
+        unsigned delay = rules->alert_ticks;
+        double hearing = rules->hearing_radius;
+        rules->awareness(&e, &delay, &hearing);
+        CHECK(delay == delays[i] && fabs(hearing - ranges[i]) < 0.01);
+    }
     CHECK(!pe_re_battle_rules("re1") && !pe_re_battle_rules("re3") && !pe_re_battle_rules(NULL));
     PeReSession s = {0};
     for (unsigned street = 0; street < 2; ++street) {

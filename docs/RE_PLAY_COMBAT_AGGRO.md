@@ -8,7 +8,7 @@
 
 The first pass applies player distance to ordinary reinforcements and the initial group after a lead triggers combat. It checks the direct route through the existing collision sampler. RE2 uses 36 running ticks within 2,400 units or immediate contact. The PE1 backdrop draws eligible field bystanders and marks living combatants with persistent gold triangles. Amber brackets identify an alert or queued bystander. Hollow rings identify other visible bystanders while the PE target list is open. These shapes need visual verification in crowded rooms and across camera cuts.
 
-The PE1 firing sound event now reports the player’s room position during directed battles. RE2 ground pursuers within 4,000 units on the battle floor can investigate that position for 120 running ticks. The latest audible shot replaces the prior investigation. A listener still has to qualify by proximity to join. Command pauses freeze the investigation. The current model uses straight-line hearing without wall attenuation. Reloads and empty clicks do not emit this event.
+The PE1 firing sound event now reports the player’s room position during directed battles. By default, RE2 ground pursuers within 4,000 units on the battle floor can investigate that position for 120 running ticks. The latest audible shot replaces the prior investigation. A listener still has to qualify by proximity to join. Command pauses freeze the investigation. The current model uses straight-line hearing without wall attenuation. Reloads and empty clicks do not emit this event.
 
 If opening pack preparation skips a roster entry or the host rejects a reinforcement, the director releases its slot and returns it to field rendering. That enemy cannot attack, grant a reward or retry until the next encounter. This handles reported failures. The host still needs to acknowledge successful spawning before a fully atomic handoff is possible.
 
@@ -16,7 +16,11 @@ Exploration and combat share the same approach timer. Amber brackets can appear 
 
 RE2 ground pursuit checks short detours around furniture within 4,000 units. It probes up to 1,600 units to either side, then applies the usual floor and collision checks to each step. Engagement still requires a clear direct approach. Full pathfinding through winding corridors remains open.
 
-Still proposed below are per-archetype tuning, confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.
+During the victory sequence, movement and alert timers remain paused. The PE1 renderer holds the bystanders’ last walk or idle sample during nonzero battle modes. Check in-game that an investigating dog holds still through victory and resumes only when control returns.
+
+Initial RE2 tuning gives dogs a 24-tick approach delay and 4,600 units of hearing. Both Licker variants use 30 ticks and 5,000 units. Other enemies retain the default 36 ticks and 4,000 units where hearing applies. These are playtest values. Contact distance stays the same.
+
+Still proposed below are confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.
 
 ## Current combat and proposed improvements
 

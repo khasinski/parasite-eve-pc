@@ -199,6 +199,8 @@ static PeReEnemyPlacement s_placements[PE_RE_ENEMIES_MAX];
 static uint32_t s_last_motion[PE_RE_ENEMIES_MAX];
 static PeReSceneActor s_scene_actors[16];
 static uint32_t s_bystanders, s_investigating;
+/* Keep the last walk/idle sample through the victory pose and command menus. */
+static struct { uint64_t clock; int moving, valid; } s_field_sample[PE_RE_ENEMIES_MAX];
 void pe_re_stage_battle_bystanders(uint32_t slots, uint32_t alerts) {
     s_bystanders = slots;
     s_investigating = alerts;
@@ -3282,7 +3284,12 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
             const unsigned type = p->behaviour & 0x3f;
             const int zombie = p->kind >= 0x10 && p->kind < 0x20;
             const PeReZombieMode mode = zombie ? pe_re_zombie_mode(type, 0) : PE_RE_ZOMBIE_UNSUPPORTED;
-            const int moving = s_last_motion[i] && (uint32_t)vblanks - s_last_motion[i] <= 3;
+            if (!s_backdrop.on || !g_BattleModeState || !s_field_sample[i].valid) {
+                s_field_sample[i].clock = vblanks;
+                s_field_sample[i].moving = s_last_motion[i] && (uint32_t)vblanks - s_last_motion[i] <= 3;
+                s_field_sample[i].valid = 1;
+            }
+            const int moving = s_field_sample[i].moving;
             /* EM10.C uses move 0 as one of the zombie walk cycles. EM20.C uses move 2 for the dog's run. */
             unsigned index = 0;
             if (p->kind == 0x20) index = moving ? 2 : 0;
@@ -3298,7 +3305,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                 const PeImpMove *move = &moves->move[index];
                 const int animate = moving || (zombie &&
                                                (mode == PE_RE_ZOMBIE_IDLE || mode == PE_RE_ZOMBIE_PURSUIT));
-                const unsigned frame = animate ? (vblanks * moves->fps / 60 + 7u * p->slot) % move->frames : 0;
+                const unsigned frame = animate ? (s_field_sample[i].clock * moves->fps / 60 + 7u * p->slot) % move->frames : 0;
                 field_pose(model, move->data + frame * (3u + 3u * model->bones), move->data, NULL, scene, pose);
                 animated = 1;
             }
@@ -4362,6 +4369,7 @@ void pe_re_stage_set_placements(const PeReEnemyPlacement *placements, int count)
         if (i >= s_placement_count || old->slot != next->slot || old->kind != next->kind ||
             old->killed_flag != next->killed_flag) {
             changed = 1;
+            s_field_sample[i].valid = 0;
             s_last_motion[i] = 0;
             continue;
         }

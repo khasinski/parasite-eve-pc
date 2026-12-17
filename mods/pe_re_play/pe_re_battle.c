@@ -61,8 +61,11 @@ static int approach(PeReBattle *b, const PeReEnemyPlacement *e, double distance2
         *ticks = 0;
         return 0;
     }
-    if (advance && *ticks < b->rules->alert_ticks) ++*ticks;
-    return distance2 <= contact * contact || *ticks >= b->rules->alert_ticks;
+    unsigned delay = b->rules->alert_ticks;
+    double hearing = b->rules->hearing_radius;
+    if (b->rules->awareness) b->rules->awareness(e, &delay, &hearing);
+    if (advance && *ticks < delay) ++*ticks;
+    return distance2 <= contact * contact || *ticks >= delay;
 }
 
 uint32_t pe_re_battle_field(PeReBattle *b, const PeReSession *s, const PeReBattleRules *rules,
@@ -251,7 +254,6 @@ static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacemen
      * the player's new position. A sound alone cannot grant an attack. */
     PeReEnemyPlacement moving[2][PE_RE_ENEMIES_MAX];
     int index[2][PE_RE_ENEMIES_MAX], n[2] = {0};
-    const double hearing = battle->rules->hearing_radius;
     const double alert = battle->rules->alert_radius;
     if (battle->sound_pending) memset(battle->investigating, 0, sizeof battle->investigating);
     for (int i = 0; i < count; ++i) {
@@ -261,7 +263,10 @@ static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacemen
         if ((state != PE_RE_BATTLE_FOE_NONE && state != PE_RE_BATTLE_FOE_QUEUED) ||
             !battle->rules->pursues(s, e) || !battle->rules->combatant(s, e)) continue;
         unsigned *ticks = &battle->investigating[e->slot];
-        if (battle->sound_pending && distance_squared(e->x, e->z, battle->sound_x, battle->sound_z) <= hearing * hearing) {
+        double hearing = battle->rules->hearing_radius;
+        unsigned delay = battle->rules->alert_ticks;
+        if (battle->sound_pending && battle->rules->awareness) battle->rules->awareness(e, &delay, &hearing);
+        if (battle->sound_pending && hearing > 0 && distance_squared(e->x, e->z, battle->sound_x, battle->sound_z) <= hearing * hearing) {
             *ticks = battle->rules->investigate_ticks;
             battle->field_kind[e->slot] = e->kind;
             battle->field_flag[e->slot] = e->killed_flag;
