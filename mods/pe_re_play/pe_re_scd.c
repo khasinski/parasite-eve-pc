@@ -422,6 +422,20 @@ static int step(Vm *vm, PeReScdTask *t);
  * a flag is set for the next command to read, the water surface is set. 1 when it acted; the rest
  * (doors, items, messages, saves, the screens) want the game, and the session acts on them after the
  * frame's scripts, as their handlers' effects take hold then in RE2 too. */
+static void aot_stop(Vm *vm) {
+    PeReLooks *lk = &vm->run->looks;
+    if (!lk->aot_stopped) memcpy(lk->aot_stop_keep, vm->flags->bits[PE_RE_FG_STOP], sizeof lk->aot_stop_keep);
+    lk->aot_stopped = 1;
+    for (unsigned i = 0; i < 8; i++) pe_re_flag_set(vm->flags, PE_RE_FG_STOP, i, 1);   /* Stop_flg |= 0xFF000000 */
+}
+
+void pe_re_scd_aot_stops_release(PeReFlags *flags, PeReScdRun *run) {
+    PeReLooks *lk = &run->looks;
+    if (!lk->aot_stopped) return;
+    memcpy(flags->bits[PE_RE_FG_STOP], lk->aot_stop_keep, sizeof lk->aot_stop_keep);
+    lk->aot_stopped = 0;
+}
+
 static int aot_on_now(Vm *vm, unsigned id) {
     PeReZoneHit h;
     if (!vm->logic || pe_re_zone_by_id(vm->logic, vm->run, NULL, (uint8_t)id, &h)) return 0;
@@ -437,6 +451,15 @@ static int aot_on_now(Vm *vm, unsigned id) {
         return 1;
     case PE_RE_ZONE_NOTHING: case PE_RE_ZONE_NORMAL:       /* Nothing, Sce_Normal: nothing to do */
         return 1;
+    case PE_RE_ZONE_DOOR: {                                /* Sce_Door: a door that opens stops the game now */
+        PeImpDoor d;
+        if (h.from != PE_RE_FROM_DOOR || pe_imp_logic_door(vm->logic, h.index, &d)) return 0;
+        if (!(d.lock_id & 0x80) || pe_re_flag(vm->flags, PE_RE_FG_KEY, d.lock_id & 0x3Fu)) aot_stop(vm);
+        return 0;                                          /* the door itself after the frame */
+    }
+    case PE_RE_ZONE_SAVE:                                  /* Sce_Save: Stop_bak, then Stop_flg |= 0xFF000000 */
+        aot_stop(vm);
+        return 0;
     default: return 0;
     }
 }
@@ -570,6 +593,20 @@ static void rbj_reset(Vm *vm) {
     lk->rbj_count = (uint8_t)kept;
     for (unsigned b = 0; b < 32; b++)                      /* Rbj_set_flg <<= n */
         pe_re_flag_set(vm->flags, PE_RE_FG_RBJ, b, b + n < 32 && pe_re_flag(vm->flags, PE_RE_FG_RBJ, b + n));
+}
+
+/* PLAYER.C Player_move's poison, as RE-Play's own steps, once a frame unless the game is stopped
+ * (Stop_flg's top bit): while poisoned Poison_down counts down a byte, and the frame it was 0 it goes
+ * back to 30 and a point of life goes, never the last. The host's own poison stands for RE2's hit. */
+static void poison_step(PeReFlags *flags, const PeReScdHost *host) {
+    int16_t *w = flags->work;
+    const int host_poison = host && host->poisoned && host->poisoned(host->ctx);
+    if (host_poison && !w[PE_RE_WORK_POISON])
+        w[PE_RE_WORK_POISON] = (int16_t)PE_RE_POISON_HIT, w[PE_RE_WORK_POISON_DOWN] = 30;
+    if (!w[PE_RE_WORK_POISON] || pe_re_flag(flags, PE_RE_FG_STOP, 0)) return;
+    const uint8_t down = (uint8_t)w[PE_RE_WORK_POISON_DOWN];
+    w[PE_RE_WORK_POISON_DOWN] = down ? (uint8_t)(down - 1) : 30;
+    if (!down && !host_poison && host && host->lose_life) host->lose_life(host->ctx);
 }
 
 /* How many floor records the room has (RDT section 11's count), which Flr_set checks its number against */
@@ -1119,7 +1156,8 @@ static int step(Vm *vm, PeReScdTask *t) {
     }
     case OP_POISON_CK:                                     /* SCE2.C Poison_ck: Poison_timer running */
         t->pc += n;
-        return vm->host && vm->host->poisoned && vm->host->poisoned(vm->host->ctx) ? CONTINUE : FALSE_COND;
+        return vm->flags->work[PE_RE_WORK_POISON] || (vm->host && vm->host->poisoned && vm->host->poisoned(vm->host->ctx))
+               ? CONTINUE : FALSE_COND;
     case OP_SHAKE_ON: {                                    /* SCE2.C Sce_shake_on through LINE_SCR.C line_trans: */
         const int slide = (int8_t)ins[1], copy = (int8_t)ins[2];   /* each line this frame from `copy` lines */
         if ((slide | copy) && slide >= 0)                  /* down, `slide` pixels left; a slide the other way */
@@ -1141,11 +1179,13 @@ static int step(Vm *vm, PeReScdTask *t) {
     }
     case OP_PLC_HEAL:                                      /* SCE2.C Plc_heal: full life, the poison gone */
         vm->run->heals++;
+        vm->flags->work[PE_RE_WORK_POISON] = vm->flags->work[PE_RE_WORK_POISON_DOWN] = 0;
         if (vm->host && vm->host->heal) vm->host->heal(vm->host->ctx);
         t->pc += n;
         return CONTINUE;
     case OP_POISON_CLR:                                    /* SCE2.C Poison_clr: no poison, and the player's */
         release_player(vm->run);                           /* routine back to normal control (Routine 1, 0, 0, 0) */
+        vm->flags->work[PE_RE_WORK_POISON] = vm->flags->work[PE_RE_WORK_POISON_DOWN] = 0;
         if (vm->host && vm->host->cure_poison) vm->host->cure_poison(vm->host->ctx);
         t->pc += n;
         return CONTINUE;
@@ -2688,6 +2728,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
     if (map_hint_step(flags, host, run)) return;           /* the status screen has the game */
     run->ticks++;
+    poison_step(flags, host);
     s_g_random = run->esp.random;                          /* what last frame's effects left in G.Random */
     run->movie_request = 0;                              /* a headless caller advances without presentation */
     run->shake_dx = run->shake_dy = 0;                   /* a shake lasts the frame it's asked for */

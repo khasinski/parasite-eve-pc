@@ -362,6 +362,21 @@ static void pe1_player_cure_poison(void) {
     if (aya && (aya->stateFlags & AYA_POISON_MASK) == AYA_POISON) aya->stateFlags &= ~AYA_POISON_MASK;
 }
 
+/* RE2's poison drain on Aya: a point of RE2's 200 is 1/200 of her max HP, carried over between calls so
+ * the share comes out right at any max; never her last point, and not while a fight's on (PE's own
+ * poison does the work there). */
+static void pe1_player_lose_life(void) {
+    static unsigned share;
+    Combatant *aya = pe_aya_core();
+    if (!aya || pe_in_battle() || !aya->maxHP) return;
+    share += (unsigned)aya->maxHP;
+    while (share >= 200) {
+        share -= 200;
+        if (aya->curHP > 1) aya->curHP--;
+    }
+    g_AyaSaveState.current_hp = aya->curHP;
+}
+
 const ReHost *re_host(void) {
     static const ReHost host = {
         .struct_size = sizeof host,
@@ -455,6 +470,7 @@ const ReHost *re_host(void) {
         .player_heal = pe1_player_heal,
         .player_poisoned = pe1_player_poisoned,
         .player_cure_poison = pe1_player_cure_poison,
+        .player_lose_life = pe1_player_lose_life,
         .set_hidden_actors = pe_re_stage_set_hidden_actors,
         .weapon_item = pe_re_weapon_item,
         .set_player_water = pe_re_stage_set_player_water,

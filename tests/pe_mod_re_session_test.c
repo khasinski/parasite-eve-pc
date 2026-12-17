@@ -1448,6 +1448,55 @@ static PeImpRoomLogic *script_room(const uint8_t *code, size_t n) {
     return pe_imp_logic_finish(builder);
 }
 
+static int s_host_poison, s_lost;
+static int note_poisoned(void *ctx) { (void)ctx; return s_host_poison; }
+static void note_lose_life(void *ctx) { (void)ctx; s_lost++; }
+
+/* PLAYER.C Player_move's poison: a hit (the host's poison) sets RE2's timer, which nothing counts down;
+ * once the host lets go a point of life goes every 31 frames, none while the game is stopped, and
+ * Plc_heal ends it. */
+static void test_poison(void) {
+    static const uint8_t code[] = {0x86};                          /* Poison_ck alone: no task waits */
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    PeReScdHost host = {0};
+    host.poisoned = note_poisoned, host.lose_life = note_lose_life;
+    s_host_poison = 1, s_lost = 0;
+    pe_re_scd_run(room, &flags, &host, &run);
+    pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(flags.work[PE_RE_WORK_POISON] == PE_RE_POISON_HIT && s_lost == 0);
+    for (int i = 0; i < 40; i++) pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(s_lost == 0);                                            /* the host's poison drains for itself */
+    s_host_poison = 0;                                             /* the fight's over: PE lets go */
+    const int down = (uint8_t)flags.work[PE_RE_WORK_POISON_DOWN];
+    for (int i = 0; i < down; i++) pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(s_lost == 0);
+    pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(s_lost == 1);
+    for (int i = 0; i < 31; i++) pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(s_lost == 2 && flags.work[PE_RE_WORK_POISON] == PE_RE_POISON_HIT);
+    pe_re_flag_set(&flags, PE_RE_FG_STOP, 0, 1);                   /* Stop_flg's top bit: Player_move waits */
+    for (int i = 0; i < 100; i++) pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(s_lost == 2);
+    pe_re_flag_set(&flags, PE_RE_FG_STOP, 0, 0);
+    free(room);
+    static const uint8_t heal[] = {0x83};
+    room = script_room(heal, sizeof heal);
+    CHECK(room);
+    if (!room) return;
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, &host, &run);
+    CHECK(!flags.work[PE_RE_WORK_POISON] && !flags.work[PE_RE_WORK_POISON_DOWN]);
+    for (int i = 0; i < 100; i++) pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(s_lost == 2);
+    free(room);
+    printf("ok: RE2's poison stays after the host's and drains a point every 31 frames\n");
+}
+
 /* SCE1.C Rbj_reset as ROOM.C Replace_rdt does it: each room move now loaded is tested against Rbj_set_flg
  * from its top bit (flag 30:0 the first move), a set bit drops it, and the word moves up one for every
  * move looked at. A second Rbj_reset works on the moves the first one kept. */
@@ -2561,6 +2610,54 @@ static void test_aot_on_now(void) {
     CHECK(run.naot_on == 1 && run.aot_on[0] == 4);                        /* the message: for the session */
     free(logic);
     printf("ok: Aot_on acts inside the command\n");
+}
+
+/* Aot_on on a door: SCE_AT.C Sce_Door raises Stop_flg's top byte in the command when the door opens
+ * (unlocked, or its lock's Key_flg set), not when it's locked; the later commands see the game stopped.
+ * The session takes the door after the frame, and the stops come back as they were. */
+static void test_aot_on_door_stops(void) {
+    for (int keyed = 0; keyed < 2; keyed++) {
+        static uint8_t rdt[200];
+        memset(rdt, 0, sizeof rdt);
+        rdt[8 + 17 * 4] = 100;
+        int at = 104;
+        const uint8_t on8[] = {0x47, 8}, on7[] = {0x47, 7}, stopped[] = {0x21, 2, 0, 1};
+        memcpy(rdt + at, on8, 2), at += 2;
+        put_if(rdt, &at, stopped, 4, 0x50);
+        memcpy(rdt + at, on7, 2), at += 2;
+        put_if(rdt, &at, stopped, 4, 0x51);
+        rdt[at++] = 0x01, rdt[at++] = 0;
+        rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);
+        rdt[at++] = 0x01, rdt[at++] = 0;
+        PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+        CHECK(builder);
+        if (!builder) return;
+        CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at));
+        PeImpDoor doors[2];
+        memset(doors, 0, sizeof doors);
+        doors[0].zone.id = 7, doors[0].zone.sce = 1, doors[0].zone.sat = 1;                   /* open */
+        doors[1].zone.id = 8, doors[1].zone.sce = 1, doors[1].zone.sat = 1, doors[1].lock_id = 0x81;   /* lock 1 */
+        doors[1].lock_type = 0x3B;
+        CHECK(!pe_imp_logic_add_door(builder, doors, 2));
+        PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+        CHECK(logic);
+        if (!logic) return;
+        static PeReScdRun run;
+        memset(&run, 0, sizeof run);
+        PeReFlags flags = {0};
+        pe_re_flag_set(&flags, PE_RE_FG_STOP, 3, 1);                   /* a stop already on stays */
+        if (keyed) pe_re_flag_set(&flags, PE_RE_FG_KEY, 1, 1);
+        pe_re_scd_run(logic, &flags, NULL, &run);
+        CHECK(pe_re_flag(&flags, 4, 0x50) == keyed);                   /* the locked door: only with its key */
+        CHECK(pe_re_flag(&flags, 4, 0x51));
+        CHECK(run.naot_on == 2);                                       /* both doors: for the session */
+        CHECK(pe_re_flag(&flags, PE_RE_FG_STOP, 0) && pe_re_flag(&flags, PE_RE_FG_STOP, 7));
+        pe_re_scd_aot_stops_release(&flags, &run);
+        CHECK(!pe_re_flag(&flags, PE_RE_FG_STOP, 0) && !pe_re_flag(&flags, PE_RE_FG_STOP, 7));
+        CHECK(pe_re_flag(&flags, PE_RE_FG_STOP, 3));
+        free(logic);
+    }
+    printf("ok: Aot_on on a door that opens stops the game in the command\n");
 }
 
 /* SCE1.C Cut_replace swaps two cameras' numbers in the switch zones, then looks the camera's zones up
@@ -3991,6 +4088,8 @@ int main(int argc, char **argv) {
     test_move_pocket_ammo();
     test_item_get();
     test_room_moves_reset();
+    test_poison();
+    test_aot_on_door_stops();
     test_movie_script();
     test_system_and_voice_bits();
     test_condition_checks();

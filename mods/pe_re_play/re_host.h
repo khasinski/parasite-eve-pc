@@ -272,6 +272,10 @@ typedef struct ReHost {
      * place, both in room units. 1 when both are known; 2 when only t is (the body's own turn stands in);
      * 0 when the part isn't drawn. */
     int (*part_matrix)(unsigned work, unsigned part, double r[3][3], double t[3]);
+    /* Optional. RE2's poison drain (PLAYER.C Player_move), called once every 31 frames while RE2's poison
+     * lasts and the host's own has let go: one point of RE2's 200 life, taken as the host's player sees
+     * life (a host with another scale takes the same share of its maximum). Never the last point. */
+    void (*player_lose_life)(void);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

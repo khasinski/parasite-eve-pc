@@ -167,6 +167,7 @@ static void equip(void *ctx, uint16_t item) {
 static void heal(void *ctx) { PeReSession *s = ctx; if (s->heal) s->heal(); }
 static int poisoned(void *ctx) { const PeReSession *s = ctx; return s->poisoned && s->poisoned(); }
 static void cure_poison(void *ctx) { PeReSession *s = ctx; if (s->cure_poison) s->cure_poison(); }
+static void lose_life(void *ctx) { PeReSession *s = ctx; if (s->lose_life) s->lose_life(); }
 static const PeRe2RoomCollision *room_collision(void *ctx) {
     const PeReSession *s = ctx;
     return s->collision ? s->collision() : NULL;
@@ -329,7 +330,7 @@ static int session_part_matrix(void *ctx, unsigned work, unsigned part, int16_t 
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
                      equipped_count, room_collision, equip};
-    h.heal = heal, h.poisoned = poisoned, h.cure_poison = cure_poison;
+    h.heal = heal, h.poisoned = poisoned, h.cure_poison = cure_poison, h.lose_life = lose_life;
     h.first_visit = session_first_visit;
     h.map_hint = session_map_hint;
     h.clip_frames = session_clip_frames;
@@ -869,6 +870,7 @@ PeReChange pe_re_session_tick(PeReSession *s) {
                                pe_re_facing_of(e[PE_RE_MEMBER_CDIR_Y]), w == 1 ? s->floor : pe_re_floor_of(e[PE_RE_MEMBER_POS_Y]),
                                w == 1 ? PE_RE_SAT_PARTNER : PE_RE_SAT_ENEMY, s->progress.flags.work);
     }
+    pe_re_scd_aot_stops_release(&s->progress.flags, &s->run);   /* the door or save below takes over */
     for (int i = 0; i < s->run.naot_on; i++) {             /* aot_on: a zone set off by its script */
         PeReZoneHit h;
         if (pe_re_zone_by_id(s->logic, &s->run, &s->progress, s->run.aot_on[i], &h)) continue;

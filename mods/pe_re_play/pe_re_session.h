@@ -108,6 +108,8 @@ typedef struct {
     void (*heal)(void);
     int (*poisoned)(void);
     void (*cure_poison)(void);
+    /* RE2's poison drain: one point of its 200 life gone, never the last. NULL: nothing drains. */
+    void (*lose_life)(void);
     /* Sce_Item_cmp: rounds loaded in the weapon in hand, 0 with none. NULL: the session counts a
      * carried game's weapon's own, and the host's weapon as unknown. */
     int (*held_rounds)(void);

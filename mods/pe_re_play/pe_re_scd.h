@@ -122,6 +122,12 @@ PeReZombieMode pe_re_zombie_mode(unsigned type, int routine);
  * (they lie in Pri_be_flg's place, which RE-Play keeps as flags). STATE bit 0 is Dummy1[1] bit 0
  * (poisoned), bit 15 says LIFE has been set (a save from before this reads as a new game's 200). */
 #define PE_RE_WORK_SPL_LIFE 0xFE
+/* The player's poison, RE2's G.Player.Poison_timer and Poison_down, kept beside them: the timer is
+ * only ever 0 or the 0x1518 a poisoning hit sets (nothing counts it down), and Poison_down counts the
+ * 31 frames between each point of life lost (PLAYER.C Player_move). */
+#define PE_RE_WORK_POISON 0xFC
+#define PE_RE_WORK_POISON_DOWN 0xFD
+#define PE_RE_POISON_HIT 0x1518                /* ESP_R.C: what a poisoning hit sets the timer to */
 
 /* SPL_TBL.H's sub-player speed tables as RE-Play has them (speed, turn) by row: Id - 0x40 for people,
  * Id + 0x10 for the players (pe_re_scd.c) */
@@ -365,6 +371,11 @@ typedef struct {
     /* St_map_hint as GAME.C's door demo goes on with it: 1 waits for the message and fade 0, 2 fades
      * out, 3 the map is up (the scripts and the room wait), 4 fades back in; 0 none */
     uint8_t map_phase, map_wait;
+    /* Aot_on on a door that opens or a typewriter: SCE_AT.C's Sce_Door / Sce_Save raise Stop_flg's top
+     * byte right in the command, so the frame's later commands see the game stopped; RE-Play takes the
+     * door or the save once the frame is done (pe_re_scd_aot_stops_release), and the stops as they were
+     * before come back then, as the door's room swap or the save screen's end gives them back. */
+    uint8_t aot_stopped, aot_stop_keep[4];
     uint8_t map_stop[4];                       /* Game.Stop_bak: Stop_flg as the command found it */
 } PeReLooks;
 
@@ -620,6 +631,11 @@ typedef struct {
     void (*heal)(void *ctx);
     int (*poisoned)(void *ctx);
     void (*cure_poison)(void *ctx);
+    /* Poison's drain (PLAYER.C Player_move): one point of RE2's life (of 200) gone, never the last. The
+     * host's poison is the hit: while it says poisoned, RE-Play keeps RE2's own poison on and leaves the
+     * drain to the host's; once it lets go (PE clears ailments as a fight ends) RE2's poison stays until a
+     * heal, draining through this. NULL: RE2's poison is kept but drains nothing. */
+    void (*lose_life)(void *ctx);
     /* Joint_move's f_num: how many frames move `move` of enemy slot `slot` has in `bank` (PE_RE_CLIP_ROOM:
      * the room's moves for it; OWN, SUB0, SUB1: its own sets as EM_SET.C loads them). The stand-ins that
      * follow an enemy's own routine frame by frame (Mr. X's and the alligator's entrances) wait on it.
@@ -703,6 +719,7 @@ int pe_re_scd_zone_nothing(const PeReScdRun *r, unsigned id);
 /* 1 when the camera's switch zones read nothing after a Cut_replace (see cut_stale) */
 int pe_re_scd_cut_stale(const PeReScdRun *r, int camera);
 /* 1 when the room's move `index` (its place in RDT section 22) is still loaded: Rbj_reset drops some */
+void pe_re_scd_aot_stops_release(PeReFlags *flags, PeReScdRun *run);
 int pe_re_scd_room_move_kept(const PeReScdRun *r, unsigned index);
 /* Diagnostics: every skipped instruction met so far, by opcode, across every run. */
 extern uint32_t pe_re_scd_skips[256];
