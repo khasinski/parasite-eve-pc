@@ -2272,7 +2272,7 @@ static void test_room_light_sampling(void) {
     free(logic);
 }
 
-/* RDT FLR section (section 11) + Flr_set overrides + pe_re_footstep_sound_id mapping. */
+/* RDT FLR section (section 11) + Flr_set overrides + the sound number Snd_se_walk makes of them. */
 static void test_floor_surface_footsteps(void) {
     uint8_t rdt[220];
     memset(rdt, 0, sizeof rdt);
@@ -2329,14 +2329,60 @@ static void test_floor_surface_footsteps(void) {
     CHECK(pe_re_scd_floor_surface(logic, &run, 500.0, 500.0, 1) == 3);
     CHECK(run.looks.floor_set[3] == 0);
 
-    char id[40];
-    pe_re_footstep_sound_id(0, 0, 0, id, sizeof id);
-    CHECK(strcmp(id, "re2:sound/core00/wave04") == 0);
-    pe_re_footstep_sound_id(0, 0, 1, id, sizeof id);
-    CHECK(strcmp(id, "re2:sound/core00/wave05") == 0);
-    pe_re_footstep_sound_id(1, 2, 1, id, sizeof id);
-    CHECK(strcmp(id, "re2:sound/core01/wave09") == 0);
+    /* Snd_se_walk's number: the floor's type, one more for a run, 0x1D off every record, 0x1A in water */
+    CHECK(pe_re_scd_walk_se(logic, NULL, 500.0, 500.0, 0, 0, 0) == 2);
+    CHECK(pe_re_scd_walk_se(logic, NULL, 500.0, 500.0, 0, 0, 1) == 3);
+    CHECK(pe_re_scd_walk_se(logic, &run, 500.0, 500.0, 0, 0, 0) == 0x1D);
+    CHECK(pe_re_scd_walk_se(logic, NULL, 3000.0, 500.0, 0, 0, 1) == 0x1E);
+    CHECK(pe_re_scd_walk_se(logic, NULL, 500.0, 500.0, 0, -300, 0) == 0x1A);
+    CHECK(pe_re_scd_walk_se(logic, NULL, 500.0, 500.0, 0, -300, 1) == 0x1B);
     free(logic);
+}
+
+/* A step plays the room's own sound for that floor (SND.C Snd_se_walk): the wave its bank's table names,
+ * one tone only, and nothing where the table has no entry. */
+static void test_walk_sound(void) {
+    static uint8_t rdt[3200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;                                 /* main script */
+    rdt[8 + 0 * 4] = 200;                                  /* EDT, 48 entries */
+    rdt[8 + 1 * 4] = 392 & 0xFF, rdt[8 + 1 * 4 + 1] = 392 >> 8;     /* VAB header */
+    rdt[8 + 11 * 4] = 120;                                 /* pFlr: one record of type 5 */
+    const uint8_t script[] = {2, 0, 0x01, 0};
+    memcpy(rdt + 100, script, sizeof script);
+    uint8_t *flr = rdt + 120;
+    flr[0] = 1;
+    flr[2 + 4] = (uint8_t)(1000 & 0xFF), flr[2 + 5] = (uint8_t)(1000 >> 8);
+    flr[2 + 6] = (uint8_t)(1000 & 0xFF), flr[2 + 7] = (uint8_t)(1000 >> 8);
+    flr[2 + 8] = 5;
+    memset(rdt + 200, 0xFF, 192);
+    const uint8_t walk[4] = {0, 1, 0x20, 0x20}, run_se[4] = {0, 0, 0x00, 0};   /* walk: an extra tone, not played */
+    memcpy(rdt + 200 + 5 * 4, walk, 4);
+    memcpy(rdt + 200 + 6 * 4, run_se, 4);
+    uint8_t *vh = rdt + 392;
+    memcpy(vh, "pBAV", 4);
+    vh[22] = 9;
+    vh[0x820 + 512 + 2 * 32 + 22] = 7;
+    vh[0x820 + 512 + 3 * 32 + 22] = 8;
+    vh[0x820 + 22] = 3;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    const int32_t on[3] = {500, 0, 500}, off[3] = {5000, 0, 500};
+    CHECK(pe_re_scd_walk_sound(logic, &flags, NULL, &run, on, 0, 0, 0) == 1);
+    CHECK(run.sound_count == 1 && run.sound_cues[0] == 7 && run.sound_bank[0] == PE_RE_SOUND_ROOM);
+    CHECK(pe_re_scd_walk_sound(logic, &flags, NULL, &run, on, 0, 1, 0) == 1);
+    CHECK(run.sound_count == 2 && run.sound_cues[1] == 3 && run.sound_bank[1] == PE_RE_SOUND_ROOM);
+    CHECK(!pe_re_scd_walk_sound(logic, &flags, NULL, &run, off, 0, 0, 0) && run.sound_count == 2);   /* 0x1D: no entry */
+    free(logic);
+    printf("ok: footsteps play the room's own sound for the floor\n");
 }
 
 /* The field's texture table cleared under its users (a fight, a new room): each reference reads as gone,
@@ -4169,6 +4215,84 @@ static void test_disc_exe_tables(void) {
     free(l);
 }
 
+/* Every sound a room can ask its own bank for: each entry of its table, and each floor's steps, on either character's disc */
+/* Can the field audio play this catalogued sound? It must load, and fit pe_assets.c's play_voice:
+ * 8000..48000 Hz, ten seconds at most. */
+static int sound_playable(const char *id, char *what, size_t n) {
+    PeImpSound *snd = NULL;
+    char why[160] = "";
+    if (pe_imp_catalog_sound(s_store, id, &snd, why, sizeof why) || !snd) { snprintf(what, n, "can't be read: %s", why); return 0; }
+    const int ok = snd->frames && snd->rate >= 8000 && snd->rate <= 48000 && snd->frames <= snd->rate * 10;
+    snprintf(what, n, "%u Hz, %u frames", (unsigned)snd->rate, (unsigned)snd->frames);
+    free(snd);
+    return ok;
+}
+
+static void test_disc_room_sounds(void) {
+    PeImpAsset *assets = NULL;
+    static PeReProgress fresh;
+    const int nassets = pe_imp_catalog_assets(s_store, "re2", &assets);
+    CHECK(nassets > 0 && assets != NULL);
+    int bank_rooms = 0, entries = 0, entries_lost = 0, unplayable = 0, floors = 0, steps = 0, steps_silent = 0, steps_lost = 0;
+    for (uint32_t pl = 0; pl < 2; pl++)
+        for (uint32_t st = 0; st < 7; st++)
+            for (uint32_t rm = 0; rm < 64; rm++) {
+                char lid[PE_IMP_ID_MAX], sid[64];
+                PeImpRoomLogic *rl = NULL;
+                pe_re_logic_id("re2", st, rm, pl, lid, sizeof lid);
+                if (pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0)) continue;
+                uint32_t size = 0, eo, el, vo, vl, fo, fl;
+                const uint8_t *rdt = pe_imp_logic_section(rl, PE_IMP_LOGIC_RDT0, NULL, &size);
+                if (!rdt || pe_imp_rdt_section(rdt, size, 0, &eo, &el) || pe_imp_rdt_section(rdt, size, 1, &vo, &vl)) {
+                    free(rl);
+                    continue;
+                }
+                bank_rooms++;
+                PeReSeTone t[8];
+                for (unsigned se = 0; se < 48; se++) {
+                    const unsigned nt = pe_re_se_tones(rdt + eo, el, se, rdt + vo, vl, t);
+                    for (unsigned k = 0; k < nt; k++) {
+                        snprintf(sid, sizeof sid, "re2:sound/room%x%02x%u/wave%02u", st + 1, rm, pl, t[k].wave);
+                        entries++;
+                        char what[200];
+                        if (!has_catalog_asset(assets, nassets, sid)) {
+                            if (entries_lost++ < 10) printf("  missing: %s (room SE %u)\n", sid, se);
+                        } else if (!sound_playable(sid, what, sizeof what)) {
+                            if (unplayable++ < 10) printf("  can't play: %s (room SE %u): %s\n", sid, se, what);
+                        }
+                    }
+                }
+                static PeReScdRun run;
+                memset(&fresh, 0, sizeof fresh);
+                pe_re_scd_run(rl, &fresh.flags, NULL, &run);
+                const unsigned nf = !pe_imp_rdt_section(rdt, size, 11, &fo, &fl) && fl >= 2 ? rdt[fo] | rdt[fo + 1] << 8 : 0;
+                for (unsigned i = 0; i < nf && 2 + (i + 1) * 12 <= fl; i++) {
+                    const uint8_t *rec = rdt + fo + 2 + i * 12;
+                    const int32_t at[3] = {(int16_t)(rec[0] | rec[1] << 8) + (rec[4] | rec[5] << 8) / 2, 0,
+                                           (int16_t)(rec[2] | rec[3] << 8) + (rec[6] | rec[7] << 8) / 2};
+                    floors++;
+                    for (int running = 0; running < 2; running++) {
+                        run.sound_count = 0;
+                        steps++;
+                        if (!pe_re_scd_walk_sound(rl, &fresh.flags, NULL, &run, at, rec[10] & 0x7F, running, 0)) {
+                            steps_silent++;
+                            continue;
+                        }
+                        snprintf(sid, sizeof sid, "re2:sound/room%x%02x%u/wave%02u", st + 1, rm, pl, run.sound_cues[0]);
+                        if (!has_catalog_asset(assets, nassets, sid)) {
+                            if (steps_lost++ < 10) printf("  missing: %s (a step)\n", sid);
+                        }
+                    }
+                }
+                free(rl);
+            }
+    printf("RE2 room banks: %d rooms, %d sounds (%d missing, %d unplayable); %d floors, %d steps (%d with no sound in the room's "
+           "bank, %d missing)\n", bank_rooms, entries, entries_lost, unplayable, floors, steps, steps_silent, steps_lost);
+    CHECK(bank_rooms >= 100 && entries > 0 && floors > 0 && steps > steps_silent * 2);
+    CHECK(entries_lost == 0 && steps_lost == 0 && unplayable == 0);
+    free(assets);
+}
+
 static void test_weapon_look_id(void) {
     char id[48];
     CHECK(!pe_re_weapon_look_id("re2", 0, 0x07, 0, id, sizeof id) && !strcmp(id, "re2:weapon/pl00w07"));
@@ -4827,6 +4951,7 @@ int main(int argc, char **argv) {
     test_espr3d_effects();
     test_room_light_sampling();
     test_floor_surface_footsteps();
+    test_walk_sound();
     test_texture_slots();
     test_map_screen();
     test_vibration();
@@ -5296,6 +5421,7 @@ int main(int argc, char **argv) {
     const PeReGame *g = pe_re_game_named("re2");
     CHECK(pe_re_imported(s_store, g) && !pe_re_imported(s_store, pe_re_game_named("re3")));
     test_disc_exe_tables();
+    test_disc_room_sounds();
 
     PeReSession probe;
     const unsigned scenario = pe_re_session_start(&probe, s_store, g, 0, why, sizeof why) != 0;

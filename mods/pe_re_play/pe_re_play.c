@@ -2100,7 +2100,7 @@ static int on_frame(void *ctx, void *user) {
         if (!locked && re_host()->field_free() && !re_host()->dialogue_busy()) {
             advance_enemies(x, z, s_session.floor);
             static double foot_x, foot_z, foot_dist;
-            static int foot_valid, foot_right;
+            static int foot_valid;
             static unsigned foot_room_loads;
             if (!foot_valid || foot_room_loads != s_session.room_loads) {
                 foot_x = x; foot_z = z; foot_dist = 0.0;
@@ -2113,10 +2113,8 @@ static int on_frame(void *ctx, void *user) {
                     if (foot_dist >= 900.0) {
                         foot_dist -= 900.0;
                         if (foot_dist > 900.0) foot_dist = 0.0;
-                        foot_right ^= 1;
-                        const int surface = pe_re_scd_floor_surface(s_session.logic, &s_session.run,
-                                                                    x, z, s_session.floor);
-                        pe_re_music_footstep(&s_session, surface >= 0 ? (unsigned)surface : 0u, foot_right);
+                        pe_re_session_walk_sound(&s_session, x, z, RE_HOST_HAS(re_host(), player_running) &&
+                                                                   re_host()->player_running());
                     }
                 }
             }

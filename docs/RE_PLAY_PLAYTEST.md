@@ -213,8 +213,9 @@ and while she walks about with **Wardrobe > Weapon looks while walking** on.
 ## Footstep sounds by floor (Flr_set)
 
 - [ ] Walking across different floor materials (e.g. concrete, puddles, metal
-      grates, stairs) plays alternating left/right footsteps matched to the
-      room's FLR zones and `Flr_set` overrides, respecting `Se_vol`.
+      grates, stairs) plays the room's own footstep for that floor, a different
+      one when running, and never an unrelated sound. `pe_mods.log` names each
+      sound once per room ("sound re2:...: playing"). Floors follow the room's FLR zones and `Flr_set` overrides, respecting `Se_vol`.
 
 ## Healing and poison (Plc_heal, Poison_ck, Poison_clr)
 

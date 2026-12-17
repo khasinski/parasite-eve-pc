@@ -458,6 +458,12 @@ static void walk_input(unsigned buttons, int analog_x, int analog_y) {
 static int s_player_water;
 void pe_re_stage_set_player_water(int water) { s_player_water = water; }
 
+/* PE walks 4 units a frame and runs 18 (field_movement.h), and the Movement page's fastest walk is three
+ * times that, 12. By the step and not the button, since Always run swaps what the button means. */
+#define RUN_STEP_MIN 15.0
+static int s_player_running;
+int pe_re_stage_player_running(void) { return s_player_running; }
+
 static int on_move(void *ctx, void *user) {
     (void)user;
     const FieldActor *aya = ctx;
@@ -479,6 +485,7 @@ static int on_move(void *ctx, void *user) {
          * mapping gives physical Up a positive local Z step. */
         double x = ((double)aya->pos_x - aya->base_x) * RE_UNITS_PER_PE_UNIT / 65536.0;
         double z = ((double)aya->pos_z - aya->base_z) * RE_UNITS_PER_PE_UNIT / 65536.0;
+        if (x || z) s_player_running = hypot(x, z) > RUN_STEP_MIN * RE_UNITS_PER_PE_UNIT;
         const GteMatrix *basis = &g_GeomScroll.state.position.cameraBasis;
         double right = (basis->m[0][0] * x + basis->m[2][0] * z) / 4096.0;
         double forward = (basis->m[0][2] * x + basis->m[2][2] * z) / 4096.0;

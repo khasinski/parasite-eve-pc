@@ -203,35 +203,31 @@ static void stop_title_music(PeReTitle *t) {
     }
 }
 
+static void title_music(PeReTitle *t, const char *bgm, float gain) {
+    if (bgm && *bgm) {
+        pe_re_music_title(bgm);
+        pe_re_music_title_gain(gain);
+    } else pe_re_music_title_silent();
+    t->music_active = 1;
+}
+
 static void update_title_music(PeReTitle *t) {
     if (t->active_game > 0 && t->active_game < t->game_count) {
         const char *bgm = t->games[t->active_game].title_bgm;
-        if (bgm && *bgm) {
-            if (t->state == RE_TITLE_STATE_RE_MENU || t->state == RE_TITLE_STATE_RE_SUBMENU ||
-                t->state == RE_TITLE_STATE_BROWSE_SWITCHER) {
-                pe_re_music_title(bgm);
-                pe_re_music_title_gain(1.0f);
-                t->music_active = 1;
+        if (t->state == RE_TITLE_STATE_RE_MENU || t->state == RE_TITLE_STATE_RE_SUBMENU ||
+            t->state == RE_TITLE_STATE_BROWSE_SWITCHER) {
+            title_music(t, bgm, 1.0f);
+            return;
+        }
+        if (t->state == RE_TITLE_STATE_TRANSITION) {
+            if (!t->trans_swapped) {                  /* leaving an RE title: its music down to 0 */
+                title_music(t, bgm, 1.0f - (float)t->trans_ms / (float)RE_TITLE_TRANS_DEPART_MS);
                 return;
             }
-            if (t->state == RE_TITLE_STATE_TRANSITION) {
-                if (!t->trans_swapped) {
-                    /* Departing an RE title: ramp outgoing BGM down cleanly to 0. */
-                    float g = 1.0f - (float)t->trans_ms / (float)RE_TITLE_TRANS_DEPART_MS;
-                    pe_re_music_title(bgm);
-                    pe_re_music_title_gain(g);
-                    t->music_active = 1;
-                    return;
-                }
-                if (t->trans_ms >= RE_TITLE_TRANS_SWAP_MS) {
-                    /* Arriving on an RE title: ramp incoming BGM up from 0 -> 1. */
-                    const float span = (float)(RE_TITLE_TRANS_TOTAL_MS - RE_TITLE_TRANS_SWAP_MS);
-                    float g = (float)(t->trans_ms - RE_TITLE_TRANS_SWAP_MS) / (span > 0.0f ? span : 1.0f);
-                    pe_re_music_title(bgm);
-                    pe_re_music_title_gain(g);
-                    t->music_active = 1;
-                    return;
-                }
+            if (t->trans_ms >= RE_TITLE_TRANS_SWAP_MS) {   /* coming to one: its music up from 0 */
+                const float span = (float)(RE_TITLE_TRANS_TOTAL_MS - RE_TITLE_TRANS_SWAP_MS);
+                title_music(t, bgm, (float)(t->trans_ms - RE_TITLE_TRANS_SWAP_MS) / (span > 0.0f ? span : 1.0f));
+                return;
             }
         }
     }
@@ -733,7 +729,8 @@ static void config_text(uint8_t *rgb24, int x, int y, const char *s, uint8_t r, 
 static const ReTitleGameDesc k_known_title_games[] = {
     {
         .id = "re2", .label = "RESIDENT EVIL 2",
-        .title_bgm = "re2:music/main00",
+        /* no title_bgm: TITLE.C starts no song (no Snd_bgm_* call), so RE2's menu has only its own sounds.
+         * main00 is field music (SND.C Main_bgm[0]: 1-18 and 1-19 play it). */
         .title_bg_pic = "re2:title/bg", .title_ui_pic = "re2:title/ui",
         .backdrop_mov = "re2:movie/opn1stl", .backdrop_alt = "re2:movie/opn1stc",
         .attract_mov = "re2:movie/titlel", .attract_alt = "re2:movie/titlec",

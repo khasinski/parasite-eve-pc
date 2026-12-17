@@ -423,6 +423,14 @@ static PeReScdHost host_of(PeReSession *s) {
     return h;
 }
 
+int pe_re_session_walk_sound(PeReSession *s, double x, double z, int running) {
+    if (!s || !s->game || !s->logic || strcmp(s->game->game, "re2")) return 0;
+    const PeReScdHost host = host_of(s);
+    const int32_t pos[3] = {(int32_t)lround(x), -1800 * s->floor, (int32_t)lround(z)};
+    return pe_re_scd_walk_sound(s->logic, &s->progress.flags, &host, &s->run, pos, s->floor, running,
+                                s->player_id == PE_RE2_PLAYER_TOFU);
+}
+
 int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t room) {
     if (!s) return 0;
     const int bit = pe_re_map_bit(stage, room);

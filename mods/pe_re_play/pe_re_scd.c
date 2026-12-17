@@ -3535,6 +3535,43 @@ int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, 
     return -1;
 }
 
+unsigned pe_re_scd_walk_se(const PeImpRoomLogic *logic, const PeReScdRun *run, double x, double z, int floor,
+                           int water, int running) {
+    const int type = water ? PE_RE_WALK_WATER : pe_re_scd_floor_surface(logic, run, x, z, floor);
+    return ((type < 0 ? PE_RE_WALK_FLOOR_NONE : (unsigned)type) & 0x7Fu) + (running ? 1u : 0u);
+}
+
+int pe_re_scd_walk_sound(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
+                         const int32_t pos[3], int floor, int running, int tofu) {
+    Vm vm;
+    if (!run->ran || !setup(&vm, l, flags, host, run, 0)) return 0;
+    uint8_t left, right;
+    if (tofu && !run->player_water) {
+        uint8_t waves[8], code = 0;
+        const unsigned se = PE_RE_WALK_TOFU + (running ? 1u : 0u);
+        if (!host || !host->bank_waves || !host->bank_waves(host->ctx, 4, se, waves, &code)) return 0;
+        sound_sides(&vm, 4, 1, pos, 0x7F, &left, &right);
+        cue_tone(&vm, code, waves[0], left, right, 0);
+        return 1;
+    }
+    const unsigned se = pe_re_scd_walk_se(l, run, pos[0], pos[2], floor, run->player_water, running);
+    uint32_t eo, el, vo, vl;
+    if (pe_imp_rdt_section(vm.rdt, vm.size, 0, &eo, &el) || pe_imp_rdt_section(vm.rdt, vm.size, 1, &vo, &vl) ||
+        (se + 1) * 4 > el) return 0;
+    /* one tone: unlike Snd_se_stad, Snd_se_walk doesn't start the entry's extra ones (monopoly >> 5) */
+    uint8_t entry[4];
+    memcpy(entry, vm.rdt + eo + se * 4, 4);
+    if (entry[0] == 0xFF && entry[1] == 0xFF && entry[2] == 0xFF && entry[3] == 0xFF) return 0;
+    entry[3] &= 0x1F;
+    PeReSeTone t[8];
+    if (!pe_re_se_tones(entry, sizeof entry, 0, vm.rdt + vo, vl, t)) return 0;
+    sound_sides(&vm, 2, 1, pos, t[0].vol, &left, &right);
+    /* Rnd_s32() % 2 on the note. The tick's parity here: drawing from the game's random numbers would
+     * change what the scripts roll. */
+    cue_tone(&vm, PE_RE_SOUND_ROOM, t[0].wave, left, right, t[0].semis + (int)(run->ticks & 1));
+    return 1;
+}
+
 int pe_re_scd_shake(const PeReScdRun *run, int *dx, int *dy) {
     if (!run || !(run->shake_dx | run->shake_dy)) return 0;
     if (dx) *dx = run->shake_dx;

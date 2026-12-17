@@ -122,6 +122,8 @@ static PeAssetHandle s_effects[PENDING_EFFECTS];
  * in semitones */
 static float s_effect_left[PENDING_EFFECTS], s_effect_right[PENDING_EFFECTS];
 static int8_t s_effect_semis[PENDING_EFFECTS];
+static char s_effect_id[PENDING_EFFECTS][56];
+
 typedef struct {
     char id[32];
     PeAssetHandle handle;
@@ -137,6 +139,27 @@ enum { BGM_FADE_FRAMES = 90 };
 
 static MusicSlot s_slots[MUSIC_SLOTS];
 static unsigned s_room_loads, s_scenario;
+
+/* What became of a sound, by name and once a room: a step or a looping cue would fill the log, and a
+ * missing sound that isn't named can't be traced to what asked for it. */
+static void note_sound(const char *id, const char *what)
+{
+    static uint32_t seen[64];
+    static unsigned next, loads;
+    if (loads != s_room_loads) {
+        loads = s_room_loads;
+        memset(seen, 0, sizeof seen);
+        next = 0;
+    }
+    uint32_t h = 2166136261u;
+    for (const char *c = id; *c; ++c) h = (h ^ (uint8_t)*c) * 16777619u;
+    for (const char *c = what; *c; ++c) h = (h ^ (uint8_t)*c) * 16777619u;
+    if (!h) h = 1;
+    for (unsigned i = 0; i < sizeof seen / sizeof *seen; ++i)
+        if (seen[i] == h) return;
+    seen[next++ % (sizeof seen / sizeof *seen)] = h;
+    pe_mod_log("pe_re_play", "sound %s: %s", id, what);
+}
 static int s_selected, s_muted, s_suspended, s_results;
 
 static const PeFieldAudioApi *audio_api(void)
@@ -221,8 +244,12 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
             s_effect_left[free_slot] = (float)run->sound_left[cue] / 127.0f;
             s_effect_right[free_slot] = (float)run->sound_right[cue] / 127.0f;
             s_effect_semis[free_slot] = run->sound_semis[cue];
-            s_effects[free_slot++] = assets->acquire_sound(id);
-            pe_mod_log("pe_re_play", "script sound cue %s", id);
+            s_effects[free_slot] = assets->acquire_sound(id);
+            if (!s_effects[free_slot]) {
+                note_sound(id, "couldn't be asked for");
+                continue;
+            }
+            snprintf(s_effect_id[free_slot++], sizeof s_effect_id[0], "%s", id);
         }
         for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
             if (!s_effects[i]) continue;
@@ -234,7 +261,7 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
                 ? audio->play_clip_voice(s_effects[i], gain * left, gain * right, powf(2.0f, s_effect_semis[i] / 12.0f))
                 : audio->play_clip(s_effects[i], gain * (left > right ? left : right));
             if (!status) continue;
-            pe_mod_log("pe_re_play", "script sound %s", status > 0 ? "playing" : "unavailable");
+            note_sound(s_effect_id[i], status > 0 ? "playing" : "unavailable (not imported, or it can't be read)");
             assets->release(s_effects[i]);
             s_effects[i] = 0;
         }
@@ -347,6 +374,36 @@ void pe_re_music_results(void)
     if (audio && assets) poll_slot(PE_FIELD_MUSIC_MAIN, audio, assets, "results");
 }
 
+/* The title menus' own sounds (pe_re_music_sfx) whose clip wasn't loaded yet when they were asked for. */
+static void play_title_effects(const PeFieldAudioApi *audio, const PeAssetsApi *assets)
+{
+    if (audio->struct_size < offsetof(PeFieldAudioApi, play_clip) + sizeof audio->play_clip || !audio->play_clip) return;
+    for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
+        if (!s_effects[i]) continue;
+        const int status = audio->play_clip(s_effects[i], pe_re_music_se_gain(0.85f));
+        if (status) {
+            note_sound(s_effect_id[i], status > 0 ? "playing" : "unavailable (not imported, or it can't be read)");
+            assets->release(s_effects[i]);
+            s_effects[i] = 0;
+        }
+    }
+}
+
+/* A title the game shows without a song: the host's own stays quiet, and the menu's sounds play. */
+void pe_re_music_title_silent(void)
+{
+    MusicSlot *song = &s_slots[PE_FIELD_MUSIC_MAIN];
+    if (!s_results || song->id[0]) {
+        pe_re_music_stop();
+        memset(song, 0, sizeof *song);                       /* stop keeps the ID: this runs every frame */
+        s_results = 1;
+    }
+    mute_native(1);
+    const PeFieldAudioApi *audio = audio_api();
+    const PeAssetsApi *assets = song_assets();
+    if (audio && assets) play_title_effects(audio, assets);
+}
+
 void pe_re_music_title(const char *song_id)
 {
     if (!song_id || !*song_id) {
@@ -367,16 +424,7 @@ void pe_re_music_title(const char *song_id)
     const PeAssetsApi *assets = song_assets();
     if (audio && assets) {
         poll_slot(PE_FIELD_MUSIC_MAIN, audio, assets, "title");
-        /* Drain any pending title one-shot UI SFX clips. */
-        if (audio->struct_size >= offsetof(PeFieldAudioApi, play_clip) + sizeof audio->play_clip && audio->play_clip) {
-            for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
-                if (!s_effects[i]) continue;
-                if (audio->play_clip(s_effects[i], pe_re_music_se_gain(0.85f))) {
-                    assets->release(s_effects[i]);
-                    s_effects[i] = 0;
-                }
-            }
-        }
+        play_title_effects(audio, assets);
     }
 }
 
@@ -403,50 +451,16 @@ void pe_re_music_sfx(const char *sound_id)
     }
     PeAssetHandle h = assets->acquire_sound(sound_id);
     if (!h) return;
-    if (audio->play_clip(h, pe_re_music_se_gain(0.85f))) {
+    const int status = audio->play_clip(h, pe_re_music_se_gain(0.85f));
+    if (status) {
+        note_sound(sound_id, status > 0 ? "playing" : "unavailable (not imported, or it can't be read)");
         assets->release(h);
         return;
     }
     for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
         if (!s_effects[i]) {
             s_effects[i] = h;
-            s_effect_left[i] = s_effect_right[i] = 1.0f, s_effect_semis[i] = 0;
-            return;
-        }
-    }
-    assets->release(h);
-}
-
-void pe_re_footstep_sound_id(unsigned player, unsigned surface, int right_foot, char *out, size_t size)
-{
-    if (!out || !size) return;
-    const unsigned bank = player ? 1u : 0u;
-    const unsigned wave = 4u + (surface & 7u) * 2u + (right_foot ? 1u : 0u);
-    snprintf(out, size, "re2:sound/core%02u/wave%02u", bank, wave);
-}
-
-void pe_re_music_footstep(const PeReSession *session, unsigned surface, int right_foot)
-{
-    if (!session || !session->game || strcmp(session->game->game, "re2") != 0) return;
-    const PeFieldAudioApi *audio = audio_api();
-    const PeAssetsApi *assets = song_assets();
-    if (!audio || !assets ||
-        audio->struct_size < offsetof(PeFieldAudioApi, play_clip) + sizeof audio->play_clip ||
-        !audio->play_clip || !assets->acquire_sound) {
-        return;
-    }
-    char id[40];
-    pe_re_footstep_sound_id(session->player, surface, right_foot, id, sizeof id);
-    PeAssetHandle h = assets->acquire_sound(id);
-    if (!h) return;
-    const float gain = pe_re_scd_effect_gain(&session->run) * 0.55f;
-    if (audio->play_clip(h, pe_re_music_se_gain(gain))) {
-        assets->release(h);
-        return;
-    }
-    for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
-        if (!s_effects[i]) {
-            s_effects[i] = h;
+            snprintf(s_effect_id[i], sizeof s_effect_id[i], "%s", sound_id);
             s_effect_left[i] = s_effect_right[i] = 1.0f, s_effect_semis[i] = 0;
             return;
         }

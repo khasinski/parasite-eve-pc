@@ -54,7 +54,7 @@ typedef enum ReTitleAction {
 typedef struct ReTitleGameDesc {
     const char *id;            /* "pe1", "re2", "re1", "re3" */
     const char *label;         /* "PARASITE EVE", "RESIDENT EVIL 2" */
-    const char *title_bgm;     /* e.g. "re2:music/main00", NULL for the host game */
+    const char *title_bgm;     /* e.g. "re3:music/main33"; NULL: the game has none (silent, its menu sounds only) */
     const char *title_bg_pic;  /* optional native 320x240 TIM background (e.g. "re2:title/bg") */
     const char *title_ui_pic;  /* optional native TIM logo/menu sheet (e.g. "re2:title/ui") */
     const char *backdrop_mov;  /* e.g. "re2:movie/titlel" */

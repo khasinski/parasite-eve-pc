@@ -589,6 +589,15 @@ int pe_re_scd_color_frame(const PeReScdRun *run, int work, unsigned *frame);
  * covers that point (Floor_check gives 0x1D there; the caller picks its own default). */
 int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, double x, double z, int floor);
 
+/* SND.C Snd_se_walk's sound number in the room's own bank (2): the floor's type, 0x1D where no record
+ * covers the point, 0x1A in water (`water`, G.Player.Water), plus 1 when running. There is no sound for
+ * a left or right foot: lr only picks the voice. */
+#define PE_RE_WALK_FLOOR_NONE 0x1D
+#define PE_RE_WALK_WATER 0x1A
+#define PE_RE_WALK_TOFU 11                       /* Id 0x0D's, in the core bank (4) */
+unsigned pe_re_scd_walk_se(const PeImpRoomLogic *logic, const PeReScdRun *run, double x, double z, int floor,
+                           int water, int running);
+
 /* The pad's motors this tick (Vib_set0/1, Vib_fade_set): 1 when either runs, small 0/1, large 0-255. */
 int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);
 
@@ -748,6 +757,12 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
  * (Esp_move) without a script tick. The start gives the slot, or -1. */
 int pe_re_scd_effect_start(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
                            uint32_t bit, uint32_t dir, const int16_t pos[3]);
+
+/* Snd_se_walk for the player: queues the step in run->sound_cues as a 3D sound at `pos`, its EDT entry's
+ * one tone. 1 when queued, 0 when the bank has no sound for this floor (RE2 plays none either).
+ * Not done: the sound for standing on an object (pOn_om, number 6), which the session doesn't track. */
+int pe_re_scd_walk_sound(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
+                         const int32_t pos[3], int floor, int running, int tofu);
 void pe_re_scd_effects_step(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run);
 /* The partner's life (SaveData Dummy[0]) and whether she's poisoned (Dummy1[1] bit 0). */
 int pe_re_scd_partner_life(const PeReFlags *flags);

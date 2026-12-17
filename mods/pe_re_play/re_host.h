@@ -298,6 +298,8 @@ typedef struct ReHost {
      * them. Both lists last until the next call. */
     void (*set_scene_objects)(const struct PeReSceneObject *objects, int count,
                               const struct PeReSurfacePiece *pieces, int npieces);
+    /* Optional. 1 when the player's last step was a run, 0 a walk: RE2's footsteps differ (Snd_se_walk). */
+    int (*player_running)(void);
     /* Optional. Room slots still owned by the field during a directed battle. */
     void (*battle_bystanders)(uint32_t slots);
 } ReHost;

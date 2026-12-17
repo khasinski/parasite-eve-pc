@@ -175,8 +175,10 @@ it yet. Take them in the order the playtest showed they're missed.
       script fires `St_map_hint` (`PeReSession.map_hint`), showing visited rooms
       from `Map_flg` and live exits (`visited` / `new`).
 - [x] Footstep sounds by floor (`pe_re_scd_floor_surface` reads RDT section 11
-      `FLR` zones + `Flr_set` switches; `pe_re_music_footstep` plays alternating
-      left/right `CORE` footsteps on player stride in `pe_re_play.c`).
+      `FLR` zones + `Flr_set` switches; `pe_re_scd_walk_sound` plays the room
+      bank's own sound for that floor, walking or running, as SND.C's
+      `Snd_se_walk` does). Still approximate: steps are timed by distance walked,
+      not by the animation, and standing on an object keeps the floor's sound.
 - [x] Partner life (Evt_next2): kept in work words 0xFE/0xFF (SaveData
       Dummy[0] and Dummy1[1] are past the 256 kept), 200 at most
       (`pe_re_scd_partner_life`). Nothing damages the partner yet: battles are

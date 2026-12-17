@@ -279,6 +279,10 @@ PeReComputer pe_re_session_computer(PeReSession *s, int use);
  * set off a zone the mod handles (aot_on), PE_RE_CAMERA when one cut to another camera (camera
  * zones stay out until it lets go); else PE_RE_STAY. */
 PeReChange pe_re_session_tick(PeReSession *s);
+/* The player puts a foot down at room point (x, z): the step's sound is queued with the scripts' (pe_re_scd.h
+ * pe_re_scd_walk_sound). 1 when one was, 0 when this floor has none. */
+#define PE_RE2_PLAYER_TOFU 13
+int pe_re_session_walk_sound(PeReSession *s, double x, double z, int running);
 /* The room's effect pool while a battle holds the room (pe_re_scd_effect_start, pe_re_scd_effects_step);
  * the start gives 0, or -1 */
 int pe_re_session_effect_start(PeReSession *s, uint32_t bit, uint32_t dir, const int16_t pos[3]);
