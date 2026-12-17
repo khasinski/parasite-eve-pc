@@ -4838,7 +4838,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_emd.c",
-      "sha256": "8de4bbb7cf33888e5bbaf3ac748b819e6e9cb0803f48e844db401da30339d5b8"
+      "sha256": "0286b4c0978b90402205243ccbea140c917bb4b61932e1b0d917615b5f3abc5a"
     },
     {
       "path": "mods/host/pe_model_imp.c",
