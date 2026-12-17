@@ -366,7 +366,7 @@ static int session_part_matrix(void *ctx, unsigned work, unsigned part, int16_t 
     return known;
 }
 
-/* PeReScdHost.exe_tables: "re2:exetables", read once a session */
+/* PeReScdHost.exe_tables: RE2's PE_IMP_EXE_TABLES_ID, read once a session */
 static const PeReExeTables *session_exe_tables(void *ctx) {
     PeReSession *s = ctx;
     if (!s->exe_tables_read) {
@@ -374,7 +374,7 @@ static const PeReExeTables *session_exe_tables(void *ctx) {
         memset(&s->exe_tables, 0, sizeof s->exe_tables);
         PeImpRoomLogic *l = NULL;
         char why[120];
-        if (s->store && !pe_imp_catalog_roomlogic(s->store, "re2:exetables", &l, why, sizeof why) && l) {
+        if (s->store && !pe_imp_catalog_roomlogic(s->store, "re2:" PE_IMP_EXE_TABLES_ID, &l, why, sizeof why) && l) {
             uint32_t a = 0, b = 0, c = 0;
             const uint8_t *lrvt = pe_imp_logic_section(l, PE_IMP_EXE_LRVT, NULL, &a);
             const uint8_t *panv = pe_imp_logic_section(l, PE_IMP_EXE_PANV, NULL, &b);

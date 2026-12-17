@@ -13,6 +13,7 @@
 #include <psyz/audio.h>
 #include <SDL3/SDL.h>
 
+#include "../../pe_re_tex_slots.h"
 #include "pe_re_stage.h"
 #include "../../pe_re_session.h"
 #include "../../pe_re_card.h"
@@ -223,9 +224,10 @@ static FieldTexturedTriangle s_tex_packets[2][PE_RE_ENEMIES_MAX][FIELD_MESH_TRIA
  * uploaded on first draw. */
 typedef struct FieldModelSlot {
     char asset[PE_IMP_ID_MAX];
-    int loaded, texture_failed, squeezed;   /* squeezed: attr2 0x2000 has moved its vertices */
+    int loaded, squeezed;                   /* squeezed: attr2 0x2000 has moved its vertices */
     PeImpModel model;
-    struct FieldTexture *texture;
+    PeReTexRef texture;
+    uint32_t texture_failed;                /* pe_re_tex_failed */
     unsigned first_page, first_palette;
     /* A scene object whose colours swap: its texture held with extra palette rows after its own, row
      * swap_from's 256 colours with the first 16 taken from block k (swap_rows of them); swap_model is
@@ -286,10 +288,14 @@ typedef struct FieldTexture {
 } FieldTexture;
 
 static FieldTexture s_field_textures[FIELD_TEXTURE_SLOTS];
+/* Who holds them. Keep a PeReTexRef and ask field_texture_of or field_texture_ready each time: never
+ * keep a FieldTexture pointer from one frame to the next, the table is cleared between rooms and fights. */
+static PeReTexSlots s_texture_slots;
+PE1_STATIC_ASSERT(FIELD_TEXTURE_SLOTS <= PE_RE_TEX_SLOTS_MAX, field_texture_slots_fit);
 static uint16_t s_field_words[FIELD_TEX_COLUMNS * FIELD_TEX_COLUMN_WORDS * FIELD_TEX_HEIGHT];
 /* Room effects are 4-bit pictures in texture memory too, small ones sharing a page. */
 enum { EFFECT_BANK_SIZE = 24, EFFECT_PACKET_MAX = 256 };
-static FieldTexture *s_texture_by_kind[FIELD_MESH_KINDS];
+static PeReTexRef s_texture_by_kind[FIELD_MESH_KINDS];
 static uint8_t s_texture_failed[FIELD_MESH_KINDS];
 
 static struct {
@@ -2147,18 +2153,25 @@ int pe_re_stage_in_view(double x, double y, double z) {
     return 0;
 }
 
-static void release_field_texture_slot(FieldTexture *texture) {
-    if (!texture || !texture->model) return;
-    pe_tex_drop(&texture->hold);
-    memset(texture, 0, sizeof *texture);
+/* The texture `ref` holds, NULL once it has been let go */
+static FieldTexture *field_texture_of(PeReTexRef ref) {
+    const int slot = pe_re_tex_slot(&s_texture_slots, ref);
+    return slot < 0 ? NULL : &s_field_textures[slot];
+}
+
+static void release_field_texture_ref(PeReTexRef *ref) {
+    FieldTexture *texture = field_texture_of(*ref);
+    if (texture) {
+        pe_tex_drop(&texture->hold);
+        memset(texture, 0, sizeof *texture);
+        pe_re_tex_drop(&s_texture_slots, *ref);
+    }
+    *ref = (PeReTexRef){0, 0};
 }
 
 static void release_field_texture(unsigned kind) {
     if (kind >= FIELD_MESH_KINDS) return;
-    if (s_texture_by_kind[kind]) {
-        release_field_texture_slot(s_texture_by_kind[kind]);
-        s_texture_by_kind[kind] = NULL;
-    }
+    release_field_texture_ref(&s_texture_by_kind[kind]);
     s_texture_failed[kind] = 0;
 }
 
@@ -2169,13 +2182,15 @@ static void free_field_mesh(unsigned kind) {
     memset(&s_field_mesh[kind], 0, sizeof s_field_mesh[kind]);
 }
 
+/* Let every texture go. Whoever still has a reference finds it gone and uploads again. */
 static void clear_field_texture(void) {
     for (int i = 0; i < FIELD_TEXTURE_SLOTS; i++)
-        release_field_texture_slot(&s_field_textures[i]);
-    for (int i = 0; i < PE_RE_DOOR_MODELS; i++) s_door_mesh[i].texture = NULL, s_door_mesh[i].texture_failed = 0;
-    memset(s_texture_by_kind, 0, sizeof s_texture_by_kind);
+        if (s_field_textures[i].model) pe_tex_drop(&s_field_textures[i].hold);
+    memset(s_field_textures, 0, sizeof s_field_textures);
+    pe_re_tex_clear(&s_texture_slots);
     memset(s_texture_failed, 0, sizeof s_texture_failed);
 }
+
 static int ledge_camera(void) {
     PeImpImageSet *set = NULL;
     char why[160];
@@ -2266,32 +2281,32 @@ static int field_texture_hold(FieldTexture *texture) {
     return 1;
 }
 
-/* `model`'s atlas in a free slot, held in texture memory. NULL (logged) when it doesn't fit. */
-static FieldTexture *upload_model_texture(const PeImpModel *model, const char *label) {
+/* `model`'s atlas in a free slot, held in texture memory. No reference (logged) when it doesn't fit. */
+static PeReTexRef upload_model_texture(const PeImpModel *model, const char *label) {
+    const PeReTexRef none = {0, 0};
     if (model->w > FIELD_TEX_WORDS * 4 || model->h > FIELD_TEX_HEIGHT * 2 || !model->pal_rows || model->pal_rows > FIELD_CLUT_ROWS) {
         pe_mod_log("pe_re_play", "%s texture exceeds the field atlas dimensions", label);
-        return NULL;
+        return none;
     }
-    FieldTexture *texture = NULL;
-    for (int slot = 0; slot < FIELD_TEXTURE_SLOTS && !texture; slot++)
-        if (!s_field_textures[slot].model) texture = &s_field_textures[slot];
+    PeReTexRef ref = pe_re_tex_take(&s_texture_slots, FIELD_TEXTURE_SLOTS);
+    FieldTexture *texture = field_texture_of(ref);
     if (!texture) {
         pe_mod_log("pe_re_play", "No field texture slot for %s", label);
-        return NULL;
+        return none;
     }
     *texture = (FieldTexture){.model = model, .columns = (model->w + 127) / 128};
     snprintf(texture->label, sizeof texture->label, "%s", label);
-    if (field_texture_hold(texture)) return texture;
-    release_field_texture_slot(texture);
-    return NULL;
+    if (!field_texture_hold(texture)) release_field_texture_ref(&ref);
+    return ref;
 }
 
-/* 1 while `texture` is in texture memory. When the host has taken it back (PE's room ended), it is held
- * again; when that's refused the slot is freed and 0 returned: the caller forgets it. */
-static int field_texture_ready(FieldTexture *texture) {
-    if (pe_tex_held(&texture->hold) || field_texture_hold(texture)) return 1;
-    release_field_texture_slot(texture);
-    return 0;
+/* `ref`'s texture, in texture memory. When the host has taken it back (PE's room ended), it is held
+ * again. NULL when it has been let go or is refused; `ref` is then none. */
+static FieldTexture *field_texture_ready(PeReTexRef *ref) {
+    FieldTexture *texture = field_texture_of(*ref);
+    if (texture && (pe_tex_held(&texture->hold) || field_texture_hold(texture))) return texture;
+    release_field_texture_ref(ref);
+    return NULL;
 }
 
 static void prepare_field_texture(void) {
@@ -2300,13 +2315,13 @@ static void prepare_field_texture(void) {
         if (!show_placement_mesh(placement)) continue;
         const unsigned kind = placement->kind;
         const PeImpModel *model = &s_field_mesh[kind].model;
-        if (s_texture_by_kind[kind] && !field_texture_ready(s_texture_by_kind[kind]))
-            s_texture_by_kind[kind] = NULL, s_texture_failed[kind] = 1;
-        if (s_texture_by_kind[kind] || s_texture_failed[kind] || !model->parts) continue;
+        if (field_texture_of(s_texture_by_kind[kind]) && !field_texture_ready(&s_texture_by_kind[kind]))
+            s_texture_failed[kind] = 1;
+        if (field_texture_of(s_texture_by_kind[kind]) || s_texture_failed[kind] || !model->parts) continue;
         char label[16];
         snprintf(label, sizeof label, "EM%02x", kind);
         s_texture_by_kind[kind] = upload_model_texture(model, label);
-        s_texture_failed[kind] = !s_texture_by_kind[kind];
+        s_texture_failed[kind] = !field_texture_of(s_texture_by_kind[kind]);
     }
 }
 
@@ -2605,7 +2620,7 @@ static void draw_shadows(RenderNativeTag *ordering, int slot, unsigned shade) {
 }
 
 static void free_model_slot(FieldModelSlot *m) {
-    if (m->texture) release_field_texture_slot(m->texture);
+    release_field_texture_ref(&m->texture);
     free(m->swap_pal);
     pe_imp_model_free(&m->model);
     memset(m, 0, sizeof *m);
@@ -2650,16 +2665,18 @@ static void load_model_slot(FieldModelSlot *m, const char *asset, const char *wh
 /* Door `i`'s model, loaded when its asset changes. */
 static void load_door_mesh(int i, const char *asset) { load_model_slot(&s_door_mesh[i], asset, "Door model", i); }
 
-/* Slot `m`'s texture, uploaded on its first draw (and again if the texture memory took it back). */
-static const struct FieldTexture *model_slot_texture(FieldModelSlot *m, const char *what, int i) {
-    if (m->texture && !field_texture_ready(m->texture)) m->texture = NULL, m->texture_failed = 1;
-    if (!m->texture && !m->texture_failed) {
+/* Slot `m`'s texture, uploaded on its first draw (and again if it was let go, or the texture memory took
+ * it back). Every catalog model drawn rigid gets its texture here. Good for this frame only. */
+static const FieldTexture *model_slot_texture(FieldModelSlot *m, const char *what, int i) {
+    if (field_texture_of(m->texture) && !field_texture_ready(&m->texture))
+        m->texture_failed = pe_re_tex_failure(&s_texture_slots);
+    if (!field_texture_of(m->texture) && !pe_re_tex_failed(&s_texture_slots, m->texture_failed)) {
         char label[32];
         snprintf(label, sizeof label, "%s %d", what, i);
         m->texture = upload_model_texture(m->swap_pal ? &m->swap_model : &m->model, label);
-        m->texture_failed = !m->texture;
+        if (!field_texture_of(m->texture)) m->texture_failed = pe_re_tex_failure(&s_texture_slots);
     }
-    return m->texture;
+    return field_texture_of(m->texture);
 }
 
 /* Get slot `m`'s swapped colours ready for object `o` (pe_re_scene_object.h): its texture held again
@@ -2680,8 +2697,8 @@ static int model_slot_swap_row(FieldModelSlot *m, const PeReSceneObject *o, unsi
             memcpy(pal[model->pal_rows + k], model->pal[from], sizeof *pal);
             memcpy(pal[model->pal_rows + k], &model->pal[from][16 * k], 16 * sizeof(uint16_t));
         }
-        if (m->texture) release_field_texture_slot(m->texture);
-        m->texture = NULL, m->texture_failed = 0;
+        release_field_texture_ref(&m->texture);
+        m->texture_failed = 0;
         free(m->swap_pal);
         m->swap_pal = pal, m->swap_from = from, m->swap_rows = want;
         m->swap_model = *model;
@@ -2697,14 +2714,7 @@ static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade
         const int i = door->index;
         if (i >= PE_RE_DOOR_MODELS || !s_door_mesh[i].loaded) continue;
         const PeImpModel *model = &s_door_mesh[i].model;
-        if (s_door_mesh[i].texture && !field_texture_ready(s_door_mesh[i].texture))
-            s_door_mesh[i].texture = NULL, s_door_mesh[i].texture_failed = 1;
-        if (!s_door_mesh[i].texture && !s_door_mesh[i].texture_failed) {
-            char label[24];
-            snprintf(label, sizeof label, "door model %d", i);
-            s_door_mesh[i].texture = upload_model_texture(model, label);
-            s_door_mesh[i].texture_failed = !s_door_mesh[i].texture;
-        }
+        const FieldTexture *texture = model_slot_texture(&s_door_mesh[i], "door model", i);
         const int16_t angle[3] = {door->dir_x, door->dir_y, door->dir_z};
         PeM3 rm;
         re2_rotation(angle, rm);
@@ -2742,7 +2752,6 @@ static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade
                         const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
                         unsigned clut, u_shift = 0;
                         FieldFacePlace place;
-                        const FieldTexture *texture = s_door_mesh[i].texture;
                         if (texture && field_face_texture(model, f, v, s_door_mesh[i].first_page, s_door_mesh[i].first_palette,
                                                           texture, &clut, &place, 0, &u_shift)) {
                             const unsigned u_offset = place.u, v_offset = place.v;
@@ -3028,12 +3037,7 @@ static void draw_door_scene(RenderNativeTag *ordering, int slot) {
         if (i >= PE_RE_DOOR_MODELS || !s_door_mesh[i].loaded) continue;
         const PeImpModel *model = &s_door_mesh[i].model;
         if (door->model >= model->parts) continue;
-        if (!s_door_mesh[i].texture && !s_door_mesh[i].texture_failed) {
-            char label[24];
-            snprintf(label, sizeof label, "door model %d", i);
-            s_door_mesh[i].texture = upload_model_texture(model, label);
-            s_door_mesh[i].texture_failed = !s_door_mesh[i].texture;
-        }
+        const FieldTexture *texture = model_slot_texture(&s_door_mesh[i], "door model", i);
         const int16_t angle[3] = {door->dir_x, door->dir_y, door->dir_z};
         PeM3 rm;
         re2_rotation(angle, rm);
@@ -3076,7 +3080,6 @@ static void draw_door_scene(RenderNativeTag *ordering, int slot) {
             const uint32_t key = rank << 16 | far;        /* the order they're drawn in */
             unsigned clut, u_shift = 0;
             FieldFacePlace place;
-            const FieldTexture *texture = s_door_mesh[i].texture;
             if (texture && field_face_texture(model, f, corner, s_door_mesh[i].first_page, s_door_mesh[i].first_palette,
                                               texture, &clut, &place, 0, &u_shift)) {
                 const unsigned u_offset = place.u, v_offset = place.v;
@@ -3319,7 +3322,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                         FieldFacePlace place;
                         const unsigned first_page = s_field_mesh[p->kind].first_page;
                         const unsigned first_palette = s_field_mesh[p->kind].first_palette;
-                        const FieldTexture *texture = s_texture_by_kind[p->kind];
+                        const FieldTexture *texture = field_texture_of(s_texture_by_kind[p->kind]);
                         unsigned u_shift = 0;
                         if (texture && field_face_texture(model, f, v, first_page, first_palette, texture, &clut, &place,
                                                           kendo_alternate_part(p, b), &u_shift)) {
@@ -3473,9 +3476,9 @@ static void draw_part_fx(RenderNativeTag *ordering, int slot, unsigned shade) {
         const u8 tb = (u8)((unsigned)lit[2] * shade / 255u);
         const unsigned first_page = s_field_mesh[pf->kind].first_page;
         const unsigned first_palette = s_field_mesh[pf->kind].first_palette;
-        if (s_texture_by_kind[pf->kind] && !field_texture_ready(s_texture_by_kind[pf->kind]))
-            s_texture_by_kind[pf->kind] = NULL, s_texture_failed[pf->kind] = 1;
-        const FieldTexture *texture = s_texture_by_kind[pf->kind];
+        if (field_texture_of(s_texture_by_kind[pf->kind]) && !field_texture_ready(&s_texture_by_kind[pf->kind]))
+            s_texture_failed[pf->kind] = 1;
+        const FieldTexture *texture = field_texture_of(s_texture_by_kind[pf->kind]);
         int emitted = 0;
         for (int quad = 0; quad < 2; quad++) {
             const PeImpFace *faces = quad ? part->quad : part->tri;

@@ -139,11 +139,12 @@ enum { PE_IMP_SOUND_EDT0 = PE_IMP_LOGIC_TAG('E', 'D', 'T', '0'), PE_IMP_SOUND_VA
 
 /* ExeTables: number tables the game keeps in its executable, found there by their fingerprint (each
  * table's length, byte sum and 64-bit FNV-1a hash) so no copy of them is carried, stored as the
- * RoomLogic record "exetables". `game` as above, the rest 0. Sections, each present only when found:
+ * RoomLogic record PE_IMP_EXE_TABLES_ID. `game` as above, the rest 0. Sections, each present only when found:
  *   LRVT  RE2 SND.C LRVT: the far side's volume by angle (128 bytes, then the byte after it, which
  *         Snd_se_3D reads at the edge)
  *   PANV  RE2 SND.C PANVT: what distance takes off both sides (128 bytes)
  *   DIVP  RE2 MIZU_SYS.C Div_prim_coord: the water ripple's 13 pieces, 8 bytes each (104 bytes) */
+#define PE_IMP_EXE_TABLES_ID "tables/exe"      /* as emitted; "<game>:" goes before it to look it up */
 enum { PE_IMP_EXE_LRVT = PE_IMP_LOGIC_TAG('L', 'R', 'V', 'T'), PE_IMP_EXE_PANV = PE_IMP_LOGIC_TAG('P', 'A', 'N', 'V'),
        PE_IMP_EXE_DIVP = PE_IMP_LOGIC_TAG('D', 'I', 'V', 'P') };
 

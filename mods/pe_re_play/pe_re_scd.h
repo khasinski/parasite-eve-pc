@@ -156,7 +156,7 @@ typedef struct { uint8_t wave, vol; int8_t semis; } PeReSeTone;
 unsigned pe_re_se_tones(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
                         PeReSeTone out[8]);
 
-/* Number tables from the player's own RE2 executable (the importer's "exetables"): SND.C LRVT (and the
+/* Number tables from the player's own RE2 executable (the importer's PE_IMP_EXE_TABLES_ID): SND.C LRVT (and the
  * byte after it, which Snd_se_3D reads at the edge), PANVT and MIZU_SYS.C Div_prim_coord. */
 typedef struct {
     uint8_t lrvt[129], panvt[128];

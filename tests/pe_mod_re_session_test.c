@@ -21,6 +21,7 @@
 #include "pe_re_feedback.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
+#include "pe_re_tex_slots.h"
 #include "pe_re_title.h"
 #include "pe_src_re2.h"
 #include "pe_trip_result.h"
@@ -2338,6 +2339,29 @@ static void test_floor_surface_footsteps(void) {
     free(logic);
 }
 
+/* The field's texture table cleared under its users (a fight, a new room): each reference reads as gone,
+ * also once its slot is someone else's, and letting go of a stale one leaves the new owner alone. */
+static void test_texture_slots(void) {
+    static PeReTexSlots t;
+    const PeReTexRef none = {0, 0};
+    CHECK(pe_re_tex_slot(&t, none) == -1);
+    const PeReTexRef prop = pe_re_tex_take(&t, 2), foe = pe_re_tex_take(&t, 2);
+    CHECK(pe_re_tex_slot(&t, prop) == 0 && pe_re_tex_slot(&t, foe) == 1);
+    CHECK(!pe_re_tex_take(&t, 2).serial);                  /* full */
+    const uint32_t failure = pe_re_tex_failure(&t);
+    CHECK(pe_re_tex_failed(&t, failure) && !pe_re_tex_failed(&t, 0));
+    pe_re_tex_clear(&t);                                   /* the crash in 1-1A: prop drawn after this */
+    CHECK(pe_re_tex_slot(&t, prop) == -1 && pe_re_tex_slot(&t, foe) == -1);
+    CHECK(!pe_re_tex_failed(&t, failure) && !pe_re_tex_failed(&t, 0));   /* there's room: asks again */
+    const PeReTexRef next = pe_re_tex_take(&t, 2);
+    CHECK(pe_re_tex_slot(&t, next) == 0 && pe_re_tex_slot(&t, prop) == -1);
+    pe_re_tex_drop(&t, prop);
+    CHECK(pe_re_tex_slot(&t, next) == 0);
+    pe_re_tex_drop(&t, next);
+    CHECK(pe_re_tex_slot(&t, next) == -1);
+    printf("ok: texture references go stale, never dangle\n");
+}
+
 static void test_map_screen(void) {
     PeReSession s;
     memset(&s, 0, sizeof s);
@@ -4125,7 +4149,7 @@ static void test_sound_3d(void) {
 static void test_disc_exe_tables(void) {
     PeImpRoomLogic *l = NULL;
     char why[120] = "";
-    const int missing = pe_imp_catalog_roomlogic(s_store, "re2:exetables", &l, why, sizeof why) || !l;
+    const int missing = pe_imp_catalog_roomlogic(s_store, "re2:" PE_IMP_EXE_TABLES_ID, &l, why, sizeof why) || !l;
     CHECK(!missing);
     if (missing) {
         printf("FAIL: none of RE2's tables were found in this disc's program (%s)\n", why);
@@ -4803,6 +4827,7 @@ int main(int argc, char **argv) {
     test_espr3d_effects();
     test_room_light_sampling();
     test_floor_surface_footsteps();
+    test_texture_slots();
     test_map_screen();
     test_vibration();
     test_extreme_placements();

@@ -54,8 +54,8 @@ static int read_exe(const uint8_t *data, uint32_t size, const char *path, PeImpS
     PeImpRoomLogic *l = pe_imp_logic_finish(b);
     if (!l) { snprintf(why, n, "out of memory"); return -1; }
     if (!found) { free(l); return 0; }               /* not this executable */
-    if (pe_imp_emit(sink, PE_IMP_ROOMLOGIC, "exetables", "Executable tables", l)) {
-        snprintf(why, n, "couldn't catalog exetables");
+    if (pe_imp_emit(sink, PE_IMP_ROOMLOGIC, PE_IMP_EXE_TABLES_ID, "Executable tables", l)) {
+        snprintf(why, n, "couldn't catalog " PE_IMP_EXE_TABLES_ID);
         return -1;
     }
     return 0;
@@ -63,6 +63,6 @@ static int read_exe(const uint8_t *data, uint32_t size, const char *path, PeImpS
 
 const PeImpReader g_re2_exe_tables_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)}, .game = "re2", .platform = "ps1",
-    .format = "exe-tables", .version = 1, .produces = PE_IMP_ROOMLOGIC, .match = "S???_???.??",
+    .format = "exe-tables", .version = 2, .produces = PE_IMP_ROOMLOGIC, .match = "S???_???.??",
     .tags = "tables", .read = read_exe
 };
