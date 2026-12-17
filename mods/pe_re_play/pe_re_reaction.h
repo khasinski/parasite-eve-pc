@@ -16,25 +16,28 @@
 #define PE_RE_REACT_NONE 0xFFu
 
 enum { PE_RE_REACT_FOE_SUB1, PE_RE_REACT_PLAYER_OWN };
+enum { PE_RE_REACT_END_NONE, PE_RE_REACT_END_HOLD, PE_RE_REACT_END_LOOP };
 
-/* One state's clips: for enemies of kinds lo..hi (any kind for 0..0xFF), from the enemy's second sub
- * move set (handed to the player, as a grab hands it) or the player's own moves. `first` plays once,
- * then `then`; [0] from the front, [1] from behind. With no `then`, the last frame holds when
- * `hold_end` is set, else the state shows nothing more (the host's own pose comes back). */
+/* One state's clips: for enemies of kinds lo..hi (any kind for 0..0xFF) whose type word, masked with
+ * type_mask, is type_is; from the enemy's second sub move set (handed to the player, as a grab hands it)
+ * or the player's own moves. The moves play one after another, [0] from the front, [1] from behind (up to
+ * 3, PE_RE_REACT_NONE ends them), and then `end`: the last over and over, its last frame held, or nothing
+ * more (the host's own pose comes back). */
 typedef struct PeReReactRule {
     int state;
     uint8_t lo, hi;
+    uint16_t type_mask, type_is;
     uint8_t bank;
-    uint8_t first[2], then[2];
-    uint8_t loop_then, hold_end;
+    uint8_t move[2][3];
+    uint8_t end;
 } PeReReactRule;
 
 typedef struct PeReReactRules {
     const char *game;                       /* "re2" */
     const PeReReactRule *rule;              /* first match wins */
     size_t rules;
-    /* the asset holding a set: an enemy kind's second sub set, or the player's own moves */
-    int (*asset)(int bank, unsigned kind, unsigned player, char *out, size_t size);
+    /* the asset holding a set: a model's second sub set, or the player's own moves */
+    int (*asset)(int bank, unsigned model, unsigned player, char *out, size_t size);
 } PeReReactRules;
 
 extern const PeReReactRules pe_re_react_re2_rules;
@@ -51,9 +54,16 @@ typedef int (*PeReClipLength)(void *ctx, const char *asset, unsigned move);
 
 const PeReReactRules *pe_re_react_rules(const char *game);
 
-/* The clip that shows the player in `st` (the enemy's kind `kind`, -1 unknown), the player being the
- * game's player `player`. 1 with *out set, 0 when the game has none (or its clip isn't imported). */
-int pe_re_player_reaction(const char *game, const PeRePlayerState *st, int kind, unsigned player,
+/* The enemy holding (or killing) the player: its kind (-1 unknown), its type word, and the model whose
+ * move sets it plays (another's where it borrows them, 0: its own kind's). */
+typedef struct PeReReactFoe {
+    int kind;
+    unsigned type, model;
+} PeReReactFoe;
+
+/* The clip that shows the player in `st` by `foe` (NULL: unknown), the player being the game's player
+ * `player`. 1 with *out set, 0 when the game has none (or its clip isn't imported). */
+int pe_re_player_reaction(const char *game, const PeRePlayerState *st, const PeReReactFoe *foe, unsigned player,
                           PeReClipLength length, void *ctx, PeRePlayerClip *out);
 
 #endif

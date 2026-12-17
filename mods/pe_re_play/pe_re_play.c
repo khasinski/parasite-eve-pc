@@ -427,10 +427,17 @@ static int api_battle_player_state(const PeRePlayerState *st) {
         end_reaction();
         return 0;
     }
-    const int kind = st->foe_slot >= 0 && st->foe_slot < 256 ? api_battle_foe_kind((uint8_t)st->foe_slot) : -1;
+    PeReReactFoe foe = {-1, 0, 0};
+    for (int i = 0; st->foe_slot >= 0 && i < s_nenemies; i++)
+        if (s_enemies[i].slot == st->foe_slot) {
+            foe.kind = s_enemies[i].kind, foe.type = s_enemies[i].behaviour;
+            if (s_enemies[i].slot < 16 && s_session.run.works[2 + s_enemies[i].slot][PE_RE_MEMBER_ID])
+                foe.model = pe_re_scd_clip_model(&s_session.run, s_enemies[i].slot, PE_RE_CLIP_SUB1);
+            break;
+        }
     const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
     PeRePlayerClip clip;
-    if (!pe_re_player_reaction(s_session.game->game, st, kind, player, reaction_length, NULL, &clip)) {
+    if (!pe_re_player_reaction(s_session.game->game, st, &foe, player, reaction_length, NULL, &clip)) {
         end_reaction();
         return 0;
     }

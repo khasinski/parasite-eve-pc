@@ -4501,42 +4501,64 @@ static void test_re2_rig_mapping(void) {
 
 /* Aya's own clips in a battle (pe_re_reaction.c, RE2's rules): a zombie's hold from the front plays its
  * second sub set's move 0 once then 1 over and over, from behind 3 then 4; let go 2 or 5, then nothing;
- * killed while held 13 then 14 (15, 16 behind); killed otherwise her own move 2, lying still at its
- * end. A dog's hold has no RE2 clip here; a game with no rules shows nothing. */
+ * a lying zombie's (type bit 1) 6, 7, 8 and 10, 11, 12; killed while held 13 then 14 (15, 16 behind);
+ * killed otherwise her own move 2, lying still at its end. A borrowed set is the lender's. Roaches: 0
+ * then 1; plants: 0 then 1, let go 4, killed 2 held. A dog's hold has no RE2 clip; a game with no rules
+ * shows nothing. */
 static int fake_length(void *ctx, const char *asset, unsigned move) {
     (void)ctx;
     if (strstr(asset, "/moves")) return move == 2 ? 40 : 0;
-    if (strcmp(asset, "re2:enemy/em10/sub1")) return 0;
+    if (strcmp(asset, "re2:enemy/em10/sub1") && strcmp(asset, "re2:enemy/em29/sub1") &&
+        strcmp(asset, "re2:enemy/em2e/sub1"))
+        return 0;
     return move < 17 ? 10 + (int)move : 0;
 }
 static void test_player_reaction(void) {
     PeRePlayerState st = {sizeof st, PE_RE_PLAYER_HELD, 3, 0, 0};
+    PeReReactFoe zombie = {0x10, 0, 0}, lying = {0x10, 1, 0}, lent = {0x15, 0, 0x10};
     PeRePlayerClip c;
-    CHECK(pe_re_player_reaction("re2", &st, 0x10, 0, fake_length, NULL, &c));
+    CHECK(pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c));
     CHECK(!strcmp(c.asset, "re2:enemy/em10/sub1") && c.move == 0 && c.frame == 0 && !c.loop);
     st.frames = 9;
-    CHECK(pe_re_player_reaction("re2", &st, 0x10, 0, fake_length, NULL, &c) && c.move == 0 && c.frame == 9);
+    CHECK(pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c) && c.move == 0 && c.frame == 9);
     st.frames = 10 + 11 + 3;      /* move 0 is 10 frames, move 1 is 11: the second round of the struggle */
-    CHECK(pe_re_player_reaction("re2", &st, 0x10, 0, fake_length, NULL, &c) && c.move == 1 && c.loop && c.frame == 3);
+    CHECK(pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c) && c.move == 1 && c.loop && c.frame == 3);
+    CHECK(pe_re_player_reaction("re2", &st, &lent, 0, fake_length, NULL, &c) && !strcmp(c.asset, "re2:enemy/em10/sub1"));
+    st.frames = 16 + 2;           /* lying: 6 is 16 frames, then 7 */
+    CHECK(pe_re_player_reaction("re2", &st, &lying, 0, fake_length, NULL, &c) && c.move == 7 && c.frame == 2 && c.loop);
     st.behind = 1, st.frames = 14;
-    CHECK(pe_re_player_reaction("re2", &st, 0x10, 0, fake_length, NULL, &c) && c.move == 4 && c.frame == 1);
+    CHECK(pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c) && c.move == 4 && c.frame == 1);
+    CHECK(pe_re_player_reaction("re2", &st, &lying, 0, fake_length, NULL, &c) && c.move == 10 && c.frame == 14);
     st.state = PE_RE_PLAYER_LET_GO, st.frames = 2;
-    CHECK(pe_re_player_reaction("re2", &st, 0x10, 0, fake_length, NULL, &c) && c.move == 5 && c.frame == 2);
+    CHECK(pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c) && c.move == 5 && c.frame == 2);
+    CHECK(pe_re_player_reaction("re2", &st, &lying, 0, fake_length, NULL, &c) && c.move == 12);
     st.frames = 15;               /* move 5 is over: back to her own pose */
-    CHECK(!pe_re_player_reaction("re2", &st, 0x10, 0, fake_length, NULL, &c));
+    CHECK(!pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c));
     st.state = PE_RE_PLAYER_DIED_HELD, st.behind = 0, st.frames = 23 + 30;
-    CHECK(pe_re_player_reaction("re2", &st, 0x10, 0, fake_length, NULL, &c) && c.move == 14 && c.loop && c.frame == 30 % 24);
+    CHECK(pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c) && c.move == 14 && c.loop && c.frame == 30 % 24);
+    CHECK(pe_re_player_reaction("re2", &st, &lying, 0, fake_length, NULL, &c) && c.move == 14);
+    const PeReReactFoe licker = {0x22, 0, 0}, dog = {0x20, 0, 0}, roach = {0x29, 0, 0}, plant = {0x2E, 0, 0};
     st.state = PE_RE_PLAYER_DIED, st.frames = 100;
-    CHECK(pe_re_player_reaction("re2", &st, 0x2A, 1, fake_length, NULL, &c));
+    CHECK(pe_re_player_reaction("re2", &st, &licker, 1, fake_length, NULL, &c));
     CHECK(!strcmp(c.asset, "re2:player/claire/moves") && c.move == 2 && c.frame == 39 && !c.loop);
-    st.state = PE_RE_PLAYER_DIED_HELD;   /* held by an enemy RE2's rules have no hold clips for: her own death */
-    CHECK(pe_re_player_reaction("re2", &st, 0x20, 12, fake_length, NULL, &c) && !strcmp(c.asset, "re2:player/hunk/moves"));
+    CHECK(pe_re_player_reaction("re2", &st, NULL, 0, fake_length, NULL, &c) && !strcmp(c.asset, "re2:player/leon/moves"));
+    st.state = PE_RE_PLAYER_DIED_HELD;   /* held by an enemy RE2's rules have no kill clips for: her own death */
+    CHECK(pe_re_player_reaction("re2", &st, &roach, 12, fake_length, NULL, &c) && !strcmp(c.asset, "re2:player/hunk/moves"));
+    CHECK(pe_re_player_reaction("re2", &st, &plant, 0, fake_length, NULL, &c) && c.move == 2 && c.frame == 11 && !c.loop);
+    st.state = PE_RE_PLAYER_HELD, st.frames = 10 + 11 * 5 + 4, st.behind = 1;
+    CHECK(pe_re_player_reaction("re2", &st, &roach, 0, fake_length, NULL, &c) && c.move == 1 && c.frame == 4 && c.loop);
+    CHECK(pe_re_player_reaction("re2", &st, &plant, 0, fake_length, NULL, &c) && !strcmp(c.asset, "re2:enemy/em2e/sub1") &&
+          c.move == 1);
+    st.state = PE_RE_PLAYER_LET_GO, st.frames = 3;
+    CHECK(pe_re_player_reaction("re2", &st, &plant, 0, fake_length, NULL, &c) && c.move == 4 && c.frame == 3);
+    CHECK(!pe_re_player_reaction("re2", &st, &roach, 0, fake_length, NULL, &c));
     st.state = PE_RE_PLAYER_HELD, st.frames = 0;
-    CHECK(!pe_re_player_reaction("re2", &st, 0x20, 0, fake_length, NULL, &c));
-    CHECK(!pe_re_player_reaction("re2", &st, 0x11, 0, fake_length, NULL, &c));   /* em11's set not imported */
-    CHECK(!pe_re_player_reaction("re3", &st, 0x10, 0, fake_length, NULL, &c));
+    CHECK(!pe_re_player_reaction("re2", &st, &dog, 0, fake_length, NULL, &c));
+    const PeReReactFoe other = {0x11, 0, 0};
+    CHECK(!pe_re_player_reaction("re2", &st, &other, 0, fake_length, NULL, &c));   /* em11's set not imported */
+    CHECK(!pe_re_player_reaction("re3", &st, &zombie, 0, fake_length, NULL, &c));
     st.state = PE_RE_PLAYER_FREE;
-    CHECK(!pe_re_player_reaction("re2", &st, 0x10, 0, fake_length, NULL, &c));
+    CHECK(!pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c));
 }
 
 int main(int argc, char **argv) {

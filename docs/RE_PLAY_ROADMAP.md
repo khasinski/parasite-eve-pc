@@ -88,7 +88,10 @@ Replace the encounter-specific stand-ins with the enemies' own routines. Detail:
 - [x] Aya held, struggling, let go and killed in fights plays Leon's and Claire's own
       clips (zombie holds front and behind, death while held, her own death),
       by per-game rules (`pe_re_reaction.c`, battle_player_state; RE_PLAY_BATTLES.md
-      D37). Not yet: crawling zombies, other enemies' holds, knock-downs.
+      D37). Lying zombies' holds, the roaches clinging and the plants' catch follow
+      (D38; the plants' catch is now a hold in the fight). Not yet: knock-downs and
+      throws (dogs, lickers, Mr. X, the Super Tyrant, G, the Alligator), and the
+      grabs' blood, sounds and vibration.
 
 ## 4. Draw what the scripts set (PE1 renderer)
 
@@ -245,6 +248,17 @@ Needs a machine with the RE2 discs (the Windows setup). Nothing here is new code
       Claire XA voices, `3` core effect banks), `33/33` fired SE cues and `4/4`
       disc-player XA cues resolved with 0 missing on both Disc 1 and Disc 2.
 - [ ] Common effect assets labelled against retail frames (RE2_SCENE_SCRIPTS.md).
+- [ ] Aya's grab and death clips (RE_PLAY_BATTLES.md D37, D38). What the tests cover:
+      `test-mod-re-session` (`test_player_reaction`) checks the game-neutral rules: which
+      move set and moves each state picks for standing and lying zombies, front and
+      behind, the roaches and the plants, a borrowed move set, her own death, and that
+      a missing clip, an enemy with no rules or a game with no rules shows nothing.
+      What no test covers yet: the fight's side (`pe_enemy_battle.c`: when she counts
+      as held, let go or killed, her facing, the plants' hold timer and squeezes) runs
+      only inside Parasite Eve, and nothing here has an automated check for it; and
+      whether the clips show at all needs the RE2 move sets imported and the room shown
+      behind the fight. Check on the disc with the playtest lines in RE_PLAY_PLAYTEST.md
+      ("Held by a zombie", "Killed", "Held by roaches or a plant").
 
 ## 7. Portability clean-up
 

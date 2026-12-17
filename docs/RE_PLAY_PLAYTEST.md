@@ -260,8 +260,14 @@ and while she walks about with **Wardrobe > Weapon looks while walking** on.
       she faces it; from behind, the behind grab, facing away. When it lets go
       she plays the push-off, then her own pose again. Note how far from the
       zombie she stands (RE2 puts her against it; she stays at arm's length).
+- [ ] **Held by roaches or a plant:** with roaches on her, she plays the
+      shaking-off clip over and over until the last one drops, without turning.
+      A plant's catch pulls her in and holds her: two squeezes, then it lets her
+      go with the push-off unless she struggles free first (keep pressing keys).
+      A zombie lying on the floor grabs her with its low grab clips.
 - [ ] **Killed:** killed while a zombie holds her, she plays the death in its
-      arms over and over; killed any other way, Leon's or Claire's own death,
+      arms over and over (in a plant's catch, its own kill clip);
+      killed any other way, Leon's or Claire's own death,
       lying still at its end. Note whether PE's game over cuts it short.
 
 ## Not expected to show yet
