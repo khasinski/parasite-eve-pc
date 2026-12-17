@@ -332,6 +332,7 @@ typedef struct {
     struct { uint8_t set, flags; int16_t point[3]; uint16_t attr; int16_t turn_y, turn_z; } neck[PE_RE_LOOK_ACTORS];
     struct { uint8_t set, rgb[3]; int16_t half_x, half_z, off_x, off_z; } shadow[PE_RE_LOOK_ACTORS];   /* Kage_set */
     PeReColorCycle color_cycle[PE_RE_WORKS];   /* Obj_model_set's Cc_parts slot, Col_chg_set */
+    uint8_t item_action[32];                  /* an item zone's object model: its action byte (0 once taken) */
     PeRePartEdit part_edit[PE_RE_PART_EDITS];  /* Parts_set, the latest per (work, part, field) */
     int nparts;
     int rbj_resets;                            /* Rbj_reset: the room's models reloaded */

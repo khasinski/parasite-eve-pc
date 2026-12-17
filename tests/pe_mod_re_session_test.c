@@ -2449,6 +2449,34 @@ static void test_aot_sets(void) {
     printf("ok: Aot_set, Aot_set_4p and Door_aot_set\n");
 }
 
+/* An item zone's object model: a taken item's model is put away (Be_flg's top bit, kept as 0x8000)
+ * with its action byte cleared; an untaken one takes the action byte, and bit 2 puts it away too. */
+static void test_item_models(void) {
+    uint8_t code[3 * 0x16 + 0x1E];
+    memset(code, 0, sizeof code);
+    for (int i = 0; i < 3; i++) {
+        uint8_t *r = code + i * 0x16;
+        r[0] = 0x4e, r[1] = (uint8_t)(i + 1), r[0x12] = (uint8_t)(0x20 + i), r[0x14] = (uint8_t)(3 + i);
+        r[0x15] = i == 0 ? 5 : i == 1 ? 2 : 1;
+    }
+    uint8_t *q = code + 3 * 0x16;                          /* Item_aot_set_4p: object 6, taken */
+    q[0] = 0x69, q[1] = 4, q[0x1A] = 0x30, q[0x1C] = 6, q[0x1D] = 1;
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    pe_re_flag_set(&flags, PE_RE_FG_ITEM, 0x20, 1);
+    pe_re_flag_set(&flags, PE_RE_FG_ITEM, 0x30, 1);
+    static PeReScdRun run;
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.works[21][0] == (int16_t)0x8000 && run.looks.item_action[3] == 0);   /* taken */
+    CHECK(run.works[22][0] == (int16_t)0x8000 && run.looks.item_action[4] == 2);   /* action bit 2 */
+    CHECK(run.works[23][0] == 0 && run.looks.item_action[5] == 1);                  /* shown */
+    CHECK(run.works[24][0] == (int16_t)0x8000 && run.looks.item_action[6] == 0);   /* 4p, taken */
+    free(room);
+    printf("ok: item zones put their models away as the game does\n");
+}
+
 /* SCE1.C Obj_model_set: a second call takes a placed object off, OM_DISABLED_2 in the attribute
  * leaves OM_ENABLED clear, and the record's id, floor, type, offset and box go to the fields. */
 static void test_obj_model_set(void) {
@@ -3667,6 +3695,7 @@ int main(int argc, char **argv) {
     test_member_fields();
     test_aot_sets();
     test_obj_model_set();
+    test_item_models();
     test_message_stop();
     test_room_se_waves();
     test_bgm_control_bytes();

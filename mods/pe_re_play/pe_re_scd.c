@@ -390,6 +390,27 @@ static int voice_playing(const Vm *vm) {
                                   : pe_re_flag(vm->flags, PE_RE_FG_STATUS, PE_RE_STAT_XA_VOICE);
 }
 
+/* An item zone's object model, as the game treats it: once the item's flag is taken the model is
+ * put away and its action byte cleared; otherwise the model takes the record's action byte, and
+ * action bit 2 puts it away until the item is picked up. RE2 marks "put away" with Be_flg's top bit,
+ * which RE-Play's work keeps as 0x8000 (its words hold Be_flg's low half), so a later Obj_model_set
+ * still finds the object placed. The zone itself stays: the pickup checks the flag. */
+static void item_model(Vm *vm, const uint8_t *ins, int four) {
+    const unsigned model = ins[four ? 0x1C : 0x14], action = ins[four ? 0x1D : 0x15];
+    const unsigned flag = le16(ins + (four ? 0x1A : 0x12));
+    const unsigned group = vm->flags->work[PE_RE_WORK_STAGE] >= 4 ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM;
+    const int slot = work_slot(4, (int)model);
+    if (slot < 0) return;
+    PeReScdRun *r = vm->run;
+    if (pe_re_flag(vm->flags, group, flag)) {
+        r->works[slot][0] = (int16_t)0x8000;
+        r->looks.item_action[model] = 0;
+        return;
+    }
+    r->looks.item_action[model] = (uint8_t)action;
+    if (action & 2) r->works[slot][0] = (int16_t)0x8000;
+}
+
 static int step(Vm *vm, PeReScdTask *t);
 
 /* Super_set's Sup_val: the parent's work, or -1 for none (0x00, the identity matrix). As SCENARIO.H's
@@ -705,10 +726,12 @@ static int step(Vm *vm, PeReScdTask *t) {
         placement_roll(vm, late ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM, PE_RE_FG_EX0 + late, le16(ins + 0x12), ins[0x16]);
     }
     /* fall through */
-    case OP_ITEM_AOT_SET: case OP_ITEM_AOT_SET_4P:          /* SCE1.C Item_aot_set, Item_aot_set_4p */
+    case OP_ITEM_AOT_SET: case OP_ITEM_AOT_SET_4P: {        /* SCE1.C Item_aot_set, Item_aot_set_4p */
         zone_set(vm, ins[1], t->pc);
+        item_model(vm, ins, code == OP_ITEM_AOT_SET_4P);
         t->pc += n;
         return CONTINUE;
+    }
     case OP_CUT_REPLACE: {                                 /* Cut_replace (SCE1.C): swap two cameras in the switch zones */
         PeReScdRun *r = vm->run;
         if (!r->cut_swapped)

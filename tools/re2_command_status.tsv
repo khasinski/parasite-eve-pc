@@ -81,7 +81,7 @@
 0x4B	approximate	zones follow the swap; RE2 leaves no switch zones after swapping away the current camera until the next camera change, which is not followed
 0x4C	decompiled	ESP.C Esp_kill: id, type and the Get_matrix matrix (a position matches every work no)
 0x4D	approximate	record layout matches; drawn only in a door's scene (pe_re_door), as the door file's model Model_no (DOOR.C Door_model_init: its triangle object; DoorSort draws no quads); Be_flg as given, Sound_flg for attr2 0x800, the 0x100 ramp and the 0x400 layer change as Door_Trans and DoorSort; not copied: 0x2000's z scale, 0x20's subdivision
-0x4E	approximate	the zone as Aot_set; a taken item's flag (Item_flg, Item_flg2 from stage 5) stops the pickup when checked rather than clearing the zone's Id; the item's object model (byte 0x14, action byte 0x15) is not hidden here
+0x4E	approximate	the zone as Aot_set; the item's object model (byte 0x14) is put away once its flag (Item_flg, Item_flg2 from stage 5) is taken, else takes the action byte (0x15), whose bit 2 puts it away too, as SCE1.C. A taken item's zone keeps its Id: the pickup checks the flag, since RE-Play's script is read-only
 0x4F	decompiled	G.Key and G.Key_trg are the host's keys; the answer byte 1 for a match, 1 ^ it otherwise (an answer byte of 2 or more, not seen in scripts, would mean a stop)
 0x50	decompiled	as Sce_key_ck against the keys pressed this frame
 0x51	approximate	channel and command from the low nibbles as SND.C Snd_bgm_ctr (play, stop, replay, pause, fade out; channels past 2 skipped), and the master volume byte (idx 0) as the song's gain, the main VAB's for channel 0 and the sub VAB's for 1 and 2; a program's volume and the pan bytes have nothing to act on in a recorded song, and fade out stops at once
@@ -106,7 +106,7 @@
 0x66	decompiled	SCE2.C Plc_stop in pe_re_sce.c (the routine word swapped with 0x1404); RE-Play holds the work while the word is 4, 0x14, 0, 0
 0x67	decompiled	as Aot_set; the SCE_POINT4 write is left out (the script is read-only), the importer reads the four points by the opcode
 0x68	decompiled	as Door_aot_set, 40 bytes; SCE_POINT4 as Aot_set_4p
-0x69	approximate	as Item_aot_set with four corners (flag at 26, model byte 0x1C)
+0x69	approximate	as Item_aot_set with four corners (flag at 26, model byte 0x1C, action byte 0x1D)
 0x6A	decompiled	RE2 text on LIGHT_CUT_DATA (section 9 with the run's edits laid over); a change is kept as an edit of the room's light table
 0x6B	decompiled	as Light_pos_set; the brightness is the USHORT L[n]
 0x6C	approximate	counted; ROOM.C Replace_rdt (reloading the room objects) is not run
