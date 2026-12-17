@@ -208,6 +208,8 @@ typedef struct {
 typedef struct {
     uint8_t routine, step, bank, move, move_cnt, timer;
     int16_t spd_base[3];                       /* EM_SUB.C Spd_get's Spd_base: the travel read last */
+    int16_t spd[3];                            /* the step Spd_get gave last (Spd_x, y, z), kept between frames */
+    int16_t base[3];                           /* Base_pos: where a clip's own travel is laid from (Null_pos_set) */
 } PeReEnemyRoutine;
 
 typedef struct PeReSceneActor {
@@ -223,6 +225,10 @@ typedef struct PeReSceneActor {
     /* A direct clip's bank (PE_RE_CLIP_*): `move` counts from the start of that bank, not of the
      * actor's whole move list. own_from_player: Model_type 0x40, the own bank is the player's. */
     uint8_t clip_bank, own_from_player;
+    /* The model whose clip_bank holds the clip: `kind` itself, or for a sub bank one borrowed from
+     * another model (Sce_em_set's Model_type 0x80, or a grabber handing its sub bank to its victim);
+     * pe_re_scd_clip_model. */
+    uint8_t clip_kind;
     char bank[PE_IMP_ID_MAX];        /* the asset that holds clip_bank's moves (or the room's), when known */
     /* Plc_neck: the head's turn from the body (4096 a full turn; yaw as dir, pitch > 0 down), clamped
      * as a neck can; 0, 0 when it looks ahead. */
@@ -500,6 +506,13 @@ typedef struct {
     uint8_t partner_route_cnt, partner_way_set;
     int16_t partner_way[2];
     uint8_t em_model_type[16];                 /* Sce_em_set's Model_type: 0x40 shares the player's own bank (EM_SET.C) */
+    /* Move sets one enemy plays from another model (0 its own): per slot, the model Id whose sub bank 0
+     * and 1 it uses. SCE2.C Sce_em_set: a new model with Model_type 0x80, of the same kind as the model
+     * loaded before it, takes that one's sub banks; the same model again shares all of them. A grab
+     * hands the grabber's sub bank 1 to its victim (EM10_S0.C). em_last_* is the model loaded last in
+     * the room (Sce.C_id, C_kind; 0 none) and the sub banks it plays. */
+    uint8_t em_sub_from[16][2];
+    uint8_t em_last_id, em_last_kind, em_last_sub[2];
     /* An enemy routine a stand-in follows step by step (Mr. X's Em2a_117 and the others, the alligator's
      * Em23_ent): which (0 not begun, 0xFF over), its Routine_2, Move_no in `bank` (0xFF none), Move_cnt
      * (the frame Joint_move shows next) and Timer0. */
@@ -529,6 +542,9 @@ float pe_re_scd_effect_gain(const PeReScdRun *run);
 
 int pe_re_scene_kind(unsigned kind);
 int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max);
+/* The model Id whose `bank` (PE_RE_CLIP_*) enemy `slot` plays: its own Id, or the model a sub bank is
+ * borrowed from (PeReScdRun.em_sub_from). Hosts load the bank's moves from it. */
+unsigned pe_re_scd_clip_model(const PeReScdRun *run, unsigned slot, unsigned bank);
 int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]);
 
 /* Layer `i`'s tile this frame: 1 with its blend mode (0 half each, 1 add, 2 subtract, 3 add a quarter)

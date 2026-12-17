@@ -257,13 +257,14 @@ static void session_map_hint(void *ctx, unsigned map) {
 }
 
 /* PeReScdHost.clip_frames: the move's frame count in its set's own catalog asset (pe_src_re2_emd.c's
- * "<enemy>/own", "/sub0", "/sub1"; the room's moves for that slot), each set read once. */
+ * "<enemy>/own", "/sub0", "/sub1", a sub bank from the model it's borrowed from; the room's moves for
+ * that slot), each set read once. */
 static int clip_asset(const PeReSession *s, unsigned slot, unsigned bank, char *asset, size_t size) {
     static const char *const k_set[] = {"", "own", "sub0", "sub1"};
     if (!s->store || slot >= 16) return -1;
     if (bank == PE_RE_CLIP_ROOM) return pe_re_session_enemy_room_move(s, slot, asset, size) ? -1 : 0;
     if (bank < PE_RE_CLIP_OWN || bank > PE_RE_CLIP_SUB1) return -1;
-    snprintf(asset, size, "re2:enemy/em%02x/%s", (unsigned)(uint16_t)s->run.works[2 + slot][PE_RE_MEMBER_ID], k_set[bank]);
+    snprintf(asset, size, "re2:enemy/em%02x/%s", pe_re_scd_clip_model(&s->run, slot, bank), k_set[bank]);
     return 0;
 }
 

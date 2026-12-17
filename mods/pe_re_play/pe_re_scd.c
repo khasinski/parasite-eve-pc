@@ -322,6 +322,34 @@ static void em_set_work(int16_t *w, const uint8_t *ins) {
     w[PE_RE2_MEMBER_AT_W] = 0x1C2, w[PE_RE2_MEMBER_AT_H] = 0x5FA, w[PE_RE2_MEMBER_AT_D] = 0x1C2;
 }
 
+/* Which model's sub banks a newly placed work plays, as SCE2.C's Sce_em_set picks them, and the room's
+ * "model loaded last" moved on (PeReScdRun.em_last_*). Returns the Ids for sub bank 0 and 1 in `from`
+ * (0: its own); clears Model_type's 0x80 when the kind differs, as the game does. The kind is
+ * SCE0.C's Em_kind_search as it runs: its table walk stops after the first pair, so Id 0x10 is kind
+ * 0x10 and every other Id 0x80. */
+static void em_model_subs(PeReScdRun *r, unsigned id, uint8_t *model_type, uint8_t from[2]) {
+    if (r->em_last_id && id == r->em_last_id) {            /* the same model again: all of it shared */
+        for (int b = 0; b < 2; b++) from[b] = r->em_last_sub[b] == id ? 0 : r->em_last_sub[b];
+        return;
+    }
+    const unsigned kind = id == 0x10 ? 0x10 : 0x80;
+    if (kind != r->em_last_kind) *model_type &= 0x7F;
+    const int borrow = (*model_type & 0x80) && r->em_last_id;
+    for (int b = 0; b < 2; b++) {
+        from[b] = borrow && r->em_last_sub[b] != id ? r->em_last_sub[b] : 0;
+        r->em_last_sub[b] = (uint8_t)(from[b] ? from[b] : id);
+    }
+    r->em_last_id = (uint8_t)id, r->em_last_kind = (uint8_t)kind;
+}
+
+unsigned pe_re_scd_clip_model(const PeReScdRun *run, unsigned slot, unsigned bank) {
+    if (!run || slot >= 16) return 0;
+    const unsigned own = (uint8_t)run->works[2 + slot][PE_RE_MEMBER_ID];
+    if (bank != PE_RE_CLIP_SUB0 && bank != PE_RE_CLIP_SUB1) return own;
+    const unsigned from = run->em_sub_from[slot][bank - PE_RE_CLIP_SUB0];
+    return from ? from : own;
+}
+
 /* A zone instruction ran: it takes its id's slot. The zone that held it is gone, and so is any
  * aot_reset of that id (the game writes the new zone over the slot). */
 static void zone_set(Vm *vm, uint8_t id, uint32_t at) {
@@ -1087,6 +1115,8 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->actor_stopped[1] = r->arrived[1] = 0;
             r->partner_dest = (PeReActorDestination){0}, r->pl_motion[1] = (PeReSceneMotion){0};
             r->partner_model_type = ins[8];
+            uint8_t from[2];                               /* the partner is a model loaded in turn too */
+            em_model_subs(r, ins[3], &r->partner_model_type, from);
             em_set_work(w, ins);
             /* SPL.C Spl_Init: Type 0x400 makes it the following partner (Routine_0 1, STAT_SUB_PLAYER on, its
              * life from Dummy[0]); else it's the scene's (Routine 4 / 6, Spl_sce06), and Ada, Sherry and
@@ -1112,6 +1142,8 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->em_idle_ticks[slot - 2] = 0;
             r->em_ready[slot - 2] = 0;
             r->em_model_type[slot - 2] = ins[8];           /* SCE_EM_SET_WORK.Model_type (DOOR.H) */
+            em_model_subs(r, ins[3], &r->em_model_type[slot - 2], r->em_sub_from[slot - 2]);
+            r->em_routine[slot - 2] = (PeReEnemyRoutine){0};
             r->scene[slot - 2] = (PeReSceneMotion){0};
             r->enemy_dest[slot - 2] = (PeReActorDestination){0};
             memset(r->enemy_parts[slot - 2], 0, sizeof r->enemy_parts[slot - 2]);
@@ -1714,9 +1746,11 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .room_clip = motion->direct && (motion->bank == PE_RE_CLIP_LEGACY ? (work[PE_RE_MEMBER_SCE_FLAGS] & 8) != 0 :
                                             motion->bank == PE_RE_CLIP_ROOM),
             .loop = motion->direct && motion->loop,
-            /* a routine's clips play forward: 07/08 step back with clips of their own (SPL_SCE.C) */
-            .reverse = motion->direct && !motion->routine && (work[PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0,
+            /* a routine's clips play forward unless it runs one backwards (an enemy routine's Joint_move); 07/08
+             * step back with clips of their own (SPL_SCE.C) */
+            .reverse = motion->direct && (motion->routine ? motion->reverse : (work[PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0),
             .clip_bank = motion->direct ? motion->bank : PE_RE_CLIP_LEGACY,
+            .clip_kind = (uint8_t)pe_re_scd_clip_model(run, slot, motion->direct ? motion->bank : PE_RE_CLIP_LEGACY),
             .own_from_player = (run->em_model_type[slot] & 0x40) != 0,
             .x = (int16_t)wx, .y = (int16_t)wy, .z = (int16_t)wz,
             .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
@@ -1751,6 +1785,7 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .room_clip = pm->direct && pm->bank == PE_RE_CLIP_ROOM, .loop = pm->direct && pm->loop,
             .reverse = pm->direct && !pm->routine && (pw[PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0,
             .clip_bank = pm->direct ? pm->bank : PE_RE_CLIP_LEGACY,
+            .clip_kind = (uint8_t)pw[PE_RE_MEMBER_ID],
             .own_from_player = (run->partner_model_type & 0x40) != 0,
             .x = (int16_t)wx, .y = (int16_t)wy, .z = (int16_t)wz,
             .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
@@ -1791,7 +1826,7 @@ static int em_joint(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned
         if (!m->active || !m->direct || m->bank != bank || m->move != move)
             *m = (PeReSceneMotion){.active = 1, .direct = 1, .routine = 1, .move = (uint8_t)move,
                                    .mode = (uint8_t)bank, .bank = (uint8_t)bank, .speed = 1};
-        m->elapsed = r->move_cnt;
+        m->elapsed = r->move_cnt, m->reverse = 0;
     }
     const int known = host && host->clip_frames ? host->clip_frames(host->ctx, (unsigned)slot, bank, move) : 0;
     const unsigned frames = known > 0 ? (known > 255 ? 255u : (unsigned)known) : guess;   /* Move_cnt is a byte */
@@ -1814,14 +1849,20 @@ static void em_spd_get(PeReScdRun *run, const PeReScdHost *host, int slot, unsig
     }
     for (int k = 0; k < 3; k++) spd[k] = (int16_t)(now[k] - r->spd_base[k]), r->spd_base[k] = now[k];
 }
+/* A step in the model's frame turned by a facing into the room (RotMatrixY, ApplyMatrixSV). */
+static void em_turn_xz(int facing, const int16_t in[3], int32_t out[3]) {
+    const double a = (int16_t)facing * (acos(-1.0) / 2048.0);
+    const int32_t c = (int32_t)lround(cos(a) * 4096), sn = (int32_t)lround(sin(a) * 4096);
+    out[0] = (c * in[0] + sn * in[2]) >> 12, out[1] = in[1], out[2] = (c * in[2] - sn * in[0]) >> 12;
+}
 /* EM_SUB.C Add_speedXZ: the step turned by the body's facing (Cdir_y + muki; RotMatrix, ApplyMatrixSV). */
 static void em_add_speed_xz(PeReScdRun *run, int slot, const int16_t spd[3], int muki) {
     int16_t *w = run->works[2 + slot];
+    int32_t d[3];
     if (!spd[0] && !spd[2]) return;
-    const double a = (int16_t)(w[PE_RE_MEMBER_CDIR_Y] + muki) * (acos(-1.0) / 2048.0);
-    const int32_t c = (int32_t)lround(cos(a) * 4096), sn = (int32_t)lround(sin(a) * 4096);
-    w[PE_RE_MEMBER_POS_X] = (int16_t)(w[PE_RE_MEMBER_POS_X] + ((c * spd[0] + sn * spd[2]) >> 12));
-    w[PE_RE_MEMBER_POS_Z] = (int16_t)(w[PE_RE_MEMBER_POS_Z] + ((c * spd[2] - sn * spd[0]) >> 12));
+    em_turn_xz(w[PE_RE_MEMBER_CDIR_Y] + muki, spd, d);
+    w[PE_RE_MEMBER_POS_X] = (int16_t)(w[PE_RE_MEMBER_POS_X] + d[0]);
+    w[PE_RE_MEMBER_POS_Z] = (int16_t)(w[PE_RE_MEMBER_POS_Z] + d[2]);
 }
 /* EM_SUB2.C Mot_play: a new move number starts at frame 0 (the bank isn't compared), then Joint_move. */
 static int em_play(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned bank, unsigned move, unsigned guess) {
@@ -2121,45 +2162,18 @@ PeReZombieMode pe_re_zombie_mode(unsigned type, int routine) {
     }
 }
 
-/* EM10_S0: scripted walk uses its destination; rush and feeding use Sce_free3. */
+/* A feeding zombie placed by the room (Type 8, outside a scenario routine): the field's stand-in loop,
+ * flattened EM10/EM1F move 26 (kneeling feed). The scripted orders (Routine_0 8) are zombie_scenario's. */
 static void zombie_scene(PeReScdRun *run, int slot) {
     int16_t *work = run->works[2 + slot];
     PeReSceneMotion *motion = &run->scene[slot];
-    const int order = work[PE_RE_MEMBER_ROUTINE1], target = work[PE_RE_MEMBER_SCE_FREE3];
     const PeReZombieMode mode = pe_re_zombie_mode(work[PE_RE_MEMBER_TYPE], work[PE_RE_MEMBER_ROUTINE0]);
-    if ((mode != PE_RE_ZOMBIE_SCRIPT && mode != PE_RE_ZOMBIE_FEEDING) || run->em_dead[slot]) {
+    if (mode != PE_RE_ZOMBIE_FEEDING || run->em_dead[slot]) {
         *motion = (PeReSceneMotion){0};
         return;
     }
-    const int command = mode == PE_RE_ZOMBIE_FEEDING ? 3 : order;
-    const int has_target = target >= 0 && target < 18 && target != 2 + slot &&
-                           (target == 0 || run->works[target][0]);
-    if (command < 0 || command > 3) {
-        *motion = (PeReSceneMotion){0};
-        return;
-    }
-    /* Flattened EM10/EM1F EMD move indices: 0=walk, 4=reaching walk, 20=standing bite, 26=kneeling feed. */
-    const unsigned clip = command == 0 ? 0 : command == 1 ? (uint8_t)work[PE_RE_MEMBER_SCE_FREE0] :
-                          command == 2 ? 4 : has_target && mode == PE_RE_ZOMBIE_SCRIPT ? 20 : 26;
-    if (!motion->active || motion->move != clip)
-        *motion = (PeReSceneMotion){.active = 1, .move = clip};
+    if (!motion->active || motion->direct || motion->move != 26) *motion = (PeReSceneMotion){.active = 1, .move = 26};
     else motion->elapsed++;
-    if (command == 0 || (command >= 2 && !has_target) || mode == PE_RE_ZOMBIE_FEEDING) return;
-    const double x = command == 1 ? work[PE_RE_MEMBER_DEST_X] : run->works[target][PE_RE_MEMBER_POS_X];
-    const double z = command == 1 ? work[PE_RE_MEMBER_DEST_Z] : run->works[target][PE_RE_MEMBER_POS_Z];
-    const double dx = x - work[PE_RE_MEMBER_POS_X], dz = z - work[PE_RE_MEMBER_POS_Z];
-    const double distance = hypot(dx, dz);
-    if (distance > 1) {
-        const int dir = (int)lround(atan2(-dz, dx) * (2048.0 / acos(-1.0)));
-        work[PE_RE_MEMBER_CDIR_Y] = (int16_t)(dir & 4095);
-        const double stop = command == 2 ? 350 : 0;
-        if ((command == 1 || command == 2) && distance > stop) {
-            const double step = fmin(command == 2 ? 110 : 22, distance - stop);
-            work[PE_RE_MEMBER_POS_X] += (int16_t)lround(dx * step / distance);
-            work[PE_RE_MEMBER_POS_Z] += (int16_t)lround(dz * step / distance);
-        }
-    }
-    if (command == 2 && motion->elapsed >= 17) work[PE_RE_MEMBER_ROUTINE1] = 3;
 }
 
 /* EM10's prone states stand up when the hold flag clears. In the opening
@@ -2192,6 +2206,172 @@ static void turn_toward(int *facing, int direction, int step) {
 
 static int heading_to(double x, double z, double tx, double tz) {
     return (int)lround(atan2(-(tz - z), tx - x) * (2048.0 / acos(-1.0))) & 4095;
+}
+
+/* The travel to frame Move_cnt of the routine's move (the same three words Spd_get reads), or 0. */
+static int em_null_get(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned bank, int16_t out[3]) {
+    const PeReEnemyRoutine *r = &run->em_routine[slot];
+    return host && host->clip_speed && host->clip_speed(host->ctx, (unsigned)slot, bank, r->move, r->move_cnt, out) == 1;
+}
+/* EM_SUB.C Set_base_pos: the base a move's travel is laid from, so that this frame stays where the body
+ * stands now. Without the host's travel the base is where it stands. */
+static void em_set_base(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned bank) {
+    int16_t *w = run->works[2 + slot], sv[3] = {0, 0, 0};
+    int32_t d[3] = {0, 0, 0};
+    if (em_null_get(run, host, slot, bank, sv)) em_turn_xz(w[PE_RE_MEMBER_CDIR_Y], sv, d);
+    for (int k = 0; k < 3; k++) run->em_routine[slot].base[k] = (int16_t)(w[PE_RE_MEMBER_POS_X + k] - d[k]);
+}
+/* EM_SUB.C Null_pos_set: the body at its base plus the move's travel to this frame, turned by its facing
+ * and `turn`. Without the host's travel it stays put. */
+static void em_null_pos(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned bank, int turn) {
+    int16_t *w = run->works[2 + slot], sv[3];
+    int32_t d[3];
+    if (!em_null_get(run, host, slot, bank, sv)) return;
+    em_turn_xz(w[PE_RE_MEMBER_CDIR_Y] + turn, sv, d);
+    for (int k = 0; k < 3; k++) w[PE_RE_MEMBER_POS_X + k] = (int16_t)(run->em_routine[slot].base[k] + d[k]);
+}
+/* em_joint with the move played back to front (Joint_move's Late_flg high half), as the host draws it. */
+static int em_joint_back(PeReScdRun *run, const PeReScdHost *host, int slot, unsigned bank, unsigned move, unsigned guess) {
+    const int end = em_joint(run, host, slot, bank, move, guess);
+    if (run->scene[slot].routine) run->scene[slot].reverse = 1;
+    return end;
+}
+static void em_goto(int16_t *w, int x, int z, int step) {          /* EM_SUB.C Goto00 */
+    int facing = w[PE_RE_MEMBER_CDIR_Y];
+    turn_toward(&facing, heading_to(w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z], x, z), step);
+    w[PE_RE_MEMBER_CDIR_Y] = (int16_t)facing;
+}
+
+/* A zombie's scenario routine (Routine_0 8), RE-Play's own code for what EM10_S0.C's Em10_sce00-04 do,
+ * on the zombie's sub bank 0 (the moves EM10.C hands its scenario routines) unless named. Routine_1 is
+ * the script's order and Routine_2 the routine's step, both the work's own (a script restarts an order
+ * by zeroing Routine_2). Moves count from the bank's start, as the game numbers them.
+ * 0 stands: move 0, looping. 1 walks to Dest: its own walk (own bank; RE2 picks one of a few walks at
+ *   random as the zombie starts, RE-Play its first), turning 0x24 a frame, carried by the move's travel.
+ * 2 grabs the work in Sce_free3: move 10 toward it (travel read every other frame, the frames between
+ *   moving a quarter as far sideways) until frame 17 or the move's end; then move 24 from a base the two
+ *   share, and the victim, if an enemy work (a person), is handed this zombie's sub bank 1 and its
+ *   Routine set to 4, 0x20 (taken_person). When move 24 ends: order 3 at step 2.
+ * 3 feeds on it: move 21 backwards from a random early frame, turning toward it, then by turns a move
+ *   of 18, 19 and 20 picked at random forwards, and one backwards from frame 3.
+ * 4 falls dead: move 2 from frame 10; at its end Routine_0 7, the last frame held (RE2's dead routine,
+ *   which fades the body, isn't followed).
+ * Not done: the sounds, blood and part effects, and Be_flg/Damage_cnt bits these set. */
+static void zombie_scenario(PeReScdRun *run, const PeReScdHost *host, int slot) {
+    int16_t *w = run->works[2 + slot], *step = &w[PE_RE2_MEMBER_ROUTINE2];
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    const int target = w[PE_RE_MEMBER_SCE_FREE3];
+    int16_t *t = target >= 0 && target < PE_RE_WORKS && target != 2 + slot && run->works[target][0] ?
+                 run->works[target] : NULL;
+    const unsigned sub0 = PE_RE_CLIP_SUB0;
+    int16_t spd[3];
+    if (run->em_dead[slot]) return;
+    switch (w[PE_RE_MEMBER_ROUTINE1]) {
+    case 0:
+        if (!*step) em_set_move(r, sub0, 0, 0), *step = 1;
+        em_joint(run, host, slot, sub0, 0, EM_GUESS_FRAMES);
+        return;
+    case 1:
+        if (!*step) em_set_move(r, PE_RE_CLIP_OWN, 0, 0), *step = 1;
+        em_goto(w, w[PE_RE_MEMBER_DEST_X], w[PE_RE_MEMBER_DEST_Z], 0x24);
+        em_spd_get(run, host, slot, PE_RE_CLIP_OWN, r->move, spd);
+        em_joint(run, host, slot, PE_RE_CLIP_OWN, r->move, EM_GUESS_FRAMES);
+        em_add_speed_xz(run, slot, spd, 0);
+        return;
+    case 2:
+        if (!t) return;
+        switch (*step) {
+        case 0:
+            em_set_move(r, sub0, 10, 0), *step = 1;
+            em_goto(w, t[PE_RE_MEMBER_POS_X], t[PE_RE_MEMBER_POS_Z], 0x400);
+            r->timer = 0;
+            /* fall through */
+        case 1:
+            if (++r->timer & 1) em_spd_get(run, host, slot, sub0, 10, r->spd);
+            else r->spd[0] = (int16_t)(r->spd[0] >> 2);
+            *step = (int16_t)(*step + em_joint(run, host, slot, sub0, 10, EM_GUESS_FRAMES));
+            em_add_speed_xz(run, slot, r->spd, 0);
+            if (r->move_cnt == 17) *step = 2;
+            return;
+        case 2:
+            em_set_move(r, sub0, 24, 0), *step = 3;
+            em_set_base(run, host, slot, sub0);
+            if (target >= 2) {                             /* the victim takes the grab's moves */
+                const int v = target - 2;
+                const unsigned model = pe_re_scd_clip_model(run, (unsigned)slot, PE_RE_CLIP_SUB1);
+                t[PE_RE_MEMBER_ROUTINE0] = 4, t[PE_RE_MEMBER_ROUTINE1] = 0x20;
+                t[PE_RE2_MEMBER_ROUTINE2] = t[PE_RE2_MEMBER_ROUTINE3] = 0;
+                run->em_routine[v] = (PeReEnemyRoutine){.routine = 0xFF, .move = 0xFF};
+                memcpy(run->em_routine[v].base, r->base, sizeof r->base);
+                run->em_sub_from[v][1] = (uint8_t)(model == (uint8_t)t[PE_RE_MEMBER_ID] ? 0 : model);
+                run->enemy_dest[v] = (PeReActorDestination){0};   /* its pose stays till its routine runs */
+                run->actor_stopped[target] = 0;
+            }
+            /* fall through */
+        case 3:
+            em_null_pos(run, host, slot, sub0, 0);
+            *step = (int16_t)(*step + em_joint(run, host, slot, sub0, 24, EM_GUESS_FRAMES));
+            return;
+        default:
+            w[PE_RE_MEMBER_ROUTINE0] = 8, w[PE_RE_MEMBER_ROUTINE1] = 3, *step = 2;
+            return;
+        }
+    case 3: {
+        const unsigned roll = pe_re_esp_rnd(&run->esp) & 7, feed = 18 + roll % 3;
+        switch (*step) {
+        case 0:
+            *step = 1;
+            em_set_move(r, sub0, 21, roll);
+            /* fall through */
+        case 1:
+            if (t) em_goto(w, t[PE_RE_MEMBER_POS_X], t[PE_RE_MEMBER_POS_Z], 0x10);
+            *step = (int16_t)(*step + em_joint_back(run, host, slot, sub0, r->move, EM_GUESS_FRAMES));
+            return;
+        case 2:
+            *step = 3;
+            em_set_move(r, sub0, feed, 0);
+            /* fall through */
+        case 3:
+            *step = (int16_t)(*step + em_joint(run, host, slot, sub0, r->move, EM_GUESS_FRAMES));
+            return;
+        default:
+            em_set_move(r, sub0, feed, 3), *step = 1;
+            return;
+        }
+    }
+    case 4:
+        switch (*step) {
+        case 0:
+            em_set_move(r, sub0, 2, 10), *step = 1;
+            new_neck(run, 2 + slot, 0, 0);
+            /* fall through */
+        case 1:
+            *step = (int16_t)(*step + em_joint(run, host, slot, sub0, 2, EM_GUESS_FRAMES));
+            return;
+        default:
+            w[PE_RE_MEMBER_ROUTINE0] = 7, w[PE_RE_MEMBER_ROUTINE1] = 0, *step = 0;
+            return;
+        }
+    default:
+        return;
+    }
+}
+
+/* A person a zombie grabbed (Routine 4, 0x20): RE-Play's own code for what SPL_SCE.C's Spl_sce20 does.
+ * It plays move 13 of the sub bank 1 the grabber handed it, head straight, laid from the base the two
+ * share by the move's travel turned half a turn from its facing; at the move's end it holds the last
+ * frame. Not done: its blood effects and the darkening of its parts near the end. */
+static void taken_person(PeReScdRun *run, const PeReScdHost *host, int slot) {
+    int16_t *w = run->works[2 + slot], *step = &w[PE_RE2_MEMBER_ROUTINE2];
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    if (run->em_dead[slot] || *step > 1 || *step < 0) return;
+    if (!*step) {
+        em_set_move(r, PE_RE_CLIP_SUB1, 13, 0), *step = 1;
+        run->scene[slot] = (PeReSceneMotion){0};           /* the routine's clip replaces a script's */
+        new_neck(run, 2 + slot, 0, 0);
+    }
+    em_null_pos(run, host, slot, PE_RE_CLIP_SUB1, 0x800);
+    *step = (int16_t)(*step + em_joint(run, host, slot, PE_RE_CLIP_SUB1, 13, EM_GUESS_LONG * 2));
 }
 
 /* Spl_sce04/05/07/08/09: phase 0 (Spl_sce_mv01) turns toward the point until within 0x15E of it, which
@@ -2588,9 +2768,16 @@ static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost 
             w[PE_RE_MEMBER_TYPE] &= ~0x200;
             *motion = (PeReSceneMotion){0};
         }
+        if (w[0] && w[PE_RE_MEMBER_ID] >= 0x40 && w[PE_RE_MEMBER_ROUTINE0] == 4 && w[PE_RE_MEMBER_ROUTINE1] == 0x20) {
+            taken_person(run, host, n);                   /* a zombie has it (Spl_sce20) */
+            continue;
+        }
         if (w[0] && w[PE_RE_MEMBER_ID] >= 0x10 && w[PE_RE_MEMBER_ID] < 0x20) {
-            if (!motion->direct && !run->enemy_dest[n].owned &&
-                (w[PE_RE_MEMBER_ROUTINE0] == 8 || !zombie_rise(run, n))) zombie_scene(run, n);
+            /* a script's own clip comes first; then the scenario routine, rising, or the field's stand-in */
+            if (!(motion->direct && !motion->routine) && !run->enemy_dest[n].owned) {
+                if (w[PE_RE_MEMBER_ROUTINE0] == 8) zombie_scenario(run, host, n);
+                else if (!zombie_rise(run, n)) zombie_scene(run, n);
+            }
             continue;
         }
         /* EM2E waits for Sce_free0 before releasing this scripted Ivy. */

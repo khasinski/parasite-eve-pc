@@ -519,21 +519,24 @@ static void test_kendo_zombies(const char *store) {
         CHECK(work[PE_RE_MEMBER_POS_X] == -32000);
     }
     pe_re_scd_exec(room, &run, 2, 10);  /* the shop's window event */
-    int entered = 0, advanced = 0, fed = 0, released = 0;
-    int last_x = 0, last_z = 0;
+    int entered = 0, grabbed = 0, taken = 0, fed = 0, released = 0;
     for (int tick = 0; tick < 450; tick++) {
         pe_re_scd_tick(room, &flags, NULL, &run);
         const int16_t *work = run.works[6];  /* first zombie that attacks Kendo */
+        const PeReSceneMotion *z = &run.scene[4];
         if (run.camera == 9 && work[PE_RE_MEMBER_POS_X] > -30000) entered = 1;
-        if (work[PE_RE_MEMBER_ROUTINE0] == 8 && run.scene[4].active && run.scene[4].move == 4) {
-            if (run.scene[4].elapsed && (last_x != work[PE_RE_MEMBER_POS_X] || last_z != work[PE_RE_MEMBER_POS_Z]))
-                advanced = 1;
-            last_x = work[PE_RE_MEMBER_POS_X], last_z = work[PE_RE_MEMBER_POS_Z];
-        }
-        if (advanced && run.scene[4].active && run.scene[4].move == 20) fed = 1;
+        /* EM10_S0.C's grab on the zombie's sub bank 0: move 10 toward him, then 24 */
+        if (work[PE_RE_MEMBER_ROUTINE0] == 8 && z->direct && z->bank == PE_RE_CLIP_SUB0 && z->move == 24) grabbed = 1;
+        /* Kendo (works[2]) is handed the zombie's sub bank 1 and plays its move 13 (Spl_sce20) */
+        if (run.works[2][PE_RE_MEMBER_ROUTINE0] == 4 && run.works[2][PE_RE_MEMBER_ROUTINE1] == 0x20 &&
+            run.scene[0].direct && run.scene[0].bank == PE_RE_CLIP_SUB1 && run.scene[0].move == 13 &&
+            pe_re_scd_clip_model(&run, 0, PE_RE_CLIP_SUB1) == pe_re_scd_clip_model(&run, 4, PE_RE_CLIP_SUB1)) taken = 1;
+        if (grabbed && z->direct && z->bank == PE_RE_CLIP_SUB0 && z->move >= 18 && z->move <= 21) fed = 1;
         if (fed && work[PE_RE_MEMBER_ROUTINE0] == 1 && !(work[PE_RE_MEMBER_TYPE] & 0x4000)) released = 1;
     }
-    CHECK(entered && advanced && fed && released);
+    printf("kendo scene: entered %d, grabbed %d, Kendo taken %d, fed %d, released %d\n",
+           entered, grabbed, taken, fed, released);
+    CHECK(entered && grabbed && taken && fed && released);
     free(room);
 }
 
@@ -660,6 +663,98 @@ static void test_person_walk_clips(void) {
         CHECK(a && a->clip_bank == PE_RE_CLIP_SUB0 && a->move == 2 && !a->reverse);   /* Spl_sce06's idle */
         free(room);
     }
+}
+
+/* A scripted zombie grab (EM10_S0.C Em10_sce02, SPL_SCE.C Spl_sce20), with clips 30 frames long whose
+ * travel is 10 a frame along x (model frame): the zombie plays its sub bank 0's move 10 toward Kendo,
+ * cut at frame 17, then move 24; Kendo is handed the zombie's sub bank 1 and plays its move 13 from the
+ * base the two share, turned half a turn, holding the last frame; the zombie then feeds (18-20). */
+static int grab_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned move) {
+    (void)ctx, (void)slot, (void)bank, (void)move;
+    return 30;
+}
+static int grab_clip_speed(void *ctx, unsigned slot, unsigned bank, unsigned move, unsigned frame, int16_t out[3]) {
+    (void)ctx, (void)slot, (void)bank, (void)move;
+    out[0] = (int16_t)(10 * (int)frame), out[1] = 0, out[2] = 0;
+    return 1;
+}
+static void test_zombie_grab(void) {
+    const uint8_t code[] = {
+        0x44, 0, 0, 0x48, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,            /* Kendo, slot 0, at 0 */
+        0x44, 0, 1, 0x1f, 0, 0, 0, 0, 0, 0xff, 0xdc, 0x05, 0, 0, 0, 0, 0, 0x08, 0, 0, 0, 0,   /* zombie, x 1500, facing x- */
+        0x2e, 3, 1,                                                    /* work: enemy 1 */
+        0x34, 26, 2, 0,                                                /* Sce_free3: Kendo's work */
+        0x34, 3, 2, 0,                                                 /* Routine_1 2: grab */
+        0x34, 2, 8, 0                                                  /* Routine_0 8: the scenario routine */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    const PeReScdHost host = {.clip_frames = grab_clip_frames, .clip_speed = grab_clip_speed};
+    pe_re_scd_run(room, &flags, &host, &run);
+    CHECK(run.works[3][PE_RE_MEMBER_ROUTINE0] == 8 && run.works[3][PE_RE_MEMBER_ROUTINE1] == 2);
+    int saw10 = 0, saw24 = 0, fed = 0, taken = 0, held = 0, closer = 0, kendo_moved = 0;
+    int16_t kendo_x = 0;
+    for (int tick = 0; tick < 150; tick++) {
+        pe_re_scd_tick(room, &flags, &host, &run);
+        const PeReSceneMotion *z = &run.scene[1];
+        if (z->active && z->direct && z->bank == PE_RE_CLIP_SUB0 && z->move == 10) {
+            saw10 = 1;
+            CHECK(!saw24 && run.works[2][PE_RE_MEMBER_ROUTINE0] != 4);
+            if (run.works[3][PE_RE_MEMBER_POS_X] < 1500) closer = 1;
+        }
+        if (z->active && z->direct && z->bank == PE_RE_CLIP_SUB0 && z->move == 24) {
+            CHECK(saw10);
+            saw24 = 1;
+        }
+        if (run.works[3][PE_RE_MEMBER_ROUTINE1] == 3 && z->active && z->move >= 18 && z->move <= 21) fed = 1;
+        if (run.works[2][PE_RE_MEMBER_ROUTINE0] == 4 && run.works[2][PE_RE_MEMBER_ROUTINE1] == 0x20) {
+            if (!run.scene[0].routine) continue;                  /* its routine starts on its next frame */
+            if (!taken) kendo_x = run.works[2][PE_RE_MEMBER_POS_X];
+            else if (run.works[2][PE_RE_MEMBER_POS_X] != kendo_x) kendo_moved = 1;
+            taken = 1;
+            PeReSceneActor actors[16];
+            const int n = pe_re_scd_scene_actors(&run, actors, 16);
+            const PeReSceneActor *a = find_actor(actors, n, 0);
+            CHECK(a && a->direct && a->clip_bank == PE_RE_CLIP_SUB1 && a->move == 13 && a->clip_kind == 0x1f && !a->loop);
+            CHECK(pe_re_scd_clip_model(&run, 0, PE_RE_CLIP_SUB1) == 0x1f && pe_re_scd_clip_model(&run, 0, PE_RE_CLIP_SUB0) == 0x48);
+            if (run.works[2][PE_RE2_MEMBER_ROUTINE2] == 2) held = 1;
+        }
+    }
+    CHECK(saw10 && closer && saw24 && taken && kendo_moved && held && fed);
+    free(room);
+}
+
+/* SCE2.C Sce_em_set: a new model with Model_type 0x80 of the kind loaded before it plays that one's sub
+ * banks; the same model again shares them; another kind clears the bit (Em_kind_search: Id 0x10 kind
+ * 0x10, the rest 0x80). */
+static void test_borrowed_moves(void) {
+    const uint8_t code[] = {
+        0x44, 0, 0, 0x10, 0, 0, 0, 0, 0x00, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x44, 0, 1, 0x11, 0, 0, 0, 0, 0x80, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* kind differs: own */
+        0x44, 0, 2, 0x12, 0, 0, 0, 0, 0x80, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* borrows 0x11's */
+        0x44, 0, 3, 0x12, 0, 0, 0, 0, 0x00, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* same model: shares */
+        0x44, 0, 4, 0x13, 0, 0, 0, 0, 0x80, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* chains on: 0x11's */
+        0x44, 0, 5, 0x14, 0, 0, 0, 0, 0x00, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* own */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    pe_re_scd_run(room, &flags, NULL, &run);
+    static const uint8_t want[6] = {0x10, 0x11, 0x11, 0x11, 0x11, 0x14};
+    for (unsigned slot = 0; slot < 6; slot++) {
+        CHECK(pe_re_scd_clip_model(&run, slot, PE_RE_CLIP_SUB0) == want[slot]);
+        CHECK(pe_re_scd_clip_model(&run, slot, PE_RE_CLIP_SUB1) == want[slot]);
+        CHECK(pe_re_scd_clip_model(&run, slot, PE_RE_CLIP_OWN) == run.works[2 + slot][PE_RE_MEMBER_ID]);
+    }
+    CHECK(!(run.em_model_type[1] & 0x80) && (run.em_model_type[2] & 0x80));
+    free(room);
 }
 
 /* The partner (work 1, Em_no 0xFF) walks on Plc_dest as a person does (SCE2.C Plc_dest, Spl_sce04-06),
@@ -4474,6 +4569,8 @@ int main(int argc, char **argv) {
     test_background_scroll();
     test_cutscene_turn();
     test_person_walk_clips();
+    test_zombie_grab();
+    test_borrowed_moves();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");
     if (effect_store && *effect_store) {
         test_room_effects(effect_store);

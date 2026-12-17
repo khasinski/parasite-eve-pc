@@ -80,6 +80,11 @@ Replace the encounter-specific stand-ins with the enemies' own routines. Detail:
 - [x] The replay coverage list in RE2_SCENE_SCRIPTS.md (`1-01` Kendo, `1-09`
       crows, `2-04` Licker, `4-0A` Alligator, `7-02` Super Tyrant), verified
       passing with 0 skipped opcodes on both RE2 discs in `test-mod-re-session`.
+- [x] Scripted zombie scenes follow RE2's own steps (Routine_0 8, orders 0-4): stand,
+      walk to a point, lunge and grab, feed, die. The grab hands the victim the zombie's
+      second move set (Kendo's death in 1-01), and spawns borrow move sets the way RE2's
+      Model_type 0x80 rule does (`clip_kind`, `pe_re_scd_clip_model`). Not yet: grab
+      sounds, blood, the dead body fade, RE2's random walk style and random order.
 
 ## 4. Draw what the scripts set (PE1 renderer)
 

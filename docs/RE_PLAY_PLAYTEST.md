@@ -147,6 +147,19 @@ again once for the new move sets (the enemy reader's version went up).
       they're going, not a forward walk played in reverse.
 - [ ] Aya, when a scene backs her up, plays her walk in reverse for both back step kinds.
 
+## Zombies grabbing people in scenes (gun shop, Leon, room 101)
+
+The zombies in Kendo's scene now run RE2's own scripted zombie steps, and the grab is handed to
+Kendo with the zombie's own grab moves, as RE2 does. Before, the zombies played guessed moves
+and Kendo never got the grab, so his death didn't play.
+
+- [ ] The zombies walk in, lunge with their arms out and grab Kendo.
+- [ ] Kendo plays his death while held, lined up with the zombie, and ends lying still.
+- [ ] Kendo's legs and arms move like a person, not stretched or broken (if they look like
+      Kendo's own idle instead, the zombie's moves didn't fit his model: tell me).
+- [ ] After the grab the zombies kneel and feed on him.
+- Not expected yet: the grab's sounds, blood, and a killed zombie fading out.
+
 ## 3D sprite effects (Sce_espr3d_on)
 
 - [ ] Scenes with 3D sprite effects (sparks, splashes, smoke set as 3D

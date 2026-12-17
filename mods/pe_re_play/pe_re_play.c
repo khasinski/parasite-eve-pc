@@ -424,7 +424,8 @@ static const PeRePlayApi s_api = {
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come
  * from one move set of its model, numbered as the game numbers it ("<enemy>/own", "/sub0", "/sub1",
  * pe_src_re2_emd.c), or for a Model_type 0x40 person's own bank the player's moves (EM_SET.C shares
- * the player's pKan_t_ptr). Every other clip reads the room's moves (Rbj_set), as before. */
+ * the player's pKan_t_ptr). A sub bank may be another model's (clip_kind: Model_type 0x80, or a grab's
+ * hand-over). Every other clip reads the room's moves (Rbj_set), as before. */
 static void scene_clip_asset(PeReSceneActor *a) {
     static const char *const k_set[] = {"", "own", "sub0", "sub1"};
     a->bank[0] = 0;
@@ -434,7 +435,7 @@ static void scene_clip_asset(PeReSceneActor *a) {
         const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
         snprintf(a->bank, sizeof a->bank, "re2:player/%s/moves", player == 12 ? "hunk" : player ? "claire" : "leon");
     } else {
-        snprintf(a->bank, sizeof a->bank, "re2:enemy/em%02x/%s", a->kind, k_set[a->clip_bank]);
+        snprintf(a->bank, sizeof a->bank, "re2:enemy/em%02x/%s", a->clip_kind ? a->clip_kind : a->kind, k_set[a->clip_bank]);
     }
 }
 
