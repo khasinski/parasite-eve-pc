@@ -4,10 +4,16 @@ The big items left to build, in the order we plan to take them. Each has a short
 checklist to start from; when we pick one up, we break it down further (in its
 own doc, or here) before building. Tick a box with the commit that closes it.
 
-Where things stand (2026-12-07, PR #283): RE2 rooms are playable in PE. Every
-RE2 room-script opcode is handled, with none skipped. PE-style fights happen in
+RE2 rooms are playable in PE. Scripted runs still report skipped commands. PE-style fights happen in
 RE rooms through battle phases 0-5. The shared RE code is kept apart from the
 PE1 adapter.
+
+Battle checkpoint (2026-12-17)
+
+Rebuild RE2 enemy packs for version 22. Alligator, crow, Mr. X and Super Tyrant
+defeats and lethal attacks on Aya need visual review. Battle size uses 100%
+independently of field size. Both Alligator defeat paths passed headless tests.
+Leon reached the ending. Claire still needs a continuous run past 4-0A.
 
 ---
 
@@ -21,8 +27,8 @@ easier to judge after it.
       ending) is that game's entry (tests/pe_re_route_game.h, RE2 first), and
       the run notes which commands ran and what was drawn in each room, then
       picks the few rooms that show all of it (RE_PLAY_PLAYTEST.md, Which
-      rooms to play first). Not yet run on a disc.
-- [ ] Run the scripted run on both RE2 discs for the first rooms to play.
+      rooms to play first).
+- [x] Run the scripted run on both RE2 discs for the first rooms to play.
 - [ ] Run [RE_PLAY_PLAYTEST.md](RE_PLAY_PLAYTEST.md) end to end: Scripts line,
       fades, shake, vibration, weapon change, effects volume, heal and poison.
 - [ ] Note which effects that aren't drawn are actually missed (this sets the

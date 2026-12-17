@@ -23,8 +23,8 @@ enum {
     OP_GOSUB = PE_RE2_OP_GOSUB, OP_RETURN = PE_RE2_OP_RETURN, OP_BREAK = PE_RE2_OP_BREAK, OP_FOR2 = PE_RE2_OP_FOR2,
     OP_CK = PE_RE2_OP_CK, OP_SET = PE_RE2_OP_SET, OP_CMP = PE_RE2_OP_CMP, OP_SAVE = PE_RE2_OP_SAVE, OP_COPY = PE_RE2_OP_COPY, OP_CALC = PE_RE2_OP_CALC, OP_CALC2 = PE_RE2_OP_CALC2,
     OP_MESSAGE_ON = PE_RE2_OP_MESSAGE_ON, OP_AOT_SET = PE_RE2_OP_AOT_SET, OP_DOOR_AOT_SE = PE_RE2_OP_DOOR_AOT_SET, OP_AOT_RESET = PE_RE2_OP_AOT_RESET, OP_ITEM_AOT_SET = PE_RE2_OP_ITEM_AOT_SET,
-    OP_AOT_ON = PE_RE2_OP_AOT_ON, OP_SCE_KEY_CK = PE_RE2_OP_SCE_KEY_CK, OP_SCE_TRG_CK = PE_RE2_OP_SCE_TRG_CK, OP_BGM_CONTROL = PE_RE2_OP_SCE_BGM_CONTROL, OP_BGM_TABLE_SET = PE_RE2_OP_SCE_BGMTBL_SET, OP_KEEP_ITEM_CK = PE_RE2_OP_KEEP_ITEM_CK, OP_ITEM_LOST = PE_RE2_OP_SCE_ITEM_LOST,
-    OP_ITEM_GET = PE_RE2_OP_SCE_ITEM_GET, OP_ITEM_CK_LOST = PE_RE2_OP_SCE_ITEM_LOST2, OP_SCE_EM_SET = PE_RE2_OP_SCE_EM_SET, OP_CUT_CHG = PE_RE2_OP_CUT_CHG, OP_CUT_OLD = PE_RE2_OP_CUT_OLD,
+    OP_AOT_ON = PE_RE2_OP_AOT_ON, OP_SCE_KEY_CK = PE_RE2_OP_SCE_KEY_CK, OP_SCE_TRG_CK = PE_RE2_OP_SCE_TRG_CK, OP_BGM_TABLE_SET = PE_RE2_OP_SCE_BGMTBL_SET, OP_KEEP_ITEM_CK = PE_RE2_OP_KEEP_ITEM_CK, OP_ITEM_LOST = PE_RE2_OP_SCE_ITEM_LOST,
+    OP_ITEM_GET = PE_RE2_OP_SCE_ITEM_GET, OP_ITEM_CK_LOST = PE_RE2_OP_SCE_ITEM_LOST2, OP_CUT_CHG = PE_RE2_OP_CUT_CHG, OP_CUT_OLD = PE_RE2_OP_CUT_OLD,
     OP_CUT_AUTO = PE_RE2_OP_CUT_AUTO, OP_ESPR_ON = PE_RE2_OP_SCE_ESPR_ON, OP_ESPR_KILL = PE_RE2_OP_SCE_ESPR_KILL,
     OP_ESPR_ON2 = PE_RE2_OP_SCE_ESPR_ON2, OP_ESPR_KILL2 = PE_RE2_OP_SCE_ESPR_KILL2,
     OP_PLC_MOTION = PE_RE2_OP_PLC_MOTION, OP_PLC_DEST = PE_RE2_OP_PLC_DEST, OP_PLC_FLG = PE_RE2_OP_PLC_FLG,
@@ -34,16 +34,15 @@ enum {
     OP_SPEED_SET = PE_RE2_OP_SPEED_SET, OP_ADD_SPEED = PE_RE2_OP_ADD_SPEED, OP_ADD_ASPEED = PE_RE2_OP_ADD_ASPEED, OP_OBJ_MODEL_SET = PE_RE2_OP_OBJ_MODEL_SET,
     OP_MOVIE_ON = PE_RE2_OP_MOVIE_ON, OP_SPLC_RET = PE_RE2_OP_SPLC_RET, OP_SPLC_SCE = PE_RE2_OP_SPLC_SCE, OP_SCE_RND = PE_RE2_OP_SCE_RND, OP_CUT_REPLACE = PE_RE2_OP_CUT_REPLACE,
     OP_AOT_SET_4P = PE_RE2_OP_AOT_SET_4P, OP_DOOR_AOT_SET_4P = PE_RE2_OP_DOOR_AOT_SET_4P, OP_ITEM_AOT_SET_4P = PE_RE2_OP_ITEM_AOT_SET_4P,
-    OP_DIR_CK = PE_RE2_OP_DIR_CK, OP_CUT_BE_SET = PE_RE2_OP_CUT_BE_SET, OP_ITEM_CMP = PE_RE2_OP_SCE_ITEM_CMP, OP_EM_POS_CK = PE_RE2_OP_SCE_EM_POS_CK, OP_POISON_CK = PE_RE2_OP_POISON_CK,
+    OP_CUT_BE_SET = PE_RE2_OP_CUT_BE_SET, OP_ITEM_CMP = PE_RE2_OP_SCE_ITEM_CMP, OP_EM_POS_CK = PE_RE2_OP_SCE_EM_POS_CK, OP_POISON_CK = PE_RE2_OP_POISON_CK,
     OP_BREAK_POINT = PE_RE2_OP_BREAK_POINT, OP_WEAPON_CHG = PE_RE2_OP_WEAPON_CHG, OP_SE_VOL = PE_RE2_OP_SE_VOL, OP_FADE_SET = PE_RE2_OP_SCE_FADE_SET, OP_FADE_ADJUST = PE_RE2_OP_SCE_FADE_ADJUST, OP_SHAKE_ON = PE_RE2_OP_SCE_SHAKE_ON, OP_PLC_HEAL = PE_RE2_OP_PLC_HEAL, OP_POISON_CLR = PE_RE2_OP_POISON_CLR, OP_EVT_NEXT2 = PE_RE2_OP_EVT_NEXT2,
     OP_FLR_SET = PE_RE2_OP_FLR_SET, OP_SUPER_SET = PE_RE2_OP_SUPER_SET, OP_SUPER_RESET = PE_RE2_OP_SUPER_RESET, OP_SUPER_ON = PE_RE2_OP_SUPER_ON, OP_PARTS_SET = PE_RE2_OP_PARTS_SET,
     OP_RBJ_RESET = PE_RE2_OP_RBJ_RESET, OP_PLC_NECK = PE_RE2_OP_PLC_NECK, OP_KAGE_SET = PE_RE2_OP_KAGE_SET, OP_COL_CHG_SET = PE_RE2_OP_COL_CHG_SET, OP_PLC_GUN = PE_RE2_OP_PLC_GUN,
     OP_PLC_GUN_EFF = PE_RE2_OP_PLC_GUN_EFF, OP_LIGHT_POS_SET = PE_RE2_OP_LIGHT_POS_SET, OP_LIGHT_KIDO_SET = PE_RE2_OP_LIGHT_KIDO_SET, OP_LIGHT_COLOR_SET = PE_RE2_OP_LIGHT_COLOR_SET,
     OP_LIGHT_POS_SET2 = PE_RE2_OP_LIGHT_POS_SET2, OP_LIGHT_KIDO_SET2 = PE_RE2_OP_LIGHT_KIDO_SET2, OP_LIGHT_COLOR_SET2 = PE_RE2_OP_LIGHT_COLOR_SET2, OP_MIRROR_SET = PE_RE2_OP_MIRROR_SET,
-    OP_MIZU_DIV_SET = PE_RE2_OP_MIZU_DIV_SET, OP_SCR_MOVE = PE_RE2_OP_SCE_SCR_MOVE, OP_LINE_START = PE_RE2_OP_SCE_LINE_START, OP_LINE_MAIN = PE_RE2_OP_SCE_LINE_MAIN, OP_LINE_END = PE_RE2_OP_SCE_LINE_END,
+    OP_SCR_MOVE = PE_RE2_OP_SCE_SCR_MOVE, OP_LINE_START = PE_RE2_OP_SCE_LINE_START, OP_LINE_MAIN = PE_RE2_OP_SCE_LINE_MAIN, OP_LINE_END = PE_RE2_OP_SCE_LINE_END,
     OP_DOOR_MODEL_SET = PE_RE2_OP_DOOR_MODEL_SET, OP_ESPR_CONTROL = PE_RE2_OP_SCE_ESPR_CONTROL, OP_ESPR_TASK = PE_RE2_OP_SCE_ESPR_TASK, OP_ESPR3D_ON = PE_RE2_OP_SCE_ESPR3D_ON,
     OP_ESPR3D_ON2 = PE_RE2_OP_SCE_ESPR3D_ON2, OP_VIB_SET0 = PE_RE2_OP_VIB_SET0, OP_VIB_SET1 = PE_RE2_OP_VIB_SET1, OP_VIB_FADE_SET = PE_RE2_OP_VIB_FADE_SET, OP_ST_MAP_HINT = PE_RE2_OP_ST_MAP_HINT,
-    OP_ITEM_AOT_SET2 = PE_RE2_OP_ITEM_AOT_SET2, OP_SCE_EM_SET2 = PE_RE2_OP_SCE_EM_SET2, OP_SE_ON = PE_RE2_OP_SE_ON
 };
 
 #define SCRIPT_INIT 16                         /* RDT sections */
@@ -387,18 +386,6 @@ int pe_re_scd_direction(int32_t bx, int32_t bz, int32_t tx, int32_t tz) {
     if (!dx) return dz > 0 ? 0xC00 : 0x400;
     const int64_t slope = dz * 4096 / dx;                  /* C divides towards 0, as RE2's DIV does */
     return (int)(((dx < 0 ? 0x800 : 0x1000) - arc_tangent(slope)) & 0xFFF);
-}
-
-/* EM_SUB.C Direction_ck: the angle from (x, z) to (tx, tz), 4,096 to a turn, as Cdir_y counts it; the
- * places are taken as 16-bit */
-static int direction_to(int x, int z, int tx, int tz) {
-    return pe_re_scd_direction((int16_t)x, (int16_t)z, (int16_t)tx, (int16_t)tz);
-}
-
-/* SCE1.C Dir_ck through EM_SUB.C Goto00_ck: the work faces (tx, tz) to within `add` either way. */
-static int facing(int x, int z, int cdir, int tx, int tz, int add) {
-    const unsigned err = (unsigned)(uint16_t)(add + (direction_to(x, z, tx, tz) - cdir)) & 0xFFF;
-    return (int)err < add * 2;
 }
 
 /* SCA.C Sca_ck_line, the ground plan: a wall of attribute `att` cuts the line from a to b (an end
@@ -967,14 +954,12 @@ static void esp_move(Vm *vm) {
  * from room to room in the effect pool, which the effects step as well. */
 static uint16_t s_g_random = (uint16_t)0xD2706CA4u;
 
-/* Item_aot_set2 / Sce_em_set2 on the room's first visit: `rate` percent of the time ExData's bit `bit`
- * (the placement stays), else the main group's (it is gone, as if taken or killed). The draw is Rnd's,
- * as SCE1.C (Rnd_s32 * 100 / 256 < Rate) and SCE2.C ((Rnd_s32 * 100) >> 8 < Prob) take it. */
-static void placement_roll(Vm *vm, unsigned main_group, unsigned ex_group, unsigned bit, unsigned rate) {
-    if (!vm->host || !vm->host->first_visit || !vm->host->first_visit(vm->host->ctx)) return;
-    const unsigned roll = pe_re_esp_rnd(&vm->run->esp) * 100u / 256u;
+static int placement_roll(void *ctx) {
+    Vm *vm = ctx;
+    if (!vm->host || !vm->host->first_visit || !vm->host->first_visit(vm->host->ctx)) return -1;
+    const int roll = pe_re_esp_rnd(&vm->run->esp);
     s_g_random = vm->run->esp.random;
-    pe_re_flag_set(vm->flags, roll < rate ? ex_group : main_group, bit, 1);
+    return roll;
 }
 
 /* The player back to the normal routine (Routine_0 1, the rest 0), as plc_ret and Poison_clr set it:
@@ -1026,11 +1011,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_ITEM_AOT_SET2: {                               /* SCE1.C Item_aot_set2: item_aot_set, rolled */
-        const int late = vm->flags->work[PE_RE_WORK_STAGE] >= 4;   /* first: flag at 0x12, rate at 0x16 */
-        placement_roll(vm, late ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM, PE_RE_FG_EX0 + late, pe_le16(ins + 0x12), ins[0x16]);
-    }
-    /* fall through */
     case OP_ITEM_AOT_SET: case OP_ITEM_AOT_SET_4P: {        /* SCE1.C Item_aot_set, Item_aot_set_4p */
         zone_set(vm, ins[1], t->pc);
         item_model(vm, ins, code == OP_ITEM_AOT_SET_4P);
@@ -1094,69 +1074,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SCE_EM_SET: case OP_SCE_EM_SET2: {             /* SCE2.C Sce_em_set, Sce_em_set2: the last successful spawn owns the slot. */
-        const unsigned late = vm->flags->work[PE_RE_WORK_STAGE] >= 3 || pe_re_flag(vm->flags, PE_RE_FG_STATUS, 6);
-        const unsigned group = PE_RE_FG_ENEMY + late;
-        if (code == OP_SCE_EM_SET2)                        /* Sce_em_set2: first rolled (ExData2/3, rate at 22) */
-            placement_roll(vm, group, PE_RE_FG_EX0 + 2 + late, ins[9], ins[22]);
-        if (ins[9] != 0xff && pe_re_flag(vm->flags, group, ins[9])) { t->pc += n; return CONTINUE; }
-        PeReScdRun *r = vm->run;
-        int k = 0;
-        while (k < r->nenemy && vm->rdt[r->enemy[k] + 2] != ins[2]) k++;
-        if (k < PE_RE_ENEMIES_MAX) {
-            r->enemy[k] = t->pc;
-            if (k == r->nenemy) r->nenemy++;
-        }
-        /* Em_no + 2 is the work (G.pEnemy): -1 is the partner's (Ada, Sherry, Ben...), 0 up the enemies' */
-        const int slot = (int8_t)ins[2] == -1 ? 1 : work_slot(3, (int8_t)ins[2]);
-        if (slot == 1) {
-            int16_t *w = r->works[1];
-            memset(w, 0, sizeof r->works[1]);
-            r->actor_stopped[1] = r->arrived[1] = 0;
-            r->partner_dest = (PeReActorDestination){0}, r->pl_motion[1] = (PeReSceneMotion){0};
-            r->partner_model_type = ins[8];
-            uint8_t from[2];                               /* the partner is a model loaded in turn too */
-            em_model_subs(r, ins[3], &r->partner_model_type, from);
-            em_set_work(w, ins);
-            /* SPL.C Spl_Init: Type 0x400 makes it the following partner (Routine_0 1, STAT_SUB_PLAYER on, its
-             * life from Dummy[0]); else it's the scene's (Routine 4 / 6, Spl_sce06), and Ada, Sherry and
-             * their other forms (0x41, 0x43, 0x45, 0x4F) take STAT_SUB_PLAYER off. Either way it stands in
-             * its idle loop (sub bank move 2) until its routine or a script moves it. */
-            const int follows = (uint16_t)w[PE_RE_MEMBER_TYPE] & 0x400;
-            w[PE_RE_MEMBER_ROUTINE0] = follows ? 1 : 4, w[PE_RE_MEMBER_ROUTINE1] = follows ? 0 : 6;
-            if (follows) pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 1);
-            else if (ins[3] == 0x41 || ins[3] == 0x43 || ins[3] == 0x45 || ins[3] == 0x4F)
-                pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 0);
-            r->partner_routine = r->partner_step = r->partner_life_u = 0;
-            /* a new ENEMY_WORK: no Dest yet, and Root_ck_cnt is its work number (1) & 7, so her first
-             * route frame already looks the route up (0 would wait out a whole count of 7) */
-            r->partner_way_set = 0, r->partner_route_cnt = 1;
-            r->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
-            /* Spl_Init (all but Id 0x4B): the head eased back to straight ahead at 0x60 a frame */
-            new_neck(r, 1, ins[3] != 0x4B, 0x6060);
-        } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
-            int16_t *w = r->works[slot];
-            memset(w, 0, sizeof r->works[slot]);
-            r->em_dead[slot - 2] = r->em_busy[slot - 2] = 0;
-            r->em_alerted[slot - 2] = 0;
-            r->em_idle_ticks[slot - 2] = 0;
-            r->em_ready[slot - 2] = 0;
-            r->em_model_type[slot - 2] = ins[8];           /* SCE_EM_SET_WORK.Model_type (DOOR.H) */
-            em_model_subs(r, ins[3], &r->em_model_type[slot - 2], r->em_sub_from[slot - 2]);
-            r->em_routine[slot - 2] = (PeReEnemyRoutine){0};
-            r->scene[slot - 2] = (PeReSceneMotion){0};
-            r->enemy_dest[slot - 2] = (PeReActorDestination){0};
-            memset(r->enemy_parts[slot - 2], 0, sizeof r->enemy_parts[slot - 2]);
-            r->actor_stopped[slot] = r->arrived[slot] = 0;
-            em_set_work(w, ins);
-            /* a scene enemy (Type 0x4000) holds its head still until a script turns it; any other
-             * starts with no neck turn of the work it replaces */
-            new_neck(r, slot, (uint16_t)w[PE_RE_MEMBER_TYPE] & 0x4000, 0);
-            if (pe_re_scene_kind(ins[3])) w[PE_RE_MEMBER_ROUTINE0] = ins[3] == 0x2c ? 1 : 2;
-        }
-        t->pc += n;
-        return CONTINUE;
-    }
     case OP_OBJ_MODEL_SET: {                               /* SCE1.C Obj_model_set: a scene object (a shelf): where it stands, its facing */
         const int slot = work_slot(4, ins[1]);             /* (zones on it are placed by it: pe_re_zone_base) */
         if (slot >= 0) {
@@ -1186,31 +1103,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SE_ON:                                         /* SCE2.C Se_on: bank ins[1], sound ins[2] */
-        if (vm->door && ins[1] == 0) {                     /* a door's script: its file's bank, loaded as bank 0
-                                                            * (DOOR.C Door_snd_trans) */
-            if (vm->run->door_se_count < sizeof vm->run->door_se) vm->run->door_se[vm->run->door_se_count++] = ins[2];
-            t->pc += n;
-            return CONTINUE;
-        }
-        if (ins[1] != 2) goto unsupported;
-        {                                                  /* Snd_se_stad(bank << 24 | se << 16 | 3D flag) */
-            int32_t at[3] = {(int16_t)pe_le16(ins + 6), (int16_t)pe_le16(ins + 8), (int16_t)pe_le16(ins + 10)};
-            const int slot = ins[4] == PE_RE2_WORK_TYPE_POSITION ? -1 : work_slot(ins[4], ins[5]);
-            if (slot >= 0 && slot < PE_RE_WORKS) {         /* plus the work's place (a door's isn't one RE2 reads) */
-                const int16_t *w = vm->run->works[slot];
-                at[0] += w[PE_RE_MEMBER_POS_X], at[1] += w[PE_RE_MEMBER_POS_Y], at[2] += w[PE_RE_MEMBER_POS_Z];
-            }
-            PeReSeTone t[8];
-            uint8_t l, r;
-            const unsigned nt = room_se_tones(vm, ins[2], t);
-            for (unsigned k = 0; k < nt; k++) {
-                sound_sides(vm, 2, ins[3], at, t[k].vol, &l, &r);
-                cue_tone(vm, PE_RE_SOUND_ROOM, t[k].wave, l, r, t[k].semis);
-            }
-        }
-        t->pc += n;
-        return CONTINUE;
     case 0x59: /* Xa_on */
         vm->run->voice_mode = ins[1];
         vm->run->voice_track = (uint16_t)(ins[2] | ins[3] << 8);
@@ -1233,21 +1125,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_BGM_CONTROL: {   /* SCE2.C Sce_bgm_control: SND.C Snd_bgm_ctr(ch << 28 | cmd << 24 | idx << 16 |
-                              * vol << 8 | pan), its bytes ins[1-5] */
-        const unsigned ch = ins[1] & 0xF, cmd = ins[2] & 0xF;
-        if (ch >= 3) goto unsupported;                     /* Seq_ctr has three channels */
-        if (cmd >= 1 && cmd <= 5) {                        /* play, stop, replay, pause, fade out */
-            vm->run->bgm_command[ch] = (uint8_t)cmd;
-            ++vm->run->bgm_revision[ch];
-        }
-        /* a volume byte (vol - 1) sets the channel VAB's master volume when idx is 0 (the main VAB for
-         * channel 0, the sub VAB for 1 and 2); a program's volume (idx > 0) and the pan bytes have
-         * nothing to act on in a recorded song */
-        if (ins[4] && !ins[3]) vm->run->bgm_volume[ch ? 1 : 0] = ins[4];
-        t->pc += n;
-        return CONTINUE;
-    }
     case OP_AOT_ON:                                        /* SCE1.C Aot_on: the zone acts now, as if set off */
         if (!aot_on_now(vm, ins[1]) && vm->run->naot_on < PE_RE_AOT_ON_MAX) vm->run->aot_on[vm->run->naot_on++] = ins[1];
         t->pc += n;
@@ -1267,12 +1144,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->zone_nothing[ins[1] >> 3] &= (uint8_t)~(1u << (ins[1] & 7));   /* it gives the zone its Id */
         t->pc += n;
         return CONTINUE;
-    case OP_DIR_CK: {                                      /* SCE1.C Dir_ck: the work faces a point (work_copy may fill it) */
-        const int x = *member(vm, t, PE_RE_MEMBER_POS_X), z = *member(vm, t, PE_RE_MEMBER_POS_Z);
-        const int ok = facing(x, z, *member(vm, t, PE_RE_MEMBER_CDIR_Y), pe_le16s(ins + 2), pe_le16s(ins + 4), pe_le16s(ins + 6));
-        t->pc += n;
-        return ok ? CONTINUE : FALSE_COND;
-    }
     case OP_ITEM_CMP: {                                    /* SCE2.C Sce_Item_cmp: the equipped item's count against ins[2] */
         int num = vm->host && vm->host->equipped_count ? vm->host->equipped_count(vm->host->ctx) : -1;
         if (num < 0) num = 1;
@@ -1429,7 +1300,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_MIZU_DIV_SET: vm->run->looks.mizu_div = ins[1]; t->pc += n; return CONTINUE;   /* SCE2.C Mizu_div_set: water strips */
     case OP_DOOR_MODEL_SET: {                              /* DOOR.C Door_model_set: door model ins[1] */
         if (ins[1] < PE_RE_DOOR_MODELS) {
             PeReDoorModel *d = &vm->run->looks.door[ins[1]];
@@ -1487,6 +1357,70 @@ static void sce_skipped(void *ctx, unsigned code) {
 }
 
 static void sce_rnd(void *ctx) { roll_random(((Vm *)ctx)->flags); }
+
+/* Host storage for SCE1.C item objects and SCE2.C enemy work. */
+static void sce_place(void *ctx, const uint8_t *ins, uint32_t at) {
+    Vm *vm = ctx;
+    if (*ins == PE_RE2_OP_ITEM_AOT_SET2) {
+        zone_set(vm, ins[1], at);
+        item_model(vm, ins, 0);
+        return;
+    }
+    PeReScdRun *r = vm->run;
+    int k = 0;
+    while (k < r->nenemy && vm->rdt[r->enemy[k] + 2] != ins[2]) k++;
+    if (k < PE_RE_ENEMIES_MAX) {
+        r->enemy[k] = at;
+        if (k == r->nenemy) r->nenemy++;
+    }
+    /* Em_no + 2 is the work (G.pEnemy): -1 is the partner's (Ada, Sherry, Ben...), 0 up the enemies' */
+    const int slot = (int8_t)ins[2] == -1 ? 1 : work_slot(3, (int8_t)ins[2]);
+    if (slot == 1) {
+        int16_t *w = r->works[1];
+        memset(w, 0, sizeof r->works[1]);
+        r->actor_stopped[1] = r->arrived[1] = 0;
+        r->partner_dest = (PeReActorDestination){0}, r->pl_motion[1] = (PeReSceneMotion){0};
+        r->partner_model_type = ins[8];
+        uint8_t from[2];                               /* the partner is a model loaded in turn too */
+        em_model_subs(r, ins[3], &r->partner_model_type, from);
+        em_set_work(w, ins);
+        /* SPL.C Spl_Init: Type 0x400 makes it the following partner (Routine_0 1, STAT_SUB_PLAYER on, its
+         * life from Dummy[0]); else it's the scene's (Routine 4 / 6, Spl_sce06), and Ada, Sherry and
+         * their other forms (0x41, 0x43, 0x45, 0x4F) take STAT_SUB_PLAYER off. Either way it stands in
+         * its idle loop (sub bank move 2) until its routine or a script moves it. */
+        const int follows = (uint16_t)w[PE_RE_MEMBER_TYPE] & 0x400;
+        w[PE_RE_MEMBER_ROUTINE0] = follows ? 1 : 4, w[PE_RE_MEMBER_ROUTINE1] = follows ? 0 : 6;
+        if (follows) pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 1);
+        else if (ins[3] == 0x41 || ins[3] == 0x43 || ins[3] == 0x45 || ins[3] == 0x4F)
+            pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 0);
+        r->partner_routine = r->partner_step = r->partner_life_u = 0;
+        /* a new ENEMY_WORK: no Dest yet, and Root_ck_cnt is its work number (1) & 7, so her first
+         * route frame already looks the route up (0 would wait out a whole count of 7) */
+        r->partner_way_set = 0, r->partner_route_cnt = 1;
+        r->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
+        /* Spl_Init (all but Id 0x4B): the head eased back to straight ahead at 0x60 a frame */
+        new_neck(r, 1, ins[3] != 0x4B, 0x6060);
+    } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
+        int16_t *w = r->works[slot];
+        memset(w, 0, sizeof r->works[slot]);
+        r->em_dead[slot - 2] = r->em_busy[slot - 2] = 0;
+        r->em_alerted[slot - 2] = 0;
+        r->em_idle_ticks[slot - 2] = 0;
+        r->em_ready[slot - 2] = 0;
+        r->em_model_type[slot - 2] = ins[8];           /* SCE_EM_SET_WORK.Model_type (DOOR.H) */
+        em_model_subs(r, ins[3], &r->em_model_type[slot - 2], r->em_sub_from[slot - 2]);
+        r->em_routine[slot - 2] = (PeReEnemyRoutine){0};
+        r->scene[slot - 2] = (PeReSceneMotion){0};
+        r->enemy_dest[slot - 2] = (PeReActorDestination){0};
+        memset(r->enemy_parts[slot - 2], 0, sizeof r->enemy_parts[slot - 2]);
+        r->actor_stopped[slot] = r->arrived[slot] = 0;
+        em_set_work(w, ins);
+        /* a scene enemy (Type 0x4000) holds its head still until a script turns it; any other
+         * starts with no neck turn of the work it replaces */
+        new_neck(r, slot, (uint16_t)w[PE_RE_MEMBER_TYPE] & 0x4000, 0);
+        if (pe_re_scene_kind(ins[3])) w[PE_RE_MEMBER_ROUTINE0] = ins[3] == 0x2c ? 1 : 2;
+    }
+}
 
 static void sce_aot(void *ctx, unsigned id, uint32_t at) { zone_set((Vm *)ctx, (uint8_t)id, at); }
 
@@ -1590,7 +1524,8 @@ static void sce_motion(void *ctx, const PeReSceMotion *m) {
 static PeReSce sce_of(Vm *vm, PeReSceHost *h, PeReEspHost *esp) {
     *esp = esp_host(vm);
     *h = (PeReSceHost){vm, sce_step, sce_voice, sce_talking, sce_matrix, sce_skipped, esp,
-                       vm->host ? vm->host->key : 0, vm->host ? vm->host->key_trg : 0, sce_rnd, sce_aot, sce_motion};
+                       vm->host ? vm->host->key : 0, vm->host ? vm->host->key_trg : 0, sce_rnd, sce_aot, sce_motion,
+                       placement_roll, sce_place};
     return (PeReSce){.script = vm->rdt, .size = vm->size, .cscd = vm->run->sec[1], .cscd_len = vm->run->len[1],
                      .door = vm->door, .run = vm->run, .flags = vm->flags, .host = h, .budget = &vm->budget,
                      .task_budget = BUDGET_TASK};
@@ -2729,7 +2664,10 @@ static void step_enemy_destinations(PeReScdRun *run) {
         PeReActorDestination *dest = partner ? &run->partner_dest : &run->enemy_dest[slot];
         PeReSceneMotion *clip = partner ? &run->pl_motion[1] : &run->scene[slot];
         int16_t *work = run->works[wn];
-        if (!dest->moving || !work[0] || (!partner && run->em_dead[slot]) || run->actor_stopped[wn]) continue;
+        /* Claire 2-1B proc 33 can order the partner work before its model
+         * is active. Proc 44 waits for that walk's arrival bit. */
+        if (!dest->moving || run->actor_stopped[wn]) continue;
+        if (!partner && (!work[0] || run->em_dead[slot])) continue;
         double x = work[PE_RE_MEMBER_POS_X], z = work[PE_RE_MEMBER_POS_Z];
         int facing = work[PE_RE_MEMBER_CDIR_Y];
         const int phase = dest->phase;

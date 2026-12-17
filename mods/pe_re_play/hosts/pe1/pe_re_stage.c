@@ -1001,6 +1001,8 @@ static GteMatrix backdrop_view_matrix(void) {
     return v;
 }
 
+static void pe_re_scale(void);
+
 static void backdrop_off(int restore) {
     battle_walk_off();
     battle_angles_back();
@@ -1027,6 +1029,7 @@ static void backdrop_off(int restore) {
     free(s_backdrop.saved_pages);
     s_backdrop.saved_pages = NULL;
     s_backdrop.on = 0;
+    pe_re_scale();
     memset(s_marks, 0, sizeof s_marks);
 }
 
@@ -1059,6 +1062,7 @@ static void backdrop_on(const FieldActor *aya) {
     DrawSync(0);
     forget_scroll();
     s_backdrop.on = 1;
+    pe_re_scale();
 }
 
 /* During the battle: the room's camera as PE's own, the screen held where the picture is; the
@@ -1258,7 +1262,8 @@ static double aya_height(void) {
 }
 
 static void pe_re_scale(void) {
-    double k = RE_PERSON_HEIGHT / aya_height() * 100.0 / (s_size > 0 ? s_size : 100);
+    const int size = s_backdrop.on || s_size <= 0 ? 100 : s_size;
+    double k = RE_PERSON_HEIGHT / aya_height() * 100.0 / size;
     s_scale = k < 1 ? 1 : k > 40 ? 40 : k;
 }
 
@@ -4483,7 +4488,8 @@ void pe_re_stage_screen_fade(unsigned layer, int blend, uint8_t r, uint8_t g, ui
     s_fade[layer].blend = blend, s_fade[layer].r = r, s_fade[layer].g = g, s_fade[layer].b = b;
 }
 void pe_re_stage_set_size(int percent) { if (percent != s_size) s_size = percent, pe_re_scale(); }
-double pe_re_stage_scale(void) { return s_scale; }
+/* The battle roster asks for its conversion before the backdrop is up. */
+double pe_re_stage_scale(void) { return fmax(1, fmin(40, RE_PERSON_HEIGHT / aya_height())); }
 
 void pe_re_stage_init(const char *mod_id, const char *store) {
     s_trace_scene = SDL_getenv("PE_TEST_RE_SCENE") != NULL;

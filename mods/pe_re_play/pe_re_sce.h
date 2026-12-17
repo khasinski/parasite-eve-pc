@@ -38,6 +38,10 @@ typedef struct PeReSceHost {
     void (*rnd)(void *ctx);                    /* SCE0.C Sce_rnd_set: rolls Sce_random (Sce.Random_base is RE-Play's) */
     void (*aot)(void *ctx, unsigned id, uint32_t at);  /* G.Sce_aot[id] now points at the zone record at `at` */
     void (*motion)(void *ctx, const PeReSceMotion *m); /* see PeReSceMotion */
+    /* Use the session map and the shared effect RNG for first-visit placement.
+     * A negative roll means this room has been visited. */
+    int (*placement_roll)(void *ctx);
+    void (*place)(void *ctx, const uint8_t *record, uint32_t offset);
 } PeReSceHost;
 
 typedef struct PeReSce {

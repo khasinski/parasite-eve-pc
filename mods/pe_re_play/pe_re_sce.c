@@ -2228,6 +2228,112 @@ static MATRIX* Get_matrix(SCHAR Work_kind, SCHAR Work_no)
     return &S.mat;
 }
 
+/* SCE1.C Item_aot_set2 and SCE2.C Sce_em_set2 draw once on the
+ * first visit. The alternate flag keeps a placement, the main one hides it. */
+static void Placement_roll(unsigned main, unsigned ex, unsigned bit, unsigned rate) {
+    const PeReSceHost *h = S.s->host;
+    const int r = h && h->placement_roll ? h->placement_roll(h->ctx) : -1;
+    if (r >= 0) pe_re_flag_set(S.s->flags, (unsigned)r * 100 / 256 < rate ? ex : main, bit, 1);
+}
+
+static void Place_work(UCHAR *p) {
+    const PeReSceHost *h = S.s->host;
+    /* The host replaces the work. Discard the cached view before it does. */
+    Em_flush();
+    if (h && h->place) h->place(h->ctx, p, Sce_ofs(p));
+    else Sce_skip(*p);
+}
+
+static ULONG Item_aot_set2(SCE_TASK *task) {
+    UCHAR *p = task->Data;
+    const unsigned late = S.s->flags->work[PE_RE_WORK_STAGE] >= 4;
+    Placement_roll(late ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM, PE_RE_FG_EX0 + late, U16(p + 18), p[22]);
+    Place_work(p);
+    task->Data += 24;
+    return 1;
+}
+
+static ULONG Place_enemy(SCE_TASK *task, int extended) {
+    UCHAR *p = task->Data;
+    PeReFlags *flags = S.s->flags;
+    const unsigned late = flags->work[PE_RE_WORK_STAGE] >= 3 || pe_re_flag(flags, PE_RE_FG_STATUS, 6);
+    const unsigned group = PE_RE_FG_ENEMY + late;
+    if (extended) Placement_roll(group, PE_RE_FG_EX0 + 2 + late, p[9], p[22]);
+    if (p[9] == 0xff || !pe_re_flag(flags, group, p[9])) Place_work(p);
+    task->Data += extended ? 24 : 22;
+    return 1;
+}
+
+static ULONG Sce_em_set(SCE_TASK *task) { return Place_enemy(task, 0); }
+static ULONG Sce_em_set2(SCE_TASK *task) { return Place_enemy(task, 1); }
+
+/* SCE1.C Dir_ck and EM_SUB.C Goto00_ck. Direction_ck uses the shared
+ * 4096-step calculation for the narrowed coordinates. */
+static ULONG Dir_ck(SCE_TASK *task) {
+    const UCHAR *p = task->Data;
+    const ENEMY_WORK *w = task->pWork;
+    task->Data += 8;
+    const int dir = pe_re_scd_direction((SHORT)w->Pos_x, (SHORT)w->Pos_z, S16(p + 2), S16(p + 4));
+    const int add = S16(p + 6);
+    return ((dir - w->Cdir_y + add) & 4095) < 2 * add;
+}
+
+/* SCE2.C Mizu_div_set. The host builds the primitives when drawing the water. */
+static ULONG Mizu_div_set(SCE_TASK *task) {
+    S.s->run->looks.mizu_div = task->Data[1];
+    task->Data += 2;
+    return 1;
+}
+
+/* SCE2.C Sce_bgm_control packs the bytes before SND.C splits the nibbles.
+ * Recorded songs have no separate per-program mixer. */
+static ULONG Sce_bgm_control(SCE_TASK *task) {
+    const UCHAR *p = task->Data;
+    const ULONG code = ((ULONG)p[1] << 28) | ((ULONG)p[2] << 24) | ((ULONG)p[3] << 16) |
+                       ((ULONG)p[4] << 8) | p[5];
+    const unsigned ch = code >> 28, cmd = (code >> 24) & 15;
+    PeReScdRun *run = S.s->run;
+    task->Data += 6;
+    if (ch >= 3) { Sce_skip(*p); return 1; }
+    if (cmd >= 1 && cmd <= 5) {
+        run->bgm_command[ch] = (UCHAR)cmd;
+        ++run->bgm_revision[ch];
+    }
+    if (p[4] && !p[3]) run->bgm_volume[ch != 0] = p[4];
+    return 1;
+}
+
+/* SCE2.C Se_on. Use the same sound banks and spatial mixing as ESP.C.
+ * Door bank 0 stays queued until the door player reads its own VAB. */
+static ULONG Se_on(SCE_TASK* pSce)
+{
+    const UCHAR *p = pSce->Data;
+    const unsigned bank = p[1], no = p[5];
+    const PeReEspHost *audio = S.s->host ? S.s->host->esp : NULL;
+    PeReScdRun *run = S.s->run;
+    pSce->Data += 12;
+    if (S.s->door && !bank) {
+        if (run->door_se_count < sizeof run->door_se)
+            run->door_se[run->door_se_count++] = p[2];
+        return 1;
+    }
+    if (!audio || !audio->sound || (bank != 1 && bank != 2 && bank != 4 && bank != 5)) {
+        Sce_skip(*p);
+        return 1;
+    }
+    ENEMY_WORK *w = Em_none;
+    switch (p[4]) {
+    case WORK_TYPE_PLAYER: w = Em_of(0); break;
+    case WORK_TYPE_SUB_PLAYER: w = Em_of(1); break;
+    case WORK_TYPE_ENEMY: if (no < 16) w = Em_of(2 + no); break;
+    case WORK_TYPE_OBJECT: if (no < 32) w = Em_of(18 + no); break;
+    }
+    Em_load(w);
+    const int32_t pos[3] = {w->Pos_x + S16(p + 6), w->Pos_y + S16(p + 8), w->Pos_z + S16(p + 10)};
+    audio->sound(audio->ctx, (bank << 24) | ((unsigned)p[2] << 16) | p[3], pos);
+    return 1;
+}
+
 ULONG Sce_espr_on(SCE_TASK* pSce)
 {
     register UCHAR* pData;    // script record being decoded (pSce->Data)
@@ -3243,6 +3349,13 @@ static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =
     [PE_RE2_OP_COPY] = Copy,
     [PE_RE2_OP_CALC] = Calc,
     [PE_RE2_OP_CALC2] = Calc2,
+    [PE_RE2_OP_ITEM_AOT_SET2] = Item_aot_set2,
+    [PE_RE2_OP_SCE_EM_SET] = Sce_em_set,
+    [PE_RE2_OP_SCE_EM_SET2] = Sce_em_set2,
+    [PE_RE2_OP_DIR_CK] = Dir_ck,
+    [PE_RE2_OP_SCE_BGM_CONTROL] = Sce_bgm_control,
+    [PE_RE2_OP_MIZU_DIV_SET] = Mizu_div_set,
+    [PE_RE2_OP_SE_ON] = Se_on,
     [PE_RE2_OP_SCE_ESPR_ON] = Sce_espr_on,
     [PE_RE2_OP_SCE_ESPR_KILL] = Sce_espr_kill,
     [PE_RE2_OP_SCE_ESPR_CONTROL] = Sce_espr_control,
