@@ -743,6 +743,7 @@ every_frame:;                                              /* every frame: the z
     if (message_zone < 0) s->auto_message = -1;
 camera:
     if (s->run.ran && s->run.camera_lock) return PE_RE_STAY;   /* the scripts hold the camera */
+    if (pe_re_scd_cut_stale(&s->run, s->camera)) return PE_RE_STAY;   /* Cut_replace left it no switch zones */
     /* cut_replace swapped cameras in the switch zones: from the zones' own number for this camera, and
      * the camera their target now names (SCE1.C Cut_replace rewrites each zone's Fcut and Tcut) */
     const PeReScdRun *r = &s->run;
@@ -822,6 +823,7 @@ PeReChange pe_re_session_tick(PeReSession *s) {
     if (!s->game || !s->logic) return PE_RE_STAY;
     re2_partner(s);
     const PeReScdHost host = host_of(s);
+    if (s->run.camera != s->camera) s->run.cut_stale = 0;   /* moved on elsewhere: its zones are searched again */
     s->run.camera = s->camera;
     s->progress.flags.work[PE_RE_WORK_CUT] = (int16_t)s->camera;   /* Cut_no: the camera now (the scripts test it) */
     {   /* the player's fields, as the scripts read them (RE2's facing: 0 faces +x) */

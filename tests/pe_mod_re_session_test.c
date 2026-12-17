@@ -1034,8 +1034,9 @@ static void test_ground_enemy_variants(void) {
 }
 
 static void test_movie_script(void) {
-    /* Main proc 1 requests two movies, then sets a flag. The every-frame
-     * procedure must resume after each request instead of restarting. */
+    /* Main proc 1 requests two movies, then sets a flag. As SCE2.C Movie_on (Init_movie_work), the
+     * script goes on in the same frame; the movie plays once the frame is drawn, and a second request
+     * in that frame takes the first one's place. */
     const uint8_t rdt[] = {
         [8 + 17 * 4] = 100,
         [100] = 4, 0, 6, 0,
@@ -1056,11 +1057,10 @@ static void test_movie_script(void) {
     PeReFlags flags = {0};
     pe_re_scd_run(logic, &flags, NULL, &run);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.movie_request == 9 && !pe_re_flag(&flags, 4, 0x30));
-    pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(run.movie_request == 12 && !pe_re_flag(&flags, 4, 0x30));
-    pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(!run.movie_request && pe_re_flag(&flags, 4, 0x30));
+    CHECK(run.movie_request == 12 && pe_re_flag(&flags, 4, 0x30));
+    pe_re_flag_set(&flags, 4, 0x30, 0);
+    pe_re_scd_tick(logic, &flags, NULL, &run);             /* the next frame: the handler again */
+    CHECK(run.movie_request == 12 && pe_re_flag(&flags, 4, 0x30));
     free(logic);
 }
 
@@ -2452,6 +2452,84 @@ static void test_aot_sets(void) {
     printf("ok: Aot_set, Aot_set_4p and Door_aot_set\n");
 }
 
+/* SCE1.C Aot_on calls the zone's handler inside the command (SCE_AT.C): a flag zone's flag is there for
+ * the next command, an event zone's task starts at once (and runs in the same frame, being later in the
+ * order); a message zone is left for the session after the frame's scripts. */
+static void test_aot_on_now(void) {
+    static uint8_t rdt[320];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 106;                                          /* after a table of three procedures */
+    for (int z = 2; z <= 4; z++) {                         /* Aot_set: 2 a flag zone, 3 an event, 4 a message */
+        uint8_t *r = rdt + at;
+        r[0] = 0x2c, r[1] = (uint8_t)z, r[2] = z == 2 ? 6 : z == 3 ? 5 : 4, r[3] = 1;
+        if (z == 2) r[14] = 4, r[16] = 0x40, r[18] = 1;     /* Common 0x40 on */
+        if (z == 3) r[14] = 0xff, r[17] = 2;                /* the first free task, procedure 2 */
+        at += 0x14;
+    }
+    const uint8_t code[] = {
+        0x47, 2, 0x21, 4, 0x40, 1, 0x22, 4, 0x41, 1,       /* Aot_on 2; Ck Common 0x40 (waits); Set 0x41 */
+        0x47, 3, 0x47, 4, 0x01, 0
+    };
+    memcpy(rdt + at, code, sizeof code), at += (int)sizeof code;
+    const int proc1 = at;
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    const int proc2 = at;
+    rdt[at++] = 0x22, rdt[at++] = 4, rdt[at++] = 0x42, rdt[at++] = 1;
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 6, rdt[102] = (uint8_t)(proc1 - 100), rdt[104] = (uint8_t)(proc2 - 100);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at));
+    PeImpTrigger zones[3];                                 /* as the importer reads the three Aot_sets */
+    memset(zones, 0, sizeof zones);
+    for (int z = 0; z < 3; z++) {
+        const uint8_t *r = rdt + 106 + 0x14 * z;
+        zones[z].zone.id = r[1], zones[z].zone.sce = r[2], zones[z].zone.sat = r[3];
+        memcpy(zones[z].data, r + 14, 6);
+        zones[z].at = (uint32_t)(106 + 0x14 * z);
+    }
+    CHECK(!pe_imp_logic_add_trigger(builder, zones, 3));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x40) && pe_re_flag(&flags, 4, 0x41));   /* in the same frame */
+    CHECK(pe_re_flag(&flags, 4, 0x42));                                   /* the event ran too */
+    CHECK(run.naot_on == 1 && run.aot_on[0] == 4);                        /* the message: for the session */
+    free(logic);
+    printf("ok: Aot_on acts inside the command\n");
+}
+
+/* SCE1.C Cut_replace swaps two cameras' numbers in the switch zones, then looks the camera's zones up
+ * again (Cut_change) only if the ones it read are now named for the first camera. Swapping away the
+ * camera it's on leaves it reading zones named for another, so none switch until the camera changes;
+ * swapping back then names them for the first camera, and it changes to the second. */
+static void test_cut_replace_timing(void) {
+    const uint8_t code[] = { 0x02, 0x4b, 0, 6, 0x02, 0x4b, 0, 6 };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(room, &flags, NULL, &run);               /* on camera 0 */
+    CHECK(run.camera == 0 && !pe_re_scd_cut_stale(&run, 0));
+    pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(run.camera == 0 && pe_re_scd_cut_stale(&run, 0) && run.cut_to[0] == 6);
+    pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(run.camera == 6 && !pe_re_scd_cut_stale(&run, 6) && run.cut_to[0] == 0);
+    flags = (PeReFlags){0};
+    flags.work[PE_RE_WORK_CUT] = 6;                        /* on camera 6: its zones follow the swap */
+    pe_re_scd_run(room, &flags, NULL, &run);
+    pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(run.camera == 6 && !pe_re_scd_cut_stale(&run, 6) && run.cut_from[6] == 0);
+    free(room);
+    printf("ok: Cut_replace as RE2 times it\n");
+}
+
 /* An item zone's object model: a taken item's model is put away (Be_flg's top bit, kept as 0x8000)
  * with its action byte cleared; an untaken one takes the action byte, and bit 2 puts it away too. */
 static void test_item_models(void) {
@@ -2476,6 +2554,16 @@ static void test_item_models(void) {
     CHECK(run.works[22][0] == (int16_t)0x8000 && run.looks.item_action[4] == 2);   /* action bit 2 */
     CHECK(run.works[23][0] == 0 && run.looks.item_action[5] == 1);                  /* shown */
     CHECK(run.works[24][0] == (int16_t)0x8000 && run.looks.item_action[6] == 0);   /* 4p, taken */
+    /* the zone is Nothing as the command found it: a flag changed later doesn't move it either way */
+    CHECK(pe_re_scd_zone_nothing(&run, 1) && !pe_re_scd_zone_nothing(&run, 2) && !pe_re_scd_zone_nothing(&run, 3));
+    CHECK(pe_re_scd_zone_nothing(&run, 4));
+    PeReProgress progress = {0};
+    PeImpPickup pk = {.item = 1, .flag = 0x22};
+    pk.zone.id = 3;
+    pe_re_flag_set(&progress.flags, PE_RE_FG_ITEM, 0x22, 1);   /* set after its Item_aot_set ran */
+    CHECK(!pe_re_pickup_gone(room, &run, &progress, &pk));
+    pk.zone.id = 1, pk.flag = 0x20;                        /* cleared after: still Nothing */
+    CHECK(pe_re_pickup_gone(room, &run, &progress, &pk));
     free(room);
     printf("ok: item zones put their models away as the game does\n");
 }
@@ -3832,6 +3920,8 @@ int main(int argc, char **argv) {
     test_calc_shifts();
     test_member_fields();
     test_aot_sets();
+    test_aot_on_now();
+    test_cut_replace_timing();
     test_obj_model_set();
     test_obj_model_parent();
     test_super_parts();

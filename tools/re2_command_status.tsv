@@ -74,14 +74,14 @@
 0x44	approximate	Em_no + 2 is the work (0xFF the partner's) with the fields the game gives it; the neck starts fresh, held for Type 0x4000 (and the partner's at Spl_Init's 0x60 speeds), and the partner's Root_ck_cnt starts at 1. Timer0/1 (Motion, Ctr_flg) are not kept (the routines RE-Play follows set their own before reading them), Old_x/y/z, Sc_id, Se_type and Enemy_num aren't modelled, and the model loads by the host
 0x45	approximate	only a Cc_parts slot from Obj_model_set takes it, as in RE2; the host shows it as a tint, not OM.C's colour or texture change
 0x46	matched	kind, check bits and the 6 data bytes of zone ins[1] as the game rewrites them; its place and shape stay
-0x47	approximate	the zone's handler runs once the frame's scripts finish, not inside the command
+0x47	approximate	the zone's handler runs inside the command for events (the task starts there, and runs that frame if it comes later in the order), flags (there for the next command) and water, as SCE1.C calls SCE_AT.C's handler. Doors, items, messages, saves and the screens act once the frame's scripts are done, as they need the game; in RE2 only the stop flags those raise would be seen sooner
 0x48	matched	RE-Play's own code to SCE1.C Super_set: a scene object parent hands over its world matrix (Workm), a person or enemy its own place and turn (M), a body part (Sup_no bit 7) its own matrix from the host's part_matrix, asked each frame. The PE1 host poses the partner and enemies part by part; for the player (Aya's own rig) it gives the joint's place and the body's turn
 0x49	matched	world position from the parent, then Cdir from the record
 0x4A	decompiled	Routine 4 with step ins[1], Routine_2 and _3 and Sce_free0 and 1 cleared
-0x4B	approximate	zones follow the swap; RE2 leaves no switch zones after swapping away the current camera until the next camera change, which is not followed
+0x4B	matched	swaps the two cameras in the switch zones; if the zones the camera reads (G.Cccut_next) are then named for the first camera, they are looked up again under the second (Cut_change), which moves the camera if it is elsewhere. Swapping away the camera it is on leaves it no switch zones until the camera changes, as RE2 does
 0x4C	decompiled	ESP.C Esp_kill: id, type and the Get_matrix matrix (a position matches every work no)
 0x4D	approximate	record layout matches; drawn only in a door's scene (pe_re_door), as the door file's model Model_no (DOOR.C Door_model_init: its triangle object; DoorSort draws no quads); Be_flg as given, Sound_flg for attr2 0x800, the 0x100 ramp and the 0x400 layer change as Door_Trans and DoorSort; not copied: 0x2000's z scale, 0x20's subdivision
-0x4E	approximate	the zone as Aot_set; the item's object model (byte 0x14) is put away once its flag (Item_flg, Item_flg2 from stage 5) is taken, else takes the action byte (0x15), whose bit 2 puts it away too, as SCE1.C. A taken item's zone keeps its Id: the pickup checks the flag, since RE-Play's script is read-only
+0x4E	matched	the zone as Aot_set; if the item's flag (Item_flg, Item_flg2 from stage 5) is taken when the command runs, the zone is Nothing from then on and the object model (byte 0x14) is put away with its action cleared; else the model takes the action byte (0x15), whose bit 2 puts it away too. A flag changed later does not change the zone, as SCE1.C
 0x4F	decompiled	G.Key and G.Key_trg are the host's keys; the answer byte 1 for a match, 1 ^ it otherwise (an answer byte of 2 or more, not seen in scripts, would mean a stop)
 0x50	decompiled	as Sce_key_ck against the keys pressed this frame
 0x51	approximate	channel and command from the low nibbles as SND.C Snd_bgm_ctr (play, stop, replay, pause, fade out; channels past 2 skipped), and the master volume byte (idx 0) as the song's gain, the main VAB's for channel 0 and the sub VAB's for 1 and 2. A fade out lowers the song's gain over 90 frames and then stops it, as the game's 0x5A decrescendo does; RE2 counts that time in sequencer ticks, taken here as field frames. A program's volume and the pan bytes have nothing to act on in a recorded song
@@ -106,13 +106,13 @@
 0x66	decompiled	SCE2.C Plc_stop in pe_re_sce.c (the routine word swapped with 0x1404); RE-Play holds the work while the word is 4, 0x14, 0, 0
 0x67	decompiled	as Aot_set; the SCE_POINT4 write is left out (the script is read-only), the importer reads the four points by the opcode
 0x68	decompiled	as Door_aot_set, 40 bytes; SCE_POINT4 as Aot_set_4p
-0x69	approximate	as Item_aot_set with four corners (flag at 26, model byte 0x1C, action byte 0x1D)
+0x69	matched	as Item_aot_set with four corners (flag at 26, model byte 0x1C, action byte 0x1D)
 0x6A	decompiled	RE2 text on LIGHT_CUT_DATA (section 9 with the run's edits laid over); a change is kept as an edit of the room's light table
 0x6B	decompiled	as Light_pos_set; the brightness is the USHORT L[n]
 0x6C	approximate	counted; ROOM.C Replace_rdt (reloading the room objects) is not run
 0x6D	decompiled	drawn as MAIN.C Swap_Cbuff loads it: the picture down Scrl_y lines, the bottom of the room's scroll picture (pScrl) above it (re_host screen_scroll)
 0x6E	matched	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*
-0x6F	approximate	the script waits for the movie here; RE2 runs Init_movie_work, goes on with the script and plays the movie when the frame is drawn. The movie's skip and end rules follow MOVIE.C (pe_re_movie.c)
+0x6F	matched	asks for the movie and the script goes on; the movie plays once every task has had its turn that frame (MAIN.C draws it), and a second request in the same frame takes the first one's place. The movie's skip and end rules follow MOVIE.C (pe_re_movie.c)
 0x70	decompiled	SCE2.C Splc_ret in pe_re_sce.c (routine, Type bits, STAT_SUB_PLAYER); the partner's life is in work words 0xFE/0xFF as SaveData Dummy; RE-Play's partner then follows
 0x71	decompiled	SCE2.C Splc_sce in pe_re_sce.c (routine, Type bits, the neck lock, STAT_SUB_PLAYER cleared); RE-Play's partner idles on the sub bank
 0x72	matched	RE-Play's own code to SCE1.C Super_on: Bow_3D direction; a body part parent's matrix from the host's part_matrix (for the PE1 player, the joint's place and the body's turn); a scene object parent's world matrix
@@ -140,5 +140,5 @@
 0x8A	decompiled	Pad_vib_set0: queue of 32, power 1, delay as given
 0x8B	decompiled	Pad_vib_set1: queue of 32, power ins[1]
 0x8C	decompiled	Pad_vib_fade_set: step (end - start) * 128 / time; a reused slot's old power is not kept
-0x8D	approximate	on the room's first visit (Map_flg) the rate (byte 0x16) in 100 sets the Ex flag, else the item flag, drawn by EM_SUB.C Rnd on G.Random as SCE1.C does; then as Item_aot_set (0x4E says how that differs)
+0x8D	approximate	on the room's first visit (Map_flg) the rate (byte 0x16) in 100 sets the Ex flag, else the item flag, drawn by EM_SUB.C Rnd on G.Random as SCE1.C does; then as Item_aot_set
 0x8E	approximate	on a room's first visit (Map_flg) the record's rate (byte 22) in 100 keeps it in ExData2/3, else marks it gone, drawn by EM_SUB.C Rnd on G.Random as SCE2.C does; then as Sce_em_set (0x44 says how that differs). G.Random is stepped by RE-Play's effects but not its enemies, so the draws come out in a different order than the game's

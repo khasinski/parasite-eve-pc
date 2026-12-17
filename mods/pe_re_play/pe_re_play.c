@@ -1829,7 +1829,7 @@ static int on_frame(void *ctx, void *user) {
         s_map_hint_pending = 0;
         open_map(s_map_hint_target, 0);
     }
-    if (tick_ending()) return 0;
+    if (!s_session.run.movie_request && tick_ending()) return 0;   /* a movie asked for this frame plays first */
     if (s_session.moved) {                       /* a cutscene walked her somewhere: she's there */
         if (s_session.floor != re_host()->player_floor()) show_room(1);   /* on another floor: the room again there */
         else {

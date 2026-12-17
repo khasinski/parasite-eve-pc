@@ -1576,6 +1576,7 @@ static VOID Cut_change(ULONG Cut_no)
     r->camera_old = r->camera;
     r->camera = (int)Cut_no;
     r->bg_drawn = 2, r->bg_camera = (int)Cut_no;
+    r->cut_stale = 0;                                   // the switch zones are searched again (Ccut_search)
 }
 
 /* HOST: with Bg_chg_flg cleared, the camera number moved on and the picture and view stay, until a
@@ -3390,7 +3391,7 @@ static ULONG Sce_call(SCE_TASK* pSce) {
 /* The frame's budget: whether the task may run one more command */
 static int Sce_go(VOID) {
     PeReScdRun* r = S.s->run;
-    if (*S.s->budget <= 0 || r->movie_request) return 0;
+    if (*S.s->budget <= 0) return 0;
     if (S.own-- <= 0) { r->stopped++; return 0; }
     (*S.s->budget)--;
     return 1;
@@ -3424,8 +3425,6 @@ static VOID Sce_scheduler_levels(ULONG First, ULONG Last)
             }
             if (D0 == 2)
             {
-                // HOST: the task a movie interrupted, to finish after it
-                if (S.s->run->movie_request) S.s->run->movie_task = (unsigned)Level - First + 1;
                 break;
             }
             if ((SCHAR)pSce->Ifel_ctr[(SCHAR)pSce->Sub_ctr] < 0)
@@ -3452,6 +3451,15 @@ void pe_re_sce_schedule(const PeReSce *s) {
     else Sce_scheduler_levels(0, 10);                    /* SCE0.C Sce_scheduler_main */
     Sce_finish();
     Sce_busy = 0;
+}
+
+/* HOST: an event started by a command, inside the run (Aot_on through SCE_AT.C Sce_Event). RE-Play's
+ * commands run on PeReScdRun's tasks (Sce_step), so the event is made there too. */
+void pe_re_sce_exec_now(unsigned level, unsigned evt) {
+    if (!Sce_busy) return;
+    Sce_load_all();
+    Event_exec(level, evt);
+    Sce_store_all();
 }
 
 void pe_re_sce_exec(const PeReSce *s, unsigned level, unsigned evt) {

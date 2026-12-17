@@ -611,9 +611,9 @@ static int test_opening(void) {
     }
     const uint8_t rdt[] = {
         [8 + 17 * 4] = 100,
-        [100] = 4, 0, 6, 0,
+        [100] = 4, 0, 26, 0,                               /* main proc 0 (task 1): a movie a frame */
+        0x6f, 4, 0x02, 0x6f, 8, 0x02, 0x6f, 9, 0x02, 0x6f, 10, 0x02, 0x6f, 11, 0x02, 0x6f, 12, 0x02, 0x6f, 13,
         0x01, 0,
-        0x6f, 4, 0x6f, 8, 0x6f, 9, 0x6f, 10, 0x6f, 11, 0x6f, 12, 0x6f, 13,
         0x01, 0
     };
     builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);

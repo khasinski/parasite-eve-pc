@@ -20,7 +20,8 @@
 ## Scripted FMV video
 
 The PE1 host can play selected imported STR movies requested by RE2's
-`Movie_on` room opcode. The room script pauses while the video plays. A new
+`Movie_on` room opcode. As in RE2, the room scripts finish that frame and the
+video plays before the next one, so the scripts wait for it from there. A new
 Cross press skips the clip, and the host restores the room picture on exit.
 Missing assets and unresolved movie IDs leave the script free to continue.
 

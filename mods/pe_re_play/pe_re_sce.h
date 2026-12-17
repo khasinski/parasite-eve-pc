@@ -53,12 +53,14 @@ typedef struct PeReSce {
 } PeReSce;
 
 /* SCE0.C Sce_scheduler_main (or DOOR.C Door_scheduler_main for a door): every task in turn until it
- * yields. HOST: within the budgets, and it stops when a movie is asked for (run->movie_request). */
+ * yields. HOST: within the budgets. */
 void pe_re_sce_schedule(const PeReSce *s);
 
 /* SCE0.C Event_exec: start procedure evt on task level (10 and up: the first free 2-9; a door's 14 and
  * up: the first free 10-13). */
 void pe_re_sce_exec(const PeReSce *s, unsigned level, unsigned evt);
+/* Event_exec from inside a command while the scripts run (nothing outside a run) */
+void pe_re_sce_exec_now(unsigned level, unsigned evt);
 
 /* Whether RE2's own function handles command `code` here (else RE-Play's step does). */
 int pe_re_sce_runs(unsigned code);

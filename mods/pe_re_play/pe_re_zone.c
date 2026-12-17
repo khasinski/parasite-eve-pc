@@ -73,7 +73,7 @@ static int gather(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReP
         PeImpDoor d;
         if (!pe_imp_logic_door(room, i, &d) && counts(run, d.at)) as_left(run, &d.zone, NULL, i, PE_RE_FROM_DOOR, &c[n++]);
     }
-    for (uint32_t i = 0; i < np; i++) {
+    for (uint32_t i = 0; p && i < np; i++) {               /* (no progress: no pickups, as Aot_on asks) */
         PeImpPickup pk;
         if (!pe_imp_logic_pickup(room, i, &pk) && counts(run, pk.at) && !pe_re_pickup_gone(room, run, p, &pk))
             as_left(run, &pk.zone, NULL, i, PE_RE_FROM_PICKUP, &c[n++]);

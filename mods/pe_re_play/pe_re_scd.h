@@ -371,15 +371,19 @@ typedef struct {
     uint8_t first_skipped;                     /* an opcode skipped, for the log */
     uint16_t skipped_by_op[256];               /* how often each skipped opcode was met (saturates) */
     int message;                               /* message_on's message, waiting to be shown; -1 none */
-    unsigned movie_task;                       /* interrupted task plus one */
-    unsigned movie_request;                    /* Movie_on ID plus one, 0 when idle */
+    unsigned movie_request;                    /* Movie_on ID plus one, 0 when idle: the scripts go on, and the
+                                                * movie plays once the frame's scripts are done (the last asked) */
     int messages;                              /* message_on run so far */
     uint8_t stop_held;                         /* Message_on's stop bits are on until the message closes */
     uint8_t stop_keep[4];                      /* Stop_flg (PE_RE_FG_STOP 0-31) from before them (MOJIDISP.C Stop_keep) */
     PeReScdTask task[PE_RE_TASKS];
     uint32_t sec[2], len[2];                   /* init and main scripts in the room file */
     int waiting;                               /* tasks running after the last tick */
-    uint8_t aot_on[PE_RE_AOT_ON_MAX];          /* aot_on: zones the scripts set off, for the caller */
+    uint8_t aot_on[PE_RE_AOT_ON_MAX];          /* aot_on: zones the scripts set off, for the caller (doors, items,
+                                                * messages, saves, the screens; events, flags and water act inside
+                                                * the command) */
+    uint8_t zone_nothing[PE_RE_SLOTS / 8];     /* zone ids an item zone set as Nothing: its item was already taken
+                                                * when Item_aot_set ran (until the id is set or reset again) */
     uint32_t enemy[PE_RE_ENEMIES_MAX];         /* sce_em_set instructions that ran (RDT offsets) */
     uint8_t sound_cues[16], sound_count;
     /* each cue's bank: PE_RE_SOUND_ROOM (the room's own, bank 2), or the core bank (Snd bank 4) or a
@@ -408,6 +412,10 @@ typedef struct {
                                                 * new background) until the next real cut change */
     uint8_t cut_swapped;                       /* cut_replace has run: cut_to / cut_from below hold */
     uint8_t cut_to[256], cut_from[256];        /* cut_replace's camera swaps in the switch zones, both ways */
+    uint8_t cut_stale;                         /* cut_replace renamed the switch zones the camera reads (G.Cccut_next)
+                                                * after another camera: none switch until the camera changes */
+    uint8_t cut_block;                         /* with cut_stale: those zones' own camera number in the room file */
+    int cut_stale_camera;                      /* with cut_stale: the camera it holds for */
     uint16_t cut_be[PE_RE_CUT_ZONES];          /* cut_be_set: switch zone n (RVD order) on or off, 0x100 | its
                                                 * Be_flg (0: as built) */
     uint16_t arrived[PE_RE_WORKS];             /* plc_dest's arrival flag (Room_flg bit) plus one per walker, set
@@ -682,6 +690,10 @@ int pe_re_scd_door_tick(const uint8_t *scene, uint32_t size, PeReFlags *flags, c
 /* Did the zone instruction at `at` run? (1 when the scripts didn't run, or `at` is 0: a record
  * stored before RoomLogic kept its origin, ZAT0.) */
 int pe_re_scd_live(const PeReScdRun *r, uint32_t at);
+/* 1 when zone `id` is Nothing: Item_aot_set found its item taken when it ran */
+int pe_re_scd_zone_nothing(const PeReScdRun *r, unsigned id);
+/* 1 when the camera's switch zones read nothing after a Cut_replace (see cut_stale) */
+int pe_re_scd_cut_stale(const PeReScdRun *r, int camera);
 /* Diagnostics: every skipped instruction met so far, by opcode, across every run. */
 extern uint32_t pe_re_scd_skips[256];
 

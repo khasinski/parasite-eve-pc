@@ -293,6 +293,7 @@ static void zone_set(Vm *vm, uint8_t id, uint32_t at) {
     for (int i = 0; i < r->nreset; i++) if (r->reset[i].id != id) r->reset[k++] = r->reset[i];
     r->nreset = k;
     r->slot[id] = at;
+    r->zone_nothing[id >> 3] &= (uint8_t)~(1u << (id & 7));   /* a new zone takes the id */
     live(vm, at);
 }
 
@@ -399,10 +400,14 @@ static void item_model(Vm *vm, const uint8_t *ins, int four) {
     const unsigned model = ins[four ? 0x1C : 0x14], action = ins[four ? 0x1D : 0x15];
     const unsigned flag = le16(ins + (four ? 0x1A : 0x12));
     const unsigned group = vm->flags->work[PE_RE_WORK_STAGE] >= 4 ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM;
+    const int taken = pe_re_flag(vm->flags, group, flag);
+    PeReScdRun *r = vm->run;
+    /* taken when the command runs: the zone is Nothing from here on, whatever the flag does later; not
+     * taken: an item zone until the player takes it, even if a script sets the flag after */
+    if (taken) r->zone_nothing[ins[1] >> 3] |= (uint8_t)(1u << (ins[1] & 7));
     const int slot = work_slot(4, (int)model);
     if (slot < 0) return;
-    PeReScdRun *r = vm->run;
-    if (pe_re_flag(vm->flags, group, flag)) {
+    if (taken) {
         r->works[slot][0] = (int16_t)0x8000;
         r->looks.item_action[model] = 0;
         return;
@@ -412,6 +417,29 @@ static void item_model(Vm *vm, const uint8_t *ins, int four) {
 }
 
 static int step(Vm *vm, PeReScdTask *t);
+
+/* SCE1.C Aot_on calls the zone's handler (SCE_AT.C) inside the command: an event's task starts there,
+ * a flag is set for the next command to read, the water surface is set. 1 when it acted; the rest
+ * (doors, items, messages, saves, the screens) want the game, and the session acts on them after the
+ * frame's scripts, as their handlers' effects take hold then in RE2 too. */
+static int aot_on_now(Vm *vm, unsigned id) {
+    PeReZoneHit h;
+    if (!vm->logic || pe_re_zone_by_id(vm->logic, vm->run, NULL, (uint8_t)id, &h)) return 0;
+    switch (h.sce) {
+    case PE_RE_ZONE_EVENT:                                 /* Sce_Event: unless Stop_flg 0x2000000 */
+        if (!pe_re_flag(vm->flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS)) pe_re_sce_exec_now(le16(h.data), h.data[3]);
+        return 1;
+    case PE_RE_ZONE_FLAG:                                  /* Sce_Flg_chg: group, bit (low byte), on or off */
+        pe_re_flag_set(vm->flags, le16(h.data), le16(h.data + 2) & 0xFF, h.data[4] | h.data[5]);
+        return 1;
+    case PE_RE_ZONE_WATER:                                 /* Sce_Water */
+        vm->run->player_water = s16(h.data);
+        return 1;
+    case PE_RE_ZONE_NOTHING: case PE_RE_ZONE_NORMAL:       /* Nothing, Sce_Normal: nothing to do */
+        return 1;
+    default: return 0;
+    }
+}
 
 /* Whether object model `n` has a mesh in the room: its entry in the RDT's object model table (section 10,
  * nOmodel at header byte 2; 8 bytes each, the TIM's offset then the TMD's), where a TMD offset of 0 is
@@ -796,10 +824,10 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_KEEP_ITEM_CK:   /* SCE2.C Keep_Item_ck */
         t->pc += n;
         return vm->host && vm->host->has && vm->host->has(vm->host->ctx, ins[1]) ? CONTINUE : FALSE_COND;
-    case OP_MOVIE_ON:                                            /* SCE2.C Movie_on: one-byte movie table index. RE2 */
-        vm->run->movie_request = 1u + ins[1];                    /* goes on with the script and plays the movie when */
-        t->pc += n;                                              /* the frame is drawn; here the script waits for it */
-        return YIELD;
+    case OP_MOVIE_ON:                                      /* SCE2.C Movie_on: Init_movie_work, then the script */
+        vm->run->movie_request = 1u + ins[1];              /* goes on; the movie plays when the frame is drawn */
+        t->pc += n;                                        /* (MAIN.C), after every task's turn. A second in the */
+        return CONTINUE;                                   /* same frame takes the first one's place */
     case OP_MESSAGE_ON: {                                  /* SCE1.C Message_on: Mess_set keeps Stop_flg, then */
         vm->run->message = ins[2], vm->run->messages++;    /* the record's Stop_hi << 16 goes on until it closes */
         if (!vm->run->stop_held) memcpy(vm->run->stop_keep, vm->flags->bits[PE_RE_FG_STOP], 4);
@@ -827,11 +855,26 @@ static int step(Vm *vm, PeReScdTask *t) {
             for (int k = 0; k < 256; k++) r->cut_to[k] = r->cut_from[k] = (uint8_t)k;
         r->cut_swapped = 1;
         const uint8_t a = ins[1], b = ins[2];
+        /* the zones the camera reads (G.Cccut_next): the ones named for it, unless an earlier swap left them */
+        const int cam = r->camera & 0xFF;
+        const uint8_t block = pe_re_scd_cut_stale(r, r->camera) ? r->cut_block : r->cut_from[cam];
         for (int k = 0; k < 256; k++) {                    /* the zones' numbers: a and b trade places */
             if (r->cut_to[k] == a) r->cut_to[k] = b;
             else if (r->cut_to[k] == b) r->cut_to[k] = a;
         }
         for (int k = 0; k < 256; k++) r->cut_from[r->cut_to[k]] = (uint8_t)k;
+        /* then, if those zones are now named for the first camera, the camera's zones are looked up again
+         * under the second (Cut_change(D1): a camera change when it isn't the second already). Else, named
+         * for another camera, no zone switches it until the camera changes. */
+        const uint8_t named = r->cut_to[block];
+        if (named == a) {
+            if (r->camera != b) r->camera_old = r->camera, r->camera = b, r->picture_kept = 0;
+            r->cut_stale = 0;
+        } else if (named != cam) {
+            r->cut_stale = 1, r->cut_block = block, r->cut_stale_camera = r->camera;
+        } else {
+            r->cut_stale = 0;
+        }
         t->pc += n;
         return CONTINUE;
     }
@@ -1006,7 +1049,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         return CONTINUE;
     }
     case OP_AOT_ON:                                        /* SCE1.C Aot_on: the zone acts now, as if set off */
-        if (vm->run->naot_on < PE_RE_AOT_ON_MAX) vm->run->aot_on[vm->run->naot_on++] = ins[1];
+        if (!aot_on_now(vm, ins[1]) && vm->run->naot_on < PE_RE_AOT_ON_MAX) vm->run->aot_on[vm->run->naot_on++] = ins[1];
         t->pc += n;
         return CONTINUE;
     case OP_ITEM_LOST: case OP_ITEM_CK_LOST: case OP_ITEM_GET:   /* SCE2.C Sce_Item_lost, Sce_Item_lost2, Sce_Item_get */
@@ -1021,6 +1064,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->id = ins[1], r->sce = ins[2], r->sat = ins[3];
             memcpy(r->data, ins + 4, sizeof r->data);
         }
+        vm->run->zone_nothing[ins[1] >> 3] &= (uint8_t)~(1u << (ins[1] & 7));   /* it gives the zone its Id */
         t->pc += n;
         return CONTINUE;
     case OP_DIR_CK: {                                      /* SCE1.C Dir_ck: the work faces a point (work_copy may fill it) */
@@ -1403,7 +1447,8 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     task_start(&out->task[1], proc_start(&vm, 1, 0));      /* Event_exec(1, 0) on the main script */
     schedule(&vm);
     esp_move(&vm);
-}
+    out->cut_stale = 0;                                    /* GAME.C: Cut_check(1) after Set_room finds the */
+}                                                          /* camera's switch zones again (Cut_change) */
 
 int pe_re_scene_kind(unsigned kind) {
     return kind == 0x2c || kind == 0x3e || kind == 0x3f;
@@ -1636,6 +1681,7 @@ static void em_routine_end(PeReScdRun *run, int slot) {
 }
 static void em_cut(PeReScdRun *run, int camera) {         /* Cut_change */
     if (run->camera != camera) run->camera_old = run->camera, run->camera = camera, run->picture_kept = 0;
+    run->cut_stale = 0;                                    /* Ccut_search finds the camera's switch zones again */
 }
 
 /* Clip lengths assumed when the host can't say (headless runs): long enough for each routine's own frame
@@ -2586,8 +2632,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
         roll_random(flags);                                /* Sce_scheduler rolls it first */
         /* Event_exec(0, 1) normally restarts the every-frame handler. Finish a
          * handler interrupted by a movie before restarting it next frame. */
-        if (run->movie_task != 1) exec_task(&vm, 0, 1);
-        run->movie_task = 0;
+        exec_task(&vm, 0, 1);
         schedule(&vm);
     }
     player_wade(&vm);                                      /* the player's move, before Esp_move */
@@ -3183,6 +3228,14 @@ void pe_re_scd_exec(const PeImpRoomLogic *l, PeReScdRun *run, unsigned level, un
 int pe_re_scd_running(const PeReScdRun *run, unsigned proc) {
     for (int i = 0; i < PE_RE_TASKS; i++) if (run->task[i].status && run->task[i].proc == (int)proc) return 1;
     return 0;
+}
+
+int pe_re_scd_zone_nothing(const PeReScdRun *r, unsigned id) {
+    return r && r->ran && id < PE_RE_SLOTS && (r->zone_nothing[id >> 3] >> (id & 7) & 1);
+}
+
+int pe_re_scd_cut_stale(const PeReScdRun *r, int camera) {
+    return r && r->ran && r->cut_stale && r->cut_stale_camera == camera;
 }
 
 int pe_re_scd_live(const PeReScdRun *r, uint32_t at) {

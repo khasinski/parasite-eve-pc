@@ -172,9 +172,10 @@ int pe_re_zone_kind(const PeReScdRun *run, uint8_t id, int sce, uint8_t data[6])
 
 static int live(const PeReScdRun *run, uint32_t at) { return !run || pe_re_scd_live(run, at); }
 
+/* Gone once the player took it, or when the scripts ran and Item_aot_set found it taken then (SCE1.C sets
+ * the zone's Id to Nothing at that moment; a flag set or cleared later doesn't change the zone) */
 int pe_re_pickup_gone(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, const PeImpPickup *pk) {
-    return !pk->item || was_taken(p, taken_key(room, pk->flag)) ||
-           (run && run->ran && pe_re_flag(&p->flags, p->item_group ? p->item_group : PE_RE_FG_ITEM, pk->flag));
+    return !pk->item || was_taken(p, taken_key(room, pk->flag)) || pe_re_scd_zone_nothing(run, pk->zone.id);
 }
 
 int pe_re_pickup_at(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, double x, double z,
