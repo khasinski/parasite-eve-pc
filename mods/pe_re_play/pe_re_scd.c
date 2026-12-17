@@ -519,6 +519,13 @@ static void on_parent(const PeReScdRun *r, int parent, const int local[3], int o
     on_frame(pos, rot, local, out);
 }
 
+/* How many floor records the room has (RDT section 11's count), which Flr_set checks its number against */
+static unsigned floor_records(const Vm *vm) {
+    uint32_t rdt_size = 0, off = 0, len = 0;
+    const uint8_t *rdt = pe_imp_logic_section(vm->logic, PE_IMP_LOGIC_RDT0, NULL, &rdt_size);
+    return rdt && !pe_imp_rdt_section(rdt, rdt_size, 11, &off, &len) && len >= 2 ? le16(rdt + off) : 0;
+}
+
 static int world_rot_at(const PeReScdRun *run, int work, int depth, int pos[3], int16_t rot[3]);
 /* The frame work `child` on `parent` (Sup_val `val`) is placed in. RE2 hands the child the parent's
  * matrix: a body part's Workm when Sup_no names one (the host's, while it can say), a scene object's
@@ -1074,8 +1081,8 @@ static int step(Vm *vm, PeReScdTask *t) {
         partner_life_set(vm->flags, PE_RE_SPL_MAX_LIFE, 0);   /* and her poison (Dummy1[1]) off; no yield */
         t->pc += n;
         return CONTINUE;
-    case OP_FLR_SET:                                       /* SCE2.C Flr_set: floor ins[1]'s footstep sound */
-        if (ins[1] < sizeof vm->run->looks.floor_set)      /* on (mode 1 clears its 0x80) or off */
+    case OP_FLR_SET:                                       /* SCE2.C Flr_set: floor record ins[1] on (mode 1 */
+        if (ins[1] < floor_records(vm) && ins[1] < sizeof vm->run->looks.floor_set)   /* clears its floor word's 0x80) or off */
             vm->run->looks.floor_set[ins[1]] = ins[2] == 1 ? 1 : 2;
         t->pc += n;
         return CONTINUE;
@@ -3080,21 +3087,21 @@ int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, 
     const uint8_t *flr = rdt + off;
     const unsigned count = le16(flr);
     if (!count || 2u + count * 12u > len) return -1;
-    for (unsigned i = 0; i < count; i++) {
+    /* As SCE_AT.C Floor_check: the last record first; a record whose floor word has 0x80 (Flr_set's
+     * switch) is passed over, the rest must name this floor in its low 7 bits, and the box takes its
+     * far edges too (MAIN.C Hit_ck_box) */
+    const long px = lround(x), pz = lround(z);
+    for (unsigned i = count; i-- > 0;) {
         const uint8_t *rec = flr + 2u + i * 12u;
-        const int rx = s16(rec + 0), rz = s16(rec + 2);
-        const unsigned rw = le16(rec + 4), rd = le16(rec + 6);
-        unsigned se = le16(rec + 8);
-        const unsigned fl = le16(rec + 10);
-        if (x < (double)rx || x >= (double)rx + (double)rw || z < (double)rz || z >= (double)rz + (double)rd)
-            continue;
-        if ((fl & 0xFFu) != 0xFFu && (int)(fl & 0xFFu) != floor) continue;
+        unsigned fl = le16(rec + 10);
         if (run && i < sizeof run->looks.floor_set) {
-            if (run->looks.floor_set[i] == 1) se &= ~0x80u;
-            else if (run->looks.floor_set[i] == 2) se |= 0x80u;
+            if (run->looks.floor_set[i] == 1) fl &= ~0x80u;
+            else if (run->looks.floor_set[i] == 2) fl |= 0x80u;
         }
-        if (se & 0x80u) continue;
-        return (int)(se & 0x7Fu);
+        if ((fl & 0x80u) || (int)(fl & 0x7Fu) != floor) continue;
+        if ((unsigned long)(px - s16(rec + 0)) > le16(rec + 4) || (unsigned long)(pz - s16(rec + 2)) > le16(rec + 6))
+            continue;
+        return rec[8];
     }
     return -1;
 }

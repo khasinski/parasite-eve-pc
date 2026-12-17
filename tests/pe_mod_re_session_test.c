@@ -1451,7 +1451,7 @@ static PeImpRoomLogic *script_room(const uint8_t *code, size_t n) {
  * Kage_set, Col_chg_set, Plc_gun, Plc_gun_eff, Rbj_reset. */
 static void test_actor_looks(void) {
     const uint8_t code[] = {
-        0x38, 2, 1, 0x38, 3, 0,                                          /* floor 2 sound on, 3 off */
+        0x38, 2, 1, 0x38, 3, 0,                                          /* floor records 2 and 3: none here */
         0x2e, 1, 0, 0x32, 0, 0xe8, 0x03, 0, 0, 0, 0,                     /* the player at x 1000 */
         0x33, 0, 0, 0, 0x00, 0x04, 0, 0,                                 /* facing 0x400 */
         0x2e, 3, 0,                                                      /* enemy 0 rides on the player: */
@@ -1470,7 +1470,7 @@ static void test_actor_looks(void) {
     pe_re_scd_run(logic, &flags, NULL, &run);
     const PeReLooks *lk = &run.looks;
     CHECK(run.skipped == 0);
-    CHECK(lk->floor_set[2] == 1 && lk->floor_set[3] == 2 && lk->floor_set[0] == 0);
+    CHECK(lk->floor_set[2] == 0 && lk->floor_set[3] == 0);              /* past the room's records: nothing */
     int x, y, z, dir;
     CHECK(lk->super[2] == 0x140);
     CHECK(pe_re_scd_world(&run, 2, &x, &y, &z, &dir) && x == 1000 && y == 0 && z == -100 && dir == 0x800);
@@ -2023,7 +2023,7 @@ static void test_floor_surface_footsteps(void) {
 
     /* 3 floor zones:
      * 0: x=0..1000, z=0..1000, se_no=2 (metal), floor=0
-     * 1: x=1000..2000, z=0..1000, se_no=0x81 (puddle, muted initially), floor=0
+     * 1: x=1001..2000, z=0..1000, type 1, floor 0x80 (off initially)
      * 2: x=0..1000, z=0..1000, se_no=3 (wood), floor=1 */
     uint8_t *flr = rdt + 100;
     flr[0] = 3;
@@ -2032,19 +2032,20 @@ static void test_floor_surface_footsteps(void) {
     r0[6] = (uint8_t)(1000 & 0xFF); r0[7] = (uint8_t)(1000 >> 8);
     r0[8] = 2; r0[10] = 0;
     uint8_t *r1 = flr + 14;
-    r1[0] = (uint8_t)(1000 & 0xFF); r1[1] = (uint8_t)(1000 >> 8);
-    r1[4] = (uint8_t)(1000 & 0xFF); r1[5] = (uint8_t)(1000 >> 8);
+    r1[0] = (uint8_t)(1001 & 0xFF); r1[1] = (uint8_t)(1001 >> 8);
+    r1[4] = (uint8_t)(999 & 0xFF); r1[5] = (uint8_t)(999 >> 8);
     r1[6] = (uint8_t)(1000 & 0xFF); r1[7] = (uint8_t)(1000 >> 8);
-    r1[8] = 0x81; r1[10] = 0;
+    r1[8] = 1; r1[10] = 0x80;
     uint8_t *r2 = flr + 26;
     r2[4] = (uint8_t)(1000 & 0xFF); r2[5] = (uint8_t)(1000 >> 8);
     r2[6] = (uint8_t)(1000 & 0xFF); r2[7] = (uint8_t)(1000 >> 8);
     r2[8] = 3; r2[10] = 1;
 
-    /* Init script: Flr_set(0, 0) mutes zone 0; Flr_set(1, 1) enables zone 1. */
+    /* Init script: Flr_set(0, 0) mutes zone 0; Flr_set(1, 1) enables zone 1; Flr_set(3, 1) is past the
+     * room's 3 records and does nothing. */
     uint8_t *sc = rdt + 140;
     sc[0] = 2; sc[1] = 0;
-    const uint8_t init_code[] = {0x38, 0, 0, 0x38, 1, 1, 0x01};
+    const uint8_t init_code[] = {0x38, 0, 0, 0x38, 1, 1, 0x38, 3, 1, 0x01};
     memcpy(sc + 2, init_code, sizeof init_code);
 
     char why[160] = "";
@@ -2057,6 +2058,7 @@ static void test_floor_surface_footsteps(void) {
     CHECK(pe_re_scd_floor_surface(logic, NULL, 1500.0, 500.0, 0) == -1);
     CHECK(pe_re_scd_floor_surface(logic, NULL, 500.0, 500.0, 1) == 3);
     CHECK(pe_re_scd_floor_surface(logic, NULL, 3000.0, 500.0, 0) == -1);
+    CHECK(pe_re_scd_floor_surface(logic, NULL, 1000.0, 1000.0, 0) == 2);   /* the far edges count (Hit_ck_box) */
 
     /* After script Flr_set overrides: zone 0 muted (-1), zone 1 unmuted (1), zone 2 unchanged (3). */
     static PeReScdRun run;
@@ -2066,6 +2068,7 @@ static void test_floor_surface_footsteps(void) {
     CHECK(pe_re_scd_floor_surface(logic, &run, 500.0, 500.0, 0) == -1);
     CHECK(pe_re_scd_floor_surface(logic, &run, 1500.0, 500.0, 0) == 1);
     CHECK(pe_re_scd_floor_surface(logic, &run, 500.0, 500.0, 1) == 3);
+    CHECK(run.looks.floor_set[3] == 0);
 
     char id[40];
     pe_re_footstep_sound_id(0, 0, 0, id, sizeof id);

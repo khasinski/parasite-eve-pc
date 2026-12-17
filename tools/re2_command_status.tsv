@@ -59,7 +59,7 @@
 0x35	decompiled	as Member_set, from a work variable
 0x36	approximate	the room's bank (2) picks its waves as SND.C Snd_se_stad: the EDT entry (RDT section 0) gives program, tone and the extra tones, the VAB header (section 1) each tone's wave; the tone's pitch, volume and the 3D position are not applied. A door's script plays bank 0 (DOOR.C Door_snd_trans) the same way, from the door file's first 16 bytes (the importer's EDT0, read as the PS1's DOOR_SND_HEAD cut down) and its VAB; a door imported before EDT0 was kept, or an entry that names no wave, falls back to wave n + 1. That PC layout is unchecked against the disc
 0x37	matched	box ins[1] + 1 keeps its low 7 Id bits and takes the record's top bits (pe_imp_re2_collision_set_id)
-0x38	approximate	records floor ins[1] on (mode 1 clears its 0x80) or off for the host; the bound is RE-Play's table, not the room's floor count
+0x38	matched	RE-Play's own code to SCE2.C Flr_set: record ins[1] of the room's floor table, if the room has it, switched on (mode 1 clears its floor word's 0x80) or off; the floor sounds are found as SCE_AT.C Floor_check (last record first, switched-off records passed over, the floor number in the low 7 bits, the box's far edges included)
 0x39	approximate	Goto00_ck line for line, but Direction_ck goes through libgte catan, which the decomp lacks; RE-Play uses atan2 and can round one unit apart
 0x3A	decompiled	started only on a work RE-Play can place, else counted as skipped. Underneath, Esp_call with the decompiled routines (pe_re_esp.c: ESP.C, ESP_R.C): steps, children, animation; differs: the player's, partner's and body parts' matrix is applied each frame instead of copied at the start, the ground is the floor level only, hits and banks 1 and 3 sounds are not run
 0x3B	decompiled	as Aot_set, 32 bytes
@@ -136,7 +136,7 @@
 0x86	approximate	through the host's poison state, as Poison_timer != 0
 0x87	approximate	the player back to normal control (Routine 1) and the poison cleared through the host
 0x88	matched	byte 2 taken from the item's count as a UCHAR, so taking more than held wraps it; the slot goes at 0, and 0 takes nothing, as SCE2.C
-0x89	approximate	the partner's life to 200 and the poison bit off, kept in work words 0xFE/0xFF as SaveData Dummy[0] and Dummy1[1] are past the 256 kept; the partner work's own Life and Max_life aren't a separate field here
+0x89	matched	RE-Play's own code to SCE2.C Evt_next2: the partner's life to 200 and her poison off, kept in work words 0xFE/0xFF as SaveData Dummy[0] and Dummy1[1] are past the 256 kept. Those words are the only partner life RE-Play has, so they stand for the partner work's Life and Max_life too (no command reads those apart)
 0x8A	decompiled	Pad_vib_set0: queue of 32, power 1, delay as given
 0x8B	decompiled	Pad_vib_set1: queue of 32, power ins[1]
 0x8C	decompiled	Pad_vib_fade_set: step (end - start) * 128 / time; a reused slot's old power is not kept

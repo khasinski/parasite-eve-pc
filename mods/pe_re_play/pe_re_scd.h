@@ -325,7 +325,7 @@ typedef struct { uint8_t on, pow; int16_t time, delay, step; uint16_t pow_cur; }
 typedef struct PeReColorCycle { uint8_t set, ctr, cnt, wait, num, wait_rem; } PeReColorCycle;
 
 typedef struct {
-    uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 floor sound on (0x80 clear), 2 off */
+    uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 the floor record on (floor word's 0x80 clear), 2 off */
     int16_t super[PE_RE_WORKS];                /* Super_set: the work's parent, 0x100 | Sup_val, 0 none */
     uint8_t super_part[PE_RE_WORKS];           /* Super_set's Sup_no when bit 7 names a part of a person's or
                                                 * an enemy's body (0x80 | part), else 0 */
@@ -502,9 +502,9 @@ void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor
 /* Col_chg_set tint multiplier (0..255 per channel) for `work`. Returns 1 when active, 0 (white) otherwise. */
 int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]);
 
-/* RDT FLR (section 11) footstep surface at room point (x, z) on `floor`, honoring script Flr_set
- * overrides in `run->looks.floor_set`. Returns the active surface ID (0..127), or -1 if no active
- * floor zone covers that point (caller falls back to default surface 0). */
+/* RDT FLR (section 11) footstep type at room point (x, z) on `floor`, as SCE_AT.C Floor_check, with the
+ * script's Flr_set switches in `run->looks.floor_set`. Returns the record's type byte, or -1 if no record
+ * covers that point (Floor_check gives 0x1D there; the caller picks its own default). */
 int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, double x, double z, int floor);
 
 /* The pad's motors this tick (Vib_set0/1, Vib_fade_set): 1 when either runs, small 0/1, large 0-255. */
