@@ -413,6 +413,18 @@ static void item_model(Vm *vm, const uint8_t *ins, int four) {
 
 static int step(Vm *vm, PeReScdTask *t);
 
+/* Whether object model `n` has a mesh in the room: its entry in the RDT's object model table (section 10,
+ * nOmodel at header byte 2; 8 bytes each, the TIM's offset then the TMD's), where a TMD offset of 0 is
+ * none, as Obj_model_set reads it. 1 when the room doesn't say (no table, or past its count). */
+static int room_object_model(const Vm *vm, unsigned n) {
+    uint32_t off, len;
+    if (vm->size < 3 || n >= vm->rdt[2] || pe_imp_rdt_section(vm->rdt, vm->size, 10, &off, &len)) return 1;
+    if ((uint64_t)off + 8u * n + 8 > vm->size) return 1;
+    const uint8_t *e = vm->rdt + off + 8u * n + 4;
+    return (e[0] | e[1] | e[2] | e[3]) != 0;
+}
+
+
 /* Super_set's Sup_val: the parent's work, or -1 for none (0x00, the identity matrix). As SCENARIO.H's
  * SUPER_WORK_TYPE_* read it: 0x40 the player, 0x80 + n G.pEnemy[n] (0 the player, 1 the partner, 2 on
  * the enemies, which is the work index here), 0xC0 + n scene object n. */
@@ -482,20 +494,36 @@ static int rot_3d(long vx, long vz) {
 
 /* A point `local` on work `parent` in the room (placed and rotated by the parent's full
  * 3D RotMatrix (Cdir_x, Cdir_y, Cdir_z); reduces to yaw-only when Cdir_x == Cdir_z == 0). */
-static void on_parent(const PeReScdRun *r, int parent, const int local[3], int out[3]) {
-    const int16_t *p = r->works[parent];
-    if (!p[14] && !p[16]) {
-        const double yaw = p[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
-        out[0] = p[PE_RE_MEMBER_POS_X] + (int)lround(local[0] * cos(yaw) + local[2] * sin(yaw));
-        out[1] = p[PE_RE_MEMBER_POS_Y] + local[1];
-        out[2] = p[PE_RE_MEMBER_POS_Z] + (int)lround(local[2] * cos(yaw) - local[0] * sin(yaw));
+/* A point `local` in the frame at `pos` turned by `rot` (Cdir x, y, z) */
+static void on_frame(const int pos[3], const int16_t rot[3], const int local[3], int out[3]) {
+    if (!rot[0] && !rot[2]) {
+        const double yaw = rot[1] * (acos(-1.0) / 2048);
+        out[0] = pos[0] + (int)lround(local[0] * cos(yaw) + local[2] * sin(yaw));
+        out[1] = pos[1] + local[1];
+        out[2] = pos[2] + (int)lround(local[2] * cos(yaw) - local[0] * sin(yaw));
         return;
     }
     double m[3][3];
-    rot_matrix_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], m);
+    rot_matrix_3d(rot[0], rot[1], rot[2], m);
     for (int i = 0; i < 3; i++)
-        out[i] = p[PE_RE_MEMBER_POS_X + i] +
-                 (int)lround(m[i][0] * local[0] + m[i][1] * local[1] + m[i][2] * local[2]);
+        out[i] = pos[i] + (int)lround(m[i][0] * local[0] + m[i][1] * local[1] + m[i][2] * local[2]);
+}
+static void on_parent(const PeReScdRun *r, int parent, const int local[3], int out[3]) {
+    const int16_t *p = r->works[parent];
+    const int pos[3] = {p[PE_RE_MEMBER_POS_X], p[PE_RE_MEMBER_POS_Y], p[PE_RE_MEMBER_POS_Z]};
+    const int16_t rot[3] = {p[14], p[PE_RE_MEMBER_CDIR_Y], p[16]};
+    on_frame(pos, rot, local, out);
+}
+
+static int world_rot_at(const PeReScdRun *run, int work, int depth, int pos[3], int16_t rot[3]);
+/* The frame a child of `parent` (Sup_val `val`) is placed in. RE2 hands the child the parent's matrix:
+ * a scene object's Workm (0xC0), which is already on its own parent, but a person's or an enemy's M,
+ * its own place and turn, whatever it rides on. */
+static void parent_frame(const PeReScdRun *run, unsigned val, int parent, int depth, int pos[3], int16_t rot[3]) {
+    if ((val & 0xC0) == 0xC0 && world_rot_at(run, parent, depth + 1, pos, rot)) return;
+    const int16_t *p = run->works[parent];
+    pos[0] = p[PE_RE_MEMBER_POS_X], pos[1] = p[PE_RE_MEMBER_POS_Y], pos[2] = p[PE_RE_MEMBER_POS_Z];
+    rot[0] = p[14], rot[1] = p[PE_RE_MEMBER_CDIR_Y], rot[2] = p[16];
 }
 
 /* The look tables' actor index for a work, -1 for a scene object or a door */
@@ -856,6 +884,12 @@ static int step(Vm *vm, PeReScdTask *t) {
                 w[PE_RE_MEMBER_POS_X + k] = s16(ins + 14 + 2 * k), w[14 + k] = s16(ins + 20 + 2 * k);
                 w[PE_RE2_MEMBER_OFS_X + k] = s16(ins + 26 + 2 * k), w[PE_RE2_MEMBER_AT_W + k] = s16(ins + 32 + 2 * k);
             }
+            /* Sup_flg (ins[7]): the object rides on the player, enemy work n or object n, as Super_set's
+             * works do (0x00, the identity matrix, rides on nothing); its place and turn are then local */
+            const int parent = super_parent(ins[7]);
+            vm->run->looks.super[slot] = parent >= 0 && parent != slot ? (int16_t)(0x100 | ins[7]) : 0;
+            /* the room's object model table (RDT section 10): an entry with no mesh leaves it off */
+            if (!room_object_model(vm, ins[1])) w[0] = 0;
             /* a colour (0x80) or texture (0x40) change in ins[3]: a Cc_parts slot, ctr ins[3], wait ins[4],
              * num ins[5], cnt 0, the only works Col_chg_set reaches */
             if (ins[3] & 0xC0)
@@ -1022,20 +1056,16 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_SUPER_ON: {                                    /* SCE1.C Super_on: put the work at a point on a */
         const int parent = super_parent(ins[2]);           /* parent, with composed 3D pitch/yaw/roll */
         const int local[3] = {s16(ins + 4), s16(ins + 6), s16(ins + 8)};
-        int place[3] = {local[0], local[1], local[2]};
-        if (parent >= 0) on_parent(vm->run, parent, local, place);
+        int place[3] = {local[0], local[1], local[2]}, ppos[3] = {0, 0, 0};
+        int16_t prot[3] = {0, 0, 0};
+        if (parent >= 0) parent_frame(vm->run, ins[2], parent, 0, ppos, prot), on_frame(ppos, prot, local, place);
         for (int k = 0; k < 3; k++) *member(vm, t, PE_RE_MEMBER_POS_X + k) = (int16_t)place[k];
         /* Its direction is the world matrix's +X (1000 along it, ApplyMatrixSV) as PL_WEP2.C Bow_3D
          * reads it: Cdir_x 0, Cdir_y the yaw and Cdir_z the pitch, Bow_3D's (pitch - 0x400) & 0xFFF
          * plus 0x400. The record's turn about +X is lost, as in RE2. */
         double l[3][3], pm[3][3], d[3];
         rot_matrix_3d(s16(ins + 10), s16(ins + 12), s16(ins + 14), l);
-        if (parent >= 0) {
-            const int16_t *p = vm->run->works[parent];
-            rot_matrix_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], pm);
-        } else {
-            rot_matrix_3d(0, 0, 0, pm);
-        }
+        rot_matrix_3d(prot[0], prot[1], prot[2], pm);
         for (int i = 0; i < 3; i++) d[i] = 1000.0 * (pm[i][0] * l[0][0] + pm[i][1] * l[1][0] + pm[i][2] * l[2][0]);
         const long dx = lround(d[0]), dy = lround(d[1]), dz = lround(d[2]);
         const int yaw = rot_3d(dx, dz), pitch = rot_3d(lround(sqrt((double)(dx * dx + dz * dz))), -dy);
@@ -2689,18 +2719,30 @@ void pe_re_light_sample(const PeReRoomLight *light, double x, double y, double z
     }
 }
 
-int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z, int *rx, int *ry, int *rz) {
-    if (!run || work < 0 || work >= PE_RE_WORKS) return 0;
+/* A work's place and turn in the room: on its parent's frame when it rides one (objects on objects as
+ * deep as 4) */
+static int world_rot_at(const PeReScdRun *run, int work, int depth, int pos[3], int16_t rot[3]) {
+    if (!run || work < 0 || work >= PE_RE_WORKS || depth > 4) return 0;
     const int16_t *w = run->works[work];
-    int place[3] = {w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Y], w[PE_RE_MEMBER_POS_Z]};
-    int16_t rot[3] = {w[14], w[PE_RE_MEMBER_CDIR_Y], w[16]};
-    const int parent = run->looks.super[work] ? super_parent((unsigned)run->looks.super[work] & 0xFF) : -1;
-    if (parent >= 0 && parent != work && !run->looks.super[parent]) {   /* one level, as the scripts use it */
-        const int local[3] = {place[0], place[1], place[2]};
-        on_parent(run, parent, local, place);
-        const int16_t *p = run->works[parent];
-        compose_rot_3d(p[14], p[PE_RE_MEMBER_CDIR_Y], p[16], rot[0], rot[1], rot[2], rot);
+    pos[0] = w[PE_RE_MEMBER_POS_X], pos[1] = w[PE_RE_MEMBER_POS_Y], pos[2] = w[PE_RE_MEMBER_POS_Z];
+    rot[0] = w[14], rot[1] = w[PE_RE_MEMBER_CDIR_Y], rot[2] = w[16];
+    const unsigned val = (unsigned)run->looks.super[work] & 0xFF;
+    const int parent = run->looks.super[work] ? super_parent(val) : -1;
+    if (parent >= 0 && parent != work) {
+        int ppos[3];
+        int16_t prot[3];
+        parent_frame(run, val, parent, depth, ppos, prot);
+        const int local[3] = {pos[0], pos[1], pos[2]};
+        on_frame(ppos, prot, local, pos);
+        compose_rot_3d(prot[0], prot[1], prot[2], rot[0], rot[1], rot[2], rot);
     }
+    return 1;
+}
+
+int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z, int *rx, int *ry, int *rz) {
+    int place[3];
+    int16_t rot[3];
+    if (!world_rot_at(run, work, 0, place, rot)) return 0;
     if (x) *x = place[0];
     if (y) *y = place[1];
     if (z) *z = place[2];

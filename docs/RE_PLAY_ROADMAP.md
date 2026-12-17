@@ -437,6 +437,7 @@ citations in line with it. The game itself is still Capcom's.
       instead of stopping at once. Se_on stays as it was: the tone's pitch, volume and 3D
       position need per-voice controls that RE-Play's effect player doesn't offer yet.
 - [x] Enemy sets (RE-Play's own code, written to SCE2.C Sce_em_set and SPL.C Spl_Init): a new work starts with no neck turn from the one it replaces; a scene enemy (Type 0x4000) holds its head still and the partner's eases back straight at 0x60 a frame; the partner's route count starts at her work number, so her first route frame looks the route up. Mr. X's and the alligator's scene routines were already followed step by step.
+- [x] Model sets (RE-Play's own code, written to SCE1.C Obj_model_set, Super_set and Super_on): a scene object rides the parent its record names; an object on an object follows that one's world matrix, while a person or enemy parent hands over only its own place and turn, as RE2's matrices do; an object with no mesh in the room's object model table stays off. Part parents (Sup_no bit 7) still ride the whole body until the host gives part matrices.
 - [ ] Move the rest of the commands to RE2's own functions, Mr. X and the Alligator last.
       Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
       pool of 96 and all 96 ESP_R.C move routines are ported in

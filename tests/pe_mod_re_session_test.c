@@ -2477,6 +2477,51 @@ static void test_item_models(void) {
     printf("ok: item zones put their models away as the game does\n");
 }
 
+/* SCE1.C Obj_model_set: Sup_flg (byte 7) puts the object on a parent, as Super_set does a work; an
+ * object whose entry in the room's object model table (RDT section 10) has no mesh stays off. An object
+ * on an object rides that one's world matrix, so on whatever it rides too. */
+static void test_obj_model_parent(void) {
+    static uint8_t rdt[700];
+    memset(rdt, 0, sizeof rdt);
+    const uint8_t code[] = {
+        0x2e, 1, 0, 0x32, 0, 0xe8, 0x03, 0, 0, 0, 0,                   /* the player at x 1000 */
+        0x2d, 0, 5, 0, 0, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                            /* object 0 on the player, 100 along x */
+        0x2d, 1, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                            /* object 1: no mesh in the room */
+        0x2d, 2, 7, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0                             /* object 2 (past the table) on object 0 */
+    };
+    rdt[2] = 2;                                                        /* nOmodel */
+    rdt[8 + 17 * 4] = 100;
+    rdt[8 + 10 * 4] = 0x80, rdt[8 + 10 * 4 + 1] = 2;                   /* object models at 640 */
+    rdt[640 + 4] = 0x34, rdt[640 + 5] = 0x12;                          /* entry 0: a TMD; entry 1: none */
+    const size_t n = sizeof code, end = 4 + n + 2;
+    const uint8_t head[] = { 4, 0, (uint8_t)end, 0 };
+    memcpy(rdt + 100, head, 4);
+    memcpy(rdt + 104, code, n);
+    rdt[104 + n] = 0x01;
+    rdt[100 + end] = 0x01;
+    CHECK(100 + end + 1 <= 640);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder && !pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *room = builder ? pe_imp_logic_finish(builder) : NULL;
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, NULL, &run);
+    int x, y, z, dir;
+    CHECK(run.works[18][0] == 1 && run.looks.super[18] == 0x140);
+    CHECK(pe_re_scd_world(&run, 18, &x, &y, &z, &dir) && x == 1100 && z == 0);
+    CHECK(run.works[19][0] == 0 && run.looks.super[19] == 0);          /* no mesh: off */
+    CHECK(run.works[20][0] == 1 && run.looks.super[20] == 0x1c0);
+    CHECK(pe_re_scd_world(&run, 20, &x, &y, &z, &dir) && x == 1100 && z == 50);   /* object 0's Workm: on the player */
+    free(room);
+    printf("ok: object models ride their parents and need a mesh\n");
+}
+
 /* SCE1.C Obj_model_set: a second call takes a placed object off, OM_DISABLED_2 in the attribute
  * leaves OM_ENABLED clear, and the record's id, floor, type, offset and box go to the fields. */
 static void test_obj_model_set(void) {
@@ -3721,6 +3766,7 @@ int main(int argc, char **argv) {
     test_member_fields();
     test_aot_sets();
     test_obj_model_set();
+    test_obj_model_parent();
     test_item_models();
     test_message_stop();
     test_room_se_waves();
