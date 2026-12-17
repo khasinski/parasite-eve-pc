@@ -485,18 +485,12 @@ static int pe_pack_for(const PeRePlayApi *api, const PeReEnemyPlacement *e, char
     return !pe_enemy_pack_name(asset, pack, 64);
 }
 
-/* D19's cue over a joining enemy: a mark for a second (the stage has marks 1..3 for them) */
-#define PE_CUES 3
-#define PE_CUE_FRAMES 60
-static struct { int slot, frames; } s_cue[PE_CUES];
-static int s_cue_next;
-
 static int pe_marks(const PeRePlayApi *api) {
     return api->struct_size >= offsetof(PeRePlayApi, battle_mark) + sizeof api->battle_mark && api->battle_mark;
 }
 
 /* One battle frame of a directed battle: the foes' room positions and deaths to the director, its
- * step (pursuit while the clock runs, who comes into view), and the joiners into the battle. */
+ * step (pursuit and proximity while the clock runs), and the joiners into the battle. */
 static void pe_direct_battle(const PeRePlayApi *api) {
     FieldActor *aya = g_PlayerEntity;
     double ax, az;
@@ -531,8 +525,6 @@ static void pe_direct_battle(const PeRePlayApi *api) {
         if (pe_enemy_battle_join(pack, joins[i].slot, (int)lround(hx * 65536.0), (int)lround(hz * 65536.0)) < 0)
             continue;
         pe_trip_add_slot(&s_trip, joins[i].slot);
-        s_cue[s_cue_next].slot = joins[i].slot, s_cue[s_cue_next].frames = PE_CUE_FRAMES;   /* D19 */
-        s_cue_next = (s_cue_next + 1) % PE_CUES;
         joined = 1;
     }
     if (joined && s_join_sound) Menu_PlayConfirmSound();
@@ -544,16 +536,12 @@ static void pe_direct_battle(const PeRePlayApi *api) {
     int tx, tz;
     if (!pe_enemy_battle_chosen_target(&tx, &tz)) api->battle_mark(0, PE_RE_MARK_TARGET, tx / 65536.0, tz / 65536.0);
     else api->battle_mark(0, 0, 0, 0);
-    for (int c = 0; c < PE_CUES; c++) {
-        int shown = 0;
-        if (s_cue[c].frames > 0) {
-            s_cue[c].frames--;
-            for (int i = 0; i < nf && !shown; i++)
-                if (foes[i].room_slot == s_cue[c].slot && foes[i].alive > 0)
-                    api->battle_mark(1 + c, PE_RE_MARK_CUE, foes[i].x, foes[i].z), shown = 1;
-        }
-        if (!shown) api->battle_mark(1 + c, 0, 0, 0);
-    }
+    /* Slot zero is the selected target arrow. Only live PE actors get a
+     * persistent gold triangle, so a field bystander never looks targetable. */
+    int mark = 1;
+    for (int i = 0; i < nf; ++i)
+        if (foes[i].alive > 0) api->battle_mark(mark++, PE_RE_MARK_CUE, foes[i].x, foes[i].z);
+    while (mark <= PE_TRIP_FOES_MAX) api->battle_mark(mark++, 0, 0, 0);
 }
 
 static int pe_available_approach(const PeRePlayApi *api, const PeReRoomEvent *room, double x, double z,
@@ -604,9 +592,8 @@ static int pe_room_creature(const PeRePlayApi *api) {
         room.enemies = close;
         if (!room.count) return 0;
         /* an approach's battle: RE play's director picks who is in it (the one that reached her and
-         * the others in view) and runs it from here (docs/RE_PLAY_BATTLES.md, phases 4-5) */
+         * other nearby threats) and runs it from here (docs/RE_PLAY_BATTLES.md, phases 4-5) */
         s.directed = 0, s.dead_slots = 0, s.reported_dead = 0;
-        memset(s_cue, 0, sizeof s_cue);
         if ((s.automatic == PE_PROXIMITY_FIGHT || s.automatic == PE_SCRIPTED_FIGHT) && pe_director(api)) {
             uint8_t slots[PE_TRIP_FOES_MAX];
             if (api->battle_settings) api->battle_settings(s_grace_seconds, s_grace_distance, s_grace_halve);

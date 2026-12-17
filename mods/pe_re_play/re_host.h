@@ -298,6 +298,8 @@ typedef struct ReHost {
      * them. Both lists last until the next call. */
     void (*set_scene_objects)(const struct PeReSceneObject *objects, int count,
                               const struct PeReSurfacePiece *pieces, int npieces);
+    /* Optional. Room slots still owned by the field during a directed battle. */
+    void (*battle_bystanders)(uint32_t slots);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

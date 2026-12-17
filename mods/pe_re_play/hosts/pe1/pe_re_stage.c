@@ -198,6 +198,8 @@ static int s_placement_idle;
 static PeReEnemyPlacement s_placements[PE_RE_ENEMIES_MAX];
 static uint32_t s_last_motion[PE_RE_ENEMIES_MAX];
 static PeReSceneActor s_scene_actors[16];
+static uint32_t s_bystanders;
+void pe_re_stage_battle_bystanders(uint32_t slots) { s_bystanders = slots; }
 static uint32_t s_hidden_actors;               /* placements out of the shown camera's area, by slot */
 static int s_scene_count;
 static int s_placement_count;
@@ -1036,6 +1038,7 @@ static void backdrop_off(int restore) {
     s_backdrop.saved_pages = NULL;
     s_backdrop.on = 0;
     pe_re_scale();
+    s_bystanders = 0;
     memset(s_marks, 0, sizeof s_marks);
 }
 
@@ -3179,7 +3182,11 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
     s_effect_pose[PARTNER_POSE].bones = 0;               /* posed again below while the partner is drawn */
     for (int i = 0; i < s_placement_count; i++) {
         const PeReEnemyPlacement *p = &s_placements[i];
-        if (!show_placement_mesh(p) || (p->slot < 32 && s_hidden_actors >> p->slot & 1)) continue;
+        if (!show_placement_mesh(p)) continue;
+        if (s_backdrop.on) {
+            if (p->slot >= 32 || !(s_bystanders & (1u << p->slot)) ||
+                !pe_re_in_camera_area(s_logic, NULL, s_view, p->x, p->z)) continue;
+        } else if (p->slot < 32 && s_hidden_actors >> p->slot & 1) continue;
         const PeReSceneActor *scene = scene_actor_for(p);
         if (!scene && pe_re_scene_kind(p->kind)) continue;
         const PeImpModel *model = &s_field_mesh[p->kind].model;
@@ -4015,6 +4022,10 @@ static int on_background(void *ctx, void *user) {
         for (int k = 0; k < 2; k++) quads[k].color.bytes.r = quads[k].color.bytes.g = quads[k].color.bytes.b = 128;
         link_quad(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], &quads[0]);
         link_quad(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], &quads[1]);
+        if (s_bystanders && s_placement_meshes) {
+            prepare_field_texture();
+            draw_placement_meshes((RenderNativeTag *)b->ordering, b->slot, 128);
+        }
         /* D8: the room's effects and its foreground in front of the battle, as in the field (the
          * effects and the enemy packs are both in texture memory, so neither overwrites the other) */
         draw_effects((RenderNativeTag *)b->ordering, b->slot, 128);

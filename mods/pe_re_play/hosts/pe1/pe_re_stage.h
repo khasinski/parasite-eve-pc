@@ -80,10 +80,11 @@ int pe_re_stage_battle_camera(int camera);
 /* In battle: host <-> room positions by the backdrop's mapping. 0, or -1 with no backdrop. */
 int pe_re_stage_battle_point(int to_room, double x, double z, double *out_x, double *out_z);
 /* In battle: mark id (0 .. PE_RE_STAGE_MARKS - 1) of kind PE_RE_MARK_* at a host position; 0 clears it. */
-#define PE_RE_STAGE_MARKS 4
+void pe_re_stage_battle_bystanders(uint32_t slots);
+#define PE_RE_STAGE_MARKS 8
 #ifndef PE_RE_MARK_TARGET
 #define PE_RE_MARK_TARGET 1   /* the chosen target: an edge arrow while it is off the picture (D10) */
-#define PE_RE_MARK_CUE 2      /* a joining enemy (D19) */
+#define PE_RE_MARK_CUE 2      /* active enemy triangle */
 #endif
 void pe_re_stage_battle_mark(int id, int kind, double x, double z);
 /* An electric bolt over the battle between two host-unit floor points, for `frames` frames. */

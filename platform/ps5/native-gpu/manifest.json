@@ -4874,7 +4874,7 @@
     },
     {
       "path": "mods/pe_re_play/pe_re_play.c",
-      "sha256": "9d2c218e3a7634a24c0ff32a0cde4a9e9f7669c45d6542a922716a052b178fb7"
+      "sha256": "4fb64700e74257cf5f7bf2bfa5a592418911c03004dc053ca6aea4021e89ec1a"
     },
     {
       "path": "mods/pe_re_play/pe_re_save.c",
@@ -4890,15 +4890,15 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.c",
-      "sha256": "07ff8bee69b573d6873d666aa3d7be73b966b3dac1ce050e68f1e576902586b4"
+      "sha256": "1abaedf7dd52ee939651bdae25e2a7677a889c2a8afb200ea0e27246fa7e463a"
     },
     {
       "path": "mods/pe_re_play/re_host.h",
-      "sha256": "d5e144cd94f8f3cdda6df66cf0d10f4a522784531d965093af1f406bcb7a8b5a"
+      "sha256": "8dedb6ba83716afc25dc8c87760e0b09965a3c7fb2718bcc0bfb6d9327bde1c2"
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/re_host_pe1.c",
-      "sha256": "21df3f87b0b970a078b1c264ef5ee5121854a8c2f4f28f8980f15f5a9c7ff586"
+      "sha256": "82e15096b2304bdc6b820b5ebd630aa6cfb5066bf00f7fb52afd988421da0e2e"
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_box.h",
@@ -4906,7 +4906,7 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.h",
-      "sha256": "c64f2f6ea6593c2c614f00f027c32c32ac8908993a155f3b540f6e12385c4ecd"
+      "sha256": "7fcc6f1d39fa7ced00cb61f93a8d3ab01b502e9dfbc4bdca6fee76b42fb9a6c3"
     },
     {
       "path": "mods/host/pe_extension_section.h",

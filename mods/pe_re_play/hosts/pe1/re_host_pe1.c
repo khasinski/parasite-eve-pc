@@ -413,6 +413,7 @@ const ReHost *re_host(void) {
         .set_placement_markers = pe_re_stage_set_placement_markers,
         .set_placement_meshes = pe_re_stage_set_placement_meshes,
         .set_placement_idle = pe_re_stage_set_placement_idle,
+        .battle_bystanders = pe_re_stage_battle_bystanders,
         .set_placements = pe_re_stage_set_placements,
         .say = pe_re_box_say,
         .choose = pe_re_box_choose,

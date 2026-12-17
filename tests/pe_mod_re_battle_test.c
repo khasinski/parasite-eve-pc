@@ -96,13 +96,13 @@ static void test_begin(void) {
     const PeReEnemyPlacement lead = {.slot = 5, .kind = 0x1f, .killed_flag = 5, .x = 100};
     CHECK(pe_re_battle_begin(&battle, &s, NULL, &lead, in_view) == -1);
     CHECK(!pe_re_battle_begin(&battle, &s, rules, &lead, in_view));
-    const uint8_t expected[] = {5, 2, 3, 4, 6, 7, 1};
+    const uint8_t expected[] = {5, 4, 3, 2, 8, 9, 6};
     CHECK(battle.joined == 7 && battle.initial_count == 7 && battle.camera == 3);
     CHECK(!memcmp(battle.initial_slots, expected, sizeof expected));
-    CHECK(battle.waiting_count == 1 && battle.waiting[0] == 13);
+    CHECK(battle.waiting_count == 3 && battle.waiting[0] == 7 && battle.waiting[2] == 13);
     uint8_t targets[7];
     CHECK(pe_re_battle_target_order(&battle, targets, 7) == 7);
-    CHECK(targets[0] == 4 && targets[6] == 1);
+    CHECK(targets[0] == 4 && targets[6] == 9);
     CHECK(!pe_re_battle_encounter_allowed(&battle));
     CHECK(pe_re_battle_begin(&battle, &s, rules, &lead, in_view) == -1);
     CHECK(!pe_re_battle_step(&battle, &s, 300, 400, 0, in_view, NULL, 0));
@@ -115,7 +115,7 @@ static void test_begin(void) {
     pe_re_battle_end(&battle, &s, 0);
     CHECK(pe_re_battle_encounter_allowed(&battle));
     CHECK(!pe_re_battle_begin(&battle, &s, rules, &lead, NULL));
-    CHECK(battle.joined == 1);
+    CHECK(battle.joined == 7);
     free(s.logic);
 }
 
@@ -153,7 +153,14 @@ static PeReEnemyPlacement lead_at(uint8_t slot, int16_t x) {
     return (PeReEnemyPlacement){.slot = slot, .kind = 0x10, .killed_flag = slot, .x = x};
 }
 
-static void test_pack_distance(void) {
+static double small_radius(const PeReSession *s) { (void)s; return 50; }
+
+static int blocked_desk(double x, double z, double tx, double tz) {
+    (void)x; (void)z; (void)tz;
+    return tx != 550;
+}
+
+static void test_player_distance(void) {
     PeReSession s;
     battle_room(&s);
     s.run.works[2][PE_RE_MEMBER_POS_X] = 0;
@@ -167,16 +174,44 @@ static void test_pack_distance(void) {
     const PeReBattleRules *rules = pe_re_battle_rules("re2");
     view_mask = 0x1f;
     CHECK(!pe_re_battle_begin(&battle, &s, rules, &lead, view));
-    const uint8_t expected[] = {0, 1, 2, 3};
-    CHECK(battle.initial_count == 4);
+    const uint8_t expected[] = {0, 1, 2};
+    CHECK(battle.initial_count == 3 && !battle.waiting_count);
     CHECK(!memcmp(battle.initial_slots, expected, sizeof expected));
-    CHECK(battle.waiting_count == 1 && battle.waiting[0] == 4);
-
     PeReBattleEvent ev[2];
-    CHECK(!pe_re_battle_step(&battle, &s, 0, 0, 0, view, ev, 2));
-    CHECK(battle.joined == 4 && battle.waiting_count == 1);
-    CHECK(pe_re_battle_step(&battle, &s, 1650, 0, 1, view, ev, 2) == 1);
-    CHECK(ev[0].kind == PE_RE_BATTLE_EV_JOIN && ev[0].slot == 4);
+    view_mask = 0;
+    for (int tick = 0; tick < 35; ++tick)
+        CHECK(!pe_re_battle_step(&battle, &s, 0, 0, 1, view, ev, 2));
+    CHECK(battle.alert[3] == 35);
+    for (int tick = 0; tick < 100; ++tick)
+        CHECK(!pe_re_battle_step(&battle, &s, 0, 0, 0, view, ev, 2));
+    CHECK(battle.alert[3] == 35);
+    CHECK(pe_re_battle_step(&battle, &s, 0, 0, 1, view, ev, 2) == 2);
+    CHECK(ev[0].slot == 3 && ev[1].slot == 4 && !battle.foe[4].visible);
+
+    pe_re_battle_init(&battle);
+    battle.reachable = blocked_desk;
+    CHECK(!pe_re_battle_begin(&battle, &s, rules, &lead, view));
+    CHECK(battle.joined == 2 && battle.foe[1].state == PE_RE_BATTLE_FOE_NONE);
+    CHECK(!pe_re_battle_step(&battle, &s, 0, 0, 1, view, ev, 2));
+    CHECK(battle.alert[3] == 1 && !battle.alert[1]);
+    CHECK(!pe_re_battle_step(&battle, &s, -2000, 0, 1, view, ev, 2));
+    CHECK(!battle.alert[3]);
+    battle.reachable = NULL;
+    CHECK(pe_re_battle_step(&battle, &s, 0, 0, 1, view, ev, 2) == 1 && ev[0].slot == 1);
+
+    PeReBattleRules small = *rules;
+    small.game = "fixture";
+    small.encounter_radius = small_radius;
+    small.alert_radius = 0;
+    const PeReBattleRules *providers[] = {rules, &small, &small};
+    CHECK(pe_re_battle_lookup(providers, 2, "fixture") == &small);
+    CHECK(!pe_re_battle_lookup(providers, 3, "fixture"));
+    CHECK(!pe_re_battle_lookup(providers, 2, "unknown"));
+    small.game = "re2"; /* exercise contact-only rules against the same room */
+    pe_re_battle_init(&battle);
+    CHECK(!pe_re_battle_begin(&battle, &s, &small, &lead, view));
+    CHECK(battle.initial_count == 1);
+    CHECK(pe_re_battle_step(&battle, &s, 500, 0, 1, view, ev, 2) == 1 && ev[0].slot == 1);
     free(s.logic);
 }
 
@@ -185,6 +220,8 @@ static void test_join_and_target(void) {
     battle_room(&s);
     PeReBattleRules rules = *pe_re_battle_rules("re2");
     rules.max_foes = 2;
+    s.x = -1400;
+    s.run.works[6][PE_RE_MEMBER_POS_X] = 3000;
     PeReBattle battle = {0};
     const PeReEnemyPlacement lead = lead_at(0, 10);
     PeReBattleEvent ev[2];
@@ -201,8 +238,11 @@ static void test_join_and_target(void) {
     CHECK(battle.joined == 2 && battle.waiting_count == 1 && battle.waiting[0] == 2);
     CHECK(battle.foe[3].state == PE_RE_BATTLE_FOE_NONE);
 
+    s.run.works[6][PE_RE_MEMBER_POS_X] = 410;
     view_mask |= 1u << 4;
     CHECK(!pe_re_battle_step(&battle, &s, 0, 0, 0, view, ev, 2));
+    CHECK(battle.waiting_count == 1); /* paused */
+    CHECK(!pe_re_battle_step(&battle, &s, 0, 0, 1, view, ev, 2));
     CHECK(battle.waiting_count == 2 && battle.waiting[1] == 4);
     pe_re_battle_foe_died(&battle, 0);
     CHECK(pe_re_battle_step(&battle, &s, 0, 0, 1, view, ev, 2) == 1);
@@ -247,6 +287,7 @@ static void test_pursuit_and_grace(void) {
     battle_room(&s);
     PeReBattleRules rules = *pe_re_battle_rules("re2");
     rules.chase_step = test_chase;
+    rules.encounter_radius = small_radius;
     PeReBattle battle;
     pe_re_battle_init(&battle);
     CHECK(battle.settings.seconds == 3 && battle.settings.distance == 4000 && battle.settings.halve_on_repeat);
@@ -340,7 +381,7 @@ int main(void) {
     test_round_trip();
     test_re2_rules();
     test_begin();
-    test_pack_distance();
+    test_player_distance();
     test_join_and_target();
     test_pursuit_and_grace();
     test_boss_rules();
