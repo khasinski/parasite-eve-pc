@@ -152,6 +152,9 @@ typedef struct PeRePlayApi {
     /* Optional. Qualified nearby placements on the last running field tick. */
     uint32_t (*field_ready)(void);
     unsigned (*battle_attack_gap)(void);
+    /* Optional synchronous actor transfer. Reserve immediately after allocation,
+     * confirm only after spawn, or call battle_reject on failure. */
+    void (*battle_handoff)(uint8_t slot, int ready);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

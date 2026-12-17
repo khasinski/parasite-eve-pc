@@ -239,9 +239,24 @@ static void update_grace(PeReBattle *battle, const PeReEnemyPlacement *enemies, 
     }
 }
 
+int pe_re_battle_handoff(PeReBattle *b, uint8_t slot, int ready) {
+    if (slot >= PE_RE_ENEMIES_MAX || b->foe[slot].state != PE_RE_BATTLE_FOE_JOINED ||
+        (b->phase != PE_RE_BATTLE_STARTING && b->phase != PE_RE_BATTLE_RUNNING)) return 0;
+    const uint32_t bit = 1u << slot;
+    if (ready) {
+        if (!(b->pending_actors & bit)) return 0;
+        b->pending_actors &= ~bit;
+    } else {
+        if (b->pending_actors & bit) return 0;
+        b->pending_actors |= bit;
+    }
+    return 1;
+}
+
 int pe_re_battle_reject(PeReBattle *b, uint8_t slot) {
     if ((b->phase != PE_RE_BATTLE_STARTING && b->phase != PE_RE_BATTLE_RUNNING) ||
         slot >= PE_RE_ENEMIES_MAX || b->foe[slot].state != PE_RE_BATTLE_FOE_JOINED) return 0;
+    b->pending_actors &= ~(1u << slot);
     b->foe[slot].state = PE_RE_BATTLE_FOE_LEFT;
     b->alert[slot] = b->investigating[slot] = 0;
     --b->joined;
@@ -363,6 +378,7 @@ void pe_re_battle_foe_moved(PeReBattle *battle, uint8_t slot, double x, double z
 
 void pe_re_battle_foe_died(PeReBattle *battle, uint8_t slot) {
     if (slot >= PE_RE_ENEMIES_MAX || battle->foe[slot].state != PE_RE_BATTLE_FOE_JOINED) return;
+    if (battle->pending_actors & (1u << slot)) return;
     battle->foe[slot].state = PE_RE_BATTLE_FOE_DEAD;
     battle->grace[slot] = (PeReBattleGrace){0};
     --battle->joined;
@@ -373,7 +389,7 @@ void pe_re_battle_end(PeReBattle *battle, PeReSession *s, int escaped) {
     if (escaped && same_room(battle, s)) {
         for (unsigned slot = 0; slot < PE_RE_ENEMIES_MAX; ++slot) {
             const PeReBattleFoe *foe = &battle->foe[slot];
-            if (foe->state != PE_RE_BATTLE_FOE_JOINED) continue;
+            if (foe->state != PE_RE_BATTLE_FOE_JOINED || (battle->pending_actors & (1u << slot))) continue;
             save_foe_position(s, foe);
             PeReBattleGrace *grace = &battle->grace[slot];
             const double seconds = battle->settings.seconds, distance = battle->settings.distance;
@@ -389,6 +405,7 @@ void pe_re_battle_end(PeReBattle *battle, PeReSession *s, int escaped) {
     battle->grace_frames = 0;
     for (int i = 0; i < PE_RE_ENEMIES_MAX; ++i)
         if (battle->grace[i].frames > battle->grace_frames) battle->grace_frames = battle->grace[i].frames;
+    battle->pending_actors = 0;
     battle->phase = battle->grace_frames ? PE_RE_BATTLE_GRACE : PE_RE_BATTLE_IDLE;
     battle->joined = battle->initial_count = battle->waiting_count = 0;
     battle->sound_pending = 0;
@@ -423,7 +440,7 @@ int pe_re_battle_target_order(const PeReBattle *battle, uint8_t *slots, int max)
         double nearest = 0;
         for (unsigned slot = 0; slot < PE_RE_ENEMIES_MAX; ++slot) {
             const PeReBattleFoe *foe = &battle->foe[slot];
-            if ((selected & (1u << slot)) || foe->state != PE_RE_BATTLE_FOE_JOINED) continue;
+            if (((selected | battle->pending_actors) & (1u << slot)) || foe->state != PE_RE_BATTLE_FOE_JOINED) continue;
             const double distance = distance_squared(foe->x, foe->z, battle->aya_x, battle->aya_z);
             if (!best || foe->visible > best->visible || (foe->visible == best->visible && distance < nearest))
                 best = foe, nearest = distance;

@@ -43,7 +43,7 @@ typedef struct {
     int initial_count;
     int joined;
     unsigned alert[PE_RE_ENEMIES_MAX];
-    uint32_t field_ready;
+    uint32_t field_ready, pending_actors;
     unsigned victory_left;
     uint8_t field_kind[PE_RE_ENEMIES_MAX], field_flag[PE_RE_ENEMIES_MAX];
     unsigned investigating[PE_RE_ENEMIES_MAX];
@@ -82,6 +82,8 @@ int pe_re_battle_step(PeReBattle *, PeReSession *, double aya_x, double aya_z, i
 /* A shot is sampled on the next running tick. A rejected actor stays in the field
  * for the rest of the encounter and must never count as a defeat. */
 void pe_re_battle_noise(PeReBattle *, double x, double z);
+/* A pending actor occupies capacity but stays field-owned until confirmed. */
+int pe_re_battle_handoff(PeReBattle *, uint8_t slot, int ready);
 int pe_re_battle_reject(PeReBattle *, uint8_t slot);
 void pe_re_battle_foe_moved(PeReBattle *, uint8_t slot, double x, double z);
 void pe_re_battle_foe_died(PeReBattle *, uint8_t slot);

@@ -270,6 +270,31 @@ static void test_recovery_and_spacing(void) {
     free(s.logic);
 }
 
+static void test_actor_transfer(void) {
+    PeReSession s;
+    battle_room(&s);
+    PeReBattle b = {0};
+    PeReBattleRules rules = *pe_re_battle_rules("re2");
+    rules.max_foes = 2;
+    const PeReEnemyPlacement lead = lead_at(0, 10);
+    uint8_t order[2];
+    CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+    CHECK(pe_re_battle_handoff(&b, 0, 0) && pe_re_battle_handoff(&b, 1, 0));
+    CHECK(b.joined == 2 && !pe_re_battle_target_order(&b, order, 2));
+    pe_re_battle_foe_died(&b, 0);
+    CHECK(b.joined == 2 && pe_re_battle_handoff(&b, 0, 1));
+    CHECK(!pe_re_battle_handoff(&b, 0, 1));
+    CHECK(pe_re_battle_target_order(&b, order, 2) == 1 && order[0] == 0);
+    CHECK(pe_re_battle_reject(&b, 1) && !b.pending_actors);
+    CHECK(!pe_re_battle_handoff(&b, 1, 1));
+    PeReBattleEvent event;
+    CHECK(pe_re_battle_step(&b, &s, 0, 0, 1, view, &event, 1) == 1);
+    CHECK(pe_re_battle_handoff(&b, event.slot, 0));
+    pe_re_battle_end(&b, &s, 1);
+    CHECK(!b.pending_actors && !pe_re_battle_handoff(&b, event.slot, 1));
+    free(s.logic);
+}
+
 static void test_field_awareness(void) {
     PeReSession s;
     battle_room(&s);
@@ -522,6 +547,7 @@ int main(void) {
     test_player_distance();
     test_join_and_target();
     test_recovery_and_spacing();
+    test_actor_transfer();
     test_field_awareness();
     test_noise_and_rejection();
     test_pursuit_and_grace();

@@ -302,7 +302,8 @@ static void report_bystanders(const PeReBattle *b, const PeReEnemyPlacement *ene
         const PeReEnemyPlacement *e = &enemies[i];
         if (e->slot >= PE_RE_ENEMIES_MAX || e->slot >= 32) continue;
         const PeReBattleFoeState state = b->foe[e->slot].state;
-        if ((state == PE_RE_BATTLE_FOE_NONE || state == PE_RE_BATTLE_FOE_QUEUED || state == PE_RE_BATTLE_FOE_LEFT) &&
+        if (((b->pending_actors & (1u << e->slot)) || state == PE_RE_BATTLE_FOE_NONE ||
+             state == PE_RE_BATTLE_FOE_QUEUED || state == PE_RE_BATTLE_FOE_LEFT) &&
             b->rules->combatant(&s_session, e)) {
             mask |= 1u << e->slot;
             if (state == PE_RE_BATTLE_FOE_QUEUED || b->alert[e->slot] || b->investigating[e->slot])
@@ -432,11 +433,18 @@ static int api_battle_foe_life_percent(uint8_t slot) {
     return kind < 0 ? 100 : pe_re_session_life_percent(&s_session, (unsigned)kind);
 }
 
-static void api_battle_reject(uint8_t slot) {
-    if (!s_playing || !pe_re_battle_reject(battle(), slot)) return;
+static void refresh_battle_actors(void) {
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
     const int count = pe_re_session_enemies(&s_session, enemies, PE_RE_ENEMIES_MAX);
     report_bystanders(battle(), enemies, count);
+}
+
+static void api_battle_reject(uint8_t slot) {
+    if (s_playing && pe_re_battle_reject(battle(), slot)) refresh_battle_actors();
+}
+
+static void api_battle_handoff(uint8_t slot, int ready) {
+    if (s_playing && pe_re_battle_handoff(battle(), slot, ready)) refresh_battle_actors();
 }
 
 static void api_battle_noise(double x, double z) {
@@ -460,7 +468,7 @@ static const PeRePlayApi s_api = {
     api_battle_begin, api_battle_step, api_battle_foe_moved, api_battle_foe_died, api_battle_end,
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
-    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap
+    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap, api_battle_handoff
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come

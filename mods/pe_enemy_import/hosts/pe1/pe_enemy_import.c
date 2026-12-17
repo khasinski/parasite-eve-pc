@@ -485,6 +485,11 @@ static int pe_pack_for(const PeRePlayApi *api, const PeReEnemyPlacement *e, char
     return !pe_enemy_pack_name(asset, pack, 64);
 }
 
+static void transfer_actor(const PeRePlayApi *api, uint8_t slot, int ready) {
+    if (api->struct_size >= offsetof(PeRePlayApi, battle_handoff) + sizeof api->battle_handoff && api->battle_handoff)
+        api->battle_handoff(slot, ready);
+}
+
 static void reject_actor(const PeRePlayApi *api, uint8_t slot) {
     if (api->struct_size >= offsetof(PeRePlayApi, battle_reject) + sizeof api->battle_reject && api->battle_reject)
         api->battle_reject(slot);
@@ -537,12 +542,14 @@ static void pe_direct_battle(const PeRePlayApi *api) {
     for (int i = 0; i < nj; i++) {
         char pack[64];
         double hx, hz;
+        transfer_actor(api, joins[i].slot, 0);
         const int got = pe_pack_for(api, &joins[i], pack), pt = api->battle_point(0, joins[i].x, joins[i].z, &hx, &hz);
         if (!got || pt || pe_enemy_battle_join(pack, joins[i].slot, (int)lround(hx * 65536.0),
                                                 (int)lround(hz * 65536.0)) < 0) {
             reject_actor(api, joins[i].slot);
             continue;
         }
+        transfer_actor(api, joins[i].slot, 1);
         pe_trip_add_slot(&s_trip, joins[i].slot);
         joined = 1;
     }
@@ -635,6 +642,7 @@ static int pe_room_creature(const PeRePlayApi *api) {
             uint8_t slots[PE_TRIP_FOES_MAX];
             if (api->battle_settings) api->battle_settings(s_grace_seconds, s_grace_distance, s_grace_halve);
             const int n = api->battle_begin(close[0].slot, slots, PE_TRIP_FOES_MAX);
+            for (int i = 0; i < n; ++i) transfer_actor(api, slots[i], 0);
             int kept = 0;
             for (int i = 0; i < n; i++)
                 for (int k = 0; k < all_count; k++)

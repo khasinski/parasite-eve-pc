@@ -1063,7 +1063,7 @@ static void pe_release_dead_packs(void) {
 
 /* ---- the battle ---- */
 
-static void pe_join(int early) {
+static void pe_spawn_opening(int early) {
     FieldActor *a, *first = NULL, *aya = g_PlayerEntity;
     int x, y, z, i, count = 0;
     s.joined = 1;
@@ -1114,6 +1114,23 @@ static void pe_join(int early) {
         pe_mod_log(MOD_ID, "battle: no foe joined for %s", s_roster[0]->pack.name);
     } else if (s.canister_exposed) {
         pe_toast("The Alligator has the canister. Shoot it.");
+    }
+}
+
+static void pe_join(int early) {
+    pe_spawn_opening(early);
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    if (!api || api->struct_size < offsetof(PeRePlayApi, battle_handoff) + sizeof api->battle_handoff ||
+        !api->battle_handoff) return;
+    /* The opening loop stops at the first texture or actor allocation failure.
+     * Resolve every requested slot, including the unspawned tail. */
+    for (int i = 0; i < s_count; ++i) {
+        if (!s_start[i].has_slot) continue;
+        const uint8_t slot = (uint8_t)s_start[i].slot;
+        if (i < s.placed_foes && s.foe[i].room_slot == slot)
+            api->battle_handoff(slot, 1);
+        else if (api->battle_reject)
+            api->battle_reject(slot);
     }
 }
 
