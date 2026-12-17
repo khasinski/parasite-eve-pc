@@ -1,0 +1,62 @@
+/* Scene objects for the host (pe_re_scene_object.h): which of the room's placed models show this
+ * frame, where, and how, worked out by the rules of the game being played. Each source game brings
+ * its own rules (a PeReObjectRules); the rest is shared: the list, its limits, the surface helper,
+ * the cache of the surface models it reads. A game with no rules sends no objects. */
+#ifndef PE_RE_OBJECTS_H
+#define PE_RE_OBJECTS_H
+
+#include "pe_re_scene_object.h"
+#include "pe_re_session.h"
+
+/* The frame's list: objects and the finer pieces some of their faces are drawn as. */
+typedef struct PeReObjectFrame {
+    PeReSceneObject object[PE_RE_SCENE_OBJECTS_MAX];
+    int count;
+    PeReSurfacePiece piece[PE_RE_SURFACE_PIECES_MAX];
+    int pieces;
+} PeReObjectFrame;
+
+/* A surface model's cells: for each face (counted as pe_re_scene_object.h counts them), the cell of
+ * `cell` units its middle stands in, on the model's own x and z (-1, -1 for a face that isn't a flat
+ * quad, which a surface doesn't draw), and how many cells the surface spans each way. */
+#define PE_RE_SURFACE_FACES PE_RE_SCENE_OBJECT_FACES
+typedef struct PeReSurfaceCells {
+    char asset[PE_IMP_ID_MAX];
+    uint8_t read, ok;
+    uint16_t faces;
+    uint16_t cols, rows;                  /* cells along x, along z */
+    int16_t col[PE_RE_SURFACE_FACES], row[PE_RE_SURFACE_FACES];
+    uint8_t quad[PE_RE_SURFACE_FACES];    /* 1: the face is a quad */
+} PeReSurfaceCells;
+
+/* Cells of `model` for a grid of `cell` units from its own origin. 0, or -1 when it isn't one. */
+int pe_re_surface_cells(const PeImpModel *model, int cell, PeReSurfaceCells *out);
+/* The face standing on cell (col, row), or -1. */
+int pe_re_surface_face(const PeReSurfaceCells *c, int col, int row);
+
+/* A game's rules: fill `f` for this frame from the session (f comes in empty). */
+typedef struct PeReObjectRules {
+    const char *game;                     /* the PeReGame it serves ("re2") */
+    void (*build)(PeReSession *s, PeReObjectFrame *f);
+} PeReObjectRules;
+
+const PeReObjectRules *pe_re_object_rules(const char *game);
+
+/* This frame's objects for session `s` (cleared and filled). 0 when the game has no rules. */
+int pe_re_objects_build(PeReSession *s, PeReObjectFrame *f);
+/* Forget the surface models read (a new room, or the session's end). */
+void pe_re_objects_reset(void);
+
+/* For the rules: the surface model `asset`'s cells, read from the import store once and kept until
+ * pe_re_objects_reset. NULL when it can't be read or isn't a surface. */
+const PeReSurfaceCells *pe_re_objects_surface(const char *store, const char *asset, int cell);
+/* Keep surface `c` (its asset named in it) as if read from the store: for a game or a test that makes a
+ * surface's cells itself. */
+void pe_re_objects_surface_keep(const PeReSurfaceCells *c);
+/* A rotation matrix (4096 for 1.0, libgte's rows) from angles of 4096 to a turn, turned x, then y,
+ * then z as libgte RotMatrix builds it. */
+void pe_re_objects_rotation(int rx, int ry, int rz, int32_t m[3][3]);
+
+extern const PeReObjectRules pe_re_objects_re2_rules;
+
+#endif

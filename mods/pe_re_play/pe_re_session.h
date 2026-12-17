@@ -174,6 +174,9 @@ int pe_re_session_life_percent(const PeReSession *s, unsigned kind);
  * left as it is: set s->floor (pe_re_floor_of) for a landing on another. */
 /* The camera whose picture and view are up: `camera`, or the one a Cut_chg with 0x80 left shown. */
 int pe_re_session_picture_camera(const PeReSession *s);
+/* The number tables read from the player's own executable (pe_re_scd.h PeReExeTables), read once a
+ * session; NULL when none were found. */
+const PeReExeTables *pe_re_session_exe_tables(PeReSession *s);
 
 int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint32_t room, int camera, double x,
                         double z, int facing, char *why, size_t n);

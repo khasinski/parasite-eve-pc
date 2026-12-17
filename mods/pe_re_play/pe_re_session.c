@@ -362,6 +362,10 @@ static const PeReExeTables *session_exe_tables(void *ctx) {
     return s->exe_tables.have_sound || s->exe_tables.have_div ? &s->exe_tables : NULL;
 }
 
+const PeReExeTables *pe_re_session_exe_tables(PeReSession *s) {
+    return s ? session_exe_tables(s) : NULL;
+}
+
 /* PeReScdHost.camera_view: the host's shown camera */
 static int session_camera_view(void *ctx, int32_t eye[3], int32_t target[3]) {
     (void)ctx;

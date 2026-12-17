@@ -14,6 +14,8 @@ struct PeReDoorModelDraw;
 struct PeReMirror;
 struct PeRePartFx;
 struct PeReRoomLight;
+struct PeReSceneObject;
+struct PeReSurfacePiece;
 typedef int (*ReHostCallback)(void *event, void *user);
 
 /* Held buttons, active high in RE's byte order. */
@@ -289,6 +291,13 @@ typedef struct ReHost {
     /* Optional. Draw no weapon in the player's hand outside battles (1), or the usual one again (0).
      * 0 when done, -1 when the host can't. */
     int (*hide_weapon)(int hide);
+    /* Optional. The room's scene objects to draw this frame (pe_re_scene_object.h): each a catalog model
+     * at its place and turn, with how it is drawn and which of its faces to leave out, and the finer
+     * pieces some of those faces are drawn as instead. Whatever the source game, the shared code has
+     * already decided what shows; the host only draws it. Sent every frame the room runs; NULL, 0 clears
+     * them. Both lists last until the next call. */
+    void (*set_scene_objects)(const struct PeReSceneObject *objects, int count,
+                              const struct PeReSurfacePiece *pieces, int npieces);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

@@ -200,11 +200,18 @@ and while she walks about with **Wardrobe > Weapon looks while walking** on.
 - [ ] **Escape grace:** after Escape, no fight starts during the grace period;
       the survivors stand where the fight left them.
 - [ ] The off-screen target arrow: note whether it still sits about 30 px low.
+- [ ] **Scene objects:** props the scripts place (boxes, a raised statue, the
+      sewer's water) show in the room, in place, lit like the room, and only
+      from the cameras that should see them; see-through ones are see-through.
+- [ ] **Water:** in a room with water (the sewers), wading Aya, the partner
+      and enemies break the surface into finer pieces around them; note any
+      gaps or water drawn where the room shows none.
 
 ## Not expected to show yet
 
 These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
 them yet. Missing them is not a bug; note any scene where they're badly missed:
 
-- The mirror, water ripples, the background scroll, and what Esp_ctrl does to
-  a running sprite.
+- The mirror, the background scroll, and what Esp_ctrl does to a running
+  sprite.
+- Scene objects' colour and texture changes (the objects themselves now show).

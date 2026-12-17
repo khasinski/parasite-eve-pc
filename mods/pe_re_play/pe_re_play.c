@@ -32,6 +32,7 @@
 #include "pe_re_movie.h"
 #include "pe_re_save.h"
 #include "pe_re2_room_names.h"
+#include "pe_re_objects.h"
 #include "pe_re_battle.h"
 #include "pe_re_session.h"
 #include "pe_re_title.h"
@@ -1135,6 +1136,12 @@ static void show_fades(int off) {
         const PeReMirror *m = (!off && s_session.run.looks.mirror.on) ? &s_session.run.looks.mirror : NULL;
         h->set_mirror(m);
     }
+    if (RE_HOST_HAS(h, set_scene_objects)) {             /* the room's own models, by its game's rules */
+        static PeReObjectFrame frame;
+        if (off || !pe_re_objects_build(&s_session, &frame)) frame.count = frame.pieces = 0;
+        h->set_scene_objects(frame.count ? frame.object : NULL, frame.count, frame.pieces ? frame.piece : NULL,
+                             frame.pieces);
+    }
 }
 
 static void apply_collision(int all) {
@@ -1335,6 +1342,7 @@ static void stop(void) {
     s_map_hint_pending = 0;
     s_typing = TYPE_NONE;
     hand_look_release();
+    pe_re_objects_reset();
     if (RE_HOST_HAS(re_host(), weapon_unload)) re_host()->weapon_unload(0);
     if (s_session.game && (!s_registered || keep_progress())) pe_re_save_encode(&s_session, 0, s_saved);   /* for Continue */
     if (s_playing) re_host()->hide_room();

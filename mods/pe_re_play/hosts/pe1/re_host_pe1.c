@@ -482,6 +482,7 @@ const ReHost *re_host(void) {
         .hold_weapon_look = pe_re_weapon_hold_look,
         .hand_empty = pe_re_weapon_hand_empty,
         .hide_weapon = pe_re_weapon_hide,
+        .set_scene_objects = pe_re_stage_set_scene_objects,
     };
     return &host;
 }

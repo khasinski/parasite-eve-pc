@@ -16,6 +16,7 @@
 #include "pe_re_door.h"
 #include "pe_re_movie.h"
 #include "pe_re_music.h"
+#include "pe_re_objects.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
 #include "pe_re_title.h"
@@ -2888,6 +2889,80 @@ static void test_obj_model_set(void) {
     printf("ok: Obj_model_set as SCE1.C\n");
 }
 
+/* Scene objects (pe_re_objects.c): RE2's rules pick the placed models, raise Id 2 by 900, take the look
+ * from the attribute, name the model, skip an object taken away, and draw a water surface's quads cell
+ * by cell; a game with no rules sends nothing. */
+static void test_scene_objects(void) {
+    int32_t m[3][3];
+    pe_re_objects_rotation(0, 1024, 0, m);                  /* a quarter turn about y */
+    CHECK(m[0][0] == 0 && m[0][2] == 4096 && m[1][1] == 4096 && m[2][0] == -4096 && m[2][2] == 0);
+    pe_re_objects_rotation(0, 0, 0, m);
+    CHECK(m[0][0] == 4096 && m[1][1] == 4096 && m[2][2] == 4096 && m[0][1] == 0);
+
+    /* a 2 x 1 surface of quads on 1800 cells, and a triangle that isn't one */
+    static PeImpFace quads[2], tris[1];
+    memset(quads, 0, sizeof quads), memset(tris, 0, sizeof tris);
+    for (int q = 0; q < 2; q++)
+        for (int k = 0; k < 4; k++) {
+            quads[q].v[k][0] = (int16_t)(q * 1800 + (k & 1) * 1800);
+            quads[q].v[k][2] = (int16_t)((k >> 1) * 1800);
+        }
+    PeImpPart part;
+    memset(&part, 0, sizeof part);
+    part.quad = quads, part.quads = 2, part.tri = tris, part.tris = 1;
+    PeImpModel model;
+    memset(&model, 0, sizeof model);
+    model.part = &part, model.parts = 1;
+    static PeReSurfaceCells cells;
+    memset(&cells, 0, sizeof cells);
+    CHECK(pe_re_surface_cells(&model, 1800, &cells) == 0);
+    CHECK(cells.faces == 3 && cells.cols == 2 && cells.rows == 1);
+    CHECK(cells.col[0] == -1 && !cells.quad[0]);           /* the triangle comes first */
+    CHECK(pe_re_surface_face(&cells, 0, 0) == 1 && pe_re_surface_face(&cells, 1, 0) == 2);
+    CHECK(pe_re_surface_face(&cells, 0, 1) == -1);
+
+    /* objects 0 (Id 2, see-through and unlit), 1 (water), 2 (plain), then 2 taken away */
+    uint8_t code[3 * 0x26];
+    memset(code, 0, sizeof code);
+    for (int i = 0; i < 3; i++) {
+        uint8_t *r = code + i * 0x26;
+        r[0] = 0x2d, r[1] = (uint8_t)i, r[2] = (uint8_t)(i == 0 ? 2 : i == 1 ? 1 : 7), r[6] = 1;
+        r[14] = 100, r[32] = 50, r[36] = 60;
+        if (i == 0) r[12] = 0x12;
+    }
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.store = "";
+    s.stage = 0, s.room = 0x0b;
+    PeReFlags flags = {0};
+    pe_re_scd_run(room, &flags, NULL, &s.run);
+    CHECK(s.run.works[18][0] & 1);
+    s.run.works[20][0] = 0;                                 /* object 2 taken away */
+    pe_re_objects_reset();
+    snprintf(cells.asset, sizeof cells.asset, "re2:object/10b-1");
+    pe_re_objects_surface_keep(&cells);
+    static PeReObjectFrame f;
+    CHECK(s.game && pe_re_objects_build(&s, &f) == 1);
+    CHECK(f.count == 2 && f.pieces == 0);
+    const PeReSceneObject *a = &f.object[0], *w = &f.object[1];
+    CHECK(a->key == 0 && !strcmp(a->asset, "re2:object/10b-0"));
+    CHECK(a->pos[0] == 100 && a->pos[1] == -900 && a->light_at[1] == -900);
+    CHECK(a->flags == (PE_RE_SOBJ_BLEND | PE_RE_SOBJ_UNLIT) && a->rgb[0] == 128);
+    CHECK(w->key == 1 && w->flags == (PE_RE_SOBJ_SURFACE | PE_RE_SOBJ_UNLIT));
+    CHECK(pe_re_scene_face_hidden(w, 0) && !pe_re_scene_face_hidden(w, 1) && !pe_re_scene_face_hidden(w, 2));
+
+    s.game = pe_re_game_named("re1");
+    CHECK(!pe_re_object_rules("re1") && pe_re_object_rules("re2") == &pe_re_objects_re2_rules);
+    CHECK(pe_re_objects_build(&s, &f) == 0 && f.count == 0);
+    pe_re_objects_reset();
+    free(room);
+    printf("ok: scene objects by RE2's rules\n");
+}
+
 /* RE2's own scheduler and command functions (pe_re_sce.c): a for loop, a gosub, if/else both ways, a
  * while left by break, a switch, Work_copy writing into the next command, and Sleep across a frame. */
 static void test_re2_own_functions(void) {
@@ -4313,6 +4388,7 @@ int main(int argc, char **argv) {
     test_aot_on_now();
     test_cut_replace_timing();
     test_obj_model_set();
+    test_scene_objects();
     test_obj_model_parent();
     test_super_parts();
     test_item_models();

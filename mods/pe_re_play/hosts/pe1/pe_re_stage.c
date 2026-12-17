@@ -16,6 +16,7 @@
 #include "pe_re_stage.h"
 #include "../../pe_re_session.h"
 #include "../../pe_re_card.h"
+#include "../../pe_re_scene_object.h"
 #include "pe_re_box.h"
 
 #include "pe_imp.h"
@@ -218,13 +219,23 @@ PE1_STATIC_ASSERT(PE1_OFFSETOF(FieldTexturedTriangle, pad) == sizeof(RenderNativ
 static FieldTexturedTriangle s_tex_packets[2][PE_RE_ENEMIES_MAX][FIELD_MESH_TRIANGLES];
 /* Door_model_set's doors: each the room's object model, drawn rigid at its door's place. */
 #define DOOR_TRIANGLES 256
-static struct {
+/* A catalog model the stage draws rigid (a door, a scene object): read once per asset, its texture
+ * uploaded on first draw. */
+typedef struct FieldModelSlot {
     char asset[PE_IMP_ID_MAX];
     int loaded, texture_failed, squeezed;   /* squeezed: attr2 0x2000 has moved its vertices */
     PeImpModel model;
     struct FieldTexture *texture;
     unsigned first_page, first_palette;
-} s_door_mesh[PE_RE_DOOR_MODELS];
+} FieldModelSlot;
+static FieldModelSlot s_door_mesh[PE_RE_DOOR_MODELS];
+/* The room's scene objects (ReHost.set_scene_objects): each drawn from its catalog model, kept per key */
+#define OBJECT_TRIANGLES 6144
+static FieldModelSlot s_object_mesh[PE_RE_SCENE_OBJECTS_MAX];
+static PeReSceneObject s_objects[PE_RE_SCENE_OBJECTS_MAX];
+static int s_object_count;
+static PeReSurfacePiece s_object_pieces[PE_RE_SURFACE_PIECES_MAX];
+static int s_object_piece_count;
 static PeReDoorModelDraw s_doors[PE_RE_DOOR_MODELS];
 static int s_door_count;
 static FieldTexturedTriangle s_door_tex_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIANGLES];
@@ -234,6 +245,8 @@ static FieldTexturedTriangle s_door_tex_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIAN
 #define DOOR_DIV_PIECES 4096
 static FieldTexturedTriangle s_door_div_packets[2][DOOR_DIV_PIECES];
 static RenderColorTrianglePacket s_door_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIANGLES];
+static FieldTexturedTriangle s_object_tex_packets[2][OBJECT_TRIANGLES];
+static RenderColorTrianglePacket s_object_packets[2][OBJECT_TRIANGLES];
 enum { PART_FX_TRIANGLES = 128, PART_BURST_SHARDS = 12, PART_BURST_TICKS = 24 };
 typedef struct {
     uint32_t seq;
@@ -2577,28 +2590,32 @@ static void draw_shadows(RenderNativeTag *ordering, int slot, unsigned shade) {
     }
 }
 
-static void free_door_mesh(int i) {
-    if (s_door_mesh[i].texture) release_field_texture_slot(s_door_mesh[i].texture);
-    pe_imp_model_free(&s_door_mesh[i].model);
-    memset(&s_door_mesh[i], 0, sizeof s_door_mesh[i]);
+static void free_model_slot(FieldModelSlot *m) {
+    if (m->texture) release_field_texture_slot(m->texture);
+    pe_imp_model_free(&m->model);
+    memset(m, 0, sizeof *m);
 }
 
+static void free_door_mesh(int i) { free_model_slot(&s_door_mesh[i]); }
+
+static void free_object_meshes(void);
 static void free_door_meshes(void) {
+    free_object_meshes();
     s_door_count = 0;
     s_part_fx_count = 0;
     s_mirror = (PeReMirror){0};
     for (int i = 0; i < PE_RE_DOOR_MODELS; i++) free_door_mesh(i);
 }
 
-/* Door `i`'s model, loaded when its asset changes (logged once when it can't be). */
-static void load_door_mesh(int i, const char *asset) {
-    if (!strcmp(s_door_mesh[i].asset, asset)) return;
-    free_door_mesh(i);
-    snprintf(s_door_mesh[i].asset, sizeof s_door_mesh[i].asset, "%s", asset);
+/* Slot `m`'s model, loaded when its asset changes (logged once, as `what` `i`, when it can't be). */
+static void load_model_slot(FieldModelSlot *m, const char *asset, const char *what, int i) {
+    if (!strcmp(m->asset, asset)) return;
+    free_model_slot(m);
+    snprintf(m->asset, sizeof m->asset, "%s", asset);
     char why[160] = "";
-    PeImpModel *model = &s_door_mesh[i].model;
+    PeImpModel *model = &m->model;
     if (pe_imp_catalog_model(s_store, asset, model, why, sizeof why)) {
-        pe_mod_log("pe_re_play", "Door model %d: no %s (%s)", i, asset, why);
+        pe_mod_log("pe_re_play", "%s %d: no %s (%s)", what, i, asset, why);
         return;
     }
     unsigned first_page = 16, first_palette = 512;
@@ -2611,8 +2628,23 @@ static void load_door_mesh(int i, const char *asset) {
                 if ((unsigned)(faces[f].clut >> 6) < first_palette) first_palette = faces[f].clut >> 6;
             }
         }
-    s_door_mesh[i].first_page = first_page, s_door_mesh[i].first_palette = first_palette;
-    s_door_mesh[i].loaded = 1;
+    m->first_page = first_page, m->first_palette = first_palette;
+    m->loaded = 1;
+}
+
+/* Door `i`'s model, loaded when its asset changes. */
+static void load_door_mesh(int i, const char *asset) { load_model_slot(&s_door_mesh[i], asset, "Door model", i); }
+
+/* Slot `m`'s texture, uploaded on its first draw (and again if the texture memory took it back). */
+static const struct FieldTexture *model_slot_texture(FieldModelSlot *m, const char *what, int i) {
+    if (m->texture && !field_texture_ready(m->texture)) m->texture = NULL, m->texture_failed = 1;
+    if (!m->texture && !m->texture_failed) {
+        char label[32];
+        snprintf(label, sizeof label, "%s %d", what, i);
+        m->texture = upload_model_texture(&m->model, label);
+        m->texture_failed = !m->texture;
+    }
+    return m->texture;
 }
 
 static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade) {
@@ -2704,6 +2736,171 @@ static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade
                 }
             }
         }
+    }
+}
+
+/* ---- scene objects (ReHost.set_scene_objects): any game's placed room models ---- */
+
+void pe_re_stage_set_scene_objects(const PeReSceneObject *objects, int count, const PeReSurfacePiece *pieces,
+                                   int npieces) {
+    if (!objects || count <= 0) count = 0, npieces = 0;
+    if (count > PE_RE_SCENE_OBJECTS_MAX) count = PE_RE_SCENE_OBJECTS_MAX;
+    if (!pieces || npieces <= 0) npieces = 0;
+    if (npieces > PE_RE_SURFACE_PIECES_MAX) npieces = PE_RE_SURFACE_PIECES_MAX;
+    if (count) memcpy(s_objects, objects, (size_t)count * sizeof *objects);
+    if (npieces) memcpy(s_object_pieces, pieces, (size_t)npieces * sizeof *pieces);
+    s_object_count = count, s_object_piece_count = npieces;
+}
+
+static void free_object_meshes(void) {
+    s_object_count = s_object_piece_count = 0;
+    for (int i = 0; i < PE_RE_SCENE_OBJECTS_MAX; i++) free_model_slot(&s_object_mesh[i]);
+}
+
+/* The model slot an object is kept in: by its key, so one that comes and goes isn't read again */
+static FieldModelSlot *object_slot(const PeReSceneObject *o, int index) {
+    FieldModelSlot *m = &s_object_mesh[(o->key < PE_RE_SCENE_OBJECTS_MAX ? o->key : (unsigned)index) % PE_RE_SCENE_OBJECTS_MAX];
+    if (o->asset[0]) load_model_slot(m, o->asset, "Scene object", (int)o->key);
+    return m;
+}
+
+/* Face `n` of a model, counted part by part, triangles then quads (pe_re_scene_object.h), and its part */
+static const PeImpFace *model_face(const PeImpModel *model, unsigned n, uint32_t *part, int *quad) {
+    for (uint32_t b = 0; b < model->parts; b++) {
+        if (n < model->part[b].tris) { *part = b, *quad = 0; return &model->part[b].tri[n]; }
+        n -= model->part[b].tris;
+        if (n < model->part[b].quads) { *part = b, *quad = 1; return &model->part[b].quad[n]; }
+        n -= model->part[b].quads;
+    }
+    return NULL;
+}
+
+/* An object's corner in the room: its rotation (4096 for 1.0) and place */
+static void object_point(const PeReSceneObject *o, const double v[3], double out[3]) {
+    for (int a = 0; a < 3; a++)
+        out[a] = o->pos[a] + (o->rot[a][0] * v[0] + o->rot[a][1] * v[1] + o->rot[a][2] * v[2]) / 4096.0;
+}
+
+/* One triangle of an object, its corners already on screen: textured from the model's page, else in
+ * the face's colour; half see-through in the face's own page blend with `blend`. 1 when linked. */
+static int object_triangle(RenderNativeTag *ordering, int slot, int *used, FieldModelSlot *m, const PeImpFace *f,
+                           const int v[3], double screen[][3], const u8 tint[3], int blend, int index) {
+    const double *a = screen[v[0]], *e = screen[v[1]], *c = screen[v[2]];
+    if ((a[0] < 0 && e[0] < 0 && c[0] < 0) || (a[0] >= PIC_W && e[0] >= PIC_W && c[0] >= PIC_W) ||
+        (a[1] < 0 && e[1] < 0 && c[1] < 0) || (a[1] >= FIELD_H && e[1] >= FIELD_H && c[1] >= FIELD_H)) return 0;
+    if (*used >= OBJECT_TRIANGLES) return 0;
+    const int depth = (int)((a[2] + e[2] + c[2]) / 3);
+    int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : depth;
+    if (bucket >= ROOM_BACKGROUND_OT) bucket = ROOM_BACKGROUND_OT - 1;
+    blend = blend || (f->page & PE_IMP_FACE_BLEND);
+    unsigned clut, u_shift = 0;
+    FieldFacePlace place;
+    const FieldTexture *texture = model_slot_texture(m, "Scene object", index);
+    if (texture && field_face_texture(&m->model, f, v, m->first_page, m->first_palette, texture, &clut, &place, 0,
+                                      &u_shift)) {
+        FieldTexturedTriangle *packet = &s_object_tex_packets[slot][(*used)++];
+        *packet = (FieldTexturedTriangle){
+            .color.bytes = {tint[0], tint[1], tint[2], (u8)(blend ? 0x26 : 0x24)},
+            .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+            .x1 = (uint16_t)(int)lround(e[0]), .y1 = (uint16_t)(int)lround(e[1]),
+            .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1]),
+            .u0 = place.u + (f->uv[v[0]][0] - u_shift) / 2, .v0 = place.v + f->uv[v[0]][1] / 2, .clut = clut,
+            .u1 = place.u + (f->uv[v[1]][0] - u_shift) / 2, .v1 = place.v + f->uv[v[1]][1] / 2,
+            .page = (uint16_t)(place.page | (blend ? (f->page & 0x60u) : 0u)),
+            .u2 = place.u + (f->uv[v[2]][0] - u_shift) / 2, .v2 = place.v + f->uv[v[2]][1] / 2
+        };
+        packet->tag.length = 7;
+        packet->tag.address = ordering[bucket].address;
+        ordering[bucket].address = (uintptr_t)packet;
+        return 1;
+    }
+    const unsigned rgb = face_colour(&m->model, f, v, m->first_page, m->first_palette);
+    if (!rgb) return 0;
+    RenderColorTrianglePacket *packet = &s_object_packets[slot][(*used)++];
+    *packet = (RenderColorTrianglePacket){
+        .color.bytes = {(u8)((rgb & 31) * 8 * tint[0] / 128), (u8)(((rgb >> 5) & 31) * 8 * tint[1] / 128),
+                        (u8)(((rgb >> 10) & 31) * 8 * tint[2] / 128), (u8)(blend ? 0x22 : 0x20)},
+        .x0 = (uint16_t)(int)lround(a[0]), .y0 = (uint16_t)(int)lround(a[1]),
+        .x1 = (uint16_t)(int)lround(e[0]), .y1 = (uint16_t)(int)lround(e[1]),
+        .x2 = (uint16_t)(int)lround(c[0]), .y2 = (uint16_t)(int)lround(c[1])
+    };
+    packet->tag.length = 4;
+    packet->tag.address = ordering[bucket].address;
+    ordering[bucket].address = (uintptr_t)packet;
+    return 1;
+}
+
+/* The room's scene objects as the shared code sent them: each model rigid at its place, lit by the room
+ * (or not, when unlit) times its colour, leaving out the faces it names; then the pieces drawn in place
+ * of faces, each sorted on its own. Every triangle goes in at its own depth among the actors. */
+static void draw_scene_objects(RenderNativeTag *ordering, int slot, unsigned shade) {
+    static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
+    int used = 0;
+    for (int i = 0; i < s_object_count; i++) {
+        const PeReSceneObject *o = &s_objects[i];
+        FieldModelSlot *m = object_slot(o, i);
+        if (!m->loaded) continue;
+        uint8_t lit[3] = {255, 255, 255};
+        if (!(o->flags & PE_RE_SOBJ_UNLIT) && s_room_light.active)
+            pe_re_light_sample(&s_room_light, o->light_at[0], o->light_at[1], o->light_at[2], lit);
+        u8 tint[3];
+        for (int k = 0; k < 3; k++) {
+            const unsigned t = (unsigned)lit[k] * shade / 255u * o->rgb[k] / 128u;
+            tint[k] = (u8)(t > 255 ? 255 : t);
+        }
+        const int blend = (o->flags & PE_RE_SOBJ_BLEND) != 0;
+        const PeImpModel *model = &m->model;
+        uint32_t face = 0;
+        for (uint32_t b = 0; b < model->parts; b++) {
+            const PeImpPart *part = &model->part[b];
+            static const int32_t zero[3] = {0};
+            for (int quad = 0; quad < 2; quad++) {
+                const PeImpFace *faces = quad ? part->quad : part->tri;
+                const uint32_t count = quad ? part->quads : part->tris;
+                const int32_t *offset = (quad ? part->quad_skin : part->tri_skin) || b >= model->bones ? zero : model->pos[b];
+                for (uint32_t j = 0; j < count; j++, face++) {
+                    if (pe_re_scene_face_hidden(o, face)) continue;
+                    const PeImpFace *f = &faces[j];
+                    double screen[4][3];
+                    int visible = 0;
+                    for (int k = 0; k < 3 + quad; k++) {
+                        const double local[3] = {(double)f->v[k][0] + offset[0], (double)f->v[k][1] + offset[1],
+                                                 (double)f->v[k][2] + offset[2]};
+                        double world[3];
+                        object_point(o, local, world);
+                        if (project_field_point(world[0], world[1], world[2], screen[k])) visible |= 1 << k;
+                    }
+                    for (int t = 0; t <= quad; t++)
+                        if ((visible & (t ? 14 : 7)) == (t ? 14 : 7))
+                            object_triangle(ordering, slot, &used, m, f, split[t], screen, tint, blend, (int)o->key);
+                }
+            }
+        }
+    }
+    for (int i = 0; i < s_object_piece_count; i++) {
+        const PeReSurfacePiece *p = &s_object_pieces[i];
+        if (p->object >= s_object_count) continue;
+        const PeReSceneObject *o = &s_objects[p->object];
+        FieldModelSlot *m = object_slot(o, p->object);
+        uint32_t part;
+        int quad;
+        const PeImpFace *at = m->loaded ? model_face(&m->model, p->face, &part, &quad) : NULL;
+        if (!at) continue;
+        PeImpFace f = *at;                                 /* the face's page and colours, the piece's texels */
+        memcpy(f.uv, p->uv, sizeof f.uv);
+        double screen[4][3];
+        int visible = 0;
+        for (int k = 0; k < 4; k++) {
+            const double local[3] = {p->v[k][0], p->v[k][1], p->v[k][2]};
+            double world[3];
+            object_point(o, local, world);
+            if (project_field_point(world[0], world[1], world[2], screen[k])) visible |= 1 << k;
+        }
+        u8 tint[3];
+        for (int k = 0; k < 3; k++) tint[k] = (u8)((unsigned)shade * p->rgb[k] / 128u);
+        for (int t = 0; t < 2; t++)
+            if ((visible & (t ? 14 : 7)) == (t ? 14 : 7))
+                object_triangle(ordering, slot, &used, m, &f, split[t], screen, tint, p->blend, (int)o->key);
     }
 }
 
@@ -3812,6 +4009,7 @@ static int on_background(void *ctx, void *user) {
     memset(s_effect_pose, 0, sizeof s_effect_pose);
     if (s_shadow_count > 0 && !s_hold) draw_shadows(ordering, b->slot, shade);
     if (s_door_count > 0 && !s_hold) draw_door_models(ordering, b->slot, shade);
+    if (s_object_count > 0 && !s_hold) draw_scene_objects(ordering, b->slot, shade);
     if ((s_placement_meshes || s_scene_count) && !s_hold) {
         prepare_field_texture();
         draw_placement_meshes(ordering, b->slot, shade);
