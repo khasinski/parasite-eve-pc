@@ -559,7 +559,8 @@ static void pe_direct_battle(const PeRePlayApi *api) {
      * persistent gold triangle, so a field bystander never looks targetable. */
     int mark = 1;
     for (int i = 0; i < nf; ++i)
-        if (foes[i].alive > 0) api->battle_mark(mark++, PE_RE_MARK_CUE, foes[i].x, foes[i].z);
+        if (foes[i].alive > 0) api->battle_mark(mark++, foes[i].winding_up ? PE_RE_MARK_WINDUP : PE_RE_MARK_CUE,
+                                                  foes[i].x, foes[i].z);
     while (mark <= PE_TRIP_FOES_MAX) api->battle_mark(mark++, 0, 0, 0);
 }
 
@@ -644,6 +645,9 @@ static int pe_room_creature(const PeRePlayApi *api) {
         s.room_x = x, s.room_z = z, s.room_pos_known = 1;
     }
     pe_enemy_battle_begin_roster();
+    pe_enemy_battle_set_gap(s.automatic && s.directed &&
+        api->struct_size >= offsetof(PeRePlayApi, battle_attack_gap) + sizeof api->battle_attack_gap &&
+        api->battle_attack_gap ? api->battle_attack_gap() : 0);
     PeRoomPacks packs = {.build = pe_service_get(PE_ENEMY_BUILD_SERVICE, PE_ENEMY_BUILD_SERVICE_VERSION), .play = api};
     if (api->struct_size >= offsetof(PeRePlayApi, enemy_room_move) && api->enemy_archive) packs.archive = api->enemy_archive();
     const int count = pe_trip_arm(&s_trip, &room, pe_add_room_pack, &packs);

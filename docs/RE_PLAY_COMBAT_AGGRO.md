@@ -24,6 +24,10 @@ After a confirmed victory, the source provider’s `victory_ticks` controls how 
 
 The reusable `pe_crowd_clear` helper accepts positions, movement and clearance in caller units. The PE1 walking adapter uses the sum of two imported body radii. It tries forward, then short diagonals, then waits. Existing overlaps can separate. Scripted movement, jumps and knockback keep their own motion. Playtest a crowded doorway and check that large enemies can still approach.
 
+The game provider sets the gap between independent enemy attack starts. RE2 uses 24 running battle ticks. Scripted bosses, existing combos and summons retain their timing. An enemy waiting for the gap keeps its charge. Different windup lengths can still produce simultaneous hits.
+
+The PE1 host changes the active triangle into a longer orange point during attack windup, including at the screen edge. Test two enemies winding up from the same direction and check legibility against the selected target arrow.
+
 Initial RE2 tuning gives dogs a 24-tick approach delay and 4,600 units of hearing. Both Licker variants use 30 ticks and 5,000 units. Other enemies retain the default 36 ticks and 4,000 units where hearing applies. These are playtest values. Contact distance stays the same.
 
 Still proposed below are confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.

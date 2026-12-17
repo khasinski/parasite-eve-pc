@@ -234,6 +234,15 @@ static void investigate(PeReSession *s, PeReEnemyPlacement *enemies, int count, 
 }
 
 static void test_recovery_and_spacing(void) {
+    PeAttackPace pace = {.gap = 24};
+    CHECK(pe_attack_ready(&pace, 10));
+    pe_attack_started(&pace, 10);
+    CHECK(!pe_attack_ready(&pace, 10) && !pe_attack_ready(&pace, 33));
+    CHECK(pe_attack_ready(&pace, 34));
+    pe_attack_started(&pace, (unsigned)-10);
+    CHECK(!pe_attack_ready(&pace, 13) && pe_attack_ready(&pace, 14));
+    pace.gap = 0;
+    CHECK(pe_attack_ready(&pace, pace.last));
     CHECK(!pe_crowd_clear(0, 0, 10, 0, 5, 0, 2));
     CHECK(pe_crowd_clear(0, 0, 10, 0, 5, 2, 2));
     CHECK(pe_crowd_clear(0, 0, -1, 0, 1, 0, 2));

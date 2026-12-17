@@ -3931,7 +3931,8 @@ static void draw_marks(RenderNativeTag *ordering, int slot) {
     if (!s_camera.distance) return;
     for (int i = 0; i < PE_RE_STAGE_MARKS; i++) {
         if (!s_marks[i].kind) continue;
-        const int cue = s_marks[i].kind == PE_RE_MARK_CUE;
+        const int danger = s_marks[i].kind == PE_RE_MARK_WINDUP;
+        const int cue = danger || s_marks[i].kind == PE_RE_MARK_CUE;
         const double x = s_backdrop.room[0] + (s_marks[i].x - s_backdrop.anchor[0]) * k;
         const double y = s_backdrop.room[1];
         const double z = s_backdrop.room[2] + (s_marks[i].z - s_backdrop.anchor[2]) * k;
@@ -3957,12 +3958,14 @@ static void draw_marks(RenderNativeTag *ordering, int slot) {
             const double t = tx < ty ? tx : ty;
             ex = cx + ux * t, ey = hud_cy + uy * t;
         }
+        /* A larger, longer point remains distinguishable without colour. */
+        const double tip = danger ? 10 : 6, wing = danger ? 7 : 5;
         RenderColorTrianglePacket *p = &s_mark_packets[slot][i];
         *p = (RenderColorTrianglePacket){
-            .color.bytes = {cue ? 255 : 250, cue ? 210 : 60, cue ? 40 : 60, 0x20},
-            .x0 = (u16)lround(ex + ux * 6), .y0 = (u16)lround(ey + uy * 6),
-            .x1 = (u16)lround(ex - ux * 4 - uy * 5), .y1 = (u16)lround(ey - uy * 4 + ux * 5),
-            .x2 = (u16)lround(ex - ux * 4 + uy * 5), .y2 = (u16)lround(ey - uy * 4 - ux * 5),
+            .color.bytes = {cue ? 255 : 250, danger ? 85 : cue ? 210 : 60, cue ? 40 : 60, 0x20},
+            .x0 = (u16)lround(ex + ux * tip), .y0 = (u16)lround(ey + uy * tip),
+            .x1 = (u16)lround(ex - ux * 4 - uy * wing), .y1 = (u16)lround(ey - uy * 4 + ux * wing),
+            .x2 = (u16)lround(ex - ux * 4 + uy * wing), .y2 = (u16)lround(ey - uy * 4 - ux * wing),
         };
         link_field_triangle(&ordering[FIELD_UI_OT_LAST + 1], p);
     }

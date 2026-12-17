@@ -84,6 +84,7 @@ void pe_re_stage_battle_bystanders(uint32_t slots, uint32_t alerts);
 #define PE_RE_STAGE_MARKS 8
 #ifndef PE_RE_MARK_TARGET
 #define PE_RE_MARK_TARGET 1   /* the chosen target: an edge arrow while it is off the picture (D10) */
+#define PE_RE_MARK_WINDUP 3
 #define PE_RE_MARK_CUE 2      /* active enemy triangle */
 #endif
 void pe_re_stage_battle_mark(int id, int kind, double x, double z);

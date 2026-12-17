@@ -443,6 +443,11 @@ static void api_battle_noise(double x, double z) {
     if (s_playing && s_battle_paused) pe_re_battle_noise(battle(), x, z);
 }
 
+static unsigned api_attack_gap(void) {
+    const PeReBattle *b = battle();
+    return b->rules && !b->boss_fight ? b->rules->attack_gap : 0;
+}
+
 static uint32_t api_field_ready(void) {
     return s_playing && s_room_reported && !s_battle_paused ? battle()->field_ready : 0;
 }
@@ -455,7 +460,7 @@ static const PeRePlayApi s_api = {
     api_battle_begin, api_battle_step, api_battle_foe_moved, api_battle_foe_died, api_battle_end,
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
-    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_reject, api_battle_noise, api_field_ready
+    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come

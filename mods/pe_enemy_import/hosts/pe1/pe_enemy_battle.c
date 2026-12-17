@@ -669,6 +669,11 @@ void pe_enemy_battle_set_room_slot(int i, int slot) {
     s_start[i].slot = slot, s_start[i].has_slot = 1;
 }
 
+static PeAttackPace s_attack_pace;
+void pe_enemy_battle_set_gap(unsigned ticks) {
+    s_attack_pace = (PeAttackPace){.gap = ticks};
+}
+
 void pe_enemy_battle_begin_roster(void) {
     if (s.active) return;
     memset(s_start, 0, sizeof s_start);
@@ -2014,8 +2019,13 @@ static void pe_foe_think(PeFoe *f) {
         return;
     }
 
+    /* Hold a full charge until another independent attack may start.
+     * Existing grabs, combinations and scripted summons run above this gate. */
+    const unsigned now = (unsigned)g_BattleFrameCounter;
+    const int ready = pe_attack_ready(&s_attack_pace, now);
     /* a licker leaps from far out when its time bar is full (PeLeap) */
-    if (core->curHP >= PE_CHARGE_FULL && pe_leap_start(f, pack, dist, diff)) {
+    if (ready && core->curHP >= PE_CHARGE_FULL && pe_leap_start(f, pack, dist, diff)) {
+        pe_attack_started(&s_attack_pace, now);
         core->curHP = 0;   /* its turn spent */
         pe_place_targets(f);
         return;
@@ -2023,16 +2033,17 @@ static void pe_foe_think(PeFoe *f) {
     /* its own RE2 choice, where its habit has one and the pack knows its clips' moves, when its time bar
      * is full */
     const int chooses = f->habit && f->habit->choose && pack->attacks && pack->attack[0].move >= 0;
-    if (chooses && core->curHP >= PE_CHARGE_FULL && f->per > 0 && aya) {
+    if (ready && chooses && core->curHP >= PE_CHARGE_FULL && f->per > 0 && aya) {
         const int move = f->habit->choose(f, (int)(dist * f->per), diff, pe_aya_life200());
         if (move >= 0 && pe_start_move(f, pack, move)) {
+            pe_attack_started(&s_attack_pace, now);
             core->curHP = 0;   /* its turn spent */
             pe_place_targets(f);
             return;
         }
     }
     /* attack when its time bar is full and Aya is in reach of one of its attacks */
-    if (!chooses && pack->attacks && core->curHP >= PE_CHARGE_FULL &&
+    if (ready && !chooses && pack->attacks && core->curHP >= PE_CHARGE_FULL &&
         abs(diff) < (f->habit && f->habit->cone ? f->habit->cone : 0x200)) {
         for (int k = 0; k < pack->attacks; ++k) {
             const int c = (f->attacks_started + k) % pack->attacks;
@@ -2045,6 +2056,7 @@ static void pe_foe_think(PeFoe *f) {
                 f->move = b ? b->move : -1;
                 f->blow_done = 0;
                 f->part_old_ok = 0;
+                pe_attack_started(&s_attack_pace, now);
                 f->attacks_started++;
                 core->curHP = 0;   /* its turn spent */
                 f->role = -1;
@@ -2055,9 +2067,10 @@ static void pe_foe_think(PeFoe *f) {
         }
     }
 
-    if (f->habit && f->habit->still.reach && f->per > 0 && core->curHP >= PE_CHARGE_FULL &&
+    if (ready && f->habit && f->habit->still.reach && f->per > 0 && core->curHP >= PE_CHARGE_FULL &&
         abs(diff) <= f->habit->still.cone && dist * f->per <= f->habit->still.reach &&
         dist * f->per >= f->habit->still.least && pack->role[PE_ANIM_IDLE] >= 0) {
+        pe_attack_started(&s_attack_pace, now);
         f->still = 1;
         f->blow_done = 0;
         core->curHP = 0;   /* its turn spent */
@@ -2671,6 +2684,7 @@ int pe_enemy_battle_foe_slots(PeEnemyBattleFoe *out, int max) {
         if (f->room_slot < 0 || !f->actor) continue;
         const EnemyCombatant *core = pe_core(f);
         out[n].room_slot = f->room_slot;
+        out[n].winding_up = (f->attack || f->still || f->leap) && !f->blow_done;
         out[n].x = core ? f->actor->pos_x / 65536.0 : 0;
         out[n].z = core ? f->actor->pos_z / 65536.0 : 0;
         out[n].alive = pe_foe_slot_free(f) ? 0 : f->dead ? -2 : core ? core->hpAlive > 0 : -1;

@@ -71,6 +71,7 @@ const PeReBattleRules pe_re_battle_re2_rules = {
     .game = "re2",
     .alert_radius = 2400,
     .victory_ticks = 60,
+    .attack_gap = 24,
     .hearing_radius = 4000,
     .investigate_ticks = 120,
     .awareness = awareness,

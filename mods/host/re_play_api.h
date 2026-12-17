@@ -151,9 +151,11 @@ typedef struct PeRePlayApi {
     void (*battle_noise)(double x, double z);
     /* Optional. Qualified nearby placements on the last running field tick. */
     uint32_t (*field_ready)(void);
+    unsigned (*battle_attack_gap)(void);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1
 #define PE_RE_MARK_CUE 2
+#define PE_RE_MARK_WINDUP 3
 
 #endif

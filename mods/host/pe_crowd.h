@@ -12,4 +12,13 @@ static inline int pe_crowd_clear(double x, double z, double dx, double dz,
     const double gap_x = rx - t * dx, gap_z = rz - t * dz;
     return gap_x * gap_x + gap_z * gap_z >= clearance * clearance;
 }
+/* Unsigned subtraction keeps a running tick counter safe across wrap. */
+typedef struct { unsigned gap, last; int started; } PeAttackPace;
+static inline int pe_attack_ready(const PeAttackPace *pace, unsigned now) {
+    return !pace->started || now - pace->last >= pace->gap;
+}
+static inline void pe_attack_started(PeAttackPace *pace, unsigned now) {
+    pace->started = 1;
+    pace->last = now;
+}
 #endif
