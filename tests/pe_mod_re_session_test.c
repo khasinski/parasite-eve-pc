@@ -3243,6 +3243,32 @@ static void test_travel_routines(void)
     free(logic);
 }
 
+/* Sce_em_set (SCE2.C) on a work's neck and route: the new work keeps no neck turn from the one it
+ * replaces; a scene enemy (Type 0x4000) and the partner (Spl_Init) hold their heads with the body's yaw
+ * locked, the partner at 0x60 a frame; the partner's Root_ck_cnt starts at her work number, 1. */
+static void test_em_set_neck(void) {
+    const uint8_t code[] = {
+        0x41, 5, 2, 0, 0, 0, 0, 0, 0x22, 0x11,                                                      /* enemy 0's neck traces the partner */
+        0x44, 0, 0, 0x10, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                  /* enemy 0 set again */
+        0x44, 0, 1, 0x10, 0, 0x40, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,               /* enemy 1, Type 0x4000 */
+        0x44, 0, 0xff, 0x50, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0                /* the partner */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    pe_re_scd_run(room, &flags, NULL, &run);
+    const PeReLooks *lk = &run.looks;
+    CHECK(!lk->neck[2].set && lk->neck[2].flags == 0);
+    CHECK(lk->neck[3].set && lk->neck[3].flags == (2 | 0x10 | 0x80) && lk->neck[3].attr == 0);
+    CHECK(lk->neck[1].set && lk->neck[1].flags == (2 | 0x10 | 0x80) && lk->neck[1].attr == 0x6060);
+    CHECK(run.partner_route_cnt == 1 && !run.partner_way_set);
+    free(room);
+    printf("ok: a new work's neck and the partner's route count\n");
+}
+
 /* Sce_em_set (SCE2.C): Em_no + 2 is the work, so Em_no 0xFF is the partner's (work 1), with the
  * fields the game gives a new work; a zone on G.pEnemy[n] (Super 0xC0 | n) goes with work n itself. */
 static void test_partner_em_set(void) {
@@ -3726,6 +3752,7 @@ int main(int argc, char **argv) {
     test_entrance_routines();
     test_travel_routines();
     test_partner_em_set();
+    test_em_set_neck();
     test_partner_walk();
     test_partner_route();
     test_cut_chg_keeps_picture();

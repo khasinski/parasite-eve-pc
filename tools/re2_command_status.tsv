@@ -71,7 +71,7 @@
 0x41	decompiled	SCE2.C Plc_neck in pe_re_sce.c on the work view (Neck_flg, Neck_point, part 8's speeds); RE-Play's Rot_neck steps it each frame. The eyes are taken at 2600 units up and the root part's and clip's own neck turn as 0
 0x42	decompiled	SCE2.C Plc_ret in pe_re_sce.c (Routine word, Type bits, Neck_flg); RE-Play's motion then releases the walk and gives the partner its idle clip
 0x43	decompiled	a work RE-Play doesn't keep counts as a skip
-0x44	approximate	Em_no + 2 is the work (0xFF the partner's) with the fields the game gives it; Timer0/1 (Motion, Ctr_flg) and Neck_flg are not kept, and the model loads by the host
+0x44	approximate	Em_no + 2 is the work (0xFF the partner's) with the fields the game gives it; the neck starts fresh, held for Type 0x4000 (and the partner's at Spl_Init's 0x60 speeds), and the partner's Root_ck_cnt starts at 1. Timer0/1 (Motion, Ctr_flg) are not kept (the routines RE-Play follows set their own before reading them), Old_x/y/z, Sc_id, Se_type and Enemy_num aren't modelled, and the model loads by the host
 0x45	approximate	only a Cc_parts slot from Obj_model_set takes it, as in RE2; the host shows it as a tint, not OM.C's colour or texture change
 0x46	matched	kind, check bits and the 6 data bytes of zone ins[1] as the game rewrites them; its place and shape stay
 0x47	approximate	the zone's handler runs once the frame's scripts finish, not inside the command

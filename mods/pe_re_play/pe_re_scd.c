@@ -506,6 +506,16 @@ enum { NECK_LOCK_YAW = 2, NECK_TARGET = 4, NECK_FIXED = 8, NECK_FREEZE_PITCH = 0
        NECK_SHAKE = 0x40, NECK_SCE = 0x80 };
 #define NECK_EYE_HEIGHT 2600             /* feet to eyes of an RE person (y down), in room units */
 
+/* A new work's neck (Sce_em_set's Neck_flg): nothing kept from the work it replaces; with `held`, the
+ * body's yaw locked, the pitch frozen and the scene's turn speeds (`speed`, yaw in the low byte) */
+static void new_neck(PeReScdRun *r, int work, int held, uint16_t speed) {
+    const int a = look_actor(work);
+    if (a < 0) return;
+    memset(&r->looks.neck[a], 0, sizeof r->looks.neck[a]);
+    if (held) r->looks.neck[a].set = 1, r->looks.neck[a].flags = NECK_LOCK_YAW | NECK_FREEZE_PITCH | NECK_SCE,
+              r->looks.neck[a].attr = speed;
+}
+
 /* SCE2.C Get_matrix: a work kind with 0x80 set names a part, pSin_parts_ptr[kind & 0x1F], of the
  * player's (0x80), partner's (0xA0) or enemy Work_no's (0xC0) body; 0xE0 and 0x40..0x7F name none.
  * For the player and partner: RE2's human part (PL?? and the people's EMDs) as the person's joint.
@@ -806,8 +816,12 @@ static int step(Vm *vm, PeReScdTask *t) {
             else if (ins[3] == 0x41 || ins[3] == 0x43 || ins[3] == 0x45 || ins[3] == 0x4F)
                 pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 0);
             r->partner_routine = r->partner_step = r->partner_life_u = 0;
-            r->partner_route_cnt = r->partner_way_set = 0;          /* a new ENEMY_WORK: no Dest yet */
+            /* a new ENEMY_WORK: no Dest yet, and Root_ck_cnt is its work number (1) & 7, so her first
+             * route frame already looks the route up (0 would wait out a whole count of 7) */
+            r->partner_way_set = 0, r->partner_route_cnt = 1;
             r->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
+            /* Spl_Init (all but Id 0x4B): the head eased back to straight ahead at 0x60 a frame */
+            new_neck(r, 1, ins[3] != 0x4B, 0x6060);
         } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
             int16_t *w = r->works[slot];
             memset(w, 0, sizeof r->works[slot]);
@@ -821,6 +835,9 @@ static int step(Vm *vm, PeReScdTask *t) {
             memset(r->enemy_parts[slot - 2], 0, sizeof r->enemy_parts[slot - 2]);
             r->actor_stopped[slot] = r->arrived[slot] = 0;
             em_set_work(w, ins);
+            /* a scene enemy (Type 0x4000) holds its head still until a script turns it; any other
+             * starts with no neck turn of the work it replaces */
+            new_neck(r, slot, (uint16_t)w[PE_RE_MEMBER_TYPE] & 0x4000, 0);
             if (pe_re_scene_kind(ins[3])) w[PE_RE_MEMBER_ROUTINE0] = ins[3] == 0x2c ? 1 : 2;
         }
         t->pc += n;
