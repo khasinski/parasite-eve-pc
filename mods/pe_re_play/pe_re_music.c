@@ -123,7 +123,12 @@ typedef struct {
     uint32_t revision;
     unsigned loops;
     int wanted, attempted;
+    unsigned fade;                       /* frames left in a fade out (Sce_bgm_control 5), 0 none */
 } MusicSlot;
+
+/* A script's fade out (Sce_bgm_control command 5) lowers the song over this many frames, then stops it,
+ * as the game's sequencer fade does */
+enum { BGM_FADE_FRAMES = 90 };
 
 static MusicSlot s_slots[MUSIC_SLOTS];
 static unsigned s_room_loads, s_scenario;
@@ -282,19 +287,19 @@ static const PeAssetsApi *song_assets(void)
  * song that starts plays at full gain; back to full once a room sets none */
 static void bgm_volume(const PeReScdRun *run, const PeFieldAudioApi *audio)
 {
-    static float applied[2] = {1.0f, 1.0f};
+    static float applied[MUSIC_SLOTS] = {1.0f, 1.0f, 1.0f};
     if (audio->struct_size < offsetof(PeFieldAudioApi, set_song_gain) + sizeof audio->set_song_gain ||
         !audio->set_song_gain) return;
-    for (unsigned v = 0; v < 2; ++v) {
-        /* the option screen's BGM volume scales it, as CONFIG.C's SsSeqSetVol does */
-        const float gain = (run->bgm_volume[v] ? (run->bgm_volume[v] - 1) / 127.0f : 1.0f) * s_vol_bgm / 100.0f;
-        if (gain >= 1.0f && applied[v] >= 1.0f) continue;
-        applied[v] = gain;
-        if (v == 0) audio->set_song_gain(PE_FIELD_MUSIC_MAIN, gain);
-        else {
-            audio->set_song_gain(PE_FIELD_MUSIC_SUB_FIRST, gain);
-            audio->set_song_gain(PE_FIELD_MUSIC_SUB_SECOND, gain);
-        }
+    for (unsigned slot = 0; slot < MUSIC_SLOTS; ++slot) {
+        /* channel 0 takes the main VAB's master volume, 1 and 2 the sub VAB's; the option screen's
+         * BGM volume scales it, as CONFIG.C's SsSeqSetVol does, and a fade out lowers it to nothing */
+        const unsigned v = slot == PE_FIELD_MUSIC_MAIN ? 0 : 1;
+        float gain = (run->bgm_volume[v] ? (run->bgm_volume[v] - 1) / 127.0f : 1.0f) * s_vol_bgm / 100.0f;
+        if (s_slots[slot].fade) gain *= (float)s_slots[slot].fade / BGM_FADE_FRAMES;
+        if (gain >= 1.0f && applied[slot] >= 1.0f) continue;
+        if (gain == applied[slot]) continue;
+        applied[slot] = gain;
+        audio->set_song_gain(slot, gain);
     }
 }
 
@@ -470,9 +475,18 @@ void pe_re_music_update(PeReSession *session)
         if (song->revision != session->run.bgm_revision[slot]) {
             const unsigned command = session->run.bgm_command[slot];
             song->revision = session->run.bgm_revision[slot];
+            if (command == 5) {                    /* fade out: the song plays on, quieter each frame */
+                if (song->attempted && !song->fade) song->fade = BGM_FADE_FRAMES;
+            } else {
+                song->fade = 0;
+                clear_slot(slot, audio, assets);
+                song->wanted = command == 1 || command == 3;
+                if (command == 1) song->loops = 1;
+            }
+        }
+        if (song->fade && --song->fade == 0) {     /* faded out: stopped */
             clear_slot(slot, audio, assets);
-            song->wanted = command == 1 || command == 3;
-            if (command == 1) song->loops = 1;
+            song->wanted = 0;
         }
         poll_slot(slot, audio, assets, "field");
     }

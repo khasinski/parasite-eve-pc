@@ -432,6 +432,10 @@ citations in line with it. The game itself is still Capcom's.
       model away and give an untaken one its action byte (bit 2 puts it away until picked up).
       The model set commands stay as they are: matching them needs RE2's model data, part
       matrices and colour tables, which RE-Play's looks don't hold yet.
+- [x] Sound (2026-12-17), RE-Play's own code: a script's music fade out (Sce_bgm_control
+      command 5) now lowers the song over 90 frames and then stops it, as the game does,
+      instead of stopping at once. Se_on stays as it was: the tone's pitch, volume and 3D
+      position need per-voice controls that RE-Play's effect player doesn't offer yet.
 - [ ] Move the rest of the commands to RE2's own functions, Mr. X and the Alligator last.
       Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
       pool of 96 and all 96 ESP_R.C move routines are ported in
