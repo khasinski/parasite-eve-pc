@@ -14,7 +14,9 @@ If opening pack preparation skips a roster entry or the host rejects a reinforce
 
 Exploration and combat share the same approach timer. Amber brackets can appear before combat. Stepping out of range or breaking the direct route resets the timer. A surviving listener continues toward the shot after victory for its remaining ticks. Escape and room changes clear that investigation.
 
-RE2 ground pursuit checks short detours around furniture within 4,000 units. It probes up to 1,600 units to either side, then applies the usual floor and collision checks to each step. Engagement still requires a clear direct approach. Full pathfinding through winding corridors remains open.
+RE2 ground pursuit checks short detours around furniture within 4,000 units. It probes up to 1,600 units to either side, then applies the usual floor and collision checks to each step. Engagement still requires a clear direct approach. If those detours fail near a barrier, the RE2 movement code searches an 11 by 11 grid in 400-unit steps for a clear approach. It takes only the first step, then checks the live collision map again. Long routes outside the grid remain open.
+
+Each scripted enemy placement now increments a room-local generation counter. A replacement in the same slot starts with fresh timers and escape history even if its kind and defeat flag match. Camera cuts retain that identity. These counters expire with the room and are separate from save-game defeat flags.
 
 During the victory sequence, movement and alert timers remain paused. The PE1 renderer holds the bystanders’ last walk or idle sample during nonzero battle modes. Check in-game that an investigating dog holds still through victory and resumes only when control returns.
 
@@ -30,7 +32,7 @@ The PE1 host changes the active triangle into a longer orange point during attac
 
 Initial RE2 tuning gives dogs a 24-tick approach delay and 4,600 units of hearing. Both Licker variants use 30 ticks and 5,000 units. Other enemies retain the default 36 ticks and 4,000 units where hearing applies. These are playtest values. Contact distance stays the same.
 
-Still proposed below are spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.
+Additional playable providers remain open. The registry currently ships with RE2. The tests use a second rules fixture.
 
 ## Current combat and proposed improvements
 

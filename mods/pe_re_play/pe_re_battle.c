@@ -96,7 +96,10 @@ uint32_t pe_re_battle_field(PeReBattle *b, const PeReSession *s, const PeReBattl
         if (k >= PE_RE_ENEMIES_MAX || e->floor != floor || !rules->combatant(s, e) ||
             (present & (1u << k))) continue;
         present |= 1u << k;
-        if (b->field_kind[k] != e->kind || b->field_flag[k] != e->killed_flag) {
+        if (b->field_generation[k] != s->run.em_generation[k] ||
+            b->field_kind[k] != e->kind || b->field_flag[k] != e->killed_flag) {
+            b->field_generation[k] = s->run.em_generation[k];
+            b->grace[k] = (PeReBattleGrace){0};
             b->field_kind[k] = e->kind;
             b->field_flag[k] = e->killed_flag;
             b->alert[k] = b->investigating[k] = 0;
@@ -291,6 +294,7 @@ static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacemen
         if (battle->sound_pending && battle->rules->awareness) battle->rules->awareness(e, &delay, &hearing);
         if (battle->sound_pending && hearing > 0 && distance_squared(e->x, e->z, battle->sound_x, battle->sound_z) <= hearing * hearing) {
             *ticks = battle->rules->investigate_ticks;
+            battle->field_generation[e->slot] = s->run.em_generation[e->slot];
             battle->field_kind[e->slot] = e->kind;
             battle->field_flag[e->slot] = e->killed_flag;
             if (battle->rules->heard) battle->rules->heard(s, e);
@@ -391,6 +395,7 @@ void pe_re_battle_end(PeReBattle *battle, PeReSession *s, int escaped) {
             const PeReBattleFoe *foe = &battle->foe[slot];
             if (foe->state != PE_RE_BATTLE_FOE_JOINED || (battle->pending_actors & (1u << slot))) continue;
             save_foe_position(s, foe);
+            battle->field_generation[slot] = s->run.em_generation[slot];
             PeReBattleGrace *grace = &battle->grace[slot];
             const double seconds = battle->settings.seconds, distance = battle->settings.distance;
             const int shifts = battle->settings.halve_on_repeat ? (int)grace->escapes : 0;

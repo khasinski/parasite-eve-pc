@@ -503,6 +503,7 @@ typedef struct {
     /* An enemy routine a stand-in follows step by step (Mr. X's Em2a_117 and the others, the alligator's
      * Em23_ent): which (0 not begun, 0xFF over), its Routine_2, Move_no in `bank` (0xFF none), Move_cnt
      * (the frame Joint_move shows next) and Timer0. */
+    uint32_t em_generation[16]; /* increases on placement, scoped to this room run */
     PeReEnemyRoutine em_routine[16];
     PeReSceneMotion scene[16];
     PeReSceneMotion pl_motion[2];              /* the player's and the partner's scripted clips (works 0, 1) */

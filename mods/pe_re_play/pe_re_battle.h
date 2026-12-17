@@ -45,6 +45,7 @@ typedef struct {
     unsigned alert[PE_RE_ENEMIES_MAX];
     uint32_t field_ready, pending_actors;
     unsigned victory_left;
+    uint32_t field_generation[PE_RE_ENEMIES_MAX];
     uint8_t field_kind[PE_RE_ENEMIES_MAX], field_flag[PE_RE_ENEMIES_MAX];
     unsigned investigating[PE_RE_ENEMIES_MAX];
     double sound_x, sound_z;

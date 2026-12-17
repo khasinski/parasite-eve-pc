@@ -321,6 +321,13 @@ static void test_field_awareness(void) {
     ++s.room;
     pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
     CHECK(b.alert[0] == 1 && b.field_ready == 4);
+    b.grace[0] = (PeReBattleGrace){.frames = 100, .escapes = 3};
+    b.investigating[0] = 50;
+    b.alert[0] = 35;
+    ++s.run.em_generation[0]; /* same slot, kind and flag, different actor */
+    pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
+    CHECK(!b.grace[0].frames && !b.grace[0].escapes && !b.investigating[0]);
+    CHECK(b.alert[0] == 1 && !(b.field_ready & 1));
     free(s.logic);
 }
 

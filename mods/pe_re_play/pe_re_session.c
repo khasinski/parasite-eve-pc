@@ -1079,6 +1079,36 @@ static int clear_leg(const PeRe2RoomCollision *room, int floor, double radius,
     return 1;
 }
 
+/* A bounded local search for staggered obstacles that cannot be passed
+ * with a single sideways detour. No allocation, no cached path across
+ * script changes. Return only the first step, checked again by slide. */
+static int corner_heading(const PeRe2RoomCollision *room, int floor, double radius,
+                          double x, double z, double tx, double tz, int direct) {
+    enum { WIDTH = 11, CELLS = WIDTH * WIDTH, STEP = 400, CENTER = CELLS / 2 };
+    static const int dx[] = {1, 0, -1, 0}, dz[] = {0, 1, 0, -1};
+    uint8_t seen[CELLS] = {0}, queue[CELLS], first[CELLS];
+    int tail = 1;
+    seen[CENTER] = 1;
+    queue[0] = CENTER;
+    for (int head = 0; head < tail; ++head) {
+        const int at = queue[head], col = at % WIDTH, row = at / WIDTH;
+        const double ax = x + (col - WIDTH / 2) * STEP, az = z + (row - WIDTH / 2) * STEP;
+        if (head && clear_leg(room, floor, radius, ax, az, tx, tz))
+            return (4096 - first[at] * 1024) & 4095;
+        for (int k = 0; k < 4; ++k) {
+            const int c = col + dx[k], r = row + dz[k];
+            if (c < 0 || r < 0 || c >= WIDTH || r >= WIDTH) continue;
+            const int next = r * WIDTH + c;
+            if (seen[next] || !clear_leg(room, floor, radius, ax, az, ax + dx[k] * STEP, az + dz[k] * STEP))
+                continue;
+            first[next] = head ? first[at] : (uint8_t)k;
+            seen[next] = 1;
+            queue[tail++] = (uint8_t)next;
+        }
+    }
+    return direct;
+}
+
 static int chase_heading(const PeRe2RoomCollision *room, int floor, double radius,
                          double x, double z, double tx, double tz, int direct) {
     const double dx = tx - x, dz = tz - z, d = hypot(dx, dz);
@@ -1100,6 +1130,10 @@ static int chase_heading(const PeRe2RoomCollision *room, int floor, double radiu
             }
         }
     }
+    /* Only search near an obstruction. The cheap probes cover open ground. */
+    if (room->count >= 2 && !clear_leg(room, floor, radius, x, z, x + dx * fmin(1, 500 / d),
+                                       z + dz * fmin(1, 500 / d)))
+        return corner_heading(room, floor, radius, x, z, tx, tz, direct);
     return direct;
 }
 
