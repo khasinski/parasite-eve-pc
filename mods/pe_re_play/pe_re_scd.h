@@ -776,6 +776,9 @@ void pe_re_scd_aot_stops_release(PeReFlags *flags, PeReScdRun *run);
 int pe_re_scd_room_move_kept(const PeReScdRun *r, unsigned index);
 /* Diagnostics: every skipped instruction met so far, by opcode, across every run. */
 extern uint32_t pe_re_scd_skips[256];
+/* Diagnostics: every command met so far (run or skipped), by opcode, across every run. Tests read it
+ * to see which commands a room's scripts use. */
+extern uint32_t pe_re_scd_met[256];
 
 /* Start procedure `proc` of the main script on task `level` (10 and up: the first free task 2-9),
  * as an event zone does (Event_exec). It runs from the next tick. */

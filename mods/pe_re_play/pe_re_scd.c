@@ -54,6 +54,7 @@ enum {
 enum { FALSE_COND = 0, CONTINUE = 1, YIELD = 2 };
 
 uint32_t pe_re_scd_skips[256];
+uint32_t pe_re_scd_met[256];
 
 int pe_re_flag(const PeReFlags *f, unsigned group, unsigned bit) {
     return group < PE_RE_FLAG_GROUPS && bit < 256 && (f->bits[group][bit >> 3] >> (bit & 7) & 1);

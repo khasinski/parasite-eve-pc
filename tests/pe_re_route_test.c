@@ -1,5 +1,5 @@
-/* A scripted run through RE2 with the real play session (mods/pe_re_play), without the game: from
- * the street, it goes where a player can go and does what a player does. It takes doors (locks
+/* A scripted run through an RE-Play game with the real play session (mods/pe_re_play), without the
+ * game: from its first room, it goes where a player can go and does what a player does. It takes doors (locks
  * included: a key opens what it opens), picks up what lies in reach, uses a held item where the
  * room arms it, and lets the room's scripts run between moves. Rooms are left only through their
  * doors. It manages its pocket at live item boxes and verifies saves at typewriters. It stops
@@ -7,8 +7,14 @@
  * found, doors still locked and why, the first typewriter and the doors that lead to it.
  *
  * The route (the doors to the first typewriter, by room and door index) is written to
- * PE_TEST_RE_ROUTE when set, for the in-game replay. Needs PE_TEST_RE2_DISC (disc 1: Leon,
- * disc 2: Claire); skipped without it. No disc data is kept beyond the test's own store. */
+ * PE_TEST_RE_ROUTE when set, for the in-game replay. It also notes, room by room, which script
+ * commands ran and what was drawn there (scene objects, see-through, water, colour and texture
+ * changes, a mirror), and picks the fewest rooms that show all of it: a first playtest's list,
+ * written to PE_TEST_RE_COVERAGE when set.
+ *
+ * Game by game (tests/pe_re_route_game.h): the first game whose disc variable is set runs (RE2:
+ * PE_TEST_RE2_DISC, disc 1 Leon, disc 2 Claire), or the one PE_TEST_RE_GAME names ("re2"); skipped
+ * with no disc. One game a run: the bot keeps what it learnt in statics. No disc data is kept beyond the test's own store. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,13 +28,16 @@
 #include "pe_re_save.h"
 #include "pe_re_session.h"
 #include "pe_re_zone.h"
-#include "pe_src_re2.h"
+#include "pe_re_objects.h"
+#include "pe_re_route_game.h"
+#include "pe_re_route_cover.h"
 #include "re_encounter_rooms.h"
 
 static int s_fail;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); s_fail = 1; } } while (0)
 
 static const char *s_store = "pe-re-route-test/store";
+static const PeReRouteGame *G;          /* the game being run */
 
 #define ROOMS 2048                      /* stage << 8 | room */
 #define DOORS 32
@@ -58,9 +67,10 @@ static int s_box_item = -1, s_box_origin, s_box_return = -1;
 static int s_tried_use[256];            /* progress when a use left the item in the pocket */
 
 static int key_of(const PeReSession *s) { return (int)(s->stage << 8 | (s->room & 0xFF)); }
+static int no_saves(const PeReSession *s) { return G->no_saves && G->no_saves(s); }
 
 static void request_box(const PeReSession *s, int item) {
-    if (s->player_id == 12 || s_box_item > 0 || s_box_item == item) return;
+    if (no_saves(s) || s_box_item > 0 || s_box_item == item) return;
     s_box_item = item;
     s_box_origin = key_of(s);
 }
@@ -84,7 +94,8 @@ static const char *room_name(int key, char *out, size_t n);
 static void handed(PeReSession *s) {
     char here[8];
     if (s->zone.sce != PE_RE_ZONE_WINDOWS) return;
-    if (key_of(s) == 0x100 && !pe_re_has(&s->progress, 0x35)) request_box_item(s, 0x35); /* Blue Card */
+    const int wants = G->computer_item ? G->computer_item(s) : -1;   /* the card its question asks for */
+    if (wants >= 0 && !pe_re_has(&s->progress, (uint16_t)wants)) request_box_item(s, (uint16_t)wants);
     PeReComputer c = pe_re_session_computer(s, 0);
     if (c == PE_RE_COMPUTER_ASK) c = pe_re_session_computer(s, 1);
     fprintf(s_log, "  %s: computer: %s\n", room_name(key_of(s), here, sizeof here), s->said);
@@ -96,19 +107,24 @@ static int events_running(const PeReSession *s) {
 }
 
 /* Answers to the scripts' questions ("Will you move it?"): bit k of s_answers answers the k-th question
- * asked since it was set, 1 = No. The game keeps the answer in flag group 11, bit 0x1F (0 = Yes), which the
- * script reads the frame after it asks. Default: always Yes. */
+ * asked since it was set, 1 = No; the game's entry puts it where its scripts read it. Default: always Yes. */
 static unsigned s_answers;
 static int s_answered, s_asked;
 static void set_answers(unsigned pattern) { s_answers = pattern, s_answered = 0; }
+/* A frame with nothing answered, noted for the coverage report all the same */
+static void plain_tick(PeReSession *s) {
+    pe_re_session_tick(s);
+    pe_re_cover_frame(s, key_of(s));
+}
 static PeReChange answer_tick(PeReSession *s) {
     const PeReChange c = pe_re_session_tick(s);
     if (s->run.messages < s_asked) s_asked = 0;           /* another room: its own count */
     if (s->run.messages != s_asked) {                     /* a message (maybe a question): answer it */
         s_asked = s->run.messages;
-        pe_re_flag_set(&s->progress.flags, 11, 0x1F, (s_answers >> (s_answered & 31)) & 1);
+        if (G->answer) G->answer(s, (s_answers >> (s_answered & 31)) & 1);
         s_answered++;
     }
+    pe_re_cover_frame(s, key_of(s));                      /* what ran and what shows here */
     return c;
 }
 
@@ -128,15 +144,15 @@ static void settle(PeReSession *s, int frames) {
     }
 }
 
-/* The story's flags (scenario, common, items, door locks): one set for the first time is progress,
- * and locked doors are tried again (a flag a script flips every frame isn't). Room, enemy and map flags change on every visit, so they don't count. */
+/* The story's flags (the game's entry names the groups): one set for the first time is progress, and
+ * locked doors are tried again (a flag a script flips every frame isn't). Room, enemy and map flags
+ * change on every visit, so they don't count. */
 static int flags_changed(const PeReSession *s) {
-    static const int groups[] = {3, 4, 8, 31};               /* scenario, common, items, door locks */
-    static uint8_t last[sizeof groups / sizeof *groups][32];
+    static uint8_t last[PE_RE_ROUTE_GROUPS][32];
     int changed = 0;
-    for (size_t g = 0; g < sizeof groups / sizeof *groups; g++)    /* a bit set for the first time */
+    for (int g = 0; g < G->nprogress_groups && g < PE_RE_ROUTE_GROUPS; g++)   /* a bit set for the first time */
         for (int b = 0; b < 32; b++) {
-            const uint8_t now = s->progress.flags.bits[groups[g]][b];
+            const uint8_t now = s->progress.flags.bits[G->progress_groups[g]][b];
             changed |= (now & ~last[g][b]) != 0;
             last[g][b] |= now;
         }
@@ -261,7 +277,7 @@ static int visit_box(PeReSession *s) {
     if (s_box_item == 0 || p->held >= PE_RE_POCKET_SLOTS) {
         int pick = -1;
         for (int i = 0; i < p->held; i++) {
-            if (p->pocket[i].item == PE_RE2_INK_RIBBON && !s_saves) continue;
+            if (G->save_item && p->pocket[i].item == G->save_item && !s_saves) continue;
             if (pick < 0 || s_needed[p->pocket[i].item & 0xff] < s_needed[p->pocket[pick].item & 0xff]) pick = i;
         }
         if (pe_re_box_put(p, pick)) return 0;
@@ -280,17 +296,17 @@ static int visit_box(PeReSession *s) {
 }
 
 static int needs_save(const PeReSession *s) {
-    return s->player_id != 12 && (!s_saves || (s->progress.boxed && !s_saved_box));
+    return !no_saves(s) && (!s_saves || (s->progress.boxed && !s_saved_box));
 }
 
 static void save_at_typewriter(PeReSession *s) {
-    if (!needs_save(s) || !pe_re_has(&s->progress, PE_RE2_INK_RIBBON) ||
+    if (!needs_save(s) || (G->save_item && !pe_re_has(&s->progress, (uint16_t)G->save_item)) ||
         !open_fixture(s, PE_RE_ZONE_SAVE)) return;
     uint8_t bytes[PE_RE_SAVE_SIZE];
     PeReSaved saved;
     PeReSession reloaded;
     char why[200], room[8];
-    CHECK(!pe_re_lose(&s->progress, PE_RE2_INK_RIBBON, 1));
+    if (G->save_item) CHECK(!pe_re_lose(&s->progress, (uint16_t)G->save_item, 1));
     pe_re_save_encode(s, 1, bytes);
     if (pe_re_save_decode(bytes, &saved) || pe_re_session_resume(&reloaded, s_store, &saved, why, sizeof why)) {
         CHECK(0 && "typewriter save could not be resumed");
@@ -411,10 +427,9 @@ static void search(PeReSession *s, FILE *log) {
                 pe_re_pickup_gone(s->logic, &s->run, &s->progress, &pk))
                 continue;
             /* Route exploration spends its slots on progression items and a ribbon for the save. */
-            if (pk.item != PE_RE2_INK_RIBBON &&
-                (pk.item < 0x2f || pk.item >= 0x64 || pk.item == 0x31 || pk.item == 0x57 ||
-                 (pk.item >= 0x44 && pk.item <= 0x46) || pk.item == 0x50)) continue;
-            if (pk.item == PE_RE2_INK_RIBBON && (!needs_save(s) || pe_re_has(&s->progress, PE_RE2_INK_RIBBON))) continue;
+            const int ribbon = G->save_item && pk.item == G->save_item;
+            if (!ribbon && G->leads_on && !G->leads_on(pk.item)) continue;
+            if (ribbon && (!needs_save(s) || pe_re_has(&s->progress, (uint16_t)G->save_item))) continue;
             {   /* a placeholder (no area): its script hands it over (aot_on), nobody stands there */
                 int minx = pk.zone.x[0], maxx = minx, minz = pk.zone.z[0], maxz = minz;
                 for (int c = 1; c < 4; c++) {
@@ -469,7 +484,7 @@ static void search(PeReSession *s, FILE *log) {
         for (int k = 0; k < 4; k++) {
             s->facing = k * 1024;
             pe_re_front(cx, cz, s->facing + 2048, &x, &z);
-            pe_re_session_tick(s);
+            plain_tick(s);
             pe_re_session_step(s, s_store, x, z, 0, why, sizeof why);
             if (pe_re_flag(&s->progress.flags, PE_RE_FG_USE, item)) break;
         }
@@ -497,7 +512,7 @@ static void search(PeReSession *s, FILE *log) {
         double cx, cz;
         zone_centre(&t.zone, &cx, &cz);
         if (!(t.zone.floor & 0x80)) s->floor = t.zone.floor;
-        pe_re_session_tick(s);
+        plain_tick(s);
         const PeReChange c = pe_re_session_step(s, s_store, cx, cz, 0, why, sizeof why);
         settle(s, 300);
         if (s->events != events) fprintf(log, "  %s: walked onto zone %u, its event played\n", here, (unsigned)t.zone.id);
@@ -522,7 +537,7 @@ static void search(PeReSession *s, FILE *log) {
         pushed[npushed++] = key;
         for (int w = 18; w < 50; w++) s->run.works[w][PE_RE_MEMBER_AT_SCE_NO] = (int16_t)t.zone.id;   /* "it's on the zone" */
         pe_re_scd_exec(s->logic, &s->run, (unsigned)t.data[0] | (unsigned)t.data[1] << 8, t.data[3]);
-        pe_re_session_tick(s);
+        plain_tick(s);
         for (int w = 18; w < 50; w++) s->run.works[w][PE_RE_MEMBER_AT_SCE_NO] = 255;    /* cleared, as every frame */
         settle(s, 300);
         fprintf(log, "  %s: pushed something onto zone %u (its event played)\n", here, (unsigned)t.zone.id);
@@ -700,31 +715,26 @@ static int plan(const PeReSession *s, int from, int target, int *first_door, int
     return 0;
 }
 
-/* A scene waiting for her to walk somewhere: a running task on the player (work_set 1) near a
- * member_cmp of her x (member 11) or z (13). Put her where the comparison holds, as a player walking
- * there would, and let the scene go on. 1 if it moved her. (A test-bot step: it reads the bytes
+/* A scene waiting for her to walk somewhere: a running task on the player near a check of where she
+ * stands (the game's entry reads it from the script). Put her where the check holds, as a player
+ * walking there would, and let the scene go on. 1 if it moved her. (A test-bot step: it reads the bytes
  * around the task, so it may misread; it only runs when the route is stuck.) */
 static int walk_where_waited(PeReSession *s, FILE *log) {
     uint32_t size = 0;
     const uint8_t *rdt = pe_imp_logic_section(s->logic, PE_IMP_LOGIC_RDT0, NULL, &size);
     char a[8];
     static int walks[ROOMS];                              /* a few a room: a scene whose wait she can't meet */
-    if (!rdt || walks[key_of(s)] >= 8) return 0;          /* (two checks that undo each other) isn't walked forever */
+    if (!rdt || !G->waits_for_player || walks[key_of(s)] >= 8) return 0;   /* (two checks that undo each other) isn't walked forever */
     for (int k = 2; k < PE_RE_TASKS; k++) {
         const PeReScdTask *t = &s->run.task[k];
         if (!t->status || t->work != 0) continue;
-        for (uint32_t at = t->pc > 96 ? t->pc - 96 : 0; at + 6 <= size && at < t->pc + 32; at++) {
-            const uint8_t *m = rdt + at;
-            if (m[0] != 0x3E || m[1] != 0 || (m[2] != 11 && m[2] != 13) || m[3] < 1 || m[3] > 4) continue;
-            const int v = (int16_t)(m[4] | m[5] << 8);
-            const int want = m[3] == 1 ? v + 50 : m[3] == 2 ? v + 1 : m[3] == 3 ? v - 50 : v - 1;
-            const double before = m[2] == 11 ? s->x : s->z;
-            if ((m[3] == 1 && before > v) || (m[3] == 2 && before >= v) || (m[3] == 3 && before < v) || (m[3] == 4 && before <= v))
-                continue;                                  /* already holds */
-            if (m[2] == 11) s->x = want; else s->z = want;
+        for (uint32_t at = t->pc > 96 ? t->pc - 96 : 0; at < size && at < t->pc + 32; at++) {
+            int axis = 0, want = 0;
+            if (!G->waits_for_player(rdt + at, size - at, s->x, s->z, &axis, &want)) continue;   /* none, or already holds */
+            if (axis == 0) s->x = want; else s->z = want;
             walks[key_of(s)]++;
             fprintf(log, "  %s: walked to %s %d, where a scene waits for her\n", room_name(key_of(s), a, sizeof a),
-                    m[2] == 11 ? "x" : "z", want);
+                    axis == 0 ? "x" : "z", want);
             char why[200];
             pe_re_session_step(s, s_store, s->x, s->z, 0, why, sizeof why);
             settle(s, 300);
@@ -797,22 +807,13 @@ static void fight_here(PeReSession *s, FILE *log) {
     s_progress++;
 }
 
-int main(void) {
-    pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
-    char why[200] = "", a[8], b[8];
-    const char *re2 = getenv("PE_TEST_RE2_DISC");
-    if (!re2 || !*re2) { printf("PE_TEST_RE2_DISC not set: the route skipped\n"); return 77; }
-    PeImpScan sc;
-    pe_imp_registry_reset();
-    CHECK(!pe_imp_add_reader(&g_re2_logic_ps1) && !pe_imp_add_reader(&g_re2_rooms_ps1) && !pe_imp_add_reader(&g_re2_items_ps1) &&
-          !pe_imp_add_reader(&g_re2_door_ps1));
-    CHECK(!pe_imp_set_naming("re2", g_re2_naming));
-    CHECK(!pe_imp_scan(s_store, re2, NULL, &sc));
-    const PeReGame *g = pe_re_game_named("re2");
-    PeReSession probe;
-    unsigned scenario = pe_re_session_start(&probe, s_store, g, 0, why, sizeof why) != 0;   /* disc 2: Claire */
-    if (getenv("PE_TEST_RE_PLAYER")) scenario = (unsigned)atoi(getenv("PE_TEST_RE_PLAYER"));   /* 0 Leon, 1 Claire */
-    pe_re_session_end(&probe);
+/* The whole run through one game; 0 when it passed. */
+static int run_game(const char *disc) {
+    char why[200] = "", a[8], b[8], who[64] = "";
+    if (G->import(s_store, disc, why, sizeof why)) { printf("%s: %s\n", G->title, why); return 1; }
+    const PeReGame *g = pe_re_game_named(G->game);
+    if (!g) { printf("%s: no RE-Play game named %s\n", G->title, G->game); return 1; }
+    const unsigned scenario = G->player ? G->player(s_store, g) : 0;
 
     static PeReSession s;
     const char *ckpt = getenv("PE_TEST_RE_CHECKPOINTS"), *start = getenv("PE_TEST_RE_START");
@@ -826,10 +827,8 @@ int main(void) {
         CHECK(!pe_re_save_decode_checkpoint(bytes, got, &saved) &&
               !pe_re_session_resume(&s, s_store, &saved, why, sizeof why));
         if (!s_fail) printf("started from %s\n", start);
-    } else if (getenv("PE_TEST_RE_HUNK") && *getenv("PE_TEST_RE_HUNK") == '1') {   /* the 4th Survivor (Leon's disc) */
-        CHECK(!pe_re_session_start_hunk(&s, s_store, g, why, sizeof why));
-    } else if (getenv("PE_TEST_RE_SCENARIO_B") && *getenv("PE_TEST_RE_SCENARIO_B") == '1') {   /* the second scenario */
-        CHECK(!pe_re_session_start_b(&s, s_store, g, scenario, why, sizeof why));
+    } else if (G->start) {                                       /* as the game's entry starts it */
+        CHECK(!G->start(&s, s_store, g, scenario, why, sizeof why));
     } else {
         CHECK(!pe_re_session_start(&s, s_store, g, scenario, why, sizeof why));
     }
@@ -844,8 +843,9 @@ int main(void) {
     }
     FILE *log = stdout;
     s_log = log;
-    printf("RE2 %s %s, from the start:\n", s.player_id == 12 ? "HUNK" : scenario ? "Claire" : "Leon",
-           pe_re_flag(&s.progress.flags, PE_RE_FG_STATUS, 1) ? "B" : "A");
+    if (G->describe) G->describe(&s, scenario, who, sizeof who);
+    printf("%s%s%s, from the start:\n", G->title, *who ? " " : "", who);
+    pe_re_cover_begin(G->command_name);
     s_room[key_of(&s)].seen = 1, s_room[key_of(&s)].parent = -1, s_room[key_of(&s)].order = ++s_order;
     settle(&s, SETTLE);
     int moves = 0, first_typewriter = -1, ended = -1;
@@ -862,7 +862,7 @@ int main(void) {
                 fprintf(log, "  %s: flag %u:%02x is %d now\n", room_name(here, a, sizeof a), g, bit, was);
             }
         }
-        if (pe_re_flag(&s.progress.flags, 0, 0x0A)) {           /* SYS_ENDING (script bit 0x0A of System_flg): the end */
+        if (G->ended && G->ended(&s)) {                          /* the game's ending: the end */
             ended = here;
             fprintf(log, "  %s: the scenario's ending starts here\n", room_name(here, a, sizeof a));
             break;
@@ -905,8 +905,7 @@ int main(void) {
             if (stuck_at == s_progress && stuck_in[here] == s_progress + 1) {   /* nothing new since, and here before: done */
                 fprintf(log, "  stuck in %s again: the run ends here\n", room_name(here, a, sizeof a));
                 /* where things stand, for a scene waiting on the player, the partner or an enemy */
-                fprintf(log, "    status: scenario B %d, player %d\n", pe_re_flag(&s.progress.flags, 1, 1),
-                        pe_re_flag(&s.progress.flags, 1, 0));
+                if (G->status) G->status(&s, log);
                 fprintf(log, "    partner: on %d at %d %d y %d floor %d; F/U_atari %d %d\n", s.run.works[1][0],
                         s.run.works[1][PE_RE_MEMBER_POS_X], s.run.works[1][PE_RE_MEMBER_POS_Z], s.run.works[1][PE_RE_MEMBER_POS_Y], s.run.works[1][PE_RE_MEMBER_NFLOOR],
                         s.progress.flags.work[0], s.progress.flags.work[1]);
@@ -1008,12 +1007,12 @@ int main(void) {
     /* PE_TEST_RE_FIND_ITEM=5f: every room where that item can be picked up (where a missing key lies) */
     if (getenv("PE_TEST_RE_FIND_ITEM")) {
         const unsigned want = (unsigned)strtoul(getenv("PE_TEST_RE_FIND_ITEM"), NULL, 16);
-        for (unsigned st = 0; st < 8; st++)
-            for (unsigned rm = 0; rm < 0x40; rm++) {
+        for (unsigned st = 0; st < G->stages; st++)
+            for (unsigned rm = 0; rm < G->rooms; rm++) {
                 char id[PE_IMP_ID_MAX];
                 PeImpRoomLogic *rl = NULL;
                 uint32_t np = 0;
-                pe_re_logic_id("re2", st, rm, scenario, id, sizeof id);
+                pe_re_logic_id(G->game, st, rm, scenario, id, sizeof id);
                 if (pe_imp_catalog_roomlogic(s_store, id, &rl, NULL, 0)) continue;
                 pe_imp_logic_section(rl, PE_IMP_LOGIC_PICK, &np, NULL);
                 for (uint32_t k = 0; k < np; k++) {
@@ -1035,7 +1034,7 @@ int main(void) {
         char id[PE_IMP_ID_MAX];
         PeImpRoomLogic *rl = NULL;
         uint32_t nd = 0;
-        pe_re_logic_id("re2", (code >> 8) - 1, code & 0xFF, scenario, id, sizeof id);
+        pe_re_logic_id(G->game, (code >> 8) - 1, code & 0xFF, scenario, id, sizeof id);
         if (pe_imp_catalog_roomlogic(s_store, id, &rl, NULL, 0)) continue;
         pe_imp_logic_section(rl, PE_IMP_LOGIC_DOOR, &nd, NULL);
         for (uint32_t k = 0; k < nd; k++) {
@@ -1056,7 +1055,7 @@ int main(void) {
         char id[PE_IMP_ID_MAX];
         PeImpRoomLogic *rl = NULL;
         uint32_t nc = 0;
-        pe_re_logic_id("re2", (code >> 8) - 1, code & 0xFF, scenario, id, sizeof id);
+        pe_re_logic_id(G->game, (code >> 8) - 1, code & 0xFF, scenario, id, sizeof id);
         if (pe_imp_catalog_roomlogic(s_store, id, &rl, NULL, 0)) continue;
         pe_imp_logic_section(rl, PE_IMP_LOGIC_CAMZ, &nc, NULL);
         for (uint32_t k = 0; k < nc; k++) {
@@ -1077,7 +1076,7 @@ int main(void) {
         while (*t == ' ') t++;
         char id[PE_IMP_ID_MAX], line[200];
         PeImpRoomLogic *rl = NULL;
-        pe_re_logic_id("re2", (code >> 8) - 1, code & 0xFF, scenario, id, sizeof id);
+        pe_re_logic_id(G->game, (code >> 8) - 1, code & 0xFF, scenario, id, sizeof id);
         if (pe_imp_catalog_roomlogic(s_store, id, &rl, NULL, 0)) continue;
         for (uint32_t m = 0; m < 40 && !pe_re_message(rl, m, line, sizeof line); m++) printf("  %x text %u: %s\n", code, m, line);
         free(rl);
@@ -1127,10 +1126,10 @@ int main(void) {
     } else {
         printf("first typewriter: not reached\n");
     }
-    CHECK(start && *start ? rooms >= 1 : rooms >= 5 && (s.player_id == 12 || first_typewriter >= 0));
+    CHECK(start && *start ? rooms >= 1 : rooms >= 5 && (no_saves(&s) || first_typewriter >= 0));
     if ((!start || !*start) && !getenv("PE_TEST_RE_SET")) {
         CHECK(ended >= 0);
-        if (s.player_id == 12) CHECK(!s_box_visits && !s_saves);
+        if (no_saves(&s)) CHECK(!s_box_visits && !s_saves);
         else CHECK(s_saves > 0 && s_saved_box);
     }
     {   /* what the room scripts still skip, most met first (what events the runtime doesn't play yet) */
@@ -1143,7 +1142,24 @@ int main(void) {
         for (int i = 0; i < 24 && pe_re_scd_skips[order[i]]; i++) printf(" %02X:%u", order[i], (unsigned)pe_re_scd_skips[order[i]]);
         printf("\n");
     }
+    pe_re_cover_report(stdout, getenv("PE_TEST_RE_COVERAGE"), room_name);
     pe_re_session_end(&s);
-    printf(s_fail ? "re route FAILED\n" : "re route passed\n");
     return s_fail;
+}
+
+int main(void) {
+    pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
+    if (pe_re_cover_self_check()) { printf("coverage picker: FAILED\n"); return 1; }
+    const char *only = getenv("PE_TEST_RE_GAME");
+    for (int i = 0; pe_re_route_games[i]; i++) {
+        G = pe_re_route_games[i];
+        const char *disc = getenv(G->disc_env);
+        if (only && *only && strcmp(only, G->game)) continue;
+        if (!disc || !*disc) { printf("%s not set: the %s run skipped\n", G->disc_env, G->title); continue; }
+        const int failed = run_game(disc) || s_fail;
+        printf(failed ? "re route %s FAILED\n" : "re route %s passed\n", G->game);
+        return failed;
+    }
+    if (only && *only) printf("no game %s with its disc set\n", only);
+    return 77;
 }

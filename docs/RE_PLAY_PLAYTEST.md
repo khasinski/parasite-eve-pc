@@ -8,7 +8,23 @@ and the F1 **Scripts** line (below) at the time.
 Setup: PE's title, into RE-Play with the RE2 store, a controller with rumble
 connected.
 
-## Disc-backed indexing & on-demand loading
+## Which rooms to play first
+
+The scripted run (`mod-re-route`, tests/pe_re_route_test.c) plays the game
+from its first room without PE, and notes room by room which script commands
+ran and what was drawn (scene objects, see-through ones, water and water
+parted by wading, colour and texture changes, a mirror). At the end it picks
+the few rooms that between them show all of it, in the order the run reached
+them, and says what each adds. Play those rooms first.
+
+    PE_TEST_RE2_DISC=<RE2 disc image> PE_TEST_RE_COVERAGE=first-rooms.txt \
+        build/mods/test-mod-re-route
+
+Claire's disc, `PE_TEST_RE_SCENARIO_B=1` and `PE_TEST_RE_HUNK=1` give their
+own lists. The run works game by game: each game has one entry
+(tests/pe_re_route_game.h; RE2's is tests/pe_re_route_re2.c), and
+`PE_TEST_RE_GAME` picks one when more than one disc is set.
+
 
 - [ ] Running **F1 > Import > Scan again** (or **Scan RE2**) on a clean store
       folder creates only `discs.json`, `sources.json`, and `catalog.json`

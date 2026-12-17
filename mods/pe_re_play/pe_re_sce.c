@@ -3357,6 +3357,7 @@ static ULONG Sce_call(SCE_TASK* pSce) {
     const UCHAR Code = *pSce->Data;
     const ULONG n = pe_imp_scd_size(PE_IMP_RE2, Code);
     if (!n || !Sce_in(pSce->Data, n)) return Sce_end(pSce);   /* unreadable: the task ends */
+    pe_re_scd_met[Code]++;                                    /* HOST: diagnostics, for tests */
     if (Code >= PE_RE2_OP_COUNT || !Sce_jmp_tbl[Code]) {
         const ULONG r = Sce_step(pSce);
         return Sce_sound(pSce) ? r : Sce_end(pSce);

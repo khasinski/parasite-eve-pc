@@ -16,6 +16,13 @@ PE1 adapter.
 Play through RE2 in PE and fix what turns up. Everything below this item is
 easier to judge after it.
 
+- [x] The scripted run works for any RE-Play game: what only one game knows
+      (its disc, starts, story items, how its scripts ask and wait, its
+      ending) is that game's entry (tests/pe_re_route_game.h, RE2 first), and
+      the run notes which commands ran and what was drawn in each room, then
+      picks the few rooms that show all of it (RE_PLAY_PLAYTEST.md, Which
+      rooms to play first). Not yet run on a disc.
+- [ ] Run the scripted run on both RE2 discs for the first rooms to play.
 - [ ] Run [RE_PLAY_PLAYTEST.md](RE_PLAY_PLAYTEST.md) end to end: Scripts line,
       fades, shake, vibration, weapon change, effects volume, heal and poison.
 - [ ] Note which effects that aren't drawn are actually missed (this sets the

@@ -946,15 +946,18 @@ if(BUILD_TESTING)
     target_sources(test-mod-re-session PRIVATE host/pe_trip_result.c pe_src_re2/pe_src_re2_enemies.c)   # the headless host's battle trip
     target_include_directories(test-mod-re-session PRIVATE host import/core pe_src_re2 pe_re_play pe_enemy_import)
     set_tests_properties(mod-re-session PROPERTIES TIMEOUT 600)
-    # A scripted run through RE2 from the street with the real session (tests/pe_re_route_test.c):
-    # doors, locks, pickups and item use as a player meets them; reports how far it gets.
+    # A scripted run through an RE-Play game with the real session (tests/pe_re_route_test.c; each
+    # game's entry in tests/pe_re_route_<game>.c, RE2 first): doors, locks, pickups and item use as a
+    # player meets them; reports how far it gets, what each room ran and drew, and the rooms to play first.
     pe_feature_test(re-route ${PROJECT_SOURCE_DIR}/tests/pe_re_route_test.c
+        ${PROJECT_SOURCE_DIR}/tests/pe_re_route_re2.c ${PROJECT_SOURCE_DIR}/tests/pe_re_route_cover.c
         ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         pe_re_play/hosts/pe1/pe_re_play_mod.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world> $<TARGET_OBJECTS:pe-re-play-core>
         pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
     target_sources(test-mod-re-route PRIVATE host/pe_trip_result.c pe_src_re2/pe_src_re2_enemies.c)   # the headless host's battle trip
+    target_sources(test-mod-re-route PRIVATE pe_src_re2/world/pe_src_re2_objects.c)   # room objects, for what each room draws
     target_include_directories(test-mod-re-route PRIVATE host import/core pe_src_re2 pe_re_play pe_enemy_import)
     set_tests_properties(mod-re-route PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77)   # 77: no RE2 disc set
     # Model audit (not pass/fail): every Model on PE_TEST_RE1/2/3_DISC checked and measured into a CSV
