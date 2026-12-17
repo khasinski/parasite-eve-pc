@@ -57,8 +57,10 @@ typedef struct PeReBattleResult {
 } PeReBattleResult;
 
 /* How the player stands in a battle (battle_player_state): free, held by an enemy, just let go, killed
- * while held, or killed any other way. */
-enum { PE_RE_PLAYER_FREE, PE_RE_PLAYER_HELD, PE_RE_PLAYER_LET_GO, PE_RE_PLAYER_DIED_HELD, PE_RE_PLAYER_DIED };
+ * while held, killed any other way, or struck by a blow she lives through (knocked about, knocked down,
+ * thrown: the game's rules say which). */
+enum { PE_RE_PLAYER_FREE, PE_RE_PLAYER_HELD, PE_RE_PLAYER_LET_GO, PE_RE_PLAYER_DIED_HELD, PE_RE_PLAYER_DIED,
+       PE_RE_PLAYER_STRUCK };
 
 typedef struct PeRePlayerState {
     uint32_t struct_size;
@@ -66,6 +68,11 @@ typedef struct PeRePlayerState {
     int foe_slot;                  /* the room slot of the enemy holding (or killing) the player, -1: none */
     int behind;                    /* 1: held from behind */
     unsigned frames;               /* the battle's frames since this state began (the game's own frames) */
+    /* Later fields; a reader checks struct_size before reading them. */
+    int blow;                      /* the enemy's own move for the blow that struck or killed her, -1: not known */
+    unsigned hits;                 /* blows landed on her in this battle so far (bites in a hold too) */
+    int life;                      /* her life now, in thousandths of her most */
+    unsigned presses;              /* frames since this state began on which she pressed a struggle key */
 } PeRePlayerState;
 
 typedef struct PeRePlayApi {
@@ -162,7 +169,10 @@ typedef struct PeRePlayApi {
      * can show her in its own clips for it (RE2: a zombie's hold, the struggle, the death while held, and
      * Leon's or Claire's own death). 1 while the game shows one: the battle then leaves her pose to it
      * and faces her as the hold has her; 0 when it has none for this state (the host's own pose stays).
-     * A battle sends PE_RE_PLAYER_FREE once she is free again, and at its end. */
+     * A battle sends PE_RE_PLAYER_FREE once she is free again, and at its end. While it shows her struck
+     * (knocked about or down) the battle keeps her where she is and sends PE_RE_PLAYER_FREE once it
+     * answers 0. The game also starts its own sounds, blood and pad shakes for what happens to her
+     * (a hold taking her, each bite, a blow striking her), with or without a clip. */
     int (*battle_player_state)(const PeRePlayerState *state);
 } PeRePlayApi;
 

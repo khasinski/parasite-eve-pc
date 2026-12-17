@@ -445,6 +445,10 @@ static struct {
     int launcher;
     struct {                         /* how Aya stands, told to RE-Play for her own clips (pe_step_reaction) */
         int state, foe, behind, frames, shown;
+        int blow;                    /* the move of the blow that struck or killed her, -1 unknown */
+        unsigned hits, presses;      /* blows landed this battle; frames this state with a struggle key */
+        int strike, strike_blow;     /* a blow she lives through landed this frame: its foe, -1 none */
+        int pin_x, pin_z;            /* where she stood as it struck (16.16): kept while she is knocked about */
     } react;
     char result[96];
 } s;
@@ -1126,6 +1130,7 @@ static void pe_join(int early) {
 static void pe_begin(void) {
     memset(&s, 0, sizeof s);
     s.active = 1;
+    s.react.strike = s.react.blow = -1;
     s.canister_exposed = s_canister_armed;
     if (s_here_direct) {        /* no room enemies to take their places and start the clock: now */
         s_here_direct = 0;
@@ -1136,15 +1141,13 @@ static void pe_begin(void) {
     s_canister_armed = s_launcher_armed = 0;
 }
 
-static void pe_tell_player(const PeRePlayerState *st);
+static void pe_tell_free(void);
 
 static void pe_end(const char *why) {
     int beaten = 0, i;
     if (!s.active) return;
     if (s.react.shown) {        /* she's free of the battle's clips */
-        const PeRePlayerState st = {sizeof st, PE_RE_PLAYER_FREE, -1, 0, 0};
-        pe_tell_player(&st);
-        s.react.shown = 0;
+        pe_tell_free();
     }
     for (i = 0; i < s.foes; ++i) {
         PeFoe *f = &s.foe[i];
@@ -1305,6 +1308,9 @@ static void pe_land_blow(PeFoe *f, int power) {
     f->hits++;
     s.last_blow = f;
     s.last_blow_frames = 3;
+    s.react.hits++;
+    if (!f->holding && f->blow_damage >= 0)       /* one that takes no life (poison alone) doesn't move her */
+        s.react.strike = (int)(f - s.foe), s.react.strike_blow = f->blow ? f->blow->move : f->move;
 }
 
 /* RE2's poison (ESP_R.C sets it, PLAYER.C runs it): no life when it lands, then 1 of 200 every 30 frames
@@ -1340,11 +1346,25 @@ static void pe_tell_player(const PeRePlayerState *st) {
                     api->battle_player_state && api->battle_player_state(st);
 }
 
-/* Each battle frame: Aya held (by one that holds her up, or ones clinging to her), let go, killed while
+/* Aya's life in thousandths of her most */
+static int pe_aya_life1000(void) {
+    const Combatant *ayc = g_PlayerEntity ? (const Combatant *)g_PlayerEntity->state : NULL;
+    return ayc && ayc->maxHP ? (int)(ayc->curHP * 1000L / ayc->maxHP) : 1000;
+}
+
+static void pe_tell_free(void) {
+    const PeRePlayerState st = {sizeof st, PE_RE_PLAYER_FREE, -1, 0, 0, -1, s.react.hits, pe_aya_life1000(), 0};
+    pe_tell_player(&st);
+    s.react.shown = 0;
+}
+
+/* Each battle frame: Aya held (by one that holds her up, or ones clinging to her), let go, struck by a
+ * blow she lives through (knocked about, down or thrown, as the game's rules show it), killed while
  * held or killed. The foe that held her is remembered from the frame before, since a hold ends on her
  * death (pe_step_hold); one clinging foe taking over from another goes on with the same clip. While the
  * game shows her held up, she faces her holder, or away from it when it took her from behind (more than a
- * quarter turn off her facing when it took hold). */
+ * quarter turn off her facing when it took hold). Struck, she stays where she stood while the game
+ * shows it, and is free once it no longer does; the side it came from as for a hold. */
 static void pe_step_reaction(void) {
     FieldActor *aya = g_PlayerEntity;
     const Combatant *ayc = aya ? (const Combatant *)aya->state : NULL;
@@ -1354,42 +1374,58 @@ static void pe_step_reaction(void) {
         const PeFoe *f = &s.foe[i];
         if (f->holding && !f->dead && f->habit && f->actor) held = i;
     }
-    int state = s.react.state, foe = s.react.foe;
+    int state = s.react.state, foe = s.react.foe, fresh = 0;
+    const int strike = s.react.strike, strike_blow = s.react.strike_blow;
+    s.react.strike = -1;
     if (!ayc->curHP) {
         if (state != PE_RE_PLAYER_DIED && state != PE_RE_PLAYER_DIED_HELD) {
             state = state == PE_RE_PLAYER_HELD ? PE_RE_PLAYER_DIED_HELD : PE_RE_PLAYER_DIED;
-            if (state == PE_RE_PLAYER_DIED) foe = s.last_blow ? (int)(s.last_blow - s.foe) : -1;
+            if (state == PE_RE_PLAYER_DIED) {
+                foe = s.last_blow ? (int)(s.last_blow - s.foe) : -1;
+                s.react.blow = s.last_blow ? (s.last_blow->blow ? s.last_blow->blow->move : s.last_blow->move) : -1;
+            }
         }
     } else if (held >= 0) {
         state = PE_RE_PLAYER_HELD, foe = held;
     } else if (state == PE_RE_PLAYER_HELD) {
         state = PE_RE_PLAYER_LET_GO;
-    } else if (state != PE_RE_PLAYER_LET_GO) {
+    } else if (strike >= 0 && strike < s.foes && !(state == PE_RE_PLAYER_STRUCK && s.react.shown)) {
+        state = PE_RE_PLAYER_STRUCK, foe = strike, fresh = 1;   /* a new blow starts her reaction again */
+        s.react.blow = strike_blow;
+    } else if (state != PE_RE_PLAYER_LET_GO && state != PE_RE_PLAYER_STRUCK) {
         state = PE_RE_PLAYER_FREE;   /* back on her feet (revived) */
     }
     if (state == PE_RE_PLAYER_HELD && s.react.state == PE_RE_PLAYER_HELD && foe != s.react.foe &&
         s.react.foe >= 0 && s.react.foe < s.foes && s.foe[s.react.foe].habit && s.foe[s.react.foe].habit->cling &&
         s.foe[foe].habit->cling)
         s.react.foe = foe;
-    if (state != s.react.state || foe != s.react.foe) {
-        if (state == PE_RE_PLAYER_HELD) {   /* one clinging to her has no side */
+    if (state != s.react.state || foe != s.react.foe || fresh) {
+        if (state == PE_RE_PLAYER_HELD || state == PE_RE_PLAYER_STRUCK) {   /* one clinging to her has no side */
             const PeFoe *f = &s.foe[foe];
-            s.react.behind = !f->habit->cling && abs(pe_turn_diff(aya->rot_y & 0xFFF, pe_angle_to(aya, f->actor))) > 0x400;
+            const int cling = f->habit && f->habit->cling;
+            s.react.behind = !cling && f->actor &&
+                             abs(pe_turn_diff(aya->rot_y & 0xFFF, pe_angle_to(aya, f->actor))) > 0x400;
         }
-        s.react.state = state, s.react.foe = foe, s.react.frames = 0;
+        if (state == PE_RE_PLAYER_STRUCK) s.react.pin_x = aya->pos_x, s.react.pin_z = aya->pos_z;
+        if (state != PE_RE_PLAYER_STRUCK && state != PE_RE_PLAYER_DIED) s.react.blow = -1;
+        s.react.state = state, s.react.foe = foe, s.react.frames = 0, s.react.presses = 0;
     }
+    if (g_FieldPadPressed & PE_PAD_GACHA) s.react.presses++;
     if (state == PE_RE_PLAYER_FREE) {
         if (s.react.shown) {
-            const PeRePlayerState st = {sizeof st, PE_RE_PLAYER_FREE, -1, 0, 0};
-            pe_tell_player(&st);
-            s.react.shown = 0;
+            pe_tell_free();
         }
         return;
     }
     const PeFoe *f = foe >= 0 && foe < s.foes ? &s.foe[foe] : NULL;
-    const PeRePlayerState st = {sizeof st, state, f ? f->room_slot : -1, s.react.behind, (unsigned)s.react.frames};
+    const PeRePlayerState st = {sizeof st, state, f ? f->room_slot : -1, s.react.behind, (unsigned)s.react.frames,
+                                s.react.blow, s.react.hits, pe_aya_life1000(), s.react.presses};
     pe_tell_player(&st);
-    if (!s.react.shown && state == PE_RE_PLAYER_LET_GO) s.react.state = PE_RE_PLAYER_FREE;
+    if (!s.react.shown && (state == PE_RE_PLAYER_LET_GO || state == PE_RE_PLAYER_STRUCK)) {
+        s.react.state = PE_RE_PLAYER_FREE;   /* its clip is over, or the game shows none: she is free */
+        pe_tell_free();
+    }
+    if (s.react.shown && state == PE_RE_PLAYER_STRUCK) aya->pos_x = s.react.pin_x, aya->pos_z = s.react.pin_z;
     if (s.react.shown && state == PE_RE_PLAYER_HELD && f && f->actor && !f->habit->cling)
         aya->rot_y = (pe_angle_to(aya, f->actor) + (s.react.behind ? 0x800 : 0)) & 0xFFF;
     s.react.frames++;

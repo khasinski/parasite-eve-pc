@@ -83,6 +83,9 @@ typedef struct {
      * core bank COREnn, [1] the weapon bank ARMSnn, each "re2:soundtable/<bank>" read once per number */
     PeImpRoomLogic *sound_table[2];
     uint8_t sound_table_no[2], sound_table_read[2];
+    /* the last enemy bank a battle sounded from, "<game>:soundtable/enemyNN", read once per number */
+    PeImpRoomLogic *enemy_sound_table;
+    int enemy_sound_no;                 /* its number + 1; 0 none read */
     PeReExeTables exe_tables;         /* the player's executable's tables, read once (exe_tables_read) */
     uint8_t exe_tables_read;
     PeImpRoomLogic *logic;            /* the room's record (owned) */
@@ -280,5 +283,8 @@ PeReChange pe_re_session_tick(PeReSession *s);
  * the start gives 0, or -1 */
 int pe_re_session_effect_start(PeReSession *s, uint32_t bit, uint32_t dir, const int16_t pos[3]);
 void pe_re_session_effects_step(PeReSession *s);
+/* Sound effect `se` of enemy bank `bank` (the game's own number): its waves' sound ids, up to 8 into
+ * out, the count; 0 when the bank or its table isn't imported */
+unsigned pe_re_session_enemy_sound(PeReSession *s, unsigned bank, unsigned se, char out[8][48]);
 
 #endif

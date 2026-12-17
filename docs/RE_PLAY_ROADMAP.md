@@ -89,9 +89,11 @@ Replace the encounter-specific stand-ins with the enemies' own routines. Detail:
       clips (zombie holds front and behind, death while held, her own death),
       by per-game rules (`pe_re_reaction.c`, battle_player_state; RE_PLAY_BATTLES.md
       D37). Lying zombies' holds, the roaches clinging and the plants' catch follow
-      (D38; the plants' catch is now a hold in the fight). Not yet: knock-downs and
-      throws (dogs, lickers, Mr. X, the Super Tyrant, G, the Alligator), and the
-      grabs' blood, sounds and vibration.
+      (D38; the plants' catch is now a hold in the fight). Knock-downs and throws
+      (staggers, pushes to the side, Mr. X's and the Tyrant's throws, G's knock-down
+      with getting up by key presses, a dog's kill) and the grabs' and blows' blood,
+      sounds and pad shakes follow (D39; `pe_re_feedback.c`). Not yet: the knocked
+      player's slide and walls, the alligator, Mr. X's and the Tyrant's kills, crows.
 
 ## 4. Draw what the scripts set (PE1 renderer)
 
@@ -248,17 +250,25 @@ Needs a machine with the RE2 discs (the Windows setup). Nothing here is new code
       Claire XA voices, `3` core effect banks), `33/33` fired SE cues and `4/4`
       disc-player XA cues resolved with 0 missing on both Disc 1 and Disc 2.
 - [ ] Common effect assets labelled against retail frames (RE2_SCENE_SCRIPTS.md).
-- [ ] Aya's grab and death clips (RE_PLAY_BATTLES.md D37, D38). What the tests cover:
+- [ ] Aya's grab, knock-down and death clips, and their sounds, blood and shakes
+      (RE_PLAY_BATTLES.md D37, D38, D39). What the tests cover:
       `test-mod-re-session` (`test_player_reaction`) checks the game-neutral rules: which
       move set and moves each state picks for standing and lying zombies, front and
       behind, the roaches and the plants, a borrowed move set, her own death, and that
-      a missing clip, an enemy with no rules or a game with no rules shows nothing.
+      a missing clip, an enemy with no rules or a game with no rules shows nothing;
+      `test_player_struck` checks each knock and throw, the steps played twice as fast,
+      G's down time by life and presses, the dog's kill and a battle built before the
+      later fields; `test_battle_feedback` checks which sounds, shakes and blood each
+      state and blow starts, once each, and the pad's motors stepping.
       What no test covers yet: the fight's side (`pe_enemy_battle.c`: when she counts
-      as held, let go or killed, her facing, the plants' hold timer and squeezes) runs
+      as held, let go, struck or killed, her facing, keeping her in place while struck,
+      the plants' hold timer and squeezes) runs
       only inside Parasite Eve, and nothing here has an automated check for it; and
       whether the clips show at all needs the RE2 move sets imported and the room shown
       behind the fight. Check on the disc with the playtest lines in RE_PLAY_PLAYTEST.md
-      ("Held by a zombie", "Killed", "Held by roaches or a plant").
+      ("Held by a zombie", "Killed", "Held by roaches or a plant", "Knocked about",
+      "Grab and hit feedback"). The enemy sound sets' tables (`soundtable/enemyNN`) have no
+      importer test.
 
 ## 7. Portability clean-up
 

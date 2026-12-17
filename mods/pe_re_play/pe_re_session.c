@@ -246,6 +246,30 @@ static unsigned bank_waves(void *ctx, unsigned bank, unsigned se, uint8_t out[8]
     return pe_re_se_waves(edt, el, se, vh, vl, out);
 }
 
+unsigned pe_re_session_enemy_sound(PeReSession *s, unsigned bank, unsigned se, char out[8][48]) {
+    if (!s || !s->store || !s->game || bank > 99) return 0;
+    if (s->enemy_sound_no != (int)bank + 1) {
+        char id[48], why[120];
+        free(s->enemy_sound_table);
+        s->enemy_sound_table = NULL;
+        snprintf(id, sizeof id, "%s:soundtable/enemy%02u", s->game->game, bank);
+        if (pe_imp_catalog_roomlogic(s->store, id, &s->enemy_sound_table, why, sizeof why)) {
+            free(s->enemy_sound_table);
+            s->enemy_sound_table = NULL;
+        }
+        s->enemy_sound_no = (int)bank + 1;
+    }
+    if (!s->enemy_sound_table) return 0;
+    uint32_t el = 0, vl = 0;
+    const uint8_t *edt = pe_imp_logic_section(s->enemy_sound_table, PE_IMP_SOUND_EDT0, NULL, &el);
+    const uint8_t *vh = pe_imp_logic_section(s->enemy_sound_table, PE_IMP_SOUND_VAB0, NULL, &vl);
+    uint8_t waves[8];
+    const unsigned n = pe_re_se_waves(edt, el, se, vh, vl, waves);
+    for (unsigned k = 0; k < n; k++)
+        snprintf(out[k], 48, "%s:sound/enemy%02u/wave%02u", s->game->game, bank, waves[k]);
+    return n;
+}
+
 static int session_first_visit(void *ctx) {
     const PeReSession *s = ctx;
     return s->first_visit;
@@ -1322,6 +1346,7 @@ void pe_re_session_end(PeReSession *s) {
     free(s->core_effect_palettes);
     free(s->sound_table[0]);
     free(s->sound_table[1]);
+    free(s->enemy_sound_table);
     pe_re_sce_release();
     memset(s, 0, sizeof *s);
 }

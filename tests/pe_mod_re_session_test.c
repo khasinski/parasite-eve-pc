@@ -18,6 +18,7 @@
 #include "pe_re_music.h"
 #include "pe_re_objects.h"
 #include "pe_re_reaction.h"
+#include "pe_re_feedback.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
 #include "pe_re_title.h"
@@ -4561,11 +4562,167 @@ static void test_player_reaction(void) {
     CHECK(!pe_re_player_reaction("re2", &st, &zombie, 0, fake_length, NULL, &c));
 }
 
+/* Struck by blows she lives through (pe_re_reaction.c, RE2): a stagger is her own 5, a push to the side
+ * her own 3 from the front and 4 from behind; Mr. X's punches his 2 then 3 at twice the speed (from
+ * behind 4, 1 twice as fast, her own 6); the Super Tyrant's push its 3 then 4 fast; G's first form knocks
+ * her down: 2, 3, lying in 4 for her down time (30 frames at full life, 160 at a tenth) less 5 a press
+ * (3 knocked forward), then 1 and her own 6. A licker's claw shows no clip; a blow the rules don't name
+ * shows none. Own moves here last 20 + move frames, the enemies' second sets 10 + move. */
+static int struck_length(void *ctx, const char *asset, unsigned move) {
+    (void)ctx;
+    if (strstr(asset, "/moves")) return 20 + (int)move;
+    if (strcmp(asset, "re2:enemy/em2a/sub1") && strcmp(asset, "re2:enemy/em2b/sub1") &&
+        strcmp(asset, "re2:enemy/em30/sub1") && strcmp(asset, "re2:enemy/em20/sub1"))
+        return 0;
+    return 10 + (int)move;
+}
+static void test_player_struck(void) {
+    PeRePlayerState st = {sizeof st, PE_RE_PLAYER_STRUCK, 2, 0, 3, -1, 1, 1000, 0};
+    const PeReReactFoe spider = {0x26, 0, 0}, dog = {0x20, 0, 0}, licker = {0x24, 0, 0}, mr_x = {0x2A, 0, 0},
+                       tyrant = {0x2B, 0, 0}, g1 = {0x30, 0, 0};
+    PeRePlayerClip c;
+    CHECK(pe_re_player_reaction("re2", &st, &spider, 0, struck_length, NULL, &c) &&
+          !strcmp(c.asset, "re2:player/leon/moves") && c.move == 5 && c.frame == 3 && !c.loop);
+    st.frames = 25;                                         /* the stagger is over */
+    CHECK(!pe_re_player_reaction("re2", &st, &spider, 0, struck_length, NULL, &c));
+    st.frames = 0;
+    CHECK(pe_re_player_reaction("re2", &st, &dog, 0, struck_length, NULL, &c) && c.move == 3);
+    st.behind = 1;
+    CHECK(pe_re_player_reaction("re2", &st, &dog, 0, struck_length, NULL, &c) && c.move == 4);
+    st.behind = 0, st.blow = 7;
+    CHECK(pe_re_player_reaction("re2", &st, &licker, 0, struck_length, NULL, &c) && c.move == 5);
+    st.blow = 32;
+    CHECK(pe_re_player_reaction("re2", &st, &licker, 0, struck_length, NULL, &c) && c.move == 3);
+    st.blow = 15;                                           /* its claw: no clip of hers */
+    CHECK(!pe_re_player_reaction("re2", &st, &licker, 0, struck_length, NULL, &c));
+    st.blow = 6, st.frames = 11;
+    CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) && !strcmp(c.asset, "re2:enemy/em2a/sub1") &&
+          c.move == 2 && c.frame == 11);
+    st.frames = 12 + 3;                                     /* 3 is 13 frames, played in 7 */
+    CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) && c.move == 3 && c.frame == 6);
+    st.frames = 12 + 7;
+    CHECK(!pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c));
+    st.behind = 1, st.frames = 14 + 6 + 2;                  /* 4, then 1 (11 in 6), then her own 6 */
+    CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) &&
+          !strcmp(c.asset, "re2:player/leon/moves") && c.move == 6 && c.frame == 2);
+    st.behind = 0, st.blow = 12, st.frames = 0;
+    CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) && c.move == 5 &&
+          !strcmp(c.asset, "re2:player/leon/moves"));
+    st.blow = 99;
+    CHECK(!pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c));
+    st.blow = 8, st.frames = 13 + 1;
+    CHECK(pe_re_player_reaction("re2", &st, &tyrant, 0, struck_length, NULL, &c) && c.move == 4 && c.frame == 2);
+    st.blow = 9, st.frames = 0;
+    CHECK(pe_re_player_reaction("re2", &st, &tyrant, 0, struck_length, NULL, &c) && c.move == 5);
+
+    /* G's knock-down: 2 (12) and 3 (13), then lying in 4 from frame 25 */
+    PeReReactMemo memo = {-1, 0, 0};
+    st.blow = 3, st.frames = 25 + 30;
+    CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) && c.move == 4 && c.loop);
+    st.frames = 25 + 31;                                    /* her 30 frames are up: getting up */
+    CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) && c.move == 1 && c.frame == 0);
+    st.frames = 25 + 31 + 11 + 4;
+    CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) &&
+          !strcmp(c.asset, "re2:player/leon/moves") && c.move == 6 && c.frame == 4);
+    memset(&memo, 0, sizeof memo), memo.lie_step = -1;
+    st.frames = 25, st.presses = 2;                         /* presses before she lay down don't count */
+    CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) && c.move == 4);
+    st.frames = 25 + 10, st.presses = 6;                    /* 4 presses lying: 30 - 20 */
+    CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) && c.move == 4);
+    st.frames = 25 + 11;
+    CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) && c.move == 1 && c.frame == 0);
+    st.frames = 25 + 11 + 5, st.presses = 40;               /* up: more presses change nothing */
+    CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) && c.move == 1 && c.frame == 5);
+    st.presses = 0, st.life = 100, st.frames = 25 + 160;    /* a tenth of her life: 160 frames down */
+    CHECK(pe_re_player_reaction("re2", &st, &g1, 0, struck_length, NULL, &c) && c.move == 4);
+    st.frames = 25 + 161;
+    CHECK(pe_re_player_reaction("re2", &st, &g1, 0, struck_length, NULL, &c) && c.move == 1);
+    st.behind = 1, st.life = 1000, st.frames = 15 + 2;      /* knocked forward: 5, then lying in 4 */
+    CHECK(pe_re_player_reaction("re2", &st, &g1, 0, struck_length, NULL, &c) && c.move == 4 && c.loop);
+
+    /* killed by a dog's bite from the front: the dog's 0, held at its end; from behind her own death */
+    st.state = PE_RE_PLAYER_DIED, st.behind = 0, st.frames = 50;
+    CHECK(pe_re_player_reaction("re2", &st, &dog, 0, struck_length, NULL, &c) && !strcmp(c.asset, "re2:enemy/em20/sub1") &&
+          c.move == 0 && c.frame == 9 && !c.loop);
+    st.behind = 1;
+    CHECK(pe_re_player_reaction("re2", &st, &dog, 0, struck_length, NULL, &c) && !strcmp(c.asset, "re2:player/leon/moves") &&
+          c.move == 2);
+
+    /* a battle built before the later fields: no blow (any rule still fits), full life */
+    const PeRePlayerState old = {offsetof(PeRePlayerState, blow), PE_RE_PLAYER_STRUCK, 2, 0, 1, 0, 0, 0, 0};
+    CHECK(pe_re_player_reaction("re2", &old, &spider, 0, struck_length, NULL, &c) && c.move == 5);
+    CHECK(!pe_re_player_reaction("re2", &old, &licker, 0, struck_length, NULL, &c));
+}
+
+/* The sounds, shakes and blood with what a battle does to her (pe_re_feedback.c, RE2): a zombie taking
+ * hold its sound 10 and the large motor rising; each bite its sound 3, two shakes on each motor; letting
+ * go one shake; killed as it feeds its blood; a licker's leap its sound 10 from its own set (9 for EM24)
+ * and three shakes; Mr. X's swing his sound 2; her death three shakes. Each once. Then the motors: the
+ * strongest request on each, the large one stepping from one power to another after its delay. */
+static void test_battle_feedback(void) {
+    PeRePlayerState st = {sizeof st, PE_RE_PLAYER_HELD, 2, 0, 0, -1, 0, 1000, 0};
+    PeReCueMemo memo = {0};
+    const PeReCue *due[16];
+    int n = pe_re_cues_due("re2", &st, 0x10, &memo, due, 16);
+    CHECK(n == 2 && due[0]->what == PE_RE_CUE_SOUND && due[0]->a == 10 && due[0]->bank == 0);
+    CHECK(due[1]->what == PE_RE_CUE_SHAKE && due[1]->a == PE_RE_MOTOR_LARGE && due[1]->b == 20 && due[1]->d == 250);
+    st.frames = 1;
+    CHECK(pe_re_cues_due("re2", &st, 0x10, &memo, due, 16) == 0);
+    st.frames = 2, st.hits = 1;                             /* a bite */
+    n = pe_re_cues_due("re2", &st, 0x10, &memo, due, 16);
+    CHECK(n == 5 && due[0]->what == PE_RE_CUE_SOUND && due[0]->a == 3);
+    st.frames = 3;
+    CHECK(pe_re_cues_due("re2", &st, 0x10, &memo, due, 16) == 0);
+    st.state = PE_RE_PLAYER_LET_GO, st.frames = 0;
+    n = pe_re_cues_due("re2", &st, 0x10, &memo, due, 16);
+    CHECK(n == 1 && due[0]->e == 10);
+    st.state = PE_RE_PLAYER_DIED_HELD;
+    n = pe_re_cues_due("re2", &st, 0x10, &memo, due, 16);
+    CHECK(n == 1 && due[0]->what == PE_RE_CUE_BLOOD && due[0]->a == 0x1000);
+    st.state = PE_RE_PLAYER_STRUCK, st.blow = 32;
+    n = pe_re_cues_due("re2", &st, 0x24, &memo, due, 16);
+    CHECK(n == 4 && due[0]->what == PE_RE_CUE_SOUND && due[0]->bank == 9 && due[0]->a == 10);
+    st.blow = 15, st.hits = 2;                              /* a claw on EM24: blood and shakes */
+    n = pe_re_cues_due("re2", &st, 0x24, &memo, due, 16);
+    CHECK(n == 3 && due[0]->what == PE_RE_CUE_BLOOD && due[0]->a == 0x2400);
+    st.blow = 12;
+    n = pe_re_cues_due("re2", &st, 0x2A, &memo, due, 16);
+    CHECK(n == 1 && due[0]->bank == 12 && due[0]->a == 2);
+    st.state = PE_RE_PLAYER_DIED, st.frames = 0;
+    CHECK(pe_re_cues_due("re2", &st, 0x2A, &memo, due, 16) == 3);
+    st.frames = 1;
+    CHECK(pe_re_cues_due("re2", &st, 0x2A, &memo, due, 16) == 0);
+    st.state = PE_RE_PLAYER_FREE, st.frames = 0;
+    CHECK(pe_re_cues_due("re2", &st, 0x10, &memo, due, 16) == 0);
+    st.state = PE_RE_PLAYER_HELD;
+    CHECK(pe_re_cues_due("re3", &st, 0x10, &memo, due, 16) == 0);
+
+    PeReRumble r;
+    int small = -1, large = -1;
+    pe_re_rumble_clear(&r);
+    CHECK(!pe_re_rumble_step(&r, &small, &large) && !small && !large);
+    pe_re_rumble_start(&r, PE_RE_MOTOR_LARGE, 4, 0, 255, 2);
+    pe_re_rumble_start(&r, PE_RE_MOTOR_SMALL, 3, 255, 255, 0);
+    const int want_large[] = {0, 0, 0, 63, 127, 191}, want_small[] = {1, 1, 1, 0, 0, 0};
+    for (int i = 0; i < 6; i++) {
+        CHECK(pe_re_rumble_step(&r, &small, &large));
+        CHECK(large == want_large[i] && small == want_small[i]);
+    }
+    CHECK(!pe_re_rumble_step(&r, &small, &large) && !large);
+    pe_re_rumble_start(&r, PE_RE_MOTOR_LARGE, 2, 100, 100, 0);
+    pe_re_rumble_start(&r, PE_RE_MOTOR_LARGE, 2, 200, 200, 0);
+    CHECK(pe_re_rumble_step(&r, &small, &large) && large == 200);
+    pe_re_rumble_clear(&r);
+    CHECK(!pe_re_rumble_step(&r, &small, &large));
+}
+
 int main(int argc, char **argv) {
     pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
     if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
     test_re2_rig_mapping();
     test_player_reaction();
+    test_player_struck();
+    test_battle_feedback();
     test_title_switcher();
     test_re2_own_functions();
     test_ground_enemy_variants();

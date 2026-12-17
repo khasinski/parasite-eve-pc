@@ -7,6 +7,27 @@
 
 /* ENEMSE stores each sound set as sector-aligned EDT/VAB header and sample blocks.
  * Consulted bio2-ds SND.C for the section layout and checked it against both US discs. */
+/* A bank's EDT table and VAB header (programs and tones, no samples) as soundtable/<bank>, sections EDT0
+ * and VAB0 (pe_imp_logic.h), as read_bank keeps the core and weapon banks', so a sound effect's number
+ * turns into its waves as the game does */
+static int enemy_table(PeImpSink *sink, const char *bank, const uint8_t *edt, unsigned edt_len,
+                       const uint8_t *vh, unsigned vh_len, char *why, size_t n) {
+    char id[48], label[48];
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    pe_imp_logic_add(b, PE_IMP_SOUND_EDT0, edt_len / 4, edt, edt_len);
+    pe_imp_logic_add(b, PE_IMP_SOUND_VAB0, 0, vh, vh_len);
+    PeImpRoomLogic *l = pe_imp_logic_finish(b);
+    if (!l) return 0;
+    snprintf(id, sizeof id, "soundtable/%s", bank);
+    snprintf(label, sizeof label, "Sound table %s", bank);
+    for (char *c = label + 12; *c; ++c) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 32);
+    if (pe_imp_emit(sink, PE_IMP_ROOMLOGIC, id, label, l)) {
+        snprintf(why, n, "couldn't catalog %s", id);
+        return -1;
+    }
+    return 0;
+}
+
 static int read_enemy_banks(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink,
                             char *why, size_t n) {
     (void)path;
@@ -29,6 +50,7 @@ static int read_enemy_banks(const uint8_t *data, uint32_t size, const char *path
         char name[24];
         snprintf(name, sizeof name, "enemy%02u", bank);
         if (pe_imp_vab_read(sink, name, header, length, data + at + body, samples, why, n)) return -1;
+        if (enemy_table(sink, name, data + at, EDT, header, length, why, n)) return -1;
         at += next;
         if (at == size) return 0;
     }

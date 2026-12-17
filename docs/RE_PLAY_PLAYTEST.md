@@ -269,6 +269,18 @@ and while she walks about with **Wardrobe > Weapon looks while walking** on.
       arms over and over (in a plant's catch, its own kill clip);
       killed any other way, Leon's or Claire's own death,
       lying still at its end. Note whether PE's game over cuts it short.
+- [ ] **Knocked about:** a dog, a spider or a moth pushes her to the side (the
+      other side from behind); a small spider, a licker's tongue, Mr. X's swing
+      or the Tyrant's single swing staggers her; Mr. X's punches and the Tyrant's
+      dash throw her, getting up after from behind; G's first form knocks her
+      down, and pressing keys gets her up sooner. She stays where she stood while
+      it plays (RE2 slides her; note how much that is missed). A dog that kills
+      her from the front plays its own kill.
+- [ ] **Grab and hit feedback:** a zombie's grab and each bite make their
+      sounds and shake the pad (none with VIBRATION OFF on the option screen);
+      killed as it feeds, blood comes from her neck; a licker's claw draws blood
+      and shakes the pad; Mr. X's swing and the Tyrant's dash make their sounds.
+      Needs the RE2 sounds imported again.
 
 ## Not expected to show yet
 

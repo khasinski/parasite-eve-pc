@@ -34,6 +34,7 @@
 #include "pe_re2_room_names.h"
 #include "pe_re_objects.h"
 #include "pe_re_reaction.h"
+#include "pe_re_feedback.h"
 #include "pe_re_battle.h"
 #include "pe_re_session.h"
 #include "pe_re_title.h"
@@ -168,6 +169,14 @@ static int encounter_reachable(double x, double z, double target_x, double targe
 static void advance_enemies(double x, double z, int floor);
 
 static int s_reaction_live;   /* a battle shows Aya in a clip of her own (api_battle_player_state) */
+/* what a battle does to Aya besides her clip: where her state stands for its clip and its cues, the pad's
+ * motors, and where she stands (the battle's host point) for her blood */
+static PeReReactMemo s_react_memo;
+static PeReCueMemo s_cue_memo;
+static PeReRumble s_battle_rumble;
+static int s_react_state = -1, s_battle_rumbling;
+static unsigned s_react_frames;
+static double s_aya_x, s_aya_z;
 
 static int scene_locked(void) { return s_ending || s_movie_playing || s_session.run.movie_request || pe_re_session_controls_locked(&s_session); }
 
@@ -306,6 +315,9 @@ static int api_battle_begin(uint8_t lead_slot, uint8_t *slots, int max) {
         if (enemies[i].slot == lead_slot) {
             PeReBattle *b = battle();
             if (pe_re_battle_begin(b, &s_session, rules, &enemies[i], battle_in_view)) return -1;
+            pe_re_rumble_clear(&s_battle_rumble);
+            memset(&s_cue_memo, 0, sizeof s_cue_memo);
+            s_battle_rumbling = 0, s_react_state = -1;
             int count = 0;
             for (int k = 0; k < b->initial_count && count < max; k++) slots[count++] = b->initial_slots[k];
             return count;
@@ -315,10 +327,23 @@ static int api_battle_begin(uint8_t lead_slot, uint8_t *slots, int max) {
 
 static void report_effects(void);
 
+/* One frame of the pad's motors for what the battle does to Aya; off with the option screen's
+ * VIBRATION OFF */
+static void battle_rumble(void) {
+    const ReHost *host = re_host();
+    int small = 0, large = 0;
+    const int running = pe_re_rumble_step(&s_battle_rumble, &small, &large);
+    if (s_settings.vibration_off) small = large = 0;
+    if (RE_HOST_HAS(host, rumble) && (running || s_battle_rumbling)) host->rumble(small, large);
+    s_battle_rumbling = running;
+}
+
 static int api_battle_step(double aya_x, double aya_z, int time_runs, PeReEnemyPlacement *joins, int max) {
     PeReBattleEvent ev[PE_RE_ENEMIES_MAX];
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
     if (!s_playing) return 0;
+    s_aya_x = aya_x, s_aya_z = aya_z;
+    battle_rumble();
     if (s_battle_paused && time_runs) {   /* the room's effects (an enemy's blood) run with the battle's clock */
         pe_re_session_effects_step(&s_session);
         report_effects();
@@ -359,7 +384,14 @@ static int api_battle_effect(double x, double z, double up, uint32_t bit, int di
 
 static void api_battle_foe_moved(uint8_t slot, double x, double z) { pe_re_battle_foe_moved(battle(), slot, x, z); }
 static void api_battle_foe_died(uint8_t slot) { pe_re_battle_foe_died(battle(), slot); }
-static void api_battle_end(int escaped) { if (s_playing) pe_re_battle_end(battle(), &s_session, escaped); }
+static void api_battle_end(int escaped) {
+    const ReHost *host = re_host();
+    if (s_battle_rumbling && RE_HOST_HAS(host, rumble)) host->rumble(0, 0);
+    pe_re_rumble_clear(&s_battle_rumble);
+    s_battle_rumbling = 0, s_react_state = -1;
+    memset(&s_cue_memo, 0, sizeof s_cue_memo);
+    if (s_playing) pe_re_battle_end(battle(), &s_session, escaped);
+}
 static int api_battle_target_order(uint8_t *slots, int max) { return pe_re_battle_target_order(battle(), slots, max); }
 static int api_battle_encounter_allowed_for(uint8_t slot) {
     return s_playing ? pe_re_battle_encounter_allowed_for(battle(), &s_session, slot) : 1;
@@ -418,12 +450,30 @@ static void end_reaction(void) {
     const ReHost *host = re_host();
     if (RE_HOST_HAS(host, set_player_clip)) host->set_player_clip(NULL, 0, 0, 0, 0, 0);
 }
-/* The battle tells how Aya stands (held, let go, killed); the game's own rules pick her clip
- * (pe_re_reaction.c) and the host plays it on her. 1 while a clip shows. */
+/* The sounds, shakes and blood the game starts for Aya's state now (pe_re_feedback.c) */
+static void battle_cues(const PeRePlayerState *st, int kind) {
+    const PeReCue *due[16];
+    const int n = pe_re_cues_due(s_session.game->game, st, kind, &s_cue_memo, due, 16);
+    for (int i = 0; i < n; i++) {
+        const PeReCue *c = due[i];
+        if (c->what == PE_RE_CUE_SOUND) {
+            char ids[8][48];
+            const unsigned waves = pe_re_session_enemy_sound(&s_session, (unsigned)c->bank, (unsigned)c->a, ids);
+            for (unsigned k = 0; k < waves; k++) pe_re_music_sfx(ids[k]);
+        } else if (c->what == PE_RE_CUE_SHAKE) {
+            pe_re_rumble_start(&s_battle_rumble, c->a, c->b, c->c, c->d, c->e);
+        } else if (c->what == PE_RE_CUE_BLOOD) {
+            api_battle_effect(s_aya_x, s_aya_z, c->b, (uint32_t)c->a, 0);
+        }
+    }
+}
+
+/* The battle tells how Aya stands (held, let go, struck, killed); the game's own rules pick her clip
+ * (pe_re_reaction.c), which the host plays on her, and the sounds, shakes and blood that go with it
+ * (pe_re_feedback.c). 1 while a clip shows. */
 static int api_battle_player_state(const PeRePlayerState *st) {
     const ReHost *host = re_host();
-    if (!st || !s_playing || !s_session.game || !RE_HOST_HAS(host, set_player_clip) ||
-        st->struct_size < offsetof(PeRePlayerState, frames) + sizeof st->frames) {
+    if (!st || !s_playing || !s_session.game || st->struct_size < offsetof(PeRePlayerState, frames) + sizeof st->frames) {
         end_reaction();
         return 0;
     }
@@ -435,9 +485,17 @@ static int api_battle_player_state(const PeRePlayerState *st) {
                 foe.model = pe_re_scd_clip_model(&s_session.run, s_enemies[i].slot, PE_RE_CLIP_SUB1);
             break;
         }
+    if (st->state != s_react_state || st->frames < s_react_frames) {   /* a state begins */
+        memset(&s_react_memo, 0, sizeof s_react_memo);
+        s_react_memo.lie_step = -1;
+    }
+    s_react_state = st->state, s_react_frames = st->frames;
+    battle_cues(st, foe.kind);
+    if (!RE_HOST_HAS(host, set_player_clip)) return 0;
     const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
     PeRePlayerClip clip;
-    if (!pe_re_player_reaction(s_session.game->game, st, &foe, player, reaction_length, NULL, &clip)) {
+    if (!pe_re_player_reaction_ex(s_session.game->game, st, &foe, player, reaction_length, NULL, &s_react_memo,
+                                  &clip)) {
         end_reaction();
         return 0;
     }
@@ -1129,7 +1187,7 @@ static void show_fades(int off) {
     }
     if (RE_HOST_HAS(h, rumble)) {
         int small = 0, large = 0;
-        if (off || !pe_re_scd_rumble(&s_session.run, &small, &large)) small = large = 0;
+        if (off || s_settings.vibration_off || !pe_re_scd_rumble(&s_session.run, &small, &large)) small = large = 0;
         h->rumble(small, large);
     }
     if (RE_HOST_HAS(h, set_shadows)) {
