@@ -1313,3 +1313,14 @@ void pe_re_session_end(PeReSession *s) {
     free(s->sound_table[1]);
     memset(s, 0, sizeof *s);
 }
+
+int pe_re_weapon_look_id(const char *game, unsigned player, uint16_t item, uint16_t ammo_item, char *out, size_t n) {
+    if (n) out[0] = 0;
+    if (!game || strcmp(game, "re2") || !item || item > 0x13) return -1;
+    if (item == 0x09 && ammo_item == 0x19) item = 0x0A;          /* the launcher with flame rounds */
+    else if (item == 0x09 && ammo_item == 0x1A) item = 0x0B;     /* ... with acid rounds */
+    const unsigned pl = player < 11 ? (player & 1) : player;
+    if (pl > 15) return -1;
+    snprintf(out, n, "re2:weapon/pl%02xw%02x", pl, (unsigned)item);
+    return 0;
+}

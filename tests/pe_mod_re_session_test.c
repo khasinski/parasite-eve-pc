@@ -3896,6 +3896,19 @@ static void test_disc_exe_tables(void) {
     free(l);
 }
 
+static void test_weapon_look_id(void) {
+    char id[48];
+    CHECK(!pe_re_weapon_look_id("re2", 0, 0x07, 0, id, sizeof id) && !strcmp(id, "re2:weapon/pl00w07"));
+    CHECK(!pe_re_weapon_look_id("re2", 1, 0x0E, 0, id, sizeof id) && !strcmp(id, "re2:weapon/pl01w0e"));
+    CHECK(!pe_re_weapon_look_id("re2", 12, 0x02, 0, id, sizeof id) && !strcmp(id, "re2:weapon/pl0cw02"));
+    CHECK(!pe_re_weapon_look_id("re2", 0, 0x09, 0x19, id, sizeof id) && !strcmp(id, "re2:weapon/pl00w0a"));
+    CHECK(!pe_re_weapon_look_id("re2", 1, 0x09, 0x1A, id, sizeof id) && !strcmp(id, "re2:weapon/pl01w0b"));
+    CHECK(!pe_re_weapon_look_id("re2", 0, 0x09, 0x18, id, sizeof id) && !strcmp(id, "re2:weapon/pl00w09"));
+    CHECK(pe_re_weapon_look_id("re2", 0, 0, 0, id, sizeof id) && !id[0]);
+    CHECK(pe_re_weapon_look_id("re3", 0, 0x07, 0, id, sizeof id) && !id[0]);
+    printf("ok: RE2's own weapon model for the weapon in hand\n");
+}
+
 static void test_door_squeeze(void) {
     PeImpFace tri[2];
     memset(tri, 0, sizeof tri);
@@ -4284,6 +4297,7 @@ int main(int argc, char **argv) {
     test_door_squeeze();
     test_se_tones();
     test_sound_3d();
+    test_weapon_look_id();
     test_room_moves_reset();
     test_poison();
     test_aot_on_door_stops();

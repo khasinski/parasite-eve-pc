@@ -279,6 +279,10 @@ typedef struct ReHost {
     /* Optional. The shown camera's eye and the point it looks at, in room units (RE2 RCUT View_p and
      * View_r, read for SND.C Snd_se_3D's volumes). 1 when known, 0 when no camera is shown. */
     int (*camera_view)(double eye[3], double target[3]);
+    /* Optional. Show the source game's own model of the weapon in the player's hand: `id` an imported
+     * weapon's catalog ID ("re2:weapon/pl00w07"), NULL or "" the host's usual look. 0 when shown,
+     * -1 when the host can't (the model isn't imported, or nothing draws looks). */
+    int (*hold_weapon_look)(const char *id);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

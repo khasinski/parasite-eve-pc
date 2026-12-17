@@ -5,6 +5,7 @@
 #include "pe_mod_host.h"
 #include "re_play_api.h"
 #include "ammo_types_api.h"
+#include "weapon_look_api.h"
 #include "pe_mod_api.h"
 #include "pe1/aya.h"
 #include "pe1/battle_modifiers.h"
@@ -393,4 +394,12 @@ void pe_re_weapon_hooks(void) {
     pe_hook_add(PE_HOOK_BATTLE_UPDATE, refill_endless, NULL, PE_PRIORITY_NORMAL, "pe_re_play");
     pe_hook_add(PE_HOOK_SAVE_INVENTORY, save_inventory, NULL, PE_PRIORITY_NORMAL, "pe_re_play");
     pe_hook_add(PE_HOOK_EQUIPMENT_GUARD, guard_equipment, NULL, PE_PRIORITY_NORMAL, "pe_re_play");
+}
+
+/* re_host hold_weapon_look: the Wardrobe draws the source game's own weapon model in Aya's hand
+ * (weapon_look service); without the Wardrobe there is no look to hold. */
+int pe_re_weapon_hold_look(const char *id) {
+    const PeWeaponLookApi *api = pe_service_get(PE_WEAPON_LOOK_SERVICE, PE_WEAPON_LOOK_SERVICE_VERSION);
+    if (!api || api->struct_size < offsetof(PeWeaponLookApi, hold) + sizeof api->hold || !api->hold) return -1;
+    return api->hold(id);
 }

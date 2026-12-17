@@ -14,6 +14,7 @@
 #include "pe_model.h"
 #include "pe_pages.h"
 #include "pe_wardrobe.h"
+#include "weapon_look_api.h"
 
 #define MOD_ID "pe_wardrobe"
 
@@ -127,6 +128,8 @@ static int wardrobe_init(void) {
     pe_skin_target_register();                       /* F1 > Import builds costumes through it */
     static const PeWardrobePacksApi packs_api = {sizeof(PeWardrobePacksApi), pe_packs_add_new};
     pe_service_publish("wardrobe_packs", 1, &packs_api, MOD_ID);   /* ... and adds them without a restart */
+    static const PeWeaponLookApi look_api = {sizeof(PeWeaponLookApi), pe_ward_weapon_look_hold};
+    pe_service_publish(PE_WEAPON_LOOK_SERVICE, PE_WEAPON_LOOK_SERVICE_VERSION, &look_api, MOD_ID);   /* RE-Play's own weapons */
     pe_menu_register_action(PE_PAGE_DEBUG_COLLECTION, "Reset wardrobe", "Forget all costume unlocks and the costume worn.", pe_reset);
     pe_menu_register_tick(pe_wardrobe_tick);
     return 0;

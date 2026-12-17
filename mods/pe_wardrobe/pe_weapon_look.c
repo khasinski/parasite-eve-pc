@@ -23,8 +23,23 @@ static void read_env(void) {
     }
 }
 
+/* A look held by what is being played (the weapon_look service): it stands in for its use's choice. */
+static char s_held[PE_IMP_ID_MAX];
+static uint32_t s_held_uses;
+
+int pe_ward_weapon_look_hold(const char *id) {
+    PeImpWeaponInfo info;
+    s_held[0] = 0, s_held_uses = 0;
+    if (!id || !*id) return 0;
+    if (strlen(id) >= sizeof s_held || pe_imp_weapon_info(id, &info) || !info.uses) return -1;
+    snprintf(s_held, sizeof s_held, "%s", id);
+    s_held_uses = info.uses;
+    return 0;
+}
+
 const char *pe_ward_weapon_look(uint32_t use) {
     read_env();
+    if (s_held[0] && (s_held_uses & use)) return s_held;
     for (int i = 0; i < LOOKS; i++) if (s_look[i].use == use && s_look[i].id[0]) return s_look[i].id;
     return NULL;
 }

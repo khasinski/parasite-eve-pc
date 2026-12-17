@@ -30,6 +30,7 @@ void pe_re_weapon_hooks(void);
 int pe_re_weapon_pickup(const char *game, uint16_t item, unsigned count);
 void pe_re_weapon_loadout(const char *game, struct PeReProgress *progress);
 void pe_re_weapon_unload(int inventory_replaced);
+int pe_re_weapon_hold_look(const char *id);
 void pe_re_weapon_equip(const char *game, uint16_t item);
 int pe_re_weapon_held_rounds(void);
 int pe_re_weapon_role(const void *weapon);
@@ -476,6 +477,7 @@ const ReHost *re_host(void) {
         .set_player_water = pe_re_stage_set_player_water,
         .part_matrix = pe_re_stage_part_matrix,
         .camera_view = pe_re_stage_camera_view,
+        .hold_weapon_look = pe_re_weapon_hold_look,
     };
     return &host;
 }

@@ -245,6 +245,11 @@ int pe_re_session_defeated(PeReSession *s, uint8_t killed_flag);
 /* A placed enemy beaten (a battle won): its killed flag set if it has one (not 0xFF), and the
  * scripts see it die (enemy stand-ins: a boss whose death moves the story on). 0, or -1. */
 int pe_re_session_beaten(PeReSession *s, uint8_t slot, uint8_t killed_flag);
+/* The catalog ID of the source game's own model of weapon `item` in the hand of player `player` (RE2
+ * PL_WEP.C Pl_weapon_ch: the file Plw_no[Id] + the weapon number, Id even Leon's, odd Claire's, 11 to 15
+ * their own): "re2:weapon/pl00w07". The launcher's model follows the rounds loaded (`ammo_item`), as
+ * RE2's item number does. 0, or -1 for no weapon (item 0) or another game. */
+int pe_re_weapon_look_id(const char *game, unsigned player, uint16_t item, uint16_t ammo_item, char *out, size_t n);
 /* Use `item` from the pocket here, as choosing it on RE2's status screen does: when the room's
  * scripts allow it here (flag group 10, Use_flg, its bit set) it becomes Use_id (work 2) for them
  * to act on (open the way, take the item); else PE_RE_SAID: "You can't use the Red Jewel here." */

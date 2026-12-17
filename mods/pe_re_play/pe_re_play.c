@@ -999,9 +999,40 @@ static void picked(void) {
 }
 
 /* The scripts' wall switches (sca_id_set) to the walker: after a tick, and again once a room's shown */
+/* The weapon RE2 shows in the player's hand (STATUS.C St.Equip_item_id): what the player equips, or
+ * what a script's Weapon_chg puts there even when it isn't carried, until the player picks another. */
+static uint16_t s_hand_item, s_hand_seen = 0xFFFF;
+static char s_hand_look[48];
+
 /* A script's Weapon_chg, for the playing game's weapons (re_host equip_weapon). */
 static void equip_weapon(uint16_t item) {
-    if (s_session.game) re_host()->equip_weapon(s_session.game->game, item);
+    if (!s_session.game) return;
+    re_host()->equip_weapon(s_session.game->game, item);
+    s_hand_item = item, s_hand_seen = s_session.progress.equipped_weapon;
+}
+
+/* The source game's own model of the weapon in hand, drawn by the host (re_host hold_weapon_look). */
+static void hand_look(void) {
+    const ReHost *h = re_host();
+    if (!RE_HOST_HAS(h, hold_weapon_look) || !s_session.game) return;
+    const uint16_t equipped = s_session.progress.equipped_weapon;
+    if (equipped != s_hand_seen) s_hand_item = equipped, s_hand_seen = equipped;
+    uint16_t ammo = 0;
+    for (unsigned k = 0; k < PE_RE_OWNED_WEAPONS; k++)
+        if (s_hand_item && s_session.progress.weapons[k].item == s_hand_item) ammo = s_session.progress.weapons[k].ammo_item;
+    char id[sizeof s_hand_look];
+    const unsigned player = s_session.player_id > 0 ? (unsigned)s_session.player_id : s_session.player;
+    pe_re_weapon_look_id(s_session.game->game, player, s_hand_item, ammo, id, sizeof id);
+    if (!strcmp(id, s_hand_look)) return;
+    snprintf(s_hand_look, sizeof s_hand_look, "%s", id);
+    if (h->hold_weapon_look(id[0] ? id : NULL) && id[0])
+        pe_mod_log("pe_re_play", "hand: %s isn't imported or no weapon looks are drawn; the host's own weapon stays", id);
+}
+
+static void hand_look_release(void) {
+    const ReHost *h = re_host();
+    if (s_hand_look[0] && RE_HOST_HAS(h, hold_weapon_look)) h->hold_weapon_look(NULL);
+    s_hand_look[0] = 0, s_hand_item = 0, s_hand_seen = 0xFFFF;
 }
 
 static int movie_black(void);
@@ -1287,6 +1318,7 @@ static void stop(void) {
     s_pick = PICK_NONE;
     s_map_hint_pending = 0;
     s_typing = TYPE_NONE;
+    hand_look_release();
     if (RE_HOST_HAS(re_host(), weapon_unload)) re_host()->weapon_unload(0);
     if (s_session.game && (!s_registered || keep_progress())) pe_re_save_encode(&s_session, 0, s_saved);   /* for Continue */
     if (s_playing) re_host()->hide_room();
@@ -1703,6 +1735,7 @@ static int on_frame(void *ctx, void *user) {
     }
     if (s_resume && !s_playing && re_host()->field_free()) resume();
     if (!s_playing) return 0;
+    hand_look();
     const ReHost *music_host = re_host();
     if (s_battle_paused ||
         (music_host->struct_size >= offsetof(ReHost, native_battle_active) + sizeof music_host->native_battle_active &&
