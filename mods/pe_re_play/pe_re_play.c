@@ -734,7 +734,7 @@ static void open_status(int at) {
         snprintf(text[n], sizeof text[n], "Map (Stage %u)", (unsigned)s_session.stage + 1);
         labels[n] = text[n], s_pick_item[n] = 0, s_pick_slot[n] = STATUS_MAP, n++;
     }
-    snprintf(title, sizeof title, "Status: %s  %d/%d", who_plays(), p->held, PE_RE_POCKET_SLOTS);
+    snprintf(title, sizeof title, "Status: %s  %d/%d", who_plays(), pe_re_slots_used(p), PE_RE_POCKET_SLOTS);
     if (!n) { say("Status: nothing carried."); return; }
     if (re_host()->choose(title, labels, n, at >= 0 && at < n ? at : 0)) s_pick = PICK_STATUS;
 }

@@ -1217,8 +1217,8 @@ static void test_weapon_change(void) {
     memset(rdt, 0, sizeof rdt);
     rdt[8 + 17 * 4] = 100;
     const uint8_t script[] = {
-        4, 0, 10, 0,
-        0x5a, 0x0f, 0x5a, 0x00,                            /* the SMG, then nothing */
+        4, 0, 12, 0,
+        0x5a, 0x0f, 0x5a, 0x00, 0x5a, 0x09,                /* the SMG, nothing, the shotgun */
         0x01, 0,
         0x01, 0                                            /* proc 1 */
     };
@@ -1235,7 +1235,8 @@ static void test_weapon_change(void) {
     EquipLog log = {0};
     const PeReScdHost host = {.ctx = &log, .equip = log_equip};
     pe_re_scd_run(logic, &flags, &host, &run);
-    CHECK(log.count == 2 && log.item[0] == 0x0f && log.item[1] == 0);
+    CHECK(log.count == 3 && log.item[0] == 0x0f && log.item[1] == 0 && log.item[2] == 9);
+    CHECK(run.works[0][PE_RE_MEMBER_TYPE] == 9);           /* G.Player.Type's low bits: the weapon */
     CHECK(run.skipped == 0);
     pe_re_scd_run(logic, &flags, NULL, &run);                /* no host: nothing to ask, still not skipped */
     CHECK(run.skipped == 0);
@@ -1445,6 +1446,45 @@ static PeImpRoomLogic *script_room(const uint8_t *code, size_t n) {
     if (!builder) return NULL;
     if (pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt)) return NULL;
     return pe_imp_logic_finish(builder);
+}
+
+/* SCE1.C Rbj_reset as ROOM.C Replace_rdt does it: each room move now loaded is tested against Rbj_set_flg
+ * from its top bit (flag 30:0 the first move), a set bit drops it, and the word moves up one for every
+ * move looked at. A second Rbj_reset works on the moves the first one kept. */
+static void test_room_moves_reset(void) {
+    static uint8_t rdt[700];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    rdt[8 + 22 * 4] = 600 & 0xFF, rdt[8 + 22 * 4 + 1] = 600 >> 8;
+    rdt[600] = 8, rdt[604] = 5;                                    /* table at 8, five moves */
+    static const uint8_t code[] = {
+        0x22, 30, 1, 1, 0x22, 30, 3, 1, 0x6C,                      /* drop moves 1 and 3 */
+        0x22, 30, 0, 1, 0x6C,                                      /* then the first move left (0) */
+    };
+    const size_t n = sizeof code, end = 4 + n + 2;
+    const uint8_t head[] = { 4, 0, (uint8_t)end, 0 };
+    memcpy(rdt + 100, head, 4);
+    memcpy(rdt + 104, code, n);
+    rdt[104 + n] = 0x01;
+    rdt[100 + end] = 0x01;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder || pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt)) return;
+    PeImpRoomLogic *room = pe_imp_logic_finish(builder);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    flags.bits[PE_RE_FG_RBJ][0] = 0xFF;                            /* a room change clears Rbj_set_flg */
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    CHECK(pe_re_scd_room_move_kept(&run, 3));                      /* before any Rbj_reset: all kept */
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.looks.rbj_resets == 2 && run.looks.rbj_count == 2);
+    CHECK(!pe_re_scd_room_move_kept(&run, 0) && !pe_re_scd_room_move_kept(&run, 1));
+    CHECK(pe_re_scd_room_move_kept(&run, 2) && !pe_re_scd_room_move_kept(&run, 3) && pe_re_scd_room_move_kept(&run, 4));
+    for (unsigned b = 0; b < 32; b++) CHECK(!pe_re_flag(&flags, PE_RE_FG_RBJ, b));   /* shifted out */
+    free(room);
+    printf("ok: Rbj_reset drops the room moves Rbj_set_flg names\n");
 }
 
 /* SCE2.C's actor opcodes: Flr_set, Super_set / reset / on (parenting by yaw), Parts_set, Plc_neck,
@@ -1815,9 +1855,28 @@ static void test_room_looks(void) {
     CHECK(lk->espr_ctrls == 1 && lk->espr_ctrl[4] == 5);
     CHECK(lk->nespr3d == 1 && lk->espr3d[0].on2 && lk->espr3d[0].kind == 1 && lk->espr3d[0].d0 == 0x102 &&
           lk->espr3d[0].pos2[2] == 6);
-    CHECK(lk->map_hint == 8 && s_map_hint == 7);
+    CHECK(lk->map_hint == 8 && lk->map_phase == 1 && s_map_hint == 0xFFFF);   /* the map waits for the fade out */
+    uint8_t stop0[4];
+    memcpy(stop0, flags.bits[PE_RE_FG_STOP], 4);
     pe_re_scd_tick(logic, &flags, &host, &run);
     CHECK(!pe_re_scd_line(&run, 10, NULL, NULL) && run.looks.nlines == 0 && run.skipped == 0);
+    {   /* GAME.C's door demo: the stops from bit 24 on, six frames to black, the map, then back in */
+        CHECK(lk->map_phase == 2 && pe_re_flag(&flags, PE_RE_FG_STOP, 0) && pe_re_flag(&flags, PE_RE_FG_STOP, 7));
+        CHECK(run.fade[0].shown && run.fade[0].blend == 2 && run.fade[0].kido == 0x1800);
+        int t = 1;
+        while (lk->map_phase == 2 && t < 30) pe_re_scd_tick(logic, &flags, &host, &run), t++;
+        CHECK(t == 7 && s_map_hint == 7 && lk->map_phase == 3 && run.fade[0].kido == 0x7FFF);
+        static const uint8_t none[4];
+        CHECK(!memcmp(flags.bits[PE_RE_FG_STOP], none, 4));
+        const uint32_t ticks = run.ticks;
+        pe_re_scd_tick(logic, &flags, &host, &run);         /* the map's frame: the room waits */
+        CHECK(lk->map_phase == 3 && run.ticks == ticks);
+        pe_re_scd_tick(logic, &flags, &host, &run);         /* closed: the fade in, the stops but bit 28 */
+        CHECK(lk->map_phase == 4 && pe_re_flag(&flags, PE_RE_FG_STOP, 0) && !pe_re_flag(&flags, PE_RE_FG_STOP, 3));
+        t = 0;
+        while (lk->map_phase == 4 && t < 30) pe_re_scd_tick(logic, &flags, &host, &run), t++;
+        CHECK(t == 5 && !memcmp(flags.bits[PE_RE_FG_STOP], stop0, 4));
+    }
     free(logic);
 }
 
@@ -3548,6 +3607,24 @@ static int route_test_pickup(const char *game, uint16_t item, unsigned count) {
 }
 
 /* Pocket ammo moves into the reserve whole, when it fits; other items stay. */
+/* Sce_Item_get as STATUS.C Set_item: its own slot every time, the count as given, a two-slot weapon
+ * first; Keep_Item_ck finds a slot whatever its count, or an RE gun the host carries */
+static void test_item_get(void) {
+    PeReProgress p;
+    memset(&p, 0, sizeof p);
+    CHECK(!pe_re_get(&p, 0x14, 15) && !pe_re_get(&p, 0x14, 15) && p.held == 2);   /* never joins */
+    CHECK(p.pocket[1].count == 15 && pe_re_slots_used(&p) == 2);
+    CHECK(!pe_re_get(&p, 0x30, 0) && p.held == 3 && !pe_re_has(&p, 0x30) && pe_re_carries(&p, 0x30));
+    CHECK(!pe_re_get(&p, 0x0F, 300) && p.pocket[0].item == 0x0F && p.pocket[0].count == 44);   /* a byte */
+    CHECK(p.pocket[1].item == 0x14 && pe_re_slots_used(&p) == 5);
+    CHECK(!pe_re_get(&p, 0x31, 1) && !pe_re_get(&p, 0x32, 1) && pe_re_slots_used(&p) == 7);
+    CHECK(pe_re_get(&p, 0x10, 1) < 0 && !pe_re_get(&p, 0x33, 1) && pe_re_get(&p, 0x34, 1) < 0);   /* full */
+    CHECK(pe_re_give(&p, 0x0E, 1) < 0);                     /* a room's pickup counts two for it too */
+    CHECK(!pe_re_carries(&p, 0x09));
+    p.weapons[3].item = 0x09;
+    CHECK(pe_re_carries(&p, 0x09) && !pe_re_carries(&p, 0));
+}
+
 static void test_move_pocket_ammo(void) {
     PeReProgress p = {0};
     CHECK(!pe_re_give(&p, 0x14, 15) && !pe_re_give(&p, 0x1D, 36) && !pe_re_give(&p, 0x5A, 1));
@@ -3912,6 +3989,8 @@ int main(int argc, char **argv) {
     test_re2_own_functions();
     test_ground_enemy_variants();
     test_move_pocket_ammo();
+    test_item_get();
+    test_room_moves_reset();
     test_movie_script();
     test_system_and_voice_bits();
     test_condition_checks();

@@ -135,10 +135,16 @@ int pe_re_free_spot(const PeRe2RoomCollision *c, int floor, double *x, double *z
 }
 
 /* ---- the session ---- */
-static int has_item(void *ctx, uint16_t item) { return pe_re_has(&((PeReSession *)ctx)->progress, item); }
+static int has_item(void *ctx, uint16_t item) { return pe_re_carries(&((PeReSession *)ctx)->progress, item); }
 static int talking(void *ctx) { const PeReSession *s = ctx; return s->talking && s->talking(); }
 static void lose_item(void *ctx, uint16_t item, uint16_t count) { pe_re_lose(&((PeReSession *)ctx)->progress, item, count); }
-static void give_item(void *ctx, uint16_t item, uint16_t count) { pe_re_give(&((PeReSession *)ctx)->progress, item, count); }
+/* Sce_Item_get: a gun the host can carry goes to it, as a room's pickup does; anything else takes a
+ * pocket slot of its own (pe_re_get) */
+static void give_item(void *ctx, uint16_t item, uint16_t count) {
+    PeReSession *s = ctx;
+    if (s->pickup_weapon && s->game && s->pickup_weapon(s->game->game, item, count) > 0) return;
+    pe_re_get(&s->progress, item, count);
+}
 /* Sce_Item_cmp's count: the host's, for whatever is in hand; else an RE gun's loaded rounds, and the
  * host's own gun (no source item) isn't known */
 static int equipped_count(void *ctx) {
@@ -1205,6 +1211,7 @@ static int room_move(const PeReSession *s, unsigned bit, char *asset, size_t siz
     /* Later records supersede earlier ones for the same actor. */
     for (uint32_t i = count; i > 0; i--) {
         const uint32_t record = room_move_word(rbj + table + 8 * (i - 1));
+        if (!pe_re_scd_room_move_kept(&s->run, i - 1)) continue;   /* Rbj_reset dropped it */
         if (record <= length - 4 && (room_move_word(rbj + record) & (1u << bit))) {
             const int written = snprintf(asset, size, "re2:roomanim/%x%02x-%u-p%u",
                                          (unsigned)s->stage + 1, (unsigned)s->room, (unsigned)i - 1,

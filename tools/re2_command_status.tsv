@@ -92,11 +92,11 @@
 0x56	decompiled	as Member_calc, from a work variable
 0x57	matched	Snd_bgm_tbl_set: row nroom[ins[3] - 1] (PANVT read past its end), entry ins[2]
 0x58	decompiled	Sce_free0 or 1 (kind 0, 1) to the s16 at 2, another kind does nothing; a work RE-Play doesn't keep counts as a skip
-0x5A	approximate	through the host's weapon change; Type's low bits, Equip_item_no and Pl_weapon_ch are the host's
+0x5A	approximate	G.Player.Type keeps its top nibble and takes Id as RE2 sets it; the equip itself is the host's weapon change, which can only pick a weapon the player carries and has no draw motion (Equip_item_no, Weapon_cls, Pl_weapon_ch)
 0x5B	decompiled	SCE2.C Plc_cnt in pe_re_sce.c (Move_cnt on any work); RE-Play starts a direct clip at that frame
 0x5C	matched	every line slid and copied as line_trans does; a slide the other way does nothing
 0x5D	approximate	the strip count kept for the host; RE2 builds the GT4 strips, and a count of 0 returns without moving on (not seen in scripts)
-0x5E	approximate	the host's inventory stands in for Search_item_id
+0x5E	matched	as Search_item_id: the item is held if a pocket slot has its Id, whatever the count; on PE1 a weapon RE-Play routed to the host's guns counts as held too
 0x60	matched	the work, colour and size as KAGE_WORK keeps them; how a shadow is drawn is the host's
 0x61	decompiled	RE2 text on the room's VCUT table (section 8, with Cut_replace's swaps); a changed Be_flg is kept in cut_be; the search stops at the table's end
 0x62	matched	the item's whole stack goes and the rest move up (Sort_item), on RE-Play's pocket list
@@ -109,7 +109,7 @@
 0x69	matched	as Item_aot_set with four corners (flag at 26, model byte 0x1C, action byte 0x1D)
 0x6A	decompiled	RE2 text on LIGHT_CUT_DATA (section 9 with the run's edits laid over); a change is kept as an edit of the room's light table
 0x6B	decompiled	as Light_pos_set; the brightness is the USHORT L[n]
-0x6C	approximate	counted; ROOM.C Replace_rdt (reloading the room objects) is not run
+0x6C	matched	as ROOM.C Replace_rdt: the room moves now kept (RDT section 22) go one by one against Rbj_set_flg (flag group 30) from its top bit, a set bit drops the move, and the word moves up one per move looked at; entering a room clears the flags and keeps every move (Set_room). The host reloads the kept moves when it next asks for a room move
 0x6D	decompiled	drawn as MAIN.C Swap_Cbuff loads it: the picture down Scrl_y lines, the bottom of the room's scroll picture (pScrl) above it (re_host screen_scroll)
 0x6E	matched	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*
 0x6F	matched	asks for the movie and the script goes on; the movie plays once every task has had its turn that frame (MAIN.C draws it), and a second request in the same frame takes the first one's place. The movie's skip and end rules follow MOVIE.C (pe_re_movie.c)
@@ -119,7 +119,7 @@
 0x73	decompiled	the plane kept and STAT_MIRROR_MATRIX set through G.Status_flg; Set_room's mask clears it on the next room
 0x74	decompiled	Fade_adjust: the fade's brightness to the s16 at 2
 0x75	decompiled	as Sce_espr3d_on; Esp_call3D2 takes Id2 ins[1]
-0x76	approximate	through RE-Play's pocket list (pe_re_give, count byte 2); Set_item's own rules and the item picture read are not followed
+0x76	matched	as Set_item: always a new slot (the first empty one, never added to a stack), the count kept as a byte, weapons 0x0E to 0x12 two slots wide at the front; on PE1 a weapon goes to the host's guns instead, and the item picture is the host's
 0x77	decompiled	line_mode_set: ordering table ins[1], priority
 0x78	decompiled	line_trans per line this frame; a slide right does nothing
 0x79	decompiled	line_scr_end only closes the chain
@@ -131,7 +131,7 @@
 0x81	matched	the comparisons as SCE2.C, on the rounds loaded in the weapon in hand (the host's held_rounds: Aya's own gun or a carried RE2 gun), 0 with nothing in hand as St.Equip_item_no's 0x80; a host without held_rounds counts its own gun as 1
 0x82	decompiled	matrix as Get_matrix gives it; kind 6 is Esp_kill_all
 0x83	approximate	through the host: full life and the poison gone, as Life = Max_life and both poison counters 0
-0x84	approximate	the host opens its map on ins[1]; RE2's door-demo fade out and Stop_bak are not followed
+0x84	matched	as St_map_hint and the game loop: waits out a message and fade 0, stops 0 to 7 and fades out over 0x1800, holds black and clears the stops while the host shows its map ins[1], then the player's routine reset, stops 0 to 7 but 3 and a fade back in, and the stops kept before restored when it ends. The map screen itself is the host's
 0x85	matched	SCA.C Sca_ck_line ported, with Flg (ins[3]) checking the walls' height
 0x86	approximate	through the host's poison state, as Poison_timer != 0
 0x87	approximate	the player back to normal control (Routine 1) and the poison cleared through the host

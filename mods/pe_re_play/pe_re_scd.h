@@ -88,6 +88,7 @@
 #define PE_RE_ENEMIES_MAX 16
 #define PE_RE_FG_ENEMY 6                       /* Enemy_flg: placements killed (Enemy_flg2, 7, from stage 4) */
 #define PE_RE_FG_USE 10                        /* Use_flg: items usable here (bit = item) */
+#define PE_RE_FG_RBJ 30                        /* Rbj_set_flg: room moves an Rbj_reset drops (G, cleared per room) */
 #define PE_RE_FG_KEY 31                        /* Key_flg: door locks opened (bit = lock id & 0x3F) */
 #define PE_RE_LEVELS 4                         /* gosub levels a task keeps */
 #define PE_RE_CUT_ZONES 160                    /* camera switch zones kept (PE_IMP_RDT_CUTS) */
@@ -337,7 +338,10 @@ typedef struct {
     uint8_t item_action[32];                  /* an item zone's object model: its action byte (0 once taken) */
     PeRePartEdit part_edit[PE_RE_PART_EDITS];  /* Parts_set, the latest per (work, part, field) */
     int nparts;
-    int rbj_resets;                            /* Rbj_reset: the room's models reloaded */
+    int rbj_resets;                            /* Rbj_reset: the room's moves reloaded (ROOM.C Replace_rdt) */
+    /* The room's moves (RDT section 22) Rbj_reset left, by their first index, in order; before any
+     * Rbj_reset (rbj_set 0) every one is there */
+    uint8_t rbj_set, rbj_count, rbj_kept[64];
     PeReLightEdit light[PE_RE_LIGHT_EDITS];    /* Light_*_set(2), the latest per (cut, kind, index, axis) */
     int nlight;
     PeReMirror mirror;                         /* Mirror_set */
@@ -358,6 +362,10 @@ typedef struct {
     uint8_t rumble[2];                         /* this tick's motors: small 0/1, large 0-255 */
     uint8_t map_hint;                          /* St_map_hint: the status screen's map, plus one; 0 none */
     int map_hints;
+    /* St_map_hint as GAME.C's door demo goes on with it: 1 waits for the message and fade 0, 2 fades
+     * out, 3 the map is up (the scripts and the room wait), 4 fades back in; 0 none */
+    uint8_t map_phase, map_wait;
+    uint8_t map_stop[4];                       /* Game.Stop_bak: Stop_flg as the command found it */
 } PeReLooks;
 
 typedef struct {
@@ -694,6 +702,8 @@ int pe_re_scd_live(const PeReScdRun *r, uint32_t at);
 int pe_re_scd_zone_nothing(const PeReScdRun *r, unsigned id);
 /* 1 when the camera's switch zones read nothing after a Cut_replace (see cut_stale) */
 int pe_re_scd_cut_stale(const PeReScdRun *r, int camera);
+/* 1 when the room's move `index` (its place in RDT section 22) is still loaded: Rbj_reset drops some */
+int pe_re_scd_room_move_kept(const PeReScdRun *r, unsigned index);
 /* Diagnostics: every skipped instruction met so far, by opcode, across every run. */
 extern uint32_t pe_re_scd_skips[256];
 

@@ -10,6 +10,20 @@ int pe_re_has(const PeReProgress *p, uint16_t item) {
     return 0;
 }
 
+int pe_re_carries(const PeReProgress *p, uint16_t item) {
+    for (int i = 0; i < p->held; i++) if (p->pocket[i].item == item) return 1;
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) if (item && p->weapons[i].item == item) return 1;
+    return 0;
+}
+
+static int width(uint16_t item) { return item >= PE_RE2_WIDE_FIRST && item <= PE_RE2_WIDE_LAST ? 2 : 1; }
+
+int pe_re_slots_used(const PeReProgress *p) {
+    int n = 0;
+    for (int i = 0; i < p->held; i++) n += width(p->pocket[i].item);
+    return n;
+}
+
 /* Two of an item share a slot when either comes in a count (ammo, ribbons); what comes one at a time
  * (keys, jewels, herbs) takes a slot each, so a script's item_lost takes one of them, not both. */
 static int stacks(uint16_t held, uint16_t count) { return held > 1 || count > 1; }
@@ -17,8 +31,17 @@ static int stacks(uint16_t held, uint16_t count) { return held > 1 || count > 1;
 int pe_re_give(PeReProgress *p, uint16_t item, uint16_t count) {
     for (int i = 0; i < p->held; i++)
         if (p->pocket[i].item == item && stacks(p->pocket[i].count, count)) { p->pocket[i].count = (uint16_t)(p->pocket[i].count + (count ? count : 1)); return 0; }
-    if (p->held >= PE_RE_POCKET_SLOTS) return -1;
+    if (pe_re_slots_used(p) + width(item) > PE_RE_POCKET_SLOTS || p->held >= PE_RE_POCKET_MAX) return -1;
     p->pocket[p->held].item = item, p->pocket[p->held++].count = count ? count : 1;
+    return 0;
+}
+
+int pe_re_get(PeReProgress *p, uint16_t item, uint16_t count) {
+    if (pe_re_slots_used(p) + width(item) > PE_RE_POCKET_SLOTS || p->held >= PE_RE_POCKET_MAX) return -1;
+    const int at = width(item) == 2 ? 0 : p->held;          /* Shift_item(1): the rest move down two */
+    memmove(&p->pocket[at + 1], &p->pocket[at], sizeof *p->pocket * (size_t)(p->held - at));
+    p->pocket[at] = (PeReHeld){item, (uint8_t)count};
+    p->held++;
     return 0;
 }
 

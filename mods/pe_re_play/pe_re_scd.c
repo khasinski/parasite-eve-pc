@@ -547,6 +547,31 @@ static void on_parent(const PeReScdRun *r, int parent, const int local[3], int o
     on_frame(pos, rot, local, out);
 }
 
+/* ROOM.C Replace_rdt, as RE-Play's own steps: the room's moves now loaded go one by one against
+ * Rbj_set_flg from its top bit (Flg bit 0 the first), each set bit dropping its move, the word moving
+ * up one for every move looked at; the rest stay, in order */
+static void rbj_reset(Vm *vm) {
+    PeReLooks *lk = &vm->run->looks;
+    lk->rbj_resets++;
+    if (!lk->rbj_set) {
+        uint32_t rdt_size = 0, off = 0, len = 0;
+        const uint8_t *rdt = pe_imp_logic_section(vm->logic, PE_IMP_LOGIC_RDT0, NULL, &rdt_size);
+        if (!rdt || pe_imp_rdt_section(rdt, rdt_size, 22, &off, &len) || len < 8) return;   /* no moves: nothing */
+        const uint8_t *c = rdt + off + 4;
+        const uint32_t count = c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24;
+        lk->rbj_count = (uint8_t)(count < sizeof lk->rbj_kept ? count : sizeof lk->rbj_kept);
+        for (unsigned i = 0; i < lk->rbj_count; i++) lk->rbj_kept[i] = (uint8_t)i;
+        lk->rbj_set = 1;
+    }
+    const unsigned n = lk->rbj_count;
+    unsigned kept = 0;
+    for (unsigned i = 0; i < n; i++)
+        if (!(i < 32 && pe_re_flag(vm->flags, PE_RE_FG_RBJ, i))) lk->rbj_kept[kept++] = lk->rbj_kept[i];
+    lk->rbj_count = (uint8_t)kept;
+    for (unsigned b = 0; b < 32; b++)                      /* Rbj_set_flg <<= n */
+        pe_re_flag_set(vm->flags, PE_RE_FG_RBJ, b, b + n < 32 && pe_re_flag(vm->flags, PE_RE_FG_RBJ, b + n));
+}
+
 /* How many floor records the room has (RDT section 11's count), which Flr_set checks its number against */
 static unsigned floor_records(const Vm *vm) {
     uint32_t rdt_size = 0, off = 0, len = 0;
@@ -1053,7 +1078,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     case OP_ITEM_LOST: case OP_ITEM_CK_LOST: case OP_ITEM_GET:   /* SCE2.C Sce_Item_lost, Sce_Item_lost2, Sce_Item_get */
-        if (vm->host && code == OP_ITEM_GET && vm->host->give) vm->host->give(vm->host->ctx, ins[1], n > 2 ? ins[2] : 1);
+        if (vm->host && code == OP_ITEM_GET && vm->host->give) vm->host->give(vm->host->ctx, ins[1], ins[2]);
         else if (vm->host && code != OP_ITEM_GET && vm->host->lose && !(code == OP_ITEM_CK_LOST && !ins[2]))
             vm->host->lose(vm->host->ctx, ins[1], code == OP_ITEM_CK_LOST ? ins[2] : 0);   /* Sce_Item_lost2 taking 0 takes nothing */
         t->pc += n;
@@ -1107,10 +1132,13 @@ static int step(Vm *vm, PeReScdTask *t) {
         if (vm->run->se_scaled) vm->run->se_percent = ins[1];   /* it back (Sce.Se_vol, cleared per room) */
         t->pc += n;
         return CONTINUE;
-    case OP_WEAPON_CHG:                                    /* SCE2.C Weapon_chg: the player's weapon, by item */
+    case OP_WEAPON_CHG: {                                  /* SCE2.C Weapon_chg: the player's weapon, by item; */
+        int16_t *type = &vm->run->works[0][PE_RE_MEMBER_TYPE];   /* G.Player.Type keeps its top four bits */
+        *type = (int16_t)(((uint16_t)*type & 0xF000) | ins[1]);
         if (vm->host && vm->host->equip) vm->host->equip(vm->host->ctx, ins[1]);
         t->pc += n;
         return CONTINUE;     /* SCE1.C Break_point: a debugger's stop, nothing in retail */
+    }
     case OP_PLC_HEAL:                                      /* SCE2.C Plc_heal: full life, the poison gone */
         vm->run->heals++;
         if (vm->host && vm->host->heal) vm->host->heal(vm->host->ctx);
@@ -1197,7 +1225,10 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_RBJ_RESET: vm->run->looks.rbj_resets++; t->pc += n; return CONTINUE;   /* SCE1.C Rbj_reset: reloads the room objects (ROOM.C Replace_rdt) */
+    case OP_RBJ_RESET:                                     /* SCE1.C Rbj_reset: ROOM.C Replace_rdt */
+        rbj_reset(vm);
+        t->pc += n;
+        return CONTINUE;
     case OP_KAGE_SET: {                                    /* SCE2.C Kage_set: a shadow's colour and size */
         const int a = look_actor(ins[1] == 1 ? 0 : ins[1] == 2 ? 1 : ins[1] == 3 ? work_slot(3, (int8_t)ins[2]) : -1);
         if (a >= 0) {
@@ -1241,7 +1272,8 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_ST_MAP_HINT:                                   /* SCE2.C St_map_hint: the status screen, on map */
         vm->run->looks.map_hint = (uint8_t)(ins[1] + 1);   /* ins[1] */
         vm->run->looks.map_hints++;
-        if (vm->host && vm->host->map_hint) vm->host->map_hint(vm->host->ctx, ins[1]);
+        vm->run->looks.map_phase = 1;                      /* Doordemo_flg: the game fades out first */
+        memcpy(vm->run->looks.map_stop, vm->flags->bits[PE_RE_FG_STOP], 4);   /* Game.Stop_bak */
         t->pc += n;
         return CONTINUE;
     default:
@@ -1426,6 +1458,7 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     /* Sce work initialization enables every group in each fixed camera. */
     for (unsigned camera = 0; camera < PE_RE_PRI_CAMERAS; camera++)
         memset(flags->bits[PE_RE_FG_PRI + camera], 0xff, 16);
+    memset(flags->bits[PE_RE_FG_RBJ], 0, 4);               /* ROOM.C Set_room: Rbj_set_flg = 0 */
     if (!setup(&vm, l, flags, host, out, BUDGET_ENTRY)) return;
     if (pe_imp_rdt_section(vm.rdt, vm.size, SCRIPT_INIT, &out->sec[0], &out->len[0])) out->sec[0] = out->len[0] = 0;
     if (pe_imp_rdt_section(vm.rdt, vm.size, SCRIPT_MAIN, &out->sec[1], &out->len[1])) out->sec[1] = out->len[1] = 0;
@@ -2600,9 +2633,60 @@ void pe_re_scd_effects_step(const PeImpRoomLogic *l, PeReFlags *flags, const PeR
     esp_move(&vm);
 }
 
+/* St_map_hint's way to the map, as GAME.C's door demo takes it (RE-Play's own steps): once no message
+ * is up and fade 0 is done, every stop from bit 24 up goes on and the screen fades to black (Fade_set
+ * 0x200, 0x1800: subtracted, 0x1800 a frame); black held, the stops off and the map opens, and the room
+ * waits; after it the player is back to normal control, the stops but bit 28 go on, it fades back in
+ * (-0x1800 a frame), and then the stops are as the command found them. */
+static int fade_done(const PeReFade *f) { return !f->on || f->kido < 0; }   /* MAIN.C Fade_status */
+static void fade_set(PeReFade *f, int16_t add) {                            /* MAIN.C Fade_set(0x200, add, 7) */
+    f->on = 1, f->add = add, f->blend = 2, f->mask = 7, f->kido = add < 0 ? (int16_t)(add - 0x8000) : 0;
+}
+static void stops_from_24(PeReFlags *flags, uint32_t high) {                /* Stop_flg |= high */
+    for (unsigned bit = 24; bit < 32; bit++)
+        if (high >> bit & 1) pe_re_flag_set(flags, PE_RE_FG_STOP, 31 - bit, 1);
+}
+static int map_hint_step(PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
+    PeReLooks *lk = &run->looks;
+    PeReFade *f = &run->fade[0];
+    const int talking = host && host->talking && host->talking(host->ctx);
+    switch (lk->map_phase) {
+    case 1:
+        if (talking || run->message >= 0 || !fade_done(f)) return 0;
+        stops_from_24(flags, 0xFF000000u);
+        fade_set(f, 0x1800);
+        lk->map_phase = 2;
+        return 0;
+    case 2:
+        if (!fade_done(f)) return 0;
+        fade_set(f, 0), f->kido = 0x7FFF;                  /* ROOM_SWAP: held black */
+        memset(flags->bits[PE_RE_FG_STOP], 0, 4);
+        if (host && host->map_hint) host->map_hint(host->ctx, lk->map_hint - 1u);
+        lk->map_phase = 3, lk->map_wait = 1;               /* the map opens after this frame */
+        return 1;
+    case 3:
+        if (lk->map_wait) { lk->map_wait--; return 1; }
+        if (talking) return 1;
+        release_player(run);                               /* Routine 0: Player_move starts her afresh */
+        for (int i = 0; i < 4; i++) lk->map_stop[i] |= flags->bits[PE_RE_FG_STOP][i];   /* Stop_bak |= Stop_flg */
+        stops_from_24(flags, 0xEF000000u);
+        fade_set(f, -0x1800);
+        lk->map_phase = 4;
+        return 0;
+    case 4:
+        if (!fade_done(f)) return 0;
+        memcpy(flags->bits[PE_RE_FG_STOP], lk->map_stop, 4);
+        lk->map_phase = 0;
+        return 0;
+    default:
+        return 0;
+    }
+}
+
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     Vm vm;
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
+    if (map_hint_step(flags, host, run)) return;           /* the status screen has the game */
     run->ticks++;
     s_g_random = run->esp.random;                          /* what last frame's effects left in G.Random */
     run->movie_request = 0;                              /* a headless caller advances without presentation */
@@ -3232,6 +3316,12 @@ int pe_re_scd_running(const PeReScdRun *run, unsigned proc) {
 
 int pe_re_scd_zone_nothing(const PeReScdRun *r, unsigned id) {
     return r && r->ran && id < PE_RE_SLOTS && (r->zone_nothing[id >> 3] >> (id & 7) & 1);
+}
+
+int pe_re_scd_room_move_kept(const PeReScdRun *r, unsigned index) {
+    if (!r || !r->looks.rbj_set) return 1;
+    for (unsigned i = 0; i < r->looks.rbj_count; i++) if (r->looks.rbj_kept[i] == index) return 1;
+    return 0;
 }
 
 int pe_re_scd_cut_stale(const PeReScdRun *r, int camera) {

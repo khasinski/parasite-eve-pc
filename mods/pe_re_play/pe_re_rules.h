@@ -58,9 +58,22 @@ typedef struct PeReProgress {
 } PeReProgress;
 
 int pe_re_has(const PeReProgress *p, uint16_t item);
+/* Whether the player carries it, as RE2's scripts ask (STATUS.C Search_item_id through Keep_Item_ck):
+ * a pocket slot with that item, whatever its count, or an RE gun the host holds for them. */
+int pe_re_carries(const PeReProgress *p, uint16_t item);
+/* RE2's two-slot weapons (STATUS.C Set_item: 0x0E to 0x12, the sub machine gun, flamethrower and the
+ * rest, take two of the pocket's slots). */
+#define PE_RE2_WIDE_FIRST 0x0Eu
+#define PE_RE2_WIDE_LAST 0x12u
+/* Pocket slots in use, a two-slot weapon counting two. */
+int pe_re_slots_used(const PeReProgress *p);
 /* 0, or -1 when the pocket is full: a new item needs one of PE_RE_POCKET_SLOTS; one held
  * already stacks when either comes in a count (ammo); single items (keys, jewels) take a slot each. */
 int pe_re_give(PeReProgress *p, uint16_t item, uint16_t count);
+/* A script's Sce_Item_get (STATUS.C Set_item): always a slot of its own, never joining one held, with
+ * the count as given (a byte); a two-slot weapon goes first, the rest moving down. 0, or -1 when the
+ * pocket has no room for it. */
+int pe_re_get(PeReProgress *p, uint16_t item, uint16_t count);
 /* Out of the pocket: `count` of it, or all when 0 (Sce_Item_lost / Sce_Item_lost2). 0, or -1 if not held. */
 int pe_re_lose(PeReProgress *p, uint16_t item, uint16_t count);
 
