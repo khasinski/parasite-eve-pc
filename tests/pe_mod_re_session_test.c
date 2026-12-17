@@ -2426,6 +2426,68 @@ static void test_obj_model_set(void) {
     printf("ok: Obj_model_set as SCE1.C\n");
 }
 
+/* RE2's own scheduler and command functions (pe_re_sce.c): a for loop, a gosub, if/else both ways, a
+ * while left by break, a switch, Work_copy writing into the next command, and Sleep across a frame. */
+static void test_re2_own_functions(void) {
+    static const uint8_t proc0[] = {
+        0x24, 0x40, 0, 0,                                          /* v40 = 0 */
+        0x0D, 0, 8, 0, 3, 0, 0x26, 0, 0, 0x40, 1, 0, 0x0E, 0,      /* for 3: v40 += 1 */
+        0x18, 2,                                                   /* gosub 2: v41 += 5 */
+        0x06, 0, 14, 0, 0x23, 0, 0x40, 0, 3, 0, 0x22, 4, 0x50, 1,  /* if v40 == 3: flag 0x50 */
+        0x07, 0, 8, 0, 0x22, 4, 0x51, 1,                           /* else: flag 0x51 */
+        0x06, 0, 14, 0, 0x23, 0, 0x40, 0, 9, 0, 0x22, 4, 0x52, 1,  /* if v40 == 9: flag 0x52 */
+        0x07, 0, 8, 0, 0x22, 4, 0x53, 1,                           /* else: flag 0x53 */
+        0x0F, 6, 28, 0, 0x23, 0, 0x42, 3, 4, 0,                    /* while v42 < 4: */
+        0x26, 0, 0, 0x42, 1, 0,                                    /*   v42 += 1 */
+        0x06, 0, 10, 0, 0x23, 0, 0x42, 0, 2, 0, 0x1A, 0, 0x08, 0,  /*   if v42 == 2: break */
+        0x10, 0,
+        0x24, 0x43, 2, 0,                                          /* v43 = 2 */
+        0x13, 0x43, 32, 0,                                         /* switch v43: */
+        0x14, 0, 6, 0, 1, 0, 0x22, 4, 0x54, 1, 0x1A, 0,            /*   case 1: flag 0x54 */
+        0x14, 0, 6, 0, 2, 0, 0x22, 4, 0x55, 1, 0x1A, 0,            /*   case 2: flag 0x55 */
+        0x15, 0, 0x22, 4, 0x56, 1, 0x16, 0,                        /*   default: flag 0x56 */
+        0x24, 0x44, 7, 0, 0x1D, 0x44, 2, 1, 0x24, 0x45, 0, 0,      /* v44 = 7, copied into "v45 = 0" */
+        0x09, 0x0A, 2, 0, 0x22, 4, 0x57, 1,                        /* sleep 2, then flag 0x57 */
+        0x01, 0
+    };
+    static const uint8_t proc2[] = { 0x26, 0, 0, 0x41, 5, 0, 0x19, 0 };
+    static uint8_t rdt[400];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    uint8_t *scd = rdt + 100;
+    const unsigned at0 = 6, at1 = at0 + sizeof proc0, at2 = at1 + 2;
+    scd[0] = (uint8_t)at0, scd[2] = (uint8_t)at1, scd[4] = (uint8_t)at2;
+    memcpy(scd + at0, proc0, sizeof proc0);
+    scd[at1] = 0x01;
+    memcpy(scd + at2, proc2, sizeof proc2);
+    CHECK(100 + at2 + sizeof proc2 <= sizeof rdt && at2 < 256);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    static PeReFlags flags;
+    memset(&flags, 0, sizeof flags);
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    CHECK(flags.work[0x40] == 3 && flags.work[0x41] == 5 && flags.work[0x42] == 2);
+    CHECK(pe_re_flag(&flags, 4, 0x50) && !pe_re_flag(&flags, 4, 0x51));
+    CHECK(!pe_re_flag(&flags, 4, 0x52) && pe_re_flag(&flags, 4, 0x53));
+    CHECK(!pe_re_flag(&flags, 4, 0x54) && pe_re_flag(&flags, 4, 0x55) && !pe_re_flag(&flags, 4, 0x56));
+    CHECK(flags.work[0x45] == 7 && run.npatch == 1);
+    CHECK(!pe_re_flag(&flags, 4, 0x57) && run.task[1].status);
+    CHECK(run.task[1].ifel[0] == -1 && run.task[1].loop[0] == 0 && run.task[1].sub == 0);   /* in the sleep */
+    pe_re_scd_tick(logic, &flags, NULL, &run);                 /* Sleeping counts to 0 and yields */
+    CHECK(!pe_re_flag(&flags, 4, 0x57) && run.task[1].status);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x57) && !run.task[1].status && run.skipped == 0);
+    free(logic);
+    printf("ok: RE2's own scheduler and command functions\n");
+}
+
 /* SCE1.C Message_on: the record's Stop_hi << 16 is on until the message closes (MOJIDISP.C puts
  * back Stop_flg as it was); STOP_ROOM_TRANS stops the scheduler meanwhile. */
 static void test_message_stop(void) {
@@ -3545,6 +3607,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
     test_re2_rig_mapping();
     test_title_switcher();
+    test_re2_own_functions();
     test_ground_enemy_variants();
     test_move_pocket_ammo();
     test_movie_script();

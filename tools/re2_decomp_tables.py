@@ -18,9 +18,10 @@ Usage:
 
 The decompilation is khasinski/resident-evil-2-pc (Bio2/prog), used with permission. Only names,
 numbers and sizes are taken from it; no game code is copied. The status column of the command list
-comes from tools/re2_command_status.tsv, kept by hand: every command RE-Play handles is either
-*matched* (compared with the decompiled handler and does the same) or *approximate* (does something
-close, with a note saying how it differs). tests/pe_re2_decomp_test.c fails when a handled command has
+comes from tools/re2_command_status.tsv, kept by hand: every command RE-Play handles is *decompiled*
+(RE2's own function runs it, from pe_re_sce.c's Sce_jmp_tbl), *matched* (RE-Play's own case was
+compared with the decompiled handler and does the same) or *approximate* (does something close, with a
+note saying how it differs). tests/pe_re2_decomp_test.c fails when a handled command has
 no row there, or when a case in pe_re_scd.c doesn't name the decompiled file and function it follows.
 """
 import argparse
@@ -34,6 +35,7 @@ HEADER = os.path.join(ROOT, "mods", "pe_re_play", "pe_re2_decomp.h")
 LIST = os.path.join(ROOT, "docs", "RE2_SCRIPT_COMMANDS.md")
 STATUS = os.path.join(ROOT, "tools", "re2_command_status.tsv")
 SCD = os.path.join(ROOT, "mods", "pe_re_play", "pe_re_scd.c")
+SCE = os.path.join(ROOT, "mods", "pe_re_play", "pe_re_sce.c")
 RDT = os.path.join(ROOT, "mods", "import", "world", "pe_imp_rdt.c")
 
 SCALAR = {"UCHAR": 1, "SCHAR": 1, "CHAR": 1, "char": 1, "BYTE": 1,
@@ -172,6 +174,15 @@ def re_play_ops(enums):
     return handled, cited
 
 
+def decompiled_ops(enums):
+    """The commands RE2's own function runs: pe_re_sce.c's Sce_jmp_tbl, "[PE_RE2_OP_X] = Function,"."""
+    if not os.path.exists(SCE):
+        return {}
+    m = re.search(r"Sce_jmp_tbl\[PE_RE2_OP_COUNT\]\s*=\s*\{(.*?)\};", read(SCE), re.S)
+    value = dict((e, op) for op, e in enumerate(enums))
+    return dict((value[e], f) for e, f in re.findall(r"\[(PE_RE2_OP_\w+)\]\s*=\s*(\w+)", m.group(1)) if e in value) if m else {}
+
+
 def re_play_sizes():
     m = re.search(r"k_re2_sizes\[\]\s*=\s*\{(.*?)\};", read(RDT), re.S)
     return [int(v) for v in re.findall(r"\d+", m.group(1))] if m else []
@@ -246,6 +257,7 @@ def generate(decomp):
     h += ["", "#endif", ""]
 
     handled, cited = re_play_ops(enums)
+    own = decompiled_ops(enums)
     mine = re_play_sizes()
     status = statuses()
     rows = ["# RE2 script commands", "",
@@ -254,15 +266,19 @@ def generate(decomp):
             "`tools/re2_command_status.tsv`.", "",
             "- **Size:** the record size the decompiled handler moves past (`-` where it doesn't say",
             "  plainly) and the size RE-Play's reader uses (`pe_imp_rdt.c`). They have to agree.",
-            "- **RE-Play:** the case that handles the command in `pe_re_scd.c`, or *size only* when",
-            "  RE-Play only steps over it.",
-            "- **Status:** *matched* means RE-Play's handler was compared with the decompiled one and",
-            "  does the same; *approximate* means it does something close, and the note says how it",
-            "  differs or what hasn't been compared yet. Every command RE-Play handles has one of the two.",
-            "  Each case in `pe_re_scd.c` names the decompiled file and function it follows.", "",
+            "- **RE-Play:** *RE2's own* when the decompiled function itself runs the command",
+            "  (`pe_re_sce.c` Sce_jmp_tbl, behind RE2's own scheduler); else the case that handles it in",
+            "  `pe_re_scd.c`, or *size only* when RE-Play only steps over it.",
+            "- **Status:** *decompiled* means RE2's own function runs, and the note says what RE-Play",
+            "  supplies to it or guards; *matched* means RE-Play's own case was compared with the",
+            "  decompiled one and does the same; *approximate* means it does something close, and the note",
+            "  says how it differs or what hasn't been compared yet. Every command RE-Play handles has one",
+            "  of the three. Each case in `pe_re_scd.c` names the decompiled file and function it follows.",
+            "- Around RE2's own functions, a command that would take a task's counters past RE2's arrays,",
+            "  or read past the script, ends that task instead.", "",
             "| Op | Decompiled function | File | Size | RE-Play | Status |",
             "| --- | --- | --- | --- | --- | --- |"]
-    counts = {"handled": 0, "matched": 0, "approximate": 0, "mismatch": 0}
+    counts = {"handled": 0, "decompiled": 0, "matched": 0, "approximate": 0, "mismatch": 0}
     for op, name in enumerate(names):
         where = "%s:%d" % funcs[name][:2] if name in funcs else "-"
         mine_size = mine[op] if op < len(mine) else 0
@@ -271,17 +287,21 @@ def generate(decomp):
             size += " **mismatch**"
             counts["mismatch"] += 1
         case = handled.get(op)
-        if case:
+        if op in own:
+            case = None
+        if case or op in own:
             counts["handled"] += 1
         state, note = status.get(op, ("missing" if case else "", ""))
         if state in counts:
             counts[state] += 1
         rows.append("| 0x%02X | %s | %s | %s | %s | %s |" % (
-            op, name, where, size, "`%s`" % case if case else "*size only*",
+            op, name, where, size,
+            "RE2's own `%s`" % own[op] if op in own else "`%s`" % case if case else "*size only*",
             (state + (": " + note if note else "")) or "-"))
-    rows[6:6] = ["RE-Play handles %d of the %d commands: %d matched with the decompiled handler, %d"
-                 % (counts["handled"], len(names), counts["matched"], counts["approximate"]),
-                 "approximate. %d record sizes disagree." % counts["mismatch"], ""]
+    rows[6:6] = ["RE-Play handles %d of the %d commands: %d run by RE2's own function, %d matched with the"
+                 % (counts["handled"], len(names), counts["decompiled"], counts["matched"]),
+                 "decompiled handler and %d approximate. %d record sizes disagree."
+                 % (counts["approximate"], counts["mismatch"]), ""]
     return "\n".join(h), "\n".join(rows) + "\n", rec, mine, cited, names
 
 

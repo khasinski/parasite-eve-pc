@@ -1,44 +1,48 @@
 # The status column of docs/RE2_SCRIPT_COMMANDS.md: opcode, status, note (tab-separated).
 # matched: RE-Play's handler was compared with the decompiled one and does the same.
 # approximate: it does something close; the note says how it differs or that it hasn't been compared yet.
+# decompiled: RE2's own function runs, from the decompilation (pe_re_sce.c Sce_jmp_tbl); the note says what RE-Play supplies or guards.
 # Every command RE-Play handles needs a row (tests/pe_re2_decomp_test.c checks). Run tools/re2_decomp_tables.py after editing.
-0x00	matched
-0x01	matched
-0x02	matched
-0x03	matched
-0x04	matched
-0x05	approximate	door tasks are numbered 10-13 here
-0x06	matched
-0x07	matched
-0x08	matched	record size 2 (was 1 in RE-Play's reader)
-0x09	matched
-0x0A	matched	counts down as 16 bits and ends only at 0, so 0 waits 65536 frames
-0x0B	matched
-0x0C	matched
-0x0D	matched
-0x0E	matched
-0x0F	matched
-0x10	matched
-0x11	matched
-0x12	matched
-0x13	matched
-0x14	matched
-0x15	matched
-0x16	matched
-0x17	matched
-0x18	matched
-0x19	matched
-0x1A	matched
-0x1B	matched
-0x1C	matched
-0x1D	matched	patches the next command's bytes as the game does, by a copy of the record
-0x21	matched
-0x22	matched	0 clears, 1 sets, 7 flips, any other value does nothing (fixed: it used to set the flag)
-0x23	matched
-0x24	matched
-0x25	matched
-0x26	matched
-0x27	matched
+0x00	decompiled
+0x01	decompiled
+0x02	decompiled
+0x03	decompiled
+0x04	decompiled
+0x05	decompiled	a door's tasks 10-13 are kept as RE-Play's tasks 0-3
+0x06	decompiled
+0x07	decompiled
+0x08	decompiled	record size 2 (was 1 in RE-Play's reader)
+0x09	decompiled
+0x0A	decompiled	counts down as 16 bits and ends only at 0, so 0 waits 65536 frames
+0x0B	decompiled
+0x0C	decompiled	the voice and the message come from RE-Play's audio and text box
+0x0D	decompiled
+0x0E	decompiled
+0x0F	decompiled	the condition's terms run through the same checks; a term that yields counts as true
+0x10	decompiled
+0x11	decompiled
+0x12	decompiled	as While
+0x13	decompiled	the task ends if the cases run past the end of the script
+0x14	decompiled
+0x15	decompiled
+0x16	decompiled
+0x17	decompiled
+0x18	decompiled	a fourth nested call, or a procedure the script doesn't have, ends the task
+0x19	decompiled
+0x1A	decompiled
+0x1B	decompiled
+0x1C	decompiled
+0x1D	decompiled	writes into a copy of the script, kept with the room's run and made again each frame
+0x1E	decompiled
+0x1F	decompiled
+0x20	decompiled
+0x21	decompiled	the voice bit comes from RE-Play's audio
+0x22	decompiled	0 clears, 1 sets, 7 flips, any other value does nothing (fixed: it used to set the flag)
+0x23	decompiled	an operator past AND is false (RE2 returns whatever its register held)
+0x24	decompiled
+0x25	decompiled
+0x26	decompiled	dividing by 0 gives 0 (the console stops); shifts use the low 5 bits, as the console does
+0x27	decompiled	as Calc
 0x28	matched	the extreme battle mode has no use here
 0x29	matched	with 0x80 the camera number moves on and the picture and view stay (Bg_chg_flg cleared), until the next cut change
 0x2A	matched	Main.Bg_chg_flg is not kept; the camera change redraws the background anyway
@@ -57,7 +61,7 @@
 0x37	matched	box ins[1] + 1 keeps its low 7 Id bits and takes the record's top bits (pe_imp_re2_collision_set_id)
 0x38	approximate	records floor ins[1] on (mode 1 clears its 0x80) or off for the host; the bound is RE-Play's table, not the room's floor count
 0x39	approximate	Goto00_ck line for line, but Direction_ck goes through libgte catan, which the decomp lacks; RE-Play uses atan2 and can round one unit apart
-0x3A	approximate	Esp_call with the decompiled routines (pe_re_esp.c: ESP.C, ESP_R.C): steps, children, animation; differs: the player's, partner's and body parts' matrix is applied each frame instead of copied at the start, the ground is the floor level only, hits and banks 1 and 3 sounds are not run
+0x3A	decompiled	started only on a work RE-Play can place, else counted as skipped. Underneath, Esp_call with the decompiled routines (pe_re_esp.c: ESP.C, ESP_R.C): steps, children, animation; differs: the player's, partner's and body parts' matrix is applied each frame instead of copied at the start, the ground is the floor level only, hits and banks 1 and 3 sounds are not run
 0x3B	matched	as Aot_set, 32 bytes
 0x3C	matched
 0x3D	matched	Load_member_branch: byte fields read 0-255, unsigned ones 0-65535, cut to a word
@@ -75,15 +79,15 @@
 0x49	matched	world position from the parent, then Cdir from the record
 0x4A	matched	Routine 4 with step ins[1], Routine_2 and _3 and Sce_free0 and 1 cleared
 0x4B	approximate	zones follow the swap; RE2 leaves no switch zones after swapping away the current camera until the next camera change, which is not followed
-0x4C	matched	ESP.C Esp_kill: id, type and the Get_matrix matrix (a position matches every work no)
+0x4C	decompiled	ESP.C Esp_kill: id, type and the Get_matrix matrix (a position matches every work no)
 0x4D	approximate	record layout matches; drawn only in a door's scene (pe_re_door), as the door file's model Model_no (DOOR.C Door_model_init: its triangle object; DoorSort draws no quads); Be_flg as given, Sound_flg for attr2 0x800, the 0x100 ramp and the 0x400 layer change as Door_Trans and DoorSort; not copied: 0x2000's z scale, 0x20's subdivision
 0x4E	approximate	the zone as Aot_set; a taken item's flag (Item_flg, Item_flg2 from stage 5) stops the pickup when checked rather than clearing the zone's Id; the item's object model (byte 0x14, action byte 0x15) is not hidden here
 0x4F	matched	the answer byte 1 for a match, 1 ^ it otherwise; the 16-bit mask against the held keys (an answer byte of 2 or more, not seen in scripts, would mean a stop in RE2)
 0x50	matched	as Sce_key_ck against the keys pressed this frame
 0x51	approximate	channel and command from the low nibbles as SND.C Snd_bgm_ctr (play, stop, replay, pause, fade out; channels past 2 skipped), and the master volume byte (idx 0) as the song's gain, the main VAB's for channel 0 and the sub VAB's for 1 and 2; a program's volume and the pan bytes have nothing to act on in a recorded song, and fade out stops at once
-0x52	matched	ESP.C Esp_ctrl sets Routine0, which the ported ESP_R.C routines then run (pe_re_esp.c)
+0x52	decompiled	ESP.C Esp_ctrl sets Routine0, which the ported ESP_R.C routines then run (pe_re_esp.c)
 0x53	matched	Fade_set then Fade_adjust as Sce_fade_set: blend byte 2, mask byte 3 (4 red, 2 green, 1 blue), step at 4, brightness 0 or, falling, the step + 0x8000; stepped as System_trans. Fades 0 and 1 draw over the picture and under the actors (pOt2), 2 and 3 over everything (pOt0)
-0x54	approximate	Esp_call3D with Cdir from the second vector, run as Sce_espr_on (0x3A says how it differs)
+0x54	decompiled	recorded for the renderer, and started only on a work RE-Play can place. Underneath, Esp_call3D with Cdir from the second vector, run as Sce_espr_on (0x3A says how it differs)
 0x55	matched	Calc_branch on the word at the field: a byte field carries into the next byte (Routine_0 to 3 into each other and Id, At_obj_no into At_sce_no); the player's change moves her
 0x56	matched	as Member_calc, from a work variable
 0x57	matched	Snd_bgm_tbl_set: row nroom[ins[3] - 1] (PANVT read past its end), entry ins[2]
@@ -97,8 +101,8 @@
 0x61	matched	first zone leaving camera ins[1] as Cut_replace left it, ins[2] records on
 0x62	matched	the item's whole stack goes and the rest move up (Sort_item), on RE-Play's pocket list
 0x63	matched	stack stores only
-0x64	approximate	Esp_call2: Id2 ins[1], DirY the unsigned word; as Sce_espr_on
-0x65	matched	ESP.C Esp_kill2: Id2, which is 0 for sprites not started by a *2 call
+0x64	decompiled	as Sce_espr_on; Esp_call2 takes Id2 ins[1] and DirY as the unsigned word
+0x65	decompiled	ESP.C Esp_kill2: Id2, which is 0 for sprites not started by a *2 call
 0x66	approximate	any work, a toggle as SCE2.C's swap of the routine word with 0x1404; RE-Play keeps a stop flag rather than the routine word
 0x67	matched	as Aot_set; the four points come from the importer's zone
 0x68	matched	as Door_aot_set, 40 bytes; the four points come from the importer's zone
@@ -114,7 +118,7 @@
 0x72	approximate	Bow_3D direction ported; a part parent (Sup_no bit 7) uses the whole body
 0x73	matched	the plane kept and STAT_MIRROR_MATRIX (status bit 16) set; Set_room's mask clears it on the next room
 0x74	matched	Fade_adjust: the fade's brightness to the s16 at 2
-0x75	approximate	Esp_call3D2: Id2 ins[1]; as Sce_espr3d_on
+0x75	decompiled	as Sce_espr3d_on; Esp_call3D2 takes Id2 ins[1]
 0x76	approximate	through RE-Play's pocket list (pe_re_give, count byte 2); Set_item's own rules and the item picture read are not followed
 0x77	matched	line_mode_set: ordering table ins[1], priority
 0x78	matched	line_trans per line this frame; a slide right does nothing
@@ -125,7 +129,7 @@
 0x7F	matched	light byte 2's colour of cut byte 1 to bytes 3-5
 0x80	matched	a toggle: the first scales the effects' volume to byte 1 percent, the next puts it back (Sce.Se_vol, cleared per room)
 0x81	matched	the comparisons as SCE2.C, on the rounds loaded in the weapon in hand (the host's held_rounds: Aya's own gun or a carried RE2 gun), 0 with nothing in hand as St.Equip_item_no's 0x80; a host without held_rounds counts its own gun as 1
-0x82	matched	matrix as Get_matrix gives it; kind 6 is Esp_kill_all
+0x82	decompiled	matrix as Get_matrix gives it; kind 6 is Esp_kill_all
 0x83	approximate	through the host: full life and the poison gone, as Life = Max_life and both poison counters 0
 0x84	approximate	the host opens its map on ins[1]; RE2's door-demo fade out and Stop_bak are not followed
 0x85	matched	SCA.C Sca_ck_line ported, with Flg (ins[3]) checking the walls' height

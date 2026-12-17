@@ -5,6 +5,7 @@
 #include <math.h>
 
 #include "pe_re_scd.h"
+#include "pe_re_sce.h"
 #include "pe_re2_decomp.h"
 #include "pe_re_zone.h"
 #include "pe_imp_rdt.h"
@@ -293,23 +294,19 @@ static void member_calc(Vm *vm, const PeReScdTask *t, unsigned m, int op, int b)
 static void task_start(PeReScdTask *t, uint32_t pc) {      /* Event_init */
     t->status = pc != 0;
     t->ifel[0] = -1, t->loop[0] = -1;
+    t->sp = (int8_t)(t->sub * 8);                          /* pS_SP = Stack[Sub_ctr] */
     t->work = 0;
     memset(t->spd, 0, sizeof t->spd);
     t->pc = pc;
 }
 
-static void exec_task(Vm *vm, unsigned level, unsigned proc) {   /* Event_exec: 10 and up = the first free 2-9 */
-    if (vm->door) {                                    /* the door's own: 14 and up = the first free 10-13 */
-        if (level >= 14)
-            for (level = 10; vm->run->task[level - 10].status && level != 13; level++) {}
-        if (level < 10 || level > 13) return;
-        level -= 10;
-    } else if (level >= PE_RE_TASKS)
-        for (level = 2; vm->run->task[level].status && level != PE_RE_TASKS - 1; level++) {}
-    PeReScdTask *t = &vm->run->task[level];
-    memset(t, 0, sizeof *t);
-    task_start(t, proc_start(vm, 1, proc));
-    t->proc = (int16_t)proc;
+static PeReSce sce_of(Vm *vm, PeReSceHost *h, PeReEspHost *esp);
+
+static void exec_task(Vm *vm, unsigned level, unsigned proc) {   /* SCE0.C Event_exec (pe_re_sce.c) */
+    PeReSceHost h;
+    PeReEspHost esp;
+    const PeReSce sce = sce_of(vm, &h, &esp);
+    pe_re_sce_exec(&sce, level, proc);
 }
 
 static void live(Vm *vm, uint32_t at) {
@@ -584,17 +581,6 @@ static int body_joint(unsigned attachment) {
     return (who == 0x80 || who == 0xa0) && part < 15 ? joint[part] : -1;
 }
 
-/* SCE2.C Get_matrix: whether two (work kind, work no) pairs name the same matrix, as Esp_kill,
- * Esp_ctrl and Sce_espr_task compare them. Kind 0 is GsIDMATRIX whatever the no; the player (1)
- * and partner (2) ignore the no; enemies (3) and objects (4) use it. A part kind (0x80 bit) is
- * that work's part kind & 0x1F, and only the enemy's (0xC0) uses the no. */
-static int same_matrix(unsigned ka, unsigned na, unsigned kb, unsigned nb) {
-    ka &= 0xFF, kb &= 0xFF, na &= 0xFF, nb &= 0xFF;
-    if (ka != kb) return 0;
-    if (ka & 0x80) return (ka & 0x60) != 0x40 || na == nb;
-    return ka <= 2 || na == nb;
-}
-
 /* ESP.C's effects (pe_re_esp.c) see the room through these; ctx is the Vm. */
 
 /* pEspdt[id] and pEspmv[id]: the room's own effect `id`, else the common bank's (CORE00.ESP) with
@@ -730,21 +716,6 @@ static void esp_move(Vm *vm) {
     pe_re_esp_move(&vm->run->esp, &h, vm->flags && pe_re_flag(vm->flags, PE_RE_FG_STOP, 3));
 }
 
-/* Sce_espr_on, on2, Sce_espr3d_on and on2: Esp_call* with bit (D0 << 24) | (D0 >> 8 << 16) | Bit
- * on Get_matrix(kind, no). Whether that matrix is one RE-Play has; 0xFF from Esp_call when the effect
- * or a free slot isn't there. */
-static int esp_start(Vm *vm, int variant, const uint8_t *ins, unsigned kind, unsigned no, uint32_t dir,
-                     const uint8_t *svec, const uint8_t *dsv) {
-    if (!esp_follows(kind & 0xFF, no & 0xFF) && kind != 0 && kind != 3 && kind != 4) return -1;
-    const uint32_t d0 = le16(ins + 2);
-    const uint32_t bit = (d0 & 0xFF) << 24 | (d0 >> 8) << 16 | le16(ins + 6);
-    const int16_t sv[3] = {s16(svec), s16(svec + 2), s16(svec + 4)};
-    int16_t dv[3] = {0, 0, 0};
-    if (dsv) dv[0] = s16(dsv), dv[1] = s16(dsv + 2), dv[2] = s16(dsv + 4);
-    const PeReEspHost h = esp_host(vm);
-    return pe_re_esp_call(&vm->run->esp, &h, variant, bit, dir, pe_re_esp_mat(kind, no), sv, dsv ? dv : NULL) == 0xFF ? -1 : 0;
-}
-
 /* G.Random, which EM_SUB.C Rnd steps: seeded once (MAIN.C 0xD2706CA4, kept to its 16 bits) and carried
  * from room to room in the effect pool, which the effects step as well. */
 static uint16_t s_g_random = (uint16_t)0xD2706CA4u;
@@ -774,20 +745,6 @@ static void release_player(PeReScdRun *r) {
     r->pl_motion[0] = (PeReSceneMotion){0};
 }
 
-/* While_main: the first term, then "s16 and(0) / or, the next term" up to `len` bytes on */
-static int conditions(Vm *vm, PeReScdTask *t, uint32_t len) {
-    const uint32_t end = t->pc + len;
-    int ok = step(vm, t) != FALSE_COND;
-    while (t->pc < end && t->status && vm->budget-- > 0) {
-        const int logic = s16(vm->rdt + t->pc);
-        t->pc += 2;
-        const int term = step(vm, t) != FALSE_COND;
-        ok = logic ? (ok | term) : (ok & term);
-    }
-    t->pc = end;
-    return ok;
-}
-
 /* One instruction: CONTINUE, YIELD (this task is done for the frame), or FALSE_COND (a condition) */
 static int step(Vm *vm, PeReScdTask *t) {
     if (t->pc >= vm->size) { t->status = 0; return YIELD; }
@@ -811,149 +768,6 @@ static int step(Vm *vm, PeReScdTask *t) {
     const int s = t->sub, l = *loop;
     vm->run->executed++;
     switch (code) {
-    case OP_NOP: case 0x1E: case 0x1F: case 0x20:          /* SCE1.C Nop: 0x1E-0x20 are Nop too in SCE0.C Sce_jmp_tbl */
-        t->pc += 1;
-        return CONTINUE;
-    case OP_EVT_END: case OP_RETURN:                       /* SCE1.C Evt_end, Return: back to the gosub, or the task ends */
-        if (t->sub > 0) { t->sub--; t->pc = t->ret[t->sub]; return CONTINUE; }
-        t->status = 0;
-        return YIELD;
-    case OP_EVT_NEXT: t->pc += 1; return YIELD;   /* SCE1.C Evt_next */
-    case OP_EVT_CHAIN: task_start(t, proc_start(vm, 1, ins[3])); return CONTINUE;   /* SCE1.C Evt_chain */
-    case OP_EVT_EXEC: t->pc += 4; exec_task(vm, ins[1], ins[3]); return CONTINUE;   /* SCE1.C Evt_exec */
-    case OP_EVT_KILL: {                                    /* SCE1.C Evt_kill: a door's script names its tasks 10-13 */
-        const unsigned k = vm->door ? ins[1] - 10u : ins[1];
-        if (k < (vm->door ? 4u : PE_RE_TASKS)) vm->run->task[k].status = 0;
-        t->pc += 2;
-        return CONTINUE;
-    }
-    case OP_GOSUB: {   /* SCE1.C Gosub */
-        const uint32_t to = proc_start(vm, 1, ins[1]);
-        t->pc += 2;
-        if (!to || t->sub + 1 >= PE_RE_LEVELS) return CONTINUE;
-        t->ret[t->sub] = t->pc;
-        t->sub++;
-        t->ifel[t->sub] = -1, t->loop[t->sub] = -1;
-        t->pc = to;
-        return CONTINUE;
-    }
-    case OP_IF:   /* SCE1.C Ifel_ck */
-        t->pc += 4;
-        if (*ifel < 7) t->ifend[s][++*ifel] = t->pc + le16(ins + 2);
-        return CONTINUE;
-    case OP_ELSE:                                           /* SCE1.C Else_ck: the true branch ran: past the else's block */
-        if (*ifel >= 0) (*ifel)--;
-        t->pc += le16(ins + 2);
-        return CONTINUE;
-    case OP_ENDIF:   /* SCE1.C Endif */
-        if (*ifel >= 0) (*ifel)--;
-        t->pc += 2;
-        return CONTINUE;
-    case OP_SLEEP:                                          /* SCE1.C Sleep: then sleeping counts the frames down */
-        t->pc += 1;
-        if (l < 3) t->lcnt[s][++*loop] = (int16_t)le16(ins + 2);
-        return CONTINUE;
-    case OP_SLEEPING: {   /* SCE1.C Sleeping: the count wraps as 16 bits and ends only at 0, so 0 waits 65,536 frames */
-        if (l >= 0) t->lcnt[s][l] = (int16_t)(uint16_t)((uint16_t)t->lcnt[s][l] - 1u);
-        if (l < 0 || t->lcnt[s][l] == 0) { t->pc += 3; if (l >= 0) (*loop)--; }
-        return YIELD;
-    }
-    case OP_WSLEEP: if (l < 3) (*loop)++; t->pc += 1; return CONTINUE;   /* SCE1.C Wsleep */
-    case OP_WSLEEPING:                                      /* SCE1.C Wsleeping: until the message is gone and the voice ends */
-        if (!(vm->host && vm->host->talking && vm->host->talking(vm->host->ctx)) && !voice_playing(vm)) {
-            t->pc += 1;
-            if (l >= 0) (*loop)--;
-        }
-        return YIELD;
-    case OP_FOR: case OP_FOR2: {   /* SCE1.C For, For2 */
-        const int count = code == OP_FOR ? s16(ins + 4) : vm->flags->work[ins[5]];
-        const int brk = s16(ins + 2);
-        if (count && l < 3) {
-            (*loop)++;
-            t->lcnt[s][*loop] = (int16_t)count;
-            t->pc += 6;
-            t->lbreak[s][*loop] = (uint32_t)((int32_t)t->pc + brk), t->lstack[s][*loop] = t->pc;
-            t->loop_if[s][*loop] = *ifel;
-        } else {
-            t->pc = (uint32_t)((int32_t)t->pc + 6 + brk);
-        }
-        return CONTINUE;
-    }
-    case OP_NEXT:   /* SCE1.C Next */
-        if (l >= 0 && --t->lcnt[s][l]) t->pc = t->lstack[s][l];
-        else { t->pc += 2; if (l >= 0) (*loop)--; }
-        return CONTINUE;
-    case OP_WHILE:   /* SCE1.C While */
-        if (l >= 3) { t->status = 0; return YIELD; }
-        (*loop)++;
-        t->lstack[s][*loop] = t->pc;                        /* ewhile comes back to the while itself */
-        t->pc += 4;
-        t->lbreak[s][*loop] = (uint32_t)((int32_t)t->pc + s16(ins + 2));
-        t->loop_if[s][*loop] = *ifel;
-        if (!conditions(vm, t, ins[1])) { t->pc = t->lbreak[s][*loop]; (*loop)--; }
-        return CONTINUE;
-    case OP_EWHILE:   /* SCE1.C Ewhile */
-        if (l >= 0) { t->pc = t->lstack[s][l]; (*loop)--; } else t->pc += 2;
-        return CONTINUE;
-    case OP_DO:   /* SCE1.C Do */
-        if (l >= 3) { t->status = 0; return YIELD; }
-        (*loop)++;
-        t->pc += 4;
-        t->lstack[s][*loop] = t->pc, t->lbreak[s][*loop] = (uint32_t)((int32_t)t->pc + s16(ins + 2));
-        t->loop_if[s][*loop] = *ifel;
-        return CONTINUE;
-    case OP_EDWHILE:   /* SCE1.C Edwhile */
-        t->pc += 2;
-        if (conditions(vm, t, ins[1]) && l >= 0) t->pc = t->lstack[s][l];
-        else if (l >= 0) (*loop)--;
-        return CONTINUE;
-    case OP_SWITCH: {   /* SCE1.C Switch */
-        if (l >= 3) { t->status = 0; return YIELD; }
-        (*loop)++;
-        uint32_t p = t->pc + 4;
-        t->lbreak[s][*loop] = p + le16(ins + 2), t->loop_if[s][*loop] = *ifel;
-        const int v = vm->flags->work[ins[1]];
-        for (int guard = 0; p + 6 <= vm->size && guard < 256; guard++) {
-            const uint8_t c = vm->rdt[p];
-            if (c == OP_DEFAULT) { p += 2; break; }
-            if (c == OP_ESWITCH) { (*loop)--; p += 2; break; }
-            const uint32_t ofs = le16(vm->rdt + p + 2);
-            const int val = s16(vm->rdt + p + 4);
-            p += 6;
-            if (v == val) break;
-            p += ofs;
-        }
-        t->pc = p;
-        return CONTINUE;
-    }
-    case OP_CASE: t->pc += 6; return CONTINUE;   /* SCE1.C Case */
-    case OP_DEFAULT: t->pc += 2; return CONTINUE;   /* SCE1.C Default */
-    case OP_ESWITCH: if (l >= 0) (*loop)--; t->pc += 2; return CONTINUE;   /* SCE1.C Eswitch */
-    case OP_GOTO:   /* SCE1.C Goto */
-        *ifel = (int8_t)ins[1], *loop = (int8_t)ins[2];
-        if (*ifel > 7) *ifel = 7;
-        if (*loop > 3) *loop = 3;
-        t->pc = (uint32_t)((int32_t)t->pc + s16(ins + 4));
-        return CONTINUE;
-    case OP_BREAK:   /* SCE1.C Break */
-        if (l >= 0) { t->pc = t->lbreak[s][l]; *ifel = t->loop_if[s][l]; (*loop)--; } else t->pc += 2;
-        return CONTINUE;
-    case OP_CK: {   /* SCE1.C Ck */
-        t->pc += 4;
-        const int flag = ins[1] == PE_RE_FG_STATUS && ins[2] == PE_RE_STAT_XA_VOICE
-            ? voice_playing(vm) : pe_re_flag(vm->flags, ins[1], ins[2]);
-        return flag == (ins[3] != 0) ? CONTINUE : FALSE_COND;
-    }
-    case OP_SET:                                            /* SCE1.C Set: 0 clears, 1 sets, 7 flips; others do nothing */
-        if (ins[3] <= 1 || ins[3] == 7)
-            pe_re_flag_set(vm->flags, ins[1], ins[2], ins[3] == 7 ? !pe_re_flag(vm->flags, ins[1], ins[2]) : ins[3]);
-        t->pc += 4;
-        return CONTINUE;
-    case OP_CMP: t->pc += n; return compare(vm->flags->work[ins[2]], ins[3], s16(ins + 4)) ? CONTINUE : FALSE_COND;   /* SCE1.C Cmp */
-    case OP_SAVE: vm->flags->work[ins[1]] = s16(ins + 2); t->pc += n; return CONTINUE;   /* SCE1.C Save */
-    case OP_COPY: vm->flags->work[ins[1]] = vm->flags->work[ins[2]]; t->pc += n; return CONTINUE;   /* SCE1.C Copy */
-    case OP_CALC: vm->flags->work[ins[3]] = calc(vm->flags->work[ins[3]], ins[2], s16(ins + 4)); t->pc += n; return CONTINUE;   /* SCE1.C Calc */
-    case OP_CALC2: vm->flags->work[ins[2]] = calc(vm->flags->work[ins[2]], ins[1], vm->flags->work[ins[3]]); t->pc += n; return CONTINUE;   /* SCE1.C Calc2 */
     case OP_KEEP_ITEM_CK:   /* SCE2.C Keep_Item_ck */
         t->pc += n;
         return vm->host && vm->host->has && vm->host->has(vm->host->ctx, ins[1]) ? CONTINUE : FALSE_COND;
@@ -1030,17 +844,6 @@ static int step(Vm *vm, PeReScdTask *t) {
             else if (r->cut_to[k] == b) r->cut_to[k] = a;
         }
         for (int k = 0; k < 256; k++) r->cut_from[r->cut_to[k]] = (uint8_t)k;
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_WORK_COPY: {                                   /* SCE1.C Work_copy: a work value into the script, ins[2] bytes past this */
-        PeReScdRun *r = vm->run;
-        const uint32_t at = t->pc + 4 + ins[2];
-        const int k = patch_slot(r, at);
-        if (r->patch[k].at == at || (!r->patch[k].at && r->npatch < PE_RE_PATCHES - 1)) {
-            if (!r->patch[k].at) r->npatch++;
-            r->patch[k].at = at, r->patch[k].value = vm->flags->work[ins[1]], r->patch[k].wide = ins[3] != 0;
-        }
         t->pc += n;
         return CONTINUE;
     }
@@ -1401,23 +1204,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_ESPR_ON:   /* SCE2.C Sce_espr_on: Esp_call(bit, dir_y, Get_matrix(ins[4], ins[5]), svec) */
-    case OP_ESPR_ON2:   /* SCE2.C Sce_espr_on2: Esp_call2, Id2 ins[1] and dir_y the unsigned word */
-        if (esp_start(vm, code == OP_ESPR_ON2 ? PE_RE_ESP_CALL2 : PE_RE_ESP_CALL, ins, ins[4], ins[5],
-                      code == OP_ESPR_ON2 ? le16(ins + 14) << 16 | ins[1] : (uint32_t)(int32_t)s16(ins + 14),
-                      ins + 8, NULL)) goto unsupported;
-        t->pc += n;
-        return CONTINUE;
-    case OP_ESPR_KILL: {   /* SCE2.C Sce_espr_kill: ESP.C Esp_kill(id, type, Get_matrix(ins[3], ins[4])) */
-        const PeReEspMat m = pe_re_esp_mat(ins[3], ins[4]);
-        pe_re_esp_kill(&vm->run->esp, ins[1], ins[2], &m);
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_ESPR_KILL2:   /* SCE2.C Sce_espr_kill2: ESP.C Esp_kill2, by Id2 (0 for all but the *2 calls') */
-        pe_re_esp_kill2(&vm->run->esp, ins[1]);
-        t->pc += n;
-        return CONTINUE;
     case OP_DIR_CK: {                                      /* SCE1.C Dir_ck: the work faces a point (work_copy may fill it) */
         const int x = *member(vm, t, PE_RE_MEMBER_POS_X), z = *member(vm, t, PE_RE_MEMBER_POS_Z);
         const int ok = facing(x, z, *member(vm, t, PE_RE_MEMBER_CDIR_Y), s16(ins + 2), s16(ins + 4), s16(ins + 6));
@@ -1446,7 +1232,6 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_POISON_CK:                                     /* SCE2.C Poison_ck: Poison_timer running */
         t->pc += n;
         return vm->host && vm->host->poisoned && vm->host->poisoned(vm->host->ctx) ? CONTINUE : FALSE_COND;
-    case OP_BREAK_POINT: t->pc += n; return CONTINUE;   /* SCE1.C Break_point */
     case OP_FADE_SET:                                      /* SCE2.C Sce_fade_set through MAIN.C Fade_set: */
         if (ins[1] < PE_RE_FADES) {                        /* fade ins[1], blend ins[2], mask ins[3], step */
             PeReFade *f = &vm->run->fade[ins[1]];          /* s16 at 4: rising from 0, or falling from the top */
@@ -1688,44 +1473,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_ESPR_CONTROL: {                                /* SCE2.C Sce_espr_control: ESP.C Esp_ctrl */
-        PeReScdRun *r = vm->run;                           /* id ins[1], type ins[2], routine ins[3], work ins[4..5] */
-        memcpy(r->looks.espr_ctrl, ins + 1, 5);
-        r->looks.espr_ctrls++;
-        const PeReEspMat m = pe_re_esp_mat(ins[4], ins[5]);
-        pe_re_esp_ctrl(&r->esp, ins[1], ins[2], ins[3], &m);
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_ESPR_TASK: {                                   /* SCE2.C Sce_espr_task: kill the sprites on work */
-        PeReScdRun *r = vm->run;                           /* ins[1], ins[2], or all of them (WORK_TYPE_ALL, 6) */
-        const int all = ins[1] == 6;
-        if (all) pe_re_esp_kill_all(&r->esp);
-        else pe_re_esp_kill_on(&r->esp, pe_re_esp_mat(ins[1], ins[2]));
-        int kept = 0;
-        for (int i = 0; i < r->looks.nespr3d; i++)
-            if (!all && !same_matrix(r->looks.espr3d[i].kind, (uint8_t)r->looks.espr3d[i].target, ins[1], ins[2]))
-                r->looks.espr3d[kept++] = r->looks.espr3d[i];
-        r->looks.nespr3d = kept;
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_ESPR3D_ON: case OP_ESPR3D_ON2: {               /* SCE2.C Sce_espr3d_on, Sce_espr3d_on2: a 3D sprite */
-        PeReLooks *lk = &vm->run->looks;
-        if (lk->nespr3d == PE_RE_ESPR3D) memmove(lk->espr3d, lk->espr3d + 1, sizeof lk->espr3d - sizeof *lk->espr3d), lk->nespr3d--;
-        PeReEspr3d *e = &lk->espr3d[lk->nespr3d++];
-        *e = (PeReEspr3d){.on2 = code == OP_ESPR3D_ON2, .arg = ins[1], .kind = ins[4], .target = (int8_t)ins[5],
-                          .d0 = (uint16_t)le16(ins + 2), .bit = (uint16_t)le16(ins + 6), .dir_y = s16(ins + 20)};
-        for (int k = 0; k < 3; k++) e->pos[k] = s16(ins + 8 + 2 * k), e->pos2[k] = s16(ins + 14 + 2 * k);
-        /* ESP.C Esp_call3D / 3D2: Esp_call's start at pos on the work, plus pos2 as the effect's Cdir
-         * (its turn when drawn flat); 3D2 tags it with Id2 ins[1]. An effect the room doesn't have is
-         * only recorded. */
-        esp_start(vm, code == OP_ESPR3D_ON2 ? PE_RE_ESP_CALL3D2 : PE_RE_ESP_CALL3D, ins, ins[4], ins[5],
-                  code == OP_ESPR3D_ON2 ? le16(ins + 20) << 16 | ins[1] : (uint32_t)(int32_t)s16(ins + 20),
-                  ins + 8, ins + 14);
-        t->pc += n;
-        return CONTINUE;
-    }
     case OP_VIB_SET0: case OP_VIB_SET1: case OP_VIB_FADE_SET: {   /* SCE2.C Vib_set0, Vib_set1, Vib_fade_set, which call PAD.C Pad_vib_set0/1, Pad_vib_fade_set */
         const int fade = code == OP_VIB_FADE_SET, motor = code != OP_VIB_SET0;
         const int time = le16(ins + (fade ? 4 : 2)), delay = le16(ins + (fade ? 6 : 4));
@@ -1758,28 +1505,44 @@ static int step(Vm *vm, PeReScdTask *t) {
     }
 }
 
-/* Sce_scheduler_main: every task in order, each until it yields */
-static void schedule(Vm *vm) {
-    vm->run->waiting = 0;
-    for (int k = 0; k < PE_RE_TASKS; k++) {
-        PeReScdTask *t = &vm->run->task[k];
-        int own = BUDGET_TASK;
-        while (t->status && vm->budget > 0 && !vm->run->movie_request) {
-            if (own-- <= 0) { vm->run->stopped++; break; }
-            vm->budget--;
-            const int r = step(vm, t);
-            if (r == CONTINUE) continue;
-            if (r == YIELD) {
-                if (vm->run->movie_request) vm->run->movie_task = (unsigned)k + 1;
-                break;
-            }
-            if (t->ifel[t->sub] < 0) break;                 /* outside any if: on next frame */
-            t->pc = t->ifend[t->sub][t->ifel[t->sub]--];    /* to the end of its if block */
-        }
-        vm->run->waiting += t->status != 0;
-    }
+/* What pe_re_sce.c runs RE2's functions with: RE-Play's own handler for a command still here (step),
+ * and the room as the rest of RE-Play sees it. */
+static int sce_step(void *ctx, PeReScdTask *t) { return step(ctx, t); }
+static int sce_voice(void *ctx) { return voice_playing(ctx); }
+static int sce_talking(void *ctx) {
+    const Vm *vm = ctx;
+    return vm->host && vm->host->talking && vm->host->talking(vm->host->ctx);
+}
+/* Get_matrix's work: one RE-Play places effects on (pe_re_scd_effects), the identity (0), an enemy (3)
+ * or an object (4); an effect on any other isn't started (it counts as skipped) */
+static int sce_matrix(void *ctx, unsigned kind, unsigned no) {
+    (void)ctx;
+    return esp_follows(kind & 0xFF, no & 0xFF) || kind == 0 || kind == 3 || kind == 4;
+}
+static void sce_skipped(void *ctx, unsigned code) {
+    Vm *vm = ctx;
+    code &= 0xFF;
+    if (!vm->run->skipped++) vm->run->first_skipped = (uint8_t)code;
+    if (vm->run->skipped_by_op[code] < 0xFFFF) vm->run->skipped_by_op[code]++;
+    pe_re_scd_skips[code]++;
 }
 
+static PeReSce sce_of(Vm *vm, PeReSceHost *h, PeReEspHost *esp) {
+    *esp = esp_host(vm);
+    *h = (PeReSceHost){vm, sce_step, sce_voice, sce_talking, sce_matrix, sce_skipped, esp};
+    return (PeReSce){.script = vm->rdt, .size = vm->size, .cscd = vm->run->sec[1], .cscd_len = vm->run->len[1],
+                     .door = vm->door, .run = vm->run, .flags = vm->flags, .host = h, .budget = &vm->budget,
+                     .task_budget = BUDGET_TASK};
+}
+
+/* SCE0.C Sce_scheduler_main, or DOOR.C Door_scheduler_main in a door: every task in order, each until
+ * it yields, as RE2's own text (pe_re_sce.c) */
+static void schedule(Vm *vm) {
+    PeReSceHost h;
+    PeReEspHost esp;
+    const PeReSce sce = sce_of(vm, &h, &esp);
+    pe_re_sce_schedule(&sce);
+}
 static void work_clr(PeReFlags *f) {                       /* Sce_work_clr */
     for (int i = PE_RE_WORK_F_ATARI; i <= PE_RE_WORK_GET_ID; i++) f->work[i] = -1;
     memset(f->bits[PE_RE_FG_USE], 0, sizeof f->bits[PE_RE_FG_USE]);

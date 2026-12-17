@@ -268,6 +268,10 @@ typedef struct {
     uint32_t ifend[PE_RE_LEVELS][8];
     uint32_t lstack[PE_RE_LEVELS][4], lbreak[PE_RE_LEVELS][4];
     int16_t lcnt[PE_RE_LEVELS][4];
+    /* SCE_TASK's other fields, for pe_re_sce.c, which runs RE2's own handlers on the task */
+    uint8_t routine0, level;                   /* Routine0, Task_level */
+    int8_t sp;                                 /* pS_SP, as an index into ifend (Stack) counted from ifend[0][0] */
+    uint32_t r_no_bak;                         /* R_no_bak */
 } PeReScdTask;
 
 /* MAIN.C's four screen fades (Main.Fade): a full-screen tile whose brightness (Kido, 0 to 0x7FFF; below 0

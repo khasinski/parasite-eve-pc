@@ -386,7 +386,19 @@ citations in line with it. The game itself is still Capcom's.
       The walk's ripples were already there (`player_wade`).
 - [ ] Work through the remaining approximate commands (the notes in
       RE2_SCRIPT_COMMANDS.md say how each differs).
-- [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.
+- [x] Run the decompiled handlers behind an adapter (2026-12-17): `pe_re_play/pe_re_sce.c`
+      holds SCE0.C's Sce_scheduler_main (and DOOR.C's Door_scheduler_main for tasks
+      10-13), SCE1.C's Event_init / Event_exec and 48 command functions as
+      decompiled, in RE2's Sce_jmp_tbl: control flow (if/else, sleep, for, while,
+      do, switch, goto, gosub, break, events), flags (Ck, Set, Cmp), work (Save,
+      Copy, Calc, Calc2, Work_copy) and SCE2.C's Sce_espr_* effects. Commands not in
+      the table run RE-Play's own case in `pe_re_scd.c` (`PeReSceHost.step`); door
+      Aot and model sets stay there. HOST lines mark the differences: Wsleeping asks
+      the host about voice, division by zero gives 0, loops and switches can't run
+      off the script, and a command too short to fit does what RE-Play's reader did.
+      Adding a command: paste its function and add its line to Sce_jmp_tbl;
+      `test-re2-decomp` checks the table against the names and statuses.
+- [ ] Move the rest of the commands to RE2's own functions, Mr. X and the Alligator last.
       Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
       pool of 96 and all 96 ESP_R.C move routines are ported in
       `pe_re_play/pe_re_esp.c`, from the decompilation's text, behind

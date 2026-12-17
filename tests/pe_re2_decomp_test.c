@@ -7,7 +7,10 @@
  *   - every RE-Play opcode in pe_re_scd.c is one of the decompilation's;
  *   - every case in pe_re_scd.c names, in its comment, the decompiled file and function of each
  *     opcode it handles ("FILE.C Name");
- *   - every opcode RE-Play handles is marked matched or approximate in tools/re2_command_status.tsv.
+ *   - every entry of pe_re_sce.c's Sce_jmp_tbl runs the decompiled function named for its opcode, and
+ *     pe_re_scd.c has no case of its own for it;
+ *   - every opcode RE-Play handles is marked in tools/re2_command_status.tsv: decompiled (RE2's own
+ *     function runs, Sce_jmp_tbl), matched or approximate (RE-Play's own case).
  *
  * Usage: test-re2-decomp <source root> */
 #undef NDEBUG
@@ -87,7 +90,7 @@ static void sizes(const char *root) {
     free(s);
 }
 
-static unsigned char handled[PE_RE2_OP_COUNT];
+static unsigned char handled[PE_RE2_OP_COUNT];   /* 1: a case in pe_re_scd.c, 2: Sce_jmp_tbl in pe_re_sce.c */
 
 static void cases(const char *root) {
     char *s = slurp(root, "mods/pe_re_play/pe_re_scd.c");
@@ -149,11 +152,43 @@ static void cases(const char *root) {
     free(s);
 }
 
-/* tools/re2_command_status.tsv: every command RE-Play handles is marked matched or approximate */
+/* pe_re_sce.c's Sce_jmp_tbl: "[PE_RE2_OP_X] = Function," for RE2's function of opcode X, defined there */
+static void table(const char *root) {
+    char *s = slurp(root, "mods/pe_re_play/pe_re_sce.c");
+    const char *p = strstr(s, "static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =");
+    CHECK(p, "pe_re_sce.c: Sce_jmp_tbl not found");
+    if (p) p = strchr(p, '{');
+    unsigned entries = 0;
+    for (const char *end = p ? strstr(p, "};") : NULL; p && end && (p = strstr(p, "[PE_RE2_OP_")) && p < end; ) {
+        const char *nm = p + 1;
+        const size_t n = ident(nm);
+        const int op = op_of(nm, n);
+        const char *f = p + 1 + n;
+        while (*f == ']' || *f == ' ' || *f == '=') f++;
+        const size_t fl = ident(f);
+        p = f + fl;
+        CHECK(op >= 0, "pe_re_sce.c: Sce_jmp_tbl names %.*s, not a decompiled opcode", (int)n, nm);
+        if (op < 0) continue;
+        CHECK(strlen(k_names[op]) == fl && !memcmp(f, k_names[op], fl),
+              "pe_re_sce.c: Sce_jmp_tbl[0x%02X] is %.*s, the decompilation's is %s", op, (int)fl, f, k_names[op]);
+        char def[96];
+        snprintf(def, sizeof def, "ULONG %s(", k_names[op]);
+        CHECK(strstr(s, def), "pe_re_sce.c: %s isn't defined there", k_names[op]);
+        CHECK(handled[op] != 1, "0x%02X %s: both Sce_jmp_tbl and a case in pe_re_scd.c handle it", op, k_names[op]);
+        CHECK(handled[op] != 2, "pe_re_sce.c: Sce_jmp_tbl[0x%02X] given twice", op);
+        handled[op] = 2, entries++;
+    }
+    CHECK(entries > 0, "pe_re_sce.c: Sce_jmp_tbl is empty");
+    printf("RE2's own functions run (pe_re_sce.c Sce_jmp_tbl): %u\n", entries);
+    free(s);
+}
+
+/* tools/re2_command_status.tsv: every command RE-Play handles is marked: decompiled when RE2's own
+ * function runs it, else matched or approximate */
 static void statuses(const char *root) {
     char *s = slurp(root, "tools/re2_command_status.tsv");
     unsigned char seen[PE_RE2_OP_COUNT] = {0};
-    unsigned matched = 0, approximate = 0;
+    unsigned matched = 0, approximate = 0, decompiled = 0;
     for (char *line = s; line && *line; ) {
         char *eol = strchr(line, '\n');
         if (eol) *eol = 0;
@@ -162,20 +197,26 @@ static void statuses(const char *root) {
             const unsigned long op = strtoul(line, NULL, 0);
             const char *st = tab ? tab + 1 : "";
             const size_t sl = strcspn(st, "\t");
-            const int ok = (sl == 7 && !strncmp(st, "matched", 7)) || (sl == 11 && !strncmp(st, "approximate", 11));
+            const int dec = sl == 10 && !strncmp(st, "decompiled", 10);
+            const int ok = dec || (sl == 7 && !strncmp(st, "matched", 7)) || (sl == 11 && !strncmp(st, "approximate", 11));
             CHECK(op < PE_RE2_OP_COUNT && ok, "re2_command_status.tsv: bad row \"%s\"", line);
             if (op < PE_RE2_OP_COUNT && ok) {
                 CHECK(!seen[op], "re2_command_status.tsv: 0x%02lX listed twice", op);
                 CHECK(handled[op], "re2_command_status.tsv: 0x%02lX %s isn't handled by RE-Play", op, k_names[op]);
-                seen[op] = 1, matched += sl == 7, approximate += sl == 11;
+                CHECK(!handled[op] || !dec || handled[op] == 2,
+                      "re2_command_status.tsv: 0x%02lX %s is marked decompiled but isn't in Sce_jmp_tbl", op, k_names[op]);
+                CHECK(!handled[op] || dec || handled[op] != 2,
+                      "re2_command_status.tsv: 0x%02lX %s runs RE2's own function: mark it decompiled", op, k_names[op]);
+                seen[op] = 1, matched += sl == 7, approximate += sl == 11, decompiled += dec;
             }
         }
         line = eol ? eol + 1 : NULL;
     }
     for (unsigned op = 0; op < PE_RE2_OP_COUNT; op++)
-        CHECK(!handled[op] || seen[op], "re2_command_status.tsv: 0x%02X %s is handled but not marked matched or approximate",
+        CHECK(!handled[op] || seen[op], "re2_command_status.tsv: 0x%02X %s is handled but has no status",
               op, k_names[op]);
-    printf("commands handled: %u matched with the decompiled handler, %u approximate\n", matched, approximate);
+    printf("commands handled: %u by RE2's own function, %u matched with it, %u approximate\n", decompiled, matched,
+           approximate);
     free(s);
 }
 
@@ -187,6 +228,7 @@ int main(int argc, char **argv) {
           "SCENARIO.H constants");
     sizes(root);
     cases(root);
+    table(root);
     statuses(root);
     printf(s_failed ? "pe_re2_decomp_test: FAILED\n" : "pe_re2_decomp_test: all tests passed\n");
     return s_failed;
