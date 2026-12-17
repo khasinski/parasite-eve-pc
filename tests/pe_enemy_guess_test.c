@@ -217,6 +217,8 @@ static void test_made_up(void) {
     assert(!strcmp(coverage, "Missing walk, hurt, death, attack"));
     pe_enemy_pack_coverage(&pk, 1u << PE_ANIM_WALK, coverage, sizeof coverage);
     assert(!strcmp(coverage, "Missing hurt, death, attack"));
+    assert(pe_enemy_pack_coverage(&pk, 1u << PE_ANIM_WALK | 1u << PE_ANIM_HURT | 1u << PE_ANIM_DIE | 1u << PE_ANIM_ROLES, coverage, sizeof coverage));
+    assert(!strcmp(coverage, "No separate clips for walk, hurt, death, attack"));
     pe_enemy_pack_free(&pk);
 
     /* refused: no idle, an attack naming a missing anim, not a profile */

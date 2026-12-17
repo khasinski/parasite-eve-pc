@@ -433,6 +433,7 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
     }
     if (p->hurt_sound) fprintf(f, ",\n  \"hurt_sound\": %d", p->hurt_sound);
     if (p->death_sound) fprintf(f, ",\n  \"death_sound\": %d", p->death_sound);
+    if (p->attack_sound) fprintf(f, ",\n  \"attack_sound\": %d", p->attack_sound);
     fprintf(f, ",\n  \"audio_roles\": %u\n}\n", pe_enemy_pack_audio_roles(p));
     return fclose(f) ? fail(why, n, "can't write %s", "enemy.json", 0) : 0;
 }

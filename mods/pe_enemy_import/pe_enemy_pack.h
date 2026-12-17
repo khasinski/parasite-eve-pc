@@ -82,7 +82,7 @@ typedef struct {
     int attacks;
     PeEnemyAttack attack[PE_ENEMY_MAX_ATTACKS];
     int sounds;
-    int hurt_sound, death_sound;  /* optional cue when the corresponding animation is absent */
+    int hurt_sound, death_sound, attack_sound;  /* optional cue when the corresponding animation is absent */
     PeEnemySound sound[PE_ENEMY_MAX_SOUNDS];
 } PeEnemyPack;
 
@@ -93,7 +93,8 @@ int pe_enemy_wav_parse(const uint8_t *data, unsigned size, PeEnemySound *s);
 int pe_enemy_pack_load(PeEnemyPack *pack, const char *dir, char *err, unsigned err_size);
 void pe_enemy_pack_free(PeEnemyPack *pack);
 int pe_enemy_pack_anim(const PeEnemyPack *pack, const char *name);
-/* Reports required missing roles and optional omissions. Bits follow the role enum. */
+/* Reports required missing roles and optional omissions. Bits follow the role enum, then the
+ * attacks at PE_ANIM_ROLES. */
 int pe_enemy_pack_coverage(const PeEnemyPack *pack, unsigned optional, char *out, unsigned size);
 enum { PE_AUDIO_ATTACK = 1, PE_AUDIO_HURT = 2, PE_AUDIO_DEATH = 4, PE_AUDIO_OTHER = 8 };
 unsigned pe_enemy_pack_audio_roles(const PeEnemyPack *pack);

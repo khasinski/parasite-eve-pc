@@ -266,6 +266,7 @@ int pe_enemy_pack_load(PeEnemyPack *p, const char *dir, char *err, unsigned es) 
     }
     p->hurt_sound = json_int(j, "hurt_sound", 0, 0, p->sounds ? p->sounds - 1 : 0);
     p->death_sound = json_int(j, "death_sound", 0, 0, p->sounds ? p->sounds - 1 : 0);
+    p->attack_sound = json_int(j, "attack_sound", 0, 0, p->sounds ? p->sounds - 1 : 0);
     rc = 0;
 done:
     cJSON_Delete(j);
@@ -281,6 +282,7 @@ unsigned pe_enemy_pack_audio_roles(const PeEnemyPack *p) {
     unsigned roles = 0;
     if (p->role[PE_ANIM_HURT] < 0 && audible_sound(p, (unsigned)p->hurt_sound)) roles |= PE_AUDIO_HURT;
     if (p->role[PE_ANIM_DIE] < 0 && audible_sound(p, (unsigned)p->death_sound)) roles |= PE_AUDIO_DEATH;
+    if (!p->attacks && audible_sound(p, (unsigned)p->attack_sound)) roles |= PE_AUDIO_ATTACK;
     for (int i = 0; i < p->anims; i++) {
         const PeEnemyAnim *anim = &p->anim[i];
         for (int frame = 0; anim->event && frame < anim->frames; frame++) {

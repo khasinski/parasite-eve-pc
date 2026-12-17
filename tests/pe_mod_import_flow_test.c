@@ -22,6 +22,7 @@
 #include "pe_imp.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_pe.h"
+#include "pe_imp_world.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_model.h"
@@ -187,6 +188,8 @@ static void test_enemy_sounds(const char *store) {
     assert(disc && *disc);
     pe_imp_registry_reset();
     assert(!pe_imp_add_reader(&g_re2_enemy_sound_ps1) && !pe_imp_add_reader(&g_re2_emd_ps1));
+    pe_imp_world_types_register();                                  /* what the room reader emits */
+    assert(!pe_imp_add_reader(&g_re1_monsters_ps1) && !pe_imp_add_reader(&g_re1_logic_ps1));   /* the store keeps no copies: models and room sounds are read from the disc */
     snprintf(re2_store, sizeof re2_store, "%s/store", s_dir);
     PeImpScan scan;
     assert(!pe_imp_scan(re2_store, disc, "re2", &scan));
@@ -249,7 +252,7 @@ static void test_enemy_sounds(const char *store) {
         {"re2:enemy/em27", 0, 1, 3}, {"re2:enemy/em28", 0, 1, 2},
         {"re2:enemy/em29", 0, 1, 3}, {"re2:enemy/em2b", 0, 1, 1}, {"re2:enemy/em2d", 0, 1, 3},
         {"re2:enemy/em2e", 0, 1, 3}, {"re2:enemy/em2f", 0, 1, 2}, {"re2:enemy/em31", 0, 1, 3},
-        {"re2:enemy/em33", 0, 1, 3}, {"re2:enemy/em34", 0, 0, 1}, {"re2:enemy/em36", 0, 1, 3},
+        {"re2:enemy/em33", 0, 1, 3}, {"re2:enemy/em34", 0, 0, 1}, {"re2:enemy/em36", 0, 0, 3},
         {"re2:enemy/em37", 0, 1, 1}, {"re2:enemy/em39", 0, 1, 3},
         {"re2:enemy/em3a", 1, 1, 3}, {"re2:enemy/em3b", 0, 1, 2}
     };
@@ -297,6 +300,7 @@ static void test_enemy_sounds(const char *store) {
         if (!strcmp(more[i].id, "re2:enemy/em36")) {
             assert(pack.speed > 0 && pack.role[PE_ANIM_WALK] >= 0 && pack.role[PE_ANIM_HURT] >= 0 &&
                    pack.role[PE_ANIM_DIE] >= 0);
+            assert(!pack.attacks && pack.attack_sound == PE_IMP_CUE_ATTACK + 1);   /* its mouth: a morph, no clip */
             assert(audio == (PE_AUDIO_ATTACK | PE_AUDIO_HURT | PE_AUDIO_DEATH));
         }
         if (!strcmp(more[i].id, "re2:enemy/em37"))

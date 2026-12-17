@@ -32,6 +32,7 @@ static int pack_coverage(const char *id, const PeEnemyPack *pack, char *out, uns
     if (body == PE_IMP_ENEMY_FIXED && !pack->speed) optional |= 1u << PE_ANIM_WALK;
     if (moves.hurt == PE_IMP_MOVE_NONE) optional |= 1u << PE_ANIM_HURT;
     if (moves.die == PE_IMP_MOVE_NONE) optional |= 1u << PE_ANIM_DIE;
+    if (moves.attack == PE_IMP_MOVE_NONE) optional |= 1u << PE_ANIM_ROLES;   /* an attack without a clip (PeStill) */
     return pe_enemy_pack_coverage(pack, optional, out, size);
 }
 
@@ -166,6 +167,10 @@ static int enemies_build(const PeImpBuild *ctx, const char *asset_id, const char
     }
     free(g);
     if (rc) return -1;
+    /* an attack without a clip (PeStill): the battle plays its cue itself */
+    if (with_cues.cues && !p.attacks && pe_imp_enemy_move_hints(asset_id).attack == PE_IMP_MOVE_NONE &&
+        p.sounds > PE_IMP_CUE_ATTACK + 1 && p.sound[PE_IMP_CUE_ATTACK + 1].pcm)
+        p.attack_sound = PE_IMP_CUE_ATTACK + 1;
     if (pe_imp_enemy_body(asset_id) == PE_IMP_ENEMY_FLYER)
         p.altitude = p.radius < 110 ? 440 : 540;
     rc = pe_enemy_write(&p, folder, why, n);
@@ -283,7 +288,7 @@ static int enemies_coverage(const PeImpAsset *a, char *out, size_t size, char *a
 }
 
 const PeImpTarget g_pe_enemy_target = {
-    {PE_IMP_API_VERSION, sizeof(PeImpTarget)}, "enemies", 19, PE_IMP_MODEL, "Build as an enemy", 0, enemies_build,
+    {PE_IMP_API_VERSION, sizeof(PeImpTarget)}, "enemies", 20, PE_IMP_MODEL, "Build as an enemy", 0, enemies_build,
     enemies_accepts, enemies_place, enemies_current, enemies_coverage};
 
 int pe_enemy_target_register(void) { return pe_imp_add_target(&g_pe_enemy_target); }

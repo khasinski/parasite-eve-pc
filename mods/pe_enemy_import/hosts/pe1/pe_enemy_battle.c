@@ -1499,6 +1499,7 @@ static void pe_foe_think(PeFoe *f) {
         const PeStill *st = &f->habit->still;
         if (!f->blow_done && f->frame >= (cur->frames - 1) / 2.0) {
             f->blow_done = 1;
+            pe_play_sound(f, (unsigned)pack->attack_sound);   /* no clip to carry its cue */
             diff = pe_turn_diff(a->rot_y, want);
             if (aya && aya->state && f->per > 0 && dist * f->per <= st->land && abs(diff) <= st->cone) {
                 static PeBlow still;
