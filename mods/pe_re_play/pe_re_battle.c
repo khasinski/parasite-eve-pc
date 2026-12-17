@@ -54,12 +54,64 @@ void pe_re_battle_init(PeReBattle *battle) {
     *battle = (PeReBattle){.settings = {3.0, 4000.0, 1}};
 }
 
+static int approach(PeReBattle *b, const PeReEnemyPlacement *e, double distance2, double contact, int advance) {
+    const double radius = fmax(contact, b->rules->alert_radius);
+    unsigned *ticks = &b->alert[e->slot];
+    if (distance2 > radius * radius || (b->reachable && !b->reachable(b->aya_x, b->aya_z, e->x, e->z))) {
+        *ticks = 0;
+        return 0;
+    }
+    if (advance && *ticks < b->rules->alert_ticks) ++*ticks;
+    return distance2 <= contact * contact || *ticks >= b->rules->alert_ticks;
+}
+
+uint32_t pe_re_battle_field(PeReBattle *b, const PeReSession *s, const PeReBattleRules *rules,
+                            const PeReEnemyPlacement *enemies, int count, double x, double z, int floor) {
+    if (!rules || !pe_re_battle_encounter_allowed(b)) return 0;
+    if (!same_room(b, s) || b->floor != floor) {
+        memset(b->alert, 0, sizeof b->alert);
+        memset(b->investigating, 0, sizeof b->investigating);
+        if (!same_room(b, s)) {
+            memset(b->grace, 0, sizeof b->grace);
+            b->phase = PE_RE_BATTLE_IDLE;
+            b->grace_frames = 0;
+        }
+    }
+    b->rules = rules;
+    b->stage = s->stage;
+    b->room = s->room;
+    b->floor = floor;
+    b->aya_x = x;
+    b->aya_z = z;
+    b->field_ready = 0;
+    const double contact = rules->encounter_radius(s);
+    uint32_t present = 0, marks = 0;
+    for (int i = 0; i < count; ++i) {
+        const PeReEnemyPlacement *e = &enemies[i];
+        const unsigned k = e->slot;
+        if (k >= PE_RE_ENEMIES_MAX || e->floor != floor || !rules->combatant(s, e) ||
+            (present & (1u << k))) continue;
+        present |= 1u << k;
+        if (b->field_kind[k] != e->kind || b->field_flag[k] != e->killed_flag) {
+            b->field_kind[k] = e->kind;
+            b->field_flag[k] = e->killed_flag;
+            b->alert[k] = b->investigating[k] = 0;
+        }
+        if (b->grace[k].frames) { b->alert[k] = 0; continue; }
+        if (approach(b, e, distance_squared(x, z, e->x, e->z), contact, 1))
+            b->field_ready |= 1u << k;
+        if (b->alert[k] || b->investigating[k]) marks |= 1u << k;
+    }
+    for (unsigned k = 0; k < PE_RE_ENEMIES_MAX; ++k)
+        if (!(present & (1u << k))) b->alert[k] = b->investigating[k] = 0;
+    return marks;
+}
+
 /* Rebuild the small queue by distance to the player. A camera cut cannot
  * recruit a foe, and a stale queue entry cannot bypass grace or a wall. */
 static void queue_nearby(PeReBattle *b, const PeReSession *s, const PeReEnemyPlacement *const *by_slot,
                          int advance) {
     const double contact = b->rules->encounter_radius(s);
-    const double alert = fmax(contact, b->rules->alert_radius);
     double distances[PE_RE_ENEMIES_MAX];
     b->waiting_count = 0;
     for (int slot = 0; slot < PE_RE_ENEMIES_MAX; ++slot) {
@@ -71,14 +123,7 @@ static void queue_nearby(PeReBattle *b, const PeReSession *s, const PeReEnemyPla
             continue;
         }
         const double d = distance_squared(e->x, e->z, b->aya_x, b->aya_z);
-        if (!b->boss_fight) {
-            if (d > alert * alert || (b->reachable && !b->reachable(b->aya_x, b->aya_z, e->x, e->z))) {
-                b->alert[slot] = 0;
-                continue;
-            }
-            if (advance && b->alert[slot] < b->rules->alert_ticks) ++b->alert[slot];
-            if (d > contact * contact && b->alert[slot] < b->rules->alert_ticks) continue;
-        }
+        if (!b->boss_fight && !approach(b, e, d, contact, advance)) continue;
         *f = (PeReBattleFoe){.slot = (uint8_t)slot, .state = PE_RE_BATTLE_FOE_QUEUED,
                             .x = e->x, .z = e->z, .visible = f->visible};
         int i = b->waiting_count++;
@@ -116,8 +161,11 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
     battle->boss_fight = is_boss;
     battle->boss = bf;
     battle->sound_pending = 0;
-    memset(battle->investigating, 0, sizeof battle->investigating);
-    memset(battle->alert, 0, sizeof battle->alert);
+    if (!retain_grace || is_boss) {
+        memset(battle->investigating, 0, sizeof battle->investigating);
+        memset(battle->alert, 0, sizeof battle->alert);
+    }
+    battle->field_ready = 0;
     memset(battle->foe, 0, sizeof battle->foe);
     join_initial(battle, lead, in_view && in_view(lead) == 1);
     if (is_boss) {
@@ -215,6 +263,8 @@ static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacemen
         unsigned *ticks = &battle->investigating[e->slot];
         if (battle->sound_pending && distance_squared(e->x, e->z, battle->sound_x, battle->sound_z) <= hearing * hearing) {
             *ticks = battle->rules->investigate_ticks;
+            battle->field_kind[e->slot] = e->kind;
+            battle->field_flag[e->slot] = e->killed_flag;
             if (battle->rules->heard) battle->rules->heard(s, e);
         }
         const int distant = !battle->boss_fight && alert > 0 &&
@@ -330,7 +380,10 @@ void pe_re_battle_end(PeReBattle *battle, PeReSession *s, int escaped) {
     battle->joined = battle->initial_count = battle->waiting_count = 0;
     battle->sound_pending = 0;
     memset(battle->alert, 0, sizeof battle->alert);
-    memset(battle->investigating, 0, sizeof battle->investigating);
+    /* A living listener can finish investigating after victory. */
+    for (int k = 0; k < PE_RE_ENEMIES_MAX; ++k)
+        if (escaped || battle->boss_fight || battle->foe[k].state == PE_RE_BATTLE_FOE_DEAD ||
+            battle->foe[k].state == PE_RE_BATTLE_FOE_JOINED) battle->investigating[k] = 0;
     memset(battle->foe, 0, sizeof battle->foe);
 }
 

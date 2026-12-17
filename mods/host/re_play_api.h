@@ -149,6 +149,8 @@ typedef struct PeRePlayApi {
     /* Optional. Notify the director of a failed actor handoff or a loud shot in room units. */
     void (*battle_reject)(uint8_t slot);
     void (*battle_noise)(double x, double z);
+    /* Optional. Qualified nearby placements on the last running field tick. */
+    uint32_t (*field_ready)(void);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

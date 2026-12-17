@@ -4833,6 +4833,28 @@ int main(int argc, char **argv) {
     CHECK(pe_re_session_chase(&chase, &chase_room, foes, 6, 2300, 0, 1) == 1);
     CHECK(foes[2].x > 0 && foes[2].y == -1800);
 
+    /* A dog can skirt a short counter. Its hearing target expires after
+     * two field ticks, then it pursues the player again. */
+    {
+        static PeRe2RoomCollision desk = {
+            .count = 1, .entries = {{900, -350, 1100, 350, 0, 0, 1, 0x8000, 0}}
+        };
+        PeReEnemyPlacement dog = foes[1];
+        dog.x = dog.z = dog.dir = 0;
+        unsigned listening[PE_RE_ENEMIES_MAX] = {0, 2};
+        for (int tick = 0; tick < 2; ++tick)
+            CHECK(pe_re_session_chase_field(&chase, &desk, &dog, 1, -3200, 0, 0, listening, 3200, 0, 2400));
+        CHECK(!listening[1] && dog.x > 0);
+        const int before = dog.x;
+        pe_re_session_chase_field(&chase, &desk, &dog, 1, -3200, 0, 0, listening, 3200, 0, 2400);
+        CHECK(dog.x < before);
+        for (int tick = 0; tick < 200; ++tick) {
+            pe_re_session_chase(&chase, &desk, &dog, 1, 3200, 0, 0);
+            CHECK(!pe_imp_re2_blocked_on(&desk, 0, dog.x, dog.z, 210));
+        }
+        CHECK(dog.x > 1100);
+    }
+
     /* Use the behaviour words from the opening street's room script. */
     chase.stage = 0;
     foes[4].behaviour = 0x1040;

@@ -12,7 +12,11 @@ The PE1 firing sound event now reports the player’s room position during direc
 
 If opening pack preparation skips a roster entry or the host rejects a reinforcement, the director releases its slot and returns it to field rendering. That enemy cannot attack, grant a reward or retry until the next encounter. This handles reported failures. The host still needs to acknowledge successful spawning before a fully atomic handoff is possible.
 
-Still proposed below are the field alert before first contact, navigation around obstacles, carrying investigations into the field after victory, per-archetype tuning, confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.
+Exploration and combat share the same approach timer. Amber brackets can appear before combat. Stepping out of range or breaking the direct route resets the timer. A surviving listener continues toward the shot after victory for its remaining ticks. Escape and room changes clear that investigation.
+
+RE2 ground pursuit checks short detours around furniture within 4,000 units. It probes up to 1,600 units to either side, then applies the usual floor and collision checks to each step. Engagement still requires a clear direct approach. Full pathfinding through winding corridors remains open.
+
+Still proposed below are per-archetype tuning, confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.
 
 ## Current combat and proposed improvements
 

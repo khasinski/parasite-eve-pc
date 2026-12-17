@@ -43,6 +43,8 @@ typedef struct {
     int initial_count;
     int joined;
     unsigned alert[PE_RE_ENEMIES_MAX];
+    uint32_t field_ready;
+    uint8_t field_kind[PE_RE_ENEMIES_MAX], field_flag[PE_RE_ENEMIES_MAX];
     unsigned investigating[PE_RE_ENEMIES_MAX];
     double sound_x, sound_z;
     int sound_pending;
@@ -63,6 +65,10 @@ typedef struct { PeReBattleEventKind kind; uint8_t slot; int camera; } PeReBattl
 
 /* Initialize before use to set the grace defaults. The adapter may override settings from F1. */
 void pe_re_battle_init(PeReBattle *);
+/* Advance only on free field ticks. The return mask marks investigating
+ * or approaching enemies. field_ready is the subset eligible to start combat. */
+uint32_t pe_re_battle_field(PeReBattle *, const PeReSession *, const PeReBattleRules *,
+                            const PeReEnemyPlacement *, int count, double x, double z, int floor);
 
 /* A zero-initialized director is also usable with grace disabled. The lead is already selected by the encounter adapter.
  * Visibility affects targeting. Ordinary joins use distance and the optional reachability check. */

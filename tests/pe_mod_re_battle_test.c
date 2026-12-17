@@ -222,6 +222,35 @@ static void investigate(PeReSession *s, PeReEnemyPlacement *enemies, int count, 
     ++investigation_steps;
 }
 
+static void test_field_awareness(void) {
+    PeReSession s;
+    battle_room(&s);
+    const PeReBattleRules *rules = pe_re_battle_rules("re2");
+    PeReBattle b = {0};
+    PeReEnemyPlacement enemies[] = {lead_at(0, 1700), lead_at(1, 2000), lead_at(2, 550)};
+    b.reachable = blocked_desk;
+    for (int tick = 0; tick < 35; ++tick) {
+        CHECK(pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0) == 3);
+        CHECK(!b.field_ready);
+    }
+    enemies[1].x = 2600;
+    CHECK(pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0) == 1);
+    CHECK(b.field_ready == 1 && !b.alert[1]);
+    enemies[0].killed_flag++;
+    CHECK(pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0) == 1);
+    CHECK(!b.field_ready && b.alert[0] == 1);
+    b.reachable = NULL;
+    pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
+    CHECK(b.field_ready == 4);
+    b.grace[2].frames = 3;
+    pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
+    CHECK(!b.field_ready);
+    ++s.room;
+    pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
+    CHECK(b.alert[0] == 1 && b.field_ready == 4);
+    free(s.logic);
+}
+
 static void test_noise_and_rejection(void) {
     PeReSession s;
     battle_room(&s);
@@ -259,6 +288,20 @@ static void test_noise_and_rejection(void) {
     CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
     CHECK(b.joined == 2 && pe_re_battle_reject(&b, 1));
     CHECK(!pe_re_battle_reject(&b, 255));
+    pe_re_battle_end(&b, &s, 0);
+    s.run.works[3][PE_RE_MEMBER_POS_X] = 4100;
+    rules.chase_step = investigate;
+    CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+    pe_re_battle_noise(&b, 100, 0);
+    CHECK(!pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2));
+    pe_re_battle_foe_died(&b, 0);
+    pe_re_battle_end(&b, &s, 0);
+    PeReEnemyPlacement listener = lead_at(1, 4100);
+    CHECK(pe_re_battle_field(&b, &s, &rules, &listener, 1, 0, 0, 0) == 2);
+    CHECK(b.investigating[1] == 2 && !b.field_ready);
+    ++s.room;
+    CHECK(!pe_re_battle_field(&b, &s, &rules, &listener, 1, 0, 0, 0));
+    CHECK(!b.investigating[1]);
     free(s.logic);
 }
 
@@ -430,6 +473,7 @@ int main(void) {
     test_begin();
     test_player_distance();
     test_join_and_target();
+    test_field_awareness();
     test_noise_and_rejection();
     test_pursuit_and_grace();
     test_boss_rules();

@@ -575,6 +575,23 @@ static int pe_available_approach(const PeRePlayApi *api, const PeReRoomEvent *ro
         if (api->battle_encounter_allowed_for(room->enemies[i].slot))
             eligible[available.count++] = room->enemies[i];
     }
+    if (api->struct_size >= offsetof(PeRePlayApi, field_ready) + sizeof api->field_ready && api->field_ready) {
+        const uint32_t ready = api->field_ready();
+        const PeReEnemyPlacement *lead = NULL;
+        double best = 0;
+        for (int i = 0; i < available.count; ++i) {
+            const PeReEnemyPlacement *e = &eligible[i];
+            if (e->slot >= 32 || !(ready & (1u << e->slot)) || e->floor != floor) continue;
+            const double distance = hypot(e->x - x, e->z - z);
+            if (!lead || distance < best || (distance == best && e->slot < lead->slot)) {
+                lead = e;
+                best = distance;
+            }
+        }
+        if (!lead) return 0;
+        close[0] = *lead;
+        return 1;
+    }
     return pe_trip_select_approach(api, &available, x, z, floor, close);
 }
 

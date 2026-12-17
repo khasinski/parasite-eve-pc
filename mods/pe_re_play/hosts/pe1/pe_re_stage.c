@@ -201,7 +201,7 @@ static PeReSceneActor s_scene_actors[16];
 static uint32_t s_bystanders, s_investigating;
 void pe_re_stage_battle_bystanders(uint32_t slots, uint32_t alerts) {
     s_bystanders = slots;
-    s_investigating = slots & alerts;
+    s_investigating = alerts;
 }
 static uint32_t s_hidden_actors;               /* placements out of the shown camera's area, by slot */
 static int s_scene_count;
@@ -3227,8 +3227,9 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
         const double world_x = scene ? scene->x : p->x;
         double world_y = scene && !scene->field_pose ? scene->y : p->y - (double)s_field_mesh[p->kind].foot_y;
         const double world_z = scene ? scene->z : p->z;
-        if (s_backdrop.on && model->parts)
-            draw_awareness(ordering, slot, i, (s_investigating >> p->slot) & 1, world_x, p->y, world_z);
+        const int alerted = p->slot < 32 && (s_investigating & (1u << p->slot));
+        if ((s_backdrop.on || alerted) && model->parts)
+            draw_awareness(ordering, slot, i, alerted, world_x, p->y, world_z);
         /* Imported meshes and Cdir_y already share RE2's +X forward axis.
          * Only Aya's native PE model needs pe_re_facing_of's quarter-turn. */
         const double angle = (scene ? scene->dir : p->dir) * FIELD_TURN_RADIANS;
