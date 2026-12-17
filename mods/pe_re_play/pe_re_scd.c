@@ -2949,15 +2949,8 @@ int pe_re_scd_screen_line(const PeReScdRun *run, unsigned line, int *dx, int *dy
     if (pe_re_scd_line(run, line, &rx, &ry)) {
         hit = 1;
     }
-    if (run->looks.mizu_div > 0) {
-        const unsigned band = (unsigned)run->looks.mizu_div * 4u;
-        const unsigned start = band < PE_RE_LINES ? PE_RE_LINES - band : 0u;
-        if (line >= start) {
-            const double phase = run->ticks * 0.14 + (double)(line - start) * 0.25;
-            const int ripple = -(int)lround(1.0 + sin(phase));
-            if (ripple < 0) rx += ripple, hit = 1;
-        }
-    }
+    /* Mizu_div_set moves no lines: in RE2 its count only limits how many water cells wading bodies part
+     * a frame (MIZU_SYS.C), which the scene objects carry (pe_re_objects.c) */
     if (!hit) return 0;
     if (dx) *dx = rx;
     if (dy) *dy = ry;

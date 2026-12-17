@@ -131,11 +131,12 @@ it yet. Take them in the order the playtest showed they're missed.
       `pe_re_scd_color_tint` and `PeReSceneActor.color_tint`, applied in
       `pe_re_stage.c`).
 - [x] The mirror (Mirror_set: dimmed actor reflections across `mirror.pos` via
-      `ReHost.set_mirror` in `pe_re_stage.c`) and water ripples (Mizu_div_set:
-      animated lower-screen horizontal sine strips composed in `pe_re_scd_line`).
+      `ReHost.set_mirror` in `pe_re_stage.c`). Mizu_div_set's guessed screen
+      ripples are gone (2026-12-17): its count limits the water cells wading
+      bodies part, drawn as scene objects.
 - [x] Door models (Door_model_set): run where RE2 runs them, in the door files'
       own scenes (item 10, `pe_re_door`). A room's script that runs one draws
-      nothing in the room any more. Obj_model_set's scene objects aren't drawn yet.
+      nothing in the room any more. Obj_model_set's scene objects are drawn (2026-12-17).
 - [x] `Super_on` / `Super_set` full 3D rotation (pitch and roll as well as yaw
       via PS1 `RotMatrix` order in `pe_re_scd.c`, `PeReSceneActor.dir_x/dir_z`,
       and `pe_re_stage.c`).

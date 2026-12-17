@@ -212,8 +212,13 @@ and while she walks about with **Wardrobe > Weapon looks while walking** on.
 
 ## Not expected to show yet
 
-These are handled by the scripts (so nothing is skipped) but PE1 doesn't draw
-them yet. Missing them is not a bug; note any scene where they're badly missed:
+Everything the scripts set up is now drawn by PE1, though not all of it matches
+RE2 exactly (docs/RE2_SCRIPT_COMMANDS.md lists what is close but not exact).
+Note anything the scripts clearly do that doesn't show:
 
-- The mirror, the background scroll, and what Esp_ctrl does to a running
-  sprite.
+- [ ] **Mirror:** in a room with a mirror, Aya and the people near her show in
+      it, dimmed, and only while they stand in front of it.
+- [ ] **Background scroll:** a scene that slides the background (a lift, a
+      long corridor shot) moves it smoothly, with no tear at the edge.
+- [ ] **Changed sprites:** a scene that changes a running effect part way (a
+      spark that drifts off, smoke that turns) shows the change.

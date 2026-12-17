@@ -3481,8 +3481,8 @@ static void test_enemy_routines(void)
     for (int i = 0; i < 65; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
     CHECK(!(run.works[2][PE_RE_MEMBER_SCE_FREE0] & 0x10));
 
-    /* 4. Mizu_div_set composes into pe_re_scd_screen_line; Sce_scr_move doesn't (Swap_Cbuff draws it from
-     * a second picture: pe_re_scd_scroll). */
+    /* 4. Neither Mizu_div_set (its count only limits the water cells parted: pe_re_objects.c) nor
+     * Sce_scr_move (Swap_Cbuff draws it from a second picture: pe_re_scd_scroll) moves a screen line. */
     run.looks.scroll_set = 1;
     run.looks.scroll_y = 20;
     int ldx = 0, ldy = 0;
@@ -3491,9 +3491,9 @@ static void test_enemy_routines(void)
     run.looks.scroll_y = 0;
     run.looks.mizu_div = 16;
     int mizu_hit = 0;
-    for (unsigned y = 176; y < 240; y++)
-        if (pe_re_scd_screen_line(&run, y, &ldx, &ldy) && ldx < 0) { mizu_hit = 1; break; }
-    CHECK(mizu_hit);
+    for (unsigned y = 0; y < 240; y++)
+        if (pe_re_scd_screen_line(&run, y, &ldx, &ldy)) { mizu_hit = 1; break; }
+    CHECK(!mizu_hit);
 
     /* 5. OP_ESPR_CONTROL (ESP.C Esp_ctrl): sets the routine of the sprites of that id and type on that
      * matrix and kills none. A position's matrix is the same for every work no. */
