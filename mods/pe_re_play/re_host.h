@@ -283,6 +283,12 @@ typedef struct ReHost {
      * weapon's catalog ID ("re2:weapon/pl00w07"), NULL or "" the host's usual look. 0 when shown,
      * -1 when the host can't (the model isn't imported, or nothing draws looks). */
     int (*hold_weapon_look)(const char *id);
+    /* Optional. 1 while a script's weapon change to 0 (RE2 Weapon_chg 0: Equip_item_id 0) has emptied the
+     * player's hand and the player hasn't picked a weapon since, else 0. */
+    int (*hand_empty)(void);
+    /* Optional. Draw no weapon in the player's hand outside battles (1), or the usual one again (0).
+     * 0 when done, -1 when the host can't. */
+    int (*hide_weapon)(int hide);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

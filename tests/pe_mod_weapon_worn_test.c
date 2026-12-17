@@ -184,6 +184,16 @@ int main(void) {
     CHECK(own_on() && !pe1_weapon_worn_on() && flash_own() && !s_live && !s_reads);
     CHECK(run(PE_HOOK_FIELD_WEAPON_DRAW, &s_aya.render_object) == 0 && !s_drawn);
 
+    /* her hand emptied by what is played: nothing drawn in the field, her weapon in a battle and after */
+    pe_ward_weapon_look_hide(1);
+    g_GameStateFlags = 0;
+    CHECK(run(PE_HOOK_FIELD_WEAPON_DRAW, &s_aya.render_object) == PE_HANDLED_STOP && !s_drawn);
+    g_GameStateFlags = 2;
+    CHECK(run(PE_HOOK_FIELD_WEAPON_DRAW, &s_aya.render_object) == 0 && !s_drawn);
+    pe_ward_weapon_look_hide(0);
+    g_GameStateFlags = 0;
+    CHECK(run(PE_HOOK_FIELD_WEAPON_DRAW, &s_aya.render_object) == 0 && !s_drawn);
+
     /* a gun's look on a handgun, in a battle: our model and space, the flash as much further out as the barrel */
     CHECK(!pe_ward_weapon_look_set(gun, "x:gun") && !pe_ward_weapon_look_set(melee, "x:blade"));
     set_up(1, 1);

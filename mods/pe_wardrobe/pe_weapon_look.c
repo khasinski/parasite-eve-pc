@@ -37,6 +37,12 @@ int pe_ward_weapon_look_hold(const char *id) {
     return 0;
 }
 
+/* Her hand emptied by what is being played (the weapon_look service): no weapon drawn in the field. */
+static int s_hidden;
+
+void pe_ward_weapon_look_hide(int on) { s_hidden = on != 0; }
+int pe_ward_weapon_hidden(void) { return s_hidden; }
+
 const char *pe_ward_weapon_look(uint32_t use) {
     read_env();
     if (s_held[0] && (s_held_uses & use)) return s_held;

@@ -66,6 +66,7 @@ static const char *game_id;
 static int mounted[PE_RE_OWNED_WEAPONS]; /* native inventory value, 0 when unmounted */
 static int native_weapon;
 static int unheld_over;   /* selected() + 1 after a script's Weapon_chg found no slot for its weapon, else 0 */
+static int emptied;       /* selected() + 1 after a script's Weapon_chg 0 emptied her hand, else 0 */
 
 static const ReWeapon *lookup(const char *game, uint16_t item) {
     for (unsigned i = 0; i < sizeof weapons / sizeof *weapons; i++)
@@ -202,7 +203,7 @@ static void unmount(void) {
 void pe_re_weapon_unload(int inventory_replaced) {
     if (progress && !inventory_replaced) unmount();
     memset(mounted, 0, sizeof mounted);
-    unheld_over = 0;
+    unheld_over = emptied = 0;
     progress = NULL;
     game_id = NULL;
     native_weapon = 0;
@@ -226,7 +227,7 @@ void pe_re_weapon_equip(const char *game, uint16_t item) {
         sync();
         if (progress->equipped_weapon) equip(native_weapon);
         progress->equipped_weapon = 0;
-        unheld_over = selected() + 1;
+        unheld_over = emptied = selected() + 1;
         return;
     }
     for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
@@ -234,9 +235,10 @@ void pe_re_weapon_equip(const char *game, uint16_t item) {
         sync();
         equip(mounted[i]);
         progress->equipped_weapon = item;
-        unheld_over = 0;
+        unheld_over = emptied = 0;
         return;
     }
+    emptied = 0;                             /* RE2's hand shows the weapon, carried or not */
     unheld_over = selected() + 1;            /* Search_item_id found none: the hand keeps its weapon */
 }
 
@@ -402,4 +404,19 @@ int pe_re_weapon_hold_look(const char *id) {
     const PeWeaponLookApi *api = pe_service_get(PE_WEAPON_LOOK_SERVICE, PE_WEAPON_LOOK_SERVICE_VERSION);
     if (!api || api->struct_size < offsetof(PeWeaponLookApi, hold) + sizeof api->hold || !api->hold) return -1;
     return api->hold(id);
+}
+
+/* re_host hand_empty: a script's Weapon_chg 0 still stands (she hasn't picked a weapon since). */
+int pe_re_weapon_hand_empty(void) {
+    if (emptied && emptied == selected() + 1) return 1;
+    emptied = 0;
+    return 0;
+}
+
+/* re_host hide_weapon: the Wardrobe draws no weapon in Aya's hand in the field (weapon_look service). */
+int pe_re_weapon_hide(int hide) {
+    const PeWeaponLookApi *api = pe_service_get(PE_WEAPON_LOOK_SERVICE, PE_WEAPON_LOOK_SERVICE_VERSION);
+    if (!api || api->struct_size < offsetof(PeWeaponLookApi, hide) + sizeof api->hide || !api->hide) return -1;
+    api->hide(hide);
+    return 0;
 }

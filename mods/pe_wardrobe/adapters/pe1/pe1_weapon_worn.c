@@ -12,7 +12,8 @@
  * that have one (pe1_bodies.h). On the others a look is made to follow her hand itself.
  *
  * In the field the game has one handgun model for every weapon, shown only in scenes where her gun is
- * out. A look is shown then, and, with "Weapon looks while walking" on, while she walks about. */
+ * out. A look is shown then, and, with "Weapon looks while walking" on, while she walks about. While
+ * what is being played has emptied her hand (pe_ward_weapon_hidden), no weapon is drawn in the field. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -258,6 +259,8 @@ static int on_frame(void *ctx, void *user) {
 static int on_field_draw(void *ctx, void *user) {
     RenderObjectEntity *o = &g_GameState.scene_object;
     (void)user;
+    if (pe_ward_weapon_hidden() && !(g_GameStateFlags & 2) && ctx == &g_PlayerEntity->render_object)
+        return PE_HANDLED_STOP;                                   /* her hand emptied by what is played */
     if (!s_on.look || ctx != &g_PlayerEntity->render_object) return 0;
     if (!(g_GameStateFlags & 2) && (g_FieldMoveLock & 2) && !(s_walking && pe_free_field())) return PE_HANDLED_STOP;
     if (her_body() != s_on.body) return PE_HANDLED_STOP;          /* she has just changed: made again next frame */

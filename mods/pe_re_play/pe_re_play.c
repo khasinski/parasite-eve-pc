@@ -1003,6 +1003,7 @@ static void picked(void) {
  * what a script's Weapon_chg puts there even when it isn't carried, until the player picks another. */
 static uint16_t s_hand_item, s_hand_seen = 0xFFFF;
 static char s_hand_look[48];
+static int s_hand_hidden;   /* the host draws no weapon: a script's Weapon_chg 0 emptied the hand */
 
 /* A script's Weapon_chg, for the playing game's weapons (re_host equip_weapon). */
 static void equip_weapon(uint16_t item) {
@@ -1029,10 +1030,22 @@ static void hand_look(void) {
         pe_mod_log("pe_re_play", "hand: %s isn't imported or no weapon looks are drawn; the host's own weapon stays", id);
 }
 
+/* RE2's empty hand (Weapon_chg 0) until the player picks a weapon: the host draws none in the field. */
+static void hand_empty(void) {
+    const ReHost *h = re_host();
+    if (!RE_HOST_HAS(h, hand_empty) || !RE_HOST_HAS(h, hide_weapon)) return;
+    const int empty = h->hand_empty() != 0;
+    if (empty == s_hand_hidden) return;
+    s_hand_hidden = empty;
+    if (h->hide_weapon(empty) && empty)
+        pe_mod_log("pe_re_play", "hand: emptied by the script, but the host can't hide its weapon");
+}
+
 static void hand_look_release(void) {
     const ReHost *h = re_host();
     if (s_hand_look[0] && RE_HOST_HAS(h, hold_weapon_look)) h->hold_weapon_look(NULL);
-    s_hand_look[0] = 0, s_hand_item = 0, s_hand_seen = 0xFFFF;
+    if (s_hand_hidden && RE_HOST_HAS(h, hide_weapon)) h->hide_weapon(0);
+    s_hand_look[0] = 0, s_hand_item = 0, s_hand_seen = 0xFFFF, s_hand_hidden = 0;
 }
 
 static int movie_black(void);
@@ -1736,6 +1749,7 @@ static int on_frame(void *ctx, void *user) {
     if (s_resume && !s_playing && re_host()->field_free()) resume();
     if (!s_playing) return 0;
     hand_look();
+    hand_empty();
     const ReHost *music_host = re_host();
     if (s_battle_paused ||
         (music_host->struct_size >= offsetof(ReHost, native_battle_active) + sizeof music_host->native_battle_active &&
