@@ -121,7 +121,15 @@ typedef struct {
     int leap, leap_count, leap_spd, leap_spd_y, leap_add, leap_add_y, leap_rise, leap_bit;
     int leap_rolled;                 /* its one roll for a leap on this approach is spent */
     int blow_floor;                  /* RE2 life a surviving Aya is kept at, for the blow being taken */
+    int travel_at;                   /* the clip frame its travel was last taken to (-1: none yet) */
+    int move;                        /* the RE2 move of the attack under way (PeBlow.move), -1 none */
+    int wait[4], tally, memo;        /* its kind's RE2 timers (PeHabit.choose), falling 1 a frame to 0, a
+                                      * count rising 1 a frame (0 again when it's hit), and a value its
+                                      * choice keeps from one frame to the next */
+    double part_old[2][2];           /* where the tested parts stood the frame before (field x, z) */
+    int part_old_ok;
 } PeFoe;
+#define PE_ATTACK_NAMED 100          /* PeFoe.attack for a named clip (PeBlow.clip), not one of the pack's attacks */
 
 /* What RE2 does, per kind of enemy, as numbers read from the decompilation (the routines themselves are
  * not copied: RE-Play's own code below uses only these values). Distances are RE2 units, frames are RE2's
@@ -136,7 +144,22 @@ typedef struct PeBlow {
     int damage;                      /* as PeHabit.damage; 0 with poison: no life, only the poison */
     int poison;                      /* RE2's poison (ESP_R.C): see pe_poison */
     int reach, least;
+    /* RE2's own test for it landing (PE_TEST_CLIP: the clip's hit frame within reach), once, on RE2
+     * frames from..to of its clip: see pe_blow_test. `part` (and `part2`, both hands) are RE2 body parts,
+     * the pack's bones. */
+    int test, part, part2, from, to, near, width;
+    int turn;                        /* it turns toward Aya by up to this a frame while it plays (Goto00) */
+    const char *clip;                /* the importer's named clip for it, where it isn't one of the attacks */
 } PeBlow;
+
+/* PE_TEST_NEAR: the part within `near` of Aya (Em2a_Att_ck). PE_TEST_ARC: Aya inside the arc the part
+ * swept since the frame before, `near` wider each side, and nearer than half the part's distance from
+ * the body now and a frame before plus 500 and `width` times her width (Att_ck2, Em2b_att_ck2). */
+enum { PE_TEST_CLIP, PE_TEST_NEAR, PE_TEST_ARC };
+#define PE_RE2_PLAYER_WIDTH 450      /* PLAYER.C: Leon's and Claire's Atd[0].At_w, 0x1C2 */
+/* PeHabit.during's answers besides a move to go on into */
+enum { PE_GO_ON = -1, PE_STOP = -2 };
+struct PeHabit;
 
 /* An attack with no clip of its own in RE2 (a morph or an effect from a still pose): it plays the idle
  * clip once and lands half way through it. */
@@ -188,6 +211,14 @@ typedef struct PeHabit {
     int flinch_need, flinch_decay, flinch_life, flinch_low, flinch_low_force, flinch_low_alt;
     const unsigned char *flinch_add, *flinch_add_low;
     const PeLeap *leap;              /* NULL: it doesn't leap */
+    /* Its own choice of attack, as its RE2 routine makes it (NULL: the clips in turn, within reach):
+     * the RE2 move to use now, or -1; given Aya's distance (RE2 units), her bearing off its facing and
+     * her life of 200. `during` runs each frame of an attack (PE_GO_ON, PE_STOP, or a move to go on
+     * into), `landed` when one lands and `ended` when one ends. */
+    int (*choose)(PeFoe *f, int dist, int bearing, int life);
+    int (*during)(PeFoe *f, int move, int count, int dist, int bearing, int life);
+    void (*landed)(PeFoe *f, int move);
+    void (*ended)(PeFoe *f, int move);
 } PeHabit;
 
 enum { PE_FLINCH_EVERY, PE_FLINCH_NONE, PE_FLINCH_WEAPON, PE_FLINCH_COUNT };
@@ -245,16 +276,43 @@ static const PeHabit k_g_adult = {"G adult", .reach = 2000, .damage = 30, .bleed
 static const PeHabit k_roach = {"roaches", .damage = -1, .hold = 90, .hold_spread = 15, .hold_fall = 1, .hold_press = 7,
                                 .hold_keys = PE_KEYS_ANY, .cling = 1, .bleed = 2,
                                 .blood = 0x101000};   /* a handgun's hit: Dm_eff_disp(id 0, type 16, 0x1000) */
-/* EM2A.C: within 2200: right punch (move 6) and left (move 7) 20, the swing (move 12) 40, move 3 30;
- * its blood, Dm_eff_blood(1, id 0, type 6, zoom 0x1000) for a handgun's hit */
-static const PeBlow k_mr_x_blows[] = {{6, 20}, {7, 20}, {12, 40}, {3, 30}, PE_BLOWS_END};
+static int pe_mr_x_choose(PeFoe *f, int dist, int bearing, int life);
+static int pe_mr_x_during(PeFoe *f, int move, int count, int dist, int bearing, int life);
+static void pe_mr_x_ended(PeFoe *f, int move);
+static int pe_tyrant_choose(PeFoe *f, int dist, int bearing, int life);
+static int pe_tyrant_during(PeFoe *f, int move, int count, int dist, int bearing, int life);
+static void pe_tyrant_landed(PeFoe *f, int move);
+/* EM2A.C, each blow as its routine tests it, part 12 his right hand and 15 his left: the right punch
+ * (Em2a_att2_r, move 6) and the left (att2_l, move 7) 20 on frames 5 to 14 within 0x258 of their swing
+ * and twice her width; the swing (att_w, move 12) 40 with his hand within 0x226 on frames 0x2F to 0x32;
+ * the long punch (att_cf, move 3) 30 within 0x2EE on 0x15 to 0x19; and the swing at a weakened Aya
+ * (att_c, move 2) 50 within 0x352 on 0x38 to 0x3B, which in RE2 grabs her only when it kills. Its
+ * blood, Dm_eff_blood(1, id 0, type 6, zoom 0x1000) for a handgun's hit. (att_t, move 15, two blows of
+ * 10, is in EM2A.C but nothing chooses it.) */
+static const PeBlow k_mr_x_blows[] = {
+    {6, 20, .test = PE_TEST_ARC, .part = 12, .from = 5, .to = 14, .near = 0x258, .width = 2, .turn = 8},
+    {7, 20, .test = PE_TEST_ARC, .part = 15, .from = 5, .to = 14, .near = 0x258, .width = 2, .turn = 8},
+    {12, 40, .test = PE_TEST_NEAR, .part = 12, .from = 0x2F, .to = 0x32, .near = 0x226, .turn = 8},
+    {3, 30, .test = PE_TEST_NEAR, .part = 12, .from = 0x15, .to = 0x19, .near = 0x2EE, .turn = 0x18},
+    {2, 50, .test = PE_TEST_NEAR, .part = 12, .from = 0x38, .to = 0x3B, .near = 0x352, .turn = 4, .clip = "grab"},
+    PE_BLOWS_END};
 static const PeHabit k_mr_x = {"Mr. X", .reach = 2200, .blows = k_mr_x_blows, .bleed = 4, .blood = 0x61000,
-                               .flinch_alt16 = 8};
-/* EM2B.C: within 0x8FC (2300): its swing (move 2) 15, the other (move 4) 25 */
-static const PeBlow k_super_tyrant_blows[] = {{2, 15}, {4, 25}, PE_BLOWS_END};
+                               .flinch_alt16 = 8, .choose = pe_mr_x_choose, .during = pe_mr_x_during,
+                               .ended = pe_mr_x_ended};
+/* EM2B.C, part 10 its right hand and 16 its left: the swing (Em2a_att_t, move 2) 15 on frames 14 to 19
+ * within 200 of its swing and her width; a second swing (att_t2, move 9) 10 on 6 to 10, the same; the
+ * two-handed blow (att_w, move 4) 25 on 15 to 19 within 170 and three times her width; the dash
+ * (Em2b_dash, move 8) 30 on 27 to 33 within 400 and twice her width. Its choice is pe_tyrant_choose. */
+static const PeBlow k_super_tyrant_blows[] = {
+    {2, 15, .test = PE_TEST_ARC, .part = 10, .from = 14, .to = 19, .near = 200, .width = 1, .turn = 0x10},
+    {4, 25, .test = PE_TEST_ARC, .part = 10, .part2 = 16, .from = 15, .to = 19, .near = 170, .width = 3, .turn = 8},
+    {8, 30, .test = PE_TEST_ARC, .part = 10, .from = 27, .to = 33, .near = 400, .width = 2, .turn = 0x10},
+    {9, 10, .test = PE_TEST_ARC, .part = 10, .from = 6, .to = 10, .near = 200, .width = 1, .turn = 0x20},
+    PE_BLOWS_END};
 /* its blood for a handgun's hit: Dm_eff_blood(1, id 0, type 6, zoom 0x2000) */
 static const PeHabit k_super_tyrant = {"Super Tyrant", .reach = 2300, .blows = k_super_tyrant_blows, .bleed = 6,
-                                       .blood = 0x62000, .flinch_alt16 = 8};
+                                       .blood = 0x62000, .flinch_alt16 = 8, .choose = pe_tyrant_choose,
+                                       .during = pe_tyrant_during, .landed = pe_tyrant_landed};
 /* EM2E.C: its arm strike (move 2) 15, its catch (move 9) 20 */
 static const PeBlow k_ivy_blows[] = {{2, 15}, {9, 20}, PE_BLOWS_END};
 /* a hit doesn't stop it (Em2e_dmg_nml: no move of its own) and bleeds blood_id_tbl[1]: id 0, type 1, 0x1000 */
@@ -815,6 +873,7 @@ static void pe_set_anim(PeFoe *f, int role, int anim) {
     f->anim = anim;
     f->frame = 0;
     f->event_frame = -1;
+    f->travel_at = -1;
     f->seen |= 1u << role;
 }
 
@@ -1282,7 +1341,7 @@ static int pe_step_hold(PeFoe *f, const PeEnemyPack *pack) {
     } else {
         s.cling_time = 0;
     }
-    const int clip = pack->attack[f->attack ? f->attack - 1 : 0].anim;
+    const int clip = pack->attack[f->attack && f->attack <= pack->attacks ? f->attack - 1 : 0].anim;
     const int round = clip >= 0 && pack->anim[clip].frames > 0 ? (int)lround(pack->anim[clip].frames * 30.0 / pack->fps) : 0;
     if (h->bite_damage && round > 0 && f->hold_frame % round == h->bite_frame) {
         f->blow_damage = h->bite_damage;
@@ -1423,6 +1482,194 @@ static void pe_turn_by(FieldActor *a, int want, int step) {
     a->rot_y = (short)((a->rot_y + (diff > step ? step : diff < -step ? -step : diff)) & 0xFFF);
 }
 
+/* RE2 moves an enemy by its clip's own travel while the clip plays (Mot_play_sp: Spd_get, then
+ * Add_speedXZ until the clip ends): the clip's running total since the frame last taken, turned with
+ * its facing as its model is drawn */
+static void pe_step_travel(PeFoe *f, const PeEnemyPack *pack, int done) {
+    FieldActor *a = f->actor;
+    const PeEnemyAnim *an = &pack->anim[f->anim];
+    const int k = (int)f->frame;
+    if (!an->travel || done || f->leap || k <= f->travel_at || k >= an->frames) return;
+    double dx = an->travel[3 * k], dz = an->travel[3 * k + 2];
+    if (f->travel_at >= 0) dx -= an->travel[3 * f->travel_at], dz -= an->travel[3 * f->travel_at + 2];
+    f->travel_at = k;
+    const double yaw = ((a->rot_y + pack->yaw) & 0xFFF) * 2 * PE_PI / 4096.0, cy = cos(yaw), sy = sin(yaw);
+    a->base_x = a->pos_x;
+    a->base_y = a->pos_y;
+    a->base_z = a->pos_z;
+    a->pos_x += (int)lrint((cy * dx + sy * dz) * 65536.0);
+    a->pos_z += (int)lrint((-sy * dx + cy * dz) * 65536.0);
+}
+
+/* Where RE2 body part `part` (the pack's bone) of its pose now stands on the floor (field x, z) */
+static int pe_part_xz(const PeFoe *f, const PeEnemyPack *pack, int part, double out[2]) {
+    double p[3];
+    if (pe_enemy_bone_at(pack, f->anim, (int)f->frame, part, p)) return -1;
+    const FieldActor *a = f->actor;
+    const double yaw = ((a->rot_y + pack->yaw) & 0xFFF) * 2 * PE_PI / 4096.0, cy = cos(yaw), sy = sin(yaw);
+    out[0] = a->pos_x / 65536.0 + cy * p[0] + sy * p[2];
+    out[1] = a->pos_z / 65536.0 - sy * p[0] + cy * p[2];
+    return 0;
+}
+
+static int pe_dir_xz(double fx, double fz, double tx, double tz) {
+    return (int)lrint(atan2(tx - fx, tz - fz) * 4096.0 / (2 * PE_PI)) & 0xFFF;
+}
+
+/* Whether blow `b` lands now, on RE2 frame `count` of its clip, by its own test (PeBlow.test). Each
+ * tested part's place is kept for the next frame's swing, as RE2 keeps Pold_x and Pold_z. */
+static int pe_blow_test(PeFoe *f, const PeEnemyPack *pack, const PeBlow *b, int count, double dist) {
+    const FieldActor *a = f->actor, *aya = g_PlayerEntity;
+    const int parts[2] = {b->part, b->part2};
+    const double bx = a->pos_x / 65536.0, bz = a->pos_z / 65536.0;
+    int hit = 0;
+    for (int i = 0; i < 2 && (i == 0 || b->part2); i++) {
+        double now[2], old[2];
+        if (pe_part_xz(f, pack, parts[i], now)) return 0;
+        old[0] = f->part_old_ok ? f->part_old[i][0] : now[0];
+        old[1] = f->part_old_ok ? f->part_old[i][1] : now[1];
+        f->part_old[i][0] = now[0];
+        f->part_old[i][1] = now[1];
+        if (hit || f->blow_done || !aya || !aya->state || pe_aya_life200() <= 0 || count < b->from ||
+            count > b->to || f->per <= 0)
+            continue;
+        const double ax = aya->pos_x / 65536.0, az = aya->pos_z / 65536.0;
+        if (b->test == PE_TEST_NEAR) {
+            hit = hypot(now[0] - ax, now[1] - az) * f->per <= b->near;
+            continue;
+        }
+        const double reach = (hypot(now[0] - bx, now[1] - bz) + hypot(old[0] - bx, old[1] - bz)) * f->per + 500 +
+                             (double)b->width * PE_RE2_PLAYER_WIDTH;
+        if (dist * f->per >= reach / 2) continue;
+        int d0 = pe_dir_xz(bx, bz, old[0], old[1]), d1 = pe_dir_xz(bx, bz, now[0], now[1]);
+        if (d1 < d0) { const int t = d0; d0 = d1; d1 = t; }
+        d1 = (d1 - d0) & 0xFFF;
+        if (d1 >= 0x800) d0 = d1 + d0 - 0x1000, d1 = 0x1000 - d1;
+        d0 -= b->near;
+        d1 += b->near * 2;
+        const int d2 = (pe_dir_xz(bx, bz, ax, az) - d0) & 0xFFF;
+        hit = d2 > 0 && d2 < d1;
+    }
+    f->part_old_ok = 1;
+    return hit;
+}
+
+/* Starts RE2 move `move` as an attack: its attack clip, else the named clip its blow gives. 1 if it could. */
+static int pe_start_move(PeFoe *f, const PeEnemyPack *pack, int move) {
+    const PeBlow *b = f->habit ? f->habit->blows : NULL;
+    int c, anim;
+    while (b && b->move >= 0 && b->move != move) b++;
+    if (!b || b->move < 0) return 0;
+    for (c = 0; c < pack->attacks && pack->attack[c].move != move; ++c) {}
+    if (c < pack->attacks) anim = pack->attack[c].anim, f->attack = c + 1;
+    else if (b->clip && (anim = pe_enemy_pack_anim(pack, b->clip)) >= 0) f->attack = PE_ATTACK_NAMED;
+    else return 0;
+    f->blow = b;
+    f->move = move;
+    f->blow_done = 0;
+    f->part_old_ok = 0;
+    f->attacks_started++;
+    f->role = -1;
+    pe_set_anim(f, ROLE_ATTACK, anim);
+    pe_mod_log(MOD_ID, "battle: %s uses its move %d", pack->name, move);
+    return 1;
+}
+
+/* EM2A.C Em2a_brain, as Mr. X chooses each frame. Its timers: his punches' pause (LRpunch_wait), the
+ * long punch's (Cfpunch_wait), the swing's after a swing (Att_w_wait) and the weakened-Aya swing's after
+ * he gives it up (Att_c_wait). Not here: below 71 of her life, with a wall close behind her, he swings
+ * (RE-Play's battles have no walls), Damage_cnt (he waits while she reels) and his walk's own rules. */
+enum { X_PUNCH, X_LONG, X_SWING, X_GRAB };
+static int pe_mr_x_choose(PeFoe *f, int dist, int bearing, int life) {
+    const int b = abs(bearing);
+    if (life < 0x33 && !f->wait[X_GRAB] && b < 0x2AA && dist < 0x898) return 2;
+    if (f->wait[X_PUNCH] && !f->wait[X_SWING] && b < 0x2AA && dist < 0x898) return 12;
+    if (life >= 0x29) {
+        if (!f->wait[X_PUNCH] && dist < 0x898 && b < 0x320 && (b >= 0x24 || dist < 0x640)) return bearing > 0 ? 6 : 7;
+    } else if (!f->wait[X_PUNCH] && dist < 0x7D0 && b < 0x1F4) {
+        return bearing > 0 ? 6 : 7;
+    }
+    if (!f->wait[X_LONG] && life > 0x50 && (int)(pe_fleck_rand() * 32) == 8 && dist > 0xC80 && dist < 0xE74 &&
+        b < 0xC8) {
+        f->wait[X_LONG] = 200;
+        return 3;
+    }
+    return -1;
+}
+
+/* Em2a_att_c: on its frames 1 to 0x33 he gives the swing up when Aya is 0x353 or more off his facing or
+ * 0x1069 or further away, and tries again 30 frames later at the soonest */
+static int pe_mr_x_during(PeFoe *f, int move, int count, int dist, int bearing, int life) {
+    (void)life;
+    if (move == 2 && count && count < 0x34 && (abs(bearing) >= 0x353 || dist >= 0x1069)) {
+        f->wait[X_GRAB] = 30;
+        return PE_STOP;
+    }
+    return PE_GO_ON;
+}
+
+static void pe_mr_x_ended(PeFoe *f, int move) {
+    if (move == 6 || move == 7) f->wait[X_PUNCH] = 0x23;
+    if (move == 12) f->wait[X_SWING] = 50;
+}
+
+/* EM2B.C Em2b_walk, as the Super Tyrant chooses each frame: wait[0] its pause after a blow (At_wait, read
+ * as a signed byte), `tally` the frames since it last hit Aya or was hit (Escape_cnt), `memo` her bearing
+ * the frame before (Old_dir, read back as a signed byte as RE2 does). */
+static int pe_tyrant_choose(PeFoe *f, int dist, int bearing, int life) {
+    const int b = abs(bearing), old = (signed char)(f->memo & 0xFF);
+    int near, far;
+    f->memo = bearing;
+    if (f->tally > 220 && b < 300 && dist > 3500) {
+        f->tally = 0;
+        return 8;
+    }
+    if ((signed char)f->wait[0]) return -1;
+    near = (int)(pe_fleck_rand() * 64) == 1 ? 0xA28 : 0x8FC;
+    if (life < 81) near = 0x76C;
+    if (dist < near) {
+        if (life < 41) return 4;
+        if (b < 400) {
+            if (old < bearing && (int)(pe_fleck_rand() * 4) < 3) return 4;
+            return bearing < 140 && (int)(pe_fleck_rand() * 4) < 3 ? 2 : 4;
+        }
+    }
+    far = (int)(pe_fleck_rand() * 64) == 0x17 ? 0x157C : 0x1964;
+    return far < dist && dist < 7500 && b < 300 ? 8 : -1;
+}
+
+/* Em2a_att_t: a swing that landed goes on into the second (move 9) at frame 20 when Aya is from -150 to
+ * 300 off its facing and within 1800; att_t2 ends at frame 15 with a pause of 30. att_w ends early on
+ * frames 10 to 12 when she has more than 80 and is beyond 2900, and at 30 when it hasn't landed. The dash
+ * turns toward her by up to 0x40 a frame before its frame 20 (0x10 after) and goes straight to its blow
+ * (frame 27) once she is 700 or more off its facing. */
+static int pe_tyrant_during(PeFoe *f, int move, int count, int dist, int bearing, int life) {
+    if (move == 2 && count == 20 && f->blow_done && life > 0 && bearing > -150 && bearing < 300 && dist < 1800)
+        return 9;
+    if (move == 9 && count >= 15) {
+        f->wait[0] = 30;
+        return PE_STOP;
+    }
+    if (move == 4 && ((life > 80 && count >= 10 && count < 13 && dist > 2900) || (count >= 30 && !f->blow_done)))
+        return PE_STOP;
+    if (move == 8 && count < 27) {
+        const PeEnemyPack *pack = &f->resource->pack;
+        if (bearing >= 700 || bearing < -700) {
+            f->frame = 27 * pack->fps / 30.0;
+            f->travel_at = (int)f->frame;
+        } else if (count < 20 && g_PlayerEntity) {
+            pe_turn_by(f->actor, pe_angle_to(f->actor, g_PlayerEntity), 0x30);
+        }
+    }
+    return PE_GO_ON;
+}
+
+static void pe_tyrant_landed(PeFoe *f, int move) {
+    f->tally = 0;
+    if (move == 2) f->wait[0] = 30;
+    if (move == 4) f->wait[0] = 48;
+}
+
 /* Whether it starts a leap now: once per approach, from the habit's distance, by its chance */
 static int pe_leap_start(PeFoe *f, const PeEnemyPack *pack, double dist, int bearing) {
     const PeLeap *l = f->habit ? f->habit->leap : NULL;
@@ -1548,6 +1795,9 @@ static void pe_foe_think(PeFoe *f) {
         return;
     }
     pe_step_lift(f, aya, hp);
+    for (int i = 0; i < 4; i++)
+        if (f->wait[i] > 0) f->wait[i]--;
+    f->tally++;
     if (f->entrance_frames && hp > 0) {
         /* Hold the source pose through the battle opening or until a hit. */
         if (hp < f->last_hp || !--f->entrance_frames) {
@@ -1572,6 +1822,7 @@ static void pe_foe_think(PeFoe *f) {
     if (f->frame >= cur->frames) f->frame = loop ? fmod(f->frame, cur->frames) : cur->frames - 1;
     done = f->frame >= cur->frames - 1;
     pe_play_events(f, (int)f->frame);
+    if (hp > 0 && (f->role == ROLE_ATTACK || f->role == PE_ANIM_HURT)) pe_step_travel(f, pack, done);
 
     if (hp <= 0) {   /* death: its anim plays, then the game fades and frees it */
         if (!f->dead) {
@@ -1626,6 +1877,7 @@ static void pe_foe_think(PeFoe *f) {
         }
     }
     if (hp < f->last_hp && pack->role[PE_ANIM_HURT] < 0) pe_play_sound(f, (unsigned)pack->hurt_sound);
+    if (hp < f->last_hp) f->tally = 0;   /* (the Super Tyrant's Escape_cnt starts again when it's hit) */
     f->last_hp = hp;
     if (f->stagger) {
         if (!done) { pe_place_targets(f); return; }
@@ -1654,8 +1906,16 @@ static void pe_foe_think(PeFoe *f) {
         core->coreFlags &= 0x7FFFFFFFu;
     }
     if (f->attack) {
-        const PeEnemyAttack *atk = &pack->attack[f->attack - 1];
-        if (!f->blow_done && f->frame >= atk->hit) {
+        const PeEnemyAttack *atk = f->attack <= pack->attacks ? &pack->attack[f->attack - 1] : NULL;
+        const PeBlow *bl = f->blow;
+        const int count = (int)(f->frame * 30.0 / pack->fps);   /* RE2's Move_cnt */
+        if (bl && bl->test != PE_TEST_CLIP) {
+            if (pe_blow_test(f, pack, bl, count, dist)) {
+                f->blow_done = 1;
+                pe_hit_with(f, atk ? atk->power : 1);
+                if (f->habit->landed) f->habit->landed(f, bl->move);
+            }
+        } else if (atk && !f->blow_done && f->frame >= atk->hit) {
             f->blow_done = 1;
             diff = pe_turn_diff(a->rot_y, want);
             const int aim_y = aya ? (aya->pos_y >> 16) - 300 : 0;
@@ -1668,8 +1928,24 @@ static void pe_foe_think(PeFoe *f) {
                 else pe_hit_with(f, atk->power);
             }
         }
-        if (!done) { pe_place_targets(f); return; }
+        if (bl && bl->turn && aya) pe_turn_by(a, want, bl->turn);
+        if (f->habit && f->habit->during && f->per > 0) {
+            const int next = f->habit->during(f, f->move, count, (int)(dist * f->per),
+                                              pe_turn_diff(a->rot_y, pe_angle_to(a, aya ? aya : a)), pe_aya_life200());
+            if (next == PE_STOP) done = 1;
+            else if (next >= 0) {
+                if (f->habit->ended) f->habit->ended(f, f->move);
+                core->coreFlags &= 0x7FFFFFFFu;
+                if (pe_start_move(f, pack, next)) { pe_place_targets(f); return; }
+                f->attack = 0;
+                f->move = -1;
+                done = 0;
+            }
+        }
+        if (f->attack && !done) { pe_place_targets(f); return; }
+        if (f->attack && f->habit && f->habit->ended) f->habit->ended(f, f->move);
         f->attack = 0;
+        f->move = -1;
         core->coreFlags &= 0x7FFFFFFFu;   /* a blow the game did not take is over */
     }
 
@@ -1691,8 +1967,20 @@ static void pe_foe_think(PeFoe *f) {
         pe_place_targets(f);
         return;
     }
+    /* its own RE2 choice, where its habit has one and the pack knows its clips' moves, when its time bar
+     * is full */
+    const int chooses = f->habit && f->habit->choose && pack->attacks && pack->attack[0].move >= 0;
+    if (chooses && core->curHP >= PE_CHARGE_FULL && f->per > 0 && aya) {
+        const int move = f->habit->choose(f, (int)(dist * f->per), diff, pe_aya_life200());
+        if (move >= 0 && pe_start_move(f, pack, move)) {
+            core->curHP = 0;   /* its turn spent */
+            pe_place_targets(f);
+            return;
+        }
+    }
     /* attack when its time bar is full and Aya is in reach of one of its attacks */
-    if (pack->attacks && core->curHP >= PE_CHARGE_FULL && abs(diff) < (f->habit && f->habit->cone ? f->habit->cone : 0x200)) {
+    if (!chooses && pack->attacks && core->curHP >= PE_CHARGE_FULL &&
+        abs(diff) < (f->habit && f->habit->cone ? f->habit->cone : 0x200)) {
         for (int k = 0; k < pack->attacks; ++k) {
             const int c = (f->attacks_started + k) % pack->attacks;
             const PeBlow *b = pe_blow_of(f, pack, c);
@@ -1701,7 +1989,9 @@ static void pe_foe_think(PeFoe *f) {
             if (dist <= pe_attack_reach(f, pack, c) && dist >= least) {
                 f->attack = c + 1;
                 f->blow = b;
+                f->move = b ? b->move : -1;
                 f->blow_done = 0;
+                f->part_old_ok = 0;
                 f->attacks_started++;
                 core->curHP = 0;   /* its turn spent */
                 f->role = -1;

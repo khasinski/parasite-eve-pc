@@ -21,6 +21,8 @@
  *   then s16 x, y, z angles per bone (4096 = a full turn; rotation = X * Y * Z, parent first).
  *   Version 2 adds a u16 event per frame after the frames: low byte = the sound it plays (an
  *   index into enemy.json's "sounds", 0 none), 0x100 = a blow can land on this frame.
+ *   Version 3 adds, after the events, the clip's travel: s16 x, y, z per frame, a running total from
+ *   its first frame (model frame), as the source moves the enemy by its clips (RE2's Spd_get).
  * enemy.json may list "sounds": [file, ...]: PCM WAV files, mono, 16-bit, 8000-48000 Hz, at most
  *   10 seconds each; an event's sound number k plays sounds[k]. */
 #ifndef PE_ENEMY_PACK_H
@@ -48,6 +50,7 @@ typedef struct {
     int frames;
     int16_t *data;          /* frames * (3 + 3 * bones) */
     uint16_t *event;        /* frames (version 2), else NULL */
+    int16_t *travel;        /* frames * 3 (version 3), else NULL: see above */
 } PeEnemyAnim;
 
 typedef struct { int rate, frames; int16_t *pcm; } PeEnemySound;
@@ -102,5 +105,7 @@ unsigned pe_enemy_pack_audio_roles(const PeEnemyPack *pack);
 /* Every vertex posed for frame `frame` of anim `anim` (clamped to its last frame), into out
  * (pack->vertices entries, model frame: floor y 0). Returns 0, -1 for a bad anim. */
 int pe_enemy_pose(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3]);
+/* Where bone `bone` sits (its joint, model frame) at frame `frame` of anim `anim`: 0, or -1. */
+int pe_enemy_bone_at(const PeEnemyPack *pack, int anim, int frame, int bone, double out[3]);
 
 #endif

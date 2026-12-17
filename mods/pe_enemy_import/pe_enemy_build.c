@@ -130,6 +130,7 @@ static int anim_in(PeEnemyPack *p, const PeImpAnimation *a, const char *name, in
     an->frames = (int)frames;
     an->data = malloc(words * frames * sizeof *an->data);
     an->event = malloc(frames * sizeof *an->event);
+    an->travel = NULL;
     if (!an->data || !an->event) { free(an->data), free(an->event); an->data = NULL, an->event = NULL; return fail(why, n, "%sout of memory", "", 0); }
     const int leap = motion && motion->leap_height > 0 && frames > 2;
     const double yaw = p->yaw * 2 * 3.14159265358979323846 / 4096.0;
@@ -155,6 +156,9 @@ static int anim_in(PeEnemyPack *p, const PeImpAnimation *a, const char *name, in
         unsigned s = e & PE_IMP_EVENT_SOUND;
         an->event[k] = (uint16_t)((s < PE_ENEMY_MAX_SOUNDS ? s : 0) | (e & PE_IMP_EVENT_HIT ? PE_ENEMY_EVENT_HIT : 0));
     }
+    if (mv->speed && !leap && (an->travel = malloc(3 * (size_t)frames * sizeof *an->travel)))   /* the clip's travel */
+        for (unsigned k = 0; k < frames; k++)
+            for (int c = 0; c < 3; c++) an->travel[3 * k + c] = mv->speed[3 * (k < mv->frames ? k : mv->frames - 1) + c];
     snprintf(an->name, sizeof an->name, "%s", name);
     p->anims++;
     return 0;
@@ -170,6 +174,8 @@ int pe_enemy_add_room_move(PeEnemyPack *p, const PeImpAnimation *moves, unsigned
         frame[0] = frame[1] = frame[2] = 0; /* choreography uses a room position; keep the PE battle position */
         anim->event[i] = 0;                 /* room sound IDs are not enemy pack IDs */
     }
+    free(anim->travel);
+    anim->travel = NULL;                    /* nor does it travel from there */
     return p->anims - 1;
 }
 
@@ -222,7 +228,10 @@ static void scale(PeEnemyPack *p, double sc) {
     size_t words = 3 + 3 * (size_t)p->bones;
     for (int a = 0; a < p->anims; a++)
         for (int k = 0; k < p->anim[a].frames; k++)
-            for (int c = 0; c < 3; c++) p->anim[a].data[k * words + c] = clamp16(p->anim[a].data[k * words + c] * sc);
+            for (int c = 0; c < 3; c++) {
+                p->anim[a].data[k * words + c] = clamp16(p->anim[a].data[k * words + c] * sc);
+                if (p->anim[a].travel) p->anim[a].travel[3 * k + c] = clamp16(p->anim[a].travel[3 * k + c] * sc);
+            }
 }
 
 int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnemyProfile *prof,
@@ -382,9 +391,11 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
         snprintf(name, sizeof name, "anims/%s.bin", an->name);
         if (open_out(&o, folder, name, why, n)) return -1;
         fwrite("PEEA", 1, 4, o.f);
-        w16(&o, an->event ? 2 : 1), w16(&o, (unsigned)p->bones), w16(&o, (unsigned)an->frames), w16(&o, 0);
+        const int travel = an->event && an->travel;
+        w16(&o, travel ? 3 : an->event ? 2 : 1), w16(&o, (unsigned)p->bones), w16(&o, (unsigned)an->frames), w16(&o, 0);
         for (size_t i = 0; i < words * (size_t)an->frames; i++) w16(&o, (uint16_t)an->data[i]);
         for (int k = 0; an->event && k < an->frames; k++) w16(&o, an->event[k]);
+        for (int k = 0; travel && k < 3 * an->frames; k++) w16(&o, (uint16_t)an->travel[k]);
         if (close_out(&o, name, why, n)) return -1;
     }
     for (int s = 0; s < p->sounds; s++) {

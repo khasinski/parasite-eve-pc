@@ -75,6 +75,8 @@ static void made_up(PeImpModel *m, PeImpAnimation *a) {
         a->move[mv].event = calloc((size_t)frames[mv], sizeof *a->move[mv].event);
         for (int k = 0; k < frames[mv]; k++) a->move[mv].data[k * 9 + 1] = -100;   /* root height */
     }
+    a->move[2].speed = calloc(4 * 3, sizeof *a->move[2].speed);   /* it travels 10 forward a frame */
+    for (int k = 0; k < 4; k++) a->move[2].speed[3 * k + 2] = (int16_t)(10 * (k + 1));
     a->move[2].event[1] = 1;                              /* sound 1 */
     a->move[2].event[2] = PE_IMP_EVENT_HIT;
     a->move[2].event[3] = PE_IMP_EVENT_HIT | 9;           /* sound 9: no such sound, dropped */
@@ -150,6 +152,13 @@ static void test_made_up(void) {
     assert(back.attacks == 1 && back.attack[0].hit == 2 && back.speed == 7 && back.charge == 50);
     int punch = pe_enemy_pack_anim(&back, "punch");
     assert(punch >= 0 && back.anim[punch].event && back.anim[punch].event[1] == 1);
+    /* the clip's travel, scaled as the model is; the idle clip has none */
+    assert(back.anim[punch].travel && back.anim[punch].travel[3 * 3 + 2] == (int16_t)lround(40 * info.scale));
+    int idle = pe_enemy_pack_anim(&back, "idle");
+    assert(idle >= 0 && !back.anim[idle].travel);
+    double root[3];
+    assert(!pe_enemy_bone_at(&back, idle, 0, 0, root) && root[1] == back.anim[idle].data[1]);
+    assert(pe_enemy_bone_at(&back, idle, 0, 5, root) == -1);
     assert(back.sounds == 2 && back.sound[1].rate == 22050 && back.sound[1].frames == 100 && back.sound[1].pcm[50] == 500);
     assert(back.sound[0].frames == 1);                    /* the gap: one silent frame */
     pe_enemy_pack_free(&back);

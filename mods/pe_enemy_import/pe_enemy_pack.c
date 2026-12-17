@@ -129,17 +129,26 @@ static int load_anim(PeEnemyPack *p, const char *dir, const char *name, const ch
     b = read_file(dir, file, &size);
     if (!b) return fail(err, es, "missing or unreadable", file);
     unsigned version = size >= 12 && !memcmp(b, "PEEA", 4) ? rd16(b + 4) : 0;
-    if (version != 1 && version != 2) { free(b); return fail(err, es, "not a version 1 or 2 animation", file); }
+    if (version < 1 || version > 3) { free(b); return fail(err, es, "not a version 1, 2 or 3 animation", file); }
     if ((int)rd16(b + 6) != p->bones) { free(b); return fail(err, es, "made for another skeleton", file); }
     a = &p->anim[p->anims];
     a->frames = (int)rd16(b + 8);
     per = 3u + 3u * p->bones;
-    if (a->frames < 1 || size < 12u + 2u * (per + (version == 2)) * a->frames) { free(b); return fail(err, es, "no frames or shorter than its count", file); }
+    if (a->frames < 1 || size < 12u + 2u * (per + (version >= 2) + 3u * (version == 3)) * a->frames) { free(b); return fail(err, es, "no frames or shorter than its count", file); }
     if (!(a->data = malloc(2u * per * a->frames))) { free(b); return fail(err, es, "out of memory", file); }
     for (i = 0; i < per * a->frames; ++i) a->data[i] = (int16_t)rds16(b + 12 + 2 * i);
-    if (version == 2) {
+    if (version >= 2) {
         if (!(a->event = malloc(2u * a->frames))) { free(a->data); a->data = NULL; free(b); return fail(err, es, "out of memory", file); }
         for (i = 0; i < (unsigned)a->frames; ++i) a->event[i] = (uint16_t)rd16(b + 12 + 2 * (per * a->frames + i));
+    }
+    if (version == 3) {
+        if (!(a->travel = malloc(6u * a->frames))) {
+            free(a->data), free(a->event);
+            a->data = NULL, a->event = NULL;
+            free(b);
+            return fail(err, es, "out of memory", file);
+        }
+        for (i = 0; i < 3u * a->frames; ++i) a->travel[i] = (int16_t)rds16(b + 12 + 2 * ((per + 1) * a->frames + i));
     }
     free(b);
     snprintf(a->name, sizeof a->name, "%s", name);
@@ -321,7 +330,7 @@ void pe_enemy_pack_free(PeEnemyPack *p) {
     free(p->triangle);
     free(p->palette);
     free(p->pixels);
-    for (i = 0; i < p->anims; ++i) free(p->anim[i].data), free(p->anim[i].event);
+    for (i = 0; i < p->anims; ++i) free(p->anim[i].data), free(p->anim[i].event), free(p->anim[i].travel);
     for (i = 0; i < p->sounds; ++i) free(p->sound[i].pcm);
     memset(p, 0, sizeof *p);
     for (i = 0; i < PE_ANIM_ROLES; ++i) p->role[i] = -1;
@@ -341,9 +350,8 @@ static void rot_xyz(double ax, double ay, double az, double out[3][3]) {
         for (int c = 0; c < 3; ++c) out[r][c] = xy[r][0] * z[0][c] + xy[r][1] * z[1][c] + xy[r][2] * z[2][c];
 }
 
-int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) {
-    Frame f[PE_ENEMY_MAX_BONES];
-    double rest[PE_ENEMY_MAX_BONES][3];
+/* Every bone's frame for `frame` of anim `anim` (clamped), and where it sits in the rest pose */
+static int pose_bones(const PeEnemyPack *p, int anim, int frame, Frame *f, double (*rest)[3]) {
     const int16_t *d;
     const PeEnemyAnim *a;
     int i, r, c;
@@ -373,6 +381,23 @@ int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) 
             }
         }
     }
+    return 0;
+}
+
+int pe_enemy_bone_at(const PeEnemyPack *p, int anim, int frame, int bone, double out[3]) {
+    Frame f[PE_ENEMY_MAX_BONES];
+    double rest[PE_ENEMY_MAX_BONES][3];
+    if (bone < 0 || bone >= p->bones || pose_bones(p, anim, frame, f, rest)) return -1;
+    for (int r = 0; r < 3; ++r) out[r] = f[bone].t[r];
+    return 0;
+}
+
+int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) {
+    Frame f[PE_ENEMY_MAX_BONES];
+    double rest[PE_ENEMY_MAX_BONES][3];
+    int i, r;
+
+    if (pose_bones(p, anim, frame, f, rest)) return -1;
     for (i = 0; i < p->vertices; ++i) {
         const PeEnemyVertex *v = &p->vertex[i];
         const int bones[2] = {v->bone, v->bone2};

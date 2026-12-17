@@ -88,15 +88,17 @@ int pe_re2_enemies_register(void) {
      * the same frontal heavy-hit move. EM2D uses move 4 for its retreat on
      * damage or defeat. EM27/29/37 have no separate flinch. Every attack named here is one RE2's
      * routines play (pe_enemy_battle.c's habits give each its damage): the lickers' claw and tongue,
-     * the spider's strike and spit, Mr. X's two punches, swing and move 3, the Super Tyrant's two
-     * swings, the plants' strike and catch, the vine's strike, and the G forms' blows (G2's move 9 is
+     * the spider's strike and spit, Mr. X's two punches, swing and move 3, the Super Tyrant's
+     * swings and dash, the plants' strike and catch, the vine's strike, and the G forms' blows (G2's move 9 is
      * left out: EM31.C gives it both 15 and 30). G's last form attacks only with its mouth, a morph
      * with no move of its own; its move 9 is the swallow that follows a kill. Mr. X flinches with
      * move 4 or 5 from the front and 9 from behind (EM2A.C), the Super Tyrant with 6 or 7, and 5. Other
      * flinches: the dog's move 17 (EM20.C), the lickers' 9 from the front, 10 from behind and their small
      * one 8 (Em22_dm_lf/lb/s), the spider's 1, G1's 10 and 9, G2's 4 and 3, and G3's stagger 4 and
      * roar 6 (Em33_Mv_yoro/ikaku). The lickers' leap is three clips by name (Em22_mv0a: moves 31, 32
-     * and 33; Em24's: 23, 24 and 25). */
+     * and 33; Em24's: 23, 24 and 25). Mr. X's swing at a weakened Aya (Em2a_att_c) is move 2, by name
+     * as his four attacks are taken; the Super Tyrant's dash is move 8 and its second swing move 9
+     * (Em2b_dash, Em2a_att_t2). */
     enum { A = PE_IMP_MOVE_GUESS, N = PE_IMP_MOVE_NONE };
     static const struct { unsigned kind; PeImpEnemyMoveHints hints; } moves[] = {
         {0x20, {.attack = A, .hurt = 17, .walk = A, .die = A}},
@@ -113,8 +115,8 @@ int pe_re2_enemies_register(void) {
         {0x28, {.attack = 4, .hurt = 9, .walk = A, .die = 14}},
         {0x29, {.attack = 2, .hurt = N, .walk = A, .die = A}},
         {0x2a, {.attack = 6, .hurt = 4, .walk = A, .die = A, .more_attacks = {7, 12, 3},
-                .hurt_back = 9, .hurt_alt = 5}},
-        {0x2b, {.attack = 2, .hurt = 6, .walk = 1, .die = 5, .more_attacks = {4}, .hurt_back = 5, .hurt_alt = 7}},
+                .hurt_back = 9, .hurt_alt = 5, .named = {{"grab", 2}}}},
+        {0x2b, {.attack = 2, .hurt = 6, .walk = 1, .die = 5, .more_attacks = {4, 8, 9}, .hurt_back = 5, .hurt_alt = 7}},
         {0x2d, {.attack = 5, .hurt = 4, .walk = N, .die = 4}},
         {0x2e, {.attack = 2, .hurt = 3, .walk = 1, .die = A, .more_attacks = {9}}},
         {0x2f, {.attack = 4, .hurt = 5, .walk = A, .die = 6}},
