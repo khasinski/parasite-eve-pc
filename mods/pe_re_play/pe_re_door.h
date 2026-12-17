@@ -35,7 +35,10 @@ void pe_re_door_begin(const char *game, const char *store, const PeImpDoor *door
 PeReDoorStep pe_re_door_step(void);
 int pe_re_door_busy(void);
 int pe_re_door_scene_playing(void);      /* the door file's scene is up (not the fallback) */
-void pe_re_door_cancel(void);            /* drop it at once: no fade, sounds released, the scene gone */
+void pe_re_door_cancel(void);
+/* The player's door skip (not RE2's): on, a door is a cut to black and the next room's fade in, with no
+ * scene and no sounds. Off by default; takes effect at the next door. */
+void pe_re_door_skip(int on);            /* drop it at once: no fade, sounds released, the scene gone */
 /* The waves SE `se` of a door file's bank plays (see Sounds above); the n + 1 fallback when `l` has no
  * table that names one. */
 unsigned pe_re_door_se_waves(const PeImpRoomLogic *l, unsigned se, uint8_t out[8]);

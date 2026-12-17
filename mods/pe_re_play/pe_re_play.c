@@ -1003,6 +1003,7 @@ static void picked(void) {
  * what a script's Weapon_chg puts there even when it isn't carried, until the player picks another. */
 static uint16_t s_hand_item, s_hand_seen = 0xFFFF;
 static char s_hand_look[48];
+static int s_door_skip;      /* the menu's door skip: doors cut straight to the next room */
 static int s_melee_look = 1;   /* the source game's melee weapon shown too (menu); off keeps the host's */
 static int s_hand_hidden;   /* the host draws no weapon: a script's Weapon_chg 0 emptied the hand */
 
@@ -1951,6 +1952,7 @@ static int on_frame(void *ctx, void *user) {
     case PE_RE_ROOM:                             /* the door's transition puts the next room up at black */
         s_room_reported = 0;
         re_host()->set_placements(NULL, 0);
+        pe_re_door_skip(s_door_skip);
         pe_re_door_begin(s_session.game->game, s_store, &s_session.door, &s_session.progress.flags);
         snprintf(s_status, sizeof s_status, "Through the door to %x-%02X.%s%s", (unsigned)s_session.stage + 1,
                  (unsigned)s_session.room, s_session.said[0] ? " " : "", s_session.said);
@@ -2374,6 +2376,7 @@ const PeRePlayControls *pe_re_play_controls(void)
         .text_enemy_movement = text_enemy_movement,
         .bug_report = request_bug_report,
         .melee_look = &s_melee_look,
+        .door_skip = &s_door_skip,
     };
     return &controls;
 }

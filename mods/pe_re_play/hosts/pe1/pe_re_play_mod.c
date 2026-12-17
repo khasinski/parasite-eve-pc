@@ -25,6 +25,8 @@ static int init(void)
     pe_menu_register_toggle(0, "Foreground", "Let the room's foreground cover Aya.", controls->masks, NULL);
     pe_menu_register_toggle(0, "RE2's knife", "Show RE2's knife in Aya's hand when a script gives it to her. Off keeps her own weapon there.",
                             controls->melee_look, NULL);
+    pe_menu_register_toggle(0, "Skip doors", "Go straight to the next room, without the door opening scene and its sounds.",
+                            controls->door_skip, NULL);
     pe_menu_register_int(0, "Aya's size", "Percent of an RE person's height (100: as tall as Leon).", controls->size, 50, 200, 5);
     pe_menu_register_action(0, "Title menu", "Choose a new scenario or continue the current save.", open_title);
     pe_menu_register_action(0, "Start", "Starts in the game's first room. Walk with the pad; Cross in a doorway goes through.", controls->start);

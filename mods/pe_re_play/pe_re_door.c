@@ -19,7 +19,10 @@
 #define CUES 8
 #define CUE_TRIES 60                      /* our frames a cue waits for its sound to be ready */
 
-enum { MODE_FADE, MODE_SCENE, MODE_SCENE_IN };
+enum { MODE_FADE, MODE_SCENE, MODE_SCENE_IN, MODE_SKIP };
+static int s_skip;                        /* the player's door skip (menu): a cut to the next room */
+
+void pe_re_door_skip(int on) { s_skip = on != 0; }
 
 static struct {
     int frame;                            /* -1: idle */
@@ -161,6 +164,11 @@ void pe_re_door_begin(const char *game, const char *store, const PeImpDoor *door
     s.door = *door;
     s.flags = flags;
     s.frame = 0, s.in_frame = 0;
+    if (s_skip) {                                         /* no scene and no sounds: black, then the next room */
+        s.mode = MODE_SKIP;
+        re_host()->room_fade(0, 1, 1);
+        return;
+    }
     s.mode = scene_begin(store) ? MODE_SCENE : MODE_FADE;
     if (s.mode == MODE_FADE) {
         for (int i = 0; a && i < 2; i++) {               /* prepared on a worker while the room dims */
@@ -248,10 +256,24 @@ static PeReDoorStep scene_step(int f) {
     return f == 0 ? PE_RE_DOOR_SWAP : PE_RE_DOOR_RUNNING;
 }
 
+/* The door skipped: the next room goes up at black on the first frame and fades in. */
+static PeReDoorStep skip_step(int f) {
+    if (f == 0) {
+        re_host()->room_fade(0, 1, 1);
+        return PE_RE_DOOR_SWAP;
+    }
+    if (f < FADE_IN) {
+        re_host()->room_fade(128 * f / FADE_IN, 0, 1);
+        return PE_RE_DOOR_RUNNING;
+    }
+    pe_re_door_cancel();
+    return PE_RE_DOOR_IDLE;
+}
+
 PeReDoorStep pe_re_door_step(void) {
     if (s.frame < 0) return PE_RE_DOOR_IDLE;
     const int f = s.frame++;
-    return s.mode == MODE_FADE ? fallback_step(f) : scene_step(f);
+    return s.mode == MODE_SKIP ? skip_step(f) : s.mode == MODE_FADE ? fallback_step(f) : scene_step(f);
 }
 
 int pe_re_door_busy(void) { return s.frame >= 0; }

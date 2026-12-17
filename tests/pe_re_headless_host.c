@@ -677,6 +677,20 @@ int re_headless_smoke(const char *store, unsigned scenario) {
             }
         }
         EXPECT(swaps == 1 && !s.hold && !s.curtain && s.shade == 128);
+        pe_re_door_skip(1);                             /* the door skip: black, the next room, a fade in */
+        pe_re_door_begin("re2", NULL, &door, NULL);
+        EXPECT(s.curtain && s.hold && !s.shade);
+        unsigned steps = 0;
+        swaps = 0;
+        while (pe_re_door_busy()) {
+            if (pe_re_door_step() == PE_RE_DOOR_SWAP) {
+                EXPECT(steps == 0 && s.curtain && s.hold && !s.shade);
+                swaps++;
+            }
+            steps++;
+        }
+        EXPECT(swaps == 1 && steps <= 13 && !s.hold && !s.curtain && s.shade == 128);
+        pe_re_door_skip(0);
         return test_opening();
     }
     s.store = store;

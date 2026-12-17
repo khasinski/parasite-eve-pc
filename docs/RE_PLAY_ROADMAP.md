@@ -449,6 +449,7 @@ citations in line with it. The game itself is still Capcom's.
 - [x] Show RE2's own weapon model in the player's hand for RE2 weapons (Weapon_chg, carried or set by a script): RE-Play names the model as Pl_weapon_ch loads it and asks the host to hold that look; the PE1 host passes it to the Wardrobe's new weapon look service, which draws it in place of the chosen look and lets go for Parasite Eve weapons or when RE-Play stops. Needs the RE2 weapon models imported and weapon looks on.
 - [x] Empty the player's hand for a script's Weapon_chg 0 until the player picks a weapon: the host's new hand_empty and hide_weapon hooks; the PE1 host asks the Wardrobe's weapon look service to draw no weapon in the field (battles keep it).
 - [x] Show RE2's model in the field whatever kind of weapon the player holds, so a script's knife shows while Aya has a gun (the Wardrobe holds a look of another use as its own kind): Weapon_chg matched. The menu's "RE2's knife" switch (on at first) keeps Aya's own weapon in place of the knife while it's undecided which she keeps.
+- [x] A "Skip doors" switch in RE-Play's menu (off at first, not RE2's own): a door cuts to black, the next room goes up and fades in, with no door scene and no door sounds.
 - [ ] Move the rest of the commands to RE2's own functions, Mr. X and the Alligator last.
       Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
       pool of 96 and all 96 ESP_R.C move routines are ported in
