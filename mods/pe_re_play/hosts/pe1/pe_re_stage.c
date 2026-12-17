@@ -1295,7 +1295,9 @@ static void install_picture(const uint8_t *rgb, uint16_t *pix, const PeImpImageS
     }
     RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
     DrawSync(0);
-    if (!s_host_blackout && !s_original_picture && (s_original_picture = malloc(PIC_W * PIC_H * sizeof *s_original_picture))) {
+    /* PE's own room picture, put back by pe_re_stage_hide. Kept even while the screen is blacked out:
+     * a game started from the title is, and can still be stopped into PE's room. */
+    if (!s_show && !s_original_picture && (s_original_picture = malloc(PIC_W * PIC_H * sizeof *s_original_picture))) {
         StoreImage(&r, s_original_picture);
         DrawSync(0);
     }

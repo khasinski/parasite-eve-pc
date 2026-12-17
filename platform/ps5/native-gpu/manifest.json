@@ -813,9 +813,9 @@
       "component": "game",
       "path": "src/main/entity/frame_update.c",
       "added": false,
-      "size": 22315,
+      "size": 25221,
       "before": "bebcfc8d708930a770605ac21d501fc58041291aa791e006de8679191dc5a1b9",
-      "after": "4918a094ba350c352f01acbd4d03377777d70f8c3f27b2338408630fe460f73c"
+      "after": "4e90f3811990d03c51b324edbf0aa971c2bb96e659f1cadefc91b67ea701b9a9"
     },
     {
       "component": "game",
@@ -4890,7 +4890,7 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.c",
-      "sha256": "f5eadf37ad08e810ebb8dc6388191f7601df4911571691d4f4b60c0295815dc3"
+      "sha256": "43637cf2b622678c6ec1054c11b38e463d6669f5a89355049193807b728d0d4e"
     },
     {
       "path": "mods/pe_re_play/re_host.h",
