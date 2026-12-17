@@ -16,6 +16,9 @@ typedef struct PeReBattleRules {
     /* Source units and running simulation ticks. Zero alert radius means contact only. */
     double alert_radius;
     unsigned alert_ticks;
+    double hearing_radius;
+    unsigned investigate_ticks;
+    void (*heard)(PeReSession *, const PeReEnemyPlacement *);
     int (*combatant)(const PeReSession *, const PeReEnemyPlacement *);
     int (*pursues)(const PeReSession *, const PeReEnemyPlacement *);
     double (*encounter_radius)(const PeReSession *);

@@ -43,6 +43,9 @@ typedef struct {
     int initial_count;
     int joined;
     unsigned alert[PE_RE_ENEMIES_MAX];
+    unsigned investigating[PE_RE_ENEMIES_MAX];
+    double sound_x, sound_z;
+    int sound_pending;
     int (*reachable)(double x, double z, double target_x, double target_z);
     uint8_t waiting[PE_RE_ENEMIES_MAX];
     int waiting_count;
@@ -69,6 +72,10 @@ int pe_re_battle_begin(PeReBattle *, PeReSession *, const PeReBattleRules *,
  * current backdrop. A JOIN is committed only when there is room for its event. */
 int pe_re_battle_step(PeReBattle *, PeReSession *, double aya_x, double aya_z, int time_runs,
                       int (*in_view)(const PeReEnemyPlacement *), PeReBattleEvent *, int max);
+/* A shot is sampled on the next running tick. A rejected actor stays in the field
+ * for the rest of the encounter and must never count as a defeat. */
+void pe_re_battle_noise(PeReBattle *, double x, double z);
+int pe_re_battle_reject(PeReBattle *, uint8_t slot);
 void pe_re_battle_foe_moved(PeReBattle *, uint8_t slot, double x, double z);
 void pe_re_battle_foe_died(PeReBattle *, uint8_t slot);
 /* On escape, retain survivors' room positions and start their individual grace periods. */

@@ -6,9 +6,13 @@
 
 ## Implementation checkpoint · feat/re-play-modular-aggro
 
-The first pass applies player distance to ordinary reinforcements and the initial group after a lead triggers combat. It checks the direct route through the existing collision sampler. RE2 uses 36 running ticks within 2,400 units or immediate contact. The PE1 backdrop draws eligible field bystanders and marks living combatants with persistent gold triangles. Unmarked enemies are outside the fight. This needs visual verification in crowded rooms and across camera cuts.
+The first pass applies player distance to ordinary reinforcements and the initial group after a lead triggers combat. It checks the direct route through the existing collision sampler. RE2 uses 36 running ticks within 2,400 units or immediate contact. The PE1 backdrop draws eligible field bystanders and marks living combatants with persistent gold triangles. Amber brackets identify an alert or queued bystander. Hollow rings identify other visible bystanders while the PE target list is open. These shapes need visual verification in crowded rooms and across camera cuts.
 
-Still proposed below are the field alert before first contact, navigation around obstacles, hearing, alert brackets, hollow circles, per-archetype tuning, confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.
+The PE1 firing sound event now reports the player’s room position during directed battles. RE2 ground pursuers within 4,000 units on the battle floor can investigate that position for 120 running ticks. The latest audible shot replaces the prior investigation. A listener still has to qualify by proximity to join. Command pauses freeze the investigation. The current model uses straight-line hearing without wall attenuation. Reloads and empty clicks do not emit this event.
+
+If opening pack preparation skips a roster entry or the host rejects a reinforcement, the director releases its slot and returns it to field rendering. That enemy cannot attack, grant a reward or retry until the next encounter. This handles reported failures. The host still needs to acknowledge successful spawning before a fully atomic handoff is possible.
+
+Still proposed below are the field alert before first contact, navigation around obstacles, carrying investigations into the field after victory, per-archetype tuning, confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.
 
 ## Current combat and proposed improvements
 

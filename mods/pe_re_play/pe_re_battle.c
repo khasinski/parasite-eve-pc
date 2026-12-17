@@ -11,7 +11,8 @@ const PeReBattleRules *pe_re_battle_lookup(const PeReBattleRules *const *provide
         const PeReBattleRules *p = providers[i];
         if (!p || !p->game || strcmp(game, p->game)) continue;
         if (found || !p->combatant || !p->encounter_radius || p->max_foes < 1 ||
-            p->max_foes > PE_RE_ENEMIES_MAX || !isfinite(p->alert_radius) || p->alert_radius < 0) return NULL;
+            p->max_foes > PE_RE_ENEMIES_MAX || !isfinite(p->alert_radius) || p->alert_radius < 0 ||
+            !isfinite(p->hearing_radius) || p->hearing_radius < 0) return NULL;
         found = p;
     }
     return found;
@@ -114,6 +115,8 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
     battle->joined = battle->initial_count = battle->waiting_count = 0;
     battle->boss_fight = is_boss;
     battle->boss = bf;
+    battle->sound_pending = 0;
+    memset(battle->investigating, 0, sizeof battle->investigating);
     memset(battle->alert, 0, sizeof battle->alert);
     memset(battle->foe, 0, sizeof battle->foe);
     join_initial(battle, lead, in_view && in_view(lead) == 1);
@@ -177,24 +180,57 @@ static void update_grace(PeReBattle *battle, const PeReEnemyPlacement *enemies, 
     }
 }
 
+int pe_re_battle_reject(PeReBattle *b, uint8_t slot) {
+    if ((b->phase != PE_RE_BATTLE_STARTING && b->phase != PE_RE_BATTLE_RUNNING) ||
+        slot >= PE_RE_ENEMIES_MAX || b->foe[slot].state != PE_RE_BATTLE_FOE_JOINED) return 0;
+    b->foe[slot].state = PE_RE_BATTLE_FOE_LEFT;
+    b->alert[slot] = b->investigating[slot] = 0;
+    --b->joined;
+    return 1;
+}
+
+void pe_re_battle_noise(PeReBattle *b, double x, double z) {
+    if ((b->phase != PE_RE_BATTLE_RUNNING && b->phase != PE_RE_BATTLE_STARTING) ||
+        b->boss_fight || !b->rules || !b->rules->investigate_ticks || b->rules->hearing_radius <= 0 ||
+        !isfinite(x) || !isfinite(z)) return;
+    b->sound_x = x;
+    b->sound_z = z;
+    b->sound_pending = 1;
+}
+
 static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacement *enemies, int count) {
-    PeReEnemyPlacement moving[PE_RE_ENEMIES_MAX];
-    int index[PE_RE_ENEMIES_MAX], n = 0;
+    /* Two bounded batches. Distant listeners go to the last shot, never to
+     * the player's new position. A sound alone cannot grant an attack. */
+    PeReEnemyPlacement moving[2][PE_RE_ENEMIES_MAX];
+    int index[2][PE_RE_ENEMIES_MAX], n[2] = {0};
+    const double hearing = battle->rules->hearing_radius;
+    const double alert = battle->rules->alert_radius;
+    if (battle->sound_pending) memset(battle->investigating, 0, sizeof battle->investigating);
     for (int i = 0; i < count; ++i) {
-        const PeReEnemyPlacement *enemy = &enemies[i];
-        if (enemy->slot >= PE_RE_ENEMIES_MAX || enemy->floor != battle->floor) continue;
-        const PeReBattleFoeState state = battle->foe[enemy->slot].state;
+        const PeReEnemyPlacement *e = &enemies[i];
+        if (e->slot >= PE_RE_ENEMIES_MAX || e->floor != battle->floor) continue;
+        const PeReBattleFoeState state = battle->foe[e->slot].state;
         if ((state != PE_RE_BATTLE_FOE_NONE && state != PE_RE_BATTLE_FOE_QUEUED) ||
-            !battle->rules->pursues(s, enemy)) continue;
-        if (!battle->boss_fight && battle->rules->alert_radius > 0 &&
-            distance_squared(enemy->x, enemy->z, battle->aya_x, battle->aya_z) >
-                battle->rules->alert_radius * battle->rules->alert_radius) continue;
-        moving[n] = *enemy;
-        index[n++] = i;
+            !battle->rules->pursues(s, e) || !battle->rules->combatant(s, e)) continue;
+        unsigned *ticks = &battle->investigating[e->slot];
+        if (battle->sound_pending && distance_squared(e->x, e->z, battle->sound_x, battle->sound_z) <= hearing * hearing) {
+            *ticks = battle->rules->investigate_ticks;
+            if (battle->rules->heard) battle->rules->heard(s, e);
+        }
+        const int distant = !battle->boss_fight && alert > 0 &&
+            distance_squared(e->x, e->z, battle->aya_x, battle->aya_z) > alert * alert;
+        if (distant && !*ticks) continue;
+        if (*ticks) --*ticks;
+        moving[distant][n[distant]] = *e;
+        index[distant][n[distant]++] = i;
     }
-    if (!n) return;
-    battle->rules->chase_step(s, moving, n, battle->aya_x, battle->aya_z, battle->floor);
-    for (int i = 0; i < n; ++i) enemies[index[i]] = moving[i];
+    battle->sound_pending = 0;
+    for (int k = 0; k < 2; ++k) {
+        if (!n[k]) continue;
+        battle->rules->chase_step(s, moving[k], n[k], k ? battle->sound_x : battle->aya_x,
+                                  k ? battle->sound_z : battle->aya_z, battle->floor);
+        for (int i = 0; i < n[k]; ++i) enemies[index[k][i]] = moving[k][i];
+    }
 }
 
 int pe_re_battle_step(PeReBattle *battle, PeReSession *s, double x, double z, int time_runs,
@@ -292,6 +328,9 @@ void pe_re_battle_end(PeReBattle *battle, PeReSession *s, int escaped) {
         if (battle->grace[i].frames > battle->grace_frames) battle->grace_frames = battle->grace[i].frames;
     battle->phase = battle->grace_frames ? PE_RE_BATTLE_GRACE : PE_RE_BATTLE_IDLE;
     battle->joined = battle->initial_count = battle->waiting_count = 0;
+    battle->sound_pending = 0;
+    memset(battle->alert, 0, sizeof battle->alert);
+    memset(battle->investigating, 0, sizeof battle->investigating);
     memset(battle->foe, 0, sizeof battle->foe);
 }
 

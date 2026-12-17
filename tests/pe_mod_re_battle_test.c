@@ -215,6 +215,53 @@ static void test_player_distance(void) {
     free(s.logic);
 }
 
+static int investigation_steps;
+static void investigate(PeReSession *s, PeReEnemyPlacement *enemies, int count, double x, double z, int floor) {
+    (void)s;
+    CHECK(count == 1 && enemies[0].slot == 1 && x == 100 && z == 0 && floor == 0);
+    ++investigation_steps;
+}
+
+static void test_noise_and_rejection(void) {
+    PeReSession s;
+    battle_room(&s);
+    PeReBattleRules rules = *pe_re_battle_rules("re2");
+    rules.chase_step = investigate;
+    rules.investigate_ticks = 3;
+    s.run.works[3][PE_RE_MEMBER_POS_X] = 4100; /* exactly at the hearing limit */
+    s.run.works[4][PE_RE_MEMBER_POS_X] = 4101;
+    s.run.works[6][PE_RE_MEMBER_POS_X] = 6000;
+    const PeReEnemyPlacement lead = lead_at(0, 10);
+    PeReBattle b = {0};
+    PeReBattleEvent ev[2];
+    CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+    CHECK(!pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2));
+    CHECK(!investigation_steps);
+    pe_re_battle_noise(&b, 100, 0);
+    CHECK(!pe_re_battle_step(&b, &s, -500, 0, 0, view, ev, 2));
+    CHECK(b.sound_pending && !investigation_steps);
+    CHECK(!pe_re_battle_step(&b, &s, -500, 0, 1, view, ev, 2));
+    CHECK(b.investigating[1] == 2 && s.run.em_alerted[1] && !s.run.em_alerted[2]);
+    CHECK(!b.investigating[3] && !b.investigating[4]);
+    CHECK(!pe_re_battle_step(&b, &s, -500, 0, 0, view, ev, 2));
+    CHECK(b.investigating[1] == 2);
+    for (int i = 0; i < 5; ++i) CHECK(!pe_re_battle_step(&b, &s, -500, 0, 1, view, ev, 2));
+    CHECK(investigation_steps == 3 && !b.investigating[1] && b.joined == 1);
+    rules.chase_step = NULL;
+    s.run.works[3][PE_RE_MEMBER_POS_X] = 100;
+    CHECK(pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2) == 1 && ev[0].slot == 1);
+    CHECK(pe_re_battle_reject(&b, 1) && !pe_re_battle_reject(&b, 1));
+    CHECK(b.joined == 1 && b.foe[1].state == PE_RE_BATTLE_FOE_LEFT);
+    CHECK(!pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2));
+    pe_re_battle_foe_died(&b, 0);
+    CHECK(pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2) == 1 && ev[0].kind == PE_RE_BATTLE_EV_END);
+    pe_re_battle_end(&b, &s, 0);
+    CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+    CHECK(b.joined == 2 && pe_re_battle_reject(&b, 1));
+    CHECK(!pe_re_battle_reject(&b, 255));
+    free(s.logic);
+}
+
 static void test_join_and_target(void) {
     PeReSession s;
     battle_room(&s);
@@ -383,6 +430,7 @@ int main(void) {
     test_begin();
     test_player_distance();
     test_join_and_target();
+    test_noise_and_rejection();
     test_pursuit_and_grace();
     test_boss_rules();
     puts("RE battle T1-T4 and T6-T11 passed");

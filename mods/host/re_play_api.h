@@ -146,6 +146,9 @@ typedef struct PeRePlayApi {
     /* Optional. The imported game's own item number for an equipment record that stands for one of its
      * weapons (RE2's weapon numbers: 2 the handgun, 7 the shotgun, 9 the launcher), 0 for any other. */
     int (*weapon_item)(const void *weapon);
+    /* Optional. Notify the director of a failed actor handoff or a loud shot in room units. */
+    void (*battle_reject)(uint8_t slot);
+    void (*battle_noise)(double x, double z);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

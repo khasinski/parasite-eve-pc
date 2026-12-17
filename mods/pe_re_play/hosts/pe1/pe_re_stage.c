@@ -25,6 +25,7 @@
 #include "pe_imp_pe.h"
 #include "pe_actor_texture_pages.h"
 #include "pe1/entity_frame_update.h"
+#include "pe1/battle_runtime.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
 #include "re_encounter_rooms.h"
@@ -197,8 +198,11 @@ static int s_placement_idle;
 static PeReEnemyPlacement s_placements[PE_RE_ENEMIES_MAX];
 static uint32_t s_last_motion[PE_RE_ENEMIES_MAX];
 static PeReSceneActor s_scene_actors[16];
-static uint32_t s_bystanders;
-void pe_re_stage_battle_bystanders(uint32_t slots) { s_bystanders = slots; }
+static uint32_t s_bystanders, s_investigating;
+void pe_re_stage_battle_bystanders(uint32_t slots, uint32_t alerts) {
+    s_bystanders = slots;
+    s_investigating = slots & alerts;
+}
 static uint32_t s_hidden_actors;               /* placements out of the shown camera's area, by slot */
 static int s_scene_count;
 static int s_placement_count;
@@ -1029,7 +1033,7 @@ static void backdrop_off(int restore) {
     s_backdrop.saved_pages = NULL;
     s_backdrop.on = 0;
     pe_re_scale();
-    s_bystanders = 0;
+    s_bystanders = s_investigating = 0;
     memset(s_marks, 0, sizeof s_marks);
 }
 
@@ -3170,6 +3174,42 @@ static void draw_door_scene(RenderNativeTag *ordering, int slot) {
     bucket->address = (uintptr_t)t;
 }
 
+/* Small high-contrast shapes at the actor's depth. Foreground masks
+ * still cover them, and a field enemy never gets a target arrow. */
+static void draw_awareness(RenderNativeTag *ordering, int slot, int index, int alert,
+                           double x, double y, double z) {
+    static const int8_t brackets[][4] = {
+        {-6,-4,2,9}, {5,-4,2,9}, {-4,-4,2,2}, {-4,3,2,2}, {3,-4,2,2}, {3,3,2,2}
+    };
+    static const int8_t ring[][4] = {
+        {-1,-4,3,1}, {-1,4,3,1}, {-4,-1,1,3}, {4,-1,1,3},
+        {-3,-3,2,2}, {2,-3,2,2}, {-3,2,2,2}, {2,2,2,2}
+    };
+    static BlackoutTile tiles[2][PE_RE_ENEMIES_MAX][2][8];
+    if (!alert && (!g_BattleModeState || g_BattleTargetCount <= 0)) return;
+    double screen[3];
+    if (!project_field_point(x, y - 1800, z, screen) || screen[0] < 8 || screen[0] >= PIC_W - 8 ||
+        screen[1] < 7 || screen[1] >= FIELD_H - 42) return;
+    const int8_t (*shape)[4] = alert ? brackets : ring;
+    RenderNativeTag *bucket = &ordering[(int)fmax(FIELD_UI_OT_LAST + 1, screen[2])];
+    for (int outline = 0; outline < 2; ++outline) {
+        for (int i = 0; i < (alert ? 6 : 8); ++i) {
+            BlackoutTile *t = &tiles[slot][index][outline][i];
+            t->tag.length = 3;
+            t->code = 0x60;
+            t->r = outline ? 0 : (alert ? 255 : 215);
+            t->g = outline ? 0 : (alert ? 145 : 230);
+            t->b = outline ? 0 : (alert ? 25 : 245);
+            t->x0 = (s16)lround(screen[0]) + shape[i][0] - outline;
+            t->y0 = (s16)lround(screen[1]) + shape[i][1] - outline;
+            t->w = shape[i][2] + 2 * outline;
+            t->h = shape[i][3] + 2 * outline;
+            t->tag.address = bucket->address;
+            bucket->address = (uintptr_t)t;
+        }
+    }
+}
+
 static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned shade) {
     static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
     const uint64_t vblanks = (uint32_t)Psyz_VideoVSync(-1);
@@ -3187,6 +3227,8 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
         const double world_x = scene ? scene->x : p->x;
         double world_y = scene && !scene->field_pose ? scene->y : p->y - (double)s_field_mesh[p->kind].foot_y;
         const double world_z = scene ? scene->z : p->z;
+        if (s_backdrop.on && model->parts)
+            draw_awareness(ordering, slot, i, (s_investigating >> p->slot) & 1, world_x, p->y, world_z);
         /* Imported meshes and Cdir_y already share RE2's +X forward axis.
          * Only Aya's native PE model needs pe_re_facing_of's quarter-turn. */
         const double angle = (scene ? scene->dir : p->dir) * FIELD_TURN_RADIANS;

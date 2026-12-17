@@ -43,6 +43,10 @@ static int joins_boss(const PeReSession *s, const PeReBossFight *fight, const Pe
            pe_re2_g_attached_embryo(s->stage, s->room, foe);
 }
 
+static void heard(PeReSession *s, const PeReEnemyPlacement *foe) {
+    if (foe->slot < PE_RE_ENEMIES_MAX) s->run.em_alerted[foe->slot] = 1;
+}
+
 static void chase_step(PeReSession *s, PeReEnemyPlacement *foes, int count, double x, double z, int floor) {
     PeRe2RoomCollision collision;
     uint32_t size;
@@ -54,6 +58,9 @@ static void chase_step(PeReSession *s, PeReEnemyPlacement *foes, int count, doub
 const PeReBattleRules pe_re_battle_re2_rules = {
     .game = "re2",
     .alert_radius = 2400,
+    .hearing_radius = 4000,
+    .investigate_ticks = 120,
+    .heard = heard,
     .alert_ticks = 36, /* 0.6 s at 60 simulation steps/s */
     .max_foes = PE_RE_BATTLE_MAX_FOES,
     .floor_height = PE_RE2_FLOOR_HEIGHT,
