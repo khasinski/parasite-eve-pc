@@ -116,6 +116,11 @@ typedef struct {
     int hold_frame;                  /* frames into the hold */
     int flinch_count, flinch_timer;  /* PE_FLINCH_COUNT: the hits' count, and frames to its next fall */
     int flinch_low_done;             /* its low-life flinch has come */
+    /* its leap (PeLeap): the phase (0 none), RE2 frames into it, its speeds and their steps (RE2 units a
+     * frame), how far above the ground it is, and whether its bite has landed */
+    int leap, leap_count, leap_spd, leap_spd_y, leap_add, leap_add_y, leap_rise, leap_bit;
+    int leap_rolled;                 /* its one roll for a leap on this approach is spent */
+    int blow_floor;                  /* RE2 life a surviving Aya is kept at, for the blow being taken */
 } PeFoe;
 
 /* What RE2 does, per kind of enemy, as numbers read from the decompilation (the routines themselves are
@@ -147,6 +152,15 @@ typedef struct {
 enum { PE_KEYS_GACHA = 1, PE_KEYS_ANY };
 #define PE_PAD_GACHA (0x08u | 0x10u | 0x20u | 0x40u | 0x200u | 0x400u | 0x08000000u | 0x20000000u | 0x40000000u)
 
+/* When a licker leaps (EM22.C Em22_mv0a, EM24.C the same with its own moves): its choosing routine
+ * (Em22's and Em24_mv0f) sorts Aya by distance (bands at 2500, 4500 and 6500, and none past 10000) and by
+ * her bearing off its facing either way (0x100, 0x200, 0x600); in a band and bearing listed here it
+ * leaps `chance8` times in 8 while her life is `split` or more of 200, `chance8_low` in 8 below. A
+ * `least` of 0 ends the list. The leap's own numbers, the same for both, are in pe_step_leap. */
+typedef struct {
+    int least, most, cone_lo, cone_hi, chance8, chance8_low, split;
+} PeLeap;
+
 typedef struct PeHabit {
     const char *name;
     int reach;                       /* it starts its attack within this distance of Aya */
@@ -173,6 +187,7 @@ typedef struct PeHabit {
      * flinch_low_alt: below it, a flinch plays hurt_alt. */
     int flinch_need, flinch_decay, flinch_life, flinch_low, flinch_low_force, flinch_low_alt;
     const unsigned char *flinch_add, *flinch_add_low;
+    const PeLeap *leap;              /* NULL: it doesn't leap */
 } PeHabit;
 
 enum { PE_FLINCH_EVERY, PE_FLINCH_NONE, PE_FLINCH_WEAPON, PE_FLINCH_COUNT };
@@ -194,14 +209,23 @@ static const PeBlow k_licker_blows[] = {{21, 15}, {7, 25}, PE_BLOWS_END};
  * 10, 12, 14, 15, 17), or one by side (5-9, 11: from behind move 10, from the front move 9), 5 in 16 of
  * those its small one instead. Its blood for a handgun's hit is Wep_blood_tbl[2]: id 0, type 6, 0x2000. */
 static const unsigned char k_licker_flinch[20] = {0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 1, 2, 1, 0, 1, 1, 0, 1, 0, 0};
+/* Em22's choosing: facing her (within 0x100), 3 in 8 from 2500 to 4500 and 5 in 8 from 4500 to 6500;
+ * from 6500 to 10000 within 0x600, 5 in 8; 2 in 8 in each once her life is below 100 */
+static const PeLeap k_licker_leap[] = {{2500, 4500, 0, 0x100, 3, 2, 100}, {4500, 6500, 0, 0x100, 5, 2, 100},
+                                       {6500, 10000, 0, 0x600, 5, 2, 100}, {0}};
 static const PeHabit k_licker = {"licker", .reach = 2000, .blows = k_licker_blows, .bleed = 12, .blood = 0x62000,
                                  .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch,
-                                 .flinch_alt16 = 5, .flinch_alt_any = 1};
+                                 .flinch_alt16 = 5, .flinch_alt_any = 1, .leap = k_licker_leap};
 /* EM24.C: the same, its claw being move 15 */
 static const PeBlow k_licker2_blows[] = {{15, 15}, {7, 25}, PE_BLOWS_END};
 /* Em24_damage_ck: the same by weapon, without the 5 in 16 */
+/* Em24_mv0f: from 4500 to 6500, 3 in 8 facing her (half the time, then 6 in 8), and 3 in 8 within 0x100
+ * to 0x200 once her life is 100 or less (3 in 4, then half); from 6500 to 10000 within 0x600, 5 in 8 */
+static const PeLeap k_licker2_leap[] = {{4500, 6500, 0, 0x100, 3, 3, 0}, {4500, 6500, 0x100, 0x200, 0, 3, 101},
+                                        {6500, 10000, 0, 0x600, 5, 5, 0}, {0}};
 static const PeHabit k_licker2 = {"licker", .reach = 2000, .blows = k_licker2_blows, .bleed = 12, .blood = 0x62000,
-                                  .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch};
+                                  .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch,
+                                  .leap = k_licker2_leap};
 /* EM23.C: its bite (move 4) takes 60; Dm_eff_blood(1, id 0, type 6, zoom 0x2800) */
 static const PeBlow k_alligator_blows[] = {{4, 60}, PE_BLOWS_END};
 static const PeHabit k_alligator = {"Alligator", .blows = k_alligator_blows, .bleed = 10, .blood = 0x62800};
@@ -1387,6 +1411,122 @@ static int pe_blood(PeFoe *f) {
     return api->battle_effect(a->pos_x / 65536.0, a->pos_z / 65536.0, up, f->habit->blood, dir) == 0;
 }
 
+/* Aya's life as RE2's share of 200 */
+static int pe_aya_life200(void) {
+    const Combatant *ayc = g_PlayerEntity ? (const Combatant *)g_PlayerEntity->state : NULL;
+    return ayc && ayc->maxHP ? (int)(ayc->curHP * 200L / ayc->maxHP) : 200;
+}
+
+/* Turn toward `want` by up to `step` (4096 a turn) */
+static void pe_turn_by(FieldActor *a, int want, int step) {
+    const int diff = pe_turn_diff(a->rot_y, want);
+    a->rot_y = (short)((a->rot_y + (diff > step ? step : diff < -step ? -step : diff)) & 0xFFF);
+}
+
+/* Whether it starts a leap now: once per approach, from the habit's distance, by its chance */
+static int pe_leap_start(PeFoe *f, const PeEnemyPack *pack, double dist, int bearing) {
+    const PeLeap *l = f->habit ? f->habit->leap : NULL;
+    if (!l || f->per <= 0) return 0;
+    const double re2 = dist * f->per;
+    const int off = abs(bearing);
+    int k = 0;
+    while (l[k].least && !(re2 >= l[k].least && re2 < l[k].most && off >= l[k].cone_lo && off < l[k].cone_hi)) k++;
+    if (!l[k].least) { f->leap_rolled = 0; return 0; }
+    /* one roll for each band and bearing it comes into, as the choosing routine runs once a choice */
+    if (f->leap_rolled == k + 1 || pe_enemy_pack_anim(pack, "leap") < 0) return 0;
+    f->leap_rolled = k + 1;
+    const int chance = pe_aya_life200() >= l[k].split ? l[k].chance8 : l[k].chance8_low;
+    if ((int)(pe_fleck_rand() * 8) >= chance) return 0;
+    f->leap = 1, f->leap_count = 0, f->leap_bit = 0;
+    f->leap_spd = f->leap_spd_y = f->leap_add_y = f->leap_rise = 0;
+    f->leap_add = -10;
+    const int start = pe_enemy_pack_anim(pack, "leap_start");
+    if (start >= 0) pe_set_anim(f, ROLE_ATTACK, start);
+    else f->leap = 2, f->leap_spd = 550, f->leap_spd_y = -245, f->leap_add = -8, f->leap_add_y = 35, f->leap_rise = 0x72F,
+         pe_set_anim(f, ROLE_ATTACK, pe_enemy_pack_anim(pack, "leap"));
+    f->role = -1;
+    pe_mod_log(MOD_ID, "battle: %s leaps", pack->name);
+    return 1;
+}
+
+/* The leap, as Em22_mv0a and Em24's runs it, in RE2 units and frames: the wind-up clip, turning 6 a
+ * frame toward Aya; then off the ground 0x72F up, at 550 forward and 245 up a frame, forward falling 8
+ * and up 35 a frame, turning 0x20; on frames 11 to 14 of the leap clip, with Aya within 2200 and her
+ * bearing from -199 to 711 of its facing, it bites once: 100 of her 200 when she has 111 or more, else
+ * 80, leaving at least 40 if she lives. Once the clip ends it holds its frame 28 until it is below 0x60F,
+ * lands, slows 60 a frame and plays its landing clip. 1 while it leaps. */
+static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, double dist, int want) {
+    FieldActor *a = f->actor;
+    EnemyCombatant *core = pe_core(f);
+    if (!f->leap || !core) return 0;
+    const int leap_clip = pe_enemy_pack_anim(pack, "leap");
+    switch (f->leap) {
+    case 1:                                            /* the wind-up */
+        pe_turn_by(a, want, 6);
+        if (done) {
+            f->leap = 2, f->leap_count = 0;
+            f->leap_spd = 550, f->leap_spd_y = -245, f->leap_add = -8, f->leap_add_y = 35;
+            f->leap_rise += 0x72F;
+            pe_set_anim(f, ROLE_ATTACK, leap_clip);
+            f->role = -1;
+            done = 0;
+        }
+        break;
+    case 2: {                                          /* in the air */
+        pe_turn_by(a, want, 0x20);
+        const int bearing = pe_turn_diff(a->rot_y, want);
+        if (!f->leap_bit && f->leap_count >= 11 && f->leap_count < 15 && bearing >= -199 && bearing < 712 &&
+            dist * f->per < 2200 && g_PlayerEntity && g_PlayerEntity->state) {
+            static PeBlow bite;
+            f->leap_bit = 1;
+            bite = (PeBlow){32, pe_aya_life200() >= 111 ? 100 : 80, 0, 0, 0};
+            f->blow = &bite;
+            f->blow_floor = 40;
+            pe_hit_with(f, 1);
+        }
+        f->leap_count++;
+        if (done) f->leap = 3;
+        break;
+    }
+    case 3:                                            /* falling, its frame 28 held */
+        if (leap_clip >= 0 && pack->anim[leap_clip].frames > 0) {
+            const double at = 28.0 * pack->fps / 30.0;
+            f->frame = at < pack->anim[leap_clip].frames - 1 ? at : pack->anim[leap_clip].frames - 1;
+        }
+        if (f->leap_rise >= 0x60F) break;
+        f->leap_add = -60, f->leap_spd_y = 0, f->leap_add_y = 0, f->leap_rise = 0;
+        f->leap = 4;
+        {
+            const int land = pe_enemy_pack_anim(pack, "leap_land");
+            if (land >= 0) pe_set_anim(f, ROLE_ATTACK, land), f->role = -1;
+            else f->leap = 5;
+        }
+        break;
+    case 4:                                            /* landing */
+        if (done) f->leap = 5;
+        break;
+    }
+    /* each frame: up or down, forward along its facing, and the steps */
+    f->leap_rise -= f->leap_spd_y;
+    if (f->per > 0 && f->leap_spd) {
+        const double ang = a->rot_y * 2 * PE_PI / 4096.0, step = f->leap_spd / f->per;
+        a->base_x = a->pos_x, a->base_y = a->pos_y, a->base_z = a->pos_z;
+        a->pos_x += (int)(sin(ang) * step * 65536.0);
+        a->pos_z += (int)(cos(ang) * step * 65536.0);
+    }
+    f->leap_spd += f->leap_add;
+    f->leap_spd_y += f->leap_add_y;
+    if (f->leap_spd < 0) f->leap_add = 0, f->leap_spd = 0;
+    f->lift = f->per > 0 && f->leap_rise > 0 ? (int)lround(f->leap_rise / f->per) : 0;
+    if (f->leap == 5) {
+        f->leap = 0, f->lift = 0;
+        core->coreFlags &= 0x7FFFFFFFu;
+        pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
+    }
+    pe_place_targets(f);
+    return 1;
+}
+
 static void pe_foe_think(PeFoe *f) {
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
     EnemyCombatant *core = pe_core(f);
@@ -1478,7 +1618,7 @@ static void pe_foe_think(PeFoe *f) {
     pe_step_flinch(f);
     if (hp < f->last_hp && pack->stagger && pack->role[PE_ANIM_HURT] >= 0) {
         const int flinch = pe_flinch(f, pack, hp);
-        if (flinch >= 0 && !f->attack && !f->still) {
+        if (flinch >= 0 && !f->attack && !f->still && !f->leap) {
             f->role = -1;
             pe_set_anim(f, PE_ANIM_HURT, flinch);
             f->stagger = 1;
@@ -1494,6 +1634,7 @@ static void pe_foe_think(PeFoe *f) {
 
     dist = aya ? pe_dist(a, aya) : 1e9;
     want = aya ? pe_angle_to(a, aya) : a->rot_y;
+    if (pe_step_leap(f, pack, done, dist, want)) return;
 
     if (f->still) {                                     /* its clipless attack: lands half way through */
         const PeStill *st = &f->habit->still;
@@ -1544,6 +1685,12 @@ static void pe_foe_think(PeFoe *f) {
         return;
     }
 
+    /* a licker leaps from far out when its time bar is full (PeLeap) */
+    if (core->curHP >= PE_CHARGE_FULL && pe_leap_start(f, pack, dist, diff)) {
+        core->curHP = 0;   /* its turn spent */
+        pe_place_targets(f);
+        return;
+    }
     /* attack when its time bar is full and Aya is in reach of one of its attacks */
     if (pack->attacks && core->curHP >= PE_CHARGE_FULL && abs(diff) < (f->habit && f->habit->cone ? f->habit->cone : 0x200)) {
         for (int k = 0; k < pack->attacks; ++k) {
@@ -1829,11 +1976,19 @@ static int pe_on_hp_loss(void *ctx, void *user) {
     (void)user;
     if (s.active && s.last_blow && h->loss && h->source == 1) {
         const Combatant *ayc = g_PlayerEntity ? (const Combatant *)g_PlayerEntity->state : NULL;
-        if (s.last_blow->blow_damage > 0 && ayc && ayc->maxHP)   /* RE2's share of its 200, of her life */
+        if (s.last_blow->blow_damage > 0 && ayc && ayc->maxHP) {   /* RE2's share of its 200, of her life */
             *h->loss = (int)lround((double)s.last_blow->blow_damage * ayc->maxHP / 200.0);
+            /* a blow she lives through that leaves her at least this (the leap's 40): RE2 ends her only
+             * below 0 of its life */
+            const int floor_hp = (int)lround((double)s.last_blow->blow_floor * ayc->maxHP / 200.0);
+            const int left = (int)ayc->curHP - *h->loss;
+            if (s.last_blow->blow_floor && left >= 0 && left < floor_hp) *h->loss = (int)ayc->curHP - floor_hp;
+            if (*h->loss < 0) *h->loss = 0;
+        }
         else if (s.last_blow->blow_damage < 0)                   /* RE2's blow takes no life */
             *h->loss = 0;
         s.last_blow->blow_damage = 0;
+        s.last_blow->blow_floor = 0;
         s.last_blow->damage_done += *h->loss;
         s.last_blow = NULL;
     }

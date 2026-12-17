@@ -326,6 +326,7 @@ int pe_imp_enemy_pick_moves(const PeImpModel *m, const PeImpAnimation *a, PeImpE
     memset(out, 0, sizeof *out);
     out->idle = out->walk = out->hurt = out->die = out->attack = out->attack2 = -1;
     out->attack3 = out->attack4 = out->hurt_back = out->hurt_alt = -1;
+    for (int i = 0; i < PE_IMP_ENEMY_NAMED; i++) out->named[i] = -1;
     if (!look) { snprintf(why, n, "out of memory"); return -1; }
     if (pe_imp_enemy_look(m, a, look, &h, why, n)) { free(look); return -1; }
     pick_moves(look, (int)a->moves, body, hints, pick);
@@ -342,6 +343,10 @@ int pe_imp_enemy_pick_moves(const PeImpModel *m, const PeImpAnimation *a, PeImpE
     out->hurt_back = pick[R_HURT_BACK];
     out->hurt_alt = pick[R_HURT_ALT];
     out->walk_motion = pick[R_WALK] >= 0 ? look[pick[R_WALK]].motion : 0;
+    for (int i = 0; i < PE_IMP_ENEMY_NAMED && hints.named[i].name; i++) {
+        const int k = hints.named[i].move;
+        if (k > 0 && k < (int)a->moves && look[k].frames) out->named[i] = k;
+    }
     free(look);
     return 0;
 }
@@ -390,6 +395,12 @@ int pe_imp_enemy_guess_with(const PeImpModel *m, const PeImpAnimation *a, const 
             p->attack[nk].anim = g->anim[na];
             nk++;
         }
+        na++;
+    }
+    for (int i = 0; i < PE_IMP_ENEMY_NAMED && hints.named[i].name && na < PE_IMP_ENEMY_ANIMS; i++) {
+        if (picked.named[i] < 0) continue;
+        snprintf(g->anim[na], sizeof g->anim[na], "%s", hints.named[i].name);
+        p->anim[na].name = g->anim[na], p->anim[na].move = picked.named[i];
         na++;
     }
     (balance ? balance : default_balance)(&picked, scale, body, p, user);

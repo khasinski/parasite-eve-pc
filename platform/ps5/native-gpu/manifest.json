@@ -5074,7 +5074,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_enemy.h",
-      "sha256": "e37fc6306e167945c96fc66758a9cc7158c2dce9cdad1ea853d9ebd2f3d0ba57"
+      "sha256": "36a8b52c76b5031b3264f68c679bd13aa0f5ec7f0a7c78baa3cd2f47314e3215"
     },
     {
       "path": "mods/import/world/pe_imp_rdt.c",
@@ -5154,7 +5154,7 @@
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
-      "sha256": "383158b41ce7c8ef31f276697c4b1cbe3a17c53a164f01912bb39355c93fdf75"
+      "sha256": "c9f7787cbb14eceeb333d230b5cd18ee8c8924e5de6e466aeb776510bae09dff"
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_build.c",
@@ -5190,15 +5190,15 @@
     },
     {
       "path": "mods/import/core/pe_imp_guess.c",
-      "sha256": "778c6957859313ffe6a3e49894e6d752019b22aa6d6b6a98a393ace6b9228e27"
+      "sha256": "4e669f7aa63b9a72a9a17599c1dc0d1ee691f26768927abada04a1a13685b457"
     },
     {
       "path": "mods/import/core/pe_imp_guess.h",
-      "sha256": "4cac9e86a587d0097c5d503d2d7f94c8341dc90232e21b62a753a638db733c55"
+      "sha256": "7bbb91630d4ba1fab97a2a8b0fb0a0859bbd82ed87db0496d4b7ecc420b0aa22"
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_enemies.c",
-      "sha256": "7264f5d5a427d6c28ae634ed39aad08feb8e4d9bfacd6e57a6d747f1ee0d19e4"
+      "sha256": "b75a93104f948dc54e6f2dfaef3a895424272196a1eb0590ee24c881bfc91c3d"
     },
     {
       "path": "tests/enemy_import_fights.py",

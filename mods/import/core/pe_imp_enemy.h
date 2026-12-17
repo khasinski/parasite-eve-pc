@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #define PE_IMP_ENEMY_ANIMS 16
+#define PE_IMP_ENEMY_NAMED 4
 #define PE_IMP_ENEMY_ATTACKS 4
 enum { PE_IMP_CUE_ATTACK, PE_IMP_CUE_HURT, PE_IMP_CUE_DIE, PE_IMP_CUE_COUNT };
 typedef struct { const char *sound[PE_IMP_CUE_COUNT]; } PeImpEnemyCues;
@@ -74,6 +75,9 @@ typedef struct {
      * never one of these). Unlike the four above, these are never guessed. */
     int more_attacks[3];
     int hurt_back, hurt_alt;
+    /* Further clips the host's battle looks up by name (a licker's leap: "leap_start", "leap",
+     * "leap_land"), by move; a NULL name ends the list. Never guessed. */
+    struct { const char *name; int move; } named[PE_IMP_ENEMY_NAMED];
 } PeImpEnemyMoveHints;
 int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveHints hints);
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id);

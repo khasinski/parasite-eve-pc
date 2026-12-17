@@ -95,14 +95,17 @@ int pe_re2_enemies_register(void) {
      * move 4 or 5 from the front and 9 from behind (EM2A.C), the Super Tyrant with 6 or 7, and 5. Other
      * flinches: the dog's move 17 (EM20.C), the lickers' 9 from the front, 10 from behind and their small
      * one 8 (Em22_dm_lf/lb/s), the spider's 1, G1's 10 and 9, G2's 4 and 3, and G3's stagger 4 and
-     * roar 6 (Em33_Mv_yoro/ikaku). */
+     * roar 6 (Em33_Mv_yoro/ikaku). The lickers' leap is three clips by name (Em22_mv0a: moves 31, 32
+     * and 33; Em24's: 23, 24 and 25). */
     enum { A = PE_IMP_MOVE_GUESS, N = PE_IMP_MOVE_NONE };
     static const struct { unsigned kind; PeImpEnemyMoveHints hints; } moves[] = {
         {0x20, {.attack = A, .hurt = 17, .walk = A, .die = A}},
         {0x21, {.attack = 5, .hurt = 9, .walk = A, .die = A}},
-        {0x22, {.attack = 21, .hurt = 9, .walk = A, .die = A, .more_attacks = {7}, .hurt_back = 10, .hurt_alt = 8}},
+        {0x22, {.attack = 21, .hurt = 9, .walk = A, .die = A, .more_attacks = {7}, .hurt_back = 10, .hurt_alt = 8,
+                .named = {{"leap_start", 31}, {"leap", 32}, {"leap_land", 33}}}},
         {0x23, {.attack = 4, .hurt = 10, .walk = 0, .die = A}},
-        {0x24, {.attack = 15, .hurt = 9, .walk = A, .die = A, .more_attacks = {7}, .hurt_back = 10, .hurt_alt = 8}},
+        {0x24, {.attack = 15, .hurt = 9, .walk = A, .die = A, .more_attacks = {7}, .hurt_back = 10, .hurt_alt = 8,
+                .named = {{"leap_start", 23}, {"leap", 24}, {"leap_land", 25}}}},
         {0x25, {.attack = 7, .hurt = 1, .walk = A, .die = A, .more_attacks = {11}}},
         {0x26, {.attack = 0, .hurt = N, .walk = 0, .die = N,
                 .attack_frames = 16, .leap_height = 1100, .leap_reach = 1400}},
