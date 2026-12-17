@@ -66,6 +66,7 @@
                                                 * never cleared; scripts pick enemy sets by it (1-00) */
 #define PE_RE_SYS_EASY_MODE 26                 /* (1 << 5): the title's Easy (TITLE.C), in the save */
 #define PE_RE_SYS_ARRANGE 12                   /* (1 << 19): the arrange game */
+#define PE_RE_SYS_EX_BATTLE 7                  /* (1 << 24): Extreme Battle */
 #define PE_RE_FG_STATUS 1
 #define PE_RE_STAT_EASY_MODE 5                 /* (1 << 26): Easy, as Title_game_init copies it */
 #define PE_RE_STAT_XA_VOICE 26                 /* (1 << 5): a voice line is playing (SCE2.C Xa_on sets it) */

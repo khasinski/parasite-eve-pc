@@ -780,6 +780,7 @@ static inline void MemCard_FormatSlotFileName(MemCardPortState *state,
 static char s_imported_location[2][15][32];
 static signed char s_imported_player[2][15];
 static Re2SaveInfo s_imported_info[2][15];
+static signed char s_imported_easy[2][15];
 
 const char *MemCard_GetImportedLocation(unsigned port, int slot) {
     if (port >= 2 || slot < 0 || slot >= 15) return NULL;
@@ -789,6 +790,11 @@ const char *MemCard_GetImportedLocation(unsigned port, int slot) {
 int MemCard_GetImportedPlayer(unsigned port, int slot) {
     if (!MemCard_GetImportedLocation(port, slot)) return -1;
     return s_imported_player[port][slot];
+}
+
+int MemCard_GetImportedEasy(unsigned port, int slot) {
+    if (!MemCard_GetImportedLocation(port, slot)) return -1;
+    return s_imported_easy[port][slot];
 }
 
 int MemCard_GetImportedSaveInfo(unsigned port, int slot, Re2SaveInfo *out) {
@@ -820,6 +826,8 @@ static void MemCard_ReadImportedLocation(int port, int slot) {
     if (pe_checkpoint_read_legacy(path, block) || !MemCard_ReadRe2Progress(path, block, progress, &version))
         return;
     s_imported_player[port][slot] = (signed char)progress[2];
+    /* STAT_EASY_MODE: flag group 1 (Status_flg) bit 5, at byte 304 + 32 in every layout */
+    s_imported_easy[port][slot] = (signed char)(progress[304 + 32] >> 5 & 1);
     /* version 4: the save count, the typewriter's area and the scenario (mods/pe_re_play/pe_re_save.h) */
     Re2SaveInfo *info = &s_imported_info[port][slot];
     memset(info, 0, sizeof *info);

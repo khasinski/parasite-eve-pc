@@ -1,6 +1,7 @@
 /* RE2's typewriter save screen as one picture (mods/pe_re_play/pe_re_card.c), on a made-up background
- * and font: glyph widths measured from the font, the text where MEM_CARD.C puts it, the cursor, the
- * scroll arrows and the file rows. No disc needed. */
+ * and font: msg_space's glyph widths, the text where MEM_CARD.C puts it, the cursor (glyph 2) and its
+ * blink, the scroll arrows, the file rows and their name colours, the brightened panel and the
+ * Original / Arrange mark. No disc needed. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,13 +50,15 @@ int main(void) {
     assert(pe_re_card_art_init(art, bg, 100, 100, font_rgba(), FW, FH) == -1);   /* not 320 x 240 */
     uint8_t *font = font_rgba();
     assert(pe_re_card_art_init(art, bg, PE_RE_CARD_W, PE_RE_CARD_H, font, FW, FH) == 0);
-    assert(art->left['A' - 'A' + 0x1D] == 3 && art->advance[0x1D] == 2 + 0x1D % 7 + 1);   /* ink + 1 */
-    assert(art->advance[0] == 5 && art->advance[0x9C] == 14);                       /* a space; past 0x57 fixed */
+    /* MOJIDISP.C's msg_space: 'A' (0x1D) {1, 0x0D}, a space {0, 8}, 'i' (0x45) {4, 6}; past 0x57, 14 */
+    assert(art->left[0x1D] == 1 && art->advance[0x1D] == 0x0D);
+    assert(art->left[0] == 0 && art->advance[0] == 8 && art->advance[0x9C] == 14);
+    assert(art->left[0x45] == 4 && art->advance[0x45] == 6);
     assert(pe_re_card_width(art, "AB") == art->advance[0x1D] + art->advance[0x1E]);
 
     uint16_t *out = malloc(sizeof(uint16_t) * PE_RE_CARD_W * PE_RE_CARD_H);
     PeReCardView v = {0};
-    v.port = -1, v.cursor = 1;
+    v.port = -1, v.cursor = 1, v.mark = -1;
     pe_re_card_draw(art, &v, out);
     assert(out[0] == (0x8000 | 0x10 << 10));                                        /* the background */
     /* "Memory card 1" left-aligned with "Memory card 2", centred, at y 0x60; the cursor 0x10 to its left. */
@@ -71,7 +74,7 @@ int main(void) {
 
     /* The files: five rows from the top one, 0x14 apart from 0x38; arrows while there are more. */
     memset(&v, 0, sizeof v);
-    v.port = 0, v.top = 3, v.cursor = 4;
+    v.port = 0, v.top = 3, v.cursor = 4, v.mark = -1;
     v.files[3].state = PE_RE_CARD_REPLAY, v.files[3].player = 1;
     snprintf(v.files[3].place, sizeof v.files[3].place, "%s", "Main Hall");
     v.files[5].state = PE_RE_CARD_OTHER;
@@ -84,8 +87,51 @@ int main(void) {
     assert(any_white(out, 0x99, 0x24, 0x99 + GL, 0x24 + GL));                        /* more above */
     assert(any_white(out, 0x99, 0x9C, 0x99 + GL, 0x9C + GL));                        /* more below */
     assert(any_white(out, 0, 0x14, PE_RE_CARD_W, 0x14 + GL));                         /* "Memory card 1" */
-    /* The panel behind the files is darker than the background around it. */
-    assert(out[(0x32 + 1) * PE_RE_CARD_W + x0] != out[0] && out[0x30 * PE_RE_CARD_W + x0] == out[0]);
+    /* The panel behind the files: unchanged at Bg_kido 0, then 0x1E >> 3 = 3 brighter in each channel. */
+    assert(out[(0x32 + 1) * PE_RE_CARD_W + x0] == out[0]);
+    v.panel = 0x1E;
+    pe_re_card_draw(art, &v, out);
+    assert(out[(0x32 + 1) * PE_RE_CARD_W + x0] == (0x8000 | 3 | 3 << 5 | (0x10 + 3) << 10));
+    assert(out[0x30 * PE_RE_CARD_W + x0] == out[0]);
+    v.panel = 0;
+    /* The cursor blinks off with Blink_phase 1. */
+    v.cursor_blink = 1;
+    pe_re_card_draw(art, &v, out);
+    assert(!any_white(out, x0 - 7, 0x38 + 0x14, x0 - 1, 0x38 + 0x14 + GL));
+    v.cursor_blink = 0;
+    /* Claire's name in colour 2, where that colour's font is given; Easy keeps colour 0. */
+    {
+        uint8_t *red = font_rgba();
+        for (int i = 0; i < FW * FH; i++) if (red[4 * i + 3]) red[4 * i + 1] = red[4 * i + 2] = 0;
+        assert(pe_re_card_art_colour(art, 2, red, FW, FH) == 0);
+        assert(pe_re_card_art_colour(art, 9, red, FW, FH) == -1);
+        const uint16_t red15 = 0x8000 | 0x1F;
+        int reds = 0;
+        pe_re_card_draw(art, &v, out);
+        for (int y = 0x38; y < 0x38 + GL; y++)
+            for (int x = x0 + 0x20; x < x0 + 0x25 + name_w; x++) reds += out[y * PE_RE_CARD_W + x] == red15;
+        assert(reds > 0);
+        assert(!any_white(out, x0 + 0x20, 0x38, x0 + 0x25 + name_w - 14, 0x38 + GL));
+        v.files[3].easy = 1;
+        pe_re_card_draw(art, &v, out);
+        reds = 0;
+        for (int y = 0x38; y < 0x38 + GL; y++)
+            for (int x = 0; x < PE_RE_CARD_W; x++) reds += out[y * PE_RE_CARD_W + x] == red15;
+        assert(reds == 0);
+        v.files[3].easy = 0;
+    }
+    /* Card_blink_head: "Arrange" at x 0x16, y 0x24, a line lower from Mark_pulse 8. */
+    assert(!any_white(out, 0x10, 0x24, 0x60, 0x24 + GL));
+    v.mark = 1;
+    pe_re_card_draw(art, &v, out);
+    assert(any_white(out, 0x10, 0x24, 0x60, 0x24 + GL));
+    int top0 = -1, top1 = -1;
+    for (int y = 0x20; y < 0x40 && top0 < 0; y++) if (any_white(out, 0x10, y, 0x60, y + 1)) top0 = y;
+    v.mark_pulse = 8;
+    pe_re_card_draw(art, &v, out);
+    for (int y = 0x20; y < 0x40 && top1 < 0; y++) if (any_white(out, 0x10, y, 0x60, y + 1)) top1 = y;
+    assert(top1 == top0 + 1);
+    v.mark = -1, v.mark_pulse = 0;
     /* A version 4 save: RE2's own row ("ClaireB/12/Hall"), the same place the old row's text took. */
     {
         uint16_t *before = malloc(sizeof(uint16_t) * PE_RE_CARD_W * PE_RE_CARD_H);

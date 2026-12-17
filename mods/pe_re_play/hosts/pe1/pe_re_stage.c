@@ -1711,8 +1711,10 @@ static uint32_t tim_u32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t **out_rgba,
-                              unsigned *out_w, unsigned *out_h) {
+/* `palette_row` counts the TIM's CLUT rows; with `vram_y` >= 0 the row is the one the TIM puts at VRAM
+ * (256, `vram_y`), where a sprite's CLUT word 0x10 | y << 6 reads it (0 when the TIM has no such row). */
+static int decode_picture(const char *asset, unsigned palette_row, int vram_y, uint8_t **out_rgba,
+                          unsigned *out_w, unsigned *out_h) {
     if (!asset || !out_rgba || !out_w || !out_h || !s_store[0]) return 0;
     *out_rgba = NULL;
     *out_w = *out_h = 0;
@@ -1736,6 +1738,11 @@ int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t *
         cw = tim_u16(tim + off + 8);
         ch = tim_u16(tim + off + 10);
         if (off + cbnum > tim_sz || cbnum < 12 + cw * ch * 2u) { free(pics); return 0; }
+        if (vram_y >= 0) {
+            const int row = vram_y - (int)tim_u16(tim + off + 6);
+            if (tim_u16(tim + off + 4) != 256 || row < 0 || row >= (int)ch) { free(pics); return 0; }
+            palette_row = (unsigned)row;
+        }
         clut = tim + off + 12;
         off += cbnum;
     }
@@ -1789,6 +1796,11 @@ int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t *
     return 1;
 }
 
+int pe_re_stage_title_picture(const char *asset, unsigned palette_row, uint8_t **out_rgba,
+                              unsigned *out_w, unsigned *out_h) {
+    return decode_picture(asset, palette_row, -1, out_rgba, out_w, out_h);
+}
+
 /* RE2's typewriter save screen (pe_re_card.h) in place of PE's card dialog: PE's dialog still runs
  * (cards, files, writing, errors and the RE2 save safeguards) with its own boxes hidden
  * (Menu_SetRe2CardArt), and the screen is drawn as one picture in the room picture's VRAM, over the
@@ -1802,6 +1814,10 @@ static struct {
     int drawn;
     unsigned tick;
     int title;                                 /* on the title screen (pe_re_stage_title_card) */
+    int mark;                                  /* Ident_sel: -1 none (loading), 0 Original, 1 Arrange */
+    int mark_pulse, mark_step;                 /* Card_blink_head */
+    int blink_cnt, cursor_prev;                /* Card_access: Blink_phase = blink_cnt >> 4 */
+    int panel;                                 /* Bg_kido */
     RenderTexturedQuad quads[2][2];
 } *s_card;
 
@@ -1821,13 +1837,16 @@ static void card_close(void) {
     s_card = NULL;
 }
 
-/* The pictures and the screen's state; `title`: shown on the title (no room picture to keep). */
-static int card_art_open(int title) {
+/* The pictures and the screen's state; `title`: shown on the title (no room picture to keep); `mark`:
+ * Card_blink_head's "Original" (0) or "Arrange" (1), -1 for none. */
+static int card_art_open(int title, int mark) {
     card_close();
     uint8_t *bg = NULL, *font = NULL;
     unsigned bw = 0, bh = 0, fw = 0, fh = 0;
     if (!pe_re_stage_title_picture("re2:card/bg", 0, &bg, &bw, &bh) ||
-        !pe_re_stage_title_picture("re2:font/st1", 0, &font, &fw, &fh) || !(s_card = calloc(1, sizeof *s_card)) ||
+        !(decode_picture("re2:font/st1", 0, 0x1E0, &font, &fw, &fh) ||
+          pe_re_stage_title_picture("re2:font/st1", 0, &font, &fw, &fh)) ||
+        !(s_card = calloc(1, sizeof *s_card)) ||
         pe_re_card_art_init(&s_card->art, bg, bw, bh, font, fw, fh)) {
         if (s_card) pe_mod_log(NULL, "re play: the RE2 save screen's pictures aren't the sizes RE2 uses");
         free(bg);
@@ -1837,7 +1856,16 @@ static int card_art_open(int title) {
         return 0;                                                   /* PE's card screen */
     }
     free(bg);
+    /* Mess_print's colours: CLUT word ((Attr & 0xF0) << 3) | 0x7810, VRAM row 0x1E0 + 2 x colour. */
+    for (int col = 1; col < PE_RE_CARD_COLOURS; col++) {
+        uint8_t *rgba = NULL;
+        unsigned w = 0, h = 0;
+        if (decode_picture("re2:font/st1", 0, 0x1E0 + 2 * col, &rgba, &w, &h) &&
+            pe_re_card_art_colour(&s_card->art, col, rgba, w, h))
+            free(rgba);
+    }
     s_card->title = title;
+    s_card->mark = mark, s_card->mark_step = 1, s_card->cursor_prev = -1;   /* Cardaccess_init */
     if (!title) {
         RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
         DrawSync(0);
@@ -1849,10 +1877,27 @@ static int card_art_open(int title) {
     return 1;
 }
 
-int pe_re_stage_card_open(void) {
+int pe_re_stage_card_open(int arrange) {
     card_close();
     if (strncmp(s_walk.room_id, "re2:", 4)) return 0;            /* RE2's screen for RE2's rooms */
-    return card_art_open(0);
+    return card_art_open(0, arrange ? 1 : 0);
+}
+
+/* One frame of MEM_CARD.C's counters: the cursor's blink (blink_cnt, back to 0 when the cursor moves),
+ * the mark's bob (Mark_pulse, turning at 0 and 15) and the file panel's brightness (Bg_kido, 3 a frame
+ * to 0x1E while the files show, else 0). */
+static void card_step(const Re2CardView *native) {
+    const int cursor = native->port * 16 + native->cursor;
+    if (cursor != s_card->cursor_prev) s_card->blink_cnt = 0;
+    s_card->blink_cnt = (s_card->blink_cnt + 1) & 0x1F;
+    s_card->cursor_prev = cursor;
+    if (native->port >= 0) {
+        s_card->mark_pulse += s_card->mark_step;
+        if (s_card->mark_pulse == 0x0F || s_card->mark_pulse == 0) s_card->mark_step = -s_card->mark_step;
+        s_card->panel = s_card->panel + 3 > 0x1E ? 0x1E : s_card->panel + 3;
+    } else {
+        s_card->panel = 0;
+    }
 }
 
 static void card_view(const Re2CardView *native, PeReCardView *v) {
@@ -1860,11 +1905,19 @@ static void card_view(const Re2CardView *native, PeReCardView *v) {
     v->port = native->port, v->cursor = native->cursor, v->top = native->top, v->busy = native->busy;
     v->load = native->load;
     v->blink = (int)(s_card->tick >> 4 & 1);
+    v->cursor_blink = s_card->blink_cnt >> 4;
+    v->panel = s_card->panel;
+    v->mark = native->load ? -1 : s_card->mark;
+    v->mark_pulse = s_card->mark_pulse;
+    v->full = native->port >= 0;
     for (int i = 0; native->port >= 0 && i < PE_RE_CARD_FILES; i++) {
         PeReCardFile *f = &v->files[i];
         const MemCardSaveSlot *slot = MemCard_GetSlot((unsigned)native->port, i);
         const char *where = MemCard_GetImportedLocation((unsigned)native->port, i);
-        if (!slot || slot->state == MEMCARD_SLOT_EMPTY) continue;
+        if (!slot || slot->state == MEMCARD_SLOT_EMPTY) {
+            v->full = 0;                                            /* a free block */
+            continue;
+        }
         if (slot->state != MEMCARD_SLOT_OCCUPIED) { f->state = PE_RE_CARD_UNUSABLE; continue; }
         if (!where) { f->state = PE_RE_CARD_OTHER; continue; }
         f->state = PE_RE_CARD_REPLAY;
@@ -1874,6 +1927,7 @@ static void card_view(const Re2CardView *native, PeReCardView *v) {
         Re2SaveInfo info;
         if (MemCard_GetImportedSaveInfo((unsigned)native->port, i, &info))
             f->known = 1, f->scenario_b = info.scenario_b, f->area = info.area, f->count = info.count;
+        f->easy = (uint8_t)(MemCard_GetImportedEasy((unsigned)native->port, i) == 1);
     }
 }
 
@@ -1888,6 +1942,7 @@ static int card_frame(PeHookFieldBackground *b) {
     if (b->slot < 0 || b->slot > 1 || !b->ordering) return 1;
     PeReCardView v;
     s_card->tick++;
+    card_step(&native);
     card_view(&native, &v);
     if (!s_card->drawn || memcmp(&v, &s_card->last, sizeof v)) {
         pe_re_card_draw(&s_card->art, &v, s_card->frame);
@@ -1921,12 +1976,13 @@ int pe_re_stage_title_card(void) {
         return 0;
     }
     if (!s_card) {
-        if (!card_art_open(1)) return -1;
+        if (!card_art_open(1, -1)) return -1;
     } else if (!s_card->title) {
         return 0;
     }
     PeReCardView v;
     s_card->tick++;
+    card_step(&native);
     card_view(&native, &v);
     if (!s_card->drawn || memcmp(&v, &s_card->last, sizeof v)) {
         pe_re_card_draw(&s_card->art, &v, s_card->frame);

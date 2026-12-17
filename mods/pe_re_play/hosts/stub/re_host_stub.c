@@ -103,7 +103,7 @@ static void stub_bind_lifecycle(const char *mod_id, ReHostCallback frame, ReHost
 }
 
 /* ---- Optional callbacks ---- */
-static void stub_open_save_screen(void) { s.save_screen_calls++; }
+static void stub_open_save_screen(int arrange) { (void)arrange; s.save_screen_calls++; }
 static void stub_open_load_screen(void) { s.load_screen_calls++; }
 static void stub_set_scene_actors(const struct PeReSceneActor *actors, int count) { (void)actors; s.scene_actors = count; }
 static void stub_set_effects(const PeImpRoomLogic *logic, const struct PeReEffect *effects, int count) {

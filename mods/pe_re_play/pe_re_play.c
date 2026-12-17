@@ -1719,7 +1719,9 @@ static int on_frame(void *ctx, void *user) {
         s_session.progress.save_count++;                         /* MEM_CARD.C: Save_cnt++ before the write */
         if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);   /* the ribbon already used */
         pe_re_music_suspend();
-        re_host()->open_save_screen();
+        /* Cardaccess_init: Ident_sel 1 ("Arrange") with SYS_EX_BATTLE or SYS_ARRANGE */
+        re_host()->open_save_screen(pe_re_flag(&s_session.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE) ||
+                                    pe_re_flag(&s_session.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EX_BATTLE));
         s_typing = TYPE_SCREEN;
         pe_mod_log("pe_re_play", "typewriter: save screen");
         return 0;

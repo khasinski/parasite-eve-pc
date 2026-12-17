@@ -92,8 +92,8 @@ int pe_re_stage_title_movie_tick(uint8_t *rgb24_320x240, unsigned dt_ms);
 void pe_re_stage_title_movie_stop(void);
 /* RE2's save screen (pe_re_card.h) over PE's card dialog, just opened with Menu_OpenRe2CardSave: 1,
  * or 0 (PE's own screen) without the imported background and font or outside RE2's rooms. It closes
- * itself with the dialog. */
-int pe_re_stage_card_open(void);
+ * itself with the dialog. `arrange`: the game is RE2's Arrange (the screen's "Arrange" mark). */
+int pe_re_stage_card_open(int arrange);
 /* Each title frame while RE-Play's load screen was asked for: 1 RE2's load screen is shown, 0 the
  * card dialog isn't open (or has closed), -1 RE2's pictures weren't imported (PE's dialog shows). */
 int pe_re_stage_title_card(void);

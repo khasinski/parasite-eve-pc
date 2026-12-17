@@ -159,10 +159,19 @@ it yet. Take them in the order the playtest showed they're missed.
       before the write and taken back on a back-out), the typewriter's area
       (`Save_area` from the SAVE zone's first data byte) and the LeonA /
       ClaireA / LeonB / ClaireB names, drawn as `name/NN/area` from save v4.
-      Older saves keep the old row. Not done: RE2's letter spacing
-      (`msg_space` is declared in MOJIDISP.H but defined nowhere in the
-      decompilation), the cursor (the system 14-dot font isn't imported) and
-      the name colours.
+      Older saves keep the old row. The screen's look is RE2's too:
+      MOJIDISP.C's `msg_space` letter spacing, the cursor (Print14's "&",
+      which is the message font's glyph 2) blinking 16 frames on and 16 off
+      and starting over on a move, the file names in Mess_print's colours
+      (CLUT rows 0x1E0 + 2 x colour from the font TIM: Claire 2, Leon 4,
+      colour 0 for an Easy game, "No Data" in 3 on a full card), the panel
+      behind the files brightened by fade 3 (additive, Bg_kido up 3 a frame
+      to 0x1E, so 3 in 15-bit colour) and Card_blink_head's bobbing
+      "Original" / "Arrange" mark while saving. Not done: the mark on the
+      load screen (RE2 picks a disc's files on its identity screen; RE-Play
+      lists both kinds together), and HUNK, TOFU and Extreme Battle names
+      (RE-Play saves only Leon and Claire). A font TIM whose CLUT doesn't
+      reach those rows draws every name in colour 0.
 - [x] RE2's load screen on the title (Load from card 1 or 2, Do not load, Now
       loading..., MEM_CARD.C messages 6, 1 and 16): PE's card dialog still runs
       the load, with RE-Play's picture in place of the title's still picture.

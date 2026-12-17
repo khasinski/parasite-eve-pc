@@ -58,7 +58,7 @@ static double scale(void) { return 1; }
 static int active(void) { return s.active; }
 static int field_free(void) { return !s.menu && !s.busy; }
 static int menu_active(void) { return s.menu; }
-static void open_save(void) { s.menu = 1; s.saves++; }
+static void open_save(int arrange) { (void)arrange; s.menu = 1; s.saves++; }
 static uint16_t buttons(void) { return s.buttons; }
 
 static int show_room(const char *id, const PeImpRoomLogic *logic, int camera, int floor, int use_pose,

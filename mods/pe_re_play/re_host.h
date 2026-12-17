@@ -117,7 +117,9 @@ typedef struct ReHost {
     int (*field_free)(void);
     uint16_t (*held_buttons)(void);
     void (*consume_native_interact)(void);
-    void (*open_save_screen)(void); /* optional, paired with progress registration */
+    /* Optional, paired with progress registration. `arrange`: SYS_ARRANGE (or SYS_EX_BATTLE) is on,
+     * so RE2's save screen marks the files "Arrange" (MEM_CARD.C Cardaccess_init's Ident_sel). */
+    void (*open_save_screen)(int arrange);
     int (*native_menu_active)(void);
     int (*arm_backdrop)(void); /* optional, paired with release_backdrop */
     void (*release_backdrop)(void);

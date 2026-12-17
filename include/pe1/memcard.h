@@ -197,6 +197,8 @@ typedef struct Re2SaveInfo {
     unsigned char area, scenario_b;
 } Re2SaveInfo;
 int MemCard_GetImportedSaveInfo(unsigned port, int slot, Re2SaveInfo *out);
+/* The RE2 save's STAT_EASY_MODE (1 Easy, 0 not), or -1 where MemCard_GetImportedLocation has none. */
+int MemCard_GetImportedEasy(unsigned port, int slot);
 /* What the card dialog shows, for a mod that draws RE2's save screen in its place
  * (mods/pe_re_play, pe_re_card.h). */
 typedef struct Re2CardView {

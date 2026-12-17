@@ -5,15 +5,17 @@
  * written on it. The host shows the picture in place of its own card screen; the host's card flow
  * (which card, which file, writing, errors) is unchanged, only how it looks.
  *
- * Text positions are the decompilation's. Two things are approximations: the glyph widths (the
- * game's msg_space table isn't in the decompilation, so each glyph's ink is measured in the font)
- * and the darker panel behind the file rows (Fade_adjust's exact level). The cursor is a small
- * arrow drawn here: the game's (Print14's "&") is in a font that isn't imported. */
+ * Text positions are the decompilation's, and so are the glyph widths (MOJIDISP.C's msg_space), the
+ * cursor (Print14's "&", which lands on the font's glyph 2), its blink, the panel brightened behind
+ * the files (fade 3: an additive tile of Bg_kido, raised 3 a frame to 0x1E), the file names' colours
+ * (CLUT rows 0x1E0 + 2 x colour, PE_RE_CARD_COLOURS) and the Original / Arrange mark that bobs over
+ * the files while saving (Card_blink_head). */
 #include <stdint.h>
 
 #define PE_RE_CARD_W 320
 #define PE_RE_CARD_H 240
 #define PE_RE_CARD_FILES 15
+#define PE_RE_CARD_COLOURS 5   /* Mess_print's colours: 0 white, 1 warnings, 2 Claire, 3 a full card, 4 Leon */
 
 enum {
     PE_RE_CARD_EMPTY = 0,      /* "No Data" */
@@ -31,6 +33,7 @@ typedef struct PeReCardFile {
     uint8_t scenario_b;        /* STAT_SCENARIO_B: "LeonB", "ClaireB" */
     uint8_t area;              /* Save_area: the typewriter's place name (messages 43 on) */
     uint16_t count;            /* Save_cnt: saves made, shown as /NN/ */
+    uint8_t easy;              /* STAT_EASY_MODE: the name in colour 0 */
 } PeReCardFile;
 
 typedef struct PeReCardView {
@@ -40,6 +43,11 @@ typedef struct PeReCardView {
     int top;                   /* the first file shown (5 at a time) */
     int busy;                  /* the card is being read or written */
     int blink;                 /* the scroll arrows' blink phase (on when 0) */
+    int cursor_blink;          /* Blink_phase: the cursor shows when 0 (blink_cnt >> 4, reset on a move) */
+    int panel;                 /* Bg_kido, 0 to 0x1E: how far the file panel is brightened */
+    int mark;                  /* Card_blink_head: -1 none, 0 "Original", 1 "Arrange" */
+    int mark_pulse;            /* Mark_pulse, 0 to 15: the mark sits a line lower from 8 */
+    int full;                  /* no free block: "No Data" in colour 3 (Card_total_size 0x1E000) */
     PeReCardFile files[PE_RE_CARD_FILES];
 } PeReCardView;
 
@@ -47,7 +55,8 @@ typedef struct PeReCardArt {
     uint16_t bg[PE_RE_CARD_W * PE_RE_CARD_H];   /* PS1 15-bit colours */
     uint8_t *font;             /* RGBA, alpha 0 = clear */
     unsigned font_w, font_h;
-    uint8_t left[256], advance[256];            /* measured per glyph */
+    uint8_t *colour[PE_RE_CARD_COLOURS];        /* the font in each colour (NULL: `font`), owned */
+    uint8_t left[256], advance[256];            /* msg_space: drawn `left` further left, then `advance` */
 } PeReCardArt;
 
 /* 0, or -1 if the pictures aren't the sizes RE2 uses (background 320 x 240; font 256 wide, at least
@@ -55,6 +64,8 @@ typedef struct PeReCardArt {
 int pe_re_card_art_init(PeReCardArt *art, const uint8_t *bg_rgba, unsigned bg_w, unsigned bg_h,
                         uint8_t *font_rgba, unsigned font_w, unsigned font_h);
 void pe_re_card_art_free(PeReCardArt *art);
+/* The font drawn in colour `col` (its CLUT row), the size of the font; the art keeps it. 0, or -1. */
+int pe_re_card_art_colour(PeReCardArt *art, int col, uint8_t *rgba, unsigned w, unsigned h);
 /* The screen for `view` into `out` (PS1 15-bit colours, bit 15 set so black isn't clear). */
 void pe_re_card_draw(const PeReCardArt *art, const PeReCardView *view, uint16_t out[PE_RE_CARD_W * PE_RE_CARD_H]);
 /* RE2's glyph code for an ASCII character (0, a space, for any it doesn't have). */
