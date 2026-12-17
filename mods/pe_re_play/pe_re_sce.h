@@ -25,6 +25,8 @@ typedef struct PeReSceHost {
     int (*matrix)(void *ctx, unsigned kind, unsigned no);
     void (*skipped)(void *ctx, unsigned code); /* a command stepped over */
     const PeReEspHost *esp;                    /* ESP.C's view of the room (pe_re_esp.h) */
+    uint32_t key, key_trg;                     /* G.Key, G.Key_trg: the keys held, and pressed this frame */
+    void (*rnd)(void *ctx);                    /* SCE0.C Sce_rnd_set: rolls Sce_random (Sce.Random_base is RE-Play's) */
 } PeReSceHost;
 
 typedef struct PeReSce {

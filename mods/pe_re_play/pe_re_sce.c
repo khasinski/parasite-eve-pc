@@ -8,6 +8,7 @@
  * isn't in Sce_jmp_tbl yet runs RE-Play's own handler (pe_re_scd.c step). */
 #include "pe_re_sce.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,10 +27,91 @@ typedef int INT;
 typedef unsigned UINT;
 typedef uintptr_t ULONGPTR;
 typedef struct { SHORT vx, vy, vz, pad; } SVECTOR;
+typedef struct { SHORT x, y, w, h; } RECT;
 /* HOST: a MATRIX* names the work it belongs to, as pe_re_esp.c takes it */
 typedef PeReEspMat MATRIX;
 
-/* SCE0.H SCE_TASK. HOST: pWork is the work's slot in PeReScdRun.works (pe_re_scd.c work_slot). */
+/* OMA.H AT_DATA */
+typedef struct
+{
+    LONG X, Y, Z;                      // hit box centre
+    USHORT W, D;                       // hit box width, depth
+    SHORT Ofs_x, Ofs_z, Ofs_y;         // offset from the work's position
+    USHORT At_w, At_d, At_h;           // attack box width, depth, height
+    SHORT Atw_x, Atw_z;                // attack box offset
+} AT_DATA;
+
+/* EM_SUB.H ENEMY_WORK. HOST: the fields the scripts reach (SCENARIO.H's 44 MEMBER_ numbers), in RE2's
+ * order, with the byte each byte field runs into kept beside it: Member_calc works on a SHORT at the
+ * member's address, so Routine_3 runs into Id, Id into Sc_id, At_sce_no into Work_no, nFloor into
+ * Parts_num, Hokan_flg into Mplay_flg and Damage_cnt into Sce_free0. The rest of RE2's work (its
+ * pointers, matrices, timers) isn't here. A view of one of RE-Play's works (PeReScdRun.works, by
+ * MEMBER_ number) while a command runs: see Em_load. */
+typedef struct
+{
+    ULONG Be_flg;                      // "being" flag
+    UCHAR Routine_0;                   // motion-routine state, byte 0
+    UCHAR Routine_1;                   // motion-routine state, byte 1
+    UCHAR Routine_2;                   // motion-routine state, byte 2
+    UCHAR Routine_3;                   // motion-routine state, byte 3
+    UCHAR Id;                          // enemy id number
+    UCHAR Sc_id;                       // HOST: not kept
+    UCHAR At_obj_no;                   // attached object model
+    UCHAR At_sce_no;                   // attached AOT scene id
+    UCHAR Work_no;                     // HOST: not kept
+    UCHAR At_em_no;                    // HOST: not kept
+    ULONG Attribute;                   // model attribute flags
+    LONG Pos_x;                        // world position, x
+    LONG Pos_y;                        // world position, y
+    LONG Pos_z;                        // world position, z
+    SHORT Cdir_x;                      // facing, x
+    SHORT Cdir_y;                      // facing, y
+    SHORT Cdir_z;                      // facing, z
+    AT_DATA Atd[4];                    // hit boxes (Atd[0]'s offsets and sizes are kept)
+    UCHAR Tpage;                       // HOST: not kept
+    UCHAR Clut;                        // HOST: not kept
+    UCHAR nFloor;                      // floor number
+    UCHAR Parts_num;                   // HOST: not kept
+    SHORT Water;                       // HOST: not kept
+    USHORT Type;                       // motion sub-type and flags
+    SHORT Sca_old_x;                   // previous collision position, x
+    SHORT Sca_old_z;                   // previous collision position, z
+    SHORT Spd_x;                       // speed, x
+    SHORT Spd_y;                       // speed, y
+    SHORT Spd_z;                       // speed, z
+    UCHAR In_screen;                   // HOST: not kept
+    UCHAR Model_Tex_type;              // HOST: not kept
+    UCHAR Move_no;                     // HOST: not kept
+    UCHAR Move_cnt;                    // HOST: not kept
+    UCHAR Hokan_flg;                   // interpolation flag
+    UCHAR Mplay_flg;                   // HOST: not kept
+    USHORT Status_flg;                 // status bits
+    SHORT Ground;                      // ground height
+    SHORT Dest_x;                      // destination, x
+    SHORT Dest_z;                      // destination, z
+    USHORT Sce_flg;                    // scripted-movement flags
+    USHORT Damage_flg;                 // HOST: not kept
+    UCHAR Damage_no;                   // HOST: not kept
+    UCHAR Damage_cnt;                  // damage-reaction counter
+    SHORT Sce_free0;                   // script scratch word 0
+    SHORT Sce_free1;                   // script scratch word 1
+    SHORT Sce_free2;                   // script scratch word 2
+    SHORT Sce_free3;                   // script scratch word 3
+    SHORT Spl_flg;                     // HOST: not kept
+    SHORT Parts0_pos_y;                // part 0's y
+    ULONG Free[2];                     // HOST: RE2's Free[18]; Free[1] is kept
+} ENEMY_WORK;
+
+/* the neighbours Member_calc's SHORT reaches, as RE2 lays them out */
+_Static_assert(offsetof(ENEMY_WORK, Id) == offsetof(ENEMY_WORK, Routine_3) + 1, "Routine_3, Id");
+_Static_assert(offsetof(ENEMY_WORK, At_sce_no) == offsetof(ENEMY_WORK, At_obj_no) + 1, "At_obj_no, At_sce_no");
+_Static_assert(offsetof(ENEMY_WORK, Parts_num) == offsetof(ENEMY_WORK, nFloor) + 1, "nFloor, Parts_num");
+_Static_assert(offsetof(ENEMY_WORK, Mplay_flg) == offsetof(ENEMY_WORK, Hokan_flg) + 1, "Hokan_flg, Mplay_flg");
+_Static_assert(offsetof(ENEMY_WORK, Sce_free0) == offsetof(ENEMY_WORK, Damage_cnt) + 1, "Damage_cnt, Sce_free0");
+_Static_assert((offsetof(ENEMY_WORK, Damage_cnt) & 1) == 1, "Damage_cnt's SHORT starts on an odd byte");
+
+/* SCE0.H SCE_TASK. HOST: pWork points at a view of the work (Em_work), and the slot it stands for is
+ * kept in PeReScdTask.work (pe_re_scd.c work_slot). */
 typedef struct
 {
     UCHAR Routine0;                    // current opcode handler index, reset to 0 by Event_init
@@ -46,12 +128,17 @@ typedef struct
     ULONGPTR Stack[4][8];              // Gosub return-address stack per Sub_ctr level
     ULONGPTR* pS_SP;                   // current write position into Stack
     UCHAR* Ret_addr[4];                // Gosub return address per Sub_ctr level
-    SCHAR pWork;                       // HOST: the work this task drives, as a slot
-    SHORT Spd[12];                     // Spd_x .. Adspd_z
+    ENEMY_WORK* pWork;                 // the work this task drives
+    SHORT Spd_x, Spd_y, Spd_z;         // speed, added to the position by Add_speed
+    SHORT Dspd_x, Dspd_y, Dspd_z;      // turn speed, added to the facing by Add_speed
+    SHORT Aspd_x, Aspd_y, Aspd_z;      // acceleration, added to the speed by Add_aspeed
+    SHORT Adspd_x, Adspd_y, Adspd_z;   // turn acceleration
     ULONG R_no_bak;                    // saved Routine_0..3 of pWork, pushed/popped by Plc_stop
 } SCE_TASK;
 
 typedef ULONG (*SCE_JMP_FUNC)(SCE_TASK*);
+
+_Static_assert((offsetof(SCE_TASK, Spd_x) & 3) == 0, "Work_set clears the speeds a ULONG at a time");
 
 /* SCE0.H SCENARIO: the parts the functions here use */
 static struct
@@ -71,7 +158,82 @@ static struct
         SHORT* pF_atari;
         SHORT* Sce_work;
     } SaveData;
+    ULONG Key;                         // HOST: PeReSceHost.key
+    ULONG Key_trg;                     // HOST: PeReSceHost.key_trg
+    ULONG Status_flg;                  // HOST: while G_status_load holds it (the STATUS flag group)
+    UCHAR Mirror_flg;                  // mirror axis
+    SHORT Mirror_pos;                  // mirror plane position
+    SHORT Mirror_min;                  // mirror plane minimum
+    SHORT Mirror_max;                  // mirror plane maximum
+    SHORT Scrl_y;                      // background scroll position y
 } G;
+
+/* FLAG.H */
+#define STAT_CAM_LOCK               (1UL << 8)   // Camera Lock On/Off
+#define STAT_MIRROR_MATRIX          (1UL << 16)  // Mirror Matrix On/Off (Mirror Reflection)
+
+/* SCENARIO.H */
+#define PLC_FLG_OR    0 // or
+#define PLC_FLG_EQUAL 1 // equal
+#define PLC_FLG_XOR   2 // xor
+#define PLC_ROT_SCE_FREE0 0 // Sce_free[0]
+#define PLC_ROT_SCE_FREE1 1 // Sce_free[1]
+#define CMP_EQ  PE_RE2_CMP_EQ
+#define CMP_GT  PE_RE2_CMP_GT
+#define CMP_GE  PE_RE2_CMP_GE
+#define CMP_LT  PE_RE2_CMP_LT
+#define CMP_LE  PE_RE2_CMP_LE
+#define CMP_NE  PE_RE2_CMP_NE
+#define CMP_AND PE_RE2_CMP_AND
+#define WORK_TYPE_PLAYER PE_RE2_WORK_TYPE_PLAYER
+#define WORK_TYPE_SUB_PLAYER PE_RE2_WORK_TYPE_SUB_PLAYER
+#define WORK_TYPE_ENEMY PE_RE2_WORK_TYPE_ENEMY
+#define WORK_TYPE_OBJECT PE_RE2_WORK_TYPE_OBJECT
+#define WORK_TYPE_DOOR PE_RE2_WORK_TYPE_DOOR
+#define MEMBER_BE_FLAG0 PE_RE2_MEMBER_BE_FLAG0
+#define MEMBER_BE_FLAG1 PE_RE2_MEMBER_BE_FLAG1
+#define MEMBER_ROUTINE0 PE_RE2_MEMBER_ROUTINE0
+#define MEMBER_ROUTINE1 PE_RE2_MEMBER_ROUTINE1
+#define MEMBER_ROUTINE2 PE_RE2_MEMBER_ROUTINE2
+#define MEMBER_ROUTINE3 PE_RE2_MEMBER_ROUTINE3
+#define MEMBER_ID PE_RE2_MEMBER_ID
+#define MEMBER_TYPE PE_RE2_MEMBER_TYPE
+#define MEMBER_AT_OBJ_NO PE_RE2_MEMBER_AT_OBJ_NO
+#define MEMBER_AT_SCE_NO PE_RE2_MEMBER_AT_SCE_NO
+#define MEMBER_ATTRIBUTE PE_RE2_MEMBER_ATTRIBUTE
+#define MEMBER_POS_X PE_RE2_MEMBER_POS_X
+#define MEMBER_POS_Y PE_RE2_MEMBER_POS_Y
+#define MEMBER_POS_Z PE_RE2_MEMBER_POS_Z
+#define MEMBER_CDIR_X PE_RE2_MEMBER_CDIR_X
+#define MEMBER_CDIR_Y PE_RE2_MEMBER_CDIR_Y
+#define MEMBER_CDIR_Z PE_RE2_MEMBER_CDIR_Z
+#define MEMBER_NFLOOR PE_RE2_MEMBER_NFLOOR
+#define MEMBER_STATUS_FLAG PE_RE2_MEMBER_STATUS_FLAG
+#define MEMBER_GROUND PE_RE2_MEMBER_GROUND
+#define MEMBER_DEST_X PE_RE2_MEMBER_DEST_X
+#define MEMBER_DEST_Z PE_RE2_MEMBER_DEST_Z
+#define MEMBER_SCE_FLAG PE_RE2_MEMBER_SCE_FLAG
+#define MEMBER_SCE_FREE0 PE_RE2_MEMBER_SCE_FREE0
+#define MEMBER_SCE_FREE1 PE_RE2_MEMBER_SCE_FREE1
+#define MEMBER_SCE_FREE2 PE_RE2_MEMBER_SCE_FREE2
+#define MEMBER_SCE_FREE3 PE_RE2_MEMBER_SCE_FREE3
+#define MEMBER_SPD_X_BYTE PE_RE2_MEMBER_SPD_X_BYTE
+#define MEMBER_SPD_X PE_RE2_MEMBER_SPD_X
+#define MEMBER_SPD_Y PE_RE2_MEMBER_SPD_Y
+#define MEMBER_SPD_Z PE_RE2_MEMBER_SPD_Z
+#define MEMBER_HOKAN_FLAG PE_RE2_MEMBER_HOKAN_FLAG
+#define MEMBER_OFS_X PE_RE2_MEMBER_OFS_X
+#define MEMBER_OFS_Y PE_RE2_MEMBER_OFS_Y
+#define MEMBER_OFS_Z PE_RE2_MEMBER_OFS_Z
+#define MEMBER_AT_W PE_RE2_MEMBER_AT_W
+#define MEMBER_AT_H PE_RE2_MEMBER_AT_H
+#define MEMBER_AT_D PE_RE2_MEMBER_AT_D
+#define MEMBER_PARTS0_POS_Y PE_RE2_MEMBER_PARTS0_POS_Y
+#define MEMBER_SCA_OLD_X PE_RE2_MEMBER_SCA_OLD_X
+#define MEMBER_SCA_OLD_Z PE_RE2_MEMBER_SCA_OLD_Z
+#define MEMBER_FREE1 PE_RE2_MEMBER_FREE1
+#define MEMBER_FREE2 PE_RE2_MEMBER_FREE2
+#define MEMBER_DAMAGE_CNT PE_RE2_MEMBER_DAMAGE_CNT
 
 /* ---- the adapter (HOST) ---------------------------------------------------------------------- */
 
@@ -88,6 +250,63 @@ static struct {
 } S;
 
 static SCE_TASK Sce_spare;             /* a level the run doesn't keep (a room's 10-13, a door's 0-9) */
+
+/* The works as RE2's functions see them: Em_work[slot] is a view of PeReScdRun.works[slot], loaded
+ * when a command is about to run on it (Em_load) and written back when it has (Em_flush). The last
+ * stands for no work (a slot RE-Play doesn't keep): it starts each command zeroed and isn't kept. */
+VOID Member_set_branch(ENEMY_WORK* pW, ULONG Member, LONG D0);
+LONG Load_member_branch(ENEMY_WORK* pW, ULONG Member);
+static ENEMY_WORK Em_work[PE_RE_WORKS + 1];
+#define Em_none (&Em_work[PE_RE_WORKS])
+static UCHAR Em_loaded[PE_RE_WORKS];
+
+static ENEMY_WORK* Em_of(INT Slot) { return Slot >= 0 && Slot < PE_RE_WORKS ? &Em_work[Slot] : Em_none; }
+static INT Em_slot(const ENEMY_WORK* pW) {
+    return pW >= Em_work && pW < Em_none ? (INT)(pW - Em_work) : -1;
+}
+
+/* The work's 44 members into its view, as Member_set_branch sets them (MEMBER_SPD_X_BYTE is Spd_x's
+ * low byte, kept in MEMBER_SPD_X's slot) */
+static VOID Em_load(ENEMY_WORK* pW) {
+    const INT Slot = Em_slot(pW);
+    if (Slot < 0) { memset(Em_none, 0, sizeof *Em_none); return; }
+    if (Em_loaded[Slot]) return;
+    memset(pW, 0, sizeof *pW);
+    for (ULONG m = 0; m < PE_RE_MEMBERS; m++)
+        if (m != MEMBER_SPD_X_BYTE) Member_set_branch(pW, m, S.s->run->works[Slot][m]);
+    Em_loaded[Slot] = 1;
+}
+
+/* And back, as Load_member_branch reads them: a byte member 0-255, a USHORT one 0-65535 (kept as
+ * its 16 bits), the LONG ones their low 16 bits */
+static VOID Em_flush(VOID) {
+    for (INT Slot = 0; Slot < PE_RE_WORKS; Slot++) {
+        if (!Em_loaded[Slot]) continue;
+        for (ULONG m = 0; m < PE_RE_MEMBERS; m++)
+            if (m != MEMBER_SPD_X_BYTE) S.s->run->works[Slot][m] = (int16_t)Load_member_branch(&Em_work[Slot], m);
+        Em_loaded[Slot] = 0;
+    }
+}
+
+/* RE-Play moves the player to work 0 when the scripts place it (pe_re_session.c reads player_set) */
+static VOID Em_moved(const SCE_TASK* pSce) {
+    if (pSce->pWork == &Em_work[0]) S.s->run->player_set = 1;
+}
+
+/* G.Status_flg is the STATUS group's first word (RE2's bit b is the group's bit 31 - b), but for
+ * STAT_CAM_LOCK, which RE-Play keeps in run->camera_lock */
+static ULONG* Flg_load(ULONG No, INT Ck);
+static VOID Flg_store(ULONG No);
+static VOID G_status_load(VOID) {
+    G.Status_flg = Flg_load(PE_RE_FG_STATUS, 0)[0] & ~STAT_CAM_LOCK;
+    if (S.s->run->camera_lock) G.Status_flg |= STAT_CAM_LOCK;
+}
+static VOID G_status_store(VOID) {
+    ULONG* pFlg = Flg_load(PE_RE_FG_STATUS, 0);
+    S.s->run->camera_lock = (G.Status_flg & STAT_CAM_LOCK) != 0;
+    pFlg[0] = (G.Status_flg & ~STAT_CAM_LOCK) | (pFlg[0] & STAT_CAM_LOCK);
+    Flg_store(PE_RE_FG_STATUS);
+}
 
 static int Sce_mapped(ULONG Level) {
     return S.s->door ? Level >= 10 && Level < 14 : Level < PE_RE_TASKS;
@@ -113,8 +332,8 @@ static VOID Sce_load(SCE_TASK* p, const PeReScdTask* t, ULONG Level) {
         for (int j = 0; j < 8; j++) p->Stack[i][j] = (ULONGPTR)(S.base + t->ifend[i][j]);
     }
     p->pS_SP = &p->Stack[0][0] + (t->sp < 0 ? 0 : t->sp > 32 ? 32 : t->sp);
-    p->pWork = t->work;
-    memcpy(p->Spd, t->spd, sizeof p->Spd);
+    p->pWork = Em_of(t->work);
+    memcpy(&p->Spd_x, t->spd, sizeof t->spd);
     p->R_no_bak = t->r_no_bak;
 }
 
@@ -131,8 +350,8 @@ static VOID Sce_store(PeReScdTask* t, const SCE_TASK* p) {
         for (int j = 0; j < 8; j++) t->ifend[i][j] = Sce_ofs((const void*)p->Stack[i][j]);
     }
     t->sp = (int8_t)(p->pS_SP - &p->Stack[0][0]);
-    t->work = p->pWork;
-    memcpy(t->spd, p->Spd, sizeof t->spd);
+    t->work = (int8_t)Em_slot(p->pWork);
+    memcpy(t->spd, &p->Spd_x, sizeof t->spd);
     t->r_no_bak = p->R_no_bak;
 }
 
@@ -186,11 +405,15 @@ static int Sce_begin(const PeReSce* s) {
     if (S.procs * 2 > s->cscd_len) S.procs = 0;
     G.SaveData.pF_atari = s->flags->work;
     G.SaveData.Sce_work = s->flags->work + 4;
+    G.Key = s->host ? s->host->key : 0;
+    G.Key_trg = s->host ? s->host->key_trg : 0;
+    G.Scrl_y = s->run->looks.scroll_y;
+    memset(Em_loaded, 0, sizeof Em_loaded);
     Sce_load_all();
     return 1;
 }
 
-static VOID Sce_finish(VOID) { Sce_store_all(); }
+static VOID Sce_finish(VOID) { Em_flush(); Sce_store_all(); }
 
 /* Whether n bytes at p lie inside the script */
 static int Sce_in(const UCHAR* p, ULONG n) {
@@ -306,7 +529,7 @@ VOID Event_init(SCE_TASK* pSce, ULONG Evt_no)
 
 VOID Event_exec(ULONG Task_level, ULONG Evt_no)
 {
-    register SHORT* pSpd;       // walks the speed words of the task being cleared
+    register ULONG* pSpd;       // walks the speed words of the task being cleared
     register ULONG i;           // words left to clear
     register SCE_TASK* pTask;   // task slot chosen for the event
 
@@ -346,8 +569,8 @@ VOID Event_exec(ULONG Task_level, ULONG Evt_no)
     pTask = Task_level < 14 ? &Sce.Sce_task[Task_level] : &Sce_spare;   // HOST: past 13 is past the array
     pTask->Sub_ctr = 0;
     // clear Spd_x .. Adspd_z (6 words)
-    pSpd = pTask->Spd;
-    i = 12;
+    pSpd = (ULONG*)&pTask->Spd_x;
+    i = 6;
     do
     {
         *pSpd++ = 0;
@@ -1089,6 +1312,486 @@ ULONG Calc2(SCE_TASK* pSce)
     return 1;
 }
 
+ULONG Cut_auto(SCE_TASK* pSce)
+{
+    G_status_load();                                     // HOST
+    if (pSce->Data[1] == 1)
+    {
+        G.Status_flg &= ~STAT_CAM_LOCK;
+    }
+    else
+    {
+        G.Status_flg |= STAT_CAM_LOCK;
+    }
+    G_status_store();                                    // HOST
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG Work_set(SCE_TASK* pSce)
+{
+    UCHAR Kind; // work area kind to select
+    UCHAR* pData; // local alias for the opcode record at the script cursor
+    INT Idx; // index within the selected kind (signed)
+
+    pData = pSce->Data;
+    // The twelve speed fields are cleared as six word stores; each ULONG store below clears two adjacent SHORT fields.
+    *(ULONG*)&pSce->Spd_x = 0;
+    *(ULONG*)&pSce->Spd_z = 0;
+    *(ULONG*)&pSce->Dspd_y = 0;
+    *(ULONG*)&pSce->Aspd_x = 0;
+    *(ULONG*)&pSce->Aspd_z = 0;
+    *(ULONG*)&pSce->Adspd_y = 0;
+    Kind = pData[1];
+    Idx = (INT)(SCHAR)pData[2];
+    pSce->Data = pData + 3;
+    // HOST: G.pEnemy[0], [1], [Idx + 2], G.Ob_model + Idx and pDwork[Idx] are RE-Play's work slots
+    // 0, 1, 2 + Idx (16 enemies), 18 + Idx (32 objects) and 50 + Idx (14 doors); past those, no work
+    switch (Kind)
+    {
+    case WORK_TYPE_PLAYER:
+        pSce->pWork = Em_of(0);
+        break;
+    case WORK_TYPE_SUB_PLAYER:
+        pSce->pWork = Em_of(1);
+        break;
+    case WORK_TYPE_ENEMY:
+        pSce->pWork = Idx >= 0 && Idx < 16 ? Em_of(Idx + 2) : Em_none;
+        break;
+    case WORK_TYPE_OBJECT:
+        pSce->pWork = Idx >= 0 && Idx < 32 ? Em_of(Idx + 18) : Em_none;
+        break;
+    case WORK_TYPE_DOOR:
+        pSce->pWork = Idx >= 0 && Idx < 14 ? Em_of(Idx + 50) : Em_none;
+        break;
+    }
+    return 1;
+}
+
+// Speed record: USHORT value at +2
+typedef struct
+{
+    UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
+    USHORT Spd_val; // speed value
+} SCE_SPEED_REC;
+
+ULONG Speed_set(SCE_TASK* pSce)
+{
+    UCHAR Spd_idx; // index of the speed field to set
+    USHORT Spd_val; // new speed value
+    UCHAR* pData; // local alias for the opcode record at the script cursor
+
+    pData = pSce->Data;
+    Spd_idx = pData[1];
+    Spd_val = ((SCE_SPEED_REC*)pData)->Spd_val;
+    pSce->Data = pData + 4;
+    // Spd_x, Spd_y, Spd_z, Dspd_x ... Adspd_z are consecutive SHORTs in SCE_TASK
+    if (Spd_idx < 12)                                    // HOST: RE2 writes on past Adspd_z
+        ((SHORT*)&pSce->Spd_x)[Spd_idx] = (SHORT)Spd_val;
+    return 1;
+}
+
+ULONG Add_speed(SCE_TASK* pSce)
+{
+    ULONG S0; // X speed, then X rotation speed
+    ULONG S1; // Y speed, then Y rotation speed
+    ULONG S2; // Z speed, then Z rotation speed
+    ENEMY_WORK* pEm; // work area being moved
+
+    pEm = pSce->pWork;
+    S0 = pSce->Spd_x;
+    S1 = pSce->Spd_y;
+    S2 = pSce->Spd_z;
+    pEm->Pos_x += S0;
+    pEm->Pos_y += S1;
+    pEm->Pos_z += S2;
+    S0 = pSce->Dspd_x;
+    S1 = pSce->Dspd_y;
+    S2 = pSce->Dspd_z;
+    pEm->Cdir_x += S0;
+    pEm->Cdir_y += S1;
+    pEm->Cdir_z += S2;
+    Em_moved(pSce);                                      // HOST
+    pSce->Data++;
+    return 1;
+}
+
+ULONG Add_aspeed(SCE_TASK* pSce)
+{
+    pSce->Spd_x += pSce->Aspd_x;
+    pSce->Spd_y += pSce->Aspd_y;
+    pSce->Spd_z += pSce->Aspd_z;
+    pSce->Dspd_x += pSce->Adspd_x;
+    pSce->Dspd_y += pSce->Adspd_y;
+    pSce->Dspd_z += pSce->Adspd_z;
+    pSce->Data++;
+    return 1;
+}
+
+// Pos_set record: SHORT Pos_x at +2, SHORT Pos_y_s and Pos_z_s at +4, +6.
+typedef struct
+{
+    UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
+    SHORT Pos_x; // new X position
+    SHORT Pos_y_s; // new Y position
+    SHORT Pos_z_s; // new Z position
+} SCE_POS_REC;
+
+ULONG Pos_set(SCE_TASK* pSce)
+{
+    LONG S0; // new X position
+    LONG S1; // new Y position
+    LONG S2; // new Z position
+    UCHAR* pData; // local alias for the opcode record at the script cursor
+    ENEMY_WORK* pEm; // work area being moved
+
+    pData = pSce->Data;
+    pEm = pSce->pWork;
+    S0 = ((SCE_POS_REC*)pData)->Pos_x;
+    S1 = ((SCE_POS_REC*)pData)->Pos_y_s;
+    S2 = ((SCE_POS_REC*)pData)->Pos_z_s;
+    pData += 8;
+    pEm->Pos_x = S0;
+    pEm->Pos_y = S1;
+    pEm->Pos_z = S2;
+    Em_moved(pSce);                                      // HOST
+    pSce->Data = pData;
+    return 1;
+}
+
+// Dir_set record: SHORT Cdir_x at +2, SHORT Dir_y_s and Dir_z_s at +4, +6.
+typedef struct
+{
+    UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
+    SHORT Cdir_x; // new direction X
+    SHORT Dir_y_s; // new direction Y
+    SHORT Dir_z_s; // new direction Z
+} SCE_DIR_REC;
+
+ULONG Dir_set(SCE_TASK* pSce)
+{
+    LONG Cdir_x;        // Cdir_x read from the record (kept signed; a direct copy loads it unsigned)
+    LONG Dir_y_s;       // Cdir_y source, read from the record
+    LONG Dir_z_s;       // Cdir_z source, read from the record
+    UCHAR* pData; // local alias for the opcode record at the script cursor
+    ENEMY_WORK* pEm; // work area being turned
+
+    pData = pSce->Data;
+    pEm = pSce->pWork;
+    Dir_y_s = ((SCE_DIR_REC*)pData)->Dir_y_s;
+    Dir_z_s = ((SCE_DIR_REC*)pData)->Dir_z_s;
+    Cdir_x = ((SCE_DIR_REC*)pData)->Cdir_x;
+    pEm->Cdir_x = Cdir_x;
+    pEm->Cdir_y = Dir_y_s;
+    pEm->Cdir_z = Dir_z_s;
+    Em_moved(pSce);                                      // HOST
+    pSce->Data = pData + 8;
+    return 1;
+}
+
+// Member_set record: SHORT value at +2
+typedef struct
+{
+    UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
+    SHORT D0; // value to store in the member field
+} SCE_MEMBER_SET_REC;
+
+ULONG Member_set(SCE_TASK* pSce)
+{
+    Member_set_branch(pSce->pWork, (UINT)pSce->Data[1], (INT)((SCE_MEMBER_SET_REC*)pSce->Data)->D0);
+    Em_moved(pSce);                                      // HOST
+    pSce->Data += 4;
+    return 1;
+}
+
+ULONG Member_set2(SCE_TASK* pSce)
+{
+    Member_set_branch(pSce->pWork, (UINT)pSce->Data[1], (INT)G.SaveData.Sce_work[pSce->Data[2] - 4]);
+    Em_moved(pSce);                                      // HOST
+    pSce->Data += 3;
+    return 1;
+}
+
+VOID Member_set_branch(ENEMY_WORK* pW, ULONG Member, LONG D0)
+{
+    switch (Member)
+    {
+    case MEMBER_BE_FLAG0:       *(USHORT*)&pW->Be_flg = D0; break;
+    case MEMBER_BE_FLAG1:       *((USHORT*)&pW->Be_flg + 1) = D0; break;
+    case MEMBER_ROUTINE0:       pW->Routine_0 = D0; break;
+    case MEMBER_ROUTINE1:       pW->Routine_1 = D0; break;
+    case MEMBER_ROUTINE2:       pW->Routine_2 = D0; break;
+    case MEMBER_ROUTINE3:       pW->Routine_3 = D0; break;
+    case MEMBER_ID:             pW->Id = D0; break;
+    case MEMBER_TYPE:           pW->Type = D0; break;
+    case MEMBER_AT_OBJ_NO:      pW->At_obj_no = D0; break;
+    case MEMBER_AT_SCE_NO:      pW->At_sce_no = D0; break;
+    case MEMBER_ATTRIBUTE:      pW->Attribute = D0; break;
+    case MEMBER_POS_X:          pW->Pos_x = D0; break;
+    case MEMBER_POS_Y:          pW->Pos_y = D0; break;
+    case MEMBER_POS_Z:          pW->Pos_z = D0; break;
+    case MEMBER_CDIR_X:         pW->Cdir_x = D0; break;
+    case MEMBER_CDIR_Y:         pW->Cdir_y = D0; break;
+    case MEMBER_CDIR_Z:         pW->Cdir_z = D0; break;
+    case MEMBER_NFLOOR:         pW->nFloor = D0; break;
+    case MEMBER_STATUS_FLAG:    pW->Status_flg = D0; break;
+    case MEMBER_GROUND:         pW->Ground = D0; break;
+    case MEMBER_DEST_X:         pW->Dest_x = D0; break;
+    case MEMBER_DEST_Z:         pW->Dest_z = D0; break;
+    case MEMBER_SCE_FLAG:       pW->Sce_flg = D0; break;
+    case MEMBER_SCE_FREE0:      pW->Sce_free0 = D0; break;
+    case MEMBER_SCE_FREE1:      pW->Sce_free1 = D0; break;
+    case MEMBER_SCE_FREE2:      pW->Sce_free2 = D0; break;
+    case MEMBER_SCE_FREE3:      pW->Sce_free3 = D0; break;
+    case MEMBER_SPD_X_BYTE:     *(UCHAR*)&pW->Spd_x = D0; break;
+    case MEMBER_SPD_X:          pW->Spd_x = D0; break;
+    case MEMBER_SPD_Y:          pW->Spd_y = D0; break;
+    case MEMBER_SPD_Z:          pW->Spd_z = D0; break;
+    case MEMBER_HOKAN_FLAG:     pW->Hokan_flg = D0; break;
+    case MEMBER_OFS_X:          pW->Atd[0].Ofs_x = D0; break;
+    case MEMBER_OFS_Y:          pW->Atd[0].Ofs_y = D0; break;
+    case MEMBER_OFS_Z:          pW->Atd[0].Ofs_z = D0; break;
+    case MEMBER_AT_W:           pW->Atd[0].At_w = D0; break;
+    case MEMBER_AT_H:           pW->Atd[0].At_h = D0; break;
+    case MEMBER_AT_D:           pW->Atd[0].At_d = D0; break;
+    case MEMBER_PARTS0_POS_Y:   pW->Parts0_pos_y = D0; break;
+    case MEMBER_SCA_OLD_X:      pW->Sca_old_x = D0; break;
+    case MEMBER_SCA_OLD_Z:      pW->Sca_old_z = D0; break;
+    case MEMBER_FREE1:          *(USHORT*)&pW->Free[1] = D0; break;
+    case MEMBER_FREE2:          *((USHORT*)&pW->Free[1] + 1) = D0; break;
+    case MEMBER_DAMAGE_CNT:     pW->Damage_cnt = D0; break;
+    }
+}
+
+ULONG Member_copy(SCE_TASK* pSce)
+{
+    /*
+        The SCE record is { opcode, destination, member }. Both operand bytes are read signed; plain
+        char is unsigned in this build, so the record pointer is signed char. The destination selects
+        Sce_work[Dst_no - 4] directly.
+    */
+    ULONG Dst_no; // destination Sce_work variable number
+    ULONG Mem_no; // member number to read
+    SCHAR* pData; // local alias for the opcode record at the script cursor
+
+    pData = (SCHAR*)pSce->Data;
+    Dst_no = pData[1];
+    Mem_no = pData[2];
+    pSce->Data = (UCHAR*)(pData + 3);
+    // HOST: a destination past 0x7F reads as a byte, inside RE-Play's 256 work variables
+    G.SaveData.Sce_work[(UCHAR)Dst_no - 4] = (SHORT)Load_member_branch(pSce->pWork, Mem_no);
+    return 1;
+}
+
+// Member_cmp record: USHORT comparison word at +2 and SHORT value at +4.
+typedef struct
+{
+    UCHAR Dummy[2]; // unused opcode/operand bytes, already consumed by index
+    USHORT Cmp_word; // comparison operator and variable number, packed
+    SHORT Cmp_val; // value to compare against
+} SCE_MEMBER_CMP_REC;
+
+ULONG Member_cmp(SCE_TASK* pSce)
+{
+    INT Cmp_word; // packed comparison operator (high byte) and member number (low byte)
+    UCHAR* pData; // local alias for the opcode record at the script cursor
+    UINT Mem_val; // current value of the member
+    ULONG Ret; // result; also the range-check flag for the operator
+    INT Cmp_op; // comparison operator
+    UINT Cmp_val; // value to compare against
+
+    pData = pSce->Data;
+    Cmp_word = ((SCE_MEMBER_CMP_REC*)pData)->Cmp_word;
+    Cmp_val = (UINT)((SCE_MEMBER_CMP_REC*)pData)->Cmp_val;
+    pSce->Data = pData + 6;
+    Mem_val = Load_member_branch(pSce->pWork, Cmp_word & 0xFF);
+    Cmp_op = Cmp_word >> 8;
+    Ret = (ULONG)((UINT)Cmp_op < 7);
+    if (Ret != 0)
+    {
+        switch (Cmp_op)
+        {
+        case CMP_EQ:  return (ULONG)(Mem_val == Cmp_val);
+        case CMP_GT:  return (ULONG)((INT)Cmp_val < (INT)Mem_val);
+        case CMP_GE:  return ((INT)Mem_val < (INT)Cmp_val) ^ 1;
+        case CMP_LT:  return (ULONG)((INT)Mem_val < (INT)Cmp_val);
+        case CMP_LE:  return ((INT)Cmp_val < (INT)Mem_val) ^ 1;
+        case CMP_NE:  return (ULONG)(Mem_val != Cmp_val);
+        case CMP_AND: Ret = (ULONG)((Mem_val & Cmp_val) != 0); break;
+        }
+    }
+    return Ret;
+}
+
+LONG Load_member_branch(ENEMY_WORK* pW, ULONG Member)
+{
+    UINT Ret; // member value; 0 for an unknown member number
+
+    Ret = (UINT)(Member < 0x2C);
+    if (Ret != 0)
+    {
+        switch (Member)
+        {
+        case MEMBER_BE_FLAG0:       Ret = (UINT)(USHORT)pW->Be_flg; break;
+        case MEMBER_BE_FLAG1:       Ret = (UINT)*((USHORT*)&pW->Be_flg + 1); break;
+        case MEMBER_ROUTINE0:       Ret = (UINT)pW->Routine_0; break;
+        case MEMBER_ROUTINE1:       Ret = (UINT)pW->Routine_1; break;
+        case MEMBER_ROUTINE2:       Ret = (UINT)pW->Routine_2; break;
+        case MEMBER_ROUTINE3:       Ret = (UINT)pW->Routine_3; break;
+        case MEMBER_ID:             Ret = (UINT)pW->Id; break;
+        case MEMBER_TYPE:           Ret = (UINT)pW->Type; break;
+        case MEMBER_AT_OBJ_NO:      Ret = (UINT)pW->At_obj_no; break;
+        case MEMBER_AT_SCE_NO:      Ret = (UINT)pW->At_sce_no; break;
+        case MEMBER_ATTRIBUTE:      Ret = pW->Attribute; break;
+        case MEMBER_POS_X:          Ret = pW->Pos_x; break;
+        case MEMBER_POS_Y:          Ret = pW->Pos_y; break;
+        case MEMBER_POS_Z:          Ret = pW->Pos_z; break;
+        case MEMBER_CDIR_X:         Ret = (UINT)pW->Cdir_x; break;
+        case MEMBER_CDIR_Y:         Ret = (UINT)pW->Cdir_y; break;
+        case MEMBER_CDIR_Z:         Ret = (UINT)pW->Cdir_z; break;
+        case MEMBER_NFLOOR:         Ret = (UINT)pW->nFloor; break;
+        case MEMBER_STATUS_FLAG:    Ret = (UINT)pW->Status_flg; break;
+        case MEMBER_GROUND:         Ret = (UINT)pW->Ground; break;
+        case MEMBER_DEST_X:         Ret = (UINT)pW->Dest_x; break;
+        case MEMBER_DEST_Z:         Ret = (UINT)pW->Dest_z; break;
+        case MEMBER_SCE_FLAG:       Ret = (UINT)pW->Sce_flg; break;
+        case MEMBER_SCE_FREE0:      Ret = (UINT)pW->Sce_free0; break;
+        case MEMBER_SCE_FREE1:      Ret = (UINT)pW->Sce_free1; break;
+        case MEMBER_SCE_FREE2:      Ret = (UINT)pW->Sce_free2; break;
+        case MEMBER_SCE_FREE3:      Ret = (UINT)pW->Sce_free3; break;
+        case MEMBER_SPD_X_BYTE:     Ret = (UINT)(UCHAR)pW->Spd_x; break;
+        case MEMBER_SPD_X:          Ret = (UINT)pW->Spd_x; break;
+        case MEMBER_SPD_Y:          Ret = (UINT)pW->Spd_y; break;
+        case MEMBER_SPD_Z:          Ret = (UINT)pW->Spd_z; break;
+        case MEMBER_HOKAN_FLAG:     Ret = (UINT)pW->Hokan_flg; break;
+        case MEMBER_OFS_X:          Ret = (UINT)pW->Atd[0].Ofs_x; break;
+        case MEMBER_OFS_Y:          Ret = (UINT)pW->Atd[0].Ofs_y; break;
+        case MEMBER_OFS_Z:          Ret = (UINT)pW->Atd[0].Ofs_z; break;
+        case MEMBER_AT_W:           Ret = (UINT)pW->Atd[0].At_w; break;
+        case MEMBER_AT_H:           Ret = (UINT)pW->Atd[0].At_h; break;
+        case MEMBER_AT_D:           Ret = (UINT)pW->Atd[0].At_d; break;
+        case MEMBER_PARTS0_POS_Y:   Ret = (UINT)pW->Parts0_pos_y; break;
+        case MEMBER_SCA_OLD_X:      Ret = (UINT)pW->Sca_old_x; break;
+        case MEMBER_SCA_OLD_Z:      Ret = (UINT)pW->Sca_old_z; break;
+        case MEMBER_FREE1:          Ret = (UINT)(USHORT)pW->Free[1]; break;
+        case MEMBER_FREE2:          Ret = (UINT)*((USHORT*)&pW->Free[1] + 1); break;
+        case MEMBER_DAMAGE_CNT:     Ret = (UINT)pW->Damage_cnt; break;
+        }
+    }
+    return Ret;
+}
+
+/* HOST: Calc_branch on a member's SHORT, which may start on an odd byte (Routine_1, At_sce_no ...) */
+static VOID Calc_member(ULONG Exp, SHORT* Ans, LONG Num)
+{
+    SHORT D0;
+    if (!Ans) return;                                    // a member past MEMBER_DAMAGE_CNT: RE2 writes at 0
+    memcpy(&D0, Ans, sizeof D0);
+    Calc_branch(Exp, &D0, Num);
+    memcpy(Ans, &D0, sizeof D0);
+}
+
+SHORT* Load_member_addr_branch(ENEMY_WORK* pW, ULONG Member);
+
+ULONG Member_calc(SCE_TASK* pSce)
+{
+    LONG Imm; // immediate operand
+    USHORT Cmd_word; // packed operation (low byte) and member number (high byte)
+    SHORT* Ans; // address of the member being updated
+
+    Cmd_word = ((SCE_CALC_REC*)pSce->Data)->Cmd_word;
+    Imm = ((SCE_CALC_REC*)pSce->Data)->Imm;
+    Ans = Load_member_addr_branch(pSce->pWork, (UINT)(Cmd_word >> 8));
+    Calc_member(Cmd_word & 0xFF, Ans, (INT)Imm);         // HOST: Calc_branch, unaligned
+    Em_moved(pSce);                                      // HOST
+    pSce->Data += 6;
+    return 1;
+}
+
+ULONG Member_calc2(SCE_TASK* pSce)
+{
+    SHORT* Ans; // address of the member being updated
+
+    Ans = Load_member_addr_branch(pSce->pWork, (UINT)pSce->Data[2]);
+    Calc_member((UINT)pSce->Data[1], Ans, (INT)G.SaveData.Sce_work[pSce->Data[3] - 4]);   // HOST: as above
+    Em_moved(pSce);                                      // HOST
+    pSce->Data += 4;
+    return 1;
+}
+
+SHORT* Load_member_addr_branch(ENEMY_WORK* pW, ULONG Member)
+{
+    ENEMY_WORK* pAddr; // address of the member; null for an unknown member number
+
+    pAddr = (ENEMY_WORK*)(ULONGPTR)(Member < 0x2C);
+    if ((ENEMY_WORK*)(ULONGPTR)(Member < 0x2C) != (ENEMY_WORK*)0x0)
+    {
+        switch (Member)
+        {
+        case MEMBER_BE_FLAG0:       pAddr = pW; break;
+        case MEMBER_BE_FLAG1:       pAddr = (ENEMY_WORK*)((USHORT*)&pW->Be_flg + 1); break;
+        case MEMBER_ROUTINE0:       pAddr = (ENEMY_WORK*)&pW->Routine_0; break;
+        case MEMBER_ROUTINE1:       pAddr = (ENEMY_WORK*)&pW->Routine_1; break;
+        case MEMBER_ROUTINE2:       pAddr = (ENEMY_WORK*)&pW->Routine_2; break;
+        case MEMBER_ROUTINE3:       pAddr = (ENEMY_WORK*)&pW->Routine_3; break;
+        case MEMBER_ID:             pAddr = (ENEMY_WORK*)&pW->Id; break;
+        case MEMBER_TYPE:           pAddr = (ENEMY_WORK*)&pW->Type; break;
+        case MEMBER_AT_OBJ_NO:      pAddr = (ENEMY_WORK*)&pW->At_obj_no; break;
+        case MEMBER_AT_SCE_NO:      pAddr = (ENEMY_WORK*)&pW->At_sce_no; break;
+        case MEMBER_ATTRIBUTE:      pAddr = (ENEMY_WORK*)&pW->Attribute; break;
+        case MEMBER_POS_X:          pAddr = (ENEMY_WORK*)&pW->Pos_x; break;
+        case MEMBER_POS_Y:          pAddr = (ENEMY_WORK*)&pW->Pos_y; break;
+        case MEMBER_POS_Z:          pAddr = (ENEMY_WORK*)&pW->Pos_z; break;
+        case MEMBER_CDIR_X:         pAddr = (ENEMY_WORK*)&pW->Cdir_x; break;
+        case MEMBER_CDIR_Y:         pAddr = (ENEMY_WORK*)&pW->Cdir_y; break;
+        case MEMBER_CDIR_Z:         pAddr = (ENEMY_WORK*)&pW->Cdir_z; break;
+        case MEMBER_NFLOOR:         pAddr = (ENEMY_WORK*)&pW->nFloor; break;
+        case MEMBER_STATUS_FLAG:    pAddr = (ENEMY_WORK*)&pW->Status_flg; break;
+        case MEMBER_GROUND:         pAddr = (ENEMY_WORK*)&pW->Ground; break;
+        case MEMBER_DEST_X:         pAddr = (ENEMY_WORK*)&pW->Dest_x; break;
+        case MEMBER_DEST_Z:         pAddr = (ENEMY_WORK*)&pW->Dest_z; break;
+        case MEMBER_SCE_FLAG:       pAddr = (ENEMY_WORK*)&pW->Sce_flg; break;
+        case MEMBER_SCE_FREE0:      pAddr = (ENEMY_WORK*)&pW->Sce_free0; break;
+        case MEMBER_SCE_FREE1:      pAddr = (ENEMY_WORK*)&pW->Sce_free1; break;
+        case MEMBER_SCE_FREE2:      pAddr = (ENEMY_WORK*)&pW->Sce_free2; break;
+        case MEMBER_SCE_FREE3:      pAddr = (ENEMY_WORK*)&pW->Sce_free3; break;
+        case MEMBER_SPD_X_BYTE:
+        case MEMBER_SPD_X:
+        default:                    pAddr = (ENEMY_WORK*)&pW->Spd_x; break;
+        case MEMBER_SPD_Y:          pAddr = (ENEMY_WORK*)&pW->Spd_y; break;
+        case MEMBER_SPD_Z:          pAddr = (ENEMY_WORK*)&pW->Spd_z; break;
+        case MEMBER_HOKAN_FLAG:     pAddr = (ENEMY_WORK*)&pW->Hokan_flg; break;
+        case MEMBER_OFS_X:          pAddr = (ENEMY_WORK*)&pW->Atd[0].Ofs_x; break;
+        case MEMBER_OFS_Y:          pAddr = (ENEMY_WORK*)&pW->Atd[0].Ofs_y; break;
+        case MEMBER_OFS_Z:          pAddr = (ENEMY_WORK*)&pW->Atd[0].Ofs_z; break;
+        case MEMBER_AT_W:           pAddr = (ENEMY_WORK*)&pW->Atd[0].At_w; break;
+        case MEMBER_AT_H:           pAddr = (ENEMY_WORK*)&pW->Atd[0].At_h; break;
+        case MEMBER_AT_D:           pAddr = (ENEMY_WORK*)&pW->Atd[0].At_d; break;
+        case MEMBER_PARTS0_POS_Y:   pAddr = (ENEMY_WORK*)&pW->Parts0_pos_y; break;
+        case MEMBER_SCA_OLD_X:      pAddr = (ENEMY_WORK*)&pW->Sca_old_x; break;
+        case MEMBER_SCA_OLD_Z:      pAddr = (ENEMY_WORK*)&pW->Sca_old_z; break;
+        case MEMBER_FREE1:          pAddr = (ENEMY_WORK*)&pW->Free[1]; break;
+        case MEMBER_FREE2:          pAddr = (ENEMY_WORK*)((USHORT*)&pW->Free[1] + 1); break;
+        case MEMBER_DAMAGE_CNT:     pAddr = (ENEMY_WORK*)&pW->Damage_cnt; break;
+        }
+    }
+    return (SHORT*)pAddr;
+}
+
+/* SCE0.C Sce_rnd_set. HOST: Sce.Random_base and G.SaveData.Sce_random are RE-Play's (the flags' random
+ * work), so the roll is the host's; RE-Play never runs the extra battle (SYS_EX_BATTLE, Rnd_u32) */
+static VOID Sce_rnd_set(VOID)
+{
+    if (S.s->host && S.s->host->rnd) S.s->host->rnd(S.s->host->ctx);
+}
+
+ULONG Sce_rnd(SCE_TASK* pSce)
+{
+    pSce->Data++;
+    Sce_rnd_set();
+    return 1;
+}
+
 /* SCE2.C */
 
 /* HOST: the matrix as pe_re_esp.c names it, and whether RE-Play can place an effect on it */
@@ -1269,6 +1972,403 @@ ULONG Sce_espr_control(SCE_TASK* pSce)
     return 1;
 }
 
+/* HOST: MAIN.C Fade_set and Fade_adjust onto run->fade, which RE-Play's renderer draws (Hrate's
+ * blend, the mask, the step and the brightness; the tile and its draw mode are the renderer's) */
+static VOID Fade_set(USHORT A0, SHORT Add, ULONG Mask, ULONG Pri)
+{
+    PeReFade* pF;
+    (VOID)Pri;
+    if ((UCHAR)A0 >= PE_RE_FADES) return;
+    pF = &S.s->run->fade[(UCHAR)A0];
+    pF->on = 1;
+    pF->add = Add;
+    pF->blend = (UCHAR)((A0 >> 8) & 3);
+    pF->mask = (UCHAR)Mask;
+    pF->kido = Add < 0 ? (SHORT)(Add - 0x8000) : 0;
+}
+static VOID Fade_adjust(ULONG No, ULONG Kido, ULONG Rgb, RECT* Rect)
+{
+    (VOID)Rgb, (VOID)Rect;
+    if (No >= PE_RE_FADES) return;
+    S.s->run->fade[No].kido = (SHORT)Kido;
+    S.s->run->fade[No].on = 1;
+}
+static SHORT Fade_spare;
+
+/* HOST: LINE_SCR.C line_mode_set, line_trans and line_scr_end onto run->looks: which lines move this
+ * frame and from where, for RE-Play's renderer (the move primitives and their chain are its) */
+static VOID line_mode_set(ULONG Ot_no, ULONG Prio)
+{
+    PeReLooks* lk = &S.s->run->looks;
+    lk->line_on = 1, lk->line_ot = (UCHAR)Ot_no, lk->line_prio = (SHORT)Prio;
+}
+static VOID line_trans(LONG Line_no, LONG Slide_ofs, LONG Copy_ofs, LONG Draw_ofs)
+{
+    PeReLooks* lk = &S.s->run->looks;
+    (VOID)Draw_ofs;
+    if ((Slide_ofs | Copy_ofs) != 0 && Slide_ofs <= 0 && Line_no >= 0 && Line_no < PE_RE_LINES)
+    {
+        if (!lk->line_set[Line_no]) lk->nlines++;
+        lk->line_set[Line_no] = 1, lk->line_dx[Line_no] = (SHORT)Slide_ofs, lk->line_dy[Line_no] = (SHORT)Copy_ofs;
+    }
+}
+static VOID line_scr_end(VOID) {}
+
+/* HOST: PAD.C Pad_vib_set0, Pad_vib_set1 and Pad_vib_fade_set onto run->looks.vib, for the host's
+ * pad (the small motor, then the large one) */
+static PeReVibReq* Pad_vib_req(INT Motor, LONG Time)
+{
+    if (!Time) return NULL;
+    for (INT i = 0; i < PE_RE_VIB_REQS; i++)
+        if (!S.s->run->looks.vib[Motor][i].on) return &S.s->run->looks.vib[Motor][i];
+    return NULL;
+}
+static VOID Pad_vib_set0(LONG Time, LONG Attr)
+{
+    PeReVibReq* q = Pad_vib_req(0, Time);
+    if (q) *q = (PeReVibReq){.on = 1, .time = (SHORT)Time, .delay = (SHORT)Attr, .pow = 1};
+}
+static VOID Pad_vib_set1(LONG Time, LONG Pow, LONG Attr)
+{
+    PeReVibReq* q = Pad_vib_req(1, Time);
+    if (q) *q = (PeReVibReq){.on = 1, .time = (SHORT)Time, .delay = (SHORT)Attr, .pow = (UCHAR)Pow};
+}
+static VOID Pad_vib_fade_set(LONG Time, LONG Start, LONG End, LONG Attr)
+{
+    PeReVibReq* q = Pad_vib_req(1, Time);
+    if (q) *q = (PeReVibReq){.on = 1, .time = (SHORT)Time, .delay = (SHORT)Attr,
+                             .step = (SHORT)((End - Start) * 0x80 / Time), .pow_cur = (USHORT)(Start << 7)};
+}
+
+// Plc_flg's script record
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    USHORT Val;         // value to set/OR/XOR into Sce_flg
+} SCE_PLC_FLG_REC;
+// Plc_rot's script record (Val is kept signed)
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    SHORT Val;          // value to store into Sce_free0 or Sce_free1
+} SCE_PLC_ROT_REC;
+// Sce_key_ck and Sce_trg_ck's script record
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    USHORT Mask;        // pad key mask to test
+} SCE_KEY_REC;
+// Sce_fade_set's script record
+typedef struct
+{
+    UCHAR Dummy[4];    // unused
+    SHORT Add;          // fade adjust, sign-extended
+} SCE_FADE_REC;
+// Sce_fade_adjust's script record
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    SHORT Kido;         // fade intensity
+} SCE_FADE_ADJ_REC;
+// Sce_line_start's script record
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    USHORT Prio;        // line_mode_set priority
+} SCE_LINE_START_REC;
+// Sce_line_main's script record
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    SHORT Slide_ofs;    // line_trans slide offset
+    SHORT Copy_ofs;     // line_trans copy offset
+} SCE_LINE_MAIN_REC;
+// Sce_scr_move's script record (Scrl_y is kept signed)
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    SHORT Scrl_y;       // new vertical scroll offset
+} SCE_SCR_MOVE_REC;
+// Mirror_set's script record (fields are kept signed)
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    SHORT Mirror_pos;   // mirror plane position
+    SHORT Mirror_min;   // mirror plane minimum
+    SHORT Mirror_max;   // mirror plane maximum
+} SCE_MIRROR_REC;
+// Vib_set0 and Vib_set1's script record
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    USHORT Time;         // rumble duration
+    USHORT Attr;         // rumble attribute
+} SCE_VIB_REC;
+// Vib_fade_set's script record
+typedef struct
+{
+    UCHAR Dummy[4];    // unused
+    USHORT Time;         // ramp duration
+    USHORT Attr;         // ramp attribute
+} SCE_VIB_FADE_REC;
+
+ULONG Plc_gun(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    ENEMY_WORK* pEm;    // work being commanded
+    UINT Rout;    // new Routine word
+
+    pEm = pSce->pWork;
+    pData = pSce->Data;
+    Rout = ((UINT)pData[1] << 8) | 4;
+    pEm->Sce_free0 = 0;
+    pEm->Sce_free1 = 0;
+    *(ULONG*)&pEm->Routine_0 = Rout; // stores the four Routine bytes as one word
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG Plc_gun_eff(SCE_TASK* pSce)
+{
+    /*
+        writes a small stack frame with nine dead stores, in this order,
+        and never reads it back. The stores are real volatile writes; the
+        0x25D, 0x91 and -0x32 values are loaded into registers ahead of them.
+    */
+    volatile ULONG Dead[3];    // dead stack frame: written, never read
+    ULONG v25d;    // constant 0x25D, loaded with inline asm ahead of its stores
+    ULONG k91;    // constant 0x91, loaded with inline asm ahead of its stores
+    ULONG k32;    // constant -0x32, loaded with inline asm ahead of its stores
+
+    Dead[0] = 0x8C;
+    v25d = 0x25D;
+    k91 = 0x91;
+    Dead[1] = v25d;
+    Dead[1] = 0x1F4;
+    Dead[2] = 0;
+    Dead[2] = -0x19;
+    Dead[1] = 0x109;
+    k32 = -0x32;
+    Dead[0] = k91;
+    Dead[0] = k91;
+    Dead[2] = k32;
+    pSce->Data++;
+    return 1;
+}
+
+ULONG Plc_flg(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    ENEMY_WORK* pEm;    // work whose Sce_flg is modified
+    USHORT Val;    // value to set/OR/XOR into Sce_flg
+
+    pData = pSce->Data;
+    Val = ((SCE_PLC_FLG_REC*)pData)->Val;
+    if (pSce->pWork == Em_none) Sce_skip(*pData);       // HOST: no work RE-Play keeps (it counts it)
+    /*
+        the operation is tested against EQUAL, OR and XOR first, and the
+        three bodies run after the tests (OR, EQUAL, XOR), OR and XOR
+        sharing the final store; a switch or an if chain lays the code out
+        differently.
+    */
+    if (pData[1] == PLC_FLG_EQUAL) goto equal;
+    if (pData[1] == PLC_FLG_OR) goto or;
+    if (pData[1] == PLC_FLG_XOR) goto xor;
+    goto done;
+or:
+    pEm = pSce->pWork;
+    pEm->Sce_flg |= Val;
+    goto done;
+equal:
+    pSce->pWork->Sce_flg = Val;
+    goto done;
+xor:
+    pEm = pSce->pWork;
+    pEm->Sce_flg ^= Val;
+done:
+    pSce->Data += 4;
+    return 1;
+}
+
+ULONG Plc_rot(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+
+    pData = pSce->Data;
+    if (pSce->pWork == Em_none) Sce_skip(*pData);       // HOST: as Plc_flg
+    // branches on the kind byte like a switch, and reloads pSce->Data for the advance
+    switch (pData[1])
+    {
+    case PLC_ROT_SCE_FREE0:
+        pSce->pWork->Sce_free0 = ((SCE_PLC_ROT_REC*)pData)->Val;
+        break;
+    case PLC_ROT_SCE_FREE1:
+        pSce->pWork->Sce_free1 = ((SCE_PLC_ROT_REC*)pData)->Val;
+        break;
+    }
+    pSce->Data += 4;
+    return 1;
+}
+
+ULONG Sce_key_ck(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    ULONG Res;    // result when the key test passes (record +1)
+    ULONG Ret;    // return value
+    ULONG Mask;    // pad key mask to test
+
+    pData = pSce->Data;
+    Res = pData[1];
+    Mask = ((SCE_KEY_REC*)pData)->Mask;
+    pSce->Data = pData + 4;
+    if ((G.Key & Mask) != 0)
+    {
+        Ret = Res;
+    }
+    else
+    {
+        Ret = Res ^ 1;
+    }
+    return Ret;
+}
+
+ULONG Sce_trg_ck(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    ULONG Res;    // result when the key test passes (record +1)
+    ULONG Mask;    // pad key mask to test
+
+    pData = pSce->Data;
+    Res = pData[1];
+    Mask = ((SCE_KEY_REC*)pData)->Mask;
+    pSce->Data = pData + 4;
+    if ((G.Key_trg & Mask) == 0)
+    {
+        return Res ^ 1;
+    }
+    return Res;
+}
+
+ULONG Sce_fade_set(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    UINT Idx;    // fade channel index (record +1)
+    SHORT Add;    // fade adjust amount, signed
+    USHORT Add_u;    // Add reinterpreted as unsigned
+    SHORT* pFade;    // intensity of the fade channel just set
+    RECT Rc;    // full-screen rectangle (320x240) for Fade_adjust
+
+    pData = pSce->Data;
+    Idx = pData[1];
+    Add = ((SCE_FADE_REC*)pData)->Add;
+    Add_u = (USHORT)Add;
+    Rc.w = 0x140;
+    Rc.x = 0;
+    Rc.y = 0;
+    Rc.h = 0xF0;
+    Fade_set((USHORT)(Idx | (pData[2] << 8)), Add, pData[3], 7);
+    Fade_adjust(pData[1], 0, 0, &Rc);
+    pFade = Idx < PE_RE_FADES ? &S.s->run->fade[Idx].kido : &Fade_spare;   // HOST: Main.Fade[Idx].Kido
+    if (Add != 0)
+    {
+        if (Add < 1)
+        {
+            *pFade = (SHORT)(Add_u - 0x8000);
+        }
+        else
+        {
+            *pFade = 0;
+        }
+    }
+    pSce->Data = pData + 6;
+    return 1;
+}
+
+ULONG Sce_fade_adjust(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+
+    pData = pSce->Data;
+    Fade_adjust(pData[1], ((SCE_FADE_ADJ_REC*)pData)->Kido, 0, NULL);
+    pSce->Data = pData + 4;
+    return 1;
+}
+
+ULONG Sce_line_start(SCE_TASK* pSce)
+{
+    line_mode_set((UINT)pSce->Data[1], (UINT)((SCE_LINE_START_REC*)pSce->Data)->Prio);
+    pSce->Data += 4;
+    return 1;
+}
+
+ULONG Sce_line_main(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+
+    pData = pSce->Data;
+    // HOST: Main.pDb->Draw.ofs[1], the back buffer's offset, is the renderer's (0 here)
+    line_trans((UINT)pData[1], (INT)((SCE_LINE_MAIN_REC*)pData)->Slide_ofs, (INT)((SCE_LINE_MAIN_REC*)pData)->Copy_ofs, 0);
+    pSce->Data += 6;
+    return 1;
+}
+
+ULONG Sce_line_end(SCE_TASK* pSce)
+{
+    line_scr_end();
+    pSce->Data++;
+    return 1;
+}
+
+ULONG Sce_scr_move(SCE_TASK* pSce)
+{
+    G.Scrl_y = ((SCE_SCR_MOVE_REC*)pSce->Data)->Scrl_y;
+    S.s->run->looks.scroll_set = 1, S.s->run->looks.scroll_y = G.Scrl_y;   // HOST: for the renderer
+    pSce->Data += 4;
+    return 1;
+}
+
+ULONG Mirror_set(SCE_TASK* pSce)
+{
+    G_status_load();                                     // HOST
+    G.Status_flg |= STAT_MIRROR_MATRIX;
+    G.Mirror_flg = pSce->Data[1];
+    G.Mirror_pos = ((SCE_MIRROR_REC*)pSce->Data)->Mirror_pos;
+    G.Mirror_min = ((SCE_MIRROR_REC*)pSce->Data)->Mirror_min;
+    G.Mirror_max = ((SCE_MIRROR_REC*)pSce->Data)->Mirror_max;
+    G_status_store();                                    // HOST: and the mirror, for the renderer
+    S.s->run->looks.mirror = (PeReMirror){.on = 1, .flg = G.Mirror_flg, .pos = G.Mirror_pos,
+                                          .min = G.Mirror_min, .max = G.Mirror_max};
+    pSce->Data += 8;
+    return 1;
+}
+
+ULONG Vib_set0(SCE_TASK* pSce)
+{
+    Pad_vib_set0(((SCE_VIB_REC*)pSce->Data)->Time, ((SCE_VIB_REC*)pSce->Data)->Attr);
+    pSce->Data += 6;
+    return 1;
+}
+
+ULONG Vib_set1(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+
+    pData = pSce->Data;
+    Pad_vib_set1(((SCE_VIB_REC*)pData)->Time, pData[1], ((SCE_VIB_REC*)pData)->Attr);
+    pSce->Data += 6;
+    return 1;
+}
+
+ULONG Vib_fade_set(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+
+    pData = pSce->Data;
+    Pad_vib_fade_set(((SCE_VIB_FADE_REC*)pData)->Time, pData[2], pData[3], ((SCE_VIB_FADE_REC*)pData)->Attr);
+    pSce->Data += 8;
+    return 1;
+}
+
 /* SCE0.C Sce_jmp_tbl: the functions that run here. HOST: a gap is a command RE-Play's own handler
  * (pe_re_scd.c step) still does; tools/re2_decomp_tables.py reads this table. */
 static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =
@@ -1321,6 +2421,36 @@ static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =
     [PE_RE2_OP_SCE_ESPR_KILL2] = Sce_espr_kill2,
     [PE_RE2_OP_SCE_ESPR3D_ON2] = Sce_espr3d_on2,
     [PE_RE2_OP_SCE_ESPR_TASK] = Sce_espr_task,
+    [PE_RE2_OP_SCE_RND] = Sce_rnd,
+    [PE_RE2_OP_CUT_AUTO] = Cut_auto,
+    [PE_RE2_OP_WORK_SET] = Work_set,
+    [PE_RE2_OP_SPEED_SET] = Speed_set,
+    [PE_RE2_OP_ADD_SPEED] = Add_speed,
+    [PE_RE2_OP_ADD_ASPEED] = Add_aspeed,
+    [PE_RE2_OP_POS_SET] = Pos_set,
+    [PE_RE2_OP_DIR_SET] = Dir_set,
+    [PE_RE2_OP_MEMBER_SET] = Member_set,
+    [PE_RE2_OP_MEMBER_SET2] = Member_set2,
+    [PE_RE2_OP_MEMBER_COPY] = Member_copy,
+    [PE_RE2_OP_MEMBER_CMP] = Member_cmp,
+    [PE_RE2_OP_MEMBER_CALC] = Member_calc,
+    [PE_RE2_OP_MEMBER_CALC2] = Member_calc2,
+    [PE_RE2_OP_PLC_FLG] = Plc_flg,
+    [PE_RE2_OP_PLC_ROT] = Plc_rot,
+    [PE_RE2_OP_PLC_GUN] = Plc_gun,
+    [PE_RE2_OP_PLC_GUN_EFF] = Plc_gun_eff,
+    [PE_RE2_OP_SCE_KEY_CK] = Sce_key_ck,
+    [PE_RE2_OP_SCE_TRG_CK] = Sce_trg_ck,
+    [PE_RE2_OP_SCE_FADE_SET] = Sce_fade_set,
+    [PE_RE2_OP_SCE_FADE_ADJUST] = Sce_fade_adjust,
+    [PE_RE2_OP_SCE_LINE_START] = Sce_line_start,
+    [PE_RE2_OP_SCE_LINE_MAIN] = Sce_line_main,
+    [PE_RE2_OP_SCE_LINE_END] = Sce_line_end,
+    [PE_RE2_OP_SCE_SCR_MOVE] = Sce_scr_move,
+    [PE_RE2_OP_MIRROR_SET] = Mirror_set,
+    [PE_RE2_OP_VIB_SET0] = Vib_set0,
+    [PE_RE2_OP_VIB_SET1] = Vib_set1,
+    [PE_RE2_OP_VIB_FADE_SET] = Vib_fade_set,
 };
 
 int pe_re_sce_runs(unsigned code) {
@@ -1399,6 +2529,7 @@ static ULONG Sce_end(SCE_TASK* pSce) {
 static ULONG Sce_step(SCE_TASK* pSce) {
     const ULONG Level = (ULONG)(pSce - Sce.Sce_task);
     const PeReSceHost* h = S.s->host;
+    Em_flush();                                               /* the handler reads and writes the works */
     if (pSce == &Sce_spare || !Sce_mapped(Level) || !h || !h->step) {
         Sce_skip(*pSce->Data);
         pSce->Data += pe_imp_scd_size(PE_IMP_RE2, *pSce->Data);
@@ -1431,7 +2562,10 @@ static ULONG Sce_call(SCE_TASK* pSce) {
         pSce = &Sce.Sce_task[at];
     }
     S.s->run->executed++;
+    if (!pSce->pWork) pSce->pWork = Em_none;                  /* a task RE-Play doesn't keep */
+    Em_load(pSce->pWork);
     const ULONG r = Sce_jmp_tbl[Code](pSce);
+    Em_flush();
     return Sce_sound(pSce) ? r : Sce_end(pSce);
 }
 

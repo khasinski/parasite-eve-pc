@@ -398,6 +398,17 @@ citations in line with it. The game itself is still Capcom's.
       off the script, and a command too short to fit does what RE-Play's reader did.
       Adding a command: paste its function and add its line to Sce_jmp_tbl;
       `test-re2-decomp` checks the table against the names and statuses.
+- [x] Second pass (2026-12-17): 30 more commands run as decompiled, 78 in all. The
+      work commands (Work_set, Speed_set, Add_speed, Add_aspeed, Pos_set, Dir_set,
+      Member_set/set2/copy/cmp/calc/calc2) work on RE2's ENEMY_WORK fields: a work's
+      fields are loaded from `PeReScdRun.works` into a view laid out as EM_SUB.H when
+      a command touches it and written back after, so byte fields and the carry into
+      the next byte are RE2's own. Also Sce_rnd, Cut_auto, Plc_flg, Plc_rot, Plc_gun,
+      Plc_gun_eff, Sce_key_ck, Sce_trg_ck, Sce_fade_set, Sce_fade_adjust,
+      Sce_line_start/main/end, Sce_scr_move, Mirror_set and Vib_set0/1/fade_set, with
+      HOST callees for MAIN.C Fade_set/Fade_adjust, LINE_SCR.C and PAD.C that write
+      RE-Play's looks. G.Status_flg is the status flag group's word, with
+      STAT_CAM_LOCK as RE-Play's camera lock.
 - [ ] Move the rest of the commands to RE2's own functions, Mr. X and the Alligator last.
       Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
       pool of 96 and all 96 ESP_R.C move routines are ported in

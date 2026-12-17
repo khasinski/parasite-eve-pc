@@ -235,62 +235,6 @@ static int16_t *member(Vm *vm, const PeReScdTask *t, unsigned m) {
     return &vm->run->works[t->work][m];
 }
 
-/* SCE1.C Member_set_branch, Load_member_branch and Load_member_addr_branch, on the work's fields as
- * ENEMY_WORK lays them out (EM_SUB.H). Each member keeps one 16-bit slot here; what the game's field
- * size changes is kept: a byte field takes the low byte of what's set and reads back 0-255, an
- * unsigned 16-bit field reads back 0-65535 (so Member_cmp's equal test against a negative value
- * fails, as the game's), and MEMBER_SPD_X_BYTE is the low byte of Spd_x. The 32-bit fields
- * (Attribute, the position) are set from a signed 16-bit value and Member_calc only changes their
- * low half, so a 16-bit slot holds them. */
-enum { MEM_S16, MEM_U16, MEM_U8 };
-static int16_t calc(int a, int op, int b);
-static const uint8_t member_kind[PE_RE_MEMBERS] = {
-    MEM_U16, MEM_U16, MEM_U8, MEM_U8, MEM_U8, MEM_U8, MEM_U8, MEM_U16,   /* Be_flg halves, Routine_0-3, Id, Type */
-    MEM_U8, MEM_U8, MEM_S16, MEM_S16, MEM_S16, MEM_S16,                  /* At_obj_no, At_sce_no, Attribute, Pos */
-    MEM_S16, MEM_S16, MEM_S16, MEM_U8, MEM_U16, MEM_S16, MEM_S16, MEM_S16, /* Cdir, nFloor, Status_flg, Ground, Dest */
-    MEM_U16, MEM_S16, MEM_S16, MEM_S16, MEM_S16,                          /* Sce_flg, Sce_free0-3 */
-    MEM_U8, MEM_S16, MEM_S16, MEM_S16, MEM_U8,                            /* Spd_x's low byte, Spd, Hokan_flg */
-    MEM_S16, MEM_S16, MEM_S16, MEM_U16, MEM_U16, MEM_U16,                 /* Atd[0] Ofs, At_w, At_h, At_d */
-    MEM_S16, MEM_S16, MEM_S16, MEM_U16, MEM_U16, MEM_U8,                  /* Parts0_pos_y, Sca_old, Free[1] halves, Damage_cnt */
-};
-
-static int member_get(Vm *vm, const PeReScdTask *t, unsigned m) {   /* Load_member_branch: 0 past the table */
-    if (m == PE_RE2_MEMBER_SPD_X_BYTE) return (uint8_t)*member(vm, t, PE_RE2_MEMBER_SPD_X);
-    const int v = *member(vm, t, m);
-    if (m >= PE_RE_MEMBERS) return 0;
-    return member_kind[m] == MEM_U8 ? (uint8_t)v : member_kind[m] == MEM_U16 ? (uint16_t)v : v;
-}
-
-static void member_put(Vm *vm, const PeReScdTask *t, unsigned m, int v) {   /* Member_set_branch */
-    if (m >= PE_RE_MEMBERS) return;
-    int16_t *slot = member(vm, t, m == PE_RE2_MEMBER_SPD_X_BYTE ? PE_RE2_MEMBER_SPD_X : m);
-    if (m == PE_RE2_MEMBER_SPD_X_BYTE) *slot = (int16_t)((*slot & 0xFF00) | (v & 0xFF));
-    else *slot = member_kind[m] == MEM_U8 ? (int16_t)(v & 0xFF) : (int16_t)v;
-}
-
-/* Member_calc: Calc_branch on the SHORT at the member's address. A byte field's word takes the
- * following byte as its high half: Routine_0-3 run into each other and Routine_3 into Id, At_obj_no
- * into At_sce_no; past the other byte fields lie fields not kept here, read as 0 and not written.
- * MEMBER_SPD_X_BYTE works on all of Spd_x, as the game's address table gives it. */
-static void member_calc(Vm *vm, const PeReScdTask *t, unsigned m, int op, int b) {
-    if (m >= PE_RE_MEMBERS) return;
-    if (m == PE_RE2_MEMBER_SPD_X_BYTE) m = PE_RE2_MEMBER_SPD_X;
-    if (member_kind[m] != MEM_U8) {
-        int16_t *slot = member(vm, t, m);
-        *slot = calc(*slot, op, b);
-        return;
-    }
-    const int next = (m >= PE_RE2_MEMBER_ROUTINE0 && m <= PE_RE2_MEMBER_ROUTINE3) || m == PE_RE2_MEMBER_AT_OBJ_NO;
-    int16_t *lo = member(vm, t, m);
-    const int word = (int16_t)((next ? (*member(vm, t, m + 1) & 0xFF) << 8 : 0) | (*lo & 0xFF));
-    const int out = (uint16_t)calc(word, op, b);
-    *lo = (int16_t)(out & 0xFF);
-    if (next) {
-        int16_t *hi = member(vm, t, m + 1);
-        *hi = (int16_t)(out >> 8);
-    }
-}
-
 static void task_start(PeReScdTask *t, uint32_t pc) {      /* Event_init */
     t->status = pc != 0;
     t->ifel[0] = -1, t->loop[0] = -1;
@@ -350,19 +294,6 @@ uint32_t pe_re_scd_keys(uint16_t pad) {
     uint32_t key = 0;
     for (int i = 0; i < 16; i++) if (pad & KEY_TYPE[i]) key |= 1u << i;
     return key;
-}
-
-static int compare(int a, int op, int b) {
-    switch (op) {
-    case 0: return a == b;
-    case 1: return a > b;
-    case 2: return a >= b;
-    case 3: return a < b;
-    case 4: return a <= b;
-    case 5: return a != b;
-    case 6: return (a & b) != 0;                      /* CMP_AND */
-    default: return a == b;
-    }
 }
 
 /* EM_SUB.C Direction_ck: the angle from (x, z) to (tx, tz), 4,096 to a turn, as Cdir_y counts it. */
@@ -439,26 +370,6 @@ static int item_cmp(int num, int op, int val) {     /* SCE2.C Sce_Item_cmp: the 
     case 5: return val != num;
     case 6: return (val & num) != 0;
     default: return 1;
-    }
-}
-
-static int16_t calc(int a, int op, int b) {
-    switch (op) {
-    case 0: return (int16_t)(a + b);
-    case 1: return (int16_t)(a - b);
-    case 2: return (int16_t)(a * b);
-    case 3: return (int16_t)(b ? a / b : 0);
-    case 4: return (int16_t)(b ? a % b : 0);
-    case 5: return (int16_t)(a | b);
-    case 6: return (int16_t)(a & b);
-    case 7: return (int16_t)(a ^ b);
-    case 8: return (int16_t)~a;
-    /* SCE1.C Calc_branch shifts a word by the operand; the R3000 shifts by its low 5 bits, so 16-31
-     * shift a value right out (0) or, for the arithmetic shift, down to its sign (0 or -1). */
-    case 9: return (int16_t)((uint32_t)(uint16_t)a << (b & 31));
-    case 10: return (int16_t)((uint32_t)(uint16_t)a >> (b & 31));
-    case 11: return (int16_t)((int32_t)(int16_t)a >> (b & 31));
-    default: return (int16_t)a;
     }
 }
 
@@ -730,12 +641,6 @@ static void placement_roll(Vm *vm, unsigned main_group, unsigned ex_group, unsig
     pe_re_flag_set(vm->flags, roll < rate ? ex_group : main_group, bit, 1);
 }
 
-/* Pad_vib_get_free: a free request, or NULL when the queue is full */
-static PeReVibReq *vib_request(PeReScdRun *r, int motor) {
-    for (int i = 0; i < PE_RE_VIB_REQS; i++) if (!r->looks.vib[motor][i].on) return &r->looks.vib[motor][i];
-    return NULL;
-}
-
 /* The player back to the normal routine (Routine_0 1, the rest 0), as plc_ret and Poison_clr set it:
  * no scripted walk or clip, nothing held or waited on. */
 static void release_player(PeReScdRun *r) {
@@ -771,12 +676,6 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_KEEP_ITEM_CK:   /* SCE2.C Keep_Item_ck */
         t->pc += n;
         return vm->host && vm->host->has && vm->host->has(vm->host->ctx, ins[1]) ? CONTINUE : FALSE_COND;
-    case OP_SCE_KEY_CK: case OP_SCE_TRG_CK: {          /* SCE2.C Sce_key_ck, Sce_trg_ck: byte 1: the answer when a key matches */
-        const uint32_t keys = !vm->host ? 0 : code == OP_SCE_KEY_CK ? vm->host->key : vm->host->key_trg;
-        const int hit = (keys & le16(ins + 2)) != 0;
-        t->pc += n;
-        return (hit ? ins[1] : ins[1] ^ 1) ? CONTINUE : FALSE_COND;
-    }
     case OP_MOVIE_ON:                                            /* SCE2.C Movie_on: one-byte movie table index. RE2 */
         vm->run->movie_request = 1u + ins[1];                    /* goes on with the script and plays the movie when */
         t->pc += n;                                              /* the frame is drawn; here the script waits for it */
@@ -813,8 +712,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_CUT_AUTO: vm->run->camera_lock = ins[1] != 1; t->pc += n; return CONTINUE;   /* SCE1.C Cut_auto */
-    case OP_SCE_RND: roll_random(vm->flags); t->pc += n; return CONTINUE;   /* SCE1.C Sce_rnd */
     case OP_CUT_BE_SET: {                                  /* Cut_be_set (SCE1.C): a camera switch zone on or off */
         /* the first zone (RVD, 20-byte records) leaving camera ins[1], then ins[2] records on: its Be_flg.
          * Zone numbers as cut_replace left them; the game edits the loaded room, so a room's entry resets it. */
@@ -852,40 +749,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->sca_changed = 1;
         t->pc += n;
         return CONTINUE;
-    case OP_WORK_SET:                                       /* SCE1.C Work_set: a new work, and the task's 12 speeds cleared */
-        t->work = (int8_t)work_slot(ins[1], (int8_t)ins[2]);
-        memset(t->spd, 0, sizeof t->spd);
-        t->pc += n;
-        return CONTINUE;
-    case OP_POS_SET: case OP_DIR_SET: {   /* SCE1.C Pos_set, Dir_set */
-        const unsigned at = code == OP_POS_SET ? PE_RE_MEMBER_POS_X : 14;
-        for (int k = 0; k < 3; k++) *member(vm, t, at + (unsigned)k) = s16(ins + 2 + 2 * k);
-        if (t->work == 0) vm->run->player_set = 1;
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_MEMBER_SET: member_put(vm, t, ins[1], s16(ins + 2)); if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;   /* SCE1.C Member_set */
-    case OP_MEMBER_SET2: member_put(vm, t, ins[1], vm->flags->work[ins[2]]); if (t->work == 0) vm->run->player_set = 1; t->pc += n; return CONTINUE;   /* SCE1.C Member_set2 */
-    case OP_MEMBER_COPY: vm->flags->work[ins[1]] = (int16_t)member_get(vm, t, ins[2]); t->pc += n; return CONTINUE;   /* SCE1.C Member_copy */
-    case OP_MEMBER_CMP: {                                  /* SCE1.C Member_cmp: the comparison word: operator << 8 | member */
-        const unsigned word = le16(ins + 2);
-        const int v = member_get(vm, t, word & 0xFF), want = s16(ins + 4), op = (int)(word >> 8);
-        t->pc += n;
-        return op < 7 && compare(v, op, want) ? CONTINUE : FALSE_COND;   /* an operator past CMP_AND is false */
-    }
-    case OP_MEMBER_CALC: {                                 /* SCE1.C Member_calc: the command word: member << 8 | operation */
-        const unsigned word = le16(ins + 2);
-        member_calc(vm, t, word >> 8, (int)(word & 0xFF), s16(ins + 4));
-        if (t->work == 0) vm->run->player_set = 1;
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_MEMBER_CALC2: {   /* SCE1.C Member_calc2 */
-        member_calc(vm, t, ins[2], ins[1], vm->flags->work[ins[3]]);
-        if (t->work == 0) vm->run->player_set = 1;
-        t->pc += n;
-        return CONTINUE;
-    }
     case OP_PLC_MOTION:   /* SCE2.C Plc_motion */
         /* SCE2.C Plc_motion takes any mode (Routine_1); here the other modes only for people (0x40 up),
          * whose scripted move clears Type bit 0x200 when it's played (enemy_standins) */
@@ -911,21 +774,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->actor_stopped[t->work] = 0;
         vm->run->arrived[t->work] = 0;
         vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
-        t->pc += n;
-        return CONTINUE;
-    case OP_PLC_FLG: {   /* SCE2.C Plc_flg: or, equal or xor into Sce_flg; any other operation does nothing */
-        if (t->work < 0) goto unsupported;
-        int16_t *flags = member(vm, t, PE_RE_MEMBER_SCE_FLAGS);
-        const int16_t value = s16(ins + 2);
-        if (ins[1] == 0) *flags |= value;
-        else if (ins[1] == 1) *flags = value;
-        else if (ins[1] == 2) *flags ^= value;
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_PLC_ROT:   /* SCE2.C Plc_rot: Sce_free0 or 1 (kind 0, 1) to the s16 at 2; another kind does nothing */
-        if (t->work < 0) goto unsupported;
-        if (ins[1] <= 1) *member(vm, t, PE_RE_MEMBER_SCE_FREE0 + ins[1]) = s16(ins + 2);
         t->pc += n;
         return CONTINUE;
     case OP_PLC_CNT:   /* SCE2.C Plc_cnt */
@@ -984,22 +832,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_SPEED_SET:                                     /* SCE1.C Speed_set: one of the task's 12 speeds */
-        if (ins[1] < 12) t->spd[ins[1]] = s16(ins + 2);
-        t->pc += n;
-        return CONTINUE;
-    case OP_ADD_SPEED:                                     /* SCE1.C Add_speed: its object moves and turns by them */
-        for (int k = 0; k < 3; k++) {
-            *member(vm, t, PE_RE_MEMBER_POS_X + (unsigned)k) += t->spd[k];
-            *member(vm, t, 14 + (unsigned)k) += t->spd[3 + k];
-        }
-        if (t->work == 0) vm->run->player_set = 1;
-        t->pc += n;
-        return CONTINUE;
-    case OP_ADD_ASPEED:                                    /* SCE1.C Add_aspeed: the speeds change by their accelerations */
-        for (int k = 0; k < 6; k++) t->spd[k] = (int16_t)(t->spd[k] + t->spd[6 + k]);
-        t->pc += n;
-        return CONTINUE;
     case OP_PLC_RET:                                       /* SCE2.C Plc_ret: back to normal: no more arrival flag */
         if (t->work >= 0) {
             vm->run->arrived[t->work] = 0;
@@ -1232,15 +1064,6 @@ static int step(Vm *vm, PeReScdTask *t) {
     case OP_POISON_CK:                                     /* SCE2.C Poison_ck: Poison_timer running */
         t->pc += n;
         return vm->host && vm->host->poisoned && vm->host->poisoned(vm->host->ctx) ? CONTINUE : FALSE_COND;
-    case OP_FADE_SET:                                      /* SCE2.C Sce_fade_set through MAIN.C Fade_set: */
-        if (ins[1] < PE_RE_FADES) {                        /* fade ins[1], blend ins[2], mask ins[3], step */
-            PeReFade *f = &vm->run->fade[ins[1]];          /* s16 at 4: rising from 0, or falling from the top */
-            const int16_t add = s16(ins + 4);
-            f->on = 1, f->blend = ins[2] & 3, f->mask = ins[3], f->add = add;
-            f->kido = add < 0 ? (int16_t)(add + 0x8000) : 0;
-        }
-        t->pc += n;
-        return CONTINUE;
     case OP_SHAKE_ON: {                                    /* SCE2.C Sce_shake_on through LINE_SCR.C line_trans: */
         const int slide = (int8_t)ins[1], copy = (int8_t)ins[2];   /* each line this frame from `copy` lines */
         if ((slide | copy) && slide >= 0)                  /* down, `slide` pixels left; a slide the other way */
@@ -1248,13 +1071,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_FADE_ADJUST:                                   /* SCE2.C Sce_fade_adjust: fade ins[1]'s brightness */
-        if (ins[1] < PE_RE_FADES) {
-            vm->run->fade[ins[1]].kido = s16(ins + 2);
-            vm->run->fade[ins[1]].on = 1;
-        }
-        t->pc += n;
-        return CONTINUE;
     case OP_SE_VOL:                                        /* SCE2.C Se_vol: a toggle. The first scales the */
         vm->run->se_scaled ^= 1;                           /* effects' volume to ins[1] percent, the next puts */
         if (vm->run->se_scaled) vm->run->se_percent = ins[1];   /* it back (Sce.Se_vol, cleared per room) */
@@ -1386,13 +1202,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_GUN:                                       /* SCE2.C Plc_gun: routine 4 (aiming), step ins[1] */
-        *member(vm, t, PE_RE_MEMBER_ROUTINE0) = 4, *member(vm, t, PE_RE_MEMBER_ROUTINE1) = ins[1];
-        *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 1) = *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 2) = 0;
-        *member(vm, t, PE_RE_MEMBER_SCE_FREE0) = *member(vm, t, PE_RE_MEMBER_SCE_FREE1) = 0;
-        t->pc += n;
-        return CONTINUE;
-    case OP_PLC_GUN_EFF: t->pc += n; return CONTINUE;     /* SCE2.C Plc_gun_eff: stack stores only, nothing kept */
     case OP_LIGHT_POS_SET: case OP_LIGHT_KIDO_SET: case OP_LIGHT_COLOR_SET:   /* SCE2.C Light_pos_set, Light_kido_set, Light_color_set: the lights */
     case OP_LIGHT_POS_SET2: case OP_LIGHT_KIDO_SET2: case OP_LIGHT_COLOR_SET2: {   /* SCE2.C Light_pos_set2, Light_kido_set2, Light_color_set2: of this cut or cut ins[1/2] */
         PeReLightEdit e = {0};
@@ -1427,35 +1236,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     }
-    case OP_MIRROR_SET: {                                  /* SCE2.C Mirror_set: the room's mirror plane */
-        PeReLooks *lk = &vm->run->looks;
-        lk->mirror.on = 1, lk->mirror.flg = ins[1];
-        pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 31 - 16, 1);   /* STAT_MIRROR_MATRIX */
-        lk->mirror.pos = s16(ins + 2), lk->mirror.min = s16(ins + 4), lk->mirror.max = s16(ins + 6);
-        t->pc += n;
-        return CONTINUE;
-    }
     case OP_MIZU_DIV_SET: vm->run->looks.mizu_div = ins[1]; t->pc += n; return CONTINUE;   /* SCE2.C Mizu_div_set: water strips */
-    case OP_SCR_MOVE:                                      /* SCE2.C Sce_scr_move: the background's scroll */
-        vm->run->looks.scroll_set = 1, vm->run->looks.scroll_y = s16(ins + 2);
-        t->pc += n;
-        return CONTINUE;
-    case OP_LINE_START:                                    /* SCE2.C Sce_line_start: line moves this frame, */
-        vm->run->looks.line_on = 1, vm->run->looks.line_ot = ins[1];   /* chained at ordering table ins[1] */
-        vm->run->looks.line_prio = s16(ins + 2);
-        t->pc += n;
-        return CONTINUE;
-    case OP_LINE_MAIN: {                                   /* SCE2.C Sce_line_main through line_trans: line */
-        const int slide = s16(ins + 2), copy = s16(ins + 4);   /* ins[1] from `copy` lines down, `slide` over; */
-        PeReLooks *lk = &vm->run->looks;                   /* a slide right is skipped */
-        if (ins[1] < PE_RE_LINES && (slide | copy) && slide <= 0) {
-            if (!lk->line_set[ins[1]]) lk->nlines++;
-            lk->line_set[ins[1]] = 1, lk->line_dx[ins[1]] = (int16_t)slide, lk->line_dy[ins[1]] = (int16_t)copy;
-        }
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_LINE_END: t->pc += n; return CONTINUE;         /* SCE2.C Sce_line_end: closes the chain */
     case OP_DOOR_MODEL_SET: {                              /* DOOR.C Door_model_set: door model ins[1] */
         if (ins[1] < PE_RE_DOOR_MODELS) {
             PeReDoorModel *d = &vm->run->looks.door[ins[1]];
@@ -1468,22 +1249,6 @@ static int step(Vm *vm, PeReScdTask *t) {
             for (int k = 0; k < 3; k++) {
                 d->pos[k] = s16(ins + 10 + 2 * k), d->dir[k] = s16(ins + 16 + 2 * k);
                 w[PE_RE_MEMBER_POS_X + k] = d->pos[k], w[14 + k] = d->dir[k];
-            }
-        }
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_VIB_SET0: case OP_VIB_SET1: case OP_VIB_FADE_SET: {   /* SCE2.C Vib_set0, Vib_set1, Vib_fade_set, which call PAD.C Pad_vib_set0/1, Pad_vib_fade_set */
-        const int fade = code == OP_VIB_FADE_SET, motor = code != OP_VIB_SET0;
-        const int time = le16(ins + (fade ? 4 : 2)), delay = le16(ins + (fade ? 6 : 4));
-        PeReVibReq *q = time ? vib_request(vm->run, motor) : NULL;
-        if (q) {
-            *q = (PeReVibReq){.on = 1, .time = (int16_t)time, .delay = (int16_t)delay};
-            if (fade) {
-                q->step = (int16_t)((ins[3] - ins[2]) * 0x80 / time);
-                q->pow_cur = (uint16_t)(ins[2] << 7);
-            } else {
-                q->pow = motor ? ins[1] : 1;
             }
         }
         t->pc += n;
@@ -1527,9 +1292,12 @@ static void sce_skipped(void *ctx, unsigned code) {
     pe_re_scd_skips[code]++;
 }
 
+static void sce_rnd(void *ctx) { roll_random(((Vm *)ctx)->flags); }
+
 static PeReSce sce_of(Vm *vm, PeReSceHost *h, PeReEspHost *esp) {
     *esp = esp_host(vm);
-    *h = (PeReSceHost){vm, sce_step, sce_voice, sce_talking, sce_matrix, sce_skipped, esp};
+    *h = (PeReSceHost){vm, sce_step, sce_voice, sce_talking, sce_matrix, sce_skipped, esp,
+                       vm->host ? vm->host->key : 0, vm->host ? vm->host->key_trg : 0, sce_rnd};
     return (PeReSce){.script = vm->rdt, .size = vm->size, .cscd = vm->run->sec[1], .cscd_len = vm->run->len[1],
                      .door = vm->door, .run = vm->run, .flags = vm->flags, .host = h, .budget = &vm->budget,
                      .task_budget = BUDGET_TASK};

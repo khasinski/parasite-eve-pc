@@ -2355,9 +2355,10 @@ static void test_calc_shifts(void) {
 /* SCE1.C Member_set, Member_copy, Member_cmp and Member_calc on the fields as ENEMY_WORK sizes them:
  * a byte field keeps the low byte, Member_calc on Routine_0 carries into Routine_1, an unsigned
  * field's 0x8000 isn't equal to the s16 -32768, MEMBER_SPD_X_BYTE is Spd_x's low byte, and an
- * operator past CMP_AND is false. */
+ * operator past CMP_AND is false. Damage_cnt carries into Sce_free0, the next byte, and a Work_set
+ * kind with no case keeps the work. */
 static void test_member_fields(void) {
-    static uint8_t rdt[300];
+    static uint8_t rdt[340];
     memset(rdt, 0, sizeof rdt);
     rdt[8 + 17 * 4] = 100;
     int at = 104;
@@ -2368,6 +2369,11 @@ static void test_member_fields(void) {
         0x34, 7, 0x00, 0x80,                            /* Type = 0x8000 */
         0x34, 27, 0x34, 0x12,                           /* Spd_x's low byte = 0x34 */
         0x55, 0, 0x00, 0x02, 0x01, 0x00,                /* Routine_0 += 1: 0x01FF + 1, so 0 and Routine_1 2 */
+        0x34, 43, 0xff, 0x00,                           /* Damage_cnt = 0xFF */
+        0x34, 23, 0x10, 0x00,                           /* Sce_free0 = 0x10 */
+        0x55, 0, 0x00, 43, 0x01, 0x00,                  /* Damage_cnt += 1: carries into Sce_free0's low byte */
+        0x2e, 0, 0,                                     /* Work_set kind 0 has no case: the partner stays */
+        0x34, 24, 0x05, 0x00,                           /* Sce_free1 = 5 */
         0x3d, 8, 7, 0x3d, 9, 3, 0x3d, 10, 27,           /* work 8, 9, 10 = Type, Routine_1, Spd_x's low byte */
     };
     memcpy(rdt + at, setup, sizeof setup), at += (int)sizeof setup;
@@ -2392,6 +2398,8 @@ static void test_member_fields(void) {
     pe_re_scd_run(logic, &flags, NULL, &run);
     CHECK(run.works[1][PE_RE_MEMBER_ROUTINE0] == 0 && run.works[1][PE_RE_MEMBER_ROUTINE1] == 2);
     CHECK(run.works[1][PE_RE2_MEMBER_SPD_X] == 0x34);
+    CHECK(run.works[1][PE_RE2_MEMBER_DAMAGE_CNT] == 0 && run.works[1][PE_RE2_MEMBER_SCE_FREE0] == 0x11);
+    CHECK(run.works[1][PE_RE2_MEMBER_SCE_FREE1] == 5);
     CHECK(flags.work[8] == -32768 && flags.work[9] == 2 && flags.work[10] == 0x34);
     CHECK(!pe_re_flag(&flags, 4, 0x60));
     CHECK(pe_re_flag(&flags, 4, 0x61));
