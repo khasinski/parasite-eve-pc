@@ -44,8 +44,21 @@ int main(void)
         if (Entity_AllocBlock(ENTITY_ALLOCATION_BLOCK_SIZE*4+1)!=
             (i<ENTITY_ALLOCATION_ORIGINAL_SLOTS ? memory+i*ENTITY_ALLOCATION_BLOCK_SIZE : overflow[i/8])) return 9;
     if (Entity_AllocBlock(1)) return 9;
+    /* Native's run of 16, for a costume bigger than the game's models: only ever in the overflow, and the
+       biggest there is. */
+    Entity_InitFreePool();
+    for (unsigned i=ENTITY_ALLOCATION_ORIGINAL_SLOTS;i<ENTITY_ALLOCATION_SLOTS;i+=16) {
+        void *big=Entity_AllocBlock(i==ENTITY_ALLOCATION_ORIGINAL_SLOTS ? ENTITY_ALLOCATION_BLOCK_SIZE*8+1
+                                                                       : ENTITY_ALLOCATION_LARGEST);
+        if (!big || big!=overflow[i/8] || g_EntityAllocationTable[i].blockCount!=16) return 11;
+        memset(big,0,ENTITY_ALLOCATION_LARGEST);
+    }
+    if (Entity_AllocBlock(ENTITY_ALLOCATION_LARGEST) || Entity_AllocBlock(ENTITY_ALLOCATION_LARGEST+1)) return 11;
+    for (unsigned i=0;i<ENTITY_ALLOCATION_ORIGINAL_SLOTS;i+=8)
+        if (Entity_AllocBlock(ENTITY_ALLOCATION_BLOCK_SIZE*8)!=memory+i*ENTITY_ALLOCATION_BLOCK_SIZE) return 11;
+    if (Entity_AllocBlock(1)) return 11;
     g_RenderScratchBufferBase[0]=0; free(memory);
     if (Entity_AllocBlock(1)) return 10;
-    puts("Original 14-actor pool and 1/2/4/8-block allocator passed");
+    puts("Original 14-actor pool and 1/2/4/8/16-block allocator passed");
     return 0;
 }
