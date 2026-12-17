@@ -491,7 +491,8 @@ static void config_text(uint8_t *rgb24, int x, int y, const char *s, uint8_t r, 
 static void compose_re_menu(PeReTitle *t, uint8_t *buf, int browsing) {
     const ReTitleGameDesc *g = &t->games[t->active_game];
     if (t->state == RE_TITLE_STATE_RE_SUBMENU && t->sub_kind == RE_TITLE_SUB_OPTION && t->cfg) {
-        pe_re_config_draw(t->cfg, buf, t->cfg_pal0, t->cfg_pal1, t->cfg_w, t->cfg_h, config_text);
+        const uint8_t *const pages[3] = {t->cfg_pages[0], t->cfg_pages[1], t->cfg_pages[2]};
+        pe_re_config_draw_pictures(t->cfg, buf, t->cfg_pal0, t->cfg_pal1, t->cfg_w, t->cfg_h, pages, config_text);
         return;
     }
     const int native_ui_sheet = (t->ui_pal0 && t->ui_pal1 && t->ui_w >= 384 && t->ui_h >= 240);
@@ -681,6 +682,7 @@ static void clear_config_sheet(PeReTitle *t) {
     free(t->cfg_pal0);
     free(t->cfg_pal1);
     t->cfg_pal0 = t->cfg_pal1 = NULL;
+    for (int i = 0; i < 3; i++) free(t->cfg_pages[i]), t->cfg_pages[i] = NULL;
     t->cfg_w = t->cfg_h = 0;
     t->cfg_game = -1;
 }
@@ -700,6 +702,11 @@ static int open_config(PeReTitle *t, const ReHost *host) {
                 free(t->cfg_pal1);
                 t->cfg_pal1 = NULL;
             }
+        }
+        for (int i = 0; i < 3 && host && RE_HOST_HAS(host, title_picture); i++) {
+            unsigned w = 0, h = 0;
+            if (!g->config_pages[i] || !host->title_picture(g->config_pages[i], 0, &t->cfg_pages[i], &w, &h)) continue;
+            if (w != 320 || h != 240) free(t->cfg_pages[i]), t->cfg_pages[i] = NULL;
         }
     }
     free(t->cfg);
@@ -736,6 +743,7 @@ static const ReTitleGameDesc k_known_title_games[] = {
         /* TITLE.C: Capcom_logo's Snd_sys_core_set(17) loads CORE11 as bank 4; the menu plays its SE 4 to
          * move, 6 to choose, 5 to back out and 0 as a game or a load begins */
         .native_menu = 1, .sfx_table = "re2:soundtable/core11", .config_pic = "re2:config/ui",
+        .config_pages = {"re2:config/pad", "re2:config/color", "re2:config/pad_ds"},
         .se_move = 4, .se_confirm = 6, .se_cancel = 5, .se_start = 0,
         .theme_primary = "LEON", .theme_alt = "CLAIRE",
         .scenarios = {"LEON A", "CLAIRE A", "LEON B", "CLAIRE B"}, .scenario_count = 4,

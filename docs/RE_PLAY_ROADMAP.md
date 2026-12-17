@@ -175,12 +175,21 @@ it yet. Take them in the order the playtest showed they're missed.
       pulse, held-key steps (12 frames, then every 4; volume steps of 10 after
       ten), the menu sounds (bank 4: 4, 6, 5) and the moving picture bands.
       The settings are kept in `re_play_config.bin` beside the checkpoint and
-      the volumes apply at start. Not yet: the key config and monitor pages'
-      pictures (PADDU/PADDDSU/COLOR.TIM aren't imported), the fades between
-      pages, and the control type, vibration and monaural setting changing
-      anything (PE has no rumble or panning to give them); Yes to reset on the
-      title just closes it. Needs a re-import for CONFIG.TIM ("re2:config/ui");
-      without it the words are drawn in the font at the same places.
+      the volumes apply at start. The fades are CONFIG.C's (Fade_set and
+      MAIN.C System_trans: a subtracting tile, in from 0x6800 by 0x1800 on
+      opening, 0xC00 out and in between the list and a page over the page's
+      rows 48 to 190, the whole picture to or from KEY CONFIG and MONITOR
+      ADJUST, 0x1800 out on closing), with presses taken only between them.
+      KEY CONFIG stands on PADDDSU (a PC pad is analog, Pad_device_now 7;
+      PADDU without it) and MONITOR ADJUST on COLOR (Config_lrgb), imported as
+      "re2:config/pad", "config/pad_ds" and "config/color" (raw 320 x 240
+      15-bit pictures despite the .TIM name). Not yet: the control type,
+      vibration and monaural setting changing anything (PE has no rumble or
+      panning to give them); Yes to reset on the title closes it, where RE2
+      sets SYS_RESET and starts over from the Capcom logo, which RE-Play's
+      title doesn't have. Needs a re-import for CONFIG.TIM ("re2:config/ui")
+      and the page pictures; without them the words are drawn in the font at
+      the same places and the picture pages are black.
 - [x] The arrange game's guns (STATUS.C's new game): the SMG in hand with 0xFF
       rounds, and the Gatling Gun and Rocket Launcher in the box, all endless
       as `Tama_ck_i` treats them (0x0F and 0x11 at 0xFF, 0x12 always). Taken
@@ -343,9 +352,24 @@ citations in line with it. The game itself is still Capcom's.
       Sherry routines (idle, walk, run, face the player, step back, turn to the
       goal) with their distances, turn speeds and timers, the goal at the nearer
       of Spl_r_pos's two points beside the player, and a third off in deep water.
-      RE-Play's own: no Root_ck routing (it slides on walls), speeds from the Subpl
-      rows rather than the clip's root motion, no enemy-aware routines or routine
-      3, and no Sca_info wall turns or Sherry's far crouch.
+      RE-Play's own: speeds from the Subpl rows rather than the clip's root
+      motion, no enemy-aware routines or routine 3 (her enemies are in PE's
+      battles, where she isn't), and no Sca_info wall turns or Sherry's far
+      crouch.
+- [x] The partner's routes (2026-12-17): the room's walking areas (RDT section
+      12, pBlock) steer her walk, run and back steps as ROOT_CK.C's Guide_check,
+      Root_ck and kara_rootck2 do (read for behaviour): in the goal's own area
+      straight at it; in another, the shortest route through the areas' doorways
+      looked at every seventh frame (a doorway's middle, with RE2's mixed measure:
+      the steps to each doorway along x and z kept to 16 bits, the last two legs
+      straight at an eighth), eased 800 back when she meets the doorway side-on,
+      and on to the next doorway when the line there passes inside this one less
+      800 at each end. A goal outside every area becomes the player's own spot
+      (Spl_Root_ck_sys). Kept as RE2 has them: a better route found mid-search
+      measures that depth's next doorways from the route's second area. Not
+      taken: the sight line to the player (Status_flg 0x800, nothing reads it
+      here) and Type 0x1000 / 0x4000's skips; the cross product is in full
+      precision where the GTE's may clip.
 - [x] Wading (2026-12-16): the water zone's surface (Sce_Water, G.Player.Water)
       goes to the host each frame (`ReHost.set_player_water`), and her walk, run
       and back steps lose a third while Water < Ground - 500, as PLAYER.C

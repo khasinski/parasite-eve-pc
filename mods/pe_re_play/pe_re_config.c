@@ -30,6 +30,12 @@ void pe_re_config_open(PeReConfig *c, const PeReConfigSettings *s) {
     c->pulse = 0x80;
     c->vol_step = 1;
     for (int i = 0; i < BAND_COUNT; i++) c->band_x[i] = k_re2_cnf_spr[BAND_FIRST + i].x;
+    /* Config_init ends on Fade_set(0x200, -0x1800): a negative step starts the level at the step less
+     * 0x8000, kept to 16 bits (0x6800), so the screen comes up from dark in five frames */
+    c->state = PE_RE_CFG_ST_IN;
+    c->fade_kido = (int16_t)(-0x1800 - 0x8000), c->add = -0x1800;
+    c->fade_now = -1, c->fade_part = 0;
+    c->picture = 2;
 }
 
 /* ---- the words ---- */
@@ -147,6 +153,18 @@ static void go(PeReConfig *c, int page) {
     }
 }
 
+/* Leaving a page for another: the fade out comes first (Cnf_r_no 2, Cnf_status 8), the page changes
+ * once it's dark. */
+static void leave(PeReConfig *c, int page) {
+    c->next = page, c->part = 1, c->state = PE_RE_CFG_ST_OUT;
+}
+
+/* Closing the screen: a fade out over the whole picture first (Cnf_r_no 2 without Cnf_status 8). */
+static int close_screen(PeReConfig *c, int result) {
+    c->result = result, c->part = 0, c->state = PE_RE_CFG_ST_OUT;
+    return PE_RE_CFG_OPEN;
+}
+
 static int volume(PeReConfig *c, uint8_t *v, int by, unsigned *sfx) {
     int to = *v + by;
     c->vol_steps++;
@@ -159,11 +177,11 @@ static int volume(PeReConfig *c, uint8_t *v, int by, unsigned *sfx) {
 
 static int list_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx) {
     int *cur = &c->cur[PE_RE_CFG_MAIN];
-    if (trg & RE_TITLE_CIRCLE) { *sfx |= PE_RE_CFG_SFX_CANCEL; return PE_RE_CFG_DONE; }
+    if (trg & RE_TITLE_CIRCLE) { *sfx |= PE_RE_CFG_SFX_CANCEL; return close_screen(c, PE_RE_CFG_DONE); }
     if (trg & (RE_TITLE_CROSS | RE_TITLE_START)) {
-        if (*cur == 5) { *sfx |= PE_RE_CFG_SFX_CANCEL; return PE_RE_CFG_DONE; }
+        if (*cur == 5) { *sfx |= PE_RE_CFG_SFX_CANCEL; return close_screen(c, PE_RE_CFG_DONE); }
         *sfx |= PE_RE_CFG_SFX_CONFIRM;
-        go(c, *cur + 1);
+        leave(c, *cur + 1);
         return PE_RE_CFG_OPEN;
     }
     if ((rep & RE_TITLE_UP) && *cur > 0) --*cur, moved(c, sfx);
@@ -173,12 +191,12 @@ static int list_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx) {
 
 static void key_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx) {
     int *cur = &c->cur[PE_RE_CFG_KEY];
-    if (trg & RE_TITLE_CIRCLE) { *sfx |= PE_RE_CFG_SFX_CANCEL; go(c, PE_RE_CFG_MAIN); return; }
+    if (trg & RE_TITLE_CIRCLE) { *sfx |= PE_RE_CFG_SFX_CANCEL; leave(c, PE_RE_CFG_MAIN); return; }
     if (trg & (RE_TITLE_CROSS | RE_TITLE_START)) {               /* kept wherever the cursor is */
         if (c->set.key_type != c->key) c->changed = 1;
         c->set.key_type = (uint8_t)c->key;
         *sfx |= PE_RE_CFG_SFX_CANCEL;                           /* the game backs out with its cancel sound */
-        go(c, PE_RE_CFG_MAIN);
+        leave(c, PE_RE_CFG_MAIN);
         return;
     }
     if (rep & RE_TITLE_UP) {
@@ -198,12 +216,12 @@ static void key_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx) {
 
 static void vibration_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx) {
     int *cur = &c->cur[PE_RE_CFG_VIBRATION];
-    if (trg & RE_TITLE_CIRCLE) { *sfx |= PE_RE_CFG_SFX_CANCEL; go(c, PE_RE_CFG_MAIN); return; }
+    if (trg & RE_TITLE_CIRCLE) { *sfx |= PE_RE_CFG_SFX_CANCEL; leave(c, PE_RE_CFG_MAIN); return; }
     if (trg & (RE_TITLE_CROSS | RE_TITLE_START)) {               /* kept wherever the cursor is */
         if (c->set.vibration_off != c->vib_off) c->changed = 1;
         c->set.vibration_off = (uint8_t)c->vib_off;
         *sfx |= PE_RE_CFG_SFX_CONFIRM;
-        go(c, PE_RE_CFG_MAIN);
+        leave(c, PE_RE_CFG_MAIN);
         return;
     }
     if ((rep & RE_TITLE_UP) && *cur == 2) *cur = c->vib_off, moved(c, sfx);
@@ -222,7 +240,7 @@ static void sound_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx)
     int *cur = &c->cur[PE_RE_CFG_SOUND];
     if ((trg & RE_TITLE_CIRCLE) || ((trg & (RE_TITLE_CROSS | RE_TITLE_START)) && *cur == 3)) {
         *sfx |= PE_RE_CFG_SFX_CANCEL;
-        go(c, PE_RE_CFG_MAIN);
+        leave(c, PE_RE_CFG_MAIN);
         return;
     }
     if (trg & (RE_TITLE_CROSS | RE_TITLE_START)) return;
@@ -254,11 +272,11 @@ static void sound_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx)
 
 static int yes_no_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx) {
     int *cur = &c->cur[PE_RE_CFG_RESET];
-    if (trg & RE_TITLE_CIRCLE) { *sfx |= PE_RE_CFG_SFX_CANCEL; go(c, PE_RE_CFG_MAIN); return PE_RE_CFG_OPEN; }
+    if (trg & RE_TITLE_CIRCLE) { *sfx |= PE_RE_CFG_SFX_CANCEL; leave(c, PE_RE_CFG_MAIN); return PE_RE_CFG_OPEN; }
     if (trg & (RE_TITLE_CROSS | RE_TITLE_START)) {
         *sfx |= PE_RE_CFG_SFX_CONFIRM;
-        if (*cur == 1) return PE_RE_CFG_RESET_GAME;             /* YES */
-        go(c, PE_RE_CFG_MAIN);
+        if (*cur == 1) return close_screen(c, PE_RE_CFG_RESET_GAME);   /* YES */
+        leave(c, PE_RE_CFG_MAIN);
         return PE_RE_CFG_OPEN;
     }
     if ((rep & RE_TITLE_UP) && *cur == 2) *cur = 0, moved(c, sfx);
@@ -272,6 +290,61 @@ static int yes_no_page(PeReConfig *c, unsigned trg, unsigned rep, unsigned *sfx)
         *cur = to;
     }
     return PE_RE_CFG_OPEN;
+}
+
+/* One frame of the fade (MAIN.C System_trans on Main.Fade[0], set by Fade_set(0x200, ...)): while the
+ * level is 0 or more, a tile of level >> 7 is subtracted from the picture, then the step is added; the
+ * fade is over once the level goes below 0 (Fade_status). */
+static void fade_step(PeReConfig *c) {
+    c->fade_now = c->fade_kido >= 0 ? c->fade_kido >> 7 : -1;
+    c->fade_kido = (int16_t)(c->fade_kido + c->add);
+}
+
+static int touches_picture(int page) { return page == PE_RE_CFG_KEY || page == PE_RE_CFG_MONITOR; }
+
+/* CONFIG.C's states besides taking presses (Config_fade_in_wait, Config_fade_out_set,
+ * Config_fade_out_wait, Config_exit, Config_lrgb), as RE-Play's own code. 1 while they hold the screen. */
+static int fading(PeReConfig *c, int *closed) {
+    switch (c->state) {
+    case PE_RE_CFG_ST_IN:                                       /* in: then a level of 0 that stays */
+        if (c->fade_kido < 0) c->fade_kido = 0, c->add = 0, c->part = 0, c->state = PE_RE_CFG_ST_MAIN;
+        return 1;
+    case PE_RE_CFG_ST_OUT:                                      /* out: set twice, from 0 */
+        if (c->part) {                                          /* 0xC00: eleven frames to dark */
+            c->add = 0xC00;
+            c->fade_part = !touches_picture(c->next) && !touches_picture(c->page);
+        } else {                                                /* closing: 0x1800, six frames */
+            c->add = 0x1800, c->fade_part = 0;
+        }
+        c->fade_kido = 0;
+        if (c->out_frames) c->out_frames = 0, c->state = PE_RE_CFG_ST_OUT_WAIT;
+        else c->out_frames = 1;
+        return 1;
+    case PE_RE_CFG_ST_OUT_WAIT:
+        if (c->fade_kido >= 0) return 1;
+        if (!c->part) {                                         /* dark, and closed the next frame */
+            c->fade_kido = 0x7FFF, c->add = 0, c->fade_part = 0;
+            c->state = PE_RE_CFG_ST_CLOSED;
+            return 1;
+        }
+        /* the new page, and back in from 0x7FFF by 0xC00; to or from a picture page over the whole
+         * picture, through Config_lrgb's load when going to one */
+        c->fade_part = !touches_picture(c->next) && !touches_picture(c->page);
+        c->state = touches_picture(c->next) ? PE_RE_CFG_ST_PICTURE : PE_RE_CFG_ST_IN;
+        if (c->next == PE_RE_CFG_MONITOR) c->picture = 1;
+        else if (c->next == PE_RE_CFG_KEY) c->picture = 2;    /* a PC pad is analog: Pad_device_now 7 */
+        c->fade_kido = 0x7FFF, c->add = -0xC00;
+        go(c, c->next);
+        return 1;
+    case PE_RE_CFG_ST_PICTURE:
+        c->state = PE_RE_CFG_ST_IN;
+        return 1;
+    case PE_RE_CFG_ST_CLOSED:
+        *closed = c->result ? c->result : PE_RE_CFG_DONE;
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 int pe_re_config_frame(PeReConfig *c, unsigned held, unsigned *sfx) {
@@ -295,22 +368,33 @@ int pe_re_config_frame(PeReConfig *c, unsigned held, unsigned *sfx) {
             if (k_re2_cnf_spr[BAND_FIRST + i].page == 8 && --c->band_x[i] < -0x78) c->band_x[i] = 0x167;
         }
 
-    if (trg & RE_TITLE_SELECT) { *sfx |= PE_RE_CFG_SFX_CANCEL; return PE_RE_CFG_DONE; }
+    int closed = PE_RE_CFG_OPEN, r = PE_RE_CFG_OPEN;
+    if (fading(c, &closed)) {
+        fade_step(c);
+        return closed;
+    }
+    if (trg & RE_TITLE_SELECT) {
+        *sfx |= PE_RE_CFG_SFX_CANCEL;
+        r = close_screen(c, PE_RE_CFG_DONE);
+        fade_step(c);
+        return r;
+    }
     switch (c->page) {
-    case PE_RE_CFG_MAIN: return list_page(c, trg, rep, sfx);
+    case PE_RE_CFG_MAIN: r = list_page(c, trg, rep, sfx); break;
     case PE_RE_CFG_KEY: key_page(c, trg, rep, sfx); break;
     case PE_RE_CFG_VIBRATION: vibration_page(c, trg, rep, sfx); break;
     case PE_RE_CFG_SOUND: sound_page(c, trg, rep, sfx); break;
     case PE_RE_CFG_MONITOR:
         if (trg & (RE_TITLE_CROSS | RE_TITLE_START | RE_TITLE_CIRCLE)) {
             *sfx |= (trg & RE_TITLE_CIRCLE) ? PE_RE_CFG_SFX_CANCEL : PE_RE_CFG_SFX_CONFIRM;
-            go(c, PE_RE_CFG_MAIN);
+            leave(c, PE_RE_CFG_MAIN);
         }
         break;
-    case PE_RE_CFG_RESET: return yes_no_page(c, trg, rep, sfx);
+    case PE_RE_CFG_RESET: r = yes_no_page(c, trg, rep, sfx); break;
     default: break;
     }
-    return PE_RE_CFG_OPEN;
+    fade_step(c);
+    return r;
 }
 
 /* ---- drawing ---- */
@@ -352,9 +436,40 @@ static void tint_of(int colour, int tint[3]) {
     else tint[0] = tint[1] = tint[2] = colour;
 }
 
+static void draw_words(const PeReConfig *c, uint8_t *rgb24, const uint8_t *sheet, const uint8_t *sheet2,
+                       unsigned sheet_w, unsigned sheet_h, PeReConfigText text);
+
 void pe_re_config_draw(const PeReConfig *c, uint8_t *rgb24, const uint8_t *sheet, const uint8_t *sheet2,
                        unsigned sheet_w, unsigned sheet_h, PeReConfigText text) {
+    pe_re_config_draw_pictures(c, rgb24, sheet, sheet2, sheet_w, sheet_h, NULL, text);
+}
+
+void pe_re_config_draw_pictures(const PeReConfig *c, uint8_t *rgb24, const uint8_t *sheet, const uint8_t *sheet2,
+                                unsigned sheet_w, unsigned sheet_h, const uint8_t *const pictures[3],
+                                PeReConfigText text) {
     memset(rgb24, 0, 320 * 240 * 3);
+    /* KEY CONFIG and MONITOR ADJUST stand on Config_lrgb's picture (the DUAL SHOCK falls back to the pad) */
+    if (pictures && touches_picture(c->page)) {
+        const uint8_t *pic = pictures[c->picture];
+        if (!pic && c->picture == 2) pic = pictures[0];
+        if (pic)
+            for (int i = 0; i < 320 * 240; i++)
+                rgb24[3 * i] = pic[4 * i], rgb24[3 * i + 1] = pic[4 * i + 1], rgb24[3 * i + 2] = pic[4 * i + 2];
+    }
+    draw_words(c, rgb24, sheet, sheet2, sheet_w, sheet_h, text);
+    /* the fade: a subtracting tile (semi-transparency 2) over the whole picture, or over the page's own
+     * rows 48 to 190 (Fade_adjust's rect 0, 48, 320, 143) when only the page changes */
+    if (c->fade_now <= 0) return;
+    const int top = c->fade_part ? 48 : 0, rows = c->fade_part ? 143 : 240;
+    for (int y = top; y < top + rows; y++)
+        for (int x = 0; x < 320 * 3; x++) {
+            uint8_t *d = rgb24 + y * 320 * 3 + x;
+            *d = *d > c->fade_now ? (uint8_t)(*d - c->fade_now) : 0;
+        }
+}
+
+static void draw_words(const PeReConfig *c, uint8_t *rgb24, const uint8_t *sheet, const uint8_t *sheet2,
+                       unsigned sheet_w, unsigned sheet_h, PeReConfigText text) {
     const int have = sheet && sheet_w >= 256 && sheet_h >= 256;
     /* farther first: the pictures (depth 20), then the words (10; the arrows' second layer, 11, first) */
     for (int depth = 20; depth >= 10; depth--)

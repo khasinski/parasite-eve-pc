@@ -3347,6 +3347,8 @@ static void test_title_switcher(void) {
         pe_re_title_event(&t, &host, &ev); \
         ev = (ReHostTitleEvent){.stage = 1, .menu_ready = 1, .buttons = (b), .dt_ms = (ms)}; \
         pe_re_title_event(&t, &host, &ev); } while (0)
+    /* about 48 frames with nothing held: long enough for the option screen's fades (CONFIG.C) */
+#define TITLE_SETTLE() do { for (int w_ = 0; w_ < 6; w_++) TITLE_PRESS(0, 100); } while (0)
     CHECK(t.menu_cursor == RE_TITLE_ROW_LOAD);
     TITLE_PRESS(RE_TITLE_UP, 33);
     CHECK(t.menu_cursor == RE_TITLE_ROW_LOAD && t.state == RE_TITLE_STATE_RE_MENU);   /* no wrap */
@@ -3395,11 +3397,13 @@ static void test_title_switcher(void) {
         t.state = RE_TITLE_STATE_RE_MENU;
         t.menu_cursor = RE_TITLE_ROW_OPTION;
         TITLE_PRESS(RE_TITLE_CROSS, 33);
+        TITLE_SETTLE();                                             /* it fades in (CONFIG.C) */
         CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU && t.sub_kind == RE_TITLE_SUB_OPTION && t.cfg &&
               t.cfg->page == PE_RE_CFG_MAIN && t.cfg->cur[PE_RE_CFG_MAIN] == 0);
         TITLE_PRESS(RE_TITLE_DOWN, 33);
         TITLE_PRESS(RE_TITLE_DOWN, 33);
         TITLE_PRESS(RE_TITLE_CROSS, 33);                                 /* SOUND */
+        TITLE_SETTLE();                                             /* the page fades out and in */
         CHECK(t.cfg && t.cfg->page == PE_RE_CFG_SOUND);
         TITLE_PRESS(RE_TITLE_DOWN, 33);
         TITLE_PRESS(RE_TITLE_LEFT, 33);                                  /* BGM 100 -> 99, at once */
@@ -3413,8 +3417,10 @@ static void test_title_switcher(void) {
         pe_re_music_volumes(&bgm, &se);
         CHECK(bgm < 80 && bgm >= 0 && se == 100);
         TITLE_PRESS(RE_TITLE_CIRCLE, 33);                                /* back to the list */
+        TITLE_SETTLE();
         CHECK(t.cfg && t.cfg->page == PE_RE_CFG_MAIN);
         TITLE_PRESS(RE_TITLE_CIRCLE, 33);                                /* and out, keeping it */
+        TITLE_SETTLE();                                             /* once it has faded */
         CHECK(t.state == RE_TITLE_STATE_RE_MENU && !t.cfg && t.settings_changed && kept.bgm == bgm);
         TITLE_PRESS(0, 200);
         CHECK(pe_re_title_take_action(&t, NULL, NULL) == RE_TITLE_ACT_NONE);
@@ -3445,11 +3451,13 @@ static void test_title_switcher(void) {
     t.menu_cursor = RE_TITLE_ROW_CONTINUE;                               /* the checkpoint went away */
     TITLE_PRESS(RE_TITLE_CROSS, 33);
     CHECK(t.state == RE_TITLE_STATE_RE_SUBMENU && t.sub_kind == RE_TITLE_SUB_OPTION);
+    TITLE_SETTLE();
     TITLE_PRESS(RE_TITLE_CIRCLE, 33);
-    TITLE_PRESS(0, 200);
+    TITLE_SETTLE();
     CHECK(t.state == RE_TITLE_STATE_RE_MENU && !t.cfg && t.menu_cursor == RE_TITLE_ROW_OPTION);
     t.settings_changed = 0;
 #undef TITLE_PRESS
+#undef TITLE_SETTLE
 
     /* 3. Stage 0 skips PE's intro FMV when returning to RE2. */
     ev = (ReHostTitleEvent){.stage = 0, .menu_ready = 0};

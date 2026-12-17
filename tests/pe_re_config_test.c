@@ -10,11 +10,20 @@
 static int s_failed;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); s_failed++; } } while (0)
 
+/* A press, then frames with nothing held until any fade it started is over (or the screen closes). */
 static int press(PeReConfig *c, unsigned btn, unsigned *sfx) {
-    const int r = pe_re_config_frame(c, btn, sfx);
+    int r = pe_re_config_frame(c, btn, sfx);
     unsigned none;
-    pe_re_config_frame(c, 0, &none);
+    for (int f = 0; r == PE_RE_CFG_OPEN && f < 64; f++) {
+        r = pe_re_config_frame(c, 0, &none);
+        if (c->state == PE_RE_CFG_ST_MAIN && f) break;
+    }
     return r;
+}
+
+static void settle(PeReConfig *c) {
+    unsigned none;
+    for (int f = 0; f < 64 && c->state != PE_RE_CFG_ST_MAIN; f++) pe_re_config_frame(c, 0, &none);
 }
 
 static int s_texts;
@@ -41,11 +50,28 @@ int main(void) {
     unsigned sfx;
     pe_re_config_open(&c, &set);
     CHECK(c.page == PE_RE_CFG_MAIN && c.cur[0] == 0);
+    /* it comes up from dark in five frames (Fade_set's -0x1800 from 0x6800), taking no presses */
+    int levels[6], n = 0;
+    for (int f = 0; f < 8 && c.state != PE_RE_CFG_ST_MAIN; f++) {
+        pe_re_config_frame(&c, RE_TITLE_DOWN, &sfx);
+        if (c.fade_now > 0 && n < 6) levels[n++] = c.fade_now;
+    }
+    CHECK(n == 5 && levels[0] == 208 && levels[4] == 16 && c.cur[0] == 0 && c.state == PE_RE_CFG_ST_MAIN);
+    pe_re_config_frame(&c, 0, &sfx);
     CHECK(press(&c, RE_TITLE_UP, &sfx) == PE_RE_CFG_OPEN && c.cur[0] == 0 && !sfx);   /* the top: no sound */
 
     /* KEY CONFIG: right twice to TYPE C, round to TYPE A, back to C; Cross keeps it */
-    press(&c, RE_TITLE_CROSS, &sfx);
-    CHECK(c.page == PE_RE_CFG_KEY && (sfx & PE_RE_CFG_SFX_CONFIRM));
+    /* to a page: out by 0xC00 (the page's rows only, or all of it for KEY CONFIG), then in */
+    pe_re_config_frame(&c, RE_TITLE_CROSS, &sfx);
+    CHECK(c.page == PE_RE_CFG_MAIN && (sfx & PE_RE_CFG_SFX_CONFIRM) && c.state == PE_RE_CFG_ST_OUT);
+    int outs = 0, top = 0;
+    for (int f = 0; f < 40 && c.page == PE_RE_CFG_MAIN; f++) {
+        pe_re_config_frame(&c, 0, &sfx);
+        if (c.fade_now > 0 && c.page == PE_RE_CFG_MAIN) outs++, top = c.fade_now;
+    }
+    CHECK(outs == 10 && top == 240 && !c.fade_part && c.page == PE_RE_CFG_KEY && c.fade_now == 255);
+    settle(&c);
+    CHECK(c.page == PE_RE_CFG_KEY);
     press(&c, RE_TITLE_RIGHT, &sfx), press(&c, RE_TITLE_RIGHT, &sfx);
     CHECK(c.key == 2 && (sfx & PE_RE_CFG_SFX_MOVE));
     press(&c, RE_TITLE_RIGHT, &sfx);
@@ -102,6 +128,20 @@ int main(void) {
     for (int i = 0; i < 320 * 240 * 3; i++) lit += rgb[i] != 0;
     CHECK(lit > 1000);
 
+    /* the picture pages: MONITOR ADJUST on COLOR, and the fade over the page's rows only elsewhere */
+    {
+        static uint8_t pics[3][320 * 240 * 4];
+        memset(pics[1], 90, sizeof pics[1]);
+        const uint8_t *const p3[3] = {pics[0], pics[1], NULL};
+        PeReConfig m = c;
+        m.page = PE_RE_CFG_MONITOR, m.picture = 1, m.fade_now = -1;
+        pe_re_config_draw_pictures(&m, rgb, NULL, NULL, 0, 0, p3, NULL);
+        CHECK(rgb[0] == 90 && rgb[3 * (239 * 320 + 319)] == 90);
+        m.fade_now = 40, m.fade_part = 1;
+        pe_re_config_draw_pictures(&m, rgb, NULL, NULL, 0, 0, p3, NULL);
+        CHECK(rgb[0] == 90 && rgb[3 * 48 * 320] == 50 && rgb[3 * 191 * 320] == 90);
+    }
+
     /* EXIT: Cross there backs out */
     press(&c, RE_TITLE_DOWN, &sfx), press(&c, RE_TITLE_DOWN, &sfx);
     CHECK(c.cur[PE_RE_CFG_SOUND] == 3);
@@ -118,8 +158,12 @@ int main(void) {
 
     /* Select backs out from anywhere */
     pe_re_config_open(&c, &set);
+    settle(&c);
     press(&c, RE_TITLE_CROSS, &sfx);
-    CHECK(press(&c, RE_TITLE_SELECT, &sfx) == PE_RE_CFG_DONE);
+    CHECK(pe_re_config_frame(&c, RE_TITLE_SELECT, &sfx) == PE_RE_CFG_OPEN && (sfx & PE_RE_CFG_SFX_CANCEL));
+    int frames = 1, r = PE_RE_CFG_OPEN;
+    while (r == PE_RE_CFG_OPEN && frames < 40) r = pe_re_config_frame(&c, 0, &sfx), frames++;
+    CHECK(r == PE_RE_CFG_DONE && frames >= 8 && frames <= 11);   /* set twice, six to dark, then closed */
 
     /* kept settings */
     PeReConfigSettings in = {2, 1, 1, 37, 0}, out;

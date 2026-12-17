@@ -82,6 +82,9 @@ typedef struct ReTitleGameDesc {
     /* The option screen's sheet (RE2 CONFIG.TIM, "re2:config/ui"): with native_menu, Option opens
      * RE-Play's copy of the game's option screen (pe_re_config.c). */
     const char *config_pic;
+    /* The pictures behind its KEY CONFIG and MONITOR ADJUST pages (CONFIG.C Config_lrgb): PADDU, COLOR
+     * and PADDDSU, each 320 x 240 ("re2:config/pad", "config/color", "config/pad_ds"); any may be absent. */
+    const char *config_pages[3];
 } ReTitleGameDesc;
 
 typedef struct ReTitleResumeInfo {
@@ -145,6 +148,7 @@ typedef struct PeReTitle {
     PeReConfig *cfg;       /* the option screen while it's open */
     unsigned cfg_ticks;    /* its time left over, in 60ths of a millisecond */
     uint8_t *cfg_pal0, *cfg_pal1;  /* its sheet with the words' and the pictures' palettes */
+    uint8_t *cfg_pages[3];         /* its page pictures (ReTitleGameDesc config_pages), 320 x 240 RGBA */
     unsigned cfg_w, cfg_h;
     int cfg_game;          /* the game the sheet is for, -1 none */
     PeReConfigSettings *settings;  /* the kept option settings (pe_re_title_set_settings), or NULL */

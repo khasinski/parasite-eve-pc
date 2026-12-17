@@ -213,3 +213,32 @@ const PeImpReader g_re2_config_ps1 = {
     .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/CONFIG.TIM",
     .tags = "title", .read = read_config
 };
+
+/* COMMON/DATA/PADDU.TIM, PADDDSU.TIM and COLOR.TIM: the pictures CONFIG.C's Config_lrgb puts behind the
+ * key config page (the digital pad, or the DUAL SHOCK when the pad is analog) and the monitor adjust
+ * page. Despite the name each is 320 x 240 raw 15-bit pixels with no header (153,600 bytes, FILE_LOC.H):
+ * "config/pad", "config/pad_ds" and "config/color", 16-bit TIMs. */
+static int read_config_page(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why,
+                            size_t n) {
+    const char *base = path ? strrchr(path, '/') : NULL;
+    base = base ? base + 1 : path ? path : "";
+    if (!strncmp(base, "PADDDSU", 7))
+        return pe_imp_emit_pix16(sink, "config/pad_ds", "Option screen: DUAL SHOCK", data, size, 320, 240, why, n);
+    if (!strncmp(base, "PADDU", 5))
+        return pe_imp_emit_pix16(sink, "config/pad", "Option screen: controller", data, size, 320, 240, why, n);
+    return pe_imp_emit_pix16(sink, "config/color", "Option screen: monitor adjust", data, size, 320, 240, why, n);
+}
+
+const PeImpReader g_re2_config_pad_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "config-pad",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/PADD*.TIM",
+    .tags = "title", .read = read_config_page
+};
+
+const PeImpReader g_re2_config_color_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "config-color",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/COLOR.TIM",
+    .tags = "title", .read = read_config_page
+};

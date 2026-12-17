@@ -41,14 +41,28 @@ typedef struct PeReConfig {
     int16_t band_x[16];     /* the moving picture bands' x (pages' sprites 76-91) */
     unsigned frame;         /* frames shown (the bands move every second one) */
     int changed;            /* a setting was stored since the screen opened */
+    /* CONFIG.C's Cnf_r_no (PE_RE_CFG_ST_*), the page it's going to (Cnf_mode_next), whether only the page
+     * changes (Cnf_status 8), Cnf_fo_frame, and what it closes with */
+    int state, next, part, out_frames, result;
+    int16_t fade_kido;      /* the fade (Main.Fade[0]): its level, 0-0x7FFF, below 0 when over */
+    int add;                /* and its step a frame */
+    int fade_now;           /* drawn this frame: subtracted from each colour, 0-255, or -1 for none */
+    int fade_part;          /* over the page's own rows only */
+    int picture;            /* Cnf_lit: 0 PADDU, 1 COLOR, 2 PADDDSU */
 } PeReConfig;
+
+enum { PE_RE_CFG_ST_IN = 0, PE_RE_CFG_ST_MAIN, PE_RE_CFG_ST_OUT, PE_RE_CFG_ST_OUT_WAIT, PE_RE_CFG_ST_CLOSED,
+       PE_RE_CFG_ST_PICTURE };
 
 /* The settings RE2 starts with: type A, vibration on, stereo, both volumes 100. */
 void pe_re_config_defaults(PeReConfigSettings *s);
-/* Open on the list with the cursor on KEY CONFIG. */
+/* Open on the list with the cursor on KEY CONFIG, fading in (Config_init's Fade_set). Moving between
+ * the list and a page fades the page out and in (CONFIG.C's states 2, 3 and 0), and closing fades the
+ * whole screen out first; presses are taken only between fades. */
 void pe_re_config_open(PeReConfig *c, const PeReConfigSettings *s);
-/* One frame (60 a second) with the buttons held (RE_TITLE_*): PE_RE_CFG_OPEN, or DONE once it backs
- * out (Exit, Circle on the list, Select anywhere), or RESET_GAME after Yes on the reset page. The
+/* One frame (60 a second) with the buttons held (RE_TITLE_*): PE_RE_CFG_OPEN, or DONE once it has
+ * backed out and faded (Exit, Circle on the list, Select anywhere), or RESET_GAME after Yes on the reset
+ * page. The
  * sounds to play are in *sfx (PE_RE_CFG_SFX_*). Volume changes are in c->set at once. */
 int pe_re_config_frame(PeReConfig *c, unsigned held, unsigned *sfx);
 
@@ -58,6 +72,13 @@ int pe_re_config_frame(PeReConfig *c, unsigned held, unsigned *sfx);
 typedef void (*PeReConfigText)(uint8_t *rgb24, int x, int y, const char *s, uint8_t r, uint8_t g, uint8_t b);
 void pe_re_config_draw(const PeReConfig *c, uint8_t *rgb24, const uint8_t *sheet, const uint8_t *sheet2,
                        unsigned sheet_w, unsigned sheet_h, PeReConfigText text);
+
+/* The same, standing KEY CONFIG and MONITOR ADJUST on their pictures (Config_lrgb): `pictures` holds
+ * PADDU, COLOR and PADDDSU as 320 x 240 RGBA ("re2:config/pad", "config/color", "config/pad_ds"),
+ * any of them NULL. */
+void pe_re_config_draw_pictures(const PeReConfig *c, uint8_t *rgb24, const uint8_t *sheet, const uint8_t *sheet2,
+                                unsigned sheet_w, unsigned sheet_h, const uint8_t *const pictures[3],
+                                PeReConfigText text);
 
 /* The words of a glyph run (Mojiretu), for the text fallback and tests; "" for a picture run. */
 const char *pe_re_config_words(unsigned run, char *out, unsigned size);
