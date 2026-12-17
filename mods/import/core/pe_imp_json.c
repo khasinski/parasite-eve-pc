@@ -1,5 +1,7 @@
 /* See pe_imp_json.h. Recursive descent with explicit limits; strings are UTF-8 with \uXXXX
- * escapes (surrogate pairs combined); numbers must be integers. */
+ * escapes (surrogate pairs combined); numbers must be integers unless pj_parse_real asks for
+ * fractions, which are read here and not with strtod: its decimal point follows the locale. */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,6 +13,7 @@ typedef struct {
     char *why;
     size_t n;
     int failed;
+    int real;                    /* fractions and exponents allowed */
 } Parser;
 
 static void err(Parser *ps, const char *what) {
@@ -137,6 +140,36 @@ static PjNode *container(Parser *ps, int depth, int obj) {
     return NULL;
 }
 
+/* A number with a fraction or an exponent, from its first digit. */
+static PjNode *real_number(Parser *ps, int neg) {
+    double v = 0;
+    int digits = 0, scale = 0;                        /* the value is v * 10^scale */
+    const char *p = ps->p;
+    for (; p < ps->end && *p >= '0' && *p <= '9'; p++)
+        if (digits < 18) v = v * 10 + (*p - '0'), digits += v > 0; else scale++;
+    if (p < ps->end && *p == '.') {
+        const char *from = ++p;
+        for (; p < ps->end && *p >= '0' && *p <= '9'; p++)
+            if (digits < 18) v = v * 10 + (*p - '0'), digits += v > 0, scale--;
+        if (p == from) { err(ps, "bad number"); return NULL; }
+    }
+    if (p < ps->end && (*p == 'e' || *p == 'E')) {
+        int e = 0, down = 0;
+        p++;
+        if (p < ps->end && (*p == '+' || *p == '-')) down = *p++ == '-';
+        const char *from = p;
+        for (; p < ps->end && *p >= '0' && *p <= '9'; p++) if (e < 10000) e = e * 10 + (*p - '0');
+        if (p == from) { err(ps, "bad number"); return NULL; }
+        scale += down ? -e : e;
+    }
+    ps->p = p;
+    if (v != 0) v = scale < -300 ? v * pow(10, -300) * pow(10, scale + 300) : v * pow(10, scale);
+    if (!isfinite(v)) { err(ps, "number too large"); return NULL; }
+    PjNode *x = node(ps, PJ_REAL);
+    if (x) x->d = neg ? -v : v;
+    return x;
+}
+
 static PjNode *value(Parser *ps, int depth) {
     if (depth > PJ_DEPTH_MAX) { err(ps, "nested too deeply"); return NULL; }
     ws(ps);
@@ -155,6 +188,11 @@ static PjNode *value(Parser *ps, int depth) {
         int neg = c == '-';
         if (neg) ps->p++;
         if (ps->p >= ps->end || *ps->p < '0' || *ps->p > '9') { err(ps, "bad number"); return NULL; }
+        if (ps->real) {
+            const char *q = ps->p;
+            while (q < ps->end && *q >= '0' && *q <= '9') q++;
+            if ((q < ps->end && (*q == '.' || *q == 'e' || *q == 'E')) || q - ps->p > 18) return real_number(ps, neg);
+        }
         unsigned long long v = 0;
         while (ps->p < ps->end && *ps->p >= '0' && *ps->p <= '9') {
             if (v > 922337203685477580ULL) { err(ps, "number too large"); return NULL; }
@@ -180,12 +218,12 @@ static PjNode *value(Parser *ps, int depth) {
     return NULL;
 }
 
-PjNode *pj_parse(const char *text, size_t len, char *why, size_t n) {
+static PjNode *parse(const char *text, size_t len, int real, char *why, size_t n) {
     if (len > PJ_TEXT_MAX) {
         if (why && n) snprintf(why, n, "JSON: too large");
         return NULL;
     }
-    Parser ps = {text, text + len, 0, why, n, 0};
+    Parser ps = {text, text + len, 0, why, n, 0, real};
     if (len >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3)) ps.p += 3;          /* UTF-8 BOM */
     PjNode *x = value(&ps, 0);
     if (x) {
@@ -194,6 +232,9 @@ PjNode *pj_parse(const char *text, size_t len, char *why, size_t n) {
     }
     return x;
 }
+
+PjNode *pj_parse(const char *text, size_t len, char *why, size_t n) { return parse(text, len, 0, why, n); }
+PjNode *pj_parse_real(const char *text, size_t len, char *why, size_t n) { return parse(text, len, 1, why, n); }
 
 void pj_free(PjNode *x) {
     while (x) {
@@ -219,6 +260,9 @@ const PjNode *pj_at(const PjNode *a, int i) {
 }
 
 long long pj_int(const PjNode *x, long long fallback) { return x && x->kind == PJ_INT ? x->i : fallback; }
+double pj_real(const PjNode *x, double fallback) {
+    return x && x->kind == PJ_REAL ? x->d : x && x->kind == PJ_INT ? (double)x->i : fallback;
+}
 const char *pj_str(const PjNode *x, const char *fallback) { return x && x->kind == PJ_STRING ? x->s : fallback; }
 
 void pj_write_string(FILE *f, const char *s) {

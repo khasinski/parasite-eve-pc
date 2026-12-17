@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "1364eb57d0196252426304a9267379e984c77bf57370bf7987d704deade1fb36"
+      "sha256": "95f21f0caf44854e9ba5a3ea5b78aab09e937da479944f4728617467be473ba8"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4642,7 +4642,7 @@
     },
     {
       "path": "mods/pe_import/pe_import.c",
-      "sha256": "536a1065a1e4e960b460788e64d07d488f0ecc8cc9c3f0be95ff7f8cbae19b97"
+      "sha256": "0dfa68e7f627b652107d4f0598cf37a2554bc543bb596f0e0b006e0e4d342f77"
     },
     {
       "path": "mods/pe_import/pe_import.h",
@@ -4738,7 +4738,7 @@
     },
     {
       "path": "mods/pe_import/pe_import_job.c",
-      "sha256": "01de93bf6be95d246a81d3ab4e79f3abc294c2e7ee38ebc1131d2bac712f0cf4"
+      "sha256": "66214b4b884c09980008920c8116b5ce8a8bad73c8f0fff64b42f5454aa1aae0"
     },
     {
       "path": "mods/pe_src_re1/world/pe_src_re1_rooms.c",
@@ -4874,7 +4874,7 @@
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
-      "sha256": "cc241a134a2c5b35457b0ed281aae71e32508fd2f7a725c0c63d4de8d9fa9587"
+      "sha256": "fa6696ff66a2f68e75038883132b84695370c1d2494bb3ea8bc9a6d261f036fc"
     },
     {
       "path": "mods/cmake/PortabilityHostPe1.cmake",
@@ -4898,7 +4898,7 @@
     },
     {
       "path": "mods/import/core/pe_imp.h",
-      "sha256": "3b9adfaac2046fbf96fb37435d428ccf16207a49fae293658703c858829ce879"
+      "sha256": "cd5442e43708ceb30339ef93f8fdf0b40783da69fba6d456cb81af8b5a71717d"
     },
     {
       "path": "mods/import/core/pe_imp_internal.h",
@@ -4906,11 +4906,11 @@
     },
     {
       "path": "mods/import/core/pe_imp_json.h",
-      "sha256": "907b8b3b51148fec963761f0d5dcd6f93c8b18eb2852916f1948be3fd2f85e60"
+      "sha256": "bd4f05dc548ba2fc443dc705ebd9d72be5a623d5d8f904560360a8a4fb0061e1"
     },
     {
       "path": "mods/import/core/pe_imp_disc.c",
-      "sha256": "60daa92d2f7999ce18aafa7755dfd47fdd906be4eed010a9391538729cea7f06"
+      "sha256": "01e78c601b2fae3c235dcbcfdc599b1cd40a54e1f74e33df771eba782cde5d07"
     },
     {
       "path": "mods/import/core/pe_imp_disc_pool.c",
@@ -4922,7 +4922,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_json.c",
-      "sha256": "39fc6e12315fc11937d9cd344d1b5458e0d8a41af400213069383d2b8f1d895f"
+      "sha256": "82ad383ae794c22147f34fc66f0e7dbe2e7a2866a286fb5fc8da84e5df50c4a7"
     },
     {
       "path": "mods/import/core/pe_imp_sha256.c",
@@ -4974,7 +4974,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_registry.c",
-      "sha256": "58cc9598ccc7922ca713548f9f29ec90f990f022a840c89f15fc4f968d6753cf"
+      "sha256": "e004f677acd13c5a71867aff28feab0b979b6b1b34ac096ccae9feff4ddae413"
     },
     {
       "path": "mods/import/core/pe_imp_store.c",
@@ -4990,7 +4990,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_packs.c",
-      "sha256": "7fa09fcf7cad40017469347e4c2d79e9459a91e403ebe3ef33d7be5c42b71a1e"
+      "sha256": "dd74ad47165efdbd726a58498421f34925b56bfb38ed50aca1867c00f9538d53"
     },
     {
       "path": "mods/import/world/pe_imp_mdec.c",
@@ -5102,7 +5102,7 @@
     },
     {
       "path": "mods/README.md",
-      "sha256": "f0597f74beb40de7fa83792df1a2b9a228a51af4516a5db56c9cc245848aad1b"
+      "sha256": "4aa53917e4f368bef819f59a5cc951ad28827da557f83b964c30d721bf9491c3"
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
@@ -5238,7 +5238,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
-      "sha256": "e0411066d6b6bb6b4e7cacb584fb902c87418038f3b783f6317ab3b16cdc5e96"
+      "sha256": "4b7b17e3ade986a7b630c965e70eb519cff090632e77086a737df118587b0202"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h",
@@ -5258,11 +5258,11 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_quant.c",
-      "sha256": "cd594ab1d4b3aa6da7d63c7ac1b66dd9c207dc70923bc5c16a1cb6665b6191fd"
+      "sha256": "f5feb4fbf1d71b8d75ad7709bd159eb209257dd44598d1bdaabfb6b865fe83bb"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_quant.h",
-      "sha256": "0f2c9945da6234f55b115ec6475bdbae62a6ef24a5f0ace3c433d7fea89ac84f"
+      "sha256": "21fc71fb868f44c36f3f323467cecc14cb7fdfeb30f1d69c5f6163b45ed096fb"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_game.c",

@@ -2,7 +2,8 @@
  * or asks for a scan. No UI here, so the flow test runs exactly this.
  *
  *   1. every disc image in the import folder that a source game knows is read into the store
- *      (once per file: unchanged files are skipped);
+ *      (once per file: unchanged files are skipped); so is every loose file a source reads by itself
+ *      (pe_imp_add_loose: a player's own model);
  *   2. every asset a source game marks automatic (pe_imp_add_auto) is built by its module, unless
  *      its pack folder already holds a build of the same source file by the same builder;
  *   3. what's still missing is listed by the disc to put in the folder;
@@ -30,7 +31,7 @@
 #include "pe_import.h"
 #include "pe_mod_api.h"
 
-#define MAX_IMAGES 64
+#define MAX_IMAGES 256
 
 static void add_text(char *out, size_t size, const char *text) {
     size_t used = strlen(out);
@@ -75,7 +76,7 @@ static SDL_EnumerationResult on_entry(void *user, const char *dir, const char *n
         return SDL_ENUM_CONTINUE;
     }
     /* a PC game folder (Resident Evil 3's rofs*.dat archives) counts once, by its rofs1.dat */
-    if ((ends(name, ".cue") || ends(name, ".iso") || ends(name, ".bin") || !SDL_strcasecmp(name, "rofs1.dat")) && f->n < MAX_IMAGES)
+    if ((ends(name, ".cue") || ends(name, ".iso") || ends(name, ".bin") || !SDL_strcasecmp(name, "rofs1.dat") || pe_imp_is_loose(name)) && f->n < MAX_IMAGES)
         snprintf(f->path[f->n++], sizeof f->path[0], "%s", full);
     return SDL_ENUM_CONTINUE;
 }
@@ -285,12 +286,63 @@ static int need(const PeImportJob *j, const PeImpAuto *au, const PeImpTarget **t
                 char *folder, size_t fn, char *builder, size_t bn, char *game, size_t gn) {
     if (!(*tg = target_for(au->module)) || !find_asset(j->store, au->asset_id, a)) return -1;
     snprintf(builder, bn, "pe_import 1, %s %u", (*tg)->module, (*tg)->version);
-    /* the folder pe_imp_pack_character writes: <packs>/<game>-local/characters/<name>.<game> */
-    const char *colon = strchr(a->id, ':'), *last = strrchr(a->id, '/');
+    const char *colon = strchr(a->id, ':');
     snprintf(game, gn, "%.*s", (int)(colon - a->id), a->id);
-    snprintf(folder, fn, "%s/%s-local/characters/%.30s.%s", j->packs, game, last ? last + 1 : colon + 1, game);
+    folder[0] = 0;
+    pe_imp_pack_folder(j->packs, a, (*tg)->variant_tag, folder, fn);     /* where its place puts it */
     if ((*tg)->current) return (*tg)->current(a, builder) ? 0 : 1;   /* a target with its own place */
     return current(folder, a, builder, game) ? 0 : 1;
+}
+
+/* The automatic entries, each "<start>*" one made into an entry per catalogued model it means. */
+typedef struct { PeImpAuto *at; char (*id)[PE_IMP_ID_MAX]; int n; } Autos;
+
+static int auto_means(const char *pattern, const char *id) {
+    const size_t len = strlen(pattern);
+    return len && pattern[len - 1] == '*' ? !strncmp(pattern, id, len - 1) : !strcmp(pattern, id);
+}
+
+/* A model read from a file of its own is there as long as the file is: one taken out of the folder is
+ * not a disc to ask for. The costume it made stays. */
+static int file_gone(const char *store, const char *id) {
+    PeImpDiscSource at[8];
+    const int n = pe_imp_catalog_disc_sources(store, id, PE_IMP_MODEL, at, 8, NULL, 0);
+    for (int i = 0; i < n; i++) if (!pe_imp_is_loose(at[i].disc_file) || SDL_GetPathInfo(at[i].disc_file, NULL)) return 0;
+    return n >= 0;
+}
+
+static void autos_free(Autos *l) { free(l->at), free(l->id); }
+
+static int autos_list(const PeImportJob *j, Autos *l) {
+    int cap = pe_imp_autos();
+    memset(l, 0, sizeof *l);
+    for (int pass = 0; pass < 2; pass++) {                              /* count, then fill */
+        int more = 0;
+        if (pass && (!(l->at = malloc((size_t)(cap + 1) * sizeof *l->at)) || !(l->id = malloc((size_t)(cap + 1) * sizeof *l->id)))) {
+            autos_free(l);
+            return -1;
+        }
+        for (int i = 0; i < pe_imp_autos(); i++) {
+            const PeImpAuto *e = pe_imp_auto(i);
+            const char *colon = strchr(e->asset_id, ':');
+            const size_t len = strlen(e->asset_id);
+            if (!colon || e->asset_id[len - 1] != '*') { if (pass) l->at[l->n++] = *e; continue; }
+            char game[16];
+            snprintf(game, sizeof game, "%.*s", (int)(colon - e->asset_id), e->asset_id);
+            PeImpAsset *a = NULL;
+            const int n = pe_imp_catalog_assets(j->store, game, &a);
+            for (int k = 0; k < n; k++) {
+                if (strcmp(a[k].type, "Model") || !auto_means(e->asset_id, a[k].id) || file_gone(j->store, a[k].id)) continue;
+                if (!pass) { more++; continue; }
+                if (l->n > cap) break;
+                snprintf(l->id[l->n], sizeof *l->id, "%s", a[k].id);
+                l->at[l->n] = *e, l->at[l->n].asset_id = l->id[l->n], l->n++;
+            }
+            free(a);
+        }
+        cap += more;
+    }
+    return 0;
 }
 
 static int auto_selected(const PeImportJob *j, const PeImpAuto *entry) {
@@ -302,16 +354,18 @@ static int auto_selected(const PeImportJob *j, const PeImpAuto *entry) {
 static void build_autos(PeImportJob *j) {
     const void *targets = NULL;                                     /* the game's data, opened once */
     int todo = 0, done = 0;
-    for (int i = 0; i < pe_imp_autos(); i++) {                       /* how many builds, for the progress */
+    Autos autos;
+    if (autos_list(j, &autos)) { j->failed++, snprintf(j->problem, sizeof j->problem, "out of memory"); return; }
+    for (int i = 0; i < autos.n; i++) {                              /* how many builds, for the progress */
         const PeImpTarget *tg;
         PeImpAsset a;
         char folder[1100], builder[64], game[16];
-        const PeImpAuto *entry = pe_imp_auto(i);
+        const PeImpAuto *entry = &autos.at[i];
         if (auto_selected(j, entry))
             todo += need(j, entry, &tg, &a, folder, sizeof folder, builder, sizeof builder, game, sizeof game) == 1;
     }
-    for (int i = 0; i < pe_imp_autos(); i++) {
-        const PeImpAuto *au = pe_imp_auto(i);
+    for (int i = 0; i < autos.n; i++) {
+        const PeImpAuto *au = &autos.at[i];
         if (!auto_selected(j, au)) continue;
         const PeImpTarget *tg;
         PeImpAsset a;
@@ -332,11 +386,13 @@ static void build_autos(PeImportJob *j) {
         if (pe_imp_target_place(tg, j->packs, &a, builder, folder, sizeof folder, why, sizeof why) ||
             tg->build(&(PeImpBuild){j->store, targets, j->step}, a.id, folder, log, sizeof log, why, sizeof why)) {
             j->failed++, snprintf(j->problem, sizeof j->problem, "%s: %s", a.name, why);
+            pe_mod_log("pe_import", "%s: %s", a.id, why);
             continue;
         }
         j->built++;
         add_text(j->built_names, sizeof j->built_names, label);
     }
+    autos_free(&autos);
     import_host_close_targets(j->host, targets);
 }
 
@@ -357,7 +413,7 @@ static int built_from(const char *folder, const PeImpAsset *a, char *builder, si
 /* build_autos has seen to this one. */
 static int is_auto(const PeImpTarget *tg, const PeImpAsset *a) {
     for (int i = 0; i < pe_imp_autos(); i++)
-        if (!strcmp(pe_imp_auto(i)->module, tg->module) && !strcmp(pe_imp_auto(i)->asset_id, a->id)) return 1;
+        if (!strcmp(pe_imp_auto(i)->module, tg->module) && auto_means(pe_imp_auto(i)->asset_id, a->id)) return 1;
     return 0;
 }
 

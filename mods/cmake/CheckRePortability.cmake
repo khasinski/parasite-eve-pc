@@ -4,7 +4,7 @@
 # PORTABILITY_HOST_IDS). Defaults to PortabilityHostPe1.cmake when present.
 cmake_minimum_required(VERSION 3.16)
 set(mods "${CMAKE_CURRENT_LIST_DIR}/..")
-file(GLOB_RECURSE importer "${mods}/import/core/*.c" "${mods}/import/core/*.h" "${mods}/import/world/*.c" "${mods}/import/world/*.h")
+file(GLOB_RECURSE importer "${mods}/import/core/*.c" "${mods}/import/core/*.h" "${mods}/import/model/pe_*.c" "${mods}/import/model/pe_*.h" "${mods}/import/world/*.c" "${mods}/import/world/*.h")
 file(GLOB runtime "${mods}/pe_re_play/*.c" "${mods}/pe_re_play/*.h")
 file(GLOB_RECURSE readers "${mods}/pe_src_*/*.c" "${mods}/pe_src_*/*.h")
 # The import mod's menu and job; its adapter is under pe_import/hosts/.

@@ -8,7 +8,7 @@ set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_r
 if(NOT PE_PS5_GAME)
     list(PREPEND pe_default_mods pe_assets)
     list(REMOVE_ITEM pe_default_mods pe_import)
-    list(APPEND pe_default_mods pe_src_ff7 pe_import pe_lang pe_fonts pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
+    list(APPEND pe_default_mods pe_src_ff7 pe_src_glb pe_import pe_lang pe_fonts pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
 endif()
 set(PE_MOD_LIST ${pe_default_mods} CACHE STRING "Mods built into the game (folder names)")
 
@@ -82,6 +82,16 @@ set(pe_import_core_sources
     import/core/pe_imp_registry.c   # readers, file patterns, naming tables
     import/core/pe_imp_store.c      # the extract-once store and the catalog
     import/core/pe_imp_packs.c)     # packs in the format the Wardrobe loads
+# Custom models (docs/CUSTOM_MODELS.md): a player's own 3D files, through one neutral mesh. A format is
+# one reader here; nothing in it names a game, and it needs only the core.
+set(pe_import_model_sources
+    import/model/pe_imp_mesh.c      # the neutral mesh: joints, smooth skin, full-colour pictures
+    import/model/pe_imp_picture.c   # PNG and JPEG, and decoders a host adds
+    import/model/pe_imp_gltf.c      # .glb files into that mesh
+    import/model/pe_imp_bones.c     # a person's joints by the names the common tools give
+    import/model/pe_imp_atlas.c     # full-colour pictures into paletted pages
+    import/model/pe_imp_person.c)   # the mesh of a person into a costume's Model
+include_directories(import/model)
 # The importer's PE1 targets: Parasite Eve's own formats, outside the game-neutral core. PE2 adds
 # import/targets/pe2 beside it. Their header (pe_imp_pe.h) is for PE1 code only; the portability
 # check refuses it in the core.
@@ -105,7 +115,7 @@ set(pe_import_world_sources
     import/world/pe_imp_world_types.c)   # those types' store loaders (pe_imp_add_type)
 
 # Tests link everything; the game links the world half only with PE_IMPORT_WORLD.
-set(pe_import_sources ${pe_import_core_sources} ${pe_import_world_sources} ${pe_import_pe1_sources})
+set(pe_import_sources ${pe_import_core_sources} ${pe_import_model_sources} ${pe_import_world_sources} ${pe_import_pe1_sources})
 # The costume packer and its fitting stages (pe1_skin_fit.h): everything that builds a costume links these.
 set(pe_skin_packer_sources pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c
     pe_wardrobe/adapters/pe1/pe1_skin_place.c pe_wardrobe/adapters/pe1/pe1_skin_limbs.c
@@ -129,6 +139,11 @@ target_include_directories(pe-import-core PRIVATE import/core)
 # pe_imp_mdec.c builds its tables once across threads with SDL's init-state helpers.
 target_include_directories(pe-import-core PRIVATE "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
 add_dependencies(pe-import-core pe-re-portability)
+if("pe_src_glb" IN_LIST PE_MOD_LIST)
+    add_library(pe-import-model OBJECT ${pe_import_model_sources})       # sees the core alone
+    target_include_directories(pe-import-model PRIVATE import/core import/model)
+    add_dependencies(pe-import-model pe-re-portability)
+endif()
 if(PE_IMPORT_WORLD OR BUILD_TESTING)
     add_library(pe-import-world OBJECT ${pe_import_world_sources})
     target_include_directories(pe-import-world PRIVATE import/core import/world)
@@ -294,6 +309,9 @@ add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_
 
 # The game and the full-runtime test executables need the same mod objects.
 set(pe_mod_runtime_objects $<TARGET_OBJECTS:pe-mods> $<TARGET_OBJECTS:pe-import-core>)
+if("pe_src_glb" IN_LIST PE_MOD_LIST)
+    list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-import-model>)
+endif()
 if(PE_IMPORT_WORLD)
     list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-import-world>)
 endif()
@@ -865,6 +883,20 @@ if(BUILD_TESTING)
         ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-fit-check PRIVATE import/core pe_wardrobe)
     set_tests_properties(mod-fit-check PROPERTIES TIMEOUT 1800)
+    # Custom models (.glb): made-up files, no discs. Only the core and the model sources: nothing else
+    # may be needed to read one.
+    pe_feature_test(glb ${PROJECT_SOURCE_DIR}/tests/pe_mod_glb_test.c ${pe_import_core_sources} ${pe_import_model_sources}
+        pe_src_glb/pe_src_glb.c)
+    target_include_directories(test-mod-glb PRIVATE import/core)
+    target_compile_definitions(test-mod-glb PRIVATE "PE_TEST_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/glb\"")
+    # The same through the import job to a finished costume, worn in the game's animations. Needs PE_TEST_DISC.
+    pe_feature_test(glb-costume ${PROJECT_SOURCE_DIR}/tests/pe_mod_glb_costume_test.c ${pe_import_sources}
+        pe_src_glb/pe_src_glb.c pe_import/pe_import_job.c pe_wardrobe/pe_skin_target.c pe_wardrobe/adapters/pe1/pe1_fit_check.c
+        ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-glb-costume PRIVATE import/core pe_import pe_wardrobe)
+    target_compile_definitions(test-mod-glb-costume PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
+        "PE_TEST_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/glb\"")
+    set_tests_properties(mod-glb-costume PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
     # Skeleton recognition: the canonical tree against the six games' hand rigs; with PE_TEST_DISC,
     # Aya against g_pe1_skeleton and Parasite Eve's own characters.
     file(GLOB pe_recognise_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)

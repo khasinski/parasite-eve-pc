@@ -117,7 +117,7 @@ void pe_imp_rename(const char *game, const char *proposed, const char **id, cons
 #define MAX_RIGS 64
 #define MAX_TARGETS 32
 #define MAX_DISC_IDS 8
-static struct { char game[16], title[48], group[48]; const char *disc_id[MAX_DISC_IDS]; int disc_ids; } s_game[MAX_GAMES];
+static struct { char game[16], title[48], group[48]; const char *disc_id[MAX_DISC_IDS]; int disc_ids; const char *license; } s_game[MAX_GAMES];
 static struct { char game[16], prefix[48]; const struct PeImpRig *rig; } s_rig[MAX_RIGS];
 static const PeImpTarget *s_target[MAX_TARGETS];
 static int s_games, s_rigs, s_targets;
@@ -128,7 +128,7 @@ int pe_imp_add_game(const char *game, const char *title, const char *group) {
     snprintf(s_game[s_games].game, sizeof s_game[0].game, "%s", game);
     snprintf(s_game[s_games].title, sizeof s_game[0].title, "%s", title);
     snprintf(s_game[s_games].group, sizeof s_game[0].group, "%s", group);
-    s_game[s_games].disc_ids = 0;
+    s_game[s_games].disc_ids = 0, s_game[s_games].license = NULL;
     s_games++;
     return 0;
 }
@@ -171,6 +171,35 @@ const char *pe_imp_game_title(const char *game) {
 const char *pe_imp_game_group(const char *game) {
     for (int i = 0; i < s_games; i++) if (!strcmp(s_game[i].game, game)) return s_game[i].group;
     return "Imported";
+}
+
+int pe_imp_set_license(const char *game, const char *text) {
+    for (int i = 0; i < s_games; i++) if (!strcmp(s_game[i].game, game)) { s_game[i].license = text; return 0; }
+    return -1;                                       /* add the game first */
+}
+
+const char *pe_imp_game_license(const char *game) {
+    for (int i = 0; i < s_games; i++) if (!strcmp(s_game[i].game, game)) return s_game[i].license;
+    return NULL;
+}
+
+#define MAX_LOOSE 16
+static const char *s_loose[MAX_LOOSE];
+static int s_looses;
+
+int pe_imp_add_loose(const char *pattern) {
+    if (!pattern || !*pattern || strchr(pattern, '/')) return -1;
+    for (int i = 0; i < s_looses; i++) if (!strcmp(s_loose[i], pattern)) return 0;
+    if (s_looses == MAX_LOOSE) return -1;
+    s_loose[s_looses++] = pattern;
+    return 0;
+}
+
+int pe_imp_is_loose(const char *path) {
+    const char *name = path;
+    for (const char *c = path; *c; c++) if (*c == '/' || *c == '\\') name = c + 1;
+    for (int i = 0; i < s_looses; i++) if (pe_imp_match(s_loose[i], name)) return 1;
+    return 0;
 }
 
 int pe_imp_add_rig(const char *game, const char *id_prefix, const struct PeImpRig *rig) {
@@ -455,5 +484,5 @@ const PeImpTarget *pe_imp_target(int i) { return i >= 0 && i < s_targets ? s_tar
 void pe_imp_registry_reset(void) {
     for (int i = 0; i < s_namings; i++) pj_free(s_naming[i].root);
     s_readers = s_namings = s_games = s_rigs = s_targets = s_autos = s_enemies = s_enemy_games = 0;
-    s_strengths = s_kinds = s_cues = 0;
+    s_strengths = s_kinds = s_cues = s_looses = 0;
 }

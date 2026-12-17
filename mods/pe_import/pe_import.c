@@ -691,7 +691,9 @@ static int import_init(void) {
     pe_menu_begin(PAGE);
     pe_menu_top_page(PAGE, "Import assets from your other PlayStation games.", 60);
     pe_menu_register_info(0, "Automatic import", "Costumes built by themselves from the discs in the folder, and the discs still missing.", text_auto);
-    pe_menu_register_info(0, "Disc images folder", "Put your disc images here (.cue with its .bin, or .iso), loose or one folder deep; a Resident Evil 3 PC folder (rofs1.dat) works too.", text_folder);
+    pe_menu_register_info(0, "Disc images folder", pe_imp_is_loose("model.glb")
+                              ? "Put your disc images here (.cue with its .bin, or .iso), loose or one folder deep; a Resident Evil 3 PC folder (rofs1.dat) works too. So does your own rigged model of a person (.glb): it becomes a costume."
+                              : "Put your disc images here (.cue with its .bin, or .iso), loose or one folder deep; a Resident Evil 3 PC folder (rofs1.dat) works too.", text_folder);
     pe_menu_register_action(0, "Open the folder", "Opens the disc images folder.", open_folder);
     pe_menu_register_info(0, "Added folders", "More folders disc images are read from, where they already are.", text_folders);
     pe_menu_register_action(0, "Add a folder", "Pick a folder that holds disc images (loose or one game per subfolder). Adding one starts a scan.", add_folder);
