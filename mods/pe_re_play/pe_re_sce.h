@@ -62,6 +62,10 @@ void pe_re_sce_exec(const PeReSce *s, unsigned level, unsigned evt);
 /* Event_exec from inside a command while the scripts run (nothing outside a run) */
 void pe_re_sce_exec_now(unsigned level, unsigned evt);
 
+/* Let go of the memory the runs keep between calls (the script copy Work_copy writes into); the next
+ * run takes it again. Nothing while a run is going. */
+void pe_re_sce_release(void);
+
 /* Whether RE2's own function handles command `code` here (else RE-Play's step does). */
 int pe_re_sce_runs(unsigned code);
 

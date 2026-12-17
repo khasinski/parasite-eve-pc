@@ -3470,3 +3470,9 @@ void pe_re_sce_exec(const PeReSce *s, unsigned level, unsigned evt) {
     Sce_finish();
     Sce_busy = 0;
 }
+
+void pe_re_sce_release(void) {
+    if (Sce_busy) return;
+    free(S.copy);
+    S.copy = NULL, S.copy_size = 0;
+}

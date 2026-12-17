@@ -756,6 +756,7 @@ int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
         if (!climb_into_box(c, s_walk.x, s_walk.z, dir, (unsigned)s_walk.floor + 1, 0, &landing_x, &landing_z)) continue;
         unsigned nframes = 0;
         if (!climb_row(asset, player, &nframes) || !nframes) {
+            clear_climb();                         /* a row made with no frames would read as climbing */
             pe_mod_log("pe_re_play", "cannot retarget climb %s move 6 for player %u", asset, player);
             return 0;
         }
@@ -809,8 +810,10 @@ int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
                            asset, s_climb.fall_row.b ? "8+" : "", s_walk.floor, s_climb.floor);
                 return 1;
             }
+            clear_climb();                         /* move 7 may have been made, too short to use */
             unsigned nframes = 0;
             if (!climb_row(asset, player, &nframes) || !nframes) {
+                clear_climb();
                 pe_mod_log("pe_re_play", "cannot retarget climb down %s for player %u", asset, player);
                 return 0;
             }

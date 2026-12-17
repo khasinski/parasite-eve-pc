@@ -40,6 +40,15 @@ if(PE_ENABLE_COVERAGE)
     add_compile_definitions(PE_NATIVE_COVERAGE=1)
 endif()
 
+option(PE_SANITIZE "Build with AddressSanitizer (memory errors and leaks) and UBSan, for running the tests" OFF)
+if(PE_SANITIZE)
+    if(MSVC)
+        message(FATAL_ERROR "PE_SANITIZE needs GCC or Clang")
+    endif()
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 option(BUILD_TESTING "Build original game tests" OFF)
 include(CTest)
 

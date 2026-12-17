@@ -951,6 +951,7 @@ if(BUILD_TESTING)
     # player meets them; reports how far it gets, what each room ran and drew, and the rooms to play first.
     pe_feature_test(re-route ${PROJECT_SOURCE_DIR}/tests/pe_re_route_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_re_route_re2.c ${PROJECT_SOURCE_DIR}/tests/pe_re_route_cover.c
+        ${PROJECT_SOURCE_DIR}/tests/pe_re_route_heap.c
         ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         pe_re_play/hosts/pe1/pe_re_play_mod.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world> $<TARGET_OBJECTS:pe-re-play-core>

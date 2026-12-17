@@ -25,6 +25,20 @@ own lists. The run works game by game: each game has one entry
 (tests/pe_re_route_game.h; RE2's is tests/pe_re_route_re2.c), and
 `PE_TEST_RE_GAME` picks one when more than one disc is set.
 
+## Memory
+
+The same run ends with what it kept in memory: any room that held more on
+every one of its visits (three or more), and anything still in use after the
+session ended. Both are notes to look into, not failures. To check for leaks
+and memory errors outright, build with the leak checker and run the tests:
+
+    cmake -S . -B build-asan -DPE_SANITIZE=ON -DPE_MODS=ON -DBUILD_TESTING=ON
+    cmake --build build-asan
+    ASAN_OPTIONS=detect_leaks=1 build-asan/mods/test-mod-re-session
+
+The memory notes are blank in that build, since the leak checker takes over
+the memory counts the run reads.
+
 
 - [ ] Running **F1 > Import > Scan again** (or **Scan RE2**) on a clean store
       folder creates only `discs.json`, `sources.json`, and `catalog.json`

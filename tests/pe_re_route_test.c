@@ -32,6 +32,7 @@
 #include "pe_re_route_game.h"
 #include "pe_re_route_cover.h"
 #include "re_encounter_rooms.h"
+#include "pe_re_route_heap.h"
 
 static int s_fail;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); s_fail = 1; } } while (0)
@@ -115,6 +116,7 @@ static void set_answers(unsigned pattern) { s_answers = pattern, s_answered = 0;
 static void plain_tick(PeReSession *s) {
     pe_re_session_tick(s);
     pe_re_cover_frame(s, key_of(s));
+    pe_re_heap_frame(key_of(s));
 }
 static PeReChange answer_tick(PeReSession *s) {
     const PeReChange c = pe_re_session_tick(s);
@@ -125,6 +127,7 @@ static PeReChange answer_tick(PeReSession *s) {
         s_answered++;
     }
     pe_re_cover_frame(s, key_of(s));                      /* what ran and what shows here */
+    pe_re_heap_frame(key_of(s));                          /* what it keeps in memory */
     return c;
 }
 
@@ -816,6 +819,7 @@ static int run_game(const char *disc) {
     const unsigned scenario = G->player ? G->player(s_store, g) : 0;
 
     static PeReSession s;
+    pe_re_heap_begin(pe_re_heap_in_use());                       /* before the session takes any */
     const char *ckpt = getenv("PE_TEST_RE_CHECKPOINTS"), *start = getenv("PE_TEST_RE_START");
     if (start && *start) {                                       /* from a checkpoint an earlier run saved */
         static uint8_t bytes[PE_RE_SAVE_SIZE];
@@ -1144,12 +1148,15 @@ static int run_game(const char *disc) {
     }
     pe_re_cover_report(stdout, getenv("PE_TEST_RE_COVERAGE"), room_name);
     pe_re_session_end(&s);
+    /* Memory kept room by room is reported, not failed: a disc run is the place to look into it */
+    pe_re_heap_report(stdout, pe_re_heap_in_use(), room_name);
     return s_fail;
 }
 
 int main(void) {
     pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
     if (pe_re_cover_self_check()) { printf("coverage picker: FAILED\n"); return 1; }
+    if (pe_re_heap_self_check()) { printf("memory growth finder: FAILED\n"); return 1; }
     const char *only = getenv("PE_TEST_RE_GAME");
     for (int i = 0; pe_re_route_games[i]; i++) {
         G = pe_re_route_games[i];

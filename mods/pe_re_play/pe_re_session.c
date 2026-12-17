@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pe_re_session.h"
+#include "pe_re_sce.h"
 #include "pe_re_zone.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_pictures.h"
@@ -534,7 +535,10 @@ int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *
     memset(s->progress.flags.bits[PE_RE_FG_MAP], 0, sizeof s->progress.flags.bits[PE_RE_FG_MAP]);
     int16_t *w = s->progress.flags.work;
     w[PE_RE_WORK_STAGE] = 2, w[PE_RE_WORK_ROOM] = 4, w[PE_RE_WORK_CUT] = 3;
-    if (pe_re_session_enter(s, store, 2, 4, 3, -0x1CFF, -0x5FAC, pe_re_facing_of(0x800), why, n)) { s->game = NULL; return -1; }
+    if (pe_re_session_enter(s, store, 2, 4, 3, -0x1CFF, -0x5FAC, pe_re_facing_of(0x800), why, n)) {
+        pe_re_session_end(s);                              /* the item names start() took */
+        return -1;
+    }
     return 0;
 }
 
@@ -1315,6 +1319,7 @@ void pe_re_session_end(PeReSession *s) {
     free(s->core_effect_palettes);
     free(s->sound_table[0]);
     free(s->sound_table[1]);
+    pe_re_sce_release();
     memset(s, 0, sizeof *s);
 }
 
