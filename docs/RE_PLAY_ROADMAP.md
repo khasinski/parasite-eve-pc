@@ -200,6 +200,12 @@ it yet. Take them in the order the playtest showed they're missed.
       lists both kinds together), and HUNK, TOFU and Extreme Battle names
       (RE-Play saves only Leon and Claire). A font TIM whose CLUT doesn't
       reach those rows draws every name in colour 0.
+      The letters are the left 256 columns of COMMON/DATA/TEX.TIM
+      (`re2:effects/core-palette`): ST<n>_FONT.TIM (`re2:font/st1`) is only
+      the kanji page, and drew garbled text. A sheet without letters is
+      refused and the host's font used. A save from this screen loads and
+      resumes: the host compares a section's `min_reader` with the mod's own
+      version (docs/SAVE_FORMATS.md), not with 1.
 - [x] RE2's load screen on the title (Load from card 1 or 2, Do not load, Now
       loading..., MEM_CARD.C messages 6, 1 and 16): PE's card dialog still runs
       the load, with RE-Play's picture in place of the title's still picture.

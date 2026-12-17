@@ -158,13 +158,20 @@ int existing_extension_tests_main(int argc,char**argv){
         PeInventoryInstance v;assert(pe_inventory_inspect(id,&v)==PE_REG_OK&&v.state==PE_INSTANCE_ACTIVE);
         unsigned char b[8192]={0};save(b,1);r->baseStats[0]++;assert(pe_extension_validate_load(card_path,b)==0);pe_save_on_read(b);pe_extension_apply_load();pe_inventory_api_loaded();assert(pe_inventory_inspect(id,&v)==PE_REG_OK&&v.state==PE_INSTANCE_UNCERTAIN);assert(pe_inventory_destroy(id)==PE_REG_UNAVAILABLE);
     }else if(!strcmp(test,"unknown-preservation")){
+        /* A section only its own version can read (min_reader == version, as RE-Play's) loads again. */
+        opaque_section.min_reader=2;memset(opaque,17,sizeof opaque);assert(pe_extension_enable(&opaque_section)==PE_REG_OK);
+        unsigned char newest[8192]={0};save(newest,1);memset(opaque,0,sizeof opaque);
+        assert(pe_extension_validate_load(card_path,newest)==0);pe_save_on_read(newest);pe_extension_apply_load();
+        assert(pe_extension_owner_available("mod_c")&&opaque[0]==17&&opaque[23]==17);
+        opaque_section.min_reader=1;
         memset(opaque,42,sizeof opaque);assert(pe_extension_enable(&opaque_section)==PE_REG_OK);
         unsigned char first[8192]={0};save(first,1);
         unsigned char preview[sizeof opaque];
         unsigned preview_version, preview_size;
-        assert(pe_extension_peek(card_path,first,"mod_c/opaque",&preview_version,preview,sizeof preview,&preview_size)==1);
+        assert(pe_extension_peek(card_path,first,"mod_c/opaque",2,&preview_version,preview,sizeof preview,&preview_size)==1);
+        assert(pe_extension_peek(card_path,first,"mod_c/opaque",0,&preview_version,preview,sizeof preview,&preview_size)==-1);   /* needs a newer reader */
         assert(preview_version==2 && preview_size==sizeof opaque && !memcmp(preview,opaque,sizeof opaque));
-        assert(pe_extension_peek(card_path,first,"mod_c/missing",&preview_version,preview,sizeof preview,&preview_size)==0);
+        assert(pe_extension_peek(card_path,first,"mod_c/missing",2,&preview_version,preview,sizeof preview,&preview_size)==0);
         opaque_section.version=1;
         assert(pe_extension_validate_load(card_path,first)==0);pe_save_on_read(first);pe_extension_apply_load();assert(pe_extension_enable(&opaque_section)==PE_REG_UNSAVEABLE);
         s_stopped[0]="mod_c";memset(opaque,99,sizeof opaque);unsigned char second[8192]={0};save(second,1);

@@ -1884,6 +1884,24 @@ static void card_close(void) {
     s_card = NULL;
 }
 
+/* RE2's message font in colour `col`: the left 256 columns of COMMON/DATA/TEX.TIM, where MOJIDISP.C's
+ * moji_trans reads the letters (VRAM page 28). TEX.TIM carries the common effects too, so it's imported
+ * as "effects/core-palette". ST<n>_FONT.TIM isn't it: that is the kanji page beside it. */
+static int card_font(int col, uint8_t **out_rgba, unsigned *out_w, unsigned *out_h) {
+    enum { FONT_W = 256 };
+    uint8_t *p = NULL;
+    unsigned w = 0, h = 0;
+    if (!decode_picture("re2:effects/core-palette", 0, 0x1E0 + 2 * col, &p, &w, &h)) return 0;
+    if (w < FONT_W) {
+        free(p);
+        return 0;
+    }
+    for (unsigned y = 1; y < h; y++) memmove(p + (size_t)y * FONT_W * 4, p + (size_t)y * w * 4, FONT_W * 4);
+    uint8_t *cut = realloc(p, (size_t)FONT_W * h * 4);
+    *out_rgba = cut ? cut : p, *out_w = FONT_W, *out_h = h;
+    return 1;
+}
+
 /* The pictures and the screen's state; `title`: shown on the title (no room picture to keep); `mark`:
  * Card_blink_head's "Original" (0) or "Arrange" (1), -1 for none. */
 static int card_art_open(int title, int mark) {
@@ -1891,11 +1909,10 @@ static int card_art_open(int title, int mark) {
     uint8_t *bg = NULL, *font = NULL;
     unsigned bw = 0, bh = 0, fw = 0, fh = 0;
     if (!pe_re_stage_title_picture("re2:card/bg", 0, &bg, &bw, &bh) ||
-        !(decode_picture("re2:font/st1", 0, 0x1E0, &font, &fw, &fh) ||
-          pe_re_stage_title_picture("re2:font/st1", 0, &font, &fw, &fh)) ||
+        !card_font(0, &font, &fw, &fh) ||
         !(s_card = calloc(1, sizeof *s_card)) ||
         pe_re_card_art_init(&s_card->art, bg, bw, bh, font, fw, fh)) {
-        if (s_card) pe_mod_log(NULL, "re play: the RE2 save screen's pictures aren't the sizes RE2 uses");
+        if (s_card) pe_mod_log(NULL, "re play: the RE2 save screen's pictures aren't the ones RE2 uses");
         free(bg);
         free(font);
         free(s_card);
@@ -1907,8 +1924,7 @@ static int card_art_open(int title, int mark) {
     for (int col = 1; col < PE_RE_CARD_COLOURS; col++) {
         uint8_t *rgba = NULL;
         unsigned w = 0, h = 0;
-        if (decode_picture("re2:font/st1", 0, 0x1E0 + 2 * col, &rgba, &w, &h) &&
-            pe_re_card_art_colour(&s_card->art, col, rgba, w, h))
+        if (card_font(col, &rgba, &w, &h) && pe_re_card_art_colour(&s_card->art, col, rgba, w, h))
             free(rgba);
     }
     s_card->title = title;

@@ -211,13 +211,11 @@ typedef struct Re2CardView {
 } Re2CardView;
 /* 1 and `v` while the RE2 save or load dialog (Menu_OpenRe2CardSave / Load) is open, else 0. */
 int Menu_GetRe2CardView(Re2CardView *v);
-/* While on, the RE2 save or load dialog's own boxes (the cards, the files, the help line) aren't drawn: the
+/* While on, the RE2 save or load dialog's own boxes (the cards, the files, the help line) aren't shown: the
  * mod draws the screen. Questions and errors still show. Off again when the dialog opens. */
 void Menu_SetRe2CardArt(int on);
 struct MenuWidgetNode;
 int Menu_Re2CardHidesNode(const struct MenuWidgetNode *node);
-/* What drawing a hidden file list would have done: finish its scroll (input waits for it). */
-void Menu_Re2CardSettle(void);
 #endif
 
 /* Card manager state (memcard/save_flow.c). */

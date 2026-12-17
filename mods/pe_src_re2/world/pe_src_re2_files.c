@@ -164,9 +164,9 @@ const PeImpReader g_re2_card_bg_ps1 = {
     .tags = "card", .read = read_card_bg
 };
 
-/* COMMON/DATA/ST1_FONT.TIM: the message font (ROOM.C loads ST<n>_FONT.TIM for each stage; the menu
- * text MEM_CARD.C prints is in every one), a 4-bit TIM of 14 x 14 glyphs, 18 a row from line 28
- * (MOJIDISP.C, Mess_print). Kept as stored: "font/st1". */
+/* COMMON/DATA/ST1_FONT.TIM: the message font's kanji page (ROOM.C loads ST<n>_FONT.TIM for each stage),
+ * a 4-bit TIM of 14 x 14 glyphs, 18 a row. The letters aren't in it: they are the left 256 columns of
+ * TEX.TIM (g_re2_core_palette_ps1). Kept as stored: "font/st1". */
 static int read_font(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     (void)path;
     return pe_imp_emit_tims(sink, "font/st1", "Message font", data, size, 0, why, n);

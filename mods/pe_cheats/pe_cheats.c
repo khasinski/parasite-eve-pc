@@ -223,6 +223,9 @@ static void pe_arsenal(void) {
         ItemDataRecord *gun = &g_InventoryRuntime.equipment[g_AyaInventoryItems[slot] - 0x100];
         const unsigned capacity = gun->baseStats[2] + gun->bonusStats[2];
         if (capacity) gun->ammo = (u16)(capacity < 1000 ? capacity : 999);
+        /* The developers' entry has room for 100 modifications where a record holds 10, and the card
+         * loader turns such a save down as unreadable (Inv_ValidateSavedInventory). */
+        if (gun->tailCapacity > 10) gun->tailCapacity = 10;
         pe_equip_slot(slot);
     }
     {   /* rounds for every ammo type in force (or Parasite Eve's pools) */

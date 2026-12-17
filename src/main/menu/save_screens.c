@@ -539,20 +539,12 @@ void Menu_SetRe2CardArt(int on) {
     s_re2_card_art = on != 0;
 }
 
-/* The dialog's own boxes: the cards (0x24), each card's files (0x25, 0x26, with the card label 0x3F
- * inside) and the help line (0x13). Anything else over them (0x28 and up) still draws. */
+/* The dialog's own boxes: the cards (0x24), each card's files (0x25, 0x26) and their card label (0x3F),
+ * and the help line (0x13). Anything else over them (0x28 and up) still draws. */
 int Menu_Re2CardHidesNode(const MenuWidgetNode *node) {
     if (!s_re2_card_art || !node || node->mode != 1 || (!Menu_IsRe2CardSave() && !Menu_IsRe2CardLoad())) return 0;
     return node->selected_base == 0x24 || node->selected_base == 0x25 || node->selected_base == 0x26 ||
-           node->selected_base == 0x13;
-}
-
-void Menu_Re2CardSettle(void) {
-    MenuWidgetNode *list;
-    int port;
-
-    for (port = 0; port < 2; port++)
-        if ((list = MenuWidget_FindByModeAndSelectedBase(2, 0x25 + port)) != NULL) list->scroll_adjust = 0;
+           node->selected_base == 0x3F || node->selected_base == 0x13;
 }
 
 int Menu_GetRe2CardView(Re2CardView *v) {

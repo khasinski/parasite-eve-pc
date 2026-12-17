@@ -328,8 +328,8 @@ static int read_companion(const char *path, const unsigned char *link, unsigned 
     return count;
 }
 
-int pe_extension_peek(const char *path, const unsigned char *block, const char *key, unsigned *version,
-                      void *out, unsigned capacity, unsigned *size) {
+int pe_extension_peek(const char *path, const unsigned char *block, const char *key, unsigned reader,
+                      unsigned *version, void *out, unsigned capacity, unsigned *size) {
     unsigned char link[20], bytes[PE_EXT_FILE_LIMIT];
     unsigned link_version, link_size, length;
     Entry entries[PE_EXT_SECTION_LIMIT];
@@ -341,7 +341,7 @@ int pe_extension_peek(const char *path, const unsigned char *block, const char *
     for (int i = 0; i < count; ++i) {
         const Entry *entry = &entries[i];
         if (strcmp(entry->key, key)) continue;
-        if (entry->size > capacity || entry->min_reader > 1) return -1;
+        if (entry->size > capacity || entry->min_reader > reader) return -1;
         memcpy(out, bytes + entry->offset, entry->size);
         *version = entry->version;
         *size = entry->size;
@@ -386,9 +386,9 @@ static int validate_load(const char *path, const unsigned char *block, const uns
             unsigned char *candidate = s_candidates[i];
             memset(candidate, 0, d->size);
             int ok = 0;
-            if (e->version == d->version && e->min_reader <= 1 && e->size == d->size) {
+            if (e->version == d->version && e->min_reader <= d->version && e->size == d->size) {
                 memcpy(candidate, s_pending + e->offset, d->size); ok = 1;
-            } else if (e->version < d->version && e->min_reader <= 1 && d->upgrade) {
+            } else if (e->version < d->version && e->min_reader <= d->version && d->upgrade) {
                 ok = !d->upgrade(candidate, s_pending + e->offset, e->size, e->version);
             }
             if (ok && d->check) ok = !d->check(candidate);

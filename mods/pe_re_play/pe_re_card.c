@@ -49,6 +49,24 @@ static const uint8_t k_msg_space[PROPORTIONAL * 2] = {
     0x03, 0x08, 0x02, 0x0B, 0x02, 0x0B, 0x00, 0x0E, 0x02, 0x0B, 0x02, 0x0B, 0x03, 0x09,
 };
 
+static int glyph_inked(const PeReCardArt *art, unsigned code) {
+    const unsigned u = (code % PER_ROW) * GLYPH, v = (code / PER_ROW) * GLYPH + GLYPH_TOP;
+    for (unsigned y = 0; y < GLYPH; y++)
+        for (unsigned x = 0; x < GLYPH; x++)
+            if (art->font[4 * ((v + y) * art->font_w + u + x) + 3]) return 1;
+    return 0;
+}
+
+/* RE2's message font, and not another picture of its size: nothing at the space, ink at each letter. */
+static int has_letters(const PeReCardArt *art) {
+    if (glyph_inked(art, 0)) return 0;
+    for (unsigned code = 1; code < 96; code++) {
+        const char c = k_ascii[code];
+        if (((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) && !glyph_inked(art, code)) return 0;
+    }
+    return 1;
+}
+
 int pe_re_card_art_init(PeReCardArt *art, const uint8_t *bg_rgba, unsigned bg_w, unsigned bg_h,
                         uint8_t *font_rgba, unsigned font_w, unsigned font_h) {
     memset(art, 0, sizeof *art);
@@ -57,6 +75,10 @@ int pe_re_card_art_init(PeReCardArt *art, const uint8_t *bg_rgba, unsigned bg_w,
         return -1;
     for (unsigned i = 0; i < PE_RE_CARD_W * PE_RE_CARD_H; i++) art->bg[i] = to15(bg_rgba + 4 * i);
     art->font = font_rgba, art->font_w = font_w, art->font_h = font_h;
+    if (!has_letters(art)) {
+        art->font = NULL;                           /* still the caller's */
+        return -1;
+    }
     for (unsigned code = 0; code < 256; code++) {
         art->advance[code] = GLYPH;
         if (code >= PROPORTIONAL) continue;

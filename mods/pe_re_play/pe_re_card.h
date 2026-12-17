@@ -1,7 +1,7 @@
 #ifndef PE_RE_CARD_HEADER
 #define PE_RE_CARD_HEADER
 /* RE2's typewriter save screen (Bio2/prog/MEM_CARD.C, Card_mess_disp), drawn as one 320 x 240 picture:
- * the memory card background (COMMON/DATA/TYPE00.PIX) with RE2's font (COMMON/DATA/ST1_FONT.TIM)
+ * the memory card background (COMMON/DATA/TYPE00.PIX) with RE2's font (COMMON/DATA/TEX.TIM)
  * written on it. The host shows the picture in place of its own card screen; the host's card flow
  * (which card, which file, writing, errors) is unchanged, only how it looks.
  *
@@ -59,8 +59,9 @@ typedef struct PeReCardArt {
     uint8_t left[256], advance[256];            /* msg_space: drawn `left` further left, then `advance` */
 } PeReCardArt;
 
-/* 0, or -1 if the pictures aren't the sizes RE2 uses (background 320 x 240; font 256 wide, at least
- * 140 tall). The art keeps `font_rgba` (owned by the caller until pe_re_card_art_free). */
+/* 0, or -1 if the pictures aren't what RE2 uses (background 320 x 240; font 256 wide, at least 140
+ * tall, with a blank where the space goes and something for each letter and digit: RE2's kanji pages
+ * are the same size). The art keeps `font_rgba` (owned by the caller until pe_re_card_art_free). */
 int pe_re_card_art_init(PeReCardArt *art, const uint8_t *bg_rgba, unsigned bg_w, unsigned bg_h,
                         uint8_t *font_rgba, unsigned font_w, unsigned font_h);
 void pe_re_card_art_free(PeReCardArt *art);

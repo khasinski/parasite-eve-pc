@@ -48,6 +48,13 @@ int main(void) {
     PeReCardArt *art = calloc(1, sizeof *art);
     uint8_t *bg = bg_rgba();
     assert(pe_re_card_art_init(art, bg, 100, 100, font_rgba(), FW, FH) == -1);   /* not 320 x 240 */
+    /* A picture of the right size that isn't the letters (RE2's kanji page): turned down, not drawn. */
+    uint8_t *kanji = malloc(FW * FH * 4);
+    memset(kanji, 0xF8, FW * FH * 4);
+    assert(pe_re_card_art_init(art, bg, PE_RE_CARD_W, PE_RE_CARD_H, kanji, FW, FH) == -1 && !art->font);
+    memset(kanji, 0, FW * FH * 4);
+    assert(pe_re_card_art_init(art, bg, PE_RE_CARD_W, PE_RE_CARD_H, kanji, FW, FH) == -1 && !art->font);
+    free(kanji);
     uint8_t *font = font_rgba();
     assert(pe_re_card_art_init(art, bg, PE_RE_CARD_W, PE_RE_CARD_H, font, FW, FH) == 0);
     /* MOJIDISP.C's msg_space: 'A' (0x1D) {1, 0x0D}, a space {0, 8}, 'i' (0x45) {4, 6}; past 0x57, 14 */

@@ -806,7 +806,7 @@ int MemCard_GetImportedSaveInfo(unsigned port, int slot, Re2SaveInfo *out) {
 static int MemCard_ReadRe2Progress(const char *path, const unsigned char *block, unsigned char *progress,
                                    unsigned *out_version) {
     unsigned version, size;
-    if (pe_extension_peek(path, block, "pe_re_play/progress", &version, progress, 2048, &size) != 1)
+    if (pe_extension_peek(path, block, "pe_re_play/progress", 4, &version, progress, 2048, &size) != 1)
         return 0;
     *out_version = version;
     /* RE-Play's progress header is shared by versions 1 through 4. Byte 1
@@ -1209,6 +1209,9 @@ void MemCard_UpdateSaveState(int port) {
                 state->managerState = 3;
                 state->pendingError = 0;
                 g_MemCardActiveState = 0;
+#ifdef PE_MODS
+                MemCard_ReadImportedLocation(port, state->selectedSlot);   /* the list is still up */
+#endif
                 Menu_DestroyMemCardProgressWidget();
                 Menu_CreateNotificationDialog(0x53, 0);
             }
