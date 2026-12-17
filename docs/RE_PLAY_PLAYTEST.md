@@ -99,6 +99,10 @@ place of the room, the door opening in 3D, its sounds, then the next room fades 
       0x32 and 0x34): the message isn't drawn yet.
 - [ ] Rooms whose own scripts used to show a door model in the room (a door that
       swung in place) no longer do: Door_model_set belongs to the door scenes.
+- [ ] With **F1 > RE-Play > Skip doors** on, a door goes to black and the next
+      room fades in within half a second: no door scene and no door sounds.
+      Turned off again, the next door plays its scene. Either way Aya comes in
+      at the right place in the next room.
 
 ## People walking in scenes (Plc_dest)
 
@@ -140,6 +144,27 @@ again once for the new move sets (the enemy reader's version went up).
 
 - [ ] Where a scene hands the player a weapon, Aya ends up with it equipped
       (or her own weapon, for "none").
+
+RE2's own weapon models in her hand need the RE2 weapon models imported (F1 >
+Import) and the Wardrobe mod on. In the field they show where her gun is out,
+and while she walks about with **Wardrobe > Weapon looks while walking** on.
+
+- [ ] Holding an RE2 gun she picked up in the game, the model in her
+      hand is RE2's for Leon's or Claire's scenario, not Parasite Eve's. It sits
+      in her grip, points the way she aims, and is about life size.
+- [ ] The grenade launcher's model changes with the rounds loaded (explosive,
+      flame, acid): use **Testing > Load the next rounds**.
+- [ ] A scene that hands her a weapon she doesn't carry shows that weapon in
+      her hand until she picks another in the menu.
+- [ ] A scene that empties her hand (Weapon_chg 0) shows no weapon in the field
+      until she picks one; in a fight she still has hers.
+- [ ] With **RE-Play > RE2's knife** on, a scene that gives her the knife shows
+      RE2's knife in her hand even while her weapon is a gun. Off, she keeps her
+      own weapon there.
+- [ ] Switching to a Parasite Eve weapon, or **Stop**, brings back her own look.
+- [ ] In a battle she shows the look of the weapon she fires, never the knife.
+- [ ] Without the RE2 weapon models imported, she keeps Parasite Eve's weapon
+      (log line "hand: ... isn't imported").
 - [ ] Sound effects dip during the scenes that turn them down and come back.
 
 ## Footstep sounds by floor (Flr_set)
