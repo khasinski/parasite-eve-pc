@@ -255,6 +255,14 @@ and while she walks about with **Wardrobe > Weapon looks while walking** on.
 - [ ] **Water:** in a room with water (the sewers), wading Aya, the partner
       and enemies break the surface into finer pieces around them; note any
       gaps or water drawn where the room shows none.
+- [ ] **Held by a zombie:** in a fight, a zombie that grabs Aya from the front
+      plays Leon's (or Claire's) grab and then the struggle over and over, and
+      she faces it; from behind, the behind grab, facing away. When it lets go
+      she plays the push-off, then her own pose again. Note how far from the
+      zombie she stands (RE2 puts her against it; she stays at arm's length).
+- [ ] **Killed:** killed while a zombie holds her, she plays the death in its
+      arms over and over; killed any other way, Leon's or Claire's own death,
+      lying still at its end. Note whether PE's game over cuts it short.
 
 ## Not expected to show yet
 

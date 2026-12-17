@@ -56,6 +56,18 @@ typedef struct PeReBattleResult {
     uint16_t canister_slots;  /* subset of defeated_slots with an authored canister finish */
 } PeReBattleResult;
 
+/* How the player stands in a battle (battle_player_state): free, held by an enemy, just let go, killed
+ * while held, or killed any other way. */
+enum { PE_RE_PLAYER_FREE, PE_RE_PLAYER_HELD, PE_RE_PLAYER_LET_GO, PE_RE_PLAYER_DIED_HELD, PE_RE_PLAYER_DIED };
+
+typedef struct PeRePlayerState {
+    uint32_t struct_size;
+    int state;                     /* PE_RE_PLAYER_* */
+    int foe_slot;                  /* the room slot of the enemy holding (or killing) the player, -1: none */
+    int behind;                    /* 1: held from behind */
+    unsigned frames;               /* the battle's frames since this state began (the game's own frames) */
+} PeRePlayerState;
+
 typedef struct PeRePlayApi {
     uint32_t struct_size;
     /* The reported room and its placements (valid until the next frame); 0, or -1 if unavailable. */
@@ -146,6 +158,12 @@ typedef struct PeRePlayApi {
     /* Optional. The imported game's own item number for an equipment record that stands for one of its
      * weapons (RE2's weapon numbers: 2 the handgun, 7 the shotgun, 9 the launcher), 0 for any other. */
     int (*weapon_item)(const void *weapon);
+    /* Optional. The battle tells how the player stands each frame (PeRePlayerState), so the imported game
+     * can show her in its own clips for it (RE2: a zombie's hold, the struggle, the death while held, and
+     * Leon's or Claire's own death). 1 while the game shows one: the battle then leaves her pose to it
+     * and faces her as the hold has her; 0 when it has none for this state (the host's own pose stays).
+     * A battle sends PE_RE_PLAYER_FREE once she is free again, and at its end. */
+    int (*battle_player_state)(const PeRePlayerState *state);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

@@ -33,6 +33,7 @@
 #include "pe_re_save.h"
 #include "pe_re2_room_names.h"
 #include "pe_re_objects.h"
+#include "pe_re_reaction.h"
 #include "pe_re_battle.h"
 #include "pe_re_session.h"
 #include "pe_re_title.h"
@@ -166,6 +167,8 @@ static int encounter_position(double *x, double *z, int *floor);
 static int encounter_reachable(double x, double z, double target_x, double target_z);
 static void advance_enemies(double x, double z, int floor);
 
+static int s_reaction_live;   /* a battle shows Aya in a clip of her own (api_battle_player_state) */
+
 static int scene_locked(void) { return s_ending || s_movie_playing || s_session.run.movie_request || pe_re_session_controls_locked(&s_session); }
 
 /* Aya's pose while a scene has her: a scripted walk's mode, else a scripted clip from her sub bank 0,
@@ -183,7 +186,7 @@ static void sync_scene_controls(void) {
     const ReHost *host = re_host();
     if (host->struct_size >= offsetof(ReHost, scene_controls) + sizeof host->scene_controls && host->scene_controls)
         host->scene_controls(scene_locked(), scene_move_mode());
-    if (RE_HOST_HAS(host, set_player_clip)) {
+    if (RE_HOST_HAS(host, set_player_clip) && !s_reaction_live) {
         const PeReScdRun *r = &s_session.run;
         const PeReSceneMotion *m = &r->pl_motion[0];
         if (!r->actor_stopped[0] && !r->player_dest.moving && m->active && m->direct) {
@@ -405,6 +408,37 @@ static int api_battle_foe_kind(uint8_t slot) {
     return -1;
 }
 
+static int reaction_length(void *ctx, const char *asset, unsigned move) {
+    (void)ctx;
+    return pe_re_session_asset_frames(&s_session, asset, move);
+}
+static void end_reaction(void) {
+    if (!s_reaction_live) return;
+    s_reaction_live = 0;
+    const ReHost *host = re_host();
+    if (RE_HOST_HAS(host, set_player_clip)) host->set_player_clip(NULL, 0, 0, 0, 0, 0);
+}
+/* The battle tells how Aya stands (held, let go, killed); the game's own rules pick her clip
+ * (pe_re_reaction.c) and the host plays it on her. 1 while a clip shows. */
+static int api_battle_player_state(const PeRePlayerState *st) {
+    const ReHost *host = re_host();
+    if (!st || !s_playing || !s_session.game || !RE_HOST_HAS(host, set_player_clip) ||
+        st->struct_size < offsetof(PeRePlayerState, frames) + sizeof st->frames) {
+        end_reaction();
+        return 0;
+    }
+    const int kind = st->foe_slot >= 0 && st->foe_slot < 256 ? api_battle_foe_kind((uint8_t)st->foe_slot) : -1;
+    const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
+    PeRePlayerClip clip;
+    if (!pe_re_player_reaction(s_session.game->game, st, kind, player, reaction_length, NULL, &clip)) {
+        end_reaction();
+        return 0;
+    }
+    host->set_player_clip(clip.asset, clip.move, player, clip.frame, clip.loop, 0);
+    s_reaction_live = 1;
+    return 1;
+}
+
 static int api_battle_foe_life_percent(uint8_t slot) {
     const int kind = api_battle_foe_kind(slot);
     return kind < 0 ? 100 : pe_re_session_life_percent(&s_session, (unsigned)kind);
@@ -418,7 +452,7 @@ static const PeRePlayApi s_api = {
     api_battle_begin, api_battle_step, api_battle_foe_moved, api_battle_foe_died, api_battle_end,
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
-    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item
+    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_player_state
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come
@@ -601,6 +635,7 @@ static int pause_for_battle(void) {
 }
 
 static void resume_after_battle(void) {
+    end_reaction();
     if (!s_battle_paused) return;
     s_battle_paused = 0;
     if (re_host()->release_backdrop) re_host()->release_backdrop();
@@ -1162,7 +1197,7 @@ static void show_room(int place) {
         re_host()->hide_room();
         if (RE_HOST_HAS(re_host(), weapon_unload)) re_host()->weapon_unload(0);
         pe_re_session_end(&s_session);
-        s_playing = 0;
+        s_playing = 0, s_reaction_live = 0;
         pe_re_music_stop();
         return;
     }
@@ -1348,7 +1383,7 @@ static void stop(void) {
     if (s_session.game && (!s_registered || keep_progress())) pe_re_save_encode(&s_session, 0, s_saved);   /* for Continue */
     if (s_playing) re_host()->hide_room();
     pe_re_session_end(&s_session);
-    s_playing = 0;
+    s_playing = 0, s_reaction_live = 0;
     s_room_reported = 0;
     re_host()->set_placements(NULL, 0);
     s_battle_paused = 0;
@@ -1671,7 +1706,7 @@ static int on_save_read(void *ctx, void *user) {
         re_host()->forget_dialogue();
         re_host()->hide_room();
         pe_re_session_end(&s_session);
-        s_playing = 0;
+        s_playing = 0, s_reaction_live = 0;
     }
     if (s_start_pending) {
         pe_re_session_end(&s_session);

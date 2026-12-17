@@ -268,10 +268,8 @@ static int clip_asset(const PeReSession *s, unsigned slot, unsigned bank, char *
     return 0;
 }
 
-static int session_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned move) {
-    PeReSession *s = ctx;
-    char asset[PE_IMP_ID_MAX];
-    if (move >= 64 || clip_asset(s, slot, bank, asset, sizeof asset)) return 0;
+int pe_re_session_asset_frames(PeReSession *s, const char *asset, unsigned move) {
+    if (!s || !s->store || !asset || !*asset || move >= 64) return 0;
     const size_t sets = sizeof s->clip_sets / sizeof *s->clip_sets;
     for (size_t i = 0; i < sets; i++)
         if (!strcmp(s->clip_sets[i].asset, asset))
@@ -287,6 +285,13 @@ static int session_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned
         pe_imp_animation_free(&animation);
     }
     return move < set->moves ? set->frames[move] : 0;
+}
+
+static int session_clip_frames(void *ctx, unsigned slot, unsigned bank, unsigned move) {
+    PeReSession *s = ctx;
+    char asset[PE_IMP_ID_MAX];
+    if (move >= 64 || clip_asset(s, slot, bank, asset, sizeof asset)) return 0;
+    return pe_re_session_asset_frames(s, asset, move);
 }
 
 /* PeReScdHost.clip_speed: the move's travel from the same asset (PeImpMove.speed), each move read once

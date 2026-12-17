@@ -85,6 +85,10 @@ Replace the encounter-specific stand-ins with the enemies' own routines. Detail:
       second move set (Kendo's death in 1-01), and spawns borrow move sets the way RE2's
       Model_type 0x80 rule does (`clip_kind`, `pe_re_scd_clip_model`). Not yet: grab
       sounds, blood, the dead body fade, RE2's random walk style and random order.
+- [x] Aya held, struggling, let go and killed in fights plays Leon's and Claire's own
+      clips (zombie holds front and behind, death while held, her own death),
+      by per-game rules (`pe_re_reaction.c`, battle_player_state; RE_PLAY_BATTLES.md
+      D37). Not yet: crawling zombies, other enemies' holds, knock-downs.
 
 ## 4. Draw what the scripts set (PE1 renderer)
 

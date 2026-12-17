@@ -432,6 +432,9 @@ static struct {
     int last_blow_frames;
     int canister_exposed, canister_detonated;
     int launcher;
+    struct {                         /* how Aya stands, told to RE-Play for her own clips (pe_step_reaction) */
+        int state, foe, behind, frames, shown;
+    } react;
     char result[96];
 } s;
 
@@ -1122,9 +1125,16 @@ static void pe_begin(void) {
     s_canister_armed = s_launcher_armed = 0;
 }
 
+static void pe_tell_player(const PeRePlayerState *st);
+
 static void pe_end(const char *why) {
     int beaten = 0, i;
     if (!s.active) return;
+    if (s.react.shown) {        /* she's free of the battle's clips */
+        const PeRePlayerState st = {sizeof st, PE_RE_PLAYER_FREE, -1, 0, 0};
+        pe_tell_player(&st);
+        s.react.shown = 0;
+    }
     for (i = 0; i < s.foes; ++i) {
         PeFoe *f = &s.foe[i];
         if (pe_actor_live(f)) {   /* still standing (Aya ran, or lost): out with the battle */
@@ -1309,6 +1319,64 @@ static int pe_clinging(void) {
     for (int i = 0; i < s.foes; i++)
         n += s.foe[i].holding && s.foe[i].habit && s.foe[i].habit->cling && !s.foe[i].dead;
     return n;
+}
+
+/* Tells RE-Play how Aya stands, for the game's own clips of her (re_play_api.h battle_player_state).
+ * 1 while it shows one. */
+static void pe_tell_player(const PeRePlayerState *st) {
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    s.react.shown = api && api->struct_size >= offsetof(PeRePlayApi, battle_player_state) + sizeof api->battle_player_state &&
+                    api->battle_player_state && api->battle_player_state(st);
+}
+
+/* Each battle frame: Aya held by a foe that holds her up (not a clinging one), let go, killed while held
+ * or killed. The foe that held her is remembered from the frame before, since a hold ends on her death
+ * (pe_step_hold). While the game shows her held, she faces her holder, or away from it when it took her
+ * from behind (more than a quarter turn off her facing when it took hold). */
+static void pe_step_reaction(void) {
+    FieldActor *aya = g_PlayerEntity;
+    const Combatant *ayc = aya ? (const Combatant *)aya->state : NULL;
+    if (!ayc) return;
+    int held = -1;
+    for (int i = 0; i < s.foes && held < 0; i++) {
+        const PeFoe *f = &s.foe[i];
+        if (f->holding && !f->dead && f->habit && !f->habit->cling && f->actor) held = i;
+    }
+    int state = s.react.state, foe = s.react.foe;
+    if (!ayc->curHP) {
+        if (state != PE_RE_PLAYER_DIED && state != PE_RE_PLAYER_DIED_HELD) {
+            state = state == PE_RE_PLAYER_HELD ? PE_RE_PLAYER_DIED_HELD : PE_RE_PLAYER_DIED;
+            if (state == PE_RE_PLAYER_DIED) foe = s.last_blow ? (int)(s.last_blow - s.foe) : -1;
+        }
+    } else if (held >= 0) {
+        state = PE_RE_PLAYER_HELD, foe = held;
+    } else if (state == PE_RE_PLAYER_HELD) {
+        state = PE_RE_PLAYER_LET_GO;
+    } else if (state != PE_RE_PLAYER_LET_GO) {
+        state = PE_RE_PLAYER_FREE;   /* back on her feet (revived) */
+    }
+    if (state != s.react.state || foe != s.react.foe) {
+        if (state == PE_RE_PLAYER_HELD) {
+            const PeFoe *f = &s.foe[foe];
+            s.react.behind = abs(pe_turn_diff(aya->rot_y & 0xFFF, pe_angle_to(aya, f->actor))) > 0x400;
+        }
+        s.react.state = state, s.react.foe = foe, s.react.frames = 0;
+    }
+    if (state == PE_RE_PLAYER_FREE) {
+        if (s.react.shown) {
+            const PeRePlayerState st = {sizeof st, PE_RE_PLAYER_FREE, -1, 0, 0};
+            pe_tell_player(&st);
+            s.react.shown = 0;
+        }
+        return;
+    }
+    const PeFoe *f = foe >= 0 && foe < s.foes ? &s.foe[foe] : NULL;
+    const PeRePlayerState st = {sizeof st, state, f ? f->room_slot : -1, s.react.behind, (unsigned)s.react.frames};
+    pe_tell_player(&st);
+    if (!s.react.shown && state == PE_RE_PLAYER_LET_GO) s.react.state = PE_RE_PLAYER_FREE;
+    if (s.react.shown && state == PE_RE_PLAYER_HELD && f && f->actor)
+        aya->rot_y = (pe_angle_to(aya, f->actor) + (s.react.behind ? 0x800 : 0)) & 0xFFF;
+    s.react.frames++;
 }
 
 /* A landed hold. A roach that takes hold once three of them have held her for 226 of their frames
@@ -2117,6 +2185,7 @@ static int pe_on_battle(void *ctx, void *user) {
     for (int i = 0; i < s.foes; ++i)
         if (pe_actor_live(&s.foe[i])) pe_foe_think(&s.foe[i]);
     pe_step_poison();
+    pe_step_reaction();
     if (s.last_blow_frames && !--s.last_blow_frames) s.last_blow = NULL;
     return 0;
 }
