@@ -115,7 +115,7 @@ static void free_obj(uint32_t type, void *obj) {
     free(obj);
 }
 
-static int local_id_ok(const char *s) {          /* "player/pl01": lower case, at least one '/' */
+int pe_imp_asset_id_ok(const char *s) {          /* "player/pl01": lower case, at least one '/' */
     int slash = 0;
     if (!*s || *s == '/' || strlen(s) >= PE_IMP_ID_MAX - 17) return 0;
     for (const char *c = s; *c; c++) {
@@ -132,7 +132,7 @@ int pe_imp_sink_indexing(const PeImpSink *s) {
 }
 
 int pe_imp_emit(PeImpSink *s, uint32_t type, const char *proposed, const char *name, void *obj) {
-    if (!s || s->items == MAX_ITEMS || !proposed || !local_id_ok(proposed) ||
+    if (!s || s->items == MAX_ITEMS || !proposed || !pe_imp_asset_id_ok(proposed) ||
         (!obj && !s->index_only) || !schema_version(type)) {
         free_obj(type, obj);
         return -1;
@@ -152,7 +152,7 @@ int pe_imp_emit(PeImpSink *s, uint32_t type, const char *proposed, const char *n
 }
 
 int pe_imp_emit_alias(PeImpSink *s, const char *proposed, const char *name) {
-    if (!s || !s->items || s->items == MAX_ITEMS || !proposed || !local_id_ok(proposed)) return -1;
+    if (!s || !s->items || s->items == MAX_ITEMS || !proposed || !pe_imp_asset_id_ok(proposed)) return -1;
     Item *previous = &s->item[s->items - 1];
     Item *alias = &s->item[s->items++];
     alias->type = previous->type;
@@ -516,7 +516,7 @@ static void cat_note(Catalog *c, const char *game, const char *proposed, const c
                      const char *tags, const Source *src) {
     const char *local = proposed, *nm = name;
     pe_imp_rename(game, proposed, &local, &nm);
-    if (!local_id_ok(local)) local = proposed;
+    if (!pe_imp_asset_id_ok(local)) local = proposed;
     char id[PE_IMP_ID_MAX];
     snprintf(id, sizeof id, "%s:%s", game, local);
     Entry *e = cat_add(c, id);
@@ -588,7 +588,7 @@ static void note_meta_items(Catalog *c, const PeImpReader *rd, const char *image
                             const SrcMeta *m) {
     for (int i = 0; i < m->nitems; i++) {
         uint32_t type = stored_type(m->items[i].type);
-        if (!type || !(rd->produces & type) || !local_id_ok(m->items[i].id)) continue;
+        if (!type || !(rd->produces & type) || !pe_imp_asset_id_ok(m->items[i].id)) continue;
         Source src = {{0}};
         snprintf(src.sha, sizeof src.sha, "%s", m->sha);
         snprintf(src.dir, sizeof src.dir, "%s", m->items[i].dir);
@@ -779,7 +779,7 @@ static void run_reader_job(PeImpDisc *d, const SourceIndex *readonly_si, int fil
         snprintf(id, sizeof id, "movie/%s", stem);
         snprintf(name, sizeof name, "Movie %.*s",
                  (int)(strchr(base, '.') ? strchr(base, '.') - base : (long)strlen(base)), base);
-        if (!local_id_ok(id)) { res->kind = SCAN_RES_EMPTY; return; }
+        if (!pe_imp_asset_id_ok(id)) { res->kind = SCAN_RES_EMPTY; return; }
         res->items = calloc(1, sizeof *res->items);
         if (!res->items) {
             res->kind = SCAN_RES_REFUSED;
@@ -1411,7 +1411,7 @@ int pe_imp_catalog_load(const char *root, const char *asset_id, uint32_t type, v
     }
     memcpy(game, asset_id, (size_t)(colon - asset_id));
     if (strspn(game, "abcdefghijklmnopqrstuvwxyz0123456789-_") != strlen(game) ||
-        !local_id_ok(colon + 1) ||
+        !pe_imp_asset_id_ok(colon + 1) ||
         snprintf(cat_path, sizeof cat_path, "%s/%s/catalog.json", root, game) >= (int)sizeof cat_path) {
         if (why && n) snprintf(why, n, "invalid catalog asset ID or path");
         return -1;
@@ -1426,6 +1426,7 @@ int pe_imp_catalog_load(const char *root, const char *asset_id, uint32_t type, v
         return -1;
     }
 
+    if (why && n) why[0] = 0;
     if (e->srcs > 1) qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
     const PeImpTypeOps *t = type_ops(type);
     if (!t || !t->prefer) {
@@ -1433,7 +1434,9 @@ int pe_imp_catalog_load(const char *root, const char *asset_id, uint32_t type, v
             const Source *src = &e->src[i];
             if (!decode_from_disc(game, src, type, obj_out, i == 0 ? why : NULL, i == 0 ? n : 0))
                 return 0;
-            if (!load_legacy_folder(root, game, src, type, obj_out, i == 0 ? why : NULL, i == 0 ? n : 0))
+            /* a disc's own reason is kept: the folder an older scan extracted is usually just not there */
+            const int told = i != 0 || (why && n && why[0]);
+            if (!load_legacy_folder(root, game, src, type, obj_out, told ? NULL : why, told ? 0 : n))
                 return 0;
         }
         return -1;
@@ -1473,7 +1476,7 @@ int pe_imp_catalog_disc_sources(const char *root, const char *asset_id, uint32_t
     }
     memcpy(game, asset_id, (size_t)(colon - asset_id));
     if (strspn(game, "abcdefghijklmnopqrstuvwxyz0123456789-_") != strlen(game) ||
-        !local_id_ok(colon + 1) ||
+        !pe_imp_asset_id_ok(colon + 1) ||
         snprintf(cat_path, sizeof cat_path, "%s/%s/catalog.json", root, game) >= (int)sizeof cat_path) {
         if (why && n) snprintf(why, n, "invalid catalog asset ID or path");
         return -1;

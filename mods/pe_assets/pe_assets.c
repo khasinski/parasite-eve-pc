@@ -25,6 +25,7 @@ typedef struct {
     SDL_AtomicInt result;
     unsigned refs;
     PeAssetHandle handle;
+    char why[160];             /* why it failed, for the log */
 } Clip;
 
 static Clip s_clips[SLOTS];
@@ -45,6 +46,11 @@ static void reap(void)
         if (clip->worker && SDL_GetAtomicInt(&clip->result)) {
             SDL_WaitThread(clip->worker, NULL);
             clip->worker = NULL;
+            static char said[PE_IMP_ID_MAX];             /* said once while the same one is asked for */
+            if (SDL_GetAtomicInt(&clip->result) < 0 && strcmp(said, clip->id)) {
+                snprintf(said, sizeof said, "%s", clip->id);
+                pe_mod_log(MOD_ID, "%s: %s", clip->id, clip->why[0] ? clip->why : "can't be loaded");
+            }
         }
         if (!clip->refs && !clip->worker && clip->handle) {
             free(clip->data);
@@ -68,7 +74,7 @@ static int load_clip(void *arg)
     int rc;
     if (clip->type == PE_IMP_SONG) {
         PeImpSong *song;
-        rc = pe_imp_catalog_song(s_store, clip->id, &song, NULL, 0);
+        rc = pe_imp_catalog_song(s_store, clip->id, &song, clip->why, sizeof clip->why);
         clip->data = song;
         if (!rc && song->format == PE_IMP_SONG_AKAO) {   /* and its bank: "<game>:" + the ID in its header */
             char bank[PE_IMP_ID_MAX];
@@ -82,9 +88,10 @@ static int load_clip(void *arg)
         }
     } else {
         PeImpSound *sound;
-        rc = pe_imp_catalog_sound(s_store, clip->id, &sound, NULL, 0);
+        rc = pe_imp_catalog_sound(s_store, clip->id, &sound, clip->why, sizeof clip->why);
         clip->data = sound;
     }
+    pe_imp_catalog_release();   /* the catalog, files and open discs it kept for this thread, which ends here */
     SDL_SetAtomicInt(&clip->result, rc ? -1 : 1);
     return 0;
 }

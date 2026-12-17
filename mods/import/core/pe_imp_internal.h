@@ -40,4 +40,7 @@ PeImpMovieStream *pe_imp_movie_stream_from_movie(PeImpMovie *movie,
                                                  unsigned xa_file, unsigned xa_channel,
                                                  char *why, size_t n);
 
+/* 1 when pe_imp_emit takes `s` as an asset's ID (without its "<game>:"): lower case, with a '/' */
+int pe_imp_asset_id_ok(const char *s);
+
 #endif

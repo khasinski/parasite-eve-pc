@@ -131,6 +131,11 @@ if(BUILD_TESTING)
     add_test(NAME mod-re-raw-reads-guard
         COMMAND "${CMAKE_COMMAND}" "-Dguard=${pe_raw_reads_check}"
             -P "${PROJECT_SOURCE_DIR}/tests/pe_raw_reads_guard_test.cmake")
+    # Mistakes the compiler and made-up data let through (asset IDs, kept texture pointers, sound numbers)
+    add_test(NAME mod-re-hazards COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckReHazards.cmake")
+    add_test(NAME mod-re-hazards-guard
+        COMMAND "${CMAKE_COMMAND}" "-Dcheck=${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckReHazards.cmake"
+            "-Dwork=${CMAKE_CURRENT_BINARY_DIR}/re-hazards-guard" -P "${PROJECT_SOURCE_DIR}/tests/pe_re_hazards_guard_test.cmake")
 endif()
 
 add_library(pe-import-core OBJECT ${pe_import_core_sources})

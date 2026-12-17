@@ -2408,6 +2408,12 @@ static void test_texture_slots(void) {
     printf("ok: texture references go stale, never dangle\n");
 }
 
+static void test_asset_ids(void) {
+    CHECK(pe_imp_asset_id_ok(PE_IMP_EXE_TABLES_ID));
+    CHECK(!pe_imp_asset_id_ok("exetables") && !pe_imp_asset_id_ok("Sound/core00") && !pe_imp_asset_id_ok("a/"));
+    printf("ok: the executable tables' ID is one the importer takes\n");
+}
+
 static void test_map_screen(void) {
     PeReSession s;
     memset(&s, 0, sizeof s);
@@ -4953,6 +4959,7 @@ int main(int argc, char **argv) {
     test_floor_surface_footsteps();
     test_walk_sound();
     test_texture_slots();
+    test_asset_ids();
     test_map_screen();
     test_vibration();
     test_extreme_placements();
