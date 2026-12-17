@@ -14,6 +14,17 @@ static const PeImpAuto k_autos[] = {
     {"ff8:player/zell",    "skins", "Final Fantasy VIII disc 1 (Zell)"},
     {"ff8:player/selphie", "skins", "Final Fantasy VIII disc 1 (Selphie)"},
     {"ff8:player/irvine",  "skins", "Final Fantasy VIII disc 1 (Irvine)"},
+    {"ff8:player/squall_seed", "skins", "Final Fantasy VIII disc 1 (Squall, SeeD)"},
+    {"ff8:player/selphie_seed", "skins", "Final Fantasy VIII disc 1 (Selphie, SeeD)"},
+    {"ff8:player/zell_seed", "skins", "Final Fantasy VIII disc 1 (Zell, SeeD)"},
+    {"ff8:player/seifer", "skins", "Final Fantasy VIII disc 1 (Seifer)"},
+    {"ff8:player/edea", "skins", "Final Fantasy VIII disc 1 (Edea)"},
+    {"ff8:player/laguna", "skins", "Final Fantasy VIII disc 1 (Laguna)"},
+    {"ff8:player/laguna_soldier", "skins", "Final Fantasy VIII disc 1 (Laguna, Soldier)"},
+    {"ff8:player/kiros", "skins", "Final Fantasy VIII disc 1 (Kiros)"},
+    {"ff8:player/kiros_soldier", "skins", "Final Fantasy VIII disc 1 (Kiros, Soldier)"},
+    {"ff8:player/ward", "skins", "Final Fantasy VIII disc 1 (Ward)"},
+    {"ff8:player/ward_soldier", "skins", "Final Fantasy VIII disc 1 (Ward, Soldier)"},
 };
 
 static int init(void) {

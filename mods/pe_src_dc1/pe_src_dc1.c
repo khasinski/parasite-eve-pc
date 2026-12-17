@@ -7,6 +7,9 @@
  * built by hand. */
 static const PeImpAuto k_autos[] = {
     {"dc1:player/regina", "skins", "Dino Crisis disc (Regina)"},
+    {"dc1:player/regina_camo", "skins", "Dino Crisis disc (Camo Regina)"},
+    {"dc1:player/regina_leopard", "skins", "Dino Crisis disc (Leopard Regina)"},
+    {"dc1:player/regina_red", "skins", "Dino Crisis disc (Red Regina)"},
 };
 
 static int init(void) {

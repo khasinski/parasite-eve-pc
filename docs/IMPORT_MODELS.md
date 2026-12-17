@@ -117,7 +117,9 @@ Consumers:
   hand only lists models with a registered rig, so `pe_src_re2` registers RE2's human rig for each
   of those people's ids (`enemy/em40` to `enemy/em5a`, not the one-bone `em4b`) and names them in its
   naming table (ids kept). Kendo (`em48`), Chief Irons (`em40`) and Marvin (`em4a`) are built
-  automatically, as are Ada and Sherry (`player/ada`, `player/sherry`) and RE1's Rebecca.
+  automatically, as are the named players and their outfits of every source game (each `pe_src_*`'s
+  `k_autos`). Left to Build by hand: NPC copies, side-pack and bandaged variants, RE1's and RE2's other
+  people, and FF7's field models (their costume folders would share the battle models' names).
 - The enemy target (`pe_enemy_import/pe_enemy_target.c`) fits for `PE_IMP_USE_ENEMY`.
 
 Consumers keep their own last checks (as `texture_fits` in the costume builder) and don't trust the

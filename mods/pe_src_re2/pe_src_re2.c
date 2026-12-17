@@ -11,6 +11,12 @@ static const PeImpAuto k_autos[] = {
     {"re2:player/leon", "skins", "Resident Evil 2 disc 1 (Leon)"},
     {"re2:player/ada", "skins", "Resident Evil 2 disc 1 (Ada)"},
     {"re2:player/sherry", "skins", "Resident Evil 2 disc 1 or 2 (Sherry)"},
+    {"re2:player/leon_tank_top", "skins", "Resident Evil 2 disc 1 (Tank Top Leon)"},
+    {"re2:player/leon_leather_jacket", "skins", "Resident Evil 2 disc 1 (Leather Jacket Leon)"},
+    {"re2:player/claire_flame_jacket", "skins", "Resident Evil 2 disc 2 (Flame Jacket Claire)"},
+    {"re2:player/hunk", "skins", "Resident Evil 2 disc 1 or 2 (HUNK)"},
+    {"re2:player/tofu", "skins", "Resident Evil 2 disc 1 or 2 (Tofu)"},
+    {"re2:player/pl0b", "skins", "Resident Evil 2 Dual Shock Ver. disc 1 (Chris)"},
     /* people the game keeps among its enemies (pe_src_re2_emd.c); these three are on both discs */
     {"re2:enemy/em48", "skins", "Resident Evil 2 disc 1 or 2 (Kendo)"},
     {"re2:enemy/em40", "skins", "Resident Evil 2 disc 1 or 2 (Chief Irons)"},
