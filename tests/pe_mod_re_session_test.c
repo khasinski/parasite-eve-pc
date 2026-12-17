@@ -2409,6 +2409,46 @@ static void test_member_fields(void) {
     printf("ok: member fields sized as ENEMY_WORK\n");
 }
 
+/* SCE1.C Aot_set, Aot_set_4p, Door_aot_set: G.Sce_aot[id] points at the record that ran last, and
+ * running the same record again leaves an Aot_reset of it in place (RE2 rewrote the record itself). */
+static void test_aot_sets(void) {
+    static uint8_t rdt[320];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 106;                                          /* after a table of three procedures */
+    rdt[at++] = 0x18, rdt[at++] = 1;                       /* Gosub 1: Aot_set zone 5 */
+    const uint8_t aot_reset[] = { 0x46, 5, 2, 1, 0x11, 0x00, 0x22, 0x00, 0x33, 0x00 };
+    memcpy(rdt + at, aot_reset, sizeof aot_reset), at += (int)sizeof aot_reset;
+    rdt[at++] = 0x18, rdt[at++] = 1;                       /* the same Aot_set again */
+    rdt[at++] = 0x18, rdt[at++] = 2;                       /* Gosub 2: Aot_set_4p zone 6, Door_aot_set zone 7 */
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    const int proc1 = at;
+    rdt[at] = 0x2c, rdt[at + 1] = 5, rdt[at + 2] = 1, at += 0x14;
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    const int proc2 = at;
+    rdt[at] = 0x67, rdt[at + 1] = 6, rdt[at + 2] = 1, at += 0x1C;
+    const int door = at;
+    rdt[at] = 0x3b, rdt[at + 1] = 7, rdt[at + 2] = 1, at += 0x20;
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 6, rdt[102] = (uint8_t)(proc1 - 100), rdt[104] = (uint8_t)(proc2 - 100);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.slot[5] == (uint32_t)proc1 && run.slot[6] == (uint32_t)proc2 && run.slot[7] == (uint32_t)door);
+    CHECK(pe_re_scd_live(&run, (uint32_t)proc2) && pe_re_scd_live(&run, (uint32_t)door));
+    uint8_t data[6] = {0};
+    CHECK(pe_re_zone_kind(&run, 5, 9, data) == 2 && data[0] == 0x11 && data[2] == 0x22);
+    free(logic);
+    printf("ok: Aot_set, Aot_set_4p and Door_aot_set\n");
+}
+
 /* SCE1.C Obj_model_set: a second call takes a placed object off, OM_DISABLED_2 in the attribute
  * leaves OM_ENABLED clear, and the record's id, floor, type, offset and box go to the fields. */
 static void test_obj_model_set(void) {
@@ -3625,6 +3665,7 @@ int main(int argc, char **argv) {
     test_heal_and_poison_clear();
     test_calc_shifts();
     test_member_fields();
+    test_aot_sets();
     test_obj_model_set();
     test_message_stop();
     test_room_se_waves();

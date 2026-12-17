@@ -409,6 +409,15 @@ citations in line with it. The game itself is still Capcom's.
       HOST callees for MAIN.C Fade_set/Fade_adjust, LINE_SCR.C and PAD.C that write
       RE-Play's looks. G.Status_flg is the status flag group's word, with
       STAT_CAM_LOCK as RE-Play's camera lock.
+- [x] Third pass (2026-12-17): 13 more, 91 in all. The six light commands run on
+      LIGHT_CUT_DATA loaded from the room's light table (RDT section 9) with the run's
+      edits laid over it, and a change is kept as an edit; Col[3] is the ambient colour.
+      Cut_chg, Cut_old and Cut_be_set run on Sce.Cut_old (now the run's `cut_old`) and
+      the room's VCUT table (section 8), with a HOST Cut_change into RE-Play's camera.
+      Aot_set, Door_aot_set and their four-corner forms run on G.Sce_aot, a view of the
+      run's zone slots that goes back through zone_set. Cut_replace, the Item sets,
+      Aot_reset and Aot_on stay RE-Play's: they rewrite the zone and camera records in
+      the script itself, which RE-Play's zone code reads from the importer instead.
 - [ ] Move the rest of the commands to RE2's own functions, Mr. X and the Alligator last.
       Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
       pool of 96 and all 96 ESP_R.C move routines are ported in

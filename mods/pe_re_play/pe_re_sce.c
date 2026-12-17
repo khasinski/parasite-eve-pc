@@ -146,7 +146,12 @@ static struct
     SCE_TASK Sce_task[14];             // the 14 script task slots
     UCHAR* pCScd;                      // current script buffer
     UCHAR Type;                        // 0 = room script, nonzero = door scene script
+    UCHAR Cut_old;                     // HOST: PeReScdRun.cut_old, set for each command
 } Sce;
+
+/* SCENARIO.H SCE_AOT: the zone record after its opcode and id. HOST: only pointed at here, since
+ * RE-Play's zone code reads the records itself (pe_re_zone.c, from the importer's zones). */
+typedef struct SCE_AOT SCE_AOT;
 
 /* What the functions read of G and Moji. HOST: Sce_work (and F_atari, the work word before it) are
  * RE-Play's flags->work; Status_flg's voice bit and the message flag come from the host. */
@@ -157,6 +162,7 @@ static struct
     {
         SHORT* pF_atari;
         SHORT* Sce_work;
+        UCHAR Cut_no;                  // HOST: PeReScdRun.camera, set for each command
     } SaveData;
     ULONG Key;                         // HOST: PeReSceHost.key
     ULONG Key_trg;                     // HOST: PeReSceHost.key_trg
@@ -166,9 +172,12 @@ static struct
     SHORT Mirror_min;                  // mirror plane minimum
     SHORT Mirror_max;                  // mirror plane maximum
     SHORT Scrl_y;                      // background scroll position y
+    SCE_AOT* Sce_aot[PE_RE_SLOTS];     // HOST: a view of PeReScdRun.slot (see Aot_load)
+    ULONG nSce_aot;                    // HOST: counted from the view, not kept
 } G;
 
 /* FLAG.H */
+#define STAT_BG_JUST_DRAWN (1UL << 20)
 #define STAT_CAM_LOCK               (1UL << 8)   // Camera Lock On/Off
 #define STAT_MIRROR_MATRIX          (1UL << 16)  // Mirror Matrix On/Off (Mirror Reflection)
 
@@ -301,6 +310,140 @@ static VOID G_status_load(VOID) {
     G.Status_flg = Flg_load(PE_RE_FG_STATUS, 0)[0] & ~STAT_CAM_LOCK;
     if (S.s->run->camera_lock) G.Status_flg |= STAT_CAM_LOCK;
 }
+/* SUB.H LIGHT_CUT_DATA: one camera cut's lights, 40 bytes as RDT section 9 (pLight) holds them */
+typedef struct
+{
+    UCHAR Mag;         // overall light magnitude
+    UCHAR Mode[3];     // per-light mode: 0 = point light, else fixed direction
+    UCHAR Col[3][3];   // per-light RGB colour
+    UCHAR Ambient[3];  // ambient RGB colour
+    SHORT Pos[3][3];   // per-light position (point mode) or direction (fixed mode)
+    USHORT L[3];       // per-light falloff distance
+} LIGHT_CUT_DATA;
+_Static_assert(sizeof(LIGHT_CUT_DATA) == 40, "RDT section 9 holds 40 bytes a cut");
+
+/* HOST: ROOM_PTR(G.pRoom, pLight) is the room's light table as RE-Play sees it: RDT section 9 with
+ * the run's edits (PeReLooks.light) laid over it, made when a command asks for it. After the command
+ * what it changed becomes edits again, so pe_re_scd_room_light draws it: positions, falloffs and
+ * colours of lights 0-2, and the ambient colour (as light 3's colour, where Col[3] lies). Mag and
+ * Mode aren't drawn by RE-Play and aren't kept. Every cut a byte can name is here, with room past
+ * the end for an index past the three lights, which RE2 also writes into what follows. */
+#define LIGHT_CUTS 256
+#define ROOM_PTR(pR, Member) Room_##Member()
+#define Room_pLight Light_load
+static struct
+{
+    LIGHT_CUT_DATA Cut[LIGHT_CUTS];
+    UCHAR Spill[1600];                 // Pos + 255 from the last cut reaches 1550 bytes past it
+} Light_room;
+static LIGHT_CUT_DATA Light_was[LIGHT_CUTS];
+static int Light_loaded;
+
+static VOID Light_edit(PeReLightEdit e) {
+    PeReLooks* lk = &S.s->run->looks;
+    int i = 0;
+    while (i < lk->nlight && !(lk->light[i].cut == e.cut && lk->light[i].kind == e.kind &&
+                               lk->light[i].index == e.index && lk->light[i].axis == e.axis)) i++;
+    if (i < PE_RE_LIGHT_EDITS) {
+        lk->light[i] = e;
+        if (i == lk->nlight) lk->nlight++;
+    }
+}
+
+static LIGHT_CUT_DATA* Light_load(VOID) {
+    if (Light_loaded) return Light_room.Cut;
+    memset(&Light_room, 0, sizeof Light_room);
+    uint32_t off = 0, len = 0;
+    if (!pe_imp_rdt_section(S.s->script, S.s->size, 9, &off, &len))
+        memcpy(Light_room.Cut, S.s->script + off, len < sizeof Light_room.Cut ? len : sizeof Light_room.Cut);
+    const PeReLooks* lk = &S.s->run->looks;
+    for (int i = 0; i < lk->nlight; i++) {
+        const PeReLightEdit* e = &lk->light[i];
+        LIGHT_CUT_DATA* c = &Light_room.Cut[e->cut];
+        if (e->kind == PE_RE_LIGHT_POS && e->index < 3 && e->axis < 3) c->Pos[e->index][e->axis] = e->value;
+        else if (e->kind == PE_RE_LIGHT_KIDO && e->index < 3) c->L[e->index] = (USHORT)e->value;
+        else if (e->kind == PE_RE_LIGHT_COLOR && e->index < 4) memcpy(c->Col[e->index], e->rgb, 3);
+    }
+    memcpy(Light_was, Light_room.Cut, sizeof Light_was);
+    Light_loaded = 1;
+    return Light_room.Cut;
+}
+
+static VOID Light_keep(VOID) {
+    if (!Light_loaded) return;
+    Light_loaded = 0;
+    for (int c = 0; c < LIGHT_CUTS; c++) {
+        const LIGHT_CUT_DATA *n = &Light_room.Cut[c], *o = &Light_was[c];
+        if (!memcmp(n, o, sizeof *n)) continue;
+        for (int k = 0; k < 4; k++) {
+            if (memcmp(n->Col[k], o->Col[k], 3)) {   // Col[3] is the ambient colour
+                PeReLightEdit e = {.cut = (uint8_t)c, .kind = PE_RE_LIGHT_COLOR, .index = (uint8_t)k};
+                memcpy(e.rgb, n->Col[k], 3);
+                Light_edit(e);
+            }
+            if (k == 3) break;
+            for (int a = 0; a < 3; a++)
+                if (n->Pos[k][a] != o->Pos[k][a])
+                    Light_edit((PeReLightEdit){.cut = (uint8_t)c, .kind = PE_RE_LIGHT_POS, .index = (uint8_t)k,
+                                               .axis = (uint8_t)a, .value = n->Pos[k][a]});
+            if (n->L[k] != o->L[k])
+                Light_edit((PeReLightEdit){.cut = (uint8_t)c, .kind = PE_RE_LIGHT_KIDO, .index = (uint8_t)k,
+                                           .value = (int16_t)n->L[k]});
+        }
+    }
+}
+
+/* MAIN.H VCUT: a camera switch zone, 20 bytes as RDT section 8 (pVcut) holds them */
+typedef struct
+{
+    UCHAR Be_flg;   // non-zero when this record is active
+    UCHAR nFloor;   // floor index this cut boundary applies to, 0xFF for all floors
+    UCHAR Fcut;     // "from" cut number
+    UCHAR Tcut;     // "to" cut number
+    SHORT Xz[4][2]; // boundary quad, x/z pairs
+} VCUT;
+_Static_assert(sizeof(VCUT) == 20, "RDT section 8 holds 20 bytes a zone");
+
+/* HOST: ROOM_PTR(G.pRoom, pVcut) is the room's switch zones as RE-Play sees them: RDT section 8 with
+ * Cut_replace's swaps (PeReScdRun.cut_to) and Cut_be_set's switches (cut_be) laid over it. After the
+ * command a changed Be_flg goes back to cut_be. One record past the zones kept ends the table
+ * (Fcut 0xFF) and takes what a search or an offset runs past them into. */
+#define Room_pVcut Vcut_load
+static VCUT Vcut_room[PE_RE_CUT_ZONES + 1];
+static UCHAR Vcut_was[PE_RE_CUT_ZONES];
+static ULONG Vcut_count;
+static int Vcut_loaded;
+
+static VCUT* Vcut_load(VOID) {
+    if (Vcut_loaded) return Vcut_room;
+    memset(Vcut_room, 0, sizeof Vcut_room);
+    Vcut_count = 0;
+    uint32_t off = 0, len = 0;
+    if (!pe_imp_rdt_section(S.s->script, S.s->size, 8, &off, &len)) {
+        Vcut_count = len / sizeof(VCUT) < PE_RE_CUT_ZONES ? len / sizeof(VCUT) : PE_RE_CUT_ZONES;
+        memcpy(Vcut_room, S.s->script + off, Vcut_count * sizeof(VCUT));
+    }
+    const PeReScdRun* r = S.s->run;
+    for (ULONG i = 0; i < Vcut_count; i++) {
+        if (r->cut_swapped && Vcut_room[i].Fcut != 0xFF) {
+            Vcut_room[i].Fcut = r->cut_to[Vcut_room[i].Fcut];
+            Vcut_room[i].Tcut = r->cut_to[Vcut_room[i].Tcut];
+        }
+        if (r->cut_be[i]) Vcut_room[i].Be_flg = (UCHAR)r->cut_be[i];
+        Vcut_was[i] = Vcut_room[i].Be_flg;
+    }
+    Vcut_room[Vcut_count].Fcut = 0xFF;
+    Vcut_loaded = 1;
+    return Vcut_room;
+}
+
+static VOID Vcut_keep(VOID) {
+    if (!Vcut_loaded) return;
+    Vcut_loaded = 0;
+    for (ULONG i = 0; i < Vcut_count; i++)
+        if (Vcut_room[i].Be_flg != Vcut_was[i]) S.s->run->cut_be[i] = (uint16_t)(0x100 | Vcut_room[i].Be_flg);
+}
+
 static VOID G_status_store(VOID) {
     ULONG* pFlg = Flg_load(PE_RE_FG_STATUS, 0);
     S.s->run->camera_lock = (G.Status_flg & STAT_CAM_LOCK) != 0;
@@ -409,6 +552,8 @@ static int Sce_begin(const PeReSce* s) {
     G.Key_trg = s->host ? s->host->key_trg : 0;
     G.Scrl_y = s->run->looks.scroll_y;
     memset(Em_loaded, 0, sizeof Em_loaded);
+    Light_loaded = 0;
+    Vcut_loaded = 0;
     Sce_load_all();
     return 1;
 }
@@ -418,6 +563,32 @@ static VOID Sce_finish(VOID) { Em_flush(); Sce_store_all(); }
 /* Whether n bytes at p lie inside the script */
 static int Sce_in(const UCHAR* p, ULONG n) {
     return p >= S.base && n <= S.size && (ULONG)(p - S.base) <= S.size - n;
+}
+
+/* G.Sce_aot: each zone id's record, as a pointer into the script (Aot_set's pSce->Data + 2).
+ * HOST: made from PeReScdRun.slot (the record's offset) before each command, and compared after
+ * it (Aot_keep). An id that points at another record is set through RE-Play's zone_set
+ * (PeReSceHost.aot), which also drops the id's Aot_reset. */
+static SCE_AOT* Aot_was[PE_RE_SLOTS];
+
+static VOID Aot_load(VOID) {
+    const PeReScdRun* r = S.s->run;
+    G.nSce_aot = 0;
+    for (ULONG i = 0; i < PE_RE_SLOTS; i++) {
+        const ULONG at = r->slot[i];
+        G.Sce_aot[i] = at && at + 2 < S.size ? (SCE_AOT*)(S.base + at + 2) : 0;
+        if (G.Sce_aot[i]) G.nSce_aot++;
+    }
+    memcpy(Aot_was, G.Sce_aot, sizeof Aot_was);
+}
+
+static VOID Aot_keep(VOID) {
+    const PeReSceHost* h = S.s->host;
+    for (ULONG i = 0; i < PE_RE_SLOTS; i++) {
+        const UCHAR* p = (const UCHAR*)G.Sce_aot[i];
+        if (p == (const UCHAR*)Aot_was[i] || !p || !Sce_in(p - 2, 2) || !h || !h->aot) continue;
+        h->aot(h->ctx, i, (uint32_t)(p - 2 - S.base));
+    }
 }
 
 /* The script's procedure Evt_no, or NULL (RE2 reads its table without looking) */
@@ -1309,6 +1480,171 @@ ULONG Calc2(SCE_TASK* pSce)
     Src_val = G.SaveData.Sce_work[pData[3] - 4];
     pSce->Data = pData + 4;
     Calc_branch(Op_no, G.SaveData.Sce_work + (Dst_no - 4), Src_val);
+    return 1;
+}
+
+/* MAIN.H's Bg_chg_flg: 1 has Swap_Cbuff draw the new cut's picture. HOST: RE-Play's
+ * PeReScdRun.picture_kept is its opposite once a cut has changed; Was_kept is what it was before. */
+static struct
+{
+    UCHAR Bg_chg_flg;
+    UCHAR Was_kept;                    // HOST
+} Main;
+
+/* HOST: CUT.C Cut_change: RE-Play's camera follows (the session draws it), and
+ * STAT_BG_JUST_DRAWN's frames start over (PeReScdRun.bg_drawn) */
+static VOID Cut_change(ULONG Cut_no)
+{
+    PeReScdRun* r = S.s->run;
+    Main.Was_kept = (UCHAR)r->picture_kept;
+    r->cut_old = Sce.Cut_old;
+    r->camera_old = r->camera;
+    r->camera = (int)Cut_no;
+    r->bg_drawn = 2, r->bg_camera = (int)Cut_no;
+}
+
+/* HOST: with Bg_chg_flg cleared, the camera number moved on and the picture and view stay, until a
+ * cut that draws its own (kept only if it was kept or the number really moved) */
+static VOID Cut_picture(VOID)
+{
+    PeReScdRun* r = S.s->run;
+    r->picture_kept = !Main.Bg_chg_flg && (Main.Was_kept || r->camera_old != r->camera);
+}
+
+VOID Cut_chg_main(ULONG Cut_no);
+
+ULONG Cut_chg(SCE_TASK* pSce)
+{
+    ULONG D0; // cut number in bits 0-6, bit 7 set to clear Bg_chg_flg afterwards
+    ULONG* pStatus_flg; // local alias for G.Status_flg
+
+    /*
+        The address of G.Status_flg is cached in a local pointer and used both
+        before and after the Cut_chg_main call.
+    */
+    G_status_load();                                     // HOST
+    pStatus_flg = &G.Status_flg;
+    *pStatus_flg |= STAT_CAM_LOCK;
+    D0 = pSce->Data[1];
+    Cut_chg_main(D0 & 0x7F);
+    *pStatus_flg |= STAT_BG_JUST_DRAWN;
+    if ((D0 & 0x80) != 0)
+    {
+        Main.Bg_chg_flg = 0;
+    }
+    G_status_store();                                    // HOST
+    Cut_picture();                                       // HOST
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG Cut_old(SCE_TASK* pSce)
+{
+    G_status_load();                                     // HOST
+    Cut_chg_main((UINT)Sce.Cut_old);
+    G.Status_flg = (G.Status_flg | STAT_BG_JUST_DRAWN) & ~STAT_CAM_LOCK;
+    G_status_store();                                    // HOST
+    Cut_picture();                                       // HOST
+    pSce->Data++;
+    return 1;
+}
+
+VOID Cut_chg_main(ULONG Cut_no)
+{
+    /*
+        The previous cut is copied from the SHORT field as a whole halfword before the new
+        cut is stored, then kept as only its low byte in Sce.Cut_old.
+    */
+    Sce.Cut_old = G.SaveData.Cut_no;
+    G.SaveData.Cut_no = Cut_no;
+    Main.Bg_chg_flg = 1;
+    Cut_change(Cut_no);
+}
+
+ULONG Aot_set(SCE_TASK* pSce)
+{
+    SCE_AOT** ppAot; // slot in G.Sce_aot for this AOT number
+
+    ppAot = &G.Sce_aot[pSce->Data[1]];
+    if (*ppAot == (SCE_AOT*)0x0)
+    {
+        G.nSce_aot++;
+    }
+    *ppAot = (SCE_AOT*)(pSce->Data + 2);
+    pSce->Data += 0x14;
+    return 1;
+}
+
+ULONG Aot_set_4p(SCE_TASK* pSce)
+{
+    SCE_AOT** ppAot; // slot in G.Sce_aot for this AOT number
+
+    ppAot = &G.Sce_aot[pSce->Data[1]];
+    if (*ppAot == (SCE_AOT*)0x0)
+    {
+        G.nSce_aot++;
+    }
+    *ppAot = (SCE_AOT*)(pSce->Data + 2);
+    // HOST: pSce->Data[3] |= SCE_POINT4; RE-Play's script is read-only, and its zones are told
+    // four-cornered by the opcode (pe_imp_rdt.c reads the record that way)
+    pSce->Data += 0x1C;
+    return 1;
+}
+
+ULONG Door_aot_set(SCE_TASK* pSce)
+{
+    SCE_AOT** ppAot; // slot in G.Sce_aot for this AOT number
+
+    /*
+        The address of the Sce_aot slot is formed once and reused for both the
+        empty-slot test and the store of the new AOT pointer.
+    */
+    ppAot = &G.Sce_aot[pSce->Data[1]];
+    if (*ppAot == (SCE_AOT*)0x0)
+    {
+        G.nSce_aot++;
+    }
+    *ppAot = (SCE_AOT*)(pSce->Data + 2);
+    pSce->Data += 0x20;
+    return 1;
+}
+
+ULONG Door_aot_set_4p(SCE_TASK* pSce)
+{
+    SCE_AOT** ppAot; // slot in G.Sce_aot for this AOT number
+
+    // The address of the Sce_aot slot is formed once and used for both the NULL test and the store.
+    ppAot = &G.Sce_aot[pSce->Data[1]];
+    if (*ppAot == (SCE_AOT*)0x0)
+    {
+        G.nSce_aot++;
+    }
+    *ppAot = (SCE_AOT*)(pSce->Data + 2);
+    // HOST: pSce->Data[3] |= SCE_POINT4; as in Aot_set_4p
+    pSce->Data += 0x28;
+    return 1;
+}
+
+ULONG Cut_be_set(register SCE_TASK* pSce)
+{
+    register ULONG D0; // from-cut number to find, then the entry offset
+    register ULONG Be_val; // Be_flg value to store
+    register VCUT* pCcut = ROOM_PTR(G.pRoom, pVcut); // cursor over the room cut table
+
+    D0 = pSce->Data[1];
+    while (pCcut->Fcut != D0)
+    {
+        if (pCcut == &Vcut_room[Vcut_count]) break;      // HOST: RE2 searches on past the table
+        pCcut++;
+    }
+
+    D0 = pSce->Data[2];
+    Be_val = pSce->Data[3];
+    pCcut += D0;
+    if (pCcut >= &Vcut_room[Vcut_count]) pCcut = &Vcut_room[Vcut_count];   // HOST: not a zone kept
+    pCcut->Be_flg = Be_val;
+
+    pSce->Data += 4;
     return 1;
 }
 
@@ -2319,6 +2655,127 @@ ULONG Sce_line_end(SCE_TASK* pSce)
     return 1;
 }
 
+// Light_pos_set and Light_pos_set2's script record (Val is kept signed)
+typedef struct
+{
+    UCHAR Dummy[4];    // unused
+    USHORT Val;         // new axis position
+} SCE_LIGHT_POS_REC;
+
+// Light_kido_set's script record
+typedef struct
+{
+    UCHAR Dummy[2];    // unused
+    USHORT Val;         // new light intensity
+} SCE_LIGHT_KIDO_REC;
+
+// Light_kido_set2's script record
+typedef struct
+{
+    UCHAR Dummy[4];    // unused
+    USHORT Val;         // new light intensity
+} SCE_LIGHT_KIDO2_REC;
+
+ULONG Light_pos_set(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    UCHAR Axis;    // light axis selector (record +3)
+    SHORT (*pPos_work)[3];    // light position triple being edited
+
+    pData = pSce->Data;
+    pPos_work = ROOM_PTR(G.pRoom, pLight)[G.SaveData.Cut_no].Pos + pData[2];
+    Axis = pData[3];
+    // 12 is tested first, then 11 or 13, with the bodies placed after the compares
+    switch (Axis)
+    {
+    case MEMBER_POS_X:
+        (*pPos_work)[0] = ((SCE_LIGHT_POS_REC*)pData)->Val;
+        break;
+    case MEMBER_POS_Y:
+        (*pPos_work)[1] = ((SCE_LIGHT_POS_REC*)pData)->Val;
+        break;
+    case MEMBER_POS_Z:
+        (*pPos_work)[2] = ((SCE_LIGHT_POS_REC*)pData)->Val;
+        break;
+    }
+    pSce->Data = pData + 6;
+    return 1;
+}
+
+ULONG Light_kido_set(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+
+    pData = pSce->Data;
+    ROOM_PTR(G.pRoom, pLight)[G.SaveData.Cut_no].L[pData[1]] = ((SCE_LIGHT_KIDO_REC*)pData)->Val;
+    pSce->Data = pData + 4;
+    return 1;
+}
+
+ULONG Light_color_set(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    UCHAR (*pCol)[3];    // light colour triple being edited
+
+    pData = pSce->Data;
+    pCol = ROOM_PTR(G.pRoom, pLight)[G.SaveData.Cut_no].Col + pData[1];
+    (*pCol)[0] = pData[2];
+    (*pCol)[1] = pData[3];
+    (*pCol)[2] = pData[4];
+    pSce->Data = pData + 6;
+    return 1;
+}
+
+ULONG Light_pos_set2(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    UCHAR Axis;    // light axis selector (record +3)
+    SHORT (*pPos_work)[3];    // light position triple being edited
+
+    pData = pSce->Data;
+    pPos_work = ROOM_PTR(G.pRoom, pLight)[pData[1]].Pos + pData[2];
+    Axis = pData[3];
+    // 12 is tested first, then 11 or 13, as in Light_pos_set
+    switch (Axis)
+    {
+    case MEMBER_POS_X:
+        (*pPos_work)[0] = ((SCE_LIGHT_POS_REC*)pData)->Val;
+        break;
+    case MEMBER_POS_Y:
+        (*pPos_work)[1] = ((SCE_LIGHT_POS_REC*)pData)->Val;
+        break;
+    case MEMBER_POS_Z:
+        (*pPos_work)[2] = ((SCE_LIGHT_POS_REC*)pData)->Val;
+        break;
+    }
+    pSce->Data = pData + 6;
+    return 1;
+}
+
+ULONG Light_kido_set2(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+
+    pData = pSce->Data;
+    ROOM_PTR(G.pRoom, pLight)[pData[2]].L[pData[3]] = ((SCE_LIGHT_KIDO2_REC*)pData)->Val;
+    pSce->Data = pData + 6;
+    return 1;
+}
+
+ULONG Light_color_set2(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    UCHAR (*pCol)[3];    // light colour triple being edited
+
+    pData = pSce->Data;
+    pCol = ROOM_PTR(G.pRoom, pLight)[pData[1]].Col + pData[2];
+    (*pCol)[0] = pData[3];
+    (*pCol)[1] = pData[4];
+    (*pCol)[2] = pData[5];
+    pSce->Data = pData + 6;
+    return 1;
+}
+
 ULONG Sce_scr_move(SCE_TASK* pSce)
 {
     G.Scrl_y = ((SCE_SCR_MOVE_REC*)pSce->Data)->Scrl_y;
@@ -2422,7 +2879,20 @@ static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =
     [PE_RE2_OP_SCE_ESPR3D_ON2] = Sce_espr3d_on2,
     [PE_RE2_OP_SCE_ESPR_TASK] = Sce_espr_task,
     [PE_RE2_OP_SCE_RND] = Sce_rnd,
+    [PE_RE2_OP_LIGHT_POS_SET] = Light_pos_set,
+    [PE_RE2_OP_LIGHT_KIDO_SET] = Light_kido_set,
+    [PE_RE2_OP_LIGHT_COLOR_SET] = Light_color_set,
+    [PE_RE2_OP_LIGHT_POS_SET2] = Light_pos_set2,
+    [PE_RE2_OP_LIGHT_KIDO_SET2] = Light_kido_set2,
+    [PE_RE2_OP_LIGHT_COLOR_SET2] = Light_color_set2,
+    [PE_RE2_OP_CUT_CHG] = Cut_chg,
+    [PE_RE2_OP_CUT_OLD] = Cut_old,
     [PE_RE2_OP_CUT_AUTO] = Cut_auto,
+    [PE_RE2_OP_CUT_BE_SET] = Cut_be_set,
+    [PE_RE2_OP_AOT_SET] = Aot_set,
+    [PE_RE2_OP_DOOR_AOT_SET] = Door_aot_set,
+    [PE_RE2_OP_AOT_SET_4P] = Aot_set_4p,
+    [PE_RE2_OP_DOOR_AOT_SET_4P] = Door_aot_set_4p,
     [PE_RE2_OP_WORK_SET] = Work_set,
     [PE_RE2_OP_SPEED_SET] = Speed_set,
     [PE_RE2_OP_ADD_SPEED] = Add_speed,
@@ -2564,8 +3034,14 @@ static ULONG Sce_call(SCE_TASK* pSce) {
     S.s->run->executed++;
     if (!pSce->pWork) pSce->pWork = Em_none;                  /* a task RE-Play doesn't keep */
     Em_load(pSce->pWork);
+    G.SaveData.Cut_no = (UCHAR)S.s->run->camera;
+    Sce.Cut_old = (UCHAR)S.s->run->cut_old;
+    Aot_load();
     const ULONG r = Sce_jmp_tbl[Code](pSce);
+    Aot_keep();
     Em_flush();
+    Light_keep();
+    Vcut_keep();
     return Sce_sound(pSce) ? r : Sce_end(pSce);
 }
 

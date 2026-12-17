@@ -695,41 +695,10 @@ static int step(Vm *vm, PeReScdTask *t) {
         placement_roll(vm, late ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM, PE_RE_FG_EX0 + late, le16(ins + 0x12), ins[0x16]);
     }
     /* fall through */
-    case OP_AOT_SET: case OP_DOOR_AOT_SE: case OP_ITEM_AOT_SET:   /* SCE1.C Aot_set, Door_aot_set, Item_aot_set */
-    case OP_AOT_SET_4P: case OP_DOOR_AOT_SET_4P: case OP_ITEM_AOT_SET_4P:   /* SCE1.C Aot_set_4p, Door_aot_set_4p, Item_aot_set_4p */
+    case OP_ITEM_AOT_SET: case OP_ITEM_AOT_SET_4P:          /* SCE1.C Item_aot_set, Item_aot_set_4p */
         zone_set(vm, ins[1], t->pc);
         t->pc += n;
         return CONTINUE;
-    case OP_CUT_CHG: case OP_CUT_OLD: {                    /* SCE1.C Cut_chg, Cut_old: Cut_chg_main: the last camera kept */
-        PeReScdRun *r = vm->run;
-        const int to = code == OP_CUT_CHG ? ins[1] & 0x7F : r->camera_old;
-        r->camera_old = r->camera, r->camera = to, r->camera_lock = code == OP_CUT_CHG;
-        /* bit 7 clears Bg_chg_flg after Cut_chg_main: Cut_no and Next_cut_no agree, so no Bg_draw and no
-         * Set_view. The zones and the scripts go by the new number; the picture and view stay. */
-        r->picture_kept = code == OP_CUT_CHG && (ins[1] & 0x80) && (r->picture_kept || r->camera_old != to);
-        r->bg_drawn = 2, r->bg_camera = to;                  /* STAT_BG_JUST_DRAWN, which scenes wait on (4-09) */
-        pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, PE_RE_STAT_BG_JUST_DRAWN, 1);
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_CUT_BE_SET: {                                  /* Cut_be_set (SCE1.C): a camera switch zone on or off */
-        /* the first zone (RVD, 20-byte records) leaving camera ins[1], then ins[2] records on: its Be_flg.
-         * Zone numbers as cut_replace left them; the game edits the loaded room, so a room's entry resets it. */
-        PeReScdRun *r = vm->run;
-        uint32_t off, len;
-        if (!pe_imp_rdt_section(vm->rdt, vm->size, 8, &off, &len)) {
-            const uint32_t count = len / 20;
-            uint32_t first = count;
-            for (uint32_t k = 0; k < count && le16(vm->rdt + off + 20 * k) != 0xFFFF; k++) {
-                const uint8_t from = vm->rdt[off + 20 * k + 2];
-                if ((r->cut_swapped ? r->cut_to[from] : from) == ins[1]) { first = k; break; }
-            }
-            const uint32_t at = first + ins[2];
-            if (first < count && at < count && at < PE_RE_CUT_ZONES) r->cut_be[at] = (uint16_t)(0x100 | ins[3]);
-        }
-        t->pc += n;
-        return CONTINUE;
-    }
     case OP_CUT_REPLACE: {                                 /* Cut_replace (SCE1.C): swap two cameras in the switch zones */
         PeReScdRun *r = vm->run;
         if (!r->cut_swapped)
@@ -1202,40 +1171,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         }
         t->pc += n;
         return CONTINUE;
-    case OP_LIGHT_POS_SET: case OP_LIGHT_KIDO_SET: case OP_LIGHT_COLOR_SET:   /* SCE2.C Light_pos_set, Light_kido_set, Light_color_set: the lights */
-    case OP_LIGHT_POS_SET2: case OP_LIGHT_KIDO_SET2: case OP_LIGHT_COLOR_SET2: {   /* SCE2.C Light_pos_set2, Light_kido_set2, Light_color_set2: of this cut or cut ins[1/2] */
-        PeReLightEdit e = {0};
-        const int here = code == OP_LIGHT_POS_SET || code == OP_LIGHT_KIDO_SET || code == OP_LIGHT_COLOR_SET;
-        const int cam = vm->run->camera;
-        switch (code) {
-        case OP_LIGHT_POS_SET: case OP_LIGHT_POS_SET2:     /* SCE2.C Light_pos_set, Light_pos_set2: light ins[2]'s x, y or z (member 11, 12, 13) */
-            e = (PeReLightEdit){.cut = here ? (uint8_t)cam : ins[1], .kind = PE_RE_LIGHT_POS, .index = ins[2],
-                                .axis = (uint8_t)(ins[3] - PE_RE_MEMBER_POS_X), .value = s16(ins + 4)};
-            break;
-        case OP_LIGHT_KIDO_SET:   /* SCE2.C Light_kido_set */
-            e = (PeReLightEdit){.cut = (uint8_t)cam, .kind = PE_RE_LIGHT_KIDO, .index = ins[1], .value = s16(ins + 2)};
-            break;
-        case OP_LIGHT_KIDO_SET2:   /* SCE2.C Light_kido_set2 */
-            e = (PeReLightEdit){.cut = ins[2], .kind = PE_RE_LIGHT_KIDO, .index = ins[3], .value = s16(ins + 4)};
-            break;
-        default:
-            e = (PeReLightEdit){.cut = here ? (uint8_t)cam : ins[1], .kind = PE_RE_LIGHT_COLOR,
-                                .index = here ? ins[1] : ins[2]};
-            memcpy(e.rgb, ins + (here ? 2 : 3), 3);
-        }
-        PeReLooks *lk = &vm->run->looks;
-        if (e.kind != PE_RE_LIGHT_POS || e.axis < 3) {
-            int i = 0;
-            while (i < lk->nlight && !(lk->light[i].cut == e.cut && lk->light[i].kind == e.kind &&
-                                       lk->light[i].index == e.index && lk->light[i].axis == e.axis)) i++;
-            if (i < PE_RE_LIGHT_EDITS) {
-                lk->light[i] = e;
-                if (i == lk->nlight) lk->nlight++;
-            }
-        }
-        t->pc += n;
-        return CONTINUE;
-    }
     case OP_MIZU_DIV_SET: vm->run->looks.mizu_div = ins[1]; t->pc += n; return CONTINUE;   /* SCE2.C Mizu_div_set: water strips */
     case OP_DOOR_MODEL_SET: {                              /* DOOR.C Door_model_set: door model ins[1] */
         if (ins[1] < PE_RE_DOOR_MODELS) {
@@ -1294,10 +1229,12 @@ static void sce_skipped(void *ctx, unsigned code) {
 
 static void sce_rnd(void *ctx) { roll_random(((Vm *)ctx)->flags); }
 
+static void sce_aot(void *ctx, unsigned id, uint32_t at) { zone_set((Vm *)ctx, (uint8_t)id, at); }
+
 static PeReSce sce_of(Vm *vm, PeReSceHost *h, PeReEspHost *esp) {
     *esp = esp_host(vm);
     *h = (PeReSceHost){vm, sce_step, sce_voice, sce_talking, sce_matrix, sce_skipped, esp,
-                       vm->host ? vm->host->key : 0, vm->host ? vm->host->key_trg : 0, sce_rnd};
+                       vm->host ? vm->host->key : 0, vm->host ? vm->host->key_trg : 0, sce_rnd, sce_aot};
     return (PeReSce){.script = vm->rdt, .size = vm->size, .cscd = vm->run->sec[1], .cscd_len = vm->run->len[1],
                      .door = vm->door, .run = vm->run, .flags = vm->flags, .host = h, .budget = &vm->budget,
                      .task_budget = BUDGET_TASK};
@@ -1339,7 +1276,7 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     pe_re_esp_init(&out->esp);
     out->esp.random = s_g_random;
     out->message = -1;
-    out->camera = out->camera_old = out->bg_camera = flags ? flags->work[PE_RE_WORK_CUT] : 0;
+    out->camera = out->camera_old = out->cut_old = out->bg_camera = flags ? flags->work[PE_RE_WORK_CUT] : 0;
     /* Sce work initialization enables every group in each fixed camera. */
     for (unsigned camera = 0; camera < PE_RE_PRI_CAMERAS; camera++)
         memset(flags->bits[PE_RE_FG_PRI + camera], 0xff, 16);
@@ -2697,13 +2634,17 @@ int pe_re_scd_room_light(const PeImpRoomLogic *logic, const PeReScdRun *run, int
     if (run) {
         for (int i = 0; i < run->looks.nlight; i++) {
             const PeReLightEdit *e = &run->looks.light[i];
-            if ((int)e->cut != camera || e->index >= 3) continue;
+            if ((int)e->cut != camera || e->index > 3) continue;
+            if (e->index == 3) {                           /* Col[3]: the ambient colour */
+                if (e->kind == PE_RE_LIGHT_COLOR) memcpy(out->ambient, e->rgb, 3), out->active = 1;
+                continue;
+            }
             PeReRoomLightSource *s = &out->light[e->index];
             if (e->kind == PE_RE_LIGHT_POS && e->axis < 3) {
                 s->pos[e->axis] = e->value;
                 out->active = 1;
             } else if (e->kind == PE_RE_LIGHT_KIDO) {
-                s->kido = (uint16_t)(e->value > 0 ? e->value : 0);
+                s->kido = (uint16_t)e->value;                  /* L is a USHORT */
                 out->active = 1;
             } else if (e->kind == PE_RE_LIGHT_COLOR) {
                 memcpy(s->rgb, e->rgb, 3);

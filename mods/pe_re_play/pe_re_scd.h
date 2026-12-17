@@ -295,6 +295,7 @@ typedef struct {
 #define PE_RE_LINES 240                        /* the screen's scanlines */
 #define PE_RE_VIB_REQS 8                       /* per motor (the game queues 32) */
 enum { PE_RE_LIGHT_POS, PE_RE_LIGHT_KIDO, PE_RE_LIGHT_COLOR };
+/* index 0-2 a light; a COLOR edit of index 3 is the ambient colour (LIGHT_CUT_DATA Col[3]) */
 typedef struct { uint8_t cut, kind, index, axis; int16_t value; uint8_t rgb[3]; } PeReLightEdit;
 typedef struct { uint8_t work; int8_t part, field; int16_t value; } PeRePartEdit;
 typedef struct {
@@ -390,6 +391,8 @@ typedef struct {
     uint8_t bgm_volume[2];                     /* Sce_bgm_control's master volume plus one, 0 none: the main
                                                 * VAB's (channel 0), the sub VAB's (1 and 2), SND.C Snd_bgm_ctr */
     int camera, camera_old;                    /* the camera now (the caller keeps it current), the last */
+    int cut_old;                               /* SCE0.H Sce.Cut_old: the camera before the last Cut_chg or
+                                                * Cut_old (a zone's switch leaves it) */
     int camera_lock;                           /* the scripts hold the camera: zones don't switch it */
     int bg_drawn, bg_camera;                   /* STAT_BG_JUST_DRAWN's ticks left, the camera it last saw */
     int picture_kept;                          /* Cut_chg with 0x80: the camera number moved on, the picture and

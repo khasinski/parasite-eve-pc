@@ -27,6 +27,7 @@ typedef struct PeReSceHost {
     const PeReEspHost *esp;                    /* ESP.C's view of the room (pe_re_esp.h) */
     uint32_t key, key_trg;                     /* G.Key, G.Key_trg: the keys held, and pressed this frame */
     void (*rnd)(void *ctx);                    /* SCE0.C Sce_rnd_set: rolls Sce_random (Sce.Random_base is RE-Play's) */
+    void (*aot)(void *ctx, unsigned id, uint32_t at);  /* G.Sce_aot[id] now points at the zone record at `at` */
 } PeReSceHost;
 
 typedef struct PeReSce {

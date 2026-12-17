@@ -44,10 +44,10 @@
 0x26	decompiled	dividing by 0 gives 0 (the console stops); shifts use the low 5 bits, as the console does
 0x27	decompiled	as Calc
 0x28	decompiled	Sce_rnd_set's roll on RE-Play's random base; the extreme battle mode has no use here
-0x29	matched	with 0x80 the camera number moves on and the picture and view stay (Bg_chg_flg cleared), until the next cut change
-0x2A	matched	Main.Bg_chg_flg is not kept; the camera change redraws the background anyway
+0x29	decompiled	RE2 text on Main.Bg_chg_flg; the camera change goes to RE-Play through a HOST Cut_change, and the picture is kept when 0x80 left it so
+0x2A	decompiled	RE2 text; Sce.Cut_old is the run's cut_old, which a zone's camera switch leaves as it is
 0x2B	matched	the message as SCE1.C, and its Stop_hi << 16 on until it closes, as MOJIDISP.C keeps Stop_flg; STOP_ROOM_TRANS stops the scheduler only while a message holds it
-0x2C	matched	the record becomes zone id ins[1]; a zone or aot_reset that held the id is replaced
+0x2C	decompiled	RE2 text on G.Sce_aot, a view of the run's zone slots; an id pointed at another record goes through zone_set, and the same record again keeps its aot_reset, as RE2
 0x2D	approximate	the fields, Be_flg (a second call takes it off, OM_DISABLED_2) and the colour change as SCE1.C; the parent (Sup_flg) and the room's model aren't kept, so an object with no model stays on
 0x2E	decompiled	onto RE-Play's works (player, partner, enemies, objects, doors); one past them is a scratch work that isn't kept, and an unknown kind keeps the work, as RE2
 0x2F	decompiled	the task's twelve speeds as SCE_TASK lays them out; an index past 11 does nothing
@@ -62,7 +62,7 @@
 0x38	approximate	records floor ins[1] on (mode 1 clears its 0x80) or off for the host; the bound is RE-Play's table, not the room's floor count
 0x39	approximate	Goto00_ck line for line, but Direction_ck goes through libgte catan, which the decomp lacks; RE-Play uses atan2 and can round one unit apart
 0x3A	decompiled	started only on a work RE-Play can place, else counted as skipped. Underneath, Esp_call with the decompiled routines (pe_re_esp.c: ESP.C, ESP_R.C): steps, children, animation; differs: the player's, partner's and body parts' matrix is applied each frame instead of copied at the start, the ground is the floor level only, hits and banks 1 and 3 sounds are not run
-0x3B	matched	as Aot_set, 32 bytes
+0x3B	decompiled	as Aot_set, 32 bytes
 0x3C	decompiled	STAT_CAM_LOCK in G.Status_flg is RE-Play's camera lock
 0x3D	decompiled	Load_member_branch: byte fields read 0-255, unsigned ones 0-65535, cut to a word
 0x3E	decompiled	unsigned fields compare as the game's (0x8000 isn't equal to -32768); an operator past CMP_AND is false
@@ -98,17 +98,17 @@
 0x5D	approximate	the strip count kept for the host; RE2 builds the GT4 strips, and a count of 0 returns without moving on (not seen in scripts)
 0x5E	approximate	the host's inventory stands in for Search_item_id
 0x60	matched	the work, colour and size as KAGE_WORK keeps them; how a shadow is drawn is the host's
-0x61	matched	first zone leaving camera ins[1] as Cut_replace left it, ins[2] records on
+0x61	decompiled	RE2 text on the room's VCUT table (section 8, with Cut_replace's swaps); a changed Be_flg is kept in cut_be; the search stops at the table's end
 0x62	matched	the item's whole stack goes and the rest move up (Sort_item), on RE-Play's pocket list
 0x63	decompiled	the stack stores kept, the inline asm dropped; nothing kept
 0x64	decompiled	as Sce_espr_on; Esp_call2 takes Id2 ins[1] and DirY as the unsigned word
 0x65	decompiled	ESP.C Esp_kill2: Id2, which is 0 for sprites not started by a *2 call
 0x66	approximate	any work, a toggle as SCE2.C's swap of the routine word with 0x1404; RE-Play keeps a stop flag rather than the routine word
-0x67	matched	as Aot_set; the four points come from the importer's zone
-0x68	matched	as Door_aot_set, 40 bytes; the four points come from the importer's zone
+0x67	decompiled	as Aot_set; the SCE_POINT4 write is left out (the script is read-only), the importer reads the four points by the opcode
+0x68	decompiled	as Door_aot_set, 40 bytes; SCE_POINT4 as Aot_set_4p
 0x69	approximate	as Item_aot_set with four corners (flag at 26, model byte 0x1C)
-0x6A	matched	light byte 2's x, y or z (member 11, 12, 13; another does nothing) of this cut to the s16 at 4, kept as an edit of the room's light table
-0x6B	matched	light byte 1's brightness of this cut to the s16 at 2
+0x6A	decompiled	RE2 text on LIGHT_CUT_DATA (section 9 with the run's edits laid over); a change is kept as an edit of the room's light table
+0x6B	decompiled	as Light_pos_set; the brightness is the USHORT L[n]
 0x6C	approximate	counted; ROOM.C Replace_rdt (reloading the room objects) is not run
 0x6D	decompiled	drawn as MAIN.C Swap_Cbuff loads it: the picture down Scrl_y lines, the bottom of the room's scroll picture (pScrl) above it (re_host screen_scroll)
 0x6E	matched	field numbers are PARTS_* (0-1 colour, 2-3 Be_flg, 4-6 Cdir), not MEMBER_*
@@ -123,10 +123,10 @@
 0x77	decompiled	line_mode_set: ordering table ins[1], priority
 0x78	decompiled	line_trans per line this frame; a slide right does nothing
 0x79	decompiled	line_scr_end only closes the chain
-0x7C	matched	light byte 1's colour of this cut to bytes 2-4
-0x7D	matched	as Light_pos_set for cut byte 1
-0x7E	matched	light byte 3's brightness of cut byte 2 to the s16 at 4
-0x7F	matched	light byte 2's colour of cut byte 1 to bytes 3-5
+0x7C	decompiled	as Light_pos_set; index 3 is Col[3], the ambient colour, which now applies
+0x7D	decompiled	as Light_pos_set for cut byte 1
+0x7E	decompiled	as Light_kido_set for cut byte 1
+0x7F	decompiled	as Light_color_set for cut byte 1
 0x80	matched	a toggle: the first scales the effects' volume to byte 1 percent, the next puts it back (Sce.Se_vol, cleared per room)
 0x81	matched	the comparisons as SCE2.C, on the rounds loaded in the weapon in hand (the host's held_rounds: Aya's own gun or a carried RE2 gun), 0 with nothing in hand as St.Equip_item_no's 0x80; a host without held_rounds counts its own gun as 1
 0x82	decompiled	matrix as Get_matrix gives it; kind 6 is Esp_kill_all
