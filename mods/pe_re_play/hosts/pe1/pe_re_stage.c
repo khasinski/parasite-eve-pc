@@ -2383,6 +2383,8 @@ typedef struct FieldBonePose {
 
 static struct {
     double x, y, z, cs, sn;
+    double rm[3][3];                       /* the body's whole turn as drawn (cs, sn: its yaw alone) */
+    uint32_t drawn;                        /* the vblank it was last drawn on */
     unsigned bones;
     FieldBonePose pose[PE_IMP_MODEL_BONES_MAX];
 } s_effect_pose[PE_RE_ENEMIES_MAX + 1];   /* the enemies' slots, then the partner's (placement slot 0xFF) */
@@ -2950,6 +2952,8 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
             s_effect_pose[actor].z = world_z;
             s_effect_pose[actor].cs = cs;
             s_effect_pose[actor].sn = sn;
+            memcpy(s_effect_pose[actor].rm, rm, sizeof rm);
+            s_effect_pose[actor].drawn = (uint32_t)vblanks;
             s_effect_pose[actor].bones = model->bones;
             memcpy(s_effect_pose[actor].pose, pose, model->bones * sizeof pose[0]);
         }
@@ -3421,6 +3425,30 @@ static int aya_joint_room(int joint, double out[3]) {
     out[0] = s_walk.x + k * (m->translation[0] - aya->pos_x / 65536.0);
     out[1] = s_walk.y + k * (m->translation[1] - aya->pos_y / 65536.0);
     out[2] = s_walk.z + k * (m->translation[2] - aya->pos_z / 65536.0);
+    return 1;
+}
+
+/* ReHost.part_matrix: part `part` of a work's body as last drawn. The partner and the enemies are RE2's
+ * own meshes, posed part by part (s_effect_pose), so the part's whole matrix is known; the player is Aya,
+ * whose bones lie on other axes, so only the place of her joint for that RE2 part is (2). */
+int pe_re_stage_part_matrix(unsigned work, unsigned part, double r[3][3], double t[3]) {
+    if (work == 0) {
+        const int joint = pe_re_scd_human_joint(part);
+        return joint >= 0 && aya_joint_room(joint, t) ? 2 : 0;
+    }
+    const unsigned actor = work == 1 ? PARTNER_POSE : work - 2;
+    if (actor > PARTNER_POSE || (work >= 2 && actor >= PE_RE_ENEMIES_MAX)) return 0;
+    const uint32_t now = (uint32_t)Psyz_VideoVSync(-1);
+    if (!s_show || part >= s_effect_pose[actor].bones || now - s_effect_pose[actor].drawn > 8) return 0;
+    const FieldBonePose *joint = &s_effect_pose[actor].pose[part];
+    const double (*rm)[3] = s_effect_pose[actor].rm;
+    const double origin[3] = {s_effect_pose[actor].x, s_effect_pose[actor].y, s_effect_pose[actor].z};
+    for (int i = 0; i < 3; i++) {
+        t[i] = origin[i];
+        for (int k = 0; k < 3; k++) t[i] += rm[i][k] * joint->t[k];
+        for (int j = 0; j < 3; j++)
+            r[i][j] = rm[i][0] * joint->r[0][j] + rm[i][1] * joint->r[1][j] + rm[i][2] * joint->r[2][j];
+    }
     return 1;
 }
 

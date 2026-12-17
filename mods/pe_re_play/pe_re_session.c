@@ -304,6 +304,22 @@ static int session_clip_speed(void *ctx, unsigned slot, unsigned bank, unsigned 
     return 1;
 }
 
+/* PeReScdHost.part_matrix: the host's last drawn pose of that part, rounded to libgte's units */
+static int session_part_matrix(void *ctx, unsigned work, unsigned part, int16_t m[3][3], int32_t t[3]) {
+    const PeReSession *s = ctx;
+    double r[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, place[3] = {0, 0, 0};
+    const int known = s->part_matrix ? s->part_matrix(work, part, r, place) : 0;
+    if (known != 1 && known != 2) return 0;
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            const double v = r[i][j] * 4096.0;
+            m[i][j] = (int16_t)lround(v > 32767.0 ? 32767.0 : v < -32768.0 ? -32768.0 : v);
+        }
+        t[i] = (int32_t)lround(place[i]);
+    }
+    return known;
+}
+
 static PeReScdHost host_of(PeReSession *s) {
     PeReScdHost h = {has_item, talking, s->key, s->key_trg, s, lose_item, give_item, set_room_bgm, core_effect,
                      equipped_count, room_collision, equip};
@@ -313,6 +329,7 @@ static PeReScdHost host_of(PeReSession *s) {
     h.clip_frames = session_clip_frames;
     h.clip_speed = session_clip_speed;
     h.bank_waves = bank_waves;
+    h.part_matrix = session_part_matrix;
     return h;
 }
 

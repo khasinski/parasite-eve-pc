@@ -265,6 +265,13 @@ typedef struct ReHost {
     /* Optional. The water surface under the player this frame (RE2 G.Player.Water, set by a water zone,
      * 0 for none). PLAYER.C's walk, run and back steps take a third off while Water < Ground - 500. */
     void (*set_player_water)(int water);
+    /* Optional. Where a body part is as last drawn, for a work the scripts put on it (RE2 Super_set and
+     * Super_on with Sup_no bit 7, which read pSin_parts_ptr[part].Workm): part `part` in the source game's
+     * own numbering (RE2: its EMD's parts, 11 the weapon hand) of work `work` (0 the player, 1 the partner,
+     * 2 + n enemy n). r is the part's rotation (column vectors, as libgte's RotMatrix builds one) and t its
+     * place, both in room units. 1 when both are known; 2 when only t is (the body's own turn stands in);
+     * 0 when the part isn't drawn. */
+    int (*part_matrix)(unsigned work, unsigned part, double r[3][3], double t[3]);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

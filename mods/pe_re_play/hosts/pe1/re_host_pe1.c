@@ -458,6 +458,7 @@ const ReHost *re_host(void) {
         .set_hidden_actors = pe_re_stage_set_hidden_actors,
         .weapon_item = pe_re_weapon_item,
         .set_player_water = pe_re_stage_set_player_water,
+        .part_matrix = pe_re_stage_part_matrix,
     };
     return &host;
 }

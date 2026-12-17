@@ -536,14 +536,22 @@ static void parent_frame(const PeReScdRun *run, int child, unsigned val, int par
 }
 
 /* Part `part` of work `work`'s body from the host (part_matrix): its place and turn. 1 when known. */
-static int host_part(const PeReScdHost *host, int work, unsigned part, int32_t pos[3], int16_t rot[3]) {
+static int host_part(const PeReScdRun *run, const PeReScdHost *host, int work, unsigned part, int32_t pos[3],
+                     int16_t rot[3]) {
     int16_t m[3][3];
     int32_t t[3];
-    if (!host || !host->part_matrix || work < 0 || host->part_matrix(host->ctx, (unsigned)work, part, m, t) != 1) return 0;
-    double r[3][3];
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) r[i][j] = m[i][j] / 4096.0;
-    rot_of_matrix(r, rot);
+    const int known = host && host->part_matrix && work >= 0 ? host->part_matrix(host->ctx, (unsigned)work, part, m, t) : 0;
+    if (known == 1) {
+        double r[3][3];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) r[i][j] = m[i][j] / 4096.0;
+        rot_of_matrix(r, rot);
+    } else if (known == 2) {                               /* the place alone: the body's own turn */
+        int body[3];
+        if (!world_rot_at(run, work, 0, body, rot)) rot[0] = rot[1] = rot[2] = 0;
+    } else {
+        return 0;
+    }
     for (int k = 0; k < 3; k++) pos[k] = t[k];
     return 1;
 }
@@ -552,7 +560,7 @@ static void refresh_part(PeReScdRun *run, const PeReScdHost *host, int w) {
     const unsigned val = (unsigned)run->looks.super[w] & 0xFF, part = run->looks.super_part[w];
     run->part_frame[w].known = 0;
     if (!run->looks.super[w] || !(part & 0x80)) return;
-    run->part_frame[w].known = (uint8_t)host_part(host, super_parent(val), part & 0x7F, run->part_frame[w].pos,
+    run->part_frame[w].known = (uint8_t)host_part(run, host, super_parent(val), part & 0x7F, run->part_frame[w].pos,
                                                   run->part_frame[w].rot);
 }
 
@@ -594,6 +602,8 @@ static int body_joint(unsigned attachment) {
     const unsigned who = attachment & 0xe0, part = attachment & 31;
     return (who == 0x80 || who == 0xa0) && part < 15 ? joint[part] : -1;
 }
+
+int pe_re_scd_human_joint(unsigned part) { return part < 32 ? body_joint(0x80 | part) : -1; }
 
 /* ESP.C's effects (pe_re_esp.c) see the room through these; ctx is the Vm. */
 
@@ -1099,7 +1109,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         int16_t prot[3] = {0, 0, 0};
         if (parent >= 0) {                                 /* a person's or an enemy's part (ins[3] & 0x80): the host's */
             int32_t part_pos[3];
-            if ((ins[2] & 0xC0) != 0xC0 && (ins[3] & 0x80) && host_part(vm->host, parent, ins[3] & 0x7F, part_pos, prot))
+            if ((ins[2] & 0xC0) != 0xC0 && (ins[3] & 0x80) && host_part(vm->run, vm->host, parent, ins[3] & 0x7F, part_pos, prot))
                 for (int k = 0; k < 3; k++) ppos[k] = part_pos[k];
             else
                 parent_frame(vm->run, -1, ins[2], parent, 0, ppos, prot);

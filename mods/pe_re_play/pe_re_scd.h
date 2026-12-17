@@ -620,7 +620,7 @@ typedef struct {
      * Super_on put on a part (Sup_no bit 7): part `part` (RE2's own part numbering) of work `work`'s body
      * (0 the player, 1 the partner, 2 + n enemy n), as the frame now drawn poses it. m is its rotation in
      * 4096ths (row-major, as libgte's MATRIX), t its place in room units. 1 when known; NULL, or 0: the
-     * work rides the whole body instead. */
+     * work rides the whole body instead; 2: only t is known, and the part keeps the body's own turn. */
     int (*part_matrix)(void *ctx, unsigned work, unsigned part, int16_t m[3][3], int32_t t[3]);
 } PeReScdHost;
 
@@ -628,6 +628,10 @@ typedef struct {
  * does this before its scripts; a renderer can call it once the frame's poses are set, before it reads
  * where the works are. */
 void pe_re_scd_refresh_parts(PeReScdRun *run, const PeReScdHost *host);
+
+/* The joint (PE_JOINT_*, pe_imp_rig.h) for part `part` of RE2's human rig (the players and the people),
+ * the person's own side; -1 for a part the rig doesn't have. */
+int pe_re_scd_human_joint(unsigned part);
 
 enum { PE_RE_SOUND_ROOM = 0, PE_RE_SOUND_CORE = 0x40, PE_RE_SOUND_ARMS = 0x80 };
 

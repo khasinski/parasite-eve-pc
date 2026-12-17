@@ -2534,6 +2534,14 @@ static int stub_part_matrix(void *ctx, unsigned work, unsigned part, int16_t m[3
     return 1;
 }
 
+/* A host that knows only where the player's part 3 is (2): the body's own turn stands in. */
+static int stub_part_place(void *ctx, unsigned work, unsigned part, int16_t m[3][3], int32_t t[3]) {
+    (void)ctx, (void)m;
+    if (work != 0 || part != 3) return 0;
+    t[0] = 1000, t[1] = 500, t[2] = 0;
+    return 2;
+}
+
 /* Super_set and Super_on with a body part (Sup_no bit 7): the part's place and turn from the host, and
  * the whole body when the host can't say. */
 static void test_super_parts(void) {
@@ -2569,6 +2577,11 @@ static void test_super_parts(void) {
     pe_re_scd_run(room, &flags, NULL, &bare);
     CHECK(pe_re_scd_world(&bare, 2, &x, &y, &z, NULL) && x == 1000 && y == 100 && z == 0);
     CHECK(bare.works[3][PE_RE_MEMBER_POS_X] == 1100 && bare.works[3][PE_RE_MEMBER_POS_Y] == 0);
+    static PeReScdRun placed;                                          /* the place alone */
+    memset(&placed, 0, sizeof placed);
+    const PeReScdHost place_only = {.part_matrix = stub_part_place};
+    pe_re_scd_run(room, &flags, &place_only, &placed);
+    CHECK(pe_re_scd_world_rot(&placed, 2, &x, &y, &z, &rx, &ry, &rz) && x == 1000 && y == 600 && z == 0 && rx == 0);
     free(room);
     printf("ok: works ride body parts where the host can place them\n");
 }
