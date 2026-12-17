@@ -1476,7 +1476,7 @@ static void test_actor_looks(void) {
     CHECK(pe_re_scd_world(&run, 2, &x, &y, &z, &dir) && x == 1000 && y == 0 && z == -100 && dir == 0x800);
     CHECK(lk->nparts == 1 && lk->part_edit[0].work == 2 && lk->part_edit[0].part == 3 &&
           lk->part_edit[0].field == 5 && lk->part_edit[0].value == 0x1234);
-    CHECK(lk->neck[2].set && lk->neck[2].mode == 5 && lk->neck[2].point[0] == 1 && lk->neck[2].point[1] == -0x8000 &&
+    CHECK(lk->neck[2].set && lk->neck[2].flags == (0x80 | 4) && lk->neck[2].point[0] == 1 && lk->neck[2].point[1] == -0x8000 &&
           lk->neck[2].attr == 0x1122);
     CHECK(lk->shadow[2].set && lk->shadow[2].rgb[2] == 30 && lk->shadow[2].half_x == 0x100 &&
           lk->shadow[2].half_z == 0x80 && lk->shadow[2].off_x == 4 && lk->shadow[2].off_z == -4);
@@ -1502,7 +1502,7 @@ static void test_actor_looks(void) {
         PeReScdRun *r = &run;
         memset(r->looks.super, 0, sizeof r->looks.super);
         memset(&r->looks.neck[2], 0, sizeof r->looks.neck[2]);
-        r->looks.neck[2].set = 1, r->looks.neck[2].mode = 1;
+        r->looks.neck[2].set = 1, r->looks.neck[2].flags = 0x80 | 4;   /* Plc_neck COORD */
         r->looks.neck[2].point[0] = 1000, r->looks.neck[2].point[1] = -2600, r->looks.neck[2].point[2] = -1000;
         CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == 512 && pitch == 0);   /* 45 deg left */
         CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 512, &yaw, &pitch) == 0 && yaw == 0);           /* already facing */
@@ -1510,9 +1510,9 @@ static void test_actor_looks(void) {
         CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && (yaw == PE_RE_NECK_YAW_MAX || yaw == -PE_RE_NECK_YAW_MAX));
         r->looks.neck[2].point[0] = 1000, r->looks.neck[2].point[1] = 0;                     /* at the feet: down */
         CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == 0 && pitch == PE_RE_NECK_PITCH_MAX);
-        r->looks.neck[2].mode = 0;                                                            /* front */
+        r->looks.neck[2].flags = 0x80 | 0x10 | 2;                                             /* front */
         CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) == 0 && yaw == 0 && pitch == 0);
-        r->looks.neck[2].mode = 5;                                                            /* trace */
+        r->looks.neck[2].flags = 0x80 | 4;                                                    /* trace */
         r->looks.neck[2].point[0] = 0, r->looks.neck[2].point[1] = -0x8000, r->looks.neck[2].point[2] = 0;
         r->works[0][PE_RE_MEMBER_POS_X] = 0, r->works[0][PE_RE_MEMBER_POS_Y] = 0, r->works[0][PE_RE_MEMBER_POS_Z] = 2000;
         CHECK(pe_re_scd_neck(r, 2, 0, 0, 0, 0, &yaw, &pitch) && yaw == -PE_RE_NECK_YAW_MAX && pitch == 0);
@@ -1528,7 +1528,7 @@ static void test_actor_looks(void) {
         int x, y, z, dir;
         CHECK(pe_re_scd_world(r, 2, &x, &y, &z, &dir));
         memset(&r->looks.neck[2], 0, sizeof r->looks.neck[2]);
-        r->looks.neck[2].set = 1, r->looks.neck[2].mode = 2, r->looks.neck[2].flags = 0x80 | 8;   /* an angle */
+        r->looks.neck[2].set = 1, r->looks.neck[2].flags = 0x80 | 8;   /* an angle */
         r->looks.neck[2].point[1] = 0x180, r->looks.neck[2].attr = 0x2040;                       /* 0x40 a frame */
         pe_re_scd_neck_step(r, 2);
         CHECK(pe_re_scd_neck_turn(r, 2, &yaw, &pitch) && yaw == 0x40 && pitch == 0);

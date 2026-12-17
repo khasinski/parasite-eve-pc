@@ -41,6 +41,9 @@ typedef struct
     SHORT Atw_x, Atw_z;                // attack box offset
 } AT_DATA;
 
+/* EM_SUB.H PARTS_W. HOST: only Free[6], part 8's (the neck's) turn speeds, which Plc_neck sets */
+typedef struct PARTS_W { USHORT Free[7]; } PARTS_W;
+
 /* EM_SUB.H ENEMY_WORK. HOST: the fields the scripts reach (SCENARIO.H's 44 MEMBER_ numbers), in RE2's
  * order, with the byte each byte field runs into kept beside it: Member_calc works on a SHORT at the
  * member's address, so Routine_3 runs into Id, Id into Sc_id, At_sce_no into Work_no, nFloor into
@@ -81,8 +84,8 @@ typedef struct
     SHORT Spd_z;                       // speed, z
     UCHAR In_screen;                   // HOST: not kept
     UCHAR Model_Tex_type;              // HOST: not kept
-    UCHAR Move_no;                     // HOST: not kept
-    UCHAR Move_cnt;                    // HOST: not kept
+    UCHAR Move_no;                     // HOST: given to RE-Play's motion (PeReSceHost.motion)
+    UCHAR Move_cnt;                    // HOST: given to RE-Play's motion
     UCHAR Hokan_flg;                   // interpolation flag
     UCHAR Mplay_flg;                   // HOST: not kept
     USHORT Status_flg;                 // status bits
@@ -99,7 +102,16 @@ typedef struct
     SHORT Sce_free3;                   // script scratch word 3
     SHORT Spl_flg;                     // HOST: not kept
     SHORT Parts0_pos_y;                // part 0's y
-    ULONG Free[2];                     // HOST: RE2's Free[18]; Free[1] is kept
+    ULONG Free[3];                     // HOST: RE2's Free[18]; Free[1] is kept, Free[2] isn't
+    SHORT Life;                        // HOST: not kept (the partner's is in the flags' work words)
+    SHORT Max_life;                    // HOST: not kept
+    SHORT Neck_point_x;                // neck target point, x (HOST: PeReScdRun.looks.neck)
+    SHORT Neck_point_y;                // neck target point, y
+    SHORT Neck_point_z;                // neck target point, z
+    PARTS_W* pSin_parts_ptr;           // HOST: Parts_view; part 8's Free[6] is looks.neck's attr
+    ULONG* pEnemy_neck;                // HOST: not kept
+    UCHAR Neck_flg;                    // neck-rotation mode bits (HOST: looks.neck's flags)
+    UCHAR Set_flg_no;                  // HOST: given to RE-Play's motion
 } ENEMY_WORK;
 
 /* the neighbours Member_calc's SHORT reaches, as RE2 lays them out */
@@ -162,8 +174,10 @@ static struct
     {
         SHORT* pF_atari;
         SHORT* Sce_work;
+        SHORT* Dummy;                  // HOST: Dummy[0], the partner's life, is the flags' SPL_LIFE work word
         UCHAR Cut_no;                  // HOST: PeReScdRun.camera, set for each command
     } SaveData;
+    struct { ULONG Be_flg; } Player;   // HOST: only its address (Splc_ret's neck target)
     ULONG Key;                         // HOST: PeReSceHost.key
     ULONG Key_trg;                     // HOST: PeReSceHost.key_trg
     ULONG Status_flg;                  // HOST: while G_status_load holds it (the STATUS flag group)
@@ -181,7 +195,38 @@ static struct
 #define STAT_CAM_LOCK               (1UL << 8)   // Camera Lock On/Off
 #define STAT_MIRROR_MATRIX          (1UL << 16)  // Mirror Matrix On/Off (Mirror Reflection)
 
+#define STAT_SUB_PLAYER             (1UL << 28)  // Partner On/Off
+
+/* EM_SUB.H */
+#define SCE_FLG_HOLD_STEP   (1UL << 2)   // holds the current sub-player movement step
+#define NECK_FLG_LOCK_BODY_YAW   (1UL << 1)  // lock yaw to the body's facing direction
+#define NECK_FLG_CUSTOM_TARGET   (1UL << 2)  // aim at the explicit Neck_point_x/y/z point
+#define NECK_FLG_FIXED_ANGLE     (1UL << 3)  // use a fixed yaw/pitch taken from Neck_point_y/z
+#define NECK_FLG_FREEZE_PITCH    (1UL << 4)  // freeze pitch at the joint's current Cdir_z
+#define NECK_FLG_PITCH_TURN_AWAY (1UL << 5)  // one-shot pitch turn-away (a nod)
+#define NECK_FLG_YAW_TURN_AWAY   (1UL << 6)  // one-shot yaw turn-away (a shake)
+#define NECK_FLG_SCE_SPEED       (1UL << 7)  // use the cutscene turn-rate tables
+
+/* SPL_TBL.H Subpl_walk, Subpl_run, Subpl_back, Subpl_ato, Subpl_dir. HOST: SPL_TBL.H isn't in the
+ * decompilation; these are RE-Play's tables (pe_re_scd.c, studied from bio2-ds), 32 rows */
+#define Subpl_walk pe_re_subpl_walk
+#define Subpl_run pe_re_subpl_run
+#define Subpl_back pe_re_subpl_back
+#define Subpl_ato pe_re_subpl_ato
+#define Subpl_dir pe_re_subpl_dir
+
 /* SCENARIO.H */
+#define PLC_FORWARD       4 // walk/run forward
+#define PLC_RUN           5 // run
+#define PLC_BACKWARD      7 // walk backward
+#define PLC_BACKWARD_SLOW 8 // walk backward, slow
+#define PLC_NECK_FRONT 0 // face front
+#define PLC_NECK_COORD 1 // aim at a coordinate
+#define PLC_NECK_ANGLE 2 // aim at an angle
+#define PLC_NECK_YES   3 // nod yes
+#define PLC_NECK_NO    4 // shake no
+#define PLC_NECK_TRACE 5 // track target
+#define PLC_NECK_AUTO  6 // automatic
 #define PLC_FLG_OR    0 // or
 #define PLC_FLG_EQUAL 1 // equal
 #define PLC_FLG_XOR   2 // xor
@@ -276,14 +321,40 @@ static INT Em_slot(const ENEMY_WORK* pW) {
 
 /* The work's 44 members into its view, as Member_set_branch sets them (MEMBER_SPD_X_BYTE is Spd_x's
  * low byte, kept in MEMBER_SPD_X's slot) */
+static PARTS_W Parts_view[PE_RE_LOOK_ACTORS + 1][9];   /* the last for a work with no neck kept */
+
 static VOID Em_load(ENEMY_WORK* pW) {
     const INT Slot = Em_slot(pW);
-    if (Slot < 0) { memset(Em_none, 0, sizeof *Em_none); return; }
+    if (Slot < 0) {
+        memset(Em_none, 0, sizeof *Em_none);
+        Em_none->pSin_parts_ptr = Parts_view[PE_RE_LOOK_ACTORS];
+        return;
+    }
     if (Em_loaded[Slot]) return;
     memset(pW, 0, sizeof *pW);
     for (ULONG m = 0; m < PE_RE_MEMBERS; m++)
         if (m != MEMBER_SPD_X_BYTE) Member_set_branch(pW, m, S.s->run->works[Slot][m]);
+    /* the neck: RE-Play keeps it for the player, the partner and the 16 enemies (looks.neck) */
+    pW->pSin_parts_ptr = Parts_view[Slot < PE_RE_LOOK_ACTORS ? Slot : PE_RE_LOOK_ACTORS];
+    memset(pW->pSin_parts_ptr, 0, sizeof Parts_view[0]);
+    if (Slot < PE_RE_LOOK_ACTORS) {
+        const __typeof__(S.s->run->looks.neck[0])* nk = &S.s->run->looks.neck[Slot];
+        pW->Neck_flg = nk->flags;
+        pW->Neck_point_x = nk->point[0], pW->Neck_point_y = nk->point[1], pW->Neck_point_z = nk->point[2];
+        pW->pSin_parts_ptr[8].Free[6] = nk->attr;
+    }
     Em_loaded[Slot] = 1;
+}
+
+/* The neck back to looks.neck when a command changed it (it then counts as set by the scripts) */
+static VOID Em_neck_keep(INT Slot) {
+    const ENEMY_WORK* pW = &Em_work[Slot];
+    __typeof__(S.s->run->looks.neck[0])* nk = &S.s->run->looks.neck[Slot];
+    const USHORT Attr = pW->pSin_parts_ptr[8].Free[6];
+    if (nk->flags == pW->Neck_flg && nk->point[0] == pW->Neck_point_x && nk->point[1] == pW->Neck_point_y &&
+        nk->point[2] == pW->Neck_point_z && nk->attr == Attr) return;
+    nk->set = 1, nk->flags = pW->Neck_flg, nk->attr = Attr;
+    nk->point[0] = pW->Neck_point_x, nk->point[1] = pW->Neck_point_y, nk->point[2] = pW->Neck_point_z;
 }
 
 /* And back, as Load_member_branch reads them: a byte member 0-255, a USHORT one 0-65535 (kept as
@@ -293,6 +364,7 @@ static VOID Em_flush(VOID) {
         if (!Em_loaded[Slot]) continue;
         for (ULONG m = 0; m < PE_RE_MEMBERS; m++)
             if (m != MEMBER_SPD_X_BYTE) S.s->run->works[Slot][m] = (int16_t)Load_member_branch(&Em_work[Slot], m);
+        if (Slot < PE_RE_LOOK_ACTORS) Em_neck_keep(Slot);
         Em_loaded[Slot] = 0;
     }
 }
@@ -548,6 +620,7 @@ static int Sce_begin(const PeReSce* s) {
     if (S.procs * 2 > s->cscd_len) S.procs = 0;
     G.SaveData.pF_atari = s->flags->work;
     G.SaveData.Sce_work = s->flags->work + 4;
+    G.SaveData.Dummy = s->flags->work + PE_RE_WORK_SPL_LIFE;
     G.Key = s->host ? s->host->key : 0;
     G.Key_trg = s->host ? s->host->key_trg : 0;
     G.Scrl_y = s->run->looks.scroll_y;
@@ -773,6 +846,8 @@ typedef struct { UCHAR Dummy[2]; USHORT Cmd_word; SHORT Imm; } SCE_CALC_REC;
 typedef struct { UCHAR Dummy[2]; USHORT D0; UCHAR Dummy1[2]; USHORT Bit; SHORT vx, vy, vz; USHORT dir_y; } SCE_ESPR2_REC;
 typedef struct { UCHAR Dummy[2]; USHORT D0; UCHAR Dummy1[2]; USHORT Bit; SHORT vx, vy, vz; SHORT Svec2[3]; SHORT dir_y; } SCE_ESPR3D_REC;
 typedef struct { UCHAR Dummy[2]; USHORT D0; UCHAR Dummy1[2]; USHORT Bit; SHORT vx, vy, vz; SHORT Svec2[3]; USHORT dir_y; } SCE_ESPR3D2_REC;
+typedef struct { UCHAR Dummy[4]; SHORT Dest_x; SHORT Dest_z; } SCE_PLC_DEST_REC;
+typedef struct { UCHAR Dummy[2]; SHORT Px; SHORT Py; SHORT Pz; USHORT Attr; } SCE_PLC_NECK_REC;
 #pragma pack(pop)
 
 /* SCE1.C */
@@ -2492,6 +2567,214 @@ ULONG Plc_gun_eff(SCE_TASK* pSce)
     return 1;
 }
 
+ULONG Plc_motion(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    ENEMY_WORK* pEm;    // work being commanded
+    UINT Move_no;    // motion number (record +2)
+    USHORT Flg;    // initial Sce_flg value (record +3)
+    UINT Mode;    // routine selector (record +1)
+
+    pData = pSce->Data;
+    pEm = pSce->pWork;
+    // reads the three record bytes before the first store, and reloads pSce->Data for the advance
+    Move_no = pData[2];
+    Flg = pData[3];
+    Mode = pData[1];
+    pEm->Move_cnt = 0;
+    pEm->Sce_free0 = 0;
+    pEm->Sce_free1 = 0;
+    *(ULONG*)&pEm->Routine_0 = (Mode << 8) | 4; // stores the four Routine bytes as one word
+    pEm->Move_no = Move_no;
+    pEm->Sce_flg = Flg;
+    pSce->Data += 4;
+    return 1;
+}
+
+ULONG Plc_dest(SCE_TASK* pSce)
+{
+    UCHAR* pData;    // script record being decoded (pSce->Data)
+    ENEMY_WORK* pEm;    // work being commanded
+    UINT Id;    // work Id; selects the Subpl speed table row
+    UINT Mode;    // movement routine (record +2)
+    UINT Rout;    // new Routine word
+    UCHAR Set_no;    // flag number stored into Set_flg_no (record +3)
+
+    pEm = pSce->pWork;
+    pData = pSce->Data;
+    Id = (UINT)pEm->Id;
+    Mode = (UINT)pData[2];
+    if (((pEm->Sce_flg & SCE_FLG_HOLD_STEP) == 0) || (pEm->Routine_1 != Mode))
+    {
+        Rout = (Mode << 8) | 4;
+        *(ULONG*)&pEm->Routine_0 = Rout; // stores the four Routine bytes as one word
+    }
+    // HOST: RE2 reads past its tables for an Id with no row (0x10-0x3F, 0x60 up); Sce_free0 stays
+    if ((Id < 0x10 ? Id + 0x10 : Id - 0x40) >= 32) goto No_row;
+    if (Id < 0x10)
+    {
+        switch (Mode)
+        {
+        case PLC_FORWARD:
+        case 0x12:
+            pEm->Sce_free0 = (USHORT)Subpl_walk[Id + 0x10][1];
+            break;
+        case PLC_RUN:
+            pEm->Sce_free0 = (USHORT)Subpl_run[Id + 0x10][1];
+            break;
+        case PLC_BACKWARD:
+            pEm->Sce_free0 = (USHORT)Subpl_back[Id + 0x10][1];
+            break;
+        case PLC_BACKWARD_SLOW:
+            pEm->Sce_free0 = (USHORT)Subpl_ato[Id + 0x10][1];
+            break;
+        case 9:
+            pEm->Sce_free0 = (USHORT)Subpl_dir[Id + 0x10][1];
+            break;
+        }
+    }
+    else
+    {
+        switch (Mode)
+        {
+        case PLC_FORWARD:
+        case 0x12:
+            pEm->Sce_free0 = (USHORT)Subpl_walk[Id - 0x40][1];
+            break;
+        case PLC_RUN:
+            pEm->Sce_free0 = (USHORT)Subpl_run[Id - 0x40][1];
+            break;
+        case PLC_BACKWARD:
+            pEm->Sce_free0 = (USHORT)Subpl_back[Id - 0x40][1];
+            break;
+        case PLC_BACKWARD_SLOW:
+            pEm->Sce_free0 = (USHORT)Subpl_ato[Id - 0x40][1];
+            break;
+        case 9:
+            pEm->Sce_free0 = (USHORT)Subpl_dir[Id - 0x40][1];
+            break;
+        }
+    }
+No_row:
+    Set_no = pData[3];
+    pEm->Sce_flg = 0;
+    pEm->Sce_free1 = 0;
+    pEm->Set_flg_no = Set_no;
+    pEm->Dest_x = ((SCE_PLC_DEST_REC*)pData)->Dest_x;
+    pEm->Dest_z = ((SCE_PLC_DEST_REC*)pData)->Dest_z;
+    pEm->Sce_free2 = pEm->Dest_x;
+    pEm->Sce_free3 = pEm->Dest_z;
+    pSce->Data = pData + 8;
+    return 1;
+}
+
+ULONG Plc_neck(SCE_TASK* pSce)
+{
+    ENEMY_WORK* pEm;    // work being commanded
+    PARTS_W* pParts;    // part 8 (neck) of the work
+    ULONG Mode;    // neck mode (record +1)
+    LONG Px;    // neck target x, or work type for PLC_NECK_TRACE
+    LONG Py;    // neck target y, or enemy number for PLC_NECK_TRACE
+    LONG Pz;    // neck target z
+    LONG Attr;    // part-8 attribute halfword, sign-extended
+
+    pEm = pSce->pWork;
+    Mode = pSce->Data[1];
+    pParts = pEm->pSin_parts_ptr + 8;
+    pEm->Neck_flg = NECK_FLG_SCE_SPEED;
+    Px = ((SCE_PLC_NECK_REC*)pSce->Data)->Px;
+    Py = ((SCE_PLC_NECK_REC*)pSce->Data)->Py;
+    Pz = ((SCE_PLC_NECK_REC*)pSce->Data)->Pz;
+    // the USHORT field is read through a SHORT lvalue, so it stays sign-extended
+    Attr = *(SHORT*)&((SCE_PLC_NECK_REC*)pSce->Data)->Attr;
+
+    // case bodies are laid out as FRONT, ANGLE, YES, NO, COORD/TRACE, AUTO
+    switch (Mode)
+    {
+    case PLC_NECK_FRONT:
+        pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
+        break;
+    case PLC_NECK_ANGLE:
+        pEm->Neck_flg |= NECK_FLG_FIXED_ANGLE;
+        break;
+    case PLC_NECK_YES:
+        pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FIXED_ANGLE | NECK_FLG_PITCH_TURN_AWAY;
+        break;
+    case PLC_NECK_NO:
+        pEm->Neck_flg |= NECK_FLG_FIXED_ANGLE | NECK_FLG_FREEZE_PITCH | NECK_FLG_YAW_TURN_AWAY;
+        break;
+    case PLC_NECK_COORD:
+    case PLC_NECK_TRACE:
+        pEm->Neck_flg |= NECK_FLG_CUSTOM_TARGET;
+        break;
+    case PLC_NECK_AUTO:
+        pEm->Neck_flg = 0;
+        break;
+    }
+    pEm->Neck_point_x = Px;
+    pEm->Neck_point_y = Py;
+    pEm->Neck_point_z = Pz;
+    if (Mode == PLC_NECK_TRACE)
+    {
+        // Px is a work type (Py the enemy number); convert it to a G.pEnemy[] index
+        switch (pEm->Neck_point_x)
+        {
+        case WORK_TYPE_PLAYER:
+            pEm->Neck_point_x = 0;
+            break;
+        case WORK_TYPE_SUB_PLAYER:
+            pEm->Neck_point_x = 1;
+            break;
+        default:
+            pEm->Neck_point_x = pEm->Neck_point_y + 2;
+            break;
+        }
+        pEm->Neck_point_y = -0x8000;
+    }
+    // stores the attribute halfword of part 8 as two bytes
+    ((UCHAR*)&pParts->Free[6])[0] = (UCHAR)Attr;
+    ((UCHAR*)&pParts->Free[6])[1] = (UCHAR)((ULONG)Attr >> 8);
+    pSce->Data += 10;
+    return 1;
+}
+
+ULONG Plc_ret(SCE_TASK* pSce)
+{
+    ENEMY_WORK* pEm;    // work being returned to its default routine
+
+    pEm = pSce->pWork;
+    *(UINT*)&pEm->Routine_0 = 0x1; // Routine_0 1, Routine_1 0, Routine_2 0, Routine_3 0, as one word store
+    if (pEm->Id < 0x10)
+    {
+        pEm->Type &= 0xFFF;
+    }
+    pEm->Neck_flg = 0;
+    pEm->Type &= 0xAFFF;
+    pSce->Data++;
+    return 1;
+}
+
+ULONG Plc_stop(SCE_TASK* pSce)
+{
+    ULONG Rout;    // current Routine word (four bytes read as one)
+
+    // reads and writes the four Routine bytes as one word
+    Rout = *(ULONG*)&pSce->pWork->Routine_0;
+    if (Rout == 0x1404)
+    {
+        // restore the saved routine word
+        *(ULONG*)&pSce->pWork->Routine_0 = pSce->R_no_bak;
+    }
+    else
+    {
+        // save the current routine word, then set the 0x1404 stop marker
+        pSce->R_no_bak = Rout;
+        *(ULONG*)&pSce->pWork->Routine_0 = 0x1404;
+    }
+    pSce->Data++;
+    return 1;
+}
+
 ULONG Plc_flg(SCE_TASK* pSce)
 {
     UCHAR* pData;    // script record being decoded (pSce->Data)
@@ -2543,6 +2826,54 @@ ULONG Plc_rot(SCE_TASK* pSce)
         break;
     }
     pSce->Data += 4;
+    return 1;
+}
+
+ULONG Plc_cnt(SCE_TASK* pSce)
+{
+    pSce->pWork->Move_cnt = pSce->Data[1];
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG Splc_ret(SCE_TASK* pSce)
+{
+    ENEMY_WORK* pEw;    // sub-player work
+
+    pEw = pSce->pWork;
+    *(UINT*)&pEw->Routine_0 = 0x1; // Routine_0 1, Routine_1 0, Routine_2 0, Routine_3 0, as one word store
+    pEw->pEnemy_neck = &G.Player.Be_flg;
+    pEw->Neck_flg = 0;
+    pEw->Type = (pEw->Type & 0xAFFF) | 0x400;
+    G_status_load();                                     // HOST
+    G.Status_flg |= STAT_SUB_PLAYER;
+    G_status_store();                                    // HOST
+    // Life is written before Max_life
+    pEw->Life = G.SaveData.Dummy[0];
+    pEw->Max_life = 200;
+    if ((pEw->Id == 0x45) || (pEw->Id == 0x4F))
+    {
+        *(USHORT*)&pEw->Free[2] &= 0xDFFF;
+    }
+    pSce->Data++;
+    return 1;
+}
+
+ULONG Splc_sce(SCE_TASK* pSce)
+{
+    ENEMY_WORK* pEw;    // sub-player work
+
+    pEw = pSce->pWork;
+    *(UINT*)&pEw->Routine_0 = 0x604; // Routine_0 4, Routine_1 6, Routine_2 0, Routine_3 0, as one word store
+    pEw->Neck_flg = NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH | NECK_FLG_SCE_SPEED;
+    pEw->pEnemy_neck = &pEw->Be_flg;
+    pEw->Type = (pEw->Type | 0x5000) & 0xFBFF;
+    G_status_load();                                     // HOST
+    G.Status_flg &= ~STAT_SUB_PLAYER;
+    G_status_store();                                    // HOST
+    pEw->Life = -1;
+    pEw->Max_life = -1;
+    pSce->Data++;
     return 1;
 }
 
@@ -2889,6 +3220,14 @@ static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =
     [PE_RE2_OP_CUT_OLD] = Cut_old,
     [PE_RE2_OP_CUT_AUTO] = Cut_auto,
     [PE_RE2_OP_CUT_BE_SET] = Cut_be_set,
+    [PE_RE2_OP_PLC_MOTION] = Plc_motion,
+    [PE_RE2_OP_PLC_DEST] = Plc_dest,
+    [PE_RE2_OP_PLC_NECK] = Plc_neck,
+    [PE_RE2_OP_PLC_RET] = Plc_ret,
+    [PE_RE2_OP_PLC_CNT] = Plc_cnt,
+    [PE_RE2_OP_PLC_STOP] = Plc_stop,
+    [PE_RE2_OP_SPLC_RET] = Splc_ret,
+    [PE_RE2_OP_SPLC_SCE] = Splc_sce,
     [PE_RE2_OP_AOT_SET] = Aot_set,
     [PE_RE2_OP_DOOR_AOT_SET] = Door_aot_set,
     [PE_RE2_OP_AOT_SET_4P] = Aot_set_4p,
@@ -3039,9 +3378,12 @@ static ULONG Sce_call(SCE_TASK* pSce) {
     Aot_load();
     const ULONG r = Sce_jmp_tbl[Code](pSce);
     Aot_keep();
+    const ENEMY_WORK* pEm = pSce->pWork;
+    const PeReSceMotion Motion = {Code, Em_slot(pEm), pEm->Move_no, pEm->Move_cnt, pEm->Set_flg_no};
     Em_flush();
     Light_keep();
     Vcut_keep();
+    if (S.s->host && S.s->host->motion) S.s->host->motion(S.s->host->ctx, &Motion);   /* RE-Play's motion follows */
     return Sce_sound(pSce) ? r : Sce_end(pSce);
 }
 

@@ -418,6 +418,15 @@ citations in line with it. The game itself is still Capcom's.
       run's zone slots that goes back through zone_set. Cut_replace, the Item sets,
       Aot_reset and Aot_on stay RE-Play's: they rewrite the zone and camera records in
       the script itself, which RE-Play's zone code reads from the importer instead.
+- [x] Fourth pass (2026-12-17): the eight player motion commands, 99 in all. Plc_motion,
+      Plc_dest, Plc_neck, Plc_ret, Plc_cnt, Plc_stop, Splc_ret and Splc_sce run as SCE2.C on
+      the work view, which now carries Life, the neck (Neck_flg, Neck_point, part 8's speeds
+      kept in the run's looks) and Set_flg_no. A new host hook, `motion`, then lets RE-Play's
+      own motion follow the fields they set: the clip, the walk to Dest_x/Dest_z with
+      Spl_sce04-09's steps, the stop, and the partner's idle. RE2 now writes an enemy's
+      Routine word on Plc_motion and the Type bits on Plc_ret, as the game does. The model set
+      commands stay RE-Play's for now: they need RE2's model memory (TMD, matrices, shadow work),
+      which RE-Play keeps in its own look tables.
 - [ ] Move the rest of the commands to RE2's own functions, Mr. X and the Alligator last.
       Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
       pool of 96 and all 96 ESP_R.C move routines are ported in

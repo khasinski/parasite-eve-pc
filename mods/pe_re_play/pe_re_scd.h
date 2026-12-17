@@ -121,6 +121,11 @@ PeReZombieMode pe_re_zombie_mode(unsigned type, int routine);
  * (they lie in Pri_be_flg's place, which RE-Play keeps as flags). STATE bit 0 is Dummy1[1] bit 0
  * (poisoned), bit 15 says LIFE has been set (a save from before this reads as a new game's 200). */
 #define PE_RE_WORK_SPL_LIFE 0xFE
+
+/* SPL_TBL.H's sub-player speed tables as RE-Play has them (speed, turn) by row: Id - 0x40 for people,
+ * Id + 0x10 for the players (pe_re_scd.c) */
+extern const uint8_t (*const pe_re_subpl_walk)[2], (*const pe_re_subpl_run)[2], (*const pe_re_subpl_back)[2],
+                     (*const pe_re_subpl_ato)[2], (*const pe_re_subpl_dir)[2];
 #define PE_RE_WORK_SPL_STATE 0xFF
 #define PE_RE_SPL_MAX_LIFE 200                 /* SCE2.C Splc_ret, Evt_next2; TITLE.C's new game */
 
@@ -324,7 +329,7 @@ typedef struct {
     int16_t super[PE_RE_WORKS];                /* Super_set: the work's parent, 0x100 | Sup_val, 0 none */
     /* Plc_neck: the record, then EM_SUB.C Rot_neck's state, stepped each frame: Neck_flg, the point
      * (its scratch for nodding and shaking), and the head's turn from the body (N_rot_y, N_rot_z) */
-    struct { uint8_t set, mode, flags; int16_t point[3]; uint16_t attr; int16_t turn_y, turn_z; } neck[PE_RE_LOOK_ACTORS];
+    struct { uint8_t set, flags; int16_t point[3]; uint16_t attr; int16_t turn_y, turn_z; } neck[PE_RE_LOOK_ACTORS];
     struct { uint8_t set, rgb[3]; int16_t half_x, half_z, off_x, off_z; } shadow[PE_RE_LOOK_ACTORS];   /* Kage_set */
     PeReColorCycle color_cycle[PE_RE_WORKS];   /* Obj_model_set's Cc_parts slot, Col_chg_set */
     PeRePartEdit part_edit[PE_RE_PART_EDITS];  /* Parts_set, the latest per (work, part, field) */
@@ -475,7 +480,7 @@ int pe_re_scd_world(const PeReScdRun *run, int work, int *x, int *y, int *z, int
 int pe_re_scd_world_rot(const PeReScdRun *run, int work, int *x, int *y, int *z, int *rx, int *ry, int *rz);
 
 /* Plc_neck for `work` standing at (x, y, z) facing `dir`: where its head aims, as a turn from the body
- * within the neck's limits (EM_SUB.C Neck_Dir_ZY). Only modes 1 (a point) and 5 (a work: its eyes)
+ * within the neck's limits (EM_SUB.C Neck_Dir_ZY). Only Plc_neck's COORD and TRACE (NECK_FLG_CUSTOM_TARGET: a point, or a work's eyes)
  * aim at something; 1 when the aim turns the head. */
 int pe_re_scd_neck(const PeReScdRun *run, int work, int x, int y, int z, int dir, int16_t *yaw, int16_t *pitch);
 /* The head's turn now, as EM_SUB.C Rot_neck steps it each frame toward the aim (or the mode's own

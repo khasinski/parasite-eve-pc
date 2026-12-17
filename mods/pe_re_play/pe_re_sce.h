@@ -15,6 +15,15 @@
 #include "pe_re_scd.h"
 #include "pe_re_esp.h"
 
+/* What RE2's player motion commands (Plc_motion, Plc_dest, Plc_cnt, Plc_stop, Plc_ret, Splc_ret,
+ * Splc_sce) leave in a work beyond the fields RE-Play keeps; RE-Play's motion plays it. Sent after
+ * every command run here, with the work's fields already written back. */
+typedef struct PeReSceMotion {
+    unsigned code;                             /* the command */
+    int work;                                  /* its work (PeReScdRun.works), -1 none */
+    uint8_t move_no, move_cnt, set_flg_no;     /* ENEMY_WORK Move_no, Move_cnt, Set_flg_no */
+} PeReSceMotion;
+
 typedef struct PeReSceHost {
     void *ctx;
     /* RE-Play's own handler for a command not in the table: 0 false (a condition), 1 go on, 2 yield */
@@ -28,6 +37,7 @@ typedef struct PeReSceHost {
     uint32_t key, key_trg;                     /* G.Key, G.Key_trg: the keys held, and pressed this frame */
     void (*rnd)(void *ctx);                    /* SCE0.C Sce_rnd_set: rolls Sce_random (Sce.Random_base is RE-Play's) */
     void (*aot)(void *ctx, unsigned id, uint32_t at);  /* G.Sce_aot[id] now points at the zone record at `at` */
+    void (*motion)(void *ctx, const PeReSceMotion *m); /* see PeReSceMotion */
 } PeReSceHost;
 
 typedef struct PeReSce {

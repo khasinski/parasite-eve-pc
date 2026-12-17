@@ -168,6 +168,16 @@ static const uint8_t k_turn[32] = {
     0x20, 0x58, 0x20, 0x58, 0x58, 0x50, 0x58, 0x58, 0x58, 0x58, 0x20, 0, 0, 0, 0, 0x50,
     0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x58, 0x50};
 
+static const uint8_t k_dir[32][2] = {   /* Subpl_dir: k_turn as SPL_TBL.H's [row][1] */
+    {0, 0x20}, {0, 0x58}, {0, 0x20}, {0, 0x58}, {0, 0x58}, {0, 0x50}, {0, 0x58}, {0, 0x58},
+    {0, 0x58}, {0, 0x58}, {0, 0x20}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0x50},
+    {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x60},
+    {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x60}, {0, 0x58}, {0, 0x50}};
+/* SPL_TBL.H's names for them (pe_re_scd.h), for RE2's Plc_dest (pe_re_sce.c); k_side is Subpl_ato */
+const uint8_t (*const pe_re_subpl_walk)[2] = k_walk, (*const pe_re_subpl_run)[2] = k_run,
+              (*const pe_re_subpl_back)[2] = k_back, (*const pe_re_subpl_ato)[2] = k_side,
+              (*const pe_re_subpl_dir)[2] = k_dir;
+
 /* Plc_dest's speed and turn for a mode (SCE2.C, SPL_SCE.C): 0 when the row or mode has none. */
 static int retail_walk(PeReActorDestination *d, int row) {
     if (row < 0 || row >= 32) return 0;
@@ -718,108 +728,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         vm->run->sca_changed = 1;
         t->pc += n;
         return CONTINUE;
-    case OP_PLC_MOTION:   /* SCE2.C Plc_motion */
-        /* SCE2.C Plc_motion takes any mode (Routine_1); here the other modes only for people (0x40 up),
-         * whose scripted move clears Type bit 0x200 when it's played (enemy_standins) */
-        if ((t->work == 0 || t->work == 1) && clip_mode_ok(ins[1])) {   /* the player, the partner: Spl_Scenario */
-            vm->run->pl_motion[t->work] = scripted_clip(ins, 1);
-            *member(vm, t, PE_RE_MEMBER_SCE_FLAGS) = ins[3];
-            *member(vm, t, PE_RE_MEMBER_SCE_FREE0) = *member(vm, t, PE_RE_MEMBER_SCE_FREE1) = 0;
-            *member(vm, t, PE_RE_MEMBER_ROUTINE0) = 4, *member(vm, t, PE_RE_MEMBER_ROUTINE1) = ins[1];
-            *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 1) = *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 2) = 0;
-            vm->run->actor_stopped[t->work] = 0;
-            vm->run->arrived[t->work] = 0;
-            if (t->work == 0) vm->run->player_dest.moving = 0;      /* the clip replaces a walk (Routine_1) */
-            else vm->run->partner_dest = (PeReActorDestination){0};
-            t->pc += n;
-            return CONTINUE;
-        }
-        if (!enemy_work(t->work) || (ins[1] && (uint16_t)*member(vm, t, PE_RE_MEMBER_ID) < 0x40) || !clip_mode_ok(ins[1]))
-            goto unsupported;
-        vm->run->scene[t->work - 2] = scripted_clip(ins, (uint16_t)*member(vm, t, PE_RE_MEMBER_ID) >= 0x40);
-        *member(vm, t, PE_RE_MEMBER_SCE_FLAGS) = ins[3];
-        *member(vm, t, PE_RE_MEMBER_SCE_FREE0) = *member(vm, t, PE_RE_MEMBER_SCE_FREE1) = 0;   /* as the game; its
-                                                            * Routine word (4, mode) stays the stand-ins' here */
-        vm->run->actor_stopped[t->work] = 0;
-        vm->run->arrived[t->work] = 0;
-        vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
-        t->pc += n;
-        return CONTINUE;
-    case OP_PLC_CNT:   /* SCE2.C Plc_cnt */
-        if (t->work == 0 || t->work == 1) {
-            if (!vm->run->pl_motion[t->work].direct) goto unsupported;
-            vm->run->pl_motion[t->work].start_frame = ins[1];
-            vm->run->pl_motion[t->work].elapsed = 0;
-            t->pc += n;
-            return CONTINUE;
-        }
-        if (!enemy_work(t->work) || !vm->run->scene[t->work - 2].direct) goto unsupported;
-        vm->run->scene[t->work - 2].start_frame = ins[1];
-        vm->run->scene[t->work - 2].elapsed = 0;
-        t->pc += n;
-        return CONTINUE;
-    case OP_PLC_STOP:   /* SCE2.C Plc_stop: any work's routine to 0x1404 and back, a toggle */
-        if (t->work < 0 || t->work >= PE_RE_WORKS) goto unsupported;
-        vm->run->actor_stopped[t->work] ^= 1;
-        t->pc += n;
-        return CONTINUE;
-    case OP_PLC_DEST: {                                    /* SCE2.C Plc_dest: actor routine, arrival flag, and two mode-specific operands */
-        PeReScdRun *r = vm->run;
-        const int16_t x = s16(ins + 4), z = s16(ins + 6);
-        const int partner = t->work == 1;
-        const int scenario_turn = ins[2] == PE_RE_DEST_TURN && (partner ||
-            (enemy_work(t->work) && (uint16_t)*member(vm, t, PE_RE_MEMBER_ID) >= 0x40));
-        if (t->work == 0 || scenario_turn || ((partner || enemy_work(t->work)) && walking_mode(ins[2]))) {
-            PeReActorDestination *dest = t->work == 0 ? &r->player_dest : partner ? &r->partner_dest : &r->enemy_dest[t->work - 2];
-            PeReSceneMotion *clip = partner ? &r->pl_motion[1] : t->work ? &r->scene[t->work - 2] : NULL;
-            *dest = (PeReActorDestination){.moving = 1, .owned = 1, .mode = ins[2], .arrival = (uint16_t)(ins[3] + 1), .x = x, .z = z};
-            const int id = (uint16_t)*member(vm, t, PE_RE_MEMBER_ID);
-            /* People (0x40 up), the partner and the player walk as RE2's scenario routine does (Subpl rows:
-             * Id + 0x10 under 0x10, Id - 0x40 for people); zombies keep the shared step. */
-            if (t->work == 0) retail_walk(dest, r->player_row ? r->player_row : -1);
-            else if (id >= 0x40) retail_walk(dest, id - 0x40);
-            else if (partner && id < 0x10) retail_walk(dest, id + 0x10);
-            *member(vm, t, PE_RE_MEMBER_DEST_X) = x;
-            *member(vm, t, PE_RE_MEMBER_DEST_Z) = z;
-            r->arrived[t->work] = 0;
-            r->actor_stopped[t->work] = 0;
-            pe_re_flag_set(vm->flags, 5, ins[3], 0);
-            if (clip && clip->direct) *clip = (PeReSceneMotion){0};
-            if (clip && dest->retail) {             /* Spl_sce04-09: the walk, or 07/08's back step */
-                *clip = walk_clip(dest->mode);
-                *member(vm, t, PE_RE_MEMBER_SCE_FLAGS) &= ~0x80;
-            }
-            if (t->work == 0) r->pl_motion[0] = (PeReSceneMotion){0};
-        } else if (t->work > 0) {
-            /* Keep legacy placement for destination modes without a movement routine. */
-            if (x || z) {
-                *member(vm, t, PE_RE_MEMBER_POS_X) = x;
-                *member(vm, t, PE_RE_MEMBER_POS_Z) = z;
-            }
-            r->arrived[t->work] = (uint16_t)(ins[3] + 1);
-        }
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_PLC_RET:                                       /* SCE2.C Plc_ret: back to normal: no more arrival flag */
-        if (t->work >= 0) {
-            vm->run->arrived[t->work] = 0;
-            vm->run->actor_stopped[t->work] = 0;
-        }
-        if (look_actor(t->work) >= 0) vm->run->looks.neck[t->work].flags = 0;   /* Neck_flg 0: the head comes back */
-        if (t->work == 0) release_player(vm->run);
-        if (t->work == 1) {                                /* Routine_0 1: Spl_Auto, which idles until it follows */
-            vm->run->partner_dest = (PeReActorDestination){0};
-            vm->run->partner_routine = vm->run->partner_step = 0;
-            vm->run->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
-            *member(vm, t, PE_RE_MEMBER_ROUTINE0) = 1, *member(vm, t, PE_RE_MEMBER_ROUTINE1) = 0;
-        }
-        if (enemy_work(t->work)) {
-            vm->run->enemy_dest[t->work - 2] = (PeReActorDestination){0};
-            if (vm->run->scene[t->work - 2].direct) vm->run->scene[t->work - 2] = (PeReSceneMotion){0};
-        }
-        t->pc += n;
-        return CONTINUE;
     case 0x7a:                                             /* parts_bomb */
     case 0x7b: {                                           /* parts_down */
         const unsigned part = ins[code == 0x7a ? 2 : 1];
@@ -891,22 +799,6 @@ static int step(Vm *vm, PeReScdTask *t) {
             r->actor_stopped[slot] = r->arrived[slot] = 0;
             em_set_work(w, ins);
             if (pe_re_scene_kind(ins[3])) w[PE_RE_MEMBER_ROUTINE0] = ins[3] == 0x2c ? 1 : 2;
-        }
-        t->pc += n;
-        return CONTINUE;
-    }
-    case OP_SPLC_RET: case OP_SPLC_SCE: {                  /* SCE2.C Splc_ret, Splc_sce: the work (the partner) back to */
-        const int back = code == OP_SPLC_RET;              /* following, or held by the scene: its routine 1, 0, 0, 0 or */
-        int16_t *type = member(vm, t, PE_RE_MEMBER_TYPE);   /* 4, 6, 0, 0, its Type bits, and STAT_SUB_PLAYER */
-        *member(vm, t, PE_RE_MEMBER_ROUTINE0) = back ? 1 : 4;
-        *member(vm, t, PE_RE_MEMBER_ROUTINE1) = back ? 0 : 6;
-        *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 1) = *member(vm, t, PE_RE_MEMBER_ROUTINE1 + 2) = 0;
-        *type = (int16_t)(back ? ((uint16_t)*type & 0xAFFF) | 0x400 : ((uint16_t)*type | 0x5000) & 0xFBFF);
-        pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, back);   /* bit 28 */
-        if (t->work == 1) {                                /* the partner stands in its idle loop until it moves */
-            vm->run->partner_routine = vm->run->partner_step = 0;
-            if (!vm->run->pl_motion[1].active || vm->run->pl_motion[1].routine)
-                vm->run->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);   /* Spl_sce06 / Aida_mv00 */
         }
         t->pc += n;
         return CONTINUE;
@@ -1129,26 +1021,6 @@ static int step(Vm *vm, PeReScdTask *t) {
         return CONTINUE;
     }
     case OP_RBJ_RESET: vm->run->looks.rbj_resets++; t->pc += n; return CONTINUE;   /* SCE1.C Rbj_reset: reloads the room objects (ROOM.C Replace_rdt) */
-    case OP_PLC_NECK: {                                    /* SCE2.C Plc_neck: where the work's head looks */
-        const int a = look_actor(t->work);                 /* (mode ins[1]: 0 front ... 5 trace, 6 auto) */
-        if (a >= 0) {
-            PeReLooks *lk = &vm->run->looks;
-            static const uint8_t mode_flags[7] = {         /* Neck_flg for modes 0-6, with SCE_SPEED */
-                NECK_SCE | NECK_LOCK_YAW | NECK_FREEZE_PITCH, NECK_SCE | NECK_TARGET, NECK_SCE | NECK_FIXED,
-                NECK_SCE | NECK_LOCK_YAW | NECK_FIXED | NECK_NOD, NECK_SCE | NECK_FIXED | NECK_FREEZE_PITCH | NECK_SHAKE,
-                NECK_SCE | NECK_TARGET, 0};
-            lk->neck[a].flags = ins[1] < 7 ? mode_flags[ins[1]] : NECK_SCE;
-            lk->neck[a].set = 1, lk->neck[a].mode = ins[1], lk->neck[a].attr = (uint16_t)le16(ins + 8);
-            for (int k = 0; k < 3; k++) lk->neck[a].point[k] = s16(ins + 2 + 2 * k);
-            if (ins[1] == 5) {                             /* PLC_NECK_TRACE: x a work type, y an enemy: as a */
-                const int x = lk->neck[a].point[0];        /* G.pEnemy index, y -0x8000 */
-                lk->neck[a].point[0] = (int16_t)(x == 1 ? 0 : x == 2 ? 1 : lk->neck[a].point[1] + 2);
-                lk->neck[a].point[1] = -0x8000;
-            }
-        }
-        t->pc += n;
-        return CONTINUE;
-    }
     case OP_KAGE_SET: {                                    /* SCE2.C Kage_set: a shadow's colour and size */
         const int a = look_actor(ins[1] == 1 ? 0 : ins[1] == 2 ? 1 : ins[1] == 3 ? work_slot(3, (int8_t)ins[2]) : -1);
         if (a >= 0) {
@@ -1231,10 +1103,107 @@ static void sce_rnd(void *ctx) { roll_random(((Vm *)ctx)->flags); }
 
 static void sce_aot(void *ctx, unsigned id, uint32_t at) { zone_set((Vm *)ctx, (uint8_t)id, at); }
 
+/* After RE2's own Plc_motion, Plc_dest, Plc_cnt, Plc_stop, Plc_ret, Splc_ret and Splc_sce have set the
+ * work's fields (pe_re_sce.c), RE-Play's motion follows them: the clip a work plays, its walk to a
+ * point, its stop. A motion RE-Play can't play is counted as skipped (the fields are still RE2's). */
+static void sce_motion(void *ctx, const PeReSceMotion *m) {
+    Vm *vm = ctx;
+    PeReScdRun *r = vm->run;
+    const int work = m->work;
+    if (work < 0 || work >= PE_RE_WORKS) return;
+    int16_t *w = r->works[work];
+    const unsigned mode = (uint8_t)w[PE_RE_MEMBER_ROUTINE1];
+    switch (m->code) {
+    case PE_RE2_OP_PLC_MOTION: {                                  /* Spl_Scenario's clip: mode -> bank, Sce_flg -> loop and speed */
+        const uint8_t rec[4] = { PE_RE2_OP_PLC_MOTION, (uint8_t)mode, m->move_no, (uint8_t)w[PE_RE_MEMBER_SCE_FLAGS] };
+        if ((work == 0 || work == 1) && clip_mode_ok(mode)) {
+            r->pl_motion[work] = scripted_clip(rec, 1);
+            r->actor_stopped[work] = 0;
+            r->arrived[work] = 0;
+            if (work == 0) r->player_dest.moving = 0;      /* the clip replaces a walk (Routine_1) */
+            else r->partner_dest = (PeReActorDestination){0};
+            return;
+        }
+        /* the other modes only for people (0x40 up), whose scripted move clears Type bit 0x200 when it's
+         * played (enemy_standins) */
+        if (!enemy_work(work) || (mode && (uint16_t)w[PE_RE_MEMBER_ID] < 0x40) || !clip_mode_ok(mode)) {
+            sce_skipped(vm, m->code);
+            return;
+        }
+        r->scene[work - 2] = scripted_clip(rec, (uint16_t)w[PE_RE_MEMBER_ID] >= 0x40);
+        r->actor_stopped[work] = 0;
+        r->arrived[work] = 0;
+        r->enemy_dest[work - 2] = (PeReActorDestination){0};
+        return;
+    }
+    case PE_RE2_OP_PLC_CNT: {                                     /* Move_cnt: the clip's start frame */
+        PeReSceneMotion *c = work < 2 ? &r->pl_motion[work] : enemy_work(work) ? &r->scene[work - 2] : NULL;
+        if (!c || !c->direct) { sce_skipped(vm, m->code); return; }
+        c->start_frame = m->move_cnt;
+        c->elapsed = 0;
+        return;
+    }
+    case PE_RE2_OP_PLC_STOP:                                      /* the routine word at 0x1404: held */
+        r->actor_stopped[work] = (uint8_t)(w[PE_RE_MEMBER_ROUTINE0] == 4 && mode == 0x14 &&
+                                           !w[PE_RE_MEMBER_ROUTINE1 + 1] && !w[PE_RE_MEMBER_ROUTINE1 + 2]);
+        return;
+    case PE_RE2_OP_PLC_DEST: {                                    /* a walk to Dest_x, Dest_z; Set_flg_no on arrival */
+        const int16_t x = w[PE_RE_MEMBER_DEST_X], z = w[PE_RE_MEMBER_DEST_Z];
+        const int partner = work == 1;
+        const int scenario_turn = mode == PE_RE_DEST_TURN && (partner ||
+            (enemy_work(work) && (uint16_t)w[PE_RE_MEMBER_ID] >= 0x40));
+        if (work == 0 || scenario_turn || ((partner || enemy_work(work)) && walking_mode(mode))) {
+            PeReActorDestination *dest = work == 0 ? &r->player_dest : partner ? &r->partner_dest : &r->enemy_dest[work - 2];
+            PeReSceneMotion *clip = partner ? &r->pl_motion[1] : work ? &r->scene[work - 2] : NULL;
+            *dest = (PeReActorDestination){.moving = 1, .owned = 1, .mode = (uint8_t)mode,
+                                           .arrival = (uint16_t)(m->set_flg_no + 1), .x = x, .z = z};
+            const int id = (uint16_t)w[PE_RE_MEMBER_ID];
+            /* People (0x40 up), the partner and the player walk as RE2's scenario routine does (Subpl rows:
+             * Id + 0x10 under 0x10, Id - 0x40 for people); zombies keep the shared step. */
+            if (work == 0) retail_walk(dest, r->player_row ? r->player_row : -1);
+            else if (id >= 0x40) retail_walk(dest, id - 0x40);
+            else if (partner && id < 0x10) retail_walk(dest, id + 0x10);
+            r->arrived[work] = 0;
+            r->actor_stopped[work] = 0;
+            pe_re_flag_set(vm->flags, 5, m->set_flg_no, 0);
+            if (clip && clip->direct) *clip = (PeReSceneMotion){0};
+            if (clip && dest->retail) *clip = walk_clip(dest->mode);   /* Spl_sce04-09: the walk, or 07/08's back step */
+            if (work == 0) r->pl_motion[0] = (PeReSceneMotion){0};
+        } else if (work > 0) {
+            /* RE-Play has no routine for this mode: the work is put at the point, and arrives */
+            if (x || z) w[PE_RE_MEMBER_POS_X] = x, w[PE_RE_MEMBER_POS_Z] = z;
+            r->arrived[work] = (uint16_t)(m->set_flg_no + 1);
+        }
+        return;
+    }
+    case PE_RE2_OP_PLC_RET:                                       /* back to normal: no more arrival flag */
+        r->arrived[work] = 0;
+        r->actor_stopped[work] = 0;
+        if (work == 0) release_player(r);
+        if (work == 1) {                                   /* Routine_0 1: Spl_Auto, which idles until it follows */
+            r->partner_dest = (PeReActorDestination){0};
+            r->partner_routine = r->partner_step = 0;
+            r->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
+        }
+        if (enemy_work(work)) {
+            r->enemy_dest[work - 2] = (PeReActorDestination){0};
+            if (r->scene[work - 2].direct) r->scene[work - 2] = (PeReSceneMotion){0};
+        }
+        return;
+    case PE_RE2_OP_SPLC_RET: case PE_RE2_OP_SPLC_SCE:                    /* the partner stands in its idle loop until it moves */
+        if (work == 1) {
+            r->partner_routine = r->partner_step = 0;
+            if (!r->pl_motion[1].active || r->pl_motion[1].routine)
+                r->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);   /* Spl_sce06 / Aida_mv00 */
+        }
+        return;
+    }
+}
+
 static PeReSce sce_of(Vm *vm, PeReSceHost *h, PeReEspHost *esp) {
     *esp = esp_host(vm);
     *h = (PeReSceHost){vm, sce_step, sce_voice, sce_talking, sce_matrix, sce_skipped, esp,
-                       vm->host ? vm->host->key : 0, vm->host ? vm->host->key_trg : 0, sce_rnd, sce_aot};
+                       vm->host ? vm->host->key : 0, vm->host ? vm->host->key_trg : 0, sce_rnd, sce_aot, sce_motion};
     return (PeReSce){.script = vm->rdt, .size = vm->size, .cscd = vm->run->sec[1], .cscd_len = vm->run->len[1],
                      .door = vm->door, .run = vm->run, .flags = vm->flags, .host = h, .budget = &vm->budget,
                      .task_budget = BUDGET_TASK};
@@ -2716,11 +2685,10 @@ int pe_re_scd_neck(const PeReScdRun *run, int work, int x, int y, int z, int dir
     *yaw = *pitch = 0;
     const int a = look_actor(work);
     if (!run || a < 0 || !run->looks.neck[a].set) return 0;
-    const int mode = run->looks.neck[a].mode;
     const int16_t *point = run->looks.neck[a].point;
     int tx, ty, tz;
-    if (mode != 1 && mode != 5) return 0;                  /* the other modes aim at no point */
-    if (mode == 5 || point[1] == -0x8000) {                /* trace a work: its eyes (0x15: its own) */
+    if (!(run->looks.neck[a].flags & NECK_TARGET)) return 0;   /* Plc_neck's COORD and TRACE aim at a point */
+    if (point[1] == -0x8000) {                             /* trace a work: its eyes (0x15: its own) */
         int d;
         if (point[0] == work || point[0] == 0x15) return 0;
         if (!pe_re_scd_world(run, point[0], &tx, &ty, &tz, &d) ||
