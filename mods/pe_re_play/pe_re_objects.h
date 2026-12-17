@@ -50,6 +50,17 @@ void pe_re_objects_reset(void);
 /* For the rules: the surface model `asset`'s cells, read from the import store once and kept until
  * pe_re_objects_reset. NULL when it can't be read or isn't a surface. */
 const PeReSurfaceCells *pe_re_objects_surface(const char *store, const char *asset, int cell);
+/* For the rules: the palette rows (counted from the model's first, as a host counts them) of model
+ * `asset`'s first triangle and first quad (-1: it has none), read from the store once and kept until
+ * pe_re_objects_reset. 0, or -1 when it can't be read. */
+typedef struct PeReModelRows {
+    char asset[PE_IMP_ID_MAX];
+    uint8_t read, ok;
+    int16_t first_tri, first_quad;
+} PeReModelRows;
+const PeReModelRows *pe_re_objects_model_rows(const char *store, const char *asset);
+/* Keep `r` as if read from the store (a game or a test that knows them). */
+void pe_re_objects_model_rows_keep(const PeReModelRows *r);
 /* Keep surface `c` (its asset named in it) as if read from the store: for a game or a test that makes a
  * surface's cells itself. */
 void pe_re_objects_surface_keep(const PeReSurfaceCells *c);

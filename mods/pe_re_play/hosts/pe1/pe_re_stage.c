@@ -227,6 +227,12 @@ typedef struct FieldModelSlot {
     PeImpModel model;
     struct FieldTexture *texture;
     unsigned first_page, first_palette;
+    /* A scene object whose colours swap: its texture held with extra palette rows after its own, row
+     * swap_from's 256 colours with the first 16 taken from block k (swap_rows of them); swap_model is
+     * `model` with those rows (it shares the rest) */
+    uint16_t (*swap_pal)[256];
+    PeImpModel swap_model;
+    int swap_from, swap_rows;
 } FieldModelSlot;
 static FieldModelSlot s_door_mesh[PE_RE_DOOR_MODELS];
 /* The room's scene objects (ReHost.set_scene_objects): each drawn from its catalog model, kept per key */
@@ -2592,6 +2598,7 @@ static void draw_shadows(RenderNativeTag *ordering, int slot, unsigned shade) {
 
 static void free_model_slot(FieldModelSlot *m) {
     if (m->texture) release_field_texture_slot(m->texture);
+    free(m->swap_pal);
     pe_imp_model_free(&m->model);
     memset(m, 0, sizeof *m);
 }
@@ -2641,10 +2648,38 @@ static const struct FieldTexture *model_slot_texture(FieldModelSlot *m, const ch
     if (!m->texture && !m->texture_failed) {
         char label[32];
         snprintf(label, sizeof label, "%s %d", what, i);
-        m->texture = upload_model_texture(&m->model, label);
+        m->texture = upload_model_texture(m->swap_pal ? &m->swap_model : &m->model, label);
         m->texture_failed = !m->texture;
     }
     return m->texture;
+}
+
+/* Get slot `m`'s swapped colours ready for object `o` (pe_re_scene_object.h): its texture held again
+ * with a palette row for each block, as many as texture memory's palette rows leave room for. The
+ * palette row of block `block` (counted as the texture's rows), or -1 when it isn't ready. */
+static int model_slot_swap_row(FieldModelSlot *m, const PeReSceneObject *o, unsigned block) {
+    const PeImpModel *model = &m->model;
+    const int from = (int)o->swap_row;
+    if (!model->pal || from >= (int)model->pal_rows) return -1;
+    int want = o->swap_blocks;
+    if (want > FIELD_CLUT_ROWS - (int)model->pal_rows) want = FIELD_CLUT_ROWS - (int)model->pal_rows;
+    if (want <= 0) return -1;
+    if (!m->swap_pal || m->swap_from != from || m->swap_rows != want) {
+        uint16_t (*pal)[256] = malloc(sizeof *pal * (model->pal_rows + (uint32_t)want));
+        if (!pal) return -1;
+        memcpy(pal, model->pal, sizeof *pal * model->pal_rows);
+        for (int k = 0; k < want; k++) {
+            memcpy(pal[model->pal_rows + k], model->pal[from], sizeof *pal);
+            memcpy(pal[model->pal_rows + k], &model->pal[from][16 * k], 16 * sizeof(uint16_t));
+        }
+        if (m->texture) release_field_texture_slot(m->texture);
+        m->texture = NULL, m->texture_failed = 0;
+        free(m->swap_pal);
+        m->swap_pal = pal, m->swap_from = from, m->swap_rows = want;
+        m->swap_model = *model;
+        m->swap_model.pal = pal, m->swap_model.pal_rows = model->pal_rows + (uint32_t)want;
+    }
+    return (int)block < m->swap_rows ? (int)(model->pal_rows + block) : -1;
 }
 
 static void draw_door_models(RenderNativeTag *ordering, int slot, unsigned shade) {
@@ -2784,7 +2819,7 @@ static void object_point(const PeReSceneObject *o, const double v[3], double out
 /* One triangle of an object, its corners already on screen: textured from the model's page, else in
  * the face's colour; half see-through in the face's own page blend with `blend`. 1 when linked. */
 static int object_triangle(RenderNativeTag *ordering, int slot, int *used, FieldModelSlot *m, const PeImpFace *f,
-                           const int v[3], double screen[][3], const u8 tint[3], int blend, int index) {
+                           const int v[3], double screen[][3], const u8 tint[3], int blend, int index, int clut_row) {
     const double *a = screen[v[0]], *e = screen[v[1]], *c = screen[v[2]];
     if ((a[0] < 0 && e[0] < 0 && c[0] < 0) || (a[0] >= PIC_W && e[0] >= PIC_W && c[0] >= PIC_W) ||
         (a[1] < 0 && e[1] < 0 && c[1] < 0) || (a[1] >= FIELD_H && e[1] >= FIELD_H && c[1] >= FIELD_H)) return 0;
@@ -2798,6 +2833,7 @@ static int object_triangle(RenderNativeTag *ordering, int slot, int *used, Field
     const FieldTexture *texture = model_slot_texture(m, "Scene object", index);
     if (texture && field_face_texture(&m->model, f, v, m->first_page, m->first_palette, texture, &clut, &place, 0,
                                       &u_shift)) {
+        if (clut_row >= 0) clut = pe_tex_face_clut(&texture->hold.at, clut_row, 0);
         FieldTexturedTriangle *packet = &s_object_tex_packets[slot][(*used)++];
         *packet = (FieldTexturedTriangle){
             .color.bytes = {tint[0], tint[1], tint[2], (u8)(blend ? 0x26 : 0x24)},
@@ -2833,6 +2869,22 @@ static int object_triangle(RenderNativeTag *ordering, int slot, int *used, Field
 /* The room's scene objects as the shared code sent them: each model rigid at its place, lit by the room
  * (or not, when unlit) times its colour, leaving out the faces it names; then the pieces drawn in place
  * of faces, each sorted on its own. Every triangle goes in at its own depth among the actors. */
+/* Face `f` of object `o` with its swapped texture block (PE_RE_SOBJ_SWAP_TEXELS) into `out`: 1 when it
+ * is on the model's first page, wholly inside the block, and the block it reads is in the picture */
+static int object_swap_texels(const FieldModelSlot *m, const PeReSceneObject *o, const PeImpFace *f, int corners,
+                              PeImpFace *out) {
+    if ((f->page & 15u) != m->first_page || !(o->tex_du | o->tex_dv)) return 0;
+    for (int k = 0; k < corners; k++) {
+        const unsigned u = f->uv[k][0], v = f->uv[k][1];
+        if (u >= o->tex_w || v >= o->tex_h || u + o->tex_du > 255u || v + o->tex_dv > 255u ||
+            v + o->tex_dv >= m->model.h) return 0;
+    }
+    *out = *f;
+    for (int k = 0; k < corners; k++)
+        out->uv[k][0] = (uint8_t)(f->uv[k][0] + o->tex_du), out->uv[k][1] = (uint8_t)(f->uv[k][1] + o->tex_dv);
+    return 1;
+}
+
 static void draw_scene_objects(RenderNativeTag *ordering, int slot, unsigned shade) {
     static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
     int used = 0;
@@ -2849,6 +2901,7 @@ static void draw_scene_objects(RenderNativeTag *ordering, int slot, unsigned sha
             tint[k] = (u8)(t > 255 ? 255 : t);
         }
         const int blend = (o->flags & PE_RE_SOBJ_BLEND) != 0;
+        const int clut_row = (o->flags & PE_RE_SOBJ_SWAP_COLOURS) ? model_slot_swap_row(m, o, o->swap_block) : -1;
         const PeImpModel *model = &m->model;
         uint32_t face = 0;
         for (uint32_t b = 0; b < model->parts; b++) {
@@ -2861,6 +2914,8 @@ static void draw_scene_objects(RenderNativeTag *ordering, int slot, unsigned sha
                 for (uint32_t j = 0; j < count; j++, face++) {
                     if (pe_re_scene_face_hidden(o, face)) continue;
                     const PeImpFace *f = &faces[j];
+                    PeImpFace swapped;
+                    if ((o->flags & PE_RE_SOBJ_SWAP_TEXELS) && object_swap_texels(m, o, f, 3 + quad, &swapped)) f = &swapped;
                     double screen[4][3];
                     int visible = 0;
                     for (int k = 0; k < 3 + quad; k++) {
@@ -2872,7 +2927,7 @@ static void draw_scene_objects(RenderNativeTag *ordering, int slot, unsigned sha
                     }
                     for (int t = 0; t <= quad; t++)
                         if ((visible & (t ? 14 : 7)) == (t ? 14 : 7))
-                            object_triangle(ordering, slot, &used, m, f, split[t], screen, tint, blend, (int)o->key);
+                            object_triangle(ordering, slot, &used, m, f, split[t], screen, tint, blend, (int)o->key, clut_row);
                 }
             }
         }
@@ -2900,7 +2955,7 @@ static void draw_scene_objects(RenderNativeTag *ordering, int slot, unsigned sha
         for (int k = 0; k < 3; k++) tint[k] = (u8)((unsigned)shade * p->rgb[k] / 128u);
         for (int t = 0; t < 2; t++)
             if ((visible & (t ? 14 : 7)) == (t ? 14 : 7))
-                object_triangle(ordering, slot, &used, m, &f, split[t], screen, tint, p->blend, (int)o->key);
+                object_triangle(ordering, slot, &used, m, &f, split[t], screen, tint, p->blend, (int)o->key, -1);
     }
 }
 

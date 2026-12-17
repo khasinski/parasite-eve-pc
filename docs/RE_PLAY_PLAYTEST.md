@@ -203,6 +203,9 @@ and while she walks about with **Wardrobe > Weapon looks while walking** on.
 - [ ] **Scene objects:** props the scripts place (boxes, a raised statue, the
       sewer's water) show in the room, in place, lit like the room, and only
       from the cameras that should see them; see-through ones are see-through.
+- [ ] **Flashing props:** a prop whose colours or picture change (a blinking
+      panel, a screen) steps through its looks as in RE2; note one that shows
+      wrong colours or stays still.
 - [ ] **Water:** in a room with water (the sewers), wading Aya, the partner
       and enemies break the surface into finer pieces around them; note any
       gaps or water drawn where the room shows none.
@@ -214,4 +217,3 @@ them yet. Missing them is not a bug; note any scene where they're badly missed:
 
 - The mirror, the background scroll, and what Esp_ctrl does to a running
   sprite.
-- Scene objects' colour and texture changes (the objects themselves now show).

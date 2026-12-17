@@ -23,8 +23,13 @@
 enum {
     PE_RE_SOBJ_UNLIT = 1u << 0,   /* the room's lights don't fall on it: its faces at their own colour, times rgb */
     PE_RE_SOBJ_BLEND = 1u << 1,   /* drawn half see-through, in the blend its texture page names */
-    PE_RE_SOBJ_SURFACE = 1u << 2  /* a flat surface of cells (water): some cells may be out of view or replaced */
+    PE_RE_SOBJ_SURFACE = 1u << 2, /* a flat surface of cells (water): some cells may be out of view or replaced */
+    PE_RE_SOBJ_SWAP_COLOURS = 1u << 3,   /* its colours are swapped this frame (swap_* below) */
+    PE_RE_SOBJ_SWAP_TEXELS = 1u << 4     /* a block of its texture is swapped this frame (tex_* below) */
 };
+
+/* Colours an object can step through: blocks of 16 in a palette row of 256 */
+#define PE_RE_SWAP_BLOCKS 16
 
 /* One finer quad drawn in place of a face, so what stands on that face sorts against it piece by
  * piece (an actor wading shows in front of the water behind it and behind the water in front). */
@@ -47,9 +52,15 @@ typedef struct PeReSceneObject {
     int32_t pos[3];
     int32_t light_at[3];          /* where the room's light is taken for it */
     uint8_t rgb[3];               /* its colour, 128 as made */
-    /* A colour or texture change the scripts run on it (pe_re_scd.h PE_RE_CC_*): which block shows */
-    uint8_t cc_mode;
-    uint16_t cc_frame;
+    /* With PE_RE_SOBJ_SWAP_COLOURS, every face is drawn with palette row swap_row (counted from the
+     * model's first), its first 16 colours taken from that row's colours 16 * swap_block on. The object
+     * steps through blocks 0 .. swap_blocks - 1 (at most PE_RE_SWAP_BLOCKS), so a host can get them
+     * ready once. */
+    uint8_t swap_row, swap_block, swap_blocks;
+    /* With PE_RE_SOBJ_SWAP_TEXELS, a face on the model's first texture page whose texels all lie in
+     * u < tex_w, v < tex_h reads its texels tex_du, tex_dv further on in that page (u counted as the
+     * face's own, which may run into the next page). */
+    uint16_t tex_w, tex_h, tex_du, tex_dv;
     /* Faces not drawn this frame (bit f % 32 of face_hidden[f / 32]): cells out of the shown camera's
      * view, or cells drawn as pieces instead */
     uint32_t face_hidden[PE_RE_SCENE_OBJECT_FACES / 32];

@@ -2955,6 +2955,21 @@ static void test_scene_objects(void) {
     CHECK(w->key == 1 && w->flags == (PE_RE_SOBJ_SURFACE | PE_RE_SOBJ_UNLIT));
     CHECK(pe_re_scene_face_hidden(w, 0) && !pe_re_scene_face_hidden(w, 1) && !pe_re_scene_face_hidden(w, 2));
 
+    /* a colour change: block 3 of 4, from the first quad's row; a texture change: block 5, one on and
+     * one down; one from VRAM's corner isn't passed on */
+    PeReModelRows rows = {.asset = "re2:object/10b-0", .first_tri = 0, .first_quad = 1};
+    pe_re_objects_model_rows_keep(&rows);
+    s.run.looks.color_cycle[18] = (PeReColorCycle){.set = 1, .ctr = 0x80, .num = 3, .wait = 1, .frame = 3};
+    CHECK(pe_re_objects_build(&s, &f) == 1 && f.count == 2);
+    CHECK((a->flags & PE_RE_SOBJ_SWAP_COLOURS) && a->swap_row == 1 && a->swap_block == 3 && a->swap_blocks == 4);
+    CHECK(!(a->flags & PE_RE_SOBJ_SWAP_TEXELS));
+    s.run.looks.color_cycle[18] = (PeReColorCycle){.set = 1, .ctr = 0x41, .num = 8, .wait = 2, .frame = 5};
+    CHECK(pe_re_objects_build(&s, &f) == 1);
+    CHECK((a->flags & PE_RE_SOBJ_SWAP_TEXELS) && !(a->flags & PE_RE_SOBJ_SWAP_COLOURS));
+    CHECK(a->tex_w == 64 && a->tex_h == 64 && a->tex_du == 64 && a->tex_dv == 64);
+    s.run.looks.color_cycle[18] = (PeReColorCycle){.set = 1, .ctr = 0x40, .num = 2, .wait = 1, .frame = 2};
+    CHECK(pe_re_objects_build(&s, &f) == 1 && !(a->flags & (PE_RE_SOBJ_SWAP_TEXELS | PE_RE_SOBJ_SWAP_COLOURS)));
+
     s.game = pe_re_game_named("re1");
     CHECK(!pe_re_object_rules("re1") && pe_re_object_rules("re2") == &pe_re_objects_re2_rules);
     CHECK(pe_re_objects_build(&s, &f) == 0 && f.count == 0);
