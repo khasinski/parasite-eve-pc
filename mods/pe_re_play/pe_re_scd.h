@@ -327,6 +327,8 @@ typedef struct PeReColorCycle { uint8_t set, ctr, cnt, wait, num, wait_rem; } Pe
 typedef struct {
     uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 floor sound on (0x80 clear), 2 off */
     int16_t super[PE_RE_WORKS];                /* Super_set: the work's parent, 0x100 | Sup_val, 0 none */
+    uint8_t super_part[PE_RE_WORKS];           /* Super_set's Sup_no when bit 7 names a part of a person's or
+                                                * an enemy's body (0x80 | part), else 0 */
     /* Plc_neck: the record, then EM_SUB.C Rot_neck's state, stepped each frame: Neck_flg, the point
      * (its scratch for nodding and shaking), and the head's turn from the body (N_rot_y, N_rot_z) */
     struct { uint8_t set, flags; int16_t point[3]; uint16_t attr; int16_t turn_y, turn_z; } neck[PE_RE_LOOK_ACTORS];
@@ -459,6 +461,9 @@ typedef struct {
     int8_t shake_dx, shake_dy;                 /* Sce_shake_on this tick: the picture moved by (0, 0 none) */
     uint32_t ticks;                            /* script ticks elapsed since room entry */
     PeReLooks looks;                           /* what the scripts set that only a renderer or the pad shows */
+    /* The body part each work rides on (looks.super_part), as the host's part_matrix last gave it:
+     * place and turn (Cdir x, y, z); known 0 while the host can't say, and the whole body is used */
+    struct { uint8_t known; int32_t pos[3]; int16_t rot[3]; } part_frame[PE_RE_WORKS];
 } PeReScdRun;
 
 /* The gain for the room's sound effects now: 1, or Se_vol's share while a script holds it down. */
@@ -611,7 +616,18 @@ typedef struct {
      * player's weapon, 4 the player's core bank) as its waves; *code is that bank's PE_RE_SOUND_* code.
      * How many waves; NULL, or 0: not played. */
     unsigned (*bank_waves)(void *ctx, unsigned bank, unsigned se, uint8_t out[8], uint8_t *code);
+    /* A body part's world matrix (RE2's pSin_parts_ptr[part].Workm), for works that Super_set or
+     * Super_on put on a part (Sup_no bit 7): part `part` (RE2's own part numbering) of work `work`'s body
+     * (0 the player, 1 the partner, 2 + n enemy n), as the frame now drawn poses it. m is its rotation in
+     * 4096ths (row-major, as libgte's MATRIX), t its place in room units. 1 when known; NULL, or 0: the
+     * work rides the whole body instead. */
+    int (*part_matrix)(void *ctx, unsigned work, unsigned part, int16_t m[3][3], int32_t t[3]);
 } PeReScdHost;
+
+/* Ask the host again where the body parts that works ride on are (PeReScdHost.part_matrix). Each tick
+ * does this before its scripts; a renderer can call it once the frame's poses are set, before it reads
+ * where the works are. */
+void pe_re_scd_refresh_parts(PeReScdRun *run, const PeReScdHost *host);
 
 enum { PE_RE_SOUND_ROOM = 0, PE_RE_SOUND_CORE = 0x40, PE_RE_SOUND_ARMS = 0x80 };
 

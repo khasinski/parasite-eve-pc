@@ -94,7 +94,7 @@ decompiled handler and 26 approximate. 0 record sizes disagree.
 | 0x45 | Col_chg_set | SCE2.C:2167 | 5 / 5 | `OP_COL_CHG_SET` | approximate: only a Cc_parts slot from Obj_model_set takes it, as in RE2; the host shows it as a tint, not OM.C's colour or texture change |
 | 0x46 | Aot_reset | SCE1.C:1336 | - / 10 | `OP_AOT_RESET` | matched: kind, check bits and the 6 data bytes of zone ins[1] as the game rewrites them; its place and shape stay |
 | 0x47 | Aot_on | SCE1.C:1368 | 2 / 2 | `OP_AOT_ON` | approximate: the zone's handler runs once the frame's scripts finish, not inside the command |
-| 0x48 | Super_set | SCE1.C:1553 | - / 16 | `OP_SUPER_SET` | approximate: a part parent (Sup_no bit 7) rides the whole body: scripts have no part matrices. A scene object parent hands over its world matrix (Workm), a person or enemy its own place and turn (M), as in RE2 |
+| 0x48 | Super_set | SCE1.C:1553 | - / 16 | `OP_SUPER_SET` | approximate: a part parent (Sup_no bit 7) takes the part's world matrix from the host's part_matrix hook, asked each frame; until a host fills the hook it rides the whole body. A scene object parent hands over its world matrix (Workm), a person or enemy its own place and turn (M), as in RE2 |
 | 0x49 | Super_reset | SCE1.C:1716 | - / 8 | `OP_SUPER_RESET` | matched: world position from the parent, then Cdir from the record |
 | 0x4A | Plc_gun | SCE2.C:843 | 2 / 2 | RE2's own `Plc_gun` | decompiled: Routine 4 with step ins[1], Routine_2 and _3 and Sce_free0 and 1 cleared |
 | 0x4B | Cut_replace | SCE1.C:973 | 3 / 3 | `OP_CUT_REPLACE` | approximate: zones follow the swap; RE2 leaves no switch zones after swapping away the current camera until the next camera change, which is not followed |
@@ -136,7 +136,7 @@ decompiled handler and 26 approximate. 0 record sizes disagree.
 | 0x6F | Movie_on | SCE2.C:2054 | 2 / 2 | `OP_MOVIE_ON` | approximate: the script waits for the movie here; RE2 runs Init_movie_work, goes on with the script and plays the movie when the frame is drawn. The movie's skip and end rules follow MOVIE.C (pe_re_movie.c) |
 | 0x70 | Splc_ret | SCE2.C:2066 | - / 1 | RE2's own `Splc_ret` | decompiled: SCE2.C Splc_ret in pe_re_sce.c (routine, Type bits, STAT_SUB_PLAYER); the partner's life is in work words 0xFE/0xFF as SaveData Dummy; RE-Play's partner then follows |
 | 0x71 | Splc_sce | SCE2.C:2087 | - / 1 | RE2's own `Splc_sce` | decompiled: SCE2.C Splc_sce in pe_re_sce.c (routine, Type bits, the neck lock, STAT_SUB_PLAYER cleared); RE-Play's partner idles on the sub bank |
-| 0x72 | Super_on | SCE1.C:1629 | - / 16 | `OP_SUPER_ON` | approximate: Bow_3D direction ported; a part parent (Sup_no bit 7) uses the whole body; a scene object parent's world matrix is used, as in RE2 |
+| 0x72 | Super_on | SCE1.C:1629 | - / 16 | `OP_SUPER_ON` | approximate: Bow_3D direction ported; a part parent (Sup_no bit 7) takes the part's world matrix from the host's part_matrix hook, else the whole body; a scene object parent's world matrix is used, as in RE2 |
 | 0x73 | Mirror_set | SCE2.C:2113 | 8 / 8 | RE2's own `Mirror_set` | decompiled: the plane kept and STAT_MIRROR_MATRIX set through G.Status_flg; Set_room's mask clears it on the next room |
 | 0x74 | Sce_fade_adjust | SCE2.C:1561 | - / 4 | RE2's own `Sce_fade_adjust` | decompiled: Fade_adjust: the fade's brightness to the s16 at 2 |
 | 0x75 | Sce_espr3d_on2 | SCE2.C:614 | - / 22 | RE2's own `Sce_espr3d_on2` | decompiled: as Sce_espr3d_on; Esp_call3D2 takes Id2 ins[1] |

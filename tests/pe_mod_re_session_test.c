@@ -2522,6 +2522,57 @@ static void test_obj_model_parent(void) {
     printf("ok: object models ride their parents and need a mesh\n");
 }
 
+/* A stand-in renderer: part 3 of the player's body is turned +90 degrees about X, at (1000, 500, 0). */
+static int calls_part_matrix;
+static int stub_part_matrix(void *ctx, unsigned work, unsigned part, int16_t m[3][3], int32_t t[3]) {
+    (void)ctx;
+    calls_part_matrix++;
+    if (work != 0 || part != 3) return 0;
+    static const int16_t rx90[3][3] = {{4096, 0, 0}, {0, 0, -4096}, {0, 4096, 0}};
+    memcpy(m, rx90, sizeof rx90);
+    t[0] = 1000, t[1] = 500, t[2] = 0;
+    return 1;
+}
+
+/* Super_set and Super_on with a body part (Sup_no bit 7): the part's place and turn from the host, and
+ * the whole body when the host can't say. */
+static void test_super_parts(void) {
+    const uint8_t code[] = {
+        0x2e, 1, 0, 0x32, 0, 0xe8, 0x03, 0, 0, 0, 0,                   /* the player at x 1000 */
+        0x2e, 3, 0,                                                    /* enemy 0 on the player's part 3, 100 up */
+        0x48, 0, 0x40, 0x83, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x2e, 3, 1,                                                    /* enemy 1 put 100 along x of part 3 */
+        0x72, 0, 0x40, 0x83, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x2e, 3, 2,                                                    /* enemy 2 on part 5, which the host can't place */
+        0x48, 0, 0x40, 0x85, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    const PeReScdHost host = {.part_matrix = stub_part_matrix};
+    pe_re_scd_run(room, &flags, &host, &run);
+    int x, y, z, rx, ry, rz;
+    CHECK(run.looks.super[2] == 0x140 && run.looks.super_part[2] == 0x83 && run.part_frame[2].known);
+    CHECK(pe_re_scd_world_rot(&run, 2, &x, &y, &z, &rx, &ry, &rz) && x == 1000 && y == 500 && z == 100 && rx == 0x400);
+    CHECK(run.works[3][PE_RE_MEMBER_POS_X] == 1100 && run.works[3][PE_RE_MEMBER_POS_Y] == 500 &&
+          run.works[3][PE_RE_MEMBER_POS_Z] == 0);
+    CHECK(run.looks.super_part[4] == 0x85 && !run.part_frame[4].known);
+    CHECK(pe_re_scd_world(&run, 4, &x, &y, &z, NULL) && x == 1000 && y == 100 && z == 0);   /* the whole body */
+    calls_part_matrix = 0;
+    pe_re_scd_tick(room, &flags, &host, &run);                         /* asked again each frame */
+    CHECK(calls_part_matrix >= 2);
+    static PeReScdRun bare;                                            /* no host: the whole body */
+    memset(&bare, 0, sizeof bare);
+    pe_re_scd_run(room, &flags, NULL, &bare);
+    CHECK(pe_re_scd_world(&bare, 2, &x, &y, &z, NULL) && x == 1000 && y == 100 && z == 0);
+    CHECK(bare.works[3][PE_RE_MEMBER_POS_X] == 1100 && bare.works[3][PE_RE_MEMBER_POS_Y] == 0);
+    free(room);
+    printf("ok: works ride body parts where the host can place them\n");
+}
+
 /* SCE1.C Obj_model_set: a second call takes a placed object off, OM_DISABLED_2 in the attribute
  * leaves OM_ENABLED clear, and the record's id, floor, type, offset and box go to the fields. */
 static void test_obj_model_set(void) {
@@ -3767,6 +3818,7 @@ int main(int argc, char **argv) {
     test_aot_sets();
     test_obj_model_set();
     test_obj_model_parent();
+    test_super_parts();
     test_item_models();
     test_message_stop();
     test_room_se_waves();
