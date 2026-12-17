@@ -176,6 +176,7 @@ int  pe_ward_weapon_look_set(uint32_t use, const char *id); /* "" or NULL: the g
 /* What is being played holds one of its weapons in her hand in place of the choice (weapon_look
  * service): NULL or "" lets go. 0, or -1 when id is no imported weapon. */
 int  pe_ward_weapon_look_hold(const char *id);
+const char *pe_ward_weapon_held(void);                       /* held, whatever its use, or NULL */
 void pe_ward_weapon_look_hide(int on);                       /* 1: no weapon in her hand in the field */
 int  pe_ward_weapon_hidden(void);
 

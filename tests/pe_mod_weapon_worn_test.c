@@ -103,13 +103,14 @@ static void t_release(PeTexHandle h) { CHECK(h); if (s_live) s_live--; }   /* on
 static const PeTexApi s_tex = {.struct_size = sizeof s_tex, .alloc = t_alloc, .get = t_get, .release = t_release, .stats = t_stats};
 const void *pe_service_get(const char *name, int version) { return !strcmp(name, PE_TEX_SERVICE) && version == 1 ? &s_tex : NULL; }
 
-/* ---- the imports: "x:gun" (a gun), "x:blade" (both), "x:whip" (bends) ---- */
+/* ---- the imports: "x:gun" (a gun), "x:knife" (melee only), "x:blade" (both), "x:whip" (bends) ---- */
 static unsigned s_changes;
 static int s_reads;
 unsigned pe_imp_catalog_changes(void) { return s_changes; }
 int pe_imp_weapon_info(const char *id, PeImpWeaponInfo *out) {
     if (strncmp(id, "x:", 2)) return -1;
-    *out = (PeImpWeaponInfo){strstr(id, "gun") ? PE_IMP_WEAPON_GUN : PE_IMP_WEAPON_GUN | PE_IMP_WEAPON_MELEE,
+    *out = (PeImpWeaponInfo){strstr(id, "gun") ? PE_IMP_WEAPON_GUN : strstr(id, "knife") ? PE_IMP_WEAPON_MELEE
+                                                 : PE_IMP_WEAPON_GUN | PE_IMP_WEAPON_MELEE,
                              PE_IMP_WEAPON_GRIPPED | (strstr(id, "whip") ? PE_IMP_WEAPON_JOINTED : 0), -1, 1, 555, {0, 0, 0}, 0};
     return 0;
 }
@@ -308,6 +309,19 @@ int main(void) {
     s_room = 1;
     set_up(1, 1);
     CHECK(!own_on() && s_live == 1);
+
+    /* a held knife (melee only) while she has a handgun: in her hand in the field, held as a blade; in a
+     * battle she fires the handgun, so its own look */
+    pe_ward_weapon_look_set(gun, "");
+    CHECK(!pe_ward_weapon_look_hold("x:knife") && !strcmp(pe_ward_weapon_held(), "x:knife") && !pe_ward_weapon_look(gun));
+    set_up(0, 1);
+    CHECK(!own_on() && pe1_weapon_worn_on());
+    set_up(1, 1);
+    CHECK(own_on() && !pe1_weapon_worn_on());
+    CHECK(!pe_ward_weapon_look_hold(NULL) && !pe_ward_weapon_held());
+    set_up(0, 1);
+    CHECK(own_on());
+    pe_ward_weapon_look_set(gun, "x:gun");
 
     CHECK(pe_ward_weapon_look_set(4, "x:gun") == -1 && !strcmp(pe_ward_weapon_look(gun), "x:gun"));
     if (!s_fail) printf("weapon worn: ok\n");

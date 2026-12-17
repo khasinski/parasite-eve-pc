@@ -37,6 +37,10 @@ int pe_ward_weapon_look_hold(const char *id) {
     return 0;
 }
 
+/* The held look whatever its use: in the field it shows in her hand whatever kind she holds (RE2's knife
+ * while her weapon is a gun), as the source game's hand does. NULL when none is held. */
+const char *pe_ward_weapon_held(void) { return s_held[0] ? s_held : NULL; }
+
 /* Her hand emptied by what is being played (the weapon_look service): no weapon drawn in the field. */
 static int s_hidden;
 

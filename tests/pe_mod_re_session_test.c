@@ -3906,6 +3906,7 @@ static void test_weapon_look_id(void) {
     CHECK(!pe_re_weapon_look_id("re2", 0, 0x09, 0x18, id, sizeof id) && !strcmp(id, "re2:weapon/pl00w09"));
     CHECK(pe_re_weapon_look_id("re2", 0, 0, 0, id, sizeof id) && !id[0]);
     CHECK(pe_re_weapon_look_id("re3", 0, 0x07, 0, id, sizeof id) && !id[0]);
+    CHECK(pe_re_weapon_melee("re2", 0x01) && !pe_re_weapon_melee("re2", 0x02) && !pe_re_weapon_melee("re3", 0x01));
     printf("ok: RE2's own weapon model for the weapon in hand\n");
 }
 

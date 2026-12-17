@@ -1003,6 +1003,7 @@ static void picked(void) {
  * what a script's Weapon_chg puts there even when it isn't carried, until the player picks another. */
 static uint16_t s_hand_item, s_hand_seen = 0xFFFF;
 static char s_hand_look[48];
+static int s_melee_look = 1;   /* the source game's melee weapon shown too (menu); off keeps the host's */
 static int s_hand_hidden;   /* the host draws no weapon: a script's Weapon_chg 0 emptied the hand */
 
 /* A script's Weapon_chg, for the playing game's weapons (re_host equip_weapon). */
@@ -1024,6 +1025,7 @@ static void hand_look(void) {
     char id[sizeof s_hand_look];
     const unsigned player = s_session.player_id > 0 ? (unsigned)s_session.player_id : s_session.player;
     pe_re_weapon_look_id(s_session.game->game, player, s_hand_item, ammo, id, sizeof id);
+    if (!s_melee_look && pe_re_weapon_melee(s_session.game->game, s_hand_item)) id[0] = 0;   /* the host's own stays */
     if (!strcmp(id, s_hand_look)) return;
     snprintf(s_hand_look, sizeof s_hand_look, "%s", id);
     if (h->hold_weapon_look(id[0] ? id : NULL) && id[0])
@@ -2371,6 +2373,7 @@ const PeRePlayControls *pe_re_play_controls(void)
         .enemy_debug_slot = &s_enemy_debug_slot,
         .text_enemy_movement = text_enemy_movement,
         .bug_report = request_bug_report,
+        .melee_look = &s_melee_look,
     };
     return &controls;
 }

@@ -1324,3 +1324,7 @@ int pe_re_weapon_look_id(const char *game, unsigned player, uint16_t item, uint1
     snprintf(out, n, "re2:weapon/pl%02xw%02x", pl, (unsigned)item);
     return 0;
 }
+
+int pe_re_weapon_melee(const char *game, uint16_t item) {
+    return game && !strcmp(game, "re2") && item == 0x01;
+}

@@ -6,7 +6,8 @@
  * The Wardrobe shows a look chosen for guns and one for melee weapons in Aya's hand. A game played
  * through RE-Play can hold one of its own imported weapons there instead (RE2's model of the gun its
  * scripts or its player put in her hand): while held, it stands in for the chosen look of its use.
- * The chosen looks come back on hold(NULL). It can also empty her hand in the field (RE2's Weapon_chg
+ * In the field a held look shows whatever kind of weapon she holds (RE2's knife while hers is a gun); in
+ * a battle only for its own use. The chosen looks come back on hold(NULL). It can also empty her hand in the field (RE2's Weapon_chg
  * of 0): hide(1) draws no weapon there, hide(0) brings it back. Battles keep her weapon. Nothing is saved. */
 
 #include <stddef.h>
