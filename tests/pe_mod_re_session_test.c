@@ -3872,6 +3872,30 @@ static void test_sound_3d(void) {
     printf("ok: placed sounds follow the camera, distance and walls\n");
 }
 
+/* With the disc: Capcom's sound and water tables found in its program by their fingerprints */
+static void test_disc_exe_tables(void) {
+    PeImpRoomLogic *l = NULL;
+    char why[120] = "";
+    const int missing = pe_imp_catalog_roomlogic(s_store, "re2:exetables", &l, why, sizeof why) || !l;
+    CHECK(!missing);
+    if (missing) {
+        printf("FAIL: none of RE2's tables were found in this disc's program (%s)\n", why);
+        return;
+    }
+    static const struct { uint32_t tag, len; const char *name; } want[] = {
+        {PE_IMP_EXE_LRVT, 129, "LRVT (placed sounds, side volume)"},
+        {PE_IMP_EXE_PANV, 128, "PANVT (placed sounds, distance)"},
+        {PE_IMP_EXE_DIVP, 104, "Div_prim_coord (water strips)"},
+    };
+    for (unsigned i = 0; i < 3; i++) {
+        uint32_t n = 0;
+        const int found = pe_imp_logic_section(l, want[i].tag, NULL, &n) && n >= want[i].len;
+        CHECK(found);
+        printf("%s %s\n", found ? "ok: found" : "FAIL: not found:", want[i].name);
+    }
+    free(l);
+}
+
 static void test_door_squeeze(void) {
     PeImpFace tri[2];
     memset(tri, 0, sizeof tri);
@@ -4754,12 +4778,13 @@ int main(int argc, char **argv) {
     pe_imp_registry_reset();
     CHECK(!pe_imp_add_reader(&g_re2_logic_ps1) && !pe_imp_add_reader(&g_re2_rooms_ps1) && !pe_imp_add_reader(&g_re2_items_ps1) &&
           !pe_imp_add_reader(&g_re2_door_ps1) && !pe_imp_add_reader(&g_re2_sound_ps1) && !pe_imp_add_reader(&g_re2_voice_ps1) &&
-          !pe_imp_add_reader(&g_re2_core_effects_ps1) &&
+          !pe_imp_add_reader(&g_re2_exe_tables_ps1) && !pe_imp_add_reader(&g_re2_core_effects_ps1) &&
           !pe_imp_add_reader(&g_re2_core_bank_ps1) && !pe_imp_add_reader(&g_re2_core_palette_ps1));
     CHECK(!pe_imp_set_naming("re2", g_re2_naming));
     CHECK(!pe_imp_scan(s_store, re2, NULL, &sc));
     const PeReGame *g = pe_re_game_named("re2");
     CHECK(pe_re_imported(s_store, g) && !pe_re_imported(s_store, pe_re_game_named("re3")));
+    test_disc_exe_tables();
 
     PeReSession probe;
     const unsigned scenario = pe_re_session_start(&probe, s_store, g, 0, why, sizeof why) != 0;
