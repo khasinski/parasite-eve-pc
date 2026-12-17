@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "pe_re_battle.h"
+#include "pe_crowd.h"
 #include "re_encounter_rooms.h"
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); exit(1); } } while (0)
@@ -230,6 +231,34 @@ static void investigate(PeReSession *s, PeReEnemyPlacement *enemies, int count, 
     (void)s;
     CHECK(count == 1 && enemies[0].slot == 1 && x == 100 && z == 0 && floor == 0);
     ++investigation_steps;
+}
+
+static void test_recovery_and_spacing(void) {
+    CHECK(!pe_crowd_clear(0, 0, 10, 0, 5, 0, 2));
+    CHECK(pe_crowd_clear(0, 0, 10, 0, 5, 2, 2));
+    CHECK(pe_crowd_clear(0, 0, -1, 0, 1, 0, 2));
+    CHECK(!pe_crowd_clear(0, 0, 1, 0, 1, 0, 2));
+    PeReSession s;
+    battle_room(&s);
+    PeReBattleRules rules = *pe_re_battle_rules("re2");
+    CHECK(rules.victory_ticks == 60);
+    rules.max_foes = 1;
+    const PeReEnemyPlacement lead = lead_at(0, 10), next = lead_at(1, 110);
+    for (unsigned ticks = 0; ticks <= 3; ticks += 3) {
+        PeReBattle b = {0};
+        rules.victory_ticks = ticks;
+        CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+        pe_re_battle_foe_died(&b, 0);
+        pe_re_battle_end(&b, &s, 0);
+        CHECK(b.victory_left == ticks);
+        for (unsigned i = 0; i < ticks; ++i) {
+            CHECK(pe_re_battle_field(&b, &s, &rules, &next, 1, 0, 0, 0) == 2);
+            CHECK(!b.field_ready);
+        }
+        pe_re_battle_field(&b, &s, &rules, &next, 1, 0, 0, 0);
+        CHECK(b.field_ready == 2);
+    }
+    free(s.logic);
 }
 
 static void test_field_awareness(void) {
@@ -483,6 +512,7 @@ int main(void) {
     test_begin();
     test_player_distance();
     test_join_and_target();
+    test_recovery_and_spacing();
     test_field_awareness();
     test_noise_and_rejection();
     test_pursuit_and_grace();

@@ -70,6 +70,7 @@ static void chase_step(PeReSession *s, PeReEnemyPlacement *foes, int count, doub
 const PeReBattleRules pe_re_battle_re2_rules = {
     .game = "re2",
     .alert_radius = 2400,
+    .victory_ticks = 60,
     .hearing_radius = 4000,
     .investigate_ticks = 120,
     .awareness = awareness,

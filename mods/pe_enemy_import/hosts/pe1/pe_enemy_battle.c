@@ -33,6 +33,7 @@
 
 #include "pe_enemy_battle.h"
 #include "re_play_api.h"
+#include "pe_crowd.h"
 #include "../../pe_enemy_build.h"
 #include "../../pe_enemy_pack.h"
 #include "pe_imp_enemy.h"
@@ -1776,6 +1777,35 @@ static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, double dist
     return 1;
 }
 
+/* Forward first, then two short diagonals. Use pack radii and host
+ * coordinates so this works with any source game's walking actors. */
+static int pe_walk_clear(PeFoe *f, double angle, double step) {
+    FieldActor *a = f->actor;
+    const double x = a->pos_x / 65536.0, z = a->pos_z / 65536.0;
+    const double dx = sin(angle) * step, dz = cos(angle) * step;
+    for (int side = 0; side < 3; ++side) {
+        const double turn = !side ? 0 : (side == 1 ? 0.8 : -0.8);
+        const double sx = side ? 0.6 * dx - turn * dz : dx;
+        const double sz = side ? 0.6 * dz + turn * dx : dz;
+        int clear = 1;
+        for (int i = 0; i < s.foes; ++i) {
+            const PeFoe *other = &s.foe[i];
+            if (other == f || other->dead || other->lift || !other->resource || !pe_actor_live(other)) continue;
+            const double gap = f->resource->pack.radius + other->resource->pack.radius;
+            if (!pe_crowd_clear(x, z, sx, sz, other->actor->pos_x / 65536.0,
+                                other->actor->pos_z / 65536.0, gap)) {
+                clear = 0;
+                break;
+            }
+        }
+        if (!clear) continue;
+        a->pos_x += (int)(sx * 65536.0);
+        a->pos_z += (int)(sz * 65536.0);
+        return 1;
+    }
+    return 0;
+}
+
 static void pe_foe_think(PeFoe *f) {
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
     EnemyCombatant *core = pe_core(f);
@@ -2057,9 +2087,8 @@ static void pe_foe_think(PeFoe *f) {
             a->base_x = a->pos_x;
             a->base_y = a->pos_y;
             a->base_z = a->pos_z;
-            a->pos_x += (int)(sin(ang) * step * 65536.0);
-            a->pos_z += (int)(cos(ang) * step * 65536.0);
-            pe_set_anim(f, PE_ANIM_WALK, pack->role[PE_ANIM_WALK]);
+            const int role = pe_walk_clear(f, ang, step) ? PE_ANIM_WALK : PE_ANIM_IDLE;
+            pe_set_anim(f, role, pack->role[role]);
         } else {
             pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
         }

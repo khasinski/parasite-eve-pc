@@ -44,6 +44,7 @@ typedef struct {
     int joined;
     unsigned alert[PE_RE_ENEMIES_MAX];
     uint32_t field_ready;
+    unsigned victory_left;
     uint8_t field_kind[PE_RE_ENEMIES_MAX], field_flag[PE_RE_ENEMIES_MAX];
     unsigned investigating[PE_RE_ENEMIES_MAX];
     double sound_x, sound_z;

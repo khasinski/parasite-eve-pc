@@ -18,6 +18,12 @@ RE2 ground pursuit checks short detours around furniture within 4,000 units. It 
 
 During the victory sequence, movement and alert timers remain paused. The PE1 renderer holds the bystanders’ last walk or idle sample during nonzero battle modes. Check in-game that an investigating dog holds still through victory and resumes only when control returns.
 
+### Phase 1 · Recovery and spacing
+
+After a confirmed victory, the source provider’s `victory_ticks` controls how many free field updates block ordinary encounters. RE2 starts at 60. Zero disables the delay. Alerts remain visible and pursuit can resume. Escape protection and scripted triggers have separate rules.
+
+The reusable `pe_crowd_clear` helper accepts positions, movement and clearance in caller units. The PE1 walking adapter uses the sum of two imported body radii. It tries forward, then short diagonals, then waits. Existing overlaps can separate. Scripted movement, jumps and knockback keep their own motion. Playtest a crowded doorway and check that large enemies can still approach.
+
 Initial RE2 tuning gives dogs a 24-tick approach delay and 4,600 units of hearing. Both Licker variants use 30 ticks and 5,000 units. Other enemies retain the default 36 ticks and 4,000 units where hearing applies. These are playtest values. Contact distance stays the same.
 
 Still proposed below are confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.

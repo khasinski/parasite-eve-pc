@@ -75,6 +75,7 @@ uint32_t pe_re_battle_field(PeReBattle *b, const PeReSession *s, const PeReBattl
         memset(b->alert, 0, sizeof b->alert);
         memset(b->investigating, 0, sizeof b->investigating);
         if (!same_room(b, s)) {
+            b->victory_left = 0;
             memset(b->grace, 0, sizeof b->grace);
             b->phase = PE_RE_BATTLE_IDLE;
             b->grace_frames = 0;
@@ -107,6 +108,12 @@ uint32_t pe_re_battle_field(PeReBattle *b, const PeReSession *s, const PeReBattl
     }
     for (unsigned k = 0; k < PE_RE_ENEMIES_MAX; ++k)
         if (!(present & (1u << k))) b->alert[k] = b->investigating[k] = 0;
+    /* Count only controllable field ticks. A scripted fight uses its own
+     * trigger. Keep the warning visible while giving the player time to move. */
+    if (b->victory_left) {
+        --b->victory_left;
+        b->field_ready = 0;
+    }
     return marks;
 }
 
@@ -156,6 +163,7 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
         memset(battle->grace, 0, sizeof battle->grace);
         battle->grace_frames = 0;
     }
+    battle->victory_left = 0;
     battle->phase = PE_RE_BATTLE_STARTING;
     battle->rules = rules;
     battle->stage = s->stage, battle->room = s->room, battle->floor = s->floor;
@@ -385,6 +393,11 @@ void pe_re_battle_end(PeReBattle *battle, PeReSession *s, int escaped) {
     battle->joined = battle->initial_count = battle->waiting_count = 0;
     battle->sound_pending = 0;
     memset(battle->alert, 0, sizeof battle->alert);
+    if (!escaped && same_room(battle, s) && !battle->joined) {
+        for (int k = 0; k < PE_RE_ENEMIES_MAX; ++k)
+            if (battle->foe[k].state == PE_RE_BATTLE_FOE_DEAD)
+                battle->victory_left = battle->rules->victory_ticks;
+    }
     /* A living listener can finish investigating after victory. */
     for (int k = 0; k < PE_RE_ENEMIES_MAX; ++k)
         if (escaped || battle->boss_fight || battle->foe[k].state == PE_RE_BATTLE_FOE_DEAD ||
