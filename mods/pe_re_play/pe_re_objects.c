@@ -84,9 +84,61 @@ static PeReSurfaceCells s_cells[4];
 /* The rows of the models whose colours swap this room */
 static PeReModelRows s_rows[8];
 
+/* The picture fingerprints of the room's models, read when a texture change could spread */
+typedef struct {
+    char asset[PE_IMP_ID_MAX];
+    uint8_t read;
+    uint64_t print;
+} PePicture;
+static PePicture s_pics[32];
+
 void pe_re_objects_reset(void) {
     memset(s_cells, 0, sizeof s_cells);
     memset(s_rows, 0, sizeof s_rows);
+    memset(s_pics, 0, sizeof s_pics);
+}
+
+static PePicture *picture_slot(const char *asset) {
+    PePicture *slot = NULL;
+    for (size_t i = 0; i < sizeof s_pics / sizeof *s_pics; i++) {
+        if (s_pics[i].read && !strcmp(s_pics[i].asset, asset)) return &s_pics[i];
+        if (!slot && !s_pics[i].read) slot = &s_pics[i];
+    }
+    if (!slot) slot = &s_pics[0];                           /* full: the oldest goes */
+    memset(slot, 0, sizeof *slot);
+    snprintf(slot->asset, sizeof slot->asset, "%s", asset);
+    return slot;
+}
+
+static uint64_t fnv(uint64_t h, const void *data, size_t n) {
+    const uint8_t *p = data;
+    for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 0x100000001B3ull;
+    return h;
+}
+
+uint64_t pe_re_objects_picture(const char *store, const char *asset) {
+    if (!store || !asset || !asset[0]) return 0;
+    PePicture *p = picture_slot(asset);
+    if (p->read) return p->print;
+    p->read = 1;
+    PeImpModel model;
+    char why[160];
+    memset(&model, 0, sizeof model);
+    if (pe_imp_catalog_model(store, asset, &model, why, sizeof why)) return 0;
+    uint64_t h = 0xCBF29CE484222325ull;
+    const uint32_t size[3] = {model.w, model.h, model.pal_rows};
+    h = fnv(h, size, sizeof size);
+    if (model.image) h = fnv(h, model.image, (size_t)model.w * model.h);
+    if (model.pal) h = fnv(h, model.pal, sizeof *model.pal * model.pal_rows);
+    pe_imp_model_free(&model);
+    p->print = h ? h : 1;
+    return p->print;
+}
+
+void pe_re_objects_picture_keep(const char *asset, uint64_t print) {
+    if (!asset || !asset[0]) return;
+    PePicture *p = picture_slot(asset);
+    p->read = 1, p->print = print;
 }
 
 static PeReModelRows *rows_slot(const char *asset) {
@@ -123,7 +175,10 @@ const PeReModelRows *pe_re_objects_model_rows(const char *store, const char *ass
             const PeImpFace *faces = quad ? model.part[b].quad : model.part[b].tri;
             const uint32_t count = quad ? model.part[b].quads : model.part[b].tris;
             int16_t *first = quad ? &r->first_quad : &r->first_tri;
-            if (count && *first < 0) *first = (int16_t)((faces[0].clut >> 6) - lowest);
+            if (count && *first < 0) {
+                *first = (int16_t)((faces[0].clut >> 6) - lowest);
+                *(quad ? &r->first_quad_x : &r->first_tri_x) = (uint8_t)(faces[0].clut & 0x3F);
+            }
         }
     pe_imp_model_free(&model);
     r->ok = 1;
@@ -239,28 +294,68 @@ static void re2_part_cell(PeReObjectFrame *f, int index, const PeReSurfaceCells 
     }
 }
 
-/* OM.C Tex_ctr's change, as the copy it makes each frame reads: a colour change copies 16 colours,
+/* OM.C Tex_ctr's change, as the copy it makes each frame reads. A colour change copies 16 colours,
  * from VRAM x 16 * block on the row of the object's first quad (its first triangle with no quads),
- * over a row of its own that every face then uses; a texture change copies a 32-column, 64-row VRAM
- * block of the object's page (64 by 64 of RE2's 8-bit texels), four down then on to the right, over
- * the page's first block. The palette row is taken to start at VRAM x 0, which isn't checked against
- * a disc. A texture change from VRAM's own corner (step 0's first form) reads what the screen holds
- * there, so it isn't passed on. */
+ * over a row of its own that every face then uses: so only that object changes, and a block left of
+ * where its palette starts on the row (or past the row's 256 colours) is in no picture of the model,
+ * so that frame keeps its own colours. A texture change copies a 32-column, 64-row VRAM block of the
+ * object's page (64 by 64 of RE2's 8-bit texels), four down then on to the right, over the page's
+ * first block; that's VRAM every model on the page draws from, so it's passed on by re2_shared_pages.
+ * A texture change from VRAM's own corner (step 0's first form) reads what the screen holds there, so
+ * it isn't passed on. */
 static void re2_look_change(PeReSession *s, int slot, PeReSceneObject *o) {
     unsigned block = 0;
     const int mode = pe_re_scd_color_frame(&s->run, slot, &block);
     if (mode == PE_RE_CC_COLOUR) {
         const PeReModelRows *r = pe_re_objects_model_rows(s->store, o->asset);
-        const int row = r ? (r->first_quad >= 0 ? r->first_quad : r->first_tri) : -1;
+        const int quad = r && r->first_quad >= 0;
+        const int row = r ? (quad ? r->first_quad : r->first_tri) : -1;
+        const unsigned from = r ? (quad ? r->first_quad_x : r->first_tri_x) : 0;
         const unsigned blocks = s->run.looks.color_cycle[slot].num + 1u;
-        if (row < 0 || block >= PE_RE_SWAP_BLOCKS) return;
+        if (row < 0 || block < from || block - from >= PE_RE_SWAP_BLOCKS) return;
         o->flags |= PE_RE_SOBJ_SWAP_COLOURS;
-        o->swap_row = (uint8_t)row, o->swap_block = (uint8_t)block;
-        o->swap_blocks = (uint8_t)(blocks > PE_RE_SWAP_BLOCKS ? PE_RE_SWAP_BLOCKS : blocks);
+        o->swap_row = (uint8_t)row, o->swap_block = (uint8_t)(block - from);
+        o->swap_blocks = (uint8_t)(blocks - from > PE_RE_SWAP_BLOCKS ? PE_RE_SWAP_BLOCKS : blocks - from);
     } else if (mode == PE_RE_CC_TEXTURE) {
         o->flags |= PE_RE_SOBJ_SWAP_TEXELS;
         o->tex_w = o->tex_h = 64;
         o->tex_du = (uint16_t)((block >> 2) * 64), o->tex_dv = (uint16_t)((block & 3) * 64);
+    }
+}
+
+/* SCE0.C Sce_model_init gives a model the page of the one before it when both name the same picture,
+ * so a texture change on one shows on every model of that run, drawn or not, changing or not. The
+ * runs are taken from the models' pictures (the same picture twice in a row is taken to be one).
+ * Each drawn object with no change of its own takes the first change in its run. */
+static void re2_shared_pages(PeReSession *s, PeReObjectFrame *f) {
+    char asset[RE2_OBJECTS][PE_IMP_ID_MAX];
+    uint64_t print[RE2_OBJECTS];
+    int changes = 0;
+    for (int n = 0; n < RE2_OBJECTS; n++)
+        if (pe_re_scd_color_frame(&s->run, RE2_OBJECT_WORK + n, NULL) == PE_RE_CC_TEXTURE) changes++;
+    if (!changes) return;
+    for (int n = 0; n < RE2_OBJECTS; n++) {
+        snprintf(asset[n], sizeof asset[n], "%s:object/%x%02x-%u", s->game->game, (unsigned)s->stage + 1,
+                 (unsigned)s->room, (unsigned)n);
+        print[n] = pe_re_objects_picture(s->store, asset[n]);
+    }
+    for (int i = 0; i < f->count; i++) {
+        PeReSceneObject *o = &f->object[i];
+        const int n = o->key;
+        if (n >= RE2_OBJECTS || !print[n] || (o->flags & PE_RE_SOBJ_SWAP_TEXELS)) continue;
+        int first = n, last = n;
+        while (first > 0 && print[first - 1] == print[n]) first--;
+        while (last + 1 < RE2_OBJECTS && print[last + 1] == print[n]) last++;
+        for (int m = first; m <= last; m++) {
+            if (m == n) continue;
+            PeReSceneObject from;
+            memset(&from, 0, sizeof from);
+            re2_look_change(s, RE2_OBJECT_WORK + m, &from);
+            if (!(from.flags & PE_RE_SOBJ_SWAP_TEXELS)) continue;
+            o->flags |= PE_RE_SOBJ_SWAP_TEXELS;
+            o->tex_w = from.tex_w, o->tex_h = from.tex_h, o->tex_du = from.tex_du, o->tex_dv = from.tex_dv;
+            break;
+        }
     }
 }
 
@@ -305,6 +400,7 @@ static void re2_build(PeReSession *s, PeReObjectFrame *f) {
         }
         f->count++;
     }
+    re2_shared_pages(s, f);
     /* Mizu_div_ck after each surface is walked: the player, the partner while placed, each placed Id 2
      * object, each placed enemy, as many cells in the frame as Mizu_div_set allowed, over all surfaces */
     const unsigned max = run->looks.mizu_div;

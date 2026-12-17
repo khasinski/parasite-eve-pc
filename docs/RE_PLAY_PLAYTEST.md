@@ -221,7 +221,10 @@ and while she walks about with **Wardrobe > Weapon looks while walking** on.
       from the cameras that should see them; see-through ones are see-through.
 - [ ] **Flashing props:** a prop whose colours or picture change (a blinking
       panel, a screen) steps through its looks as in RE2; note one that shows
-      wrong colours or stays still.
+      wrong colours or stays still. Props drawn from the same picture as a
+      changing one change with it (as RE2's shared texture page does); note a
+      prop that changes alone when its twin should too, or one that changes
+      when it shouldn't.
 - [ ] **Water:** in a room with water (the sewers), wading Aya, the partner
       and enemies break the surface into finer pieces around them; note any
       gaps or water drawn where the room shows none.

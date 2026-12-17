@@ -51,16 +51,24 @@ void pe_re_objects_reset(void);
  * pe_re_objects_reset. NULL when it can't be read or isn't a surface. */
 const PeReSurfaceCells *pe_re_objects_surface(const char *store, const char *asset, int cell);
 /* For the rules: the palette rows (counted from the model's first, as a host counts them) of model
- * `asset`'s first triangle and first quad (-1: it has none), read from the store once and kept until
- * pe_re_objects_reset. 0, or -1 when it can't be read. */
+ * `asset`'s first triangle and first quad (-1: it has none), and where on its row each face's palette
+ * starts, in blocks of 16 colours from VRAM x 0 (the PS1 word's low 6 bits; a host's row starts
+ * there), read from the store once and kept until pe_re_objects_reset. 0, or -1 when it can't be read. */
 typedef struct PeReModelRows {
     char asset[PE_IMP_ID_MAX];
     uint8_t read, ok;
     int16_t first_tri, first_quad;
+    uint8_t first_tri_x, first_quad_x;
 } PeReModelRows;
 const PeReModelRows *pe_re_objects_model_rows(const char *store, const char *asset);
 /* Keep `r` as if read from the store (a game or a test that knows them). */
 void pe_re_objects_model_rows_keep(const PeReModelRows *r);
+/* For the rules: a fingerprint of model `asset`'s picture (its texels and palettes), read from the store
+ * once and kept until pe_re_objects_reset; 0 when it can't be read. Two models with the same one are
+ * taken to be drawn from the same picture. */
+uint64_t pe_re_objects_picture(const char *store, const char *asset);
+/* Keep `print` as model `asset`'s picture fingerprint, as if read from the store (for a test). */
+void pe_re_objects_picture_keep(const char *asset, uint64_t print);
 /* Keep surface `c` (its asset named in it) as if read from the store: for a game or a test that makes a
  * surface's cells itself. */
 void pe_re_objects_surface_keep(const PeReSurfaceCells *c);

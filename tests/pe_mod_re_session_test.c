@@ -2970,6 +2970,34 @@ static void test_scene_objects(void) {
     s.run.looks.color_cycle[18] = (PeReColorCycle){.set = 1, .ctr = 0x40, .num = 2, .wait = 1, .frame = 2};
     CHECK(pe_re_objects_build(&s, &f) == 1 && !(a->flags & (PE_RE_SOBJ_SWAP_TEXELS | PE_RE_SOBJ_SWAP_COLOURS)));
 
+    /* the palette starts 2 blocks along its row: block 3 is the row's 2nd, the cycle's 4 blocks its first
+     * 2; block 1 is left of the palette, so that frame keeps the model's own colours */
+    rows.first_quad_x = 2;
+    pe_re_objects_model_rows_keep(&rows);
+    s.run.looks.color_cycle[18] = (PeReColorCycle){.set = 1, .ctr = 0x80, .num = 3, .wait = 1, .frame = 3};
+    CHECK(pe_re_objects_build(&s, &f) == 1);
+    CHECK((a->flags & PE_RE_SOBJ_SWAP_COLOURS) && a->swap_row == 1 && a->swap_block == 1 && a->swap_blocks == 2);
+    s.run.looks.color_cycle[18].frame = 1;
+    CHECK(pe_re_objects_build(&s, &f) == 1 && !(a->flags & PE_RE_SOBJ_SWAP_COLOURS));
+
+    /* a texture change shows on every model in its run of one picture: object 1's on object 0; then
+     * object 2's (taken away, so not drawn) on object 1 once 1 and 2 share the picture instead */
+    memset(&s.run.looks.color_cycle[18], 0, sizeof s.run.looks.color_cycle[18]);
+    pe_re_objects_picture_keep("re2:object/10b-0", 5);
+    pe_re_objects_picture_keep("re2:object/10b-1", 5);
+    pe_re_objects_picture_keep("re2:object/10b-2", 6);
+    s.run.looks.color_cycle[19] = (PeReColorCycle){.set = 1, .ctr = 0x41, .num = 8, .wait = 2, .frame = 6};
+    CHECK(pe_re_objects_build(&s, &f) == 1 && f.count == 2);
+    CHECK((a->flags & PE_RE_SOBJ_SWAP_TEXELS) && a->tex_du == 64 && a->tex_dv == 128);
+    CHECK((w->flags & PE_RE_SOBJ_SWAP_TEXELS) && w->tex_du == 64 && w->tex_dv == 128);
+    memset(&s.run.looks.color_cycle[19], 0, sizeof s.run.looks.color_cycle[19]);
+    pe_re_objects_picture_keep("re2:object/10b-1", 6);
+    s.run.looks.color_cycle[20] = (PeReColorCycle){.set = 1, .ctr = 0x41, .num = 8, .wait = 2, .frame = 1};
+    CHECK(pe_re_objects_build(&s, &f) == 1 && f.count == 2);
+    CHECK(!(a->flags & PE_RE_SOBJ_SWAP_TEXELS));
+    CHECK((w->flags & PE_RE_SOBJ_SWAP_TEXELS) && w->tex_du == 0 && w->tex_dv == 64);
+    memset(&s.run.looks.color_cycle[20], 0, sizeof s.run.looks.color_cycle[20]);
+
     s.game = pe_re_game_named("re1");
     CHECK(!pe_re_object_rules("re1") && pe_re_object_rules("re2") == &pe_re_objects_re2_rules);
     CHECK(pe_re_objects_build(&s, &f) == 0 && f.count == 0);
