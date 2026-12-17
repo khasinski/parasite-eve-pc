@@ -149,6 +149,14 @@ int pe_re_map_bit(unsigned stage, unsigned room);
  * bank's EDT table and its VAB header ("pBAV"). 0 when the entry is empty or doesn't fit. */
 unsigned pe_re_se_waves(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
                         uint8_t out[8]);
+/* The same, with what Snd_se_stad keys each tone with: its VAB volume (0 to 127, both sides) and the note
+ * it's played at, the tone's lowest (min), as semitones from its centre note. The fine tune it passes is the
+ * tone's own shift, so only the note moves the pitch (2 ^ (semis / 12) of the wave's own rate). */
+typedef struct { uint8_t wave, vol; int8_t semis; } PeReSeTone;
+unsigned pe_re_se_tones(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
+                        PeReSeTone out[8]);
+
+enum { PE_RE_SOUND_VOL_FULL = 0xFF };
 
 typedef struct { uint8_t id, sce, sat; uint8_t data[6]; } PeReReset;
 
@@ -191,7 +199,6 @@ typedef struct PeReSceneActor {
     uint16_t frame;
     int16_t x, y, z, dir;
     int16_t dir_x, dir_z;            /* full 3D pitch & roll (Super_on / Super_set / work Cdir_x/z) */
-    uint8_t color_tint[3];           /* Col_chg_set tint multiplier (255,255,255 = neutral) */
     int16_t part_y[3]; /* EM3F: parts 1, 2 and 4/6/8/10 */
     uint8_t absolute_parts;
     uint8_t field_pose;              /* field clip laid over the actor's simulated position */
@@ -329,7 +336,10 @@ typedef struct PeReMirror {
     int16_t pos, min, max;
 } PeReMirror;
 typedef struct { uint8_t on, pow; int16_t time, delay, step; uint16_t pow_cur; } PeReVibReq;
-typedef struct PeReColorCycle { uint8_t set, ctr, cnt, wait, num, wait_rem; } PeReColorCycle;
+/* OM.C's Cc_parts slot: ctr (0x80 a colour change, 0x40 a texture change, the low bits the step), cnt,
+ * wait, num as the game keeps them (cnt a byte), the block shown last (frame) and whether the room's
+ * Sce_col_chg_init found it (inited) */
+typedef struct PeReColorCycle { uint8_t set, ctr, cnt, wait, num, frame, inited; } PeReColorCycle;
 
 typedef struct {
     uint8_t floor_set[32];                     /* Flr_set: 0 as built, 1 the floor record on (floor word's 0x80 clear), 2 off */
@@ -408,6 +418,11 @@ typedef struct {
     /* each cue's bank: PE_RE_SOUND_ROOM (the room's own, bank 2), or the core bank (Snd bank 4) or a
      * weapon's bank (Snd bank 1) or'ed with that bank's file number (COREnn, ARMSnn) */
     uint8_t sound_bank[16];
+    /* each cue's tone volume (0 to 127, both sides) when the script or effect plays it flat, as Snd_se_call
+     * keys it; PE_RE_SOUND_VOL_FULL for a 3D one (Snd_se_3D's place and distance volume isn't modelled) or a
+     * bank the host resolves. And its pitch, in semitones from the wave's own rate. */
+    uint8_t sound_vol[16];
+    int8_t sound_semis[16];
     /* the player in water, for PLAYER.C's wading: the surface y the player's water zone gives
      * (G.Player.Water, 0 for none) and whether she walked since the last tick; the session sets both */
     int16_t player_water;
@@ -526,8 +541,16 @@ void pe_re_scd_neck_step(PeReScdRun *run, int work);
 /* Parts_set for `work` into `actor`'s part_hidden and edit list (see PeReSceneActor). */
 void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor);
 
-/* Col_chg_set tint multiplier (0..255 per channel) for `work`. Returns 1 when active, 0 (white) otherwise. */
-int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]);
+/* What OM.C Tex_ctr shows this frame for scene object `work` (Obj_model_set's colour or texture change):
+ * PE_RE_CC_NONE, PE_RE_CC_COLOUR (the object's 16 colours are block `frame` of its palette row: colours
+ * 16 * frame on, in VRAM), PE_RE_CC_TEXTURE (block `frame` of its texture page, 32 VRAM columns and 64
+ * rows each, four down then on to the right, drawn over the page's first block) or PE_RE_CC_TEXTURE_VRAM
+ * (step 0: block `frame` counted the same way from VRAM's top left, not the page). */
+#define PE_RE_CC_NONE 0
+#define PE_RE_CC_COLOUR 1
+#define PE_RE_CC_TEXTURE 2
+#define PE_RE_CC_TEXTURE_VRAM 3
+int pe_re_scd_color_frame(const PeReScdRun *run, int work, unsigned *frame);
 
 /* RDT FLR (section 11) footstep type at room point (x, z) on `floor`, as SCE_AT.C Floor_check, with the
  * script's Flr_set switches in `run->looks.floor_set`. Returns the record's type byte, or -1 if no record
@@ -573,10 +596,18 @@ typedef struct PeReDoorModelDraw {
     char asset[PE_IMP_ID_MAX];       /* the model's catalog id: set by the caller, which knows the room */
     uint16_t attr2;                  /* Door_model_set's (PeReDoorModel.attr2) */
     uint16_t rgb;                    /* its colour: 0x80 as set, 0 to 0x100 while it ramps (attr2 0x100) */
+    int16_t z_scale;                 /* attr2 0x2000's squeeze, of 256: Sce_work[0] (work 4), set by the caller */
 } PeReDoorModelDraw;
 
 /* Door models set and live this frame (asset left empty). Writes at most `max`; returns how many. */
 int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max);
+
+/* One drawn frame of a door model with attr2 0x2000 (DOOR.C DoorSort): every triangle of the door's
+ * object, front or back, has its corners' z times `scale` / 256, rounded down, in place, so a corner
+ * shared by n triangles is squeezed n times a frame and the squeeze builds up from frame to frame
+ * until the model is loaded again. Corners at the same place count as one vertex (the import keeps
+ * no vertex numbers). scale 256 changes nothing. */
+void pe_re_door_squeeze(PeImpPart *part, int scale);
 
 
 /* Resolved lighting for one camera cut: RDT LIT base (section 9) plus script Light_*_set(*2) edits. */
@@ -613,7 +644,8 @@ typedef struct {
     int (*core_effect)(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEffect *out);
     /* Sce_Item_cmp: the equipped item's count (a gun's loaded rounds), 0 with nothing equipped, or -1
      * when it isn't known (a host that can't say what its own gun holds): the check then counts it as
-     * 1. NULL: -1. */
+     * 1. After equip(0), or equip of a weapon not carried, 0 until the player picks a weapon, as RE2's
+     * Equip_item_no then names no pocket slot (0x80, 0xFF). NULL: -1. */
     int (*equipped_count)(void *ctx);
     /* Sce_em_pos_ck: the room's walls, as the walker has them now (wall switches included). NULL, or
      * a NULL result: nothing blocks the line. */

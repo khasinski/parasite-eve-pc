@@ -220,7 +220,7 @@ static FieldTexturedTriangle s_tex_packets[2][PE_RE_ENEMIES_MAX][FIELD_MESH_TRIA
 #define DOOR_TRIANGLES 256
 static struct {
     char asset[PE_IMP_ID_MAX];
-    int loaded, texture_failed;
+    int loaded, texture_failed, squeezed;   /* squeezed: attr2 0x2000 has moved its vertices */
     PeImpModel model;
     struct FieldTexture *texture;
     unsigned first_page, first_palette;
@@ -228,6 +228,11 @@ static struct {
 static PeReDoorModelDraw s_doors[PE_RE_DOOR_MODELS];
 static int s_door_count;
 static FieldTexturedTriangle s_door_tex_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIANGLES];
+/* attr2 0x20 (DOOR.C Door_init's Divp.ndiv 3): each textured triangle drawn as an 8 x 8 grid of smaller
+ * ones, each corner placed in the scene and projected, so the texture follows the depth */
+#define DOOR_DIV 8
+#define DOOR_DIV_PIECES 4096
+static FieldTexturedTriangle s_door_div_packets[2][DOOR_DIV_PIECES];
 static RenderColorTrianglePacket s_door_packets[2][PE_RE_DOOR_MODELS][DOOR_TRIANGLES];
 enum { PART_FX_TRIANGLES = 128, PART_BURST_SHARDS = 12, PART_BURST_TICKS = 24 };
 typedef struct {
@@ -2705,7 +2710,7 @@ static PeReDoorModelDraw s_scene_doors[PE_RE_DOOR_MODELS];
 static int s_scene_door_count;
 static BlackoutTile s_door_black[2];
 typedef struct { uintptr_t packet; uint32_t key; } DoorSceneTri;
-static DoorSceneTri s_door_tris[PE_RE_DOOR_MODELS * DOOR_TRIANGLES];
+static DoorSceneTri s_door_tris[PE_RE_DOOR_MODELS * DOOR_TRIANGLES + DOOR_DIV_PIECES];
 
 /* The room camera's basis (prepare_camera) for that eye: right +z, down +y, forward -x. */
 static int project_door_point(const double p[3], double screen[3]) {
@@ -2719,6 +2724,8 @@ static int project_door_point(const double p[3], double screen[3]) {
 
 void pe_re_stage_door_scene(int on, const PeReDoorModelDraw *doors, int count) {
     s_door_scene = on != 0;
+    if (!on)                                     /* the next door loads its file again, unsqueezed */
+        for (int i = 0; i < PE_RE_DOOR_MODELS; i++) if (s_door_mesh[i].squeezed) free_door_mesh(i);
     if (!on || !doors || count <= 0) {
         s_scene_door_count = 0;
         return;
@@ -2726,8 +2733,14 @@ void pe_re_stage_door_scene(int on, const PeReDoorModelDraw *doors, int count) {
     if (count > PE_RE_DOOR_MODELS) count = PE_RE_DOOR_MODELS;
     memcpy(s_scene_doors, doors, (size_t)count * sizeof *doors);
     s_scene_door_count = count;
-    for (int d = 0; d < count; d++)
-        if (doors[d].index < PE_RE_DOOR_MODELS && doors[d].asset[0]) load_door_mesh(doors[d].index, doors[d].asset);
+    for (int d = 0; d < count; d++) {
+        const int i = doors[d].index;
+        if (i >= PE_RE_DOOR_MODELS || !doors[d].asset[0]) continue;
+        load_door_mesh(i, doors[d].asset);
+        if (!(doors[d].attr2 & 0x2000) || !s_door_mesh[i].loaded || doors[d].model >= s_door_mesh[i].model.parts) continue;
+        pe_re_door_squeeze(&s_door_mesh[i].model.part[doors[d].model], doors[d].z_scale);   /* DoorSort, this frame */
+        s_door_mesh[i].squeezed = 1;
+    }
 }
 
 static int door_tri_order(const void *a, const void *b) {
@@ -2742,7 +2755,7 @@ static int door_tri_order(const void *a, const void *b) {
 static void draw_door_scene(RenderNativeTag *ordering, int slot) {
     static const double light[3][3] = {{400, 800, -500}, {-1800, -1000, -2700}, {3500, 6700, 1200}};
     static const int corner[3] = {0, 1, 2};
-    int used = 0;
+    int used = 0, pieces = 0;
     for (int d = 0; d < s_scene_door_count; d++) {
         const PeReDoorModelDraw *door = &s_scene_doors[d];
         const int i = door->index;
@@ -2765,10 +2778,10 @@ static void draw_door_scene(RenderNativeTag *ordering, int slot) {
         int emitted = 0;
         for (uint32_t j = 0; j < part->tris && emitted < DOOR_TRIANGLES; j++) {
             const PeImpFace *f = &part->tri[j];
-            double screen[3][3], lit = 0;
+            double screen[3][3], corners[3][3], lit = 0;
             int visible = 1;
             for (int k = 0; k < 3 && visible; k++) {
-                double world[3], normal[3] = {0}, length = 0;
+                double *world = corners[k], normal[3] = {0}, length = 0;
                 for (int a = 0; a < 3; a++) {
                     world[a] = rm[a][0] * f->v[k][0] + rm[a][1] * f->v[k][1] + rm[a][2] * f->v[k][2];
                     normal[a] = rm[a][0] * f->n[k][0] + rm[a][1] * f->n[k][1] + rm[a][2] * f->n[k][2];
@@ -2801,6 +2814,48 @@ static void draw_door_scene(RenderNativeTag *ordering, int slot) {
             if (texture && field_face_texture(model, f, corner, s_door_mesh[i].first_page, s_door_mesh[i].first_palette,
                                               texture, &clut, &place, 0, &u_shift)) {
                 const unsigned u_offset = place.u, v_offset = place.v;
+                if (door->attr2 & 0x20) {                 /* DivideGT3: the grid, each piece at the face's depth */
+                    double grid[DOOR_DIV + 1][DOOR_DIV + 1][3], uv[DOOR_DIV + 1][DOOR_DIV + 1][2];
+                    int shown[DOOR_DIV + 1][DOOR_DIV + 1];
+                    for (int r = 0; r <= DOOR_DIV; r++)
+                        for (int q = 0; q + r <= DOOR_DIV; q++) {
+                            const double wb = (double)q / DOOR_DIV, wc = (double)r / DOOR_DIV, wa = 1 - wb - wc;
+                            double at[3];
+                            for (int a = 0; a < 3; a++) at[a] = wa * corners[0][a] + wb * corners[1][a] + wc * corners[2][a];
+                            for (int a = 0; a < 2; a++) uv[r][q][a] = wa * f->uv[0][a] + wb * f->uv[1][a] + wc * f->uv[2][a];
+                            shown[r][q] = project_door_point(at, grid[r][q]);
+                        }
+                    for (int r = 0; r < DOOR_DIV; r++)
+                        for (int q = 0; q + r < DOOR_DIV; q++)
+                            for (int half = 0; half < 2 && (!half || q + r + 1 < DOOR_DIV); half++) {
+                                /* (q, r), (q + 1, r), (q, r + 1); the second half (q + 1, r), (q + 1, r + 1),
+                                 * (q, r + 1) fills the square's other side, turning the same way */
+                                const int pq[3] = {half ? q + 1 : q, q + 1, q};
+                                const int pr[3] = {r, half ? r + 1 : r, r + 1};
+                                if (pieces >= DOOR_DIV_PIECES) break;
+                                if (!shown[pr[0]][pq[0]] || !shown[pr[1]][pq[1]] || !shown[pr[2]][pq[2]]) continue;
+                                const double *g0 = grid[pr[0]][pq[0]], *g1 = grid[pr[1]][pq[1]], *g2 = grid[pr[2]][pq[2]];
+                                if ((g0[0] < 0 && g1[0] < 0 && g2[0] < 0) || (g0[0] >= PIC_W && g1[0] >= PIC_W && g2[0] >= PIC_W) ||
+                                    (g0[1] < 0 && g1[1] < 0 && g2[1] < 0) || (g0[1] >= FIELD_H && g1[1] >= FIELD_H && g2[1] >= FIELD_H)) continue;
+                                const double *t0 = uv[pr[0]][pq[0]], *t1 = uv[pr[1]][pq[1]], *t2 = uv[pr[2]][pq[2]];
+                                FieldTexturedTriangle *packet = &s_door_div_packets[slot][pieces++];
+                                *packet = (FieldTexturedTriangle){
+                                    .color.bytes = {tone, tone, tone, 0x24},
+                                    .x0 = (uint16_t)(int)lround(g0[0]), .y0 = (uint16_t)(int)lround(g0[1]),
+                                    .x1 = (uint16_t)(int)lround(g1[0]), .y1 = (uint16_t)(int)lround(g1[1]),
+                                    .x2 = (uint16_t)(int)lround(g2[0]), .y2 = (uint16_t)(int)lround(g2[1]),
+                                    .u0 = u_offset + (unsigned)lround((t0[0] - u_shift) / 2), .v0 = v_offset + (unsigned)lround(t0[1] / 2),
+                                    .clut = clut,
+                                    .u1 = u_offset + (unsigned)lround((t1[0] - u_shift) / 2), .v1 = v_offset + (unsigned)lround(t1[1] / 2),
+                                    .page = (uint16_t)place.page,
+                                    .u2 = u_offset + (unsigned)lround((t2[0] - u_shift) / 2), .v2 = v_offset + (unsigned)lround(t2[1] / 2)
+                                };
+                                packet->tag.length = 7;
+                                s_door_tris[used].packet = (uintptr_t)packet, s_door_tris[used++].key = key;
+                            }
+                    emitted++;
+                    continue;
+                }
                 FieldTexturedTriangle *packet = &s_door_tex_packets[slot][i][emitted++];
                 *packet = (FieldTexturedTriangle){
                     .color.bytes = {tone, tone, tone, 0x24},
@@ -2959,11 +3014,6 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
         }
         uint8_t lit[3] = {255, 255, 255};
         if (s_room_light.active) pe_re_light_sample(&s_room_light, world_x, world_y - 900.0, world_z, lit);
-        if (scene) {
-            lit[0] = (uint8_t)((unsigned)lit[0] * scene->color_tint[0] / 255u);
-            lit[1] = (uint8_t)((unsigned)lit[1] * scene->color_tint[1] / 255u);
-            lit[2] = (uint8_t)((unsigned)lit[2] * scene->color_tint[2] / 255u);
-        }
         const u8 tr = (u8)((unsigned)lit[0] * shade / 255u);
         const u8 tg = (u8)((unsigned)lit[1] * shade / 255u);
         const u8 tb = (u8)((unsigned)lit[2] * shade / 255u);

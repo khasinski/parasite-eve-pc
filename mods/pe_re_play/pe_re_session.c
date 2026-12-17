@@ -148,9 +148,13 @@ static void give_item(void *ctx, uint16_t item, uint16_t count) {
 /* Sce_Item_cmp's count: the host's, for whatever is in hand; else an RE gun's loaded rounds, and the
  * host's own gun (no source item) isn't known */
 static int equipped_count(void *ctx) {
-    const PeReSession *s = ctx;
+    PeReSession *s = ctx;
     if (s->held_rounds) return s->held_rounds();
     const PeReProgress *p = &s->progress;
+    if (s->unheld_over) {                               /* RE2's Equip_item_no 0x80 or 0xFF: Num 0 */
+        if (s->unheld_over == p->equipped_weapon + 1) return 0;
+        s->unheld_over = 0;                             /* a weapon picked since */
+    }
     if (!p->equipped_weapon) return -1;
     for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++)
         if (p->weapons[i].item == p->equipped_weapon) return p->weapons[i].loaded;
@@ -160,9 +164,11 @@ static void equip(void *ctx, uint16_t item) {
     PeReSession *s = ctx;
     if (s->equip_weapon) { s->equip_weapon(item); return; }
     PeReProgress *p = &s->progress;
-    if (!item) { p->equipped_weapon = 0; return; }
+    s->unheld_over = 0;
+    if (!item) { p->equipped_weapon = 0; s->unheld_over = 1; return; }
     for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++)
         if (p->weapons[i].item == item) { p->equipped_weapon = item; return; }
+    s->unheld_over = p->equipped_weapon + 1;            /* not carried: no pocket slot behind it */
 }
 static void heal(void *ctx) { PeReSession *s = ctx; if (s->heal) s->heal(); }
 static int poisoned(void *ctx) { const PeReSession *s = ctx; return s->poisoned && s->poisoned(); }

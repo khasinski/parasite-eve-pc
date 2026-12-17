@@ -297,7 +297,14 @@ static const PeAssetsApi k_assets = {
 static struct { SDL_AudioStream *stream; uint32_t rate, started; } s_voice[VOICES];
 static uint32_t s_effects;
 
+static int play_tuned_effect(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume, float pitch);
+
 static int play_effect(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume)
+{
+    return play_tuned_effect(pcm, frames, rate, volume, 1.0f);
+}
+
+static int play_tuned_effect(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume, float pitch)
 {
     if (!pcm || !frames || rate < 8000 || rate > 48000 || frames > rate * 10) return -1;
     int v = 0;
@@ -316,8 +323,11 @@ static int play_effect(const int16_t *pcm, uint32_t frames, uint32_t rate, float
     }
     if (volume < 0) volume = 0;
     if (volume > 1) volume = 1;
+    if (!(pitch >= 0.0625f)) pitch = 0.0625f;          /* also catches NaN */
+    if (pitch > 16.0f) pitch = 16.0f;
     s_voice[v].started = ++s_effects;
     if (!SDL_ClearAudioStream(s_voice[v].stream) ||
+        !SDL_SetAudioStreamFrequencyRatio(s_voice[v].stream, pitch) ||
         !SDL_SetAudioStreamGain(s_voice[v].stream, volume * (float)Psyz_AudioGetOutputVolume() / 100.0f) ||
         !SDL_PutAudioStreamData(s_voice[v].stream, pcm, (int)(frames * sizeof *pcm)) ||
         !SDL_FlushAudioStream(s_voice[v].stream) || !SDL_ResumeAudioStreamDevice(s_voice[v].stream)) return -1;
@@ -409,14 +419,19 @@ static void pause_field_songs(int paused)
     }
 }
 
-static int play_field_clip(PeAssetHandle handle, float gain)
+static int play_field_clip_tuned(PeAssetHandle handle, float gain, float pitch)
 {
     const int ready = status(handle);
     if (ready != 1) return ready;
     Clip *clip = lookup(handle);
     if (!clip || clip->type != PE_IMP_SOUND) return -1;
     const PeImpSound *effect = clip->data;
-    return play_effect(effect->pcm, effect->frames, effect->rate, gain);
+    return play_tuned_effect(effect->pcm, effect->frames, effect->rate, gain, pitch);
+}
+
+static int play_field_clip(PeAssetHandle handle, float gain)
+{
+    return play_field_clip_tuned(handle, gain, 1.0f);
 }
 
 static int field_song_active(unsigned slot)
@@ -445,6 +460,7 @@ static const PeFieldAudioApi k_field_audio = {
     .play_clip = play_field_clip,
     .song_active = field_song_active,
     .set_song_gain = set_field_song_gain,
+    .play_clip_tuned = play_field_clip_tuned,
 };
 
 static int init(void)

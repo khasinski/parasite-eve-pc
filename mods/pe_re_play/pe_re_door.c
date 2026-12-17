@@ -204,7 +204,10 @@ static void show_scene(void) {
     const ReHost *h = re_host();
     PeReDoorModelDraw doors[PE_RE_DOOR_MODELS];
     const int n = pe_re_scd_door_models(&s.run, doors, PE_RE_DOOR_MODELS);
-    for (int i = 0; i < n; i++) pe_re_door_model_id(s.game, &s.door, doors[i].asset, sizeof doors[i].asset);
+    for (int i = 0; i < n; i++) {
+        pe_re_door_model_id(s.game, &s.door, doors[i].asset, sizeof doors[i].asset);
+        doors[i].z_scale = s.flags->work[4];             /* G.SaveData.Sce_work[0], for attr2 0x2000 */
+    }
     h->door_scene(1, n ? doors : NULL, n);
     for (unsigned i = 0; RE_HOST_HAS(h, screen_fade) && i < PE_RE_FADES; i++) {
         int blend;

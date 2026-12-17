@@ -88,6 +88,16 @@ typedef struct {
 unsigned pe_re_se_waves(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
                         uint8_t out[8])
 {
+    PeReSeTone t[8];
+    const unsigned n = pe_re_se_tones(edt, edt_len, se, vh, vh_len, t);
+    for (unsigned k = 0; k < n; k++) out[k] = t[k].wave;
+    return n;
+}
+
+/* VAB tone attributes (32 bytes each, 16 to a program): +2 volume, +4 centre note, +6 lowest note, +22 wave */
+unsigned pe_re_se_tones(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
+                        PeReSeTone out[8])
+{
     if (!edt || !vh || (se + 1) * 4 > edt_len || vh_len < 0x820 || memcmp(vh, "pBAV", 4)) return 0;
     const uint8_t *e = edt + se * 4;
     if (e[0] == 0xFF && e[1] == 0xFF && e[2] == 0xFF && e[3] == 0xFF) return 0;
@@ -97,18 +107,33 @@ unsigned pe_re_se_waves(const uint8_t *edt, uint32_t edt_len, unsigned se, const
         const uint32_t at = 0x820 + program * 512 + tone * 32;
         if (at + 24 > vh_len) break;
         const unsigned wave = le16(vh + at + 22);
-        if (wave && wave <= waves) out[n++] = (uint8_t)wave;
+        if (wave && wave <= waves) {
+            const int semis = (int)vh[at + 6] - (int)vh[at + 4];
+            out[n++] = (PeReSeTone){(uint8_t)wave, (uint8_t)(vh[at + 2] & 0x7F),
+                                    (int8_t)(semis < -48 ? -48 : semis > 48 ? 48 : semis)};
+        }
     }
     return n;
 }
 
 /* the room's bank (2, ROOM.C's pEdt0 and pVh0: RDT sections 0 and 1) */
-static unsigned room_se_waves(const Vm *vm, unsigned se, uint8_t out[8])
+static unsigned room_se_tones(const Vm *vm, unsigned se, PeReSeTone out[8])
 {
     uint32_t eo, el, vo, vl;
     if (pe_imp_rdt_section(vm->rdt, vm->size, 0, &eo, &el) || pe_imp_rdt_section(vm->rdt, vm->size, 1, &vo, &vl))
         return 0;
-    return pe_re_se_waves(vm->rdt + eo, el, se, vm->rdt + vo, vl, out);
+    return pe_re_se_tones(vm->rdt + eo, el, se, vm->rdt + vo, vl, out);
+}
+
+/* a cue for the host: SND.C Snd_se_call keys a flat sound at its tone's volume on both sides; a 3D one
+ * (Snd_se_stad's low byte) takes Snd_se_3D's volumes instead, which aren't modelled, so it plays full */
+static void cue_tone(Vm *vm, uint8_t bank, uint8_t wave, unsigned vol, int semis, int flat) {
+    PeReScdRun *r = vm->run;
+    if (r->sound_count >= sizeof r->sound_cues) return;
+    r->sound_bank[r->sound_count] = bank;
+    r->sound_vol[r->sound_count] = flat ? (uint8_t)vol : PE_RE_SOUND_VOL_FULL;
+    r->sound_semis[r->sound_count] = (int8_t)semis;
+    r->sound_cues[r->sound_count++] = wave;
 }
 
 /* procedure `proc` of script `script` (0 init, 1 main): where it starts in the room file, or 0 */
@@ -778,14 +803,18 @@ static void esp_sound(void *ctx, uint32_t code, const int32_t pos[3]) {
     Vm *vm = ctx;
     (void)pos;
     const unsigned bank = code >> 24, se = (code >> 16) & 0xFF;
+    if (bank == 2 || bank == 5) {
+        PeReSeTone t[8];
+        const unsigned nt = room_se_tones(vm, se, t);
+        for (unsigned k = 0; k < nt; k++) cue_tone(vm, PE_RE_SOUND_ROOM, t[k].wave, t[k].vol, t[k].semis, !(code & 0xFF));
+        return;
+    }
     uint8_t waves[8], cue = PE_RE_SOUND_ROOM;
     unsigned nw = 0;
-    if (bank == 2 || bank == 5) nw = room_se_waves(vm, se, waves);
-    else if ((bank == 1 || bank == 4) && vm->host && vm->host->bank_waves)
+    if ((bank == 1 || bank == 4) && vm->host && vm->host->bank_waves)
         nw = vm->host->bank_waves(vm->host->ctx, bank, se, waves, &cue);
     if (nw > 8) nw = 8;
-    for (unsigned k = 0; k < nw && vm->run->sound_count < sizeof vm->run->sound_cues; k++)
-        vm->run->sound_bank[vm->run->sound_count] = cue, vm->run->sound_cues[vm->run->sound_count++] = waves[k];
+    for (unsigned k = 0; k < nw; k++) cue_tone(vm, cue, waves[k], 0, 0, 0);
 }
 
 /* SCE_AT.C Water_ck: the surface y of the room's water zone at (x, z), 0 for none */
@@ -1051,7 +1080,7 @@ static int step(Vm *vm, PeReScdTask *t) {
              * num ins[5], cnt 0, the only works Col_chg_set reaches */
             if (ins[3] & 0xC0)
                 vm->run->looks.color_cycle[slot] = (PeReColorCycle){.set = 1, .ctr = ins[3], .wait = ins[4],
-                                                                     .num = ins[5], .wait_rem = ins[4]};
+                                                                     .num = ins[5]};
         }
         t->pc += n;
         return CONTINUE;
@@ -1064,12 +1093,10 @@ static int step(Vm *vm, PeReScdTask *t) {
             return CONTINUE;
         }
         if (ins[1] != 2) goto unsupported;
-        {
-            uint8_t waves[8];
-            const unsigned nw = room_se_waves(vm, ins[2], waves);
-            for (unsigned k = 0; k < nw && vm->run->sound_count < sizeof vm->run->sound_cues; k++)
-                vm->run->sound_bank[vm->run->sound_count] = PE_RE_SOUND_ROOM,
-                vm->run->sound_cues[vm->run->sound_count++] = waves[k];
+        {                                                  /* Snd_se_stad(bank << 24 | se << 16 | 3D flag) */
+            PeReSeTone t[8];
+            const unsigned nt = room_se_tones(vm, ins[2], t);
+            for (unsigned k = 0; k < nt; k++) cue_tone(vm, PE_RE_SOUND_ROOM, t[k].wave, t[k].vol, t[k].semis, !ins[3]);
         }
         t->pc += n;
         return CONTINUE;
@@ -1287,7 +1314,7 @@ static int step(Vm *vm, PeReScdTask *t) {
             lk->color_cycle[t->work].set = 1;
             lk->color_cycle[t->work].ctr = (uint8_t)(ins[1] | (lk->color_cycle[t->work].ctr & 0xC0));
             lk->color_cycle[t->work].cnt = ins[2], lk->color_cycle[t->work].wait = ins[3];
-            lk->color_cycle[t->work].num = ins[4], lk->color_cycle[t->work].wait_rem = ins[3];
+            lk->color_cycle[t->work].num = ins[4];
         }
         t->pc += n;
         return CONTINUE;
@@ -1466,6 +1493,7 @@ static void schedule(Vm *vm) {
     const PeReSce sce = sce_of(vm, &h, &esp);
     pe_re_sce_schedule(&sce);
 }
+static void color_init(PeReScdRun *run);
 static void work_clr(PeReFlags *f) {                       /* Sce_work_clr */
     for (int i = PE_RE_WORK_F_ATARI; i <= PE_RE_WORK_GET_ID; i++) f->work[i] = -1;
     memset(f->bits[PE_RE_FG_USE], 0, sizeof f->bits[PE_RE_FG_USE]);
@@ -1519,6 +1547,7 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     out->task[0].proc = -1;
     task_start(&out->task[1], proc_start(&vm, 1, 0));      /* Event_exec(1, 0) on the main script */
     schedule(&vm);
+    color_init(out);
     esp_move(&vm);
     out->cut_stale = 0;                                    /* GAME.C: Cut_check(1) after Set_room finds the */
 }                                                          /* camera's switch zones again (Cut_change) */
@@ -1598,8 +1627,6 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
         int wx = work[PE_RE_MEMBER_POS_X], wy = work[PE_RE_MEMBER_POS_Y], wz = work[PE_RE_MEMBER_POS_Z];
         int wrx = work[14], wry = work[PE_RE_MEMBER_CDIR_Y], wrz = work[16];
         pe_re_scd_world_rot(run, 2 + (int)slot, &wx, &wy, &wz, &wrx, &wry, &wrz);
-        uint8_t tint[3] = {255, 255, 255};
-        pe_re_scd_color_tint(run, 2 + (int)slot, tint);
         *actor = (PeReSceneActor){
             .slot = (uint8_t)slot, .kind = (uint8_t)kind, .move = motion->move,
             .frame = (uint16_t)(!motion->direct && motion->reverse ?
@@ -1614,7 +1641,7 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .own_from_player = (run->em_model_type[slot] & 0x40) != 0,
             .x = (int16_t)wx, .y = (int16_t)wy, .z = (int16_t)wz,
             .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
-            .color_tint = {tint[0], tint[1], tint[2]}, .field_pose = field_pose
+            .field_pose = field_pose
         };
         pe_re_scd_neck_turn(run, 2 + (int)slot, &actor->neck_yaw, &actor->neck_pitch);
         pe_re_scd_part_edits(run, 2 + (int)slot, actor);
@@ -1639,8 +1666,6 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
         int wx = pw[PE_RE_MEMBER_POS_X], wy = pw[PE_RE_MEMBER_POS_Y], wz = pw[PE_RE_MEMBER_POS_Z];
         int wrx = pw[14], wry = pw[PE_RE_MEMBER_CDIR_Y], wrz = pw[16];
         pe_re_scd_world_rot(run, 1, &wx, &wy, &wz, &wrx, &wry, &wrz);
-        uint8_t tint[3] = {255, 255, 255};
-        pe_re_scd_color_tint(run, 1, tint);
         *actor = (PeReSceneActor){
             .slot = 0xFF, .kind = (uint8_t)pw[PE_RE_MEMBER_ID], .move = pm->move, .frame = pm->elapsed,
             .direct = pm->direct, .start_frame = pm->start_frame, .destination_pose = !pm->active,
@@ -1650,7 +1675,7 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
             .own_from_player = (run->partner_model_type & 0x40) != 0,
             .x = (int16_t)wx, .y = (int16_t)wy, .z = (int16_t)wz,
             .dir = (int16_t)wry, .dir_x = (int16_t)wrx, .dir_z = (int16_t)wrz,
-            .color_tint = {tint[0], tint[1], tint[2]}, .field_pose = 1
+            .field_pose = 1
         };
         pe_re_scd_neck_turn(run, 1, &actor->neck_yaw, &actor->neck_pitch);
         pe_re_scd_part_edits(run, 1, actor);
@@ -2723,6 +2748,50 @@ static int map_hint_step(PeReFlags *flags, const PeReScdHost *host, PeReScdRun *
     }
 }
 
+/* OM.C Tex_ctr's step for one Cc_parts slot, RE-Play's own code to its behaviour: the block is cnt / wait
+ * (cnt a byte); step 0 shows block num; 1 counts up and stops on the last block; 2 counts round; 3 counts
+ * up, then hands over to 4, which counts down and back to 3. A colour change wraps 2 to 0 and turns 4
+ * round at 0, a texture change (whose block 0 is the page's own, drawn over) wraps to wait and turns
+ * round at wait. Any other step leaves the block shown. A wait of 0 stops it (the game would divide by
+ * nothing). */
+static void color_step(PeReColorCycle *c) {
+    if (!c->set || !(c->ctr & 0xC0)) return;
+    const int colour = (c->ctr & 0x80) != 0;
+    const unsigned mode = c->ctr & (colour ? 0x7F : 0xBF), wait = c->wait;
+    const uint32_t span = (uint32_t)c->num * wait;
+    if (mode == 0) { c->frame = c->num; return; }
+    if (mode > 4 || !wait) return;
+    if (mode == 4) c->cnt--;
+    c->frame = (uint8_t)(c->cnt / wait);
+    switch (mode) {
+    case 1:
+        if (c->cnt != span - 1) c->cnt++;
+        break;
+    case 2:
+        if (++c->cnt == span) c->cnt = (uint8_t)(colour ? 0 : wait);
+        break;
+    case 3:
+        if (++c->cnt == span) c->cnt = (uint8_t)(c->cnt - wait), c->ctr = colour ? 0x84 : 0x44;
+        break;
+    case 4:
+        if (c->cnt == (colour ? 0 : wait)) c->cnt = (uint8_t)(c->cnt + wait), c->ctr = colour ? 0x83 : 0x43;
+        break;
+    }
+}
+
+/* SCE0.C Sce_col_chg_init, after the room's first scheduler pass: a texture change starts a block on
+ * (OM.C Tex_chg_init: num + 1, cnt = wait), as the page's own first block is about to be drawn over. RE2
+ * skips one whose object has the same texture page as the slot before it; the page isn't known here, so
+ * every one starts. */
+static void color_init(PeReScdRun *run) {
+    for (int w = 0; w < PE_RE_WORKS; w++) {
+        PeReColorCycle *c = &run->looks.color_cycle[w];
+        if (!c->set || c->inited) continue;
+        c->inited = 1;
+        if (!(c->ctr & 0x80) && (c->ctr & 0x40)) c->num++, c->cnt = c->wait;
+    }
+}
+
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     Vm vm;
     if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
@@ -2776,27 +2845,8 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
         }
         run->looks.rumble[m] = top;
     }
-    for (int w = 0; w < PE_RE_WORKS; w++) {
-        if (!run->looks.color_cycle[w].set) continue;
-        if (!(run->looks.color_cycle[w].ctr & 0x01) || !run->looks.color_cycle[w].num) continue;
-        if (run->looks.color_cycle[w].wait_rem) {
-            run->looks.color_cycle[w].wait_rem--;
-            continue;
-        }
-        run->looks.color_cycle[w].wait_rem = run->looks.color_cycle[w].wait;
-        const uint8_t num = run->looks.color_cycle[w].num;
-        if (run->looks.color_cycle[w].ctr & 0x02) {
-            if (run->looks.color_cycle[w].ctr & 0x40) {
-                if (run->looks.color_cycle[w].cnt > 0) run->looks.color_cycle[w].cnt--;
-                if (run->looks.color_cycle[w].cnt == 0) run->looks.color_cycle[w].ctr &= (uint8_t)~0x40;
-            } else {
-                if (run->looks.color_cycle[w].cnt + 1 < num) run->looks.color_cycle[w].cnt++;
-                if (run->looks.color_cycle[w].cnt + 1 >= num) run->looks.color_cycle[w].ctr |= 0x40;
-            }
-        } else {
-            run->looks.color_cycle[w].cnt = (uint8_t)((run->looks.color_cycle[w].cnt + 1u) % num);
-        }
-    }
+    if (!pe_re_flag(flags, PE_RE_FG_STOP, 31 - 27))       /* OM.C Om_move (Tex_ctr first) waits on Stop_flg bit 27 */
+        for (int w = 0; w < PE_RE_WORKS; w++) color_step(&run->looks.color_cycle[w]);
 }
 
 int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large) {
@@ -3169,6 +3219,31 @@ int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max
     return count;
 }
 
+static int16_t squeezed(int16_t z, int scale) {
+    const int32_t p = (int32_t)z * scale;
+    const int32_t q = p >= 0 ? p / 256 : -((-p + 255) / 256);   /* rounded down, as the PS1's shift */
+    return (int16_t)(uint16_t)q;
+}
+
+void pe_re_door_squeeze(PeImpPart *part, int scale) {
+    if (!part || !part->tri || scale == 256) return;
+    const uint32_t corners = part->tris * 3;
+    uint16_t *uses = calloc(corners ? corners : 1, sizeof *uses);
+    if (!uses) return;
+    for (uint32_t a = 0; a < corners; a++) {              /* before any moves: how many triangles share it */
+        const int16_t *va = part->tri[a / 3].v[a % 3];
+        for (uint32_t b = 0; b < corners; b++) {
+            const int16_t *vb = part->tri[b / 3].v[b % 3];
+            if (va[0] == vb[0] && va[1] == vb[1] && va[2] == vb[2]) uses[a]++;
+        }
+    }
+    for (uint32_t a = 0; a < corners; a++) {
+        int16_t *z = &part->tri[a / 3].v[a % 3][2];
+        for (unsigned k = 0; k < uses[a]; k++) *z = squeezed(*z, scale);
+    }
+    free(uses);
+}
+
 /* The door file's script: from after the scene's two offsets up to the first thing they point at. */
 static int door_script(const uint8_t *scene, uint32_t size, uint32_t *len) {
     if (!scene || size < 10) return 0;
@@ -3227,27 +3302,14 @@ int pe_re_scd_door_tick(const uint8_t *scene, uint32_t size, PeReFlags *flags, c
     return run->task[0].status != 0;
 }
 
-int pe_re_scd_color_tint(const PeReScdRun *run, int work, uint8_t rgb[3]) {
-    if (rgb) rgb[0] = rgb[1] = rgb[2] = 255;
-    if (!run || work < 0 || work >= PE_RE_WORKS) return 0;
-    if (!run->looks.color_cycle[work].set) return 0;
-    const uint8_t ctr = run->looks.color_cycle[work].ctr;
-    const uint8_t num = run->looks.color_cycle[work].num;
-    if (!(ctr & 0x01) || !num) return 0;
-    const unsigned cnt = run->looks.color_cycle[work].cnt < num ? run->looks.color_cycle[work].cnt : (unsigned)(num - 1);
-    const unsigned phase = num > 1 ? cnt * 255u / (unsigned)(num - 1) : 128u;
-    const uint8_t pulse = (uint8_t)(144u + (phase * 111u) / 255u);
-    const unsigned ch_mask = ctr & 0x1Cu;
-    if (rgb) {
-        if (!ch_mask) {
-            rgb[0] = rgb[1] = rgb[2] = pulse;
-        } else {
-            rgb[0] = (ch_mask & 0x04u) ? 255u : pulse;
-            rgb[1] = (ch_mask & 0x08u) ? 255u : pulse;
-            rgb[2] = (ch_mask & 0x10u) ? 255u : pulse;
-        }
-    }
-    return 1;
+int pe_re_scd_color_frame(const PeReScdRun *run, int work, unsigned *frame) {
+    if (frame) *frame = 0;
+    if (!run || work < 0 || work >= PE_RE_WORKS || !run->looks.color_cycle[work].set) return PE_RE_CC_NONE;
+    const PeReColorCycle *c = &run->looks.color_cycle[work];
+    if (frame) *frame = c->frame;
+    if (c->ctr & 0x80) return PE_RE_CC_COLOUR;
+    if (!(c->ctr & 0x40)) return PE_RE_CC_NONE;
+    return (c->ctr & 0xBF) == 0 ? PE_RE_CC_TEXTURE_VRAM : PE_RE_CC_TEXTURE;
 }
 
 int pe_re_scd_floor_surface(const PeImpRoomLogic *logic, const PeReScdRun *run, double x, double z, int floor) {

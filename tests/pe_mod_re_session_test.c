@@ -1727,22 +1727,52 @@ static void test_actor_looks(void) {
     CHECK(pe_re_scd_world_rot(&run, 3, &wx, &wy, &wz, &wrx, &wry, &wrz));
     CHECK(wx == 0 && wy == 0 && wz == 100 && wrx == 0x500 && wry == 0 && wrz == 0);
     /* SCE2.C Col_chg_set only reaches a Cc_parts slot, which SCE1.C Obj_model_set makes for an object */
-    uint8_t tint0[3] = {0}, tint1[3] = {0};
-    CHECK(pe_re_scd_color_tint(&run, 3, tint0) == 0);
+    unsigned frame = 9;
+    CHECK(pe_re_scd_color_frame(&run, 3, &frame) == PE_RE_CC_NONE && frame == 0);
     CHECK(run.looks.color_cycle[18].set && run.looks.color_cycle[18].ctr == 0x87 && run.looks.color_cycle[18].num == 3);
-    CHECK(pe_re_scd_color_tint(&run, 18, tint0) == 1);
-    CHECK(tint0[0] == 255 && tint0[1] == 144 && tint0[2] == 144);
-    /* Step two ticks: ping-pong cnt 0 -> 1 -> 2, brightness rises to 255. */
+    CHECK(pe_re_scd_color_frame(&run, 18, &frame) == PE_RE_CC_COLOUR && frame == 0);
+    pe_re_scd_tick(logic, &flags, NULL, &run);                     /* step 7: OM.C Col_chg has none */
+    CHECK(pe_re_scd_color_frame(&run, 18, &frame) == PE_RE_CC_COLOUR && frame == 0 && run.looks.color_cycle[18].cnt == 0);
+    /* OM.C Tex_ctr: a colour change counting round (2), wait 2 of 3 blocks */
+    PeReColorCycle *cc = &run.looks.color_cycle[18];
+    *cc = (PeReColorCycle){.set = 1, .inited = 1, .ctr = 0x82, .wait = 2, .num = 3};
+    static const uint8_t round[] = {0, 0, 1, 1, 2, 2, 0, 0};
+    for (int i = 0; i < 8; i++) {
+        pe_re_scd_tick(logic, &flags, NULL, &run);
+        CHECK(pe_re_scd_color_frame(&run, 18, &frame) == PE_RE_CC_COLOUR && frame == round[i]);
+    }
+    /* up and down (3 then 4), wait 1 */
+    *cc = (PeReColorCycle){.set = 1, .inited = 1, .ctr = 0x83, .wait = 1, .num = 3};
+    static const uint8_t bounce[] = {0, 1, 2, 1, 0, 1, 2, 1, 0};
+    for (int i = 0; i < 9; i++) {
+        pe_re_scd_tick(logic, &flags, NULL, &run);
+        CHECK(pe_re_scd_color_frame(&run, 18, &frame) == PE_RE_CC_COLOUR && frame == bounce[i]);
+    }
+    /* once (1): up to the last block and stays */
+    *cc = (PeReColorCycle){.set = 1, .inited = 1, .ctr = 0x81, .wait = 1, .num = 3};
+    for (int i = 0; i < 6; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(pe_re_scd_color_frame(&run, 18, &frame) == PE_RE_CC_COLOUR && frame == 2 && cc->cnt == 2);
+    /* a texture change counting round wraps to wait: its block 0 is the page's own, drawn over */
+    *cc = (PeReColorCycle){.set = 1, .inited = 1, .ctr = 0x42, .wait = 1, .num = 4, .cnt = 1};
+    static const uint8_t pages[] = {1, 2, 3, 1, 2};
+    for (int i = 0; i < 5; i++) {
+        pe_re_scd_tick(logic, &flags, NULL, &run);
+        CHECK(pe_re_scd_color_frame(&run, 18, &frame) == PE_RE_CC_TEXTURE && frame == pages[i]);
+    }
+    *cc = (PeReColorCycle){.set = 1, .inited = 1, .ctr = 0x40, .num = 5};   /* step 0: block num, from VRAM's corner */
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    pe_re_scd_tick(logic, &flags, NULL, &run);
-    CHECK(pe_re_scd_color_tint(&run, 18, tint1) == 1 && tint1[1] == 255);
+    CHECK(pe_re_scd_color_frame(&run, 18, &frame) == PE_RE_CC_TEXTURE_VRAM && frame == 5);
+    *cc = (PeReColorCycle){.set = 1, .inited = 1, .ctr = 0x82, .wait = 1, .num = 3};
+    pe_re_flag_set(&flags, PE_RE_FG_STOP, 31 - 27, 1);             /* Om_move waits */
+    for (int i = 0; i < 3; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(cc->cnt == 0);
+    pe_re_flag_set(&flags, PE_RE_FG_STOP, 31 - 27, 0);
     /* PeReSceneActor exposes the 3D pitch and roll. */
     run.works[3][0] = 1;
     run.works[3][PE_RE_MEMBER_ID] = 0x3f;
     PeReSceneActor actors[4];
     int nact = pe_re_scd_scene_actors(&run, actors, 4);
-    CHECK(nact == 1 && actors[0].slot == 1 && actors[0].dir_x == 0x500 && actors[0].z == 100 &&
-          actors[0].color_tint[0] == 255 && actors[0].color_tint[1] == 255);
+    CHECK(nact == 1 && actors[0].slot == 1 && actors[0].dir_x == 0x500 && actors[0].z == 100);
     memset(run.looks.color_cycle, 0, sizeof run.looks.color_cycle);
     free(logic);
 }
@@ -3722,6 +3752,93 @@ static void test_item_get(void) {
     CHECK(pe_re_carries(&p, 0x09) && !pe_re_carries(&p, 0));
 }
 
+/* SCE1.C Weapon_chg and SCE2.C Sce_Item_cmp: a weapon not carried, or Id 0, leaves Equip_item_no with no
+ * pocket slot (0xFF, 0x80), so the count the check reads is 0 until the player picks a weapon. */
+static PeImpRoomLogic *weapon_room(void) {
+    static uint8_t rdt[300];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 104;
+    const uint8_t seven[] = { 0x81, 0, 7 }, none[] = { 0x81, 0, 0 };
+    const uint8_t chg_held[] = { 0x5A, 0x07 }, chg_gone[] = { 0x5A, 0x09 }, chg_off[] = { 0x5A, 0 };
+    const uint8_t frame[] = { 0x09, 0x0A, 1, 0 };                  /* a frame on: the session's host */
+    memcpy(rdt + at, frame, 4), at += 4;
+    memcpy(rdt + at, chg_held, 2), at += 2;
+    put_if(rdt, &at, seven, 3, 0x50);
+    memcpy(rdt + at, chg_gone, 2), at += 2;
+    put_if(rdt, &at, none, 3, 0x51);
+    memcpy(rdt + at, chg_held, 2), at += 2;
+    put_if(rdt, &at, seven, 3, 0x52);
+    memcpy(rdt + at, chg_off, 2), at += 2;
+    put_if(rdt, &at, none, 3, 0x53);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    if (!builder) return NULL;
+    if (pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at)) return NULL;
+    return pe_imp_logic_finish(builder);
+}
+
+static void test_weapon_chg_slot(void) {
+    PeImpRoomLogic *room = weapon_room();
+    CHECK(room);
+    if (!room) return;
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.logic = room;
+    s.progress.weapons[0].item = 0x07, s.progress.weapons[0].loaded = 7;
+    pe_re_scd_run(room, &s.progress.flags, NULL, &s.run);
+    for (int i = 0; i < 4; i++) pe_re_session_tick(&s);
+    for (unsigned f = 0x50; f <= 0x53; f++) CHECK(pe_re_flag(&s.progress.flags, 4, f));
+    CHECK(!s.progress.equipped_weapon && s.unheld_over == 1);
+    free(room);
+    printf("ok: Weapon_chg to a weapon not carried leaves Sce_Item_cmp counting 0\n");
+}
+
+/* DOOR.C DoorSort's attr2 0x2000: each triangle squeezes its corners' z by Sce_work[0] / 256 in place,
+ * so a shared corner is squeezed once for every triangle it is in, and again the next frame. */
+/* SND.C Snd_se_stad keys each tone at its lowest note with its own fine tune, at its VAB volume */
+static void test_se_tones(void) {
+    static uint8_t vh[0x820 + 2 * 512];
+    memset(vh, 0, sizeof vh);
+    memcpy(vh, "pBAV", 4);
+    vh[22] = 9;                                            /* 9 waves */
+    uint8_t *t = vh + 0x820 + 1 * 512 + 2 * 32;            /* program 1, tone 2 */
+    t[2] = 100, t[4] = 60, t[5] = 7, t[6] = 55, t[22] = 4;
+    t += 32;                                               /* tone 3: the extra tone */
+    t[2] = 0x7F, t[4] = 60, t[5] = 0, t[6] = 72, t[22] = 5;
+    const uint8_t edt[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x01, 0x20, 0x20};   /* se 1: program 1, tone 2, one extra */
+    PeReSeTone tones[8];
+    CHECK(pe_re_se_tones(edt, sizeof edt, 0, vh, sizeof vh, tones) == 0);
+    CHECK(pe_re_se_tones(edt, sizeof edt, 1, vh, sizeof vh, tones) == 2);
+    CHECK(tones[0].wave == 4 && tones[0].vol == 100 && tones[0].semis == -5);
+    CHECK(tones[1].wave == 5 && tones[1].vol == 127 && tones[1].semis == 12);
+    uint8_t waves[8];
+    CHECK(pe_re_se_waves(edt, sizeof edt, 1, vh, sizeof vh, waves) == 2 && waves[0] == 4 && waves[1] == 5);
+    printf("ok: SE tones keep their volume and note\n");
+}
+
+static void test_door_squeeze(void) {
+    PeImpFace tri[2];
+    memset(tri, 0, sizeof tri);
+    const int16_t a[3] = {0, 0, 100}, b[3] = {10, 0, 100}, c[3] = {0, 10, -3}, d[3] = {10, 10, 100};
+    memcpy(tri[0].v[0], a, 6), memcpy(tri[0].v[1], b, 6), memcpy(tri[0].v[2], c, 6);
+    memcpy(tri[1].v[0], b, 6), memcpy(tri[1].v[1], d, 6), memcpy(tri[1].v[2], c, 6);
+    PeImpPart part = {.tri = tri, .tris = 2};
+    pe_re_door_squeeze(&part, 256);
+    CHECK(tri[0].v[0][2] == 100 && tri[0].v[2][2] == -3);         /* 256: as it was */
+    pe_re_door_squeeze(&part, 128);
+    CHECK(tri[0].v[0][2] == 50 && tri[1].v[1][2] == 50);           /* in one triangle: once */
+    CHECK(tri[0].v[1][2] == 25 && tri[1].v[0][2] == 25);           /* shared: twice */
+    CHECK(tri[0].v[2][2] == -1 && tri[1].v[2][2] == -1);           /* -3 -> -2 -> -1, rounded down */
+    pe_re_door_squeeze(&part, 128);
+    CHECK(tri[0].v[0][2] == 25 && tri[0].v[1][2] == 6 && tri[1].v[2][2] == -1);   /* it builds up */
+    CHECK(tri[0].v[0][0] == 0 && tri[1].v[1][1] == 10);            /* x and y kept */
+    printf("ok: a door model's attr2 0x2000 squeezes its depth each frame as DoorSort does\n");
+}
+
 static void test_move_pocket_ammo(void) {
     PeReProgress p = {0};
     CHECK(!pe_re_give(&p, 0x14, 15) && !pe_re_give(&p, 0x1D, 36) && !pe_re_give(&p, 0x5A, 1));
@@ -4087,6 +4204,9 @@ int main(int argc, char **argv) {
     test_ground_enemy_variants();
     test_move_pocket_ammo();
     test_item_get();
+    test_weapon_chg_slot();
+    test_door_squeeze();
+    test_se_tones();
     test_room_moves_reset();
     test_poison();
     test_aot_on_door_stops();

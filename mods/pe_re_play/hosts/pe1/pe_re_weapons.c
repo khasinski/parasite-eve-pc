@@ -64,6 +64,7 @@ static PeReProgress *progress;
 static const char *game_id;
 static int mounted[PE_RE_OWNED_WEAPONS]; /* native inventory value, 0 when unmounted */
 static int native_weapon;
+static int unheld_over;   /* selected() + 1 after a script's Weapon_chg found no slot for its weapon, else 0 */
 
 static const ReWeapon *lookup(const char *game, uint16_t item) {
     for (unsigned i = 0; i < sizeof weapons / sizeof *weapons; i++)
@@ -132,6 +133,10 @@ static int selected(void) {
  * RE gun), 0 with nothing in hand */
 int pe_re_weapon_held_rounds(void) {
     const int value = selected();
+    if (unheld_over) {                       /* RE2's Equip_item_no 0x80 or 0xFF: Sce_Item_cmp's Num is 0 */
+        if (value + 1 == unheld_over) return 0;
+        unheld_over = 0;                     /* the player has picked a weapon since */
+    }
     for (unsigned i = 0; progress && value && i < PE_RE_OWNED_WEAPONS; i++)
         if (mounted[i] == value && progress->weapons[i].loaded == ENDLESS) return ENDLESS;
     return value - 0x100U < 0x80U ? g_InventoryRuntime.equipment[value - 0x100].ammo : 0;
@@ -196,6 +201,7 @@ static void unmount(void) {
 void pe_re_weapon_unload(int inventory_replaced) {
     if (progress && !inventory_replaced) unmount();
     memset(mounted, 0, sizeof mounted);
+    unheld_over = 0;
     progress = NULL;
     game_id = NULL;
     native_weapon = 0;
@@ -219,6 +225,7 @@ void pe_re_weapon_equip(const char *game, uint16_t item) {
         sync();
         if (progress->equipped_weapon) equip(native_weapon);
         progress->equipped_weapon = 0;
+        unheld_over = selected() + 1;
         return;
     }
     for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
@@ -226,8 +233,10 @@ void pe_re_weapon_equip(const char *game, uint16_t item) {
         sync();
         equip(mounted[i]);
         progress->equipped_weapon = item;
+        unheld_over = 0;
         return;
     }
+    unheld_over = selected() + 1;            /* Search_item_id found none: the hand keeps its weapon */
 }
 
 void pe_re_weapon_loadout(const char *game, PeReProgress *state) {

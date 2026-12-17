@@ -103,6 +103,9 @@ typedef struct {
     /* Weapon_chg: the host equips `item` (0: its own weapon) and keeps progress.equipped_weapon. NULL:
      * the session sets progress.equipped_weapon itself, for a carried weapon or 0. */
     void (*equip_weapon)(uint16_t item);
+    /* With no equip_weapon: after a Weapon_chg to 0 or to a weapon not carried, the weapon then in hand
+     * + 1 (RE2's Equip_item_no with no slot, so Sce_Item_cmp counts 0 until another is picked); 0 else */
+    int unheld_over;
     /* Plc_heal / Poison_ck / Poison_clr: the host's player to full life without poison, poisoned now?,
      * the poison gone. NULL: no one's life changes and no one is poisoned. */
     void (*heal)(void);
@@ -110,8 +113,9 @@ typedef struct {
     void (*cure_poison)(void);
     /* RE2's poison drain: one point of its 200 life gone, never the last. NULL: nothing drains. */
     void (*lose_life)(void);
-    /* Sce_Item_cmp: rounds loaded in the weapon in hand, 0 with none. NULL: the session counts a
-     * carried game's weapon's own, and the host's weapon as unknown. */
+    /* Sce_Item_cmp: rounds loaded in the weapon in hand, 0 with none, and 0 after equip_weapon was asked
+     * for 0 or a weapon not carried, until the player picks one (RE2's Equip_item_no with no slot). NULL:
+     * the session counts a carried game's weapon's own, and the host's weapon as unknown. */
     int (*held_rounds)(void);
     /* St_map_hint: a room script asked to open the map screen for `map`. NULL: ignored. */
     void (*map_hint)(unsigned map);
