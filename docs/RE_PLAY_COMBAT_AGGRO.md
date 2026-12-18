@@ -197,3 +197,15 @@ The [battle plan](RE_PLAY_BATTLES.md) currently describes visible enemies joinin
 5. **Exceptions.** Test a flock, a scripted ambush, a boss with adds, escape into another group, and both Alligator outcomes. Verify that holding the aim menu for ten seconds changes no timer and that camera cuts alone add zero combatants.
 
 The design is ready when a player can point to the dangerous enemies, predict which move will involve another one, and deliberately leave a living enemy behind.
+
+### Phase 1 visual check for room 4-0A
+
+The headless standard encounter reaches victory, but Aya is missing from the sampled tunnel frames. The player model had a header and a draw count of one. Disabling foreground masks and clearing visibility flags did not bring her back. The sampled battle flags were 0x82, so the normal transform update was already enabled. Next check the projected player vertices and whether the renderer submits their triangles before changing camera placement.
+
+Run the Alligator regression with `--capture` and compare matching offsets from two runs. For example, from the repository root run
+
+```sh
+python3 tests/re_battle_capture.py before/opening-0145.ppm after/opening-0145.ppm --region 80 50 140 145 --threshold 2
+```
+
+The rectangle uses top-left pixel coordinates followed by width and height. Each pixel counts once if any RGB channel changes by more than the threshold. Use matching camera and input sequences. Movement by another actor can change the count, so inspect the frames to confirm player visibility.
