@@ -3838,6 +3838,8 @@ static void test_entrance_routines(void)
     pe_re_scd_tick(logic, &flags, &host, &run);
     CHECK(!run.scene[0].active && run.camera == 4);
     w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    pe_re_scd_tick(logic, &flags, &host, &run);
+    CHECK(!run.scene[0].active && !run.camera_lock && run.em_routine[0].step == 1);
     for (int i = 0; i < 0x46; i++) pe_re_scd_tick(logic, &flags, &host, &run);
     CHECK(run.camera == 4 && run.camera_lock && pe_re_flag(&flags, PE_RE_FG_STATUS, PE_RE_STAT_CINESCO));
     CHECK(run.scene[0].move == 6 && run.scene[0].bank == PE_RE_CLIP_OWN && run.scene[0].elapsed == 0x45);
@@ -3947,6 +3949,7 @@ static void test_travel_routines(void)
     flags.work[PE_RE_WORK_STAGE] = 3, flags.work[PE_RE_WORK_ROOM] = 0x0a;
     pe_re_scd_run(logic, &flags, &host, &run);
     w[0] = 1, w[PE_RE_MEMBER_ID] = 0x23, w[PE_RE_MEMBER_CDIR_Y] = 0x100, w[PE_RE_MEMBER_SCE_FREE0] = 1;
+    pe_re_scd_tick(logic, &flags, &host, &run);   /* latch the entrance command */
     for (int i = 0; i < 0x46; i++) pe_re_scd_tick(logic, &flags, &host, &run);   /* frames 0 to 0x45 */
     CHECK(w[PE_RE_MEMBER_POS_X] == 19 * 0x45 && w[PE_RE_MEMBER_POS_Z] == 46 * 0x45);   /* 50 turned by 0x100 */
     for (int i = 0; i < 90 - 0x46; i++) pe_re_scd_tick(logic, &flags, &host, &run);

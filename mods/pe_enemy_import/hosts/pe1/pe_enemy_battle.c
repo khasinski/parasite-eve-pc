@@ -2768,10 +2768,14 @@ static int pe_on_enemy_damage(void *ctx, void *user) {
     if (!s.active || !s.foes || *hit->damage <= 0) return 0;
     area_hit(hit);
     if (hit->target != s.foe[0].actor) return 0;
-    const EnemyCombatant *enemy = pe_core(&s.foe[0]);
+    EnemyCombatant *enemy = pe_core(&s.foe[0]);
     if (!enemy || enemy->hpAlive <= 0) return 0;
-    if (s.launcher >= LAUNCHER_WAITING && s.launcher < LAUNCHER_FIRED && *hit->damage >= enemy->hpAlive)
-        *hit->damage = enemy->hpAlive - 1;
+    if (s.launcher >= LAUNCHER_WAITING && s.launcher < LAUNCHER_FIRED) {
+        /* The native turn update applies instant death separately from damage.
+         * Keep the scripted finisher reachable even after a lethal weapon proc. */
+        enemy->coreFlags &= ~0x400u;
+        if (*hit->damage >= enemy->hpAlive) *hit->damage = enemy->hpAlive - 1;
+    }
     if (!s.canister_exposed || !g_PlayerEntity || hit->source != g_PlayerEntity->state || !hit->ordinary) return 0;
     const Combatant *aya = hit->source;
     const ItemDataRecord *weapon = pe_equipped(0);

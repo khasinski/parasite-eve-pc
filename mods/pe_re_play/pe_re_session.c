@@ -1367,7 +1367,8 @@ int pe_re_session_ready_boss(const PeReSession *s) {
     /* 4-0A calls proc 11 from proc 2 to set the entrance command. Let proc 2
      * finish releasing the player, and EM23's entrance play out, before the host
      * takes over for the battle. */
-    if (alligator && kind == 0x23 && command && !pe_re_scd_running(&s->run, 2) && !s->run.scene[0].active) return 0;
+    if (alligator && kind == 0x23 && command && s->run.em_routine[0].routine == 0xFF &&
+        !pe_re_scd_running(&s->run, 2) && !s->run.scene[0].active) return 0;
     if (sewer && kind == 0x31 && (command & 4)) return 0;
     if (sewer && kind == 0x33 && command == 3 && (work[PE_RE_MEMBER_SCE_FREE1] & 1)) return 0;
     if (lift && kind == 0x34 && s->run.em_ready[0]) return 0;
