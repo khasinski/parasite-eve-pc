@@ -645,6 +645,7 @@ int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint3
     if (s->logic) {                                        /* through a door (GAME.C); a resumed save keeps its own */
         w[PE_RE_WORK_ROOM_OLD] = (int16_t)(s->room + (s->stage + 1) * 256);
         w[PE_RE_WORK_STAGE] = (int16_t)stage, w[PE_RE_WORK_ROOM] = (int16_t)room;
+        memset(s->progress.flags.bits[PE_RE_FG_STOP], 0, 4); /* Stop_flg: cleared on room swap (GAME.C ROOM_SWAP) */
         memset(s->progress.flags.bits[5], 0, 4);          /* Room_flg[0]: each room's own (SCE0.C Sce_work_clr_set) */
     }
     w[PE_RE_WORK_CUT] = (int16_t)camera;
