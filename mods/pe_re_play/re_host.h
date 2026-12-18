@@ -301,7 +301,7 @@ typedef struct ReHost {
     /* Optional. 1 when the player's last step was a run, 0 a walk: RE2's footsteps differ (Snd_se_walk). */
     int (*player_running)(void);
     /* Optional. Room slots still owned by the field during a directed battle. */
-    void (*battle_bystanders)(uint32_t slots);
+    void (*battle_bystanders)(uint32_t slots, uint32_t alerts);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

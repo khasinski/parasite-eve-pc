@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "pe_re_battle.h"
+#include "pe_crowd.h"
 #include "re_encounter_rooms.h"
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); exit(1); } } while (0)
@@ -42,6 +43,16 @@ static void test_round_trip(void) {
 static void test_re2_rules(void) {
     const PeReBattleRules *rules = pe_re_battle_rules("re2");
     CHECK(rules && rules->max_foes == 7 && rules->floor_height == 1800);
+    const unsigned kinds[] = {0x10, 0x20, 0x22, 0x24};
+    const unsigned delays[] = {36, 24, 30, 30};
+    const double ranges[] = {4000, 4600, 5000, 5000};
+    for (unsigned i = 0; i < 4; ++i) {
+        PeReEnemyPlacement e = {.kind = kinds[i]};
+        unsigned delay = rules->alert_ticks;
+        double hearing = rules->hearing_radius;
+        rules->awareness(&e, &delay, &hearing);
+        CHECK(delay == delays[i] && fabs(hearing - ranges[i]) < 0.01);
+    }
     CHECK(!pe_re_battle_rules("re1") && !pe_re_battle_rules("re3") && !pe_re_battle_rules(NULL));
     PeReSession s = {0};
     for (unsigned street = 0; street < 2; ++street) {
@@ -215,6 +226,165 @@ static void test_player_distance(void) {
     free(s.logic);
 }
 
+static int investigation_steps;
+static void investigate(PeReSession *s, PeReEnemyPlacement *enemies, int count, double x, double z, int floor) {
+    (void)s;
+    CHECK(count == 1 && enemies[0].slot == 1 && x == 100 && z == 0 && floor == 0);
+    ++investigation_steps;
+}
+
+static void test_recovery_and_spacing(void) {
+    PeAttackPace pace = {.gap = 24};
+    CHECK(pe_attack_ready(&pace, 10));
+    pe_attack_started(&pace, 10);
+    CHECK(!pe_attack_ready(&pace, 10) && !pe_attack_ready(&pace, 33));
+    CHECK(pe_attack_ready(&pace, 34));
+    pe_attack_started(&pace, (unsigned)-10);
+    CHECK(!pe_attack_ready(&pace, 13) && pe_attack_ready(&pace, 14));
+    pace.gap = 0;
+    CHECK(pe_attack_ready(&pace, pace.last));
+    CHECK(!pe_crowd_clear(0, 0, 10, 0, 5, 0, 2));
+    CHECK(pe_crowd_clear(0, 0, 10, 0, 5, 2, 2));
+    CHECK(pe_crowd_clear(0, 0, -1, 0, 1, 0, 2));
+    CHECK(!pe_crowd_clear(0, 0, 1, 0, 1, 0, 2));
+    PeReSession s;
+    battle_room(&s);
+    PeReBattleRules rules = *pe_re_battle_rules("re2");
+    CHECK(rules.victory_ticks == 60);
+    rules.max_foes = 1;
+    const PeReEnemyPlacement lead = lead_at(0, 10), next = lead_at(1, 110);
+    for (unsigned ticks = 0; ticks <= 3; ticks += 3) {
+        PeReBattle b = {0};
+        rules.victory_ticks = ticks;
+        CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+        pe_re_battle_foe_died(&b, 0);
+        pe_re_battle_end(&b, &s, 0);
+        CHECK(b.victory_left == ticks);
+        for (unsigned i = 0; i < ticks; ++i) {
+            CHECK(pe_re_battle_field(&b, &s, &rules, &next, 1, 0, 0, 0) == 2);
+            CHECK(!b.field_ready);
+        }
+        pe_re_battle_field(&b, &s, &rules, &next, 1, 0, 0, 0);
+        CHECK(b.field_ready == 2);
+    }
+    free(s.logic);
+}
+
+static void test_actor_transfer(void) {
+    PeReSession s;
+    battle_room(&s);
+    PeReBattle b = {0};
+    PeReBattleRules rules = *pe_re_battle_rules("re2");
+    rules.max_foes = 2;
+    const PeReEnemyPlacement lead = lead_at(0, 10);
+    uint8_t order[2];
+    CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+    CHECK(pe_re_battle_handoff(&b, 0, 0) && pe_re_battle_handoff(&b, 1, 0));
+    CHECK(b.joined == 2 && !pe_re_battle_target_order(&b, order, 2));
+    pe_re_battle_foe_died(&b, 0);
+    CHECK(b.joined == 2 && pe_re_battle_handoff(&b, 0, 1));
+    CHECK(!pe_re_battle_handoff(&b, 0, 1));
+    CHECK(pe_re_battle_target_order(&b, order, 2) == 1 && order[0] == 0);
+    CHECK(pe_re_battle_reject(&b, 1) && !b.pending_actors);
+    CHECK(!pe_re_battle_handoff(&b, 1, 1));
+    PeReBattleEvent event;
+    CHECK(pe_re_battle_step(&b, &s, 0, 0, 1, view, &event, 1) == 1);
+    CHECK(pe_re_battle_handoff(&b, event.slot, 0));
+    pe_re_battle_end(&b, &s, 1);
+    CHECK(!b.pending_actors && !pe_re_battle_handoff(&b, event.slot, 1));
+    free(s.logic);
+}
+
+static void test_field_awareness(void) {
+    PeReSession s;
+    battle_room(&s);
+    const PeReBattleRules *rules = pe_re_battle_rules("re2");
+    PeReBattle b = {0};
+    PeReEnemyPlacement enemies[] = {lead_at(0, 1700), lead_at(1, 2000), lead_at(2, 550)};
+    b.reachable = blocked_desk;
+    for (int tick = 0; tick < 35; ++tick) {
+        CHECK(pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0) == 3);
+        CHECK(!b.field_ready);
+    }
+    enemies[1].x = 2600;
+    CHECK(pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0) == 1);
+    CHECK(b.field_ready == 1 && !b.alert[1]);
+    enemies[0].killed_flag++;
+    CHECK(pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0) == 1);
+    CHECK(!b.field_ready && b.alert[0] == 1);
+    b.reachable = NULL;
+    pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
+    CHECK(b.field_ready == 4);
+    b.grace[2].frames = 3;
+    pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
+    CHECK(!b.field_ready);
+    ++s.room;
+    pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
+    CHECK(b.alert[0] == 1 && b.field_ready == 4);
+    b.grace[0] = (PeReBattleGrace){.frames = 100, .escapes = 3};
+    b.investigating[0] = 50;
+    b.alert[0] = 35;
+    ++s.run.em_generation[0]; /* same slot, kind and flag, different actor */
+    pe_re_battle_field(&b, &s, rules, enemies, 3, 0, 0, 0);
+    CHECK(!b.grace[0].frames && !b.grace[0].escapes && !b.investigating[0]);
+    CHECK(b.alert[0] == 1 && !(b.field_ready & 1));
+    free(s.logic);
+}
+
+static void test_noise_and_rejection(void) {
+    PeReSession s;
+    battle_room(&s);
+    PeReBattleRules rules = *pe_re_battle_rules("re2");
+    rules.chase_step = investigate;
+    rules.investigate_ticks = 3;
+    s.run.works[3][PE_RE_MEMBER_POS_X] = 4100; /* exactly at the hearing limit */
+    s.run.works[4][PE_RE_MEMBER_POS_X] = 4101;
+    s.run.works[6][PE_RE_MEMBER_POS_X] = 6000;
+    const PeReEnemyPlacement lead = lead_at(0, 10);
+    PeReBattle b = {0};
+    PeReBattleEvent ev[2];
+    CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+    CHECK(!pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2));
+    CHECK(!investigation_steps);
+    pe_re_battle_noise(&b, 100, 0);
+    CHECK(!pe_re_battle_step(&b, &s, -500, 0, 0, view, ev, 2));
+    CHECK(b.sound_pending && !investigation_steps);
+    CHECK(!pe_re_battle_step(&b, &s, -500, 0, 1, view, ev, 2));
+    CHECK(b.investigating[1] == 2 && s.run.em_alerted[1] && !s.run.em_alerted[2]);
+    CHECK(!b.investigating[3] && !b.investigating[4]);
+    CHECK(!pe_re_battle_step(&b, &s, -500, 0, 0, view, ev, 2));
+    CHECK(b.investigating[1] == 2);
+    for (int i = 0; i < 5; ++i) CHECK(!pe_re_battle_step(&b, &s, -500, 0, 1, view, ev, 2));
+    CHECK(investigation_steps == 3 && !b.investigating[1] && b.joined == 1);
+    rules.chase_step = NULL;
+    s.run.works[3][PE_RE_MEMBER_POS_X] = 100;
+    CHECK(pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2) == 1 && ev[0].slot == 1);
+    CHECK(pe_re_battle_reject(&b, 1) && !pe_re_battle_reject(&b, 1));
+    CHECK(b.joined == 1 && b.foe[1].state == PE_RE_BATTLE_FOE_LEFT);
+    CHECK(!pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2));
+    pe_re_battle_foe_died(&b, 0);
+    CHECK(pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2) == 1 && ev[0].kind == PE_RE_BATTLE_EV_END);
+    pe_re_battle_end(&b, &s, 0);
+    CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+    CHECK(b.joined == 2 && pe_re_battle_reject(&b, 1));
+    CHECK(!pe_re_battle_reject(&b, 255));
+    pe_re_battle_end(&b, &s, 0);
+    s.run.works[3][PE_RE_MEMBER_POS_X] = 4100;
+    rules.chase_step = investigate;
+    CHECK(!pe_re_battle_begin(&b, &s, &rules, &lead, view));
+    pe_re_battle_noise(&b, 100, 0);
+    CHECK(!pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, 2));
+    pe_re_battle_foe_died(&b, 0);
+    pe_re_battle_end(&b, &s, 0);
+    PeReEnemyPlacement listener = lead_at(1, 4100);
+    CHECK(pe_re_battle_field(&b, &s, &rules, &listener, 1, 0, 0, 0) == 2);
+    CHECK(b.investigating[1] == 2 && !b.field_ready);
+    ++s.room;
+    CHECK(!pe_re_battle_field(&b, &s, &rules, &listener, 1, 0, 0, 0));
+    CHECK(!b.investigating[1]);
+    free(s.logic);
+}
+
 static void test_join_and_target(void) {
     PeReSession s;
     battle_room(&s);
@@ -383,6 +553,10 @@ int main(void) {
     test_begin();
     test_player_distance();
     test_join_and_target();
+    test_recovery_and_spacing();
+    test_actor_transfer();
+    test_field_awareness();
+    test_noise_and_rejection();
     test_pursuit_and_grace();
     test_boss_rules();
     puts("RE battle T1-T4 and T6-T11 passed");

@@ -229,6 +229,9 @@ void pe_re_session_end(PeReSession *s);
  * (up to `max`). */
 int pe_re_session_enemies(const PeReSession *s, PeReEnemyPlacement *out, int max);
 /* Advance mobile placements on the player's floor and write new coordinates to their script slots. */
+int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collision,
+                              PeReEnemyPlacement *enemies, int count, double x, double z, int floor,
+                              unsigned *investigating, double sound_x, double sound_z, double alert_radius);
 int pe_re_session_chase(PeReSession *s, const PeRe2RoomCollision *collision,
                        PeReEnemyPlacement *enemies, int count, double x, double z, int floor);
 /* How far a room enemy walks in a frame while it pursues (room units), by its kind and how it moves

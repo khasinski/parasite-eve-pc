@@ -3961,6 +3961,7 @@ static void test_em_set_neck(void) {
     const uint8_t code[] = {
         0x41, 5, 2, 0, 0, 0, 0, 0, 0x22, 0x11,                                                      /* enemy 0's neck traces the partner */
         0x44, 0, 0, 0x10, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                  /* enemy 0 set again */
+        0x44, 0, 0, 0x10, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                  /* enemy 0 set again */
         0x44, 0, 1, 0x10, 0, 0x40, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,               /* enemy 1, Type 0x4000 */
         0x44, 0, 0xff, 0x50, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0                /* the partner */
     };
@@ -3971,6 +3972,7 @@ static void test_em_set_neck(void) {
     static PeReScdRun run;
     memset(&run, 0, sizeof run);
     pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.em_generation[0] == 2 && run.em_generation[1] == 1 && !run.em_generation[2]);
     const PeReLooks *lk = &run.looks;
     CHECK(!lk->neck[2].set && lk->neck[2].flags == 0);
     CHECK(lk->neck[3].set && lk->neck[3].flags == (2 | 0x10 | 0x80) && lk->neck[3].attr == 0);
@@ -5335,6 +5337,40 @@ int main(int argc, char **argv) {
     CHECK(foes[0].x > 660 && foes[1].x > 660);
     CHECK(pe_re_session_chase(&chase, &chase_room, foes, 6, 2300, 0, 1) == 1);
     CHECK(foes[2].x > 0 && foes[2].y == -1800);
+
+    /* A dog can skirt a short counter. Its hearing target expires after
+     * two field ticks, then it pursues the player again. */
+    {
+        static PeRe2RoomCollision desk = {
+            .count = 1, .entries = {{900, -350, 1100, 350, 0, 0, 1, 0x8000, 0}}
+        };
+        PeReEnemyPlacement dog = foes[1];
+        dog.x = dog.z = dog.dir = 0;
+        unsigned listening[PE_RE_ENEMIES_MAX] = {0, 2};
+        for (int tick = 0; tick < 2; ++tick)
+            CHECK(pe_re_session_chase_field(&chase, &desk, &dog, 1, -3200, 0, 0, listening, 3200, 0, 2400));
+        CHECK(!listening[1] && dog.x > 0);
+        const int before = dog.x;
+        pe_re_session_chase_field(&chase, &desk, &dog, 1, -3200, 0, 0, listening, 3200, 0, 2400);
+        CHECK(dog.x < before);
+        for (int tick = 0; tick < 200; ++tick) {
+            pe_re_session_chase(&chase, &desk, &dog, 1, 3200, 0, 0);
+            CHECK(!pe_imp_re2_blocked_on(&desk, 0, dog.x, dog.z, 210));
+        }
+        CHECK(dog.x > 1100);
+        /* Offset walls require first moving up the aisle and then
+         * crossing back. Neither constant lateral offset can clear both. */
+        static PeRe2RoomCollision aisle = {.count = 2, .entries = {
+            {600, -3000, 700, 200, 0, 0, 1, 0x8000, 0},
+            {1900, -200, 2000, 3000, 0, 0, 1, 0x8000, 1}
+        }};
+        dog.x = dog.z = dog.dir = 0;
+        for (int tick = 0; tick < 300; ++tick) {
+            pe_re_session_chase(&chase, &aisle, &dog, 1, 3600, 0, 0);
+            CHECK(!pe_imp_re2_blocked_on(&aisle, 0, dog.x, dog.z, 210));
+        }
+        CHECK(dog.x > 2000);
+    }
 
     /* Use the behaviour words from the opening street's room script. */
     chase.stage = 0;

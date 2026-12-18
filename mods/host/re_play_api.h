@@ -174,9 +174,19 @@ typedef struct PeRePlayApi {
      * answers 0. The game also starts its own sounds, blood and pad shakes for what happens to her
      * (a hold taking her, each bite, a blow striking her), with or without a clip. */
     int (*battle_player_state)(const PeRePlayerState *state);
+    /* Optional. Notify the director of a failed actor handoff or a loud shot in room units. */
+    void (*battle_reject)(uint8_t slot);
+    void (*battle_noise)(double x, double z);
+    /* Optional. Qualified nearby placements on the last running field tick. */
+    uint32_t (*field_ready)(void);
+    unsigned (*battle_attack_gap)(void);
+    /* Optional synchronous actor transfer. Reserve immediately after allocation,
+     * confirm only after spawn, or call battle_reject on failure. */
+    void (*battle_handoff)(uint8_t slot, int ready);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1
 #define PE_RE_MARK_CUE 2
+#define PE_RE_MARK_WINDUP 3
 
 #endif

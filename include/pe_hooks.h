@@ -135,6 +135,7 @@ typedef enum PeHookId {
                           * of the next one is loaded yet. Every PE_HOOK_SCENE_START has one after it; a load
                           * that never got to its first frame has one too */
     PE_HOOK_PLAYER_DEFEAT, /* NULL, after revival checks. Consume to defer cleanup one frame. */
+    PE_HOOK_WEAPON_FIRED, /* NULL, a live round was fired. */
     PE_HOOK_COUNT
 } PeHookId;
 

@@ -6,9 +6,33 @@
 
 ## Implementation checkpoint · feat/re-play-modular-aggro
 
-The first pass applies player distance to ordinary reinforcements and the initial group after a lead triggers combat. It checks the direct route through the existing collision sampler. RE2 uses 36 running ticks within 2,400 units or immediate contact. The PE1 backdrop draws eligible field bystanders and marks living combatants with persistent gold triangles. Unmarked enemies are outside the fight. This needs visual verification in crowded rooms and across camera cuts.
+The first pass applies player distance to ordinary reinforcements and the initial group after a lead triggers combat. It checks the direct route through the existing collision sampler. RE2 uses 36 running ticks within 2,400 units or immediate contact. The PE1 backdrop draws eligible field bystanders and marks living combatants with persistent gold triangles. Amber brackets identify an alert or queued bystander. Hollow rings identify other visible bystanders while the PE target list is open. These shapes need visual verification in crowded rooms and across camera cuts.
 
-Still proposed below are the field alert before first contact, navigation around obstacles, hearing, alert brackets, hollow circles, per-archetype tuning, confirmed actor handoff, spawn generations and additional playable providers. The registry currently ships with RE2. The tests use a second rules fixture.
+The PE1 firing sound event now reports the player’s room position during directed battles. By default, RE2 ground pursuers within 4,000 units on the battle floor can investigate that position for 120 running ticks. The latest audible shot replaces the prior investigation. A listener still has to qualify by proximity to join. Command pauses freeze the investigation. The current model uses straight-line hearing without wall attenuation. Reloads and empty clicks do not emit this event.
+
+If opening pack preparation skips a roster entry or the host rejects a reinforcement, the director releases its slot and returns it to field rendering. That enemy cannot attack, grant a reward or retry until the next encounter. The optional battle_handoff callback reserves capacity while the field keeps drawing the body. PE1 confirms each successful spawn and rejects the remaining slots on a partial opening failure. Pending slots cannot be targeted, killed or granted escape protection. Verify the actual frame transition visually.
+
+Exploration and combat share the same approach timer. Amber brackets can appear before combat. Stepping out of range or breaking the direct route resets the timer. A surviving listener continues toward the shot after victory for its remaining ticks. Escape and room changes clear that investigation.
+
+RE2 ground pursuit checks short detours around furniture within 4,000 units. It probes up to 1,600 units to either side, then applies the usual floor and collision checks to each step. Engagement still requires a clear direct approach. If those detours fail near a barrier, the RE2 movement code searches an 11 by 11 grid in 400-unit steps for a clear approach. It takes only the first step, then checks the live collision map again. Long routes outside the grid remain open.
+
+Each scripted enemy placement now increments a room-local generation counter. A replacement in the same slot starts with fresh timers and escape history even if its kind and defeat flag match. Camera cuts retain that identity. These counters expire with the room and are separate from save-game defeat flags.
+
+During the victory sequence, movement and alert timers remain paused. The PE1 renderer holds the bystanders’ last walk or idle sample during nonzero battle modes. Check in-game that an investigating dog holds still through victory and resumes only when control returns.
+
+### Phase 1 · Recovery and spacing
+
+After a confirmed victory, the source provider’s `victory_ticks` controls how many free field updates block ordinary encounters. RE2 starts at 60. Zero disables the delay. Alerts remain visible and pursuit can resume. Escape protection and scripted triggers have separate rules.
+
+The reusable `pe_crowd_clear` helper accepts positions, movement and clearance in caller units. The PE1 walking adapter uses the sum of two imported body radii. It tries forward, then short diagonals, then waits. Existing overlaps can separate. Scripted movement, jumps and knockback keep their own motion. Playtest a crowded doorway and check that large enemies can still approach.
+
+The game provider sets the gap between independent enemy attack starts. RE2 uses 24 running battle ticks. Scripted bosses, existing combos and summons retain their timing. An enemy waiting for the gap keeps its charge. Different windup lengths can still produce simultaneous hits.
+
+The PE1 host changes the active triangle into a longer orange point during attack windup, including at the screen edge. Test two enemies winding up from the same direction and check legibility against the selected target arrow.
+
+Initial RE2 tuning gives dogs a 24-tick approach delay and 4,600 units of hearing. Both Licker variants use 30 ticks and 5,000 units. Other enemies retain the default 36 ticks and 4,000 units where hearing applies. These are playtest values. Contact distance stays the same.
+
+Additional playable providers remain open. The registry currently ships with RE2. The tests use a second rules fixture.
 
 ## Current combat and proposed improvements
 
@@ -173,3 +197,15 @@ The [battle plan](RE_PLAY_BATTLES.md) currently describes visible enemies joinin
 5. **Exceptions.** Test a flock, a scripted ambush, a boss with adds, escape into another group, and both Alligator outcomes. Verify that holding the aim menu for ten seconds changes no timer and that camera cuts alone add zero combatants.
 
 The design is ready when a player can point to the dangerous enemies, predict which move will involve another one, and deliberately leave a living enemy behind.
+
+### Phase 1 visual check for room 4-0A
+
+The headless standard encounter reaches victory, but Aya is missing from the sampled tunnel frames. The player model had a header and a draw count of one. Disabling foreground masks and clearing visibility flags did not bring her back. The sampled battle flags were 0x82, so the normal transform update was already enabled. Next check the projected player vertices and whether the renderer submits their triangles before changing camera placement.
+
+Run the Alligator regression with `--capture` and compare matching offsets from two runs. For example, from the repository root run
+
+```sh
+python3 tests/re_battle_capture.py before/opening-0145.ppm after/opening-0145.ppm --region 80 50 140 145 --threshold 2
+```
+
+The rectangle uses top-left pixel coordinates followed by width and height. Each pixel counts once if any RGB channel changes by more than the threshold. Use matching camera and input sequences. Movement by another actor can change the count, so inspect the frames to confirm player visibility.

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "pe_hooks.h"
 #include "pe1/akao.h"
 #include "pe1/battle.h"
 #include "pe1/battle_ailment.h"
@@ -55,6 +56,7 @@ void Battle_FinalizeAttackResult(void)
         if (!(combatant->stateFlags & 0x100000)) {
             BattleEntity *player;
 
+            (void)PE_HOOK(PE_HOOK_WEAPON_FIRED, NULL);
             Pm_SendCmd(g_BattleAttackPmSlot, 0, 0, 1, 0, 0);
             player = D_8009D254;
             Akao_SetPos3D(0, 0, player->posX.parts.integer,

@@ -26,6 +26,7 @@
 #include "pe_imp_pe.h"
 #include "pe_actor_texture_pages.h"
 #include "pe1/entity_frame_update.h"
+#include "pe1/battle_runtime.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
 #include "re_encounter_rooms.h"
@@ -198,8 +199,13 @@ static int s_placement_idle;
 static PeReEnemyPlacement s_placements[PE_RE_ENEMIES_MAX];
 static uint32_t s_last_motion[PE_RE_ENEMIES_MAX];
 static PeReSceneActor s_scene_actors[16];
-static uint32_t s_bystanders;
-void pe_re_stage_battle_bystanders(uint32_t slots) { s_bystanders = slots; }
+static uint32_t s_bystanders, s_investigating;
+/* Keep the last walk/idle sample through the victory pose and command menus. */
+static struct { uint64_t clock; int moving, valid; } s_field_sample[PE_RE_ENEMIES_MAX];
+void pe_re_stage_battle_bystanders(uint32_t slots, uint32_t alerts) {
+    s_bystanders = slots;
+    s_investigating = alerts;
+}
 static uint32_t s_hidden_actors;               /* placements out of the shown camera's area, by slot */
 static int s_scene_count;
 static int s_placement_count;
@@ -1045,7 +1051,7 @@ static void backdrop_off(int restore) {
     s_backdrop.saved_pages = NULL;
     s_backdrop.on = 0;
     pe_re_scale();
-    s_bystanders = 0;
+    s_bystanders = s_investigating = 0;
     memset(s_marks, 0, sizeof s_marks);
 }
 
@@ -3201,6 +3207,42 @@ static void draw_door_scene(RenderNativeTag *ordering, int slot) {
     bucket->address = (uintptr_t)t;
 }
 
+/* Small high-contrast shapes at the actor's depth. Foreground masks
+ * still cover them, and a field enemy never gets a target arrow. */
+static void draw_awareness(RenderNativeTag *ordering, int slot, int index, int alert,
+                           double x, double y, double z) {
+    static const int8_t brackets[][4] = {
+        {-6,-4,2,9}, {5,-4,2,9}, {-4,-4,2,2}, {-4,3,2,2}, {3,-4,2,2}, {3,3,2,2}
+    };
+    static const int8_t ring[][4] = {
+        {-1,-4,3,1}, {-1,4,3,1}, {-4,-1,1,3}, {4,-1,1,3},
+        {-3,-3,2,2}, {2,-3,2,2}, {-3,2,2,2}, {2,2,2,2}
+    };
+    static BlackoutTile tiles[2][PE_RE_ENEMIES_MAX][2][8];
+    if (!alert && (!g_BattleModeState || g_BattleTargetCount <= 0)) return;
+    double screen[3];
+    if (!project_field_point(x, y - 1800, z, screen) || screen[0] < 8 || screen[0] >= PIC_W - 8 ||
+        screen[1] < 7 || screen[1] >= FIELD_H - 42) return;
+    const int8_t (*shape)[4] = alert ? brackets : ring;
+    RenderNativeTag *bucket = &ordering[(int)fmax(FIELD_UI_OT_LAST + 1, screen[2])];
+    for (int outline = 0; outline < 2; ++outline) {
+        for (int i = 0; i < (alert ? 6 : 8); ++i) {
+            BlackoutTile *t = &tiles[slot][index][outline][i];
+            t->tag.length = 3;
+            t->code = 0x60;
+            t->r = outline ? 0 : (alert ? 255 : 215);
+            t->g = outline ? 0 : (alert ? 145 : 230);
+            t->b = outline ? 0 : (alert ? 25 : 245);
+            t->x0 = (s16)lround(screen[0]) + shape[i][0] - outline;
+            t->y0 = (s16)lround(screen[1]) + shape[i][1] - outline;
+            t->w = shape[i][2] + 2 * outline;
+            t->h = shape[i][3] + 2 * outline;
+            t->tag.address = bucket->address;
+            bucket->address = (uintptr_t)t;
+        }
+    }
+}
+
 static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned shade) {
     static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
     const uint64_t vblanks = (uint32_t)Psyz_VideoVSync(-1);
@@ -3218,6 +3260,9 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
         const double world_x = scene ? scene->x : p->x;
         double world_y = scene && !scene->field_pose ? scene->y : p->y - (double)s_field_mesh[p->kind].foot_y;
         const double world_z = scene ? scene->z : p->z;
+        const int alerted = p->slot < 32 && (s_investigating & (1u << p->slot));
+        if ((s_backdrop.on || alerted) && model->parts)
+            draw_awareness(ordering, slot, i, alerted, world_x, p->y, world_z);
         /* Imported meshes and Cdir_y already share RE2's +X forward axis.
          * Only Aya's native PE model needs pe_re_facing_of's quarter-turn. */
         const double angle = (scene ? scene->dir : p->dir) * FIELD_TURN_RADIANS;
@@ -3270,7 +3315,12 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
             const unsigned type = p->behaviour & 0x3f;
             const int zombie = p->kind >= 0x10 && p->kind < 0x20;
             const PeReZombieMode mode = zombie ? pe_re_zombie_mode(type, 0) : PE_RE_ZOMBIE_UNSUPPORTED;
-            const int moving = s_last_motion[i] && (uint32_t)vblanks - s_last_motion[i] <= 3;
+            if (!s_backdrop.on || !g_BattleModeState || !s_field_sample[i].valid) {
+                s_field_sample[i].clock = vblanks;
+                s_field_sample[i].moving = s_last_motion[i] && (uint32_t)vblanks - s_last_motion[i] <= 3;
+                s_field_sample[i].valid = 1;
+            }
+            const int moving = s_field_sample[i].moving;
             /* EM10.C uses move 0 as one of the zombie walk cycles. EM20.C uses move 2 for the dog's run. */
             unsigned index = 0;
             if (p->kind == 0x20) index = moving ? 2 : 0;
@@ -3286,7 +3336,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                 const PeImpMove *move = &moves->move[index];
                 const int animate = moving || (zombie &&
                                                (mode == PE_RE_ZOMBIE_IDLE || mode == PE_RE_ZOMBIE_PURSUIT));
-                const unsigned frame = animate ? (vblanks * moves->fps / 60 + 7u * p->slot) % move->frames : 0;
+                const unsigned frame = animate ? (s_field_sample[i].clock * moves->fps / 60 + 7u * p->slot) % move->frames : 0;
                 field_pose(model, move->data + frame * (3u + 3u * model->bones), move->data, NULL, scene, pose);
                 animated = 1;
             }
@@ -3912,7 +3962,8 @@ static void draw_marks(RenderNativeTag *ordering, int slot) {
     if (!s_camera.distance) return;
     for (int i = 0; i < PE_RE_STAGE_MARKS; i++) {
         if (!s_marks[i].kind) continue;
-        const int cue = s_marks[i].kind == PE_RE_MARK_CUE;
+        const int danger = s_marks[i].kind == PE_RE_MARK_WINDUP;
+        const int cue = danger || s_marks[i].kind == PE_RE_MARK_CUE;
         const double x = s_backdrop.room[0] + (s_marks[i].x - s_backdrop.anchor[0]) * k;
         const double y = s_backdrop.room[1];
         const double z = s_backdrop.room[2] + (s_marks[i].z - s_backdrop.anchor[2]) * k;
@@ -3938,12 +3989,14 @@ static void draw_marks(RenderNativeTag *ordering, int slot) {
             const double t = tx < ty ? tx : ty;
             ex = cx + ux * t, ey = hud_cy + uy * t;
         }
+        /* A larger, longer point remains distinguishable without colour. */
+        const double tip = danger ? 10 : 6, wing = danger ? 7 : 5;
         RenderColorTrianglePacket *p = &s_mark_packets[slot][i];
         *p = (RenderColorTrianglePacket){
-            .color.bytes = {cue ? 255 : 250, cue ? 210 : 60, cue ? 40 : 60, 0x20},
-            .x0 = (u16)lround(ex + ux * 6), .y0 = (u16)lround(ey + uy * 6),
-            .x1 = (u16)lround(ex - ux * 4 - uy * 5), .y1 = (u16)lround(ey - uy * 4 + ux * 5),
-            .x2 = (u16)lround(ex - ux * 4 + uy * 5), .y2 = (u16)lround(ey - uy * 4 - ux * 5),
+            .color.bytes = {cue ? 255 : 250, danger ? 85 : cue ? 210 : 60, cue ? 40 : 60, 0x20},
+            .x0 = (u16)lround(ex + ux * tip), .y0 = (u16)lround(ey + uy * tip),
+            .x1 = (u16)lround(ex - ux * 4 - uy * wing), .y1 = (u16)lround(ey - uy * 4 + ux * wing),
+            .x2 = (u16)lround(ex - ux * 4 + uy * wing), .y2 = (u16)lround(ey - uy * 4 - ux * wing),
         };
         link_field_triangle(&ordering[FIELD_UI_OT_LAST + 1], p);
     }
@@ -4350,6 +4403,7 @@ void pe_re_stage_set_placements(const PeReEnemyPlacement *placements, int count)
         if (i >= s_placement_count || old->slot != next->slot || old->kind != next->kind ||
             old->killed_flag != next->killed_flag) {
             changed = 1;
+            s_field_sample[i].valid = 0;
             s_last_motion[i] = 0;
             continue;
         }

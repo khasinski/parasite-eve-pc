@@ -33,6 +33,7 @@
 
 #include "pe_enemy_battle.h"
 #include "re_play_api.h"
+#include "pe_crowd.h"
 #include "../../pe_enemy_build.h"
 #include "../../pe_enemy_pack.h"
 #include "pe_imp_enemy.h"
@@ -688,6 +689,11 @@ void pe_enemy_battle_set_room_slot(int i, int slot) {
     s_start[i].slot = slot, s_start[i].has_slot = 1;
 }
 
+static PeAttackPace s_attack_pace;
+void pe_enemy_battle_set_gap(unsigned ticks) {
+    s_attack_pace = (PeAttackPace){.gap = ticks};
+}
+
 void pe_enemy_battle_begin_roster(void) {
     if (s.active) return;
     memset(s_start, 0, sizeof s_start);
@@ -1077,7 +1083,7 @@ static void pe_release_dead_packs(void) {
 
 /* ---- the battle ---- */
 
-static void pe_join(int early) {
+static void pe_spawn_opening(int early) {
     FieldActor *a, *first = NULL, *aya = g_PlayerEntity;
     int x, y, z, i, count = 0;
     s.joined = 1;
@@ -1128,6 +1134,23 @@ static void pe_join(int early) {
         pe_mod_log(MOD_ID, "battle: no foe joined for %s", s_roster[0]->pack.name);
     } else if (s.canister_exposed) {
         pe_toast("The Alligator has the canister. Shoot it.");
+    }
+}
+
+static void pe_join(int early) {
+    pe_spawn_opening(early);
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    if (!api || api->struct_size < offsetof(PeRePlayApi, battle_handoff) + sizeof api->battle_handoff ||
+        !api->battle_handoff) return;
+    /* The opening loop stops at the first texture or actor allocation failure.
+     * Resolve every requested slot, including the unspawned tail. */
+    for (int i = 0; i < s_count; ++i) {
+        if (!s_start[i].has_slot) continue;
+        const uint8_t slot = (uint8_t)s_start[i].slot;
+        if (i < s.placed_foes && s.foe[i].room_slot == slot)
+            api->battle_handoff(slot, 1);
+        else if (api->battle_reject)
+            api->battle_reject(slot);
     }
 }
 
@@ -1902,6 +1925,35 @@ static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, double dist
     return 1;
 }
 
+/* Forward first, then two short diagonals. Use pack radii and host
+ * coordinates so this works with any source game's walking actors. */
+static int pe_walk_clear(PeFoe *f, double angle, double step) {
+    FieldActor *a = f->actor;
+    const double x = a->pos_x / 65536.0, z = a->pos_z / 65536.0;
+    const double dx = sin(angle) * step, dz = cos(angle) * step;
+    for (int side = 0; side < 3; ++side) {
+        const double turn = !side ? 0 : (side == 1 ? 0.8 : -0.8);
+        const double sx = side ? 0.6 * dx - turn * dz : dx;
+        const double sz = side ? 0.6 * dz + turn * dx : dz;
+        int clear = 1;
+        for (int i = 0; i < s.foes; ++i) {
+            const PeFoe *other = &s.foe[i];
+            if (other == f || other->dead || other->lift || !other->resource || !pe_actor_live(other)) continue;
+            const double gap = f->resource->pack.radius + other->resource->pack.radius;
+            if (!pe_crowd_clear(x, z, sx, sz, other->actor->pos_x / 65536.0,
+                                other->actor->pos_z / 65536.0, gap)) {
+                clear = 0;
+                break;
+            }
+        }
+        if (!clear) continue;
+        a->pos_x += (int)(sx * 65536.0);
+        a->pos_z += (int)(sz * 65536.0);
+        return 1;
+    }
+    return 0;
+}
+
 static void pe_foe_think(PeFoe *f) {
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
     EnemyCombatant *core = pe_core(f);
@@ -2112,8 +2164,13 @@ static void pe_foe_think(PeFoe *f) {
         return;
     }
 
+    /* Hold a full charge until another independent attack may start.
+     * Existing grabs, combinations and scripted summons run above this gate. */
+    const unsigned now = (unsigned)g_BattleFrameCounter;
+    const int ready = pe_attack_ready(&s_attack_pace, now);
     /* a licker leaps from far out when its time bar is full (PeLeap) */
-    if (core->curHP >= PE_CHARGE_FULL && pe_leap_start(f, pack, dist, diff)) {
+    if (ready && core->curHP >= PE_CHARGE_FULL && pe_leap_start(f, pack, dist, diff)) {
+        pe_attack_started(&s_attack_pace, now);
         core->curHP = 0;   /* its turn spent */
         pe_place_targets(f);
         return;
@@ -2121,16 +2178,17 @@ static void pe_foe_think(PeFoe *f) {
     /* its own RE2 choice, where its habit has one and the pack knows its clips' moves, when its time bar
      * is full */
     const int chooses = f->habit && f->habit->choose && pack->attacks && pack->attack[0].move >= 0;
-    if (chooses && core->curHP >= PE_CHARGE_FULL && f->per > 0 && aya) {
+    if (ready && chooses && core->curHP >= PE_CHARGE_FULL && f->per > 0 && aya) {
         const int move = f->habit->choose(f, (int)(dist * f->per), diff, pe_aya_life200());
         if (move >= 0 && pe_start_move(f, pack, move)) {
+            pe_attack_started(&s_attack_pace, now);
             core->curHP = 0;   /* its turn spent */
             pe_place_targets(f);
             return;
         }
     }
     /* attack when its time bar is full and Aya is in reach of one of its attacks */
-    if (!chooses && pack->attacks && core->curHP >= PE_CHARGE_FULL &&
+    if (ready && !chooses && pack->attacks && core->curHP >= PE_CHARGE_FULL &&
         abs(diff) < (f->habit && f->habit->cone ? f->habit->cone : 0x200)) {
         for (int k = 0; k < pack->attacks; ++k) {
             const int c = (f->attacks_started + k) % pack->attacks;
@@ -2143,6 +2201,7 @@ static void pe_foe_think(PeFoe *f) {
                 f->move = b ? b->move : -1;
                 f->blow_done = 0;
                 f->part_old_ok = 0;
+                pe_attack_started(&s_attack_pace, now);
                 f->attacks_started++;
                 core->curHP = 0;   /* its turn spent */
                 f->role = -1;
@@ -2153,9 +2212,10 @@ static void pe_foe_think(PeFoe *f) {
         }
     }
 
-    if (f->habit && f->habit->still.reach && f->per > 0 && core->curHP >= PE_CHARGE_FULL &&
+    if (ready && f->habit && f->habit->still.reach && f->per > 0 && core->curHP >= PE_CHARGE_FULL &&
         abs(diff) <= f->habit->still.cone && dist * f->per <= f->habit->still.reach &&
         dist * f->per >= f->habit->still.least && pack->role[PE_ANIM_IDLE] >= 0) {
+        pe_attack_started(&s_attack_pace, now);
         f->still = 1;
         f->blow_done = 0;
         core->curHP = 0;   /* its turn spent */
@@ -2185,9 +2245,8 @@ static void pe_foe_think(PeFoe *f) {
             a->base_x = a->pos_x;
             a->base_y = a->pos_y;
             a->base_z = a->pos_z;
-            a->pos_x += (int)(sin(ang) * step * 65536.0);
-            a->pos_z += (int)(cos(ang) * step * 65536.0);
-            pe_set_anim(f, PE_ANIM_WALK, pack->role[PE_ANIM_WALK]);
+            const int role = pe_walk_clear(f, ang, step) ? PE_ANIM_WALK : PE_ANIM_IDLE;
+            pe_set_anim(f, role, pack->role[role]);
         } else {
             pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
         }
@@ -2776,6 +2835,7 @@ int pe_enemy_battle_foe_slots(PeEnemyBattleFoe *out, int max) {
         if (f->room_slot < 0 || !f->actor) continue;
         const EnemyCombatant *core = pe_core(f);
         out[n].room_slot = f->room_slot;
+        out[n].winding_up = (f->attack || f->still || f->leap) && !f->blow_done;
         out[n].x = core ? f->actor->pos_x / 65536.0 : 0;
         out[n].z = core ? f->actor->pos_z / 65536.0 : 0;
         out[n].alive = pe_foe_slot_free(f) ? 0 : f->dead ? -2 : core ? core->hpAlive > 0 : -1;

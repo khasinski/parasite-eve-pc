@@ -6,6 +6,7 @@ import os
 import time
 from pathlib import Path
 
+from re_battle_capture import capture_sequence
 from enemy_import_fights import CROSS, Failed, Game, check, wait_battle, wait_home, win_when_ready
 
 
@@ -34,8 +35,8 @@ def open_choice(game):
     check(CHOICE_OPENED in encounter_log(game), f"Alligator choice did not open: {room_state(game)}")
 
 
-def shoot_canister(game):
-    for _ in range(80):
+def shoot_canister(game, capture=False):
+    for attempt in range(80):
         if CANISTER_SHOT in encounter_log(game):
             return
         battle = game.battle()
@@ -43,11 +44,15 @@ def shoot_canister(game):
         if battle["player"]["atb"] < 9000 and battle["mode"] == 0:
             game.adv(30)
         else:
-            game.press(CROSS, after=55)
+            if capture:
+                game.adv(10, CROSS)
+                capture_sequence(game, f"shot-{attempt:02d}", (0, 8, 16, 24, 32, 40, 48, 55))
+            else:
+                game.press(CROSS, after=55)
     check(CANISTER_SHOT in encounter_log(game), f"No canister hit recorded: {game.battle()}")
 
 
-def run_route(exe, disc, re2_disc, work, shortcut):
+def run_route(exe, disc, re2_disc, work, shortcut, capture=False):
     def setup(config):
         folders = config / "import" / "folders.txt"
         folders.parent.mkdir()
@@ -80,11 +85,17 @@ def run_route(exe, disc, re2_disc, work, shortcut):
             game.press(RIGHT, after=10)
         game.press(CROSS, after=65)
         check(wait_battle(game, 2200) is not None, f"{route}: the Alligator battle did not start")
+        if capture:
+            capture_sequence(game, "opening", (0, 30, 90, 145))
         if shortcut:
-            shoot_canister(game)
+            shoot_canister(game, capture)
         else:
             win_when_ready(game)
+        if capture:
+            capture_sequence(game, "defeat", (0, 8, 16, 32, 60))
         wait_home(game)
+        if capture:
+            capture_sequence(game, "field", (0,))
         check(game.picker()["Last fight"] == "RE2 room 4-0A: won", game.picker())
         check((CANISTER_SHOT in encounter_log(game)) == shortcut, f"{route}: wrong battle outcome")
         check("0x23" not in room_state(game)["Enemies"], f"{route}: Alligator still present after victory")
@@ -101,6 +112,7 @@ def main():
     parser.add_argument("exe", type=Path)
     parser.add_argument("work", type=Path)
     parser.add_argument("--route", choices=("both", "standard", "canister"), default="both")
+    parser.add_argument("--capture", action="store_true", help="save opening, defeat and return frames in each run directory")
     args = parser.parse_args()
     discs = {}
     for name in ("PE_TEST_DISC", "PE_TEST_RE2_DISC"):
@@ -113,7 +125,7 @@ def main():
         for route in ("standard", "canister"):
             if args.route in ("both", route):
                 run_route(args.exe.resolve(), discs["PE_TEST_DISC"], discs["PE_TEST_RE2_DISC"],
-                          args.work.resolve(), route == "canister")
+                          args.work.resolve(), route == "canister", args.capture)
     except Failed as error:
         print(f"FAILED: {error}")
         return 1

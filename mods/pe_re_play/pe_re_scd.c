@@ -1403,6 +1403,8 @@ static void sce_place(void *ctx, const uint8_t *ins, uint32_t at) {
     } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
         int16_t *w = r->works[slot];
         memset(w, 0, sizeof r->works[slot]);
+        ++r->em_generation[slot - 2];
+        r->em_routine[slot - 2] = (PeReEnemyRoutine){0};
         r->em_dead[slot - 2] = r->em_busy[slot - 2] = 0;
         r->em_alerted[slot - 2] = 0;
         r->em_idle_ticks[slot - 2] = 0;

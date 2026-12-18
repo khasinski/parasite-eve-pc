@@ -485,6 +485,28 @@ static int pe_pack_for(const PeRePlayApi *api, const PeReEnemyPlacement *e, char
     return !pe_enemy_pack_name(asset, pack, 64);
 }
 
+static void transfer_actor(const PeRePlayApi *api, uint8_t slot, int ready) {
+    if (api->struct_size >= offsetof(PeRePlayApi, battle_handoff) + sizeof api->battle_handoff && api->battle_handoff)
+        api->battle_handoff(slot, ready);
+}
+
+static void reject_actor(const PeRePlayApi *api, uint8_t slot) {
+    if (api->struct_size >= offsetof(PeRePlayApi, battle_reject) + sizeof api->battle_reject && api->battle_reject)
+        api->battle_reject(slot);
+}
+
+static int pe_on_shot(void *ctx, void *user) {
+    (void)ctx; (void)user;
+    if (!s.directed || !s.imported_room_paused || !g_PlayerEntity) return 0;
+    const PeRePlayApi *api = pe_imported_room_api();
+    double x, z;
+    if (api && api->struct_size >= offsetof(PeRePlayApi, battle_noise) + sizeof api->battle_noise &&
+        api->battle_noise && api->battle_point &&
+        !api->battle_point(1, g_PlayerEntity->pos_x / 65536.0, g_PlayerEntity->pos_z / 65536.0, &x, &z))
+        api->battle_noise(x, z);
+    return 0;
+}
+
 static int pe_marks(const PeRePlayApi *api) {
     return api->struct_size >= offsetof(PeRePlayApi, battle_mark) + sizeof api->battle_mark && api->battle_mark;
 }
@@ -520,10 +542,14 @@ static void pe_direct_battle(const PeRePlayApi *api) {
     for (int i = 0; i < nj; i++) {
         char pack[64];
         double hx, hz;
+        transfer_actor(api, joins[i].slot, 0);
         const int got = pe_pack_for(api, &joins[i], pack), pt = api->battle_point(0, joins[i].x, joins[i].z, &hx, &hz);
-        if (!got || pt) continue;
-        if (pe_enemy_battle_join(pack, joins[i].slot, (int)lround(hx * 65536.0), (int)lround(hz * 65536.0)) < 0)
+        if (!got || pt || pe_enemy_battle_join(pack, joins[i].slot, (int)lround(hx * 65536.0),
+                                                (int)lround(hz * 65536.0)) < 0) {
+            reject_actor(api, joins[i].slot);
             continue;
+        }
+        transfer_actor(api, joins[i].slot, 1);
         pe_trip_add_slot(&s_trip, joins[i].slot);
         joined = 1;
     }
@@ -540,7 +566,8 @@ static void pe_direct_battle(const PeRePlayApi *api) {
      * persistent gold triangle, so a field bystander never looks targetable. */
     int mark = 1;
     for (int i = 0; i < nf; ++i)
-        if (foes[i].alive > 0) api->battle_mark(mark++, PE_RE_MARK_CUE, foes[i].x, foes[i].z);
+        if (foes[i].alive > 0) api->battle_mark(mark++, foes[i].winding_up ? PE_RE_MARK_WINDUP : PE_RE_MARK_CUE,
+                                                  foes[i].x, foes[i].z);
     while (mark <= PE_TRIP_FOES_MAX) api->battle_mark(mark++, 0, 0, 0);
 }
 
@@ -555,6 +582,23 @@ static int pe_available_approach(const PeRePlayApi *api, const PeReRoomEvent *ro
     for (int i = 0; i < room->count && available.count < (int)(sizeof eligible / sizeof *eligible); ++i) {
         if (api->battle_encounter_allowed_for(room->enemies[i].slot))
             eligible[available.count++] = room->enemies[i];
+    }
+    if (api->struct_size >= offsetof(PeRePlayApi, field_ready) + sizeof api->field_ready && api->field_ready) {
+        const uint32_t ready = api->field_ready();
+        const PeReEnemyPlacement *lead = NULL;
+        double best = 0;
+        for (int i = 0; i < available.count; ++i) {
+            const PeReEnemyPlacement *e = &eligible[i];
+            if (e->slot >= 32 || !(ready & (1u << e->slot)) || e->floor != floor) continue;
+            const double distance = hypot(e->x - x, e->z - z);
+            if (!lead || distance < best || (distance == best && e->slot < lead->slot)) {
+                lead = e;
+                best = distance;
+            }
+        }
+        if (!lead) return 0;
+        close[0] = *lead;
+        return 1;
     }
     return pe_trip_select_approach(api, &available, x, z, floor, close);
 }
@@ -598,6 +642,7 @@ static int pe_room_creature(const PeRePlayApi *api) {
             uint8_t slots[PE_TRIP_FOES_MAX];
             if (api->battle_settings) api->battle_settings(s_grace_seconds, s_grace_distance, s_grace_halve);
             const int n = api->battle_begin(close[0].slot, slots, PE_TRIP_FOES_MAX);
+            for (int i = 0; i < n; ++i) transfer_actor(api, slots[i], 0);
             int kept = 0;
             for (int i = 0; i < n; i++)
                 for (int k = 0; k < all_count; k++)
@@ -608,9 +653,20 @@ static int pe_room_creature(const PeRePlayApi *api) {
         s.room_x = x, s.room_z = z, s.room_pos_known = 1;
     }
     pe_enemy_battle_begin_roster();
+    pe_enemy_battle_set_gap(s.automatic && s.directed &&
+        api->struct_size >= offsetof(PeRePlayApi, battle_attack_gap) + sizeof api->battle_attack_gap &&
+        api->battle_attack_gap ? api->battle_attack_gap() : 0);
     PeRoomPacks packs = {.build = pe_service_get(PE_ENEMY_BUILD_SERVICE, PE_ENEMY_BUILD_SERVICE_VERSION), .play = api};
     if (api->struct_size >= offsetof(PeRePlayApi, enemy_room_move) && api->enemy_archive) packs.archive = api->enemy_archive();
     const int count = pe_trip_arm(&s_trip, &room, pe_add_room_pack, &packs);
+    if (s.automatic && s.directed) {
+        for (int i = 0; i < room.count; ++i) {
+            int k = 0;
+            while (k < count && s_trip.slot[k] != room.enemies[i].slot) ++k;
+            if (k == count) reject_actor(api, room.enemies[i].slot);
+        }
+        if (!count && api->battle_end) api->battle_end(0);
+    }
     if (!s.automatic && count == PE_RE_BATTLE_MAX_FOES &&
         api->struct_size >= offsetof(PeRePlayApi, encounter_position) + sizeof api->encounter_position &&
         api->encounter_position && !api->encounter_position(&x, &z, &floor)) {
@@ -1138,6 +1194,7 @@ static int enemy_import_init(void) {
     pe_enemy_target_on_changed(pe_enemy_packs_changed);
     if (pe_enemy_target_register()) pe_mod_log(MOD_ID, "the importer refused the enemies builder");
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_LATE, MOD_ID);
+    pe_hook_add(PE_HOOK_WEAPON_FIRED, pe_on_shot, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_on_battle, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCRIPT_RANDOM, pe_on_random, NULL, PE_PRIORITY_LATE, MOD_ID);
     pe_hook_add(PE_HOOK_NEW_GAME, pe_on_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);

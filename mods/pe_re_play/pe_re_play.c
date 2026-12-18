@@ -309,17 +309,21 @@ static int battle_in_view(const PeReEnemyPlacement *e) {
 static void report_bystanders(const PeReBattle *b, const PeReEnemyPlacement *enemies, int n) {
     const ReHost *host = re_host();
     if (!RE_HOST_HAS(host, battle_bystanders)) return;
-    uint32_t mask = 0;
+    uint32_t mask = 0, alerts = 0;
     for (int i = 0; i < n; ++i) {
         const PeReEnemyPlacement *e = &enemies[i];
         if (e->slot >= PE_RE_ENEMIES_MAX || e->slot >= 32) continue;
         const PeReBattleFoeState state = b->foe[e->slot].state;
-        if ((state == PE_RE_BATTLE_FOE_NONE || state == PE_RE_BATTLE_FOE_QUEUED) &&
-            b->rules->combatant(&s_session, e))
+        if (((b->pending_actors & (1u << e->slot)) || state == PE_RE_BATTLE_FOE_NONE ||
+             state == PE_RE_BATTLE_FOE_QUEUED || state == PE_RE_BATTLE_FOE_LEFT) &&
+            b->rules->combatant(&s_session, e)) {
             mask |= 1u << e->slot;
+            if (state == PE_RE_BATTLE_FOE_QUEUED || b->alert[e->slot] || b->investigating[e->slot])
+                alerts |= 1u << e->slot;
+        }
     }
     if (mask) host->set_placements(enemies, n);
-    host->battle_bystanders(mask);
+    host->battle_bystanders(mask, alerts);
 }
 
 static int api_battle_begin(uint8_t lead_slot, uint8_t *slots, int max) {
@@ -528,6 +532,33 @@ static int api_battle_foe_life_percent(uint8_t slot) {
     return kind < 0 ? 100 : pe_re_session_life_percent(&s_session, (unsigned)kind);
 }
 
+static void refresh_battle_actors(void) {
+    PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
+    const int count = pe_re_session_enemies(&s_session, enemies, PE_RE_ENEMIES_MAX);
+    report_bystanders(battle(), enemies, count);
+}
+
+static void api_battle_reject(uint8_t slot) {
+    if (s_playing && pe_re_battle_reject(battle(), slot)) refresh_battle_actors();
+}
+
+static void api_battle_handoff(uint8_t slot, int ready) {
+    if (s_playing && pe_re_battle_handoff(battle(), slot, ready)) refresh_battle_actors();
+}
+
+static void api_battle_noise(double x, double z) {
+    if (s_playing && s_battle_paused) pe_re_battle_noise(battle(), x, z);
+}
+
+static unsigned api_attack_gap(void) {
+    const PeReBattle *b = battle();
+    return b->rules && !b->boss_fight ? b->rules->attack_gap : 0;
+}
+
+static uint32_t api_field_ready(void) {
+    return s_playing && s_room_reported && !s_battle_paused ? battle()->field_ready : 0;
+}
+
 static const PeRePlayApi s_api = {
     sizeof s_api, api_room, api_defeated, pause_for_battle, resume_after_battle, api_defeated_slot, api_enemy_archive,
     api_enemy_room_move, encounter_position, encounter_reachable, encounter_boss, prepare_boss, api_canister_defeat,
@@ -536,7 +567,7 @@ static const PeRePlayApi s_api = {
     api_battle_begin, api_battle_step, api_battle_foe_moved, api_battle_foe_died, api_battle_end,
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
-    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_player_state
+    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_player_state, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap, api_battle_handoff
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come
@@ -577,6 +608,10 @@ static void hide_outside_camera(const ReHost *host, const PeReEnemyPlacement *pl
 static void report_enemies(void) {
     PeReEnemyPlacement placements[PE_RE_ENEMIES_MAX];
     const int fresh = !s_room_reported;
+    if (fresh) {
+        pe_re_battle_init(battle());
+        if (RE_HOST_HAS(re_host(), battle_bystanders)) re_host()->battle_bystanders(0, 0);
+    }
     const int n = pe_re_session_enemies(&s_session, placements, PE_RE_ENEMIES_MAX);
     const ReHost *host = re_host();
     if (host->struct_size >= offsetof(ReHost, set_mask_groups) + sizeof host->set_mask_groups &&
@@ -699,7 +734,14 @@ static void advance_enemies(double x, double z, int floor) {
         !host->room_collision) return;
     /* Update the live snapshot for the renderer and encounter selector without treating
      * locomotion as an authored placement event. */
-    if (pe_re_session_chase(&s_session, host->room_collision(), s_enemies, s_nenemies, x, z, floor))
+    PeReBattle *b = battle();
+    const PeReBattleRules *rules = pe_re_battle_rules(s_session.game->game);
+    b->reachable = encounter_reachable;
+    const uint32_t alerts = pe_re_battle_field(b, &s_session, rules, s_enemies, s_nenemies, x, z, floor);
+    if (RE_HOST_HAS(host, battle_bystanders)) host->battle_bystanders(0, alerts);
+    if (pe_re_session_chase_field(&s_session, host->room_collision(), s_enemies, s_nenemies,
+                                  x, z, floor, b->investigating, b->sound_x, b->sound_z,
+                                  rules ? rules->alert_radius : 0))
         host->set_placements(s_enemies, s_nenemies);
 }
 
@@ -722,7 +764,7 @@ static void resume_after_battle(void) {
     end_reaction();
     if (!s_battle_paused) return;
     s_battle_paused = 0;
-    if (RE_HOST_HAS(re_host(), battle_bystanders)) re_host()->battle_bystanders(0);
+    if (RE_HOST_HAS(re_host(), battle_bystanders)) re_host()->battle_bystanders(0, 0);
     if (re_host()->release_backdrop) re_host()->release_backdrop();
     snprintf(s_status, sizeof s_status, "Room %x-%02X, camera %d.", (unsigned)s_session.stage + 1,
              (unsigned)s_session.room, s_session.camera);
