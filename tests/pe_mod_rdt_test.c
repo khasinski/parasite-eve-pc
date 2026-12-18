@@ -11,6 +11,7 @@
 
 #include "re_encounter_rooms.h"
 #include "pe_imp.h"
+#include "pe_test_tree.h"
 #include "pe_imp_world.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
@@ -1187,6 +1188,7 @@ static void check_core_effects(const char *cue) {
 }
 
 int main(void) {
+    pe_test_remove_tree("pe-rdt-test");
     pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
     test_movie_timeline();
     test_raw_movie_extents();

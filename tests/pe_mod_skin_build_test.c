@@ -2,7 +2,7 @@
  * C, file by file against the Python build of the same input. Needs the player's discs, so it is
  * skipped (77) unless these are set:
  *   PE_TEST_DISC             Parasite Eve (USA) disc 1 .cue (disc 2 beside it is used too)
- *   PE_TEST_RE2_DISC         Resident Evil 2 (USA) disc 2 .cue
+ *   PE_TEST_RE2_DISC2        Resident Evil 2 (USA) disc 2 .cue (or PE_TEST_RE2_DISC holding disc 2)
  *   PE_TEST_SKIN_REFERENCE   optional: the Python build's character folder (re2-local/characters/claire.re2)
  * Every file must match the reference byte for byte except texture.bin (our colour reduction
  * replaces Pillow's); building twice must give the same bytes. Then every person on the disc is built,
@@ -13,11 +13,18 @@
 
 #include "pe_costume_check.h"
 #include "pe_imp.h"
+#include "pe_test_tree.h"
 #include "pe_imp_fit.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_pe.h"
 #include "pe_skin_build.h"
 #include "pe_src_re2.h"
+
+/* RE2's disc 2 (Claire): PE_TEST_RE2_DISC2, or PE_TEST_RE2_DISC when that one holds it. */
+static const char *re2_claire_disc(void) {
+    const char *d = getenv("PE_TEST_RE2_DISC2");
+    return d && *d ? d : getenv("PE_TEST_RE2_DISC");
+}
 
 #ifndef PE_SOURCE_DIR
 #define PE_SOURCE_DIR "."
@@ -146,8 +153,9 @@ static void build_everyone(PeImpPe *pe, const char *store, const int16_t (*norma
 }
 
 int main(void) {
-    const char *pe1 = getenv("PE_TEST_DISC"), *re2 = getenv("PE_TEST_RE2_DISC"), *ref = getenv("PE_TEST_SKIN_REFERENCE");
-    if (!pe1 || !*pe1 || !re2 || !*re2) { printf("PE_TEST_DISC and PE_TEST_RE2_DISC not set: skipped\n"); return 77; }
+    pe_test_remove_tree("pe-skin-build-test");
+    const char *pe1 = getenv("PE_TEST_DISC"), *re2 = re2_claire_disc(), *ref = getenv("PE_TEST_SKIN_REFERENCE");
+    if (!pe1 || !*pe1 || !re2 || !*re2) { printf("PE_TEST_DISC and RE2 disc 2 (PE_TEST_RE2_DISC2) not set: skipped\n"); return 77; }
     char pe2[1200], why[300] = "";
     snprintf(pe2, sizeof pe2, "%s", pe1);
     char *d1 = strstr(pe2, "Disc 1");

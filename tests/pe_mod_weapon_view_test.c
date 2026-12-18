@@ -2,7 +2,7 @@
  * made-up model, then, with the player's discs, Parasite Eve's held gun and Resident Evil 2's
  * weapons drawn the way the Wardrobe screen draws them. Each picture must show textured pixels.
  *   PE_TEST_DISC       Parasite Eve (USA) disc 1 .cue: the held gun
- *   PE_TEST_RE2_DISC   Resident Evil 2 (USA) .cue: every weapon listed, three drawn
+ *   PE_TEST_RE2_DISC2  Resident Evil 2 (USA) disc 2 .cue (or PE_TEST_RE2_DISC holding it): every weapon listed, three drawn
  *   PE_TEST_RE1_DISC, PE_TEST_RE3_DISC, PE_TEST_FF7_DISC, PE_TEST_FF8_DISC   their weapons the same way
  *   PE_TEST_DIR        optional: the pictures written there as .ppm, to look at
  * Without the discs only the made-up model is checked. No disc data is kept. */
@@ -13,6 +13,7 @@
 
 #include "pe_disc_assets.h"
 #include "pe_imp.h"
+#include "pe_test_tree.h"
 #include "pe_imp_fit.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_weapon.h"
@@ -26,6 +27,12 @@
 #include "pe_src_ff8.h"
 #include "pe_wardrobe.h"
 #include "adapters/pe1/pe1_wardrobe_adapter.h"
+
+/* RE2's disc 2 (Claire): PE_TEST_RE2_DISC2, or PE_TEST_RE2_DISC when that one holds it. */
+static const char *re2_claire_disc(void) {
+    const char *d = getenv("PE_TEST_RE2_DISC2");
+    return d && *d ? d : getenv("PE_TEST_RE2_DISC");
+}
 
 static int s_fail;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); s_fail = 1; } } while (0)
@@ -255,6 +262,7 @@ static void made_up_game_test(void) {
 }
 
 int main(void) {
+    pe_test_remove_tree("pe-weapon-view-test");
     char why[300] = "";
     PeImpModel m;
     PeModel out;
@@ -277,7 +285,7 @@ int main(void) {
     CHECK(pe_model_from_imp(&m, 5, &out, why, sizeof why) && strstr(why, "no part"));
     pe_imp_model_free(&m);
 
-    const char *pe1 = getenv("PE_TEST_DISC"), *re2 = getenv("PE_TEST_RE2_DISC");
+    const char *pe1 = getenv("PE_TEST_DISC"), *re2 = re2_claire_disc();
     s_pe_disc = pe1 && *pe1 ? pe1 : NULL;
     if (s_pe_disc) {                                                     /* the gun Aya holds */
         PeRoomBlobs blobs;
@@ -329,7 +337,7 @@ int main(void) {
         CHECK(!s_pe_disc || s_gun_reads == reads + 2);
         pe_ward_weapons_release();
         pe_model_release_all();
-    } else printf("PE_TEST_RE2_DISC not set: imported weapons skipped\n");
+    } else printf("RE2 disc 2 (PE_TEST_RE2_DISC2) not set: imported weapons skipped\n");
 
     /* RE1, RE3, FF7 and FF8 the same way: every weapon listed and named, some drawn (PE_TEST_WEAPONS_ALL: all) */
     static const struct { const char *env, *game, *group; const PeImpReader *reader; const char *naming;
