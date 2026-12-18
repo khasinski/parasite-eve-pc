@@ -991,6 +991,19 @@ static void pe_scale_life(PeFoe *f) {
     f->last_hp = hp;
 }
 
+static void pe_bind_room_habit(PeFoe *f, int room_slot) {
+    f->room_slot = room_slot;
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    const int kind = api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1;
+    f->habit = pe_habit_of(kind);
+    const double per = api && api->struct_size >= offsetof(PeRePlayApi, units_per_pe_unit) + sizeof api->units_per_pe_unit &&
+                       api->units_per_pe_unit ? api->units_per_pe_unit() : 0;
+    f->reach_pe = f->habit && f->habit->reach && per > 0 ? f->habit->reach / per : 0;
+    f->per = per;
+    if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights as RE2's %s", room_slot, f->habit->name);
+    pe_scale_life(f);
+}
+
 static int pe_foe_slot_free(const PeFoe *f) {
     return f->dead && (!f->actor || !pe_core(f) || (f->actor->flags & 0x10));
 }
@@ -1123,11 +1136,9 @@ static void pe_spawn_opening(int early) {
         int fx = x + (int)(sin(ang) * side * 65536.0), fz = z + (int)(cos(ang) * side * 65536.0);
         if (s_start[i].set)
             fx = aya->pos_x + (int)(s_start[i].dx * 65536.0), fz = aya->pos_z + (int)(s_start[i].dz * 65536.0);
-        if (!pe_spawn(resource, s_entrance[i].pose, s_entrance[i].wake, s_entrance[i].loop, fx, y, fz)) break;
-        if (s_start[i].has_slot) {
-            s.foe[s.foes - 1].room_slot = s_start[i].slot;
-            pe_scale_life(&s.foe[s.foes - 1]);
-        }
+        const int spawned = pe_spawn(resource, s_entrance[i].pose, s_entrance[i].wake, s_entrance[i].loop, fx, y, fz);
+        if (!spawned) break;
+        if (s_start[i].has_slot) pe_bind_room_habit(&s.foe[spawned - 1], s_start[i].slot);
     }
     s.placed_foes = s.foes;
     if (!s.foes) {
@@ -1224,7 +1235,9 @@ static void pe_step_lift(PeFoe *f, const FieldActor *aya, int hp) {
         const int floor_delta = aya ? (f->actor->pos_y >> 16) - (aya->pos_y >> 16) : 0;
         target = floor_delta + 300 - f->resource->height / 2;
         target = target < 0 ? 0 : target > cruise ? cruise : target;
-        step = 24;
+        const int hit = f->attack <= f->resource->pack.attacks ? f->resource->pack.attack[f->attack - 1].hit : 0;
+        const int swoop = hit > 0 && cruise > target ? (cruise - target + hit - 1) / hit : 24;
+        step = swoop > 24 ? swoop : 24;
     }
     const int delta = target - f->lift;
     f->lift += delta < -step ? -step : delta > step ? step : delta;
@@ -1329,6 +1342,12 @@ static void pe_land_blow(PeFoe *f, int power) {
     core->effect->state = 1;
     core->effect->effectType = 0;
     core->effect->category = 0;
+    /* When RE2's habit supplies the damage (applied in pe_on_hp_loss), keep PE1's raw
+     * power above Aya's defense so Entity_ResolveDropTable reaches the hp-loss hook. */
+    if (f->blow_damage > 0) {
+        const int def = (int)(ayc->stat20 / 5U) + (ayc->attributes ? ayc->attributes->parameterWord.fields.first : 0);
+        if (power < def + 4) power = def + 4;
+    }
     core->effect->power = (u16)power;
     core->coreFlags = (core->coreFlags & ~(7u << 21)) | 0x80000000u;
     ayc->stateFlags |= 0x4000;
@@ -2749,10 +2768,14 @@ static int pe_on_enemy_damage(void *ctx, void *user) {
     if (!s.active || !s.foes || *hit->damage <= 0) return 0;
     area_hit(hit);
     if (hit->target != s.foe[0].actor) return 0;
-    const EnemyCombatant *enemy = pe_core(&s.foe[0]);
+    EnemyCombatant *enemy = pe_core(&s.foe[0]);
     if (!enemy || enemy->hpAlive <= 0) return 0;
-    if (s.launcher >= LAUNCHER_WAITING && s.launcher < LAUNCHER_FIRED && *hit->damage >= enemy->hpAlive)
-        *hit->damage = enemy->hpAlive - 1;
+    if (s.launcher >= LAUNCHER_WAITING && s.launcher < LAUNCHER_FIRED) {
+        /* The native turn update applies instant death separately from damage.
+         * Keep the scripted finisher reachable even after a lethal weapon proc. */
+        enemy->coreFlags &= ~0x400u;
+        if (*hit->damage >= enemy->hpAlive) *hit->damage = enemy->hpAlive - 1;
+    }
     if (!s.canister_exposed || !g_PlayerEntity || hit->source != g_PlayerEntity->state || !hit->ordinary) return 0;
     const Combatant *aya = hit->source;
     const ItemDataRecord *weapon = pe_equipped(0);
@@ -2811,18 +2834,7 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     if (!spawned) return -1;
     const int idx = spawned - 1;
     PeFoe *f = &s.foe[idx];
-    f->room_slot = room_slot;
-    {
-        const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
-        const int kind = api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1;
-        f->habit = pe_habit_of(kind);
-        const double per = api && api->struct_size >= offsetof(PeRePlayApi, units_per_pe_unit) + sizeof api->units_per_pe_unit &&
-                           api->units_per_pe_unit ? api->units_per_pe_unit() : 0;
-        f->reach_pe = f->habit && f->habit->reach && per > 0 ? f->habit->reach / per : 0;
-        f->per = per;
-        if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights as RE2's %s", room_slot, f->habit->name);
-    }
-    pe_scale_life(f);
+    pe_bind_room_habit(f, room_slot);
     pe_mod_log(MOD_ID, "battle: room slot %d (%s) joins in slot %d at %d,%d", room_slot, resource->pack.name, idx,
                x >> 16, z >> 16);
     return idx;

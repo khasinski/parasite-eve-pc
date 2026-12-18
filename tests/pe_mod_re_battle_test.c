@@ -528,6 +528,8 @@ static void test_boss_rules(void) {
     s.room = 0x0a;
     s.run.works[2][PE_RE_MEMBER_ID] = 0x23;
     s.run.works[2][PE_RE_MEMBER_SCE_FREE0] = 1;
+    CHECK(!rules->boss(&s, &fight)); /* entrance command latched, clip pending */
+    s.run.em_routine[0].routine = 0xFF; /* em_routine_end */
     CHECK(rules->boss(&s, &fight) && fight.needs_choice);
     s.run.alligator_chosen = 1;
     CHECK(rules->boss(&s, &fight) && fight.effect == PE_RE_BOSS_STANDARD && !fight.needs_choice);

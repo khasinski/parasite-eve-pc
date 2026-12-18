@@ -256,6 +256,11 @@ int ff7_weapon_mesh(const uint8_t *data, uint32_t size, double scale, int on_axi
             if (mesh < table || mesh >= size) BAD("FF7 weapon: bone %u's mesh out of place", (unsigned)k);
             if (mesh_read(&x, mesh, size, along[k], &g, why, n)) goto out;
         }
+    } else if (first == 0 && ok(&x, 0, 12)) {                            /* rigid 0-bone weapon: 4B zero + 8B bone (parent, len, mesh) */
+        const uint32_t mesh = u32at(&x, 8);
+        if (!mesh) { rc = -2; BAD("FF7 weapon: empty rigid weapon"); }
+        if (mesh < 12 || mesh >= size) BAD("FF7 weapon: rigid mesh out of place");
+        if (mesh_read(&x, mesh, size, 0, &g, why, n)) goto out;
     } else if (first % 8 == 0 && first) {                               /* a lone mesh */
         if (mesh_read(&x, 0, size, 0, &g, why, n)) goto out;
     } else {
@@ -394,8 +399,8 @@ static int read_weapons(const uint8_t *data, uint32_t size, const char *path, Pe
 const PeImpReader g_ff7_weapon_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "ff7", .platform = "ps1", .format = "battle-weapon",
-    .version = 1, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
-    .tags = "weapon", .read = read_weapons};
+    .version = 2, .produces = PE_IMP_MODEL, .match = "ENEMY6/*.LZS",
+    .tags = "weapon", .read = read_weapons, .path_key = 1};
 
 /* ---- describe ---- */
 static int describe(const char *local_id, PeImpWeaponInfo *out) {

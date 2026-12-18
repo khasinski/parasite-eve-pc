@@ -113,10 +113,19 @@ static unsigned s_answers;
 static int s_answered, s_asked;
 static void set_answers(unsigned pattern) { s_answers = pattern, s_answered = 0; }
 /* A frame with nothing answered, noted for the coverage report all the same */
+static int s_heap_last_key = -1;
+static void note_heap_frame(int key) {
+    if (key == s_heap_last_key) return;
+    s_heap_last_key = key;
+    const size_t now = pe_re_heap_in_use();
+    if (!now) return;
+    const size_t cache = pe_imp_catalog_cache_bytes();
+    pe_re_heap_enter(key, now > cache ? now - cache : 1);
+}
 static void plain_tick(PeReSession *s) {
     pe_re_session_tick(s);
     pe_re_cover_frame(s, key_of(s));
-    pe_re_heap_frame(key_of(s));
+    note_heap_frame(key_of(s));
 }
 static PeReChange answer_tick(PeReSession *s) {
     const PeReChange c = pe_re_session_tick(s);
@@ -127,7 +136,7 @@ static PeReChange answer_tick(PeReSession *s) {
         s_answered++;
     }
     pe_re_cover_frame(s, key_of(s));                      /* what ran and what shows here */
-    pe_re_heap_frame(key_of(s));                          /* what it keeps in memory */
+    note_heap_frame(key_of(s));                           /* what it keeps in memory */
     return c;
 }
 
@@ -819,6 +828,8 @@ static int run_game(const char *disc) {
     const unsigned scenario = G->player ? G->player(s_store, g) : 0;
 
     static PeReSession s;
+    pe_imp_catalog_release();
+    s_heap_last_key = -1;
     pe_re_heap_begin(pe_re_heap_in_use());                       /* before the session takes any */
     const char *ckpt = getenv("PE_TEST_RE_CHECKPOINTS"), *start = getenv("PE_TEST_RE_START");
     if (start && *start) {                                       /* from a checkpoint an earlier run saved */
@@ -1148,6 +1159,7 @@ static int run_game(const char *disc) {
     }
     pe_re_cover_report(stdout, getenv("PE_TEST_RE_COVERAGE"), room_name);
     pe_re_session_end(&s);
+    pe_imp_catalog_release();
     /* Memory kept room by room is reported, not failed: a disc run is the place to look into it */
     pe_re_heap_report(stdout, pe_re_heap_in_use(), room_name);
     return s_fail;

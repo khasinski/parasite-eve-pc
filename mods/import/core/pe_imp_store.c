@@ -1302,6 +1302,15 @@ void pe_imp_catalog_release(void) {
     pe_imp_disc_pool_release();
 }
 
+size_t pe_imp_catalog_cache_bytes(void) {
+    size_t n = 0;
+    for (int i = 0; i < RAW_CACHE_SLOTS; i++) {
+        if (s_cached.raw[i].data) n += s_cached.raw[i].size;
+        if (s_cached.raw[i].comp) n += s_cached.raw[i].comp_size;
+    }
+    return n;
+}
+
 /* ---- on-demand disc decoding & legacy extracted-folder fallback ---- */
 static int decode_from_disc(const char *game, const Source *src, uint32_t expected_type,
                             void **obj_out, char *why, size_t n) {

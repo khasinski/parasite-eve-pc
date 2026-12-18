@@ -8,7 +8,9 @@
 
 int pe_src_re2_world_init(void) {
     if (pe_imp_world_types_register()) pe_mod_log("pe_src_re2", "asset types refused by the store");
-    if (pe_imp_add_reader(&g_re2_sound_ps1) ||
+    if (pe_imp_add_disc_id("re2", "PL?/PLD/PL*.PLD") ||
+        pe_imp_add_disc_id("re2", "COMMON/BSS/ROOM*.BSS") ||
+        pe_imp_add_reader(&g_re2_sound_ps1) ||
         pe_imp_add_reader(&g_re2_music_ps1) ||
         pe_imp_add_reader(&g_re2_rooms_ps1) ||
         pe_imp_add_reader(&g_re2_logic_ps1) ||

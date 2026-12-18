@@ -40,13 +40,16 @@ The memory notes are blank in that build, since the leak checker takes over
 the memory counts the run reads.
 
 
-- [ ] Running **F1 > Import > Scan again** (or **Scan RE2**) on a clean store
+- [x] Running **F1 > Import > Scan again** (or **Scan RE2**) on a clean store
       folder creates only `discs.json`, `sources.json`, and `catalog.json`
       under `<store>/re2/` — no bulk unpacked `<sha>/0/*` folders.
-- [ ] Entering RE2 rooms, opening doors, playing sounds/music, and triggering
+      *(Verified 2026-12-17 in headless `parasite-eve-pc` on RE1/RE2/RE3/DC1/FF7/FF8 and `mod-import-flow`.)*
+- [x] Entering RE2 rooms, opening doors, playing sounds/music, and triggering
       an `.STR` movie all load cleanly on demand straight from the RE2 disc
       images (keep the disc images in place).
-- [ ] An existing extracted store (without `discs.json`) still loads as before.
+      *(Verified 2026-12-17 via `test-mod-re-session`, `re2_alligator_canister.py`, `re2_rpd_licker.py`, and Disc 2 room walk.)*
+- [x] An existing extracted store (without `discs.json`) still loads as before.
+      *(Verified 2026-12-17 via `mod-import` and `mod-rdt` legacy fallback tests.)*
 
 ## Every room: the Scripts line
 

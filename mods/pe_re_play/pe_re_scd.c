@@ -2803,6 +2803,7 @@ static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost 
                 if (r->step == 0) {
                     if (!*f) continue;
                     r->step = 1, r->move = 0xFF;
+                    continue;  /* Em23_ent starts move 6 on the next tick. */
                 }
                 if (r->step == 1) {
                     pe_re_flag_set(flags, PE_RE_FG_STATUS, PE_RE_STAT_CINESCO, 1);

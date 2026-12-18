@@ -2603,15 +2603,16 @@ static int field_face_texture(const PeImpModel *model, const PeImpFace *face, co
     return 1;
 }
 
-static void draw_shadows(RenderNativeTag *ordering, int slot, unsigned shade) {
+static void draw_shadows(RenderNativeTag *ordering, int slot, unsigned shade,
+                         const PeReActorShadow *shadows, int count) {
     static const double k_cos[SHADOW_SEGMENTS] = {1.0, 0.70710678, 0.0, -0.70710678, -1.0, -0.70710678, 0.0, 0.70710678};
     static const double k_sin[SHADOW_SEGMENTS] = {0.0, 0.70710678, 1.0, 0.70710678, 0.0, -0.70710678, -1.0, -0.70710678};
     int used = 0;
     const int cap = PE_RE_LOOK_ACTORS * SHADOW_SEGMENTS;
-    for (int i = 0; i < s_shadow_count && used < cap; i++) {
-        const PeReActorShadow *sh = &s_shadows[i];
+    for (int i = 0; i < count && used < cap; i++) {
+        const PeReActorShadow *sh = &shadows[i];
         const double cx = sh->x;
-        const double cy = (sh->work == 0 && s_walk.active) ? s_walk.y : sh->y;
+        const double cy = (sh->work == 0 && s_walk.active && !s_backdrop.on) ? s_walk.y : sh->y;
         const double cz = sh->z;
         double center[3];
         if (!project_field_point(cx, cy, cz, center)) continue;
@@ -2651,6 +2652,24 @@ static void draw_shadows(RenderNativeTag *ordering, int slot, unsigned shade) {
             ordering[bucket].address = (uintptr_t)p;
         }
     }
+}
+
+/* PE's native shadow sits on the host map. Project a contact shadow onto
+ * the imported floor instead, using the same anchor as backdrop_view_matrix.
+ * PLAYER.C initializes Kage9 with a 500 by 600 half-extent for Leon. */
+static void draw_battle_shadow(RenderNativeTag *ordering, int slot) {
+    const FieldActor *aya = g_PlayerEntity;
+    if (!aya || !s_camera.distance || (aya->flags & 0x20000040) || (g_GameState.flags & 0x40000)) return;
+    const double k = RE_UNITS_PER_PE_UNIT;
+    const PeReActorShadow shadow = {
+        .x = s_backdrop.room[0] + (aya->pos_x / 65536.0 - s_backdrop.anchor[0]) * k,
+        .y = s_backdrop.room[1],
+        .z = s_backdrop.room[2] + (aya->pos_z / 65536.0 - s_backdrop.anchor[2]) * k,
+        .dir = aya->rot_y,
+        .half_x = 500, .half_z = 600,
+        .r = 48, .g = 48, .b = 48
+    };
+    draw_shadows(ordering, slot, 128, &shadow, 1);
 }
 
 static void free_model_slot(FieldModelSlot *m) {
@@ -4100,6 +4119,7 @@ static int on_background(void *ctx, void *user) {
         for (int k = 0; k < 2; k++) quads[k].color.bytes.r = quads[k].color.bytes.g = quads[k].color.bytes.b = 128;
         link_quad(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], &quads[0]);
         link_quad(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], &quads[1]);
+        draw_battle_shadow((RenderNativeTag *)b->ordering, b->slot);
         if (s_bystanders && s_placement_meshes) {
             prepare_field_texture();
             draw_placement_meshes((RenderNativeTag *)b->ordering, b->slot, 128);
@@ -4162,7 +4182,7 @@ static int on_background(void *ctx, void *user) {
         link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[1]);
     }
     memset(s_effect_pose, 0, sizeof s_effect_pose);
-    if (s_shadow_count > 0 && !s_hold) draw_shadows(ordering, b->slot, shade);
+    if (s_shadow_count > 0 && !s_hold) draw_shadows(ordering, b->slot, shade, s_shadows, s_shadow_count);
     if (s_door_count > 0 && !s_hold) draw_door_models(ordering, b->slot, shade);
     if (s_object_count > 0 && !s_hold) draw_scene_objects(ordering, b->slot, shade);
     if ((s_placement_meshes || s_scene_count) && !s_hold) {

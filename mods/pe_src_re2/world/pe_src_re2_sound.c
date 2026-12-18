@@ -101,7 +101,7 @@ const PeImpReader g_re2_sound_ps1 = {
 
 const PeImpReader g_re2_enemy_sound_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)}, .game = "re2", .platform = "ps1",
-    .format = "enemy-vbs", .version = 2, .produces = PE_IMP_SOUND, .match = "COMMON/SOUND/ENEMSE.VBS",
+    .format = "enemy-vbs", .version = 2, .produces = PE_IMP_SOUND | PE_IMP_ROOMLOGIC, .match = "COMMON/SOUND/ENEMSE.VBS",
     .tags = "enemy sound", .read = read_enemy_banks
 };
 

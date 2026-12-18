@@ -436,6 +436,8 @@ int pe_imp_add_type(const PeImpTypeOps *ops);
 /* Lookups keep the catalog they read, per thread, until its file changes; a thread that's done
  * looking things up (a worker about to end) lets its copy go. */
 void pe_imp_catalog_release(void);
+/* Bytes currently held in this thread's bounded raw-file cache (fluctuates per lookup). */
+size_t pe_imp_catalog_cache_bytes(void);
 /* A game's catalog entries, sorted by ID; *out is malloc'd (free it). */
 typedef struct PeImpAsset {
     char id[PE_IMP_ID_MAX], name[PE_IMP_NAME_MAX], type[16], tags[64];
