@@ -18,6 +18,7 @@
 #include "pe_imp_internal.h"
 #include "pe_imp_pe.h"
 #include "pe_imp_scan_mt.h"
+#include "pe_imp_world.h"
 #include "pe_src_re2.h"
 
 static int s_fail;
@@ -231,6 +232,7 @@ static void test_sound(void) {
     CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
     write_file(image, iso.b, iso.n);
     pe_imp_registry_reset();
+    CHECK(!pe_imp_world_types_register());
     CHECK(!pe_imp_add_reader(&g_re2_sound_ps1));
     PeImpScan scan;
     PeImpSound *clip;
@@ -410,6 +412,7 @@ static void test_real_disc(void) {
     const char *cue = getenv("PE_TEST_RE2_DISC");
     if (!cue || !*cue) { printf("PE_TEST_RE2_DISC not set: real-disc check skipped\n"); return; }
     pe_imp_registry_reset();
+    CHECK(!pe_imp_world_types_register());
     pe_imp_add_reader(&g_re2_pld_ps1);
     pe_imp_set_naming("re2", g_re2_naming);
     CHECK(!pe_imp_add_reader(&g_re2_sound_ps1));

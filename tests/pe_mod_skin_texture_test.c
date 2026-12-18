@@ -8,12 +8,26 @@ FieldActor *g_PlayerEntity;
 void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
 
 static PeTexRequest s_asked;
+static uint16_t s_asked_pixels[PE_SKIN_PAGE_W * PE_SKIN_PAGE_H * 4];
+static uint16_t s_asked_cluts[PE_SKIN_PAL_W * PE_SKIN_PAL_ROWS * 4];
 static PeTexHandle s_live, s_next = 1;
 static int s_full, s_absent, s_second;
 static PeTexHandle test_alloc(const PeTexRequest *req, PeTexPlacement *out) {
     if (s_full) return PE_TEX_INVALID;
     assert(!s_live);
     s_asked = *req;
+    if (req->pixels && req->tex_w > 0 && req->tex_h > 0) {
+        const size_t n = (size_t)req->tex_w * (size_t)req->tex_h;
+        assert(n <= sizeof s_asked_pixels / sizeof *s_asked_pixels);
+        memcpy(s_asked_pixels, req->pixels, n * sizeof *s_asked_pixels);
+        s_asked.pixels = s_asked_pixels;
+    }
+    if (req->cluts && req->clut_count > 0) {
+        const size_t n = (size_t)req->clut_count * PE_SKIN_PAL_W;
+        assert(n <= sizeof s_asked_cluts / sizeof *s_asked_cluts);
+        memcpy(s_asked_cluts, req->cluts, n * sizeof *s_asked_cluts);
+        s_asked.cluts = s_asked_cluts;
+    }
     out->tpage = (uint16_t)((s_second ? 3 : 2) << 9 | 0x80 | (s_second ? 0x12 : 5));   /* 8 bits, as asked */
     out->clut_base = s_second ? 17 << 6 : 400 << 6;
     return s_live = s_next++;
