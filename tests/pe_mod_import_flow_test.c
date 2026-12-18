@@ -35,6 +35,12 @@
 #include "pe_import.h"
 #include "pe_enemy_build.h"
 
+/* RE2's disc 2 (Claire): PE_TEST_RE2_DISC2, or PE_TEST_RE2_DISC when that one holds it. */
+static const char *re2_claire_disc(void) {
+    const char *d = getenv("PE_TEST_RE2_DISC2");
+    return d && *d ? d : getenv("PE_TEST_RE2_DISC");
+}
+
 extern const PeMod pe_mod_pe_src_re1, pe_mod_pe_src_re2, pe_mod_pe_src_re3, pe_mod_pe_src_dc1;
 
 #ifndef PE_SOURCE_DIR
@@ -184,7 +190,7 @@ static void test_enemy_preparation(PeImportJob *j) {
 /* Use an already imported fixture and add just the new RE2 bank. */
 static void test_enemy_sounds(const char *store) {
     char why[256], folder[1100], summary[180], re2_store[700];
-    const char *disc = getenv("PE_TEST_RE2_DISC");
+    const char *disc = re2_claire_disc();
     assert(disc && *disc);
     pe_imp_registry_reset();
     assert(!pe_imp_add_reader(&g_re2_enemy_sound_ps1) && !pe_imp_add_reader(&g_re2_emd_ps1));
@@ -385,7 +391,7 @@ int main(int argc, char **argv) {
         test_enemy_preparation(&j);
         return 0;
     }
-    const char *pe1 = getenv("PE_TEST_DISC"), *re2 = getenv("PE_TEST_RE2_DISC");
+    const char *pe1 = getenv("PE_TEST_DISC"), *re2 = re2_claire_disc();
     if (!pe1 || !*pe1 || !re2 || !*re2) { printf("PE_TEST_DISC and PE_TEST_RE2_DISC not set: skipped\n"); return 77; }
     char store[700], packs[700];
     snprintf(s_dir, sizeof s_dir, "%s/pe-import-flow", test_dir);

@@ -347,6 +347,19 @@ def part_flight(exe, disc, work, pack):
         game.quit()
 
 
+def scan_re2(game):
+    """Read the RE2 disc of import/folders.txt now (F1 > Import > Scan RE2) and list it in Play imported games:
+    a disc is read when the player asks, not at start-up. The scan runs on a worker while frames go by."""
+    game.ask('mod-action Import/Scan RE2')
+    for _ in range(240):
+        if 'automatic import:' in (game.config / 'pe_mods.log').read_text(encoding='utf-8', errors='replace'):
+            game.ask('mod-action Play imported games/Refresh the list')
+            return
+        time.sleep(0.5)
+        game.adv(2)
+    raise Failed('the RE2 disc was not read')
+
+
 def imported_store(exe, disc, work, re2_disc):
     """The import/store folder of a game that has read the RE2 disc: discs are read when the player asks,
     and Play imported games lists what was there when the game started."""
@@ -356,13 +369,8 @@ def imported_store(exe, disc, work, re2_disc):
 
     game = Game(exe, disc, work / 'import', setup=setup)
     try:
-        game.ask('mod-action Import/Scan RE2')
-        for _ in range(240):
-            if 'automatic import:' in (game.config / 'pe_mods.log').read_text(encoding='utf-8', errors='replace'):
-                return game.config / 'import'
-            time.sleep(0.5)
-            game.adv(2)
-        raise Failed('the RE2 disc was not read')
+        scan_re2(game)
+        return game.config / 'import'
     finally:
         game.quit()
 
@@ -398,7 +406,10 @@ def part_imported_room(exe, disc, work, re2_disc, boss_forms=False, profile_edit
         while game.vblank < end and 'hp=' not in game.picker()['Imported status']:
             game.adv(10)
         status = game.picker()['Imported status']
-        check('hp=' in status and 'foes=5' in status, f'imported room: expected five street foes, got {status}')
+        # A picked fight in an imported room starts where Aya stands, with the room's own zombies.
+        street = before['Enemies'].count('0x1F')
+        check('hp=' in status and f'foes={street}' in status,
+              f'imported room: expected the {street} street zombies, got {status}')
         log = (game.config / 'pe_mods.log').read_text(encoding='utf-8', errors='replace')
         check(log.count('battle: EM1F-CDEMD0 starts with start_prone_2') == 1,
               'imported room: expected one prone zombie in the first street fight')
@@ -420,10 +431,11 @@ def part_imported_room(exe, disc, work, re2_disc, boss_forms=False, profile_edit
         wait_home(game)
         check_home(game, where, 'imported room')
         after = room_rows(game)
-        check(after['Status'] == before['Status'] and
-              int(after['Enemies'].split()[0]) == int(before['Enemies'].split()[0]) - 5, (before, after))
-        check('imported room: 5 selected placements beaten' in game.picker_log(), 'imported room: wrong defeat count')
-        print('imported room: five street foes joined and were defeated, and Aya returned to the same room and pose')
+        check(after['Status'] == before['Status'] and after['Enemies'].count('0x1F') == 0, (before, after))
+        check(f'imported room: {street} selected placements beaten' in game.picker_log(),
+              'imported room: wrong defeat count')
+        print(f'imported room: the {street} street zombies joined and were defeated, '
+              'and Aya returned to the same room and pose')
         if profile_editor:
             part_profile_editor(game, packs[0].parent / 'profile.json')
             resumed = room_rows(game)
@@ -524,6 +536,7 @@ def part_street(exe, disc, work, re2_disc):
         raise Failed('opening street: the imported roster did not take over')
 
     try:
+        scan_re2(game)
         game.ask('mod-action Play imported games/Start')
         initial = placement_count()
         check(initial == 6, f'opening street: expected six living zombies, got {initial}')
@@ -583,6 +596,7 @@ def part_rpd(exe, disc, work, re2_disc):
         return {row['label']: row['value'] for row in rows}
 
     try:
+        scan_re2(game)
         game.ask('mod-action Play imported games/Start')
         game.ask('ini-set Play imported games/Testing/Stage 2')
         game.ask('ini-set Play imported games/Testing/Room 9')
@@ -603,6 +617,8 @@ def part_rpd(exe, disc, work, re2_disc):
         else:
             raise Failed('RPD: the imported roster did not take over')
         win_when_ready(game)
+        # The zombies left are still within reach and would start the next fight.
+        game.ask('ini-set PE Enhancements/Debug/Fights/RE2 RPD encounters 0')
         wait_home(game)
         game.adv(120)
         after = room_rows()
@@ -615,7 +631,7 @@ def part_rpd(exe, disc, work, re2_disc):
 
 
 def escape(game, limit=12000, *, poll_return=False):
-    """Battle menu, Down three times (Escape from Battle), Cross; again until it works.
+    """Battle menu, Up once (round to Escape from Battle, the last entry), Cross; again until it works.
     Only with Aya's time bar full: before that the menu holds just Use Item and Change Weapon, so
     the Downs land on Change Weapon and the Cross opens the weapon screen instead."""
     end = game.vblank + limit
@@ -627,8 +643,7 @@ def escape(game, limit=12000, *, poll_return=False):
             game.adv(30)
             continue
         game.press(TRIANGLE, 60)
-        for _ in range(3):
-            game.press(DOWN, 50)
+        game.press(UP, 50)   # Escape is the menu's last entry, after Armor when the bag holds a spare
         game.press(CROSS, 12 if poll_return else 400)
         if poll_return:
             settle_until = min(end, game.vblank + 400)

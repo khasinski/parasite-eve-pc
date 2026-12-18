@@ -5202,7 +5202,7 @@
     },
     {
       "path": "tests/enemy_import_fights.py",
-      "sha256": "f0af83d46d4cbdfc35dc6c033977035cf42863fbd6ca8a4a5828aa56c6dde5bc"
+      "sha256": "fe73c2b4cc8992285ba0ece10face0e5b1b75615f2d2b68c74ddd51b8e3262c0"
     },
     {
       "path": "mods/host/re_encounter_rooms.h",
