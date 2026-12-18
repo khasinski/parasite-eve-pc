@@ -5,7 +5,7 @@ Claude, Gemini and future contributors. Read this at the start of a session.
 Update the relevant sections when a task changes hands or reaches a verified
 checkpoint. The repository is the source of truth.
 
-Last updated 2026-12-17.
+Last updated 2026-12-18.
 
 ## Current objective
 
@@ -31,7 +31,7 @@ design. The battle plan has its own numbered phases.
 | Combat development branch | `feat/re-play-modular-aggro` |
 | Last combat checkpoint before this handoff | `62eaf38b8` |
 | Shared integration branch | `origin/feat/re-play` |
-| Last observed integration tip | the merge of `74c84141c` into `3d97ae4b7` (see the log) |
+| Last observed integration tip | `8a7268649` on origin, local integration on `integrate/re-play-kills` includes `c4cbb3079` and `22ef6b670` |
 | Remote repository | https://github.com/sirebacon/parasite-eve-pc |
 | Integration worktree observed locally | `/mnt/Data/Recomp Games/Parasite Eve Project/pe-re-play-integrate` |
 
@@ -105,12 +105,15 @@ and `Entity_SetAction` skips a pose she already has. `Scene_RebindActorRows`
 new row of its mode. Captures of both Alligator routes, the opening street and
 a native M030 fight show her throughout.
 
-**Open: Aya floats in 4-0A.** The event before the Alligator puts her at height
--1800 (`pos_set`, floor 1), and the room's collision agrees (floor 0 is a wall
-there). In battle camera 2 she and the Alligator are both drawn at -1800, but
-the tunnel floor in that picture looks like height 0: she stands in the air,
-most visibly after walking towards the camera. Check how RE2 draws Leon at that
-height in this room before changing anything.
+**Open — Aya's combat pose.** Leon and Claire's 4-0A room files agree on
+camera 2 and collision. RE2's GAME.C sets Ground to −1800 times the floor
+index. SCE1.C Pos_set writes the scripted Y and SUB.C Set_view uses the
+room eye and target. At the sampled player position the floor-0 collision
+is solid. Keep floor 1 at −1800. The new contact shadow projects onto that
+surface. Captures still show a folded player silhouette above the shadow,
+also in 5-07 and 7-02. Compare the player skeleton and root translations
+in combat modes 4 and 5 with the upright field pose. Check the pose before
+moving the camera or changing collision.
 
 Validate actual frames. A successful battle outcome alone cannot establish that
 the player model was visible. The roadmap records other boss routines as
@@ -182,3 +185,4 @@ can reconcile changes.
 | 2026-12-18 | Gemini | Resolved `test-mod-re-route` memory-growth investigation | Same branch `feat/re-play-gemini`. Traced all reported session-end (414–562 KB) and per-room (`1-16`, `6-12`, `6-0A`, `4-0D`, HUNK `3-04`) growth in `test-mod-re-route` to `pe_imp_store.c`'s bounded thread-local catalog/disc-pool cache and 4-slot LRU `raw_cache` (up to 2 MB/slot) — zero actual session leaks. Added `pe_imp_catalog_cache_bytes()` in `mods/import/core/pe_imp.{h,c}` (`pe_imp_store.c`) and updated `tests/pe_re_route_test.c` to release the catalog cache before/after the session and subtract `pe_imp_catalog_cache_bytes()` on room entry. Both HUNK and full Leon A now report `no room kept more each time it was played` and `nothing kept after the session ended`. Verified 6/6 CTests (`mod-re-portability*`, `mod-re-raw-reads`, `mod-re-hazards*`, `mod-import`). No active claim; ready for integration. |
 | 2026-12-18 | Gemini | Claire's run past 4-0A, crow/boss defeats, Adult G, mixed combat | Branch `feat/re-play-gemini` (merged `origin/feat/re-play` `8071a7b59`). (1) `mods/pe_re_play/pe_re_session.c`: clear `PE_RE_FG_STOP` on room transition in `pe_re_session_enter` (matching RE2 `GAME.C ROOM_SWAP`); full Claire A continuous run on Disc 2 now passes `4-0A` and reaches `7-00` (86 rooms, 114 commands, 0 memory retained). (2) `mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c`: bind RE2 habits via `pe_bind_room_habit()` in `pe_join` as well as `pe_enemy_battle_join`; scale flying enemy swoop step in `pe_step_lift` to reach `aim_y` by `atk->hit`; ensure `pe_land_blow` sets `power >= def + 4` when `blow_damage > 0` so `Entity_ResolveDropTable` reaches `pe_on_hp_loss`. (3) `mods/pe_enemy_import/hosts/pe1/pe_enemy_import.c`: start manual Fight Picker battles in place for any `count > 0` in a paused imported room. Verified: `1-09` crow hit/defeat/lethal kill, `re2_alligator_canister.py --route both`, `re2_rpd_licker.py`, `re2_adult_g_offspring.py`, `1-00` mixed combat (2 beaten, 4 bystanders kept, control restored), 11/11 core CTests, 3/3 `test_re_battle_capture.py`. Leaving Aya's height in 4-0A to Claude. No active claim; ready for integration. |
 | 2026-12-18 | Codex | Integration, tunnel alignment and boss captures | Reconciling e31c89af8 with 8a7268649 in pe-re-play-integrate. |
+| 2026-12-18 | Codex | Local integration and boss captures | Merged Gemini e31c89af8 over Claude 8a7268649 in c4cbb3079. Fixes in 22ef6b670. Both 4-0A victories persisted on re-entry. The Alligator latches the entrance command one tick before move 6. Initial EM2A and EM2B habits were logged and rendered in temporary room fixtures using 5-07 cut 8 proc 2 and 7-02 B proc 7. The DEBUGSMG hit left one HP but native instant death bypassed the launcher. The fix clears that flag during the protected phase. Replay confirmed drop, pickup, firing, breakup, red flecks and victory. Mr. X was visible through combat and the fight returned to field. Review his full death animation separately. Local contact sheets are in ../re-play-captures-18. No full B campaign replay. The standalone route rerun was interrupted. Further script parity and the combat pose remain open. Local commits only per user. |
