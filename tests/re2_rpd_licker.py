@@ -3,6 +3,7 @@
 import argparse
 import os
 import shutil
+import time
 from pathlib import Path
 
 from enemy_import_fights import CROSS, DOWN, START, TRIANGLE, UP, Failed, Game, check, wait_home
@@ -92,6 +93,15 @@ def run_route(exe, disc, re2_disc, work):
 
     game = Game(exe, str(disc), work / "fight", setup=import_disc, ini=INI)
     try:
+        game.ask("mod-action Import/Scan RE2")
+        for _ in range(240):
+            if "automatic import:" in encounter_log(game):
+                break
+            time.sleep(0.5)
+            game.adv(2)
+        else:
+            raise Failed("RE2 disc scan did not finish")
+        game.ask("mod-action Play imported games/Refresh the list")
         game.ask("set-stat level 99")
         game.ask("mod-action Play imported games/Start")
         jump_to_licker(game)
@@ -104,8 +114,11 @@ def run_route(exe, disc, re2_disc, work):
         # The third live event zone is the automatic Licker entrance in this room.
         for _ in range(3):
             game.ask(f"mod-action {TESTING}/Go to the next event zone")
-        game.adv(350)
-        scene = room_state(game)
+        for _ in range(40):
+            game.adv(50)
+            scene = room_state(game)
+            if "0 tasks running" in scene["Scripts"]:
+                break
         check("x -15550, z -8371" in scene["Status"] and "0 tasks running" in scene["Scripts"], scene)
         check(game.picker()["Status"] == "Ready", "The Licker started a battle before Aya approached")
         game.adv(53, DOWN)  # Along the corridor from the cutscene's release point.
