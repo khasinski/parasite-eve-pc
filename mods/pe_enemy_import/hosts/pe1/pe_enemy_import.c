@@ -667,7 +667,7 @@ static int pe_room_creature(const PeRePlayApi *api) {
         }
         if (!count && api->battle_end) api->battle_end(0);
     }
-    if (!s.automatic && count == PE_RE_BATTLE_MAX_FOES &&
+    if (!s.automatic && count > 0 &&
         api->struct_size >= offsetof(PeRePlayApi, encounter_position) + sizeof api->encounter_position &&
         api->encounter_position && !api->encounter_position(&x, &z, &floor)) {
         at_aya = 1;
@@ -742,7 +742,7 @@ static void pe_leave(void) {
     s.frames = s.travel = 0;
     s.saw_enemies = 0;
     const int full_imported_roster = s.imported_room_paused && s.room_pos_known &&
-                                     s_trip.armed && s_trip.count == PE_RE_BATTLE_MAX_FOES;
+                                     s_trip.armed && s_trip.count > 0;
     if (s.automatic || full_imported_roster) {   /* an imported room's encounter starts in place */
         s.same_room = 1;
         s.here = 1, s.move_lock = g_FieldMoveLock & 1;
