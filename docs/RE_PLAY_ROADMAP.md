@@ -52,7 +52,8 @@ Close the open exit checks in [RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md).
       `pe_enemy_import.c` runs `PE_SCRIPTED_FIGHT` through the director so G
       embryos join G while Alligator canister and Tyrant launcher stay armed).
 - [ ] S5 / D16: decide between a fixed battle scale and scaled weapon ranges,
-      based on how it plays.
+      based on how it plays. *(Code currently fixes battle size at 100%
+      independently of field size; playtest feel call still open.)*
 - [x] The off-screen target arrow: clamped vertically above PE's bottom battle
       HUD (`y <= FIELD_H - 42`) in `pe_re_stage.c` (`draw_marks`).
 - [x] G4: positional sound at the off-map anchor — `backdrop_on()` in
@@ -511,6 +512,8 @@ citations in line with it. The game itself is still Capcom's.
 - [x] Memory leak check (game-neutral): every RE-Play test run under AddressSanitizer/LeakSanitizer left nothing behind. Reading every allocation found three: a 4th Survivor start that failed after loading kept the room's script and item names (now ends the session); the script copy that Work_copy writes into stayed after the session ended (now let go in pe_re_session_end); the PE1 host's climb down kept a too-short jump row and could read as still climbing (now cleared before the fallback and on failure). `-DPE_SANITIZE=ON` builds with the leak checker; the scripted run (mod-re-route) now reports rooms that keep more memory on every visit and memory still in use after the session ends, which a leak checker can't see. Not run on a disc yet.
 - [x] Safe game-data reads (game-neutral): the undefined-behaviour checker found script records read through structs at odd addresses (RE2 places records at any byte) and sorts given an empty list. One shared header, `import/core/pe_bytes.h`, now reads numbers byte by byte at any address and makes script records byte-aligned views, checked for size at build time; empty sorts are skipped; about 40 copies of byte readers across the importer, RE-Play and the game readers now use the header. `CheckRawReads.cmake` (test `mod-re-raw-reads`, with its own test) fails the build on a new raw cast read, a new local byte reader or an unchecked record. Script records keep every field at the same offset. All RE-Play tests clean under the checker. See CROSS_GAME_HOSTING.md "Reading game bytes safely".
 - [ ] Move the rest of the commands to RE2's own functions, Mr. X and the Alligator last.
+      *(Status 2026-12-17: `tools/re2_command_status.tsv` has 106 `decompiled` and
+      33 `matched`, 0 `approximate`.)*
       Doors already run their own scripts (DOOR.C). Effects (2026-12-16): ESP.C's
       pool of 96 and all 96 ESP_R.C move routines are ported in
       `pe_re_play/pe_re_esp.c`, from the decompilation's text, behind
