@@ -73,15 +73,22 @@ portability. Playable support for other source games or battle hosts is open.
 Each contributor should record a claim in the coordination log before editing.
 Recheck the live roadmap and existing changes first.
 
-| Priority | Task | Acceptance |
-| --- | --- | --- |
-| Done | Integration reconciliation | Combat branch merged into `origin/feat/re-play` and retested (see the log). Repeat for later combat commits. |
-| P0 | Aya visibility in room 4-0A | Player model visible in the opening fight, during movement and on return to field. Verify camera and foreground depth. |
-| P1 | Alligator, crows, Mr. X and Tyrant defeat review | Check ordinary and scripted defeat paths, lethal attacks on Aya, animation, effects, rewards, persistent flags, camera and input restoration. |
-| P1 | Mixed combat and victory | Verify bystanders remain present, markers match membership, no duplicate bodies or attacks from nonparticipants, and victory pauses movement until control returns. |
-| P1 | Combat tuning and crowding | Check route around a desk, locked doors, floor separation, full actor capacity, first attack windup, attack spacing, escape and recovery. |
-| P1 | Complete playtest coverage | Leon reached the ending. Claire needs a continuous run past 4-0A. Review the current roadmap's unchecked lines and record evidence. |
-| P2 | Multi-game portability | Expand provider/host contracts and fixtures as real integration needs arise. Keep game IDs, room numbers, coordinate conversions and script exceptions in their owning adapters. |
+| Priority | Task | Owner | Acceptance |
+| --- | --- | --- | --- |
+| Done | Integration reconciliation | Claude | Combat branch merged into `origin/feat/re-play` and retested (see the log). Repeat for later combat commits. |
+| P0 | Aya visibility in room 4-0A | Claude | Player model visible in the opening fight, during movement and on return to field. Verify camera and foreground depth. |
+| P1 | Alligator, crows, Mr. X and Tyrant defeat review | Claude | Check ordinary and scripted defeat paths, lethal attacks on Aya, animation, effects, rewards, persistent flags, camera and input restoration. Known: the crow in 1-09 never attacks ("no floor found"). |
+| P1 | Mixed combat and victory | Claude | Verify bystanders remain present, markers match membership, no duplicate bodies or attacks from nonparticipants, and victory pauses movement until control returns. |
+| P1 | Combat tuning and crowding | User, by hand | Check route around a desk, locked doors, floor separation, full actor capacity, first attack windup, attack spacing, escape and recovery. Agents can check the numbers; the feel is the user's call. |
+| P1 | Claire's continuous run past 4-0A | Claude | Leon reached the ending. Claire's scripted route stops in 4-0A; likely tied to the Aya work. |
+| P1 | Roadmap and playtest review | Gemini | Check the roadmap's and playtest checklist's unchecked lines against the code; mark what is done, with evidence. Docs only. |
+| P1 | Old failing mod tests | Gemini | mod-import, mod-weapon-view, mod-skin-build, mod-import-flow and mod-skin-texture fail on `origin/feat/re-play` and before it. Importer and wardrobe code only. |
+| P1 | Licker and adult G tests | Gemini | `tests/re2_rpd_licker.py` and the adult G test start without scanning the RE2 disc first, so they fail. Fix in `tests/` only; the Licker's opening scene may also need more frames. |
+| P1 | Room walk on RE2 disc 2 | Gemini | Every room opens on disc 2 without a crash (disc 1 is done). No code changes. If Gemini can't run the game with the discs, hand it back to Claude. |
+| P2 | Multi-game portability | Gemini, later | Expand provider/host contracts and fixtures as real integration needs arise. Keep game IDs, room numbers, coordinate conversions and script exceptions in their owning adapters. Start after the combat work settles. |
+
+Claude works in `mods/pe_re_play/` (battle, host, stage) and the renderer; Gemini in `tests/`, `mods/import/`,
+the wardrobe mods and `docs/`. Anyone who needs a file from the other's area says so in the log first.
 
 ## Open renderer investigation
 
@@ -162,3 +169,5 @@ can reconcile changes.
 | --- | --- | --- | --- |
 | 2026-12-17 | Codex | Modular aggro, Phase 1 and Alligator visual checks | Checkpoint `62eaf38b8`. No active claim. Reproduce Aya visibility against updated integration base, then proceed through the queue. |
 | 2026-12-17 | Claude | Integration reconciliation | Merged combat branch `74c84141c` into `origin/feat/re-play` (`3d97ae4b7`). Two overlaps, both additions: the `PeRePlayApi` hooks keep `battle_player_state` first, then the combat ones (all callers check by `offsetof`). Built; mod tests pass except the 5 that failed before (mod-import, mod-weapon-view, mod-skin-build, mod-import-flow, mod-skin-texture; mod-ff7-model fails at times); capture tests pass. In game: both Alligator routes win and persist, typewriter save reloads, stages 1, 2, 4 and 6 open without a crash. Aya still missing in the 4-0A captures. No active claim. |
+| 2026-12-17 | Claude | Claim: Aya visibility in 4-0A, boss defeats, mixed combat, Claire's run | Takes the P0 from Codex's last entry. Working in `pe-re-play-integrate` on `feat/re-play`. Not started. |
+| 2026-12-17 | Gemini | Claim: roadmap review, old failing mod tests, Licker and adult G tests, disc 2 room walk | Assigned by the user; not started. Use your own worktree from `origin/feat/re-play`. |
