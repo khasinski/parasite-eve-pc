@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pe1/akao.h"
+#include "pe1/battle.h"
 #include "pe1/asset_tim.h"
 #include "pe1/boot_disc_check.h"
 #include "pe1/cdrom.h"
@@ -1713,6 +1714,24 @@ int Scene_SetStoryDay(s32 storyDay) {
 }
 
 
+/* The rows just read replace bank 0's (the buffer they sit in was read over): an actor still playing an
+ * old row would read whatever the new bank put there. A battle's entity bank arrives while Aya keeps
+ * her pose (an imported room's fight sets none), and that pose then drew her nowhere. Each actor on one
+ * of the old rows takes the new row of its mode. */
+static void Scene_RebindActorRows(void *const old_rows[48]) {
+    BattleEntity *actor;
+    for (actor = (BattleEntity *)g_FieldActorListHead; actor != 0; actor = actor->next) {
+        unsigned mode = actor->actionMode;
+        RenderAnimationDataHeader *row;
+        if (actor->modelIndex != 0 || mode >= 48 || !actor->actionData || actor->actionData != old_rows[mode]) continue;
+        row = g_GameState.bank_rows[0][mode];
+        if (!row || row == (RenderAnimationDataHeader *)actor->actionData) continue;
+        actor->actionData = row;
+        actor->animLastFrame = row->frame_count ? row->frame_count - 1 : 0;
+        if ((u32)(actor->animFrame >> 16) > actor->animLastFrame) actor->animFrame = 0, actor->animPrev.fixed = 0;
+    }
+}
+
 /* Streams the area entity bank and rebuilds the scene render object. */
 int Scene_LoadEntityTextures(void)
 {
@@ -1732,6 +1751,7 @@ int Scene_LoadEntityTextures(void)
     int result;
     int sectorIndex;
     s8 *textureData;
+    void *old_rows[48];
 
     if (area - 10U >= 5)
         return 0;
@@ -1823,6 +1843,7 @@ retry:
         directory = SCENE_ASSET_AT(view, view->header.directoryOffset);
         firstRecord = SCENE_ASSET_AT(view, directory->bankRowEntries & 0x3fffff);
         i = 0;
+        memcpy(old_rows, state->bank_rows[0], sizeof old_rows);
         if (directory->bankRowEntries >> 22) {
             do {
                 state->bank_rows[0][firstRecord[i].source.bytes.id] = SCENE_ASSET_AT(view, firstRecord[i].source.offsetAndId & 0xffffff);
@@ -1830,6 +1851,7 @@ retry:
                 i++;
             } while (i < packed >> 22);
         }
+        Scene_RebindActorRows(old_rows);
         state->cd_range_read_mode = 0;
         for (i = 0; i < 3; i++)
             state->scene_object_tables[i] = 0;
@@ -1876,6 +1898,7 @@ retry:
         directory = SCENE_ASSET_AT(view, view->header.directoryOffset);
         firstRecord = SCENE_ASSET_AT(view, directory->bankRowEntries & 0x3fffff);
         i = 0;
+        memcpy(old_rows, state->bank_rows[0], sizeof old_rows);
         if (directory->bankRowEntries >> 22) {
             do {
                 state->bank_rows[0][firstRecord[i].source.bytes.id] = SCENE_ASSET_AT(view, firstRecord[i].source.offsetAndId & 0xffffff);
@@ -1883,6 +1906,7 @@ retry:
                 i++;
             } while (i < packed >> 22);
         }
+        Scene_RebindActorRows(old_rows);
         state->cd_range_read_mode = 0;
         for (i = 0; i < 3; i++)
             state->scene_object_tables[i] = 0;

@@ -76,7 +76,8 @@ Recheck the live roadmap and existing changes first.
 | Priority | Task | Owner | Acceptance |
 | --- | --- | --- | --- |
 | Done | Integration reconciliation | Claude | Combat branch merged into `origin/feat/re-play` and retested (see the log). Repeat for later combat commits. |
-| P0 | Aya visibility in room 4-0A | Claude | Player model visible in the opening fight, during movement and on return to field. Verify camera and foreground depth. |
+| Done | Aya visibility in RE-Play fights | Claude | Fixed (see Renderer findings). |
+| P1 | Aya's height in 4-0A | Claude | She stands on the tunnel floor in the Alligator fight, not 1800 above it. |
 | P1 | Alligator, crows, Mr. X and Tyrant defeat review | Claude | Check ordinary and scripted defeat paths, lethal attacks on Aya, animation, effects, rewards, persistent flags, camera and input restoration. Known: the crow in 1-09 never attacks ("no floor found"). |
 | P1 | Mixed combat and victory | Claude | Verify bystanders remain present, markers match membership, no duplicate bodies or attacks from nonparticipants, and victory pauses movement until control returns. |
 | P1 | Combat tuning and crowding | User, by hand | Check route around a desk, locked doors, floor separation, full actor capacity, first attack windup, attack spacing, escape and recovery. Agents can check the numbers; the feel is the user's call. |
@@ -90,27 +91,31 @@ Recheck the live roadmap and existing changes first.
 Claude works in `mods/pe_re_play/` (battle, host, stage) and the renderer; Gemini in `tests/`, `mods/import/`,
 the wardrobe mods and `docs/`. Anyone who needs a file from the other's area says so in the log first.
 
-## Open renderer investigation
+## Renderer findings
 
-On the local combat branch, sampled headless captures of the Alligator tunnel
-show the enemy and battle HUD but Aya is missing. The standard battle reaches
-victory. The model header exists and draw count is one. Clearing visibility
-flags, disabling foreground masks and explicitly refreshing the fixed-camera
-player transform did not restore her. The sampled battle flags were 0x82
-(normal transform update enabled). Temporary probes were removed and the
-executable rebuilt.
+**Fixed: Aya missing in every RE-Play fight.** Not only 4-0A: the opening
+street lost her too, about a second in, and walking brought her back. The battle
+loads its own entity bank (`Scene_LoadEntityTextures`, run each frame from
+`Entity_FrameUpdate`). That reads over the buffer bank 0's rows sit in and
+rewrites `bank_rows[0]`, while Aya keeps her pose, so her `actionData` pointed
+at whatever the new bank put there (a header of 128 bones on a 23-part model).
+A native fight sets a new pose straight after; an imported room's fight doesn't,
+and `Entity_SetAction` skips a pose she already has. `Scene_RebindActorRows`
+(`src/main/scene/room_load.c`) now moves each actor still on an old row to the
+new row of its mode. Captures of both Alligator routes, the opening street and
+a native M030 fight show her throughout.
 
-Reproduced after the integration merge, which has the newer camera and held
-weapon changes: the opening, defeat and result frames of both routes still show
-no Aya. Trace projected player vertices, depth and triangle
-submission through the actor renderer if the problem persists. Useful entry
-points are `src/main/entity/frame_update.c`, `src/main/render/object.c` and
-`mods/pe_re_play/hosts/pe1/pe_re_stage.c`. Validate actual frames. A successful
-battle outcome alone cannot establish that the player model was visible.
+**Open: Aya floats in 4-0A.** The event before the Alligator puts her at height
+-1800 (`pos_set`, floor 1), and the room's collision agrees (floor 0 is a wall
+there). In battle camera 2 she and the Alligator are both drawn at -1800, but
+the tunnel floor in that picture looks like height 0: she stands in the air,
+most visibly after walking towards the camera. Check how RE2 draws Leon at that
+height in this room before changing anything.
 
-Both Alligator outcome paths have passed headless tests in earlier work. The
-roadmap records other boss routines as implemented, with visual defeat review
-and enemy pack version 22 rebuild still listed at its battle checkpoint.
+Validate actual frames. A successful battle outcome alone cannot establish that
+the player model was visible. The roadmap records other boss routines as
+implemented, with visual defeat review and enemy pack version 22 rebuild still
+listed at its battle checkpoint.
 
 ## Code ownership and contracts
 
@@ -174,3 +179,5 @@ can reconcile changes.
 | 2026-12-17 | Gemini | Old failing mod tests, Licker/adult G tests, Disc 2 room walk, roadmap/playtest review | Branch `feat/re-play-gemini` in `pe-re-play-gemini` (from `origin/feat/re-play` `6f1c42c78`). Fixed all 6 mod tests: `mod-skin-texture` (use-after-free in `test_alloc`), `mod-import` (`pe_imp_world_types_register()`), `mod-weapon-view` (FF7 rigid 0-bone weapon header in `pe_src_ff7_weapon.c`, version 2), `mod-import-flow` (`pe_imp_add_disc_id` in `pe_src_re2_world.c` so `S???_???.??` doesn't claim non-RE2 discs), `mod-ff7-model` (`.path_key = 1` on `g_ff7_weapon_ps1` to stop `sources.json` collision with `g_ff7_battle_ps1`, 3/3 pass); `mod-skin-build` passes. Fixed `tests/re2_rpd_licker.py` (passes end-to-end). Updated `tests/re2_adult_g_offspring.py` for RE2 disc scan + disc-backed `room3030_patch.iso` fixture; EM28+EM27 now join in battle, but `start_fight` stalls in `pe_enemy_battle.c` (`the opening is still on`, `mode == 7`, `atb == 0`) — needs Claude's battle/host fix. Walked all 127 RE2 Disc 2 (Claire) rooms in headless `parasite-eve-pc` with 0 crashes (`3-07`, `5-06` no free floor; `7-05` no `.BSS`; `1-03` 5 over budget; `3-05`/`4-04`/`6-05` skipped `0x36`). Updated `RE_PLAY_PLAYTEST.md` and `RE_PLAY_ROADMAP.md`. No active claim; ready for integration. |
 | 2026-12-17 | Gemini | Follow-up: local re-import, 11-test real-disc sweep, `soundtable/enemyNN` test, `mod-re-route` Disc 1 | Same branch `feat/re-play-gemini`. Fresh local import into `~/.local/share/Parasite Eve` succeeded: all 6 local costume packs built (`dc1`, `ff7` 7/7, `ff8`, `re1`, `re2` including `em40`/`em48`/`em4a`, `re3`) and 100 FF7 weapons cataloged. 11/11 remaining importer/wardrobe tests pass on real discs (`mod-rdt`, `mod-re1`, `mod-re3`, `mod-re3-enemy`, `mod-ff8`, `mod-fit`, `mod-recognise`, `mod-skin-variant`, `mod-proportions`, `mod-wardrobe-menu`, `mod-collection`). Added synthetic + real-disc `soundtable/enemyNN` test in `pe_mod_import_test.c` (`8e2bfbf06`). Ran `test-mod-re-route` on RE2 Disc 1 (Leon A reached 7-00, 108 commands / 85 rooms, memory notes logged in `RE_PLAY_ROADMAP.md`). No active claim; ready for integration. |
 | 2026-12-18 | Gemini | Resolved `test-mod-re-route` memory-growth investigation | Same branch `feat/re-play-gemini`. Traced all reported session-end (414–562 KB) and per-room (`1-16`, `6-12`, `6-0A`, `4-0D`, HUNK `3-04`) growth in `test-mod-re-route` to `pe_imp_store.c`'s bounded thread-local catalog/disc-pool cache and 4-slot LRU `raw_cache` (up to 2 MB/slot) — zero actual session leaks. Added `pe_imp_catalog_cache_bytes()` in `mods/import/core/pe_imp.{h,c}` (`pe_imp_store.c`) and updated `tests/pe_re_route_test.c` to release the catalog cache before/after the session and subtract `pe_imp_catalog_cache_bytes()` on room entry. Both HUNK and full Leon A now report `no room kept more each time it was played` and `nothing kept after the session ended`. Verified 6/6 CTests (`mod-re-portability*`, `mod-re-raw-reads`, `mod-re-hazards*`, `mod-import`). No active claim; ready for integration. |
+| 2026-12-18 | Claude | Aya visibility | Fixed in `Scene_RebindActorRows`: a battle's entity bank left her on stale animation rows in every RE-Play fight. Checked by captures (both Alligator routes, opening street, native M030) and the test suite. Found her height in 4-0A is wrong (open, mine). Next: her height, then boss defeats and Claire's run. |
+| 2026-12-18 | Gemini | Claim: Claire's run past 4-0A, boss/crow defeats, mixed fights | Reassigned by the user. Working in `pe-re-play-gemini` on `feat/re-play-gemini` (merged `origin/feat/re-play` `8071a7b59`). Leaving Aya's height in 4-0A to Claude. |
