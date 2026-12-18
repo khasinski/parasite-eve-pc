@@ -16,6 +16,7 @@
 #include "pe_imp.h"
 #include "pe_imp_disc_pool.h"
 #include "pe_imp_internal.h"
+#include "pe_imp_logic.h"
 #include "pe_imp_pe.h"
 #include "pe_imp_scan_mt.h"
 #include "pe_imp_world.h"
@@ -262,6 +263,65 @@ static void test_sound(void) {
     free(iso.b);
 }
 
+static void test_enemy_sound_tables(void) {
+    /* Synthetic ENEMSE.VBS with two sector-aligned enemy banks (4096B header + 2048B body each). */
+    enum { BANK = 6144, EDT = 128, VAB_FIXED = 32 + 2048 };
+    uint8_t vbs[2 * BANK];
+    memset(vbs, 0, sizeof vbs);
+    for (unsigned b = 0; b < 2; b++) {
+        uint8_t *blk = vbs + b * BANK;
+        blk[0] = (uint8_t)(0x10 + b);
+        blk[1] = 0x00;
+        blk[2] = (uint8_t)(0x20 + b);
+        uint8_t *vh = blk + EDT;
+        memcpy(vh, "pBAV", 4);
+        vh[18] = 1;                                              /* 1 program */
+        vh[20] = 1;                                              /* 1 tone */
+        vh[22] = 1;                                              /* 1 wave */
+        vh[VAB_FIXED + 512 + 2] = 2;                             /* wave 1 = 16 bytes (2 * 8) */
+        blk[4096 + 2] = (uint8_t)(b ? 0xe2 : 0xf1);
+    }
+    W iso = {0};
+    size_t base_size;
+    uint8_t *base = make_iso(vbs, 16, &base_size);
+    put(&iso, base, 18 * 2048);
+    free(base);
+    dirrec(&iso, "COMMON", 19, 2048, 1), sector_pad(&iso);
+    dirrec(&iso, "SOUND", 20, 2048, 1), sector_pad(&iso);
+    dirrec(&iso, "ENEMSE.VBS;1", 21, sizeof vbs, 0), sector_pad(&iso);
+    put(&iso, vbs, sizeof vbs), sector_pad(&iso);
+
+    const char *image = "pe-import-test/discs/enemse.iso";
+    const char *store = "pe-import-test/enemse-store";
+    CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
+    write_file(image, iso.b, iso.n);
+    pe_imp_registry_reset();
+    CHECK(!pe_imp_world_types_register());
+    CHECK(!pe_imp_add_reader(&g_re2_enemy_sound_ps1));
+    PeImpScan scan;
+    CHECK(!pe_imp_scan(store, image, NULL, &scan) && !scan.refused);
+    for (unsigned b = 0; b < 2; b++) {
+        char sid[48], tid[48], why[128];
+        snprintf(sid, sizeof sid, "re2:sound/enemy%02u/wave01", b);
+        snprintf(tid, sizeof tid, "re2:soundtable/enemy%02u", b);
+        PeImpSound *clip = NULL;
+        CHECK(!pe_imp_catalog_sound(store, sid, &clip, why, sizeof why));
+        CHECK(clip && clip->frames == 28 && clip->pcm[0] == (b ? 8192 : 4096));
+        free(clip);
+        PeImpRoomLogic *l = NULL;
+        CHECK(!pe_imp_catalog_roomlogic(store, tid, &l, why, sizeof why) && l);
+        if (l) {
+            uint32_t recs = 0, bytes = 0;
+            const uint8_t *edt = pe_imp_logic_section(l, PE_IMP_SOUND_EDT0, &recs, &bytes);
+            CHECK(edt && recs == 32 && bytes == 128 && edt[0] == (uint8_t)(0x10 + b) && edt[2] == (uint8_t)(0x20 + b));
+            const uint8_t *vab = pe_imp_logic_section(l, PE_IMP_SOUND_VAB0, &recs, &bytes);
+            CHECK(vab && bytes == VAB_FIXED + 512 + 512 && !memcmp(vab, "pBAV", 4));
+            free(l);
+        }
+    }
+    free(iso.b);
+}
+
 static void test_scan(void) {
     uint32_t psize;
     uint8_t *pld = make_pld(&psize);
@@ -416,6 +476,7 @@ static void test_real_disc(void) {
     pe_imp_add_reader(&g_re2_pld_ps1);
     pe_imp_set_naming("re2", g_re2_naming);
     CHECK(!pe_imp_add_reader(&g_re2_sound_ps1));
+    CHECK(!pe_imp_add_reader(&g_re2_enemy_sound_ps1));
     PeImpScan sc;
     int rc = pe_imp_scan("pe-import-test/real-store", cue, NULL, &sc);
     printf("real disc: game %s, %d files read, %d items, %d skipped, %d refused %s\n",
@@ -446,6 +507,15 @@ static void test_real_disc(void) {
     CHECK(!pe_imp_catalog_sound("pe-import-test/real-store", "re2:sound/arms01/wave02", &clip, why, sizeof why));
     CHECK(clip && clip->frames == 3640);
     free(clip);
+    PeImpRoomLogic *etbl = NULL;
+    CHECK(!pe_imp_catalog_roomlogic("pe-import-test/real-store", "re2:soundtable/enemy00", &etbl, why, sizeof why) && etbl);
+    if (etbl) {
+        uint32_t recs = 0, bytes = 0;
+        const uint8_t *edt = pe_imp_logic_section(etbl, PE_IMP_SOUND_EDT0, &recs, &bytes);
+        const uint8_t *vab = pe_imp_logic_section(etbl, PE_IMP_SOUND_VAB0, &recs, &bytes);
+        CHECK(edt && bytes >= 32 && vab && !memcmp(vab, "pBAV", 4));
+        free(etbl);
+    }
 }
 
 static void test_music_disc(void) {
@@ -593,6 +663,7 @@ int main(void) {
     test_open_together();
     test_disc_backed();
     test_sound();
+    test_enemy_sound_tables();
     test_to_yxz();
     test_real_disc();
     test_music_disc();
