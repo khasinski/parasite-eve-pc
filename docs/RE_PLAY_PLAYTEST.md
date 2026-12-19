@@ -8,6 +8,9 @@ and the F1 **Scripts** line (below) at the time.
 Setup: PE's title, into RE-Play with the RE2 store, a controller with rumble
 connected.
 
+First time, or handing this to a tester: start with the one-page
+[tester guide](RE_PLAY_TESTER_GUIDE.md).
+
 ## Which rooms to play first
 
 The scripted run (`mod-re-route`, tests/pe_re_route_test.c) plays the game
