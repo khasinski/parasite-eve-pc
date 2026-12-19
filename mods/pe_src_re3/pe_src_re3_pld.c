@@ -25,6 +25,7 @@
 #include "pe_imp.h"
 #include "pe_imp_rig.h"
 #include "pe_src_re3.h"
+#include "pe_bytes.h"
 
 typedef struct { const uint8_t *b; uint32_t size; } Buf;
 
@@ -291,35 +292,43 @@ const PeImpReader g_re3_pld_ps1 = {
 #define B(x) {PE_SEG_BONE, x, 0}
 #define MID(x, y) {PE_SEG_MID, x, y}
 #define MESH(x) {PE_SEG_MESH, x, 0}
+#define J(x) PE_JOINT_##x                        /* the person's side: joints, never a host's bones */
+#define JB(x) B(J(x))
+#define JMID(x, y) MID(J(x), J(y))
+#define JMESH(x) MESH(J(x))
 const PeImpRig g_re3_human_rig = {
     "re3/human", 15,
     {
-        {1,  {B(0), B(8)},          {B(1), B(10)}},              /* chest */
-        {20, {B(1), MID(2, 5)},     {B(20), MID(22, 26)}},       /* hips */
-        {22, {B(2), B(3)},          {B(22), B(23)}},             /* thigh */
-        {23, {B(3), B(4)},          {B(23), B(24)}},             /* shin */
-        {24, {B(4), MESH(4)},       {B(24), MESH(24)}},          /* foot */
-        {26, {B(5), B(6)},          {B(26), B(27)}},
-        {27, {B(6), B(7)},          {B(27), B(28)}},
-        {28, {B(7), MESH(7)},       {B(28), MESH(28)}},
-        {11, {B(8), MESH(8)},       {B(10), MESH(11)}},          /* head (with the neck) */
-        {4,  {B(9), B(10)},         {B(4), B(5)}},               /* upper arm */
-        {5,  {B(10), B(11)},        {B(5), B(6)}},               /* forearm */
-        {6,  {B(11), MESH(11)},     {B(6), MESH(6)}},            /* hand */
-        {14, {B(12), B(13)},        {B(14), B(15)}},
-        {15, {B(13), B(14)},        {B(15), B(16)}},
-        {16, {B(14), MESH(14)},     {B(16), MESH(16)}},
+        {J(CHEST),       {B(0), B(8)},      {JB(CHEST), JB(NECK)}},                 /* chest */
+        {J(HIPS),        {B(1), MID(2, 5)}, {JB(HIPS), JMID(THIGH_L, THIGH_R)}},    /* hips */
+        {J(THIGH_L),     {B(2), B(3)},      {JB(THIGH_L), JB(SHIN_L)}},             /* thigh */
+        {J(SHIN_L),      {B(3), B(4)},      {JB(SHIN_L), JB(FOOT_L)}},              /* shin */
+        {J(FOOT_L),      {B(4), MESH(4)},   {JB(FOOT_L), JMESH(FOOT_L)}},           /* foot */
+        {J(THIGH_R),     {B(5), B(6)},      {JB(THIGH_R), JB(SHIN_R)}},
+        {J(SHIN_R),      {B(6), B(7)},      {JB(SHIN_R), JB(FOOT_R)}},
+        {J(FOOT_R),      {B(7), MESH(7)},   {JB(FOOT_R), JMESH(FOOT_R)}},
+        {J(HEAD),        {B(8), MESH(8)},   {JB(NECK), JMESH(HEAD)}},               /* head (with the neck) */
+        {J(UPPER_ARM_L), {B(9), B(10)},     {JB(UPPER_ARM_L), JB(FOREARM_L)}},      /* upper arm */
+        {J(FOREARM_L),   {B(10), B(11)},    {JB(FOREARM_L), JB(HAND_L)}},           /* forearm */
+        {J(HAND_L),      {B(11), MESH(11)}, {JB(HAND_L), JMESH(HAND_L)}},           /* hand */
+        {J(UPPER_ARM_R), {B(12), B(13)},    {JB(UPPER_ARM_R), JB(FOREARM_R)}},
+        {J(FOREARM_R),   {B(13), B(14)},    {JB(FOREARM_R), JB(HAND_R)}},
+        {J(HAND_R),      {B(14), MESH(14)}, {JB(HAND_R), JMESH(HAND_R)}},
     },
     {-1, -1, 5, 6, 7, 2, 3, 4, -1, 12, 13, 14, 9, 10, 11},
     {-2, -2, -2, -2, 3, -2, -2, 6, -1, -2, -2, 10, -2, -2, 13},
     {0, 0, 0, 0, 1, 0, 0, 1},
-    {0, 1}, {B(8), MID(2, 5)}, {B(10), MID(22, 26)},
+    {0, 1}, {B(8), MID(2, 5)}, {JB(NECK), JMID(THIGH_L, THIGH_R)},
     1, -32768, 0, 0.7,
     4, 2, 5,
     0, 0};
 #undef B
 #undef MID
 #undef MESH
+#undef J
+#undef JB
+#undef JMID
+#undef JMESH
 
 /* Hand-kept: the reader proposes player/pl00; people know her as Jill. The rest were named by
  * sight from the disc's own textures (2026-11-18). Left as proposed: PL01 (Jill with a vest; its
@@ -337,22 +346,29 @@ const char g_re3_naming[] =
     " \"player/pl0a\": {\"id\": \"player/nikolai\", \"name\": \"Nikolai\"},"
     " \"player/pl0c\": {\"id\": \"player/dario\", \"name\": \"Dario\"},"
     " \"enemy/em34\": {\"id\": \"enemy/nemesis\", \"name\": \"Nemesis\"},"
-    " \"enemy/em34/moves\": {\"id\": \"enemy/nemesis/moves\", \"name\": \"Nemesis moves\"}}";
+    " \"enemy/em34/moves\": {\"id\": \"enemy/nemesis/moves\", \"name\": \"Nemesis moves\"},"
+    " \"enemy/em10\": {\"id\": \"enemy/zombie\", \"name\": \"Zombie\"},"
+    " \"enemy/em10/moves\": {\"id\": \"enemy/zombie/moves\", \"name\": \"Zombie moves\"},"
+    " \"enemy/em20\": {\"id\": \"enemy/cerberus\", \"name\": \"Cerberus\"},"
+    " \"enemy/em20/moves\": {\"id\": \"enemy/cerberus/moves\", \"name\": \"Cerberus moves\"},"
+    " \"enemy/em22\": {\"id\": \"enemy/hunter_beta\", \"name\": \"Hunter\"},"
+    " \"enemy/em22/moves\": {\"id\": \"enemy/hunter_beta/moves\", \"name\": \"Hunter moves\"},"
+    " \"enemy/em25\": {\"id\": \"enemy/spider\", \"name\": \"Giant Spider\"},"
+    " \"enemy/em25/moves\": {\"id\": \"enemy/spider/moves\", \"name\": \"Giant Spider moves\"},"
+    " \"enemy/em28\": {\"id\": \"enemy/drain_deimos\", \"name\": \"Drain Deimos\"},"
+    " \"enemy/em28/moves\": {\"id\": \"enemy/drain_deimos/moves\", \"name\": \"Drain Deimos moves\"}}";
 
 
 /* BioRand (biohazard-utils' emdui, MIT, Ted John): a weapon file's first mesh part replaces the
  * player model's part 11 (the right hand, here in RE2's part order), and its 56 x 32 picture goes into
  * page 1 of the player's texture at (72, 224), each colour the nearest in palette row 1 (TimExtensions
  * .WithWeaponTexture). */
-static uint32_t w_le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static unsigned w_le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
-
 static int weapon_texture(PeImpModel *m, const uint8_t *t, uint32_t size) {
-    if (size < 20 || w_le32(t) != 0x10 || (w_le32(t + 4) & 3) != 1 || !(w_le32(t + 4) & 8) || w_le16(t + 16) != 256) return -1;
-    uint32_t ln = w_le32(t + 8);
+    if (size < 20 || pe_le32(t) != 0x10 || (pe_le32(t + 4) & 3) != 1 || !(pe_le32(t + 4) & 8) || pe_le16(t + 16) != 256) return -1;
+    uint32_t ln = pe_le32(t + 8);
     if (ln < 12 + 512 || 8ull + ln + 12 > size) return -1;
     const uint8_t *img = t + 8 + ln;
-    uint32_t w = 2u * w_le16(img + 8), h = w_le16(img + 10);
+    uint32_t w = 2u * pe_le16(img + 8), h = pe_le16(img + 10);
     if (w != 56 || h != 32 || 8ull + ln + 12 + (uint64_t)w * h > size) return -1;
     if (m->w < 256 || m->h < 256 || m->pal_rows < 2) return -1;
     int16_t best[256];
@@ -361,7 +377,7 @@ static int weapon_texture(PeImpModel *m, const uint8_t *t, uint32_t size) {
         for (uint32_t x = 0; x < w; x++) {
             unsigned idx = img[12 + y * w + x];
             if (best[idx] < 0) {
-                unsigned c = w_le16(t + 20 + 2 * idx);
+                unsigned c = pe_le16(t + 20 + 2 * idx);
                 long bd = -1;
                 for (int k = 0; k < 256; k++) {
                     unsigned p = m->pal[1][k];
@@ -526,3 +542,14 @@ const PeImpReader g_re3_weapons_ps1 = {
     .version = 3, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "CD_DATA/PLD/PL??W??.PLW",   /* 3: named */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_pld
 };
+
+/* "weapon/plxxwyy": yy the weapon's number, 00 an empty hand and 01 the knife; the Model is a whole
+ * person (above), the weapon and its hand in part 11. */
+static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
+    if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 14 || strchr(local_id + 7, '/') || !strcmp(local_id + 12, "00")) return -1;
+    out->uses = !strcmp(local_id + 12, "01") ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
+    out->part = 11;
+    return 0;
+}
+
+const PeImpWeaponSource g_re3_weapon_source = {{PE_IMP_API_VERSION, sizeof(PeImpWeaponSource)}, "re3", describe_weapon};

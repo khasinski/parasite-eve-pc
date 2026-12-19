@@ -56,6 +56,7 @@ static const PeWardrobeBackend k_plain_backend = {
     stub_skin_inv,
     stub_zero,
     stub_skin_ready,
+    NULL,
     stub_skin_reg,
     NULL,
 };
@@ -91,6 +92,7 @@ void pe_wardrobe_packer_register(const PeWardrobeSkinPacker *packer) {
         if (packer->target_game && *packer->target_game) s_packer.target_game = packer->target_game;
         if (packer->target_abi > 0) s_packer.target_abi = packer->target_abi;
         if (packer->pack_and_write) s_packer.pack_and_write = packer->pack_and_write;
+        s_packer.pack_and_write_with = packer->pack_and_write_with;
     }
     s_packer_registered = 1;
 }
@@ -135,6 +137,7 @@ void pe_wardrobe_game_register(const PeWardrobeHost *host, const PeWardrobeBacke
         if (backend->invalidate_cache) s_backend.invalidate_cache = backend->invalidate_cache;
         if (backend->instant) s_backend.instant = backend->instant;
         if (backend->appearance_ready) s_backend.appearance_ready = backend->appearance_ready;
+        if (backend->weapon_move) s_backend.weapon_move = backend->weapon_move;
         if (backend->register_builder) s_backend.register_builder = backend->register_builder;
         if (backend->validate_pack_char) s_backend.validate_pack_char = backend->validate_pack_char;
     }

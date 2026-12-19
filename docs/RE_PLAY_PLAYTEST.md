@@ -1,0 +1,303 @@
+# RE-Play playtest checklist (RE2)
+
+What to try in the game after the December 2026 script work (PR #283), and what
+each result should look like. Mark a line with what you saw and the room it was
+in. Anything that looks wrong: note the room (stage-room, e.g. 1-00), the camera,
+and the F1 **Scripts** line (below) at the time.
+
+Setup: PE's title, into RE-Play with the RE2 store, a controller with rumble
+connected.
+
+First time, or handing this to a tester: start with the one-page
+[tester guide](RE_PLAY_TESTER_GUIDE.md).
+
+## Which rooms to play first
+
+The scripted run (`mod-re-route`, tests/pe_re_route_test.c) plays the game
+from its first room without PE, and notes room by room which script commands
+ran and what was drawn (scene objects, see-through ones, water and water
+parted by wading, colour and texture changes, a mirror). At the end it picks
+the few rooms that between them show all of it, in the order the run reached
+them, and says what each adds. Play those rooms first.
+
+    PE_TEST_RE2_DISC=<RE2 disc image> PE_TEST_RE_COVERAGE=first-rooms.txt \
+        build/mods/test-mod-re-route
+
+Claire's disc, `PE_TEST_RE_SCENARIO_B=1` and `PE_TEST_RE_HUNK=1` give their
+own lists. The run works game by game: each game has one entry
+(tests/pe_re_route_game.h; RE2's is tests/pe_re_route_re2.c), and
+`PE_TEST_RE_GAME` picks one when more than one disc is set.
+
+## Memory
+
+The same run ends with what it kept in memory: any room that held more on
+every one of its visits (three or more), and anything still in use after the
+session ended. Both are notes to look into, not failures. To check for leaks
+and memory errors outright, build with the leak checker and run the tests:
+
+    cmake -S . -B build-asan -DPE_SANITIZE=ON -DPE_MODS=ON -DBUILD_TESTING=ON
+    cmake --build build-asan
+    ASAN_OPTIONS=detect_leaks=1 build-asan/mods/test-mod-re-session
+
+The memory notes are blank in that build, since the leak checker takes over
+the memory counts the run reads.
+
+
+- [x] Running **F1 > Import > Scan again** (or **Scan RE2**) on a clean store
+      folder creates only `discs.json`, `sources.json`, and `catalog.json`
+      under `<store>/re2/` — no bulk unpacked `<sha>/0/*` folders.
+      *(Verified 2026-12-17 in headless `parasite-eve-pc` on RE1/RE2/RE3/DC1/FF7/FF8 and `mod-import-flow`.)*
+- [x] Entering RE2 rooms, opening doors, playing sounds/music, and triggering
+      an `.STR` movie all load cleanly on demand straight from the RE2 disc
+      images (keep the disc images in place).
+      *(Verified 2026-12-17 via `test-mod-re-session`, `re2_alligator_canister.py`, `re2_rpd_licker.py`, and Disc 2 room walk.)*
+- [x] An existing extracted store (without `discs.json`) still loads as before.
+      *(Verified 2026-12-17 via `mod-import` and `mod-rdt` legacy fallback tests.)*
+
+## Every room: the Scripts line
+
+F1 > RE-Play > **Scripts** shows what the room's scripts did:
+`N tasks running; N instructions, N skipped (first 0xNN), N over budget; ...`
+
+- [ ] **skipped is 0** in every room you enter. Every RE2 opcode is handled
+      now, so a nonzero count (and its first opcode) is a bug to report.
+- [ ] **over budget stays 0**. A count there means a script looped without
+      yielding.
+
+## Fades (Sce_fade_set / Sce_fade_adjust)
+
+- [ ] Story scenes that fade to black fade smoothly, not with a cut.
+- [ ] A white or red flash (shots in cutscenes, the G / Tyrant scenes) shows and
+      clears by itself.
+- [ ] Leaving the room mid-fade leaves no tint on the next room or on PE.
+
+## Shake (Sce_shake_on)
+
+- [ ] Quakes and impacts shake the room picture and its foreground together
+      (they must not come apart).
+- [ ] Aya, the enemies and the collision don't move with the shake (by design:
+      only the picture and masks shift).
+- [ ] The picture is back in place once the shake stops.
+
+## Wavy and sliding lines (Sce_line_main)
+
+- [ ] Scenes that ripple or slide the screen line by line show it on the room
+      picture; the foreground moves with it (each piece as its middle line).
+- [ ] No gaps or torn strips once the effect ends.
+
+## Actor shadows (Kage_set)
+
+- [ ] Rooms whose scripts call `Kage_set` draw soft dark oval shadows under
+      the actor's feet on the floor, following Aya and live enemies cleanly.
+- [ ] Shadows fade with room transitions and clear when leaving the room.
+
+## Room lights per camera (Light_*_set)
+
+- [ ] Walking between camera cuts and through lit/dark areas tints Aya and
+      imported enemies/NPCs to match the room's per-camera lighting and script
+      light changes (`Light_pos_set`, `Light_kido_set`, `Light_color_set` and
+      their `*2` forms).
+- [ ] Returning to PE restores PE's own room lighting cleanly.
+
+## Head turns and part edits (Plc_neck, Parts_set)
+
+- [ ] In scenes where an RE2 character (Ada, Ben, Marvin, Annette, a zombie)
+      turns their head to look at Aya, another character or a spot, the head
+      turns that way smoothly over a few frames, not in one jump, and no further
+      than RE2 lets a neck turn (45 degrees aside, about 27 up or down). A nod
+      or a head shake plays as a few dips or turns and then the head rests.
+- [ ] Parts a scene hides or turns (Parts_set) disappear or turn. If a part
+      vanishes, jumps or twists where it shouldn't, note the room. The fields
+      now follow the decompiled game (colour changes no longer hide a part).
+- [ ] Aya's own head doesn't turn: she is PE's model, not RE2's (by design for now).
+
+## Doors (RE2's door scenes)
+
+Going through a door now plays the door file's own scene, as RE2 does: black in
+place of the room, the door opening in 3D, its sounds, then the next room fades in.
+
+- [ ] Each kind of door (wooden, double, metal, shutters, stairs up and down,
+      ladders) shows a door, not an empty black screen, and it opens the way it
+      does in RE2. Note the room and the door if not. A log line "door: no scene
+      for ..." means that door file wasn't imported; "Door model N: no ..." means
+      its model wasn't found.
+- [ ] The door fills the screen about as it does in RE2: not tiny, off to one
+      side, upside down or mirrored (the camera is the game's: x 10000 looking at
+      the origin, 290 pixels).
+- [ ] It's lit, not black or washed out, and doors that fade in (attr2 0x100)
+      brighten and dim smoothly.
+- [ ] The timing feels like RE2's: the scene runs at the game's 60 frames a
+      second. A scene that ran on for 30 seconds is cut off (log line "cut off").
+- [ ] The sounds: the opening sound as the door moves, and the closing sound at
+      the end for doors that have one. A wrong or missing sound means the guess
+      that the script's sound n is the bank's wave n + 1 is wrong: note the door.
+- [ ] Locked doors that RE2 shows with a message over the door (the door files
+      0x32 and 0x34): the message isn't drawn yet.
+- [ ] Rooms whose own scripts used to show a door model in the room (a door that
+      swung in place) no longer do: Door_model_set belongs to the door scenes.
+- [ ] With **F1 > RE-Play > Skip doors** on, a door goes to black and the next
+      room fades in within half a second: no door scene and no door sounds.
+      Turned off again, the next door plays its scene. Either way Aya comes in
+      at the right place in the next room.
+
+## People walking in scenes (Plc_dest)
+
+People in cutscenes take their walk, run and idle from their model's second move set and their
+back steps from its first, as RE2 does (SPL_SCE.C Spl_sce04-09). Before, the clip came from the
+wrong set, so legs could walk one way while the body went the other. The disc has to be scanned
+again once for the new move sets (the enemy reader's version went up).
+
+- [ ] Kendo's gun shop scene (Leon, room 101): whenever Kendo walks, his legs step the way he
+      moves, and he goes to his idle pose when he stops.
+- [ ] Anyone who backs away in a scene steps backward with a back step, facing away from where
+      they're going, not a forward walk played in reverse.
+- [ ] Aya, when a scene backs her up, plays her walk in reverse for both back step kinds.
+
+## Zombies grabbing people in scenes (gun shop, Leon, room 101)
+
+The zombies in Kendo's scene now run RE2's own scripted zombie steps, and the grab is handed to
+Kendo with the zombie's own grab moves, as RE2 does. Before, the zombies played guessed moves
+and Kendo never got the grab, so his death didn't play.
+
+- [ ] The zombies walk in, lunge with their arms out and grab Kendo.
+- [ ] Kendo plays his death while held, lined up with the zombie, and ends lying still.
+- [ ] Kendo's legs and arms move like a person, not stretched or broken (if they look like
+      Kendo's own idle instead, the zombie's moves didn't fit his model: tell me).
+- [ ] After the grab the zombies kneel and feed on him.
+- Not expected yet: the grab's sounds, blood, and a killed zombie fading out.
+
+## 3D sprite effects (Sce_espr3d_on)
+
+- [ ] Scenes with 3D sprite effects (sparks, splashes, smoke set as 3D
+      sprites) now show them, where the scene puts them, and they end on
+      their own. Their size now follows the game's own sizing: note any that
+      look far too big or too small, or any you expect that don't show at all
+      (an effect whose size is 0 stays hidden, as in the game, though a move
+      RE-Play doesn't run yet may grow it).
+
+## Effects on Aya's body
+
+- [ ] An effect a scene attaches to the player's hand, head or another part
+      (a muzzle flash, blood, a glow) shows on Aya's matching part and
+      follows it as she moves. Note the room if it sits on the wrong side
+      (her arms' left and right are a guess) or floats off her.
+
+## Controller vibration (Vib_set0 / Vib_set1 / Vib_fade_set)
+
+- [ ] Scenes that rumbled on the PlayStation rumble the pad: short bumps (the
+      small motor) and longer, stronger or ramping ones (the large motor).
+- [ ] The rumble stops when the scene ends, on leaving the room, and on
+      returning to PE. It never keeps going.
+
+## Weapon change and effects volume (Weapon_chg, Se_vol)
+
+- [ ] Where a scene hands the player a weapon, Aya ends up with it equipped
+      (or her own weapon, for "none").
+
+RE2's own weapon models in her hand need the RE2 weapon models imported (F1 >
+Import) and the Wardrobe mod on. In the field they show where her gun is out,
+and while she walks about with **Wardrobe > Weapon looks while walking** on.
+
+- [ ] Holding an RE2 gun she picked up in the game, the model in her
+      hand is RE2's for Leon's or Claire's scenario, not Parasite Eve's. It sits
+      in her grip, points the way she aims, and is about life size.
+- [ ] The grenade launcher's model changes with the rounds loaded (explosive,
+      flame, acid): use **Testing > Load the next rounds**.
+- [ ] A scene that hands her a weapon she doesn't carry shows that weapon in
+      her hand until she picks another in the menu.
+- [ ] A scene that empties her hand (Weapon_chg 0) shows no weapon in the field
+      until she picks one; in a fight she still has hers.
+- [ ] With **RE-Play > RE2's knife** on, a scene that gives her the knife shows
+      RE2's knife in her hand even while her weapon is a gun. Off, she keeps her
+      own weapon there.
+- [ ] Switching to a Parasite Eve weapon, or **Stop**, brings back her own look.
+- [ ] In a battle she shows the look of the weapon she fires, never the knife.
+- [ ] Without the RE2 weapon models imported, she keeps Parasite Eve's weapon
+      (log line "hand: ... isn't imported").
+- [ ] Sound effects dip during the scenes that turn them down and come back.
+
+## Footstep sounds by floor (Flr_set)
+
+- [ ] Walking across different floor materials (e.g. concrete, puddles, metal
+      grates, stairs) plays the room's own footstep for that floor, a different
+      one when running, and never an unrelated sound. `pe_mods.log` names each
+      sound once per room ("sound re2:...: playing"). Floors follow the room's FLR zones and `Flr_set` overrides, respecting `Se_vol`.
+
+## Healing and poison (Plc_heal, Poison_ck, Poison_clr)
+
+- [ ] Where an RE2 scene restores the player (Plc_heal), Aya's HP goes to full,
+      on the field and on the status screen, and any poison is gone.
+- [ ] Poison from a PE fight is gone once the fight ends (PE clears ailments
+      then), so Aya walks RE2 rooms unpoisoned and the status screen shows no
+      poison icon. A scene that checks for poison takes its "not poisoned" path.
+
+## Map screen (Map_flg, St_map_hint)
+
+- [ ] Pressing **Start** opens Status with a **Map (Stage N)** option even when
+      pockets are empty, listing visited rooms (`*` for current room), live
+      exits (`visited` vs `new`), and other visited stages.
+- [ ] Picking up a map or triggering a script `St_map_hint` opens the map
+      screen on that area once any pickup message closes.
+
+## Fights (docs/RE_PLAY_BATTLES.md, open exit checks)
+
+- [ ] **Full wave:** a room with more than seven zombies (Claire B 1-1D has
+      seven, 1-03 nine): every one in view joins over the fight, past the cap
+      of seven by the waiting list.
+- [ ] **Floor check:** in 1-03, only enemies on Aya's floor take part.
+- [ ] **Bosses:** G's embryos join the G fight; the Alligator canister and the
+      Tyrant launcher finishes still work.
+- [ ] **Escape grace:** after Escape, no fight starts during the grace period;
+      the survivors stand where the fight left them.
+- [ ] The off-screen target arrow: note whether it still sits about 30 px low.
+- [ ] **Scene objects:** props the scripts place (boxes, a raised statue, the
+      sewer's water) show in the room, in place, lit like the room, and only
+      from the cameras that should see them; see-through ones are see-through.
+- [ ] **Flashing props:** a prop whose colours or picture change (a blinking
+      panel, a screen) steps through its looks as in RE2; note one that shows
+      wrong colours or stays still. Props drawn from the same picture as a
+      changing one change with it (as RE2's shared texture page does); note a
+      prop that changes alone when its twin should too, or one that changes
+      when it shouldn't.
+- [ ] **Water:** in a room with water (the sewers), wading Aya, the partner
+      and enemies break the surface into finer pieces around them; note any
+      gaps or water drawn where the room shows none.
+- [ ] **Held by a zombie:** in a fight, a zombie that grabs Aya from the front
+      plays Leon's (or Claire's) grab and then the struggle over and over, and
+      she faces it; from behind, the behind grab, facing away. When it lets go
+      she plays the push-off, then her own pose again. Note how far from the
+      zombie she stands (RE2 puts her against it; she stays at arm's length).
+- [ ] **Held by roaches or a plant:** with roaches on her, she plays the
+      shaking-off clip over and over until the last one drops, without turning.
+      A plant's catch pulls her in and holds her: two squeezes, then it lets her
+      go with the push-off unless she struggles free first (keep pressing keys).
+      A zombie lying on the floor grabs her with its low grab clips.
+- [ ] **Killed:** killed while a zombie holds her, she plays the death in its
+      arms over and over (in a plant's catch, its own kill clip);
+      killed any other way, Leon's or Claire's own death,
+      lying still at its end. Note whether PE's game over cuts it short.
+- [ ] **Knocked about:** a dog, a spider or a moth pushes her to the side (the
+      other side from behind); a small spider, a licker's tongue, Mr. X's swing
+      or the Tyrant's single swing staggers her; Mr. X's punches and the Tyrant's
+      dash throw her, getting up after from behind; G's first form knocks her
+      down, and pressing keys gets her up sooner. She stays where she stood while
+      it plays (RE2 slides her; note how much that is missed). A dog that kills
+      her from the front plays its own kill.
+- [ ] **Grab and hit feedback:** a zombie's grab and each bite make their
+      sounds and shake the pad (none with VIBRATION OFF on the option screen);
+      killed as it feeds, blood comes from her neck; a licker's claw draws blood
+      and shakes the pad; Mr. X's swing and the Tyrant's dash make their sounds.
+      Needs the RE2 sounds imported again.
+
+## Not expected to show yet
+
+Everything the scripts set up is now drawn by PE1, though not all of it matches
+RE2 exactly (docs/RE2_SCRIPT_COMMANDS.md lists what is close but not exact).
+Note anything the scripts clearly do that doesn't show:
+
+- [ ] **Mirror:** in a room with a mirror, Aya and the people near her show in
+      it, dimmed, and only while they stand in front of it.
+- [ ] **Background scroll:** a scene that slides the background (a lift, a
+      long corridor shot) moves it smoothly, with no tear at the edge.
+- [ ] **Changed sprites:** a scene that changes a running effect part way (a
+      spark that drifts off, smoke that turns) shows the change.

@@ -521,7 +521,62 @@ int Menu_HandleDeferredCallbackInput(MenuWidgetNode *node, unsigned int arg1) {
     return 1;
 }
 
+#ifdef PE_MODS
+static int s_re2_card_load;
+static int s_re2_card_save;
+
+int Menu_IsRe2CardLoad(void) {
+    return s_re2_card_load && MenuWidget_FindByModeAndSelectedBase(1, 0x24) != NULL;
+}
+
+int Menu_IsRe2CardSave(void) {
+    return s_re2_card_save && MenuWidget_FindByModeAndSelectedBase(1, 0x24) != NULL;
+}
+
+static int s_re2_card_art;
+
+void Menu_SetRe2CardArt(int on) {
+    s_re2_card_art = on != 0;
+}
+
+/* The dialog's own boxes: the cards (0x24), each card's files (0x25, 0x26) and their card label (0x3F),
+ * and the help line (0x13). Anything else over them (0x28 and up) still draws. */
+int Menu_Re2CardHidesNode(const MenuWidgetNode *node) {
+    if (!s_re2_card_art || !node || node->mode != 1 || (!Menu_IsRe2CardSave() && !Menu_IsRe2CardLoad())) return 0;
+    return node->selected_base == 0x24 || node->selected_base == 0x25 || node->selected_base == 0x26 ||
+           node->selected_base == 0x3F || node->selected_base == 0x13;
+}
+
+int Menu_GetRe2CardView(Re2CardView *v) {
+    MenuWidgetNode *cards, *list, *node;
+    int port;
+
+    if (!Menu_IsRe2CardSave() && !Menu_IsRe2CardLoad()) return 0;
+    v->load = Menu_IsRe2CardLoad();
+    cards = MenuWidget_FindByModeAndSelectedBase(2, 0x24);
+    v->port = -1;
+    v->cursor = cards ? MenuWidget_GetCellIndex(cards) : 0;
+    v->top = 0;
+    for (port = 0; port < 2; port++) {
+        list = MenuWidget_FindByModeAndSelectedBase(2, 0x25 + port);
+        if (list == NULL) continue;
+        v->port = port;
+        v->cursor = list->cursor_y;
+        v->top = list->scroll_y;
+    }
+    v->busy = MemCard_IsOperationPending() != 0;
+    v->other = 0;
+    for (node = g_MenuWidgetActiveListHead; node != NULL; node = node->next)   /* 0x27-0x2A: the card boxes */
+        if (node->mode == 1 && node->selected_base >= 0x27 && node->selected_base <= 0x2A) v->other = 1;
+    return 1;
+}
+#endif
+
 void Menu_OpenMemCardSelectDialog(s32 arg0) {
+#ifdef PE_MODS
+    s_re2_card_load = 0;
+    s_re2_card_save = 0;
+#endif
     MenuWidgetNode *temp_a0;
     MenuWidgetNode *temp_v0;
 
@@ -547,6 +602,10 @@ void Menu_OpenMemCardSelectDialog(s32 arg0) {
 }
 
 void Menu_OpenStartupMemCardDialog(void) {
+#ifdef PE_MODS
+    s_re2_card_load = 0;
+    s_re2_card_save = 0;
+#endif
     s32 one;
     MenuWidgetInputHandler callback_2c;
     void (*callback_30)(MenuWidgetNode *);
@@ -576,6 +635,21 @@ void Menu_OpenStartupMemCardDialog(void) {
     MemCard_InitState();
     MenuInput_InitQueue();
 }
+
+#ifdef PE_MODS
+void Menu_OpenRe2CardLoad(void) {
+    Menu_OpenStartupMemCardDialog();
+    g_McDialogMode = 0;
+    s_re2_card_load = 1;
+    s_re2_card_art = 0;
+}
+
+void Menu_OpenRe2CardSave(void) {
+    Menu_OpenStartupMemCardDialog();
+    s_re2_card_save = 1;
+    s_re2_card_art = 0;
+}
+#endif
 
 unsigned int MemCard_GetDialogMode(void) {
     return g_McDialogMode;
@@ -729,6 +803,17 @@ s32 Menu_StepSaveSelect(MenuWidgetNode *arg0, unsigned int arg1) {
         if (temp_v0 >= 0) {
             temp_v0_2 = MemCard_GetSlot(g_SaveSelectedSlot, temp_v0);
             if (temp_v0_2 != NULL) {
+#ifdef PE_MODS
+                if (Menu_IsRe2CardLoad() && !MemCard_GetImportedLocation(g_SaveSelectedSlot, temp_v0)) {
+                    Menu_PlayErrorSound();
+                    return 1;
+                }
+                if (Menu_IsRe2CardSave() && temp_v0_2->state != MEMCARD_SLOT_EMPTY &&
+                    !MemCard_GetImportedLocation(g_SaveSelectedSlot, temp_v0)) {
+                    Menu_PlayErrorSound();
+                    return 1;
+                }
+#endif
                 temp_cf50 = g_McDialogMode;
                 if ((temp_cf50 != 0) || (temp_v0_2->state != MEMCARD_SLOT_EMPTY)) {
                     g_SaveSelectedSlotState = temp_v0_2->state;

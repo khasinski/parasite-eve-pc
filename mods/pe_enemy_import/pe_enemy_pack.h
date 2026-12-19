@@ -15,12 +15,14 @@
  *   triangles 16 bytes: u16 a, b, c; u16 u0, u1, u2 (texels); u8 v0, v1, v2, palette
  * texture.bin: char[4] "PEET", u16 version 1, width, height, palettes, 256 u16 colours per
  *   palette (PSX 15-bit, 0 = see-through), then width * height u8 colour indices.
- * enemy.json may add "behavior" {speed, charge, radius, stagger} and per attack "power" and
- *   "hit" (see PeEnemyPack, PeEnemyAttack); the imported enemy's own fight logic reads them.
+ * enemy.json may add "behavior" {speed, charge, radius, stagger, altitude} and per attack "power",
+ *   "hit" and "move" (see PeEnemyPack, PeEnemyAttack); the imported enemy's own fight logic reads them.
  * anims (version 1): char[4] "PEEA", u16 version, bones, frames, 0; per frame s16 root x, y, z,
  *   then s16 x, y, z angles per bone (4096 = a full turn; rotation = X * Y * Z, parent first).
  *   Version 2 adds a u16 event per frame after the frames: low byte = the sound it plays (an
  *   index into enemy.json's "sounds", 0 none), 0x100 = a blow can land on this frame.
+ *   Version 3 adds, after the events, the clip's travel: s16 x, y, z per frame, a running total from
+ *   its first frame (model frame), as the source moves the enemy by its clips (RE2's Spd_get).
  * enemy.json may list "sounds": [file, ...]: PCM WAV files, mono, 16-bit, 8000-48000 Hz, at most
  *   10 seconds each; an event's sound number k plays sounds[k]. */
 #ifndef PE_ENEMY_PACK_H
@@ -31,7 +33,7 @@
 #define PE_ENEMY_MAX_BONES 32
 #define PE_ENEMY_MAX_VERTICES 4096
 #define PE_ENEMY_MAX_TRIANGLES 4096
-#define PE_ENEMY_MAX_ANIMS 12
+#define PE_ENEMY_MAX_ANIMS 24
 #define PE_ENEMY_MAX_ATTACKS 4
 #define PE_ENEMY_NO_BONE 0xFF
 #define PE_ENEMY_MAX_SOUNDS 32
@@ -48,6 +50,7 @@ typedef struct {
     int frames;
     int16_t *data;          /* frames * (3 + 3 * bones) */
     uint16_t *event;        /* frames (version 2), else NULL */
+    int16_t *travel;        /* frames * 3 (version 3), else NULL: see above */
 } PeEnemyAnim;
 
 typedef struct { int rate, frames; int16_t *pcm; } PeEnemySound;
@@ -58,15 +61,17 @@ typedef struct {
     int power;              /* attack power for the game's hit rules (Aya's defense and armor
                              * come off it); "power", else "damage" */
     int hit;                /* frame of the anim the blow lands on; "hit", else half way */
+    int move;               /* the source's move the anim was made from ("move"), -1: not known */
 } PeEnemyAttack;
 
 typedef struct {
     char folder[64], name[32];
+    char source[128], next_form[128];  /* catalog asset IDs, optional in installed packs */
     int hp, exp, defense, fps, yaw;
     /* "behavior": speed (field units per game frame while walking), charge (its time bar: added
      * per frame, full at 9000), radius (body size for Aya's aim and reach), stagger (1: shots
-     * stop it for its hurt anim, unless it is mid-attack) */
-    int speed, charge, radius, stagger;
+     * stop it for its hurt anim, unless it is mid-attack), altitude (flight height above the floor) */
+    int speed, charge, radius, stagger, altitude;
     int bones, vertices, triangles;
     PeEnemyBone bone[PE_ENEMY_MAX_BONES];
     PeEnemyVertex *vertex;
@@ -80,6 +85,7 @@ typedef struct {
     int attacks;
     PeEnemyAttack attack[PE_ENEMY_MAX_ATTACKS];
     int sounds;
+    int hurt_sound, death_sound, attack_sound;  /* optional cue when the corresponding animation is absent */
     PeEnemySound sound[PE_ENEMY_MAX_SOUNDS];
 } PeEnemyPack;
 
@@ -90,9 +96,16 @@ int pe_enemy_wav_parse(const uint8_t *data, unsigned size, PeEnemySound *s);
 int pe_enemy_pack_load(PeEnemyPack *pack, const char *dir, char *err, unsigned err_size);
 void pe_enemy_pack_free(PeEnemyPack *pack);
 int pe_enemy_pack_anim(const PeEnemyPack *pack, const char *name);
+/* Reports required missing roles and optional omissions. Bits follow the role enum, then the
+ * attacks at PE_ANIM_ROLES. */
+int pe_enemy_pack_coverage(const PeEnemyPack *pack, unsigned optional, char *out, unsigned size);
+enum { PE_AUDIO_ATTACK = 1, PE_AUDIO_HURT = 2, PE_AUDIO_DEATH = 4, PE_AUDIO_OTHER = 8 };
+unsigned pe_enemy_pack_audio_roles(const PeEnemyPack *pack);
 
 /* Every vertex posed for frame `frame` of anim `anim` (clamped to its last frame), into out
  * (pack->vertices entries, model frame: floor y 0). Returns 0, -1 for a bad anim. */
 int pe_enemy_pose(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3]);
+/* Where bone `bone` sits (its joint, model frame) at frame `frame` of anim `anim`: 0, or -1. */
+int pe_enemy_bone_at(const PeEnemyPack *pack, int anim, int frame, int bone, double out[3]);
 
 #endif

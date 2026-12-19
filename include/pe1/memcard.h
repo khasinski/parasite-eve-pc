@@ -181,6 +181,42 @@ int MemCard_GetPortSequence(int port);
 void Save_SetTitleStyleFlag(int value);
 
 MemCardSaveSlot *MemCard_GetSlot(unsigned int port, int slot);
+#ifdef PE_MODS
+const char *MemCard_GetImportedLocation(unsigned port, int slot);
+int Menu_IsRe2CardLoad(void);
+void Menu_OpenRe2CardLoad(void);
+int Menu_IsRe2CardSave(void);
+void Menu_OpenRe2CardSave(void);
+/* The RE2 save's player (0 Leon, 1 Claire), or -1 where MemCard_GetImportedLocation has none. */
+int MemCard_GetImportedPlayer(unsigned port, int slot);
+/* What RE2's file row shows (MEM_CARD.C Card_mess_disp): the save count (Save_cnt), the typewriter's
+ * area (Save_area) and the scenario. 0 where the save is older than RE-Play's version 4 layout. */
+typedef struct Re2SaveInfo {
+    int known;
+    unsigned short count;
+    unsigned char area, scenario_b;
+} Re2SaveInfo;
+int MemCard_GetImportedSaveInfo(unsigned port, int slot, Re2SaveInfo *out);
+/* The RE2 save's STAT_EASY_MODE (1 Easy, 0 not), or -1 where MemCard_GetImportedLocation has none. */
+int MemCard_GetImportedEasy(unsigned port, int slot);
+/* What the card dialog shows, for a mod that draws RE2's save screen in its place
+ * (mods/pe_re_play, pe_re_card.h). */
+typedef struct Re2CardView {
+    int port;      /* -1: choosing a card (cursor 0 card 1, 1 card 2, 2 leave), else the card's files */
+    int cursor;    /* the card or file the cursor is on */
+    int top;       /* the first file the list shows */
+    int busy;      /* the card is being read or written */
+    int other;     /* another box (a question, an error) is over the dialog */
+    int load;      /* 1: the load dialog (Menu_OpenRe2CardLoad), 0: the save dialog */
+} Re2CardView;
+/* 1 and `v` while the RE2 save or load dialog (Menu_OpenRe2CardSave / Load) is open, else 0. */
+int Menu_GetRe2CardView(Re2CardView *v);
+/* While on, the RE2 save or load dialog's own boxes (the cards, the files, the help line) aren't shown: the
+ * mod draws the screen. Questions and errors still show. Off again when the dialog opens. */
+void Menu_SetRe2CardArt(int on);
+struct MenuWidgetNode;
+int Menu_Re2CardHidesNode(const struct MenuWidgetNode *node);
+#endif
 
 /* Card manager state (memcard/save_flow.c). */
 extern unsigned int g_MemCardServicedPort;

@@ -54,20 +54,29 @@ void Anim_BuildRotationMatrices(RenderObjectEntity *object, RenderAnimationDataH
     }
 }
 
-/* Sample the carry clip in scratch matrices so the movement clip keeps its
+/* Sample a weapon clip in scratch matrices so the playing clip keeps its
  * native root translation, legs and hit body. */
-void Anim_ApplyAyaArmPose(RenderObjectEntity *object, RenderAnimationDataHeader *data, int frame) {
+static void Anim_ApplyAyaPose(RenderObjectEntity *object, RenderAnimationDataHeader *data, int frame, int arms_only) {
     RenderMatrix matrices[31];
     RenderObjectEntity sample = {0};
     sample.matrices = matrices;
     Anim_BuildRotationMatrices(&sample, data, frame);
-    for (int i = 2; i <= 19; i++) {
-        if (i == 10 || i == 11) continue;
+    for (int i = arms_only ? 2 : 1; i <= 19; i++) {
+        if (arms_only && (i == 10 || i == 11)) continue;
         const GteShortVector *angle = &g_AnimBoneAngles[i];
         RenderMatrix *matrix = &object->active_matrix[i];
         RotMatrixYXZ((GteShortVector *)angle, (GteMatrix *)matrix);
         Pgxp_StoreBoneRotYXZ(matrix, angle->x, angle->y, angle->z);
     }
+}
+
+void Anim_ApplyAyaArmPose(RenderObjectEntity *object, RenderAnimationDataHeader *data, int frame) {
+    Anim_ApplyAyaPose(object, data, frame, 1);
+}
+
+/* With the chest, neck and head: for an aim, which turns them too. */
+void Anim_ApplyAyaUpperBodyPose(RenderObjectEntity *object, RenderAnimationDataHeader *data, int frame) {
+    Anim_ApplyAyaPose(object, data, frame, 0);
 }
 
 /* Bone rotation keyframe decoders for the byte- and halfword-packed

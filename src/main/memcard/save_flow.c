@@ -4,6 +4,10 @@
 #include "common.h"
 #include <SDL3/SDL.h>
 #include "pe_hooks.h"
+#ifdef PE_MODS
+#include "../../../mods/host/pe_extension_store.h"
+#include "../../../mods/pe_re_play/pe_re2_room_names.h"
+#endif
 #include "pe1/game_timers.h"
 #include "pe1/geom_state.h"
 #include "pe1/inventory_slots.h"
@@ -682,6 +686,8 @@ int Save_BuildCardFile(char *path) {
     __builtin_memcpy(g_MemCardIconPalette, resolved + 0x14, 0x20);
     __builtin_memcpy(file->icon, resolved + 0x40, sizeof(file->icon));
 
+    int inventory_phase = 0;
+    PE_HOOK(PE_HOOK_SAVE_INVENTORY, &inventory_phase);
     bzero(g_MemCardFileBuffer, 0x2000);
     g_SaveIoCursor = g_MemCardFileBuffer;
     __builtin_memcpy(g_SaveIoCursor, &g_MemCardIconHeader, sizeof(g_MemCardIconHeader));
@@ -689,7 +695,10 @@ int Save_BuildCardFile(char *path) {
     __builtin_memcpy(g_SaveIoCursor, (u8 *)&g_SaveRuntimeState, 0x12E4);
     g_SaveIoCursor += 0x12E4;
 
-    if (Save_SerializeTail() < 0) return -1;
+    const int tail_result = Save_SerializeTail();
+    inventory_phase = 1;
+    PE_HOOK(PE_HOOK_SAVE_INVENTORY, &inventory_phase);
+    if (tail_result < 0) return -1;
 
     {
         u8 *data = g_MemCardFileBuffer;
@@ -766,6 +775,76 @@ static inline void MemCard_FormatSlotFileName(MemCardPortState *state,
         }                                                                    \
     }
 
+#ifdef PE_MODS
+/* Preview data is separate from the original memory-card slot ABI. */
+static char s_imported_location[2][15][32];
+static signed char s_imported_player[2][15];
+static Re2SaveInfo s_imported_info[2][15];
+static signed char s_imported_easy[2][15];
+
+const char *MemCard_GetImportedLocation(unsigned port, int slot) {
+    if (port >= 2 || slot < 0 || slot >= 15) return NULL;
+    return s_imported_location[port][slot][0] ? s_imported_location[port][slot] : NULL;
+}
+
+int MemCard_GetImportedPlayer(unsigned port, int slot) {
+    if (!MemCard_GetImportedLocation(port, slot)) return -1;
+    return s_imported_player[port][slot];
+}
+
+int MemCard_GetImportedEasy(unsigned port, int slot) {
+    if (!MemCard_GetImportedLocation(port, slot)) return -1;
+    return s_imported_easy[port][slot];
+}
+
+int MemCard_GetImportedSaveInfo(unsigned port, int slot, Re2SaveInfo *out) {
+    if (!MemCard_GetImportedLocation(port, slot) || !s_imported_info[port][slot].known) return 0;
+    *out = s_imported_info[port][slot];
+    return 1;
+}
+
+static int MemCard_ReadRe2Progress(const char *path, const unsigned char *block, unsigned char *progress,
+                                   unsigned *out_version) {
+    unsigned version, size;
+    if (pe_extension_peek(path, block, "pe_re_play/progress", 4, &version, progress, 2048, &size) != 1)
+        return 0;
+    *out_version = version;
+    /* RE-Play's progress header is shared by versions 1 through 4. Byte 1
+     * distinguishes an active imported save from dormant Continue progress. */
+    return ((version == 1 && size == 1040) || (version == 2 && size == 1808) ||
+            (version == 3 && size == 1954) || (version == 4 && size == 1958)) &&
+           progress[0] == 2 && progress[1] == 1 && progress[2] <= 1;
+}
+
+static void MemCard_ReadImportedLocation(int port, int slot) {
+    char *location = s_imported_location[port][slot];
+    unsigned char block[8192], progress[2048];
+    char path[4096];
+    location[0] = 0;
+    Psyz_AdjustPath(path, g_MemCardFilePath, sizeof path);
+    unsigned version = 0;
+    if (pe_checkpoint_read_legacy(path, block) || !MemCard_ReadRe2Progress(path, block, progress, &version))
+        return;
+    s_imported_player[port][slot] = (signed char)progress[2];
+    /* STAT_EASY_MODE: flag group 1 (Status_flg) bit 5, at byte 304 + 32 in every layout */
+    s_imported_easy[port][slot] = (signed char)(progress[304 + 32] >> 5 & 1);
+    /* version 4: the save count, the typewriter's area and the scenario (mods/pe_re_play/pe_re_save.h) */
+    Re2SaveInfo *info = &s_imported_info[port][slot];
+    memset(info, 0, sizeof *info);
+    if (version >= 4) {
+        info->known = 1;
+        info->count = (unsigned short)(progress[1954] | progress[1955] << 8);
+        info->area = progress[1956];
+        info->scenario_b = progress[1957] & 1;
+    }
+    const char *name = pe_re2_room_name(progress[3], progress[4]);
+    if (name)
+        snprintf(location, sizeof s_imported_location[0][0], "RE2 %s", name);
+    else
+        snprintf(location, sizeof s_imported_location[0][0], "RE2 Room %X-%02X",
+                 (unsigned)progress[3] + 1, (unsigned)progress[4]);
+}
+#endif
 /* Before listing a card, move aside files named like this release's saves that can't be one
  * (pe1/card_store.h): a card image copied in by hand showed as a garbage slot. */
 static void MemCard_SweepCard(int port) {
@@ -791,6 +870,9 @@ static inline void MemCard_NoteSaveFile(MemCardPortState *state,
         slot = &state->slots[entry->name[19] - 'A'];
         slot->state = MEMCARD_SLOT_OCCUPIED;
         slot->metadataReady = 0;
+#ifdef PE_MODS
+        s_imported_location[state - g_MemCardPortStates][entry->name[19] - 'A'][0] = 0;
+#endif
         slot->titleStyleFlag = entry->name[18] != '0';
         state->hasFiles = 1;
     }
@@ -1127,6 +1209,9 @@ void MemCard_UpdateSaveState(int port) {
                 state->managerState = 3;
                 state->pendingError = 0;
                 g_MemCardActiveState = 0;
+#ifdef PE_MODS
+                MemCard_ReadImportedLocation(port, state->selectedSlot);   /* the list is still up */
+#endif
                 Menu_DestroyMemCardProgressWidget();
                 Menu_CreateNotificationDialog(0x53, 0);
             }
@@ -1144,6 +1229,10 @@ void MemCard_UpdateSaveState(int port) {
         state->fileDescriptor = -1;
         MemCard_ApplySavePreview(&state->slots[state->selectedSlot],
                                  &g_MemCardPreviewBuffers[port].preview);
+#ifdef PE_MODS
+        if (state->slots[state->selectedSlot].state == MEMCARD_SLOT_OCCUPIED)
+            MemCard_ReadImportedLocation(port, state->selectedSlot);
+#endif
         state->scanCursor++;
         state->managerState =
             state->scanCursor < state->fileCount * 2 ? 3 : 12;
@@ -1306,7 +1395,11 @@ void Save_LoadCardFileIntoRuntime(void) {
 #ifdef PE_MODS
         char mapped_load_path[4096];
         Psyz_AdjustPath(mapped_load_path,g_MemCardFilePath,sizeof mapped_load_path);
-        if(pe_mod_load_admit(mapped_load_path,g_MemCardFileBuffer)<0){
+        unsigned char progress[2048];
+        unsigned progress_version;
+        if ((Menu_IsRe2CardLoad() &&
+             !MemCard_ReadRe2Progress(mapped_load_path, g_MemCardFileBuffer, progress, &progress_version)) ||
+            pe_mod_load_admit(mapped_load_path, g_MemCardFileBuffer) < 0) {
             Menu_DestroyMemCardProgressWidget();Menu_CreateTwoLineDialog(0x55,0x56);return;
         }
 #endif

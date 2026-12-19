@@ -47,6 +47,9 @@ static int s_room = 374;
 static char s_dir[512];
 static uint32_t s_junk = 1000;
 
+void pe1_weapon_worn_register(const char *mod_id) { (void)mod_id; }   /* tests/pe_mod_weapon_worn_test.c */
+int pe1_weapon_worn_on(void) { return 0; }
+void pe1_weapons_register(void) {}          /* pe1_weapons.c: tests/pe_mod_weapon_view_test.c */
 int pe_game_loaded(void) { return 1; }
 int pe_free_field(void) { return !(g_GameStateFlags & 0x2006u) && !(g_GameStateFlagsWord & 0xB600u); }   /* as host/pe_game.c */
 int pe_save_loaded(void) { return 1; }
@@ -128,10 +131,12 @@ int pe1_skin_preview_source(const char *folder, PeModelSource *out) {
 int pe1_skin_rebuild_ready(const char *folder) { (void)folder; return 0; }
 void pe1_skin_invalidate_cache(const char *folder) { (void)folder; }
 int pe1_skin_appearance_ready(const PeCostume *c) { (void)c; return 1; }
+const void *pe1_skin_weapon_move(int kind, unsigned row) { (void)kind; (void)row; return NULL; }
 int pe1_skin_register_builder(const PeSkinAutoBuilder *b) { (void)b; return 0; }
 int pe_pe1_skin_rebuild_one(const char *folder, char *why, size_t size) { (void)folder; (void)why; (void)size; return 0; }
 int pe_pe1_skin_build_all(int *b, int *s, int *f) { if (b) *b = 0; if (s) *s = 0; if (f) *f = 0; return 0; }
-int pe1_skin_instant(void) { return 0; }
+static int s_instant;
+int pe1_skin_instant(void) { return s_instant; }
 void pe_packs_scan(void) {}                                   /* character packs: their own test */
 void pe_packs_register(void) {}
 void pe_packs_page_register(void) {}
@@ -467,6 +472,35 @@ int main(void) {
     g_GameState.loaded_entity_bank = 12;
     s_hook[PE_HOOK_PLAYER_BANK](NULL, NULL);
     assert(g_GameState.requested_entity_bank == 13 && (g_GameState.flags & 0x200000u));
+
+    /* Instant swap: a character goes on in place. Coming off, the room reloads only for an outfit whose
+     * bundle isn't the one loaded. Off: both reload. (The reload comes as the menu closes.) */
+    {
+        const PeCostume *const tshirt = w->worn();   /* put on above */
+        const struct { const PeCostume *costume; int loaded, reload_on; } step[] = {
+            { &s_skin, 13, 0 }, { tshirt, 12, 1 }, { &s_skin, 13, 0 }, { tshirt, 13, 0 } };
+        const unsigned flags = g_GameStateFlags, words = g_GameState.flags;
+        const int area = g_SceneAreaType;
+        unsigned n;
+        g_SceneAreaType = 12;                       /* a room where she can change */
+        assert((i = find_shop(shop, "Skin")) >= 0 && shop->pick(i, msg, sizeof msg));   /* buy it */
+        for (s_instant = 1; s_instant >= 0; --s_instant)
+            for (n = 0; n < sizeof step / sizeof *step; ++n) {
+                g_GameStateFlags = g_GameState.flags = 0;
+                collection_frame();                 /* nothing left over */
+                g_GameStateFlags = g_GameState.flags = 0;
+                g_GameState.loaded_entity_bank = step[n].loaded;
+                pe_wardrobe_wear_later(step[n].costume);
+                assert(w->worn() == step[n].costume);
+                collection_frame();
+                assert(((g_GameStateFlags & 0x2000u) != 0) == (s_instant ? step[n].reload_on : 1));
+            }
+        s_instant = 0;
+        g_GameState.loaded_entity_bank = 12;
+        g_GameStateFlags = flags;
+        g_GameState.flags = words;
+        g_SceneAreaType = (u8)area;
+    }
 
     /* The profiles keep the records of packs that aren't loaded, and read back. */
     pe_profile_save();

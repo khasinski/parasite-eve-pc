@@ -1,0 +1,211 @@
+# RE-Play shared AI handoff
+
+Living coordination document for anyone working on RE-Play, including Codex,
+Claude, Gemini and future contributors. Read this at the start of a session.
+Update the relevant sections when a task changes hands or reaches a verified
+checkpoint. The repository is the source of truth.
+
+Last updated 2026-12-18.
+
+## Current objective
+
+Finish the RE-Play roadmap and Phase 1 combat improvements. Combine the spatial
+tension of RE2 with PE's movement, AT gauge, command pauses and tactical combat.
+Nearby reachable enemies can engage. Other living enemies stay visible in the
+room with distinct awareness indicators. Keep source game rules, encounter
+logic, battle host and presentation independently reusable for future games.
+
+- [Combat design and implementation checkpoint](RE_PLAY_COMBAT_AGGRO.md)
+- [Project roadmap](RE_PLAY_ROADMAP.md)
+- [Battle implementation plan](RE_PLAY_BATTLES.md)
+- [Playtest checklist](RE_PLAY_PLAYTEST.md)
+
+Phase 1 here means the modular aggro and recovery work described in the combat
+design. The battle plan has its own numbered phases.
+
+## Repository and integration status
+
+| Item | Location or status |
+| --- | --- |
+| Local working repository | `/mnt/Data/Recomp Games/Parasite Eve Project/pe-re-play` |
+| Combat development branch | `feat/re-play-modular-aggro` |
+| Last combat checkpoint before this handoff | `62eaf38b8` |
+| Shared integration branch | `origin/feat/re-play` |
+| Last observed integration tip | `8a7268649` on origin, local integration on `integrate/re-play-kills` includes `c4cbb3079` and `22ef6b670` |
+| Remote repository | https://github.com/sirebacon/parasite-eve-pc |
+| Integration worktree observed locally | `/mnt/Data/Recomp Games/Parasite Eve Project/pe-re-play-integrate` |
+
+`origin/feat/re-play` contains the combat branch up to `74c84141c` (the merge is
+in the log below), with the earlier fight-joining merge (`4776dd7bc`) and enemy
+defeat merge (`729d05e93`). Start new combat work from `origin/feat/re-play`, or
+merge it into the combat branch first. Check the latest ancestry before
+integrating.
+
+The uncommitted edits in the combat worktree (save, sound, session, render and
+script files, and the untracked save docs, `pe_re_tex_slots.h` and the hazard
+check) are already on `origin/feat/re-play`, line for line, as `001be7594` and
+`f5a44fb28` to `3d97ae4b7`. Don't commit them again. Untracked build
+directories are local only. Coordinate any shared
+file edits or use an independent worktree with a task branch. Avoid switching,
+resetting or cleaning a worktree another contributor is using.
+
+## Implementation progress
+
+| Status | Work | Evidence |
+| --- | --- | --- |
+| Implemented | Per-game proximity rules, active marks, visible bystanders | `c1be4382d` |
+| Implemented | Gunfire investigation, awareness marks, failed join recovery | `837c5a85d` |
+| Implemented | Shared approach timers and investigation after victory, furniture detours | `9e79a675b` |
+| Implemented | Victory animation pause for bystanders, dog and Licker awareness profiles | `a9f7637e3` |
+| Implemented | Provider-defined victory recovery and ground crowd clearance | `de5ea2c6c` |
+| Implemented | Independent attack pacing and edge windup markers | `7abacdc89` |
+| Implemented | Keep field bodies until host confirms individual spawn | `f5809a41b` |
+| Implemented | Spawn generations and bounded grid navigation | `442b8344f` |
+| Implemented | Alligator capture checkpoints and region comparisons | `b2bdbad31`, `62eaf38b8` |
+| Open | Aya visibility, foreground masks, visual quality and tuning | See priorities below |
+
+Implemented entries still require in-game acceptance where appropriate.
+Only RE2 is currently a shipped rules provider. Other pairing fixtures exercise
+portability. Playable support for other source games or battle hosts is open.
+
+## Work queue
+
+Each contributor should record a claim in the coordination log before editing.
+Recheck the live roadmap and existing changes first.
+
+| Priority | Task | Owner | Acceptance |
+| --- | --- | --- | --- |
+| Done | Integration reconciliation | Claude | Combat branch merged into `origin/feat/re-play` and retested (see the log). Repeat for later combat commits. |
+| Done | Aya visibility in RE-Play fights | Claude | Fixed (see Renderer findings). |
+| P1 | Aya's height in 4-0A | Codex | She stands on the tunnel floor in the Alligator fight, not 1800 above it. |
+| Done | Alligator, crows, Mr. X and Tyrant defeat review | Gemini | Fixed 3 stacking bugs in `pe_enemy_battle.c`: (1) `pe_bind_room_habit()` was missing in `pe_join`, leaving initial foes of every battle with `habit == NULL` and `per == 0` (no RE2 habit damage, boss death anims, or lethal finishers); (2) `pe_step_lift` swoop speed (`step = 24`) left the `1-09` crow 184 > 180 units above Aya's chest on hit frame 5; (3) `pe_land_blow` passed raw pack/hold `power` (12 or 1) that PE1's `Entity_ResolveDropTable` swallowed against Aya's defense before `pe_on_hp_loss` could apply RE2 habit damage. Verified `1-09` crow damage, defeat, and lethal finisher (`pe_player_defeat`), both Alligator routes (`re2_alligator_canister.py --route both`), Licker (`re2_rpd_licker.py`), and Adult G + offspring (`re2_adult_g_offspring.py`, fixed `pe_enemy_import.c` to start paused imported-room fights in place for `count > 0`). |
+| Done | Mixed combat and victory | Gemini | Verified in headless `1-00` (2 of 6 street zombies engaged and beaten, 4 bystanders preserved, player control restored) plus 11/11 core CTests (`mod-re-battle`, `mod-re-host-stub`, `mod-re-session`, `mod-re-esp`, `mod-re-portability*`, `mod-re-hazards*`, `mod-enemy-*`) and 3/3 `test_re_battle_capture.py`. |
+| P1 | Combat tuning and crowding | User, by hand | Check route around a desk, locked doors, floor separation, full actor capacity, first attack windup, attack spacing, escape and recovery. Agents can check the numbers; the feel is the user's call. |
+| Done | Claire's continuous run past 4-0A | Gemini | Root cause: `Stop_flg` bit 2 (`STOP_ENEMY_MOVE`, set by `Message_on` in an earlier room) leaked across room transitions into `4-0A`, preventing `enemy_standins` from running EM23's entrance cut to camera 1 and leaving `proc 3` stuck waiting for `Cut_no == 1`. Cleared `PE_RE_FG_STOP` on room transition in `pe_re_session_enter` (`pe_re_session.c`, matching RE2's `GAME.C ROOM_SWAP`). Full Claire A from scratch on RE2 Disc 2 now reaches `7-00` (86 rooms, 114 commands, 0 memory retained after session end). |
+| Done | Roadmap and playtest review | Gemini | Checked `RE_PLAY_ROADMAP.md` and `RE_PLAY_PLAYTEST.md` against code and disc runs; ticked verified disc-backed store lines and updated command-status / S5 notes (visual/feel lines kept open for human playtest). |
+| Done | Old failing mod tests | Gemini | All 6 pass (`mod-import`, `mod-weapon-view`, `mod-skin-build`, `mod-import-flow`, `mod-skin-texture`, and `mod-ff7-model` 3× in a row). Importer, wardrobe test, and FF7/RE2 reader fixes only. |
+| Done | Licker and adult G tests | Gemini | Both `tests/re2_rpd_licker.py` and `tests/re2_adult_g_offspring.py` pass end-to-end. |
+| Done | Room walk on RE2 disc 2 | Gemini | Walked all 127 Claire rooms across stages 1–7 in headless `parasite-eve-pc`: 0 crashes (`3-07`, `5-06` refused cleanly for no free floor in camera 0; `7-05` has no `.BSS` on disc). Noted 4 rooms with skipped/over-budget scripts (`1-03`, `3-05`, `4-04`, `6-05`). |
+| Done | Full `mod-*` sweep | Claude | 135 of 139 passed in one sweep on `feat/re-play-gemini`; the other four (`mod-rdt`, `mod-weapon-view`, `mod-skin-build`, `mod-import-flow`) pass after the fixes, rerun on their own with both RE2 discs set (see Verification). They failed on folders left by earlier runs with the other disc, and on reading disc 1 where they need Claire's. |
+| Done | `enemy_import_fights.py` RE2 modes | Claude | `--street` and `--rpd` pass. They now scan the disc first (`scan_re2`), escape by pressing Up to the menu's last entry (the test arsenal adds an Armor entry), and `--rpd` turns encounters off after its win. `--imported-room` now passes too (losing fixed, below). |
+| Done | Losing in an imported room | Claude | Aya can die in every fight `enemy_import_fights.py` starts (default, `--imported-room`, `--boss-forms`, `--street`, `--rpd`), and each loss reaches Game Over and the title. Three causes, fixed: zombies boxed each other out of reach, a PE fight over an RE2 room never finished its entry, and the picker missed a loss that went straight to the title (see the log). |
+| Done | Rooms that wouldn't open | Claude | Every RE2 room on both discs opens with Testing > Go to that room (125 each; 7-05 isn't on either disc, and no scenario's route reaches it). 3-07 (Claire A and B, from 2-12) and 5-06 (both B scenarios, door 2 of 5-03) are entered through a door or zone with a landing point, which never had the refusal; only the jump did. |
+| Done | Saves across a whole run | Claude | `test-mod-re-route` with `PE_TEST_RE_RELOAD=1` plays on from the room-entry checkpoint in every room and from a typewriter save in every typewriter room; Leon A, Claire A, Leon B and Claire B take the same route as without reloads and reach their endings. Fixed: the room-entry checkpoint (title > Last room) kept the room's visited bit, so its first-visit events were skipped on resume. Not covered: the title's Last room and Load from card driven in the game, and a save during a fight. |
+| Done | Scenario B routes | Claude | `test-mod-re-route` with `PE_TEST_RE_SCENARIO_B=1`: Leon B (disc 1) and Claire B (disc 2) reach the ending in 7-03, nothing kept after the session. The route marks fights won, so it covers scripts, not the Mr. X, Tyrant or train fights. |
+| P2 | Multi-game portability | Gemini, later | Expand provider/host contracts and fixtures as real integration needs arise. Keep game IDs, room numbers, coordinate conversions and script exceptions in their owning adapters. Start after the combat work settles. |
+
+Claude works in `mods/pe_re_play/` (battle, host, stage) and the renderer; Gemini in `tests/`, `mods/import/`,
+the wardrobe mods and `docs/`. Anyone who needs a file from the other's area says so in the log first.
+
+## Renderer findings
+
+**Fixed: Aya missing in every RE-Play fight.** Not only 4-0A: the opening
+street lost her too, about a second in, and walking brought her back. The battle
+loads its own entity bank (`Scene_LoadEntityTextures`, run each frame from
+`Entity_FrameUpdate`). That reads over the buffer bank 0's rows sit in and
+rewrites `bank_rows[0]`, while Aya keeps her pose, so her `actionData` pointed
+at whatever the new bank put there (a header of 128 bones on a 23-part model).
+A native fight sets a new pose straight after; an imported room's fight doesn't,
+and `Entity_SetAction` skips a pose she already has. `Scene_RebindActorRows`
+(`src/main/scene/room_load.c`) now moves each actor still on an old row to the
+new row of its mode. Captures of both Alligator routes, the opening street and
+a native M030 fight show her throughout.
+
+**Open — Aya's combat pose.** Leon and Claire's 4-0A room files agree on
+camera 2 and collision. RE2's GAME.C sets Ground to −1800 times the floor
+index. SCE1.C Pos_set writes the scripted Y and SUB.C Set_view uses the
+room eye and target. At the sampled player position the floor-0 collision
+is solid. Keep floor 1 at −1800. The new contact shadow projects onto that
+surface. Captures still show a folded player silhouette above the shadow,
+also in 5-07 and 7-02. Compare the player skeleton and root translations
+in combat modes 4 and 5 with the upright field pose. Check the pose before
+moving the camera or changing collision.
+
+Validate actual frames. A successful battle outcome alone cannot establish that
+the player model was visible. The roadmap records other boss routines as
+implemented, with visual defeat review and enemy pack version 22 rebuild still
+listed at its battle checkpoint.
+
+## Code ownership and contracts
+
+| Module | Responsibility |
+| --- | --- |
+| `mods/pe_re_play/pe_re_battle.c` and `.h` | Shared encounter membership, readiness, waiting and resolution |
+| `pe_re_battle_rules.h`, `pe_re_rules.c` | Provider contract and registry |
+| `pe_re_battle_re2.c` | RE2-specific eligibility, pursuit, tuning and scripted exceptions |
+| `re_host.h`, `hosts/pe1/` | Host capacity, actor lifecycle, simulation time and PE1 presentation |
+| `pe_re_session.c`, `pe_re_scd.c` | Room/session lifecycle and script interactions |
+| `tests/pe_mod_re_battle_test.c`, `tests/pe_re_host_stub_test.c` | Shared battle and host contract coverage |
+
+Keep one identity and one visible body per enemy. The host acknowledges actor
+readiness before targeting, damage or the engaged triangle is enabled. Only
+confirmed defeats grant rewards and persistent defeat flags. Preserve simulation
+pauses, escape protection, scripted boss exceptions and room-local generation
+identity. Use provider-owned tuning and movement geometry. Document assumptions
+when adding a capability.
+
+## Verification
+
+From the repository root, using the existing Linux build directory:
+
+```sh
+ninja -C build-linux -j8 parasite-eve-pc test-mod-re-battle test-mod-re-session test-re-host-stub
+ctest --test-dir build-linux -R '^(mod-re-(battle|host-stub|portability.*|hazards.*|session|config|esp|card)|mod-enemy-(pack|guess|build))$' --output-on-failure
+python3 -m unittest discover -s tests -p 'test_re_battle_capture.py'
+```
+
+At `62eaf38b8`, the executable built and 13 selected CTest cases and three
+Python capture tests passed in the existing worktree. Because the worktree
+contains other changes, rerun these in a clean integration checkout before
+claiming a release-ready result.
+
+RE2 discs: `PE_TEST_RE2_DISC` is disc 1 (Leon) and `PE_TEST_RE2_DISC2` disc 2
+(Claire). `mod-weapon-view`, `mod-skin-build` and `mod-import-flow` need Claire's
+disc and read `PE_TEST_RE2_DISC2`, else `PE_TEST_RE2_DISC`. Each disc holds one
+character's rooms, so a B scenario runs on its own character's disc: Leon B on
+disc 1 (`PE_TEST_RE_PLAYER=0`), Claire B on disc 2 (`PE_TEST_RE_PLAYER=1`), with
+`PE_TEST_RE_SCENARIO_B=1` for `test-mod-re-route`.
+
+The shared Git config has `core.autocrlf=true`: a checkout or branch switch in a
+worktree writes CRLF, which breaks `mod-re2-decomp` (it reads
+`tools/re2_command_status.tsv`). Use `git -c core.autocrlf=false` for checkouts,
+or rewrite the files Git reports as `w/crlf` against `i/lf`.
+
+For disc-backed captures, set `PE_TEST_DISC` and `PE_TEST_RE2_DISC` to local
+disc images available to the contributor, then run:
+
+```sh
+python3 tests/re2_alligator_canister.py build-linux/parasite-eve-pc /tmp/re-play-alligator-check --route both --capture
+```
+
+Compare matching PPM frames with `tests/re_battle_capture.py`. See the combat
+design for an example region comparison. Keep captures and disc images outside
+Git. Use distinct temporary output and build directories for concurrent runs.
+
+## Coordination log
+
+This log is for short, durable handoffs. When starting a task, record the
+contributor, branch or worktree, scope and current status. When handing it back,
+record the relevant commits, test outcomes, unresolved issues and next step.
+Keep the work queue and roadmap up to date with verified results. Where agents
+are working on different branches, share commit IDs so the integration owner
+can reconcile changes.
+
+| Date | Contributor | Scope | Status / next action |
+| --- | --- | --- | --- |
+| 2026-12-17 | Codex | Modular aggro, Phase 1 and Alligator visual checks | Checkpoint `62eaf38b8`. No active claim. Reproduce Aya visibility against updated integration base, then proceed through the queue. |
+| 2026-12-17 | Claude | Integration reconciliation | Merged combat branch `74c84141c` into `origin/feat/re-play` (`3d97ae4b7`). Two overlaps, both additions: the `PeRePlayApi` hooks keep `battle_player_state` first, then the combat ones (all callers check by `offsetof`). Built; mod tests pass except the 5 that failed before (mod-import, mod-weapon-view, mod-skin-build, mod-import-flow, mod-skin-texture; mod-ff7-model fails at times); capture tests pass. In game: both Alligator routes win and persist, typewriter save reloads, stages 1, 2, 4 and 6 open without a crash. Aya still missing in the 4-0A captures. No active claim. |
+| 2026-12-17 | Claude | Claim: Aya visibility in 4-0A, boss defeats, mixed combat, Claire's run | Takes the P0 from Codex's last entry. Working in `pe-re-play-integrate` on `feat/re-play`. Not started. |
+| 2026-12-17 | Gemini | Claim: roadmap review, old failing mod tests, Licker and adult G tests, disc 2 room walk | Assigned by the user; not started. Use your own worktree from `origin/feat/re-play`. |
+| 2026-12-17 | Gemini | Old failing mod tests, Licker/adult G tests, Disc 2 room walk, roadmap/playtest review | Branch `feat/re-play-gemini` in `pe-re-play-gemini` (from `origin/feat/re-play` `6f1c42c78`). Fixed all 6 mod tests: `mod-skin-texture` (use-after-free in `test_alloc`), `mod-import` (`pe_imp_world_types_register()`), `mod-weapon-view` (FF7 rigid 0-bone weapon header in `pe_src_ff7_weapon.c`, version 2), `mod-import-flow` (`pe_imp_add_disc_id` in `pe_src_re2_world.c` so `S???_???.??` doesn't claim non-RE2 discs), `mod-ff7-model` (`.path_key = 1` on `g_ff7_weapon_ps1` to stop `sources.json` collision with `g_ff7_battle_ps1`, 3/3 pass); `mod-skin-build` passes. Fixed `tests/re2_rpd_licker.py` (passes end-to-end). Updated `tests/re2_adult_g_offspring.py` for RE2 disc scan + disc-backed `room3030_patch.iso` fixture; EM28+EM27 now join in battle, but `start_fight` stalls in `pe_enemy_battle.c` (`the opening is still on`, `mode == 7`, `atb == 0`) — needs Claude's battle/host fix. Walked all 127 RE2 Disc 2 (Claire) rooms in headless `parasite-eve-pc` with 0 crashes (`3-07`, `5-06` no free floor; `7-05` no `.BSS`; `1-03` 5 over budget; `3-05`/`4-04`/`6-05` skipped `0x36`). Updated `RE_PLAY_PLAYTEST.md` and `RE_PLAY_ROADMAP.md`. No active claim; ready for integration. |
+| 2026-12-17 | Gemini | Follow-up: local re-import, 11-test real-disc sweep, `soundtable/enemyNN` test, `mod-re-route` Disc 1 | Same branch `feat/re-play-gemini`. Fresh local import into `~/.local/share/Parasite Eve` succeeded: all 6 local costume packs built (`dc1`, `ff7` 7/7, `ff8`, `re1`, `re2` including `em40`/`em48`/`em4a`, `re3`) and 100 FF7 weapons cataloged. 11/11 remaining importer/wardrobe tests pass on real discs (`mod-rdt`, `mod-re1`, `mod-re3`, `mod-re3-enemy`, `mod-ff8`, `mod-fit`, `mod-recognise`, `mod-skin-variant`, `mod-proportions`, `mod-wardrobe-menu`, `mod-collection`). Added synthetic + real-disc `soundtable/enemyNN` test in `pe_mod_import_test.c` (`8e2bfbf06`). Ran `test-mod-re-route` on RE2 Disc 1 (Leon A reached 7-00, 108 commands / 85 rooms, memory notes logged in `RE_PLAY_ROADMAP.md`). No active claim; ready for integration. |
+| 2026-12-18 | Gemini | Resolved `test-mod-re-route` memory-growth investigation | Same branch `feat/re-play-gemini`. Traced all reported session-end (414–562 KB) and per-room (`1-16`, `6-12`, `6-0A`, `4-0D`, HUNK `3-04`) growth in `test-mod-re-route` to `pe_imp_store.c`'s bounded thread-local catalog/disc-pool cache and 4-slot LRU `raw_cache` (up to 2 MB/slot) — zero actual session leaks. Added `pe_imp_catalog_cache_bytes()` in `mods/import/core/pe_imp.{h,c}` (`pe_imp_store.c`) and updated `tests/pe_re_route_test.c` to release the catalog cache before/after the session and subtract `pe_imp_catalog_cache_bytes()` on room entry. Both HUNK and full Leon A now report `no room kept more each time it was played` and `nothing kept after the session ended`. Verified 6/6 CTests (`mod-re-portability*`, `mod-re-raw-reads`, `mod-re-hazards*`, `mod-import`). No active claim; ready for integration. |
+| 2026-12-18 | Claude | Aya visibility | Fixed in `Scene_RebindActorRows`: a battle's entity bank left her on stale animation rows in every RE-Play fight. Checked by captures (both Alligator routes, opening street, native M030), both Alligator routes' test, a typewriter save and reload, and the fast tests (only the failures known before: Gemini's five mod tests, mod-ff7-model at times, original-gpu-hd-coverage). Long `original-game-*` replays only partly run: five passed, four timed out with the machine overloaded, not rerun. Found her height in 4-0A is wrong (open, mine). Claim stays on boss defeats, mixed combat and Claire's run; next: Claire's run past 4-0A. |
+| 2026-12-18 | Gemini | Claire's run past 4-0A, crow/boss defeats, Adult G, mixed combat | Branch `feat/re-play-gemini` (merged `origin/feat/re-play` `8071a7b59`). (1) `mods/pe_re_play/pe_re_session.c`: clear `PE_RE_FG_STOP` on room transition in `pe_re_session_enter` (matching RE2 `GAME.C ROOM_SWAP`); full Claire A continuous run on Disc 2 now passes `4-0A` and reaches `7-00` (86 rooms, 114 commands, 0 memory retained). (2) `mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c`: bind RE2 habits via `pe_bind_room_habit()` in `pe_join` as well as `pe_enemy_battle_join`; scale flying enemy swoop step in `pe_step_lift` to reach `aim_y` by `atk->hit`; ensure `pe_land_blow` sets `power >= def + 4` when `blow_damage > 0` so `Entity_ResolveDropTable` reaches `pe_on_hp_loss`. (3) `mods/pe_enemy_import/hosts/pe1/pe_enemy_import.c`: start manual Fight Picker battles in place for any `count > 0` in a paused imported room. Verified: `1-09` crow hit/defeat/lethal kill, `re2_alligator_canister.py --route both`, `re2_rpd_licker.py`, `re2_adult_g_offspring.py`, `1-00` mixed combat (2 beaten, 4 bystanders kept, control restored), 11/11 core CTests, 3/3 `test_re_battle_capture.py`. Leaving Aya's height in 4-0A to Claude. No active claim; ready for integration. |
+| 2026-12-18 | Codex | Integration, tunnel alignment and boss captures | Reconciling e31c89af8 with 8a7268649 in pe-re-play-integrate. |
+| 2026-12-18 | Codex | Local integration and boss captures | Merged Gemini e31c89af8 over Claude 8a7268649 in c4cbb3079. Fixes in 22ef6b670. Both 4-0A victories persisted on re-entry. The Alligator latches the entrance command one tick before move 6. Initial EM2A and EM2B habits were logged and rendered in temporary room fixtures using 5-07 cut 8 proc 2 and 7-02 B proc 7. The DEBUGSMG hit left one HP but native instant death bypassed the launcher. The fix clears that flag during the protected phase. Replay confirmed drop, pickup, firing, breakup, red flecks and victory. Mr. X was visible through combat and the fight returned to field. Review his full death animation separately. Local contact sheets are in ../re-play-captures-18. No full B campaign replay. The standalone route rerun was interrupted. Further script parity and the combat pose remain open. Local commits only per user. |
+| 2026-12-18 | Claude | Gemini's queue (Tests, Importer, Portability) | On `feat/re-play-gemini` in `pe-re-play-gemini`, after merging `origin/feat/re-play` (`8a7268649`). Mod sweep: 135/139, the other four pass after the fixes (rerun alone). Tests now empty their scratch folders (`tests/pe_test_tree.h`) and read Claire's disc from `PE_TEST_RE2_DISC2`. Fight modes: `--street`, `--rpd` and the native win/run/lose pass; `--imported-room` fails only at its last step (losing; open, see the work queue). Gemini's in-place start makes a picked fight in an imported room use all the room's zombies (six in 1-00, was five), and the lying one now gets up; the test expects that. Leon B and Claire B routes reach the ending. Portability not started: wait for the combat contracts Codex is changing. |
+| 2026-12-19 | Claude | Dying works; fights that froze | Branch `fix/re-play-death` from `origin/feat/re-play` `adc358575`. (1) `pe_enemy_battle.c`, `pe_walk_clear`: foes kept their whole body radius apart (250 + 250 PE units) but a zombie grabs from within about 170; three of 1-00's zombies boxed each other in 255 to 395 from Aya and none ever attacked. The spacing is now at most the walker's stop distance, so six can ring her (any source game). (2) `pe_re_stage.c`: a PE fight shown over an RE2 room (the picker's native fights there) treated Aya as settled when she paused before her entry run, put her on the room's walls, and a wall ended the run short: battle mode 7 forever. She now settles only once the battle clock runs. (3) `pe_enemy_import.c`: that Game Over goes straight to the title, whose frames send only `PE_HOOK_TITLE_FRAME`; the picker now listens there too. A normal RE2 encounter (opening street, one zombie) already reached Game Over. Verified: `enemy_import_fights.py` default, `--imported-room`, `--boss-forms`, `--street`, `--rpd`; `re2_alligator_canister.py --route both`; 20 core CTests (`mod-re-*` with `mod-re-route`, `mod-enemy-*`, `mod-re2-decomp`, `mod-rdt`, `mod-weapon-view`, `mod-import-flow`). Not done: every boss's loss and escape by hand; Codex's Mr. X and Tyrant fights were not rerun. No active claim. |
+| 2026-12-19 | Claude | Rooms that wouldn't open (3-07, 5-06, 7-05) | Same branch. The `test-mod-re-route` runs for all four scenarios show 3-07 on Claire's route (2-12, zone 2), 5-06 on both B routes (5-03, door 2), and 7-05 on none (no room file on either disc). Doors, zones and Continue place Aya at a landing point; only Testing > Go to that room placed her from camera 0, which assumed floor 0. 5-06 is on floor 11, its camera 0 high above, so no floor was found and the session stopped. `to_room` (`pe_re_play.c`) now tries camera 0, then a live doorway, in the camera that covers it, on the doorway's floor. Sweep of every room number on both discs: 125 rooms open on each, none refused (3-07, 4-02, 5-01, 5-06, 5-07 and 5-08 used a doorway). Captures of 5-06, 5-07 and 4-02 show Aya standing in the room. Verified: `enemy_import_fights.py --imported-room`, `re2_alligator_canister.py --route both`, `re2_rpd_licker.py`, `re2_adult_g_offspring.py`, 19 core CTests. `re2_b_finale.py` skipped (needs `PE_TEST_RE2_*_B_FIXTURE` saves). No active claim. |
+| 2026-12-19 | Claude | Saves across a whole run | Same branch. New `PE_TEST_RE_RELOAD` in `tests/pe_re_route_test.c` (`1`: every room; or room names): on a room's first visit it ends the session and resumes from the checkpoint made on the way in; in a typewriter room, before leaving, from a typewriter save (current state). First run: Claire A diverged after a reload in 1-01 (16 more rooms; later events and pickups shifted). Cause: `write_checkpoint` on a door, a jump or a new game encoded the progress after the room's scripts had run, and `load()` sets the room's visited bit right after them, so a resumed checkpoint skipped first-visit events. `PeReSession.entry` now keeps the progress she came in with (taken in `load()` before the scripts), `pe_re_save_encode_entry` saves it, and those checkpoints use it; typewriter saves still save the current state. After: all four scenarios match their runs without reloads (0 differing transitions; 74 to 97 checkpoint and 8 to 12 typewriter reloads each). The 4-bit floor in the save is enough (highest floor 11). Verified: `re2_rpd_licker.py` (native typewriter save and reload), `re2_alligator_canister.py --route both`, 19 core CTests. No active claim. |
+| 2026-12-19 | Claude | Tester guide | Same branch. New `docs/RE_PLAY_TESTER_GUIDE.md`, one page for alpha testers: what they need (their own PE and RE2 discs), setup (All mods, Import > Scan RE2, Play imported games > Title menu), controls, saving and getting unstuck, what to try, known issues (4-0A float and poses, partial scripts in 1-03/3-05/4-04/6-05, music after a load, untuned combat, mirrors and scrolls), and how to send a bug report. Linked from `RE_PLAY_PLAYTEST.md`. Menu names checked against `pe_re_play_mod.c` and `pe_re_play.c`. Update its known-issues list as those land. |

@@ -8,6 +8,9 @@
 #include "pe1/menu_inventory.h"
 #include "pe1/menu_scroll_cursor.h"
 #include "pe1/menu_widget.h"
+#ifdef PE_MODS
+#include "pe1/memcard.h"
+#endif
 #include "pe1/psyq_cd.h"
 #include "pe1/psyq_gpu.h"
 #include "pe1/text.h"
@@ -436,6 +439,14 @@ void MenuWidget_UpdateAndDraw(void) {
             int enabled;
             int extra;
 
+#ifdef PE_MODS
+            /* RE-Play draws RE2's save screen in these boxes' place. They are still drawn, into a list
+             * nothing displays: drawing is also what finds the rows that can be picked (cell_mask) and
+             * moves the scrolling on, and without it no button works. */
+            unsigned int *shown = g_DrawOrderingTableEntry;
+            static RenderNativeTag hidden;
+            if (node->mode == 1 && Menu_Re2CardHidesNode(node)) g_DrawOrderingTableEntry = (unsigned int *)&hidden;
+#endif
             if (node->mode == 1 && node->cursor_y == 0) {
                 if (node->disabled != 0) {
                     enabled = 0;
@@ -460,6 +471,9 @@ void MenuWidget_UpdateAndDraw(void) {
                 g_DrawTextDimmed = node->draw_state;
                 Draw_AllocColorGradient(node->grid_width, node->visible_rows, node->appearance.gradientPoints, node->cursor_x);
             }
+#ifdef PE_MODS
+            g_DrawOrderingTableEntry = shown;
+#endif
             node = node->next;
         } while (node != 0);
     }

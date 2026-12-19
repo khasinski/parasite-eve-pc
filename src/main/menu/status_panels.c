@@ -1,6 +1,9 @@
 #include "pe1/geom_state.h"
 #include "pe1/pe_image.h"
 #include "pe_hooks.h"
+#ifdef PE_MODS
+#include "../../../mods/host/pe_gametext.h"
+#endif
 #include "common.h"
 #include "pe1/aya.h"
 #include "pe1/battle_cmd.h"
@@ -335,7 +338,7 @@ int Menu_CheckItemAffordable(int actionId)
                 category = weapon->kind < 19 ? 0 : weapon->kind - 18;
             }
             if (category == 1 || category == 3) {
-                int ammo = Inv_GetWeaponCategoryAmmoBase(category - 1);
+                int ammo = Inv_GetWeaponAmmoBase(weapon, category - 1);
                 enabled &= weapon->ammo + ammo > 0 ? 1 : 0;
             } else enabled = 0;
         }
@@ -388,6 +391,10 @@ void Menu_DrawSaveSlotEntry(s32 arg0) {
     slot = MemCard_GetSlot(g_MenuActiveWidget->selected_base - 0x25, index);
     if (slot != NULL) {
         state = slot->state;
+#ifdef PE_MODS
+        if (Menu_IsRe2CardLoad() && !MemCard_GetImportedLocation(g_MenuActiveWidget->selected_base - 0x25, index))
+            state = MEMCARD_SLOT_EMPTY;
+#endif
         switch (state) {
         case MEMCARD_SLOT_OCCUPIED:
             if (index == MenuWidget_GridCellIndex(g_MenuActiveWidget)) {
@@ -400,6 +407,18 @@ void Menu_DrawSaveSlotEntry(s32 arg0) {
                 Draw_OffsetCursor(2, 2);
             }
             Draw_OffsetCursor(2, 2);
+#ifdef PE_MODS
+            const char *location = MemCard_GetImportedLocation(g_MenuActiveWidget->selected_base - 0x25, index);
+            if (location) {
+                unsigned char text[32];
+                Draw_PrintRawText(pe_text_from_ascii(text, sizeof text, location));
+                Draw_OffsetCursor(PE_JAPAN ? 0x9E : 0xA2, 0);
+                Draw_PrintTextById(0x5A);
+                Draw_OffsetCursor(0x19, 0);
+                Draw_PrintNumberWidth2(index + 1);
+                return;
+            }
+#endif
             if (Save_GetMetadataWindowIndex() == 0) {
                 Draw_PrintRawText(slot->primaryTitle.text);
             } else {

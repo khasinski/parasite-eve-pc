@@ -7,12 +7,14 @@
 #include "common.h"
 #ifdef PE_PS5_GPU_NATIVE
 #include "pe1/dialogue_alpha.h"
+#include "pe1/entity_allocation.h"
 #endif
 #include "pe_hooks.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pe1/akao.h"
+#include "pe1/battle.h"
 #include "pe1/asset_tim.h"
 #include "pe1/boot_disc_check.h"
 #include "pe1/cdrom.h"
@@ -1638,6 +1640,8 @@ s32 Scene_InitEntityPlayer(s32 resume) {
         }
         {
             FieldActor *player = g_PlayerEntity;
+            /* Her actor may have been made with a smaller model than the one just loaded. */
+            if (!Entity_FitModelAllocation(player, player->model_state.model_header)) return -1;
             Render_SetupPlayerModel(&player->render_object, player->model_state.model_header,
                                     (u8 *)player->allocation_block + 2 * sizeof(RenderShadowQuad), 1);
             PeModelTextures_Player(&player->render_object,g_GameState.loaded_entity_bank);
@@ -1710,6 +1714,24 @@ int Scene_SetStoryDay(s32 storyDay) {
 }
 
 
+/* The rows just read replace bank 0's (the buffer they sit in was read over): an actor still playing an
+ * old row would read whatever the new bank put there. A battle's entity bank arrives while Aya keeps
+ * her pose (an imported room's fight sets none), and that pose then drew her nowhere. Each actor on one
+ * of the old rows takes the new row of its mode. */
+static void Scene_RebindActorRows(void *const old_rows[48]) {
+    BattleEntity *actor;
+    for (actor = (BattleEntity *)g_FieldActorListHead; actor != 0; actor = actor->next) {
+        unsigned mode = actor->actionMode;
+        RenderAnimationDataHeader *row;
+        if (actor->modelIndex != 0 || mode >= 48 || !actor->actionData || actor->actionData != old_rows[mode]) continue;
+        row = g_GameState.bank_rows[0][mode];
+        if (!row || row == (RenderAnimationDataHeader *)actor->actionData) continue;
+        actor->actionData = row;
+        actor->animLastFrame = row->frame_count ? row->frame_count - 1 : 0;
+        if ((u32)(actor->animFrame >> 16) > actor->animLastFrame) actor->animFrame = 0, actor->animPrev.fixed = 0;
+    }
+}
+
 /* Streams the area entity bank and rebuilds the scene render object. */
 int Scene_LoadEntityTextures(void)
 {
@@ -1729,6 +1751,7 @@ int Scene_LoadEntityTextures(void)
     int result;
     int sectorIndex;
     s8 *textureData;
+    void *old_rows[48];
 
     if (area - 10U >= 5)
         return 0;
@@ -1820,6 +1843,7 @@ retry:
         directory = SCENE_ASSET_AT(view, view->header.directoryOffset);
         firstRecord = SCENE_ASSET_AT(view, directory->bankRowEntries & 0x3fffff);
         i = 0;
+        memcpy(old_rows, state->bank_rows[0], sizeof old_rows);
         if (directory->bankRowEntries >> 22) {
             do {
                 state->bank_rows[0][firstRecord[i].source.bytes.id] = SCENE_ASSET_AT(view, firstRecord[i].source.offsetAndId & 0xffffff);
@@ -1827,6 +1851,7 @@ retry:
                 i++;
             } while (i < packed >> 22);
         }
+        Scene_RebindActorRows(old_rows);
         state->cd_range_read_mode = 0;
         for (i = 0; i < 3; i++)
             state->scene_object_tables[i] = 0;
@@ -1873,6 +1898,7 @@ retry:
         directory = SCENE_ASSET_AT(view, view->header.directoryOffset);
         firstRecord = SCENE_ASSET_AT(view, directory->bankRowEntries & 0x3fffff);
         i = 0;
+        memcpy(old_rows, state->bank_rows[0], sizeof old_rows);
         if (directory->bankRowEntries >> 22) {
             do {
                 state->bank_rows[0][firstRecord[i].source.bytes.id] = SCENE_ASSET_AT(view, firstRecord[i].source.offsetAndId & 0xffffff);
@@ -1880,6 +1906,7 @@ retry:
                 i++;
             } while (i < packed >> 22);
         }
+        Scene_RebindActorRows(old_rows);
         state->cd_range_read_mode = 0;
         for (i = 0; i < 3; i++)
             state->scene_object_tables[i] = 0;
@@ -1905,8 +1932,12 @@ retry:
         } else {
             model = state->scene_object_model;
         }
-        Render_SetupEntityPrims(&state->scene_object, model,
-            state->scene_object_work, 0x2C0, 0x80, 0, 0x1C2, 0, &textureData, 1);
+        {
+            PeHookHeldWeapon held = {model, state->scene_object_work, (g_GameStateFlags & 2) != 0};
+            PE_HOOK(PE_HOOK_HELD_WEAPON, &held);
+            Render_SetupEntityPrims(&state->scene_object, held.model,
+                held.packets, 0x2C0, 0x80, 0, 0x1C2, 0, &textureData, 1);
+        }
         if (state->scene_object.animation_source == 0 && g_PlayerEntity != 0) {
             state->scene_object.animation_source = &g_PlayerEntity->render_object;
             state->scene_object.animation_state = 3;
