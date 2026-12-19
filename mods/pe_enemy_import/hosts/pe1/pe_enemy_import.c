@@ -952,8 +952,9 @@ static int pe_on_random(void *ctx, void *user) {
     return 0;
 }
 
-/* Every drawn frame: after a Game Over the field frames stop with the trip still on, and the
- * game goes on to the title. */
+/* Every drawn frame, and every title frame: after a Game Over the field frames stop with the trip
+ * still on, and the game goes on to the title. The title draws without PE_HOOK_FRAME_DRAWN, and a
+ * Game Over need not clear the save first (one over an imported room's backdrop goes straight there). */
 static int pe_on_drawn(void *ctx, void *user) {
     (void)ctx; (void)user;
     if (s.state != PE_IDLE && ((unsigned)g_SceneDispatchToken == PE_TOKEN_TITLE || !pe_save_loaded())) {
@@ -1200,6 +1201,7 @@ static int enemy_import_init(void) {
     pe_hook_add(PE_HOOK_NEW_GAME, pe_on_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SAVE_READ, pe_on_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME_DRAWN, pe_on_drawn, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_TITLE_FRAME, pe_on_drawn, NULL, PE_PRIORITY_NORMAL, MOD_ID);
 
     static const char *const settings[] = { "Area", "Fight", "Imported enemy", "How many", "Room's enemies",
         "RE2 street encounters", "RE2 RPD encounters", "RE2 other encounters", "Reinforcement sound",

@@ -1945,8 +1945,10 @@ static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, double dist
 }
 
 /* Forward first, then two short diagonals. Use pack radii and host
- * coordinates so this works with any source game's walking actors. */
-static int pe_walk_clear(PeFoe *f, double angle, double step) {
+ * coordinates so this works with any source game's walking actors.
+ * The spacing is at most `stop`, the distance it stops at: at that spacing
+ * six can ring Aya, so wide bodies can't box each other out of reach. */
+static int pe_walk_clear(PeFoe *f, double angle, double step, double stop) {
     FieldActor *a = f->actor;
     const double x = a->pos_x / 65536.0, z = a->pos_z / 65536.0;
     const double dx = sin(angle) * step, dz = cos(angle) * step;
@@ -1958,7 +1960,8 @@ static int pe_walk_clear(PeFoe *f, double angle, double step) {
         for (int i = 0; i < s.foes; ++i) {
             const PeFoe *other = &s.foe[i];
             if (other == f || other->dead || other->lift || !other->resource || !pe_actor_live(other)) continue;
-            const double gap = f->resource->pack.radius + other->resource->pack.radius;
+            double gap = f->resource->pack.radius + other->resource->pack.radius;
+            if (stop > 0 && gap > stop) gap = stop;
             if (!pe_crowd_clear(x, z, sx, sz, other->actor->pos_x / 65536.0,
                                 other->actor->pos_z / 65536.0, gap)) {
                 clear = 0;
@@ -2264,7 +2267,7 @@ static void pe_foe_think(PeFoe *f) {
             a->base_x = a->pos_x;
             a->base_y = a->pos_y;
             a->base_z = a->pos_z;
-            const int role = pe_walk_clear(f, ang, step) ? PE_ANIM_WALK : PE_ANIM_IDLE;
+            const int role = pe_walk_clear(f, ang, step, reach * 0.8) ? PE_ANIM_WALK : PE_ANIM_IDLE;
             pe_set_anim(f, role, pack->role[role]);
         } else {
             pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);

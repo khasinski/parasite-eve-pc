@@ -27,6 +27,7 @@
 #include "pe_actor_texture_pages.h"
 #include "pe1/entity_frame_update.h"
 #include "pe1/battle_runtime.h"
+#include "pe1/battle_start.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
 #include "re_encounter_rooms.h"
@@ -1140,7 +1141,10 @@ static int on_camera(void *ctx, void *user) {
             shadows_off();                             /* joiners too, as they come */
             battle_angles();
             /* PE walks her to her battle place first (in a warped PE fight): follow her until she
-             * stands still, but never drag the anchor once the player is moving her with the pad. */
+             * stands still, but never drag the anchor once the player is moving her with the pad.
+             * Her entry run can pause before it starts; until the battle clock runs (it starts when
+             * the entry ends) she has not settled, or the room's walls would end the run short and
+             * the entry would wait for her forever. */
             if (s_backdrop.still < BACKDROP_SETTLE) {
                 const int pad_move = !(g_FieldMoveLock & 1) &&
                     ((g_FieldPadBits & (FIELD_PAD_UP | FIELD_PAD_DOWN | FIELD_PAD_LEFT | FIELD_PAD_RIGHT)) ||
@@ -1152,7 +1156,7 @@ static int on_camera(void *ctx, void *user) {
                     const double x = aya->pos_x / 65536.0, y = aya->pos_y / 65536.0, z = aya->pos_z / 65536.0;
                     const int moved = x != s_backdrop.anchor[0] || y != s_backdrop.anchor[1] || z != s_backdrop.anchor[2];
                     s_backdrop.anchor[0] = x, s_backdrop.anchor[1] = y, s_backdrop.anchor[2] = z;
-                    s_backdrop.still = moved ? 0 : s_backdrop.still + 1;
+                    s_backdrop.still = moved || !g_BattleFrameCounter ? 0 : s_backdrop.still + 1;
                 }
             }
             if (s_backdrop.still >= BACKDROP_SETTLE && s_walk.collision.count) {
