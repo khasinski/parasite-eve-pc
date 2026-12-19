@@ -54,7 +54,7 @@ typedef struct {
     int searched_at;                    /* progress when its pickups and item spots were last done */
     int typewriter, item_box;
     int nevent, event_zone[EVENTS], event_to[EVENTS];   /* examining zone event_zone took her to event_to */
-    int checkpointed;
+    int checkpointed, reloaded, typed_reload;
     int unfinished;                     /* a zone took her away before search was done here */
     int foes, fight;                    /* enemies still standing here (last visit); go and fight them (when stuck) */
     unsigned char door_variable[DOORS]; /* took her somewhere else than it says (an elevator): tried again when stuck */
@@ -63,7 +63,7 @@ static Room s_room[ROOMS];
 static int s_progress = 1;              /* goes up with each item taken or used: locked doors are retried */
 static int s_order;
 static unsigned char s_needed[256];     /* items a door or an item spot asked for: never put away */
-static int s_box_visits, s_saves, s_saved_box;
+static int s_box_visits, s_saves, s_saved_box, s_reloads, s_typed_reloads;
 static int s_box_item = -1, s_box_origin, s_box_return = -1;
 static int s_tried_use[256];            /* progress when a use left the item in the pocket */
 
@@ -891,6 +891,24 @@ static int run_game(const char *disc) {
             FILE *f = fopen(path, "wb");
             if (f) fwrite(bytes, 1, sizeof bytes, f), fclose(f);
         }
+        const char *reload = getenv("PE_TEST_RE_RELOAD");   /* "1": every room; else rooms by name ("3-0A 4-00") */
+        if (reload && *reload && !s_room[here].reloaded &&
+            (!strcmp(reload, "1") || strstr(reload, room_name(here, a, sizeof a)))) {
+            /* PE_TEST_RE_RELOAD: on each room's first visit, play on from the checkpoint made on the way
+             * in (as after the title's Last room), so the run's ending shows every one holds */
+            static uint8_t bytes[PE_RE_SAVE_SIZE];
+            PeReSaved saved;
+            char why[200] = "";
+            s_room[here].reloaded = 1;
+            pe_re_save_encode_entry(&s, 1, bytes);         /* as the game's checkpoint on the way in */
+            pe_re_session_end(&s);
+            CHECK(!pe_re_save_decode(bytes, &saved) && !pe_re_session_resume(&s, s_store, &saved, why, sizeof why));
+            if (s_fail) { fprintf(log, "  %s: reloading its save failed: %s\n", room_name(here, a, sizeof a), why); break; }
+            CHECK(key_of(&s) == here);
+            s_reloads++;
+            settle(&s, SETTLE);
+            if (key_of(&s) != here) continue;
+        }
         const int before = s_progress;
         search(&s, log);
         if (key_of(&s) != here) continue;                       /* a zone took her elsewhere: start over there */
@@ -995,6 +1013,23 @@ static int run_game(const char *disc) {
                         (unsigned)t.zone.sat, (unsigned)t.zone.floor, pe_re_scd_live(&s.run, t.at), (unsigned)t.at,
                         t.data[0], t.data[1], t.data[2], t.data[3]);
             }
+            continue;
+        }
+        if (reload && *reload && s_room[here].typewriter && !s_room[here].typed_reload &&
+            (!strcmp(reload, "1") || strstr(reload, room_name(here, a, sizeof a)))) {
+            /* PE_TEST_RE_RELOAD, in a room with a typewriter: about to leave, she saves there (as she is,
+             * a typewriter's save) and play goes on from it */
+            static uint8_t bytes[PE_RE_SAVE_SIZE];
+            PeReSaved saved;
+            char why[200] = "";
+            s_room[here].typed_reload = 1;
+            pe_re_save_encode(&s, 1, bytes);
+            pe_re_session_end(&s);
+            CHECK(!pe_re_save_decode(bytes, &saved) && !pe_re_session_resume(&s, s_store, &saved, why, sizeof why));
+            if (s_fail) { fprintf(log, "  %s: reloading its typewriter save failed: %s\n", room_name(here, a, sizeof a), why); break; }
+            CHECK(key_of(&s) == here);
+            s_typed_reloads++;
+            settle(&s, SETTLE);
             continue;
         }
         if (goal == here) {                                     /* try the next untried or retriable door here */
@@ -1121,6 +1156,7 @@ static int run_game(const char *disc) {
         snprintf(pocket + strlen(pocket), sizeof pocket - strlen(pocket), "%s%s (0x%02X)", i ? ", " : "", name,
                  (unsigned)s.progress.pocket[i].item);
     }
+    if (getenv("PE_TEST_RE_RELOAD")) printf("reloads: played on from a save in %d rooms, and from a typewriter save in %d\n", s_reloads, s_typed_reloads);
     if (ended >= 0) printf("ending: reached in %s\n", room_name(ended, a, sizeof a));
     else printf("ending: not reached\n");
     printf("route: %d rooms reached in %d moves, %d doors still locked, %d not set up by their scripts; pocket: %s; "

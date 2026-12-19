@@ -1526,11 +1526,13 @@ static void stop(void) {
 }
 
 static int s_checkpoint_key = -1;              /* the room last written, so a room is written once a visit */
-static void write_checkpoint(void) {
+/* at_entry: made on the way into a room, with the progress she came in with (a typewriter's: as it is) */
+static void write_checkpoint(int at_entry) {
     char path[1200];
     static uint8_t bytes[PE_RE_SAVE_SIZE];
     if (!s_playing || !s_session.game) return;
-    pe_re_save_encode(&s_session, 1, bytes);
+    if (at_entry) pe_re_save_encode_entry(&s_session, 1, bytes);
+    else pe_re_save_encode(&s_session, 1, bytes);
     checkpoint_path(path, sizeof path);
     FILE *f = fopen(path, "wb");
     if (!f) { pe_mod_log("pe_re_play", "checkpoint: can't write %s", path); return; }
@@ -1565,7 +1567,7 @@ static void start_room(void) {
     re_host()->set_masks(s_masks);
     re_host()->set_player_size(s_size);
     show_room(0);
-    write_checkpoint();
+    write_checkpoint(1);
 }
 
 static void advance_start(void) {
@@ -1660,7 +1662,7 @@ static void resume(void) {
     re_host()->set_masks(s_masks);
     re_host()->set_player_size(s_size);
     show_room(1);
-    write_checkpoint();
+    write_checkpoint(1);
 }
 
 enum { TITLE_NEW_0, TITLE_NEW_1, TITLE_NEW_2, TITLE_NEW_3, TITLE_CONTINUE, TITLE_LAST_ROOM, TITLE_LOAD_CARD, TITLE_BACK };
@@ -1961,7 +1963,7 @@ static int on_frame(void *ctx, void *user) {
             snprintf(s_status, sizeof s_status, "Not saved.");
         } else {
             if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);
-            write_checkpoint();
+            write_checkpoint(0);
             unsigned ribbons = 0;
             for (int i = 0; i < s_session.progress.held; ++i)
                 if (s_session.progress.pocket[i].item == PE_RE2_INK_RIBBON)
@@ -2003,7 +2005,7 @@ static int on_frame(void *ctx, void *user) {
         const PeReDoorStep door_step = pe_re_door_step();
         if (door_step == PE_RE_DOOR_SWAP) {
             show_room(1);
-            if (s_playing && (s_session.stage << 8 | s_session.room) != s_checkpoint_key) write_checkpoint();
+            if (s_playing && (s_session.stage << 8 | s_session.room) != s_checkpoint_key) write_checkpoint(1);
             if (s_playing && s_session.said[0]) say(s_session.said);
         }
         if (s_playing && door_step == PE_RE_DOOR_IDLE) report_enemies();
@@ -2069,7 +2071,7 @@ static int on_frame(void *ctx, void *user) {
     if (s_playing && script_change == PE_RE_CAMERA) show_cut();
     if (!s_playing || movie_frame()) return 0;
     /* a room entered some other way (a test jump): its checkpoint once she's placed */
-    if (re_host()->room_active() && (s_session.stage << 8 | s_session.room) != s_checkpoint_key) write_checkpoint();
+    if (re_host()->room_active() && (s_session.stage << 8 | s_session.room) != s_checkpoint_key) write_checkpoint(1);
     update_crash_note(0);
     if (s_report_pending && !re_host()->dialogue_busy() && !--s_report_pending) bug_report();
     sync_scene_controls();

@@ -24,10 +24,9 @@ static int game_number(const PeReGame *g) {
     return 0;
 }
 
-void pe_re_save_encode(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]) {
+static void encode(const PeReSession *s, const PeReProgress *p, int playing, uint8_t out[PE_RE_SAVE_SIZE]) {
     memset(out, 0, PE_RE_SAVE_SIZE);
     if (!s->game) return;
-    const PeReProgress *p = &s->progress;
     out[0] = (uint8_t)game_number(s->game), out[1] = (uint8_t)(playing != 0), out[2] = (uint8_t)s->player;
     out[3] = (uint8_t)s->stage, out[4] = (uint8_t)s->room, out[5] = (uint8_t)s->camera;
     put16(out + 6, (uint32_t)(s->facing & 4095) | (uint32_t)(s->floor & 15) << 12);
@@ -52,6 +51,14 @@ void pe_re_save_encode(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE
     put16(out + SAVES_AT, p->save_count);
     out[SAVES_AT + 2] = p->save_area;
     out[SAVES_AT + 3] = (uint8_t)(pe_re_flag(&p->flags, PE_RE_FG_STATUS, 1) != 0);   /* STAT_SCENARIO_B */
+}
+
+void pe_re_save_encode(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]) {
+    encode(s, &s->progress, playing, out);
+}
+
+void pe_re_save_encode_entry(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]) {
+    encode(s, &s->entry, playing, out);
 }
 
 int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {

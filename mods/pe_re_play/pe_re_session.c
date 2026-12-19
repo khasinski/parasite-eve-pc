@@ -528,6 +528,7 @@ static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room
     if (s->entry_bgm_overridden) s->entry_bgm = s->bgm_override[bgm_index];
     ++s->room_loads;
     s->progress.item_group = stage >= 4 ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM;   /* Item_flg2 from stage 5 on */
+    s->entry = s->progress;
     const int map_bit = pe_re_map_bit(stage, room);
     s->first_visit = map_bit >= 0 && !pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit);
     const PeReScdHost host = host_of(s);

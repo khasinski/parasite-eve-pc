@@ -37,6 +37,9 @@ typedef struct {
 
 /* `s` (its game NULL: nothing) into `out`; `playing`: the session is on. */
 void pe_re_save_encode(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]);
+/* The same, with the progress she came into the room with (PeReSession.entry), for a checkpoint made on
+ * the way in: resumed, the room's scripts run as they did then, its first-visit events too. */
+void pe_re_save_encode_entry(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]);
 /* 0, or -1 if the bytes don't make sense (an unknown game, a pocket count past its end). */
 int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out);
 /* Raw checkpoint files carry no version header. Accept only complete known layouts. */
