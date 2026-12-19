@@ -52,7 +52,7 @@ static int init(void)
     pe_menu_register_action("Testing", "Go to the next event zone", "Puts Aya where the room's events start (examined: press Cross), one after another.", controls->to_event);
     pe_menu_register_int("Testing", "Stage", "The room to jump to: its stage.", controls->jump_stage, 1, 7, 1);
     pe_menu_register_int("Testing", "Room", "The room to jump to: its number in the stage (1-05 is 5).", controls->jump_room, 0, 63, 1);
-    pe_menu_register_action("Testing", "Go to that room", "Jumps there, camera 0, keeping what's been picked up.", controls->to_room);
+    pe_menu_register_action("Testing", "Go to that room", "Jumps there, keeping what's been picked up: camera 0, or a doorway where camera 0 shows no floor.", controls->to_room);
     pe_menu_register_int("Testing", "Door", "A door of this room by its number (0 first), for Go to that door.", controls->door_pick, 0, 31, 1);
     pe_menu_register_action("Testing", "Go to that door", "Puts Aya in that doorway (or the next one the scripts set up).", controls->to_that_door);
     pe_menu_register_action(0, "Refresh the list", "Looks for games imported since the game started.", controls->refresh);

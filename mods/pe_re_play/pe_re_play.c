@@ -1314,6 +1314,8 @@ static void apply_collision(int all) {
     s_session.run.sca_changed = 0;
 }
 
+static void room_shown(void);
+
 static void show_room(int place) {
     char room[PE_IMP_ID_MAX], why[200] = "";
     pe_re_room_id(s_session.game->game, s_session.stage, s_session.room, room, sizeof room);
@@ -1328,6 +1330,10 @@ static void show_room(int place) {
         pe_re_music_stop();
         return;
     }
+    room_shown();
+}
+
+static void room_shown(void) {
     re_host()->player_pose(&s_session.x, &s_session.z, &s_session.facing);
     apply_collision(1);
     sync_scene_controls();
@@ -2351,7 +2357,33 @@ static void to_room(void) {
     pe_re_door_cancel();
     s_room_reported = 0;
     re_host()->set_placements(NULL, 0);
-    show_room(0);
+    /* Camera 0 first, Aya where its view meets the floor. Some rooms' camera 0 shows no floor she can
+     * stand on (5-06's looks down from high above): then she stands in a doorway the scripts have set
+     * up, in the camera that covers it, as a door would bring her in. */
+    char room[PE_IMP_ID_MAX], why2[200] = "";
+    pe_re_room_id(s_session.game->game, s_session.stage, s_session.room, room, sizeof room);
+    if (!re_host()->show_room(room, s_session.logic, pe_re_session_picture_camera(&s_session), s_session.floor, 0,
+                              s_session.x, s_session.z, s_session.facing, why2, sizeof why2)) {
+        room_shown();
+        return;
+    }
+    uint32_t doors = 0;
+    pe_imp_logic_section(s_session.logic, PE_IMP_LOGIC_DOOR, &doors, NULL);
+    for (uint32_t i = 0; i < doors; i++) {
+        PeImpDoor d;
+        if (pe_imp_logic_door(s_session.logic, i, &d) || !pe_re_scd_live(&s_session.run, d.at) ||
+            pe_re_zone_kind(&s_session.run, d.zone.id, d.zone.sce, NULL) != d.zone.sce) continue;
+        double x = 0, z = 0;
+        for (int c = 0; c < 4; c++) x += d.zone.x[c] / 4.0, z += d.zone.z[c] / 4.0;
+        if (!(d.zone.floor & 0x80)) s_session.floor = d.zone.floor;
+        s_session.x = x, s_session.z = z;
+        s_session.camera = pe_re_camera_at_run(s_session.logic, &s_session.run, s_session.camera, s_session.floor, x, z);
+        pe_mod_log(MOD_ID, "go to room %x-%02X: %s; at door %u, camera %d", (unsigned)s_session.stage + 1,
+                   (unsigned)s_session.room, why2, (unsigned)i, s_session.camera);
+        show_room(1);
+        return;
+    }
+    show_room(0);   /* no doorway either: says why it stopped */
 }
 
 static void refresh(void) { s_listed = 0; list_games(); }
