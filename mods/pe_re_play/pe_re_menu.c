@@ -1,0 +1,597 @@
+#include "pe_re_menu.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static void clear_event(PeReMenuEvent *ev) {
+    if (ev) memset(ev, 0, sizeof *ev);
+}
+
+static void emit_event(PeReMenuEvent *ev, PeReMenuEventKind kind, uint32_t param, const char *text) {
+    if (!ev) return;
+    ev->kind = kind;
+    ev->param = param;
+    snprintf(ev->text, sizeof ev->text, "%s", text ? text : "");
+}
+
+static PeReMenuLayer *top_layer(PeReMenu *m) {
+    return m && m->depth > 0 ? &m->stack[m->depth - 1] : NULL;
+}
+
+static const PeReMenuLayer *top_layer_c(const PeReMenu *m) {
+    return m && m->depth > 0 ? &m->stack[m->depth - 1] : NULL;
+}
+
+static int push_layer(PeReMenu *m, PeReMenuLayer layer) {
+    if (!m || m->depth >= PE_RE_MENU_STACK_MAX) return -1;
+    m->stack[m->depth++] = layer;
+    return 0;
+}
+
+static void format_entry_label(const PeReInvEntry *e, const char *prefix, char *out, size_t n) {
+    if (e->unlimited) snprintf(out, n, "%s%s (endless)", prefix, e->name);
+    else if (e->count > 1) snprintf(out, n, "%s%s x%u", prefix, e->name, (unsigned)e->count);
+    else snprintf(out, n, "%s%s", prefix, e->name);
+}
+
+static const char *who_plays(const PeReSession *s) {
+    if (!s) return "Player";
+    if (s->player_id == 12) return "HUNK";
+    return s->player ? "Claire" : "Leon";
+}
+
+void pe_re_menu_init(PeReMenu *m) {
+    if (m) memset(m, 0, sizeof *m);
+}
+
+void pe_re_menu_close_all(PeReMenu *m) {
+    if (m) m->depth = 0;
+}
+
+int pe_re_menu_active(const PeReMenu *m) {
+    return m && m->depth > 0;
+}
+
+PeReScreenKind pe_re_menu_screen(const PeReMenu *m) {
+    const PeReMenuLayer *l = top_layer_c(m);
+    return l ? l->screen : PE_RE_SCREEN_NONE;
+}
+
+static void open_root(PeReMenu *m, PeReMenuLayer layer) {
+    if (!m) return;
+    m->depth = 0;
+    push_layer(m, layer);
+}
+
+void pe_re_menu_open_status(PeReMenu *m, int tab) {
+    open_root(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_STATUS, .active_tab = tab});
+}
+
+void pe_re_menu_open_item_box(PeReMenu *m) {
+    open_root(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_ITEM_BOX});
+}
+
+void pe_re_menu_open_key_picker(PeReMenu *m) {
+    open_root(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_KEY_PICKER});
+}
+
+void pe_re_menu_open_map(PeReMenu *m, uint32_t stage) {
+    open_root(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_MAP, .param = stage});
+}
+
+void pe_re_menu_open_pause(PeReMenu *m) {
+    open_root(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_PAUSE});
+}
+
+static void add_row(PeReUiFrame *f, PeReUiRow row) {
+    if (f->row_count < PE_RE_MENU_ROWS_MAX) f->rows[f->row_count++] = row;
+}
+
+static void build_status_frame(const PeReMenuLayer *l, const PeReInvState *inv, const PeReSession *s,
+                               const PeReItemRules *rules, const PeReMenuHostInfo *host, PeReUiFrame *f) {
+    PeReInvEntry pocket[PE_RE_POCKET_MAX];
+    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    snprintf(f->title, sizeof f->title, "Status: %s  %d/%d", who_plays(s), f->slots_used, f->slots_max);
+    snprintf(f->hint, sizeof f->hint, "Cross: Select   Circle: Close");
+    for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
+        PeReUiRow row = {
+            .action = PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS,
+            .ref = pocket[i].ref,
+            .item = pocket[i].item,
+            .count = pocket[i].count,
+            .pane = 0,
+            .category = pocket[i].category,
+            .width = pocket[i].width,
+            .enabled = 1,
+            .badge = pocket[i].can_combine ? 2 : 0,
+        };
+        format_entry_label(&pocket[i], "", row.label, sizeof row.label);
+        add_row(f, row);
+    }
+    if (host && host->rounds) {
+        for (int r = 0; r < host->round_count; r++) {
+            char name[48];
+            pe_re_item_name(s->items, host->rounds[r].item, name, sizeof name);
+            PeReUiRow row = {
+                .action = PE_RE_MENU_ACT_OPEN_ROUND_ACTIONS,
+                .param = host->rounds[r].item,
+                .item = host->rounds[r].item,
+                .count = host->rounds[r].count,
+                .pane = 0,
+                .category = PE_RE_CAT_AMMO,
+                .width = 1,
+                .enabled = 1,
+                .badge = host->rounds[r].loaded ? 1 : 0,
+            };
+            snprintf(row.label, sizeof row.label, "%s x%u%s", name, (unsigned)host->rounds[r].count,
+                     host->rounds[r].loaded ? " (loaded)" : "");
+            add_row(f, row);
+        }
+    }
+    PeReUiRow map_row = {
+        .action = PE_RE_MENU_ACT_OPEN_MAP,
+        .param = s->stage,
+        .pane = 0,
+        .enabled = 1,
+    };
+    snprintf(map_row.label, sizeof map_row.label, "Map (Stage %u)", (unsigned)s->stage + 1);
+    add_row(f, map_row);
+    (void)l;
+}
+
+static void build_item_actions_frame(const PeReMenuLayer *l, const PeReInvState *inv, const PeReSession *s,
+                                     const PeReItemRules *rules, PeReUiFrame *f) {
+    PeReInvEntry pocket[PE_RE_POCKET_MAX];
+    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    const PeReInvEntry *sel = NULL;
+    for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++)
+        if (pocket[i].ref.entry_key == l->focus_ref.entry_key) { sel = &pocket[i]; break; }
+    if (!sel) {
+        snprintf(f->title, sizeof f->title, "Item");
+        add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_BACK, .enabled = 1, .label = "Back"});
+        return;
+    }
+    format_entry_label(sel, "", f->title, sizeof f->title);
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_USE_ITEM, .ref = sel->ref, .item = sel->item, .enabled = 1, .label = "Use"});
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_OPEN_COMBINE, .ref = sel->ref, .item = sel->item, .enabled = 1,
+                           .badge = sel->can_combine ? 2 : 0, .label = "Combine"});
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_CHECK_ITEM, .ref = sel->ref, .item = sel->item, .enabled = 1, .label = "Check"});
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_BACK, .enabled = 1, .label = "Back"});
+}
+
+static void build_round_actions_frame(const PeReMenuLayer *l, const PeReSession *s,
+                                      const PeReMenuHostInfo *host, PeReUiFrame *f) {
+    char name[48];
+    pe_re_item_name(s->items, (uint16_t)l->param, name, sizeof name);
+    snprintf(f->title, sizeof f->title, "%s", name);
+    if (host && host->rounds) {
+        for (int r = 0; r < host->round_count; r++)
+            if (host->rounds[r].item == l->param)
+                snprintf(f->title, sizeof f->title, "%s x%u%s", name, (unsigned)host->rounds[r].count,
+                         host->rounds[r].loaded ? " (loaded)" : "");
+    }
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_LOAD_ROUND, .param = l->param, .item = (uint16_t)l->param, .enabled = 1, .label = "Use"});
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_CHECK_ROUND, .param = l->param, .item = (uint16_t)l->param, .enabled = 1, .label = "Check"});
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_BACK, .enabled = 1, .label = "Back"});
+}
+
+static void build_combine_frame(const PeReMenuLayer *l, const PeReInvState *inv, const PeReSession *s,
+                                const PeReItemRules *rules, PeReUiFrame *f) {
+    PeReInvEntry pocket[PE_RE_POCKET_MAX];
+    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    uint16_t src_item = 0;
+    for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++)
+        if (pocket[i].ref.entry_key == l->focus_ref.entry_key) { src_item = pocket[i].item; break; }
+    snprintf(f->title, sizeof f->title, "Combine");
+    for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
+        if (pocket[i].ref.entry_key == l->focus_ref.entry_key) continue;
+        const int mixes = rules && rules->combine_recipe && src_item && rules->combine_recipe(src_item, pocket[i].item);
+        PeReUiRow row = {
+            .action = PE_RE_MENU_ACT_COMBINE_WITH,
+            .ref = pocket[i].ref,
+            .item = pocket[i].item,
+            .count = pocket[i].count,
+            .category = pocket[i].category,
+            .width = pocket[i].width,
+            .enabled = 1,
+            .badge = mixes ? 2 : 0,
+        };
+        format_entry_label(&pocket[i], "With ", row.label, sizeof row.label);
+        add_row(f, row);
+    }
+}
+
+static void build_item_box_frame(const PeReInvState *inv, const PeReSession *s,
+                                 const PeReItemRules *rules, PeReUiFrame *f) {
+    PeReInvEntry pocket[PE_RE_POCKET_MAX], boxed[PE_RE_BOX_MAX];
+    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    const int nb = pe_re_inv_list_box(inv, s, rules, boxed, PE_RE_BOX_MAX);
+    snprintf(f->title, sizeof f->title, "Item box (%d/%d | Box %d/%d)",
+             f->slots_used, f->slots_max, f->box_used, f->box_max);
+    snprintf(f->hint, sizeof f->hint, "Cross: Transfer   Circle: Close");
+    for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
+        PeReUiRow row = {
+            .action = PE_RE_MENU_ACT_BOX_PUT,
+            .ref = pocket[i].ref,
+            .item = pocket[i].item,
+            .count = pocket[i].count,
+            .pane = 0,
+            .category = pocket[i].category,
+            .width = pocket[i].width,
+            .enabled = pocket[i].can_store,
+        };
+        format_entry_label(&pocket[i], "Put in: ", row.label, sizeof row.label);
+        add_row(f, row);
+    }
+    for (int i = 0; i < nb && i < PE_RE_BOX_MAX; i++) {
+        PeReUiRow row = {
+            .action = PE_RE_MENU_ACT_BOX_TAKE,
+            .ref = boxed[i].ref,
+            .item = boxed[i].item,
+            .count = boxed[i].count,
+            .pane = 1,
+            .category = boxed[i].category,
+            .width = boxed[i].width,
+            .enabled = boxed[i].can_withdraw,
+        };
+        format_entry_label(&boxed[i], "Take out: ", row.label, sizeof row.label);
+        add_row(f, row);
+    }
+}
+
+/* Contextual key-item picker: puts KEY/UPGRADE items first, then everything else so no legitimate
+ * script input is ever hidden while key items are immediately surfaced at the top. */
+static void build_key_picker_frame(const PeReInvState *inv, const PeReSession *s,
+                                   const PeReItemRules *rules, PeReUiFrame *f) {
+    PeReInvEntry pocket[PE_RE_POCKET_MAX];
+    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    snprintf(f->title, sizeof f->title, "Use which item?");
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
+            const int is_key = (pocket[i].category == PE_RE_CAT_KEY || pocket[i].category == PE_RE_CAT_UPGRADE);
+            if ((pass == 0 && !is_key) || (pass == 1 && is_key)) continue;
+            PeReUiRow row = {
+                .action = PE_RE_MENU_ACT_USE_ITEM,
+                .ref = pocket[i].ref,
+                .item = pocket[i].item,
+                .count = pocket[i].count,
+                .category = pocket[i].category,
+                .width = pocket[i].width,
+                .enabled = 1,
+            };
+            format_entry_label(&pocket[i], "", row.label, sizeof row.label);
+            add_row(f, row);
+        }
+    }
+}
+
+static void build_map_frame(const PeReMenuLayer *l, const PeReSession *s,
+                            const PeReItemRules *rules, PeReUiFrame *f) {
+    const uint32_t stage = l->param < 7 ? l->param : s->stage;
+    const int visited = pe_re_session_stage_visited_count(s, stage);
+    const char *sname = rules && rules->stage_name ? rules->stage_name(stage) : "Area";
+    snprintf(f->title, sizeof f->title, "Map: Stage %u - %s (%d)", (unsigned)stage + 1, sname, visited);
+    {
+        PeReUiRow row = {.action = PE_RE_MENU_ACT_MAP_SUMMARY, .param = stage, .enabled = 1};
+        snprintf(row.label, sizeof row.label, "Room list (Stage %u)", (unsigned)stage + 1);
+        add_row(f, row);
+    }
+    if (stage == s->stage && s->logic) {
+        uint32_t ndoors = 0;
+        if (pe_imp_logic_section(s->logic, PE_IMP_LOGIC_DOOR, &ndoors, NULL)) {
+            uint16_t seen[16];
+            int nseen = 0;
+            for (uint32_t i = 0; i < ndoors && nseen < 16; i++) {
+                PeImpDoor d;
+                if (pe_imp_logic_door(s->logic, i, &d)) continue;
+                if (!pe_re_scd_live(&s->run, d.at) ||
+                    pe_re_zone_kind(&s->run, d.zone.id, d.zone.sce, NULL) != d.zone.sce) continue;
+                const uint16_t key = (uint16_t)((d.stage << 8) | d.room);
+                int dup = 0;
+                for (int j = 0; j < nseen; j++) if (seen[j] == key) { dup = 1; break; }
+                if (dup) continue;
+                seen[nseen++] = key;
+                const int vis = pe_re_session_room_visited(s, d.stage, d.room);
+                PeReUiRow row = {.action = PE_RE_MENU_ACT_MAP_EXIT, .param = key, .enabled = 1};
+                snprintf(row.label, sizeof row.label, "Exit -> %x-%02X (%s)",
+                         (unsigned)d.stage + 1, (unsigned)d.room, vis ? "visited" : "new");
+                add_row(f, row);
+            }
+        }
+    }
+    for (uint32_t st = 0; st < 7; st++) {
+        if (st == stage) continue;
+        const int cnt = pe_re_session_stage_visited_count(s, st);
+        if (!cnt) continue;
+        PeReUiRow row = {.action = PE_RE_MENU_ACT_MAP_STAGE, .param = st, .enabled = 1};
+        snprintf(row.label, sizeof row.label, "Stage %u (%d visited)", (unsigned)st + 1, cnt);
+        add_row(f, row);
+    }
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_BACK, .enabled = 1, .label = "Back"});
+}
+
+static void build_pause_frame(const PeReMenuHostInfo *host, PeReUiFrame *f) {
+    const char *hname = host && host->host_name && host->host_name[0] ? host->host_name : "the host game";
+    snprintf(f->title, sizeof f->title, "Paused");
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_PAUSE_RESUME, .enabled = 1, .label = "Resume"});
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_PAUSE_UNSTICK, .enabled = 1, .label = "Unstick scene"});
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_PAUSE_LAST_ROOM, .enabled = 1, .label = "Back to last room"});
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_PAUSE_TITLE, .enabled = 1, .label = "Title menu"});
+    {
+        PeReUiRow back = {.action = PE_RE_MENU_ACT_PAUSE_QUIT, .enabled = 1};
+        snprintf(back.label, sizeof back.label, "Back to %s", hname);
+        add_row(f, back);
+    }
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_PAUSE_REPORT, .enabled = 1, .label = "Write a bug report"});
+}
+
+void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const PeReSession *s,
+                            const PeReItemRules *rules, const PeReMenuHostInfo *host, PeReUiFrame *out) {
+    if (!out) return;
+    memset(out, 0, sizeof *out);
+    const PeReMenuLayer *l = top_layer_c(m);
+    if (!l || !s || !inv) return;
+    out->screen = l->screen;
+    out->revision = inv->revision;
+    out->active_tab = l->active_tab;
+    out->active_pane = l->active_pane;
+    out->slots_used = pe_re_inv_slots_used(&s->progress, rules);
+    out->slots_max = pe_re_inv_slots_max(&s->progress, s->player, rules);
+    out->box_used = s->progress.boxed;
+    out->box_max = rules && rules->box_slots > 0 ? rules->box_slots : PE_RE_BOX_MAX;
+
+    switch (l->screen) {
+    case PE_RE_SCREEN_STATUS:        build_status_frame(l, inv, s, rules, host, out); break;
+    case PE_RE_SCREEN_ITEM_ACTIONS:  build_item_actions_frame(l, inv, s, rules, out); break;
+    case PE_RE_SCREEN_ROUND_ACTIONS: build_round_actions_frame(l, s, host, out); break;
+    case PE_RE_SCREEN_COMBINE:       build_combine_frame(l, inv, s, rules, out); break;
+    case PE_RE_SCREEN_ITEM_BOX:      build_item_box_frame(inv, s, rules, out); break;
+    case PE_RE_SCREEN_KEY_PICKER:    build_key_picker_frame(inv, s, rules, out); break;
+    case PE_RE_SCREEN_MAP:           build_map_frame(l, s, rules, out); break;
+    case PE_RE_SCREEN_PAUSE:         build_pause_frame(host, out); break;
+    default: break;
+    }
+
+    int cursor = l->cursor;
+    if (cursor >= out->row_count) cursor = out->row_count > 0 ? out->row_count - 1 : 0;
+    if (cursor < 0) cursor = 0;
+    out->cursor = cursor;
+    out->page = l->page;
+}
+
+void pe_re_menu_move(PeReMenu *m, int delta, int row_count) {
+    PeReMenuLayer *l = top_layer(m);
+    if (!l || row_count <= 0) return;
+    int next = l->cursor + delta;
+    while (next < 0) next += row_count;
+    l->cursor = next % row_count;
+}
+
+void pe_re_menu_switch_pane(PeReMenu *m, int pane) {
+    PeReMenuLayer *l = top_layer(m);
+    if (!l) return;
+    l->active_pane = pane ? 1 : 0;
+}
+
+void pe_re_menu_cancel(PeReMenu *m, PeReMenuEvent *ev) {
+    clear_event(ev);
+    if (!m || m->depth <= 0) return;
+    m->depth--;
+    if (m->depth == 0) emit_event(ev, PE_RE_MENU_EV_CLOSED, 0, "");
+}
+
+void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
+                       const PeReItemRules *rules, const PeReMenuHostInfo *host,
+                       int row_index, PeReMenuEvent *ev) {
+    clear_event(ev);
+    PeReMenuLayer *l = top_layer(m);
+    if (!l || !inv || !s) return;
+    PeReUiFrame f;
+    pe_re_menu_build_frame(m, inv, s, rules, host, &f);
+    if (row_index < 0 || row_index >= f.row_count) return;
+    l->cursor = row_index;
+    const PeReUiRow *row = &f.rows[row_index];
+
+    switch (row->action) {
+    case PE_RE_MENU_ACT_BACK:
+        pe_re_menu_cancel(m, ev);
+        return;
+    case PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS:
+        push_layer(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_ITEM_ACTIONS, .focus_ref = row->ref});
+        return;
+    case PE_RE_MENU_ACT_OPEN_ROUND_ACTIONS:
+        push_layer(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_ROUND_ACTIONS, .param = row->param});
+        return;
+    case PE_RE_MENU_ACT_OPEN_COMBINE: {
+        PeReInvEntry pocket[PE_RE_POCKET_MAX];
+        const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+        if (np <= 1) {
+            m->depth = 0;
+            emit_event(ev, PE_RE_MENU_EV_SAY, 0, "There's nothing to combine it with.");
+            return;
+        }
+        push_layer(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_COMBINE, .focus_ref = row->ref});
+        return;
+    }
+    case PE_RE_MENU_ACT_OPEN_MAP:
+        push_layer(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_MAP, .param = row->param});
+        return;
+    case PE_RE_MENU_ACT_USE_ITEM: {
+        char msg[160] = "";
+        const PeReInvResult res = pe_re_inv_use(inv, s, rules, row->ref, msg, sizeof msg);
+        m->depth = 0;
+        if (res == PE_RE_INV_OK) emit_event(ev, PE_RE_MENU_EV_STATUS, row->item, msg);
+        else emit_event(ev, PE_RE_MENU_EV_SAY, row->item, msg[0] ? msg : "You can't use that here.");
+        return;
+    }
+    case PE_RE_MENU_ACT_CHECK_ITEM: {
+        PeReInvEntry pocket[PE_RE_POCKET_MAX];
+        const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+        char label[64] = "", text[220] = "";
+        int found = -1;
+        for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++)
+            if (pocket[i].ref.entry_key == row->ref.entry_key) { found = i; break; }
+        if (found >= 0) {
+            format_entry_label(&pocket[found], "", label, sizeof label);
+            int n = snprintf(text, sizeof text, "%s.", label);
+            for (int i = 0; i < np && i < PE_RE_POCKET_MAX && n < (int)sizeof text - 56; i++) {
+                if (i == found) continue;
+                const int mixes = (rules && rules->combine_recipe && rules->combine_recipe(pocket[found].item, pocket[i].item)) ||
+                                  pe_re_combined(s, pocket[found].item, pocket[i].item);
+                if (mixes) n += snprintf(text + n, sizeof text - (size_t)n, " It goes with the %s.", pocket[i].name);
+            }
+        }
+        m->depth = 0;
+        emit_event(ev, PE_RE_MENU_EV_SAY, row->item, text);
+        return;
+    }
+    case PE_RE_MENU_ACT_COMBINE_WITH: {
+        char msg[160] = "";
+        uint16_t made = 0;
+        const PeReInvResult res = pe_re_inv_combine(inv, s, rules, l->focus_ref, row->ref, &made, msg, sizeof msg);
+        m->depth = 0;
+        emit_event(ev, PE_RE_MENU_EV_SAY, made, msg[0] ? msg : (res == PE_RE_INV_OK ? "Combined." : "Those can't be combined."));
+        return;
+    }
+    case PE_RE_MENU_ACT_LOAD_ROUND:
+        m->depth = 0;
+        emit_event(ev, PE_RE_MENU_EV_LOAD_ROUND, row->param, "");
+        return;
+    case PE_RE_MENU_ACT_CHECK_ROUND: {
+        char name[48], text[160];
+        pe_re_item_name(s->items, (uint16_t)row->param, name, sizeof name);
+        snprintf(text, sizeof text, "%s, special ammunition.", name);
+        m->depth = 0;
+        emit_event(ev, PE_RE_MENU_EV_SAY, row->param, text);
+        return;
+    }
+    case PE_RE_MENU_ACT_BOX_PUT: {
+        char msg[160] = "";
+        const PeReInvResult res = pe_re_inv_put_box(inv, s, rules, row->ref, msg, sizeof msg);
+        if (res != PE_RE_INV_OK) {
+            m->depth = 0;
+            emit_event(ev, PE_RE_MENU_EV_SAY, row->item, msg[0] ? msg : "The item box is full.");
+        }
+        return; /* stays in Item Box with focus preserved */
+    }
+    case PE_RE_MENU_ACT_BOX_TAKE: {
+        char msg[160] = "";
+        const PeReInvResult res = pe_re_inv_take_box(inv, s, rules, row->ref, msg, sizeof msg);
+        if (res != PE_RE_INV_OK) {
+            m->depth = 0;
+            emit_event(ev, PE_RE_MENU_EV_SAY, row->item, msg[0] ? msg : "You can't carry any more.");
+        }
+        return; /* stays in Item Box with focus preserved */
+    }
+    case PE_RE_MENU_ACT_MAP_SUMMARY: {
+        char summary[256];
+        pe_re_session_format_map(s, row->param, summary, sizeof summary);
+        m->depth = 0;
+        emit_event(ev, PE_RE_MENU_EV_SAY, row->param, summary);
+        return;
+    }
+    case PE_RE_MENU_ACT_MAP_EXIT: {
+        const unsigned dst_stage = row->param >> 8, dst_room = row->param & 0xFFu;
+        const int vis = pe_re_session_room_visited(s, dst_stage, dst_room);
+        const char *sname = rules && rules->stage_name ? rules->stage_name(dst_stage) : "Area";
+        char msg[160];
+        snprintf(msg, sizeof msg, "Door to %x-%02X (%s): %s.",
+                 dst_stage + 1, dst_room, sname, vis ? "already visited" : "not visited yet");
+        m->depth = 0;
+        emit_event(ev, PE_RE_MENU_EV_SAY, row->param, msg);
+        return;
+    }
+    case PE_RE_MENU_ACT_MAP_STAGE:
+        l->param = row->param;
+        l->cursor = 0;
+        l->page = 0;
+        return;
+    case PE_RE_MENU_ACT_PAUSE_RESUME:    m->depth = 0; emit_event(ev, PE_RE_MENU_EV_CLOSED, 0, ""); return;
+    case PE_RE_MENU_ACT_PAUSE_UNSTICK:   m->depth = 0; emit_event(ev, PE_RE_MENU_EV_PAUSE_UNSTICK, 0, ""); return;
+    case PE_RE_MENU_ACT_PAUSE_LAST_ROOM: m->depth = 0; emit_event(ev, PE_RE_MENU_EV_PAUSE_LAST_ROOM, 0, ""); return;
+    case PE_RE_MENU_ACT_PAUSE_TITLE:     m->depth = 0; emit_event(ev, PE_RE_MENU_EV_PAUSE_TITLE, 0, ""); return;
+    case PE_RE_MENU_ACT_PAUSE_QUIT:      m->depth = 0; emit_event(ev, PE_RE_MENU_EV_PAUSE_QUIT, 0, ""); return;
+    case PE_RE_MENU_ACT_PAUSE_REPORT:    m->depth = 0; emit_event(ev, PE_RE_MENU_EV_PAUSE_REPORT, 0, ""); return;
+    default: return;
+    }
+}
+
+/* ---- Paginated text-dialogue fallback adapter ---- */
+
+int pe_re_menu_page_build(const PeReMenu *m, const PeReUiFrame *frame, int max_choices, PeReMenuPage *out) {
+    if (!out || !frame) return 0;
+    memset(out, 0, sizeof *out);
+    if (max_choices > 32) max_choices = 32;
+    if (max_choices < 3 || frame->row_count <= 0) return 0;
+
+    /* Single page if everything fits directly. */
+    if (frame->row_count <= max_choices) {
+        out->page = 0;
+        for (int i = 0; i < frame->row_count; i++) {
+            snprintf(out->labels[i], sizeof out->labels[i], "%s", frame->rows[i].label);
+            out->label_ptrs[i] = out->labels[i];
+            out->row_map[i] = i;
+        }
+        out->count = frame->row_count;
+        out->initial_at = frame->cursor >= 0 && frame->cursor < out->count ? frame->cursor : 0;
+        return out->count;
+    }
+
+    /* Multi-page: reserve 2 slots for "< Prev page" and "Next page >" so every row is reachable. */
+    const int per_page = max_choices - 2;
+    const int total_pages = (frame->row_count + per_page - 1) / per_page;
+    int page = m && top_layer_c(m) ? top_layer_c(m)->page : 0;
+    if (page < 0) page = 0;
+    if (page >= total_pages) page = total_pages - 1;
+    out->page = page;
+
+    int n = 0;
+    if (page > 0) {
+        snprintf(out->labels[n], sizeof out->labels[n], "< Prev page (%d/%d)", page, total_pages);
+        out->label_ptrs[n] = out->labels[n];
+        out->row_map[n] = -1;
+        n++;
+    }
+    const int start = page * per_page;
+    const int end = start + per_page < frame->row_count ? start + per_page : frame->row_count;
+    out->initial_at = page > 0 ? 1 : 0;
+    for (int i = start; i < end && n < max_choices; i++) {
+        snprintf(out->labels[n], sizeof out->labels[n], "%s", frame->rows[i].label);
+        out->label_ptrs[n] = out->labels[n];
+        out->row_map[n] = i;
+        if (i == frame->cursor) out->initial_at = n;
+        n++;
+    }
+    if (page + 1 < total_pages && n < max_choices) {
+        snprintf(out->labels[n], sizeof out->labels[n], "Next page > (%d/%d)", page + 2, total_pages);
+        out->label_ptrs[n] = out->labels[n];
+        out->row_map[n] = -2;
+        n++;
+    }
+    out->count = n;
+    return n;
+}
+
+int pe_re_menu_page_pick(PeReMenu *m, const PeReMenuPage *page, int choice,
+                         PeReInvState *inv, PeReSession *s, const PeReItemRules *rules,
+                         const PeReMenuHostInfo *host, PeReMenuEvent *ev) {
+    clear_event(ev);
+    if (!m || !page) return 0;
+    if (choice < 0) {
+        pe_re_menu_cancel(m, ev);
+        return pe_re_menu_active(m) ? 1 : 0;
+    }
+    if (choice >= page->count) return 0;
+    const int mapped = page->row_map[choice];
+    PeReMenuLayer *l = top_layer(m);
+    if (mapped == -1) {
+        if (l && l->page > 0) l->page--;
+        return 1;
+    }
+    if (mapped == -2) {
+        if (l) l->page++;
+        return 1;
+    }
+    pe_re_menu_select(m, inv, s, rules, host, mapped, ev);
+    return pe_re_menu_active(m) ? 1 : 0;
+}

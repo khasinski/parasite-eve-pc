@@ -1,0 +1,339 @@
+/* Host-free unit tests for Phase B: PeReMenu modal controller, PeReUiFrame snapshot,
+ * and paginated text-dialogue fallback (including 64-item Item Box reachability). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pe_re_inv.h"
+#include "pe_re_item_rules.h"
+#include "pe_re_menu.h"
+#include "pe_re_session.h"
+
+static int s_fail = 0;
+
+#define CHECK(cond, msg) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "FAIL (%s:%d): %s\n", __FILE__, __LINE__, msg); \
+        s_fail++; \
+    } \
+} while (0)
+
+static void init_env(PeReSession *s, PeReInvState *inv, PeReMenu *m) {
+    memset(s, 0, sizeof(*s));
+    memset(inv, 0, sizeof(*inv));
+    pe_re_inv_reset(inv);
+    pe_re_menu_init(m);
+}
+
+static int find_row_by_item(const PeReUiFrame *f, uint16_t item, PeReMenuActionKind act) {
+    for (int i = 0; i < f->row_count; i++) {
+        if (f->rows[i].item == item && (act == PE_RE_MENU_ACT_NONE || f->rows[i].action == act))
+            return i;
+    }
+    return -1;
+}
+
+static int find_row_by_action(const PeReUiFrame *f, PeReMenuActionKind act) {
+    for (int i = 0; i < f->row_count; i++) {
+        if (f->rows[i].action == act) return i;
+    }
+    return -1;
+}
+
+/* 1. Status -> Item Actions -> Combine -> Round Actions -> Map -> Back/Close */
+static void test_status_flow(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+    CHECK(rules != NULL, "re2 item rules registered");
+
+    /* Populate pocket: Green Herb (0x21), Red Herb (0x23), Spade Key (0x59). */
+    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1;
+    s.progress.pocket[1].item = 0x23; s.progress.pocket[1].count = 1;
+    s.progress.pocket[2].item = 0x59; s.progress.pocket[2].count = 1;
+    s.progress.held = 3;
+
+    PeReMenuRound rounds[1] = {{ 0x18, 6, 1 }};
+    PeReMenuHostInfo hinfo = { rounds, 1, "test host" };
+
+    pe_re_menu_open_status(&m, 0);
+    CHECK(pe_re_menu_active(&m) == 1, "menu active after open_status");
+    CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_STATUS, "top screen is STATUS");
+
+    PeReUiFrame f;
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    CHECK(f.screen == PE_RE_SCREEN_STATUS, "frame screen STATUS");
+    CHECK(f.slots_used == 3, "slots_used == 3");
+    CHECK(f.slots_max == 8, "slots_max == 8");
+
+    int green_idx = find_row_by_item(&f, 0x21, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS);
+    CHECK(green_idx >= 0, "Green Herb present in Status");
+    int round_idx = find_row_by_item(&f, 0x18, PE_RE_MENU_ACT_OPEN_ROUND_ACTIONS);
+    CHECK(round_idx >= 0, "Grenade Rounds present in Status");
+    int map_idx = find_row_by_action(&f, PE_RE_MENU_ACT_OPEN_MAP);
+    CHECK(map_idx >= 0, "Map row present in Status");
+
+    /* Select Green Herb -> ITEM_ACTIONS */
+    PeReMenuEvent ev;
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, green_idx, &ev);
+    CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_ITEM_ACTIONS, "entered ITEM_ACTIONS");
+
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    int comb_idx = find_row_by_action(&f, PE_RE_MENU_ACT_OPEN_COMBINE);
+    CHECK(comb_idx >= 0, "Combine option offered for Green Herb when Red Herb is present");
+
+    /* Enter COMBINE screen and combine with Red Herb (0x23) */
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, comb_idx, &ev);
+    CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_COMBINE, "entered COMBINE");
+
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    int red_idx = find_row_by_item(&f, 0x23, PE_RE_MENU_ACT_COMBINE_WITH);
+    CHECK(red_idx >= 0, "Red Herb listed as combine partner");
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, red_idx, &ev);
+    CHECK(ev.kind == PE_RE_MENU_EV_SAY, "combine emits SAY message");
+    CHECK(!pe_re_menu_active(&m), "combine closes menu to display SAY message");
+    CHECK(s.progress.held == 2, "pocket shrunk from 3 to 2 after herb combine");
+    CHECK(pe_re_has(&s.progress, 0x26) && !pe_re_has(&s.progress, 0x21) && !pe_re_has(&s.progress, 0x23),
+          "Green (0x21) + Blue (0x23) combined into G+B Herb (0x26)");
+
+    /* Reopen Status -> Round Actions -> Load Round */
+    pe_re_menu_open_status(&m, 0);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    round_idx = find_row_by_item(&f, 0x18, PE_RE_MENU_ACT_OPEN_ROUND_ACTIONS);
+    CHECK(round_idx >= 0, "Grenade Rounds listed in Status");
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, round_idx, &ev);
+    CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_ROUND_ACTIONS, "entered ROUND_ACTIONS");
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    int load_idx = find_row_by_action(&f, PE_RE_MENU_ACT_LOAD_ROUND);
+    CHECK(load_idx >= 0, "Load round action present");
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, load_idx, &ev);
+    CHECK(ev.kind == PE_RE_MENU_EV_LOAD_ROUND && ev.param == 0x18, "LOAD_ROUND event emitted for 0x18");
+
+    /* Reopen Status -> Open Map -> Cancel back to Status preserving cursor -> Cancel to close */
+    pe_re_menu_open_status(&m, 0);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    map_idx = find_row_by_action(&f, PE_RE_MENU_ACT_OPEN_MAP);
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, map_idx, &ev);
+    CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_MAP, "entered MAP");
+    pe_re_menu_cancel(&m, &ev);
+    CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_STATUS, "cancel from MAP returned to STATUS");
+    CHECK(m.stack[m.depth - 1].cursor == map_idx, "STATUS cursor preserved after MAP cancel");
+    pe_re_menu_cancel(&m, &ev);
+    CHECK(!pe_re_menu_active(&m) && ev.kind == PE_RE_MENU_EV_CLOSED, "cancel from STATUS closes menu");
+}
+
+/* 2. 64-item Item Box pagination: reach and withdraw the 64th box item with max_choices = 8 */
+static void test_item_box_64_pagination(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+
+    /* 2 pocket items + 64 box items (63 Ink Ribbons + Spade Key 0x59 at slot 63). */
+    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1;
+    s.progress.pocket[1].item = 0x23; s.progress.pocket[1].count = 1;
+    s.progress.held = 2;
+    for (int i = 0; i < 63; i++) {
+        s.progress.box[i].item = 0x1E;
+        s.progress.box[i].count = (uint16_t)(i + 1);
+    }
+    s.progress.box[63].item = 0x59; /* Spade Key at the very end (64th item) */
+    s.progress.box[63].count = 1;
+    s.progress.boxed = 64;
+
+    pe_re_menu_open_item_box(&m);
+    PeReUiFrame f;
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.screen == PE_RE_SCREEN_ITEM_BOX, "ITEM_BOX screen");
+    CHECK(f.box_used == 64 && f.box_max == 64, "box reports 64/64");
+    CHECK(f.row_count == 66, "2 pocket + 64 box = 66 rows");
+
+    /* Test full box deposit rejection first. */
+    PeReMenuEvent ev;
+    int put_idx = find_row_by_item(&f, 0x21, PE_RE_MENU_ACT_BOX_PUT);
+    CHECK(put_idx >= 0, "Green Herb put row exists");
+    pe_re_menu_select(&m, &inv, &s, rules, NULL, put_idx, &ev);
+    CHECK(ev.kind == PE_RE_MENU_EV_SAY, "putting into 64/64 box emits SAY error");
+    CHECK(s.progress.boxed == 64 && s.progress.held == 2, "counts unchanged when box full");
+
+    /* Reopen Item Box and step forward through pages with max_choices = 8 until Spade Key (0x59). */
+    pe_re_menu_open_item_box(&m);
+    int found_choice = -1;
+    int pages_visited = 0;
+    PeReMenuPage page;
+    for (int guard = 0; guard < 30; guard++) {
+        pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+        int n = pe_re_menu_page_build(&m, &f, 8, &page);
+        CHECK(n > 0 && n <= 8, "page fits within 8 choices");
+        pages_visited++;
+
+        if (page.page > 0) {
+            CHECK(page.row_map[0] == -1, "Prev page slot present on page > 0");
+        }
+
+        int next_choice = -1;
+        for (int i = 0; i < page.count; i++) {
+            int r = page.row_map[i];
+            if (r >= 0 && f.rows[r].item == 0x59 && f.rows[r].action == PE_RE_MENU_ACT_BOX_TAKE) {
+                found_choice = i;
+                break;
+            }
+            if (r == -2) next_choice = i;
+        }
+        if (found_choice >= 0) break;
+        CHECK(next_choice >= 0, "Next page slot present before reaching 64th item");
+        int cont = pe_re_menu_page_pick(&m, &page, next_choice, &inv, &s, rules, NULL, &ev);
+        CHECK(cont == 1, "picking Next page returns 1 (reopen)");
+    }
+    CHECK(found_choice >= 0, "reached 64th Item Box entry via 8-choice pagination");
+    CHECK(pages_visited >= 9, "traversed multiple pages to reach item 64");
+
+    /* Test Prev page -> Next page round-trip before withdrawing. */
+    int prev_choice = (page.row_map[0] == -1) ? 0 : -1;
+    CHECK(prev_choice == 0, "Prev page available on last page");
+    int cont = pe_re_menu_page_pick(&m, &page, prev_choice, &inv, &s, rules, NULL, &ev);
+    CHECK(cont == 1, "Prev page returns 1");
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    pe_re_menu_page_build(&m, &f, 8, &page);
+    int next_choice = -1;
+    for (int i = 0; i < page.count; i++) if (page.row_map[i] == -2) next_choice = i;
+    CHECK(next_choice >= 0, "Next page returns us to last page");
+    cont = pe_re_menu_page_pick(&m, &page, next_choice, &inv, &s, rules, NULL, &ev);
+    CHECK(cont == 1, "Next page returns 1");
+
+    /* Withdraw the 64th item (Spade Key 0x59) via pe_re_menu_page_pick. */
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    pe_re_menu_page_build(&m, &f, 8, &page);
+    found_choice = -1;
+    for (int i = 0; i < page.count; i++) {
+        int r = page.row_map[i];
+        if (r >= 0 && f.rows[r].item == 0x59 && f.rows[r].action == PE_RE_MENU_ACT_BOX_TAKE)
+            found_choice = i;
+    }
+    CHECK(found_choice >= 0, "Spade Key still on final page");
+    cont = pe_re_menu_page_pick(&m, &page, found_choice, &inv, &s, rules, NULL, &ev);
+    CHECK(cont == 1, "successful Take stays in Item Box (returns 1)");
+    CHECK(s.progress.boxed == 63, "boxed count decremented to 63");
+    CHECK(s.progress.held == 3 && s.progress.pocket[2].item == 0x59, "64th item withdrawn into pocket");
+}
+
+/* 3. Contextual Key Picker: keys/upgrades sorted first, all items still present */
+static void test_key_picker_ordering(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+
+    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1; /* Green Herb (recovery) */
+    s.progress.pocket[1].item = 0x1E; s.progress.pocket[1].count = 3; /* Ink Ribbon (save token) */
+    s.progress.pocket[2].item = 0x59; s.progress.pocket[2].count = 1; /* Spade Key (key) */
+    s.progress.held = 3;
+
+    pe_re_menu_open_key_picker(&m);
+    PeReUiFrame f;
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.screen == PE_RE_SCREEN_KEY_PICKER, "KEY_PICKER screen");
+    CHECK(f.row_count == 3, "all 3 pocket items present in KEY_PICKER");
+    CHECK(f.rows[0].item == 0x59, "Key item sorted first in KEY_PICKER");
+    CHECK(find_row_by_item(&f, 0x21, PE_RE_MENU_ACT_USE_ITEM) > 0, "Green Herb still present after key");
+    CHECK(find_row_by_item(&f, 0x1E, PE_RE_MENU_ACT_USE_ITEM) > 0, "Ink Ribbon still present after key");
+}
+
+/* 4. Pause screen & close_all lifecycle */
+static void test_pause_and_lifecycle(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+
+    pe_re_menu_open_pause(&m);
+    PeReUiFrame f;
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.screen == PE_RE_SCREEN_PAUSE, "PAUSE screen");
+    int unstick = find_row_by_action(&f, PE_RE_MENU_ACT_PAUSE_UNSTICK);
+    CHECK(unstick >= 0, "Unstick row present in PAUSE");
+
+    PeReMenuEvent ev;
+    pe_re_menu_select(&m, &inv, &s, rules, NULL, unstick, &ev);
+    CHECK(ev.kind == PE_RE_MENU_EV_PAUSE_UNSTICK, "PAUSE_UNSTICK event emitted");
+    CHECK(!pe_re_menu_active(&m), "PAUSE closes on action");
+
+    pe_re_menu_open_status(&m, 0);
+    pe_re_menu_close_all(&m);
+    CHECK(!pe_re_menu_active(&m) && pe_re_menu_screen(&m) == PE_RE_SCREEN_NONE, "close_all clears stack");
+}
+
+/* 5. Stale PeReInvRef safety + synthetic second provider ("testgame") */
+static int tg_pocket_slots(const PeReProgress *p, unsigned player) { (void)p; (void)player; return 6; }
+static PeReItemCategory tg_item_cat(uint16_t item) { return item == 7 ? PE_RE_CAT_KEY : PE_RE_CAT_MISC; }
+
+static void test_stale_ref_and_synthetic_provider(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+
+    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1;
+    s.progress.held = 1;
+
+    pe_re_menu_open_status(&m, 0);
+    PeReUiFrame f;
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    int idx = find_row_by_item(&f, 0x21, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS);
+    PeReMenuEvent ev;
+    pe_re_menu_select(&m, &inv, &s, rules, NULL, idx, &ev);
+    CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_ITEM_ACTIONS, "entered ITEM_ACTIONS");
+
+    /* External mutation while ITEM_ACTIONS is open! */
+    s.progress.pocket[0].item = 0x59;
+    pe_re_inv_touch(&inv);
+
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    int use_idx = find_row_by_action(&f, PE_RE_MENU_ACT_USE_ITEM);
+    if (use_idx >= 0) {
+        pe_re_menu_select(&m, &inv, &s, rules, NULL, use_idx, &ev);
+        CHECK(ev.kind == PE_RE_MENU_EV_SAY, "stale ref refused with SAY");
+    }
+    CHECK(s.progress.held == 1 && s.progress.pocket[0].item == 0x59, "mutated slot untouched");
+
+    /* Synthetic second game provider */
+    static const PeReItemRules tg_rules = {
+        .game = "testgame",
+        .box_slots = 32,
+        .save_token_item = 0,
+        .pocket_slots = tg_pocket_slots,
+        .category = tg_item_cat
+    };
+    CHECK(pe_re_item_rules_register(&tg_rules) == 0, "synthetic testgame provider registered");
+    const PeReItemRules *found = pe_re_item_rules("testgame");
+    CHECK(found == &tg_rules, "synthetic testgame provider found");
+
+    s.progress.pocket[0].item = 7; s.progress.pocket[0].count = 1;
+    s.progress.held = 1;
+    pe_re_inv_touch(&inv);
+    pe_re_menu_open_status(&m, 0);
+    pe_re_menu_build_frame(&m, &inv, &s, found, NULL, &f);
+    CHECK(f.slots_max == 6 && f.box_max == 32, "synthetic provider slot/box limits respected");
+    CHECK(find_row_by_item(&f, 7, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS) >= 0, "synthetic item rendered");
+    pe_re_item_rules_unregister("testgame");
+}
+
+int main(void) {
+    test_status_flow();
+    test_item_box_64_pagination();
+    test_key_picker_ordering();
+    test_pause_and_lifecycle();
+    test_stale_ref_and_synthetic_provider();
+    if (s_fail) {
+        fprintf(stderr, "pe_mod_re_menu_test: %d failure(s)\n", s_fail);
+        return 1;
+    }
+    printf("pe_mod_re_menu_test: all checks passed\n");
+    return 0;
+}

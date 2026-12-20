@@ -33,6 +33,7 @@
 #include "pe_re_save.h"
 #include "pe_re_tuning.h"
 #include "pe_re_inv.h"
+#include "pe_re_menu.h"
 #include "pe_re2_room_names.h"
 #include "pe_re_objects.h"
 #include "pe_re_reaction.h"
@@ -743,14 +744,13 @@ static void text_enemy_movement(char *out, unsigned size) {
 }
 
 /* ---- the pocket and the item box ---- */
-enum { PICK_NONE, PICK_USE, PICK_BOX, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR,
-       PICK_STATUS, PICK_STATUS_ACT, PICK_COMBINE, PICK_PAUSE, PICK_ROUND_ACT, PICK_MAP };
+enum { PICK_NONE, PICK_MENU, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR };
 /* A typewriter save: the ribbon is used when she says yes; PE's own save screen opens on the next
  * free frame (as its save phones' script opcode opens it); backing out without a save gives the
  * ribbon back once the room is up again. */
 enum { TYPE_NONE, TYPE_OPEN, TYPE_SCREEN };
 static int s_typing, s_typed;
-static int s_pick, s_pick_at;
+static int s_pick;
 
 static int prepare_boss(uint8_t slot) {
     const PeReBattleRules *rules = pe_re_battle_rules(s_session.game ? s_session.game->game : NULL);
@@ -834,218 +834,27 @@ static int on_committed(void *ctx, void *user) {   /* a card save was written: a
     return 0;
 }
 static uint16_t s_use_here;                       /* testing: the item the last place to use one takes */
-static uint16_t s_pick_item[RE_HOST_DIALOGUE_CHOICES];
-static int s_pick_slot[RE_HOST_DIALOGUE_CHOICES];        /* pocket slot, or -1 - box slot */
 static PeReInvState s_inv = {.session_generation = 1, .revision = 1};
-static PeReInvRef s_pick_ref[RE_HOST_DIALOGUE_CHOICES];
-static PeReInvRef s_status_ref;
+static PeReMenu s_menu;
+static PeReMenuPage s_menu_page;
+static int s_map_hint_pending;
+static uint32_t s_map_hint_target;
 
 static const PeReItemRules *active_item_rules(void) {
     return s_session.game ? pe_re_item_rules(s_session.game->game) : NULL;
 }
 
-static void inv_entry_label(const PeReInvEntry *e, const char *verb, char *out, size_t n) {
-    if (e->unlimited) snprintf(out, n, "%s%s (endless)", verb, e->name);
-    else if (e->count > 1) snprintf(out, n, "%s%s x%u", verb, e->name, (unsigned)e->count);
-    else snprintf(out, n, "%s%s", verb, e->name);
-}
-
-static void open_pocket(void) {
-    static char text[RE_HOST_DIALOGUE_CHOICES][41];
-    const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
-    pe_re_inv_touch(&s_inv);
-    int n = pe_re_inv_list_pocket(&s_inv, &s_session, active_item_rules(), rows, RE_HOST_DIALOGUE_CHOICES);
-    if (n > RE_HOST_DIALOGUE_CHOICES) n = RE_HOST_DIALOGUE_CHOICES;
-    for (int i = 0; i < n; i++) {
-        inv_entry_label(&rows[i], "", text[i], sizeof text[i]);
-        labels[i] = text[i], s_pick_item[i] = rows[i].item, s_pick_slot[i] = i, s_pick_ref[i] = rows[i].ref;
-    }
-    if (!n) { say("You aren't carrying anything."); return; }
-    if (re_host()->choose("Use which item?", labels, n, 0)) s_pick = PICK_USE;
-}
-
-/* ---- RE2's status screen (Start), in boxes: the pocket, then what to do with an item ----
- * As RE2's own (bio2-ds GAME.C opens it on KEY_STATUS): Use, Combine (Mix) and Check. Equip is left
- * out: the fights are Parasite Eve's. */
-static int s_status_slot;
-static uint16_t s_status_round;                 /* the rounds chosen on the status screen */
-static uint32_t s_map_stage;
-static int s_map_from_status;
-static int s_map_hint_pending;
-static uint32_t s_map_hint_target;
-enum { STATUS_ROUNDS = 1000, STATUS_MAP = 2000 }; /* s_pick_slot tags on the status screen */
-enum { MAP_ACT_SUMMARY = -1, MAP_ACT_BACK = -2, MAP_ACT_EXIT_BASE = 100, MAP_ACT_STAGE_BASE = 1000 };
 static void on_map_hint(unsigned map) {
     s_map_hint_pending = 1;
     s_map_hint_target = map < 7 ? map : s_session.stage;
 }
-static void open_map(uint32_t stage, int from_status) {
-    static char text[RE_HOST_DIALOGUE_CHOICES][41], title[80];
-    const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    int n = 0;
-    s_map_stage = stage < 7 ? stage : s_session.stage;
-    s_map_from_status = from_status;
-    const int visited = pe_re_session_stage_visited_count(&s_session, s_map_stage);
-    snprintf(title, sizeof title, "Map: Stage %u - %s (%d)",
-             (unsigned)s_map_stage + 1, pe_re2_stage_name(s_map_stage), visited);
-    snprintf(text[n], sizeof text[n], "Room list (Stage %u)", (unsigned)s_map_stage + 1);
-    labels[n] = text[n], s_pick_slot[n] = MAP_ACT_SUMMARY, n++;
-    if (s_map_stage == s_session.stage && s_session.logic) {
-        uint32_t ndoors = 0;
-        if (pe_imp_logic_section(s_session.logic, PE_IMP_LOGIC_DOOR, &ndoors, NULL)) {
-            uint16_t seen[16];
-            int nseen = 0;
-            for (uint32_t i = 0; i < ndoors && nseen < 16 && n + 2 < RE_HOST_DIALOGUE_CHOICES; i++) {
-                PeImpDoor d;
-                if (pe_imp_logic_door(s_session.logic, i, &d)) continue;
-                if (!pe_re_scd_live(&s_session.run, d.at) ||
-                    pe_re_zone_kind(&s_session.run, d.zone.id, d.zone.sce, NULL) != d.zone.sce) continue;
-                const uint16_t key = (uint16_t)((d.stage << 8) | d.room);
-                int dup = 0;
-                for (int j = 0; j < nseen; j++) if (seen[j] == key) { dup = 1; break; }
-                if (dup) continue;
-                seen[nseen++] = key;
-                const int vis = pe_re_session_room_visited(&s_session, d.stage, d.room);
-                snprintf(text[n], sizeof text[n], "Exit -> %x-%02X (%s)",
-                         (unsigned)d.stage + 1, (unsigned)d.room, vis ? "visited" : "new");
-                labels[n] = text[n], s_pick_slot[n] = MAP_ACT_EXIT_BASE + (int)key, n++;
-            }
-        }
-    }
-    for (uint32_t st = 0; st < 7 && n + 1 < RE_HOST_DIALOGUE_CHOICES; st++) {
-        if (st == s_map_stage) continue;
-        const int cnt = pe_re_session_stage_visited_count(&s_session, st);
-        if (!cnt) continue;
-        snprintf(text[n], sizeof text[n], "Stage %u (%d visited)", (unsigned)st + 1, cnt);
-        labels[n] = text[n], s_pick_slot[n] = MAP_ACT_STAGE_BASE + (int)st, n++;
-    }
-    snprintf(text[n], sizeof text[n], "Back");
-    labels[n] = text[n], s_pick_slot[n] = MAP_ACT_BACK, n++;
-    if (re_host()->choose(title, labels, n, 0)) s_pick = PICK_MAP;
-}
-static int round_entries(ReRoundEntry *out, int max) {
-    const ReHost *host = re_host();
-    if (!s_session.game || !RE_HOST_HAS(host, round_entries) || !host->round_entries) return 0;
-    const int n = host->round_entries(s_session.game->game, out, max);
-    return n < 0 ? 0 : n > max ? max : n;
-}
-static void round_label(const ReRoundEntry *e, char *out, size_t n) {
-    char name[48];
-    pe_re_item_name(s_session.items, e->item, name, sizeof name);
-    snprintf(out, n, "%s x%u%s", name, e->count, e->loaded ? " (loaded)" : "");
-}
-static const char *who_plays(void) {
-    if (s_session.player_id == 12) return "HUNK";
-    return s_session.player ? "Claire" : "Leon";
-}
-static void open_status(int at) {
-    static char text[RE_HOST_DIALOGUE_CHOICES][41], title[64];
-    const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
-    const PeReItemRules *rules = active_item_rules();
-    pe_re_inv_touch(&s_inv);
-    int n = pe_re_inv_list_pocket(&s_inv, &s_session, rules, rows, RE_HOST_DIALOGUE_CHOICES);
-    if (n > RE_HOST_DIALOGUE_CHOICES) n = RE_HOST_DIALOGUE_CHOICES;
-    for (int i = 0; i < n; i++) {
-        inv_entry_label(&rows[i], "", text[i], sizeof text[i]);
-        labels[i] = text[i], s_pick_item[i] = rows[i].item, s_pick_slot[i] = i, s_pick_ref[i] = rows[i].ref;
-    }
-    {   /* a carried weapon's rounds (RE2's launcher), after the pocket */
-        ReRoundEntry rounds[8];
-        const int k = round_entries(rounds, 8);
-        for (int r = 0; r < k && n < RE_HOST_DIALOGUE_CHOICES; r++, n++) {
-            round_label(&rounds[r], text[n], sizeof text[n]);
-            labels[n] = text[n], s_pick_item[n] = rounds[r].item, s_pick_slot[n] = STATUS_ROUNDS + r;
-        }
-    }
-    if (n < RE_HOST_DIALOGUE_CHOICES) {
-        snprintf(text[n], sizeof text[n], "Map (Stage %u)", (unsigned)s_session.stage + 1);
-        labels[n] = text[n], s_pick_item[n] = 0, s_pick_slot[n] = STATUS_MAP, n++;
-    }
-    snprintf(title, sizeof title, "Status: %s  %d/%d", who_plays(),
-             pe_re_inv_slots_used(&s_session.progress, rules),
-             pe_re_inv_slots_max(&s_session.progress, s_session.player, rules));
-    if (!n) { say("Status: nothing carried."); return; }
-    if (re_host()->choose(title, labels, n, at >= 0 && at < n ? at : 0)) s_pick = PICK_STATUS;
-}
-static void open_status_actions(void) {
-    static const char *const actions[] = {"Use", "Combine", "Check", "Back"};
-    static char title[64];
-    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
-    const int n = pe_re_inv_list_pocket(&s_inv, &s_session, active_item_rules(), rows, RE_HOST_DIALOGUE_CHOICES);
-    if (s_status_slot < 0 || s_status_slot >= n) { open_status(0); return; }
-    s_status_ref = rows[s_status_slot].ref;
-    inv_entry_label(&rows[s_status_slot], "", title, sizeof title);
-    if (re_host()->choose(title, actions, 4, 0)) s_pick = PICK_STATUS_ACT;
-}
-static void open_round_actions(void) {
-    static const char *const actions[] = {"Use", "Check", "Back"};
-    static char title[64];
-    ReRoundEntry rounds[8];
-    const int k = round_entries(rounds, 8);
-    title[0] = 0;
-    for (int r = 0; r < k; r++)
-        if (rounds[r].item == s_status_round) round_label(&rounds[r], title, sizeof title);
-    if (!title[0]) { open_status(0); return; }
-    if (re_host()->choose(title, actions, 3, 0)) s_pick = PICK_ROUND_ACT;
-}
-static void open_combine(void) {
-    static char text[RE_HOST_DIALOGUE_CHOICES][41];
-    const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
-    int total = pe_re_inv_list_pocket(&s_inv, &s_session, active_item_rules(), rows, RE_HOST_DIALOGUE_CHOICES);
-    if (total > RE_HOST_DIALOGUE_CHOICES) total = RE_HOST_DIALOGUE_CHOICES;
-    int n = 0;
-    for (int i = 0; i < total && n < RE_HOST_DIALOGUE_CHOICES; i++) {
-        if (i == s_status_slot) continue;
-        inv_entry_label(&rows[i], "With ", text[n], sizeof text[n]);
-        labels[n] = text[n], s_pick_slot[n] = i, s_pick_ref[n] = rows[i].ref, n++;
-    }
-    if (!n) { say("There's nothing to combine it with."); return; }
-    if (re_host()->choose("Combine", labels, n, 0)) s_pick = PICK_COMBINE;
-}
-static void check_item(void) {
-    char label[64], text[200];
-    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
-    const PeReItemRules *rules = active_item_rules();
-    int total = pe_re_inv_list_pocket(&s_inv, &s_session, rules, rows, RE_HOST_DIALOGUE_CHOICES);
-    if (total > RE_HOST_DIALOGUE_CHOICES) total = RE_HOST_DIALOGUE_CHOICES;
-    if (s_status_slot < 0 || s_status_slot >= total) return;
-    inv_entry_label(&rows[s_status_slot], "", label, sizeof label);
-    int n = snprintf(text, sizeof text, "%s.", label);
-    for (int i = 0; i < total && n < (int)sizeof text - 48; i++) {   /* what it goes with, as a hint */
-        if (i == s_status_slot) continue;
-        const int mixes = (rules && rules->combine_recipe && rules->combine_recipe(rows[s_status_slot].item, rows[i].item)) ||
-                          pe_re_combined(&s_session, rows[s_status_slot].item, rows[i].item);
-        if (!mixes) continue;
-        n += snprintf(text + n, sizeof text - (size_t)n, " It goes with the %s.", rows[i].name);
-    }
-    say(text);
-}
 
-/* ---- the pause menu (Select), as RE2's Select opens its own menu (GAME.C, SYS_CONFIG) ---- */
 static void open_title(void);
 static void stop(void);
 static void update_crash_note(int force);
-enum { PAUSE_RESUME, PAUSE_UNSTICK, PAUSE_LAST_ROOM, PAUSE_TITLE, PAUSE_QUIT, PAUSE_REPORT };
-/* The host game's name in sentences, from its ReHostGame. */
-static const char *host_game_name(void) {
-    const ReHost *h = re_host();
-    return RE_HOST_HAS(h, game) && h->game->name ? h->game->name : "the host game";
-}
-static void open_pause(void) {
-    static char back[64];
-    snprintf(back, sizeof back, "Back to %s", host_game_name());
-    const char *const options[] = {"Resume", "Unstick scene", "Back to last room", "Title menu",
-                                   back, "Write a bug report"};
-    if (re_host()->choose("Paused", options, 6, PAUSE_RESUME)) s_pick = PICK_PAUSE;
-}
 static void bug_report(void);
-/* The report waits until the boxes are gone, so its screenshot shows the game, not the menu. */
 static int s_report_pending;
 static void request_bug_report(void) { if (s_playing) s_report_pending = 4; else bug_report(); }
-/* Unstick scene: end a scene that never lets go, and say where it was for the bug report. */
 static void unstick_scene(void) {
     char report[600];
     const int ended = pe_re_session_unstick(&s_session, report, sizeof report);
@@ -1057,27 +866,77 @@ static void unstick_scene(void) {
 static void resume(void);
 static int load_checkpoint(void);
 
-static void open_item_box(int at) {
-    static char text[RE_HOST_DIALOGUE_CHOICES][41];
-    const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    PeReInvEntry pocket[RE_HOST_DIALOGUE_CHOICES], boxed[RE_HOST_DIALOGUE_CHOICES];
-    const PeReItemRules *rules = active_item_rules();
+static const char *host_game_name(void) {
+    const ReHost *h = re_host();
+    return RE_HOST_HAS(h, game) && h->game->name ? h->game->name : "the host game";
+}
+
+static int menu_rounds(PeReMenuRound *out, int max) {
+    const ReHost *host = re_host();
+    if (!s_session.game || !RE_HOST_HAS(host, round_entries) || !host->round_entries) return 0;
+    ReRoundEntry raw[8];
+    const int cap = max > 8 ? 8 : max;
+    const int n = host->round_entries(s_session.game->game, raw, cap);
+    const int k = n < 0 ? 0 : n > cap ? cap : n;
+    for (int i = 0; i < k; i++)
+        out[i] = (PeReMenuRound){raw[i].item, raw[i].count, (uint8_t)raw[i].loaded};
+    return k;
+}
+
+static void present_menu(void) {
+    PeReMenuRound rounds[8];
+    const PeReMenuHostInfo hinfo = {rounds, menu_rounds(rounds, 8), host_game_name()};
+    static PeReUiFrame frame;
+    pe_re_menu_build_frame(&s_menu, &s_inv, &s_session, active_item_rules(), &hinfo, &frame);
+    if (frame.row_count <= 0) {
+        const PeReScreenKind empty_kind = pe_re_menu_screen(&s_menu);
+        pe_re_menu_close_all(&s_menu);
+        s_pick = PICK_NONE;
+        if (empty_kind == PE_RE_SCREEN_ITEM_BOX) say("The item box is empty, and so are your pockets.");
+        else if (empty_kind == PE_RE_SCREEN_KEY_PICKER) say("You aren't carrying anything.");
+        else say("Status: nothing carried.");
+        return;
+    }
+    if (!pe_re_menu_page_build(&s_menu, &frame, RE_HOST_DIALOGUE_CHOICES, &s_menu_page)) {
+        pe_re_menu_close_all(&s_menu);
+        s_pick = PICK_NONE;
+        return;
+    }
+    s_pick = re_host()->choose(frame.title, s_menu_page.label_ptrs, s_menu_page.count, s_menu_page.initial_at)
+             ? PICK_MENU : PICK_NONE;
+    if (s_pick == PICK_NONE) pe_re_menu_close_all(&s_menu);
+}
+
+static void open_pocket(void) {
     pe_re_inv_touch(&s_inv);
-    int np = pe_re_inv_list_pocket(&s_inv, &s_session, rules, pocket, RE_HOST_DIALOGUE_CHOICES);
-    int nb = pe_re_inv_list_box(&s_inv, &s_session, rules, boxed, RE_HOST_DIALOGUE_CHOICES);
-    if (np > RE_HOST_DIALOGUE_CHOICES) np = RE_HOST_DIALOGUE_CHOICES;
-    if (nb > RE_HOST_DIALOGUE_CHOICES) nb = RE_HOST_DIALOGUE_CHOICES;
-    int n = 0;
-    for (int i = 0; i < np && n < RE_HOST_DIALOGUE_CHOICES; i++, n++) {
-        inv_entry_label(&pocket[i], "Put in: ", text[n], sizeof text[n]);
-        labels[n] = text[n], s_pick_slot[n] = i, s_pick_ref[n] = pocket[i].ref;
-    }
-    for (int i = 0; i < nb && n < RE_HOST_DIALOGUE_CHOICES; i++, n++) {
-        inv_entry_label(&boxed[i], "Take out: ", text[n], sizeof text[n]);
-        labels[n] = text[n], s_pick_slot[n] = -1 - i, s_pick_ref[n] = boxed[i].ref;
-    }
-    if (!n) { say("The item box is empty, and so are your pockets."); s_pick = PICK_NONE; return; }
-    s_pick = re_host()->choose("Item box", labels, n, at < n ? at : n - 1) ? PICK_BOX : PICK_NONE;
+    pe_re_menu_open_key_picker(&s_menu);
+    present_menu();
+}
+
+static void open_status(int at) {
+    (void)at;
+    pe_re_inv_touch(&s_inv);
+    pe_re_menu_open_status(&s_menu, 0);
+    present_menu();
+}
+
+static void open_map(uint32_t stage, int from_status) {
+    (void)from_status;
+    pe_re_inv_touch(&s_inv);
+    pe_re_menu_open_map(&s_menu, stage);
+    present_menu();
+}
+
+static void open_pause(void) {
+    pe_re_menu_open_pause(&s_menu);
+    present_menu();
+}
+
+static void open_item_box(int at) {
+    (void)at;
+    pe_re_inv_touch(&s_inv);
+    pe_re_menu_open_item_box(&s_menu);
+    present_menu();
 }
 
 /* a zone the session hands over: the pocket, an item box, a typewriter */
@@ -1121,94 +980,57 @@ static void picked(void) {
     if (c == -1 || s_pick == PICK_NONE) return;
     const int mode = s_pick;
     s_pick = PICK_NONE;
+    if (mode != PICK_MENU) pe_re_menu_close_all(&s_menu);
     if (mode == PICK_ALLIGATOR) {
         s_session.run.alligator_chosen = 1;
         if (c == 1) pe_re_session_release_canister(&s_session);
         return;
     }
-    if (mode == PICK_STATUS) {
-        if (c >= 0 && s_pick_slot[c] == STATUS_MAP) open_map(s_session.stage, 1);
-        else if (c >= 0 && s_pick_slot[c] >= STATUS_ROUNDS) s_status_round = s_pick_item[c], open_round_actions();
-        else if (c >= 0) s_status_slot = s_pick_slot[c], open_status_actions();
-        return;
-    }
-    if (mode == PICK_MAP) {
-        if (c < 0 || s_pick_slot[c] == MAP_ACT_BACK) {
-            if (s_map_from_status) open_status(0);
+    if (mode == PICK_MENU) {
+        PeReMenuRound rounds[8];
+        const PeReMenuHostInfo hinfo = {rounds, menu_rounds(rounds, 8), host_game_name()};
+        PeReMenuEvent ev = {0};
+        const int keep_open = pe_re_menu_page_pick(&s_menu, &s_menu_page, c, &s_inv, &s_session,
+                                                   active_item_rules(), &hinfo, &ev);
+        if (keep_open) {
+            present_menu();
             return;
         }
-        const int act = s_pick_slot[c];
-        if (act == MAP_ACT_SUMMARY) {
-            char summary[320];
-            pe_re_session_format_map(&s_session, s_map_stage, summary, sizeof summary);
-            say(summary);
-        } else if (act >= MAP_ACT_STAGE_BASE) {
-            open_map((uint32_t)(act - MAP_ACT_STAGE_BASE), s_map_from_status);
-        } else if (act >= MAP_ACT_EXIT_BASE) {
-            const unsigned key = (unsigned)(act - MAP_ACT_EXIT_BASE);
-            const unsigned dst_stage = key >> 8, dst_room = key & 0xFFu;
-            const int vis = pe_re_session_room_visited(&s_session, dst_stage, dst_room);
-            char msg[128];
-            snprintf(msg, sizeof msg, "Door to %x-%02X (%s): %s.",
-                     dst_stage + 1, dst_room, pe_re2_stage_name(dst_stage),
-                     vis ? "already visited" : "not visited yet");
-            say(msg);
-        }
-        return;
-    }
-    if (mode == PICK_ROUND_ACT) {
-        if (c == -2 || c == 2) { open_status(0); return; }   /* Back: the status screen again */
-        char text[160], name[48];
-        pe_re_item_name(s_session.items, s_status_round, name, sizeof name);
-        if (c == 0) {
+        switch (ev.kind) {
+        case PE_RE_MENU_EV_SAY:
+            if (ev.text[0]) say(ev.text);
+            break;
+        case PE_RE_MENU_EV_STATUS:
+            if (ev.text[0]) snprintf(s_status, sizeof s_status, "%s", ev.text);
+            break;
+        case PE_RE_MENU_EV_LOAD_ROUND: {
+            char text[160] = "", name[48];
             const ReHost *host = re_host();
-            text[0] = 0;
+            pe_re_item_name(s_session.items, (uint16_t)ev.param, name, sizeof name);
             if (RE_HOST_HAS(host, load_round) && host->load_round &&
-                host->load_round(s_session.game->game, s_status_round, text, sizeof text))
+                host->load_round(s_session.game->game, (uint16_t)ev.param, text, sizeof text))
                 snprintf(text, sizeof text, "Loaded the %s.", name);
             say(text[0] ? text : "Those can't be loaded.");
-        } else if (c == 1) {
-            snprintf(text, sizeof text, "%s, for the Grenade Launcher.", name);
-            say(text);
+            break;
         }
-        return;
-    }
-    if (mode == PICK_STATUS_ACT) {
-        if (c == -2 || c == 3) { open_status(s_status_slot); return; }   /* Back: the pocket again */
-        if (c == 0) {
-            char msg[160] = "";
-            const PeReInvResult res = pe_re_inv_use(&s_inv, &s_session, active_item_rules(), s_status_ref, msg, sizeof msg);
-            if (res == PE_RE_INV_OK) snprintf(s_status, sizeof s_status, "%s", msg);
-            else if (msg[0]) say(msg);
-        } else if (c == 1) {
-            open_combine();
-        } else if (c == 2) {
-            check_item();
-        }
-        return;
-    }
-    if (mode == PICK_COMBINE) {
-        if (c < 0) { open_status_actions(); return; }
-        char msg[160] = "";
-        uint16_t made = 0;
-        const PeReInvResult res = pe_re_inv_combine(&s_inv, &s_session, active_item_rules(),
-                                                    s_status_ref, s_pick_ref[c], &made, msg, sizeof msg);
-        say(msg[0] ? msg : (res == PE_RE_INV_OK ? "Combined." : "Those can't be combined."));
-        return;
-    }
-    if (mode == PICK_PAUSE) {
-        if (c == PAUSE_UNSTICK) unstick_scene();
-        else if (c == PAUSE_REPORT) request_bug_report();
-        else if (c == PAUSE_LAST_ROOM) {
+        case PE_RE_MENU_EV_PAUSE_UNSTICK:   unstick_scene(); break;
+        case PE_RE_MENU_EV_PAUSE_REPORT:    request_bug_report(); break;
+        case PE_RE_MENU_EV_PAUSE_LAST_ROOM:
             if (load_checkpoint()) say("There's no checkpoint for the last room yet.");
             else resume();
-        } else if (c == PAUSE_TITLE) {                    /* out of the room, then the menu once the host's field is free */
+            break;
+        case PE_RE_MENU_EV_PAUSE_TITLE:
             stop();
             s_resume = 0;
             s_title = TITLE_WAIT_FIELD;
             snprintf(s_status, sizeof s_status, "Opening the title menu...");
+            break;
+        case PE_RE_MENU_EV_PAUSE_QUIT:
+            stop();
+            snprintf(s_status, sizeof s_status, "Back in %s. Continue picks the RE game up again.", host_game_name());
+            break;
+        default: break;
         }
-        else if (c == PAUSE_QUIT) { stop(); snprintf(s_status, sizeof s_status, "Back in %s. Continue picks the RE game up again.", host_game_name()); }
         return;
     }
     if (c < 0) return;                                      /* backed out */
@@ -1223,25 +1045,6 @@ static void picked(void) {
         }
         return;
     }
-    if (mode == PICK_USE) {
-        char msg[160] = "";
-        const PeReInvResult res = pe_re_inv_use(&s_inv, &s_session, active_item_rules(), s_pick_ref[c], msg, sizeof msg);
-        if (res == PE_RE_INV_OK) snprintf(s_status, sizeof s_status, "%s", msg);
-        else if (msg[0]) say(msg);
-        return;
-    }
-    {   /* the box: put in or take out via validated revisioned ref, and stay */
-        char msg[160] = "";
-        const PeReInvResult res = s_pick_slot[c] >= 0
-            ? pe_re_inv_put_box(&s_inv, &s_session, active_item_rules(), s_pick_ref[c], msg, sizeof msg)
-            : pe_re_inv_take_box(&s_inv, &s_session, active_item_rules(), s_pick_ref[c], msg, sizeof msg);
-        if (res != PE_RE_INV_OK) {
-            if (msg[0]) say(msg);
-            return;
-        }
-    }
-    s_pick_at = c;
-    open_item_box(s_pick_at);
 }
 
 /* The scripts' wall switches (sca_id_set) to the walker: after a tick, and again once a room's shown */
@@ -1590,6 +1393,7 @@ static void stop(void) {
     pe_re_door_cancel();
     re_host()->forget_dialogue();
     s_pick = PICK_NONE;
+    pe_re_menu_close_all(&s_menu);
     s_map_hint_pending = 0;
     s_typing = TYPE_NONE;
     hand_look_release();
@@ -2370,15 +2174,15 @@ static void to_door(void) { to_zone(PE_IMP_LOGIC_DOOR, 0, "door"); }
 static void to_that_door(void) { s_door_start = s_door_pick; to_zone(PE_IMP_LOGIC_DOOR, 0, "door"); }
 /* Testing: the next kind of rounds after the loaded one that has any, through the host's load_round. */
 static void next_round(void) {
-    ReRoundEntry rounds[8];
-    const int n = round_entries(rounds, 8);
+    PeReMenuRound rounds[8];
+    const int n = menu_rounds(rounds, 8);
     int at = 0;
     char text[160];
     const ReHost *host = re_host();
     if (!n || !RE_HOST_HAS(host, load_round) || !host->load_round) return;
     for (int k = 0; k < n; k++) if (rounds[k].loaded) at = k;
     for (int step = 1; step < n; step++) {
-        const ReRoundEntry *e = &rounds[(at + step) % n];
+        const PeReMenuRound *e = &rounds[(at + step) % n];
         if (e->loaded || !e->count) continue;
         if (host->load_round(s_session.game->game, e->item, text, sizeof text)) return;
     }
