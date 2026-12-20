@@ -31,6 +31,7 @@
 #include "pe_re_music.h"
 #include "pe_re_movie.h"
 #include "pe_re_save.h"
+#include "pe_re_tuning.h"
 #include "pe_re2_room_names.h"
 #include "pe_re_objects.h"
 #include "pe_re_reaction.h"
@@ -552,8 +553,62 @@ static void api_battle_noise(double x, double z) {
 
 static unsigned api_attack_gap(void) {
     const PeReBattle *b = battle();
-    return b->rules && !b->boss_fight ? b->rules->attack_gap : 0;
+    if (!b->rules || b->boss_fight) return 0;
+    const PeReCombatTuning *t = pe_re_tuning_active(b->rules->game);
+    return t && t->attack_gap_ticks ? t->attack_gap_ticks : b->rules->attack_gap;
 }
+
+static int foe_is_boss_kind(const char *game, int kind) {
+    if (!game || strcmp(game, "re2") || kind < 0) return 0;
+    return kind == 0x23 || kind == 0x28 || kind == 0x2A || kind == 0x2B || (kind >= 0x30 && kind <= 0x37);
+}
+
+static int foe_is_decap_kind(const char *game, int kind) {
+    if (!game || strcmp(game, "re2") || kind < 0) return 0;
+    return kind >= 0x10 && kind <= 0x1F;
+}
+
+static void api_battle_foe_tuning(uint8_t slot, int base_hp, int base_exp, int *out_hp, int *out_exp) {
+    if (!s_playing || !s_session.game) {
+        if (out_hp) *out_hp = base_hp;
+        if (out_exp) *out_exp = base_exp;
+        return;
+    }
+    const char *game = s_session.game->game;
+    const int kind = api_battle_foe_kind(slot);
+    const int boss = battle()->boss_fight || foe_is_boss_kind(game, kind);
+    const PeReCombatTuning *t = pe_re_tuning_active(game);
+    pe_re_tuning_enemy_stats(t, s_session.stage, boss, base_hp, base_exp, out_hp, out_exp);
+}
+
+static uint32_t s_hs_rng = 0x5EED1234u;
+static unsigned hs_next_100(void) {
+    uint32_t x = s_hs_rng ? s_hs_rng : 0x5EED1234u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    s_hs_rng = x;
+    return x % 100u;
+}
+
+static int api_battle_headshot(uint8_t slot, int weapon_class, int cur_hp, int max_hp,
+                               int base_damage, int *out_headshot, int *out_decap) {
+    if (!s_playing || !s_session.game || base_damage <= 0) {
+        if (out_headshot) *out_headshot = 0;
+        if (out_decap) *out_decap = 0;
+        return base_damage;
+    }
+    const char *game = s_session.game->game;
+    const int kind = api_battle_foe_kind(slot);
+    const int boss = battle()->boss_fight || foe_is_boss_kind(game, kind);
+    const int decap_ok = foe_is_decap_kind(game, kind);
+    const PeReCombatTuning *t = pe_re_tuning_active(game);
+    return pe_re_tuning_eval_headshot(t, weapon_class, boss, decap_ok, cur_hp, max_hp,
+                                      hs_next_100(), hs_next_100(), base_damage, out_headshot, out_decap);
+}
+
+static unsigned tuning_preset_count(void) { return (unsigned)pe_re_tuning_preset_count(); }
+static const char *tuning_preset_name(unsigned i) { return pe_re_tuning_preset_name((int)i); }
 
 static uint32_t api_field_ready(void) {
     return s_playing && s_room_reported && !s_battle_paused ? battle()->field_ready : 0;
@@ -567,7 +622,8 @@ static const PeRePlayApi s_api = {
     api_battle_begin, api_battle_step, api_battle_foe_moved, api_battle_foe_died, api_battle_end,
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
-    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_player_state, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap, api_battle_handoff
+    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_player_state, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap, api_battle_handoff,
+    api_battle_foe_tuning, api_battle_headshot
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come
@@ -2538,7 +2594,7 @@ void pe_re_play_shutdown(void) {
 
 const PeRePlayControls *pe_re_play_controls(void)
 {
-    static const PeRePlayControls controls = {
+    static PeRePlayControls controls = {
         .pick = &s_game_pick,
         .game_count = game_count,
         .game_name = game_name,
@@ -2580,6 +2636,10 @@ const PeRePlayControls *pe_re_play_controls(void)
         .bug_report = request_bug_report,
         .melee_look = &s_melee_look,
         .door_skip = &s_door_skip,
+        .tuning_preset = NULL, /* populated dynamically via pe_re_tuning_preset_ptr() */
+        .tuning_preset_count = tuning_preset_count,
+        .tuning_preset_name = tuning_preset_name,
     };
+    controls.tuning_preset = pe_re_tuning_preset_ptr();
     return &controls;
 }

@@ -5,6 +5,7 @@
 #include "ammo_types_api.h"
 #include "pe_mod_api.h"
 #include "pe_re_stage.h"
+#include "../../pe_re_tuning.h"
 #include <string.h>
 
 #include "pe_game.h"
@@ -36,6 +37,7 @@ int pe_re_ammo_pickup(const char *game, uint16_t item, unsigned count) {
         [0x1B] = "re2.smg", [0x1C] = "re2.spark", [0x1D] = "re2.bolts"
     };
     if (!game || strcmp(game, k_re2.id) || item >= sizeof types / sizeof *types || !types[item]) return 0;
+    count = pe_re_tuning_ammo_count(pe_re_tuning_active(game), count);
     const PeAmmoTypesApi *api = pe_service_get(PE_AMMO_TYPES_SERVICE, PE_AMMO_TYPES_SERVICE_VERSION);
     const int rounds = api && api->rounds ? api->rounds(types[item]) : -1;
     if (rounds >= 0) {

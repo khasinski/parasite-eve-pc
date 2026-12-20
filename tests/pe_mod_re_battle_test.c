@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "pe_re_battle.h"
+#include "pe_re_tuning.h"
 #include "pe_crowd.h"
 #include "re_encounter_rooms.h"
 
@@ -548,6 +549,52 @@ static void test_boss_rules(void) {
     free(s.logic);
 }
 
+static void test_combat_tuning(void) {
+    const int saved = pe_re_tuning_get_preset();
+    CHECK(pe_re_tuning_preset_count() == PE_RE_TUNING_PRESETS);
+    CHECK(strcmp(pe_re_tuning_preset_name(PE_RE_TUNING_CLASSIC), "Classic RE2") == 0);
+    CHECK(strcmp(pe_re_tuning_preset_name(PE_RE_TUNING_PE_RPG), "RPG Balanced") == 0);
+    CHECK(strcmp(pe_re_tuning_preset_name(PE_RE_TUNING_SURVIVAL_HARD), "Survival Hard") == 0);
+
+    /* Unknown games get a neutral 1.0x profile even when RPG preset is selected. */
+    pe_re_tuning_set_preset(PE_RE_TUNING_PE_RPG);
+    const PeReCombatTuning *other = pe_re_tuning_active("re3");
+    int hp = 0, exp = 0;
+    pe_re_tuning_enemy_stats(other, 5, 1, 500, 80, &hp, &exp);
+    CHECK(hp == 500 && exp == 80 && pe_re_tuning_hearing_scale(other, 0) == 1.0f);
+
+    /* Classic RE2 leaves RE2 life, EXP, ammo, and headshots vanilla. */
+    const PeReCombatTuning *classic = pe_re_tuning_for("re2", PE_RE_TUNING_CLASSIC);
+    pe_re_tuning_enemy_stats(classic, 5, 1, 900, 150, &hp, &exp);
+    CHECK(hp == 900 && exp == 150 && classic->attack_gap_ticks == 0);
+    int hs = 0, decap = 0;
+    CHECK(pe_re_tuning_eval_headshot(classic, PE_RE_WCLASS_SHOTGUN, 0, 1, 40, 80, 0, 0, 20, &hs, &decap) == 20);
+    CHECK(!hs && !decap);
+
+    /* Parasite Eve RPG: St 1 slows EXP + tighter hearing; St 6 boosts EXP for Liberate + scales boss HP. */
+    const PeReCombatTuning *rpg = pe_re_tuning_for("re2", PE_RE_TUNING_PE_RPG);
+    pe_re_tuning_enemy_stats(rpg, 0, 0, 80, 13, &hp, &exp);
+    CHECK(hp == 120 && exp == 3);
+    pe_re_tuning_enemy_stats(rpg, 5, 1, 900, 150, &hp, &exp);
+    CHECK(hp == 2160 && exp == 21000);
+    CHECK(pe_re_tuning_hearing_scale(rpg, 0) < 0.6f && rpg->attack_gap_ticks == 42);
+    CHECK(pe_re_tuning_ammo_count(rpg, 15) == 15);
+
+    /* Headshot hit, miss, boss cap, and zombie decapitation. */
+    CHECK(pe_re_tuning_eval_headshot(rpg, PE_RE_WCLASS_HANDGUN, 0, 1, 120, 120, 50, 0, 30, &hs, &decap) == 30 && !hs);
+    CHECK(pe_re_tuning_eval_headshot(rpg, PE_RE_WCLASS_HANDGUN, 0, 1, 120, 120, 5, 99, 30, &hs, &decap) == 56 && hs && !decap);
+    CHECK(pe_re_tuning_eval_headshot(rpg, PE_RE_WCLASS_SHOTGUN, 0, 1, 80, 120, 5, 10, 30, &hs, &decap) == 80 && hs && decap);
+    /* Bosses cap the headshot bonus at 65% and can never be decapitated. */
+    CHECK(pe_re_tuning_eval_headshot(rpg, PE_RE_WCLASS_RIFLE, 1, 1, 100, 1000, 5, 0, 100, &hs, &decap) == 181 && hs && !decap);
+
+    /* Survival Hard: 0.8x ammo pickup scaling (min 1) and tighter attack_gap. */
+    const PeReCombatTuning *hard = pe_re_tuning_for("re2", PE_RE_TUNING_SURVIVAL_HARD);
+    CHECK(pe_re_tuning_ammo_count(hard, 15) == 12 && pe_re_tuning_ammo_count(hard, 1) == 1);
+    CHECK(hard->attack_gap_ticks == 30);
+
+    pe_re_tuning_set_preset(saved);
+}
+
 int main(void) {
     test_anchor();
     test_round_trip();
@@ -561,6 +608,7 @@ int main(void) {
     test_noise_and_rejection();
     test_pursuit_and_grace();
     test_boss_rules();
-    puts("RE battle T1-T4 and T6-T11 passed");
+    test_combat_tuning();
+    puts("RE battle T1-T4, T6-T11 and combat tuning passed");
     return 0;
 }

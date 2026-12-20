@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "pe_re_battle.h"
+#include "pe_re_tuning.h"
 
 const PeReBattleRules *pe_re_battle_lookup(const PeReBattleRules *const *providers, size_t count, const char *game) {
     const PeReBattleRules *found = NULL;
@@ -289,7 +290,8 @@ static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacemen
         if ((state != PE_RE_BATTLE_FOE_NONE && state != PE_RE_BATTLE_FOE_QUEUED) ||
             !battle->rules->pursues(s, e) || !battle->rules->combatant(s, e)) continue;
         unsigned *ticks = &battle->investigating[e->slot];
-        double hearing = battle->rules->hearing_radius;
+        double hearing = battle->rules->hearing_radius *
+            pe_re_tuning_hearing_scale(pe_re_tuning_active(battle->rules->game), battle->stage);
         unsigned delay = battle->rules->alert_ticks;
         if (battle->sound_pending && battle->rules->awareness) battle->rules->awareness(e, &delay, &hearing);
         if (battle->sound_pending && hearing > 0 && distance_squared(e->x, e->z, battle->sound_x, battle->sound_z) <= hearing * hearing) {

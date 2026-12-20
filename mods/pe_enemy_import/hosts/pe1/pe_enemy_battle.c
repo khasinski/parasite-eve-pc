@@ -976,12 +976,22 @@ static void pe_set_combat_stats(EnemyCombatant *core, const PeEnemyPack *pack) {
     core->hpMirror = (u16)(pack->exp > 0xFFFF ? 0xFFFF : pack->exp);
 }
 
-/* RE play's Easy: the foe from a room slot starts with the share of its life the game gives it. */
+/* RE play's combat tuning (per-stage HP/EXP scaling) + Easy life share. */
 static void pe_scale_life(PeFoe *f) {
     const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
     EnemyCombatant *core = pe_core(f);
-    if (f->room_slot < 0 || !core || !api ||
-        api->struct_size < offsetof(PeRePlayApi, battle_foe_life_percent) + sizeof api->battle_foe_life_percent ||
+    if (f->room_slot < 0 || !core || !api) return;
+    if (api->struct_size >= offsetof(PeRePlayApi, battle_foe_tuning) + sizeof api->battle_foe_tuning &&
+        api->battle_foe_tuning) {
+        int hp = core->hpAlive, exp = core->hpMirror;
+        api->battle_foe_tuning((uint8_t)f->room_slot, hp, exp, &hp, &exp);
+        if (hp > 0) {
+            core->hpAlive = core->hpAliveCap = core->previousHP = hp;
+            f->last_hp = hp;
+        }
+        if (exp > 0) core->hpMirror = (u16)(exp > 0xFFFF ? 0xFFFF : exp);
+    }
+    if (api->struct_size < offsetof(PeRePlayApi, battle_foe_life_percent) + sizeof api->battle_foe_life_percent ||
         !api->battle_foe_life_percent) return;
     const int pct = api->battle_foe_life_percent((uint8_t)f->room_slot);
     if (pct == 100 || pct <= 0) return;
@@ -2765,10 +2775,49 @@ static void area_hit(PeHookEnemyDamage *hit) {
                hit->spread[0].damage, hit->spread[1].damage);
 }
 
+static int pe_weapon_class_for_headshot(const PeRePlayApi *api, const ItemDataRecord *gun) {
+    if (!gun) return -1;
+    if (api && api->struct_size >= offsetof(PeRePlayApi, weapon_item) + sizeof api->weapon_item &&
+        api->weapon_item && api->weapon_item(gun) == 0x0C) return 7; /* PE_RE_WCLASS_BOWGUN */
+    switch (gun->kind) {
+    case 0: return 6; /* Club */
+    case 1: return 0; /* Handgun */
+    case 2: return 1; /* Shotgun */
+    case 3: return 2; /* SMG */
+    case 4: return 3; /* Rifle / Magnum */
+    case 5: return 4; /* Grenade */
+    case 6: return 5; /* Rocket */
+    default: return -1;
+    }
+}
+
+static void headshot_hit(PeHookEnemyDamage *hit) {
+    if (!hit->ordinary || !g_PlayerEntity || hit->source != g_PlayerEntity->state || *hit->damage <= 0) return;
+    const PeFoe *primary = pe_foe_of(hit->target);
+    const EnemyCombatant *core = primary ? pe_core(primary) : NULL;
+    if (!primary || primary->room_slot < 0 || !core || core->hpAlive <= 0) return;
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    if (!api || api->struct_size < offsetof(PeRePlayApi, battle_headshot) + sizeof api->battle_headshot ||
+        !api->battle_headshot) return;
+    const ItemDataRecord *gun = pe_equipped(0);
+    const int wclass = pe_weapon_class_for_headshot(api, gun);
+    if (wclass < 0) return;
+    int hs = 0, decap = 0;
+    const int next = api->battle_headshot((uint8_t)primary->room_slot, wclass,
+                                          core->hpAlive, core->hpAliveCap, *hit->damage, &hs, &decap);
+    if (!hs) return;
+    *hit->damage = next;
+    pe_mod_log(MOD_ID, "battle: %s on foe %d (wclass=%d, dmg=%d, hp=%d/%d)",
+               decap ? "HEADSHOT DECAP" : "HEADSHOT", (int)(primary - s.foe),
+               wclass, next, core->hpAlive, core->hpAliveCap);
+    pe_toast(decap ? "Headshot! Decapitated!" : "Headshot!");
+}
+
 static int pe_on_enemy_damage(void *ctx, void *user) {
     PeHookEnemyDamage *hit = ctx;
     (void)user;
     if (!s.active || !s.foes || *hit->damage <= 0) return 0;
+    headshot_hit(hit);
     area_hit(hit);
     if (hit->target != s.foe[0].actor) return 0;
     EnemyCombatant *enemy = pe_core(&s.foe[0]);

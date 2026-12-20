@@ -183,6 +183,13 @@ typedef struct PeRePlayApi {
     /* Optional synchronous actor transfer. Reserve immediately after allocation,
      * confirm only after spawn, or call battle_reject on failure. */
     void (*battle_handoff)(uint8_t slot, int ready);
+    /* Optional. Scale an imported enemy's HP and EXP for the active combat tuning preset
+     * (per-game, per-stage, boss vs regular). Output pointers may be NULL. */
+    void (*battle_foe_tuning)(uint8_t slot, int base_hp, int base_exp, int *out_hp, int *out_exp);
+    /* Optional. Evaluate auto-aim headshot % and zombie decapitation for a weapon hit.
+     * Returns adjusted damage (unchanged if no headshot). */
+    int (*battle_headshot)(uint8_t slot, int weapon_class, int cur_hp, int max_hp,
+                           int base_damage, int *out_headshot, int *out_decap);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

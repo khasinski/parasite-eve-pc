@@ -44,6 +44,9 @@ typedef struct PeRePlayControls {
     void (*bug_report)(void);          /* write a tester's bug report (the host's folder) */
     int *door_skip;                    /* doors cut straight to the next room: 1, or play as the game does */
     int *melee_look;                   /* show the source game's melee weapon (RE2's knife) in the hand: 1, or keep the host's */
+    int *tuning_preset;                /* active combat tuning preset (pe_re_tuning.h) */
+    unsigned (*tuning_preset_count)(void);
+    const char *(*tuning_preset_name)(unsigned);
 } PeRePlayControls;
 
 int pe_re_play_init(const char *store);

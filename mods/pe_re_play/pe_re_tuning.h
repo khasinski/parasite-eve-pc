@@ -1,0 +1,80 @@
+#ifndef PE_RE_TUNING_H
+#define PE_RE_TUNING_H
+/* Modular, portable combat tuning profiles for RE-Play (game-neutral).
+ *
+ * Each source game (RE2, RE1, RE3, Dino Crisis, ...) supplies a PeReCombatTuning profile
+ * with per-stage HP/EXP/hearing curves, global attack spacing, ammo pickup scaling, and
+ * auto-aim headshot/decapitation rules. Shared battle and enemy code reads only this
+ * contract and never hardcodes game-specific balance constants. */
+#include <stdint.h>
+
+enum {
+    PE_RE_TUNING_CLASSIC = 0,       /* Vanilla RE2 life, flat EXP, no auto-aim headshot bonus */
+    PE_RE_TUNING_PE_RPG = 1,        /* Accelerated Lv 1->34 EXP (unlocks Liberate), scaled HP, headshot %, St1 crowd relief */
+    PE_RE_TUNING_SURVIVAL_HARD = 2, /* Tougher regular/boss HP, tighter attack gap, 0.8x ammo pickups, headshot % */
+    PE_RE_TUNING_PRESETS = 3
+};
+
+/* Weapon class indices for auto-aim headshot rules (maps cleanly from PE1 weapon classes
+ * or any future host's weapon archetypes). */
+enum {
+    PE_RE_WCLASS_HANDGUN = 0,
+    PE_RE_WCLASS_SHOTGUN = 1,
+    PE_RE_WCLASS_SMG = 2,
+    PE_RE_WCLASS_RIFLE = 3,         /* PE1 Rifle / RE2 Magnum */
+    PE_RE_WCLASS_GRENADE = 4,
+    PE_RE_WCLASS_ROCKET = 5,
+    PE_RE_WCLASS_CLUB = 6,
+    PE_RE_WCLASS_BOWGUN = 7,
+    PE_RE_WCLASS_COUNT = 8
+};
+
+#define PE_RE_TUNING_STAGES 8
+
+typedef struct PeReHeadshotRule {
+    uint8_t chance_pct;             /* auto-aim headshot % (0 = disabled) */
+    uint16_t mult_pct;              /* damage multiplier in % (185 = 1.85x) */
+    uint8_t decap_hp_pct;           /* instant-kill HP threshold % on decap-eligible foes (0 = none) */
+    uint8_t decap_chance_pct;       /* % chance to decapitate on a qualifying headshot */
+} PeReHeadshotRule;
+
+typedef struct PeReCombatTuning {
+    const char *preset;
+    float hp_scale[PE_RE_TUNING_STAGES];        /* regular enemy HP multiplier per 0-based stage */
+    float boss_hp_scale[PE_RE_TUNING_STAGES];   /* boss HP multiplier per 0-based stage */
+    float exp_scale[PE_RE_TUNING_STAGES];       /* EXP multiplier per 0-based stage (matches PE1 LEVEL_EXP) */
+    float hearing_scale[PE_RE_TUNING_STAGES];   /* gunfire hearing_radius multiplier per 0-based stage */
+    float ammo_pickup_scale;                    /* multiplier on ammo pickup counts (1.0 = vanilla) */
+    uint16_t attack_gap_ticks;                  /* 60Hz global gap between foe attacks (0 = rule default) */
+    uint16_t boss_headshot_cap_pct;             /* cap on headshot bonus portion for bosses (e.g. 65%) */
+    PeReHeadshotRule headshot[PE_RE_WCLASS_COUNT];
+} PeReCombatTuning;
+
+int pe_re_tuning_preset_count(void);
+const char *pe_re_tuning_preset_name(int preset);
+int pe_re_tuning_get_preset(void);
+void pe_re_tuning_set_preset(int preset);
+int *pe_re_tuning_preset_ptr(void);
+
+/* Active tuning profile for `game` (e.g. "re2"). Unknown games receive a neutral 1.0x profile. */
+const PeReCombatTuning *pe_re_tuning_active(const char *game);
+const PeReCombatTuning *pe_re_tuning_for(const char *game, int preset);
+
+/* Scale enemy HP and EXP for a 0-based stage. Output pointers may be NULL. */
+void pe_re_tuning_enemy_stats(const PeReCombatTuning *t, unsigned stage, int boss,
+                              int base_hp, int base_exp, int *out_hp, int *out_exp);
+
+/* Hearing radius multiplier for a 0-based stage (always >= 0.1f). */
+float pe_re_tuning_hearing_scale(const PeReCombatTuning *t, unsigned stage);
+
+/* Scale an ammo pickup count (minimum 1 when raw_count > 0). */
+unsigned pe_re_tuning_ammo_count(const PeReCombatTuning *t, unsigned raw_count);
+
+/* Deterministic headshot evaluator (caller supplies rolls in 0..99).
+ * Returns scaled damage (equals base_damage if no headshot); sets *out_decap = 1 on decapitation. */
+int pe_re_tuning_eval_headshot(const PeReCombatTuning *t, int weapon_class, int boss,
+                               int decap_eligible, int cur_hp, int max_hp,
+                               unsigned roll100, unsigned decap_roll100,
+                               int base_damage, int *out_headshot, int *out_decap);
+
+#endif
