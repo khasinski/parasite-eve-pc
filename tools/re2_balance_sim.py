@@ -130,11 +130,67 @@ RPG_FIGHTS_BY_STAGE: dict[int, tuple[tuple[str, int], ...]] = {
     6: (("6-05", 5), ("6-0E", 1), ("2-0B", 3)),
     7: (("7-02", 1), ("7-03", 1)),
 }
+# Real Claire (RE2 Disc 2) ammo pickups by stage, scanned from PL1/RDT/ROOM*1.RDT Item_aot_set.
+# Loaded weapon rounds: Handgun (+13), Bowgun St 1 (+18), G.Launcher St 1 (+6), SMG St 2/6 (+100), Sparkshot St 5 (+100).
+CLAIRE_AMMO_BY_STAGE: dict[int, dict[str, int]] = {
+    1: {"handgun": 225 + 13, "bolts": 18, "grenade": 6 + 6 + 6, "smg": 0,   "spark": 0},
+    2: {"handgun": 240,      "bolts": 36, "grenade": 24 + 6,    "smg": 100, "spark": 0},
+    3: {"handgun": 250,      "bolts": 36, "grenade": 12 + 6,    "smg": 0,   "spark": 0},
+    4: {"handgun": 60,       "bolts": 36, "grenade": 12 + 18,   "smg": 0,   "spark": 0},
+    5: {"handgun": 30,       "bolts": 0,  "grenade": 6 + 6,     "smg": 0,   "spark": 100},
+    6: {"handgun": 0,        "bolts": 0,  "grenade": 30 + 6 + 6,"smg": 100, "spark": 0},
+    7: {"handgun": 0,        "bolts": 0,  "grenade": 0,         "smg": 0,   "spark": 0},
+}
+
+# HUNK (4th Survivor): fixed starting kit (no pickups along route: 60 HG, 12 SG, 16 Magnum).
+HUNK_AMMO_BY_STAGE: dict[int, dict[str, int]] = {
+    1: {"handgun": 60, "shotgun": 12, "magnum": 16, "smg": 0},
+}
+
+# Scenario B adds Mr. X stalker fights (St 2/3/5), G1/G3/G4/Super Tyrant/G5, and skips 1-00 street.
+SCENARIO_FIGHTS: dict[str, dict[int, tuple[tuple[str, int], ...]]] = {
+    "leon_a": RPG_FIGHTS_BY_STAGE,
+    "leon_b": {
+        1: (("1-03", 1), ("2-0B", 4)),
+        2: (("2-0B", 8), ("2-03", 3), ("5-07", 1)),
+        3: (("3-00", 3), ("3-03", 3), ("2-0B", 4), ("5-07", 1)),
+        4: (("4-01", 3), ("4-0A", 1), ("4-0B", 1)),
+        5: (("5-07", 2), ("5-08", 1), ("2-0B", 4)),
+        6: (("6-05", 5), ("6-0E", 1)),
+        7: (("7-02", 1), ("7-03", 1)),
+    },
+    "claire_a": {
+        1: (("1-00", 1), ("1-03", 1), ("2-0B", 4)),
+        2: (("2-0B", 9), ("2-03", 3)),
+        3: (("3-00", 3), ("3-03", 3), ("2-0B", 5)),
+        4: (("4-01", 3), ("4-0B", 1), ("2-0B", 2)),
+        5: (("5-08", 1), ("2-0B", 4)),
+        6: (("6-05", 5), ("6-0E", 1), ("2-0B", 3)),
+        7: (("7-03", 1),),
+    },
+    "claire_b": {
+        1: (("1-03", 1), ("2-0B", 4)),
+        2: (("2-0B", 8), ("2-03", 3), ("5-07", 1)),
+        3: (("3-00", 3), ("3-03", 3), ("2-0B", 4), ("5-07", 1)),
+        4: (("4-01", 3), ("4-0A", 1), ("4-0B", 1)),
+        5: (("5-07", 2), ("5-08", 1), ("2-0B", 4)),
+        6: (("6-05", 5), ("6-0E", 1)),
+        7: (("7-02", 1), ("7-03", 1)),
+    },
+    "hunk": {
+        # Gauntlet from Sewers (3-04) through RPD to Roof (2-13), modeled at Stage 4 power band
+        1: (("4-01", 1), ("3-00", 2), ("2-0B", 3), ("3-03", 1), ("6-05", 1), ("5-07", 1)),
+    },
+}
+
 WEAPONS = (
     WeaponProfile("Handgun (M84F/M92F)", "Handgun", "handgun", 18, 2, 92, 2.2, 1.0, 0.14, 1.85, 0.10),
     WeaponProfile("Shotgun (M870)",      "Shotgun", "shotgun", 26, 1, 95, 2.7, 1.8, 0.28, 2.10, 0.45),
     WeaponProfile("SMG (MP5)",           "SMG",     "smg",     12, 4, 86, 2.1, 1.2, 0.08, 1.55, 0.05),
     WeaponProfile("Rifle / Magnum",      "Rifle",   "magnum",  36, 1, 98, 2.8, 1.0, 0.24, 2.25, 0.40),
+    WeaponProfile("G.Launcher (M203)",   "Grenade", "grenade", 34, 1, 96, 2.8, 2.1, 0.10, 1.40, 0.00),
+    WeaponProfile("Bowgun (3-bolt)",     "Bowgun",  "bolts",   14, 3, 90, 2.3, 1.6, 0.12, 1.60, 0.05),
+    WeaponProfile("Sparkshot",           "Spark",   "spark",   16, 4, 96, 2.4, 1.0, 0.05, 1.35, 0.00),
     WeaponProfile("Club / Baton",        "Club",    "none",    22, 1, 95, 2.0, 1.0, 0.05, 1.50, 0.00),
 )
 
@@ -445,19 +501,124 @@ def choose_campaign_weapon(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
     has_boss = any(enemies[em].boss for em in enc.initial_foes)
     crowd_n = len(enc.initial_foes) + len(enc.bystanders)
     has_tough = any(em in (0x22, 0x24, 0x2E) for em in enc.initial_foes)
-    prefs: list[str]
     if has_boss:
-        prefs = ["magnum", "shotgun", "smg", "handgun", "none"]
+        prefs = ["magnum", "grenade", "spark", "shotgun", "smg", "bolts", "handgun", "none"]
     elif crowd_n >= 4 or has_tough:
-        prefs = ["shotgun", "smg", "handgun", "magnum", "none"]
+        prefs = ["shotgun", "grenade", "bolts", "smg", "spark", "handgun", "magnum", "none"]
     else:
-        prefs = ["handgun", "smg", "shotgun", "magnum", "none"]
+        prefs = ["handgun", "bolts", "smg", "shotgun", "grenade", "spark", "magnum", "none"]
     for a in prefs:
         if a == "none":
             return wpn_by_ammo["none"]
         if a in owned and ammo.get(a, 0) >= wpn_by_ammo[a].shots:
             return wpn_by_ammo[a]
     return wpn_by_ammo["none"]
+
+
+def simulate_scenario(scenario: str, enemies: dict[int, Re2Enemy], rules: Re2Rules,
+                      trials: int, seed: int, headshot_scale: float = 0.0,
+                      hp_scale: float = 1.0, boss_hp_scale: float = 1.0,
+                      attack_gap_override: int | None = None,
+                      ammo_pickup_scale: float = 1.0,
+                      ammo_find_rate: float = 0.75) -> dict:
+    """Simulate Leon A/B, Claire A/B, or HUNK with scenario-specific pickups and bosses."""
+    rng = random.Random(seed)
+    enc_by_room = {e.room: e for e in ENCOUNTERS}
+    wpn_by_ammo = {w.ammo_type: w for w in WEAPONS}
+    is_claire = scenario.startswith("claire")
+    is_hunk = scenario == "hunk"
+    ammo_keys = ("handgun", "bolts", "grenade", "smg", "spark") if is_claire else ("handgun", "shotgun", "magnum", "smg")
+    ammo_table = HUNK_AMMO_BY_STAGE if is_hunk else (CLAIRE_AMMO_BY_STAGE if is_claire else LEON_A_AMMO_BY_STAGE)
+    fights_map = SCENARIO_FIGHTS[scenario]
+    stages = sorted(fights_map.keys())
+
+    picked_tot = {k: 0.0 for k in ammo_keys}
+    spent_tot = {k: 0.0 for k in ammo_keys}
+    rem_tot = {k: 0.0 for k in ammo_keys}
+    dry_runs = {k: 0 for k in ammo_keys}
+    club_turns_tot = 0.0
+    deaths_tot = 0.0
+    st1_deaths_tot = 0.0
+    late_deaths_tot = 0.0
+    heals_needed_tot = 0.0
+
+    for _ in range(trials):
+        ammo = {k: 0 for k in ammo_keys}
+        owned = {"handgun", "none"}
+        if is_hunk:
+            owned.update({"shotgun", "magnum"})
+        dry_seen = {k: False for k in ammo_keys}
+
+        for st in stages:
+            if not is_hunk:
+                if is_claire:
+                    if st >= 1:
+                        owned.update({"bolts", "grenade"})
+                    if st >= 2:
+                        owned.add("smg")
+                    if st >= 5:
+                        owned.add("spark")
+                else:
+                    if st >= 1:
+                        owned.add("shotgun")
+                    if st >= 2:
+                        owned.update({"magnum", "smg"})
+            find_mult = 1.0 if is_hunk else (ammo_find_rate * ammo_pickup_scale)
+            for k in ammo_keys:
+                gain = int(round(ammo_table[st].get(k, 0) * find_mult))
+                ammo[k] += gain
+                picked_tot[k] += gain
+
+            band = STAGE_BANDS[4 if is_hunk else st]
+            for room_id, reps in fights_map[st]:
+                enc = enc_by_room[room_id]
+                for _rep in range(reps):
+                    w = choose_campaign_weapon(enc, enemies, ammo, owned, wpn_by_ammo)
+                    res = simulate_encounter(
+                        enc, enemies, w, band, rules, trials=1,
+                        seed=rng.randint(1, 10**9),
+                        headshot_scale=headshot_scale, hp_scale=hp_scale,
+                        boss_hp_scale=boss_hp_scale, attack_gap_override=attack_gap_override,
+                    )
+                    turns = int(round(res["avg_turns"]))
+                    if w.ammo_type == "none":
+                        club_turns_tot += turns
+                    else:
+                        used = min(ammo[w.ammo_type], turns * w.shots)
+                        ammo[w.ammo_type] -= used
+                        spent_tot[w.ammo_type] += used
+                        short = max(0, turns * w.shots - used)
+                        if short > 0:
+                            club_turns_tot += short / max(1, w.shots)
+                            dry_seen[w.ammo_type] = True
+                        if ammo[w.ammo_type] < w.shots:
+                            dry_seen[w.ammo_type] = True
+                    heals_needed_tot += res["avg_hp_lost"] / 50.0
+                    if res["death_pct"] > 0:
+                        deaths_tot += 1.0
+                        if st == 1 and not is_hunk:
+                            st1_deaths_tot += 1.0
+                        else:
+                            late_deaths_tot += 1.0
+
+        for k in ammo_keys:
+            rem_tot[k] += ammo[k]
+            if dry_seen[k]:
+                dry_runs[k] += 1
+
+    return {
+        "scenario": scenario,
+        "ammo_keys": ammo_keys,
+        "picked": {k: picked_tot[k] / trials for k in ammo_keys},
+        "spent": {k: spent_tot[k] / trials for k in ammo_keys},
+        "rem": {k: rem_tot[k] / trials for k in ammo_keys},
+        "dry_pct": {k: dry_runs[k] * 100.0 / trials for k in ammo_keys},
+        "club_turns": club_turns_tot / trials,
+        "deaths_per_run": deaths_tot / trials,
+        "st1_deaths": st1_deaths_tot / trials,
+        "late_deaths": late_deaths_tot / trials,
+        "heals_per_run": heals_needed_tot / trials,
+    }
 
 
 def simulate_campaign(enemies: dict[int, Re2Enemy], rules: Re2Rules,
@@ -599,11 +760,34 @@ def main() -> None:
     ap.add_argument("--ammo-pickup-scale", type=float, default=1.0, help="Multiplier on RE2 ammo pickup counts")
     ap.add_argument("--ammo-find-rate", type=float, default=0.75, help="Fraction of disc ammo pickups a player finds")
     ap.add_argument("--playstyle", choices=("rpg", "re2"), default="rpg", help="RPG full-clear vs RE2 skip-heavy fight density")
+    ap.add_argument("--all-scenarios", action="store_true", help="Run all 5 scenarios (Leon A/B, Claire A/B, HUNK)")
     args = ap.parse_args()
 
     life_map = parse_re2_life()
     rules = parse_re2_rules()
     enemies = build_enemy_table(life_map)
+
+    if args.all_scenarios:
+        for label, hs, hp_s, bhp_s, gap in (
+            ("BASELINE (no HS%, raw RE2 life, gap=24t)", 0.0, 1.0, 1.0, None),
+            ("TUNED RPG (HS%, gap=42t, HP 1.35x, Boss 1.65x)", 1.0, 1.35, 1.65, 42),
+        ):
+            print(f"\n=== ALL 5 SCENARIOS: {label} ===")
+            print(f"{'Scenario':<10} {'Die/Run':>7} {'St1Die':>7} {'St2+Die':>7} {'Heals':>6} {'ClubT':>6}  Ammo Usage (spent/picked, dry%)")
+            print("-" * 106)
+            for sc in ("leon_a", "leon_b", "claire_a", "claire_b", "hunk"):
+                r = simulate_scenario(sc, enemies, rules, args.trials, args.seed,
+                                      headshot_scale=hs, hp_scale=hp_s, boss_hp_scale=bhp_s,
+                                      attack_gap_override=gap,
+                                      ammo_pickup_scale=args.ammo_pickup_scale,
+                                      ammo_find_rate=args.ammo_find_rate)
+                ammo_s = ", ".join(
+                    f"{k}:{r['spent'][k]:.0f}/{r['picked'][k]:.0f}({r['dry_pct'][k]:.0f}%d)"
+                    for k in r["ammo_keys"] if r["picked"][k] > 0
+                )
+                print(f"{sc:<10} {r['deaths_per_run']:7.2f} {r['st1_deaths']:7.2f} {r['late_deaths']:7.2f} "
+                      f"{r['heals_per_run']:6.1f} {r['club_turns']:6.1f}  {ammo_s}")
+        return
 
     if not args.campaign:
         print_report("BASELINE (Current RE-Play: no auto-aim headshot mechanic, raw RE2 life)",
