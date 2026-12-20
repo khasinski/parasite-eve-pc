@@ -375,6 +375,55 @@ static void test_weapon_storage_phase_d(void) {
     CHECK(s_wep_store_calls == calls_before);
 }
 
+static int s_rec_rc, s_rec_pct, s_rec_cure, s_rec_battle, s_rec_calls;
+static int mock_recover(int heal_pct, int cure_poison, int in_battle, char *say, size_t n) {
+    s_rec_calls++;
+    s_rec_pct = heal_pct;
+    s_rec_cure = cure_poison;
+    s_rec_battle = in_battle;
+    if (s_rec_rc == 0 && say && n) snprintf(say, n, "HP is already full.");
+    else if (s_rec_rc < 0 && say && n) snprintf(say, n, "Defeated.");
+    else if (s_rec_rc > 0 && say && n) snprintf(say, n, "Recovered.");
+    return s_rec_rc;
+}
+
+static void test_battle_recovery_phase_e(void) {
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+    PeReSession s = {.game = pe_re_game_named("re2"), .recover = mock_recover};
+    PeReInvState inv = {0};
+    pe_re_inv_reset(&inv);
+    CHECK(!pe_re_give(&s.progress, 0x21, 1)); /* Green Herb (25% HP) */
+    CHECK(!pe_re_give(&s.progress, 0x23, 1)); /* Blue Herb (cure poison) */
+    CHECK(!pe_re_give(&s.progress, 0x59, 1)); /* Spade Key (not recovery) */
+
+    PeReInvEntry rec[8];
+    CHECK(pe_re_inv_list_battle_recovery(&inv, &s, rules, rec, 8) == 2);
+    CHECK(rec[0].item == 0x21 && rec[1].item == 0x23);
+
+    char msg[128] = "";
+    /* No-effect (full HP): MUST NOT consume herb. */
+    s_rec_rc = 0; s_rec_calls = 0;
+    CHECK(pe_re_inv_use_battle(&inv, &s, rules, rec[0].ref, msg, sizeof msg) == PE_RE_INV_NO_EFFECT);
+    CHECK(s.progress.held == 3 && s_rec_calls == 1);
+
+    /* Failure/defeat: MUST NOT consume herb. */
+    s_rec_rc = -1;
+    CHECK(pe_re_inv_use_battle(&inv, &s, rules, rec[0].ref, msg, sizeof msg) == PE_RE_INV_FAILED);
+    CHECK(s.progress.held == 3);
+
+    /* Success: consumes once, passes exact heal_pct & in_battle=1, stale retry rejected. */
+    s_rec_rc = 1;
+    CHECK(pe_re_inv_use_battle(&inv, &s, rules, rec[0].ref, msg, sizeof msg) == PE_RE_INV_OK);
+    CHECK(s.progress.held == 2 && s_rec_pct == 30 && s_rec_cure == 0 && s_rec_battle == 1);
+    CHECK(pe_re_inv_use_battle(&inv, &s, rules, rec[0].ref, msg, sizeof msg) == PE_RE_INV_STALE);
+
+    /* Non-recovery item rejected cleanly. */
+    PeReInvEntry pocket[8];
+    CHECK(pe_re_inv_list_pocket(&inv, &s, rules, pocket, 8) == 2);
+    CHECK(pe_re_inv_use_battle(&inv, &s, rules, pocket[1].ref, msg, sizeof msg) == PE_RE_INV_INCOMPATIBLE);
+    CHECK(s.progress.held == 2);
+}
+
 int main(void) {
     test_re2_rules_and_registry();
     test_stale_handles_and_box_transactions();
@@ -382,6 +431,7 @@ int main(void) {
     test_synthetic_second_provider();
     test_save_v5_layout_unchanged();
     test_weapon_storage_phase_d();
+    test_battle_recovery_phase_e();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_inv_test: FAILED\n");
         return 1;

@@ -817,8 +817,21 @@ static int pause_for_battle(void) {
     return 1;
 }
 
+static PeReInvState s_inv = {.session_generation = 1, .revision = 1};
+static PeReMenu s_menu;
+static PeReMenuPage s_menu_page;
+static PeReUiFrame s_ui_frame;
+static int s_ui_rich;
+static int s_native_menu_was_up;
+static void hide_rich_ui(void);
+
 static void resume_after_battle(void) {
     end_reaction();
+    if (s_ui_rich && pe_re_menu_screen(&s_menu) == PE_RE_SCREEN_BATTLE_RECOVERY) {
+        pe_re_menu_close_all(&s_menu);
+        hide_rich_ui();
+        s_pick = PICK_NONE;
+    }
     if (!s_battle_paused) return;
     s_battle_paused = 0;
     if (RE_HOST_HAS(re_host(), battle_bystanders)) re_host()->battle_bystanders(0, 0);
@@ -834,11 +847,6 @@ static int on_committed(void *ctx, void *user) {   /* a card save was written: a
     return 0;
 }
 static uint16_t s_use_here;                       /* testing: the item the last place to use one takes */
-static PeReInvState s_inv = {.session_generation = 1, .revision = 1};
-static PeReMenu s_menu;
-static PeReMenuPage s_menu_page;
-static PeReUiFrame s_ui_frame;
-static int s_ui_rich;
 static int s_map_hint_pending;
 static uint32_t s_map_hint_target;
 
@@ -898,16 +906,25 @@ static void hide_field_prompt(void) {
     if (RE_HOST_HAS(h, prompt_show)) h->prompt_show(NULL);
 }
 
+static PeReMenuHostInfo make_menu_host_info(PeReMenuRound rounds[8]) {
+    const ReHost *h = re_host();
+    return (PeReMenuHostInfo){
+        rounds, menu_rounds(rounds, 8), host_game_name(),
+        (uint8_t)(RE_HOST_HAS(h, open_native_menu) != 0)
+    };
+}
+
 static void present_menu(void) {
     PeReMenuRound rounds[8];
-    const PeReMenuHostInfo hinfo = {rounds, menu_rounds(rounds, 8), host_game_name()};
+    const PeReMenuHostInfo hinfo = make_menu_host_info(rounds);
     pe_re_menu_build_frame(&s_menu, &s_inv, &s_session, active_item_rules(), &hinfo, &s_ui_frame);
     if (s_ui_frame.row_count <= 0) {
         const PeReScreenKind empty_kind = pe_re_menu_screen(&s_menu);
         pe_re_menu_close_all(&s_menu);
         hide_rich_ui();
         s_pick = PICK_NONE;
-        if (empty_kind == PE_RE_SCREEN_ITEM_BOX) say("The item box is empty, and so are your pockets.");
+        if (empty_kind == PE_RE_SCREEN_BATTLE_RECOVERY) pe_toast("No recovery items carried.");
+        else if (empty_kind == PE_RE_SCREEN_ITEM_BOX) say("The item box is empty, and so are your pockets.");
         else if (empty_kind == PE_RE_SCREEN_KEY_PICKER) say("You aren't carrying anything.");
         else say("Status: nothing carried.");
         return;
@@ -1033,6 +1050,12 @@ static void handle_menu_event(const PeReMenuEvent *ev) {
         stop();
         snprintf(s_status, sizeof s_status, "Back in %s. Continue picks the RE game up again.", host_game_name());
         break;
+    case PE_RE_MENU_EV_OPEN_NATIVE_MENU: {
+        const ReHost *h = re_host();
+        if (RE_HOST_HAS(h, open_native_menu) && h->open_native_menu((int)ev->param))
+            s_native_menu_was_up = 1;
+        break;
+    }
     default: break;
     }
 }
@@ -1045,7 +1068,7 @@ static void picked(void) {
         const int input = h->ui_poll(&delta, &pane);
         if (input == PE_RE_UI_IN_NONE) return;
         PeReMenuRound rounds[8];
-        const PeReMenuHostInfo hinfo = {rounds, menu_rounds(rounds, 8), host_game_name()};
+        const PeReMenuHostInfo hinfo = make_menu_host_info(rounds);
         PeReMenuEvent ev = {0};
         if (input == PE_RE_UI_IN_MOVE) {
             pe_re_menu_move_in_frame(&s_menu, &s_ui_frame, delta);
@@ -1083,7 +1106,7 @@ static void picked(void) {
     }
     if (mode == PICK_MENU) {
         PeReMenuRound rounds[8];
-        const PeReMenuHostInfo hinfo = {rounds, menu_rounds(rounds, 8), host_game_name()};
+        const PeReMenuHostInfo hinfo = make_menu_host_info(rounds);
         PeReMenuEvent ev = {0};
         const int keep_open = pe_re_menu_page_pick(&s_menu, &s_menu_page, c, &s_inv, &s_session,
                                                    active_item_rules(), &hinfo, &ev);
@@ -1887,7 +1910,26 @@ static int on_frame(void *ctx, void *user) {
         (music_host->struct_size >= offsetof(ReHost, native_battle_active) + sizeof music_host->native_battle_active &&
          music_host->native_battle_active && music_host->native_battle_active())) {
         pe_re_music_suspend();
+        /* Phase E: non-owning battle recovery overlay on Select during live RE-Play battles. */
+        s_session.recover = RE_HOST_HAS(music_host, player_recover) ? music_host->player_recover : NULL;
+        if (s_pick == PICK_MENU && s_ui_rich && pe_re_menu_screen(&s_menu) == PE_RE_SCREEN_BATTLE_RECOVERY) {
+            picked();
+        } else if (!s_ui_rich && s_pick == PICK_NONE && RE_HOST_HAS(music_host, ui_present) &&
+                   RE_HOST_HAS(music_host, player_recover)) {
+            const uint16_t held = music_host->held_buttons();
+            const int select = (held & RE_HOST_SELECT) != 0;
+            if (select && !s_select_held) {
+                pe_re_inv_touch(&s_inv);
+                pe_re_menu_open_battle_recovery(&s_menu);
+                present_menu();
+            }
+            s_select_held = select;
+        }
         return 0;
+    }
+    if (s_native_menu_was_up && !music_host->native_menu_active()) {
+        s_native_menu_was_up = 0;
+        pe_re_inv_touch(&s_inv); /* invalidate any stale refs after returning from native menu */
     }
     if (RE_HOST_HAS(music_host, weapon_loadout) && music_host->field_free())
         music_host->weapon_loadout(s_session.game->game, &s_session.progress);
@@ -1981,6 +2023,7 @@ static int on_frame(void *ctx, void *user) {
     s_session.pickup_weapon = RE_HOST_HAS(re_host(), pickup_weapon) ? re_host()->pickup_weapon : NULL;
     s_session.weapon_store = RE_HOST_HAS(re_host(), weapon_store) ? re_host()->weapon_store : NULL;
     s_session.weapon_withdraw = RE_HOST_HAS(re_host(), weapon_withdraw) ? re_host()->weapon_withdraw : NULL;
+    s_session.recover = RE_HOST_HAS(re_host(), player_recover) ? re_host()->player_recover : NULL;
     /* ammo already in the pocket (picked up before typed reserves, or taken from the item box) joins
      * the combat reserves; what doesn't fit waits */
     if (s_playing && !s_battle_paused && s_session.game && re_host()->room_active())

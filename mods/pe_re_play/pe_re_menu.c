@@ -83,6 +83,10 @@ void pe_re_menu_open_pause(PeReMenu *m) {
     open_root(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_PAUSE});
 }
 
+void pe_re_menu_open_battle_recovery(PeReMenu *m) {
+    open_root(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_BATTLE_RECOVERY});
+}
+
 static void add_row(PeReUiFrame *f, PeReUiRow row) {
     if (f->row_count < PE_RE_MENU_ROWS_MAX) f->rows[f->row_count++] = row;
 }
@@ -136,6 +140,14 @@ static void build_status_frame(const PeReMenuLayer *l, const PeReInvState *inv, 
     };
     snprintf(map_row.label, sizeof map_row.label, "Map (Stage %u)", (unsigned)s->stage + 1);
     add_row(f, map_row);
+    if (host && host->has_native_menu) {
+        PeReUiRow gear_row = {.action = PE_RE_MENU_ACT_OPEN_NATIVE_MENU, .param = 0, .enabled = 1};
+        snprintf(gear_row.label, sizeof gear_row.label, "Host Gear / Weapons");
+        add_row(f, gear_row);
+        PeReUiRow abil_row = {.action = PE_RE_MENU_ACT_OPEN_NATIVE_MENU, .param = 1, .enabled = 1};
+        snprintf(abil_row.label, sizeof abil_row.label, "Host Abilities");
+        add_row(f, abil_row);
+    }
     (void)l;
 }
 
@@ -326,6 +338,42 @@ static void build_map_frame(const PeReMenuLayer *l, const PeReSession *s,
     add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_BACK, .enabled = 1, .label = "Back"});
 }
 
+static void build_battle_recovery_frame(const PeReInvState *inv, const PeReSession *s,
+                                        const PeReItemRules *rules, PeReUiFrame *f) {
+    PeReInvEntry items[PE_RE_POCKET_MAX];
+    const int n = pe_re_inv_list_battle_recovery(inv, s, rules, items, PE_RE_POCKET_MAX);
+    snprintf(f->title, sizeof f->title, "Battle Recovery (%d)", n);
+    snprintf(f->hint, sizeof f->hint, "[Up/Down] Select   [X] Use   [O] Close");
+    for (int i = 0; i < n && i < PE_RE_POCKET_MAX; i++) {
+        PeReHealSpec spec = {0};
+        if (rules && rules->heal_spec) rules->heal_spec(items[i].item, &spec);
+        PeReUiRow row = {
+            .action = PE_RE_MENU_ACT_USE_BATTLE_RECOVERY,
+            .ref = items[i].ref,
+            .item = items[i].item,
+            .count = items[i].count,
+            .category = PE_RE_CAT_RECOVERY,
+            .width = items[i].width,
+            .enabled = items[i].can_use,
+        };
+        char base[40];
+        format_entry_label(&items[i], "", base, sizeof base);
+        if (spec.heal_pct >= 100 && spec.cure_poison)
+            snprintf(row.label, sizeof row.label, "%s (Full + Cure)", base);
+        else if (spec.heal_pct >= 100)
+            snprintf(row.label, sizeof row.label, "%s (Full HP)", base);
+        else if (spec.heal_pct > 0 && spec.cure_poison)
+            snprintf(row.label, sizeof row.label, "%s (%d%% + Cure)", base, spec.heal_pct);
+        else if (spec.heal_pct > 0)
+            snprintf(row.label, sizeof row.label, "%s (%d%% HP)", base, spec.heal_pct);
+        else if (spec.cure_poison)
+            snprintf(row.label, sizeof row.label, "%s (Cure Poison)", base);
+        else
+            snprintf(row.label, sizeof row.label, "%s", base);
+        add_row(f, row);
+    }
+}
+
 static void build_pause_frame(const PeReMenuHostInfo *host, PeReUiFrame *f) {
     const char *hname = host && host->host_name && host->host_name[0] ? host->host_name : "the host game";
     snprintf(f->title, sizeof f->title, "Paused");
@@ -363,8 +411,9 @@ void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const Pe
     case PE_RE_SCREEN_COMBINE:       build_combine_frame(l, inv, s, rules, out); break;
     case PE_RE_SCREEN_ITEM_BOX:      build_item_box_frame(inv, s, rules, out); break;
     case PE_RE_SCREEN_KEY_PICKER:    build_key_picker_frame(inv, s, rules, out); break;
-    case PE_RE_SCREEN_MAP:           build_map_frame(l, s, rules, out); break;
-    case PE_RE_SCREEN_PAUSE:         build_pause_frame(host, out); break;
+    case PE_RE_SCREEN_MAP:             build_map_frame(l, s, rules, out); break;
+    case PE_RE_SCREEN_PAUSE:           build_pause_frame(host, out); break;
+    case PE_RE_SCREEN_BATTLE_RECOVERY: build_battle_recovery_frame(inv, s, rules, out); break;
     default: break;
     }
 
@@ -570,6 +619,18 @@ void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
     case PE_RE_MENU_ACT_PAUSE_TITLE:     m->depth = 0; emit_event(ev, PE_RE_MENU_EV_PAUSE_TITLE, 0, ""); return;
     case PE_RE_MENU_ACT_PAUSE_QUIT:      m->depth = 0; emit_event(ev, PE_RE_MENU_EV_PAUSE_QUIT, 0, ""); return;
     case PE_RE_MENU_ACT_PAUSE_REPORT:    m->depth = 0; emit_event(ev, PE_RE_MENU_EV_PAUSE_REPORT, 0, ""); return;
+    case PE_RE_MENU_ACT_OPEN_NATIVE_MENU:
+        m->depth = 0;
+        emit_event(ev, PE_RE_MENU_EV_OPEN_NATIVE_MENU, row->param, "");
+        return;
+    case PE_RE_MENU_ACT_USE_BATTLE_RECOVERY: {
+        char msg[160] = "";
+        const PeReInvResult res = pe_re_inv_use_battle(inv, s, rules, row->ref, msg, sizeof msg);
+        m->depth = 0;
+        if (res == PE_RE_INV_OK) emit_event(ev, PE_RE_MENU_EV_STATUS, row->item, msg);
+        else emit_event(ev, PE_RE_MENU_EV_SAY, row->item, msg[0] ? msg : "Can't use that right now.");
+        return;
+    }
     default: return;
     }
 }

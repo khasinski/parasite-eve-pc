@@ -29,7 +29,8 @@ typedef enum {
     PE_RE_SCREEN_ITEM_BOX,
     PE_RE_SCREEN_KEY_PICKER,
     PE_RE_SCREEN_MAP,
-    PE_RE_SCREEN_PAUSE
+    PE_RE_SCREEN_PAUSE,
+    PE_RE_SCREEN_BATTLE_RECOVERY
 } PeReScreenKind;
 
 typedef enum {
@@ -54,6 +55,8 @@ typedef enum {
     PE_RE_MENU_ACT_PAUSE_TITLE,
     PE_RE_MENU_ACT_PAUSE_QUIT,
     PE_RE_MENU_ACT_PAUSE_REPORT,
+    PE_RE_MENU_ACT_USE_BATTLE_RECOVERY,
+    PE_RE_MENU_ACT_OPEN_NATIVE_MENU,
     PE_RE_MENU_ACT_BACK
 } PeReMenuActionKind;
 
@@ -67,7 +70,8 @@ typedef enum {
     PE_RE_MENU_EV_PAUSE_LAST_ROOM,
     PE_RE_MENU_EV_PAUSE_TITLE,
     PE_RE_MENU_EV_PAUSE_QUIT,
-    PE_RE_MENU_EV_PAUSE_REPORT
+    PE_RE_MENU_EV_PAUSE_REPORT,
+    PE_RE_MENU_EV_OPEN_NATIVE_MENU
 } PeReMenuEventKind;
 
 typedef struct {
@@ -120,6 +124,7 @@ typedef struct {
     const PeReMenuRound *rounds;
     int round_count;
     const char *host_name;         /* e.g. "the host game" */
+    uint8_t has_native_menu;       /* 1 if host supports open_native_menu handoff (Phase E) */
 } PeReMenuHostInfo;
 
 typedef struct {
@@ -149,6 +154,7 @@ void pe_re_menu_open_item_box(PeReMenu *m);
 void pe_re_menu_open_key_picker(PeReMenu *m);
 void pe_re_menu_open_map(PeReMenu *m, uint32_t stage);
 void pe_re_menu_open_pause(PeReMenu *m);
+void pe_re_menu_open_battle_recovery(PeReMenu *m);
 
 /* Build a read-only UI snapshot for the top screen of the modal stack. */
 void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const PeReSession *s,

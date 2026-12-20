@@ -369,6 +369,54 @@ static void pe1_player_cure_poison(void) {
     if (aya && (aya->stateFlags & AYA_POISON_MASK) == AYA_POISON) aya->stateFlags &= ~AYA_POISON_MASK;
 }
 
+static int pe1_player_recover(int heal_pct, int cure_poison, int in_battle, char *say, size_t n) {
+    if (say && n) say[0] = 0;
+    Combatant *aya = pe_aya_core();
+    const int live_battle = pe_in_battle() != 0;
+    if (!aya || aya->maxHP <= 0 || aya->curHP <= 0 || (in_battle != 0) != live_battle) {
+        if (say && n) snprintf(say, n, "Can't use recovery right now.");
+        return -1;
+    }
+    const int poisoned = (aya->stateFlags & AYA_POISON_MASK) == AYA_POISON;
+    const int need_hp = (heal_pct > 0 && aya->curHP < aya->maxHP);
+    const int need_cure = (cure_poison != 0 && poisoned);
+    if (!need_hp && !need_cure) {
+        if (say && n) snprintf(say, n, heal_pct > 0 ? "HP is already full." : "Not poisoned.");
+        return 0;
+    }
+    int gained = 0;
+    if (need_hp) {
+        int amount = heal_pct >= 100 ? (int)(aya->maxHP - aya->curHP)
+                                     : (int)(((int)aya->maxHP * heal_pct + 50) / 100);
+        if (amount < 1) amount = 1;
+        if (aya->curHP + amount > aya->maxHP) amount = (int)(aya->maxHP - aya->curHP);
+        aya->curHP = (s16)(aya->curHP + amount);
+        g_AyaSaveState.current_hp = aya->curHP;
+        gained = amount;
+    }
+    if (need_cure) aya->stateFlags &= ~AYA_POISON_MASK;
+    Menu_PlayConfirmSound();
+    if (say && n) {
+        if (gained > 0 && need_cure) snprintf(say, n, "Recovered +%d HP and cured poison.", gained);
+        else if (gained > 0) snprintf(say, n, "Recovered +%d HP.", gained);
+        else snprintf(say, n, "Cured poison.");
+    }
+    return 1;
+}
+
+void Menu_OpenEquipScreen(int mode);
+void Menu_OpenSkillSelectionView(void);
+
+static int pe1_open_native_menu(int kind) {
+    if (pe_in_battle() || native_menu_active()) return 0;
+    if (kind == 1) {
+        Menu_OpenSkillSelectionView();
+        return 1;
+    }
+    Menu_OpenEquipScreen(0);
+    return 1;
+}
+
 /* RE2's poison drain on Aya: a point of RE2's 200 is 1/200 of her max HP, carried over between calls so
  * the share comes out right at any max; never her last point, and not while a fight's on (PE's own
  * poison does the work there). */
@@ -500,6 +548,8 @@ const ReHost *re_host(void) {
         .prompt_show = pe_re_ui_pe1_prompt_show,
         .weapon_store = pe_re_weapon_store,
         .weapon_withdraw = pe_re_weapon_withdraw,
+        .player_recover = pe1_player_recover,
+        .open_native_menu = pe1_open_native_menu,
     };
     return &host;
 }

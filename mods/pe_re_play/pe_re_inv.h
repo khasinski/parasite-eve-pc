@@ -75,6 +75,9 @@ int pe_re_inv_list_box(const PeReInvState *st, const PeReSession *s, const PeReI
                        PeReInvEntry *out, int max);
 int pe_re_inv_list_weapons(const PeReInvState *st, const PeReSession *s, const PeReItemRules *rules,
                            PeReInvEntry *out, int max);
+/* Non-owning list of pocket recovery items usable in live battle (Phase E). */
+int pe_re_inv_list_battle_recovery(const PeReInvState *st, const PeReSession *s,
+                                   const PeReItemRules *rules, PeReInvEntry *out, int max);
 
 /* Transactional commands. All validate `ref` generation/revision, preflight destination capacity,
  * and leave state untouched on any non-OK result. Optional `say` receives a player-facing message. */
@@ -87,5 +90,9 @@ PeReInvResult pe_re_inv_combine(PeReInvState *st, PeReSession *s, const PeReItem
                                 uint16_t *out_made, char *say, size_t n);
 PeReInvResult pe_re_inv_use(PeReInvState *st, PeReSession *s, const PeReItemRules *rules,
                             PeReInvRef ref, char *say, size_t n);
+/* Constrained battle-context recovery (Phase E): validates effect via s->recover(..., 1), consumes
+ * once on commit, and leaves pocket untouched on no-effect, defeat, or failure. */
+PeReInvResult pe_re_inv_use_battle(PeReInvState *st, PeReSession *s, const PeReItemRules *rules,
+                                   PeReInvRef ref, char *say, size_t n);
 
 #endif

@@ -368,6 +368,47 @@ static void test_two_column_nav_and_prompt(void) {
           "peek_prompt safely returns 0 when no room is loaded");
 }
 
+static int menu_mock_recover(int heal_pct, int cure_poison, int in_battle, char *say, size_t n) {
+    (void)heal_pct; (void)cure_poison; (void)in_battle;
+    if (say && n) snprintf(say, n, "Recovered +30 HP.");
+    return 1;
+}
+
+/* 7. Phase E: Battle Recovery screen & Native Host Menu handoff */
+static void test_battle_recovery_and_native_handoff(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    s.recover = menu_mock_recover;
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+
+    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1; /* Green Herb */
+    s.progress.pocket[1].item = 0x59; s.progress.pocket[1].count = 1; /* Spade Key */
+    s.progress.held = 2;
+
+    /* Status with has_native_menu = 1 exposes native gear handoff */
+    PeReMenuHostInfo hinfo = {NULL, 0, "test host", 1};
+    pe_re_menu_open_status(&m, 0);
+    PeReUiFrame f;
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    int gear_idx = find_row_by_action(&f, PE_RE_MENU_ACT_OPEN_NATIVE_MENU);
+    CHECK(gear_idx >= 0, "Host Gear / Weapons handoff row present in Status");
+    PeReMenuEvent ev;
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, gear_idx, &ev);
+    CHECK(ev.kind == PE_RE_MENU_EV_OPEN_NATIVE_MENU && ev.param == 0, "OPEN_NATIVE_MENU event emitted");
+    CHECK(!pe_re_menu_active(&m), "Status closes on native menu handoff");
+
+    /* Battle Recovery screen lists only Green Herb and consumes it on confirm */
+    pe_re_menu_open_battle_recovery(&m);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    CHECK(f.screen == PE_RE_SCREEN_BATTLE_RECOVERY && f.row_count == 1, "Battle Recovery shows only recovery items");
+    CHECK(f.rows[0].item == 0x21, "Green Herb listed in Battle Recovery");
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, 0, &ev);
+    CHECK(ev.kind == PE_RE_MENU_EV_STATUS, "Battle Recovery emits STATUS message on commit");
+    CHECK(s.progress.held == 1 && s.progress.pocket[0].item == 0x59, "Green Herb consumed once, Spade Key intact");
+}
+
 int main(void) {
     test_status_flow();
     test_item_box_64_pagination();
@@ -375,6 +416,7 @@ int main(void) {
     test_pause_and_lifecycle();
     test_stale_ref_and_synthetic_provider();
     test_two_column_nav_and_prompt();
+    test_battle_recovery_and_native_handoff();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_menu_test: %d failure(s)\n", s_fail);
         return 1;

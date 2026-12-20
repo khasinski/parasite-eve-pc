@@ -318,6 +318,12 @@ typedef struct ReHost {
      * bonus ammo. Return 1 on commit, 0 on refusal/failure (leaving all state untouched). */
     int (*weapon_store)(const char *game, uint16_t item, char *say, size_t n);
     int (*weapon_withdraw)(const char *game, uint16_t item, char *say, size_t n);
+    /* Optional constrained recovery (Phase E). Applies `heal_pct` (% of max HP, 0..100) and/or
+     * `cure_poison` in field (`in_battle == 0`) or live battle (`in_battle == 1`).
+     * Returns: 1 applied (caller consumes item once), 0 no effect (do NOT consume), -1 failed. */
+    int (*player_recover)(int heal_pct, int cure_poison, int in_battle, char *say, size_t n);
+    /* Optional native host menu handoff (Phase E): kind 0 = native gear/equip, 1 = abilities. */
+    int (*open_native_menu)(int kind);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

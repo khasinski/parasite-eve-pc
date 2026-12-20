@@ -393,18 +393,91 @@ PeReInvResult pe_re_inv_use(PeReInvState *st, PeReSession *s, const PeReItemRule
     /* Field recovery item (e.g. Green/Blue/Mixed Herb, First Aid Spray). */
     PeReHealSpec heal = {0};
     if (rules && rules->heal_spec && rules->heal_spec(item, &heal) && heal.usable_in_field) {
-        if (!s->heal) {
+        if (s->recover) {
+            const int rc = s->recover(heal.heal_pct, heal.cure_poison, 0, say, n);
+            if (rc == 0) {
+                if (say && n && !say[0]) snprintf(say, n, "You don't need the %s right now.", name);
+                return PE_RE_INV_NO_EFFECT;
+            }
+            if (rc < 0) {
+                if (say && n && !say[0]) say_msg(say, n, "Recovery is unavailable right now.");
+                return PE_RE_INV_FAILED;
+            }
+        } else if (s->heal) {
+            s->heal();
+        } else {
             say_msg(say, n, "Recovery is unavailable right now.");
             return PE_RE_INV_UNAVAILABLE;
         }
-        s->heal();
         if (p->pocket[idx].count > 1) p->pocket[idx].count--;
         else drop_held(p->pocket, &p->held, idx);
         pe_re_inv_touch(st);
-        if (say && n) snprintf(say, n, "Used the %s.", name);
+        if (say && n && !say[0]) snprintf(say, n, "Used the %s.", name);
         return PE_RE_INV_OK;
     }
 
     if (say && n) snprintf(say, n, "You can't use the %s here.", name);
     return PE_RE_INV_NO_EFFECT;
+}
+
+int pe_re_inv_list_battle_recovery(const PeReInvState *st, const PeReSession *s,
+                                   const PeReItemRules *rules, PeReInvEntry *out, int max) {
+    if (!st || !s || !rules || !rules->heal_spec) return 0;
+    const PeReProgress *p = &s->progress;
+    int total = 0;
+    for (int i = 0; i < p->held; i++) {
+        const PeReHeld *h = &p->pocket[i];
+        PeReHealSpec spec = {0};
+        if (!rules->heal_spec(h->item, &spec) || !spec.usable_in_battle) continue;
+        if (out && total < max) {
+            PeReInvEntry *e = &out[total];
+            memset(e, 0, sizeof *e);
+            e->ref = (PeReInvRef){st->session_generation, st->revision, PE_RE_INV_POCKET, (uint32_t)i};
+            e->item = h->item;
+            e->count = h->count;
+            e->width = (uint8_t)rule_width(rules, h->item);
+            e->category = PE_RE_CAT_RECOVERY;
+            e->can_use = (uint8_t)(s->recover != NULL);
+            pe_re_item_name(s->items, h->item, e->name, sizeof e->name);
+        }
+        total++;
+    }
+    return total;
+}
+
+PeReInvResult pe_re_inv_use_battle(PeReInvState *st, PeReSession *s, const PeReItemRules *rules,
+                                   PeReInvRef ref, char *say, size_t n) {
+    say_msg(say, n, "");
+    if (!st || !s) return PE_RE_INV_FAILED;
+    if (!ref_valid(st, ref, PE_RE_INV_POCKET)) return PE_RE_INV_STALE;
+    PeReProgress *p = &s->progress;
+    if (ref.entry_key >= (uint32_t)p->held) return PE_RE_INV_STALE;
+    const int idx = (int)ref.entry_key;
+    const uint16_t item = p->pocket[idx].item;
+    char name[48];
+    pe_re_item_name(s->items, item, name, sizeof name);
+
+    PeReHealSpec heal = {0};
+    if (!rules || !rules->heal_spec || !rules->heal_spec(item, &heal) || !heal.usable_in_battle) {
+        if (say && n) snprintf(say, n, "You can't use the %s in battle.", name);
+        return PE_RE_INV_INCOMPATIBLE;
+    }
+    if (!s->recover) {
+        say_msg(say, n, "Battle recovery is unavailable in this host.");
+        return PE_RE_INV_UNAVAILABLE;
+    }
+    const int rc = s->recover(heal.heal_pct, heal.cure_poison, 1, say, n);
+    if (rc == 0) {
+        if (say && n && !say[0]) snprintf(say, n, "You don't need the %s right now.", name);
+        return PE_RE_INV_NO_EFFECT;
+    }
+    if (rc < 0) {
+        if (say && n && !say[0]) say_msg(say, n, "Recovery failed.");
+        return PE_RE_INV_FAILED;
+    }
+    if (p->pocket[idx].count > 1) p->pocket[idx].count--;
+    else drop_held(p->pocket, &p->held, idx);
+    pe_re_inv_touch(st);
+    if (say && n && !say[0]) snprintf(say, n, "Used the %s.", name);
+    return PE_RE_INV_OK;
 }
