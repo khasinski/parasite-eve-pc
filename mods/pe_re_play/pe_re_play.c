@@ -690,6 +690,9 @@ static void report_enemies(void) {
         host->set_effects(s_session.logic, effects, count);
     }
     if (!fresh && n == s_nenemies && pe_re_enemy_lists_equal(s_enemies, placements, n)) return;
+    int roster_changed = fresh || n != s_nenemies;
+    for (int i = 0; !roster_changed && i < n; i++)
+        if (s_enemies[i].slot != placements[i].slot || s_enemies[i].kind != placements[i].kind) roster_changed = 1;
     memcpy(s_enemies, placements, (size_t)n * sizeof *placements);
     s_nenemies = n, s_room_reported = 1;
     host->set_placements(s_enemies, n);
@@ -697,9 +700,10 @@ static void report_enemies(void) {
     if (api_room(&e)) return;
     e.fresh = fresh;
     pe_event_emit(fresh ? s_room_event : s_enemies_event, &e);
-    if (n) pe_mod_log(MOD_ID, "%s %x-%02X: %d enemies placed (first: kind 0x%02X at %d,%d)", fresh ? "room" : "updated",
-                      (unsigned)s_session.stage + 1, (unsigned)s_session.room, n, s_enemies[0].kind, s_enemies[0].x,
-                      s_enemies[0].z);
+    if (n && roster_changed)
+        pe_mod_log(MOD_ID, "%s %x-%02X: %d enemies placed (first: kind 0x%02X at %d,%d)", fresh ? "room" : "updated",
+                   (unsigned)s_session.stage + 1, (unsigned)s_session.room, n, s_enemies[0].kind, s_enemies[0].x,
+                   s_enemies[0].z);
 }
 
 static void text_enemies(char *out, unsigned size) {

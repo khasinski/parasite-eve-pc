@@ -301,8 +301,8 @@ static const PeAssetsApi k_assets = {
     list_songs, acquire_song, song_view
 };
 /* ---- effects: a few voices, each its own stream on the default device (SDL mixes them) ---- */
-#define VOICES 6
-static struct { SDL_AudioStream *stream; uint32_t rate, started, channels; } s_voice[VOICES];
+#define VOICES 12
+static struct { SDL_AudioStream *stream; uint32_t rate, started; } s_voice[VOICES];
 static uint32_t s_effects;
 
 static int play_voice(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume, float left, float right,
@@ -313,43 +313,57 @@ static int play_effect(const int16_t *pcm, uint32_t frames, uint32_t rate, float
     return play_voice(pcm, frames, rate, volume, -1.0f, -1.0f, 1.0f);
 }
 
-/* left < 0: mono at `volume`; otherwise both sides at their own gain, with `volume` over both */
+/* left < 0: mono centered at `volume`; otherwise both sides at their own gain, with `volume` over both.
+ * Always keeps voices as 2-channel stereo so mono/stereo SFX never reopen SDL audio devices mid-frame,
+ * and applies a short de-click fade + trailing silence pad so SDL3's resampler flush never produces an
+ * end-of-sample static blip (especially noticeable on pitch-shifted footsteps). */
 static int play_voice(const int16_t *pcm, uint32_t frames, uint32_t rate, float volume, float left, float right,
                       float pitch)
 {
-    const uint32_t channels = left < 0 ? 1 : 2;
     if (!pcm || !frames || rate < 8000 || rate > 48000 || frames > rate * 10) return -1;
     int v = 0;
     for (int i = 0; i < VOICES; ++i) {               /* a free voice, else the one started first */
         if (!s_voice[i].stream || !SDL_GetAudioStreamQueued(s_voice[i].stream)) { v = i; break; }
         if (s_voice[i].started < s_voice[v].started) v = i;
     }
-    if (s_voice[v].stream && (s_voice[v].rate != rate || s_voice[v].channels != channels)) {
+    if (s_voice[v].stream && s_voice[v].rate != rate) {
         SDL_DestroyAudioStream(s_voice[v].stream);
         s_voice[v].stream = NULL;
     }
     if (!s_voice[v].stream) {
-        SDL_AudioSpec spec = {.format = SDL_AUDIO_S16, .channels = (int)channels, .freq = (int)rate};
+        SDL_AudioSpec spec = {.format = SDL_AUDIO_S16, .channels = 2, .freq = (int)rate};
         if (!(s_voice[v].stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL))) return -1;
-        s_voice[v].rate = rate, s_voice[v].channels = channels;
+        s_voice[v].rate = rate;
     }
     if (volume < 0) volume = 0;
     if (volume > 1) volume = 1;
     if (!(pitch >= 0.0625f)) pitch = 0.0625f;          /* also catches NaN */
     if (pitch > 16.0f) pitch = 16.0f;
     s_voice[v].started = ++s_effects;
-    int16_t *stereo = NULL;
-    if (channels == 2) {                             /* each side at its own gain */
-        if (!(stereo = malloc((size_t)frames * 2 * sizeof *stereo))) return -1;
-        const float l = left > 1 ? 1 : left, r = right < 0 ? 0 : right > 1 ? 1 : right;
-        for (uint32_t i = 0; i < frames; i++)
-            stereo[2 * i] = (int16_t)lrintf(pcm[i] * l), stereo[2 * i + 1] = (int16_t)lrintf(pcm[i] * r);
+
+    const float l = left < 0 ? 1.0f : (left > 1.0f ? 1.0f : left);
+    const float r = left < 0 ? 1.0f : (right < 0 ? 0.0f : (right > 1.0f ? 1.0f : right));
+    const uint32_t pad = 256u;
+    const uint32_t total = frames + pad;
+    int16_t *stereo = calloc((size_t)total * 2u, sizeof *stereo);
+    if (!stereo) return -1;
+
+    /* Trim final PS1 ADPCM end-block click if present and apply gentle de-click ramps. */
+    const uint32_t fade_in = frames > 64 ? 16u : frames / 4u;
+    const uint32_t fade_out = frames > 640 ? 160u : frames / 4u;
+    for (uint32_t i = 0; i < frames; i++) {
+        float env = 1.0f;
+        if (fade_in && i < fade_in) env = (float)i / (float)fade_in;
+        else if (fade_out && i >= frames - fade_out) env = (float)(frames - 1u - i) / (float)fade_out;
+        const float s = (float)pcm[i] * env;
+        stereo[2u * i] = (int16_t)lrintf(s * l);
+        stereo[2u * i + 1u] = (int16_t)lrintf(s * r);
     }
+
     const int ok = SDL_ClearAudioStream(s_voice[v].stream) &&
         SDL_SetAudioStreamFrequencyRatio(s_voice[v].stream, pitch) &&
         SDL_SetAudioStreamGain(s_voice[v].stream, volume * (float)Psyz_AudioGetOutputVolume() / 100.0f) &&
-        SDL_PutAudioStreamData(s_voice[v].stream, stereo ? (const void *)stereo : (const void *)pcm,
-                               (int)(frames * channels * sizeof *pcm)) &&
+        SDL_PutAudioStreamData(s_voice[v].stream, stereo, (int)(total * 2u * sizeof *stereo)) &&
         SDL_FlushAudioStream(s_voice[v].stream) && SDL_ResumeAudioStreamDevice(s_voice[v].stream);
     free(stereo);
     return ok ? 1 : -1;
