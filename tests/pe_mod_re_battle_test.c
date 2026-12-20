@@ -58,7 +58,7 @@ static void test_re2_rules(void) {
     PeReSession s = {0};
     for (unsigned street = 0; street < 2; ++street) {
         s.room = street ? 0 : 4;
-        CHECK(rules->encounter_radius(&s) == (street ? 1600 : 1400));
+        CHECK(rules->encounter_radius(&s) == (street ? 1100 : 1400));
         for (unsigned kind = 0; kind <= UINT8_MAX; ++kind) {
             const uint16_t types[] = {0, 1, 3, 0x4000, 0x8000};
             for (unsigned i = 0; i < sizeof types / sizeof *types; ++i) {
@@ -566,7 +566,7 @@ static void test_combat_tuning(void) {
     /* Classic RE2 leaves RE2 life, EXP, ammo, and headshots vanilla. */
     const PeReCombatTuning *classic = pe_re_tuning_for("re2", PE_RE_TUNING_CLASSIC);
     pe_re_tuning_enemy_stats(classic, 5, 1, 900, 150, &hp, &exp);
-    CHECK(hp == 900 && exp == 150 && classic->attack_gap_ticks == 0);
+    CHECK(hp == 900 && exp == 150 && classic->attack_gap_ticks == 0 && pe_re_tuning_hearing_scale(classic, 0) == 1.0f);
     int hs = 0, decap = 0;
     CHECK(pe_re_tuning_eval_headshot(classic, PE_RE_WCLASS_SHOTGUN, 0, 1, 40, 80, 0, 0, 20, &hs, &decap) == 20);
     CHECK(!hs && !decap);

@@ -46,8 +46,8 @@ static const PeReCombatTuning k_re2_presets[PE_RE_TUNING_PRESETS] = {
         /* Matches PE1's exponential LEVEL_EXP table: St1 Lv7, St2 Lv13, St3 Lv18, St4 Lv23,
          * St5 Lv28, St6 Lv33 (unlocks Liberate for G3/G4/Super Tyrant/G5). */
         .exp_scale = {0.25f, 1.5f, 3.5f, 12.0f, 45.0f, 140.0f, 180.0f, 180.0f},
-        /* Stage 1 tighter hearing_radius (4000 -> 2200) prevents 1-00/1-03 7-zombie wipes. */
-        .hearing_scale = {0.55f, 0.90f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
+        /* Stage 1 tighter hearing_radius (4000 -> 2000) prevents 1-00/1-03 7-zombie wipes. */
+        .hearing_scale = {0.50f, 0.90f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
         .ammo_pickup_scale = 1.0f,
         .attack_gap_ticks = 42,
         .boss_headshot_cap_pct = 65,

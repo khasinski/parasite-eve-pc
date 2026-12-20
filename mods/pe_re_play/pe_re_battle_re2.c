@@ -11,7 +11,9 @@ static int pursues(const PeReSession *s, const PeReEnemyPlacement *foe) {
 }
 
 static double encounter_radius(const PeReSession *s) {
-    return pe_re2_opening_street(s->stage, s->room) ? 1600 : 1400;
+    /* Smaller contact radius in the opening street (1-00) so first-time players
+     * can slip past or fight 1-2 zombies at a time instead of pulling the whole pack. */
+    return pe_re2_opening_street(s->stage, s->room) ? 1100 : 1400;
 }
 
 static int boss(const PeReSession *s, PeReBossFight *out) {
