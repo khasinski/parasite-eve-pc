@@ -42,6 +42,15 @@ typedef struct PeReSceHost {
      * A negative roll means this room has been visited. */
     int (*placement_roll)(void *ctx);
     void (*place)(void *ctx, const uint8_t *record, uint32_t offset);
+    const PeReScdHost *scd;                    /* room/inventory/player host callbacks */
+    int (*room_object_model)(void *ctx, unsigned slot);
+    uint32_t (*floor_records)(void *ctx);
+    int (*aot_on_now)(void *ctx, unsigned id);
+    void (*item_model)(void *ctx, const uint8_t *ins, int four_point);
+    void (*super_set)(void *ctx, int work, uint8_t sup_flg, uint8_t part);
+    void (*super_on)(void *ctx, int work, const uint8_t *ins);
+    void (*rbj_reset)(void *ctx);
+    int (*line_blocked)(void *ctx, unsigned a, unsigned b, uint16_t dist, uint8_t flg);
 } PeReSceHost;
 
 typedef struct PeReSce {

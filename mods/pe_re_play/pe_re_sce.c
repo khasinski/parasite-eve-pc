@@ -661,6 +661,7 @@ static VOID Aot_keep(VOID) {
     for (ULONG i = 0; i < PE_RE_SLOTS; i++) {
         const UCHAR* p = (const UCHAR*)G.Sce_aot[i];
         if (p == (const UCHAR*)Aot_was[i] || !p || !Sce_in(p - 2, 2) || !h || !h->aot) continue;
+        Aot_was[i] = (VOID*)p;
         h->aot(h->ctx, i, (uint32_t)(p - 2 - S.base));
     }
 }
@@ -3305,6 +3306,450 @@ ULONG Vib_fade_set(SCE_TASK* pSce)
     return 1;
 }
 
+ULONG Message_on(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    PeReScdRun* r = S.s->run;
+    const unsigned stop = pe_le16(d + 4);
+    r->message = d[2], r->messages++;
+    if (!r->stop_held) memcpy(r->stop_keep, S.s->flags->bits[PE_RE_FG_STOP], 4);
+    r->stop_held = 1;
+    for (unsigned b = 0; b < 16; b++)
+        if (stop >> b & 1) pe_re_flag_set(S.s->flags, PE_RE_FG_STOP, 15 - b, 1);
+    pSce->Data += 6;
+    return 1;
+}
+
+ULONG Sca_id_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    S.s->run->sca_id[(d[1] + 1) & 0xFF] = (uint16_t)((pe_le16(d + 2) & 0xFF80) | 1);
+    S.s->run->sca_changed = 1;
+    pSce->Data += 4;
+    return 1;
+}
+
+ULONG Col_chg_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const int slot = Em_slot(pSce->pWork);
+    if (slot >= 0 && S.s->run->looks.color_cycle[slot].set)
+    {
+        PeReLooks* lk = &S.s->run->looks;
+        lk->color_cycle[slot].set = 1;
+        lk->color_cycle[slot].ctr = (uint8_t)(d[1] | (lk->color_cycle[slot].ctr & 0xC0));
+        lk->color_cycle[slot].cnt = d[2], lk->color_cycle[slot].wait = d[3];
+        lk->color_cycle[slot].num = d[4];
+    }
+    pSce->Data += 5;
+    return 1;
+}
+
+ULONG Aot_reset(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    PeReScdRun* r = S.s->run;
+    if (r->nreset < PE_RE_RESETS_MAX)
+    {
+        PeReReset* rs = &r->reset[r->nreset++];
+        rs->id = d[1], rs->sce = d[2], rs->sat = d[3];
+        memcpy(rs->data, d + 4, sizeof rs->data);
+    }
+    r->zone_nothing[d[1] >> 3] &= (uint8_t)~(1u << (d[1] & 7));
+    pSce->Data += 10;
+    return 1;
+}
+
+ULONG Cut_replace(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    PeReScdRun* r = S.s->run;
+    if (!r->cut_swapped)
+        for (int k = 0; k < 256; k++) r->cut_to[k] = r->cut_from[k] = (uint8_t)k;
+    r->cut_swapped = 1;
+    const uint8_t a = d[1], b = d[2];
+    const int cam = r->camera & 0xFF;
+    const uint8_t block = pe_re_scd_cut_stale(r, r->camera) ? r->cut_block : r->cut_from[cam];
+    for (int k = 0; k < 256; k++)
+    {
+        if (r->cut_to[k] == a) r->cut_to[k] = b;
+        else if (r->cut_to[k] == b) r->cut_to[k] = a;
+    }
+    for (int k = 0; k < 256; k++) r->cut_from[r->cut_to[k]] = (uint8_t)k;
+    const uint8_t named = r->cut_to[block];
+    if (named == a)
+    {
+        if (r->camera != b) r->camera_old = r->camera, r->camera = b, r->picture_kept = 0;
+        r->cut_stale = 0;
+    }
+    else if (named != cam)
+    {
+        r->cut_stale = 1, r->cut_block = block, r->cut_stale_camera = r->camera;
+    }
+    else
+    {
+        r->cut_stale = 0;
+    }
+    pSce->Data += 3;
+    return 1;
+}
+
+ULONG Door_model_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    Em_flush();
+    if (d[1] < PE_RE_DOOR_MODELS)
+    {
+        PeReDoorModel* dm = &S.s->run->looks.door[d[1]];
+        const uint16_t ramp = dm->ramp;
+        *dm = (PeReDoorModel){.set = 1, .id = d[2], .type = d[3], .be = d[4], .model = d[5],
+                              .attr2 = (uint16_t)pe_le16(d + 6), .attr = pe_le16s(d + 8), .ramp = ramp, .rgb = 0x80};
+        int16_t* w = S.s->run->works[50 + d[1]];
+        w[0] = d[4];
+        if (dm->attr2 & 0x800) S.s->run->door_close_sound = 1;
+        for (int k = 0; k < 3; k++)
+        {
+            dm->pos[k] = pe_le16s(d + 10 + 2 * k), dm->dir[k] = pe_le16s(d + 16 + 2 * k);
+            w[PE_RE_MEMBER_POS_X + k] = dm->pos[k], w[14 + k] = dm->dir[k];
+        }
+    }
+    pSce->Data += 22;
+    return 1;
+}
+
+ULONG Sce_shake_on(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const int slide = (int8_t)d[1], copy = (int8_t)d[2];
+    if ((slide | copy) && slide >= 0)
+        S.s->run->shake_dx = (int8_t)-slide, S.s->run->shake_dy = (int8_t)-copy;
+    pSce->Data += 3;
+    return 1;
+}
+
+ULONG Kage_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const int a = d[1] == 1 ? 0 : d[1] == 2 ? 1 :
+                  d[1] == 3 && (int8_t)d[2] >= 0 && (int8_t)d[2] < 16 ? 2 + (int8_t)d[2] : -1;
+    if (a >= 0 && a < PE_RE_LOOK_ACTORS)
+    {
+        PeReLooks* lk = &S.s->run->looks;
+        lk->shadow[a].set = 1;
+        memcpy(lk->shadow[a].rgb, d + 3, 3);
+        lk->shadow[a].half_x = pe_le16s(d + 6), lk->shadow[a].half_z = pe_le16s(d + 8);
+        lk->shadow[a].off_x = pe_le16s(d + 10), lk->shadow[a].off_z = pe_le16s(d + 12);
+    }
+    pSce->Data += 14;
+    return 1;
+}
+
+ULONG Parts_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    PeReLooks* lk = &S.s->run->looks;
+    const int slot = Em_slot(pSce->pWork);
+    if (slot >= 0)
+    {
+        const PeRePartEdit e = {(uint8_t)slot, (int8_t)d[2], (int8_t)d[3], pe_le16s(d + 4)};
+        int i = 0;
+        while (i < lk->nparts && !(lk->part_edit[i].work == e.work && lk->part_edit[i].part == e.part &&
+                                   lk->part_edit[i].field == e.field)) i++;
+        if (i < PE_RE_PART_EDITS)
+        {
+            lk->part_edit[i] = e;
+            if (i == lk->nparts) lk->nparts++;
+        }
+    }
+    pSce->Data += 6;
+    return 1;
+}
+
+ULONG Movie_on(SCE_TASK* pSce)
+{
+    S.s->run->movie_request = 1u + pSce->Data[1];
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG Se_vol(SCE_TASK* pSce)
+{
+    S.s->run->se_scaled ^= 1;
+    if (S.s->run->se_scaled) S.s->run->se_percent = pSce->Data[1];
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG St_map_hint(SCE_TASK* pSce)
+{
+    S.s->run->looks.map_hint = (uint8_t)(pSce->Data[1] + 1);
+    S.s->run->looks.map_hints++;
+    S.s->run->looks.map_phase = 1;
+    memcpy(S.s->run->looks.map_stop, S.s->flags->bits[PE_RE_FG_STOP], 4);
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG Evt_next2(SCE_TASK* pSce)
+{
+    S.s->flags->work[PE_RE_WORK_SPL_LIFE] = (int16_t)PE_RE_SPL_MAX_LIFE;
+    S.s->flags->work[PE_RE_WORK_SPL_STATE] = (int16_t)0x8000;
+    pSce->Data += 1;
+    return 1;
+}
+
+ULONG Keep_Item_ck(SCE_TASK* pSce)
+{
+    const UCHAR item = pSce->Data[1];
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    pSce->Data += 2;
+    return scd && scd->has && scd->has(scd->ctx, item) ? 1 : 0;
+}
+
+ULONG Sce_Item_lost(SCE_TASK* pSce)
+{
+    const UCHAR item = pSce->Data[1];
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    if (scd && scd->lose) scd->lose(scd->ctx, item, 0);
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG Sce_Item_lost2(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    if (scd && scd->lose && d[2]) scd->lose(scd->ctx, d[1], d[2]);
+    pSce->Data += 3;
+    return 1;
+}
+
+ULONG Sce_Item_get(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    if (scd && scd->give) scd->give(scd->ctx, d[1], d[2]);
+    pSce->Data += 3;
+    return 1;
+}
+
+ULONG Sce_Item_cmp(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    int num = scd && scd->equipped_count ? scd->equipped_count(scd->ctx) : -1;
+    if (num < 0) num = 1;
+    const int n = (uint8_t)num, op = d[1], val = d[2];
+    int ok = 1;
+    switch (op)
+    {
+    case 0: ok = val == n; break;
+    case 1: ok = val < n; break;
+    case 2: ok = !(n < val); break;
+    case 3: ok = n < val; break;
+    case 4: ok = !(val < n); break;
+    case 5: ok = val != n; break;
+    case 6: ok = (val & n) != 0; break;
+    default: ok = 1; break;
+    }
+    pSce->Data += 3;
+    return ok ? 1 : 0;
+}
+
+ULONG Weapon_chg(SCE_TASK* pSce)
+{
+    const UCHAR item = pSce->Data[1];
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    Em_flush();
+    int16_t* type = &S.s->run->works[0][PE_RE_MEMBER_TYPE];
+    *type = (int16_t)(((uint16_t)*type & 0xF000) | item);
+    if (scd && scd->equip) scd->equip(scd->ctx, item);
+    pSce->Data += 2;
+    return 1;
+}
+
+ULONG Plc_heal(SCE_TASK* pSce)
+{
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    S.s->run->heals++;
+    S.s->flags->work[PE_RE_WORK_POISON] = S.s->flags->work[PE_RE_WORK_POISON_DOWN] = 0;
+    if (scd && scd->heal) scd->heal(scd->ctx);
+    pSce->Data += 1;
+    return 1;
+}
+
+ULONG Poison_ck(SCE_TASK* pSce)
+{
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    pSce->Data += 1;
+    return S.s->flags->work[PE_RE_WORK_POISON] || (scd && scd->poisoned && scd->poisoned(scd->ctx)) ? 1 : 0;
+}
+
+ULONG Poison_clr(SCE_TASK* pSce)
+{
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    PeReScdRun* r = S.s->run;
+    r->arrived[0] = 0;
+    r->actor_stopped[0] = 0;
+    r->player_dest.moving = 0;
+    r->pl_motion[0] = (PeReSceneMotion){0};
+    S.s->flags->work[PE_RE_WORK_POISON] = S.s->flags->work[PE_RE_WORK_POISON_DOWN] = 0;
+    if (scd && scd->cure_poison) scd->cure_poison(scd->ctx);
+    pSce->Data += 1;
+    return 1;
+}
+
+ULONG Sce_bgmtbl_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
+    const uint16_t cue = (uint16_t)((d[4] | d[6]) | (d[5] | d[7]) << 8);
+    if (!d[3] || (scd && scd->set_room_bgm && scd->set_room_bgm(scd->ctx, d[3] - 1u, d[2], cue)))
+        Sce_skip(PE_RE2_OP_SCE_BGMTBL_SET);
+    pSce->Data += 8;
+    return 1;
+}
+
+ULONG Obj_model_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReSceHost* h = S.s->host;
+    Em_flush();
+    if (d[1] < 32)
+    {
+        const int slot = 18 + d[1];
+        int16_t* w = S.s->run->works[slot];
+        w[0] = w[0] ? 0 : (int16_t)((pe_le16(d + 10) | 1) & ~(pe_le16s(d + 12) & 0x20 ? 1 : 0));
+        w[PE_RE_MEMBER_ID] = d[2], w[PE_RE_MEMBER_NFLOOR] = d[6], w[PE_RE_MEMBER_TYPE] = (int16_t)pe_le16(d + 8);
+        w[PE_RE2_MEMBER_ATTRIBUTE] = pe_le16s(d + 12);
+        for (int k = 0; k < 3; k++)
+        {
+            w[PE_RE_MEMBER_POS_X + k] = pe_le16s(d + 14 + 2 * k), w[14 + k] = pe_le16s(d + 20 + 2 * k);
+            w[PE_RE2_MEMBER_OFS_X + k] = pe_le16s(d + 26 + 2 * k), w[PE_RE2_MEMBER_AT_W + k] = pe_le16s(d + 32 + 2 * k);
+        }
+        if (h && h->super_set) h->super_set(h->ctx, slot, d[7], 0);
+        if (h && h->room_object_model && !h->room_object_model(h->ctx, d[1])) w[0] = 0;
+        if (d[3] & 0xC0)
+            S.s->run->looks.color_cycle[slot] = (PeReColorCycle){.set = 1, .ctr = d[3], .wait = d[4], .num = d[5]};
+    }
+    pSce->Data += 38;
+    return 1;
+}
+
+ULONG Flr_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReSceHost* h = S.s->host;
+    const uint32_t count = h && h->floor_records ? h->floor_records(h->ctx) : 0;
+    if (d[1] < count && d[1] < sizeof S.s->run->looks.floor_set)
+        S.s->run->looks.floor_set[d[1]] = d[2] == 1 ? 1 : 2;
+    pSce->Data += 3;
+    return 1;
+}
+
+ULONG Aot_on(SCE_TASK* pSce)
+{
+    const UCHAR id = pSce->Data[1];
+    const PeReSceHost* h = S.s->host;
+    Em_flush();
+    Aot_keep();
+    pSce->Data += 2;
+    Sce_store_all();
+    if (!(h && h->aot_on_now && h->aot_on_now(h->ctx, id)) && S.s->run->naot_on < PE_RE_AOT_ON_MAX)
+        S.s->run->aot_on[S.s->run->naot_on++] = id;
+    Sce_load_all();
+    return 1;
+}
+
+ULONG Item_aot_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReSceHost* h = S.s->host;
+    Em_flush();
+    if (d[1] < PE_RE_SLOTS) G.Sce_aot[d[1]] = (VOID*)(d + 2);
+    Aot_keep();
+    if (h && h->item_model) h->item_model(h->ctx, d, 0);
+    pSce->Data += 22;
+    return 1;
+}
+
+ULONG Item_aot_set_4p(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReSceHost* h = S.s->host;
+    Em_flush();
+    if (d[1] < PE_RE_SLOTS) G.Sce_aot[d[1]] = (VOID*)(d + 2);
+    Aot_keep();
+    if (h && h->item_model) h->item_model(h->ctx, d, 1);
+    pSce->Data += 30;
+    return 1;
+}
+
+ULONG Super_set(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReSceHost* h = S.s->host;
+    const int slot = Em_slot(pSce->pWork);
+    Em_flush();
+    if (slot >= 0)
+    {
+        if (h && h->super_set) h->super_set(h->ctx, slot, d[2], d[3]);
+        for (int k = 0; k < 3; k++)
+        {
+            S.s->run->works[slot][PE_RE_MEMBER_POS_X + k] = pe_le16s(d + 4 + 2 * k);
+            S.s->run->works[slot][14 + k] = pe_le16s(d + 10 + 2 * k);
+        }
+    }
+    pSce->Data += 16;
+    return 1;
+}
+
+ULONG Super_reset(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const int slot = Em_slot(pSce->pWork);
+    Em_flush();
+    if (slot >= 0)
+    {
+        int place[3];
+        if (pe_re_scd_world(S.s->run, slot, &place[0], &place[1], &place[2], NULL))
+            for (int k = 0; k < 3; k++) S.s->run->works[slot][PE_RE_MEMBER_POS_X + k] = (int16_t)place[k];
+        S.s->run->looks.super[slot] = 0, S.s->run->looks.super_part[slot] = 0;
+        for (int k = 0; k < 3; k++) S.s->run->works[slot][14 + k] = pe_le16s(d + 2 + 2 * k);
+    }
+    pSce->Data += 8;
+    return 1;
+}
+
+ULONG Super_on(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReSceHost* h = S.s->host;
+    const int slot = Em_slot(pSce->pWork);
+    Em_flush();
+    if (slot >= 0 && h && h->super_on) h->super_on(h->ctx, slot, d);
+    pSce->Data += 16;
+    return 1;
+}
+
+ULONG Rbj_reset(SCE_TASK* pSce)
+{
+    const PeReSceHost* h = S.s->host;
+    if (h && h->rbj_reset) h->rbj_reset(h->ctx);
+    pSce->Data += 1;
+    return 1;
+}
+
+ULONG Sce_em_pos_ck(SCE_TASK* pSce)
+{
+    const UCHAR* d = pSce->Data;
+    const PeReSceHost* h = S.s->host;
+    Em_flush();
+    const int blocked = h && h->line_blocked && h->line_blocked(h->ctx, d[1], d[2], pe_le16(d + 4), d[3]);
+    pSce->Data += 6;
+    return blocked ? 0 : 1;
+}
+
 /* SCE0.C Sce_jmp_tbl: the functions that run here. HOST: a gap is a command RE-Play's own handler
  * (pe_re_scd.c step) still does; tools/re2_decomp_tables.py reads this table. */
 static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =
@@ -3415,6 +3860,39 @@ static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =
     [PE_RE2_OP_VIB_SET0] = Vib_set0,
     [PE_RE2_OP_VIB_SET1] = Vib_set1,
     [PE_RE2_OP_VIB_FADE_SET] = Vib_fade_set,
+    [PE_RE2_OP_MESSAGE_ON] = Message_on,
+    [PE_RE2_OP_SCA_ID_SET] = Sca_id_set,
+    [PE_RE2_OP_COL_CHG_SET] = Col_chg_set,
+    [PE_RE2_OP_AOT_RESET] = Aot_reset,
+    [PE_RE2_OP_CUT_REPLACE] = Cut_replace,
+    [PE_RE2_OP_DOOR_MODEL_SET] = Door_model_set,
+    [PE_RE2_OP_SCE_SHAKE_ON] = Sce_shake_on,
+    [PE_RE2_OP_KAGE_SET] = Kage_set,
+    [PE_RE2_OP_PARTS_SET] = Parts_set,
+    [PE_RE2_OP_MOVIE_ON] = Movie_on,
+    [PE_RE2_OP_SE_VOL] = Se_vol,
+    [PE_RE2_OP_ST_MAP_HINT] = St_map_hint,
+    [PE_RE2_OP_EVT_NEXT2] = Evt_next2,
+    [PE_RE2_OP_KEEP_ITEM_CK] = Keep_Item_ck,
+    [PE_RE2_OP_SCE_ITEM_LOST] = Sce_Item_lost,
+    [PE_RE2_OP_SCE_ITEM_LOST2] = Sce_Item_lost2,
+    [PE_RE2_OP_SCE_ITEM_GET] = Sce_Item_get,
+    [PE_RE2_OP_SCE_ITEM_CMP] = Sce_Item_cmp,
+    [PE_RE2_OP_WEAPON_CHG] = Weapon_chg,
+    [PE_RE2_OP_PLC_HEAL] = Plc_heal,
+    [PE_RE2_OP_POISON_CK] = Poison_ck,
+    [PE_RE2_OP_POISON_CLR] = Poison_clr,
+    [PE_RE2_OP_SCE_BGMTBL_SET] = Sce_bgmtbl_set,
+    [PE_RE2_OP_OBJ_MODEL_SET] = Obj_model_set,
+    [PE_RE2_OP_FLR_SET] = Flr_set,
+    [PE_RE2_OP_AOT_ON] = Aot_on,
+    [PE_RE2_OP_ITEM_AOT_SET] = Item_aot_set,
+    [PE_RE2_OP_ITEM_AOT_SET_4P] = Item_aot_set_4p,
+    [PE_RE2_OP_SUPER_SET] = Super_set,
+    [PE_RE2_OP_SUPER_RESET] = Super_reset,
+    [PE_RE2_OP_SUPER_ON] = Super_on,
+    [PE_RE2_OP_RBJ_RESET] = Rbj_reset,
+    [PE_RE2_OP_SCE_EM_POS_CK] = Sce_em_pos_ck,
 };
 
 int pe_re_sce_runs(unsigned code) {
