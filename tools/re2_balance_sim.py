@@ -81,6 +81,7 @@ class StageBand:
     aya_atk_stat: int        # PE1 stat1E
     gun_plus: int
     aya_max_hp: int
+    aya_max_pe: int          # PE1 Parasite Energy pool (Heal costs ~12 PE)
     dodge_rate: float        # skilled-player sidestep/spacing avoidance fraction
 
 
@@ -119,6 +120,16 @@ CAMPAIGN_FIGHTS_BY_STAGE: dict[int, tuple[tuple[str, int], ...]] = {
     7: (("7-02", 1), ("7-03", 1)),
 }
 
+# RPG full-clear playthrough (players fight most rooms for EXP/BP, using PE Heal & Baton fallback).
+RPG_FIGHTS_BY_STAGE: dict[int, tuple[tuple[str, int], ...]] = {
+    1: (("1-00", 1), ("1-03", 1), ("2-0B", 4)),
+    2: (("2-0B", 9), ("2-03", 3)),
+    3: (("3-00", 3), ("3-03", 3), ("2-0B", 5)),
+    4: (("4-01", 3), ("4-0A", 1), ("4-0B", 1), ("2-0B", 2)),
+    5: (("5-07", 2), ("5-08", 1), ("2-0B", 4)),
+    6: (("6-05", 5), ("6-0E", 1), ("2-0B", 3)),
+    7: (("7-02", 1), ("7-03", 1)),
+}
 WEAPONS = (
     WeaponProfile("Handgun (M84F/M92F)", "Handgun", "handgun", 18, 2, 92, 2.2, 1.0, 0.14, 1.85, 0.10),
     WeaponProfile("Shotgun (M870)",      "Shotgun", "shotgun", 26, 1, 95, 2.7, 1.8, 0.28, 2.10, 0.45),
@@ -128,13 +139,13 @@ WEAPONS = (
 )
 
 STAGE_BANDS = {
-    1: StageBand(1, "Stage 1: Street & Opening",  2,  24,  4,  70, 0.35),
-    2: StageBand(2, "Stage 2: RPD Main Halls",    5,  38, 10, 115, 0.40),
-    3: StageBand(3, "Stage 3: RPD Basement",      9,  54, 18, 170, 0.40),
-    4: StageBand(4, "Stage 4: Sewers",           13,  72, 26, 235, 0.40),
-    5: StageBand(5, "Stage 5: Factory / Yard",   17,  90, 34, 310, 0.42),
-    6: StageBand(6, "Stage 6: Umbrella Lab",     21, 110, 44, 395, 0.42),
-    7: StageBand(7, "Stage 7: Lab Escape",       24, 126, 52, 460, 0.45),
+    1: StageBand(1, "Stage 1: Street & Opening",  2,  24,  4,  70,  22, 0.35),
+    2: StageBand(2, "Stage 2: RPD Main Halls",    5,  38, 10, 115,  42, 0.40),
+    3: StageBand(3, "Stage 3: RPD Basement",      9,  54, 18, 170,  68, 0.40),
+    4: StageBand(4, "Stage 4: Sewers",           13,  72, 26, 235,  96, 0.40),
+    5: StageBand(5, "Stage 5: Factory / Yard",   17,  90, 34, 310, 128, 0.42),
+    6: StageBand(6, "Stage 6: Umbrella Lab",     21, 110, 44, 395, 160, 0.42),
+    7: StageBand(7, "Stage 7: Lab Escape",       24, 126, 52, 460, 185, 0.45),
 }
 
 ENCOUNTERS = (
@@ -241,7 +252,8 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
                        trials: int, seed: int, headshot_scale: float = 0.0,
                        hp_scale: float = 1.0, boss_hp_scale: float = 1.0,
                        attack_gap_override: int | None = None,
-                       bystander_delay_mult: float = 1.0) -> dict:
+                       bystander_delay_mult: float = 1.0,
+                       use_pe_heal: bool = True) -> dict:
     rng = random.Random(seed)
     gap_s = (attack_gap_override if attack_gap_override is not None else rules.attack_gap) / 60.0
     alert_s = rules.alert_ticks / 60.0
@@ -274,6 +286,8 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
 
         t = 0.0
         aya_hp = float(band.aya_max_hp)
+        aya_pe = float(band.aya_max_pe)
+        pe_heals = 0
         aya_cd = weapon.atb_s * 0.6  # opening ATB head-start
         global_attack_cd = 0.0
         turns = 0
@@ -284,6 +298,8 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
         while t < 180.0 and aya_hp > 0 and any(f[1] > 0 for f in active):
             t += dt
             aya_cd -= dt
+            # PE regenerates passively in combat (~1.5 PE/s at early levels up to ~3 PE/s late)
+            aya_pe = min(float(band.aya_max_pe), aya_pe + dt * (1.2 + 0.08 * band.aya_level))
             global_attack_cd = max(0.0, global_attack_cd - dt)
 
             # Bystanders join after gunfire alerts them (up to max_foes cap)
@@ -307,28 +323,34 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
             if aya_cd <= 0.0:
                 live = [f for f in active if f[1] > 0]
                 if live:
-                    turns += 1
-                    total_shots += 1
-                    fired_gun = True
-                    target = live[0]
-                    dmg, was_hs, decap_roll = shot_damage(weapon, band, target[0], rng, headshot_scale)
-                    if was_hs:
-                        headshots += 1
-                    target[1] -= dmg
-                    if decap_roll and target[1] > 0 and target[1] <= target[2] * target[0].decap_hp_frac:
-                        target[1] = 0.0
-                        decaps += 1
-                    # Flinch delays the target's next attack
-                    if target[1] > 0 and rng.random() < target[0].flinch_on_hit:
-                        target[3] = max(target[3], 0.9)
-                    # AoE splash (e.g. shotgun cone)
-                    if weapon.aoe_targets > 1.0 and len(live) > 1:
-                        extra = int(weapon.aoe_targets - 1.0 + (1.0 if rng.random() < (weapon.aoe_targets % 1.0) else 0.0))
-                        for other in live[1:1 + extra]:
-                            other[1] -= dmg * 0.70
-                            if other[1] > 0 and rng.random() < other[0].flinch_on_hit * 0.7:
-                                other[3] = max(other[3], 0.6)
-                    aya_cd = weapon.atb_s
+                    if use_pe_heal and aya_hp < band.aya_max_hp * 0.48 and aya_pe >= 12.0:
+                        aya_pe -= 12.0
+                        aya_hp = min(float(band.aya_max_hp), aya_hp + band.aya_max_hp * 0.45)
+                        pe_heals += 1
+                        aya_cd = weapon.atb_s * 0.9
+                    else:
+                        turns += 1
+                        total_shots += 1
+                        fired_gun = weapon.ammo_type != "none"
+                        target = live[0]
+                        dmg, was_hs, decap_roll = shot_damage(weapon, band, target[0], rng, headshot_scale)
+                        if was_hs:
+                            headshots += 1
+                        target[1] -= dmg
+                        if decap_roll and target[1] > 0 and target[1] <= target[2] * target[0].decap_hp_frac:
+                            target[1] = 0.0
+                            decaps += 1
+                        # Flinch delays the target's next attack
+                        if target[1] > 0 and rng.random() < target[0].flinch_on_hit:
+                            target[3] = max(target[3], 0.9)
+                        # AoE splash (e.g. shotgun cone)
+                        if weapon.aoe_targets > 1.0 and len(live) > 1:
+                            extra = int(weapon.aoe_targets - 1.0 + (1.0 if rng.random() < (weapon.aoe_targets % 1.0) else 0.0))
+                            for other in live[1:1 + extra]:
+                                other[1] -= dmg * 0.70
+                                if other[1] > 0 and rng.random() < other[0].flinch_on_hit * 0.7:
+                                    other[3] = max(other[3], 0.6)
+                        aya_cd = weapon.atb_s
 
             # Live foes tick and attack respecting global attack_gap
             for f in active:
@@ -443,7 +465,8 @@ def simulate_campaign(enemies: dict[int, Re2Enemy], rules: Re2Rules,
                       hp_scale: float = 1.0, boss_hp_scale: float = 1.0,
                       attack_gap_override: int | None = None,
                       ammo_pickup_scale: float = 1.0,
-                      ammo_find_rate: float = 0.75) -> dict:
+                      ammo_find_rate: float = 0.75,
+                      playstyle: str = "rpg") -> dict:
     """Full Leon A Stage 1-7 campaign simulation tracking weapon pickups, ammo pools,
     dry-outs, headshots, decaps, and survival."""
     rng = random.Random(seed)
@@ -484,7 +507,8 @@ def simulate_campaign(enemies: dict[int, Re2Enemy], rules: Re2Rules,
                 picked_tot[k] += gain
 
             band = STAGE_BANDS[st]
-            for room_id, reps in CAMPAIGN_FIGHTS_BY_STAGE[st]:
+            fights_map = RPG_FIGHTS_BY_STAGE if playstyle == "rpg" else CAMPAIGN_FIGHTS_BY_STAGE
+            for room_id, reps in fights_map[st]:
                 enc = enc_by_room[room_id]
                 for rep in range(reps):
                     w = choose_campaign_weapon(enc, enemies, ammo, owned, wpn_by_ammo)
@@ -574,6 +598,7 @@ def main() -> None:
     ap.add_argument("--attack-gap", type=int, default=None, help="Override global attack_gap in 60Hz ticks")
     ap.add_argument("--ammo-pickup-scale", type=float, default=1.0, help="Multiplier on RE2 ammo pickup counts")
     ap.add_argument("--ammo-find-rate", type=float, default=0.75, help="Fraction of disc ammo pickups a player finds")
+    ap.add_argument("--playstyle", choices=("rpg", "re2"), default="rpg", help="RPG full-clear vs RE2 skip-heavy fight density")
     args = ap.parse_args()
 
     life_map = parse_re2_life()
@@ -591,15 +616,17 @@ def main() -> None:
                                    headshot_scale=0.0, hp_scale=1.0, boss_hp_scale=1.0,
                                    attack_gap_override=None,
                                    ammo_pickup_scale=args.ammo_pickup_scale,
-                                   ammo_find_rate=args.ammo_find_rate)
-        print_campaign_report("CAMPAIGN BASELINE (Leon A, 75% pickups found, no headshots, raw RE2 life)", base_c)
+                                   ammo_find_rate=args.ammo_find_rate,
+                                   playstyle=args.playstyle)
+        print_campaign_report(f"CAMPAIGN BASELINE ({args.playstyle.upper()}, PE Heal + Baton, no HS%, raw RE2 life)", base_c)
         if args.compare:
             tuned_c = simulate_campaign(enemies, rules, args.trials, args.seed,
-                                        headshot_scale=1.0, hp_scale=1.25, boss_hp_scale=2.2,
-                                        attack_gap_override=54,
+                                        headshot_scale=1.0, hp_scale=1.35, boss_hp_scale=1.65,
+                                        attack_gap_override=42,
                                         ammo_pickup_scale=args.ammo_pickup_scale,
-                                        ammo_find_rate=args.ammo_find_rate)
-            print_campaign_report("CAMPAIGN TUNED (Headshot %, attack_gap=54t (0.90s), HP 1.25x / Boss 2.2x)", tuned_c)
+                                        ammo_find_rate=args.ammo_find_rate,
+                                        playstyle=args.playstyle)
+            print_campaign_report(f"CAMPAIGN TUNED ({args.playstyle.upper()}, HS%, gap=42t (0.70s), HP 1.35x / Boss 1.65x)", tuned_c)
     elif args.compare:
         print_report("PROPOSAL A (Auto-aim Headshot % enabled, current HP & crowding)",
                      enemies, rules, args.trials, args.seed, headshot_scale=1.0)
