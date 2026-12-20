@@ -58,7 +58,51 @@ All scenarios also have Aya's **always-available Baton** (0 ammo, no gunfire noi
 
 ---
 
-## 4. Modular, Scalable & Extensible Tuning Architecture
+## 4. Aya's Level Curve & Parasite Energy Abilities
+
+Using PE1's real `LEVEL_EXP` table (`src/main/text/tables.c`, `Combat-Simulation-Toolkit/tools/pe_weapon_sim/economy/tables.py`) and RE-Play's current `exp = clamp(hp / 6, 5, 999)` (`mods/import/core/pe_imp_guess.c:424`):
+
+| Scenario | End St 1 | End St 2 | End St 3 | End St 4 | End St 5 | End St 6 | Final Level (Total EXP) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Leon A** | Lv 12 | Lv 14 | Lv 16 | Lv 17 | Lv 17 | Lv 18 | **Lv 18** (`2,454` EXP, HP 210, PE 354) |
+| **Leon B** | Lv 11 | Lv 14 | Lv 15 | Lv 16 | Lv 17 | Lv 18 | **Lv 18** (`2,187` EXP, HP 210, PE 354) |
+| **Claire A** | Lv 12 | Lv 14 | Lv 16 | Lv 16 | Lv 17 | Lv 18 | **Lv 18** (`2,287` EXP, HP 210, PE 354) |
+| **Claire B** | Lv 11 | Lv 14 | Lv 15 | Lv 16 | Lv 17 | Lv 18 | **Lv 18** (`2,187` EXP, HP 210, PE 354) |
+| **HUNK** | Lv 12 | — | — | — | — | — | **Lv 12** (`357` EXP, HP 133, PE 162) |
+
+### Why Current Flat `exp = hp / 6` Breaks PE1's RPG Arc
+- **Too fast in Stage 1:** PE1's early `LEVEL_EXP` thresholds are tiny (`Lv 12` = 325 EXP), so Aya rockets from Lv 1 → Lv 12 on the street/courtyard alone.
+- **Hard-capped at Lv 18 for Stages 2–7:** PE1's late `LEVEL_EXP` curve is exponential (`Lv 20` = 3,744; `Lv 26` = 22,289; `Lv 33` = 168,061). Flat `hp / 6` (13 EXP/zombie, 150 EXP/G3) can **never** reach Lv 20+, permanently locking **Gene Heal (Lv 20), Preraise (Lv 22), Heal 3 (Lv 26), Full Recover (Lv 30), and Liberate (Lv 33)** — and even **Medic (Lv 18, 600 PE)** is uncastable at Lv 18's 354 max PE.
+
+### All 15 PE1 Parasite Energy Abilities in RE2 Combat
+
+| Lv | Ability | PE Cost | Combat Impact in RE2 |
+| ---: | --- | --- | --- |
+| 1 | **Heal 1** | 60 | `+30 HP` (or `15%` max HP rebalanced). Core mid-fight sustain; 2–3 casts/fight by Lv 12. |
+| 2 | **Detox** | 100 / 60 | Cures Poison — counters **Giant Spiders** (`4-01`) and **Poison Ivy** (`6-05`) without Blue Herbs. |
+| 4 | **Barrier** | 1/3 max PE | Absorbs hits — huge mitigation vs **Alligator** (`60/200`), **Mr. X** (`40–50/200`), and crowds. |
+| 6 | **Energyshot** | Full PE | **Primary offensive PE (~2×–2.5× weapon damage, DEF pierce).** One-shots zombies/Lickers/Ivy and chunks `40–100%` of raw boss HP if bosses aren't scaled up. |
+| 8 | **Scan** | 50 / 30 | Shows enemy weaknesses & resistances. |
+| 10 | **Slow** | 90 | Halves enemy speed/attack cadence (50% neutral) — strong vs **Dogs, Lickers, Mr. X, Super Tyrant**. |
+| 12 | **Haste** | 200 | ~1.5× ATB speed (cures stiffness) — dramatically boosts DPS & heal cadence. |
+| 14 | **Heal 2** | 120 | `+60 HP` (or `30%` max HP). |
+| 16 | **Confuse** | 150 | Turns crowded rooms (`1-03`, `2-0B`, `6-05`) against themselves (50% neutral). |
+| 18 | **Medic** | 600 | Full ailment cure (requires Lv 21+ PE pool or PE Light armor). |
+| 20 | **Gene Heal** | 400 | Regen over time *(locked under flat `hp/6`)*. |
+| 22 | **Preraise** | 1000 | Auto-revive on lethal hit — insurance vs Alligator / Mr. X / Super Tyrant *(locked)*. |
+| 26 | **Heal 3** | 500 | `+280 HP` / `65%` max HP *(locked)*. |
+| 30 | **Full Recover** | 1300 | Full HP + all ailments *(locked)*. |
+| 33 | **Liberate** | Full PE | **Ultimate offensive PE (~600–1,200+ burst dmg)** — needs Stage 6–7 boss HP `1.8–2.5×` so finale bosses survive 1 cast *(locked)*. |
+
+### Recommended EXP Pacing (`exp_scale[stage]` in `PeReCombatTuning`)
+- **St 1 (`0.25×`):** End St 1 at **Lv 6–7** (Heal 1, Detox, Barrier, Energyshot — matches PE1 Day 1).
+- **St 2–3 (`1.5× → 3×`):** Reach **Lv 12–16** in RPD (Scan, Slow, Haste, Heal 2, Confuse).
+- **St 4–5 (`8× → 20×`):** Reach **Lv 20–24** in Sewers/Factory (Medic, Gene Heal, Preraise).
+- **St 6–7 (`60× → 150×` + boss EXP bonus):** Reach **Lv 28–33** in Lab/Escape (Heal 3, Full Recover, **Liberate** for the finale!).
+
+---
+
+## 5. Modular, Scalable & Extensible Tuning Architecture
 
 To keep RE-Play portable across future source games (RE1, RE2, RE3, Dino Crisis, etc.) and easy to tune without recompiling, represent combat tuning as a **data-driven profile layered on `PeReBattleRules`** (zero game-specific constants in shared `pe_re_battle.c` or `pe_enemy_battle.c`):
 
@@ -76,6 +120,7 @@ typedef struct PeReCombatTuning {
     const char *preset;              /* "classic", "rpg", "hard", or custom INI name */
     float hp_scale[8];               /* per-stage regular enemy HP multiplier (1.0 default) */
     float boss_hp_scale[8];          /* per-stage boss HP multiplier */
+    float exp_scale[8];              /* per-stage EXP multiplier to match PE1's exponential LEVEL_EXP curve */
     float damage_scale;              /* multiplier on enemy blow damage */
     float ammo_pickup_scale[12];     /* per-ammo-scheme slot pickup multiplier */
     uint16_t attack_gap_ticks;       /* 60Hz global gap between foe attacks (0 = rule default) */
