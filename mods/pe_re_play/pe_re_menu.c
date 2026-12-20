@@ -91,12 +91,81 @@ static void add_row(PeReUiFrame *f, PeReUiRow row) {
     if (f->row_count < PE_RE_MENU_ROWS_MAX) f->rows[f->row_count++] = row;
 }
 
+static void build_map_frame(const PeReMenuLayer *l, const PeReSession *s,
+                            const PeReItemRules *rules, PeReUiFrame *f);
+static void build_pause_frame(const PeReMenuHostInfo *host, PeReUiFrame *f);
+
+static void build_files_tab(const PeReInvState *inv, const PeReSession *s,
+                            const PeReItemRules *rules, PeReUiFrame *f) {
+    PeReInvEntry pocket[PE_RE_POCKET_MAX], boxed[PE_RE_BOX_MAX];
+    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    const int nb = pe_re_inv_list_box(inv, s, rules, boxed, PE_RE_BOX_MAX);
+    int found = 0;
+    for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
+        if (pocket[i].category != PE_RE_CAT_FILE) continue;
+        PeReUiRow row = {
+            .action = PE_RE_MENU_ACT_CHECK_ITEM,
+            .ref = pocket[i].ref,
+            .item = pocket[i].item,
+            .category = PE_RE_CAT_FILE,
+            .enabled = 1,
+        };
+        snprintf(row.label, sizeof row.label, "%s", pocket[i].name);
+        add_row(f, row);
+        found++;
+    }
+    for (int i = 0; i < nb && i < PE_RE_BOX_MAX; i++) {
+        if (boxed[i].category != PE_RE_CAT_FILE) continue;
+        PeReUiRow row = {
+            .action = PE_RE_MENU_ACT_NONE,
+            .ref = boxed[i].ref,
+            .item = boxed[i].item,
+            .category = PE_RE_CAT_FILE,
+            .enabled = 0,
+        };
+        snprintf(row.label, sizeof row.label, "%s (in box)", boxed[i].name);
+        add_row(f, row);
+        found++;
+    }
+    if (!found) {
+        add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_NONE, .enabled = 0,
+                               .label = "No files acquired yet."});
+    }
+}
+
 static void build_status_frame(const PeReMenuLayer *l, const PeReInvState *inv, const PeReSession *s,
                                const PeReItemRules *rules, const PeReMenuHostInfo *host, PeReUiFrame *f) {
+    const char *rname = rules && rules->room_name ? rules->room_name(s->stage, s->room) : NULL;
+    if (rname && rname[0])
+        snprintf(f->title, sizeof f->title, "Status - %s", rname);
+    else
+        snprintf(f->title, sizeof f->title, "Status: %s  %d/%d", who_plays(s), f->slots_used, f->slots_max);
+    snprintf(f->hint, sizeof f->hint, "[L/R] Tabs   [Up/Down] Move   [X] Select   [O] Close");
+
+    const int tab = l ? (l->active_tab & 3) : 0;
+    if (tab == 1) {
+        PeReMenuLayer map_l = *l;
+        map_l.param = s->stage;
+        build_map_frame(&map_l, s, rules, f);
+        return;
+    }
+    if (tab == 2) {
+        build_files_tab(inv, s, rules, f);
+        return;
+    }
+    if (tab == 3) {
+        if (host && host->has_native_menu) {
+            add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_OPEN_NATIVE_MENU, .param = 0, .enabled = 1,
+                                   .label = "Host Gear / Weapons"});
+            add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_OPEN_NATIVE_MENU, .param = 1, .enabled = 1,
+                                   .label = "Host Abilities"});
+        }
+        build_pause_frame(host, f);
+        return;
+    }
+
     PeReInvEntry pocket[PE_RE_POCKET_MAX];
     const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
-    snprintf(f->title, sizeof f->title, "Status: %s  %d/%d", who_plays(s), f->slots_used, f->slots_max);
-    snprintf(f->hint, sizeof f->hint, "Cross: Select   Circle: Close");
     for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
         PeReUiRow row = {
             .action = PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS,
@@ -320,9 +389,13 @@ static void build_map_frame(const PeReMenuLayer *l, const PeReSession *s,
                 if (dup) continue;
                 seen[nseen++] = key;
                 const int vis = pe_re_session_room_visited(s, d.stage, d.room);
+                const char *rname = rules && rules->room_name ? rules->room_name(d.stage, d.room) : NULL;
                 PeReUiRow row = {.action = PE_RE_MENU_ACT_MAP_EXIT, .param = key, .enabled = 1};
-                snprintf(row.label, sizeof row.label, "Exit -> %x-%02X (%s)",
-                         (unsigned)d.stage + 1, (unsigned)d.room, vis ? "visited" : "new");
+                if (rname && rname[0])
+                    snprintf(row.label, sizeof row.label, "Exit -> %s (%s)", rname, vis ? "visited" : "new");
+                else
+                    snprintf(row.label, sizeof row.label, "Exit -> %x-%02X (%s)",
+                             (unsigned)d.stage + 1, (unsigned)d.room, vis ? "visited" : "new");
                 add_row(f, row);
             }
         }
@@ -422,6 +495,41 @@ void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const Pe
     if (cursor < 0) cursor = 0;
     out->cursor = cursor;
     out->page = l->page;
+
+    /* Populate contextual description for the focused row when not already set. */
+    if (!out->description[0] && out->row_count > 0) {
+        const PeReUiRow *r = &out->rows[out->cursor];
+        PeReHealSpec hs = {0};
+        if (r->item && rules && rules->heal_spec && rules->heal_spec(r->item, &hs)) {
+            if (hs.heal_pct >= 100 && hs.cure_poison)
+                snprintf(out->description, sizeof out->description, "Restores full HP and cures poison (field & battle).");
+            else if (hs.heal_pct >= 100)
+                snprintf(out->description, sizeof out->description, "Restores full HP (field & battle).");
+            else if (hs.heal_pct > 0 && hs.cure_poison)
+                snprintf(out->description, sizeof out->description, "Restores %d%% HP and cures poison (field & battle).", hs.heal_pct);
+            else if (hs.heal_pct > 0)
+                snprintf(out->description, sizeof out->description, "Restores %d%% HP (field & battle).", hs.heal_pct);
+            else if (hs.cure_poison)
+                snprintf(out->description, sizeof out->description, "Cures poison status (field & battle).");
+        } else if (r->badge == 2) {
+            snprintf(out->description, sizeof out->description, "Can be combined with another item in your pocket.");
+        } else if (r->category == PE_RE_CAT_WEAPON && r->item) {
+            snprintf(out->description, sizeof out->description,
+                     r->action == PE_RE_MENU_ACT_BOX_TAKE
+                     ? "Stored guest weapon - keeps exact loaded rounds and ammo type."
+                     : "Guest weapon - can be stored safely in the Item Box.");
+        } else if (r->category == PE_RE_CAT_KEY && r->item) {
+            snprintf(out->description, sizeof out->description, "Key item - use at matching locks or room puzzles.");
+        } else if (r->category == PE_RE_CAT_SAVE_TOKEN && r->item) {
+            snprintf(out->description, sizeof out->description, "Ink Ribbon - use at a typewriter to save progress.");
+        } else if (r->category == PE_RE_CAT_FILE && r->item) {
+            snprintf(out->description, sizeof out->description, "Acquired file document.");
+        } else if (r->action == PE_RE_MENU_ACT_OPEN_NATIVE_MENU) {
+            snprintf(out->description, sizeof out->description,
+                     r->param == 1 ? "Open host abilities menu."
+                                   : "Open host weapons, armor, and tools menu.");
+        }
+    }
 }
 
 void pe_re_menu_move(PeReMenu *m, int delta, int row_count) {
@@ -469,7 +577,14 @@ void pe_re_menu_move_in_frame(PeReMenu *m, const PeReUiFrame *frame, int delta) 
 
 void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane) {
     PeReMenuLayer *l = top_layer(m);
-    if (!l || !frame || frame->row_count <= 0) return;
+    if (!l || !frame) return;
+    if (frame->screen == PE_RE_SCREEN_STATUS) {
+        l->active_tab = (l->active_tab + (pane ? 1 : 3)) % 4;
+        l->cursor = 0;
+        l->page = 0;
+        return;
+    }
+    if (frame->row_count <= 0) return;
     const uint8_t want = (uint8_t)(pane ? 1 : 0);
     l->active_pane = want;
     for (int i = 0; i < frame->row_count; i++) {

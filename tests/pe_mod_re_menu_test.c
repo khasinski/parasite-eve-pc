@@ -409,6 +409,52 @@ static void test_battle_recovery_and_native_handoff(void) {
     CHECK(s.progress.held == 1 && s.progress.pocket[0].item == 0x59, "Green Herb consumed once, Spade Key intact");
 }
 
+/* 8. Phase F: Tabbed Status (Inventory | Map | Files | System), room names, contextual descriptions */
+static void test_status_tabs_files_and_descriptions(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    s.stage = 1; s.room = 0; /* 2-00: RPD Main Hall */
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+
+    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1; /* Green Herb */
+    s.progress.pocket[1].item = 0x68; s.progress.pocket[1].count = 1; /* Chris's Diary (file) */
+    s.progress.held = 2;
+
+    PeReMenuHostInfo hinfo = {NULL, 0, "test host", 1};
+    pe_re_menu_open_status(&m, 0);
+    PeReUiFrame f;
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    CHECK(strstr(f.title, "RPD Main Hall") != NULL, "Status title shows verified room name");
+    CHECK(strstr(f.description, "30%") != NULL, "Focused Green Herb shows 30% HP description");
+
+    /* Tab 1: Map */
+    pe_re_menu_pane_in_frame(&m, &f, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    CHECK(f.active_tab == 1, "Switched to Map tab");
+    CHECK(find_row_by_action(&f, PE_RE_MENU_ACT_MAP_SUMMARY) >= 0, "Map tab renders stage summary");
+
+    /* Tab 2: Files */
+    pe_re_menu_pane_in_frame(&m, &f, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    CHECK(f.active_tab == 2, "Switched to Files tab");
+    CHECK(f.row_count == 1 && f.rows[0].item == 0x68 && f.rows[0].category == PE_RE_CAT_FILE,
+          "Files tab lists acquired RE2 document 0x68");
+
+    /* Tab 3: System */
+    pe_re_menu_pane_in_frame(&m, &f, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    CHECK(f.active_tab == 3, "Switched to System tab");
+    CHECK(find_row_by_action(&f, PE_RE_MENU_ACT_OPEN_NATIVE_MENU) >= 0, "System tab exposes native handoff");
+    CHECK(find_row_by_action(&f, PE_RE_MENU_ACT_PAUSE_UNSTICK) >= 0, "System tab exposes Unstick");
+
+    /* Wrap back to Tab 0: Inventory */
+    pe_re_menu_pane_in_frame(&m, &f, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    CHECK(f.active_tab == 0, "Wrapped back to Inventory tab");
+}
+
 int main(void) {
     test_status_flow();
     test_item_box_64_pagination();
@@ -417,6 +463,7 @@ int main(void) {
     test_stale_ref_and_synthetic_provider();
     test_two_column_nav_and_prompt();
     test_battle_recovery_and_native_handoff();
+    test_status_tabs_files_and_descriptions();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_menu_test: %d failure(s)\n", s_fail);
         return 1;

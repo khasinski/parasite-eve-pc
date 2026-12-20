@@ -35,6 +35,8 @@
 #define RAW_RIGHT    0x0020u
 #define RAW_DOWN     0x0040u
 #define RAW_LEFT     0x0080u
+#define RAW_L1       0x0400u
+#define RAW_R1       0x0800u
 #define RAW_TRIANGLE 0x1000u
 #define RAW_CIRCLE   0x2000u
 #define RAW_CROSS    0x4000u
@@ -69,6 +71,7 @@ static PeColor cat_color(uint8_t cat) {
     case PE_RE_CAT_RECOVERY:   return (PeColor){0.28f, 0.78f, 0.48f, 1.0f};
     case PE_RE_CAT_UPGRADE:    return (PeColor){0.32f, 0.74f, 0.92f, 1.0f};
     case PE_RE_CAT_SAVE_TOKEN: return (PeColor){0.72f, 0.48f, 0.90f, 1.0f};
+    case PE_RE_CAT_FILE:       return (PeColor){0.42f, 0.72f, 0.95f, 1.0f};
     default:                   return (PeColor){0.55f, 0.62f, 0.72f, 1.0f};
     }
 }
@@ -81,6 +84,7 @@ static const char *cat_tag(uint8_t cat) {
     case PE_RE_CAT_RECOVERY:   return "MED";
     case PE_RE_CAT_UPGRADE:    return "UPG";
     case PE_RE_CAT_SAVE_TOKEN: return "SAV";
+    case PE_RE_CAT_FILE:       return "FIL";
     default:                   return "ITM";
     }
 }
@@ -242,7 +246,22 @@ static void render_single_pane(PeSurface *s, const PeReUiFrame *f, int pw, int p
 
     pe_ui_fill_rect(s, (int)pad, (int)(pad + hdr_h - 4.0f * sc), (int)(pw - 2.0f * pad), 1, pe_ui_alpha(bdr, 0.6f));
 
-    const float list_y = pad + hdr_h + 6.0f * sc;
+    float list_y = pad + hdr_h + 6.0f * sc;
+    /* Phase F: Tab bar on Status screen (Inventory | Map | Files | System). */
+    if (f->screen == PE_RE_SCREEN_STATUS) {
+        static const char *const k_tabs[4] = {"Inventory", "Map", "Files", "System"};
+        const float tab_h = 24.0f * sc;
+        const float tab_w = ((float)pw - 2.0f * pad - 12.0f * sc) * 0.25f;
+        for (int t = 0; t < 4; t++) {
+            const float tx = pad + (float)t * (tab_w + 4.0f * sc);
+            const int active = ((f->active_tab & 3) == t);
+            pe_ui_fill_round_rect(s, tx, list_y, tab_w, tab_h, 4.0f * sc,
+                                  active ? pe_ui_alpha(pe_ui_accent, 0.30f) : (PeColor){0.10f, 0.13f, 0.18f, 0.80f});
+            pe_ui_draw_text(s, tx + tab_w * 0.5f, list_y + tab_h * 0.70f, em_small, k_tabs[t],
+                            active ? pe_ui_accent : pe_ui_muted, PE_ALIGN_CENTRE);
+        }
+        list_y += tab_h + 8.0f * sc;
+    }
     const float list_h = (float)ph - list_y - ftr_h - pad;
     const float row_h = 28.0f * sc;
     int visible = (int)(list_h / row_h);
@@ -411,6 +430,19 @@ static int on_frame(void *ctx, void *user) {
         Menu_PlayMoveSound();
         s_pending_in = PE_RE_UI_IN_PANE;
         s_pending_pane = 1;
+        return 0;
+    }
+    /* Accessible page-up / page-down (L1 / R1 jumps 6 rows). */
+    if (edge & RAW_L1) {
+        Menu_PlayMoveSound();
+        s_pending_in = PE_RE_UI_IN_MOVE;
+        s_pending_delta = -6;
+        return 0;
+    }
+    if (edge & RAW_R1) {
+        Menu_PlayMoveSound();
+        s_pending_in = PE_RE_UI_IN_MOVE;
+        s_pending_delta = 6;
         return 0;
     }
 

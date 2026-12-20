@@ -15,6 +15,7 @@ typedef enum {
     PE_RE_CAT_RECOVERY,
     PE_RE_CAT_UPGRADE,
     PE_RE_CAT_SAVE_TOKEN,
+    PE_RE_CAT_FILE,
     PE_RE_CAT_MISC
 } PeReItemCategory;
 
@@ -48,6 +49,7 @@ typedef struct PeReItemRules {
     int (*heal_spec)(uint16_t item, PeReHealSpec *out);     /* 1 if recovery item */
     const PeReCombineRecipe *(*combine_recipe)(uint16_t a, uint16_t b);
     const char *(*stage_name)(uint32_t stage);
+    const char *(*room_name)(uint32_t stage, uint32_t room); /* optional verified room label (Phase F) */
 } PeReItemRules;
 
 /* Look up a compiled or dynamically registered provider by game ID, or NULL if unknown. */

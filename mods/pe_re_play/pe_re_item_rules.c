@@ -1,5 +1,6 @@
 #include "pe_re_item_rules.h"
 #include "pe_re_session.h"
+#include "pe_re2_room_names.h"
 
 #include <string.h>
 
@@ -17,6 +18,7 @@ static PeReItemCategory re2_category(uint16_t item) {
     if (item >= 0x14 && item <= 0x1D) return PE_RE_CAT_AMMO;
     if (item >= 0x20 && item <= 0x29) return PE_RE_CAT_RECOVERY;
     if (item == 0x2A || item == 0x2B || item == 0x2C) return PE_RE_CAT_UPGRADE;
+    if (item >= 0x68 && item <= 0x80) return PE_RE_CAT_FILE;
     if (item >= 0x2D && item <= 0x62) return PE_RE_CAT_KEY;
     return PE_RE_CAT_MISC;
 }
@@ -96,6 +98,7 @@ const PeReItemRules pe_re_item_rules_re2 = {
     .heal_spec = re2_heal_spec,
     .combine_recipe = re2_combine_recipe,
     .stage_name = pe_re2_stage_name,
+    .room_name = pe_re2_room_name,
 };
 
 /* ---- Provider registry ---- */

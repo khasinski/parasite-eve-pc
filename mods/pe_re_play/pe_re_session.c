@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pe_re_session.h"
+#include "pe_re2_room_names.h"
 #include "pe_re_sce.h"
 #include "pe_re_zone.h"
 #include "pe_imp_rdt.h"
@@ -1495,7 +1496,9 @@ static void fill_door_prompt(const PeReSession *s, const PeImpDoor *d, PeReField
         snprintf(out->label, sizeof out->label, "Locked Door");
         snprintf(out->hint, sizeof out->hint, "[X] Check");
     } else {
-        snprintf(out->label, sizeof out->label, "Door (%x-%02X)", (unsigned)stage + 1, (unsigned)d->room);
+        const char *rname = pe_re2_room_name(stage, d->room);
+        if (rname && rname[0]) snprintf(out->label, sizeof out->label, "%s", rname);
+        else snprintf(out->label, sizeof out->label, "Door (%x-%02X)", (unsigned)stage + 1, (unsigned)d->room);
         snprintf(out->hint, sizeof out->hint, "[X] Enter");
     }
 }
