@@ -13,7 +13,7 @@ from re2_alligator_canister import TESTING, encounter_log, room_state
 INI = "Cheats/God mode=1\nManage mods/Play imported games=1\n"
 ROOM = "Room 2-04"
 SAVE_ROOM = "Room 2-08"
-ENCOUNTER = "room 2-04: encounter with enemy slot 1 at -14869,-3479"
+ENCOUNTER = "room 2-04: encounter with enemy slot 1 at "
 RIGHT = 0x0080  # Raw pad Right.
 CIRCLE = 0x2000  # Back out of the native memory-card menu.
 

@@ -1824,9 +1824,9 @@ static void licker_standin(PeReScdRun *run, int slot, unsigned room) {
     if (run->em_dead[slot] || w[PE_RE_MEMBER_SCE_FREE0] != 1) return;
     const uint16_t type = (uint16_t)w[PE_RE_MEMBER_TYPE];
     unsigned proc;
-    int floor_y = 0;
+    int floor_y = (int16_t)(-1800 * w[PE_RE_MEMBER_NFLOOR]);
     if (room == 0x10b && slot == 0 && type == 0x4011) proc = 13;
-    else if (room == 0x204 && slot == 1 && type == 0x4510) proc = 9, floor_y = -5400;
+    else if (room == 0x204 && slot == 1 && type == 0x4510) proc = 9;
     else if (room == 0x20e && slot == 0 && type == 0x4013) proc = 2;
     else return;
     if (pe_re_scd_running(run, proc)) {

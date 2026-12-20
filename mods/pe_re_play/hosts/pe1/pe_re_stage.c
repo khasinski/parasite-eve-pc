@@ -2289,11 +2289,11 @@ static const PeReSceneActor *scene_actor_for(const PeReEnemyPlacement *p) {
 }
 
 static int show_placement_mesh(const PeReEnemyPlacement *p) {
-    /* Kendo is a room-script actor above the enemy model range. */
-    if (p->kind == PE_RE_KENDO || scene_actor_for(p)) return 1;
-    return p->kind < 0x40 && (pe_re_scene_kind(p->kind) || s_placement_meshes == PE_RE_MESH_ALL ||
-           (s_placement_meshes == PE_RE_MESH_ENCOUNTERS &&
-            ((p->kind >= 0x10 && p->kind < 0x20) || pe_re2_proximity_enemy(p, 0))));
+    /* Show every live placed actor (enemies, bosses, and NPCs >= 0x40) once placement meshes
+     * are enabled; Be_flg and hide_outside_camera handle despawned and off-camera actors. */
+    if (scene_actor_for(p)) return 1;
+    if (s_placement_meshes == PE_RE_MESH_OFF) return p->kind == PE_RE_KENDO || pe_re_scene_kind(p->kind);
+    return 1;
 }
 
 /* Hold `texture`'s model atlas in texture memory: 1, or 0 (logged) when there's no room. */
@@ -2523,9 +2523,11 @@ static void field_pose(const PeImpModel *model, const int16_t *frame, const int1
         for (int r = 0; r < 3; r++) {
             if (b == 0) {
                 memcpy(pose[b].r[r], rotation[r], sizeof rotation[r]);
-                /* Field simulation supplies horizontal displacement. Keep the animated bounce. */
+                /* Field simulation supplies horizontal displacement. Use the clip's own root Y
+                 * (relative to the floor in RE2 EMR animations) so crouched, crawling, and lying
+                 * poses rest on the floor instead of floating at bind-pose standing height. */
                 pose[b].t[r] = !frame ? model->pos[0][r] :
-                               scene ? frame[r] : model->pos[0][r] + (r == 1 ? (double)frame[r] - first[r] : 0);
+                               scene ? frame[r] : (r == 1 ? (double)frame[r] : model->pos[0][r]);
                 continue;
             }
             const FieldBonePose *parent = &pose[model->parent[b]];
@@ -3328,7 +3330,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                                    scene->move, frame, (unsigned)move->frames, scene->loop ? ", loops" : "",
                                    scene->reverse ? ", reversed" : "");
                     }
-                    if (scene->room_clip) world_y = scene->y;
+                    world_y = scene->y;
                     field_pose(model, move->data + frame * (3u + 3u * model->bones), move->data,
                                scene->field_pose && !scene->room_clip ? NULL : scene, scene, pose);
                     animated = 1;
@@ -3360,6 +3362,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                 const int animate = moving || (zombie &&
                                                (mode == PE_RE_ZOMBIE_IDLE || mode == PE_RE_ZOMBIE_PURSUIT));
                 const unsigned frame = animate ? (s_field_sample[i].clock * moves->fps / 60 + 7u * p->slot) % move->frames : 0;
+                world_y = p->y;
                 field_pose(model, move->data + frame * (3u + 3u * model->bones), move->data, NULL, scene, pose);
                 animated = 1;
             }
@@ -3654,7 +3657,11 @@ static void draw_placement_markers(RenderNativeTag *ordering, int slot, unsigned
         if (x < 5 || x >= PIC_W - 5 || y < 5 || y >= FIELD_H - 5) continue;
         const int sx = (int)lround(x), sy = (int)lround(y);
         const int bucket = depth <= FIELD_UI_OT_LAST ? FIELD_UI_OT_LAST + 1 : (int)depth;
-        if (s_placement_meshes && show_placement_mesh(p) && !s_field_mesh[p->kind].model.parts) {
+        const int placeholder_ok = s_placement_meshes == PE_RE_MESH_ALL ||
+                                   (s_placement_meshes == PE_RE_MESH_ENCOUNTERS &&
+                                    ((p->kind >= 0x10 && p->kind < 0x20) || pe_re2_proximity_enemy(p, 0)));
+        if (placeholder_ok && show_placement_mesh(p) && !s_field_mesh[p->kind].model.parts &&
+            !(p->slot < 32 && (s_hidden_actors >> p->slot & 1))) {
             double head[3];
             if (project_field_point(p->x, p->y - 2000, p->z, head)) {
                 const int height = (int)lround(y - head[1]);

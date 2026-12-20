@@ -1088,7 +1088,8 @@ int pe_re_session_enemies(const PeReSession *s, PeReEnemyPlacement *out, int max
         p->motion = (int16_t)(e[18] | e[19] << 8), p->ctr = (int16_t)(e[20] | e[21] << 8);
         if (p->slot < 16 || p->slot == 0xFF) {             /* Em_no 0xFF: the partner's work (1) */
             const int16_t *work = s->run.works[p->slot == 0xFF ? 1 : 2 + p->slot];
-            if (work[0] && work[PE_RE_MEMBER_ID] == p->kind) {
+            if (work[PE_RE_MEMBER_ID] == p->kind) {
+                if (!work[0]) { n--; continue; }            /* Be_flg cleared: despawned/hidden by script */
                 p->behaviour = (uint16_t)work[PE_RE_MEMBER_TYPE];
                 p->x = work[PE_RE_MEMBER_POS_X], p->y = work[PE_RE_MEMBER_POS_Y], p->z = work[PE_RE_MEMBER_POS_Z];
                 p->dir = work[PE_RE_MEMBER_CDIR_Y], p->floor = (uint8_t)work[PE_RE_MEMBER_NFLOOR];

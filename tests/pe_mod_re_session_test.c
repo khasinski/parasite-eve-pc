@@ -125,7 +125,7 @@ static void test_licker(const PeReGame *game, unsigned player) {
     CHECK(saw_entrance && licker[PE_RE_MEMBER_TYPE] == 0x0510);
     room.count = pe_re_session_enemies(&scene, enemies, PE_RE_ENEMIES_MAX);
     CHECK(pe_trip_approach(&room, -14869, -3479, 0, clear_approach, nearby) > 0);
-    CHECK(nearby[0].kind == 0x22 && nearby[0].slot == 1 && nearby[0].killed_flag == 0x3d && nearby[0].y == -5400);
+    CHECK(nearby[0].kind == 0x22 && nearby[0].slot == 1 && nearby[0].killed_flag == 0x3d && nearby[0].y == 0);
     CHECK(!pe_re_session_beaten(&scene, 1, 0x3d));
     CHECK(pe_re_flag(flags, PE_RE_FG_ENEMY, 0x3d));
     pe_re_scd_run(scene.logic, flags, NULL, &scene.run);
