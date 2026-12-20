@@ -2946,6 +2946,11 @@ static void test_item_models(void) {
     CHECK(!pe_re_pickup_gone(room, &run, &progress, &pk));
     pk.zone.id = 1, pk.flag = 0x20;                        /* cleared after: still Nothing */
     CHECK(pe_re_pickup_gone(room, &run, &progress, &pk));
+    /* Picking up item zone 3 (model 5) immediately hides its room object model and retires the zone. */
+    run.works[23][0] = 1;
+    pe_re_scd_take_item(&run, 3, 5);
+    CHECK(run.works[23][0] == (int16_t)0x8000 && run.looks.item_action[5] == 0);
+    CHECK(pe_re_scd_zone_nothing(&run, 3));
     free(room);
     printf("ok: item zones put their models away as the game does\n");
 }

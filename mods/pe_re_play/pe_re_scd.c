@@ -520,6 +520,15 @@ static void item_model(Vm *vm, const uint8_t *ins, int four) {
     if (action & 2) r->works[slot][0] = (int16_t)0x8000;
 }
 
+void pe_re_scd_take_item(PeReScdRun *run, unsigned zone_id, unsigned model) {
+    if (!run) return;
+    if (zone_id < 256) run->zone_nothing[zone_id >> 3] |= (uint8_t)(1u << (zone_id & 7));
+    const int slot = work_slot(4, (int)model);
+    if (slot < 0) return;
+    run->works[slot][0] = (int16_t)0x8000;
+    run->looks.item_action[model] = 0;
+}
+
 static int step(Vm *vm, PeReScdTask *t);
 
 /* SCE1.C Aot_on calls the zone's handler (SCE_AT.C) inside the command: an event's task starts there,

@@ -805,6 +805,8 @@ int pe_re_scd_zone_nothing(const PeReScdRun *r, unsigned id);
 int pe_re_scd_cut_stale(const PeReScdRun *r, int camera);
 /* 1 when the room's move `index` (its place in RDT section 22) is still loaded: Rbj_reset drops some */
 void pe_re_scd_aot_stops_release(PeReFlags *flags, PeReScdRun *run);
+/* SCE_AT.C Sce_Item_get: mark a picked-up item zone Nothing and put away its room object model. */
+void pe_re_scd_take_item(PeReScdRun *run, unsigned zone_id, unsigned model);
 int pe_re_scd_room_move_kept(const PeReScdRun *r, unsigned index);
 /* Diagnostics: every skipped instruction met so far, by opcode, across every run. */
 extern uint32_t pe_re_scd_skips[256];
