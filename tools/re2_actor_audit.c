@@ -195,8 +195,23 @@ int main(int argc, char **argv) {
     int em24_drop_ok = 0, em24_drop_fail = 0;
     int seen_combo[256][64] = {{0}};
 
-    printf("=== PART 1: ROOM PLACEMENT & HEIGHT / FLOOR MISMATCHES ===\n");
-    for (uint32_t pl = 0; pl < 2; pl++) {
+    const struct {
+        const char *name;
+        uint32_t pl;
+        int scen_b;
+        int hunk;
+    } scenarios[] = {
+        {"LeonA",   0, 0, 0},
+        {"LeonB",   0, 1, 0},
+        {"ClaireA", 1, 0, 0},
+        {"ClaireB", 1, 1, 0},
+        {"HUNK",    0, 0, 1},
+    };
+
+    printf("=== PART 1: ALL-SCENARIO ROOM PLACEMENT & HEIGHT / FLOOR AUDIT ===\n");
+    for (unsigned sc = 0; sc < sizeof scenarios / sizeof scenarios[0]; sc++) {
+        const uint32_t pl = scenarios[sc].pl;
+        int sc_rooms = 0, sc_placements = 0;
         for (uint32_t st = 0; st < 7; st++) {
             for (uint32_t rm = 0; rm < 64; rm++) {
                 char lid[PE_IMP_ID_MAX], why[160] = "";
@@ -204,10 +219,17 @@ int main(int argc, char **argv) {
                 pe_re_logic_id("re2", st, rm, pl, lid, sizeof lid);
                 if (pe_imp_catalog_roomlogic(store, lid, &rl, why, sizeof why)) continue;
                 rooms_scanned++;
+                sc_rooms++;
 
                 PeReSession sess = {.game = game, .stage = st, .room = rm, .player = pl, .logic = rl};
                 sess.progress.flags.work[PE_RE_WORK_STAGE] = (int16_t)st;
                 sess.progress.flags.work[PE_RE_WORK_ROOM] = (int16_t)rm;
+                pe_re_flag_set(&sess.progress.flags, PE_RE_FG_STATUS, 0, pl != 0);
+                pe_re_flag_set(&sess.progress.flags, PE_RE_FG_STATUS, 1, scenarios[sc].scen_b);
+                if (scenarios[sc].hunk) {
+                    pe_re_flag_set(&sess.progress.flags, 0, 0x1C, 1);
+                    pe_re_flag_set(&sess.progress.flags, PE_RE_FG_STATUS, 6, 1);
+                }
                 pe_re_scd_run(rl, &sess.progress.flags, NULL, &sess.run);
                 for (int t = 0; t < 60; t++)
                     pe_re_scd_tick(rl, &sess.progress.flags, NULL, &sess.run);
@@ -217,17 +239,19 @@ int main(int argc, char **argv) {
                 for (int i = 0; i < n; i++) {
                     const PeReEnemyPlacement *p = &enemies[i];
                     total_placements++;
+                    sc_placements++;
                     CachedKind *ck = get_kind(store, p->kind);
                     seen_combo[p->kind][p->behaviour & 0x3f]++;
 
                     if (!ck->has_model) {
                         missing_models++;
-                        printf("  [MISSING MODEL] %u-%02X(pl%u) slot=%u EM%02X type=0x%04X pos=(%d,%d,%d)\n",
-                               st + 1, rm, pl, p->slot, p->kind, p->behaviour, p->x, p->y, p->z);
+                        printf("  [MISSING MODEL] %s %u-%02X slot=%u EM%02X type=0x%04X pos=(%d,%d,%d)\n",
+                               scenarios[sc].name, st + 1, rm, p->slot, p->kind, p->behaviour, p->x, p->y, p->z);
                     }
 
-                    /* Verify ceiling-vent EM24 (type & 0xf == 2) drops cleanly to floor when Aya approaches. */
-                    if (p->kind == 0x24 && (p->behaviour & 0xf) == 2 && p->slot < 16) {
+                    /* Verify ceiling-vent EM22/EM24 (type & 0xf == 2, non-0x4000) drops cleanly to floor on approach. */
+                    if ((p->kind == 0x24 || p->kind == 0x22) && (p->behaviour & 0xf) == 2 &&
+                        !(p->behaviour & 0x4000) && p->slot < 16) {
                         sess.run.works[0][PE_RE_MEMBER_POS_X] = p->x;
                         sess.run.works[0][PE_RE_MEMBER_POS_Z] = p->z;
                         for (int t = 0; t < 40; t++)
@@ -236,12 +260,10 @@ int main(int argc, char **argv) {
                         const int exp_y = -1800 * w[PE_RE_MEMBER_NFLOOR];
                         if (w[PE_RE_MEMBER_POS_Y] == exp_y && (w[PE_RE_MEMBER_TYPE] & 0xf) == 0) {
                             em24_drop_ok++;
-                            printf("  [EM24 DROP OK] %u-%02X(pl%u) slot=%u landed at y=%d type=0x%04X\n",
-                                   st + 1, rm, pl, p->slot, w[PE_RE_MEMBER_POS_Y], (uint16_t)w[PE_RE_MEMBER_TYPE]);
                         } else {
                             em24_drop_fail++;
-                            printf("  [EM24 DROP FAIL] %u-%02X(pl%u) slot=%u y=%d (exp=%d) type=0x%04X\n",
-                                   st + 1, rm, pl, p->slot, w[PE_RE_MEMBER_POS_Y], exp_y, (uint16_t)w[PE_RE_MEMBER_TYPE]);
+                            printf("  [LICKER DROP FAIL] %s %u-%02X slot=%u EM%02X y=%d (exp=%d) type=0x%04X\n",
+                                   scenarios[sc].name, st + 1, rm, p->slot, p->kind, w[PE_RE_MEMBER_POS_Y], exp_y, (uint16_t)w[PE_RE_MEMBER_TYPE]);
                         }
                     }
 
@@ -249,16 +271,18 @@ int main(int argc, char **argv) {
                     const int dy = (int)p->y - expected_y;
                     const int parked = (p->x >= 20000 || p->x <= -20000 || p->z >= 20000 || p->z <= -20000);
                     if (dy != 0 && !parked && p->kind != 0x21 && p->kind != 0x2d && p->kind != 0x2f &&
-                        p->kind != 0x25 && p->kind != 0x29 && !pe_re_scene_kind(p->kind)) {
+                        p->kind != 0x25 && p->kind != 0x29 && !pe_re_scene_kind(p->kind) &&
+                        !((p->kind == 0x24 || p->kind == 0x22) && (p->behaviour & 0xf) == 2 && !(p->behaviour & 0x4000))) {
                         y_floor_mismatches++;
-                        printf("  [Y!=FLOOR] %u-%02X(pl%u) slot=%u EM%02X type=0x%04X floor=%u y=%d (exp=%d, dy=%+d) pos=(%d,%d)\n",
-                               st + 1, rm, pl, p->slot, p->kind, p->behaviour, p->floor, p->y, expected_y, dy,
+                        printf("  [Y!=FLOOR] %s %u-%02X slot=%u EM%02X type=0x%04X floor=%u y=%d (exp=%d, dy=%+d) pos=(%d,%d)\n",
+                               scenarios[sc].name, st + 1, rm, p->slot, p->kind, p->behaviour, p->floor, p->y, expected_y, dy,
                                p->x, p->z);
                     }
                 }
                 free(rl);
             }
         }
+        printf("  Scenario %-8s: %3d rooms, %3d placements\n", scenarios[sc].name, sc_rooms, sc_placements);
     }
 
     printf("\n=== PART 2: RENDERED MESH GROUNDING AUDIT (WITH field_ground_offset) ===\n");

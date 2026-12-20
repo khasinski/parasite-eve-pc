@@ -2508,9 +2508,9 @@ static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost 
             }
             continue;
         }
-        if (w[0] && w[PE_RE_MEMBER_ID] == 0x24 && !run->em_dead[n] && !motion->direct &&
+        if (w[0] && (w[PE_RE_MEMBER_ID] == 0x24 || w[PE_RE_MEMBER_ID] == 0x22) && !run->em_dead[n] && !motion->direct &&
             (w[PE_RE_MEMBER_TYPE] & 0xf) == 2 && !(w[PE_RE_MEMBER_TYPE] & 0x4000)) {
-            /* EM24.C: ceiling-vent evolved Lickers (6-05) start parked high above the room (y = -20000)
+            /* EM22/EM24: ceiling-vent Lickers (6-05 EM24, HUNK 2-04 EM22) start parked above the room
              * and drop to the floor when Aya approaches, then pursue on the ground. */
             const int16_t *pl = run->works[0];
             const double dist = hypot(pl[PE_RE_MEMBER_POS_X] - w[PE_RE_MEMBER_POS_X],
