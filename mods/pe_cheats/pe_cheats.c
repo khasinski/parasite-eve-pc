@@ -40,7 +40,7 @@
 #define PE_ALL_POWERS 0xFFFFFu
 
 static int s_god, s_ammo, s_powers;   /* s_powers: Learn all ran this game */
-static int s_arsenal_on_start = 1;    /* give the test arsenal when an imported game starts */
+static int s_arsenal_on_start = 0;    /* opt-in via Cheats: give the test arsenal when an imported game starts */
 static unsigned s_games_seen, s_arsenal_due;
 static int s_pending_win;
 static unsigned s_powers_before;
