@@ -32,6 +32,7 @@
 #include "pe_re_movie.h"
 #include "pe_re_save.h"
 #include "pe_re_tuning.h"
+#include "pe_re_inv.h"
 #include "pe_re2_room_names.h"
 #include "pe_re_objects.h"
 #include "pe_re_reaction.h"
@@ -835,25 +836,30 @@ static int on_committed(void *ctx, void *user) {   /* a card save was written: a
 static uint16_t s_use_here;                       /* testing: the item the last place to use one takes */
 static uint16_t s_pick_item[RE_HOST_DIALOGUE_CHOICES];
 static int s_pick_slot[RE_HOST_DIALOGUE_CHOICES];        /* pocket slot, or -1 - box slot */
+static PeReInvState s_inv = {.session_generation = 1, .revision = 1};
+static PeReInvRef s_pick_ref[RE_HOST_DIALOGUE_CHOICES];
+static PeReInvRef s_status_ref;
 
-static void held_label(const PeReHeld *h, const char *verb, char *out, size_t n) {
-    char name[48];
-    pe_re_item_name(s_session.items, h->item, name, sizeof name);
-    if (h->count == 0xFF && s_session.game && !strcmp(s_session.game->game, "re2") &&
-        (h->item == 0x0F || h->item == 0x11 || h->item == 0x12))
-        snprintf(out, n, "%s%s (endless)", verb, name);            /* RE2 draws its count as infinite */
-    else if (h->count > 1) snprintf(out, n, "%s%s x%u", verb, name, (unsigned)h->count);
-    else snprintf(out, n, "%s%s", verb, name);
+static const PeReItemRules *active_item_rules(void) {
+    return s_session.game ? pe_re_item_rules(s_session.game->game) : NULL;
+}
+
+static void inv_entry_label(const PeReInvEntry *e, const char *verb, char *out, size_t n) {
+    if (e->unlimited) snprintf(out, n, "%s%s (endless)", verb, e->name);
+    else if (e->count > 1) snprintf(out, n, "%s%s x%u", verb, e->name, (unsigned)e->count);
+    else snprintf(out, n, "%s%s", verb, e->name);
 }
 
 static void open_pocket(void) {
     static char text[RE_HOST_DIALOGUE_CHOICES][41];
     const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    const PeReProgress *p = &s_session.progress;
-    int n = 0;
-    for (int i = 0; i < p->held && n < RE_HOST_DIALOGUE_CHOICES; i++, n++) {
-        held_label(&p->pocket[i], "", text[n], sizeof text[n]);
-        labels[n] = text[n], s_pick_item[n] = p->pocket[i].item, s_pick_slot[n] = i;
+    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
+    pe_re_inv_touch(&s_inv);
+    int n = pe_re_inv_list_pocket(&s_inv, &s_session, active_item_rules(), rows, RE_HOST_DIALOGUE_CHOICES);
+    if (n > RE_HOST_DIALOGUE_CHOICES) n = RE_HOST_DIALOGUE_CHOICES;
+    for (int i = 0; i < n; i++) {
+        inv_entry_label(&rows[i], "", text[i], sizeof text[i]);
+        labels[i] = text[i], s_pick_item[i] = rows[i].item, s_pick_slot[i] = i, s_pick_ref[i] = rows[i].ref;
     }
     if (!n) { say("You aren't carrying anything."); return; }
     if (re_host()->choose("Use which item?", labels, n, 0)) s_pick = PICK_USE;
@@ -936,11 +942,14 @@ static const char *who_plays(void) {
 static void open_status(int at) {
     static char text[RE_HOST_DIALOGUE_CHOICES][41], title[64];
     const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    const PeReProgress *p = &s_session.progress;
-    int n = 0;
-    for (int i = 0; i < p->held && n < RE_HOST_DIALOGUE_CHOICES; i++, n++) {
-        held_label(&p->pocket[i], "", text[n], sizeof text[n]);
-        labels[n] = text[n], s_pick_item[n] = p->pocket[i].item, s_pick_slot[n] = i;
+    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
+    const PeReItemRules *rules = active_item_rules();
+    pe_re_inv_touch(&s_inv);
+    int n = pe_re_inv_list_pocket(&s_inv, &s_session, rules, rows, RE_HOST_DIALOGUE_CHOICES);
+    if (n > RE_HOST_DIALOGUE_CHOICES) n = RE_HOST_DIALOGUE_CHOICES;
+    for (int i = 0; i < n; i++) {
+        inv_entry_label(&rows[i], "", text[i], sizeof text[i]);
+        labels[i] = text[i], s_pick_item[i] = rows[i].item, s_pick_slot[i] = i, s_pick_ref[i] = rows[i].ref;
     }
     {   /* a carried weapon's rounds (RE2's launcher), after the pocket */
         ReRoundEntry rounds[8];
@@ -954,16 +963,20 @@ static void open_status(int at) {
         snprintf(text[n], sizeof text[n], "Map (Stage %u)", (unsigned)s_session.stage + 1);
         labels[n] = text[n], s_pick_item[n] = 0, s_pick_slot[n] = STATUS_MAP, n++;
     }
-    snprintf(title, sizeof title, "Status: %s  %d/%d", who_plays(), pe_re_slots_used(p), PE_RE_POCKET_SLOTS);
+    snprintf(title, sizeof title, "Status: %s  %d/%d", who_plays(),
+             pe_re_inv_slots_used(&s_session.progress, rules),
+             pe_re_inv_slots_max(&s_session.progress, s_session.player, rules));
     if (!n) { say("Status: nothing carried."); return; }
     if (re_host()->choose(title, labels, n, at >= 0 && at < n ? at : 0)) s_pick = PICK_STATUS;
 }
 static void open_status_actions(void) {
     static const char *const actions[] = {"Use", "Combine", "Check", "Back"};
     static char title[64];
-    const PeReProgress *p = &s_session.progress;
-    if (s_status_slot >= p->held) { open_status(0); return; }
-    held_label(&p->pocket[s_status_slot], "", title, sizeof title);
+    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
+    const int n = pe_re_inv_list_pocket(&s_inv, &s_session, active_item_rules(), rows, RE_HOST_DIALOGUE_CHOICES);
+    if (s_status_slot < 0 || s_status_slot >= n) { open_status(0); return; }
+    s_status_ref = rows[s_status_slot].ref;
+    inv_entry_label(&rows[s_status_slot], "", title, sizeof title);
     if (re_host()->choose(title, actions, 4, 0)) s_pick = PICK_STATUS_ACT;
 }
 static void open_round_actions(void) {
@@ -980,25 +993,33 @@ static void open_round_actions(void) {
 static void open_combine(void) {
     static char text[RE_HOST_DIALOGUE_CHOICES][41];
     const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    const PeReProgress *p = &s_session.progress;
+    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
+    int total = pe_re_inv_list_pocket(&s_inv, &s_session, active_item_rules(), rows, RE_HOST_DIALOGUE_CHOICES);
+    if (total > RE_HOST_DIALOGUE_CHOICES) total = RE_HOST_DIALOGUE_CHOICES;
     int n = 0;
-    for (int i = 0; i < p->held && n < RE_HOST_DIALOGUE_CHOICES; i++) {
+    for (int i = 0; i < total && n < RE_HOST_DIALOGUE_CHOICES; i++) {
         if (i == s_status_slot) continue;
-        held_label(&p->pocket[i], "With ", text[n], sizeof text[n]);
-        labels[n] = text[n], s_pick_slot[n] = i, n++;
+        inv_entry_label(&rows[i], "With ", text[n], sizeof text[n]);
+        labels[n] = text[n], s_pick_slot[n] = i, s_pick_ref[n] = rows[i].ref, n++;
     }
     if (!n) { say("There's nothing to combine it with."); return; }
     if (re_host()->choose("Combine", labels, n, 0)) s_pick = PICK_COMBINE;
 }
 static void check_item(void) {
-    char label[64], name[48], text[200];
-    const PeReProgress *p = &s_session.progress;
-    held_label(&p->pocket[s_status_slot], "", label, sizeof label);
+    char label[64], text[200];
+    PeReInvEntry rows[RE_HOST_DIALOGUE_CHOICES];
+    const PeReItemRules *rules = active_item_rules();
+    int total = pe_re_inv_list_pocket(&s_inv, &s_session, rules, rows, RE_HOST_DIALOGUE_CHOICES);
+    if (total > RE_HOST_DIALOGUE_CHOICES) total = RE_HOST_DIALOGUE_CHOICES;
+    if (s_status_slot < 0 || s_status_slot >= total) return;
+    inv_entry_label(&rows[s_status_slot], "", label, sizeof label);
     int n = snprintf(text, sizeof text, "%s.", label);
-    for (int i = 0; i < p->held && n < (int)sizeof text - 48; i++) {   /* what it goes with, as a hint */
-        if (i == s_status_slot || !pe_re_combined(&s_session, p->pocket[s_status_slot].item, p->pocket[i].item)) continue;
-        pe_re_item_name(s_session.items, p->pocket[i].item, name, sizeof name);
-        n += snprintf(text + n, sizeof text - (size_t)n, " It goes with the %s.", name);
+    for (int i = 0; i < total && n < (int)sizeof text - 48; i++) {   /* what it goes with, as a hint */
+        if (i == s_status_slot) continue;
+        const int mixes = (rules && rules->combine_recipe && rules->combine_recipe(rows[s_status_slot].item, rows[i].item)) ||
+                          pe_re_combined(&s_session, rows[s_status_slot].item, rows[i].item);
+        if (!mixes) continue;
+        n += snprintf(text + n, sizeof text - (size_t)n, " It goes with the %s.", rows[i].name);
     }
     say(text);
 }
@@ -1039,15 +1060,21 @@ static int load_checkpoint(void);
 static void open_item_box(int at) {
     static char text[RE_HOST_DIALOGUE_CHOICES][41];
     const char *labels[RE_HOST_DIALOGUE_CHOICES];
-    const PeReProgress *p = &s_session.progress;
+    PeReInvEntry pocket[RE_HOST_DIALOGUE_CHOICES], boxed[RE_HOST_DIALOGUE_CHOICES];
+    const PeReItemRules *rules = active_item_rules();
+    pe_re_inv_touch(&s_inv);
+    int np = pe_re_inv_list_pocket(&s_inv, &s_session, rules, pocket, RE_HOST_DIALOGUE_CHOICES);
+    int nb = pe_re_inv_list_box(&s_inv, &s_session, rules, boxed, RE_HOST_DIALOGUE_CHOICES);
+    if (np > RE_HOST_DIALOGUE_CHOICES) np = RE_HOST_DIALOGUE_CHOICES;
+    if (nb > RE_HOST_DIALOGUE_CHOICES) nb = RE_HOST_DIALOGUE_CHOICES;
     int n = 0;
-    for (int i = 0; i < p->held && n < RE_HOST_DIALOGUE_CHOICES; i++, n++) {
-        held_label(&p->pocket[i], "Put in: ", text[n], sizeof text[n]);
-        labels[n] = text[n], s_pick_slot[n] = i;
+    for (int i = 0; i < np && n < RE_HOST_DIALOGUE_CHOICES; i++, n++) {
+        inv_entry_label(&pocket[i], "Put in: ", text[n], sizeof text[n]);
+        labels[n] = text[n], s_pick_slot[n] = i, s_pick_ref[n] = pocket[i].ref;
     }
-    for (int i = 0; i < p->boxed && n < RE_HOST_DIALOGUE_CHOICES; i++, n++) {
-        held_label(&p->box[i], "Take out: ", text[n], sizeof text[n]);
-        labels[n] = text[n], s_pick_slot[n] = -1 - i;
+    for (int i = 0; i < nb && n < RE_HOST_DIALOGUE_CHOICES; i++, n++) {
+        inv_entry_label(&boxed[i], "Take out: ", text[n], sizeof text[n]);
+        labels[n] = text[n], s_pick_slot[n] = -1 - i, s_pick_ref[n] = boxed[i].ref;
     }
     if (!n) { say("The item box is empty, and so are your pockets."); s_pick = PICK_NONE; return; }
     s_pick = re_host()->choose("Item box", labels, n, at < n ? at : n - 1) ? PICK_BOX : PICK_NONE;
@@ -1149,11 +1176,10 @@ static void picked(void) {
     if (mode == PICK_STATUS_ACT) {
         if (c == -2 || c == 3) { open_status(s_status_slot); return; }   /* Back: the pocket again */
         if (c == 0) {
-            const uint16_t item = s_session.progress.pocket[s_status_slot].item;
-            char name[48];
-            pe_re_item_name(s_session.items, item, name, sizeof name);
-            if (pe_re_session_use(&s_session, item) == PE_RE_SAID) say(s_session.said);
-            else snprintf(s_status, sizeof s_status, "Used the %s.", name);
+            char msg[160] = "";
+            const PeReInvResult res = pe_re_inv_use(&s_inv, &s_session, active_item_rules(), s_status_ref, msg, sizeof msg);
+            if (res == PE_RE_INV_OK) snprintf(s_status, sizeof s_status, "%s", msg);
+            else if (msg[0]) say(msg);
         } else if (c == 1) {
             open_combine();
         } else if (c == 2) {
@@ -1163,14 +1189,11 @@ static void picked(void) {
     }
     if (mode == PICK_COMBINE) {
         if (c < 0) { open_status_actions(); return; }
-        const PeReProgress *p = &s_session.progress;
-        const uint16_t a = p->pocket[s_status_slot].item, b = p->pocket[s_pick_slot[c]].item;
-        const uint16_t made = pe_re_session_combine(&s_session, a, b);
-        char name[48], text[96];
-        if (!made) { say("Those can't be combined."); return; }
-        pe_re_item_name(s_session.items, made, name, sizeof name);
-        snprintf(text, sizeof text, "Combined: the %s.", name);
-        say(text);
+        char msg[160] = "";
+        uint16_t made = 0;
+        const PeReInvResult res = pe_re_inv_combine(&s_inv, &s_session, active_item_rules(),
+                                                    s_status_ref, s_pick_ref[c], &made, msg, sizeof msg);
+        say(msg[0] ? msg : (res == PE_RE_INV_OK ? "Combined." : "Those can't be combined."));
         return;
     }
     if (mode == PICK_PAUSE) {
@@ -1201,18 +1224,21 @@ static void picked(void) {
         return;
     }
     if (mode == PICK_USE) {
-        char name[48];
-        pe_re_item_name(s_session.items, s_pick_item[c], name, sizeof name);
-        if (pe_re_session_use(&s_session, s_pick_item[c]) == PE_RE_SAID) say(s_session.said);
-        else snprintf(s_status, sizeof s_status, "Used the %s.", name);
+        char msg[160] = "";
+        const PeReInvResult res = pe_re_inv_use(&s_inv, &s_session, active_item_rules(), s_pick_ref[c], msg, sizeof msg);
+        if (res == PE_RE_INV_OK) snprintf(s_status, sizeof s_status, "%s", msg);
+        else if (msg[0]) say(msg);
         return;
     }
-    const int slot = s_pick_slot[c];                        /* the box: put in or take out, and stay */
-    if (slot >= 0 ? pe_re_box_put(&s_session.progress, slot)
-                  : pe_re_box_take_routed(&s_session.progress, -1 - slot, s_session.game ? s_session.game->game : NULL,
-                                          s_session.pickup_weapon)) {
-        say(slot >= 0 ? "The item box is full." : "You can't carry any more.");
-        return;
+    {   /* the box: put in or take out via validated revisioned ref, and stay */
+        char msg[160] = "";
+        const PeReInvResult res = s_pick_slot[c] >= 0
+            ? pe_re_inv_put_box(&s_inv, &s_session, active_item_rules(), s_pick_ref[c], msg, sizeof msg)
+            : pe_re_inv_take_box(&s_inv, &s_session, active_item_rules(), s_pick_ref[c], msg, sizeof msg);
+        if (res != PE_RE_INV_OK) {
+            if (msg[0]) say(msg);
+            return;
+        }
     }
     s_pick_at = c;
     open_item_box(s_pick_at);
@@ -1568,6 +1594,7 @@ static void stop(void) {
     s_typing = TYPE_NONE;
     hand_look_release();
     pe_re_objects_reset();
+    pe_re_inv_reset(&s_inv);
     if (RE_HOST_HAS(re_host(), weapon_unload)) re_host()->weapon_unload(0);
     if (s_session.game && (!s_registered || keep_progress())) pe_re_save_encode(&s_session, 0, s_saved);   /* for Continue */
     if (s_playing) re_host()->hide_room();

@@ -1,0 +1,64 @@
+#ifndef PE_RE_ITEM_RULES_H
+#define PE_RE_ITEM_RULES_H
+/* Per-game item, capacity, combination, and recovery rules for the portable inventory facade.
+ * Game-neutral contract: shared inventory and menu code query a registered PeReItemRules provider
+ * rather than branching on source-game item IDs. Host-free and headless-testable. */
+#include <stddef.h>
+#include <stdint.h>
+
+#include "pe_re_rules.h"
+
+typedef enum {
+    PE_RE_CAT_KEY = 0,
+    PE_RE_CAT_WEAPON,
+    PE_RE_CAT_AMMO,
+    PE_RE_CAT_RECOVERY,
+    PE_RE_CAT_UPGRADE,
+    PE_RE_CAT_SAVE_TOKEN,
+    PE_RE_CAT_MISC
+} PeReItemCategory;
+
+typedef struct {
+    uint16_t item_a;
+    uint16_t item_b;
+    uint16_t result;
+    uint16_t qty_a;          /* units of item_a consumed (0 treated as 1) */
+    uint16_t qty_b;          /* units of item_b consumed (0 treated as 1) */
+    uint16_t result_qty;     /* units of result produced (0 treated as 1) */
+    uint8_t ordered;         /* 0: commutative (a+b == b+a), 1: order-sensitive */
+} PeReCombineRecipe;
+
+typedef struct {
+    int heal_pct;            /* 0..100 (% of max HP); 100 for full heal */
+    int cure_poison;         /* 1 if clears poison status */
+    int usable_in_field;
+    int usable_in_battle;
+} PeReHealSpec;
+
+typedef struct PeReItemRules {
+    const char *game;        /* e.g. "re2", "re1", "re3", or a test fixture ID */
+    int box_slots;           /* max item box entries (<= PE_RE_BOX_MAX) */
+    uint16_t save_token_item;/* e.g. Ink Ribbon; 0 if none */
+
+    int (*pocket_slots)(const PeReProgress *p, unsigned player);
+    PeReItemCategory (*category)(uint16_t item);
+    int (*slot_width)(uint16_t item);                       /* 1 or 2 */
+    int (*can_store_in_box)(uint16_t item);                 /* 1 if allowed in item box */
+    int (*is_unlimited)(uint16_t item, unsigned count);     /* 1 if count represents endless */
+    int (*heal_spec)(uint16_t item, PeReHealSpec *out);     /* 1 if recovery item */
+    const PeReCombineRecipe *(*combine_recipe)(uint16_t a, uint16_t b);
+    const char *(*stage_name)(uint32_t stage);
+} PeReItemRules;
+
+/* Look up a compiled or dynamically registered provider by game ID, or NULL if unknown. */
+const PeReItemRules *pe_re_item_rules(const char *game);
+/* Register an additional provider (e.g. a second game or synthetic test fixture).
+ * Rejects NULL, empty game ID, or duplicate game ID. Returns 0 on success, -1 on error. */
+int pe_re_item_rules_register(const PeReItemRules *rules);
+/* Remove a dynamically registered provider (primarily for unit tests). */
+void pe_re_item_rules_unregister(const char *game);
+
+/* Built-in RE2 provider. */
+extern const PeReItemRules pe_re_item_rules_re2;
+
+#endif
