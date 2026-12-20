@@ -204,6 +204,23 @@ STAGE_BANDS = {
     7: StageBand(7, "Stage 7: Lab Escape",       24, 126, 52, 460, 185, 0.45),
 }
 
+# Accelerated Parasite Eve RPG stage bands (Lv 1 -> 34 so Liberate unlocks for St 6-7 Lab/Escape).
+# Stats taken directly from PE1's AyaLevelStats table (pe-aya-level-stats-2026-10-18.json).
+PE_RPG_STAGE_BANDS = {
+    1: StageBand(1, "Stage 1: Street & Opening",   7,  65,  4,  92,  110, 0.35),
+    2: StageBand(2, "Stage 2: RPD Main Halls",    13, 120, 10, 174,  182, 0.40),
+    3: StageBand(3, "Stage 3: RPD Basement",      18, 145, 18, 210,  354, 0.40),
+    4: StageBand(4, "Stage 4: Sewers",            23, 195, 28, 320,  610, 0.40),
+    5: StageBand(5, "Stage 5: Factory / Yard",    28, 310, 40, 547, 1060, 0.42),
+    6: StageBand(6, "Stage 6: Umbrella Lab",      33, 350, 55, 621, 1420, 0.42),
+    7: StageBand(7, "Stage 7: Lab Escape",        34, 370, 65, 671, 1504, 0.45),
+}
+
+# Per-stage multipliers for the Parasite Eve RPG preset (regular HP, boss HP, bystander delay).
+PE_RPG_STAGE_HP = {1: 1.5, 2: 2.2, 3: 2.8, 4: 3.5, 5: 4.5, 6: 5.5, 7: 6.0}
+PE_RPG_BOSS_HP  = {1: 2.0, 2: 3.2, 3: 3.6, 4: 4.0, 5: 3.5, 6: 2.4, 7: 3.8}
+# Stage 1 tighter hearing_radius (4000 -> 2200) slows distant zombie swarm joins in 1-00 / 1-03.
+PE_RPG_JOIN_DELAY = {1: 2.4, 2: 1.1, 3: 1.0, 4: 1.0, 5: 1.0, 6: 1.0, 7: 1.0}
 ENCOUNTERS = (
     RoomEncounter("1-00", "Opening Street (6 zombies, 2+4)",     1, (0x1F, 0x1F), (0x1F, 0x1F, 0x1F, 0x1F), 3.8, street=True),
     RoomEncounter("1-03", "RPD Courtyard (7-cap crowd)",         1, (0x10, 0x10, 0x10), (0x10, 0x10, 0x10, 0x10), 4.2),
@@ -309,7 +326,8 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
                        hp_scale: float = 1.0, boss_hp_scale: float = 1.0,
                        attack_gap_override: int | None = None,
                        bystander_delay_mult: float = 1.0,
-                       use_pe_heal: bool = True) -> dict:
+                       use_pe_heal: bool = True,
+                       use_pe_offense: bool = False) -> dict:
     rng = random.Random(seed)
     gap_s = (attack_gap_override if attack_gap_override is not None else rules.attack_gap) / 60.0
     alert_s = rules.alert_ticks / 60.0
@@ -354,8 +372,8 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
         while t < 180.0 and aya_hp > 0 and any(f[1] > 0 for f in active):
             t += dt
             aya_cd -= dt
-            # PE regenerates passively in combat (~1.5 PE/s at early levels up to ~3 PE/s late)
-            aya_pe = min(float(band.aya_max_pe), aya_pe + dt * (1.2 + 0.08 * band.aya_level))
+            # PE regenerates passively in combat (scales with PE level)
+            aya_pe = min(float(band.aya_max_pe), aya_pe + dt * (band.aya_max_pe * 0.045))
             global_attack_cd = max(0.0, global_attack_cd - dt)
 
             # Bystanders join after gunfire alerts them (up to max_foes cap)
@@ -379,11 +397,28 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
             if aya_cd <= 0.0:
                 live = [f for f in active if f[1] > 0]
                 if live:
-                    if use_pe_heal and aya_hp < band.aya_max_hp * 0.48 and aya_pe >= 12.0:
-                        aya_pe -= 12.0
-                        aya_hp = min(float(band.aya_max_hp), aya_hp + band.aya_max_hp * 0.45)
+                    heal_cost = 60.0 if band.aya_level < 14 else (120.0 if band.aya_level < 26 else 500.0)
+                    heal_frac = 0.35 if band.aya_level < 14 else (0.45 if band.aya_level < 26 else 0.65)
+                    has_boss_live = any(f[0].boss for f in live)
+                    if use_pe_heal and aya_hp < band.aya_max_hp * 0.48 and aya_pe >= heal_cost:
+                        aya_pe -= heal_cost
+                        aya_hp = min(float(band.aya_max_hp), aya_hp + band.aya_max_hp * heal_frac)
                         pe_heals += 1
                         aya_cd = weapon.atb_s * 0.9
+                    elif use_pe_offense and band.aya_level >= 33 and has_boss_live and aya_pe >= band.aya_max_pe * 0.95:
+                        # Liberate (Lv 33, full PE bar): ~910-1030 burst damage, 0 ammo
+                        aya_pe = 0.0
+                        lib_dmg = (550.0 + (band.aya_level - 30) * 120.0) * rng.uniform(0.92, 1.08)
+                        live[0][1] -= lib_dmg
+                        aya_cd = weapon.atb_s * 1.4
+                    elif use_pe_offense and band.aya_level >= 6 and (has_boss_live or len(live) >= 3) and aya_pe >= band.aya_max_pe * 0.95:
+                        # Energyshot (Lv 6+, full PE bar): ~2.2x weapon shot, 0 extra ammo
+                        aya_pe = 0.0
+                        dmg, _, _ = shot_damage(weapon, band, live[0][0], rng, headshot_scale=0.0)
+                        live[0][1] -= dmg * 1.45
+                        if live[0][1] > 0 and rng.random() < live[0][0].flinch_on_hit:
+                            live[0][3] = max(live[0][3], 1.1)
+                        aya_cd = weapon.atb_s * 1.1
                     else:
                         turns += 1
                         total_shots += 1
@@ -520,7 +555,8 @@ def simulate_scenario(scenario: str, enemies: dict[int, Re2Enemy], rules: Re2Rul
                       hp_scale: float = 1.0, boss_hp_scale: float = 1.0,
                       attack_gap_override: int | None = None,
                       ammo_pickup_scale: float = 1.0,
-                      ammo_find_rate: float = 0.75) -> dict:
+                      ammo_find_rate: float = 0.75,
+                      pe_rpg_mode: bool = False) -> dict:
     """Simulate Leon A/B, Claire A/B, or HUNK with scenario-specific pickups and bosses."""
     rng = random.Random(seed)
     enc_by_room = {e.room: e for e in ENCOUNTERS}
@@ -569,7 +605,11 @@ def simulate_scenario(scenario: str, enemies: dict[int, Re2Enemy], rules: Re2Rul
                 ammo[k] += gain
                 picked_tot[k] += gain
 
-            band = STAGE_BANDS[4 if is_hunk else st]
+            bands_src = PE_RPG_STAGE_BANDS if pe_rpg_mode else STAGE_BANDS
+            band = bands_src[4 if is_hunk else st]
+            st_hp = PE_RPG_STAGE_HP[4 if is_hunk else st] if pe_rpg_mode else hp_scale
+            st_bhp = PE_RPG_BOSS_HP[4 if is_hunk else st] if pe_rpg_mode else boss_hp_scale
+            st_jdel = PE_RPG_JOIN_DELAY[4 if is_hunk else st] if pe_rpg_mode else 1.0
             for room_id, reps in fights_map[st]:
                 enc = enc_by_room[room_id]
                 for _rep in range(reps):
@@ -577,8 +617,9 @@ def simulate_scenario(scenario: str, enemies: dict[int, Re2Enemy], rules: Re2Rul
                     res = simulate_encounter(
                         enc, enemies, w, band, rules, trials=1,
                         seed=rng.randint(1, 10**9),
-                        headshot_scale=headshot_scale, hp_scale=hp_scale,
-                        boss_hp_scale=boss_hp_scale, attack_gap_override=attack_gap_override,
+                        headshot_scale=headshot_scale, hp_scale=st_hp,
+                        boss_hp_scale=st_bhp, attack_gap_override=attack_gap_override,
+                        bystander_delay_mult=st_jdel, use_pe_offense=pe_rpg_mode,
                     )
                     turns = int(round(res["avg_turns"]))
                     if w.ammo_type == "none":
@@ -768,9 +809,9 @@ def main() -> None:
     enemies = build_enemy_table(life_map)
 
     if args.all_scenarios:
-        for label, hs, hp_s, bhp_s, gap in (
-            ("BASELINE (no HS%, raw RE2 life, gap=24t)", 0.0, 1.0, 1.0, None),
-            ("TUNED RPG (HS%, gap=42t, HP 1.35x, Boss 1.65x)", 1.0, 1.35, 1.65, 42),
+        for label, hs, hp_s, bhp_s, gap, pe_rpg in (
+            ("BASELINE (no HS%, raw RE2 life, gap=24t)", 0.0, 1.0, 1.0, None, False),
+            ("PARASITE EVE RPG (Lv 1->34 + Liberate + HS% + St1 crowd relief + stage HP)", 1.0, 1.0, 1.0, 42, True),
         ):
             print(f"\n=== ALL 5 SCENARIOS: {label} ===")
             print(f"{'Scenario':<10} {'Die/Run':>7} {'St1Die':>7} {'St2+Die':>7} {'Heals':>6} {'ClubT':>6}  Ammo Usage (spent/picked, dry%)")
@@ -780,7 +821,8 @@ def main() -> None:
                                       headshot_scale=hs, hp_scale=hp_s, boss_hp_scale=bhp_s,
                                       attack_gap_override=gap,
                                       ammo_pickup_scale=args.ammo_pickup_scale,
-                                      ammo_find_rate=args.ammo_find_rate)
+                                      ammo_find_rate=args.ammo_find_rate,
+                                      pe_rpg_mode=pe_rpg)
                 ammo_s = ", ".join(
                     f"{k}:{r['spent'][k]:.0f}/{r['picked'][k]:.0f}({r['dry_pct'][k]:.0f}%d)"
                     for k in r["ammo_keys"] if r["picked"][k] > 0
