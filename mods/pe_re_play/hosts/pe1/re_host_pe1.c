@@ -40,6 +40,8 @@ int pe_re_weapon_role(const void *weapon);
 int pe_re_weapon_item(const void *weapon);
 int pe_re_weapon_round_entries(const char *game, ReRoundEntry *out, int max);
 int pe_re_weapon_load_round(const char *game, uint16_t item, char *say, size_t n);
+int pe_re_weapon_store(const char *game, uint16_t item, char *say, size_t n);
+int pe_re_weapon_withdraw(const char *game, uint16_t item, char *say, size_t n);
 
 /* A tester's bug report: bug-reports/re-<date-time>/ beside the preferences, with report.txt, progress.bin,
  * screenshot.bmp (the game frame as it is now) and log-tail.txt (the end of pe_mods.log). */
@@ -496,6 +498,8 @@ const ReHost *re_host(void) {
         .ui_poll = pe_re_ui_pe1_poll,
         .ui_hide = pe_re_ui_pe1_hide,
         .prompt_show = pe_re_ui_pe1_prompt_show,
+        .weapon_store = pe_re_weapon_store,
+        .weapon_withdraw = pe_re_weapon_withdraw,
     };
     return &host;
 }

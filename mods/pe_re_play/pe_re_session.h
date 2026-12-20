@@ -129,6 +129,9 @@ typedef struct {
     void (*map_hint)(unsigned map);
     PeRePickupRoute pickup_ammo;
     PeRePickupRoute pickup_weapon;
+    /* Optional transactional guest weapon store/withdraw callbacks (Phase D). */
+    int (*weapon_store)(const char *game, uint16_t item, char *say, size_t n);
+    int (*weapon_withdraw)(const char *game, uint16_t item, char *say, size_t n);
     int doors_taken;
     const char *store;                /* the import store (for doors scripts set off) */
     uint32_t key, key_trg;            /* the game's key bits this frame (pe_re_scd_keys), for scripts */

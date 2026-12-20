@@ -45,9 +45,12 @@ static void encode(const PeReSession *s, const PeReProgress *p, int playing, uin
     for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
         const PeReOwnedWeapon *weapon = &p->weapons[i];
         uint8_t *record = out + WEAPONS_AT + 6 * i;
+        const uint16_t raw_ammo = weapon->item
+            ? (uint16_t)((weapon->ammo_item & 0x7FFFu) | (weapon->stored ? PE_RE_SAVE_WEP_STORED : 0u))
+            : 0u;
         put16(record, weapon->item);
         put16(record + 2, weapon->loaded);
-        put16(record + 4, weapon->ammo_item);
+        put16(record + 4, raw_ammo);
     }
     put16(out + SAVES_AT, p->save_count);
     out[SAVES_AT + 2] = p->save_area;
@@ -99,16 +102,21 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
         const uint8_t *record = in + WEAPONS_AT + 6 * i;
         PeReOwnedWeapon *weapon = &p->weapons[i];
+        const uint16_t raw_ammo = (uint16_t)pe_le16(record + 4);
         weapon->item = (uint16_t)pe_le16(record);
         weapon->loaded = (uint16_t)pe_le16(record + 2);
-        weapon->ammo_item = (uint16_t)pe_le16(record + 4);
+        weapon->stored = (raw_ammo & PE_RE_SAVE_WEP_STORED) ? 1 : 0;
+        weapon->ammo_item = (uint16_t)(raw_ammo & 0x7FFFu);
         if (!weapon->item) {
-            if (weapon->loaded || weapon->ammo_item) return -1;
+            if (weapon->loaded || raw_ammo) return -1;
             continue;
         }
         if (weapon->loaded > 999) return -1;
         for (int j = 0; j < i; j++) if (p->weapons[j].item == weapon->item) return -1;
-        equipped_found |= weapon->item == p->equipped_weapon;
+        if (weapon->item == p->equipped_weapon) {
+            if (weapon->stored) return -1; /* a stored weapon cannot be equipped */
+            equipped_found = 1;
+        }
     }
     if (!equipped_found) return -1;
     p->save_count = (uint16_t)pe_le16(in + SAVES_AT), p->save_area = in[SAVES_AT + 2];
@@ -134,7 +142,8 @@ int pe_re_save_upgrade(void *candidate, const void *old, unsigned size, unsigned
     if (!((version == 1 && size == PE_RE_SAVE_SIZE_V1) ||
           (version == 2 && size == PE_RE_SAVE_SIZE_V2) ||
           (version == 3 && size == PE_RE_SAVE_SIZE_V3) ||
-          (version == 4 && size == PE_RE_SAVE_SIZE_V4))) return -1;
+          (version == 4 && size == PE_RE_SAVE_SIZE_V4) ||
+          (version == 5 && size == PE_RE_SAVE_SIZE_V5))) return -1;
     memset(candidate, 0, PE_RE_SAVE_SIZE);
     memcpy(candidate, old, size);
     return 0;

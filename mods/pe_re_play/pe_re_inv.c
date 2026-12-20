@@ -85,7 +85,7 @@ static int pocket_give_with_rules(PeReProgress *p, unsigned player, const PeReIt
 static int box_can_fit(const PeReProgress *p, const PeReItemRules *rules, uint16_t item, uint16_t count) {
     for (int i = 0; i < p->boxed; i++)
         if (p->box[i].item == item && stacks_pair(p->box[i].count, count)) return 1;
-    return p->boxed < rule_box_max(rules);
+    return pe_re_box_total_used(p) < rule_box_max(rules);
 }
 
 static int has_combine_partner(const PeReProgress *p, const PeReItemRules *rules, int slot) {
@@ -127,21 +127,42 @@ int pe_re_inv_list_box(const PeReInvState *st, const PeReSession *s, const PeReI
                        PeReInvEntry *out, int max) {
     if (!st || !s) return 0;
     const PeReProgress *p = &s->progress;
-    const int total = p->boxed;
-    const int limit = out && max > 0 ? (total < max ? total : max) : 0;
-    for (int i = 0; i < limit; i++) {
-        const PeReHeld *h = &p->box[i];
-        PeReInvEntry *e = &out[i];
-        memset(e, 0, sizeof *e);
-        e->ref = (PeReInvRef){st->session_generation, st->revision, PE_RE_INV_BOX, (uint32_t)i};
-        e->item = h->item;
-        e->count = h->count;
-        e->unlimited = rules && rules->is_unlimited ? (uint8_t)(rules->is_unlimited(h->item, h->count) != 0) : 0;
-        e->width = (uint8_t)rule_width(rules, h->item);
-        e->category = rules && rules->category ? (uint8_t)rules->category(h->item) : (uint8_t)PE_RE_CAT_MISC;
-        e->can_withdraw = (uint8_t)(pocket_can_fit(p, s->player, rules, h->item, h->count) ||
-                                    (e->category == PE_RE_CAT_WEAPON && s->pickup_weapon != NULL));
-        pe_re_item_name(s->items, h->item, e->name, sizeof e->name);
+    int total = 0;
+    for (int i = 0; i < p->boxed; i++) {
+        if (out && total < max) {
+            const PeReHeld *h = &p->box[i];
+            PeReInvEntry *e = &out[total];
+            memset(e, 0, sizeof *e);
+            e->ref = (PeReInvRef){st->session_generation, st->revision, PE_RE_INV_BOX, (uint32_t)i};
+            e->item = h->item;
+            e->count = h->count;
+            e->unlimited = rules && rules->is_unlimited ? (uint8_t)(rules->is_unlimited(h->item, h->count) != 0) : 0;
+            e->width = (uint8_t)rule_width(rules, h->item);
+            e->category = rules && rules->category ? (uint8_t)rules->category(h->item) : (uint8_t)PE_RE_CAT_MISC;
+            e->can_withdraw = (uint8_t)(pocket_can_fit(p, s->player, rules, h->item, h->count) ||
+                                        (e->category == PE_RE_CAT_WEAPON && s->pickup_weapon != NULL));
+            pe_re_item_name(s->items, h->item, e->name, sizeof e->name);
+        }
+        total++;
+    }
+    /* Stored guest weapons (Phase D): preserve exact loaded rounds and selected ammo_item. */
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
+        const PeReOwnedWeapon *w = &p->weapons[i];
+        if (!w->item || !w->stored) continue;
+        if (out && total < max) {
+            PeReInvEntry *e = &out[total];
+            memset(e, 0, sizeof *e);
+            e->ref = (PeReInvRef){st->session_generation, st->revision, PE_RE_INV_GUEST_WEAPON, (uint32_t)i};
+            e->item = w->item;
+            e->count = w->loaded;
+            e->ammo_item = w->ammo_item;
+            e->unlimited = rules && rules->is_unlimited ? (uint8_t)(rules->is_unlimited(w->item, w->loaded) != 0) : 0;
+            e->width = (uint8_t)rule_width(rules, w->item);
+            e->category = PE_RE_CAT_WEAPON;
+            e->can_withdraw = (uint8_t)(s->weapon_withdraw != NULL);
+            pe_re_item_name(s->items, w->item, e->name, sizeof e->name);
+        }
+        total++;
     }
     return total;
 }
@@ -150,10 +171,11 @@ int pe_re_inv_list_weapons(const PeReInvState *st, const PeReSession *s, const P
                            PeReInvEntry *out, int max) {
     if (!st || !s) return 0;
     const PeReProgress *p = &s->progress;
+    const int box_has_room = pe_re_box_total_used(p) < rule_box_max(rules);
     int total = 0;
     for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
         const PeReOwnedWeapon *w = &p->weapons[i];
-        if (!w->item) continue;
+        if (!w->item || w->stored) continue;
         if (out && total < max) {
             PeReInvEntry *e = &out[total];
             memset(e, 0, sizeof *e);
@@ -165,8 +187,7 @@ int pe_re_inv_list_weapons(const PeReInvState *st, const PeReSession *s, const P
             e->width = (uint8_t)rule_width(rules, w->item);
             e->equipped = (uint8_t)(p->equipped_weapon == w->item);
             e->category = PE_RE_CAT_WEAPON;
-            /* Phase D gates bidirectional mounted-weapon storage on durable ammo_item schema. */
-            e->can_store = 0;
+            e->can_store = (uint8_t)(s->weapon_store != NULL && box_has_room);
             pe_re_item_name(s->items, w->item, e->name, sizeof e->name);
         }
         total++;
@@ -178,8 +199,29 @@ PeReInvResult pe_re_inv_put_box(PeReInvState *st, PeReSession *s, const PeReItem
                                 PeReInvRef ref, char *say, size_t n) {
     say_msg(say, n, "");
     if (!st || !s) return PE_RE_INV_FAILED;
-    if (!ref_valid(st, ref, PE_RE_INV_POCKET)) return PE_RE_INV_STALE;
     PeReProgress *p = &s->progress;
+    if (ref.source == PE_RE_INV_GUEST_WEAPON) {
+        if (!ref_valid(st, ref, PE_RE_INV_GUEST_WEAPON)) return PE_RE_INV_STALE;
+        if (ref.entry_key >= PE_RE_OWNED_WEAPONS) return PE_RE_INV_STALE;
+        const PeReOwnedWeapon *w = &p->weapons[ref.entry_key];
+        if (!w->item || w->stored) return PE_RE_INV_STALE;
+        if (!s->weapon_store) {
+            say_msg(say, n, "Weapon storage isn't supported in this host.");
+            return PE_RE_INV_UNAVAILABLE;
+        }
+        if (pe_re_box_total_used(p) >= rule_box_max(rules)) {
+            say_msg(say, n, "The item box is full.");
+            return PE_RE_INV_FULL;
+        }
+        const char *gid = s->game && s->game->game ? s->game->game : (rules && rules->game ? rules->game : "");
+        if (!s->weapon_store(gid, w->item, say, n)) {
+            if (say && n && !say[0]) say_msg(say, n, "You can't store that weapon right now.");
+            return PE_RE_INV_FAILED;
+        }
+        pe_re_inv_touch(st);
+        return PE_RE_INV_OK;
+    }
+    if (!ref_valid(st, ref, PE_RE_INV_POCKET)) return PE_RE_INV_STALE;
     if (ref.entry_key >= (uint32_t)p->held) return PE_RE_INV_STALE;
     const int idx = (int)ref.entry_key;
     const PeReHeld h = p->pocket[idx];
@@ -208,8 +250,25 @@ PeReInvResult pe_re_inv_take_box(PeReInvState *st, PeReSession *s, const PeReIte
                                  PeReInvRef ref, char *say, size_t n) {
     say_msg(say, n, "");
     if (!st || !s) return PE_RE_INV_FAILED;
-    if (!ref_valid(st, ref, PE_RE_INV_BOX)) return PE_RE_INV_STALE;
     PeReProgress *p = &s->progress;
+    if (ref.source == PE_RE_INV_GUEST_WEAPON) {
+        if (!ref_valid(st, ref, PE_RE_INV_GUEST_WEAPON)) return PE_RE_INV_STALE;
+        if (ref.entry_key >= PE_RE_OWNED_WEAPONS) return PE_RE_INV_STALE;
+        const PeReOwnedWeapon *w = &p->weapons[ref.entry_key];
+        if (!w->item || !w->stored) return PE_RE_INV_STALE;
+        if (!s->weapon_withdraw) {
+            say_msg(say, n, "Weapon withdrawal isn't supported in this host.");
+            return PE_RE_INV_UNAVAILABLE;
+        }
+        const char *gid = s->game && s->game->game ? s->game->game : (rules && rules->game ? rules->game : "");
+        if (!s->weapon_withdraw(gid, w->item, say, n)) {
+            if (say && n && !say[0]) say_msg(say, n, "You can't withdraw that weapon right now.");
+            return PE_RE_INV_FAILED;
+        }
+        pe_re_inv_touch(st);
+        return PE_RE_INV_OK;
+    }
+    if (!ref_valid(st, ref, PE_RE_INV_BOX)) return PE_RE_INV_STALE;
     if (ref.entry_key >= (uint32_t)p->boxed) return PE_RE_INV_STALE;
     const int idx = (int)ref.entry_key;
     const PeReHeld h = p->box[idx];

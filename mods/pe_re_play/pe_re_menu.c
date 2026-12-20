@@ -203,8 +203,9 @@ static void build_combine_frame(const PeReMenuLayer *l, const PeReInvState *inv,
 
 static void build_item_box_frame(const PeReInvState *inv, const PeReSession *s,
                                  const PeReItemRules *rules, PeReUiFrame *f) {
-    PeReInvEntry pocket[PE_RE_POCKET_MAX], boxed[PE_RE_BOX_MAX];
+    PeReInvEntry pocket[PE_RE_POCKET_MAX], weapons[PE_RE_OWNED_WEAPONS], boxed[PE_RE_BOX_MAX];
     const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    const int nw = pe_re_inv_list_weapons(inv, s, rules, weapons, PE_RE_OWNED_WEAPONS);
     const int nb = pe_re_inv_list_box(inv, s, rules, boxed, PE_RE_BOX_MAX);
     snprintf(f->title, sizeof f->title, "Item box (%d/%d | Box %d/%d)",
              f->slots_used, f->slots_max, f->box_used, f->box_max);
@@ -221,6 +222,21 @@ static void build_item_box_frame(const PeReInvState *inv, const PeReSession *s,
             .enabled = pocket[i].can_store,
         };
         format_entry_label(&pocket[i], "Put in: ", row.label, sizeof row.label);
+        add_row(f, row);
+    }
+    for (int i = 0; i < nw && i < PE_RE_OWNED_WEAPONS; i++) {
+        PeReUiRow row = {
+            .action = PE_RE_MENU_ACT_BOX_PUT,
+            .ref = weapons[i].ref,
+            .item = weapons[i].item,
+            .count = weapons[i].count,
+            .pane = 0,
+            .category = weapons[i].category,
+            .width = weapons[i].width,
+            .enabled = weapons[i].can_store,
+            .badge = weapons[i].equipped ? 1 : 0,
+        };
+        format_entry_label(&weapons[i], "Store gun: ", row.label, sizeof row.label);
         add_row(f, row);
     }
     for (int i = 0; i < nb && i < PE_RE_BOX_MAX; i++) {
@@ -337,7 +353,7 @@ void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const Pe
     out->active_pane = l->active_pane;
     out->slots_used = pe_re_inv_slots_used(&s->progress, rules);
     out->slots_max = pe_re_inv_slots_max(&s->progress, s->player, rules);
-    out->box_used = s->progress.boxed;
+    out->box_used = pe_re_box_total_used(&s->progress);
     out->box_max = rules && rules->box_slots > 0 ? rules->box_slots : PE_RE_BOX_MAX;
 
     switch (l->screen) {

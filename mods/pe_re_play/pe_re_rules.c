@@ -12,8 +12,21 @@ int pe_re_has(const PeReProgress *p, uint16_t item) {
 
 int pe_re_carries(const PeReProgress *p, uint16_t item) {
     for (int i = 0; i < p->held; i++) if (p->pocket[i].item == item) return 1;
-    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) if (item && p->weapons[i].item == item) return 1;
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++)
+        if (item && p->weapons[i].item == item && !p->weapons[i].stored) return 1;
     return 0;
+}
+
+int pe_re_weapons_stored_count(const PeReProgress *p) {
+    int n = 0;
+    if (!p) return 0;
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++)
+        if (p->weapons[i].item && p->weapons[i].stored) n++;
+    return n;
+}
+
+int pe_re_box_total_used(const PeReProgress *p) {
+    return p ? p->boxed + pe_re_weapons_stored_count(p) : 0;
 }
 
 static int width(uint16_t item) { return item >= PE_RE2_WIDE_FIRST && item <= PE_RE2_WIDE_LAST ? 2 : 1; }
@@ -81,7 +94,7 @@ int pe_re_box_put(PeReProgress *p, int i) {
     int k = 0;
     while (k < p->boxed && !(p->box[k].item == h.item && stacks(p->box[k].count, h.count))) k++;
     if (k == p->boxed) {
-        if (p->boxed >= PE_RE_BOX_MAX) return -1;
+        if (pe_re_box_total_used(p) >= PE_RE_BOX_MAX || p->boxed >= PE_RE_BOX_MAX) return -1;
         p->box[p->boxed++] = h;
     } else {
         p->box[k].count = (uint16_t)(p->box[k].count + h.count);

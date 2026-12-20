@@ -312,6 +312,12 @@ typedef struct ReHost {
     void (*ui_hide)(void);
     /* Optional non-blocking field context prompt pill (NULL or !active hides). */
     void (*prompt_show)(const struct PeReFieldPrompt *prompt);
+    /* Optional transactional guest weapon storage (Phase D). Store syncs exact loaded rounds and
+     * ammo_item, unmounts from host equipment, and equips a valid fallback if equipped. Withdraw
+     * mounts the stored weapon restoring exact loaded rounds and ammo_item without crediting
+     * bonus ammo. Return 1 on commit, 0 on refusal/failure (leaving all state untouched). */
+    int (*weapon_store)(const char *game, uint16_t item, char *say, size_t n);
+    int (*weapon_withdraw)(const char *game, uint16_t item, char *say, size_t n);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

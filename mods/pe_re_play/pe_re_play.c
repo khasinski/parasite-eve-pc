@@ -1979,6 +1979,8 @@ static int on_frame(void *ctx, void *user) {
     s_session.map_hint = on_map_hint;
     s_session.pickup_ammo = RE_HOST_HAS(re_host(), pickup_ammo) ? re_host()->pickup_ammo : NULL;
     s_session.pickup_weapon = RE_HOST_HAS(re_host(), pickup_weapon) ? re_host()->pickup_weapon : NULL;
+    s_session.weapon_store = RE_HOST_HAS(re_host(), weapon_store) ? re_host()->weapon_store : NULL;
+    s_session.weapon_withdraw = RE_HOST_HAS(re_host(), weapon_withdraw) ? re_host()->weapon_withdraw : NULL;
     /* ammo already in the pocket (picked up before typed reserves, or taken from the item box) joins
      * the combat reserves; what doesn't fit waits */
     if (s_playing && !s_battle_paused && s_session.game && re_host()->room_active())

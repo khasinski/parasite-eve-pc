@@ -212,11 +212,99 @@ void pe_re_weapon_unload(int inventory_replaced) {
 static void restore(void) {
     for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
         const PeReOwnedWeapon *saved = &progress->weapons[i];
-        if (mounted[i] || !saved->item) continue;
+        if (mounted[i] || !saved->item || saved->stored) continue;
         const ReWeapon *rule = lookup(game_id, saved->item);
         if (rule && mount(i, rule, saved->loaded) && progress->equipped_weapon == saved->item)
             equip(mounted[i]);
     }
+}
+
+static int find_fallback_weapon(int exclude_value) {
+    const int limit = Inv_GetAyaSlotLimit() < 50 ? Inv_GetAyaSlotLimit() : 50;
+    if (native_weapon && native_weapon != exclude_value) {
+        for (int i = 0; i < limit; i++)
+            if (g_AyaInventoryItems[i] == native_weapon) return native_weapon;
+    }
+    for (int i = 0; i < limit; i++) {
+        const int v = g_AyaInventoryItems[i];
+        if (v >= 0x100 && v < 0x180 && v != exclude_value) {
+            const ItemDataRecord *r = &g_InventoryRuntime.equipment[v - 0x100];
+            if (r->iconId && r->kind >= 1 && r->kind <= 8) return v; /* weapon (kind 9 is armor) */
+        }
+    }
+    return 0;
+}
+
+int pe_re_weapon_store(const char *game, uint16_t item, char *say, size_t n) {
+    if (say && n) say[0] = 0;
+    if (!progress || !game || !game_id || strcmp(game, game_id) || !item) {
+        if (say && n) snprintf(say, n, "Weapon storage is unavailable right now.");
+        return 0;
+    }
+    int idx = -1;
+    for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
+        if (progress->weapons[i].item == item && !progress->weapons[i].stored) { idx = (int)i; break; }
+    }
+    if (idx < 0 || !mounted[idx]) {
+        if (say && n) snprintf(say, n, "That weapon isn't currently carried.");
+        return 0;
+    }
+    const int val = mounted[idx];
+    const int was_equipped = (selected() == val);
+    int fallback = 0;
+    if (was_equipped) {
+        fallback = find_fallback_weapon(val);
+        if (!fallback) {
+            if (say && n) snprintf(say, n, "You can't store your only equipped weapon.");
+            return 0;
+        }
+    }
+    /* Commit: sync live loaded ammo (preserving ENDLESS), unmount, mark stored, equip fallback. */
+    if (progress->weapons[idx].loaded != ENDLESS)
+        progress->weapons[idx].loaded = g_InventoryRuntime.equipment[val - 0x100].ammo;
+    progress->weapons[idx].stored = 1;
+    remove_mounted((unsigned)idx);
+    if (was_equipped) {
+        equip(fallback);
+        const int fb_guest = mounted_index(fallback >= 0x100 && fallback < 0x180
+                                           ? &g_InventoryRuntime.equipment[fallback - 0x100] : NULL);
+        progress->equipped_weapon = fb_guest >= 0 ? progress->weapons[fb_guest].item : 0;
+    } else if (progress->equipped_weapon == item) {
+        progress->equipped_weapon = 0;
+    }
+    Inv_RecalcSlotStats();
+    Inv_BuildWeaponList(0, &g_SavedBattleStateTail.weapon);
+    return 1;
+}
+
+int pe_re_weapon_withdraw(const char *game, uint16_t item, char *say, size_t n) {
+    if (say && n) say[0] = 0;
+    if (!progress || !game || !game_id || strcmp(game, game_id) || !item) {
+        if (say && n) snprintf(say, n, "Weapon withdrawal is unavailable right now.");
+        return 0;
+    }
+    int idx = -1;
+    for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
+        if (progress->weapons[i].item == item && progress->weapons[i].stored) { idx = (int)i; break; }
+    }
+    if (idx < 0 || mounted[idx]) {
+        if (say && n) snprintf(say, n, "That weapon isn't in the item box.");
+        return 0;
+    }
+    const ReWeapon *rule = lookup(game, item);
+    if (!rule) {
+        if (say && n) snprintf(say, n, "That weapon can't be withdrawn here.");
+        return 0;
+    }
+    if (!mount((unsigned)idx, rule, progress->weapons[idx].loaded)) {
+        if (say && n) snprintf(say, n, "Your weapon inventory is full.");
+        return 0;
+    }
+    progress->weapons[idx].stored = 0;
+    apply_round_effect((unsigned)idx, rule);
+    Inv_RecalcSlotStats();
+    Inv_BuildWeaponList(0, &g_SavedBattleStateTail.weapon);
+    return 1;
 }
 
 /* A script's Weapon_chg: a carried RE weapon (mounted on a PE base) or, for 0, the PE weapon she had
@@ -231,7 +319,7 @@ void pe_re_weapon_equip(const char *game, uint16_t item) {
         return;
     }
     for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
-        if (progress->weapons[i].item != item || !mounted[i]) continue;
+        if (progress->weapons[i].item != item || progress->weapons[i].stored || !mounted[i]) continue;
         sync();
         equip(mounted[i]);
         progress->equipped_weapon = item;
@@ -273,7 +361,7 @@ int pe_re_weapon_pickup(const char *game, uint16_t item, unsigned count) {
         remove_mounted(slot);
         return -1;
     }
-    progress->weapons[slot] = (PeReOwnedWeapon){item, (uint16_t)loaded, rule->ammo_item};
+    progress->weapons[slot] = (PeReOwnedWeapon){item, (uint16_t)loaded, rule->ammo_item, 0};
     apply_round_effect(slot, rule);
     return 1;
 }

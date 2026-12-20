@@ -241,16 +241,151 @@ static void test_save_v5_layout_unchanged(void) {
     CHECK(out.progress.boxed == 1 && out.progress.box[0].item == 0x24);
 }
 
+static PeReSession *s_wep_sess;
+static int s_wep_fail_store, s_wep_fail_withdraw;
+static int s_wep_store_calls, s_wep_withdraw_calls;
+
+static int mock_weapon_store(const char *game, uint16_t item, char *say, size_t n) {
+    (void)game;
+    s_wep_store_calls++;
+    if (s_wep_fail_store) {
+        if (say && n) snprintf(say, n, "Refused store.");
+        return 0;
+    }
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
+        if (s_wep_sess->progress.weapons[i].item == item && !s_wep_sess->progress.weapons[i].stored) {
+            s_wep_sess->progress.weapons[i].stored = 1;
+            if (s_wep_sess->progress.equipped_weapon == item) s_wep_sess->progress.equipped_weapon = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int mock_weapon_withdraw(const char *game, uint16_t item, char *say, size_t n) {
+    (void)game;
+    s_wep_withdraw_calls++;
+    if (s_wep_fail_withdraw) {
+        if (say && n) snprintf(say, n, "Weapon inventory full.");
+        return 0;
+    }
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
+        if (s_wep_sess->progress.weapons[i].item == item && s_wep_sess->progress.weapons[i].stored) {
+            s_wep_sess->progress.weapons[i].stored = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void test_weapon_storage_phase_d(void) {
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+    PeReSession s = {.game = pe_re_game_named("re2"), .stage = 1, .room = 2};
+    PeReInvState inv = {0};
+    pe_re_inv_reset(&inv);
+    s_wep_sess = &s;
+    s_wep_fail_store = s_wep_fail_withdraw = 0;
+    s_wep_store_calls = s_wep_withdraw_calls = 0;
+
+    /* Owned Grenade Launcher (0x09) with 4 Flame Rounds (0x19) and endless Gatling Gun (0x12). */
+    s.progress.weapons[0] = (PeReOwnedWeapon){0x09, 4, 0x19, 0};
+    s.progress.weapons[1] = (PeReOwnedWeapon){0x12, 0xFF, 0, 0};
+    s.progress.equipped_weapon = 0x09;
+    CHECK(pe_re_carries(&s.progress, 0x09) == 1);
+
+    /* Without host callbacks, storing returns UNAVAILABLE and leaves state untouched. */
+    PeReInvEntry weps[4];
+    CHECK(pe_re_inv_list_weapons(&inv, &s, rules, weps, 4) == 2);
+    CHECK(weps[0].can_store == 0);
+    char msg[128] = "";
+    CHECK(pe_re_inv_put_box(&inv, &s, rules, weps[0].ref, msg, sizeof msg) == PE_RE_INV_UNAVAILABLE);
+    CHECK(s.progress.weapons[0].stored == 0 && pe_re_carries(&s.progress, 0x09) == 1);
+
+    /* Wire callbacks and test failure injection first: state & revision must stay untouched. */
+    s.weapon_store = mock_weapon_store;
+    s.weapon_withdraw = mock_weapon_withdraw;
+    s_wep_fail_store = 1;
+    const uint32_t rev_before = inv.revision;
+    CHECK(pe_re_inv_list_weapons(&inv, &s, rules, weps, 4) == 2 && weps[0].can_store == 1);
+    CHECK(pe_re_inv_put_box(&inv, &s, rules, weps[0].ref, msg, sizeof msg) == PE_RE_INV_FAILED);
+    CHECK(s.progress.weapons[0].stored == 0 && inv.revision == rev_before);
+
+    /* Store Grenade Launcher and Gatling Gun cleanly. */
+    s_wep_fail_store = 0;
+    CHECK(pe_re_inv_put_box(&inv, &s, rules, weps[0].ref, msg, sizeof msg) == PE_RE_INV_OK);
+    CHECK(s.progress.weapons[0].stored == 1);
+    CHECK(s.progress.equipped_weapon == 0);
+    CHECK(pe_re_carries(&s.progress, 0x09) == 0); /* stored weapon cannot satisfy script checks */
+    CHECK(pe_re_box_total_used(&s.progress) == 1);
+
+    /* Re-list weapons (only Gatling Gun carried now) and store it too. */
+    CHECK(pe_re_inv_list_weapons(&inv, &s, rules, weps, 4) == 1 && weps[0].item == 0x12);
+    CHECK(pe_re_inv_put_box(&inv, &s, rules, weps[0].ref, msg, sizeof msg) == PE_RE_INV_OK);
+    CHECK(pe_re_box_total_used(&s.progress) == 2);
+
+    /* Save v6 round-trip: exact loaded rounds, ammo_item, endless, and stored flag preserved! */
+    uint8_t buf[PE_RE_SAVE_SIZE] = {0};
+    pe_re_save_encode(&s, 1, buf);
+    PeReSaved dec = {0};
+    CHECK(pe_re_save_decode(buf, &dec) == 0);
+    CHECK(dec.progress.weapons[0].item == 0x09 && dec.progress.weapons[0].loaded == 4 &&
+          dec.progress.weapons[0].ammo_item == 0x19 && dec.progress.weapons[0].stored == 1);
+    CHECK(dec.progress.weapons[1].item == 0x12 && dec.progress.weapons[1].loaded == 0xFF &&
+          dec.progress.weapons[1].stored == 1);
+
+    /* Upgrade from v5 succeeds cleanly. */
+    uint8_t upg[PE_RE_SAVE_SIZE] = {0};
+    CHECK(pe_re_save_upgrade(upg, buf, PE_RE_SAVE_SIZE_V5, 5) == 0);
+
+    /* Corrupt save where equipped_weapon is marked stored must be rejected. */
+    uint8_t bad[PE_RE_SAVE_SIZE];
+    memcpy(bad, buf, sizeof bad);
+    bad[PE_RE_SAVE_SIZE_V2] = 0x09;
+    bad[PE_RE_SAVE_SIZE_V2 + 1] = 0x00;
+    CHECK(pe_re_save_decode(bad, &dec) == -1);
+
+    /* Withdraw failure injection: stored flag stays 1 and revision unchanged. */
+    PeReInvEntry boxed[8];
+    CHECK(pe_re_inv_list_box(&inv, &s, rules, boxed, 8) == 2);
+    CHECK(boxed[0].ref.source == PE_RE_INV_GUEST_WEAPON && boxed[0].item == 0x09 &&
+          boxed[0].count == 4 && boxed[0].ammo_item == 0x19);
+    s_wep_fail_withdraw = 1;
+    const uint32_t rev_w = inv.revision;
+    CHECK(pe_re_inv_take_box(&inv, &s, rules, boxed[0].ref, msg, sizeof msg) == PE_RE_INV_FAILED);
+    CHECK(s.progress.weapons[0].stored == 1 && inv.revision == rev_w);
+
+    /* Withdraw Grenade Launcher cleanly: exact loaded=4, ammo_item=0x19 restored. */
+    s_wep_fail_withdraw = 0;
+    CHECK(pe_re_inv_take_box(&inv, &s, rules, boxed[0].ref, msg, sizeof msg) == PE_RE_INV_OK);
+    CHECK(s.progress.weapons[0].stored == 0 && s.progress.weapons[0].loaded == 4 &&
+          s.progress.weapons[0].ammo_item == 0x19);
+    CHECK(pe_re_carries(&s.progress, 0x09) == 1);
+    CHECK(pe_re_box_total_used(&s.progress) == 1);
+
+    /* Full box (63 ordinary + 1 stored weapon = 64/64) blocks storing another weapon before host call. */
+    for (int i = 0; i < 63; i++) {
+        s.progress.box[i].item = 0x21;
+        s.progress.box[i].count = 1;
+    }
+    s.progress.boxed = 63;
+    CHECK(pe_re_box_total_used(&s.progress) == 64);
+    CHECK(pe_re_inv_list_weapons(&inv, &s, rules, weps, 4) == 1 && weps[0].can_store == 0);
+    const int calls_before = s_wep_store_calls;
+    CHECK(pe_re_inv_put_box(&inv, &s, rules, weps[0].ref, msg, sizeof msg) == PE_RE_INV_FULL);
+    CHECK(s_wep_store_calls == calls_before);
+}
+
 int main(void) {
     test_re2_rules_and_registry();
     test_stale_handles_and_box_transactions();
     test_combine_and_use_semantics();
     test_synthetic_second_provider();
     test_save_v5_layout_unchanged();
+    test_weapon_storage_phase_d();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_inv_test: FAILED\n");
         return 1;
     }
-    puts("pe_mod_re_inv_test: passed (RE2 rules, stale refs, atomic box/combine/use, synthetic provider, save v5)");
+    puts("pe_mod_re_inv_test: passed (RE2 rules, stale refs, atomic box/combine/use, synthetic provider, save v6, weapon storage)");
     return 0;
 }

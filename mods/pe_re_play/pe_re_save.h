@@ -13,17 +13,22 @@
  *        groups 36-39 (ExData0-3) aren't kept: only the Dual Shock disc's Extreme Battle rooms use them
  *  1040  64 x (u16 item, u16 count)                    the item box (item 0: empty)        v2
  *  1296  256 x s16                                     the scripts' work variables          v2
- *  1808  u16 equipped source item, 24 x (u16 item, u16 loaded, u16 ammo item)                v3
+ *  1808  u16 equipped source item, 24 x (u16 item, u16 loaded, u16 ammo_item | stored<<15)   v3/v6
  *  1954  u16 saves made (RE2 Save_cnt), u8 the typewriter's area (Save_area), u8 bit 0 scenario B v4
  *  1958  u8 bgm_count (0..29), 29 x (u8 room_index, u16 cue)  Sce_bgmtbl_set overrides           v5
+ *  v6: bit 15 (PE_RE_SAVE_WEP_STORED) of each weapon record's ammo_item stores PeReOwnedWeapon.stored
+ *      (0 = carried/mounted, 1 = stored in Item Box); ammo_item occupies bits 0-14 (all v1-v5 saves
+ *      have bit 15 clear, so they decode unambiguously as carried). Same 2,046-byte layout.
  * Pickups taken aren't listed: taking one sets its FG_ITEM flag, which keeps it from being placed. */
 #include <stdint.h>
 
 #include "pe_re_session.h"
 
-#define PE_RE_SAVE_VERSION 5
+#define PE_RE_SAVE_VERSION 6
+#define PE_RE_SAVE_WEP_STORED 0x8000u
 #define PE_RE_SAVE_BGM_MAX 29
 #define PE_RE_SAVE_SIZE 2046
+#define PE_RE_SAVE_SIZE_V5 2046
 #define PE_RE_SAVE_SIZE_V4 1958
 #define PE_RE_SAVE_SIZE_V3 1954
 #define PE_RE_SAVE_SIZE_V1 1040

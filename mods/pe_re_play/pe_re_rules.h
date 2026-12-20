@@ -37,6 +37,7 @@ typedef struct {
     uint16_t item;
     uint16_t loaded;
     uint16_t ammo_item;
+    uint8_t stored;      /* 0 = carried/mounted on host, 1 = stored in Item Box (Phase D, save v6) */
 } PeReOwnedWeapon;
 
 /* What the player has done in the imported game so far. */
@@ -67,6 +68,9 @@ int pe_re_carries(const PeReProgress *p, uint16_t item);
 #define PE_RE2_WIDE_LAST 0x12u
 /* Pocket slots in use, a two-slot weapon counting two. */
 int pe_re_slots_used(const PeReProgress *p);
+/* Stored guest weapons and total Item Box occupancy (ordinary boxed items + stored weapons). */
+int pe_re_weapons_stored_count(const PeReProgress *p);
+int pe_re_box_total_used(const PeReProgress *p);
 /* 0, or -1 when the pocket is full: a new item needs one of PE_RE_POCKET_SLOTS; one held
  * already stacks when either comes in a count (ammo); single items (keys, jewels) take a slot each. */
 int pe_re_give(PeReProgress *p, uint16_t item, uint16_t count);
