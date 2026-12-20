@@ -951,7 +951,7 @@ ULONG Endif(SCE_TASK* pSce)
     return 1;
 }
 
-static ULONG sce_Sleep(SCE_TASK* pSce)
+static ULONG Sleep(SCE_TASK* pSce)
 {
     LONG Sub_idx;    // full-width signed index read from the signed Sub_ctr byte
     UCHAR Loop_cnt; // new loop level after pushing the sleep counter
@@ -3763,7 +3763,7 @@ static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT] =
     [PE_RE2_OP_IFEL_CK] = Ifel_ck,
     [PE_RE2_OP_ELSE_CK] = Else_ck,
     [PE_RE2_OP_ENDIF] = Endif,
-    [PE_RE2_OP_SLEEP] = sce_Sleep,
+    [PE_RE2_OP_SLEEP] = Sleep,
     [PE_RE2_OP_SLEEPING] = Sleeping,
     [PE_RE2_OP_WSLEEP] = Wsleep,
     [PE_RE2_OP_WSLEEPING] = Wsleeping,

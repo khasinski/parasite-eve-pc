@@ -7,6 +7,9 @@
 #include "pe_re_tuning.h"
 #include "pe_crowd.h"
 #include "re_encounter_rooms.h"
+#include "re_host.h"
+
+const ReHost *re_host(void) { return NULL; }
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); exit(1); } } while (0)
 

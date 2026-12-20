@@ -8,6 +8,9 @@
 #include "pe_re_item_rules.h"
 #include "pe_re_menu.h"
 #include "pe_re_session.h"
+#include "re_host.h"
+
+const ReHost *re_host(void) { return NULL; }
 
 static int s_fail = 0;
 
