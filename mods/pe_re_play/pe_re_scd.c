@@ -2508,6 +2508,30 @@ static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost 
             }
             continue;
         }
+        if (w[0] && w[PE_RE_MEMBER_ID] == 0x24 && !run->em_dead[n] && !motion->direct &&
+            (w[PE_RE_MEMBER_TYPE] & 0xf) == 2 && !(w[PE_RE_MEMBER_TYPE] & 0x4000)) {
+            /* EM24.C: ceiling-vent evolved Lickers (6-05) start parked high above the room (y = -20000)
+             * and drop to the floor when Aya approaches, then pursue on the ground. */
+            const int16_t *pl = run->works[0];
+            const double dist = hypot(pl[PE_RE_MEMBER_POS_X] - w[PE_RE_MEMBER_POS_X],
+                                      pl[PE_RE_MEMBER_POS_Z] - w[PE_RE_MEMBER_POS_Z]);
+            const int floor_y = (int16_t)(-1800 * w[PE_RE_MEMBER_NFLOOR]);
+            if (dist < 4500.0 || run->em_alerted[n]) {
+                run->em_alerted[n] = 1;
+                if (w[PE_RE_MEMBER_POS_Y] < floor_y - 3600)
+                    w[PE_RE_MEMBER_POS_Y] = (int16_t)(floor_y - 3600);
+                if (w[PE_RE_MEMBER_POS_Y] < floor_y) {
+                    start_enemy_routine(motion, 0, 1);
+                    const int ny = w[PE_RE_MEMBER_POS_Y] + 180;
+                    w[PE_RE_MEMBER_POS_Y] = (int16_t)(ny > floor_y ? floor_y : ny);
+                } else {
+                    w[PE_RE_MEMBER_POS_Y] = (int16_t)floor_y;
+                    w[PE_RE_MEMBER_TYPE] &= ~0xf;
+                    *motion = (PeReSceneMotion){0};
+                }
+            }
+            continue;
+        }
         if (w[0] && w[PE_RE_MEMBER_ID] == 0x25 && !run->em_dead[n] && !motion->direct &&
             (w[PE_RE_MEMBER_TYPE] & 0xf) != 0 && !(w[PE_RE_MEMBER_TYPE] & 0x4000)) {
             /* EM25.C: wall/ceiling-mounted spider drops to the floor when Aya approaches (3-02, 6-13). */

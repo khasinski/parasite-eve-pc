@@ -313,6 +313,8 @@ static struct {
     int64_t foot_y;
     unsigned first_page, first_palette;
     PeImpAnimation moves;
+    int16_t ground_y[64];
+    uint8_t ground_valid[64];
 } s_field_mesh[FIELD_MESH_KINDS];
 static struct {
     char asset[PE_IMP_ID_MAX];
@@ -3268,6 +3270,35 @@ static void draw_awareness(RenderNativeTag *ordering, int slot, int index, int a
     }
 }
 
+/* Ground-standing field poses: compute once per (kind, move_index) how far frame 0's lowest vertex
+ * sits from y = 0, so shared-animation models (e.g. EM13 female zombies, EM4A Marvin, crawling/feeding
+ * zombies) rest cleanly on the floor while preserving each clip's vertical walk/crawl bounce. */
+static double field_ground_offset(unsigned kind, unsigned index, const PeImpModel *model, const PeImpMove *move) {
+    if (kind >= FIELD_MESH_KINDS || index >= 64 || kind == 0x21 || kind == 0x2d || kind == 0x2f ||
+        pe_re_scene_kind(kind) || !move || !move->frames) return 0.0;
+    if (!s_field_mesh[kind].ground_valid[index]) {
+        FieldBonePose p0[PE_IMP_MODEL_BONES_MAX];
+        field_pose(model, move->data, move->data, NULL, NULL, p0);
+        double bot = -1e9;
+        for (uint32_t b = 0; b < model->parts && b < model->bones; b++) {
+            const PeImpPart *part = &model->part[b];
+            for (int quad = 0; quad < 2; quad++) {
+                const PeImpFace *faces = quad ? part->quad : part->tri;
+                const uint32_t count = quad ? part->quads : part->tris;
+                for (uint32_t j = 0; j < count; j++)
+                    for (int k = 0; k < 3 + quad; k++) {
+                        const double my = p0[b].t[1] + p0[b].r[1][0] * faces[j].v[k][0] +
+                                          p0[b].r[1][1] * faces[j].v[k][1] + p0[b].r[1][2] * faces[j].v[k][2];
+                        if (my > bot) bot = my;
+                    }
+            }
+        }
+        s_field_mesh[kind].ground_y[index] = bot > -1e8 ? (int16_t)lround(bot) : 0;
+        s_field_mesh[kind].ground_valid[index] = 1;
+    }
+    return (double)s_field_mesh[kind].ground_y[index];
+}
+
 static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned shade) {
     static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
     const uint64_t vblanks = (uint32_t)Psyz_VideoVSync(-1);
@@ -3362,7 +3393,7 @@ static void draw_placement_meshes(RenderNativeTag *ordering, int slot, unsigned 
                 const int animate = moving || (zombie &&
                                                (mode == PE_RE_ZOMBIE_IDLE || mode == PE_RE_ZOMBIE_PURSUIT));
                 const unsigned frame = animate ? (s_field_sample[i].clock * moves->fps / 60 + 7u * p->slot) % move->frames : 0;
-                world_y = p->y;
+                world_y = p->y - field_ground_offset(p->kind, index, model, move);
                 field_pose(model, move->data + frame * (3u + 3u * model->bones), move->data, NULL, scene, pose);
                 animated = 1;
             }
