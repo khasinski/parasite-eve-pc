@@ -48,8 +48,8 @@ enum {
 #define SCRIPT_INIT 16                         /* RDT sections */
 #define SCRIPT_MAIN 17
 #define BUDGET_ENTRY 20000
-#define BUDGET_TICK 6000
-#define BUDGET_TASK 800                        /* a task that won't yield gives up its frame */
+#define BUDGET_TICK 12000
+#define BUDGET_TASK 5000                       /* a task that won't yield gives up its frame (1-03 runs two 255-step For loops) */
 
 enum { FALSE_COND = 0, CONTINUE = 1, YIELD = 2 };
 

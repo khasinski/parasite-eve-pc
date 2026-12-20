@@ -2313,8 +2313,8 @@ static ULONG Se_on(SCE_TASK* pSce)
     const PeReEspHost *audio = S.s->host ? S.s->host->esp : NULL;
     PeReScdRun *run = S.s->run;
     pSce->Data += 12;
-    if (S.s->door && !bank) {
-        if (run->door_se_count < sizeof run->door_se)
+    if (!bank) {
+        if (S.s->door && run->door_se_count < sizeof run->door_se)
             run->door_se[run->door_se_count++] = p[2];
         return 1;
     }

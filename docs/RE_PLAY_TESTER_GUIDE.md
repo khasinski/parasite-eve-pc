@@ -53,8 +53,6 @@ where it breaks, not how polished it looks. One page; the full checklist is
 ## Already known (no need to report)
 
 - Aya floats in room 4-0A, and some of her fight poses are wrong.
-- Some scripted moments in 1-03, 3-05, 4-04 and 6-05 only partly play.
-- Music a scene changes may go back to the room's own music after loading a save.
 - Combat balance hasn't been tuned. Tell us when it blocks you, not that it's off.
 - RE2's mirrors, background scrolls and some effects aren't fully drawn yet.
 

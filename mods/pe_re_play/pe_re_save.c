@@ -15,6 +15,7 @@
 #define EQUIPPED_AT PE_RE_SAVE_SIZE_V2
 #define WEAPONS_AT (EQUIPPED_AT + 2)
 #define SAVES_AT PE_RE_SAVE_SIZE_V3        /* v4 */
+#define BGM_AT PE_RE_SAVE_SIZE_V4          /* v5 */
 
 static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *p, uint32_t v) { put16(p, v & 0xFFFF), put16(p + 2, v >> 16); }
@@ -51,6 +52,14 @@ static void encode(const PeReSession *s, const PeReProgress *p, int playing, uin
     put16(out + SAVES_AT, p->save_count);
     out[SAVES_AT + 2] = p->save_area;
     out[SAVES_AT + 3] = (uint8_t)(pe_re_flag(&p->flags, PE_RE_FG_STATUS, 1) != 0);   /* STAT_SCENARIO_B */
+    uint8_t bgm_count = 0;
+    for (int i = 0; i < PE_RE2_BGM_ROOMS && bgm_count < PE_RE_SAVE_BGM_MAX; i++) {
+        if (!s->bgm_overridden[i]) continue;
+        uint8_t *slot = out + BGM_AT + 1 + 3 * bgm_count++;
+        slot[0] = (uint8_t)i;
+        put16(slot + 1, s->bgm_override[i]);
+    }
+    out[BGM_AT] = bgm_count;
 }
 
 void pe_re_save_encode(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]) {
@@ -103,12 +112,20 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     }
     if (!equipped_found) return -1;
     p->save_count = (uint16_t)pe_le16(in + SAVES_AT), p->save_area = in[SAVES_AT + 2];
+    const unsigned bgm_count = in[BGM_AT];
+    if (bgm_count > PE_RE_SAVE_BGM_MAX) return -1;
+    for (unsigned i = 0; i < bgm_count; i++) {
+        const uint8_t *slot = in + BGM_AT + 1 + 3 * i;
+        if (slot[0] >= PE_RE2_BGM_ROOMS) return -1;
+        out->bgm_overridden[slot[0]] = 1;
+        out->bgm_override[slot[0]] = (uint16_t)pe_le16(slot + 1);
+    }
     return 0;
 }
 
 int pe_re_save_decode_checkpoint(uint8_t bytes[PE_RE_SAVE_SIZE], size_t size, PeReSaved *out) {
-    if (size != PE_RE_SAVE_SIZE && size != PE_RE_SAVE_SIZE_V3 && size != PE_RE_SAVE_SIZE_V2 &&
-        size != PE_RE_SAVE_SIZE_V1) return -1;
+    if (size != PE_RE_SAVE_SIZE && size != PE_RE_SAVE_SIZE_V4 && size != PE_RE_SAVE_SIZE_V3 &&
+        size != PE_RE_SAVE_SIZE_V2 && size != PE_RE_SAVE_SIZE_V1) return -1;
     memset(bytes + size, 0, PE_RE_SAVE_SIZE - size);
     return pe_re_save_decode(bytes, out);
 }
@@ -116,7 +133,8 @@ int pe_re_save_decode_checkpoint(uint8_t bytes[PE_RE_SAVE_SIZE], size_t size, Pe
 int pe_re_save_upgrade(void *candidate, const void *old, unsigned size, unsigned version) {
     if (!((version == 1 && size == PE_RE_SAVE_SIZE_V1) ||
           (version == 2 && size == PE_RE_SAVE_SIZE_V2) ||
-          (version == 3 && size == PE_RE_SAVE_SIZE_V3))) return -1;
+          (version == 3 && size == PE_RE_SAVE_SIZE_V3) ||
+          (version == 4 && size == PE_RE_SAVE_SIZE_V4))) return -1;
     memset(candidate, 0, PE_RE_SAVE_SIZE);
     memcpy(candidate, old, size);
     return 0;
@@ -126,6 +144,8 @@ int pe_re_session_resume(PeReSession *s, const char *store, const PeReSaved *sav
     if (!saved->game) { snprintf(why, n, "no game in this save"); return -1; }
     if (pe_re_session_start(s, store, saved->game, saved->player, why, n)) return -1;
     s->progress = saved->progress;                        /* before the room's scripts run */
+    memcpy(s->bgm_override, saved->bgm_override, sizeof s->bgm_override);
+    memcpy(s->bgm_overridden, saved->bgm_overridden, sizeof s->bgm_overridden);
     free(s->logic), s->logic = NULL;                       /* no room before: not a door (the saved bookkeeping stays) */
     s->floor = saved->floor;
     if (pe_re_session_enter(s, store, saved->stage, saved->room, saved->camera, saved->x, saved->z, saved->facing, why, n)) {

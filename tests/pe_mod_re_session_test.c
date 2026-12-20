@@ -3333,6 +3333,7 @@ static void test_room_se_waves(void) {
         0x36, 2, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* past the table */
         0x36, 1, 5, 0, 1, 0, 0, 0, 0, 0, 0, 0,
         0x36, 4, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x36, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,              /* bank 0 outside a door: silent no-op, not skipped */
         0x01, 0
     };
     memcpy(rdt + 100, script, sizeof script);
@@ -5599,6 +5600,20 @@ int main(int argc, char **argv) {
 
     /* The detailed key, script and placement expectations below describe Leon A. */
     if (scenario) {
+        static const struct { uint32_t st, rm; } claire_clean[] = {{0, 0x03}, {2, 0x05}, {3, 0x04}, {5, 0x05}};
+        for (size_t i = 0; i < sizeof claire_clean / sizeof claire_clean[0]; i++) {
+            char lid[PE_IMP_ID_MAX];
+            PeImpRoomLogic *rl = NULL;
+            pe_re_logic_id("re2", claire_clean[i].st, claire_clean[i].rm, scenario, lid, sizeof lid);
+            CHECK(!pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0) && rl);
+            if (!rl) continue;
+            static PeReScdRun run;
+            PeReFlags flags = {0};
+            pe_re_scd_run(rl, &flags, NULL, &run);
+            for (int f = 0; f < 120; f++) pe_re_scd_tick(rl, &flags, NULL, &run);
+            CHECK(run.ran && run.skipped == 0 && run.stopped == 0);
+            free(rl);
+        }
         CHECK(missing * 20 <= doors && no_camera == 0 && stuck * 20 <= doors);
         printf(s_fail ? "Claire room walk FAILED\n" : "Claire room walk passed\n");
         return s_fail;
@@ -5666,6 +5681,8 @@ int main(int argc, char **argv) {
         r.progress.weapons[0] = (PeReOwnedWeapon){0x07, 5, 0x15};
         r.progress.equipped_weapon = 0x07;
         r.progress.save_count = 12, r.progress.save_area = 3;              /* v4: Save_cnt, Save_area */
+        r.bgm_override[0x05] = 0x2a, r.bgm_overridden[0x05] = 1;           /* v5: Sce_bgmtbl_set room BGM overrides */
+        r.bgm_override[0x12] = 0x1704, r.bgm_overridden[0x12] = 1;
         pe_re_save_encode(&r, 1, bytes);
         {
             static uint8_t up[PE_RE_SAVE_SIZE];
@@ -5683,10 +5700,17 @@ int main(int argc, char **argv) {
             CHECK(pe_re_save_decode(up, &old) < 0); /* Equipped ID has no owned weapon. */
             CHECK(!pe_re_save_upgrade(up, bytes, PE_RE_SAVE_SIZE_V3, 3) && !pe_re_save_decode(up, &old) &&
                   old.progress.equipped_weapon == 0x07 && !old.progress.save_count && !old.progress.save_area);
+            CHECK(!pe_re_save_upgrade(up, bytes, PE_RE_SAVE_SIZE_V4, 4) && !pe_re_save_decode(up, &old) &&
+                  old.progress.save_count == 12 && old.progress.save_area == 3 && !old.bgm_overridden[0x05]);
         }
         CHECK(!pe_re_save_decode(bytes, &saved) && saved.game == g && saved.playing && saved.room == 0x05 &&
               saved.x == 1234 && saved.z == -5678 && saved.facing == 1024 && pe_re_has(&saved.progress, 88));
+        CHECK(saved.bgm_overridden[0x05] == 1 && saved.bgm_override[0x05] == 0x2a &&
+              saved.bgm_overridden[0x12] == 1 && saved.bgm_override[0x12] == 0x1704);
         CHECK(!pe_re_session_resume(&back, s_store, &saved, why, sizeof why) && back.room == 0x05 && back.x == 1234);
+        CHECK(back.bgm_overridden[0x05] == 1 && back.bgm_override[0x05] == 0x2a &&
+              back.bgm_overridden[0x12] == 1 && back.bgm_override[0x12] == 0x1704 &&
+              back.entry_bgm_overridden == 1 && back.entry_bgm == 0x2a);
         CHECK(pe_re_has(&back.progress, 88) && pe_re_flag(&back.progress.flags, PE_RE_FG_ITEM, 4));
         CHECK(back.progress.save_count == 12 && back.progress.save_area == 3);
         CHECK(back.progress.equipped_weapon == 0x07 && back.progress.weapons[0].item == 0x07 &&

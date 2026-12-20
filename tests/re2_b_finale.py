@@ -46,7 +46,7 @@ def progress_from(path):
             continue
         version, _, offset, length, checksum = struct.unpack_from("<HHIII", data, entry + 48)
         section = data[offset:offset + length]
-        check({2: 1808, 3: 1954}.get(version) == length == len(section) and crc32(section) == checksum,
+        check({2: 1808, 3: 1954, 4: 1958, 5: 2046}.get(version) == length == len(section) and crc32(section) == checksum,
               f"{path}: invalid RE play section")
         check(section[:2] == b"\x02\x01", f"{path}: save is outside active RE2 play")
         return section
