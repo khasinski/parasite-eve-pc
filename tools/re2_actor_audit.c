@@ -126,8 +126,9 @@ static double compute_foot_y(const PeImpModel *model) {
     return foot == INT64_MIN ? 0.0 : (double)foot;
 }
 
-static int is_ground_standing_kind(unsigned kind) {
-    return kind != 0x21 && kind != 0x2d && kind != 0x2f && !pe_re_scene_kind(kind);
+static int is_ground_standing_kind(unsigned kind, const PeImpModel *model) {
+    return kind != 0x21 && kind != 0x2d && kind != 0x2f && kind != 0x4b &&
+           !pe_re_scene_kind(kind) && model && model->bones > 1;
 }
 
 static unsigned pick_move_index(unsigned kind, unsigned behaviour, int moving) {
@@ -292,7 +293,7 @@ int main(int argc, char **argv) {
         for (unsigned type = 0; type < 64; type++) {
             if (!seen_combo[kind][type]) continue;
             CachedKind *ck = &s_kinds[kind];
-            if (!ck->has_model || !is_ground_standing_kind(kind)) continue;
+            if (!ck->has_model || !is_ground_standing_kind(kind, &ck->model)) continue;
             const unsigned idx = pick_move_index(kind, type, 0);
             int animated = 0;
             double raw_top = 0, raw_bot = 0, fix_top = 0, fix_bot = 0;

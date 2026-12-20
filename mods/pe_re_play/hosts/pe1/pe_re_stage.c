@@ -3275,7 +3275,7 @@ static void draw_awareness(RenderNativeTag *ordering, int slot, int index, int a
  * zombies) rest cleanly on the floor while preserving each clip's vertical walk/crawl bounce. */
 static double field_ground_offset(unsigned kind, unsigned index, const PeImpModel *model, const PeImpMove *move) {
     if (kind >= FIELD_MESH_KINDS || index >= 64 || kind == 0x21 || kind == 0x2d || kind == 0x2f ||
-        pe_re_scene_kind(kind) || !move || !move->frames) return 0.0;
+        kind == 0x4b || pe_re_scene_kind(kind) || !model || model->bones <= 1 || !move || !move->frames) return 0.0;
     if (!s_field_mesh[kind].ground_valid[index]) {
         FieldBonePose p0[PE_IMP_MODEL_BONES_MAX];
         field_pose(model, move->data, move->data, NULL, NULL, p0);
