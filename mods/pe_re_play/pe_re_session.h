@@ -297,4 +297,27 @@ void pe_re_session_effects_step(PeReSession *s);
  * out, the count; 0 when the bank or its table isn't imported */
 unsigned pe_re_session_enemy_sound(PeReSession *s, unsigned bank, unsigned se, char out[8][48]);
 
+/* Side-effect-free field interaction prompt query (Phase C). Mirrors pe_re_session_step's examine
+ * check without mutating session, script, or inventory state. */
+typedef enum {
+    PE_RE_PROMPT_NONE = 0,
+    PE_RE_PROMPT_PICKUP,
+    PE_RE_PROMPT_DOOR,
+    PE_RE_PROMPT_ITEM_BOX,
+    PE_RE_PROMPT_SAVE,
+    PE_RE_PROMPT_USE_ITEM,
+    PE_RE_PROMPT_EXAMINE
+} PeRePromptKind;
+
+typedef struct PeReFieldPrompt {
+    uint8_t active;
+    uint8_t kind;            /* PeRePromptKind */
+    uint16_t item;           /* pickup item id when kind == PE_RE_PROMPT_PICKUP */
+    uint32_t zone_id;        /* zone/pickup identifier for staleness checks */
+    char label[64];          /* e.g. "Take Green Herb", "Item Box", "Typewriter", "Door" */
+    char hint[32];           /* e.g. "[X] Interact" */
+} PeReFieldPrompt;
+
+int pe_re_session_peek_prompt(const PeReSession *s, double x, double z, PeReFieldPrompt *out);
+
 #endif

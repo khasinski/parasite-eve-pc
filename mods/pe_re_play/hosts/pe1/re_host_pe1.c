@@ -2,6 +2,7 @@
 #include "../../re_host.h"
 #include "pe_re_box.h"
 #include "pe_re_stage.h"
+#include "pe_re_ui_pe1.h"
 
 #include "pe_game.h"
 #include "pe_extension_section.h"
@@ -95,6 +96,7 @@ static int write_report(const char *text, const void *progress, size_t size, cha
 static void init(const char *mod_id, const char *store) {
     pe_re_stage_init(mod_id, store);
     pe_re_box_init(mod_id);
+    pe_re_ui_pe1_init(mod_id);
     pe_re_weapon_hooks();
 }
 
@@ -380,11 +382,16 @@ static void pe1_player_lose_life(void) {
     g_AyaSaveState.current_hp = aya->curHP;
 }
 
+static void shutdown_host(void) {
+    pe_re_ui_pe1_shutdown();
+    pe_re_stage_shutdown();
+}
+
 const ReHost *re_host(void) {
     static const ReHost host = {
         .struct_size = sizeof host,
         .init = init,
-        .shutdown = pe_re_stage_shutdown,
+        .shutdown = shutdown_host,
         .show_room = show_room,
         .hide_room = pe_re_stage_hide,
         .room_active = pe_re_stage_active,
@@ -485,6 +492,10 @@ const ReHost *re_host(void) {
         .hand_empty = pe_re_weapon_hand_empty,
         .hide_weapon = pe_re_weapon_hide,
         .set_scene_objects = pe_re_stage_set_scene_objects,
+        .ui_present = pe_re_ui_pe1_present,
+        .ui_poll = pe_re_ui_pe1_poll,
+        .ui_hide = pe_re_ui_pe1_hide,
+        .prompt_show = pe_re_ui_pe1_prompt_show,
     };
     return &host;
 }

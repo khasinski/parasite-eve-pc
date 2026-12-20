@@ -91,7 +91,7 @@ typedef struct {
 } PeReUiRow;
 
 /* Read-only UI snapshot emitted by pe_re_menu_build_frame(). Contains no mutable pointers. */
-typedef struct {
+typedef struct PeReUiFrame {
     PeReScreenKind screen;
     uint32_t revision;
     int active_tab;                /* Status: 0=Inventory, 1=Map, 2=Files, 3=System */
@@ -156,8 +156,19 @@ void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const Pe
                             PeReUiFrame *out);
 
 /* Normalized navigation & selection. */
+typedef enum {
+    PE_RE_UI_IN_NONE = 0,
+    PE_RE_UI_IN_MOVE,              /* delta rows (e.g. -1 up, +1 down) */
+    PE_RE_UI_IN_PANE,              /* switch pane (0 = left/carried, 1 = right/box) */
+    PE_RE_UI_IN_CONFIRM,           /* select current row */
+    PE_RE_UI_IN_CANCEL             /* back / close */
+} PeReUiInput;
+
 void pe_re_menu_move(PeReMenu *m, int delta, int row_count);
 void pe_re_menu_switch_pane(PeReMenu *m, int pane);
+/* Pane-aware navigation for two-column rich renderers (Phase C). */
+void pe_re_menu_move_in_frame(PeReMenu *m, const PeReUiFrame *frame, int delta);
+void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane);
 void pe_re_menu_cancel(PeReMenu *m, PeReMenuEvent *ev);
 void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
                        const PeReItemRules *rules, const PeReMenuHostInfo *host,

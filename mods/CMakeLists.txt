@@ -242,6 +242,7 @@ foreach(mod IN LISTS pe_enabled_mods)
             pe_re_play/hosts/pe1/re_host_pe1.c
             pe_re_play/hosts/pe1/pe_re_stage.c
             pe_re_play/hosts/pe1/pe_re_box.c
+            pe_re_play/hosts/pe1/pe_re_ui_pe1.c
             pe_re_play/hosts/pe1/pe_re_ammo.c
             pe_re_play/hosts/pe1/pe_re_weapons.c)
     elseif(mod STREQUAL "pe_enemy_import")

@@ -837,6 +837,8 @@ static uint16_t s_use_here;                       /* testing: the item the last 
 static PeReInvState s_inv = {.session_generation = 1, .revision = 1};
 static PeReMenu s_menu;
 static PeReMenuPage s_menu_page;
+static PeReUiFrame s_ui_frame;
+static int s_ui_rich;
 static int s_map_hint_pending;
 static uint32_t s_map_hint_target;
 
@@ -883,26 +885,48 @@ static int menu_rounds(PeReMenuRound *out, int max) {
     return k;
 }
 
+static void hide_rich_ui(void) {
+    if (s_ui_rich) {
+        const ReHost *h = re_host();
+        if (RE_HOST_HAS(h, ui_hide)) h->ui_hide();
+        s_ui_rich = 0;
+    }
+}
+
+static void hide_field_prompt(void) {
+    const ReHost *h = re_host();
+    if (RE_HOST_HAS(h, prompt_show)) h->prompt_show(NULL);
+}
+
 static void present_menu(void) {
     PeReMenuRound rounds[8];
     const PeReMenuHostInfo hinfo = {rounds, menu_rounds(rounds, 8), host_game_name()};
-    static PeReUiFrame frame;
-    pe_re_menu_build_frame(&s_menu, &s_inv, &s_session, active_item_rules(), &hinfo, &frame);
-    if (frame.row_count <= 0) {
+    pe_re_menu_build_frame(&s_menu, &s_inv, &s_session, active_item_rules(), &hinfo, &s_ui_frame);
+    if (s_ui_frame.row_count <= 0) {
         const PeReScreenKind empty_kind = pe_re_menu_screen(&s_menu);
         pe_re_menu_close_all(&s_menu);
+        hide_rich_ui();
         s_pick = PICK_NONE;
         if (empty_kind == PE_RE_SCREEN_ITEM_BOX) say("The item box is empty, and so are your pockets.");
         else if (empty_kind == PE_RE_SCREEN_KEY_PICKER) say("You aren't carrying anything.");
         else say("Status: nothing carried.");
         return;
     }
-    if (!pe_re_menu_page_build(&s_menu, &frame, RE_HOST_DIALOGUE_CHOICES, &s_menu_page)) {
+    /* Prefer rich GPU overlay when the host supports it; fall back seamlessly to text dialogue. */
+    const ReHost *h = re_host();
+    if (RE_HOST_HAS(h, ui_present) && RE_HOST_HAS(h, ui_poll) && h->ui_present(&s_ui_frame)) {
+        hide_field_prompt();
+        s_ui_rich = 1;
+        s_pick = PICK_MENU;
+        return;
+    }
+    hide_rich_ui();
+    if (!pe_re_menu_page_build(&s_menu, &s_ui_frame, RE_HOST_DIALOGUE_CHOICES, &s_menu_page)) {
         pe_re_menu_close_all(&s_menu);
         s_pick = PICK_NONE;
         return;
     }
-    s_pick = re_host()->choose(frame.title, s_menu_page.label_ptrs, s_menu_page.count, s_menu_page.initial_at)
+    s_pick = re_host()->choose(s_ui_frame.title, s_menu_page.label_ptrs, s_menu_page.count, s_menu_page.initial_at)
              ? PICK_MENU : PICK_NONE;
     if (s_pick == PICK_NONE) pe_re_menu_close_all(&s_menu);
 }
@@ -975,7 +999,78 @@ static void zone_handed(void) {
 /* a choice made in the band */
 static int keep_progress(void);
 
+static void handle_menu_event(const PeReMenuEvent *ev) {
+    switch (ev->kind) {
+    case PE_RE_MENU_EV_SAY:
+        if (ev->text[0]) say(ev->text);
+        break;
+    case PE_RE_MENU_EV_STATUS:
+        if (ev->text[0]) snprintf(s_status, sizeof s_status, "%s", ev->text);
+        break;
+    case PE_RE_MENU_EV_LOAD_ROUND: {
+        char text[160] = "", name[48];
+        const ReHost *host = re_host();
+        pe_re_item_name(s_session.items, (uint16_t)ev->param, name, sizeof name);
+        if (RE_HOST_HAS(host, load_round) && host->load_round &&
+            host->load_round(s_session.game->game, (uint16_t)ev->param, text, sizeof text))
+            snprintf(text, sizeof text, "Loaded the %s.", name);
+        say(text[0] ? text : "Those can't be loaded.");
+        break;
+    }
+    case PE_RE_MENU_EV_PAUSE_UNSTICK:   unstick_scene(); break;
+    case PE_RE_MENU_EV_PAUSE_REPORT:    request_bug_report(); break;
+    case PE_RE_MENU_EV_PAUSE_LAST_ROOM:
+        if (load_checkpoint()) say("There's no checkpoint for the last room yet.");
+        else resume();
+        break;
+    case PE_RE_MENU_EV_PAUSE_TITLE:
+        stop();
+        s_resume = 0;
+        s_title = TITLE_WAIT_FIELD;
+        snprintf(s_status, sizeof s_status, "Opening the title menu...");
+        break;
+    case PE_RE_MENU_EV_PAUSE_QUIT:
+        stop();
+        snprintf(s_status, sizeof s_status, "Back in %s. Continue picks the RE game up again.", host_game_name());
+        break;
+    default: break;
+    }
+}
+
 static void picked(void) {
+    if (s_pick == PICK_MENU && s_ui_rich) {
+        const ReHost *h = re_host();
+        if (!RE_HOST_HAS(h, ui_poll)) { hide_rich_ui(); s_pick = PICK_NONE; pe_re_menu_close_all(&s_menu); return; }
+        int delta = 0, pane = 0;
+        const int input = h->ui_poll(&delta, &pane);
+        if (input == PE_RE_UI_IN_NONE) return;
+        PeReMenuRound rounds[8];
+        const PeReMenuHostInfo hinfo = {rounds, menu_rounds(rounds, 8), host_game_name()};
+        PeReMenuEvent ev = {0};
+        if (input == PE_RE_UI_IN_MOVE) {
+            pe_re_menu_move_in_frame(&s_menu, &s_ui_frame, delta);
+            present_menu();
+            return;
+        }
+        if (input == PE_RE_UI_IN_PANE) {
+            pe_re_menu_pane_in_frame(&s_menu, &s_ui_frame, pane);
+            present_menu();
+            return;
+        }
+        if (input == PE_RE_UI_IN_CONFIRM) {
+            pe_re_menu_select(&s_menu, &s_inv, &s_session, active_item_rules(), &hinfo, s_ui_frame.cursor, &ev);
+        } else if (input == PE_RE_UI_IN_CANCEL) {
+            pe_re_menu_cancel(&s_menu, &ev);
+        }
+        if (pe_re_menu_active(&s_menu)) {
+            present_menu();
+        } else {
+            hide_rich_ui();
+            s_pick = PICK_NONE;
+            handle_menu_event(&ev);
+        }
+        return;
+    }
     const int c = re_host()->dialogue_choice();
     if (c == -1 || s_pick == PICK_NONE) return;
     const int mode = s_pick;
@@ -996,41 +1091,7 @@ static void picked(void) {
             present_menu();
             return;
         }
-        switch (ev.kind) {
-        case PE_RE_MENU_EV_SAY:
-            if (ev.text[0]) say(ev.text);
-            break;
-        case PE_RE_MENU_EV_STATUS:
-            if (ev.text[0]) snprintf(s_status, sizeof s_status, "%s", ev.text);
-            break;
-        case PE_RE_MENU_EV_LOAD_ROUND: {
-            char text[160] = "", name[48];
-            const ReHost *host = re_host();
-            pe_re_item_name(s_session.items, (uint16_t)ev.param, name, sizeof name);
-            if (RE_HOST_HAS(host, load_round) && host->load_round &&
-                host->load_round(s_session.game->game, (uint16_t)ev.param, text, sizeof text))
-                snprintf(text, sizeof text, "Loaded the %s.", name);
-            say(text[0] ? text : "Those can't be loaded.");
-            break;
-        }
-        case PE_RE_MENU_EV_PAUSE_UNSTICK:   unstick_scene(); break;
-        case PE_RE_MENU_EV_PAUSE_REPORT:    request_bug_report(); break;
-        case PE_RE_MENU_EV_PAUSE_LAST_ROOM:
-            if (load_checkpoint()) say("There's no checkpoint for the last room yet.");
-            else resume();
-            break;
-        case PE_RE_MENU_EV_PAUSE_TITLE:
-            stop();
-            s_resume = 0;
-            s_title = TITLE_WAIT_FIELD;
-            snprintf(s_status, sizeof s_status, "Opening the title menu...");
-            break;
-        case PE_RE_MENU_EV_PAUSE_QUIT:
-            stop();
-            snprintf(s_status, sizeof s_status, "Back in %s. Continue picks the RE game up again.", host_game_name());
-            break;
-        default: break;
-        }
+        handle_menu_event(&ev);
         return;
     }
     if (c < 0) return;                                      /* backed out */
@@ -1394,6 +1455,8 @@ static void stop(void) {
     re_host()->forget_dialogue();
     s_pick = PICK_NONE;
     pe_re_menu_close_all(&s_menu);
+    hide_rich_ui();
+    hide_field_prompt();
     s_map_hint_pending = 0;
     s_typing = TYPE_NONE;
     hand_look_release();
@@ -1920,8 +1983,8 @@ static int on_frame(void *ctx, void *user) {
      * the combat reserves; what doesn't fit waits */
     if (s_playing && !s_battle_paused && s_session.game && re_host()->room_active())
         pe_re_move_ammo(&s_session.progress, s_session.game->game, s_session.pickup_ammo);
-    {   /* the scripts' key checks: the pad in the game's key bits (none while a box has it) */
-        const int up = re_host()->dialogue_busy();
+    {   /* the scripts' key checks: the pad in the game's key bits (none while a box or rich menu has it) */
+        const int up = re_host()->dialogue_busy() || s_ui_rich;
         const uint16_t held = re_host()->held_buttons();
         if (up || s_box_was_up) s_box_buttons = held;
         else s_box_buttons &= held;
@@ -2011,6 +2074,18 @@ static int on_frame(void *ctx, void *user) {
     char why[200] = "";
     re_host()->player_pose(&x, &z, &facing);
     s_session.facing = facing, s_session.floor = re_host()->player_floor();
+    if (RE_HOST_HAS(host, prompt_show)) {
+        const int show_prompt = !locked && !s_climbing && !s_ui_rich && s_pick == PICK_NONE &&
+                                !host->dialogue_busy() && !s_movie_playing && !s_battle_paused &&
+                                !host->native_menu_active();
+        if (show_prompt) {
+            PeReFieldPrompt prompt;
+            if (pe_re_session_peek_prompt(&s_session, x, z, &prompt)) host->prompt_show(&prompt);
+            else host->prompt_show(NULL);
+        } else {
+            host->prompt_show(NULL);
+        }
+    }
     const PeReChange step = pe_re_session_step(&s_session, s_store, x, z, pressed, why, sizeof why);
     if (RE_HOST_HAS(re_host(), set_player_water)) re_host()->set_player_water(s_session.run.player_water);
     switch (step) {

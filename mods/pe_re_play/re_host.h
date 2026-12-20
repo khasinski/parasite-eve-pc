@@ -16,6 +16,8 @@ struct PeRePartFx;
 struct PeReRoomLight;
 struct PeReSceneObject;
 struct PeReSurfacePiece;
+struct PeReUiFrame;
+struct PeReFieldPrompt;
 typedef int (*ReHostCallback)(void *event, void *user);
 
 /* Held buttons, active high in RE's byte order. */
@@ -302,6 +304,14 @@ typedef struct ReHost {
     int (*player_running)(void);
     /* Optional. Room slots still owned by the field during a directed battle. */
     void (*battle_bystanders)(uint32_t slots, uint32_t alerts);
+    /* Optional rich UI overlay (Phase C). When present and ui_present() returns 1, the host
+     * renders PeReUiFrame directly and captures modal input; ui_poll() returns a normalized
+     * PeReUiInput event once per edge/repeat. Returning 0 falls back to text dialogue. */
+    int (*ui_present)(const struct PeReUiFrame *frame);
+    int (*ui_poll)(int *out_delta, int *out_pane);
+    void (*ui_hide)(void);
+    /* Optional non-blocking field context prompt pill (NULL or !active hides). */
+    void (*prompt_show)(const struct PeReFieldPrompt *prompt);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

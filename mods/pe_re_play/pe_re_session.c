@@ -1463,3 +1463,128 @@ int pe_re_weapon_look_id(const char *game, unsigned player, uint16_t item, uint1
 int pe_re_weapon_melee(const char *game, uint16_t item) {
     return game && !strcmp(game, "re2") && item == 0x01;
 }
+
+static void fill_pickup_prompt(const PeReSession *s, const PeImpPickup *pk, PeReFieldPrompt *out) {
+    char name[48] = "";
+    pe_re_item_name(s->items, pk->item, name, sizeof name);
+    out->active = 1;
+    out->kind = PE_RE_PROMPT_PICKUP;
+    out->item = pk->item;
+    out->zone_id = pk->zone.id;
+    if (pk->count > 1 && pk->count < 255)
+        snprintf(out->label, sizeof out->label, "Take %s x%u", name, (unsigned)pk->count);
+    else
+        snprintf(out->label, sizeof out->label, "Take %s", name);
+    snprintf(out->hint, sizeof out->hint, "[X] Pick up");
+}
+
+static void fill_door_prompt(const PeReSession *s, const PeImpDoor *d, PeReFieldPrompt *out) {
+    out->active = 1;
+    out->kind = PE_RE_PROMPT_DOOR;
+    out->zone_id = d->zone.id;
+    const uint32_t stage = d->stage == PE_RE_STAGE_HERE ? s->stage : d->stage;
+    const int is_unlocked = ((s->progress.unlocked[d->lock_id >> 3] >> (d->lock_id & 7)) & 1) ||
+                            pe_re_flag(&s->progress.flags, PE_RE_FG_KEY, d->lock_id & 0x3Fu);
+    const int locked = (d->lock_id || d->lock_type) && !is_unlocked;
+    if (locked && d->lock_type && d->lock_type != PE_RE_LOCK_BOLT && d->lock_type != PE_RE_LOCK_OTHER_SIDE) {
+        char key_name[40] = "";
+        pe_re_item_name(s->items, d->lock_type, key_name, sizeof key_name);
+        snprintf(out->label, sizeof out->label, "Locked (%s)", key_name);
+        snprintf(out->hint, sizeof out->hint, "[X] Check");
+    } else if (locked) {
+        snprintf(out->label, sizeof out->label, "Locked Door");
+        snprintf(out->hint, sizeof out->hint, "[X] Check");
+    } else {
+        snprintf(out->label, sizeof out->label, "Door (%x-%02X)", (unsigned)stage + 1, (unsigned)d->room);
+        snprintf(out->hint, sizeof out->hint, "[X] Enter");
+    }
+}
+
+int pe_re_session_peek_prompt(const PeReSession *s, double x, double z, PeReFieldPrompt *out) {
+    if (!out) return 0;
+    memset(out, 0, sizeof *out);
+    if (!s || !s->game || !s->logic) return 0;
+    if (pe_re_session_controls_locked(s)) return 0;
+
+    int16_t work_copy[8];
+    memcpy(work_copy, s->progress.flags.work, sizeof work_copy);
+    PeReZoneHit hit;
+    if (pe_re_zone_check(s->logic, &s->run, &s->progress, x, z, s->facing, s->floor, 1,
+                         work_copy, &hit, 1) == 1) {
+        switch (hit.sce) {
+        case PE_RE_ZONE_DOOR: {
+            PeImpDoor d;
+            if (hit.from == PE_RE_FROM_DOOR && !pe_imp_logic_door(s->logic, hit.index, &d)) {
+                fill_door_prompt(s, &d, out);
+                return 1;
+            }
+            break;
+        }
+        case PE_RE_ZONE_ITEM: {
+            PeImpPickup pk;
+            if (hit.from == PE_RE_FROM_PICKUP && !pe_imp_logic_pickup(s->logic, hit.index, &pk)) {
+                fill_pickup_prompt(s, &pk, out);
+                return 1;
+            }
+            break;
+        }
+        case PE_RE_ZONE_ITEMBOX:
+            out->active = 1;
+            out->kind = PE_RE_PROMPT_ITEM_BOX;
+            out->zone_id = hit.id;
+            snprintf(out->label, sizeof out->label, "Item Box");
+            snprintf(out->hint, sizeof out->hint, "[X] Open");
+            return 1;
+        case PE_RE_ZONE_SAVE:
+            out->active = 1;
+            out->kind = PE_RE_PROMPT_SAVE;
+            out->zone_id = hit.id;
+            snprintf(out->label, sizeof out->label, "Typewriter");
+            snprintf(out->hint, sizeof out->hint, "[X] Save");
+            return 1;
+        case PE_RE_ZONE_STATUS:
+            out->active = 1;
+            out->kind = PE_RE_PROMPT_USE_ITEM;
+            out->zone_id = hit.id;
+            snprintf(out->label, sizeof out->label, "Use Item");
+            snprintf(out->hint, sizeof out->hint, "[X] Inspect");
+            return 1;
+        case PE_RE_ZONE_WINDOWS:
+            out->active = 1;
+            out->kind = PE_RE_PROMPT_EXAMINE;
+            out->zone_id = hit.id;
+            snprintf(out->label, sizeof out->label, "Terminal");
+            snprintf(out->hint, sizeof out->hint, "[X] Access");
+            return 1;
+        case PE_RE_ZONE_MESSAGE:
+        case PE_RE_ZONE_EVENT:
+        case PE_RE_ZONE_FLAG:
+            out->active = 1;
+            out->kind = PE_RE_PROMPT_EXAMINE;
+            out->zone_id = hit.id;
+            snprintf(out->label, sizeof out->label, "Examine");
+            snprintf(out->hint, sizeof out->hint, "[X] Check");
+            return 1;
+        default: break;
+        }
+    }
+
+    PeImpDoor d;
+    if (pe_re_door_at(s->logic, &s->run, x, z, &d) >= 0) {
+        fill_door_prompt(s, &d, out);
+        return 1;
+    }
+    PeImpPickup pk;
+    if (pe_re_pickup_at(s->logic, &s->run, &s->progress, x, z, &pk) >= 0) {
+        fill_pickup_prompt(s, &pk, out);
+        return 1;
+    }
+    if (pe_re_message_at(s->logic, &s->run, x, z) >= 0) {
+        out->active = 1;
+        out->kind = PE_RE_PROMPT_EXAMINE;
+        snprintf(out->label, sizeof out->label, "Examine");
+        snprintf(out->hint, sizeof out->hint, "[X] Read");
+        return 1;
+    }
+    return 0;
+}

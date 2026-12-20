@@ -324,12 +324,57 @@ static void test_stale_ref_and_synthetic_provider(void) {
     pe_re_item_rules_unregister("testgame");
 }
 
+/* 6. Phase C: Two-column Item Box pane navigation & side-effect-free field prompt query */
+static void test_two_column_nav_and_prompt(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+
+    /* 2 pocket items (pane 0) + 3 box items (pane 1). */
+    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1;
+    s.progress.pocket[1].item = 0x23; s.progress.pocket[1].count = 1;
+    s.progress.held = 2;
+    s.progress.box[0].item = 0x1E; s.progress.box[0].count = 3;
+    s.progress.box[1].item = 0x59; s.progress.box[1].count = 1;
+    s.progress.box[2].item = 0x22; s.progress.box[2].count = 1;
+    s.progress.boxed = 3;
+
+    pe_re_menu_open_item_box(&m);
+    PeReUiFrame f;
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.active_pane == 0 && f.cursor == 0, "Item Box starts on Carried pane row 0");
+
+    /* Moving down wraps within Carried pane (rows 0, 1) without jumping to Box pane. */
+    pe_re_menu_move_in_frame(&m, &f, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.cursor == 1 && f.rows[f.cursor].pane == 0, "Moved to row 1 in Carried pane");
+    pe_re_menu_move_in_frame(&m, &f, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.cursor == 0 && f.rows[f.cursor].pane == 0, "Wrapped back to row 0 in Carried pane");
+
+    /* Switch to Item Box pane (pane 1): cursor snaps to first box row (row 2). */
+    pe_re_menu_pane_in_frame(&m, &f, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.active_pane == 1 && f.cursor == 2 && f.rows[f.cursor].pane == 1, "Switched to Item Box pane");
+    pe_re_menu_move_in_frame(&m, &f, -1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.cursor == 4 && f.rows[f.cursor].pane == 1, "Wrapped up to last row of Item Box pane");
+
+    /* Side-effect-free field prompt on empty session returns 0 without crashing or mutating. */
+    PeReFieldPrompt prompt;
+    CHECK(pe_re_session_peek_prompt(&s, 0.0, 0.0, &prompt) == 0 && prompt.active == 0,
+          "peek_prompt safely returns 0 when no room is loaded");
+}
+
 int main(void) {
     test_status_flow();
     test_item_box_64_pagination();
     test_key_picker_ordering();
     test_pause_and_lifecycle();
     test_stale_ref_and_synthetic_provider();
+    test_two_column_nav_and_prompt();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_menu_test: %d failure(s)\n", s_fail);
         return 1;

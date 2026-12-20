@@ -373,6 +373,48 @@ void pe_re_menu_switch_pane(PeReMenu *m, int pane) {
     l->active_pane = pane ? 1 : 0;
 }
 
+void pe_re_menu_move_in_frame(PeReMenu *m, const PeReUiFrame *frame, int delta) {
+    PeReMenuLayer *l = top_layer(m);
+    if (!l || !frame || frame->row_count <= 0) return;
+    if (frame->screen != PE_RE_SCREEN_ITEM_BOX) {
+        pe_re_menu_move(m, delta, frame->row_count);
+        return;
+    }
+    int indices[PE_RE_MENU_ROWS_MAX];
+    int count = 0, cur_pos = -1;
+    const uint8_t want = (uint8_t)(l->active_pane ? 1 : 0);
+    for (int i = 0; i < frame->row_count; i++) {
+        if (frame->rows[i].pane == want) {
+            if (i == l->cursor) cur_pos = count;
+            indices[count++] = i;
+        }
+    }
+    if (count == 0) {
+        pe_re_menu_move(m, delta, frame->row_count);
+        return;
+    }
+    if (cur_pos < 0) {
+        l->cursor = indices[0];
+        return;
+    }
+    int next = cur_pos + delta;
+    while (next < 0) next += count;
+    l->cursor = indices[next % count];
+}
+
+void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane) {
+    PeReMenuLayer *l = top_layer(m);
+    if (!l || !frame || frame->row_count <= 0) return;
+    const uint8_t want = (uint8_t)(pane ? 1 : 0);
+    l->active_pane = want;
+    for (int i = 0; i < frame->row_count; i++) {
+        if (frame->rows[i].pane == want) {
+            l->cursor = i;
+            return;
+        }
+    }
+}
+
 void pe_re_menu_cancel(PeReMenu *m, PeReMenuEvent *ev) {
     clear_event(ev);
     if (!m || m->depth <= 0) return;
