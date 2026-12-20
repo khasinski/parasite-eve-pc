@@ -52,7 +52,6 @@ where it breaks, not how polished it looks. One page; the full checklist is
 
 ## Already known (no need to report)
 
-- Aya floats in room 4-0A, and some of her fight poses are wrong.
 - Combat balance hasn't been tuned. Tell us when it blocks you, not that it's off.
 - RE2's mirrors, background scrolls and some effects aren't fully drawn yet.
 

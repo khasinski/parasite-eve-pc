@@ -5,6 +5,16 @@
  * execute serially and address slots by the unsigned-byte bone index. */
 static GteShortVector g_AnimBoneAngles[256];
 
+/* Bank 11 (Carnegie Hall opening long dress) has 23 bones (no grip or skirt joints),
+ * whereas combat weapon banks hold 31-bone (bank 10 evening dress) or 29-bone (banks 12/13)
+ * clips. Remap those clips onto the 23-bone skeleton so combat poses stay upright and never
+ * write past the 23-bone matrix buffer. */
+static const u8 k_AnimGripToLongBone[23] = {
+    0, 1, 2, 3, 4, 5, 6,
+    10, 11, 12, 13, 14, 15, 16,
+    20, 21, 22, 23, 24, 25, 26, 27, 28
+};
+
 /* Apply the two per-object rotation overrides on top of the decoded keyframe
  * angles, then rebuild the affected bone matrices. */
 void Anim_BuildRotationMatrices(RenderObjectEntity *object, RenderAnimationDataHeader *data, int frame) {
@@ -20,7 +30,24 @@ void Anim_BuildRotationMatrices(RenderObjectEntity *object, RenderAnimationDataH
     object->hit_body.value1 = data->object_value76;
     object->hit_body.value2 = data->object_value78;
 
-    if ((data->encoding_flags & 3) == 2) {
+    if (object->header != 0 && object->header->part_count == 23 &&
+        (data->last_bone_index == 30 || data->last_bone_index == 28)) {
+        RenderMatrix scratch[31];
+        RenderObjectEntity sample = {0};
+        sample.matrices = scratch;
+        if ((data->encoding_flags & 3) == 2) {
+            Anim_DecodeBoneRotationsShort(&sample, data, (s16)frame);
+        } else {
+            Anim_DecodeBoneRotationsByte(&sample, data, (s16)frame);
+        }
+        object->active_matrix = object->matrices;
+        for (i = 0; i < 23; i++) {
+            const int src = k_AnimGripToLongBone[i];
+            object->matrices[i] = scratch[src];
+            angles[i] = angles[src];
+            Pgxp_StoreBoneRotYXZ(&object->matrices[i], angles[i].x, angles[i].y, angles[i].z);
+        }
+    } else if ((data->encoding_flags & 3) == 2) {
         Anim_DecodeBoneRotationsShort(object, data, (s16)frame);
     } else {
         Anim_DecodeBoneRotationsByte(object, data, (s16)frame);
@@ -61,6 +88,17 @@ static void Anim_ApplyAyaPose(RenderObjectEntity *object, RenderAnimationDataHea
     RenderObjectEntity sample = {0};
     sample.matrices = matrices;
     Anim_BuildRotationMatrices(&sample, data, frame);
+    if (object->header != 0 && object->header->part_count == 23 &&
+        (data->last_bone_index == 30 || data->last_bone_index == 28)) {
+        for (int i = arms_only ? 2 : 1; i <= 13; i++) {
+            if (arms_only && (i == 7 || i == 8)) continue;
+            const GteShortVector *angle = &g_AnimBoneAngles[k_AnimGripToLongBone[i]];
+            RenderMatrix *matrix = &object->active_matrix[i];
+            RotMatrixYXZ((GteShortVector *)angle, (GteMatrix *)matrix);
+            Pgxp_StoreBoneRotYXZ(matrix, angle->x, angle->y, angle->z);
+        }
+        return;
+    }
     for (int i = arms_only ? 2 : 1; i <= 19; i++) {
         if (arms_only && (i == 10 || i == 11)) continue;
         const GteShortVector *angle = &g_AnimBoneAngles[i];
