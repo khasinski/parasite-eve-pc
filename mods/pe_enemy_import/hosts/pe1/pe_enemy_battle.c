@@ -363,7 +363,16 @@ static const unsigned char k_g5_flinch[18] = {5, 5, 5, 5, 14, 20, 14, 20, 14, 14
 static const PeHabit k_g5 = {"G last form", .bleed = 14, .blood = 0x11FA0,
                              .flinch = PE_FLINCH_COUNT, .flinch_add = k_g5_flinch, .flinch_need = 15, .flinch_decay = 15,
                              .still = {.reach = 6000, .cone = 0x80, .land = 3700 + 1500, .damage = 40}};
-static const PeHabit k_g_arm = {"G's arm", .damage = 15, .bleed = 6};       /* EM37.C: every blow takes 15 */
+/* EM37.C Em37_mv03: G's arm rears up, then whips down; either swing takes 15 once, on frames 61 to 69 (move
+ * 7) or 53 to 59 (move 8), with Aya touching one of the boxes along it (Em37_ob_at1). Tested here: the tip
+ * (part 3) and the first joint (part 1), which between them cover the arm's length, within 600 (the smaller
+ * boxes' half-width) plus her own 450. It doesn't turn once it has begun, so she can step out of the way.
+ * `reach` is this port's own: how far off the tip can still touch her in those frames. */
+static const PeBlow k_g_arm_blows[] = {
+    {7, 15, .reach = 7500, .test = PE_TEST_NEAR, .part = 3, .part2 = 1, .from = 61, .to = 69, .near = 1050},
+    {8, 15, .reach = 6800, .test = PE_TEST_NEAR, .part = 3, .part2 = 1, .from = 53, .to = 59, .near = 1050},
+    PE_BLOWS_END};
+static const PeHabit k_g_arm = {"G's arm", .blows = k_g_arm_blows, .bleed = 6};
 static const PeBlow k_moth_blows[] = {{4, 20}, PE_BLOWS_END};         /* EM3A.C: its body strike (move 4), 20 */
 /* a hit doesn't stop it (only its last one does) and bleeds blood_id_tbl[0]: id 0, type 1, 0x2000 */
 static const PeHabit k_moth = {"moth", .blows = k_moth_blows, .bleed = 4, .blood = 0x12000, .flinch = PE_FLINCH_NONE};

@@ -80,6 +80,9 @@ typedef struct {
     struct { const char *name; int move; } named[PE_IMP_ENEMY_NAMED];
     const char *bank; /* optional catalog suffix; move numbers are local to this animation bank */
     unsigned idle_move_plus_one; /* source idle move + 1; zero leaves it to the guesser */
+    /* The frames on which the source's own code lets an attack move land, first and last, where its
+     * clip doesn't mark them: the hit frame (and its cue) is picked from these only. `to` 0 ends the list. */
+    struct { int move, from, to; } hit_window[PE_IMP_ENEMY_ATTACKS];
 } PeImpEnemyMoveHints;
 int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveHints hints);
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id);

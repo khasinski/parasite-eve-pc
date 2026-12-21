@@ -303,6 +303,14 @@ static int guess_one(const char *store, const char *asset, const char *name, PeI
         assert(pk.anim[pk.attack[1].anim].frames == 27 && pk.anim[pk.attack[2].anim].frames == 78);
         assert(pk.anim[pk.attack[3].anim].frames == 42);
     }
+    if (!strncmp(asset, "re2:enemy/em37", 14)) {
+        /* G's arm swings (EM37.C Em37_mv03): never the one-frame thrust pose, and the hit and its cue on a
+         * frame RE2 lets that swing land on, not where the arm lies out furthest before it rears up. */
+        assert(pk.attacks == 2 && pk.attack[0].move == 7 && pk.attack[1].move == 8);
+        assert(pk.anim[pk.attack[0].anim].frames == 100 && pk.anim[pk.attack[1].anim].frames == 100);
+        assert(pk.attack[0].hit >= 61 && pk.attack[0].hit <= 69);
+        assert(pk.attack[1].hit >= 53 && pk.attack[1].hit <= 59);
+    }
     if (!strcmp(asset, "re2:enemy/em2b"))
         assert(move_of(p, "die") == -1 && move_of(p, "finish") == 10);
     printf("  %-28s %4d tall  idle %2d walk %2d hurt %2d die %2d attack %2d %2d  (%d triangles, %d skipped)\n", asset,

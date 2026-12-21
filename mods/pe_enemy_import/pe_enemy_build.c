@@ -207,19 +207,20 @@ static int front_of(const PeEnemyPack *p, int anim, int k, double contact_height
 }
 
 /* Prefer an authored hit event. Otherwise select the greatest reach at
- * Aya's standing height, so an airborne claw cannot land above her head. */
-static int blow_frame(const PeEnemyPack *p, int anim, double contact_height, int16_t (*pose)[3]) {
+ * Aya's standing height, so an airborne claw cannot land above her head.
+ * Only frames `from`..`to` count: the source's own window, else the whole clip. */
+static int blow_frame(const PeEnemyPack *p, int anim, int from, int to, double contact_height, int16_t (*pose)[3]) {
     const PeEnemyAnim *a = &p->anim[anim];
-    for (int k = 0; a->event && k < a->frames; k++) if (a->event[k] & PE_ENEMY_EVENT_HIT) return k;
-    int best = 0, front = -1;
-    for (int k = 0; k < a->frames; k++) {
+    for (int k = from; a->event && k <= to; k++) if (a->event[k] & PE_ENEMY_EVENT_HIT) return k;
+    int best = from, front = -1;
+    for (int k = from; k <= to; k++) {
         const int f = front_of(p, anim, k, contact_height, pose);
         if (f > front) front = f, best = k;
     }
     if (front >= 0 || contact_height <= 0) return best;
     /* Floating or unusually scaled models may never enter the nominal
      * standing band. Preserve their ordinary reach-based fallback. */
-    return blow_frame(p, anim, 0, pose);
+    return blow_frame(p, anim, from, to, 0, pose);
 }
 
 #define PE_AYA_HALF_WIDTH 120   /* PE field units: a blow lands on her body, not her centre */
@@ -289,7 +290,14 @@ int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnem
             if (!strcmp(prof->anim[k].name, prof->attack[i].anim)) at->move = prof->anim[k].move;
         int hit = prof->attack[i].hit;                 /* the profile's own frame, when it has one */
         const double contact_height = PE1_PERSON / info->scale;
-        at->hit = hit > 0 && hit < p->anim[at->anim].frames ? hit : blow_frame(p, at->anim, contact_height, pose);
+        int from = 0, to = p->anim[at->anim].frames - 1;
+        for (int k = 0; at->move >= 0 && k < PE_IMP_ENEMY_ATTACKS && hints.hit_window[k].to; k++)
+            if (hints.hit_window[k].move == at->move && hints.hit_window[k].from <= to) {
+                from = hints.hit_window[k].from;
+                if (hints.hit_window[k].to < to) to = hints.hit_window[k].to;
+                break;
+            }
+        at->hit = hit > 0 && hit < p->anim[at->anim].frames ? hit : blow_frame(p, at->anim, from, to, contact_height, pose);
         if (at->range <= 0) {   /* never inside its own body (radius): it would stand in Aya */
             const PeEnemyAnim *clip = &p->anim[at->anim];
             const int authored = (hit > 0 && hit < clip->frames) ||
