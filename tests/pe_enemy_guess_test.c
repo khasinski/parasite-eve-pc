@@ -20,6 +20,7 @@
 
 #include "pe_enemy_build.h"
 #include "pe_imp_guess.h"
+#include "pe_imp_fit.h"
 #include "pe_enemy_pack.h"
 #include "pe_imp.h"
 #include "pe_imp_internal.h"
@@ -268,7 +269,7 @@ static int guess_one(const char *store, const char *asset, const char *name, PeI
     char game[16];
     snprintf(game, sizeof game, "%.*s", (int)(colon - asset), asset);
     pe_imp_enemy_defaults(game, PE1_PERSON, &yaw, &scale);
-    snprintf(moves, sizeof moves, "%s/moves", asset);
+    if (pe_imp_enemy_moves_id(asset, moves, sizeof moves)) return -1;
     if (pe_imp_catalog_model(store, asset, &m, why, sizeof why)) { printf("  %-28s model: %s\n", asset, why); return -1; }
     if (pe_imp_catalog_animation(store, moves, &a, why, sizeof why)) {
         printf("  %-28s no moves: %s\n", asset, why);
@@ -293,8 +294,23 @@ static int guess_one(const char *store, const char *asset, const char *name, PeI
         assert(move_of(p, "die") == 11 && move_of(p, "land") == 3 && move_of(p, "feed") == 10);
     if (!strcmp(asset, "re2:enemy/em23"))
         assert(move_of(p, "die") == 8 && move_of(p, "canister") == 9 && move_of(p, "finish") == 5);
-    if (!strcmp(asset, "re2:enemy/em2a"))
+    if (!strcmp(asset, "re2:enemy/em2a")) {
         assert(move_of(p, "die") == 10 && move_of(p, "grab") == 2 && move_of(p, "finish") == 12);
+        assert(move_of(p, "idle") == 0 && move_of(p, "walk") == 8 && strstr(moves, "/sub0"));
+        /* These combat clips must use the bank-local numbers; in the merged
+         * list move 12 is a 231-frame prone recovery, not the standing swing. */
+        assert(pk.attacks == 4 && pk.anim[pk.attack[0].anim].frames == 27);
+        assert(pk.anim[pk.attack[1].anim].frames == 27 && pk.anim[pk.attack[2].anim].frames == 78);
+        assert(pk.anim[pk.attack[3].anim].frames == 42);
+    }
+    if (!strncmp(asset, "re2:enemy/em37", 14)) {
+        /* G's arm swings (EM37.C Em37_mv03): never the one-frame thrust pose, and the hit and its cue on a
+         * frame RE2 lets that swing land on, not where the arm lies out furthest before it rears up. */
+        assert(pk.attacks == 2 && pk.attack[0].move == 7 && pk.attack[1].move == 8);
+        assert(pk.anim[pk.attack[0].anim].frames == 100 && pk.anim[pk.attack[1].anim].frames == 100);
+        assert(pk.attack[0].hit >= 61 && pk.attack[0].hit <= 69);
+        assert(pk.attack[1].hit >= 53 && pk.attack[1].hit <= 59);
+    }
     if (!strcmp(asset, "re2:enemy/em2b"))
         assert(move_of(p, "die") == -1 && move_of(p, "finish") == 10);
     printf("  %-28s %4d tall  idle %2d walk %2d hurt %2d die %2d attack %2d %2d  (%d triangles, %d skipped)\n", asset,
@@ -392,7 +408,21 @@ static void test_disc(const char *store, const char *env, const char *game) {
     assert(built > 0 && !refused);
 }
 
-int main(void) {
+#include "pe_enemy_animation_audit.inc"
+
+int main(int argc, char **argv) {
+    if (argc > 1) return enemy_animation_audit(argc, argv);
+    {
+        char id[PE_IMP_ID_MAX];
+        assert(!pe_re2_enemies_register());
+        assert(!pe_imp_enemy_moves_id("re2:enemy/em2a", id, sizeof id) && !strcmp(id, "re2:enemy/em2a/sub0"));
+        assert(!pe_imp_enemy_moves_id("re2:enemy/em2a-cdemd1", id, sizeof id) &&
+               !strcmp(id, "re2:enemy/em2a-cdemd1/sub0"));
+        assert(!pe_imp_enemy_moves_id("re2:enemy/em22-cdemd0", id, sizeof id) &&
+               !strcmp(id, "re2:enemy/em22-cdemd0/moves"));
+        assert(pe_imp_enemy_moves_id("re2:enemy/em2a", id, 4) == -1);
+        pe_imp_registry_reset();
+    }
     {   /* the guest's frame and the host's man: RE in PE1 stays 190 per mille, as before the split */
         int yaw = 0, scale = 0;
         assert(!pe_imp_set_enemy_frame("rex", PE_RE_ENEMY_YAW, PE_RE_PERSON));

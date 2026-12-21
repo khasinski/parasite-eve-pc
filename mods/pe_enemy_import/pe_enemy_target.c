@@ -121,8 +121,11 @@ static int enemies_build(const PeImpBuild *ctx, const char *asset_id, const char
     PeImpModel m;
     PeImpAnimation a;
     if (pe_imp_fit(ctx->store, asset_id, PE_IMP_USE_ENEMY, &m, NULL, why, n)) { free(g); return -1; }   /* zero-area faces dropped */
-    snprintf(id, sizeof id, "%s:%s", game, prof ? prof->moves : "");
-    if (!prof) snprintf(id, sizeof id, "%s/moves", asset_id);   /* a model's moves sit beside it */
+    if (prof) snprintf(id, sizeof id, "%s:%s", game, prof->moves);
+    else if (pe_imp_enemy_moves_id(asset_id, id, sizeof id)) {
+        snprintf(why, n, "enemy animation ID is too long");
+        pe_imp_model_free(&m); free(g); return -1;
+    }
     if (pe_imp_catalog_animation(ctx->store, id, &a, why, n)) { pe_imp_model_free(&m); free(g); return -1; }
     if (!prof) {
         int yaw = 0, scale = 0;
@@ -288,7 +291,7 @@ static int enemies_coverage(const PeImpAsset *a, char *out, size_t size, char *a
 }
 
 const PeImpTarget g_pe_enemy_target = {
-    {PE_IMP_API_VERSION, sizeof(PeImpTarget)}, "enemies", 22, PE_IMP_MODEL, "Build as an enemy", 0, enemies_build,
+    {PE_IMP_API_VERSION, sizeof(PeImpTarget)}, "enemies", 25, PE_IMP_MODEL, "Build as an enemy", 0, enemies_build,
     enemies_accepts, enemies_place, enemies_current, enemies_coverage};
 
 int pe_enemy_target_register(void) { return pe_imp_add_target(&g_pe_enemy_target); }

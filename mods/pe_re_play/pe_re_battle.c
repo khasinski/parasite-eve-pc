@@ -13,7 +13,8 @@ const PeReBattleRules *pe_re_battle_lookup(const PeReBattleRules *const *provide
         if (!p || !p->game || strcmp(game, p->game)) continue;
         if (found || !p->combatant || !p->encounter_radius || p->max_foes < 1 ||
             p->max_foes > PE_RE_ENEMIES_MAX || !isfinite(p->alert_radius) || p->alert_radius < 0 ||
-            !isfinite(p->hearing_radius) || p->hearing_radius < 0) return NULL;
+            !isfinite(p->hearing_radius) || p->hearing_radius < 0 ||
+            !isfinite(p->pursuit_radius) || p->pursuit_radius < 0) return NULL;
         found = p;
     }
     return found;
@@ -282,6 +283,7 @@ static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacemen
     PeReEnemyPlacement moving[2][PE_RE_ENEMIES_MAX];
     int index[2][PE_RE_ENEMIES_MAX], n[2] = {0};
     const double alert = battle->rules->alert_radius;
+    const double pursuit = fmax(alert, battle->rules->pursuit_radius);
     if (battle->sound_pending) memset(battle->investigating, 0, sizeof battle->investigating);
     for (int i = 0; i < count; ++i) {
         const PeReEnemyPlacement *e = &enemies[i];
@@ -303,10 +305,12 @@ static void chase_unjoined(PeReBattle *battle, PeReSession *s, PeReEnemyPlacemen
         }
         const int distant = !battle->boss_fight && alert > 0 &&
             distance_squared(e->x, e->z, battle->aya_x, battle->aya_z) > alert * alert;
-        if (distant && !*ticks) continue;
+        const int heard_only = distant && *ticks;
+        if (distant && !heard_only &&
+            distance_squared(e->x, e->z, battle->aya_x, battle->aya_z) > pursuit * pursuit) continue;
         if (*ticks) --*ticks;
-        moving[distant][n[distant]] = *e;
-        index[distant][n[distant]++] = i;
+        moving[heard_only][n[heard_only]] = *e;
+        index[heard_only][n[heard_only]++] = i;
     }
     battle->sound_pending = 0;
     for (int k = 0; k < 2; ++k) {

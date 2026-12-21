@@ -114,8 +114,10 @@ int pe_re2_enemies_register(void) {
         {0x27, {.attack = 7, .hurt = N, .walk = 1, .die = 9}},
         {0x28, {.attack = 4, .hurt = 9, .walk = A, .die = 14}},
         {0x29, {.attack = 2, .hurt = N, .walk = A, .die = A}},
-        {0x2a, {.attack = 6, .hurt = 4, .walk = A, .die = 10, .more_attacks = {7, 12, 3},
-                .hurt_back = 9, .hurt_alt = 5, .named = {{"grab", 2}, {"finish", 12}}}},
+        /* Mr. X has a single own pose and the combat motions in sub0.
+         * Using the merged list shifts every combat move by one. */
+        {0x2a, {.attack = 6, .hurt = 4, .walk = 8, .die = 10, .more_attacks = {7, 12, 3},
+                .hurt_back = 9, .hurt_alt = 5, .named = {{"grab", 2}, {"finish", 12}}, .bank = "sub0", .idle_move_plus_one = 1}},
         {0x2b, {.attack = 2, .hurt = 6, .walk = 1, .die = N, .more_attacks = {4, 8, 9}, .hurt_back = 5, .hurt_alt = 7,
                 .named = {{"finish", 10}}}},
         {0x2d, {.attack = 5, .hurt = 4, .walk = N, .die = 4}},
@@ -126,7 +128,10 @@ int pe_re2_enemies_register(void) {
         {0x33, {.attack = 7, .hurt = 4, .walk = A, .die = A, .more_attacks = {9}, .hurt_alt = 6}},
         {0x34, {.attack = 0, .hurt = A, .walk = A, .die = A, .more_attacks = {6, 14, 26}}},
         {0x36, {.attack = N, .hurt = 8, .walk = 1, .die = 10}},
-        {0x37, {.attack = 2, .hurt = N, .walk = A, .die = A}},
+        /* G's arm (EM37.C Em37_mv03): two swings, each with its own frames to land on. Its move 2 is one
+         * still pose the source stretches and turns by code, so it isn't a clip that can be played. */
+        {0x37, {.attack = 7, .hurt = N, .walk = A, .die = A, .more_attacks = {8},
+                .hit_window = {{7, 61, 69}, {8, 53, 59}}}},
         {0x39, {.attack = 2, .hurt = 3, .walk = 1, .die = A, .more_attacks = {9}}},
         {0x3a, {.attack = 4, .hurt = A, .walk = A, .die = A}},
         {0x3b, {.attack = 1, .hurt = N, .walk = 0, .die = N, .attack_frames = 30}}

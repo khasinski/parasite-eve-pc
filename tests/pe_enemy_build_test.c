@@ -154,6 +154,11 @@ static void test_made_up(void) {
     assert(punch >= 0 && back.anim[punch].event && back.anim[punch].event[1] == 1);
     /* the clip's travel, scaled as the model is; the idle clip has none */
     assert(back.anim[punch].travel && back.anim[punch].travel[3 * 3 + 2] == (int16_t)lround(40 * info.scale));
+    /* Contact range and travel are separate: yaw 2048 faces -z, so the
+     * positive-z travel reduces the distance this attack can start from. */
+    assert(fabs(pe_enemy_attack_advance(&back, 0) + 60.0) < 1e-9);
+    back.yaw = 0;
+    assert(fabs(pe_enemy_attack_advance(&back, 0) - 60.0) < 1e-9);
     int idle = pe_enemy_pack_anim(&back, "idle");
     assert(idle >= 0 && !back.anim[idle].travel);
     double root[3];
@@ -177,6 +182,18 @@ static void test_made_up(void) {
     pe_enemy_pack_free(&p);
     own.attack[0].hit = 999;
     assert(!pe_enemy_build(&m, &a, &own, snd, 2, "x", &p, &info, why, sizeof why) && p.attack[0].hit == 2);
+    pe_enemy_pack_free(&p);
+    /* An unmarked jump has its greatest forward extension while above Aya.
+     * Its later, descending contact must be used for both hit and range. */
+    a.move[2].event[2] = a.move[2].event[3] = 0;
+    a.move[2].data[2 * 9] = 250;
+    a.move[2].data[2 * 9 + 1] = -1000;
+    a.move[2].data[3 * 9] = 70;
+    own.attack[0].hit = 0;
+    own.attack[0].range = 0;
+    own.yaw = 3072;
+    assert(!pe_enemy_build(&m, &a, &own, snd, 2, "x", &p, &info, why, sizeof why));
+    assert(p.attack[0].hit == 3 && p.attack[0].range < 300);
     pe_enemy_pack_free(&p);
     free(snd[1]);
     pe_imp_model_free(&m);

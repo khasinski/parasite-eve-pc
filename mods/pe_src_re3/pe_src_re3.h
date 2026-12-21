@@ -35,7 +35,8 @@ int re3_object_parse(const uint8_t *data, uint32_t size, uint32_t mesh, uint32_t
 extern const PeImpReader g_re3_player_moves_ps1, g_re3_weapons_ps1, g_re3_effects_ps1, g_re3_core_effects_ps1;
 extern const PeImpWeaponSource g_re3_weapon_source;
 extern const PeImpEnemyProfile g_re3_nemesis, g_re3_zombie, g_re3_cerberus, g_re3_hunter, g_re3_spider,
-    g_re3_drain_deimos;
+    g_re3_drain_deimos, g_re3_hunter_53, g_re3_hunter_bb;
+int pe_re3_enemies_register(void);
 
 /* RE3's compact sound banks (pe_src_re3_music.c): the standard VAB header's size for the compact
  * header at h (0 if it doesn't match vb_size samples), and that header rebuilt into v. */

@@ -50,19 +50,20 @@ const PeImpEnemyProfile g_re3_cerberus = {
     .speed = 14, .charge = 30, .radius = 220, .stagger = 1,
 };
 
-/* Hunter beta = EM22: m17 idle (standing), m0 walk, m29 and m30 claw swipes, m7 recoil, m8 falls.
- * Its 0x800 flags sit on walks and leaps (m0, m2, m3), not on the swipes. */
-const PeImpEnemyProfile g_re3_hunter = {
-    .name = "Hunter",
-    .moves = "enemy/hunter_beta/moves",
-    .sounds = "sound/e_22/tone", .sound_count = 15,
-    .hp = 160, .exp = 40, .defense = 8,
-    .height = 560,
-    .yaw = 3072,
-    .anim = {{"idle", 17}, {"walk", 0}, {"hurt", 7}, {"die", 8}, {"swipe", 29}, {"slash", 30}},
-    .attack = {{"swipe", 28, 0}, {"slash", 34, 0}},
-    .speed = 11, .charge = 35, .radius = 280, .stagger = 1,
-};
+/* Hunter beta = EM22: m17 idle (standing), m0 walk, m29 and m30 claw swipes,
+ * m4 jumping lunge, m7 recoil, m8 falls. The PS1 variants share these moves.
+ * Move 4 has no hit flag; the builder selects contact as it descends. */
+#define HUNTER_PROFILE(moves_id, sound_id, tones) { \
+    .name = "Hunter", .moves = moves_id, .sounds = sound_id, .sound_count = tones, \
+    .hp = 160, .exp = 40, .defense = 8, .height = 560, .yaw = 3072, \
+    .anim = {{"idle", 17}, {"walk", 0}, {"hurt", 7}, {"die", 8}, {"swipe", 29}, {"slash", 30}, {"lunge", 4}}, \
+    .attack = {{"swipe", 28, 0}, {"slash", 34, 0}, {"lunge", 34, 0}}, \
+    .speed = 11, .charge = 35, .radius = 280, .stagger = 1, \
+}
+const PeImpEnemyProfile g_re3_hunter = HUNTER_PROFILE("enemy/hunter_beta/moves", "sound/e_22/tone", 15);
+const PeImpEnemyProfile g_re3_hunter_53 = HUNTER_PROFILE("enemy/em22-53/moves", NULL, 0);
+const PeImpEnemyProfile g_re3_hunter_bb = HUNTER_PROFILE("enemy/em22-bb/moves", NULL, 0);
+#undef HUNTER_PROFILE
 
 /* Giant spider = EM25: m0 idle, m2 walk, m10 rears up and strikes (its one attack: m9, which looks
  * like a lunge, only settles down from rearing), m8 flinch, m12 flips over (long: about 7 seconds). */
@@ -91,3 +92,16 @@ const PeImpEnemyProfile g_re3_drain_deimos = {
     .attack = {{"swipe", 24, 0}, {"rake", 30, 0, 10}},        /* the rake: just after its wind-up (3-8) */
     .speed = 8, .charge = 40, .radius = 260, .stagger = 1,
 };
+
+/* Both the importer and the offline audit use these source profiles. */
+int pe_re3_enemies_register(void) {
+    static const struct { const char *id; const PeImpEnemyProfile *profile; } profiles[] = {
+        {"enemy/nemesis", &g_re3_nemesis}, {"enemy/zombie", &g_re3_zombie},
+        {"enemy/cerberus", &g_re3_cerberus}, {"enemy/hunter_beta", &g_re3_hunter},
+        {"enemy/em22-53", &g_re3_hunter_53}, {"enemy/em22-bb", &g_re3_hunter_bb},
+        {"enemy/spider", &g_re3_spider}, {"enemy/drain_deimos", &g_re3_drain_deimos},
+    };
+    for (unsigned i = 0; i < sizeof profiles / sizeof *profiles; ++i)
+        if (pe_imp_add_enemy("re3", profiles[i].id, profiles[i].profile)) return -1;
+    return 0;
+}
