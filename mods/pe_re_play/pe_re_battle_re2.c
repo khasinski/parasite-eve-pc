@@ -60,6 +60,11 @@ static void heard(PeReSession *s, const PeReEnemyPlacement *foe) {
 }
 
 static void chase_step(PeReSession *s, PeReEnemyPlacement *foes, int count, double x, double z, int floor) {
+    const PeRe2RoomCollision *live = s->collision ? s->collision() : NULL;
+    if (live) {
+        pe_re_session_chase(s, live, foes, count, x, z, floor);
+        return;
+    }
     PeRe2RoomCollision collision;
     uint32_t size;
     const uint8_t *data = pe_imp_logic_section(s->logic, PE_IMP_LOGIC_COLL, NULL, &size);
@@ -70,6 +75,7 @@ static void chase_step(PeReSession *s, PeReEnemyPlacement *foes, int count, doub
 const PeReBattleRules pe_re_battle_re2_rules = {
     .game = "re2",
     .alert_radius = 2400,
+    .pursuit_radius = 4000,
     .victory_ticks = 60,
     .attack_gap = 24,
     .hearing_radius = 4000,

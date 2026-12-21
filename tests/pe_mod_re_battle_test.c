@@ -440,6 +440,39 @@ static void test_join_and_target(void) {
     free(s.logic);
 }
 
+static const PeRe2RoomCollision *open_room_collision(void) {
+    static const PeRe2RoomCollision room = {0};
+    return &room;
+}
+
+static void test_live_bystander_pursuit(void) {
+    PeReSession s;
+    battle_room(&s);
+    s.collision = open_room_collision;
+    s.run.works[3][PE_RE_MEMBER_POS_X] = 3200;
+    s.run.works[3][PE_RE_MEMBER_CDIR_Y] = 2048;
+    s.run.works[4][PE_RE_MEMBER_POS_X] = 4500;
+    s.run.works[6][PE_RE_MEMBER_POS_X] = 6000;
+    const PeReEnemyPlacement lead = lead_at(0, 10);
+    const PeReBattleRules *rules = pe_re_battle_rules("re2");
+    PeReBattle b = {0};
+    PeReBattleEvent ev[PE_RE_ENEMIES_MAX];
+    CHECK(!pe_re_battle_begin(&b, &s, rules, &lead, view));
+    CHECK(b.joined == 1);
+    CHECK(!pe_re_battle_step(&b, &s, 0, 0, 0, view, ev, PE_RE_ENEMIES_MAX));
+    CHECK(s.run.works[3][PE_RE_MEMBER_POS_X] == 3200);
+    CHECK(!pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, PE_RE_ENEMIES_MAX));
+    CHECK(s.run.works[3][PE_RE_MEMBER_POS_X] < 3200);
+    CHECK(b.foe[1].state == PE_RE_BATTLE_FOE_NONE);
+    CHECK(s.run.works[4][PE_RE_MEMBER_POS_X] == 4500);
+    CHECK(s.run.works[5][PE_RE_MEMBER_POS_X] == 310);
+    CHECK(s.run.works[2][PE_RE_MEMBER_POS_X] == 10);
+    for (int tick = 0; tick < 120 && b.joined == 1; ++tick)
+        pe_re_battle_step(&b, &s, 0, 0, 1, view, ev, PE_RE_ENEMIES_MAX);
+    CHECK(b.joined == 2 && b.foe[1].state == PE_RE_BATTLE_FOE_JOINED);
+    free(s.logic);
+}
+
 static int chase_calls;
 
 static void test_chase(PeReSession *s, PeReEnemyPlacement *enemies, int count, double x, double z, int floor) {
@@ -558,6 +591,7 @@ int main(void) {
     test_field_awareness();
     test_noise_and_rejection();
     test_pursuit_and_grace();
+    test_live_bystander_pursuit();
     test_boss_rules();
     puts("RE battle T1-T4 and T6-T11 passed");
     return 0;

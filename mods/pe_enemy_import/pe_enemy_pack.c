@@ -384,6 +384,17 @@ static int pose_bones(const PeEnemyPack *p, int anim, int frame, Frame *f, doubl
     return 0;
 }
 
+double pe_enemy_attack_advance(const PeEnemyPack *pack, int attack) {
+    if (attack < 0 || attack >= pack->attacks) return 0;
+    const PeEnemyAttack *strike = &pack->attack[attack];
+    if (strike->anim < 0 || strike->anim >= pack->anims) return 0;
+    const PeEnemyAnim *anim = &pack->anim[strike->anim];
+    if (!anim->travel || strike->hit < 0 || strike->hit >= anim->frames) return 0;
+    const double yaw = pack->yaw * 2 * acos(-1.0) / 4096.0;
+    const int16_t *travel = &anim->travel[3 * strike->hit];
+    return -sin(yaw) * travel[0] + cos(yaw) * travel[2];
+}
+
 int pe_enemy_bone_at(const PeEnemyPack *p, int anim, int frame, int bone, double out[3]) {
     Frame f[PE_ENEMY_MAX_BONES];
     double rest[PE_ENEMY_MAX_BONES][3];

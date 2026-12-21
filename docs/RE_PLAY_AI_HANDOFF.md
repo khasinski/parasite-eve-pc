@@ -5,7 +5,7 @@ Claude, Gemini and future contributors. Read this at the start of a session.
 Update the relevant sections when a task changes hands or reaches a verified
 checkpoint. The repository is the source of truth.
 
-Last updated 2026-12-17.
+Last updated 2026-12-20.
 
 ## Current objective
 
@@ -158,3 +158,6 @@ can reconcile changes.
 | Date | Contributor | Scope | Status / next action |
 | --- | --- | --- | --- |
 | 2026-12-17 | Codex | Modular aggro, Phase 1 and Alligator visual checks | Checkpoint `62eaf38b8`. No active claim. Reproduce Aya visibility against updated integration base, then proceed through the queue. |
+| 2026-12-20 | Codex | Bystander pursuit during active combat | Completed locally: 4,000-unit pursuit radius with existing 2,400-unit alert radius; live room collision. Added a real movement and join regression; 13 CTest cases and three Python capture tests passed, game rebuilt. Needs in-game playtest. |
+| 2026-12-20 | Codex | Attack and Aya hurt synchronization | Completed locally: initial foes and reinforcements share source combat rules; grabbed-player clips loop with bites at the pack impact frame; grabs give an immediate zero-loss reaction and only one ground grab can position Aya. Final-frame attacks retain their pose and strike until native resolution. Linux build, 13 CTests and three capture tests passed. Disc-backed opening street trace confirmed two zombies, three grabs and three damaging bites with same-frame impact and Aya hurt mode (evidence `/tmp/re-play-impact-do_2r0g_/fight`). Broader boss and visual playtesting remains open. |
+| 2026-12-20 | Codex | Lunging attacks and Hunter contact | Completed locally: Hunter Beta profiles include source move 4, including both USA PS1 variants; unmarked impact selection considers Aya’s standing height, so both Hunter lunges hit on frame 21 rather than the airborne frame 20. Attack start range includes clip travel; fast clips show the contact pose; RE2’s separate leap checks contact after applying movement and uses the displayed air frame. Enemy builder revision 23 invalidates catalog-built older packs. Synthetic contact/travel regression, 13 CTests and three capture tests passed; both real-disc Hunter packs built, and a native fight traced Hunter lunge impact, HP loss and Aya hurt mode on battle frame 804 (`/tmp/re-play-hunter-fight-tl90offk/fight`). RE3 PC and other leap types require additional in-game verification. |

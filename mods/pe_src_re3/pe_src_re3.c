@@ -29,6 +29,8 @@ static const struct { const char *id; const PeImpEnemyProfile *p; } k_enemies[] 
     {"enemy/zombie", &g_re3_zombie},
     {"enemy/cerberus", &g_re3_cerberus},
     {"enemy/hunter_beta", &g_re3_hunter},
+    {"enemy/em22-53", &g_re3_hunter_53},
+    {"enemy/em22-bb", &g_re3_hunter_bb},
     {"enemy/spider", &g_re3_spider},
     {"enemy/drain_deimos", &g_re3_drain_deimos},
 };

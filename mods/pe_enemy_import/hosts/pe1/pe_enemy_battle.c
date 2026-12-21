@@ -74,6 +74,7 @@ _Static_assert(PE_FOES_MAX <= BATTLE_TARGET_CAPACITY, "All imported foes must fi
 #define PE_PI 3.14159265358979323846
 #define PE_FOE_TYPE 0xEE      /* actor type no room uses: no PE model, voice or script tables */
 #define PE_CHARGE_FULL 0x2328 /* the battle's full time bar */
+#define PE_HIT_PENDING_STEPS 3 /* native hit resolution acknowledgement window */
 #define PE_OPEN_FRAMES 10     /* battle frames after the opening before joining */
 #define PE_OPEN_LIMIT 900     /* an opening that never ends: join anyway, and start the clock */
 #define PE_TURN_STEP 0x60     /* turning per frame, 4096 = a full turn */
@@ -116,12 +117,11 @@ typedef struct {
     int pending_frames, pending_move; /* HP commits identify the attacker, even in a flock */
     int blast_frame;
     int blow_damage;                 /* RE2 life points the blow being taken now takes, 0: PE's rule, -1: none */
-    int hold_frame;                  /* frames into the hold */
     int flinch_count, flinch_timer;  /* PE_FLINCH_COUNT: the hits' count, and frames to its next fall */
     int flinch_low_done;             /* its low-life flinch has come */
     /* its leap (PeLeap): the phase (0 none), RE2 frames into it, its speeds and their steps (RE2 units a
      * frame), how far above the ground it is, and whether its bite has landed */
-    int leap, leap_count, leap_spd, leap_spd_y, leap_add, leap_add_y, leap_rise, leap_bit;
+    int leap, leap_spd, leap_spd_y, leap_add, leap_add_y, leap_rise, leap_bit;
     int leap_rolled;                 /* its one roll for a leap on this approach is spent */
     int blow_floor;                  /* RE2 life a surviving Aya is kept at, for the blow being taken */
     int travel_at;                   /* the clip frame its travel was last taken to (-1: none yet) */
@@ -971,6 +971,19 @@ static void pe_scale_life(PeFoe *f) {
     f->last_hp = hp;
 }
 
+/* Apply the room's combat rules to initial actors and reinforcements alike. */
+static void pe_bind_room_slot(PeFoe *f, int room_slot) {
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    f->room_slot = room_slot;
+    const int kind = api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1;
+    f->habit = pe_habit_of(kind);
+    f->per = api && api->struct_size >= offsetof(PeRePlayApi, units_per_pe_unit) + sizeof api->units_per_pe_unit &&
+             api->units_per_pe_unit ? api->units_per_pe_unit() : 0;
+    f->reach_pe = f->habit && f->habit->reach && f->per > 0 ? f->habit->reach / f->per : 0;
+    if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights as RE2's %s", room_slot, f->habit->name);
+    pe_scale_life(f);
+}
+
 static int pe_foe_slot_free(const PeFoe *f) {
     return f->dead && (!f->actor || !pe_core(f) || (f->actor->flags & 0x10));
 }
@@ -1103,11 +1116,9 @@ static void pe_spawn_opening(int early) {
         int fx = x + (int)(sin(ang) * side * 65536.0), fz = z + (int)(cos(ang) * side * 65536.0);
         if (s_start[i].set)
             fx = aya->pos_x + (int)(s_start[i].dx * 65536.0), fz = aya->pos_z + (int)(s_start[i].dz * 65536.0);
-        if (!pe_spawn(resource, s_entrance[i].pose, s_entrance[i].wake, s_entrance[i].loop, fx, y, fz)) break;
-        if (s_start[i].has_slot) {
-            s.foe[s.foes - 1].room_slot = s_start[i].slot;
-            pe_scale_life(&s.foe[s.foes - 1]);
-        }
+        const int spawned = pe_spawn(resource, s_entrance[i].pose, s_entrance[i].wake, s_entrance[i].loop, fx, y, fz);
+        if (!spawned) break;
+        if (s_start[i].has_slot) pe_bind_room_slot(&s.foe[spawned - 1], s_start[i].slot);
     }
     s.placed_foes = s.foes;
     if (!s.foes) {
@@ -1303,12 +1314,22 @@ static void pe_land_blow(PeFoe *f, int power) {
     core->effect->state = 1;
     core->effect->effectType = 0;
     core->effect->category = 0;
+    /* Source-defined damage is applied by the HP hook. Ensure the native
+     * defense calculation reaches that hook even for named attacks and bites
+     * whose nominal PE power is only 1. */
+    if (f->blow_damage && ayc->attributes && !(ayc->stateFlags & 0x200)) {
+        const int minimum = (u16)ayc->stat20 / 5 + ayc->attributes->parameterWord.fields.first + 4;
+        if (power < minimum) power = minimum;
+    }
     core->effect->power = (u16)power;
     core->coreFlags = (core->coreFlags & ~(7u << 21)) | 0x80000000u;
     ayc->stateFlags |= 0x4000;
     f->hits++;
     f->pending_move = f->move;
-    f->pending_frames = 3;
+    f->pending_frames = PE_HIT_PENDING_STEPS;
+    pe_mod_log(MOD_ID, "battle: %s impact %s frame %d (battle frame %d)",
+               f->resource->pack.name, f->resource->pack.anim[f->anim].name,
+               (int)f->frame, g_BattleFrameCounter);
 }
 
 /* RE2's poison (ESP_R.C sets it, PLAYER.C runs it): no life when it lands, then 1 of 200 every 30 frames
@@ -1336,14 +1357,31 @@ static int pe_clinging(void) {
     return n;
 }
 
+/* Only one ground grab can position Aya. Clinging enemies leave her
+ * position alone and keep their separate group behavior. */
+static int pe_grab_busy(const PeFoe *f) {
+    if (!f->habit || !f->habit->hold || f->habit->cling) return 0;
+    for (int i = 0; i < s.foes; ++i) {
+        const PeFoe *other = &s.foe[i];
+        if (other != f && other->holding && other->hold >= 0 && !other->dead &&
+            other->habit && !other->habit->cling) return 1;
+    }
+    return 0;
+}
+
 /* A landed hold. A roach that takes hold once three of them have held her for 226 of their frames
  * between them (EM29.C: each holding roach adds 1 a frame while three or more hold; fewer clear it)
  * ends her: the whole of her life. */
 static void pe_start_hold(PeFoe *f) {
+    if (pe_grab_busy(f)) return;
     const PeHabit *h = f->habit;
     f->hold = h->hold + (h->hold_spread ? (int)(pe_fleck_rand() * (h->hold_spread + 1)) : 0);
-    f->holding = 1, f->hold_frame = 0;
-    if (h->cling && s.cling_time >= 226) {
+    f->holding = 1;
+    if (!h->cling) {
+        /* The grab itself has a visible contact but takes no life. */
+        f->blow_damage = -1;
+        pe_land_blow(f, 1);
+    } else if (s.cling_time >= 226) {
         pe_mod_log(MOD_ID, "battle: the %s have held Aya too long", h->name);
         f->blow_damage = 200;
         pe_land_blow(f, 1);
@@ -1352,11 +1390,18 @@ static void pe_start_hold(PeFoe *f) {
 
 /* Holding Aya: she stays in front of it for the habit's hold (a clinging one leaves her where she is),
  * and it bites on the habit's frame of each round of its attack clip. 1 while it holds. */
-static int pe_step_hold(PeFoe *f, const PeEnemyPack *pack) {
+static int pe_step_hold(PeFoe *f, const PeEnemyPack *pack, double previous_frame) {
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
     const PeHabit *h = f->habit;
     if (!f->holding) return 0;
     if (!aya || !aya->state || !((Combatant *)aya->state)->curHP) { f->holding = 0; return 0; }
+    if (f->hold < 0) {
+        f->holding = 0;
+        f->attack = 0;
+        f->move = -1;
+        pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
+        return 1;
+    }
     if (!h->cling) {
         const double ang = a->rot_y * 2 * PE_PI / 4096.0, arm = pack->radius * 1.6;
         aya->pos_x = a->pos_x + (int)(sin(ang) * arm * 65536.0);
@@ -1366,20 +1411,21 @@ static int pe_step_hold(PeFoe *f, const PeEnemyPack *pack) {
     } else {
         s.cling_time = 0;
     }
-    const int clip = pack->attack[f->attack && f->attack <= pack->attacks ? f->attack - 1 : 0].anim;
-    const int round = clip >= 0 && pack->anim[clip].frames > 0 ? (int)lround(pack->anim[clip].frames * 30.0 / pack->fps) : 0;
-    if (h->bite_damage && round > 0 && f->hold_frame % round == h->bite_frame) {
+    /* Bites reuse the imported attack clip. Its impact marker is the
+     * visible contact, whereas the source hold timer belongs to a different
+     * motion. Check for that frame across the loop boundary as well. */
+    double bite = h->bite_frame * pack->fps / 30.0;
+    if (f->attack > 0 && f->attack <= pack->attacks)
+        bite = pack->attack[f->attack - 1].hit;
+    const int crossed = f->frame < previous_frame ? bite > previous_frame || bite <= f->frame :
+                        bite > previous_frame && bite <= f->frame;
+    if (h->bite_damage && crossed) {
         f->blow_damage = h->bite_damage;
         pe_land_blow(f, 1);
     }
-    f->hold_frame++;
     /* she struggles free: the timer falls each frame, and more on a frame she presses a key that counts */
     const u32 keys = h->hold_keys == PE_KEYS_ANY ? 0xFFFFFFFFu : PE_PAD_GACHA;
     f->hold -= h->hold_fall + ((g_FieldPadPressed & keys) ? h->hold_press : 0);
-    if (f->hold < 0) {
-        f->holding = 0;
-        if (pack->role[PE_ANIM_IDLE] >= 0) pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
-    }
     return 1;
 }
 
@@ -1401,6 +1447,16 @@ static double pe_attack_reach(const PeFoe *f, const PeEnemyPack *pack, int c) {
     const PeBlow *b = pe_blow_of(f, pack, c);
     if (b && b->reach && f->per > 0) return b->reach / f->per;
     return f->reach_pe > 0 ? f->reach_pe : pe_reach(pack, c);
+}
+
+/* The measured reach is local to the contact pose. A moving clip can start
+ * farther away by the distance it will have travelled at that frame. Source
+ * rules which already specify the starting reach keep that value. */
+static double pe_attack_start_reach(const PeFoe *f, const PeEnemyPack *pack, int c) {
+    const double reach = pe_attack_reach(f, pack, c);
+    const PeBlow *blow = pe_blow_of(f, pack, c);
+    if (f->reach_pe > 0 || (blow && blow->reach && f->per > 0)) return reach;
+    return fmax(pack->radius, reach + pe_enemy_attack_advance(pack, c));
 }
 
 /* The flinch for a hit: from behind (Aya more than a quarter turn off its facing) its "hurt_back" where
@@ -1510,11 +1566,11 @@ static void pe_turn_by(FieldActor *a, int want, int step) {
 /* RE2 moves an enemy by its clip's own travel while the clip plays (Mot_play_sp: Spd_get, then
  * Add_speedXZ until the clip ends): the clip's running total since the frame last taken, turned with
  * its facing as its model is drawn */
-static void pe_step_travel(PeFoe *f, const PeEnemyPack *pack, int done) {
+static void pe_step_travel(PeFoe *f, const PeEnemyPack *pack) {
     FieldActor *a = f->actor;
     const PeEnemyAnim *an = &pack->anim[f->anim];
     const int k = (int)f->frame;
-    if (!an->travel || done || f->leap || k <= f->travel_at || k >= an->frames) return;
+    if (!an->travel || f->leap || k <= f->travel_at || k >= an->frames) return;
     double dx = an->travel[3 * k], dz = an->travel[3 * k + 2];
     if (f->travel_at >= 0) dx -= an->travel[3 * f->travel_at], dz -= an->travel[3 * f->travel_at + 2];
     f->travel_at = k;
@@ -1709,7 +1765,7 @@ static int pe_leap_start(PeFoe *f, const PeEnemyPack *pack, double dist, int bea
     f->leap_rolled = k + 1;
     const int chance = pe_aya_life200() >= l[k].split ? l[k].chance8 : l[k].chance8_low;
     if ((int)(pe_fleck_rand() * 8) >= chance) return 0;
-    f->leap = 1, f->leap_count = 0, f->leap_bit = 0;
+    f->leap = 1, f->leap_bit = 0;
     f->leap_spd = f->leap_spd_y = f->leap_add_y = f->leap_rise = 0;
     f->leap_add = -10;
     const int start = pe_enemy_pack_anim(pack, "leap_start");
@@ -1727,16 +1783,17 @@ static int pe_leap_start(PeFoe *f, const PeEnemyPack *pack, double dist, int bea
  * bearing from -199 to 711 of its facing, it bites once: 100 of her 200 when she has 111 or more, else
  * 80, leaving at least 40 if she lives. Once the clip ends it holds its frame 28 until it is below 0x60F,
  * lands, slows 60 a frame and plays its landing clip. 1 while it leaps. */
-static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, double dist, int want) {
+static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, int want) {
     FieldActor *a = f->actor;
     EnemyCombatant *core = pe_core(f);
     if (!f->leap || !core) return 0;
     const int leap_clip = pe_enemy_pack_anim(pack, "leap");
+    const int airborne = f->leap == 2;
     switch (f->leap) {
     case 1:                                            /* the wind-up */
         pe_turn_by(a, want, 6);
         if (done) {
-            f->leap = 2, f->leap_count = 0;
+            f->leap = 2;
             f->leap_spd = 550, f->leap_spd_y = -245, f->leap_add = -8, f->leap_add_y = 35;
             f->leap_rise += 0x72F;
             pe_set_anim(f, ROLE_ATTACK, leap_clip);
@@ -1744,22 +1801,10 @@ static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, double dist
             done = 0;
         }
         break;
-    case 2: {                                          /* in the air */
+    case 2:                                            /* in the air */
         pe_turn_by(a, want, 0x20);
-        const int bearing = pe_turn_diff(a->rot_y, want);
-        if (!f->leap_bit && f->leap_count >= 11 && f->leap_count < 15 && bearing >= -199 && bearing < 712 &&
-            dist * f->per < 2200 && g_PlayerEntity && g_PlayerEntity->state) {
-            static PeBlow bite;
-            f->leap_bit = 1;
-            bite = (PeBlow){32, pe_aya_life200() >= 111 ? 100 : 80, 0, 0, 0};
-            f->blow = &bite;
-            f->blow_floor = 40;
-            pe_hit_with(f, 1);
-        }
-        f->leap_count++;
         if (done) f->leap = 3;
         break;
-    }
     case 3:                                            /* falling, its frame 28 held */
         if (leap_clip >= 0 && pack->anim[leap_clip].frames > 0) {
             const double at = 28.0 * pack->fps / 30.0;
@@ -1790,6 +1835,21 @@ static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, double dist
     f->leap_spd_y += f->leap_add_y;
     if (f->leap_spd < 0) f->leap_add = 0, f->leap_spd = 0;
     f->lift = f->per > 0 && f->leap_rise > 0 ? (int)lround(f->leap_rise / f->per) : 0;
+    /* Use the displayed air frame and the position after this frame's
+     * travel. Testing before movement made a lunge hit a previous position. */
+    const int frame = (int)(f->frame * 30.0 / pack->fps);
+    FieldActor *aya = g_PlayerEntity;
+    if (airborne && !f->leap_bit && frame >= 11 && frame < 15 && aya && aya->state) {
+        const int bearing = pe_turn_diff(a->rot_y, pe_angle_to(a, aya));
+        if (bearing >= -199 && bearing < 712 && pe_dist(a, aya) * f->per < 2200) {
+            static PeBlow bite;
+            f->leap_bit = 1;
+            bite = (PeBlow){32, pe_aya_life200() >= 111 ? 100 : 80, 0, 0, 0};
+            f->blow = &bite;
+            f->blow_floor = 40;
+            pe_hit_with(f, 1);
+        }
+    }
     if (f->leap == 5) {
         f->leap = 0, f->lift = 0;
         core->coreFlags &= 0x7FFFFFFFu;
@@ -1870,13 +1930,21 @@ static void pe_foe_think(PeFoe *f) {
         return;
     }
 
-    /* the frame: idle and walk loop, the rest hold their last frame */
-    loop = f->role == PE_ANIM_IDLE || f->role == PE_ANIM_WALK;
+    /* Idle, walking and held attack clips loop; other clips hold their last frame. */
+    const double previous_frame = f->frame;
+    loop = f->role == PE_ANIM_IDLE || f->role == PE_ANIM_WALK || (hp > 0 && f->holding);
     if (!f->blast_frame) f->frame += pack->fps / 30.0;
+    /* A fast clip may advance over the impact marker in a single host step.
+     * Show that pose before resolving the attack and continuing recovery. */
+    if (f->attack > 0 && f->attack <= pack->attacks && !f->blow_done &&
+        (!f->blow || f->blow->test == PE_TEST_CLIP)) {
+        const int impact = pack->attack[f->attack - 1].hit;
+        if (previous_frame <= impact && f->frame > impact) f->frame = impact;
+    }
     if (f->frame >= cur->frames) f->frame = loop ? fmod(f->frame, cur->frames) : cur->frames - 1;
     done = f->frame >= cur->frames - 1;
     if (!f->blast_frame) pe_play_events(f, (int)f->frame);
-    if (hp > 0 && (f->role == ROLE_ATTACK || f->role == PE_ANIM_HURT)) pe_step_travel(f, pack, done);
+    if (hp > 0 && !f->holding && (f->role == ROLE_ATTACK || f->role == PE_ANIM_HURT)) pe_step_travel(f, pack);
 
     if (hp <= 0) {   /* death: its anim plays, then the game fades and frees it */
         if (!f->dead) {
@@ -1894,6 +1962,7 @@ static void pe_foe_think(PeFoe *f) {
                 pe_mod_log(MOD_ID, "battle: %s played its death cue", pack->name);
             const int frames = die >= 0 ? (int)(pack->anim[die].frames * 30.0 / pack->fps) : 1;
             f->dead = 1;
+            f->holding = 0;
             f->attack = 0;
             core->coreFlags &= 0x7FFFFFFFu;
             const double hit_frame = f->frame;
@@ -1914,8 +1983,8 @@ static void pe_foe_think(PeFoe *f) {
             a->anim.fixed = f->blast_frame << 16;
             return;
         }
-        if (f->habit == &k_alligator || f->habit == &k_mr_x)
-            pe_step_travel(f, pack, done);
+        if (!done && (f->habit == &k_alligator || f->habit == &k_mr_x))
+            pe_step_travel(f, pack);
         if (f->lift && elapsed >= core->deathAnimFrame) elapsed = core->deathAnimFrame - 1;
         a->anim.fixed = (done && !f->lift ? core->deathAnimFrame : elapsed) << 16;
         pe_place_targets(f);
@@ -1934,7 +2003,7 @@ static void pe_foe_think(PeFoe *f) {
     if (f->habit) {
         pe_step_flecks(f);
         if (hp < f->last_hp && !pe_blood(f)) pe_bleed(f, f->habit->bleed);
-        if (pe_step_hold(f, pack)) {
+        if (pe_step_hold(f, pack, previous_frame)) {
             f->last_hp = hp;
             pe_place_targets(f);
             return;
@@ -1961,7 +2030,7 @@ static void pe_foe_think(PeFoe *f) {
 
     dist = aya ? pe_dist(a, aya) : 1e9;
     want = aya ? pe_angle_to(a, aya) : a->rot_y;
-    if (pe_step_leap(f, pack, done, dist, want)) return;
+    if (pe_step_leap(f, pack, done, want)) return;
 
     if (f->still) {                                     /* its clipless attack: lands half way through */
         const PeStill *st = &f->habit->still;
@@ -1976,7 +2045,7 @@ static void pe_foe_think(PeFoe *f) {
                 pe_hit_with(f, 1);
             }
         }
-        if (!done) { pe_place_targets(f); return; }
+        if (!done || f->pending_frames == PE_HIT_PENDING_STEPS) { pe_place_targets(f); return; }
         f->still = 0;
         core->coreFlags &= 0x7FFFFFFFu;
     }
@@ -2003,6 +2072,10 @@ static void pe_foe_think(PeFoe *f) {
                 else pe_hit_with(f, atk->power);
             }
         }
+        /* Menu_MainUpdate consumes the strike later in this battle update.
+         * Preserve the contact pose and hit flag until then, even if this is
+         * the clip's last frame or a grab/combination starts here. */
+        if (f->holding || f->pending_frames == PE_HIT_PENDING_STEPS) { pe_place_targets(f); return; }
         if (bl && bl->turn && aya) pe_turn_by(a, want, bl->turn);
         if (f->habit && f->habit->during && f->per > 0) {
             const int next = f->habit->during(f, f->move, count, (int)(dist * f->per),
@@ -2039,7 +2112,7 @@ static void pe_foe_think(PeFoe *f) {
     /* Hold a full charge until another independent attack may start.
      * Existing grabs, combinations and scripted summons run above this gate. */
     const unsigned now = (unsigned)g_BattleFrameCounter;
-    const int ready = pe_attack_ready(&s_attack_pace, now);
+    const int ready = pe_attack_ready(&s_attack_pace, now) && !pe_grab_busy(f);
     /* a licker leaps from far out when its time bar is full (PeLeap) */
     if (ready && core->curHP >= PE_CHARGE_FULL && pe_leap_start(f, pack, dist, diff)) {
         pe_attack_started(&s_attack_pace, now);
@@ -2067,7 +2140,7 @@ static void pe_foe_think(PeFoe *f) {
             const PeBlow *b = pe_blow_of(f, pack, c);
             if (f->habit && f->habit->blows && !b) continue;   /* a clip RE2's move isn't known for */
             const double least = b && b->least && f->per > 0 ? b->least / f->per : 0;
-            if (dist <= pe_attack_reach(f, pack, c) && dist >= least) {
+            if (dist <= pe_attack_start_reach(f, pack, c) && dist >= least) {
                 f->attack = c + 1;
                 f->blow = b;
                 f->move = b ? b->move : -1;
@@ -2101,7 +2174,8 @@ static void pe_foe_think(PeFoe *f) {
         double reach = 0;
         for (int k = 0; k < pack->attacks; ++k) {
             if (f->habit && f->habit->blows && !pe_blow_of(f, pack, k)) continue;
-            if (!reach || pe_attack_reach(f, pack, k) < reach) reach = pe_attack_reach(f, pack, k);
+            const double start_reach = pe_attack_start_reach(f, pack, k);
+            if (!reach || start_reach < reach) reach = start_reach;
         }
         if (!reach && f->habit && f->habit->still.reach && f->per > 0) reach = f->habit->still.reach / f->per;
         if (!reach) reach = pack->radius * 3;
@@ -2196,7 +2270,7 @@ static int pe_player_defeat(void *ctx, void *user) {
         }
         pe_play_events(g, (int)g->frame);
         if (!crow) {
-            pe_step_travel(g, p, 0);
+            pe_step_travel(g, p);
             double pos[2];
             const int part = g->habit == &k_mr_x ? 12 : 10;
             if (g->habit != &k_alligator && !pe_part_xz(g, p, part, pos)) {
@@ -2253,8 +2327,15 @@ static int pe_on_battle(void *ctx, void *user) {
     for (int i = 0; i < s.foes; ++i)
         if (pe_actor_live(&s.foe[i])) pe_foe_think(&s.foe[i]);
     pe_step_poison();
-    for (int i = 0; i < s.foes; ++i)
-        if (s.foe[i].pending_frames) --s.foe[i].pending_frames;
+    for (int i = 0; i < s.foes; ++i) {
+        PeFoe *f = &s.foe[i];
+        if (f->pending_frames && !--f->pending_frames) {
+            EnemyCombatant *core = pe_core(f);
+            if (core) core->coreFlags &= 0x7FFFFFFFu;
+            f->blow_damage = 0;
+            f->blow_floor = 0;
+        }
+    }
     return 0;
 }
 
@@ -2676,19 +2757,7 @@ int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
     const int spawned = pe_spawn(resource, -1, -1, 0, x, aya->pos_y, z);
     if (!spawned) return -1;
     const int idx = spawned - 1;
-    PeFoe *f = &s.foe[idx];
-    f->room_slot = room_slot;
-    {
-        const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
-        const int kind = api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1;
-        f->habit = pe_habit_of(kind);
-        const double per = api && api->struct_size >= offsetof(PeRePlayApi, units_per_pe_unit) + sizeof api->units_per_pe_unit &&
-                           api->units_per_pe_unit ? api->units_per_pe_unit() : 0;
-        f->reach_pe = f->habit && f->habit->reach && per > 0 ? f->habit->reach / per : 0;
-        f->per = per;
-        if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights as RE2's %s", room_slot, f->habit->name);
-    }
-    pe_scale_life(f);
+    pe_bind_room_slot(&s.foe[idx], room_slot);
     pe_mod_log(MOD_ID, "battle: room slot %d (%s) joins in slot %d at %d,%d", room_slot, resource->pack.name, idx,
                x >> 16, z >> 16);
     return idx;

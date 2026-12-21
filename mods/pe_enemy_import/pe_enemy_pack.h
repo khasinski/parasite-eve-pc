@@ -102,6 +102,9 @@ int pe_enemy_pack_coverage(const PeEnemyPack *pack, unsigned optional, char *out
 enum { PE_AUDIO_ATTACK = 1, PE_AUDIO_HURT = 2, PE_AUDIO_DEATH = 4, PE_AUDIO_OTHER = 8 };
 unsigned pe_enemy_pack_audio_roles(const PeEnemyPack *pack);
 
+/* Forward root travel from the attack's start through its impact frame, in host units. */
+double pe_enemy_attack_advance(const PeEnemyPack *pack, int attack);
+
 /* Every vertex posed for frame `frame` of anim `anim` (clamped to its last frame), into out
  * (pack->vertices entries, model frame: floor y 0). Returns 0, -1 for a bad anim. */
 int pe_enemy_pose(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3]);

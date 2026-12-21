@@ -15,6 +15,7 @@ typedef struct PeReBattleRules {
     double floor_height;
     /* Source units and running simulation ticks. Zero alert radius means contact only. */
     double alert_radius;
+    double pursuit_radius; /* independent of encounter eligibility; zero uses alert radius */
     unsigned alert_ticks;
     unsigned attack_gap; /* running ticks between independent attack starts */
     unsigned victory_ticks; /* ordinary field encounters only, zero disables */
