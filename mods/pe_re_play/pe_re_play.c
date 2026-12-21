@@ -2136,6 +2136,11 @@ static int on_frame(void *ctx, void *user) {
         }
     }
     const PeReChange step = pe_re_session_step(&s_session, s_store, x, z, pressed, why, sizeof why);
+    if (s_session.moved && step != PE_RE_ROOM) {
+        re_host()->place_player(s_session.x, s_session.z);
+        x = s_session.x, z = s_session.z;
+        s_session.moved = 0;
+    }
     if (RE_HOST_HAS(re_host(), set_player_water)) re_host()->set_player_water(s_session.run.player_water);
     switch (step) {
     case PE_RE_CAMERA: show_room(1); break;

@@ -30,6 +30,7 @@ enum {                                  /* zone kinds (SCENARIO.H SCE_*) */
 };
 #define PE_RE_SAT_PLAYER 0x01u
 #define PE_RE_SAT_ENEMY 0x02u
+#define PE_RE_SAT_OBJECT 0x04u            /* SCE_04: Sce_at checks each active room object (Ob_model[n]) with it */
 #define PE_RE_SAT_PARTNER 0x08u           /* SCE_08: Sce_at checks the partner (pEnemy[1]) with it */
 #define PE_RE_SAT_MANUAL 0x10u
 #define PE_RE_SAT_FRONT 0x20u
@@ -64,6 +65,12 @@ int pe_re_zone_check(const PeImpRoomLogic *room, const PeReScdRun *run, const Pe
  * 3-0A waits for Sherry to reach zone 3); what the zones themselves do isn't run for them. Hits; how many. */
 int pe_re_zone_check_actor(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, double x, double z,
                            int facing, int floor, unsigned attribute, int16_t *work);
+
+/* Every-frame check for a room object (Ob_model[n], PE_RE_SAT_OBJECT = 0x04): updates F_atari / U_atari
+ * and returns up to `max` zone hits so the session can fire object-triggered EVENT / FLAG zones (e.g.
+ * statue pressure plates in 1-0C and crate switches in 6-03). */
+int pe_re_zone_check_object(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, double x, double z,
+                            int facing, int floor, int16_t *work, PeReZoneHit *hits, int max);
 
 /* The zone the scripts hold under `id` (aot_on sets it off): 0 and the zone, or -1. */
 int pe_re_zone_by_id(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, uint8_t id,

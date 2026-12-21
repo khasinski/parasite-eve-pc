@@ -4915,6 +4915,144 @@ static void test_battle_feedback(void) {
     CHECK(!pe_re_rumble_step(&r, &small, &large));
 }
 
+static const PeRe2RoomCollision *s_test_om_walls;
+static const PeRe2RoomCollision *test_om_walls_cb(void) { return s_test_om_walls; }
+
+/* T0-11: Pushable & solid room objects (OM.C Om_move), PE_RE_SAT_OBJECT pressure plates, and locked drawers. */
+static void test_pushable_objects_and_puzzles(void) {
+    /* Build a minimal RE2 room with:
+     *   - Trigger id 3: SAT_UNDER | SAT_OBJECT (0x44), PE_RE_ZONE_FLAG (6) setting Common (4) bit 0x22 = 1
+     *     covering x=[2000..3000], z=[-500..500] on floor 0.
+     *   - Trigger id 4: SAT_PLAYER | SAT_MANUAL | SAT_FRONT (0x31), PE_RE_ZONE_DRAWER (13),
+     *     key_bit=5, item_aot=5, cut=0, at x=[-1000..-500], z=[-500..500].
+     *   - Pickup id 5: item 0x20 (Handgun Bullets), count 15, model 0. */
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0x0C, 0);
+    CHECK(b != NULL);
+    if (!b) return;
+    const PeImpTrigger plate = {
+        .zone = {.id = 3, .sce = PE_RE_ZONE_FLAG, .sat = PE_RE_SAT_UNDER | PE_RE_SAT_OBJECT, .floor = 0,
+                 .x = {2000, 3000, 3000, 2000}, .z = {-500, -500, 500, 500}},
+        .data = {4, 0, 0x22, 0, 1, 0}
+    };
+    const PeImpTrigger drawer = {
+        .zone = {.id = 4, .sce = PE_RE_ZONE_DRAWER, .sat = PE_RE_SAT_PLAYER | PE_RE_SAT_MANUAL | PE_RE_SAT_FRONT, .floor = 0,
+                 .x = {-1000, -500, -500, -1000}, .z = {-500, -500, 500, 500}},
+        .data = {5, 0, 5, 0, 0, 0}
+    };
+    const PeImpPickup drawer_item = {
+        .zone = {.id = 5, .sce = PE_RE_ZONE_ITEM, .sat = PE_RE_SAT_PLAYER | PE_RE_SAT_MANUAL | PE_RE_SAT_FRONT, .floor = 0,
+                 .x = {-1000, -500, -500, -1000}, .z = {-500, -500, 500, 500}},
+        .item = 0x20, .count = 15, .flag = 12, .model = 0
+    };
+    const PeImpTrigger trigs[2] = {plate, drawer};
+    CHECK(!pe_imp_logic_add_trigger(b, trigs, 2));
+    CHECK(!pe_imp_logic_add_pickup(b, &drawer_item, 1));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(b);
+    CHECK(logic != NULL);
+    if (!logic) return;
+
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.logic = logic;
+    s.auto_message = -1;
+    s.at_zone = 255;
+
+    /* 1. Solid non-pushable object at (1000, 0) with half-extents (400, 400, 900) blocks player walking +X. */
+    int16_t *om0 = s.run.works[18];
+    om0[0] = 0x0001;                                        /* OM_ENABLED, NOT pushable */
+    om0[PE_RE_MEMBER_POS_X] = 1000;
+    om0[PE_RE_MEMBER_POS_Y] = 0;
+    om0[PE_RE_MEMBER_POS_Z] = 0;
+    om0[PE_RE_MEMBER_NFLOOR] = 0;
+    om0[PE_RE2_MEMBER_OFS_Y] = -900;
+    om0[PE_RE2_MEMBER_AT_W] = 400;
+    om0[PE_RE2_MEMBER_AT_D] = 400;
+    om0[PE_RE2_MEMBER_AT_H] = 900;
+
+    s.x = 100.0; s.z = 0.0; s.moved = 0;
+    char why[64] = "";
+    pe_re_session_step(&s, NULL, 400.0, 0.0, 0, why, sizeof why);
+    CHECK(s.moved == 1);                                    /* pushed cleanly out of AABB */
+    CHECK(s.x < 260.0);                                     /* 1000 - (400 + 352 + 1) = 247 */
+    CHECK(om0[PE_RE_MEMBER_POS_X] == 1000);                 /* non-pushable object did not move */
+
+    /* 2. Make om0 pushable (OM_PLAYER_PUSH = 0x80) and push it +X onto plate id 3 (x=[2000..3000]). */
+    om0[0] = 0x0081;
+    s.x = 200.0; s.z = 0.0; s.moved = 0;
+    for (int f = 0; f < 5; f++) {
+        pe_re_session_step(&s, NULL, s.x + 120.0, 0.0, 0, why, sizeof why);
+        CHECK(om0[PE_RE_MEMBER_POS_X] == 1000);             /* windup frames 1..5 */
+    }
+    /* Frame 6: sets STAT_OM_MOVE, restores pos (RE2 1-frame windup). */
+    pe_re_session_step(&s, NULL, s.x + 120.0, 0.0, 0, why, sizeof why);
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_STATUS, PE_RE_STAT_OM_MOVE) == 1);
+    CHECK(om0[PE_RE_MEMBER_POS_X] == 1000);
+    /* Frames 7+: object moves smoothly +X until it reaches the pressure plate at x >= 2000. */
+    for (int f = 0; f < 25 && om0[PE_RE_MEMBER_POS_X] < 2200; f++) {
+        pe_re_session_step(&s, NULL, s.x + 120.0, 0.0, 0, why, sizeof why);
+    }
+    CHECK(om0[PE_RE_MEMBER_POS_X] >= 2000);
+    CHECK(!pe_re_flag(&s.progress.flags, 4, 0x22));
+    pe_re_session_tick(&s);
+    CHECK(om0[PE_RE_MEMBER_AT_SCE_NO] == 3);
+    CHECK(pe_re_flag(&s.progress.flags, 4, 0x22) == 1);     /* PE_RE_SAT_OBJECT fired FLAG zone! */
+
+    /* 3. Wall with SCA_OM (0x4000) at x=[2700..3200] blocks pushing om0 further +X. */
+    PeRe2RoomCollision walls = {0};
+    walls.count = 1;
+    walls.entries[0] = (PeRe2Collider){.x0 = 2700, .z0 = -1000, .x1 = 3200, .z1 = 1000,
+                                       .shape = 0, .floors = 1u, .id = 0xC000u};
+    s_test_om_walls = &walls;
+    s.collision = test_om_walls_cb;
+    om0[PE_RE_MEMBER_POS_X] = 2290;                         /* edge at 2690, just 10 units from wall */
+    s.run.om_push_cnt[0] = 6;
+    s.x = 2290.0 - 760.0; s.z = 0.0; s.moved = 0;
+    pe_re_session_step(&s, NULL, s.x + 100.0, 0.0, 0, why, sizeof why);
+    CHECK(om0[PE_RE_MEMBER_POS_X] == 2290);                 /* blocked by SCA_OM wall */
+    CHECK(s.run.om_push_cnt[0] == 0);
+    s.collision = NULL;
+    s_test_om_walls = NULL;
+
+    /* 4. Second solid WORK_OM blocks pushing om0 into it. */
+    int16_t *om1 = s.run.works[19];
+    om1[0] = 0x0001;
+    om1[PE_RE_MEMBER_POS_X] = 3100;
+    om1[PE_RE_MEMBER_POS_Y] = 0;
+    om1[PE_RE_MEMBER_POS_Z] = 0;
+    om1[PE_RE_MEMBER_NFLOOR] = 0;
+    om1[PE_RE2_MEMBER_OFS_Y] = -900;
+    om1[PE_RE2_MEMBER_AT_W] = 400;
+    om1[PE_RE2_MEMBER_AT_D] = 400;
+    om1[PE_RE2_MEMBER_AT_H] = 900;
+    om0[PE_RE_MEMBER_POS_X] = 2290;
+    s.run.om_push_cnt[0] = 6;
+    s.x = 2290.0 - 760.0; s.z = 0.0;
+    pe_re_session_step(&s, NULL, s.x + 100.0, 0.0, 0, why, sizeof why);
+    CHECK(om0[PE_RE_MEMBER_POS_X] == 2290);                 /* blocked by om1 */
+    CHECK(s.run.om_push_cnt[0] == 0);
+
+    /* 5. Locked desk drawer (PE_RE_ZONE_DRAWER): locked without key, opens with Small Key (0x1F). */
+    s.x = -200.0; s.z = 0.0; s.facing = 1024;               /* facing -X toward drawer at x=[-1000..-500] */
+    PeReFieldPrompt prompt;
+    CHECK(pe_re_session_peek_prompt(&s, -200.0, 0.0, &prompt) == 1);
+    CHECK(!strcmp(prompt.label, "Locked Drawer"));
+    CHECK(pe_re_session_step(&s, NULL, -200.0, 0.0, 1, why, sizeof why) == PE_RE_SAID);
+    CHECK(!strcmp(s.said, "The drawer is locked."));
+    CHECK(!pe_re_flag(&s.progress.flags, PE_RE_FG_KEY, 5));
+
+    /* Give Leon 1 Small Key (0x1F) and examine again: unlocks drawer, consumes key, takes item. */
+    pe_re_give(&s.progress, 0x1F, 1);
+    CHECK(pe_re_session_step(&s, NULL, -200.0, 0.0, 1, why, sizeof why) == PE_RE_SAID);
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_KEY, 5) == 1);
+    CHECK(!pe_re_has(&s.progress, 0x1F));                   /* Small Key consumed */
+    CHECK(pe_re_has(&s.progress, 0x20));                    /* Got item inside drawer */
+    CHECK(pe_re_session_step(&s, NULL, -200.0, 0.0, 1, why, sizeof why) == PE_RE_SAID);
+    CHECK(!strcmp(s.said, "There is nothing more inside."));
+
+    free(logic);
+}
+
 int main(int argc, char **argv) {
     pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
     if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
@@ -4936,6 +5074,7 @@ int main(int argc, char **argv) {
     test_poison();
     test_aot_on_door_stops();
     test_movie_script();
+    test_pushable_objects_and_puzzles();
     test_system_and_voice_bits();
     test_condition_checks();
     test_cut_be_set();

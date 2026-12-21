@@ -155,3 +155,8 @@ int pe_re_zone_check_actor(const PeImpRoomLogic *room, const PeReScdRun *run, co
                            int facing, int floor, unsigned attribute, int16_t *work) {
     return zone_check_as(room, run, p, x, z, facing, floor, attribute, 0, work, NULL, 0);
 }
+
+int pe_re_zone_check_object(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, double x, double z,
+                            int facing, int floor, int16_t *work, PeReZoneHit *hits, int max) {
+    return zone_check_as(room, run, p, x, z, facing, floor, PE_RE_SAT_OBJECT, 0, work, hits, max);
+}
