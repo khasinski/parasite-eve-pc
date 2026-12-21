@@ -69,8 +69,10 @@
 #define PE_RE_SYS_EX_BATTLE 7                  /* (1 << 24): Extreme Battle */
 #define PE_RE_FG_STATUS 1
 #define PE_RE_STAT_EASY_MODE 5                 /* (1 << 26): Easy, as Title_game_init copies it */
+#define PE_RE_STAT_OM_MOVE 18                  /* (1 << 13): player is pushing a room object (OM.C Om_move) */
 #define PE_RE_STAT_XA_VOICE 26                 /* (1 << 5): a voice line is playing (SCE2.C Xa_on sets it) */
 #define PE_RE_FG_STOP 2
+#define PE_RE_STOP_OM 4                        /* (1 << 27): pause room object updates (STOP_OM) */
 #define PE_RE_FG_PRI 13
 #define PE_RE_PRI_CAMERAS 16
 #define PE_RE_STOP_PAD_LOCK 7
@@ -536,6 +538,10 @@ typedef struct {
     /* The body part each work rides on (looks.super_part), as the host's part_matrix last gave it:
      * place and turn (Cdir x, y, z); known 0 while the host can't say, and the whole body is used */
     struct { uint8_t known; int32_t pos[3]; int16_t rot[3]; } part_frame[PE_RE_WORKS];
+    /* OM.C Om_move per-room object state (cleared on room entry): push frame counter and falling box kinematics */
+    uint8_t om_push_cnt[32];
+    int8_t om_fall_dx[32], om_fall_dz[32];
+    int16_t om_fall_dir_sum[32], om_fall_spd[32];
 } PeReScdRun;
 
 /* The gain for the room's sound effects now: 1, or Se_vol's share while a script holds it down. */

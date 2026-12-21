@@ -1,0 +1,60 @@
+# RE-Play Documentation Index (Root Document)
+
+Single entry point for all **RE-Play** design, roadmap, audit, handoff, and testing documents.
+Start here to see which documents are complete, which are active, and what to read before making changes.
+
+---
+
+## 1. Quick Status Dashboard
+
+| Document | Scope | Status | When to Read |
+| --- | --- | --- | --- |
+| **[RE_PLAY_SYSTEMATIC_QUALITY.md](RE_PLAY_SYSTEMATIC_QUALITY.md)** | Systematized audits, verification gates & prioritized improvements ("verify first, then improve") | **Active (Primary Backlog)** | Before starting any fix, audit, or polish slice |
+| **[RE_PLAY_AI_HANDOFF.md](RE_PLAY_AI_HANDOFF.md)** | Multi-AI coordination (Claude, Codex, Gemini), worktree boundaries & live work queue | **Active** | At the start and end of every AI/contributor session |
+| **[RE_PLAY_ROADMAP.md](RE_PLAY_ROADMAP.md)** | Overall RE-Play milestones, remaining RE2 polish items, and decomp parity | **Active (Late Polish)** | Checking remaining RE2 feature & polish items |
+| **[RE_PLAY_PLAYTEST.md](RE_PLAY_PLAYTEST.md)** | Human end-to-end playtest checklist for rooms, fights, menus, and audio | **Active (Manual QA)** | Running human playtests on new builds (e.g. `re-play-0.5`) |
+| **[RE_PLAY_COMBAT_AGGRO.md](RE_PLAY_COMBAT_AGGRO.md)** | Modular aggro, awareness indicators, recovery & crowding design (Phase 1) | **Implemented — Tuning Open (P1)** | Tuning combat spacing, windups, furniture detours & feel |
+| **[RE_PLAY_BALANCE_REPORT.md](RE_PLAY_BALANCE_REPORT.md)** | Statistical balance model & 3 combat presets across all 5 RE2 scenarios | **Implemented — Tuning Open** | Adjusting HP/damage/EXP/Liberate/headshot presets |
+| **[RE_PLAY_MENUS_AND_INVENTORY.md](RE_PLAY_MENUS_AND_INVENTORY.md)** | Portable inventory facade, menu stack, GPU overlay, weapon storage (save v6), battle recovery & tabs (Phases A–F) | **Complete (Phases A–F)** | Maintaining or extending UI, inventory, Item Box, or save v6 |
+| **[RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md)** | Battle space, VRAM, cameras, wave joins, and boss rules (Phases 1–6) | **Complete (Phases 1–6)** | Working on battle staging, backdrops, or host encounter bridge |
+| **[RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)** | Host-free portability contract (`ReHost`, stub host, multi-game architecture) | **Reference** | Adding `ReHost` callbacks or onboarding RE1/RE3/new hosts |
+| **[RE2_SCRIPT_COMMANDS.md](RE2_SCRIPT_COMMANDS.md)** | RE2 SCD opcode tables, decomp verification (`mod-re2-decomp`), and command coverage | **Reference / Active** | Porting remaining opcodes to matched RE2 decomp functions |
+| **[RE2_SCENE_SCRIPTS.md](RE2_SCENE_SCRIPTS.md)** | Room script execution model, flags, work variables, and ESP effects | **Reference** | Debugging room cutscenes, flags, or ESP effects |
+| **[RE2_AUDIO.md](RE2_AUDIO.md)** | RE2 BGM, XA voices, VAB/ADPCM SFX, and positional audio | **Reference** | Fixing audio glitches, pitch, or sound-table lookups |
+| **[RE2_LEON_B_ENDING_VERIFICATION.md](RE2_LEON_B_ENDING_VERIFICATION.md)** | Verified Leon B ending route & input fixture (`RE2_LEON_B_ENDING_INPUTS.json`) | **Reference** | Regressing ending cutscenes/credits |
+| **[RE_PLAY_TESTER_GUIDE.md](RE_PLAY_TESTER_GUIDE.md)** | Player-facing setup, controls, and bug-reporting instructions | **Reference** | Updating release notes or tester instructions |
+
+---
+
+## 2. Phase Tracker Across All Documents
+
+Different RE-Play documents use their own phase numbering. This table maps every phase track in one place:
+
+| Track | Document | Phases | Current State |
+| --- | --- | --- | --- |
+| **Battles & Encounters** | `RE_PLAY_BATTLES.md` | Phases 1–6 | **Done** (open human visual check: Aya behind foreground objects in battle) |
+| **Menus & Inventory** | `RE_PLAY_MENUS_AND_INVENTORY.md` | Phases 0, A–F | **Done** (shipped in `re-play-0.5`; save v6 at `2,046/2,048` bytes) |
+| **Modular Combat Aggro** | `RE_PLAY_COMBAT_AGGRO.md` | Phase 1 | **Implemented**; P1 human feel tuning & recorded-fight hit-timing verification open |
+| **Systematized Audits & Polish** | `RE_PLAY_SYSTEMATIC_QUALITY.md` | Tiers 0–2 | **Active** — animation hit timing, G-arm attachment, audio/perf audits, remaining decomp commands |
+| **Multi-Game Expansion** | `RE_PLAY_AI_HANDOFF.md` (P2) | Future | **Planned** — RE1 and RE3 playable providers on the shared RE-Play core |
+
+---
+
+## 3. Recommended Reading Order
+
+- **Starting a new engineering session?**
+  1. Read **[RE_PLAY_SYSTEMATIC_QUALITY.md](RE_PLAY_SYSTEMATIC_QUALITY.md)** to pick the highest-priority verified defect or audit.
+  2. Read **[RE_PLAY_AI_HANDOFF.md](RE_PLAY_AI_HANDOFF.md)** to check active branch claims and worktree ownership.
+  3. Open the subsystem reference doc (`RE2_SCRIPT_COMMANDS.md`, `RE_PLAY_BATTLES.md`, `RE_PLAY_MENUS_AND_INVENTORY.md`, or `RE2_AUDIO.md`) for the code you are touching.
+- **Playtesting a release (like `re-play-0.5`)?**
+  1. Follow **[RE_PLAY_TESTER_GUIDE.md](RE_PLAY_TESTER_GUIDE.md)** to launch and import discs.
+  2. Walk through **[RE_PLAY_PLAYTEST.md](RE_PLAY_PLAYTEST.md)** and log any regressions against **[RE_PLAY_SYSTEMATIC_QUALITY.md](RE_PLAY_SYSTEMATIC_QUALITY.md)**.
+
+---
+
+## 4. Core Engineering Invariants (Never Break)
+
+1. **Host-Free Core (`mods/pe_re_play/` outside `hosts/pe1/`):** Must pass `mod-re-portability`, `mod-re-portability-guard`, `mod-host-free-link`, and `mod-re-host-stub` with zero PE1 symbols or headers.
+2. **Companion-Store Save Budget:** `"re_play"` section is hard-capped at `2,048` bytes (`PE_RE_SAVE_SIZE == 2046`, v6). Never grow past `2,048` bytes or break v1–v5 upgrade decoding.
+3. **Cross-Platform CI (`native-c`):** All 6 jobs (`windows-source-only`, `linux-x86_64`, `linux-arm64`, `linux-no-downloads`, `macos`, `android`) must stay green, including `mod-re2-decomp` and `mod-ps5-compatibility-export` (`platform/ps5/native-gpu/manifest.json`).
+4. **Branch Sync:** Keep `origin/feat/re-play` and `origin/split/4-re-play` synchronized on every shipped milestone.

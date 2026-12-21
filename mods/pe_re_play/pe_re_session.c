@@ -767,6 +767,278 @@ static PeReChange take_pickup(PeReSession *s, const PeImpPickup *pk) {
     return PE_RE_SAID;
 }
 
+/* RE2 SCE_AT.C aotHikidashiCheck / sceAotHikidashi (kind 13: locked desk drawers in 1-0E, 1-13, 1-15, 2-01).
+ * data[0..1] = Key_flg bit, data[2..3] = item AOT id inside the drawer, data[4..5] = closeup camera cut. */
+#define RE2_SMALL_KEY 0x1Fu
+static PeReChange take_drawer(PeReSession *s, const uint8_t data[6]) {
+    const unsigned key_bit = ((unsigned)data[0] | (unsigned)data[1] << 8) & 0x3Fu;
+    const uint8_t item_aot = (uint8_t)((unsigned)data[2] | (unsigned)data[3] << 8);
+    if (!pe_re_flag(&s->progress.flags, PE_RE_FG_KEY, key_bit)) {
+        const int has_lockpick = s->game && !strcmp(s->game->game, "re2") && s->player == 1;
+        if (!has_lockpick && !pe_re_has(&s->progress, RE2_SMALL_KEY)) {
+            snprintf(s->said, sizeof s->said, "The drawer is locked.");
+            return PE_RE_SAID;
+        }
+        pe_re_flag_set(&s->progress.flags, PE_RE_FG_KEY, key_bit, 1);
+        if (!has_lockpick) pe_re_lose(&s->progress, RE2_SMALL_KEY, 1);
+    }
+    PeReZoneHit item_hit;
+    PeImpPickup pk;
+    if (!pe_re_zone_by_id(s->logic, &s->run, &s->progress, item_aot, &item_hit) &&
+        item_hit.from == PE_RE_FROM_PICKUP && !pe_imp_logic_pickup(s->logic, item_hit.index, &pk)) {
+        return take_pickup(s, &pk);
+    }
+    snprintf(s->said, sizeof s->said, "There is nothing more inside.");
+    return PE_RE_SAID;
+}
+
+/* ---- RE2 OM.C Om_move / Oma_ck_hit / Sca_ck_hit_om / Oma_on_om (pushable & solid room objects) ---- */
+#define RE2_OM_ENABLED 0x0001u
+#define RE2_OM_NO_COLLISION 0x0002u
+#define RE2_OM_PLAYER_PUSH 0x0080u
+#define RE2_OM_MO 0x0200u
+#define RE2_OM_BOX 2
+#define RE2_PL_AT_W 352
+#define RE2_PL_AT_H 900
+#define RE2_SCA_OM 0x4000u
+#define RE2_SCA_HIT_SOLID 0x01u
+#define RE2_SCA_HIT_DROP 0x04u
+
+static int om_outside(int32_t ofs, int32_t half) {
+    return (uint32_t)(ofs + half) > (uint32_t)(half * 2);
+}
+
+static void om_box(const int16_t *w, int32_t *cx, int32_t *cy, int32_t *cz,
+                   int32_t *hw, int32_t *hh, int32_t *hd) {
+    const int rot90 = ((uint16_t)w[PE_RE_MEMBER_CDIR_Y] & 0x400u) != 0;
+    const int32_t ox = rot90 ? w[PE_RE2_MEMBER_OFS_Z] : w[PE_RE2_MEMBER_OFS_X];
+    const int32_t oz = rot90 ? w[PE_RE2_MEMBER_OFS_X] : w[PE_RE2_MEMBER_OFS_Z];
+    *hw = rot90 ? (uint16_t)w[PE_RE2_MEMBER_AT_D] : (uint16_t)w[PE_RE2_MEMBER_AT_W];
+    *hd = rot90 ? (uint16_t)w[PE_RE2_MEMBER_AT_W] : (uint16_t)w[PE_RE2_MEMBER_AT_D];
+    *hh = (uint16_t)w[PE_RE2_MEMBER_AT_H];
+    *cx = w[PE_RE_MEMBER_POS_X] + ox;
+    *cy = w[PE_RE_MEMBER_POS_Y] + w[PE_RE2_MEMBER_OFS_Y];
+    *cz = w[PE_RE_MEMBER_POS_Z] + oz;
+}
+
+/* Sca_ck_hit_om: checks an object's XZ footprint against room SCA areas carrying SCA_OM (0x4000). */
+static unsigned om_sca_hit(const PeRe2RoomCollision *walls, const int16_t *w) {
+    if (!walls || ((uint16_t)w[0] & 0x0008u)) return 0;
+    int32_t cx, cy, cz, hw, hh, hd;
+    om_box(w, &cx, &cy, &cz, &hw, &hh, &hd);
+    if (hw <= 0 && hd <= 0) return 0;
+    const int floor = w[PE_RE_MEMBER_NFLOOR];
+    const uint32_t fbit = (floor >= 0 && floor < 32) ? (1u << (unsigned)floor) : 0u;
+    unsigned flags = 0;
+    for (unsigned i = 0; i < walls->count; i++) {
+        const PeRe2Collider *c = &walls->entries[i];
+        if (!(c->id & RE2_SCA_OM)) continue;
+        if (!(c->floors & fbit)) continue;
+        if (cx + hw <= c->x0 || cx - hw >= c->x1) continue;
+        if (cz + hd <= c->z0 || cz - hd >= c->z1) continue;
+        if (c->shape == 10) flags |= RE2_SCA_HIT_DROP;
+        else flags |= RE2_SCA_HIT_SOLID;
+    }
+    return flags;
+}
+
+static int om_overlap_om(const int16_t *a, const int16_t *b) {
+    if ((((uint16_t)a[0] | (uint16_t)b[0]) & 0x0040u) != 0) return 0;
+    if (((uint16_t)a[0] & RE2_OM_NO_COLLISION) || ((uint16_t)b[0] & RE2_OM_NO_COLLISION)) return 0;
+    int32_t ax, ay, az, aw, ah, ad, bx, by, bz, bw, bh, bd;
+    om_box(a, &ax, &ay, &az, &aw, &ah, &ad);
+    om_box(b, &bx, &by, &bz, &bw, &bh, &bd);
+    if ((aw <= 0 && ad <= 0) || (bw <= 0 && bd <= 0)) return 0;
+    if (om_outside(bx - ax, aw + bw)) return 0;
+    if (om_outside(bz - az, ad + bd)) return 0;
+    if (om_outside(by - ay, ah + bh)) return 0;
+    return 1;
+}
+
+/* Oma_ck_hit between actor (px, py, pz, prev_x, prev_z, actor_w, actor_h) and room object w.
+ * mode: 0 = push actor out, 1 = push object out, 2 = hit test only. Returns 1 on overlap. */
+static int om_actor_hit(double *px, int32_t py, double *pz, double old_x, double old_z,
+                        int32_t actor_w, int32_t actor_h, int16_t *w, int mode) {
+    if (((uint16_t)w[0] & RE2_OM_NO_COLLISION) != 0) return 0;
+    int32_t ox, oy, oz, ow, oh, od;
+    om_box(w, &ox, &oy, &oz, &ow, &oh, &od);
+    if (ow <= 0 && od <= 0) return 0;
+    const int32_t ex = (int32_t)lround(*px), ez = (int32_t)lround(*pz);
+    const int32_t dx = ox - ex, dz = oz - ez, dy = oy - py;
+    int32_t wx = actor_w + ow, wz = actor_w + od;
+    const int32_t wy = actor_h + oh;
+    if (om_outside(dx, wx) || om_outside(dz, wz)) return 0;
+    if ((uint32_t)(dy + wy) >= (uint32_t)(wy * 2)) return 0;
+    if (mode == 2) return 1;
+
+    const int32_t oex = (int32_t)lround(old_x), oez = (int32_t)lround(old_z);
+    if (om_outside(ox - oex, wx)) {
+        wx++;
+        const int32_t dd = ex - oex;
+        if (mode == 1) {
+            const int32_t push = ex + (dd < 0 ? -wx : wx) - ox;
+            w[PE_RE_MEMBER_POS_X] = (int16_t)(w[PE_RE_MEMBER_POS_X] + push);
+        } else {
+            const int32_t push = ox + (dd < 0 ? wx : -wx) - ex;
+            *px += push;
+        }
+    } else if (om_outside(oz - oez, wz)) {
+        wz++;
+        const int32_t dd = ez - oez;
+        if (mode == 1) {
+            const int32_t push = ez + (dd < 0 ? -wz : wz) - oz;
+            w[PE_RE_MEMBER_POS_Z] = (int16_t)(w[PE_RE_MEMBER_POS_Z] + push);
+        } else {
+            const int32_t push = oz + (dd < 0 ? wz : -wz) - ez;
+            *pz += push;
+        }
+    } else if (llabs((int64_t)dx * wz) > llabs((int64_t)dz * wx)) {
+        wx++;
+        if (mode == 1) {
+            const int32_t push = ex + (dx < 0 ? -wx : wx) - ox;
+            w[PE_RE_MEMBER_POS_X] = (int16_t)(w[PE_RE_MEMBER_POS_X] + push);
+        } else {
+            const int32_t push = ox + (dx < 0 ? wx : -wx) - ex;
+            *px += push;
+        }
+    } else {
+        wz++;
+        if (mode == 1) {
+            const int32_t push = ez + (dz < 0 ? -wz : wz) - oz;
+            w[PE_RE_MEMBER_POS_Z] = (int16_t)(w[PE_RE_MEMBER_POS_Z] + push);
+        } else {
+            const int32_t push = oz + (dz < 0 ? wz : -wz) - ez;
+            *pz += push;
+        }
+    }
+    return 1;
+}
+
+/* Advance falling OM_BOX crates (3-06 sewer bridge / 6-03 lab) until they settle one floor below. */
+static void step_falling_boxes(PeReSession *s) {
+    if (pe_re_flag(&s->progress.flags, PE_RE_FG_STOP, PE_RE_STOP_OM)) return;
+    for (int n = 0; n < 32; n++) {
+        int16_t *w = s->run.works[18 + n];
+        if (!((uint16_t)w[0] & RE2_OM_ENABLED) || w[PE_RE_MEMBER_ID] != RE2_OM_BOX) continue;
+        int16_t r0 = w[PE_RE_MEMBER_ROUTINE0];
+        if (r0 == 0) continue;
+        if (r0 == 1) {
+            s->run.om_fall_dir_sum[n] = 0;
+            s->run.om_fall_spd[n] = 0;
+            w[PE_RE_MEMBER_ROUTINE0] = 2;
+            r0 = 2;
+        }
+        if (r0 == 2) {
+            w[PE_RE_MEMBER_POS_X] = (int16_t)(w[PE_RE_MEMBER_POS_X] + 13 * s->run.om_fall_dx[n]);
+            w[PE_RE_MEMBER_POS_Z] = (int16_t)(w[PE_RE_MEMBER_POS_Z] + 13 * s->run.om_fall_dz[n]);
+            if (s->run.om_fall_dir_sum[n] < 1024) {
+                s->run.om_fall_dir_sum[n] = (int16_t)(s->run.om_fall_dir_sum[n] + 64);
+            } else {
+                s->run.om_fall_spd[n] = (int16_t)(s->run.om_fall_spd[n] + 32);
+                w[PE_RE_MEMBER_POS_Y] = (int16_t)(w[PE_RE_MEMBER_POS_Y] + s->run.om_fall_spd[n]);
+                const int16_t target_y = (int16_t)(-1800 * (w[PE_RE_MEMBER_NFLOOR] - 1));
+                if (w[PE_RE_MEMBER_POS_Y] >= target_y) {
+                    w[PE_RE_MEMBER_POS_Y] = target_y;
+                    w[PE_RE_MEMBER_NFLOOR] = (int16_t)(w[PE_RE_MEMBER_POS_Y] / -1800);
+                    w[PE_RE_MEMBER_ROUTINE0] = 0;
+                    w[0] = (int16_t)((uint16_t)w[0] & ~RE2_OM_PLAYER_PUSH);
+                }
+            }
+        }
+    }
+}
+
+/* OM.C Om_move: solid object collision + pushable statues/crates against walls & other objects. */
+static void step_objects(PeReSession *s, double old_x, double old_z) {
+    if (pe_re_session_controls_locked(s)) return;
+    if (pe_re_flag(&s->progress.flags, PE_RE_FG_STOP, PE_RE_STOP_OM)) return;
+    pe_re_flag_set(&s->progress.flags, PE_RE_FG_STATUS, PE_RE_STAT_OM_MOVE, 0);
+
+    const PeRe2RoomCollision *walls = s->collision ? s->collision() : NULL;
+    const int walking = (fabs(s->x - old_x) > 0.5 || fabs(s->z - old_z) > 0.5);
+    const int32_t py = -1800 * s->floor - RE2_PL_AT_H;
+    const double start_x = s->x, start_z = s->z;
+    int hit_cnt = 0, hit_idx = -1;
+
+    for (int n = 0; n < 32; n++) {
+        int16_t *w = s->run.works[18 + n];
+        const uint16_t be = (uint16_t)w[0];
+        if (!(be & RE2_OM_ENABLED)) { s->run.om_push_cnt[n] = 0; continue; }
+        w[PE_RE_MEMBER_NFLOOR] = (int16_t)(w[PE_RE_MEMBER_POS_Y] / -1800);
+        if (!walking) s->run.om_push_cnt[n] = 0;
+
+        if (be & RE2_OM_MO) {
+            om_actor_hit(&s->x, py, &s->z, old_x, old_z, RE2_PL_AT_W, RE2_PL_AT_H, w, 1);
+        } else if (om_actor_hit(&s->x, py, &s->z, old_x, old_z, RE2_PL_AT_W, RE2_PL_AT_H, w, 2)) {
+            hit_cnt++;
+            if (w[PE_RE_MEMBER_NFLOOR] == s->floor) hit_idx = n;
+        } else {
+            s->run.om_push_cnt[n] = 0;
+        }
+
+        if (w[PE_RE_MEMBER_ID] == RE2_OM_BOX && w[PE_RE_MEMBER_ROUTINE0] == 0 &&
+            (om_sca_hit(walls, w) & RE2_SCA_HIT_DROP)) {
+            const int32_t dx = w[PE_RE_MEMBER_POS_X] - (int32_t)lround(s->x);
+            const int32_t dz = w[PE_RE_MEMBER_POS_Z] - (int32_t)lround(s->z);
+            if (abs(dx) < 900) {
+                s->run.om_fall_dx[n] = 0;
+                s->run.om_fall_dz[n] = dz < 0 ? -1 : 1;
+            } else {
+                s->run.om_fall_dx[n] = dx < 0 ? -1 : 1;
+                s->run.om_fall_dz[n] = 0;
+            }
+            w[PE_RE_MEMBER_ROUTINE0] = 1;
+        }
+    }
+
+    if (hit_cnt == 1 && hit_idx >= 0 && walking) {
+        int16_t *w = s->run.works[18 + hit_idx];
+        const uint16_t be = (uint16_t)w[0];
+        if (!(be & RE2_OM_NO_COLLISION) && (be & RE2_OM_PLAYER_PUSH)) {
+            const int16_t bak_x = w[PE_RE_MEMBER_POS_X], bak_z = w[PE_RE_MEMBER_POS_Z];
+            if (++s->run.om_push_cnt[hit_idx] > 5) {
+                om_actor_hit(&s->x, py, &s->z, old_x, old_z, RE2_PL_AT_W, RE2_PL_AT_H, w, 1);
+                int blocked = (om_sca_hit(walls, w) & RE2_SCA_HIT_SOLID) != 0;
+                if (!blocked) {
+                    for (int m = 0; m < 32 && !blocked; m++) {
+                        if (m == hit_idx) continue;
+                        const int16_t *w2 = s->run.works[18 + m];
+                        if (((uint16_t)w2[0] & RE2_OM_ENABLED) && om_overlap_om(w2, w)) blocked = 1;
+                    }
+                }
+                if (!blocked) {
+                    for (int e = 2; e < 18 && !blocked; e++) {
+                        const int16_t *em = s->run.works[e];
+                        if (!em[0]) continue;
+                        double ex = em[PE_RE_MEMBER_POS_X], ez = em[PE_RE_MEMBER_POS_Z];
+                        const int32_t ey = em[PE_RE_MEMBER_POS_Y] - RE2_PL_AT_H;
+                        if (om_actor_hit(&ex, ey, &ez, ex, ez, RE2_PL_AT_W, RE2_PL_AT_H, w, 2)) blocked = 1;
+                    }
+                }
+                if (!blocked) {
+                    pe_re_flag_set(&s->progress.flags, PE_RE_FG_STATUS, PE_RE_STAT_OM_MOVE, 1);
+                    if (s->run.om_push_cnt[hit_idx] != 6) {
+                        s->run.om_push_cnt[hit_idx] = 7;
+                        goto resolve_solid;
+                    }
+                } else {
+                    s->run.om_push_cnt[hit_idx] = 0;
+                }
+            }
+            w[PE_RE_MEMBER_POS_X] = bak_x;
+            w[PE_RE_MEMBER_POS_Z] = bak_z;
+        }
+    }
+
+resolve_solid:
+    for (int n = 0; n < 32; n++) {
+        int16_t *w = s->run.works[18 + n];
+        if (!((uint16_t)w[0] & RE2_OM_ENABLED)) continue;
+        om_actor_hit(&s->x, py, &s->z, old_x, old_z, RE2_PL_AT_W, RE2_PL_AT_H, w, 0);
+    }
+    if (fabs(s->x - start_x) > 0.5 || fabs(s->z - start_z) > 0.5) s->moved = 1;
+}
+
 /* What a zone does, by its kind (SCE_AT.C's handlers). */
 static PeReChange zone_act(PeReSession *s, const char *store, const PeReZoneHit *h, int examine, char *why, size_t n) {
     s->zone = *h;
@@ -796,7 +1068,9 @@ static PeReChange zone_act(PeReSession *s, const char *store, const PeReZoneHit 
     case PE_RE_ZONE_WATER:                                 /* Sce_Water: the player's water surface */
         s->run.player_water = (int16_t)(h->data[0] | h->data[1] << 8);
         return PE_RE_STAY;
-    default: return PE_RE_STAY;                            /* damage, drawers, ...: not yet */
+    case PE_RE_ZONE_DRAWER:                                /* aotHikidashiCheck: locked desk drawers */
+        return take_drawer(s, h->data);
+    default: return PE_RE_STAY;                            /* damage, move, ...: not yet */
     }
 }
 
@@ -805,7 +1079,10 @@ PeReChange pe_re_session_step(PeReSession *s, const char *store, double x, doubl
     PeImpPickup pk;
     PeReZoneHit hits[16];
     if (!s->game || !s->logic) return PE_RE_STAY;
+    const double old_x = s->x, old_z = s->z;
     s->x = x, s->z = z;
+    step_objects(s, old_x, old_z);
+    x = s->x, z = s->z;
     /* locked (a scene walks her, or holds the pad): no examine, but the zones that need no button still
      * count, as GAME.C runs Sce_at every frame whatever the scene (6-01's lift walks her into its door) */
     if (pe_re_session_controls_locked(s)) goto every_frame;
@@ -959,6 +1236,7 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         s->moved = 1;
     }
     step_player_destination(s);
+    step_falling_boxes(s);
     /* Sce_at (SCE_AT.C) after the moves: the enemies' zones (bit 0x02), then the partner's (0x08). Their
      * floors from their height; the partner's height isn't kept here, and she follows, so it's the player's. */
     for (int w = 1; w < 18; w++) {
@@ -967,6 +1245,24 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         pe_re_zone_check_actor(s->logic, &s->run, &s->progress, e[PE_RE_MEMBER_POS_X], e[PE_RE_MEMBER_POS_Z],
                                pe_re_facing_of(e[PE_RE_MEMBER_CDIR_Y]), w == 1 ? s->floor : pe_re_floor_of(e[PE_RE_MEMBER_POS_Y]),
                                w == 1 ? PE_RE_SAT_PARTNER : PE_RE_SAT_ENEMY, s->progress.flags.work);
+    }
+    /* Sce_at for active room objects (Ob_model[0..31], bit 0x04): updates At_sce_no and fires object-triggered
+     * EVENT / FLAG zones (e.g. statue pressure plates in 1-0C and crate switches in 6-03). */
+    for (int w = 18; w < 50; w++) {
+        int16_t *om = s->run.works[w];
+        if (!((uint16_t)om[0] & RE2_OM_ENABLED)) continue;
+        PeReZoneHit ohits[8];
+        const int noh = pe_re_zone_check_object(s->logic, &s->run, &s->progress,
+                                                om[PE_RE_MEMBER_POS_X], om[PE_RE_MEMBER_POS_Z],
+                                                pe_re_facing_of(om[PE_RE_MEMBER_CDIR_Y]),
+                                                om[PE_RE_MEMBER_NFLOOR], s->progress.flags.work, ohits, 8);
+        for (int i = 0; i < noh; i++) {
+            om[PE_RE_MEMBER_AT_SCE_NO] = ohits[i].id;
+            if (ohits[i].sce == PE_RE_ZONE_EVENT || ohits[i].sce == PE_RE_ZONE_FLAG) {
+                char why[8];
+                zone_act(s, s->store, &ohits[i], 0, why, sizeof why);
+            }
+        }
     }
     pe_re_scd_aot_stops_release(&s->progress.flags, &s->run);   /* the door or save below takes over */
     for (int i = 0; i < s->run.naot_on; i++) {             /* aot_on: a zone set off by its script */
@@ -1559,6 +1855,16 @@ int pe_re_session_peek_prompt(const PeReSession *s, double x, double z, PeReFiel
             snprintf(out->label, sizeof out->label, "Terminal");
             snprintf(out->hint, sizeof out->hint, "[X] Access");
             return 1;
+        case PE_RE_ZONE_DRAWER: {
+            const unsigned key_bit = ((unsigned)hit.data[0] | (unsigned)hit.data[1] << 8) & 0x3Fu;
+            const int unlocked = pe_re_flag(&s->progress.flags, PE_RE_FG_KEY, key_bit);
+            out->active = 1;
+            out->kind = PE_RE_PROMPT_EXAMINE;
+            out->zone_id = hit.id;
+            snprintf(out->label, sizeof out->label, "%s", unlocked ? "Drawer" : "Locked Drawer");
+            snprintf(out->hint, sizeof out->hint, "[X] %s", unlocked ? "Open" : "Check");
+            return 1;
+        }
         case PE_RE_ZONE_MESSAGE:
         case PE_RE_ZONE_EVENT:
         case PE_RE_ZONE_FLAG:
