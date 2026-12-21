@@ -78,9 +78,13 @@ typedef struct {
     /* Further clips the host's battle looks up by name (a licker's leap: "leap_start", "leap",
      * "leap_land"), by move; a NULL name ends the list. Never guessed. */
     struct { const char *name; int move; } named[PE_IMP_ENEMY_NAMED];
+    const char *bank; /* optional catalog suffix; move numbers are local to this animation bank */
+    unsigned idle_move_plus_one; /* source idle move + 1; zero leaves it to the guesser */
 } PeImpEnemyMoveHints;
 int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveHints hints);
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id);
+/* Catalog animation for the source combat move numbers, defaulting to /moves. */
+int pe_imp_enemy_moves_id(const char *asset_id, char *out, size_t size);
 int pe_imp_add_enemy_cues(const char *asset_id, const PeImpEnemyCues *cues);
 const PeImpEnemyCues *pe_imp_enemy_cues(const char *asset_id);
 

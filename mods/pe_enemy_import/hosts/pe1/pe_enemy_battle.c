@@ -1327,9 +1327,12 @@ static void pe_land_blow(PeFoe *f, int power) {
     f->hits++;
     f->pending_move = f->move;
     f->pending_frames = PE_HIT_PENDING_STEPS;
-    pe_mod_log(MOD_ID, "battle: %s impact %s frame %d (battle frame %d)",
+    int native_slot = -1;
+    for (int slot = 0; slot < PE_FOES_MAX; ++slot)
+        if (core == &g_BattleEnemySlots[slot].combatant) native_slot = slot;
+    pe_mod_log(MOD_ID, "battle: %s impact %s frame %d (battle frame %d, slot %d)",
                f->resource->pack.name, f->resource->pack.anim[f->anim].name,
-               (int)f->frame, g_BattleFrameCounter);
+               (int)f->frame, g_BattleFrameCounter, native_slot);
 }
 
 /* RE2's poison (ESP_R.C sets it, PLAYER.C runs it): no life when it lands, then 1 of 200 every 30 frames

@@ -1,0 +1,156 @@
+/* CLI of the enemy guess test: rebuild source packs in memory or inspect an
+ * installed pack with exactly the same loader and skinning as combat. */
+static void audit_text(const char *text) {
+    for (; *text; ++text) putchar(*text == '\t' || *text == '\r' || *text == '\n' ? ' ' : *text);
+}
+
+static void audit_header(void) {
+    puts("asset\tname\tclip\tmove\tframes\tfps\thit\tmarked\tmarks\tcontact\tfront\tbest_frame\tbest_contact\t"
+         "top\tbottom\trange\tradius\tadvance\trole_overlap\tstatus\tdetail");
+}
+
+static void audit_status(const char *asset, const char *name, const char *status, const char *detail) {
+    audit_text(asset); putchar('\t'); audit_text(name);
+    for (int i = 0; i < 18; ++i) putchar('\t');
+    audit_text(status); putchar('\t'); audit_text(detail); putchar('\n');
+}
+
+static void audit_pack(const char *asset, const PeEnemyPack *pack) {
+    int16_t (*pose)[3] = malloc((size_t)pack->vertices * sizeof *pose);
+    if (!pose) { audit_status(asset, pack->name, "error", "Unable to allocate posed vertices"); return; }
+    if (!pack->attacks) audit_status(asset, pack->name, "no_attacks", "No pack attack clips; check source rules or profile");
+    const double angle = pack->yaw * 2 * acos(-1.0) / 4096.0;
+    const double fx = -sin(angle), fz = cos(angle);
+    for (int attack = 0; attack < pack->attacks; ++attack) {
+        const PeEnemyAttack *strike = &pack->attack[attack];
+        const PeEnemyAnim *clip = &pack->anim[strike->anim];
+        double best = -1, contact = -1, front = -1;
+        int best_frame = -1, top = 0, bottom = 0, marks = 0, overlap = 0;
+        for (int role = 0; role < PE_ANIM_ROLES; ++role) {
+            if (pack->role[role] < 0) continue;
+            const PeEnemyAnim *other = &pack->anim[pack->role[role]];
+            if (other->frames == clip->frames && !memcmp(other->data, clip->data,
+                (size_t)clip->frames * (3 + 3 * pack->bones) * sizeof *clip->data)) overlap |= 1 << role;
+        }
+        for (int frame = 0; frame < clip->frames; ++frame) {
+            if (clip->event && (clip->event[frame] & PE_ENEMY_EVENT_HIT)) ++marks;
+            if (pe_enemy_pose(pack, strike->anim, frame, pose)) continue;
+            double reach = -1, extent = 0;
+            int ymin = 32767, ymax = -32768;
+            for (int v = 0; v < pack->vertices; ++v) {
+                const double forward = fmax(0, pose[v][0] * fx + pose[v][2] * fz);
+                const int y = pose[v][1];
+                if (forward > extent) extent = forward;
+                if (y >= -PE1_PERSON && y <= 0 && forward > reach) reach = forward;
+                if (y < ymin) ymin = y;
+                if (y > ymax) ymax = y;
+            }
+            if (reach > best) best = reach, best_frame = frame;
+            if (frame == strike->hit) contact = reach, front = extent, top = ymin, bottom = ymax;
+        }
+        audit_text(asset); putchar('\t'); audit_text(pack->name); putchar('\t'); audit_text(clip->name);
+        printf("\t%d\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%d\t%.0f\t%d\t%d\t%d\t%d\t%.0f\t%d\tattack\t\n",
+               strike->move, clip->frames, pack->fps, strike->hit,
+               !!(clip->event && (clip->event[strike->hit] & PE_ENEMY_EVENT_HIT)), marks,
+               contact, front, best_frame, best, top, bottom, strike->range, pack->radius,
+               pe_enemy_attack_advance(pack, attack), overlap);
+    }
+    /* Named leap/grab clips can be driven by source-specific tests rather
+     * than the pack's ordinary hit marker. Make that coverage gap visible. */
+    static const char *const special[] = {"leap", "grab", "finish", "canister", "summon"};
+    for (unsigned i = 0; i < sizeof special / sizeof *special; ++i) {
+        const int anim = pe_enemy_pack_anim(pack, special[i]);
+        if (anim < 0) continue;
+        int listed = 0;
+        for (int a = 0; a < pack->attacks; ++a) listed |= pack->attack[a].anim == anim;
+        if (!listed) audit_status(asset, pack->name, "runtime_clip", special[i]);
+    }
+    free(pose);
+}
+
+static int audit_register(const char *game) {
+    pe_imp_registry_reset();
+    if (pe_imp_add_game(game, game, "Resident Evil") || pe_imp_set_enemy_frame(game, PE_RE_ENEMY_YAW, PE_RE_PERSON)) return -1;
+    if (!strcmp(game, "re1")) return pe_imp_add_reader(&g_re1_emd_ps1) || pe_imp_add_reader(&g_re1_emd_alt_ps1) || pe_imp_add_reader(&g_re1_emd_npc_ps1) || pe_imp_add_reader(&g_re1_monsters_ps1) || pe_imp_set_naming(game, g_re1_naming);
+    if (!strcmp(game, "re2")) return pe_imp_add_reader(&g_re2_emd_ps1) || pe_imp_set_naming(game, g_re2_naming) || pe_re2_enemies_register();
+    if (strcmp(game, "re3")) return -1;
+    if (pe_imp_add_reader(&g_re3_emd_ps1) || pe_imp_add_reader(&g_re3_emd_pc) || pe_imp_set_naming(game, g_re3_naming)) return -1;
+    return pe_re3_enemies_register();
+}
+
+static void audit_source(const char *store, const PeImpAsset *asset, const char *game) {
+    const char *id = asset->id;
+    char why[200] = "", moves[PE_IMP_ID_MAX];
+    if (!pe_imp_enemy_model_allowed(id) || pe_imp_enemy_body(id) == PE_IMP_ENEMY_SCENE) {
+        audit_status(id, asset->name, "scene", "Excluded from ordinary combat by source registry"); return;
+    }
+    PeImpModel model = {0}; PeImpAnimation anim = {0};
+    PeImpEnemyGuess guess;
+    const PeImpEnemyProfile *profile = pe_imp_enemy_for(id);
+    if (profile) snprintf(moves, sizeof moves, "%s:%s", game, profile->moves);
+    else if (pe_imp_enemy_moves_id(id, moves, sizeof moves)) {
+        audit_status(id, asset->name, "error", "Enemy animation ID is too long"); return;
+    }
+    if (pe_imp_fit(store, id, PE_IMP_USE_ENEMY, &model, NULL, why, sizeof why) ||
+        pe_imp_catalog_animation(store, moves, &anim, why, sizeof why)) goto error;
+    if (!profile) {
+        int yaw = 0, scale = 0;
+        pe_imp_enemy_defaults(game, PE1_PERSON, &yaw, &scale);
+        if (pe_imp_enemy_guess_body(&model, &anim, asset->name, moves + strlen(game) + 1, yaw, scale,
+                                     pe_imp_enemy_body(id), pe_imp_enemy_move_hints(id), &guess, why, sizeof why)) goto error;
+        pe_imp_enemy_known_strength(id, &guess.p);
+        profile = &guess.p;
+    }
+    PeEnemyPack pack; PeEnemyBuildInfo info;
+    if (pe_enemy_build(&model, &anim, profile, NULL, 0, id, &pack, &info, why, sizeof why)) goto error;
+    audit_pack(id, &pack);
+    pe_enemy_pack_free(&pack); pe_imp_animation_free(&anim); pe_imp_model_free(&model); return;
+error:
+    audit_status(id, asset->name, "error", why);
+    pe_imp_animation_free(&anim); pe_imp_model_free(&model);
+}
+
+/* Installed profiles may predate a source-specific bank correction. Check
+ * the profile against the registry, which owns the native move numbering. */
+static void audit_installed_bank(const char *folder, const PeEnemyPack *pack) {
+    if (strncmp(pack->source, "re2:", 4) || audit_register("re2")) return;
+    const PeImpEnemyMoveHints hints = pe_imp_enemy_move_hints(pack->source);
+    if (!hints.bank) return;
+    char expected[PE_IMP_ID_MAX], path[1200], why[200] = "", detail[400];
+    if (pe_imp_enemy_moves_id(pack->source, expected, sizeof expected)) return;
+    const int written = snprintf(path, sizeof path, "%s/profile.json", folder);
+    PeImpEnemyGuess profile;
+    if (written < 0 || (size_t)written >= sizeof path || pe_imp_enemy_profile_load(path, &profile, why, sizeof why)) {
+        snprintf(detail, sizeof detail, "Expected combat bank %s; installed profile unavailable", expected);
+        audit_status(pack->source, pack->name, "bank_unverified", detail);
+        return;
+    }
+    if (strcmp(profile.p.moves, expected + 4)) {
+        snprintf(detail, sizeof detail, "Profile uses %s; source combat bank is %s", profile.p.moves, expected);
+        audit_status(pack->source, pack->name, "wrong_bank", detail);
+    }
+}
+
+static int enemy_animation_audit(int argc, char **argv) {
+    audit_header();
+    if (argc == 3 && !strcmp(argv[1], "--audit-pack")) {
+        PeEnemyPack pack; char why[200] = "";
+        if (pe_enemy_pack_load(&pack, argv[2], why, sizeof why)) {
+            audit_status(argv[2], "", "error", why); return 0;
+        }
+        audit_pack(pack.source[0] ? pack.source : argv[2], &pack);
+        audit_installed_bank(argv[2], &pack);
+        pe_enemy_pack_free(&pack); return 0;
+    }
+    if (argc == 4 && !strcmp(argv[1], "--audit-catalog")) {
+        if (audit_register(argv[3])) { fprintf(stderr, "Cannot register source %s\n", argv[3]); return 1; }
+        PeImpAsset *assets = NULL;
+        const int count = pe_imp_catalog_assets(argv[2], argv[3], &assets);
+        if (count < 0) { fprintf(stderr, "Cannot read %s catalog\n", argv[3]); return 1; }
+        for (int i = 0; i < count; ++i)
+            if (!strcmp(assets[i].type, pe_imp_type_name(PE_IMP_MODEL)) && strstr(assets[i].id, ":enemy/"))
+                audit_source(argv[2], &assets[i], argv[3]);
+        free(assets); return 0;
+    }
+    fprintf(stderr, "Usage: --audit-pack DIRECTORY | --audit-catalog STORE re1|re2|re3\n"); return 2;
+}

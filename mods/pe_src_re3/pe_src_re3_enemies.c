@@ -92,3 +92,16 @@ const PeImpEnemyProfile g_re3_drain_deimos = {
     .attack = {{"swipe", 24, 0}, {"rake", 30, 0, 10}},        /* the rake: just after its wind-up (3-8) */
     .speed = 8, .charge = 40, .radius = 260, .stagger = 1,
 };
+
+/* Both the importer and the offline audit use these source profiles. */
+int pe_re3_enemies_register(void) {
+    static const struct { const char *id; const PeImpEnemyProfile *profile; } profiles[] = {
+        {"enemy/nemesis", &g_re3_nemesis}, {"enemy/zombie", &g_re3_zombie},
+        {"enemy/cerberus", &g_re3_cerberus}, {"enemy/hunter_beta", &g_re3_hunter},
+        {"enemy/em22-53", &g_re3_hunter_53}, {"enemy/em22-bb", &g_re3_hunter_bb},
+        {"enemy/spider", &g_re3_spider}, {"enemy/drain_deimos", &g_re3_drain_deimos},
+    };
+    for (unsigned i = 0; i < sizeof profiles / sizeof *profiles; ++i)
+        if (pe_imp_add_enemy("re3", profiles[i].id, profiles[i].profile)) return -1;
+    return 0;
+}

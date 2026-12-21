@@ -114,8 +114,10 @@ int pe_re2_enemies_register(void) {
         {0x27, {.attack = 7, .hurt = N, .walk = 1, .die = 9}},
         {0x28, {.attack = 4, .hurt = 9, .walk = A, .die = 14}},
         {0x29, {.attack = 2, .hurt = N, .walk = A, .die = A}},
-        {0x2a, {.attack = 6, .hurt = 4, .walk = A, .die = 10, .more_attacks = {7, 12, 3},
-                .hurt_back = 9, .hurt_alt = 5, .named = {{"grab", 2}, {"finish", 12}}}},
+        /* Mr. X has a single own pose and the combat motions in sub0.
+         * Using the merged list shifts every combat move by one. */
+        {0x2a, {.attack = 6, .hurt = 4, .walk = 8, .die = 10, .more_attacks = {7, 12, 3},
+                .hurt_back = 9, .hurt_alt = 5, .named = {{"grab", 2}, {"finish", 12}}, .bank = "sub0", .idle_move_plus_one = 1}},
         {0x2b, {.attack = 2, .hurt = 6, .walk = 1, .die = N, .more_attacks = {4, 8, 9}, .hurt_back = 5, .hurt_alt = 7,
                 .named = {{"finish", 10}}}},
         {0x2d, {.attack = 5, .hurt = 4, .walk = N, .die = 4}},

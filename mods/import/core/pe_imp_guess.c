@@ -233,8 +233,12 @@ static void pick_moves(const PeImpMoveLook *look, int moves, PeImpEnemyBody body
             pick[R_ATTACK2 + i] = hints.more_attacks[i];
     if (hints.hurt_back > 0 && hints.hurt_back < moves && look[hints.hurt_back].frames) pick[R_HURT_BACK] = hints.hurt_back;
     if (hints.hurt_alt > 0 && hints.hurt_alt < moves && look[hints.hurt_alt].frames) pick[R_HURT_ALT] = hints.hurt_alt;
+    if (hints.idle_move_plus_one && hints.idle_move_plus_one <= (unsigned)moves &&
+        look[hints.idle_move_plus_one - 1].frames)
+        pick[R_IDLE] = (int)hints.idle_move_plus_one - 1;
+    const int guess_idle = pick[R_IDLE] < 0;
     double best = 1e9;
-    for (int k = 0; k < moves; k++) {                  /* idle (earlier moves win near ties) */
+    for (int k = 0; guess_idle && k < moves; k++) {    /* idle (earlier moves win near ties) */
         const PeImpMoveLook *l = &look[k];
         if (taken(pick, R_COUNT, k) || l->frames < (low_body ? 6 : 10) || l->loop > (low_body ? 0.12 : 0.05) ||
             l->start < (low_body ? 0.35 : 0.6) || l->end < 0.6 * l->start) continue;
