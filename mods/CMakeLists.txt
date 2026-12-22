@@ -247,6 +247,14 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     target_compile_definitions(pe-mod-qol-skip-medicine PRIVATE __psyz PE_MODS=1)
     target_link_libraries(pe-mod-qol-skip-medicine PRIVATE psyz)
     add_test(NAME pe-mod-qol-skip-medicine COMMAND pe-mod-qol-skip-medicine)
+    # Exploration sparkles, with the test's own projection in place of PsyZ's.
+    add_executable(test-mod-hidden-sparkles
+        ${PROJECT_SOURCE_DIR}/tests/pe_mod_hidden_sparkles_test.c
+        pe_qol/pe_hidden_sparkles.c)
+    target_include_directories(test-mod-hidden-sparkles PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol
+        "$<TARGET_PROPERTY:psyz,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_compile_definitions(test-mod-hidden-sparkles PRIVATE __psyz PE_MODS=1)
+    add_test(NAME mod-hidden-sparkles COMMAND test-mod-hidden-sparkles)
 endif()
 
 # Font pictures: the reader, the page writes, and the shipped mods/fonts/ pictures.
