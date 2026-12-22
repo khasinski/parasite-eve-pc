@@ -195,6 +195,8 @@ const PeReGamePack pe_re_game_pack_re2 = {
     .map_key_first = 0x58, .map_keys = 15,                 /* door keys 0x58 to 0x66: 4 bits a mark */
     .melee_item = 0x01,                                    /* the knife */
     .player_names = {"Leon", "Claire"},
+    .player_assets = {"player/leon", "player/claire"},
+    .extra_player_asset = "player/hunk",
     .extra_player = 12, .extra_player_name = "HUNK",
 
     .map_bit = pe_re2_map_bit,

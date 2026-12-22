@@ -2,6 +2,8 @@
 #include "../../pe_re_item_rules.h"
 #include "../../re_host.h"
 #include "pe_re_stage.h"
+#include "pe_re_gear.h"
+#include "../../pe_re_game_pack.h"
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "re_play_api.h"
@@ -16,42 +18,6 @@
 #include "pe1/weapon_list_output.h"
 #include <stdio.h>
 #include <string.h>
-
-/* Rounds a weapon can load (RE2's launcher): the source ammo item, its ammo type and the native PE
- * weapon effect the loaded rounds add (0 none, 9 Heat Bullets, 12 Acid Bullets). The loaded kind is
- * the owned weapon's saved ammo_item. */
-typedef struct {
-    uint16_t item;
-    const char *type;
-    uint8_t effect;
-} ReRound;
-static const ReRound k_re2_launcher_rounds[] = {
-    {0x18, "re2.grenade", 0}, {0x19, "re2.flame", 9}, {0x1A, "re2.acid", 12},
-};
-
-typedef struct {
-    const char *game;
-    uint16_t item, ammo_item;
-    unsigned base;
-    const char *ammo_type;
-    int role;
-    const ReRound *rounds;
-    unsigned nrounds;
-} ReWeapon;
-
-static const ReWeapon weapons[] = {
-    {"re2", 0x05, 0x16, ITEM_SAR, NULL, PE_RE_WEAPON_DEFAULT, NULL, 0},
-    {"re2", 0x07, 0x15, ITEM_M870, NULL, PE_RE_WEAPON_CLOSE_SHOTGUN, NULL, 0},
-    {"re2", 0x09, 0x18, ITEM_M203_5, NULL, PE_RE_WEAPON_GRENADE_SPLASH, k_re2_launcher_rounds,
-     sizeof k_re2_launcher_rounds / sizeof *k_re2_launcher_rounds},
-    {"re2", 0x0C, 0x1D, ITEM_MP5K, "re2.bolts", PE_RE_WEAPON_DEFAULT, NULL, 0},
-    {"re2", 0x0E, 0x1C, ITEM_MP5A5, "re2.spark", PE_RE_WEAPON_SPARK_BEAM, NULL, 0},
-    {"re2", 0x0F, 0x1B, ITEM_MP5K, NULL, PE_RE_WEAPON_DEFAULT, NULL, 0},
-    /* the arrange box's: the Rocket Launcher on PE's, with its Rockets, and the Gatling Gun on PE's
-     * strongest machine gun. Neither has rounds to pick up in RE2. */
-    {"re2", 0x11, 0, ITEM_AT4, "re2.rocket", PE_RE_WEAPON_DEFAULT, NULL, 0},
-    {"re2", 0x12, 0, ITEM_P90, "re2.smg", PE_RE_WEAPON_DEFAULT, NULL, 0},
-};
 
 /* Endless rounds, as RE2 counts them (STATUS.C Tama_ck_i, Tama_decrease_i): the sub-machine gun and
  * the Rocket Launcher when their count is 0xFF (the arrange game's), and the Gatling Gun always
@@ -70,8 +36,9 @@ static int unheld_over;   /* selected() + 1 after a script's Weapon_chg found no
 static int emptied;       /* selected() + 1 after a script's Weapon_chg 0 emptied her hand, else 0 */
 
 static const ReWeapon *lookup(const char *game, uint16_t item) {
-    for (unsigned i = 0; i < sizeof weapons / sizeof *weapons; i++)
-        if (weapons[i].item == item && !strcmp(weapons[i].game, game)) return &weapons[i];
+    const PeRePe1Gear *gear = pe_re_pe1_gear(game);
+    for (unsigned i = 0; gear && i < gear->nweapons; i++)
+        if (gear->weapons[i].item == item) return &gear->weapons[i];
     return NULL;
 }
 
@@ -163,7 +130,7 @@ static int mount(unsigned i, const ReWeapon *rule, unsigned loaded) {
     Inv_SelectActiveList(override);
     if (!record) return 0;
     const int capacity = record->baseStats[2] + record->bonusStats[2];
-    record->ammo = (u16)(loaded == ENDLESS && endless_item(game_id ? game_id : "re2", rule->item, loaded)
+    record->ammo = (u16)(loaded == ENDLESS && endless_item(game_id ? game_id : pe_re_game_pack_first()->game, rule->item, loaded)
                          ? (capacity > 0 ? capacity : 1) : loaded);
     mounted[i] = 0x100 + (int)(record - g_InventoryRuntime.equipment);
     if (progress && progress->weapons[i].item == rule->item) apply_round_effect(i, rule);

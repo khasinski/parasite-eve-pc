@@ -16,6 +16,7 @@
 #include "../../pe_re_tex_slots.h"
 #include "pe_re_stage.h"
 #include "../../pe_re_session.h"
+#include "../../pe_re_game_pack.h"
 #include "../../pe_re_battle.h"
 #include "../../pe_re_card.h"
 #include "../../pe_re_scene_object.h"
@@ -629,6 +630,14 @@ static void climb_source_angles(const int16_t *sample, unsigned bones, int angle
     }
 }
 
+/* The game of the room shown: its id is the part of the room's id before ':' ("" before any room). */
+static const char *room_game(char *out, size_t size) {
+    const char *colon = strchr(s_walk.room_id, ':');
+    const size_t n = colon ? (size_t)(colon - s_walk.room_id) : 0;
+    snprintf(out, size, "%.*s", (int)(n < size ? n : size - 1), s_walk.room_id);
+    return out;
+}
+
 static int retarget_re2_row(const char *asset, unsigned move_index, unsigned player,
                             unsigned expected_frames, PeImpBuf *out_row, unsigned *out_frames) {
     if (!g_PlayerEntity || !g_PlayerEntity->action_data) return 0;
@@ -643,7 +652,12 @@ static int retarget_re2_row(const char *asset, unsigned move_index, unsigned pla
     PeImpFrame idle;
     if (pe_imp_anim_frame(&idle_row, 0, (s16)g_PlayerEntity->anim.parts.integer, &idle)) return 0;
 
-    const char *model_id = player == 12 ? "re2:player/hunk" : player ? "re2:player/claire" : "re2:player/leon";
+    char game[16], model_id[PE_IMP_ID_MAX];
+    const PeReGamePack *pack = pe_re_game_pack(room_game(game, sizeof game));
+    const char *player_asset = !pack ? NULL : pack->extra_player_asset && player == pack->extra_player ?
+                               pack->extra_player_asset : pack->player_assets[player ? 1 : 0];
+    if (!player_asset) return 0;
+    snprintf(model_id, sizeof model_id, "%s:%s", game, player_asset);
     char why[160];
     PeImpModel model = {0};
     PeImpAnimation animation = {0};
@@ -2015,11 +2029,18 @@ static void card_close(void) {
 /* RE2's message font in colour `col`: the left 256 columns of COMMON/DATA/TEX.TIM, where MOJIDISP.C's
  * moji_trans reads the letters (VRAM page 28). TEX.TIM carries the common effects too, so it's imported
  * as "effects/core-palette". ST<n>_FONT.TIM isn't it: that is the kanji page beside it. */
+/* RE2's save screen is shown only for RE2's rooms (pe_re_stage_card_open), so its pictures are RE2's. */
+static const char *card_id(char *out, size_t size, const char *asset) {
+    snprintf(out, size, "re2:%s", asset);
+    return out;
+}
+
 static int card_font(int col, uint8_t **out_rgba, unsigned *out_w, unsigned *out_h) {
     enum { FONT_W = 256 };
+    char id[PE_IMP_ID_MAX];
     uint8_t *p = NULL;
     unsigned w = 0, h = 0;
-    if (!decode_picture("re2:effects/core-palette", 0, 0x1E0 + 2 * col, &p, &w, &h)) return 0;
+    if (!decode_picture(card_id(id, sizeof id, "effects/core-palette"), 0, 0x1E0 + 2 * col, &p, &w, &h)) return 0;
     if (w < FONT_W) {
         free(p);
         return 0;
@@ -2036,7 +2057,8 @@ static int card_art_open(int title, int mark) {
     card_close();
     uint8_t *bg = NULL, *font = NULL;
     unsigned bw = 0, bh = 0, fw = 0, fh = 0;
-    if (!pe_re_stage_title_picture("re2:card/bg", 0, &bg, &bw, &bh) ||
+    char id[PE_IMP_ID_MAX];
+    if (!pe_re_stage_title_picture(card_id(id, sizeof id, "card/bg"), 0, &bg, &bw, &bh) ||
         !card_font(0, &font, &fw, &fh) ||
         !(s_card = calloc(1, sizeof *s_card)) ||
         pe_re_card_art_init(&s_card->art, bg, bw, bh, font, fw, fh)) {
@@ -2483,9 +2505,9 @@ static int field_rig_supported(const PeImpModel *model) {
 
 static void load_field_moves(unsigned kind, const PeImpModel *model) {
     if (!field_rig_supported(model)) return;
-    char id[PE_IMP_ID_MAX], why[160];
+    char id[PE_IMP_ID_MAX], why[160], game[16];
     PeImpAnimation animation = {0};
-    snprintf(id, sizeof id, "re2:enemy/em%02x/moves", kind);
+    snprintf(id, sizeof id, "%s:enemy/em%02x/moves", room_game(game, sizeof game), kind);
     if (pe_imp_catalog_animation(s_store, id, &animation, why, sizeof why)) return;
     if (animation.bones == model->bones) {
         s_field_mesh[kind].moves = animation;
@@ -2508,8 +2530,8 @@ static void load_field_meshes(void) {
         }
         if (s_field_mesh[kind].tried) continue;
         s_field_mesh[kind].tried = 1;
-        char id[PE_IMP_ID_MAX], why[160] = "";
-        snprintf(id, sizeof id, "re2:enemy/em%02x", kind);
+        char id[PE_IMP_ID_MAX], why[160] = "", game[16];
+        snprintf(id, sizeof id, "%s:enemy/em%02x", room_game(game, sizeof game), kind);
         if (pe_imp_catalog_model(s_store, id, model, why, sizeof why)) continue;
         int64_t foot = INT64_MIN;
         unsigned first_page = 16, first_palette = 512;

@@ -20,6 +20,7 @@
  * cameras and collision drawn. The PE room underneath is only a shell: it never hears Cross, and when
  * Parasite Eve loads a room of its own (an event, a warp) the imported room comes back over it once
  * the field is free. */
+#include <ctype.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <math.h>
@@ -35,7 +36,6 @@
 #include "pe_re_tuning.h"
 #include "pe_re_inv.h"
 #include "pe_re_menu.h"
-#include "pe_re2_room_names.h"
 #include "pe_re_objects.h"
 #include "pe_re_reaction.h"
 #include "pe_re_feedback.h"
@@ -1903,11 +1903,17 @@ static void tick_title(void)
     snprintf(s_status, sizeof s_status, "Not playing.");
 }
 
-static void format_re2_hint(const PeReSaved *saved, char *out, size_t n) {
-    const char *who = saved->player ? "CLAIRE" : "LEON";
+/* The title's Continue line: the saved player (in capitals), A or B, and the room's name. */
+static void format_continue_hint(const PeReSaved *saved, char *out, size_t n) {
+    const PeReGame *g = saved->game;
+    const PeReGamePack *pack = g ? pe_re_game_pack(g->game) : NULL;
+    char who[24];
+    snprintf(who, sizeof who, "%s", pe_re_player_name(pack, saved->player ? 1 : 0));
+    for (char *c = who; *c; c++) *c = (char)toupper((unsigned char)*c);
     const char scen = pe_re_flag(&saved->progress.flags, PE_RE_FG_STATUS, 1) ? 'B' : 'A';
-    const char *room_name = pe_re2_room_name(saved->stage, saved->room);
-    if (room_name) {
+    const PeReItemRules *rules = g ? pe_re_item_rules(g->game) : NULL;
+    const char *room_name = rules && rules->room_name ? rules->room_name(saved->stage, saved->room) : NULL;
+    if (room_name && room_name[0]) {
         snprintf(out, n, "%s %c - %s", who, scen, room_name);
     } else {
         snprintf(out, n, "%s %c - ROOM %u-%02X", who, scen, (unsigned)saved->stage + 1, (unsigned)saved->room);
@@ -1934,7 +1940,7 @@ static void sync_title_ui_info(void) {
     PeReSaved saved;
     if (!pe_re_save_decode(s_saved, &saved) && saved.game == title_game()) {
         info.has_continue = 1;
-        format_re2_hint(&saved, info.continue_hint, sizeof info.continue_hint);
+        format_continue_hint(&saved, info.continue_hint, sizeof info.continue_hint);
     }
     pe_re_title_set_resume(&s_title_ui, &info);
 }
