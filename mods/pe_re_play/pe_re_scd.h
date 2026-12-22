@@ -121,6 +121,8 @@ PeReZombieMode pe_re_zombie_mode(unsigned type, int routine);
 #define PE_RE_WORK_ROOM 0x19
 #define PE_RE_WORK_CUT 0x1A
 #define PE_RE_WORK_RANDOM 0x1D                 /* Sce_random: rolled each frame, at room entry and by sce_rnd */
+#define PE_RE_WORK_DEF_EM_SET 0x21             /* Def_em_set, Def_aot_set: -1 as a room is entered */
+#define PE_RE_WORK_DEF_AOT_SET 0x22
 #define PE_RE_WORK_ROOM_OLD 0x1B               /* the room before: room + (stage + 1) * 256 */
 /* The partner's life and poison, which RE2 keeps in SaveData Dummy[0] and Dummy1[1]: outside the 256
  * words the scripts reach (F_atari on), so RE-Play keeps them in two of the work words no script uses
@@ -524,8 +526,8 @@ typedef struct {
     int cut_stale_camera;                      /* with cut_stale: the camera it holds for */
     uint16_t cut_be[PE_RE_CUT_ZONES];          /* cut_be_set: switch zone n (RVD order) on or off, 0x100 | its
                                                 * Be_flg (0: as built) */
-    uint16_t arrived[PE_RE_WORKS];             /* plc_dest's arrival flag (Room_flg bit) plus one per walker, set
-                                                * every frame from the next one until plc_dest / plc_ret again; 0 none.
+    uint16_t arrived[PE_RE_WORKS];             /* plc_dest's arrival flag (Room_flg bit) plus one per walker, to set
+                                                * before the scripts next run (every frame under HOLD_STEP); 0 none.
                                                 * Bit 0 counts: SCE2.C Plc_dest keeps Set_no as given (2-02, 4-09). */
     PeReActorDestination player_dest;
     uint8_t player_row;                        /* the player's row in RE2's walk tables (Id + 0x10); 0 unknown */
@@ -556,6 +558,7 @@ typedef struct {
     uint8_t partner_routine, partner_step, partner_life_u;
     uint8_t partner_timer[2];
     /* ROOT_CK.C's route for her: Root_ck_cnt, and Dest_x and Dest_z once one is set */
+    int8_t partner_flag;                       /* STAT_SUB_PLAYER once the scripts are done: 1 on, -1 off, 0 as it is */
     uint8_t partner_route_cnt, partner_way_set;
     int16_t partner_way[2];
     uint8_t em_model_type[16];                 /* Sce_em_set's Model_type: 0x40 shares the player's own bank (EM_SET.C) */
@@ -634,6 +637,14 @@ typedef struct {
     unsigned count, lost;                      /* lost: distinct calls past the end */
 } PeReEffectAudit;
 void pe_re_scd_effect_audit(PeReEffectAudit *sink);
+
+/* An optional look at the scripts' state right before and after they run, on entering a room and each frame
+ * (tools/re2_trace_diff.py): the room file, the state as the call has it, and Sce.Random_base. NULL: none. */
+typedef struct PeReScdHost PeReScdHost;
+typedef enum { PE_RE_TRACE_ENTER, PE_RE_TRACE_ENTERED, PE_RE_TRACE_FRAME, PE_RE_TRACE_FRAME_DONE } PeReScdTracePoint;
+typedef void (*PeReScdTrace)(PeReScdTracePoint at, const uint8_t *rdt, uint32_t size, const PeReFlags *flags,
+                             const PeReScdHost *host, const PeReScdRun *run, uint32_t random_base);
+void pe_re_scd_trace(PeReScdTrace fn);
 
 /* Layer `i`'s tile this frame: 1 with its blend mode (0 half each, 1 add, 2 subtract, 3 add a quarter)
  * and colour, or 0 when it isn't drawn. */
@@ -765,7 +776,7 @@ int pe_re_scd_room_light(const PeImpRoomLogic *logic, const PeReScdRun *run, int
 void pe_re_light_sample(const PeReRoomLight *light, double x, double y, double z, uint8_t rgb[3]);
 
 /* What the scripts ask of the game. */
-typedef struct {
+struct PeReScdHost {
     int (*has)(void *ctx, uint16_t item);      /* keep_item_ck: the pocket holds it */
     int (*talking)(void *ctx);                 /* wsleeping: a message is still up */
     uint32_t key, key_trg;                     /* the game's key bits held / pressed this frame
@@ -824,7 +835,7 @@ typedef struct {
     /* The shown camera's eye and look-at point (RCUT View_p, View_r). 1 when known; NULL, or 0: a 3D
      * sound plays at full volume on both sides. */
     int (*camera_view)(void *ctx, int32_t eye[3], int32_t target[3]);
-} PeReScdHost;
+};
 
 /* Ask the host again where the body parts that works ride on are (PeReScdHost.part_matrix). Each tick
  * does this before its scripts; a renderer can call it once the frame's poses are set, before it reads

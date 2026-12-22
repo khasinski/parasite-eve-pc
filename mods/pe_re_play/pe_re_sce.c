@@ -1580,6 +1580,7 @@ static VOID Cut_change(ULONG Cut_no)
     r->cut_old = Sce.Cut_old;
     r->camera_old = r->camera;
     r->camera = (int)Cut_no;
+    S.s->flags->work[PE_RE_WORK_CUT] = (int16_t)Cut_no;   // a script may test it in this same frame
     r->bg_drawn = 2, r->bg_camera = (int)Cut_no;
     r->cut_stale = 0;                                   // the switch zones are searched again (Ccut_search)
 }
@@ -1763,7 +1764,8 @@ ULONG Work_set(SCE_TASK* pSce)
     Idx = (INT)(SCHAR)pData[2];
     pSce->Data = pData + 3;
     // HOST: G.pEnemy[0], [1], [Idx + 2], G.Ob_model + Idx and pDwork[Idx] are RE-Play's work slots
-    // 0, 1, 2 + Idx (16 enemies), 18 + Idx (32 objects) and 50 + Idx (14 doors); past those, no work
+    // 0, 1, 2 + Idx (16 enemies), 18 + Idx (32 objects) and 50 + Idx (14 doors); past those, no work.
+    // Enemy -1 is the partner, G.pEnemy[1]: 5-01 moves her that way
     switch (Kind)
     {
     case WORK_TYPE_PLAYER:
@@ -1773,7 +1775,7 @@ ULONG Work_set(SCE_TASK* pSce)
         pSce->pWork = Em_of(1);
         break;
     case WORK_TYPE_ENEMY:
-        pSce->pWork = Idx >= 0 && Idx < 16 ? Em_of(Idx + 2) : Em_none;
+        pSce->pWork = Idx >= -1 && Idx < 16 ? Em_of(Idx + 2) : Em_none;
         break;
     case WORK_TYPE_OBJECT:
         pSce->pWork = Idx >= 0 && Idx < 32 ? Em_of(Idx + 18) : Em_none;
@@ -2327,7 +2329,7 @@ static ULONG Se_on(SCE_TASK* pSce)
     switch (p[4]) {
     case WORK_TYPE_PLAYER: w = Em_of(0); break;
     case WORK_TYPE_SUB_PLAYER: w = Em_of(1); break;
-    case WORK_TYPE_ENEMY: if (no < 16) w = Em_of(2 + no); break;
+    case WORK_TYPE_ENEMY: if (no < 16 || no == 0xFF) w = Em_of(2 + (SCHAR)no); break;   // -1: the partner
     case WORK_TYPE_OBJECT: if (no < 32) w = Em_of(18 + no); break;
     }
     Em_load(w);

@@ -1244,7 +1244,10 @@ static void test_partner_walk(void) {
     CHECK(a && a->kind == 0x48 && a->direct && a->clip_bank == PE_RE_CLIP_SUB0 && a->move == 0 && a->loop);
     int ticks = 0;
     for (; ticks < 400 && run.partner_dest.moving; ticks++) pe_re_scd_tick(room, &flags, NULL, &run);
-    CHECK(ticks < 400 && abs(run.works[1][PE_RE_MEMBER_POS_X] - 1000) < 100 && run.arrived[1] == 0x11);
+    CHECK(ticks < 400 && abs(run.works[1][PE_RE_MEMBER_POS_X] - 1000) < 100 && pe_re_flag(&flags, 5, 0x10));
+    pe_re_flag_set(&flags, 5, 0x10, 0);                       /* a script clears it: it stays off (Spl_sce04 sets it once) */
+    pe_re_scd_tick(room, &flags, NULL, &run);
+    CHECK(!pe_re_flag(&flags, 5, 0x10));
     n = pe_re_scd_scene_actors(&run, actors, 17);
     a = find_actor(actors, n, 0xFF);
     CHECK(a && a->clip_bank == PE_RE_CLIP_SUB0 && a->move == 2);   /* Spl_sce06's idle */
@@ -1254,7 +1257,9 @@ static void test_partner_walk(void) {
     /* A later visit to Claire 2-1B can run the partner's walk with no
      * visible actor. The next script waits for free flag 0x21. */
     const uint8_t hidden[] = {
-        0x2e, 2, 0, 0x40, 0, 5, 0x21, 0xe8, 0x03, 0, 0
+        0x2e, 2, 0, 0x40, 0, 5, 0x21, 0xe8, 0x03, 0, 0,
+        0x0f, 4, 8, 0, 0x21, 5, 0x21, 0, 0x02, 0, 0x10, 0,         /* wait for it */
+        0x22, 4, 0x34, 1
     };
     room = script_room(hidden, sizeof hidden);
     CHECK(room);
@@ -1263,7 +1268,7 @@ static void test_partner_walk(void) {
     pe_re_scd_run(room, &flags, NULL, &run);
     CHECK(run.partner_dest.moving && !run.works[1][0]);
     for (ticks = 0; ticks < 400 && run.partner_dest.moving; ticks++) pe_re_scd_tick(room, &flags, NULL, &run);
-    CHECK(ticks < 400 && run.arrived[1] == 0x22 && !run.works[1][0]);
+    CHECK(ticks < 400 && pe_re_flag(&flags, 4, 0x34) && !run.works[1][0]);
     free(room);
     printf("ok: the partner walks on plc_dest\n");
 }
@@ -1289,6 +1294,74 @@ static void test_plc_rot_stop(void) {
     CHECK(run.actor_stopped[1] && pe_re_flag(&flags, 4, 0x30));
     free(room);
     printf("ok: Plc_rot and Plc_stop as SCE2.C\n");
+}
+
+/* What tools/re2_trace_diff.py found: SCE1.C Cut_chg_main stores Cut_no at once, so a test of it in the same
+ * frame sees the new camera, and SCE0.C Sce_work_clr_set puts Def_em_set and Def_aot_set at -1. */
+static void test_cut_no_at_once(void) {
+    static const uint8_t code[] = {
+        0x29, 5,                                                    /* Cut_chg 5 */
+        0x06, 0, 12, 0,                                             /* if */
+        0x23, 0, PE_RE_WORK_CUT, 0, 5, 0,                           /* Cut_no is 5 */
+        0x22, 4, 0x31, 1,                                           /* then on */
+        0x08, 0,
+        0x2A,                                                       /* Cut_old */
+        0x06, 0, 12, 0, 0x23, 0, PE_RE_WORK_CUT, 0, 2, 0, 0x22, 4, 0x32, 1, 0x08, 0,   /* back on 2 */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    flags.work[PE_RE_WORK_CUT] = 2;
+    static PeReScdRun run;
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(pe_re_flag(&flags, 4, 0x31) && pe_re_flag(&flags, 4, 0x32) && run.camera == 2);
+    CHECK(flags.work[PE_RE_WORK_DEF_EM_SET] == -1 && flags.work[PE_RE_WORK_DEF_AOT_SET] == -1);
+    free(room);
+    printf("ok: a script sees its own camera change at once\n");
+}
+
+/* The scene's Sherry takes STAT_SUB_PLAYER off in her own first move, after the scripts (SPL.C Spl_Init), so
+ * Claire's 4-0A still finds a partner to place when it asks in the same frame. */
+static void test_partner_flag_after_scripts(void) {
+    static const uint8_t code[] = {
+        0x22, 1, 3, 1,                                              /* she has a partner */
+        0x44, 0, 0xff, 0x45, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0x0c, 0, 0, 0, 0,   /* the scene's Sherry */
+        0x06, 0, 28, 0, 0x21, 1, 3, 1,                              /* if she has one still */
+        0x44, 0, 0xff, 0x45, 0, 4, 1, 0, 0, 0xff, 0xe8, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* the Sherry who follows */
+        0x08, 0,
+    };
+    for (int follower = 0; follower < 2; follower++) {
+        PeImpRoomLogic *room = script_room(code, follower ? sizeof code : 26);
+        CHECK(room);
+        if (!room) return;
+        PeReFlags flags = {0};
+        static PeReScdRun run;
+        pe_re_scd_run(room, &flags, NULL, &run);
+        CHECK(pe_re_flag(&flags, PE_RE_FG_STATUS, 3) == follower);
+        CHECK(run.works[1][PE_RE_MEMBER_ROUTINE0] == (follower ? 1 : 4) && run.works[1][PE_RE_MEMBER_POS_X] == (follower ? 1000 : 0));
+        free(room);
+    }
+    printf("ok: a placed partner's flag changes after the scripts\n");
+}
+
+/* Work_set's enemy number is signed and counts from G.pEnemy[2], so enemy -1 is the partner: how 5-01 moves
+ * whoever it has just placed. */
+static void test_partner_as_enemy(void) {
+    static const uint8_t code[] = {
+        0x44, 0, 0xff, 0x41, 0, 4, 0, 0, 0, 0xff, 0xe8, 3, 0, 0, 0xd0, 7, 0, 0, 0, 0, 0, 0,   /* placed at 1000, 2000 */
+        0x2e, 3, 0xff,                                              /* Work_set enemy -1 */
+        0x32, 0, 0x54, 0x33, 0, 0, 0xaa, 0xb0,                      /* Pos_set 13140, 0, -20310 */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    PeReFlags flags = {0};
+    static PeReScdRun run;
+    pe_re_scd_run(room, &flags, NULL, &run);
+    CHECK(run.works[1][PE_RE_MEMBER_POS_X] == 13140 && run.works[1][PE_RE_MEMBER_POS_Z] == -20310);
+    free(room);
+    printf("ok: enemy -1 is the partner\n");
 }
 
 /* MOVIE.C: which presses skip a movie, the chained skip, and the picture after it. */
@@ -6229,6 +6302,9 @@ int main(int argc, char **argv) {
     test_cut_chg_keeps_picture();
     test_movie_rules();
     test_plc_rot_stop();
+    test_cut_no_at_once();
+    test_partner_flag_after_scripts();
+    test_partner_as_enemy();
     test_background_scroll();
     test_cutscene_turn();
     test_person_walk_clips();

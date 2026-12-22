@@ -185,12 +185,13 @@ static uint32_t proc_start(const Vm *vm, int script, unsigned proc) {
     return a < len ? off + a : 0;
 }
 
-/* work_set's object (WORK_TYPE_*: 1 player, 2 partner, 3 enemy n, 4 scene object n, 5 door n) */
+/* work_set's object (WORK_TYPE_*: 1 player, 2 partner, 3 enemy n, 4 scene object n, 5 door n). Enemy n is
+ * G.pEnemy[n + 2], so enemy -1 is the partner */
 static int work_slot(unsigned kind, int n) {
     switch (kind) {
     case 1: return 0;
     case 2: return 1;
-    case 3: return n >= 0 && n < 16 ? 2 + n : -1;
+    case 3: return n >= -1 && n < 16 ? 2 + n : -1;
     case 4: return n >= 0 && n < 32 ? 18 + n : -1;
     case 5: return n >= 0 && n < 14 ? 50 + n : -1;
     default: return -1;
@@ -1160,7 +1161,7 @@ static void sce_place(void *ctx, const uint8_t *ins, uint32_t at) {
         if (k == r->nenemy) r->nenemy++;
     }
     /* Em_no + 2 is the work (G.pEnemy): -1 is the partner's (Ada, Sherry, Ben...), 0 up the enemies' */
-    const int slot = (int8_t)ins[2] == -1 ? 1 : work_slot(3, (int8_t)ins[2]);
+    const int slot = work_slot(3, (int8_t)ins[2]);
     if (slot == 1) {
         int16_t *w = r->works[1];
         memset(w, 0, sizeof r->works[1]);
@@ -1172,13 +1173,15 @@ static void sce_place(void *ctx, const uint8_t *ins, uint32_t at) {
         em_set_work(w, ins);
         /* SPL.C Spl_Init: Type 0x400 makes it the following partner (Routine_0 1, STAT_SUB_PLAYER on, its
          * life from Dummy[0]); else it's the scene's (Routine 4 / 6, Spl_sce06), and Ada, Sherry and
-         * their other forms (0x41, 0x43, 0x45, 0x4F) take STAT_SUB_PLAYER off. Either way it stands in
+         * their other forms (0x41, 0x43, 0x45, 0x4F) take STAT_SUB_PLAYER off, but only in its first move
+         * (partner_first_move): Claire's 4-0A places the scene's Sherry in one script, then asks whether
+         * she has a partner in the next and places the one that follows. Either way it stands in
          * its idle loop (sub bank move 2) until its routine or a script moves it. */
         const int follows = (uint16_t)w[PE_RE_MEMBER_TYPE] & 0x400;
         w[PE_RE_MEMBER_ROUTINE0] = follows ? 1 : 4, w[PE_RE_MEMBER_ROUTINE1] = follows ? 0 : 6;
-        if (follows) pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 1);
+        if (follows) r->partner_flag = 1;
         else if (ins[3] == 0x41 || ins[3] == 0x43 || ins[3] == 0x45 || ins[3] == 0x4F)
-            pe_re_flag_set(vm->flags, PE_RE_FG_STATUS, 3, 0);
+            r->partner_flag = -1;
         r->partner_routine = r->partner_step = r->partner_life_u = 0;
         /* a new ENEMY_WORK: no Dest yet, and Root_ck_cnt is its work number (1) & 7, so her first
          * route frame already looks the route up (0 would wait out a whole count of 7) */
@@ -1278,7 +1281,6 @@ static void sce_motion(void *ctx, const PeReSceMotion *m) {
             else if (partner && id < 0x10) retail_walk(dest, id + 0x10);
             r->arrived[work] = 0;
             r->actor_stopped[work] = 0;
-            pe_re_flag_set(vm->flags, 5, m->set_flg_no, 0);
             if (clip && clip->direct) *clip = (PeReSceneMotion){0};
             if (clip && dest->retail) *clip = walk_clip(dest->mode);   /* Spl_sce04-09: the walk, or 07/08's back step */
             if (work == 0) r->pl_motion[0] = (PeReSceneMotion){0};
@@ -1401,6 +1403,19 @@ float pe_re_scd_effect_gain(const PeReScdRun *run) {
     return run && run->se_scaled ? run->se_percent / 100.0f : 1.0f;
 }
 
+static PeReScdTrace s_trace;
+void pe_re_scd_trace(PeReScdTrace fn) { s_trace = fn; }
+/* The partner placed this frame moves for the first time once the scripts are done (GAME.C: Sce_scheduler, then
+ * the enemies): Spl_Init's STAT_SUB_PLAYER */
+static void partner_first_move(PeReFlags *flags, PeReScdRun *run) {
+    if (run->partner_flag) pe_re_flag_set(flags, PE_RE_FG_STATUS, 3, run->partner_flag > 0);
+    run->partner_flag = 0;
+}
+
+static void trace(const Vm *vm, PeReScdTracePoint at) {
+    if (s_trace) s_trace(at, vm->rdt, vm->size, vm->flags, vm->host, vm->run, s_random_base);
+}
+
 void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *out) {
     Vm vm;
     memset(out, 0, sizeof *out);
@@ -1426,12 +1441,16 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
         if (b != 14) pe_re_flag_set(flags, PE_RE_FG_STATUS, 31 - b, 0);
     /* System_flg isn't in the save: the US game sets this at boot and never clears it */
     pe_re_flag_set(flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ALT_DATA_SET, 1);
+    trace(&vm, PE_RE_TRACE_ENTER);
     roll_random(flags);
     work_clr(flags);
+    flags->work[PE_RE_WORK_DEF_EM_SET] = flags->work[PE_RE_WORK_DEF_AOT_SET] = -1;   /* Sce_work_clr_set */
     task_start(&out->task[0], proc_start(&vm, 0, 0));      /* Event_exec(0, 0) on the init script */
     out->task[0].proc = -1;
     task_start(&out->task[1], proc_start(&vm, 1, 0));      /* Event_exec(1, 0) on the main script */
     schedule(&vm);
+    trace(&vm, PE_RE_TRACE_ENTERED);
+    partner_first_move(flags, out);
     color_init(out);
     esp_move(&vm);
     out->cut_stale = 0;                                    /* GAME.C: Cut_check(1) after Set_room finds the */
@@ -3301,8 +3320,8 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     const int enemies_stopped = pe_re_flag(flags, PE_RE_FG_STOP, 31 - 29);
     if (!enemies_stopped) step_enemy_destinations(run);
     for (int a = 0; a < PE_RE_LOOK_ACTORS; a++) pe_re_scd_neck_step(run, a);   /* the works' moves turn their heads */
-    for (int w = 0; w < PE_RE_WORKS; w++)                  /* repeat arrival flags until that actor gets a new order */
-        if (run->arrived[w]) pe_re_flag_set(flags, 5, run->arrived[w] - 1, 1);   /* set again after each frame's clear */
+    for (int w = 0; w < PE_RE_WORKS; w++)                  /* who arrived: again only while no script has run since */
+        if (run->arrived[w]) pe_re_flag_set(flags, 5, run->arrived[w] - 1, 1);
     {
         const PeReGame *game = l ? pe_re_game_imported_as(l->game) : NULL;
         if (!enemies_stopped) enemy_standins(run, flags, host, pe_re_reach_rules(game ? game->game : NULL));
@@ -3312,11 +3331,17 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     /* SCE0.C Sce_scheduler runs nothing while STOP_ROOM_TRANS (bit 25) is on. Here only while a message
      * holds it, so a stop the engine would clear elsewhere can't leave the scripts stopped for good. */
     if (!(run->stop_held && pe_re_flag(flags, PE_RE_FG_STOP, PE_RE_STOP_EVENTS))) {
+        trace(&vm, PE_RE_TRACE_FRAME);
+        /* SPL_SCE.C sets Set_flg_no once, as the walk ends, and each frame only under HOLD_STEP */
+        for (int w = 0; w < PE_RE_WORKS; w++)
+            if (!(run->works[w][PE_RE_MEMBER_SCE_FLAGS] & 4)) run->arrived[w] = 0;
         roll_random(flags);                                /* Sce_scheduler rolls it first */
         /* Event_exec(0, 1) normally restarts the every-frame handler. Finish a
          * handler interrupted by a movie before restarting it next frame. */
         exec_task(&vm, 0, 1);
         schedule(&vm);
+        trace(&vm, PE_RE_TRACE_FRAME_DONE);
+        partner_first_move(flags, run);
     }
     player_wade(&vm);                                      /* the player's move, before Esp_move */
     esp_move(&vm);                                         /* MAIN.C: Esp_move every frame */
@@ -3951,7 +3976,7 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
             if (no >= PE_RE_ENEMIES_MAX || !run->works[2 + no][0] || run->em_dead[no]) continue;
         } else if (kind == 3) {
             const int slot = work_slot(3, (int8_t)no);
-            if (slot < 0 || !run->works[slot][0] || run->em_dead[no]) continue;
+            if (slot < 0 || !run->works[slot][0] || (slot >= 2 && run->em_dead[slot - 2])) continue;
         } else if (esp_follows(kind, no)) {                /* the player's, the partner's, or their body's */
             const int16_t *work = run->works[(kind & 0xe0) == 0xa0 || kind == 2 ? 1 : 0];
             const double yaw = work[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
