@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pe_re_session.h"
+#include "pe_re_computer.h"
 #include "pe_re2_room_names.h"
 #include "pe_re_sce.h"
 #include "pe_re_zone.h"
@@ -1302,36 +1303,21 @@ int pe_re_session_answer(PeReSession *s, int answer) {
     return 0;
 }
 
-/* RE2's computers are engine code (PC_EVENT.C), not room scripts. The main hall's (Computer200,
- * room 2-00): its door-lock service releases the hall's side doors with the Blue Card (item 0x35),
- * setting Common flag 0x46 and taking the card; the room's script then opens the doors. */
-#define RE2_BLUE_CARD 0x35
-#define RE2_COMMON_FLAGS 4
-#define RE2_HALL_DOORS_RELEASED 0x46
-
-static int main_hall(const PeReSession *s) {
-    return s->game && !strcmp(s->game->game, "re2") && s->stage == 1 && s->room == 0;
-}
-
-PeReComputer pe_re_session_computer(PeReSession *s, int use) {
-    s->said[0] = 0;
-    if (!main_hall(s)) {
+/* A computer zone handed to the mod: the game's computer rules run it (pe_re_computer.c). */
+static PeReComputer computer(PeReSession *s, int use, const char *typed) {
+    const PeReComputerRules *r = pe_re_computer_rules(s->game ? s->game->game : NULL);
+    s->said[0] = 0, s->type_max = 0;
+    if (!r || s->zone.sce != PE_RE_ZONE_WINDOWS) {
         snprintf(s->said, sizeof s->said, "The computer doesn't respond.");
         return PE_RE_COMPUTER_SAID;
     }
-    if (pe_re_flag(&s->progress.flags, RE2_COMMON_FLAGS, RE2_HALL_DOORS_RELEASED)) {
-        snprintf(s->said, sizeof s->said, "Door lock service: the hall's side doors are released.");
-        return PE_RE_COMPUTER_SAID;
-    }
-    if (!pe_re_has(&s->progress, RE2_BLUE_CARD)) {
-        snprintf(s->said, sizeof s->said, "Door lock service: the hall's side doors are locked. A card key releases them.");
-        return PE_RE_COMPUTER_SAID;
-    }
-    if (!use) return PE_RE_COMPUTER_ASK;                   /* "Use the Blue Card?" is the mod's to ask */
-    pe_re_flag_set(&s->progress.flags, RE2_COMMON_FLAGS, RE2_HALL_DOORS_RELEASED, 1);
-    pe_re_lose(&s->progress, RE2_BLUE_CARD, 0);
-    snprintf(s->said, sizeof s->said, "Door lock service: the hall's side doors are released.");
-    return PE_RE_COMPUTER_DONE;
+    return r->run(s, s->zone.data, use, typed);
+}
+
+PeReComputer pe_re_session_computer(PeReSession *s, int use) { return computer(s, use, NULL); }
+
+PeReComputer pe_re_session_computer_typed(PeReSession *s, const char *typed) {
+    return computer(s, 0, typed ? typed : "");
 }
 
 /* RE2's key-item pairs (item numbers as in its ItemTable): the halves of the Jaguar Stone, and the C4

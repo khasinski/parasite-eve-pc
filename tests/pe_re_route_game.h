@@ -41,6 +41,8 @@ typedef struct PeReRouteGame {
     /* A computer zone was handed over here: the item its question wants (fetched from the item box
      * when not held), or -1. */
     int (*computer_item)(const PeReSession *s);
+    /* The word a computer zone asks for (the one its notes in the game give), or NULL. */
+    const char *(*computer_word)(const PeReSession *s);
     /* The item a save uses up (an ink ribbon), 0 for none. */
     unsigned save_item;
     /* Is `item` worth a pocket slot on the way (keys, story items)? The save item is handled apart. */

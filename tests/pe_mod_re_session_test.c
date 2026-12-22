@@ -1607,6 +1607,45 @@ static PeImpRoomLogic *script_room_text(const uint8_t *code, size_t n, const cha
 /* MOJIDISP.C Branch_disp: a room message with a choice code asks; the scripts wait (Wsleeping) until
  * the player answers, and read the answer from Mess_flg's low nibble (flag group 11, its bit 31 the
  * nibble's bit 0). A game with no answer lists shows the question as a message, as before. */
+/* Computers by the zone's window number (data[0] & 3, as RE2's Sce_Windows): the door lock service takes
+ * the Blue Card; the lab's staff registry takes GUEST, then finishes the next time; other numbers and
+ * games with no computers say they don't respond. */
+static void test_room_computers(void) {
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.zone.sce = PE_RE_ZONE_WINDOWS;
+    s.zone.data[0] = 0x10;                                         /* computer 0 on camera 1 */
+    CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_SAID && strstr(s.said, "locked"));
+    CHECK(pe_re_give(&s.progress, 0x35, 1) == 0 || pe_re_has(&s.progress, 0x35));
+    CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_ASK && strstr(s.said, "Blue Card"));
+    CHECK(!pe_re_flag(&s.progress.flags, 4, 0x46));                /* asking changes nothing */
+    CHECK(pe_re_session_computer(&s, 1) == PE_RE_COMPUTER_DONE && pe_re_flag(&s.progress.flags, 4, 0x46));
+    CHECK(!pe_re_has(&s.progress, 0x35));
+    CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_SAID && strstr(s.said, "released"));
+
+    s.zone.data[0] = 0x21, s.zone.data[2] = 6;                     /* computer 1, the lab's registry */
+    CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_TYPE && s.type_max == 8 && strstr(s.said, "user name"));
+    CHECK(pe_re_session_computer_typed(&s, "LEON") == PE_RE_COMPUTER_TYPE && strstr(s.said, "database"));
+    CHECK(pe_re_session_computer_typed(&s, "guest") == PE_RE_COMPUTER_TYPE);   /* as typed: the game's keys are capitals */
+    CHECK(pe_re_session_computer_typed(&s, NULL) == PE_RE_COMPUTER_TYPE);
+    CHECK(!pe_re_flag(&s.progress.flags, 4, 0x5B) && !pe_re_flag(&s.progress.flags, 1, 22));
+    CHECK(pe_re_session_computer_typed(&s, "GUEST") == PE_RE_COMPUTER_DONE && strstr(s.said, "fingerprint"));
+    CHECK(pe_re_flag(&s.progress.flags, 4, 0x5B) && pe_re_flag(&s.progress.flags, 1, 22));   /* STAT_GUEST_REG */
+    CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_SAID && strstr(s.said, "24 hours"));
+    CHECK(!pe_re_flag(&s.progress.flags, 1, 22) && pe_re_flag(&s.progress.flags, 4, 0x5B));
+    CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_TYPE);  /* registered: it asks for a name again */
+
+    s.zone.data[0] = 0x02;                                         /* no computer 2 in RE2 */
+    CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_SAID && strstr(s.said, "doesn't respond"));
+    static PeReGame other;
+    other = *pe_re_game_named("re2"), other.game = "no-computers";
+    s.game = &other, s.zone.data[0] = 0;
+    CHECK(pe_re_session_computer(&s, 1) == PE_RE_COMPUTER_SAID && strstr(s.said, "doesn't respond"));
+    s.game = pe_re_game_named("re2"), s.zone.sce = PE_RE_ZONE_ITEMBOX;     /* not a computer zone */
+    CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_SAID && strstr(s.said, "doesn't respond"));
+}
+
 static void test_room_question(void) {
     static const uint8_t code[] = {
         0x2b, 0, 1, 0, 0, 0,                                       /* message 1, no stop bits */
@@ -5238,6 +5277,7 @@ int main(int argc, char **argv) {
     test_item_models();
     test_message_stop();
     test_room_question();
+    test_room_computers();
     test_room_se_waves();
     test_bgm_control_bytes();
     test_partner_held();

@@ -923,13 +923,13 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-aya-bodies PRIVATE import/core import/targets/pe1 pe_wardrobe)
     pe_feature_test(re-battle ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_battle_test.c
         pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c pe_re_play/pe_re_tuning.c
-        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c
+        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
     # Pursuit and joining against real collision: furniture, a locked door, floors, a full room (T1-5).
     pe_feature_test(re-crowd ${PROJECT_SOURCE_DIR}/tests/pe_re_crowd_test.c
         pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c pe_re_play/pe_re_tuning.c
-        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c
+        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-mod-re-crowd PRIVATE host import/core pe_re_play)
     # RE2's effect pool and move routines (pe_re_esp.c, from ESP.C and ESP_R.C) against a made-up effect.
@@ -983,7 +983,7 @@ if(BUILD_TESTING)
     add_test(NAME mod-re-config COMMAND test-re-config)
     # Portable item rules provider and transactional inventory facade (Phase A, host-free).
     add_executable(test-mod-re-inv ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_inv_test.c
-        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c
         pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
@@ -993,7 +993,7 @@ if(BUILD_TESTING)
     # RE-Play's save section against frozen images of every save version (tests/pe_re_save_fixtures.h,
     # tools/re_play_save_fixtures.py): decode, upgrade, save again, refusals, random damage. Host-free.
     add_executable(test-re-save ${PROJECT_SOURCE_DIR}/tests/pe_re_save_test.c
-        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c
         pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
@@ -1003,7 +1003,7 @@ if(BUILD_TESTING)
     add_test(NAME mod-re-save COMMAND test-re-save)
     # The sound audit: clip checks, the decoder's stop at a loop end, effect tables, a made-up import (T0-4).
     add_executable(test-re-audio ${PROJECT_SOURCE_DIR}/tests/pe_re_audio_test.c pe_re_play/pe_re_audio.c
-        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c
         pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
@@ -1012,7 +1012,7 @@ if(BUILD_TESTING)
     add_test(NAME mod-re-audio COMMAND test-re-audio)
     # The same audit over an imported store: pe-re-audio-audit <store> [game] (exit 0 clean, 1 findings).
     add_executable(pe-re-audio-audit ${PROJECT_SOURCE_DIR}/tools/re_play_audio_audit.c pe_re_play/pe_re_audio.c
-        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c
         pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_door.c
@@ -1033,7 +1033,7 @@ if(BUILD_TESTING)
     # Portable menu controller, UI snapshot, and paginated text-dialogue fallback (Phase B, host-free).
     add_executable(test-mod-re-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_menu_test.c
         pe_re_play/pe_re_menu.c pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c
-        pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c
+        pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c
         pe_re_play/pe_re_scd.c pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c
         pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)

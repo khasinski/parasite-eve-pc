@@ -787,7 +787,7 @@ static void text_enemy_movement(char *out, unsigned size) {
 }
 
 /* ---- the pocket and the item box ---- */
-enum { PICK_NONE, PICK_MENU, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR, PICK_QUESTION };
+enum { PICK_NONE, PICK_MENU, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR, PICK_QUESTION, PICK_WORD };
 /* A typewriter save: the ribbon is used when she says yes; PE's own save screen opens on the next
  * free frame (as its save phones' script opcode opens it); backing out without a save gives the
  * ribbon back once the room is up again. */
@@ -803,6 +803,31 @@ static void say_or_ask(void) {
     if (re_host()->choose(s_session.said, q->answer, q->count, 0)) { s_pick = PICK_QUESTION; return; }
     pe_toast(s_session.said);
     pe_re_session_answer(&s_session, 0);
+}
+
+/* A word a computer asks for (PE_RE_COMPUTER_TYPE), typed on a keyboard drawn with the host's chooser:
+ * a letter or digit at a time, Delete takes one back, Enter gives it to the computer; backing out
+ * leaves the computer as it was. */
+enum { WORD_KEYS_TYPED = 36, WORD_KEY_DELETE = 36, WORD_KEY_ENTER = 37, WORD_KEYS = 38 };
+static char s_word[24];
+static int s_word_key;
+static void ask_word(void) {
+    static char keys[WORD_KEYS_TYPED][2];
+    static const char *labels[WORD_KEYS];
+    for (int i = 0; i < WORD_KEYS_TYPED; i++)
+        keys[i][0] = (char)(i < 26 ? 'A' + i : '0' + i - 26), keys[i][1] = 0, labels[i] = keys[i];
+    labels[WORD_KEY_DELETE] = "Delete", labels[WORD_KEY_ENTER] = "Enter";
+    char title[sizeof s_session.said + sizeof s_word + 4];
+    snprintf(title, sizeof title, "%s\n> %s", s_session.said, s_word);
+    if (re_host()->choose(title, labels, WORD_KEYS, s_word_key)) { s_pick = PICK_WORD; return; }
+    say(s_session.said);                                    /* no box to type in: it only says so */
+}
+/* What a computer did: said, asks to use an item, or asks for a word. */
+static void computer_said(PeReComputer c) {
+    static const char *const yes_no[2] = {"Yes", "No"};
+    if (c == PE_RE_COMPUTER_TYPE) { s_word[0] = 0, s_word_key = 0; ask_word(); }
+    else if (c == PE_RE_COMPUTER_ASK) { if (re_host()->choose(s_session.said, yes_no, 2, 0)) s_pick = PICK_COMPUTER; }
+    else say(s_session.said);
 }
 
 static int prepare_boss(uint8_t slot) {
@@ -1051,12 +1076,9 @@ static void open_item_box(int at) {
 static void zone_handed(void) {
     switch (s_session.zone.sce) {
     case PE_RE_ZONE_STATUS: open_pocket(); break;
-    case PE_RE_ZONE_WINDOWS: {                       /* a computer: says, or asks to use a card */
-        static const char *const yes_no[2] = {"Yes", "No"};
-        if (pe_re_session_computer(&s_session, 0) != PE_RE_COMPUTER_ASK) say(s_session.said);
-        else if (re_host()->choose("Use the Blue Card?", yes_no, 2, 0)) s_pick = PICK_COMPUTER;
+    case PE_RE_ZONE_WINDOWS:                         /* a computer: says, asks to use a card or for a word */
+        computer_said(pe_re_session_computer(&s_session, 0));
         break;
-    }
     case PE_RE_ZONE_ITEMBOX: open_item_box(0); break;
     case PE_RE_ZONE_SAVE: {
         static const char *const yes_no[2] = {"Yes", "No"};
@@ -1187,6 +1209,17 @@ static void picked(void) {
     if (mode == PICK_QUESTION) {                            /* the game takes no cancel: ask again */
         if (c >= 0 && !pe_re_session_answer(&s_session, c)) return;
         say_or_ask();
+        return;
+    }
+    if (mode == PICK_WORD) {
+        if (c < 0) return;                                  /* backed out: the computer is left */
+        const size_t n = strlen(s_word);
+        if (c == WORD_KEY_ENTER) { s_word_key = 0; computer_said(pe_re_session_computer_typed(&s_session, s_word)); return; }
+        if (c == WORD_KEY_DELETE) { if (n) s_word[n - 1] = 0; }
+        else if (c < WORD_KEYS_TYPED && n + 1 < sizeof s_word && (int)n < s_session.type_max)
+            s_word[n] = (char)(c < 26 ? 'A' + c : '0' + c - 26), s_word[n + 1] = 0;
+        s_word_key = c;
+        ask_word();
         return;
     }
     if (c < 0) return;                                      /* backed out */

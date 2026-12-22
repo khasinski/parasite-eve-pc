@@ -116,6 +116,7 @@ typedef struct {
     PeReRoute route[16];              /* the same slots; not saved */
     unsigned route_searches;          /* searches left this update */
     char said[200];                   /* the last thing to tell the player ("" if nothing) */
+    int type_max;                     /* with PE_RE_COMPUTER_TYPE: the longest word the computer takes */
     PeReQuestion question;            /* with PE_RE_SAID: `said` asks this, and the scripts wait for the answer */
     PeImpDoor door;                   /* the last door taken (for its transition) */
     int (*talking)(void);             /* a message is up (scripts' wsleeping waits on it); NULL: never */
@@ -296,11 +297,14 @@ PeReChange pe_re_session_use(PeReSession *s, uint16_t item);
  * either not held). pe_re_combined only says what the pair makes. */
 uint16_t pe_re_combined(const PeReSession *s, uint16_t a, uint16_t b);
 uint16_t pe_re_session_combine(PeReSession *s, uint16_t a, uint16_t b);
-/* A computer zone (kind 14, handed over as PE_RE_ZONE): what it says (`said`), or that it asks to
- * use a card (PE_RE_COMPUTER_ASK; call again with `use` 1 on yes). RE2's main hall door-lock
- * service so far; others say they don't respond. */
-typedef enum { PE_RE_COMPUTER_SAID, PE_RE_COMPUTER_ASK, PE_RE_COMPUTER_DONE } PeReComputer;
+/* A computer zone (kind 14, handed over as PE_RE_ZONE), run by the game's computer rules
+ * (pe_re_computer.h) for the computer its zone data names: what it says (`said`), that it asks to use
+ * an item (PE_RE_COMPUTER_ASK; call again with `use` 1 on yes), or that it asks for a typed word
+ * (PE_RE_COMPUTER_TYPE: `said` asks, up to `type_max` letters; answer with
+ * pe_re_session_computer_typed, which can ask again). A game with no rules: it doesn't respond. */
+typedef enum { PE_RE_COMPUTER_SAID, PE_RE_COMPUTER_ASK, PE_RE_COMPUTER_DONE, PE_RE_COMPUTER_TYPE } PeReComputer;
 PeReComputer pe_re_session_computer(PeReSession *s, int use);
+PeReComputer pe_re_session_computer_typed(PeReSession *s, const char *typed);
 /* A frame of the room's scripts. PE_RE_SAID when one put up a message (`said`), PE_RE_ZONE when one
  * set off a zone the mod handles (aot_on), PE_RE_CAMERA when one cut to another camera (camera
  * zones stay out until it lets go); else PE_RE_STAY. */

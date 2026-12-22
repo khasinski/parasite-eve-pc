@@ -101,6 +101,9 @@ static void handed(PeReSession *s) {
     if (wants >= 0 && !pe_re_has(&s->progress, (uint16_t)wants)) request_box_item(s, (uint16_t)wants);
     PeReComputer c = pe_re_session_computer(s, 0);
     if (c == PE_RE_COMPUTER_ASK) c = pe_re_session_computer(s, 1);
+    const char *word = G->computer_word ? G->computer_word(s) : NULL;
+    if (c == PE_RE_COMPUTER_TYPE) c = pe_re_session_computer_typed(s, word ? word : "");
+    if (c == PE_RE_COMPUTER_TYPE) fprintf(s_log, "  %s: computer wants a word this run doesn't know\n", room_name(key_of(s), here, sizeof here));
     fprintf(s_log, "  %s: computer: %s\n", room_name(key_of(s), here, sizeof here), s->said);
 }
 

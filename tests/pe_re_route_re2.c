@@ -65,10 +65,10 @@ static int re2_ended(const PeReSession *s) { return pe_re_flag(&s->progress.flag
  * frame after it asks. */
 static void re2_answer(PeReSession *s, int no) { pe_re_flag_set(&s->progress.flags, 11, 0x1F, no); }
 
-/* The police station's computer in 1-00 asks for the Blue Card. */
-static int re2_computer_item(const PeReSession *s) {
-    return (s->stage << 8 | (s->room & 0xFF)) == 0x100 ? 0x35 : -1;
-}
+/* RE2's computers by their zone's window number (data[0] & 3): the door lock service asks for the
+ * Blue Card; the lab's staff registry takes GUEST, the name its notes give. */
+static int re2_computer_item(const PeReSession *s) { return (s->zone.data[0] & 3) == 0 ? 0x35 : -1; }
+static const char *re2_computer_word(const PeReSession *s) { return (s->zone.data[0] & 3) == 1 ? "GUEST" : NULL; }
 
 /* Keys, story items and parts: not weapons, ammunition, healing or the few kept for later. */
 static int re2_leads_on(unsigned item) {
@@ -103,7 +103,7 @@ const PeReRouteGame pe_re_route_re2 = {
     .game = "re2", .title = "RE2", .disc_env = "PE_TEST_RE2_DISC",
     .import = re2_import, .player = re2_player, .start = re2_start, .describe = re2_describe,
     .progress_groups = {3, 4, 8, 31}, .nprogress_groups = 4,   /* scenario, common, items, door locks */
-    .ended = re2_ended, .answer = re2_answer, .computer_item = re2_computer_item,
+    .ended = re2_ended, .answer = re2_answer, .computer_item = re2_computer_item, .computer_word = re2_computer_word,
     .save_item = PE_RE2_INK_RIBBON, .leads_on = re2_leads_on, .no_saves = re2_no_saves,
     .waits_for_player = re2_waits, .command_name = re2_command, .status = re2_status,
     .stages = 8, .rooms = 0x40,
