@@ -6,6 +6,7 @@
 
 #include "pe_bytes.h"
 #include "pe_imp_pictures.h"
+#include "pe_re_game_pack.h"
 
 #define PAGES_ID "re2:maps/all"
 #define MARKS_ID "re2:maps/marks"
@@ -142,7 +143,7 @@ static void add(PeReMapView *v, const Room *r, unsigned row, int now, int left) 
     v->piece[v->count++] = (PeReMapPiece){r->u, r->v, r->w, r->h, (uint8_t)(row - ROW0), (uint8_t)now, (uint8_t)left, 0, r->x, r->y};
 }
 
-enum { FIRST_KEY = 0x58, KEYS_AT = 64 };     /* RE2's door keys are items 0x58 to 0x63; 4 bits hold up to 0x66 */
+enum { KEYS_AT = 64 };     /* the keys' marks: 4 bits each, holding the key's place in the pack's list + 1 */
 
 /* The first mark of a lock (a wide door has two), or -1. */
 static int mark_of(const PeReSession *s, unsigned lock) {
@@ -152,16 +153,20 @@ static int mark_of(const PeReSession *s, unsigned lock) {
 }
 
 void pe_re_map_learn_key(PeReSession *s, unsigned lock_id, unsigned item) {
-    if (!s->game || strcmp(s->game->game, "re2") || item < FIRST_KEY || item > FIRST_KEY + 14) return;
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    /* RE2's door keys are items 0x58 to 0x63; 4 bits hold up to 0x66 */
+    if (!pack || !pack->map_keys || item < pack->map_key_first || item >= pack->map_key_first + pack->map_keys) return;
+    const unsigned first = pack->map_key_first;
     const int mark = mark_of(s, lock_id & 0x3F);
     for (unsigned k = 0; mark >= 0 && k < 4; k++)
-        pe_re_flag_set(&s->progress.flags, PE_RE_FG_KEY, KEYS_AT + 4 * (unsigned)mark + k, (item - FIRST_KEY + 1) >> k & 1);
+        pe_re_flag_set(&s->progress.flags, PE_RE_FG_KEY, KEYS_AT + 4 * (unsigned)mark + k, (item - first + 1) >> k & 1);
 }
 
-static uint8_t learned_key(const PeReFlags *f, unsigned mark) {
+static uint8_t learned_key(const PeReSession *s, unsigned mark) {
+    const PeReGamePack *pack = pe_re_session_pack(s);
     unsigned n = 0;
-    for (unsigned k = 0; k < 4; k++) n |= (unsigned)pe_re_flag(f, PE_RE_FG_KEY, KEYS_AT + 4 * mark + k) << k;
-    return (uint8_t)(n ? FIRST_KEY + n - 1 : 0);
+    for (unsigned k = 0; k < 4; k++) n |= (unsigned)pe_re_flag(&s->progress.flags, PE_RE_FG_KEY, KEYS_AT + 4 * mark + k) << k;
+    return (uint8_t)(n && pack && pack->map_keys ? pack->map_key_first + n - 1 : 0);
 }
 
 /* St_init_map_floor and St_disp_map_floor: a small bar over each locked door the game marks, once the page's
@@ -181,7 +186,7 @@ static void add_locks(const PeReSession *s, unsigned page, PeReMapView *v) {
         add(v, &r, ROW, 0, 0);
         if (v->count == before) continue;
         v->locks++;
-        if (mark_of(s, e[0]) == (int)i) v->piece[before].key = learned_key(f, i);
+        if (mark_of(s, e[0]) == (int)i) v->piece[before].key = learned_key(s, i);
     }
 }
 
@@ -190,7 +195,7 @@ int pe_re_map_view(const PeReSession *s, int page, PeReMapView *v) {
     static const uint8_t k_up[PE_RE_MAP_PAGES] = {0, 0, 3, 4, 0, 2, 0, 0, 7, 0, 0, 0, 0, 0, 13, 14, 15, 16, 0, 0};
     static const uint8_t k_down[PE_RE_MAP_PAGES] = {0, 0, 5, 2, 3, 0, 0, 8, 0, 0, 0, 0, 0, 14, 15, 16, 17, 0, 0, 0};
     memset(v, 0, sizeof *v);
-    if (!s || !s->game || strcmp(s->game->game, "re2") || !s->exe_tables.have_map) return -1;
+    if (!s || !s->game || !s->exe_tables.have_map) return -1;   /* the map's layout, read from the game's program */
     const uint8_t *t = s->exe_tables.map;
     const int here = pe_re_map_page(s), no = page < 0 ? here : page;
     Page p;

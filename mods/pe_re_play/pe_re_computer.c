@@ -2,6 +2,7 @@
  * RE2's computers behave (PC_EVENT.C and PC_SYS.C as reference); the words are RE-Play's. */
 
 #include "pe_re_computer.h"
+#include "pe_re_game_pack.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -74,12 +75,9 @@ static PeReComputer re2_run(PeReSession *s, const uint8_t data[6], int use, cons
     }
 }
 
-static const PeReComputerRules k_re2 = { "re2", re2_run };
-static const PeReComputerRules *const k_rules[] = { &k_re2 };
+const PeReComputerRules pe_re_computer_re2_rules = { "re2", re2_run };
 
 const PeReComputerRules *pe_re_computer_rules(const char *game) {
-    if (!game) return NULL;
-    for (size_t i = 0; i < sizeof k_rules / sizeof *k_rules; i++)
-        if (!strcmp(k_rules[i]->game, game)) return k_rules[i];
-    return NULL;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack ? pack->computers : NULL;
 }

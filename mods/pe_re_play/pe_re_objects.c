@@ -7,15 +7,13 @@
 
 #include "pe_re_objects.h"
 #include "pe_re_scd.h"
+#include "pe_re_game_pack.h"
 
 /* ---- shared ---- */
 
-static const PeReObjectRules *const k_rules[] = {&pe_re_objects_re2_rules};
-
 const PeReObjectRules *pe_re_object_rules(const char *game) {
-    for (size_t i = 0; game && i < sizeof k_rules / sizeof *k_rules; i++)
-        if (!strcmp(game, k_rules[i]->game)) return k_rules[i];
-    return NULL;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack ? pack->objects : NULL;
 }
 
 int pe_re_objects_build(PeReSession *s, PeReObjectFrame *f) {

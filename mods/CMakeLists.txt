@@ -132,6 +132,12 @@ if(BUILD_TESTING)
     add_test(NAME mod-re-raw-reads-guard
         COMMAND "${CMAKE_COMMAND}" "-Dguard=${pe_raw_reads_check}"
             -P "${PROJECT_SOURCE_DIR}/tests/pe_raw_reads_guard_test.cmake")
+    # T0-22: shared RE-Play code asks a game's pack what it has, never which game it is by name.
+    set(pe_game_names_check "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckGameNames.cmake")
+    add_test(NAME mod-re-game-names COMMAND "${CMAKE_COMMAND}" -P "${pe_game_names_check}")
+    add_test(NAME mod-re-game-names-guard
+        COMMAND "${CMAKE_COMMAND}" "-Dguard=${pe_game_names_check}"
+            -P "${PROJECT_SOURCE_DIR}/tests/pe_game_names_guard_test.cmake")
     # T0-12: every mod upload into the game's texture memory is claimed in its ledger (host/pe_vram_api.h).
     set(pe_vram_writes_check "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckVramWrites.cmake")
     add_test(NAME mod-vram-writes COMMAND "${CMAKE_COMMAND}" -P "${pe_vram_writes_check}")
@@ -928,15 +934,21 @@ if(BUILD_TESTING)
     # The names of the parts of Aya's bodies, against the models on the disc.
     pe_feature_test(aya-bodies ${PROJECT_SOURCE_DIR}/tests/pe_mod_aya_bodies_test.c pe_wardrobe/adapters/pe1/pe1_bodies.c ${pe_import_sources})
     target_include_directories(test-mod-aya-bodies PRIVATE import/core import/targets/pe1 pe_wardrobe)
+    # One game pack per game (pe_re_game_pack.h, T0-22) and every rule family its tables are in: a target
+    # that links the session links these too.
+    set(pe_re_game_pack_sources pe_re_play/pe_re_game_pack.c pe_re_play/pe_re_game_re2.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c pe_re_play/pe_re_tuning.c
+        pe_re_play/pe_re_feedback.c pe_re_play/pe_re_objects.c pe_re_play/pe_re_reaction.c pe_re_play/pe_re_question.c
+        pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_tank.c)
     pe_feature_test(re-battle ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_battle_test.c
         pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c pe_re_play/pe_re_tuning.c
-        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c
+        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c ${pe_re_game_pack_sources}
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
     # Pursuit and joining against real collision: furniture, a locked door, floors, a full room (T1-5).
     pe_feature_test(re-crowd ${PROJECT_SOURCE_DIR}/tests/pe_re_crowd_test.c
         pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c pe_re_play/pe_re_tuning.c
-        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c
+        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c ${pe_re_game_pack_sources}
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-mod-re-crowd PRIVATE host import/core pe_re_play)
     # RE2's effect pool and move routines (pe_re_esp.c, from ESP.C and ESP_R.C) against a made-up effect.
@@ -991,7 +1003,7 @@ if(BUILD_TESTING)
     # Portable item rules provider and transactional inventory facade (Phase A, host-free).
     add_executable(test-mod-re-inv ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_inv_test.c
         pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
-        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c ${pe_re_game_pack_sources}
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-mod-re-inv PRIVATE host import/core import/world pe_re_play)
@@ -1001,7 +1013,7 @@ if(BUILD_TESTING)
     # tools/re_play_save_fixtures.py): decode, upgrade, save again, refusals, random damage. Host-free.
     add_executable(test-re-save ${PROJECT_SOURCE_DIR}/tests/pe_re_save_test.c
         pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
-        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c ${pe_re_game_pack_sources}
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-re-save PRIVATE host import/core import/world pe_re_play
@@ -1011,7 +1023,7 @@ if(BUILD_TESTING)
     # The sound audit: clip checks, the decoder's stop at a loop end, effect tables, a made-up import (T0-4).
     add_executable(test-re-audio ${PROJECT_SOURCE_DIR}/tests/pe_re_audio_test.c pe_re_play/pe_re_audio.c
         pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
-        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c ${pe_re_game_pack_sources}
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-re-audio PRIVATE host import/core import/world pe_re_play)
@@ -1020,7 +1032,7 @@ if(BUILD_TESTING)
     # The same audit over an imported store: pe-re-audio-audit <store> [game] (exit 0 clean, 1 findings).
     add_executable(pe-re-audio-audit ${PROJECT_SOURCE_DIR}/tools/re_play_audio_audit.c pe_re_play/pe_re_audio.c
         pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
-        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c ${pe_re_game_pack_sources}
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
         pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_door.c
         pe_src_re2/pe_src_re2_pld.c
@@ -1040,7 +1052,7 @@ if(BUILD_TESTING)
     # Portable menu controller, UI snapshot, and paginated text-dialogue fallback (Phase B, host-free).
     add_executable(test-mod-re-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_menu_test.c
         pe_re_play/pe_re_menu.c pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c
-        pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c
+        pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c ${pe_re_game_pack_sources}
         pe_re_play/pe_re_scd.c pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c
         pe_re_play/pe_re_esp.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)

@@ -1,5 +1,6 @@
 /* Portable combat tuning profiles for RE-Play (see pe_re_tuning.h). */
 #include "pe_re_tuning.h"
+#include "pe_re_game_pack.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -26,7 +27,7 @@ static const PeReCombatTuning k_neutral = {
 };
 
 /* RE2 calibrated presets (derived from tools/re2_balance_sim.py across Leon A/B, Claire A/B, HUNK). */
-static const PeReCombatTuning k_re2_presets[PE_RE_TUNING_PRESETS] = {
+const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
     [PE_RE_TUNING_CLASSIC] = {
         .preset = "Classic RE2",
         .hp_scale = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
@@ -102,9 +103,8 @@ void pe_re_tuning_set_preset(int preset) { s_preset = clamp_preset(preset); }
 int *pe_re_tuning_preset_ptr(void) { return &s_preset; }
 
 const PeReCombatTuning *pe_re_tuning_for(const char *game, int preset) {
-    if (game && !strcmp(game, "re2"))
-        return &k_re2_presets[clamp_preset(preset)];
-    return &k_neutral;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack && pack->tuning ? &pack->tuning[clamp_preset(preset)] : &k_neutral;
 }
 
 const PeReCombatTuning *pe_re_tuning_active(const char *game) {

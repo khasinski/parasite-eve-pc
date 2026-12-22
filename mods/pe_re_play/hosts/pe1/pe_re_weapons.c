@@ -1,4 +1,5 @@
 #include "../../pe_re_rules.h"
+#include "../../pe_re_item_rules.h"
 #include "../../re_host.h"
 #include "pe_re_stage.h"
 #include "pe_game.h"
@@ -58,8 +59,8 @@ static const ReWeapon weapons[] = {
  * record it's mounted on is kept full. */
 #define ENDLESS 0xFFu
 static int endless_item(const char *game, uint16_t item, unsigned count) {
-    if (!game || strcmp(game, "re2")) return 0;
-    return item == 0x12 || (count == ENDLESS && (item == 0x0F || item == 0x11));
+    const PeReItemRules *rules = pe_re_item_rules(game);   /* the game's own count for endless (RE2's above) */
+    return rules && rules->is_unlimited && rules->is_unlimited(item, count);
 }
 static PeReProgress *progress;
 static const char *game_id;

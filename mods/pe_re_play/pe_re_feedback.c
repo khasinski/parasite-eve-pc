@@ -3,15 +3,13 @@
 #include <string.h>
 
 #include "pe_re_feedback.h"
+#include "pe_re_game_pack.h"
 
 /* ---- shared ---- */
 
-static const PeReCueRules *const k_rules[] = {&pe_re_cue_re2_rules};
-
 static const PeReCueRules *cue_rules(const char *game) {
-    for (size_t i = 0; game && i < sizeof k_rules / sizeof *k_rules; i++)
-        if (!strcmp(game, k_rules[i]->game)) return k_rules[i];
-    return NULL;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack ? pack->cues : NULL;
 }
 
 #define HAS(st, field) ((st)->struct_size >= offsetof(PeRePlayerState, field) + sizeof (st)->field)

@@ -42,6 +42,7 @@
 #include "pe_re_battle.h"
 #include "pe_re_session.h"
 #include "pe_re_title.h"
+#include "pe_re_game_pack.h"
 #include "re_host.h"
 #include "re_encounter_rooms.h"
 
@@ -245,10 +246,10 @@ static int api_canister_defeat(uint8_t slot) {
     return -1;
 }
 static const char *api_enemy_archive(void) {
-    if (!s_playing || !s_session.game || strcmp(s_session.game->game, "re2")) return NULL;
-    /* bio2-ds EM_SET.C, Emd_load_file: Leon (including HUNK) and Claire use
-     * different enemy archives. Sce_em_set's Model_type controls animation handling. */
-    return s_session.player == 1 ? "cdemd1" : "cdemd0";
+    const PeReGamePack *pack = s_playing ? pe_re_session_pack(&s_session) : NULL;
+    /* the game's own archive by player (RE2: Leon and HUNK, or Claire); Sce_em_set's Model_type
+     * controls animation handling */
+    return pack && pack->enemy_archive ? pack->enemy_archive(s_session.player) : NULL;
 }
 static int api_enemy_room_move(unsigned slot, char *asset, size_t size) {
     return s_playing ? pe_re_session_enemy_room_move(&s_session, slot, asset, size) : -1;
@@ -633,13 +634,13 @@ static unsigned api_attack_gap(void) {
 }
 
 static int foe_is_boss_kind(const char *game, int kind) {
-    if (!game || strcmp(game, "re2") || kind < 0) return 0;
-    return kind == 0x23 || kind == 0x28 || kind == 0x2A || kind == 0x2B || (kind >= 0x30 && kind <= 0x37);
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return kind >= 0 && pack && pack->boss_kind && pack->boss_kind(kind);
 }
 
 static int foe_is_decap_kind(const char *game, int kind) {
-    if (!game || strcmp(game, "re2") || kind < 0) return 0;
-    return kind >= 0x10 && kind <= 0x1F;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return kind >= 0 && pack && pack->decap_kind && pack->decap_kind(kind);
 }
 
 static void api_battle_foe_tuning(uint8_t slot, int base_hp, int base_exp, int *out_hp, int *out_exp) {
@@ -1691,6 +1692,12 @@ static void write_checkpoint(int at_entry) {
     update_crash_note(1);                      /* a new room: the crash note says so at once */
 }
 /* The last room's checkpoint into s_saved, for resume(). 0, or -1 (none, or not a game in progress). */
+/* The game the title menu opens: the first game pack's (pe_re_game_pack.h). */
+static const PeReGame *title_game(void) {
+    const PeReGamePack *pack = pe_re_game_pack_first();
+    return pack ? pe_re_game_named(pack->game) : NULL;
+}
+
 static int load_checkpoint(void) {
     char path[1200];
     static uint8_t bytes[PE_RE_SAVE_SIZE];
@@ -1701,7 +1708,7 @@ static int load_checkpoint(void) {
     const size_t got = fread(bytes, 1, sizeof bytes, f);
     const int complete = fgetc(f) == EOF && !ferror(f);
     fclose(f);
-    if (!complete || pe_re_save_decode_checkpoint(bytes, got, &saved) || saved.game != pe_re_game_named("re2") || !saved.playing) return -1;
+    if (!complete || pe_re_save_decode_checkpoint(bytes, got, &saved) || saved.game != title_game() || !saved.playing) return -1;
     memcpy(s_saved, bytes, sizeof s_saved);
     return 0;
 }
@@ -1827,8 +1834,10 @@ static void open_title(void)
 {
     const ReHost *host = re_host();
     if (s_battle_paused || pe_re_door_busy() || host->dialogue_busy() || s_typing != TYPE_NONE) return;
-    if (!pe_re_imported(s_store, pe_re_game_named("re2"))) {
-        pe_toast("Import Resident Evil 2 first.");
+    if (!pe_re_imported(s_store, title_game())) {
+        char toast[96];
+        snprintf(toast, sizeof toast, "Import %s first.", title_game() ? title_game()->title : "the game");
+        pe_toast(toast);
         return;
     }
     stop();
@@ -1875,7 +1884,7 @@ static void tick_title(void)
             else resume();
         } else {
             const int scenario_b = s_title_choice >= TITLE_NEW_2;
-            start_game(pe_re_game_named("re2"), (unsigned)s_title_choice % 2, scenario_b,
+            start_game(title_game(), (unsigned)s_title_choice % 2, scenario_b,
                        scenario_b ? s_scenario_b_opening : s_scenario_a_opening);
         }
         return;
@@ -1888,7 +1897,7 @@ static void tick_title(void)
     }
     if (choice == TITLE_CONTINUE) {
         PeReSaved saved;
-        if (!pe_re_save_decode(s_saved, &saved) && saved.game == pe_re_game_named("re2")) {
+        if (!pe_re_save_decode(s_saved, &saved) && saved.game == title_game()) {
             s_title = TITLE_STARTING, s_title_choice = choice, s_title_wait = 0;
             return;
         }
@@ -1933,7 +1942,7 @@ static void sync_title_ui_info(void) {
     ReTitleResumeInfo info;
     memset(&info, 0, sizeof info);
     PeReSaved saved;
-    if (!pe_re_save_decode(s_saved, &saved) && saved.game == pe_re_game_named("re2")) {
+    if (!pe_re_save_decode(s_saved, &saved) && saved.game == title_game()) {
         info.has_continue = 1;
         format_re2_hint(&saved, info.continue_hint, sizeof info.continue_hint);
     }
@@ -1959,7 +1968,7 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
 
     const ReHost *host = re_host();
     if (act == RE_TITLE_ACT_NEW_GAME) {
-        const PeReGame *game = pe_re_game_named(game_id ? game_id : "re2");
+        const PeReGame *game = game_id ? pe_re_game_named(game_id) : title_game();
         if (game && game->playable) {
             const unsigned idx = scenario >= 0 ? (unsigned)scenario : 0u;
             s_new_game_mode = 0;                              /* the title's Easy and Arrange */
@@ -2173,7 +2182,8 @@ static int on_frame(void *ctx, void *user) {
     re_host()->set_masks(s_masks);
     re_host()->set_player_size(s_size);
     re_host()->set_placement_markers(s_placement_markers);
-    const int encounters = !strcmp(s_session.game->game, "re2");
+    const PeReGamePack *pack = pe_re_session_pack(&s_session);
+    const int encounters = pack && pack->field_encounters;
     re_host()->set_placement_meshes(s_placement_meshes ||
                                     (encounters && s_session.stage == 0 && s_session.room <= 1) ? PE_RE_MESH_ALL :
                                     encounters ? PE_RE_MESH_ENCOUNTERS : PE_RE_MESH_OFF);

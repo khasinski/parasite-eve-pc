@@ -5,6 +5,7 @@
 #include "pe_imp_enemy.h"
 #include "pe_re_battle.h"
 #include "pe_re_tuning.h"
+#include "pe_re_game_pack.h"
 
 const PeReBattleRules *pe_re_battle_lookup(const PeReBattleRules *const *providers, size_t count, const char *game) {
     const PeReBattleRules *found = NULL;
@@ -34,8 +35,9 @@ static int joins_boss(const PeReBattleRules *rules, const PeReSession *s, const 
 }
 
 const PeReBattleRules *pe_re_battle_rules(const char *game) {
-    static const PeReBattleRules *const providers[] = {&pe_re_battle_re2_rules};
-    return pe_re_battle_lookup(providers, sizeof providers / sizeof *providers, game);
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    const PeReBattleRules *const providers[] = {pack ? pack->battle : NULL};
+    return pe_re_battle_lookup(providers, 1, game);   /* still checks the pack's table is usable */
 }
 
 static double distance_squared(double x, double z, double tx, double tz) {

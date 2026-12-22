@@ -10,6 +10,10 @@
 
 #include "pe_re_save.h"
 #include "pe_re_save_fixtures.h"
+#include "re_host.h"
+
+/* The session links in through the game packs (pe_re_game_pack.h); no host here. */
+const ReHost *re_host(void) { return NULL; }
 
 static int s_failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #c); \

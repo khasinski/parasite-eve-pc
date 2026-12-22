@@ -9,6 +9,7 @@
 #include "re_host.h"
 #include "pe_mod_api.h"
 #include "re_field_audio.h"
+#include "pe_re_game_pack.h"
 
 #define FADE_OUT 12                       /* frames: the fallback's fade to black */
 #define HOLD 45
@@ -124,7 +125,8 @@ static void scene_off(void) {
 static int scene_begin(const char *store) {
     const ReHost *h = re_host();
     char id[PE_IMP_ID_MAX], why[160] = "";
-    if (!store || !s.flags || strcmp(s.game, "re2") || (s.door.animation & 0x7F) == 6 || !RE_HOST_HAS(h, door_scene))
+    const PeReGamePack *pack = pe_re_game_pack(s.game);
+    if (!store || !s.flags || !pack || !pack->door_scenes || (s.door.animation & 0x7F) == 6 || !RE_HOST_HAS(h, door_scene))
         return 0;
     pe_re_door_scene_id(s.game, &s.door, id, sizeof id);
     if (pe_imp_catalog_doorscene(store, id, &s.logic, why, sizeof why) || !s.logic) {

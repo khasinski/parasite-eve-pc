@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "pe_re_session.h"
+#include "pe_re_game_pack.h"
+#include "pe_re_item_rules.h"
 #include "pe_re_map.h"
 #include "pe_re_reach.h"
 #include "pe_re_computer.h"
@@ -20,9 +22,10 @@
 /* First rooms: RE2 and RE3 open in the street (room 1-00); RE1 in the mansion's main hall (1-06).
  * Only RE2 has the cameras and collision the runtime uses so far (design doc, phase 4). */
 static const PeReGame k_games[PE_RE_GAMES] = {
-    {"re1", "Resident Evil", 0, 0x06, 0},
-    {"re2", "Resident Evil 2", 0, 0x00, 1, 0, 0x04, -0x4600, -0x54DA, 400},   /* B: 1-04 (TITLE.C) */
-    {"re3", "Resident Evil 3", 0, 0x00, 0},
+    {"re1", "Resident Evil", 0, 0x06, 0, .players = 2, .imp_game = PE_IMP_RE1},
+    {"re2", "Resident Evil 2", 0, 0x00, 1, 0, 0x04, -0x4600, -0x54DA, 400, .players = 2,   /* B: 1-04 (TITLE.C) */
+     .imp_game = PE_IMP_RE2},
+    {"re3", "Resident Evil 3", 0, 0x00, 0, .players = 0, .imp_game = PE_IMP_RE3},
 };
 
 const PeReGame *pe_re_game(int i) { return i >= 0 && i < PE_RE_GAMES ? &k_games[i] : NULL; }
@@ -31,8 +34,14 @@ const PeReGame *pe_re_game_named(const char *game) {
     return NULL;
 }
 
+const PeReGame *pe_re_game_imported_as(int imp_game) {
+    for (int i = 0; i < PE_RE_GAMES; i++) if (imp_game && k_games[i].imp_game == imp_game) return &k_games[i];
+    return NULL;
+}
+
 void pe_re_logic_id(const char *game, uint32_t stage, uint32_t room, uint32_t player, char *out, size_t n) {
-    if (!strcmp(game, "re3")) snprintf(out, n, "re3:logic/%x%02x", (unsigned)stage + 1, (unsigned)room);
+    const PeReGame *g = pe_re_game_named(game);
+    if (g && !g->players) snprintf(out, n, "%s:logic/%x%02x", game, (unsigned)stage + 1, (unsigned)room);
     else snprintf(out, n, "%s:logic/%x%02x-%u", game, (unsigned)stage + 1, (unsigned)room, (unsigned)player);
 }
 
@@ -46,7 +55,7 @@ int pe_re_imported(const char *store, const PeReGame *g) {
     int found = 0;
     if (!store || !g) return 0;
     pe_re_logic_id(g->game, g->stage, g->room, 0, logic, sizeof logic);
-    if (!strcmp(g->game, "re2")) pe_re_logic_id(g->game, g->stage, g->room, 1, claire, sizeof claire);
+    if (g->players > 1) pe_re_logic_id(g->game, g->stage, g->room, 1, claire, sizeof claire);   /* either player's */
     pe_re_room_id(g->game, g->stage, g->room, room, sizeof room);
     const int n = pe_imp_catalog_assets(store, g->game, &a);
     for (int i = 0; i < n; i++) {
@@ -205,11 +214,14 @@ static int set_room_bgm(void *ctx, unsigned stage, unsigned room, uint16_t cue)
 
 static int core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2CoreEffect *out) {
     PeReSession *s = ctx;
-    if (id >= 8 || !s->store) return -1;
+    if (id >= 8 || !s->store || !s->game) return -1;
     if (!s->core_effect_checked) {
+        char bank[PE_IMP_ID_MAX], palette_id[PE_IMP_ID_MAX];
         s->core_effect_checked = 1;
-        pe_imp_catalog_pictures(s->store, "re2:effects/core-bank", &s->core_effect_bank, NULL, 0);
-        pe_imp_catalog_pictures(s->store, "re2:effects/core-palette", &s->core_effect_palettes, NULL, 0);
+        snprintf(bank, sizeof bank, "%s:effects/core-bank", s->game->game);
+        snprintf(palette_id, sizeof palette_id, "%s:effects/core-palette", s->game->game);
+        pe_imp_catalog_pictures(s->store, bank, &s->core_effect_bank, NULL, 0);
+        pe_imp_catalog_pictures(s->store, palette_id, &s->core_effect_palettes, NULL, 0);
     }
     if (!s->core_effect_bank || !s->core_effect_palettes) return -1;
     return pe_imp_re2_core_bank_effect(s->core_effect_bank, s->core_effect_palettes, id, palette, out);
@@ -226,7 +238,7 @@ static const uint8_t k_arms_file[20] = {0x01, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
  * weapon bank with none) */
 static unsigned bank_waves(void *ctx, unsigned bank, unsigned se, uint8_t out[8], uint8_t *code) {
     PeReSession *s = ctx;
-    if (!s->store || (bank != 1 && bank != 4)) return 0;
+    if (!s->store || !s->game || (bank != 1 && bank != 4)) return 0;
     const int k = bank == 4 ? 0 : 1;
     const unsigned weapon = s->progress.equipped_weapon;
     const uint8_t file = k == 0 ? k_core_file[s->player < 24 ? s->player : 0] : k_arms_file[weapon < 20 ? weapon : 0];
@@ -234,7 +246,7 @@ static unsigned bank_waves(void *ctx, unsigned bank, unsigned se, uint8_t out[8]
         char id[40], why[120];
         free(s->sound_table[k]);
         s->sound_table[k] = NULL;
-        snprintf(id, sizeof id, "re2:soundtable/%s%02x", k == 0 ? "core" : "arms", file);
+        snprintf(id, sizeof id, "%s:soundtable/%s%02x", s->game->game, k == 0 ? "core" : "arms", file);
         if (pe_imp_catalog_roomlogic(s->store, id, &s->sound_table[k], why, sizeof why)) {
             free(s->sound_table[k]);
             s->sound_table[k] = NULL;
@@ -289,10 +301,10 @@ static void session_map_hint(void *ctx, unsigned map) {
  * that slot), each set read once. */
 static int clip_asset(const PeReSession *s, unsigned slot, unsigned bank, char *asset, size_t size) {
     static const char *const k_set[] = {"", "own", "sub0", "sub1"};
-    if (!s->store || slot >= 16) return -1;
+    if (!s->store || !s->game || slot >= 16) return -1;
     if (bank == PE_RE_CLIP_ROOM) return pe_re_session_enemy_room_move(s, slot, asset, size) ? -1 : 0;
     if (bank < PE_RE_CLIP_OWN || bank > PE_RE_CLIP_SUB1) return -1;
-    snprintf(asset, size, "re2:enemy/em%02x/%s", pe_re_scd_clip_model(&s->run, slot, bank), k_set[bank]);
+    snprintf(asset, size, "%s:enemy/em%02x/%s", s->game->game, pe_re_scd_clip_model(&s->run, slot, bank), k_set[bank]);
     return 0;
 }
 
@@ -379,7 +391,9 @@ static const PeReExeTables *session_exe_tables(void *ctx) {
         PeImpRoomLogic *l = NULL;
         uint32_t m = 0;
         char why[120];
-        if (s->store && !pe_imp_catalog_roomlogic(s->store, "re2:" PE_IMP_EXE_TABLES_ID, &l, why, sizeof why) && l) {
+        char id[PE_IMP_ID_MAX];
+        snprintf(id, sizeof id, "%s:%s", s->game ? s->game->game : "", PE_IMP_EXE_TABLES_ID);
+        if (s->store && s->game && !pe_imp_catalog_roomlogic(s->store, id, &l, why, sizeof why) && l) {
             uint32_t a = 0, b = 0, c = 0;
             const uint8_t *lrvt = pe_imp_logic_section(l, PE_IMP_EXE_LRVT, NULL, &a);
             const uint8_t *panv = pe_imp_logic_section(l, PE_IMP_EXE_PANV, NULL, &b);
@@ -439,16 +453,19 @@ static PeReScdHost host_of(PeReSession *s) {
 }
 
 int pe_re_session_walk_sound(PeReSession *s, double x, double z, int running) {
-    if (!s || !s->game || !s->logic || strcmp(s->game->game, "re2")) return 0;
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    if (!s || !s->logic || !pack || !pack->walk_sounds) return 0;
     const PeReScdHost host = host_of(s);
     const int32_t pos[3] = {(int32_t)lround(x), -1800 * s->floor, (int32_t)lround(z)};
     return pe_re_scd_walk_sound(s->logic, &s->progress.flags, &host, &s->run, pos, s->floor, running,
                                 s->player_id == PE_RE2_PLAYER_TOFU);
 }
 
-/* the bit that says a room was visited: RE2's scripts and map share its own numbering */
+/* the bit that says a room was visited: a game whose scripts and map share their own numbering (RE2's)
+ * says so in its pack */
 static int map_bit_of(const PeReSession *s, uint32_t stage, uint32_t room) {
-    return s->game && !strcmp(s->game->game, "re2") ? pe_re2_map_bit(stage, room) : pe_re_map_bit(stage, room);
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    return pack && pack->map_bit ? pack->map_bit(stage, room) : pe_re_map_bit(stage, room);
 }
 
 int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t room) {
@@ -592,30 +609,18 @@ int pe_re_session_start_b(PeReSession *s, const char *store, const PeReGame *g, 
 }
 
 int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *g, char *why, size_t n) {
-    if (!g || strcmp(g->game, "re2")) { snprintf(why, n, "only RE2 has the 4th Survivor"); return -1; }
+    const PeReGamePack *pack = g ? pe_re_game_pack(g->game) : NULL;
+    if (!pack || !pack->extra_scenario) { snprintf(why, n, "this game has no extra scenario"); return -1; }
     if (start(s, store, g, 0, 0, why, n)) return -1;
-    pe_re_flag_set(&s->progress.flags, 0, 0x1C, 1);        /* SYS_TIMER (System_flg 1 << 3: script bit 0x1C) */
-    pe_re_flag_set(&s->progress.flags, PE_RE_FG_STATUS, 6, 1);   /* STAT_SPECIAL_RUN (1 << 25) */
-    s->player_id = 12;                                     /* HUNK (To-fu: 13) */
-    free(s->logic), s->logic = NULL;                       /* his first room instead: 3-04, as Title_game_init puts him */
-    memset(s->progress.flags.bits[PE_RE_FG_MAP], 0, sizeof s->progress.flags.bits[PE_RE_FG_MAP]);
-    int16_t *w = s->progress.flags.work;
-    w[PE_RE_WORK_STAGE] = 2, w[PE_RE_WORK_ROOM] = 4, w[PE_RE_WORK_CUT] = 3;
-    if (pe_re_session_enter(s, store, 2, 4, 3, -0x1CFF, -0x5FAC, pe_re_facing_of(0x800), why, n)) {
+    if (pack->extra_scenario(s, store, why, n)) {
         pe_re_session_end(s);                              /* the item names start() took */
         return -1;
     }
     return 0;
 }
 
-static void box_add(PeReProgress *p, uint16_t item, uint16_t count) {
+void pe_re_box_add(PeReProgress *p, uint16_t item, uint16_t count) {
     if (p->boxed < PE_RE_BOX_MAX) p->box[p->boxed++] = (PeReHeld){item, count};
-}
-
-/* Easy's hint file, there from the start of scenario A (STATUS.C: File_tag_bk[0]). */
-static void give_hints(PeReSession *s) {
-    if (!pe_re_flag(&s->progress.flags, PE_RE_FG_STATUS, 1))
-        pe_re_give(&s->progress, s->player ? PE_RE2_HINTS_CLAIRE : PE_RE2_HINTS_LEON, 1);
 }
 
 void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
@@ -625,49 +630,15 @@ void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
     pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE, 1);
     pe_re_flag_set(&p->flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE, 1);
     if (mode & PE_RE_MODE_ARRANGE) pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE, 1);
-    if (strcmp(s->game->game, "re2")) return;
-    /* the kits below are RE2's item numbers */
-    if (!(mode & PE_RE_MODE_ARRANGE)) {
-        pe_re_give(p, 0x14, 120);                          /* Item_work[3]: handgun bullets */
-        for (int i = 0; i < 3; i++) box_add(p, 0x23, 1);   /* Item_boxwork[1-3]: first aid sprays */
-        give_hints(s);
-        return;
-    }
-    /* Arrange (STATUS.C): Item_work[0-1] the SMG with 0xFF rounds, endless, in hand; the easy
-     * bullets go */
-    p->weapons[0] = (PeReOwnedWeapon){0x0F, 0xFF, 0x1B};
-    p->equipped_weapon = 0x0F;
-    box_add(p, 0x12, 0xFF);                                /* Item_boxwork[0]: the Gatling Gun, 0xFF */
-    for (int i = 0; i < 3; i++) box_add(p, 0x23, 1);       /* [1-3]: Easy's first aid sprays */
-    box_add(p, 0x11, 0xFF);                                /* [4]: the Rocket Launcher, 0xFF: endless */
-    box_add(p, 0x01, 1);                                   /* knife */
-    if (s->player) box_add(p, 0x03, 13);                   /* Claire's handgun */
-    else box_add(p, 0x02, 18);                             /* Leon's */
-    box_add(p, 0x14, 120);
-    give_hints(s);
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    if (pack && pack->new_game_kit) pack->new_game_kit(s, mode);   /* the kits are the game's own items */
 }
 
 int pe_re_session_life_percent(const PeReSession *s, unsigned kind) {
-    if (!s || !s->game || strcmp(s->game->game, "re2") ||
-        !pe_re_flag(&s->progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE)) return 100;
-    /* average easy / normal life of each EMxx Init's SYS_ALT_DATA_SET tables (the US game's) */
-    if (kind >= 0x10 && kind <= 0x1F) return 72;           /* EM10: zombies */
-    switch (kind) {
-    case 0x20: return 74;                                  /* EM20: dog */
-    case 0x22: return 84;                                  /* EM22: licker */
-    case 0x24: return 118;                                 /* EM24: its US easy table is the higher one */
-    case 0x25: return 70;                                  /* EM25: spider */
-    case 0x28: return 75;                                  /* EM28: G adult, 450 of 600 */
-    case 0x2A: return 78;                                  /* EM2A: Mr. X */
-    case 0x2E: return 81;                                  /* EM2E: ivy */
-    case 0x30: return 80;                                  /* EM30: G1, 400 of 500 */
-    case 0x31: return 86;                                  /* EM31: G2, 600 of 700 */
-    case 0x33: return 83;                                  /* EM33: G3, 750 of 900 */
-    case 0x34: return 90;                                  /* EM34: 900 of 1000 */
-    case 0x36: return 67;                                  /* EM36: G5, 400 of 600 */
-    case 0x3A: return 67;                                  /* EM3A: moth, 100 of 150 */
-    default: return 100;
-    }
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    if (!pack || !pack->easy_life_percent || !pe_re_flag(&s->progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE))
+        return 100;
+    return pack->easy_life_percent(kind);
 }
 
 int pe_re_session_picture_camera(const PeReSession *s) {
@@ -868,18 +839,19 @@ PeReChange pe_re_session_take_offered(PeReSession *s) {
 
 /* RE2 SCE_AT.C aotHikidashiCheck / sceAotHikidashi (kind 13: locked desk drawers in 1-0E, 1-13, 1-15, 2-01).
  * data[0..1] = Key_flg bit, data[2..3] = item AOT id inside the drawer, data[4..5] = closeup camera cut. */
-#define RE2_SMALL_KEY 0x1Fu
 static PeReChange take_drawer(PeReSession *s, const uint8_t data[6]) {
     const unsigned key_bit = ((unsigned)data[0] | (unsigned)data[1] << 8) & 0x3Fu;
     const uint8_t item_aot = (uint8_t)((unsigned)data[2] | (unsigned)data[3] << 8);
     if (!pe_re_flag(&s->progress.flags, PE_RE_FG_KEY, key_bit)) {
-        const int has_lockpick = s->game && !strcmp(s->game->game, "re2") && s->player == 1;
-        if (!has_lockpick && !pe_re_has(&s->progress, RE2_SMALL_KEY)) {
+        const PeReGamePack *pack = pe_re_session_pack(s);
+        const unsigned key = pack ? pack->drawer_key : 0;   /* RE2's small key */
+        const int has_lockpick = pack && pack->picks_locks && pack->picks_locks(s);
+        if (!has_lockpick && (!key || !pe_re_has(&s->progress, (uint16_t)key))) {
             snprintf(s->said, sizeof s->said, "The drawer is locked.");
             return PE_RE_SAID;
         }
         pe_re_flag_set(&s->progress.flags, PE_RE_FG_KEY, key_bit, 1);
-        if (!has_lockpick) pe_re_lose(&s->progress, RE2_SMALL_KEY, 1);
+        if (!has_lockpick) pe_re_lose(&s->progress, (uint16_t)key, 1);
     }
     PeReZoneHit item_hit;
     PeImpPickup pk;
@@ -1214,10 +1186,9 @@ PeReChange pe_re_session_step(PeReSession *s, const char *store, double x, doubl
     s->x = x, s->z = z;
     step_objects(s, old_x, old_z);
     x = s->x, z = s->z;
-    if (!strcmp(s->game->game, "re2")) {                   /* Map_o_flg: this floor's map can be turned to (St_room_set) */
-        const int bit = pe_re2_map_bit(s->stage, s->room);
-        pe_re_flag_set(&s->progress.flags, PE_RE_FG_MAP_OPENED, (unsigned)pe_re_map_page(s), 1);
-        if (bit >= 0) pe_re2_room_left_set(&s->progress.flags, (unsigned)bit, pe_re_pickups_left(s->logic, &s->run, &s->progress) > 0);
+    {
+        const PeReGamePack *pack = pe_re_session_pack(s);   /* RE2: Map_o_flg (St_room_set) */
+        if (pack && pack->room_frame) pack->room_frame(s);
     }
     /* locked (a scene walks her, or holds the pad): no examine, but the zones that need no button still
      * count, as GAME.C runs Sce_at every frame whatever the scene (6-01's lift walks her into its door) */
@@ -1282,18 +1253,6 @@ camera:
     return PE_RE_CAMERA;
 }
 
-/* RE2's partner is enemy code, not room script: in scenario B Sherry collapses in 5-05 (its scene sets
- * Common 0x6D; "She's unconscious...") and lies there, placed as type 0x4F, until Claire comes back
- * for her (Common 0x78). No script clears STAT_SUB_PLAYER (status bit 3) for that, and the lab's lift
- * (6-01) won't run while it's set, so it's kept off here for that stretch. (Inferred from the scripts:
- * the 0x4F enemy's code isn't in the bio2-ds sources read.) */
-#define RE2_COMMON 4                                       /* Common_flg's group */
-static void re2_partner(PeReSession *s) {
-    PeReFlags *f = &s->progress.flags;
-    if (!s->game || strcmp(s->game->game, "re2") || !pe_re_flag(f, PE_RE_FG_STATUS, 1)) return;
-    if (pe_re_flag(f, RE2_COMMON, 0x6D) && !pe_re_flag(f, RE2_COMMON, 0x78)) pe_re_flag_set(f, PE_RE_FG_STATUS, 3, 0);
-}
-
 /* SPL.C Spl_Init's Atd[0] width by Id - 0x40: how close the partner may come to a wall (Sca_ck_em) */
 static const uint16_t k_spl_width[28] = {500, 350, 500, 350, 86, 250, 86, 350, 450, 350, 450, 350, 0, 0,
                                           0, 250, 450, 350, 450, 350, 450, 350, 450, 350, 450, 350, 450, 450};
@@ -1346,7 +1305,10 @@ void pe_re_session_effects_step(PeReSession *s) {
 
 PeReChange pe_re_session_tick(PeReSession *s) {
     if (!s->game || !s->logic) return PE_RE_STAY;
-    re2_partner(s);
+    {
+        const PeReGamePack *pack = pe_re_session_pack(s);   /* the partner's own rules (RE2: Sherry in 5-05) */
+        if (pack && pack->partner_tick) pack->partner_tick(s);
+    }
     const PeReScdHost host = host_of(s);
     if (s->run.camera != s->camera) s->run.cut_stale = 0;   /* moved on elsewhere: its zones are searched again */
     s->run.camera = s->camera;
@@ -1468,15 +1430,14 @@ PeReComputer pe_re_session_computer_typed(PeReSession *s, const char *typed) {
     return computer(s, 0, typed ? typed : "");
 }
 
-/* RE2's key-item pairs (item numbers as in its ItemTable): the halves of the Jaguar Stone, and the C4
- * with its detonator. Weapon parts and herbs mix too in the game; nothing in the story waits on those. */
-static const uint16_t RE2_MIX[][3] = { {0x38, 0x39, 0x37}, {0x40, 0x41, 0x42} };
-
+/* Key-item pairs the story waits on (RE2: the halves of the Jaguar Stone, and the C4 with its detonator):
+ * the game's item rules' recipes whose result is a key item. Weapon parts and herbs mix in the inventory
+ * screen; nothing in the story waits on those. */
 uint16_t pe_re_combined(const PeReSession *s, uint16_t a, uint16_t b) {
-    if (!s->game || strcmp(s->game->game, "re2")) return 0;
-    for (size_t i = 0; i < sizeof RE2_MIX / sizeof *RE2_MIX; i++)
-        if ((RE2_MIX[i][0] == a && RE2_MIX[i][1] == b) || (RE2_MIX[i][0] == b && RE2_MIX[i][1] == a)) return RE2_MIX[i][2];
-    return 0;
+    const PeReItemRules *rules = s->game ? pe_re_item_rules(s->game->game) : NULL;
+    const PeReCombineRecipe *r = rules && rules->combine_recipe ? rules->combine_recipe(a, b) : NULL;
+    if (!r || !rules->category || rules->category(r->result) != PE_RE_CAT_KEY) return 0;
+    return r->result;
 }
 
 uint16_t pe_re_session_combine(PeReSession *s, uint16_t a, uint16_t b) {
@@ -1551,16 +1512,11 @@ int pe_re_session_enemies(const PeReSession *s, PeReEnemyPlacement *out, int max
     return n;
 }
 
-static double walk_speed(const PeReEnemyPlacement *e, PeReZombieMode mode) {
-    if (!pe_re2_ground_pursuit_kind(e->kind)) return 0;
-    return e->kind == 0x20 ? 62 : e->kind == 0x22 || e->kind == 0x24 ? 44 : e->kind == 0x25 ? 54 :
-           pe_re2_ivy(e->kind) ? 26 : mode == PE_RE_ZOMBIE_CRAWL ? 12 : 22;
-}
-
 double pe_re_session_walk_speed(const PeReSession *s, const PeReEnemyPlacement *e) {
-    if (!s || !e || !s->game || strcmp(s->game->game, "re2") || e->slot >= 16) return 0;
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    if (!e || !pack || !pack->walk_speed || e->slot >= 16) return 0;
     const int16_t *work = s->run.works[2 + e->slot];
-    return walk_speed(e, pe_re_zombie_mode(e->behaviour & 0x3f, work[PE_RE_MEMBER_ROUTINE0]));
+    return pack->walk_speed(e, (int)pe_re_zombie_mode(e->behaviour & 0x3f, work[PE_RE_MEMBER_ROUTINE0]));
 }
 
 /* Whether a body of this radius can walk the straight leg. Samples lie closer together than the
@@ -1727,7 +1683,8 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
                               unsigned *investigating, double sound_x, double sound_z, double alert_radius) {
     memset(s->enemy_state, 0, sizeof s->enemy_state);
     s->route_searches = 2;                                  /* a full room doesn't search all in one tick */
-    if (!s->game || strcmp(s->game->game, "re2") || !collision) return 0;
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    if (!pack || !pack->field_chase || !collision) return 0;
     const int street = pe_re2_opening_street(s->stage, s->room);
     unsigned scripted = 0;
     for (int i = 0; i < PE_RE_TASKS; i++) {
@@ -1814,7 +1771,7 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
         *alerted = 1;
         *state = PE_RE_ENEMY_CLOSE;
         const double radius = dog ? 210 : spider ? 420 : ivy ? 340 : licker || enhanced_licker ? 310 : 240;
-        const double speed = walk_speed(e, mode);
+        const double speed = pack->walk_speed ? pack->walk_speed(e, (int)mode) : 0;
         const int heading = chase_heading(s, e->slot, collision, floor, radius, speed, e->x, e->z, x, z, target_dir);
         if (heading == target_dir && distance <= (spider ? 1500 : 1200)) continue;
         const int steering = ((heading - e->dir + 2048) & 4095) - 2048;
@@ -1872,13 +1829,13 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
 }
 
 int pe_re_session_alligator(const PeReSession *s, unsigned slot) {
-    return s->game && !strcmp(s->game->game, "re2") && s->stage == 3 && s->room == 0x0a && slot == 0 &&
-           s->run.works[2][0] && s->run.works[2][PE_RE_MEMBER_ID] == 0x23 && !s->run.em_dead[0];
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    return pack && pack->alligator && pack->alligator(s, slot);
 }
 
 int pe_re_session_final_tyrant(const PeReSession *s, unsigned slot) {
-    return s->game && !strcmp(s->game->game, "re2") && s->stage == 6 && s->room == 2 && slot == 0 &&
-           s->run.works[2][0] && s->run.works[2][PE_RE_MEMBER_ID] == 0x2b && !s->run.em_dead[0];
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    return pack && pack->final_boss && pack->final_boss(s, slot);
 }
 
 /* Room 4-0A's proc 10 releases the canister, then sets Room_flg bit 0. */
@@ -1901,40 +1858,19 @@ int pe_re_session_canister_win(PeReSession *s, unsigned slot, uint8_t killed_fla
     return 0;
 }
 
-/* The room scripts release these bosses from their parked state before the
- * battle starts. See the enemy stand-ins in pe_re_scd.c. */
+/* The room scripts release a boss from its parked state before the battle starts: which, the game's
+ * pack says (see the enemy stand-ins in pe_re_scd.c). */
 int pe_re_session_ready_boss(const PeReSession *s) {
-    if (!s->game || strcmp(s->game->game, "re2")) return -1;
-    const int alligator = s->stage == 3 && s->room == 0x0a;
-    const int sewer = s->stage == 4 && s->room == 9;
-    const int lift = s->stage == 5 && s->room == 0x17;
-    const int tyrant = s->stage == 6 && s->room == 2;
-    const int train = s->stage == 6 && s->room == 4;
-    if (!alligator && !sewer && !lift && !tyrant && !train) return -1;
-    const int16_t *work = s->run.works[2];
-    if (!work[0] || s->run.em_dead[0]) return -1;
-    const unsigned kind = (unsigned)work[PE_RE_MEMBER_ID];
-    const unsigned command = (uint16_t)work[PE_RE_MEMBER_SCE_FREE0];
-    /* 4-0A calls proc 11 from proc 2 to set the entrance command. Let proc 2
-     * finish releasing the player, and EM23's entrance play out, before the host
-     * takes over for the battle. */
-    if (alligator && kind == 0x23 && command && s->run.em_routine[0].routine == 0xFF &&
-        !pe_re_scd_running(&s->run, 2) && !s->run.scene[0].active) return 0;
-    if (sewer && kind == 0x31 && (command & 4)) return 0;
-    if (sewer && kind == 0x33 && command == 3 && (work[PE_RE_MEMBER_SCE_FREE1] & 1)) return 0;
-    if (lift && kind == 0x34 && s->run.em_ready[0]) return 0;
-    /* EM2B.C: the platform entrance's last command hands the Tyrant over to combat. */
-    if (tyrant && kind == 0x2b && command == 3 && !pe_re_scd_running(&s->run, 7)) return 0;
-    if (train && kind == 0x36 && (command & 1) && !(command & 2) &&
-        !(work[PE_RE_MEMBER_TYPE] & 0x8000)) return 0;
-    return -1;
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    return pack && pack->ready_boss ? pack->ready_boss(s) : -1;
 }
 
 static int room_move(const PeReSession *s, unsigned bit, char *asset, size_t size) {
     uint32_t bytes, at, length;
-    if (!s->game || strcmp(s->game->game, "re2") || !s->logic || bit >= 32) return -1;
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    if (!pack || !pack->rdt_moves || !s->logic || bit >= 32) return -1;
     const uint8_t *rdt = pe_imp_logic_section(s->logic, PE_IMP_LOGIC_RDT0, NULL, &bytes);
-    if (!rdt || pe_imp_rdt_section(rdt, bytes, 22, &at, &length) || length < 8) return -1;
+    if (!rdt || pe_imp_rdt_section(rdt, bytes, pack->rdt_moves, &at, &length) || length < 8) return -1;
     const uint8_t *rbj = rdt + at;
     const uint32_t table = pe_le32(rbj), count = pe_le32(rbj + 4);
     if (table > length || count > 64 || count > (length - table) / 8) return -1;
@@ -1943,7 +1879,7 @@ static int room_move(const PeReSession *s, unsigned bit, char *asset, size_t siz
         const uint32_t record = pe_le32(rbj + table + 8 * (i - 1));
         if (!pe_re_scd_room_move_kept(&s->run, i - 1)) continue;   /* Rbj_reset dropped it */
         if (record <= length - 4 && (pe_le32(rbj + record) & (1u << bit))) {
-            const int written = snprintf(asset, size, "re2:roomanim/%x%02x-%u-p%u",
+            const int written = snprintf(asset, size, "%s:roomanim/%x%02x-%u-p%u", s->game->game,
                                          (unsigned)s->stage + 1, (unsigned)s->room, (unsigned)i - 1,
                                          (unsigned)s->player);
             return written >= 0 && (size_t)written < size ? 0 : -1;
@@ -1998,18 +1934,14 @@ void pe_re_session_end(PeReSession *s) {
 }
 
 int pe_re_weapon_look_id(const char *game, unsigned player, uint16_t item, uint16_t ammo_item, char *out, size_t n) {
+    const PeReGamePack *pack = pe_re_game_pack(game);
     if (n) out[0] = 0;
-    if (!game || strcmp(game, "re2") || !item || item > 0x13) return -1;
-    if (item == 0x09 && ammo_item == 0x19) item = 0x0A;          /* the launcher with flame rounds */
-    else if (item == 0x09 && ammo_item == 0x1A) item = 0x0B;     /* ... with acid rounds */
-    const unsigned pl = player < 11 ? (player & 1) : player;
-    if (pl > 15) return -1;
-    snprintf(out, n, "re2:weapon/pl%02xw%02x", pl, (unsigned)item);
-    return 0;
+    return pack && pack->weapon_look ? pack->weapon_look(player, item, ammo_item, out, n) : -1;
 }
 
 int pe_re_weapon_melee(const char *game, uint16_t item) {
-    return game && !strcmp(game, "re2") && item == 0x01;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack && pack->melee_item && item == pack->melee_item;
 }
 
 static void fill_pickup_prompt(const PeReSession *s, const PeImpPickup *pk, PeReFieldPrompt *out) {

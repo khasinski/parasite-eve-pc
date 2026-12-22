@@ -7,6 +7,7 @@
 #include "pe_mod_api.h"
 #include "re_field_audio.h"
 #include "re_host.h"
+#include "pe_re_game_pack.h"
 
 /* PS1 RE2 INIT_TBL.DAT, the room cue map at offset 0x22c in each scenario
  * record. Low byte is the main bank, high byte is the two-sequence sub bank. */
@@ -489,7 +490,8 @@ void pe_re_music_sfx(const char *sound_id)
 
 void pe_re_music_update(PeReSession *session)
 {
-    if (strcmp(session->game->game, "re2")) {
+    const PeReGamePack *pack = pe_re_session_pack(session);
+    if (!pack || !pack->room_music) {
         pe_re_music_stop();
         return;
     }

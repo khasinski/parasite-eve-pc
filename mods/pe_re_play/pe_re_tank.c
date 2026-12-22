@@ -1,4 +1,5 @@
 #include "pe_re_tank.h"
+#include "pe_re_game_pack.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +13,7 @@
  * a share of her walk stands in for it (RE-Play's own number, to check on a disc). */
 static const unsigned char k_re2_stick_scale[] = {0, 16, 31, 45, 58, 72, 82, 90, 94, 98, 105};
 
-static const PeReTankRule k_re2 = {
+const PeReTankRule pe_re_tank_re2_rule = {
     .game = "re2",
     .turn = {{80, 48, 32}, {40, 32, 16}, {56, 48, 24}, {40, 16, 16}},
     .stick_div = {100, 90, 80, 90},
@@ -30,10 +31,8 @@ static const PeReTankRule k_re2 = {
 };
 
 const PeReTankRule *pe_re_tank_rule(const char *game) {
-    static const PeReTankRule *const k_rules[] = {&k_re2};
-    for (size_t i = 0; game && i < sizeof k_rules / sizeof *k_rules; i++)
-        if (!strcmp(k_rules[i]->game, game)) return k_rules[i];
-    return NULL;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack ? pack->tank : NULL;
 }
 
 int pe_re_tank_life_class(const PeReTankRule *r, int life, int life_max, int poisoned) {

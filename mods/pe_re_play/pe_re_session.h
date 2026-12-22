@@ -42,10 +42,13 @@ typedef struct {
     int playable;                     /* the runtime can walk its rooms yet (cameras, collision) */
     uint32_t b_stage, b_room;         /* the second scenario's first room (RE2's B), b_room 0: none */
     int16_t b_x, b_z, b_dir;          /* where it puts the player, and her facing (the game's direction) */
+    int players;                      /* the room logic is kept per player (RE1, RE2: 2); 0: one for all (RE3) */
+    int imp_game;                     /* the importer's number for it (PE_IMP_RE2) */
 } PeReGame;
 
 const PeReGame *pe_re_game(int i);    /* 0 .. PE_RE_GAMES - 1 */
 const PeReGame *pe_re_game_named(const char *game);
+const PeReGame *pe_re_game_imported_as(int imp_game);   /* by the importer's number, or NULL */
 
 /* The store's RoomLogic ID for a room: "re2:logic/100-0" (RE1/RE2 carry the player), "re3:logic/100". */
 void pe_re_logic_id(const char *game, uint32_t stage, uint32_t room, uint32_t player, char *out, size_t n);
@@ -209,6 +212,8 @@ int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *
  * box the Gatling Gun, the Rocket Launcher, the knife, the player's handgun and 120 bullets. */
 #define PE_RE_MODE_EASY 1
 #define PE_RE_MODE_ARRANGE 2
+/* Put items in the box, as a new game's kit does (nothing when it's full). */
+void pe_re_box_add(PeReProgress *p, uint16_t item, uint16_t count);
 void pe_re_session_new_game_mode(PeReSession *s, unsigned mode);
 /* RE2's enemy life on Easy against Normal, in percent, by placement kind (the EMxx Init code's US
  * life tables); 100 for a kind whose life doesn't change, or with Easy off. */

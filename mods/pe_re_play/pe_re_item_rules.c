@@ -1,6 +1,7 @@
 #include "pe_re_item_rules.h"
 #include "pe_re_session.h"
 #include "pe_re2_room_names.h"
+#include "pe_re_game_pack.h"
 
 #include <string.h>
 
@@ -136,7 +137,8 @@ static const PeReItemRules *s_custom[MAX_CUSTOM_PROVIDERS];
 
 const PeReItemRules *pe_re_item_rules(const char *game) {
     if (!game || !game[0]) return NULL;
-    if (!strcmp(game, pe_re_item_rules_re2.game)) return &pe_re_item_rules_re2;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    if (pack && pack->items) return pack->items;
     for (int i = 0; i < MAX_CUSTOM_PROVIDERS; i++)
         if (s_custom[i] && s_custom[i]->game && !strcmp(s_custom[i]->game, game))
             return s_custom[i];

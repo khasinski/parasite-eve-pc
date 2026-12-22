@@ -5,6 +5,7 @@
 #include <math.h>
 
 #include "pe_re_scd.h"
+#include "pe_re_session.h"
 #include "pe_re_sce.h"
 #include "pe_re2_decomp.h"
 #include "pe_re_zone.h"
@@ -3315,8 +3316,10 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     for (int a = 0; a < PE_RE_LOOK_ACTORS; a++) pe_re_scd_neck_step(run, a);   /* the works' moves turn their heads */
     for (int w = 0; w < PE_RE_WORKS; w++)                  /* repeat arrival flags until that actor gets a new order */
         if (run->arrived[w]) pe_re_flag_set(flags, 5, run->arrived[w] - 1, 1);   /* set again after each frame's clear */
-    if (!enemies_stopped)
-        enemy_standins(run, flags, host, pe_re_reach_rules(l && l->game == PE_IMP_RE2 ? "re2" : NULL));
+    {
+        const PeReGame *game = l ? pe_re_game_imported_as(l->game) : NULL;
+        if (!enemies_stopped) enemy_standins(run, flags, host, pe_re_reach_rules(game ? game->game : NULL));
+    }
     for (int w = 0; w < 2; w++)                            /* the player's and partner's scripted clips */
         if (!run->actor_stopped[w]) clip_step(&run->pl_motion[w]);
     /* SCE0.C Sce_scheduler runs nothing while STOP_ROOM_TRANS (bit 25) is on. Here only while a message

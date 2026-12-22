@@ -1,4 +1,5 @@
 #include "pe_re_question.h"
+#include "pe_re_game_pack.h"
 
 #include <string.h>
 
@@ -22,13 +23,11 @@ static int re2_answers(uint8_t code, const char *answer[], int max) {
     return n;
 }
 
-static const PeReQuestionRules k_re2 = {"re2", re2_answers};
+const PeReQuestionRules pe_re_question_re2_rules = {"re2", re2_answers};
 
 const PeReQuestionRules *pe_re_question_rules(const char *game) {
-    static const PeReQuestionRules *const k_rules[] = {&k_re2};
-    for (size_t i = 0; game && i < sizeof k_rules / sizeof *k_rules; i++)
-        if (!strcmp(k_rules[i]->game, game)) return k_rules[i];
-    return NULL;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack ? pack->questions : NULL;
 }
 
 int pe_re_question_for(const char *game, int code, PeReQuestion *q) {

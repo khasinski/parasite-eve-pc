@@ -23,6 +23,11 @@
 #include "pe_re_tank.h"
 #include "pe_re_reaction.h"
 #include "pe_re_feedback.h"
+#include "pe_re_game_pack.h"
+#include "pe_re_computer.h"
+#include "pe_re_question.h"
+#include "pe_re_item_rules.h"
+#include "pe_re_tuning.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
 #include "pe_re_skip.h"
@@ -6056,9 +6061,78 @@ static void test_confirm_pickups(void) {
     free(logic);
 }
 
+/* T0-22: one place to add a game. RE2's pack lists every rule family the lookups return; a made-up game
+ * registers its own pack and gets its own rules, and none of RE2's behaviour. */
+static PeReItemCategory fixture_category(uint16_t item) { return item == 0x09 ? PE_RE_CAT_KEY : PE_RE_CAT_MISC; }
+static const PeReCombineRecipe k_fixture_recipe = {0x05, 0x06, 0x09, 1, 1, 1, 0};
+static const PeReCombineRecipe *fixture_recipe(uint16_t a, uint16_t b) {
+    return (a == 0x05 && b == 0x06) || (a == 0x06 && b == 0x05) ? &k_fixture_recipe : NULL;
+}
+static const PeReItemRules k_fixture_items = {.game = "fixture", .box_slots = 8, .category = fixture_category,
+                                              .combine_recipe = fixture_recipe};
+static int fixture_life(unsigned kind) { return kind == 0x10 ? 50 : 100; }
+
+static void test_game_packs(void) {
+    const PeReGamePack *re2 = pe_re_game_pack("re2");
+    CHECK(re2 && re2 == &pe_re_game_pack_re2 && pe_re_game_pack_first() == re2);
+    CHECK(!pe_re_game_pack("nope") && !pe_re_game_pack(NULL) && !pe_re_game_pack(""));
+    /* every family lookup is the pack's table */
+    CHECK(pe_re_item_rules("re2") == re2->items && pe_re_battle_rules("re2") == re2->battle);
+    CHECK(pe_re_computer_rules("re2") == re2->computers && pe_re_object_rules("re2") == re2->objects);
+    CHECK(pe_re_question_rules("re2") == re2->questions && pe_re_reach_rules("re2") == re2->reaches);
+    CHECK(pe_re_react_rules("re2") == re2->reactions && pe_re_skip_rules("re2") == re2->skips);
+    CHECK(pe_re_tank_rule("re2") == re2->tank && pe_re_tuning_for("re2", 0) == &re2->tuning[0]);
+    for (int i = 0; i < PE_RE_GAMES; i++) {   /* every game the store knows maps back from the importer's number */
+        const PeReGame *g = pe_re_game(i);
+        CHECK(pe_re_game_imported_as(g->imp_game) == g);
+    }
+
+    static PeReGamePack fixture;
+    memset(&fixture, 0, sizeof fixture);
+    fixture.game = "fixture";
+    fixture.items = &k_fixture_items;
+    fixture.easy_life_percent = fixture_life;
+    fixture.melee_item = 0x07;
+    CHECK(pe_re_game_pack_register(NULL) == -1 && pe_re_game_pack_register(&pe_re_game_pack_re2) == -1);
+    CHECK(pe_re_game_pack_register(&fixture) == 0 && pe_re_game_pack_register(&fixture) == -1);
+    CHECK(pe_re_game_pack("fixture") == &fixture && pe_re_item_rules("fixture") == &k_fixture_items);
+    /* what it leaves out, it doesn't have: no RE2 tables stand in */
+    CHECK(!pe_re_battle_rules("fixture") && !pe_re_tank_rule("fixture") && !pe_re_reach_rules("fixture"));
+    CHECK(!pe_re_skip_rules("fixture") && !pe_re_react_rules("fixture") && !pe_re_computer_rules("fixture"));
+    CHECK(pe_re_tuning_for("fixture", 0) != &re2->tuning[0]);
+
+    static const PeReGame game = {"fixture", "Fixture", 0, 0, 1, .players = 0};
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = &game;
+    CHECK(pe_re_session_pack(&s) == &fixture);
+    pe_re_session_new_game_mode(&s, PE_RE_MODE_EASY);         /* the flags, but none of RE2's kit */
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) && !s.progress.held && !s.progress.boxed);
+    CHECK(pe_re_session_life_percent(&s, 0x10) == 50 && pe_re_session_life_percent(&s, 0x36) == 100);
+    CHECK(pe_re_combined(&s, 0x06, 0x05) == 0x09 && !pe_re_combined(&s, 0x38, 0x39));
+    CHECK(!pe_re_session_alligator(&s, 0) && !pe_re_session_final_tyrant(&s, 0) && pe_re_session_ready_boss(&s) == -1);
+    CHECK(pe_re_weapon_melee("fixture", 0x07) && !pe_re_weapon_melee("fixture", 0x01) && pe_re_weapon_melee("re2", 0x01));
+    char look[48];
+    CHECK(pe_re_weapon_look_id("fixture", 0, 0x02, 0, look, sizeof look) == -1 && !look[0]);
+    PeReEnemyPlacement e = {0};
+    e.kind = 0x10;
+    CHECK(pe_re_session_walk_speed(&s, &e) == 0 && !pe_re_session_walk_sound(&s, 0, 0, 0));
+    char why[96] = "";
+    static PeReSession hunk;
+    CHECK(pe_re_session_start_hunk(&hunk, NULL, &game, why, sizeof why) == -1 && why[0]);
+    /* the RE2 session still gets RE2's */
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    CHECK(pe_re_combined(&s, 0x39, 0x38) == 0x37 && pe_re_combined(&s, 0x41, 0x40) == 0x42);
+    CHECK(!pe_re_combined(&s, 0x21, 0x21));                   /* herbs mix in the menu, not in the story */
+    pe_re_game_pack_unregister("fixture");
+    CHECK(!pe_re_game_pack("fixture") && !pe_re_item_rules("fixture"));
+}
+
 int main(int argc, char **argv) {
     pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
     if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
+    test_game_packs();
     test_re2_rig_mapping();
     test_player_reaction();
     test_player_struck();

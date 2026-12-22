@@ -77,4 +77,6 @@ int pe_re_tuning_eval_headshot(const PeReCombatTuning *t, int weapon_class, int 
                                unsigned roll100, unsigned decap_roll100,
                                int base_damage, int *out_headshot, int *out_decap);
 
+extern const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS];   /* RE2's, in its game pack */
+
 #endif

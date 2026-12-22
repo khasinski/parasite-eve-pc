@@ -1,5 +1,6 @@
 /* What each skipped command costs, by game (pe_re_skip.h). */
 #include "pe_re_skip.h"
+#include "pe_re_game_pack.h"
 
 #include <string.h>
 
@@ -35,15 +36,11 @@ static const PeReSkipRule k_re2[] = {
     {PE_RE_SKIP_PARTS, PE_RE_SKIP_GAP, "a piece burst or dropped on a door or an empty work"},
 };
 
-static const PeReSkipRules k_re2_rules = {"re2", k_re2, (int)(sizeof k_re2 / sizeof *k_re2)};
-
-static const PeReSkipRules *const k_rules[] = {&k_re2_rules};
+const PeReSkipRules pe_re_skip_re2_rules = {"re2", k_re2, (int)(sizeof k_re2 / sizeof *k_re2)};
 
 const PeReSkipRules *pe_re_skip_rules(const char *game) {
-    if (!game) return NULL;
-    for (size_t i = 0; i < sizeof k_rules / sizeof *k_rules; i++)
-        if (!strcmp(k_rules[i]->game, game)) return k_rules[i];
-    return NULL;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack ? pack->skips : NULL;
 }
 
 const PeReSkipRule *pe_re_skip_rule(const PeReSkipRules *r, unsigned form) {

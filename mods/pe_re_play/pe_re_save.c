@@ -6,6 +6,7 @@
 
 #include "pe_re_save.h"
 #include "pe_bytes.h"
+#include "pe_re_game_pack.h"
 
 #define LOW_GROUPS 10                      /* stored whole */
 #define ALL_GROUPS 36
@@ -104,7 +105,8 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     for (int g = 0; g < LOW_GROUPS; g++) memcpy(p->flags.bits[g], in + 304 + 32 * g, 32);
     for (int g = LOW_GROUPS; g < ALL_GROUPS && g < PE_RE_FLAG_GROUPS; g++)
         memcpy(p->flags.bits[g], in + 624 + HIGH_BYTES * (g - LOW_GROUPS), HIGH_BYTES);
-    if (!(in[1] & PE_RE_SAVE_OWN_MAP) && !strcmp(out->game->game, "re2")) renumber_rooms(&p->flags);
+    const PeReGamePack *pack = pe_re_game_pack(out->game->game);
+    if (!(in[1] & PE_RE_SAVE_OWN_MAP) && pack && pack->renumber_old_saves) renumber_rooms(&p->flags);
     for (int i = 0; i < PE_RE_BOX_MAX; i++) {
         const uint16_t item = (uint16_t)pe_le16(in + BOX_AT + 4 * i), count = (uint16_t)pe_le16(in + BOX_AT + 2 + 4 * i);
         if (!item) break;

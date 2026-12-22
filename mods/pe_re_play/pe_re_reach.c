@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "pe_re_scd.h"
+#include "pe_re_game_pack.h"
 
 /* RE2. The numbers are as its enemy routines use them; read for behaviour, the code is RE-Play's.
  * - The wall arms, kind 0x2D (EM2D): the model holds both arms, parts 1 to 7 and 8 to 14; type bit 0
@@ -61,7 +62,7 @@ static const PeReFlyInRule k_re2_fly_in[] = {{
     .crash_speed = 300, .crash_slow = 10, .crash_frames = 7, .wake_range = 1800,
 }};
 
-static const PeReReachRules k_re2 = {
+const PeReReachRules pe_re_reach_re2_rules = {
     "re2",
     k_re2_arms, (int)(sizeof k_re2_arms / sizeof *k_re2_arms),
     k_re2_break_in, (int)(sizeof k_re2_break_in / sizeof *k_re2_break_in),
@@ -70,10 +71,8 @@ static const PeReReachRules k_re2 = {
 };
 
 const PeReReachRules *pe_re_reach_rules(const char *game) {
-    static const PeReReachRules *const k_rules[] = {&k_re2};
-    for (size_t i = 0; game && i < sizeof k_rules / sizeof *k_rules; i++)
-        if (!strcmp(k_rules[i]->game, game)) return k_rules[i];
-    return NULL;
+    const PeReGamePack *pack = pe_re_game_pack(game);
+    return pack ? pack->reaches : NULL;
 }
 
 const PeReWallArmRule *pe_re_wall_arm(const PeReReachRules *r, unsigned kind) {
