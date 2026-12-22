@@ -8,6 +8,7 @@
 #include "pe_disc_assets.h"
 #include "pe_model.h"
 #include "pe_model_view.h"
+#include "pe_skin_pages.h"
 
 void pe_mod_log(const char *mod, const char *fmt, ...) { (void)mod; (void)fmt; }
 int pe_disc_room(int map, PeRoomBlobs *out) { (void)map; memset(out, 0, sizeof *out); return 0; }
@@ -143,6 +144,34 @@ static void test_all_animations(uint8_t *data, unsigned size, uint8_t *tex, unsi
     assert(pe_model_decode(&room, 0, &m));
     assert(!m.anim && !m.anims && pe_model_anim_count(&m) == 1 && pe_model_frames_of(&m, 0) == 1);
     pe_model_free(&m);
+}
+
+/* A costume whose texture has a second page: its picture and colours go where its faces name them, for a
+ * player only, and one whose ending lies about its size is read as having none. */
+static void test_second_page(uint8_t *data, unsigned size, const uint8_t *tex, unsigned tex_size) {
+    const unsigned total = tex_size + PE_SKIN_PAGE_BYTES + PE_SKIN_PAGES_END;
+    uint8_t *file = calloc(total, 1);
+    PeRoomBlobs room = {NULL, file, data, 0, total, size};
+    PeModel m;
+    unsigned i;
+    assert(file);
+    memcpy(file, tex, tex_size);
+    for (i = 0; i < PE_SKIN_PAGE_HALFWORDS; ++i) w16(file, tex_size + 2 * i, i & 0xFFFF);
+    for (i = 0; i < PE_SKIN_PAGE_COLOURS; ++i) w16(file, tex_size + 2 * (PE_SKIN_PAGE_HALFWORDS + i), 0x4000 + i);
+    memcpy(file + total - 8, "PEXT", 4); w32(file, total - 4, 1);
+    assert(pe_skin_pages(file, total) == 2);
+    assert(pe_model_decode_player(&room, &m));
+    for (i = 0; i < PE_SKIN_PAGE_HALFWORDS; ++i) assert(m.vram[(256 + i / 64) * 1024 + 896 + i % 64] == (i & 0xFFFF));
+    for (i = 0; i < PE_SKIN_PAGE_COLOURS; ++i) assert(m.vram[(450 + i / 256) * 1024 + i % 256] == 0x4000 + i);
+    assert(m.vram[640] == 0x001F);                                      /* the file's own picture too */
+    pe_model_free(&m);
+    assert(pe_model_decode(&room, 0, &m) && !m.vram[450 * 1024 + 1]);   /* an enemy's file has no pages */
+    pe_model_free(&m);
+    w32(file, total - 4, 7);
+    assert(pe_skin_pages(file, total) == 0);
+    assert(pe_model_decode_player(&room, &m) && !m.vram[450 * 1024 + 1]);
+    pe_model_free(&m);
+    free(file);
 }
 
 /* A held object (a gun) stored upright, as the hand holds it, is drawn laid level with its grip down;
@@ -458,6 +487,9 @@ int main(void) {
     }
     test_all_animations(data, sizeof data, tex, sizeof tex);
     test_held_laid_level();
+    memset(data,0,sizeof data); build_data(data); build_texture(tex);
+    w32(data,0x144,MODEL); data[0x16B]=99;          /* a player's: slot 0, its idle row */
+    test_second_page(data, sizeof data, tex, sizeof tex);
     test_damaged_data();
     puts("Model checks passed: decode, slot lookup, idle row, all animations (enemies and players), held models laid level, damaged data, fit, texture, see-through texels, turning, silhouette.");
     return 0;

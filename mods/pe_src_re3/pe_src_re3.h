@@ -1,6 +1,7 @@
 #ifndef PE_SRC_RE3_H
 #define PE_SRC_RE3_H
 #include "pe_imp.h"
+#include "pe_imp_weapon.h"
 #include "pe_imp_rig.h"
 
 extern const PeImpRig g_re3_human_rig;
@@ -27,12 +28,21 @@ extern const PeImpReader g_re3_emd_pc, g_re3_emd_ps1, g_re3_room_anims_ps1, g_re
 PeImpAnimation *re3_moves(const uint8_t *data, uint32_t size, uint32_t emr, uint32_t edd, uint32_t edd_end, uint32_t kf_end);
 /* a one-bone Model of the MD2 block at md2 and the 8-bit TIM at tim (pe_src_re3_objects.c); 0 or -1 */
 int re3_md2_model(const uint8_t *data, uint32_t size, uint32_t md2, uint32_t tim, PeImpModel *m);
+/* pe_src_re3_md2.c: a room object's mesh (its header at mesh, which gives the MD2 block) or, with
+ * mesh RE3_NO_MESH, the MD2 block at md2 itself, with the 8-bit TIM at tim, as a one-bone model. */
+#define RE3_NO_MESH 0xFFFFFFFFu
+int re3_object_parse(const uint8_t *data, uint32_t size, uint32_t mesh, uint32_t md2, uint32_t tim, PeImpModel *m);
 extern const PeImpReader g_re3_player_moves_ps1, g_re3_weapons_ps1, g_re3_effects_ps1, g_re3_core_effects_ps1;
+extern const PeImpWeaponSource g_re3_weapon_source;
 extern const PeImpEnemyProfile g_re3_nemesis;
 
 /* RE3's compact sound banks (pe_src_re3_music.c): the standard VAB header's size for the compact
  * header at h (0 if it doesn't match vb_size samples), and that header rebuilt into v. */
 uint32_t re3_bank_size(const uint8_t *h, uint32_t avail, uint32_t vb_size, char *why, size_t n);
 int re3_bank_rebuild(const uint8_t *h, uint32_t vb_size, uint8_t *v, char *why, size_t n);
+
+/* World layer (world/pe_src_re3_world.c): registers the room, audio and movie readers. 0, or 1
+ * (logged) if the importer refused one. */
+int pe_src_re3_world_init(void);
 
 #endif

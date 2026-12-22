@@ -13,6 +13,7 @@
     "mod-smoke",
     "mod-debug-control",
     "mod-skin-bounds",
+    "mod-skin-memory",
     "mod-collection",
     "mod-model",
     "mod-present",

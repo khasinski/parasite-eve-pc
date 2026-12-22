@@ -59,6 +59,7 @@
 #define PE_FILE_MAX      0x400000u   /* rooms.bin is ~800 KB */
 #define PE_GUN_AYA       0x12        /* Aya's right hand, second finger segment */
 #define PE_IDLE_MODE     0x15
+#define PE_PLAYER_STEP   0x27        /* Scene_InitEntityPlayer's: her actor takes the model */
 #define PE_LIBERATE      0x20000u
 #define PE_NEW_BUNDLE    0x200000u
 #define PE_SECTOR        2048u
@@ -132,7 +133,13 @@ static PeSkin *pe_find(const char *folder, int create) {
     int i;
     if (!folder || !*folder) return NULL;
     for (i = 0; i < s_skins; ++i) if (strcmp(s_skin[i].folder, folder) == 0) return &s_skin[i];
-    if (!create || s_skins == PE_MAX_SKINS || strlen(folder) >= sizeof s_skin[0].folder) return NULL;
+    if (!create || strlen(folder) >= sizeof s_skin[0].folder) return NULL;
+    if (s_skins == PE_MAX_SKINS) {
+        static int said;
+        if (!said) pe_log("skin", "more than %d costumes: %s and any after it are not offered", PE_MAX_SKINS, folder);
+        said = 1;
+        return NULL;
+    }
     snprintf(s_skin[s_skins].folder, sizeof s_skin[0].folder, "%s", folder);
     return &s_skin[s_skins++];
 }
@@ -189,6 +196,7 @@ static PeSkin *pe_load_unlocked(const char *folder) {
         return NULL;
     }
     if (!pe_read(folder, "texture.bin", &k->tex) || !pe_dir(&k->tex)) return pe_load_failed(folder, "texture.bin");
+    if (!(k->pages = pe_skin_pages(k->tex.data, k->tex.size))) return pe_load_failed(folder, "texture.bin pages");
     for (d = 1; d <= 8; ++d) {
         snprintf(name, sizeof name, "day%d.bin", d);
         if (!pe_read(folder, name, &k->day[d]) || !pe_dir(&k->day[d])) return pe_load_failed(folder, name);
@@ -211,7 +219,7 @@ static PeSkin *pe_load_unlocked(const char *folder) {
         pe_log("skin", "%s: legacy gown leg animations repaired", folder);
     }
     free(meta.data);
-    pe_log("skin", "%s loaded: model %u, textures %u, rooms %u", folder, k->model.size, k->tex.size, k->nrooms);
+    pe_log("skin", "%s loaded: model %u, textures %u on %d page(s), rooms %u", folder, k->model.size, k->tex.size, k->pages, k->nrooms);
     k->ok = 1;
     return k;
 }
@@ -293,6 +301,7 @@ void pe1_skin_invalidate_cache(const char *folder) {
         k->present = 0;
         k->loaded = 0;
         k->ok = 0;
+        k->no_place = 0;
     }
 }
 
@@ -329,9 +338,21 @@ static int pe_gameplay_bank(void) { return g_SceneAreaType >= 10 && g_SceneAreaT
 /* pe_save_loaded, not pe_game_loaded: during a room load the player actor is rebuilt. */
 static int pe_can_apply(void) { return pe_save_loaded() && pe_gameplay_bank() && !(g_GameState.flags & PE_LIBERATE); }
 
+/* A texture of several pages can't go over Aya's, so it is worn only with a place in the extra pages:
+ * without one she keeps her own clothes, and each room load tries again. */
 static PeSkin *pe_wanted(void) {
     const PeCostume *c = pe_wardrobe_worn();
-    return c && c->bank < 0 && c->bundle ? pe_load(c->bundle) : NULL;
+    PeSkin *k = c && c->bank < 0 && c->bundle ? pe_load(c->bundle) : NULL;
+    if (!k || k->pages < 2) return k;
+    if (!k->no_place && !pe_skin_texture_take(k)) {
+        k->no_place = 1;
+        pe_log("skin", "%s not worn: no room for its %d texture pages", k->folder, k->pages);
+    }
+    return k->no_place ? NULL : k;
+}
+
+static void pe_try_places_again(void) {
+    for (int i = 0; i < s_skins; ++i) s_skin[i].no_place = 0;
 }
 
 /* The worn game outfit, while it is the loaded player bundle. */
@@ -546,6 +567,7 @@ static int pe_on_player_bank(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     if (!pe_save_loaded()) return 0;
+    if (g_GameState.entity_texture_phase == 0) pe_try_places_again();
     k = pe_can_apply() ? pe_wanted() : NULL;
     if (g_GameState.entity_texture_phase == 0)
         pe_log("skin", "model load: bank %d (loaded %d) new=%d wanted=%s vram=%s", g_SceneAreaType,
@@ -595,6 +617,15 @@ static int pe_on_player_rows(void *ctx, void *user) {
     pe_log("skin", "player rows: bank %d flags %X vram=%s -> %s", g_SceneAreaType, (unsigned)g_GameState.flags,
            !s_tex_known ? "unknown" : s_tex ? s_tex->folder : "game", k ? k->folder : "game's model");
     pe_keep(k);
+    /* Step 0x27 sets her actor up with this model next, and is asked again every frame until it can:
+     * a scene or a battle would wait for ever for memory that may never come free. The game's own
+     * model fits the block she has. */
+    if (k && g_GameState.scene_init_phase == PE_PLAYER_STEP && g_PlayerEntity &&
+        !Entity_FitModelAllocation(g_PlayerEntity, g_GameState.bank_slots[0])) {
+        pe_log("skin", "%s not worn: no memory for its model now", k->folder);
+        if (!pe_textures(NULL)) s_tex = NULL;
+        pe_keep(NULL);
+    }
     pe_keep_rooms();
     return 0;
 }
@@ -637,6 +668,7 @@ static int pe_on_load(void *ctx, void *user) {
     (void)ctx;
     (void)user;
     s_tex_known = 0;
+    pe_try_places_again();
     s_tex = s_over = s_pointed = s_room_pack = NULL;
     s_fitting = 0;
     s_mirror = NULL;

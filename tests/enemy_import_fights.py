@@ -20,9 +20,11 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 START, UP, DOWN, TRIANGLE, CROSS = 8, 16, 64, 4096, 16384
@@ -54,7 +56,8 @@ def new_game_route():
 class Game:
     """One headless game paused at each control point; commands go through the debug channel."""
 
-    def __init__(self, exe, disc, work, ini='', limit=900000, setup=None, headless='--headless'):
+    def __init__(self, exe, disc, work, ini='', limit=900000, setup=None, headless='--headless',
+                 *, boot_pad=None, control_at=FIELD):
         if work.exists():
             shutil.rmtree(work)
         self.work, self.ctl, config = work, work / 'ctl', work / 'config'
@@ -64,8 +67,8 @@ class Game:
         self.config = config
         if setup:
             setup(config)
-        args = [str(exe), '--disc', disc, headless, '--frame-limit', str(limit), '--control-at', str(FIELD)]
-        for tick, mask in new_game_route():
+        args = [str(exe), '--disc', disc, headless, '--frame-limit', str(limit), '--control-at', str(control_at)]
+        for tick, mask in new_game_route() if boot_pad is None else boot_pad:
             args += ['--pad-at', f'{tick}:{mask}']
         env = dict(os.environ, SDL_AUDIODRIVER='dummy', SDL_AUDIO_DRIVER='dummy', PSYZ_AUDIO_CLOCK='video',
                    PE_CONFIG_HOME=str(config), PE_DEBUG_CONTROL=str(self.ctl))
@@ -169,13 +172,13 @@ def wait_battle(game, limit=4000):
     raise Failed(f'no battle and no answer from the picker by vblank {game.vblank}')
 
 
-def wait_home(game, limit=4000):
+def wait_home(game, limit=4000, *, after=200):
     """Cross through the results (still the battle until then) until the picker is back to Ready."""
     end = game.vblank + limit
     while game.vblank < end:
         if not game.battle()['active'] and game.picker()['Status'] == 'Ready':
             return
-        game.press(CROSS, 200)
+        game.press(CROSS, after)
     raise Failed(f'the picker never came back by vblank {game.vblank}: {game.picker()}')
 
 
@@ -210,7 +213,39 @@ def part_win(game):
     print(f'win: M030 spot 2 started with {ids}, won, back home at {where}')
 
 
-def escape(game, limit=12000):
+def part_flight(exe, disc, work, pack):
+    def setup(config):
+        shutil.copytree(pack, config / 'pe_enemies' / 're2-em21')
+
+    game = Game(exe, disc, work / 'flyer', setup=setup, ini='Cheats/God mode=1\n')
+    try:
+        game.ask('ini-set PE Enhancements/Debug/Fights/Imported enemy 1')
+        game.ask('ini-set PE Enhancements/Debug/Fights/Room\'s enemies 1')
+        start_fight(game, 0, 1)
+        check(wait_battle(game) is not None, 'flyer: no battle')
+        cruise = dive = False
+        end = game.vblank + 7000
+        while game.vblank < end:
+            status = game.picker()['Imported status']
+            lift = re.search(r'\blift=(\d+)', status)
+            if lift:
+                height = int(lift[1])
+                cruise |= height >= 400
+                dive |= cruise and height < 400 and 'anim=attack' in status
+            if dive and re.search(r'\bsounds=[1-9]\d*', status):
+                break
+            game.adv(10)
+        else:
+            raise Failed(f'flyer: expected cruise, dive and a played cue, got {status}')
+        win_when_ready(game)
+        wait_home(game)
+        check(game.picker()['Last fight'].endswith(': won'), 'flyer: death did not finish the fight')
+        print('flyer: crow climbed, dived and played a sound in battle, then died')
+    finally:
+        game.quit()
+
+
+def escape(game, limit=12000, *, poll_return=False):
     """Battle menu, Down three times (Escape from Battle), Cross; again until it works.
     Only with Aya's time bar full: before that the menu holds just Use Item and Change Weapon, so
     the Downs land on Change Weapon and the Cross opens the weapon screen instead."""
@@ -225,7 +260,16 @@ def escape(game, limit=12000):
         game.press(TRIANGLE, 60)
         for _ in range(3):
             game.press(DOWN, 50)
-        game.press(CROSS, 400)
+        game.press(CROSS, 12 if poll_return else 400)
+        if poll_return:
+            settle_until = min(end, game.vblank + 400)
+            while game.vblank < settle_until:
+                state = game.battle()
+                if not state['active']:
+                    return
+                if state['mode'] == 0:
+                    break
+                game.adv(10)
     try:
         game.raw(f'capture {game.work / "escape-failed"}')
     except Exception:
@@ -246,26 +290,30 @@ def part_run(game):
     print(f'run: M030 spot 1 started with {sorted(e["id"] for e in state["enemies"])}, ran away, back home')
 
 
+def wait_game_over(game):
+    end = game.vblank + 20000
+    while game.vblank < end:   # Aya stands; the rats attack. Game Over answers no commands.
+        try:
+            if not game.battle()['active']:
+                break
+        except Failed:
+            break
+        game.adv(200)
+    while game.vblank < end and game.scene != TITLE_TOKEN:
+        game.press(CROSS, 300)
+    check(game.scene == TITLE_TOKEN, f'lose: no title screen by vblank {game.vblank} (scene {game.scene:08X}); '
+          f'{game.work / "config"}')
+    check('lost (Game Over)' in game.picker_log(), 'lose: the picker did not give up the trip')
+    game.adv(600)   # the title keeps running
+
+
 def part_lose(exe, disc, work):
     game = Game(exe, disc, work / 'lose', limit=FIELD + 40000)
     try:
         game.ask('set-stat hp 1')
         start_fight(game, 0, 1)
         check(wait_battle(game) is not None, 'lose: the M030 battle did not start')
-        end = game.vblank + 20000
-        while game.vblank < end:   # Aya stands; the rats attack. Game Over answers no commands.
-            try:
-                if not game.battle()['active']:
-                    break
-            except Failed:
-                break
-            game.adv(200)
-        while game.vblank < end and game.scene != TITLE_TOKEN:  # Game Over, then on to the title
-            game.press(CROSS, 300)
-        check(game.scene == TITLE_TOKEN, f'lose: no title screen by vblank {game.vblank} (scene {game.scene:08X}); '
-              f'{game.work / "config"}')
-        check('lost (Game Over)' in game.picker_log(), 'lose: the picker did not give up the trip')
-        game.adv(600)   # the title keeps running
+        wait_game_over(game)
         print(f'lose: Game Over, title at vblank {game.vblank}; the picker gave up the trip')
     finally:
         game.quit()
@@ -327,7 +375,9 @@ def main():
         return 77
     work.mkdir(parents=True, exist_ok=True)
     try:
-        if '--all' in sys.argv:
+        if '--flight-pack' in sys.argv:
+            part_flight(exe, disc, work, Path(sys.argv[sys.argv.index('--flight-pack') + 1]).resolve())
+        elif '--all' in sys.argv:
             only = None   # --only AREA:FIGHT,... reruns some fights
             if '--only' in sys.argv:
                 only = {tuple(int(v) for v in item.split(':'))

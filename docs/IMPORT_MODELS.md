@@ -4,7 +4,7 @@ How to make an imported model usable by a mod (costumes, enemies, held weapons, 
 where each kind of fix belongs. Read this before changing a model reader, the costume builder,
 the enemy builder, or any mod that shows imported models.
 
-Baseline: feat/pe-import after the fit layer (see `git log -- mods/host/import/pe_imp_fit.c`). The model audit covered RE1 (Director's Cut Dual
+Baseline: feat/pe-import after the fit layer (see `git log -- mods/import/core/pe_imp_fit.c`). The model audit covered RE1 (Director's Cut Dual
 Shock), RE2 disc 1 and RE3: 2,360 models, none failing to load. Results are in
 `PE_Model_Audit_2026-11-19.md` (kept beside the repo; it lists ids and measurements only).
 
@@ -19,7 +19,7 @@ always versioned, always with a reason when something is refused.
 | The problem | Example | Fix it in |
 |---|---|---|
 | **The reader reads the disc wrong** | a wrong texture/skeleton pairing, a wrong control code, the wrong section | **The reader** (`mods/pe_src_reN/`). Bump the reader's `.version` so stores re-read. Never work around a reading bug downstream. |
-| **The data is true to the game but awkward to use** | placeholder (stub) parts, degenerate faces, faces outside the texture, scale, facing (RE models face −z) | **The fit layer** (`mods/host/import/pe_imp_fit.c`, see below). Applied per use, on a copy. |
+| **The data is true to the game but awkward to use** | placeholder (stub) parts, degenerate faces, faces outside the texture, scale, facing (RE models face −z) | **The fit layer** (`mods/import/core/pe_imp_fit.c`, see below). Applied per use, on a copy. |
 | **One consumer can't take it** | a costume texture holds 2 pages and 16 colours per group; the costume builder is rigid-only | **That consumer's builder** (`pe_wardrobe/pe_skin_build.c`, `pe_enemy_import/`). Convert it, or refuse with a reason. |
 | **One asset needs a person's call** | "this 15-bone model isn't a person", a height or name override | **A data table** in the game module, like the naming tables (`g_re2_naming`, `pe_imp_set_naming`). Not code. |
 
@@ -74,7 +74,7 @@ ids and measurements, or fixtures cut from real files.
 
 ## The fit layer
 
-`mods/host/import/pe_imp_fit.h` / `.c`. Mods ask for a model fitted for a use instead of loading it raw:
+`mods/import/core/pe_imp_fit.h` / `.c`. Mods ask for a model fitted for a use instead of loading it raw:
 
 ```c
 int pe_imp_fit(const char *root, const char *asset_id, PeImpUse use,   /* COSTUME, ENEMY, WEAPON, PROP */
@@ -146,13 +146,43 @@ Still refused:
 ### Texture repacking (costume builder)
 
 A costume's texture is 256 x 255 at 4 bits. A model's faces keep their texel positions (pages
-counted from the first one used) when they fit, as every two-page model does, so those costumes come
-out exactly as before. A model on three pages is repacked:
+counted from the first one used) when they fit, as every two-page model does, so those costumes keep
+the source's layout. A model on three pages is repacked:
 - faces whose texels may touch (their boxes, with the builder's 1-texel pad, overlap) stay together;
 - those pieces are shelf-packed into 256 x 255, tallest first, ties in face order;
 - each face's UVs move with its piece, and colours are read at the original position.
 
-A texture that doesn't fit even repacked is refused with that reason.
+A texture that doesn't fit even repacked is spread over as few pages as it needs, up to 8
+([pe_skin_pages.h](../mods/host/pe_skin_pages.h)). Only a single piece wider than a page is refused.
+
+A source texel of colour 0, which the PS1 doesn't draw, stays see-through in the costume. In the thin
+edge added round a piece it takes the colour beside it instead, so no dark dots show along the joins.
+A reader marks a face the source draws half see-through with `PE_IMP_FACE_BLEND` in `PeImpFace.page`,
+and the costume draws it that way too.
+
+The builder learns which way a person faces from their feet. A model whose foot points nowhere (a block
+of tofu) needs `PeImpRig.faces`; without it the build is refused with that reason.
+
+Every costume a disc test builds is checked by `tests/pe_costume_check.h`: no vertex on a body part the
+game hides, a body with some depth, and a texture that reads back.
+
+### Colour faces (Model v3)
+
+Some games draw people in colour polygons rather than texture: Final Fantasy VII's are almost all
+Gouraud-shaded colour faces. A Model keeps them as they are (`PeImpFace.rgb`, one colour per corner,
+`page = PE_IMP_PAGE_COLOUR`), saved as Model version 3 (`PE_IMP_MODEL_COLOUR_VERSION`; models
+without colour faces are still written as before). Every builder draws from a texture, so
+`pe_imp_bake_colour` (`import/core/pe_imp_bake.c`) turns them into textured faces, on a copy:
+- the fit layer bakes before it measures pages (`PeImpFitInfo.baked_colour`), and
+  `pe_model_from_imp` bakes for the viewer;
+- a 4 x 4 tile per flat colour and per shaded face (faces with the same corner colours share one),
+  on the pages after the model's own, in palette rows after its own;
+- tiles are grouped by colour (24 clusters, an empty row between them) so the costume builder's
+  16-colour groups hold like colours;
+- more than half a page of shaded tiles and every face is baked flat, the average of its corners,
+  so a dense model still fits a costume's 256 x 255.
+
+Tests: `test-mod-ff7-model` (the bake on a fixture, v3 save and load, FF7 Cloud on the disc).
 
 ## Showing an imported model
 
@@ -160,12 +190,34 @@ A screen that only shows a model (no wearing, no fighting) doesn't need a builde
 - `pe_model_from_imp` (host/pe_model_imp.h) turns a Model into the viewer's PeModel. The rest pose is
   baked into one part, and the texture goes to a private VRAM addressed the way the import stores it.
   Pass a part number to show only that part.
-- `pe_imp_weapon_part` (pe_imp_fit.h) names the weapon's part in a `<game>:weapon/...` Model: 11 for
-  RE2 and RE3, 14 for RE1. The rest of that Model is the player holding it.
+- A source game says what its `<game>:weapon/...` Models are by registering a `PeImpWeaponSource`
+  (pe_imp_weapon.h, `pe_imp_add_weapons`): gun, melee or both, and either the weapon's part in a Model
+  of somebody holding it (to look at only) or `PE_IMP_WEAPON_GRIPPED`, a Model of the weapon
+  alone in the neutral frame: origin at the grip, the barrel or blade toward -Z, its top toward -Y, one
+  part per hand. Shared code asks `pe_imp_weapon_info` and never names a game.
+  A GRIPPED weapon also says where the middle of its handle is (`grip`) and how far its barrel points
+  below -Z (`droop`), so another character can hold it.
+- A game that models the hand and the weapon as one part (RE1, RE2, RE3: part 14, 11 and 11) registers
+  that part without GRIPPED: the weapon can be looked at, not held. To make one holdable, its reader takes
+  the weapon out with `pe_imp_weapon_take_emit` (pe_imp_weapon_take.c), given which way that game's hands
+  close: `<game>:weapon/<name>` stays the player holding it, `<game>:weapon/<name>/held` is the weapon alone.
+- Parasite Eve's side of holding one is `pe_wardrobe/adapters/pe1/pe1_weapon_fit.c`: for each of her 8
+  kinds of weapon, where the points go in her fist, and how big. Worn, jointed and paired weapons are
+  refused with the reason. `test-mod-weapon-hold` draws every look in her own battle poses.
+- In the game, `pe1_weapon_pack.c` writes a look as one of her own weapon models and `pe1_weapon_worn.c`
+  puts it in her hand: `PE_HOOK_HELD_WEAPON` swaps the model as a scene sets her weapon up, and the
+  muzzle flash moves out with the barrel. Only the look changes; damage, range, sounds and moves stay
+  the equipped weapon's. Its picture goes to extra texture pages (`pe_tex_api.h`); without
+  them, or if anything else fails, the game's own weapon stays and pe_mods.log says why.
+  Which part of her holds it depends on her outfit: see [AYA_BODIES.md](AYA_BODIES.md).
+  `pe_weapon_look.c` holds the choice, one for guns and one for melee. The player makes it on the
+  Wardrobe's Weapons page with Cross (a gunblade is used for both), and it is kept in the profile
+  (`worn aya gun_look ff8:weapon/valiant`). `PE_WEAPON_LOOK_GUN` and `PE_WEAPON_LOOK_MELEE` choose one
+  for a test run.
 - Hand the result to a model stage through a `PE_MODEL_CALLBACK` source. The provider owns what it
   returns; before freeing it, call `pe_model_forget` so the model cache drops its pointer.
 
-The Wardrobe's Weapons view (Select on its screen, `pe_wardrobe/adapters/pe1/pe1_weapons.c`) works
-this way. It fits each weapon for `PE_IMP_USE_PROP`, which drops faces outside the texture, then shows the
-weapon part alone. Parasite Eve's own held gun is listed beside the imports; the game draws one model
+The Wardrobe's Weapons view (Select on its screen, `pe_wardrobe/pe_weapon_list.c`) works
+this way: it lists the host's own weapon (`pe_ward_weapons_host`), then every registered game's. It
+fits each for `PE_IMP_USE_PROP`, which drops faces outside the texture, then shows the weapon alone. Parasite Eve's own held gun is listed beside the imports; the game draws one model
 for every weapon (`pe_model_decode_held_gun`).

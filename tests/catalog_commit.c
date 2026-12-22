@@ -10,7 +10,7 @@ static int commit_close(FILE *f) { int rc = fclose(f); return fail_close ? EOF :
 #define pe_profile_replace commit_replace
 #define pe_profile_flush commit_flush
 #define fclose commit_close
-#include "../mods/host/import/pe_imp_store.c"
+#include "../mods/import/core/pe_imp_store.c"
 #undef pe_profile_replace
 #undef pe_profile_flush
 #undef fclose

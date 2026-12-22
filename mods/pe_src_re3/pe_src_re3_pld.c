@@ -291,35 +291,43 @@ const PeImpReader g_re3_pld_ps1 = {
 #define B(x) {PE_SEG_BONE, x, 0}
 #define MID(x, y) {PE_SEG_MID, x, y}
 #define MESH(x) {PE_SEG_MESH, x, 0}
+#define J(x) PE_JOINT_##x                        /* the person's side: joints, never a host's bones */
+#define JB(x) B(J(x))
+#define JMID(x, y) MID(J(x), J(y))
+#define JMESH(x) MESH(J(x))
 const PeImpRig g_re3_human_rig = {
     "re3/human", 15,
     {
-        {1,  {B(0), B(8)},          {B(1), B(10)}},              /* chest */
-        {20, {B(1), MID(2, 5)},     {B(20), MID(22, 26)}},       /* hips */
-        {22, {B(2), B(3)},          {B(22), B(23)}},             /* thigh */
-        {23, {B(3), B(4)},          {B(23), B(24)}},             /* shin */
-        {24, {B(4), MESH(4)},       {B(24), MESH(24)}},          /* foot */
-        {26, {B(5), B(6)},          {B(26), B(27)}},
-        {27, {B(6), B(7)},          {B(27), B(28)}},
-        {28, {B(7), MESH(7)},       {B(28), MESH(28)}},
-        {11, {B(8), MESH(8)},       {B(10), MESH(11)}},          /* head (with the neck) */
-        {4,  {B(9), B(10)},         {B(4), B(5)}},               /* upper arm */
-        {5,  {B(10), B(11)},        {B(5), B(6)}},               /* forearm */
-        {6,  {B(11), MESH(11)},     {B(6), MESH(6)}},            /* hand */
-        {14, {B(12), B(13)},        {B(14), B(15)}},
-        {15, {B(13), B(14)},        {B(15), B(16)}},
-        {16, {B(14), MESH(14)},     {B(16), MESH(16)}},
+        {J(CHEST),       {B(0), B(8)},      {JB(CHEST), JB(NECK)}},                 /* chest */
+        {J(HIPS),        {B(1), MID(2, 5)}, {JB(HIPS), JMID(THIGH_L, THIGH_R)}},    /* hips */
+        {J(THIGH_L),     {B(2), B(3)},      {JB(THIGH_L), JB(SHIN_L)}},             /* thigh */
+        {J(SHIN_L),      {B(3), B(4)},      {JB(SHIN_L), JB(FOOT_L)}},              /* shin */
+        {J(FOOT_L),      {B(4), MESH(4)},   {JB(FOOT_L), JMESH(FOOT_L)}},           /* foot */
+        {J(THIGH_R),     {B(5), B(6)},      {JB(THIGH_R), JB(SHIN_R)}},
+        {J(SHIN_R),      {B(6), B(7)},      {JB(SHIN_R), JB(FOOT_R)}},
+        {J(FOOT_R),      {B(7), MESH(7)},   {JB(FOOT_R), JMESH(FOOT_R)}},
+        {J(HEAD),        {B(8), MESH(8)},   {JB(NECK), JMESH(HEAD)}},               /* head (with the neck) */
+        {J(UPPER_ARM_L), {B(9), B(10)},     {JB(UPPER_ARM_L), JB(FOREARM_L)}},      /* upper arm */
+        {J(FOREARM_L),   {B(10), B(11)},    {JB(FOREARM_L), JB(HAND_L)}},           /* forearm */
+        {J(HAND_L),      {B(11), MESH(11)}, {JB(HAND_L), JMESH(HAND_L)}},           /* hand */
+        {J(UPPER_ARM_R), {B(12), B(13)},    {JB(UPPER_ARM_R), JB(FOREARM_R)}},
+        {J(FOREARM_R),   {B(13), B(14)},    {JB(FOREARM_R), JB(HAND_R)}},
+        {J(HAND_R),      {B(14), MESH(14)}, {JB(HAND_R), JMESH(HAND_R)}},
     },
     {-1, -1, 5, 6, 7, 2, 3, 4, -1, 12, 13, 14, 9, 10, 11},
     {-2, -2, -2, -2, 3, -2, -2, 6, -1, -2, -2, 10, -2, -2, 13},
     {0, 0, 0, 0, 1, 0, 0, 1},
-    {0, 1}, {B(8), MID(2, 5)}, {B(10), MID(22, 26)},
+    {0, 1}, {B(8), MID(2, 5)}, {JB(NECK), JMID(THIGH_L, THIGH_R)},
     1, -32768, 0, 0.7,
     4, 2, 5,
     0, 0};
 #undef B
 #undef MID
 #undef MESH
+#undef J
+#undef JB
+#undef JMID
+#undef JMESH
 
 /* Hand-kept: the reader proposes player/pl00; people know her as Jill. The rest were named by
  * sight from the disc's own textures (2026-11-18). Left as proposed: PL01 (Jill with a vest; its
@@ -338,7 +346,6 @@ const char g_re3_naming[] =
     " \"player/pl0c\": {\"id\": \"player/dario\", \"name\": \"Dario\"},"
     " \"enemy/em34\": {\"id\": \"enemy/nemesis\", \"name\": \"Nemesis\"},"
     " \"enemy/em34/moves\": {\"id\": \"enemy/nemesis/moves\", \"name\": \"Nemesis moves\"}}";
-
 
 /* BioRand (biohazard-utils' emdui, MIT, Ted John): a weapon file's first mesh part replaces the
  * player model's part 11 (the right hand, here in RE2's part order), and its 56 x 32 picture goes into
@@ -463,7 +470,7 @@ static int emit_player(const uint8_t *data, uint32_t size, const uint8_t *pld, u
     if (size < 16) return 0;
     Buf b = {data, size};
     uint32_t dir = u32at(&b, 0), cnt = u32at(&b, 4);
-    if (cnt != (weapon ? 9u : 5u) || dir + 4 * cnt > size) return 0;
+    if (cnt != (weapon ? 9u : 5u) || !ok(&b, dir, 4 * cnt)) return 0;
     uint32_t sec[9];
     for (uint32_t i = 0; i < cnt; i++) sec[i] = u32at(&b, dir + 4 * i);
     for (uint32_t i = 1; i < cnt; i++) if (sec[i] <= sec[i - 1] || sec[i] >= dir) return 0;
@@ -526,3 +533,16 @@ const PeImpReader g_re3_weapons_ps1 = {
     .version = 3, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "CD_DATA/PLD/PL??W??.PLW",   /* 3: named */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_pld
 };
+
+/* "weapon/plxxwyy", yy the weapon (0: an empty hand). Hand and weapon are one part, so it can be
+ * looked at but not held (no PE_IMP_WEAPON_GRIPPED). */
+static int describe_weapon(const char *id, PeImpWeaponInfo *out) {
+    if (strncmp(id, "weapon/", 7) || strchr(id + 7, '/')) return -1;      /* not ".../moves" */
+    const char *name = id + 7;
+    const size_t len = strlen(name);
+    if (len == 7 && !strcmp(name + 5, "00")) return -1;
+    out->uses = PE_IMP_WEAPON_GUN | PE_IMP_WEAPON_MELEE;
+    out->part = 11;
+    return 0;
+}
+const PeImpWeaponSource g_re3_weapon_source = {{PE_IMP_API_VERSION, sizeof(PeImpWeaponSource)}, "re3", describe_weapon};

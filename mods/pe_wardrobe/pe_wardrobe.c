@@ -33,8 +33,8 @@
 #include "pe_pages.h"
 #include "pe_preview_graphics.h"
 
-#define PE_MAX_COSTUMES  256
-#define PE_MAX_GROUPS    16
+#define PE_MAX_COSTUMES  1024        /* every character on a shelf of imported discs is over a hundred */
+#define PE_MAX_GROUPS    64
 
 /* ---- the registry ---- */
 static const PeCostume *s_costume[PE_MAX_COSTUMES];

@@ -36,15 +36,21 @@ static int emd_at(const uint8_t *b, uint32_t size, uint32_t at, uint32_t sec[9])
     return 1;
 }
 
+/* set s's moves (0 own, 1 sub bank 0, 2 sub bank 1), else NULL (empty, or not `bones` bones) */
+static PeImpAnimation *set_moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones, int s) {
+    uint32_t edd = sec[1 + 2 * s], emr = sec[2 + 2 * s], next = sec[3 + 2 * s];
+    if (emr - edd < 4 || next - emr < 8) return NULL;                   /* an empty set */
+    PeImpAnimation *a = re2_moves(b, size, emr, edd, emr, next);
+    if (a && a->bones != bones) pe_imp_animation_free(a), free(a), a = NULL;
+    return a;
+}
+
 /* the three sets' moves, back to back */
 static PeImpAnimation *moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones) {
     PeImpAnimation *set[3] = {0};
     uint32_t total = 0;
     for (int s = 0; s < 3; s++) {
-        uint32_t edd = sec[1 + 2 * s], emr = sec[2 + 2 * s], next = sec[3 + 2 * s];
-        if (emr - edd < 4 || next - emr < 8) continue;                  /* an empty set */
-        set[s] = re2_moves(b, size, emr, edd, emr, next);
-        if (set[s] && set[s]->bones != bones) pe_imp_animation_free(set[s]), free(set[s]), set[s] = NULL;
+        set[s] = set_moves(b, size, sec, bones, s);
         if (set[s]) total += set[s]->moves;
     }
     PeImpAnimation *a = total && total <= PE_IMP_ANIM_MOVES_MAX ? calloc(1, sizeof *a) : NULL;
@@ -122,9 +128,10 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
         have_tim = 0;                                                   /* each TIM goes with the EMD after it */
         PeImpModel *m = calloc(1, sizeof *m);
         if (!m) { snprintf(why, n, "out of memory"); return -1; }
-        char quiet[160], id[40], mid[48], name[48];
+        char quiet[160], id[40], mid[PE_IMP_ID_MAX], name[48];
         if (re2_skeleton_mesh(data, size, sec[2], sec[7], tim, m, quiet, sizeof quiet)) { free(m); continue; }
-        PeImpAnimation *a = moves(data, size, sec, m->bones);
+        uint32_t bones = m->bones;                                      /* a scan's emit frees the Model */
+        PeImpAnimation *a = moves(data, size, sec, bones);
         uint32_t em = 0;
         for (uint32_t j = 0; table >= 0 && !em && j < TABLE_ROWS; j++)
             if (is_record(exe, exe_size, (uint64_t)table + 32 * j, tim / 2048, at / 2048)) em = 0x10 + j;
@@ -158,7 +165,6 @@ const PeImpReader g_re2_emd_ps1 = {
     .version = 3, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",
     .tags = "enemy", .read_pair = read_ems, .find_companion = find_exe
 };
-
 
 /* BioRand (biohazard-utils' emdui, MIT, Ted John): a weapon file's first mesh part replaces the
  * player model's part 11 (the right hand, here in RE2's part order), and its 56 x 32 picture goes into
@@ -259,9 +265,9 @@ static int emit_weapon(const uint8_t *data, uint32_t size, const uint8_t *pld, u
     for (const char *c = base; *c && *c != '.' && k + 1 < sizeof stem; c++, k++) stem[k] = *c, low[k] = (char)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
     stem[k] = low[k] = 0;
     int weapon = strchr(base, '.') && !strcmp(strchr(base, '.'), ".PLW");
-    if (size < 8) return 0;
+    if (size < 16) return 0;
     uint32_t dir = le32(data);
-    if (dir < 16 || dir + 16 > size) return 0;
+    if (dir < 16 || dir > size - 16) return 0;
     uint32_t edd = le32(data + dir), emr = le32(data + dir + 4), md1 = le32(data + dir + 8), tim = le32(data + dir + 12);
     if (!(edd < emr && emr < md1 && md1 < tim && tim < dir)) return 0;
     PeImpAnimation *a = re2_moves(data, size, emr, edd, emr, md1);
@@ -314,3 +320,16 @@ const PeImpReader g_re2_weapons_ps1 = {
     .version = 3, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/PL??W??.PLW",   /* 3: named */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_pld
 };
+
+/* "weapon/plxxwyy", yy the weapon (0: an empty hand). Hand and weapon are one part, so it can be
+ * looked at but not held (no PE_IMP_WEAPON_GRIPPED). */
+static int describe_weapon(const char *id, PeImpWeaponInfo *out) {
+    if (strncmp(id, "weapon/", 7) || strchr(id + 7, '/')) return -1;      /* not ".../moves" */
+    const char *name = id + 7;
+    const size_t len = strlen(name);
+    if (len == 7 && !strcmp(name + 5, "00")) return -1;
+    out->uses = PE_IMP_WEAPON_GUN | PE_IMP_WEAPON_MELEE;
+    out->part = 11;
+    return 0;
+}
+const PeImpWeaponSource g_re2_weapon_source = {{PE_IMP_API_VERSION, sizeof(PeImpWeaponSource)}, "re2", describe_weapon};

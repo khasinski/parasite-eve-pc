@@ -26,6 +26,7 @@ is trusted native code, so these rules are a cooperation contract, not a sandbox
 | `mods/host/pe_extension_store.h` | Companion file sections |
 | `mods/host/pe_registry.h` | Definitions shared between mods |
 | `mods/host/pe_services.h` | Service tables: Junk, Bestiary, costumes and others |
+| `mods/host/pe_shared_services.h` | The service tables any host may offer to shared code: assets, audio, enemy builds (included by `pe_services.h`) |
 | `mods/host/pe_content_api.h`, `pe_inventory_api.h`, `pe_shop_api.h` | Custom equipment, effects, Catalog entries and shops |
 | `mods/host/pe_economy_policy.h` | Payout modifiers, observers and Economy presets |
 
@@ -89,6 +90,9 @@ int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_i
   that changes a value sees the previous handler's result.
 - Return 0 normally. Only hooks documented as replaceable act on a non-zero result, which makes the
   game skip its own code.
+- Every handler runs, even after one returned non-zero. A handler that replaces something which must
+  not be replaced twice (a weapon drawn by two mods) returns `PE_HANDLED_STOP`: handled, and the
+  handlers after it don't run.
 - Context pointers are valid only during the call. Don't keep them.
 - Registering a hook while one is dispatching is refused with -1. So are recursion into the same
   event and nesting beyond eight dispatches.
@@ -190,7 +194,7 @@ face->clut = pe_tex_face_clut(&s_skin.at, 0, 0);              /* palette row 0 *
 ### Imported sound previews
 
 On PC, get `PeAssetsApi` with `pe_service_get("assets", 1)` and `PeAudioApi` with
-`pe_service_get("audio", 1)`. Both tables are declared in `mods/host/pe_services.h`.
+`pe_service_get("audio", 1)`. Both tables are declared in `mods/host/pe_shared_services.h` (included by `pe_services.h`).
 Handle missing services and verify `struct_size` before calling them.
 
 1. In a menu or setup action, pass a source game and a page offset to `list_sounds`.
@@ -217,9 +221,9 @@ with the same paging contract as sounds. A song handle uses the same `status` an
 `PE_SONG_PSX_SEQ_VAB` it includes up to two PlayStation sequences, a VAB instrument
 header, and the associated SPU sample bytes. For `PE_SONG_PSX_XA` (streamed music) the first
 sequence is a 16-byte header and the samples are CD-XA sound groups (render them with
-`mods/host/import/pe_imp_xa.h`). For `PE_SONG_AKAO` (Square's sequences, FF7) the first sequence
+`mods/import/core/pe_imp_xa.h`). For `PE_SONG_AKAO` (Square's sequences, FF7) the first sequence
 is the AKAO block, and the instruments, samples and `sample_base` come from the song's bank
-(render them with `mods/host/import/pe_imp_akao.h`). Music lists leave instrument banks out. Keep the handle while using the view.
+(render them with `mods/import/core/pe_imp_akao.h`). Music lists leave instrument banks out. Keep the handle while using the view.
 This interface serves import tooling and builders.
 
 To play a song, the `audio` v1 table appends `play_song`, `stop_song` and `song_playing`
@@ -228,7 +232,7 @@ returns 1 when the song is playing on its own stream, looping until `stop_song`,
 handle is still loading, and -1 when the song can't be played. The service keeps its own copy,
 so release the handle once `play_song` returns 1. One song plays at a time; a new one replaces
 it. To render a song yourself (offline, or on a platform without the service), use
-`mods/host/import/pe_imp_seq.h`: `pe_imp_seq_open` on the view's main sequence, instruments and
+`mods/import/core/pe_imp_seq.h`: `pe_imp_seq_open` on the view's main sequence, instruments and
 samples, then `pe_imp_seq_render` for 44.1 kHz stereo PCM.
 
 ## F1 menu rows

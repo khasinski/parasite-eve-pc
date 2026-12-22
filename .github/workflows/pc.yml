@@ -79,7 +79,15 @@ jobs:
           cmake -S . -B build -G Ninja -DBUILD_TESTING=ON -DPE_MODS=ON -DPE_DESKTOP_MOD_DOWNLOADS=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DPE_EXTRA_MODS=pe_assists;pe_bp;pe_challenges;pe_hello"
           cmake --build build --parallel 4
           ./build/parasite-eve-pc --help
-          ctest --test-dir build --output-on-failure --no-tests=error -R "^(host-settings|original-game-save-safety|mod-settings-save-safety|mod-save-records|mod-crash-save-tail|mod-preserve-save-tail|mod-inventory|mod-tune-up|mod-skin-bounds|mod-challenge-start)$"
+          ctest --test-dir build --output-on-failure --no-tests=error -R "^(host-settings|original-game-save-safety|mod-settings-save-safety|mod-save-records|mod-crash-save-tail|mod-preserve-save-tail|mod-inventory|mod-tune-up|mod-skin-bounds|mod-challenge-start|skin-memory)$"
+      - name: Build Model Import without the world layer
+        run: |
+          # The game must link with the importer's model half alone: no room,
+          # audio or movie readers (PE_IMPORT_WORLD=OFF).
+          cmake -S . -B build-model-import -G Ninja -DBUILD_TESTING=ON -DPE_MODS=ON -DPE_IMPORT_WORLD=OFF -DPE_DESKTOP_MOD_DOWNLOADS=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build-model-import --parallel 4
+          ./build-model-import/parasite-eve-pc --help
+          ctest --test-dir build-model-import --output-on-failure --no-tests=error -R "^mod-(re-portability-guard|import|ff7-model|ff8|fit|fit-check|recognise|skin-variant|weapon-view|enemy-pack|enemy-build|enemy-guess|skin-bounds|skin-memory|wardrobe-menu|wardrobe-port|collection|model)$"
 
   linux:
     name: linux-${{ matrix.arch }}

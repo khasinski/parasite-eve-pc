@@ -19,7 +19,7 @@
 #define PE_FILE         "pe_wardrobe.ini"
 #define PE_LEGACY_FILE  "pe_collection.ini"   /* the Collection's, before the split */
 #define PE_MAX          512
-#define PE_KEY_MAX      64
+#define PE_KEY_MAX      PE_WARD_KEY_MAX
 #define PE_WORN_MAX     32
 #define PE_TAG_MAX      24
 #define PE_FORMAT       1                     /* the first line, "format 1" */

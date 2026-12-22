@@ -138,6 +138,16 @@ static void made_up(void) {
     printf("made-up RE3 person: arm split shoulder / elbow, seam to its neighbour, %u bytes\n", size);
 }
 
+/* a player file whose section table sits near 4 GiB: table + 20 wraps to the file's start */
+static void wrapped_table(void) {
+    uint8_t *file = calloc(1, 64);
+    char why[200] = "";
+    assert(file);
+    memset(file, 0xFF, 4), file[0] = 0xF0, file[4] = 5;
+    assert(g_re3_player_moves_ps1.read(file, 64, "CD_DATA/PLD/PL00.PLD", NULL, why, sizeof why) == 0);
+    free(file);
+}
+
 static void disc(const char *cue) {
     char why[300] = "";
     PeImpDisc *d = pe_imp_disc_open(cue, why, sizeof why);
@@ -169,6 +179,7 @@ static void disc(const char *cue) {
 
 int main(void) {
     made_up();
+    wrapped_table();
     const char *cue = getenv("PE_TEST_RE3_DISC");
     if (cue && *cue) disc(cue);
     else printf("PE_TEST_RE3_DISC not set: disc part skipped\n");

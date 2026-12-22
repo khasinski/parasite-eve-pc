@@ -132,6 +132,8 @@ typedef enum PeHookId {
     PE_HOOK_SCENE_END, /* NULL: a field scene stopped running: its last frame is drawn (DrawSync), and nothing
                         * of the next one is loaded yet. Every PE_HOOK_SCENE_START has one after it; a load
                         * that never got to its first frame has one too */
+    PE_HOOK_HELD_WEAPON, /* PeHookHeldWeapon: the weapon in Aya's hand is about to be set up, in a battle or
+                          * the field; a mod may give it another model and working space of its own */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -504,6 +506,14 @@ typedef struct PeHookMainMenuIcon {
     int action;  /* 0-8 the game's rows; 9 = a row past the last one */
     int sprite;  /* action + 0x56; may be changed; -1: the handler drew the icon itself */
 } PeHookMainMenuIcon;
+
+/* Render_SetupEntityPrims reads the model and keeps pointers into both, so what a mod gives must
+ * stay until the next of these. The space has to fit the model (pe1_weapon_pack.h counts it). */
+typedef struct PeHookHeldWeapon {
+    struct RenderObjectHeader *model;
+    unsigned char *packets;
+    int in_battle;        /* read only */
+} PeHookHeldWeapon;
 
 #ifdef PE_MODS
 #include <stddef.h>

@@ -8,7 +8,7 @@
  *             Nemesis built from the catalog as the importer's target does: 16 bones, his moves,
  *             the blows on m7 and m10's first hit frames, E_34's tones as sounds, footsteps on the
  *             walk; the pack loads back. Kept in <PE_TEST_DIR>/enemy-build-test/nemesis for the
- *             game test (PE_TEST_ENEMY_PACK). */
+ *             game test (PE_TEST_ENEMY_PACK). Nothing in the folder refused. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -46,19 +46,19 @@ static void made_up(PeImpModel *m, PeImpAnimation *a) {
     /* part 0 rigid (bone 0's frame): a quad from the floor (y +100 below the root) up to the root */
     static const int quad[4][3] = {{-10, 100, 0}, {10, 100, 0}, {-10, 0, 0}, {10, 0, 0}};
     m->part[0].quad = calloc(1, sizeof *m->part[0].quad), m->part[0].quads = 1;
-    face(&m->part[0].quad[0], quad, 4, 4, 0);
+    face(&m->part[0].quad[0], quad, 4, 0x81, 0x7800);   /* CLUT words: rows 480 and 481 */
     /* part 1 skinned (model frame): a triangle over the head, one corner joint between 1 and 0 */
     static const int tri[3][3] = {{0, -200, 0}, {5, -150, 0}, {-5, -150, 0}};
     m->part[1].tri = calloc(1, sizeof *m->part[1].tri), m->part[1].tris = 1;
-    face(&m->part[1].tri[0], tri, 3, 0, 1);
+    face(&m->part[1].tri[0], tri, 3, 0x80, 0x7840);
     m->part[1].tri_skin = calloc(1, sizeof *m->part[1].tri_skin);
     m->part[1].quad_skin = calloc(1, sizeof *m->part[1].quad_skin);
     uint8_t (*s)[2] = m->part[1].tri_skin[0];
     s[0][0] = 1, s[0][1] = PE_IMP_NO_BONE, s[1][0] = 1, s[1][1] = 0, s[2][0] = 1, s[2][1] = PE_IMP_NO_BONE;
-    m->w = 16, m->h = 4, m->pal_rows = 2;
+    m->w = 144, m->h = 4, m->pal_rows = 2;                 /* the quad on the second page */
     m->pal = calloc(2, sizeof *m->pal);
-    m->image = calloc(64, 1);
-    for (int i = 0; i < 64; i++) m->image[i] = (uint8_t)i;
+    m->image = calloc(576, 1);
+    for (int i = 0; i < 576; i++) m->image[i] = (uint8_t)i;
     m->pal[1][3] = 0x7fff;
     assert(!pe_imp_model_check(m, NULL, 0));
 
@@ -108,12 +108,30 @@ static void test_made_up(void) {
     found = 0;
     for (int i = 0; i < p.vertices; i++) found |= p.vertex[i].y == -300 && p.vertex[i].bone == 1 && p.vertex[i].bone2 == 0;
     assert(found);                                        /* the joint corner keeps its second bone */
-    assert(p.triangle[0].u[1] == 2 + 8 && p.triangle[2].palette == 1);   /* u + 2 * page */
+    assert(p.triangle[0].u[1] == 128 + 2 && p.triangle[2].palette == 1);   /* page 1 of 0: 128 + u */
     assert(p.anims == 2 && p.role[PE_ANIM_IDLE] == 0 && p.role[PE_ANIM_WALK] == -1);
     assert(p.anim[1].data[1] == -200);                    /* root height scaled */
     assert(p.attacks == 1 && p.attack[0].hit == 2 && p.attack[0].power == 30 && p.attack[0].range == 500);
     assert(p.anim[1].event[1] == 1 && p.anim[1].event[2] == PE_ENEMY_EVENT_HIT && p.anim[1].event[3] == PE_ENEMY_EVENT_HIT);
     assert(p.sounds == 2 && !p.sound[0].pcm && p.sound[1].frames == 100 && info.sounds == 1 && info.sound_events == 1);
+
+    {   /* range 0: measured, how far in front the scaled model gets at the blow frame (at least
+         * its radius) + 120; yaw
+         * 3072 (as RE3's): in front is +x */
+        PeImpEnemyProfile measured = k_profile;
+        PeEnemyPack q;
+        PeEnemyBuildInfo qi;
+        int16_t pose[16][3];
+        int front = 0;
+        measured.attack[0].range = 0;
+        measured.yaw = 3072;
+        rc = pe_enemy_build(&m, &a, &measured, snd, 2, "test:enemy/test", &q, &qi, why, sizeof why);
+        assert(!rc && q.vertices <= 16);
+        assert(!pe_enemy_pose(&q, q.attack[0].anim, q.attack[0].hit, pose));
+        for (int i = 0; i < q.vertices; i++) front = pose[i][0] > front ? pose[i][0] : front;
+        assert(abs(q.attack[0].range - ((front > q.radius ? front : q.radius) + 120)) <= 2);
+        pe_enemy_pack_free(&q);
+    }
 
     char folder[1100];
     snprintf(folder, sizeof folder, "%s/made-up", s_dir);
@@ -141,6 +159,14 @@ static void test_made_up(void) {
     bad = k_profile;
     bad.attack[0].anim = "kick";
     assert(pe_enemy_build(&m, &a, &bad, snd, 2, "x", &p, &info, why, sizeof why) == -1 && strstr(why, "kick"));
+    /* the profile's own hit frame wins over the move's flag; one past the move is passed over */
+    PeImpEnemyProfile own = k_profile;
+    own.attack[0].hit = 1;
+    assert(!pe_enemy_build(&m, &a, &own, snd, 2, "x", &p, &info, why, sizeof why) && p.attack[0].hit == 1);
+    pe_enemy_pack_free(&p);
+    own.attack[0].hit = 999;
+    assert(!pe_enemy_build(&m, &a, &own, snd, 2, "x", &p, &info, why, sizeof why) && p.attack[0].hit == 2);
+    pe_enemy_pack_free(&p);
     free(snd[1]);
     pe_imp_model_free(&m);
     pe_imp_animation_free(&a);
@@ -156,12 +182,13 @@ static void test_real(void) {
     pe_imp_registry_reset();
     assert(!pe_imp_add_game("re3", "Resident Evil 3", "Resident Evil"));
     assert(!pe_imp_add_reader(&g_re3_emd_pc) && !pe_imp_add_reader(&g_re3_tones_pc));
-    assert(!pe_imp_set_naming("re3", g_re3_naming) && !pe_imp_add_enemy("re3", "enemy/nemesis", &g_re3_nemesis));
+    assert(!pe_imp_set_naming("re3", g_re3_naming));
+    assert(!pe_imp_add_enemy("re3", "enemy/nemesis", &g_re3_nemesis));
     PeImpScan sc;
     int rc = pe_imp_scan(store, image, NULL, &sc);
     printf("real: scanned %d files, %d items, %d refused%s%s\n", sc.files_read, sc.items + sc.skipped, sc.refused,
            sc.last_error[0] ? ": " : "", sc.last_error);
-    assert(!rc && !strcmp(sc.game, "re3"));
+    assert(!rc && !strcmp(sc.game, "re3") && sc.refused == 0);   /* every enemy model and sound bank reads */
 
     const PeImpEnemyProfile *prof = pe_imp_enemy_for("re3:enemy/nemesis");
     assert(prof == &g_re3_nemesis);

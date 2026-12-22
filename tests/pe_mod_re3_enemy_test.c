@@ -1,5 +1,5 @@
 /* RE3's enemies for the importer (mods/pe_src_re3/pe_src_re3_emd.c, pe_src_re3_tones.c, and the
- * PC folder source mods/host/import/pe_imp_rofs.c).
+ * PC folder source mods/import/core/pe_imp_rofs.c).
  *   rofs      made-up archives: packing (literals and a back reference into the starting window),
  *             the encryption, two archives in a folder with a gap opened like a disc image, files
  *             read back plain and packed; a broken archive refused
@@ -110,12 +110,24 @@ static void write_rofs(const char *path, const char *a, const char *b, const RFi
     free(o.b);
 }
 
+/* leaves 0xAA all over the stack the next call will use */
+static void __attribute__((noinline)) dirty_stack(void) {
+    volatile uint8_t junk[16384];
+    for (size_t i = 0; i < sizeof junk; i++) junk[i] = 0xAA;
+}
+
 static void test_rofs(void) {
     /* the packer on its own */
     uint8_t src[64], out[64];
     uint32_t n = packed_sample(src);
     assert(pe_imp_rofs_depack(src, n, out, 7) == 7 && !memcmp(out, "HiAAAA!", 7));   /* the length stops it: padding bits */
     assert(pe_imp_rofs_depack(src, n, out, 3) == 3 && !memcmp(out, "HiA", 3));   /* bounded */
+    /* a copy from the window's last byte runs into the 256 after it: those start as zeros (left
+     * unset they took the stack's leftovers, and 69 of RE3's 100 enemy files came out wrong) */
+    static const uint8_t far_copy[] = {0xFF, 0xFF, 0x80};                    /* flag, start 0xFFF, 17 bytes */
+    static const uint8_t want[17] = {0xFF};
+    dirty_stack();
+    assert(pe_imp_rofs_depack(far_copy, sizeof far_copy, out, 17) == 17 && !memcmp(out, want, 17));
     /* encryption round trip */
     uint8_t buf[3000], copy[3000];
     for (int i = 0; i < 3000; i++) buf[i] = (uint8_t)(i * 7);
@@ -231,7 +243,7 @@ static void build_emd(Bytes *o) {
     uint32_t no1 = o->n - base;
     for (int i = 0; i < 4; i++) for (int c = 0; c < 4; c++) b16(o, c == 1 ? 4096 : 0);
     uint32_t qo1 = o->n - base;
-    uint8_t q[16] = {0, 0, 4, 0, 8, 0, 1, 0, 0, 8, 0, 1, 8, 8, 2, 3};   /* page 4: u + 8; clut 1 */
+    uint8_t q[16] = {0, 0, 64, 0, 8, 0, 1, 0, 0, 8, 0, 1, 8, 8, 2, 3};  /* page byte 64: page 1; palette row 1 */
     put(o, q, 16);
     uint32_t vo0 = o->n - base;
     for (int i = 0; i < 4; i++) for (int c = 0; c < 4; c++) b16(o, i < 3 && c < 3 ? (unsigned)(uint16_t)v0[i][c] : 0);
@@ -274,10 +286,10 @@ static void test_emd(void) {
     assert(m.bones == 2 && m.parent[0] == -1 && m.parent[1] == 0);
     assert(m.pos[1][1] == -1100 && m.parts == 2);
     assert(m.w == 16 && m.h == 4 && m.pal_rows == 2 && m.pal[1][5] == 6 && m.image[63] == 63);
-    /* rigid quad in bone 1's frame, page byte and palette row kept */
+    /* rigid quad in bone 1's frame, its page as a PS1 page word (8-bit, page 1), palette row kept */
     assert(m.part[1].quads == 1 && m.part[1].tris == 0 && !m.part[1].quad_skin && !m.part[1].tri_skin);
     const PeImpFace *q = &m.part[1].quad[0];
-    assert(q->v[0][0] == -10 && q->v[3][1] == 20 && q->page == 4 && q->clut == 1 && q->uv[1][0] == 8 && q->n[0][1] == 4096);
+    assert(q->v[0][0] == -10 && q->v[3][1] == 20 && q->page == 0x81 && q->clut == (1 << 6) && q->uv[1][0] == 8 && q->n[0][1] == 4096);
     /* bound triangle (part 0) */
     const PeImpPart *p1 = &m.part[0];
     assert(p1->tris == 1 && p1->tri_skin);
@@ -324,11 +336,34 @@ static void test_emd(void) {
     }
     snprintf(folder, sizeof folder, "%s/anim", s_dir);
     pe_imp_mkdirs(folder);
+    {   /* no travel: a version 1 store (no travel block) still loads, with none */
+        assert(!pe_imp_animation_save(&a, folder, why, sizeof why));
+        char path[1200];
+        snprintf(path, sizeof path, "%s/anim.bin", folder);
+        FILE *fp = fopen(path, "rb");
+        assert(fp);
+        static uint8_t bin[1 << 16];
+        const size_t len = fread(bin, 1, sizeof bin, fp);
+        fclose(fp);
+        assert(len > 8 + 4 * a.moves && bin[4] == 2);
+        bin[4] = 1;
+        fp = fopen(path, "wb");
+        assert(fp && fwrite(bin, 1, len - 4 * a.moves, fp) == len - 4 * a.moves);
+        fclose(fp);
+        PeImpAnimation old;
+        assert(!pe_imp_animation_load(folder, &old, why, sizeof why));
+        assert(old.moves == 2 && old.move[1].frames == 3 && !old.move[0].speed && !old.move[1].speed);
+        pe_imp_animation_free(&old);
+    }
+    assert(a.move[1].frames == 3 && !a.move[1].speed);
+    a.move[1].speed = malloc(9 * sizeof *a.move[1].speed);   /* travel on one move */
+    for (int k = 0; k < 9; k++) a.move[1].speed[k] = (int16_t)(k * 100 - 300);
     assert(!pe_imp_animation_save(&a, folder, why, sizeof why));
     PeImpAnimation ab;
     assert(!pe_imp_animation_load(folder, &ab, why, sizeof why));
     assert(ab.moves == 2 && ab.move[1].frames == 3 && !memcmp(ab.move[1].data, a.move[1].data, 27 * 2) &&
            ab.move[1].event[2] == a.move[1].event[2]);
+    assert(!ab.move[0].speed && ab.move[1].speed && !memcmp(ab.move[1].speed, a.move[1].speed, 9 * 2));
     pe_imp_animation_free(&ab);
     pe_imp_model_free(&m);
     pe_imp_animation_free(&a);
@@ -343,7 +378,7 @@ static void test_emd(void) {
     for (uint32_t len = 0; len < tim.n; len += 5)
         assert(re3_emd_parse(emd.b, emd.n, tim.b, len, &m, &a, why, sizeof why) == -1);
     free(emd.b), free(tim.b);
-    printf("emd: skeleton, a rigid and a bound part, moves with events, store round trip\n");
+    printf("emd: skeleton, a rigid and a bound part, moves with events, store round trip with travel\n");
 }
 
 /* ---- tones ---- */
@@ -478,6 +513,27 @@ static int real(void) {
     const uint8_t *t0 = vh + 0x80 + 32 + 16 * (vh[0x80 + 18] | vh[0x80 + 19] << 8);
     for (int k = 0; k < 3; k++) assert(lround(re3_tone_rate(60 + k, t0[32 * k + 4], t0[32 * k + 5])) == rate0[k]);
     free(emd), free(tim), free(vh), free(vb);
+    /* every enemy model in the folder (ROOM/EMD and ROOM/EMD08, 100 on RE3 PC) reads */
+    int all = 0;
+    uint32_t tn2;
+    for (int i = 0; i < pe_imp_disc_files(d); i++) {
+        const char *nm = pe_imp_disc_name(d, i);
+        size_t len = strlen(nm);
+        if (strncmp(nm, "ROOM/EMD", 8) || len < 4 || strcmp(nm + len - 4, ".EMD")) continue;
+        char tn[256];
+        snprintf(tn, sizeof tn, "%.*s.TIM", (int)len - 4, nm);
+        int ti = pe_imp_disc_find(d, tn);
+        assert(ti >= 0 && !pe_imp_disc_read(d, i, &emd, &en, why, sizeof why) && !pe_imp_disc_read(d, ti, &tim, &tn2, why, sizeof why));
+        rc = re3_emd_parse(emd, en, tim, tn2, &m, &a, why, sizeof why);
+        if (rc) printf("real: %s: %s\n", nm, why);
+        assert(!rc);
+        pe_imp_model_free(&m);
+        pe_imp_animation_free(&a);
+        free(emd), free(tim);
+        all++;
+    }
+    printf("real: all %d enemy models in the folder read\n", all);
+    assert(all >= 100);
     pe_imp_disc_close(d);
     printf("real: EM34 and E_34 from the RE3 PC folder\n");
     return 0;

@@ -14,7 +14,7 @@
 
 void pe_log(const char *tag, const char *fmt, ...);   /* pe_mod_host.h; the fixture stubs it */
 
-#define PE_MAX_SKINS     64
+#define PE_MAX_SKINS     1024        /* as many as the Wardrobe lists (pe_wardrobe.c); their files load when worn */
 #define PE_ROWS_PER_BANK 48
 #define PE_ROOM_SLOT0    24          /* room animation rows: bank_rows[0][24..47] */
 #define PE_ROOM_SLOTS    24
@@ -33,6 +33,8 @@ typedef struct {
     PeTexHold texture;      /* its place in the shared texture memory (pe1_skin_texture.h) */
     u16 *faces;             /* the model's faces' own page and palette words, once it has been moved there */
     int idle;               /* frames its place has gone unused */
+    int pages;              /* its texture's pages (host/pe_skin_pages.h) */
+    int no_place;           /* several pages, and no place for them at the last try: not worn */
 } PeSkin;
 
 static PeSkin s_skin[PE_MAX_SKINS];
