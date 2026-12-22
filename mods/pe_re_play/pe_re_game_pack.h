@@ -27,6 +27,7 @@ struct PeReReactRules;
 struct PeReSkipRules;
 struct PeReTankRule;
 struct PeReCombatTuning;
+struct PeReMusicRules;
 
 typedef struct PeReGamePack {
     const char *game;                              /* the store's game id: "re2" */
@@ -43,15 +44,13 @@ typedef struct PeReGamePack {
     const struct PeReSkipRules *skips;
     const struct PeReTankRule *tank;
     const struct PeReCombatTuning *tuning;         /* PE_RE_TUNING_PRESETS of them; NULL: neutral numbers */
+    const struct PeReMusicRules *music;            /* RE-Play's music player plays its rooms' music */
 
     /* ---- what the game has (0 or NULL: it doesn't) ---- */
     int walk_sounds;                               /* floors sound under the player's steps */
     int field_encounters;                          /* the room's enemies meet the player in the field */
     int field_chase;                               /* field enemies walk to the player on the room's floor */
-    int room_music;                                /* RE-Play's music player plays its rooms' music */
     int door_scenes;                               /* a door plays its own scene file */
-    int renumber_old_saves;                        /* saves from before RE-Play kept the game's own map
-                                                    * numbering (PE_RE_SAVE_OWN_MAP) need renumbering */
     unsigned rdt_moves;                            /* the room file's section of scripted moves, 0: none */
     uint16_t drawer_key;                           /* the key a locked drawer takes, 0: drawers don't lock */
     uint16_t map_key_first;                        /* the keys the map can name beside a locked door */
@@ -86,6 +85,15 @@ typedef struct PeReGamePack {
     const char *(*enemy_archive)(unsigned player);
     int (*boss_kind)(int kind);                    /* a boss: its fight isn't an ordinary encounter */
     int (*decap_kind)(int kind);                   /* a head can be shot off */
+    /* the room's place in the game's music table (under PE_RE_BGM_ROOMS_MAX), or -1; NULL: rooms have no
+     * music of their own a script can change */
+    int (*music_room)(unsigned stage, unsigned room);
+    /* a save from before RE-Play kept the game's own map numbering (PE_RE_SAVE_OWN_MAP): renumber it */
+    void (*renumber_old_save)(PeReFlags *f);
+    /* the player whose steps are its own (RE2's Tofu) */
+    int (*tofu_steps)(unsigned player);
+    /* the asset of a player's moves: 0, or -1 when it doesn't fit; NULL: the host's own */
+    int (*player_moves)(unsigned player, char *out, size_t size);
 } PeReGamePack;
 
 /* The pack of a game, by its id, or NULL: no pack (RE-Play knows nothing of its own about it). */
@@ -99,6 +107,5 @@ const PeReGamePack *pe_re_game_pack_first(void);
 int pe_re_game_pack_register(const PeReGamePack *pack);
 void pe_re_game_pack_unregister(const char *game);
 
-extern const PeReGamePack pe_re_game_pack_re2;
 
 #endif

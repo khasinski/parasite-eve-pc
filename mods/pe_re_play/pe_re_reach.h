@@ -123,6 +123,5 @@ const PeReBreakInRule *pe_re_break_in(const PeReReachRules *r, unsigned kind, un
 const PeReWindowReachRule *pe_re_window_reach(const PeReReachRules *r, unsigned kind);
 const PeReFlyInRule *pe_re_fly_in(const PeReReachRules *r, unsigned kind);
 
-extern const PeReReachRules pe_re_reach_re2_rules;         /* RE2's, listed in its game pack */
 
 #endif

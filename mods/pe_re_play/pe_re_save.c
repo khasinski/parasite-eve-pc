@@ -57,7 +57,7 @@ static void encode(const PeReSession *s, const PeReProgress *p, int playing, uin
     out[SAVES_AT + 2] = p->save_area;
     out[SAVES_AT + 3] = (uint8_t)(pe_re_flag(&p->flags, PE_RE_FG_STATUS, 1) != 0);   /* STAT_SCENARIO_B */
     uint8_t bgm_count = 0;
-    for (int i = 0; i < PE_RE2_BGM_ROOMS && bgm_count < PE_RE_SAVE_BGM_MAX; i++) {
+    for (int i = 0; i < PE_RE_BGM_ROOMS_MAX && bgm_count < PE_RE_SAVE_BGM_MAX; i++) {
         if (!s->bgm_overridden[i]) continue;
         uint8_t *slot = out + BGM_AT + 1 + 3 * bgm_count++;
         slot[0] = (uint8_t)i;
@@ -72,19 +72,6 @@ void pe_re_save_encode(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE
 
 void pe_re_save_encode_entry(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]) {
     encode(s, &s->entry, playing, out);
-}
-
-/* RE2's visited rooms as saved before v7 into its own numbering. The bits its scripts set themselves, 0x80 to
- * 0x8A, can't be told from stage 5's first rooms there, so they count as both. */
-static void renumber_rooms(PeReFlags *f) {
-    PeReFlags old = *f;
-    memset(f->bits[PE_RE_FG_MAP], 0, 0xE0 / 8);            /* stages 1 to 7; what's past them is kept */
-    for (unsigned bit = 0; bit < 0xE0; bit++) {
-        if (!pe_re_flag(&old, PE_RE_FG_MAP, bit)) continue;
-        const int own = pe_re2_map_bit(bit >> 5, bit & 31);
-        if (own >= 0) pe_re_flag_set(f, PE_RE_FG_MAP, (unsigned)own, 1);
-        if (bit >= 0x80 && bit <= 0x8A) pe_re_flag_set(f, PE_RE_FG_MAP, bit, 1);
-    }
 }
 
 int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
@@ -106,7 +93,7 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     for (int g = LOW_GROUPS; g < ALL_GROUPS && g < PE_RE_FLAG_GROUPS; g++)
         memcpy(p->flags.bits[g], in + 624 + HIGH_BYTES * (g - LOW_GROUPS), HIGH_BYTES);
     const PeReGamePack *pack = pe_re_game_pack(out->game->game);
-    if (!(in[1] & PE_RE_SAVE_OWN_MAP) && pack && pack->renumber_old_saves) renumber_rooms(&p->flags);
+    if (!(in[1] & PE_RE_SAVE_OWN_MAP) && pack && pack->renumber_old_save) pack->renumber_old_save(&p->flags);
     for (int i = 0; i < PE_RE_BOX_MAX; i++) {
         const uint16_t item = (uint16_t)pe_le16(in + BOX_AT + 4 * i), count = (uint16_t)pe_le16(in + BOX_AT + 2 + 4 * i);
         if (!item) break;
@@ -140,7 +127,7 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     if (bgm_count > PE_RE_SAVE_BGM_MAX) return -1;
     for (unsigned i = 0; i < bgm_count; i++) {
         const uint8_t *slot = in + BGM_AT + 1 + 3 * i;
-        if (slot[0] >= PE_RE2_BGM_ROOMS) return -1;
+        if (slot[0] >= PE_RE_BGM_ROOMS_MAX) return -1;
         out->bgm_overridden[slot[0]] = 1;
         out->bgm_override[slot[0]] = (uint16_t)pe_le16(slot + 1);
     }
@@ -169,7 +156,9 @@ int pe_re_save_upgrade(void *candidate, const void *old, unsigned size, unsigned
 int pe_re_session_resume(PeReSession *s, const char *store, const PeReSaved *saved, char *why, size_t n) {
     if (!saved->game) { snprintf(why, n, "no game in this save"); return -1; }
     if (pe_re_session_start(s, store, saved->game, saved->player, why, n)) return -1;
+    int (*const slot_width)(uint16_t) = s->progress.slot_width;   /* the game's, set by the start */
     s->progress = saved->progress;                        /* before the room's scripts run */
+    s->progress.slot_width = slot_width;
     memcpy(s->bgm_override, saved->bgm_override, sizeof s->bgm_override);
     memcpy(s->bgm_overridden, saved->bgm_overridden, sizeof s->bgm_overridden);
     free(s->logic), s->logic = NULL;                       /* no room before: not a door (the saved bookkeeping stays) */

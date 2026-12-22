@@ -220,11 +220,12 @@ static void sync_scene_controls(void) {
         const PeReSceneMotion *m = &r->pl_motion[0];
         if (!r->actor_stopped[0] && !r->player_dest.moving && m->active && m->direct) {
             char asset[PE_IMP_ID_MAX] = "";
+            const PeReGamePack *pack = pe_re_session_pack(&s_session);
             const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
             if (m->bank == PE_RE_CLIP_ROOM) {
                 pe_re_session_player_room_move(&s_session, asset, sizeof asset);
-            } else if (m->bank == PE_RE_CLIP_SUB0 && m->move > 2) {
-                pe_re2_player_moves(player, asset, sizeof asset);
+            } else if (m->bank == PE_RE_CLIP_SUB0 && m->move > 2 && pack && pack->player_moves) {
+                pack->player_moves(player, asset, sizeof asset);
             }
             if (asset[0]) {
                 const int reverse = (r->works[0][PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0;
@@ -715,9 +716,11 @@ static void scene_clip_asset(PeReSceneActor *a) {
         pe_re_session_enemy_room_move(&s_session, a->slot, a->bank, sizeof a->bank);
     } else if (a->clip_bank == PE_RE_CLIP_OWN && a->own_from_player) {
         const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
-        pe_re2_player_moves(player, a->bank, sizeof a->bank);
+        const PeReGamePack *pack = pe_re_session_pack(&s_session);
+        if (pack && pack->player_moves) pack->player_moves(player, a->bank, sizeof a->bank);
     } else {
-        snprintf(a->bank, sizeof a->bank, "re2:enemy/em%02x/%s", a->clip_kind ? a->clip_kind : a->kind, k_set[a->clip_bank]);
+        snprintf(a->bank, sizeof a->bank, "%s:enemy/em%02x/%s", s_session.game ? s_session.game->game : "",
+                 a->clip_kind ? a->clip_kind : a->kind, k_set[a->clip_bank]);
     }
 }
 
@@ -981,6 +984,22 @@ static const PeReItemRules *active_item_rules(void) {
     return s_session.game ? pe_re_item_rules(s_session.game->game) : NULL;
 }
 
+/* what a typewriter save takes (RE2's Ink Ribbon), 0: saves take nothing, and its name */
+static uint16_t save_token(void) {
+    const PeReItemRules *rules = active_item_rules();
+    return rules ? rules->save_token_item : 0;
+}
+static const char *save_token_name(void) {
+    const PeReItemRules *rules = active_item_rules();
+    return rules && rules->save_token_name ? rules->save_token_name : "save item";
+}
+static unsigned save_tokens_held(void) {
+    unsigned n = 0;
+    for (int i = 0; i < s_session.progress.held; ++i)
+        if (s_session.progress.pocket[i].item == save_token()) n += s_session.progress.pocket[i].count;
+    return n;
+}
+
 static void on_map_hint(unsigned map) {
     s_map_hint_pending = 1;
     s_map_hint_target = map < 7 ? map : s_session.stage;
@@ -1139,15 +1158,14 @@ static void zone_handed(void) {
     case PE_RE_ZONE_ITEMBOX: open_item_box(0); break;
     case PE_RE_ZONE_SAVE: {
         if (!s_registered) say("Saving imported progress is unavailable in this host.");
-        else if (!pe_re_has(&s_session.progress, PE_RE2_INK_RIBBON))
-            say("There's a typewriter. With an Ink Ribbon you could record your progress.");
-        else {
-            unsigned ribbons = 0;
-            for (int i = 0; i < s_session.progress.held; ++i)
-                if (s_session.progress.pocket[i].item == PE_RE2_INK_RIBBON)
-                    ribbons += s_session.progress.pocket[i].count;
+        else if (save_token() && !pe_re_has(&s_session.progress, save_token())) {
+            char line[96];
+            snprintf(line, sizeof line, "There's a typewriter. With an %s you could record your progress.", save_token_name());
+            say(line);
+        } else {
             char prompt[80];
-            snprintf(prompt, sizeof prompt, "Use an Ink Ribbon to save? (%u left)", ribbons);
+            if (save_token()) snprintf(prompt, sizeof prompt, "Use an %s to save? (%u left)", save_token_name(), save_tokens_held());
+            else snprintf(prompt, sizeof prompt, "Save your progress?");
             if (re_host()->choose(prompt, k_yes_no, 2, 0))
                 s_pick = PICK_SAVE;
         }
@@ -1298,7 +1316,7 @@ static void picked(void) {
     if (mode == PICK_SAVE) {
         if (c == 0) {
             if (!keep_progress()) say("Imported progress cannot be saved in this slot.");
-            else if (!pe_re_lose(&s_session.progress, PE_RE2_INK_RIBBON, 1)) s_typing = TYPE_OPEN, s_typed = 0;
+            else if (!save_token() || !pe_re_lose(&s_session.progress, save_token(), 1)) s_typing = TYPE_OPEN, s_typed = 0;
         }
         return;
     }
@@ -2053,7 +2071,7 @@ static int tick_ending(void)
     if (s_ending == ENDING_MOVIE) {
         if (tick_movie()) return 1;
         s_ending = ENDING_RESULTS;
-        pe_re_music_results();
+        pe_re_music_results(&s_session);
         host->forget_dialogue();
         sync_scene_controls();
         const char *character = s_session.player ? "Claire" : "Leon";
@@ -2073,7 +2091,7 @@ static int tick_ending(void)
         stop();
         s_title = TITLE_WAIT_FIELD;
     } else {
-        pe_re_music_results();
+        pe_re_music_results(&s_session);
     }
     return 1;
 }
@@ -2147,19 +2165,18 @@ static int on_frame(void *ctx, void *user) {
     }
     if (s_typing == TYPE_SCREEN && re_host()->room_active() && re_host()->field_free() && !re_host()->native_menu_active()) {
         if (!s_typed) {
-            pe_re_give(&s_session.progress, PE_RE2_INK_RIBBON, 1);   /* backed out: not used */
+            if (save_token()) pe_re_give(&s_session.progress, save_token(), 1);   /* backed out: not used */
             s_session.progress.save_count--;                     /* and not counted, as a failed write */
             if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);
             snprintf(s_status, sizeof s_status, "Not saved.");
         } else {
             if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);
             write_checkpoint(0);
-            unsigned ribbons = 0;
-            for (int i = 0; i < s_session.progress.held; ++i)
-                if (s_session.progress.pocket[i].item == PE_RE2_INK_RIBBON)
-                    ribbons += s_session.progress.pocket[i].count;
-            snprintf(s_status, sizeof s_status, "Saved at the typewriter. (%u Ink Ribbon%s left)",
-                     ribbons, ribbons == 1 ? "" : "s");
+            const unsigned ribbons = save_tokens_held();
+            if (save_token())
+                snprintf(s_status, sizeof s_status, "Saved at the typewriter. (%u %s%s left)", ribbons, save_token_name(),
+                         ribbons == 1 ? "" : "s");
+            else snprintf(s_status, sizeof s_status, "Saved at the typewriter.");
             pe_toast(s_status);
         }
         s_typing = TYPE_NONE;
@@ -2531,8 +2548,9 @@ static void to_item_box(void) { to_zone(PE_IMP_LOGIC_TRIG, PE_RE_ZONE_ITEMBOX, "
 static void to_typewriter(void) { to_zone(PE_IMP_LOGIC_TRIG, PE_RE_ZONE_SAVE, "typewriter"); }
 static void give_ribbon(void) {
     if (!s_playing) return;
-    if (pe_re_give(&s_session.progress, PE_RE2_INK_RIBBON, 1)) snprintf(s_status, sizeof s_status, "No room for an Ink Ribbon.");
-    else snprintf(s_status, sizeof s_status, "Given an Ink Ribbon.");
+    if (!save_token()) snprintf(s_status, sizeof s_status, "This game's saves take nothing.");
+    else if (pe_re_give(&s_session.progress, save_token(), 1)) snprintf(s_status, sizeof s_status, "No room for an %s.", save_token_name());
+    else snprintf(s_status, sizeof s_status, "Given an %s.", save_token_name());
 }
 static void give_use_here(void) {           /* the item the last place to use one wants */
     char name[48];

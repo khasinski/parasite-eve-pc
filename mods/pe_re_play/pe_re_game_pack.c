@@ -1,5 +1,6 @@
 /* The game packs (pe_re_game_pack.h): the compiled ones, then any registered at run time. */
 #include "pe_re_game_pack.h"
+#include "pe_re_game_re2.h"
 
 #include <string.h>
 

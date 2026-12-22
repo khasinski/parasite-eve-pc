@@ -19,6 +19,7 @@
 
 #ifndef PE_HEADLESS_REAL_MOD_CORE
 #include "pe_frame_cost.h"
+#include "pe_re_game_re2.h"
 extern const PeMod pe_mod_pe_re_play;
 #endif
 

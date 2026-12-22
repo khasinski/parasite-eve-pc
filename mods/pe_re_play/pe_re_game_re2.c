@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "pe_re_game_pack.h"
+#include "pe_re_game_re2.h"
 #include "pe_re_battle_rules.h"
 #include "pe_re_computer.h"
 #include "pe_re_feedback.h"
@@ -167,6 +167,8 @@ static int re2_boss_kind(int kind) {        /* alligator, G adult, Mr. X, Tyrant
 
 static int re2_decap_kind(int kind) { return kind >= 0x10 && kind <= 0x1F; }   /* zombies */
 
+static int re2_tofu_steps(unsigned player) { return player == PE_RE2_PLAYER_TOFU; }
+
 const PeReGamePack pe_re_game_pack_re2 = {
     .game = "re2",
     .items = &pe_re_item_rules_re2,
@@ -180,13 +182,12 @@ const PeReGamePack pe_re_game_pack_re2 = {
     .skips = &pe_re_skip_re2_rules,
     .tank = &pe_re_tank_re2_rule,
     .tuning = pe_re_tuning_re2_presets,
+    .music = &pe_re_music_re2_rules,
 
     .walk_sounds = 1,
     .field_encounters = 1,
     .field_chase = 1,
-    .room_music = 1,
     .door_scenes = 1,
-    .renumber_old_saves = 1,
     .rdt_moves = 22,                                       /* Rbj_set's records (RDT section 22) */
     .drawer_key = 0x1F,                                    /* the small key */
     .map_key_first = 0x58, .map_keys = 15,                 /* door keys 0x58 to 0x66: 4 bits a mark */
@@ -207,4 +208,8 @@ const PeReGamePack pe_re_game_pack_re2 = {
     .enemy_archive = re2_enemy_archive,
     .boss_kind = re2_boss_kind,
     .decap_kind = re2_decap_kind,
+    .music_room = pe_re2_bgm_room_index,
+    .renumber_old_save = pe_re2_renumber_old_save,
+    .tofu_steps = re2_tofu_steps,
+    .player_moves = pe_re2_player_moves,
 };

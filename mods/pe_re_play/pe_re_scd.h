@@ -81,7 +81,7 @@
 #define PE_RE_STAT_CINESCO 27
 #define PE_RE_STAT_BG_JUST_DRAWN 11          /* (1 << 20): set by Cut_chg / Cut_old (SCE1.C) */
 #define PE_RE_FG_ITEM 8
-#define PE_RE_FG_MAP 9                         /* Map_flg: rooms visited (pe_re2_map_bit; other games pe_re_map_bit), and
+#define PE_RE_FG_MAP 9                         /* Map_flg: rooms visited (the pack's map_bit, else pe_re_map_bit), and
                                                 * from 0x80 the map's halves of lifts and tunnels, set by scripts */
 #define PE_RE_FG_ITEM2 34                      /* Item_flg2: taken items from stage 5 on (SCE_AT.C, Stage_no >= 4) */
 #define PE_RE_WORK 256
@@ -150,12 +150,6 @@ int pe_re_flag(const PeReFlags *f, unsigned group, unsigned bit);
 void pe_re_flag_set(PeReFlags *f, unsigned group, unsigned bit, int on);
 /* Bit index in PE_RE_FG_MAP for (stage, room), or -1 if out of range (stage >= 8 or room >= 32). */
 int pe_re_map_bit(unsigned stage, unsigned room);
-/* RE2's own (SCE0.C Stage_room_to_mapno), which its scripts and map tables use, or -1 for no such room. */
-int pe_re2_map_bit(unsigned stage, unsigned room);
-/* Whether RE2 room `bit` (pe_re2_map_bit) had items left when last seen: RE-Play's own, kept in the upper halves of
- * Map_i_flg and Map_o_flg (groups 33 and 35), 32-bit words in the game whose scripts set nothing past bit 0x11. */
-int pe_re2_room_left(const PeReFlags *f, unsigned bit);
-void pe_re2_room_left_set(PeReFlags *f, unsigned bit, int left);
 /* SND.C Snd_se_stad: the waves (one-based, the importer's waveNN) that SE `se` of a bank plays, from the
  * bank's EDT table and its VAB header ("pBAV"). 0 when the entry is empty or doesn't fit. */
 unsigned pe_re_se_waves(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,

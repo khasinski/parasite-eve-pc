@@ -1,5 +1,6 @@
 /* RE2's map screen (pe_re_map.h), from ST_SUB00.C and STATUS.C. */
 #include "pe_re_map.h"
+#include "pe_re_game_re2.h"
 
 #include <stdlib.h>
 #include <string.h>

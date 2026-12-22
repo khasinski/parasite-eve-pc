@@ -39,7 +39,6 @@ typedef struct PeReCueRules {
     size_t cues;
 } PeReCueRules;
 
-extern const PeReCueRules pe_re_cue_re2_rules;
 
 /* What a game's cues remember of one battle: the state they last saw and how far into it, the blows
  * counted, which of a state's cues have run. Cleared at a battle's start. */

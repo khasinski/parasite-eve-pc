@@ -34,6 +34,5 @@ typedef struct PeReBattleRules {
 
 const PeReBattleRules *pe_re_battle_lookup(const PeReBattleRules *const *providers, size_t count, const char *game);
 const PeReBattleRules *pe_re_battle_rules(const char *game);
-extern const PeReBattleRules pe_re_battle_re2_rules;
 
 #endif

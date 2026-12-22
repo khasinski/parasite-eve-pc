@@ -11,6 +11,7 @@
 #include "pe_re_save.h"
 #include "pe_re_save_fixtures.h"
 #include "re_host.h"
+#include "pe_re_game_re2.h"
 
 /* The session links in through the game packs (pe_re_game_pack.h); no host here. */
 const ReHost *re_host(void) { return NULL; }
@@ -85,7 +86,7 @@ static void check_saved(const PeReSaved *s, unsigned version) {
     if (version >= 4) CHECK(p->save_count == 7 && p->save_area == 2);
     else CHECK(p->save_count == 0 && p->save_area == 0);
     int overrides = 0;
-    for (int i = 0; i < PE_RE2_BGM_ROOMS; i++) overrides += s->bgm_overridden[i];
+    for (int i = 0; i < PE_RE_BGM_ROOMS_MAX; i++) overrides += s->bgm_overridden[i];
     if (version >= 5) {
         CHECK(overrides == 2 && s->bgm_overridden[3] && s->bgm_override[3] == 0x0102 && s->bgm_overridden[141] &&
               s->bgm_override[141] == 0xFFFF);
@@ -216,7 +217,7 @@ static void test_refused(void) {
         {"an equipped weapon not owned", 1808, 0x05},
         {"an equipped weapon in the item box", 1808, 0x12},
         {"more music overrides than fit", 1958, PE_RE_SAVE_BGM_MAX + 1},
-        {"a music override for a room past the table", 1959, PE_RE2_BGM_ROOMS},
+        {"a music override for a room past the table", 1959, PE_RE_BGM_ROOMS_MAX},
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         uint8_t bad[PE_RE_SAVE_SIZE];

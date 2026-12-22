@@ -40,6 +40,7 @@ typedef struct PeReItemRules {
     const char *game;        /* e.g. "re2", "re1", "re3", or a test fixture ID */
     int box_slots;           /* max item box entries (<= PE_RE_BOX_MAX) */
     uint16_t save_token_item;/* e.g. Ink Ribbon; 0 if none */
+    const char *save_token_name;   /* its name in what RE-Play says ("Ink Ribbon"), with save_token_item */
 
     int (*pocket_slots)(const PeReProgress *p, unsigned player);
     PeReItemCategory (*category)(uint16_t item);
@@ -65,7 +66,5 @@ int pe_re_item_rules_register(const PeReItemRules *rules);
 /* Remove a dynamically registered provider (primarily for unit tests). */
 void pe_re_item_rules_unregister(const char *game);
 
-/* Built-in RE2 provider. */
-extern const PeReItemRules pe_re_item_rules_re2;
 
 #endif

@@ -22,6 +22,7 @@
 #include "pe_re_ui_draw.h"
 #include "pe_src_re2.h"
 #include "re_host.h"
+#include "pe_re_game_re2.h"
 
 const ReHost *re_host(void) { return NULL; }
 

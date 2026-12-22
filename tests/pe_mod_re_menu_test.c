@@ -9,6 +9,7 @@
 #include "pe_re_menu.h"
 #include "pe_re_session.h"
 #include "re_host.h"
+#include "pe_re_game_re2.h"
 
 const ReHost *re_host(void) { return NULL; }
 
@@ -23,6 +24,7 @@ static int s_fail = 0;
 
 static void init_env(PeReSession *s, PeReInvState *inv, PeReMenu *m) {
     memset(s, 0, sizeof(*s));
+    s->progress.slot_width = pe_re_item_rules_re2.slot_width;   /* RE2's pocket */
     memset(inv, 0, sizeof(*inv));
     pe_re_inv_reset(inv);
     pe_re_menu_init(m);

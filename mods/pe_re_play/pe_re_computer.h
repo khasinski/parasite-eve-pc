@@ -22,6 +22,5 @@ typedef struct PeReComputerRules {
 /* The rules for `game`, or NULL (its computers say they don't respond). */
 const PeReComputerRules *pe_re_computer_rules(const char *game);
 
-extern const PeReComputerRules pe_re_computer_re2_rules;   /* RE2's, listed in its game pack */
 
 #endif

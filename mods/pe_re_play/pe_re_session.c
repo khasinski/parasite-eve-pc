@@ -10,7 +10,6 @@
 #include "pe_re_map.h"
 #include "pe_re_reach.h"
 #include "pe_re_computer.h"
-#include "pe_re2_room_names.h"
 #include "pe_re_sce.h"
 #include "pe_re_zone.h"
 #include "pe_imp_rdt.h"
@@ -194,19 +193,18 @@ static const PeRe2RoomCollision *room_collision(void *ctx) {
     const PeReSession *s = ctx;
     return s->collision ? s->collision() : NULL;
 }
-int pe_re2_bgm_room_index(unsigned stage, unsigned room)
-{
-    /* RE2 SND.C's nroom[] gives each stage's first entry. */
-    static const unsigned first[] = {0x00, 0x1f, 0x3d, 0x4d, 0x60, 0x6c, 0x86, PE_RE2_BGM_ROOMS};
-    if (stage >= sizeof first / sizeof *first - 1 || room >= first[stage + 1] - first[stage]) return -1;
-    return (int)(first[stage] + room);
+/* the room's place in its game's music table, or -1 */
+int pe_re_session_music_room(const PeReSession *s, unsigned stage, unsigned room) {
+    const PeReGamePack *pack = pe_re_session_pack(s);
+    const int index = pack && pack->music_room ? pack->music_room(stage, room) : -1;
+    return index < PE_RE_BGM_ROOMS_MAX ? index : -1;
 }
 
 static int set_room_bgm(void *ctx, unsigned stage, unsigned room, uint16_t cue)
 {
-    const int index = pe_re2_bgm_room_index(stage, room);
-    if (index < 0) return -1;
     PeReSession *s = ctx;
+    const int index = pe_re_session_music_room(s, stage, room);
+    if (index < 0) return -1;
     s->bgm_override[index] = cue;
     s->bgm_overridden[index] = 1;
     return 0;
@@ -458,7 +456,7 @@ int pe_re_session_walk_sound(PeReSession *s, double x, double z, int running) {
     const PeReScdHost host = host_of(s);
     const int32_t pos[3] = {(int32_t)lround(x), -1800 * s->floor, (int32_t)lround(z)};
     return pe_re_scd_walk_sound(s->logic, &s->progress.flags, &host, &s->run, pos, s->floor, running,
-                                s->player_id == PE_RE2_PLAYER_TOFU);
+                                pack->tofu_steps && pack->tofu_steps(s->player_id));
 }
 
 /* the bit that says a room was visited: a game whose scripts and map share their own numbering (RE2's)
@@ -472,19 +470,6 @@ int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t ro
     if (!s) return 0;
     const int bit = map_bit_of(s, stage, room);
     return bit >= 0 && pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)bit);
-}
-
-const char *pe_re2_stage_name(unsigned stage) {
-    static const char *const k_names[] = {
-        "Streets & R.P.D. 1F",
-        "R.P.D. 2F / B1F",
-        "R.P.D. Upper / Clock Tower",
-        "Sewers",
-        "Factory / Marshalling Yard",
-        "Laboratory Upper",
-        "Laboratory Lower",
-    };
-    return stage < sizeof k_names / sizeof *k_names ? k_names[stage] : "Area";
 }
 
 int pe_re_session_stage_visited_count(const PeReSession *s, uint32_t stage) {
@@ -511,7 +496,9 @@ int pe_re_session_format_map(const PeReSession *s, uint32_t stage, char *out, si
     uint8_t rooms[32];
     const int n = pe_re_session_stage_rooms(s, stage, rooms, 32);
     size_t w = 0;
-    int k = snprintf(out + w, size - w, "Stage %u (%s): ", (unsigned)stage + 1, pe_re2_stage_name(stage));
+    const PeReItemRules *rules = s->game ? pe_re_item_rules(s->game->game) : NULL;
+    const char *area = rules && rules->stage_name ? rules->stage_name(stage) : "Area";
+    int k = snprintf(out + w, size - w, "Stage %u (%s): ", (unsigned)stage + 1, area);
     if (k > 0) w += (size_t)k < size - w ? (size_t)k : size - w - 1;
     if (!n) {
         k = snprintf(out + w, size - w, "no rooms visited yet.");
@@ -560,7 +547,7 @@ static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room
     free(s->logic);
     s->logic = l, s->stage = stage, s->room = room;
     /* Set_room loads the sound bank before it runs the new room's scripts. */
-    const int bgm_index = pe_re2_bgm_room_index(stage, room);
+    const int bgm_index = pe_re_session_music_room(s, stage, room);
     s->entry_bgm_overridden = bgm_index >= 0 && s->bgm_overridden[bgm_index];
     if (s->entry_bgm_overridden) s->entry_bgm = s->bgm_override[bgm_index];
     ++s->room_loads;
@@ -590,6 +577,8 @@ static int start(PeReSession *s, const char *store, const PeReGame *g, uint32_t 
     if (!g) { snprintf(why, n, "no such game"); return -1; }
     if (b && !g->b_room) { snprintf(why, n, "%s has no second scenario", g->title); return -1; }
     s->game = g, s->player = player, s->store = store;
+    const PeReItemRules *rules = pe_re_item_rules(g->game);
+    s->progress.slot_width = rules ? rules->slot_width : NULL;            /* the pocket counts its slots */
     pe_re_flag_set(&s->progress.flags, PE_RE_FG_STATUS, 0, player != 0);   /* who's playing (pe_re_scd.h) */
     pe_re_flag_set(&s->progress.flags, PE_RE_FG_STATUS, 1, b != 0);        /* STAT_SCENARIO_B (FLAG.H) */
     if (load(s, store, b ? g->b_stage : g->stage, b ? g->b_room : g->room, why, n)) { s->game = NULL; return -1; }
@@ -1975,7 +1964,8 @@ static void fill_door_prompt(const PeReSession *s, const PeImpDoor *d, PeReField
         snprintf(out->label, sizeof out->label, "Locked Door");
         snprintf(out->hint, sizeof out->hint, "[X] Check");
     } else {
-        const char *rname = pe_re2_room_name(stage, d->room);
+        const PeReItemRules *rules = s->game ? pe_re_item_rules(s->game->game) : NULL;
+        const char *rname = rules && rules->room_name ? rules->room_name(stage, d->room) : NULL;
         if (rname && rname[0]) snprintf(out->label, sizeof out->label, "%s", rname);
         else snprintf(out->label, sizeof out->label, "Door (%x-%02X)", (unsigned)stage + 1, (unsigned)d->room);
         snprintf(out->hint, sizeof out->hint, "[X] Enter");

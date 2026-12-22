@@ -46,8 +46,8 @@ typedef struct {
     int camera, facing, floor;
     double x, z;
     PeReProgress progress;
-    uint16_t bgm_override[PE_RE2_BGM_ROOMS];
-    uint8_t bgm_overridden[PE_RE2_BGM_ROOMS];
+    uint16_t bgm_override[PE_RE_BGM_ROOMS_MAX];
+    uint8_t bgm_overridden[PE_RE_BGM_ROOMS_MAX];
 } PeReSaved;
 
 /* `s` (its game NULL: nothing) into `out`; `playing`: the session is on. */

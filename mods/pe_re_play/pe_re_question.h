@@ -28,6 +28,5 @@ const PeReQuestionRules *pe_re_question_rules(const char *game);
  * it (q cleared). */
 int pe_re_question_for(const char *game, int code, PeReQuestion *q);
 
-extern const PeReQuestionRules pe_re_question_re2_rules;   /* RE2's, listed in its game pack */
 
 #endif

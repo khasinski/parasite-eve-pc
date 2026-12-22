@@ -9,6 +9,7 @@
 #include "pe_re_rules.h"
 #include "pe_src_re2.h"
 #include "pe_re2_decomp.h"
+#include "pe_re_game_re2.h"
 
 #define RE2_HUNK 12                     /* the 4th Survivor's player number */
 

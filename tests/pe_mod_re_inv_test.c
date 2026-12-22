@@ -8,6 +8,7 @@
 #include "pe_re_item_rules.h"
 #include "pe_re_save.h"
 #include "re_host.h"
+#include "pe_re_game_re2.h"
 
 const ReHost *re_host(void) { return NULL; }
 

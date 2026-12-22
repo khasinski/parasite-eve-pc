@@ -939,7 +939,11 @@ if(BUILD_TESTING)
     set(pe_re_game_pack_sources pe_re_play/pe_re_game_pack.c pe_re_play/pe_re_game_re2.c
         pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c pe_re_play/pe_re_tuning.c
         pe_re_play/pe_re_feedback.c pe_re_play/pe_re_objects.c pe_re_play/pe_re_reaction.c pe_re_play/pe_re_question.c
-        pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_tank.c)
+        pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_tank.c
+        pe_re_play/pe_re_item_rules_re2.c pe_re_play/pe_re_feedback_re2.c pe_re_play/pe_re_objects_re2.c
+        pe_re_play/pe_re_reaction_re2.c pe_re_play/pe_re_question_re2.c pe_re_play/pe_re_computer_re2.c
+        pe_re_play/pe_re_skip_re2.c pe_re_play/pe_re_reach_re2.c pe_re_play/pe_re_tank_re2.c
+        pe_re_play/pe_re_tuning_re2.c pe_re_play/pe_re_rooms_re2.c pe_re_play/pe_re_music_re2.c)
     pe_feature_test(re-battle ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_battle_test.c
         pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c pe_re_play/pe_re_tuning.c
         pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c ${pe_re_game_pack_sources}

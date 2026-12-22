@@ -36,6 +36,7 @@
 #include "pe_src_re2.h"
 #include "pe_trip_result.h"
 #include "re_encounter_rooms.h"
+#include "pe_re_game_re2.h"
 
 int re_headless_smoke(const char *store, unsigned scenario);
 
@@ -3088,6 +3089,7 @@ static void test_asset_ids(void) {
 static void test_map_screen(void) {
     PeReSession s;
     memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");                     /* its area names */
     s.stage = 0;
     s.room = 0x03;
 
@@ -4907,6 +4909,7 @@ static int route_test_pickup(const char *game, uint16_t item, unsigned count) {
 static void test_item_get(void) {
     PeReProgress p;
     memset(&p, 0, sizeof p);
+    p.slot_width = pe_re_item_rules_re2.slot_width;          /* RE2's two-slot weapons and files */
     CHECK(!pe_re_get(&p, 0x14, 15) && !pe_re_get(&p, 0x14, 15) && p.held == 2);   /* never joins */
     CHECK(p.pocket[1].count == 15 && pe_re_slots_used(&p) == 2);
     CHECK(!pe_re_get(&p, 0x30, 0) && p.held == 3 && !pe_re_has(&p, 0x30) && pe_re_carries(&p, 0x30));
@@ -5206,6 +5209,7 @@ static void test_new_game_modes(void) {
     static PeReSession s;
     memset(&s, 0, sizeof s);
     s.game = pe_re_game_named("re2");
+    s.progress.slot_width = pe_re_item_rules_re2.slot_width;
     CHECK(pe_re_session_life_percent(&s, 0x10) == 100);
     pe_re_session_new_game_mode(&s, PE_RE_MODE_EASY);
     CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
@@ -5220,6 +5224,7 @@ static void test_new_game_modes(void) {
     memset(&s, 0, sizeof s);
     s.game = pe_re_game_named("re2");
     s.player = 1;
+    s.progress.slot_width = pe_re_item_rules_re2.slot_width;
     pe_re_session_new_game_mode(&s, PE_RE_MODE_ARRANGE);
     CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
           pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));

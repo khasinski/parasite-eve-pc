@@ -20,17 +20,11 @@
 #define PE_RE_LOCKS 256
 #define PE_RE_TAKEN_MAX 1024
 #define PE_RE_POCKET_MAX 64
-/* RE2's readable files: items that go in a book of their own, not a slot (STATUS.C St_file_set) */
-#define PE_RE2_FILE_FIRST 0x68
-#define PE_RE2_FILE_LAST 0x80
-#define PE_RE2_HINTS_LEON 0x7F                     /* Easy's hint files, one for each player */
-#define PE_RE2_HINTS_CLAIRE 0x80
-#define PE_RE_POCKET_SLOTS 8                       /* what the player carries (RE2: eight slots) */
+#define PE_RE_POCKET_SLOTS 8                       /* what the player carries */
 #define PE_RE_BOX_MAX 64                           /* the item box, shared by every box */
 #define PE_RE_SCE_MESSAGE 4
 #define PE_RE_SAT_CHECK 0x10u
 #define PE_RE_LOCK_BOLT 254
-#define PE_RE2_INK_RIBBON 0x1E                     /* a typewriter save takes one (SCE_AT.C Save_entrance) */
 #define PE_RE_LOCK_OTHER_SIDE 255
 
 typedef struct { uint16_t item, count; } PeReHeld;
@@ -61,16 +55,15 @@ typedef struct PeReProgress {
     uint8_t save_area;                             /* RE2 SaveData.Save_area: the last typewriter's (Sce_Save) */
     uint8_t item_group;                            /* the taken-item flags for this room's stage (not saved:
                                                     * set on each room's load; 0 reads as Item_flg) */
+    /* How many pocket slots an item takes: 1 or 2, 0 for none (a file). Not saved: the session sets it from
+     * its game's item rules (PeReItemRules.slot_width); NULL: every item takes one. */
+    int (*slot_width)(uint16_t item);
 } PeReProgress;
 
 int pe_re_has(const PeReProgress *p, uint16_t item);
 /* Whether the player carries it, as RE2's scripts ask (STATUS.C Search_item_id through Keep_Item_ck):
  * a pocket slot with that item, whatever its count, or an RE gun the host holds for them. */
 int pe_re_carries(const PeReProgress *p, uint16_t item);
-/* RE2's two-slot weapons (STATUS.C Set_item: 0x0E to 0x12, the sub machine gun, flamethrower and the
- * rest, take two of the pocket's slots). */
-#define PE_RE2_WIDE_FIRST 0x0Eu
-#define PE_RE2_WIDE_LAST 0x12u
 /* Pocket slots in use, a two-slot weapon counting two. */
 int pe_re_slots_used(const PeReProgress *p);
 /* Stored guest weapons and total Item Box occupancy (ordinary boxed items + stored weapons). */

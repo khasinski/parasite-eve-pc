@@ -33,6 +33,5 @@ const PeReSkipRule *pe_re_skip_rule(const PeReSkipRules *r, unsigned form);
 /* A short name for a form, the same for every game ("no handler", "effect", ...). */
 const char *pe_re_skip_form_name(unsigned form);
 
-extern const PeReSkipRules pe_re_skip_re2_rules;           /* RE2's, listed in its game pack */
 
 #endif

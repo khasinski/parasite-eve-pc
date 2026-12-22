@@ -1,4 +1,5 @@
 #include "pe_re_battle_rules.h"
+#include "pe_re_game_re2.h"
 #include "re_encounter_rooms.h"
 
 static int combatant(const PeReSession *s, const PeReEnemyPlacement *foe) {

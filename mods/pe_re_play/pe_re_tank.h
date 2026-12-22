@@ -56,6 +56,5 @@ int pe_re_tank_life_class(const PeReTankRule *r, int life, int life_max, int poi
 /* One frame of the pad. */
 PeReTankStep pe_re_tank_step(const PeReTankRule *r, const PeReTankInput *in);
 
-extern const PeReTankRule pe_re_tank_re2_rule;             /* RE2's, listed in its game pack */
 
 #endif

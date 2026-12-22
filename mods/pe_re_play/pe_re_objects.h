@@ -76,6 +76,5 @@ void pe_re_objects_surface_keep(const PeReSurfaceCells *c);
  * then z as libgte RotMatrix builds it. */
 void pe_re_objects_rotation(int rx, int ry, int rz, int32_t m[3][3]);
 
-extern const PeReObjectRules pe_re_objects_re2_rules;
 
 #endif
