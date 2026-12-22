@@ -4686,11 +4686,11 @@
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1_emd.c",
-      "sha256": "ca6f34eb6d58f71fcd3a04d395d25b2537d3b1336bb4e91087073846e06b74e2"
+      "sha256": "aec4309f867c0d2a3b952cd78ebc9bf363ef7cf229733d14b656da018fde2bf3"
     },
     {
       "path": "mods/pe_src_re1/world/pe_src_re1_music.c",
-      "sha256": "33a054ac6adbe20e22b9b1bdf45b3170310041703686a157132ce21b0fe17828"
+      "sha256": "044f93560861c0e993bac5f3df767fd2789015a904f9eb155738e2cbfedf8d3a"
     },
     {
       "path": "mods/pe_src_re1/world/pe_src_re1_sound.c",
@@ -4726,11 +4726,11 @@
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3_pld.c",
-      "sha256": "842152f16d2b7c10b6f5815a253415a1cb30a0a4f8dc451fc6cf96feb4b770f1"
+      "sha256": "7453bb0532eed85fad3861f3988b2aeefe933dd62cb44c4e3007281ba34efe4c"
     },
     {
       "path": "mods/pe_src_re3/world/pe_src_re3_music.c",
-      "sha256": "793f36197b3321c6fefe342b0d9a845e2c58b1d192cb7dbc0ad7ea43568404ac"
+      "sha256": "c8629a192673ea1addb46347bea2f360677c5acd0f28749bf93542b4b93caf6a"
     },
     {
       "path": "mods/pe_src_re3/world/pe_src_re3_sound.c",
@@ -4814,7 +4814,7 @@
     },
     {
       "path": "mods/pe_src_re1/world/pe_src_re1_files.c",
-      "sha256": "b701c48f9b96fa4a45bbcf19cce382489dd5e557b28e513826d0155b544ae198"
+      "sha256": "1b9784b3041eb8fc77b34abc585a3b84f05c435f7bfe7e1e920dc8ee7451386b"
     },
     {
       "path": "mods/pe_src_re2/world/pe_src_re2_files.c",
@@ -4846,7 +4846,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_emd.c",
-      "sha256": "0ae437d4a69ea0398c4943b1bbbba52a01f68e93ad52463a73583df608893e77"
+      "sha256": "d61c286c225e11b6b783631e30fc808c6afa7a36daedcc0f4c7b05181019fdf4"
     },
     {
       "path": "mods/host/pe_model_imp.c",
@@ -5030,7 +5030,7 @@
     },
     {
       "path": "mods/import/world/pe_imp_rdt.c",
-      "sha256": "21aa63a8f54c96a61455e41cd057030868cda03fbba3456bb9679e7d851d17ee"
+      "sha256": "bc7c8c6ba3340475ac7ec070eefc2b6910c49582760db0f4b76a9dd28385bdc5"
     },
     {
       "path": "mods/import/world/pe_imp_rdt.h",
@@ -5046,7 +5046,7 @@
     },
     {
       "path": "mods/import/world/pe_imp_door.c",
-      "sha256": "b7943ed92582e54d919cd589641b97de17f0aec53dff912b812782b419450891"
+      "sha256": "29a70e43a7f3c05d2a997900ccfd41f4c093c5d0feab40c8b8902d7d5482bb87"
     },
     {
       "path": "mods/import/world/pe_imp_door.h",
@@ -5066,7 +5066,7 @@
     },
     {
       "path": "mods/import/world/pe_imp_pictures.c",
-      "sha256": "fa3d8725aafc42fd54bbccd719bbefb73f4c926d4cb57ecb9e343acdb2549bbb"
+      "sha256": "b1217ff961012e4154c881fd3e0ee46d3badbd6bb0274ca8e2157ec6468391ec"
     },
     {
       "path": "mods/import/world/pe_imp_pictures.h",
@@ -5382,11 +5382,11 @@
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1_moves.c",
-      "sha256": "d31c4a92bb672b61af68a02f9b4be7e31286c84fc7dc3e8c520ba567094f8405"
+      "sha256": "cf4bc86ca37d20ce3f7d316f1460800d6f2a0c53a193937fc41c788afef913ff"
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_moves.c",
-      "sha256": "08a87a15980570d1de19fa447dbda45eb7a66e6586ee714feab03913f5e0506e"
+      "sha256": "a9a418b5ae3c7616ae0cf8dd2c61bf9e36e4d9a45deda0a0dff8421c40c74a73"
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3_md2.c",
