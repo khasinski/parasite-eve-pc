@@ -567,6 +567,24 @@ typedef struct {
     uint32_t em_generation[16]; /* increases on placement, scoped to this room run */
     PeReEnemyRoutine em_routine[16];
     PeReSceneMotion scene[16];
+    /* Enemies that come at the player through the room (pe_re_reach.h): those whose own code has them
+     * out of sight now (EM2D's Hand_display sets Be_flg 2: in the wall), the parts each keeps hidden (the
+     * arm on the side it doesn't use), where each wall arm stands in its wall and the way the wall
+     * faces, whether it has come out before (its out sound waits for the second time), the zombies
+     * reaching through a window (EM10's routine 0xA01: the field's chase sets it when one walks into a
+     * wall the scene marked), the arm holding the player (slot + 1, 0 none), the hold's time left, and
+     * the frames before any arm may take hold again (G.Room_enemy_flg) or sound its coming out. */
+    uint16_t em_hidden;
+    uint32_t em_part_hidden[16];
+    struct { int16_t x, z, dir; uint8_t out_before; } em_home[16];
+    uint8_t em_reach[16];
+    uint8_t held_by;
+    int16_t hold_left;
+    uint8_t hold_cooldown, out_se_gap;
+    /* sounds an enemy's own routine asks for, by its bank (the game's number) and sound: for the caller,
+     * which plays and clears them */
+    struct { uint8_t bank, se; } em_se[8];
+    uint8_t em_se_count;
     PeReSceneMotion pl_motion[2];              /* the player's and the partner's scripted clips (works 0, 1) */
     int nenemy;
     int naot_on;

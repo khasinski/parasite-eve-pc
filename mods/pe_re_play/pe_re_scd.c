@@ -8,6 +8,7 @@
 #include "pe_re_sce.h"
 #include "pe_re2_decomp.h"
 #include "pe_re_zone.h"
+#include "pe_re_reach.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_room.h"
 #include "pe_imp_rig.h"
@@ -1190,6 +1191,9 @@ static void sce_place(void *ctx, const uint8_t *ins, uint32_t at) {
         memset(w, 0, sizeof r->works[slot]);
         ++r->em_generation[slot - 2];
         r->em_routine[slot - 2] = (PeReEnemyRoutine){0};
+        r->em_hidden = (uint16_t)(r->em_hidden & ~(1u << (slot - 2)));
+        r->em_part_hidden[slot - 2] = 0, r->em_reach[slot - 2] = 0;
+        if (r->held_by == slot - 1) r->held_by = 0;       /* a new enemy here lets her go */
         r->em_dead[slot - 2] = r->em_busy[slot - 2] = 0;
         r->em_alerted[slot - 2] = 0;
         r->em_idle_ticks[slot - 2] = 0;
@@ -2519,7 +2523,320 @@ static void step_enemy_destinations(PeReScdRun *run) {
     }
 }
 
-static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost *host) {
+/* Enemies that come at the player through the room (pe_re_reach.h): the wall arms, zombies climbing in
+ * through a window, zombies reaching through one. RE-Play's own code, written to how RE2's EM2D and
+ * EM10 behave; each game's kinds and numbers are its rules there. */
+
+/* EM_SUB.C Goto00_ck / Goto01_ck: this frame's turn toward `dir`, or 0 once the facing is within twice
+ * `step` of it. */
+static int turn_by(int facing, int dir, int step) {
+    const unsigned err = (unsigned)(step + dir - facing) & 0xFFFu;
+    if ((int)err < 2 * step) return 0;
+    return err > 0x800 ? -step : step;
+}
+
+/* a sound from the enemy's own bank, for the caller */
+static void em_sound(PeReScdRun *run, int bank, unsigned se) {
+    if (bank < 0 || bank > 0xFF || run->em_se_count >= sizeof run->em_se / sizeof *run->em_se) return;
+    run->em_se[run->em_se_count].bank = (uint8_t)bank, run->em_se[run->em_se_count].se = (uint8_t)se;
+    run->em_se_count++;
+}
+
+static void em_show(PeReScdRun *run, int slot, int on) {
+    if (on) run->em_hidden = (uint16_t)(run->em_hidden & ~(1u << slot));
+    else run->em_hidden = (uint16_t)(run->em_hidden | (1u << slot));
+}
+
+/* Where the arm's hand is now (its part's place as the host draws it), else taken as `hand_ahead` in
+ * front of the body. */
+static void arm_hand(const PeReScdRun *run, const PeReScdHost *host, int slot, const PeReWallArmRule *a,
+                     int32_t *hx, int32_t *hz) {
+    const int16_t *w = run->works[2 + slot];
+    const unsigned side = ((unsigned)w[PE_RE_MEMBER_TYPE] & a->side_bit) ? 1u : 0u;
+    int16_t m[3][3];
+    int32_t t[3];
+    if (host && host->part_matrix &&
+        host->part_matrix(host->ctx, (unsigned)(2 + slot), (unsigned)(a->arm_part[side] + a->hand), m, t) > 0) {
+        *hx = t[0], *hz = t[2];
+        return;
+    }
+    const int16_t ahead[3] = {a->hand_ahead, 0, 0};
+    int32_t d[3];
+    em_turn_xz(w[PE_RE_MEMBER_CDIR_Y], ahead, d);
+    *hx = w[PE_RE_MEMBER_POS_X] + d[0], *hz = w[PE_RE_MEMBER_POS_Z] + d[2];
+}
+
+enum { ARM_IN = 1, ARM_REACH, ARM_SWING, ARM_HOLD, ARM_PULL, ARM_WAIT, ARM_GONE };
+
+static void arm_go(PeReEnemyRoutine *r, unsigned routine) {
+    r->routine = (uint8_t)routine, r->step = 0;
+}
+
+/* coming out: its sound from the second time on, at most once in se_out_gap frames among all of them */
+static void arm_out(PeReScdRun *run, int slot, const PeReWallArmRule *a) {
+    em_show(run, slot, 1);
+    if (!run->em_home[slot].out_before) { run->em_home[slot].out_before = 1; return; }
+    if (run->out_se_gap) return;
+    em_sound(run, a->sound_bank, a->se_out);
+    run->out_se_gap = a->se_out_gap;
+}
+
+static void arm_home(PeReScdRun *run, int slot) {
+    int16_t *w = run->works[2 + slot];
+    w[PE_RE_MEMBER_POS_X] = run->em_home[slot].x, w[PE_RE_MEMBER_POS_Z] = run->em_home[slot].z;
+}
+
+static void wall_arm(PeReScdRun *run, const PeReScdHost *host, int slot, const PeReWallArmRule *a) {
+    int16_t *w = run->works[2 + slot];
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    const int16_t *pl = run->works[0];
+    if (run->em_dead[slot]) {                              /* beaten: gone into its wall */
+        em_show(run, slot, 0);
+        if (run->held_by == slot + 1) run->held_by = 0;
+        return;
+    }
+    if (!r->routine) {                                     /* as it's placed: hidden in the wall */
+        const unsigned side = ((unsigned)w[PE_RE_MEMBER_TYPE] & a->side_bit) ? 1u : 0u;
+        *r = (PeReEnemyRoutine){.routine = ARM_IN, .move = 0xFF};
+        r->timer = (uint8_t)(pe_re_esp_rnd(&run->esp) & a->wait_mask);
+        run->em_home[slot].x = w[PE_RE_MEMBER_POS_X], run->em_home[slot].z = w[PE_RE_MEMBER_POS_Z];
+        run->em_home[slot].dir = w[PE_RE_MEMBER_CDIR_Y], run->em_home[slot].out_before = 0;
+        run->em_part_hidden[slot] = a->arm_parts >= 32 ? 0 :
+            (((1u << a->arm_parts) - 1u) << a->arm_part[side ^ 1u]);
+        em_show(run, slot, 0);
+        run->hold_cooldown = 0, run->out_se_gap = 0;   /* each arm's start clears the room's two counts */
+    }
+    if (w[PE_RE_MEMBER_TYPE] & 0x10) {                    /* the arm with type bit 0x10 counts them down */
+        if (run->hold_cooldown) run->hold_cooldown--;
+        if (run->out_se_gap) run->out_se_gap--;
+    }
+    const double near = hypot((double)pl[PE_RE_MEMBER_POS_X] - w[PE_RE_MEMBER_POS_X],
+                              (double)pl[PE_RE_MEMBER_POS_Z] - w[PE_RE_MEMBER_POS_Z]);
+    int32_t hx, hz;
+    /* what sends it on, before this frame's step */
+    switch (r->routine) {
+    case ARM_IN: {
+        const int wide = turn_by(w[PE_RE_MEMBER_CDIR_Y],
+                                 pe_re_scd_direction(w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z],
+                                                     pl[PE_RE_MEMBER_POS_X], pl[PE_RE_MEMBER_POS_Z]), a->out_arc);
+        const int narrow = turn_by(w[PE_RE_MEMBER_CDIR_Y],
+                                   pe_re_scd_direction(w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z],
+                                                       pl[PE_RE_MEMBER_POS_X], pl[PE_RE_MEMBER_POS_Z]), a->burst_arc);
+        if (near < a->out_range && !wide && r->step >= 2) {
+            arm_go(r, ARM_REACH);
+            arm_out(run, slot, a);
+            arm_home(run, slot);
+        } else if (near < a->burst_range && !narrow && r->step == 2) {
+            r->step = 3;
+            em_set_move(r, a->bank, a->burst_move, 0);     /* the move from its start, now with travel */
+            arm_out(run, slot, a);
+        }
+        break;
+    }
+    case ARM_REACH:
+        arm_hand(run, host, slot, a, &hx, &hz);
+        if (hypot((double)pl[PE_RE_MEMBER_POS_X] - hx, (double)pl[PE_RE_MEMBER_POS_Z] - hz) < a->swing_range)
+            arm_go(r, ARM_SWING);
+        break;
+    case ARM_SWING:
+        arm_hand(run, host, slot, a, &hx, &hz);
+        if (hypot((double)pl[PE_RE_MEMBER_POS_X] - hx, (double)pl[PE_RE_MEMBER_POS_Z] - hz) < a->grab_range &&
+            r->move_cnt >= a->grab_frame && !run->hold_cooldown) {
+            if (!run->held_by) arm_go(r, ARM_HOLD), run->held_by = (uint8_t)(slot + 1);
+            else arm_go(r, ARM_WAIT);                     /* another has her: it waits */
+        }
+        break;
+    default: break;
+    }
+    /* this frame's step */
+    switch (r->routine) {
+    case ARM_IN:
+        switch (r->step) {
+        case 0: {
+            em_set_move(r, a->bank, a->burst_move, 0);
+            em_joint(run, host, slot, a->bank, a->burst_move, EM_GUESS_FRAMES);
+            r->step = 1;
+            w[PE_RE_MEMBER_CDIR_Y] = run->em_home[slot].dir;
+            arm_home(run, slot);
+            const int16_t back[3] = {a->inset, 0, 0};
+            em_add_speed_xz(run, slot, back, 0x800);
+        }   /* fall through */
+        case 1:
+            if (r->timer-- == 0) r->step = 2;
+            return;
+        case 3:
+            if (em_joint(run, host, slot, a->bank, a->burst_move, EM_GUESS_FRAMES)) {
+                arm_go(r, ARM_REACH);
+                arm_home(run, slot);
+                return;
+            }
+            if (r->move_cnt < a->burst_steps) {
+                const int16_t on[3] = {a->burst_step, 0, 0};
+                em_add_speed_xz(run, slot, on, 0);
+            }
+            return;
+        default: return;                                   /* 2: waiting for her */
+        }
+    case ARM_REACH:
+        if (!r->step) {
+            em_set_move(r, a->bank, a->reach_move[pe_re_esp_rnd(&run->esp) & 1], 0);
+            r->step = 1;
+            r->timer = (uint8_t)((pe_re_esp_rnd(&run->esp) & a->reach_mask) + a->reach_min);
+            if (pe_re_esp_rnd(&run->esp) & 1) em_sound(run, a->sound_bank, a->se_reach[pe_re_esp_rnd(&run->esp) & 1]);
+        }
+        {   /* turned toward her, but no further from its wall's own facing than reach_limit either side */
+            int dir = w[PE_RE_MEMBER_CDIR_Y] +
+                      turn_by(w[PE_RE_MEMBER_CDIR_Y],
+                              pe_re_scd_direction(w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z],
+                                                  pl[PE_RE_MEMBER_POS_X], pl[PE_RE_MEMBER_POS_Z]), a->reach_turn);
+            const int home = run->em_home[slot].dir;
+            if (dir > home + a->reach_limit) dir = home + a->reach_limit;
+            if (dir < home - a->reach_limit) dir = home - a->reach_limit;
+            w[PE_RE_MEMBER_CDIR_Y] = (int16_t)dir;
+        }
+        em_joint(run, host, slot, a->bank, r->move, EM_GUESS_FRAMES);
+        if (r->timer-- == 0) arm_go(r, ARM_PULL);
+        return;
+    case ARM_SWING:
+        switch (r->step) {
+        case 0: em_set_move(r, a->bank, a->swing_move, 0); r->step = 1; /* fall through */
+        case 1: {
+            int dir = w[PE_RE_MEMBER_CDIR_Y];
+            turn_toward(&dir, pe_re_scd_direction(w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z],
+                                                  pl[PE_RE_MEMBER_POS_X], pl[PE_RE_MEMBER_POS_Z]), a->swing_turn);
+            w[PE_RE_MEMBER_CDIR_Y] = (int16_t)dir;
+            r->step = (uint8_t)(r->step + em_joint(run, host, slot, a->bank, a->swing_move, EM_GUESS_FRAMES));
+            return;
+        }
+        default: arm_go(r, ARM_PULL); return;
+        }
+    case ARM_HOLD:
+        switch (r->step) {
+        case 0: {                                          /* she's taken to the hand and held */
+            em_set_move(r, a->bank, a->hold_move, 0);
+            r->step = 1;
+            arm_hand(run, host, slot, a, &hx, &hz);
+            int16_t *me = run->works[0];
+            me[PE_RE_MEMBER_POS_X] = (int16_t)hx, me[PE_RE_MEMBER_POS_Z] = (int16_t)hz;
+            run->player_set = 1;
+            run->held_by = (uint8_t)(slot + 1);
+            pe_re_scd_vibrate(run, 0, 4, 0);
+            pe_re_scd_vibrate(run, 1, 4, 0xFA);
+            run->hold_left = a->hold_time;
+            return;
+        }
+        case 1: {
+            if (!r->move_cnt) {                            /* each time the move starts over */
+                pe_re_scd_vibrate(run, 0, 2, 0);
+                pe_re_scd_vibrate(run, 1, 2, 0xFA);
+                em_sound(run, a->sound_bank, a->se_hold[pe_re_esp_rnd(&run->esp) & 1]);
+            }
+            em_joint(run, host, slot, a->bank, a->hold_move, EM_GUESS_FRAMES);
+            const int pressed = host && (host->key_trg & a->free_keys) ? 1 : 0;
+            run->hold_left = (int16_t)(run->hold_left - (pressed * 2 + 1));
+            if (run->hold_left < 0) r->step = 2, run->held_by = 0;   /* she's free */
+            return;
+        }
+        default:
+            run->hold_cooldown = a->cooldown;
+            arm_go(r, ARM_PULL);
+            return;
+        }
+    case ARM_PULL: {
+        if (!r->step) {
+            em_set_move(r, a->bank, a->pull_move, 0);
+            r->step = 1;
+            em_sound(run, a->sound_bank, a->se_pull);
+        }
+        if (em_joint(run, host, slot, a->bank, a->pull_move, EM_GUESS_FRAMES)) {
+            em_show(run, slot, 0);                         /* back in the wall, for good */
+            arm_go(r, ARM_GONE);
+        }
+        const int16_t back[3] = {a->pull_step, 0, 0};
+        em_add_speed_xz(run, slot, back, 0x800);
+        return;
+    }
+    case ARM_WAIT:
+        switch (r->step) {
+        case 0: em_set_move(r, a->bank, a->hold_move, 0); r->step = 1; return;
+        case 1:
+            em_joint(run, host, slot, a->bank, a->hold_move, EM_GUESS_FRAMES);
+            if (!run->held_by) r->step = 2;
+            return;
+        default: arm_go(r, ARM_REACH); return;
+        }
+    default: return;                                       /* gone */
+    }
+}
+
+/* A zombie come in through a window (EM10's type 0x0A, routine 0xF01): on the room's move until the
+ * scene lets it go, then that move played with its travel; at its end it walks after her. 1 while it
+ * has the zombie. */
+static int zombie_break_in(PeReScdRun *run, const PeReScdHost *host, int slot, const PeReBreakInRule *b) {
+    int16_t *w = run->works[2 + slot];
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    if (!b || run->em_dead[slot] || r->routine == 0xFF) return 0;
+    if (!r->routine) *r = (PeReEnemyRoutine){.routine = 1, .move = 0xFF};
+    if (!r->step) {                                        /* held on the move's first frame */
+        em_set_move(r, PE_RE_CLIP_ROOM, b->move, 0);
+        em_joint(run, host, slot, PE_RE_CLIP_ROOM, b->move, EM_GUESS_FRAMES);
+        if (w[PE_RE_MEMBER_SCE_FREE0] & b->release) {
+            r->step = 1;
+            em_set_move(r, PE_RE_CLIP_ROOM, b->move, 0);
+        }
+        return 1;
+    }
+    if (em_walk(run, host, slot, b->move, EM_GUESS_LONG)) {
+        w[PE_RE_MEMBER_TYPE] = (int16_t)(((uint16_t)w[PE_RE_MEMBER_TYPE] & ~(unsigned)(b->type_mask | b->held)) | b->then);
+        em_routine_end(run, slot);
+    }
+    return 1;
+}
+
+/* A zombie reaching through a window (EM10 routine 0xA01, Em10_mv0c): turned toward where Sce_free0
+ * says on its own walk, then the room's moves in turn for a while; then it walks again. r->base[0] keeps
+ * which moves (Timer2). */
+static void zombie_window_reach(PeReScdRun *run, const PeReScdHost *host, int slot, const PeReWindowReachRule *q) {
+    int16_t *w = run->works[2 + slot];
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    const unsigned f0 = (uint16_t)w[PE_RE_MEMBER_SCE_FREE0];
+    if (!q || run->em_dead[slot]) { run->em_reach[slot] = 0; return; }
+    if (run->em_reach[slot] == 1) run->em_reach[slot] = 2, *r = (PeReEnemyRoutine){.routine = 1, .move = 0xFF};
+    w[PE_RE_MEMBER_SCE_FREE1] = (int16_t)((uint16_t)w[PE_RE_MEMBER_SCE_FREE1] | q->reaching);
+    switch (r->step) {
+    case 0:
+        em_set_move(r, PE_RE_CLIP_OWN, q->turn_move, pe_re_esp_rnd(&run->esp) & 3);
+        r->step = 1;
+        r->base[0] = (int16_t)((f0 & q->wide) ? (pe_re_esp_rnd(&run->esp) & 1) + 1 : 0);
+        /* fall through */
+    case 1: {
+        em_joint(run, host, slot, PE_RE_CLIP_OWN, q->turn_move, EM_GUESS_FRAMES);
+        const int d = turn_by(w[PE_RE_MEMBER_CDIR_Y], (int)(f0 & q->dir_mask), q->turn);
+        w[PE_RE_MEMBER_CDIR_Y] = (int16_t)(w[PE_RE_MEMBER_CDIR_Y] + d);
+        if (!d) r->step = 2;
+        return;
+    }
+    case 2:
+        em_set_move(r, PE_RE_CLIP_ROOM, q->base[r->base[0] % 3] + (pe_re_esp_rnd(&run->esp) & 1),
+                    pe_re_esp_rnd(&run->esp) & q->frame_mask);
+        r->step = 3;
+        r->timer = (uint8_t)((pe_re_esp_rnd(&run->esp) & q->mask) + q->min);
+        /* fall through */
+    case 3:
+        if (em_joint(run, host, slot, PE_RE_CLIP_ROOM, r->move, EM_GUESS_FRAMES))
+            em_set_move(r, PE_RE_CLIP_ROOM, q->base[r->base[0] % 3] + (pe_re_esp_rnd(&run->esp) & 1),
+                        pe_re_esp_rnd(&run->esp) & q->frame_mask);
+        if (r->timer-- == 0) r->step = 4;
+        return;
+    default:
+        run->em_reach[slot] = 0;
+        em_routine_end(run, slot);
+        return;
+    }
+}
+
+static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost *host,
+                           const PeReReachRules *reach) {
     const int alligator = flags->work[PE_RE_WORK_STAGE] == 3 && flags->work[PE_RE_WORK_ROOM] == 0x0a;
     const int sewer = flags->work[PE_RE_WORK_STAGE] == 4 && flags->work[PE_RE_WORK_ROOM] == 9;
     const unsigned room = (unsigned)(flags->work[PE_RE_WORK_STAGE] + 1) * 256 + flags->work[PE_RE_WORK_ROOM];
@@ -2548,9 +2865,17 @@ static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost 
             /* a script's own clip comes first; then the scenario routine, rising, or the field's stand-in */
             if (!(motion->direct && !motion->routine) && !run->enemy_dest[n].owned) {
                 if (w[PE_RE_MEMBER_ROUTINE0] == 8) zombie_scenario(run, host, n);
+                else if (zombie_break_in(run, host, n, pe_re_break_in(reach, (unsigned)w[PE_RE_MEMBER_ID],
+                                                                      (uint16_t)w[PE_RE_MEMBER_TYPE]))) {}
+                else if (run->em_reach[n]) zombie_window_reach(run, host, n,
+                                                               pe_re_window_reach(reach, (unsigned)w[PE_RE_MEMBER_ID]));
                 else if (!zombie_rise(run, n)) zombie_scene(run, n);
             }
             continue;
+        }
+        if (w[0] && !(motion->direct && !motion->routine)) {
+            const PeReWallArmRule *arm = pe_re_wall_arm(reach, (unsigned)w[PE_RE_MEMBER_ID]);
+            if (arm) { wall_arm(run, host, n, arm); continue; }
         }
         /* EM2E waits for Sce_free0 before releasing this scripted Ivy. */
         if (w[0] && !run->em_dead[n] && pe_re2_ivy((unsigned)w[PE_RE_MEMBER_ID]) &&
@@ -2899,7 +3224,8 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     for (int a = 0; a < PE_RE_LOOK_ACTORS; a++) pe_re_scd_neck_step(run, a);   /* the works' moves turn their heads */
     for (int w = 0; w < PE_RE_WORKS; w++)                  /* repeat arrival flags until that actor gets a new order */
         if (run->arrived[w]) pe_re_flag_set(flags, 5, run->arrived[w] - 1, 1);   /* set again after each frame's clear */
-    if (!enemies_stopped) enemy_standins(run, flags, host);
+    if (!enemies_stopped)
+        enemy_standins(run, flags, host, pe_re_reach_rules(l && l->game == PE_IMP_RE2 ? "re2" : NULL));
     for (int w = 0; w < 2; w++)                            /* the player's and partner's scripted clips */
         if (!run->actor_stopped[w]) clip_step(&run->pl_motion[w]);
     /* SCE0.C Sce_scheduler runs nothing while STOP_ROOM_TRANS (bit 25) is on. Here only while a message
@@ -3253,6 +3579,7 @@ void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor
         const int axis = e->field - PE_RE2_PARTS_CDIR_X;   /* the part's Cdir: its turn, fed to RotMatrix */
         d->rot[axis] = e->value, d->rot_set |= (uint8_t)(1u << axis);
     }
+    if (work >= 2 && work < 18) actor->part_hidden |= run->em_part_hidden[work - 2];   /* its own code's (EM2D) */
     if (work < PE_RE_PART_WORKS) {
         const PeRePartCommand *parts = run->parts[work];
         for (unsigned p = 0; p < PE_RE_ACTOR_PARTS; p++)

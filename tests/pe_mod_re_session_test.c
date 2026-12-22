@@ -18,6 +18,7 @@
 #include "pe_re_movie.h"
 #include "pe_re_music.h"
 #include "pe_re_objects.h"
+#include "pe_re_reach.h"
 #include "pe_re_reaction.h"
 #include "pe_re_feedback.h"
 #include "pe_re_save.h"
@@ -738,6 +739,225 @@ static void test_zombie_grab(void) {
     }
     CHECK(saw10 && closer && saw24 && taken && kendo_moved && held && fed);
     free(room);
+}
+
+/* The wall arms (RE2's 0x2D, EM2D's behaviour): hidden in the wall as placed, the other side's arm
+ * parts hidden; within 3000 and nearly in front it breaks out, pushing 50 a frame for 11 frames; nearer
+ * it comes out at its place (the out sound from its second time out) and reaches; the hand (taken as 800
+ * in front, no host part places) near her swings, then holds her: pinned to the hand, controls locked,
+ * 150 frames less 3 for each frame a key is pressed; then it pulls back and is gone. */
+static void test_wall_arm(void) {
+    const uint8_t code[] = {
+        0x44, 0, 0, 0x2d, 0x10, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* arm, at 0 facing x+ */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    PeReScdHost host = {0};
+    pe_re_scd_run(room, &flags, &host, &run);
+    const PeReWallArmRule *a = pe_re_wall_arm(pe_re_reach_rules("re2"), 0x2d);
+    CHECK(a && !pe_re_wall_arm(pe_re_reach_rules(NULL), 0x2d) && !pe_re_wall_arm(pe_re_reach_rules("re2"), 0x2c));
+    if (!a) { free(room); return; }
+    int16_t *w = run.works[2], *me = run.works[0];
+    me[PE_RE_MEMBER_POS_X] = 5000;
+    for (int t = 0; t < 30; t++) pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK((run.em_hidden & 1) && run.em_routine[0].routine == 1 && run.em_routine[0].step == 2);
+    CHECK(w[PE_RE_MEMBER_POS_X] == -a->inset);                    /* pushed back into the wall */
+    PeReSceneActor actors[16];
+    int n = pe_re_scd_scene_actors(&run, actors, 16);
+    const PeReSceneActor *arm = find_actor(actors, n, 0);
+    CHECK(arm && arm->part_hidden == 0x7F00u);                    /* side 0: parts 8 to 14 hidden */
+    /* 2700 from it (2300 from its place): it breaks through, 50 a frame; once within 2500 it comes out at
+     * its place, with the out sound this second time */
+    me[PE_RE_MEMBER_POS_X] = 2300;
+    int pushed = 0, out_sounds = 0, burst = 0, swung = 0;
+    int16_t last = w[PE_RE_MEMBER_POS_X];
+    for (int t = 0; t < 40 && run.em_routine[0].routine == 1; t++) {
+        pe_re_scd_tick(room, &flags, &host, &run);
+        if (run.em_routine[0].routine == 1 && run.em_routine[0].step == 3) {
+            burst = 1;
+            CHECK(!(run.em_hidden & 1) && !out_sounds);       /* its first time out is silent */
+        }
+        if (w[PE_RE_MEMBER_POS_X] - last == a->burst_step) pushed++;
+        last = w[PE_RE_MEMBER_POS_X];
+        for (int k = 0; k < run.em_se_count; k++)
+            if (run.em_se[k].se == a->se_out && run.em_se[k].bank == a->sound_bank) out_sounds++;
+        run.em_se_count = 0;
+    }
+    CHECK(burst && pushed >= 4 && pushed < a->burst_steps && out_sounds == 1);
+    CHECK(run.em_routine[0].routine == 2 && w[PE_RE_MEMBER_POS_X] == 0 && !(run.em_hidden & 1));
+    /* nearer: out at its place, reaching, then swinging and holding her */
+    me[PE_RE_MEMBER_POS_X] = 1300;
+    int t = 0;
+    for (; t < 200 && !run.held_by; t++) {
+        pe_re_scd_tick(room, &flags, &host, &run);
+        if (run.em_routine[0].routine == 3) swung = 1;
+        run.em_se_count = 0;
+        if (!run.held_by) me[PE_RE_MEMBER_POS_X] = 1300, me[PE_RE_MEMBER_POS_Z] = 0;
+    }
+    CHECK(swung && run.held_by == 1 && w[PE_RE_MEMBER_POS_X] == 0);
+    pe_re_scd_tick(room, &flags, &host, &run);                    /* the hold's first frame takes her */
+    CHECK(run.player_set && me[PE_RE_MEMBER_POS_X] == a->hand_ahead && me[PE_RE_MEMBER_POS_Z] == 0);
+    CHECK(run.hold_left == a->hold_time - 1 || run.hold_left == a->hold_time);
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.run.held_by = run.held_by;
+    CHECK(pe_re_session_controls_locked(&s));
+    /* pressing every frame frees her in about a third of the time */
+    host.key_trg = 0x40;
+    int held = 0, hold_sound = 0;
+    for (t = 0; t < 200 && run.held_by; t++, held++) {
+        pe_re_scd_tick(room, &flags, &host, &run);
+        for (int k = 0; k < run.em_se_count; k++)
+            if (run.em_se[k].se == a->se_hold[0] || run.em_se[k].se == a->se_hold[1]) hold_sound = 1;
+        run.em_se_count = 0;
+    }
+    CHECK(!run.held_by && hold_sound && held >= a->hold_time / 3 - 2 && held <= a->hold_time / 3 + 2);
+    host.key_trg = 0;
+    int pull_sound = 0, pulled = 0;
+    for (t = 0; t < 200 && run.em_routine[0].routine != 7; t++) {
+        pe_re_scd_tick(room, &flags, &host, &run);
+        if (run.em_routine[0].routine == 5) pulled = 1;
+        for (int k = 0; k < run.em_se_count; k++) if (run.em_se[k].se == a->se_pull) pull_sound = 1;
+        run.em_se_count = 0;
+    }
+    CHECK(pulled && pull_sound && run.em_routine[0].routine == 7 && (run.em_hidden & 1));
+    CHECK(run.hold_cooldown > 0 && run.hold_cooldown < a->cooldown);   /* counting down, on the 0x10 arm */
+    CHECK(w[PE_RE_MEMBER_POS_X] < 0);                              /* back into the wall */
+    for (t = 0; t < 60; t++) pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(run.em_routine[0].routine == 7 && (run.em_hidden & 1) && !run.held_by);   /* gone for good */
+    free(room);
+}
+
+/* Another arm has her: a second arm's swing near her waits on its hold move, then reaches again. */
+static void test_wall_arm_waits(void) {
+    const uint8_t code[] = {
+        0x44, 0, 0, 0x2d, 0x10, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x44, 0, 1, 0x2d, 0x01, 0, 0, 0, 0, 0xff, 0, 0, 0xc8, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* side 1, z 200 */
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    const PeReScdHost host = {0};
+    pe_re_scd_run(room, &flags, &host, &run);
+    run.works[0][PE_RE_MEMBER_POS_X] = 1300;
+    int waited = 0, reached_after = 0;
+    for (int t = 0; t < 400; t++) {
+        if (!run.held_by) run.works[0][PE_RE_MEMBER_POS_X] = 1300, run.works[0][PE_RE_MEMBER_POS_Z] = 100;
+        pe_re_scd_tick(room, &flags, &host, &run);
+        run.em_se_count = 0;
+        const int other = run.held_by == 1 ? 1 : run.held_by == 2 ? 0 : -1;
+        if (other >= 0 && run.em_routine[other].routine == 6) waited = 1;
+        if (waited && !run.held_by && (run.em_routine[0].routine == 2 || run.em_routine[1].routine == 2))
+            reached_after = 1;
+    }
+    PeReSceneActor actors[16];
+    const int n = pe_re_scd_scene_actors(&run, actors, 16);
+    const PeReSceneActor *side1 = find_actor(actors, n, 1);
+    CHECK(waited && reached_after);
+    CHECK(!side1 || side1->part_hidden == 0x7Fu << 1);           /* side 1: parts 1 to 7 hidden */
+    free(room);
+}
+
+/* A zombie climbing in (type 0x0A): held on the room's move 0 at its first frame until Sce_free0 bit 0,
+ * then the move with its travel; at its end its type is 6 (0x4000 cleared) and it chases. */
+static void test_zombie_break_in(void) {
+    const uint8_t code[] = {
+        0x44, 0, 0, 0x10, 0x0a, 0x40, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    const PeReScdHost host = {.clip_frames = grab_clip_frames, .clip_speed = grab_clip_speed};
+    pe_re_scd_run(room, &flags, &host, &run);
+    int16_t *w = run.works[2];
+    run.works[0][PE_RE_MEMBER_POS_X] = 5000;
+    for (int t = 0; t < 20; t++) {
+        pe_re_scd_tick(room, &flags, &host, &run);
+        CHECK(run.scene[0].active && run.scene[0].bank == PE_RE_CLIP_ROOM && run.scene[0].move == 0 &&
+              run.scene[0].elapsed == 0);
+    }
+    CHECK(w[PE_RE_MEMBER_POS_X] == 0 && run.em_routine[0].routine == 1);
+    w[PE_RE_MEMBER_SCE_FREE0] |= 1;
+    int t = 0;
+    for (; t < 100 && run.em_routine[0].routine != 0xFF; t++) pe_re_scd_tick(room, &flags, &host, &run);
+    CHECK(t >= 29 && t <= 32 && w[PE_RE_MEMBER_POS_X] > 200);
+    CHECK((uint16_t)w[PE_RE_MEMBER_TYPE] == 6);
+    free(room);
+}
+
+/* A zombie reaching through a window (Sce_free0 0xC000, facing 0x400): Sce_free1 0x4000 while it
+ * reaches, turned toward 0x400 at 0x20 a frame, then the room's moves 2 to 5 for 60 to 187 frames,
+ * then it chases. */
+static void test_zombie_window_reach(void) {
+    const uint8_t code[] = {
+        0x44, 0, 0, 0x10, 0, 0, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    CHECK(room);
+    if (!room) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    const PeReScdHost host = {.clip_frames = grab_clip_frames};
+    pe_re_scd_run(room, &flags, &host, &run);
+    int16_t *w = run.works[2];
+    run.works[0][PE_RE_MEMBER_POS_X] = 5000;
+    w[PE_RE_MEMBER_SCE_FREE0] = (int16_t)0xC400;
+    run.em_reach[0] = 1;
+    int t = 0, turned = 0, room_moves = 0, other = 0;
+    for (; t < 400 && run.em_reach[0]; t++) {
+        pe_re_scd_tick(room, &flags, &host, &run);
+        if (!run.em_reach[0]) break;
+        CHECK((uint16_t)w[PE_RE_MEMBER_SCE_FREE1] & 0x4000);
+        if (!turned && run.em_routine[0].step >= 2) turned = t;
+        if (run.scene[0].bank == PE_RE_CLIP_ROOM) {
+            if (run.scene[0].move >= 2 && run.scene[0].move <= 5) room_moves++;
+            else other = 1;
+        }
+    }
+    CHECK(!run.em_reach[0] && run.em_routine[0].routine == 0xFF);
+    CHECK(turned >= 0x400 / 0x20 - 2 && turned <= 0x400 / 0x20 + 1);
+    CHECK(((w[PE_RE_MEMBER_CDIR_Y] - 0x400) & 0xFFF) <= 0x40 || ((0x400 - w[PE_RE_MEMBER_CDIR_Y]) & 0xFFF) <= 0x40);
+    CHECK(room_moves >= 59 && room_moves <= 188 && !other);
+    free(room);
+}
+
+/* Every game's rows name parts that fit a model and moves the field can play. */
+static void test_reach_rules(void) {
+    static const char *games[] = {"re2"};
+    for (size_t g = 0; g < sizeof games / sizeof *games; g++) {
+        const PeReReachRules *r = pe_re_reach_rules(games[g]);
+        CHECK(r && r->arms);
+        if (!r) continue;
+        for (int i = 0; i < r->arms; i++) {
+            const PeReWallArmRule *a = &r->arm[i];
+            CHECK(a->arm_parts > 0 && a->hand < a->arm_parts && a->side_bit);
+            CHECK(a->arm_part[0] + a->arm_parts <= 32 && a->arm_part[1] + a->arm_parts <= 32);
+            CHECK(a->grab_range < a->swing_range && a->out_range < a->burst_range && a->hold_time > 0);
+            CHECK(pe_re_wall_arm(r, a->kind) == a);
+        }
+        for (int i = 0; i < r->break_ins; i++) {
+            const PeReBreakInRule *b = &r->break_in[i];
+            CHECK(b->kind_lo <= b->kind_hi && b->release && (b->type & ~b->type_mask) == 0);
+            CHECK(pe_re_break_in(r, b->kind_lo, b->type) == b && !pe_re_break_in(r, b->kind_lo, b->type ^ 1));
+        }
+        for (int i = 0; i < r->windows; i++) {
+            const PeReWindowReachRule *q = &r->window[i];
+            CHECK(q->kind_lo <= q->kind_hi && q->when && q->turn > 0 && q->min > 0);
+            CHECK(pe_re_window_reach(r, q->kind_hi) == q);
+        }
+    }
+    CHECK(!pe_re_reach_rules("pe1") || !pe_re_reach_rules("pe1")->arms);
 }
 
 /* SCE2.C Sce_em_set: a new model with Model_type 0x80 of the kind loaded before it plays that one's sub
@@ -5488,6 +5708,11 @@ int main(int argc, char **argv) {
     test_cutscene_turn();
     test_person_walk_clips();
     test_zombie_grab();
+    test_wall_arm();
+    test_wall_arm_waits();
+    test_zombie_break_in();
+    test_zombie_window_reach();
+    test_reach_rules();
     test_borrowed_moves();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");
     if (effect_store && *effect_store) {

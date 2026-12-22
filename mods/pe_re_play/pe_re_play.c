@@ -730,6 +730,9 @@ static void hide_outside_camera(const ReHost *host, const PeReEnemyPlacement *pl
                 x = actors[a].x, z = actors[a].z;
         if (placements[i].slot < 32 && !pe_re_in_camera_area(s_session.logic, &s_session.run, camera, x, z))
             hidden |= 1u << placements[i].slot;
+        /* and those whose own code has them out of sight (an arm still in its wall) */
+        if (placements[i].slot < 16 && (s_session.run.em_hidden & (1u << placements[i].slot)))
+            hidden |= 1u << placements[i].slot;
     }
     host->set_hidden_actors(hidden);      /* host: set_hidden_actors checked by the caller */
 }

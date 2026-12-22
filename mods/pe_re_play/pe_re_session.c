@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pe_re_session.h"
+#include "pe_re_reach.h"
 #include "pe_re_computer.h"
 #include "pe_re2_room_names.h"
 #include "pe_re_sce.h"
@@ -672,7 +673,7 @@ int pe_re_floor_of(int y) {
 int pe_re_facing_of(int game_dir) { return (game_dir - 1024) & 4095; }
 
 int pe_re_session_controls_locked(const PeReSession *s) {
-    return s->run.player_dest.moving || s->run.actor_stopped[0] ||
+    return s->run.player_dest.moving || s->run.actor_stopped[0] || s->run.held_by ||   /* an arm has her */
            pe_re_flag(&s->progress.flags, PE_RE_FG_STOP, PE_RE_STOP_PAD_LOCK);
 }
 
@@ -1656,7 +1657,7 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
         }
         *state = PE_RE_ENEMY_SCRIPTED;
         if (s->run.camera_lock || (scripted & (1u << e->slot)) ||
-            work[PE_RE_MEMBER_ROUTINE0] == 8 || s->run.scene[e->slot].active ||
+            work[PE_RE_MEMBER_ROUTINE0] == 8 || s->run.scene[e->slot].active || s->run.em_reach[e->slot] ||
             s->run.enemy_dest[e->slot].owned || s->run.actor_stopped[2 + e->slot]) continue;
         /* The field does not require a persistent battle defeat flag. */
         const int mobile = dog ? type <= 2 || type == 4 || type == 6 || type == 9 :
@@ -1725,8 +1726,18 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
             if (!pe_re_free_spot(collision, floor, &next_x, &next_z, (int)radius, 900)) continue;
         } else {
             const double yaw = dir * (acos(-1.0) / 2048);
+            const double want_x = next_x + cos(yaw) * speed, want_z = next_z - sin(yaw) * speed;
             pe_imp_re2_slide_on(collision, (unsigned)floor, &next_x, &next_z,
                                cos(yaw) * speed, -sin(yaw) * speed, radius);
+            /* EM10: walking into a wall (Sca_info bit 0) where the scene has it reach (Sce_free0 0xC000),
+             * it reaches through (the stand-in's window reach, pe_re_reach.h) */
+            const PeReWindowReachRule *reach = zombie ? pe_re_window_reach(pe_re_reach_rules(s->game->game), e->kind) : NULL;
+            if (reach && ((uint16_t)work[PE_RE_MEMBER_SCE_FREE0] & reach->when) &&
+                (fabs(next_x - want_x) > 0.5 || fabs(next_z - want_z) > 0.5)) {
+                s->run.em_reach[e->slot] = 1;
+                *state = PE_RE_ENEMY_SCRIPTED;
+                continue;
+            }
         }
         if (next_x < INT16_MIN || next_x > INT16_MAX || next_z < INT16_MIN || next_z > INT16_MAX) continue;
         int ix, iz;

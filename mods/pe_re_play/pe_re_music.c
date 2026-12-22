@@ -251,6 +251,24 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
             }
             snprintf(s_effect_id[free_slot++], sizeof s_effect_id[0], "%s", id);
         }
+        /* an enemy routine's own sounds (the wall arms'), from its bank's table, at full volume */
+        for (unsigned cue = 0; cue < run->em_se_count; ++cue) {
+            char ids[8][48];
+            const unsigned waves = pe_re_session_enemy_sound(session, run->em_se[cue].bank, run->em_se[cue].se, ids);
+            if (!waves) note_sound("enemy sound", "not imported, or its bank has none");
+            for (unsigned k = 0; k < waves; ++k) {
+                while (free_slot < PENDING_EFFECTS && s_effects[free_slot]) ++free_slot;
+                if (free_slot == PENDING_EFFECTS) break;
+                s_effect_left[free_slot] = s_effect_right[free_slot] = 1.0f;
+                s_effect_semis[free_slot] = 0;
+                s_effects[free_slot] = assets->acquire_sound(ids[k]);
+                if (!s_effects[free_slot]) {
+                    note_sound(ids[k], "couldn't be asked for");
+                    continue;
+                }
+                snprintf(s_effect_id[free_slot++], sizeof s_effect_id[0], "%s", ids[k]);
+            }
+        }
         for (unsigned i = 0; i < PENDING_EFFECTS; ++i) {
             if (!s_effects[i]) continue;
             const float gain = pe_re_music_se_gain(pe_re_scd_effect_gain(run));
@@ -267,6 +285,7 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
         }
     }
     run->sound_count = 0;
+    run->em_se_count = 0;
 }
 
 void pe_re_music_suspend(void)
@@ -495,6 +514,7 @@ void pe_re_music_update(PeReSession *session)
         session->run.voice_busy = 0;
         session->run.voice_pending = 0;
         session->run.sound_count = 0;
+        session->run.em_se_count = 0;
         return;
     }
 
