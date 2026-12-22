@@ -266,14 +266,14 @@ static int read_tim(const Buf *x, uint32_t at, uint32_t end, Tim *t) {
     if (flags != 8 && flags != 9) return -1;
     t->bpp4 = flags == 8;
     uint32_t c = at + 8, clen = ok(x, c, 12) ? u32at(x, c) : 0;
-    if (clen < 12 || c + clen > end) return -1;
+    if (clen < 12 || c > end || clen > end - c) return -1;
     t->cx = u16at(x, c + 4), t->cy = u16at(x, c + 6), t->cw = u16at(x, c + 8), t->ch = u16at(x, c + 10);
     uint32_t per = t->bpp4 ? 16 : 256;
     if (!t->cw || !t->ch || t->cw % per || (uint64_t)t->cw * t->ch * 2 > clen - 12) return -1;
     uint32_t rows = t->cw / per * t->ch;
     if (rows > 64) return -1;
     uint32_t i = c + clen, ilen = ok(x, i, 12) ? u32at(x, i) : 0;
-    if (ilen < 12 || i + ilen > end) return -1;
+    if (ilen < 12 || i > end || ilen > end - i) return -1;
     uint32_t ww = u16at(x, i + 8), hh = u16at(x, i + 10);
     t->w = ww * (t->bpp4 ? 4 : 2), t->h = hh;
     if (!t->w || !t->h || t->w > 1024 || t->h > 256 || (uint64_t)ww * hh * 2 > ilen - 12) return -1;
@@ -374,7 +374,7 @@ int ff7_battle_parse(const uint8_t *data, uint32_t size, PeImpModel *m, char *wh
      * faces where the texture is see-through (the other corners meet hair, bandanas and the like) */
     touch = calloc(TOUCH_MAX, sizeof *touch);
     int touches = 0;
-    static struct { uint8_t row, u, v; } mark[VERTS_MAX];
+    struct { uint8_t row, u, v; } mark[VERTS_MAX];               /* not static: the scan runs readers on several threads */
     if (!touch) BAD("out of memory");
     /* the meshes */
     for (int k = 0; k < p.bones; k++) {

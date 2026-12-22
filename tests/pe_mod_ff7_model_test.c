@@ -132,8 +132,8 @@ static uint32_t battle_fixture(int corrupt_layout) {
             for (int j = 0; j < 4; j++) u8(250), u8(250), u8(10), u8(0x38);
         }
     }
-    /* 1: settings (unread) */
-    put32(8, at), u32(0);
+    /* 1: settings (unread; test_battle_tim points at this 4 x 4 image header) */
+    put32(8, at), u32(12 + 32), u32(0), u16(4), u16(4);
     /* 2: the first animation: 1 frame, key 0 */
     uint32_t a = at;
     put32(12, a);
@@ -187,6 +187,19 @@ static void fit_and_round_trip(const PeImpModel *m, const char *id, const char *
     for (uint32_t p = 0; p < m->parts; p++)
         for (uint32_t i = 0; i < m->part[p].tris; i++) assert(!memcmp(&m->part[p].tri[i], &back.part[p].tri[i], sizeof(PeImpFace)));
     pe_imp_model_free(&back);
+}
+
+/* block sizes near 4 GiB: at + size wraps past the end check, so a larger palette or picture than
+ * the file holds would be read */
+static void test_battle_tim(void) {
+    PeImpModel m;
+    char why[200] = "";
+    uint32_t size = battle_fixture(0), settings = buf[8] | (uint32_t)buf[9] << 8, tim = buf[16] | (uint32_t)buf[17] << 8;
+    put32(tim + 8 + 12 + 64, 0xFFFFFFF0u), put16(tim + 8 + 12 + 64 + 8, 256), put16(tim + 8 + 12 + 64 + 10, 256);
+    assert(ff7_battle_parse(buf, size, &m, why, sizeof why) == -1 && strstr(why, "no texture"));
+    size = battle_fixture(0);
+    put32(tim + 8, settings - (tim + 8)), put16(tim + 8 + 8, 256), put16(tim + 8 + 10, 4);
+    assert(ff7_battle_parse(buf, size, &m, why, sizeof why) == -1 && strstr(why, "no texture"));
 }
 
 static void test_battle(void) {
@@ -419,6 +432,7 @@ int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_bake();
     test_battle();
+    test_battle_tim();
     test_field();
     const char *cue = getenv("PE_TEST_FF7_DISC");
     if (cue && *cue) disc(cue);
