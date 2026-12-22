@@ -114,6 +114,31 @@ unsigned pe_re_se_tones(const uint8_t *edt, uint32_t edt_len, unsigned se, const
     return n;
 }
 
+uint32_t pe_re_door_edt_len(const uint8_t *h, uint32_t n)
+{
+    if (!h || n < 16) return h ? n : 0;
+    for (uint32_t at = 4; at <= 12; at += 4)
+        if (pe_le32(h + at) == 16) return at;
+    return 16;
+}
+
+PeReSeMap pe_re_se_map(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len)
+{
+    if (!edt || (se + 1) * 4 > edt_len) return PE_RE_SE_EMPTY;
+    const uint8_t *e = edt + se * 4;
+    if (e[0] == 0xFF && e[1] == 0xFF && e[2] == 0xFF && e[3] == 0xFF) return PE_RE_SE_EMPTY;
+    if (!vh || vh_len < 0x820 || memcmp(vh, "pBAV", 4)) return PE_RE_SE_BROKEN;
+    const unsigned program = e[1] & 0x7F, waves = pe_le16(vh + 22);
+    unsigned found = 0, missing = 0, tone = e[2] >> 4;
+    for (unsigned k = 0; k <= (unsigned)(e[3] >> 5); k++, tone++) {   /* the same walk as pe_re_se_tones */
+        const uint32_t at = 0x820 + program * 512 + tone * 32;
+        const unsigned wave = tone < 16 && at + 24 <= vh_len ? pe_le16(vh + at + 22) : 0;
+        if (wave && wave <= waves) found++;
+        else missing++;
+    }
+    return !found ? PE_RE_SE_BROKEN : missing ? PE_RE_SE_PARTIAL : PE_RE_SE_OK;
+}
+
 /* the room's bank (2, ROOM.C's pEdt0 and pVh0: RDT sections 0 and 1) */
 static unsigned room_se_tones(const Vm *vm, unsigned se, PeReSeTone out[8])
 {

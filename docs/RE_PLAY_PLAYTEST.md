@@ -28,6 +28,17 @@ own lists. The run works game by game: each game has one entry
 (tests/pe_re_route_game.h; RE2's is tests/pe_re_route_re2.c), and
 `PE_TEST_RE_GAME` picks one when more than one disc is set.
 
+## Sound audit (T0-4)
+
+After importing a disc, check every imported sound and effect table in one go, without playing:
+
+    build/mods/pe-re-audio-audit <store folder> re2
+
+It prints one line per problem (a clip that's empty, offset, held loud, or spikes or clicks at its end; an
+effect that keys no wave, or only some; a wave a table plays that the import didn't keep), then the counts.
+Exit 0 means clean. Send the output if it isn't; T0-4 wants 0 broken effects and 0 end spikes on both discs.
+Re-import first: the importer now stops each wave at its loop end.
+
 ## Memory
 
 The same run ends with what it kept in memory: any room that held more on

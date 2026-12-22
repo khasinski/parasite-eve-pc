@@ -75,6 +75,7 @@ set(pe_import_core_sources
     import/core/pe_imp_song.c       # the Song type: sequenced source music
     import/core/pe_imp_imageset.c   # the ImageSet type: still pictures (room backgrounds)
     import/core/pe_imp_spu.c        # shared PS1 sound decoder
+    import/core/pe_imp_audit.c      # read-only quality checks for decoded clips (any game)
     import/core/pe_imp_seq.c        # PS1 sequences (SEQ + VAB) played as PCM
     import/core/pe_imp_xa.c         # CD-XA streamed audio: decoding and playback
     import/core/pe_imp_akao.c       # Square's AKAO sequences (FF7) played as PCM
@@ -962,6 +963,23 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/tests)
     target_link_libraries(test-re-save PRIVATE SDL3::SDL3)
     add_test(NAME mod-re-save COMMAND test-re-save)
+    # The sound audit: clip checks, the decoder's stop at a loop end, effect tables, a made-up import (T0-4).
+    add_executable(test-re-audio ${PROJECT_SOURCE_DIR}/tests/pe_re_audio_test.c pe_re_play/pe_re_audio.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
+        pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(test-re-audio PRIVATE host import/core import/world pe_re_play)
+    target_link_libraries(test-re-audio PRIVATE SDL3::SDL3 m)
+    add_test(NAME mod-re-audio COMMAND test-re-audio)
+    # The same audit over an imported store: pe-re-audio-audit <store> [game] (exit 0 clean, 1 findings).
+    add_executable(pe-re-audio-audit ${PROJECT_SOURCE_DIR}/tools/re_play_audio_audit.c pe_re_play/pe_re_audio.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
+        pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(pe-re-audio-audit PRIVATE host import/core import/world pe_re_play)
+    target_link_libraries(pe-re-audio-audit PRIVATE SDL3::SDL3 m)
     # The pre-push check (tools/re_play_preflight.py) catches each problem it is for, on made-up cases.
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

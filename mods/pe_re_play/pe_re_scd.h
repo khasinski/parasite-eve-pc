@@ -157,6 +157,15 @@ unsigned pe_re_se_waves(const uint8_t *edt, uint32_t edt_len, unsigned se, const
 typedef struct { uint8_t wave, vol; int8_t semis; } PeReSeTone;
 unsigned pe_re_se_tones(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
                         PeReSeTone out[8]);
+/* A door file's EDT length: its 16-byte head (DoorScene EDT0) is the PS1's DOOR_SND_HEAD cut down, the EDT
+ * table, then Vh_offset, which points just past the head at the VAB. Where a word that would be Vh_offset
+ * reads 16 the table stops before it; otherwise all 16 bytes are taken as table. */
+uint32_t pe_re_door_edt_len(const uint8_t *head, uint32_t n);
+/* How SE `se`'s entry maps onto the bank, by the same walk as pe_re_se_tones: EMPTY (no entry, or all
+ * 0xFF), OK (every tone it keys has a wave in the bank), PARTIAL (some keyed tones have none, so a voice
+ * stays silent), BROKEN (it keys no wave at all, or the header isn't a VAB). For audits (pe_re_audio.h). */
+typedef enum { PE_RE_SE_EMPTY, PE_RE_SE_OK, PE_RE_SE_PARTIAL, PE_RE_SE_BROKEN } PeReSeMap;
+PeReSeMap pe_re_se_map(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len);
 
 /* Number tables from the player's own RE2 executable (the importer's PE_IMP_EXE_TABLES_ID): SND.C LRVT (and the
  * byte after it, which Snd_se_3D reads at the edge), PANVT and MIZU_SYS.C Div_prim_coord. */

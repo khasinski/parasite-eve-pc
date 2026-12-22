@@ -47,7 +47,7 @@ int pe_imp_spu_decode(const uint8_t *src, uint32_t bytes, int16_t *dst)
             prev2 = prev;
             prev = sample;
         }
-        if ((flags & 1u) && !(flags & 2u)) ended = 1; /* PS1 SPU one-shot end block */
+        if (flags & 1u) ended = 1;  /* loop end: the SPU stops (one-shot) or jumps back (repeat), never goes on */
     }
     return 0;
 }
