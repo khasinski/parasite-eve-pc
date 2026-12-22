@@ -7,21 +7,26 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pe_re_docs.h"
 #include "pe_re_game_pack.h"
+#include "pe_re_rules.h"
 
 enum { STORY_TEXT = sizeof ((PeReSession *)0)->said, STORY_RULES_MAX = 8192, STORY_NAME = 48,
-       BOTH_PLAYERS = 2, CAPTION_FRAMES = 40, CAPTION_FRAMES_A_LETTER = 2 };
-typedef enum { RULE_NONE, RULE_TEXT, RULE_VOICE, RULE_PERSON } RuleKind;
+       BOTH_PLAYERS = 2, STORY_PAGES_MAX = 64, STORY_PAGE_LINES = 12, CAPTION_FRAMES = 40, CAPTION_FRAMES_A_LETTER = 2 };
+typedef enum { RULE_NONE, RULE_TEXT, RULE_VOICE, RULE_PERSON, RULE_NOTE } RuleKind;
 typedef struct {
     RuleKind kind;
     int line, off;                                 /* off: it can't be used, or a later one replaced it */
     char pack[STORY_NAME], file[STORY_NAME], game[16];
-    unsigned at[3];                                /* text: stage, room, message; voice: player, group, track */
-    char person[STORY_NAME];                       /* as the pack names them */
+    unsigned at[3];                                /* text: stage, room, message; voice: player, group, track; note: item */
+    char person[STORY_NAME];                       /* or note: as the pack names them */
     char asset[PE_IMP_ID_MAX];                     /* person: their model */
     char look[PE_IMP_ID_MAX];
-    char say[STORY_TEXT];                          /* text: the words; voice: the subtitle */
+    char say[STORY_TEXT];                          /* text: the words; voice: the subtitle; note: its name */
     int mute;
+    char *pages;                                   /* note: its pages one after another, each with its NUL */
+    size_t pages_size, page_at;                    /* all of them; where the last one starts */
+    int page_count, page_lost;                     /* lost: the page being read was refused, its lines go with it */
 } Rule;
 
 static Rule *s_rule;
@@ -42,6 +47,7 @@ static void problem(const Report *r, const char *fmt, ...) {
 }
 
 void pe_re_story_begin(void) {
+    for (int i = 0; i < s_count; i++) free(s_rule[i].pages);
     free(s_rule);
     s_rule = NULL;
     s_count = s_cap = 0;
@@ -103,8 +109,35 @@ static int section(Rule *r, const char *kind, const char *key, const Report *rep
         slug(key, r->person, sizeof r->person);
         if (!r->person[0]) return problem(rep, "[person] needs a name, like [person kendo]"), -1;
         r->kind = RULE_PERSON;
+    } else if (!strcmp(kind, "note")) {
+        slug(key, r->person, sizeof r->person);
+        if (!r->person[0]) return problem(rep, "[note] needs a name, like [note chris_diary]"), -1;
+        r->kind = RULE_NOTE;
     } else return problem(rep, "[%s] isn't something a pack can change yet", kind), -1;
     return 0;
+}
+
+/* A new page of a note, or one more line on its last. */
+static void write_page(Rule *r, int line, const char *value, const Report *rep) {
+    if (line && r->page_lost) return;
+    r->page_lost = !line;                          /* until it is in */
+    if (line && !r->page_count) { problem(rep, "line goes under a page, so \"page = ...\" comes first"); return; }
+    if (!line && r->page_count == STORY_PAGES_MAX) { problem(rep, "a note has at most %d pages", STORY_PAGES_MAX); return; }
+    const size_t start = line ? r->page_at : r->pages_size, had = r->pages_size - start, more = strlen(value) + 1;
+    if (had + more > PE_RE_DOC_WORDS) {
+        problem(rep, "page %d is %u bytes long; the most is %d", r->page_count + !line, (unsigned)(had + more - 1), PE_RE_DOC_WORDS - 1);
+        return;
+    }
+    if (line) {
+        int lines = 2;                             /* with this one */
+        for (const char *c = r->pages + start; *c; c++) lines += *c == '\n';
+        if (lines > STORY_PAGE_LINES) { problem(rep, "page %d has more than %d lines", r->page_count, STORY_PAGE_LINES); return; }
+    }
+    char *pages = realloc(r->pages, r->pages_size + more);
+    if (!pages) return;
+    if (line) pages[r->pages_size - 1] = '\n';
+    memcpy(pages + r->pages_size, value, more);
+    r->pages = pages, r->pages_size += more, r->page_at = start, r->page_count += !line, r->page_lost = 0;
 }
 
 static void setting(Rule *r, const char *key, const char *value, const Report *rep) {
@@ -118,10 +151,15 @@ static void setting(Rule *r, const char *key, const char *value, const Report *r
     } else if (r->kind == RULE_PERSON && !strcmp(key, "look")) {
         if (strlen(value) >= sizeof r->look || !strchr(value, ':')) problem(rep, "look = %s: a look is named like re1:barry", value);
         else snprintf(r->look, sizeof r->look, "%s", value);
+    } else if (r->kind == RULE_NOTE && !strcmp(key, "title")) {
+        if (strlen(value) >= STORY_NAME) problem(rep, "title is %u bytes long; the most is %d", (unsigned)strlen(value), STORY_NAME - 1);
+        else snprintf(r->say, sizeof r->say, "%s", value);
+    } else if (r->kind == RULE_NOTE && (!strcmp(key, "page") || !strcmp(key, "line"))) {
+        write_page(r, *key == 'l', value, rep);
     } else problem(rep, "%s isn't a setting here", key);
 }
 
-static int changes(const Rule *r) { return r->say[0] || r->mute || r->look[0]; }
+static int changes(const Rule *r) { return r->say[0] || r->mute || r->look[0] || r->page_count; }
 
 static Rule *new_rule(void) {
     if (s_count == s_cap) {
@@ -222,6 +260,40 @@ static int find_model(const PeImpAsset *a, int n, const char *name, const char *
     return -1;
 }
 
+/* The item of the note a pack calls `name`: its name in the item list, or its item number. */
+static int find_note(const PeReDocs *docs, const PeImpRoomLogic *items, const char *name, unsigned *item) {
+    char is[STORY_NAME], own[STORY_NAME];
+    for (int i = 0; i < docs->count; i++) {
+        pe_re_item_own_name(items, docs->doc[i].item, own, sizeof own);
+        slug(own, is, sizeof is);
+        snprintf(own, sizeof own, "%u", (unsigned)docs->doc[i].item);
+        if (!strcmp(is, name) || !strcmp(own, name)) return *item = docs->doc[i].item, 0;
+    }
+    return -1;
+}
+
+static void find_notes(const char *store, PeReStoryProblem say, void *user) {
+    static PeReDocs docs;
+    PeImpRoomLogic *items = NULL;
+    char listed[16] = "", id[PE_IMP_ID_MAX];
+    for (int i = 0; i < s_count; i++) {
+        Rule *r = &s_rule[i];
+        if (r->kind != RULE_NOTE) continue;
+        const Report rep = {say, user, r->file, r->line};
+        if (strcmp(listed, r->game)) {
+            snprintf(listed, sizeof listed, "%s", r->game);
+            free(items), items = NULL;
+            snprintf(id, sizeof id, "%s:items/all", r->game);
+            if (pe_re_docs_read(&docs, store, r->game) && pe_imp_catalog_itemtable(store, id, &items, NULL, 0)) items = NULL;
+        }
+        if (!find_note(&docs, items, r->person, &r->at[0])) continue;
+        if (!docs.count) problem(&rep, "%s's notes aren't imported, so the original stays", r->game);
+        else problem(&rep, "%s has no note called %s, so the original stays", r->game, r->person);
+        r->off = 1;
+    }
+    free(items);
+}
+
 static int same_target(const Rule *a, const Rule *b) {
     if (a->kind != b->kind || strcmp(a->game, b->game)) return 0;
     return a->kind == RULE_PERSON ? !strcmp(a->asset, b->asset) : !memcmp(a->at, b->at, sizeof a->at);
@@ -257,6 +329,7 @@ void pe_re_story_end(const char *store, PeReStoryProblem say, void *user) {
         }
     }
     free(list);
+    find_notes(store, say, user);
     for (int i = 0; i < s_count; i++)
         for (int k = i + 1; k < s_count && !s_rule[i].off; k++) {
             if (s_rule[k].off || !same_target(&s_rule[i], &s_rule[k])) continue;
@@ -277,6 +350,28 @@ int pe_re_story_text(const PeReSession *s, uint32_t index, char *out, size_t n) 
         return 0;
     }
     return -1;
+}
+
+static const Rule *note(const char *game, uint16_t item) {
+    for (int i = 0; s_on && i < s_count; i++)
+        if (!s_rule[i].off && s_rule[i].kind == RULE_NOTE && s_rule[i].at[0] == item && !strcmp(s_rule[i].game, game)) return &s_rule[i];
+    return NULL;
+}
+
+const char *pe_re_story_note(const PeReSession *s, uint16_t item, int page, int *pages) {
+    const Rule *r = s && s->game ? note(s->game->game, item) : NULL;
+    if (!r || page < 0 || page >= r->page_count) return NULL;
+    const char *at = r->pages;
+    while (page--) at += strlen(at) + 1;
+    *pages = r->page_count;
+    return at;
+}
+
+int pe_re_story_note_title(const char *game, uint16_t item, char *out, size_t n) {
+    const Rule *r = note(game, item);
+    if (!r || !r->say[0]) return -1;
+    snprintf(out, n, "%s", r->say);
+    return 0;
 }
 
 int pe_re_story_voice(const char *id, PeReStoryVoice *out) {

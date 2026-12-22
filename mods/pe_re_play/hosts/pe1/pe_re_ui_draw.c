@@ -238,6 +238,56 @@ static void draw_map(PeSurface *s, const PeReUiFrame *f, const PeReMapArt *art, 
     if (f->map.down) pe_ui_draw_text(s, x + w - 10.0f * sc, line, em, "Down: the floor below", pe_ui_accent, PE_ALIGN_RIGHT);
 }
 
+/* The next line of `*text` at most `room` wide, into out: up to a \n or the last space that fits, or as much of a
+ * longer word as does. `*text` moves past it. Its width. */
+static float wrap_line(const char **text, char *out, size_t size, float em, float room) {
+    const char *t = *text;
+    size_t fits = 0, next = 0;
+    for (size_t n = 0; t[n] && t[n] != '\n';) {
+        const size_t word = n + strcspn(t + n, " \n");
+        if (word >= size) break;
+        memcpy(out, t, word);
+        out[word] = 0;
+        if (pe_ui_text_width(out, em) > room) break;
+        fits = word, next = n = word + strspn(t + word, " ");
+    }
+    if (!fits && t[0] && t[0] != '\n' && t[0] != ' ') {      /* a word wider than the line: whole letters of it, at least one */
+        for (size_t n = 0; t[n] && t[n] != ' ' && t[n] != '\n';) {
+            size_t letter = n + 1;
+            while (((unsigned char)t[letter] & 0xC0) == 0x80) letter++;
+            if (letter >= size) break;
+            memcpy(out, t, letter);
+            out[letter] = 0;
+            if (fits && pe_ui_text_width(out, em) > room) break;
+            fits = n = letter;
+        }
+        next = fits;
+    }
+    if (!next && t[0] && t[0] != '\n') next = 1;             /* always on */
+    out[fits] = 0;
+    *text = t + next + (t[next] == '\n');
+    return pe_ui_text_width(out, em);
+}
+
+/* A page written by a story pack, w x h: as large as a page of the game's own, or smaller until all of it fits. */
+static void draw_words(PeSurface *s, const char *words, float x, float y, float w, float h, float unit) {
+    enum { LARGEST = 22, SMALLEST = 8 };                    /* halves of a unit */
+    char line[PE_RE_DOC_WORDS];
+    float em = 0;
+    for (int size = LARGEST; size >= SMALLEST; size--) {
+        em = 0.5f * (float)size * unit;
+        int lines = 0;
+        for (const char *t = words; *t; lines++) wrap_line(&t, line, sizeof line, em, w);
+        if ((float)lines * em * 1.35f <= h) break;
+    }
+    float down = y + em;
+    for (const char *t = words; *t && down < y + h; down += em * 1.35f) {
+        wrap_line(&t, line, sizeof line, em, w);
+        pe_ui_draw_text(s, x + unit, down + unit, em, line, (PeColor){0.0f, 0.0f, 0.0f, 0.9f}, PE_ALIGN_LEFT);
+        pe_ui_draw_text(s, x, down, em, line, pe_ui_text, PE_ALIGN_LEFT);
+    }
+}
+
 /* An open file as RE2 lays it out (ST_SUB04.C St_disp_file, 320 x 240): the page's text at (25, 30), 256 wide, over the
  * cover at (100, 60), which is the part of its picture below the text's height. The text's own shadow keeps it
  * readable. 0 when its pictures aren't there. */
@@ -245,17 +295,22 @@ static int draw_document(PeSurface *s, const PeReUiFrame *f, const PeReUiDraw *d
     enum { LEFT = 25, TOP = 30, COVER_X = 100, COVER_Y = 60, WIDE = 256, TALL = 176 };
     unsigned tw = 0, th = 0, cw = 0, ch = 0;
     if (!d->docs) return 0;
-    pe_re_pics_keep(d->docs, f->doc.cover, f->doc.text);
-    const uint8_t *text = pe_re_pics_get(d->docs, d->store, f->doc.asset, f->doc.text, &tw, &th);
-    if (!text) return 0;
+    /* a written page still measures the first page's picture: the cover starts below that height */
+    const int first = f->doc.written ? f->doc.cover + 1 : f->doc.text;
+    pe_re_pics_keep(d->docs, f->doc.cover, first);
+    const uint8_t *text = pe_re_pics_get(d->docs, d->store, f->doc.asset, first, &tw, &th);
+    if (!text && !f->doc.written) return 0;
     const uint8_t *cover = pe_re_pics_get(d->docs, d->store, f->doc.asset, f->doc.cover, &cw, &ch);
     pe_ui_fill_round_rect(s, x, y, w, h, 5.0f * sc, (PeColor){0.0f, 0.0f, 0.0f, 1.0f});
     const float fit = fminf((w - 16.0f * sc) / WIDE, (h - 12.0f * sc) / TALL);
     const float ox = floorf(x + (w - WIDE * fit) * 0.5f), oy = floorf(y + (h - TALL * fit) * 0.5f);
-    if (cover && ch > th)
+    if (cover && text && ch > th)
         pe_ui_draw_image(s, ox + (COVER_X - LEFT) * fit, oy + (COVER_Y - TOP) * fit, (float)cw * fit, (float)(ch - th) * fit,
                          cover + 4 * (size_t)cw * th, (int)cw, (int)(ch - th));
-    pe_ui_draw_image(s, ox, oy, (float)tw * fit, (float)th * fit, text, (int)tw, (int)th);
+    if (f->doc.written) {
+        pe_ui_fill_rect(s, (int)ox, (int)oy, (int)(WIDE * fit), (int)(TALL * fit), (PeColor){0.0f, 0.0f, 0.0f, 0.35f});
+        draw_words(s, f->doc.words, ox + 6.0f * fit, oy + 4.0f * fit, (WIDE - 12) * fit, (TALL - 8) * fit, fit);
+    } else pe_ui_draw_image(s, ox, oy, (float)tw * fit, (float)th * fit, text, (int)tw, (int)th);
     return 1;
 }
 
@@ -361,23 +416,8 @@ int pe_re_ui_draw_caption(PeSurface *s, const char *text, int win_w, float sc) {
     float widest = 0;
     if (!text || !*text || !pe_ui_font_ready()) return 0;
     while (*text && lines < LINES) {
-        size_t n = 0, fits = 0;                    /* up to the last space that still fits; a longer word alone */
-        char *out = line[lines];
-        while (text[n] && n + 1 < sizeof line[0]) {
-            size_t word = n + strcspn(text + n, " ");
-            if (word >= sizeof line[0]) word = sizeof line[0] - 1;
-            memcpy(out, text, word);
-            out[word] = 0;
-            if (fits && pe_ui_text_width(out, em) > room) break;
-            fits = word;
-            n = word + strspn(text + word, " ");
-        }
-        out[fits] = 0;
-        const float w = pe_ui_text_width(out, em);
+        const float w = wrap_line(&text, line[lines++], sizeof line[0], em, room);
         if (w > widest) widest = w;
-        text += fits;
-        text += strspn(text, " ");
-        lines++;
     }
     int w = (int)(widest + 36.0f * sc), h = (int)((float)lines * em * 1.3f + 16.0f * sc);
     if (w > win_w) w = win_w;

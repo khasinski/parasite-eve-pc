@@ -41,3 +41,15 @@ subtitle = Barry: I'll watch the street. You catch your breath.
 
 [text 1-01/19]
 say = Gun cases. Barry has already been through them.
+
+; A note: "Memo to Leon" is now Barry's. Each "page" starts a page, each "line" goes on under it.
+[note memoto_leon]
+title = Barry's Memo
+page = To whoever reads this,
+line =
+line = The gun shop is still standing, and so am I. I left what I could spare on the counter. Take it.
+page = If you meet anyone from S.T.A.R.S., tell them I went north to look for the others.
+line =
+line = Don't wait for me.
+line =
+line = Barry Burton

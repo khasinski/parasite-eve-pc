@@ -1,6 +1,6 @@
 # Story packs for Resident Evil (design)
 
-**Status, 2026-12-22: R0 (the list) and R1 (one person, message and voice) are built. Barry has been seen in Kendo's place in the running game, without a window or sound; the subtitles and the silenced voices haven't been tried with both.**
+**Status, 2026-12-22: R0 (the list), R1 (one person, message and voice) and R2 (notes) are built. Notes were checked as pictures, on all 25 of RE2's, not yet in the running game. Barry has been seen in Kendo's place in the running game, without a window or sound; the subtitles and the silenced voices haven't been tried with both.**
 
 A story pack is a folder of text files (and optional sound recordings) that changes who is in a Resident Evil
 game and what they say, write and do. It is one system for RE1, RE2 and RE3.
@@ -28,11 +28,23 @@ subtitle = Barry: Sorry. I took you for one of them.
 
 [text 1-01/19]
 say = Gun cases. Barry has already been through them.
+
+[note memoto_leon]
+title = Barry's Memo
+page = To whoever reads this,
+line =
+line = The gun shop is still standing, and so am I.
+page = Don't wait for me.
 ```
 
 - `person`: everyone in the game with this name wears the look. The scripts, moves and life stay the original's.
 - `voice`: a player's name or `both`, then the line's two numbers. `play = off` silences it; the scene keeps its time.
 - `text`: the room, then the message's number. At most 199 characters. A question keeps its own answers.
+- `note`: the name from the list, or the item's number. `title` (at most 47 characters) is its name everywhere the game
+  shows it. `page` starts a page and `line` goes on under it; an empty one leaves a gap. A page holds 12 lines and
+  600 characters, and the letters shrink until it all fits. The cover stays the original's. New pages replace all of the
+  old ones and can be read from the start, also in the hint files, whose own pages come with the story. With only a
+  `title`, the pages stay the original's.
 - A line starting with `;` or `#` is a comment.
 
 **Using a pack.** Put its folder in `re_story`, beside `import` in the game's settings folder, then choose
@@ -40,7 +52,7 @@ say = Gun cases. Barry has already been through them.
 in `pe_mods.log`, with the file and line. A whole example is in
 [re_story_example/barry_at_kendos](re_story_example/barry_at_kendos/pack.txt).
 
-Notes (`[note chris_diary]`) and recordings of your own (`play = barry_01.wav`) come later (R2, R3).
+Recordings of your own (`play = barry_01.wav`) come later (R3).
 
 ## Rules
 
@@ -62,7 +74,7 @@ Four questions, each asked in one place. With no answer the original is used.
 | What does this message say? | `pe_re_message` (`pe_re_rules.c`); three callers, all in `pe_re_session.c` | At most 199 characters now (`PeReSession.said`). A question keeps its own answers: scripts read the answer's number |
 | Which model is this person? | `load_field_meshes` (`hosts/pe1/pe_re_stage.c`), which builds `<game>:enemy/emNN` | The moves are loaded separately (`load_field_moves`) and stay the original's. They need the same number of bones |
 | Which voice plays? | `script_audio` (`pe_re_music.c`), which builds `<game>:voice/<player>/<stage>/<track>` | Scripts wait for the voice to end (`Wsleep`), so a muted line must still take its time |
-| What is on this note? | `pe_re_docs_find` (`pe_re_docs.c`), used by `pe_re_menu.c` | See below |
+| What is on this note, and what is it called? | `build_document_frame` (`pe_re_menu.c`), through `PeReMenuHostInfo.note`; the name in `pe_re_item_name` (`pe_re_rules.c`), through `pe_re_item_renamer` | The host draws the page (`draw_words`, `pe_re_ui_draw.c`) |
 
 The packs' rules and the answers are one module of the portable core (`pe_re_story.h`), which names no game and reads no
 files. The host hands it the packs' text (`hosts/pe1/pe_re_story_files.c`) and draws the subtitle (`ReHost.caption_show`).
@@ -72,7 +84,7 @@ files. The host hands it the packs' text (`hosts/pe1/pe_re_story_files.c`) and d
 - **Spoken lines have no text on the US discs.** Checked: 474 of RE2's 585 spoken lines come with a message number for
   a subtitle, and those messages are blank on the US discs. A pack gives the *voice* its subtitle instead, shown while the
   voice plays, so all 585 can have one and the scene's timing doesn't change. A message box would wait for a button.
-- **Notes are pictures.** Each page is an image with the text drawn in it. A changed note needs its pages drawn from
+- **Notes are pictures.** Each page is an image with the text drawn in it. A changed note has its pages drawn from
   text. RE1's pages aren't sorted into notes yet; RE2's and RE3's are.
 - **Crossovers.** RE1's and RE2's people have the same 15 bones in the same order, so an RE1 person can play an RE2
   person's moves as they are. Only the height of the hips needs correcting, so the feet stay on the floor. RE3 people and
@@ -92,8 +104,8 @@ RE3's voices aren't imported, so they aren't listed.
 |---|---|---|
 | **R0** | A list of everything a pack can name: people by room, messages, voice lines and notes, written from the player's own disc. Check whether voiced scenes also show text | Every message and voice the RE2 routes play is in the list |
 | **R1** | One pack, one room: a person from RE1 in RE2, one message, and one voice line muted with a subtitle | Seen in the game; the story routes still finish; with the pack off nothing differs |
-| **R2** | All people, messages and voices of RE2; recordings; two packs at once | A pack that changes every message finishes all five RE2 routes |
-| **R3** | Notes, drawn from text | A changed note reads right on every page |
+| **R2** | Notes, drawn from text (was R3) | A changed note reads right on every page |
+| **R3** | All people, messages and voices of RE2; recordings; two packs at once (was R2) | A pack that changes every message finishes all five RE2 routes |
 | **R4** | For other writers: a menu to turn packs on, "Check pack", reload without restarting, a guide | Someone who hasn't seen the code makes a working pack |
 
 R1 comes first because it holds the riskiest part, the crossover. If that person can't be made to move well, we learn
@@ -104,7 +116,7 @@ it before building the rest.
 | Slice | What | Needs |
 |---|---|---|
 | **A1** | Conditions and memory: "if you have the key", "only once", "after you met Barry" | The save section |
-| **A2** | New notes, placed in a room | A1, R3 |
+| **A2** | New notes, placed in a room | A1, R2 |
 | **A3** | New people standing in a room, to talk to | A1, R1 |
 | **A4** | Short new scenes: walk, turn, speak, camera, wait | A3. RE-Play runs the room scripts itself, so a scene can use the commands it already has |
 | **A5** | Chapters: scenes that lead to each other | A4 |

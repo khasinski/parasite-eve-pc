@@ -114,12 +114,18 @@ static void build_document_frame(const PeReMenuLayer *l, const PeReSession *s, c
     pe_re_item_name(s->items, item, name, sizeof name);
     snprintf(f->title, sizeof f->title, "%s", have ? name : "Files");
     int pages = d && have ? d->pages : 0;
-    if (pages && rules && rules->doc_pages) pages = rules->doc_pages(item, pages, &s->progress.flags);
+    int written = 0;                               /* a story pack's pages can all be read from the start */
+    if (pages && host->note && host->note(s, item, 0, &written)) pages = written;
+    else if (pages && rules && rules->doc_pages) pages = rules->doc_pages(item, pages, &s->progress.flags);
     if (pages > 0) {
         const int page = l->doc_page < pages ? l->doc_page : pages - 1;
         f->doc = (PeReDocView){.on = 1, .item = item, .cover = d->cover, .text = (uint16_t)(d->first + page),
                                .page = (uint16_t)page, .pages = (uint16_t)pages};
         snprintf(f->doc.asset, sizeof f->doc.asset, "%s", host->docs->asset);
+        if (written) {
+            f->doc.written = 1, f->doc.text = 0;
+            snprintf(f->doc.words, sizeof f->doc.words, "%s", host->note(s, item, page, &written));
+        }
         snprintf(f->description, sizeof f->description, "Page %d of %d", page + 1, pages);
         snprintf(f->hint, sizeof f->hint, "%s[O] Back", pages > 1 ? "[Left/Right] Turn the page   " : "");
     }

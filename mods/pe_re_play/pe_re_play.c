@@ -1079,6 +1079,10 @@ static void look_for_map(void) {
     pe_re_session_exe_tables(&s_session);
 }
 
+static int renamed_item(uint16_t item, char *out, size_t n) {
+    return s_session.game ? pe_re_story_note_title(s_session.game->game, item, out, n) : -1;
+}
+
 static PeReMenuHostInfo make_menu_host_info(PeReMenuRound rounds[8]) {
     const ReHost *h = re_host();
     return (PeReMenuHostInfo){
@@ -1087,7 +1091,8 @@ static PeReMenuHostInfo make_menu_host_info(PeReMenuRound rounds[8]) {
         (uint8_t)(RE_HOST_HAS(h, ui_present) && s_map_pictures),
         (uint8_t)(s_items_left != 0),
         s_docs.count ? &s_docs : NULL,
-        (uint8_t)(s_map_keys != 0)
+        (uint8_t)(s_map_keys != 0),
+        pe_re_story_note
     };
 }
 
@@ -2217,6 +2222,7 @@ static int on_frame(void *ctx, void *user) {
     if (movie_frame() || tick_ending()) return 0;
     s_session.talking = re_host()->dialogue_busy;
     s_session.retell = pe_re_story_text;
+    pe_re_item_renamer(renamed_item);
     s_session.collision = RE_HOST_HAS(re_host(), room_collision) ? re_host()->room_collision : NULL;
     s_session.part_matrix = RE_HOST_HAS(re_host(), part_matrix) ? re_host()->part_matrix : NULL;
     s_session.equip_weapon = RE_HOST_HAS(re_host(), equip_weapon) ? equip_weapon : NULL;

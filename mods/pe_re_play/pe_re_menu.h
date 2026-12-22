@@ -140,6 +140,9 @@ typedef struct {
     uint8_t items_left;            /* 1 to show on the map which rooms had items left */
     const PeReDocs *docs;          /* the game's files, when the host draws frames; NULL: they can't be read */
     uint8_t map_keys;              /* 1 to name on the map the keys that locked doors were found to need */
+    /* A story pack's page `page` of file `item`, with how many it has (pe_re_story_note); NULL when the file is
+     * the game's own. NULL here: they all are. */
+    const char *(*note)(const PeReSession *s, uint16_t item, int page, int *pages);
 } PeReMenuHostInfo;
 
 typedef struct {

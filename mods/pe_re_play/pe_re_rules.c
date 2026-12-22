@@ -120,7 +120,14 @@ int pe_re_box_take_routed(PeReProgress *p, int i, const char *game, int (*weapon
     return 0;
 }
 
+static int (*s_renamer)(uint16_t item, char *out, size_t n);
+void pe_re_item_renamer(int (*fn)(uint16_t item, char *out, size_t n)) { s_renamer = fn; }
+
 void pe_re_item_name(const PeImpRoomLogic *items, uint16_t item, char *out, size_t n) {
+    if (!s_renamer || s_renamer(item, out, n)) pe_re_item_own_name(items, item, out, n);
+}
+
+void pe_re_item_own_name(const PeImpRoomLogic *items, uint16_t item, char *out, size_t n) {
     uint32_t count = 0;
     if (items && pe_imp_logic_section(items, PE_IMP_ITEM_NAME, &count, NULL))
         for (uint32_t i = 0; i < count; i++) {

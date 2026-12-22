@@ -6,6 +6,7 @@
 
 #define PE_RE_DOCS_MAX 64
 #define PE_RE_DOC_ASSET 32
+#define PE_RE_DOC_WORDS 601                    /* a page written by a story pack, with its NUL */
 
 typedef struct {
     uint16_t item;                             /* its item number */
@@ -28,6 +29,8 @@ typedef struct {
     uint16_t item, cover, text;                /* pictures: the cover and this page */
     uint16_t page, pages;                      /* from 0; how many can be read now */
     char asset[PE_RE_DOC_ASSET];
+    uint8_t written;                           /* the page is `words` (lines end in \n), not picture `text` */
+    char words[PE_RE_DOC_WORDS];
 } PeReDocView;
 
 #endif

@@ -92,6 +92,10 @@ int pe_re_box_take_routed(PeReProgress *p, int i, const char *game, int (*weapon
 
 /* An item's name from the game's ItemTable (NULL table or unknown: "item <n>"). */
 void pe_re_item_name(const PeImpRoomLogic *items, uint16_t item, char *out, size_t n);
+/* The same, always as the game has it; and who may name an item anew (a story pack's note): 0 with the
+ * name in out, or -1. NULL: nobody. */
+void pe_re_item_own_name(const PeImpRoomLogic *items, uint16_t item, char *out, size_t n);
+void pe_re_item_renamer(int (*fn)(uint16_t item, char *out, size_t n));
 /* Message `index` of a room's TEXT, on one line (line breaks and page marks become spaces).
  * 0, or -1 if there is no such message or it's empty. */
 int pe_re_message(const PeImpRoomLogic *room, uint32_t index, char *out, size_t n);

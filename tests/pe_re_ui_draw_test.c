@@ -12,6 +12,7 @@
 #define HELD() ((size_t)0)
 #endif
 
+#include <SDL3/SDL.h>
 #include "pe_imp_logic.h"
 #include "pe_imp_pictures.h"
 #include "pe_imp.h"
@@ -19,6 +20,7 @@
 #include "pe_re_item_rules.h"
 #include "pe_re_menu.h"
 #include "pe_re_save.h"
+#include "pe_re_story.h"
 #include "pe_re_ui_draw.h"
 #include "pe_src_re2.h"
 #include "re_host.h"
@@ -359,6 +361,100 @@ static void test_map_menu(void) {
     CHECK(f.map.on && f.map.page == 2);
 }
 
+static int s_told;
+static void told(void *user, const char *file, int line, const char *what) {
+    (void)user;
+    s_told++, printf("%s line %d: %s\n", file, line, what);
+}
+static const PeReSession *s_note_session;
+static int note_title(uint16_t item, char *out, size_t n) { return pe_re_story_note_title(s_note_session->game->game, item, out, n); }
+
+/* A story pack changes every note of the disc: each is found by its own name, shows the pack's title and all of its
+ * pages, and the rest of the reader stays. Then the example pack's note, and long and crowded pages, as pictures. */
+static void test_written_docs(const char *store, const PeReItemRules *rules, const PeReDocs *docs, PeReSession *s, PeRePics *art) {
+    static PeReUiFrame f;
+    static char text[60000];
+    PeReInvState inv;
+    PeReMenu m;
+    PeReMenuEvent ev;
+    PeSurface pic = {0};
+    PeRePics icons = {0};
+    const PeReMenuHostInfo host = {.docs = docs, .note = pe_re_story_note};
+    PeReUiDraw d = {.store = store, .icons = &icons, .docs = art};
+    size_t at = (size_t)snprintf(text, sizeof text, "format = 1\ngame = re2\n");
+    for (int i = 0; i < docs->count; i++) {
+        char name[48];
+        pe_re_item_own_name(s->items, docs->doc[i].item, name, sizeof name);
+        at += (size_t)snprintf(text + at, sizeof text - at, "[note %s]\ntitle = Note %d\n", name, i);
+        for (int p = 0; p < 1 + i % 12; p++) at += (size_t)snprintf(text + at, sizeof text - at, "page = Page %d of note %d\nline =\nline = End.\n", p, i);
+    }
+    s_told = 0, s_note_session = s;
+    pe_re_story_begin();
+    CHECK(pe_re_story_add("all", "all.txt", text, at, told, NULL) == docs->count);
+    pe_re_story_end(store, told, NULL);
+    pe_re_item_renamer(note_title);
+    CHECK(!s_told && pe_re_story_rules() == docs->count);
+    pe_re_inv_reset(&inv);
+    for (int i = 0; i < docs->count; i++) {
+        char want[48];
+        s->progress.held = 1, s->progress.pocket[0] = (PeReHeld){docs->doc[i].item, 1};
+        pe_re_menu_init(&m);
+        pe_re_menu_open_status(&m, 2);
+        pe_re_menu_build_frame(&m, &inv, s, rules, &host, &f);
+        snprintf(want, sizeof want, "Note %d", i);
+        CHECK(!strcmp(f.rows[0].label, want));
+        pe_re_menu_select(&m, &inv, s, rules, &host, 0, &ev);
+        for (int p = 0; p < 1 + i % 12; p++) {
+            pe_re_menu_build_frame(&m, &inv, s, rules, &host, &f);
+            snprintf(want, sizeof want, "Page %d of note %d\n\nEnd.", p, i);
+            CHECK(f.doc.on && f.doc.written && f.doc.page == p && f.doc.pages == 1 + i % 12 && !strcmp(f.doc.words, want));
+            pe_re_menu_pane_in_frame(&m, &f, 1);
+        }
+    }
+    *pe_re_story_switch() = 0;                                       /* off: the game's own */
+    pe_re_menu_build_frame(&m, &inv, s, rules, &host, &f);
+    CHECK(f.doc.on && !f.doc.written && strncmp(f.title, "Note", 4));
+    *pe_re_story_switch() = 1;
+
+    static const char crowded[] = "format = 1\ngame = re2\n[note 104]\npage = 0123456789012345678901234567890123456789012345678901234567890123456789 "
+        "wider than a line\nline = Two\nline = Three\nline = Four\nline = Five\nline = Six\nline = Seven\nline = Eight\nline = Nine\nline = Ten\n"
+        "line = Eleven: many lines and long ones on one page, so the letters have to be smaller than on the other pages for all of it to fit. "
+        "Nothing may run past the bottom, or be left out, however much a writer puts here, up to the six hundred letters a page can hold.\nline = LAST\n";
+    size_t size = 0;
+    char *example = SDL_LoadFile(PE_RE_STORY_EXAMPLE, &size);
+    CHECK(example);
+    pe_re_story_begin();
+    CHECK(pe_re_story_add("example", "pack.txt", example ? example : "", size, told, NULL) == 10);
+    CHECK(pe_re_story_add("crowded", "crowded.txt", crowded, sizeof crowded - 1, told, NULL) == 1);
+    pe_re_story_end(NULL, NULL, NULL);                               /* people need RE1 too: only the notes are looked at here */
+    pe_re_story_begin();
+    pe_re_story_add("example", "pack.txt", example ? example : "", size, NULL, NULL);
+    pe_re_story_add("crowded", "crowded.txt", crowded, sizeof crowded - 1, NULL, NULL);
+    pe_re_story_end(store, NULL, NULL);
+    SDL_free(example);
+    static const struct { uint16_t item; int page, small; } shown[] = {{0x6A, 0, 0}, {0x6A, 1, 0}, {0x6A, 0, 1}, {0x68, 0, 0}, {0x68, 0, 1}};
+    for (size_t i = 0; i < sizeof shown / sizeof *shown; i++) {
+        const float sc = shown[i].small ? 0.62f : 1.5f;
+        const int pw = (int)(480 * sc), ph = (int)(380 * sc);
+        char name[24];
+        s->progress.pocket[0] = (PeReHeld){shown[i].item, 1};
+        pe_re_menu_init(&m);
+        pe_re_menu_open_status(&m, 2);
+        pe_re_menu_select(&m, &inv, s, rules, &host, 0, &ev);
+        pe_re_menu_build_frame(&m, &inv, s, rules, &host, &f);
+        for (int p = 0; p < shown[i].page; p++) pe_re_menu_pane_in_frame(&m, &f, 1), pe_re_menu_build_frame(&m, &inv, s, rules, &host, &f);
+        CHECK(f.doc.written && f.doc.page == shown[i].page);
+        CHECK(pe_ui_surface_begin(&pic, pw, ph));
+        pe_re_ui_draw(&pic, &f, pw, ph, sc, &d);
+        snprintf(name, sizeof name, "note-%d", (int)i);
+        keep(&pic, name);
+    }
+    pe_re_item_renamer(NULL);
+    pe_re_story_begin();
+    pe_re_pics_clear(&icons);
+    pe_ui_surface_free(&pic);
+}
+
 /* The disc's files: every document's pages, its cover, and the reader as the player sees it. */
 static void test_disc_docs(const char *store, const PeReItemRules *rules) {
     static PeReSession s;
@@ -408,6 +504,7 @@ static void test_disc_docs(const char *store, const PeReItemRules *rules) {
         snprintf(name, sizeof name, "doc-%d", (int)i);
         keep(&pic, name);
     }
+    test_written_docs(store, rules, &docs, &s, &art);
     size_t held = 0;
     for (int open = 0; open < 100; open++) {                         /* opened and closed: nothing kept. The C library's */
         pe_re_pics_clear(&art);                                      /* small blocks settle in the first rounds; a block */

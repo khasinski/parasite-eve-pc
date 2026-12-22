@@ -114,6 +114,19 @@ static void test_mistakes(const char *store) {
     big[strlen(TOP "[text 1-01/2]\nsay = ") + 230] = 0;
     wrong(big, 0, 2, 3, "the most is 199", store);
     wrong("", 0, 0, 0, "", store);
+    /* notes: read, then refused as this import has none (that problem is the last) */
+    wrong(TOP "[note chris_diary]\ntitle = A\npage = b\nline =\nline = c\n", 0, 1, 3, "notes aren't imported", store);
+    wrong(TOP "[note]\npage = b\n", 0, 1, 3, "[note] needs a name", store);
+    wrong(TOP "[note a]\nline = b\n", 0, 2, 3, "comes first", store);
+    wrong(TOP "[note a]\ntitle = 123456789012345678901234567890123456789012345678\n", 0, 2, 3, "the most is 47", store);
+    wrong(TOP "[note a]\npage = 1\nline = 2\nline = 3\nline = 4\nline = 5\nline = 6\nline = 7\nline = 8\nline = 9\nline = 10\n"
+          "line = 11\nline = 12\nline = 13\n", 0, 2, 3, "more than 12 lines", store);
+    static char pages[4000];
+    snprintf(pages, sizeof pages, TOP "[note a]\npage = %0601d\nline = lost with it\npage = %0600d\n", 1, 1);
+    wrong(pages, 0, 2, 3, "page 1 is 601 bytes long; the most is 600", store);
+    snprintf(pages, sizeof pages, TOP "[note a]\n");
+    for (int i = 0; i < 65; i++) strcat(pages, "page =\n");
+    wrong(pages, 0, 2, 3, "at most 64 pages", store);
 }
 
 static void test_two_packs(const char *store) {
@@ -132,7 +145,8 @@ static void test_two_packs(const char *store) {
 
 /* Damaged files: whatever is in one, reading ends and stays inside it (run with the sanitizers in CI). */
 static void test_damaged(const char *store) {
-    static const char good[] = TOP "[person kendo]\nlook = re1:barry\n[text 1-01/1]\nsay = x\n[voice both/1/3]\nplay = off\n";
+    static const char good[] = TOP "[person kendo]\nlook = re1:barry\n[text 1-01/1]\nsay = x\n[voice both/1/3]\nplay = off\n"
+                               "[note a]\ntitle = t\npage = p\nline = l\npage = q\n";
     unsigned seed = 7;
     for (int round = 0; round < 3000; round++) {
         char *text = malloc(sizeof good);          /* no NUL after it: it is given by its size */
@@ -158,11 +172,11 @@ static void test_example(const char *store) {
     CHECK(text);
     if (!text) return;
     fresh();
-    CHECK(pe_re_story_add("barry", "pack.txt", text, size, say, NULL) == 9);
-    pe_re_story_end(store, say, NULL);
-    CHECK(!s_problems && pe_re_story_rules() == 9 && pe_re_story_look("re2:enemy/em48"));
+    CHECK(pe_re_story_add("barry", "pack.txt", text, size, say, NULL) == 10 && !s_problems);
+    pe_re_story_end(store, say, NULL);             /* the made-up import has no notes; mod-re-ui-draw tries it on a disc's */
+    CHECK(s_problems == 1 && strstr(s_said, "notes aren't imported") && pe_re_story_rules() == 9 && pe_re_story_look("re2:enemy/em48"));
     CHECK(!pe_re_story_voice("re2:voice/1/1/6", &v) && v.mute && v.subtitle[0] && pe_re_story_voice("re2:voice/1/1/2", &v));
-    if (s_problems) printf("%s", s_said);
+    if (s_problems != 1) printf("%s", s_said);
     SDL_free(text);
 }
 

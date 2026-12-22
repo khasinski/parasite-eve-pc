@@ -462,6 +462,13 @@ static void test_status_tabs_files_and_descriptions(void) {
     CHECK(f.active_tab == 0, "Wrapped back to Inventory tab");
 }
 
+static const char *two_pages(const PeReSession *s, uint16_t item, int page, int *pages) {
+    (void)s;
+    if (item != 0x68 || page < 0 || page > 1) return NULL;
+    *pages = 2;
+    return page ? "two" : "one";
+}
+
 /* 9. Reading a file (T2-3): opened from the Files tab, turned page by page, only what the player has and the
  * story has reached; a full pocket has room for it. */
 static void test_read_files(void) {
@@ -510,6 +517,15 @@ static void test_read_files(void) {
     pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
     CHECK(f.screen == PE_RE_SCREEN_STATUS && f.active_tab == 2 && !f.doc.on, "back to the list");
 
+    /* a story pack's pages: its own count, no picture of the page, and none of a file it leaves alone */
+    host.note = two_pages;
+    pe_re_menu_select(&m, &inv, &s, rules, &host, 0, &ev);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.doc.on && f.doc.written && f.doc.pages == 2 && !strcmp(f.doc.words, "one") && f.doc.cover == 0, "a written page");
+    for (int i = 0; i < 3; i++) pe_re_menu_pane_in_frame(&m, &f, 1), pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.doc.page == 1 && !strcmp(f.doc.words, "two") && !strcmp(f.description, "Page 2 of 2"), "and its last");
+    pe_re_menu_cancel(&m, &ev);
+
     /* asked for one the player hasn't got: nothing of it */
     m.stack[m.depth++] = (PeReMenuLayer){.screen = PE_RE_SCREEN_DOCUMENT, .param = PE_RE2_HINTS_LEON};
     pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
@@ -517,7 +533,7 @@ static void test_read_files(void) {
     /* the hint file, which grows */
     pe_re_give(&s.progress, PE_RE2_HINTS_LEON, 1);
     pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
-    CHECK(f.doc.on && f.doc.pages == 3, "three pages at the start");
+    CHECK(f.doc.on && !f.doc.written && f.doc.pages == 3, "three pages at the start");
     pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, 0x40, 1);
     CHECK(rules->doc_pages(PE_RE2_HINTS_LEON, 16, &s.progress.flags) == 6, "more once a room is reached");
     CHECK(rules->doc_pages(PE_RE2_HINTS_CLAIRE, 16, &s.progress.flags) == 7, "the other player's by its own steps");
