@@ -60,7 +60,7 @@ class Game:
     """One headless game paused at each control point; commands go through the debug channel."""
 
     def __init__(self, exe, disc, work, ini='', limit=900000, setup=None, headless='--headless',
-                 *, boot_pad=None, control_at=FIELD):
+                 *, boot_pad=None, control_at=FIELD, extra_args=()):
         if work.exists():
             shutil.rmtree(work)
         self.work, self.ctl, config = work, work / 'ctl', work / 'config'
@@ -70,7 +70,8 @@ class Game:
         self.config = config
         if setup:
             setup(config)
-        args = [str(exe), '--disc', disc, headless, '--frame-limit', str(limit), '--control-at', str(control_at)]
+        args = [str(exe), '--disc', disc, headless, *extra_args, '--frame-limit', str(limit),
+                '--control-at', str(control_at)]
         for tick, mask in new_game_route() if boot_pad is None else boot_pad:
             args += ['--pad-at', f'{tick}:{mask}']
         env = dict(os.environ, SDL_AUDIODRIVER='dummy', SDL_AUDIO_DRIVER='dummy', PSYZ_AUDIO_CLOCK='video',
