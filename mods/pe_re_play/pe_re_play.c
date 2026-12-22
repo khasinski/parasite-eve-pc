@@ -222,8 +222,7 @@ static void sync_scene_controls(void) {
             if (m->bank == PE_RE_CLIP_ROOM) {
                 pe_re_session_player_room_move(&s_session, asset, sizeof asset);
             } else if (m->bank == PE_RE_CLIP_SUB0 && m->move > 2) {
-                snprintf(asset, sizeof asset, "re2:player/%s/moves",
-                         player == 12 ? "hunk" : player ? "claire" : "leon");
+                pe_re2_player_moves(player, asset, sizeof asset);
             }
             if (asset[0]) {
                 const int reverse = (r->works[0][PE_RE_MEMBER_SCE_FLAGS] & 0x80) != 0;
@@ -513,8 +512,10 @@ static void end_reaction(void) {
     if (RE_HOST_HAS(host, set_player_clip)) host->set_player_clip(NULL, 0, 0, 0, 0, 0);
 }
 /* The sounds, shakes and blood the game starts for Aya's state now (pe_re_feedback.c) */
-static void battle_cues(const PeRePlayerState *st, int kind) {
+typedef struct { int sounds, silent, shakes, blood; } CueCount;
+static CueCount battle_cues(const PeRePlayerState *st, int kind) {
     const PeReCue *due[16];
+    CueCount count = {0};
     const int n = pe_re_cues_due(s_session.game->game, st, kind, &s_cue_memo, due, 16);
     for (int i = 0; i < n; i++) {
         const PeReCue *c = due[i];
@@ -522,12 +523,29 @@ static void battle_cues(const PeRePlayerState *st, int kind) {
             char ids[8][48];
             const unsigned waves = pe_re_session_enemy_sound(&s_session, (unsigned)c->bank, (unsigned)c->a, ids);
             for (unsigned k = 0; k < waves; k++) pe_re_music_sfx(ids[k]);
+            ++*(waves ? &count.sounds : &count.silent);
         } else if (c->what == PE_RE_CUE_SHAKE) {
             pe_re_rumble_start(&s_battle_rumble, c->a, c->b, c->c, c->d, c->e);
+            ++count.shakes;
         } else if (c->what == PE_RE_CUE_BLOOD) {
             api_battle_effect(s_aya_x, s_aya_z, c->b, (uint32_t)c->a, 0);
+            ++count.blood;
         }
     }
+    return count;
+}
+
+/* One line each time an enemy takes hold of Aya, strikes her or kills her: what she plays and what goes
+ * with it, so a missing clip or sound shows in the log (tests/re2_aya_hits.py reads these). */
+static void log_reaction(const PeRePlayerState *st, int kind, const PeRePlayerClip *clip, CueCount c) {
+    static const char *const names[] = {"free", "held", "let go", "killed while held", "killed", "struck"};
+    char shown[PE_IMP_ID_MAX + 16] = "no clip";
+    if (clip) snprintf(shown, sizeof shown, "%s move %u", clip->asset, clip->move);
+    pe_mod_log(MOD_ID, "player %s by 0x%02X (move %d, %s): %s; sounds %d, silent %d, shakes %d, blood %d",
+               st->state >= 0 && st->state < (int)(sizeof names / sizeof *names) ? names[st->state] : "?",
+               kind < 0 ? 0u : (unsigned)kind,
+               st->struct_size >= offsetof(PeRePlayerState, blow) + sizeof st->blow ? st->blow : -1,
+               st->behind ? "behind" : "front", shown, c.sounds, c.silent, c.shakes, c.blood);
 }
 
 /* The battle tells how Aya stands (held, let go, struck, killed); the game's own rules pick her clip
@@ -552,16 +570,19 @@ static int api_battle_player_state(const PeRePlayerState *st) {
         memset(&s_react_memo, 0, sizeof s_react_memo);
         s_react_memo.lie_step = -1;
     }
+    const int begins = st->state != PE_RE_PLAYER_FREE && st->frames == 0;
     s_react_state = st->state, s_react_frames = st->frames;
-    battle_cues(st, foe.kind);
+    const CueCount cues = battle_cues(st, foe.kind);
     if (!RE_HOST_HAS(host, set_player_clip)) return 0;
     const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
     PeRePlayerClip clip;
     if (!pe_re_player_reaction_ex(s_session.game->game, st, &foe, player, reaction_length, NULL, &s_react_memo,
                                   &clip)) {
+        if (begins) log_reaction(st, foe.kind, NULL, cues);
         end_reaction();
         return 0;
     }
+    if (begins) log_reaction(st, foe.kind, &clip, cues);
     host->set_player_clip(clip.asset, clip.move, player, clip.frame, clip.loop, 0);
     s_reaction_live = 1;
     return 1;
@@ -679,7 +700,7 @@ static void scene_clip_asset(PeReSceneActor *a) {
         pe_re_session_enemy_room_move(&s_session, a->slot, a->bank, sizeof a->bank);
     } else if (a->clip_bank == PE_RE_CLIP_OWN && a->own_from_player) {
         const unsigned player = s_session.player_id ? (unsigned)s_session.player_id : s_session.player;
-        snprintf(a->bank, sizeof a->bank, "re2:player/%s/moves", player == 12 ? "hunk" : player ? "claire" : "leon");
+        pe_re2_player_moves(player, a->bank, sizeof a->bank);
     } else {
         snprintf(a->bank, sizeof a->bank, "re2:enemy/em%02x/%s", a->clip_kind ? a->clip_kind : a->kind, k_set[a->clip_bank]);
     }

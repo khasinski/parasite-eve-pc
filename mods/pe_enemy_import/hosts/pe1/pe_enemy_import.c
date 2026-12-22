@@ -697,7 +697,7 @@ static int pe_room_creature(const PeRePlayApi *api) {
             const PeReEnemyPlacement *e = &room.enemies[i];
             if (e->kind != 0x28 || e->behaviour != 0) continue;
             for (int parent = 0; parent < count; ++parent)
-                if (s_trip.slot[parent] == e->slot) pe_enemy_battle_arm_summon(parent, "re2:enemy/em27", 5);
+                if (s_trip.slot[parent] == e->slot) pe_enemy_battle_arm_summon(parent, "re2:enemy/em27", 0x27, 5);
         }
     }
     if (count && s.automatic == PE_SCRIPTED_FIGHT) {

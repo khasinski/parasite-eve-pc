@@ -38,7 +38,7 @@ void pe_enemy_battle_order_targets(const uint8_t *order, int n);
 /* The chosen target's position (16.16) while the player picks one: 0, or -1. */
 int pe_enemy_battle_chosen_target(int *x, int *z);
 int pe_enemy_battle_add_pack(const char *pack, const char *entrance, const char *room_move, int follow_forms);
-void pe_enemy_battle_arm_summon(int parent, const char *offspring, unsigned move);
+void pe_enemy_battle_arm_summon(int parent, const char *offspring, int kind, unsigned move);
 void pe_enemy_battle_arm_canister(void);
 void pe_enemy_battle_arm_launcher(void);
 int pe_enemy_battle_canister_detonated(void);

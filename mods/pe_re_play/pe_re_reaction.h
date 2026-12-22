@@ -59,6 +59,9 @@ typedef struct PeReReactRules {
 
 extern const PeReReactRules pe_re_react_re2_rules;
 
+/* The asset of RE2's player moves: 0 Leon, 1 Claire, 12 HUNK. 0, or -1 when it doesn't fit. */
+int pe_re2_player_moves(unsigned player, char *out, size_t size);
+
 /* What to show: an asset's move at a frame, looping or not. */
 typedef struct PeRePlayerClip {
     char asset[PE_IMP_ID_MAX];

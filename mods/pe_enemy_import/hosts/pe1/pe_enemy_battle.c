@@ -230,6 +230,7 @@ typedef struct PeHabit {
      * flinch_low_alt: below it, a flinch plays hurt_alt. */
     int flinch_need, flinch_decay, flinch_life, flinch_low, flinch_low_force, flinch_low_alt;
     const unsigned char *flinch_add, *flinch_add_low;
+    int young;                       /* the kind it gives birth to, which doesn't stand in its way (0: none) */
     const PeLeap *leap;              /* NULL: it doesn't leap */
     const PeJump *jump;              /* ... and the leap itself, as data */
     /* Its own choice of attack, as its RE2 routine makes it (NULL: the clips in turn, within reach):
@@ -292,7 +293,8 @@ static const PeHabit k_small_spider = {"small spider", .damage = 1, .bleed = 2, 
 /* EM27.C: within 700, 10; a hit kills it with Esp_call(0x817D0) (Em27_die00) */
 static const PeHabit k_embryo = {"G young", .reach = 700, .damage = 10, .bleed = 6, .blood = 0x817D0};
 /* EM28.C: within 2000, 30; a hit bleeds Esp_call(0x91FA0 + Rnd() * 8) (Em28_Damage) */
-static const PeHabit k_g_adult = {"G adult", .reach = 2000, .damage = 30, .bleed = 14, .blood = 0x91FA0};
+static const PeHabit k_g_adult = {"G adult", .reach = 2000, .damage = 30, .bleed = 14, .blood = 0x91FA0,
+                                 .young = 0x27};
 /* EM29.C: a roach clings (no life): its hold lasts 90 + Rnd()/16 frames, falling 1 a frame, 8 on a frame
  * any button is pressed */
 static const PeHabit k_roach = {"roaches", .damage = -1, .hold = 90, .hold_spread = 15, .hold_fall = 1, .hold_press = 7,
@@ -458,7 +460,7 @@ static PeBattlePack *s_roster[PE_FOES_MAX];
 static struct { int pose, wake, loop; } s_entrance[PE_FOES_MAX];
 static struct {
     PeBattlePack *offspring;
-    int parent, anim;
+    int parent, anim, kind;
 } s_summon;
 static int s_armed, s_canister_armed, s_launcher_armed;
 static int s_send_away, s_count = 1;
@@ -774,7 +776,7 @@ int pe_enemy_battle_add_pack(const char *pack, const char *entrance, const char 
     return 1;
 }
 
-void pe_enemy_battle_arm_summon(int parent, const char *offspring, unsigned move) {
+void pe_enemy_battle_arm_summon(int parent, const char *offspring, int kind, unsigned move) {
     if (!s_armed || s.active || parent < 0 || parent >= s_count || s_count >= PE_FOES_MAX) return;
     PeEnemyPack *pack = &s_roster[parent]->pack;
     char store[1100], asset[sizeof pack->source + sizeof "/moves"], why[160];
@@ -795,6 +797,7 @@ void pe_enemy_battle_arm_summon(int parent, const char *offspring, unsigned move
     }
     if (!s_summon.offspring) s_summon.offspring = pe_load_form(offspring);
     s_summon.parent = parent;
+    s_summon.kind = kind;
     s_summon.anim = anim;
 }
 
@@ -1032,18 +1035,23 @@ static void pe_scale_life(PeFoe *f) {
     f->last_hp = hp;
 }
 
-/* Apply the room's combat rules to initial actors and reinforcements alike. */
-static void pe_bind_room_slot(PeFoe *f, int room_slot) {
+/* Its kind's habit, at the room's scale. */
+static void pe_bind_kind(PeFoe *f, int kind) {
     const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
-    f->room_slot = room_slot;
-    const int kind = api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1;
+    f->kind = kind;
     f->habit = pe_habit_of(kind);
     f->per = api && api->struct_size >= offsetof(PeRePlayApi, units_per_pe_unit) + sizeof api->units_per_pe_unit &&
              api->units_per_pe_unit ? api->units_per_pe_unit() : 0;
     f->reach_pe = f->habit && f->habit->reach && f->per > 0 ? f->habit->reach / f->per : 0;
+}
+
+/* Apply the room's combat rules to initial actors and reinforcements alike. */
+static void pe_bind_room_slot(PeFoe *f, int room_slot) {
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    f->room_slot = room_slot;
+    pe_bind_kind(f, api && api->battle_foe_kind ? api->battle_foe_kind((uint8_t)room_slot) : -1);
     if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights as RE2's %s", room_slot, f->habit->name);
     pe_scale_life(f);
-    f->kind = kind;
     f->mount = pe_imp_enemy_move_hints(f->resource ? f->resource->pack.source : NULL).mount;
     EnemyCombatant *core = pe_core(f);
     if (f->mount.seats > 0 && f->mount.unhurt && core) {
@@ -1354,8 +1362,21 @@ static void pe_summon(PeFoe *parent) {
     const FieldActor *a = parent->actor;
     const double angle = (a->rot_y + 768) * 2 * PE_PI / 4096.0;
     const double offset = (parent->resource->pack.radius + offspring->pack.radius) * 65536.0;
-    if (pe_spawn(offspring, -1, -1, 0, a->pos_x + (int)(sin(angle) * offset), a->pos_y,
-                 a->pos_z + (int)(cos(angle) * offset))) {
+    const int born = pe_spawn(offspring, -1, -1, 0, a->pos_x + (int)(sin(angle) * offset), a->pos_y,
+                              a->pos_z + (int)(cos(angle) * offset));
+    if (born) {
+        PeFoe *f = &s.foe[born - 1];
+        EnemyCombatant *core = pe_core(f);
+        pe_bind_kind(f, s_summon.kind);
+        /* no room slot to tune its life by: as much as one of its kind which has one */
+        for (int i = 0; core && i < s.foes; ++i) {
+            const PeFoe *kin = &s.foe[i];
+            const EnemyCombatant *from = kin->resource == offspring && kin->room_slot >= 0 && kin->actor ? pe_core(kin) : NULL;
+            if (!from || from->hpAliveCap <= 0) continue;
+            core->hpAlive = core->hpAliveCap = core->previousHP = from->hpAliveCap;
+            f->last_hp = from->hpAliveCap;
+            break;
+        }
         pe_mod_log(MOD_ID, "battle: %s summoned %s", parent->resource->pack.name, offspring->pack.name);
     }
 }
@@ -1436,6 +1457,14 @@ static void pe_draw_flecks(PeFoe *f, const GteMatrix *view, double x, double y, 
     }
 }
 
+/* The RE2 move of the blow it lands: its blow's, its choice's, or the one its pack's clip came from (a kind
+ * with no list of blows: a crow's peck, the adult G's strikes). -1: not known. */
+static int pe_blow_move(const PeFoe *f) {
+    if (f->blow) return f->blow->move;
+    if (f->move >= 0 || f->attack < 1 || !f->resource || f->attack > f->resource->pack.attacks) return f->move;
+    return f->resource->pack.attack[f->attack - 1].move;
+}
+
 /* A held bite: the same blow through the game's enemy-hit path. */
 static void pe_land_blow(PeFoe *f, int power) {
     FieldActor *aya = g_PlayerEntity;
@@ -1459,9 +1488,9 @@ static void pe_land_blow(PeFoe *f, int power) {
     f->hits++;
     s.react.hits++;
     if (!f->holding && f->blow_damage >= 0)       /* one that takes no life (poison alone) doesn't move her */
-        s.react.strike = (int)(f - s.foe), s.react.strike_blow = f->blow ? f->blow->move : f->move;
+        s.react.strike = (int)(f - s.foe), s.react.strike_blow = pe_blow_move(f);
     f->pending_move = f->move;
-    f->pending_blow = f->blow ? f->blow->move : f->move;
+    f->pending_blow = pe_blow_move(f);
     f->pending_frames = PE_HIT_PENDING_STEPS;
     int native_slot = -1;
     for (int slot = 0; slot < PE_FOES_MAX; ++slot)
@@ -2115,6 +2144,7 @@ static int pe_walk_clear(PeFoe *f, double angle, double step, double stop) {
         for (int i = 0; i < s.foes; ++i) {
             const PeFoe *other = &s.foe[i];
             if (other == f || other->dead || other->lift || !other->resource || !pe_actor_live(other)) continue;
+            if (f->habit && f->habit->young && other->kind == f->habit->young) continue;
             double gap = f->resource->pack.radius + other->resource->pack.radius;
             if (stop > 0 && gap > stop) gap = stop;
             if (!pe_crowd_clear(x, z, sx, sz, other->actor->pos_x / 65536.0,

@@ -4964,10 +4964,10 @@ static void test_player_reaction(void) {
     const PeReReactFoe licker = {0x22, 0, 0}, dog = {0x20, 0, 0}, roach = {0x29, 0, 0}, plant = {0x2E, 0, 0};
     st.state = PE_RE_PLAYER_DIED, st.frames = 100;
     CHECK(pe_re_player_reaction("re2", &st, &licker, 1, fake_length, NULL, &c));
-    CHECK(!strcmp(c.asset, "re2:player/claire/moves") && c.move == 2 && c.frame == 39 && !c.loop);
-    CHECK(pe_re_player_reaction("re2", &st, NULL, 0, fake_length, NULL, &c) && !strcmp(c.asset, "re2:player/leon/moves"));
+    CHECK(!strcmp(c.asset, "re2:player/pl01/moves") && c.move == 2 && c.frame == 39 && !c.loop);
+    CHECK(pe_re_player_reaction("re2", &st, NULL, 0, fake_length, NULL, &c) && !strcmp(c.asset, "re2:player/pl00/moves"));
     st.state = PE_RE_PLAYER_DIED_HELD;   /* held by an enemy RE2's rules have no kill clips for: her own death */
-    CHECK(pe_re_player_reaction("re2", &st, &roach, 12, fake_length, NULL, &c) && !strcmp(c.asset, "re2:player/hunk/moves"));
+    CHECK(pe_re_player_reaction("re2", &st, &roach, 12, fake_length, NULL, &c) && !strcmp(c.asset, "re2:player/pl0c/moves"));
     CHECK(pe_re_player_reaction("re2", &st, &plant, 0, fake_length, NULL, &c) && c.move == 2 && c.frame == 11 && !c.loop);
     st.state = PE_RE_PLAYER_HELD, st.frames = 10 + 11 * 5 + 4, st.behind = 1;
     CHECK(pe_re_player_reaction("re2", &st, &roach, 0, fake_length, NULL, &c) && c.move == 1 && c.frame == 4 && c.loop);
@@ -5005,7 +5005,7 @@ static void test_player_struck(void) {
                        tyrant = {0x2B, 0, 0}, g1 = {0x30, 0, 0};
     PeRePlayerClip c;
     CHECK(pe_re_player_reaction("re2", &st, &spider, 0, struck_length, NULL, &c) &&
-          !strcmp(c.asset, "re2:player/leon/moves") && c.move == 5 && c.frame == 3 && !c.loop);
+          !strcmp(c.asset, "re2:player/pl00/moves") && c.move == 5 && c.frame == 3 && !c.loop);
     st.frames = 25;                                         /* the stagger is over */
     CHECK(!pe_re_player_reaction("re2", &st, &spider, 0, struck_length, NULL, &c));
     st.frames = 0;
@@ -5027,10 +5027,10 @@ static void test_player_struck(void) {
     CHECK(!pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c));
     st.behind = 1, st.frames = 14 + 6 + 2;                  /* 4, then 1 (11 in 6), then her own 6 */
     CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) &&
-          !strcmp(c.asset, "re2:player/leon/moves") && c.move == 6 && c.frame == 2);
+          !strcmp(c.asset, "re2:player/pl00/moves") && c.move == 6 && c.frame == 2);
     st.behind = 0, st.blow = 12, st.frames = 0;
     CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) && c.move == 5 &&
-          !strcmp(c.asset, "re2:player/leon/moves"));
+          !strcmp(c.asset, "re2:player/pl00/moves"));
     st.blow = 99;
     CHECK(!pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c));
     st.blow = 8, st.frames = 13 + 1;
@@ -5046,7 +5046,7 @@ static void test_player_struck(void) {
     CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) && c.move == 1 && c.frame == 0);
     st.frames = 25 + 31 + 11 + 4;
     CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) &&
-          !strcmp(c.asset, "re2:player/leon/moves") && c.move == 6 && c.frame == 4);
+          !strcmp(c.asset, "re2:player/pl00/moves") && c.move == 6 && c.frame == 4);
     memset(&memo, 0, sizeof memo), memo.lie_step = -1;
     st.frames = 25, st.presses = 2;                         /* presses before she lay down don't count */
     CHECK(pe_re_player_reaction_ex("re2", &st, &g1, 0, struck_length, NULL, &memo, &c) && c.move == 4);
@@ -5068,7 +5068,7 @@ static void test_player_struck(void) {
     CHECK(pe_re_player_reaction("re2", &st, &dog, 0, struck_length, NULL, &c) && !strcmp(c.asset, "re2:enemy/em20/sub1") &&
           c.move == 0 && c.frame == 9 && !c.loop);
     st.behind = 1;
-    CHECK(pe_re_player_reaction("re2", &st, &dog, 0, struck_length, NULL, &c) && !strcmp(c.asset, "re2:player/leon/moves") &&
+    CHECK(pe_re_player_reaction("re2", &st, &dog, 0, struck_length, NULL, &c) && !strcmp(c.asset, "re2:player/pl00/moves") &&
           c.move == 2);
 
     /* a battle built before the later fields: no blow (any rule still fits), full life */

@@ -121,7 +121,7 @@ static int build_synthetic_store(const char *store) {
     if (!cat) return -1;
     fprintf(cat,
             "{\"re2:logic/100-0\":{\"type\":\"RoomLogic\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"0\"}]},"
-            "\"re2:player/leon/moves\":{\"type\":\"Animation\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"0\"}]},"
+            "\"re2:player/pl00/moves\":{\"type\":\"Animation\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"0\"}]},"
             "\"re2:room/100\":{\"type\":\"ImageSet\"}}\n",
             sha, anim_sha);
     return fclose(cat) ? -1 : 0;
@@ -262,7 +262,7 @@ static void test_battle_stop_continue(const char *store) {
         const int armed = st->arm_calls, released = st->release_calls;
         CHECK(api->pause_for_battle() == 1);
         CHECK(st->arm_calls == armed + 1 && st->backdrop_armed && api->room(&room) != 0);
-        CHECK(died(api, 3) == 1 && st->clip_active && !strcmp(st->clip_asset, "re2:player/leon/moves") &&
+        CHECK(died(api, 3) == 1 && st->clip_active && !strcmp(st->clip_asset, "re2:player/pl00/moves") &&
               st->clip_move == 2);
         PeTripResult trip = {.armed = 1, .count = 1, .defeated = 1, .stage = room.stage, .room = room.room,
                              .session = pe_trip_session(api), .slot = {0}};

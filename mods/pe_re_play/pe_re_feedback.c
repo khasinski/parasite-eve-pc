@@ -95,7 +95,8 @@ void pe_re_rumble_clear(PeReRumble *r) {
  *   the large 200 to 40 over 11 after 3.
  * - Mr. X's swing (EM2A att_w, move 12): his sound 2. The Super Tyrant's dash (EM2B, move 8): its sound 5.
  * - a crow's peck (EM21 Em21_mv_peck_i, move 5): its sound 2 (set 7), the small motor 6 frames, the large
- *   150 for 4 after 1. The adult G's strike (EM28 Em28_mv03): its sound 6 (set 59), the small motor 3
+ *   150 for 4 after 1. The adult G's strike (EM28 Em28_mv03): its sound 6 (22 in set 59,
+ *   which it shares with its young: theirs come first and its own from 16 on), the small motor 3
  *   frames, the large 200 for 10. G's second form's blow (EM31 Em31_mv02, move 7, the form's only blow of
  *   20): its sound 3 (set 21), the small motor 8 frames, the large 250 for 8 after 4; the third form's arm
  *   and combo (EM33 Arm_atck_ck, Combo_atck_ck): no sound, the same two shakes. G's arm's two swings
@@ -141,7 +142,7 @@ static const PeReCue k_re2[] = {
     SE(ON, STRUCK, 0x2A, 0x2A, 12, 12, 2),
     SE(ON, STRUCK, 0x2B, 0x2B, 8, 26, 5),
     SE(ON, STRUCK, 0x21, 0x21, 5, 7, 2), V0(ON, STRUCK, 0x21, 0x21, 5, 6, 0), V1(ON, STRUCK, 0x21, 0x21, 5, 4, 150, 1),
-    SE(ON, STRUCK, 0x28, 0x28, -1, 59, 6), V0(ON, STRUCK, 0x28, 0x28, -1, 3, 0), V1(ON, STRUCK, 0x28, 0x28, -1, 10, 200, 0),
+    SE(ON, STRUCK, 0x28, 0x28, -1, 59, 22), V0(ON, STRUCK, 0x28, 0x28, -1, 3, 0), V1(ON, STRUCK, 0x28, 0x28, -1, 10, 200, 0),
     SE(ON, STRUCK, 0x31, 0x31, 7, 21, 3), V0(ON, STRUCK, 0x31, 0x31, 7, 8, 0), V1(ON, STRUCK, 0x31, 0x31, 7, 8, 250, 4),
     V0(ON, STRUCK, 0x33, 0x33, -1, 8, 0), V1(ON, STRUCK, 0x33, 0x33, -1, 8, 250, 4),
     SE(ON, STRUCK, 0x37, 0x37, 7, 25, 3), SE(ON, STRUCK, 0x37, 0x37, 8, 25, 3),
