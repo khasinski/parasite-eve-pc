@@ -14,6 +14,9 @@ Combatant *pe_aya_core(void);        /* her Combatant (stats, gauge, action), or
 int pe_game_loaded(void);            /* a game is running (not the title screens) */
 int pe_save_loaded(void);            /* a game's data is loaded, even mid room load (no player actor yet) */
 int pe_in_battle(void);
+/* A battle being entered: from the battle-entry opcode's first phase (it loads the battle's textures)
+ * until the battle runs, before pe_in_battle() is true (g_GameState.flags & 0x800000). */
+int pe_battle_entering(void);
 /* Free field: Aya walking about -- no battle, menu, room transition or scripted event
  * (g_GameStateFlags & 0x2006, g_GameState.flags & 0xB600). */
 int pe_free_field(void);

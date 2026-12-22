@@ -38,6 +38,61 @@ static int emd_at(const uint8_t *b, uint32_t size, uint32_t at, uint32_t sec[9])
     return 1;
 }
 
+/* Parts the skeleton (the first EMR) doesn't link: RE2 gives every mesh part a joint (JOINT.C
+ * PartsWork_set counts parts from the mesh), and parts past the EMR's links hang free until the
+ * enemy's own code links them. G5 (EM36.C Em36_init) hangs parts 2 and 3 on part 0 and parts 4 to 6
+ * on part 2; part 2 is where G's arms sit (EM37.C), so without these joints its arms have no seat
+ * and those parts don't follow its body. Offsets are the source's units, as an EMR's. */
+typedef struct { uint32_t em, part; int16_t parent; int32_t rel[3]; } LoosePart;
+static const LoosePart k_loose_parts[] = {
+    {0x36, 2, 0, {1800, 4500, 0}},    {0x36, 3, 0, {800, 500, 0}},
+    {0x36, 4, 2, {1698, -1398, 0}},   {0x36, 5, 2, {1432, -2691, 1023}}, {0x36, 6, 2, {1430, -2284, -2078}},
+};
+
+/* Joints for `em`'s loose parts (above), so every part has one: the new bone count, or the old one
+ * (nothing to add, or out of memory: the model is left as it was). */
+static uint32_t link_loose_parts(PeImpModel *m, uint32_t em) {
+    uint32_t bones = m->bones;
+    for (size_t i = 0; i < sizeof k_loose_parts / sizeof *k_loose_parts; i++)
+        if (k_loose_parts[i].em == em && k_loose_parts[i].part >= bones && k_loose_parts[i].part < m->parts)
+            bones = k_loose_parts[i].part + 1 > bones ? k_loose_parts[i].part + 1 : bones;
+    if (bones == m->bones) return bones;
+    int16_t *parent = malloc(bones * sizeof *parent);
+    int32_t (*rel)[3] = calloc(bones, sizeof *rel), (*pos)[3] = calloc(bones, sizeof *pos);
+    if (!parent || !rel || !pos) { free(parent), free(rel), free(pos); return m->bones; }
+    for (uint32_t b = 0; b < bones; b++) parent[b] = b < m->bones ? m->parent[b] : 0;   /* unlisted: on the root */
+    memcpy(rel, m->rel, m->bones * sizeof *rel);
+    for (size_t i = 0; i < sizeof k_loose_parts / sizeof *k_loose_parts; i++) {
+        const LoosePart *l = &k_loose_parts[i];
+        if (l->em != em || l->part < m->bones || l->part >= bones || l->parent < 0 || (uint32_t)l->parent >= l->part) continue;
+        parent[l->part] = l->parent;
+        memcpy(rel[l->part], l->rel, sizeof rel[l->part]);
+    }
+    for (uint32_t b = 0; b < bones; b++)
+        for (int c = 0; c < 3; c++) pos[b][c] = (parent[b] >= 0 ? pos[parent[b]][c] : 0) + rel[b][c];
+    free(m->parent), free(m->rel), free(m->pos);
+    m->parent = parent, m->rel = rel, m->pos = pos, m->bones = bones;
+    return bones;
+}
+
+/* `a` widened to `bones` bones: the added ones keep their rest angles (0) in every frame, as the
+ * enemy's code, not its moves, turns them. 0, or -1 (out of memory: `a` unchanged). */
+static int widen_moves(PeImpAnimation *a, uint32_t bones) {
+    if (!a || a->bones >= bones) return 0;
+    const size_t was = 3 + 3 * (size_t)a->bones, now = 3 + 3 * (size_t)bones;
+    for (uint32_t i = 0; i < a->moves; i++) {
+        PeImpMove *mv = &a->move[i];
+        if (!mv->frames) continue;
+        int16_t *data = calloc((size_t)mv->frames * now, sizeof *data);
+        if (!data) return -1;
+        for (uint32_t f = 0; f < mv->frames; f++) memcpy(data + f * now, mv->data + f * was, was * sizeof *data);
+        free(mv->data);
+        mv->data = data;
+    }
+    a->bones = bones;
+    return 0;
+}
+
 /* set s's moves (0 own, 1 sub bank 0, 2 sub bank 1), else NULL (empty, or not `bones` bones) */
 static PeImpAnimation *set_moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones, int s) {
     uint32_t edd = sec[1 + 2 * s], emr = sec[2 + 2 * s], next = sec[3 + 2 * s];
@@ -149,6 +204,8 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
             snprintf(name, sizeof name, "%s enemy %u", stem, (unsigned)made);
         }
         made++;
+        const uint32_t skeleton = bones, joints = em ? link_loose_parts(m, em) : bones;
+        if (widen_moves(a, joints)) { pe_imp_animation_free(a), free(a), a = NULL; }
         if (pe_imp_emit(sink, PE_IMP_MODEL, id, name, m)) {
             if (a) pe_imp_animation_free(a), free(a);
             snprintf(why, n, "could not catalog %s", id);
@@ -169,7 +226,8 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
         }
         static const char *const k_set[3] = {"own", "sub0", "sub1"};
         for (int s = 0; s < 3; s++) {
-            PeImpAnimation *one = set_moves(data, size, sec, bones, s);
+            PeImpAnimation *one = set_moves(data, size, sec, skeleton, s);
+            if (one && widen_moves(one, joints)) { pe_imp_animation_free(one), free(one), one = NULL; }
             if (!one) continue;
             char set_name[64];
             snprintf(mid, sizeof mid, "%s/%s", id, k_set[s]);
@@ -187,7 +245,7 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
 const PeImpReader g_re2_emd_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re2", .platform = "ps1", .format = "ems",
-    .version = 6, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",   /* 5: sets apart; 6: scans number them as loads do */
+    .version = 7, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",   /* 5: sets apart; 6: scans number them as loads do; 7: loose parts' joints */
     .tags = "enemy", .read_pair = read_ems, .find_companion = find_exe
 };
 

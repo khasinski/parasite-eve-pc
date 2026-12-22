@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "8682664cfc609ada3a414ab4a065a178f2db76c8d18b208789061f305042d785"
+      "sha256": "d85862094e57bb5f98c0cd826fe8f5c3c3515a3666f0ecb08754c6990ba4f44c"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4002,11 +4002,11 @@
     },
     {
       "path": "mods/host/pe_game.c",
-      "sha256": "5ff9a3860e7fc737d619bd3a855328f16f26b4b14a6b7ff32e9f9c6575ec1620"
+      "sha256": "b883a6ba43ec70d28910c4bff01601958531483eb00307483496ef2e5fad0a9b"
     },
     {
       "path": "mods/host/pe_game.h",
-      "sha256": "d045e273620f7d6cb518bd4b6ad90bf76f1ad2d8b56f46c6c594513be6518354"
+      "sha256": "7f4d901598a03ab7cca9a2fca3035b66e50970b54583ff136c56c34d59af5847"
     },
     {
       "path": "mods/host/pe_game_facts.c",
@@ -4838,7 +4838,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_emd.c",
-      "sha256": "7ec9f8b1dbe7934ec4b7734d689210dc1ad4b1f43ae359a7718d47ea8352d268"
+      "sha256": "bb31b027129add384774c32572facada61b238bbdb55d852cff8756e126a8625"
     },
     {
       "path": "mods/host/pe_model_imp.c",
@@ -5166,7 +5166,7 @@
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_target.c",
-      "sha256": "f753e7bf0bd696798095f407e289736cc5624a2d867bf29bfd5bd61fd7d90025"
+      "sha256": "f48252c668067e3071d1cbc2b978ec2f67a224c999201f3edc3d6fe7b65e8471"
     },
     {
       "path": "tests/enemy_import_nemesis.py",

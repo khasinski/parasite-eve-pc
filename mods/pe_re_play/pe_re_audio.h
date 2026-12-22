@@ -33,6 +33,7 @@ typedef struct {
     unsigned flags[PE_IMP_AUDIT_FLAGS];              /* clips with each PE_IMP_AUDIT_* flag, by bit */
     unsigned tables, effects, empty, ok, partial, broken;
     unsigned missing;                                /* waves a table plays that the import didn't keep */
+    unsigned unplayed_silent;                        /* silent clips no effect plays (filler slots): not faults */
 } PeReAudioSummary;
 
 /* One line per finding (a flagged clip, a partial or broken effect, a missing wave); NULL for none. */

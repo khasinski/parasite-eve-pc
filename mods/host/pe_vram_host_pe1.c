@@ -36,6 +36,10 @@ static void log_map(void) {
     pe_mod_log(NULL, "%s", text);
 }
 
+/* The battle's own images load while it is entered (Boot_MemCardStepInit's 0x39 phase), before the
+ * game marks it running: its map counts from the entry. */
+static int battle_now(void) { return pe_in_battle() || pe_battle_entering(); }
+
 static void battle(int on) {
     if (s_ledger.in_battle && !on) log_map();
     pe_vram_ledger_battle(&s_ledger, on);
@@ -51,7 +55,7 @@ static int on_tim(void *ctx, void *user) {
     const TimBlock *image;
     (void)user;
     if (!tim) return 0;
-    battle(pe_in_battle() != 0);
+    battle(battle_now());
     image = &tim->first_block;
     pe_cost_note(PE_COST_UPLOAD, tim->flags & 8 ? 2u : 1u);
     if (tim->flags & 8) {
@@ -66,7 +70,7 @@ static int on_upload(void *ctx, void *user) {
     (void)user;
     if (!ctx) return 0;
     pe_cost_note(PE_COST_UPLOAD, 1);
-    battle(pe_in_battle() != 0);
+    battle(battle_now());
     pe_vram_ledger_game_upload(&s_ledger, from(ctx));
     return 0;
 }
@@ -75,7 +79,7 @@ static int on_upload(void *ctx, void *user) {
 
 static int on_frame(void *ctx, void *user) {
     (void)ctx; (void)user;
-    battle(pe_in_battle() != 0);
+    battle(battle_now());
     return 0;
 }
 
@@ -96,7 +100,7 @@ static int on_session(void *ctx, void *user) {
 /* ---- the service ---- */
 
 static uint32_t api_claim(const char *owner, const char *tag, int x, int y, int w, int h, PeTexScope scope) {
-    battle(pe_in_battle() != 0);   /* a claim made as a battle starts checks that battle's images */
+    battle(battle_now());   /* a claim made as a battle starts checks that battle's images */
     return pe_vram_ledger_claim(&s_ledger, owner, tag, (PeVramRect){x, y, w, h}, scope);
 }
 static void api_release(uint32_t handle) { pe_vram_ledger_release(&s_ledger, handle); }

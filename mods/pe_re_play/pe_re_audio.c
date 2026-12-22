@@ -18,6 +18,8 @@ typedef struct {
     PeReAudioSummary *sum;
     char **ids;                /* every clip ID, sorted, for the missing-wave check */
     unsigned n, cap;
+    char **played;             /* every clip an effect table plays, sorted once the tables are read */
+    unsigned np, capp;
     int oom;
 } Audit;
 
@@ -34,25 +36,31 @@ static void say(Audit *a, const char *fmt, ...) {
     a->report(a->u, line);
 }
 
-static void collect(void *u, const char *id) {
-    Audit *a = u;
-    if (a->n == a->cap) {
-        const unsigned cap = a->cap ? a->cap * 2 : 256;
-        char **ids = realloc(a->ids, cap * sizeof *ids);
-        if (!ids) { a->oom = 1; return; }
-        a->ids = ids, a->cap = cap;
+static void push_id(Audit *a, char ***ids, unsigned *n, unsigned *cap, const char *id) {
+    if (*n == *cap) {
+        const unsigned c = *cap ? *cap * 2 : 256;
+        char **grown = realloc(*ids, c * sizeof *grown);
+        if (!grown) { a->oom = 1; return; }
+        *ids = grown, *cap = c;
     }
     const size_t len = strlen(id) + 1;
-    if (!(a->ids[a->n] = malloc(len))) { a->oom = 1; return; }
-    memcpy(a->ids[a->n], id, len);
-    a->n++;
+    if (!((*ids)[*n] = malloc(len))) { a->oom = 1; return; }
+    memcpy((*ids)[*n], id, len);
+    (*n)++;
+}
+
+static void collect(void *u, const char *id) {
+    Audit *a = u;
+    push_id(a, &a->ids, &a->n, &a->cap, id);
 }
 
 static int by_id(const void *x, const void *y) { return strcmp(*(char *const *)x, *(char *const *)y); }
 
-static int has_id(const Audit *a, const char *id) {
-    return a->n && bsearch(&id, a->ids, a->n, sizeof *a->ids, by_id) != NULL;
+static int in_ids(char *const *ids, unsigned n, const char *id) {
+    return n && bsearch(&id, ids, n, sizeof *ids, by_id) != NULL;
 }
+
+static int has_id(const Audit *a, const char *id) { return in_ids(a->ids, a->n, id); }
 
 static void audit_wave(Audit *a, const char *id) {
     PeImpSound *s = a->src->sound(a->src->ctx, id);
@@ -66,6 +74,12 @@ static void audit_wave(Audit *a, const char *id) {
     const unsigned flags = pe_imp_audit_pcm(s->pcm, s->frames, a->limits, &w);
     free(s);
     if (!flags) return;
+    /* A bank's silent filler slot (RE2's wave 1 in most banks) that no effect plays is not a fault: count
+     * it apart. Silence an effect does play stays a finding, as does anything else wrong with a clip. */
+    if (flags == PE_IMP_AUDIT_EMPTY && !in_ids(a->played, a->np, id)) {
+        a->sum->unplayed_silent++;
+        return;
+    }
     a->sum->flagged_waves++;
     char what[96] = "";
     for (unsigned b = 0; b < PE_IMP_AUDIT_FLAGS; b++) {
@@ -102,6 +116,7 @@ static void audit_table(void *u, const PeReAudioTable *t) {
         for (unsigned k = 0; k < n; k++) {
             char id[64];
             snprintf(id, sizeof id, "sound/%s/wave%02u", t->bank ? t->bank : "", waves[k]);
+            push_id(a, &a->played, &a->np, &a->capp, id);
             if (has_id(a, id)) continue;
             a->sum->missing++;
             say(a, "%s: effect %u plays %s, which the import didn't keep", where, se, id);
@@ -119,11 +134,16 @@ int pe_re_audio_audit(const PeReAudioSource *src, const PeImpAuditLimits *limits
         rc = -1;
     } else {
         if (a.n) qsort(a.ids, a.n, sizeof *a.ids, by_id);
-        for (unsigned i = 0; i < a.n; i++) audit_wave(&a, a.ids[i]);
+        /* tables first: which clips an effect plays decides whether a silent one is a fault */
         if (src->tables && src->tables(src->ctx, audit_table, &a)) rc = -1;
+        if (a.np) qsort(a.played, a.np, sizeof *a.played, by_id);
+        if (a.oom) rc = -1;
+        for (unsigned i = 0; !rc && i < a.n; i++) audit_wave(&a, a.ids[i]);
     }
     for (unsigned i = 0; i < a.n; i++) free(a.ids[i]);
+    for (unsigned i = 0; i < a.np; i++) free(a.played[i]);
     free(a.ids);
+    free(a.played);
     if (out) *out = sum;
     return rc;
 }
@@ -148,10 +168,19 @@ typedef struct {
     const RoomRule *room;
 } Store;
 
+/* A catalog names its assets with the game in front ("re2:sound/core00/wave01"); the audit works
+ * on the id within the game, and adds the game back when it reads one. */
+static const char *local_id(const Store *s, const char *id) {
+    const size_t n = strlen(s->game);
+    return !strncmp(id, s->game, n) && id[n] == ':' ? id + n + 1 : id;
+}
+
 static int store_sounds(void *ctx, PeReAudioEachId each, void *u) {
     const Store *s = ctx;
-    for (int i = 0; i < s->n; i++)
-        if (!strcmp(s->assets[i].type, "Sound") && !strncmp(s->assets[i].id, "sound/", 6)) each(u, s->assets[i].id);
+    for (int i = 0; i < s->n; i++) {
+        const char *id = local_id(s, s->assets[i].id);
+        if (!strcmp(s->assets[i].type, "Sound") && !strncmp(id, "sound/", 6)) each(u, id);
+    }
     return 0;
 }
 
@@ -177,36 +206,37 @@ static int store_tables(void *ctx, PeReAudioEachTable each, void *u) {
     const Store *s = ctx;
     for (int i = 0; i < s->n; i++) {
         const PeImpAsset *a = &s->assets[i];
+        const char *id = local_id(s, a->id);
         char full[PE_IMP_ID_MAX + 24], why[160], bank[48];
         PeImpRoomLogic *l = NULL;
         uint32_t el = 0, vl = 0;
-        snprintf(full, sizeof full, "%s:%s", s->game, a->id);
-        if (!strcmp(a->type, "RoomLogic") && !strncmp(a->id, "soundtable/", 11)) {
+        snprintf(full, sizeof full, "%s:%s", s->game, id);
+        if (!strcmp(a->type, "RoomLogic") && !strncmp(id, "soundtable/", 11)) {
             if (pe_imp_catalog_roomlogic(s->root, full, &l, why, sizeof why) == 0) {
                 const uint8_t *edt = pe_imp_logic_section(l, PE_IMP_SOUND_EDT0, NULL, &el);
                 const uint8_t *vh = pe_imp_logic_section(l, PE_IMP_SOUND_VAB0, NULL, &vl);
-                one_table(each, u, a->id, a->id + 11, edt, el, vh, vl);
+                one_table(each, u, id, id + 11, edt, el, vh, vl);
             }
-        } else if (!strcmp(a->type, "DoorScene") && !strncmp(a->id, "door/", 5)) {
+        } else if (!strcmp(a->type, "DoorScene") && !strncmp(id, "door/", 5)) {
             /* door/<stage>-<name> or door/<name>; its waves are bank door<name> (pe_imp_door.c) */
-            const char *dash = strchr(a->id + 5, '-');
-            snprintf(bank, sizeof bank, "door%s", dash ? dash + 1 : a->id + 5);
+            const char *dash = strchr(id + 5, '-');
+            snprintf(bank, sizeof bank, "door%s", dash ? dash + 1 : id + 5);
             if (pe_imp_catalog_doorscene(s->root, full, &l, why, sizeof why) == 0) {
                 const uint8_t *edt = pe_imp_logic_section(l, PE_IMP_DOOR_EDT0, NULL, &el);
                 const uint8_t *vh = pe_imp_logic_section(l, PE_IMP_DOOR_VAB0, NULL, &vl);
-                if (edt && vh) one_table(each, u, a->id, bank, edt, pe_re_door_edt_len(edt, el), vh, vl);
+                if (edt && vh) one_table(each, u, id, bank, edt, pe_re_door_edt_len(edt, el), vh, vl);
             }
-        } else if (s->room && !strcmp(a->type, "RoomLogic") && !strncmp(a->id, "logic/", 6)) {
+        } else if (s->room && !strcmp(a->type, "RoomLogic") && !strncmp(id, "logic/", 6)) {
             /* logic/<s><rr>-<p>: bank room<s><rr><p> */
-            const char *dash = strchr(a->id + 6, '-');
-            if (!dash || dash - (a->id + 6) != 3) continue;
-            snprintf(bank, sizeof bank, "room%.3s%s", a->id + 6, dash + 1);
+            const char *dash = strchr(id + 6, '-');
+            if (!dash || dash - (id + 6) != 3) continue;
+            snprintf(bank, sizeof bank, "room%.3s%s", id + 6, dash + 1);
             if (pe_imp_catalog_roomlogic(s->root, full, &l, why, sizeof why) == 0) {
                 uint32_t size = 0, eo, vo;
                 const uint8_t *rdt = pe_imp_logic_section(l, PE_IMP_LOGIC_RDT0, NULL, &size);
                 if (rdt && !pe_imp_rdt_section(rdt, size, s->room->edt, &eo, &el) &&
                     !pe_imp_rdt_section(rdt, size, s->room->vh, &vo, &vl) && vl >= 4 && !memcmp(rdt + vo, "pBAV", 4))
-                    one_table(each, u, a->id, bank, rdt + eo, el, rdt + vo, vl);
+                    one_table(each, u, id, bank, rdt + eo, el, rdt + vo, vl);
             }
         }
         free(l);

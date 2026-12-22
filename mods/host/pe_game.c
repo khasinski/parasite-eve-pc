@@ -28,6 +28,8 @@ int pe_save_loaded(void) { return g_AyaSaveState.max_hp != 0; }
 
 int pe_in_battle(void) { return (g_GameStateFlags & 2) != 0; }
 
+int pe_battle_entering(void) { return (g_GameState.flags & 0x800000u) != 0; }
+
 int pe_free_field(void) { return !(g_GameStateFlags & 0x2006u) && !(g_GameStateFlagsWord & 0xB600u); }
 
 /* ---- facts about the game ---- */

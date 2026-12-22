@@ -413,7 +413,8 @@ static int play(unsigned scenario) {
     s.give_ribbon();
     /* Start: RE2's status screen, the pocket, then what to do with the item (Check says what it is) */
     frames(1, RE_HOST_START);
-    EXPECT(s.busy && !strncmp(s.text, "Status: Leon  1/8", 17));
+    /* titled by the room since the tabbed Status (7c67da69e); the plain "Status: Leon  1/8" is for rooms without a name */
+    EXPECT(s.busy && !strcmp(s.text, "Status - RPD Darkroom"));
     s.busy = 0, s.choice = 0;
     frames(2, 0);
     EXPECT(s.busy && strstr(s.text, "Ink Ribbon"));

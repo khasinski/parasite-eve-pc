@@ -10,6 +10,7 @@
 #include "pe_imp_spu.h"
 #include "pe_re_scd.h"
 #include "pe_re_audio.h"
+#include "pe_imp.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -169,7 +170,7 @@ static void table_checks(void) {
 
 /* ---- the whole audit over a made-up import ---- */
 
-typedef struct { const char *id; int kind; } Clip;   /* kind 0 clean, 1 end spike, 2 doesn't load */
+typedef struct { const char *id; int kind; } Clip;   /* kind 0 clean, 1 end spike, 2 doesn't load, 3 silent */
 typedef struct { const Clip *clips; unsigned n; int with_tables, broken_list; } Fake;
 
 static int fake_sounds(void *ctx, PeReAudioEachId each, void *u) {
@@ -184,7 +185,8 @@ static PeImpSound *fake_sound(void *ctx, const char *id) {
         if (strcmp(f->clips[i].id, id) || f->clips[i].kind == 2) continue;
         PeImpSound *s = pe_imp_sound_alloc(44100, N);
         if (!s) return NULL;
-        tone(s->pcm, N, f->clips[i].kind == 1 ? 300 : 9000);
+        if (f->clips[i].kind == 3) memset(s->pcm, 0, N * sizeof *s->pcm);
+        else tone(s->pcm, N, f->clips[i].kind == 1 ? 300 : 9000);
         if (f->clips[i].kind == 1)
             for (unsigned k = N - 28; k < N; k++) s->pcm[k] = 28672;
         return s;
@@ -200,26 +202,27 @@ static int fake_tables(void *ctx, PeReAudioEachTable each, void *u) {
     return 0;
 }
 
-static unsigned g_lines;
-static char g_last[256];
+static unsigned g_lines, g_wave03;
 static void count(void *u, const char *line) {
     (void)u;
     g_lines++;
-    snprintf(g_last, sizeof g_last, "%s", line);
+    g_wave03 += strstr(line, "wave03") != NULL;
 }
 
 static void audit_checks(void) {
-    const Clip clips[] = {{"sound/core00/wave01", 0}, {"sound/core00/wave02", 1}, {"sound/door01/wave01", 2}};
-    Fake f = {clips, 3, 1, 0};
+    /* door01/wave02 is silent and no effect plays it: a bank's filler slot, counted apart */
+    const Clip clips[] = {{"sound/core00/wave01", 0}, {"sound/core00/wave02", 1}, {"sound/door01/wave01", 2},
+                          {"sound/door01/wave02", 3}};
+    Fake f = {clips, 4, 1, 0};
     PeReAudioSource src = {&f, fake_sounds, fake_sound, fake_tables};
     PeReAudioSummary s;
-    g_lines = 0;
+    g_lines = g_wave03 = 0;
     CHECK(pe_re_audio_audit(&src, NULL, count, NULL, &s) == 0);
-    CHECK(s.waves == 3 && s.unreadable == 1 && s.flagged_waves == 1);
+    CHECK(s.waves == 4 && s.unreadable == 1 && s.flagged_waves == 1 && s.unplayed_silent == 1);
     CHECK(s.flags[3] == 1);                               /* PE_IMP_AUDIT_END_SPIKE is bit 3 */
     CHECK(s.tables == 1 && s.effects == 8 && s.empty == 1 && s.ok == 3 && s.partial == 1 && s.broken == 3);
     CHECK(s.missing == 1);                                /* effect 7 plays wave03, which wasn't kept */
-    CHECK(strstr(g_last, "wave03") != NULL);
+    CHECK(g_wave03 == 1);
     CHECK(g_lines == 1 + 1 + 1 + 3 + 1);                  /* unreadable, flagged, partial, 3 broken, missing */
     CHECK(!pe_re_audio_clean(&s));
     CHECK(pe_re_audio_audit(&src, NULL, NULL, NULL, NULL) == 0);   /* reporting is optional */
@@ -229,6 +232,13 @@ static void audit_checks(void) {
     src.ctx = &clean;
     CHECK(pe_re_audio_audit(&src, NULL, count, NULL, &s) == 0);
     CHECK(s.waves == 2 && pe_re_audio_clean(&s));
+
+    /* silence an effect does play (core00/wave01) is a finding */
+    const Clip mute[] = {{"sound/core00/wave01", 3}, {"sound/core00/wave02", 0}, {"sound/core00/wave03", 0}};
+    Fake played = {mute, 3, 1, 0};
+    src.ctx = &played;
+    CHECK(pe_re_audio_audit(&src, NULL, NULL, NULL, &s) == 0);
+    CHECK(s.flagged_waves == 1 && s.flags[0] == 1 && s.unplayed_silent == 0);   /* PE_IMP_AUDIT_EMPTY is bit 0 */
 
     Fake bad = {good, 2, 0, 1};
     src.ctx = &bad;
@@ -243,11 +253,46 @@ static void audit_checks(void) {
     pe_re_audio_store_free(NULL);
 }
 
+static void count_id(void *u, const char *id) {
+    char *last = u;
+    snprintf(last, 64, "%s", id);
+    last[63]++;                                    /* the count rides in the last byte */
+}
+
+/* The store source over a catalog laid out as the importer writes it: ids carry the game in front
+ * ("re2:sound/..."). An audit that compared the whole id against "sound/" found no clip on a real import. */
+static void store_checks(void) {
+    const char *root = "pe_re_audio_store_test";
+    char dir[256], path[300];
+    snprintf(dir, sizeof dir, "%s/re2", root);
+    CHECK(!pe_imp_mkdirs(dir));
+    snprintf(path, sizeof path, "%s/catalog.json", dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (!f) return;
+    fputs("{\"re2:sound/core00/wave01\": {\"name\": \"CORE00 waveform 01\", \"type\": \"Sound\", \"tags\": \"sound sample\", "
+          "\"sources\": [{\"sha256\": \"00\", \"item\": \"0\", \"platform\": \"ps1\", \"image\": \"x.cue\", "
+          "\"path\": \"COMMON/SOUND/CORE00.EDH\", \"reader\": \"vab\"}]},\n"
+          " \"re2:card/bg\": {\"name\": \"card\", \"type\": \"Image\", \"tags\": \"\", \"sources\": []}}\n", f);
+    fclose(f);
+    PeReAudioSource *src = pe_re_audio_store(root, "re2");
+    CHECK(src != NULL);
+    if (!src) return;
+    char last[64] = {0};
+    CHECK(src->sounds(src->ctx, count_id, last) == 0);
+    CHECK(last[63] == 1);
+    last[63] = 0;
+    CHECK(!strcmp(last, "sound/core00/wave01"));
+    pe_re_audio_store_free(src);
+    remove(path);
+}
+
 int main(void) {
     pcm_checks();
     decoder_checks();
     table_checks();
     audit_checks();
+    store_checks();
     if (failures) {
         fprintf(stderr, "mod-re-audio: %d failed\n", failures);
         return 1;

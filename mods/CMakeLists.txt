@@ -1003,8 +1003,10 @@ if(BUILD_TESTING)
         pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c
         pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
         pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
+        pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_door.c
+        pe_src_re2/pe_src_re2_pld.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
-    target_include_directories(pe-re-audio-audit PRIVATE host import/core import/world pe_re_play)
+    target_include_directories(pe-re-audio-audit PRIVATE host import/core import/world pe_re_play pe_src_re2)
     target_link_libraries(pe-re-audio-audit PRIVATE SDL3::SDL3 m)
     # The pre-push check (tools/re_play_preflight.py) catches each problem it is for, on made-up cases.
     find_package(Python3 QUIET COMPONENTS Interpreter)

@@ -12,7 +12,7 @@
 
 static PeHookFn s_hook[PE_HOOK_COUNT];
 static const PeVramApi *s_api;
-static int s_battle, s_logged;
+static int s_battle, s_entering, s_logged;
 static char s_log[1024];
 
 int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod) {
@@ -41,6 +41,7 @@ void pe_mod_log(const char *mod, const char *format, ...) {
 }
 int pe_in_battle(void) { return s_battle; }
 void pe_cost_note(int kind, uint32_t n) { (void)kind; (void)n; }
+int pe_battle_entering(void) { return s_entering; }
 
 /* A TIM with a palette: its palette block (a 16 x 1 row), then its image block (header only). */
 typedef struct { int magic, flags; int clut_len; RECT clut; uint16_t colours[16]; int image_len; RECT image; } FakeTim;
@@ -81,6 +82,24 @@ static void test_battle_map(void) {
     assert(!pic);
 }
 
+/* PE loads a battle's images while the battle is entered, before it is marked running (the log of a
+ * real fight: the battle's two images came in with only the entry flag up): they are in its map. */
+static void test_entry_loads(void) {
+    s_logged = 0;
+    upload(320, 256, 64, 64);                       /* the room's own */
+    s_entering = 1;
+    upload(896, 256, 64, 256);
+    upload(832, 448, 64, 64);
+    s_battle = 1;
+    fire(PE_HOOK_BATTLE_UPDATE, NULL);
+    s_entering = 0;
+    fire(PE_HOOK_BATTLE_UPDATE, NULL);
+    s_battle = 0;
+    fire(PE_HOOK_FRAME, NULL);
+    assert(s_logged == 1 && strstr(s_log, "battle texture map: 2 image(s)") && strstr(s_log, "896,256 64x256") &&
+           strstr(s_log, "832,448 64x64") && !strstr(s_log, "320,256"));
+}
+
 static void test_covers(void) {
     s_logged = 0;
     s_battle = 1;
@@ -115,6 +134,7 @@ int main(void) {
     pe_vram_host_pe1_install();                     /* twice: once */
     assert(s_api && s_api->struct_size >= sizeof *s_api);
     test_battle_map();
+    test_entry_loads();
     test_covers();
     test_scopes();
     pe_vram_host_pe1_shutdown();
