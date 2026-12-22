@@ -17,6 +17,7 @@ int pe_src_re2_world_init(void) {
         pe_imp_add_reader(&g_re2_door_ps1) ||
         pe_imp_add_reader(&g_re2_items_ps1) ||
         pe_imp_add_reader(&g_re2_item_pictures_ps1) ||
+        pe_imp_add_reader(&g_re2_item_icons_ps1) ||
         pe_imp_add_reader(&g_re2_movies_ps1) ||
         pe_imp_add_reader(&g_re2_files_ps1) ||
         pe_imp_add_reader(&g_re2_maps_ps1) ||

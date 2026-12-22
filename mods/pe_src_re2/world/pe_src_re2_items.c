@@ -1,7 +1,10 @@
 /* Resident Evil 2 items: the item table (names, inventory icons) as an ItemTable record (pe_imp_items.c),
  * built when COMMON/DATA/ITEMALL.PIX (the icons) is scanned. Read only.
  * Names: IntelOrca's biohazard-utils, Bio2ConstantTable.cs g_itemNames, Copyright (c) 2022-2023 Ted
- * John, MIT License. Item number = index. Which icon each item uses isn't known yet. */
+ * John, MIT License. Item number = index; icon k is item k (g_re2_item_icons_ps1). */
+#include <stdio.h>
+#include <string.h>
+
 #include "pe_imp_items.h"
 #include "pe_imp_pictures.h"
 #include "../pe_src_re2.h"
@@ -67,4 +70,31 @@ const PeImpReader g_re2_item_pictures_ps1 = {
     .game = "re2", .platform = "ps1", .format = "item-pictures",
     .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/ITPS.ITP",
     .tags = "items", .read = read_pictures
+};
+
+/* The inventory's icons in colour: ITEMALL.PIX's 106 (40 x 30, 8 bits) with the second palette of
+ * COMMON/DATA/ST0.TIM, the status screen's. STATUS.C's Status_init_m uploads icon Id for an item, and for
+ * the second slot of a two-slot one icon Id + 0x56. Cataloged as Pictures "items/icons", icon k = item k. */
+static int find_status(PeImpDisc *d, const char *path) {
+    char sibling[PE_IMP_PATH_MAX];
+    const char *slash = strrchr(path, '/');
+    if (!slash || snprintf(sibling, sizeof sibling, "%.*s/ST0.TIM", (int)(slash - path), path) >= (int)sizeof sibling)
+        return -1;
+    return pe_imp_disc_find(d, sibling);
+}
+
+static int read_icons(const uint8_t *icons, uint32_t size, const uint8_t *status, uint32_t status_size, const char *path,
+                      PeImpSink *sink, char *why, size_t n) {
+    (void)path;
+    if (!status || status_size < 20 + 2 * 512 || status[0] != 0x10 || status[4] != 9 || status[16] != 0 || status[17] != 1 ||
+        status[18] < 2)
+        return 0;                                                       /* not the palettes we know */
+    return pe_imp_emit_pix8(sink, "items/icons", "Item icons", icons, size, status + 20 + 512, 40, 30, why, n);
+}
+
+const PeImpReader g_re2_item_icons_ps1 = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "re2", .platform = "ps1", .format = "item-icons",
+    .version = 1, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/ITEMALL.PIX",
+    .tags = "items", .read_pair = read_icons, .find_companion = find_status
 };

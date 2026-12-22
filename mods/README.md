@@ -1092,9 +1092,16 @@ the letters of "S.T.A.R.S."; its entries starting 04 are cues, kept as empty str
 file is scanned (RE1 `DATA/ITEM_ALL.PIX`, RE2 `COMMON/DATA/ITEMALL.PIX`, RE3 `CD_DATA/ETC/ITEMI.PIX`).
 `NAME` holds each item number with its name (from biohazard-utils' lists, MIT; RE1 75, RE2 124, RE3
 127) and its icon where known. `ICN8` keeps the 40 x 30 icons as stored, 8 bits per pixel (RE1 76,
-RE2 106, RE3 228). Not yet known: the icons' palette (not stored plainly on the discs), and which
-icon each RE2 and RE3 item uses (RE1's icon k is item k + 1; item 0 is "nothing"). The key pocket
-names RE keys from this table.
+RE2 106, RE3 228). RE1's icon k is item k + 1 (item 0 is "nothing"); RE2's icon k is item k. Not yet
+known: RE1's and RE3's icon palettes, and which icon each RE3 item uses. The key pocket names RE keys
+from this table.
+
+**Item icons.** RE2's 106 icons in colour are a Pictures record, `re2:items/icons`: `ITEMALL.PIX` with
+the second palette of `COMMON/DATA/ST0.TIM` (what the game's status screen draws them with). A two-slot
+item's right half is icon item + 0x56 (`Status_init_m`, STATUS.C). RE-Play's menus draw them
+(`pe_re_play/pe_re_pics.c` decodes and keeps them while a menu is open; `hosts/pe1/pe_re_ui_draw.c`);
+without the record a row shows its category tag. `mod-re-ui-draw` draws the menus with no window
+(`PE_TEST_RE_UI_OUT=<folder>` keeps the pictures).
 
 **Item pictures in colour.** Pictures records, picture i for item i: RE2 `COMMON/DATA/ITPS.ITP` (100)
 and RE3 `CD_DATA/ETC/ITEMG.PIX` (134) hold the inventory's 112 x 72 item pictures, a TIM every 12 KB /

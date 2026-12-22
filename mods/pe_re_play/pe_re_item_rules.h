@@ -50,6 +50,9 @@ typedef struct PeReItemRules {
     const PeReCombineRecipe *(*combine_recipe)(uint16_t a, uint16_t b);
     const char *(*stage_name)(uint32_t stage);
     const char *(*room_name)(uint32_t stage, uint32_t room); /* optional verified room label (Phase F) */
+    /* Optional. The item's picture in the game's "items/icons" record; `half` 1 is the right half of an
+     * item drawn two slots wide. -1: none (the menu shows its category instead). */
+    int (*icon)(uint16_t item, unsigned half);
 } PeReItemRules;
 
 /* Look up a compiled or dynamically registered provider by game ID, or NULL if unknown. */

@@ -490,6 +490,12 @@ void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const Pe
     default: break;
     }
 
+    if (rules && rules->icon && rules->game)
+        snprintf(out->icons, sizeof out->icons, "%s:items/icons", rules->game);
+    for (int i = 0; i < out->row_count; i++)
+        for (unsigned half = 0; half < 2; half++)
+            out->rows[i].icon[half] = (int16_t)(out->icons[0] && out->rows[i].item ? rules->icon(out->rows[i].item, half) : -1);
+
     int cursor = l->cursor;
     if (cursor >= out->row_count) cursor = out->row_count > 0 ? out->row_count - 1 : 0;
     if (cursor < 0) cursor = 0;

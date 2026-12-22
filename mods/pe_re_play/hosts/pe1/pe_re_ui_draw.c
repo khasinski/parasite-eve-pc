@@ -1,0 +1,279 @@
+/* RE-Play's menus drawn into a picture (pe_re_ui_draw.h). */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "pe_re_ui_draw.h"
+#include "../../pe_re_item_rules.h"
+
+static PeColor cat_color(uint8_t cat) {
+    switch (cat) {
+    case PE_RE_CAT_KEY:        return (PeColor){0.92f, 0.76f, 0.28f, 1.0f};
+    case PE_RE_CAT_WEAPON:     return (PeColor){0.86f, 0.30f, 0.32f, 1.0f};
+    case PE_RE_CAT_AMMO:       return (PeColor){0.90f, 0.56f, 0.24f, 1.0f};
+    case PE_RE_CAT_RECOVERY:   return (PeColor){0.28f, 0.78f, 0.48f, 1.0f};
+    case PE_RE_CAT_UPGRADE:    return (PeColor){0.32f, 0.74f, 0.92f, 1.0f};
+    case PE_RE_CAT_SAVE_TOKEN: return (PeColor){0.72f, 0.48f, 0.90f, 1.0f};
+    case PE_RE_CAT_FILE:       return (PeColor){0.42f, 0.72f, 0.95f, 1.0f};
+    default:                   return (PeColor){0.55f, 0.62f, 0.72f, 1.0f};
+    }
+}
+
+static const char *cat_tag(uint8_t cat) {
+    switch (cat) {
+    case PE_RE_CAT_KEY:        return "KEY";
+    case PE_RE_CAT_WEAPON:     return "WEP";
+    case PE_RE_CAT_AMMO:       return "AMO";
+    case PE_RE_CAT_RECOVERY:   return "MED";
+    case PE_RE_CAT_UPGRADE:    return "UPG";
+    case PE_RE_CAT_SAVE_TOKEN: return "SAV";
+    case PE_RE_CAT_FILE:       return "FIL";
+    default:                   return "ITM";
+    }
+}
+
+void pe_re_ui_panel_frame(PeSurface *s, int w, int h, float rad, PeColor bg, PeColor border) {
+    pe_ui_fill_round_rect(s, 0.0f, 0.0f, (float)w, (float)h, rad, border);
+    pe_ui_fill_round_rect(s, 2.0f, 2.0f, (float)(w - 4), (float)(h - 4), rad > 2.0f ? rad - 2.0f : 0.0f, bg);
+}
+
+/* How many icon cells wide a list's icon column is: 2 when an item in it is drawn two slots wide, 0 when
+ * its icons aren't imported (the category tag stands in). `pane` -1: every row. */
+static int icon_cells(const PeReUiFrame *f, const PeReUiDraw *d, int pane) {
+    int cells = 0;
+    for (int i = 0; i < f->row_count && cells < 2; i++) {
+        const PeReUiRow *r = &f->rows[i];
+        if ((pane >= 0 && r->pane != pane) || !pe_re_pics_get(d->icons, d->store, f->icons, r->icon[0], NULL, NULL)) continue;
+        cells = r->icon[1] >= 0 ? 2 : 1;
+    }
+    return cells;
+}
+
+/* The row's icon in its column at x, 40 x 30 a cell; 0 when the item has none. */
+static int draw_icon(PeSurface *s, const PeReUiFrame *f, const PeReUiRow *r, const PeReUiDraw *d, float x, float y,
+                     float cell_w, float cell_h, int cells) {
+    unsigned iw = 0, ih = 0;
+    const uint8_t *left = pe_re_pics_get(d->icons, d->store, f->icons, r->icon[0], &iw, &ih);
+    if (!left) return 0;
+    const int wide = r->icon[1] >= 0;
+    if (cells == 2 && !wide) x += cell_w * 0.5f;
+    pe_ui_draw_image(s, x, y, cell_w, cell_h, left, (int)iw, (int)ih);
+    const uint8_t *right = wide ? pe_re_pics_get(d->icons, d->store, f->icons, r->icon[1], &iw, &ih) : NULL;
+    if (right) pe_ui_draw_image(s, x + cell_w, y, cell_w, cell_h, right, (int)iw, (int)ih);
+    return 1;
+}
+
+static void draw_row(PeSurface *s, const PeReUiFrame *f, const PeReUiRow *r, const PeReUiDraw *d, int cells,
+                     float x, float y, float w, float h, float em, int selected, int pane_active, int show_cat) {
+    if (selected) {
+        PeColor hi = pane_active ? (PeColor){0.24f, 0.38f, 0.58f, 0.92f} : (PeColor){0.18f, 0.22f, 0.30f, 0.72f};
+        pe_ui_fill_round_rect(s, x, y, w, h, 4.0f, hi);
+        if (pane_active)
+            pe_ui_fill_rect(s, (int)x, (int)(y + 3.0f), 3, (int)(h - 6.0f), pe_ui_accent);
+    }
+    float tx = x + 10.0f;
+    const float base = y + h * 0.5f + em * 0.36f;
+    const float cell_h = floorf(h - 2.0f), cell_w = floorf(cell_h * 4.0f / 3.0f);
+    if (show_cat && cells && draw_icon(s, f, r, d, floorf(tx), floorf(y + 1.0f), cell_w, cell_h, cells)) {
+        tx += cell_w * (float)cells + 8.0f;
+    } else if (show_cat && r->item != 0) {
+        const float bw = em * 2.45f;
+        const float bh = em * 1.30f;
+        const float by = y + (h - bh) * 0.5f;
+        PeColor cc = cat_color(r->category);
+        pe_ui_fill_round_rect(s, tx, by, bw, bh, 3.0f, pe_ui_alpha(cc, 0.22f));
+        pe_ui_draw_text(s, tx + bw * 0.5f, by + bh * 0.76f, em * 0.68f, cat_tag(r->category), cc, PE_ALIGN_CENTRE);
+        tx += (cells ? fmaxf(bw, cell_w * (float)cells) : bw) + 8.0f;
+    }
+    PeColor tc = !r->enabled ? pe_ui_muted : (selected ? (PeColor){1.0f, 1.0f, 1.0f, 1.0f} : pe_ui_text);
+    pe_ui_draw_text(s, tx, base, em, r->label, tc, PE_ALIGN_LEFT);
+
+    if (r->badge == 1) {
+        pe_ui_draw_text(s, x + w - 10.0f, base, em * 0.78f, "[EQUIP]", (PeColor){0.95f, 0.80f, 0.35f, 1.0f}, PE_ALIGN_RIGHT);
+    } else if (r->badge == 2) {
+        pe_ui_draw_text(s, x + w - 10.0f, base, em * 0.78f, "[MIX]", (PeColor){0.35f, 0.85f, 0.60f, 1.0f}, PE_ALIGN_RIGHT);
+    }
+}
+
+static void render_item_box(PeSurface *s, const PeReUiFrame *f, int pw, int ph, float sc, const PeReUiDraw *d) {
+    const PeColor bg = {0.06f, 0.08f, 0.11f, 0.95f};
+    const PeColor bdr = {0.26f, 0.34f, 0.46f, 0.95f};
+    const PeColor sub_bg = {0.09f, 0.11f, 0.16f, 0.92f};
+    pe_re_ui_panel_frame(s, pw, ph, 10.0f * sc, bg, bdr);
+
+    const float pad = 16.0f * sc;
+    const float hdr_h = 38.0f * sc;
+    const float ftr_h = 46.0f * sc;
+    const float em_title = 17.0f * sc;
+    const float em_body = 13.5f * sc;
+    const float em_small = 11.5f * sc;
+
+    /* Header */
+    pe_ui_draw_text(s, pad, pad + em_title * 0.9f, em_title, f->title[0] ? f->title : "ITEM BOX", pe_ui_text, PE_ALIGN_LEFT);
+    char cap_buf[64];
+    snprintf(cap_buf, sizeof cap_buf, "Pocket %d/%d   |   Box %d/%d",
+             f->slots_used, f->slots_max, f->box_used, f->box_max);
+    pe_ui_draw_text(s, (float)pw - pad, pad + em_title * 0.85f, em_small, cap_buf, pe_ui_muted, PE_ALIGN_RIGHT);
+    pe_ui_fill_rect(s, (int)pad, (int)(pad + hdr_h - 4.0f * sc), (int)(pw - 2.0f * pad), 1, pe_ui_alpha(bdr, 0.6f));
+
+    /* Two columns: Left = Carried (pane 0), Right = Item Box (pane 1) */
+    const float gap = 14.0f * sc;
+    const float col_w = ((float)pw - 2.0f * pad - gap) * 0.5f;
+    const float col_y = pad + hdr_h + 6.0f * sc;
+    const float col_h = (float)ph - col_y - ftr_h - pad;
+
+    for (int pane = 0; pane < 2; pane++) {
+        const float cx = pad + (float)pane * (col_w + gap);
+        const int active = (f->active_pane == pane);
+        PeColor pbdr = active ? pe_ui_accent : pe_ui_alpha(bdr, 0.5f);
+        pe_ui_fill_round_rect(s, cx, col_y, col_w, col_h, 6.0f * sc, pbdr);
+        pe_ui_fill_round_rect(s, cx + 1.5f, col_y + 1.5f, col_w - 3.0f, col_h - 3.0f, 5.0f * sc, sub_bg);
+
+        char hdr[48];
+        if (pane == 0) snprintf(hdr, sizeof hdr, "CARRIED (%d/%d)", f->slots_used, f->slots_max);
+        else snprintf(hdr, sizeof hdr, "ITEM BOX (%d/%d)", f->box_used, f->box_max);
+        pe_ui_draw_text(s, cx + 10.0f * sc, col_y + 20.0f * sc, em_small, hdr,
+                        active ? pe_ui_accent : pe_ui_muted, PE_ALIGN_LEFT);
+
+        /* Collect rows belonging to this pane. */
+        int rows[PE_RE_MENU_ROWS_MAX];
+        int count = 0, cur_local = -1;
+        for (int i = 0; i < f->row_count; i++) {
+            if (f->rows[i].pane == (uint8_t)pane) {
+                if (i == f->cursor) cur_local = count;
+                rows[count++] = i;
+            }
+        }
+        const float list_y = col_y + 28.0f * sc;
+        const float list_h = col_h - 34.0f * sc;
+        const int cells = icon_cells(f, d, pane);
+        const float row_h = (cells ? 34.0f : 26.0f) * sc;
+        int visible = (int)(list_h / row_h);
+        if (visible < 1) visible = 1;
+
+        if (count == 0) {
+            pe_ui_draw_text(s, cx + col_w * 0.5f, list_y + list_h * 0.45f, em_small,
+                            pane == 0 ? "(Pocket empty)" : "(Item Box empty)", pe_ui_muted, PE_ALIGN_CENTRE);
+            continue;
+        }
+        int scroll = 0;
+        if (cur_local >= 0 && count > visible) {
+            scroll = cur_local - visible / 2;
+            if (scroll < 0) scroll = 0;
+            if (scroll > count - visible) scroll = count - visible;
+        }
+        for (int v = 0; v < visible && scroll + v < count; v++) {
+            const int idx = rows[scroll + v];
+            draw_row(s, f, &f->rows[idx], d, cells, cx + 6.0f * sc, list_y + (float)v * row_h,
+                     col_w - 16.0f * sc, row_h - 2.0f * sc, em_body,
+                     idx == f->cursor, active, 1);
+        }
+        /* Scrollbar thumb when list overflows */
+        if (count > visible) {
+            const float sb_x = cx + col_w - 7.0f * sc;
+            const float sb_h = list_h;
+            const float thumb_h = fmaxf(16.0f * sc, sb_h * ((float)visible / (float)count));
+            const float thumb_y = list_y + (sb_h - thumb_h) * ((float)scroll / (float)(count - visible));
+            pe_ui_fill_rect(s, (int)sb_x, (int)list_y, (int)(3.0f * sc + 1.0f), (int)sb_h, pe_ui_alpha(bdr, 0.25f));
+            pe_ui_fill_round_rect(s, sb_x, thumb_y, 3.5f * sc, thumb_h, 2.0f, active ? pe_ui_accent : pe_ui_muted);
+        }
+    }
+
+    /* Footer: description + control hint */
+    const float fy = (float)ph - ftr_h - pad * 0.5f;
+    if (f->description[0])
+        pe_ui_draw_text(s, pad, fy + 16.0f * sc, em_small, f->description, pe_ui_text, PE_ALIGN_LEFT);
+    pe_ui_draw_text(s, pad, fy + 36.0f * sc, em_small * 0.92f,
+                    f->hint[0] ? f->hint : "[L/R] Switch Pane   [Up/Down] Move   [X] Store/Take   [O] Close",
+                    pe_ui_muted, PE_ALIGN_LEFT);
+}
+
+static void render_single_pane(PeSurface *s, const PeReUiFrame *f, int pw, int ph, float sc, const PeReUiDraw *d) {
+    const PeColor bg = {0.06f, 0.08f, 0.11f, 0.95f};
+    const PeColor bdr = {0.26f, 0.34f, 0.46f, 0.95f};
+    pe_re_ui_panel_frame(s, pw, ph, 10.0f * sc, bg, bdr);
+
+    const float pad = 16.0f * sc;
+    const float hdr_h = 38.0f * sc;
+    const float ftr_h = 46.0f * sc;
+    const float em_title = 17.0f * sc;
+    const float em_body = 14.0f * sc;
+    const float em_small = 11.5f * sc;
+
+    pe_ui_draw_text(s, pad, pad + em_title * 0.9f, em_title, f->title[0] ? f->title : "RE-PLAY", pe_ui_text, PE_ALIGN_LEFT);
+
+    /* Right header info: pocket slots + life on Status screen */
+    char meta[96] = "";
+    if (f->screen == PE_RE_SCREEN_STATUS) {
+        if (d->life_max > 0)
+            snprintf(meta, sizeof meta, "HP %u/%u   |   Pocket %d/%d",
+                     d->life, d->life_max,
+                     f->slots_used, f->slots_max);
+        else
+            snprintf(meta, sizeof meta, "Pocket %d/%d", f->slots_used, f->slots_max);
+    } else if (f->screen == PE_RE_SCREEN_KEY_PICKER) {
+        snprintf(meta, sizeof meta, "Pocket %d/%d", f->slots_used, f->slots_max);
+    }
+    if (meta[0])
+        pe_ui_draw_text(s, (float)pw - pad, pad + em_title * 0.85f, em_small, meta, pe_ui_muted, PE_ALIGN_RIGHT);
+
+    pe_ui_fill_rect(s, (int)pad, (int)(pad + hdr_h - 4.0f * sc), (int)(pw - 2.0f * pad), 1, pe_ui_alpha(bdr, 0.6f));
+
+    float list_y = pad + hdr_h + 6.0f * sc;
+    /* Phase F: Tab bar on Status screen (Inventory | Map | Files | System). */
+    if (f->screen == PE_RE_SCREEN_STATUS) {
+        static const char *const k_tabs[4] = {"Inventory", "Map", "Files", "System"};
+        const float tab_h = 24.0f * sc;
+        const float tab_w = ((float)pw - 2.0f * pad - 12.0f * sc) * 0.25f;
+        for (int t = 0; t < 4; t++) {
+            const float tx = pad + (float)t * (tab_w + 4.0f * sc);
+            const int active = ((f->active_tab & 3) == t);
+            pe_ui_fill_round_rect(s, tx, list_y, tab_w, tab_h, 4.0f * sc,
+                                  active ? pe_ui_alpha(pe_ui_accent, 0.30f) : (PeColor){0.10f, 0.13f, 0.18f, 0.80f});
+            pe_ui_draw_text(s, tx + tab_w * 0.5f, list_y + tab_h * 0.70f, em_small, k_tabs[t],
+                            active ? pe_ui_accent : pe_ui_muted, PE_ALIGN_CENTRE);
+        }
+        list_y += tab_h + 8.0f * sc;
+    }
+    const float list_h = (float)ph - list_y - ftr_h - pad;
+    const int show_cat = (f->screen == PE_RE_SCREEN_STATUS || f->screen == PE_RE_SCREEN_COMBINE ||
+                          f->screen == PE_RE_SCREEN_KEY_PICKER || f->screen == PE_RE_SCREEN_BATTLE_RECOVERY);
+    const int cells = show_cat ? icon_cells(f, d, -1) : 0;
+    const float row_h = (cells ? 36.0f : 28.0f) * sc;
+    int visible = (int)(list_h / row_h);
+    if (visible < 1) visible = 1;
+
+    int scroll = 0;
+    if (f->row_count > visible) {
+        scroll = f->cursor - visible / 2;
+        if (scroll < 0) scroll = 0;
+        if (scroll > f->row_count - visible) scroll = f->row_count - visible;
+    }
+    for (int v = 0; v < visible && scroll + v < f->row_count; v++) {
+        const int idx = scroll + v;
+        draw_row(s, f, &f->rows[idx], d, cells, pad, list_y + (float)v * row_h,
+                 (float)pw - 2.0f * pad - (f->row_count > visible ? 10.0f * sc : 0.0f),
+                 row_h - 3.0f * sc, em_body, idx == f->cursor, 1, show_cat);
+    }
+
+    if (f->row_count > visible) {
+        const float sb_x = (float)pw - pad - 5.0f * sc;
+        const float thumb_h = fmaxf(16.0f * sc, list_h * ((float)visible / (float)f->row_count));
+        const float thumb_y = list_y + (list_h - thumb_h) * ((float)scroll / (float)(f->row_count - visible));
+        pe_ui_fill_rect(s, (int)sb_x, (int)list_y, (int)(3.0f * sc + 1.0f), (int)list_h, pe_ui_alpha(bdr, 0.25f));
+        pe_ui_fill_round_rect(s, sb_x, thumb_y, 3.5f * sc, thumb_h, 2.0f, pe_ui_accent);
+    }
+
+    const float fy = (float)ph - ftr_h - pad * 0.5f;
+    pe_ui_fill_rect(s, (int)pad, (int)(fy - 4.0f * sc), (int)(pw - 2.0f * pad), 1, pe_ui_alpha(bdr, 0.4f));
+    if (f->description[0])
+        pe_ui_draw_text(s, pad, fy + 16.0f * sc, em_small, f->description, pe_ui_text, PE_ALIGN_LEFT);
+    pe_ui_draw_text(s, pad, fy + 36.0f * sc, em_small * 0.92f,
+                    f->hint[0] ? f->hint : "[Up/Down] Move   [X] Confirm   [O] Back",
+                    pe_ui_muted, PE_ALIGN_LEFT);
+}
+
+void pe_re_ui_draw(PeSurface *s, const PeReUiFrame *f, int pw, int ph, float sc, const PeReUiDraw *d) {
+    if (f->screen == PE_RE_SCREEN_ITEM_BOX) render_item_box(s, f, pw, ph, sc, d);
+    else render_single_pane(s, f, pw, ph, sc, d);
+}

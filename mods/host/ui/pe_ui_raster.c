@@ -93,6 +93,25 @@ void pe_ui_fill_round_rect(PeSurface *s, float x, float y, float w, float h, flo
     }
 }
 
+void pe_ui_draw_image(PeSurface *s, float x, float y, float w, float h, const uint8_t *rgba, int iw, int ih) {
+    enum { SUB = 4 };                                   /* samples a pixel, each way */
+    if (!rgba || iw <= 0 || ih <= 0 || !(w > 0.0f) || !(h > 0.0f)) return;
+    for (int iy = (int)floorf(y); iy < (int)ceilf(y + h); iy++) {
+        for (int ix = (int)floorf(x); ix < (int)ceilf(x + w); ix++) {
+            float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
+            for (int k = 0; k < SUB * SUB; k++) {
+                const float u = ((float)ix + ((float)(k % SUB) + 0.5f) / SUB - x) / w;
+                const float v = ((float)iy + ((float)(k / SUB) + 0.5f) / SUB - y) / h;
+                if (u < 0.0f || u >= 1.0f || v < 0.0f || v >= 1.0f) continue;
+                const uint8_t *p = rgba + 4 * ((size_t)(v * (float)ih) * (size_t)iw + (size_t)(u * (float)iw));
+                const float pa = p[3] / 255.0f;
+                r += p[0] / 255.0f * pa, g += p[1] / 255.0f * pa, b += p[2] / 255.0f * pa, a += pa;
+            }
+            if (a > 0.0f) pe_blend(s, ix, iy, (PeColor){r / a, g / a, b / a, 1.0f}, a / (SUB * SUB));
+        }
+    }
+}
+
 float pe_ui_text_width(const char *text, float em) {
     text = pe_l10n_ui(text);
     const float scale = stbtt_ScaleForMappingEmToPixels(&s_font, em);

@@ -91,6 +91,7 @@ typedef struct {
     uint8_t width;                 /* 1 or 2 slots */
     uint8_t enabled;               /* 1 if actionable, 0 if disabled/info-only */
     uint8_t badge;                 /* 1 = equipped/loaded, 2 = combinable partner */
+    int16_t icon[2];               /* pictures of the frame's icon record, left and right half; -1 none */
     char label[PE_RE_MENU_LABEL_MAX];
 } PeReUiRow;
 
@@ -109,6 +110,7 @@ typedef struct PeReUiFrame {
     char title[80];
     char description[160];
     char hint[96];
+    char icons[32];                /* the imported pictures record rows' icons are in; empty: none */
     PeReUiRow rows[PE_RE_MENU_ROWS_MAX];
     int row_count;
 } PeReUiFrame;

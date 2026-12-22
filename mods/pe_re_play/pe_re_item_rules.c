@@ -27,6 +27,13 @@ static int re2_slot_width(uint16_t item) {
     return (item >= PE_RE2_WIDE_FIRST && item <= PE_RE2_WIDE_LAST) ? 2 : 1;
 }
 
+/* STATUS.C's Status_init_m: icon = item, a two-slot item's right half 0x56 on. Its files have none. */
+static int re2_icon(uint16_t item, unsigned half) {
+    if (!item || item >= 0x64) return -1;
+    if (!half) return item;
+    return re2_slot_width(item) == 2 ? item + 0x56 : -1;
+}
+
 static int re2_can_store_in_box(uint16_t item) {
     return item != 0;
 }
@@ -99,6 +106,7 @@ const PeReItemRules pe_re_item_rules_re2 = {
     .combine_recipe = re2_combine_recipe,
     .stage_name = pe_re2_stage_name,
     .room_name = pe_re2_room_name,
+    .icon = re2_icon,
 };
 
 /* ---- Provider registry ---- */

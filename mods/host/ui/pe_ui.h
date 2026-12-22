@@ -28,6 +28,9 @@ void pe_ui_surface_finish(PeSurface *s);            /* sets the solid texel */
 void pe_ui_surface_free(PeSurface *s);
 void pe_ui_fill_rect(PeSurface *s, int x, int y, int w, int h, PeColor c);
 void pe_ui_fill_round_rect(PeSurface *s, float x, float y, float w, float h, float r, PeColor c);
+/* An RGBA picture stretched to w x h: each pixel the average of what it covers, so it stays sharp when
+ * enlarged and smooth when reduced. */
+void pe_ui_draw_image(PeSurface *s, float x, float y, float w, float h, const uint8_t *rgba, int iw, int ih);
 float pe_ui_text_width(const char *text, float em);
 void pe_ui_draw_text(PeSurface *s, float x, float baseline, float em, const char *text, PeColor c, PeAlign align);
 
