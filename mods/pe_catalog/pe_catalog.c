@@ -10,8 +10,8 @@
  *   Install     An unlocked effect goes into a slot of the equipped gun or armor for Junk:
  *               common / mid / premium price, premium also a Tool unless a Tool Kit is carried.
  *               The game's rule holds: one mod per group, so a same-group mod elsewhere on the
- *               item is replaced. Bag-capacity armor mods (8-10) are never removed or replaced
- *               here: a smaller bag would strand items.
+ *               item is replaced. Bag-capacity armor mods (8-10) can be upgraded, downgraded, or
+ *               removed whenever the bag can safely shrink without stranding items.
  *   Remove      Empties a slot; the effect stays unlocked.
  *
  * Saved by the host as the "pe_economy.catalog" record (host/pe_save.h); saves from before, with
@@ -92,6 +92,83 @@ int pe_cat_tier_price(int tier) { return (int)pe_catw_price((uint32_t)s_price[ti
 int pe_cat_rebuild_markup(void) { return s_rebuild_markup; }
 
 static int pe_is_bag_mod(int which, int e) { return which == PE_ARMOR && e >= 8 && e <= 10; }
+
+/* Extra bag slots granted by an armor effect (matches BattleCmd_LoadWeaponModifiers). */
+static int pe_bag_bonus_of(int e) { return e >= 8 && e <= 10 ? (1 << (e - 8)) : 0; }
+
+static int pe_bag_clamp_limit(int bonus) {
+    int base = g_AyaSaveState.inventory_slot_count;
+    int limit;
+    if (base < 0) base = 0;
+    if (bonus < 0) bonus = 0;
+    limit = base + bonus;
+    return limit > PE_BAG_SLOTS ? PE_BAG_SLOTS : limit;
+}
+
+static int pe_armor_bag_bonus(const ItemDataRecord *rec) {
+    int bonus = 0, i, n = pe_cat_mod_count(rec);
+    for (i = 0; i < n; ++i) {
+        int b = pe_bag_bonus_of(rec->tailData[i] & 0x1F);
+        if (b) bonus = b;
+    }
+    return bonus;
+}
+
+static int pe_armor_bag_bonus_after(const ItemDataRecord *rec, int slot, int new_e, int new_group) {
+    int bonus = 0, i, n = pe_cat_mod_count(rec);
+    for (i = 0; i < n; ++i) {
+        int e;
+        if (i == slot) {
+            e = new_e;
+        } else {
+            e = rec->tailData[i] & 0x1F;
+            if (new_group && e && (rec->tailData[i] >> 5) == new_group) e = 0;
+        }
+        if (pe_bag_bonus_of(e)) bonus = pe_bag_bonus_of(e);
+    }
+    return bonus;
+}
+
+/* True when resizing the equipped armor's bag bonus from `old_bonus` to `new_bonus` cannot strand
+ * any carried item. Growing or staying at the same effective limit is always safe. */
+static int pe_bag_can_resize(int old_bonus, int new_bonus) {
+    const int effective_old = g_InvBonusSlotCount > old_bonus ? g_InvBonusSlotCount : old_bonus;
+    const int old_limit = pe_bag_clamp_limit(effective_old);
+    const int new_limit = pe_bag_clamp_limit(new_bonus);
+    int tail_used = 0, lower_free = 0, i;
+    if (new_limit >= old_limit) return 1;
+    for (i = new_limit; i < old_limit; ++i)
+        if (g_AyaSaveState.inventory_items[i]) ++tail_used;
+    if (!tail_used) return 1;
+    for (i = 0; i < new_limit; ++i)
+        if (!g_AyaSaveState.inventory_items[i]) ++lower_free;
+    return tail_used <= lower_free;
+}
+
+/* Compact any items in [new_limit, old_limit) down into free slots in [0, new_limit), keeping
+ * equipped-slot indices consistent, then update g_InvBonusSlotCount immediately. */
+static void pe_bag_apply_resize(int old_bonus, int new_bonus) {
+    s16 *bag = g_AyaSaveState.inventory_items;
+    const int effective_old = g_InvBonusSlotCount > old_bonus ? g_InvBonusSlotCount : old_bonus;
+    const int old_limit = pe_bag_clamp_limit(effective_old);
+    const int new_limit = pe_bag_clamp_limit(new_bonus);
+    if (new_limit < old_limit) {
+        int from, hole = 0;
+        for (from = new_limit; from < old_limit; ++from) {
+            if (!bag[from]) continue;
+            while (hole < new_limit && bag[hole]) ++hole;
+            if (hole >= new_limit) break;
+            bag[hole] = bag[from];
+            bag[from] = 0;
+            if (g_AyaSaveState.equipped_weapon_slot == from) g_AyaSaveState.equipped_weapon_slot = (s8)hole;
+            if (g_AyaSaveState.equipped_armor_slot == from) g_AyaSaveState.equipped_armor_slot = (s8)hole;
+            if (g_InventoryRuntime.tracked[0] == from) g_InventoryRuntime.tracked[0] = hole;
+            if (g_InventoryRuntime.tracked[2] == from) g_InventoryRuntime.tracked[2] = hole;
+            ++hole;
+        }
+    }
+    g_InvBonusSlotCount = new_bonus;
+}
 
 /* ---- gear ---- */
 
@@ -208,6 +285,7 @@ int pe_cat_is_bag_mod(int which, int e) { return pe_is_bag_mod(which, e); }
 int pe_cat_install(int which, int slot, int e, int dry_run) {
     ItemDataRecord *rec;
     int n, current, group, tier, m;
+    int old_bonus = 0, new_bonus = 0;
     uint32_t price;
     if (!pe_game_loaded()) return PE_CAT_NO_GAME;
     if (!pe_catw_enabled()) return PE_CAT_OFF;
@@ -218,11 +296,12 @@ int pe_cat_install(int which, int slot, int e, int dry_run) {
     if (e <= 0 || !pe_catalog_is_unlocked(which, e)) return PE_CAT_LOCKED;
     current = rec->tailData[slot] & 0x1F;
     if (current == e) return PE_CAT_ALREADY;
-    if (pe_is_bag_mod(which, current)) return PE_CAT_BAG;
     group = pe_mod_effect_group(which == PE_ARMOR, e);
-    for (m = 0; group && m < n; ++m)       /* a bag mod in the group would be replaced */
-        if (m != slot && (rec->tailData[m] & 0x1F) && (rec->tailData[m] >> 5) == group && pe_is_bag_mod(which, rec->tailData[m] & 0x1F))
-            return PE_CAT_BAG;
+    if (which == PE_ARMOR) {
+        old_bonus = pe_armor_bag_bonus(rec);
+        new_bonus = pe_armor_bag_bonus_after(rec, slot, e, group);
+        if (!pe_bag_can_resize(old_bonus, new_bonus)) return PE_CAT_BAG;
+    }
     tier = pe_cat_effect_tier(which, e);
     price = (uint32_t)pe_cat_tier_price(tier);
     if (pe_catw_junk() < price) return PE_CAT_JUNK;
@@ -234,6 +313,7 @@ int pe_cat_install(int which, int slot, int e, int dry_run) {
     pe_log("install", "%s slot=%d effect=%d was=%d price=%u tool=%d", which ? "armor" : "gun", slot, e, current,
            (unsigned)price, tier == 2);
     rec->tailData[slot] = (u8)((group << 5) | e);
+    if (which == PE_ARMOR && old_bonus != new_bonus) pe_bag_apply_resize(old_bonus, new_bonus);
     pe_catw_spend_junk(price);
     if (tier == 2) pe_cat_take_tool(0);
     return PE_CAT_OK;
@@ -241,7 +321,7 @@ int pe_cat_install(int which, int slot, int e, int dry_run) {
 
 int pe_cat_remove(int which, int slot, int dry_run) {
     ItemDataRecord *rec;
-    int e;
+    int e, old_bonus = 0, new_bonus = 0;
     if (!pe_game_loaded()) return PE_CAT_NO_GAME;
     if (!pe_catw_enabled()) return PE_CAT_OFF;
     if (!(rec = pe_equipped_record(which))) return PE_CAT_NO_ITEM;
@@ -249,9 +329,14 @@ int pe_cat_remove(int which, int slot, int dry_run) {
     if (pe_cat_mod_count(rec) <= 0 || slot < 0 || slot >= pe_cat_mod_count(rec)) return PE_CAT_NO_SLOTS;
     e = rec->tailData[slot] & 0x1F;
     if (!e) return PE_CAT_EMPTY;
-    if (pe_is_bag_mod(which, e)) return PE_CAT_BAG;
+    if (which == PE_ARMOR) {
+        old_bonus = pe_armor_bag_bonus(rec);
+        new_bonus = pe_armor_bag_bonus_after(rec, slot, 0, 0);
+        if (!pe_bag_can_resize(old_bonus, new_bonus)) return PE_CAT_BAG;
+    }
     if (!dry_run) {
         rec->tailData[slot] = 0;
+        if (which == PE_ARMOR && old_bonus != new_bonus) pe_bag_apply_resize(old_bonus, new_bonus);
         pe_log("remove", "%s slot=%d effect=%d", which ? "armor" : "gun", slot, e);
     }
     return PE_CAT_OK;

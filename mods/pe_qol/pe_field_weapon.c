@@ -42,7 +42,17 @@ static const PeFieldWeaponBank *pe_field_bank(const ItemDataRecord *weapon) {
         &s_weapon_banks[weapon->kind == 7 ? 0 : weapon->kind - 1] : NULL;
 }
 
-static int s_enabled = 1;
+enum {
+    PE_FIELD_WEAPON_VANILLA = 0,
+    PE_FIELD_WEAPON_EQUIPPED = 1,
+    PE_FIELD_WEAPON_UNARMED = 2,
+    PE_FIELD_WEAPON_MODES = 3,
+};
+static const char *const s_mode_names[PE_FIELD_WEAPON_MODES] = {
+    "Off", "Equipped", "Unarmed",
+};
+/* Stored under the existing "Visible field weapons" label so 0=Off and 1=Equipped stay compatible. */
+static int s_mode = PE_FIELD_WEAPON_EQUIPPED;
 /* Keep the Opera prototype off until the cutscene option is ready to expose. */
 static int s_cutscene_enabled;
 static int s_opera_active;
@@ -96,13 +106,21 @@ static uint64_t pe_asset_hash(const u8 *data, size_t size) {
     return hash;
 }
 
+static int pe_field_base_context(void) {
+    /* Bit 1 hides the stock prop. Bit 3 can be set during native locomotion. */
+    return pe_game_loaded() && pe_free_field() &&
+        !(g_FieldMoveLock & ~0xau) && !g_GameState.scene_init_subphase;
+}
+
+static int pe_field_unarmed_context(void) {
+    return s_mode == PE_FIELD_WEAPON_UNARMED && pe_field_base_context();
+}
+
 static int pe_field_context(void) {
     const PeCostumesApi *costumes = pe_service_get("costumes", 1);
     const ItemDataRecord *weapon = pe_equipped(0);
-    /* Bit 1 hides the stock prop. Bit 3 can be set during native locomotion. */
-    return s_enabled && g_GameRegion == PE_REGION_USA && pe_game_loaded() && pe_free_field() &&
-        !(g_FieldMoveLock & ~0xau) && !g_GameState.scene_init_subphase &&
-        (!costumes || !costumes->worn()) && pe_field_bank(weapon);
+    return s_mode == PE_FIELD_WEAPON_EQUIPPED && g_GameRegion == PE_REGION_USA &&
+        pe_field_base_context() && (!costumes || !costumes->worn()) && pe_field_bank(weapon);
 }
 
 static int pe_opera_context(void) {
@@ -325,6 +343,14 @@ static int pe_rifle_textures_ready(void) {
     return 1;
 }
 
+/* Frame of the 18-frame carry clip to sample for field locomotion modes (21=idle, 22=walk, 23=run). */
+static int pe_field_carry_frame(unsigned row, unsigned anim_frame, unsigned move_frames, unsigned carry_frames) {
+    if (row == 21) return 0;
+    if ((row == 22 || row == 23) && move_frames > 0)
+        return (int)((anim_frame % move_frames) * carry_frames / move_frames);
+    return -1;
+}
+
 static int pe_field_carry_pose(void *ctx, void *user) {
     (void)user;
     RenderObjectEntity *actor = ctx;
@@ -334,18 +360,21 @@ static int pe_field_carry_pose(void *ctx, void *user) {
         actor->rotation_overrides[0].matrix_index || actor->rotation_overrides[1].matrix_index)
         return 0;
     const unsigned row = g_PlayerEntity->mode;
-    if (s_bank == &s_weapon_banks[0] || (row != 22 && row != 23)) return 0;
+    if (s_bank == &s_weapon_banks[0] || row < 21 || row > 23) return 0;
     RenderAnimationDataHeader *carry = s_carry_animation;
     const RenderAnimationDataHeader *move = g_PlayerEntity->action_data;
-    if (!carry || !move->frame_count || carry->frame_count != 18 ||
+    if (!carry || !move || carry->frame_count != 18 ||
         carry->last_bone_index != 28 ||
         !pe_rifle_textures_ready()) return 0;
-    const unsigned frame = g_PlayerEntity->anim.parts.integer % move->frame_count;
-    Anim_ApplyAyaArmPose(actor, carry, frame * carry->frame_count / move->frame_count);
+    const int carry_frame = pe_field_carry_frame(row, g_PlayerEntity->anim.parts.integer,
+                                                 move->frame_count, carry->frame_count);
+    if (carry_frame < 0) return 0;
+    Anim_ApplyAyaArmPose(actor, carry, carry_frame);
     static unsigned reported;
-    const unsigned bit = 1u << (row - 22);
+    const unsigned bit = 1u << (row - 21);
     if (!(reported & bit)) {
-        pe_log("field_weapon", "native carry pose applied to field %s", row == 22 ? "walk" : "run");
+        static const char *const k_pose_names[3] = {"idle", "walk", "run"};
+        pe_log("field_weapon", "native carry pose applied to field %s", k_pose_names[row - 21]);
         reported |= bit;
     }
     return 1;
@@ -389,7 +418,7 @@ static int pe_draw_rifle(void *ctx, void *user) {
         (entry_phase >= 0x37 && entry_phase <= 0x3b);
     if (battle_handoff) {
         const ItemDataRecord *weapon = pe_equipped(0);
-        if (!s_enabled || actor != s_field_rifle_owner ||
+        if (s_mode != PE_FIELD_WEAPON_EQUIPPED || actor != s_field_rifle_owner ||
             !s_field_rifle_bank || pe_field_bank(weapon) != s_field_rifle_bank) return 0;
         if (!s_field_handoff_logged) {
             pe_log("field_weapon", "suppressed stale field prop during battle entry");
@@ -399,6 +428,8 @@ static int pe_draw_rifle(void *ctx, void *user) {
          * Leave the prop hidden until the native battle attachment is ready. */
         return 1;
     }
+    /* Unarmed mode hides the field weapon prop while keeping battle and cutscene props untouched. */
+    if (!opera && pe_field_unarmed_context()) return 1;
     if (!opera && (!s_prepared || s_bank != pe_field_bank(pe_equipped(0)) || !pe_field_context() || !actor->header ||
         actor->header->part_count <= 0x12 || !pe_rifle_textures_ready())) return 0;
     RenderObjectEntity *rifle = opera ? &s_opera_rifle : &s_rifle;
@@ -422,8 +453,9 @@ static int pe_draw_rifle(void *ctx, void *user) {
 }
 
 void pe_field_weapon_register(const char *mod_id) {
-    pe_menu_register_toggle(PE_PAGE_MOVEMENT, "Visible field weapons",
-        "Show the equipped weapon model when its textures are available.", &s_enabled, NULL);
+    pe_menu_register_choice(PE_PAGE_MOVEMENT, "Visible field weapons",
+        "Off uses the stock prop, Equipped shows your weapon, Unarmed hides field weapons.",
+        &s_mode, s_mode_names, PE_FIELD_WEAPON_MODES);
     pe_hook_add(PE_HOOK_FIELD_WEAPON_POSE, pe_field_carry_pose, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_CUTSCENE_WEAPON_POSE, pe_opera_pose, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_FRAME, pe_prepare_rifle, NULL, PE_PRIORITY_NORMAL, mod_id);

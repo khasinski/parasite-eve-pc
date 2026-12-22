@@ -25,7 +25,7 @@ Keep each CUE file next to its BIN file. A CHD is a single file (its first track
 
 **HD backgrounds:** open **Escape → Mods → Background pack** to download or update the optional artwork.
 The game shows download progress and checks the files before installing. Use **2x or higher** in Graphics; the artwork applies immediately.
-You can also [download the pack manually](https://pe.polanka.ovh/). See [how to use the extracted pack](docs/MODS.md#using-a-manually-downloaded-hd-background-pack). Widescreen uses the artwork available for each room; some rooms still have black borders.
+For manual installation, download the pack from [the pack website](https://pe.polanka.ovh/) or [GameBanana](https://gamebanana.com/mods/751413), then follow the [manual setup instructions](docs/MODS.md#using-a-manually-downloaded-hd-background-pack). Widescreen uses the artwork available for each room; some rooms still have black borders.
 
 **Enter** is START and skips movies; in a story movie, START pauses it and asks whether to skip. View or change all bindings in **Escape → Controls**. Choose **Fast forward** there to assign a key or controller button: the game runs at 2x while it is held, or 3x or 4x with the arrows either side of the number (Left/Right on that row). **Fast-forward button: Toggle** makes each press switch the speed-up on or off instead. It is unbound until you choose a key or button, and keeps your VSync setting.
 The left stick provides analog movement. **Escape → Controls → Field run threshold** sets how far to push it before Aya runs (85% by default).
@@ -36,7 +36,9 @@ Saves imported on desktop in 0.17 or 0.17.1 into the stray `memory-cards/b/bu00`
 For portable storage, create an empty `portable.txt` beside the executable (beside the `.app` on macOS), or launch with `--portable`. Settings, memory cards, mods and downloaded backgrounds then use the `userdata` folder there. Downloaded background packs stay available when this folder is moved or renamed; older absolute pack paths are migrated automatically. Keep the application in a writable folder. An explicit `PE_CONFIG_HOME` takes precedence. Existing user saves remain in their original location; copy your preferences folder into `userdata` to move them.
 RecompLauncher stores settings, saves, mods, backgrounds and logs in its `recompdata` folder (`RECOMPLAUNCHER_DATA`). An explicit `PE_CONFIG_HOME` keeps its priority, and `--portable` still selects `userdata` for game data. If you used RecompLauncher before this update, copy the contents of your old preferences folder into `recompdata` before playing, including `memory-cards`, `quicksave_*.mcd` and `quicksave_*.pec`. Default old locations are `%APPDATA%\Parasite Eve` on Windows, `~/Library/Application Support/Parasite Eve` on macOS, `~/.config/parasite-eve` on Linux, or `userdata` beside a portable game. Copy older RecompLauncher save backups there by hand too. The old folder is left intact.
 
-The game ships with no translations. Put a `.pelang` language pack in the `lang` folder beside the game and start it: the first start that finds packs asks which language to use. To change it later, choose it under **F1 → Language** and restart. Language packs work with **All mods** off. Missing translations use the original text.
+**Language packs** are available in Simplified Chinese, Czech, French, German, Italian, and Spanish. [Download the community translations on GameBanana](https://gamebanana.com/mods/752330).
+
+Extract the `.pelang` file into the `lang` folder beside the game and start it. The first start that finds packs asks which language to use. To change it later, choose it under **F1 → Language** and restart. Language packs work with **All mods** off. Missing translations use the original text.
 
 Translators can try the [Simplified Chinese rendering pilot](localization/pilots/zh-Hans/README.md). It demonstrates Chinese fonts and dialogue; it is not a complete translation.
 

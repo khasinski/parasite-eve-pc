@@ -427,6 +427,47 @@ static void TestRecoverStray017Saves(void) {
 }
 #endif
 
+/* #379: a save imported before 0.17.3 came without its mod companion (.pe-ext/<save>.<gen>.pex), so
+ * the game called it unreadable. Each start copies missing companions of saves on the card from the
+ * legacy folder, even when the marker already lists the save; existing files are never replaced. */
+static void TestImportedSaveCompanions(void) {
+    char prefs[4096], root[4096], path[4400], current[4096];
+    char *cwd = SDL_GetCurrentDirectory();
+    SDL_strlcpy(prefs, host_options.user_file, sizeof(prefs));
+    TestCardRoot(root, sizeof(root), "companions");
+    snprintf(path, sizeof(path), "%s/bu00/BASLUS-006620000000B", root); TestSaveFixture(path, 0x42);
+    snprintf(path, sizeof(path), "%s/bu00/BASLUS-006620000000C", root); TestSaveFixture(path, 0x43);
+    assert(Host_InstallCardPaths(NULL));          /* imports both saves and lists them in the marker */
+
+    snprintf(path, sizeof(path), "%s/bu00/.pe-ext", root); assert(SDL_CreateDirectory(path));
+    snprintf(path, sizeof(path), "%s/bu00/.pe-ext/BASLUS-006620000000B.00000003.pex", root);
+    assert(SDL_SaveFile(path, "legacy-b", 8));
+    snprintf(path, sizeof(path), "%s/bu00/.pe-ext/BASLUS-006620000000C.00000001.pex", root);
+    assert(SDL_SaveFile(path, "legacy-c", 8));
+    snprintf(path, sizeof(path), "%s/bu00/.pe-ext/BASLUS-006620000000D.00000001.pex", root);
+    assert(SDL_SaveFile(path, "orphan", 6));       /* no such save on the card */
+    assert(!Host_CardPath(current, "bu00:*", sizeof(current)));
+    snprintf(path, sizeof(path), "%s.pe-ext", current); assert(SDL_CreateDirectory(path));
+    snprintf(path, sizeof(path), "%s.pe-ext/BASLUS-006620000000C.00000001.pex", current);
+    assert(SDL_SaveFile(path, "current", 7));
+
+    assert(Host_InstallCardPaths(NULL));
+    size_t size; char *data;
+    snprintf(path, sizeof(path), "%s.pe-ext/BASLUS-006620000000B.00000003.pex", current);
+    data = SDL_LoadFile(path, &size); assert(data && size == 8 && !memcmp(data, "legacy-b", 8)); SDL_free(data);
+    snprintf(path, sizeof(path), "%s.pe-ext/BASLUS-006620000000C.00000001.pex", current);
+    data = SDL_LoadFile(path, &size); assert(data && size == 7 && !memcmp(data, "current", 7)); SDL_free(data);
+    SDL_PathInfo info;
+    snprintf(path, sizeof(path), "%s.pe-ext/BASLUS-006620000000D.00000001.pex", current);
+    assert(!SDL_GetPathInfo(path, &info));
+
+    assert(!TestChdir(cwd));
+    SDL_free(cwd);
+    SDL_strlcpy(host_options.user_file, prefs, sizeof(host_options.user_file));
+    Psyz_AdjustPathCB(NULL);
+    puts("PASS: imported saves get their missing mod companions back, existing ones kept");
+}
+
 static void TestLateCardImport(void) {
     char *cwd = SDL_GetCurrentDirectory();
     char prefs[4096], root[4096], legacy[4200], current[4096], marker[4200];
@@ -1129,6 +1170,7 @@ int main(int argc, char **argv) {
     TestRecoverStray017Saves();
 #endif
     TestLateCardImport();
+    TestImportedSaveCompanions();
     TestOldCardMarker();
     snprintf(host_options.user_file, sizeof(host_options.user_file), "%s/preferences.toml", test_directory);
 
