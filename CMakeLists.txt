@@ -839,6 +839,11 @@ if(BUILD_TESTING)
             ${CMAKE_SOURCE_DIR}/tests/chinatown_interpolation.py $<TARGET_FILE:parasite-eve-pc>)
         set_tests_properties(original-game-chinatown-interpolation PROPERTIES SKIP_RETURN_CODE 77
             TIMEOUT 180 LABELS "game-assets;gpu")
+        # --skip-intro: the same title, without the publisher logo and the opening movie.
+        add_test(NAME original-game-skip-intro COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/skip_intro.py $<TARGET_FILE:parasite-eve-pc>)
+        set_tests_properties(original-game-skip-intro PROPERTIES SKIP_RETURN_CODE 77
+            TIMEOUT 600 LABELS "game-assets")
         # Mouse support on the disc: the title, dialogue, the name entry, the Triangle and battle menus.
         add_test(NAME original-game-mouse COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/mouse_game.py $<TARGET_FILE:parasite-eve-pc>

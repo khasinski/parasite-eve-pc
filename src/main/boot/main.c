@@ -194,6 +194,7 @@ static struct {
     unsigned speed_factor;
     /* 1: the speed binding switches the speed-up on and off instead of holding it */
     int speed_toggle;
+    int skip_intro; /* start at the title: no publisher logo, no opening movie */
     unsigned analog_run_threshold;
     /* 16 pad buttons, then speed hold and screenshot capture (unbound by default) */
     int keys[21];
@@ -1024,6 +1025,11 @@ static int Host_ParseOptionValue(const char *section, const char *key, char *val
             return 0;
         }
         host_options.speed_toggle = v;
+    } else if (!strcmp(section, "game") && !strcmp(key, "skip_intro")) {
+        if (v > 1) {
+            return 0;
+        }
+        host_options.skip_intro = v;
     } else if (!strcmp(section, "keyboard") || !strcmp(section, "controller")) {
         for (unsigned i = 0; i < HOST_BINDING_COUNT; ++i) {
             if (!strcmp(key, host_button_names[i])) {
@@ -1166,7 +1172,8 @@ static int Host_SaveOptions(void) {
         "volume = %u\n\n"
         "[game]\n"
         "speed = %u\n"
-        "speed_toggle = %s\n\n"
+        "speed_toggle = %s\n"
+        "skip_intro = %s\n\n"
         "[controls]\n"
         "field_run_threshold = %u\n\n"
         "[discs]\n"
@@ -1189,6 +1196,7 @@ static int Host_SaveOptions(void) {
         host_options.volume,
         host_options.speed_factor,
         host_options.speed_toggle ? "true" : "false",
+        host_options.skip_intro ? "true" : "false",
         host_options.analog_run_threshold
     );
     Host_WriteString(file, host_options.discs[0]);
@@ -1643,6 +1651,7 @@ static void Host_InitOptions(int enabled) {
     host_options.volume = 100;
     host_options.speed_factor = 2;
     host_options.speed_toggle = 0;
+    host_options.skip_intro = 0;
     host_options.analog_run_threshold = 85;
     host_options.screenshot_auto_upload = 1;
     host_options.screenshot_upload_url[0] = '\0';
@@ -5170,7 +5179,7 @@ static void Host_PrintHelp(const char *program_name) {
         "[--dynamic-lighting 0|1] [--effect-geometry-correction 0|1] "
         "[--headless | --headless-gpu] [--internal-resolution 1..8] [--frame-limit N] [--control-at N] "
         "[--dump-vram PATH] [--dump-frame PATH] [--dump-audio PATH] [--pad-at VBLANK:BUTTON_MASK ...] "
-        "[--test-crash-after N | --test-abort-after N] [--test-save-after N] [--test-ignore-hit-reactions]\n",
+        "[--test-crash-after N | --test-abort-after N] [--test-save-after N] [--test-ignore-hit-reactions] [--skip-intro]\n",
         program_name
     );
     printf("--download-backgrounds / --verify-backgrounds manage the optional HD pack without opening a window.\n");
@@ -5182,6 +5191,7 @@ static void Host_PrintHelp(const char *program_name) {
     printf("--game works like --disc for Disc 1 but keeps a saved Disc 2, so one launch argument is enough for a two-disc setup.\n");
     printf("Without --disc, opens a native multi-select CUE/BIN/CHD dialog. --choose-discs selects new images. ESC opens desktop settings.\n");
     printf("--setup opens the setup wizard (every settings page and the Mods menu) before the game starts, as on the first launch.\n");
+    printf("--skip-intro starts at the title, without the publisher logo and the opening movie, as Escape > Graphics > Skip intro does.\n");
     printf("--headless uses native-resolution software rendering; --headless-gpu keeps the actual GPU window hidden and supports internal scaling.\n");
     printf("--dump-frame writes the rendered display as RGB888 PPM at each control/terminal boundary.\n");
     printf("--dump-audio writes stereo 44100 Hz signed-16-bit little-endian PCM; requires headless and PSYZ_AUDIO_CLOCK=video.\n");
@@ -5418,6 +5428,8 @@ int main(int argc, char **argv) {
 #ifndef PE_PS5
         } else if (!strcmp(argv[arg], "--setup")) {
 #endif
+        } else if (!strcmp(argv[arg], "--skip-intro")) {
+            g_BootSkipIntro = 1;
         } else if (!strcmp(argv[arg], "--headless") || !strcmp(argv[arg], "--headless-gpu")) {
             if (headless_argument++) {
                 fprintf(stderr, "Duplicate or conflicting headless mode\n");
@@ -5764,6 +5776,7 @@ images_ready:;
         host_images = images;
         g_CdImageRequest = Host_RequestImage;
         g_BootMovieSkipConfirm = Host_ConfirmMovieSkip;
+        if (host_options.skip_intro) g_BootSkipIntro = 1;
         host_options.scale = internal_resolution;
         Host_HdInit();
         Host_InstallSettingsOverlay();
