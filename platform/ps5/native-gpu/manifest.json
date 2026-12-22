@@ -4218,7 +4218,7 @@
     },
     {
       "path": "mods/host/ui/pe_ui_gpu.c",
-      "sha256": "803bac5a9060f43e69a844a65c16e758a08b6a798eec06d433db8fb8f3372c8d"
+      "sha256": "79048e78b48e6b473fa3d92f6da4cf2c95ef2dcdac496869e087da9eaed9c4ac"
     },
     {
       "path": "mods/host/ui/pe_ui_ps5_cpu.c",
