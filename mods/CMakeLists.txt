@@ -820,7 +820,12 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST pe_enabled_mods)
     pe_feature_test(precinct ${PROJECT_SOURCE_DIR}/tests/pe_mod_precinct_test.c
         pe_qol/restored/pe_restored_patch.c
         pe_qol/restored/precinct/pe_restored_precinct_data.c)
-    target_include_directories(test-mod-precinct PRIVATE pe_qol/restored pe_qol/restored/precinct)
+    pe_feature_test(precinct-drill ${PROJECT_SOURCE_DIR}/tests/pe_mod_precinct_drill_test.c
+        pe_qol/restored/pe_restored_patch.c
+        pe_qol/restored/precinct/pe_restored_precinct_data.c)
+    foreach(target test-mod-precinct test-mod-precinct-drill)
+        target_include_directories(${target} PRIVATE pe_qol/restored pe_qol/restored/precinct)
+    endforeach()
 endif()
 if(BUILD_TESTING AND "pe_styles" IN_LIST PE_MOD_LIST)
     pe_feature_test(combat-styles ${PROJECT_SOURCE_DIR}/tests/pe_mod_combat_styles_test.c

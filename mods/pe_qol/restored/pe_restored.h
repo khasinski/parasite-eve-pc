@@ -2,7 +2,7 @@
  *
  * Adding a new cut-content restoration (e.g. cut rooms, cut dialogue, cut encounters):
  *   1. Create mods/pe_qol/restored/<feature>/ implementing a `PeRestoredModule`.
- *   2. Reuse the shared primitives below (atomic script patcher, 15-bit POLY_FT4 visual door,
+ *   2. Reuse the shared primitives below (atomic script patcher, doorway sparkle,
  *      examine hotspots, native PE1 textbox, and room transfer).
  *   3. Register the module in pe_restored.c — CMake picks up new .c files automatically, and
  *      the framework provides its F1 toggle, PE_JAPAN guard, and pe_mod_state namespace. */
@@ -47,10 +47,6 @@ typedef struct PeRestoredDoor {
     uint32_t from_var_room;
     int x, y, z;            /* trigger center in PE1 integer world units */
     int radius;             /* horizontal trigger radius */
-    int wall_x0, wall_z0;   /* left edge of visual door quad on wall */
-    int wall_x1, wall_z1;   /* right edge of visual door quad on wall */
-    int wall_y_top;         /* top Y of visual door quad (Y-up negative in PE1) */
-    int wall_y_bot;         /* bottom Y of visual door quad */
 } PeRestoredDoor;
 
 typedef struct PeRestoredExamine {
@@ -65,11 +61,9 @@ typedef struct PeRestoredExamine {
 const PeRestoredExamine *pe_restored_find_examine(const PeRestoredExamine *list, unsigned count,
                                                   int room, int x, int z);
 
-/* ---- Shared visual door (15-bit RGB5551 POLY_FT4, zero CLUT conflict) ---- */
+/* ---- Shared doorway sparkle (untextured, no VRAM) ---- */
 
-void pe_restored_door_upload(int alert_style);
-void pe_restored_door_draw(const PeRestoredDoor *door, void *ordering, int slot,
-                           int draw_door, int draw_sparkle, int alert_style);
+void pe_restored_door_sparkle(const PeRestoredDoor *door, void *ordering, int slot);
 
 /* ---- Shared native PE1 dialogue textbox & Yes/No prompt ---- */
 
