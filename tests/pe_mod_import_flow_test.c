@@ -315,6 +315,50 @@ static void test_enemy_sounds(const char *store) {
     }
 }
 
+static int file_has(const char *folder, const char *file, const char *text) {
+    char path[1300], buf[2048];
+    snprintf(path, sizeof path, "%s/%s", folder, file);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    buf[fread(buf, 1, sizeof buf - 1, f)] = 0;
+    fclose(f);
+    return !text || strstr(buf, text) != NULL;
+}
+
+/* A costume built by hand, as `module` builds them, is built again when its builder changes, and
+ * only then; one that was never built isn't made; a failed rebuild is tried again. */
+static void test_hand_rebuild(PeImportJob *j, const char *module, const char *asset, const char *name) {
+    const PeImpTarget *own = NULL;
+    for (int t = 0; t < pe_imp_targets(); t++) if (!strcmp(pe_imp_target(t)->module, module)) own = pe_imp_target(t);
+    PeImpAsset *a, found_asset;
+    int found = 0;
+    const int n = pe_imp_catalog_assets(j->store, "re2", &a);
+    for (int i = 0; i < n; i++) if (!strcmp(a[i].id, asset)) found_asset = a[i], found = 1;
+    free(a);
+    assert(own && found);
+    char folder[1100], why[200], now[64], old[64];
+    assert(!pe_imp_pack_folder(j->packs, &found_asset, own->variant_tag, folder, sizeof folder));
+    assert(!file_has(folder, "character.json", NULL));              /* the runs so far made none */
+    snprintf(now, sizeof now, "\"pe_import 1, %s %u\"", module, own->version);
+    snprintf(old, sizeof old, "pe_import 1, %s 1", module);
+    assert(!pe_imp_target_place(own, j->packs, &found_asset, old, folder, sizeof folder, why, sizeof why));
+
+    if (own->variant_tag) {
+        SDL_setenv_unsafe("PE_COSTUME_WIDTH", "nonsense", 1);          /* the build refuses */
+        pe_import_job_run(j);
+        assert(j->failed == 1 && j->built == 0 && file_has(folder, "character.json", old));
+        SDL_unsetenv_unsafe("PE_COSTUME_WIDTH");
+    }
+
+    pe_import_job_run(j);
+    assert(!j->failed && j->built == 1 && strstr(j->built_names, name));
+    assert(file_has(folder, "character.json", now) && file_has(folder, "model.bin", NULL));
+    pe_import_job_run(j);
+    assert(!j->failed && j->built == 0 && j->current == 5);
+    printf("%s from an older builder: built again, once\n", name);
+    remove_tree(folder);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     const char *test_dir = getenv("PE_TEST_DIR") ? getenv("PE_TEST_DIR") : ".";
@@ -346,7 +390,7 @@ int main(int argc, char **argv) {
     assert(pe_mod_pe_src_re1.init() == 0 && pe_mod_pe_src_re2.init() == 0 && pe_mod_pe_src_re3.init() == 0 && pe_mod_pe_src_dc1.init() == 0);
     extern void pe1_skin_packer_register(void);
     pe1_skin_packer_register();
-    assert(!pe_skin_target_register() && pe_imp_targets() == 1 && pe_imp_autos() == 21);   /* 15 costumes, and RE3 PC enemies: Nemesis, Zombie, Cerberus, Hunter, Giant Spider, Drain Deimos */
+    assert(!pe_skin_target_register() && pe_imp_targets() == 2 && pe_imp_autos() == 21);   /* skins + skins_own; 15 costumes, and RE3 PC enemies: Nemesis, Zombie, Cerberus, Hunter, Giant Spider, Drain Deimos */
     /* RE2's people among the enemies take the human rig (so Build by hand lists them), the other
      * archives' copies too; the one-bone Mayor's daughter and the monsters don't */
     assert(pe_imp_rig_for("re2:enemy/em48") && pe_imp_rig_for("re2:enemy/em40-cdemd1") && pe_imp_rig_for("re2:player/pl0e"));
@@ -399,6 +443,9 @@ int main(int argc, char **argv) {
            j.built, j.current, j.missing);
     assert(j.discs_read == 0 && j.unchanged == 1 && j.built == 0 && j.current == 5 && j.missing == 10 && !j.failed);
     assert(pe_packs_add_new(added, sizeof added) == 0);
+
+    test_hand_rebuild(&j, "skins_own", "re2:player/claire", "Claire (Resident Evil 2), own proportions");
+    test_hand_rebuild(&j, "skins", "re2:enemy/em51", "Claire (NPC) (Resident Evil 2)");   /* not one the importer makes itself */
 
     /* an added folder: the folder of games the disc came from (one game per subfolder, other
      * games' discs beside it). RE1, RE2 disc 1, RE3 and Dino Crisis are there, so Chris, Jill,

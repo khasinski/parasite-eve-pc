@@ -91,6 +91,7 @@ void pe_wardrobe_packer_register(const PeWardrobeSkinPacker *packer) {
         if (packer->target_game && *packer->target_game) s_packer.target_game = packer->target_game;
         if (packer->target_abi > 0) s_packer.target_abi = packer->target_abi;
         if (packer->pack_and_write) s_packer.pack_and_write = packer->pack_and_write;
+        s_packer.pack_and_write_with = packer->pack_and_write_with;
     }
     s_packer_registered = 1;
 }

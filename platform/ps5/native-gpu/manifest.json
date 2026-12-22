@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "a72891c9cc0a3a032f6e011e05f959d2000ea66b118b39dc869b3e71a7c80517"
+      "sha256": "1364eb57d0196252426304a9267379e984c77bf57370bf7987d704deade1fb36"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4110,7 +4110,7 @@
     },
     {
       "path": "mods/host/pe_model.c",
-      "sha256": "ef22b70e7378728cc9a7f537da2e22cc5e463eb002c8697610328c5b5e4933d8"
+      "sha256": "f8f28c4c7686656c71edfc8c78cb88189c04bb616a94a9f23cbe130ddfb0bbe1"
     },
     {
       "path": "mods/host/pe_model.h",
@@ -4574,7 +4574,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_packs.c",
-      "sha256": "0d054df73e032d00a9c3ba09cfbde8a58068436895f4662eb33b912d4d783ed7"
+      "sha256": "def90afa86f5217b35a81d2ceb6fb4bf8f8436d00b60a00f4ef9401a0100aa91"
     },
     {
       "path": "mods/pe_wardrobe/pe_profile_io.h",
@@ -4586,11 +4586,11 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.c",
-      "sha256": "04dbbe76cf193d29bbfb32ad0c34d314e3e1e9305b91cf2637fcf2b44cf6427f"
+      "sha256": "dbfdcf0e821820e30a6ec084035e7565942661c762aee528b25006859a42f986"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.h",
-      "sha256": "d961326c49adf2767531c3d4e8731328140a8a80775b8b8152098a067840c52f"
+      "sha256": "285f87c655df8196d6e845f145166e7926b41ddeeadaf2415aa2f0e31d2447c7"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_mod.c",
@@ -4634,15 +4634,15 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_build.h",
-      "sha256": "2bc4cab7f812ce0fea6beb09a95e90d5d5e338e9ab8aafe8c56376cbe03217a6"
+      "sha256": "9a8cf83fc6dc145c544d4327dfc38472cfa525dddc7cf556e537f25a4c0442b0"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_target.c",
-      "sha256": "ba34a9f2c7819409d2131bd85985435bcb6ea74325db3b123355ec9c0dfba2c8"
+      "sha256": "5676ec59ba29b3a894480b718e229ba771ad05f5e640b33933ef2a041adc156a"
     },
     {
       "path": "mods/pe_import/pe_import.c",
-      "sha256": "f5660c3d6d90660b68e806a78aae0223e916ff79bcdd432384260d97ca4250ed"
+      "sha256": "536a1065a1e4e960b460788e64d07d488f0ecc8cc9c3f0be95ff7f8cbae19b97"
     },
     {
       "path": "mods/pe_import/pe_import.h",
@@ -4686,7 +4686,7 @@
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1_emd.c",
-      "sha256": "aec4309f867c0d2a3b952cd78ebc9bf363ef7cf229733d14b656da018fde2bf3"
+      "sha256": "c179427ed3ebb16687f7d018443f2f4a1b9774da28724e25851123ad521bfbbe"
     },
     {
       "path": "mods/pe_src_re1/world/pe_src_re1_music.c",
@@ -4706,7 +4706,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_pld.c",
-      "sha256": "78be8682c123b7e6b5306ca22307e8ad96ab8ba350cb3e8e527272db6f1cfbb0"
+      "sha256": "75f345cf230734b8e20c8b19a6062d1f68781f1a1bb6cf8b4f1124a5a04c8591"
     },
     {
       "path": "mods/pe_src_re2/world/pe_src_re2_music.c",
@@ -4738,7 +4738,7 @@
     },
     {
       "path": "mods/pe_import/pe_import_job.c",
-      "sha256": "7b8ee12c92912d17ecead40c2673094d3f0baf485e75e243afa78cb47d11e14c"
+      "sha256": "01de93bf6be95d246a81d3ab4e79f3abc294c2e7ee38ebc1131d2bac712f0cf4"
     },
     {
       "path": "mods/pe_src_re1/world/pe_src_re1_rooms.c",
@@ -4898,7 +4898,7 @@
     },
     {
       "path": "mods/import/core/pe_imp.h",
-      "sha256": "62588bd7036c02597ed6144d48c53013ad933a65739b31ca1bb7d6aa939023a0"
+      "sha256": "3b9adfaac2046fbf96fb37435d428ccf16207a49fae293658703c858829ce879"
     },
     {
       "path": "mods/import/core/pe_imp_internal.h",
@@ -4986,11 +4986,11 @@
     },
     {
       "path": "mods/import/core/pe_imp_rig.h",
-      "sha256": "8a2eb21f6a03c17a1f5bfac45e413cd1c0077b98ecf5a0a7763f71774491b965"
+      "sha256": "83a013e5931c9cf100770fff320043cc025bb5435f207ff14a4fa9d34b4e6b68"
     },
     {
       "path": "mods/import/core/pe_imp_packs.c",
-      "sha256": "c36b0a5bcbe84c06b94c2e69eb6a5c99b337d11c12367267e295abdea356001d"
+      "sha256": "7fa09fcf7cad40017469347e4c2d79e9459a91e403ebe3ef33d7be5c42b71a1e"
     },
     {
       "path": "mods/import/world/pe_imp_mdec.c",
@@ -5234,15 +5234,15 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c",
-      "sha256": "61a481c1dfc7a91f46b0224ccab78ffa04997c4c760aeb1e3d1f66e866a60287"
+      "sha256": "67c5363992e98b63b85a3c58c048497a34626178d3ddab5e43cb12c750ee72a9"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
-      "sha256": "6f33e04cdffc8622f3ff9574afc9376654a9a5dd0a36672648257984528217ea"
+      "sha256": "e0411066d6b6bb6b4e7cacb584fb902c87418038f3b783f6317ab3b16cdc5e96"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h",
-      "sha256": "6d65ab47c9b01ec86f51ecfbc9839adcb35bd72e984ea195f341c5b582be74e8"
+      "sha256": "56d5b3b088eda812cc818067132d27784082b86e36f91d8cd87a06416f5ec42b"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c",
@@ -5258,15 +5258,15 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_quant.c",
-      "sha256": "0466ac7353e95fef2792b91f14e0e8c66288c6bbaa8e59200eef766c9bfb60a0"
+      "sha256": "cd594ab1d4b3aa6da7d63c7ac1b66dd9c207dc70923bc5c16a1cb6665b6191fd"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_quant.h",
-      "sha256": "b4a7c6731306dc2824c768c63ae41f75b014f6cfb90f285c2631287b8da2a85b"
+      "sha256": "0f2c9945da6234f55b115ec6475bdbae62a6ef24a5f0ace3c433d7fea89ac84f"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_game.c",
-      "sha256": "96649bdd2d2e7af14776203ca33b7418a4daae3f0011e5355c3786d50fa11a83"
+      "sha256": "71e7bbfd8f6649f1606b1bbc7da3a8bf3eff6e9217a46c8481e9cf13d4069284"
     },
     {
       "path": "mods/host/pe_chrysler_save.c",
@@ -5422,7 +5422,55 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_texture.h",
-      "sha256": "d73a5b34ec37495ae6a02c6a82b362cfe05d882eadc61a0385836f3b5f0fbaab"
+      "sha256": "99cf06824d08791179e3422b2537b40e7bc227767b7a58a585c7400eb8bd9eec"
+    },
+    {
+      "path": "mods/host/pe_skin_pages.h",
+      "sha256": "f66cb16deb38e07d99712c056055ff6c0e1a2e686630518d8deeabe5aaa22be8"
+    },
+    {
+      "path": "mods/import/core/pe_imp_recognise.c",
+      "sha256": "5bdd912256f6a6782654b2478d47528aaf852e5581401a83ca1bf8f9e9c73b60"
+    },
+    {
+      "path": "mods/import/core/pe_imp_recognise.h",
+      "sha256": "9ec4413b1c433897e3138d6474ebb77eeb06cc7dd66734dca040fec7246a670c"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_fit_check.c",
+      "sha256": "be4e4b38d34081c9fd455baabe50a1cd03782db2787dc5a013bcb76b880b66db"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_fit_check.h",
+      "sha256": "f0b54ae05e1e965814012e7409afe69a57d012562df4f11d3cd352045a391413"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_fit.h",
+      "sha256": "d5e2ff96cb08c27d13049e436f9be43ff6e7eb48fe12c6debbf0cbe78cec3887"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_place.c",
+      "sha256": "fda3c1a0025aaa9c1bdd2272acb3827e0f911328f37dfadbe550374cb43d23b9"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_limbs.c",
+      "sha256": "09014ddf94d74325bd6dd6100ce9a416aaabacf35cf45561f06305d018368832"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_joints.c",
+      "sha256": "ccbf68ac76e353123ed5e9cae2f0e720c75f1487af34e4d5035ded015b32a200"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_width.c",
+      "sha256": "c18cca2438fa58a1a04d9c8a58df604c5982b5495c5a5a8ddccf9522a1471f83"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_anim_check.c",
+      "sha256": "8dd00cb3c4c410b7dea6815a3fe15fa54d9e9424c81214bf895ce4e99a38fa80"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_anim_check.h",
+      "sha256": "01a41f4c7489a1469740a881d855e969affde7608dfb2a90500ef7e76205aaca"
     }
   ]
 }

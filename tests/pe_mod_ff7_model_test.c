@@ -11,6 +11,7 @@
  *             too, both built as costumes into pe-ff7-model-test/ (PE_TEST_FF7_SKINS: a packs folder
  *             to put them in, as the Wardrobe loads them) */
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,7 @@
 #include "pe_imp_internal.h"
 #include "pe_src_ff7.h"
 #ifdef PE_FF7_SKIN_BUILD
+#include "pe_costume_check.h"
 #include "pe_imp_pe.h"
 #include "pe_skin_build.h"
 #endif
@@ -98,6 +100,7 @@ static void wbits(BitW *w, int v, int n) {
         if ((unsigned)v >> i & 1) w->b[w->bit >> 3] |= (uint8_t)(0x80 >> (w->bit & 7));
 }
 
+static int s_twist;                    /* the chest turned this much over the hips, the head back by half */
 static uint32_t battle_fixture(int corrupt_layout) {
     memset(buf, 0, sizeof buf);
     at = 0;
@@ -146,6 +149,7 @@ static uint32_t battle_fixture(int corrupt_layout) {
         /* battle models face -x: their sides are along z, spread by turns about x */
         if (k == 13 || k == 18) r[0] = k == 13 ? 2048 + 200 : 2048 - 200;  /* legs down, apart */
         if (k == 4 || k == 9) r[0] = k == 4 ? 1024 : -1024;                /* shoulders out */
+        if (k == 1 || k == 2) r[2] = k == 1 ? s_twist : -s_twist / 2;
         for (int c = 0; c < 3; c++) wbits(&w, r[c], 12);
     }
     at += (w.bit + 7) / 8;
@@ -200,6 +204,35 @@ static void test_battle_tim(void) {
     size = battle_fixture(0);
     put32(tim + 8, settings - (tim + 8)), put16(tim + 8 + 8, 256), put16(tim + 8 + 10, 4);
     assert(ff7_battle_parse(buf, size, &m, why, sizeof why) == -1 && strstr(why, "no texture"));
+}
+
+/* Whether the head's textured faces, its eyes and mouth, look straight ahead of the hips: the cosine. */
+static double looks_ahead(const PeImpModel *m) {
+    const double hx = m->pos[5][0] - m->pos[2][0], hz = m->pos[5][2] - m->pos[2][2];
+    double x = 0, z = 0;
+    for (int k = 0; k < 2; k++)
+        for (uint32_t i = 0; i < (k ? m->part[8].quads : m->part[8].tris); i++) {
+            const PeImpFace *f = &(k ? m->part[8].quad : m->part[8].tri)[i];
+            if (f->page != PE_IMP_PAGE_COLOUR) x += f->n[0][0], z += f->n[0][2];
+        }
+    return fabs(x * hz - z * hx) / (hypot(x, z) * hypot(hx, hz));
+}
+
+/* A fighting stance is undone: chest, arms and head end up where they are with no twist. */
+static void test_battle_stance(void) {
+    PeImpModel straight, m;
+    char why[200] = "";
+    uint32_t size = battle_fixture(0);
+    assert(!ff7_battle_parse(buf, size, &straight, why, sizeof why));
+    for (s_twist = -800; s_twist <= 800; s_twist += 400) {
+        size = battle_fixture(0);
+        assert(!ff7_battle_parse(buf, size, &m, why, sizeof why));
+        for (int b = 0; b < 15; b++) for (int c = 0; c < 3; c++) assert(abs(m.pos[b][c] - straight.pos[b][c]) <= 3);
+        assert(looks_ahead(&m) > 0.99);
+        pe_imp_model_free(&m);
+    }
+    s_twist = 0;
+    pe_imp_model_free(&straight);
 }
 
 static void test_battle(void) {
@@ -330,6 +363,28 @@ static int normal_table(int16_t out[240][4]) {
 }
 #endif
 
+/* How much of the body's surface faces away from its inside, -1 to 1: below 0 it is inside out. */
+static double faces_out(const PeImpModel *m) {
+    double out = 0, all = 0;
+    for (uint32_t p = 0; p < m->parts; p++) {
+        double mid[3] = {0, 0, 0};
+        int n = 0;
+        for (int pass = 0; pass < 2; pass++)
+            for (uint32_t i = 0; i < m->part[p].tris + m->part[p].quads; i++) {
+                const int quad = i >= m->part[p].tris;
+                const PeImpFace *f = quad ? &m->part[p].quad[i - m->part[p].tris] : &m->part[p].tri[i];
+                double d = 0;
+                if (!pass) {
+                    for (int j = 0; j < 3 + quad; j++, n++) for (int c = 0; c < 3; c++) mid[c] += f->v[j][c];
+                    continue;
+                }
+                for (int c = 0; c < 3; c++) d += f->n[0][c] * (f->v[0][c] - mid[c] / n);
+                out += d, all += fabs(d);
+            }
+    }
+    return all > 0 ? out / all : 0;
+}
+
 static void disc(const char *cue) {
     const char *store = "pe-ff7-model-test/store";
     pe_imp_registry_reset();
@@ -367,6 +422,7 @@ static void disc(const char *cue) {
                 for (uint32_t t = 0; t < 64u * 32u; t++) eye += m.image[t] != 0;
                 assert(eye > 200 && m.pal[0][0] != 0);          /* the eyes drawn; colour 0 the skin */
             } else {                                            /* battle: no palette row left see-through */
+                assert(looks_ahead(&m) > 0.98);                 /* his stance undone */
                 for (uint32_t r = 0; r < m.pal_rows; r++) assert(m.pal[r][0] != 0);
             }
             pe_imp_model_free(&m);
@@ -408,6 +464,8 @@ static void disc(const char *cue) {
         printf("  %s: %s%s (height %d, %u faces, %u baked, %u pages)\n", ids[i], rc ? "not fitted: " : "fitted", rc ? why : "",
                (int)info.height, (unsigned)info.faces, (unsigned)info.baked_colour, (unsigned)info.pages);
         assert(!rc);
+        printf("    faces out %.2f\n", faces_out(&m));
+        assert(faces_out(&m) > 0.3);
 #ifdef PE_FF7_SKIN_BUILD
         if (pe) {
             PeSkinOut o;
@@ -418,7 +476,7 @@ static void disc(const char *cue) {
             snprintf(folder, sizeof folder, "%s/%s.ff7", packs && *packs ? packs : "pe-ff7-model-test/skins", name);
             int b = pe_skin_build(pe, &m, &g_ff7_human_rig, (const int16_t (*)[4])normals, NULL, &o, why, sizeof why);
             printf("    costume: %s%s\n", b ? "not built: " : "built", b ? why : "");
-            assert(!b);
+            assert(!b && costume_whole(&o));
             printf("    %d vertices, %d quads, %d triangles, %d texture groups -> %s\n", o.vertices, o.quads, o.tris, o.groups, folder);
             assert(!pe_imp_mkdirs(folder) && !pe_skin_write(&o, folder, why, sizeof why));
             pe_skin_files_free(&o);
@@ -433,6 +491,7 @@ int main(void) {
     test_bake();
     test_battle();
     test_battle_tim();
+    test_battle_stance();
     test_field();
     const char *cue = getenv("PE_TEST_FF7_DISC");
     if (cue && *cue) disc(cue);

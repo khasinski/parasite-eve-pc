@@ -232,9 +232,19 @@ const char g_re1_naming[] =
     " \"player/char11\": {\"id\": \"player/jill\", \"name\": \"Jill\"},"
     " \"player/char12\": {\"id\": \"player/barry\", \"name\": \"Barry\"},"
     " \"player/char13\": {\"id\": \"player/rebecca\", \"name\": \"Rebecca\"},"
-    /* NPCs and outfits, named by BioRand's character IDs and by sight (2026-11-18). Left as
-     * proposed: EM1020-23 and EM102A-2D (the team again, as NPCs), EM1029 (Kenneth with empty
-     * hands), EM102E (Wesker's second model). */
+    /* NPCs and outfits, named by BioRand's character IDs and by sight (2026-11-18). Named
+     * only, their ids kept as proposed: EM1020-23 and EM102A-2D (the team again, as NPCs), EM1029
+     * (Kenneth with empty hands), EM102E (Wesker's second model). */
+    " \"player/em1020\": {\"name\": \"Chris (NPC)\"},"
+    " \"player/em1021\": {\"name\": \"Jill (NPC)\"},"
+    " \"player/em1022\": {\"name\": \"Barry (NPC)\"},"
+    " \"player/em1023\": {\"name\": \"Rebecca (NPC)\"},"
+    " \"player/em1029\": {\"name\": \"Kenneth (empty hands)\"},"
+    " \"player/em102a\": {\"name\": \"Barry (wounded)\"},"
+    " \"player/em102b\": {\"name\": \"Barry (NPC 2)\"},"
+    " \"player/em102c\": {\"name\": \"Rebecca (NPC 2)\"},"
+    " \"player/em102d\": {\"name\": \"Barry (NPC 3)\"},"
+    " \"player/em102e\": {\"name\": \"Wesker (2)\"},"
     " \"player/em1024\": {\"id\": \"player/wesker\", \"name\": \"Wesker\"},"
     " \"player/em1025\": {\"id\": \"player/kenneth\", \"name\": \"Kenneth\"},"
     " \"player/em1026\": {\"id\": \"player/forrest\", \"name\": \"Forrest\"},"

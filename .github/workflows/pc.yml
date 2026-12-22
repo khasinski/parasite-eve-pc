@@ -87,7 +87,7 @@ jobs:
           cmake -S . -B build-model-import -G Ninja -DBUILD_TESTING=ON -DPE_MODS=ON -DPE_IMPORT_WORLD=OFF -DPE_DESKTOP_MOD_DOWNLOADS=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build-model-import --parallel 4
           ./build-model-import/parasite-eve-pc --help
-          ctest --test-dir build-model-import --output-on-failure --no-tests=error -R "^mod-(re-portability-guard|import|ff7-model|ff8|fit|weapon-view|enemy-pack|enemy-build|enemy-guess|skin-bounds|wardrobe-menu|wardrobe-port|collection|model)$"
+          ctest --test-dir build-model-import --output-on-failure --no-tests=error -R "^mod-(re-portability-guard|import|ff7-model|ff8|fit|fit-check|recognise|skin-variant|weapon-view|enemy-pack|enemy-build|enemy-guess|skin-bounds|wardrobe-menu|wardrobe-port|collection|model)$"
 
   linux:
     name: linux-${{ matrix.arch }}

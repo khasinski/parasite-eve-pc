@@ -509,6 +509,7 @@ def full_legs(src, dst, mp):
 
 DRESS_IMAGES = {31: 18, 23: 19}           # dress skeleton part count -> its bundle
 FEET_SKIN = (24, 28)
+ROW_LEAST = 300           # the shortest row the loader takes: one frame on the 23-part long dress
 
 
 def dress_feet(md_new, idle):
@@ -531,7 +532,7 @@ def sole(md, tr, ang, parts):
     return max(W[i][1] for p in parts for i in range(md['ptab'][p][0], md['ptab'][p][0] + md['ptab'][p][1]) if W[i])
 
 
-def dress_row(data, md_new, idle):
+def dress_row(data, aya_md, md_new, idle):
     """A dress-skeleton row retargeted (as B.retarget_row) with the root dropped each frame so the
     skin's soles sit where the dress model's do (heels on the floor, or the car floor when seated);
     the drop is held to [-10, 40]. None for other rows."""
@@ -539,7 +540,7 @@ def dress_row(data, md_new, idle):
     if parts not in DRESS_IMAGES or parts not in B.ALT_SOURCES: return None
     src, mp, corr = B.ALT_SOURCES[parts]
     feet_src = [mp[p] for p in FEET_SKIN if p in mp]
-    straight = T.straight_parts(md_new)
+    straight = T.straight_parts(aya_md)
     trs, angs, drops = [], [], []
     for f in range(max(1, data[2])):
         tr, ang = R.anim_frame_at(data, 0, f)
@@ -555,25 +556,26 @@ def dress_row(data, md_new, idle):
 
 def write_rooms(path, aya, md_new):
     """rooms.bin with the rooms' and dress bundles' rows for Aya's 31- and 23-part skeletons
-    retargeted to the 29-part one (29-part rows are left out: the game's own already fit)."""
+    retargeted to the 29-part one (29-part rows are left out: the game's own already fit).
+    The joints are read off Aya's own mesh, not the costume's: that has her bones but not her
+    vertices, and a thin or bulky arm could pass for another joint, its hand coming out twisted."""
     idle = aya['idle']
-    B.alt_sources(md_new, idle)
-    for src, mp, corr in B.ALT_SOURCES.values(): full_legs(src, md_new, mp)
+    B.alt_sources(aya['md'], idle)
+    for src, mp, corr in B.ALT_SOURCES.values(): full_legs(src, aya['md'], mp)
     dress_feet(md_new, idle)
     rows = {fp: d for fp, d in B.room_player_rows().items() if d[1] + 1 != md_new['parts']}
     # The evening (image 18) and Day 1 long dress (19) bundles' own rows: the skin's model.bin only
     # covers the jacket's slots, so the long dress's 29-34 would play on the 29-part skin as they are.
-    # Rows shorter than B.FP_BYTES can't be matched (the loader holds the skin's idle pose for them).
     for img in (18, 19):
         for d, s in aya_rows(R.image_blob(img)):
-            if d[1] + 1 != md_new['parts'] and len(d) >= B.FP_BYTES: rows.setdefault(B.fingerprint(d), d)
+            if d[1] + 1 != md_new['parts'] and len(d) >= ROW_LEAST: rows.setdefault(B.fingerprint(d), d)
     mp = T.semantic_mapping(aya['md'], md_new)
     corr = T.shoulder_deltas(aya['md'], md_new, mp, idle, idle)
     items = sorted(rows.items())
     body = bytearray(); table = []
     head = 8 + 12 * len(items)
     for fp, data in items:                  # B.write_room_rows, with dress rows grounded
-        out = dress_row(data, md_new, idle) or B.retarget_row(data, 0, aya['md'], md_new, mp, idle, corr, 1.0)
+        out = dress_row(data, aya['md'], md_new, idle) or B.retarget_row(data, 0, aya['md'], md_new, mp, idle, corr, 1.0)
         table.append((fp, head + len(body), len(out))); body += out
         while len(body) % 4: body.append(0)
     open(path, 'wb').write(b'PERR' + struct.pack('<I', len(items)) +
