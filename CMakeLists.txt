@@ -1527,10 +1527,12 @@ if(BUILD_TESTING)
             --filter=gpu::widescreen_hd_extension_is_display_only)
         add_test(NAME original-gpu-hd-layer-edges COMMAND test-psyz-interpolation
             --filter=gpu::hd_room_layers_keep_shared_cutout_edges_opaque)
-        set_tests_properties(original-gpu-hd-layer-edges PROPERTIES
+        add_test(NAME original-gpu-hd-widescreen-hairlines COMMAND test-psyz-interpolation
+            --filter=gpu::hd_room_layers_have_no_hairlines_on_a_widescreen_grid)
+        set_tests_properties(original-gpu-hd-layer-edges original-gpu-hd-widescreen-hairlines PROPERTIES
             FAIL_REGULAR_EXPRESSION "ztest: 0 passed|[1-9][0-9]* skipped")
         set_tests_properties(original-gpu-hd-coverage original-gpu-hd-reference original-gpu-hd-extension
-            original-gpu-hd-layer-edges PROPERTIES
+            original-gpu-hd-layer-edges original-gpu-hd-widescreen-hairlines PROPERTIES
             TIMEOUT 90 LABELS "gpu"
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/third_party/psyz/psyz/tests"
             SKIP_REGULAR_EXPRESSION "requires SDL GPU"
