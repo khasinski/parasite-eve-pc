@@ -2998,7 +2998,7 @@
     },
     {
       "path": "include/pe1/inventory_queries.h",
-      "sha256": "49b0293e805df9e15122dfdfcb17de9b72804b20a0e2bbc9081142cf5dbf3a6e"
+      "sha256": "876bc37a19e1693e1fe8b728e11120706b54d263742fd590266861ea3ea70e5c"
     },
     {
       "path": "include/pe1/inventory_runtime_types.h",
@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "6b5738ce922772b315457877ac3fa98fc395a19cd4fe92fbcdfa7aae2d41a518"
+      "sha256": "8ee3f37d8f0aa6c832778b7a66257667b4f3ecf2ee5ad96c20b7ce7bdcd84526"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -3986,7 +3986,7 @@
     },
     {
       "path": "mods/host/pe_equip_sync.c",
-      "sha256": "f839db26b9b41f34039fc575058c4473753bc666be3fe16649ad1a3c8bcc9e98"
+      "sha256": "6e0a9ecdd19b60a4ca16cf660c80d2488c97b395d8fa6b793510dd6ce49ade5e"
     },
     {
       "path": "mods/host/pe_extension_store.c",
@@ -4610,7 +4610,7 @@
     },
     {
       "path": "src/main/item/active_list.c",
-      "sha256": "f975623f3e502e1763ac90c992a130921b7c5cd3801fc9a9724afb5c8e62270b"
+      "sha256": "b32a7bb9dfc783cfb0a001a950f96e0d10c6cb9bea9348419d8cee5879553df4"
     },
     {
       "path": "src/main/item/armor_capacity.c",

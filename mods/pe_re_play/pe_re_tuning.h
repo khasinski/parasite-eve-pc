@@ -48,6 +48,10 @@ typedef struct PeReCombatTuning {
     /* Carry cap per ammo type, in the game's own case slots: the game pack's stack_max (RE2's Item_max, one
      * case slot's worth) times this. 0: no cap but PE's own 999 (a game or profile that gives none). */
     uint8_t ammo_cap_slots;
+    /* RE-Play's one melee weapon (inventory doc 13.3): its base Attack in this preset. It sits in a slot of its
+     * own outside the bag and grows only with the player's level and BP. 0: no such weapon, the host's own
+     * melee weapons stay as they are (a game or profile that gives none). */
+    uint8_t melee_attack;
     uint16_t attack_gap_ticks;                  /* 60Hz global gap between foe attacks (0 = rule default) */
     uint16_t boss_headshot_cap_pct;             /* cap on headshot bonus portion for bosses (e.g. 65%) */
     PeReHeadshotRule headshot[PE_RE_WCLASS_COUNT];

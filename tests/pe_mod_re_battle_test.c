@@ -5,6 +5,7 @@
 
 #include "pe_re_battle.h"
 #include "pe_re_tuning.h"
+#include "pe_re_melee.h"
 #include "pe_imp_enemy.h"
 #include "pe_crowd.h"
 #include "re_encounter_rooms.h"
@@ -678,6 +679,33 @@ static void test_boss_riders(void) {
     free(s.logic);
 }
 
+/* The one melee weapon in a slot of its own (inventory doc 13.3): Attack per preset from the game's pack, an
+ * extra bag slot while carried, made when none, the first one kept, and only it locked. */
+static void test_melee_slot(void) {
+    const int saved = pe_re_tuning_get_preset();
+    const int want[PE_RE_TUNING_PRESETS] = {22, 22, 18};   /* the sim's club 22 x baton_scale 1.0, 1.0, 0.8 */
+    for (int p = 0; p < PE_RE_TUNING_PRESETS; p++) {
+        pe_re_tuning_set_preset(p);
+        CHECK(pe_re_melee_attack("re2") == want[p]);
+        CHECK(pe_re_tuning_for("re2", p)->melee_attack == want[p]);
+    }
+    pe_re_tuning_set_preset(PE_RE_TUNING_PE_RPG);
+    const uint8_t none[4] = {0, 0, 0, 0}, two[4] = {0, 1, 0, 1};
+    PeReMeleePlan plan = pe_re_melee_plan("re2", none, 4);
+    CHECK(plan.action == PE_RE_MELEE_MAKE && plan.at == -1 && plan.attack == 22 && plan.extra_slots == 1);
+    CHECK(!pe_re_melee_locked(&plan, 0));
+    plan = pe_re_melee_plan("re2", NULL, 0);                 /* an empty bag still gets one */
+    CHECK(plan.action == PE_RE_MELEE_MAKE && plan.extra_slots == 1);
+    plan = pe_re_melee_plan("re2", two, 4);                  /* the first is the slot's; the other is an item */
+    CHECK(plan.action == PE_RE_MELEE_KEEP && plan.at == 1 && plan.extra_slots == 1);
+    CHECK(pe_re_melee_locked(&plan, 1) && !pe_re_melee_locked(&plan, 3) && !pe_re_melee_locked(&plan, -1));
+    plan = pe_re_melee_plan("re3", two, 4);                  /* a game with no melee slot changes nothing */
+    CHECK(plan.action == PE_RE_MELEE_OFF && plan.at == -1 && plan.attack == 0 && plan.extra_slots == 0);
+    CHECK(!pe_re_melee_locked(&plan, 1) && !pe_re_melee_locked(NULL, 1));
+    CHECK(pe_re_melee_attack(NULL) == 0);
+    pe_re_tuning_set_preset(saved);
+}
+
 static void test_combat_tuning(void) {
     const int saved = pe_re_tuning_get_preset();
     CHECK(pe_re_tuning_preset_count() == PE_RE_TUNING_PRESETS);
@@ -756,6 +784,7 @@ int main(void) {
     test_boss_rules();
     test_boss_riders();
     test_combat_tuning();
+    test_melee_slot();
     puts("RE battle T1-T4, T6-T11 and combat tuning passed");
     return 0;
 }

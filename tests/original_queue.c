@@ -478,6 +478,14 @@ int main(void)
            g_InvItemPtr!=g_AyaInventoryItems || g_InvSlotLimit!=(int)limit ||
            task.current.script!=script+8 || task.flags!=0x10) return 48;
     }
+    /* Port addition: g_InvExtraSlotCount (a mod's melee slot) widens the bag through Inv_GetBonusSlotCount, so
+     * the limit and every capacity check agree; 0 leaves the game's own numbers. */
+    g_AyaSaveState.inventory_slot_count=10;g_InvBonusSlotCount=0;g_InvExtraSlotCount=1;
+    if(Inv_GetBonusSlotCount()!=1 || Inv_GetAyaSlotLimit()!=11) return 59;
+    g_InvBonusSlotCount=2;
+    if(Inv_GetBonusSlotCount()!=3 || Inv_GetAyaSlotLimit()!=13) return 59;
+    g_InvExtraSlotCount=0;g_InvBonusSlotCount=0;
+    if(Inv_GetBonusSlotCount()!=0 || Inv_GetAyaSlotLimit()!=10) return 59;
     {
         u16 entries[32]={0};FieldActor owner={.script_base=(u8 *)entries};
         u32 script[]={227|(2u<<13),0,3,0x10003,32,0};

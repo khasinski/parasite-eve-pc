@@ -4,6 +4,7 @@
 #include "pe_re_stage.h"
 #include "pe_re_gear.h"
 #include "../../pe_re_game_pack.h"
+#include "../../pe_re_melee.h"
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "re_play_api.h"
@@ -168,8 +169,76 @@ static void unmount(void) {
     if (restore_native) equip(native_weapon);
 }
 
+/* ---- the melee slot (pe_re_melee.h): one baton on a PE club, outside the bag ---- */
+#define MELEE_KIND 8                       /* PE1's club records (its battle files 30 + 8) */
+#define MELEE_BASE ITEM_CLUB_3             /* the baton is built on a mid PE club; its Attack is the preset's */
+static PeReMeleePlan melee_plan;           /* this frame's, for the guard */
+static int melee_made;                     /* the value of the baton this session made, 0 */
+
+static int find_fallback_weapon(int exclude_value);
+
+static int melee_record(int value) {
+    if (value < 0x100 || value >= 0x180) return 0;
+    const ItemDataRecord *r = &g_InventoryRuntime.equipment[value - 0x100];
+    return r->iconId && r->kind == MELEE_KIND;
+}
+
+static void melee_extra_slots(int n) {
+    if (g_InvExtraSlotCount == n) return;
+    g_InvExtraSlotCount = n;
+    if (g_InvItemPtr == g_AyaInventoryItems) g_InvSlotLimit = Inv_GetAyaSlotLimit();
+}
+
+/* Each free-field frame: the baton carried, in its own slot, at the preset's Attack. */
+static void melee_keep(void) {
+    uint8_t melee[50] = {0};
+    const int limit = Inv_GetAyaSlotLimit() < 50 ? Inv_GetAyaSlotLimit() : 50;
+    for (int i = 0; i < limit; i++) melee[i] = (uint8_t)melee_record(g_AyaInventoryItems[i]);
+    melee_plan = pe_re_melee_plan(game_id, melee, (unsigned)limit);
+    melee_extra_slots(melee_plan.extra_slots);
+    if (melee_plan.action == PE_RE_MELEE_MAKE) {
+        const int override = Inv_IsActiveListOverrideSelected();
+        Inv_SelectActiveList(0);
+        ItemDataRecord *record = Inv_FindSlotByIndex(MELEE_BASE);
+        Inv_SelectActiveList(override);
+        if (!record) return;               /* no free record: try again next frame */
+        melee_made = 0x100 + (int)(record - g_InventoryRuntime.equipment);
+        for (int i = 0; i < 50; i++)
+            if (g_AyaInventoryItems[i] == melee_made) melee_plan.action = PE_RE_MELEE_KEEP, melee_plan.at = i;
+        pe_mod_log("pe_re_play", "melee: baton made, Attack %d", melee_plan.attack);
+    }
+    if (melee_plan.action != PE_RE_MELEE_KEEP) return;
+    ItemDataRecord *record = &g_InventoryRuntime.equipment[g_AyaInventoryItems[melee_plan.at] - 0x100];
+    if (record->baseStats[0] == melee_plan.attack) return;
+    record->baseStats[0] = (u8)melee_plan.attack;   /* the preset's; BP stays in bonusStats */
+    Inv_RecalcSlotStats();
+    Inv_BuildWeaponList(0, &g_SavedBattleStateTail.weapon);
+}
+
+/* A session that ends with the inventory kept takes back the baton it made, and the slot. */
+static void melee_unload(int inventory_replaced) {
+    if (!inventory_replaced && melee_made && melee_record(melee_made)) {
+        const int fallback = selected() == melee_made ? find_fallback_weapon(melee_made) : 0;
+        if (selected() != melee_made || fallback) {   /* never leave her empty-handed: keep it then */
+            if (fallback) equip(fallback);
+            for (int j = 0; j < 50; j++) if (g_AyaInventoryItems[j] == melee_made) g_AyaInventoryItems[j] = 0;
+            memset(&g_InventoryRuntime.equipment[melee_made - 0x100], 0, sizeof(ItemDataRecord));
+        }
+    }
+    melee_made = 0;
+    melee_plan = (PeReMeleePlan){PE_RE_MELEE_OFF, -1, 0, 0};
+    melee_extra_slots(0);
+}
+
+static int melee_locked(int value) {
+    for (int i = 0; value && i < 50; i++)
+        if (g_AyaInventoryItems[i] == value && pe_re_melee_locked(&melee_plan, i)) return 1;
+    return 0;
+}
+
 void pe_re_weapon_unload(int inventory_replaced) {
     if (progress && !inventory_replaced) unmount();
+    melee_unload(inventory_replaced);
     memset(mounted, 0, sizeof mounted);
     unheld_over = emptied = 0;
     progress = NULL;
@@ -307,6 +376,7 @@ void pe_re_weapon_loadout(const char *game, PeReProgress *state) {
         sync();
     }
     restore();
+    melee_keep();
 }
 
 int pe_re_weapon_pickup(const char *game, uint16_t item, unsigned count) {
@@ -429,7 +499,7 @@ static int is_mounted(int value) {
 static int guard_equipment(void *ctx, void *user) {
     (void)user;
     const PeHookEquipmentGuard *guard = ctx;
-    if (guard->kind == 0 || guard->kind == 3) return is_mounted(guard->value);
+    if (guard->kind == 0 || guard->kind == 3) return is_mounted(guard->value) || melee_locked(guard->value);
     if (guard->kind == 1)
         for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++)
             if (mounted[i] && guard->record == &g_InventoryRuntime.equipment[mounted[i] - 0x100]) return 1;

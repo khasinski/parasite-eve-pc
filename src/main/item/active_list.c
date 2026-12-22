@@ -1413,9 +1413,10 @@ int Inv_IsActiveListOverrideSelected(void) {
 s16 *g_InvItemPtr;
 s32 g_InvSlotLimit;
 int g_InvBonusSlotCount;
+int g_InvExtraSlotCount;   /* port addition, see inventory_queries.h */
 
 int Inv_GetBonusSlotCount(void) {
-    return g_InvBonusSlotCount;
+    return g_InvBonusSlotCount + g_InvExtraSlotCount;
 }
 
 void Inv_SetAyaSlotCount(int count) {

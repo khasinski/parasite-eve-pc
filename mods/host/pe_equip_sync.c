@@ -71,7 +71,7 @@ static void pe_rebuild(void) {
 /* Items past the bag (overflow) into its empty slots; the overflow is what is still left past it. */
 static void pe_bag_overflow_settle(void) {
     s16 *bag = g_AyaSaveState.inventory_items;
-    int size = g_AyaSaveState.inventory_slot_count + g_InvBonusSlotCount, top = 50, hole;
+    int size = g_AyaSaveState.inventory_slot_count + Inv_GetBonusSlotCount(), top = 50, hole;   /* extra slots too */
     if (size > 50) size = 50;
     while (top > size && !bag[top - 1]) --top;
     for (hole = 0; top > size && hole < size; ++hole) {

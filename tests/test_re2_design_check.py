@@ -50,6 +50,16 @@ class Cap(unittest.TestCase):
         for kind, item in ids.items():
             self.assertEqual(item_max[item], d.RE2_ITEM_MAX[kind], kind)
 
+    def test_sim_baton_matches_the_game(self):
+        # pe_re_tuning_re2.c melee_attack is the sim's club Attack times baton_scale, preset by preset
+        import re
+        tuning = pc.TUNING_C.read_text(encoding="utf-8")
+        attack = {m.group(1): int(re.search(r"\.melee_attack = (\d+)", m.group(2)).group(1))
+                  for m in re.finditer(r'\.preset = "([^"]+)"(.*?)(?=\.preset = "|\Z)', tuning, re.S)}
+        club = next(w for w in d.sim.WEAPONS if w.ammo_type == "none")
+        for name, design in d.DESIGNS.items():
+            self.assertEqual(attack[name], max(1, round(club.base_atk * design.baton_scale)), name)
+
     def test_pickup_over_the_cap_stays_behind_whole(self):
         ammo, bank = {"handgun": 245}, {}
         self.assertEqual(d.add_ammo(ammo, bank, "handgun", 15, 250), 0)
