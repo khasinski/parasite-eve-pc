@@ -445,3 +445,17 @@ int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) 
     }
     return 0;
 }
+
+int pe_enemy_pack_height(const PeEnemyPack *pack) {
+    const int clip = pack->role[PE_ANIM_IDLE] >= 0 ? pack->role[PE_ANIM_IDLE] : pack->role[PE_ANIM_WALK];
+    int16_t (*posed)[3] = malloc((size_t)(pack->vertices > 0 ? pack->vertices : 1) * sizeof *posed);
+    int top = 0;
+    if (posed && !pe_enemy_pose(pack, clip, 0, posed))
+        for (int i = 0; i < pack->vertices; i++)
+            if (-posed[i][1] > top) top = -posed[i][1];
+    free(posed);
+    const int rest = top <= 50;                            /* no clip, or it is under the floor there */
+    for (int i = 0; rest && i < pack->vertices; i++)
+        if (-pack->vertex[i].y > top) top = -pack->vertex[i].y;
+    return top > 50 ? top : 500;
+}

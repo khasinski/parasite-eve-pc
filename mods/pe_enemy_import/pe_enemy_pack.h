@@ -109,6 +109,10 @@ double pe_enemy_attack_advance(const PeEnemyPack *pack, int attack);
 /* Every vertex posed for frame `frame` of anim `anim` (clamped to its last frame), into out
  * (pack->vertices entries, model frame: floor y 0). Returns 0, -1 for a bad anim. */
 int pe_enemy_pose(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3]);
+/* How far the body stands above the floor: its idle (else walk) clip's first frame, since a crawling or
+ * flying body's rest pose can stand far taller or lie below the floor; else its rest pose. 500 when
+ * neither shows any. */
+int pe_enemy_pack_height(const PeEnemyPack *pack);
 /* Where bone `bone` sits (its joint, model frame) at frame `frame` of anim `anim`: 0, or -1. */
 int pe_enemy_bone_at(const PeEnemyPack *pack, int anim, int frame, int bone, double out[3]);
 /* The point `local` (in the bone's own axes, pack units) of bone `bone` in clip `anim` at `frame`, in

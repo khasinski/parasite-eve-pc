@@ -146,6 +146,15 @@ static void test_good(void) {
     assert(near(out[1][0], 0) && near(out[1][1], -150) && near(out[1][2], -10));
     assert(near(out[2][0], 5) && near(out[2][1], -150) && near(out[2][2], -5));
     assert(out[0][0] == 0 && out[0][1] == -100 && out[3][1] == 0);
+    /* its height: the idle clip's, else the rest pose's, else a plain 500 */
+    {
+        PeEnemyPack q = p;
+        assert(pe_enemy_pack_height(&p) == 150);
+        q.role[PE_ANIM_IDLE] = -1, q.role[PE_ANIM_WALK] = -1;
+        assert(pe_enemy_pack_height(&q) == 150);           /* no clip: the rest pose */
+        q.vertices = 0;
+        assert(pe_enemy_pack_height(&q) == 500);           /* nothing to measure */
+    }
     /* a point out along the child's own x turns with it (where a source reaches out from a part) */
     {
         const double local[3] = {10, 0, 0}, none[3] = {0, 0, 0};

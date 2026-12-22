@@ -547,13 +547,6 @@ int pe_enemy_battle_pack_path(int choice, char *out, size_t size) {
     return written < 0 || (size_t)written >= size ? -1 : 0;
 }
 
-static int pe_pack_height(const PeEnemyPack *pack) {
-    int top = 0;
-    for (int i = 0; i < pack->vertices; i++)
-        if (-pack->vertex[i].y > top) top = -pack->vertex[i].y;
-    return top > 50 ? top : 500;
-}
-
 /* ---- its texture ----
  * One 8-bit picture and its palettes per pack, shared by every foe made from it. The manager lets go
  * of it when the battle ends, the room changes or a save loads; a foe still drawn then asks again. */
@@ -607,7 +600,7 @@ static PeBattlePack *pe_load(const char *dir) {
         return NULL;
     }
     snprintf(resource->path, sizeof resource->path, "%s", dir);
-    resource->height = pe_pack_height(pack);
+    resource->height = pe_enemy_pack_height(pack);
     resource->next = NULL;
     resource->texture = (PeTexHold){0};
     resource->refused = 0;
@@ -625,7 +618,7 @@ int pe_enemy_battle_preview(PeEnemyPack *pack) {
     PeBattlePack *resource = &s_resources[s_resource_count++];
     resource->pack = *pack;
     resource->path[0] = 0;
-    resource->height = pe_pack_height(pack);
+    resource->height = pe_enemy_pack_height(pack);
     resource->next = NULL;
     resource->texture = (PeTexHold){0};
     resource->refused = 0;
