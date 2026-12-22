@@ -22,6 +22,7 @@
 #include "pe_re_feedback.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
+#include "pe_re_skip.h"
 #include "pe_re_tex_slots.h"
 #include "pe_re_title.h"
 #include "pe_src_re2.h"
@@ -3851,13 +3852,13 @@ static void test_part_commands(void) {
     CHECK(run.works[6][PE_RE_MEMBER_ID] == 0x1f);
     pe_re_scd_exec(logic, &run, 2, 2);
     pe_re_scd_tick(logic, &flags, NULL, &run);
-    const PeRePartCommand *burst = &run.enemy_parts[4][12], *fall = &run.enemy_parts[4][13];
+    const PeRePartCommand *burst = &run.parts[2 + 4][12], *fall = &run.parts[2 + 4][13];
     CHECK(burst->action == PE_RE_PART_BURST && burst->heading == 0x353 && burst->speed == 100);
     CHECK(burst->rgb[0] == 64 && burst->rgb[1] == 16 && burst->rgb[2] == 16);
     CHECK(burst->drag == 10 && burst->vertical_speed == 0 && burst->gravity == 20);
     CHECK(fall->action == PE_RE_PART_FALL && fall->heading == 0x353 && fall->speed == 200);
     CHECK(fall->gravity == 20 && fall->spin[0] == 0 && fall->spin[1] == 0 && fall->spin[2] == 0);
-    CHECK(run.enemy_parts[0][12].action == PE_RE_PART_ATTACHED);
+    CHECK(run.parts[2][12].action == PE_RE_PART_ATTACHED);
     {
         PeRePartFx fx[PE_RE_PART_FX_MAX];
         CHECK(pe_re_scd_part_fx(&run, fx, PE_RE_PART_FX_MAX) == 2);
@@ -3878,6 +3879,80 @@ static void test_part_commands(void) {
         CHECK(pe_re_scd_part_fx(&run, fx, PE_RE_PART_FX_MAX) == 0);
     }
     free(logic);
+}
+
+/* T0-18: a script's burst or drop reaches any work with parts (the player here), a scene object's burst
+ * breaks it apart and takes it away after 30 frames (a wall broken through), its drop shows nothing, a
+ * burst on a door is skipped with its reason, and every skip reason is named in the game's list. */
+static void test_parts_any_work(void) {
+    const uint8_t rdt[] = {
+        [8 + 17 * 4] = 100,
+        [100] = 10, 0, 12, 0, 14, 0, 51, 0, 72, 0,
+        1, 0, 1, 0,
+        0x2e, 4, 2,                                                   /* proc 2: object 2 (work 20) */
+        0x7a, 0, 0, 96, 80, 64, 0, 0, 50, 0, 0, 0, 0, 0, 10, 0,       /* bursts */
+        0x7b, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0,           /* and drops: nothing to see */
+        1, 0,
+        0x2e, 1, 0,                                                   /* proc 3: the player */
+        0x7a, 0, 5, 64, 16, 16, 0, 1, 80, 0, 0, 0, 0, 0, 20, 0,       /* part 5 bursts */
+        1, 0,
+        0x2e, 5, 0,                                                   /* proc 4: door 0 (work 50) */
+        0x7a, 0, 0, 64, 64, 64, 0, 0, 10, 0, 0, 0, 0, 0, 10, 0,       /* no parts there: skipped */
+        1, 0
+    };
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 1);
+    if (!builder) { CHECK(0); return; }
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    if (!logic) { CHECK(0); return; }
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    run.works[0][0] = 1, run.works[20][0] = 1, run.works[50][0] = 1;
+    pe_re_scd_exec(logic, &run, 2, 2);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    int frame = -1;
+    const PeRePartCommand *burst = pe_re_scd_object_bursting(&run, 2, &frame);
+    CHECK(burst && frame == 0);
+    CHECK(burst && burst->rgb[0] == 96 && burst->rgb[1] == 80 && burst->rgb[2] == 64 && burst->speed == 50);
+    CHECK(run.skipped_by_form[PE_RE_SKIP_PARTS] == 0);                /* the drop isn't a skip */
+    {
+        PeRePartFx fx[PE_RE_PART_FX_MAX];
+        CHECK(pe_re_scd_part_fx(&run, fx, PE_RE_PART_FX_MAX) == 0);    /* drawn with the object instead */
+    }
+    for (int i = 0; i < PE_RE_OBJECT_BURST_FRAMES - 1; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.works[20][0] != 0 && pe_re_scd_object_bursting(&run, 2, &frame) && frame == PE_RE_OBJECT_BURST_FRAMES - 1);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.works[20][0] == 0 && !pe_re_scd_object_bursting(&run, 2, NULL));   /* gone: Be_flg 0 */
+    CHECK(run.object_bursts_done == 1);
+
+    pe_re_scd_exec(logic, &run, 2, 3);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.parts[0][5].action == PE_RE_PART_BURST && run.parts[0][5].heading == 0x100);
+    {
+        PeRePartFx fx[PE_RE_PART_FX_MAX];
+        CHECK(pe_re_scd_part_fx(&run, fx, PE_RE_PART_FX_MAX) == 1);
+        CHECK(fx[0].work == 0 && fx[0].slot == PE_RE_PART_NO_SLOT && fx[0].part == 5 && fx[0].action == PE_RE_PART_BURST);
+    }
+
+    pe_re_scd_exec(logic, &run, 2, 4);
+    pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.skipped_by_form[PE_RE_SKIP_PARTS] == 1 && run.skipped_by_op[0x7a] == 1);
+    free(logic);
+
+    /* every reason a command can be skipped is in each game's list, once, with what it loses */
+    const PeReSkipRules *rules = pe_re_skip_rules("re2");
+    CHECK(rules != NULL);
+    for (unsigned form = 0; rules && form < PE_RE_SKIP_FORMS; form++) {
+        int named = 0;
+        for (int i = 0; i < rules->count; i++) named += rules->rule[i].form == form;
+        if (named != 1) printf("  re2 skip list: form %u (%s) named %d times\n", form, pe_re_skip_form_name(form), named);
+        CHECK(named == 1);
+        const PeReSkipRule *r = pe_re_skip_rule(rules, form);
+        CHECK(r && r->lost && r->lost[0] && strcmp(pe_re_skip_form_name(form), "?"));
+    }
+    CHECK(rules && rules->count == PE_RE_SKIP_FORMS);
+    CHECK(pe_re_skip_rules("nothing") == NULL);
 }
 
 static void test_enemy_routines(void)
@@ -5357,6 +5432,7 @@ int main(int argc, char **argv) {
     test_ex_data_groups();
     test_music_table_script();
     test_part_commands();
+    test_parts_any_work();
     test_enemy_routines();
     test_entrance_routines();
     test_travel_routines();

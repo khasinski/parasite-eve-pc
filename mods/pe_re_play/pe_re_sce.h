@@ -32,7 +32,7 @@ typedef struct PeReSceHost {
     int (*talking)(void *ctx);                 /* Moji.Mess_flg & 0x80: a message is on screen */
     /* Get_matrix(kind, no): whether RE-Play can place an effect there (else it is counted as skipped) */
     int (*matrix)(void *ctx, unsigned kind, unsigned no);
-    void (*skipped)(void *ctx, unsigned code); /* a command stepped over */
+    void (*skipped)(void *ctx, unsigned code, unsigned form); /* a command stepped over, and why (PeReSkipForm) */
     const PeReEspHost *esp;                    /* ESP.C's view of the room (pe_re_esp.h) */
     uint32_t key, key_trg;                     /* G.Key, G.Key_trg: the keys held, and pressed this frame */
     void (*rnd)(void *ctx);                    /* SCE0.C Sce_rnd_set: rolls Sce_random (Sce.Random_base is RE-Play's) */

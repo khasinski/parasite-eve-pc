@@ -51,6 +51,7 @@ enum {
 enum { FALSE_COND = 0, CONTINUE = 1, YIELD = 2 };
 
 uint32_t pe_re_scd_skips[256];
+uint32_t pe_re_scd_skip_forms[PE_RE_SKIP_FORMS];
 uint32_t pe_re_scd_met[256];
 
 int pe_re_flag(const PeReFlags *f, unsigned group, unsigned bit) {
@@ -316,6 +317,8 @@ static void task_start(PeReScdTask *t, uint32_t pc) {      /* Event_init */
 }
 
 static PeReSce sce_of(Vm *vm, PeReSceHost *h, PeReEspHost *esp);
+static void sce_skipped(void *ctx, unsigned code, unsigned form);
+static void object_bursts_step(PeReScdRun *run);
 
 static void exec_task(Vm *vm, unsigned level, unsigned proc) {   /* SCE0.C Event_exec (pe_re_sce.c) */
     PeReSceHost h;
@@ -1057,10 +1060,21 @@ static int step(Vm *vm, PeReScdTask *t) {
     switch (code) {
     case 0x7a:                                             /* parts_bomb */
     case 0x7b: {                                           /* parts_down */
+        /* SCE2.C: pSce->pWork->pSin_parts_ptr + part, on any work. The people and enemies have up to 32
+         * parts; a scene object has its one embedded piece, whose drop OM.C never reads (nothing shows) */
         const unsigned part = ins[code == 0x7a ? 2 : 1];
-        if (!enemy_work(t->work) || part >= PE_RE_ACTOR_PARTS || !vm->run->works[t->work][0])
-            goto unsupported;
-        PeRePartCommand *cmd = &vm->run->enemy_parts[t->work - 2][part];
+        const int work = t->work;
+        const int object = work >= PE_RE_OBJECT_WORK0 && work < PE_RE_OBJECT_WORK0 + PE_RE_OBJECT_WORKS;
+        if (work < 0 || work >= PE_RE_WORKS || !vm->run->works[work][0] ||
+            (work >= PE_RE_PART_WORKS && !object) || part >= (object ? 1u : (unsigned)PE_RE_ACTOR_PARTS)) {
+            sce_skipped(vm, code, PE_RE_SKIP_PARTS);
+            t->pc += n;
+            return CONTINUE;
+        }
+        if (object && code == 0x7b) { t->pc += n; return CONTINUE; }
+        PeRePartCommand *cmd = object ? &vm->run->object_burst[work - PE_RE_OBJECT_WORK0]
+                                      : &vm->run->parts[work][part];
+        if (object) vm->run->object_burst_frames[work - PE_RE_OBJECT_WORK0] = 0;
         const uint32_t seq = ++vm->run->part_cmd_seq;
         if (code == 0x7a) {
             *cmd = (PeRePartCommand){
@@ -1093,10 +1107,7 @@ static int step(Vm *vm, PeReScdTask *t) {
         t->pc += n;
         return CONTINUE;
     default:
-    unsupported:
-        if (!vm->run->skipped++) vm->run->first_skipped = code;
-        if (vm->run->skipped_by_op[code] < 0xFFFF) vm->run->skipped_by_op[code]++;
-        pe_re_scd_skips[code]++;
+        sce_skipped(vm, code, PE_RE_SKIP_NO_HANDLER);
         t->pc += n;
         return CONTINUE;
     }
@@ -1117,12 +1128,15 @@ static int sce_matrix(void *ctx, unsigned kind, unsigned no) {
     (void)ctx;
     return esp_follows(kind & 0xFF, no & 0xFF) || kind == 0 || kind == 3 || kind == 4;
 }
-static void sce_skipped(void *ctx, unsigned code) {
+static void sce_skipped(void *ctx, unsigned code, unsigned form) {
     Vm *vm = ctx;
     code &= 0xFF;
+    if (form >= PE_RE_SKIP_FORMS) form = PE_RE_SKIP_NO_HANDLER;
     if (!vm->run->skipped++) vm->run->first_skipped = (uint8_t)code;
     if (vm->run->skipped_by_op[code] < 0xFFFF) vm->run->skipped_by_op[code]++;
+    if (vm->run->skipped_by_form[form] < 0xFFFF) vm->run->skipped_by_form[form]++;
     pe_re_scd_skips[code]++;
+    pe_re_scd_skip_forms[form]++;
 }
 
 static void sce_rnd(void *ctx) { roll_random(((Vm *)ctx)->flags); }
@@ -1167,6 +1181,7 @@ static void sce_place(void *ctx, const uint8_t *ins, uint32_t at) {
          * route frame already looks the route up (0 would wait out a whole count of 7) */
         r->partner_way_set = 0, r->partner_route_cnt = 1;
         r->pl_motion[1] = routine_clip(PE_RE_CLIP_SUB0, 2);
+        memset(r->parts[1], 0, sizeof r->parts[1]);       /* a new ENEMY_WORK: every part on */
         /* Spl_Init (all but Id 0x4B): the head eased back to straight ahead at 0x60 a frame */
         new_neck(r, 1, ins[3] != 0x4B, 0x6060);
     } else if (slot >= 0) {                            /* SCE_EM_SET_WORK: id, type, floor, position, facing */
@@ -1183,7 +1198,7 @@ static void sce_place(void *ctx, const uint8_t *ins, uint32_t at) {
         r->em_routine[slot - 2] = (PeReEnemyRoutine){0};
         r->scene[slot - 2] = (PeReSceneMotion){0};
         r->enemy_dest[slot - 2] = (PeReActorDestination){0};
-        memset(r->enemy_parts[slot - 2], 0, sizeof r->enemy_parts[slot - 2]);
+        memset(r->parts[slot], 0, sizeof r->parts[slot]);
         r->actor_stopped[slot] = r->arrived[slot] = 0;
         em_set_work(w, ins);
         /* a scene enemy (Type 0x4000) holds its head still until a script turns it; any other
@@ -1219,7 +1234,7 @@ static void sce_motion(void *ctx, const PeReSceMotion *m) {
         /* the other modes only for people (0x40 up), whose scripted move clears Type bit 0x200 when it's
          * played (enemy_standins) */
         if (!enemy_work(work) || (mode && (uint16_t)w[PE_RE_MEMBER_ID] < 0x40) || !clip_mode_ok(mode)) {
-            sce_skipped(vm, m->code);
+            sce_skipped(vm, m->code, PE_RE_SKIP_MOTION);
             return;
         }
         r->scene[work - 2] = scripted_clip(rec, (uint16_t)w[PE_RE_MEMBER_ID] >= 0x40);
@@ -1230,7 +1245,7 @@ static void sce_motion(void *ctx, const PeReSceMotion *m) {
     }
     case PE_RE2_OP_PLC_CNT: {                                     /* Move_cnt: the clip's start frame */
         PeReSceneMotion *c = work < 2 ? &r->pl_motion[work] : enemy_work(work) ? &r->scene[work - 2] : NULL;
-        if (!c || !c->direct) { sce_skipped(vm, m->code); return; }
+        if (!c || !c->direct) { sce_skipped(vm, m->code, PE_RE_SKIP_MOTION); return; }
         c->start_frame = m->move_cnt;
         c->elapsed = 0;
         return;
@@ -1482,7 +1497,7 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max) 
         const PeReSceneMotion *motion = &run->scene[slot];
         int has_part_fx = 0;
         for (unsigned p = 0; p < PE_RE_ACTOR_PARTS; p++)
-            if (run->enemy_parts[slot][p].action != PE_RE_PART_ATTACHED) { has_part_fx = 1; break; }
+            if (run->parts[2 + slot][p].action != PE_RE_PART_ATTACHED) { has_part_fx = 1; break; }
         const int destination_pose = (run->enemy_dest[slot].owned || has_part_fx) && !motion->active;
         const int field_pose = destination_pose ||
                                (motion->active && (motion->direct || motion->routine || (kind >= 0x10 && kind < 0x20)));
@@ -2872,6 +2887,7 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     }
     run->looks.line_on = 0;
     pe_re_scd_refresh_parts(run, host);                    /* where the parts works ride on are now */
+    object_bursts_step(run);                               /* bursting objects go after 30 frames */
     /* STAT_BG_JUST_DRAWN: the game sets it as a new background is drawn and clears it a frame later;
      * here it's kept through one whole tick, so a task scheduled before the setter sees it too */
     if (run->camera != run->bg_camera) run->bg_drawn = 2, run->bg_camera = run->camera;
@@ -3232,24 +3248,18 @@ void pe_re_scd_part_edits(const PeReScdRun *run, int work, PeReSceneActor *actor
         const int axis = e->field - PE_RE2_PARTS_CDIR_X;   /* the part's Cdir: its turn, fed to RotMatrix */
         d->rot[axis] = e->value, d->rot_set |= (uint8_t)(1u << axis);
     }
-    if (work >= 2 && work - 2 < PE_RE_ENEMIES_MAX) {
-        const PeRePartCommand *parts = run->enemy_parts[work - 2];
+    if (work < PE_RE_PART_WORKS) {
+        const PeRePartCommand *parts = run->parts[work];
         for (unsigned p = 0; p < PE_RE_ACTOR_PARTS; p++)
             if (parts[p].action != PE_RE_PART_ATTACHED) actor->part_hidden |= 1u << p;
     }
 }
 
-int pe_re_scd_part_fx(const PeReScdRun *run, PeRePartFx *out, int max) {
-    int count = 0;
-    if (!run || !out || max <= 0) return 0;
-    for (unsigned slot = 0; slot < PE_RE_ENEMIES_MAX && count < max; slot++) {
-        const int16_t *w = run->works[2 + slot];
-        if (!w[0]) continue;
-        for (unsigned part = 0; part < PE_RE_ACTOR_PARTS && count < max; part++) {
-            const PeRePartCommand *cmd = &run->enemy_parts[slot][part];
-            if (cmd->action == PE_RE_PART_ATTACHED) continue;
-            out[count++] = (PeRePartFx){
-                .seq = cmd->seq, .slot = (uint8_t)slot, .kind = (uint8_t)w[PE_RE_MEMBER_ID],
+static PeRePartFx part_fx_of(const PeReScdRun *run, int work, unsigned part, const PeRePartCommand *cmd) {
+    const int16_t *w = run->works[work];
+    return (PeRePartFx){
+                .seq = cmd->seq, .slot = (uint8_t)(enemy_work(work) ? work - 2 : PE_RE_PART_NO_SLOT),
+                .kind = (uint8_t)w[PE_RE_MEMBER_ID], .work = (uint8_t)work,
                 .part = (uint8_t)part, .action = cmd->action,
                 .rgb = {cmd->rgb[0], cmd->rgb[1], cmd->rgb[2]},
                 .heading = cmd->heading, .speed = cmd->speed,
@@ -3257,10 +3267,44 @@ int pe_re_scd_part_fx(const PeReScdRun *run, PeRePartFx *out, int max) {
                 .spin = {cmd->spin[0], cmd->spin[1], cmd->spin[2]},
                 .actor_x = w[PE_RE_MEMBER_POS_X], .actor_y = w[PE_RE_MEMBER_POS_Y],
                 .actor_z = w[PE_RE_MEMBER_POS_Z], .actor_dir = w[PE_RE_MEMBER_CDIR_Y]
-            };
-        }
+    };
+}
+
+/* Every part flying off or falling, by work: the player, the partner, the enemies. A scene object's
+ * burst is drawn with the object itself (pe_re_scd_object_bursting, the scene-object list). */
+int pe_re_scd_part_fx(const PeReScdRun *run, PeRePartFx *out, int max) {
+    int count = 0;
+    if (!run || !out || max <= 0) return 0;
+    for (int work = 0; work < PE_RE_PART_WORKS && count < max; work++) {
+        if (!run->works[work][0]) continue;
+        for (unsigned part = 0; part < PE_RE_ACTOR_PARTS && count < max; part++)
+            if (run->parts[work][part].action != PE_RE_PART_ATTACHED)
+                out[count++] = part_fx_of(run, work, part, &run->parts[work][part]);
     }
     return count;
+}
+
+const PeRePartCommand *pe_re_scd_object_bursting(const PeReScdRun *run, int object, int *frame) {
+    if (!run || object < 0 || object >= PE_RE_OBJECT_WORKS || run->object_burst[object].action != PE_RE_PART_BURST ||
+        !run->works[PE_RE_OBJECT_WORK0 + object][0]) return NULL;
+    if (frame) *frame = run->object_burst_frames[object];
+    return &run->object_burst[object];
+}
+
+/* OM.C: a bursting object is drawn as its flying pieces, Free Cnt0 counted up each frame it's drawn; at
+ * 30 the object's Be_flg goes to 0. Here counted each frame (OM counts the frames the object was drawn,
+ * so one off the camera's view would take longer there). */
+static void object_bursts_step(PeReScdRun *run) {
+    for (int n = 0; n < PE_RE_OBJECT_WORKS; n++) {
+        if (run->object_burst[n].action != PE_RE_PART_BURST) continue;
+        int16_t *w = run->works[PE_RE_OBJECT_WORK0 + n];
+        if (!w[0]) { run->object_burst[n] = (PeRePartCommand){0}; continue; }   /* taken away otherwise */
+        if (++run->object_burst_frames[n] < PE_RE_OBJECT_BURST_FRAMES) continue;
+        w[0] = 0;
+        run->object_burst[n] = (PeRePartCommand){0};
+        run->object_burst_frames[n] = 0;
+        run->object_bursts_done++;
+    }
 }
 
 int pe_re_scd_door_models(const PeReScdRun *run, PeReDoorModelDraw *out, int max) {

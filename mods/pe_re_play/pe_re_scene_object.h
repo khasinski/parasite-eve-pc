@@ -25,7 +25,8 @@ enum {
     PE_RE_SOBJ_BLEND = 1u << 1,   /* drawn half see-through, in the blend its texture page names */
     PE_RE_SOBJ_SURFACE = 1u << 2, /* a flat surface of cells (water): some cells may be out of view or replaced */
     PE_RE_SOBJ_SWAP_COLOURS = 1u << 3,   /* its colours are swapped this frame (swap_* below) */
-    PE_RE_SOBJ_SWAP_TEXELS = 1u << 4     /* a block of its texture is swapped this frame (tex_* below) */
+    PE_RE_SOBJ_SWAP_TEXELS = 1u << 4,    /* a block of its texture is swapped this frame (tex_* below) */
+    PE_RE_SOBJ_BURST = 1u << 5           /* it is breaking apart (burst_* below) */
 };
 
 /* Colours an object can step through: blocks of 16 in a palette row of 256 */
@@ -64,6 +65,14 @@ typedef struct PeReSceneObject {
     /* Faces not drawn this frame (bit f % 32 of face_hidden[f / 32]): cells out of the shown camera's
      * view, or cells drawn as pieces instead */
     uint32_t face_hidden[PE_RE_SCENE_OBJECT_FACES / 32];
+    /* With PE_RE_SOBJ_BURST the object is breaking apart, a script's burst (a wall broken through): each
+     * face is moved off along its own normal (the face's first corner's, 4096 for 1.0) by
+     * (normal >> 10) * burst_push in the object's own space, and drawn at burst_rgb (128 as made) in place
+     * of the room's light. burst_frame counts the frames since it began; the object stops coming once its
+     * game says it is gone. */
+    int32_t burst_push;
+    uint8_t burst_rgb[3];
+    uint8_t burst_frame;
 } PeReSceneObject;
 
 static inline int pe_re_scene_face_hidden(const PeReSceneObject *o, uint32_t face) {

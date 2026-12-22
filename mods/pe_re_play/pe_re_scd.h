@@ -189,7 +189,31 @@ int pe_re_scd_direction(int32_t bx, int32_t bz, int32_t tx, int32_t tz);
 typedef struct { uint8_t id, sce, sat; uint8_t data[6]; } PeReReset;
 
 enum { PE_RE_KENDO = 0x48, PE_RE_ACTOR_PARTS = 32, PE_RE_PART_FX_MAX = 16 };
+/* Works whose models have parts a script can burst or drop (Sce_parts_bomb / Sce_parts_down act on
+ * pSin_parts_ptr + part of any work): the player (0), the partner (1) and the enemies (2-17). The scene
+ * objects (works 18-49) each have one piece, Parts, embedded in OBJ_MODEL_WORK: OM.C only reads its
+ * burst (Be_flg & 8), draws the model as flying pieces and counts the drawn frames (Free Cnt0) to 30,
+ * when the object's own Be_flg goes to 0 and it is gone. A drop (Be_flg 0x20) on one shows nothing. */
+enum { PE_RE_PART_WORKS = 2 + PE_RE_ENEMIES_MAX, PE_RE_OBJECT_WORK0 = 18, PE_RE_OBJECT_WORKS = 32,
+       PE_RE_OBJECT_BURST_FRAMES = 30, PE_RE_PART_NO_SLOT = 0xFF };
 typedef enum { PE_RE_PART_ATTACHED, PE_RE_PART_BURST, PE_RE_PART_FALL } PeRePartAction;
+
+/* Why a command was stepped over. Every place RE-Play steps over a command names one of these, and each
+ * game's list (pe_re_skip.h) says what that costs the player, so nothing is skipped without a name and a
+ * new skip can't be added without saying what it loses (the session test checks every form is listed). */
+typedef enum {
+    PE_RE_SKIP_NO_HANDLER,                     /* an opcode nothing in RE-Play runs */
+    PE_RE_SKIP_NO_TASK,                        /* RE-Play's own handler had no task to run it on */
+    PE_RE_SKIP_PLACE,                          /* a work the host can't place (no place hook) */
+    PE_RE_SKIP_MUSIC_CHANNEL,                  /* a music command on a channel past the three kept */
+    PE_RE_SKIP_MUSIC_TABLE,                    /* a room music table the host didn't take */
+    PE_RE_SKIP_SOUND,                          /* a sound with no audio, or from a bank RE-Play doesn't play */
+    PE_RE_SKIP_EFFECT,                         /* an effect RE-Play can't place or doesn't have */
+    PE_RE_SKIP_NO_WORK,                        /* a command on a work RE-Play doesn't keep */
+    PE_RE_SKIP_MOTION,                         /* a scripted move RE-Play can't play on that work */
+    PE_RE_SKIP_PARTS,                          /* a part burst or drop on a work with no such part */
+    PE_RE_SKIP_FORMS
+} PeReSkipForm;
 
 typedef struct {
     uint32_t seq;
@@ -201,7 +225,8 @@ typedef struct {
 
 typedef struct PeRePartFx {
     uint32_t seq;
-    uint8_t slot, kind, part, action;
+    uint8_t slot, kind, part, action;          /* slot: the enemy's (0-15), PE_RE_PART_NO_SLOT for any other */
+    uint8_t work;                              /* the work it's on: 0 player, 1 partner, 2-17 enemies */
     uint8_t rgb[3];
     int16_t heading, speed, vertical_speed, gravity, drag;
     int16_t spin[3];
@@ -437,6 +462,7 @@ typedef struct {
     uint8_t hung_level;                        /* and its task level */
     uint8_t first_skipped;                     /* an opcode skipped, for the log */
     uint16_t skipped_by_op[256];               /* how often each skipped opcode was met (saturates) */
+    uint16_t skipped_by_form[PE_RE_SKIP_FORMS];  /* and why (PeReSkipForm; saturates) */
     int message;                               /* message_on's message, waiting to be shown; -1 none */
     unsigned movie_request;                    /* Movie_on ID plus one, 0 when idle: the scripts go on, and the
                                                 * movie plays once the frame's scripts are done (the last asked) */
@@ -498,7 +524,10 @@ typedef struct {
     uint8_t player_row;                        /* the player's row in RE2's walk tables (Id + 0x10); 0 unknown */
     PeReActorDestination enemy_dest[PE_RE_ENEMIES_MAX];
     PeReActorDestination partner_dest;         /* Plc_dest on work 1 (the partner), walked as a person's */
-    PeRePartCommand enemy_parts[PE_RE_ENEMIES_MAX][PE_RE_ACTOR_PARTS];
+    PeRePartCommand parts[PE_RE_PART_WORKS][PE_RE_ACTOR_PARTS];   /* by work: player, partner, enemies */
+    PeRePartCommand object_burst[PE_RE_OBJECT_WORKS];  /* a scene object bursting (works 18-49) */
+    uint8_t object_burst_frames[PE_RE_OBJECT_WORKS];   /* frames it has burst for; at 30 the object goes */
+    uint32_t object_bursts_done;                /* objects a burst took away this room */
     uint32_t part_cmd_seq;                      /* increments on every 0x7A/0x7B part burst/detach */
     uint8_t actor_stopped[PE_RE_WORKS];         /* plc_stop suspends the active scripted action */
     int16_t works[PE_RE_WORKS][PE_RE_MEMBERS]; /* the objects' fields (the player's kept current by the caller) */
@@ -854,6 +883,7 @@ void pe_re_scd_take_item(PeReScdRun *run, unsigned zone_id, unsigned model);
 int pe_re_scd_room_move_kept(const PeReScdRun *r, unsigned index);
 /* Diagnostics: every skipped instruction met so far, by opcode, across every run. */
 extern uint32_t pe_re_scd_skips[256];
+extern uint32_t pe_re_scd_skip_forms[PE_RE_SKIP_FORMS];   /* the same, by why, for the run's report */
 /* Diagnostics: every command met so far (run or skipped), by opcode, across every run. Tests read it
  * to see which commands a room's scripts use. */
 extern uint32_t pe_re_scd_met[256];
@@ -869,5 +899,8 @@ int pe_re_scd_running(const PeReScdRun *run, unsigned proc);
 
 /* Active detached/bursted actor parts (RE2 0x7A Parts_bomb, 0x7B Parts_down). */
 int pe_re_scd_part_fx(const PeReScdRun *run, PeRePartFx *out, int max);
+/* Scene object n (work 18 + n) bursting: drawn as its flying pieces, not whole, until it goes. Its burst
+ * (colour and the rest as Sce_parts_bomb gave them) and in *frame the frames it has burst for; NULL if not. */
+const PeRePartCommand *pe_re_scd_object_bursting(const PeReScdRun *run, int object, int *frame);
 
 #endif

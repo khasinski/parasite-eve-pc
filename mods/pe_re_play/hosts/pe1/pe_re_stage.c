@@ -3016,8 +3016,9 @@ static void draw_scene_objects(RenderNativeTag *ordering, int slot, unsigned sha
         if (!(o->flags & PE_RE_SOBJ_UNLIT) && s_room_light.active)
             pe_re_light_sample(&s_room_light, o->light_at[0], o->light_at[1], o->light_at[2], lit);
         u8 tint[3];
+        const int burst = (o->flags & PE_RE_SOBJ_BURST) != 0;   /* breaking apart: at its burst colour */
         for (int k = 0; k < 3; k++) {
-            const unsigned t = (unsigned)lit[k] * shade / 255u * o->rgb[k] / 128u;
+            const unsigned t = (unsigned)lit[k] * shade / 255u * (burst ? o->burst_rgb[k] : o->rgb[k]) / 128u;
             tint[k] = (u8)(t > 255 ? 255 : t);
         }
         const int blend = (o->flags & PE_RE_SOBJ_BLEND) != 0;
@@ -3038,9 +3039,12 @@ static void draw_scene_objects(RenderNativeTag *ordering, int slot, unsigned sha
                     if ((o->flags & PE_RE_SOBJ_SWAP_TEXELS) && object_swap_texels(m, o, f, 3 + quad, &swapped)) f = &swapped;
                     double screen[4][3];
                     int visible = 0;
+                    double off[3] = {offset[0], offset[1], offset[2]};
+                    if (burst)                             /* the face flies off along its own normal */
+                        for (int a = 0; a < 3; a++) off[a] += (double)(f->n[0][a] >> 10) * o->burst_push;
                     for (int k = 0; k < 3 + quad; k++) {
-                        const double local[3] = {(double)f->v[k][0] + offset[0], (double)f->v[k][1] + offset[1],
-                                                 (double)f->v[k][2] + offset[2]};
+                        const double local[3] = {(double)f->v[k][0] + off[0], (double)f->v[k][1] + off[1],
+                                                 (double)f->v[k][2] + off[2]};
                         double world[3];
                         object_point(o, local, world);
                         if (project_field_point(world[0], world[1], world[2], screen[k])) visible |= 1 << k;

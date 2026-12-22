@@ -27,6 +27,7 @@
 #include "pe_imp_room.h"
 #include "pe_re_save.h"
 #include "pe_re_session.h"
+#include "pe_re_skip.h"
 #include "pe_re_zone.h"
 #include "pe_re_objects.h"
 #include "pe_re_route_game.h"
@@ -158,6 +159,11 @@ static int s_stuck_key = -1, s_stuck_rooms;
 static char s_stuck_list[1024];
 /* T0-17: every zone in a room is of a kind the session handles; once per room, the rooms that have
  * others listed. */
+/* T0-18: why the room scripts' skipped commands were skipped (PeReSkipForm), room by room, against the
+ * game's own list (pe_re_skip.h): each form's rooms, and a failure for a form the game says can't happen */
+static int s_skip_key = -1, s_skip_rooms[PE_RE_SKIP_FORMS];
+static unsigned s_skip_mask;
+static char s_skip_list[PE_RE_SKIP_FORMS][512];
 static int s_zone_kind_key = -1, s_zone_kind_rooms;
 static char s_zone_kind_list[1024];
 static void note_zone_kinds(const PeReSession *s) {
@@ -178,6 +184,19 @@ static void note_zone_kinds(const PeReSession *s) {
     if (used + 24 < sizeof s_zone_kind_list)
         snprintf(s_zone_kind_list + used, sizeof s_zone_kind_list - used, " %s (kind %d)", room_name(key, here, sizeof here), odd);
 }
+static void note_skips(const PeReSession *s) {
+    const int key = key_of(s);
+    if (key != s_skip_key) s_skip_key = key, s_skip_mask = 0;   /* the run's counts start again with the room */
+    for (unsigned f = 0; f < PE_RE_SKIP_FORMS; f++) {
+        if (!s->run.skipped_by_form[f] || (s_skip_mask >> f & 1u)) continue;
+        s_skip_mask |= 1u << f;
+        s_skip_rooms[f]++;
+        char here[8];
+        const size_t used = strlen(s_skip_list[f]);
+        if (used + 16 < sizeof s_skip_list[f])
+            snprintf(s_skip_list[f] + used, sizeof s_skip_list[f] - used, " %s", room_name(key, here, sizeof here));
+    }
+}
 static void note_script_frame(const PeReSession *s) {
     const int key = key_of(s);
     if (key == s_stuck_key || (!s->run.stopped && pe_re_run_margin_ok(s->run.guard.longest, 0))) return;
@@ -196,6 +215,7 @@ static void plain_tick(PeReSession *s) {
     note_cost_frame(key_of(s));
     note_script_frame(s);
     note_zone_kinds(s);
+    note_skips(s);
 }
 static PeReChange answer_tick(PeReSession *s) {
     const PeReChange c = pe_re_session_tick(s);
@@ -213,6 +233,7 @@ static PeReChange answer_tick(PeReSession *s) {
     note_cost_frame(key_of(s));                           /* the log written every frame */
     note_script_frame(s);                                 /* a script that never yields */
     note_zone_kinds(s);                                   /* a zone of a kind nothing handles */
+    note_skips(s);                                        /* why commands were skipped */
     return c;
 }
 
@@ -1306,6 +1327,19 @@ static int run_game(const char *disc) {
     printf("zones: %d room(s) had a zone of a kind nothing handles%s%s\n", s_zone_kind_rooms,
            s_zone_kind_rooms ? ":" : "", s_zone_kind_list);
     CHECK(s_zone_kind_rooms == 0);                        /* T0-17: every zone kind is handled */
+    {   /* T0-18: every skipped command by why, with what the player misses, from the game's list */
+        const PeReSkipRules *rules = pe_re_skip_rules(G->game);
+        CHECK(rules != NULL);
+        for (unsigned f = 0; f < PE_RE_SKIP_FORMS; f++) {
+            const PeReSkipRule *r = pe_re_skip_rule(rules, f);
+            CHECK(r != NULL);                             /* the game names every reason */
+            if (!s_skip_rooms[f]) continue;
+            printf("skipped (%s): %u time(s) in %d room(s), %s:%s\n", pe_re_skip_form_name(f),
+                   (unsigned)pe_re_scd_skip_forms[f], s_skip_rooms[f], r ? r->lost : "not in the game's list",
+                   s_skip_list[f]);
+            CHECK(r && r->kind != PE_RE_SKIP_NEVER);      /* one the game says its scripts never reach */
+        }
+    }
     pe_re_cover_report(stdout, getenv("PE_TEST_RE_COVERAGE"), room_name);
     pe_re_session_end(&s);
     pe_imp_catalog_release();

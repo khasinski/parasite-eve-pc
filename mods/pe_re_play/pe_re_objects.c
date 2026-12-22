@@ -359,6 +359,14 @@ static void re2_shared_pages(PeReSession *s, PeReObjectFrame *f) {
     }
 }
 
+/* How far a bursting object's faces have moved off by `frame` (times the normal >> 10). RE2 reads the
+ * distance for each of the 30 frames from a table of its own (MD_SUB.C Bomb_Parts_Sort, Bomb_tbl) that
+ * RE-Play doesn't carry: this is RE-Play's own spread, quicker as it goes, about two metres at the end. */
+static int32_t re2_burst_push(int frame) {
+    if (frame < 0) frame = 0;
+    return 4 * frame + frame * frame / 2;
+}
+
 static void re2_build(PeReSession *s, PeReObjectFrame *f) {
     const PeReScdRun *run = &s->run;
     const int camera = pe_re_session_picture_camera(s);
@@ -367,6 +375,8 @@ static void re2_build(PeReSession *s, PeReObjectFrame *f) {
         const int slot = RE2_OBJECT_WORK + n;
         const int16_t *w = run->works[slot];
         if (!(w[0] & RE2_OM_ENABLED)) continue;
+        int burst_frame = 0;
+        const PeRePartCommand *burst = pe_re_scd_object_bursting(run, n, &burst_frame);
         int x, y, z, rx, ry, rz;
         if (!pe_re_scd_world_rot(run, slot, &x, &y, &z, &rx, &ry, &rz)) continue;
         const int id = w[PE_RE_MEMBER_ID], attr = w[PE_RE2_MEMBER_ATTRIBUTE];
@@ -386,6 +396,12 @@ static void re2_build(PeReSession *s, PeReObjectFrame *f) {
         if (attr & RE2_ATTR_BLEND) o->flags |= PE_RE_SOBJ_BLEND;
         if (attr & RE2_ATTR_UNLIT) o->flags |= PE_RE_SOBJ_UNLIT;
         re2_look_change(s, slot, o);
+        if (burst && id != RE2_ID_WATER) {                 /* Om_trans: Parts.Be_flg & 8, Bomb_Parts_Sort */
+            o->flags |= PE_RE_SOBJ_BURST | PE_RE_SOBJ_UNLIT;   /* each face at Poly_rgb, unlit */
+            memcpy(o->burst_rgb, burst->rgb, sizeof o->burst_rgb);
+            o->burst_frame = (uint8_t)burst_frame;
+            o->burst_push = re2_burst_push(burst_frame);
+        }
         if (id == RE2_ID_WATER) {
             const PeReSurfaceCells *c = pe_re_objects_surface(s->store, o->asset, RE2_CELL);
             if (!c) continue;                              /* not read: nothing to draw it by */

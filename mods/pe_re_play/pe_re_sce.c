@@ -706,8 +706,8 @@ static VOID Flg_store(ULONG No) {
 }
 
 /* A command stepped over (RE-Play's count of what it doesn't do) */
-static VOID Sce_skip(UCHAR Code) {
-    if (S.s->host && S.s->host->skipped) S.s->host->skipped(S.s->host->ctx, Code);
+static VOID Sce_skip(UCHAR Code, unsigned Form) {
+    if (S.s->host && S.s->host->skipped) S.s->host->skipped(S.s->host->ctx, Code, Form);
 }
 
 /* ESP.C, through pe_re_esp.c */
@@ -2243,7 +2243,7 @@ static void Place_work(UCHAR *p) {
     /* The host replaces the work. Discard the cached view before it does. */
     Em_flush();
     if (h && h->place) h->place(h->ctx, p, Sce_ofs(p));
-    else Sce_skip(*p);
+    else Sce_skip(*p, PE_RE_SKIP_PLACE);
 }
 
 static ULONG Item_aot_set2(SCE_TASK *task) {
@@ -2296,7 +2296,7 @@ static ULONG Sce_bgm_control(SCE_TASK *task) {
     const unsigned ch = code >> 28, cmd = (code >> 24) & 15;
     PeReScdRun *run = S.s->run;
     task->Data += 6;
-    if (ch >= 3) { Sce_skip(*p); return 1; }
+    if (ch >= 3) { Sce_skip(*p, PE_RE_SKIP_MUSIC_CHANNEL); return 1; }
     if (cmd >= 1 && cmd <= 5) {
         run->bgm_command[ch] = (UCHAR)cmd;
         ++run->bgm_revision[ch];
@@ -2320,7 +2320,7 @@ static ULONG Se_on(SCE_TASK* pSce)
         return 1;
     }
     if (!audio || !audio->sound || (bank != 1 && bank != 2 && bank != 4 && bank != 5)) {
-        Sce_skip(*p);
+        Sce_skip(*p, PE_RE_SKIP_SOUND);
         return 1;
     }
     ENEMY_WORK *w = Em_none;
@@ -2354,7 +2354,7 @@ ULONG Sce_espr_on(SCE_TASK* pSce)
     Svec.vz = (SHORT)U16(pData + 12);
     // HOST: an effect RE-Play can't place or doesn't have is counted as skipped
     if (!S.mat_ok || Esp_call((D0 << 24) | ((D0 >> 8) << 16) | (ULONG)D1, S16(pData + 14), pMat, &Svec) == 0xFF)
-        Sce_skip(*pData);
+        Sce_skip(*pData, PE_RE_SKIP_EFFECT);
     pSce->Data = pData + 16;
     return 1;
 }
@@ -2380,7 +2380,7 @@ ULONG Sce_espr_on2(SCE_TASK* pSce)
     // HOST: as in Sce_espr_on
     if (!S.mat_ok || Esp_call2(Arg, ((ULONG)((SCE_ESPR2_REC*)pData)->dir_y << 16) | ((SCE_ESPR2_REC*)pData)->Dummy[1],
                                pMat, &Svec) == 0xFF)
-        Sce_skip(*pData);
+        Sce_skip(*pData, PE_RE_SKIP_EFFECT);
     pSce->Data = pData + 16;
     return 1;
 }
@@ -2927,7 +2927,7 @@ ULONG Plc_flg(SCE_TASK* pSce)
 
     pData = pSce->Data;
     Val = ((SCE_PLC_FLG_REC*)pData)->Val;
-    if (pSce->pWork == Em_none) Sce_skip(*pData);       // HOST: no work RE-Play keeps (it counts it)
+    if (pSce->pWork == Em_none) Sce_skip(*pData, PE_RE_SKIP_NO_WORK);       // HOST: no work RE-Play keeps (it counts it)
     /*
         the operation is tested against EQUAL, OR and XOR first, and the
         three bodies run after the tests (OR, EQUAL, XOR), OR and XOR
@@ -2958,7 +2958,7 @@ ULONG Plc_rot(SCE_TASK* pSce)
     UCHAR* pData;    // script record being decoded (pSce->Data)
 
     pData = pSce->Data;
-    if (pSce->pWork == Em_none) Sce_skip(*pData);       // HOST: as Plc_flg
+    if (pSce->pWork == Em_none) Sce_skip(*pData, PE_RE_SKIP_NO_WORK);       // HOST: as Plc_flg
     // branches on the kind byte like a switch, and reloads pSce->Data for the advance
     switch (pData[1])
     {
@@ -3607,7 +3607,7 @@ ULONG Sce_bgmtbl_set(SCE_TASK* pSce)
     const PeReScdHost* scd = S.s->host ? S.s->host->scd : NULL;
     const uint16_t cue = (uint16_t)((d[4] | d[6]) | (d[5] | d[7]) << 8);
     if (!d[3] || (scd && scd->set_room_bgm && scd->set_room_bgm(scd->ctx, d[3] - 1u, d[2], cue)))
-        Sce_skip(PE_RE2_OP_SCE_BGMTBL_SET);
+        Sce_skip(PE_RE2_OP_SCE_BGMTBL_SET, PE_RE_SKIP_MUSIC_TABLE);
     pSce->Data += 8;
     return 1;
 }
@@ -3975,7 +3975,7 @@ static ULONG Sce_step(SCE_TASK* pSce) {
     const PeReSceHost* h = S.s->host;
     Em_flush();                                               /* the handler reads and writes the works */
     if (pSce == &Sce_spare || !Sce_mapped(Level) || !h || !h->step) {
-        Sce_skip(*pSce->Data);
+        Sce_skip(*pSce->Data, PE_RE_SKIP_NO_TASK);
         pSce->Data += pe_imp_scd_size(PE_IMP_RE2, *pSce->Data);
         return 1;
     }
