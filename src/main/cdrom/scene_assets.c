@@ -730,12 +730,11 @@ int CdRom_ReadSectors(u32 lba, u32 offset, void *destination, u32 size)
 
 s32 CdRom_LoadInitialImage(void) {
     s32 status;
-    const u16 *range = g_StrFileDirLba;
+    PeImageExtent extent;
     DISPENV sp18;
 
-    if (!g_StrFileDirBuffer || range[1] <= range[0] ||
-        (u32)(range[1] - range[0]) * 2048 > 0x80000 ||
-        g_PeImageBaseLba > UINT32_MAX - range[0]) return -3;
+    if (!g_StrFileDirBuffer || !PeImage_FindAsset(PE_ASSET_INITIAL_IMAGE, &extent) ||
+        extent.sectors > 0x80000 / PE_IMAGE_SECTOR_SIZE) return -3;
 
     g_GameState.scene_audio.tracks.keys[0][1] = -1;
     g_GameState.scene_audio.tracks.keys[0][0] = -1;
@@ -746,7 +745,7 @@ s32 CdRom_LoadInitialImage(void) {
     g_GameState.flags &= 0xFFFFFF0F;
     Akao_Cmd_F0();
 
-    status = CdRom_ReadSectors(g_PeImageBaseLba + range[0], 0, g_StrFileDirBuffer, range[1] - range[0]);
+    status = CdRom_ReadSectors(extent.lba, 0, g_StrFileDirBuffer, extent.sectors);
     if (status < 0) return -1;
 
     while ((status = CdRom_PollReady()) != 0) {
@@ -897,3 +896,56 @@ int Draw_LoadTimAsset(TimUploadRecord *asset, void *base) {
 /* USA resident audio bank directory: archive-relative base and 251 bounds.
  * The mounted EXE supplies these serialized data values before bank I/O. */
 _Alignas(u32) u8 g_SceneSectorDirectory[4 + 2 * 251];
+
+static int FindExtent(s64 slot, PeImageExtent *extent)
+{
+    if (slot < 0 || slot >= 80 || !extent) return 0;
+    u32 first = g_PeImageSectorTable[slot];
+    u32 end = g_PeImageSectorTable[slot + 1];
+    if (end <= first || end - 1 > UINT32_MAX - g_PeImageBaseLba) return 0;
+    extent->lba = g_PeImageBaseLba + first;
+    extent->sectors = end - first;
+    return 1;
+}
+
+int PeImage_FindSceneBank(PeSceneBank bank, int selector, int day, PeImageExtent *extent)
+{
+    /* The disc directory uses consecutive slots for each family. */
+    switch (bank) {
+    case PE_BANK_TEXTURE_PAGE: return FindExtent(43LL + selector, extent);
+    case PE_BANK_AREA_TEXTURES: return FindExtent(3LL + selector, extent);
+    case PE_BANK_PLAYER: return FindExtent(8LL + selector, extent);
+    case PE_BANK_DAY_TEXTURES: return FindExtent(38LL + day, extent);
+    case PE_BANK_ENTITY: return FindExtent(22 + (selector - 10LL) / 2 * 8 + day, extent);
+    default: return 0;
+    }
+}
+
+int PeImage_FindAsset(PeImageAsset asset, PeImageExtent *extent)
+{
+    static const u8 slots[PE_ASSET_COUNT] = {
+        [PE_ASSET_RESIDENT_TABLES] = 2,
+        [PE_ASSET_RESOURCE_TABLES] = 3,
+        [PE_ASSET_SPU_SAMPLES] = 6,
+        [PE_ASSET_BANK_WORK] = 7,
+        [PE_ASSET_FIELD_BACKGROUND] = 9,
+        [PE_ASSET_FIELD_TIM] = 10,
+        [PE_ASSET_HUD_TIM] = 11,
+        [PE_ASSET_FIELD_MODELS] = 12,
+        [PE_ASSET_OBJECT_TIMS] = 4,
+        [PE_ASSET_FIELD_EXTRA_TIMS] = 39,
+        [PE_ASSET_SCENE_TIMS] = 5,
+        [PE_ASSET_FONT_GLYPHS] = 79,
+        [PE_ASSET_INITIAL_IMAGE] = 70,
+        [PE_ASSET_CREDITS] = 71,
+        [PE_ASSET_OVERLAY_MAIN] = 72,
+        [PE_ASSET_OVERLAY_LARGE] = 73,
+        [PE_ASSET_OVERLAY_SMALL] = 74,
+        [PE_ASSET_OVERLAY_FONT] = 75,
+        [PE_ASSET_FX_TIMS] = 76,
+        [PE_ASSET_FX_NIGHT_MODELS] = 77,
+        [PE_ASSET_FX_DAY_MODELS] = 78
+    };
+    if ((unsigned)asset >= PE_ASSET_COUNT || !extent) return 0;
+    return FindExtent(slots[asset], extent);
+}

@@ -9160,3 +9160,27 @@
          }
          {
              kind = g_FieldFxSpriteParams.palette;
+--- a/src/main/boot/init.c
++++ b/src/main/boot/init.c
+@@ -62,1 +62,2 @@
+-_Alignas(16) u8 g_BootWorkArea[0x20000];
++_Alignas(16) u8 g_BootWorkArea[BOOT_PLAYER_BANK_OFFSET + BOOT_PLAYER_BANK_BYTES];
++_Alignas(16) u8 g_EntityBankStorage[BOOT_ENTITY_BANK_BYTES];
+--- a/src/main/asset/game_state.c
++++ b/src/main/asset/game_state.c
+@@ -335,1 +335,1 @@
+-    ptr += 0x6000;
++    ptr += BOOT_PLAYER_BANK_OFFSET;
+@@ -338,2 +338,1 @@
+-    ptr += 0xE000;
+-    g_GameState.entity_texture_blob = (union SceneAssetView *)ptr;
++    g_GameState.entity_texture_blob = (union SceneAssetView *)g_EntityBankStorage;
+--- a/src/main/pm/disc_tables.c
++++ b/src/main/pm/disc_tables.c
+@@ -62,1 +62,1 @@
+-    ptr += 0x6000;
++    ptr += BOOT_PLAYER_BANK_OFFSET;
+@@ -65,2 +65,1 @@
+-    ptr += 0xE000;
+-    g_GameState.entity_texture_blob = (union SceneAssetView *)ptr;
++    g_GameState.entity_texture_blob = (union SceneAssetView *)g_EntityBankStorage;

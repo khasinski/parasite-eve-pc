@@ -105,6 +105,42 @@ typedef struct PeRoomExtents {
 int PeImage_FindRoom(int map, PeRoomExtents *extents);
 
 /* Native storage for the resident USA sector boundaries and linker aliases. */
+typedef enum PeImageAsset {
+    PE_ASSET_RESIDENT_TABLES,
+    PE_ASSET_RESOURCE_TABLES,
+    PE_ASSET_SPU_SAMPLES,
+    PE_ASSET_BANK_WORK,
+    PE_ASSET_FIELD_BACKGROUND,
+    PE_ASSET_FIELD_TIM,
+    PE_ASSET_HUD_TIM,
+    PE_ASSET_FIELD_MODELS,
+    PE_ASSET_OBJECT_TIMS,
+    PE_ASSET_FIELD_EXTRA_TIMS,
+    PE_ASSET_SCENE_TIMS,
+    PE_ASSET_FONT_GLYPHS,
+    PE_ASSET_INITIAL_IMAGE,
+    PE_ASSET_CREDITS,
+    PE_ASSET_OVERLAY_MAIN,
+    PE_ASSET_OVERLAY_LARGE,
+    PE_ASSET_OVERLAY_SMALL,
+    PE_ASSET_OVERLAY_FONT,
+    PE_ASSET_FX_TIMS,
+    PE_ASSET_FX_NIGHT_MODELS,
+    PE_ASSET_FX_DAY_MODELS,
+    PE_ASSET_COUNT
+} PeImageAsset;
+
+typedef enum PeSceneBank {
+    PE_BANK_TEXTURE_PAGE,
+    PE_BANK_AREA_TEXTURES,
+    PE_BANK_PLAYER,
+    PE_BANK_DAY_TEXTURES,
+    PE_BANK_ENTITY
+} PeSceneBank;
+
+int PeImage_FindSceneBank(PeSceneBank bank, int selector, int day, PeImageExtent *extent);
+int PeImage_FindAsset(PeImageAsset asset, PeImageExtent *extent);
+
 extern u16 g_PeImageSectorTable[81];
 #define g_PeImageSectorBoundsNext (g_PeImageSectorTable + 1)
 #define g_StrFileDirLba (g_PeImageSectorTable + 70)

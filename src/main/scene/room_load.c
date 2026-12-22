@@ -15,6 +15,7 @@
 #include "pe1/akao.h"
 #include "pe1/asset_tim.h"
 #include "pe1/boot_disc_check.h"
+#include "pe1/boot_services.h"
 #include "pe1/cdrom.h"
 #include "pe1/entity_animation.h"
 #include "pe1/entity_frame_update.h"
@@ -98,34 +99,31 @@ _Alignas(4) u8 g_StartupResourceBlob[0x10A50];
 int Scene_LoadSceneData(void) {
     RECT rect = {0, 0, 0x3FF, 0x1FF};
     Pe1GameState *state = &g_GameState;
-    u32 lba = g_PeImageBaseLba;
+    PeImageExtent assets[PE_ASSET_BANK_WORK + 1];
     int status;
-    const unsigned stages[] = {2, 3, 6, 7};
 
     if (!state->scene_load_scratch || !state->bank_work_far_end) return -10;
-    for (unsigned i = 0; i < 4; ++i) {
-        unsigned slot = stages[i];
-        unsigned first = g_PeImageSectorTable[slot];
-        unsigned last = g_PeImageSectorTable[slot + 1];
-        if (last <= first || first > UINT32_MAX - lba) return -10;
-        size_t bytes = (size_t)(last - first) * 2048;
-        if ((i == 0 && bytes > sizeof(g_ResidentDataPack)) ||
-            (i != 0 && bytes > 0x20000) ||
-            (i == 1 && bytes < sizeof(g_StartupResourceBlob)) ||
-            (i == 3 && bytes < 0x1400)) return -10;
+    for (unsigned i = 0; i <= PE_ASSET_BANK_WORK; ++i) {
+        if (!PeImage_FindAsset((PeImageAsset)i, &assets[i])) return -10;
+        size_t bytes = (size_t)assets[i].sectors * PE_IMAGE_SECTOR_SIZE;
+        if ((i == PE_ASSET_RESIDENT_TABLES && bytes > sizeof(g_ResidentDataPack)) ||
+            (i != PE_ASSET_RESIDENT_TABLES && bytes > 0x20000) ||
+            (i == PE_ASSET_RESOURCE_TABLES && bytes < sizeof(g_StartupResourceBlob)) ||
+            (i == PE_ASSET_BANK_WORK && bytes < 0x1400)) return -10;
     }
     ClearImage(&rect, 0, 0, 1);
     state->startup_resource_blob = NULL;
     state->startup_resource_tables[0] = NULL;
     state->startup_resource_tables[1] = NULL;
 
-    if (CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[2], &g_ResidentDataPack,
-            g_PeImageSectorTable[3] - g_PeImageSectorTable[2]) < 0) return -1;
+    if (CdRom_ReadSectorsFromLba(assets[PE_ASSET_RESIDENT_TABLES].lba, &g_ResidentDataPack,
+            assets[PE_ASSET_RESIDENT_TABLES].sectors) < 0) return -1;
     while ((status = CdRom_PollReady()) > 0) {}
     if (status < 0) return -2;
+    if (!Resident_LoadGameplayTables((size_t)assets[PE_ASSET_RESIDENT_TABLES].sectors * PE_IMAGE_SECTOR_SIZE)) return -11;
 
-    if (CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[3], state->scene_load_scratch,
-            g_PeImageSectorTable[4] - g_PeImageSectorTable[3]) < 0) return -3;
+    if (CdRom_ReadSectorsFromLba(assets[PE_ASSET_RESOURCE_TABLES].lba, state->scene_load_scratch,
+            assets[PE_ASSET_RESOURCE_TABLES].sectors) < 0) return -3;
     Menu_FullInit();
     while ((status = CdRom_PollReady()) > 0) {}
     if (status < 0) return -4;
@@ -134,14 +132,14 @@ int Scene_LoadSceneData(void) {
     state->startup_resource_tables[0] = Asset_FindTable08ByU32Key(g_StartupResourceBlob, 0x57D40D84);
     state->startup_resource_tables[1] = Asset_FindTable08ByU32Key(g_StartupResourceBlob, 0x57D41D84);
 
-    if (CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[6], state->scene_load_scratch,
-            g_PeImageSectorTable[7] - g_PeImageSectorTable[6]) < 0) return -5;
+    if (CdRom_ReadSectorsFromLba(assets[PE_ASSET_SPU_SAMPLES].lba, state->scene_load_scratch,
+            assets[PE_ASSET_SPU_SAMPLES].sectors) < 0) return -5;
     while ((status = CdRom_PollReady()) > 0) {}
     if (status < 0) return -6;
     if (Spu_UploadSampleBlockBlocking(state->scene_load_scratch, 1) < 0) return -9;
 
-    if (CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[7], state->scene_load_scratch,
-            g_PeImageSectorTable[8] - g_PeImageSectorTable[7]) < 0) return -7;
+    if (CdRom_ReadSectorsFromLba(assets[PE_ASSET_BANK_WORK].lba, state->scene_load_scratch,
+            assets[PE_ASSET_BANK_WORK].sectors) < 0) return -7;
     while ((status = CdRom_PollReady()) > 0) {}
     if (status < 0) return -8;
     memcpy(state->bank_work_far_end, state->scene_load_scratch, 0x1400);
@@ -165,7 +163,7 @@ int Scene_LoadSceneData(void) {
 int Scene_LoadFieldBg(void)
 {
     Pe1GameState *state = &g_GameState;
-    u32 lba;
+    PeImageExtent extent;
     unsigned int slot;
     FieldBgImageRecord *image;
     SceneAssetBlob *blob;
@@ -180,11 +178,12 @@ int Scene_LoadFieldBg(void)
 #ifdef PE_PS5_GPU_NATIVE
     PeMenuFont_SourceBegin();
 #endif
-    lba = g_PeImageBaseLba;
 
+
+    if (!PeImage_FindAsset(PE_ASSET_FIELD_BACKGROUND, &extent)) return -1;
     for (;;) {
-        while (CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[9], state->shared_buffers.bg_texture_blob,
-                   g_PeImageSectorTable[10] - g_PeImageSectorTable[9]) == -1)
+        while (CdRom_ReadSectorsFromLba(extent.lba, state->shared_buffers.bg_texture_blob,
+                   extent.sectors) == -1)
             ;
         while ((status = CdRom_PollReady()) > 0)
             ;
@@ -193,9 +192,10 @@ int Scene_LoadFieldBg(void)
     }
 
     done = 0;
+    if (!PeImage_FindAsset(PE_ASSET_FIELD_TIM, &extent)) return -1;
     for (;;) {
-        while ((status = CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[10], state->bg_tim,
-                   g_PeImageSectorTable[11] - g_PeImageSectorTable[10])) == -1)
+        while ((status = CdRom_ReadSectorsFromLba(extent.lba, state->bg_tim,
+                   extent.sectors)) == -1)
             ;
         status = 1;
         do {
@@ -221,9 +221,10 @@ int Scene_LoadFieldBg(void)
     }
 
     done = 0;
+    if (!PeImage_FindAsset(PE_ASSET_HUD_TIM, &extent)) return -1;
     for (;;) {
-        while ((status = CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[11], state->hud_tim,
-                   g_PeImageSectorTable[12] - g_PeImageSectorTable[11])) == -1)
+        while ((status = CdRom_ReadSectorsFromLba(extent.lba, state->hud_tim,
+                   extent.sectors)) == -1)
             ;
         status = 1;
         do {
@@ -244,9 +245,10 @@ int Scene_LoadFieldBg(void)
     }
 
     done = 0;
+    if (!PeImage_FindAsset(PE_ASSET_FIELD_MODELS, &extent)) return -1;
     for (;;) {
-        while ((status = CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[12], state->bank_asset_source,
-                   g_PeImageSectorTable[13] - g_PeImageSectorTable[12])) == -1)
+        while ((status = CdRom_ReadSectorsFromLba(extent.lba, state->bank_asset_source,
+                   extent.sectors)) == -1)
             ;
         status = 1;
         do {
@@ -264,9 +266,10 @@ int Scene_LoadFieldBg(void)
     }
 
     done = 0;
+    if (!PeImage_FindAsset(PE_ASSET_OBJECT_TIMS, &extent)) return -1;
     for (;;) {
-        while ((status = CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[4], state->object_texture_blob,
-                   g_PeImageSectorTable[5] - g_PeImageSectorTable[4])) == -1)
+        while ((status = CdRom_ReadSectorsFromLba(extent.lba, state->object_texture_blob,
+                   extent.sectors)) == -1)
             ;
         status = 1;
         do {
@@ -288,9 +291,11 @@ int Scene_LoadFieldBg(void)
     }
 
     done = 0;
+    if (!PeImage_FindAsset(PE_ASSET_FIELD_EXTRA_TIMS, &extent) || !state->scene_load_scratch ||
+        extent.sectors > 0x20000 / PE_IMAGE_SECTOR_SIZE) return -1;
     for (;;) {
-        while ((status = CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[39], state->scene_process_slots,
-                   g_PeImageSectorTable[40] - g_PeImageSectorTable[39])) == -1)
+        while ((status = CdRom_ReadSectorsFromLba(extent.lba, state->scene_load_scratch,
+                   extent.sectors)) == -1)
             ;
         status = 1;
         do {
@@ -309,7 +314,7 @@ int Scene_LoadFieldBg(void)
     {
         unsigned int i;
 
-        blob = (SceneAssetBlob *)state->scene_process_slots;
+        blob = (SceneAssetBlob *)state->scene_load_scratch;
         directory = SceneAsset_ResolveOffset(blob, blob->directoryOffset);
         tim = SceneAsset_ResolveOffset(blob, directory->timEntries & 0x3fffff);
         i = 0;
@@ -1365,19 +1370,18 @@ s32 Scene_StreamTexturePage(void)
     Pe1GameState *state=&g_GameState;
     int page=(s8)state->room_type;
     if(page==g_LoadedTexturePageId)return 0;
-    int index=page+0x2b;
-    if((unsigned)index>=80 || !state->scene_load_scratch ||
-       (uintptr_t)state->scene_load_scratch%_Alignof(TimFile))return -3;
-    u32 first=g_PeImageSectorTable[index],last=g_PeImageSectorTable[index+1];
-    if(last<=first || last-first>0x20000/2048 || first>UINT32_MAX-state->pe_image_base_lba)return -3;
+    PeImageExtent extent;
+    if (!PeImage_FindSceneBank(PE_BANK_TEXTURE_PAGE, page, 0, &extent) ||
+        extent.sectors > 0x20000 / PE_IMAGE_SECTOR_SIZE || !state->scene_load_scratch ||
+        (uintptr_t)state->scene_load_scratch % _Alignof(TimFile)) return -3;
     DrawSync(0);
-    if(CdRom_ReadSectorsFromLba(state->pe_image_base_lba+first,state->scene_load_scratch,last-first)<0)return -1;
+    if (CdRom_ReadSectorsFromLba(extent.lba, state->scene_load_scratch, extent.sectors) < 0) return -1;
     int ready;
     while((ready=CdRom_PollReady())>0){}
     if(ready<0)return -2;
     /* Bound the authored TIM blocks before the existing uploader follows
      * their relative lengths. Invalid input must not commit the cache. */
-    size_t bytes=(size_t)(last-first)*2048,at=8;
+    size_t bytes=(size_t)extent.sectors * PE_IMAGE_SECTOR_SIZE,at=8;
     TimFile *tim=(TimFile *)state->scene_load_scratch;
     if(tim->magic!=16 || (tim->flags&~11) || (tim->flags&7)>3)return -4;
     for(unsigned block=0;block<((tim->flags&8)?2u:1u);++block){
@@ -1421,7 +1425,7 @@ int Scene_LoadEntityTexture(void)
 {
     PE_HOOK(PE_HOOK_PLAYER_BANK, NULL);
     int bank = g_SceneAreaType;
-    u32 lba = g_GameState.pe_image_base_lba;
+    PeImageExtent extent;
     Pe1GameState *state = &g_GameState;
     SceneAssetBlob *blob;
     SceneAssetDirectory *directory;
@@ -1433,7 +1437,6 @@ int Scene_LoadEntityTexture(void)
     unsigned i;
     u32 packed;
     u32 offsetMask;
-    int index;
     int result;
 retry:
     switch (state->entity_texture_phase) {
@@ -1444,10 +1447,10 @@ retry:
             state->entity_texture_phase = 6;
         break;
     case 1:
-        index = bank + 3;
-        if (CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[index],
+        if (!PeImage_FindSceneBank(PE_BANK_AREA_TEXTURES, bank, 0, &extent)) return -1;
+        if (CdRom_ReadSectorsFromLba(extent.lba,
                 state->scene_load_scratch,
-                g_PeImageSectorBoundsNext[index] - g_PeImageSectorTable[index]) == -1) return -1;
+                extent.sectors) == -1) return -1;
         state->entity_texture_phase = 2;
         return 1;
     case 2:
@@ -1487,13 +1490,14 @@ retry:
         state->entity_texture_phase = 4;
         break;
     case 4:
-        index = bank + 8;
+        if (!PeImage_FindSceneBank(PE_BANK_PLAYER, bank, 0, &extent) ||
+            extent.sectors > BOOT_PLAYER_BANK_BYTES / PE_IMAGE_SECTOR_SIZE) return -1;
 #if PE_NATIVE_STATE_CPU_COMPONENTS
         PeStateBankSource_Invalidate(PE_STATE_BANK_PLAYER);
 #endif
-        if (CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[index],
+        if (CdRom_ReadSectorsFromLba(extent.lba,
                 state->voice_bank_base_1400,
-                g_PeImageSectorBoundsNext[index] - g_PeImageSectorTable[index]) == -1) return -1;
+                extent.sectors) == -1) return -1;
         state->entity_texture_phase = 5;
         return 1;
     case 5:
@@ -1512,7 +1516,9 @@ retry:
         blob = (SceneAssetBlob *)state->voice_bank_base_1400;
         directory = SceneAsset_ResolveOffset(blob, blob->directoryOffset);
 #if PE_NATIVE_STATE_CPU_COMPONENTS
-        {int source_index=bank+8;int sectors=g_PeImageSectorBoundsNext[source_index]-g_PeImageSectorTable[source_index];if(sectors>0)(void)PeStateBankSource_Commit(PE_STATE_BANK_PLAYER,blob,(size_t)sectors*2048u);}
+        if (PeImage_FindSceneBank(PE_BANK_PLAYER, bank, 0, &extent))
+            PeStateBankSource_Commit(PE_STATE_BANK_PLAYER, blob,
+                                     (size_t)extent.sectors * PE_IMAGE_SECTOR_SIZE);
 #endif
         {
             SceneBankAssetRecord *root = SceneAsset_ResolveOffset(blob, directory->bankRootEntries & 0x3fffff);
@@ -1697,7 +1703,7 @@ int Scene_LoadEntityTextures(void)
 {
     int area = g_SceneAreaType;
     int day = g_CurrentStoryDay[0];
-    u32 lba = g_PeImageBaseLba;
+    PeImageExtent extent;
     Pe1GameState *state = &g_GameState;
     SceneAssetView *view;
     SceneAssetDirectory *directory;
@@ -1709,7 +1715,6 @@ int Scene_LoadEntityTextures(void)
     u32 streamEntries, packed;
     u32 i;
     int result;
-    int sectorIndex;
     s8 *textureData;
 
     if (area - 10U >= 5)
@@ -1732,10 +1737,10 @@ retry:
             state->scene_init_subphase = 4;
             break;
         }
-        sectorIndex = day + 0x26;
-        result = CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[sectorIndex],
+        if (!PeImage_FindSceneBank(PE_BANK_DAY_TEXTURES, 0, day, &extent)) return -1;
+        result = CdRom_ReadSectorsFromLba(extent.lba,
             state->scene_load_scratch,
-            g_PeImageSectorBoundsNext[sectorIndex] - g_PeImageSectorTable[sectorIndex]);
+            extent.sectors);
         Scene_UpdateBgDraw();
         if (result == -1) return -1;
         state->scene_init_subphase = 2;
@@ -1770,13 +1775,14 @@ retry:
         state->scene_init_subphase = 4;
         break;
     case 4:
-        sectorIndex = (state->requested_entity_bank - 10) / 2 * 8 + day + 0x16;
+        if (!PeImage_FindSceneBank(PE_BANK_ENTITY, state->requested_entity_bank, day, &extent) ||
+            extent.sectors > BOOT_ENTITY_BANK_BYTES / PE_IMAGE_SECTOR_SIZE) return -1;
 #if PE_NATIVE_STATE_CPU_COMPONENTS
         PeStateBankSource_Invalidate(PE_STATE_BANK_ENTITY);
 #endif
-        if (CdRom_ReadSectorsFromLba(lba + g_PeImageSectorTable[sectorIndex],
+        if (CdRom_ReadSectorsFromLba(extent.lba,
                 state->entity_texture_blob,
-                g_PeImageSectorBoundsNext[sectorIndex] - g_PeImageSectorTable[sectorIndex]) == -1) return -1;
+                extent.sectors) == -1) return -1;
         state->scene_init_subphase = 5;
         if (!(g_GameStateFlags & 2))
             Scene_UpdateBgDraw();
@@ -1796,7 +1802,9 @@ retry:
         break;
     case 6:
 #if PE_NATIVE_STATE_CPU_COMPONENTS
-        {unsigned bankIndex=(state->requested_entity_bank-10)/2*8+day+0x16;size_t bankBytes=(size_t)(g_PeImageSectorBoundsNext[bankIndex]-g_PeImageSectorTable[bankIndex])*2048u;PeStateBankSource_Commit(PE_STATE_BANK_ENTITY,state->entity_texture_blob,bankBytes);}
+        if (PeImage_FindSceneBank(PE_BANK_ENTITY, state->requested_entity_bank, day, &extent))
+            PeStateBankSource_Commit(PE_STATE_BANK_ENTITY, state->entity_texture_blob,
+                                     (size_t)extent.sectors * PE_IMAGE_SECTOR_SIZE);
 #endif
         view = state->entity_texture_blob;
         directory = SCENE_ASSET_AT(view, view->header.directoryOffset);

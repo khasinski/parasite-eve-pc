@@ -1,4 +1,7 @@
 #include "common.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "pe_hooks.h"
 #include "pe1/aya.h"
 #include "pe1/draw_state.h"
@@ -8,6 +11,63 @@
 #include "pe1/text.h"
 #include "pe1/save_slot_metadata.h"
 #include "pe1/textbox.h"
+
+/* Compiled editable tables have independent arrays and no disc-directory offsets. */
+typedef struct ResidentGameplayTables {
+    ItemDataRecord items[255];
+    s32 growth[7][128];
+    AyaLevelStats levels[99];
+    s32 experience[100];
+    ParasiteSpellEntry spells[20];
+} ResidentGameplayTables;
+
+PE1_STATIC_ASSERT(sizeof(ResidentGameplayTables) == 14600, resident_gameplay_file_size);
+static ResidentGameplayTables gameplay;
+static int use_gameplay;
+
+static int ImportGameplayTables(size_t pack_bytes)
+{
+    const ResidentTableDirectory *directory = &g_ResidentDataPack.directory;
+    struct {
+        s32 offset;
+        void *records;
+        size_t bytes;
+    } tables[] = {
+        {directory->itemBaseData, gameplay.items, sizeof(gameplay.items)},
+        {directory->statGrowth, gameplay.growth, sizeof(gameplay.growth)},
+        {directory->levelStats, gameplay.levels, sizeof(gameplay.levels)},
+        {directory->levelExp, gameplay.experience, sizeof(gameplay.experience)},
+        {directory->parasiteSpells, gameplay.spells, sizeof(gameplay.spells)}
+    };
+    if (pack_bytes > sizeof(g_ResidentDataPack)) return 0;
+    for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); ++i) {
+        size_t offset = (size_t)tables[i].offset;
+        if (offset < sizeof(*directory) || offset > pack_bytes ||
+            tables[i].bytes > pack_bytes - offset) return 0;
+        memcpy(tables[i].records, g_ResidentDataPack.bytes + offset, tables[i].bytes);
+    }
+    return 1;
+}
+
+int Resident_LoadGameplayTables(size_t pack_bytes)
+{
+    const char *path = getenv("PE_RESIDENT_TABLES");
+    use_gameplay = 0;
+    if (!path || !*path) {
+        use_gameplay = ImportGameplayTables(pack_bytes);
+        return use_gameplay;
+    }
+    FILE *file = fopen(path, "rb");
+    if (!file) return 0;
+    char magic[8];
+    int valid = fread(magic, 1, sizeof(magic), file) == sizeof(magic) &&
+                memcmp(magic, "PERES001", sizeof(magic)) == 0 &&
+                fread(&gameplay, 1, sizeof(gameplay), file) == sizeof(gameplay) &&
+                fgetc(file) == EOF && !ferror(file);
+    fclose(file);
+    use_gameplay = valid;
+    return valid;
+}
 
 MenuWidgetSimpleDescriptor g_MenuWidgetSimpleDescriptors[0x41];
 MenuWidgetGridDescriptor g_MenuWidgetGridDescriptors[0x41];
@@ -48,6 +108,7 @@ void *Text_LookupTable0(unsigned int index) {
 }
 
 void *Aya_GetParasiteSpellUnlockTable(void) {
+    if (use_gameplay) return gameplay.spells;
     return RESIDENT_TABLE(ParasiteSpellEntry, parasiteSpells);
 }
 
@@ -224,6 +285,7 @@ u8 *Text_GetSaveIconData(void) {
 ResidentDataPack g_ResidentDataPack;
 
 void *Aya_GetStatGrowthTable(int category) {
+    if (use_gameplay) return gameplay.growth[category];
     return &RESIDENT_TABLE(u8, statGrowth)[category << 9];
 }
 
@@ -234,15 +296,17 @@ AyaLevelStats *Aya_LookupLevelStats(int level) {
         level = 0x62;
     }
 
+    if (use_gameplay) return &gameplay.levels[level];
     return &RESIDENT_TABLE(AyaLevelStats, levelStats)[level];
 }
 
 void *Aya_GetLevelExpTable(void) {
-    return RESIDENT_TABLE(s32, levelExp);
+    return use_gameplay ? gameplay.experience : RESIDENT_TABLE(s32, levelExp);
 }
 
 
 ItemDataRecord *Item_LookupBaseData(unsigned int index) {
+    if (use_gameplay) return index < 255 ? &gameplay.items[index] : NULL;
     s32 *endSlot = &g_ResidentDataPack.directory.statGrowth;
     s32 end = *endSlot;
     s32 begin = g_ResidentDataPack.directory.itemBaseData;

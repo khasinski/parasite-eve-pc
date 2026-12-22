@@ -68,7 +68,11 @@ extern int __llvm_profile_write_file(void);
 
 /* Native backing for the original boot allocator. Overlay workspaces are
  * ordinary persistent memory; native OT/actor pointers need larger arenas. */
-_Alignas(16) u8 g_BootWorkArea[0x20000];
+#include "pe1/pm_types.h"
+
+_Alignas(16) PmSlotBanks g_SceneProcessSlots;
+_Alignas(16) u8 g_BootWorkArea[BOOT_PLAYER_BANK_OFFSET + BOOT_PLAYER_BANK_BYTES];
+_Alignas(16) u8 g_EntityBankStorage[BOOT_ENTITY_BANK_BYTES];
 _Alignas(16) u8 D_8010BD00[BOOT_TEXTURE_WORKSPACE_BYTES];
 _Alignas(16) u8 D_80120D08[0x200000];
 _Alignas(16) u8 g_SceneLoadScratchArea[0x20000];

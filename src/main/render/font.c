@@ -1,3 +1,4 @@
+#include "pe1/pe_image.h"
 /* Font glyph selection (0x80038BC0..0x8003999C): the glyph table lookups, the
  * selection state flags, the shuffled code list and its incremental load, and
  * stepping the selection through the cached glyph slots. All of it reads and
@@ -147,7 +148,7 @@ static inline int find_slot(u8 *table)
 /* Load the records and initialize the original shuffled floor sequence. */
 int Render_LoadFontGlyphAlt(void)
 {
-    u16 *range;
+    PeImageExtent extent;
     Pe1GameState *state;
     int read_status;
     int poll_status;
@@ -160,11 +161,12 @@ int Render_LoadFontGlyphAlt(void)
     u8 j;
 
     state = &g_GameState;
-    range = &g_PeImageSectorTable[79];
+    if (!PeImage_FindAsset(PE_ASSET_FONT_GLYPHS, &extent) ||
+        extent.sectors > 0x20000 / PE_IMAGE_SECTOR_SIZE) return -1;
     do {
-        read_status = CdRom_ReadSectorsFromLba(state->pe_image_base_lba + range[0],
+        read_status = CdRom_ReadSectorsFromLba(extent.lba,
                                              state->scene_load_scratch,
-                                             range[1] - range[0]);
+                                             extent.sectors);
     } while (read_status == -1);
 
     for (;;) {

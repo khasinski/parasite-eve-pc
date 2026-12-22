@@ -60,10 +60,16 @@ typedef struct PmSecondarySlot {
     u8 reserved0C[0x100];
 } PmSecondarySlot;
 
-/* Scene startup partitions the buffer into eleven slots of each kind. */
+/* Slot numbers are script-visible. Each scheduling pass has its own range. */
+enum {
+    PM_PRIMARY_COUNT = 11,
+    PM_SECONDARY_FIRST = PM_PRIMARY_COUNT,
+    PM_SECONDARY_COUNT = 11,
+    PM_SLOT_COUNT = PM_PRIMARY_COUNT + PM_SECONDARY_COUNT
+};
 typedef struct PmSlotBanks {
-    PmPrimarySlot primary[11];
-    PmSecondarySlot secondary[11];
+    PmPrimarySlot primary[PM_PRIMARY_COUNT];
+    PmSecondarySlot secondary[PM_SECONDARY_COUNT];
 } PmSlotBanks;
 
 /* Seven adjacent pointer slots used by PM asset commands at 0x800E10A0. */

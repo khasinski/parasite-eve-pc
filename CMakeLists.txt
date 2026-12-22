@@ -763,6 +763,11 @@ add_library(parasite-eve-original-actor-animation OBJECT
 pe_configure_object_library(parasite-eve-original-actor-animation)
 
 if(BUILD_TESTING)
+    add_executable(test-state-bank-sources tests/state_bank_sources.c
+        platform/ps5/native-gpu/state/pe_state_bank_sources.c)
+    target_include_directories(test-state-bank-sources PRIVATE include platform/ps5/native-gpu/state)
+    add_test(NAME state-bank-sources COMMAND test-state-bank-sources)
+
     add_executable(test-original-actor-animation tests/original_actor_animation.c
         $<TARGET_OBJECTS:parasite-eve-test-disc>
         $<TARGET_OBJECTS:parasite-eve-original-akao>
@@ -1562,6 +1567,12 @@ if(BUILD_TESTING)
         $<TARGET_OBJECTS:parasite-eve-original-pad>
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-akao>)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME resident-gameplay-edit COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/resident_tables.py $<TARGET_FILE:test-original-stat-assets>
+            $<TARGET_FILE:parasite-eve-pc>)
+        set_tests_properties(resident-gameplay-edit PROPERTIES SKIP_RETURN_CODE 77 LABELS "game-assets")
+    endif()
     set_tests_properties(original-game-stat-assets PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # Original-module integration runs without creating a window or GPU device.

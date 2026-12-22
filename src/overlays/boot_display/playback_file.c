@@ -6,12 +6,13 @@
 s32 BootDisplay_InitPlaybackFile(void) {
     PeDiscFile file;
     u64 end;
-    s64 bufferOffset=((s64)g_MainAssetLbaTbl[0]-g_BootDisplayDataLbaTbl)*2048+0x34800;
+    s64 workspace = BootDisplay_WorkspaceOffset();
+    s64 bufferOffset = workspace + 0x34800;
     if(!g_CdImage || !g_BootDisplayPlaybackFilePath ||
        !pe_disc_find(g_CdImage,g_BootDisplayPlaybackFilePath,&file))return -1;
     end=(u64)file.sector+(file.size>>11);
     if(file.directory || file.size<2048 || end>INT32_MAX ||
-       !g_CdLoadAreaBase || bufferOffset<0 || bufferOffset+8*2048>BOOT_DISPLAY_WORK_SIZE)return -2;
+       !g_CdLoadAreaBase || workspace<0 || bufferOffset+8*2048>BOOT_DISPLAY_WORK_SIZE)return -2;
     g_BootDisplayPlaybackFile=file;
     g_BootDisplayPlaybackStartPos=(s32)file.sector;
     g_BootDisplayPlaybackEndPos=(s32)end;
