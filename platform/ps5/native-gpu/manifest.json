@@ -3170,7 +3170,7 @@
     },
     {
       "path": "include/pe1/pe_image.h",
-      "sha256": "f11dc76fd681abf6a5f670f2abf8fbbd7bdde3f66f4474c394e2f9a70c36d65e"
+      "sha256": "4e482e2d3cb42c4e375594b6117350e878eeb1c83da47e343637d699e796620d"
     },
     {
       "path": "include/pe1/planar_shadow.h",
@@ -3354,7 +3354,7 @@
     },
     {
       "path": "include/pe1/room_drop_field.h",
-      "sha256": "dae1ae27c5ee14ea18c8ff2c6d3086dd1e20d11805339d77cee60884a8f76e0d"
+      "sha256": "231c85edf34d1a975e69baac4f8d58b85d114b26136e8a2493c295e9dfe158f3"
     },
     {
       "path": "include/pe1/room_drop_field_class.h",
