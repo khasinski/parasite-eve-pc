@@ -1,6 +1,7 @@
 /* Parasite Eve 1 game adapter for Wardrobe.
  * Connects PE1's gameplay banks, room reload, battle check, native menu, skin loader, disc NPC
  * builder, legacy pe_collection.dat import, and save-state checkpoint walk to the portable core. */
+#include "../../../host/pe_file_io.h"
 #include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -64,7 +65,7 @@ static int pe1_legacy_import(char *source_out, size_t cap) {
     size_t i;
     FILE *f;
     int ok;
-    if (pe_mod_path(path, sizeof path, PE_V1_FILE) != 0 || !(f = fopen(path, "rb"))) return 0;
+    if (pe_mod_path(path, sizeof path, PE_V1_FILE) != 0 || !(f = pe_file_open(path, "rb"))) return 0;
     ok = fread(&v1, 1, sizeof v1, f) == sizeof v1;
     fclose(f);
     for (i = 0; ok && i < offsetof(PeProfileV1, checksum); ++i)
@@ -115,6 +116,7 @@ static const PeWardrobeBackend k_pe1_backend = {
     pe1_skin_invalidate_cache,
     pe1_skin_instant,
     pe1_skin_appearance_ready,
+    pe1_skin_weapon_move,
     pe1_skin_register_builder,
     NULL,
 };

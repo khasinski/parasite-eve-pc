@@ -54,6 +54,10 @@ static int Render_HdCommand(const u_long *words, int available, void *unused) {
  * entry's depth plus its tile offset, 1..4095), and each tile is linked where the
  * original renderer links a tile of that depth. Side continuations of foreground
  * layers (a car, a canopy) then cover actors exactly as their native part does.
+ * PEW3 adds kind2: a depth-sorted layer with a u32 native entry index after
+ * the kind, before positions. It is emitted only while that native entry is
+ * active. Native controllers therefore select side animation without a second
+ * clock or changes to reference texels, packets or gameplay state.
  * Several layers may share a view group; their art must be transparent outside
  * the object (alpha below 0.5 draws nothing). */
 #define HD_WIDE_GROUPS 256
@@ -61,6 +65,7 @@ static int Render_HdCommand(const u_long *words, int available, void *unused) {
 #define HD_FRONT_LAYERS 64
 typedef struct {
     unsigned count, group;
+    unsigned entry_selector; /* PEW3: active native entry plus1;0 means unconditional */
     uint64_t key;
     int left, right;
     short *xy;
@@ -110,19 +115,21 @@ static void Render_LoadHdBackdrop(HdBackdropGroup *tiles,const char *suffix) {
     SDL_IOStream *file=SDL_IOFromFile(filename,"rb");if(!file)return;
     hd_wide_trace_status=2;
     Sint64 wide_bytes=SDL_GetIOSize(file);
-    if(wide_bytes<8 || wide_bytes>8+(HD_WIDE_GROUPS+HD_FRONT_LAYERS)*36+HD_WIDE_CELLS*6){SDL_CloseIO(file);return;}
+    if(wide_bytes<8 || wide_bytes>8+(HD_WIDE_GROUPS+HD_FRONT_LAYERS)*40+HD_WIDE_CELLS*6){SDL_CloseIO(file);return;}
     uint64_t magic,groups,value;
     unsigned total=0;
-    int valid=Render_ReadHdWide(file,4,&magic) && (magic==0x31574550u || magic==0x32574550u) &&
+    int valid=Render_ReadHdWide(file,4,&magic) && (magic==0x31574550u || magic==0x32574550u || magic==0x33574550u) &&
         Render_ReadHdWide(file,4,&groups) && groups<=HD_WIDE_GROUPS+HD_FRONT_LAYERS;
-    const int layered=magic==0x32574550u;
+    const int layered=magic!=0x31574550u;
+    const int phased=magic==0x33574550u;
     for(unsigned i=0;valid && i<groups;++i) {
-        uint64_t group,count,key,left,right,top,bottom,kind=0;
+        uint64_t group,count,key,left,right,top,bottom,kind=0,selector=0;
         valid=Render_ReadHdWide(file,4,&group) && group<HD_WIDE_GROUPS &&
             Render_ReadHdWide(file,4,&count) && count>0 && count<=HD_WIDE_CELLS-total &&
             Render_ReadHdWide(file,8,&key) && key && Render_ReadHdWide(file,4,&left) &&
             Render_ReadHdWide(file,4,&right) && Render_ReadHdWide(file,4,&top) && Render_ReadHdWide(file,4,&bottom) &&
-            (!layered || Render_ReadHdWide(file,4,&kind)) && kind<=1;
+            (!layered || Render_ReadHdWide(file,4,&kind)) && kind<=(phased?2u:1u) &&
+            (kind!=2 || (Render_ReadHdWide(file,4,&selector) && selector<g_GeomState->entry_count06));
         if(!valid)break;
         /* Depth-sorted layers continue the room's own layers, so only side art has them. */
         HdBackdropGroup *layer=kind ? (tiles==hd_wide && hd_front_count<HD_FRONT_LAYERS ? &hd_front[hd_front_count] : NULL)
@@ -175,6 +182,7 @@ static void Render_LoadHdBackdrop(HdBackdropGroup *tiles,const char *suffix) {
             Psyz_GpuRegisterInterpolationBackgroundPair(&layer->packets[0][n].r,&layer->packets[1][n].r);
         layer->count=(unsigned)count;layer->key=key;layer->group=(unsigned)group;
         layer->left=l;layer->right=r;
+        layer->entry_selector=kind==2 ? (unsigned)selector+1 : 0;
     }
     unsigned char trailing;if(valid && SDL_ReadIO(file,&trailing,1)!=0)valid=0;
     SDL_CloseIO(file);
@@ -260,9 +268,16 @@ static void Render_LinkHdBackdrop(int slot,RenderNativeTag *ordering,HdBackdropG
     const RenderTilePacket *color=Render_HdBackdropColor(slot,group);
     Render_LinkHdTiles(slot,ordering,&tiles[group],extension,color);
     if(tiles!=hd_wide)return;
-    for(unsigned n=0;n<hd_front_count;++n)
-        if(hd_front[n].group==group && hd_front[n].count)
-            Render_LinkHdTiles(slot,ordering,&hd_front[n],extension,color);
+    const GeomEntry *entries=(const void *)((const u8 *)g_GeomState+g_GeomState->entry_offset);
+    for(unsigned n=0;n<hd_front_count;++n) {
+        HdBackdropGroup *layer=&hd_front[n];
+        if(layer->group!=group || !layer->count)continue;
+        if(layer->entry_selector) {
+            const GeomEntry *entry=&entries[layer->entry_selector-1];
+            if(entry->group!=group || !(entry->head.b.flags&2))continue;
+        }
+        Render_LinkHdTiles(slot,ordering,layer,extension,color);
+    }
 }
 
 void Render_LinkHdWidescreenBackdrop(int slot,RenderNativeTag *ordering) {

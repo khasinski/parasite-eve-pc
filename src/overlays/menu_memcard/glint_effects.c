@@ -1,3 +1,8 @@
+#include "menu_memcard_pulse.h"
+#include "menu_memcard_trail.h"
+#include "pe1/game_state.h"
+#include "pe1/scene_assets.h"
+#include <string.h>
 #include "menu_memcard_glint.h"
 #include "pe1/geom_state.h"
 #include "pe1/battle_runtime.h"
@@ -1065,3 +1070,39 @@ FieldFxTaskProgram g_FieldFxTaskProgramCmd110 = {
     .initialize=MenuCard_GetGlintOriginC,
     .script=menu_card_script_110,
 };
+
+void MenuCard_PrepareEffectBank(u32 command)
+{
+    if (command - 108 < 7 && !(g_GameState.flags & 0x10000)) {
+        /* Native code and authored program data replace the executable bank.
+         * Reset its mutable cache/state as the original cold bank load did. */
+        struct {u8 *data;size_t bytes;} tracks[] = {
+            {g_MenuCardDriftGlowColorTrack,40},{g_MenuCardRisingEmberColorTrack,48},
+            {g_MenuCardGlintBurstColorTrack,40},{g_MenuCardSpinRingColorTrack,40},
+            {g_MenuCardPulseColorTrack,40},{g_MenuCardTrailColorTrack,48},{g_MenuCardSineTrailColorTrack,48}
+        };
+        for(unsigned i=0;i<sizeof(tracks)/sizeof(*tracks);++i){
+            memset(tracks[i].data,0,8);
+            for(size_t j=12;j<tracks[i].bytes;j+=8)memset(tracks[i].data+j,0,4);
+        }
+        g_MemcardGlintOrigin=(GteShortVector){0};
+        g_MemcardCosineColor=g_MemcardSineColor=(RenderColor){0};
+        g_BattleCrossFlashStop=g_MenuCardCrossFlashRaised=0;
+        g_FieldFxTaskPrograms[108 - 85] = &g_FieldFxTaskProgramCmd108;
+        g_FieldFxTaskPrograms[109 - 85] = &g_FieldFxTaskProgramCmd109;
+        g_FieldFxTaskPrograms[110 - 85] = &g_FieldFxTaskProgramCmd110;
+        g_FieldFxTaskPrograms[111 - 85] = &g_FieldFxTaskProgramCmd111;
+        g_FieldFxTaskPrograms[112 - 85] = &g_FieldFxTaskProgramCmd112;
+        g_FieldFxTaskPrograms[113 - 85] = &g_FieldFxTaskProgramCmd113;
+        g_FieldFxTaskPrograms[114 - 85] = &g_FieldFxTaskProgramCmd114;
+        g_GameState.flags |= 0x10000;
+    }
+}
+
+void MenuCard_ReleaseEffectBank(u32 command)
+{
+    if (command != 114) return;
+    for (unsigned i = 108; i <= 114; ++i)
+        g_FieldFxTaskPrograms[i - 85] = 0;
+    g_GameState.flags &= ~0x10000;
+}

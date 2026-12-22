@@ -22,6 +22,7 @@ typedef struct { int x, y, w, h; } Rect;
 typedef struct {
     int bank;                      /* 0: free */
     uint16_t generation;           /* a released handle's is an earlier one */
+    int retired;                   /* no handle finds it; the pixels stay until a sweep */
     uint32_t scope, bpp;
     Rect tex, clut;                /* clut.h 0: no palettes */
     char owner[NAME_MAX_LEN], tag[NAME_MAX_LEN];
@@ -124,13 +125,18 @@ static void drop_if_empty(PeTexMgr *m, int bank) {
     if (m->backend.clear) m->backend.clear(m->backend.user, bank);
 }
 
+static void end_handle(Slot *s) {
+    if (!++s->generation) s->generation = 1;
+}
+
 static void release(PeTexMgr *m, Slot *s) {
     const int bank = s->bank;
     mark(m->bank[bank], &s->tex, 0);
     mark(m->bank[bank], &s->clut, 0);
     --m->bank[bank]->held;
     s->bank = 0;
-    if (!++s->generation) s->generation = 1;
+    s->retired = 0;
+    end_handle(s);
     drop_if_empty(m, bank);
 }
 
@@ -191,18 +197,28 @@ const char *pe_tex_mgr_fault(const PeTexRequest *req, const PeTexPlacement *out)
     return NULL;
 }
 
+/* The first bank with a place for a request, or `banks` + 1. */
+static int find_bank(const PeTexMgr *m, const PeTexRequest *req, int banks, Rect *tex, Rect *clut) {
+    int bank = 1;
+    while (bank <= banks && !place(m->bank[bank], (req->flags & PE_TEX_FLAG_ALLOW_SUBPAGE) != 0, tex, clut)) ++bank;
+    return bank;
+}
+
 PeTexHandle pe_tex_mgr_alloc(PeTexMgr *m, const PeTexRequest *req, PeTexPlacement *out) {
     if (out && out->struct_size >= PLACEMENT_SIZE_V1) give(out, &(PeTexPlacement){0}, sizeof *out);
     if (!m) return PE_TEX_INVALID;
     ++m->refused;                                                  /* taken back at the end */
     if (pe_tex_mgr_fault(req, out)) return PE_TEX_INVALID;
 
-    Slot *s = free_slot(m);
     Rect tex = {0, 0, req->tex_w, req->tex_h};
     Rect clut = {0, 0, req->bpp == PE_TEX_4BPP ? 16 : 256, req->clut_count};
     const int banks = bank_count(m);
-    int bank = 1;
-    while (bank <= banks && !place(m->bank[bank], (req->flags & PE_TEX_FLAG_ALLOW_SUBPAGE) != 0, &tex, &clut)) ++bank;
+    int bank = find_bank(m, req, banks, &tex, &clut);
+    if (bank > banks) {
+        pe_tex_mgr_sweep(m);
+        bank = find_bank(m, req, banks, &tex, &clut);
+    }
+    Slot *s = free_slot(m);
     if (!s || bank > banks) return PE_TEX_INVALID;
     if (!m->bank[bank] && !(m->bank[bank] = calloc(1, sizeof(Bank)))) return PE_TEX_INVALID;
     if (m->backend.upload(m->backend.user, bank, tex.x, tex.y, tex.w, tex.h, req->pixels) ||
@@ -247,6 +263,19 @@ void pe_tex_mgr_end(PeTexMgr *m, PeTexScope scope) {
         if (m->slot[i].bank && m->slot[i].scope <= (uint32_t)scope) release(m, &m->slot[i]);
 }
 
+void pe_tex_mgr_retire(PeTexMgr *m) {
+    for (int i = 0; m && i < m->slots; ++i)
+        if (m->slot[i].bank && !m->slot[i].retired) {
+            m->slot[i].retired = 1;
+            end_handle(&m->slot[i]);
+        }
+}
+
+void pe_tex_mgr_sweep(PeTexMgr *m) {
+    for (int i = 0; m && i < m->slots; ++i)
+        if (m->slot[i].bank && m->slot[i].retired) release(m, &m->slot[i]);
+}
+
 void pe_tex_mgr_stats(const PeTexMgr *m, PeTexStats *out) {
     PeTexStats st = {.struct_size = sizeof st};
     if (!out || out->struct_size < STATS_SIZE_V1) return;
@@ -254,7 +283,9 @@ void pe_tex_mgr_stats(const PeTexMgr *m, PeTexStats *out) {
         st.banks = bank_count(m);
         st.refused = m->refused;
         for (int b = 1; b <= PE_TEX_BANKS; ++b)
-            if (m->bank[b]) ++st.banks_used, st.held += m->bank[b]->held;
+            if (m->bank[b]) ++st.banks_used;
+        for (int i = 0; i < m->slots; ++i)
+            if (m->slot[i].bank && !m->slot[i].retired) ++st.held;
     }
     give(out, &st, sizeof st);
 }
@@ -262,7 +293,7 @@ void pe_tex_mgr_stats(const PeTexMgr *m, PeTexStats *out) {
 void pe_tex_mgr_each(const PeTexMgr *m, void (*visit)(const PeTexEntry *entry, void *user), void *user) {
     for (int i = 0; m && i < m->slots; ++i) {
         const Slot *s = &m->slot[i];
-        if (!s->bank) continue;
+        if (!s->bank || s->retired) continue;
         visit(&(PeTexEntry){s->owner, s->tag, s->scope, s->bank, s->tex.w, s->tex.h, s->clut.h}, user);
     }
 }

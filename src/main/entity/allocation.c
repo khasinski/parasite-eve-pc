@@ -8,6 +8,7 @@
 #include "pe1/entity_frame_update.h"
 #include "pe1/render_buffers.h"
 #include "pe1/script_node.h"
+#include <string.h>
 
 /* MIPS word arithmetic wraps before signed comparisons and shifts. */
 static s32 signed_word(u32 value)
@@ -228,7 +229,7 @@ void Scene_UpdateEntityPositions(void)
 static _Alignas(16) u8 entity_overflow[(ENTITY_ALLOCATION_SLOTS - ENTITY_ALLOCATION_ORIGINAL_SLOTS) * ENTITY_ALLOCATION_BLOCK_SIZE];
 
 void *Entity_AllocBlock(u32 size) {
-    if (size > 8 * ENTITY_ALLOCATION_BLOCK_SIZE) return NULL;
+    if (size > ENTITY_ALLOCATION_LARGEST) return NULL;
 #if PE_NATIVE_STATE_CPU_COMPONENTS
     void *restored=0;int prepared=PeStateActor_ConsumeAllocation(size,&restored);
     if(prepared)return prepared>0?restored:0;
@@ -242,15 +243,17 @@ void *Entity_AllocBlock(u32 size) {
     s32 free;
     u32 used;
 
-    blocks = 8;
+    blocks = 16;
     if (size <= ENTITY_ALLOCATION_BLOCK_SIZE) {
         blocks = 1;
     } else if (size <= ENTITY_ALLOCATION_BLOCK_SIZE * 2) {
         blocks = 2;
     } else if (size <= ENTITY_ALLOCATION_BLOCK_SIZE * 4) {
         blocks = 4;
+    } else if (size <= ENTITY_ALLOCATION_BLOCK_SIZE * 8) {
+        blocks = 8;
     }
-    slot = 0;
+    slot = blocks == 16 ? ENTITY_ALLOCATION_ORIGINAL_SLOTS : 0;
     count = blocks & 0xFF;
     scratch = g_RenderScratchBufferBase[0];
     if (!scratch) return 0;
@@ -275,7 +278,7 @@ void *Entity_AllocBlock(u32 size) {
                 uintptr_t address;
 
                 g_EntityAllocationTable[slot].blockCount = count;
-                /* runs are aligned to their size (8 at most), so none crosses from the original sixteen into the overflow */
+                /* runs are aligned to their size (16 at most), so none crosses from the original sixteen into the overflow */
                 if (slot < ENTITY_ALLOCATION_ORIGINAL_SLOTS)
                     address = (uintptr_t)(scratch + slot * ENTITY_ALLOCATION_BLOCK_SIZE);
                 else
@@ -312,4 +315,27 @@ void Entity_FreeAllocationBlock(uintptr_t arg0) {
         }
         i++;
     }
+}
+
+int Entity_FitModelAllocation(FieldActor *actor, const RenderObjectHeader *model) {
+    const u32 need = Entity_ModelAllocationSize(model, 1);
+    const uintptr_t old = actor->allocation_block;
+    void *block;
+    int i;
+
+    for (i = 0; i < ENTITY_ALLOCATION_SLOTS; ++i) {
+        if (old && g_EntityAllocationTable[i].address == old &&
+            need <= g_EntityAllocationTable[i].blockCount * ENTITY_ALLOCATION_BLOCK_SIZE)
+            return 1;
+    }
+    block = Entity_AllocBlock(need);
+    if (!block) return 0;
+    if (old) {
+        memcpy(block, (const void *)old, 2 * sizeof(RenderShadowQuad));
+        Entity_FreeAllocationBlock(old);
+    } else {
+        memset(block, 0, 2 * sizeof(RenderShadowQuad));
+    }
+    actor->allocation_block = (uintptr_t)block;
+    return 1;
 }

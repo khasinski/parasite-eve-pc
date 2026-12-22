@@ -204,9 +204,9 @@ def register(center, generated, margin=224):
 def read_sidecar(path):
     """Read either authoring format without discarding depth-sorted layers."""
     data = Path(path).read_bytes()
-    if data[:4] not in (b'PEW1', b'PEW2'):
+    if data[:4] not in (b'PEW1', b'PEW2', b'PEW3'):
         raise ValueError('Unknown widescreen sidecar format')
-    version2 = data[:4] == b'PEW2'
+    version2 = data[:4] != b'PEW1'
     count, = struct.unpack_from('<I', data, 4)
     records = []; offset = 8
     for _ in range(count):
@@ -215,14 +215,19 @@ def read_sidecar(path):
         kind = 0
         if version2:
             kind, = struct.unpack_from('<I', data, offset); offset += 4
-        if kind not in (0, 1):
+        if kind not in (0, 1, 2):
             raise ValueError('Unknown widescreen layer kind')
+        selector = None
+        if kind == 2:
+            if data[:4] != b'PEW3':raise ValueError('Phased layers require PEW3')
+            selector, = struct.unpack_from('<I', data, offset); offset += 4
         positions = [struct.unpack_from('<hh', data, offset + j*4) for j in range(cells)]
         offset += cells*4
         depths = list(struct.unpack_from(f'<{cells}H', data, offset)) if kind else []
         offset += cells*2 if kind else 0
         records.append(dict(group=group, key=f'{key:016x}', bounds=bounds,
                             positions=positions, depths=depths, kind=kind))
+        if selector is not None:records[-1]['entry']=selector
     if offset != len(data):
         raise ValueError('Trailing widescreen sidecar data')
     return records
@@ -230,14 +235,18 @@ def read_sidecar(path):
 
 def encode_sidecar(records):
     version2 = any(r.get('kind', 0) for r in records)
-    data = bytearray((b'PEW2' if version2 else b'PEW1') + struct.pack('<I', len(records)))
+    version3 = any(r.get('kind', 0) == 2 for r in records)
+    data = bytearray((b'PEW3' if version3 else b'PEW2' if version2 else b'PEW1') + struct.pack('<I', len(records)))
     for record in records:
         positions = record['positions']; kind = record.get('kind', 0)
-        if kind not in (0, 1):
+        if kind not in (0, 1, 2):
             raise ValueError('Unknown widescreen layer kind')
         data.extend(struct.pack('<IIQiiii', record['group'], len(positions),
                                 int(record['key'], 16), *record['bounds']))
         if version2: data.extend(struct.pack('<I', kind))
+        if kind == 2:
+            if not 0 <= record['entry'] <= 65535:raise ValueError('Invalid native entry selector')
+            data.extend(struct.pack('<I', record['entry']))
         for xy in positions: data.extend(struct.pack('<hh', *xy))
         if kind:
             if len(record['depths']) != len(positions):

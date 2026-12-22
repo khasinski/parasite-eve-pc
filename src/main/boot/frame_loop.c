@@ -91,6 +91,7 @@ void Boot_FlushSceneFast(void) {
 #define MOVIE_SKIP_START 0x0008u
 
 int (*g_BootMovieSkipConfirm)(void);
+int g_BootSkipIntro;
 void (*g_BootSceneStarted)(void);
 int (*g_BootTestSave)(void);
 

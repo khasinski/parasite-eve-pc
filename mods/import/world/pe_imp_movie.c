@@ -2,6 +2,7 @@
  * u16 chunk, u16 chunks in this frame, u32 frame number, u32 frame bytes, u16 width, u16 height,
  * then 12 more bytes) and 2016 bytes of the frame. A frame is its chunks in order, cut to its byte
  * count. Audio sectors interleaved with them are kept from the XA records. */
+#include "../../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -164,7 +165,7 @@ int16_t *pe_imp_movie_pcm(const PeImpMovie *m, const PeImpMovieClip *clip, unsig
 static FILE *open_movie(const char *folder, const char *mode) {
     char path[PE_IMP_PATH_MAX];
     if (snprintf(path, sizeof path, "%s/movie.bin", folder) >= (int)sizeof path) return NULL;
-    return fopen(path, mode);
+    return pe_file_open(path, mode);
 }
 
 static int bad(char *why, size_t n) {

@@ -376,7 +376,7 @@ static void rally_init(void) {
 static void draw_rally(void) {
   unsigned left = pe_bulwark_rally_left(&session), digits[RALLY_DIGITS], n = 0;
   unsigned slot = (unsigned)g_ActiveDrawSlot;
-  if (!left || slot > 1)
+  if (!left || slot > 1 || !D_800B0E38.ordering[slot])
     return;
   if (!rally_ready)
     rally_init();
@@ -410,7 +410,7 @@ static void draw_rally(void) {
 static void draw_charges(void) {
   unsigned slot = (unsigned)g_ActiveDrawSlot, have = session.ch.charges;
   unsigned max = pe_style_definition(PE_STYLE_CHANNELER)->channeler.max_charges;
-  if (session.style != PE_STYLE_CHANNELER || !have || slot > 1 || max > 9)
+  if (session.style != PE_STYLE_CHANNELER || !have || slot > 1 || max > 9 || !D_800B0E38.ordering[slot])
     return;
   if (!rally_ready)
     rally_init();

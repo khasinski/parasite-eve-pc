@@ -124,6 +124,7 @@ static int pe_pipeline(void) {
     info.fragment_shader = fs;
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    info.rasterizer_state.enable_depth_clip = true; /* PsyZ asks for no depth clamping */
     info.vertex_input_state.num_vertex_buffers = 1;
     info.vertex_input_state.vertex_buffer_descriptions = &vbd;
     info.vertex_input_state.num_vertex_attributes = 3;

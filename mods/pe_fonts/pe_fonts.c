@@ -1,6 +1,7 @@
 /* Fonts: F1 > Font picks the letters the dialogue boxes and menus draw.
  * Game-agnostic core (zero pe1/ includes): discovers PNG font sheets in mods/fonts/, persists
  * pe_fonts_selection.txt, exposes F1 > Font, and delegates VRAM/width patching to PeFontsHost. */
+#include "../host/pe_file_io.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +78,7 @@ static void load_dir(const char *dir) {
 static void choice_save(void) {
     char path[4096];
     FILE *f;
-    if (pe_mod_path(path, sizeof path, CHOICE_FILE) || !(f = fopen(path, "w"))) return;
+    if (pe_mod_path(path, sizeof path, CHOICE_FILE) || !(f = pe_file_open(path, "w"))) return;
     if (active_font()) fputs(active_font()->file, f);
     fclose(f);
 }
@@ -86,7 +87,7 @@ static void choice_load(void) {
     char path[4096], file[NAME_SIZE] = "";
     FILE *f;
     s_choice = 0;
-    if (pe_mod_path(path, sizeof path, CHOICE_FILE) || !(f = fopen(path, "r"))) return;
+    if (pe_mod_path(path, sizeof path, CHOICE_FILE) || !(f = pe_file_open(path, "r"))) return;
     if (fgets(file, sizeof file, f)) {
         file[strcspn(file, "\r\n")] = 0;
         for (unsigned i = 0; i < s_font_count; ++i)

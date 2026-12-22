@@ -1072,8 +1072,17 @@ static int original_menu_bootstrap(void)
     return 0;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "--edited-tables") == 0) {
+        CHECK(Resident_LoadGameplayTables(0));
+        CHECK(Item_LookupBaseData(0)->bonusStats[2] == -27);
+        CHECK(((s32 *)Aya_GetStatGrowthTable(6))[127] == 34567);
+        CHECK(Aya_LookupLevelStats(0)->hp == 913);
+        CHECK(((s32 *)Aya_GetLevelExpTable())[99] == 7654321);
+        CHECK(((ParasiteSpellEntry *)Aya_GetParasiteSpellUnlockTable())[19].cost == 87);
+        return 0;
+    }
     CHECK(pending_command_stack() == 0);
     CHECK(menu_fade_parameters() == 0);
     CHECK(menu_fade_pixels() == 0);

@@ -6,13 +6,17 @@ background (it was painted from the whole scene), so the native coverage pastes 
 steps over actors. This builds the room's HD composite, then cuts each ENTRY with GrabCut inside a
 band from 2 native px inside to 1 px outside its native outline, and writes the entry's atlas as RGBA PNG plus a PEM1 static-matte marker so the
 silhouette may leave the native coverage. Only for static entries (no animation controllers) with
-a full background beneath. Writes OUT_PACK/../matte-ROOM-eE.png overlays for review."""
+a full background beneath. Options, before ROOM: --geometry-key KEY for a room the pack has no widescreen
+art for; --native-gap X0,Y0,X1,Y1 (HD pixels) where the cut may not grow, for street seen through an object. Writes OUT_PACK/../matte-ROOM-eE.png overlays for review."""
 import json, os, sys
 from pathlib import Path
 import numpy as np, cv2
 from PIL import Image
 import inspect_room as ir
 
+options = {}
+while len(sys.argv) > 2 and sys.argv[1] in ('--geometry-key', '--native-gap'):
+    options[sys.argv[1]] = sys.argv[2]; del sys.argv[1:3]
 room, group, src, dst = sys.argv[1], int(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
 entries = [int(e) for e in sys.argv[5:]]
 manifest = json.loads((src / 'manifest.json').read_text())
@@ -75,6 +79,9 @@ for e in entries:
     cv2.grabCut(cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR), m, None, bgd, fgd, 6, cv2.GC_INIT_WITH_MASK)
     fg = ((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD)).astype(np.uint8)
     fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    if '--native-gap' in options:
+        x0, y0, x1, y1 = map(int, options['--native-gap'].split(','))
+        fg[y0:y1, x0:x1] &= native4[y0:y1, x0:x1]
     alpha = cv2.GaussianBlur(fg.astype(np.float32), (0, 0), 0.8)
     alpha = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
     # Overlay for review: red where the native layer covered but the HD cut says background.
@@ -106,7 +113,7 @@ for e in entries:
 
 # Underlay: where a cut removed native pixels with nothing of the room behind them, the old
 # pixels (they already show the wall or street) are drawn behind everything instead of over actors.
-geom = next(w['geometry_key'] for w in manifest['widescreen'] if w['room'] == room and w['group'] == group)
+geom = options.get('--geometry-key') or next(w['geometry_key'] for w in manifest['widescreen'] if w['room'] == room and w['group'] == group)
 under_alpha = cv2.dilate(under_alpha, np.ones((5, 5), np.uint8))
 cells_xy, cells_img = [], []
 for ty in range(0, H, 16):

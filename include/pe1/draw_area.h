@@ -10,6 +10,9 @@ typedef struct DrawAreaRect {
     u16 w, h;
 } DrawAreaRect;
 
+void Draw_AllocPrimRectFull(s32 x, s32 y, s32 width, s32 height);
+void Draw_AllocPrimRect(void);
+
 void SetDrawArea(GpuCmdPacket *packet, DrawAreaRect *rect);
 
 /* PsyZ keeps the address and command count in separate native words. */

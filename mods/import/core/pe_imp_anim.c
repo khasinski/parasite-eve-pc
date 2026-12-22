@@ -7,6 +7,7 @@
  *   per move, per frame: s16 root[3], s16 angles[3 * bones], u16 event
  *   version 2: then per move, u32 1 when it has travel (then per frame s16 speed[3]), else 0
  */
+#include "../../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +45,7 @@ int pe_imp_animation_save(const PeImpAnimation *a, const char *folder, char *why
     if (pe_imp_animation_check(a, why, n)) return -1;
     char path[PE_IMP_PATH_MAX];
     snprintf(path, sizeof path, "%s/anim.bin", folder);
-    FILE *f = fopen(path, "wb");
+    FILE *f = pe_file_open(path, "wb");
     if (!f) return fail(why, n, "can't write the store (anim.bin)", 0, 0);
     int bad = 0;
     uint8_t b[4];
@@ -71,7 +72,7 @@ int pe_imp_animation_save(const PeImpAnimation *a, const char *folder, char *why
     bad |= fclose(f) != 0;
     if (bad) return fail(why, n, "can't write the store (anim.bin)", 0, 0);
     snprintf(path, sizeof path, "%s/anim.json", folder);
-    if (!(f = fopen(path, "wb"))) return fail(why, n, "can't write the store (anim.json)", 0, 0);
+    if (!(f = pe_file_open(path, "wb"))) return fail(why, n, "can't write the store (anim.json)", 0, 0);
     fprintf(f, "{\"type\": \"Animation\", \"version\": %d, \"bones\": %u, \"fps\": %u, \"moves\": %u, \"frames\": %llu, "
                "\"file\": \"anim.bin\"}\n",
             PE_IMP_ANIMATION_VERSION, a->bones, a->fps, a->moves, (unsigned long long)frames);
@@ -84,7 +85,7 @@ int pe_imp_animation_load(const char *folder, PeImpAnimation *a, char *why, size
     memset(a, 0, sizeof *a);
     char path[PE_IMP_PATH_MAX];
     snprintf(path, sizeof path, "%s/anim.bin", folder);
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     if (!f) return fail(why, n, "the store has no anim.bin here", 0, 0);
     fseek(f, 0, SEEK_END);
     long size = ftell(f);

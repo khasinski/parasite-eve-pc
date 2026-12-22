@@ -1,6 +1,7 @@
 /* Model decode and model view, on a synthetic room (no disc, no game): one textured quad standing in
  * the z-y plane, a 16-bit texture half red and half see-through, an idle row. */
 #include <assert.h>
+#include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,10 +17,9 @@ void pe_disc_room_free(PeRoomBlobs *r) { free(r->data); free(r->texture); free(r
 static int real_assets;
 int pe_mod_path(char *out, size_t size, const char *file) {
     const char *root = getenv(real_assets ? "PE_MODEL_SKIN_ROOT" : "PE_MODEL_TEST_DIR");
-    const char *name = strrchr(file, '/');
     if (!root) return -1;
     if (real_assets) return snprintf(out,size,"%s/%s",root,file) < (int)size ? 0 : -1;
-    return snprintf(out,size,"%s/model-fixture-%s",root,name ? name+1 : file) < (int)size ? 0 : -1;
+    return snprintf(out,size,"%s/model-fixture/%s",root,file) < (int)size ? 0 : -1;
 }
 
 /* A character pack's files ("@" folders), as the Wardrobe's pack reader hands them over. */
@@ -395,17 +395,33 @@ int main(void) {
     /* Cache keys include folder contents and retain their own folder string. */
     char path[1200], folder[32]="first";
     FILE *file;
-    assert(!pe_mod_path(path,sizeof path,"model.bin"));
-    file=fopen(path,"wb"); assert(file); assert(fwrite(data,1,sizeof data,file)==sizeof data); fclose(file);
-    assert(!pe_mod_path(path,sizeof path,"texture.bin"));
-    file=fopen(path,"wb"); assert(file); assert(fwrite(tex,1,sizeof tex,file)==sizeof tex); fclose(file);
+    for (int i=0;i<2;++i) {
+        char rel[128];
+        snprintf(rel,sizeof rel,"pe_skins/%s",i ? "second" : "first");
+        assert(!pe_mod_path(path,sizeof path,rel) && SDL_CreateDirectory(path));
+        snprintf(rel,sizeof rel,"pe_skins/%s/model.bin",i ? "second" : "first");
+        assert(!pe_mod_path(path,sizeof path,rel));
+        file=fopen(path,"wb");assert(file && fwrite(data,1,sizeof data,file)==sizeof data);fclose(file);
+        snprintf(rel,sizeof rel,"pe_skins/%s/texture.bin",i ? "second" : "first");
+        assert(!pe_mod_path(path,sizeof path,rel));
+        file=fopen(path,"wb");assert(file && fwrite(tex,1,sizeof tex,file)==sizeof tex);fclose(file);
+    }
     PeModelSource src={.kind=PE_MODEL_SKIN,.folder=folder};
     const PeModel *first=pe_model_load(&src); assert(first && first->anim && first->vram);
     strcpy(folder,"second"); const PeModel *second=pe_model_load(&src); assert(second && second!=first);
     src.folder="first"; assert(pe_model_load(&src)==first);
     pe_model_release_all();
-    pe_mod_path(path,sizeof path,"model.bin"); remove(path);
-    pe_mod_path(path,sizeof path,"texture.bin"); remove(path);
+    for (int i=0;i<2;++i) {
+        const char *files[]={"model.bin","texture.bin",".pe-skin.lock"};
+        for (int j=0;j<3;++j) {
+            char rel[128];snprintf(rel,sizeof rel,"pe_skins/%s/%s",i ? "second" : "first",files[j]);
+            assert(!pe_mod_path(path,sizeof path,rel) && SDL_RemovePath(path));
+        }
+        char rel[128];snprintf(rel,sizeof rel,"pe_skins/%s",i ? "second" : "first");
+        assert(!pe_mod_path(path,sizeof path,rel) && SDL_RemovePath(path));
+    }
+    assert(!pe_mod_path(path,sizeof path,"pe_skins") && SDL_RemovePath(path));
+    assert(!pe_mod_path(path,sizeof path,"") && SDL_RemovePath(path));
     assert(!pe_model_load(&src));             /* missing assets fail cleanly */
     src.folder=NULL; src.map=12;
     assert(!pe_model_load(&src) && player_reads==1); /* no disc: no live actor fallback */

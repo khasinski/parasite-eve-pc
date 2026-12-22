@@ -36,12 +36,17 @@ Open **F1 → PE Enhancements → Movement**.
   original battle model in compatible USA field scenes with Aya's stock outfit
   when the required textures are resident. Long guns use their original battle
   carry pose during supported walks and runs. Handguns keep the field animation.
+  With Equipped, Aya also holds a long gun in the Carnegie Hall "Freeze! NYPD!" scene (USA discs),
+  in its own battle aim and in any outfit. Off and Unarmed keep the scene's own handgun.
 - **Walk speed** and **Run speed**: 1.75x by default. Choices go from Normal to 3x.
 - **Combat speed**: Normal by default.
 - **Battle start speed**: speeds up the battle-entry sequence. Normal by default, up to 4x.
 - **Repeat interact**: off by default. When on, holding the action button keeps interacting.
 - **Hold to skip dialogue**: Off by default, or Square, R1 or L1. Holding that button turns
   dialogue pages quickly. Pages with a question still wait for you to answer.
+- **Chrysler elevator +/-10**: on by default. On the elevator's floor display, Right goes up ten
+  floors and Left goes down ten, once per press. It stops at 1F and at the highest floor your
+  elevator keys reach. Up and Down still move one floor.
 
 ### Combat convenience
 
@@ -169,14 +174,15 @@ Manage mods name: **PE Enhancements: wardrobe**.
 The Wardrobe lets Aya wear other outfits. Unlocks are kept across every game in `pe_wardrobe.ini`.
 - **Buying**: buy outfits once with Junk under **F1 → PE Enhancements → Collection → Wardrobe**,
   or in Wayne's Workshop.
-- **Wearing**: once you own one, **Wardrobe** appears in Aya's main menu. Wearing an outfit
-  reloads the room.
+- **Wearing**: once you own one, **Wardrobe** appears in Aya's main menu. Character
+  costumes change in place; Aya's own outfits can reload the room.
 - **Group** and **Costume** browse the collection. **Wear Aya's own** returns to her current story outfit.
 - **In the Wardrobe menu**, L1/R1 change the group, Cross wears the outfit when the menu closes and
   Select switches between **Outfits** and **Weapons**; each keeps its own place. The model is
   looked at as in the [Bestiary](#bestiary): turn, animations (Aya's 16 moves; a costume not built
   yet shows its character's own), pause, front view, full screen.
-- **Instant swap (experimental)** is off by default.
+- **Instant swap** is on by default: character costumes change in place. Turn it off to reload the room
+  instead. Aya's own outfits can still reload it.
 - **Costume unlock rules** controls which installed outfits require a purchase. See
   [the economy guide](economy.md#economy-junk) for how this affects ownership.
 - **Outfits**: the evening dress and T-shirt use the game's own data, so they are always offered.
