@@ -77,6 +77,24 @@ int pe1_skin_appearance_ready(const PeCostume *c) {
            !strcmp(s_pointed->folder, c->bundle);
 }
 
+/* The worn skin's own copy of a weapon move: its "day" blobs are one for each weapon kind. */
+const void *pe1_skin_weapon_move(int kind, unsigned row) {
+    const PeBlob *b = s_pointed && kind >= 1 && kind <= 8 ? &s_pointed->day[kind] : NULL;
+    const SceneAssetDirectory *dir = b ? pe_dir(b) : NULL;
+    const SceneBankAssetRecord *rec;
+    u32 i, n, at;
+    if (!dir) return NULL;
+    at = dir->bankRowEntries & 0x3FFFFFu, n = dir->bankRowEntries >> 22;
+    if (at > b->size || n > (b->size - at) / sizeof *rec) return NULL;
+    rec = (const SceneBankAssetRecord *)(b->data + at);
+    for (i = 0; i < n; ++i) {
+        at = rec[i].source.offsetAndId & 0xFFFFFFu;
+        if (rec[i].source.bytes.id == row && at < b->size && pe_row_length(b->data + at, b->size - at) &&
+            pe_fits(b->data + at)) return b->data + at;
+    }
+    return NULL;
+}
+
 /* ---- files ---- */
 static int pe_read(const char *folder, const char *name, PeBlob *b) {
     char rel[160], path[1200];
