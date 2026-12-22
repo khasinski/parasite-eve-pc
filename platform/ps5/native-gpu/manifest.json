@@ -2586,7 +2586,7 @@
     },
     {
       "path": "include/pe1/boot.h",
-      "sha256": "ffad046ef1a0c3070230edaac4bc4d2d277563d07c28a2d9b020fab28a38b157"
+      "sha256": "bcb1a43e5666a44b96e473809bac51402be6327294afd2c0c2e083e3542d3184"
     },
     {
       "path": "include/pe1/boot_disc_check.h",
