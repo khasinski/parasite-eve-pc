@@ -57,6 +57,7 @@
 #define PE_FILE_MAX      0x400000u   /* rooms.bin is ~800 KB */
 #define PE_GUN_AYA       0x12        /* Aya's right hand, second finger segment */
 #define PE_IDLE_MODE     0x15
+#define PE_PLAYER_STEP   0x27        /* Scene_InitEntityPlayer's: her actor takes the model */
 #define PE_LIBERATE      0x20000u
 #define PE_NEW_BUNDLE    0x200000u
 #define PE_SECTOR        2048u
@@ -600,6 +601,15 @@ static int pe_on_player_rows(void *ctx, void *user) {
     pe_log("skin", "player rows: bank %d flags %X vram=%s -> %s", g_SceneAreaType, (unsigned)g_GameState.flags,
            !s_tex_known ? "unknown" : s_tex ? s_tex->folder : "game", k ? k->folder : "game's model");
     pe_keep(k);
+    /* Step 0x27 sets her actor up with this model next, and is asked again every frame until it can:
+     * a scene or a battle would wait for ever for memory that may never come free. The game's own
+     * model fits the block she has. */
+    if (k && g_GameState.scene_init_phase == PE_PLAYER_STEP && g_PlayerEntity &&
+        !Entity_FitModelAllocation(g_PlayerEntity, g_GameState.bank_slots[0])) {
+        pe_log("skin", "%s not worn: no memory for its model now", k->folder);
+        if (!pe_textures(NULL)) s_tex = NULL;
+        pe_keep(NULL);
+    }
     pe_keep_rooms();
     return 0;
 }

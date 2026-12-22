@@ -1045,6 +1045,7 @@ endif()
 if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(skin-bounds ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_bounds_test.c)
     pe_feature_test(skin-texture ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_texture_test.c)
+    pe_feature_test(skin-memory ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_memory_test.c)
     pe_feature_test(wardrobe-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_menu_test.c)
     target_include_directories(test-mod-wardrobe-menu PRIVATE import/core)
     # Match the standalone fixture: eliminate unused native inline helpers.

@@ -1633,14 +1633,15 @@ s32 Scene_InitEntityPlayer(s32 resume) {
         PE_HOOK(PE_HOOK_PLAYER_ROWS, NULL);
         {
             FieldActor *player = g_PlayerEntity;
+            /* Her actor may have been made with a smaller model than the one just loaded. Before anything of
+             * hers changes: without memory she stays as she is. */
+            if (!Entity_FitModelAllocation(player, g_GameState.bank_slots[0])) return -1;
             player->model_state.model_header = g_GameState.bank_slots[0];
             player->action_data = g_GameState.bank_rows[0][0x15];
             Entity_SetActionMode((BattleEntity *)player, 0x15);
         }
         {
             FieldActor *player = g_PlayerEntity;
-            /* Her actor may have been made with a smaller model than the one just loaded. */
-            if (!Entity_FitModelAllocation(player, player->model_state.model_header)) return -1;
             Render_SetupPlayerModel(&player->render_object, player->model_state.model_header,
                                     (u8 *)player->allocation_block + 2 * sizeof(RenderShadowQuad), 1);
             PeModelTextures_Player(&player->render_object,g_GameState.loaded_entity_bank);
