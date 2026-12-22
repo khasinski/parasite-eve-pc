@@ -368,7 +368,8 @@ PeReComputer pe_re_session_computer(PeReSession *s, int use);
 PeReComputer pe_re_session_computer_typed(PeReSession *s, const char *typed);
 /* A frame of the room's scripts. PE_RE_SAID when one put up a message (`said`), PE_RE_ZONE when one
  * set off a zone the mod handles (aot_on), PE_RE_CAMERA when one cut to another camera (camera
- * zones stay out until it lets go); else PE_RE_STAY. */
+ * zones stay out until it lets go), PE_RE_ROOM when one opened a door (`door`: the next room is loaded,
+ * to be shown as after pe_re_session_step's); else PE_RE_STAY. */
 PeReChange pe_re_session_tick(PeReSession *s);
 /* The player's answer (from 0) to the question a tick put up (question.asks): it goes where the game's
  * scripts read it and the message closes. 0, or -1 if nothing was asked or `answer` isn't one. */

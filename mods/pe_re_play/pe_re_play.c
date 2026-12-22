@@ -1519,6 +1519,17 @@ static void room_shown(void) {
              (unsigned)s_session.room, s_session.camera);
 }
 
+/* The session is in the next room: the door plays, and its transition puts that room up at black. */
+static void through_door(void) {
+    s_room_reported = 0;
+    re_host()->set_placements(NULL, 0);
+    pe_re_door_skip(s_door_skip);
+    show_caption(0);
+    pe_re_door_begin(s_session.game->game, s_store, &s_session.door, &s_session.progress.flags);
+    snprintf(s_status, sizeof s_status, "Through the door to %x-%02X.%s%s", (unsigned)s_session.stage + 1,
+             (unsigned)s_session.room, s_session.said[0] ? " " : "", s_session.said);
+}
+
 /* A script's cut to a camera: one the room's pictures don't have is let go (logged), not a stop. */
 static void show_cut(void) {
     char room[PE_IMP_ID_MAX], why[200] = "";
@@ -2256,6 +2267,11 @@ static int on_frame(void *ctx, void *user) {
     picked();
     if (!s_playing) return 0;                    /* the pause menu ended play (Back to Parasite Eve, the title menu) */
     const PeReChange script_change = pe_re_session_tick(&s_session);
+    if (script_change == PE_RE_ROOM) {           /* a script opened a door: as one she opens herself */
+        s_session.moved = 0;
+        through_door();
+        return 0;
+    }
     show_fades(0);
     pe_re_music_update(&s_session);
     show_caption(1);
@@ -2361,15 +2377,7 @@ static int on_frame(void *ctx, void *user) {
         re_host()->set_tank_walk(s_tank ? pe_re_tank_rule(s_session.game->game) : NULL);
     switch (step) {
     case PE_RE_CAMERA: show_room(1); break;
-    case PE_RE_ROOM:                             /* the door's transition puts the next room up at black */
-        s_room_reported = 0;
-        re_host()->set_placements(NULL, 0);
-        pe_re_door_skip(s_door_skip);
-        show_caption(0);
-        pe_re_door_begin(s_session.game->game, s_store, &s_session.door, &s_session.progress.flags);
-        snprintf(s_status, sizeof s_status, "Through the door to %x-%02X.%s%s", (unsigned)s_session.stage + 1,
-                 (unsigned)s_session.room, s_session.said[0] ? " " : "", s_session.said);
-        break;
+    case PE_RE_ROOM: through_door(); break;
     case PE_RE_SAID:
         say_or_ask();
         snprintf(s_status, sizeof s_status, "%s", s_session.said);

@@ -3669,6 +3669,64 @@ static void test_aot_on_door_then_message(void) {
     printf("ok: a message in the frame a script opens a door keeps none of the door's stops\n");
 }
 
+/* A room's script opens a door itself (5-03's way to 5-08): the tick says the room changed, as a door she opens does,
+ * and what the next room's scripts set off waits for the next frame. The mod dropped it: the old picture stayed up
+ * over the new room, and a battle there looked its camera up in the freed one. */
+static void test_script_door_changes_room(void) {
+    const char *store = "pe-re-script-door-test";
+    static const uint8_t opens[] = {0x09, 0x0A, 1, 0, 0x47, 7, 0x47, 8};      /* a frame on: Aot_on 7, Aot_on 8 */
+    static const uint8_t next[] = {0x47, 9};                                /* as it starts: Aot_on 9 */
+    char sha[65], path[180];
+    memset(sha, 'd', 64), sha[64] = 0;
+    for (int r = 0; r < 2; r++) {
+        static uint8_t rdt[200];
+        const uint8_t *code = r ? next : opens;
+        const size_t len = r ? sizeof next : sizeof opens;
+        memset(rdt, 0, sizeof rdt);
+        rdt[8 + 17 * 4] = 100;
+        rdt[100] = 4, rdt[102] = (uint8_t)(4 + len + 2);
+        memcpy(rdt + 104, code, len);
+        rdt[104 + len] = 0x01, rdt[106 + len] = 0x01;
+        PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+        CHECK(builder);
+        if (!builder) return;
+        CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)(108 + len)));
+        PeImpDoor doors[2];
+        memset(doors, 0, sizeof doors);
+        for (int i = 0; i < 2; i++) {
+            doors[i].zone.id = (uint8_t)(r ? 9 + i : 7 + i), doors[i].zone.sce = 1, doors[i].zone.sat = 1;
+            doors[i].stage = r ? 0 : 1, doors[i].room = r ? 0 : 3, doors[i].camera = 2, doors[i].next_x = (int16_t)(500 + i);
+        }
+        CHECK(!pe_imp_logic_add_door(builder, doors, 2));
+        PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+        CHECK(logic);
+        if (!logic) return;
+        snprintf(path, sizeof path, "%s/re2/%s/%d", store, sha, r);
+        CHECK(!pe_imp_mkdirs(path) && !pe_imp_logic_save(logic, path, NULL, 0));
+        free(logic);
+    }
+    snprintf(path, sizeof path, "%s/re2/catalog.json", store);
+    FILE *cat = fopen(path, "wb");
+    CHECK(cat);
+    if (!cat) return;
+    fprintf(cat, "{\"re2:logic/100-0\":{\"type\":\"RoomLogic\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"0\"}]},"
+                 "\"re2:logic/203-0\":{\"type\":\"RoomLogic\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"1\"}]},"
+                 "\"re2:room/100\":{\"type\":\"ImageSet\"}}\n", sha, sha);
+    CHECK(!fclose(cat));
+    static PeReSession s;
+    char why[128] = "";
+    CHECK(!pe_re_session_start(&s, store, pe_re_game_named("re2"), 0, why, sizeof why));
+    if (!s.game) return;
+    PeReChange c = PE_RE_STAY;
+    for (int f = 0; f < 4 && c == PE_RE_STAY; f++) c = pe_re_session_tick(&s);
+    CHECK(c == PE_RE_ROOM && s.stage == 1 && s.room == 3);
+    CHECK(s.doors_taken == 1 && s.door.camera == 2 && s.x == 500.0);           /* the first door, and it alone */
+    CHECK(s.run.naot_on == 1 && s.run.aot_on[0] == 9);                         /* the next room's own: still to come */
+    CHECK(pe_re_session_tick(&s) == PE_RE_ROOM && s.stage == 0 && s.room == 0 && s.doors_taken == 2);
+    pe_re_session_end(&s);
+    printf("ok: a door a script opens changes the room as one she opens\n");
+}
+
 /* SCE1.C Cut_replace swaps two cameras' numbers in the switch zones, then looks the camera's zones up
  * again (Cut_change) only if the ones it read are now named for the first camera. Swapping away the
  * camera it's on leaves it reading zones named for another, so none switch until the camera changes;
@@ -6292,6 +6350,7 @@ int main(int argc, char **argv) {
     test_poison();
     test_aot_on_door_stops();
     test_aot_on_door_then_message();
+    test_script_door_changes_room();
     test_movie_script();
     test_pushable_objects_and_puzzles();
     test_confirm_pickups();

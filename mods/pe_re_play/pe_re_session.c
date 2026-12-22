@@ -1386,6 +1386,7 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         if (pe_re_zone_by_id(s->logic, &s->run, &s->progress, s->run.aot_on[i], &h)) continue;
         char why[8];
         const PeReChange c = zone_act(s, s->store, &h, 1, why, sizeof why);
+        if (c == PE_RE_ROOM) return c;                     /* a door: s->run is the next room's now, its own set off next frame */
         if (c == PE_RE_SAID || c == PE_RE_ZONE) { s->run.naot_on = 0; return c; }
     }
     s->run.naot_on = 0;
