@@ -215,9 +215,10 @@ void Inv_TransferItemAlt(void) {
                 g_InvActiveListItems[i] = 0;
         } else if (id < 512) {
             s32 add_id = id;
-            if (PE_HOOK(PE_HOOK_ITEM_ADD, &add_id)) {
+            /* A hook takes the item by returning nonzero or by clearing the id (economy Junk). */
+            if (PE_HOOK(PE_HOOK_ITEM_ADD, &add_id) || add_id <= 0) {
                 g_InvActiveListItems[i] = 0;
-            } else if (add_id > 0) {
+            } else {
                 int slot = FindFreeActiveSlot();
                 if (slot >= 0) {
                     g_InvItemPtr[slot] = (s16)add_id;

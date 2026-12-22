@@ -84,6 +84,13 @@ void pe_log(const char *tag,const char *fmt,...) { (void)tag;(void)fmt; }
 int pe_hook_add(int id,PeHookFn fn,void *u,int p,const char *m) {
     (void)u;(void)p;(void)m;hooks[hook_count].id=id;hooks[hook_count++].fn=fn;return 0;
 }
+static int junk_taken;
+static int take_junk(void *ctx, void *user) {
+    s32 *id = ctx;
+    (void)user;
+    if (*id == 0x14) { *id = 0; ++junk_taken; }
+    return 0;
+}
 /* As the host: records go back before the mods' load handlers and into the save after theirs. */
 int pe_hook_dispatch(int id,void *ctx) {
     int handled=0;
@@ -399,6 +406,21 @@ int main(void) {
         g_InvActiveListItems[1] = 0x09;
         Inv_TransferItemAlt();
         assert(g_InvActiveListItems[0] == 0x06 && g_InvActiveListItems[1] == 0x09);
+
+        /* The economy takes Junk by clearing the id (pe_loot.c): "All" empties its entry even
+         * with a full bag, stores nothing for it, and a second "All" doesn't count it again.
+         * An item no hook takes and that doesn't fit stays. */
+        pe_hook_add(PE_HOOK_ITEM_ADD, take_junk, NULL, 0, "pe_economy");
+        s16 bag[10];
+        memcpy(bag, g_AyaInventoryItems, sizeof bag);
+        g_InvActiveListCount = 2;
+        g_InvActiveListItems[0] = 0x14;
+        g_InvActiveListItems[1] = 0x09;
+        Inv_TransferItemAlt();
+        Inv_TransferItemAlt();
+        assert(junk_taken == 1);
+        assert(g_InvActiveListItems[0] == 0 && g_InvActiveListItems[1] == 0x09);
+        assert(!memcmp(bag, g_AyaInventoryItems, sizeof bag));
     }
 
     puts("Passed native inventory tests: pocket/full-bag story counts and consumption, disabled-pocket draining, pickup/reward handling, recomp-compatible saves, checksum/ID validation, real native auto-sort, equipped items, manual override, battle/script guards, stacked Tool/Super Tool consumption, and Battle Rewards All stacking.");
