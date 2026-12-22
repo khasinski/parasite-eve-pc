@@ -44,7 +44,8 @@ int Psyz_GpuLoadExtraTexture(int bank, int x, int y, int w, int h, const unsigne
     (void)bank; (void)x; (void)y; (void)w; (void)h; (void)p;
     return 0;
 }
-int Psyz_GpuClearExtraTextureBank(int bank) { (void)bank; return 0; }
+static int s_cleared;
+int Psyz_GpuClearExtraTextureBank(int bank) { (void)bank; ++s_cleared; return 0; }
 
 static void fire(int id) { assert(s_hook[id]); s_hook[id](NULL, NULL); }
 
@@ -88,6 +89,31 @@ static void test_scopes(void) {
         fire(i ? PE_HOOK_NEW_GAME : PE_HOOK_SAVE_READ);
         assert(!pe_tex_held(&room) && !pe_tex_held(&session) && !pe_tex_held(&worn));
     }
+}
+
+/* The old room draws once more after a quick load has read the save: the pixels stay until the room ends. */
+static void test_last_frame(void) {
+    const PeTexRequest whole = ask(PE_TEX_SCOPE_SESSION, 1024, 256);
+    fire(PE_HOOK_SCENE_END);
+    s_cleared = 0;
+    PeTexHold old = take(PE_TEX_SCOPE_SESSION);
+    fire(PE_HOOK_SAVE_READ);
+    PeTexHold next = take(PE_TEX_SCOPE_SESSION);
+    assert(!pe_tex_held(&old) && !s_cleared);
+    assert(old.at.clut_base != next.at.clut_base);                         /* not over the old one */
+    fire(PE_HOOK_SCENE_END);
+    assert(!s_cleared && pe_tex_held(&next));                              /* one bank, still in use */
+    pe_tex_drop(&next);
+    assert(s_cleared == 1);
+
+    s_banks = 1;                                                           /* no room for both: the old ones give way */
+    old = take(PE_TEX_SCOPE_SESSION);
+    PeTexHold big = {0};
+    assert(pe_tex_hold(&big, &whole));
+    fire(PE_HOOK_NEW_GAME);
+    assert(pe_tex_hold(&next, &whole) && pe_tex_held(&next));
+    pe_tex_drop(&next);
+    s_banks = 7;
 }
 
 static void test_holds(void) {
@@ -144,6 +170,7 @@ int main(void) {
     assert(published && published->struct_size == sizeof *published);
     pe_tex_host_pe1_install();                                             /* again: nothing */
     test_scopes();
+    test_last_frame();
     test_holds();
     test_log();
     hold = take(PE_TEX_SCOPE_SESSION);

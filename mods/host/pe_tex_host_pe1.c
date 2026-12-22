@@ -100,13 +100,15 @@ static int on_scene_end(void *ctx, void *user) {
     (void)ctx; (void)user;
     s_was_battle = 0;
     pe_tex_mgr_end(s_mgr, PE_TEX_SCOPE_ROOM);
+    pe_tex_mgr_sweep(s_mgr);
     return 0;
 }
 
+/* A quick load reads the save while the old room has a frame left to draw: its pictures go when that room does. */
 static int on_session(void *ctx, void *user) {
     (void)ctx; (void)user;
     s_was_battle = 0;
-    pe_tex_mgr_end(s_mgr, PE_TEX_SCOPE_SESSION);
+    pe_tex_mgr_retire(s_mgr);
     return 0;
 }
 
