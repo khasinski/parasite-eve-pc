@@ -3960,6 +3960,14 @@ int pe_re_stage_part_matrix(unsigned work, unsigned part, double r[3][3], double
     return 1;
 }
 
+/* `v`, in the space of a posed part, turned into the room by the part and its body's turn */
+static void turn_by_part(double v[3], const FieldBonePose *joint, double cs, double sn) {
+    double local[3];
+    for (int row = 0; row < 3; row++)
+        local[row] = joint->r[row][0] * v[0] + joint->r[row][1] * v[1] + joint->r[row][2] * v[2];
+    v[0] = cs * local[0] + sn * local[2], v[1] = local[1], v[2] = -sn * local[0] + cs * local[2];
+}
+
 static void draw_mirror_actors(RenderNativeTag *ordering, int slot, unsigned shade);
 static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
     unsigned emitted = 0;
@@ -3975,6 +3983,7 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
         const PeTexPlacement *at = &texture->hold.at;
         double screen[3];
         double x = e->x, y = e->y, z = e->z;
+        double axis[2][3] = {{e->ax[0], e->ax[1], e->ax[2]}, {e->ay[0], e->ay[1], e->ay[2]}};   /* flat ones' x and y */
         if ((e->attachment & 0xe0) == 0xc0) {
             const unsigned actor = e->target, part = e->attachment & 31;
             if (actor >= PE_RE_ENEMIES_MAX || part >= s_effect_pose[actor].bones) continue;
@@ -3986,6 +3995,7 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             x = s_effect_pose[actor].x + cs * local[0] + sn * local[2];
             y = s_effect_pose[actor].y + local[1];
             z = s_effect_pose[actor].z - sn * local[0] + cs * local[2];
+            for (int k = 0; k < 2; k++) turn_by_part(axis[k], joint, cs, sn);
         } else if ((e->attachment & 0xe0) == 0xa0 && (e->attachment & 31) < s_effect_pose[PARTNER_POSE].bones) {
             /* on the partner's body: its own RE2 part, as drawn this frame */
             const FieldBonePose *joint = &s_effect_pose[PARTNER_POSE].pose[e->attachment & 31];
@@ -3997,6 +4007,7 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             x = s_effect_pose[PARTNER_POSE].x + cs * local[0] + sn * local[2];
             y = s_effect_pose[PARTNER_POSE].y + local[1];
             z = s_effect_pose[PARTNER_POSE].z - sn * local[0] + cs * local[2];
+            for (int k = 0; k < 2; k++) turn_by_part(axis[k], joint, cs, sn);
         } else if (e->body_joint && (e->attachment & 0xe0) == 0x80) {
             /* on the player's body: Aya's own bone for that joint (else her origin, as sent) */
             double bone[3];
@@ -4005,19 +4016,20 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
         }
         const int projected = project_field_point(x, y, z, screen);
         if (s_trace_scene && e->frame == 0 && slot == 0)
-            pe_mod_log("pe_re_play", "effect 0x%02x type 0x%02x %s, attachment 0x%02x target %u at %.0f,%.0f,%.0f: %s %.0f,%.0f",
-                       e->id, e->type, e->common.page ? "common" : "room", e->attachment, e->target, x, y, z,
+            pe_mod_log("pe_re_play", "effect 0x%02x type 0x%02x %s%s, attachment 0x%02x target %u at %.0f,%.0f,%.0f: %s %.0f,%.0f",
+                       e->id, e->type, e->common.page ? "common" : "room", e->flat ? " flat" : "", e->attachment, e->target, x, y, z,
                        projected ? "screen" : "not projected", projected ? screen[0] : 0.0, projected ? screen[1] : 0.0);
         if (!projected) continue;
         /* TRANS.C: the frame the effect's routines left in Anm_cnt */
         PeImpRe2EffectFrame frame;
         if (pe_imp_re2_effect_frame(&texture->asset, e->frame, &frame) || !frame.sprite_count) continue;
-        /* TRANS.C: pixels per texel. Esp_trans_main (facing the camera): Mag * Transx * H / (16 * SZ)
-         * over 0x10000; Esp_trans_3d (flat in the scene): a quad Mag * (H >> 4) * Transx >> 24 room
-         * units a texel, then seen at depth SZ. H is the cut's projection distance, SZ the depth. */
+        /* TRANS.C: Esp_trans_main (facing the camera) Mag * Transx * H / (16 * SZ) over 0x10000 pixels a
+         * texel; Esp_trans_3d (flat in the scene) Mag * (H >> 4) * Transx >> 24 room units a texel, along
+         * axis, each corner then seen for itself. H is the cut's projection distance, SZ the depth.
+         * Neither draws one nearer than 512. */
         const double sz = screen[2] * 4 * RE_UNITS_PER_PE_UNIT, proj = s_camera.distance;
-        const double size = e->flat ? (double)((int)proj >> 4) * proj / (16777216.0 * sz)
-                                    : proj / (16.0 * 65536.0 * sz);
+        if (sz < 512) continue;
+        const double size = e->flat ? ((int)proj >> 4) / 16777216.0 : proj / (16.0 * 65536.0 * sz);
         const double scale_x = size * e->mag * e->transx, scale_y = size * e->mag * e->transy;
         const unsigned palette = e->type >> 3;
         for (unsigned n = 0; n < frame.sprite_count && emitted < EFFECT_PACKET_MAX; n++) {
@@ -4027,14 +4039,38 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             sprite.u -= texture->u_origin;
             sprite.v -= texture->v_origin;
             if (sprite.u >= texture->width || sprite.v >= texture->height) continue;
+            /* the texels across: one fewer when flat or over twice the size, so the next picture's edge
+             * doesn't show; the sprite itself keeps its full size. No RE2 routine reads the frame's
+             * Hotx and Hoty (they're 0 in every room). */
             unsigned w = frame.size, h = frame.size;
+            if (e->flat || scale_x >= 2) w--;
+            if (e->flat || scale_y >= 2) h--;
             if (sprite.u + w >= texture->width) w = texture->width - 1 - sprite.u;
             if (sprite.v + h >= texture->height) h = texture->height - 1 - sprite.v;
-            if (!w || !h) continue;
-            const int x = (int)lround(screen[0] + (sprite.x - frame.origin_x) * scale_x);
-            const int y = (int)lround(screen[1] + (sprite.y - frame.origin_y) * scale_y);
-            const int right = x + (int)lround(w * scale_x), bottom = y + (int)lround(h * scale_y);
-            if (right <= 0 || bottom <= 0 || x >= PIC_W || y >= FIELD_H || right == x || bottom == y) continue;
+            if (!frame.size || !w || !h) continue;
+            int px[4], py[4];                             /* top left, top right, bottom left, bottom right */
+            double near_depth = screen[2];
+            int seen = 1;
+            for (int k = 0; k < 4 && seen; k++) {
+                const double dx = (sprite.x + (k & 1 ? frame.size : 0)) * scale_x;
+                const double dy = (sprite.y + (k & 2 ? frame.size : 0)) * scale_y;
+                double corner[3] = {screen[0] + dx, screen[1] + dy, screen[2]};
+                if (e->flat)
+                    seen = project_field_point(x + (axis[0][0] * dx + axis[1][0] * dy) / 4096,
+                                               y + (axis[0][1] * dx + axis[1][1] * dy) / 4096,
+                                               z + (axis[0][2] * dx + axis[1][2] * dy) / 4096, corner);
+                if (!k) near_depth = corner[2];             /* sorted by its first corner */
+                px[k] = (int)lround(corner[0]), py[k] = (int)lround(corner[1]);
+            }
+            if (!seen) continue;
+            int left = px[0], right = px[0], top = py[0], bottom = py[0];
+            for (int k = 1; k < 4; k++) {
+                if (px[k] < left) left = px[k];
+                if (px[k] > right) right = px[k];
+                if (py[k] < top) top = py[k];
+                if (py[k] > bottom) bottom = py[k];
+            }
+            if (right <= 0 || bottom <= 0 || left >= PIC_W || top >= FIELD_H || right == left || bottom == top) continue;
             RenderTexturedQuad *q = &s_effect_packets[slot][emitted++];
             *q = (RenderTexturedQuad){0};
             q->tag.length = 9;
@@ -4044,15 +4080,13 @@ static void draw_effects(RenderNativeTag *ordering, int slot, unsigned shade) {
             q->color.bytes.code = e->half ? 0x2e : 0x2c;
             q->tpage = pe_tex_face_page(at, (unsigned)e->abr << 5, 0);
             q->clut = pe_tex_face_clut(at, palette < texture->palette_count ? (int)palette : 0, 0);
-            q->x0 = q->x2 = x;
-            q->x1 = q->x3 = right;
-            q->y0 = q->y1 = y;
-            q->y2 = q->y3 = bottom;
+            q->x0 = px[0], q->x1 = px[1], q->x2 = px[2], q->x3 = px[3];
+            q->y0 = py[0], q->y1 = py[1], q->y2 = py[2], q->y3 = py[3];
             q->u0 = q->u2 = at->u_offset + sprite.u;
             q->u1 = q->u3 = at->u_offset + sprite.u + w;
             q->v0 = q->v1 = at->v_offset + sprite.v;
             q->v2 = q->v3 = at->v_offset + sprite.v + h;
-            const int depth = (int)screen[2];
+            const int depth = (int)near_depth;
             link_quad(&ordering[depth > FIELD_UI_OT_LAST ? depth : FIELD_UI_OT_LAST + 1], q);
         }
     }

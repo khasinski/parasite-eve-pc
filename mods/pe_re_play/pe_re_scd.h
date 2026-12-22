@@ -289,13 +289,15 @@ typedef struct PeReEffect {
     uint8_t id, type, handle, scale, attachment, target, tagged, hidden;
     uint8_t frame;                             /* Anm_cnt: the SSEQUENCE frame drawn */
     /* Mag is the script's 16-bit Bit (0x1000 is 1.0); Transx/Transy its move step's stretch. Flat
-     * (Be_flg 0x200) is a quad in the scene (Esp_trans_3d), turned by Cdir, whose size also grows with
+     * (Be_flg 0x200) is a quad in the scene (Esp_trans_3d), lying along ax and ay, whose size also grows with
      * the camera's projection distance; else a sprite facing the camera. Half (Be_flg 0x1000) draws it
      * semi-transparent (code 0x2E) with the blend in its Tpage's abr bits; else opaque (0x2C). */
     uint16_t mag, transx, transy;
     uint8_t flat, half, abr;
     uint8_t routine;                           /* Routine0, the ESP.C Esp_tblj index now running */
-    int16_t cdir[3];
+    /* flat: the ways the picture's x and y run in the scene (the first two columns of m * RotMatrix(Cdir)),
+     * 4096ths, in the frame x, y, z are in (body_off's, for one on a body) */
+    int16_t ax[3], ay[3];
     PeImpRe2CoreEffect common;                 /* borrowed from the active session bank */
     /* On the player's (attachment 0x80 | part) or partner's (0xA0 | part) body: that RE2 part's joint
      * plus one (PE_JOINT_*, pe_imp_rig.h; 0 none) and the offset from it, turned with the body.

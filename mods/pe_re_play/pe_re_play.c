@@ -411,12 +411,23 @@ static int api_battle_step(double aya_x, double aya_z, int time_runs, PeReEnemyP
 
 static int api_battle_point(int to_room, double x, double z, double *out_x, double *out_z);
 
-/* The room's effects as they stand, to the host to draw */
+/* The room's effects as they stand, to the host to draw. TRANS.C draws none whose place is outside the
+ * area of the camera in use (Hit_ck_point4 on Cccut), as hide_outside_camera does the enemies; a battle
+ * draws its enemies wherever they are, so their effects too. */
 static void report_effects(void) {
     const ReHost *host = re_host();
     if (host->struct_size < offsetof(ReHost, set_effects) + sizeof host->set_effects || !host->set_effects) return;
     PeReEffect effects[PE_RE_EFFECT_MAX];
     const int count = pe_re_scd_effects(&s_session.run, effects);
+    const int camera = pe_re_session_picture_camera(&s_session);
+    for (int i = 0; i < count && !battle_current(); i++) {
+        double x = effects[i].x, z = effects[i].z;
+        if ((effects[i].attachment & 0xe0) == 0xc0) {       /* x, y, z are in the enemy part's space */
+            const int16_t *work = s_session.run.works[2 + effects[i].target];
+            x = work[PE_RE_MEMBER_POS_X], z = work[PE_RE_MEMBER_POS_Z];
+        }
+        effects[i].hidden = !pe_re_in_camera_area(s_session.logic, &s_session.run, camera, x, z);
+    }
     host->set_effects(s_session.logic, effects, count);
 }
 
@@ -744,11 +755,7 @@ static void report_enemies(void) {
         host->set_scene_actors(actors, count);
     }
     if (RE_HOST_HAS(host, set_hidden_actors)) hide_outside_camera(host, placements, n);
-    if (host->struct_size >= offsetof(ReHost, set_effects) + sizeof host->set_effects && host->set_effects) {
-        PeReEffect effects[PE_RE_EFFECT_MAX];
-        const int count = pe_re_scd_effects(&s_session.run, effects);
-        host->set_effects(s_session.logic, effects, count);
-    }
+    report_effects();
     if (!fresh && n == s_nenemies && pe_re_enemy_lists_equal(s_enemies, placements, n)) return;
     int roster_changed = fresh || n != s_nenemies;
     for (int i = 0; !roster_changed && i < n; i++)

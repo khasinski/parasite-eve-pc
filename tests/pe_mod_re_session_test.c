@@ -2320,7 +2320,7 @@ static int fake_core_effect(void *ctx, unsigned id, unsigned palette, PeImpRe2Co
 
 static void test_espr3d_effects(void) {
     const uint8_t code[] = {
-        0x54, 4, 0x20, 0x08, 0, 0, 0, 0x30, 100, 0, 0xce, 0xff, 200, 0, 1, 0, 2, 0, 3, 0, 0, 0,   /* world */
+        0x54, 4, 0x20, 0x08, 0, 0, 0, 0x30, 100, 0, 0xce, 0xff, 200, 0, 0, 4, 0, 0, 0, 0, 0, 0,   /* world, lying flat */
         0x75, 5, 0x20, 0x08, 1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,             /* on the player */
         0x54, 6, 0x21, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,             /* not in the bank */
     };
@@ -2339,11 +2339,19 @@ static void test_espr3d_effects(void) {
     CHECK(pe_re_scd_effects(&run, effects) == 2);
     CHECK(effects[0].id == 0x20 && effects[0].type == 0x08 && effects[0].scale == 0x30 && effects[0].handle == 0 &&
           !effects[0].tagged && effects[0].x == 100 && effects[0].y == -50 && effects[0].z == 200 &&
-          effects[0].frame == 0 && effects[0].cdir[0] == 1 && effects[0].cdir[2] == 3);
+          effects[0].frame == 0);
+    /* a quarter turn about x lays the picture on the floor: its x along the room's x, its y along z */
+    CHECK(effects[0].ax[0] == 4096 && !effects[0].ax[1] && !effects[0].ax[2]);
+    CHECK(!effects[0].ay[0] && !effects[0].ay[1] && effects[0].ay[2] == 4096);
     CHECK(effects[0].mag == 0x3000 && effects[0].transx == 0x800 && effects[0].transy == 0x1000 && effects[0].flat &&
           effects[0].half && effects[0].routine == 0);
     CHECK(effects[1].mag == 0 && effects[1].scale == 0 && effects[1].tagged && effects[1].handle == 5 &&
           effects[1].attachment == 1 && effects[1].x == 1010);
+    CHECK(effects[1].ax[0] == 4096 && effects[1].ay[1] == 4096);
+    run.works[0][PE_RE_MEMBER_CDIR_Y] = 0x400;                      /* one on the player turns with the body */
+    CHECK(pe_re_scd_effects(&run, effects) == 2 && effects[1].x == 1000 && effects[1].z == -10);
+    CHECK(!effects[1].ax[0] && effects[1].ax[2] == -4096 && effects[1].ay[1] == 4096);
+    run.works[0][PE_RE_MEMBER_CDIR_Y] = 0;
     int frame1 = 0;
     for (int i = 0; i < 6; i++) {
         pe_re_scd_tick(logic, &flags, &host, &run);

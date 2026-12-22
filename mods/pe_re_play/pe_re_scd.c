@@ -3522,7 +3522,6 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
             .frame = p->Anm_cnt, .mag = p->Mag, .transx = p->Transx, .transy = p->Transy,
             .flat = (p->Be_flg & PE_RE_ESP_FLAT) != 0, .half = (p->Be_flg & PE_RE_ESP_HALF) != 0,
             .abr = (uint8_t)((p->Tpage >> 5) & 3), .routine = p->Routine0,
-            .cdir = {p->Cdir_x, p->Cdir_y, p->Cdir_z},
         };
         if (p->tag && p->tag <= sizeof run->esp_common / sizeof *run->esp_common) e.common = run->esp_common[p->tag - 1].effect;
         if (e.flat) {
@@ -3531,6 +3530,12 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
             for (int k = 0; k < 3; k++)
                 w[k] = (int32_t)(((int64_t)p->m[k][0] * v[0] + (int64_t)p->m[k][1] * v[1] + (int64_t)p->m[k][2] * v[2]) >> 12) + p->t[k];
             e.x = w[0], e.y = w[1], e.z = w[2];
+            double turn[3][3];
+            rot_matrix_3d(p->Cdir_x, p->Cdir_y, p->Cdir_z, turn);
+            for (int k = 0; k < 3; k++) {
+                e.ax[k] = (int16_t)lround(p->m[k][0] * turn[0][0] + p->m[k][1] * turn[1][0] + p->m[k][2] * turn[2][0]);
+                e.ay[k] = (int16_t)lround(p->m[k][0] * turn[0][1] + p->m[k][1] * turn[1][1] + p->m[k][2] * turn[2][1]);
+            }
         } else {
             e.x = p->Pos_x, e.y = p->Pos_y, e.z = p->Pos_z;
         }
@@ -3551,6 +3556,13 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
                  * offset stays in the part's own frame (Get_matrix's pSin_parts_ptr[part].Workm) */
                 if ((kind & 0xe0) == 0xa0) e.body_off[0] = (int16_t)x, e.body_off[2] = (int16_t)z;
             }
+            if ((kind & 0xe0) != 0xa0)                      /* flat ones lie along the body's turn too */
+                for (int k = 0; k < 2; k++) {
+                    int16_t *a = k ? e.ay : e.ax;
+                    const double vx = a[0], vz = a[2];
+                    a[0] = (int16_t)lround(vx * cos(yaw) + vz * sin(yaw));
+                    a[2] = (int16_t)lround(vz * cos(yaw) - vx * sin(yaw));
+                }
             e.x = work[PE_RE_MEMBER_POS_X] + ox;
             e.y += work[PE_RE_MEMBER_POS_Y];
             e.z = work[PE_RE_MEMBER_POS_Z] + oz;

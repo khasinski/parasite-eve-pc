@@ -63,10 +63,67 @@ Both variants were run from the room trigger in a separate profile, with the sto
 
 - **Texture residency.** The atlas allocator needed one contiguous strip at y=64. The 1-01 zombie atlas has four columns and took the only free run, so Kendo found no 96-word gap and drew flat face colours in every shot. Each 128-pixel atlas column now addresses its own texture page region and is placed independently where VRAM is free, inside one 256-row band. The first pass keeps clear of the effect bank's columns. Uploaded texels can be zero, so the picture, columns and palettes are checked as owned areas rather than read back as empty, and the effect bank checks them too. Battle allocation receives one reservation per column. In 1-01, Kendo and the four zombies are textured in the window, struggle and feeding shots for Leon and Claire.
 - **Clip rate.** The scripts tick at 30 Hz and advance a direct clip by one sequence frame a tick at normal speed. The renderer halved that. Moves 11 and 12 now play at the authored rate. Leon's procedure 30 samples move 0 frames 0–12 and move 11 frames 0–12 at double speed, then move 12 frames 1–33, holding the last frame through the feeding shot. Claire's variant has no move 0 and plays moves 11 and 12 the same way. The intro in procedure 22 exercises the same sampler differently: reversed moves 1, 3 and 4 count down to frame 0, move 5 advances one frame every two ticks and loops at 20, and move 10 loops at 40. Whether move 12's final frame matches retail still needs a retail capture.
-- **Effects drawn.** In Leon's attack, these cues start and project on screen: room glass effects 11–13 across the window, room effect 18 and common effects 01, 02 and 03 on Kendo's part 11 (muzzle flash and smoke), and common effect 00 on zombie 4's parts 0 and 12 (blood). Claire's procedure 31 issues no gun effects. The assets are not yet labelled against retail frames.
+- **Effects drawn.** In Leon's attack, these cues start and project on screen: room glass effects 11–13 across the window, room effect 18 and common effects 01, 02 and 03 on Kendo's part 11 (muzzle flash, shell case and smoke), and common effect 00 on zombie 4's parts 0 and 12 (blood). Claire's procedure 31 issues no gun effects. Labels: "Effect labels" below.
 - **Battle return.** In Leon's 1-01 fight, the imported zombie pack used palette (0,471), away from Kendo's (640,496). VRAM capture showed a different Kendo palette during combat. On leaving the backdrop, the field renderer compares cached atlas columns and palettes and re-uploads only the changed regions. The field-return VRAM captures match the original Kendo and zombie palette bytes after both victory and escape. The escape preserved the battle lead and recorded zero defeats. The ordinary return camera does not frame the attack. A local capture-only camera 12 override showed textured Kendo and surviving zombies after victory. A follow-up native escape kept the survivors and used the next event zone and ordinary walking to reach camera 7. The capture window-leon-natural-escape-no-reentry/return-zone-2-dir-2.png shows textured Kendo and the surviving zombies together. No camera override was used in the escape follow-up. Marvin in 1-13 is gated on later progress flags; a room jump or the 1-13 route checkpoint stages zombies instead.
 
 - **Effect pages after battle.** The affected common effect 03 used a 63×169-word pixel rectangle at (832,280) and a 16-word palette at (832,500). Both changed during the window fight. The renderer then retained the exact upload data and restored occupied rectangles alongside the actor atlases. (Since 2026-12-16 effects and actor atlases live in the host's texture memory, which the game's battle can't overwrite, so nothing is restored.) Byte comparisons after victory and native escape match the pre-battle values for all eight loaded effects on x=640, 704 and 832. The 896 column had no loaded effect in this scene.
+
+### Effect labels
+
+Every effect picture on the disc, labelled from its own frames (all 38 room effects of the 125 Leon A
+rooms, and the eight of the common bank, drawn out frame by frame) on 2026-12-22. "Rooms" counts the rooms
+whose own bank holds it. "Backed by" names what else says so: the decompilation routine that starts it, or
+a frame of RE-Play showing it in place. No retail footage was available, so colour, blend and timing are
+still unchecked against the original game. Rows with only a picture behind them say what it shows.
+
+| ID | What it is | Rooms | Backed by |
+| --- | --- | --- | --- |
+| 00 | Blood spray | common | Kendo's shot: on the zombie's chest |
+| 01 | Muzzle flash | common | `playerGunAction`, `updateWeaponEffects2`; at Kendo's muzzle |
+| 02 | Ejected shell case, spinning | common | `updateWeaponEffects2`, `espFanBurstUpdate` |
+| 03, 04 | Smoke puff | common | `espEffectUpdate`, `espBlastEffectUpdate` |
+| 05 | Small flame | common | `setupRoomObjectEsp`, `espShotCollisionUpdate` |
+| 06 | Electric arc | common | `updateEspGunSpark`, `espSpawnColumnBurst` |
+| 07 | Cracked glass around a bullet hole | common | picture |
+| 08 | Flesh and blood bursting apart | 53 | picture |
+| 09 | Lump of flesh, tumbling | 58 | picture |
+| 0A | Amber sparks or grit, scattering | 53 | picture |
+| 0B | Pale spatter | 22 | picture |
+| 0C | Black feathers | 2 | picture (1-09 is the crow corridor) |
+| 0D, 0E | Fire: a tall flame, a wide one | 8 | 1-00: stands on the burning street |
+| 0F | Green bubble that bursts | 3 | picture |
+| 10 to 13 | Falling glass shards | 3, 4 | 1-01 (11 to 13): falls from the shop window |
+| 14 | Glass breaking up on the floor | 4 | 1-01, started where a shard lands |
+| 15 | Pale screen or lamp flicker, **flat** | 13 | 6-0A |
+| 16 | Panel lamp, **flat** (its palettes give red and green) | 37 | 4-0A, 6-0A: inside the lamp's housing |
+| 17 | Scorched hole that glows and cools, **flat** | 2 | picture |
+| 18 | Muzzle flash (a room's own copy of 01) | 12 | 1-01, on Kendo's part 11 |
+| 19 | Small chips flying | 19 | picture |
+| 1A | Water splash | 16 | `plMoveWalkCommon`, `plWalkMotionUpdate` |
+| 1C | Mist or steam | 11 | picture |
+| 1D | Dust cloud (type 2 is **flat**) | 11 | picture |
+| 1E | Candle or torch flame | 2 | picture |
+| 1F, 26 | Blood spray | 2, 1 | picture |
+| 20, 21, 2B | Faint smoke, brown smoke, pale spray | 2 | picture |
+| 22 | Drips | 3 | picture |
+| 23, 24 | Falling water: a thin jet, a wide one | 1 | picture |
+| 27 | Shell case (a room's own copy of 02) | 3 | picture |
+| 28 | Foaming water | 1 | picture |
+| 29, 2A, 2F | Broken bits: boards, bricks, stones | 1 | picture |
+| 2C | "EMERGENCY ELEVATOR" sign, blinking | 1 | picture |
+| 2D | Green readout on the lift's monitor | 1 | 6-01: inside the screen |
+| 30 | Red warning sign, blinking | 1 | picture |
+
+How they are drawn was compared with `EspDrawEffects.c`, `drawEspEffectSprites.c` and `espDrawSprites.c`:
+
+- **Flat effects (Be_flg 0x200)** lie in the scene, turned by their Cdir and their matrix, each corner seen
+  for itself. RE-Play stood them up facing the camera, so a panel lamp stuck out of its housing.
+- **The camera's area.** One whose place is outside the zone of the camera in use isn't drawn. RE-Play drew it.
+  In a battle RE-Play draws enemies wherever they are, so it keeps their effects too (our rule).
+- **Near ones** (depth under 512) aren't drawn, and a picture shown over twice its size, or flat, uses one
+  texel fewer at its far edges. A sprite at the edge of its sheet was shrunk by a texel; it keeps its size now.
+- **Hotx and Hoty** in the animation frames are read by nothing in RE2, and are 0 in all 373 room entries.
+- **Not done:** RE2 draws effects a second time in a mirror. RE-Play's mirrors show only people.
 
 ### Part effect opcode audit
 

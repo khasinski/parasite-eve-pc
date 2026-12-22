@@ -264,7 +264,9 @@ Needs a machine with the RE2 discs (the Windows setup). Nothing here is new code
       variants scanned (`4043` room sounds, `96` core sounds, `294` Leon + `609`
       Claire XA voices, `3` core effect banks), `33/33` fired SE cues and `4/4`
       disc-player XA cues resolved with 0 missing on both Disc 1 and Disc 2.
-- [ ] Common effect assets labelled against retail frames (RE2_SCENE_SCRIPTS.md).
+- [x] Common and room effects labelled from their pictures and the decompilation (RE2_SCENE_SCRIPTS.md,
+      "Effect labels").
+- [ ] Their colour, blend and timing compared with retail footage (none available yet).
 - [ ] Aya's grab, knock-down and death clips, and their sounds, blood and shakes
       (RE_PLAY_BATTLES.md D37, D38, D39). What the tests cover:
       `test-mod-re-session` (`test_player_reaction`) checks the game-neutral rules: which
