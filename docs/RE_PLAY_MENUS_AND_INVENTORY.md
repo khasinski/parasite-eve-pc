@@ -23,13 +23,15 @@ Do not replace the native combat item and equipment menus wholesale. Extend them
 
 ### 1.1 Review findings that must be resolved first
 
+Status checked against the code and tests on 2026-12-22 (Claude, re-play channel thread): every P0 below is resolved or held by a test.
+
 | Priority | Finding | Required correction |
 | --- | --- | --- |
-| P0 | Storing a mounted weapon as `{item, loaded}` loses the selected ammo type. | Resolve a durable representation and round-trip migration **before** enabling two-way weapon storage. |
-| P0 | Unmounting first and inserting into the box later can delete the weapon if the destination fails. | Preflight every participant; commit atomically or restore all affected state. |
-| P0 | Battle recovery mirroring can duplicate an item or consume it twice. | Expose non-owning entries referencing the original item; resolve and consume once at the effect-commit boundary. |
-| P0 | Menu selection uses mutable array positions; a stale row can target another item after compaction, sorting, script changes, or a native menu round-trip. | Use validated handles and an inventory/session revision; reject stale commands. |
-| P0 | Save v5 occupies 2,046 bytes of a 2,048-byte section. | No assumption that additional records fit. Treat durable schema changes as their own gated design task. |
+| P0 | Storing a mounted weapon as `{item, loaded}` loses the selected ammo type. | Resolve a durable representation and round-trip migration **before** enabling two-way weapon storage. **Resolved** (Phase D, save v6): a stored weapon keeps its rounds, ammo type and endless state, and a v5 card upgrades; `mod-re-inv` `test_weapon_storage_phase_d`, `mod-re-save`. |
+| P0 | Unmounting first and inserting into the box later can delete the weapon if the destination fails. | Preflight every participant; commit atomically or restore all affected state. **Resolved**: a failed store or withdraw, a full box and a refusing weapon router leave every field and the revision as they were; `test_weapon_storage_phase_d`, `test_stale_handles_and_box_transactions`. |
+| P0 | Battle recovery mirroring can duplicate an item or consume it twice. | Expose non-owning entries referencing the original item; resolve and consume once at the effect-commit boundary. **Resolved** (Phase E): the battle list is non-owning; an item is used up only when its effect lands, never on no effect or a failure, and a second use of the same row is refused; `test_battle_recovery_phase_e`. |
+| P0 | Menu selection uses mutable array positions; a stale row can target another item after compaction, sorting, script changes, or a native menu round-trip. | Use validated handles and an inventory/session revision; reject stale commands. **Resolved**: rows carry revision-checked handles (`PeReInvRef`), and an old row or a row from the wrong list is refused with nothing changed; `test_stale_handles_and_box_transactions`. |
+| P0 | Save v5 occupies 2,046 bytes of a 2,048-byte section. | No assumption that additional records fit. Treat durable schema changes as their own gated design task. **Held**: v6 added only a spare bit (still 2,046 bytes); `mod-re-save` fails the build if the section passes 2,048 bytes or the version moves without a new frozen image (T0-9). |
 | P1 | A simple nearest-zone prompt can disagree with the action resolver, and modal pauses can interfere with script-owned stops. | Reuse existing interaction arbitration; use explicit modal input/time ownership, not script-flag rewrites. |
 | P1 | The original provider contract relies on a game-wide capacity and a boolean combine recipe. | Resolve capacity by play context; model ingredient quantities, outputs, effects, and destination requirements. |
 | P1 | The current architecture promises rich map/files UI without verifying catalog availability, map geometry, acquisition state or storage. | Gate features by data coverage and provenance; provide an honest text fallback. |
