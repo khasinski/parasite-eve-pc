@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "pe_enemy_build.h"
+#include "pe_enemy_jump_re2.h"
 #include "pe_imp_guess.h"
 #include "pe_imp_fit.h"
 #include "pe_enemy_pack.h"
@@ -410,6 +411,56 @@ static void test_disc(const char *store, const char *env, const char *game) {
 
 #include "pe_enemy_animation_audit.inc"
 
+/* The audit's rows for named clips: each says what the source plays it for, a blow's frames are found
+ * in its clip and its reach reported there, and a blow whose frames lie past its clip's end is shown. */
+static void test_audit_named(void) {
+    PeImpModel m;
+    PeImpAnimation a;
+    PeImpEnemyGuess g;
+    PeEnemyPack pk;
+    PeEnemyBuildInfo info;
+    char why[200] = "", line[512];
+    made_up(&m, &a);
+    PeImpEnemyMoveHints hints = {.attack = M_MARKED, .hurt = M_HURT, .walk = M_WALK, .die = M_DIE,
+        .named = {{"leap", M_ATTACK, PE_IMP_CLIP_BLOW, 5, 9}, {"land", M_WALK, PE_IMP_CLIP_TRAVEL},
+                  {"late", M_HURT, PE_IMP_CLIP_BLOW, 40, 45}, {"odd", M_EMPTY}}};
+    pe_imp_registry_reset();
+    assert(!pe_imp_add_enemy_kind("aud", 1, "enemy/made-up") && !pe_imp_set_enemy_move_hints("aud", 1, hints));
+    hints = pe_imp_enemy_move_hints("aud:enemy/made-up");
+    assert(hints.named[0].use == PE_IMP_CLIP_BLOW && hints.named[0].from == 5 && hints.named[2].to == 45);
+    assert(!pe_imp_enemy_guess_body(&m, &a, "Aud", "enemy/made-up/moves", 0, 1000, PE_IMP_ENEMY_UPRIGHT, hints, &g, why,
+                                    sizeof why));
+    assert(!pe_enemy_build(&m, &a, &g.p, NULL, 0, "aud:enemy/made-up", &pk, &info, why, sizeof why));
+    assert(pe_enemy_pack_anim(&pk, "leap") >= 0 && pe_enemy_pack_anim(&pk, "late") >= 0);
+    s_audit_out = tmpfile();
+    assert(s_audit_out);
+    audit_pack("aud:enemy/made-up", &pk);
+    rewind(s_audit_out);
+    int leap = 0, land = 0, late = 0, odd = 0;
+    while (fgets(line, sizeof line, s_audit_out)) {
+        char *col[21] = {0};
+        int n = 0;
+        for (char *c = strtok(line, "\t\n"); c && n < 21; c = strtok(NULL, "\t\n")) col[n++] = c;
+        if (n < 20) {   /* a status row: asset, name, status, detail */
+            if (n >= 4 && !strcmp(col[2], "named_missing") && !strcmp(col[3], "odd")) odd = 1;
+            continue;
+        }
+        if (!strcmp(col[2], "leap")) {
+            /* the attack move swings out and back over 30 frames: its reach on frames 5 to 9 is reported */
+            leap = !strcmp(col[19], "named_blow") && atoi(col[6]) >= 5 && atoi(col[6]) <= 9 && atoi(col[9]) >= 0;
+        }
+        if (!strcmp(col[2], "land")) land = !strcmp(col[19], "named_travel");
+        if (!strcmp(col[2], "late")) late = !strcmp(col[19], "named_blow_outside") && atoi(col[6]) == -1;
+    }
+    fclose(s_audit_out);
+    s_audit_out = NULL;
+    assert(leap && land && late && odd);
+    pe_enemy_pack_free(&pk);
+    pe_imp_animation_free(&a);
+    pe_imp_model_free(&m);
+    pe_imp_registry_reset();
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) return enemy_animation_audit(argc, argv);
     {
@@ -428,10 +479,47 @@ int main(int argc, char **argv) {
         static const struct { const char *name; int move; } jump[] = {{"leap_start", 6}, {"leap", 13}, {"leap_fall", 14}, {"leap_land", 15}};
         for (int i = 0; i < 4; i++)
             assert(g4.named[i].name && !strcmp(g4.named[i].name, jump[i].name) && g4.named[i].move == jump[i].move);
+        /* every named clip says what it is for, and a blow's frames are the battle's own: a jumping
+         * kind's bites (pe_enemy_jump_re2.c) open on the frames its named clips give, in the clip
+         * the jump plays in that phase, and each named blow of a jump is one of its bites */
+        for (unsigned kind = 0x20; kind < 0x40; kind++) {
+            char asset[32];
+            snprintf(asset, sizeof asset, "re2:enemy/em%02x", kind);
+            const PeImpEnemyMoveHints h = pe_imp_enemy_move_hints(asset);
+            for (int i = 0; i < PE_IMP_ENEMY_NAMED && h.named[i].name; i++) {
+                assert(h.named[i].use > PE_IMP_CLIP_UNSAID && h.named[i].use <= PE_IMP_CLIP_DEATH);
+                if (h.named[i].use != PE_IMP_CLIP_BLOW) assert(!h.named[i].from && !h.named[i].to);
+            }
+            const PeJump *jump_of = kind == 0x22 || kind == 0x24 ? &pe_re2_licker_jump : kind == 0x34 ? &pe_re2_g4_jump : NULL;
+            for (int i = 0; i < PE_IMP_ENEMY_NAMED && h.named[i].name; i++) {
+                if (h.named[i].use != PE_IMP_CLIP_BLOW || strncmp(h.named[i].name, "leap", 4)) continue;
+                assert(jump_of);   /* a jump's blow, on a kind that jumps */
+                int found = 0;
+                for (int k = 0; k < PE_JUMP_BITES && jump_of->bite[k].phase; k++) {
+                    const PeJumpBite *b = &jump_of->bite[k];
+                    if (strcmp(pe_jump_clip_name(b->phase), h.named[i].name)) continue;
+                    found = 1;
+                    if (b->to < b->from) assert(h.named[i].to < h.named[i].from);
+                    else assert(h.named[i].from == b->from && h.named[i].to == b->to);
+                }
+                assert(found);
+            }
+            for (int k = 0; jump_of && k < PE_JUMP_BITES && jump_of->bite[k].phase; k++) {
+                int found = 0;
+                for (int i = 0; i < PE_IMP_ENEMY_NAMED && h.named[i].name; i++)
+                    found |= h.named[i].use == PE_IMP_CLIP_BLOW && !strcmp(h.named[i].name, pe_jump_clip_name(jump_of->bite[k].phase));
+                assert(found);
+            }
+        }
+        /* Mr. X's swing at a weakened Aya (Em2a_att_c): its frames as the battle's blow for move 2 */
+        const PeImpEnemyMoveHints mr_x = pe_imp_enemy_move_hints("re2:enemy/em2a");
+        assert(!strcmp(mr_x.named[0].name, "grab") && mr_x.named[0].use == PE_IMP_CLIP_BLOW &&
+               mr_x.named[0].from == 0x38 && mr_x.named[0].to == 0x3B);
         const PeImpEnemyMoveHints moth = pe_imp_enemy_move_hints("re2:enemy/em3a");
         assert(moth.attack == 4 && moth.touch[0] == 4 && !moth.touch[1]);
         pe_imp_registry_reset();
     }
+    test_audit_named();
     {   /* the guest's frame and the host's man: RE in PE1 stays 190 per mille, as before the split */
         int yaw = 0, scale = 0;
         assert(!pe_imp_set_enemy_frame("rex", PE_RE_ENEMY_YAW, PE_RE_PERSON));

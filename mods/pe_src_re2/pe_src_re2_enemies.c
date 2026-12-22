@@ -98,16 +98,21 @@ int pe_re2_enemies_register(void) {
      * roar 6 (Em33_Mv_yoro/ikaku). The lickers' leap is three clips by name (Em22_mv0a: moves 31, 32
      * and 33; Em24's: 23, 24 and 25). Mr. X's swing at a weakened Aya (Em2a_att_c) is move 2, by name
      * as his four attacks are taken; the Super Tyrant's dash is move 8 and its second swing move 9
-     * (Em2b_dash, Em2a_att_t2). */
+     * (Em2b_dash, Em2a_att_t2). Each named clip says what it is for: the crows' landing by and
+     * feeding on Aya, the Alligator's and Mr. X's and the Tyrant's kills play once she is dead; the
+     * Alligator's canister is its death; the lickers' bite on leap frames 11 to 14 (Em22_mv0a), Mr.
+     * X's swing on 0x38 to 0x3B (Em2a_att_c), and G4's bites on its wind-up's frames 16 to 19 and on
+     * any frame of its fall (Em34_mv05). The battle's own numbers for these (pe_enemy_jump_re2.c and
+     * its habits) are checked against these by the enemy guess test. */
     enum { A = PE_IMP_MOVE_GUESS, N = PE_IMP_MOVE_NONE };
     static const struct { unsigned kind; PeImpEnemyMoveHints hints; } moves[] = {
         {0x20, {.attack = A, .hurt = 17, .walk = A, .die = A}},
-        {0x21, {.attack = 5, .hurt = 9, .walk = A, .die = 11, .named = {{"land", 3}, {"feed", 10}}}},
+        {0x21, {.attack = 5, .hurt = 9, .walk = A, .die = 11, .named = {{"land", 3, PE_IMP_CLIP_AFTER_KILL}, {"feed", 10, PE_IMP_CLIP_AFTER_KILL}}}},
         {0x22, {.attack = 21, .hurt = 9, .walk = A, .die = A, .more_attacks = {7}, .hurt_back = 10, .hurt_alt = 8,
-                .named = {{"leap_start", 31}, {"leap", 32}, {"leap_land", 33}}}},
-        {0x23, {.attack = 4, .hurt = 10, .walk = 0, .die = 8, .named = {{"finish", 5}, {"canister", 9}}}},
+                .named = {{"leap_start", 31, PE_IMP_CLIP_TRAVEL}, {"leap", 32, PE_IMP_CLIP_BLOW, 11, 14}, {"leap_land", 33, PE_IMP_CLIP_TRAVEL}}}},
+        {0x23, {.attack = 4, .hurt = 10, .walk = 0, .die = 8, .named = {{"finish", 5, PE_IMP_CLIP_AFTER_KILL}, {"canister", 9, PE_IMP_CLIP_DEATH}}}},
         {0x24, {.attack = 15, .hurt = 9, .walk = A, .die = A, .more_attacks = {7}, .hurt_back = 10, .hurt_alt = 8,
-                .named = {{"leap_start", 23}, {"leap", 24}, {"leap_land", 25}}}},
+                .named = {{"leap_start", 23, PE_IMP_CLIP_TRAVEL}, {"leap", 24, PE_IMP_CLIP_BLOW, 11, 14}, {"leap_land", 25, PE_IMP_CLIP_TRAVEL}}}},
         {0x25, {.attack = 7, .hurt = 1, .walk = A, .die = A, .more_attacks = {11}}},
         {0x26, {.attack = 0, .hurt = N, .walk = 0, .die = N,
                 .attack_frames = 16, .leap_height = 1100, .leap_reach = 1400}},
@@ -117,9 +122,9 @@ int pe_re2_enemies_register(void) {
         /* Mr. X has a single own pose and the combat motions in sub0.
          * Using the merged list shifts every combat move by one. */
         {0x2a, {.attack = 6, .hurt = 4, .walk = 8, .die = 10, .more_attacks = {7, 12, 3},
-                .hurt_back = 9, .hurt_alt = 5, .named = {{"grab", 2}, {"finish", 12}}, .bank = "sub0", .idle_move_plus_one = 1}},
+                .hurt_back = 9, .hurt_alt = 5, .named = {{"grab", 2, PE_IMP_CLIP_BLOW, 0x38, 0x3B}, {"finish", 12, PE_IMP_CLIP_AFTER_KILL}}, .bank = "sub0", .idle_move_plus_one = 1}},
         {0x2b, {.attack = 2, .hurt = 6, .walk = 1, .die = N, .more_attacks = {4, 8, 9}, .hurt_back = 5, .hurt_alt = 7,
-                .named = {{"finish", 10}}}},
+                .named = {{"finish", 10, PE_IMP_CLIP_AFTER_KILL}}}},
         {0x2d, {.attack = 5, .hurt = 4, .walk = N, .die = 4}},
         {0x2e, {.attack = 2, .hurt = 3, .walk = 1, .die = A, .more_attacks = {9}}},
         {0x2f, {.attack = 4, .hurt = 5, .walk = A, .die = 6}},
@@ -130,7 +135,8 @@ int pe_re2_enemies_register(void) {
          * rise, the fall it holds until it lands, the landing), not attacks of their own; its blows in
          * the jump are the battle's (a bite as it leaves the ground, one as it comes down). */
         {0x34, {.attack = 0, .hurt = A, .walk = A, .die = A, .more_attacks = {26},
-                .named = {{"leap_start", 6}, {"leap", 13}, {"leap_fall", 14}, {"leap_land", 15}}}},
+                .named = {{"leap_start", 6, PE_IMP_CLIP_BLOW, 16, 19}, {"leap", 13, PE_IMP_CLIP_TRAVEL}, {"leap_fall", 14, PE_IMP_CLIP_BLOW, 0, -1},
+                           {"leap_land", 15, PE_IMP_CLIP_TRAVEL}}}},
         {0x36, {.attack = N, .hurt = 8, .walk = 1, .die = 10}},
         /* G's arm (EM37.C Em37_mv03): two swings, each with its own frames to land on. Its move 2 is one
          * still pose the source stretches and turns by code, so it isn't a clip that can be played. */

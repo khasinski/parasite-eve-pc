@@ -63,6 +63,9 @@ int pe_jump_step(const PeJump *j, PeJumpState *s, int frame, int clip_done, doub
  * height and the bites already landed: its index, or -1. Mark it with pe_jump_bit once it lands. */
 int pe_jump_bite_open(const PeJump *j, const PeJumpState *s, int frame);
 void pe_jump_bit(PeJumpState *s, int bite);
+/* The name of the clip a body plays in jump phase `phase` ("leap_start", "leap", "leap_fall",
+ * "leap_land"), as importers name them; NULL for any other phase. */
+const char *pe_jump_clip_name(int phase);
 /* The damage bite `b` takes from a player with `life` (out of the source's own full life). */
 int pe_jump_bite_damage(const PeJumpBite *b, int life);
 

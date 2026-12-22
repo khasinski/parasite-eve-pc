@@ -1,18 +1,21 @@
 /* CLI of the enemy guess test: rebuild source packs in memory or inspect an
  * installed pack with exactly the same loader and skinning as combat. */
+static FILE *s_audit_out;   /* where the rows go (NULL: stdout); the test reads them back */
+#define AUDIT_OUT (s_audit_out ? s_audit_out : stdout)
+static void fputc_audit(int c) { fputc(c, AUDIT_OUT); }
 static void audit_text(const char *text) {
-    for (; *text; ++text) putchar(*text == '\t' || *text == '\r' || *text == '\n' ? ' ' : *text);
+    for (; *text; ++text) fputc_audit(*text == '\t' || *text == '\r' || *text == '\n' ? ' ' : *text);
 }
 
 static void audit_header(void) {
-    puts("asset\tname\tclip\tmove\tframes\tfps\thit\tmarked\tmarks\tcontact\tfront\tbest_frame\tbest_contact\t"
-         "top\tbottom\trange\tradius\tadvance\trole_overlap\tstatus\tdetail");
+    fputs("asset\tname\tclip\tmove\tframes\tfps\thit\tmarked\tmarks\tcontact\tfront\tbest_frame\tbest_contact\t"
+         "top\tbottom\trange\tradius\tadvance\trole_overlap\tstatus\tdetail\n", AUDIT_OUT);
 }
 
 static void audit_status(const char *asset, const char *name, const char *status, const char *detail) {
-    audit_text(asset); putchar('\t'); audit_text(name);
-    for (int i = 0; i < 18; ++i) putchar('\t');
-    audit_text(status); putchar('\t'); audit_text(detail); putchar('\n');
+    audit_text(asset); fputc_audit('\t'); audit_text(name);
+    for (int i = 0; i < 18; ++i) fputc_audit('\t');
+    audit_text(status); fputc_audit('\t'); audit_text(detail); fputc_audit('\n');
 }
 
 static void audit_pack(const char *asset, const PeEnemyPack *pack) {
@@ -52,23 +55,70 @@ static void audit_pack(const char *asset, const PeEnemyPack *pack) {
             if (reach > best) best = reach, best_frame = frame;
             if (frame == strike->hit) contact = reach, front = extent, top = ymin, bottom = ymax;
         }
-        audit_text(asset); putchar('\t'); audit_text(pack->name); putchar('\t'); audit_text(clip->name);
-        printf("\t%d\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%d\t%.0f\t%d\t%d\t%d\t%d\t%.0f\t%d\t%s\t%s\n",
+        audit_text(asset); fputc_audit('\t'); audit_text(pack->name); fputc_audit('\t'); audit_text(clip->name);
+        fprintf(AUDIT_OUT, "\t%d\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%d\t%.0f\t%d\t%d\t%d\t%d\t%.0f\t%d\t%s\t%s\n",
                strike->move, clip->frames, pack->fps, strike->hit,
                !!(clip->event && (clip->event[strike->hit] & PE_ENEMY_EVENT_HIT)), marks,
                contact, front, best_frame, best, top, bottom, strike->range, pack->radius,
                pe_enemy_attack_advance(pack, attack), overlap, touch ? "body_touch" : "attack",
                touch ? "The source lands it when the body touches the player, on any frame" : "");
     }
-    /* Named leap/grab clips can be driven by source-specific tests rather
-     * than the pack's ordinary hit marker. Make that coverage gap visible. */
+    /* Each named clip the source's own code plays (PeImpEnemyMoveHints.named) gets a row saying what it
+     * is for. A blow's frames (source frames, the pack's own here) must lie in its clip; the pose's best
+     * reach on them is reported, though the source may test the body's distance (a leap) and not a pose. */
+    for (int i = 0; i < PE_IMP_ENEMY_NAMED && hints.named[i].name; i++) {
+        const char *name = hints.named[i].name;
+        const int anim = pe_enemy_pack_anim(pack, name), use = hints.named[i].use;
+        if (anim < 0) { audit_status(asset, pack->name, "named_missing", name); continue; }
+        const PeEnemyAnim *clip = &pack->anim[anim];
+        static const char *const kinds[] = {"named_unsaid", "named_travel", "named_blow", "named_after_kill", "named_death"};
+        const char *status = use >= 0 && use < (int)(sizeof kinds / sizeof *kinds) ? kinds[use] : "named_unsaid";
+        int lo = 0, hi = clip->frames - 1, outside = 0;
+        char detail[160] = "";
+        if (use == PE_IMP_CLIP_BLOW && hints.named[i].to >= hints.named[i].from) {
+            lo = (int)floor(hints.named[i].from * pack->fps / 30.0);
+            hi = (int)floor(hints.named[i].to * pack->fps / 30.0);
+            outside = lo >= clip->frames;
+            if (hi >= clip->frames) hi = clip->frames - 1;
+            snprintf(detail, sizeof detail, "Source lands it on its frames %d to %d", hints.named[i].from, hints.named[i].to);
+        } else if (use == PE_IMP_CLIP_BLOW) {
+            snprintf(detail, sizeof detail, "Source lands it on any frame, by its own test");
+        }
+        double best = -1, contact = -1, front = -1;
+        int best_frame = -1, hit = -1, top = 0, bottom = 0, marks = 0;
+        for (int frame = 0; frame < clip->frames; ++frame) {
+            if (clip->event && (clip->event[frame] & PE_ENEMY_EVENT_HIT)) ++marks;
+            if (pe_enemy_pose(pack, anim, frame, pose)) continue;
+            double reach = -1, extent = 0;
+            int ymin = 32767, ymax = -32768;
+            for (int v = 0; v < pack->vertices; ++v) {
+                const double forward = fmax(0, pose[v][0] * fx + pose[v][2] * fz);
+                const int y = pose[v][1];
+                if (forward > extent) extent = forward;
+                if (y >= -PE1_PERSON && y <= 0 && forward > reach) reach = forward;
+                if (y < ymin) ymin = y;
+                if (y > ymax) ymax = y;
+            }
+            if (reach > best) best = reach, best_frame = frame;
+            if (use == PE_IMP_CLIP_BLOW && !outside && frame >= lo && frame <= hi && reach > contact)
+                contact = reach, front = extent, hit = frame, top = ymin, bottom = ymax;
+        }
+        if (outside) status = "named_blow_outside";
+        audit_text(asset); fputc_audit('\t'); audit_text(pack->name); fputc_audit('\t'); audit_text(name);
+        fprintf(AUDIT_OUT, "\t%d\t%d\t%d\t%d\t0\t%d\t%.0f\t%.0f\t%d\t%.0f\t%d\t%d\t0\t%d\t0\t0\t%s\t%s\n",
+               hints.named[i].move, clip->frames, pack->fps, hit, marks, contact, front, best_frame, best, top, bottom,
+               pack->radius, status, detail);
+    }
+    /* clips a host adds or looks up by name that no source list covers: a summon is the room's own
+     * move (pe_enemy_add_room_move); any other is shown for review */
     static const char *const special[] = {"leap", "leap_fall", "grab", "finish", "canister", "summon"};
     for (unsigned i = 0; i < sizeof special / sizeof *special; ++i) {
         const int anim = pe_enemy_pack_anim(pack, special[i]);
         if (anim < 0) continue;
         int listed = 0;
         for (int a = 0; a < pack->attacks; ++a) listed |= pack->attack[a].anim == anim;
-        if (!listed) audit_status(asset, pack->name, "runtime_clip", special[i]);
+        for (int k = 0; k < PE_IMP_ENEMY_NAMED && hints.named[k].name; k++) listed |= !strcmp(hints.named[k].name, special[i]);
+        if (!listed) audit_status(asset, pack->name, strcmp(special[i], "summon") ? "runtime_clip" : "runtime_spawn", special[i]);
     }
     free(pose);
 }

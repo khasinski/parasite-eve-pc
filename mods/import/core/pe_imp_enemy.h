@@ -66,6 +66,11 @@ int pe_imp_set_enemy_next_form(const char *game, unsigned kind, unsigned next);
 int pe_imp_enemy_next_form(const char *asset_id, char *out, size_t size);
 /* Original moves the source reader has identified. -1 guesses and -2 means no separate clip. */
 enum { PE_IMP_MOVE_GUESS = -1, PE_IMP_MOVE_NONE = -2 };
+/* What a named clip is for in the source's own code, so a checker knows how it can land (0: not said,
+ * which a checker reports for review): moving the body only (a leap's wind-up or landing), a blow that
+ * lands on source frames from..to of the clip (to < from: on any frame, by the source's own test),
+ * played on the player once she is dead, or the source's own death. */
+enum { PE_IMP_CLIP_UNSAID, PE_IMP_CLIP_TRAVEL, PE_IMP_CLIP_BLOW, PE_IMP_CLIP_AFTER_KILL, PE_IMP_CLIP_DEATH };
 typedef struct {
     int attack, hurt, walk, die;
     unsigned attack_frames; /* minimum duration for a source pose held by the AI */
@@ -76,8 +81,9 @@ typedef struct {
     int more_attacks[3];
     int hurt_back, hurt_alt;
     /* Further clips the host's battle looks up by name (a licker's leap: "leap_start", "leap",
-     * "leap_land"), by move; a NULL name ends the list. Never guessed. */
-    struct { const char *name; int move; } named[PE_IMP_ENEMY_NAMED];
+     * "leap_land"), by move, and what each is for (PE_IMP_CLIP_*, with a blow's frames); a NULL
+     * name ends the list. Never guessed. */
+    struct { const char *name; int move, use, from, to; } named[PE_IMP_ENEMY_NAMED];
     const char *bank; /* optional catalog suffix; move numbers are local to this animation bank */
     unsigned idle_move_plus_one; /* source idle move + 1; zero leaves it to the guesser */
     /* The frames on which the source's own code lets an attack move land, first and last, where its

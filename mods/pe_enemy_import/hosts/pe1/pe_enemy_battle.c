@@ -36,6 +36,7 @@
 #include "pe_crowd.h"
 #include "../../pe_enemy_build.h"
 #include "../../pe_enemy_jump.h"
+#include "../../pe_enemy_jump_re2.h"
 #include "../../pe_enemy_pack.h"
 #include "pe_imp_enemy.h"
 #include "pe_imp_json.h"
@@ -260,22 +261,10 @@ static const unsigned char k_licker_flinch[20] = {0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 
  * from 6500 to 10000 within 0x600, 5 in 8; 2 in 8 in each once her life is below 100 */
 static const PeLeap k_licker_leap[] = {{2500, 4500, 0, 0x100, 3, 2, 100}, {4500, 6500, 0, 0x100, 5, 2, 100},
                                        {6500, 10000, 0, 0x600, 5, 2, 100}, {0}};
-/* Em22_mv0a (and Em24's the same): the wind-up clip, turning 6 a frame toward Aya; then off the ground
- * 0x72F up, at 550 forward and 245 up a frame, forward falling 8 and up 35 a frame, turning 0x20; on
- * frames 11 to 14 of the leap clip, with Aya within 2200 and her bearing from -199 to 711 of its
- * facing, it bites once (move 32): 100 of her 200 when she has 111 or more, else 80, leaving at least
- * 40 if she lives. Once the clip ends it holds its frame 28 until it is below 0x60F, lands, slows 60 a
- * frame and plays its landing clip. */
-static const PeJump k_licker_jump = {
-    .windup_turn = 6, .air_turn = 0x20, .windup_add = -10, .takeoff_frame = -1,
-    .rise = 0x72F, .spd = 550, .spd_y = -245, .add = -8, .add_y = 35,
-    .hold_frame = 28, .land_below = 0x60F, .land_add = -60,
-    .bite = {{PE_JUMP_AIR, 11, 14, .test = PE_JUMP_TEST_BODY, .near = 2200, .cone_lo = -199, .cone_hi = 712,
-              .move = 32, .damage = 100, .damage_low = 80, .split = 111, .floor = 40}}};
 static const PeHabit k_licker = {"licker", .reach = 2000, .blows = k_licker_blows, .bleed = 12, .blood = 0x62000,
                                  .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch,
                                  .flinch_alt16 = 5, .flinch_alt_any = 1, .leap = k_licker_leap,
-                                 .jump = &k_licker_jump};
+                                 .jump = &pe_re2_licker_jump};
 /* EM24.C: the same, its claw being move 15 */
 static const PeBlow k_licker2_blows[] = {{15, 15}, {7, 25}, PE_BLOWS_END};
 /* Em24_damage_ck: the same by weapon, without the 5 in 16 */
@@ -285,7 +274,7 @@ static const PeLeap k_licker2_leap[] = {{4500, 6500, 0, 0x100, 3, 3, 0}, {4500, 
                                         {6500, 10000, 0, 0x600, 5, 5, 0}, {0}};
 static const PeHabit k_licker2 = {"licker", .reach = 2000, .blows = k_licker2_blows, .bleed = 12, .blood = 0x62000,
                                   .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch,
-                                  .leap = k_licker2_leap, .jump = &k_licker_jump};
+                                  .leap = k_licker2_leap, .jump = &pe_re2_licker_jump};
 /* EM23.C: its bite (move 4) takes 60; Dm_eff_blood(1, id 0, type 6, zoom 0x2800) */
 static const PeBlow k_alligator_blows[] = {{4, 60}, PE_BLOWS_END};
 static const PeHabit k_alligator = {"Alligator", .blows = k_alligator_blows, .bleed = 10, .blood = 0x62800};
@@ -389,23 +378,9 @@ static const PeHabit k_g3 = {"G third form", .blows = k_g3_blows, .bleed = 14, .
 static const PeBlow k_g4_blows[] = {{0, 20}, {26, 20}, PE_BLOWS_END};
 /* It jumps when Aya is more than 3000 out and within 712 of its facing, its 90-frame rest over. */
 static const PeLeap k_g4_leap[] = {{3000, 1 << 30, 0, 712, 8, 8, 0}, {0}};
-/* Em34_mv05 and _mv06: the wind-up (move 6), turning 0x10 toward her, leaves the ground on its frame 19
- * at (her distance less 1500) / 16 forward, at most 600 and on one coin in two at least 400, and 900 up,
- * falling by 120 less 2 more each frame; the flight clip (move 13) after the wind-up, the fall clip
- * (move 14) once it comes down, the landing (move 15) at the ground, then 90 frames' rest. Its head
- * (part 10) bites twice: 15 on wind-up frames 16 to 19 below 1500 up, a point 1400 out along it within
- * 1500 of her, and 30 falling below 2000, a point 1000 out within 2000. */
-static const PeJump k_g4_jump = {
-    .windup_turn = 0x10, .takeoff_frame = 19, .spd_short = 1500, .spd_div = 16, .spd_low = 400, .spd_low_coin = 1,
-    .spd_high = 600, .spd_y = -900, .add_y = 120, .add_y_step = -2, .fall_on_drop = 1, .hold_frame = -1,
-    .land_below = 1, .land_stop = 1, .rest = 90,
-    .bite = {{PE_JUMP_WINDUP, 16, 19, .below = 1500, .test = PE_JUMP_TEST_PART, .near = 1500, .part = 10, .out = 1400,
-              .move = 6, .damage = 15},
-             {PE_JUMP_FALL, 0, -1, .below = 2000, .test = PE_JUMP_TEST_PART, .near = 2000, .part = 10, .out = 1000,
-              .move = 14, .damage = 30}}};
 /* a hit doesn't stop it (Em34_Damage_34 only counts it) */
 static const PeHabit k_g4 = {"G fourth form", .blows = k_g4_blows, .bleed = 14, .blood = 0x17D0, .flinch = PE_FLINCH_NONE,
-                             .leap = k_g4_leap, .jump = &k_g4_jump};
+                             .leap = k_g4_leap, .jump = &pe_re2_g4_jump};
 /* EM36.C: its mouth reaches out (a morph, no clip) when Aya is within 6000 and 0x80 of its facing, and
  * takes 40 within 1500 of the mouth, which reaches 3700 out (Em37_K_mv01); its swallow is a death scene */
 /* EM36.C: a hit adds Em36_Dm_cnt[weapon - 1], falling 1 every 15 frames; at 15 it recoils (move 8). Its
@@ -1972,14 +1947,14 @@ static int pe_leap_start(PeFoe *f, const PeEnemyPack *pack, double dist, int bea
     while (l[k].least && !(re2 >= l[k].least && re2 < l[k].most && off >= l[k].cone_lo && off < l[k].cone_hi)) k++;
     if (!l[k].least) { f->leap_rolled = 0; return 0; }
     /* one roll for each band and bearing it comes into, as the choosing routine runs once a choice */
-    if (f->leap_rolled == k + 1 || pe_enemy_pack_anim(pack, "leap") < 0) return 0;
+    if (f->leap_rolled == k + 1 || pe_enemy_pack_anim(pack, pe_jump_clip_name(PE_JUMP_AIR)) < 0) return 0;
     f->leap_rolled = k + 1;
     const int chance = pe_aya_life200() >= l[k].split ? l[k].chance8 : l[k].chance8_low;
     if ((int)(pe_fleck_rand() * 8) >= chance) return 0;
-    const int start = pe_enemy_pack_anim(pack, "leap_start");
+    const int start = pe_enemy_pack_anim(pack, pe_jump_clip_name(PE_JUMP_WINDUP));
     f->leap = 1;
     if (pe_jump_start(j, &f->jump, start >= 0, re2, pe_fleck_rand()) == PE_JUMP_PLAY_AIR)
-        pe_set_anim(f, ROLE_ATTACK, pe_enemy_pack_anim(pack, "leap"));
+        pe_set_anim(f, ROLE_ATTACK, pe_enemy_pack_anim(pack, pe_jump_clip_name(PE_JUMP_AIR)));
     else
         pe_set_anim(f, ROLE_ATTACK, start);
     f->role = -1;
@@ -2009,13 +1984,13 @@ static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, int want) {
     const PeJump *j = f->habit ? f->habit->jump : NULL;
     if (f->leap_rest > 0 && !f->leap) f->leap_rest--;
     if (!f->leap || !core || !j) return 0;
-    const int leap_clip = pe_enemy_pack_anim(pack, "leap");
+    const int leap_clip = pe_enemy_pack_anim(pack, pe_jump_clip_name(PE_JUMP_AIR));
     const double dist = g_PlayerEntity && f->per > 0 ? pe_dist(a, g_PlayerEntity) * f->per : 0;
     int play = pe_jump_step(j, &f->jump, (int)(f->frame * 30.0 / pack->fps), done, dist, pe_fleck_rand());
     int clip = -1;
     if (play == PE_JUMP_PLAY_AIR) clip = leap_clip;
-    else if (play == PE_JUMP_PLAY_FALL && (clip = pe_enemy_pack_anim(pack, "leap_fall")) < 0) clip = leap_clip;
-    else if (play == PE_JUMP_PLAY_LAND && (clip = pe_enemy_pack_anim(pack, "leap_land")) < 0) {
+    else if (play == PE_JUMP_PLAY_FALL && (clip = pe_enemy_pack_anim(pack, pe_jump_clip_name(PE_JUMP_FALL))) < 0) clip = leap_clip;
+    else if (play == PE_JUMP_PLAY_LAND && (clip = pe_enemy_pack_anim(pack, pe_jump_clip_name(PE_JUMP_LAND))) < 0) {
         f->jump.phase = PE_JUMP_DONE;
         play = PE_JUMP_PLAY_IDLE;
     }

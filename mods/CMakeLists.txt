@@ -1140,7 +1140,8 @@ if(BUILD_TESTING AND "pe_enemy_import" IN_LIST PE_MOD_LIST)
     target_link_libraries(test-mod-enemy-pack PRIVATE pe_download_json)
     set_tests_properties(mod-enemy-pack PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     # The shared enemy jump: the lickers' leap keeps its path, G4's jump and both its bites as RE2's.
-    pe_feature_test(enemy-jump ${PROJECT_SOURCE_DIR}/tests/pe_enemy_jump_test.c pe_enemy_import/pe_enemy_jump.c)
+    pe_feature_test(enemy-jump ${PROJECT_SOURCE_DIR}/tests/pe_enemy_jump_test.c pe_enemy_import/pe_enemy_jump.c
+        pe_enemy_import/pe_enemy_jump_re2.c)
     target_include_directories(test-mod-enemy-jump PRIVATE pe_enemy_import)
     # The enemies builder: a made-up model and moves -> a pack that loads back (events, sounds, hit
     # frames); PE_TEST_RE3_PC adds Nemesis built from the RE3 PC folder through the importer's store.
@@ -1152,7 +1153,7 @@ if(BUILD_TESTING AND "pe_enemy_import" IN_LIST PE_MOD_LIST)
     set_tests_properties(mod-enemy-build PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 300)
     # The profile guesser: idle, walk, hurt, die and attacks picked from a model's own moves.
     pe_feature_test(enemy-guess ${PROJECT_SOURCE_DIR}/tests/pe_enemy_guess_test.c pe_src_re2/pe_src_re2_enemies.c
-        pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_pack.c ${pe_import_core_sources}
+        pe_enemy_import/pe_enemy_jump.c pe_enemy_import/pe_enemy_jump_re2.c pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_pack.c ${pe_import_core_sources}
         pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/world/pe_src_re1_objects.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
         pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)

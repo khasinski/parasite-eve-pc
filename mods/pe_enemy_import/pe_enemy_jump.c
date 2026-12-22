@@ -91,6 +91,16 @@ void pe_jump_bit(PeJumpState *s, int bite) {
     if (bite >= 0 && bite < PE_JUMP_BITES) s->bitten |= 1 << bite;
 }
 
+const char *pe_jump_clip_name(int phase) {
+    switch (phase) {
+    case PE_JUMP_WINDUP: return "leap_start";
+    case PE_JUMP_AIR: return "leap";
+    case PE_JUMP_FALL: return "leap_fall";
+    case PE_JUMP_LAND: return "leap_land";
+    default: return NULL;
+    }
+}
+
 int pe_jump_bite_damage(const PeJumpBite *b, int life) {
     return b->split && life < b->split ? b->damage_low : b->damage;
 }

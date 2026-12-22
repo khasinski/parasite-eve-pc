@@ -32,6 +32,18 @@ class AnimationAuditTests(unittest.TestCase):
         row["status"] = "body_touch"
         self.assertEqual(classify(row), ("ok", ["source_body_touch"]))
 
+    def test_named_clips(self):
+        # Each named clip says what the source plays it for; only a blow whose frames lie past its
+        # clip's end, and a clip nobody has looked at, stay flagged.
+        for status, flag in (("named_travel", "source_travel"), ("named_after_kill", "source_after_kill"),
+                             ("named_death", "source_death"), ("named_blow", "source_window"),
+                             ("runtime_spawn", "room_spawn")):
+            self.assertEqual(classify(dict(status=status)), ("ok", [flag]))
+        self.assertEqual(classify(dict(status="named_blow_outside")), ("high", ["window_outside_clip"]))
+        self.assertEqual(classify(dict(status="named_unsaid")), ("review", ["named_unsaid"]))
+        self.assertEqual(classify(dict(status="named_missing")), ("review", ["named_missing"]))
+        self.assertEqual(classify(dict(status="runtime_clip"))[0], "review")
+
     def test_trace_pairs_native_frames(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)

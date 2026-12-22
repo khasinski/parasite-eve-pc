@@ -6,24 +6,11 @@
 #include <string.h>
 
 #include "pe_enemy_jump.h"
+#include "pe_enemy_jump_re2.h"
 
-/* the lickers' numbers, as the battle's k_licker_jump */
-static const PeJump k_licker = {
-    .windup_turn = 6, .air_turn = 0x20, .windup_add = -10, .takeoff_frame = -1,
-    .rise = 0x72F, .spd = 550, .spd_y = -245, .add = -8, .add_y = 35,
-    .hold_frame = 28, .land_below = 0x60F, .land_add = -60,
-    .bite = {{PE_JUMP_AIR, 11, 14, .test = PE_JUMP_TEST_BODY, .near = 2200, .cone_lo = -199, .cone_hi = 712,
-              .move = 32, .damage = 100, .damage_low = 80, .split = 111, .floor = 40}}};
-
-/* G4's, as the battle's k_g4_jump */
-static const PeJump k_g4 = {
-    .windup_turn = 0x10, .takeoff_frame = 19, .spd_short = 1500, .spd_div = 16, .spd_low = 400, .spd_low_coin = 1,
-    .spd_high = 600, .spd_y = -900, .add_y = 120, .add_y_step = -2, .fall_on_drop = 1, .hold_frame = -1,
-    .land_below = 1, .land_stop = 1, .rest = 90,
-    .bite = {{PE_JUMP_WINDUP, 16, 19, .below = 1500, .test = PE_JUMP_TEST_PART, .near = 1500, .part = 10, .out = 1400,
-              .move = 6, .damage = 15},
-             {PE_JUMP_FALL, 0, -1, .below = 2000, .test = PE_JUMP_TEST_PART, .near = 2000, .part = 10, .out = 1000,
-              .move = 14, .damage = 30}}};
+/* the battle's own tables */
+#define k_licker pe_re2_licker_jump
+#define k_g4 pe_re2_g4_jump
 
 /* The licker's leap as the battle stepped it before (phases 1 wind-up, 2 air, 3 fall, 4 land, 5 done),
  * kept here only to compare against. */
@@ -129,7 +116,14 @@ static void test_g4_jump(void) {
     assert(s.spd == 600);
 }
 
+static void test_clip_names(void) {
+    assert(!strcmp(pe_jump_clip_name(PE_JUMP_WINDUP), "leap_start") && !strcmp(pe_jump_clip_name(PE_JUMP_AIR), "leap"));
+    assert(!strcmp(pe_jump_clip_name(PE_JUMP_FALL), "leap_fall") && !strcmp(pe_jump_clip_name(PE_JUMP_LAND), "leap_land"));
+    assert(!pe_jump_clip_name(PE_JUMP_NONE) && !pe_jump_clip_name(PE_JUMP_DONE));
+}
+
 int main(void) {
+    test_clip_names();
     test_licker_same_path();
     test_g4_jump();
     printf("enemy jump: ok\n");

@@ -43,6 +43,19 @@ def classify(row: dict) -> tuple[str, list[str]]:
         # The source's own code lands it when the body touches the player, on whichever frame
         # (a flier's pass): its pose has no contact frame to check, so it is not a no-windup row.
         return "ok", ["source_body_touch"]
+    named = {
+        # What the source's own code plays the clip for (PeImpEnemyMoveHints.named): moving only, after
+        # a kill, or its own death, so no contact frame to check; a blow on the source's own frames.
+        "named_travel": "source_travel", "named_after_kill": "source_after_kill", "named_death": "source_death",
+        "named_blow": "source_window", "runtime_spawn": "room_spawn",
+    }
+    if row["status"] in named:
+        return "ok", [named[row["status"]]]
+    if row["status"] == "named_blow_outside":
+        # its frames lie past the clip's end: the blow can never land
+        return "high", ["window_outside_clip"]
+    if row["status"] in {"named_unsaid", "named_missing"}:
+        return "review", [row["status"]]
     if row["status"] != "attack":
         if row["status"] == "wrong_bank":
             return "high", [row["status"]]
