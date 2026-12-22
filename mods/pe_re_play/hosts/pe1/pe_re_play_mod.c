@@ -36,6 +36,10 @@ static int init(void)
                             controls->items_left, NULL);
     pe_menu_register_toggle(0, "Keys on the map", "Once a locked door has told you which key it needs, name that key beside the door on the map.",
                             controls->map_keys, NULL);
+    pe_menu_register_toggle(0, "Ask before taking", "Ask \"Take the Green Herb?\" before an item is picked up. Off takes it at once.",
+                            controls->confirm_pickups, NULL);
+    pe_menu_register_toggle(0, "Button prompts", "Show what Cross does where you stand: a door, an item, something to look at.",
+                            controls->prompts, NULL);
     pe_menu_register_int(0, "Aya's size", "Percent of an RE person's height (100: as tall as Leon).", controls->size, 50, 200, 5);
     pe_menu_register_action(0, "Title menu", "Choose a new scenario or continue the current save.", open_title);
     pe_menu_register_action(0, "Start", "Starts in the game's first room. Walk with the pad; Cross in a doorway goes through.", controls->start);

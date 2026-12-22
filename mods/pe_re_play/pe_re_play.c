@@ -821,7 +821,8 @@ static void text_enemy_movement(char *out, unsigned size) {
 }
 
 /* ---- the pocket and the item box ---- */
-enum { PICK_NONE, PICK_MENU, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR, PICK_QUESTION, PICK_WORD };
+static const char *const k_yes_no[2] = {"Yes", "No"};
+enum { PICK_NONE, PICK_MENU, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR, PICK_QUESTION, PICK_WORD, PICK_PICKUP };
 /* A typewriter save: the ribbon is used when she says yes; PE's own save screen opens on the next
  * free frame (as its save phones' script opcode opens it); backing out without a save gives the
  * ribbon back once the room is up again. */
@@ -858,9 +859,8 @@ static void ask_word(void) {
 }
 /* What a computer did: said, asks to use an item, or asks for a word. */
 static void computer_said(PeReComputer c) {
-    static const char *const yes_no[2] = {"Yes", "No"};
     if (c == PE_RE_COMPUTER_TYPE) { s_word[0] = 0, s_word_key = 0; ask_word(); }
-    else if (c == PE_RE_COMPUTER_ASK) { if (re_host()->choose(s_session.said, yes_no, 2, 0)) s_pick = PICK_COMPUTER; }
+    else if (c == PE_RE_COMPUTER_ASK) { if (re_host()->choose(s_session.said, k_yes_no, 2, 0)) s_pick = PICK_COMPUTER; }
     else say(s_session.said);
 }
 
@@ -1033,6 +1033,8 @@ static void hide_field_prompt(void) {
 }
 
 static int s_items_left;     /* the menu's "Items left": say when a room still has some */
+static int s_confirm_pickups; /* the menu's "Ask before taking" */
+static int s_prompts = 1;     /* the menu's "Button prompts" */
 static int s_map_keys = 1;   /* the menu's "Keys on the map": name the key a tried door needs */
 static int s_map_pictures;                        /* the maps are imported: looked up as a menu opens */
 
@@ -1135,7 +1137,6 @@ static void zone_handed(void) {
         break;
     case PE_RE_ZONE_ITEMBOX: open_item_box(0); break;
     case PE_RE_ZONE_SAVE: {
-        static const char *const yes_no[2] = {"Yes", "No"};
         if (!s_registered) say("Saving imported progress is unavailable in this host.");
         else if (!pe_re_has(&s_session.progress, PE_RE2_INK_RIBBON))
             say("There's a typewriter. With an Ink Ribbon you could record your progress.");
@@ -1146,7 +1147,7 @@ static void zone_handed(void) {
                     ribbons += s_session.progress.pocket[i].count;
             char prompt[80];
             snprintf(prompt, sizeof prompt, "Use an Ink Ribbon to save? (%u left)", ribbons);
-            if (re_host()->choose(prompt, yes_no, 2, 0))
+            if (re_host()->choose(prompt, k_yes_no, 2, 0))
                 s_pick = PICK_SAVE;
         }
         break;
@@ -1281,6 +1282,14 @@ static void picked(void) {
         return;
     }
     if (c < 0) return;                                      /* backed out */
+    if (mode == PICK_PICKUP) {
+        if (c == 0 && pe_re_session_take_offered(&s_session) == PE_RE_SAID) {
+            say_or_ask();
+            snprintf(s_status, sizeof s_status, "%s", s_session.said);
+        }
+        s_session.offered = 0;
+        return;
+    }
     if (mode == PICK_COMPUTER) {
         if (c == 0 && pe_re_session_computer(&s_session, 1) == PE_RE_COMPUTER_DONE) say(s_session.said);
         return;
@@ -2308,13 +2317,14 @@ static int on_frame(void *ctx, void *user) {
                                 !host->native_menu_active();
         if (show_prompt) {
             PeReFieldPrompt prompt;
-            if (pe_re_session_peek_prompt(&s_session, x, z, &prompt) ||
+            if ((s_prompts && pe_re_session_peek_prompt(&s_session, x, z, &prompt)) ||
                 (s_items_left && pe_re_session_items_prompt(&s_session, &prompt))) host->prompt_show(&prompt);
             else host->prompt_show(NULL);
         } else {
             host->prompt_show(NULL);
         }
     }
+    s_session.confirm_pickups = s_confirm_pickups != 0;
     const PeReChange step = pe_re_session_step(&s_session, s_store, x, z, pressed, why, sizeof why);
     if (s_session.moved && step != PE_RE_ROOM) {
         re_host()->place_player(s_session.x, s_session.z);
@@ -2337,6 +2347,11 @@ static int on_frame(void *ctx, void *user) {
     case PE_RE_SAID:
         say_or_ask();
         snprintf(s_status, sizeof s_status, "%s", s_session.said);
+        break;
+    case PE_RE_OFFER:
+        /* a host that can't ask: taken at once, as without the option */
+        if (re_host()->choose(s_session.said, k_yes_no, 2, 0)) s_pick = PICK_PICKUP;
+        else if (pe_re_session_take_offered(&s_session) == PE_RE_SAID) say_or_ask();
         break;
     case PE_RE_ZONE: zone_handed(); break;          /* the pocket, an item box, a typewriter */
     case PE_RE_STAY:
@@ -2788,6 +2803,8 @@ const PeRePlayControls *pe_re_play_controls(void)
         .tank = &s_tank,
         .items_left = &s_items_left,
         .map_keys = &s_map_keys,
+        .confirm_pickups = &s_confirm_pickups,
+        .prompts = &s_prompts,
         .tuning_preset = NULL, /* populated dynamically via pe_re_tuning_preset_ptr() */
         .tuning_preset_count = tuning_preset_count,
         .tuning_preset_name = tuning_preset_name,

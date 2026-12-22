@@ -118,6 +118,11 @@ typedef struct {
     char said[200];                   /* the last thing to tell the player ("" if nothing) */
     int type_max;                     /* with PE_RE_COMPUTER_TYPE: the longest word the computer takes */
     PeReQuestion question;            /* with PE_RE_SAID: `said` asks this, and the scripts wait for the answer */
+    uint8_t confirm_pickups;          /* the player's choice: ask before an examined pickup is taken (PE_RE_OFFER) */
+    uint8_t asking;                   /* inside such an examine */
+    uint8_t offered;                  /* a pickup is waiting for the answer: */
+    PeImpPickup offer;                /* this one, */
+    unsigned offer_room_loads;        /* of this visit to the room */
     PeImpDoor door;                   /* the last door taken (for its transition) */
     int (*talking)(void);             /* a message is up (scripts' wsleeping waits on it); NULL: never */
     const PeRe2RoomCollision *(*collision)(void);   /* the room's walls now (line-of-sight checks); NULL: none */
@@ -186,7 +191,7 @@ typedef struct {
 /* PE_RE_SAID: nothing moved, but `said` has something to show (a locked door, a pickup, a message).
  * PE_RE_ROOM can come with `said` too (the key that opened the door).
  * PE_RE_ZONE: a zone the mod handles (`zone`: a typewriter, an item box). */
-typedef enum { PE_RE_STAY, PE_RE_CAMERA, PE_RE_ROOM, PE_RE_SAID, PE_RE_ZONE } PeReChange;
+typedef enum { PE_RE_STAY, PE_RE_CAMERA, PE_RE_ROOM, PE_RE_SAID, PE_RE_ZONE, PE_RE_OFFER } PeReChange;
 
 /* Start at the game's first room, camera 0, standing at (x, z) chosen by the caller later
  * (pe_re_session_place). 0, or -1 with the reason. */
@@ -263,6 +268,10 @@ int pe_re_facing_of(int game_dir);
  * message once each time she walks in). What changed; a door whose room fails to load leaves the
  * session where it was (`why` says). */
 PeReChange pe_re_session_step(PeReSession *s, const char *store, double x, double z, int action, char *why, size_t n);
+/* With confirm_pickups an examined pickup isn't taken: the step returns PE_RE_OFFER and `said` asks. This is the yes:
+ * takes it if it's still there to take (PE_RE_SAID says so, or that there's no room), else PE_RE_STAY and
+ * nothing changes. An item a script or a zone without a button hands over is never asked about. */
+PeReChange pe_re_session_take_offered(PeReSession *s);
 void pe_re_session_end(PeReSession *s);
 /* The enemies the room's scripts have placed, in the order they ran, skipping any whose killed
  * flag is set (Sce_em_set: Enemy_flg, or Enemy_flg2 from stage 4 or on the special run). How many
