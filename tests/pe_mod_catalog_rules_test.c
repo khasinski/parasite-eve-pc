@@ -190,7 +190,46 @@ int main(void) {
     enabled = 0; cat->bits[0] = 0;
     tool_transfer_hook(&tx, NULL);
     assert(cat->bits[0] == 0);
-    enabled = 1;
+    /* 7. Economy OFF with "Use without Junk economy": a Super Tool learns the moved mod... */
+    {
+        int fresh = -1;
+        ItemDataRecord donor = g_InventoryRuntime.equipment[0], *worn = &g_InventoryRuntime.equipment[1];
+        s8 equipped = g_AyaSaveState.equipped_weapon_slot;
+        g_AyaSaveState.equipped_weapon_slot = 1;
+        memset(&g_AyaSaveState.inventory_items[2], 0, sizeof g_AyaSaveState.inventory_items - 2 * sizeof(s16));
+        memset(g_WayneStorageItems, 0, sizeof g_WayneStorageItems);
+        cat->rebuild_count = 0; balance = junk; stack_extra = -1;
+        assert(!pe_cat_enabled() && pe_cat_install(0, 1, 9, 1) == PE_CAT_OFF);
+        *pe_cat_standalone_option() = 1;
+        assert(pe_cat_enabled());
+        tx = (PeHookToolTransfer){.selection=0, .modifier=1, .flags=1, .cost=1};   /* Heat */
+        tool_transfer_hook(&tx, NULL);
+        assert(pe_catalog_is_unlocked(0, 9) && !pe_catalog_is_unlocked(0, 3));
+        /* ...a Tool follows the same option, and never salvages: no Junk, no Rebuild entry. */
+        cat->bits[0] = 0; tx.flags = 0;
+        tool_transfer_hook(&tx, NULL);
+        assert(!cat->bits[0]);
+        *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_ANY_TOOL;
+        tool_transfer_hook(&tx, NULL);
+        assert(cat->bits[0] == 1u << 9 && junk == balance && !cat->rebuild_count);
+        *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_SUPER_TOOL;
+        /* An install costs one Tool (item 0x16) instead of Junk, whatever the tier: never free. */
+        assert(pe_cat_price(0, 9) == 0 && pe_cat_needs_tool(0, 9));
+        assert(pe_cat_install(0, 1, 9, 0) == PE_CAT_TOOL && worn->tailData[1] == 0);
+        g_AyaSaveState.inventory_items[5] = 0x16;
+        assert(pe_cat_install(0, 1, 9, 1) == PE_CAT_OK && g_AyaSaveState.inventory_items[5] == 0x16);
+        assert(pe_cat_install(0, 1, 9, 0) == PE_CAT_OK && (worn->tailData[1] & 0x1F) == 9);
+        assert(!g_AyaSaveState.inventory_items[5] && junk == balance);
+        /* Dismantle stays the economy's. */
+        assert(pe_dismantle_selected_payout(&fresh) > 0);
+        pe_dismantle_run(); pe_dismantle_run();
+        assert(!memcmp(&donor, &g_InventoryRuntime.equipment[0], sizeof donor) && junk == balance);
+        /* With the economy on the option changes nothing. */
+        enabled = 1;
+        assert(pe_cat_price(0, 9) > 0 && !pe_cat_needs_tool(0, 9));
+        *pe_cat_standalone_option() = 0;
+        g_AyaSaveState.equipped_weapon_slot = equipped;
+    }
 
     puts("Catalog: dry run, groups, premium Tools, Bag protection, disabled parity, rebuild, and Tool-transfer learning passed");
     return 0;

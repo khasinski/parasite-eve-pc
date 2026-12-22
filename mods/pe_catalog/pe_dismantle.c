@@ -188,6 +188,7 @@ void pe_dismantle_run(void) {
     uint32_t payout;
     const char *name;
     if (!pe_cat_ready()) return;
+    if (!pe_catw_enabled()) { pe_cat_say("Junk economy is off (Economy page)"); return; }
     if (!(rec = pe_selected(&slot)) || (which = pe_cat_record_type(rec)) < 0) { pe_cat_say("Nothing to dismantle"); return; }
     if (!pe_legacy_record_editable(rec)) { pe_cat_say("Custom gear needs its provider to dismantle"); s_dis_armed=-1; return; }
     if (pe_is_last_club(slot)) { pe_cat_say("Keep your last Club"); s_dis_armed = -1; return; }
@@ -404,7 +405,7 @@ static int pe_on_tool_transfer(void *ctx, void *user) {
     uint32_t payout;
     char msg[96];
     (void)user;
-    if (!pe_catw_enabled() || !pe_game_loaded()) return 0;
+    if (!pe_cat_enabled() || !pe_game_loaded()) return 0;
     src = pe_selection_record(t->selection);
     dest = pe_selection_record(t->selection ^ 1u);
     if ((which = pe_cat_record_type(src)) < 0 || !dest) return 0;
@@ -420,7 +421,7 @@ static int pe_on_tool_transfer(void *ctx, void *user) {
             const int learned_old = (old && old != moved) ? pe_catalog_unlock_effect(dest_which, old) : 0;
             const int learned_moved = pe_should_learn_moved(t->flags) ? pe_catalog_unlock_effect(which, moved) : 0;
             kept_new = learned_old + learned_moved;
-            if ((t->flags & 1) && kept_new) {
+            if (kept_new && ((t->flags & 1) || !pe_catw_enabled())) {
                 if (learned_moved && learned_old)
                     snprintf(msg, sizeof msg, pe_l10n_ui("Learned %s (+ replaced %s) in Mod Catalog"),
                              pe_cat_effect_name(which, moved), pe_cat_effect_name(dest_which, old));
@@ -434,7 +435,7 @@ static int pe_on_tool_transfer(void *ctx, void *user) {
             }
         }
     }
-    if (t->flags & 1) return 0;                                         /* Super Tool: the donor survives */
+    if ((t->flags & 1) || !pe_catw_enabled()) return 0;                 /* Super Tool: the donor survives; no economy: no salvage */
     memcpy(bonus, src->bonusStats, sizeof bonus);
     if (t->modifier >= 0) {                                             /* that mod leaves, if it fits */
         if (t->modifier < n && fits) mods[t->modifier] = 0;

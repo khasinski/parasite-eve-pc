@@ -59,7 +59,8 @@ int pe_cat_take_tool(int dry_run);                        /* one Tool (free with
 void pe_cat_say(const char *text);
 void pe_cat_note(const char *text);                       /* the Result rows only, no toast */
 const char *pe_cat_last_said(void);
-int pe_cat_ready(void);                                   /* a game with the economy on, else says why */
+int pe_cat_ready(void);                                   /* a game with the Catalog usable, else says why */
+int *pe_cat_standalone_option(void);                      /* toggle: usable without the Junk economy */
 
 /* ---- feature registration (called from pe_economy.c through pe_catalog_register) ---- */
 void pe_dismantle_register(const char *mod_id);
