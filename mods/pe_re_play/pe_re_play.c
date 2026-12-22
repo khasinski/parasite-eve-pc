@@ -1036,9 +1036,12 @@ static int s_items_left;     /* the menu's "Items left": say when a room still h
 static int s_map_keys = 1;   /* the menu's "Keys on the map": name the key a tried door needs */
 static int s_map_pictures;                        /* the maps are imported: looked up as a menu opens */
 
-/* As a menu opens: whether the maps are imported, and the tables that put their rooms in place, which
+static PeReDocs s_docs;                           /* the readable files, looked up as a menu opens */
+
+/* As a menu opens: the files, whether the maps are imported, and the tables that put their rooms in place, which
  * nothing else may have read yet. */
 static void look_for_map(void) {
+    if (RE_HOST_HAS(re_host(), ui_present)) pe_re_docs_read(&s_docs, s_session.store, s_session.game ? s_session.game->game : NULL);
     s_map_pictures = pe_re_map_art_there(s_session.store);
     pe_re_session_exe_tables(&s_session);
 }
@@ -1050,6 +1053,7 @@ static PeReMenuHostInfo make_menu_host_info(PeReMenuRound rounds[8]) {
         (uint8_t)(RE_HOST_HAS(h, open_native_menu) != 0),
         (uint8_t)(RE_HOST_HAS(h, ui_present) && s_map_pictures),
         (uint8_t)(s_items_left != 0),
+        s_docs.count ? &s_docs : NULL,
         (uint8_t)(s_map_keys != 0)
     };
 }

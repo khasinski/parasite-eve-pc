@@ -9,7 +9,7 @@ static void say_msg(char *say, size_t n, const char *msg) {
 
 static int rule_width(const PeReItemRules *rules, uint16_t item) {
     const int w = rules && rules->slot_width ? rules->slot_width(item) : 1;
-    return w > 1 ? 2 : 1;
+    return w > 1 ? 2 : w == 1;
 }
 
 static int rule_box_max(const PeReItemRules *rules) {

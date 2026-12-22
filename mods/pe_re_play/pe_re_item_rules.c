@@ -18,12 +18,13 @@ static PeReItemCategory re2_category(uint16_t item) {
     if (item >= 0x14 && item <= 0x1D) return PE_RE_CAT_AMMO;
     if (item >= 0x20 && item <= 0x29) return PE_RE_CAT_RECOVERY;
     if (item == 0x2A || item == 0x2B || item == 0x2C) return PE_RE_CAT_UPGRADE;
-    if (item >= 0x68 && item <= 0x80) return PE_RE_CAT_FILE;
+    if (item >= PE_RE2_FILE_FIRST && item <= PE_RE2_FILE_LAST) return PE_RE_CAT_FILE;
     if (item >= 0x2D && item <= 0x62) return PE_RE_CAT_KEY;
     return PE_RE_CAT_MISC;
 }
 
 static int re2_slot_width(uint16_t item) {
+    if (item >= PE_RE2_FILE_FIRST && item <= PE_RE2_FILE_LAST) return 0;
     return (item >= PE_RE2_WIDE_FIRST && item <= PE_RE2_WIDE_LAST) ? 2 : 1;
 }
 
@@ -93,6 +94,24 @@ static const PeReCombineRecipe *re2_combine_recipe(uint16_t a, uint16_t b) {
     return NULL;
 }
 
+/* ST_SUB00.C's St_menu_init: Easy's hint files grow with the story. Each step is the last page (from 0) that can be
+ * read once a flag is set, the later steps over the earlier. */
+static int re2_doc_pages(uint16_t item, int there, const PeReFlags *f) {
+    typedef struct { uint8_t group, bit, last; } Step;
+    enum { SCENARIO = 3, COMMON = 4 };
+    static const Step k_leon[] = {{COMMON, 0x0F, 3}, {PE_RE_FG_MAP, 0x40, 5}, {PE_RE_FG_MAP, 0x3C, 6}, {PE_RE_FG_MAP, 0x4F, 8},
+                                  {PE_RE_FG_MAP, 0x5A, 9}, {PE_RE_FG_MAP, 0x69, 11}, {PE_RE_FG_ITEM2, 0x2B, 12}, {SCENARIO, 0x24, 14}};
+    static const Step k_claire[] = {{COMMON, 0, 4}, {PE_RE_FG_MAP, 0x40, 6}, {PE_RE_FG_MAP, 0x4F, 9}, {PE_RE_FG_ITEM2, 0x2B, 10},
+                                    {SCENARIO, 0x43, 14}};
+    if (item != PE_RE2_HINTS_LEON && item != PE_RE2_HINTS_CLAIRE) return there;
+    const int leon = item == PE_RE2_HINTS_LEON;
+    const Step *k = leon ? k_leon : k_claire;
+    int last = 2;
+    for (size_t i = 0; f && i < (leon ? sizeof k_leon : sizeof k_claire) / sizeof *k; i++)
+        if (pe_re_flag(f, k[i].group, k[i].bit)) last = k[i].last;
+    return last + 1 < there ? last + 1 : there;
+}
+
 const PeReItemRules pe_re_item_rules_re2 = {
     .game = "re2",
     .box_slots = PE_RE_BOX_MAX,
@@ -107,6 +126,7 @@ const PeReItemRules pe_re_item_rules_re2 = {
     .stage_name = pe_re2_stage_name,
     .room_name = pe_re2_room_name,
     .icon = re2_icon,
+    .doc_pages = re2_doc_pages,
 };
 
 /* ---- Provider registry ---- */

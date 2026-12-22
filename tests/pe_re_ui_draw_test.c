@@ -358,6 +358,68 @@ static void test_map_menu(void) {
     CHECK(f.map.on && f.map.page == 2);
 }
 
+/* The disc's files: every document's pages, its cover, and the reader as the player sees it. */
+static void test_disc_docs(const char *store, const PeReItemRules *rules) {
+    static PeReSession s;
+    static PeReUiFrame f;
+    PeReInvState inv;
+    PeReMenu m;
+    PeSurface pic = {0};
+    PeRePics art = {0}, icons = {0};
+    static PeReDocs docs;
+    CHECK(!pe_re_docs_read(&docs, "no-such-store", "re2") && !docs.count);
+    CHECK(pe_re_docs_read(&docs, store, "re2") == 25);
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2"), s.store = store;
+    CHECK(!pe_imp_catalog_itemtable(store, "re2:items/all", &s.items, NULL, 0));
+    int pages = 0;
+    for (int i = 0; i < docs.count; i++) {
+        const PeReDoc *d = &docs.doc[i];
+        unsigned w = 0, h = 0, cw = 0, ch = 0;
+        CHECK(d->item == 0x68 + i && pe_re_docs_find(&docs, d->item) == d && d->pages >= 2);
+        CHECK(pe_re_pics_get(&art, store, docs.asset, d->cover, &cw, &ch) && cw == 128 && ch == 256);
+        for (int p = 0; p < d->pages; p++) CHECK(pe_re_pics_get(&art, store, docs.asset, d->first + p, &w, &h) && w == 256 && h < ch);
+        pages += d->pages;
+        pe_re_pics_keep(&art, -1, -1);
+    }
+    CHECK(pages == 166);
+    pe_re_inv_reset(&inv);
+    const PeReMenuHostInfo host = {.docs = &docs};
+    PeReUiDraw d = {.store = store, .icons = &icons, .docs = &art};
+    static const struct { uint16_t item; int page, small; } shown[] = {{0x68, 0, 0}, {0x68, 1, 0}, {0x72, 1, 0}, {0x6F, 1, 0}, {0x7F, 2, 0}, {0x68, 1, 1}};
+    for (size_t i = 0; i < sizeof shown / sizeof *shown; i++) {
+        const float sc = shown[i].small ? 0.62f : 1.5f;
+        const int pw = (int)(480 * sc), ph = (int)(380 * sc);
+        s.progress.held = 1, s.progress.pocket[0] = (PeReHeld){shown[i].item, 1};
+        PeReMenuEvent ev;
+        pe_re_menu_init(&m);
+        pe_re_menu_open_status(&m, 2);
+        pe_re_menu_select(&m, &inv, &s, rules, &host, 0, &ev);
+        pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+        for (int p = 0; p < shown[i].page; p++) {
+            pe_re_menu_pane_in_frame(&m, &f, 1);
+            pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+        }
+        CHECK(f.doc.on && f.doc.page == shown[i].page);
+        CHECK(pe_ui_surface_begin(&pic, pw, ph));
+        pe_re_ui_draw(&pic, &f, pw, ph, sc, &d);
+        char name[24];
+        snprintf(name, sizeof name, "doc-%d", (int)i);
+        keep(&pic, name);
+    }
+    size_t held = 0;
+    for (int open = 0; open < 100; open++) {                         /* opened and closed: nothing kept. The C library's */
+        pe_re_pics_clear(&art);                                      /* small blocks settle in the first rounds; a block */
+        if (open == 20) held = HELD();                               /* lost each time would be past 1 KB by the end */
+        CHECK(open < 99 || HELD() <= held + 1024);
+        CHECK(pe_re_pics_get(&art, store, docs.asset, 0, NULL, NULL) != NULL);
+    }
+    pe_re_pics_clear(&art), pe_re_pics_clear(&icons);
+    pe_ui_surface_free(&pic);
+    free(s.items);
+    printf("ok: %d files, %d pages\n", docs.count, pages);
+}
+
 /* The disc's maps: every page drawn whole, and the Map tab as the player sees it. */
 static void test_disc_maps(const char *store, const PeReItemRules *rules) {
     static PeReSession s;
@@ -463,7 +525,7 @@ static void test_disc(const char *disc) {
     static const char *const store = "pe-re-ui-draw-test";
     const PeReItemRules *rules = pe_re_item_rules("re2");
     CHECK(!pe_imp_add_reader(&g_re2_items_ps1) && !pe_imp_add_reader(&g_re2_item_icons_ps1) &&
-          !pe_imp_add_reader(&g_re2_maps_ps1) && !pe_imp_add_reader(&g_re2_exe_tables_ps1) && !pe_imp_scan(store, disc, NULL, &sc));
+          !pe_imp_add_reader(&g_re2_maps_ps1) && !pe_imp_add_reader(&g_re2_files_ps1) && !pe_imp_add_reader(&g_re2_exe_tables_ps1) && !pe_imp_scan(store, disc, NULL, &sc));
     pocket(&s, (const uint16_t[]){2, 0x0F, 0x14, 0x26, 0x23, 0x35, 0x59}, 7);
     s.progress.pocket[2].count = 30;
     CHECK(!pe_imp_catalog_itemtable(store, "re2:items/all", &s.items, NULL, 0));
@@ -500,6 +562,7 @@ static void test_disc(const char *disc) {
     pe_ui_surface_free(&pic);
     free(s.items);
     test_disc_maps(store, rules);
+    test_disc_docs(store, rules);
 }
 
 int main(void) {

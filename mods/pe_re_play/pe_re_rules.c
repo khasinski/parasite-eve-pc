@@ -29,7 +29,10 @@ int pe_re_box_total_used(const PeReProgress *p) {
     return p ? p->boxed + pe_re_weapons_stored_count(p) : 0;
 }
 
-static int width(uint16_t item) { return item >= PE_RE2_WIDE_FIRST && item <= PE_RE2_WIDE_LAST ? 2 : 1; }
+static int width(uint16_t item) {
+    if (item >= PE_RE2_FILE_FIRST && item <= PE_RE2_FILE_LAST) return 0;
+    return item >= PE_RE2_WIDE_FIRST && item <= PE_RE2_WIDE_LAST ? 2 : 1;
+}
 
 int pe_re_slots_used(const PeReProgress *p) {
     int n = 0;

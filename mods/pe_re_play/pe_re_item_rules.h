@@ -43,7 +43,7 @@ typedef struct PeReItemRules {
 
     int (*pocket_slots)(const PeReProgress *p, unsigned player);
     PeReItemCategory (*category)(uint16_t item);
-    int (*slot_width)(uint16_t item);                       /* 1 or 2 */
+    int (*slot_width)(uint16_t item);                       /* 1 or 2; 0: takes no slot (a file) */
     int (*can_store_in_box)(uint16_t item);                 /* 1 if allowed in item box */
     int (*is_unlimited)(uint16_t item, unsigned count);     /* 1 if count represents endless */
     int (*heal_spec)(uint16_t item, PeReHealSpec *out);     /* 1 if recovery item */
@@ -53,6 +53,8 @@ typedef struct PeReItemRules {
     /* Optional. The item's picture in the game's "items/icons" record; `half` 1 is the right half of an
      * item drawn two slots wide. -1: none (the menu shows its category instead). */
     int (*icon)(uint16_t item, unsigned half);
+    /* Optional. How many of a readable file's `there` pages can be read now, where the story adds some. */
+    int (*doc_pages)(uint16_t item, int there, const PeReFlags *f);
 } PeReItemRules;
 
 /* Look up a compiled or dynamically registered provider by game ID, or NULL if unknown. */

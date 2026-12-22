@@ -5206,7 +5206,8 @@ static void test_new_game_modes(void) {
     CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
           pe_re_flag(&s.progress.flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE) &&
           !pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));
-    CHECK(s.progress.held == 1 && s.progress.pocket[0].item == 0x14 && s.progress.pocket[0].count == 120);
+    CHECK(s.progress.held == 2 && s.progress.pocket[0].item == 0x14 && s.progress.pocket[0].count == 120);
+    CHECK(s.progress.pocket[1].item == PE_RE2_HINTS_LEON && pe_re_slots_used(&s.progress) == 1);   /* a file takes no slot */
     CHECK(s.progress.boxed == 3 && s.progress.box[2].item == 0x23);
     CHECK(pe_re_session_life_percent(&s, 0x10) == 72 && pe_re_session_life_percent(&s, 0x36) == 67 &&
           pe_re_session_life_percent(&s, 0x21) == 100);
@@ -5217,7 +5218,8 @@ static void test_new_game_modes(void) {
     pe_re_session_new_game_mode(&s, PE_RE_MODE_ARRANGE);
     CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
           pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));
-    CHECK(s.progress.held == 0 && s.progress.weapons[0].item == 0x0F && s.progress.weapons[0].loaded == 0xFF &&
+    CHECK(s.progress.held == 1 && s.progress.pocket[0].item == PE_RE2_HINTS_CLAIRE && pe_re_slots_used(&s.progress) == 0);
+    CHECK(s.progress.weapons[0].item == 0x0F && s.progress.weapons[0].loaded == 0xFF &&
           s.progress.equipped_weapon == 0x0F);
     CHECK(s.progress.box[0].count == 0xFF && s.progress.box[4].count == 0xFF);           /* endless */
     CHECK(s.progress.boxed == 8 && s.progress.box[0].item == 0x12 && s.progress.box[4].item == 0x11 &&
@@ -5225,9 +5227,9 @@ static void test_new_game_modes(void) {
           s.progress.box[7].item == 0x14);
     /* taking the Gatling Gun out goes to the host's guns, the knife to the pocket */
     CHECK(!pe_re_box_take_routed(&s.progress, 0, "re2", route_gatling) && s_routed_item == 0x12 &&
-          s_routed_count == 0xFF && s.progress.boxed == 7 && s.progress.held == 0);
-    CHECK(!pe_re_box_take_routed(&s.progress, 4, "re2", route_gatling) && s.progress.held == 1 &&
-          s.progress.pocket[0].item == 0x01);
+          s_routed_count == 0xFF && s.progress.boxed == 7 && s.progress.held == 1);
+    CHECK(!pe_re_box_take_routed(&s.progress, 4, "re2", route_gatling) && s.progress.held == 2 &&
+          s.progress.pocket[1].item == 0x01);
 }
 
 static void test_title_switcher(void) {

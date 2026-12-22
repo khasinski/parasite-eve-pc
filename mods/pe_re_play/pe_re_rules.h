@@ -20,6 +20,11 @@
 #define PE_RE_LOCKS 256
 #define PE_RE_TAKEN_MAX 1024
 #define PE_RE_POCKET_MAX 64
+/* RE2's readable files: items that go in a book of their own, not a slot (STATUS.C St_file_set) */
+#define PE_RE2_FILE_FIRST 0x68
+#define PE_RE2_FILE_LAST 0x80
+#define PE_RE2_HINTS_LEON 0x7F                     /* Easy's hint files, one for each player */
+#define PE_RE2_HINTS_CLAIRE 0x80
 #define PE_RE_POCKET_SLOTS 8                       /* what the player carries (RE2: eight slots) */
 #define PE_RE_BOX_MAX 64                           /* the item box, shared by every box */
 #define PE_RE_SCE_MESSAGE 4

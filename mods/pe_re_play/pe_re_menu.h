@@ -12,6 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "pe_re_docs.h"
 #include "pe_re_inv.h"
 #include "pe_re_item_rules.h"
 #include "pe_re_map.h"
@@ -31,7 +32,8 @@ typedef enum {
     PE_RE_SCREEN_KEY_PICKER,
     PE_RE_SCREEN_MAP,
     PE_RE_SCREEN_PAUSE,
-    PE_RE_SCREEN_BATTLE_RECOVERY
+    PE_RE_SCREEN_BATTLE_RECOVERY,
+    PE_RE_SCREEN_DOCUMENT                      /* a readable file, opened from the Files tab */
 } PeReScreenKind;
 
 typedef enum {
@@ -51,6 +53,7 @@ typedef enum {
     PE_RE_MENU_ACT_MAP_EXIT,
     PE_RE_MENU_ACT_MAP_STAGE,
     PE_RE_MENU_ACT_MAP_PICTURE,
+    PE_RE_MENU_ACT_READ_FILE,
     PE_RE_MENU_ACT_PAUSE_RESUME,
     PE_RE_MENU_ACT_PAUSE_UNSTICK,
     PE_RE_MENU_ACT_PAUSE_LAST_ROOM,
@@ -117,6 +120,7 @@ typedef struct PeReUiFrame {
     int row_count;
     struct { char name[40]; int16_t x, y; } map_key[PE_IMP_EXE_MAP_LOCKS];   /* keys to name beside their doors' 8 x 8 marks */
     int map_keys;
+    PeReDocView doc;               /* on: an open file's page, to draw instead of the rows */
     PeReMapView map;               /* on: draw this instead of the rows, which stay for hosts that can't */
 } PeReUiFrame;
 
@@ -134,6 +138,7 @@ typedef struct {
     uint8_t has_native_menu;       /* 1 if host supports open_native_menu handoff (Phase E) */
     uint8_t map_pictures;          /* 1 if the host draws frames and the game's maps are imported */
     uint8_t items_left;            /* 1 to show on the map which rooms had items left */
+    const PeReDocs *docs;          /* the game's files, when the host draws frames; NULL: they can't be read */
     uint8_t map_keys;              /* 1 to name on the map the keys that locked doors were found to need */
 } PeReMenuHostInfo;
 
@@ -146,6 +151,7 @@ typedef struct {
     uint32_t param;                /* map stage, selected round item, etc. */
     uint8_t map_list;              /* the room list, not the picture */
     uint8_t map_page;              /* the map page looked at, plus one; 0: the player's */
+    uint16_t doc_page;             /* the open file's page */
     PeReInvRef focus_ref;          /* item ref focused when entering a submenu */
 } PeReMenuLayer;
 
@@ -187,7 +193,7 @@ void pe_re_menu_switch_pane(PeReMenu *m, int pane);
 /* Pane-aware navigation for two-column rich renderers (Phase C). */
 void pe_re_menu_move_in_frame(PeReMenu *m, const PeReUiFrame *frame, int delta);
 void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane);
-/* Confirm while the frame shows a map: its room list instead. 1 if it did. */
+/* Confirm while the frame shows a map: its room list instead; a file: its next page. 1 if it did. */
 int pe_re_menu_confirm_in_frame(PeReMenu *m, const PeReUiFrame *frame);
 void pe_re_menu_cancel(PeReMenu *m, PeReMenuEvent *ev);
 void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,

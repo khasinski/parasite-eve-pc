@@ -612,6 +612,12 @@ static void box_add(PeReProgress *p, uint16_t item, uint16_t count) {
     if (p->boxed < PE_RE_BOX_MAX) p->box[p->boxed++] = (PeReHeld){item, count};
 }
 
+/* Easy's hint file, there from the start of scenario A (STATUS.C: File_tag_bk[0]). */
+static void give_hints(PeReSession *s) {
+    if (!pe_re_flag(&s->progress.flags, PE_RE_FG_STATUS, 1))
+        pe_re_give(&s->progress, s->player ? PE_RE2_HINTS_CLAIRE : PE_RE2_HINTS_LEON, 1);
+}
+
 void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
     if (!s || !s->game || !mode) return;
     PeReProgress *p = &s->progress;
@@ -619,10 +625,12 @@ void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
     pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE, 1);
     pe_re_flag_set(&p->flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE, 1);
     if (mode & PE_RE_MODE_ARRANGE) pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE, 1);
-    if (strcmp(s->game->game, "re2")) return;              /* the kits below are RE2's item numbers */
+    if (strcmp(s->game->game, "re2")) return;
+    /* the kits below are RE2's item numbers */
     if (!(mode & PE_RE_MODE_ARRANGE)) {
         pe_re_give(p, 0x14, 120);                          /* Item_work[3]: handgun bullets */
         for (int i = 0; i < 3; i++) box_add(p, 0x23, 1);   /* Item_boxwork[1-3]: first aid sprays */
+        give_hints(s);
         return;
     }
     /* Arrange (STATUS.C): Item_work[0-1] the SMG with 0xFF rounds, endless, in hand; the easy
@@ -636,6 +644,7 @@ void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
     if (s->player) box_add(p, 0x03, 13);                   /* Claire's handgun */
     else box_add(p, 0x02, 18);                             /* Leon's */
     box_add(p, 0x14, 120);
+    give_hints(s);
 }
 
 int pe_re_session_life_percent(const PeReSession *s, unsigned kind) {

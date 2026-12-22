@@ -13,6 +13,11 @@ void pe_re_pics_clear(PeRePics *p) {
     memset(p, 0, sizeof *p);
 }
 
+void pe_re_pics_keep(PeRePics *p, int a, int b) {
+    for (int i = 0; i < PE_RE_PICS_MAX; i++)
+        if (i != a && i != b) free(p->pic[i].rgba), p->pic[i].rgba = NULL;
+}
+
 const uint8_t *pe_re_pics_get(PeRePics *p, const char *store, const char *asset, int index, unsigned *w, unsigned *h) {
     if (!store || !store[0] || !asset || !asset[0] || index < 0 || index >= PE_RE_PICS_MAX) return NULL;
     if (strcmp(p->asset, asset)) {

@@ -238,6 +238,27 @@ static void draw_map(PeSurface *s, const PeReUiFrame *f, const PeReMapArt *art, 
     if (f->map.down) pe_ui_draw_text(s, x + w - 10.0f * sc, line, em, "Down: the floor below", pe_ui_accent, PE_ALIGN_RIGHT);
 }
 
+/* An open file as RE2 lays it out (ST_SUB04.C St_disp_file, 320 x 240): the page's text at (25, 30), 256 wide, over the
+ * cover at (100, 60), which is the part of its picture below the text's height. The text's own shadow keeps it
+ * readable. 0 when its pictures aren't there. */
+static int draw_document(PeSurface *s, const PeReUiFrame *f, const PeReUiDraw *d, float x, float y, float w, float h, float sc) {
+    enum { LEFT = 25, TOP = 30, COVER_X = 100, COVER_Y = 60, WIDE = 256, TALL = 176 };
+    unsigned tw = 0, th = 0, cw = 0, ch = 0;
+    if (!d->docs) return 0;
+    pe_re_pics_keep(d->docs, f->doc.cover, f->doc.text);
+    const uint8_t *text = pe_re_pics_get(d->docs, d->store, f->doc.asset, f->doc.text, &tw, &th);
+    if (!text) return 0;
+    const uint8_t *cover = pe_re_pics_get(d->docs, d->store, f->doc.asset, f->doc.cover, &cw, &ch);
+    pe_ui_fill_round_rect(s, x, y, w, h, 5.0f * sc, (PeColor){0.0f, 0.0f, 0.0f, 1.0f});
+    const float fit = fminf((w - 16.0f * sc) / WIDE, (h - 12.0f * sc) / TALL);
+    const float ox = floorf(x + (w - WIDE * fit) * 0.5f), oy = floorf(y + (h - TALL * fit) * 0.5f);
+    if (cover && ch > th)
+        pe_ui_draw_image(s, ox + (COVER_X - LEFT) * fit, oy + (COVER_Y - TOP) * fit, (float)cw * fit, (float)(ch - th) * fit,
+                         cover + 4 * (size_t)cw * th, (int)cw, (int)(ch - th));
+    pe_ui_draw_image(s, ox, oy, (float)tw * fit, (float)th * fit, text, (int)tw, (int)th);
+    return 1;
+}
+
 static void render_single_pane(PeSurface *s, const PeReUiFrame *f, int pw, int ph, float sc, const PeReUiDraw *d) {
     const PeColor bg = {0.06f, 0.08f, 0.11f, 0.95f};
     const PeColor bdr = {0.26f, 0.34f, 0.46f, 0.95f};
@@ -302,7 +323,8 @@ static void render_single_pane(PeSurface *s, const PeReUiFrame *f, int pw, int p
     int mw = 0, mh = 0;
     const uint8_t *map = f->map.on && d->map ? pe_re_map_art(d->map, d->store, &f->map, &mw, &mh) : NULL;
     if (map) draw_map(s, f, d->map, map, mw, mh, pad, list_y, (float)pw - 2.0f * pad, list_h, sc);
-    for (int v = 0; !map && v < visible && scroll + v < f->row_count; v++) {
+    const int doc = f->doc.on && draw_document(s, f, d, pad, list_y, (float)pw - 2.0f * pad, list_h, sc);
+    for (int v = 0; !map && !doc && v < visible && scroll + v < f->row_count; v++) {
         const int idx = scroll + v;
         draw_row(s, f, &f->rows[idx], d, cells, pad, list_y + (float)v * row_h,
                  (float)pw - 2.0f * pad - (f->row_count > visible ? 10.0f * sc : 0.0f),

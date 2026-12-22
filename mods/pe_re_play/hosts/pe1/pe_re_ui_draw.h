@@ -9,6 +9,7 @@
 typedef struct {
     const char *store;                   /* the import folder; NULL: no pictures */
     PeRePics *icons;                     /* the caller's, cleared when the menu closes */
+    PeRePics *docs;                      /* the same for readable files */
     PeReMapArt *map;                     /* the same for the map; NULL: rows only */
     unsigned life, life_max;             /* the player's, shown on the status screen; max 0: not */
 } PeReUiDraw;

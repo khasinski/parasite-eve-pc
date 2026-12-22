@@ -57,6 +57,7 @@ static int s_pending_pane;
 
 static PeSurface s_menu_surf;
 static PeRePics s_icons;         /* held while a menu is open */
+static PeRePics s_docs;          /* an open file: its cover and page */
 static PeReMapArt s_map;
 static PeSurface s_prompt_surf;
 static PeReFieldPrompt s_last_prompt;
@@ -85,7 +86,7 @@ int pe_re_ui_pe1_present(const PeReUiFrame *frame) {
 
     if (!pe_ui_surface_begin(&s_menu_surf, pw, ph)) return 0;
     pe_re_ui_draw(&s_menu_surf, frame, pw, ph, sc,
-                  &(PeReUiDraw){.store = pe_re_stage_store(), .icons = &s_icons, .map = &s_map,
+                  &(PeReUiDraw){.store = pe_re_stage_store(), .icons = &s_icons, .docs = &s_docs, .map = &s_map,
                                 .life = g_AyaSaveState.current_hp, .life_max = g_AyaSaveState.max_hp});
     pe_ui_surface_finish(&s_menu_surf);
 
@@ -120,6 +121,7 @@ void pe_re_ui_pe1_hide(void) {
         s_open = 0;
     }
     pe_re_pics_clear(&s_icons);
+    pe_re_pics_clear(&s_docs);
     pe_re_map_art_clear(&s_map);
     if (s_locked) {
         field_event(FIELD_UNLOCK);

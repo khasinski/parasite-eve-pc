@@ -430,6 +430,8 @@ static void test_status_tabs_files_and_descriptions(void) {
     PeReUiFrame f;
     pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
     CHECK(strstr(f.title, "RPD Main Hall") != NULL, "Status title shows verified room name");
+    CHECK(f.slots_used == 1, "a file takes no slot");
+    for (int i = 0; i < f.row_count; i++) CHECK(f.rows[i].item != 0x68, "a file isn't among the items");
     CHECK(strstr(f.description, "30%") != NULL, "Focused Green Herb shows 30% HP description");
 
     /* Tab 1: Map */
@@ -458,6 +460,76 @@ static void test_status_tabs_files_and_descriptions(void) {
     CHECK(f.active_tab == 0, "Wrapped back to Inventory tab");
 }
 
+/* 9. Reading a file (T2-3): opened from the Files tab, turned page by page, only what the player has and the
+ * story has reached; a full pocket has room for it. */
+static void test_read_files(void) {
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    PeReUiFrame f;
+    PeReMenuEvent ev;
+    init_env(&s, &inv, &m);
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+    PeReDocs docs = {.asset = "re2:files/all", .count = 2, .doc = {{0x68, 0, 2, 3}, {PE_RE2_HINTS_LEON, 5, 7, 16}}};
+    PeReMenuHostInfo host = {.docs = &docs};
+    s.progress.held = 0;
+    for (int i = 0; i < 8; i++) CHECK(!pe_re_give(&s.progress, (uint16_t)(0x59 + i), 1), "eight slots");
+    CHECK(pe_re_give(&s.progress, 0x2F, 1) < 0, "the pocket is full");
+    CHECK(!pe_re_give(&s.progress, 0x68, 1) && pe_re_slots_used(&s.progress) == 8, "a file still fits");
+    CHECK(pe_re_inv_slots_used(&s.progress, rules) == 8, "the menu counts the same");
+
+    pe_re_menu_open_key_picker(&m);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.row_count == 8, "a file isn't offered for use");
+    pe_re_menu_open_item_box(&m);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.row_count == 8, "nor for the box");
+
+    pe_re_menu_open_status(&m, 2);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.row_count == 1 && f.rows[0].action == PE_RE_MENU_ACT_READ_FILE, "only the file the player has, to read");
+    pe_re_menu_select(&m, &inv, &s, rules, &host, 0, &ev);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.screen == PE_RE_SCREEN_DOCUMENT && f.doc.on && f.doc.cover == 0 && f.doc.text == 2 && f.doc.pages == 3, "page 1");
+    CHECK(f.row_count == 1 && !strcmp(f.description, "Page 1 of 3") && !strcmp(f.doc.asset, "re2:files/all"), "says which page");
+    pe_re_menu_pane_in_frame(&m, &f, 0);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.doc.page == 0, "nothing before the first");
+    pe_re_menu_pane_in_frame(&m, &f, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.doc.page == 1 && f.doc.text == 3, "right turns the page");
+    for (int i = 0; i < 3; i++) {
+        CHECK(pe_re_menu_confirm_in_frame(&m, &f), "so does confirm");
+        pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    }
+    CHECK(f.doc.page == 2 && f.doc.text == 4, "and stops at the last");
+    pe_re_menu_move_in_frame(&m, &f, 1);
+    pe_re_menu_cancel(&m, &ev);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.screen == PE_RE_SCREEN_STATUS && f.active_tab == 2 && !f.doc.on, "back to the list");
+
+    /* asked for one the player hasn't got: nothing of it */
+    m.stack[m.depth++] = (PeReMenuLayer){.screen = PE_RE_SCREEN_DOCUMENT, .param = PE_RE2_HINTS_LEON};
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(!f.doc.on && !strcmp(f.title, "Files"), "a file the player hasn't got stays shut");
+    /* the hint file, which grows */
+    pe_re_give(&s.progress, PE_RE2_HINTS_LEON, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.doc.on && f.doc.pages == 3, "three pages at the start");
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, 0x40, 1);
+    CHECK(rules->doc_pages(PE_RE2_HINTS_LEON, 16, &s.progress.flags) == 6, "more once a room is reached");
+    CHECK(rules->doc_pages(PE_RE2_HINTS_CLAIRE, 16, &s.progress.flags) == 7, "the other player's by its own steps");
+    pe_re_flag_set(&s.progress.flags, 3, 0x24, 1);
+    CHECK(rules->doc_pages(PE_RE2_HINTS_LEON, 16, &s.progress.flags) == 15, "all at the end");
+    CHECK(rules->doc_pages(PE_RE2_HINTS_LEON, 4, &s.progress.flags) == 4 && rules->doc_pages(0x68, 6, &s.progress.flags) == 6,
+          "never past what there is");
+
+    /* a host that can't draw them, or a game not imported again: as before */
+    pe_re_menu_open_status(&m, 2);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(f.row_count == 2 && f.rows[0].action == PE_RE_MENU_ACT_CHECK_ITEM, "without pictures: its name");
+}
+
 int main(void) {
     test_status_flow();
     test_item_box_64_pagination();
@@ -467,6 +539,7 @@ int main(void) {
     test_two_column_nav_and_prompt();
     test_battle_recovery_and_native_handoff();
     test_status_tabs_files_and_descriptions();
+    test_read_files();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_menu_test: %d failure(s)\n", s_fail);
         return 1;

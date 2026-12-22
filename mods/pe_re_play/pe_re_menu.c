@@ -95,8 +95,39 @@ static void build_map_frame(const PeReMenuLayer *l, const PeReSession *s,
                             const PeReItemRules *rules, const PeReMenuHostInfo *host, PeReUiFrame *f);
 static void build_pause_frame(const PeReMenuHostInfo *host, PeReUiFrame *f);
 
+/* What's carried less the readable files, which have the Files tab. */
+static int list_items(const PeReInvState *inv, const PeReSession *s, const PeReItemRules *rules, PeReInvEntry out[PE_RE_POCKET_MAX]) {
+    const int np = pe_re_inv_list_pocket(inv, s, rules, out, PE_RE_POCKET_MAX);
+    int n = 0;
+    for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) if (out[i].category != PE_RE_CAT_FILE) out[n++] = out[i];
+    return n;
+}
+
+/* A file's page: only of one the player has, and only pages the story has reached. */
+static void build_document_frame(const PeReMenuLayer *l, const PeReSession *s, const PeReItemRules *rules,
+                                 const PeReMenuHostInfo *host, PeReUiFrame *f) {
+    const uint16_t item = (uint16_t)l->param;
+    const PeReDoc *d = host ? pe_re_docs_find(host->docs, item) : NULL;
+    int have = pe_re_carries(&s->progress, item);
+    for (int i = 0; i < s->progress.boxed && !have; i++) have = s->progress.box[i].item == item;
+    char name[48];
+    pe_re_item_name(s->items, item, name, sizeof name);
+    snprintf(f->title, sizeof f->title, "%s", have ? name : "Files");
+    int pages = d && have ? d->pages : 0;
+    if (pages && rules && rules->doc_pages) pages = rules->doc_pages(item, pages, &s->progress.flags);
+    if (pages > 0) {
+        const int page = l->doc_page < pages ? l->doc_page : pages - 1;
+        f->doc = (PeReDocView){.on = 1, .item = item, .cover = d->cover, .text = (uint16_t)(d->first + page),
+                               .page = (uint16_t)page, .pages = (uint16_t)pages};
+        snprintf(f->doc.asset, sizeof f->doc.asset, "%s", host->docs->asset);
+        snprintf(f->description, sizeof f->description, "Page %d of %d", page + 1, pages);
+        snprintf(f->hint, sizeof f->hint, "%s[O] Back", pages > 1 ? "[Left/Right] Turn the page   " : "");
+    }
+    add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_BACK, .enabled = 1, .label = "Back"});
+}
+
 static void build_files_tab(const PeReInvState *inv, const PeReSession *s,
-                            const PeReItemRules *rules, PeReUiFrame *f) {
+                            const PeReItemRules *rules, const PeReMenuHostInfo *host, PeReUiFrame *f) {
     PeReInvEntry pocket[PE_RE_POCKET_MAX], boxed[PE_RE_BOX_MAX];
     const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
     const int nb = pe_re_inv_list_box(inv, s, rules, boxed, PE_RE_BOX_MAX);
@@ -104,7 +135,7 @@ static void build_files_tab(const PeReInvState *inv, const PeReSession *s,
     for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
         if (pocket[i].category != PE_RE_CAT_FILE) continue;
         PeReUiRow row = {
-            .action = PE_RE_MENU_ACT_CHECK_ITEM,
+            .action = pe_re_docs_find(host ? host->docs : NULL, pocket[i].item) ? PE_RE_MENU_ACT_READ_FILE : PE_RE_MENU_ACT_CHECK_ITEM,
             .ref = pocket[i].ref,
             .item = pocket[i].item,
             .category = PE_RE_CAT_FILE,
@@ -116,12 +147,13 @@ static void build_files_tab(const PeReInvState *inv, const PeReSession *s,
     }
     for (int i = 0; i < nb && i < PE_RE_BOX_MAX; i++) {
         if (boxed[i].category != PE_RE_CAT_FILE) continue;
+        const int read = pe_re_docs_find(host ? host->docs : NULL, boxed[i].item) != NULL;
         PeReUiRow row = {
-            .action = PE_RE_MENU_ACT_NONE,
+            .action = read ? PE_RE_MENU_ACT_READ_FILE : PE_RE_MENU_ACT_NONE,
             .ref = boxed[i].ref,
             .item = boxed[i].item,
             .category = PE_RE_CAT_FILE,
-            .enabled = 0,
+            .enabled = (uint8_t)read,
         };
         snprintf(row.label, sizeof row.label, "%s (in box)", boxed[i].name);
         add_row(f, row);
@@ -150,7 +182,7 @@ static void build_status_frame(const PeReMenuLayer *l, const PeReInvState *inv, 
         return;
     }
     if (tab == 2) {
-        build_files_tab(inv, s, rules, f);
+        build_files_tab(inv, s, rules, host, f);
         return;
     }
     if (tab == 3) {
@@ -165,7 +197,7 @@ static void build_status_frame(const PeReMenuLayer *l, const PeReInvState *inv, 
     }
 
     PeReInvEntry pocket[PE_RE_POCKET_MAX];
-    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    const int np = list_items(inv, s, rules, pocket);
     for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
         PeReUiRow row = {
             .action = PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS,
@@ -259,7 +291,7 @@ static void build_round_actions_frame(const PeReMenuLayer *l, const PeReSession 
 static void build_combine_frame(const PeReMenuLayer *l, const PeReInvState *inv, const PeReSession *s,
                                 const PeReItemRules *rules, PeReUiFrame *f) {
     PeReInvEntry pocket[PE_RE_POCKET_MAX];
-    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    const int np = list_items(inv, s, rules, pocket);
     uint16_t src_item = 0;
     for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++)
         if (pocket[i].ref.entry_key == l->focus_ref.entry_key) { src_item = pocket[i].item; break; }
@@ -285,7 +317,7 @@ static void build_combine_frame(const PeReMenuLayer *l, const PeReInvState *inv,
 static void build_item_box_frame(const PeReInvState *inv, const PeReSession *s,
                                  const PeReItemRules *rules, PeReUiFrame *f) {
     PeReInvEntry pocket[PE_RE_POCKET_MAX], weapons[PE_RE_OWNED_WEAPONS], boxed[PE_RE_BOX_MAX];
-    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    const int np = list_items(inv, s, rules, pocket);
     const int nw = pe_re_inv_list_weapons(inv, s, rules, weapons, PE_RE_OWNED_WEAPONS);
     const int nb = pe_re_inv_list_box(inv, s, rules, boxed, PE_RE_BOX_MAX);
     snprintf(f->title, sizeof f->title, "Item box (%d/%d | Box %d/%d)",
@@ -341,7 +373,7 @@ static void build_item_box_frame(const PeReInvState *inv, const PeReSession *s,
 static void build_key_picker_frame(const PeReInvState *inv, const PeReSession *s,
                                    const PeReItemRules *rules, PeReUiFrame *f) {
     PeReInvEntry pocket[PE_RE_POCKET_MAX];
-    const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+    const int np = list_items(inv, s, rules, pocket);
     snprintf(f->title, sizeof f->title, "Use which item?");
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < np && i < PE_RE_POCKET_MAX; i++) {
@@ -506,6 +538,7 @@ void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const Pe
     case PE_RE_SCREEN_KEY_PICKER:    build_key_picker_frame(inv, s, rules, out); break;
     case PE_RE_SCREEN_MAP:             build_map_frame(l, s, rules, host, out); break;
     case PE_RE_SCREEN_PAUSE:           build_pause_frame(host, out); break;
+    case PE_RE_SCREEN_DOCUMENT:        build_document_frame(l, s, rules, host, out); break;
     case PE_RE_SCREEN_BATTLE_RECOVERY: build_battle_recovery_frame(inv, s, rules, out); break;
     default: break;
     }
@@ -549,7 +582,7 @@ void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const Pe
         } else if (r->category == PE_RE_CAT_SAVE_TOKEN && r->item) {
             snprintf(out->description, sizeof out->description, "Ink Ribbon - use at a typewriter to save progress.");
         } else if (r->category == PE_RE_CAT_FILE && r->item) {
-            snprintf(out->description, sizeof out->description, "Acquired file document.");
+            snprintf(out->description, sizeof out->description, r->action == PE_RE_MENU_ACT_READ_FILE ? "Read it." : "Acquired file document.");
         } else if (r->action == PE_RE_MENU_ACT_OPEN_NATIVE_MENU) {
             snprintf(out->description, sizeof out->description,
                      r->param == 1 ? "Open host abilities menu."
@@ -580,6 +613,7 @@ void pe_re_menu_move_in_frame(PeReMenu *m, const PeReUiFrame *frame, int delta) 
         if (to) l->map_page = (uint8_t)(to + 1);
         return;
     }
+    if (frame->doc.on) return;
     if (frame->screen != PE_RE_SCREEN_ITEM_BOX) {
         pe_re_menu_move(m, delta, frame->row_count);
         return;
@@ -606,6 +640,11 @@ void pe_re_menu_move_in_frame(PeReMenu *m, const PeReUiFrame *frame, int delta) 
     l->cursor = indices[next % count];
 }
 
+static void turn_page(PeReMenuLayer *l, const PeReDocView *d, int by) {
+    const int to = d->page + by;
+    l->doc_page = (uint16_t)(to < 0 ? 0 : to >= d->pages ? d->pages - 1 : to);
+}
+
 void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane) {
     PeReMenuLayer *l = top_layer(m);
     if (!l || !frame) return;
@@ -614,6 +653,10 @@ void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane) {
         l->map_list = l->map_page = 0;
         l->cursor = 0;
         l->page = 0;
+        return;
+    }
+    if (frame->doc.on) {
+        turn_page(l, &frame->doc, pane ? 1 : -1);
         return;
     }
     if (frame->row_count <= 0) return;
@@ -629,6 +672,10 @@ void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane) {
 
 int pe_re_menu_confirm_in_frame(PeReMenu *m, const PeReUiFrame *frame) {
     PeReMenuLayer *l = top_layer(m);
+    if (l && frame && frame->doc.on) {
+        turn_page(l, &frame->doc, 1);
+        return 1;
+    }
     if (!l || !frame || !frame->map.on) return 0;
     l->map_list = 1;
     l->cursor = 0;
@@ -666,7 +713,7 @@ void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
         return;
     case PE_RE_MENU_ACT_OPEN_COMBINE: {
         PeReInvEntry pocket[PE_RE_POCKET_MAX];
-        const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
+        const int np = list_items(inv, s, rules, pocket);
         if (np <= 1) {
             m->depth = 0;
             emit_event(ev, PE_RE_MENU_EV_SAY, 0, "There's nothing to combine it with.");
@@ -686,6 +733,9 @@ void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
         else emit_event(ev, PE_RE_MENU_EV_SAY, row->item, msg[0] ? msg : "You can't use that here.");
         return;
     }
+    case PE_RE_MENU_ACT_READ_FILE:
+        push_layer(m, (PeReMenuLayer){.screen = PE_RE_SCREEN_DOCUMENT, .param = row->item});
+        return;
     case PE_RE_MENU_ACT_CHECK_ITEM: {
         PeReInvEntry pocket[PE_RE_POCKET_MAX];
         const int np = pe_re_inv_list_pocket(inv, s, rules, pocket, PE_RE_POCKET_MAX);
