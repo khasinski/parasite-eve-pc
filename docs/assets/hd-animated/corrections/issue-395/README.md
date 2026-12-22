@@ -11,4 +11,4 @@ Checked in the game (headless GPU, 4x internal resolution, M228): the second jaw
 gone. The redrawn part of the ledge is softer than the HD wall beside it, and a few small dark
 specks remain in the alcove. A new anchor for the room would give a sharper wall.
 
-This is step 1 of pack 0.5.3; `../issue-348` adds step 2. Not published yet.
+This is step 1 of pack 0.5.3; `../issue-348` adds step 2. Published as 0.5.3 on 2026-12-22.

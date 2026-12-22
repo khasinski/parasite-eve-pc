@@ -17,6 +17,6 @@ python3 build_pack.py STEP1 CUT2 PACK_0.5.3
 
 Checked in the game (headless GPU, 4x internal resolution): Aya at five spots around the car in M374,
 the arrival scene there, and Daniel's scene in M058. The white blocks on her legs are gone and no
-holes show around the car. Not published.
+holes show around the car. Published as 0.5.3 on 2026-12-22.
 
 `hd_matte.py` also needs `docs/assets/widescreen/catalog.json`, which is not in Git.
