@@ -1,4 +1,5 @@
 /* Debug-control settings commands. See docs/DEBUG_CONTROL.md. */
+#include "../pe_file_io.h"
 #include "pe_debug_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -68,7 +69,7 @@ static void pe_ctl_mod_state(const char *name) {
         return;
     }
     pe_debug_path(path, sizeof path, "out");
-    if (!(f = fopen(path, "a"))) return;
+    if (!(f = pe_file_open(path, "a"))) return;
     fputs("ok mod-state {\"id\":", f); pe_debug_json_string(f, name);
     fprintf(f, ",\"running\":%s,\"rows\":[", pe_mod_is_running(name) ? "true" : "false");
     found = 0;

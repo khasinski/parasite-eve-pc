@@ -9,6 +9,7 @@
  * and still builds any other catalogued model by hand.
  *
  * Other games' files are read only by the importer, never by gameplay. PC and PS5 (stdio, SDL). */
+#include "../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,7 +48,7 @@ static int start_job(void);
 static void poll(void);
 
 static void folders_load(void) {
-    FILE *f = fopen(s_folders_file, "rb");
+    FILE *f = pe_file_open(s_folders_file, "rb");
     char line[1200];
     s_job.nextra = 0;
     if (!f) return;
@@ -61,7 +62,7 @@ static void folders_load(void) {
 }
 
 static int folders_save(void) {
-    FILE *f = fopen(s_folders_file, "wb");
+    FILE *f = pe_file_open(s_folders_file, "wb");
     if (!f) return -1;
     fputs("# More folders F1 > Import reads disc images from (one per line; loose or one folder deep)\n", f);
     for (int i = 0; i < s_job.nextra; i++) fprintf(f, "%s\n", s_job.extra[i]);
@@ -419,7 +420,7 @@ static RoomExport export_room(const PeImpAsset *a, char *why, size_t n) {
         result.errors++;
     } else {
         snprintf(path, sizeof path, "%s/%s_cameras.json", folder, room);
-        FILE *json = fopen(path, "wb");
+        FILE *json = pe_file_open(path, "wb");
         if (json) fprintf(json, "{\n  \"game\": \"%s\", \"room\": \"%s\", \"views\": [\n", game, room);
         else result.errors++;
         for (uint32_t v = 0; v < set->count; v++) {

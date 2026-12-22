@@ -11,6 +11,7 @@
  * skinned part, per triangle then quad corner, u8 bone and u8 second bone (PE_IMP_NO_BONE: none).
  * A model without skinned parts is still written as version 1.
  */
+#include "../pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,7 +89,7 @@ int pe_imp_model_save(const PeImpModel *m, const char *folder, char *why, size_t
     const int version = skinned(m) ? PE_IMP_MODEL_SKIN_VERSION : PE_IMP_MODEL_VERSION;
     char path[PE_IMP_PATH_MAX];
     snprintf(path, sizeof path, "%s/model.bin", folder);
-    Out o = {fopen(path, "wb"), 0};
+    Out o = {pe_file_open(path, "wb"), 0};
     if (!o.f) return fail(why, n, "can't write the store (model.bin)", 0, 0);
     fwrite("PEIM", 1, 4, o.f);
     w32(&o, (uint32_t)version), w32(&o, m->bones), w32(&o, m->parts), w32(&o, m->pal_rows), w32(&o, m->w), w32(&o, m->h);
@@ -115,7 +116,7 @@ int pe_imp_model_save(const PeImpModel *m, const char *folder, char *why, size_t
     if (o.bad) return fail(why, n, "can't write the store (model.bin)", 0, 0);
 
     snprintf(path, sizeof path, "%s/model.json", folder);
-    FILE *f = fopen(path, "wb");
+    FILE *f = pe_file_open(path, "wb");
     if (!f) return fail(why, n, "can't write the store (model.json)", 0, 0);
     uint32_t tris = 0, quads = 0;
     for (uint32_t p = 0; p < m->parts; p++) tris += m->part[p].tris, quads += m->part[p].quads;
@@ -144,7 +145,7 @@ int pe_imp_model_load(const char *folder, PeImpModel *m, char *why, size_t n) {
     memset(m, 0, sizeof *m);
     char path[PE_IMP_PATH_MAX];
     snprintf(path, sizeof path, "%s/model.bin", folder);
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     if (!f) return fail(why, n, "the store has no model.bin here", 0, 0);
     fseek(f, 0, SEEK_END);
     long size = ftell(f);

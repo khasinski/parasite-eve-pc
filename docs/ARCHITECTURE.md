@@ -1,8 +1,11 @@
 # Architecture
 
 The intended native target runs the original C modules, repaired in place,
-with CMake and PsyZ. No new files, extracted functions or parallel game engine
-are permitted while restoring the original game. The abandoned `pc/` directory and its build/test dependencies have been
+with CMake and PsyZ. While restoring original gameplay, keep its functions and
+modules in place; do not create a parallel game engine. Native platform services
+(filesystem, preferences, downloads, packaging) and optional mod infrastructure
+may use focused modules with explicit contracts and independent regression tests.
+Those services must not duplicate or replace original gameplay rules. The abandoned `pc/` directory and its build/test dependencies have been
 removed. Do not relocate or recreate that parallel implementation.
 
 The executable now starts `src/main/boot/main.c`, mounts and validates USA

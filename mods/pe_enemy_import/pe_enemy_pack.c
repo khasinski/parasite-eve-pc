@@ -1,4 +1,5 @@
 /* Imported enemy packs: loading and posing (pe_enemy_pack.h). No game state here. */
+#include "../host/pe_file_io.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +28,7 @@ static uint8_t *read_file(const char *dir, const char *name, unsigned *size) {
     uint8_t *data;
     if (strstr(name, "..") || name[0] == '/' || name[0] == '\\' || strchr(name, ':')) return NULL;
     if (snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path) return NULL;
-    if (!(f = fopen(path, "rb"))) return NULL;
+    if (!(f = pe_file_open(path, "rb"))) return NULL;
     fseek(f, 0, SEEK_END);
     n = ftell(f);
     fseek(f, 0, SEEK_SET);

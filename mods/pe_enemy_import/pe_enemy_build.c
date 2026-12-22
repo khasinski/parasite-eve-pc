@@ -3,6 +3,7 @@
  * PC from their own files. The C port of the enemy importer's tools/build_enemy_pack.py, with the
  * moves' own events: a blow lands on the attack move's first hit frame, sounds play on their frames.
  * No game state: unit-tested on made-up data (tests/pe_enemy_build_test.c). */
+#include "../host/pe_file_io.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -211,7 +212,7 @@ static void w32(Out *o, uint32_t v) { w16(o, v & 0xffff), w16(o, v >> 16); }
 static int open_out(Out *o, const char *folder, const char *name, char *why, size_t n) {
     char path[1200];
     snprintf(path, sizeof path, "%s/%s", folder, name);
-    o->f = fopen(path, "wb"), o->bad = 0;
+    o->f = pe_file_open(path, "wb"), o->bad = 0;
     return o->f ? 0 : fail(why, n, "can't write %s", name, 0);
 }
 
@@ -291,7 +292,7 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
 
     char path[1200];
     snprintf(path, sizeof path, "%s/enemy.json", folder);
-    FILE *f = fopen(path, "wb");
+    FILE *f = pe_file_open(path, "wb");
     if (!f) return fail(why, n, "can't write %s", "enemy.json", 0);
     fprintf(f, "{\n  \"format\": 1,\n  \"name\": ");
     json_text(f, p->name);

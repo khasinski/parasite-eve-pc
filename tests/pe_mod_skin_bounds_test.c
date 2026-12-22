@@ -138,6 +138,13 @@ int main(void) {
     g_GameState.bank_rows[0][33]=NULL;memset(s_replaced,0,sizeof s_replaced);player.action_data=game;
     pe_running_row(k);assert(player.action_data==s_hold[PE_ROWS_PER_BANK]);
     g_GameState.bank_rows[0][33]=hold;s_replaced[33]=game;pe_restore_rows();assert(g_GameState.bank_rows[0][33]==game);
+    assert(!pe_is_hold(NULL));
+    assert(pe_is_hold(&s_hold));
+    assert(pe_is_hold((void *)((uintptr_t)&s_hold + sizeof s_hold - 1)));
+    assert(!pe_is_hold((void *)((uintptr_t)&s_hold + sizeof s_hold)));
+    assert(!pe_ours(k, NULL));
+    assert(pe_ours(k, skinmodel) && pe_ours(k, skinmodel + sizeof skinmodel - 1));
+    assert(!pe_ours(k, skinmodel + sizeof skinmodel));
     puts("Skin containers: bounds, long dress scene rows, fitted rows, restoration and unfit rows held passed");
     return 0;
 }

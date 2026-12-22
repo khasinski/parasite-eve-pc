@@ -1,5 +1,6 @@
 /* IMG1: header, frame sizes, frames. IMG2 adds a table of per-view extra sizes
  * before the frames, and the optional extra records after all frames. Little-endian. */
+#include "../pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,7 +77,7 @@ static int frames_ok(const PeImpImageSet *set) {
 static FILE *open_set(const char *folder, const char *mode) {
     char path[PE_IMP_PATH_MAX];
     if (snprintf(path, sizeof path, "%s/imageset.bin", folder) >= (int)sizeof path) return NULL;
-    return fopen(path, mode);
+    return pe_file_open(path, mode);
 }
 
 static int bad(char *why, size_t n) {
