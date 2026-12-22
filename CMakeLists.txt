@@ -87,8 +87,23 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     if(NOT WIN32)
         add_compile_options("$<$<COMPILE_LANGUAGE:C>:-fno-omit-frame-pointer>")
     endif()
+    # GCC 14 and Clang 16 turned these from warnings into errors. Make them errors on every
+    # GCC or Clang, so an older compiler (CI's GCC 13) refuses what a newer one would.
+    add_compile_options("$<$<COMPILE_LANGUAGE:C>:-Werror=implicit-function-declaration>"
+        "$<$<COMPILE_LANGUAGE:C>:-Werror=implicit-int>"
+        "$<$<COMPILE_LANGUAGE:C>:-Werror=int-conversion>"
+        "$<$<COMPILE_LANGUAGE:C>:-Werror=incompatible-pointer-types>")
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 14)
+        add_compile_options("$<$<COMPILE_LANGUAGE:C>:-Werror=return-mismatch>")
+    endif()
 elseif(MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:C>:/Gy>" "$<$<COMPILE_LANGUAGE:C>:/Gw>")
+endif()
+# -std=c11 hides POSIX on glibc and musl (fileno, strnlen, flockfile, fseeko). One setting
+# declares POSIX.1-2008 for every non-Windows, non-Apple build, so no file has to name it
+# before its first include; Apple and the BSDs declare them already.
+if(UNIX AND NOT APPLE)
+    add_compile_definitions(_DEFAULT_SOURCE)
 endif()
 
 # Whole original modules may contain entry points not yet called by each test.
