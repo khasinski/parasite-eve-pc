@@ -17,6 +17,10 @@ const void *pe_service_get(const char *name,int version) { (void)version; return
 static void pe_on_rewards(PeHookRewards *r,void *u) { pe_on_rewards_early(r,u); pe_rw_on_rewards(r,u); pe_on_rewards_late(r,u); }
 void pe_log(const char *tag,const char *fmt,...) { (void)tag;(void)fmt; }
 void pe_toast(const char *text) { (void)text; }
+/* The host facts the economy now reads (pe_game.h), as the other economy tests give them. */
+int g_InvBonusSlotCount;
+int pe_game_loaded(void) { return 1; }
+unsigned pe_wayne_count(void) { return 0; }
 int main(void) {
     s_st.junk=100;
     pe_loot_give_junk(UINT32_MAX);

@@ -94,6 +94,39 @@ class Tests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
+class Build(unittest.TestCase):
+    """T0-13: a target that doesn't build is named, whatever its tests are called."""
+    NINJA = ("[12/40] Linking C executable mods/test-mod-loot\n"
+             "FAILED: mods/test-mod-loot \n: && /usr/bin/cc ...\nundefined reference to `pe_game_loaded'\n"
+             "FAILED: test-original-math \nninja: build stopped: cannot make progress.\n")
+    MAKE = ("make[2]: *** [mods/CMakeFiles/test-mod-loot.dir/build.make:120: mods/test-mod-loot] Error 1\n"
+            "make[2]: *** [mods/CMakeFiles/x.dir/build.make:70: mods/CMakeFiles/x.dir/a.c.o] Error 1\n"
+            "make[1]: *** [CMakeFiles/Makefile2:900: mods/CMakeFiles/test-mod-loot.dir/all] Error 2\n")
+
+    def test_failed_targets_ninja(self):
+        self.assertEqual(pf.failed_targets(self.NINJA), {"test-mod-loot", "test-original-math"})
+
+    def test_failed_targets_make(self):
+        # the executable, not its object files or the directory-level "all" rule
+        self.assertEqual(pf.failed_targets(self.MAKE), {"test-mod-loot"})
+
+    def test_unbuilt_target_fails(self):
+        ok, lines = pf.judge_build({"test-mod-loot"}, {})
+        self.assertFalse(ok)
+        self.assertIn(("FAIL", "test-mod-loot doesn't build: its tests never run"), lines)
+
+    def test_listed_target_allowed_and_kept_true(self):
+        ok, lines = pf.judge_build({"test-x"}, {"build:test-x": "waits on a fix"})
+        self.assertTrue(ok)
+        self.assertEqual(lines[0][0], "KNOWN")
+        ok, lines = pf.judge_build(set(), {"build:test-x": "waits on a fix"})
+        self.assertFalse(ok)
+        self.assertIn("test-x builds now", lines[0][1])
+
+    def test_clean_build_passes(self):
+        self.assertEqual(pf.judge_build(set(), {}), (True, [("PASS", "every target builds")]))
+
+
 class Branches(unittest.TestCase):
     def test_commit_missing_from_split(self):
         root = tempfile.mkdtemp()

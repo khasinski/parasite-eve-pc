@@ -2,12 +2,17 @@
 """RE-Play's checks before a push, in one command (docs/RE_PLAY_SYSTEMATIC_QUALITY.md, T0-10).
 
     python3 tools/re_play_preflight.py [--build build] [--fix-manifest] [--no-fetch] [--skip-tests]
+                                       [--skip-build]
 
-Four checks, each printing PASS or FAIL with what to do about a failure:
+Five checks, each printing PASS or FAIL with what to do about a failure:
 
-  tests     every RE-Play CTest in the build (mod-re-*, mod-re2-*, mod-host-free-link) passes, apart
-            from the ones listed in tools/re_play_known_failures.txt, which must still fail (a listed
-            test that passes is reported too, so the list stays true)
+  build     every target in the build directory builds (T0-13): a test that doesn't link never runs,
+            and CTest only says "Not Run" for it, so it is named here, apart from targets listed in
+            tools/re_play_known_failures.txt as build:<target>
+  tests     every RE-Play CTest in the build (mod-re-*, mod-re2-*, mod-host-free-link, and the shared
+            mechanisms RE-Play stands on: texture memory, frame cost, enemy import, rooms, stage)
+            passes, apart from the ones listed in tools/re_play_known_failures.txt, which must still
+            fail (a listed test that passes is reported too, so the list stays true)
   manifest  every compatibilitySources entry of platform/ps5/native-gpu/manifest.json carries its
             file's SHA-256, in the working tree and at the tips of both RE-Play branches (CI's
             mod-ps5-compatibility-export fails on a stale one; --fix-manifest rewrites the working
@@ -30,7 +35,8 @@ import sys
 
 MANIFEST = "platform/ps5/native-gpu/manifest.json"
 KNOWN_FAILURES = "tools/re_play_known_failures.txt"
-RE_PLAY_TESTS = re.compile(r"^(mod-re-.*|mod-re2-.*|mod-host-free-link)$")
+RE_PLAY_TESTS = re.compile(r"^(mod-re-.*|mod-re2-.*|mod-host-free-link|mod-vram-.*|mod-frame-cost|mod-tex-.*|"
+                           r"mod-enemy-.*|mod-rdt|mod-stage|mod-present)$")
 OBJECT_DIRS = ("pe-re-play-core.dir", os.sep + "pe_re_play")   # the core library, and RE-Play sources in any target
 
 # Names the Windows headers declare (kernel32, user32, gdi32, winmm, the C runtime's Windows extras).
@@ -206,6 +212,58 @@ def check_symbols(build):
     return False
 
 
+# --- build ----------------------------------------------------------------------------------------
+
+def failed_targets(output):
+    """Targets a keep-going build couldn't make: Ninja's "FAILED: <target>", Make's "*** [<target>]"."""
+    names = set()
+    for m in re.finditer(r"^FAILED: (\S+)", output, re.M):
+        names.add(os.path.basename(m.group(1)))
+    for m in re.finditer(r"\*\*\* \[(?:[^\]]*: )?([^\]\s]+)\] Error", output):
+        target = os.path.basename(m.group(1))
+        if not target.endswith((".o", ".obj", ".make")) and target not in ("all", "Makefile2"):   # rules, not targets
+            names.add(target)
+    return names
+
+
+def judge_build(failed, known):
+    """failed: target names. Returns (ok, lines); known holds build:<target> entries."""
+    ok, lines = True, []
+    for name in sorted(failed):
+        if "build:" + name in known:
+            lines.append(("KNOWN", "%s doesn't build, as listed (%s)" % (name, known["build:" + name] or "no reason given")))
+        else:
+            ok = False
+            lines.append(("FAIL", "%s doesn't build: its tests never run" % name))
+    for key in sorted(k for k in known if k.startswith("build:")):
+        if key[6:] not in failed:
+            ok = False
+            lines.append(("FAIL", "%s builds now: take %s off %s" % (key[6:], key, KNOWN_FAILURES)))
+    if ok:
+        lines.append(("PASS", "every target builds" + (" but the listed ones" if any(s == "KNOWN" for s, _ in lines) else "")))
+    return ok, lines
+
+
+def check_build(root, build, jobs):
+    cmake = shutil.which("cmake")
+    cache = os.path.join(build, "CMakeCache.txt")
+    if not cmake or not os.path.isfile(cache):
+        say("SKIP", "build", "no cmake or no configured build directory %s" % build)
+        return True
+    with open(cache, encoding="utf-8", errors="replace") as f:
+        ninja = "CMAKE_GENERATOR:INTERNAL=Ninja" in f.read()
+    keep_going = ["-k", "0"] if ninja else ["-k"]
+    r = run([cmake, "--build", build, "-j%d" % jobs, "--"] + keep_going)
+    failed = failed_targets(r.stdout + r.stderr)
+    if r.returncode and not failed:
+        say("FAIL", "build", "the build failed before any target (exit %d): run cmake --build %s" % (r.returncode, build))
+        return False
+    ok, lines = judge_build(failed, read_known_failures(root))
+    for state, text in lines:
+        say(state, "build", text)
+    return ok
+
+
 # --- tests ----------------------------------------------------------------------------------------
 
 def read_known_failures(root):
@@ -301,10 +359,13 @@ def main(argv=None):
     ap.add_argument("--fix-manifest", action="store_true")
     ap.add_argument("--no-fetch", action="store_true")
     ap.add_argument("--skip-tests", action="store_true")
+    ap.add_argument("--skip-build", action="store_true", help="don't build first (also skipped with --skip-tests)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     a = ap.parse_args(argv)
     build = a.build or os.path.join(a.root, "build")
     ok = True
+    if not a.skip_tests and not a.skip_build:
+        ok &= check_build(a.root, build, a.jobs)
     if not a.skip_tests:
         ok &= check_tests(a.root, build, a.jobs)
     ok &= check_symbols(build)
