@@ -5,6 +5,7 @@
  * RoomLogic records (import/core/pe_imp_logic.h), so it runs in tests without the game.
  *
  * Coordinates are the source game's floor coordinates (x, z; y down), facing 0..4095 a turn. */
+#include "pe_re_question.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -115,6 +116,7 @@ typedef struct {
     PeReRoute route[16];              /* the same slots; not saved */
     unsigned route_searches;          /* searches left this update */
     char said[200];                   /* the last thing to tell the player ("" if nothing) */
+    PeReQuestion question;            /* with PE_RE_SAID: `said` asks this, and the scripts wait for the answer */
     PeImpDoor door;                   /* the last door taken (for its transition) */
     int (*talking)(void);             /* a message is up (scripts' wsleeping waits on it); NULL: never */
     const PeRe2RoomCollision *(*collision)(void);   /* the room's walls now (line-of-sight checks); NULL: none */
@@ -303,6 +305,9 @@ PeReComputer pe_re_session_computer(PeReSession *s, int use);
  * set off a zone the mod handles (aot_on), PE_RE_CAMERA when one cut to another camera (camera
  * zones stay out until it lets go); else PE_RE_STAY. */
 PeReChange pe_re_session_tick(PeReSession *s);
+/* The player's answer (from 0) to the question a tick put up (question.asks): it goes where the game's
+ * scripts read it and the message closes. 0, or -1 if nothing was asked or `answer` isn't one. */
+int pe_re_session_answer(PeReSession *s, int answer);
 /* The player puts a foot down at room point (x, z): the step's sound is queued with the scripts' (pe_re_scd.h
  * pe_re_scd_walk_sound). 1 when one was, 0 when this floor has none. */
 #define PE_RE2_PLAYER_TOFU 13

@@ -131,19 +131,41 @@ void pe_re_item_name(const PeImpRoomLogic *items, uint16_t item, char *out, size
     snprintf(out, n, "item %u", (unsigned)item);
 }
 
-int pe_re_message(const PeImpRoomLogic *room, uint32_t index, char *out, size_t n) {
+/* Message `index` of the room's text (NUL-separated, in order), or NULL */
+static const uint8_t *message_text(const PeImpRoomLogic *room, uint32_t index, uint32_t *left) {
     uint32_t records = 0, bytes = 0;
     const uint8_t *text = room ? pe_imp_logic_section(room, PE_IMP_LOGIC_TEXT, &records, &bytes) : NULL;
-    if (!text || index >= records || !n) return -1;
+    if (!text || index >= records) return NULL;
     uint32_t at = 0;
-    for (uint32_t k = 0; k < index && at < bytes; k++) {   /* NUL-separated, in order */
+    for (uint32_t k = 0; k < index && at < bytes; k++) {
         while (at < bytes && text[at]) at++;
         at++;
     }
+    if (at >= bytes) return NULL;
+    *left = bytes - at;
+    return text + at;
+}
+
+static int hex_digit(uint8_t c) {
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+/* The importer's choice marker: '@' and the code's two hex digits (RE2's FB p, pe_imp_rdt.c add_text).
+ * No character of the games' tables is '@', so the marker can't be text. Its code, or -1. */
+static int choice_marker(const uint8_t *t, uint32_t left) {
+    if (left < 3 || t[0] != '@') return -1;
+    const int hi = hex_digit(t[1]), lo = hex_digit(t[2]);
+    return hi < 0 || lo < 0 ? -1 : hi << 4 | lo;
+}
+
+int pe_re_message(const PeImpRoomLogic *room, uint32_t index, char *out, size_t n) {
+    uint32_t left = 0;
+    const uint8_t *t = message_text(room, index, &left);
+    if (!t || !n) return -1;
     size_t w = 0;
     int space = 1;                                         /* drop leading breaks, fold runs */
-    for (; at < bytes && text[at] && w + 1 < n; at++) {
-        const char c = (char)text[at];
+    for (uint32_t at = 0; at < left && t[at] && w + 1 < n; at++) {
+        if (choice_marker(t + at, left - at) >= 0) { at += 2; continue; }   /* the question's choices aren't text */
+        const char c = (char)t[at];
         if (c == '\n' || c == '#' || c == ' ') {
             if (!space) out[w++] = ' ', space = 1;
         } else {
@@ -153,6 +175,16 @@ int pe_re_message(const PeImpRoomLogic *room, uint32_t index, char *out, size_t 
     while (w && out[w - 1] == ' ') w--;
     out[w] = 0;
     return w ? 0 : -1;
+}
+
+int pe_re_message_choice(const PeImpRoomLogic *room, uint32_t index) {
+    uint32_t left = 0;
+    const uint8_t *t = message_text(room, index, &left);
+    for (uint32_t at = 0; t && at < left && t[at]; at++) {
+        const int code = choice_marker(t + at, left - at);
+        if (code >= 0) return code;
+    }
+    return -1;
 }
 
 /* A lock's state is the game's own door-lock flag (RE2: Key_flg, flag group 31, bit lock id & 0x3F,

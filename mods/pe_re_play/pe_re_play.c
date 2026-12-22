@@ -787,13 +787,23 @@ static void text_enemy_movement(char *out, unsigned size) {
 }
 
 /* ---- the pocket and the item box ---- */
-enum { PICK_NONE, PICK_MENU, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR };
+enum { PICK_NONE, PICK_MENU, PICK_SAVE, PICK_COMPUTER, PICK_ALLIGATOR, PICK_QUESTION };
 /* A typewriter save: the ribbon is used when she says yes; PE's own save screen opens on the next
  * free frame (as its save phones' script opcode opens it); backing out without a save gives the
  * ribbon back once the room is up again. */
 enum { TYPE_NONE, TYPE_OPEN, TYPE_SCREEN };
 static int s_typing, s_typed;
 static int s_pick;
+
+/* What a room's scripts put up: said, or asked with the game's answers (the scripts wait on the answer).
+ * With no box to ask in, the first answer is taken, as the game's cursor starts there. */
+static void say_or_ask(void) {
+    const PeReQuestion *q = &s_session.question;
+    if (!q->asks || !s_session.run.asking) { say(s_session.said); return; }
+    if (re_host()->choose(s_session.said, q->answer, q->count, 0)) { s_pick = PICK_QUESTION; return; }
+    pe_toast(s_session.said);
+    pe_re_session_answer(&s_session, 0);
+}
 
 static int prepare_boss(uint8_t slot) {
     const PeReBattleRules *rules = pe_re_battle_rules(s_session.game ? s_session.game->game : NULL);
@@ -1172,6 +1182,11 @@ static void picked(void) {
             return;
         }
         handle_menu_event(&ev);
+        return;
+    }
+    if (mode == PICK_QUESTION) {                            /* the game takes no cancel: ask again */
+        if (c >= 0 && !pe_re_session_answer(&s_session, c)) return;
+        say_or_ask();
         return;
     }
     if (c < 0) return;                                      /* backed out */
@@ -2117,7 +2132,7 @@ static int on_frame(void *ctx, void *user) {
     show_fades(0);
     pe_re_music_update(&s_session);
     switch (script_change) {
-    case PE_RE_SAID: say(s_session.said); break;
+    case PE_RE_SAID: say_or_ask(); break;
     case PE_RE_ZONE: zone_handed(); break;
     case PE_RE_CAMERA: break;
     default: break;
@@ -2221,7 +2236,7 @@ static int on_frame(void *ctx, void *user) {
                  (unsigned)s_session.room, s_session.said[0] ? " " : "", s_session.said);
         break;
     case PE_RE_SAID:
-        say(s_session.said);
+        say_or_ask();
         snprintf(s_status, sizeof s_status, "%s", s_session.said);
         break;
     case PE_RE_ZONE: zone_handed(); break;          /* the pocket, an item box, a typewriter */

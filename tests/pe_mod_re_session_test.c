@@ -1584,7 +1584,9 @@ static void test_screen_shake(void) {
 }
 
 /* A room whose main script's procedure 0 is `code` then evt_end; procedure 1 only ends. */
-static PeImpRoomLogic *script_room(const uint8_t *code, size_t n) {
+static PeImpRoomLogic *script_room_text(const uint8_t *code, size_t n, const char *text, uint32_t texts, size_t tn);
+static PeImpRoomLogic *script_room(const uint8_t *code, size_t n) { return script_room_text(code, n, NULL, 0, 0); }
+static PeImpRoomLogic *script_room_text(const uint8_t *code, size_t n, const char *text, uint32_t texts, size_t tn) {
     static uint8_t rdt[700];
     memset(rdt, 0, sizeof rdt);
     rdt[8 + 17 * 4] = 100;
@@ -1598,7 +1600,62 @@ static PeImpRoomLogic *script_room(const uint8_t *code, size_t n) {
     PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
     if (!builder) return NULL;
     if (pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt)) return NULL;
+    if (text && pe_imp_logic_add(builder, PE_IMP_LOGIC_TEXT, texts, text, (uint32_t)tn)) return NULL;
     return pe_imp_logic_finish(builder);
+}
+
+/* MOJIDISP.C Branch_disp: a room message with a choice code asks; the scripts wait (Wsleeping) until
+ * the player answers, and read the answer from Mess_flg's low nibble (flag group 11, its bit 31 the
+ * nibble's bit 0). A game with no answer lists shows the question as a message, as before. */
+static void test_room_question(void) {
+    static const uint8_t code[] = {
+        0x2b, 0, 1, 0, 0, 0,                                       /* message 1, no stop bits */
+        0x0b, 0x0c,                                                /* wait while it's up */
+        0x06, 0, 12, 0, 0x21, 11, 31, 1, 0x22, 4, 0x50, 1,         /* if answer bit 0 (the second): flag 0x50 */
+        0x07, 0, 8, 0, 0x22, 4, 0x51, 1,                           /* else: flag 0x51 */
+    };
+    static const char text[] = "Plain words.\0Use the\nkey?@00\0";
+    PeReQuestion q;
+    CHECK(pe_re_question_for("re2", 0x00, &q) && q.count == 2 && !strcmp(q.answer[0], "Yes") && !strcmp(q.answer[1], "No"));
+    CHECK(pe_re_question_for("re2", 0x86, &q) && q.count == 2 && !strcmp(q.answer[0], "Machine Gun"));
+    CHECK(pe_re_question_for("re2", 0x02, &q) && q.count == 6 && !strcmp(q.answer[5], "6"));
+    CHECK(!pe_re_question_for("re2", 0x07, &q) && !q.asks && !pe_re_question_for("re3", 0x00, &q));
+    CHECK(!pe_re_question_for("re2", -1, &q) && !pe_re_question_for(NULL, 0, &q));
+    for (int answer = 0; answer < 3; answer++) {                   /* 2: a game with no lists */
+        PeImpRoomLogic *room = script_room_text(code, sizeof code, text, 2, sizeof text);
+        CHECK(room);
+        if (!room) return;
+        char said[64];
+        CHECK(!pe_re_message(room, 1, said, sizeof said) && !strcmp(said, "Use the key?"));
+        CHECK(pe_re_message_choice(room, 1) == 0 && pe_re_message_choice(room, 0) == -1);
+        static PeReSession s;
+        memset(&s, 0, sizeof s);
+        static PeReGame no_lists;                                  /* RE2's rooms, a game with no answer lists */
+        no_lists = *pe_re_game_named("re2"), no_lists.game = "no-lists";
+        s.game = answer < 2 ? pe_re_game_named("re2") : &no_lists;
+        s.logic = room;
+        pe_re_scd_run(room, &s.progress.flags, NULL, &s.run);
+        CHECK(pe_re_scd_mess_flg(&s.progress.flags) == 0x80);   /* Mess_set: up, answer 0 */
+        CHECK(pe_re_session_tick(&s) == PE_RE_SAID && !strcmp(s.said, "Use the key?"));
+        if (answer == 2) {
+            CHECK(!s.question.asks && !s.run.asking && pe_re_session_answer(&s, 0) < 0);
+            for (int f = 0; f < 3; f++) pe_re_session_tick(&s);
+            CHECK(pe_re_scd_mess_flg(&s.progress.flags) == 0 && pe_re_flag(&s.progress.flags, 4, 0x51));
+            free(room);
+            continue;
+        }
+        CHECK(s.question.asks && s.question.count == 2 && s.run.asking);
+        for (int f = 0; f < 5; f++) pe_re_session_tick(&s);
+        CHECK(!pe_re_flag(&s.progress.flags, 4, 0x50) && !pe_re_flag(&s.progress.flags, 4, 0x51));   /* it waits */
+        CHECK(pe_re_session_answer(&s, 2) < 0 && s.run.asking);   /* not one of its answers */
+        CHECK(!pe_re_session_answer(&s, answer) && !s.run.asking && !s.question.asks);
+        CHECK(pe_re_scd_mess_flg(&s.progress.flags) == (unsigned)answer);   /* down, the answer kept */
+        CHECK(pe_re_session_answer(&s, answer) < 0);
+        for (int f = 0; f < 3; f++) pe_re_session_tick(&s);       /* Wsleeping lets it go on the next frame */
+        CHECK(pe_re_flag(&s.progress.flags, 4, 0x50) == (answer == 1) && pe_re_flag(&s.progress.flags, 4, 0x51) == (answer == 0));
+        free(room);
+    }
+    printf("ok: a room's question waits for the player's answer, which its script reads\n");
 }
 
 static int s_host_poison, s_lost;
@@ -5180,6 +5237,7 @@ int main(int argc, char **argv) {
     test_super_parts();
     test_item_models();
     test_message_stop();
+    test_room_question();
     test_room_se_waves();
     test_bgm_control_bytes();
     test_partner_held();

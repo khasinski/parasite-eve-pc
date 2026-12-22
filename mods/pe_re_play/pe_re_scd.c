@@ -1106,8 +1106,9 @@ static int step(Vm *vm, PeReScdTask *t) {
  * and the room as the rest of RE-Play sees it. */
 static int sce_step(void *ctx, PeReScdTask *t) { return step(ctx, t); }
 static int sce_voice(void *ctx) { return voice_playing(ctx); }
-static int sce_talking(void *ctx) {
+static int sce_talking(void *ctx) {                        /* Mess_flg & 0x80: from Message_on until it closes */
     const Vm *vm = ctx;
+    if (vm->run->message >= 0 || vm->run->asking) return 1;   /* not shown yet, or waiting for its answer */
     return vm->host && vm->host->talking && vm->host->talking(vm->host->ctx);
 }
 /* Get_matrix's work: one RE-Play places effects on (pe_re_scd_effects), the identity (0), an enemy (3)
@@ -2723,10 +2724,28 @@ static void step_fades(PeReScdRun *run) {
     }
 }
 
+/* Mess_flg is a byte at a word's start, so a script's Ck reads it as that word's low byte: its bit k is
+ * the group's bit 31 - k (Ck tests 0x80000000 >> bit) */
+unsigned pe_re_scd_mess_flg(const PeReFlags *flags) {
+    unsigned v = 0;
+    for (unsigned k = 0; k < 8; k++) v |= (unsigned)pe_re_flag(flags, PE_RE2_FLAG_MESSAGE, 31 - k) << k;
+    return v;
+}
+void pe_re_scd_mess_flg_set(PeReFlags *flags, unsigned value) {
+    for (unsigned k = 0; k < 8; k++) pe_re_flag_set(flags, PE_RE2_FLAG_MESSAGE, 31 - k, value >> k & 1);
+}
+
 void pe_re_scd_message_closed(PeReFlags *flags, PeReScdRun *run) {
+    run->asking = 0;
     if (!run->stop_held) return;
     memcpy(flags->bits[PE_RE_FG_STOP], run->stop_keep, 4);
     run->stop_held = 0;
+    pe_re_scd_mess_flg_set(flags, pe_re_scd_mess_flg(flags) & 0x7Fu);
+}
+
+void pe_re_scd_message_answer(PeReFlags *flags, PeReScdRun *run, unsigned answer) {
+    pe_re_scd_mess_flg_set(flags, (pe_re_scd_mess_flg(flags) & 0xF0u) | (answer & 0xFu));
+    pe_re_scd_message_closed(flags, run);
 }
 
 int pe_re_scd_effect_start(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,

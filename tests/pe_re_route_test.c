@@ -176,7 +176,10 @@ static PeReChange answer_tick(PeReSession *s) {
     if (s->run.messages < s_asked) s_asked = 0;           /* another room: its own count */
     if (s->run.messages != s_asked) {                     /* a message (maybe a question): answer it */
         s_asked = s->run.messages;
-        if (G->answer) G->answer(s, (s_answers >> (s_answered & 31)) & 1);
+        const int bit = (s_answers >> (s_answered & 31)) & 1;
+        if (s->run.asking && s->question.asks)            /* a question the session holds: answered as a player would */
+            pe_re_session_answer(s, bit < s->question.count ? bit : 0);
+        else if (G->answer) G->answer(s, bit);            /* a message with no answer list: the game's own flag */
         s_answered++;
     }
     pe_re_cover_frame(s, key_of(s));                      /* what ran and what shows here */

@@ -535,6 +535,7 @@ static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room
     const PeReScdHost host = host_of(s);
     memset(s->progress.flags.bits[PE_RE_FG_USE], 0, sizeof s->progress.flags.bits[PE_RE_FG_USE]);   /* Sce_work_clr */
     pe_re_scd_message_closed(&s->progress.flags, &s->run);   /* a message's stop goes with the room it was in */
+    memset(&s->question, 0, sizeof s->question);           /* and its question */
     pe_re_scd_run(l, &s->progress.flags, &host, &s->run);   /* what its scripts set up */
     if (map_bit >= 0) pe_re_flag_set(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit, 1);
     s->first_visit = 0;
@@ -1224,7 +1225,7 @@ PeReChange pe_re_session_tick(PeReSession *s) {
     }
     partner_follow(s);
     /* a message Message_on put up has been handed on (run.message back to -1) and is no longer showing */
-    if (s->run.stop_held && s->run.message < 0 && !(s->talking && s->talking()))
+    if (s->run.stop_held && s->run.message < 0 && !s->run.asking && !(s->talking && s->talking()))
         pe_re_scd_message_closed(&s->progress.flags, &s->run);
     pe_re_scd_tick(s->logic, &s->progress.flags, &host, &s->run);
     if (s->run.player_set) {                               /* a script put her somewhere */
@@ -1285,8 +1286,20 @@ PeReChange pe_re_session_tick(PeReSession *s) {
     }
     const int m = s->run.message;
     s->run.message = -1;
-    if (m >= 0 && !pe_re_message(s->logic, (uint32_t)m, s->said, sizeof s->said)) return PE_RE_SAID;
+    if (m >= 0 && !pe_re_message(s->logic, (uint32_t)m, s->said, sizeof s->said)) {
+        /* a question holds the scripts until the player answers (MOJIDISP.C Branch_disp) */
+        if (pe_re_question_for(s->game ? s->game->game : NULL, pe_re_message_choice(s->logic, (uint32_t)m), &s->question))
+            s->run.asking = 1;
+        return PE_RE_SAID;
+    }
     return PE_RE_STAY;
+}
+
+int pe_re_session_answer(PeReSession *s, int answer) {
+    if (!s->run.asking || !s->question.asks || answer < 0 || answer >= s->question.count) return -1;
+    pe_re_scd_message_answer(&s->progress.flags, &s->run, (unsigned)answer);
+    memset(&s->question, 0, sizeof s->question);
+    return 0;
 }
 
 /* RE2's computers are engine code (PC_EVENT.C), not room scripts. The main hall's (Computer200,

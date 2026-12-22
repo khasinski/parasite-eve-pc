@@ -97,6 +97,9 @@ void pe_re_item_name(const PeImpRoomLogic *items, uint16_t item, char *out, size
 /* Message `index` of a room's TEXT, on one line (line breaks and page marks become spaces).
  * 0, or -1 if there is no such message or it's empty. */
 int pe_re_message(const PeImpRoomLogic *room, uint32_t index, char *out, size_t n);
+/* The choice code of message `index` when it asks a question (RE2: the FB code's byte, low nibble the
+ * game's table of answers), or -1 when it only says something. pe_re_message leaves the code out. */
+int pe_re_message_choice(const PeImpRoomLogic *room, uint32_t index);
 
 typedef enum { PE_RE_DOOR_OPEN, PE_RE_DOOR_UNLOCKED, PE_RE_DOOR_LOCKED } PeReDoorAnswer;
 /* May the player go through? Unlocks it when they can (the bolt, or the key in the pocket); `say`

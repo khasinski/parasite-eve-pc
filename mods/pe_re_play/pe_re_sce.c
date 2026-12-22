@@ -3317,6 +3317,7 @@ ULONG Message_on(SCE_TASK* pSce)
     r->stop_held = 1;
     for (unsigned b = 0; b < 16; b++)
         if (stop >> b & 1) pe_re_flag_set(S.s->flags, PE_RE_FG_STOP, 15 - b, 1);
+    pe_re_scd_mess_flg_set(S.s->flags, 0x80);          /* MOJIDISP.C Mess_set: Mess_flg = 0x80, the answer 0 */
     pSce->Data += 6;
     return 1;
 }

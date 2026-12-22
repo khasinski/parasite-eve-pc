@@ -442,6 +442,7 @@ typedef struct {
                                                 * movie plays once the frame's scripts are done (the last asked) */
     int messages;                              /* message_on run so far */
     uint8_t stop_held;                         /* Message_on's stop bits are on until the message closes */
+    uint8_t asking;                            /* the message asks a question and waits for its answer */
     uint8_t stop_keep[4];                      /* Stop_flg (PE_RE_FG_STOP 0-31) from before them (MOJIDISP.C Stop_keep) */
     PeReScdTask task[PE_RE_TASKS];
     uint32_t sec[2], len[2];                   /* init and main scripts in the room file */
@@ -782,8 +783,15 @@ enum { PE_RE_SOUND_ROOM = 0, PE_RE_SOUND_CORE = 0x40, PE_RE_SOUND_ARMS = 0x80 };
  * another game, or a room without its file, gives ran = 0. */
 void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *out);
 /* A frame: every task again, from where it stopped. */
-/* MOJIDISP.C: the message closed, so Stop_flg goes back to what it was before Message_on. */
+/* MOJIDISP.C: the message closed, so Stop_flg goes back to what it was before Message_on, and
+ * Mess_flg's 0x80 (a message is up) goes off. */
 void pe_re_scd_message_closed(PeReFlags *flags, PeReScdRun *run);
+/* MOJIDISP.C Branch_disp: the player took answer `answer` (from 0) of the message's question; its
+ * number stays in Mess_flg's low nibble, where the scripts read it (flag group 11), and the message closes. */
+void pe_re_scd_message_answer(PeReFlags *flags, PeReScdRun *run, unsigned answer);
+/* MOJIDISP.C Moji.Mess_flg, which the scripts read as flag group 11 (SCE1.C Flg_addr): read and set. */
+unsigned pe_re_scd_mess_flg(const PeReFlags *flags);
+void pe_re_scd_mess_flg_set(PeReFlags *flags, unsigned value);
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run);
 /* The room's effect pool outside its scripts, while a battle holds the room: one effect started as an
  * enemy starts one (Esp_call with the identity matrix, `pos` in room units), and the pool's frame
