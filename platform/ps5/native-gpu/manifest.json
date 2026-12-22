@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "9a901f9c11c2cddfa1dda23e4b0c98e74e9c1663c60688dc1fc0fa1279839753"
+      "sha256": "16c4233e81b37c679fe08056b6e142c99ad8e2b77305259267184dc963d9aefb"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -5066,11 +5066,11 @@
     },
     {
       "path": "mods/pe_qol/pe_hidden_sparkle_catalog.h",
-      "sha256": "e54b142b62636336bda33b01cbc904a31bd34b8310e9e2131742824f0a2b0726"
+      "sha256": "98f296dcbc6d4c071ce5fb5075cf97b2ea6e6f551cc387adfb12e77f0bc2509e"
     },
     {
       "path": "mods/pe_qol/pe_hidden_pickup_rows.inc",
-      "sha256": "abeb4159efc067d10a5e1f10de9dce4c2892b458474b581103fef1ada862dcb3"
+      "sha256": "b7ef60333fda564f71473c775c71f9b0f0602bc3a63ba2ba55787e8cb71b970d"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_costumes_data.h",
