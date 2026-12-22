@@ -311,7 +311,9 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     add_executable(test-mod-inventory-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_inventory_menu_test.c
         pe_qol/pe_inventory_menu.c)
     add_executable(test-mod-field-weapon ${PROJECT_SOURCE_DIR}/tests/pe_mod_field_weapon_test.c)
-    foreach(target test-mod-inventory test-mod-inventory-menu test-mod-field-weapon)
+    add_executable(test-mod-chrysler-elevator ${PROJECT_SOURCE_DIR}/tests/pe_mod_chrysler_elevator_test.c
+        pe_qol/pe_chrysler_elevator.c)
+    foreach(target test-mod-inventory test-mod-inventory-menu test-mod-field-weapon test-mod-chrysler-elevator)
         target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol)
         target_compile_definitions(${target} PRIVATE __psyz PE_MODS=1 PE_INTERFACE_TEXT_FALLBACK=1)
         target_link_libraries(${target} PRIVATE psyz)
@@ -324,6 +326,7 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     add_test(NAME mod-inventory COMMAND test-mod-inventory)
     add_test(NAME mod-inventory-menu COMMAND test-mod-inventory-menu)
     add_test(NAME mod-field-weapon COMMAND test-mod-field-weapon)
+    add_test(NAME mod-chrysler-elevator COMMAND test-mod-chrysler-elevator)
 endif()
 
 if(BUILD_TESTING)

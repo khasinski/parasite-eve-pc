@@ -42,6 +42,9 @@ Open **F1 → PE Enhancements → Movement**.
 - **Repeat interact**: off by default. When on, holding the action button keeps interacting.
 - **Hold to skip dialogue**: Off by default, or Square, R1 or L1. Holding that button turns
   dialogue pages quickly. Pages with a question still wait for you to answer.
+- **Chrysler elevator +/-10**: on by default. On the elevator's floor display, Right goes up ten
+  floors and Left goes down ten, once per press. It stops at 1F and at the highest floor your
+  elevator keys reach. Up and Down still move one floor.
 
 ### Combat convenience
 
