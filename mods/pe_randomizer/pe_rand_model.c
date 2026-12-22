@@ -33,6 +33,7 @@
 #include "pe_hooks.h"
 #include "pe_disc_assets.h"
 #include "pe_tex_api.h"
+#include "pe_vram_api.h"
 #include "pe1/game_state.h"
 #include "pe1/psyq_gpu.h"
 #include "pe1/render_setup.h"
@@ -128,11 +129,19 @@ static void pe_take_tims(const uint8_t *blob, int from, unsigned from_row) {
 
 /* The picture's first `count` blocks and rows into the enemy area, over what its TIMs cover only: rooms keep
  * pieces of their own picture in the rest. */
+static PeVramHold s_area_hold[PE_RAND_BLOCKS], s_row_hold[PE_RAND_BLOCKS];
 static void pe_put_in_area(int block, int count, unsigned row) {
     static uint16_t piece[64 * 128];
     for (int b = 0; b < count; ++b) {
         RECT dst = {(s16)(512 + (block + b) / 2 * 64), (s16)((block + b) % 2 * 128), 64, 128};
         RECT pal = {0, (s16)(row + b), 256, 1};
+        /* T0-12: the room's moved-in model edits the enemy area and its colour rows for the room
+         * (pe_vram_api.h): the game loading its own enemies there afterwards would be a clash */
+        const int at = (block + b) % PE_RAND_BLOCKS;
+        pe_vram_hold(&s_area_hold[at], "randomizer", "moved-in model", dst.x, dst.y, dst.w, dst.h, PE_TEX_SCOPE_ROOM,
+                     PE_VRAM_HOLD);
+        pe_vram_hold(&s_row_hold[at], "randomizer", "moved-in colours", pal.x, pal.y, pal.w, pal.h, PE_TEX_SCOPE_ROOM,
+                     PE_VRAM_HOLD);
         StoreImage(&dst, (void *)piece);
         DrawSync(0);
         for (unsigned i = 0; i < 64 * 128; ++i) {

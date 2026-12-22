@@ -10,6 +10,7 @@
 #include "pe1/textbox.h"
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
+#include "pe_vram_api.h"
 #include "../../pe_fonts_adapter.h"
 
 #define PAGE_BYTES (128u * 256u)        /* 64 words x 256 rows of 4-bit pixels */
@@ -18,6 +19,7 @@ static const PeFontSheet *(*s_active_sheet)(void);
 static const RECT kPageRect = {0x140, 0, 64, 256};
 static PeFontSheet s_game_sheet;
 static int s_page_saved;
+static PeVramHold s_page_hold;
 static unsigned char s_page_work[PAGE_BYTES];
 
 static TextboxGlyphSpacing s_game_widths[78];
@@ -68,7 +70,11 @@ static int on_tim_upload(void *ctx, void *user) {
         pe_font_sheet_take(pixels, 128, &s_game_sheet);
         s_page_saved = 1;
     }
-    if (sheet) pe_font_sheet_write(sheet, pixels, 128);
+    if (sheet) {
+        pe_vram_hold(&s_page_hold, "fonts", "font page", kPageRect.x, kPageRect.y, kPageRect.w, kPageRect.h,
+                     PE_TEX_SCOPE_SESSION, PE_VRAM_PATCH);   /* the game's own upload carries the sheet */
+        pe_font_sheet_write(sheet, pixels, 128);
+    }
     install_widths(sheet);
     return 0;
 }
@@ -96,6 +102,9 @@ static void pe1_fonts_apply_live(const PeFontSheet *sheet) {
         StoreImage((RECT *)&kPageRect, s_page_work);
         DrawSync(0);
         pe_font_sheet_write(sheet ? sheet : &s_game_sheet, s_page_work, 128);
+        /* T0-12: the sheet edits the game's font page in place (pe_vram_api.h) */
+        pe_vram_hold(&s_page_hold, "fonts", "font page", kPageRect.x, kPageRect.y, kPageRect.w, kPageRect.h,
+                     PE_TEX_SCOPE_SESSION, PE_VRAM_PATCH);
         LoadImage((RECT *)&kPageRect, s_page_work);
     }
     install_widths(sheet);
@@ -104,6 +113,7 @@ static void pe1_fonts_apply_live(const PeFontSheet *sheet) {
 static void pe1_fonts_shutdown(void) {
     install_widths(NULL);
     s_page_saved = 0;
+    pe_vram_unhold(&s_page_hold);
     s_metrics_saved = 0;
     s_active_sheet = NULL;
 }

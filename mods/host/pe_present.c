@@ -119,6 +119,7 @@ static unsigned pe_paste(const RECT *frame, const PeSlot *s, int sx, int sy, int
     r.y = (short)(frame->y + fy);
     r.w = (short)w;
     r.h = (short)h;
+    /* vram: frame. These paste into the frame about to be shown, not texture memory (pe_vram_api.h) */
     if (w == s->w)
         LoadImage(&r, s->pixels + (size_t)sy * s->w);
     else {
@@ -126,6 +127,7 @@ static unsigned pe_paste(const RECT *frame, const PeSlot *s, int sx, int sy, int
         for (row = 0; row < h; ++row) {   /* a strip is one row; contiguous in the slot */
             r.y = (short)(frame->y + fy + row);
             r.h = 1;
+            /* vram: frame */
             LoadImage(&r, s->pixels + (size_t)(sy + row) * s->w + sx);
         }
     }

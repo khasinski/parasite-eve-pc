@@ -20,6 +20,7 @@
 #include "pe_save.h"
 #include "pe_game.h"
 #include "pe_mod_host.h"
+#include "pe_vram_api.h"
 #include "../../pe_lang_adapter.h"
 #include "../../pe_lang_font.h"
 #include "../../pe_lang_cyrillic.h"
@@ -233,6 +234,7 @@ static int on_scene_start(void *ctx, void *user) {
     return 0;
 }
 
+static PeVramHold s_glyph_hold;
 static void cjk_sync(void *user) { (void)user; DrawSync(0); }
 static int cjk_upload(unsigned cell, const unsigned char *pixels, void *user) {
     (void)user;
@@ -240,6 +242,8 @@ static int cjk_upload(unsigned cell, const unsigned char *pixels, void *user) {
     /* LoadImage's source is word-aligned even when pack text has odd byte length. */
     unsigned int aligned[18];
     memcpy(aligned, pixels, sizeof aligned);
+    /* T0-12: the glyph cache edits the game's font page in place (pe_vram_api.h): one claim for it */
+    pe_vram_hold(&s_glyph_hold, MOD_ID, "glyph cache", 0x140, 0, 63, 256, PE_TEX_SCOPE_SESSION, PE_VRAM_PATCH);
     return LoadImage(&r, aligned);
 }
 static int on_text_glyph(void *ctx, void *user) {

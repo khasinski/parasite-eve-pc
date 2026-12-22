@@ -44,31 +44,48 @@ static uint32_t key(uint32_t handle, char kind, const PeVramRect *r) {
     return h ? h : 1;
 }
 
-static void tell(PeVramLedger *l, const char *kind, const PeVramRect *game, const PeVramClaim *c) {
+static void tell(PeVramLedger *l, const char *kind, const PeVramRect *game, const PeVramClaim *c, const char *other) {
     const uint32_t k = key(c->handle, kind[0], game);
     ++l->clashes;
     for (int i = 0; i < l->told_count; i++)
         if (l->told[i] == k) return;
     if (l->told_count == PE_VRAM_TOLD) return;   /* counted, not told: the log has enough */
     l->told[l->told_count++] = k;
-    if (l->tell) l->tell(l->user, kind, game, c->owner, c->tag, &c->at);
+    if (l->tell) l->tell(l->user, kind, game, c->owner, c->tag, &c->at, other);
 }
 
 uint32_t pe_vram_ledger_claim(PeVramLedger *l, const char *owner, const char *tag, PeVramRect at, PeTexScope scope) {
+    return pe_vram_ledger_claim_as(l, owner, tag, at, scope, PE_VRAM_HOLD);
+}
+
+uint32_t pe_vram_ledger_claim_as(PeVramLedger *l, const char *owner, const char *tag, PeVramRect at, PeTexScope scope,
+                                 int kind) {
+    if (kind != PE_VRAM_HOLD && kind != PE_VRAM_PATCH) return 0;
     if (at.w <= 0 || at.h <= 0 || at.x < 0 || at.y < 0 || at.x + at.w > PAGE_W || at.y + at.h > PAGE_H) return 0;
     if (scope > PE_TEX_SCOPE_SESSION) return 0;
     for (int i = 0; i < PE_VRAM_CLAIMS; i++) {
         PeVramClaim *c = &l->claim[i];
         if (c->handle) continue;
         if (!++l->next) ++l->next;
-        *c = (PeVramClaim){.handle = l->next, .scope = scope, .at = at};
+        *c = (PeVramClaim){.handle = l->next, .scope = scope, .kind = kind, .at = at};
         strncpy(c->owner, owner ? owner : "?", sizeof c->owner - 1);
         strncpy(c->tag, tag ? tag : "", sizeof c->tag - 1);
         if (l->in_battle)
             for (int m = 0; m < l->map_count; m++)
-                if (pe_vram_overlap(&l->map[m], &at)) tell(l, "covers", &l->map[m], c);
+                if (pe_vram_overlap(&l->map[m], &at)) tell(l, "covers", &l->map[m], c, NULL);
+        for (int o = 0; o < PE_VRAM_CLAIMS; o++) {
+            const PeVramClaim *d = &l->claim[o];
+            if (o != i && d->handle && strcmp(d->owner, c->owner) && pe_vram_overlap(&d->at, &at))
+                tell(l, "meets", &d->at, c, d->owner);
+        }
         return c->handle;
     }
+    return 0;
+}
+
+int pe_vram_ledger_live(const PeVramLedger *l, uint32_t handle) {
+    for (int i = 0; handle && i < PE_VRAM_CLAIMS; i++)
+        if (l->claim[i].handle == handle) return 1;
     return 0;
 }
 
@@ -82,7 +99,10 @@ int pe_vram_ledger_game_upload(PeVramLedger *l, PeVramRect at) {
     if (at.w <= 0 || at.h <= 0) return 0;
     ++l->uploads;
     for (int i = 0; i < PE_VRAM_CLAIMS; i++)
-        if (l->claim[i].handle && pe_vram_overlap(&l->claim[i].at, &at)) tell(l, "over", &at, &l->claim[i]), ++hits;
+        if (l->claim[i].handle && pe_vram_overlap(&l->claim[i].at, &at)) {
+            if (l->claim[i].kind == PE_VRAM_PATCH) ++l->patched;   /* the mod edits what the game loads */
+            else tell(l, "over", &at, &l->claim[i], NULL), ++hits;
+        }
     if (l->in_battle) {
         int m = 0;
         while (m < l->map_count && !merge(&l->map[m], &at)) m++;

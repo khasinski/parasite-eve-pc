@@ -166,6 +166,20 @@ static BlackoutTile s_blackout_tile[2];
 void pe_re_stage_set_blackout(int on) { s_host_blackout = on != 0; }
 static int s_shade = 128, s_curtain, s_hold;           /* a door's fade: picture brightness, black, no walking */
 static uint16_t *s_original_picture;
+/* T0-12: RE-Play's pictures (rooms, movies, the save card, scroll, battles) write over PE's own room
+ * picture in the game's texture memory. Each upload of RE-Play's pixels holds that part first, so the
+ * log says when the game or another mod writes there too; the hold ends where PE's own pixels go back
+ * (pe_vram_api.h). */
+static PeVramHold s_picture_hold;
+static void picture_upload(RECT *r, void *pixels) {
+    pe_vram_hold(&s_picture_hold, "re_play", "room picture", r->x, r->y, r->w, r->h, PE_TEX_SCOPE_SESSION,
+                 PE_VRAM_HOLD);
+    LoadImage(r, pixels);
+}
+static void picture_give_back(RECT *r, void *pixels) {
+    LoadImage(r, pixels);   /* vram: give back. PE's own pixels, then the hold ends */
+    pe_vram_unhold(&s_picture_hold);
+}
 static struct {
     PeImpMovieStream *stream;
     PeImpMovieStreamInfo info;
@@ -1064,7 +1078,9 @@ static void backdrop_off(int restore) {
         if (pages) {
             RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
             DrawSync(0);
-            LoadImage(&r, (void *)pages);
+            /* PE's own picture goes back only when the field never put one of RE-Play's there */
+            if (pages == s_picture || s_original_picture) picture_upload(&r, (void *)pages);
+            else picture_give_back(&r, (void *)pages);
             DrawSync(0);
             forget_scroll();
         }
@@ -1107,7 +1123,7 @@ static void backdrop_on(const FieldActor *aya) {
         StoreImage(&r, s_backdrop.saved_pages);
         DrawSync(0);
     }
-    LoadImage(&r, s_picture);
+    picture_upload(&r, s_picture);
     DrawSync(0);
     forget_scroll();
     s_backdrop.on = 1;
@@ -1336,7 +1352,7 @@ static void install_picture(const uint8_t *rgb, uint16_t *pix, const PeImpImageS
         StoreImage(&r, s_original_picture);
         DrawSync(0);
     }
-    LoadImage(&r, pix);
+    picture_upload(&r, pix);
     DrawSync(0);                                     /* retires packets for the previous view */
     forget_scroll();                                 /* Bg_draw puts the whole picture up first */
     free(s_picture);
@@ -1451,7 +1467,7 @@ int pe_re_stage_battle_camera(int camera) {
 static void upload_movie_picture(uint16_t *pixels) {
     RECT rect = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
     DrawSync(0);
-    LoadImage(&rect, pixels);
+    picture_upload(&rect, pixels);
     DrawSync(0);
 }
 
@@ -1920,7 +1936,8 @@ static void card_close(void) {
     if (s_card->on) {
         RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
         DrawSync(0);
-        LoadImage(&r, s_card->saved);
+        if (s_original_picture || s_backdrop.on) picture_upload(&r, s_card->saved);
+        else picture_give_back(&r, s_card->saved);
         DrawSync(0);
     }
     Menu_SetRe2CardArt(0);
@@ -2056,7 +2073,7 @@ static int card_frame(PeHookFieldBackground *b) {
         pe_re_card_draw(&s_card->art, &v, s_card->frame);
         RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
         DrawSync(0);
-        LoadImage(&r, s_card->frame);
+        picture_upload(&r, s_card->frame);
         DrawSync(0);
         s_card->last = v, s_card->drawn = 1;
     }
@@ -4328,7 +4345,7 @@ void pe_re_stage_hide(void) {
     if (s_original_picture) {
         RECT r = {VRAM_X, VRAM_Y, PIC_W, PIC_H};
         DrawSync(0);
-        LoadImage(&r, s_original_picture);
+        picture_give_back(&r, s_original_picture);
         DrawSync(0);
         free(s_original_picture);
         s_original_picture = NULL;
@@ -4634,7 +4651,7 @@ void pe_re_stage_screen_scroll(int rows, const uint8_t *above) {
         memcpy(s_scroll_pixels + rows * PIC_W, s_picture, (size_t)(PIC_H - rows) * PIC_W * sizeof *s_scroll_pixels);
     }
     DrawSync(0);
-    LoadImage(&r, rows ? s_scroll_pixels : s_picture);
+    picture_upload(&r, rows ? s_scroll_pixels : s_picture);
     DrawSync(0);
     s_scroll_rows = rows, s_scroll_above = above;
 }

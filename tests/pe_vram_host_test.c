@@ -129,6 +129,38 @@ static void test_scopes(void) {
     assert(!pe_vram_claim("m", "bad", 900, 0, 200, 8, PE_TEX_SCOPE_ROOM));
 }
 
+/* T0-12: the hold helpers a writer calls before each upload: one claim for repeated writes to one
+ * part, a new one when the part moves or its scope ended, a patch that the game may load over. */
+static void test_holds(void) {
+    PeVramHold h = {0}, f = {0};
+    s_logged = 0;
+    pe_vram_hold(&h, "re_play", "room picture", 320, 256, 320, 240, PE_TEX_SCOPE_ROOM, PE_VRAM_HOLD);
+    const uint32_t first = h.handle;
+    assert(first && s_api->live(first));
+    pe_vram_hold(&h, "re_play", "room picture", 320, 256, 320, 240, PE_TEX_SCOPE_ROOM, PE_VRAM_HOLD);
+    assert(h.handle == first);                      /* the same part: the same claim */
+    fire(PE_HOOK_SCENE_END, NULL);                  /* its scope ends without telling the mod */
+    assert(!s_api->live(first));
+    pe_vram_hold(&h, "re_play", "room picture", 320, 256, 320, 240, PE_TEX_SCOPE_ROOM, PE_VRAM_HOLD);
+    assert(h.handle && h.handle != first && s_api->live(h.handle));
+    upload(330, 260, 4, 4);
+    assert(s_logged == 1 && strstr(s_log, "was loaded over re_play room picture"));
+    pe_vram_unhold(&h);
+    assert(!h.handle);
+    upload(340, 260, 4, 4);
+    assert(s_logged == 1);
+    /* a patch: the game loading its font page is expected */
+    pe_vram_hold(&f, "fonts", "font page", 0x140, 0, 64, 256, PE_TEX_SCOPE_SESSION, PE_VRAM_PATCH);
+    upload(0x140, 0, 64, 256);
+    assert(f.handle && s_logged == 1);
+    /* another mod on it: told, both named */
+    PeVramHold g = {0};
+    pe_vram_hold(&g, "lang", "glyphs", 0x140, 0, 63, 12, PE_TEX_SCOPE_SESSION, PE_VRAM_PATCH);
+    assert(s_logged == 2 && strstr(s_log, "lang's glyphs at 320,0 63x12 meets fonts's part 320,0 64x256"));
+    pe_vram_unhold(&g);
+    pe_vram_unhold(&f);
+}
+
 int main(void) {
     pe_vram_host_pe1_install();
     pe_vram_host_pe1_install();                     /* twice: once */
@@ -137,6 +169,7 @@ int main(void) {
     test_entry_loads();
     test_covers();
     test_scopes();
+    test_holds();
     pe_vram_host_pe1_shutdown();
     puts("vram host passed");
     return 0;

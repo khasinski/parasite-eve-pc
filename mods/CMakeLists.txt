@@ -132,6 +132,12 @@ if(BUILD_TESTING)
     add_test(NAME mod-re-raw-reads-guard
         COMMAND "${CMAKE_COMMAND}" "-Dguard=${pe_raw_reads_check}"
             -P "${PROJECT_SOURCE_DIR}/tests/pe_raw_reads_guard_test.cmake")
+    # T0-12: every mod upload into the game's texture memory is claimed in its ledger (host/pe_vram_api.h).
+    set(pe_vram_writes_check "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckVramWrites.cmake")
+    add_test(NAME mod-vram-writes COMMAND "${CMAKE_COMMAND}" -P "${pe_vram_writes_check}")
+    add_test(NAME mod-vram-writes-guard
+        COMMAND "${CMAKE_COMMAND}" "-Dguard=${pe_vram_writes_check}"
+            -P "${PROJECT_SOURCE_DIR}/tests/pe_vram_writes_guard_test.cmake")
     # Mistakes the compiler and made-up data let through (asset IDs, kept texture pointers, sound numbers)
     add_test(NAME mod-re-hazards COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckReHazards.cmake")
     add_test(NAME mod-re-hazards-guard

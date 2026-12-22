@@ -16,8 +16,14 @@ static int s_installed;
 /* ---- the log ---- each clash once (the ledger keeps count), each battle's map once it ends */
 
 static void tell(void *user, const char *kind, const PeVramRect *game, const char *owner, const char *tag,
-                 const PeVramRect *claim) {
+                 const PeVramRect *claim, const char *other) {
     (void)user;
+    if (other) {
+        pe_mod_log(NULL, "game texture memory: %s's %s at %d,%d %dx%d meets %s's part %d,%d %dx%d", owner,
+                   tag[0] ? tag : "claim", claim->x, claim->y, claim->w, claim->h, other, game->x, game->y, game->w,
+                   game->h);
+        return;
+    }
     pe_mod_log(NULL, "game texture memory: the game's image at %d,%d %dx%d %s %s %s's part %d,%d %dx%d", game->x,
                game->y, game->w, game->h, strcmp(kind, "over") ? "is under" : "was loaded over", owner,
                tag[0] ? tag : "claimed", claim->x, claim->y, claim->w, claim->h);
@@ -103,9 +109,15 @@ static uint32_t api_claim(const char *owner, const char *tag, int x, int y, int 
     battle(battle_now());   /* a claim made as a battle starts checks that battle's images */
     return pe_vram_ledger_claim(&s_ledger, owner, tag, (PeVramRect){x, y, w, h}, scope);
 }
+static uint32_t api_claim_as(const char *owner, const char *tag, int x, int y, int w, int h, PeTexScope scope, int kind) {
+    battle(battle_now());
+    return pe_vram_ledger_claim_as(&s_ledger, owner, tag, (PeVramRect){x, y, w, h}, scope, kind);
+}
 static void api_release(uint32_t handle) { pe_vram_ledger_release(&s_ledger, handle); }
+static int api_live(uint32_t handle) { return pe_vram_ledger_live(&s_ledger, handle); }
 
-static const PeVramApi s_api = {.struct_size = sizeof s_api, .claim = api_claim, .release = api_release};
+static const PeVramApi s_api = {.struct_size = sizeof s_api, .claim = api_claim, .release = api_release,
+                                .claim_as = api_claim_as, .live = api_live};
 
 void pe_vram_host_pe1_install(void) {
     if (s_installed) return;

@@ -6,13 +6,14 @@
 #include "pe_vram_ledger.h"
 
 static int s_told;
-static char s_kind[8], s_owner[32];
+static char s_kind[8], s_owner[32], s_other[32];
 static PeVramRect s_game;
 
 static void tell(void *user, const char *kind, const PeVramRect *game, const char *owner, const char *tag,
-                 const PeVramRect *claim) {
+                 const PeVramRect *claim, const char *other) {
     (void)user; (void)tag; (void)claim;
     ++s_told;
+    snprintf(s_other, sizeof s_other, "%s", other ? other : "");
     snprintf(s_kind, sizeof s_kind, "%s", kind);
     snprintf(s_owner, sizeof s_owner, "%s", owner);
     s_game = *game;
@@ -115,12 +116,42 @@ static void test_told_cap(void) {
     assert(s_told == PE_VRAM_TOLD && l.clashes == PE_VRAM_TOLD + 10);   /* the rest counted, not told */
 }
 
+/* T0-12: a patch (a mod editing the game's own image in place) is no clash when the game loads it;
+ * two mods' claims that meet are told once; one owner's own may meet; a claim's scope ending is seen. */
+static void test_kinds(void) {
+    PeVramLedger l;
+    pe_vram_ledger_init(&l, tell, NULL);
+    s_told = 0;
+    const uint32_t font = pe_vram_ledger_claim_as(&l, "fonts", "font page", R(0x140, 0, 64, 256), PE_TEX_SCOPE_SESSION, PE_VRAM_PATCH);
+    assert(font && pe_vram_ledger_live(&l, font));
+    assert(pe_vram_ledger_game_upload(&l, R(0x140, 0, 64, 256)) == 0 && s_told == 0 && l.patched == 1);
+    assert(!pe_vram_ledger_claim_as(&l, "m", "", R(0, 0, 8, 8), PE_TEX_SCOPE_ROOM, 7));   /* no such kind */
+    /* another mod on the same page: "meets", told once, naming both */
+    const uint32_t lang = pe_vram_ledger_claim_as(&l, "lang", "glyphs", R(0x140, 0, 63, 24), PE_TEX_SCOPE_SESSION, PE_VRAM_PATCH);
+    assert(lang && s_told == 1 && !strcmp(s_kind, "meets") && !strcmp(s_owner, "lang") && !strcmp(s_other, "fonts"));
+    pe_vram_ledger_release(&l, lang);
+    /* the same owner's two claims meeting: nothing (RE-Play's room picture and its battle picture) */
+    s_told = 0;
+    const uint32_t a = pe_vram_ledger_claim(&l, "re_play", "room picture", R(320, 256, 320, 240), PE_TEX_SCOPE_SESSION);
+    const uint32_t b = pe_vram_ledger_claim(&l, "re_play", "battle picture", R(320, 256, 320, 240), PE_TEX_SCOPE_BATTLE);
+    assert(a && b && s_told == 0);
+    /* a hold stays a clash for the game */
+    assert(pe_vram_ledger_game_upload(&l, R(320, 256, 8, 8)) == 2 && s_told == 2 && !strcmp(s_kind, "over"));
+    /* scope ending: no longer live */
+    pe_vram_ledger_battle(&l, 1);
+    pe_vram_ledger_battle(&l, 0);
+    assert(!pe_vram_ledger_live(&l, b) && pe_vram_ledger_live(&l, a));
+    pe_vram_ledger_end(&l, PE_TEX_SCOPE_SESSION);
+    assert(!pe_vram_ledger_live(&l, a) && !pe_vram_ledger_live(&l, font) && !pe_vram_ledger_live(&l, 0));
+}
+
 int main(void) {
     test_overlap();
     test_claims();
     test_scopes();
     test_battle_map();
     test_told_cap();
+    test_kinds();
     puts("vram ledger passed");
     return 0;
 }

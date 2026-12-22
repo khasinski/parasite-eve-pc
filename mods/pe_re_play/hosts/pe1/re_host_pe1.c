@@ -231,6 +231,7 @@ static void title_draw_rgb24(const uint8_t *rgb24, int y_start, int height) {
     const int base_y = s_title_page == 0 ? 240 : 0;
     RECT r = {0, (short)(base_y + y_start), 480, (short)height};
     DrawSync(0);
+    /* vram: frame. The title page shown next, not texture memory (pe_vram_api.h) */
     LoadImage(&r, (u_long *)(uintptr_t)rgb24);
     DrawSync(0);
 }

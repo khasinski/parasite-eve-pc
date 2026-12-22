@@ -1,0 +1,58 @@
+# T0-12: every mod upload into the game's texture memory goes through the "game_vram" ledger
+# (host/pe_vram_api.h), so the log says when two writers meet instead of the screen showing it.
+# Each LoadImage call in mods/ must have, on its line or within the 20 lines above it in the same
+# file, one of:
+#   pe_vram_hold / pe_vram_claim    the part is claimed before the upload;
+#   "vram: give back"               the game's own pixels go back (the hold ends after);
+#   "vram: frame"                   the upload is the frame about to be shown, not texture memory.
+# #define lines (cost-counting wrappers) and comment lines are skipped. Runs without a compiler, like
+# CheckRawReads.cmake. -DROOT=<mods folder> checks another tree.
+cmake_minimum_required(VERSION 3.16)
+if(DEFINED ROOT)
+    set(mods "${ROOT}")
+else()
+    set(mods "${CMAKE_CURRENT_LIST_DIR}/..")
+endif()
+set(window 20)
+file(GLOB_RECURSE sources "${mods}/*.c")
+set(errors "")
+foreach(file IN LISTS sources)
+    file(READ "${file}" code)
+    if(NOT code MATCHES "LoadImage[ \t]*\\(")
+        continue()
+    endif()
+    file(RELATIVE_PATH path "${mods}" "${file}")
+    # one list item per line: protect ; and [ ] first
+    string(REPLACE ";" "@" code "${code}")
+    string(REGEX REPLACE "[][]" " " code "${code}")
+    string(REPLACE "\n" ";" lines "${code}")
+    list(LENGTH lines count)
+    set(n 0)
+    foreach(line IN LISTS lines)
+        math(EXPR n "${n} + 1")
+        if(NOT line MATCHES "LoadImage[ \t]*\\(" OR line MATCHES "^[ \t]*(#[ \t]*define|\\*|//|/\\*)")
+            continue()
+        endif()
+        set(ok 0)
+        math(EXPR from "${n} - 1 - ${window}")
+        if(from LESS 0)
+            set(from 0)
+        endif()
+        math(EXPR to "${n} - 1")
+        foreach(i RANGE ${from} ${to})
+            list(GET lines ${i} near)
+            if(near MATCHES "pe_vram_(hold|claim)[ \t]*\\(|vram: (give back|frame)")
+                set(ok 1)
+                break()
+            endif()
+        endforeach()
+        if(NOT ok)
+            string(STRIP "${line}" shown)
+            string(REPLACE "@" ";" shown "${shown}")
+            string(APPEND errors "\n  ${path}:${n}: ${shown}: claim the part first (pe_vram_hold), or say \"vram: give back\" or \"vram: frame\"")
+        endif()
+    endforeach()
+endforeach()
+if(errors)
+    message(FATAL_ERROR "Uploads into the game's texture memory with no claim:${errors}")
+endif()
