@@ -1697,6 +1697,37 @@ static void test_zone_move_damage(void) {
     free(room);
 }
 
+static int shown_none(void *ctx) { (void)ctx; return 0; }
+
+/* A caller that steps a room's scripts with no host (tests, tools) has nobody to show a message: it is read in
+ * the frame it's put up, so a script waiting on it (Wsleeping) goes on, as before rooms asked questions. The
+ * story route stopped in 2-0B and the 6-0D boss test held while every message waited for a reader. */
+static void test_message_without_reader(void) {
+    static const uint8_t code[] = {
+        0x2b, 0, 1, 0, 0, 0,                                       /* message 1 */
+        0x0b, 0x0c,                                                /* wait while it's up */
+        0x22, 4, 0x51, 1,                                          /* then: flag 0x51 */
+    };
+    static const char text[] = "Plain words.\0Use the\nkey?@00\0";
+    for (int run_first = 0; run_first < 2; run_first++) {
+        PeImpRoomLogic *room = script_room_text(code, sizeof code, text, 2, sizeof text);
+        CHECK(room);
+        if (!room) return;
+        static PeReFlags flags;
+        static PeReScdRun run;
+        memset(&flags, 0, sizeof flags), memset(&run, 0, sizeof run);
+        if (run_first) pe_re_scd_run(room, &flags, NULL, &run);
+        else {
+            pe_re_scd_run(room, &flags, &(PeReScdHost){.talking = shown_none}, &run);   /* put up, waiting */
+            CHECK(!pe_re_flag(&flags, 4, 0x51) && pe_re_scd_mess_flg(&flags) == 0x80);
+        }
+        for (int f = 0; f < 3; f++) pe_re_scd_tick(room, &flags, NULL, &run);
+        CHECK(pe_re_flag(&flags, 4, 0x51) && pe_re_scd_mess_flg(&flags) == 0);
+        free(room);
+    }
+    printf("ok: with nobody to show a message, a room's script reads it and goes on\n");
+}
+
 static void test_room_question(void) {
     static const uint8_t code[] = {
         0x2b, 0, 1, 0, 0, 0,                                       /* message 1, no stop bits */
@@ -1724,7 +1755,8 @@ static void test_room_question(void) {
         no_lists = *pe_re_game_named("re2"), no_lists.game = "no-lists";
         s.game = answer < 2 ? pe_re_game_named("re2") : &no_lists;
         s.logic = room;
-        pe_re_scd_run(room, &s.progress.flags, NULL, &s.run);
+        const PeReScdHost shows = {.talking = shown_none};     /* as the session runs a room: someone shows it */
+        pe_re_scd_run(room, &s.progress.flags, &shows, &s.run);
         CHECK(pe_re_scd_mess_flg(&s.progress.flags) == 0x80);   /* Mess_set: up, answer 0 */
         CHECK(pe_re_session_tick(&s) == PE_RE_SAID && !strcmp(s.said, "Use the key?"));
         if (answer == 2) {
@@ -5401,6 +5433,7 @@ int main(int argc, char **argv) {
     test_super_parts();
     test_item_models();
     test_message_stop();
+    test_message_without_reader();
     test_room_question();
     test_room_computers();
     test_zone_move_damage();

@@ -208,8 +208,18 @@ static void note_script_frame(const PeReSession *s) {
                  room_name(key, here, sizeof here), s->run.stopped, (unsigned)s->run.hung_at,
                  (unsigned)s->run.guard.longest);
 }
+/* A question the session holds waits for the player (MOJIDISP.C Branch_disp), so every tick of the run answers
+ * one it finds, as a player would: else an event that asks while the run only waits for it to end (a fight, a
+ * scene) holds its room's scripts until the run gives up. */
+static void answer_held(PeReSession *s) {
+    if (!(s->run.asking && s->question.asks)) return;
+    const int bit = (s_answers >> (s_answered & 31)) & 1;
+    pe_re_session_answer(s, bit < s->question.count ? bit : 0);
+    s_answered++, s_asked = s->run.messages;
+}
 static void plain_tick(PeReSession *s) {
     pe_re_session_tick(s);
+    answer_held(s);
     pe_re_cover_frame(s, key_of(s));
     note_heap_frame(key_of(s));
     note_cost_frame(key_of(s));
@@ -228,6 +238,7 @@ static PeReChange answer_tick(PeReSession *s) {
         else if (G->answer) G->answer(s, bit);            /* a message with no answer list: the game's own flag */
         s_answered++;
     }
+    answer_held(s);                                       /* one asked again in the same frame */
     pe_re_cover_frame(s, key_of(s));                      /* what ran and what shows here */
     note_heap_frame(key_of(s));                           /* what it keeps in memory */
     note_cost_frame(key_of(s));                           /* the log written every frame */

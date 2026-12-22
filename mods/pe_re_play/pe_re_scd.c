@@ -1119,8 +1119,9 @@ static int sce_step(void *ctx, PeReScdTask *t) { return step(ctx, t); }
 static int sce_voice(void *ctx) { return voice_playing(ctx); }
 static int sce_talking(void *ctx) {                        /* Mess_flg & 0x80: from Message_on until it closes */
     const Vm *vm = ctx;
+    if (!vm->host || !vm->host->talking) return 0;           /* nobody shows messages: each is read at once */
     if (vm->run->message >= 0 || vm->run->asking) return 1;   /* not shown yet, or waiting for its answer */
-    return vm->host && vm->host->talking && vm->host->talking(vm->host->ctx);
+    return vm->host->talking(vm->host->ctx);
 }
 /* Get_matrix's work: one RE-Play places effects on (pe_re_scd_effects), the identity (0), an enemy (3)
  * or an object (4); an effect on any other isn't started (it counts as skipped) */
@@ -2752,10 +2753,10 @@ void pe_re_scd_mess_flg_set(PeReFlags *flags, unsigned value) {
 
 void pe_re_scd_message_closed(PeReFlags *flags, PeReScdRun *run) {
     run->asking = 0;
+    pe_re_scd_mess_flg_set(flags, pe_re_scd_mess_flg(flags) & 0x7Fu);   /* down, whatever held it */
     if (!run->stop_held) return;
     memcpy(flags->bits[PE_RE_FG_STOP], run->stop_keep, 4);
     run->stop_held = 0;
-    pe_re_scd_mess_flg_set(flags, pe_re_scd_mess_flg(flags) & 0x7Fu);
 }
 
 void pe_re_scd_message_answer(PeReFlags *flags, PeReScdRun *run, unsigned answer) {
@@ -2928,6 +2929,10 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
     }
     if (!pe_re_flag(flags, PE_RE_FG_STOP, 31 - 27))       /* OM.C Om_move (Tex_ctr first) waits on Stop_flg bit 27 */
         for (int w = 0; w < PE_RE_WORKS; w++) color_step(&run->looks.color_cycle[w]);
+    /* With no host to show it (a caller stepping the scripts alone), a message is read in the frame it's put up,
+     * as RE-Play always had it: Mess_flg goes down here, and Wsleeping doesn't wait (sce_talking). */
+    if (!(host && host->talking) && !run->asking && (pe_re_scd_mess_flg(flags) & 0x80u))
+        pe_re_scd_mess_flg_set(flags, pe_re_scd_mess_flg(flags) & 0x7Fu);
 }
 
 int pe_re_scd_vibrate(PeReScdRun *run, int motor, int frames, int pow) {
