@@ -1,3 +1,4 @@
+#include "pe1/pe_image.h"
 #include "common.h"
 #include "pe1/cdrom.h"
 #include "pe1/game_state.h"
@@ -918,17 +919,14 @@ int FxCommon_SelectRoomVariant(void)
 }
 
 int FxCommon_LoadEffectSectors(void) {
-    unsigned model=g_FxCommonNight?77:78;
-    u32 first=g_PeImageSectorTable[76],end=g_PeImageSectorTable[77];
-    u32 modelFirst=g_PeImageSectorTable[model],modelEnd=g_PeImageSectorTable[model+1];
-    u64 lba=(u64)g_GameState.pe_image_base_lba+first;
-    u64 modelLba=(u64)g_GameState.pe_image_base_lba+modelFirst;
-    if(end<=first || modelEnd<=modelFirst ||
-       end-first>FX_COMMON_RESOURCE_BYTES/2048 || modelEnd-modelFirst>FX_COMMON_RESOURCE_BYTES/2048 ||
-       lba+end-first>UINT64_C(0x100000000) || modelLba+modelEnd-modelFirst>UINT64_C(0x100000000))return -5;
-    if(CdRom_ReadSectorsFromLba((u32)lba,g_FxCommonTimTable,end-first)<0)return -1;
+    PeImageExtent textures, models;
+    PeImageAsset model = g_FxCommonNight ? PE_ASSET_FX_NIGHT_MODELS : PE_ASSET_FX_DAY_MODELS;
+    if (!PeImage_FindAsset(PE_ASSET_FX_TIMS, &textures) || !PeImage_FindAsset(model, &models) ||
+        textures.sectors > FX_COMMON_RESOURCE_BYTES / PE_IMAGE_SECTOR_SIZE ||
+        models.sectors > FX_COMMON_RESOURCE_BYTES / PE_IMAGE_SECTOR_SIZE) return -5;
+    if (CdRom_ReadSectorsFromLba(textures.lba, g_FxCommonTimTable, textures.sectors) < 0) return -1;
     int ready;while((ready=CdRom_PollReady())!=0)if(ready<0)return -2;
-    if(CdRom_ReadSectorsFromLba((u32)modelLba,g_FxCommonModelTable,modelEnd-modelFirst)<0)return -3;
+    if(CdRom_ReadSectorsFromLba(models.lba,g_FxCommonModelTable,models.sectors)<0)return -3;
     while((ready=CdRom_PollReady())!=0)if(ready<0)return -4;
     return 0;
 }

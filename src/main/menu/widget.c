@@ -16,14 +16,10 @@
 /* Contiguous widget construction, pool initialization, list drawing and layout. */
 
 /* Shared native state; external variables have one storage definition. */
-extern unsigned char *g_DrawPacketCursor;
-extern unsigned char *g_DrawPacketArenaBase;
 extern unsigned int g_DrawPrimColor;
 extern unsigned int g_DrawColorShaded;
-extern unsigned int *g_DrawOrderingTableEntry;
 int g_DrawTextPosX;
 int g_MenuListRowHeight;
-extern int g_DrawBufferIndex;
 extern int g_TextRenderMode;
 extern int g_DrawGlyphAdvance;
 extern int g_DrawTextBoxWidth;
@@ -644,21 +640,6 @@ static inline MenuWidgetNode *FindOwner(MenuWidgetNode *node)
     return found;
 }
 
-static inline GpuCmdPacket *AllocRect(DrawAreaRect *rect)
-{
-    u8 *old = g_DrawPacketCursor;
-    u8 *next = old + sizeof(GpuCmdPacket);
-    GpuCmdPacket *packet = 0;
-    if (next < g_DrawPacketArenaBase + 0x4000) {
-        g_DrawPacketCursor = next;
-        packet = (GpuCmdPacket *)old;
-    } else {
-        Inv_BoundsCheckAssertStub(1);
-    }
-    if (packet) SetDrawArea(packet, rect);
-    return packet;
-}
-
 static inline void GetPosition(MenuWidgetNode *node, u32 *x, u32 *y)
 {
     *y = 0;
@@ -678,17 +659,6 @@ void MenuWidget_ScreenPosition(MenuWidgetNode *node, int *x, int *y)
     GetPosition(node, &ux, &uy);
     *x = (int)ux;
     *y = (int)uy;
-}
-
-static inline GpuCmdPacket *AllocArea(u32 x, u32 y, u32 width, u32 height)
-{
-    DrawAreaRect rect;
-    if (g_DrawBufferIndex) y += 0xE0;
-    rect.x = x;
-    rect.y = y;
-    rect.w = width;
-    rect.h = height;
-    return AllocRect(&rect);
 }
 
 static inline u32 Dimension(u32 size, u32 count)
@@ -771,11 +741,9 @@ void MenuWidget_DrawListRow(MenuWidgetNode *node,
 void Draw_AllocPrimWithMask(MenuWidgetNode *node)
 {
     u32 x, y;
-    GpuCmdPacket *packet;
     GetPosition(node, &x, &y);
-    packet = AllocArea(x, y, Dimension(node->draw_state, node->grid_width),
+    Draw_AllocPrimRectFull(x, y, Dimension(node->draw_state, node->grid_width),
                       Dimension(node->disabled, node->visible_rows));
-    Draw_LinkDrawArea(g_DrawOrderingTableEntry, packet);
 }
 
 static inline void SetCursor(u32 x, u32 y)
@@ -830,15 +798,10 @@ void MenuWidget_DrawList(MenuWidgetNode *node, void (*draw_callback)(int))
     MenuWidgetNode *parent = FindOwner(node);
     /* Snapshot once: callbacks may change the parent's draw state. */
     int draw_cursor = parent->draw_state;
-    DrawAreaRect rect;
-    GpuCmdPacket *packet;
     int row, offset, highlight;
     g_DrawTextPosX = node->draw_state;
     g_MenuListRowHeight = node->disabled;
-    rect.x = 0; rect.y = 0; rect.w = 320; rect.h = 224;
-    if (g_DrawBufferIndex) rect.y = 224;
-    packet = AllocRect(&rect);
-    Draw_LinkDrawArea(g_DrawOrderingTableEntry, packet);
+    Draw_AllocPrimRect();
     PushCursor();
     MoveCursor(0, node->scroll_adjust);
     if (node->scroll_adjust > 0) {

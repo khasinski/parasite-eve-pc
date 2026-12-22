@@ -151,4 +151,7 @@ void BootDisplay_PresentSpriteFrame(void);
 s32 BootDisplay_GetGlyphIndex(u8 character);
 u16 BootDisplay_GetGlyphWidth(u8 character);
 
+/* Byte offset of writable decoder space following the mounted credits data. */
+s32 BootDisplay_WorkspaceOffset(void);
+
 #endif

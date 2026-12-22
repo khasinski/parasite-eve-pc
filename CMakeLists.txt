@@ -763,6 +763,11 @@ add_library(parasite-eve-original-actor-animation OBJECT
 pe_configure_object_library(parasite-eve-original-actor-animation)
 
 if(BUILD_TESTING)
+    add_executable(test-state-bank-sources tests/state_bank_sources.c
+        platform/ps5/native-gpu/state/pe_state_bank_sources.c)
+    target_include_directories(test-state-bank-sources PRIVATE include platform/ps5/native-gpu/state)
+    add_test(NAME state-bank-sources COMMAND test-state-bank-sources)
+
     add_executable(test-original-actor-animation tests/original_actor_animation.c
         $<TARGET_OBJECTS:parasite-eve-test-disc>
         $<TARGET_OBJECTS:parasite-eve-original-akao>
@@ -1204,6 +1209,9 @@ if(BUILD_TESTING)
             ${CMAKE_SOURCE_DIR}/tests/hd_hot_apply.py $<TARGET_FILE:parasite-eve-pc> --inactive-atlas-only)
         set_tests_properties(original-game-hd-inactive-atlas PROPERTIES SKIP_RETURN_CODE 77
             TIMEOUT 240 LABELS "game-assets;gpu;hd-assets")
+        add_test(NAME hd-widescreen-phase-sidecar COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/widescreen_phase_sidecar.py)
+        set_tests_properties(hd-widescreen-phase-sidecar PROPERTIES SKIP_RETURN_CODE 77)
         add_test(NAME original-game-hd-widescreen COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/hd_widescreen.py $<TARGET_FILE:parasite-eve-pc>)
         set_tests_properties(original-game-hd-widescreen PROPERTIES SKIP_RETURN_CODE 77
@@ -1355,6 +1363,8 @@ if(BUILD_TESTING)
     set_tests_properties(original-m430-cruiser-load PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60
         LABELS "game-assets;room" ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy")
     add_test(NAME original-callback-allocation-failure COMMAND test-original-actor-animation --callback-allocation-failure)
+    add_test(NAME original-room-archive COMMAND test-original-actor-animation --room-archive)
+    set_tests_properties(original-room-archive PROPERTIES SKIP_RETURN_CODE 77 LABELS "game-assets")
     add_test(NAME original-m273-landing-cycle COMMAND test-original-actor-animation --m273-landing-cycle)
     add_test(NAME original-m273-effect-pointers COMMAND test-original-actor-animation --m273-effect-pointers)
     add_test(NAME original-m273-attack-timing COMMAND test-original-actor-animation --m273-attack-timing)
@@ -1572,6 +1582,12 @@ if(BUILD_TESTING)
         $<TARGET_OBJECTS:parasite-eve-original-pad>
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-akao>)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME resident-gameplay-edit COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/resident_tables.py $<TARGET_FILE:test-original-stat-assets>
+            $<TARGET_FILE:parasite-eve-pc>)
+        set_tests_properties(resident-gameplay-edit PROPERTIES SKIP_RETURN_CODE 77 LABELS "game-assets")
+    endif()
     set_tests_properties(original-game-stat-assets PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # Original-module integration runs without creating a window or GPU device.

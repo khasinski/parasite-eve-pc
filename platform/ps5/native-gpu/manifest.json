@@ -24,7 +24,7 @@
     {
       "component": "game",
       "path": "patches/game.patch",
-      "sha256": "90a0cb2ffa1a1daf55833f7037f61eb229e808e3581b218f68ad41dc60d83e05"
+      "sha256": "32c1cebb7450ea4bd32bafea244dd13aff34200a98697dbe27b3f9638d3d24a0"
     },
     {
       "component": "psyz",
@@ -1696,6 +1696,30 @@
       "size": 23351,
       "before": "18d62830869e5a1254ba51c119ca347ef22984ff6acbdad61cef70293b3dcf33",
       "after": "c4e13f2a849f0a9e6908694f74876661727c655c84ef167136222760ef22ffd3"
+    },
+    {
+      "component": "game",
+      "path": "src/main/boot/init.c",
+      "added": false,
+      "size": 48499,
+      "before": "fc943b863c80a3ac0dc48bda877da219fae8667ecb63c0a1d6a49cf45d8c71c3",
+      "after": "ade7d2e9ff7dc3f9190d13d461610a1179e49eb807c88e760da244f130cad2f3"
+    },
+    {
+      "component": "game",
+      "path": "src/main/asset/game_state.c",
+      "added": false,
+      "size": 16228,
+      "before": "0ed28a1e84ed8a4c8dc5f3f93eafa07518573b9e3c58c0beb3dce8f658fbe2eb",
+      "after": "58ca7670071ed9f891af1c15e4b52d278a4ccb2a3a546c2a6f7acead524a09a4"
+    },
+    {
+      "component": "game",
+      "path": "src/main/pm/disc_tables.c",
+      "added": false,
+      "size": 9208,
+      "before": "43d21fab4a4d20620a323230ac89faddf1a613014ff53d59a52f1b34648b290d",
+      "after": "05b357974560ce2a0494aed2031306b3e51995fe71d2730694b4a4cfeb2b2553"
     }
   ],
   "generatedShaders": [
@@ -2127,8 +2151,8 @@
     },
     {
       "path": "state/pe_state_bank_sources.c",
-      "sha256": "402ccbfccf18025977be77abd5b9fe2a16b2218a212d1b7b9e1344f9b009b06b",
-      "bytes": 1967
+      "sha256": "f1ade7efad80138726b52f7fa147487f3aef456e80b1e3f817b655f28ce73c82",
+      "bytes": 2586
     },
     {
       "path": "state/pe_state_bank_sources.h",
@@ -2192,8 +2216,8 @@
     },
     {
       "path": "state/pe_state_globals.c",
-      "sha256": "853701511ef81876529a302c84ec68123dfac592ee18bc3f90d7104028bafedc",
-      "bytes": 11351
+      "sha256": "e19e78c90df794f778419a5af6aad7da424601a372682c75f5daa3d67d7ae0f7",
+      "bytes": 11359
     },
     {
       "path": "state/pe_state_gpu.c",
@@ -2594,11 +2618,11 @@
     },
     {
       "path": "include/pe1/boot_display.h",
-      "sha256": "ed445c6cf55ecfe31c1b8dac1afd031361cb2f048dbbffbb3eb18f2b3bad76c9"
+      "sha256": "452506a946e347f961a81a7208bd0dce5823e357f350d44fb68cf18889a4c599"
     },
     {
       "path": "include/pe1/boot_services.h",
-      "sha256": "2c7317bd8cb0dc5f37d3cc888c299b9ea8ff7d94c6dc55f4e4cb98a6a362c002"
+      "sha256": "042e80a5d8544d2102fcd1fb6c80ca49ea8cae9fe9562c24068903b46059d655"
     },
     {
       "path": "include/pe1/bounds_check.h",
@@ -2634,7 +2658,7 @@
     },
     {
       "path": "include/pe1/draw_area.h",
-      "sha256": "8df435bbc839ffb7dd890b364cb89fd7e3b3fc28aebb7f03edf7ec12789fa6b4"
+      "sha256": "3d63c71e07560db7c557e27ed6cb2a944387462befd22e002fbde2bebf1f8d0e"
     },
     {
       "path": "include/pe1/draw_buffers.h",
@@ -3146,7 +3170,7 @@
     },
     {
       "path": "include/pe1/pe_image.h",
-      "sha256": "f6db8984e83bb0fa08166f370284ae872d21e4d19c4ae01fca629476316c3bdd"
+      "sha256": "4e482e2d3cb42c4e375594b6117350e878eeb1c83da47e343637d699e796620d"
     },
     {
       "path": "include/pe1/planar_shadow.h",
@@ -3158,11 +3182,11 @@
     },
     {
       "path": "include/pe1/pm.h",
-      "sha256": "1e3cf1e8fa3c7521050efde1afef541b962bc7ec78d7ef6a6c0ad60771c79dad"
+      "sha256": "c0d9207b236117320a5b4750c4621b5f10a76e83141fe80cf666517efaac5f48"
     },
     {
       "path": "include/pe1/pm_types.h",
-      "sha256": "22966b329c8954fb7232c1d922a01fbba79e8881833c6378e1ac79dc90877823"
+      "sha256": "0504bf85bb6d6826c0ed75a5b2df3594b86e3977e5c885c2877d2cd14a16295d"
     },
     {
       "path": "include/pe1/projection_slot.h",
@@ -3310,7 +3334,7 @@
     },
     {
       "path": "include/pe1/resident_tables.h",
-      "sha256": "311c177eb70596a70afd07deff0951647d0f0a7e9c50aa102cae97ef22fb1faf"
+      "sha256": "03e2eb3f186f9b91c5481ebb30552760518aa6305578ca75a8aa8552a592ae3f"
     },
     {
       "path": "include/pe1/room_beam_pair.h",
@@ -3330,7 +3354,7 @@
     },
     {
       "path": "include/pe1/room_drop_field.h",
-      "sha256": "dae1ae27c5ee14ea18c8ff2c6d3086dd1e20d11805339d77cee60884a8f76e0d"
+      "sha256": "231c85edf34d1a975e69baac4f8d58b85d114b26136e8a2493c295e9dfe158f3"
     },
     {
       "path": "include/pe1/room_drop_field_class.h",

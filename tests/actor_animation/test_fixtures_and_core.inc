@@ -152,7 +152,7 @@ static int boot_buffer_layout(void)
     if (g_GameState.bank_asset_source != g_BootWorkArea ||
         g_GameState.voice_bank_base != g_BootWorkArea + 0x1800 ||
         g_GameState.voice_bank_base_1400 != g_BootWorkArea + 0x6000 ||
-        (void *)g_GameState.entity_texture_blob != g_BootWorkArea + 0x14000 ||
+        (void *)g_GameState.entity_texture_blob != g_EntityBankStorage ||
         g_GameState.scene_object_work != D_80120D08 ||
         g_GameState.str_file_directory != g_StrFileDirBuffer ||
         (void *)g_GameState.loaded_scene_assets != g_StrFileDirBuffer - 8 ||
