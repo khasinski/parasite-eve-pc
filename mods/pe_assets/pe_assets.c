@@ -386,8 +386,19 @@ static struct FieldSong {
     SDL_AudioStream *stream;
     PeImpSeqPlayer *player;
     PeImpXaPlayer *xa;
+    int16_t *pcm;                              /* or a file's sound, whole: stereo frames, and the next to play */
+    uint32_t frames, at;
     SDL_AtomicInt done;
 } s_field_song[PE_FIELD_AUDIO_SLOTS];
+
+static unsigned render_file(struct FieldSong *song, int16_t *out, unsigned want)
+{
+    const uint32_t left = song->frames - song->at;
+    if (want > left) want = left;
+    memcpy(out, song->pcm + 2 * (size_t)song->at, 4 * (size_t)want);
+    song->at += want;
+    return want;
+}
 
 static void SDLCALL feed_field_song(void *user, SDL_AudioStream *stream, int additional, int total)
 {
@@ -397,7 +408,7 @@ static void SDLCALL feed_field_song(void *user, SDL_AudioStream *stream, int add
     int frames = additional / 4 + (additional % 4 != 0);
     while (frames > 0) {
         const unsigned want = frames > 1024 ? 1024u : (unsigned)frames;
-        const unsigned got = song->xa ? pe_imp_xa_render(song->xa, pcm, want) : pe_imp_seq_render(song->player, pcm, want);
+        const unsigned got = song->pcm ? render_file(song, pcm, want) : song->xa ? pe_imp_xa_render(song->xa, pcm, want) : pe_imp_seq_render(song->player, pcm, want);
         if (got) SDL_PutAudioStreamData(stream, pcm, (int)(got * 4));
         if (got < want) {
             SDL_SetAtomicInt(&song->done, 1);
@@ -417,7 +428,54 @@ static void stop_field_song(unsigned slot)
     song->player = NULL;
     pe_imp_xa_close(song->xa);
     song->xa = NULL;
+    SDL_free(song->pcm);
+    song->pcm = NULL;
+    song->frames = song->at = 0;
     SDL_SetAtomicInt(&song->done, 0);
+}
+
+/* What the slot now holds, from its start. */
+static int start_field_song(unsigned slot, float gain)
+{
+    struct FieldSong *song = &s_field_song[slot];
+    const SDL_AudioSpec spec = {.format = SDL_AUDIO_S16, .channels = 2, .freq = PE_IMP_SEQ_RATE};
+    song->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed_field_song, song);
+    if (!song->stream || !SDL_SetAudioStreamGain(song->stream, gain * (float)Psyz_AudioGetOutputVolume() / 100.0f) ||
+        !SDL_ResumeAudioStreamDevice(song->stream)) {
+        stop_field_song(slot);
+        return -1;
+    }
+    return 1;
+}
+
+static int play_field_file(unsigned slot, const char *path, float gain)
+{
+    enum { FILE_MAX = 64 << 20 };
+    const SDL_AudioSpec want = {.format = SDL_AUDIO_S16, .channels = 2, .freq = PE_IMP_SEQ_RATE};
+    SDL_AudioSpec have;
+    SDL_PathInfo info;
+    Uint8 *wav = NULL, *pcm = NULL;
+    Uint32 size = 0;
+    int bytes = 0;
+    if (slot >= PE_FIELD_AUDIO_SLOTS || !path) return -1;
+    if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size > FILE_MAX || !SDL_LoadWAV(path, &have, &wav, &size)) {
+        pe_mod_log(MOD_ID, "%s can't be played: not a WAV file that can be read", path);
+        return -1;
+    }
+    const int frame = SDL_AUDIO_FRAMESIZE(have);
+    if (have.freq <= 0 || frame <= 0 || size / (Uint32)frame / (Uint32)have.freq >= PE_FIELD_FILE_SECONDS)
+        pe_mod_log(MOD_ID, "%s can't be played: over %d seconds long", path, PE_FIELD_FILE_SECONDS);
+    else if (!SDL_ConvertAudioSamples(&have, wav, (int)size, &want, &pcm, &bytes) || bytes < 4) {
+        pe_mod_log(MOD_ID, "%s can't be played: %s", path, pcm ? "it is empty" : SDL_GetError());
+        SDL_free(pcm);
+        pcm = NULL;
+    }
+    SDL_free(wav);
+    if (!pcm) return -1;
+    stop_field_song(slot);
+    s_field_song[slot].pcm = (int16_t *)pcm;
+    s_field_song[slot].frames = (uint32_t)bytes / 4;
+    return start_field_song(slot, gain);
 }
 
 static int play_field_song_at(unsigned slot, PeAssetHandle handle, unsigned sequence, unsigned loops, float gain)
@@ -439,14 +497,7 @@ static int play_field_song_at(unsigned slot, PeAssetHandle handle, unsigned sequ
         pe_mod_log(MOD_ID, "field song %s sequence %u: %s", lookup(handle)->id, sequence, why);
         return -1;
     }
-    SDL_AudioSpec spec = {.format = SDL_AUDIO_S16, .channels = 2, .freq = PE_IMP_SEQ_RATE};
-    song->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed_field_song, song);
-    if (!song->stream || !SDL_SetAudioStreamGain(song->stream, gain * (float)Psyz_AudioGetOutputVolume() / 100.0f) ||
-        !SDL_ResumeAudioStreamDevice(song->stream)) {
-        stop_field_song(slot);
-        return -1;
-    }
-    return 1;
+    return start_field_song(slot, gain);
 }
 
 static int play_field_song(unsigned slot, PeAssetHandle handle, unsigned sequence, unsigned loops)
@@ -511,6 +562,7 @@ static const PeFieldAudioApi k_field_audio = {
     .song_active = field_song_active,
     .set_song_gain = set_field_song_gain,
     .play_song_at = play_field_song_at,
+    .play_file = play_field_file,
     .play_clip_voice = play_field_clip_voice,
 };
 

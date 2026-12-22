@@ -5,6 +5,7 @@
 
 #define PE_FIELD_AUDIO_SERVICE "re_field_audio"
 #define PE_FIELD_AUDIO_VERSION 1
+#define PE_FIELD_FILE_SECONDS 120
 
 enum {
     PE_FIELD_MUSIC_MAIN, PE_FIELD_MUSIC_SUB_FIRST, PE_FIELD_MUSIC_SUB_SECOND,
@@ -30,6 +31,9 @@ typedef struct PeFieldAudioApi {
     int (*play_clip_voice)(PeAssetHandle handle, float left, float right, float pitch);
     /* play_song from its first sample at `gain` (0: silent, but as long as ever). Check struct_size. */
     int (*play_song_at)(unsigned slot, PeAssetHandle handle, unsigned sequence, unsigned loops, float gain);
+    /* A WAV file of any rate, once, in a slot like a song: 1 once started, -1 when it can't be read or is over
+     * PE_FIELD_FILE_SECONDS long. Check struct_size. */
+    int (*play_file)(unsigned slot, const char *path, float gain);
 } PeFieldAudioApi;
 
 #endif

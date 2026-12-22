@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <SDL3/SDL.h>
 
 #include "pe_imp.h"
 #include "pe_imp_world.h"
@@ -28,6 +29,7 @@
 #include "pe_re_save.h"
 #include "pe_re_session.h"
 #include "pe_re_skip.h"
+#include "pe_re_story.h"
 #include "pe_re_zone.h"
 #include "pe_re_objects.h"
 #include "pe_re_route_game.h"
@@ -928,6 +930,20 @@ static void fight_here(PeReSession *s, FILE *log) {
     s_progress++;
 }
 
+/* PE_TEST_RE_STORY=<pack.txt>: played with a story pack (docs/RE_STORY_PACKS.md). Its trace must be the same as
+ * without: a pack in step 1 changes words, never what happens. */
+static int s_retold, s_own_words;
+static int retell(const PeReSession *s, uint32_t index, char *out, size_t n) {
+    const int own = pe_re_story_text(s, index, out, n);
+    if (own) s_own_words++;
+    else s_retold++;
+    return own;
+}
+static void story_problem(void *user, const char *file, int line, const char *what) {
+    (void)user;
+    printf("%s line %d: %s\n", file, line, what);
+}
+
 /* The whole run through one game; 0 when it passed. */
 static int run_game(const char *disc) {
     char why[200] = "", a[8], b[8], who[64] = "";
@@ -938,6 +954,15 @@ static int run_game(const char *disc) {
 
     static PeReSession s;
     pe_imp_catalog_release();
+    if (getenv("PE_TEST_RE_STORY")) {                            /* a story pack: its words, and the same route */
+        size_t size = 0;
+        char *text = SDL_LoadFile(getenv("PE_TEST_RE_STORY"), &size);
+        CHECK(text);
+        pe_re_story_begin();
+        if (text) printf("story pack: %d changes\n", pe_re_story_add("route", "pack.txt", text, size, story_problem, NULL));
+        pe_re_story_end(s_store, story_problem, NULL);
+        SDL_free(text);
+    }
     s_heap_last_key = -1;
     pe_re_heap_begin(pe_re_heap_in_use());                       /* before the session takes any */
     CHECK(!pe_re_route_trace_begin(getenv("PE_TEST_RE_TRACE")));   /* for tools/re2_trace_diff.py */
@@ -966,6 +991,7 @@ static int run_game(const char *disc) {
         f += used;
         while (*f == ' ') f++;
     }
+    if (getenv("PE_TEST_RE_STORY")) s.retell = retell;
     FILE *log = stdout;
     s_log = log;
     if (G->describe) G->describe(&s, scenario, who, sizeof who);
@@ -1355,6 +1381,10 @@ static int run_game(const char *disc) {
         }
     }
     pe_re_cover_report(stdout, getenv("PE_TEST_RE_COVERAGE"), room_name);
+    if (getenv("PE_TEST_RE_STORY")) {
+        printf("story pack: %d messages told in its words, %d in the game's own\n", s_retold, s_own_words);
+        CHECK(s_retold > 0);
+    }
     pe_re_session_end(&s);
     pe_imp_catalog_release();
     /* Memory kept room by room is reported, not failed: a disc run is the place to look into it */

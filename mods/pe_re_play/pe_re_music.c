@@ -17,6 +17,7 @@ static const char *game_of(const PeReSession *s) { return s && s->game ? s->game
 enum { MUSIC_SLOTS = PE_FIELD_DIALOGUE, VOICE_SLOT = PE_FIELD_DIALOGUE, PENDING_EFFECTS = 16 };
 static PeAssetHandle s_voice;
 static int s_voice_mute;                          /* a story pack silences the line now up */
+static char s_recording[1500];                    /* or has this file for it, still to start; "" none */
 /* The option screen's volumes, 0-100 (CONFIG.C Volume_Bgm and Volume_Se; MAIN.C starts both at 100). */
 static int s_vol_bgm = 100, s_vol_se = 100;
 
@@ -113,6 +114,7 @@ static void clear_scene_audio(const PeFieldAudioApi *audio, const PeAssetsApi *a
             if (s_effects[i]) assets->release(s_effects[i]);
     }
     s_voice = 0;
+    s_recording[0] = 0;
     memset(s_effects, 0, sizeof s_effects);
 }
 
@@ -128,11 +130,21 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
         snprintf(id, sizeof id, "%s:voice/%u/%u/%u", game_of(session), session->player,
                  run->voice_mode ? 0 : session->stage + 1, run->voice_track);
         s_voice = assets->acquire_song(id);
-        PeReStoryVoice told = {0, ""};
+        PeReStoryVoice told = {0, "", NULL};
         const int changed = !pe_re_story_voice(id, &told);
         s_voice_mute = told.mute;
+        snprintf(s_recording, sizeof s_recording, "%s", told.recording ? told.recording : "");
         pe_re_caption_start(&session->caption, told.subtitle);
         pe_mod_log("pe_re_play", "script voice cue %s%s", id, changed ? ", changed by a story pack" : "");
+    }
+    if (s_recording[0]) {                         /* one that can't be played leaves the line as it was */
+        const int there = audio->struct_size >= offsetof(PeFieldAudioApi, play_file) + sizeof audio->play_file && audio->play_file;
+        if (there && audio->play_file(VOICE_SLOT, s_recording, 1.0f) > 0) {
+            pe_mod_log("pe_re_play", "script voice playing from %s", s_recording);
+            if (s_voice) assets->release(s_voice);
+            s_voice = 0;
+        }
+        s_recording[0] = 0;
     }
     if (s_voice) {
         /* a silenced line still plays, unheard: the scripts wait for it to end */

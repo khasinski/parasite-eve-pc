@@ -24,7 +24,7 @@ Start here to see which documents are complete, which are active, and what to re
 | **[RE2_AUDIO.md](RE2_AUDIO.md)** | RE2 BGM, XA voices, VAB/ADPCM SFX, and positional audio | **Reference** | Fixing audio glitches, pitch, or sound-table lookups |
 | **[HD_PACKS.md](HD_PACKS.md)** | HD packs for any game: format, lookup order, room pictures in RE-Play, using other programs' HD mods (`tools/hd_pack_map.py`) | **Implemented — room pictures only** | Making or installing an HD pack, adding an HD kind |
 | **[RE2_LEON_B_ENDING_VERIFICATION.md](RE2_LEON_B_ENDING_VERIFICATION.md)** | Verified Leon B ending route & input fixture (`RE2_LEON_B_ENDING_INPUTS.json`) | **Reference** | Regressing ending cutscenes/credits |
-| **[RE_STORY_PACKS.md](RE_STORY_PACKS.md)** | Replacing, then adding, characters, dialogue, notes and scenes from text files, for RE1 to RE3 | **In progress (R0 to R2 built)** | Before any work on story content |
+| **[RE_STORY_PACKS.md](RE_STORY_PACKS.md)** | Replacing, then adding, characters, dialogue, notes and scenes from text files, for RE1 to RE3 | **In progress (R0 to R3 built)** | Before any work on story content |
 | **[RE_PLAY_TESTER_GUIDE.md](RE_PLAY_TESTER_GUIDE.md)** | Player-facing setup, controls, and bug-reporting instructions | **Reference** | Updating release notes or tester instructions |
 
 ---

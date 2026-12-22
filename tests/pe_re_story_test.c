@@ -97,7 +97,7 @@ static void test_mistakes(const char *store) {
     wrong(TOP "[text one]\nsay = x\n[text 1-01/2]\nsay = y\n", 1, 1, 3, "[text one]", store);   /* the next is still read */
     wrong(TOP "[text 0-01/2]\nsay = y\n", 0, 1, 3, "named like", store);
     wrong(TOP "[voice barry/1/2]\nplay = off\n", 0, 1, 3, "barry doesn't play", store);
-    wrong(TOP "[voice leon/1/2]\nplay = song.wav\n", 0, 2, 3, "only \"off\"", store);
+    wrong(TOP "[voice leon/1/2]\nplay = song.wav\n", 0, 2, 3, "no such file", store);
     wrong(TOP "[text 1-01/2]\n", 0, 1, 3, "changes nothing", store);
     wrong(TOP "[text 1-01/2]\nsaid = y\n[text 1-01/3]\nsay = z", 1, 2, 3, "said isn't a setting", store);
     wrong(TOP "[ghost x]\nsay = y\n", 0, 1, 3, "can change yet", store);
@@ -127,6 +127,30 @@ static void test_mistakes(const char *store) {
     snprintf(pages, sizeof pages, TOP "[note a]\n");
     for (int i = 0; i < 65; i++) strcat(pages, "page =\n");
     wrong(pages, 0, 2, 3, "at most 64 pages", store);
+}
+
+/* Recordings: only a WAV file in the pack's own folder, and "off" and a file each undo the other. */
+static void test_recordings(const char *store) {
+    static const char wav[] = "RIFF\0\0\0\0WAVEfmt ";
+    PeReStoryVoice v;
+    SDL_CreateDirectory(STORE "/packs/bad");
+    CHECK(SDL_SaveFile(STORE "/packs/bad/line.WAV", wav, sizeof wav) && SDL_SaveFile(STORE "/packs/bad/fake.wav", "OggS", 4));
+    CHECK(SDL_SaveFile(STORE "/packs/beside.wav", wav, sizeof wav));
+    wrong(TOP "[voice leon/1/2]\nplay = line.WAV\n", 0, 2, 3, "no such file", store);     /* no folder told yet */
+    pe_re_story_folder(STORE "/packs");
+    wrong(TOP "[voice leon/1/2]\nplay = line.WAV\n", 1, 0, 0, "", store);
+    CHECK(!pe_re_story_voice("re2:voice/0/1/2", &v) && !v.mute && v.recording && !strcmp(v.recording, STORE "/packs/bad/line.WAV"));
+    wrong(TOP "[voice leon/1/2]\nplay = line.WAV\nplay = off\n", 1, 0, 0, "", store);
+    CHECK(!pe_re_story_voice("re2:voice/0/1/2", &v) && v.mute && !v.recording);
+    wrong(TOP "[voice leon/1/2]\nplay = off\nplay = line.WAV\n", 1, 0, 0, "", store);
+    CHECK(!pe_re_story_voice("re2:voice/0/1/2", &v) && !v.mute && v.recording);
+    wrong(TOP "[voice leon/1/2]\nplay = fake.wav\nsubtitle = Kept\n", 1, 1, 4, "isn't a WAV file inside", store);
+    CHECK(!pe_re_story_voice("re2:voice/0/1/2", &v) && !v.mute && !v.recording && !strcmp(v.subtitle, "Kept"));
+    wrong(TOP "[voice leon/1/2]\nplay = ../beside.wav\n", 0, 2, 3, "own folder", store);
+    wrong(TOP "[voice leon/1/2]\nplay = ..\\beside.wav\n", 0, 2, 3, "own folder", store);
+    wrong(TOP "[voice leon/1/2]\nplay = line.mp3\n", 0, 2, 3, "a .wav file", store);
+    wrong(TOP "[voice leon/1/2]\nplay = .wav\n", 0, 2, 3, "a .wav file", store);
+    pe_re_story_folder(NULL);
 }
 
 static void test_two_packs(const char *store) {
@@ -250,6 +274,7 @@ int main(void) {
     if (!store) return printf("can't write the made-up import\n"), 1;
     test_reading(store);
     test_mistakes(store);
+    test_recordings(store);
     test_two_packs(store);
     test_damaged(store);
     test_example(store);

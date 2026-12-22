@@ -32,6 +32,7 @@ void pe_re_story_files_load(void) {
     s_packs = s_problems = 0;
     pe_re_story_begin();
     if (pe_mod_path(root, sizeof root, "re_story") || pe_mod_path(store, sizeof store, "import/store")) return;
+    pe_re_story_folder(root);
     char **pack = list(root, "*", &packs);
     for (int p = 0; p < packs; p++) {
         SDL_PathInfo info;

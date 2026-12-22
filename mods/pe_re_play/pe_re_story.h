@@ -18,6 +18,8 @@ typedef void (*PeReStoryProblem)(void *user, const char *file, int line, const c
  * finds the people and looks the rules name in the import `store`. add: how many rules it took. */
 void pe_re_story_begin(void);
 int pe_re_story_add(const char *pack, const char *file, const char *text, size_t size, PeReStoryProblem say, void *user);
+/* The folder packs are in, for the recordings they name; NULL: none can be used. Before the first add. */
+void pe_re_story_folder(const char *path);
 void pe_re_story_end(const char *store, PeReStoryProblem say, void *user);
 int pe_re_story_rules(void);                       /* how many are in use */
 int *pe_re_story_switch(void);                     /* the menu's on/off; on at first */
@@ -30,6 +32,7 @@ int pe_re_story_text(const PeReSession *s, uint32_t index, char *out, size_t n);
 typedef struct {
     int mute;                                      /* plays silent, so the scene keeps its time */
     const char *subtitle;                          /* "" for none */
+    const char *recording;                         /* a WAV file to play in its place; NULL: none */
 } PeReStoryVoice;
 /* How voice `id` ("<game>:voice/<player>/<group>/<track>") plays: 0, or -1 as it is. */
 int pe_re_story_voice(const char *id, PeReStoryVoice *out);

@@ -4704,7 +4704,7 @@ void pe_re_stage_set_scene_actors(const PeReSceneActor *actors, int count) {
         changed = s_scene_actors[i].slot != actors[i].slot || s_scene_actors[i].kind != actors[i].kind;
     if (count) memcpy(s_scene_actors, actors, (size_t)count * sizeof *actors);
     s_scene_count = count;
-    if (changed) {
+    if (changed || s_story != pe_re_story_version()) {     /* or the packs did, with everybody standing still */
         memset(s_texture_failed, 0, sizeof s_texture_failed);
         load_field_meshes();
     }

@@ -24,6 +24,7 @@ typedef struct {
     char look[PE_IMP_ID_MAX];
     char say[STORY_TEXT];                          /* text: the words; voice: the subtitle; note: its name */
     int mute;
+    char *recording;                               /* voice: the file to play */
     char *pages;                                   /* note: its pages one after another, each with its NUL */
     size_t pages_size, page_at;                    /* all of them; where the last one starts */
     int page_count, page_lost;                     /* lost: the page being read was refused, its lines go with it */
@@ -32,6 +33,7 @@ typedef struct {
 static Rule *s_rule;
 static int s_count, s_cap, s_on = 1;
 static unsigned s_version;
+static char s_folder[1100];
 
 typedef struct { PeReStoryProblem say; void *user; const char *file; int line; } Report;
 #if defined(__GNUC__)
@@ -47,12 +49,13 @@ static void problem(const Report *r, const char *fmt, ...) {
 }
 
 void pe_re_story_begin(void) {
-    for (int i = 0; i < s_count; i++) free(s_rule[i].pages);
+    for (int i = 0; i < s_count; i++) free(s_rule[i].pages), free(s_rule[i].recording);
     free(s_rule);
     s_rule = NULL;
     s_count = s_cap = 0;
     s_version++;
 }
+void pe_re_story_folder(const char *path) { snprintf(s_folder, sizeof s_folder, "%s", path ? path : ""); }
 int *pe_re_story_switch(void) { return &s_on; }
 unsigned pe_re_story_version(void) { return s_version << 1 | (s_on != 0); }
 int pe_re_story_rules(void) {
@@ -140,14 +143,41 @@ static void write_page(Rule *r, int line, const char *value, const Report *rep) 
     r->pages = pages, r->pages_size += more, r->page_at = start, r->page_count += !line, r->page_lost = 0;
 }
 
-static void setting(Rule *r, const char *key, const char *value, const Report *rep) {
+/* `name` in the pack's own folder, for a voice: nothing above or beside it, and only what looks like a WAV file. */
+static void record(Rule *r, const char *pack, const char *name, const Report *rep) {
+    const size_t n = strlen(name);
+    char path[1500];
+    uint8_t head[12] = {0};
+    if (n < 5 || name[n - 4] != '.' || tolower((unsigned char)name[n - 3]) != 'w' || tolower((unsigned char)name[n - 2]) != 'a' ||
+        tolower((unsigned char)name[n - 1]) != 'v') {
+        problem(rep, "play = %s: use \"off\", or a .wav file in the pack's folder", name);
+        return;
+    }
+    if (strpbrk(name, "/\\:") || name[0] == '.') { problem(rep, "play = %s: the file has to be in the pack's own folder", name); return; }
+    if (!s_folder[0] || snprintf(path, sizeof path, "%s/%s/%s", s_folder, pack, name) >= (int)sizeof path) path[0] = 0;
+    FILE *f = path[0] ? fopen(path, "rb") : NULL;
+    const size_t got = f ? fread(head, 1, sizeof head, f) : 0;
+    if (f) fclose(f);
+    if (!f) { problem(rep, "play = %s: there is no such file in the pack's folder, so the original plays", name); return; }
+    if (got != sizeof head || memcmp(head, "RIFF", 4) || memcmp(head + 8, "WAVE", 4)) {
+        problem(rep, "play = %s: it isn't a WAV file inside, so the original plays", name);
+        return;
+    }
+    char *own = malloc(strlen(path) + 1);
+    if (!own) return;
+    free(r->recording);
+    r->recording = strcpy(own, path);
+    r->mute = 0;
+}
+
+static void setting(Rule *r, const char *pack, const char *key, const char *value, const Report *rep) {
     const int words = (r->kind == RULE_TEXT && !strcmp(key, "say")) || (r->kind == RULE_VOICE && !strcmp(key, "subtitle"));
     if (words) {
         if (strlen(value) >= sizeof r->say) problem(rep, "%s is %u bytes long; the most is %u", key, (unsigned)strlen(value), (unsigned)sizeof r->say - 1);
         else snprintf(r->say, sizeof r->say, "%s", value);
     } else if (r->kind == RULE_VOICE && !strcmp(key, "play")) {
-        if (!strcmp(value, "off")) r->mute = 1;
-        else problem(rep, "play = %s: only \"off\" works so far", value);
+        if (strcmp(value, "off")) record(r, pack, value, rep);
+        else r->mute = 1, free(r->recording), r->recording = NULL;
     } else if (r->kind == RULE_PERSON && !strcmp(key, "look")) {
         if (strlen(value) >= sizeof r->look || !strchr(value, ':')) problem(rep, "look = %s: a look is named like re1:barry", value);
         else snprintf(r->look, sizeof r->look, "%s", value);
@@ -159,7 +189,7 @@ static void setting(Rule *r, const char *key, const char *value, const Report *r
     } else problem(rep, "%s isn't a setting here", key);
 }
 
-static int changes(const Rule *r) { return r->say[0] || r->mute || r->look[0] || r->page_count; }
+static int changes(const Rule *r) { return r->say[0] || r->mute || r->look[0] || r->page_count || r->recording; }
 
 static Rule *new_rule(void) {
     if (s_count == s_cap) {
@@ -225,7 +255,7 @@ int pe_re_story_add(const char *pack, const char *file, const char *text, size_t
         if (!eq) { problem(&rep, "expected \"name = value\""); continue; }
         *eq = 0;
         const char *key = trim(s), *value = trim(eq + 1);
-        if (open) setting(&s_rule[s_count - 1], key, value, &rep);
+        if (open) setting(&s_rule[s_count - 1], pack, key, value, &rep);
         else if (!strcmp(key, "format")) {
             format = atoi(value);
             if (format != 1) problem(&rep, "format = %s isn't one this version reads", value);
@@ -385,7 +415,7 @@ int pe_re_story_voice(const char *id, PeReStoryVoice *out) {
         if (r->at[0] == player || (r->at[0] == BOTH_PLAYERS && (!found || found->at[0] == BOTH_PLAYERS))) found = r;
     }
     if (!found) return -1;
-    *out = (PeReStoryVoice){found->mute, found->say};
+    *out = (PeReStoryVoice){found->mute, found->say, found->recording};
     return 0;
 }
 
