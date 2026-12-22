@@ -94,6 +94,14 @@ void pe_re_rumble_clear(PeReRumble *r) {
  *   after 3 and 55 to 40 over 12 after 22; its claw: blood (Esp_call 0x2400), the small motor 5 frames,
  *   the large 200 to 40 over 11 after 3.
  * - Mr. X's swing (EM2A att_w, move 12): his sound 2. The Super Tyrant's dash (EM2B, move 8): its sound 5.
+ * - a crow's peck (EM21 Em21_mv_peck_i, move 5): its sound 2 (set 7), the small motor 6 frames, the large
+ *   150 for 4 after 1. The adult G's strike (EM28 Em28_mv03): its sound 6 (set 59), the small motor 3
+ *   frames, the large 200 for 10. G's second form's blow (EM31 Em31_mv02, move 7, the form's only blow of
+ *   20): its sound 3 (set 21), the small motor 8 frames, the large 250 for 8 after 4; the third form's arm
+ *   and combo (EM33 Arm_atck_ck, Combo_atck_ck): no sound, the same two shakes. G's arm's two swings
+ *   (EM37 Em37_mv03, moves 7 and 8): its sound 3 (set 25), the small motor 3 frames, the large 250 for 10.
+ *   The moth's body strike (EM3A Bodyatck_ck, move 4): its sound 4 (set 18), the small motor 3 frames, the
+ *   large 250 for 8. (tools: the decomp's every Pl_life_down with the sounds and shakes beside it.)
  * - her death (PLAYER.C Pl_die): the small motor 3 frames, the large 200 for 8 and 200 to 0 over 90 after
  *   8.
  * Not here: the player's own core bank sounds (Leon's and Claire's voices and falls) and the rooms'
@@ -132,6 +140,13 @@ static const PeReCue k_re2[] = {
     VF(ON, STRUCK, 0x22, 0x22, 21, 11, 200, 40, 3), VF(ON, STRUCK, 0x24, 0x24, 15, 11, 200, 40, 3),
     SE(ON, STRUCK, 0x2A, 0x2A, 12, 12, 2),
     SE(ON, STRUCK, 0x2B, 0x2B, 8, 26, 5),
+    SE(ON, STRUCK, 0x21, 0x21, 5, 7, 2), V0(ON, STRUCK, 0x21, 0x21, 5, 6, 0), V1(ON, STRUCK, 0x21, 0x21, 5, 4, 150, 1),
+    SE(ON, STRUCK, 0x28, 0x28, -1, 59, 6), V0(ON, STRUCK, 0x28, 0x28, -1, 3, 0), V1(ON, STRUCK, 0x28, 0x28, -1, 10, 200, 0),
+    SE(ON, STRUCK, 0x31, 0x31, 7, 21, 3), V0(ON, STRUCK, 0x31, 0x31, 7, 8, 0), V1(ON, STRUCK, 0x31, 0x31, 7, 8, 250, 4),
+    V0(ON, STRUCK, 0x33, 0x33, -1, 8, 0), V1(ON, STRUCK, 0x33, 0x33, -1, 8, 250, 4),
+    SE(ON, STRUCK, 0x37, 0x37, 7, 25, 3), SE(ON, STRUCK, 0x37, 0x37, 8, 25, 3),
+    V0(ON, STRUCK, 0x37, 0x37, -1, 3, 0), V1(ON, STRUCK, 0x37, 0x37, -1, 10, 250, 0),
+    SE(ON, STRUCK, 0x3A, 0x3A, 4, 18, 4), V0(ON, STRUCK, 0x3A, 0x3A, 4, 3, 0), V1(ON, STRUCK, 0x3A, 0x3A, 4, 8, 250, 0),
     V0(ON, PE_RE_PLAYER_DIED, 0, 0xFF, -1, 3, 0),
     V1(ON, PE_RE_PLAYER_DIED, 0, 0xFF, -1, 8, 200, 0),
     VF(ON, PE_RE_PLAYER_DIED, 0, 0xFF, -1, 90, 200, 0, 8),

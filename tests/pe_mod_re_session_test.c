@@ -4887,6 +4887,16 @@ static void test_battle_feedback(void) {
     st.blow = 12;
     n = pe_re_cues_due("re2", &st, 0x2A, &memo, due, 16);
     CHECK(n == 1 && due[0]->bank == 12 && due[0]->a == 2);
+    st.blow = 8, st.hits = 3;                               /* G's arm's second swing: its sound 3, two shakes */
+    n = pe_re_cues_due("re2", &st, 0x37, &memo, due, 16);
+    CHECK(n == 3 && due[0]->what == PE_RE_CUE_SOUND && due[0]->bank == 25 && due[0]->a == 3);
+    CHECK(due[2]->what == PE_RE_CUE_SHAKE && due[2]->a == PE_RE_MOTOR_LARGE && due[2]->b == 10 && due[2]->c == 250);
+    st.blow = 5, st.hits = 4;                               /* a crow's peck */
+    n = pe_re_cues_due("re2", &st, 0x21, &memo, due, 16);
+    CHECK(n == 3 && due[0]->bank == 7 && due[0]->a == 2 && due[2]->e == 1);
+    st.blow = 9, st.hits = 5;                               /* G's third form's combo: shakes, no sound */
+    n = pe_re_cues_due("re2", &st, 0x33, &memo, due, 16);
+    CHECK(n == 2 && due[0]->what == PE_RE_CUE_SHAKE && due[1]->e == 4);
     st.state = PE_RE_PLAYER_DIED, st.frames = 0;
     CHECK(pe_re_cues_due("re2", &st, 0x2A, &memo, due, 16) == 3);
     st.frames = 1;
