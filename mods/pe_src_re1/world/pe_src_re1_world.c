@@ -1,6 +1,6 @@
-/* Resident Evil: the readers only RE-Play needs (rooms, room logic, doors, items, pictures, audio,
+/* Resident Evil: the world layer's readers (rooms, room logic, doors, items, pictures, audio,
  * movies), registered by pe_src_re1.c's init when the build has the world layer (PE_IMPORT_WORLD). The model
- * readers, rig, naming and enemy tables stay in pe_src_re1.c, so a build without RE-Play still
+ * readers, rig, naming and enemy tables stay in pe_src_re1.c, so a build without PE_IMPORT_WORLD still
  * imports Resident Evil's costumes and enemies. */
 #include "pe_mod_api.h"
 #include "pe_imp_world.h"
@@ -8,7 +8,7 @@
 
 int pe_src_re1_world_init(void) {
     if (pe_imp_world_types_register()) pe_mod_log("pe_src_re1", "asset types refused by the store");
-    if (pe_re1_enemy_sounds_register() || pe_imp_add_reader(&g_re1_sound_ps1) ||
+    if (pe_imp_add_reader(&g_re1_sound_ps1) ||
         pe_imp_add_reader(&g_re1_music_ps1) ||
         pe_imp_add_reader(&g_re1_rooms_ps1) ||
         pe_imp_add_reader(&g_re1_logic_ps1) ||

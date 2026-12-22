@@ -148,14 +148,12 @@ static void sources_test(void) {
           !pe_imp_add_weapons(&g_re3_weapon_source) && !pe_imp_add_weapons(&g_ff8_weapon_source) &&
           !pe_imp_add_weapons(&g_ff7_weapon_source));
     CHECK(pe_imp_add_weapons(&g_re2_weapon_source) && pe_imp_add_weapons(NULL) && pe_imp_weapon_sources() == 5);
-    static const char *const guns[] = {"re2:weapon/pl00w02/held", "re3:weapon/pl08w02/held", "re1:weapon/w02/held", "re1:weapon/w1b/held"};
-    static const char *const knives[] = {"re1:weapon/w01/held", "re2:weapon/pl01w01/held", "re3:weapon/pl08w01/held"};
-    for (int i = 0; i < 7; i++) {                                        /* out of the hand: all of the Model */
-        const char *id = i < 4 ? guns[i] : knives[i - 4];
-        CHECK(!pe_imp_weapon_info(id, &in) && in.uses == (i < 4 ? gun : melee) && in.part == -1 && in.hands == 1 &&
-              in.traits == PE_IMP_WEAPON_GRIPPED && in.owner_height == PE_IMP_WEAPON_TAKEN_HEIGHT);
-    }
-    CHECK(part_of("re2:weapon/pl00w02", 0) < 0 && part_of("re3:weapon/pl08w02", 0) < 0 && part_of("re1:weapon/w02", 0) < 0);  /* its owner */
+    /* Resident Evil's hand and weapon are one part: to look at, not to hold */
+    CHECK(part_of("re2:weapon/pl00w02", gun | melee) == 11 && part_of("re3:weapon/pl08w02", gun | melee) == 11);
+    CHECK(part_of("re1:weapon/w02", gun | melee) == 14 && part_of("re1:weapon/w1b", gun | melee) == 14);
+    CHECK(!pe_imp_weapon_info("re2:weapon/pl00w02", &in) && !(in.traits & PE_IMP_WEAPON_GRIPPED));
+    CHECK(part_of("re2:weapon/pl00w00", 0) < 0 && part_of("re3:weapon/pl08w00", 0) < 0 &&
+          part_of("re1:weapon/w00", 0) < 0 && part_of("re1:weapon/w30", 0) < 0);   /* empty hands */
     CHECK(part_of("re2:weapon/pl00w02/moves", 0) < 0 && part_of("re2:player/leon", 0) < 0 &&
           part_of("dc1:weapon/x", 0) < 0 && part_of("weapon/w02", 0) < 0 && part_of(NULL, 0) < 0);
     CHECK(!pe_imp_weapon_info("ff8:weapon/revolver", &in) && in.uses == (gun | melee) && in.part == -1 &&
@@ -359,7 +357,7 @@ int main(void) {
             if (!strcmp(pe_ward_weapon_group(k), "Resident Evil 2")) { if (first < 0) first = k; listed++; }
         printf("weapons listed: %d (Resident Evil 2: %d)\n", pe_ward_weapons_count(), listed);
         CHECK(!strcmp(pe_ward_weapon_name(0), "Aya's gun") && !strcmp(pe_ward_weapon_group(0), "Parasite Eve"));
-        CHECK(listed >= 20 && first == 1);       /* disc 2: 32 files, those with nothing in the hand left out */
+        CHECK(listed >= 25 && first == 1);       /* disc 2: 32 files, empty hands left out */
         for (int k = first; k < first + listed; k++)                     /* named "<weapon> (<who>)" */
             CHECK(strchr(pe_ward_weapon_name(k), '(') && strncmp(pe_ward_weapon_name(k), "No weapon", 9));
         CHECK(!strcmp(pe_ward_weapon_name(first), "Knife (Claire)"));

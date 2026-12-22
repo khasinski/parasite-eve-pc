@@ -6,8 +6,7 @@
  *        9 bytes (as RE3's, see pe_src_re3_emd.c).
  *   EDD  per move u16 frames, u16 offset (the first offset / 4 = the moves); a frame u32: low 12
  *        bits the key frame, the rest flags.
- * Per frame: the key frame's root offset and its angles (4096 = a full turn, as -2048..2047), and its
- * speed as the move's travel (EM_SUB.C Spd_get reads the same three words). */
+ * Per frame: the key frame's root offset and its angles (4096 = a full turn, as -2048..2047). */
 #include <stdlib.h>
 
 #include "pe_src_re2.h"
@@ -34,13 +33,12 @@ PeImpAnimation *re2_moves(const uint8_t *rdt, uint32_t size, uint32_t emr, uint3
     for (uint32_t mv = 0; mv < moves; mv++) {
         uint32_t frames = le16(rdt + edd + 4 * mv), at = edd + le16(rdt + edd + 4 * mv + 2);
         if (!frames || frames > PE_IMP_ANIM_FRAMES_MAX || at + 4ull * frames > end) continue;   /* left empty */
-        bytes += frames * (2ull * (3 + 3 * bones) + 8);              /* moves can share frames: bound what they unpack to */
+        bytes += frames * (2ull * (3 + 3 * bones) + 2);              /* moves can share frames: bound what they unpack to */
         if (bytes > PE_IMP_FILE_MAX) { pe_imp_animation_free(a); free(a); return NULL; }
         PeImpMove *m = &a->move[mv];
         m->data = calloc((size_t)frames * (3 + 3 * bones), sizeof *m->data);
         m->event = calloc(frames, sizeof *m->event);
-        m->speed = calloc((size_t)frames * 3, sizeof *m->speed);
-        if (!m->data || !m->event || !m->speed) { pe_imp_animation_free(a); free(a); return NULL; }
+        if (!m->data || !m->event) { pe_imp_animation_free(a); free(a); return NULL; }
         m->frames = frames;
         for (uint32_t f = 0; f < frames; f++) {
             uint32_t key = le32(rdt + at + 4 * f) & 0xFFF;
@@ -48,7 +46,6 @@ PeImpAnimation *re2_moves(const uint8_t *rdt, uint32_t size, uint32_t emr, uint3
             const uint8_t *k = rdt + kf + key * kf_size;
             int16_t *out = m->data + (size_t)f * (3 + 3 * bones);
             out[0] = s16(k), out[1] = s16(k + 2), out[2] = s16(k + 4);
-            m->speed[3 * f] = s16(k + 6), m->speed[3 * f + 1] = s16(k + 8), m->speed[3 * f + 2] = s16(k + 10);
             for (uint32_t b = 0; b < bones; b++) {
                 const uint8_t *p = k + 12 + (b >> 1) * 9;
                 unsigned x, y, z;

@@ -7,7 +7,7 @@
 /* FF7's LZS: *out is malloc'd. 0, or -1 when the data isn't LZS (or decompresses past 2 MiB). */
 int ff7_lzs(const uint8_t *data, uint32_t size, uint8_t **out, uint32_t *out_size);
 extern const PeImpReader g_ff7_instruments_ps1, g_ff7_field_music_ps1, g_ff7_cue_music_ps1;
-int pe_src_ff7_world_init(void);   /* world/: music readers, RE-Play only */
+int pe_src_ff7_world_init(void);   /* world/: music readers */
 /* People (pe_src_ff7_model.c): a battle model (ENEMY6/<name>.LZS, after LZS) or a field model
  * (FIELD/<name>.BCX, after LZS) read into RE2's human skeleton, posed at frame 0. 0; -2 when the file
  * isn't a person's model this reads (another kind of file, or a skeleton not mapped yet); -1 when

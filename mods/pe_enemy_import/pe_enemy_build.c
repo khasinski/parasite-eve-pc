@@ -161,19 +161,6 @@ static int anim_in(PeEnemyPack *p, const PeImpAnimation *a, const char *name, in
     return 0;
 }
 
-int pe_enemy_add_room_move(PeEnemyPack *p, const PeImpAnimation *moves, unsigned move, const char *name) {
-    char why[100];
-    if (moves->bones != (unsigned)p->bones || anim_in(p, moves, name, move, NULL, why, sizeof why)) return -1;
-    PeEnemyAnim *anim = &p->anim[p->anims - 1];
-    const size_t words = 3 + 3 * (size_t)p->bones;
-    for (int i = 0; i < anim->frames; i++) {
-        int16_t *frame = anim->data + i * words;
-        frame[0] = frame[1] = frame[2] = 0; /* choreography uses a room position; keep the PE battle position */
-        anim->event[i] = 0;                 /* room sound IDs are not enemy pack IDs */
-    }
-    return p->anims - 1;
-}
-
 /* floor to the top of the head in the idle pose (source units, y down) */
 static int height_of(const PeEnemyPack *p, int idle, int16_t (*pose)[3]) {
     if (pe_enemy_pose(p, idle, 0, pose)) return 0;

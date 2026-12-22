@@ -11,8 +11,6 @@
  *      variables the trip changed go back as they were and Aya returns to where she stood.
  * Losing is the game's own Game Over, as in any fight; the picker forgets the trip then.
  * Rewards (EXP, items, BP) won in a picked fight are kept. */
-#include <math.h>
-#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,17 +25,11 @@
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe_services.h"
-#include "pe_trip_result.h"
-#include "pe_battle_space.h"
-#include "pe1/collision_database.h"
-#include "re_play_api.h"
-#include "re_encounter_rooms.h"
 #include "pe_pages.h"
 #include "pe1/asset_table.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/field_actor.h"
 #include "pe1/field_collision.h"
-#include "pe1/menu_sound.h"
 #include "pe1/game_state.h"
 #include "pe1/game_timers.h"
 #include "pe1/player_entity.h"
@@ -59,8 +51,6 @@
 #define PE_TRAVEL_FRAMES 1800         /* a room transfer that hasn't settled by then is stuck (an event) */
 #define PE_ZONES_MAX 8
 #define PE_TOKEN_TITLE 0xA9400048u    /* the title screens (pe_warp) */
-#define PE_APPROACH_FIGHT 1            /* Day 1 Sewer, second spot: the native battle carrier */
-#define PE_HERE_MODE 2                 /* the battle-entry opcode's argument in the field's random battles */
 
 typedef struct { const char *name; unsigned story; } PeArea;
 typedef struct { unsigned char area; unsigned short map; unsigned char spot; const char *enemies; } PeFight;
@@ -128,46 +118,22 @@ static const PeFight k_fights[] = {
 };
 #define PE_FIGHTS ((int)(sizeof k_fights / sizeof k_fights[0]))
 
-enum { PE_IDLE, PE_LEAVE, PE_ARRIVE, PE_WAIT_BATTLE, PE_FIGHT, PE_AFTER, PE_HOME, PE_HERE };
+enum { PE_IDLE, PE_LEAVE, PE_ARRIVE, PE_WAIT_BATTLE, PE_FIGHT, PE_AFTER, PE_HOME };
 static const char *const k_state_names[] = {
     "Ready", "Leaving", "Going to the fight", "Waiting for the fight", "Fighting", "Fight over", "Going back",
-    "Starting the fight here",
 };
 
 static int s_area, s_pick, s_enemy, s_enemy_count, s_room_enemies;
-static int s_street_encounters = 1;
-static int s_rpd_encounters = 1;
-static int s_re2_encounters = 1;
-/* D18: after an escape, its survivors can't start a fight for this long or until Aya is this far
- * from them, halved on each further escape from the same ones. Tuned in play (F1 > Fights). */
-static int s_grace_seconds = 3, s_grace_distance = 4000, s_grace_halve = 1;
-static int s_join_sound;
-enum { PE_MANUAL_FIGHT, PE_PROXIMITY_FIGHT, PE_SCRIPTED_FIGHT };
-static struct {
-    int latched, floor, won, slot, retry, effect;
-    uint32_t stage, room;
-    int16_t x, z;
-} s_approach;
 static const char *const k_counts[] = {"1", "2", "3"};
 static const char *const k_room_enemies[] = {"Fight too", "Sent away"};
 static struct {
-    int state, fight, frames, travel, same_room, live_enemies, saw_enemies, imported_room_paused, preview, automatic;
-    int here, move_lock;     /* started in place; the field's movement lock bit 1 before it */
-    int directed;            /* RE play's battle director runs this battle (docs/RE_PLAY_BATTLES.md) */
-    unsigned dead_slots;     /* room slots whose foes died in it */
-    unsigned reported_dead;  /* room slots whose native slots freed and were reported to the director */
-    int anchored, aya_floorless;            /* Aya's native position moved off the host room's map (D14) */
-    unsigned host_token;     /* the host room when the battle started: it must not change (I5) */
-    int room_pos_known;      /* her room position at the encounter (RE play can't say once paused) */
-    double room_x, room_z;
+    int state, fight, frames, travel, same_room, live_enemies, saw_enemies;
     unsigned origin, target;
     int x, z, yaw;
     uintptr_t roll_next;   /* the forced roll's PeHookScriptRandom.next */
     uint32_t vars[PE_VAR_COUNT];
 } s;
 static char s_last[96] = "none yet";
-static PeTripResult s_trip;         /* the placement used by the current battle trip */
-static int s_trip_wait;              /* frames left to see that room again */
 
 /* ---- the list ---- */
 
@@ -268,108 +234,19 @@ static const unsigned char *pe_room_blob(size_t *bytes) {
 
 static void pe_finish(const char *result) {
     pe_enemy_battle_disarm();
-    if (s.automatic && s_approach.stage == 1)
-        snprintf(s_last, sizeof s_last, "RE2 RPD 2-%02X: %s", (unsigned)s_approach.room, result);
-    else if (s.automatic && !pe_re2_opening_street(s_approach.stage, s_approach.room))
-        snprintf(s_last, sizeof s_last, "RE2 room %u-%02X: %s", (unsigned)s_approach.stage + 1,
-                 (unsigned)s_approach.room, result);
-    else
-        snprintf(s_last, sizeof s_last, "%s: %s", s.automatic ? "RE2 opening street" : pe_fight_label(s.fight), result);
+    snprintf(s_last, sizeof s_last, "%s: %s", pe_fight_label(s.fight), result);
     pe_log("cheat_fight_picker", "result fight=%d map=%u spot=%u %s", s.fight, k_fights[s.fight].map,
            k_fights[s.fight].spot, result);
 }
 
-static const PeRePlayApi *pe_imported_room_api(void) {
-    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
-    return api && api->struct_size >= offsetof(PeRePlayApi, defeated_slot) && api->pause_for_battle &&
-           api->resume_after_battle ? api : NULL;
-}
-
-static void pe_unanchor_battle(void);
-
 static void pe_end_trip(void) {
     pe_enemy_battle_disarm();
-    /* a trip that ends without going home (a failed start): Aya back from off the map, unless the
-     * game has gone to its title or a Game Over */
-    if (s.anchored && pe_save_loaded() && (unsigned)g_SceneDispatchToken != PE_TOKEN_TITLE) pe_unanchor_battle();
-    s.anchored = 0;
-    if (s.imported_room_paused) {
-        const PeRePlayApi *api = pe_imported_room_api();
-        if (api) api->resume_after_battle();
-        s.imported_room_paused = 0;
-    }
     s.state = PE_IDLE;
 }
 
 /* Fight over (or never started): put the script variables back and go home. */
-/* The host room's floor, from its collision triangles, in host units (pe_battle_space.h). */
-static int pe_host_extent(PeBattleBox *b) {
-    const CollisionDatabase *db = g_CollisionDb;
-    if (!db || !db->triangleCount || !db->vertices.pointer || !db->triangles.pointer) return -1;
-    const int sloped = g_CollisionPlaneTable != 0;            /* as Entity_FindFloor reads them */
-    b->x0 = b->z0 = 1e9, b->x1 = b->z1 = -1e9;
-    for (unsigned t = 0; t < db->triangleCount; t++) {
-        const u16 *v = sloped ? db->triangles.xyz[t].layout.links.vertices : db->triangles.xz[t].layout.links.vertices;
-        for (int i = 0; i < 3; i++) {
-            const double x = (s16)(sloped ? db->vertices.xyz[v[i]].x : db->vertices.xz[v[i]].x);
-            const double z = (s16)(sloped ? db->vertices.xyz[v[i]].z : db->vertices.xz[v[i]].z);
-            if (x < b->x0) b->x0 = x;
-            if (x > b->x1) b->x1 = x;
-            if (z < b->z0) b->z0 = z;
-            if (z > b->z1) b->z1 = z;
-        }
-    }
-    return b->x0 <= b->x1 ? 0 : -1;
-}
-
-/* D14: fight off the host room's map, where its scripts (exits, rolls, events) can't see Aya. The
- * imported room, mapped around her, goes beside the host room's floor; she goes back afterwards
- * (pe_go_home). Without the facts to place it, she fights where she stands. */
-static void pe_anchor_battle(const PeRePlayApi *api) {
-    PeBattleBox host, room;
-    double x, z, k;
-    PeBattleSpace space;
-    s.anchored = 0;
-    s.host_token = (unsigned)g_SceneDispatchToken;
-    if (!api || api->struct_size < offsetof(PeRePlayApi, room_extent) + sizeof api->room_extent ||
-        !api->room_extent || !api->units_per_pe_unit || !api->encounter_position) return;
-    x = s.room_x, z = s.room_z;
-    if (!s.room_pos_known || pe_host_extent(&host) || api->room_extent(&room.x0, &room.z0, &room.x1, &room.z1) ||
-        (k = api->units_per_pe_unit()) <= 0 ||
-        pe_battle_space_choose(&host, &room, x, z, k, &space)) {
-        pe_mod_log(MOD_ID, "battle: no room off the host room's map for it; fought in place");
-        return;
-    }
-    g_PlayerEntity->pos_x = g_PlayerEntity->base_x = (int)lround(space.anchor_x * 65536.0);
-    g_PlayerEntity->pos_z = g_PlayerEntity->base_z = (int)lround(space.anchor_z * 65536.0);
-    g_PlayerEntity->collision_face = g_PlayerEntity->collision_face_mirror = NULL;
-    /* no floor of PE's out here: she stays out of PE's floor checks (a move would read the null face:
-     * a crash) until the stage walks her on the room's own colliders, and after it */
-    s.aya_floorless = !(g_PlayerEntity->flags & 0x80);
-    g_PlayerEntity->flags |= 0x80;
-    s.anchored = 1;
-    pe_mod_log(MOD_ID, "battle: fought off the host room at %d,%d (host floor %d..%d, %d..%d)",
-               (int)space.anchor_x, (int)space.anchor_z, (int)host.x0, (int)host.x1, (int)host.z0, (int)host.z1);
-}
-
-/* Aya back where she stood, and the invariants a battle off the map keeps (I1, I5, I6). */
-static void pe_unanchor_battle(void) {
-    if (!s.anchored) return;
-    s.anchored = 0;
-    if (s.aya_floorless && g_PlayerEntity) g_PlayerEntity->flags &= ~0x80u;
-    s.aya_floorless = 0;
-    if ((unsigned)g_SceneDispatchToken != s.host_token)
-        pe_mod_log(MOD_ID, "battle: INVARIANT I5 broken: the host room changed (%08X -> %08X)", s.host_token,
-                   (unsigned)g_SceneDispatchToken);
-    pe_place(s.x, s.z, s.yaw);
-}
-
 static void pe_go_home(void) {
     memcpy(g_ScriptVariableBank, s.vars, sizeof s.vars);
-    pe_unanchor_battle();
-    /* A room battle's script locks Aya's field movement around it and unlocks it after; a battle
-     * started in place has no room script, and the lock stayed on until the next battle */
-    if (s.here) g_FieldMoveLock = (g_FieldMoveLock & ~1) | s.move_lock, s.here = 0;
     if (s.same_room) {
         pe_place(s.x, s.z, s.yaw);
         pe_end_trip();
@@ -410,260 +287,6 @@ static void pe_arrived(void) {
     pe_log("cheat_fight_picker", "spot map=%u spot=%u of %d at %d,%d", f->map, f->spot, n, x, z);
 }
 
-typedef struct {
-    const PeEnemyBuildApi *build;
-    const PeRePlayApi *play;
-    const char *archive;
-    char assets[PE_TRIP_FOES_MAX][PE_IMP_ID_MAX];
-    char packs[PE_TRIP_FOES_MAX][64];
-    int count;
-} PeRoomPacks;
-
-static int pe_try_room_pack(const PeEnemyBuildApi *b, const char *asset, const char *entrance, const char *room_move,
-                            int quiet, char pack[64]) {
-    char why[200] = "";
-    if (pe_enemy_pack_name(asset, pack, 64)) return 0;
-    if (quiet && (!b || b->struct_size < sizeof *b)) return 0;
-    if (b && b->struct_size >= sizeof *b && b->ensure(asset, why, sizeof why)) {
-        if (quiet) return 0;
-        pe_mod_log(MOD_ID, "the room's %s: no fresh build (%s); an older pack is used if there is one", asset, why);
-    }
-    return pe_enemy_battle_add_pack(pack, entrance, room_move, s.automatic == PE_MANUAL_FIGHT);
-}
-
-static int pe_add_room_pack(const char *asset, int already_selected, const char *entrance,
-                            const PeReEnemyPlacement *placement, void *ctx) {
-    PeRoomPacks *p = ctx;
-    char move[PE_IMP_ID_MAX];
-    const char *room_move = NULL;
-    if (!strncmp(asset, "re2:enemy/em1", 13) && (placement->behaviour & 0x3f) == 10 &&
-        p->play->struct_size >= offsetof(PeRePlayApi, encounter_position) && p->play->enemy_room_move &&
-        !p->play->enemy_room_move(placement->slot, move, sizeof move)) room_move = move;
-    if (already_selected)
-        for (int i = 0; i < p->count; i++)
-            if (!strcmp(p->assets[i], asset))
-                return pe_enemy_battle_add_pack(p->packs[i], entrance, room_move, s.automatic == PE_MANUAL_FIGHT);
-    char variant[PE_IMP_ID_MAX];
-    const char *selected = asset;
-    char *pack = p->packs[p->count];
-    if (p->archive) {
-        const char *archives[] = {p->archive, !strcmp(p->archive, "cdemd1") ? "cdemd3" : "cdemd2"};
-        for (unsigned i = 0; i < sizeof archives / sizeof archives[0]; ++i)
-            if (snprintf(variant, sizeof variant, "%s-%s", asset, archives[i]) < (int)sizeof variant &&
-                pe_try_room_pack(p->build, variant, entrance, room_move, 1, pack)) {
-                selected = variant;
-                break;
-            }
-    }
-    if (selected == asset && !pe_try_room_pack(p->build, asset, entrance, room_move, 0, pack)) return 0;
-    snprintf(p->assets[p->count++], PE_IMP_ID_MAX, "%s", asset);
-    pe_mod_log(MOD_ID, "trip from an imported room: selected %s (pack %s)", selected, pack);
-    return 1;
-}
-
-static int pe_director(const PeRePlayApi *api) {
-    return api && api->struct_size >= offsetof(PeRePlayApi, battle_point) + sizeof api->battle_point &&
-           api->battle_begin && api->battle_step && api->battle_point;
-}
-
-/* The packs the battle began with, by asset: a joiner of the same kind fights with the same one. */
-static struct { char asset[PE_IMP_ID_MAX], pack[64]; } s_battle_packs[PE_TRIP_FOES_MAX];
-static int s_battle_pack_count;
-
-/* The pack a joining room enemy fights with: its kind's pack from the battle's start, else the one
- * its asset names (the room's archive variant first, as the encounter chooses). No build mid-battle:
- * a pack that isn't there refuses the join. */
-static int pe_pack_for(const PeRePlayApi *api, const PeReEnemyPlacement *e, char pack[64]) {
-    char asset[PE_IMP_ID_MAX], variant[PE_IMP_ID_MAX];
-    if (pe_imp_enemy_kind_asset("re2", e->kind, asset, sizeof asset)) return 0;
-    for (int i = 0; i < s_battle_pack_count; i++)
-        if (!strcmp(s_battle_packs[i].asset, asset)) { snprintf(pack, 64, "%s", s_battle_packs[i].pack); return 1; }
-    const char *archive = api->struct_size >= offsetof(PeRePlayApi, enemy_room_move) && api->enemy_archive ?
-                          api->enemy_archive() : NULL;
-    if (archive && snprintf(variant, sizeof variant, "%s-%s", asset, archive) < (int)sizeof variant &&
-        !pe_enemy_pack_name(variant, pack, 64)) return 1;
-    return !pe_enemy_pack_name(asset, pack, 64);
-}
-
-/* D19's cue over a joining enemy: a mark for a second (the stage has marks 1..3 for them) */
-#define PE_CUES 3
-#define PE_CUE_FRAMES 60
-static struct { int slot, frames; } s_cue[PE_CUES];
-static int s_cue_next;
-
-static int pe_marks(const PeRePlayApi *api) {
-    return api->struct_size >= offsetof(PeRePlayApi, battle_mark) + sizeof api->battle_mark && api->battle_mark;
-}
-
-/* One battle frame of a directed battle: the foes' room positions and deaths to the director, its
- * step (pursuit while the clock runs, who comes into view), and the joiners into the battle. */
-static void pe_direct_battle(const PeRePlayApi *api) {
-    FieldActor *aya = g_PlayerEntity;
-    double ax, az;
-    if (!api || !aya || api->battle_point(1, aya->pos_x / 65536.0, aya->pos_z / 65536.0, &ax, &az)) return;
-    PeEnemyBattleFoe foes[PE_TRIP_FOES_MAX];
-    const int nf = pe_enemy_battle_foe_slots(foes, PE_TRIP_FOES_MAX);
-    for (int i = 0; i < nf; i++) {
-        const unsigned slot = (unsigned)foes[i].room_slot;
-        if (slot >= 32) continue;
-        if (foes[i].alive > 0) {
-            double rx, rz;
-            if (!api->battle_point(1, foes[i].x, foes[i].z, &rx, &rz)) api->battle_foe_moved((uint8_t)slot, rx, rz);
-        } else if (foes[i].alive == -2) {
-            s.dead_slots |= 1u << slot;
-        } else if (foes[i].alive == 0) {
-            s.dead_slots |= 1u << slot;
-            if (!(s.reported_dead & (1u << slot))) {
-                s.reported_dead |= 1u << slot;
-                api->battle_foe_died((uint8_t)slot);
-            }
-        }
-    }
-    const int time_runs = g_BattleModeState == 0 && !(g_GameStateFlags & (4 | 0x100));
-    PeReEnemyPlacement joins[PE_TRIP_FOES_MAX];
-    const int nj = api->battle_step(ax, az, time_runs, joins, PE_TRIP_FOES_MAX);
-    int joined = 0;
-    for (int i = 0; i < nj; i++) {
-        char pack[64];
-        double hx, hz;
-        const int got = pe_pack_for(api, &joins[i], pack), pt = api->battle_point(0, joins[i].x, joins[i].z, &hx, &hz);
-        if (!got || pt) continue;
-        if (pe_enemy_battle_join(pack, joins[i].slot, (int)lround(hx * 65536.0), (int)lround(hz * 65536.0)) < 0)
-            continue;
-        pe_trip_add_slot(&s_trip, joins[i].slot);
-        s_cue[s_cue_next].slot = joins[i].slot, s_cue[s_cue_next].frames = PE_CUE_FRAMES;   /* D19 */
-        s_cue_next = (s_cue_next + 1) % PE_CUES;
-        joined = 1;
-    }
-    if (joined && s_join_sound) Menu_PlayConfirmSound();
-    /* D10: on screen first, nearest first; the chosen one's arrow while it is off the picture */
-    uint8_t order[PE_TRIP_FOES_MAX];
-    if (api->battle_target_order)
-        pe_enemy_battle_order_targets(order, api->battle_target_order(order, PE_TRIP_FOES_MAX));
-    if (!pe_marks(api)) return;
-    int tx, tz;
-    if (!pe_enemy_battle_chosen_target(&tx, &tz)) api->battle_mark(0, PE_RE_MARK_TARGET, tx / 65536.0, tz / 65536.0);
-    else api->battle_mark(0, 0, 0, 0);
-    for (int c = 0; c < PE_CUES; c++) {
-        int shown = 0;
-        if (s_cue[c].frames > 0) {
-            s_cue[c].frames--;
-            for (int i = 0; i < nf && !shown; i++)
-                if (foes[i].room_slot == s_cue[c].slot && foes[i].alive > 0)
-                    api->battle_mark(1 + c, PE_RE_MARK_CUE, foes[i].x, foes[i].z), shown = 1;
-        }
-        if (!shown) api->battle_mark(1 + c, 0, 0, 0);
-    }
-}
-
-static int pe_available_approach(const PeRePlayApi *api, const PeReRoomEvent *room, double x, double z,
-                                 int floor, PeReEnemyPlacement *close) {
-    if (!pe_director(api) || !api->battle_encounter_allowed_for)
-        return pe_trip_select_approach(api, room, x, z, floor, close);
-    PeReEnemyPlacement eligible[16];
-    PeReRoomEvent available = *room;
-    available.enemies = eligible;
-    available.count = 0;
-    for (int i = 0; i < room->count && available.count < (int)(sizeof eligible / sizeof *eligible); ++i) {
-        if (api->battle_encounter_allowed_for(room->enemies[i].slot))
-            eligible[available.count++] = room->enemies[i];
-    }
-    return pe_trip_select_approach(api, &available, x, z, floor, close);
-}
-
-/* Every room enemy walks in battle at its own pace from the field (room units a frame over the
- * battle's scale), so a zombie closes in as fast in a fight as out of one. */
-static void pe_battle_paces(const PeRePlayApi *api) {
-    PeReRoomEvent room = {sizeof room};
-    const double k = api && api->units_per_pe_unit ? api->units_per_pe_unit() : 0;
-    const int has = api && api->struct_size >= offsetof(PeRePlayApi, enemy_walk_speed) + sizeof api->enemy_walk_speed &&
-                    api->enemy_walk_speed && k > 0;
-    for (int slot = 0; slot < 32; slot++) pe_enemy_battle_set_slot_speed(slot, 0);
-    if (!has || api->room(&room)) return;
-    for (int i = 0; i < room.count; i++) {
-        const double pace = api->enemy_walk_speed(room.enemies[i].slot) / k;
-        pe_enemy_battle_set_slot_speed(room.enemies[i].slot, pace);
-        if (pace > 0) pe_mod_log(MOD_ID, "battle: room slot %u walks %.1f a frame, as in the field", room.enemies[i].slot, pace);
-    }
-}
-
-static int pe_room_creature(const PeRePlayApi *api) {
-    PeReRoomEvent room = {sizeof room};
-    PeReEnemyPlacement close[PE_TRIP_FOES_MAX];
-    double x = 0, z = 0;
-    int floor, at_aya = 0;
-    if (api->room(&room)) return 0;
-    if (s.automatic) {
-        if (api->struct_size < offsetof(PeRePlayApi, encounter_reachable) || !api->encounter_position ||
-            room.stage != s_approach.stage || room.room != s_approach.room ||
-            api->encounter_position(&x, &z, &floor)) return 0;
-        const PeReEnemyPlacement *all = room.enemies;
-        const int all_count = room.count;
-        room.count = s.automatic == PE_SCRIPTED_FIGHT ? pe_trip_select_boss(api, &room, close) :
-                     pe_available_approach(api, &room, x, z, floor, close);
-        room.enemies = close;
-        if (!room.count) return 0;
-        /* an approach's battle: RE play's director picks who is in it (the one that reached her and
-         * the others in view) and runs it from here (docs/RE_PLAY_BATTLES.md, phases 4-5) */
-        s.directed = 0, s.dead_slots = 0, s.reported_dead = 0;
-        memset(s_cue, 0, sizeof s_cue);
-        if ((s.automatic == PE_PROXIMITY_FIGHT || s.automatic == PE_SCRIPTED_FIGHT) && pe_director(api)) {
-            uint8_t slots[PE_TRIP_FOES_MAX];
-            if (api->battle_settings) api->battle_settings(s_grace_seconds, s_grace_distance, s_grace_halve);
-            const int n = api->battle_begin(close[0].slot, slots, PE_TRIP_FOES_MAX);
-            int kept = 0;
-            for (int i = 0; i < n; i++)
-                for (int k = 0; k < all_count; k++)
-                    if (all[k].slot == slots[i]) { close[kept++] = all[k]; break; }
-            if (kept) room.count = kept, s.directed = 1;
-        }
-        at_aya = 1;
-        s.room_x = x, s.room_z = z, s.room_pos_known = 1;
-    }
-    pe_enemy_battle_begin_roster();
-    PeRoomPacks packs = {.build = pe_service_get(PE_ENEMY_BUILD_SERVICE, PE_ENEMY_BUILD_SERVICE_VERSION), .play = api};
-    if (api->struct_size >= offsetof(PeRePlayApi, enemy_room_move) && api->enemy_archive) packs.archive = api->enemy_archive();
-    const int count = pe_trip_arm(&s_trip, &room, pe_add_room_pack, &packs);
-    if (!s.automatic && count == PE_RE_BATTLE_MAX_FOES &&
-        api->struct_size >= offsetof(PeRePlayApi, encounter_position) + sizeof api->encounter_position &&
-        api->encounter_position && !api->encounter_position(&x, &z, &floor)) {
-        at_aya = 1;
-        s.room_x = x, s.room_z = z, s.room_pos_known = 1;
-    }
-    for (int i = 0; i < count; ++i) pe_enemy_battle_set_room_slot(i, s_trip.slot[i]);
-    pe_battle_paces(api);
-    s_battle_pack_count = 0;
-    for (int i = 0; i < packs.count && i < PE_TRIP_FOES_MAX; i++, s_battle_pack_count++) {
-        snprintf(s_battle_packs[i].asset, sizeof s_battle_packs[i].asset, "%s", packs.assets[i]);
-        snprintf(s_battle_packs[i].pack, sizeof s_battle_packs[i].pack, "%s", packs.packs[i]);
-    }
-    /* the battle opens with each enemy where it stood beside Aya in the room, as the battle's
-     * backdrop draws the room around her */
-    const double units = at_aya && api->struct_size >= offsetof(PeRePlayApi, units_per_pe_unit) +
-                         sizeof api->units_per_pe_unit && api->units_per_pe_unit ? api->units_per_pe_unit() : 0;
-    for (int i = 0; units > 0 && i < count; ++i)
-        for (int k = 0; k < room.count; ++k)
-            if (room.enemies[k].slot == s_trip.slot[i]) {
-                pe_enemy_battle_set_start(i, (room.enemies[k].x - x) / units, (room.enemies[k].z - z) / units);
-                break;
-            }
-    if (count && !strcmp(room.game, "re2")) {
-        /* Consulted bio2-ds EM28.C: the first adult G uses move 5 to produce EM27 offspring. */
-        for (int i = 0; i < room.count; ++i) {
-            const PeReEnemyPlacement *e = &room.enemies[i];
-            if (e->kind != 0x28 || e->behaviour != 0) continue;
-            for (int parent = 0; parent < count; ++parent)
-                if (s_trip.slot[parent] == e->slot) pe_enemy_battle_arm_summon(parent, "re2:enemy/em27", 5);
-        }
-    }
-    if (count && s.automatic == PE_SCRIPTED_FIGHT) {
-        if (s_approach.effect == PE_RE_BOSS_CANISTER) pe_enemy_battle_arm_canister();
-        if (s_approach.effect == PE_RE_BOSS_LAUNCHER) pe_enemy_battle_arm_launcher();
-    }
-    if (!count && !s.automatic) pe_enemy_battle_arm(s_enemy, s_enemy_count + 1, s_room_enemies == 1);
-    return count;
-}
-
 static void pe_leave(void) {
     const PeFight *f = &k_fights[s.fight];
     if (!pe_field_ready()) return;
@@ -671,23 +294,6 @@ static void pe_leave(void) {
         pe_end_trip();
         pe_toast("Fights: turn off Combat > No random battles first");
         return;
-    }
-    const PeRePlayApi *api = pe_imported_room_api();
-    if (s.automatic && (!api || !pe_room_creature(api))) {
-        if (s.automatic == PE_SCRIPTED_FIGHT) s_approach.retry = 180;
-        pe_end_trip();
-        return;
-    }
-    if (api) {
-        if (!s.preview && !s.automatic) pe_room_creature(api);
-        const int paused = api->pause_for_battle();
-        if (paused < 0) {
-            pe_finish("the imported room is busy");
-            pe_end_trip();
-            if (!s.automatic) pe_toast("Fights: finish the current room action, then try again");
-            return;
-        }
-        s.imported_room_paused = paused > 0;
     }
     memcpy(s.vars, g_ScriptVariableBank, sizeof s.vars);
     s.origin = (unsigned)g_SceneDispatchToken;
@@ -698,21 +304,6 @@ static void pe_leave(void) {
     s.same_room = s.target == s.origin;
     s.frames = s.travel = 0;
     s.saw_enemies = 0;
-    const int full_imported_roster = s.imported_room_paused && s.room_pos_known &&
-                                     s_trip.armed && s_trip.count == PE_RE_BATTLE_MAX_FOES;
-    if (s.automatic || full_imported_roster) {   /* an imported room's encounter starts in place */
-        s.same_room = 1;
-        s.here = 1, s.move_lock = g_FieldMoveLock & 1;
-        pe_anchor_battle(api);
-        if (pe_enemy_battle_start_here(PE_HERE_MODE)) {
-            pe_finish("the battle couldn't start here");
-            pe_end_trip();
-            return;
-        }
-        s.state = PE_HERE;
-        pe_log("cheat_fight_picker", "start here fight=%d from=%08X", s.fight, s.origin);
-        return;
-    }
     g_ScriptVariableBank[PE_VAR_STORY] = k_areas[f->area].story;
     s.state = PE_ARRIVE;
     if (!s.same_room) pe_transfer(s.target);   /* the transfer never finishes into its own room */
@@ -748,20 +339,6 @@ static void pe_step(void) {
         if (!pe_field_ready() || (unsigned)g_SceneDispatchToken != s.target) { s.frames = 0; break; }
         if (++s.frames >= PE_SETTLE_FRAMES) pe_arrived();
         break;
-    case PE_HERE: {
-        const int step = pe_in_battle() ? 1 : pe_enemy_battle_here_step();
-        if (step < 0) {
-            pe_finish("the battle didn't start here");
-            pe_go_home();
-            break;
-        }
-        if (step && pe_in_battle()) { s.state = PE_FIGHT; s.frames = 0; break; }
-        if (++s.frames > PE_START_FRAMES) {
-            pe_finish("the fight didn't start");
-            pe_go_home();
-        }
-        break;
-    }
     case PE_WAIT_BATTLE:
         if (pe_in_battle()) { s.state = PE_FIGHT; s.frames = 0; break; }
         if (++s.frames > PE_START_FRAMES) {
@@ -773,40 +350,6 @@ static void pe_step(void) {
     case PE_FIGHT:
         if (pe_in_battle()) break;
         pe_finish(s.live_enemies ? "ran away" : "won");
-        if (s.automatic && s.live_enemies) {
-            if (!s.directed) s_approach.retry = 180;   /* a directed battle's survivors get their own grace (D18) */
-            s_approach.latched = 0;
-        }
-        if (s.automatic == PE_PROXIMITY_FIGHT) s_approach.won = !s.live_enemies;
-        if (s.directed) {
-            const PeRePlayApi *api = pe_imported_room_api();
-            PeEnemyBattleFoe foes[PE_TRIP_FOES_MAX];
-            const int nf = pe_enemy_battle_foe_slots(foes, PE_TRIP_FOES_MAX);
-            for (int i = 0; i < nf; i++) {
-                const unsigned slot = (unsigned)foes[i].room_slot;
-                if (slot >= 32) continue;
-                if (!s.live_enemies || foes[i].alive == 0 || foes[i].alive == -2) s.dead_slots |= 1u << slot;
-                if (api && api->battle_foe_died && (s.dead_slots & (1u << slot)))
-                    api->battle_foe_died((uint8_t)slot);
-            }
-            unsigned mask = 0, survivors = 0;
-            int beaten = 0;
-            for (int t = 0; t < s_trip.count; t++) {
-                const unsigned slot = 1u << s_trip.slot[t];
-                if (s.dead_slots & slot) mask |= 1u << t, beaten++;
-                else survivors |= slot;
-            }
-            if (s.live_enemies) pe_mod_log(MOD_ID, "battle: escape survivor slots 0x%04x", survivors);
-            pe_trip_defeated(&s_trip, mask);
-            if (api && api->battle_end) api->battle_end(s.live_enemies > 0);
-            pe_mod_log(MOD_ID, "battle: end %s, %d of %d in it beaten", s.live_enemies ? "escaped" : "won",
-                       beaten, s_trip.count);
-        } else {
-            pe_trip_defeated(&s_trip, s.automatic || !s.live_enemies ? pe_enemy_battle_defeated_mask() : 0);
-        }
-        s_trip.canister_detonated = s.automatic == PE_SCRIPTED_FIGHT && s_approach.effect == PE_RE_BOSS_CANISTER &&
-                                    pe_enemy_battle_canister_detonated();
-        s_trip_wait = 1800;                                /* the trip back, a door: half a minute at most */
         s.state = PE_AFTER;
         s.frames = 0;
         break;
@@ -827,72 +370,15 @@ static void pe_step(void) {
     }
 }
 
-static void pe_begin_fight(int f, int preview, int automatic);
-
-static void pe_check_approach(void) {
-    if (s.state != PE_IDLE || s_trip.armed || !pe_field_ready() ||
-        (g_ScriptVariableBank[PE_VAR_BATTLE_FLAGS] & PE_SKIP_BATTLES)) return;
-    const PeRePlayApi *api = pe_imported_room_api();
-    if (!api || api->struct_size < offsetof(PeRePlayApi, encounter_reachable) || !api->encounter_position) return;
-    PeReRoomEvent room = {sizeof room};
-    if (api->room(&room)) return;
-    const int enabled = pe_re2_opening_street(room.stage, room.room) ? s_street_encounters :
-                        room.stage == 1 ? s_rpd_encounters : s_re2_encounters;
-    if (strcmp(room.game, "re2") || !enabled) {
-        s_approach.latched = 0;
-        return;
-    }
-    double x, z;
-    int floor;
-    if (api->encounter_position(&x, &z, &floor)) return;
-    const int same_room = room.stage == s_approach.stage && room.room == s_approach.room;
-    if (!same_room) s_approach.retry = 0;
-    PeReEnemyPlacement close[PE_TRIP_FOES_MAX];
-    const int scripted = pe_trip_select_boss(api, &room, close);
-    if (s_approach.retry > 0) { s_approach.retry--; return; }
-    if (s_approach.latched) {
-        const double dx = x - s_approach.x, dz = z - s_approach.z;
-        int anchor_alive = 0;
-        for (int i = 0; i < room.count; i++) anchor_alive |= room.enemies[i].slot == s_approach.slot;
-        if (!scripted && same_room && floor == s_approach.floor && (!s_approach.won || anchor_alive) &&
-            dx * dx + dz * dz < PE_TRIP_APPROACH_REARM * PE_TRIP_APPROACH_REARM) return;
-        s_approach.latched = 0;
-    }
-    if (!scripted && api->struct_size >= sizeof *api && api->advance_enemies)
-        api->advance_enemies(x, z, floor);
-    if (!scripted && !pe_available_approach(api, &room, x, z, floor, close)) return;
-    const int effect = scripted && api->struct_size >= offsetof(PeRePlayApi, defeated_by_canister) && api->prepare_boss ?
-        api->prepare_boss(close[0].slot) : PE_RE_BOSS_STANDARD;
-    if (effect == PE_RE_BOSS_WAIT) return;
-    s_approach.stage = room.stage, s_approach.room = room.room, s_approach.floor = floor;
-    s_approach.x = close[0].x, s_approach.z = close[0].z;
-    s_approach.slot = close[0].slot, s_approach.won = 0, s_approach.latched = !scripted;
-    s_approach.effect = effect;
-    pe_begin_fight(PE_APPROACH_FIGHT, 0, scripted ? PE_SCRIPTED_FIGHT : PE_PROXIMITY_FIGHT);
-    pe_mod_log(MOD_ID, "room %u-%02X: encounter with enemy slot %u at %d,%d",
-               (unsigned)room.stage + 1, (unsigned)room.room, close[0].slot, s_approach.x, s_approach.z);
-}
-
 static int pe_on_frame(void *ctx, void *user) {
     (void)ctx; (void)user;
     pe_step();
-    if (s_trip.armed && s.state == PE_IDLE) {             /* record defeats once the imported room is back */
-        const int beaten = pe_trip_report(&s_trip, pe_imported_room_api());
-        if (beaten > 0) {
-            pe_log("cheat_fight_picker", "imported room: %d selected placements beaten", beaten);
-            pe_toast(beaten == 1 ? "Fights: the room's enemy is beaten" : "Fights: the room's enemies are beaten");
-        } else if (!beaten && --s_trip_wait <= 0) {
-            s_trip.armed = 0;
-        }
-    }
-    pe_check_approach();
     return 0;
 }
 
 static int pe_on_battle(void *ctx, void *user) {
     (void)ctx; (void)user;
     if (s.state == PE_FIGHT) {
-        if (s.directed && pe_enemy_battle_joined()) pe_direct_battle(pe_imported_room_api());
         int live = pe_live_enemies();
         if (live) s.saw_enemies = 1;
         if (s.saw_enemies) s.live_enemies = live;
@@ -922,9 +408,6 @@ static int pe_on_drawn(void *ctx, void *user) {
 
 static int pe_on_new_game(void *ctx, void *user) {
     (void)ctx; (void)user;
-    s_trip.armed = 0;
-    s_approach.latched = 0;
-    s_approach.retry = 0;
     pe_end_trip();
     return 0;
 }
@@ -936,13 +419,9 @@ static int pe_ready_fight(void) {
     return f;
 }
 
-static void pe_begin_fight(int f, int preview, int automatic) {
+static void pe_begin_fight(int f) {
     s.fight = f;
-    s.room_pos_known = 0;
     s.live_enemies = 0;
-    s.preview = preview;
-    s.automatic = automatic;
-    s_trip.armed = 0;
     s.state = PE_LEAVE;   /* on the next free field frame, once the panel closes */
 }
 
@@ -950,7 +429,7 @@ static void pe_start(void) {
     const int f = pe_ready_fight();
     if (f < 0) return;
     pe_enemy_battle_arm(s_enemy, s_enemy_count + 1, s_room_enemies == 1);
-    pe_begin_fight(f, 0, 0);
+    pe_begin_fight(f);
 }
 
 static void pe_start_plant_test(void) {
@@ -958,7 +437,7 @@ static void pe_start_plant_test(void) {
         if (k_fights[i].map == 85 && k_fights[i].spot == 0) {
             if (pe_ready_fight() < 0) return;
             pe_enemy_battle_arm(0, 1, 0);
-            pe_begin_fight(i, 0, 0);
+            pe_begin_fight(i);
             return;
         }
     }
@@ -1090,7 +569,7 @@ static void pe_edit_preview(void) {
         return;
     }
     pe_mod_log(MOD_ID, "previewing %s source move %d", s_edit.asset, move);
-    pe_begin_fight(f, 1, 0);
+    pe_begin_fight(f);
     pe_mod_panel_close();
 }
 
@@ -1157,9 +636,7 @@ static int enemy_import_init(void) {
     pe_hook_add(PE_HOOK_SAVE_READ, pe_on_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME_DRAWN, pe_on_drawn, NULL, PE_PRIORITY_NORMAL, MOD_ID);
 
-    static const char *const settings[] = { "Area", "Fight", "Imported enemy", "How many", "Room's enemies",
-        "RE2 street encounters", "RE2 RPD encounters", "RE2 other encounters", "Reinforcement sound",
-        "Escape grace (seconds)", "Escape grace distance", "Halve grace on repeat escapes" };
+    static const char *const settings[] = { "Area", "Fight", "Imported enemy", "How many", "Room's enemies" };
     for (unsigned i = 0; i < sizeof settings / sizeof settings[0]; ++i) {
         char key[96], legacy[96];
         snprintf(key, sizeof key, PE_FIGHTS_MENU "/%s", settings[i]);
@@ -1180,23 +657,6 @@ static int enemy_import_init(void) {
                             k_counts, 3);
     pe_menu_register_choice(0, "Room's enemies", "Whether the room's own enemies fight too, or are sent "
                             "away so the imported enemy fights alone.", &s_room_enemies, k_room_enemies, 2);
-    pe_menu_register_toggle(0, "RE2 street encounters", "Approaching zombies in RE2's opening street starts a fight.",
-                            &s_street_encounters, NULL);
-    pe_menu_register_toggle(0, "RE2 RPD encounters", "Approaching active enemies in the police station starts a fight.",
-                            &s_rpd_encounters, NULL);
-    pe_menu_register_toggle(0, "RE2 other encounters", "Enable encounters in the rest of RE2, including supported story fights.",
-                            &s_re2_encounters, NULL);
-    pe_menu_register_toggle(0, "Reinforcement sound",
-                            "Play a sound when a new enemy joins an imported battle.", &s_join_sound, NULL);
-    pe_menu_register_int(0, "Escape grace (seconds)",
-                         "After an escape, the enemies left can't start a fight again for this long.",
-                         &s_grace_seconds, 0, 30, 1);
-    pe_menu_register_int(0, "Escape grace distance",
-                         "Or until Aya is this far from them (room units), whichever comes first.",
-                         &s_grace_distance, 0, 20000, 500);
-    pe_menu_register_toggle(0, "Halve grace on repeat escapes",
-                            "Each further escape from the same enemies halves their grace.",
-                            &s_grace_halve, NULL);
     pe_menu_register_action(0, "Start fight",
                             "Takes Aya to the fight (once the panel closes) and back afterwards. The story "
                             "is set to the fight's point for the trip.",

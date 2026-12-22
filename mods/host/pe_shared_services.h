@@ -9,8 +9,7 @@
  *   "assets"      v1  the host's catalog preview (PE1: pe_assets)
  *   "audio"       v1  the host's sound and song playback (PE1: pe_assets)
  *   "enemy_build" v1  pe_import: an imported enemy model built into an enemy pack now
- *   "texture_memory" v1 the host's room for model textures: pe_tex_api.h
- *   (re_field_audio.h: "field_audio", the host's positional sound for RE rooms) */
+ *   "texture_memory" v1 the host's room for model textures: pe_tex_api.h */
 
 #include <stddef.h>
 #include <stdint.h>

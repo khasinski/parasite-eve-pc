@@ -23,7 +23,7 @@
 #if PE_IMPORT_WORLD
 #include "pe_imp_logic.h"
 #include "pe_imp_pictures.h"
-#else                                  /* a build without RE-Play stores none of these types */
+#else                                  /* a build without PE_IMPORT_WORLD stores none of these types */
 #define PE_IMP_ROOMLOGIC_VERSION 0
 #define PE_IMP_DOORSCENE_VERSION 0
 #define PE_IMP_ITEMTABLE_VERSION 0

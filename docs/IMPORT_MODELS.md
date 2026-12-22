@@ -113,11 +113,7 @@ int pe_imp_fit_deny(const char *asset_id, unsigned uses, const char *reason);   
 Consumers:
 - The costume target (`pe_wardrobe/pe_skin_target.c`) fits for `PE_IMP_USE_COSTUME`. It uses the
   rig registered for the asset's id, else the game's human rig (`pe_imp_rig_for_game`) when the fit
-  finds a person; that brings RE2's people among its enemies to the Wardrobe. F1 > Import > Build by
-  hand only lists models with a registered rig, so `pe_src_re2` registers RE2's human rig for each
-  of those people's ids (`enemy/em40` to `enemy/em5a`, not the one-bone `em4b`) and names them in its
-  naming table (ids kept). Kendo (`em48`), Chief Irons (`em40`) and Marvin (`em4a`) are built
-  automatically, as are Ada and Sherry (`player/ada`, `player/sherry`) and RE1's Rebecca.
+  finds a person; that brings RE2's people among its enemies to the Wardrobe.
 - The enemy target (`pe_enemy_import/pe_enemy_target.c`) fits for `PE_IMP_USE_ENEMY`.
 
 Consumers keep their own last checks (as `texture_fits` in the costume builder) and don't trust the
@@ -139,8 +135,7 @@ Repacked for the first time:
 - RE2 `pl0a`, `pl0d` and `pl0d`'s weapons;
 - the RE2 people em40 (Irons), em44/em46 (Ben), em4a (Marvin) and em59/em5a (Claire and Leon outfits).
 
-The costume builder repacks them (below). Marvin and Chief Irons are built through the repack by the
-automatic import (mod-import-flow); before that, only Marvin had been, in the
+The costume builder repacks them (below). Only Marvin has been built through the repack so far, in the
 skin-build test; the others pass the fit and should repack the same way.
 
 Still refused:
@@ -202,10 +197,10 @@ A screen that only shows a model (no wearing, no fighting) doesn't need a builde
   part per hand. Shared code asks `pe_imp_weapon_info` and never names a game.
   A GRIPPED weapon also says where the middle of its handle is (`grip`) and how far its barrel points
   below -Z (`droop`), so another character can hold it.
-- A game that models the hand and the weapon as one part (RE1, RE2, RE3) has its reader take the weapon
-  out with `pe_imp_weapon_take_emit` (pe_imp_weapon_take.c), given which way that game's hands close:
-  `<game>:weapon/<name>` stays the player holding it, `<game>:weapon/<name>/held` is the weapon alone.
-  RE3 is untested: no disc was at hand.
+- A game that models the hand and the weapon as one part (RE1, RE2, RE3: part 14, 11 and 11) registers
+  that part without GRIPPED: the weapon can be looked at, not held. To make one holdable, its reader takes
+  the weapon out with `pe_imp_weapon_take_emit` (pe_imp_weapon_take.c), given which way that game's hands
+  close: `<game>:weapon/<name>` stays the player holding it, `<game>:weapon/<name>/held` is the weapon alone.
 - Parasite Eve's side of holding one is `pe_wardrobe/adapters/pe1/pe1_weapon_fit.c`: for each of her 8
   kinds of weapon, where the points go in her fist, and how big. Worn, jointed and paired weapons are
   refused with the reason. `test-mod-weapon-hold` draws every look in her own battle poses.

@@ -12,7 +12,7 @@ static int init(void)
         pe_imp_add_rig("ff7", "battle/", &g_ff7_human_rig) || pe_imp_add_rig("ff7", "field/", &g_ff7_human_rig))
         return 1;
 #if PE_IMPORT_WORLD
-    if (pe_src_ff7_world_init()) return 1;   /* music: RE-Play only (world/) */
+    if (pe_src_ff7_world_init()) return 1;   /* music: the world layer (world/) */
 #endif
     return 0;
 }

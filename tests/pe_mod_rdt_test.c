@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "re_encounter_rooms.h"
 #include "pe_imp.h"
 #include "pe_imp_world.h"
 #include "pe_imp_internal.h"
@@ -24,7 +23,6 @@ extern const PeImpReader g_re1_item_icons_ps1, g_re2_item_pictures_ps1, g_re3_it
 void MdecDiag_ExpandDecoderTable(void *buffer);   /* the game's, linked in */
 extern const PeImpReader g_re2_objects_ps1, g_re3_objects_ps1, g_re1_objects_ps1, g_re1_file_text_ps1, g_re1_door_models_ps1,
     g_re2_door_models_ps1, g_re3_door_models_ps1, g_re1_room_anims_ps1, g_re1_maps_ps1;
-extern const PeImpReader g_re2_core_bank_ps1, g_re2_core_palette_ps1;
 extern const PeImpReader g_re2_core_effects_ps1, g_re2_effects_ps1, g_re3_effects_ps1, g_re3_core_effects_ps1, g_re1_core_effects_ps1, g_re1_room_effects_ps1;
 extern const PeImpReader g_re3_emd_ps1, g_re3_room_anims_ps1, g_re2_emd_ps1, g_re1_monsters_ps1, g_re1_person_moves_ps1, g_re1_weapon_moves_ps1, g_re1_weapons_ps1, g_re2_player_moves_ps1, g_re2_weapons_ps1, g_re3_player_moves_ps1, g_re3_weapons_ps1;
 extern const PeImpReader g_re1_files_ps1, g_re2_files_ps1, g_re3_files_ps1, g_re2_maps_ps1, g_re3_maps_ps1;
@@ -52,8 +50,6 @@ static void scan_room_anims(const char *cue, const char *game, const PeImpReader
     printf("%s room animations: %d from %u room files; %s has %u bones, %u moves, %u frames%s%s\n", game, anims, sc.files_read,
            first, an.bones, an.moves, frames, sc.refused ? ", refused: " : "", sc.refused ? sc.last_error : "");
     assert(!sc.refused && anims >= want && frames > 0);
-    if (!strcmp(game, "re2"))                              /* RE2's moves carry their travel (Spd_get) */
-        for (uint32_t m = 0; m < an.moves; m++) assert(!an.move[m].frames || an.move[m].speed);
     pe_imp_animation_free(&an);
 }
 
@@ -986,80 +982,6 @@ static void disc(const char *label, const char *cue, unsigned game) {
     else assert(bad * 100 < procs);
 }
 
-static void check_room_effects(void) {
-    uint8_t rdt[202] = {0};
-    put32(rdt + 8 + 18 * 4, 100);
-    put32(rdt + 8 + 19 * 4, 144);
-    put32(rdt + 8 + 20 * 4, 148);
-    put32(rdt + 8 + 21 * 4, 202);
-    memset(rdt + 100, 0xff, 8);
-    rdt[100] = 0x0d;
-    put16(rdt + 108, 2);
-    put16(rdt + 110, 1);
-    rdt[117] = 1, rdt[118] = 3, rdt[119] = 24;
-    put16(rdt + 120, -12);
-    rdt[125] = 1, rdt[126] = 0xff;
-    rdt[132] = 16, rdt[133] = 24, rdt[134] = 244, rdt[135] = 248;
-    put32(rdt + 144, 8);
-    put32(rdt + 148, 0x10);
-    put32(rdt + 152, 2);
-    put32(rdt + 156, 14);
-    put16(rdt + 164, 1);
-    put16(rdt + 166, 1);
-
-    PeImpRe2RoomEffect effect;
-    PeImpRe2EffectFrame frame;
-    PeImpRe2EffectSprite sprite;
-    assert(!pe_imp_re2_room_effect(rdt, sizeof rdt, 0x0d, &effect));
-    assert(effect.frame_count == 2 && effect.sprite_count == 1 && effect.tim_size == 22);
-    assert(!pe_imp_re2_effect_frame(&effect, 0, &frame));
-    assert(frame.time == 3 && frame.size == 24 && frame.origin_x == -12);
-    assert(!pe_imp_re2_effect_frame(&effect, 1, &frame) && frame.time == 0xff);
-    assert(pe_imp_re2_effect_frame(&effect, 2, &frame) == -1);
-    assert(!pe_imp_re2_effect_sprite(&effect, 0, &sprite));
-    assert(sprite.u == 16 && sprite.v == 24 && sprite.x == -12 && sprite.y == -8);
-    rdt[117] = 2;
-    assert(pe_imp_re2_effect_frame(&effect, 0, &frame) == -1);
-    assert(pe_imp_re2_room_effect(rdt, sizeof rdt, 0x0e, &effect) == -1);
-    assert(pe_imp_re2_room_effect(rdt, 190, 0x0d, &effect) == -1);
-    put32(rdt + 144, 0x7fffffff);
-    assert(pe_imp_re2_room_effect(rdt, sizeof rdt, 0x0d, &effect) == -1);
-}
-
-static void check_opening_effects(const char *store) {
-    const char *const rooms[] = {"re2:logic/100-0", "re2:logic/100-1"};
-    const unsigned effects[] = {0x0d, 0x0e};
-    for (unsigned i = 0; i < 2; i++) {
-        PeImpRoomLogic *room = NULL;
-        char why[200];
-        assert(!pe_imp_catalog_roomlogic(store, rooms[i], &room, why, sizeof why));
-        uint32_t size;
-        const uint8_t *rdt = pe_imp_logic_section(room, PE_IMP_LOGIC_RDT0, NULL, &size);
-        for (unsigned j = 0; j < 2; j++) {
-            PeImpRe2RoomEffect effect;
-            assert(!pe_imp_re2_room_effect(rdt, size, effects[j], &effect));
-            unsigned width, height, drawable = 0;
-            uint8_t *rgba = pe_imp_tim_decode(effect.tim, effect.tim_size, &width, &height);
-            assert(rgba && width && height);
-            for (unsigned k = 0; k < effect.frame_count; k++) {
-                PeImpRe2EffectFrame frame;
-                assert(!pe_imp_re2_effect_frame(&effect, k, &frame));
-                if (!frame.time || frame.time == 0xff) continue;
-                drawable++;
-                for (unsigned n = 0; n < frame.sprite_count; n++) {
-                    PeImpRe2EffectSprite sprite;
-                    assert(!pe_imp_re2_effect_sprite(&effect, frame.first_sprite + n, &sprite));
-                    assert(sprite.u < width && sprite.v < height);
-                }
-            }
-            assert(drawable > 1);
-            printf("%s effect %02x: %u drawable frames, %ux%u TIM\n", rooms[i], effects[j], drawable, width, height);
-            free(rgba);
-        }
-        free(room);
-    }
-}
-
 typedef struct {
     const uint8_t *rdt;
     uint32_t size;
@@ -1067,169 +989,11 @@ typedef struct {
     unsigned *counts;
 } EffectAudit;
 
-static void audit_effect(void *ctx, uint32_t proc, uint32_t at, const uint8_t *ins, uint32_t size) {
-    (void)proc;
-    (void)size;
-    EffectAudit *audit = ctx;
-    const unsigned opcode = ins[0];
-    const char *gap = NULL;
-    switch (opcode) {
-    case 0x3a: case 0x64: {
-        PeImpRe2RoomEffect effect;
-        if (ins[4] > 4) gap = "attachment matrix";
-        else if (pe_imp_re2_room_effect(audit->rdt, audit->size, ins[2], &effect)) gap = "no local effect data";
-        else if (effect.tim[4] != 8) gap = "texture format";
-        else if (ins[3] & 7) gap = "effect-specific behavior";
-        break;
-    }
-    case 0x4c: case 0x65: break;
-    case 0x52: gap = "effect control"; break;
-    case 0x54: case 0x75: gap = "two-point 3D effect"; break;
-    case 0x82: gap = "effect task"; break;
-    default: return;
-    }
-    audit->counts[opcode]++;
-    if (gap) printf("%s +0x%x opcode %02x: %s\n", audit->room, at, opcode, gap);
-}
-
-static void audit_room_effects(const char *store) {
-    PeImpAsset *assets = NULL;
-    const int n = pe_imp_catalog_assets(store, "re2", &assets);
-    assert(n > 0);
-    unsigned counts[256] = {0}, rooms = 0;
-    for (int i = 0; i < n; i++) {
-        if (strncmp(assets[i].id, "re2:logic/", 10)) continue;
-        PeImpRoomLogic *room = NULL;
-        char why[200];
-        if (pe_imp_catalog_roomlogic(store, assets[i].id, &room, why, sizeof why)) {
-            printf("%s: %s\n", assets[i].id, why);
-            continue;
-        }
-        EffectAudit audit = {.room = assets[i].id, .counts = counts};
-        audit.rdt = pe_imp_logic_section(room, PE_IMP_LOGIC_RDT0, NULL, &audit.size);
-        uint32_t unreadable = 0;
-        if (pe_imp_scd_walk(PE_IMP_RE2, audit.rdt, audit.size, audit_effect, &audit, &unreadable) < 0 || unreadable)
-            printf("%s: incomplete script scan\n", assets[i].id);
-        rooms++;
-        free(room);
-    }
-    free(assets);
-    printf("Room-effect audit: %u imported room scripts\n", rooms);
-    for (unsigned op = 0; op < 256; op++)
-        if (counts[op]) printf("  opcode %02x: %u cues\n", op, counts[op]);
-    assert(rooms);
-}
-
 typedef struct {
     unsigned placements[256][64], commands[256];
     uint32_t proc;
     int enemy_selected;
 } EnemyAudit;
-
-static void audit_enemy_placement(void *ctx, uint32_t proc, uint32_t at, const uint8_t *ins, uint32_t size) {
-    (void)at;
-    EnemyAudit *audit = ctx;
-    if (proc != audit->proc) {
-        audit->proc = proc;
-        audit->enemy_selected = 0;
-    }
-    const unsigned opcode = ins[0];
-    if (opcode == 0x44 && size == 22) audit->placements[ins[3]][ins[4] & 0x3f]++;
-    if (opcode == 0x2e && size >= 3) audit->enemy_selected = ins[1] == 3;
-    /* Actor commands under a local WORK_SET, plus dedicated enemy commands.
-     * Static scan only. It does not follow branches or inherited work from callers. */
-    if (((opcode == 0x3f || opcode == 0x41 || opcode == 0x43) && audit->enemy_selected) ||
-        opcode == 0x85 || opcode == 0x8e) audit->commands[opcode]++;
-}
-
-static void audit_room_enemies(const char *store) {
-    static EnemyAudit audit;
-    PeImpAsset *assets = NULL;
-    const int n = pe_imp_catalog_assets(store, "re2", &assets);
-    assert(n > 0);
-    unsigned rooms = 0, total = 0, missing = 0;
-    for (int i = 0; i < n; i++) {
-        if (strncmp(assets[i].id, "re2:logic/", 10)) continue;
-        PeImpRoomLogic *room = NULL;
-        char why[200];
-        if (pe_imp_catalog_roomlogic(store, assets[i].id, &room, why, sizeof why)) {
-            printf("%s: %s\n", assets[i].id, why);
-            continue;
-        }
-        uint32_t size = 0, unreadable = 0;
-        const uint8_t *rdt = pe_imp_logic_section(room, PE_IMP_LOGIC_RDT0, NULL, &size);
-        audit.proc = UINT32_MAX;
-        if (pe_imp_scd_walk(PE_IMP_RE2, rdt, size, audit_enemy_placement, &audit, &unreadable) < 0 || unreadable)
-            printf("%s: incomplete script scan\n", assets[i].id);
-        rooms++;
-        free(room);
-    }
-    free(assets);
-    for (unsigned kind = 0; kind < 256; kind++) {
-        const int pursuit_family = pe_re2_ground_pursuit_kind(kind);
-        for (unsigned type = 0; type < 64; type++) {
-            const unsigned count = audit.placements[kind][type];
-            if (!count) continue;
-            total += count;
-            if (!pursuit_family) missing += count;
-            printf("EM%02X type %02X: %u placements%s\n", kind, type, count,
-                   pursuit_family ? "" : " (no field pursuit handler)");
-        }
-    }
-    printf("Enemy audit: %u imported room scripts, %u placement cues, %u outside pursuit families\n",
-           rooms, total, missing);
-    for (unsigned opcode = 0; opcode < 256; opcode++)
-        if (audit.commands[opcode]) printf("  unhandled enemy opcode %02X: %u static cues\n", opcode, audit.commands[opcode]);
-    assert(rooms && total);
-}
-
-static void check_core_effects(const char *cue) {
-    static const char *const paths[] = {
-        "COMMON/DATA/CORE00.ESP", "COMMON/DATA/CORE01.TIM", "COMMON/DATA/TEX.TIM"
-    };
-    char why[160];
-    PeImpDisc *disc = pe_imp_disc_open(cue, why, sizeof why);
-    assert(disc != NULL);
-    if (!disc) return;
-    uint8_t *data[3] = {0};
-    uint32_t bytes[3] = {0};
-    for (int i = 0; i < 3; i++) {
-        const int index = pe_imp_disc_find(disc, paths[i]);
-        assert(index >= 0 && !pe_imp_disc_read(disc, index, &data[i], &bytes[i], why, sizeof why));
-    }
-    static const char store[] = "pe-rdt-test/core-effects";
-    PeImpScan scan;
-    PeImpRoomLogic *bank = NULL, *palettes = NULL;
-    pe_imp_registry_reset();
-    assert(!pe_imp_add_reader(&g_re2_core_bank_ps1));
-    assert(!pe_imp_add_reader(&g_re2_core_palette_ps1));
-    assert(!pe_imp_scan(store, cue, "re2", &scan) && !scan.refused);
-    assert(!pe_imp_catalog_pictures(store, "re2:effects/core-bank", &bank, why, sizeof why));
-    assert(!pe_imp_catalog_pictures(store, "re2:effects/core-palette", &palettes, why, sizeof why));
-
-    for (unsigned id = 0; id < 8; id++) {
-        PeImpRe2CoreEffect effect, stored;
-        assert(!pe_imp_re2_core_effect(data[0], bytes[0], data[1], bytes[1], data[2], bytes[2], id, 0, &effect));
-        assert(!pe_imp_re2_core_bank_effect(bank, palettes, id, 0, &stored));
-        assert(stored.sequence.frame_count == effect.sequence.frame_count);
-        assert(!memcmp(stored.palette, effect.palette, 32));
-        assert(!memcmp(stored.page, effect.page, 128));
-        PeImpRe2EffectFrame frame;
-        PeImpRe2EffectSprite sprite;
-        assert(!pe_imp_re2_effect_frame(&effect.sequence, 0, &frame) && frame.time > 0);
-        assert(!pe_imp_re2_effect_sprite(&effect.sequence, 0, &sprite));
-        assert(effect.page == data[1] || effect.page == data[1] + 128);
-        int has_colour = 0;
-        for (int i = 0; i < 32; i++) has_colour |= effect.palette[i];
-        assert(has_colour);
-    }
-    PeImpRe2CoreEffect missing;
-    assert(pe_imp_re2_core_effect(data[0], bytes[0], data[1], bytes[1], data[2], bytes[2], 8, 0, &missing) < 0);
-    free(bank);
-    free(palettes);
-    for (int i = 0; i < 3; i++) free(data[i]);
-    pe_imp_disc_close(disc);
-}
 
 int main(void) {
     pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
@@ -1239,15 +1003,7 @@ int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     made_up();
     wrapped_offsets();
-    check_room_effects();
-    const char *store = getenv("PE_TEST_RE2_STORE");
-    if (store && *store) {
-        check_opening_effects(store);
-        if (getenv("PE_TEST_RE2_EFFECT_AUDIT")) audit_room_effects(store);
-        if (getenv("PE_TEST_RE2_ENEMY_AUDIT")) audit_room_enemies(store);
-    }
     const char *re1 = getenv("PE_TEST_RE1_DISC"), *re2 = getenv("PE_TEST_RE2_DISC"), *re3 = getenv("PE_TEST_RE3_DISC");
-    if (re2 && *re2) check_core_effects(re2);
     if (re1 && *re1) disc("RE1", re1, PE_IMP_RE1), scan_doors("RE1", re1, "re1", &g_re1_door_ps1, 0),
                      scan_items("RE1", re1, "re1", &g_re1_items_ps1, 2, "Beretta", 76),
                      movie("RE1", re1, "PSXUSA/ZMOVIE/OJ.STR"),

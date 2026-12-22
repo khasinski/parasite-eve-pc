@@ -19,7 +19,7 @@ static int init(void) {
         return 1;
     }
 #if PE_IMPORT_WORLD
-    if (pe_src_dc1_world_init()) return 1;   /* rooms, audio, movies: RE-Play only (world/) */
+    if (pe_src_dc1_world_init()) return 1;   /* rooms, audio, movies: the world layer (world/) */
 #endif
     return 0;
 }

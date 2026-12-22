@@ -103,7 +103,7 @@ static uint32_t read_pri(Bytes pri, int re1, PeImpRoomView *view) {
             if (!w || !h || w > ROOM_WIDTH || h > 256) return 0;
             if (view) view->masks[count] = (PeImpRoomMask){
                 signed16(le16(group + 4)) + p[2], signed16(le16(group + 6)) + p[3],
-                p[0], p[1], (uint16_t)w, (uint16_t)h, (uint16_t)le16(p + 4), (uint16_t)(groups - g)
+                p[0], p[1], (uint16_t)w, (uint16_t)h, (uint16_t)le16(p + 4)
             };
             count++;
             pos += stride;
@@ -269,10 +269,6 @@ static int room_data(const PeImpImageSet *set, uint32_t frame, Bytes *data, Byte
 }
 
 int pe_imp_re2_collision(const uint8_t *sca, uint32_t size, PeRe2RoomCollision *out) {
-    return pe_imp_re2_collision_floor(sca, size, 0, out);
-}
-
-static int collision(const uint8_t *sca, uint32_t size, unsigned floor, int all, PeRe2RoomCollision *out) {
     out->count = 0;
     if (!sca) return 1;
     /* The count includes the 16-byte header. The next RDT section may
@@ -283,22 +279,13 @@ static int collision(const uint8_t *sca, uint32_t size, unsigned floor, int all,
     for (uint32_t i = 1; i < count; i++) {
         const uint8_t *p = sca + i * 16;
         unsigned shape = le16(p + 8) & 15;
-        const uint32_t floors = le32(p + 12);
-        if (shape > 12 || (!all && (floor > 31 || !(floors & (1u << floor))))) continue;   /* this floor's */
+        if (!(le32(p + 12) & 1) || shape > 12) continue;
         int32_t x = signed16(le16(p)), z = signed16(le16(p + 2));
         out->entries[out->count++] = (PeRe2Collider){
-            x, z, x + (int32_t)le16(p + 4), z + (int32_t)le16(p + 6), (uint8_t)shape, (uint16_t)le16(p + 10), floors,
-            (uint16_t)le16(p + 8), (uint16_t)i
+            x, z, x + (int32_t)le16(p + 4), z + (int32_t)le16(p + 6), (uint8_t)shape
         };
     }
     return out->count ? 0 : 1;
-}
-
-int pe_imp_re2_collision_floor(const uint8_t *sca, uint32_t size, unsigned floor, PeRe2RoomCollision *out) {
-    return collision(sca, size, floor, 0, out);
-}
-int pe_imp_re2_collision_all(const uint8_t *sca, uint32_t size, PeRe2RoomCollision *out) {
-    return collision(sca, size, 0, 1, out);
 }
 
 int pe_imp_re2_image_collision(const PeImpImageSet *set, PeRe2RoomCollision *out) {
@@ -322,12 +309,10 @@ static int triangle_hit(const PeRe2Collider *c, double x, double z, double radiu
     return line >= -radius * hypot(w, h);
 }
 
-/* floor < 0: every entry, as decoded (pe_imp_re2_blocked); else that floor's walls */
-static int blocked(const PeRe2RoomCollision *room, int floor, double x, double z, double radius) {
+int pe_imp_re2_blocked(const PeRe2RoomCollision *room, double x, double z, double radius) {
     if (fabs(x) > 32000 || fabs(z) > 32000) return 1;
     for (unsigned i = 0; i < room->count; i++) {
         const PeRe2Collider *c = &room->entries[i];
-        if (floor >= 0 && (!(c->floors & (1u << floor)) || c->shape >= 11 || !(c->id & 0x8000))) continue;
         double dx = x - fmin(c->x1, fmax(c->x0, x));
         double dz = z - fmin(c->z1, fmax(c->z0, z));
         if (dx * dx + dz * dz > radius * radius) continue;
@@ -346,19 +331,8 @@ static int blocked(const PeRe2RoomCollision *room, int floor, double x, double z
     return 0;
 }
 
-int pe_imp_re2_blocked(const PeRe2RoomCollision *room, double x, double z, double radius) {
-    return blocked(room, -1, x, z, radius);
-}
-int pe_imp_re2_blocked_on(const PeRe2RoomCollision *room, unsigned floor, double x, double z, double radius) {
-    return blocked(room, floor > 31 ? 31 : (int)floor, x, z, radius);
-}
-
-void pe_imp_re2_collision_set_id(PeRe2RoomCollision *room, unsigned slot, unsigned id) {
-    for (unsigned i = 0; i < room->count; i++)
-        if (room->entries[i].slot == slot) room->entries[i].id = (uint16_t)((room->entries[i].id & 0x7F) | (id & 0xFF80));
-}
-
-static void slide(const PeRe2RoomCollision *room, int floor, double *x, double *z, double dx, double dz, double radius) {
+void pe_imp_re2_slide(const PeRe2RoomCollision *room, double *x, double *z,
+                      double dx, double dz, double radius) {
     double distance = hypot(dx, dz);
     if (!isfinite(distance) || distance > 64000 || radius < 1) return;
     /* Substeps check the swept path. Test each axis after a blocked diagonal
@@ -367,96 +341,14 @@ static void slide(const PeRe2RoomCollision *room, int floor, double *x, double *
     dx /= steps;
     dz /= steps;
     for (unsigned i = 0; i < steps; i++) {
-        if (!blocked(room, floor, *x + dx, *z + dz, radius)) {
+        if (!pe_imp_re2_blocked(room, *x + dx, *z + dz, radius)) {
             *x += dx;
             *z += dz;
         } else {
-            if (!blocked(room, floor, *x + dx, *z, radius)) *x += dx;
-            if (!blocked(room, floor, *x, *z + dz, radius)) *z += dz;
+            if (!pe_imp_re2_blocked(room, *x + dx, *z, radius)) *x += dx;
+            if (!pe_imp_re2_blocked(room, *x, *z + dz, radius)) *z += dz;
         }
     }
-}
-
-void pe_imp_re2_slide(const PeRe2RoomCollision *room, double *x, double *z, double dx, double dz, double radius) {
-    slide(room, -1, x, z, dx, dz, radius);
-}
-void pe_imp_re2_slide_on(const PeRe2RoomCollision *room, unsigned floor, double *x, double *z, double dx, double dz,
-                         double radius) {
-    slide(room, floor > 31 ? 31 : (int)floor, x, z, dx, dz, radius);
-}
-
-static int ground_span(const PeRe2RoomCollision *room, double x, double z, double *y,
-                       int *low, int *high) {
-    for (unsigned i = 0; i < room->count; i++) {
-        const PeRe2Collider *c = &room->entries[i];
-        if ((c->shape != 11 && c->shape != 12) || x < c->x0 || x > c->x1 || z < c->z0 || z > c->z1) continue;
-        /* the top: its floor level only (the steps field is a box's height, not a ramp's: SCA.C's
-         * ground walk sets High_y = level * -1800 for these) */
-        const double top = -(double)((c->type >> 6) & 0x1F) * PE_RE2_FLOOR_HEIGHT;
-        double bottom = top + PE_RE2_FLOOR_HEIGHT;                 /* a slope: one floor */
-        if (c->shape == 12) {                                      /* stairs: from their lowest floor */
-            uint32_t f = c->floors;
-            bottom = 0;
-            for (int k = 0; f && !(f & 1) && k < 31; k++, f >>= 1) bottom -= PE_RE2_FLOOR_HEIGHT;
-        }
-        const double w = c->x1 - c->x0, d = c->z1 - c->z0;
-        double t;                                                  /* 0 at the bottom end, 1 at the top */
-        switch ((c->type >> 4) & 3) {
-        case 0: t = w ? (x - c->x0) / w : 0; break;
-        case 1: t = w ? (c->x1 - x) / w : 0; break;
-        case 2: t = d ? (z - c->z0) / d : 0; break;
-        default: t = d ? (c->z1 - z) / d : 0; break;
-        }
-        *y = bottom + (top - bottom) * fmin(1, fmax(0, t));
-        *low = (int)lround(-bottom / PE_RE2_FLOOR_HEIGHT);
-        *high = (int)lround(-top / PE_RE2_FLOOR_HEIGHT);
-        if (*low < 0) *low = 0;
-        return 1;
-    }
-    return 0;
-}
-
-int pe_imp_re2_ground(const PeRe2RoomCollision *room, double x, double z, double *y) {
-    int low, high;
-    return ground_span(room, x, z, y, &low, &high);
-}
-
-static void walk_step(const PeRe2RoomCollision *room, int *floor, double *x, double *y,
-                      double *z, double dx, double dz, double radius) {
-    int low, high;
-    double here, ahead;
-    /* The floor under the visual height can still have a wall across the
-     * staircase. Switch early when moving toward the other landing, or
-     * recover a pose previously saved on the blocked side of that switch. */
-    if (ground_span(room, *x, *z, &here, &low, &high)) {
-        const int stuck = blocked(room, *floor, *x, *z, radius);
-        const int on_stairs = pe_imp_re2_ground(room, *x + dx, *z + dz, &ahead);
-        const int other = *floor == high ? low : high;
-        if (other != *floor && !blocked(room, other, *x, *z, radius) &&
-            (stuck || (on_stairs && (other > *floor ? ahead < here : ahead > here) &&
-                       blocked(room, *floor, *x + dx, *z + dz, radius) &&
-                       !blocked(room, other, *x + dx, *z + dz, radius))))
-            *floor = other;
-    }
-    pe_imp_re2_slide_on(room, (unsigned)*floor, x, z, dx, dz, radius);
-    if (ground_span(room, *x, *z, y, &low, &high)) {
-        int sampled = (int)lround(-*y / PE_RE2_FLOOR_HEIGHT);
-        if (sampled < 0) sampled = 0;
-        if (sampled != *floor && !blocked(room, sampled, *x, *z, radius)) *floor = sampled;
-    } else {
-        *y = -(double)*floor * PE_RE2_FLOOR_HEIGHT;
-    }
-}
-
-void pe_imp_re2_walk(const PeRe2RoomCollision *room, int *floor, double *x, double *y,
-                     double *z, double dx, double dz, double radius) {
-    const double distance = hypot(dx, dz);
-    if (!isfinite(distance) || distance > 64000 || radius < 1) return;
-    /* Sample the floor along the sweep too. A fast step can otherwise skip
-     * the short passable strip at the end of a stair entirely. */
-    const unsigned steps = (unsigned)fmax(1, ceil(distance / (radius * .25)));
-    for (unsigned i = 0; i < steps; i++)
-        walk_step(room, floor, x, y, z, dx / steps, dz / steps, radius);
 }
 
 int pe_imp_room_view(const PeImpImageSet *set, uint32_t frame, PeImpRoomView *view) {
@@ -543,7 +435,7 @@ static uint8_t expand_5(uint32_t channel) {
 }
 
 static int decode_foreground(const PeImpImageSet *set, uint32_t frame, const PeImpRoomView *view,
-                             uint8_t *rgba, uint16_t *depth, const uint8_t *groups) {
+                             uint8_t *rgba, uint16_t *depth) {
     Bytes data, pri, atlas;
     int rc = room_data(set, frame, &data, &pri, &atlas);
     if (rc) return rc;
@@ -566,7 +458,6 @@ static int decode_foreground(const PeImpImageSet *set, uint32_t frame, const PeI
     if (rgba) memset(rgba, 0, ROOM_WIDTH * ROOM_HEIGHT * 4);
     for (uint32_t i = 0; i < view->mask_count; i++) {
         const PeImpRoomMask *m = &view->masks[i];
-        if (groups && m->group < 128 && !(groups[m->group >> 3] & (1u << (m->group & 7)))) continue;
         for (uint32_t row = 0; row < m->height && m->v + row < tim.height; row++) {
             int64_t y = (int64_t)m->y + row;
             if (y < 0 || y >= ROOM_HEIGHT) continue;
@@ -593,17 +484,12 @@ static int decode_foreground(const PeImpImageSet *set, uint32_t frame, const PeI
 int pe_imp_room_foreground(const PeImpImageSet *set, uint32_t frame, const PeImpRoomView *view, uint8_t *rgba) {
     uint16_t *depth = malloc(ROOM_WIDTH * ROOM_HEIGHT * sizeof *depth);
     if (!depth) return -1;
-    int rc = decode_foreground(set, frame, view, rgba, depth, NULL);
+    int rc = decode_foreground(set, frame, view, rgba, depth);
     free(depth);
     return rc;
 }
 
-int pe_imp_room_foreground_depth_groups(const PeImpImageSet *set, uint32_t frame,
-                                        const PeImpRoomView *view, const uint8_t groups[16], uint16_t *depth) {
-    return decode_foreground(set, frame, view, NULL, depth, groups);
-}
-
 int pe_imp_room_foreground_depth(const PeImpImageSet *set, uint32_t frame,
                                  const PeImpRoomView *view, uint16_t *depth) {
-    return pe_imp_room_foreground_depth_groups(set, frame, view, NULL, depth);
+    return decode_foreground(set, frame, view, NULL, depth);
 }

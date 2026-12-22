@@ -1,14 +1,12 @@
 /* The automatic import end to end, without the page: the job the worker runs at start-up
  * (mods/pe_import/pe_import_job.c), then the Wardrobe adding the result while the game runs.
  *   start-up   pe_src_re1, pe_src_re2, pe_src_re3 and pe_src_dc1's own inits (games, readers,
- *              naming, rigs; Chris, Jill, Wesker, Forrest, Rebecca, Claire, Leon, Ada, Sherry, Kendo,
- *              Chief Irons, Marvin, Jill, Carlos and Regina automatic); the skins target as the
- *              Wardrobe registers it; packs/ empty
+ *              naming, rigs; Chris, Jill, Wesker, Forrest, Claire, Leon, Jill, Carlos and
+ *              Regina automatic); the skins target as the Wardrobe registers it; packs/ empty
  *   run        the folder holds RE2 disc 2: it is read, Claire built into
- *              <prefs>/packs/re2-local/characters/claire.re2, and Sherry, Kendo, Chief Irons and Marvin
- *              (on both discs) beside her; Leon and Ada reported as needing disc 1
- *   folder     the folder of all the games: RE1, RE2 disc 1, RE3 and Dino Crisis read; Chris, Jill,
- *              Rebecca (RE1), Leon, Ada, Jill (RE3), Carlos and Regina built
+ *              <prefs>/packs/re2-local/characters/claire.re2, Leon reported as needing disc 1
+ *   folder     the folder of all the games: RE1, RE2 disc 1, RE3 and Dino Crisis read; Chris, Jill
+ *              (RE1), Leon, Jill (RE3), Carlos and Regina built
  *   Wardrobe   pe_packs_add_new: Claire is a costume at once (key re2-local/claire.re2), no restart
  *   run again  nothing rebuilt (same source file, same builder), nothing new for the Wardrobe
  * Needs PE_TEST_DISC (Parasite Eve disc 1 .cue) and PE_TEST_RE2_DISC (RE2 disc 2 .cue); else 77.
@@ -142,7 +140,6 @@ static void test_enemy_preparation(PeImportJob *j) {
     assert(!pe_mod_pe_src_re2.init() && !pe_enemy_target_register());
     const PeImpTarget *target = pe_imp_target(0);
     assert(target->accepts("re2:enemy/em10-cdemd2"));
-    assert(!target->accepts("re2:enemy/em40") && !target->accepts("re2:enemy/em40-cdemd0"));
     j->nextra = 0;
     j->prepare_enemies = 1;
     pe_import_job_run(j);
@@ -179,140 +176,6 @@ static void test_enemy_preparation(PeImportJob *j) {
     }
     fclose(report);
     assert(edited_reported && complete_reported && scene_reported && j->enemies_partial == 1);
-}
-
-/* Use an already imported fixture and add just the new RE2 bank. */
-static void test_enemy_sounds(const char *store) {
-    char why[256], folder[1100], summary[180], re2_store[700];
-    const char *disc = getenv("PE_TEST_RE2_DISC");
-    assert(disc && *disc);
-    pe_imp_registry_reset();
-    assert(!pe_imp_add_reader(&g_re2_enemy_sound_ps1) && !pe_imp_add_reader(&g_re2_emd_ps1));
-    snprintf(re2_store, sizeof re2_store, "%s/store", s_dir);
-    PeImpScan scan;
-    assert(!pe_imp_scan(re2_store, disc, "re2", &scan));
-    assert(!scan.refused && scan.files_read + scan.skipped > 1);
-    for (unsigned bank = 0; bank < 72; bank++) {
-        char id[64];
-        PeImpSound *sample = NULL;
-        snprintf(id, sizeof id, "re2:sound/enemy%02u/wave01", bank);
-        if (pe_imp_catalog_sound(re2_store, id, &sample, why, sizeof why)) {
-            fprintf(stderr, "%s: %s\n", id, why);
-            assert(0);
-        }
-        assert(sample->frames > 0);
-        free(sample);
-    }
-    assert(!pe_re2_enemies_register() && !pe_re1_enemy_sounds_register() && !pe_enemy_target_register());
-    assert(!pe_imp_set_enemy_frame("re2", PE_RE_ENEMY_YAW, PE_RE_PERSON));
-    static const unsigned added_kinds[] = {0x23, 0x25, 0x27, 0x28, 0x2a, 0x2b, 0x2d, 0x2e, 0x2f, 0x30, 0x37, 0x39, 0x3b};
-    for (unsigned i = 0; i < sizeof added_kinds / sizeof added_kinds[0]; ++i) {
-        char asset[32], sample_id[64];
-        snprintf(asset, sizeof asset, "re2:enemy/em%02x", added_kinds[i]);
-        const PeImpEnemyCues *cues = pe_imp_enemy_cues(asset);
-        assert(cues);
-        for (int c = 0; c < PE_IMP_CUE_COUNT; ++c) {
-            if (!cues->sound[c]) continue;
-            PeImpSound *sample = NULL;
-            snprintf(sample_id, sizeof sample_id, "re2:%s", cues->sound[c]);
-            assert(!pe_imp_catalog_sound(re2_store, sample_id, &sample, why, sizeof why));
-            assert(sample->frames > 1);
-            free(sample);
-        }
-    }
-    const PeImpTarget *target = pe_imp_target(0);
-    static const char *const ids[] = {
-        "re2:enemy/em10", "re2:enemy/em20", "re2:enemy/em22", "re2:enemy/em24",
-        "re1:enemy/em1000", "re1:enemy/em1001", "re1:enemy/em1011",
-        "re1:enemy/em1100", "re1:enemy/em1101", "re1:enemy/em1111"
-    };
-    for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; i++) {
-        const PeImpBuild ctx = {strncmp(ids[i], "re2:", 4) ? store : re2_store, NULL, NULL};
-        snprintf(folder, sizeof folder, "%s/%s", s_dir, strrchr(ids[i], '/') + 1);
-        assert(!pe_imp_mkdirs(folder));
-        assert(!target->build(&ctx, ids[i], folder, summary, sizeof summary, why, sizeof why));
-        PeEnemyPack pack;
-        assert(!pe_enemy_pack_load(&pack, folder, why, sizeof why));
-        assert(pack.sounds == PE_IMP_CUE_COUNT + 1);
-        for (int cue = 1; cue < pack.sounds; cue++) assert(pack.sound[cue].frames > 1);
-        assert(pack.attacks > 0);
-        const PeEnemyAttack *attack = &pack.attack[0];
-        assert((pack.anim[attack->anim].event[attack->hit] & PE_ENEMY_EVENT_SOUND) == PE_IMP_CUE_ATTACK + 1);
-        assert(pack.role[PE_ANIM_HURT] >= 0 && pack.role[PE_ANIM_DIE] >= 0);
-        assert((pack.anim[pack.role[PE_ANIM_HURT]].event[0] & PE_ENEMY_EVENT_SOUND) == PE_IMP_CUE_HURT + 1);
-        assert((pack.anim[pack.role[PE_ANIM_DIE]].event[0] & PE_ENEMY_EVENT_SOUND) == PE_IMP_CUE_DIE + 1);
-        assert(pe_enemy_pack_audio_roles(&pack) == (PE_AUDIO_ATTACK | PE_AUDIO_HURT | PE_AUDIO_DEATH));
-        pe_enemy_pack_free(&pack);
-        printf("%s: %s\n", ids[i], summary);
-    }
-    static const struct { const char *id; int flight, attack, cues; } more[] = {
-        {"re2:enemy/em21", 1, 1, 3}, {"re2:enemy/em23", 0, 0, 2}, {"re2:enemy/em26", 0, 0, 0},
-        {"re2:enemy/em27", 0, 1, 3}, {"re2:enemy/em28", 0, 1, 2},
-        {"re2:enemy/em29", 0, 1, 3}, {"re2:enemy/em2b", 0, 1, 1}, {"re2:enemy/em2d", 0, 1, 3},
-        {"re2:enemy/em2e", 0, 1, 3}, {"re2:enemy/em2f", 0, 1, 2}, {"re2:enemy/em31", 0, 1, 3},
-        {"re2:enemy/em33", 0, 1, 3}, {"re2:enemy/em34", 0, 0, 1}, {"re2:enemy/em36", 0, 1, 3},
-        {"re2:enemy/em37", 0, 1, 1}, {"re2:enemy/em39", 0, 1, 3},
-        {"re2:enemy/em3a", 1, 1, 3}, {"re2:enemy/em3b", 0, 1, 2}
-    };
-    const PeImpBuild ctx = {re2_store, NULL, NULL};
-    for (unsigned i = 0; i < sizeof more / sizeof more[0]; i++) {
-        snprintf(folder, sizeof folder, "%s/%s", s_dir, strrchr(more[i].id, '/') + 1);
-        assert(!pe_imp_mkdirs(folder));
-        assert(!target->build(&ctx, more[i].id, folder, summary, sizeof summary, why, sizeof why));
-        PeEnemyPack pack;
-        assert(!pe_enemy_pack_load(&pack, folder, why, sizeof why));
-        assert((pack.altitude > 0) == more[i].flight);
-        int cues = 0;
-        for (int cue = 1; cue < pack.sounds; cue++) cues += pack.sound[cue].frames > 1;
-        assert(cues == more[i].cues);
-        const int audio = pe_enemy_pack_audio_roles(&pack);
-        if (!strcmp(more[i].id, "re2:enemy/em26")) {
-            assert(pack.speed > 0 && pack.role[PE_ANIM_WALK] >= 0 && pack.role[PE_ANIM_HURT] < 0);
-            assert(pack.attacks == 1 && pack.attack[0].hit == 8);
-            const PeEnemyAnim *leap = &pack.anim[pack.attack[0].anim];
-            const int16_t *apex = leap->data + pack.attack[0].hit * (3 + 3 * pack.bones);
-            assert(leap->frames == 16 && apex[1] < leap->data[1] && apex[0] > leap->data[0]);
-        }
-        if (!strcmp(more[i].id, "re2:enemy/em23"))
-            assert(pack.attacks > 0 && pack.role[PE_ANIM_WALK] >= 0 && pack.role[PE_ANIM_HURT] >= 0);
-        if (!strcmp(more[i].id, "re2:enemy/em27"))
-            assert(pack.role[PE_ANIM_WALK] >= 0 && pack.role[PE_ANIM_DIE] >= 0);
-        if (!strcmp(more[i].id, "re2:enemy/em28")) {
-            assert(pack.role[PE_ANIM_HURT] >= 0 && pack.role[PE_ANIM_DIE] >= 0);
-            assert(audio == (PE_AUDIO_ATTACK | PE_AUDIO_DEATH));
-        }
-        if (!strcmp(more[i].id, "re2:enemy/em29"))
-            assert(pack.speed > 0 && audio == (PE_AUDIO_ATTACK | PE_AUDIO_HURT | PE_AUDIO_DEATH));
-        if (!strcmp(more[i].id, "re2:enemy/em2b"))
-            assert(pack.role[PE_ANIM_WALK] >= 0 && pack.role[PE_ANIM_HURT] >= 0 && pack.role[PE_ANIM_DIE] >= 0);
-        if (!strcmp(more[i].id, "re2:enemy/em2d"))
-            assert(!pack.speed && pack.role[PE_ANIM_HURT] >= 0 &&
-                   audio == (PE_AUDIO_ATTACK | PE_AUDIO_HURT | PE_AUDIO_DEATH));
-        if (!strcmp(more[i].id, "re2:enemy/em2e") || !strcmp(more[i].id, "re2:enemy/em39"))
-            assert(pack.role[PE_ANIM_HURT] >= 0);
-        if (!strcmp(more[i].id, "re2:enemy/em2f")) {
-            assert(!pack.speed && pack.role[PE_ANIM_WALK] < 0 && pack.role[PE_ANIM_HURT] >= 0 &&
-                   pack.role[PE_ANIM_DIE] >= 0);
-            assert(audio == (PE_AUDIO_ATTACK | PE_AUDIO_DEATH));
-        }
-        if (!strcmp(more[i].id, "re2:enemy/em36")) {
-            assert(pack.speed > 0 && pack.role[PE_ANIM_WALK] >= 0 && pack.role[PE_ANIM_HURT] >= 0 &&
-                   pack.role[PE_ANIM_DIE] >= 0);
-            assert(audio == (PE_AUDIO_ATTACK | PE_AUDIO_HURT | PE_AUDIO_DEATH));
-        }
-        if (!strcmp(more[i].id, "re2:enemy/em37"))
-            assert(!pack.speed && pack.role[PE_ANIM_WALK] < 0 && audio == PE_AUDIO_ATTACK);
-        if (!strcmp(more[i].id, "re2:enemy/em3b"))
-            assert(pack.speed > 0 && pack.role[PE_ANIM_WALK] >= 0 && pack.attacks == 1 &&
-                   pack.attack[0].hit == 29 && audio == (PE_AUDIO_ATTACK | PE_AUDIO_DEATH));
-        if (more[i].attack) {
-            assert(pack.attacks > 0);
-            const PeEnemyAttack *attack = &pack.attack[0];
-            assert((pack.anim[attack->anim].event[attack->hit] & PE_ENEMY_EVENT_SOUND) == PE_IMP_CUE_ATTACK + 1);
-        }
-        pe_enemy_pack_free(&pack);
-        printf("%s: %s\n", more[i].id, summary);
-    }
 }
 
 static int file_has(const char *folder, const char *file, const char *text) {
@@ -354,7 +217,7 @@ static void test_hand_rebuild(PeImportJob *j, const char *module, const char *as
     assert(!j->failed && j->built == 1 && strstr(j->built_names, name));
     assert(file_has(folder, "character.json", now) && file_has(folder, "model.bin", NULL));
     pe_import_job_run(j);
-    assert(!j->failed && j->built == 0 && j->current == 5);
+    assert(!j->failed && j->built == 0 && j->current == 1);
     printf("%s from an older builder: built again, once\n", name);
     remove_tree(folder);
 }
@@ -362,11 +225,6 @@ static void test_hand_rebuild(PeImportJob *j, const char *module, const char *as
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     const char *test_dir = getenv("PE_TEST_DIR") ? getenv("PE_TEST_DIR") : ".";
-    if (argc == 3 && !strcmp(argv[1], "--enemy-sounds")) {
-        snprintf(s_dir, sizeof s_dir, "%s/pe-import-flow-sounds", test_dir);
-        test_enemy_sounds(argv[2]);
-        return 0;
-    }
     /* Repeat the enemy regression using a populated test catalog without rescanning the discs. */
     if (argc == 3 && !strcmp(argv[1], "--enemy-store")) {
         PeImportJob j = {.host = &k_test_host};
@@ -390,11 +248,7 @@ int main(int argc, char **argv) {
     assert(pe_mod_pe_src_re1.init() == 0 && pe_mod_pe_src_re2.init() == 0 && pe_mod_pe_src_re3.init() == 0 && pe_mod_pe_src_dc1.init() == 0);
     extern void pe1_skin_packer_register(void);
     pe1_skin_packer_register();
-    assert(!pe_skin_target_register() && pe_imp_targets() == 2 && pe_imp_autos() == 21);   /* skins + skins_own; 15 costumes, and RE3 PC enemies: Nemesis, Zombie, Cerberus, Hunter, Giant Spider, Drain Deimos */
-    /* RE2's people among the enemies take the human rig (so Build by hand lists them), the other
-     * archives' copies too; the one-bone Mayor's daughter and the monsters don't */
-    assert(pe_imp_rig_for("re2:enemy/em48") && pe_imp_rig_for("re2:enemy/em40-cdemd1") && pe_imp_rig_for("re2:player/pl0e"));
-    assert(!pe_imp_rig_for("re2:enemy/em4b") && !pe_imp_rig_for("re2:enemy/em10") && !pe_imp_rig_for("re2:enemy/em2d"));
+    assert(!pe_skin_target_register() && pe_imp_targets() == 2 && pe_imp_autos() == 10);   /* skins + skins_own; 9 costumes, and RE3 PC's Nemesis (an enemy) */
     pe_packs_scan();
     pe_packs_register();
     assert(s_nadded == 0);
@@ -415,17 +269,15 @@ int main(int argc, char **argv) {
     j.progress = &k_job, j.step = &k_step;
     pe_import_job_run(&j);
     printf("  progress: %d discs read reported, %d builds, %d build steps, %d room-scan reports\n", s_reading, s_building, s_steps, s_rooms);
-    assert(s_reading >= 1 && s_building == 5 && s_steps == 15 && s_rooms >= 90);   /* 900 rooms, every 10th */
+    assert(s_reading >= 1 && s_building == 1 && s_steps == 3 && s_rooms >= 90);   /* 900 rooms, every 10th */
     printf("first run: %d disc(s) (%s), %d catalog items, built %d (%s), current %d, missing %d (%s)%s%s\n", j.discs_read, j.games,
            j.items, j.built, j.built_names, j.current, j.missing, j.missing_discs, j.failed ? ", problem: " : "", j.problem);
-    assert(j.discs_read == 1 && !j.failed && j.built == 5 && j.current == 0 && j.missing == 10);
-    assert(strstr(j.built_names, "Claire") && strstr(j.built_names, "Sherry") && strstr(j.built_names, "Kendo") && strstr(j.built_names, "Chief Irons") &&
-           strstr(j.built_names, "Marvin") && strstr(j.missing_discs, "disc 1"));
+    assert(j.discs_read == 1 && !j.failed && j.built == 1 && j.current == 0 && j.missing == 8);
+    assert(strstr(j.built_names, "Claire") && strstr(j.missing_discs, "disc 1"));
 
     /* the main thread then tells the Wardrobe: Claire is a costume at once, no restart */
     char added[200];
-    assert(pe_packs_add_new(added, sizeof added) == 5 && strstr(added, "Claire (RE2)") && strstr(added, "Sherry (RE2)") && strstr(added, "Kendo (RE2)") &&
-           strstr(added, "Chief Irons (RE2)") && strstr(added, "Marvin (RE2)"));
+    assert(pe_packs_add_new(added, sizeof added) == 1 && !strcmp(added, "Claire (RE2)"));
     const PeCostume *c = NULL;
     for (int i = 0; i < s_nadded; i++) if (!strcmp(s_added[i]->key, "re2-local/claire.re2")) c = s_added[i];
     assert(c && !strcmp(c->name, "Claire (RE2)") && !strcmp(c->group, "Resident Evil") && c->bank == -1 &&
@@ -441,16 +293,14 @@ int main(int argc, char **argv) {
     pe_import_job_run(&j);
     printf("second run: %d discs read, %d unchanged, built %d, current %d, missing %d\n", j.discs_read, j.unchanged,
            j.built, j.current, j.missing);
-    assert(j.discs_read == 0 && j.unchanged == 1 && j.built == 0 && j.current == 5 && j.missing == 10 && !j.failed);
+    assert(j.discs_read == 0 && j.unchanged == 1 && j.built == 0 && j.current == 1 && j.missing == 8 && !j.failed);
     assert(pe_packs_add_new(added, sizeof added) == 0);
 
     test_hand_rebuild(&j, "skins_own", "re2:player/claire", "Claire (Resident Evil 2), own proportions");
-    test_hand_rebuild(&j, "skins", "re2:enemy/em51", "Claire (NPC) (Resident Evil 2)");   /* not one the importer makes itself */
 
     /* an added folder: the folder of games the disc came from (one game per subfolder, other
-     * games' discs beside it). RE1, RE2 disc 1, RE3 and Dino Crisis are there, so Chris, Jill,
-     * Rebecca, Leon, Ada, Jill, Carlos and Regina are built; Kendo, Chief Irons and Marvin are built
-     * once more (disc 1's archive is another source file for them), Claire and Sherry aren't;
+     * games' discs beside it). RE1, RE2 disc 1, RE3 and Dino Crisis are there, so Chris, Jill, Leon,
+     * Jill, Carlos and Regina are built;
      * the rest are read or reported as not supported; nothing fails. */
     snprintf(j.extra[0], sizeof j.extra[0], "%s", j.discs);
     slash = strrchr(j.extra[0], '/'), back = strrchr(j.extra[0], '\\');
@@ -463,15 +313,13 @@ int main(int argc, char **argv) {
            j.discs_read, j.games, j.unknown, j.built, j.built_names, j.current, j.missing, j.failed ? ", problem: " : "", j.problem);
     printf("  (%d unchanged)%s%s\n", j.unchanged, j.missing ? "; missing: " : "", j.missing ? j.missing_discs : "");
     fflush(stdout);
-    assert(!j.failed && j.missing == 0 && j.current == 2 && j.built == 13 && strstr(j.built_names, "Leon") && strstr(j.built_names, "Regina") &&
+    assert(!j.failed && j.missing == 0 && j.current == 1 && j.built == 8 && strstr(j.built_names, "Leon") && strstr(j.built_names, "Regina") &&
            strstr(j.built_names, "Wesker") && strstr(j.built_names, "Forrest"));
     assert(strstr(j.built_names, "Jill") && strstr(j.built_names, "Carlos") && strstr(j.built_names, "Chris"));
-    assert(strstr(j.built_names, "Rebecca") && strstr(j.built_names, "Ada"));
     assert(j.discs_read >= 5 && j.unknown >= 4);   /* at least the five discs it was written against; a folder may hold more */
     assert(!strncmp(j.games, "Resident Evil, ", 15) || strstr(j.games, ", Resident Evil,") || strstr(j.games, "Resident Evil 3, Resident Evil"));     /* RE1, RE2 disc 1, the Dual Shock disc 1, RE3, DC1 */
     assert(strstr(j.games, "Dino Crisis"));
-    assert(pe_packs_add_new(added, sizeof added) == 10 && strstr(added, "Rebecca (RE1)") && strstr(added, "Ada (RE2)") &&
-           strstr(added, "Forrest (RE1)") && strstr(added, "Regina (DC1)") && strstr(added, "Chris (RE1)") && strstr(added, "Jill (RE1)") &&
+    assert(pe_packs_add_new(added, sizeof added) == 8 && strstr(added, "Forrest (RE1)") && strstr(added, "Regina (DC1)") && strstr(added, "Chris (RE1)") && strstr(added, "Jill (RE1)") &&
            strstr(added, "Leon (RE2)") && strstr(added, "Jill (RE3)") &&
            strstr(added, "Carlos (RE3)"));
     for (int i = 0; i < s_nadded; i++)
@@ -483,7 +331,7 @@ int main(int argc, char **argv) {
     pe_import_job_run(&j);
     printf("last run: %d read, %d not supported, %d unchanged, built %d, current %d\n", j.discs_read, j.unknown,
            j.unchanged, j.built, j.current);
-    assert(j.discs_read == 0 && j.unknown == 0 && j.unchanged >= 11 && j.built == 0 && j.current == 15 && !j.failed);
+    assert(j.discs_read == 0 && j.unknown == 0 && j.unchanged >= 11 && j.built == 0 && j.current == 9 && !j.failed);
 
     /* Prepare RE2's catalogued enemies through the real target, then check the incremental run. */
     test_enemy_preparation(&j);

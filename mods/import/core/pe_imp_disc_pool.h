@@ -2,7 +2,7 @@
 #define PE_IMP_DISC_POOL_H
 
 /* Per-thread pool of open PeImpDisc* handles for disc-backed on-demand loading
- * (docs/CROSS_GAME_HOSTING.md, docs/RE_PLAY_ROADMAP.md item 8).
+ * (docs/CROSS_GAME_HOSTING.md).
  *
  * Avoids reopening ISO / CUE / ROFS images on every room, model, or sound lookup
  * while keeping open file descriptors bounded (LRU eviction) and automatically

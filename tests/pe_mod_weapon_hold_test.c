@@ -618,9 +618,6 @@ int main(void) {
         pe_imp_registry_reset();
     } else printf("PE_TEST_FF8_DISC not set: its looks skipped\n");
     game_test("ff7", "PE_TEST_FF7_DISC", &g_ff7_weapon_ps1, &g_ff7_weapon_source, g_ff7_naming, 30, pe1);
-    game_test("re1", "PE_TEST_RE1_DISC", &g_re1_weapons_ps1, &g_re1_weapon_source, g_re1_naming, 10, pe1);
-    game_test("re2", "PE_TEST_RE2_DISC", &g_re2_weapons_ps1, &g_re2_weapon_source, g_re2_naming, 10, pe1);
-    game_test("re3", "PE_TEST_RE3_DISC", &g_re3_weapons_ps1, &g_re3_weapon_source, g_re3_naming, 10, pe1);
     if (!s_fail) printf("weapon hold: ok\n");
     return s_fail;
 }

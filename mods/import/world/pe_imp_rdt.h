@@ -44,62 +44,6 @@ typedef void (*PeImpScdVisit)(void *ctx, uint32_t proc, uint32_t at, const uint8
 /* Section `index` (0-22) of an RE2/RE3 RDT: its offset and length (up to the next section).
  * 0 with the range, or -1 if the section is absent or out of range. */
 int pe_imp_rdt_section(const uint8_t *rdt, uint32_t size, unsigned index, uint32_t *offset, uint32_t *length);
-
-/* Borrowed views into an RE2 room's RDT0. The associated TIM can be decoded with
- * pe_imp_tim_decode. Frame time is the encoded byte: 0xff is a sequence marker. */
-typedef struct {
-    const uint8_t *frames, *sprites, *tim;
-    uint32_t frame_count, sprite_count, tim_size;
-    const uint8_t *moves;                          /* ESP.C pEspmv: the move tables after the sprites */
-    uint32_t move_size;                            /* bytes of them inside the effect's block (0: none) */
-} PeImpRe2RoomEffect;
-
-/* An effect's first move step for palette `type` (ESP.C Esp_call: pEspmv[id]'s table type & 7, its
- * first group's first MSEQUENCE, ESP.H), which the game copies into the effect when it starts:
- * routine0/1 (ESP_R.C Esp_00..), the x and y scale Transx/Transy (0x1000 is 1.0, TRANS.C) and Free3,
- * which routines 1 and 2 (Esp_01/02) make the effect's Be_flg (0x200: drawn as a quad in the scene,
- * TRANS.C Esp_trans_3d, else facing the camera, Esp_trans_main). `groups` is how many effects one
- * start spawns (a parent and its children). */
-typedef struct {
-    uint8_t routine0, routine1;
-    uint16_t transx, transy, free3;
-    uint16_t groups;
-} PeImpRe2EffectMotion;
-
-typedef struct {
-    uint8_t first_sprite, sprite_count, time, size;
-    int16_t origin_x, origin_y;
-} PeImpRe2EffectFrame;
-
-typedef struct {
-    uint8_t u, v;
-    int16_t x, y;
-} PeImpRe2EffectSprite;
-
-/* Returns 0 on success or -1 for a missing effect, invalid index or malformed data. */
-int pe_imp_re2_room_effect(const uint8_t *rdt, uint32_t size, unsigned id, PeImpRe2RoomEffect *out);
-int pe_imp_re2_effect_frame(const PeImpRe2RoomEffect *effect, unsigned index, PeImpRe2EffectFrame *out);
-int pe_imp_re2_effect_sprite(const PeImpRe2RoomEffect *effect, unsigned index, PeImpRe2EffectSprite *out);
-/* 0, or -1 when the effect has no readable move table for `type` */
-int pe_imp_re2_effect_motion(const PeImpRe2RoomEffect *effect, unsigned type, PeImpRe2EffectMotion *out);
-enum {
-    PE_IMP_RE2_CORE_SEQUENCES = PE_IMP_LOGIC_TAG('E', 'S', 'P', '0'),
-    PE_IMP_RE2_CORE_PIXELS = PE_IMP_LOGIC_TAG('P', 'I', 'X', '0')
-};
-
-/* Borrowed views into CORE00.ESP, CORE01.TIM and the TEX.TIM CLUT block.
- * The 4-bit page has 256 texels on each row and a stride of 256 bytes. */
-typedef struct {
-    PeImpRe2RoomEffect sequence;
-    const uint8_t *page, *palette;
-} PeImpRe2CoreEffect;
-
-int pe_imp_re2_core_effect(const uint8_t *esp, uint32_t esp_size, const uint8_t *pixels, uint32_t pixel_size,
-                          const uint8_t *tex, uint32_t tex_size, unsigned id, unsigned palette_offset,
-                          PeImpRe2CoreEffect *out);
-
-int pe_imp_re2_core_bank_effect(const PeImpRoomLogic *bank, const PeImpRoomLogic *palettes,
-                               unsigned id, unsigned palette_offset, PeImpRe2CoreEffect *out);
 /* The bytes of one instruction of `game` (0 for an opcode it doesn't know). */
 uint32_t pe_imp_scd_size(unsigned game, uint8_t opcode);
 /* Walks every procedure of the room's scripts (RE1: init and main, not its event scripts); returns the procedures walked, or -1 for a bad RDT.

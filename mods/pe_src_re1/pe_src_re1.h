@@ -16,7 +16,7 @@ extern const PeImpWeaponSource g_re1_weapon_source;
 PeImpAnimation *re1_moves(const uint8_t *data, uint32_t size, uint32_t emr, uint32_t edd);
 extern const char g_re1_naming[];
 
-/* RE-Play only (world/pe_src_re1_world.c): registers the room, audio and movie readers. 0, or 1
+/* World layer (world/pe_src_re1_world.c): registers the room, audio and movie readers. 0, or 1
  * (logged) if the importer refused one. */
 int pe_src_re1_world_init(void);
 

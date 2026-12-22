@@ -8,21 +8,6 @@ static const PeImpAuto k_autos[] = {
     {"re3:player/jill", "skins", "Resident Evil 3 disc (Jill)"},
     {"re3:player/carlos", "skins", "Resident Evil 3 disc (Carlos)"},
     {"re3:enemy/nemesis", "enemies", "Resident Evil 3 PC folder (Nemesis)"},
-    {"re3:enemy/zombie", "enemies", "Resident Evil 3 PC folder (Zombie)"},
-    {"re3:enemy/cerberus", "enemies", "Resident Evil 3 PC folder (Cerberus)"},
-    {"re3:enemy/hunter_beta", "enemies", "Resident Evil 3 PC folder (Hunter)"},
-    {"re3:enemy/spider", "enemies", "Resident Evil 3 PC folder (Giant Spider)"},
-    {"re3:enemy/drain_deimos", "enemies", "Resident Evil 3 PC folder (Drain Deimos)"},
-};
-
-/* RE3's enemies with a profile: asset local ID -> how it fights (pe_src_re3_enemies.c) */
-static const struct { const char *id; const PeImpEnemyProfile *p; } k_enemies[] = {
-    {"enemy/nemesis", &g_re3_nemesis},
-    {"enemy/zombie", &g_re3_zombie},
-    {"enemy/cerberus", &g_re3_cerberus},
-    {"enemy/hunter_beta", &g_re3_hunter},
-    {"enemy/spider", &g_re3_spider},
-    {"enemy/drain_deimos", &g_re3_drain_deimos},
 };
 
 static int init(void) {
@@ -34,13 +19,12 @@ static int init(void) {
         pe_mod_log("pe_src_re3", "readers refused by the importer");
         return 1;
     }
-    for (unsigned i = 0; i < sizeof k_enemies / sizeof k_enemies[0]; i++)
-        if (pe_imp_add_enemy("re3", k_enemies[i].id, k_enemies[i].p)) {
-            pe_mod_log("pe_src_re3", "enemy profiles refused by the importer");
-            return 1;
-        }
+    if (pe_imp_add_enemy("re3", "enemy/nemesis", &g_re3_nemesis)) {
+        pe_mod_log("pe_src_re3", "enemy profiles refused by the importer");
+        return 1;
+    }
 #if PE_IMPORT_WORLD
-    if (pe_src_re3_world_init()) return 1;   /* rooms, audio, movies: RE-Play only (world/) */
+    if (pe_src_re3_world_init()) return 1;   /* rooms, audio, movies: the world layer (world/) */
 #endif
     return 0;
 }

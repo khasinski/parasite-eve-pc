@@ -5,13 +5,11 @@
 cmake_minimum_required(VERSION 3.16)
 set(mods "${CMAKE_CURRENT_LIST_DIR}/..")
 file(GLOB_RECURSE importer "${mods}/import/core/*.c" "${mods}/import/core/*.h" "${mods}/import/model/pe_*.c" "${mods}/import/model/pe_*.h" "${mods}/import/world/*.c" "${mods}/import/world/*.h")
-file(GLOB runtime "${mods}/pe_re_play/*.c" "${mods}/pe_re_play/*.h")
 file(GLOB_RECURSE readers "${mods}/pe_src_*/*.c" "${mods}/pe_src_*/*.h")
 # The import mod's menu and job; its adapter is under pe_import/hosts/.
 file(GLOB import_mod "${mods}/pe_import/*.c" "${mods}/pe_import/*.h")
 # The contract other mods read about a game being played.
-file(GLOB contracts "${mods}/host/re_play_api.h" "${mods}/host/pe_trip_result.*" "${mods}/host/re_field_audio.h"
-    "${mods}/host/pe_shared_services.h")
+file(GLOB contracts "${mods}/host/pe_shared_services.h")
 # The mod framework's API, core, F1 rows, panel navigation and portable save container; each host's backend (pe_mod_host.c for PE1) is apart.
 file(GLOB framework "${mods}/host/pe_mod_api.h" "${mods}/host/pe_mod_core.*" "${mods}/host/pe_mod_menu.*"
     "${mods}/host/pe_mod_panel_core.*" "${mods}/host/pe_save_core.*" "${mods}/host/pe_tex_types.h" "${mods}/host/pe_tex_api.h" "${mods}/host/pe_tex_mgr.*")
@@ -74,7 +72,7 @@ file(GLOB mod_dirs LIST_DIRECTORIES true "${mods}/pe_*")
 set(host_mods "")
 foreach(dir IN LISTS mod_dirs)
     get_filename_component(name "${dir}" NAME)
-    if(IS_DIRECTORY "${dir}" AND NOT name MATCHES "^(pe_import|pe_re_play|pe_src_.*)$")
+    if(IS_DIRECTORY "${dir}" AND NOT name MATCHES "^(pe_import|pe_src_.*)$")
         list(APPEND host_mods "${name}")
     endif()
 endforeach()
@@ -95,7 +93,7 @@ if(all_engine_headers)
 endif()
 
 set(errors "")
-foreach(file IN LISTS importer runtime readers import_mod contracts framework weapons)
+foreach(file IN LISTS importer readers import_mod contracts framework weapons)
     file(READ "${file}" code)
     file(RELATIVE_PATH path "${mods}" "${file}")
     string(REGEX MATCH "^pe_src_([a-z0-9]+)/" reader "${path}")

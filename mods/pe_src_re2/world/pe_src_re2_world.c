@@ -1,6 +1,6 @@
-/* Resident Evil 2: the readers only RE-Play needs (rooms, room logic, doors, items, pictures, audio,
+/* Resident Evil 2: the world layer's readers (rooms, room logic, doors, items, pictures, audio,
  * movies), registered by pe_src_re2.c's init when the build has the world layer (PE_IMPORT_WORLD). The model
- * readers, rig, naming and enemy tables stay in pe_src_re2.c, so a build without RE-Play still
+ * readers, rig, naming and enemy tables stay in pe_src_re2.c, so a build without PE_IMPORT_WORLD still
  * imports Resident Evil 2's costumes and enemies. */
 #include "pe_mod_api.h"
 #include "pe_imp_world.h"
@@ -23,11 +23,7 @@ int pe_src_re2_world_init(void) {
         pe_imp_add_reader(&g_re2_rbj_ps1) ||
         pe_imp_add_reader(&g_re2_effects_ps1) ||
         pe_imp_add_reader(&g_re2_core_effects_ps1) ||
-        pe_imp_add_reader(&g_re2_player_movies_ps1) ||
-        pe_imp_add_reader(&g_re2_core_bank_ps1) ||
-        pe_imp_add_reader(&g_re2_core_palette_ps1) ||
-        pe_imp_add_reader(&g_re2_title_ps1) ||
-        pe_imp_add_reader(&g_re2_enemy_sound_ps1)) {
+        pe_imp_add_reader(&g_re2_player_movies_ps1)) {
         pe_mod_log("pe_src_re2", "room readers refused by the importer");
         return 1;
     }

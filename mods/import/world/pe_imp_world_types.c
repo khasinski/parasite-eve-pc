@@ -1,7 +1,7 @@
 /* The asset types that only playing an imported game uses (room logic, door scenes, item tables,
  * pictures, movies): their store loaders, registered with the store (pe_imp_add_type) the first
  * time any of them is asked for, and their catalog lookups. The store itself names none of them,
- * so a build without RE-Play leaves this file and the decoders it pulls in out. */
+ * so a build without PE_IMPORT_WORLD leaves this file and the decoders it pulls in out. */
 #include <stdio.h>
 
 #include "pe_imp.h"

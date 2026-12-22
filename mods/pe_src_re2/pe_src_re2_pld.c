@@ -228,45 +228,15 @@ const PeImpRig g_re2_human_rig = {
 const char g_re2_naming[] =
     "{\"player/pl00\": {\"id\": \"player/leon\", \"name\": \"Leon\"},"
     " \"player/pl01\": {\"id\": \"player/claire\", \"name\": \"Claire\"},"
-    /* named by sight from the discs' own textures (2026-11-18); PL02-PL07 and PL0B by sight in the
-     * game (2026-12-16), names only: they keep their proposed IDs */
-    " \"player/pl02\": {\"name\": \"Leon (side pack)\"},"
-    " \"player/pl03\": {\"name\": \"Claire (side pack)\"},"
-    " \"player/pl04\": {\"name\": \"Leon (bandaged)\"},"
-    " \"player/pl05\": {\"name\": \"Claire (no jacket)\"},"
-    " \"player/pl06\": {\"name\": \"Leon (bandaged, side pack)\"},"
-    " \"player/pl07\": {\"name\": \"Claire (no jacket, side pack)\"},"
-    " \"player/pl0b\": {\"name\": \"Chris\"},"
+    /* named by sight from the discs' own textures (2026-11-18); PL02-PL07 (Leon and Claire
+     * variants whose in-game use isn't known) keep their proposed IDs */
     " \"player/pl08\": {\"id\": \"player/leon_tank_top\", \"name\": \"Tank Top Leon\"},"
     " \"player/pl09\": {\"id\": \"player/claire_flame_jacket\", \"name\": \"Flame Jacket Claire\"},"
     " \"player/pl0a\": {\"id\": \"player/leon_leather_jacket\", \"name\": \"Leather Jacket Leon\"},"
     " \"player/pl0c\": {\"id\": \"player/hunk\", \"name\": \"HUNK\"},"
     " \"player/pl0d\": {\"id\": \"player/tofu\", \"name\": \"Tofu\"},"
     " \"player/pl0e\": {\"id\": \"player/ada\", \"name\": \"Ada\"},"
-    " \"player/pl0f\": {\"id\": \"player/sherry\", \"name\": \"Sherry\"},"
-    /* the people among the enemies (pe_src_re2_emd.c): ids kept, names only. Numbers as BioRand's
-     * Re2EnemyIds (MIT); Irons, Kendo and Marvin checked by sight, the rest agree by height and by
-     * which disc holds them. EM4B (the Mayor's daughter) has one bone. */
-    " \"enemy/em40\": {\"name\": \"Chief Irons\"},"
-    " \"enemy/em41\": {\"name\": \"Ada (NPC)\"},"
-    " \"enemy/em42\": {\"name\": \"Chief Irons (2)\"},"
-    " \"enemy/em43\": {\"name\": \"Ada (NPC 2)\"},"
-    " \"enemy/em44\": {\"name\": \"Ben\"},"
-    " \"enemy/em45\": {\"name\": \"Sherry (pendant)\"},"
-    " \"enemy/em46\": {\"name\": \"Ben (2)\"},"
-    " \"enemy/em47\": {\"name\": \"Annette\"},"
-    " \"enemy/em48\": {\"name\": \"Kendo\"},"
-    " \"enemy/em49\": {\"name\": \"Annette (2)\"},"
-    " \"enemy/em4a\": {\"name\": \"Marvin\"},"
-    " \"enemy/em4b\": {\"name\": \"Mayor's daughter\"},"
-    " \"enemy/em4f\": {\"name\": \"Sherry (jacket)\"},"
-    " \"enemy/em50\": {\"name\": \"Leon (RPD, NPC)\"},"
-    " \"enemy/em51\": {\"name\": \"Claire (NPC)\"},"
-    " \"enemy/em54\": {\"name\": \"Leon (bandaged)\"},"
-    " \"enemy/em55\": {\"name\": \"Claire (no jacket)\"},"
-    " \"enemy/em58\": {\"name\": \"Leon (cap, tank top)\"},"
-    " \"enemy/em59\": {\"name\": \"Claire (flame jacket)\"},"
-    " \"enemy/em5a\": {\"name\": \"Leon (black leather)\"}}";
+    " \"player/pl0f\": {\"id\": \"player/sherry\", \"name\": \"Sherry\"}}";
 
 int re2_object_parse(const uint8_t *data, uint32_t size, uint32_t md1, uint32_t tim, PeImpModel *m, char *why, size_t n) {
     Buf x = {data, size};

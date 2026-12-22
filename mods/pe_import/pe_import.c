@@ -32,7 +32,7 @@ static PeImportJob s_job;
 static SDL_Thread *s_thread;
 static SDL_AtomicInt s_state;                 /* 0 idle, 1 working, 2 done (to be published) */
 static int s_started;
-static int s_prepare_enemies, s_re2_only;
+static int s_prepare_enemies;
 static char s_auto[400] = "Waiting for the first scan";
 static char s_scan[240] = "-";
 static char s_build[240] = "-";
@@ -474,7 +474,7 @@ static int worker(void *user) {
 }
 
 static int start_job(void) {
-    return start_import(s_re2_only ? "re2" : NULL, s_prepare_enemies, 0);
+    return start_import(NULL, s_prepare_enemies, 0);
 }
 
 static int start_import(const char *game, int prepare, int enemies_only) {
@@ -526,14 +526,14 @@ static void publish(void) {
         else if (j->missing) snprintf(s_auto, sizeof s_auto, "%d costume%s ready; for the rest, add: %s", ready, ready == 1 ? "" : "s", j->missing_discs);
         else snprintf(s_auto, sizeof s_auto, "all %d costume%s ready", ready, ready == 1 ? "" : "s");
         snprintf(s_scan, sizeof s_scan, "%s: %d new disc%s read, %d unchanged (%s); %d unsupported; %d failed",
-                 j->game ? "RE2" : "All games", j->discs_read,
+                 j->game ? pe_imp_game_title(j->game) : "All games", j->discs_read,
                  j->discs_read == 1 ? "" : "s", j->unchanged, j->games[0] ? j->games : "none", j->unknown, j->failed);
     }
     if (j->prepare_enemies) {
         snprintf(s_enemy_build_summary, sizeof s_enemy_build_summary, "%d complete, %d incomplete, %d failed%s",
                  j->enemies_complete, j->enemies_partial, j->enemies_failed,
                  j->enemy_report_saved ? "" : " (report unavailable)");
-        pe_mod_log(MOD_ID, "%s enemy preparation: %s", j->game ? "RE2" : "All games", s_enemy_build_summary);
+        pe_mod_log(MOD_ID, "%s enemy preparation: %s", j->game ? pe_imp_game_title(j->game) : "All games", s_enemy_build_summary);
         if (j->enemies_only) pe_toast(s_enemy_build_summary);
     }
     if (!j->enemies_only) pe_mod_log(MOD_ID, "automatic import: %s; scan: %s; built: %s", s_auto, s_scan, j->built_names[0] ? j->built_names : "nothing new");
@@ -571,16 +571,6 @@ static int on_frame(void *ctx, void *user) {
 static void scan_again(void) {
     if (!start_job()) pe_toast("Import: already working");
     else pe_toast("Import: reading your disc images...");
-}
-
-static void scan_re2(void) {
-    if (!start_import("re2", 0, 0)) pe_toast("Import: already working");
-    else pe_toast("Import: scanning Resident Evil 2");
-}
-
-static void prepare_re2(void) {
-    if (!start_import("re2", 1, 1)) pe_toast("Import: already working");
-    else pe_toast("Import: preparing Resident Evil 2 enemy packs");
 }
 
 /* ---- by hand: any catalogued model ---- */
@@ -700,12 +690,9 @@ static int import_init(void) {
     pe_menu_register_action(0, "Add a folder", "Pick a folder that holds disc images (loose or one game per subfolder). Adding one starts a scan.", add_folder);
     pe_menu_register_action(0, "Forget added folders", "Stop reading the added folders. Costumes already built stay.", forget_folders);
     pe_menu_register_action(0, "Scan again", "Indexes new disc images for on-demand playback and builds missing costumes. The first scan runs when you open Import.", scan_again);
-    pe_menu_register_toggle(0, "Only scan RE2", "Limit automatic and manual rescans to Resident Evil 2. Existing imports stay available.", &s_re2_only, NULL);
-    pe_menu_register_action(0, "Scan RE2", "Index Resident Evil 2 discs for on-demand play without bulk enemy preparation.", scan_re2);
-    pe_menu_register_action(0, "Prepare RE2 enemy packs", "Build missing Resident Evil 2 packs on demand from indexed discs without rescanning.", prepare_re2);
     pe_menu_register_info(0, "Last scan", "What the last scan found.", text_scan);
     pe_menu_register_toggle(0, "Prepare enemy packs", "Builds missing or changed enemy packs in the background after a disc scan. Use Scan again to start now.", &s_prepare_enemies, NULL);
-    pe_menu_register_info(0, "Enemy packs", "See import/store/enemy-report.tsv or re2-enemy-report.tsv for animation and audio coverage.", text_enemy_builds);
+    pe_menu_register_info(0, "Enemy packs", "See import/store/enemy-report.tsv for animation and audio coverage.", text_enemy_builds);
     pe_menu_page("Build by hand", "Build a model from your scanned discs as a costume or enemy.", 10);
     pe_menu_register_dynamic_choice("Build by hand", "Model", "A model from your scanned discs.", &s_pick, MAX_ITEMS, item_count, item_name);
     pe_menu_register_info("Build by hand", "From", "Where the selected model comes from.", text_asset);

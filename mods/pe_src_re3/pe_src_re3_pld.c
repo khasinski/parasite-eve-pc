@@ -345,18 +345,7 @@ const char g_re3_naming[] =
     " \"player/pl0a\": {\"id\": \"player/nikolai\", \"name\": \"Nikolai\"},"
     " \"player/pl0c\": {\"id\": \"player/dario\", \"name\": \"Dario\"},"
     " \"enemy/em34\": {\"id\": \"enemy/nemesis\", \"name\": \"Nemesis\"},"
-    " \"enemy/em34/moves\": {\"id\": \"enemy/nemesis/moves\", \"name\": \"Nemesis moves\"},"
-    " \"enemy/em10\": {\"id\": \"enemy/zombie\", \"name\": \"Zombie\"},"
-    " \"enemy/em10/moves\": {\"id\": \"enemy/zombie/moves\", \"name\": \"Zombie moves\"},"
-    " \"enemy/em20\": {\"id\": \"enemy/cerberus\", \"name\": \"Cerberus\"},"
-    " \"enemy/em20/moves\": {\"id\": \"enemy/cerberus/moves\", \"name\": \"Cerberus moves\"},"
-    " \"enemy/em22\": {\"id\": \"enemy/hunter_beta\", \"name\": \"Hunter\"},"
-    " \"enemy/em22/moves\": {\"id\": \"enemy/hunter_beta/moves\", \"name\": \"Hunter moves\"},"
-    " \"enemy/em25\": {\"id\": \"enemy/spider\", \"name\": \"Giant Spider\"},"
-    " \"enemy/em25/moves\": {\"id\": \"enemy/spider/moves\", \"name\": \"Giant Spider moves\"},"
-    " \"enemy/em28\": {\"id\": \"enemy/drain_deimos\", \"name\": \"Drain Deimos\"},"
-    " \"enemy/em28/moves\": {\"id\": \"enemy/drain_deimos/moves\", \"name\": \"Drain Deimos moves\"}}";
-
+    " \"enemy/em34/moves\": {\"id\": \"enemy/nemesis/moves\", \"name\": \"Nemesis moves\"}}";
 
 /* BioRand (biohazard-utils' emdui, MIT, Ted John): a weapon file's first mesh part replaces the
  * player model's part 11 (the right hand, here in RE2's part order), and its 56 x 32 picture goes into
@@ -472,7 +461,6 @@ static void weapon_name(const char *stem, char *out, size_t n) {
     snprintf(out, n, "%s (%s)", weapon, person);
 }
 
-static const PeImpHand k_hand = {{0, 1, 0}, {1, 0, 0}};                  /* the fist: out along +y, its thumb at +x */
 static int emit_player(const uint8_t *data, uint32_t size, const uint8_t *pld, uint32_t pld_size, const char *path,
                        PeImpSink *sink, char *why, size_t n) {
     const char *base = strrchr(path, '/');
@@ -501,15 +489,6 @@ static int emit_player(const uint8_t *data, uint32_t size, const uint8_t *pld, u
             pe_imp_model_free(w), free(w), w = NULL;
             snprintf(id, sizeof id, "weapon/%s", low);
             weapon_name(stem, name, sizeof name);
-            char held[56];
-            snprintf(held, sizeof held, "%s/held", id);                  /* first: a scan's emit frees the Model */
-            if (strcmp(low + strlen(low) - 2, "00") &&
-                pe_imp_weapon_take_emit(sink, m, 11, &k_hand, strcmp(low + strlen(low) - 2, "01") ? PE_IMP_WEAPON_GUN : PE_IMP_WEAPON_MELEE,
-                                        held, name, why, n)) {
-                if (a) pe_imp_animation_free(a), free(a);
-                pe_imp_model_free(m), free(m);
-                return -1;
-            }
             if (pe_imp_emit(sink, PE_IMP_MODEL, id, name, m)) {
                 if (a) pe_imp_animation_free(a), free(a);
                 snprintf(why, n, "could not catalog %s", id);
@@ -551,17 +530,19 @@ const PeImpReader g_re3_player_moves_ps1 = {
 const PeImpReader g_re3_weapons_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re3", .platform = "ps1", .format = "plw",
-    .version = 4, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "CD_DATA/PLD/PL??W??.PLW",   /* 4: out of the hand too */
+    .version = 3, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "CD_DATA/PLD/PL??W??.PLW",   /* 3: named */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_pld
 };
 
-/* "weapon/plxxwyy/held": yy the weapon's number, 01 the knife; the weapon alone, taken out of part 11
- * of the whole person "weapon/plxxwyy" (above). A hand with nothing in it has none. */
-static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
-    if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 19 || strcmp(local_id + 14, "/held")) return -1;
-    out->uses = !strncmp(local_id + 12, "01", 2) ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
-    out->traits = PE_IMP_WEAPON_GRIPPED, out->owner_height = PE_IMP_WEAPON_TAKEN_HEIGHT;
+/* "weapon/plxxwyy", yy the weapon (0: an empty hand). Hand and weapon are one part, so it can be
+ * looked at but not held (no PE_IMP_WEAPON_GRIPPED). */
+static int describe_weapon(const char *id, PeImpWeaponInfo *out) {
+    if (strncmp(id, "weapon/", 7) || strchr(id + 7, '/')) return -1;      /* not ".../moves" */
+    const char *name = id + 7;
+    const size_t len = strlen(name);
+    if (len == 7 && !strcmp(name + 5, "00")) return -1;
+    out->uses = PE_IMP_WEAPON_GUN | PE_IMP_WEAPON_MELEE;
+    out->part = 11;
     return 0;
 }
-
 const PeImpWeaponSource g_re3_weapon_source = {{PE_IMP_API_VERSION, sizeof(PeImpWeaponSource)}, "re3", describe_weapon};

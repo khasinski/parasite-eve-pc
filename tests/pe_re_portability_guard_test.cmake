@@ -1,24 +1,24 @@
 # Run the build's checker against an isolated tree with known good and bad sources.
 cmake_minimum_required(VERSION 3.16)
 set(fixture "${CMAKE_CURRENT_BINARY_DIR}/re-portability-guard-fixture")
-file(MAKE_DIRECTORY "${fixture}/cmake" "${fixture}/pe_re_play/hosts/pe1"
+file(MAKE_DIRECTORY "${fixture}/cmake" 
     "${fixture}/import/core" "${fixture}/pe_src_re2" "${fixture}/pe_src_ff7" "${fixture}/pe_import/hosts/pe1"
     "${fixture}/pe_wardrobe")
 configure_file("${guard}" "${fixture}/cmake/CheckRePortability.cmake" COPYONLY)
 set(check "${CMAKE_COMMAND}" -P "${fixture}/cmake/CheckRePortability.cmake")
 
-file(WRITE "${fixture}/pe_re_play/fixture.c" [=[
+file(WRITE "${fixture}/pe_import/menu.c" [=[
 /* #include "pe1/in_comment.h"; g_Comment */
 const char *example = "escaped quote: \" #include <pe1/in_string.h> g_String";
 #include "pe_mod_api.h"
 ]=])
-file(WRITE "${fixture}/pe_re_play/hosts/pe1/fixture.c"
+file(WRITE "${fixture}/pe_import/hosts/pe1/engine.c"
     "#include <pe1/game_state.h>\nint g_PlayerEntity;\n")
 file(WRITE "${fixture}/pe_src_re2/fixture.c" "int g_re2_reader;\n")
 file(WRITE "${fixture}/pe_src_ff7/fixture.c" "#include \"pe_mod_api.h\"\nint g_ff7_reader;\n")
 file(WRITE "${fixture}/import/core/fixture.h" "#include <stdint.h>\n")
 file(WRITE "${fixture}/pe_import/fixture.c" "#include \"import_host.h\"\n")
-file(WRITE "${fixture}/host/re_play_api.h" "#include <stdint.h>\n")
+file(WRITE "${fixture}/host/pe_shared_services.h" "#include <stdint.h>\n")
 file(WRITE "${fixture}/pe_import/hosts/pe1/fixture.c"
     "#include \"pe_imp_pe.h\"\n#include <pe1/cdrom.h>\n#include \"pe_services.h\"\nint g_CdImageVolumes;\nint x = PE_HOOK_FRAME;\nconst char *m = \"pe_wardrobe\";\n")
 # A host's own mod: shared code mustn't name it; a mod id ending a longer word is fine.
@@ -30,7 +30,7 @@ if(NOT result STREQUAL "0")
     message(FATAL_ERROR "Guard rejected portable code or scanned the adapter:\n${diagnostic}")
 endif()
 
-file(APPEND "${fixture}/pe_re_play/fixture.c" [=[
+file(APPEND "${fixture}/pe_import/menu.c" [=[
 # /* comment before directive */ include /* comment before path */ "../pe1/game_state.h"
 # include <pe_game.h>
 # inc\
@@ -42,8 +42,8 @@ file(APPEND "${fixture}/pe_src_re2/fixture.c" "extern int g_ReaderEngineGlobal;\
 file(APPEND "${fixture}/pe_src_ff7/fixture.c" "#include \"pe_mod_host.h\"\n")
 file(APPEND "${fixture}/pe_import/fixture.c" "#include \"pe_imp_pe.h\"\nextern int g_ImportMenuGlobal;\n")
 file(APPEND "${fixture}/pe_import/shared.c" "#include \"pe_services.h\"\nstatic const char *const requires[] = {\"pe_wardrobe\", 0};\n")
-file(APPEND "${fixture}/host/re_play_api.h" "#include \"pe1/battle_runtime.h\"\n")
-file(APPEND "${fixture}/pe_re_play/fixture.c" [=[
+file(APPEND "${fixture}/host/pe_shared_services.h" "#include \"pe1/battle_runtime.h\"\n")
+file(APPEND "${fixture}/pe_import/menu.c" [=[
 const char *back = "Back to Parasite Eve";
 const char *who = "Aya walks in";
 const char *host_id = "pe1";
@@ -67,7 +67,7 @@ endforeach()
 # A second host supplies its own forbidden list via -DHOST_RULES without editing CheckRePortability.cmake.
 set(fixture2 "${CMAKE_CURRENT_BINARY_DIR}/re-portability-second-host-fixture")
 file(REMOVE_RECURSE "${fixture2}")
-file(MAKE_DIRECTORY "${fixture2}/cmake" "${fixture2}/import/core" "${fixture2}/pe_re_play/hosts/re2pc"
+file(MAKE_DIRECTORY "${fixture2}/cmake" "${fixture2}/import/core" "${fixture2}/pe_import/hosts/re2pc"
     "${fixture2}/pe_src_re2")
 configure_file("${guard}" "${fixture2}/cmake/CheckRePortability.cmake" COPYONLY)
 set(host2_rules "${fixture2}/cmake/PortabilityHostRe2Pc.cmake")
@@ -84,7 +84,7 @@ file(WRITE "${fixture2}/import/core/clean.c" "#include <stdint.h>\nint ok(void) 
 # A guest reader for re2 is allowed to name its own guest game even when re2 is listed as a host.
 file(WRITE "${fixture2}/pe_src_re2/reader.c"
     "const char *game_id = \"re2\";\nconst char *game_name = \"Resident Evil 2\";\n")
-file(WRITE "${fixture2}/pe_re_play/hosts/re2pc/adapter.c"
+file(WRITE "${fixture2}/pe_import/hosts/re2pc/adapter.c"
     "#include \"re2pc/engine.h\"\nint g_bio2_state = R2_HOOK_FRAME;\n")
 
 execute_process(COMMAND "${CMAKE_COMMAND}" "-DHOST_RULES=${host2_rules}" -P "${fixture2}/cmake/CheckRePortability.cmake"

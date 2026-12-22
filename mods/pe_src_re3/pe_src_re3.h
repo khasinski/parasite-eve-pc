@@ -34,15 +34,14 @@ int re3_md2_model(const uint8_t *data, uint32_t size, uint32_t md2, uint32_t tim
 int re3_object_parse(const uint8_t *data, uint32_t size, uint32_t mesh, uint32_t md2, uint32_t tim, PeImpModel *m);
 extern const PeImpReader g_re3_player_moves_ps1, g_re3_weapons_ps1, g_re3_effects_ps1, g_re3_core_effects_ps1;
 extern const PeImpWeaponSource g_re3_weapon_source;
-extern const PeImpEnemyProfile g_re3_nemesis, g_re3_zombie, g_re3_cerberus, g_re3_hunter, g_re3_spider,
-    g_re3_drain_deimos;
+extern const PeImpEnemyProfile g_re3_nemesis;
 
 /* RE3's compact sound banks (pe_src_re3_music.c): the standard VAB header's size for the compact
  * header at h (0 if it doesn't match vb_size samples), and that header rebuilt into v. */
 uint32_t re3_bank_size(const uint8_t *h, uint32_t avail, uint32_t vb_size, char *why, size_t n);
 int re3_bank_rebuild(const uint8_t *h, uint32_t vb_size, uint8_t *v, char *why, size_t n);
 
-/* RE-Play only (world/pe_src_re3_world.c): registers the room, audio and movie readers. 0, or 1
+/* World layer (world/pe_src_re3_world.c): registers the room, audio and movie readers. 0, or 1
  * (logged) if the importer refused one. */
 int pe_src_re3_world_init(void);
 

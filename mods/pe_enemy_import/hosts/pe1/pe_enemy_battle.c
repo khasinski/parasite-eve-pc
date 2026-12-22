@@ -32,7 +32,6 @@
 #include <SDL3/SDL.h>
 
 #include "pe_enemy_battle.h"
-#include "re_play_api.h"
 #include "../../pe_enemy_build.h"
 #include "../../pe_enemy_pack.h"
 #include "pe_imp_enemy.h"
@@ -63,7 +62,7 @@
 #include "pe1/render_packets.h"
 
 #define MOD_ID "pe_enemy_import"
-#define PE_FOES_MAX PE_RE_BATTLE_MAX_FOES
+#define PE_FOES_MAX 3
 _Static_assert(PE_FOES_MAX <= sizeof g_BattleEnemySlots / sizeof *g_BattleEnemySlots, "Imported foes must fit native enemy slots");
 _Static_assert(PE_FOES_MAX <= BATTLE_TARGET_CAPACITY, "All imported foes must fit the native target list");
 #define PE_FORMS_MAX 5
@@ -76,14 +75,13 @@ _Static_assert(PE_FOES_MAX <= BATTLE_TARGET_CAPACITY, "All imported foes must fi
 #define PE_OPEN_FRAMES 10     /* battle frames after the opening before joining */
 #define PE_OPEN_LIMIT 900     /* an opening that never ends: join anyway, and start the clock */
 #define PE_TURN_STEP 0x60     /* turning per frame, 4096 = a full turn */
-#define PE_BATTLE_SQUARE 0x2000u /* Square after Boot_BuildRenderFlagTable maps the pad */
 
 typedef struct {
     RenderNativeTag tag;
     u32 color, xy0, uv0, xy1, uv1, xy2, uv2;
 } PeFt3;
 
-enum { ROLE_ATTACK = PE_ANIM_ROLES, ROLE_ENTRANCE, ROLE_WAKE, ROLE_SUMMON };
+enum { ROLE_ATTACK = PE_ANIM_ROLES };
 
 typedef struct PeBattlePack {
     PeEnemyPack pack;
@@ -101,11 +99,10 @@ typedef struct {
     int anim, role, attack;          /* attack: index + 1 while attacking */
     double frame;
     int blow_done, stagger, last_hp, dead;
-    int entrance_frames, entrance_loop, wake_anim, forms, lift;
+    int forms, lift;
     int drawn_frames, tris, hits, damage_done, attacks_started;
     int event_frame, sounds;         /* last frame whose events ran; sounds played */
     unsigned seen;                   /* bit per role: idle walk hurt die, attack = 1 << 4 */
-    int room_slot;                   /* the imported room's enemy slot it stands for; -1: a summon */
 } PeFoe;
 
 static struct { char folder[64], name[32]; } s_list[PE_ENEMY_PACKS_MAX];
@@ -115,34 +112,25 @@ static char s_dir[1024];
 static PeBattlePack s_resources[PE_FOES_MAX * PE_FORMS_MAX];
 static int s_resource_count;
 static PeBattlePack *s_roster[PE_FOES_MAX];
-static struct { int pose, wake, loop; } s_entrance[PE_FOES_MAX];
-static struct {
-    PeBattlePack *offspring;
-    int parent, anim;
-} s_summon;
-static int s_armed, s_canister_armed, s_launcher_armed;
+static int s_armed;
 static int s_send_away, s_count = 1;
-enum { LAUNCHER_NONE, LAUNCHER_WAITING, LAUNCHER_DROPPED, LAUNCHER_HELD, LAUNCHER_FIRED };
 
 static struct {
     int active, frames, open_frames, joined, sent_away, room_enemies;
-    int direct;                      /* started in place: no room enemies, the imported ones join at once */
     int away_later;                  /* joined during the opening: send the room's enemies away
                                       * once the clock runs */
     int stay;                        /* no imported enemy could join: the room's enemies stay */
     PeFoe foe[PE_FOES_MAX];
-    int foes, placed_foes;
+    int foes;
     PeFoe *last_blow;                /* the foe whose blow the game is taking now */
     int last_blow_frames;
-    int canister_exposed, canister_detonated;
-    int launcher;
     char result[96];
 } s;
 
 static int16_t s_posed[PE_ENEMY_MAX_VERTICES][3];
 static PeFt3 s_prims[PE_FOES_MAX][2][PE_ENEMY_MAX_TRIANGLES];
 
-static const char *const k_role_names[] = {"idle", "walk", "hurt", "die", "attack", "entrance", "wake", "summon"};
+static const char *const k_role_names[] = {"idle", "walk", "hurt", "die", "attack"};
 
 /* ---- the list of packs ---- */
 
@@ -229,7 +217,6 @@ static void pe_free_resources(void) {
         pe_enemy_pack_free(&s_resources[i].pack);
     }
     s_resource_count = 0;
-    s_summon.offspring = NULL;
 }
 
 static PeBattlePack *pe_load(const char *dir) {
@@ -275,8 +262,6 @@ int pe_enemy_battle_preview(PeEnemyPack *pack) {
     resource->texture = (PeTexHold){0};
     resource->refused = 0;
     s_roster[0] = resource;
-    s_entrance[0].pose = s_entrance[0].wake = -1;
-    s_entrance[0].loop = 0;
     s_send_away = s_count = s_armed = 1;
     return 0;
 }
@@ -337,187 +322,11 @@ void pe_enemy_battle_arm(int choice, int count, int send_away) {
     PeBattlePack *resource = pe_load(dir);
     if (!resource) return;
     pe_load_forms(resource);
-    for (int i = 0; i < s_count; ++i) {
-        s_roster[i] = resource;
-        s_entrance[i].pose = s_entrance[i].wake = -1;
-        s_entrance[i].loop = 0;
-    }
+    for (int i = 0; i < s_count; ++i) s_roster[i] = resource;
     s_armed = 1;
 }
 
-/* Where each roster enemy stood beside Aya in the imported room (PE field units from her), so
- * the battle opens with them there instead of in a row ahead of her. */
-static struct { int set; double dx, dz; int slot, has_slot; } s_start[PE_FOES_MAX];
-
-void pe_enemy_battle_set_start(int i, double dx, double dz) {
-    if (i < 0 || i >= PE_FOES_MAX) return;
-    s_start[i].set = 1, s_start[i].dx = dx, s_start[i].dz = dz;
-}
-
-/* A room slot's own walking pace in field units a frame (0: its pack's speed). Kept across battles
- * (a slot's pace is its kind's); a new room's enemies set theirs. */
-static double s_slot_speed[32];
-
-void pe_enemy_battle_set_slot_speed(int slot, double speed) {
-    if ((unsigned)slot < 32) s_slot_speed[slot] = speed;
-}
-
-void pe_enemy_battle_set_room_slot(int i, int slot) {
-    if (i < 0 || i >= PE_FOES_MAX) return;
-    s_start[i].slot = slot, s_start[i].has_slot = 1;
-}
-
-void pe_enemy_battle_begin_roster(void) {
-    if (s.active) return;
-    memset(s_start, 0, sizeof s_start);
-    s_armed = 0;
-    s_count = 0;
-    s.foes = s.placed_foes = 0;
-    s_send_away = 1;
-    pe_free_resources();
-}
-
-int pe_enemy_battle_add_pack(const char *pack, const char *entrance, const char *room_move, int follow_forms) {
-    if (s.active || s_count >= PE_FOES_MAX) return 0;
-    char dir[1200];
-    const int written = snprintf(dir, sizeof dir, "%s/%s", s_dir, pack);
-    if (written < 0 || (size_t)written >= sizeof dir) return 0;
-    PeBattlePack *resource = pe_load(dir);
-    if (!resource) return 0;
-    if (follow_forms) pe_load_forms(resource);
-    s_entrance[s_count].pose = entrance ? pe_enemy_pack_anim(&resource->pack, entrance) : -1;
-    s_entrance[s_count].wake = -1;
-    s_entrance[s_count].loop = 0;
-    if (s_entrance[s_count].pose >= 0) {
-        char wake[sizeof resource->pack.anim[0].name];
-        const int written = snprintf(wake, sizeof wake, "%s" PE_IMP_ENEMY_WAKE_SUFFIX, entrance);
-        if (written >= 0 && (size_t)written < sizeof wake)
-            s_entrance[s_count].wake = pe_enemy_pack_anim(&resource->pack, wake);
-    }
-    const char *move_name = room_move ? strrchr(room_move, '/') : NULL;
-    if (move_name) {
-        char store[1100], why[160], name[24];
-        snprintf(name, sizeof name, "feeding_%s", move_name + 1);
-        int pose = pe_enemy_pack_anim(&resource->pack, name);
-        PeImpAnimation moves;
-        if (pose < 0 && !pe_mod_path(store, sizeof store, "import/store") &&
-            !pe_imp_catalog_animation(store, room_move, &moves, why, sizeof why)) {
-            pose = pe_enemy_add_room_move(&resource->pack, &moves, 0, name);
-            pe_imp_animation_free(&moves);
-        }
-        if (pose >= 0) {
-            s_entrance[s_count].pose = pose;
-            s_entrance[s_count].wake = -1;
-            s_entrance[s_count].loop = 1;
-        }
-    }
-    s_roster[s_count++] = resource;
-    s_armed = 1;
-    return 1;
-}
-
-void pe_enemy_battle_arm_summon(int parent, const char *offspring, unsigned move) {
-    if (!s_armed || s.active || parent < 0 || parent >= s_count || s_count >= PE_FOES_MAX) return;
-    PeEnemyPack *pack = &s_roster[parent]->pack;
-    char store[1100], asset[sizeof pack->source + sizeof "/moves"], why[160];
-    PeImpAnimation moves;
-    snprintf(asset, sizeof asset, "%s/moves", pack->source);
-    if (pe_mod_path(store, sizeof store, "import/store") ||
-        pe_imp_catalog_animation(store, asset, &moves, why, sizeof why)) return;
-    const int anim = pe_enemy_add_room_move(pack, &moves, move, "summon");
-    pe_imp_animation_free(&moves);
-    if (anim < 0) return;
-    const size_t length = strlen(offspring);
-    for (int i = 0; i < s_count; ++i) {
-        const char *source = s_roster[i]->pack.source;
-        if (!strncmp(source, offspring, length) && (source[length] == '\0' || source[length] == '-')) {
-            s_summon.offspring = s_roster[i];
-            break;
-        }
-    }
-    if (!s_summon.offspring) s_summon.offspring = pe_load_form(offspring);
-    s_summon.parent = parent;
-    s_summon.anim = anim;
-}
-
-unsigned pe_enemy_battle_defeated_mask(void) {
-    unsigned defeated = 0;
-    for (int i = 0; i < s.placed_foes; i++)
-        if (s.foe[i].dead) defeated |= 1u << i;
-    return defeated;
-}
-
-void pe_enemy_battle_arm_canister(void) { s_canister_armed = 1; }
-void pe_enemy_battle_arm_launcher(void) { s_launcher_armed = 1; }
-int pe_enemy_battle_canister_detonated(void) { return s.canister_detonated; }
-int pe_enemy_battle_joined(void) { return s.active && s.joined; }
-
-/* A battle started where Aya is, without a room battle (no spot, no room enemies): the steps of
- * the game's battle-entry opcode 85 (Boot_MemCardStepInit, phases 0 and 0x37..0x3B), here instead
- * of in a room script, which the opcode rewinds to run again. The room script before it only
- * plays its sounds and wakes its own enemies, which a battle of imported enemies doesn't want. */
-static int s_here_phase = -1, s_here_mode, s_here_direct;
-/* The room's own actors when the battle started here (its people): not in the battle, so not drawn
- * in front of the imported room's picture. Aya, the battle's own and the imported enemies are. */
-#define PE_HERE_HIDDEN_MAX 64
-static const FieldActor *s_here_hidden[PE_HERE_HIDDEN_MAX];
-static int s_here_hidden_n, s_here_seen;
-
-int pe_enemy_battle_start_here(int mode) {
-    if (s_here_phase >= 0 || s.active) return -1;
-    if (s_armed && !pe_texture_load(s_roster[0])) return -1;     /* no room enemies to fall back on */
-    s_here_phase = 0, s_here_mode = mode;
-    s_here_direct = 1;
-    s_here_hidden_n = s_here_seen = 0;
-    for (const FieldActor *a = g_FieldActorListHead; a && s_here_hidden_n < PE_HERE_HIDDEN_MAX; a = a->next)
-        if (a != g_PlayerEntity) s_here_hidden[s_here_hidden_n++] = a;
-    return 0;
-}
-
-int pe_enemy_battle_here_step(void) {
-    Pe1GameState *base = &g_GameState;
-    int status;
-    for (;;) switch (s_here_phase) {
-    case 0:
-        base->flags |= 0x800000;
-        if (base->story_day_flags & 3) return 0;             /* the game is still busy: next frame */
-        s_here_phase = 0x37;
-        break;
-    case 0x37:
-        if (!(base->flags & 0x400000)) MemCard_InitSlotState();
-        s_here_phase = 0x38;
-        break;
-    case 0x38:
-        if ((status = CdRom_StepReadState(1)) < 0) goto failed;
-        if (status == 1) return 0;                            /* still reading the battle's data */
-        if (!(base->flags & 0x400000)) Menu_SaveBgStartFadeOut();
-        s_here_phase = 0x39;
-        break;
-    case 0x39:
-        if ((status = Asset_LoadTimTextures(1)) < 0) goto failed;
-        if (status == 1) return 0;
-        s_here_phase = 0x3A;
-        break;
-    case 0x3A:
-        g_GameStateFlags |= 2;
-        Battle_StartEncounter(s_here_mode);
-        s_here_phase = 0x3B;
-        return 0;
-    case 0x3B:
-        if (base->story_day_flags & 3) return 0;
-        base->flags &= ~0x800000u;
-        s_here_phase = -1;
-        return 1;
-    default:
-        return -1;
-    }
-failed:
-    base->flags &= ~0x800000u;
-    s_here_phase = -1;
-    s_here_direct = 0;
-    return -1;
-}
-void pe_enemy_battle_disarm(void) { s_armed = s_canister_armed = s_launcher_armed = 0; }
+void pe_enemy_battle_disarm(void) { s_armed = 0; }
 
 /* ---- actors ---- */
 
@@ -659,7 +468,7 @@ static int pe_alloc_foe_slot(void) {
     return -1;
 }
 
-static int pe_spawn(PeBattlePack *resource, int entrance, int wake, int loop, int x, int y, int z) {
+static int pe_spawn(PeBattlePack *resource, int x, int y, int z) {
     const PeEnemyPack *pack = &resource->pack;
     const int idx = pe_alloc_foe_slot();
     FieldActor *a, *aya = g_PlayerEntity;
@@ -685,21 +494,12 @@ static int pe_spawn(PeBattlePack *resource, int entrance, int wake, int loop, in
     core->effect = &core->records[0];
     core->effect->state = 0;
     memset(f, 0, sizeof *f);
-    f->room_slot = -1;
     f->actor = a;
     f->resource = resource;
     f->serial = a->field_sfx_id;
     f->role = -1;
     f->last_hp = pack->hp;
-    f->wake_anim = wake;
-    f->entrance_loop = loop;
-    if (entrance >= 0) {
-        pe_set_anim(f, ROLE_ENTRANCE, entrance);
-        f->entrance_frames = loop ? 90 : 24;
-        pe_mod_log(MOD_ID, "battle: %s starts with %s", pack->name, pack->anim[entrance].name);
-    } else {
-        pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
-    }
+    pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
     pe_place_targets(f);
     if (idx == s.foes) s.foes++;
     pe_mod_log(MOD_ID, "battle: %s joins at %d,%d (slot %d, enemy place bit %d, hp %d%s)", pack->name, x >> 16, z >> 16,
@@ -777,30 +577,16 @@ static void pe_join(int early) {
         double side = (i - (count - 1) / 2.0) * (radius * 3.0);
         if ((!s_send_away || s.away_later) && first) side += radius * 3.0;
         int fx = x + (int)(sin(ang) * side * 65536.0), fz = z + (int)(cos(ang) * side * 65536.0);
-        if (s_start[i].set)
-            fx = aya->pos_x + (int)(s_start[i].dx * 65536.0), fz = aya->pos_z + (int)(s_start[i].dz * 65536.0);
-        if (!pe_spawn(resource, s_entrance[i].pose, s_entrance[i].wake, s_entrance[i].loop, fx, y, fz)) break;
-        if (s_start[i].has_slot) s.foe[s.foes - 1].room_slot = s_start[i].slot;
+        if (!pe_spawn(resource, fx, y, fz)) break;
     }
-    s.placed_foes = s.foes;
     if (!s.foes) {
         pe_mod_log(MOD_ID, "battle: no foe joined for %s", s_roster[0]->pack.name);
-    } else if (s.canister_exposed) {
-        pe_toast("The Alligator has the canister. Shoot it.");
     }
 }
 
 static void pe_begin(void) {
     memset(&s, 0, sizeof s);
     s.active = 1;
-    s.canister_exposed = s_canister_armed;
-    if (s_here_direct) {        /* no room enemies to take their places and start the clock: now */
-        s_here_direct = 0;
-        s.direct = 1;
-        g_BattleEnemyEscapeFlag = 1;
-    }
-    s.launcher = s_launcher_armed ? LAUNCHER_WAITING : LAUNCHER_NONE;
-    s_canister_armed = s_launcher_armed = 0;
 }
 
 static void pe_end(const char *why) {
@@ -827,8 +613,7 @@ static int pe_transform(PeFoe *f, EnemyCombatant *core) {
     if (!pe_texture_load(next)) return 0;    /* (the old form's goes with pe_release_dead_packs) */
     ++f->forms;
     f->resource = next;
-    f->attack = f->stagger = f->entrance_frames = 0;
-    f->wake_anim = -1;
+    f->attack = f->stagger = 0;
     f->last_hp = next->pack.hp;
     pe_set_combat_stats(core, &next->pack);
     core->coreFlags &= 0x7FFFFFFFu;
@@ -859,19 +644,6 @@ static void pe_step_lift(PeFoe *f, const FieldActor *aya, int hp) {
     f->lift += delta < -step ? -step : delta > step ? step : delta;
 }
 
-static void pe_summon(PeFoe *parent) {
-    PeBattlePack *offspring = s_summon.offspring;
-    s_summon.offspring = NULL;
-    if (!pe_texture_load(offspring)) return;
-    const FieldActor *a = parent->actor;
-    const double angle = (a->rot_y + 768) * 2 * PE_PI / 4096.0;
-    const double offset = (parent->resource->pack.radius + offspring->pack.radius) * 65536.0;
-    if (pe_spawn(offspring, -1, -1, 0, a->pos_x + (int)(sin(angle) * offset), a->pos_y,
-                 a->pos_z + (int)(cos(angle) * offset))) {
-        pe_mod_log(MOD_ID, "battle: %s summoned %s", parent->resource->pack.name, offspring->pack.name);
-    }
-}
-
 static void pe_foe_think(PeFoe *f) {
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
     EnemyCombatant *core = pe_core(f);
@@ -893,23 +665,6 @@ static void pe_foe_think(PeFoe *f) {
         return;
     }
     pe_step_lift(f, aya, hp);
-    if (f->entrance_frames && hp > 0) {
-        /* Hold the source pose through the battle opening or until a hit. */
-        if (hp < f->last_hp || !--f->entrance_frames) {
-            f->entrance_frames = 0;
-            if (f->wake_anim >= 0) {
-                pe_set_anim(f, ROLE_WAKE, f->wake_anim);
-                pe_mod_log(MOD_ID, "battle: %s wakes with %s", pack->name, pack->anim[f->wake_anim].name);
-            } else {
-                pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
-            }
-        } else if (f->entrance_loop) {
-            f->frame = fmod(f->frame + pack->fps / 30.0, cur->frames);
-        }
-        f->last_hp = hp;
-        pe_place_targets(f);
-        return;
-    }
 
     /* the frame: idle and walk loop, the rest hold their last frame */
     loop = f->role == PE_ANIM_IDLE || f->role == PE_ANIM_WALK;
@@ -937,15 +692,6 @@ static void pe_foe_think(PeFoe *f) {
         int elapsed = (int)(f->frame * 30.0 / pack->fps);
         if (f->lift && elapsed >= core->deathAnimFrame) elapsed = core->deathAnimFrame - 1;
         a->anim.fixed = (done && !f->lift ? core->deathAnimFrame : elapsed) << 16;
-        pe_place_targets(f);
-        return;
-    }
-
-    if (f->role == ROLE_WAKE || f->role == ROLE_SUMMON) {
-        if (f->role == ROLE_SUMMON && s_summon.offspring && f->frame >= (cur->frames - 1) / 2.0)
-            pe_summon(f);
-        if (done) pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
-        f->last_hp = hp;
         pe_place_targets(f);
         return;
     }
@@ -1000,14 +746,6 @@ static void pe_foe_think(PeFoe *f) {
     diff = pe_turn_diff(a->rot_y, want);
     a->rot_y = (short)((a->rot_y + (diff > PE_TURN_STEP ? PE_TURN_STEP : diff < -PE_TURN_STEP ? -PE_TURN_STEP : diff)) & 0xFFF);
 
-    if (s_summon.offspring && s_summon.parent < s.placed_foes && f == &s.foe[s_summon.parent] &&
-        core->curHP >= PE_CHARGE_FULL) {
-        core->curHP = 0;
-        pe_set_anim(f, ROLE_SUMMON, s_summon.anim);
-        pe_place_targets(f);
-        return;
-    }
-
     /* attack when its time bar is full and Aya is in reach of one of its attacks */
     if (pack->attacks && core->curHP >= PE_CHARGE_FULL && abs(diff) < 0x200) {
         for (int k = 0; k < pack->attacks; ++k) {
@@ -1035,9 +773,7 @@ static void pe_foe_think(PeFoe *f) {
         if (aya && dist > reach * (moving ? 0.8 : 0.9) && dist - reach * 0.8 >= 1.0 && pack->speed > 0 &&
             abs(diff) < 0x400) {
             const double left = dist - reach * 0.8;
-            const double own = (unsigned)f->room_slot < 32 ? s_slot_speed[f->room_slot] : 0;
-            const double speed = own > 0 ? own : pack->speed;
-            const double step = speed < left ? speed : left;
+            const double step = pack->speed < left ? pack->speed : left;
             const double ang = a->rot_y * 2 * PE_PI / 4096.0;
             a->base_x = a->pos_x;
             a->base_y = a->pos_y;
@@ -1052,52 +788,13 @@ static void pe_foe_think(PeFoe *f) {
     pe_place_targets(f);
 }
 
-/* EM2B.C: damage opens the launcher sequence, and the Tyrant stays alive
- * until the finisher. Here the pickup and shot use a temporary battle action. */
-static void pe_step_launcher(void) {
-    if (s.launcher < LAUNCHER_WAITING || s.launcher >= LAUNCHER_FIRED || !s.foes || !g_PlayerEntity) return;
-    EnemyCombatant *enemy = pe_core(&s.foe[0]);
-    Combatant *aya = (Combatant *)g_PlayerEntity->state;
-    if (!enemy || enemy->hpAlive <= 0 || !aya || !aya->curHP) return;
-    if (s.launcher == LAUNCHER_WAITING && enemy->hpAlive <= enemy->maxHp / 2) {
-        s.launcher = LAUNCHER_DROPPED;
-        pe_toast("Rocket launcher dropped. Square to pick it up.");
-        pe_mod_log(MOD_ID, "battle: Tyrant rocket launcher dropped");
-        return;
-    }
-    if (s.launcher == LAUNCHER_WAITING || g_BattleModeState != 0 || !g_BattleEnemyEscapeFlag ||
-        (g_GameStateFlags & 0x100) || !(g_FieldPadPressed & PE_BATTLE_SQUARE)) return;
-    g_FieldPadPressed &= ~PE_BATTLE_SQUARE;
-    if (s.launcher == LAUNCHER_DROPPED) {
-        s.launcher = LAUNCHER_HELD;
-        pe_toast("Rocket launcher ready. At full ATB, press Square to fire.");
-        pe_mod_log(MOD_ID, "battle: Aya picked up the Tyrant rocket launcher");
-    } else if (aya->atb >= PE_CHARGE_FULL) {
-        s.launcher = LAUNCHER_FIRED;
-        aya->atb = 0;
-        enemy->hpAlive = 0;
-        pe_toast("Rocket hit the Tyrant.");
-        pe_mod_log(MOD_ID, "battle: Aya fired the Tyrant rocket launcher");
-    } else {
-        pe_toast("Wait for full ATB, then press Square to fire.");
-    }
-}
-
 static int pe_on_battle(void *ctx, void *user) {
     (void)ctx; (void)user;
-    if (s_here_phase == 0x3B) pe_enemy_battle_here_step();   /* the entry's last step, in the battle */
     if (!s.active && s_armed) {
         pe_begin();
         s_armed = 0;
     }
     if (!s.active) return 0;
-    if (!s.joined && s.direct) {
-        /* a battle started in place has no room enemies to wait for: the imported ones take over
-         * from the room's on the battle's first frame (waiting the opening out, they vanished from
-         * the picture for a third of a second, then came back) */
-        pe_join(0);
-        return 0;
-    }
     if (!s.joined) {
         /* Join once the opening is over: the room's battle script starts the clock
          * (Script_SignalExit) when its enemies are in place. Sent away before that, they never
@@ -1121,7 +818,6 @@ static int pe_on_battle(void *ctx, void *user) {
         for (FieldActor *a = g_FieldActorListHead; a; a = a->next)
             if (pe_is_room_enemy(a) && !(a->flags & 0x10)) pe_send_away(a);
     }
-    pe_step_launcher();
     for (int i = 0; i < s.foes; ++i)
         if (pe_actor_live(&s.foe[i])) pe_foe_think(&s.foe[i]);
     if (s.last_blow_frames && !--s.last_blow_frames) s.last_blow = NULL;
@@ -1135,14 +831,6 @@ void pe_enemy_packs_changed(void) { SDL_SetAtomicInt(&s_rescan, 1); }
 
 static int pe_on_frame(void *ctx, void *user) {
     (void)ctx; (void)user;
-    if (s_here_phase == 0x3B && !pe_in_battle()) {
-        /* the battle is over and its entry's last step still waits: the field again, so that step
-         * (clearing the entry's flag 0x800000, which keeps Aya from moving) can't wait any longer */
-        pe_mod_log(MOD_ID, "battle: its entry hadn't finished (story flags %X); finished now",
-                   (unsigned)g_GameState.story_day_flags);
-        g_GameState.flags &= ~0x800000u;
-        s_here_phase = -1;
-    }
     if (!s.active && !s_armed && SDL_GetAtomicInt(&s_rescan)) {
         SDL_SetAtomicInt(&s_rescan, 0);
         pe_free_resources();
@@ -1256,11 +944,6 @@ static int pe_on_render(void *ctx, void *user) {
     FieldActor *a = (FieldActor *)d->actor;
     PeFoe *f;
     (void)user;
-    if (a && s_here_hidden_n && a != g_PlayerEntity) {
-        if (pe_in_battle()) s_here_seen = 1;
-        else if (s_here_seen) s_here_hidden_n = 0;         /* the battle is over: the room's own again */
-        if (s_here_hidden_n && pe_in_battle()) for (int i = 0; i < s_here_hidden_n; ++i) if (s_here_hidden[i] == a) return 1;
-    }
     if (!a || a->type_id != PE_FOE_TYPE) return 0;
     if (s.active && (f = pe_foe_of(a))) pe_draw(f, (const u32 *)d->view);
     return 1;   /* an imported enemy's actor never goes through the game's model draw */
@@ -1277,146 +960,6 @@ static int pe_on_hp_loss(void *ctx, void *user) {
     return 0;
 }
 
-static int room_zombie(const PeRePlayApi *api, const PeFoe *foe) {
-    if (foe->room_slot < 0) return 0;
-    const int kind = api->battle_foe_kind((uint8_t)foe->room_slot);
-    return kind >= 0x10 && kind <= 0x1f;
-}
-
-/* Built-in area damage of an imported weapon (PE_RE_WEAPON_*), applied on the hit Aya aimed. The extra
- * targets ride on that one native hit (PeHookEnemyDamage.spread): no extra ammo, no extra hit hooks.
- * Distances are in the imported game's units. RE2 values; other games can add their own rows. */
-typedef struct {
-    int role;
-    const char *name;
-    double range;          /* the aimed foe: at most this far from Aya (0: any distance) */
-    double reach;          /* extra foes: at most this far from Aya (cone) or from the aimed foe (blast) */
-    int cone;              /* 1: extras inside a half-cone from Aya (cos^2 of its half-angle below); 0: a blast around the aimed foe */
-    double cone_cos2;
-    int zombies_only;      /* only zombie kinds take part (aimed and extra) */
-    int kill;              /* 1: the aimed and extra foes take their remaining HP */
-    int share_pct;         /* otherwise extras take this share of the aimed hit's damage */
-} AreaRule;
-static const AreaRule k_area_rules[] = {
-    /* RE2: a close shell can kill up to three zombies (retail reference, "Shotgun"). */
-    {PE_RE_WEAPON_CLOSE_SHOTGUN, "close shotgun spread", 1800.0, 1800.0, 1, 0.5, 1, 1, 0},
-    /* RE2 explosive rounds: full damage to the aimed foe, half to up to two neighbours. The radius and
-     * share are provisional (the simulation's assumption), pending a retail measurement. */
-    {PE_RE_WEAPON_GRENADE_SPLASH, "grenade splash", 0.0, 1500.0, 0, 0.0, 0, 0, 50},
-    /* RE2's Sparkshot: a short electric beam; the aimed foe within reach and up to two more in a
-     * narrow 20-degree half-cone take the full hit (provisional, pending bio2-ds's own range). */
-    {PE_RE_WEAPON_SPARK_BEAM, "sparkshot beam", 2600.0, 2600.0, 1, 0.883, 0, 0, 100},
-};
-
-/* One shell is one shot: PE's shotguns already hit several foes per command, natively, within a few
- * frames. The command's first hit is the aimed one and alone decides the area; its other native
- * hits keep their own damage. A new command needs the gauge to refill, far more than this window. */
-enum { SHOT_FRAMES = 10 };
-static const void *s_shot_action;
-static int s_shot_frame = -1000;
-
-static void area_hit(PeHookEnemyDamage *hit) {
-    if (!hit->ordinary || !g_PlayerEntity || hit->source != g_PlayerEntity->state) return;
-    const Combatant *aya = hit->source;
-    const ItemDataRecord *gun = pe_equipped(0);
-    /* a shot from the gun in hand: Aya's action id is the fired weapon's kind (2 shotgun, 5 launcher) */
-    if (!gun || !aya->action || aya->action->actionCode.actionId != gun->kind) return;
-    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
-    if (!api || api->struct_size < offsetof(PeRePlayApi, battle_foe_kind) + sizeof api->battle_foe_kind ||
-        !api->weapon_role || !api->battle_foe_kind || !api->units_per_pe_unit) return;
-    const int role = api->weapon_role(gun);
-    const AreaRule *rule = NULL;
-    for (unsigned i = 0; i < sizeof k_area_rules / sizeof *k_area_rules; i++)
-        if (k_area_rules[i].role == role) rule = &k_area_rules[i];
-    if (!rule) return;
-    const int since = g_BattleFrameCounter - s_shot_frame;
-    if (aya->action == s_shot_action && since >= 0 && since < SHOT_FRAMES) return;
-    s_shot_action = aya->action;
-    s_shot_frame = g_BattleFrameCounter;
-    const PeFoe *primary = pe_foe_of(hit->target);
-    const EnemyCombatant *core = primary ? pe_core(primary) : NULL;
-    if (!core || core->hpAlive <= 0 || (rule->zombies_only && !room_zombie(api, primary))) return;
-    const double scale = api->units_per_pe_unit() / 65536.0;
-    if (scale <= 0) return;
-    const double dx = ((double)primary->actor->pos_x - g_PlayerEntity->pos_x) * scale;
-    const double dz = ((double)primary->actor->pos_z - g_PlayerEntity->pos_z) * scale;
-    const double distance2 = dx * dx + dz * dz;
-    /* the Sparkshot's arc to the aimed foe, also when the beam can't reach it */
-    const int bolts = rule->role == PE_RE_WEAPON_SPARK_BEAM &&
-                      api->struct_size >= offsetof(PeRePlayApi, battle_bolt) + sizeof api->battle_bolt && api->battle_bolt;
-    if (bolts)
-        api->battle_bolt(g_PlayerEntity->pos_x / 65536.0, g_PlayerEntity->pos_z / 65536.0,
-                         primary->actor->pos_x / 65536.0, primary->actor->pos_z / 65536.0, 18);
-    if (rule->range > 0 && distance2 > rule->range * rule->range) {
-        pe_mod_log(MOD_ID, "battle: %s: foe %d at %.0f, out of range", rule->name, (int)(primary - s.foe), sqrt(distance2));
-        return;
-    }
-    if (rule->kill) *hit->damage = core->hpAlive;
-    const int share = rule->kill ? 0 : (*hit->damage * rule->share_pct + 99) / 100;
-    const double reach2 = rule->reach * rule->reach;
-    double nearest[2] = {reach2, reach2};
-    for (int i = 0; i < s.foes; i++) {
-        const PeFoe *foe = &s.foe[i];
-        const EnemyCombatant *enemy = pe_core(foe);
-        if (foe == primary || !enemy || enemy->hpAlive <= 0 || (rule->zombies_only && !room_zombie(api, foe))) continue;
-        const double x = ((double)foe->actor->pos_x - g_PlayerEntity->pos_x) * scale;
-        const double z = ((double)foe->actor->pos_z - g_PlayerEntity->pos_z) * scale;
-        double d2;
-        if (rule->cone) {
-            /* from Aya, inside a 45-degree half-cone around the aimed foe */
-            const double dot = dx * x + dz * z;
-            d2 = x * x + z * z;
-            if (distance2 <= 0 || dot <= 0 || dot * dot < rule->cone_cos2 * distance2 * d2) continue;
-        } else {
-            d2 = (x - dx) * (x - dx) + (z - dz) * (z - dz);   /* from the aimed foe */
-        }
-        if (d2 > nearest[1]) continue;
-        const int at = d2 < nearest[0] ? 0 : 1;
-        if (!at) {
-            hit->spread[1] = hit->spread[0];
-            nearest[1] = nearest[0];
-        }
-        hit->spread[at].target = foe->actor;
-        hit->spread[at].damage = rule->kill ? enemy->hpAlive : (share > 0 ? share : 1);
-        nearest[at] = d2;
-    }
-    int extra[2] = {-1, -1};
-    for (int i = 0; i < s.foes; i++)
-        for (int k = 0; k < 2; k++)
-            if (hit->spread[k].target && hit->spread[k].target == s.foe[i].actor) extra[k] = i;
-    for (int k = 0; bolts && k < 2; k++)      /* the beam's arcs to the extra foes */
-        if (extra[k] >= 0)
-            api->battle_bolt(g_PlayerEntity->pos_x / 65536.0, g_PlayerEntity->pos_z / 65536.0,
-                             s.foe[extra[k]].actor->pos_x / 65536.0, s.foe[extra[k]].actor->pos_z / 65536.0, 18);
-    pe_mod_log(MOD_ID, "battle: %s hit %d foes (foe %d at %.0f, hp %d, damage %d; extra foes %d, %d for %d, %d)",
-               rule->name, 1 + (hit->spread[0].target != NULL) + (hit->spread[1].target != NULL),
-               (int)(primary - s.foe), sqrt(distance2), core->hpAlive, *hit->damage, extra[0], extra[1],
-               hit->spread[0].damage, hit->spread[1].damage);
-}
-
-static int pe_on_enemy_damage(void *ctx, void *user) {
-    PeHookEnemyDamage *hit = ctx;
-    (void)user;
-    if (!s.active || !s.foes || *hit->damage <= 0) return 0;
-    area_hit(hit);
-    if (hit->target != s.foe[0].actor) return 0;
-    const EnemyCombatant *enemy = pe_core(&s.foe[0]);
-    if (!enemy || enemy->hpAlive <= 0) return 0;
-    if (s.launcher >= LAUNCHER_WAITING && s.launcher < LAUNCHER_FIRED && *hit->damage >= enemy->hpAlive)
-        *hit->damage = enemy->hpAlive - 1;
-    if (!s.canister_exposed || !g_PlayerEntity || hit->source != g_PlayerEntity->state || !hit->ordinary) return 0;
-    const Combatant *aya = hit->source;
-    const ItemDataRecord *weapon = pe_equipped(0);
-    if (!weapon || weapon->kind < 1 || weapon->kind >= 8 || !aya->action ||
-        aya->action->actionCode.actionId == 8) return 0;
-    if (*hit->damage < enemy->hpAlive) *hit->damage = enemy->hpAlive;
-    s.canister_exposed = 0;
-    s.canister_detonated = 1;
-    pe_toast("The gas canister exploded.");
-    pe_mod_log(MOD_ID, "battle: Aya shot the Alligator's gas canister");
-    return 0;
-}
-
 void pe_enemy_status_text(char *out, unsigned size) {
     const PeFoe *f = &s.foe[0];
     char seen[64] = "";
@@ -1425,7 +968,7 @@ void pe_enemy_status_text(char *out, unsigned size) {
     if (!s.active) { snprintf(out, size, "%s", s.result[0] ? s.result : s_armed ? "ready for the next fight" : "none"); return; }
     if (!s.foes) { snprintf(out, size, "%s joining", s_roster[0]->pack.name); return; }
     const PeBattlePack *resource = f->resource;
-    for (i = 0; i <= ROLE_SUMMON; ++i)
+    for (i = 0; i <= ROLE_ATTACK; ++i)
         if (f->seen & (1u << i)) snprintf(seen + strlen(seen), sizeof seen - strlen(seen), "%s%s", seen[0] ? "+" : "", k_role_names[i]);
     core = pe_core(f);
     if (core && g_PlayerEntity) dist = (int)pe_dist(f->actor, g_PlayerEntity);
@@ -1442,97 +985,5 @@ void pe_enemy_battle_init(void) {
     pe_hook_add(PE_HOOK_FRAME, pe_on_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_ACTOR_RENDER, pe_on_render, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_HP_LOSS, pe_on_hp_loss, NULL, PE_PRIORITY_EARLY, MOD_ID);
-    pe_hook_add(PE_HOOK_ENEMY_DAMAGE, pe_on_enemy_damage, NULL, PE_PRIORITY_LATE + 50, MOD_ID);
 }
 
-/* An imported room's enemy joins the running battle (docs/RE_PLAY_BATTLES.md, D6, D19): its pack
- * (shared with any of the same kind already in it), its texture, and an actor at x, z (16.16)
- * walking in from where it stood, its attack clock empty. The foe's index, or -1. */
-int pe_enemy_battle_join(const char *pack, int room_slot, int x, int z) {
-    char dir[1200];
-    FieldActor *aya = g_PlayerEntity;
-    if (!s.active || !s.joined || !aya || pe_alloc_foe_slot() < 0) return -1;
-    const int written = snprintf(dir, sizeof dir, "%s/%s", s_dir, pack);
-    if (written < 0 || (size_t)written >= sizeof dir) return -1;
-    PeBattlePack *resource = pe_load(dir);
-    if (!resource) return -1;
-    if (!pe_texture_load(resource)) return -1;
-    const int spawned = pe_spawn(resource, -1, -1, 0, x, aya->pos_y, z);
-    if (!spawned) return -1;
-    const int idx = spawned - 1;
-    PeFoe *f = &s.foe[idx];
-    f->room_slot = room_slot;
-    pe_mod_log(MOD_ID, "battle: room slot %d (%s) joins in slot %d at %d,%d", room_slot, resource->pack.name, idx,
-               x >> 16, z >> 16);
-    return idx;
-}
-
-int pe_enemy_battle_foe_slots(PeEnemyBattleFoe *out, int max) {
-    int n = 0;
-    for (int i = 0; i < s.foes && n < max; i++) {
-        const PeFoe *f = &s.foe[i];
-        if (f->room_slot < 0 || !f->actor) continue;
-        const EnemyCombatant *core = pe_core(f);
-        out[n].room_slot = f->room_slot;
-        out[n].x = core ? f->actor->pos_x / 65536.0 : 0;
-        out[n].z = core ? f->actor->pos_z / 65536.0 : 0;
-        out[n].alive = pe_foe_slot_free(f) ? 0 : f->dead ? -2 : core ? core->hpAlive > 0 : -1;
-        n++;
-    }
-    return n;
-}
-
-/* D10: the battle's targets in the director's order (on screen first, nearest first; `order` holds room
- * slots), the rest after them as PE sorted them. A list PE has just built starts on the first; one already
- * shown keeps the target the player has chosen. */
-void pe_enemy_battle_order_targets(const uint8_t *order, int n) {
-    static BattleEntity *s_written[BATTLE_TARGET_CAPACITY];
-    static int s_written_n;
-    const int count = g_BattleTargetCount;
-    if (!s.active || count < 2 || count > BATTLE_TARGET_CAPACITY) return;
-    int fresh = count != s_written_n;
-    for (int i = 0; i < count && !fresh; i++) fresh = g_BattleTargetList[i].actor != s_written[i];
-    BattleEntity *const chosen = g_BattleTargetList[g_BattleTargetIndex].actor;
-    int rank[BATTLE_TARGET_CAPACITY];
-    for (int i = 0; i < count; i++) {
-        rank[i] = n + i;
-        for (int f = 0; f < s.foes; f++) {
-            if ((BattleEntity *)s.foe[f].actor != g_BattleTargetList[i].actor || s.foe[f].room_slot < 0) continue;
-            for (int k = 0; k < n; k++)
-                if (order[k] == s.foe[f].room_slot) { rank[i] = k; break; }
-            break;
-        }
-    }
-    for (int i = 1; i < count; i++)                    /* stable: ties keep PE's nearest-first */
-        for (int j = i; j > 0 && rank[j] < rank[j - 1]; j--) {
-            const BattleTarget t = g_BattleTargetList[j];
-            const int r = rank[j];
-            g_BattleTargetList[j] = g_BattleTargetList[j - 1], rank[j] = rank[j - 1];
-            g_BattleTargetList[j - 1] = t, rank[j - 1] = r;
-        }
-    if (fresh) {
-        char line[96];
-        int at = 0;
-        g_BattleTargetIndex = 0;
-        for (int i = 0; i < count && at < (int)sizeof line - 8; i++)
-            at += snprintf(line + at, sizeof line - at, " %d", rank[i] < n ? order[rank[i]] : -1);
-        static char s_last[96];
-        if (strcmp(line, s_last)) pe_mod_log(MOD_ID, "battle: targets in order (room slots):%s", line);
-        snprintf(s_last, sizeof s_last, "%s", line);
-    }
-    else
-        for (int i = 0; i < count; i++)
-            if (g_BattleTargetList[i].actor == chosen) { g_BattleTargetIndex = (s8)i; break; }
-    for (int i = 0; i < count; i++) s_written[i] = g_BattleTargetList[i].actor;
-    s_written_n = count;
-}
-
-/* The chosen target's position (16.16), for its marker: 0, or -1 with no target shown. */
-int pe_enemy_battle_chosen_target(int *x, int *z) {
-    if (!s.active || g_BattleModeState == 0 || g_BattleTargetCount <= 0 ||
-        g_BattleTargetIndex < 0 || g_BattleTargetIndex >= g_BattleTargetCount) return -1;
-    const BattleEntity *a = g_BattleTargetList[g_BattleTargetIndex].actor;
-    if (!a) return -1;
-    *x = ((const FieldActor *)a)->pos_x, *z = ((const FieldActor *)a)->pos_z;
-    return 0;
-}
