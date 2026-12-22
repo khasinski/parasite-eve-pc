@@ -6516,6 +6516,18 @@ int main(int argc, char **argv) {
                 PeReFlags flags = {0};
                 pe_re_scd_run(rl, &flags, NULL, &run);
                 for (int f = 0; f < 120; f++) pe_re_scd_tick(rl, &flags, NULL, &run);
+                /* 7-05 is a leftover on Claire's disc: no scripts in its file, and no way there */
+                uint32_t size = 0, off = 0, len = 0;
+                const uint8_t *file = pe_imp_logic_section(rl, PE_IMP_LOGIC_RDT0, NULL, &size);
+                const int scripts = file && ((!pe_imp_rdt_section(file, size, 16, &off, &len) && len) ||
+                                             (!pe_imp_rdt_section(file, size, 17, &off, &len) && len));
+                if (!scripts) {
+                    printf("  %x%02x: no scripts in its file (%u bytes)\n", st + 1, rm, (unsigned)size);
+                    CHECK(file && !run.ran && st == 6 && rm == 0x05);
+                    free(rl);
+                    continue;
+                }
+                if (!run.ran) printf("  %x%02x: its scripts didn't run\n", st + 1, rm);
                 if (run.stopped || !pe_re_run_margin_ok(run.guard.longest, 0) || (named && run.skipped))
                     printf("  %x%02x: %d never yielded (at 0x%X), longest run %u, %d skipped\n", st + 1, rm,
                            run.stopped, (unsigned)run.hung_at, (unsigned)run.guard.longest, run.skipped);
