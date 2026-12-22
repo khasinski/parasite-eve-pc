@@ -867,11 +867,16 @@ if(BUILD_TESTING)
     # The add-on loader on a made-up add-on (tests/addon/); PE_TEST_ADDON=<file.pemod> loads a real one too.
     if(TARGET pe-wamr)
         pe_feature_test(import-addon ${PROJECT_SOURCE_DIR}/tests/pe_mod_addon_test.c import/addon/pe_imp_addon.c
-            ${pe_catalog_commit_sources} $<TARGET_OBJECTS:pe-wamr>)   # the test includes the store
-        target_include_directories(test-mod-import-addon PRIVATE import/core import/addon
+            ${pe_catalog_commit_sources} ${pe_import_world_sources} $<TARGET_OBJECTS:pe-wamr>)   # the test includes the store
+        target_include_directories(test-mod-import-addon PRIVATE import/core import/world import/addon
             $<TARGET_PROPERTY:pe-wamr,INTERFACE_INCLUDE_DIRECTORIES>)
         set_tests_properties(mod-import-addon PROPERTIES TIMEOUT 120
             ENVIRONMENT "PE_TEST_ADDON_DIR=${PROJECT_SOURCE_DIR}/tests/addon")
+    endif()
+    # An add-on's own tests, built with this importer: its folder's tests/game/CMakeLists.txt.
+    set(PE_TEST_ADDON_SOURCE "" CACHE PATH "Source folder of an import add-on whose tests to build too")
+    if(PE_TEST_ADDON_SOURCE AND TARGET pe-wamr)
+        add_subdirectory(${PE_TEST_ADDON_SOURCE}/tests/game ${CMAKE_CURRENT_BINARY_DIR}/addon-tests)
     endif()
     # The RE3 reader on a made-up person; PE_TEST_RE3_DISC adds every player file on the disc.
     pe_feature_test(re3 ${PROJECT_SOURCE_DIR}/tests/pe_mod_re3_test.c ${pe_import_sources}

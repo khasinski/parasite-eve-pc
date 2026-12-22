@@ -1,4 +1,4 @@
-/* A made-up add-on for tests/pe_mod_addon_test.c: one game, four readers. No libc. Rebuild after a change:
+/* A made-up add-on for tests/pe_mod_addon_test.c: one game, five readers. No libc. Rebuild after a change:
  *   zig cc -target wasm32-freestanding -mcpu=mvp -Oz -s -nostdlib -Wl,--no-entry -Wl,-z,stack-size=16384 \
  *       tests/addon/small.c -o tests/addon/small.pemod
  *   ... -DASKS_FOR_MORE -o tests/addon/asks.pemod      (asks for a function the game doesn't offer) */
@@ -28,6 +28,8 @@ EXPORT("pe_addon_manifest") const char *manifest(void) {
            "{\"is\":\"game\",\"game\":\"mock\",\"title\":\"Mock Game\",\"group\":\"Mock\"},"
            "{\"is\":\"naming\",\"game\":\"mock\",\"names\":\"{\\\"player/a\\\":{\\\"id\\\":\\\"player/ann\\\",\\\"name\\\":\\\"Ann\\\"}}\"},"
            READER("0", "good", "0") "," READER("1", "odd", "1") "," READER("2", "spin", "0") "," READER("3", "wild", "0") ","
+           "{\"is\":\"reader\",\"n\":4,\"game\":\"mock\",\"platform\":\"ps1\",\"format\":\"snd\",\"version\":1,\"produces\":8,"
+           "\"match\":\"S/*.BIN\",\"tags\":\"\",\"companion\":null,\"pair\":0,\"find\":0,\"path_key\":0},"
            "{\"is\":\"weapons\",\"n\":0,\"game\":\"mock\"},"
            "{\"is\":\"enemy_kind\",\"game\":\"mock\",\"kind\":5,\"id\":\"enemy/e5\"},"
            "{\"is\":\"enemy_moves\",\"game\":\"mock\",\"kind\":5,\"moves\":[1,2,3,-2,10,0,0]},"
@@ -65,6 +67,10 @@ EXPORT("pe_addon_read") int read(int r, const u8 *d, u32 n, const u8 *c, u32 cn,
     if (r == 3) return *(volatile int *)0x7ffffff0;
     if (n < 2) { s_why = "too short"; return -1; }
     if (r == 1 && cn) return -1;
+    if (r == 4) {                                            /* two samples at 22050 Hz; d[0]: how many it claims */
+        put32(0, 22050), put32(4, d[0]), put32(8, 0x00020001);
+        return emit(8, "sound/a", "a", s_model, 12);
+    }
     switch (d[0]) {
     case 0: return emit(1, "player/a", "a", s_model, build(d[1], 1, 4)) || emit_alias("player/b", "b");
     case 1: return emit(1, "player/a", "a", s_model, build(d[1], 0x40000000, 4));       /* faces that aren't there */

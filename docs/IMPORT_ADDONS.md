@@ -5,8 +5,7 @@ the `mods` folder beside the settings, and its games appear under F1 > Import at
 `pe_mods.log` says what was loaded, or why not.
 
 The first one, for Resident Evil 1 to 3 and Dino Crisis, is in preparation. While an add-on is
-there, the built-in readers for the same game's people, weapons and enemies step aside. Its rooms, sounds
-and movies still come from the built-in ones.
+there, the built-in readers for the same game step aside.
 
 ## What an add-on can do
 
@@ -14,7 +13,7 @@ A `.pemod` file is a WebAssembly module, run by an interpreter (WAMR). It has it
 only the functions below; one that asks for anything else is not loaded. It can't open files or use the
 network. A bad pointer or an endless loop ends that one read, and the import goes on.
 
-It makes Models and Animations. `mods/import/addon/pe_imp_addon.c` checks everything it hands over.
+It makes models, animations, sounds, songs, room pictures, room logic, doors, item tables and pictures. `mods/import/addon/pe_imp_addon.c` checks everything it hands over.
 
 ## The interface (version 1)
 
@@ -24,6 +23,7 @@ The game offers, in the import module `pe`:
 |---|---|
 | `emit(type, id, name, data, size)` | one item; type and ID as `pe_imp_emit`, data in the flat form below |
 | `emit_alias(id, name)` | as `pe_imp_emit_alias` |
+| `indexing()` | 1 while only IDs are wanted: `emit` may then pass no data (size 0) |
 | `disc_files()`, `disc_name(i, out, cap)`, `disc_size(i)`, `disc_read(i, out, size)` | the disc, only during `pe_addon_companion` |
 
 The add-on exports `memory` and:
@@ -52,5 +52,12 @@ Flat form, little-endian, no padding:
   height and picture.
 - Animation: bones, frames a second, moves; for each move its frames and whether it has speeds, then
   data, events and speeds.
+- Sound: rate, frames, the samples.
+- Song: format, the two sequences' sizes, the instruments', the samples', then the payload.
+- Room pictures (ImageSet): format, width, height, count; sizes, extra sizes, then the payload.
+- Room logic, door scene, item table, pictures: game, player, stage, room, then the sections.
+
+A reader whose items are movies is only a manifest row (`"produces"` Movie, `"xa": 2`): the game decodes
+STR files itself.
 
 The arrays hold the structs of `mods/import/core/pe_imp.h` as they are.

@@ -22,7 +22,8 @@ static int people(void) {
 }
 
 static int init(void) {
-    if (!pe_imp_game_added("dc1") && people()) return 1;   /* else an add-on brings its people, weapons and enemies */
+    if (pe_imp_game_added("dc1")) return 0;   /* an add-on brings the game */
+    if (people()) return 1;
 #if PE_IMPORT_WORLD
     if (pe_src_dc1_world_init()) return 1;   /* rooms, audio, movies: the world layer (world/) */
 #endif

@@ -38,6 +38,12 @@ static const char *file(const char *name) {
     return path;
 }
 
+#if PE_IMPORT_WORLD
+enum { READERS = 5 };
+#else
+enum { READERS = 4 };                 /* sounds need the world layer */
+#endif
+
 int main(void) {
     PeImpAddonInfo info;
     assert(pe_imp_addon_load(file("nothing.pemod"), &info, s_why, sizeof s_why) && *s_why);
@@ -46,10 +52,10 @@ int main(void) {
     assert(!pe_imp_game_added("mock") && !pe_imp_readers());
 
     if (pe_imp_addon_load(file("small.pemod"), &info, s_why, sizeof s_why)) { puts(s_why); return 1; }
-    assert(!strcmp(info.name, "Mock") && !strcmp(info.version, "1.2") && info.readers == 4);
+    assert(!strcmp(info.name, "Mock") && !strcmp(info.version, "1.2") && info.readers == READERS);
     assert(pe_imp_game_added("mock") && !strcmp(pe_imp_game_title("mock"), "Mock Game"));
     assert(pe_imp_addon_load(file("small.pemod"), &info, s_why, sizeof s_why) && strstr(s_why, "already"));
-    assert(pe_imp_readers() == 4);
+    assert(pe_imp_readers() == READERS);
 
     const char *id, *name = "a";
     pe_imp_rename("mock", "player/a", &id, &name);
@@ -69,7 +75,12 @@ int main(void) {
     assert(m->bones == 1 && m->parts == 1 && m->part[0].tris == 1 && m->w == 4 && m->h == 4);
     assert(!feed(odd, 0) && s_sink->items == 2);
     for (int what = 1; what <= 3; what++) assert(feed(good, what) && !s_sink->items);
-    assert(feed(good, 5) && !s_sink->items);
+    assert(feed(good, 5) && !s_sink->items);                      /* its reader makes models only */
+#if PE_IMPORT_WORLD
+    const PeImpReader *snd = reader("snd");
+    assert(snd && !feed(snd, 2) && s_sink->items == 1 && ((PeImpSound *)s_sink->item[0].obj)->pcm[1] == 2);
+    assert(feed(snd, 3) && !s_sink->items);
+#endif
     assert(feed(good, 9) && !strcmp(s_why, "nothing in it"));
     assert(odd->find_companion && odd->find_companion(NULL, "ODD/A.BIN") == -1);     /* it says file 7 of an absent disc */
 

@@ -187,6 +187,7 @@ typedef struct {
 } PeImpSong;
 PeImpSong *pe_imp_song_alloc(uint32_t format, uint32_t main_size, uint32_t sub_size,
                             uint32_t instrument_size, uint32_t sample_size);
+int pe_imp_song_check(const PeImpSong *song);            /* 0 when its sizes and signatures are right */
 int pe_imp_song_save(const PeImpSong *song, const char *folder, char *why, size_t n);
 int pe_imp_song_load(const char *folder, PeImpSong **song, char *why, size_t n);
 
@@ -210,6 +211,7 @@ PeImpImageSet *pe_imp_imageset_alloc_extra(uint32_t format, uint32_t width, uint
 const uint8_t *pe_imp_imageset_extra(const PeImpImageSet *set, uint32_t i, uint32_t *size);
 /* where picture i starts in the payload */
 const uint8_t *pe_imp_imageset_frame(const PeImpImageSet *set, uint32_t i, uint32_t *size);
+int pe_imp_imageset_check(const PeImpImageSet *set);    /* 0 when its sizes and frames are right */
 int pe_imp_imageset_save(const PeImpImageSet *set, const char *folder, char *why, size_t n);
 int pe_imp_imageset_load(const char *folder, PeImpImageSet **set, char *why, size_t n);
 

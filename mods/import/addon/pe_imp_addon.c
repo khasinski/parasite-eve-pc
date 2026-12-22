@@ -11,10 +11,14 @@
 #include "pe_imp_json.h"
 #include "pe_imp_rig.h"
 #include "pe_imp_weapon.h"
+#if PE_IMPORT_WORLD
+#include "pe_imp_logic.h"
+#include "pe_imp_world.h"
+#endif
 #include "wasm_export.h"
 
 enum {
-    ADDONS_MAX = 8, READERS_MAX = 64, WEAPONS_MAX = 16,
+    ADDONS_MAX = 8, READERS_MAX = 128, WEAPONS_MAX = 16,
     ADDON_FILE_MAX = 16 << 20, STACK = 256 << 10,
     READ_KEEP = 32 << 20                         /* after a larger file the instance is dropped with its memory */
 };
@@ -28,7 +32,7 @@ typedef struct {
 } Box;
 typedef struct { wasm_module_t module; Box read, describe; } Addon;
 /* What the call in progress may touch: the add-on names neither, it only asks. */
-typedef struct { PeImpSink *sink; PeImpDisc *disc; } Call;
+typedef struct { PeImpSink *sink; PeImpDisc *disc; uint32_t types; } Call;
 
 static Addon s_addon[ADDONS_MAX];
 static int s_addons;
@@ -106,6 +110,64 @@ bad:
     return NULL;
 }
 
+static PeImpSound *sound_in(In *i) {
+    const uint32_t rate = g32(i), frames = g32(i);
+    if (i->bad || (i->n - i->at) / 2 != frames || (i->n - i->at) % 2) return NULL;
+    PeImpSound *s = pe_imp_sound_alloc(rate, frames);
+    if (s) get(i, s->pcm, 2 * (size_t)frames);
+    return s;
+}
+static PeImpSong *song_in(In *i) {
+    uint32_t v[5];
+    for (int k = 0; k < 5; k++) v[k] = g32(i);
+    PeImpSong *s = i->bad ? NULL : pe_imp_song_alloc(v[0], v[1], v[2], v[3], v[4]);     /* bounds their sum */
+    if (!s) return NULL;
+    get(i, s->payload, (size_t)v[1] + v[2] + v[3] + v[4]);
+    if (!i->bad && i->at == i->n && !pe_imp_song_check(s)) return s;
+    free(s);
+    return NULL;
+}
+static PeImpImageSet *pictures_in(In *i) {
+    uint32_t size[PE_IMP_IMAGESET_VIEWS], extra[PE_IMP_IMAGESET_VIEWS];
+    const uint32_t format = g32(i), w = g32(i), h = g32(i), count = g32(i);
+    if (i->bad || count > PE_IMP_IMAGESET_VIEWS) return NULL;
+    get(i, size, 4 * (size_t)count), get(i, extra, 4 * (size_t)count);
+    PeImpImageSet *s = i->bad ? NULL : pe_imp_imageset_alloc_extra(format, w, h, count, size, extra);
+    if (!s) return NULL;
+    size_t bytes = 0;
+    for (uint32_t k = 0; k < count; k++) bytes += (size_t)size[k] + extra[k];
+    get(i, s->payload, bytes);
+    if (!i->bad && i->at == i->n && !pe_imp_imageset_check(s)) return s;
+    free(s);
+    return NULL;
+}
+#if PE_IMPORT_WORLD
+enum { RECORDS = PE_IMP_ROOMLOGIC | PE_IMP_DOORSCENE | PE_IMP_ITEMTABLE | PE_IMP_PICTURES };
+static PeImpRoomLogic *records_in(In *i) {
+    if (i->n < 16 || i->n - 16 > PE_IMP_ROOMLOGIC_MAX) return NULL;
+    PeImpRoomLogic *l = malloc(sizeof *l + i->n - 16 + 4);
+    if (!l) return NULL;
+    l->game = g32(i), l->player = g32(i), l->stage = g32(i), l->room = g32(i), l->size = (uint32_t)(i->n - 16);
+    get(i, l->payload, l->size);
+    if (!pe_imp_logic_check(l)) return l;
+    free(l);
+    return NULL;
+}
+#endif
+static void *item_in(uint32_t type, In *i) {
+    switch (type) {
+    case PE_IMP_MODEL: return model_in(i);
+    case PE_IMP_ANIMATION: return animation_in(i);
+    case PE_IMP_SOUND: return sound_in(i);
+    case PE_IMP_SONG: return song_in(i);
+    case PE_IMP_IMAGESET: return pictures_in(i);
+#if PE_IMPORT_WORLD
+    case PE_IMP_ROOMLOGIC: case PE_IMP_DOORSCENE: case PE_IMP_ITEMTABLE: case PE_IMP_PICTURES: return records_in(i);
+#endif
+    default: return NULL;
+    }
+}
+
 /* ---- the functions offered; WAMR has checked every pointer and length ("$", "*~") ---- */
 static Call *call_of(wasm_exec_env_t e) {
     static Call none;
@@ -114,15 +176,17 @@ static Call *call_of(wasm_exec_env_t e) {
 }
 static int32_t offer_emit(wasm_exec_env_t e, uint32_t type, const char *id, const char *name, const uint8_t *data, uint32_t size) {
     Call *c = call_of(e);
-    if (!c->sink) return -1;
+    if (!c->sink || !(type & c->types) || (type & (type - 1))) return -1;
+    if (!size && pe_imp_sink_indexing(c->sink)) return pe_imp_emit(c->sink, type, id, name, NULL);
     In in = {data, size, 0, 0};
-    void *obj = type == PE_IMP_MODEL ? (void *)model_in(&in) : type == PE_IMP_ANIMATION ? (void *)animation_in(&in) : NULL;
+    void *obj = item_in(type, &in);
     return obj ? pe_imp_emit(c->sink, type, id, name, obj) : -1;
 }
 static int32_t offer_alias(wasm_exec_env_t e, const char *id, const char *name) {
     Call *c = call_of(e);
     return c->sink ? pe_imp_emit_alias(c->sink, id, name) : -1;
 }
+static int32_t offer_indexing(wasm_exec_env_t e) { Call *c = call_of(e); return c->sink && pe_imp_sink_indexing(c->sink); }
 static int32_t offer_files(wasm_exec_env_t e) { Call *c = call_of(e); return c->disc ? pe_imp_disc_files(c->disc) : 0; }
 static int on_disc(const Call *c, int32_t i) { return c->disc && i >= 0 && i < pe_imp_disc_files(c->disc); }
 static int32_t offer_name(wasm_exec_env_t e, int32_t i, char *out, uint32_t cap) {
@@ -149,6 +213,7 @@ static int32_t offer_read(wasm_exec_env_t e, int32_t i, uint8_t *out, uint32_t s
 }
 static NativeSymbol k_offered[] = {
     {"emit", (void *)offer_emit, "(i$$*~)i", NULL},  {"emit_alias", (void *)offer_alias, "($$)i", NULL},
+    {"indexing", (void *)offer_indexing, "()i", NULL},
     {"disc_files", (void *)offer_files, "()i", NULL}, {"disc_name", (void *)offer_name, "(i*~)i", NULL},
     {"disc_size", (void *)offer_size, "(i)i", NULL},  {"disc_read", (void *)offer_read, "(i*~)i", NULL},
 };
@@ -209,7 +274,7 @@ static int slot_read(int slot, const uint8_t *data, uint32_t size, const uint8_t
                      char *why, size_t n) {
     Addon *a = s_reader[slot].addon;
     Box *b = &a->read;
-    Call c = {sink, NULL};
+    Call c = {sink, NULL, s_reader[slot].reader.produces};
     int rc = -1;
     SDL_LockMutex(b->lock);
     if (!box_open(a, b, NULL, why, n)) {
@@ -234,7 +299,7 @@ static int slot_read(int slot, const uint8_t *data, uint32_t size, const uint8_t
 static int slot_find(int slot, PeImpDisc *disc, const char *path) {
     Addon *a = s_reader[slot].addon;
     Box *b = &a->read;
-    Call c = {NULL, disc};
+    Call c = {NULL, disc, 0};
     int found = -1;
     SDL_LockMutex(b->lock);
     if (!box_open(a, b, NULL, NULL, 0)) {
@@ -281,10 +346,10 @@ static int slot_describe(int slot, const char *id, PeImpWeaponInfo *out) {
     static int find_##i(PeImpDisc *d, const char *path) { return slot_find(0x##i, d, path); }
 #define EACH8(X, r) X(r##0) X(r##1) X(r##2) X(r##3) X(r##4) X(r##5) X(r##6) X(r##7)
 #define EACH16(X, r) EACH8(X, r) X(r##8) X(r##9) X(r##a) X(r##b) X(r##c) X(r##d) X(r##e) X(r##f)
-EACH16(SLOT, 0) EACH16(SLOT, 1) EACH16(SLOT, 2) EACH16(SLOT, 3)
+#define EACH128(X) EACH16(X, 0) EACH16(X, 1) EACH16(X, 2) EACH16(X, 3) EACH16(X, 4) EACH16(X, 5) EACH16(X, 6) EACH16(X, 7)
+EACH128(SLOT)
 #define ROW(i) {read_##i, pair_##i, find_##i},
-static const struct { PeImpReadFn read; PeImpReadPairFn pair; PeImpFindCompanionFn find; } k_slot[READERS_MAX] = {
-    EACH16(ROW, 0) EACH16(ROW, 1) EACH16(ROW, 2) EACH16(ROW, 3)};
+static const struct { PeImpReadFn read; PeImpReadPairFn pair; PeImpFindCompanionFn find; } k_slot[READERS_MAX] = {EACH128(ROW)};
 #define WEAPON(i) static int weapon_##i(const char *id, PeImpWeaponInfo *out) { return slot_describe(0x##i, id, out); }
 #define WEAPON_ROW(i) weapon_##i,
 EACH16(WEAPON, 0)
@@ -308,20 +373,36 @@ static int nums(const PjNode *list, int *out, int count) {
     }
     return 0;
 }
+#if PE_IMPORT_WORLD
+/* STR movies are the PS1's format, not a game's: the game decodes them, the add-on says where they are. */
+static int read_movie(const uint8_t *str, uint32_t size, const uint8_t *xa, uint32_t xa_size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    return pe_imp_emit_str(sink, str, size, xa, xa_size, path, why, n);
+}
+#endif
 static int add_reader(Addon *a, const PjNode *r) {
+    const uint32_t models = PE_IMP_MODEL | PE_IMP_ANIMATION, makes = (uint32_t)num(r, "produces", 0);
+    const int movie = makes == PE_IMP_MOVIE;
+#if PE_IMPORT_WORLD
+    if (!movie && (makes & ~(models | PE_IMP_SOUND | PE_IMP_SONG | PE_IMP_IMAGESET | RECORDS))) return -1;
+#else
+    if (makes & ~models) return 0;                             /* rooms, sounds and movies: not in this build */
+#endif
     if (s_readers == READERS_MAX) return -1;
     const int slot = s_readers, pair = num(r, "pair", 0) != 0;
     s_reader[slot].addon = a, s_reader[slot].index = num(r, "n", -1);
     s_reader[slot].reader = (PeImpReader){
         .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
         .game = str_or(r, "game"), .platform = str_or(r, "platform"), .format = str_or(r, "format"), .tags = str_or(r, "tags"),
-        .match = str(r, "match"), .companion = str(r, "companion"), .path_key = num(r, "path_key", 0),
+        .match = str(r, "match"), .companion = str(r, "companion"), .path_key = num(r, "path_key", 0), .xa = num(r, "xa", 0),
         .version = (uint32_t)num(r, "version", 0) + 1000,      /* never taken for what a built-in reader stored */
-        .produces = (uint32_t)num(r, "produces", 0),
+        .produces = makes,
         .read = pair ? NULL : k_slot[slot].read, .read_pair = pair ? k_slot[slot].pair : NULL,
         .find_companion = num(r, "find", 0) ? k_slot[slot].find : NULL,
     };
-    if (s_reader[slot].reader.produces & ~(uint32_t)(PE_IMP_MODEL | PE_IMP_ANIMATION)) return -1;
+    if (movie != (s_reader[slot].reader.xa == PE_IMP_XA_BOTH)) return -1;
+#if PE_IMPORT_WORLD
+    if (movie) s_reader[slot].reader.read = NULL, s_reader[slot].reader.read_pair = read_movie;
+#endif
     if (pe_imp_add_reader(&s_reader[slot].reader)) return -1;
     s_readers++;
     return 0;
@@ -503,6 +584,9 @@ int pe_imp_addon_load(const char *path, PeImpAddonInfo *info, char *why, size_t 
             if (why && n) snprintf(why, n, "another add-on already brings %.40s", str_or(r, "title"));
             goto bad;
         }
+#if PE_IMPORT_WORLD
+    if (pe_imp_world_types_register()) { refuse(why, n, "asset types refused by the store"); goto bad; }
+#endif
     s_addons++;
     PeImpEnemyProfile *enemy = NULL;
     const int before = s_readers;

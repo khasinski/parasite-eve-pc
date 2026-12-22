@@ -9,7 +9,7 @@
 #include "pe_imp_enemy.h"
 #include "pe_imp_weapon.h"
 
-#define MAX_READERS 128
+#define MAX_READERS 256
 #define MAX_NAMING 64
 
 static const PeImpReader *s_reader[MAX_READERS];
