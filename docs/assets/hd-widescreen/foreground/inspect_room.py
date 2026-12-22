@@ -2,7 +2,7 @@
 
 usage: python3 inspect_room.py ROOM GROUP PACK_DIR OUT_DIR
 """
-import json, struct, sys
+import json, os, struct, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[2] / 'widescreen'
 sys.path.insert(0, str(REPO))
 import survey  # noqa: E402
 u32, u16 = survey.u32, survey.u16
-DISC = '/Users/hasik/Projects/parasite-pc/disc/Parasite Eve (Disc 1).bin'
+DISC = os.environ.get('PE_HD_DISC') or '/Users/hasik/Projects/parasite-pc/disc/Parasite Eve (Disc 1).bin'
 
 
 def upload(vram, b):
