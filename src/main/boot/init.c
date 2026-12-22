@@ -1547,6 +1547,7 @@ static void Boot_MouseEvent(const SDL_Event *event) {
 static bool Boot_WatchPadEvent(void *userdata, SDL_Event *event) {
     (void)userdata;
     Boot_HandlePadEvent(event);
+    Mouse_UpdateCursor(event);
     return true;
 }
 

@@ -346,7 +346,56 @@ static void test_stale_and_window_input(void) {
     g_MenuWidgetCurrentNode = NULL;
 }
 
+/* The cursor hides on controller use and comes back with the mouse. */
+static void cursor_event(SDL_Event *event, Uint32 type) {
+    memset(event, 0, sizeof *event);
+    event->type = type;
+}
+static void test_cursor(void) {
+    SDL_Event event;
+    CHECK(SDL_Init(SDL_INIT_VIDEO), "video: %s", SDL_GetError());
+    CHECK(SDL_CursorVisible(), "the cursor starts visible");
+
+    Mouse_SetWindowInput(0);
+    cursor_event(&event, SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+    Mouse_UpdateCursor(&event);
+    CHECK(SDL_CursorVisible(), "window input off: left alone");
+
+    Mouse_SetWindowInput(1);
+    cursor_event(&event, SDL_EVENT_GAMEPAD_AXIS_MOTION);
+    event.gaxis.value = 3000;
+    Mouse_UpdateCursor(&event);
+    CHECK(SDL_CursorVisible(), "a stick at rest does not hide it");
+    event.gaxis.value = -30000;
+    Mouse_UpdateCursor(&event);
+    CHECK(!SDL_CursorVisible(), "a stick held over hides it");
+
+    cursor_event(&event, SDL_EVENT_MOUSE_MOTION);
+    Mouse_UpdateCursor(&event);
+    CHECK(!SDL_CursorVisible(), "a motion event without movement keeps it hidden");
+    event.motion.xrel = 1.0f;
+    event.motion.which = SDL_TOUCH_MOUSEID;
+    Mouse_UpdateCursor(&event);
+    CHECK(!SDL_CursorVisible(), "touch keeps it hidden");
+    event.motion.which = 1;
+    Mouse_UpdateCursor(&event);
+    CHECK(SDL_CursorVisible(), "moving the mouse shows it");
+
+    cursor_event(&event, SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+    Mouse_UpdateCursor(&event);
+    CHECK(!SDL_CursorVisible(), "a button hides it");
+    cursor_event(&event, SDL_EVENT_KEY_DOWN);
+    Mouse_UpdateCursor(&event);
+    CHECK(!SDL_CursorVisible(), "a key changes nothing");
+    cursor_event(&event, SDL_EVENT_MOUSE_BUTTON_DOWN);
+    Mouse_UpdateCursor(&event);
+    CHECK(SDL_CursorVisible(), "a click shows it");
+    Mouse_SetWindowInput(0);
+    SDL_Quit();
+}
+
 int main(void) {
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
     default_buttons();
     Mouse_Reset();
     idle();
@@ -357,6 +406,7 @@ int main(void) {
     test_choice();
     test_title_and_pause();
     test_stale_and_window_input();
+    test_cursor();
     if (s_failed) return 1;
     printf("mouse input: all checks passed\n");
     return 0;

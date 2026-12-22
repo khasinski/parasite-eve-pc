@@ -205,6 +205,58 @@ void Mouse_HandleEvent(const SDL_Event *event) {
     }
 }
 
+#define STICK_USED 16384 /* half way: past a worn stick's rest position */
+
+static void SDLCALL Mouse_ShowCursor(void *show) {
+    if (show) {
+        SDL_ShowCursor();
+    } else {
+        SDL_HideCursor();
+    }
+}
+
+void Mouse_UpdateCursor(const SDL_Event *event) {
+    static SDL_AtomicInt hidden;
+    int hide;
+    if (!s_mouse.window_input) {
+        return;
+    }
+    switch (event->type) {
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        hide = 1;
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (event->gaxis.value > -STICK_USED && event->gaxis.value < STICK_USED) {
+            return;
+        }
+        hide = 1;
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
+        /* Not a touch screen's stand-in mouse, nor a report of no movement. */
+        if (event->motion.which == SDL_TOUCH_MOUSEID ||
+            (event->motion.xrel == 0.0f && event->motion.yrel == 0.0f)) {
+            return;
+        }
+        hide = 0;
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (event->button.which == SDL_TOUCH_MOUSEID) {
+            return;
+        }
+        hide = 0;
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        hide = 0;
+        break;
+    default:
+        return;
+    }
+    /* Controller events may come from another thread; the cursor is the main thread's. */
+    if (SDL_SetAtomicInt(&hidden, hide) != hide) {
+        SDL_RunOnMainThread(Mouse_ShowCursor, hide ? NULL : &hidden, false);
+    }
+}
+
 void Mouse_TestEvent(int x, int y, enum MouseAction action) {
     s_mouse.frame_ns = SDL_GetTicksNS(); /* the run was held for the command, not by a dialog */
     Mouse_At(x, y);
