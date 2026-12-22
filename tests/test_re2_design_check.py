@@ -109,6 +109,17 @@ class Parts(unittest.TestCase):
             else:
                 self.assertEqual(with_parts, without)
 
+    def test_bp_points_go_to_the_weapon_they_were_bought_for(self):
+        p, base = presets()["RPG Balanced"], d.DESIGNS["RPG Balanced"]
+        plain = d.play(p, base, "leon_a", "fight", 3, 5, 0.75)
+        baton = d.play(p, replace(base, bp_baton=(30,)), "leon_a", "fight", 3, 5, 0.75)
+        guns = d.play(p, replace(base, bp_attack=(30,)), "leon_a", "fight", 3, 5, 0.75)
+        self.assertEqual(plain, baton)          # the fight style never swings the baton
+        self.assertLess(guns["ammo"]["handgun"][0], plain["ammo"]["handgun"][0])
+        melee = d.play(p, base, "leon_a", "melee", 3, 5, 0.75)
+        strong = d.play(p, replace(base, bp_baton=(30,)), "leon_a", "melee", 3, 5, 0.75)
+        self.assertLess(strong["club"], melee["club"])
+
     def test_compensation_lowers_rpg_hp_and_keeps_classic(self):
         f = d.upgrade_compensation()
         self.assertTrue(all(0 < k <= 1 for k in f))

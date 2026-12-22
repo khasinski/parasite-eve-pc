@@ -15,8 +15,9 @@ What the design adds on top of tools/re2_preset_check.py (the presets as pe_re_t
   RE2 gun parts    Leon only: Handgun Parts (needs Leon's handgun from the first box), Magnum Parts, Shotgun
                    Parts each make that gun's custom version, a step stronger on the same ammo
   RE2 blows        a fixed share of Aya's max HP whatever her level or armor (the simulator already does this)
-  BP Attack        optional (--bp-attack): gun Attack points Aya buys with BP by each stage's end, in place of
-                   the upgrades; how much BP RE2 kills pay isn't in the repo yet (a disc row asks for it)
+  BP upgrades      optional (--bp-attack, --bp-baton): gun and baton Attack points Aya buys with BP by each
+                   stage's end, in place of the upgrades; how much BP RE2 kills pay isn't in the repo yet (a disc
+                   row asks for it)
   level band       optional: each preset expects a level per stage; above the band enemy HP rises a little,
                    below it HP drops a little and EXP pays a catch-up bonus
 
@@ -82,6 +83,7 @@ class Design:
     take_box_handgun: bool = True
     band: Band | None = None
     bp_attack: tuple = ()                # gun Attack points bought with BP by the end of each stage (none by default)
+    bp_baton: tuple = ()                 # baton Attack points bought with BP by the end of each stage (melee upgrades)
 
 
 # The design's values per preset (doc sections 5.3, 11.2, 11.3, 11.5 and 12.3). Starting points.
@@ -236,8 +238,8 @@ def play(preset: pc.Preset, design: Design, scenario: str, style: str, trials: i
                     gun = sim.choose_campaign_weapon(enc, enemies, ammo, owned, guns)
                 band = pc.band_at(level, at + 1)
                 if not design.pe_upgrades:
-                    bought = design.bp_attack[min(at, len(design.bp_attack) - 1)] if design.bp_attack else 0
-                    band = replace(band, gun_plus=bought)
+                    pts = design.bp_baton if gun.ammo_type == "none" else design.bp_attack
+                    band = replace(band, gun_plus=pts[min(at, len(pts) - 1)] if pts else 0)
                 r = sim.simulate_encounter(
                     enc, enemies, gun, band, rules, 1, rng.randint(1, 10**9),
                     headshot_scale=1.0, hp_scale=preset.hp[at] * hp_mult, boss_hp_scale=preset.boss_hp[at] * hp_mult,
@@ -313,18 +315,18 @@ def compensate(p: pc.Preset) -> pc.Preset:
                    boss_hp=tuple(round(h * k, 2) for h, k in zip(p.boss_hp, f)))
 
 
-def baton_check(presets: list[pc.Preset], trials: int, seed: int) -> None:
+def baton_check(presets: list[pc.Preset], trials: int, seed: int, pts: tuple = ()) -> None:
     """The baton against one zombie (should be fair on RPG Balanced) and against each boss (should stay slow)."""
     enemies, rules = sim.build_enemy_table(sim.parse_re2_life()), sim.parse_re2_rules()
     club = next(w for w in sim.WEAPONS if w.ammo_type == "none")
     lone = sim.RoomEncounter("lone", "one zombie", 1, (0x10,), (), 99.0)
-    print("\n=== Baton check: one zombie, and each boss, with no PE upgrades ===")
+    print(f"\n=== Baton check: one zombie, and each boss, baton Attack points {pts or 'none'} ===")
     for p in presets:
         d = DESIGNS[p.name]
         w = replace(pc.with_headshots(club, p), base_atk=max(1, round(club.base_atk * d.baton_scale)))
         row = []
         for st, lvl in zip(range(1, 8), (pc.TARGETS["RPG Balanced"]["levels"] + (34,))):
-            band = replace(pc.band_at(lvl, st), gun_plus=0)
+            band = replace(pc.band_at(lvl, st), gun_plus=pts[min(st, len(pts)) - 1] if pts else 0)
             r = sim.simulate_encounter(lone, enemies, w, band, rules, trials, seed, headshot_scale=1.0,
                                        hp_scale=p.hp[st - 1], attack_gap_override=p.gap or None, use_pe_heal=False,
                                        boss_cap=p.boss_cap)
@@ -334,7 +336,7 @@ def baton_check(presets: list[pc.Preset], trials: int, seed: int) -> None:
         for enc in sim.ENCOUNTERS:
             if any(enemies[em].boss for em in enc.initial_foes):
                 lvl = (pc.TARGETS["RPG Balanced"]["levels"] + (34,))[enc.stage - 1]
-                band = replace(pc.band_at(lvl, enc.stage), gun_plus=0)
+                band = replace(pc.band_at(lvl, enc.stage), gun_plus=pts[min(enc.stage, len(pts)) - 1] if pts else 0)
                 r = sim.simulate_encounter(enc, enemies, w, band, rules, trials, seed, headshot_scale=1.0,
                                            hp_scale=p.hp[enc.stage - 1], boss_hp_scale=p.boss_hp[enc.stage - 1],
                                            attack_gap_override=p.gap or None, boss_cap=p.boss_cap)
@@ -375,6 +377,8 @@ def main() -> None:
                     help="try RPG Balanced and Survival Hard with enemy HP lowered for the missing PE gun upgrades")
     ap.add_argument("--bp-attack", default="",
                     help="gun Attack points Aya buys with BP by the end of each stage, e.g. 2,5,9,14,20,27,32")
+    ap.add_argument("--bp-baton", default="",
+                    help="baton Attack points Aya buys with BP by the end of each stage (melee upgrades)")
     ap.add_argument("--baton-check", action="store_true", help="also time the baton against a zombie and each boss")
     args = ap.parse_args()
     presets = pc.parse_presets(pc.TUNING_C.read_text(encoding="utf-8"))
@@ -393,7 +397,8 @@ def main() -> None:
                     if banded and BANDS[p.name] is None:
                         continue
                     d = replace(DESIGNS[p.name], band=BANDS[p.name] if banded else None,
-                                bp_attack=tuple(int(x) for x in args.bp_attack.split(",") if x))
+                                bp_attack=tuple(int(x) for x in args.bp_attack.split(",") if x),
+                                bp_baton=tuple(int(x) for x in args.bp_baton.split(",") if x))
                     for sc in MAIN + ("hunk",):
                         if sc == "hunk" and (style != "fight" or banded):
                             continue
@@ -432,7 +437,8 @@ def main() -> None:
         ammo = " ".join(f"{k}:{a:.0f}/{b2:.0f}({c:.0f}%)" for k, (a, b2, c) in h["ammo"].items())
         print(f"HUNK: deaths {h['late']:.2f} a run, {ammo}")
     if args.baton_check:
-        baton_check(presets, max(50, args.trials // 2), args.seed)
+        baton_check(presets, max(50, args.trials // 2), args.seed,
+                    tuple(int(x) for x in args.bp_baton.split(",") if x))
 
 
 if __name__ == "__main__":
