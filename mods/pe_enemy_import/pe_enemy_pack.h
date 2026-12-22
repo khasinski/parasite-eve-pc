@@ -110,5 +110,8 @@ double pe_enemy_attack_advance(const PeEnemyPack *pack, int attack);
 int pe_enemy_pose(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3]);
 /* Where bone `bone` sits (its joint, model frame) at frame `frame` of anim `anim`: 0, or -1. */
 int pe_enemy_bone_at(const PeEnemyPack *pack, int anim, int frame, int bone, double out[3]);
+/* The point `local` (in the bone's own axes, pack units) of bone `bone` in clip `anim` at `frame`, in
+ * model space: what the source tests when it reaches out from a body part (RE2's L_pos_ckXZM). */
+int pe_enemy_bone_point(const PeEnemyPack *pack, int anim, int frame, int bone, const double local[3], double out[3]);
 
 #endif

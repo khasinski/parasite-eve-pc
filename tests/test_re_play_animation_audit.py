@@ -22,6 +22,16 @@ class AnimationAuditTests(unittest.TestCase):
         row.update(hit="21", contact="597", front="597", top="-778", bottom="-276", range="717")
         self.assertEqual(classify(row), ("ok", []))
 
+    def test_body_touch(self):
+        # The moth's flight (EM3A.C): it hits on frame 0 of 4 by flying into Aya, so the pose
+        # screen would call it a no-windup hit; a source touch blow is reported as such instead.
+        row = dict(status="attack", move="4", frames="4", fps="30", hit="0", marked="0", marks="0",
+                   contact="-1", front="900", best_frame="2", best_contact="400", top="-1200",
+                   bottom="-300", range="900", radius="300", advance="0", role_overlap="0")
+        self.assertEqual(classify(row)[0], "high")
+        row["status"] = "body_touch"
+        self.assertEqual(classify(row), ("ok", ["source_body_touch"]))
+
     def test_trace_pairs_native_frames(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)

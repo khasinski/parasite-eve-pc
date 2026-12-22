@@ -83,6 +83,9 @@ typedef struct {
     /* The frames on which the source's own code lets an attack move land, first and last, where its
      * clip doesn't mark them: the hit frame (and its cue) is picked from these only. `to` 0 ends the list. */
     struct { int move, from, to; } hit_window[PE_IMP_ENEMY_ATTACKS];
+    /* Attack moves that land when the source's body touches the player on any frame of the clip (a moth
+     * flying into her), so no frame of the pose is the contact one; by move, 0 ends the list. */
+    int touch[PE_IMP_ENEMY_ATTACKS];
 } PeImpEnemyMoveHints;
 int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveHints hints);
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id);

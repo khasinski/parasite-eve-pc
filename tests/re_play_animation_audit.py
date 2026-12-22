@@ -39,6 +39,10 @@ def native_rows(binary: Path, *args: str) -> list[dict]:
 
 
 def classify(row: dict) -> tuple[str, list[str]]:
+    if row["status"] == "body_touch":
+        # The source's own code lands it when the body touches the player, on whichever frame
+        # (a flier's pass): its pose has no contact frame to check, so it is not a no-windup row.
+        return "ok", ["source_body_touch"]
     if row["status"] != "attack":
         if row["status"] == "wrong_bank":
             return "high", [row["status"]]

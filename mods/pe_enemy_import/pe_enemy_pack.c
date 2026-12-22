@@ -403,6 +403,15 @@ int pe_enemy_bone_at(const PeEnemyPack *p, int anim, int frame, int bone, double
     return 0;
 }
 
+int pe_enemy_bone_point(const PeEnemyPack *p, int anim, int frame, int bone, const double local[3], double out[3]) {
+    Frame f[PE_ENEMY_MAX_BONES];
+    double rest[PE_ENEMY_MAX_BONES][3];
+    if (bone < 0 || bone >= p->bones || pose_bones(p, anim, frame, f, rest)) return -1;
+    for (int r = 0; r < 3; ++r)
+        out[r] = f[bone].t[r] + f[bone].m[r][0] * local[0] + f[bone].m[r][1] * local[1] + f[bone].m[r][2] * local[2];
+    return 0;
+}
+
 int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) {
     Frame f[PE_ENEMY_MAX_BONES];
     double rest[PE_ENEMY_MAX_BONES][3];

@@ -21,8 +21,12 @@ static void audit_pack(const char *asset, const PeEnemyPack *pack) {
     if (!pack->attacks) audit_status(asset, pack->name, "no_attacks", "No pack attack clips; check source rules or profile");
     const double angle = pack->yaw * 2 * acos(-1.0) / 4096.0;
     const double fx = -sin(angle), fz = cos(angle);
+    const PeImpEnemyMoveHints hints = pe_imp_enemy_move_hints(pack->source);
     for (int attack = 0; attack < pack->attacks; ++attack) {
         const PeEnemyAttack *strike = &pack->attack[attack];
+        /* a blow the source lands by touch on any frame (PeImpEnemyMoveHints.touch) has no contact pose */
+        int touch = 0;
+        for (int k = 0; strike->move > 0 && k < PE_IMP_ENEMY_ATTACKS && hints.touch[k]; k++) touch |= hints.touch[k] == strike->move;
         const PeEnemyAnim *clip = &pack->anim[strike->anim];
         double best = -1, contact = -1, front = -1;
         int best_frame = -1, top = 0, bottom = 0, marks = 0, overlap = 0;
@@ -49,15 +53,16 @@ static void audit_pack(const char *asset, const PeEnemyPack *pack) {
             if (frame == strike->hit) contact = reach, front = extent, top = ymin, bottom = ymax;
         }
         audit_text(asset); putchar('\t'); audit_text(pack->name); putchar('\t'); audit_text(clip->name);
-        printf("\t%d\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%d\t%.0f\t%d\t%d\t%d\t%d\t%.0f\t%d\tattack\t\n",
+        printf("\t%d\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%d\t%.0f\t%d\t%d\t%d\t%d\t%.0f\t%d\t%s\t%s\n",
                strike->move, clip->frames, pack->fps, strike->hit,
                !!(clip->event && (clip->event[strike->hit] & PE_ENEMY_EVENT_HIT)), marks,
                contact, front, best_frame, best, top, bottom, strike->range, pack->radius,
-               pe_enemy_attack_advance(pack, attack), overlap);
+               pe_enemy_attack_advance(pack, attack), overlap, touch ? "body_touch" : "attack",
+               touch ? "The source lands it when the body touches the player, on any frame" : "");
     }
     /* Named leap/grab clips can be driven by source-specific tests rather
      * than the pack's ordinary hit marker. Make that coverage gap visible. */
-    static const char *const special[] = {"leap", "grab", "finish", "canister", "summon"};
+    static const char *const special[] = {"leap", "leap_fall", "grab", "finish", "canister", "summon"};
     for (unsigned i = 0; i < sizeof special / sizeof *special; ++i) {
         const int anim = pe_enemy_pack_anim(pack, special[i]);
         if (anim < 0) continue;

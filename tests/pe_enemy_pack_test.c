@@ -2,6 +2,7 @@
  * A small pack is written here; with PE_TEST_ENEMY_PACK set (a pack built from the player's own
  * files), that pack is loaded too and its idle pose checked (standing on the floor, its height). */
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -145,6 +146,19 @@ static void test_good(void) {
     assert(near(out[1][0], 0) && near(out[1][1], -150) && near(out[1][2], -10));
     assert(near(out[2][0], 5) && near(out[2][1], -150) && near(out[2][2], -5));
     assert(out[0][0] == 0 && out[0][1] == -100 && out[3][1] == 0);
+    /* a point out along the child's own x turns with it (where a source reaches out from a part) */
+    {
+        const double local[3] = {10, 0, 0}, none[3] = {0, 0, 0};
+        double at[3], joint[3];
+        assert(pe_enemy_bone_point(&p, p.role[PE_ANIM_WALK], 0, 1, local, at) == 0);
+        assert(near((int)lround(at[0]), 10) && near((int)lround(at[1]), -150) && near((int)lround(at[2]), 0));
+        assert(pe_enemy_bone_point(&p, p.role[PE_ANIM_WALK], 1, 1, local, at) == 0);
+        assert(near((int)lround(at[0]), 0) && near((int)lround(at[1]), -150) && near((int)lround(at[2]), -10));
+        assert(pe_enemy_bone_point(&p, p.role[PE_ANIM_WALK], 1, 1, none, at) == 0);
+        assert(pe_enemy_bone_at(&p, p.role[PE_ANIM_WALK], 1, 1, joint) == 0);
+        assert(at[0] == joint[0] && at[1] == joint[1] && at[2] == joint[2]);
+        assert(pe_enemy_bone_point(&p, p.role[PE_ANIM_WALK], 1, 2, local, at) == -1);
+    }
     /* the root lifted: everything moves with it; past the last frame stays on the last */
     assert(pe_enemy_pose(&p, p.role[PE_ANIM_WALK], 99, out) == 0);
     assert(out[3][1] == -20 && out[1][1] == -170);

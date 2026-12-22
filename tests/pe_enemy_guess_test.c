@@ -421,6 +421,15 @@ int main(int argc, char **argv) {
         assert(!pe_imp_enemy_moves_id("re2:enemy/em22-cdemd0", id, sizeof id) &&
                !strcmp(id, "re2:enemy/em22-cdemd0/moves"));
         assert(pe_imp_enemy_moves_id("re2:enemy/em2a", id, 4) == -1);
+        /* G's fourth form: its jump's clips are named, not attacks (EM34.C Em34_mv05); the moth's flight
+         * lands by touch (EM3A.C Bodyatck_ck) */
+        const PeImpEnemyMoveHints g4 = pe_imp_enemy_move_hints("re2:enemy/em34");
+        assert(g4.attack == 0 && g4.more_attacks[0] == 26 && !g4.more_attacks[1] && !g4.touch[0]);
+        static const struct { const char *name; int move; } jump[] = {{"leap_start", 6}, {"leap", 13}, {"leap_fall", 14}, {"leap_land", 15}};
+        for (int i = 0; i < 4; i++)
+            assert(g4.named[i].name && !strcmp(g4.named[i].name, jump[i].name) && g4.named[i].move == jump[i].move);
+        const PeImpEnemyMoveHints moth = pe_imp_enemy_move_hints("re2:enemy/em3a");
+        assert(moth.attack == 4 && moth.touch[0] == 4 && !moth.touch[1]);
         pe_imp_registry_reset();
     }
     {   /* the guest's frame and the host's man: RE in PE1 stays 190 per mille, as before the split */

@@ -126,14 +126,19 @@ int pe_re2_enemies_register(void) {
         {0x30, {.attack = 2, .hurt = 10, .walk = A, .die = A, .more_attacks = {8}, .hurt_back = 9}},
         {0x31, {.attack = 7, .hurt = 4, .walk = A, .die = A, .hurt_back = 3}},
         {0x33, {.attack = 7, .hurt = 4, .walk = A, .die = A, .more_attacks = {9}, .hurt_alt = 6}},
-        {0x34, {.attack = 0, .hurt = A, .walk = A, .die = A, .more_attacks = {6, 14, 26}}},
+        /* G's fourth form (EM34.C Em34_mv05): moves 6, 13, 14 and 15 are its jump (the wind-up, the
+         * rise, the fall it holds until it lands, the landing), not attacks of their own; its blows in
+         * the jump are the battle's (a bite as it leaves the ground, one as it comes down). */
+        {0x34, {.attack = 0, .hurt = A, .walk = A, .die = A, .more_attacks = {26},
+                .named = {{"leap_start", 6}, {"leap", 13}, {"leap_fall", 14}, {"leap_land", 15}}}},
         {0x36, {.attack = N, .hurt = 8, .walk = 1, .die = 10}},
         /* G's arm (EM37.C Em37_mv03): two swings, each with its own frames to land on. Its move 2 is one
          * still pose the source stretches and turns by code, so it isn't a clip that can be played. */
         {0x37, {.attack = 7, .hurt = N, .walk = A, .die = A, .more_attacks = {8},
                 .hit_window = {{7, 61, 69}, {8, 53, 59}}}},
         {0x39, {.attack = 2, .hurt = 3, .walk = 1, .die = A, .more_attacks = {9}}},
-        {0x3a, {.attack = 4, .hurt = A, .walk = A, .die = A}},
+        /* the moth's flight (EM3A.C Bodyatck_ck): it lands by flying into her, on whichever frame */
+        {0x3a, {.attack = 4, .hurt = A, .walk = A, .die = A, .touch = {4}}},
         {0x3b, {.attack = 1, .hurt = N, .walk = 0, .die = N, .attack_frames = 30}}
     };
     for (unsigned i = 0; i < sizeof moves / sizeof moves[0]; i++)

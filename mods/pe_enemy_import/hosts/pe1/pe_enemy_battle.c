@@ -35,6 +35,7 @@
 #include "re_play_api.h"
 #include "pe_crowd.h"
 #include "../../pe_enemy_build.h"
+#include "../../pe_enemy_jump.h"
 #include "../../pe_enemy_pack.h"
 #include "pe_imp_enemy.h"
 #include "pe_imp_json.h"
@@ -121,9 +122,11 @@ typedef struct {
     int hold_frame;                  /* frames into the hold */
     int flinch_count, flinch_timer;  /* PE_FLINCH_COUNT: the hits' count, and frames to its next fall */
     int flinch_low_done;             /* its low-life flinch has come */
-    /* its leap (PeLeap): the phase (0 none), RE2 frames into it, its speeds and their steps (RE2 units a
-     * frame), how far above the ground it is, and whether its bite has landed */
-    int leap, leap_spd, leap_spd_y, leap_add, leap_add_y, leap_rise, leap_bit;
+    /* its jump (PeHabit.jump, PeLeap): 1 while it jumps, the jump's own state (RE2 units and frames), and
+     * the frames left before it may jump again */
+    int leap;
+    PeJumpState jump;
+    int leap_rest;
     int leap_rolled;                 /* its one roll for a leap on this approach is spent */
     int blow_floor;                  /* RE2 life a surviving Aya is kept at, for the blow being taken */
     int travel_at;                   /* the clip frame its travel was last taken to (-1: none yet) */
@@ -153,15 +156,18 @@ typedef struct PeBlow {
      * frames from..to of its clip: see pe_blow_test. `part` (and `part2`, both hands) are RE2 body parts,
      * the pack's bones. */
     int test, part, part2, from, to, near, width;
+    int cone;                        /* PE_TEST_TOUCH: Aya within this turn of its facing either way */
     int turn;                        /* it turns toward Aya by up to this a frame while it plays (Goto00) */
     const char *clip;                /* the importer's named clip for it, where it isn't one of the attacks */
     int hold;                        /* landing, it takes hold of her (the habit's hold numbers) */
 } PeBlow;
 
-/* PE_TEST_NEAR: the part within `near` of Aya (Em2a_Att_ck). PE_TEST_ARC: Aya inside the arc the part
+/* PE_TEST_TOUCH: its body within `near` of Aya and her within `cone` of its facing, on any frame of
+ * from..to: a blow that lands by flying or running into her (EM3A.C Bodyatck_ck), so no pose is the
+ * contact one. PE_TEST_NEAR: the part within `near` of Aya (Em2a_Att_ck). PE_TEST_ARC: Aya inside the arc the part
  * swept since the frame before, `near` wider each side, and nearer than half the part's distance from
  * the body now and a frame before plus 500 and `width` times her width (Att_ck2, Em2b_att_ck2). */
-enum { PE_TEST_CLIP, PE_TEST_NEAR, PE_TEST_ARC };
+enum { PE_TEST_CLIP, PE_TEST_NEAR, PE_TEST_ARC, PE_TEST_TOUCH };
 #define PE_RE2_PLAYER_WIDTH 450      /* PLAYER.C: Leon's and Claire's Atd[0].At_w, 0x1C2 */
 /* PeHabit.during's answers besides a move to go on into */
 enum { PE_GO_ON = -1, PE_STOP = -2 };
@@ -185,7 +191,7 @@ enum { PE_KEYS_GACHA = 1, PE_KEYS_ANY };
  * (Em22's and Em24_mv0f) sorts Aya by distance (bands at 2500, 4500 and 6500, and none past 10000) and by
  * her bearing off its facing either way (0x100, 0x200, 0x600); in a band and bearing listed here it
  * leaps `chance8` times in 8 while her life is `split` or more of 200, `chance8_low` in 8 below. A
- * `least` of 0 ends the list. The leap's own numbers, the same for both, are in pe_step_leap. */
+ * `least` of 0 ends the list. The jump's own numbers are its habit's PeJump (pe_enemy_jump.h). */
 typedef struct {
     int least, most, cone_lo, cone_hi, chance8, chance8_low, split;
 } PeLeap;
@@ -220,6 +226,7 @@ typedef struct PeHabit {
     int flinch_need, flinch_decay, flinch_life, flinch_low, flinch_low_force, flinch_low_alt;
     const unsigned char *flinch_add, *flinch_add_low;
     const PeLeap *leap;              /* NULL: it doesn't leap */
+    const PeJump *jump;              /* ... and the leap itself, as data */
     /* Its own choice of attack, as its RE2 routine makes it (NULL: the clips in turn, within reach):
      * the RE2 move to use now, or -1; given Aya's distance (RE2 units), her bearing off its facing and
      * her life of 200. `during` runs each frame of an attack (PE_GO_ON, PE_STOP, or a move to go on
@@ -253,9 +260,22 @@ static const unsigned char k_licker_flinch[20] = {0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 
  * from 6500 to 10000 within 0x600, 5 in 8; 2 in 8 in each once her life is below 100 */
 static const PeLeap k_licker_leap[] = {{2500, 4500, 0, 0x100, 3, 2, 100}, {4500, 6500, 0, 0x100, 5, 2, 100},
                                        {6500, 10000, 0, 0x600, 5, 2, 100}, {0}};
+/* Em22_mv0a (and Em24's the same): the wind-up clip, turning 6 a frame toward Aya; then off the ground
+ * 0x72F up, at 550 forward and 245 up a frame, forward falling 8 and up 35 a frame, turning 0x20; on
+ * frames 11 to 14 of the leap clip, with Aya within 2200 and her bearing from -199 to 711 of its
+ * facing, it bites once (move 32): 100 of her 200 when she has 111 or more, else 80, leaving at least
+ * 40 if she lives. Once the clip ends it holds its frame 28 until it is below 0x60F, lands, slows 60 a
+ * frame and plays its landing clip. */
+static const PeJump k_licker_jump = {
+    .windup_turn = 6, .air_turn = 0x20, .windup_add = -10, .takeoff_frame = -1,
+    .rise = 0x72F, .spd = 550, .spd_y = -245, .add = -8, .add_y = 35,
+    .hold_frame = 28, .land_below = 0x60F, .land_add = -60,
+    .bite = {{PE_JUMP_AIR, 11, 14, .test = PE_JUMP_TEST_BODY, .near = 2200, .cone_lo = -199, .cone_hi = 712,
+              .move = 32, .damage = 100, .damage_low = 80, .split = 111, .floor = 40}}};
 static const PeHabit k_licker = {"licker", .reach = 2000, .blows = k_licker_blows, .bleed = 12, .blood = 0x62000,
                                  .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch,
-                                 .flinch_alt16 = 5, .flinch_alt_any = 1, .leap = k_licker_leap};
+                                 .flinch_alt16 = 5, .flinch_alt_any = 1, .leap = k_licker_leap,
+                                 .jump = &k_licker_jump};
 /* EM24.C: the same, its claw being move 15 */
 static const PeBlow k_licker2_blows[] = {{15, 15}, {7, 25}, PE_BLOWS_END};
 /* Em24_damage_ck: the same by weapon, without the 5 in 16 */
@@ -265,7 +285,7 @@ static const PeLeap k_licker2_leap[] = {{4500, 6500, 0, 0x100, 3, 3, 0}, {4500, 
                                         {6500, 10000, 0, 0x600, 5, 5, 0}, {0}};
 static const PeHabit k_licker2 = {"licker", .reach = 2000, .blows = k_licker2_blows, .bleed = 12, .blood = 0x62000,
                                   .flinch = PE_FLINCH_WEAPON, .flinch_by_weapon = k_licker_flinch,
-                                  .leap = k_licker2_leap};
+                                  .leap = k_licker2_leap, .jump = &k_licker_jump};
 /* EM23.C: its bite (move 4) takes 60; Dm_eff_blood(1, id 0, type 6, zoom 0x2800) */
 static const PeBlow k_alligator_blows[] = {{4, 60}, PE_BLOWS_END};
 static const PeHabit k_alligator = {"Alligator", .blows = k_alligator_blows, .bleed = 10, .blood = 0x62800};
@@ -364,10 +384,28 @@ static const unsigned char k_g3_flinch_low[20] = {10, 10, 10, 10, 20, 10, 20, 40
 static const PeHabit k_g3 = {"G third form", .blows = k_g3_blows, .bleed = 14, .blood = 0x11800,
                              .flinch = PE_FLINCH_COUNT, .flinch_add = k_g3_flinch, .flinch_add_low = k_g3_flinch_low,
                              .flinch_need = 40, .flinch_life = 900, .flinch_low = 600, .flinch_low_alt = 1};
-/* EM34.C: move 0 20, move 6 15, move 14 30, move 26 20; its blood Esp_call(0x17D0 + Rnd() * 8) */
-static const PeBlow k_g4_blows[] = {{0, 20}, {6, 15}, {14, 30}, {26, 20}, PE_BLOWS_END};
-/* a hit doesn't stop it (Em34_Damage_34 only counts it, and now and then it leaps) */
-static const PeHabit k_g4 = {"G fourth form", .blows = k_g4_blows, .bleed = 14, .blood = 0x17D0, .flinch = PE_FLINCH_NONE};
+/* EM34.C: its swipe (move 0) 20 and its lunge (move 26) 20; its blood Esp_call(0x17D0 + Rnd() * 8).
+ * Moves 6, 13, 14 and 15 are its jump (Em34_mv05), below, not blows of their own. */
+static const PeBlow k_g4_blows[] = {{0, 20}, {26, 20}, PE_BLOWS_END};
+/* It jumps when Aya is more than 3000 out and within 712 of its facing, its 90-frame rest over. */
+static const PeLeap k_g4_leap[] = {{3000, 1 << 30, 0, 712, 8, 8, 0}, {0}};
+/* Em34_mv05 and _mv06: the wind-up (move 6), turning 0x10 toward her, leaves the ground on its frame 19
+ * at (her distance less 1500) / 16 forward, at most 600 and on one coin in two at least 400, and 900 up,
+ * falling by 120 less 2 more each frame; the flight clip (move 13) after the wind-up, the fall clip
+ * (move 14) once it comes down, the landing (move 15) at the ground, then 90 frames' rest. Its head
+ * (part 10) bites twice: 15 on wind-up frames 16 to 19 below 1500 up, a point 1400 out along it within
+ * 1500 of her, and 30 falling below 2000, a point 1000 out within 2000. */
+static const PeJump k_g4_jump = {
+    .windup_turn = 0x10, .takeoff_frame = 19, .spd_short = 1500, .spd_div = 16, .spd_low = 400, .spd_low_coin = 1,
+    .spd_high = 600, .spd_y = -900, .add_y = 120, .add_y_step = -2, .fall_on_drop = 1, .hold_frame = -1,
+    .land_below = 1, .land_stop = 1, .rest = 90,
+    .bite = {{PE_JUMP_WINDUP, 16, 19, .below = 1500, .test = PE_JUMP_TEST_PART, .near = 1500, .part = 10, .out = 1400,
+              .move = 6, .damage = 15},
+             {PE_JUMP_FALL, 0, -1, .below = 2000, .test = PE_JUMP_TEST_PART, .near = 2000, .part = 10, .out = 1000,
+              .move = 14, .damage = 30}}};
+/* a hit doesn't stop it (Em34_Damage_34 only counts it) */
+static const PeHabit k_g4 = {"G fourth form", .blows = k_g4_blows, .bleed = 14, .blood = 0x17D0, .flinch = PE_FLINCH_NONE,
+                             .leap = k_g4_leap, .jump = &k_g4_jump};
 /* EM36.C: its mouth reaches out (a morph, no clip) when Aya is within 6000 and 0x80 of its facing, and
  * takes 40 within 1500 of the mouth, which reaches 3700 out (Em37_K_mv01); its swallow is a death scene */
 /* EM36.C: a hit adds Em36_Dm_cnt[weapon - 1], falling 1 every 15 frames; at 15 it recoils (move 8). Its
@@ -386,9 +424,13 @@ static const PeBlow k_g_arm_blows[] = {
     {8, 15, .reach = 6800, .test = PE_TEST_NEAR, .part = 3, .part2 = 1, .from = 53, .to = 59, .near = 1050},
     PE_BLOWS_END};
 static const PeHabit k_g_arm = {"G's arm", .blows = k_g_arm_blows, .bleed = 6};
-static const PeBlow k_moth_blows[] = {{4, 20}, PE_BLOWS_END};         /* EM3A.C: its body strike (move 4), 20 */
+/* EM3A.C Bodyatck_ck: its flight (move 4) takes 20 once a pass when its body comes within 0x73A of Aya
+ * with her within 0x180 of its facing, on any frame of the flight */
+static const PeBlow k_moth_blows[] = {
+    {4, 20, .test = PE_TEST_TOUCH, .from = 0, .to = 0x7FFF, .near = 0x73A, .cone = 0x180}, PE_BLOWS_END};
 /* a hit doesn't stop it (only its last one does) and bleeds blood_id_tbl[0]: id 0, type 1, 0x2000 */
-static const PeHabit k_moth = {"moth", .blows = k_moth_blows, .bleed = 4, .blood = 0x12000, .flinch = PE_FLINCH_NONE};
+static const PeHabit k_moth = {"moth", .reach = 0x73A, .cone = 0x180, .blows = k_moth_blows, .bleed = 4, .blood = 0x12000,
+                               .flinch = PE_FLINCH_NONE};
 
 /* 0x2D, 0x3B and the scene-only kinds take no life in a blow of their own. */
 static const PeHabit *pe_habit_of(int kind) {
@@ -1736,14 +1778,25 @@ static void pe_step_travel(PeFoe *f, const PeEnemyPack *pack) {
 }
 
 /* Where RE2 body part `part` (the pack's bone) of its pose now stands on the floor (field x, z) */
-static int pe_part_xz(const PeFoe *f, const PeEnemyPack *pack, int part, double out[2]) {
+/* Where body part `part` stands now in the field (x, z), or, with `out_re2`, the point that far (RE2
+ * units) out along the part's own x axis, as RE2 reaches out from a part (L_pos_ckXZM). */
+static int pe_part_point_xz(const PeFoe *f, const PeEnemyPack *pack, int part, int out_re2, double out[2]) {
     double p[3];
-    if (pe_enemy_bone_at(pack, f->anim, (int)f->frame, part, p)) return -1;
+    if (out_re2 && f->per > 0) {
+        const double local[3] = {out_re2 / f->per, 0, 0};
+        if (pe_enemy_bone_point(pack, f->anim, (int)f->frame, part, local, p)) return -1;
+    } else if (pe_enemy_bone_at(pack, f->anim, (int)f->frame, part, p)) {
+        return -1;
+    }
     const FieldActor *a = f->actor;
     const double yaw = ((a->rot_y + pack->yaw) & 0xFFF) * 2 * PE_PI / 4096.0, cy = cos(yaw), sy = sin(yaw);
     out[0] = a->pos_x / 65536.0 + cy * p[0] + sy * p[2];
     out[1] = a->pos_z / 65536.0 - sy * p[0] + cy * p[2];
     return 0;
+}
+
+static int pe_part_xz(const PeFoe *f, const PeEnemyPack *pack, int part, double out[2]) {
+    return pe_part_point_xz(f, pack, part, 0, out);
 }
 
 static int pe_dir_xz(double fx, double fz, double tx, double tz) {
@@ -1757,6 +1810,9 @@ static int pe_blow_test(PeFoe *f, const PeEnemyPack *pack, const PeBlow *b, int 
     const int parts[2] = {b->part, b->part2};
     const double bx = a->pos_x / 65536.0, bz = a->pos_z / 65536.0;
     int hit = 0;
+    if (b->test == PE_TEST_TOUCH)
+        return !f->blow_done && aya && aya->state && pe_aya_life200() > 0 && count >= b->from && count <= b->to &&
+               f->per > 0 && dist * f->per < b->near && abs(pe_turn_diff(a->rot_y, pe_angle_to(a, aya))) <= b->cone;
     for (int i = 0; i < 2 && (i == 0 || b->part2); i++) {
         double now[2], old[2];
         if (pe_part_xz(f, pack, parts[i], now)) return 0;
@@ -1904,10 +1960,12 @@ static void pe_tyrant_landed(PeFoe *f, int move) {
     if (move == 4) f->wait[0] = 48;
 }
 
-/* Whether it starts a leap now: once per approach, from the habit's distance, by its chance */
+/* Whether it starts a leap now: once per approach, from the habit's distance, by its chance, once its
+ * last jump's rest is over */
 static int pe_leap_start(PeFoe *f, const PeEnemyPack *pack, double dist, int bearing) {
     const PeLeap *l = f->habit ? f->habit->leap : NULL;
-    if (!l || f->per <= 0) return 0;
+    const PeJump *j = f->habit ? f->habit->jump : NULL;
+    if (!l || !j || f->per <= 0 || f->leap_rest > 0) return 0;
     const double re2 = dist * f->per;
     const int off = abs(bearing);
     int k = 0;
@@ -1918,93 +1976,80 @@ static int pe_leap_start(PeFoe *f, const PeEnemyPack *pack, double dist, int bea
     f->leap_rolled = k + 1;
     const int chance = pe_aya_life200() >= l[k].split ? l[k].chance8 : l[k].chance8_low;
     if ((int)(pe_fleck_rand() * 8) >= chance) return 0;
-    f->leap = 1, f->leap_bit = 0;
-    f->leap_spd = f->leap_spd_y = f->leap_add_y = f->leap_rise = 0;
-    f->leap_add = -10;
     const int start = pe_enemy_pack_anim(pack, "leap_start");
-    if (start >= 0) pe_set_anim(f, ROLE_ATTACK, start);
-    else f->leap = 2, f->leap_spd = 550, f->leap_spd_y = -245, f->leap_add = -8, f->leap_add_y = 35, f->leap_rise = 0x72F,
-         pe_set_anim(f, ROLE_ATTACK, pe_enemy_pack_anim(pack, "leap"));
+    f->leap = 1;
+    if (pe_jump_start(j, &f->jump, start >= 0, re2, pe_fleck_rand()) == PE_JUMP_PLAY_AIR)
+        pe_set_anim(f, ROLE_ATTACK, pe_enemy_pack_anim(pack, "leap"));
+    else
+        pe_set_anim(f, ROLE_ATTACK, start);
     f->role = -1;
     pe_mod_log(MOD_ID, "battle: %s leaps", pack->name);
     return 1;
 }
 
-/* The leap, as Em22_mv0a and Em24's runs it, in RE2 units and frames: the wind-up clip, turning 6 a
- * frame toward Aya; then off the ground 0x72F up, at 550 forward and 245 up a frame, forward falling 8
- * and up 35 a frame, turning 0x20; on frames 11 to 14 of the leap clip, with Aya within 2200 and her
- * bearing from -199 to 711 of its facing, it bites once: 100 of her 200 when she has 111 or more, else
- * 80, leaving at least 40 if she lives. Once the clip ends it holds its frame 28 until it is below 0x60F,
- * lands, slows 60 a frame and plays its landing clip. 1 while it leaps. */
+/* Whether jump bite `b` reaches Aya now: her distance and bearing off its facing, or a point out from
+ * one of its parts */
+static int pe_jump_bite_reaches(PeFoe *f, const PeEnemyPack *pack, const PeJumpBite *b) {
+    const FieldActor *a = f->actor, *aya = g_PlayerEntity;
+    if (!aya || !aya->state || pe_aya_life200() <= 0 || f->per <= 0) return 0;
+    if (b->test == PE_JUMP_TEST_PART) {
+        double p[2];
+        if (pe_part_point_xz(f, pack, b->part, b->out, p)) return 0;
+        return hypot(p[0] - aya->pos_x / 65536.0, p[1] - aya->pos_z / 65536.0) * f->per < b->near;
+    }
+    const int bearing = pe_turn_diff(a->rot_y, pe_angle_to(a, aya));
+    return bearing >= b->cone_lo && bearing < b->cone_hi && pe_dist(a, aya) * f->per < b->near;
+}
+
+/* One frame of its jump (PeHabit.jump: the numbers and the phases are in pe_enemy_jump.c): the clip it
+ * asks for, its turn, its travel along its facing and its height, and its bites. 1 while it jumps. */
 static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, int want) {
     FieldActor *a = f->actor;
     EnemyCombatant *core = pe_core(f);
-    if (!f->leap || !core) return 0;
+    const PeJump *j = f->habit ? f->habit->jump : NULL;
+    if (f->leap_rest > 0 && !f->leap) f->leap_rest--;
+    if (!f->leap || !core || !j) return 0;
     const int leap_clip = pe_enemy_pack_anim(pack, "leap");
-    const int airborne = f->leap == 2;
-    switch (f->leap) {
-    case 1:                                            /* the wind-up */
-        pe_turn_by(a, want, 6);
-        if (done) {
-            f->leap = 2;
-            f->leap_spd = 550, f->leap_spd_y = -245, f->leap_add = -8, f->leap_add_y = 35;
-            f->leap_rise += 0x72F;
-            pe_set_anim(f, ROLE_ATTACK, leap_clip);
-            f->role = -1;
-            done = 0;
-        }
-        break;
-    case 2:                                            /* in the air */
-        pe_turn_by(a, want, 0x20);
-        if (done) f->leap = 3;
-        break;
-    case 3:                                            /* falling, its frame 28 held */
-        if (leap_clip >= 0 && pack->anim[leap_clip].frames > 0) {
-            const double at = 28.0 * pack->fps / 30.0;
-            f->frame = at < pack->anim[leap_clip].frames - 1 ? at : pack->anim[leap_clip].frames - 1;
-        }
-        if (f->leap_rise >= 0x60F) break;
-        f->leap_add = -60, f->leap_spd_y = 0, f->leap_add_y = 0, f->leap_rise = 0;
-        f->leap = 4;
-        {
-            const int land = pe_enemy_pack_anim(pack, "leap_land");
-            if (land >= 0) pe_set_anim(f, ROLE_ATTACK, land), f->role = -1;
-            else f->leap = 5;
-        }
-        break;
-    case 4:                                            /* landing */
-        if (done) f->leap = 5;
-        break;
+    const double dist = g_PlayerEntity && f->per > 0 ? pe_dist(a, g_PlayerEntity) * f->per : 0;
+    int play = pe_jump_step(j, &f->jump, (int)(f->frame * 30.0 / pack->fps), done, dist, pe_fleck_rand());
+    int clip = -1;
+    if (play == PE_JUMP_PLAY_AIR) clip = leap_clip;
+    else if (play == PE_JUMP_PLAY_FALL && (clip = pe_enemy_pack_anim(pack, "leap_fall")) < 0) clip = leap_clip;
+    else if (play == PE_JUMP_PLAY_LAND && (clip = pe_enemy_pack_anim(pack, "leap_land")) < 0) {
+        f->jump.phase = PE_JUMP_DONE;
+        play = PE_JUMP_PLAY_IDLE;
     }
-    /* each frame: up or down, forward along its facing, and the steps */
-    f->leap_rise -= f->leap_spd_y;
-    if (f->per > 0 && f->leap_spd) {
-        const double ang = a->rot_y * 2 * PE_PI / 4096.0, step = f->leap_spd / f->per;
+    if (clip >= 0) pe_set_anim(f, ROLE_ATTACK, clip), f->role = -1;
+    pe_turn_by(a, want, f->jump.phase == PE_JUMP_WINDUP ? j->windup_turn : j->air_turn);
+    /* falling with no fall clip, it holds a frame of its flight clip */
+    if (f->jump.phase == PE_JUMP_FALL && j->hold_frame >= 0 && leap_clip >= 0 && f->anim == leap_clip &&
+        pack->anim[leap_clip].frames > 0) {
+        const double at = j->hold_frame * pack->fps / 30.0;
+        f->frame = at < pack->anim[leap_clip].frames - 1 ? at : pack->anim[leap_clip].frames - 1;
+    }
+    if (f->per > 0 && f->jump.moved) {
+        const double ang = a->rot_y * 2 * PE_PI / 4096.0, step = f->jump.moved / f->per;
         a->base_x = a->pos_x, a->base_y = a->pos_y, a->base_z = a->pos_z;
         a->pos_x += (int)(sin(ang) * step * 65536.0);
         a->pos_z += (int)(cos(ang) * step * 65536.0);
     }
-    f->leap_spd += f->leap_add;
-    f->leap_spd_y += f->leap_add_y;
-    if (f->leap_spd < 0) f->leap_add = 0, f->leap_spd = 0;
-    f->lift = f->per > 0 && f->leap_rise > 0 ? (int)lround(f->leap_rise / f->per) : 0;
-    /* Use the displayed air frame and the position after this frame's
-     * travel. Testing before movement made a lunge hit a previous position. */
-    const int frame = (int)(f->frame * 30.0 / pack->fps);
-    FieldActor *aya = g_PlayerEntity;
-    if (airborne && !f->leap_bit && frame >= 11 && frame < 15 && aya && aya->state) {
-        const int bearing = pe_turn_diff(a->rot_y, pe_angle_to(a, aya));
-        if (bearing >= -199 && bearing < 712 && pe_dist(a, aya) * f->per < 2200) {
+    f->lift = f->per > 0 && f->jump.rise > 0 ? (int)lround(f->jump.rise / f->per) : 0;
+    /* tested on the displayed frame of the clip it began the frame in, after this frame's travel, so a
+     * lunge doesn't hit where it was */
+    if (clip < 0) {
+        const int k = pe_jump_bite_open(j, &f->jump, (int)(f->frame * 30.0 / pack->fps));
+        if (k >= 0 && pe_jump_bite_reaches(f, pack, &j->bite[k])) {
             static PeBlow bite;
-            f->leap_bit = 1;
-            bite = (PeBlow){32, pe_aya_life200() >= 111 ? 100 : 80, 0, 0, 0};
+            pe_jump_bit(&f->jump, k);
+            bite = (PeBlow){j->bite[k].move, pe_jump_bite_damage(&j->bite[k], pe_aya_life200()), 0, 0, 0};
             f->blow = &bite;
-            f->blow_floor = 40;
+            f->blow_floor = j->bite[k].floor;
             pe_hit_with(f, 1);
         }
     }
-    if (f->leap == 5) {
+    if (play == PE_JUMP_PLAY_IDLE) {
         f->leap = 0, f->lift = 0;
+        f->leap_rest = j->rest;
         core->coreFlags &= 0x7FFFFFFFu;
         pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
     }
@@ -2271,7 +2316,7 @@ static void pe_foe_think(PeFoe *f) {
      * Existing grabs, combinations and scripted summons run above this gate. */
     const unsigned now = (unsigned)g_BattleFrameCounter;
     const int ready = pe_attack_ready(&s_attack_pace, now) && !pe_grab_busy(f);
-    /* a licker leaps from far out when its time bar is full (PeLeap) */
+    /* an enemy with a jump (the lickers, G4) jumps from far out when its time bar is full (PeLeap) */
     if (ready && core->curHP >= PE_CHARGE_FULL && pe_leap_start(f, pack, dist, diff)) {
         pe_attack_started(&s_attack_pace, now);
         core->curHP = 0;   /* its turn spent */
