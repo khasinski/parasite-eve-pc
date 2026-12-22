@@ -19,6 +19,7 @@
 #include "../../pe_re_battle.h"
 #include "../../pe_re_card.h"
 #include "../../pe_re_scene_object.h"
+#include "../../pe_re_walk_axes.h"
 #include "pe_re_box.h"
 #include "pe_re_depth_pe1.h"
 
@@ -383,11 +384,7 @@ static struct {
 static int s_scene_locked, s_scene_pose, s_scene_reverse;
 static unsigned s_scene_frame;
 
-static struct {
-    unsigned buttons;
-    int analog_x, analog_y;
-    double right_x, right_z;
-} s_walk_input;
+static PeReWalkAxes s_walk_input;   /* which camera's axes the stick walks by (pe_re_walk_axes.h) */
 
 static void free_masks(void) {
     free(s_masks);
@@ -466,26 +463,18 @@ static int spawn_on_floor(void) {
     return 1;
 }
 
+static void walk_forget(void) { pe_re_walk_axes_reset(&s_walk_input); }   /* the next walk takes the camera on screen */
+
+/* The stick on screen (a pad's buttons as a stick) and the camera on screen: a held stick keeps the
+ * axes it walked by through a cut, the new camera's once it is let go or steered well away (the shared
+ * rule in pe_re_walk_axes.c). */
 static void walk_input(unsigned buttons, int analog_x, int analog_y) {
-    const int analog = analog_x || analog_y;
-    const int previous_analog = s_walk_input.analog_x || s_walk_input.analog_y;
-    if (analog && previous_analog) {
-        const int dot = analog_x * s_walk_input.analog_x + analog_y * s_walk_input.analog_y;
-        const int length = analog_x * analog_x + analog_y * analog_y;
-        const int previous_length = s_walk_input.analog_x * s_walk_input.analog_x +
-                                    s_walk_input.analog_y * s_walk_input.analog_y;
-        /* About 22.5 degrees. Ignore small stick drift and changes in pressure. */
-        if (dot > 0 && (double)dot * dot >= 0.854 * length * previous_length) return;
-    } else if (!analog && !previous_analog && buttons == s_walk_input.buttons) {
-        return;
+    double sx = analog_x, sy = analog_y;
+    if (!analog_x && !analog_y) {
+        sx = (buttons & FIELD_PAD_RIGHT ? 1 : 0) - (buttons & FIELD_PAD_LEFT ? 1 : 0);
+        sy = (buttons & FIELD_PAD_DOWN ? 1 : 0) - (buttons & FIELD_PAD_UP ? 1 : 0);
     }
-    s_walk_input.buttons = buttons;
-    s_walk_input.analog_x = analog_x;
-    s_walk_input.analog_y = analog_y;
-    /* A held direction keeps the camera axes it started with, across cuts.
-     * A new direction uses the view on screen when the player chose it. */
-    s_walk_input.right_x = s_camera.right_x;
-    s_walk_input.right_z = s_camera.right_z;
+    pe_re_walk_axes_step(&s_walk_input, pe_re_walk_axes_rule(), sx, sy, s_camera.right_x, s_camera.right_z);
 }
 
 /* RE2 G.Player.Water, from the session each frame (a water zone sets it, 0 for none). */
@@ -506,7 +495,7 @@ static int on_move(void *ctx, void *user) {
     if (!s_show || !s_walk.active) return 0;
     const int free_field = pe_free_field();
     if (!free_field || s_backdrop.armed || pe_re_box_busy() || s_hold || s_scene_locked || s_climb.row.b) {
-        walk_input(0, 0, 0);
+        walk_forget();
         return free_field;
     }
     int analog_x = g_PadPackets[0].leftX - 128, analog_y = g_PadPackets[0].leftY - 128;
@@ -815,7 +804,7 @@ int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
         s_climb.land_frame = (nframes == 50u ? 29u : (nframes * 29u / 50u)) * 2u;
         s_climb.reverse = 0;
         s_climb.down = 0;
-        walk_input(0, 0, 0);
+        walk_forget();
         pe_mod_log("pe_re_play", "climb %s move 6 (%u frames): floor %d to %d", asset, nframes, s_walk.floor, s_climb.floor);
         return 1;
     }
@@ -854,7 +843,7 @@ int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
                 s_climb.frames = s_climb.land_start + land_ticks;
                 s_climb.fall_y0 = -(double)s_walk.floor * PE_RE2_FLOOR_HEIGHT + 476.0;
                 s_climb.fall_y1 = -(double)s_climb.floor * PE_RE2_FLOOR_HEIGHT;
-                walk_input(0, 0, 0);
+                walk_forget();
                 pe_mod_log("pe_re_play", "climb down %s move 7+%s9: floor %d to %d",
                            asset, s_climb.fall_row.b ? "8+" : "", s_walk.floor, s_climb.floor);
                 return 1;
@@ -873,7 +862,7 @@ int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
             s_climb.land_frame = (nframes == 50u ? 21u : (nframes * 21u / 50u)) * 2u;
             s_climb.reverse = 1;
             s_climb.down = 1;
-            walk_input(0, 0, 0);
+            walk_forget();
             pe_mod_log("pe_re_play", "climb down %s move 6 (rev): floor %d to %d", asset, s_walk.floor, s_climb.floor);
             return 1;
         }
@@ -1011,23 +1000,30 @@ static void shadows_back(void) {
 }
 
 /* PE turns the pad into a direction from its camera's base angles, which the host room's scripts set
- * for the host's cameras. In battle the picture is the room's camera: up is into its picture. A held
- * direction keeps its heading through a camera cut (as in RE); the new camera's applies once the pad
- * is let go. The host's angles come back after the battle. */
-static struct { int saved, on; u16 digital, analog; } s_battle_angle;
+ * for the host's cameras. In battle the picture is the room's camera: up is into its picture. Through a
+ * camera cut the angles follow the shared rule the field walk uses (pe_re_walk_axes.c): a held stick
+ * keeps its heading, the new camera's applies once it is let go or steered well away. The host's angles
+ * come back after the battle. */
+static struct { int saved, on; u16 digital, analog; PeReWalkAxes axes; } s_battle_angle;
 
 static void battle_angles(void) {
     GeomScrollCoordinates *c = &g_GeomScroll.state.position;
-    const int held = (g_FieldPadBits & (FIELD_PAD_UP | FIELD_PAD_DOWN | FIELD_PAD_LEFT | FIELD_PAD_RIGHT)) ||
-                     abs((int)g_PadPackets[0].leftX - 128) > 48 || abs((int)g_PadPackets[0].leftY - 128) > 48;
     if (!s_battle_angle.saved) {
         s_battle_angle.digital = c->baseAngleDigital, s_battle_angle.analog = c->baseAngleAnalog;
         s_battle_angle.saved = 1;
-    } else if (held && s_battle_angle.on) {
-        return;
+        pe_re_walk_axes_reset(&s_battle_angle.axes);
     }
     if (!s_camera.distance) return;
-    const u16 yaw = (u16)((int)lround(atan2(-s_camera.right_z, s_camera.right_x) * (2048.0 / acos(-1.0))) & 4095);
+    double sx = 0, sy = 0;
+    const int ax = (int)g_PadPackets[0].leftX - 128, ay = (int)g_PadPackets[0].leftY - 128;
+    if ((g_PadPackets[0].header & 0xF000) == 0x7000 && (abs(ax) > 48 || abs(ay) > 48)) sx = ax, sy = ay;
+    else {
+        sx = (g_FieldPadBits & FIELD_PAD_RIGHT ? 1 : 0) - (g_FieldPadBits & FIELD_PAD_LEFT ? 1 : 0);
+        sy = (g_FieldPadBits & FIELD_PAD_DOWN ? 1 : 0) - (g_FieldPadBits & FIELD_PAD_UP ? 1 : 0);
+    }
+    pe_re_walk_axes_step(&s_battle_angle.axes, pe_re_walk_axes_rule(), sx, sy, s_camera.right_x, s_camera.right_z);
+    const PeReWalkAxes *a = &s_battle_angle.axes;
+    const u16 yaw = (u16)((int)lround(atan2(-a->right_z, a->right_x) * (2048.0 / acos(-1.0))) & 4095);
     c->baseAngleDigital = c->baseAngleAnalog = yaw;
     s_battle_angle.on = 1;
 }
@@ -1402,7 +1398,7 @@ int pe_re_stage_show(const char *room_id, const PeImpRoomLogic *logic, int camer
         else if (!place && !spawn_on_floor()) snprintf(why, n, "no free floor in camera %d", camera);
         else {
             if (!camera_only) {
-                walk_input(0, 0, 0);
+                walk_forget();
                 s_walk.floor = floor;
                 s_walk.y = -(double)floor * PE_RE2_FLOOR_HEIGHT;
                 if (place) {                                 /* a door's landing point: clear of walls */
@@ -2318,7 +2314,7 @@ int pe_re_stage_to_ledge(int *camera) {
                 (unsigned)s_walk.floor + 1, x[dir] + 1000 * dx[dir], z[dir] + 1000 * dz[dir], AYA_ROOM_RADIUS)) continue;
             s_walk.x = x[dir], s_walk.z = z[dir], s_walk.yaw = pe_re_facing_of(dir * 1024);
             s_walk.ghost = 0;
-            walk_input(0, 0, 0);
+            walk_forget();
             *camera = ledge_camera();
             return 1;
         }

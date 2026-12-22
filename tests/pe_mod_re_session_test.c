@@ -19,6 +19,7 @@
 #include "pe_re_music.h"
 #include "pe_re_objects.h"
 #include "pe_re_reach.h"
+#include "pe_re_walk_axes.h"
 #include "pe_re_reaction.h"
 #include "pe_re_feedback.h"
 #include "pe_re_save.h"
@@ -930,6 +931,60 @@ static void test_zombie_window_reach(void) {
     CHECK(((w[PE_RE_MEMBER_CDIR_Y] - 0x400) & 0xFFF) <= 0x40 || ((0x400 - w[PE_RE_MEMBER_CDIR_Y]) & 0xFFF) <= 0x40);
     CHECK(room_moves >= 59 && room_moves <= 188 && !other);
     free(room);
+}
+
+/* The stick through a camera cut (pe_re_walk_axes.h): a held stick keeps the old camera's axes, also
+ * when steered a little or rolled to a diagonal, and through a short pass over the middle; steered well
+ * away it turns to the new camera's a little a frame, never in one jump; let go, the camera on screen
+ * applies. Walking back through the cut finds the axes it held. */
+static double axes_angle(const PeReWalkAxes *a, double rx, double rz) {
+    return fabs(atan2(a->right_x * rz - a->right_z * rx, a->right_x * rx + a->right_z * rz));
+}
+static void test_walk_axes_through_cut(void) {
+    const PeReWalkAxesRule *r = pe_re_walk_axes_rule();
+    CHECK(r && r->release_frames > 1 && r->steer_cos > 0 && r->steer_cos < 0.9 && r->turn > 0 && r->turn < 0.3);
+    PeReWalkAxes a = {0};
+    const double ax = 1, az = 0, bx = 0, bz = 1;           /* camera A, then camera B a quarter turn round */
+    pe_re_walk_axes_step(&a, r, 0, -1, ax, az);            /* up, under A */
+    CHECK(a.held && axes_angle(&a, ax, az) < 1e-9);
+    for (int t = 0; t < 30; t++) pe_re_walk_axes_step(&a, r, 0, -1, bx, bz);   /* the cut: still A */
+    CHECK(a.cut && axes_angle(&a, ax, az) < 1e-9);
+    pe_re_walk_axes_step(&a, r, 1, -1, bx, bz);            /* rolled to up and right: still A */
+    pe_re_walk_axes_step(&a, r, sin(0.7), -cos(0.7), bx, bz);   /* steered 40 degrees: still A */
+    CHECK(axes_angle(&a, ax, az) < 1e-9);
+    for (int t = 0; t < r->release_frames - 1; t++) pe_re_walk_axes_step(&a, r, 0, 0, bx, bz);
+    CHECK(a.held && axes_angle(&a, ax, az) < 1e-9);        /* a pass over the middle isn't a let go */
+    pe_re_walk_axes_step(&a, r, 0, -1, bx, bz);
+    CHECK(axes_angle(&a, ax, az) < 1e-9);
+    /* steered a quarter turn: the axes turn to B, at most `turn` a frame */
+    double last = 0;
+    int t = 0, jump = 0;
+    for (; t < 100 && axes_angle(&a, bx, bz) > 1e-9; t++) {
+        pe_re_walk_axes_step(&a, r, 1, 0, bx, bz);
+        const double moved = axes_angle(&a, ax, az);
+        if (moved - last > r->turn + 1e-9) jump = 1;
+        last = moved;
+    }
+    CHECK(!jump && t > 3 && t < 100 && !a.cut);
+    CHECK(fabs(hypot(a.right_x, a.right_z) - 1) < 1e-6);
+    /* a new cut, then back through it before steering: the held axes are the camera's again */
+    pe_re_walk_axes_step(&a, r, 1, 0, ax, az);
+    CHECK(a.cut && axes_angle(&a, bx, bz) < 1e-9);
+    pe_re_walk_axes_step(&a, r, 1, 0, bx, bz);
+    CHECK(!a.cut && axes_angle(&a, bx, bz) < 1e-9);
+    /* let go under A: A applies */
+    pe_re_walk_axes_step(&a, r, 1, 0, ax, az);
+    for (int k = 0; k < r->release_frames; k++) pe_re_walk_axes_step(&a, r, 0, 0, ax, az);
+    CHECK(!a.held && !a.cut && axes_angle(&a, ax, az) < 1e-9);
+    /* forgotten (a scene took her): the next walk takes the camera on screen at once */
+    pe_re_walk_axes_step(&a, r, 0, -1, ax, az);
+    pe_re_walk_axes_reset(&a);
+    pe_re_walk_axes_step(&a, r, 0, -1, bx, bz);
+    CHECK(a.held && !a.cut && axes_angle(&a, bx, bz) < 1e-9);
+    /* no rule given: the shared one */
+    PeReWalkAxes b = {0};
+    pe_re_walk_axes_step(&b, NULL, 0, -1, ax, az);
+    CHECK(b.held && axes_angle(&b, ax, az) < 1e-9);
 }
 
 /* Every game's rows name parts that fit a model and moves the field can play. */
@@ -5713,6 +5768,7 @@ int main(int argc, char **argv) {
     test_zombie_break_in();
     test_zombie_window_reach();
     test_reach_rules();
+    test_walk_axes_through_cut();
     test_borrowed_moves();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");
     if (effect_store && *effect_store) {
