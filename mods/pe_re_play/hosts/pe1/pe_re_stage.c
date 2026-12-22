@@ -923,10 +923,26 @@ int pe_re_stage_climb(int pressed, const char *asset, unsigned player) {
     return 0;
 }
 
+/* PE's room scripts draw her at a size of their own (FieldActor.move_speed, 0x1000 whole: the Carnegie
+ * Hall lobby's is 0.8), and that would come along into every RE room. Whole here, the room's back after. */
+#define WHOLE_SIZE 0x1000
+static unsigned short s_host_actor_size;    /* the PE room's, 0 none kept */
+static void whole_size(void) {
+    FieldActor *aya = g_PlayerEntity;
+    if (!aya || !s_show || aya->move_speed == WHOLE_SIZE) return;
+    s_host_actor_size = aya->move_speed;
+    aya->move_speed = WHOLE_SIZE;
+}
+static void host_size_back(void) {
+    if (s_host_actor_size && g_PlayerEntity) g_PlayerEntity->move_speed = s_host_actor_size;
+    s_host_actor_size = 0;
+}
+
 static int on_player_scene_render(void *ctx, void *user) {
     (void)user;
     const PeHookActorDraw *draw = ctx;
     FieldActor *aya = draw->actor;
+    if (aya && aya == g_PlayerEntity) whole_size();
     const int clip = !s_climb.row.b && s_player_clip.active && s_player_clip.row.b;
     if ((!s_climb.row.b && !clip && !s_scene_locked) || !aya || aya != g_PlayerEntity) return 0;
     RenderAnimationDataHeader *row = NULL;
@@ -1466,6 +1482,7 @@ int pe_re_stage_show(const char *room_id, const PeImpRoomLogic *logic, int camer
             pix = NULL;
             s_walk.active = 1;
             s_show = 1;
+            whole_size();
             rc = 0;
         }
     }
@@ -4405,6 +4422,7 @@ static int on_scene(void *ctx, void *user) {
     free_masks();
     free(s_original_picture);
     s_original_picture = NULL;
+    s_host_actor_size = 0;                             /* PE's new room sets hers */
     s_show = s_walk.active = 0;
     return 0;
 }
@@ -4438,6 +4456,7 @@ void pe_re_stage_hide(void) {
         s_original_picture = NULL;
     }
     free_masks();
+    host_size_back();
     s_show = s_walk.active = 0;
 }
 
