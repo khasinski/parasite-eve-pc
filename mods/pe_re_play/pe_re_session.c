@@ -737,6 +737,39 @@ void pe_re_session_place(PeReSession *s, double x, double z, int facing) {
     s->x = x, s->z = z, s->facing = facing & 4095;
 }
 
+/* The first door of room `from` that leads to `stage`, `room`; one that lands in camera 0 is better. */
+static int door_into(const PeReSession *s, const char *store, uint32_t from_stage, uint32_t from_room, uint32_t stage,
+                     uint32_t room, PeImpDoor *out) {
+    char id[PE_IMP_ID_MAX];
+    PeImpRoomLogic *l = NULL;
+    uint32_t n = 0;
+    int found = 0;
+    pe_re_logic_id(s->game->game, from_stage, from_room, s->player, id, sizeof id);
+    if (pe_imp_catalog_roomlogic(store, id, &l, NULL, 0) || !l) return 0;
+    pe_imp_logic_section(l, PE_IMP_LOGIC_DOOR, &n, NULL);
+    for (uint32_t i = 0; i < n && found < 2; i++) {
+        PeImpDoor d;
+        if (pe_imp_logic_door(l, i, &d) || d.room != room ||
+            (d.stage == PE_RE_STAGE_HERE ? from_stage : d.stage) != stage) continue;
+        if (found && d.camera) continue;
+        *out = d, found = d.camera ? 1 : 2;
+    }
+    free(l);
+    return found;
+}
+
+int pe_re_session_entrance(const PeReSession *s, const char *store, uint32_t stage, uint32_t room, PeImpDoor *out) {
+    int best = 0;
+    if (!s->game) return -1;
+    for (uint32_t st = 0; st < 7 && best < 2; st++)
+        for (uint32_t rm = 0; rm < 32 && best < 2; rm++) {
+            PeImpDoor d;
+            const int found = st == stage && rm == room ? 0 : door_into(s, store, st, rm, stage, room, &d);
+            if (found > best) best = found, *out = d;
+        }
+    return best ? 0 : -1;
+}
+
 /* Through door `d`: locked says why; else the next room, placed as the door says. */
 static PeReChange take_door(PeReSession *s, const char *store, const PeImpDoor *d, char *why, size_t n) {
     if (pe_re_door_try(&s->progress, d, s->items, s->said, sizeof s->said) == PE_RE_DOOR_LOCKED) return PE_RE_SAID;

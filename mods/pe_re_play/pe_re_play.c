@@ -2520,8 +2520,13 @@ static void to_room(void) {
     char why[200] = "";
     if (s_battle_paused || s_movie_playing) return;
     if (!s_playing) { snprintf(s_status, sizeof s_status, "Start a game first."); return; }
-    if (pe_re_session_enter(&s_session, s_store, (uint32_t)(s_jump_stage - 1), (uint32_t)s_jump_room, 0, 0, 0, 0, why,
-                            sizeof why)) {
+    /* As the door from another room brings her in: its spot, floor and camera. A view alone doesn't say
+     * which floor it shows (4-01's camera 0 films the upper one). */
+    PeImpDoor in;
+    const int entrance = !pe_re_session_entrance(&s_session, s_store, (uint32_t)(s_jump_stage - 1), (uint32_t)s_jump_room, &in);
+    if (!entrance) memset(&in, 0, sizeof in);
+    if (pe_re_session_enter(&s_session, s_store, (uint32_t)(s_jump_stage - 1), (uint32_t)s_jump_room, in.camera, in.next_x,
+                            in.next_z, entrance ? pe_re_facing_of(in.next_dir) : 0, why, sizeof why)) {
         snprintf(s_status, sizeof s_status, "Can't go there: %s.", why);
         return;
     }
@@ -2533,7 +2538,7 @@ static void to_room(void) {
      * up, in the camera that covers it, as a door would bring her in. */
     char room[PE_IMP_ID_MAX], why2[200] = "";
     pe_re_room_id(s_session.game->game, s_session.stage, s_session.room, room, sizeof room);
-    if (!re_host()->show_room(room, s_session.logic, pe_re_session_picture_camera(&s_session), s_session.floor, 0,
+    if (!re_host()->show_room(room, s_session.logic, pe_re_session_picture_camera(&s_session), s_session.floor, entrance,
                               s_session.x, s_session.z, s_session.facing, why2, sizeof why2)) {
         room_shown();
         return;

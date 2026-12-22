@@ -216,6 +216,9 @@ const PeReExeTables *pe_re_session_exe_tables(PeReSession *s);
 
 int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint32_t room, int camera, double x,
                         double z, int facing, char *why, size_t n);
+/* A door elsewhere in the game that leads into this room, one landing in camera 0 when there is one: where,
+ * on which floor and in which camera a player comes in. 0, or -1 (no door leads there). For test jumps. */
+int pe_re_session_entrance(const PeReSession *s, const char *store, uint32_t stage, uint32_t room, PeImpDoor *out);
 /* 1 if (stage, room) is marked visited in Map_flg (PE_RE_FG_MAP), 0 otherwise. */
 int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t room);
 /* Human-readable area name for an RE2 stage (0..6). */
