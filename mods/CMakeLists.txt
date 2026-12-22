@@ -530,7 +530,7 @@ if(BUILD_TESTING AND "pe_stacks" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-akao>
         $<TARGET_OBJECTS:parasite-eve-original-camera>
         ${PE_COMMON_GAME_OBJECTS}
-        $<TARGET_OBJECTS:pe-mods>
+        ${pe_mod_runtime_objects}
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
         $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
         $<TARGET_OBJECTS:parasite-eve-original-pad>
