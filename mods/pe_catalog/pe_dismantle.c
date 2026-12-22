@@ -15,7 +15,8 @@
  *              loop. A full list (30) drops its oldest entry without Mod Permit slots first.
  *   Tool       A plain Tool deletes the donor: whatever stays on it is treated as dismantled
  *   salvage    (unlocks, Junk, Rebuild entry). A target mod a same-group move overwrites is
- *              unlocked too. A Super Tool keeps the donor, so nothing else happens.
+ *              unlocked too, and (when enabled) the moved mod itself is learned in the Mod Catalog
+ *              for both regular Tools and Super Tools. A Super Tool keeps the donor.
  */
 #include <stdio.h>
 #include <string.h>
@@ -371,29 +372,64 @@ static int pe_tool_overwritten(const ItemDataRecord *dest, int value) {
     return 0;
 }
 
+static const char *const s_learn_mode_names[PE_TOOL_LEARN_MODES] = {
+    "Off", "Super Tool", "Tool + Super Tool",
+};
+static int s_learn_on_tool = PE_TOOL_LEARN_SUPER_TOOL;
+int *pe_dismantle_learn_on_tool(void) { return &s_learn_on_tool; }
+const char *const *pe_dismantle_learn_mode_names(void) { return s_learn_mode_names; }
+
+static int pe_should_learn_moved(int flags) {
+    if (s_learn_on_tool == PE_TOOL_LEARN_ANY_TOOL) return 1;
+    if (s_learn_on_tool == PE_TOOL_LEARN_SUPER_TOOL) return (flags & 1) != 0;
+    return 0;
+}
+
+static int pe_catalog_unlock_effect(int which, int effect) {
+    const int limit = which == PE_GUN ? PE_GUN_EFFECTS : PE_ARMOR_EFFECTS;
+    if ((which != PE_GUN && which != PE_ARMOR) || effect <= 0 || effect > limit) return 0;
+    if (which == PE_ARMOR && effect == 16) return 0; /* unused armor effect slot */
+    if (pe_catalog_is_unlocked(which, effect)) return 0;
+    pe_catalog_state()->bits[which] |= 1u << effect;
+    return 1;
+}
+
 static int pe_on_tool_transfer(void *ctx, void *user) {
     const PeHookToolTransfer *t = (const PeHookToolTransfer *)ctx;
     const ItemDataRecord *src, *dest;
-    PeCatalogState *cat = pe_catalog_state();
     uint8_t mods[PE_CAT_MAX_MODS];
     int16_t bonus[3];
     int which, dest_which, n, kept_new = 0, bonus_sum = 0, unlocks = 0, i;
+    int fits = 0;
     uint32_t payout;
-    char msg[64];
+    char msg[96];
     (void)user;
     if (!pe_catw_enabled() || !pe_game_loaded()) return 0;
     src = pe_selection_record(t->selection);
     dest = pe_selection_record(t->selection ^ 1u);
     if ((which = pe_cat_record_type(src)) < 0 || !dest) return 0;
+    if (!pe_legacy_record_editable(src) || !pe_legacy_record_editable(dest)) return 0;
     n = pe_read_mods(src, mods);
     dest_which = pe_cat_record_type(dest);
-    if (t->modifier >= 0 && t->modifier < n && dest_which >= 0) {      /* any Tool: an overwritten mod is kept */
-        const int old = pe_tool_overwritten(dest, mods[t->modifier]);
-        if (old && old != (mods[t->modifier] & 0x1F) && !pe_catalog_is_unlocked(dest_which, old)) {
-            cat->bits[dest_which] |= 1u << old;
-            kept_new = 1;
-            if (t->flags & 1) {
-                snprintf(msg, sizeof msg, pe_l10n_ui("%s replaced: kept in the Mod Catalog"), pe_cat_effect_name(dest_which, old));
+    if (t->modifier >= 0 && t->modifier < n && dest_which == which) {
+        const int moved_byte = mods[t->modifier];
+        const int moved = moved_byte & 0x1F;
+        fits = moved ? pe_tool_move_fits(dest, moved_byte) : 0;
+        if (fits) {
+            const int old = pe_tool_overwritten(dest, moved_byte);
+            const int learned_old = (old && old != moved) ? pe_catalog_unlock_effect(dest_which, old) : 0;
+            const int learned_moved = pe_should_learn_moved(t->flags) ? pe_catalog_unlock_effect(which, moved) : 0;
+            kept_new = learned_old + learned_moved;
+            if ((t->flags & 1) && kept_new) {
+                if (learned_moved && learned_old)
+                    snprintf(msg, sizeof msg, pe_l10n_ui("Learned %s (+ replaced %s) in Mod Catalog"),
+                             pe_cat_effect_name(which, moved), pe_cat_effect_name(dest_which, old));
+                else if (learned_moved)
+                    snprintf(msg, sizeof msg, pe_l10n_ui("Learned %s in Mod Catalog"),
+                             pe_cat_effect_name(which, moved));
+                else
+                    snprintf(msg, sizeof msg, pe_l10n_ui("%s replaced: kept in the Mod Catalog"),
+                             pe_cat_effect_name(dest_which, old));
                 pe_cat_note(msg);           /* the game's Tool screen is up: no toast */
             }
         }
@@ -401,7 +437,7 @@ static int pe_on_tool_transfer(void *ctx, void *user) {
     if (t->flags & 1) return 0;                                         /* Super Tool: the donor survives */
     memcpy(bonus, src->bonusStats, sizeof bonus);
     if (t->modifier >= 0) {                                             /* that mod leaves, if it fits */
-        if (t->modifier < n && pe_tool_move_fits(dest, mods[t->modifier])) mods[t->modifier] = 0;
+        if (t->modifier < n && fits) mods[t->modifier] = 0;
     } else {                                                            /* the + bonuses leave */
         bonus[0] = bonus[1] = bonus[2] = 0;
     }
