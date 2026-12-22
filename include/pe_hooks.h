@@ -385,7 +385,7 @@ typedef struct PeHookToolTransfer {
 } PeHookToolTransfer;
 
 typedef struct PeHookScriptPad {
-    int mode;           /* Script_DispatchCmd mode (1 = edge-pressed) */
+    int mode;           /* Script_DispatchCmd mode: 0 held, 1 pressed, 2 released */
     unsigned mask;      /* button mask queried by the room script */
     unsigned state;     /* pad bitfield evaluated against mask */
 } PeHookScriptPad;

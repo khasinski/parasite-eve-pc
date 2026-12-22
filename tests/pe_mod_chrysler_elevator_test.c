@@ -5,158 +5,151 @@
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
+#include "pe1/field_actor.h"
 #include "pe1/game_state.h"
-#include "pe1/textbox.h"
+#include "pe1/player_entity.h"
+#include "pe1/script_node.h"
+#include "pe1/script_queue.h"
 
-/* Stubs for game/host state referenced by pe_chrysler_elevator.c. */
-int g_FieldMoveLock;
 u32 g_FieldPadPressed;
-TextboxEntry g_TextboxEntries[4];
+FieldActor *g_CurrentEntity;
+u32 g_ScriptVariableBank[512];
+int g_ScriptNodeActiveFlags[64];
 
-static int s_loaded = 1;
-static int s_in_battle;
+static FieldActor s_actor;
 static int s_room = 293;
-static int *s_toggle_ptr;
+static int *s_toggle;
+static PeHookFn s_frame_hook, s_pad_hook;
 
-int pe_game_loaded(void) { return s_loaded; }
-int pe_in_battle(void) { return s_in_battle; }
 int pe_room_number(void) { return s_room; }
 int pe_hook_add(int id, PeHookFn fn, void *user, int prio, const char *mod) {
-    (void)id; (void)fn; (void)user; (void)prio; (void)mod;
+    (void)user; (void)prio; (void)mod;
+    if (id == PE_HOOK_FRAME) s_frame_hook = fn;
+    if (id == PE_HOOK_SCRIPT_PAD) s_pad_hook = fn;
     return 0;
 }
-int pe_menu_register_toggle(const char *sub, const char *label, const char *desc,
-                            int *value, PeMenuPerFrame tick) {
+int pe_menu_register_toggle(const char *sub, const char *label, const char *desc, int *value, PeMenuPerFrame tick) {
     (void)sub; (void)label; (void)desc; (void)tick;
-    s_toggle_ptr = value;
+    s_toggle = value;
     return 0;
 }
+void pe_chrysler_elevator_register(const char *mod_id);
 
-#include "../mods/pe_qol/pe_chrysler_elevator.c"
+enum { UP = 0x08, RIGHT = 0x10, DOWN = 0x20, LEFT = 0x40 };
+#define PAGE  g_CurrentEntity->pad_0AC[6]
+#define LIMIT g_CurrentEntity->pad_0AC[9]
+#define FLOOR g_ScriptVariableBank[6]
 
-static int poll_pad(u32 mask) {
-    PeHookScriptPad pad = { .mode = 1, .mask = mask, .state = g_FieldPadPressed };
-    if (pe_elevator_on_script_pad(&pad, NULL)) {
-        return (pad.state & mask) == mask;
-    }
-    return (g_FieldPadPressed & mask) == mask;
+static u32 s_held;
+static int s_sleep, s_steps;
+
+/* Script_DispatchCmd's held (mode 0) or pressed (mode 1) poll. */
+static int poll(int mode, u32 mask) {
+    PeHookScriptPad pad = {mode, mask, mode ? g_FieldPadPressed : s_held};
+    s_pad_hook(&pad, NULL);
+    return (pad.state & mask) == mask;
 }
 
-static void set_floor_page(int floor) {
-    g_TextboxEntries[0].page_id = (u16)(100 + floor);
-    g_TextboxEntries[0].numbers[0].count = 0;
-}
-
-static void set_floor_number(int floor) {
-    g_TextboxEntries[0].page_id = 42;
-    g_TextboxEntries[0].numbers[0].digits[0] = (u8)(floor % 10);
-    g_TextboxEntries[0].numbers[0].digits[1] = (u8)(floor / 10);
-    g_TextboxEntries[0].numbers[0].count = floor >= 10 ? 2 : 1;
-}
-
-/* Simulate a Chrysler elevator script polling UP/DOWN every `cadence` frames. */
-static int run_elevator_sim(int start_floor, int max_floor, int wraps, int use_number,
-                            u32 press_dir, int cadence, int *steps_taken_out) {
-    int floor = start_floor;
-    int steps = 0;
-    if (use_number) set_floor_number(floor); else set_floor_page(floor);
-    g_FieldPadPressed = press_dir;
-    pe_elevator_on_frame(NULL, NULL);
-    g_FieldPadPressed = 0;
-    for (int f = 0; f < 60; ++f) {
-        pe_elevator_on_frame(NULL, NULL);
-        if (f % cadence == 0) {
-            if (poll_pad(PE_ELEVATOR_PAD_UP)) {
-                ++steps;
-                if (floor < max_floor) ++floor;
-                else if (wraps) floor = 1;
-                if (use_number) set_floor_number(floor); else set_floor_page(floor);
-            }
-            if (poll_pad(PE_ELEVATOR_PAD_DOWN)) {
-                ++steps;
-                if (floor > 1) --floor;
-                else if (wraps) floor = max_floor;
-                if (use_number) set_floor_number(floor); else set_floor_page(floor);
-            }
+/* One frame of M293's floor loop, transcribed from the USA disc's script (0x1214-0x1670 in the
+ * room's data): Up sleeps 3 frames and steps unless the page is the best key's; Down sleeps 5 and
+ * steps unless the page is 11 (1F). s_sleep > 0 is Entity_SetCurrentNodeActive. */
+static void script_frame(void) {
+    static int at;               /* 0 loop top, 1 after Up's sleep, 2 after Down's */
+    int k;
+    if (s_sleep > 0 && --s_sleep > 0) return;
+    if (at == 0) {
+        if (poll(0, UP)) {
+            for (k = 6; k >= 0; --k)
+                if (g_ScriptNodeActiveFlags[26 + k]) { LIMIT = 20 + 10 * k; break; }
+            if (PAGE != LIMIT) { at = 1; s_sleep = 3; return; }
         }
+    } else if (at == 1) { ++PAGE; ++FLOOR; ++s_steps; }
+    if (at != 2) {
+        if (poll(0, DOWN) && PAGE != 11) { at = 2; s_sleep = 5; return; }
+    } else { --PAGE; --FLOOR; ++s_steps; }
+    at = 0;
+    s_sleep = 1;
+}
+
+static void run(u32 buttons, int frames) {
+    while (frames-- > 0) {
+        g_FieldPadPressed = buttons & ~s_held;
+        s_held = buttons;
+        s_frame_hook(NULL, NULL);
+        script_frame();
+        assert(PAGE == FLOOR + 10);
     }
-    if (steps_taken_out) *steps_taken_out = steps;
-    return floor;
+}
+
+static void at_floor(int floor, int keys) {
+    int k;
+    run(0, 20);
+    for (k = 0; k < 7; ++k) g_ScriptNodeActiveFlags[26 + k] = k < keys;
+    FLOOR = (u32)floor; PAGE = (u32)floor + 10; s_steps = 0;
+}
+
+static int tap(int floor, int keys, u32 button) {
+    at_floor(floor, keys);
+    run(button, 4);
+    run(0, 30);
+    return (int)FLOOR;
 }
 
 int main(void) {
+    int offset;
+    g_CurrentEntity = &s_actor;
+    FLOOR = 1; PAGE = 11;
     pe_chrysler_elevator_register("pe_qol");
-    assert(s_toggle_ptr == &s_enabled && s_enabled == 1);
+    assert(s_toggle && *s_toggle == 1 && s_frame_hook && s_pad_hook);
 
-    memset(g_TextboxEntries, 0, sizeof g_TextboxEntries);
-    g_FieldMoveLock = 1;
-    g_TextboxEntries[0].state = 2; /* active elevator floor textbox (non-choice) */
+    /* One press, ten floors, by one step of the script's own. */
+    assert(tap(25, 7, RIGHT) == 35 && s_steps == 1);
+    assert(tap(35, 7, LEFT) == 25 && s_steps == 1);
+    /* Holding doesn't repeat; a second press does. */
+    at_floor(5, 7); run(RIGHT, 200); assert(FLOOR == 15);
+    at_floor(45, 7); run(LEFT, 200); assert(FLOOR == 35);
+    at_floor(5, 7); run(RIGHT, 4); run(0, 4); run(RIGHT, 4); run(0, 30); assert(FLOOR == 25);
+    /* A one-frame press is kept whichever frame of the loop's sleep it lands on. */
+    for (offset = 0; offset < 8; ++offset) {
+        at_floor(30, 7);
+        run(DOWN, 1 + offset); run(0, 1);
+        { const u32 before = FLOOR; run(LEFT, 1); run(0, 30); assert(before - FLOOR >= 10 && before - FLOOR <= 11); }
+    }
 
-    int steps = 0;
-    /* 1. Mid-range Right (+10) & Left (-10), even when polled every 3rd frame. */
-    assert(run_elevator_sim(25, 70, 0, 0, PE_ELEVATOR_PAD_RIGHT, 3, &steps) == 35 && steps == 10);
-    assert(run_elevator_sim(35, 70, 0, 0, PE_ELEVATOR_PAD_LEFT, 2, &steps) == 25 && steps == 10);
+    /* Stops at 1F and at the best key's floor. */
+    assert(tap(65, 7, RIGHT) == 70 && tap(70, 7, RIGHT) == 70 && !s_steps);
+    assert(tap(69, 7, RIGHT) == 70 && tap(60, 7, RIGHT) == 70);
+    assert(tap(4, 7, LEFT) == 1 && tap(2, 7, LEFT) == 1 && tap(11, 7, LEFT) == 1 && tap(12, 7, LEFT) == 2);
+    assert(tap(1, 7, LEFT) == 1 && !s_steps);
+    assert(tap(5, 1, RIGHT) == 10 && tap(15, 2, RIGHT) == 20 && tap(1, 3, RIGHT) == 11);
+    /* No key, or above the key's floor (the stairs): no jump up; down still works. */
+    assert(tap(3, 0, RIGHT) == 3 && tap(15, 1, RIGHT) == 15 && tap(15, 1, LEFT) == 5);
 
-    /* 2. Clamping script at top (65 -> 70) and bottom (4 -> 1): stops immediately on clamp. */
-    assert(run_elevator_sim(65, 70, 0, 0, PE_ELEVATOR_PAD_RIGHT, 1, &steps) == 70 && steps == 6);
-    assert(run_elevator_sim(4, 70, 0, 0, PE_ELEVATOR_PAD_LEFT, 1, &steps) == 1 && steps == 4);
+    /* Up and Down keep the script's own step. */
+    at_floor(20, 7); run(UP, 1); run(0, 20); assert(FLOOR == 21);
+    at_floor(20, 7); run(DOWN, 1); run(0, 20); assert(FLOOR == 19);
 
-    /* 3. Wrapping script: never wraps past 70F or 1F (mid-burst, step 10, step 1, and bottom). */
-    assert(run_elevator_sim(65, 70, 1, 0, PE_ELEVATOR_PAD_RIGHT, 1, &steps) == 70);
-    assert(run_elevator_sim(61, 70, 1, 0, PE_ELEVATOR_PAD_RIGHT, 1, &steps) == 70);
-    assert(run_elevator_sim(70, 70, 1, 0, PE_ELEVATOR_PAD_RIGHT, 1, &steps) == 70);
-    assert(run_elevator_sim(5, 70, 1, 0, PE_ELEVATOR_PAD_LEFT, 1, &steps) == 1);
-    assert(run_elevator_sim(1, 70, 1, 0, PE_ELEVATOR_PAD_LEFT, 1, &steps) == 1);
+    /* A press made before the display opened is forgotten. */
+    at_floor(20, 7);
+    g_FieldPadPressed = RIGHT; s_frame_hook(NULL, NULL); g_FieldPadPressed = 0;
+    for (offset = 0; offset < 10; ++offset) s_frame_hook(NULL, NULL);
+    run(0, 30); assert(FLOOR == 20);
 
-    /* 4. Numeric textbox display (numbers[0]) works identically. */
-    assert(run_elevator_sim(12, 70, 1, 1, PE_ELEVATOR_PAD_RIGHT, 1, &steps) == 22 && steps == 10);
-    assert(run_elevator_sim(66, 70, 1, 1, PE_ELEVATOR_PAD_RIGHT, 1, &steps) == 70);
+    /* Other rooms, other loops, pressed / released polls and the option off are untouched. */
+    s_room = 268; assert(tap(20, 7, RIGHT) == 20 && tap(20, 7, LEFT) == 20); s_room = 293;
+    at_floor(20, 7);
+    g_FieldPadPressed = RIGHT; s_frame_hook(NULL, NULL);
+    {
+        PeHookScriptPad pad = {1, UP, 0};
+        assert(!s_pad_hook(&pad, NULL) && !pad.state && FLOOR == 20);
+        pad.mode = 0; pad.mask = 0x100;
+        assert(!s_pad_hook(&pad, NULL) && !pad.state && FLOOR == 20);
+        pad.mask = UP; PAGE = 99;
+        assert(!s_pad_hook(&pad, NULL) && !pad.state && FLOOR == 20 && PAGE == 99);
+        PAGE = 30;
+    }
+    *s_toggle = 0; assert(tap(20, 7, RIGHT) == 20); *s_toggle = 1;
 
-    /* 5. Pressing Confirm mid-burst immediately cancels remaining steps. */
-    set_floor_page(20);
-    g_FieldPadPressed = PE_ELEVATOR_PAD_RIGHT;
-    pe_elevator_on_frame(NULL, NULL);
-    g_FieldPadPressed = 0;
-    assert(poll_pad(PE_ELEVATOR_PAD_UP) == 1 && s_pending_steps == 9);
-    g_FieldPadPressed = PE_ELEVATOR_PAD_CONFIRM;
-    pe_elevator_on_frame(NULL, NULL);
-    g_FieldPadPressed = 0;
-    assert(s_pending_steps == 0 && poll_pad(PE_ELEVATOR_PAD_UP) == 0);
-
-    /* 6. Plain dialogue where script never polls Up/Down auto-expires after PE_ELEVATOR_IDLE_LIMIT frames. */
-    g_FieldPadPressed = PE_ELEVATOR_PAD_RIGHT;
-    pe_elevator_on_frame(NULL, NULL);
-    g_FieldPadPressed = 0;
-    for (int f = 0; f <= PE_ELEVATOR_IDLE_LIMIT + 1; ++f) pe_elevator_on_frame(NULL, NULL);
-    assert(s_pending_steps == 0);
-
-    /* 7. Ignored when walking freely, on Yes/No choice boxes, outside Chrysler elevator rooms,
-     *    in battle, or when toggle is OFF. */
-    g_FieldMoveLock = 0;
-    g_FieldPadPressed = PE_ELEVATOR_PAD_RIGHT;
-    pe_elevator_on_frame(NULL, NULL);
-    assert(s_pending_steps == 0);
-    g_FieldMoveLock = 1;
-
-    g_TextboxEntries[0].control.flags = PE_TEXTBOX_FLAG_CHOICE;
-    pe_elevator_on_frame(NULL, NULL);
-    assert(s_pending_steps == 0);
-    g_TextboxEntries[0].control.flags = 0;
-
-    s_room = 10; /* non-Chrysler room */
-    pe_elevator_on_frame(NULL, NULL);
-    assert(s_pending_steps == 0);
-    s_room = 290; /* 1F Chrysler elevator */
-    pe_elevator_on_frame(NULL, NULL);
-    assert(s_pending_steps == 10);
-
-    pe_elevator_on_scene_start(NULL, NULL);
-    assert(s_pending_steps == 0);
-
-    s_enabled = 0;
-    pe_elevator_on_frame(NULL, NULL);
-    assert(s_pending_steps == 0);
-
-    puts("Passed Chrysler elevator +/-10 tests: mid-range jumps, clamping & wrap-around boundary protection (page_id & numbers[0]), cancel, timeout, and context guards.");
+    puts("Chrysler elevator: +/-10 per press, key and 1F limits, other scripts passed");
     return 0;
 }
