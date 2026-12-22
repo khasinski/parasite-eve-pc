@@ -951,6 +951,17 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-re-inv PRIVATE host import/core import/world pe_re_play)
     target_link_libraries(test-mod-re-inv PRIVATE SDL3::SDL3)
     add_test(NAME mod-re-inv COMMAND test-mod-re-inv)
+    # RE-Play's save section against frozen images of every save version (tests/pe_re_save_fixtures.h,
+    # tools/re_play_save_fixtures.py): decode, upgrade, save again, refusals, random damage. Host-free.
+    add_executable(test-re-save ${PROJECT_SOURCE_DIR}/tests/pe_re_save_test.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c
+        pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(test-re-save PRIVATE host import/core import/world pe_re_play
+        ${PROJECT_SOURCE_DIR}/tests)
+    target_link_libraries(test-re-save PRIVATE SDL3::SDL3)
+    add_test(NAME mod-re-save COMMAND test-re-save)
     # Portable menu controller, UI snapshot, and paginated text-dialogue fallback (Phase B, host-free).
     add_executable(test-mod-re-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_menu_test.c
         pe_re_play/pe_re_menu.c pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c
