@@ -983,9 +983,18 @@ void pe_skin_files_free(PeSkinOut *f) {
     for (int d = 0; d < 8; d++) pe_imp_buf_free(&f->day[d]);
 }
 
-int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *rig, const int16_t (*normals)[4],
+/* g_pe1_skeleton (Aya's parts by joint) is in the PE1 import target (pe_imp_pe_model.c). */
+_Static_assert(AYA_THIGH_L == 22 && AYA_THIGH_R == 26 && AYA_FOOT == 24, "g_pe1_skeleton's leg parts");
+
+int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest_rig, const int16_t (*normals)[4],
                   const PeImpProgress *prog, PeSkinOut *out, char *why, size_t n) {
     memset(out, 0, sizeof *out);
+    PeImpRig resolved;
+    if (pe_imp_rig_resolve(guest_rig, &g_pe1_skeleton, &resolved)) {
+        if (why && n) snprintf(why, n, "the rig %s doesn't fit Aya's skeleton", guest_rig && guest_rig->name ? guest_rig->name : "?");
+        return -1;
+    }
+    const PeImpRig *rig = &resolved;
     Aya a;
     Fit fit;
     Face *fs = NULL;
@@ -1053,9 +1062,11 @@ int pe_skin_write(const PeSkinOut *f, const char *folder, char *why, size_t n) {
 static int pe1_pack_and_write(const void *build_ctx, const void *model, const void *rig,
                               const char *folder, char *log, size_t logn, char *why, size_t n) {
     const PeImpBuild *ctx = (const PeImpBuild *)build_ctx;
+    const PeImpPe1Build *pe1 = ctx->host;               /* Aya's data: the PE1 import host's */
+    if (!pe1 || !pe1->pe) { snprintf(why, n, "the game gave no Parasite Eve data to build with"); return -1; }
     PeSkinOut f;
-    int rc = pe_skin_build(ctx->pe, (const PeImpModel *)model, (const PeImpRig *)rig,
-                           ctx->normals, ctx->progress, &f, why, n);
+    int rc = pe_skin_build(pe1->pe, (const PeImpModel *)model, (const PeImpRig *)rig,
+                           pe1->normals, ctx->progress, &f, why, n);
     if (rc) return -1;
     if (log && logn)
         snprintf(log, logn, "%d vertices, %d texture groups, %d room animations", f.vertices, f.groups, f.room_rows);
