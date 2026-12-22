@@ -17,6 +17,7 @@ struct PeReRoomLight;
 struct PeReSceneObject;
 struct PeReSurfacePiece;
 struct PeReUiFrame;
+struct PeReTankRule;
 struct PeReFieldPrompt;
 typedef int (*ReHostCallback)(void *event, void *user);
 
@@ -330,6 +331,10 @@ typedef struct ReHost {
      * from the zone's middle; 0 faces -z, 1024 -x, of 4096). How many frames she is hurt, or 0 when
      * the host can't (the session then takes the life by player_lose_life). */
     int (*player_zone_hurt)(int amount, int kind, int heading);
+    /* Optional. Walk the player by the source game's tank controls (pe_re_tank.h: up the way she faces,
+     * down back, left and right turn her) with `rule`'s numbers, or by the host's own controls when NULL.
+     * Sent every frame the room runs. */
+    void (*set_tank_walk)(const struct PeReTankRule *rule);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

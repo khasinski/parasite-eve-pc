@@ -20,6 +20,7 @@
 #include "../../pe_re_card.h"
 #include "../../pe_re_scene_object.h"
 #include "../../pe_re_walk_axes.h"
+#include "../../pe_re_tank.h"
 #include "pe_re_box.h"
 #include "pe_re_depth_pe1.h"
 
@@ -38,6 +39,8 @@
 #include "pe_game.h"
 #include "pe1/boot_display.h"
 #include "pe1/field_movement.h"
+#include "pe1/battle_ailment.h"
+#include "pe1/aya.h"
 #include "pe1/game_state.h"
 #include "pe1/memcard.h"
 #include "pe1/geom_state.h"
@@ -487,6 +490,60 @@ void pe_re_stage_set_player_water(int water) { s_player_water = water; }
 static int s_player_running;
 int pe_re_stage_player_running(void) { return s_player_running; }
 
+/* One step of Aya in the room, dx dz in room units (the water's third already off). */
+static void walk_step(double dx, double dz) {
+    if (!dx && !dz) return;
+    if (s_walk.ghost) {
+        s_walk.x += dx, s_walk.z += dz;
+        s_walk.ghost = blocked_here(s_walk.x, s_walk.z);
+        if (!pe_imp_re2_ground(&s_walk.collision, s_walk.x, s_walk.z, &s_walk.y))
+            s_walk.y = -(double)s_walk.floor * PE_RE2_FLOOR_HEIGHT;
+    } else {
+        pe_imp_re2_walk(&s_walk.collision, &s_walk.floor, &s_walk.x, &s_walk.y,
+                        &s_walk.z, dx, dz, AYA_ROOM_RADIUS);
+    }
+}
+
+/* The menu's tank controls: the playing game's numbers (pe_re_tank.h), NULL walks by the screen. */
+static const PeReTankRule *s_tank_rule;
+void pe_re_stage_set_tank_walk(const PeReTankRule *rule) {
+    if (rule != s_tank_rule) walk_forget();
+    s_tank_rule = rule;
+}
+
+/* PE's walk step (field_movement.h), the length a step back is a share of. */
+#define WALK_STEP 4.0
+
+/* Tank controls: the pad turns her and walks her the way she faces. PE's own step this frame gives the
+ * length (walk or run, so Always run still counts); its way, by the screen, is ignored. */
+static void tank_move(const FieldActor *aya, unsigned buttons, int analog_x, int analog_y) {
+    const double nx = ((double)aya->pos_x - aya->base_x) * RE_UNITS_PER_PE_UNIT / 65536.0;
+    const double nz = ((double)aya->pos_z - aya->base_z) * RE_UNITS_PER_PE_UNIT / 65536.0;
+    const double native = hypot(nx, nz);
+    const Combatant *core = pe_aya_core();
+    PeReTankInput in = {
+        .up = (buttons & FIELD_PAD_UP) != 0, .down = (buttons & FIELD_PAD_DOWN) != 0,
+        .left = (buttons & FIELD_PAD_LEFT) != 0, .right = (buttons & FIELD_PAD_RIGHT) != 0,
+        .stick_x = analog_x, .stick_y = analog_y,
+        .running = native > RUN_STEP_MIN * RE_UNITS_PER_PE_UNIT,
+        .life = core ? core->curHP : g_AyaSaveState.current_hp,
+        .life_max = core ? core->maxHP : g_AyaSaveState.max_hp,
+        .poisoned = core && (core->stateFlags & AYA_POISON_MASK) == AYA_POISON,
+    };
+    const PeReTankStep step = pe_re_tank_step(s_tank_rule, &in);
+    s_walk.yaw = (s_walk.yaw + step.turn) & 4095;
+    double length = 0;
+    if (step.move == PE_RE_TANK_WALK || step.move == PE_RE_TANK_RUN) length = native;
+    else if (step.move == PE_RE_TANK_BACK) length = -WALK_STEP * RE_UNITS_PER_PE_UNIT * s_tank_rule->back_share;
+    if (step.move != PE_RE_TANK_STAND) s_player_running = step.move == PE_RE_TANK_RUN;
+    if (!length) return;
+    /* Facing 0 is -z, 1024 -x (as s_walk.yaw is read everywhere): forward is (-sin, -cos). */
+    const double a = s_walk.yaw * FIELD_TURN_RADIANS;
+    double dx = -sin(a) * length, dz = -cos(a) * length;
+    if (s_player_water < (int)lround(s_walk.y) - 500) dx -= dx / 3, dz -= dz / 3;
+    walk_step(dx, dz);
+}
+
 static int on_move(void *ctx, void *user) {
     (void)user;
     const FieldActor *aya = ctx;
@@ -502,6 +559,10 @@ static int on_move(void *ctx, void *user) {
     if ((g_PadPackets[0].header & 0xF000) != 0x7000 || (abs(analog_x) <= 16 && abs(analog_y) <= 16))
         analog_x = analog_y = 0;
     const unsigned buttons = g_FieldPadBits & (FIELD_PAD_UP | FIELD_PAD_DOWN | FIELD_PAD_LEFT | FIELD_PAD_RIGHT);
+    if (s_tank_rule) {
+        if (analog_x || analog_y || buttons) tank_move(aya, buttons, analog_x, analog_y);
+        return 1;
+    }
     walk_input(analog_x || analog_y ? 0 : buttons, analog_x, analog_y);
     if (analog_x || analog_y || buttons) {
         /* Recover the native walk/run step in screen axes. The native pad
@@ -519,15 +580,7 @@ static int on_move(void *ctx, void *user) {
         if (s_player_water < (int)lround(s_walk.y) - 500) dx -= dx / 3, dz -= dz / 3;
         if (dx || dz) {
             s_walk.yaw = (int)lround(atan2(-dx, -dz) * (2048.0 / acos(-1.0)));
-            if (s_walk.ghost) {
-                s_walk.x += dx, s_walk.z += dz;
-                s_walk.ghost = blocked_here(s_walk.x, s_walk.z);
-                if (!pe_imp_re2_ground(&s_walk.collision, s_walk.x, s_walk.z, &s_walk.y))
-                    s_walk.y = -(double)s_walk.floor * PE_RE2_FLOOR_HEIGHT;
-            } else {
-                pe_imp_re2_walk(&s_walk.collision, &s_walk.floor, &s_walk.x, &s_walk.y,
-                                &s_walk.z, dx, dz, AYA_ROOM_RADIUS);
-            }
+            walk_step(dx, dz);
         }
     }
     return 1;

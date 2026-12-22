@@ -215,6 +215,14 @@ static void test_full_stub_host(const char *store) {
           st->last_light_ambient[0] == 50 && st->last_light_ambient[1] == 60 && st->last_light_ambient[2] == 70 &&
           st->last_light0_rgb[0] == 200 && st->last_light0_rgb[1] == 100 && st->last_light0_rgb[2] == 50 &&
           st->last_light0_kido == 4000 && st->last_light0_pos[0] == 500);
+    /* Tank controls: off at first, the playing game's numbers once switched on, off again after. */
+    CHECK(st->tank_calls > 0 && !st->tank_on);
+    *ctl->tank = 1;
+    pump_frames(st, 1, 0);
+    CHECK(st->tank_on);
+    *ctl->tank = 0;
+    pump_frames(st, 1, 0);
+    CHECK(!st->tank_on);
 
     /* Pause menu uses ReHostGame.name ("Back to Stub Host") and neutral "Title menu". */
     pump_frames(st, 1, RE_HOST_SELECT);
@@ -340,7 +348,7 @@ static size_t s_sweep_cut;   /* the cut being run, for the report */
 static const struct { size_t at, size; const char *name; } k_tail[] = {
     TAIL_MEMBER(ui_present), TAIL_MEMBER(ui_poll), TAIL_MEMBER(ui_hide), TAIL_MEMBER(prompt_show),
     TAIL_MEMBER(weapon_store), TAIL_MEMBER(weapon_withdraw), TAIL_MEMBER(player_recover),
-    TAIL_MEMBER(open_native_menu), TAIL_MEMBER(player_zone_hurt),
+    TAIL_MEMBER(open_native_menu), TAIL_MEMBER(player_zone_hurt), TAIL_MEMBER(set_tank_walk),
 };
 
 static void put_text(const char *t) {
@@ -455,6 +463,7 @@ static void sweep_one(const char *store, size_t cut) {
     bad |= !CUT_HAS(cut, player_recover) && st->recover_calls;
     bad |= !CUT_HAS(cut, open_native_menu) && st->native_menu_calls;
     bad |= !CUT_HAS(cut, player_zone_hurt) && st->zone_hurt_calls;
+    bad |= CUT_HAS(cut, set_tank_walk) ? st->tank_calls == 0 : st->tank_calls != 0;
     if (bad) {
         fprintf(stderr, "FAIL host stub sweep: cut at %zu bytes: active %d, menu shown %d/%d hidden %d, text pause %d, "
                 "prompt %d, poll %d, hide %d\n", cut, active, presented, shown, hidden, plain_pause,

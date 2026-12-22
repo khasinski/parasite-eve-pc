@@ -110,6 +110,7 @@ typedef struct ReHostStubState {
     int recover_calls, last_recover_pct, last_recover_cure, last_recover_battle;
     int native_menu_calls, last_native_menu;
     int zone_hurt_calls, zone_hurt_frames;   /* player_zone_hurt: calls, and the frames it answers */
+    int tank_calls, tank_on;                 /* set_tank_walk: calls, and whether the last one had a rule */
     int last_zone_hurt_amount, last_zone_hurt_kind, last_zone_hurt_heading;
 
     /* Lifecycle & title hooks registered by the runtime */

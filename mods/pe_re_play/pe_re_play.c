@@ -28,6 +28,7 @@
 #include "pe_mod_api.h"
 #include "pe_re_play_runtime.h"
 #include "pe_re_door.h"
+#include "pe_re_tank.h"
 #include "pe_re_music.h"
 #include "pe_re_movie.h"
 #include "pe_re_save.h"
@@ -1273,6 +1274,7 @@ static void picked(void) {
 static uint16_t s_hand_item, s_hand_seen = 0xFFFF;
 static char s_hand_look[48];
 static int s_door_skip;      /* the menu's door skip: doors cut straight to the next room */
+static int s_tank;           /* the menu's tank controls: the source game's own walk (pe_re_tank.h) */
 static int s_melee_look = 1;   /* the source game's melee weapon shown too (menu); off keeps the host's */
 static int s_hand_hidden;   /* the host draws no weapon: a script's Weapon_chg 0 emptied the hand */
 
@@ -2291,6 +2293,8 @@ static int on_frame(void *ctx, void *user) {
         s_session.moved = 0;
     }
     if (RE_HOST_HAS(re_host(), set_player_water)) re_host()->set_player_water(s_session.run.player_water);
+    if (RE_HOST_HAS(re_host(), set_tank_walk))
+        re_host()->set_tank_walk(s_tank ? pe_re_tank_rule(s_session.game->game) : NULL);
     switch (step) {
     case PE_RE_CAMERA: show_room(1); break;
     case PE_RE_ROOM:                             /* the door's transition puts the next room up at black */
@@ -2746,6 +2750,7 @@ const PeRePlayControls *pe_re_play_controls(void)
         .bug_report = request_bug_report,
         .melee_look = &s_melee_look,
         .door_skip = &s_door_skip,
+        .tank = &s_tank,
         .tuning_preset = NULL, /* populated dynamically via pe_re_tuning_preset_ptr() */
         .tuning_preset_count = tuning_preset_count,
         .tuning_preset_name = tuning_preset_name,

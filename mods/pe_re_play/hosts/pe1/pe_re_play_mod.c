@@ -30,6 +30,8 @@ static int init(void)
                             controls->melee_look, NULL);
     pe_menu_register_toggle(0, "Skip doors", "Go straight to the next room, without the door opening scene and its sounds.",
                             controls->door_skip, NULL);
+    pe_menu_register_toggle(0, "Tank controls", "Walk as in the imported game: up walks the way Aya faces, down steps back, left and right turn her. Off walks by the screen.",
+                            controls->tank, NULL);
     pe_menu_register_int(0, "Aya's size", "Percent of an RE person's height (100: as tall as Leon).", controls->size, 50, 200, 5);
     pe_menu_register_action(0, "Title menu", "Choose a new scenario or continue the current save.", open_title);
     pe_menu_register_action(0, "Start", "Starts in the game's first room. Walk with the pad; Cross in a doorway goes through.", controls->start);

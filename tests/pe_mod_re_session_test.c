@@ -20,6 +20,7 @@
 #include "pe_re_objects.h"
 #include "pe_re_reach.h"
 #include "pe_re_walk_axes.h"
+#include "pe_re_tank.h"
 #include "pe_re_reaction.h"
 #include "pe_re_feedback.h"
 #include "pe_re_save.h"
@@ -931,6 +932,60 @@ static void test_zombie_window_reach(void) {
     CHECK(((w[PE_RE_MEMBER_CDIR_Y] - 0x400) & 0xFFF) <= 0x40 || ((0x400 - w[PE_RE_MEMBER_CDIR_Y]) & 0xFFF) <= 0x40);
     CHECK(room_moves >= 59 && room_moves <= 188 && !other);
     free(room);
+}
+
+/* Tank controls (pe_re_tank.c): RE2's turns by move and life class, its stick steps, up before down, and
+ * nothing in it reads a camera, so a held pad takes her the same way through any cut. */
+static PeReTankStep tank(const PeReTankRule *r, int up, int down, int left, int right, int sx, int sy,
+                         int running, int life, int life_max, int poisoned) {
+    const PeReTankInput in = {up, down, left, right, sx, sy, running, life, life_max, poisoned};
+    return pe_re_tank_step(r, &in);
+}
+
+static void test_tank_rule(void) {
+    const PeReTankRule *r = pe_re_tank_rule("re2");
+    CHECK(r != NULL);
+    CHECK(pe_re_tank_rule("nope") == NULL && pe_re_tank_rule(NULL) == NULL);
+    if (!r) return;
+    PeReTankStep t = tank(r, 0, 0, 0, 1, 0, 0, 0, 200, 200, 0);         /* standing, right, fine */
+    CHECK(t.move == PE_RE_TANK_STAND && t.turn == 80 && t.life_class == PE_RE_TANK_FINE);
+    t = tank(r, 0, 0, 1, 0, 0, 0, 0, 100, 200, 0);                      /* caution below 101 of 200 */
+    CHECK(t.turn == -48 && t.life_class == PE_RE_TANK_CAUTION);
+    t = tank(r, 0, 0, 0, 1, 0, 0, 0, 20, 200, 0);                       /* danger below 21 */
+    CHECK(t.turn == 32 && t.life_class == PE_RE_TANK_DANGER);
+    t = tank(r, 0, 0, 0, 1, 0, 0, 0, 200, 200, 1);                      /* poison is caution */
+    CHECK(t.turn == 48);
+    t = tank(r, 0, 0, 0, 1, 0, 0, 0, 50, 100, 0);                       /* another scale: the same share */
+    CHECK(t.life_class == PE_RE_TANK_CAUTION);
+    t = tank(r, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0);                          /* life unknown: fine */
+    CHECK(t.life_class == PE_RE_TANK_FINE);
+    t = tank(r, 1, 0, 1, 0, 0, 0, 0, 200, 200, 0);                      /* walking, left */
+    CHECK(t.move == PE_RE_TANK_WALK && t.turn == -40);
+    t = tank(r, 1, 0, 1, 0, 0, 0, 1, 200, 200, 0);                      /* running, left */
+    CHECK(t.move == PE_RE_TANK_RUN && t.turn == -56);
+    t = tank(r, 0, 1, 0, 1, 0, 0, 1, 200, 200, 0);                      /* back never runs */
+    CHECK(t.move == PE_RE_TANK_BACK && t.turn == 40);
+    t = tank(r, 1, 1, 0, 0, 0, 0, 0, 200, 200, 0);                      /* up before down */
+    CHECK(t.move == PE_RE_TANK_WALK && t.turn == 0);
+    t = tank(r, 0, 0, 0, 0, 0, -81, 0, 200, 200, 0);                    /* stick past 80 walks */
+    CHECK(t.move == PE_RE_TANK_WALK);
+    t = tank(r, 0, 0, 0, 0, 0, -80, 0, 200, 200, 0);
+    CHECK(t.move == PE_RE_TANK_STAND);
+    t = tank(r, 0, 0, 0, 0, 48, 0, 0, 200, 200, 0);                     /* stick at 48: no turn */
+    CHECK(t.turn == 0);
+    t = tank(r, 0, 0, 0, 0, -60, 0, 0, 200, 200, 0);                    /* step 1: 80 x 16 / 100 */
+    CHECK(t.turn == -12);
+    t = tank(r, 0, 0, 0, 0, 127, 0, 0, 200, 200, 0);                    /* all the way: 80 x 105 / 100 */
+    CHECK(t.turn == 84);
+    t = tank(r, 0, 0, 0, 1, -127, 0, 0, 200, 200, 0);                   /* a button first */
+    CHECK(t.turn == 80);
+    int frames = 0, yaw = 0;                                            /* a full turn standing */
+    while (yaw < 4096 && frames < 1000) yaw += tank(r, 0, 0, 0, 1, 0, 0, 0, 200, 200, 0).turn, frames++;
+    CHECK(frames == 52);
+    CHECK(pe_re_tank_step(NULL, NULL).move == PE_RE_TANK_STAND);
+    for (int i = 0; i < PE_RE_TANK_MOVES; i++)                          /* every row filled */
+        for (int j = 0; j < PE_RE_TANK_CLASSES; j++) CHECK(r->turn[i][j] > 0);
+    CHECK(r->back_share > 0 && r->back_share <= 1);
 }
 
 /* The stick through a camera cut (pe_re_walk_axes.h): a held stick keeps the old camera's axes, also
@@ -5769,6 +5824,7 @@ int main(int argc, char **argv) {
     test_zombie_window_reach();
     test_reach_rules();
     test_walk_axes_through_cut();
+    test_tank_rule();
     test_borrowed_moves();
     const char *effect_store = getenv("PE_TEST_RE2_STORE");
     if (effect_store && *effect_store) {
