@@ -47,6 +47,9 @@ static int s_room = 374;
 static char s_dir[512];
 static uint32_t s_junk = 1000;
 
+void pe1_weapon_worn_register(const char *mod_id) { (void)mod_id; }   /* tests/pe_mod_weapon_worn_test.c */
+int pe1_weapon_worn_on(void) { return 0; }
+void pe1_weapons_register(void) {}          /* pe1_weapons.c: tests/pe_mod_weapon_view_test.c */
 int pe_game_loaded(void) { return 1; }
 int pe_free_field(void) { return !(g_GameStateFlags & 0x2006u) && !(g_GameStateFlagsWord & 0xB600u); }   /* as host/pe_game.c */
 int pe_save_loaded(void) { return 1; }

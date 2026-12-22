@@ -5,12 +5,15 @@
  * (EDD, EMR) at 1-2, 3-4, 5-6, and the MD1 mesh at 7. The first set's EMR is the skeleton. The model
  * is read as a PLD's (pe_src_re2_pld.c) with the TIM before it; the sets' moves as RE2's room
  * animations (pe_src_re2_rbj.c), back to back in one Animation at 30 frames a second. Each becomes
- * "enemy/<archive>-<n>" (n in archive order) and its moves. Which enemy each is: the disc's executable
+ * "enemy/<archive>-<n>" (n in archive order) and its moves. Each set is also an Animation of its own,
+ * numbered as the game numbers it: "<id>/own" (EM_SET.C's pKan_t_ptr / pSeq_t_ptr, the bank
+ * Spl_Scenario is handed), "<id>/sub0" and "<id>/sub1" (pSub0_ / pSub1_), as a scene's clips need. Which enemy each is: the disc's executable
  * (SLUS_*) holds the archives' tables, 32 bytes per enemy: (sector, size) of two sound entries, the
  * TIM and the EMD. In the main archive's table (CDEMD0 on disc 1, CDEMD1 on disc 2) record k is
  * enemy 0x10 + k: lined up with biohazard-utils' Bio2ConstantTable g_enemyNames, every record's bone
  * count fits its name (15-bone zombies and people, the 17-bone dog, 22-bone lickers). Those become
- * "enemy/em<nn>". The other archives' tables start at 0x10 too (bone counts agree with the main
+ * "enemy/em<nn>", with archive-specific aliases for use when a campaign selects its own archive.
+ * The other archives' tables start at 0x10 too (bone counts agree with the main
  * archive's same-numbered enemies on both discs): "enemy/em<nn>-cdemd2" and so on. Read only. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,15 +39,21 @@ static int emd_at(const uint8_t *b, uint32_t size, uint32_t at, uint32_t sec[9])
     return 1;
 }
 
+/* set s's moves (0 own, 1 sub bank 0, 2 sub bank 1), else NULL (empty, or not `bones` bones) */
+static PeImpAnimation *set_moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones, int s) {
+    uint32_t edd = sec[1 + 2 * s], emr = sec[2 + 2 * s], next = sec[3 + 2 * s];
+    if (emr - edd < 4 || next - emr < 8) return NULL;                   /* an empty set */
+    PeImpAnimation *a = re2_moves(b, size, emr, edd, emr, next);
+    if (a && a->bones != bones) pe_imp_animation_free(a), free(a), a = NULL;
+    return a;
+}
+
 /* the three sets' moves, back to back */
 static PeImpAnimation *moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones) {
     PeImpAnimation *set[3] = {0};
     uint32_t total = 0;
     for (int s = 0; s < 3; s++) {
-        uint32_t edd = sec[1 + 2 * s], emr = sec[2 + 2 * s], next = sec[3 + 2 * s];
-        if (emr - edd < 4 || next - emr < 8) continue;                  /* an empty set */
-        set[s] = re2_moves(b, size, emr, edd, emr, next);
-        if (set[s] && set[s]->bones != bones) pe_imp_animation_free(set[s]), free(set[s]), set[s] = NULL;
+        set[s] = set_moves(b, size, sec, bones, s);
         if (set[s]) total += set[s]->moves;
     }
     PeImpAnimation *a = total && total <= PE_IMP_ANIM_MOVES_MAX ? calloc(1, sizeof *a) : NULL;
@@ -122,15 +131,17 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
         have_tim = 0;                                                   /* each TIM goes with the EMD after it */
         PeImpModel *m = calloc(1, sizeof *m);
         if (!m) { snprintf(why, n, "out of memory"); return -1; }
-        char quiet[160], id[40], mid[48], name[48];
+        char quiet[160], id[40], mid[PE_IMP_ID_MAX], name[48], alias[48] = "";
         if (re2_skeleton_mesh(data, size, sec[2], sec[7], tim, m, quiet, sizeof quiet)) { free(m); continue; }
-        PeImpAnimation *a = moves(data, size, sec, m->bones);
+        uint32_t bones = m->bones;                                      /* a scan's emit frees the Model */
+        PeImpAnimation *a = moves(data, size, sec, bones);
         uint32_t em = 0;
         for (uint32_t j = 0; table >= 0 && !em && j < TABLE_ROWS; j++)
             if (is_record(exe, exe_size, (uint64_t)table + 32 * j, tim / 2048, at / 2048)) em = 0x10 + j;
         if (em && main_archive) {
             snprintf(id, sizeof id, "enemy/em%02x", em);
             snprintf(name, sizeof name, "EM%02X", em);
+            snprintf(alias, sizeof alias, "%s-%s", id, stem);
         } else if (em) {                                                /* another archive's version of it */
             snprintf(id, sizeof id, "enemy/em%02x-%s", em, stem);
             snprintf(name, sizeof name, "EM%02X (%s)", em, stem);
@@ -144,10 +155,32 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
             snprintf(why, n, "could not catalog %s", id);
             return -1;
         }
+        if (alias[0] && pe_imp_emit_alias(sink, alias, name)) {
+            if (a) pe_imp_animation_free(a), free(a);
+            snprintf(why, n, "could not catalog %s", alias);
+            return -1;
+        }
         if (!a) continue;
         snprintf(mid, sizeof mid, "%s/moves", id);
         strncat(name, " moves", sizeof name - strlen(name) - 1);
         if (pe_imp_emit(sink, PE_IMP_ANIMATION, mid, name, a)) { snprintf(why, n, "could not catalog %s", mid); return -1; }
+        if (alias[0]) {
+            snprintf(mid, sizeof mid, "%s/moves", alias);
+            if (pe_imp_emit_alias(sink, mid, name)) { snprintf(why, n, "could not catalog %s", mid); return -1; }
+        }
+        static const char *const k_set[3] = {"own", "sub0", "sub1"};
+        for (int s = 0; s < 3; s++) {
+            PeImpAnimation *one = set_moves(data, size, sec, bones, s);
+            if (!one) continue;
+            char set_name[64];
+            snprintf(mid, sizeof mid, "%s/%s", id, k_set[s]);
+            snprintf(set_name, sizeof set_name, "%.40s (%s)", name, k_set[s]);
+            if (pe_imp_emit(sink, PE_IMP_ANIMATION, mid, set_name, one)) { snprintf(why, n, "could not catalog %s", mid); return -1; }
+            if (alias[0]) {
+                snprintf(mid, sizeof mid, "%s/%s", alias, k_set[s]);
+                if (pe_imp_emit_alias(sink, mid, set_name)) { snprintf(why, n, "could not catalog %s", mid); return -1; }
+            }
+        }
     }
     return 0;
 }
@@ -155,7 +188,7 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
 const PeImpReader g_re2_emd_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re2", .platform = "ps1", .format = "ems",
-    .version = 3, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",
+    .version = 6, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/CDEMD?.EMS",   /* 5: sets apart; 6: numbered right */
     .tags = "enemy", .read_pair = read_ems, .find_companion = find_exe
 };
 
@@ -250,6 +283,7 @@ static void weapon_name(const char *stem, char *out, size_t n) {
     snprintf(out, n, "%s (%s)", weapon, person);
 }
 
+static const PeImpHand k_hand = {{0, 1, 0}, {1, 0, 0}};                  /* the fist: out along +y, its thumb at +x */
 static int emit_weapon(const uint8_t *data, uint32_t size, const uint8_t *pld, uint32_t pld_size, const char *path,
                        PeImpSink *sink, char *why, size_t n) {
     const char *base = strrchr(path, '/');
@@ -259,9 +293,9 @@ static int emit_weapon(const uint8_t *data, uint32_t size, const uint8_t *pld, u
     for (const char *c = base; *c && *c != '.' && k + 1 < sizeof stem; c++, k++) stem[k] = *c, low[k] = (char)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
     stem[k] = low[k] = 0;
     int weapon = strchr(base, '.') && !strcmp(strchr(base, '.'), ".PLW");
-    if (size < 8) return 0;
+    if (size < 16) return 0;
     uint32_t dir = le32(data);
-    if (dir < 16 || dir + 16 > size) return 0;
+    if (dir < 16 || dir > size - 16) return 0;
     uint32_t edd = le32(data + dir), emr = le32(data + dir + 4), md1 = le32(data + dir + 8), tim = le32(data + dir + 12);
     if (!(edd < emr && emr < md1 && md1 < tim && tim < dir)) return 0;
     PeImpAnimation *a = re2_moves(data, size, emr, edd, emr, md1);
@@ -275,6 +309,15 @@ static int emit_weapon(const uint8_t *data, uint32_t size, const uint8_t *pld, u
             pe_imp_model_free(w), free(w), w = NULL;
             snprintf(id, sizeof id, "weapon/%s", low);
             weapon_name(stem, name, sizeof name);
+            char held[56];
+            snprintf(held, sizeof held, "%s/held", id);                  /* first: a scan's emit frees the Model */
+            if (strcmp(low + strlen(low) - 2, "00") &&
+                pe_imp_weapon_take_emit(sink, m, 11, &k_hand, strcmp(low + strlen(low) - 2, "01") ? PE_IMP_WEAPON_GUN : PE_IMP_WEAPON_MELEE,
+                                        held, name, why, n)) {
+                if (a) pe_imp_animation_free(a), free(a);
+                pe_imp_model_free(m), free(m);
+                return -1;
+            }
             if (pe_imp_emit(sink, PE_IMP_MODEL, id, name, m)) {
                 if (a) pe_imp_animation_free(a), free(a);
                 snprintf(why, n, "could not catalog %s", id);
@@ -311,6 +354,17 @@ const PeImpReader g_re2_player_moves_ps1 = {
 const PeImpReader g_re2_weapons_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re2", .platform = "ps1", .format = "plw",
-    .version = 3, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/PL??W??.PLW",   /* 3: named */
+    .version = 4, .produces = PE_IMP_MODEL | PE_IMP_ANIMATION, .match = "PL?/PLD/PL??W??.PLW",   /* 4: out of the hand too */
     .tags = "weapon", .read_pair = read_weapon, .find_companion = find_pld
 };
+
+/* "weapon/plxxwyy/held": yy the weapon's number, 01 the knife; the weapon alone, taken out of part 11
+ * of the whole person "weapon/plxxwyy" (above). A hand with nothing in it has none. */
+static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
+    if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 19 || strcmp(local_id + 14, "/held")) return -1;
+    out->uses = !strncmp(local_id + 12, "01", 2) ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
+    out->traits = PE_IMP_WEAPON_GRIPPED, out->owner_height = PE_IMP_WEAPON_TAKEN_HEIGHT;
+    return 0;
+}
+
+const PeImpWeaponSource g_re2_weapon_source = {{PE_IMP_API_VERSION, sizeof(PeImpWeaponSource)}, "re2", describe_weapon};

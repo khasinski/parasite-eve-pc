@@ -7,8 +7,10 @@
  * faces of our copy of the model are pointed at it, so everything that takes them from the model (her actor, the
  * mirrors' copies, fades) follows. Aya's own texture stays in its place.
  *
+ * A texture of several pages (host/pe_skin_pages.h) goes in side by side, its palette rows one after another.
+ *
  * Without extra pages, or with a face that names another place, pe_skin_texture_take says no and leaves the model
- * as built: the loader then puts the skin's TIMs over Aya's, as before.
+ * as built: the loader then puts the skin's TIMs over Aya's, as before, or, with several pages, leaves it off.
  *
  * Static and self-contained, as pe1_skin_rows.h: included by the loader and by its test. */
 #include <stdlib.h>
@@ -16,6 +18,7 @@
 #include "pe_tex_api.h"
 #include "pe1/render_object.h"
 #include "pe1_skin_rows.h"
+#include "../../../host/pe_skin_pages.h"
 
 enum { PE_SKIN_PAGE = 31, PE_SKIN_PAGE_X = 960, PE_SKIN_PAGE_Y = 256, PE_SKIN_PAGE_W = 64, PE_SKIN_PAGE_H = 256,
        PE_SKIN_PAL_Y = 448, PE_SKIN_PAL_W = 256, PE_SKIN_PAL_ROWS = 2 };
@@ -59,6 +62,24 @@ static int pe_skin_picture(const PeBlob *b, PeSkinPicture *to) {
     return 1;
 }
 
+/* Every page of the skin's texture, side by side (64 x pages wide, 256 high), and below them in the same
+ * block its palette rows (256 wide, 2 a page). NULL if the file isn't a skin's. */
+static uint16_t *pe_skin_pixels(const PeBlob *b, int pages) {
+    static PeSkinPicture first;
+    const size_t w = (size_t)pages * PE_SKIN_PAGE_W;
+    uint16_t *out, *palettes;
+    if (pages < 1 || pe_skin_pages(b->data, b->size) != pages || !pe_skin_picture(b, &first)) return NULL;
+    if (!(out = malloc((size_t)pages * sizeof first))) return NULL;
+    palettes = out + w * PE_SKIN_PAGE_H;
+    for (int p = 0; p < pages; ++p) {
+        const u8 *from = p ? pe_skin_page(b->data, b->size, pages, p) : (const u8 *)first.pixels;
+        for (unsigned y = 0; y < PE_SKIN_PAGE_H; ++y)
+            memcpy(out + y * w + (size_t)p * PE_SKIN_PAGE_W, from + y * PE_SKIN_PAGE_W * 2u, PE_SKIN_PAGE_W * 2u);
+        memcpy(palettes + p * PE_SKIN_PAGE_COLOURS, p ? from + 2 * PE_SKIN_PAGE_HALFWORDS : (const u8 *)first.palettes, 2 * PE_SKIN_PAGE_COLOURS);
+    }
+    return out;
+}
+
 /* The model's face UV records: the quads' (16 bytes), then the triangles' (12), after the matrix commands
  * (Render_SetupEntityPrims). Both start with u0 v0, palette, u1 v1, page. NULL if they don't fit the file. */
 static u8 *pe_skin_faces(const PeBlob *b, unsigned *quads, unsigned *tris) {
@@ -86,8 +107,8 @@ static u8 *pe_skin_face(u8 *uv, unsigned quads, unsigned i) {
 }
 
 /* Every face at `at`, or (NULL) back as built. The page's column, row and bank change; depth and blending
- * stay the face's. The faces' own words are kept the first time. 0: a face isn't on the skin's page, with its
- * palettes. */
+ * stay the face's. The faces' own words are kept the first time. 0: a face isn't on one of the skin's pages,
+ * with that page's palettes. */
 static int pe_skin_point_faces(PeSkin *k, const PeTexPlacement *at) {
     unsigned quads, tris;
     u8 *uv = pe_skin_faces(&k->model, &quads, &tris);
@@ -101,9 +122,9 @@ static int pe_skin_point_faces(PeSkin *k, const PeTexPlacement *at) {
             const u8 *f = pe_skin_face(uv, quads, i);
             memcpy(&own[2 * i], f + 6, 2);
             memcpy(&own[2 * i + 1], f + 2, 2);
+            const int p = PE_SKIN_PAGE - (own[2 * i] & PE_TEX_TPAGE_PLACE_MASK);
             const int row = (own[2 * i + 1] >> 6) - PE_SKIN_PAL_Y;
-            if ((own[2 * i] & PE_TEX_TPAGE_PLACE_MASK) != PE_SKIN_PAGE || (own[2 * i + 1] & 63u) >= PE_SKIN_PAL_W / 16u ||
-                row < 0 || row >= PE_SKIN_PAL_ROWS) {
+            if (p < 0 || p >= k->pages || (own[2 * i + 1] & 63u) >= PE_SKIN_PAL_W / 16u || row < 0 || row / PE_SKIN_PAL_ROWS != p) {
                 free(own);
                 return 0;
             }
@@ -114,7 +135,7 @@ static int pe_skin_point_faces(PeSkin *k, const PeTexPlacement *at) {
         u8 *f = pe_skin_face(uv, quads, i);
         uint16_t page = k->faces[2 * i], clut = k->faces[2 * i + 1];
         if (at) {
-            page = pe_tex_face_page(at, page, 0);
+            page = pe_tex_face_page(at, page, PE_SKIN_PAGE - (page & 0x1F));
             clut = pe_tex_face_clut(at, (int)(clut >> 6) - PE_SKIN_PAL_Y, clut & 63);
         }
         memcpy(f + 6, &page, 2);
@@ -126,14 +147,17 @@ static int pe_skin_point_faces(PeSkin *k, const PeTexPlacement *at) {
 /* The skin's texture in its extra page and its faces at it (already: nothing to do). 0: not possible, and the
  * model is as built. */
 static int pe_skin_texture_take(PeSkin *k) {
-    static PeSkinPicture picture;
+    uint16_t *pixels;
     if (pe_tex_held(&k->texture)) return 1;                    /* not after a save or a new game */
-    if (pe_skin_picture(&k->tex, &picture)) {
+    if ((pixels = pe_skin_pixels(&k->tex, k->pages)) != NULL) {
+        const int w = k->pages * PE_SKIN_PAGE_W;
         /* 8 bits a texel: only so that a palette row is 256 wide, as hers are; each face keeps its own depth. */
         const PeTexRequest req = {.struct_size = sizeof req, .owner = "pe_wardrobe", .tag = "costume", .scope = PE_TEX_SCOPE_SESSION,
-            .bpp = PE_TEX_8BPP, .tex_w = PE_SKIN_PAGE_W, .tex_h = PE_SKIN_PAGE_H, .pixels = picture.pixels,
-            .clut_count = PE_SKIN_PAL_ROWS, .cluts = picture.palettes};
-        if (pe_tex_hold(&k->texture, &req) && pe_skin_point_faces(k, &k->texture.at)) return 1;
+            .bpp = PE_TEX_8BPP, .tex_w = w, .tex_h = PE_SKIN_PAGE_H, .pixels = pixels,
+            .clut_count = k->pages * PE_SKIN_PAL_ROWS, .cluts = pixels + w * PE_SKIN_PAGE_H};
+        const int held = pe_tex_hold(&k->texture, &req);
+        free(pixels);
+        if (held && pe_skin_point_faces(k, &k->texture.at)) return 1;
         pe_tex_drop(&k->texture);
     }
     pe_skin_point_faces(k, NULL);

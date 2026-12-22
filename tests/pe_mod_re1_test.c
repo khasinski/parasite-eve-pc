@@ -1,6 +1,7 @@
 /* pe_src_re1's reader (mods/pe_src_re1/pe_src_re1_emd.c).
  *   made-up   a small RE1 person: bones and parts come out in RE2's order with their offsets,
  *             faces as stored, the extra 16th object kept last; truncated copies refused
+ *   offsets   move and skeleton offsets near 4 GiB (they come from the file) are refused
  *   disc      with PE_TEST_RE1_DISC (the Director's Cut Dual Shock .cue): CHAR10-13 and the 20 NPC
  *             and outfit files (EM1020-102E, EM1030-1035) read; CHAR10-13's faces
  *             as counted from the files (689, 685, 681, 697); Chris's head and waist where RE2
@@ -100,6 +101,83 @@ static void made_up(void) {
     printf("made-up RE1 person: RE2's order, %u bytes\n", size);
 }
 
+static void wrapped_moves(void) {
+    memset(buf, 0, 256);
+    at = 0;
+    u16(8), u16(16), u16(1), u16(18);                   /* EMR: one bone, one key frame at 16 */
+    at = 16;
+    for (int i = 0; i < 9; i++) s16(i + 1);
+    at = 40;
+    u16(1), u16(4), u32(0);                             /* EDD: one move of one frame */
+    PeImpAnimation *a = re1_moves(buf, 48, 0, 40);
+    assert(a && a->moves == 1 && a->move[0].frames == 1 && a->move[0].data[3] == 7);
+    pe_imp_animation_free(a), free(a);
+    assert(!re1_moves(buf, 48, 0xFFFFFFFCu, 40) && !re1_moves(buf, 48, 0, 0xFFFFFFFDu));
+    assert(!re1_moves(buf, 4, 0, 1));
+    /* 256 moves of 4096 frames over the same frame list would unpack to 1.6 GB */
+    uint32_t size = 0x8000;
+    uint8_t *big = calloc(1, size);
+    assert(big);
+    big[2] = 16, big[4] = 255, big[6] = (uint8_t)(12 + 6 * 255), big[7] = (12 + 6 * 255) >> 8;
+    uint32_t edd = 0x800;
+    for (int i = 0; i < 256; i++) big[edd + 4 * i + 1] = 0x10, big[edd + 4 * i + 3] = 4;
+    assert(!re1_moves(big, size, 0, edd));
+    free(big);
+}
+
+/* a weapon file's player is found by its skeleton; one people file names a skeleton near 4 GiB */
+static void dirrec(uint8_t *img, uint32_t *p, const char *name, uint32_t len, uint32_t lba, uint32_t size, int dir) {
+    uint8_t *r = img + *p;
+    r[0] = (uint8_t)(33 + len + !(len & 1));
+    for (int i = 0; i < 4; i++) {
+        r[2 + i] = (uint8_t)(lba >> 8 * i), r[6 + i] = (uint8_t)(lba >> (24 - 8 * i));
+        r[10 + i] = (uint8_t)(size >> 8 * i), r[14 + i] = (uint8_t)(size >> (24 - 8 * i));
+    }
+    r[25] = dir ? 2 : 0, r[28] = r[31] = 1, r[32] = (uint8_t)len;
+    memcpy(r + 33, name, len);
+    *p += r[0];
+}
+
+static void wrapped_skeleton(void) {
+    enum { S = 2048, SECTORS = 24 };
+    static uint8_t img[SECTORS * S];
+    memset(img, 0, sizeof img);
+    img[16 * S] = 1, img[17 * S] = 255;
+    memcpy(img + 16 * S + 1, "CD001\1", 6), memcpy(img + 17 * S + 1, "CD001\1", 6);
+    uint32_t p = 16 * S + 156;
+    dirrec(img, &p, "\0", 1, 18, S, 1);
+    static const struct { uint32_t at; const char *name; uint32_t lba; int dir; } k[] = {
+        {18, "PSXUSA", 19, 1}, {19, "ENEMY", 20, 1}, {19, "PLAYERS", 21, 1},
+        {20, "CHAR10.EMD;1", 22, 0}, {21, "W01.EMW;1", 23, 0}};
+    for (int s = 18; s < 22; s++) {
+        p = (uint32_t)s * S;
+        dirrec(img, &p, "\0", 1, (uint32_t)s, S, 1), dirrec(img, &p, "\1", 1, 18, S, 1);
+        for (int i = 0; i < 5; i++)
+            if (k[i].at == (uint32_t)s) dirrec(img, &p, k[i].name, (uint32_t)strlen(k[i].name), k[i].lba, k[i].dir ? S : 512, k[i].dir);
+    }
+    img[22 * S + 4] = img[23 * S + 4] = 15;              /* both skeletons: 15 bones, at the start */
+    FILE *f = fopen("pe-re1-test.iso", "wb");
+    assert(f && fwrite(img, 1, sizeof img, f) == sizeof img);
+    fclose(f);
+    for (int bad = 0; bad < 2; bad++) {
+        if (bad) {
+            memset(img + 22 * S + 512 - 16, 0xFF, 4);    /* CHAR10's skeleton offset: 0xFFFFFFFF */
+            f = fopen("pe-re1-test.iso", "wb");
+            assert(f && fwrite(img, 1, sizeof img, f) == sizeof img);
+            fclose(f);
+        }
+        char why[160] = "";
+        PeImpDisc *d = pe_imp_disc_open("pe-re1-test.iso", why, sizeof why);
+        if (!d) printf("%s\n", why);
+        assert(d);
+        int c = g_re1_weapons_ps1.find_companion(d, "PSXUSA/PLAYERS/W01.EMW");
+        assert(bad ? c == -1 : c == pe_imp_disc_find(d, "PSXUSA/ENEMY/CHAR10.EMD") && c >= 0);
+        pe_imp_disc_close(d);
+    }
+    remove("pe-re1-test.iso");
+    printf("offsets near 4 GiB refused\n");
+}
+
 static void disc(const char *cue) {
     char why[300] = "";
     PeImpDisc *d = pe_imp_disc_open(cue, why, sizeof why);
@@ -139,6 +217,8 @@ static void disc(const char *cue) {
 
 int main(void) {
     made_up();
+    wrapped_moves();
+    wrapped_skeleton();
     const char *cue = getenv("PE_TEST_RE1_DISC");
     if (cue && *cue) disc(cue);
     else printf("PE_TEST_RE1_DISC not set: disc part skipped\n");
