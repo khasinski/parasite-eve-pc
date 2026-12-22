@@ -111,4 +111,10 @@ PeReBattlePoint pe_re_battle_to_host(PeReBattlePoint room, PeReBattlePoint origi
 PeReBattlePoint pe_re_battle_to_room(PeReBattlePoint host, PeReBattlePoint origin,
                                     PeReBattlePoint anchor, double scale);
 
+/* Room units per host unit (k). In the field it follows the player's size setting (percent):
+ * size 200 makes the room twice as big around her. Battles always use size 100's k (S5, D16):
+ * weapon ranges, foe reach and positions are in host units, so a battle plays the same at every
+ * size. Clamped to 1..40; 0 if the heights aren't known. */
+double pe_re_battle_room_scale(double person_height, double player_height, int size_percent, int in_battle);
+
 #endif

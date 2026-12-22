@@ -17,7 +17,7 @@ Status (2026-11-24): phases 0-5 built for RE2 (phase 2 and the director side of
 4 and 5 by Codex; the PE1 adapter hookup 953def9c6). The optional joining
 sound is built, and native Escape was checked in 1-00. The wave and floor
 exit checks and the rest of phase 6 are open.
-Spikes done; S5 deferred (D16).
+Spikes done; S5 decided 2026-12-22: a fixed battle scale (D16).
 
 ## The battle we want
 
@@ -59,7 +59,7 @@ Newest last. A decision changes only by adding a new entry that replaces it.
 | D13 | 2026-11-24 | No interaction until the battle is resolved: all enemies dead, or Escape. After an escape, Aya stays where she is with a grace period. | User's rule; RE play is already paused for the battle. |
 | D14 | 2026-11-24 | Battles are fought off the hidden PE room's map: Aya's native position moves to a battle anchor far from every zone the room has, and back afterwards. | The room's scripts are zones on her position: running in battle walked her into map 66's exit mid-battle. Refusing only the transfer leaves its locks set. |
 | D15 | 2026-11-24 | One battle system for RE1, RE2 and RE3: per-game rules, a shared director, one adapter per host engine. | The same system across the three games, each adjusted where it differs. |
-| D16 | 2026-11-24 | S5 deferred: battle distances keep following RE play's scale (Aya's size setting) for now. The mapping takes k from one place so it can become a fixed battle scale or scaled weapon ranges once play-testing shows which feels right. | The user wants to tune it from harness and real play. |
+| D16 | 2026-11-24, decided 2026-12-22 | S5: a fixed battle scale. Battles use size 100's k whatever Aya's size; only the field follows the setting. One rule, `pe_re_battle_room_scale` (`pe_re_battle.c`), gives the stage's k (size 100 while the backdrop is on) and the k every battle consumer reads through `units_per_pe_unit` (anchor, foe start positions, RE2 foe reach, area weapons' ranges). Weapon ranges stay PE's own. Codex made the stage do this in 793160727; T1-4 moved it into the portable rule with a test. | The user chose it over scaled weapon ranges: a weapon reaches as far at every size. Cost: at sizes other than 100 the room around Aya changes size when a battle starts. |
 | D17 | 2026-11-24 | In a battle started in place, the imported enemies join on its first frame (no opening wait). | They vanished for about 11 frames as a battle began (the wait meant for room battles' own enemies), then came back: a visible blink. |
 | D18 | 2026-11-24 | The grace period after an escape covers only that battle's survivors (other enemies can still start a fight); it ends after a time or once Aya is a distance from them, whichever is first; the survivors keep pursuing (D7) but can't start a battle meanwhile; each further escape from the same enemies halves their grace. Seconds, distance and the halving are F1 settings (Fights) to tune in play, starting at 3 seconds, 4,000 room units, halving on. Escape stays PE's own roll. Accepted by the user. | A grace is needed so the same fight doesn't re-trigger by accident; scoping it to the survivors and shrinking it on repeats keeps escaping from becoming a way to walk through a room. |
 | D19 | 2026-11-24 | A joining enemy continues from where it is, in its own walk toward Aya, facing her: no pop-in or entrance anim. It joins with an empty attack timer (it can't hit on arrival), enters the target order as usual (D10), and a short cue marks it (a sound and a brief marker over it). Enemies the original game brings in with their own entrance (a Licker from the ceiling, crows) use it when the room's script has one, a per-game rule. Accepted by the user. | RE: zombies shamble into view, already pursuing (D7). PE: reinforcements are visible and fair. |
@@ -252,7 +252,7 @@ Settle each before the phase that needs it.
 | S2 | What does range do to a shot? | Done 2026-11-24. `Battle_CheckEvasion`: distance x 1000 / weapon range; hit odds bands at 500 and 800; some actions can't hit past 1000. Gap found: see S5. |
 | S3 | Do RE1 and RE3 rooms import what battles need? | Done 2026-11-24. Collision (COLL) and camera zones are imported for all three by the shared reader (`pe_imp_rdt.c`). Missing for RE1/RE3: RE play's script runtime and collision reader are RE2's; that is RE play's port, a prerequisite, not battle work. |
 | S4 | Can pursuit run while RE play is paused? | Done 2026-11-24. `pe_re_session_chase` takes the player's position, floor and collision as arguments: it can be driven with Aya's battle position. It's RE2-only today (moves into RE2's rules). |
-| S5 | Battle distances scale with Aya's size setting (k). At size 200 every enemy is twice as far in PE units, so weapons lose range. Fix k for battles (size 100's), or scale ranges? | Open: a decision, before phase 1. |
+| S5 | Battle distances scale with Aya's size setting (k). At size 200 every enemy is twice as far in PE units, so weapons lose range. Fix k for battles (size 100's), or scale ranges? | Decided 2026-12-22 (D16): fixed battle scale. `mod-re-battle` `test_battle_scale`: at sizes 50-200 a foe 7,500 room units away is the same host distance in battle. |
 | S6 | Does a battle at an off-map anchor work? | Done 2026-11-24 (experiment, code removed). Aya moved 20,000 units off map 66 at battle start: she, the zombies and the HUD drew as before; walking the route that had changed rooms mid-battle left the room unchanged; both zombies shot dead, the battle ended, she returned to her exact field position. The joiners had no PE floor there (flag 0x80): harmless. Positional sound not checked (the harness has no audio). |
 | S7 | Can the stage swap camera, picture and masks while the backdrop is on, and how long does a swap take? | Done 2026-11-24 (experiment, code removed). Calling `pe_re_stage_show` for the new camera with the backdrop on, when `pe_re_camera_at` at Aya's battle position changed: camera 0 -> 1 in the street in 7.5 ms; the battle went on in the new view with Aya, the zombie and the HUD placed right. The stage needs the room logic kept (it isn't today) and a battle-safe show that leaves the backdrop's saved pages alone. |
 | S8 | Two enemy kinds in one battle, the second joining mid-battle: VRAM for both packs? | Done 2026-11-24 (code reading; a live 1-06 encounter didn't trigger in the harness). `pe_place` never runs out: it overwrites the 64-wide block the battle reads least, sampled during the opening (`pe_on_background` until the first join). It knows nothing of RE play's VRAM (picture, effect pages, mesh texture and palettes), and for a late joiner its sample is stale. Gap G2. |
@@ -473,8 +473,8 @@ run, people (kinds 0x40 and up) left out:
 | A camera swap stalls the battle | S7 measures it; decode once per change, not per frame |
 | Host rooms other than map 66 have zones near the anchor | the anchor is chosen from the host's own collision extent (T1) |
 | Story scripts expect enemies where they were before a battle | write-back only after an escape; won battles report deaths as today |
-| Aya's size setting changes weapon range | S5 decides before phase 1 |
+| Aya's size setting changes weapon range | Closed by D16: battles use size 100's scale |
 
 ## Open questions
 
-- S5 (D16): fixed battle scale or scaled weapon ranges, once play-testing shows which feels right.
+- None on scale: S5 decided (D16). A play-test should still say whether the room's change of size at battle start (sizes other than 100) is acceptable.

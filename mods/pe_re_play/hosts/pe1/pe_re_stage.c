@@ -16,6 +16,7 @@
 #include "../../pe_re_tex_slots.h"
 #include "pe_re_stage.h"
 #include "../../pe_re_session.h"
+#include "../../pe_re_battle.h"
 #include "../../pe_re_card.h"
 #include "../../pe_re_scene_object.h"
 #include "pe_re_box.h"
@@ -1298,10 +1299,9 @@ static double aya_height(void) {
     return s_aya_height;
 }
 
+/* S5/D16: battles use size 100's scale whatever her size (pe_re_battle_room_scale). */
 static void pe_re_scale(void) {
-    const int size = s_backdrop.on || s_size <= 0 ? 100 : s_size;
-    double k = RE_PERSON_HEIGHT / aya_height() * 100.0 / size;
-    s_scale = k < 1 ? 1 : k > 40 ? 40 : k;
+    s_scale = pe_re_battle_room_scale(RE_PERSON_HEIGHT, aya_height(), s_size, s_backdrop.on);
 }
 
 static void clear_effects(void);
@@ -4654,7 +4654,7 @@ void pe_re_stage_screen_fade(unsigned layer, int blend, uint8_t r, uint8_t g, ui
 }
 void pe_re_stage_set_size(int percent) { if (percent != s_size) s_size = percent, pe_re_scale(); }
 /* The battle roster asks for its conversion before the backdrop is up. */
-double pe_re_stage_scale(void) { return fmax(1, fmin(40, RE_PERSON_HEIGHT / aya_height())); }
+double pe_re_stage_scale(void) { return pe_re_battle_room_scale(RE_PERSON_HEIGHT, aya_height(), s_size, 1); }
 
 void pe_re_stage_init(const char *mod_id, const char *store) {
     s_trace_scene = SDL_getenv("PE_TEST_RE_SCENE") != NULL;

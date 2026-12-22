@@ -45,6 +45,28 @@ static void test_round_trip(void) {
     }
 }
 
+/* T1-4 (S5/D16): battles use size 100's scale, so a foe's distance from Aya in host units, and
+ * so every weapon's reach, is the same whatever her size; only the field follows the setting. */
+static void test_battle_scale(void) {
+    const double person = 3037, aya = 600, k100 = person / aya;
+    const int sizes[] = {50, 75, 100, 150, 200};
+    const PeReBattlePoint origin = {19959, -370}, anchor = {-18000, 100}, foe = {19959 + 6000, -370 + 4500};
+    for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; ++i) {
+        const double field = pe_re_battle_room_scale(person, aya, sizes[i], 0);
+        const double battle = pe_re_battle_room_scale(person, aya, sizes[i], 1);
+        CHECK(fabs(field - k100 * 100 / sizes[i]) < 1e-9);
+        CHECK(fabs(battle - k100) < 1e-9);
+        const PeReBattlePoint at = pe_re_battle_to_host(foe, origin, anchor, battle);
+        CHECK(fabs(hypot(at.x - anchor.x, at.z - anchor.z) - 7500 / k100) < 1e-6);
+    }
+    CHECK(pe_re_battle_room_scale(person, aya, 0, 0) == pe_re_battle_room_scale(person, aya, 100, 0));
+    CHECK(pe_re_battle_room_scale(person, aya, -5, 1) == pe_re_battle_room_scale(person, aya, 100, 1));
+    CHECK(pe_re_battle_room_scale(person, 0, 100, 1) == 0 && pe_re_battle_room_scale(0, aya, 100, 0) == 0);
+    CHECK(pe_re_battle_room_scale(person, NAN, 100, 1) == 0);
+    CHECK(pe_re_battle_room_scale(person, aya, 1, 0) == 40);        /* clamped */
+    CHECK(pe_re_battle_room_scale(person, person * 4, 100, 1) == 1);
+}
+
 static void test_re2_rules(void) {
     const PeReBattleRules *rules = pe_re_battle_rules("re2");
     CHECK(rules && rules->max_foes == 7 && rules->floor_height == 1800);
@@ -705,6 +727,7 @@ static void test_combat_tuning(void) {
 int main(void) {
     test_anchor();
     test_round_trip();
+    test_battle_scale();
     test_re2_rules();
     test_begin();
     test_player_distance();

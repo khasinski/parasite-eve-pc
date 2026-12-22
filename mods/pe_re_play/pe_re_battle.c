@@ -486,6 +486,13 @@ static int valid_bounds(PeReBattleBounds bounds) {
            bounds.min.x <= bounds.max.x && bounds.min.z <= bounds.max.z;
 }
 
+double pe_re_battle_room_scale(double person_height, double player_height, int size_percent, int in_battle) {
+    if (!isfinite(person_height) || !isfinite(player_height) || person_height <= 0 || player_height <= 0) return 0;
+    const int size = in_battle || size_percent <= 0 ? 100 : size_percent;
+    const double k = person_height / player_height * 100.0 / size;
+    return k < 1 ? 1 : k > 40 ? 40 : k;
+}
+
 int pe_re_battle_anchor(PeReBattleBounds room, PeReBattleBounds host, PeReBattleBounds zones,
                         double scale, double clearance, PeReBattlePoint *out) {
     if (!valid_bounds(room) || !valid_bounds(host) || !valid_bounds(zones) ||
