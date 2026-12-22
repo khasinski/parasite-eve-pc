@@ -3313,10 +3313,17 @@ ULONG Message_on(SCE_TASK* pSce)
     PeReScdRun* r = S.s->run;
     const unsigned stop = pe_le16(d + 4);
     r->message = d[2], r->messages++;
-    if (!r->stop_held) memcpy(r->stop_keep, S.s->flags->bits[PE_RE_FG_STOP], 4);
+    PeReLooks* lk = &r->looks;
+    /* After an Aot_on door or typewriter in the same frame, "before" is before that one's stops: they end
+     * with the frame (pe_re_scd_aot_stops_release), and this message's go on past it */
+    if (!r->stop_held) memcpy(r->stop_keep, lk->aot_stopped ? lk->aot_stop_keep : S.s->flags->bits[PE_RE_FG_STOP], 4);
     r->stop_held = 1;
     for (unsigned b = 0; b < 16; b++)
-        if (stop >> b & 1) pe_re_flag_set(S.s->flags, PE_RE_FG_STOP, 15 - b, 1);
+        if (stop >> b & 1)
+        {
+            pe_re_flag_set(S.s->flags, PE_RE_FG_STOP, 15 - b, 1);
+            if (lk->aot_stopped) lk->aot_stop_keep[(15 - b) >> 3] |= (uint8_t)(1u << ((15 - b) & 7));
+        }
     pe_re_scd_mess_flg_set(S.s->flags, 0x80);          /* MOJIDISP.C Mess_set: Mess_flg = 0x80, the answer 0 */
     pSce->Data += 6;
     return 1;

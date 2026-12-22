@@ -548,6 +548,28 @@ static void test_kendo_zombies(const char *store) {
     free(room);
 }
 
+/* Stop_flg is the room's: neither a door taken with a message up nor a save made then leaves the next
+ * room's enemies and partner stopped (3-0A's lift, whose partner has to walk to it). */
+static void test_room_starts_unstopped(const PeReGame *game, unsigned player) {
+    static PeReSession s;
+    static uint8_t bytes[PE_RE_SAVE_SIZE];
+    PeReSaved saved;
+    char why[100];
+    CHECK(!pe_re_session_start(&s, s_store, game, player, why, sizeof why));
+    if (!s.game) return;
+    memset(s.progress.flags.bits[PE_RE_FG_STOP], 0xFF, 4);
+    memset(s.run.stop_keep, 0xFF, 4), s.run.stop_held = 1;             /* a message over a door's own stops */
+    CHECK(!pe_re_session_enter(&s, s_store, 0, 1, 0, -16000, -14000, 0, why, sizeof why));
+    CHECK(!pe_re_flag(&s.progress.flags, PE_RE_FG_STOP, 31 - 29) && !pe_re_flag(&s.entry.flags, PE_RE_FG_STOP, 31 - 29));
+    memset(s.progress.flags.bits[PE_RE_FG_STOP], 0xFF, 4);
+    pe_re_save_encode(&s, 1, bytes);
+    pe_re_session_end(&s);
+    CHECK(!pe_re_save_decode(bytes, &saved) && !pe_re_session_resume(&s, s_store, &saved, why, sizeof why));
+    CHECK(!pe_re_flag(&s.progress.flags, PE_RE_FG_STOP, 31 - 29));
+    pe_re_session_end(&s);
+    printf("ok: a room starts with nothing stopped, by a door or from a save\n");
+}
+
 static void test_kendo_common_effects(const PeReGame *game, unsigned player) {
     if (player) return;                         /* this common muzzle cue is in Leon's procedure 31 */
     PeReSession s;
@@ -3435,6 +3457,43 @@ static void test_aot_on_door_stops(void) {
     printf("ok: Aot_on on a door that opens stops the game in the command\n");
 }
 
+/* A door set off by a script and a message in the same frame (3-0A's way to 3-09, examined again as its question is answered): the door's stops
+ * end with the frame and the message's own go on; its closing leaves only what was on before both. */
+static void test_aot_on_door_then_message(void) {
+    static uint8_t rdt[200];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 17 * 4] = 100;
+    int at = 104;
+    const uint8_t code[] = {0x47, 7, 0x2b, 0, 1, 0, 0x00, 0x20};    /* Aot_on 7; Message_on 1, stop bit 29 */
+    memcpy(rdt + at, code, sizeof code), at += sizeof code;
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    rdt[100] = 4, rdt[102] = (uint8_t)(at - 100);
+    rdt[at++] = 0x01, rdt[at++] = 0;
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, (uint32_t)at));
+    PeImpDoor door;
+    memset(&door, 0, sizeof door);
+    door.zone.id = 7, door.zone.sce = 1, door.zone.sat = 1;
+    CHECK(!pe_imp_logic_add_door(builder, &door, 1));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    memset(&run, 0, sizeof run);
+    PeReFlags flags = {0};
+    pe_re_flag_set(&flags, PE_RE_FG_STOP, 3, 1);                       /* a stop already on stays */
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.looks.aot_stopped && run.stop_held && flags.bits[PE_RE_FG_STOP][0] == 0xFF);
+    pe_re_scd_aot_stops_release(&flags, &run);
+    CHECK(flags.bits[PE_RE_FG_STOP][0] == (1 << 3 | 1 << (31 - 29)));  /* the message is still up */
+    pe_re_scd_message_closed(&flags, &run);
+    CHECK(flags.bits[PE_RE_FG_STOP][0] == 1 << 3);
+    free(logic);
+    printf("ok: a message in the frame a script opens a door keeps none of the door's stops\n");
+}
+
 /* SCE1.C Cut_replace swaps two cameras' numbers in the switch zones, then looks the camera's zones up
  * again (Cut_change) only if the ones it read are now named for the first camera. Swapping away the
  * camera it's on leaves it reading zones named for another, so none switch until the camera changes;
@@ -5754,6 +5813,7 @@ int main(int argc, char **argv) {
     test_room_moves_reset();
     test_poison();
     test_aot_on_door_stops();
+    test_aot_on_door_then_message();
     test_movie_script();
     test_pushable_objects_and_puzzles();
     test_system_and_voice_bits();
@@ -6313,6 +6373,7 @@ int main(int argc, char **argv) {
     CHECK(!re_headless_smoke(s_store, scenario));
     test_scene_actors(scenario);
     test_kendo_common_effects(g, scenario);
+    test_room_starts_unstopped(g, scenario);
     test_mr_x(g, scenario);
     test_licker(g, scenario);
     test_licker_variants(g, scenario);

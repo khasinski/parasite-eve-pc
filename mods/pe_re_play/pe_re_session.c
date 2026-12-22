@@ -531,13 +531,17 @@ static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room
     if (s->entry_bgm_overridden) s->entry_bgm = s->bgm_override[bgm_index];
     ++s->room_loads;
     s->progress.item_group = stage >= 4 ? PE_RE_FG_ITEM2 : PE_RE_FG_ITEM;   /* Item_flg2 from stage 5 on */
+    /* The room she leaves takes its message, its question and every stop with it: Stop_flg is cleared on a
+     * room swap (GAME.C ROOM_SWAP), after the message, whose closing puts back the stops from before it. A
+     * resumed save starts its room afresh too, so stops saved mid-message can't hold its enemies for good. */
+    pe_re_scd_message_closed(&s->progress.flags, &s->run);
+    memset(s->progress.flags.bits[PE_RE_FG_STOP], 0, 4);
+    memset(&s->question, 0, sizeof s->question);
     s->entry = s->progress;
     const int map_bit = pe_re_map_bit(stage, room);
     s->first_visit = map_bit >= 0 && !pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit);
     const PeReScdHost host = host_of(s);
     memset(s->progress.flags.bits[PE_RE_FG_USE], 0, sizeof s->progress.flags.bits[PE_RE_FG_USE]);   /* Sce_work_clr */
-    pe_re_scd_message_closed(&s->progress.flags, &s->run);   /* a message's stop goes with the room it was in */
-    memset(&s->question, 0, sizeof s->question);           /* and its question */
     pe_re_scd_run(l, &s->progress.flags, &host, &s->run);   /* what its scripts set up */
     if (map_bit >= 0) pe_re_flag_set(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit, 1);
     s->first_visit = 0;
@@ -650,7 +654,6 @@ int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint3
     if (s->logic) {                                        /* through a door (GAME.C); a resumed save keeps its own */
         w[PE_RE_WORK_ROOM_OLD] = (int16_t)(s->room + (s->stage + 1) * 256);
         w[PE_RE_WORK_STAGE] = (int16_t)stage, w[PE_RE_WORK_ROOM] = (int16_t)room;
-        memset(s->progress.flags.bits[PE_RE_FG_STOP], 0, 4); /* Stop_flg: cleared on room swap (GAME.C ROOM_SWAP) */
         memset(s->progress.flags.bits[5], 0, 4);          /* Room_flg[0]: each room's own (SCE0.C Sce_work_clr_set) */
     }
     w[PE_RE_WORK_CUT] = (int16_t)camera;
