@@ -171,3 +171,11 @@ typedef struct PeReCombatTuning {
 - **Scenario & stage awareness:** `hp_scale[stage]`, `boss_hp_scale[stage]`, and `hearing_scale[stage]` fix Stage 1 crowding and Stage 5–7 boss melt independently, and Scenario B / HUNK can apply a lightweight overlay.
 - **User-modifiable presets:** A single preset selector (`Classic RE2`, `RPG Balanced`, `Survival Hard`) + optional `pe_re_tuning.ini` override lets players and testers iterate live without rebuilding.
 - **Closed-loop calibration:** `tools/re2_balance_sim.py` can read/write the exact same profile fields (`--all-scenarios`, `--campaign`, `--sweep-headshot`) so every tweak is statistically verified across all 5 scenarios before landing in C.
+
+### A bit of both: BP plus a smaller HP cut (2026-12-22)
+
+Chris chose to make up for PE's gun upgrades with both BP and lower enemy HP. `--compensate --bp-attack 2,5,9,14,20,27,32`
+sizes the HP cut for only the part BP doesn't buy: enemy HP times 0.94, 0.91, 0.87, 0.84, 0.84, 0.81, 0.81 by stage
+(the cut alone needed 0.89 down to 0.62). Deaths a run after stage 1: RPG fight 0.88, melee 0.95, avoid 0.87 / 0.76
+with the band; Hard fight 2.14, melee 2.06, avoid 1.50 / 1.25. That matches the cut alone (RPG 0.90, Hard 2.24), so
+the split can move with how much BP RE2 kills pay once a disc run shows it.

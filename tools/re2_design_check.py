@@ -293,24 +293,27 @@ def play(preset: pc.Preset, design: Design, scenario: str, style: str, trials: i
             "ammo": {k: (t.spent.get(k, 0) / n, t.found[k] / n, t.dry.get(k, 0) * 100 / n) for k in t.found if t.found[k]}}
 
 
-def upgrade_compensation(stages: int = 8) -> tuple[float, ...]:
+def upgrade_compensation(stages: int = 8, bp: tuple = ()) -> tuple[float, ...]:
     """Per stage, the share of a handgun shot left once PE's gun upgrades are gone (no workbench, no Tools), at the
-    level RPG Balanced expects. Enemy HP times this keeps fights as long as the presets were tuned for."""
+    level RPG Balanced expects. Enemy HP times this keeps fights as long as the presets were tuned for. With bp (gun
+    Attack points bought by each stage's end), the cut only covers what BP doesn't: "a bit of both"."""
     w = next(x for x in sim.WEAPONS if x.ammo_type == "handgun")
     levels = pc.TARGETS["RPG Balanced"]["levels"]
     out = []
     for st in range(1, stages + 1):
         b = pc.band_at(levels[min(st, len(levels)) - 1] if st <= len(levels) else levels[-1] + 1, min(st, 7))
         base = b.aya_atk_stat / 5 + w.base_atk
-        out.append(round(base / (base + b.gun_plus), 2))
+        bought = min(bp[min(st, len(bp)) - 1], b.gun_plus) if bp else 0
+        out.append(round((base + bought) / (base + b.gun_plus), 2))
     return tuple(out)
 
 
-def compensate(p: pc.Preset) -> pc.Preset:
-    """A preset with enemy HP lowered to make up for the PE gun upgrades the design removes (Classic stays)."""
+def compensate(p: pc.Preset, bp: tuple = ()) -> pc.Preset:
+    """A preset with enemy HP lowered to make up for the PE gun upgrades the design removes (Classic stays). With bp,
+    only the part BP gun Attack points don't make up."""
     if p.name == "Classic RE2":
         return p
-    f = upgrade_compensation(len(p.hp))
+    f = upgrade_compensation(len(p.hp), bp)
     return replace(p, hp=tuple(round(h * k, 2) for h, k in zip(p.hp, f)),
                    boss_hp=tuple(round(h * k, 2) for h, k in zip(p.boss_hp, f)))
 
@@ -374,7 +377,8 @@ def main() -> None:
     ap.add_argument("--hp-scale", type=float, default=1.0,
                     help="try every preset with enemy HP times this (a tuning probe; the presets stay as built)")
     ap.add_argument("--compensate", action="store_true",
-                    help="try RPG Balanced and Survival Hard with enemy HP lowered for the missing PE gun upgrades")
+                    help="try RPG Balanced and Survival Hard with enemy HP lowered for the missing PE gun upgrades "
+                         "(with --bp-attack, only for what BP doesn't buy)")
     ap.add_argument("--bp-attack", default="",
                     help="gun Attack points Aya buys with BP by the end of each stage, e.g. 2,5,9,14,20,27,32")
     ap.add_argument("--bp-baton", default="",
@@ -382,9 +386,10 @@ def main() -> None:
     ap.add_argument("--baton-check", action="store_true", help="also time the baton against a zombie and each boss")
     args = ap.parse_args()
     presets = pc.parse_presets(pc.TUNING_C.read_text(encoding="utf-8"))
+    bp_attack = tuple(int(x) for x in args.bp_attack.split(",") if x)
     if args.compensate:
-        presets = [compensate(p) for p in presets]
-        print("Enemy HP lowered per stage by", upgrade_compensation())
+        presets = [compensate(p, bp_attack) for p in presets]
+        print("Enemy HP times, per stage,", upgrade_compensation(bp=bp_attack))
     if args.hp_scale != 1.0:
         presets = [replace(p, hp=tuple(h * args.hp_scale for h in p.hp),
                            boss_hp=tuple(h * args.hp_scale for h in p.boss_hp)) if p.name != "Classic RE2" else p

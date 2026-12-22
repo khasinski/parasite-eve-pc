@@ -120,6 +120,12 @@ class Parts(unittest.TestCase):
         strong = d.play(p, replace(base, bp_baton=(30,)), "leon_a", "melee", 3, 5, 0.75)
         self.assertLess(strong["club"], melee["club"])
 
+    def test_bp_shrinks_the_hp_cut(self):
+        full, half = d.upgrade_compensation(), d.upgrade_compensation(bp=(2, 5, 9, 14, 20, 27, 32))
+        self.assertTrue(all(f <= h <= 1.0 for f, h in zip(full, half)))
+        self.assertLess(full[3], half[3])
+        self.assertEqual(d.upgrade_compensation(bp=(999,) * 8), (1.0,) * 8)
+
     def test_compensation_lowers_rpg_hp_and_keeps_classic(self):
         f = d.upgrade_compensation()
         self.assertTrue(all(0 < k <= 1 for k in f))
