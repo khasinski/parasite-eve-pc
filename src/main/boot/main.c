@@ -5815,6 +5815,17 @@ images_ready:;
         goto shutdown;
     }
 #endif
+#ifdef PSYZ_HAS_VIDEO_INIT_ERROR
+    /* The game would run on with sound and a black screen. */
+    if (interactive && *Psyz_VideoInitError()) {
+        char message[768];
+        snprintf(message, sizeof(message), "Could not start the graphics.\n\n%s\n\n"
+                 "Please report this message with your device or graphics card model.", Psyz_VideoInitError());
+        fprintf(stderr, "%s\n", message);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Parasite Eve", message, NULL);
+        goto shutdown;
+    }
+#endif
     if (
 #if defined(PE_PS5) && !defined(PE_PS5_GPU_NATIVE)
         (internal_resolution>1 && !Psyz_CpuGeometryAvailable()) || Psyz_CpuGeometryRequested()!=internal_resolution
