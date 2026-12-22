@@ -7,6 +7,7 @@
  * task, and ends the task (as RE-Play's own reader does) when they wouldn't. A command whose function
  * isn't in Sce_jmp_tbl yet runs RE-Play's own handler (pe_re_scd.c step). */
 #include "pe_re_sce.h"
+#include "pe_re_run_guard.h"
 
 #include <stddef.h>
 #include <stdlib.h>
@@ -301,7 +302,6 @@ static struct {
     ULONG procs;                       /* entries in the procedure table at Sce.pCScd */
     MATRIX mat;                        /* Get_matrix's answer */
     int mat_ok;                        /* whether RE-Play can place an effect on it */
-    int own;                           /* what's left of this task's budget */
 } S;
 
 static SCE_TASK Sce_spare;             /* a level the run doesn't keep (a room's 10-13, a door's 0-9) */
@@ -830,6 +830,7 @@ VOID Event_exec(ULONG Task_level, ULONG Evt_no)
 /* ---- the command functions ------------------------------------------------------------------- */
 
 static ULONG Sce_call(SCE_TASK* pSce);
+static int Sce_go(VOID);
 static SCE_JMP_FUNC Sce_jmp_tbl[PE_RE2_OP_COUNT];
 
 #pragma pack(push, 1)
@@ -1166,12 +1167,12 @@ static ULONG While_main(SCE_TASK* pSce, UCHAR* pData, UCHAR Ofs)
     Ret = Sce_call(pSce);                                // HOST: Sce_jmp_tbl[*pData], checked
     pData = pSce->Data;
     // HOST: and only while the terms stay before the end and the task runs (RE2: pData != pEnd)
-    while (pData < pEnd && pSce->Status && Sce_in(pData, 3) && *S.s->budget > 0)
+    while (pData < pEnd && pSce->Status && Sce_in(pData, 3))
     {
+        if (!Sce_go()) break;                            // HOST: a term counts as a command (pe_re_run_guard.h)
         Logic_op = ((SCE_COND_REC*)pData)->Logic_op;
         pData += 2;
         pSce->Data = pData;
-        (*S.s->budget)--;                                // HOST
         Cmd_ret = Sce_call(pSce);                        // HOST: Sce_jmp_tbl[Op], checked
         pData = pSce->Data;
         if (Logic_op != 0)
@@ -4021,13 +4022,18 @@ static ULONG Sce_call(SCE_TASK* pSce) {
     return Sce_sound(pSce) ? r : Sce_end(pSce);
 }
 
-/* The frame's budget: whether the task may run one more command */
-static int Sce_go(VOID) {
+/* Whether the task may run one more command: until it yields, as RE2 runs it, unless it has run far past
+ * anything a script runs between two yields (pe_re_run_guard.h) */
+static int Sce_go(VOID) { return pe_re_run_step(&S.s->run->guard); }
+
+/* HOST: a task that never yields would hang RE2 for good; here it ends, counted, and where it stood is
+ * kept for the report (its position in the script, its level). */
+static VOID Sce_hung(SCE_TASK* pSce, ULONG Level) {
     PeReScdRun* r = S.s->run;
-    if (*S.s->budget <= 0) return 0;
-    if (S.own-- <= 0) { r->stopped++; return 0; }
-    (*S.s->budget)--;
-    return 1;
+    r->stopped++;
+    r->hung_at = Sce_in(pSce->Data, 1) ? (uint32_t)(pSce->Data - S.base) : 0;
+    r->hung_level = (uint8_t)Level;
+    Sce_end(pSce);
 }
 
 /* ---- the schedulers ---------------------------------------------------------------------------- */
@@ -4046,10 +4052,10 @@ static VOID Sce_scheduler_levels(ULONG First, ULONG Last)
         {
             continue;
         }
-        S.own = S.s->task_budget;                        // HOST: each task's share of the budget
+        pe_re_run_start(&S.s->run->guard);               // HOST: the task runs until it yields
         while (1)
         {
-            if (!Sce_go()) break;                        // HOST: out of budget, or a movie asked for
+            if (!Sce_go()) { Sce_hung(pSce, Level); break; }   // HOST: it never yields (pe_re_run_guard.h)
             D0 = Sce_call(pSce);                         // HOST: Sce_jmp_tbl[*pSce->Data](pSce), checked
             pSce = &Sce.Sce_task[Level];                 // HOST: (Work_copy may move the tasks)
             if (D0 == 1)

@@ -149,11 +149,27 @@ static void note_cost_frame(int key) {
                      pe_cost_default_rules[kind].name);
     }
 }
+/* T0-6: the room's scripts run until they yield, as RE2's do (pe_re_run_guard.h). A room where a task never
+ * yielded, or ran near the guard between two yields, is told once and fails the run. */
+static int s_stuck_key = -1, s_stuck_rooms;
+static char s_stuck_list[1024];
+static void note_script_frame(const PeReSession *s) {
+    const int key = key_of(s);
+    if (key == s_stuck_key || (!s->run.stopped && pe_re_run_margin_ok(s->run.guard.longest, 0))) return;
+    char here[8];
+    const size_t used = strlen(s_stuck_list);
+    s_stuck_key = key, s_stuck_rooms++;
+    if (used + 48 < sizeof s_stuck_list)
+        snprintf(s_stuck_list + used, sizeof s_stuck_list - used, " %s (%d stuck, at 0x%X, longest %u)",
+                 room_name(key, here, sizeof here), s->run.stopped, (unsigned)s->run.hung_at,
+                 (unsigned)s->run.guard.longest);
+}
 static void plain_tick(PeReSession *s) {
     pe_re_session_tick(s);
     pe_re_cover_frame(s, key_of(s));
     note_heap_frame(key_of(s));
     note_cost_frame(key_of(s));
+    note_script_frame(s);
 }
 static PeReChange answer_tick(PeReSession *s) {
     const PeReChange c = pe_re_session_tick(s);
@@ -166,6 +182,7 @@ static PeReChange answer_tick(PeReSession *s) {
     pe_re_cover_frame(s, key_of(s));                      /* what ran and what shows here */
     note_heap_frame(key_of(s));                           /* what it keeps in memory */
     note_cost_frame(key_of(s));                           /* the log written every frame */
+    note_script_frame(s);                                 /* a script that never yields */
     return c;
 }
 
@@ -1253,6 +1270,9 @@ static int run_game(const char *disc) {
     }
     printf("frame cost: %d room(s) wrote the log every frame%s%s\n", s_cost_rooms, s_cost_rooms ? ":" : "", s_cost_churn);
     CHECK(s_cost_rooms == 0);                             /* T0-5: no room logs every frame */
+    printf("scripts: %d room(s) had a task that never yielded or ran near the guard%s%s\n", s_stuck_rooms,
+           s_stuck_rooms ? ":" : "", s_stuck_list);
+    CHECK(s_stuck_rooms == 0);                            /* T0-6: every task yields, as in RE2 */
     pe_re_cover_report(stdout, getenv("PE_TEST_RE_COVERAGE"), room_name);
     pe_re_session_end(&s);
     pe_imp_catalog_release();

@@ -2476,8 +2476,9 @@ static void refresh(void) { s_listed = 0; list_games(); }
 static void text_scripts(char *out, unsigned size) {
     const PeReScdRun *r = &s_session.run;
     if (!s_playing || !r->ran) { snprintf(out, size, s_playing ? "Not run (every zone counts)." : "-"); return; }
-    snprintf(out, size, "%d tasks running; %d instructions, %d skipped (first 0x%02X), %d over budget; %d zones, %d changed; %d events; F/U zone %d/%d.",
-             r->waiting, r->executed, r->skipped, r->skipped ? r->first_skipped : 0, r->stopped, r->nlive, r->nreset,
+    snprintf(out, size, "%d tasks running; %d instructions, %d skipped (first 0x%02X), %d never yielded (at 0x%X), longest run %u; %d zones, %d changed; %d events; F/U zone %d/%d.",
+             r->waiting, r->executed, r->skipped, r->skipped ? r->first_skipped : 0, r->stopped, r->stopped ? r->hung_at : 0,
+             r->guard.longest, r->nlive, r->nreset,
              s_session.events, s_session.progress.flags.work[PE_RE_WORK_F_ATARI], s_session.progress.flags.work[PE_RE_WORK_U_ATARI]);
 }
 

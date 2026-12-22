@@ -3300,6 +3300,52 @@ static void test_re2_own_functions(void) {
     printf("ok: RE2's own scheduler and command functions\n");
 }
 
+/* Scripts run until they yield, as RE2's scheduler runs them (pe_re_run_guard.h): a 128 x 255 loop
+ * finishes inside one frame, and a task that never yields is ended once, counted, with where it stood,
+ * and the task after it still gets its whole turn that frame. */
+static void test_run_to_yield(void) {
+    static const uint8_t init0[] = {
+        0x24, 0x42, 0, 0,                                          /* v42 = 0 */
+        0x0F, 6, 8, 0, 0x23, 0, 0x42, 3, 4, 0, 0x10, 0,            /* while v42 < 4: nothing (never ends) */
+        0x22, 4, 0x61, 1, 0x01, 0                                  /* never reached: flag 0x61 */
+    };
+    static const uint8_t main0[] = {
+        0x24, 0x40, 0, 0,                                          /* v40 = 0 */
+        0x0D, 0, 16, 0, 128, 0,                                    /* for 128: */
+        0x0D, 0, 8, 0, 255, 0, 0x26, 0, 0, 0x40, 1, 0, 0x0E, 0,    /*   for 255: v40 += 1 */
+        0x0E, 0,
+        0x22, 4, 0x60, 1,                                          /* flag 0x60 */
+        0x09, 0x0A, 1, 0, 0x01, 0                                  /* sleep 1, end */
+    };
+    static uint8_t rdt[400];
+    memset(rdt, 0, sizeof rdt);
+    rdt[8 + 16 * 4] = 200, rdt[8 + 17 * 4] = 100;
+    rdt[200] = 2, memcpy(rdt + 202, init0, sizeof init0);
+    rdt[100] = 2, memcpy(rdt + 102, main0, sizeof main0);
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(builder);
+    if (!builder) return;
+    CHECK(!pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(builder);
+    CHECK(logic);
+    if (!logic) return;
+    static PeReScdRun run;
+    static PeReFlags flags;
+    memset(&flags, 0, sizeof flags);
+    pe_re_scd_run(logic, &flags, NULL, &run);
+    CHECK(run.skipped == 0);
+    CHECK(flags.work[0x40] == 128 * 255 && pe_re_flag(&flags, 4, 0x60));          /* the whole loop, one frame */
+    CHECK(!pe_re_flag(&flags, 4, 0x61) && run.stopped == 1 && !run.task[0].status); /* the stuck task ended */
+    CHECK(run.hung_at >= 202 + 4 && run.hung_at < 202 + 16 && run.hung_level == 0);  /* in its while */
+    CHECK(run.guard.longest == PE_RE_RUN_LIMIT && run.task[1].status);              /* main sleeps */
+    const int executed = run.executed;
+    for (int f = 0; f < 3; f++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(run.stopped == 1 && run.executed - executed < 10 && !run.task[1].status);  /* ended once, not every frame */
+    CHECK(!pe_re_run_margin_ok(PE_RE_RUN_LIMIT / 4 + 1, 0) && pe_re_run_margin_ok(5000, 0));
+    free(logic);
+    printf("ok: scripts run until they yield; a task that never yields is ended once\n");
+}
+
 /* SCE1.C Message_on: the record's Stop_hi << 16 is on until the message closes (MOJIDISP.C puts
  * back Stop_flg as it was); STOP_ROOM_TRANS stops the scheduler meanwhile. */
 static void test_message_stop(void) {
@@ -5104,6 +5150,7 @@ int main(int argc, char **argv) {
     test_battle_feedback();
     test_title_switcher();
     test_re2_own_functions();
+    test_run_to_yield();
     test_ground_enemy_variants();
     test_g_arm_trip();
     test_move_pocket_ammo();
@@ -5787,20 +5834,36 @@ int main(int argc, char **argv) {
 
     /* The detailed key, script and placement expectations below describe Leon A. */
     if (scenario) {
+        /* T0-6: every room's scripts on this disc, four seconds each: no task that never yields and no run
+         * near the guard; the four rooms Gemini's walk flagged also skip nothing. */
         static const struct { uint32_t st, rm; } claire_clean[] = {{0, 0x03}, {2, 0x05}, {3, 0x04}, {5, 0x05}};
-        for (size_t i = 0; i < sizeof claire_clean / sizeof claire_clean[0]; i++) {
-            char lid[PE_IMP_ID_MAX];
-            PeImpRoomLogic *rl = NULL;
-            pe_re_logic_id("re2", claire_clean[i].st, claire_clean[i].rm, scenario, lid, sizeof lid);
-            CHECK(!pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0) && rl);
-            if (!rl) continue;
-            static PeReScdRun run;
-            PeReFlags flags = {0};
-            pe_re_scd_run(rl, &flags, NULL, &run);
-            for (int f = 0; f < 120; f++) pe_re_scd_tick(rl, &flags, NULL, &run);
-            CHECK(run.ran && run.skipped == 0 && run.stopped == 0);
-            free(rl);
-        }
+        int script_rooms = 0, named_rooms = 0;
+        uint32_t longest = 0;
+        for (uint32_t st = 0; st < 7; st++)
+            for (uint32_t rm = 0; rm < 64; rm++) {
+                char lid[PE_IMP_ID_MAX];
+                PeImpRoomLogic *rl = NULL;
+                pe_re_logic_id("re2", st, rm, scenario, lid, sizeof lid);
+                if (pe_imp_catalog_roomlogic(s_store, lid, &rl, NULL, 0) || !rl) continue;
+                int named = 0;
+                for (size_t i = 0; i < sizeof claire_clean / sizeof claire_clean[0]; i++)
+                    named |= claire_clean[i].st == st && claire_clean[i].rm == rm;
+                static PeReScdRun run;
+                PeReFlags flags = {0};
+                pe_re_scd_run(rl, &flags, NULL, &run);
+                for (int f = 0; f < 120; f++) pe_re_scd_tick(rl, &flags, NULL, &run);
+                if (run.stopped || !pe_re_run_margin_ok(run.guard.longest, 0) || (named && run.skipped))
+                    printf("  %x%02x: %d never yielded (at 0x%X), longest run %u, %d skipped\n", st + 1, rm,
+                           run.stopped, (unsigned)run.hung_at, (unsigned)run.guard.longest, run.skipped);
+                CHECK(run.ran && run.stopped == 0 && pe_re_run_margin_ok(run.guard.longest, 0));
+                if (named) CHECK(run.skipped == 0);
+                script_rooms++, named_rooms += named;
+                if (run.guard.longest > longest) longest = run.guard.longest;
+                free(rl);
+            }
+        printf("Claire's scripts: %d rooms, none stuck, longest run between yields %u\n", script_rooms,
+               (unsigned)longest);
+        CHECK(script_rooms >= 100 && named_rooms == 4);
         CHECK(missing * 20 <= doors && no_camera == 0 && stuck * 20 <= doors);
         printf(s_fail ? "Claire room walk FAILED\n" : "Claire room walk passed\n");
         return s_fail;
@@ -6057,6 +6120,7 @@ int main(int argc, char **argv) {
     PeReProgress fresh;
     int rooms = 0, ran = 0, live_doors = 0, all_doors = 0, live_items = 0, all_items = 0;
     long executed = 0, skipped = 0, stopped = 0;
+    uint32_t longest = 0, longest_room = 0;                  /* the longest a task ran between two yields */
     int placed = 0, enem_records = 0;
     int kinds[16] = {0}, manual = 0, events = 0, events_found = 0, events_started = 0, use_zones = 0, use_found = 0;
     for (uint32_t st = 0; st < 7; st++)
@@ -6070,6 +6134,10 @@ int main(int argc, char **argv) {
             pe_re_scd_run(rl, &fresh.flags, NULL, &run);
             for (int f = 0; f < 120; f++) pe_re_scd_tick(rl, &fresh.flags, NULL, &run);   /* four seconds of play */
             rooms++, ran += run.ran, executed += run.executed, skipped += run.skipped, stopped += run.stopped;
+            if (run.guard.longest > longest) longest = run.guard.longest, longest_room = (st + 1) << 8 | rm;
+            if (run.stopped)
+                printf("  %x%02x: a task never yielded (level %u, at 0x%X)\n", st + 1, rm, run.hung_level,
+                       (unsigned)run.hung_at);
             placed += run.nenemy;
             { uint32_t ne = 0; pe_imp_logic_section(rl, PE_IMP_LOGIC_ENEM, &ne, NULL); enem_records += (int)ne; }
             if (run.messages && getenv("PE_TEST_RE_MESSAGES"))
@@ -6146,9 +6214,11 @@ int main(int argc, char **argv) {
     printf("RE2 item use, new game: %d zones make an item usable, %d found where she stands; %d pocket zones\n",
            use_zones, use_found, kinds[PE_RE_ZONE_STATUS]);
     CHECK(use_zones > 5 && use_found * 10 >= use_zones * 9);
-    printf("RE2 scripts, new game: %d rooms, %d ran; %ld instructions run, %ld skipped, %ld tasks over the frame budget "
-           "(4 s of play); doors set up %d of %d, pickups %d of %d\n", rooms, ran, executed, skipped, stopped,
+    printf("RE2 scripts, new game: %d rooms, %d ran; %ld instructions run, %ld skipped, %ld tasks never yielded "
+           "(4 s of play); longest run between yields %u (%x-%02x); doors set up %d of %d, pickups %d of %d\n", rooms, ran,
+           executed, skipped, stopped, (unsigned)longest, (unsigned)(longest_room >> 8), (unsigned)(longest_room & 0xFF),
            live_doors, all_doors, live_items, all_items);
+    CHECK(stopped == 0 && pe_re_run_margin_ok(longest, 0));   /* T0-6: no room near the guard */
     CHECK(rooms >= 100 && ran == rooms && live_doors * 10 >= all_doors * 7 && live_items > 0 && live_items < all_items);
     /* Landings are checked against their own floor's collision (1,800 units a floor). A few still
      * have no free floor near (stairs and slopes count as solid for now; the stage walks Aya freely

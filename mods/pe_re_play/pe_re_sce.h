@@ -61,12 +61,10 @@ typedef struct PeReSce {
     PeReScdRun *run;
     PeReFlags *flags;
     const PeReSceHost *host;
-    int *budget;                               /* the frame's instruction budget, counted down */
-    int task_budget;                           /* each task's share of it */
 } PeReSce;
 
 /* SCE0.C Sce_scheduler_main (or DOOR.C Door_scheduler_main for a door): every task in turn until it
- * yields. HOST: within the budgets. */
+ * yields, with no limit but the guard against a task that never yields (pe_re_run_guard.h). */
 void pe_re_sce_schedule(const PeReSce *s);
 
 /* SCE0.C Event_exec: start procedure evt on task level (10 and up: the first free 2-9; a door's 14 and

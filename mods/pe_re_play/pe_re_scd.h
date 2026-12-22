@@ -55,6 +55,7 @@
 #include "pe_imp_room.h"
 #include "pe_re2_decomp.h"
 #include "pe_re_esp.h"
+#include "pe_re_run_guard.h"
 
 #define PE_RE_FLAG_GROUPS 40                   /* SCE1.C Flg_addr: groups 0-39 */
 #define PE_RE_FG_EX0 36                        /* ExData0-3 (36-39): the Dual Shock disc's Item_aot_set2 and
@@ -429,7 +430,11 @@ typedef struct {
     uint32_t slot[PE_RE_SLOTS];                /* each zone id's instruction (RDT offset), 0 none */
     PeReReset reset[PE_RE_RESETS_MAX];         /* aot_reset, in order */
     int nreset;
-    int executed, skipped, stopped;            /* instructions run, skipped (not handled), budgets run out */
+    int executed, skipped, stopped;            /* instructions run, skipped (not handled), tasks ended for never
+                                                * yielding (pe_re_run_guard.h) */
+    PeReRunGuard guard;                        /* how long a task has run since it yielded; the longest so far */
+    uint32_t hung_at;                          /* the last task ended for never yielding: where it stood */
+    uint8_t hung_level;                        /* and its task level */
     uint8_t first_skipped;                     /* an opcode skipped, for the log */
     uint16_t skipped_by_op[256];               /* how often each skipped opcode was met (saturates) */
     int message;                               /* message_on's message, waiting to be shown; -1 none */

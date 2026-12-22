@@ -47,9 +47,6 @@ enum {
 
 #define SCRIPT_INIT 16                         /* RDT sections */
 #define SCRIPT_MAIN 17
-#define BUDGET_ENTRY 20000
-#define BUDGET_TICK 12000
-#define BUDGET_TASK 5000                       /* a task that won't yield gives up its frame (1-03 runs two 255-step For loops) */
 
 enum { FALSE_COND = 0, CONTINUE = 1, YIELD = 2 };
 
@@ -75,7 +72,6 @@ typedef struct {
     PeReFlags *flags;
     const PeReScdHost *host;
     PeReScdRun *run;
-    int budget;
     int door;                                  /* a door file's script (DOOR.C): tasks 10-13 are run->task[0-3] */
 } Vm;
 
@@ -1350,8 +1346,7 @@ static PeReSce sce_of(Vm *vm, PeReSceHost *h, PeReEspHost *esp) {
                        placement_roll, sce_place, vm->host, sce_room_object_model, sce_floor_records, sce_aot_on_now,
                        sce_item_model, sce_super_set, sce_super_on, sce_rbj_reset, sce_line_blocked};
     return (PeReSce){.script = vm->rdt, .size = vm->size, .cscd = vm->run->sec[1], .cscd_len = vm->run->len[1],
-                     .door = vm->door, .run = vm->run, .flags = vm->flags, .host = h, .budget = &vm->budget,
-                     .task_budget = BUDGET_TASK};
+                     .door = vm->door, .run = vm->run, .flags = vm->flags, .host = h};
 }
 
 /* SCE0.C Sce_scheduler_main, or DOOR.C Door_scheduler_main in a door: every task in order, each until
@@ -1369,13 +1364,12 @@ static void work_clr(PeReFlags *f) {                       /* Sce_work_clr */
     memset(&f->bits[5][4], 0, 4);                          /* Room_flg[1]: script bits 32-63 */
 }
 
-static int setup(Vm *vm, const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
-                 int budget) {
+static int setup(Vm *vm, const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     uint32_t size = 0;
     if (!l || l->game != PE_IMP_RE2) return 0;
     const uint8_t *rdt = pe_imp_logic_section(l, PE_IMP_LOGIC_RDT0, NULL, &size);
     if (!rdt) return 0;
-    vm->rdt = rdt, vm->size = size, vm->flags = flags, vm->host = host, vm->run = run, vm->budget = budget;
+    vm->rdt = rdt, vm->size = size, vm->flags = flags, vm->host = host, vm->run = run;
     vm->logic = l;
     vm->door = 0;
     return 1;
@@ -1396,7 +1390,7 @@ void pe_re_scd_run(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost 
     for (unsigned camera = 0; camera < PE_RE_PRI_CAMERAS; camera++)
         memset(flags->bits[PE_RE_FG_PRI + camera], 0xff, 16);
     memset(flags->bits[PE_RE_FG_RBJ], 0, 4);               /* ROOM.C Set_room: Rbj_set_flg = 0 */
-    if (!setup(&vm, l, flags, host, out, BUDGET_ENTRY)) return;
+    if (!setup(&vm, l, flags, host, out)) return;
     if (pe_imp_rdt_section(vm.rdt, vm.size, SCRIPT_INIT, &out->sec[0], &out->len[0])) out->sec[0] = out->len[0] = 0;
     if (pe_imp_rdt_section(vm.rdt, vm.size, SCRIPT_MAIN, &out->sec[1], &out->len[1])) out->sec[1] = out->len[1] = 0;
     if (!out->sec[0] && !out->sec[1]) return;
@@ -2738,7 +2732,7 @@ void pe_re_scd_message_closed(PeReFlags *flags, PeReScdRun *run) {
 int pe_re_scd_effect_start(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
                            uint32_t bit, uint32_t dir, const int16_t pos[3]) {
     Vm vm;
-    if (!run->ran || !setup(&vm, l, flags, host, run, 0)) return -1;
+    if (!run->ran || !setup(&vm, l, flags, host, run)) return -1;
     const PeReEspHost h = esp_host(&vm);
     const unsigned slot = pe_re_esp_call(&run->esp, &h, PE_RE_ESP_CALL, bit, dir, pe_re_esp_mat(0, 0), pos, NULL);
     return slot == 0xFF ? -1 : (int)slot;
@@ -2746,7 +2740,7 @@ int pe_re_scd_effect_start(const PeImpRoomLogic *l, PeReFlags *flags, const PeRe
 
 void pe_re_scd_effects_step(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     Vm vm;
-    if (!run->ran || !setup(&vm, l, flags, host, run, 0)) return;
+    if (!run->ran || !setup(&vm, l, flags, host, run)) return;
     esp_move(&vm);
 }
 
@@ -2846,7 +2840,7 @@ static void color_init(PeReScdRun *run) {
 
 void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run) {
     Vm vm;
-    if (!run->ran || !setup(&vm, l, flags, host, run, BUDGET_TICK)) return;
+    if (!run->ran || !setup(&vm, l, flags, host, run)) return;
     if (map_hint_step(flags, host, run)) return;           /* the status screen has the game */
     run->ticks++;
     poison_step(flags, host);
@@ -3302,10 +3296,10 @@ static int door_script(const uint8_t *scene, uint32_t size, uint32_t *len) {
 }
 
 static int door_setup(Vm *vm, const uint8_t *scene, uint32_t size, PeReFlags *flags, const PeReScdHost *host,
-                      PeReScdRun *run, int budget) {
+                      PeReScdRun *run) {
     uint32_t len;
     if (!flags || !door_script(scene, size, &len)) return 0;
-    vm->rdt = scene, vm->size = 8 + len, vm->flags = flags, vm->host = host, vm->run = run, vm->budget = budget;
+    vm->rdt = scene, vm->size = 8 + len, vm->flags = flags, vm->host = host, vm->run = run;
     vm->door = 1;
     return 1;
 }
@@ -3317,7 +3311,7 @@ int pe_re_scd_door_start(const uint8_t *scene, uint32_t size, PeReFlags *flags, 
     pe_re_esp_init(&out->esp);
     out->esp.random = s_g_random;
     out->message = -1;
-    if (!door_setup(&vm, scene, size, flags, host, out, BUDGET_ENTRY)) return 0;
+    if (!door_setup(&vm, scene, size, flags, host, out)) return 0;
     out->sec[1] = 8, out->len[1] = vm.size - 8;                /* Sce.pCScd: the door's script */
     task_start(&out->task[0], proc_start(&vm, 1, 0));          /* Door_init: Event_init(task 10, 0) */
     out->task[0].proc = 0;
@@ -3328,7 +3322,7 @@ int pe_re_scd_door_start(const uint8_t *scene, uint32_t size, PeReFlags *flags, 
 int pe_re_scd_door_tick(const uint8_t *scene, uint32_t size, PeReFlags *flags, const PeReScdHost *host,
                         PeReScdRun *run) {
     Vm vm;
-    if (!run->ran || !door_setup(&vm, scene, size, flags, host, run, BUDGET_TICK)) return 0;
+    if (!run->ran || !door_setup(&vm, scene, size, flags, host, run)) return 0;
     if (!run->task[0].status) return 0;                        /* Door_move: while task 10 runs */
     run->ticks++;
     run->shake_dx = run->shake_dy = 0;
@@ -3392,7 +3386,7 @@ unsigned pe_re_scd_walk_se(const PeImpRoomLogic *logic, const PeReScdRun *run, d
 int pe_re_scd_walk_sound(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost *host, PeReScdRun *run,
                          const int32_t pos[3], int floor, int running, int tofu) {
     Vm vm;
-    if (!run->ran || !setup(&vm, l, flags, host, run, 0)) return 0;
+    if (!run->ran || !setup(&vm, l, flags, host, run)) return 0;
     uint8_t left, right;
     if (tofu && !run->player_water) {
         uint8_t waves[8], code = 0;
@@ -3490,7 +3484,7 @@ int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]) {
 void pe_re_scd_exec(const PeImpRoomLogic *l, PeReScdRun *run, unsigned level, unsigned proc) {
     Vm vm;
     PeReFlags none;
-    if (!run->ran || !setup(&vm, l, &none, NULL, run, 0)) return;
+    if (!run->ran || !setup(&vm, l, &none, NULL, run)) return;
     exec_task(&vm, level, proc);
 }
 

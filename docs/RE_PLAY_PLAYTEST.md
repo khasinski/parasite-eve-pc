@@ -27,7 +27,8 @@ Set `PE_TEST_RE2_DISC` to Leon's disc image and `PE_TEST_RE2_DISC2` to Claire's 
 | [ ] | RE2 tables found in the player's own program (LRVT, PANVT, Div_prim_coord) | `build/mods/test-mod-re-session` with `PE_TEST_RE2_DISC` set | Each table reported found | `210f0868` |
 | [ ] | Rooms to play first, and what each room runs and draws | `PE_TEST_RE_COVERAGE=first-rooms.txt build/mods/test-mod-re-route` (also with `PE_TEST_RE_SCENARIO_B=1`, `PE_TEST_RE_HUNK=1`) | A short room list; send it so this page can name the rooms | `d2e58895`, section "Which rooms to play first" |
 | [ ] | Memory over a whole run | Configure with `-DPE_SANITIZE=ON`, then run `test-mod-re-route` as above | No room keeps growing; little left after the session ends | `9825d3cf`, section "Memory" |
-| [ ] | Four rooms that ran out of script time (T0-6): 1-03, 3-05, 4-04, 6-05 | `test-mod-re-route` on Claire's disc, all scenarios | No "skipped instructions" or stuck task in those rooms | Gemini's Se_on and budget change |
+| [ ] | Every room's scripts run until they yield (T0-6), with 1-03, 3-05, 4-04, 6-05 named | `PE_TEST_RE2_DISC=<Leon disc> build/mods/test-mod-re-session`, then the same with Claire's disc and its scenario; then `test-mod-re-route`, all scenarios | "RE2 scripts" and "Claire's scripts" lines: 0 tasks never yielded, longest run between yields far below 65,536; the four rooms skip nothing; the route run's "scripts:" line says 0 rooms | T0-6 commit, Gemini's Se_on change |
+| [ ] | 1-03 plays as in RE2 (T0-6) | Enter 1-03 as Claire and watch what its script sets up as you come in | Everything its two 255-step loops set up is there on the first frame, not filled in over several frames | T0-6 commit |
 | [ ] | Stop then Continue after a battle (T0-3) | In a room with enemies, start a fight. (a) While Aya is still in the battle, press Select, Stop, then Continue. (b) Win or run, and once back in the room, Stop then Continue. (c) After each, start another fight and finish it. Do (a) to (c) three times in a row | No crash; Continue waits until Aya is back, then the room shows with her standing, no battle pose, no shaking pad, music playing; the next fight starts and ends as usual | this commit, `mod-re-host-stub` |
 | [ ] | Attack-clip audit after T0-1 | Re-import both discs (enemies builder 26), then `python3 tests/re_play_animation_audit.py` | `em34` move 14 and `em3a` move 4 no longer flagged (G4's 6 and 14 aren't attacks any more; the moth's 4 reads `body_touch`); no new high-priority rows | this commit |
 | [ ] | G4 jumps (T0-1) | Fight G's fourth form; stay more than about 3 m away in front of it | It crouches, leaps toward Aya, comes down and lands, then rests a few seconds before jumping again; standing at its head as it takes off or as it falls hurts her (15, then 30), each once a jump; no instant 30 the moment an attack starts. Its head bite reaches out from the head the right way (not behind it) | this commit, `mod-enemy-jump` |
@@ -106,12 +107,15 @@ the memory counts the run reads.
 ## Every room: the Scripts line
 
 F1 > RE-Play > **Scripts** shows what the room's scripts did:
-`N tasks running; N instructions, N skipped (first 0xNN), N over budget; ...`
+`N tasks running; N instructions, N skipped (first 0xNN), N never yielded (at 0xNN), longest run N; ...`
 
 - [ ] **skipped is 0** in every room you enter. Every RE2 opcode is handled
       now, so a nonzero count (and its first opcode) is a bug to report.
-- [ ] **over budget stays 0**. A count there means a script looped without
-      yielding.
+- [ ] **never yielded stays 0**. Scripts run until they yield, as RE2 runs
+      them, so a count there means a script looped forever without yielding
+      (RE2 itself would hang); the position after "at" names the loop.
+- [ ] **longest run stays far below 65,536**. That is a quarter of the guard
+      (`pe_re_run_guard.h`); a room near it is worth reporting.
 
 ## Fades (Sce_fade_set / Sce_fade_adjust)
 
