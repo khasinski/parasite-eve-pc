@@ -2654,7 +2654,7 @@
     },
     {
       "path": "include/pe1/entity_allocation.h",
-      "sha256": "eccf8a0a99a0ea683c732e894f878267b9d33c40130b78f7e4f8143949b6ebf4"
+      "sha256": "00f51c0d98d29158f69f401a487c1ea656088d89cac410de5df78e303b2fcfae"
     },
     {
       "path": "include/pe1/entity_animation.h",
@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "d4324edff0a876009ef5da41da7fdb0a04a48dcf8c67657f54f5dda831657f6a"
+      "sha256": "fdb9fe18b9d60c85efd572da711fe55f3543f6e706ee5e3cd121df1e6e7e5697"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4558,7 +4558,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.c",
-      "sha256": "61d2e88e5c8e48ad7b13ab3c4f98b26d451c78271de7c8075411afdab26efe89"
+      "sha256": "a33119a77975006ea4b6c411b55b95a61918e15155564887debfa5c80c8f5d7f"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.h",
@@ -5098,7 +5098,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c",
-      "sha256": "0a7c1956021b45a094bf7294b81b00e3f4291dc10908f659132854521bdede7f"
+      "sha256": "0f0a4e073530bde4c7613d21427536b8da7a14ad68061fd25d5680f7e32561f6"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
@@ -5106,7 +5106,11 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h",
-      "sha256": "03bddf7baa64fa5ef69c51349b134d279022eec890d1f652e9e45c0322066620"
+      "sha256": "6d65ab47c9b01ec86f51ecfbc9839adcb35bd72e984ea195f341c5b582be74e8"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_texture.h",
+      "sha256": "d73a5b34ec37495ae6a02c6a82b362cfe05d882eadc61a0385836f3b5f0fbaab"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c",
@@ -5146,7 +5150,7 @@
     },
     {
       "path": "mods/host/pe_tex_host_pe1.c",
-      "sha256": "3ddd811be2b3b4a8dfa979763aca6d1cecc10a3987005e4d67df441cfc33333d"
+      "sha256": "44aa5ac11380c5a2c79ff7abefe5be25dec9779fe67e3b197a2bc9f69836e757"
     },
     {
       "path": "mods/host/pe_tex_host_pe1.h",
@@ -5154,11 +5158,11 @@
     },
     {
       "path": "mods/host/pe_tex_mgr.c",
-      "sha256": "c68a36b934e9cdf87cdbb93ea32480f49ddd3970dd64a8bcf9570eb51ea1c2eb"
+      "sha256": "e6dd4e5b4dc78aca7c58edc7fed587d16f1dcdf534e5cd6353bee424e4d21d49"
     },
     {
       "path": "mods/host/pe_tex_mgr.h",
-      "sha256": "86b717e4a26840475e19d17acc443bee9153632e52aea14434bce0bcaa3cccf8"
+      "sha256": "29491a879c25e460400f0ef65cd2fffeee63e440ecaf001d503e09e5aebffed9"
     },
     {
       "path": "mods/host/pe_tex_types.h",
