@@ -6,6 +6,7 @@
  * PE_HOOK_INIT starts the host: settings are read, mods start in dependency
  * order, and the Mods panel is installed for interactive runs. Hooks before
  * that do nothing. */
+#include "pe_file_io.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

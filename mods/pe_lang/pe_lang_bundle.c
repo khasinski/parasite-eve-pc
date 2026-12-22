@@ -1,5 +1,6 @@
 /* Opening a .pelang file: a plain pack, or a zip with the pack inside (pe_lang_bundle.h).
  * Plain data and files only, no SDL, so it is tested on its own. */
+#include "../host/pe_file_io.h"
 #include "pe_lang_bundle.h"
 
 #include <stdio.h>
@@ -90,7 +91,7 @@ PeLangOpen pe_lang_bundle_parse(PeLangPack *pack, const unsigned char *bytes, si
 }
 
 PeLangOpen pe_lang_bundle_load(PeLangPack *pack, const char *path) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     long size;
     unsigned char *bytes = NULL;
     PeLangOpen result = PE_LANG_OPEN_UNREADABLE;

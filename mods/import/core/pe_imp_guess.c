@@ -1,5 +1,6 @@
 /* An enemy profile guessed from a model and its moves (see pe_imp_guess.h). Game-neutral: the
  * model is posed here (the Animation's layout, pe_imp.h), not through a host's enemy format. */
+#include "../../host/pe_file_io.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -404,7 +405,7 @@ int pe_imp_enemy_known_strength(const char *asset_id, PeImpEnemyProfile *p) {
 
 /* ---- the profile as a file ---- */
 int pe_imp_enemy_profile_save(const PeImpEnemyProfile *p, const char *note, const char *path, char *why, size_t n) {
-    FILE *f = fopen(path, "wb");
+    FILE *f = pe_file_open(path, "wb");
     if (!f) { snprintf(why, n, "can't write %s", path); return -1; }
     fprintf(f, "{\n  \"format\": 1,\n");
     if (note) fprintf(f, "  \"about\": "), pj_write_string(f, note), fprintf(f, ",\n");

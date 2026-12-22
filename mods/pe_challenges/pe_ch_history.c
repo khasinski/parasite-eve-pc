@@ -13,6 +13,7 @@
  * Room: the newest 128 runs. When full, the oldest run still playing goes first, then the oldest
  * cleared one, and a fallen run only when nothing else is left (it keeps its saves refused).
  */
+#include "../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,7 +81,7 @@ static void pe_load(void) {
     FILE *f;
     if (s_loaded) return;
     s_loaded = 1;
-    if (pe_mod_path(path, sizeof path, CH_FILE) != 0 || !(f = fopen(path, "r"))) return;
+    if (pe_mod_path(path, sizeof path, CH_FILE) != 0 || !(f = pe_file_open(path, "r"))) return;
     while (fgets(line, sizeof line, f)) pe_parse_line(line);
     fclose(f);
 }
@@ -90,7 +91,7 @@ static void pe_save(void) {
     FILE *f;
     if (pe_mod_path(path, sizeof path, CH_FILE) != 0) return;
     snprintf(temp, sizeof temp, "%s.tmp", path);
-    if (!(f = fopen(temp, "w"))) return;
+    if (!(f = pe_file_open(temp, "w"))) return;
     fputs("# Challenges: one line per run, newest last (see mods/pe_challenges/pe_ch_history.c)\n", f);
     for (int i = 0; i < s_count; ++i) {
         const PeChRunEntry *e = &s_runs[i];
@@ -99,9 +100,8 @@ static void pe_save(void) {
                 (unsigned)e->ever, (unsigned)e->dropped, (unsigned)e->flags, (unsigned)e->battles,
                 (unsigned)e->seconds, (unsigned)e->levels, (long long)e->at);
     }
-    if (fclose(f) != 0) { remove(temp); return; }
-    remove(path);
-    if (rename(temp, path) != 0) remove(temp);
+    if (!pe_file_close_written(f)) { pe_file_remove(temp); return; }
+    if (!pe_profile_replace(temp, path)) pe_file_remove(temp);
 }
 
 /* ---- entries ------------------------------------------------------------------------------ */

@@ -5,6 +5,7 @@
  *   worn <character> <slot> <key>    (e.g. worn leon body re2/leon_rpd; worn aya armor pe2/vest)
  * Entries for characters, slots, or packs that aren't loaded in the current session are kept as read.
  * Legacy game-specific profile import (such as PE1's pe_collection.dat) runs via host->legacy_import(). */
+#include "../host/pe_file_io.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,7 +141,7 @@ int pe_ward_profile_prepare_owned(const char *key) {
         (pe_index(key) < 0 && s_count == PE_MAX)))) return 0;
     if (pe_mod_path(path, sizeof path, PE_FILE) != 0 || !pe_profile_target_ok(path)) return 0;
     if (snprintf(s_temporary, sizeof s_temporary, "%s.tmp.%lu", path, pe_profile_process()) >= (int)sizeof s_temporary) return 0;
-    if (!(f = fopen(s_temporary, "w"))) return 0;
+    if (!(f = pe_file_open(s_temporary, "w"))) return 0;
     fprintf(f, "format %d\n", PE_FORMAT);
     fprintf(f, "# Wardrobe profile: costumes kept across every game.\n"
                "# imported <source>; costume <key> = owned; worn <key> or worn <character> <slot> <key>\n");
@@ -156,7 +157,7 @@ int pe_ward_profile_prepare_owned(const char *key) {
     if (key && pe_index(key) < 0) fprintf(f, "costume %s\n", key);
     ok = pe_profile_flush(f);
     if (fclose(f)) ok = 0;
-    if (!ok) { remove(s_temporary); return 0; }
+    if (!ok) { pe_file_remove(s_temporary); return 0; }
     snprintf(s_staged_key, sizeof s_staged_key, "%s", key ? key : "");
     s_stage_revision = s_revision;
     s_staged = 1;
@@ -164,7 +165,7 @@ int pe_ward_profile_prepare_owned(const char *key) {
 }
 
 void pe_ward_profile_cancel_owned(void) {
-    if (s_staged) remove(s_temporary);
+    if (s_staged) pe_file_remove(s_temporary);
     s_staged = 0;
 }
 
@@ -192,7 +193,7 @@ static int pe_read(const char *file) {
     char path[1100], line[256], type[16], a[PE_KEY_MAX], b[PE_TAG_MAX], c[PE_KEY_MAX];
     FILE *f;
     int n = 0;
-    if (pe_mod_path(path, sizeof path, file) != 0 || !(f = fopen(path, "r"))) return -1;
+    if (pe_mod_path(path, sizeof path, file) != 0 || !(f = pe_file_open(path, "r"))) return -1;
     while (fgets(line, sizeof line, f)) {
         int fields;
         if (line[0] == '#') continue;
