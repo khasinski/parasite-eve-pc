@@ -81,7 +81,8 @@
 #define PE_RE_STAT_CINESCO 27
 #define PE_RE_STAT_BG_JUST_DRAWN 11          /* (1 << 20): set by Cut_chg / Cut_old (SCE1.C) */
 #define PE_RE_FG_ITEM 8
-#define PE_RE_FG_MAP 9                         /* Map_flg: rooms visited, bit (stage << 5) | room (stages 0-7, rooms 0-31) */
+#define PE_RE_FG_MAP 9                         /* Map_flg: rooms visited (pe_re2_map_bit; other games pe_re_map_bit), and
+                                                * from 0x80 the map's halves of lifts and tunnels, set by scripts */
 #define PE_RE_FG_ITEM2 34                      /* Item_flg2: taken items from stage 5 on (SCE_AT.C, Stage_no >= 4) */
 #define PE_RE_WORK 256
 #define PE_RE_LIVE_MAX 256
@@ -92,6 +93,7 @@
 #define PE_RE_FG_ENEMY 6                       /* Enemy_flg: placements killed (Enemy_flg2, 7, from stage 4) */
 #define PE_RE_FG_USE 10                        /* Use_flg: items usable here (bit = item) */
 #define PE_RE_FG_RBJ 30                        /* Rbj_set_flg: room moves an Rbj_reset drops (G, cleared per room) */
+#define PE_RE_FG_MAP_OPENED 35                 /* Map_o_flg: map pages been on (bit = page, pe_re_map.h) */
 #define PE_RE_FG_KEY 31                        /* Key_flg: door locks opened (bit = lock id & 0x3F) */
 #define PE_RE_LEVELS 4                         /* gosub levels a task keeps */
 #define PE_RE_CUT_ZONES 160                    /* camera switch zones kept (PE_IMP_RDT_CUTS) */
@@ -148,6 +150,8 @@ int pe_re_flag(const PeReFlags *f, unsigned group, unsigned bit);
 void pe_re_flag_set(PeReFlags *f, unsigned group, unsigned bit, int on);
 /* Bit index in PE_RE_FG_MAP for (stage, room), or -1 if out of range (stage >= 8 or room >= 32). */
 int pe_re_map_bit(unsigned stage, unsigned room);
+/* RE2's own (SCE0.C Stage_room_to_mapno), which its scripts and map tables use, or -1 for no such room. */
+int pe_re2_map_bit(unsigned stage, unsigned room);
 /* SND.C Snd_se_stad: the waves (one-based, the importer's waveNN) that SE `se` of a bank plays, from the
  * bank's EDT table and its VAB header ("pBAV"). 0 when the entry is empty or doesn't fit. */
 unsigned pe_re_se_waves(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len,
@@ -169,11 +173,13 @@ typedef enum { PE_RE_SE_EMPTY, PE_RE_SE_OK, PE_RE_SE_PARTIAL, PE_RE_SE_BROKEN } 
 PeReSeMap pe_re_se_map(const uint8_t *edt, uint32_t edt_len, unsigned se, const uint8_t *vh, uint32_t vh_len);
 
 /* Number tables from the player's own RE2 executable (the importer's PE_IMP_EXE_TABLES_ID): SND.C LRVT (and the
- * byte after it, which Snd_se_3D reads at the edge), PANVT and MIZU_SYS.C Div_prim_coord. */
+ * byte after it, which Snd_se_3D reads at the edge), PANVT, MIZU_SYS.C Div_prim_coord and ST_SUB04.C's map
+ * tables (pe_re_map.h). */
 typedef struct {
     uint8_t lrvt[129], panvt[128];
     uint8_t div_coord[13][8];
-    uint8_t have_sound, have_div;
+    uint8_t map[PE_IMP_EXE_MAP_SIZE];
+    uint8_t have_sound, have_div, have_map;
 } PeReExeTables;
 
 /* SND.C Snd_se_3D: the two sides' volumes (0 to 127) for a sound at pos heard from the camera at eye looking

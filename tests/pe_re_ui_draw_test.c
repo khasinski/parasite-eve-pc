@@ -119,6 +119,163 @@ static void test_image(void) {
     pe_ui_surface_free(&pic);
 }
 
+static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8); }
+
+/* A session with a made-up room table: every page has rooms from the start of the table, room i a 10 x 10 square
+ * at (20 i, 0), seen with flag i. */
+static void made_up_map(PeReSession *s) {
+    memset(s, 0, sizeof *s);
+    s->game = pe_re_game_named("re2");
+    uint8_t *t = s->exe_tables.map;
+    for (unsigned i = 0; i < PE_IMP_EXE_MAP_ROOMS; i++) {
+        uint8_t *e = t + 16 * i;
+        e[2] = e[3] = 10, put16(e + 4, 20 * (i % 16)), e[12] = (uint8_t)i, e[13] = 31;
+    }
+    for (unsigned i = 0; i < PE_IMP_EXE_MAP_PAGES; i++) {
+        uint8_t *e = t + 16 * PE_IMP_EXE_MAP_ROOMS + 8 * i;
+        e[2] = 0x0A, e[3] = 0x80, e[4] = 4, e[5] = (uint8_t)i, put16(e + 6, i);
+    }
+    s->exe_tables.have_map = s->exe_tables_read = 1;
+}
+
+static void test_map_rules(void) {
+    static PeReSession s;
+    PeReMapView v;
+    /* the game's room numbers: a stage's follow the one before's, and there are no gaps to fall in */
+    CHECK(pe_re2_map_bit(0, 0) == 0 && pe_re2_map_bit(1, 0) == 0x1E && pe_re2_map_bit(4, 4) == 0x5D && pe_re2_map_bit(6, 4) == 0x7F);
+    CHECK(pe_re2_map_bit(0, 0x1E) < 0 && pe_re2_map_bit(6, 5) < 0 && pe_re2_map_bit(7, 0) < 0);
+    made_up_map(&s);
+    s.stage = 0, s.room = 0x16, s.floor = 4;
+    CHECK(pe_re_map_page(&s) == 3 && (s.floor = 1, pe_re_map_page(&s) == 2));
+    s.stage = 5, s.room = 1;
+    CHECK(pe_re_map_page(&s) == 16);
+    s.progress.flags.work[PE_RE_WORK_ROOM_OLD] = 0x602;
+    CHECK(pe_re_map_page(&s) == 13);
+    s.stage = 6, s.room = 2;
+    CHECK(pe_re_map_page(&s) == 18);
+    pe_re_flag_set(&s.progress.flags, 4, 0x89, 1);
+    CHECK(pe_re_map_page(&s) == 19 && pe_re_map_room(19, 3) == 0 && pe_re_map_room(3, 0x1B) == 14 && pe_re_map_room(5, 8) == 2);
+
+    /* page 0: the player's room, one seen, nothing else until the map is found; then all, less what is hidden */
+    made_up_map(&s);
+    s.room = 1, s.x = -28000, s.z = -28000;
+    s.facing = pe_re_facing_of(0x400);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, 3, 1);
+    CHECK(!pe_re_map_view(&s, -1, &v) && v.on && v.page == 0 && v.count == 2 + 2);
+    CHECK(v.piece[0].x == 20 && v.piece[0].now && v.piece[0].pal == 0x1F6 - 0x1EA && v.piece[1].x == 60 && v.piece[1].pal == 0x1F5 - 0x1EA);
+    CHECK(v.arrow && v.heading == 2 && !v.arrow_x && !v.arrow_y);
+    pe_re_flag_set(&s.progress.flags, 33, 0, 1);
+    CHECK(!pe_re_map_view(&s, -1, &v) && v.count == 4 + 2 && v.piece[0].pal == 0x1F2 - 0x1EA);
+    s.exe_tables.map[14] = 1;                                            /* room 0 not for Leon's scenario A */
+    CHECK(!pe_re_map_view(&s, -1, &v) && v.count == 3 + 2);
+    s.player = 1;
+    CHECK(!pe_re_map_view(&s, -1, &v) && v.count == 4 + 2);
+    /* another floor, once it's been on */
+    CHECK(!pe_re_map_view(&s, 2, &v) && !v.arrow && !v.up && !v.down);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP_OPENED, 3, 1);
+    CHECK(!pe_re_map_view(&s, 2, &v) && v.up == 3 && !v.down);
+    CHECK(pe_re_map_view(&s, 20, &v) < 0);
+    put16(s.exe_tables.map + 16 * PE_IMP_EXE_MAP_ROOMS + 8 * 5, 0x7FF0);   /* a page pointing past the table */
+    CHECK(pe_re_map_view(&s, 5, &v) < 0 && !v.on);
+    s.exe_tables.have_map = 0;
+    CHECK(pe_re_map_view(&s, -1, &v) < 0);
+}
+
+static void test_map_menu(void) {
+    static PeReSession s;
+    static PeReUiFrame f;
+    PeReInvState inv;
+    PeReMenu m;
+    PeReMenuEvent ev;
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+    PeReMenuHostInfo host = {.map_pictures = 1};
+    made_up_map(&s);
+    s.stage = 1, s.room = 0;                                             /* page 2 */
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP_OPENED, 3, 1);
+    pe_re_inv_reset(&inv);
+    pe_re_menu_init(&m);
+    pe_re_menu_open_status(&m, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
+    CHECK(!f.map.on && f.row_count > 0);                                 /* a host that can't: the list */
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.map.on && f.map.page == 2 && f.row_count > 0);
+    pe_re_menu_move_in_frame(&m, &f, 1);                                 /* no floor down yet */
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.map.page == 2);
+    pe_re_menu_move_in_frame(&m, &f, -1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.map.on && f.map.page == 3 && !f.map.arrow);
+    CHECK(pe_re_menu_confirm_in_frame(&m, &f));                          /* the list, and back */
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(!f.map.on && f.rows[0].action == PE_RE_MENU_ACT_MAP_PICTURE && !pe_re_menu_confirm_in_frame(&m, &f));
+    pe_re_menu_select(&m, &inv, &s, rules, &host, 0, &ev);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.map.on && f.map.page == 2);
+}
+
+/* The disc's maps: every page drawn whole, and the Map tab as the player sees it. */
+static void test_disc_maps(const char *store, const PeReItemRules *rules) {
+    static PeReSession s;
+    static PeReUiFrame f;
+    PeReInvState inv;
+    PeReMenu m;
+    PeReMapView v;
+    PeReMapArt art = {0};
+    PeSurface pic = {0};
+    PeRePics icons = {0};
+    const PeReMenuHostInfo host = {.map_pictures = 1};
+    int w = 0, h = 0;
+    CHECK(pe_re_map_art_there(store) && !pe_re_map_art_there("no-such-store"));
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2"), s.store = store;
+    CHECK(pe_re_session_exe_tables(&s) && s.exe_tables.have_map);
+    memset(s.progress.flags.bits[PE_RE_FG_MAP], 0xFF, 32);
+    memset(s.progress.flags.bits[PE_RE_FG_MAP_OPENED], 0xFF, 4);
+    for (int page = 0; page < PE_RE_MAP_PAGES; page++) {
+        CHECK(!pe_re_map_view(&s, page, &v));
+        const uint8_t *px = pe_re_map_art(&art, store, &v, &w, &h);
+        CHECK(px && w > 60 && h > 40);
+        for (int i = 0; i < v.count; i++) CHECK(v.piece[i].x >= 0 && v.piece[i].x + v.piece[i].w <= PE_RE_MAP_WIDE && v.piece[i].y + v.piece[i].h <= PE_RE_MAP_TALL);
+        if (!px || !pe_ui_surface_begin(&pic, 640, 480)) continue;
+        pe_ui_draw_image(&pic, 0, 0, (float)w * 2, (float)h * 2, px, w, h);
+        char name[24];
+        snprintf(name, sizeof name, "map-%02d", page);
+        keep(&pic, name);
+    }
+    /* the police station's hall, some rooms seen, the floor's map found */
+    memset(&s.progress, 0, sizeof s.progress);
+    s.stage = 1, s.room = 0, s.x = 0, s.z = 0, s.facing = pe_re_facing_of(0xC00), s.floor = 1;
+    const uint8_t been[] = {0, 1, 5, 6, 10, 12, 15};
+    for (size_t i = 0; i < sizeof been; i++) pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, (unsigned)pe_re2_map_bit(1, been[i]), 1);
+    pe_re_flag_set(&s.progress.flags, 33, 2, 1);
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP_OPENED, 2, 1), pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP_OPENED, 3, 1);
+    pe_re_inv_reset(&inv);
+    pe_re_menu_init(&m);
+    pe_re_menu_open_status(&m, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
+    CHECK(f.map.on && f.map.arrow && f.map.up == 3);
+    PeReUiDraw d = {.store = store, .icons = &icons, .map = &art, .life = 45, .life_max = 60};
+    for (int small = 0; small < 2; small++) {
+        const float sc = small ? 0.62f : 1.5f;
+        const int pw = (int)(480 * sc), ph = (int)(380 * sc);
+        CHECK(pe_ui_surface_begin(&pic, pw, ph));
+        pe_re_ui_draw(&pic, &f, pw, ph, sc, &d);
+        CHECK(count_near(&pic, 107, 8, 8) > 200);                        /* her room, red */
+        keep(&pic, small ? "maptab-small" : "maptab-large");
+    }
+    size_t held = 0;
+    for (int open = 0; open < 50; open++) {
+        pe_re_map_art_clear(&art);
+        if (open == 1) held = HELD();
+        CHECK(open < 2 || HELD() == held);
+        CHECK(pe_re_map_art(&art, store, &f.map, &w, &h) != NULL);
+    }
+    pe_re_map_art_clear(&art);
+    pe_re_pics_clear(&icons);
+    pe_ui_surface_free(&pic);
+    printf("ok: all 20 map pages draw from the disc\n");
+}
+
 static void test_disc(const char *disc) {
     static PeReSession s;
     static PeReUiFrame f;
@@ -129,7 +286,8 @@ static void test_disc(const char *disc) {
     PeRePics icons = {0};
     static const char *const store = "pe-re-ui-draw-test";
     const PeReItemRules *rules = pe_re_item_rules("re2");
-    CHECK(!pe_imp_add_reader(&g_re2_items_ps1) && !pe_imp_add_reader(&g_re2_item_icons_ps1) && !pe_imp_scan(store, disc, NULL, &sc));
+    CHECK(!pe_imp_add_reader(&g_re2_items_ps1) && !pe_imp_add_reader(&g_re2_item_icons_ps1) &&
+          !pe_imp_add_reader(&g_re2_maps_ps1) && !pe_imp_add_reader(&g_re2_exe_tables_ps1) && !pe_imp_scan(store, disc, NULL, &sc));
     pocket(&s, (const uint16_t[]){2, 0x0F, 0x14, 0x26, 0x23, 0x35, 0x59}, 7);
     s.progress.pocket[2].count = 30;
     CHECK(!pe_imp_catalog_itemtable(store, "re2:items/all", &s.items, NULL, 0));
@@ -165,6 +323,7 @@ static void test_disc(const char *disc) {
     pe_re_pics_clear(&icons);
     pe_ui_surface_free(&pic);
     free(s.items);
+    test_disc_maps(store, rules);
 }
 
 int main(void) {
@@ -172,6 +331,8 @@ int main(void) {
     test_rules();
     test_image();
     test_draw();
+    test_map_rules();
+    test_map_menu();
     if (disc && *disc) test_disc(disc);
     printf(s_fail ? "%d checks failed\n" : "re ui draw passed\n", s_fail);
     return s_fail != 0;

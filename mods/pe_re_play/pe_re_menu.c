@@ -92,7 +92,7 @@ static void add_row(PeReUiFrame *f, PeReUiRow row) {
 }
 
 static void build_map_frame(const PeReMenuLayer *l, const PeReSession *s,
-                            const PeReItemRules *rules, PeReUiFrame *f);
+                            const PeReItemRules *rules, const PeReMenuHostInfo *host, PeReUiFrame *f);
 static void build_pause_frame(const PeReMenuHostInfo *host, PeReUiFrame *f);
 
 static void build_files_tab(const PeReInvState *inv, const PeReSession *s,
@@ -146,7 +146,7 @@ static void build_status_frame(const PeReMenuLayer *l, const PeReInvState *inv, 
     if (tab == 1) {
         PeReMenuLayer map_l = *l;
         map_l.param = s->stage;
-        build_map_frame(&map_l, s, rules, f);
+        build_map_frame(&map_l, s, rules, host, f);
         return;
     }
     if (tab == 2) {
@@ -363,11 +363,21 @@ static void build_key_picker_frame(const PeReInvState *inv, const PeReSession *s
 }
 
 static void build_map_frame(const PeReMenuLayer *l, const PeReSession *s,
-                            const PeReItemRules *rules, PeReUiFrame *f) {
+                            const PeReItemRules *rules, const PeReMenuHostInfo *host, PeReUiFrame *f) {
     const uint32_t stage = l->param < 7 ? l->param : s->stage;
     const int visited = pe_re_session_stage_visited_count(s, stage);
     const char *sname = rules && rules->stage_name ? rules->stage_name(stage) : "Area";
     snprintf(f->title, sizeof f->title, "Map: Stage %u - %s (%d)", (unsigned)stage + 1, sname, visited);
+    if (host && host->map_pictures && !l->map_list && !pe_re_map_view(s, (int)l->map_page - 1, &f->map)) {
+        const char *rname = rules && rules->room_name ? rules->room_name(s->stage, s->room) : NULL;
+        if (rname && rname[0]) snprintf(f->title, sizeof f->title, "Map - %s", rname);
+        else snprintf(f->title, sizeof f->title, "Map - %x-%02X", (unsigned)s->stage + 1, (unsigned)s->room);
+        snprintf(f->description, sizeof f->description, "%s", f->map.arrow ? "Red: this room. Blue: rooms visited." : "Another floor. Blue: rooms visited.");
+        snprintf(f->hint, sizeof f->hint, "%s%s[X] Room list   [O] Close", f->screen == PE_RE_SCREEN_STATUS ? "[L/R] Tabs   " : "",
+                 f->map.up || f->map.down ? "[Up/Down] Floor   " : "");
+    } else if (host && host->map_pictures && l->map_list) {
+        add_row(f, (PeReUiRow){.action = PE_RE_MENU_ACT_MAP_PICTURE, .enabled = 1, .label = "Show the map"});
+    }
     {
         PeReUiRow row = {.action = PE_RE_MENU_ACT_MAP_SUMMARY, .param = stage, .enabled = 1};
         snprintf(row.label, sizeof row.label, "Room list (Stage %u)", (unsigned)stage + 1);
@@ -484,7 +494,7 @@ void pe_re_menu_build_frame(const PeReMenu *m, const PeReInvState *inv, const Pe
     case PE_RE_SCREEN_COMBINE:       build_combine_frame(l, inv, s, rules, out); break;
     case PE_RE_SCREEN_ITEM_BOX:      build_item_box_frame(inv, s, rules, out); break;
     case PE_RE_SCREEN_KEY_PICKER:    build_key_picker_frame(inv, s, rules, out); break;
-    case PE_RE_SCREEN_MAP:             build_map_frame(l, s, rules, out); break;
+    case PE_RE_SCREEN_MAP:             build_map_frame(l, s, rules, host, out); break;
     case PE_RE_SCREEN_PAUSE:           build_pause_frame(host, out); break;
     case PE_RE_SCREEN_BATTLE_RECOVERY: build_battle_recovery_frame(inv, s, rules, out); break;
     default: break;
@@ -555,6 +565,11 @@ void pe_re_menu_switch_pane(PeReMenu *m, int pane) {
 void pe_re_menu_move_in_frame(PeReMenu *m, const PeReUiFrame *frame, int delta) {
     PeReMenuLayer *l = top_layer(m);
     if (!l || !frame || frame->row_count <= 0) return;
+    if (frame->map.on) {
+        const unsigned to = delta < 0 ? frame->map.up : frame->map.down;
+        if (to) l->map_page = (uint8_t)(to + 1);
+        return;
+    }
     if (frame->screen != PE_RE_SCREEN_ITEM_BOX) {
         pe_re_menu_move(m, delta, frame->row_count);
         return;
@@ -586,6 +601,7 @@ void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane) {
     if (!l || !frame) return;
     if (frame->screen == PE_RE_SCREEN_STATUS) {
         l->active_tab = (l->active_tab + (pane ? 1 : 3)) % 4;
+        l->map_list = l->map_page = 0;
         l->cursor = 0;
         l->page = 0;
         return;
@@ -599,6 +615,14 @@ void pe_re_menu_pane_in_frame(PeReMenu *m, const PeReUiFrame *frame, int pane) {
             return;
         }
     }
+}
+
+int pe_re_menu_confirm_in_frame(PeReMenu *m, const PeReUiFrame *frame) {
+    PeReMenuLayer *l = top_layer(m);
+    if (!l || !frame || !frame->map.on) return 0;
+    l->map_list = 1;
+    l->cursor = 0;
+    return 1;
 }
 
 void pe_re_menu_cancel(PeReMenu *m, PeReMenuEvent *ev) {
@@ -729,6 +753,10 @@ void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
         emit_event(ev, PE_RE_MENU_EV_SAY, row->param, msg);
         return;
     }
+    case PE_RE_MENU_ACT_MAP_PICTURE:
+        l->map_list = l->map_page = 0;
+        l->cursor = 0;
+        return;
     case PE_RE_MENU_ACT_MAP_STAGE:
         l->param = row->param;
         l->cursor = 0;

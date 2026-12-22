@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pe_bytes.h"
 #include "pe_imp_pictures.h"
 #include "pe_imp_rdt.h"
 #include "../pe_src_re2.h"
@@ -47,34 +48,41 @@ const PeImpReader g_re2_files_ps1 = {
     .tags = "files", .read = read_files
 };
 
-/* COMMON/DATA/MAPS.PIX: the 20 map pages, 256 x 256 at 4 bits a pixel, without a palette. Their
- * colours are in COMMON/DATA/TEX.TIM's palette (19 rows of 32 = 38 palettes of 16, the map screen's
- * room colours: blue, red, green and highlighted versions). The pages get palette 16 (rooms blue on
- * black, found by eye); all 38 are kept as PALS. Without TEX.TIM: a grey placeholder (GREY). */
-static int find_tex(PeImpDisc *d, const char *path) {
+/* COMMON/DATA/MAPS.PIX: the 20 map pages, 256 x 256 at 4 bits a pixel, without a palette. Their colours
+ * are in COMMON/DATA/ST0.TIM, the status screen's art: its second TIM's 21 palettes of 16, which the game
+ * loads at CLUT rows 0x1EA to 0x1FE (ST_SUB00.C St_disp_map picks a room's by its state: 0x1F5 been to, 0x1F6
+ * the player's, 0x1F2 only on the map). The pages get 0x1F5's; all 21 are kept as PALS. The same TIM's top rows,
+ * the player's arrow in 8 directions (12 x 12) and the floor arrows, are "maps/marks" in palette 0x1EC.
+ * Without ST0.TIM: a grey placeholder (GREY) and no marks. */
+static int find_status(PeImpDisc *d, const char *path) {
     char sibling[PE_IMP_PATH_MAX];
     const char *slash = strrchr(path, '/');
-    if (!slash || snprintf(sibling, sizeof sibling, "%.*s/TEX.TIM", (int)(slash - path), path) >= (int)sizeof sibling)
+    if (!slash || snprintf(sibling, sizeof sibling, "%.*s/ST0.TIM", (int)(slash - path), path) >= (int)sizeof sibling)
         return -1;
     return pe_imp_disc_find(d, sibling);
 }
 
-static int read_maps(const uint8_t *data, uint32_t size, const uint8_t *tex, uint32_t tex_size, const char *path,
+static int read_maps(const uint8_t *data, uint32_t size, const uint8_t *st, uint32_t st_size, const char *path,
                      PeImpSink *sink, char *why, size_t n) {
     (void)path;
-    enum { MAP_PALETTE = 16 };
-    uint32_t cw = tex && tex_size >= 20 ? (uint32_t)(tex[16] | tex[17] << 8) : 0, ch = tex && tex_size >= 20 ? (uint32_t)(tex[18] | tex[19] << 8) : 0;
-    if (!tex || tex[0] != 0x10 || tex[4] != 8 || cw != 32 || ch * 2 <= MAP_PALETTE || tex_size < 20 + 2 * cw * ch)
-        return pe_imp_emit_pages4(sink, "maps/all", "Maps", data, size, why, n);     /* not the palette we know */
-    const uint8_t *pals = tex + 20;
-    return pe_imp_emit_pages4_palette(sink, "maps/all", "Maps", data, size, pals + 32 * MAP_PALETTE, pals, ch * 2, why, n);
+    enum { ROW0 = 0x1EA, ROWS = 21, WIDE = 256, MARKS_H = 24, HEAD = 8 + 12 };
+    const uint32_t at = st ? pe_imp_tim_size(st, st_size) : 0, pixels = at + HEAD + 32 * ROWS + 12;
+    if (!at || st_size < pixels + WIDE / 2 * MARKS_H || pe_le32(st + at) != 0x10 || pe_le32(st + at + 4) != 8 ||
+        pe_le16(st + at + 16) != 16 || pe_le16(st + at + 18) != ROWS || pe_le16(st + pixels - 4) != WIDE / 4)
+        return pe_imp_emit_pages4(sink, "maps/all", "Maps", data, size, why, n);     /* not the palettes we know */
+    const uint8_t *pals = st + at + HEAD;
+    if (pe_imp_emit_pages4_palette(sink, "maps/all", "Maps", data, size, pals + 32 * (0x1F5 - ROW0), pals, ROWS, why, n)) return -1;
+    uint8_t marks[32 + WIDE / 2 * MARKS_H];
+    memcpy(marks, pals + 32 * (0x1EC - ROW0), 32);
+    memcpy(marks + 32, st + pixels, sizeof marks - 32);
+    return pe_imp_emit_pix4(sink, "maps/marks", "Map marks", marks, sizeof marks, 32, WIDE, MARKS_H, why, n);
 }
 
 const PeImpReader g_re2_maps_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
     .game = "re2", .platform = "ps1", .format = "maps",
-    .version = 2, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/MAPS.PIX",
-    .tags = "maps", .read_pair = read_maps, .find_companion = find_tex
+    .version = 3, .produces = PE_IMP_PICTURES, .match = "COMMON/DATA/MAPS.PIX",
+    .tags = "maps", .read_pair = read_maps, .find_companion = find_status
 };
 
 /* Effects (biohazard-utils' EmbeddedEffect, MIT, Ted John: an effect is an id, its EFF data and its

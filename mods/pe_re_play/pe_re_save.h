@@ -19,15 +19,20 @@
  *  v6: bit 15 (PE_RE_SAVE_WEP_STORED) of each weapon record's ammo_item stores PeReOwnedWeapon.stored
  *      (0 = carried/mounted, 1 = stored in Item Box); ammo_item occupies bits 0-14 (all v1-v5 saves
  *      have bit 15 clear, so they decode unambiguously as carried). Same 2,046-byte layout.
+ *  v7: RE2's visited rooms (group 9) are in the game's own numbering, which its scripts and map use
+ *      (pe_re2_map_bit), and `playing` has bit 1 (PE_RE_SAVE_OWN_MAP) to say so: a checkpoint file has no
+ *      version. Without it they're (stage << 5) | room, and are renumbered as they're read. Same layout.
  * Pickups taken aren't listed: taking one sets its FG_ITEM flag, which keeps it from being placed. */
 #include <stdint.h>
 
 #include "pe_re_session.h"
 
-#define PE_RE_SAVE_VERSION 6
+#define PE_RE_SAVE_VERSION 7
+#define PE_RE_SAVE_OWN_MAP 2
 #define PE_RE_SAVE_WEP_STORED 0x8000u
 #define PE_RE_SAVE_BGM_MAX 29
 #define PE_RE_SAVE_SIZE 2046
+#define PE_RE_SAVE_SIZE_V6 2046
 #define PE_RE_SAVE_SIZE_V5 2046
 #define PE_RE_SAVE_SIZE_V4 1958
 #define PE_RE_SAVE_SIZE_V3 1954

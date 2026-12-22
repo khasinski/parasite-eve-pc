@@ -1,7 +1,7 @@
-/* RE-Play's save section (pe_re_save.c) against golden images of every save version, v1 to v6
+/* RE-Play's save section (pe_re_save.c) against golden images of every save version, v1 to v7
  * (tests/pe_re_save_fixtures.h, laid out by tools/re_play_save_fixtures.py from the format notes,
  * not by the encoder). Checks: each version decodes to what it holds, upgrades to the current
- * layout, and saves again without losing a byte; today's encoder writes the v6 image exactly;
+ * layout, and saves again without losing a byte; today's encoder writes the v7 image exactly;
  * damaged or wrong-sized saves are refused; random damage never reads out of bounds; the section
  * stays inside the companion store's 2,048 bytes. Host-free, no disc. */
 #include <stdio.h>
@@ -23,7 +23,7 @@ _Static_assert(PE_RE_SAVE_SIZE_V2 + 2 + 6 * PE_RE_OWNED_WEAPONS == PE_RE_SAVE_SI
 _Static_assert(PE_RE_SAVE_SIZE_V1 < PE_RE_SAVE_SIZE_V2 && PE_RE_SAVE_SIZE_V2 < PE_RE_SAVE_SIZE_V3 &&
                PE_RE_SAVE_SIZE_V3 < PE_RE_SAVE_SIZE_V4 && PE_RE_SAVE_SIZE_V4 < PE_RE_SAVE_SIZE_V5 &&
                PE_RE_SAVE_SIZE_V5 == PE_RE_SAVE_SIZE, "each older layout is a prefix of the next");
-_Static_assert(PE_RE_SAVE_VERSION == 6, "a new save version needs its own golden image here");
+_Static_assert(PE_RE_SAVE_VERSION == 7, "a new save version needs its own golden image here");
 
 static const PeReSaveFixture *fixture(unsigned version) {
     for (size_t i = 0; i < sizeof pe_re_save_fixtures / sizeof pe_re_save_fixtures[0]; i++)
@@ -48,6 +48,8 @@ static void check_saved(const PeReSaved *s, unsigned version) {
           p->pocket[1].count == 1 && p->pocket[2].item == 0x40 && p->pocket[2].count == 2);
     CHECK(p->flags.bits[0][0] == 0xA5 && p->flags.bits[9][31] == 0x5A && p->flags.bits[10][0] == 0x11 &&
           p->flags.bits[35][15] == 0x22);
+    for (unsigned bit = 0; bit < 0xE0; bit++)
+        CHECK(pe_re_flag(&p->flags, PE_RE_FG_MAP, bit) == (version >= 7 && bit == 0x21));   /* room 2-03 */
     CHECK(pe_re_flag(&p->flags, PE_RE_FG_STATUS, 1));               /* scenario B */
     for (int g = 10; g < PE_RE_FLAG_GROUPS; g++)                     /* only the first 128 bits are kept */
         for (int b = 16; b < 32; b++) CHECK(!p->flags.bits[g][b]);
@@ -118,7 +120,7 @@ static void test_every_version(void) {
             memset(now, 0xCC, sizeof now);
             CHECK(!pe_re_save_upgrade(now, old, f->size, v));
             CHECK(!memcmp(now, old, sizeof now));
-            CHECK(pe_re_save_upgrade(now, old, f->size + 1, v) < 0 && pe_re_save_upgrade(now, old, f->size, v + 1) < 0);
+            CHECK(pe_re_save_upgrade(now, old, f->size + 1, v) < 0 && (v == 5 || pe_re_save_upgrade(now, old, f->size, v + 1) < 0));   /* v5 and v6: one size */
         } else {
             memcpy(now, old, sizeof now);
             CHECK(pe_re_save_upgrade(now, old, f->size, v) < 0);  /* today's isn't an older layout */
@@ -141,6 +143,7 @@ static void test_every_version(void) {
         CHECK(s != NULL);
         if (!s) continue;
         uint8_t again[PE_RE_SAVE_SIZE];
+        old[1] |= PE_RE_SAVE_OWN_MAP;                                /* the rooms renumbered, none here before v7 */
         pe_re_save_encode(s, 1, again);
         CHECK(!memcmp(again, old, f->size));
         if (v >= 4) CHECK(again[PE_RE_SAVE_SIZE_V3 + 3] == 1);       /* scenario B, from the flag */
@@ -152,6 +155,30 @@ static void test_every_version(void) {
         CHECK(!memcmp(again, old, f->size));
         free(s);
     }
+}
+
+/* RE2's visited rooms, (stage << 5) | room before v7, come back as the same rooms. */
+static void test_visited_rooms(void) {
+    static const struct { uint8_t stage, room; } k_been[] = {{0, 0}, {0, 0x1B}, {1, 3}, {2, 0xD}, {3, 0}, {4, 0}, {4, 9}, {5, 0x17}, {6, 4}};
+    uint8_t raw[PE_RE_SAVE_SIZE];
+    unpack(fixture(6), raw);
+    memset(raw + 304 + 32 * PE_RE_FG_MAP, 0, 32);
+    for (size_t i = 0; i < sizeof k_been / sizeof *k_been; i++) {
+        const int bit = pe_re_map_bit(k_been[i].stage, k_been[i].room);
+        raw[304 + 32 * PE_RE_FG_MAP + (bit >> 3)] |= (uint8_t)(1 << (bit & 7));
+    }
+    PeReSaved saved, twice;
+    CHECK(!pe_re_save_decode(raw, &saved));
+    PeReSession *s = session_from(&saved);
+    CHECK(s != NULL);
+    if (!s) return;
+    int rooms = 0;
+    for (unsigned st = 0; st < 7; st++) rooms += pe_re_session_stage_visited_count(s, st);
+    CHECK(rooms == (int)(sizeof k_been / sizeof *k_been));
+    for (size_t i = 0; i < sizeof k_been / sizeof *k_been; i++) CHECK(pe_re_session_room_visited(s, k_been[i].stage, k_been[i].room));
+    pe_re_save_encode(s, 1, raw);                                    /* renumbered once, not again */
+    CHECK(!pe_re_save_decode(raw, &twice) && !memcmp(&twice.progress.flags, &saved.progress.flags, sizeof saved.progress.flags));
+    free(s);
 }
 
 static void test_no_game(void) {
@@ -169,7 +196,7 @@ static void test_no_game(void) {
     free(s);
 }
 
-/* One damaged field at a time on the v6 image: each must be refused. */
+/* One damaged field at a time on the v7 image: each must be refused. */
 static void test_refused(void) {
     uint8_t good[PE_RE_SAVE_SIZE];
     unpack(fixture(PE_RE_SAVE_VERSION), good);
@@ -207,7 +234,7 @@ static void test_refused(void) {
     uint8_t up[PE_RE_SAVE_SIZE];
     CHECK(pe_re_save_upgrade(up, good, PE_RE_SAVE_SIZE_V1, 0) < 0);
     CHECK(pe_re_save_upgrade(up, good, PE_RE_SAVE_SIZE_V1, 2) < 0);
-    CHECK(pe_re_save_upgrade(up, good, PE_RE_SAVE_SIZE, 7) < 0);
+    CHECK(pe_re_save_upgrade(up, good, PE_RE_SAVE_SIZE, 8) < 0);
     CHECK(pe_re_save_upgrade(up, good, PE_RE_SAVE_SIZE + 2, 6) < 0);
 }
 
@@ -253,6 +280,7 @@ static void test_damage(void) {
 
 int main(void) {
     test_every_version();
+    test_visited_rooms();
     test_no_game();
     test_refused();
     test_damage();

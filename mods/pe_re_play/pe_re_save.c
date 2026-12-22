@@ -28,7 +28,7 @@ static int game_number(const PeReGame *g) {
 static void encode(const PeReSession *s, const PeReProgress *p, int playing, uint8_t out[PE_RE_SAVE_SIZE]) {
     memset(out, 0, PE_RE_SAVE_SIZE);
     if (!s->game) return;
-    out[0] = (uint8_t)game_number(s->game), out[1] = (uint8_t)(playing != 0), out[2] = (uint8_t)s->player;
+    out[0] = (uint8_t)game_number(s->game), out[1] = (uint8_t)((playing != 0) | PE_RE_SAVE_OWN_MAP), out[2] = (uint8_t)s->player;
     out[3] = (uint8_t)s->stage, out[4] = (uint8_t)s->room, out[5] = (uint8_t)s->camera;
     put16(out + 6, (uint32_t)(s->facing & 4095) | (uint32_t)(s->floor & 15) << 12);
     put32(out + 8, (uint32_t)(int32_t)lround(s->x)), put32(out + 12, (uint32_t)(int32_t)lround(s->z));
@@ -73,12 +73,25 @@ void pe_re_save_encode_entry(const PeReSession *s, int playing, uint8_t out[PE_R
     encode(s, &s->entry, playing, out);
 }
 
+/* RE2's visited rooms as saved before v7 into its own numbering. The bits its scripts set themselves, 0x80 to
+ * 0x8A, can't be told from stage 5's first rooms there, so they count as both. */
+static void renumber_rooms(PeReFlags *f) {
+    PeReFlags old = *f;
+    memset(f->bits[PE_RE_FG_MAP], 0, 0xE0 / 8);            /* stages 1 to 7; what's past them is kept */
+    for (unsigned bit = 0; bit < 0xE0; bit++) {
+        if (!pe_re_flag(&old, PE_RE_FG_MAP, bit)) continue;
+        const int own = pe_re2_map_bit(bit >> 5, bit & 31);
+        if (own >= 0) pe_re_flag_set(f, PE_RE_FG_MAP, (unsigned)own, 1);
+        if (bit >= 0x80 && bit <= 0x8A) pe_re_flag_set(f, PE_RE_FG_MAP, bit, 1);
+    }
+}
+
 int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     memset(out, 0, sizeof *out);
     if (!in[0]) return 0;                                  /* no game */
     out->game = pe_re_game(in[0] - 1);
     if (!out->game || in[2] > 1) return -1;
-    out->playing = in[1] != 0, out->player = in[2], out->stage = in[3], out->room = in[4], out->camera = in[5];
+    out->playing = in[1] & 1, out->player = in[2], out->stage = in[3], out->room = in[4], out->camera = in[5];
     out->facing = (int)pe_le16(in + 6) & 4095, out->floor = (int)(pe_le16(in + 6) >> 12);
     out->x = (int32_t)pe_le32(in + 8), out->z = (int32_t)pe_le32(in + 12);
     PeReProgress *p = &out->progress;
@@ -91,6 +104,7 @@ int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out) {
     for (int g = 0; g < LOW_GROUPS; g++) memcpy(p->flags.bits[g], in + 304 + 32 * g, 32);
     for (int g = LOW_GROUPS; g < ALL_GROUPS && g < PE_RE_FLAG_GROUPS; g++)
         memcpy(p->flags.bits[g], in + 624 + HIGH_BYTES * (g - LOW_GROUPS), HIGH_BYTES);
+    if (!(in[1] & PE_RE_SAVE_OWN_MAP) && !strcmp(out->game->game, "re2")) renumber_rooms(&p->flags);
     for (int i = 0; i < PE_RE_BOX_MAX; i++) {
         const uint16_t item = (uint16_t)pe_le16(in + BOX_AT + 4 * i), count = (uint16_t)pe_le16(in + BOX_AT + 2 + 4 * i);
         if (!item) break;
@@ -143,7 +157,8 @@ int pe_re_save_upgrade(void *candidate, const void *old, unsigned size, unsigned
           (version == 2 && size == PE_RE_SAVE_SIZE_V2) ||
           (version == 3 && size == PE_RE_SAVE_SIZE_V3) ||
           (version == 4 && size == PE_RE_SAVE_SIZE_V4) ||
-          (version == 5 && size == PE_RE_SAVE_SIZE_V5))) return -1;
+          (version == 5 && size == PE_RE_SAVE_SIZE_V5) ||
+          (version == 6 && size == PE_RE_SAVE_SIZE_V6))) return -1;
     memset(candidate, 0, PE_RE_SAVE_SIZE);
     memcpy(candidate, old, size);
     return 0;

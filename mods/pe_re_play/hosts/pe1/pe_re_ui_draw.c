@@ -188,6 +188,20 @@ static void render_item_box(PeSurface *s, const PeReUiFrame *f, int pw, int ph, 
                     pe_ui_muted, PE_ALIGN_LEFT);
 }
 
+/* The map as large as fits, in the middle, on black as the game has it, and under it where another floor is. */
+static void draw_map(PeSurface *s, const PeReUiFrame *f, const uint8_t *map, int mw, int mh, float x, float y,
+                     float w, float h, float sc) {
+    pe_ui_fill_round_rect(s, x, y, w, h, 5.0f * sc, (PeColor){0.0f, 0.0f, 0.0f, 1.0f});
+    const float em = 11.5f * sc, whole = h;
+    if (f->map.up || f->map.down) h -= 18.0f * sc;       /* a line under the map for the floors */
+    const float fit = fminf((w - 16.0f * sc) / (float)mw, (h - 12.0f * sc) / (float)mh);
+    const float dw = floorf((float)mw * fit), dh = floorf((float)mh * fit);
+    pe_ui_draw_image(s, floorf(x + (w - dw) * 0.5f), floorf(y + (h - dh) * 0.5f), dw, dh, map, mw, mh);
+    const float line = y + whole - 7.0f * sc;
+    if (f->map.up) pe_ui_draw_text(s, x + 10.0f * sc, line, em, "Up: the floor above", pe_ui_accent, PE_ALIGN_LEFT);
+    if (f->map.down) pe_ui_draw_text(s, x + w - 10.0f * sc, line, em, "Down: the floor below", pe_ui_accent, PE_ALIGN_RIGHT);
+}
+
 static void render_single_pane(PeSurface *s, const PeReUiFrame *f, int pw, int ph, float sc, const PeReUiDraw *d) {
     const PeColor bg = {0.06f, 0.08f, 0.11f, 0.95f};
     const PeColor bdr = {0.26f, 0.34f, 0.46f, 0.95f};
@@ -249,14 +263,17 @@ static void render_single_pane(PeSurface *s, const PeReUiFrame *f, int pw, int p
         if (scroll < 0) scroll = 0;
         if (scroll > f->row_count - visible) scroll = f->row_count - visible;
     }
-    for (int v = 0; v < visible && scroll + v < f->row_count; v++) {
+    int mw = 0, mh = 0;
+    const uint8_t *map = f->map.on && d->map ? pe_re_map_art(d->map, d->store, &f->map, &mw, &mh) : NULL;
+    if (map) draw_map(s, f, map, mw, mh, pad, list_y, (float)pw - 2.0f * pad, list_h, sc);
+    for (int v = 0; !map && v < visible && scroll + v < f->row_count; v++) {
         const int idx = scroll + v;
         draw_row(s, f, &f->rows[idx], d, cells, pad, list_y + (float)v * row_h,
                  (float)pw - 2.0f * pad - (f->row_count > visible ? 10.0f * sc : 0.0f),
                  row_h - 3.0f * sc, em_body, idx == f->cursor, 1, show_cat);
     }
 
-    if (f->row_count > visible) {
+    if (!map && f->row_count > visible) {
         const float sb_x = (float)pw - pad - 5.0f * sc;
         const float thumb_h = fmaxf(16.0f * sc, list_h * ((float)visible / (float)f->row_count));
         const float thumb_y = list_y + (list_h - thumb_h) * ((float)scroll / (float)(f->row_count - visible));

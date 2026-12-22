@@ -67,6 +67,11 @@ int pe_re_map_bit(unsigned stage, unsigned room) {
     return stage < 8 && room < 32 ? (int)((stage << 5) | room) : -1;
 }
 
+int pe_re2_map_bit(unsigned stage, unsigned room) {
+    static const uint8_t k_first[8] = {0, 0x1E, 0x3A, 0x48, 0x59, 0x63, 0x7B, 0x80};
+    return stage < 7 && room < (unsigned)(k_first[stage + 1] - k_first[stage]) ? (int)(k_first[stage] + room) : -1;
+}
+
 typedef struct {
     const uint8_t *rdt;
     uint32_t size;

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pe_re_session.h"
+#include "pe_re_map.h"
 #include "pe_re_reach.h"
 #include "pe_re_computer.h"
 #include "pe_re2_room_names.h"
@@ -376,6 +377,7 @@ static const PeReExeTables *session_exe_tables(void *ctx) {
         s->exe_tables_read = 1;
         memset(&s->exe_tables, 0, sizeof s->exe_tables);
         PeImpRoomLogic *l = NULL;
+        uint32_t m = 0;
         char why[120];
         if (s->store && !pe_imp_catalog_roomlogic(s->store, "re2:" PE_IMP_EXE_TABLES_ID, &l, why, sizeof why) && l) {
             uint32_t a = 0, b = 0, c = 0;
@@ -392,9 +394,14 @@ static const PeReExeTables *session_exe_tables(void *ctx) {
                 s->exe_tables.have_div = 1;
             }
         }
+        const uint8_t *map = l ? pe_imp_logic_section(l, PE_IMP_EXE_MAPR, NULL, &m) : NULL;
+        if (map && m >= sizeof s->exe_tables.map) {
+            memcpy(s->exe_tables.map, map, sizeof s->exe_tables.map);
+            s->exe_tables.have_map = 1;
+        }
         free(l);
     }
-    return s->exe_tables.have_sound || s->exe_tables.have_div ? &s->exe_tables : NULL;
+    return s->exe_tables.have_sound || s->exe_tables.have_div || s->exe_tables.have_map ? &s->exe_tables : NULL;
 }
 
 const PeReExeTables *pe_re_session_exe_tables(PeReSession *s) {
@@ -434,9 +441,14 @@ int pe_re_session_walk_sound(PeReSession *s, double x, double z, int running) {
                                 s->player_id == PE_RE2_PLAYER_TOFU);
 }
 
+/* the bit that says a room was visited: RE2's scripts and map share its own numbering */
+static int map_bit_of(const PeReSession *s, uint32_t stage, uint32_t room) {
+    return s->game && !strcmp(s->game->game, "re2") ? pe_re2_map_bit(stage, room) : pe_re_map_bit(stage, room);
+}
+
 int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t room) {
     if (!s) return 0;
-    const int bit = pe_re_map_bit(stage, room);
+    const int bit = map_bit_of(s, stage, room);
     return bit >= 0 && pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)bit);
 }
 
@@ -539,7 +551,7 @@ static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room
     memset(&s->question, 0, sizeof s->question);
     s->raised = s->put = 0;                        /* on the new room's own floor */
     s->entry = s->progress;
-    const int map_bit = pe_re_map_bit(stage, room);
+    const int map_bit = map_bit_of(s, stage, room);
     s->first_visit = map_bit >= 0 && !pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit);
     const PeReScdHost host = host_of(s);
     memset(s->progress.flags.bits[PE_RE_FG_USE], 0, sizeof s->progress.flags.bits[PE_RE_FG_USE]);   /* Sce_work_clr */
@@ -1159,6 +1171,8 @@ PeReChange pe_re_session_step(PeReSession *s, const char *store, double x, doubl
     s->x = x, s->z = z;
     step_objects(s, old_x, old_z);
     x = s->x, z = s->z;
+    if (!strcmp(s->game->game, "re2"))                     /* Map_o_flg: this floor's map can be turned to (St_room_set) */
+        pe_re_flag_set(&s->progress.flags, PE_RE_FG_MAP_OPENED, (unsigned)pe_re_map_page(s), 1);
     /* locked (a scene walks her, or holds the pad): no examine, but the zones that need no button still
      * count, as GAME.C runs Sce_at every frame whatever the scene (6-01's lift walks her into its door) */
     if (pe_re_session_controls_locked(s)) goto every_frame;

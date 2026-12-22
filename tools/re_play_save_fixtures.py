@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Writes tests/pe_re_save_fixtures.h: one golden RE-Play save image per save version (v1 to v6).
+"""Writes tests/pe_re_save_fixtures.h: one golden RE-Play save image per save version (v1 to v7).
 
 The images are laid out here from the format notes in mods/pe_re_play/pe_re_save.h, not by
 RE-Play's own encoder, so tests/pe_re_save_test.c can check the encoder and decoder against an
 independent copy of the layout. Each version's image is what a save of that version holds: the
 same made-up game state, cut to the fields that version had.
 
-These images are frozen. When the save format changes, add a v7 image and keep v1 to v6 as they
+These images are frozen. When the save format changes, add a v8 image and keep v1 to v7 as they
 are: the point is that saves already on players' memory cards keep loading. Run from the repo root:
 
     python3 tools/re_play_save_fixtures.py > tests/pe_re_save_fixtures.h
@@ -14,7 +14,7 @@ are: the point is that saves already on players' memory cards keep loading. Run 
 import struct
 import sys
 
-SIZES = {1: 1040, 2: 1808, 3: 1954, 4: 1958, 5: 2046, 6: 2046}
+SIZES = {1: 1040, 2: 1808, 3: 1954, 4: 1958, 5: 2046, 6: 2046, 7: 2046}
 STORED = 0x8000
 
 
@@ -73,6 +73,9 @@ def image(version):
         for i, (room, cue) in enumerate(overrides):
             b[1959 + 3 * i] = room
             put16(b, 1960 + 3 * i, cue)
+    if version >= 7:                                # visited rooms numbered as the game does
+        b[1] |= 2
+        b[304 + 32 * 9 + 4] = 0x02                  # group 9 bit 0x21: room 2-03
     return bytes(b[:SIZES[version]])
 
 
@@ -98,7 +101,7 @@ def runs(data):
 
 def main():
     w = sys.stdout.write
-    w("/* Golden RE-Play save images, v1 to v6. Written by tools/re_play_save_fixtures.py from the layout\n"
+    w("/* Golden RE-Play save images, v1 to v7. Written by tools/re_play_save_fixtures.py from the layout\n"
       " * in pe_re_save.h; frozen: add a new version's image, never change these. Each image is the\n"
       " * non-zero runs of a save that size; everything else is zero. */\n")
     w("#ifndef PE_RE_SAVE_FIXTURES_H\n#define PE_RE_SAVE_FIXTURES_H\n#include <stdint.h>\n\n")

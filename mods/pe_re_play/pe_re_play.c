@@ -1030,11 +1030,14 @@ static void hide_field_prompt(void) {
     if (RE_HOST_HAS(h, prompt_show)) h->prompt_show(NULL);
 }
 
+static int s_map_pictures;                        /* the maps are imported: looked up as a menu opens */
+
 static PeReMenuHostInfo make_menu_host_info(PeReMenuRound rounds[8]) {
     const ReHost *h = re_host();
     return (PeReMenuHostInfo){
         rounds, menu_rounds(rounds, 8), host_game_name(),
-        (uint8_t)(RE_HOST_HAS(h, open_native_menu) != 0)
+        (uint8_t)(RE_HOST_HAS(h, open_native_menu) != 0),
+        (uint8_t)(RE_HOST_HAS(h, ui_present) && s_map_pictures)
     };
 }
 
@@ -1081,6 +1084,7 @@ static void open_pocket(void) {
 static void open_status(int at) {
     (void)at;
     pe_re_inv_touch(&s_inv);
+    s_map_pictures = pe_re_map_art_there(s_session.store);
     pe_re_menu_open_status(&s_menu, 0);
     present_menu();
 }
@@ -1088,6 +1092,7 @@ static void open_status(int at) {
 static void open_map(uint32_t stage, int from_status) {
     (void)from_status;
     pe_re_inv_touch(&s_inv);
+    s_map_pictures = pe_re_map_art_there(s_session.store);
     pe_re_menu_open_map(&s_menu, stage);
     present_menu();
 }
@@ -1198,6 +1203,10 @@ static void picked(void) {
         }
         if (input == PE_RE_UI_IN_PANE) {
             pe_re_menu_pane_in_frame(&s_menu, &s_ui_frame, pane);
+            present_menu();
+            return;
+        }
+        if (input == PE_RE_UI_IN_CONFIRM && pe_re_menu_confirm_in_frame(&s_menu, &s_ui_frame)) {
             present_menu();
             return;
         }

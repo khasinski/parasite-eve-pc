@@ -1,5 +1,5 @@
 /* Resident Evil 2's number tables that live in its executable (SLUS_007.48 and the like, at the disc's
- * root): the 3D sound volumes and the water ripple's pieces. They're Capcom's, so RE-Play carries none
+ * root): the 3D sound volumes, the water ripple's pieces and the map screen's rooms. They're Capcom's, so RE-Play carries none
  * of them: each is known here only by its length, byte sum and 64-bit FNV-1a hash, and taken from the
  * player's own disc where those match. A disc whose tables differ, or that lacks one, gets none of that
  * table, and the runtime keeps its stand-in. */
@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pe_bytes.h"
 #include "pe_imp.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_room.h"                          /* PE_IMP_RE2 */
@@ -37,7 +38,19 @@ static const Fingerprint k_tables[] = {
     {PE_IMP_EXE_LRVT, 128, 10226, 0x109f3cc8c3af3083ull, 1},   /* SND.C LRVT, and the byte after it */
     {PE_IMP_EXE_PANV, 128, 5905, 0xb451b6cf5d6d2950ull, 0},    /* SND.C PANVT */
     {PE_IMP_EXE_DIVP, 104, 936, 0xf74d25c336b8d095ull, 0},     /* MIZU_SYS.C Div_prim_coord */
+    {PE_IMP_EXE_MAPR, 944, 49166, 0x9160069134deb7fbull, PE_IMP_EXE_MAP_SIZE - 944},   /* ST_SUB04.C: the
+                                        * first six pages' rooms, the same on every disc, and the rest */
 };
+
+/* Map_info, right after the rooms: each page's pointer must land in them */
+static int maps_fit(const uint8_t *p) {
+    const uint8_t *info = p + 16 * PE_IMP_EXE_MAP_ROOMS;
+    for (unsigned i = 0; i < PE_IMP_EXE_MAP_PAGES; i++) {
+        const uint32_t off = pe_le32(info + 8 * i) - pe_le32(info);
+        if (off % 16 || off / 16 + info[8 * i + 4] > PE_IMP_EXE_MAP_ROOMS || pe_le16(info + 8 * i + 6) >= PE_IMP_EXE_MAP_PAGES) return 0;
+    }
+    return 1;
+}
 
 static int read_exe(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
     (void)path;
@@ -48,6 +61,7 @@ static int read_exe(const uint8_t *data, uint32_t size, const char *path, PeImpS
         const Fingerprint *f = &k_tables[i];
         const int64_t at = pe_re2_find_table(data, size, f->len, f->sum, f->fnv);
         if (at < 0 || (uint64_t)at + f->len + f->extra > size) continue;
+        if (f->tag == PE_IMP_EXE_MAPR && !maps_fit(data + at)) continue;
         pe_imp_logic_add(b, f->tag, 0, data + at, f->len + f->extra);
         found++;
     }
@@ -63,6 +77,6 @@ static int read_exe(const uint8_t *data, uint32_t size, const char *path, PeImpS
 
 const PeImpReader g_re2_exe_tables_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)}, .game = "re2", .platform = "ps1",
-    .format = "exe-tables", .version = 2, .produces = PE_IMP_ROOMLOGIC, .match = "S???_???.??",
+    .format = "exe-tables", .version = 3, .produces = PE_IMP_ROOMLOGIC, .match = "S???_???.??",
     .tags = "tables", .read = read_exe
 };

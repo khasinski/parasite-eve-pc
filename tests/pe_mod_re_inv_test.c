@@ -393,7 +393,7 @@ static void test_title_resume_and_v5_card(void) {
     pe_re_save_encode(&s, 1, v5);
     CHECK(PE_RE_SAVE_SIZE_V5 == PE_RE_SAVE_SIZE);
     CHECK(pe_re_save_upgrade(card, v5, PE_RE_SAVE_SIZE_V5, 5) == 0 && !memcmp(card, v5, sizeof card));
-    CHECK(pe_re_save_upgrade(card, v5, PE_RE_SAVE_SIZE_V5, 6) < 0);    /* the host never upgrades its own version */
+    CHECK(pe_re_save_upgrade(card, v5, PE_RE_SAVE_SIZE_V5, PE_RE_SAVE_VERSION) < 0);    /* the host never upgrades its own version */
     PeReSaved got = {0};
     CHECK(pe_re_save_decode(card, &got) == 0 && got.game == s.game && got.playing);
     CHECK(got.stage == 1 && got.room == 2 && got.x == 1500 && got.z == -2500 && got.facing == 2048);
