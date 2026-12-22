@@ -34,6 +34,7 @@
 #include "pe_re_route_cover.h"
 #include "re_encounter_rooms.h"
 #include "pe_re_route_heap.h"
+#include "pe_re_route_trace.h"
 #include "pe_frame_cost.h"
 
 static int s_fail;
@@ -939,6 +940,7 @@ static int run_game(const char *disc) {
     pe_imp_catalog_release();
     s_heap_last_key = -1;
     pe_re_heap_begin(pe_re_heap_in_use());                       /* before the session takes any */
+    CHECK(!pe_re_route_trace_begin(getenv("PE_TEST_RE_TRACE")));   /* for tools/re2_trace_diff.py */
     const char *ckpt = getenv("PE_TEST_RE_CHECKPOINTS"), *start = getenv("PE_TEST_RE_START");
     if (start && *start) {                                       /* from a checkpoint an earlier run saved */
         static uint8_t bytes[PE_RE_SAVE_SIZE];
@@ -1312,6 +1314,7 @@ static int run_game(const char *disc) {
                "with nothing to attach to%s\n", s_effects.count, ids, per[0], per[1], per[2], per[3],
                s_effects.lost ? " (table full)" : "");
         pe_re_scd_effect_audit(NULL);
+        CHECK(!pe_re_route_trace_end());
         CHECK(per[PE_RE_EFFECT_NO_ART] == 0 && per[PE_RE_EFFECT_NO_PLACE] == 0);   /* every effect drew */
     }
     CHECK(start && *start ? rooms >= 1 : rooms >= 5 && (no_saves(&s) || first_typewriter >= 0));
