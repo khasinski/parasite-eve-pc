@@ -11,6 +11,11 @@ static int has_slot_api(const PeRePlayApi *api) {
            api->room && api->defeated_slot;
 }
 
+unsigned pe_trip_session(const PeRePlayApi *api) {
+    return api && api->struct_size >= offsetof(PeRePlayApi, session_id) + sizeof api->session_id && api->session_id ?
+           api->session_id() : 0;
+}
+
 int pe_trip_arm(PeTripResult *t, const PeReRoomEvent *room,
                 int (*prepare)(const char *asset, int already_selected, const char *entrance,
                                const PeReEnemyPlacement *placement, void *ctx), void *ctx) {
@@ -111,6 +116,11 @@ int pe_trip_approach(const PeReRoomEvent *room, double x, double z, int floor,
 int pe_trip_report(PeTripResult *t, const PeRePlayApi *api) {
     PeReRoomEvent room = {sizeof room};
     if (!t->armed || !t->defeated) { t->armed = 0; return -1; }
+    if (t->session) {                                      /* fought for another session: a Stop came between */
+        const unsigned now = pe_trip_session(api);
+        if (!now) return 0;                                /* nothing playing yet */
+        if (now != t->session) { t->armed = 0; return -1; }
+    }
     if (api && api->struct_size >= offsetof(PeRePlayApi, apply_battle_result) + sizeof api->apply_battle_result &&
         api->apply_battle_result) {
         PeReBattleResult result = {.game = t->game, .stage = t->stage, .room = t->room};

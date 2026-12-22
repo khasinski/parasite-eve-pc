@@ -19,6 +19,7 @@ typedef struct {
     int count;
     unsigned defeated;          /* bit per selected placement that actually spawned and died */
     int canister_detonated;
+    unsigned session;           /* the imported game's session the battle began in (0: not known) */
     uint32_t stage, room;
     char game[16];
     uint8_t slot[PE_TRIP_SLOTS_MAX];
@@ -38,6 +39,9 @@ int pe_trip_approach(const PeReRoomEvent *room, double x, double z, int floor,
 int pe_trip_select_approach(const PeRePlayApi *api, const PeReRoomEvent *room, double x, double z, int floor,
                             PeReEnemyPlacement *out);
 int pe_trip_select_boss(const PeRePlayApi *api, const PeReRoomEvent *room, PeReEnemyPlacement *out);
+/* The imported game's session now (PeRePlayApi.session_id), 0 when none or not told. Set a trip's
+ * `session` from it when arming: a result is reported only to the session it was fought for. */
+unsigned pe_trip_session(const PeRePlayApi *api);
 /* Append a room slot that joined mid-battle (wave reinforcement) if not already recorded. */
 int pe_trip_add_slot(PeTripResult *t, uint8_t slot);
 void pe_trip_defeated(PeTripResult *t, unsigned defeated);

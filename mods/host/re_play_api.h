@@ -190,6 +190,10 @@ typedef struct PeRePlayApi {
      * Returns adjusted damage (unchanged if no headshot). */
     int (*battle_headshot)(uint8_t slot, int weapon_class, int cur_hp, int max_hp,
                            int base_damage, int *out_headshot, int *out_decap);
+    /* Optional. The session being played, 0 when none: a new number each time one starts (a new game,
+     * Continue, the last room). A battle belongs to the session it began in; once this changes, the
+     * battle's calls are ignored and its result (pe_trip_report) isn't applied to the new session. */
+    unsigned (*session_id)(void);
 } PeRePlayApi;
 
 #define PE_RE_MARK_TARGET 1

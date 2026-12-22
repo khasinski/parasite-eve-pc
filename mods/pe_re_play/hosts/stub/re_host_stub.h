@@ -74,6 +74,14 @@ typedef struct ReHostStubState {
     uint16_t last_light0_kido;
     int16_t last_light0_pos[3];
 
+    /* A battle in front of the room (arm/release_backdrop, battle_bystanders, set_player_clip) */
+    int backdrop_armed, arm_calls, release_calls;
+    uint32_t bystanders, bystander_alerts;
+    int bystander_calls;
+    int clip_active, clip_calls;
+    char clip_asset[64];
+    unsigned clip_move, clip_frame;
+
     /* Lifecycle & title hooks registered by the runtime */
     ReHostCallback frame, save_read, new_game, save_committed;
     ReHostTitleCallback title_cb;

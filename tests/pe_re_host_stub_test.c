@@ -11,6 +11,7 @@
 #include "pe_re_play_runtime.h"
 #include "re_host_stub.h"
 #include "re_play_api.h"
+#include "pe_trip_result.h"
 
 /* Minimal mod-framework backend for the stub host (no engine hooks). */
 const PeModBackend *pe_mod_backend(void) {
@@ -101,13 +102,28 @@ static int build_synthetic_store(const char *store) {
     free(logic);
     if (saved) return -1;
 
+    /* Leon's own moves (three short ones): his death clip, move 2, is what a battle shows for her death
+     * (pe_re_reaction.c), so a battle can put a clip on the host */
+    char anim_sha[65], anim_folder[512];
+    memset(anim_sha, 'c', 64);
+    anim_sha[64] = 0;
+    snprintf(anim_folder, sizeof anim_folder, "%s/re2/%s/0", store, anim_sha);
+    if (pe_imp_mkdirs(anim_folder)) return -1;
+    int16_t pose[4][6] = {{0}};
+    uint16_t events[4] = {0};
+    PeImpMove moves[3];
+    for (int m = 0; m < 3; m++) moves[m] = (PeImpMove){4, &pose[0][0], events, NULL};
+    const PeImpAnimation anim = {1, 30, 3, moves};
+    if (pe_imp_animation_save(&anim, anim_folder, NULL, 0)) return -1;
+
     snprintf(cat_path, sizeof cat_path, "%s/re2/catalog.json", store);
     FILE *cat = fopen(cat_path, "wb");
     if (!cat) return -1;
     fprintf(cat,
             "{\"re2:logic/100-0\":{\"type\":\"RoomLogic\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"0\"}]},"
+            "\"re2:player/leon/moves\":{\"type\":\"Animation\",\"sources\":[{\"sha256\":\"%s\",\"item\":\"0\"}]},"
             "\"re2:room/100\":{\"type\":\"ImageSet\"}}\n",
-            sha);
+            sha, anim_sha);
     return fclose(cat) ? -1 : 0;
 }
 
@@ -216,6 +232,92 @@ static void test_full_stub_host(const char *store) {
     CHECK(st->shutdown_calls == 1);
 }
 
+/* T0-3: a battle, Stop in the middle of its trip, Continue, and a battle again, as the encounter side
+ * (pe_enemy_import) drives it through the service. A battle belongs to the session it began in: once
+ * stopped, nothing of it stays on the host, its late calls change nothing, Continue waits for its trip
+ * to end, and its result isn't applied to the session that came after. */
+static int died(const PeRePlayApi *api, unsigned frames) {
+    PeRePlayerState st = {sizeof st, PE_RE_PLAYER_DIED, -1, 0, frames, -1, 0, 0, 0};
+    return api->battle_player_state(&st);
+}
+
+static void test_battle_stop_continue(const char *store) {
+    re_host_stub_reset(RE_STUB_MODE_FULL);
+    ReHostStubState *st = re_host_stub_state();
+    CHECK(pe_re_play_init(store) == 0);
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    CHECK(api && api->struct_size >= offsetof(PeRePlayApi, session_id) + sizeof api->session_id && api->session_id);
+    if (!api || !api->session_id) return;
+    const PeRePlayControls *ctl = pe_re_play_controls();
+    PeReRoomEvent room;
+    CHECK(api->session_id() == 0);
+    ctl->start();
+    pump_frames(st, 3, 0);
+    const unsigned first = api->session_id();
+    CHECK(st->active && first != 0 && api->room(&room) == 0);
+
+    unsigned last = first;
+    for (int round = 0; round < 3; round++) {
+        /* the fight: the room held behind it, Aya in a clip of the game's own, the pad shaking */
+        const int armed = st->arm_calls, released = st->release_calls;
+        CHECK(api->pause_for_battle() == 1);
+        CHECK(st->arm_calls == armed + 1 && st->backdrop_armed && api->room(&room) != 0);
+        CHECK(died(api, 3) == 1 && st->clip_active && !strcmp(st->clip_asset, "re2:player/leon/moves") &&
+              st->clip_move == 2);
+        PeTripResult trip = {.armed = 1, .count = 1, .defeated = 1, .stage = room.stage, .room = room.room,
+                             .session = pe_trip_session(api), .slot = {0}};
+        snprintf(trip.game, sizeof trip.game, "re2");
+        CHECK(trip.session == last);
+
+        /* Stop before the trip has put her back: nothing of the battle stays on the host */
+        ctl->stop();
+        CHECK(!st->active && api->session_id() == 0);
+        CHECK(!st->clip_active && !st->backdrop_armed && st->release_calls > released);
+        CHECK(st->rumble_small == 0 && st->rumble_large == 0);
+
+        /* Continue waits while that trip is still out; the battle's late calls change nothing */
+        ctl->resume();
+        pump_frames(st, 5, 0);
+        CHECK(!st->active && api->session_id() == 0);
+        CHECK(died(api, 9) == 0 && !st->clip_active);
+        PeReEnemyPlacement joins[4];
+        uint8_t order[4];
+        CHECK(api->battle_step(0, 0, 1, joins, 4) == 0 && api->battle_target_order(order, 4) == 0);
+        api->battle_foe_moved(0, 1, 1);
+        api->battle_foe_died(0);
+        api->battle_end(0);
+        CHECK(pe_trip_report(&trip, api) == 0 && trip.armed);   /* no session to report to yet */
+
+        /* the trip ends (the encounter side puts her back): Continue goes on, as a new session */
+        const int armed_before = st->backdrop_armed;
+        api->resume_after_battle();
+        CHECK(!armed_before && !st->backdrop_armed && !st->active);
+        pump_frames(st, 3, 0);
+        const unsigned now = api->session_id();
+        CHECK(st->active && now != 0 && now != last && api->room(&room) == 0);
+        /* the old fight's result belongs to the stopped session: dropped, not applied here */
+        CHECK(pe_trip_report(&trip, api) == -1 && !trip.armed);
+        CHECK(died(api, 1) == 0 && !st->clip_active);   /* no battle of this session's yet */
+        last = now;
+
+        /* and a fight in the new session works as the first did */
+        CHECK(api->pause_for_battle() == 1 && st->backdrop_armed);
+        CHECK(died(api, 2) == 1 && st->clip_active && st->clip_frame == 2);
+        api->battle_end(0);
+        api->resume_after_battle();
+        CHECK(!st->clip_active && !st->backdrop_armed && st->bystanders == 0 && api->room(&room) == 0);
+        pump_frames(st, 2, 0);
+        CHECK(st->active && api->session_id() == now);
+    }
+
+    /* a Stop with no battle out: Continue at once, a new session */
+    ctl->stop();
+    ctl->resume();
+    CHECK(st->active && api->session_id() != 0 && api->session_id() != last);
+    pe_re_play_shutdown();
+    CHECK(st->shutdown_calls == 1);
+}
+
 int main(void) {
     const char *store = PE_RE_STUB_DIR "/store";
     pe_imp_mkdirs(PE_RE_STUB_DIR);
@@ -225,6 +327,7 @@ int main(void) {
     test_invalid_host_rejected(store);
     test_minimal_host(store);
     test_full_stub_host(store);
+    test_battle_stop_continue(store);
     if (failures) return 1;
     printf("re-host stub boundary passed\n");
     return 0;

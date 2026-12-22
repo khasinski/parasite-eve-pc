@@ -56,6 +56,11 @@ void pe_re_battle_init(PeReBattle *battle) {
     *battle = (PeReBattle){.settings = {3.0, 4000.0, 1}};
 }
 
+void pe_re_battle_reset(PeReBattle *battle) {
+    const PeReBattleSettings settings = battle->settings;
+    *battle = (PeReBattle){.settings = settings};
+}
+
 static int approach(PeReBattle *b, const PeReEnemyPlacement *e, double distance2, double contact, int advance) {
     const double radius = fmax(contact, b->rules->alert_radius);
     unsigned *ticks = &b->alert[e->slot];

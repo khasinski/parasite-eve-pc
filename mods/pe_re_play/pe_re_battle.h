@@ -67,6 +67,9 @@ typedef struct { PeReBattleEventKind kind; uint8_t slot; int camera; } PeReBattl
 
 /* Initialize before use to set the grace defaults. The adapter may override settings from F1. */
 void pe_re_battle_init(PeReBattle *);
+/* A new session's director: no battle, grace, alert or room of the one before; the settings stay
+ * (they are the player's, set from F1). */
+void pe_re_battle_reset(PeReBattle *);
 /* Advance only on free field ticks. The return mask marks investigating
  * or approaching enemies. field_ready is the subset eligible to start combat. */
 uint32_t pe_re_battle_field(PeReBattle *, const PeReSession *, const PeReBattleRules *,

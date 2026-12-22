@@ -205,6 +205,26 @@ static void stub_door_scene(int on, const PeReDoorModelDraw *doors, int count) {
     if (s.door_scene_count) snprintf(s.last_door_scene_asset, sizeof s.last_door_scene_asset, "%s", doors[0].asset);
 }
 
+static int stub_arm_backdrop(void) {
+    s.arm_calls++;
+    if (!s.active) return 0;
+    s.backdrop_armed = 1;
+    return 1;
+}
+static void stub_release_backdrop(void) { s.release_calls++; s.backdrop_armed = 0; }
+static void stub_battle_bystanders(uint32_t slots, uint32_t alerts) {
+    s.bystander_calls++;
+    s.bystanders = slots, s.bystander_alerts = alerts;
+}
+static void stub_set_player_clip(const char *asset, unsigned move, unsigned player, unsigned frame, int loop,
+                                 int reverse) {
+    (void)player, (void)loop, (void)reverse;
+    s.clip_calls++;
+    s.clip_active = asset && *asset;
+    snprintf(s.clip_asset, sizeof s.clip_asset, "%s", s.clip_active ? asset : "");
+    s.clip_move = s.clip_active ? move : 0, s.clip_frame = s.clip_active ? frame : 0;
+}
+
 const ReHost *re_host(void) {
     static const ReHost k_full = {
         .struct_size = sizeof(ReHost),
@@ -236,6 +256,8 @@ const ReHost *re_host(void) {
         .consume_native_interact = stub_consume_interact,
         .open_save_screen = stub_open_save_screen,
         .native_menu_active = stub_native_menu_active,
+        .arm_backdrop = stub_arm_backdrop,
+        .release_backdrop = stub_release_backdrop,
         .bind_lifecycle = stub_bind_lifecycle,
         .set_scene_actors = stub_set_scene_actors,
         .set_effects = stub_set_effects,
@@ -261,6 +283,8 @@ const ReHost *re_host(void) {
         .set_room_light = stub_set_room_light,
         .set_door_models = stub_set_door_models,
         .door_scene = stub_door_scene,
+        .set_player_clip = stub_set_player_clip,
+        .battle_bystanders = stub_battle_bystanders,
     };
 
     /* Minimal host: only required callbacks up through bind_lifecycle; struct_size truncated

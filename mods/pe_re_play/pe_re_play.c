@@ -181,6 +181,21 @@ static int s_react_state = -1, s_battle_rumbling;
 static unsigned s_react_frames;
 static double s_aya_x, s_aya_z;
 
+/* ---- one battle's life (T0-3) ----
+ * A battle belongs to the session it began in. Each session that starts (a new game, Continue, the
+ * last room) gets a new serial and a fresh director; the encounter side's calls about a battle are
+ * answered only while that battle's serial is the session's own, so a battle still out when the
+ * player stopped can't reach into the game that came after it. A trip that paused the room is "out"
+ * until its resume_after_battle, whichever session it began in: no session starts while one is
+ * (it would show a room while the encounter side is still putting the player back). Every way a
+ * battle or a session ends takes the battle's feedback off the host the same way (battle_leave). */
+static unsigned s_session_serial, s_battle_serial;
+static int s_trip_out;
+static unsigned s_trip_out_frames;
+#define TRIP_OUT_FRAMES_MAX 3600u   /* an encounter side that never ends its trip doesn't hold a start forever */
+static int battle_current(void) { return s_playing && s_battle_serial && s_battle_serial == s_session_serial; }
+static void battle_owned(void) { s_battle_serial = s_session_serial; }
+
 static int scene_locked(void) { return s_ending || s_movie_playing || s_session.run.movie_request || pe_re_session_controls_locked(&s_session); }
 
 /* Aya's pose while a scene has her: a scripted walk's mode, else a scripted clip from her sub bank 0,
@@ -303,6 +318,15 @@ static PeReBattle *battle(void) {
     return &s_battle;
 }
 
+/* A session begins: its own serial, no battle yet, and a director with nothing of the last one's
+ * (rooms, grace, joined foes; the F1 settings stay). */
+static void session_begins(void) {
+    if (!++s_session_serial) ++s_session_serial;
+    s_battle_serial = 0;
+    s_nenemies = 0;
+    pe_re_battle_reset(battle());
+}
+
 static int battle_in_view(const PeReEnemyPlacement *e) {
     const ReHost *host = re_host();
     if (host->struct_size < offsetof(ReHost, in_view) + sizeof host->in_view || !host->in_view) return -1;
@@ -329,6 +353,7 @@ static void report_bystanders(const PeReBattle *b, const PeReEnemyPlacement *ene
     host->battle_bystanders(mask, alerts);
 }
 
+static void battle_cues_off(void);
 static int api_battle_begin(uint8_t lead_slot, uint8_t *slots, int max) {
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
     if (!s_playing || !s_session.game) return -1;
@@ -339,9 +364,8 @@ static int api_battle_begin(uint8_t lead_slot, uint8_t *slots, int max) {
             PeReBattle *b = battle();
             b->reachable = encounter_reachable;
             if (pe_re_battle_begin(b, &s_session, rules, &enemies[i], battle_in_view)) return -1;
-            pe_re_rumble_clear(&s_battle_rumble);
-            memset(&s_cue_memo, 0, sizeof s_cue_memo);
-            s_battle_rumbling = 0, s_react_state = -1;
+            battle_owned();
+            battle_cues_off();
             report_bystanders(b, enemies, n);
             int count = 0;
             for (int k = 0; k < b->initial_count && count < max; k++) slots[count++] = b->initial_slots[k];
@@ -366,7 +390,7 @@ static void battle_rumble(void) {
 static int api_battle_step(double aya_x, double aya_z, int time_runs, PeReEnemyPlacement *joins, int max) {
     PeReBattleEvent ev[PE_RE_ENEMIES_MAX];
     PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
-    if (!s_playing) return 0;
+    if (!battle_current()) return 0;
     s_aya_x = aya_x, s_aya_z = aya_z;
     battle_rumble();
     if (s_battle_paused && time_runs) {   /* the room's effects (an enemy's blood) run with the battle's clock */
@@ -401,24 +425,36 @@ static void report_effects(void) {
  * battle's host point taken to the room, `up` above the player's floor (y grows downward) */
 static int api_battle_effect(double x, double z, double up, uint32_t bit, int dir) {
     double rx, rz;
-    if (!s_playing || !s_battle_paused || api_battle_point(1, x, z, &rx, &rz)) return -1;
+    if (!battle_current() || !s_battle_paused || api_battle_point(1, x, z, &rx, &rz)) return -1;
     const double y = s_session.run.works[0][PE_RE_MEMBER_POS_Y] - up;
     const int16_t pos[3] = {(int16_t)fmax(-32768, fmin(32767, lround(rx))), (int16_t)fmax(-32768, fmin(32767, lround(y))),
                             (int16_t)fmax(-32768, fmin(32767, lround(rz)))};
     return pe_re_session_effect_start(&s_session, bit, (uint32_t)dir & 4095u, pos);
 }
 
-static void api_battle_foe_moved(uint8_t slot, double x, double z) { pe_re_battle_foe_moved(battle(), slot, x, z); }
-static void api_battle_foe_died(uint8_t slot) { pe_re_battle_foe_died(battle(), slot); }
-static void api_battle_end(int escaped) {
+static void api_battle_foe_moved(uint8_t slot, double x, double z) {
+    if (battle_current()) pe_re_battle_foe_moved(battle(), slot, x, z);
+}
+static void api_battle_foe_died(uint8_t slot) {
+    if (battle_current()) pe_re_battle_foe_died(battle(), slot);
+}
+/* The pad's motors off and the memo of Aya's state and its cues cleared: a battle's start and end */
+static void battle_cues_off(void) {
     const ReHost *host = re_host();
     if (s_battle_rumbling && RE_HOST_HAS(host, rumble)) host->rumble(0, 0);
     pe_re_rumble_clear(&s_battle_rumble);
-    s_battle_rumbling = 0, s_react_state = -1;
+    s_battle_rumbling = 0, s_react_state = -1, s_react_frames = 0;
     memset(&s_cue_memo, 0, sizeof s_cue_memo);
-    if (s_playing) pe_re_battle_end(battle(), &s_session, escaped);
+    memset(&s_react_memo, 0, sizeof s_react_memo);
+    s_react_memo.lie_step = -1;
 }
-static int api_battle_target_order(uint8_t *slots, int max) { return pe_re_battle_target_order(battle(), slots, max); }
+static void api_battle_end(int escaped) {
+    battle_cues_off();
+    if (battle_current()) pe_re_battle_end(battle(), &s_session, escaped);
+}
+static int api_battle_target_order(uint8_t *slots, int max) {
+    return battle_current() ? pe_re_battle_target_order(battle(), slots, max) : 0;
+}
 static int api_battle_encounter_allowed_for(uint8_t slot) {
     return s_playing ? pe_re_battle_encounter_allowed_for(battle(), &s_session, slot) : 1;
 }
@@ -499,7 +535,8 @@ static void battle_cues(const PeRePlayerState *st, int kind) {
  * (pe_re_feedback.c). 1 while a clip shows. */
 static int api_battle_player_state(const PeRePlayerState *st) {
     const ReHost *host = re_host();
-    if (!st || !s_playing || !s_session.game || st->struct_size < offsetof(PeRePlayerState, frames) + sizeof st->frames) {
+    if (!st || !battle_current() || !s_session.game ||
+        st->struct_size < offsetof(PeRePlayerState, frames) + sizeof st->frames) {
         end_reaction();
         return 0;
     }
@@ -542,15 +579,15 @@ static void refresh_battle_actors(void) {
 }
 
 static void api_battle_reject(uint8_t slot) {
-    if (s_playing && pe_re_battle_reject(battle(), slot)) refresh_battle_actors();
+    if (battle_current() && pe_re_battle_reject(battle(), slot)) refresh_battle_actors();
 }
 
 static void api_battle_handoff(uint8_t slot, int ready) {
-    if (s_playing && pe_re_battle_handoff(battle(), slot, ready)) refresh_battle_actors();
+    if (battle_current() && pe_re_battle_handoff(battle(), slot, ready)) refresh_battle_actors();
 }
 
 static void api_battle_noise(double x, double z) {
-    if (s_playing && s_battle_paused) pe_re_battle_noise(battle(), x, z);
+    if (battle_current() && s_battle_paused) pe_re_battle_noise(battle(), x, z);
 }
 
 static unsigned api_attack_gap(void) {
@@ -612,6 +649,8 @@ static int api_battle_headshot(uint8_t slot, int weapon_class, int cur_hp, int m
 static unsigned tuning_preset_count(void) { return (unsigned)pe_re_tuning_preset_count(); }
 static const char *tuning_preset_name(unsigned i) { return pe_re_tuning_preset_name((int)i); }
 
+static unsigned api_session_id(void) { return s_playing ? s_session_serial : 0; }
+
 static uint32_t api_field_ready(void) {
     return s_playing && s_room_reported && !s_battle_paused ? battle()->field_ready : 0;
 }
@@ -625,7 +664,7 @@ static const PeRePlayApi s_api = {
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
     api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_player_state, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap, api_battle_handoff,
-    api_battle_foe_tuning, api_battle_headshot
+    api_battle_foe_tuning, api_battle_headshot, api_session_id
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come
@@ -813,6 +852,8 @@ static int pause_for_battle(void) {
     re_host()->player_pose(&s_session.x, &s_session.z, &s_session.facing);
     s_session.floor = re_host()->player_floor();
     s_battle_paused = 1;
+    battle_owned();
+    s_trip_out = 1, s_trip_out_frames = 0;
     pe_re_music_suspend();
     /* the battle plays in front of this room: with a backdrop the room stays up until the battle has
      * it (a battle started in place never leaves it); a PE room's load hides it anyway */
@@ -829,8 +870,12 @@ static int s_ui_rich;
 static int s_native_menu_was_up;
 static void hide_rich_ui(void);
 
-static void resume_after_battle(void) {
+/* Whatever a battle left on the host taken off: Aya's clip, the pad's motors, the battle recovery
+ * menu, the held room (its bystanders and backdrop). One way for every end: the battle's own, a Stop,
+ * a loaded save, a session's end. */
+static void battle_leave(void) {
     end_reaction();
+    battle_cues_off();
     if (s_ui_rich && pe_re_menu_screen(&s_menu) == PE_RE_SCREEN_BATTLE_RECOVERY) {
         pe_re_menu_close_all(&s_menu);
         hide_rich_ui();
@@ -840,6 +885,14 @@ static void resume_after_battle(void) {
     s_battle_paused = 0;
     if (RE_HOST_HAS(re_host(), battle_bystanders)) re_host()->battle_bystanders(0, 0);
     if (re_host()->release_backdrop) re_host()->release_backdrop();
+}
+
+static void resume_after_battle(void) {
+    s_trip_out = 0;                    /* the trip is over, whichever session it began in */
+    if (!battle_current()) return;     /* one from before a Stop: nothing of this session's to resume */
+    const int paused = s_battle_paused;
+    battle_leave();
+    if (!paused) return;
     snprintf(s_status, sizeof s_status, "Room %x-%02X, camera %d.", (unsigned)s_session.stage + 1,
              (unsigned)s_session.room, s_session.camera);
     s_cross_held = s_square_held = 1;
@@ -1491,12 +1544,14 @@ static void stop(void) {
     pe_re_inv_reset(&s_inv);
     if (RE_HOST_HAS(re_host(), weapon_unload)) re_host()->weapon_unload(0);
     if (s_session.game && (!s_registered || keep_progress())) pe_re_save_encode(&s_session, 0, s_saved);   /* for Continue */
+    battle_leave();                    /* a battle still out keeps nothing of this session's on the host */
+    if (RE_HOST_HAS(re_host(), set_player_clip)) re_host()->set_player_clip(NULL, 0, 0, 0, 0, 0);
     if (s_playing) re_host()->hide_room();
     pe_re_session_end(&s_session);
     s_playing = 0, s_reaction_live = 0;
-    s_room_reported = 0;
+    s_battle_serial = 0;
+    s_room_reported = 0, s_nenemies = 0;
     re_host()->set_placements(NULL, 0);
-    s_battle_paused = 0;
     if (re_host()->release_backdrop) re_host()->release_backdrop();
     snprintf(s_status, sizeof s_status, "Not playing.");
     pe_mod_crash_note("pe_re_play", "");
@@ -1540,6 +1595,7 @@ static void start_room(void) {
     s_opening_movies = NULL;
     s_black_room = 0;
     s_playing = 1, s_cross_held = 1;           /* the Cross that chose Start isn't a door press */
+    session_begins();
     if (s_registered && !keep_progress()) pe_toast("Progress in this game won't be saved: the save's companion has no room.");
     re_host()->set_masks(s_masks);
     re_host()->set_player_size(s_size);
@@ -1616,6 +1672,11 @@ static void resume(void) {
     PeReSaved saved;
     char why[200] = "";
     if (s_battle_paused) return;
+    if (s_trip_out) {                  /* a battle from before the Stop is still putting her back */
+        s_resume = 1;
+        snprintf(s_status, sizeof s_status, "Continuing once the battle is over.");
+        return;
+    }
     s_resume = 0;
     if (pe_re_save_decode(s_saved, &saved) || !saved.game) {
         snprintf(s_status, sizeof s_status, "Nothing to continue in this save.");
@@ -1631,6 +1692,7 @@ static void resume(void) {
         return;
     }
     s_playing = 1, s_cross_held = 1;
+    session_begins();
     if (s_session.game) {
         if (!s_title_ui_synced) sync_title_ui_info();
         pe_re_title_remember_game_id(&s_title_ui, s_session.game->game);
@@ -1810,7 +1872,8 @@ static int on_save_read(void *ctx, void *user) {
     s_title = TITLE_CLOSED;
     pe_re_door_cancel();
     pe_re_music_stop();
-    s_battle_paused = 0;
+    battle_leave();
+    s_battle_serial = 0;
     if (re_host()->release_backdrop) re_host()->release_backdrop();
     s_typing = TYPE_NONE;
     re_host()->set_placements(NULL, 0);
@@ -1891,8 +1954,13 @@ static int tick_ending(void)
 
 static int on_frame(void *ctx, void *user) {
     (void)ctx, (void)user;
-    if (RE_HOST_HAS(re_host(), set_host_blackout)) {
-        re_host()->set_host_blackout(s_playing || s_start_pending || s_resume || s_title != TITLE_CLOSED);
+    if (!s_playing && s_trip_out && ++s_trip_out_frames > TRIP_OUT_FRAMES_MAX) {
+        pe_mod_log(MOD_ID, "a battle trip never ended; starting anyway");
+        s_trip_out = 0;
+    }
+    if (RE_HOST_HAS(re_host(), set_host_blackout)) {   /* not over a battle that is still on */
+        re_host()->set_host_blackout(s_playing || ((s_start_pending || s_resume) && !s_trip_out) ||
+                                     s_title != TITLE_CLOSED);
     }
     if (s_title != TITLE_CLOSED) {
         tick_title();
@@ -1901,11 +1969,11 @@ static int on_frame(void *ctx, void *user) {
     if (s_start_pending) {
         if (tick_movie()) return 0;
         const ReHost *host = re_host();
-        if (host->native_menu_active() || (host->start_ready && !host->start_ready())) return 0;
+        if (s_trip_out || host->native_menu_active() || (host->start_ready && !host->start_ready())) return 0;
         advance_start();
         if (s_movie_playing) return 0;
     }
-    if (s_resume && !s_playing && re_host()->field_free()) resume();
+    if (s_resume && !s_playing && !s_trip_out && re_host()->field_free()) resume();
     if (!s_playing) return 0;
     hand_look();
     hand_empty();

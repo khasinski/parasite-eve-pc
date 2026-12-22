@@ -540,6 +540,22 @@ static void test_pursuit_and_grace(void) {
     CHECK(pe_re_battle_encounter_allowed_for(&battle, &s, 0));
     CHECK(!pe_re_battle_step(&battle, &s, 0, 0, 0, view, NULL, 0));
     CHECK(battle.phase == PE_RE_BATTLE_IDLE && !battle.grace[0].escapes);
+
+    /* a new session's director keeps the settings and nothing of the battle before (T0-3) */
+    CHECK(!pe_re_battle_begin(&battle, &s, &rules, &lead, NULL));
+    pe_re_battle_end(&battle, &s, 1);
+    CHECK(battle.phase == PE_RE_BATTLE_GRACE && battle.grace_frames > 0 && battle.grace[0].escapes);
+    CHECK(!pe_re_battle_begin(&battle, &s, &rules, &other, NULL));
+    CHECK(battle.phase != PE_RE_BATTLE_IDLE && battle.room == (uint32_t)s.room);
+    pe_re_battle_reset(&battle);
+    CHECK(battle.phase == PE_RE_BATTLE_IDLE && !battle.grace_frames && !battle.joined);
+    CHECK(!battle.room && !battle.stage);
+    for (int i = 0; i < PE_RE_ENEMIES_MAX; ++i)
+        CHECK(!battle.grace[i].escapes && !battle.grace[i].distance);
+    CHECK(battle.settings.seconds == 0.1 && battle.settings.distance == 1000 && !battle.settings.halve_on_repeat);
+    CHECK(pe_re_battle_encounter_allowed_for(&battle, &s, 0) && pe_re_battle_encounter_allowed_for(&battle, &s, 1));
+    CHECK(!pe_re_battle_begin(&battle, &s, &rules, &lead, NULL));
+    pe_re_battle_end(&battle, &s, 1);
     free(s.logic);
 }
 
