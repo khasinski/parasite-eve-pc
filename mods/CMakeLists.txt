@@ -6,7 +6,7 @@
 set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_rewards pe_catalog pe_shops pe_collection pe_wardrobe pe_styles pe_stacks pe_warp pe_quicksave pe_cheats pe_phone pe_randomizer
     pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_src_ff8 pe_import)   # F1 > Import: source games first, then the page
 if(NOT PE_PS5_GAME)
-    list(PREPEND pe_default_mods pe_assets)
+    list(PREPEND pe_default_mods pe_assets pe_addons)   # pe_addons before the source games
     list(REMOVE_ITEM pe_default_mods pe_import)
     list(APPEND pe_default_mods pe_src_ff7 pe_src_glb pe_import pe_lang pe_fonts pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
 endif()
@@ -312,6 +312,11 @@ if("pe_fonts" IN_LIST PE_MOD_LIST)
     list(APPEND pe_mod_sources ${pe_fonts_adapter_files})
 endif()
 
+# Add-ons (pe_addons): the loader and WebAssembly runtime for readers kept outside this repository.
+if("pe_addons" IN_LIST pe_enabled_mods)
+    add_subdirectory(import/addon)
+    list(APPEND pe_mod_sources import/addon/pe_imp_addon.c)
+endif()
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
 
 # The game and the full-runtime test executables need the same mod objects.
@@ -321,6 +326,9 @@ if("pe_src_glb" IN_LIST PE_MOD_LIST)
 endif()
 if(PE_IMPORT_WORLD)
     list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-import-world>)
+endif()
+if(TARGET pe-wamr)
+    list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-wamr>)
 endif()
 set(pe_mod_runtime_objects "${pe_mod_runtime_objects}" PARENT_SCOPE)
 add_dependencies(pe-mods pe-re-portability)
@@ -334,6 +342,9 @@ if(PE_MELEE_PROTOTYPE)
     target_compile_definitions(pe-mods PRIVATE PE_MELEE_PROTOTYPE=1)
 endif()
 target_link_libraries(pe-mods PRIVATE psyz)
+if(TARGET pe-wamr)
+    target_include_directories(pe-mods PRIVATE $<TARGET_PROPERTY:pe-wamr,INTERFACE_INCLUDE_DIRECTORIES>)
+endif()
 if(TARGET pe_download_json AND TARGET pe_download_zip)
     target_link_libraries(pe-mods PRIVATE pe_download_json pe_download_zip)
     if("pe_lang" IN_LIST PE_MOD_LIST)
@@ -852,6 +863,15 @@ if(BUILD_TESTING)
         pe_feature_test(assets ${PROJECT_SOURCE_DIR}/tests/pe_mod_assets_test.c
             pe_assets/pe_assets.c ${pe_import_sources})
         target_include_directories(test-mod-assets PRIVATE import/core)
+    endif()
+    # The add-on loader on a made-up add-on (tests/addon/); PE_TEST_ADDON=<file.pemod> loads a real one too.
+    if(TARGET pe-wamr)
+        pe_feature_test(import-addon ${PROJECT_SOURCE_DIR}/tests/pe_mod_addon_test.c import/addon/pe_imp_addon.c
+            ${pe_catalog_commit_sources} $<TARGET_OBJECTS:pe-wamr>)   # the test includes the store
+        target_include_directories(test-mod-import-addon PRIVATE import/core import/addon
+            $<TARGET_PROPERTY:pe-wamr,INTERFACE_INCLUDE_DIRECTORIES>)
+        set_tests_properties(mod-import-addon PROPERTIES TIMEOUT 120
+            ENVIRONMENT "PE_TEST_ADDON_DIR=${PROJECT_SOURCE_DIR}/tests/addon")
     endif()
     # The RE3 reader on a made-up person; PE_TEST_RE3_DISC adds every player file on the disc.
     pe_feature_test(re3 ${PROJECT_SOURCE_DIR}/tests/pe_mod_re3_test.c ${pe_import_sources}

@@ -134,6 +134,10 @@ int pe_imp_add_game(const char *game, const char *title, const char *group) {
     return 0;
 }
 
+int pe_imp_game_added(const char *game) {
+    for (int i = 0; i < s_games; i++) if (!strcmp(s_game[i].game, game)) return 1;
+    return 0;
+}
 int pe_imp_add_disc_id(const char *game, const char *pattern) {
     for (int i = 0; i < s_games; i++)
         if (!strcmp(s_game[i].game, game)) {

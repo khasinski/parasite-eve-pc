@@ -13,7 +13,7 @@ static const PeImpAuto k_autos[] = {
     {"re1:player/forrest", "skins", "Resident Evil disc (Forrest)"},
 };
 
-static int init(void) {
+static int people(void) {
     for (unsigned i = 0; i < sizeof k_autos / sizeof k_autos[0]; i++) pe_imp_add_auto(&k_autos[i]);
     if (pe_imp_add_game("re1", "Resident Evil", "Resident Evil") || pe_imp_add_reader(&g_re1_emd_ps1) ||
         pe_imp_add_reader(&g_re1_emd_npc_ps1) || pe_imp_add_reader(&g_re1_emd_alt_ps1) || pe_imp_add_reader(&g_re1_monsters_ps1) || pe_imp_add_reader(&g_re1_person_moves_ps1) || pe_imp_add_reader(&g_re1_weapon_moves_ps1) || pe_imp_add_reader(&g_re1_weapons_ps1) || pe_imp_add_weapons(&g_re1_weapon_source) ||
@@ -22,6 +22,11 @@ static int init(void) {
         pe_mod_log("pe_src_re1", "readers refused by the importer");
         return 1;
     }
+    return 0;
+}
+
+static int init(void) {
+    if (!pe_imp_game_added("re1") && people()) return 1;   /* else an add-on brings its people, weapons and enemies */
 #if PE_IMPORT_WORLD
     if (pe_src_re1_world_init()) return 1;   /* rooms, audio, movies: the world layer (world/) */
 #endif

@@ -330,6 +330,7 @@ uint32_t pe_imp_naming_hash(void);
 /* ---- source games and rigs (registered by pe_src_<game>) ---- */
 /* "re2", "Resident Evil 2", the Wardrobe group "Resident Evil" */
 int pe_imp_add_game(const char *game, const char *title, const char *group);
+int pe_imp_game_added(const char *game);                   /* 1 if it is: by an add-on, before the built-in games */
 const char *pe_imp_game_title(const char *game);           /* the id itself if unknown */
 /* A file that tells the game's disc apart from others with the same layout ("SLUS_009.22": Dino
  * Crisis and Dino Crisis 2 share PSX/DATA/CORE??.DAT). A game with disc IDs claims a disc only when

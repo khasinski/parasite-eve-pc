@@ -9,7 +9,7 @@ static const PeImpAuto k_autos[] = {
     {"dc1:player/regina", "skins", "Dino Crisis disc (Regina)"},
 };
 
-static int init(void) {
+static int people(void) {
     for (unsigned i = 0; i < sizeof k_autos / sizeof k_autos[0]; i++) pe_imp_add_auto(&k_autos[i]);
     /* Dino Crisis 2 has the same CORE??.DAT names: the disc is told apart by its executable */
     if (pe_imp_add_game("dc1", "Dino Crisis", "Dino Crisis") || pe_imp_add_disc_id("dc1", "SLUS_009.22") ||
@@ -18,6 +18,11 @@ static int init(void) {
         pe_mod_log("pe_src_dc1", "readers refused by the importer");
         return 1;
     }
+    return 0;
+}
+
+static int init(void) {
+    if (!pe_imp_game_added("dc1") && people()) return 1;   /* else an add-on brings its people, weapons and enemies */
 #if PE_IMPORT_WORLD
     if (pe_src_dc1_world_init()) return 1;   /* rooms, audio, movies: the world layer (world/) */
 #endif
