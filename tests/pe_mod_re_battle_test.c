@@ -721,6 +721,21 @@ static void test_combat_tuning(void) {
     CHECK(pe_re_tuning_ammo_count(hard, 15) == 12 && pe_re_tuning_ammo_count(hard, 1) == 1);
     CHECK(hard->attack_gap_ticks == 30);
 
+    /* Ammo carry cap (inventory doc 5.3): RE2's one case slot (Item_max: 250 handgun bullets, 240 bolts) times
+     * the preset, never above PE's 999; a pickup that doesn't fit stays whole. */
+    static const struct { int preset, bullets, bolts; } k_caps[] = {
+        {PE_RE_TUNING_CLASSIC, 250, 240}, {PE_RE_TUNING_PE_RPG, 500, 480}, {PE_RE_TUNING_SURVIVAL_HARD, 250, 240},
+    };
+    for (size_t i = 0; i < sizeof k_caps / sizeof *k_caps; i++) {
+        pe_re_tuning_set_preset(k_caps[i].preset);
+        CHECK(pe_re_ammo_carry_cap("re2", 0x14) == k_caps[i].bullets && pe_re_ammo_carry_cap("re2", 0x1D) == k_caps[i].bolts);
+        CHECK(pe_re_ammo_fits("re2", 0x14, k_caps[i].bullets - 15, 15) && !pe_re_ammo_fits("re2", 0x14, k_caps[i].bullets - 14, 15));
+        CHECK(!pe_re_ammo_fits("re2", 0x14, k_caps[i].bullets + 1, 0));
+    }
+    CHECK(pe_re_ammo_carry_cap("re3", 0x14) == PE_RE_AMMO_CEILING);        /* a game that gives no stack size */
+    CHECK(pe_re_tuning_ammo_cap(NULL, 250) == PE_RE_AMMO_CEILING && pe_re_tuning_ammo_cap(rpg, 0) == PE_RE_AMMO_CEILING);
+    CHECK(pe_re_tuning_ammo_cap(rpg, 900) == PE_RE_AMMO_CEILING);          /* 2 x 900 is past 999 */
+
     pe_re_tuning_set_preset(saved);
 }
 

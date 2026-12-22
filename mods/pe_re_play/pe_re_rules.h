@@ -131,8 +131,10 @@ int pe_re_pickups_left(const PeImpRoomLogic *room, const PeReScdRun *run, const 
 int pe_re_take(PeReProgress *p, const PeImpRoomLogic *room, const PeImpPickup *pk, const PeImpRoomLogic *items,
                char *say, size_t n);
 /* A router returns 1 after granting the whole pickup, 0 if it does not handle the
- * item, and -1 if the pickup must stay in the room. The count is the source item's
+ * item, and -1 if the pickup must stay in the room (PE_RE_ROUTE_CAPPED when it stays because Aya
+ * carries as much of that ammo as the preset lets her). The count is the source item's
  * quantity (bundled rounds for a weapon). Only a successful grant consumes the flag. */
+#define PE_RE_ROUTE_CAPPED (-2)
 typedef int (*PeRePickupRoute)(const char *game, uint16_t item, unsigned count);
 int pe_re_take_routed(PeReProgress *p, const PeImpRoomLogic *room, const PeImpPickup *pk,
                       const PeImpRoomLogic *items, char *say, size_t n, const char *game,

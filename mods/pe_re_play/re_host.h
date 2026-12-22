@@ -171,7 +171,8 @@ typedef struct ReHost {
     int (*battle_point)(int to_room, double x, double z, double *out_x, double *out_z);
     /* Optional. In battle: mark id at a host position, kind PE_RE_MARK_* (re_play_api.h); 0 clears it. */
     void (*battle_mark)(int id, int kind, double x, double z);
-    /* Room pickup: 1 credited, 0 use the room pocket, -1 reserve full. */
+    /* Room pickup: 1 credited, 0 use the room pocket, -1 reserve full, PE_RE_ROUTE_CAPPED (-2) over the
+     * preset's carry cap for that ammo (pe_re_ammo_fits). */
     int (*pickup_ammo)(const char *game, uint16_t item, unsigned count);
     /* Optional game-specific weapon grant. Count is the bundled ammunition. */
     int (*pickup_weapon)(const char *game, uint16_t item, unsigned count);

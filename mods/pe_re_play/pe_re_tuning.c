@@ -1,5 +1,6 @@
 /* Portable combat tuning profiles for RE-Play (see pe_re_tuning.h). */
 #include "pe_re_tuning.h"
+#include "pe_re_item_rules.h"
 #include "pe_re_game_pack.h"
 
 #include <math.h>
@@ -82,6 +83,22 @@ unsigned pe_re_tuning_ammo_count(const PeReCombatTuning *t, unsigned raw_count) 
     if (s == 1.0f) return raw_count;
     long v = lround((double)raw_count * (double)s);
     return v < 1 ? 1u : (unsigned)v;
+}
+
+int pe_re_tuning_ammo_cap(const PeReCombatTuning *t, int stack_max) {
+    if (!t || !t->ammo_cap_slots || stack_max <= 0) return PE_RE_AMMO_CEILING;
+    const int cap = stack_max * t->ammo_cap_slots;
+    return cap < PE_RE_AMMO_CEILING ? cap : PE_RE_AMMO_CEILING;
+}
+
+int pe_re_ammo_carry_cap(const char *game, uint16_t item) {
+    const PeReItemRules *r = game ? pe_re_item_rules(game) : NULL;
+    return pe_re_tuning_ammo_cap(pe_re_tuning_active(game), r && r->stack_max ? r->stack_max(item) : 0);
+}
+
+int pe_re_ammo_fits(const char *game, uint16_t item, int carried, unsigned count) {
+    const int cap = pe_re_ammo_carry_cap(game, item);
+    return carried >= 0 && carried <= cap && count <= (unsigned)(cap - carried);
 }
 
 int pe_re_tuning_eval_headshot(const PeReCombatTuning *t, int weapon_class, int boss,

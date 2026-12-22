@@ -4976,6 +4976,15 @@ static int route_test_pickup(const char *game, uint16_t item, unsigned count) {
     return 1;
 }
 
+/* A host's ammo route as the PE1 host's: the preset's carry cap (pe_re_ammo_fits) before PE's 999. */
+static int capped_rounds;
+static int route_test_capped(const char *game, uint16_t item, unsigned count) {
+    if (item != 0x14) return 0;
+    if (!pe_re_ammo_fits(game, item, capped_rounds, count)) return PE_RE_ROUTE_CAPPED;
+    capped_rounds += (int)count;
+    return 1;
+}
+
 /* Pocket ammo moves into the reserve whole, when it fits; other items stay. */
 /* Sce_Item_get as STATUS.C Set_item: its own slot every time, the count as given, a two-slot weapon
  * first; Keep_Item_ck finds a slot whatever its count, or an RE gun the host carries */
@@ -6612,6 +6621,22 @@ int main(int argc, char **argv) {
         CHECK(!pe_re_take_routed(&q, l, &got, NULL, say, sizeof say, "re2", route_test_pickup));
         CHECK(routed_rounds == 915 && q.ntaken == 1 && !q.held);
         CHECK(pe_re_pickup_at(l, NULL, &q, 100, 100, NULL) < 0);
+        {   /* over the carry cap (Classic: one RE2 slot, 250): stays whole and says why; under it, taken */
+            const int was = pe_re_tuning_get_preset();
+            pe_re_tuning_set_preset(PE_RE_TUNING_CLASSIC);
+            memset(&q, 0, sizeof q);
+            capped_rounds = 240;
+            CHECK(pe_re_take_routed(&q, l, &got, NULL, say, sizeof say, "re2", route_test_capped) < 0);
+            CHECK(capped_rounds == 240 && !q.ntaken && strstr(say, "carry any more") != NULL);
+            CHECK(pe_re_pickup_at(l, NULL, &q, 100, 100, NULL) == 0);
+            capped_rounds = 235;
+            CHECK(!pe_re_take_routed(&q, l, &got, NULL, say, sizeof say, "re2", route_test_capped) && capped_rounds == 250);
+            pe_re_tuning_set_preset(PE_RE_TUNING_PE_RPG);                       /* RPG: two slots' worth */
+            memset(&q, 0, sizeof q);
+            capped_rounds = 480;
+            CHECK(!pe_re_take_routed(&q, l, &got, NULL, say, sizeof say, "re2", route_test_capped) && capped_rounds == 495);
+            pe_re_tuning_set_preset(was);
+        }
         memset(&q, 0, sizeof q);
         got.item = 0x07;
         got.count = 5;

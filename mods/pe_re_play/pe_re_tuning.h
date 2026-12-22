@@ -45,6 +45,9 @@ typedef struct PeReCombatTuning {
     float exp_scale[PE_RE_TUNING_STAGES];       /* EXP multiplier per 0-based stage (matches PE1 LEVEL_EXP) */
     float hearing_scale[PE_RE_TUNING_STAGES];   /* gunfire hearing_radius multiplier per 0-based stage */
     float ammo_pickup_scale;                    /* multiplier on ammo pickup counts (1.0 = vanilla) */
+    /* Carry cap per ammo type, in the game's own case slots: the game pack's stack_max (RE2's Item_max, one
+     * case slot's worth) times this. 0: no cap but PE's own 999 (a game or profile that gives none). */
+    uint8_t ammo_cap_slots;
     uint16_t attack_gap_ticks;                  /* 60Hz global gap between foe attacks (0 = rule default) */
     uint16_t boss_headshot_cap_pct;             /* cap on headshot bonus portion for bosses (e.g. 65%) */
     PeReHeadshotRule headshot[PE_RE_WCLASS_COUNT];
@@ -69,6 +72,17 @@ float pe_re_tuning_hearing_scale(const PeReCombatTuning *t, unsigned stage);
 
 /* Scale an ammo pickup count (minimum 1 when raw_count > 0). */
 unsigned pe_re_tuning_ammo_count(const PeReCombatTuning *t, unsigned raw_count);
+
+/* PE's own ceiling on any reserve of rounds. */
+#define PE_RE_AMMO_CEILING 999
+
+/* How many of the game's ammo `item` Aya may carry under profile `t` when one case slot holds `stack_max`:
+ * stack_max times the profile's ammo_cap_slots, never above PE_RE_AMMO_CEILING. */
+int pe_re_tuning_ammo_cap(const PeReCombatTuning *t, int stack_max);
+/* The same for the game being played, with its pack's stack sizes and the active preset. */
+int pe_re_ammo_carry_cap(const char *game, uint16_t item);
+/* 1 if `count` more of `item` fit on top of `carried`. A pickup that doesn't fit stays in the room whole. */
+int pe_re_ammo_fits(const char *game, uint16_t item, int carried, unsigned count);
 
 /* Deterministic headshot evaluator (caller supplies rolls in 0..99).
  * Returns scaled damage (equals base_damage if no headshot); sets *out_decap = 1 on decapitation. */

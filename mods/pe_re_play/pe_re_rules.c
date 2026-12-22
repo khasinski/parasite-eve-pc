@@ -306,6 +306,10 @@ int pe_re_take_equipment_or_item(PeReProgress *p, const PeImpRoomLogic *room, co
         weapon_granted = routed > 0;
         if (!routed && ammo) routed = ammo(game, pk->item, pk->count ? pk->count : 1);
     }
+    if (routed == PE_RE_ROUTE_CAPPED) {                    /* the ammo carry cap: it waits here, whole */
+        snprintf(say, n, "Can't carry any more %s.", name);
+        return -1;
+    }
     if (routed < 0 || (!routed && pe_re_give(p, pk->item, pk->count))) {
         snprintf(say, n, "No room for the %s.", name);
         return -1;

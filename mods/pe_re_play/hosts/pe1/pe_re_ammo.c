@@ -6,6 +6,7 @@
 #include "pe_re_stage.h"
 #include "pe_re_gear.h"
 #include "../../pe_re_tuning.h"
+#include "../../pe_re_rules.h"
 #include <string.h>
 
 #include "pe_game.h"
@@ -27,7 +28,8 @@ int pe_re_ammo_pickup(const char *game, uint16_t item, unsigned count) {
     const PeAmmoTypesApi *api = pe_service_get(PE_AMMO_TYPES_SERVICE, PE_AMMO_TYPES_SERVICE_VERSION);
     const int rounds = api && api->rounds ? api->rounds(type) : -1;
     if (rounds >= 0) {
-        if (rounds >= 999 || count > (unsigned)(999 - rounds)) return -1;
+        /* each type's carry cap (the game's case slot times the preset); over it, the pickup stays whole */
+        if (!pe_re_ammo_fits(game, item, rounds, count)) return rounds >= PE_RE_AMMO_CEILING ? -1 : PE_RE_ROUTE_CAPPED;
         return api->add(type, (int)count) == (int)count ? 1 : -1;
     }
     /* Per-type ammo is off (F1 > Ammo, or the mod is off): every gun shares PE's Bullets, as in

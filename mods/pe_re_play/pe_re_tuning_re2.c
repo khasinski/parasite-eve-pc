@@ -16,6 +16,7 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         .exp_scale = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
         .hearing_scale = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
         .ammo_pickup_scale = 1.0f,
+        .ammo_cap_slots = 1,                    /* one RE2 case slot's worth, as RE2 */
         .attack_gap_ticks = 0,
         .boss_headshot_cap_pct = 65,
     },
@@ -32,6 +33,7 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         /* Stage 1 tighter hearing_radius (4000 -> 2000) prevents 1-00/1-03 7-zombie wipes. */
         .hearing_scale = {0.50f, 0.90f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
         .ammo_pickup_scale = 1.0f,
+        .ammo_cap_slots = 2,                    /* two slots' worth: fighting asks for more (inventory doc 7) */
         .attack_gap_ticks = 42,
         .boss_headshot_cap_pct = 65,
         .headshot = {
@@ -52,6 +54,7 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         .exp_scale = {0.25f, 1.5f, 3.5f, 18.0f, 125.0f, 290.0f, 300.0f, 300.0f},
         .hearing_scale = {0.75f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
         .ammo_pickup_scale = 0.80f,
+        .ammo_cap_slots = 1,
         .attack_gap_ticks = 30,
         .boss_headshot_cap_pct = 60,
         .headshot = {

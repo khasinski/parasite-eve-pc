@@ -35,6 +35,21 @@ class Presets(unittest.TestCase):
 
 
 class Cap(unittest.TestCase):
+    def test_sim_cap_matches_the_game(self):
+        # the C side (pe_re_tuning_re2.c ammo_cap_slots, generated Item_max) and the sim must agree
+        import re
+        tuning = pc.TUNING_C.read_text(encoding="utf-8")
+        slots = {m.group(1): int(re.search(r"\.ammo_cap_slots = (\d+)", m.group(2)).group(1))
+                 for m in re.finditer(r'\.preset = "([^"]+)"(.*?)(?=\.preset = "|\Z)', tuning, re.S)}
+        for name, design in d.DESIGNS.items():
+            self.assertEqual(slots[name], design.cap_mult, name)
+        header = (pc.TUNING_C.parent / "pe_re2_decomp.h").read_text(encoding="utf-8")
+        body = re.search(r"#define PE_RE2_ITEM_MAX \{(.*?)\}", header, re.S).group(1)
+        item_max = [int(v) for v in re.findall(r"\d+", body)]
+        ids = {"handgun": 0x14, "shotgun": 0x15, "magnum": 0x16, "grenade": 0x18, "smg": 0x1B, "spark": 0x1C, "bolts": 0x1D}
+        for kind, item in ids.items():
+            self.assertEqual(item_max[item], d.RE2_ITEM_MAX[kind], kind)
+
     def test_pickup_over_the_cap_stays_behind_whole(self):
         ammo, bank = {"handgun": 245}, {}
         self.assertEqual(d.add_ammo(ammo, bank, "handgun", 15, 250), 0)
