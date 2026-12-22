@@ -54,17 +54,24 @@ int Resident_LoadGameplayTables(size_t pack_bytes)
     const char *path = getenv("PE_RESIDENT_TABLES");
     use_gameplay = 0;
     if (!path || !*path) {
+        /* A pack with another item count keeps being read through its own directory. */
+        const ResidentTableDirectory *directory = &g_ResidentDataPack.directory;
+        if ((directory->statGrowth - directory->itemBaseData) / (s32)sizeof(ItemDataRecord) != 255) return 1;
         use_gameplay = ImportGameplayTables(pack_bytes);
         return use_gameplay;
     }
     FILE *file = fopen(path, "rb");
-    if (!file) return 0;
+    if (!file) {
+        fprintf(stderr, "PE_RESIDENT_TABLES: cannot open %s\n", path);
+        return 0;
+    }
     char magic[8];
     int valid = fread(magic, 1, sizeof(magic), file) == sizeof(magic) &&
                 memcmp(magic, "PERES001", sizeof(magic)) == 0 &&
                 fread(&gameplay, 1, sizeof(gameplay), file) == sizeof(gameplay) &&
                 fgetc(file) == EOF && !ferror(file);
     fclose(file);
+    if (!valid) fprintf(stderr, "PE_RESIDENT_TABLES: %s is not a table file made by tools/resident_tables.py\n", path);
     use_gameplay = valid;
     return valid;
 }
