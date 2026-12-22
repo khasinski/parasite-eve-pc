@@ -1416,51 +1416,87 @@ double pe_re_session_walk_speed(const PeReSession *s, const PeReEnemyPlacement *
     return walk_speed(e, pe_re_zombie_mode(e->behaviour & 0x3f, work[PE_RE_MEMBER_ROUTINE0]));
 }
 
-/* Probe only short local routes. The final movement still goes through
- * the ordinary swept slide, floor test and integer clearance checks. */
+/* Whether a body of this radius can walk the straight leg. Samples lie closer together than the
+ * smallest body is wide by enough that a corner can't slip between two of them. The final movement
+ * still goes through the ordinary swept slide, floor test and integer clearance checks. */
 static int clear_leg(const PeRe2RoomCollision *room, int floor, double radius,
                      double x, double z, double tx, double tz) {
-    const int steps = (int)ceil(hypot(tx - x, tz - z) / 180.0);
+    const int steps = (int)ceil(hypot(tx - x, tz - z) / 60.0);
     for (int i = 1; i <= steps; ++i)
         if (pe_imp_re2_blocked_on(room, floor, x + (tx - x) * i / steps,
                                   z + (tz - z) * i / steps, radius)) return 0;
     return 1;
 }
 
-/* A bounded local search for staggered obstacles that cannot be passed
- * with a single sideways detour. No allocation, no cached path across
- * script changes. Return only the first step, checked again by slide. */
-static int corner_heading(const PeRe2RoomCollision *room, int floor, double radius,
-                          double x, double z, double tx, double tz, int direct) {
+#define PE_RE_CHASE_REACH 4000   /* no way round is looked for beyond this */
+
+static int heading_to(double x, double z, double tx, double tz) {
+    return (int)lround(atan2(z - tz, tx - x) * (2048.0 / acos(-1.0))) & 4095;
+}
+
+static void route_add(PeReRoute *r, double x, double z) {
+    r->x[r->count] = (int16_t)lround(fmin(INT16_MAX, fmax(INT16_MIN, x)));
+    r->z[r->count++] = (int16_t)lround(fmin(INT16_MAX, fmax(INT16_MIN, z)));
+}
+
+/* A bounded local search for staggered obstacles that cannot be passed with a single sideways
+ * detour: an 11 by 11 grid of 400-unit steps around the walker. Keeps the corners it must turn at.
+ * A way with more corners than the route holds is taken as far as they go, then looked for again. */
+static int route_corners(const PeRe2RoomCollision *room, int floor, double radius,
+                         double x, double z, double tx, double tz, PeReRoute *r) {
     enum { WIDTH = 11, CELLS = WIDTH * WIDTH, STEP = 400, CENTER = CELLS / 2 };
     static const int dx[] = {1, 0, -1, 0}, dz[] = {0, 1, 0, -1};
-    uint8_t seen[CELLS] = {0}, queue[CELLS], first[CELLS];
-    int tail = 1;
+    uint8_t seen[CELLS] = {0}, queue[CELLS], from[CELLS], path[CELLS];
+    int tail = 1, goal = -1, n = 0;
     seen[CENTER] = 1;
     queue[0] = CENTER;
-    for (int head = 0; head < tail; ++head) {
+    for (int head = 0; head < tail && goal < 0; ++head) {
         const int at = queue[head], col = at % WIDTH, row = at / WIDTH;
         const double ax = x + (col - WIDTH / 2) * STEP, az = z + (row - WIDTH / 2) * STEP;
-        if (head && clear_leg(room, floor, radius, ax, az, tx, tz))
-            return (4096 - first[at] * 1024) & 4095;
+        if (head && clear_leg(room, floor, radius, ax, az, tx, tz)) { goal = at; break; }
         for (int k = 0; k < 4; ++k) {
-            const int c = col + dx[k], r = row + dz[k];
-            if (c < 0 || r < 0 || c >= WIDTH || r >= WIDTH) continue;
-            const int next = r * WIDTH + c;
-            if (seen[next] || !clear_leg(room, floor, radius, ax, az, ax + dx[k] * STEP, az + dz[k] * STEP))
+            const int c = col + dx[k], w = row + dz[k];
+            if (c < 0 || w < 0 || c >= WIDTH || w >= WIDTH) continue;
+            const int next = w * WIDTH + c;
+            /* a way that leaves the pursuit's own reach would be dropped half way */
+            if (seen[next] || hypot(ax + dx[k] * STEP - tx, az + dz[k] * STEP - tz) > PE_RE_CHASE_REACH ||
+                !clear_leg(room, floor, radius, ax, az, ax + dx[k] * STEP, az + dz[k] * STEP))
                 continue;
-            first[next] = head ? first[at] : (uint8_t)k;
+            from[next] = (uint8_t)at;
             seen[next] = 1;
             queue[tail++] = (uint8_t)next;
         }
     }
-    return direct;
+    if (goal < 0) return 0;
+    for (int at = goal; at != CENTER; at = from[at]) path[n++] = (uint8_t)at;   /* goal first */
+    double px = x, pz = z;
+    for (int left = n; left > 0 && r->count < PE_RE_ROUTE_MAX;) {
+        int k = 0;                                          /* the furthest cell in a straight walk */
+        double cx = 0, cz = 0;
+        for (; k < left; ++k) {
+            cx = x + (path[k] % WIDTH - WIDTH / 2) * STEP, cz = z + (path[k] / WIDTH - WIDTH / 2) * STEP;
+            if (k == left - 1 || clear_leg(room, floor, radius, px, pz, cx, cz)) break;
+        }
+        route_add(r, cx, cz);
+        px = cx, pz = cz, left = k;
+    }
+    return 1;
 }
 
-static int chase_heading(const PeRe2RoomCollision *room, int floor, double radius,
-                         double x, double z, double tx, double tz, int direct) {
+static int route_plan(const PeRe2RoomCollision *all, int floor, double radius,
+                      double x, double z, double tx, double tz, PeReRoute *r) {
     const double dx = tx - x, dz = tz - z, d = hypot(dx, dz);
-    if (!room->count || d < 1 || d > 4000 || clear_leg(room, floor, radius, x, z, tx, tz)) return direct;
+    /* A search tests thousands of spots: keep only the walls it can come near (its grid, and the
+     * widest detour round either end). */
+    const double reach = 2000 + radius;
+    PeRe2RoomCollision near_walls, *room = &near_walls;
+    room->count = 0;
+    for (unsigned i = 0; i < all->count; ++i) {
+        const PeRe2Collider *c = &all->entries[i];
+        if (c->x1 >= fmin(x, tx) - reach && c->x0 <= fmax(x, tx) + reach &&
+            c->z1 >= fmin(z, tz) - reach && c->z0 <= fmax(z, tz) + reach) room->entries[room->count++] = *c;
+    }
+    r->count = r->at = 0;
     /* Test both sides in increasing detour length. A solid wall that
      * extends beyond this budget never grants passage or starts combat. */
     for (int offset = 400; offset <= 1600; offset += 400) {
@@ -1471,18 +1507,67 @@ static int chase_heading(const PeRe2RoomCollision *room, int floor, double radiu
                 !clear_leg(room, floor, radius, ax, az, tx + ox, tz + oz) ||
                 !clear_leg(room, floor, radius, tx + ox, tz + oz, tx, tz)) continue;
             /* Aim diagonally when possible, sideways at the near corner. */
-            for (int step = 3; step >= 0; --step) {
-                const double wx = ax + dx * step / 4, wz = az + dz * step / 4;
-                if (clear_leg(room, floor, radius, x, z, wx, wz))
-                    return (int)lround(atan2(z - wz, wx - x) * (2048.0 / acos(-1.0))) & 4095;
-            }
+            int step = 3;
+            while (step && !clear_leg(room, floor, radius, x, z, ax + dx * step / 4, az + dz * step / 4)) --step;
+            route_add(r, ax + dx * step / 4, az + dz * step / 4);
+            route_add(r, tx + ox, tz + oz);
+            return 1;
         }
     }
-    /* Only search near an obstruction. The cheap probes cover open ground. */
-    if (room->count >= 2 && !clear_leg(room, floor, radius, x, z, x + dx * fmin(1, 500 / d),
-                                       z + dz * fmin(1, 500 / d)))
-        return corner_heading(room, floor, radius, x, z, tx, tz, direct);
-    return direct;
+    return route_corners(room, floor, radius, x, z, tx, tz, r);
+}
+
+/* Where a walker heads: straight for its target when the way is clear, else along a way round that it
+ * keeps until it has walked it. Choosing again from each new position made it swing between two ways
+ * round the same desk. The kept way is held to the live collision every tick, so a script's door or
+ * the target's move drops it. `direct` when there is no way. */
+static int chase_heading(PeReSession *s, unsigned slot, const PeRe2RoomCollision *room, int floor, double radius,
+                         double speed, double x, double z, double tx, double tz, int direct) {
+    enum { RETRY = 15 };                                    /* ticks before a failed search runs again */
+    PeReRoute *r = &s->route[slot];
+    if (r->generation != s->run.em_generation[slot] || r->stage != s->stage || r->room != s->room ||
+        r->floor != floor)
+        *r = (PeReRoute){.generation = s->run.em_generation[slot], .stage = (uint8_t)s->stage,
+                         .room = (uint8_t)s->room, .floor = (uint8_t)floor};
+    const double d = hypot(tx - x, tz - z);
+    if (!room->count || d < 1 || d > PE_RE_CHASE_REACH || clear_leg(room, floor, radius, x, z, tx, tz)) {
+        r->count = r->at = r->retry = 0;
+        return direct;
+    }
+    for (int planned = 0;; planned = 1) {
+        if (r->at < r->count && (planned || r->partial ||
+            clear_leg(room, floor, radius, r->x[r->count - 1], r->z[r->count - 1], tx, tz))) {
+            while (r->at + 1 < r->count && clear_leg(room, floor, radius, x, z, r->x[r->at + 1], r->z[r->at + 1]))
+                ++r->at;
+            if (hypot(r->x[r->at] - x, r->z[r->at] - z) <= speed) ++r->at;
+            if (r->at < r->count && (planned || clear_leg(room, floor, radius, x, z, r->x[r->at], r->z[r->at])))
+                return heading_to(x, z, r->x[r->at], r->z[r->at]);
+        }
+        r->count = r->at = 0;
+        if (planned) return direct;
+        if (r->retry) { --r->retry; return direct; }
+        if (!s->route_searches) return direct;              /* this tick's are spent: the next one's */
+        --s->route_searches;
+        if (!route_plan(room, floor, radius, x, z, tx, tz, r)) {
+            r->retry = RETRY;
+            return direct;
+        }
+        r->partial = !clear_leg(room, floor, radius, r->x[r->count - 1], r->z[r->count - 1], tx, tz);
+    }
+}
+
+/* The script's word fields hold whole units: the nearest whole spot that still leaves clearance.
+ * Plain rounding can put a body that grazes a corner inside it, and refusing that step froze the
+ * walker there, since every later tick rounds the same way. */
+static int whole_spot(const PeRe2RoomCollision *room, int level, double radius, double x, double z, int *ix, int *iz) {
+    double best = 4;
+    for (int k = 0; k < 4; ++k) {
+        const double cx = k & 1 ? ceil(x) : floor(x), cz = k & 2 ? ceil(z) : floor(z);
+        const double off = hypot(cx - x, cz - z);
+        if (off >= best || pe_imp_re2_blocked_on(room, (unsigned)level, cx, cz, radius)) continue;
+        best = off, *ix = (int)cx, *iz = (int)cz;
+    }
+    return best < 4;
 }
 
 int pe_re_session_chase(PeReSession *s, const PeRe2RoomCollision *collision,
@@ -1494,6 +1579,7 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
                               PeReEnemyPlacement *enemies, int count, double player_x, double player_z, int floor,
                               unsigned *investigating, double sound_x, double sound_z, double alert_radius) {
     memset(s->enemy_state, 0, sizeof s->enemy_state);
+    s->route_searches = 2;                                  /* a full room doesn't search all in one tick */
     if (!s->game || strcmp(s->game->game, "re2") || !collision) return 0;
     const int street = pe_re2_opening_street(s->stage, s->room);
     unsigned scripted = 0;
@@ -1581,10 +1667,10 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
         *alerted = 1;
         *state = PE_RE_ENEMY_CLOSE;
         const double radius = dog ? 210 : spider ? 420 : ivy ? 340 : licker || enhanced_licker ? 310 : 240;
-        const int heading = chase_heading(collision, floor, radius, e->x, e->z, x, z, target_dir);
+        const double speed = walk_speed(e, mode);
+        const int heading = chase_heading(s, e->slot, collision, floor, radius, speed, e->x, e->z, x, z, target_dir);
         if (heading == target_dir && distance <= (spider ? 1500 : 1200)) continue;
         const int steering = ((heading - e->dir + 2048) & 4095) - 2048;
-        const double speed = walk_speed(e, mode);
         *state = PE_RE_ENEMY_BLOCKED;
         double next_x = e->x, next_z = e->z, ground = -(double)floor * PE_RE2_FLOOR_HEIGHT;
         /* Native walking turns toward a target over successive updates and
@@ -1598,6 +1684,11 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
             work[PE_RE_MEMBER_CDIR_Y] = e->dir = (int16_t)dir;
             moved++;
         }
+        /* On a way round, a slow turner faces its corner first: walking its wide arc took it off the way. */
+        if (turned && s->route[e->slot].count && abs(((heading - dir + 2048) & 4095) - 2048) > 256) {
+            *state = PE_RE_ENEMY_MOVING;
+            continue;
+        }
         if (street && pe_imp_re2_blocked_on(collision, (unsigned)floor, next_x, next_z, radius)) {
             /* The prone street placement can overlap a wall after standing up. */
             if (!pe_re_free_spot(collision, floor, &next_x, &next_z, (int)radius, 900)) continue;
@@ -1607,11 +1698,10 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
                                cos(yaw) * speed, -sin(yaw) * speed, radius);
         }
         if (next_x < INT16_MIN || next_x > INT16_MAX || next_z < INT16_MIN || next_z > INT16_MAX) continue;
-        const int ix = (int)lround(next_x), iz = (int)lround(next_z);
+        int ix, iz;
+        if (!whole_spot(collision, floor, radius, next_x, next_z, &ix, &iz)) continue;
         if (ix == e->x && iz == e->z) continue;
         if (pe_imp_re2_ground(collision, ix, iz, &ground) && pe_re_floor_of((int)lround(ground)) != floor) continue;
-        /* Rounding the position for the script's word fields must still leave clearance. */
-        if (pe_imp_re2_blocked_on(collision, (unsigned)floor, ix, iz, radius)) continue;
         const int move_dir = gradual ? dir :
             (int)lround(atan2(e->z - iz, ix - e->x) * (2048.0 / acos(-1.0))) & 4095;
         work[PE_RE_MEMBER_POS_X] = e->x = (int16_t)ix;

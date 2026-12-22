@@ -926,6 +926,12 @@ if(BUILD_TESTING)
         pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
+    # Pursuit and joining against real collision: furniture, a locked door, floors, a full room (T1-5).
+    pe_feature_test(re-crowd ${PROJECT_SOURCE_DIR}/tests/pe_re_crowd_test.c
+        pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c pe_re_play/pe_re_tuning.c
+        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c pe_re_play/pe_re_sce.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(test-mod-re-crowd PRIVATE host import/core pe_re_play)
     # RE2's effect pool and move routines (pe_re_esp.c, from ESP.C and ESP_R.C) against a made-up effect.
     pe_feature_test(re-esp ${PROJECT_SOURCE_DIR}/tests/pe_re_esp_test.c pe_re_play/pe_re_esp.c)
     target_include_directories(test-mod-re-esp PRIVATE pe_re_play)

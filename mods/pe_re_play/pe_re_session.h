@@ -23,6 +23,17 @@ typedef enum {
     PE_RE_ENEMY_VARIANT, PE_RE_ENEMY_PRONE, PE_RE_ENEMY_CORPSE, PE_RE_ENEMY_FEEDING
 } PeReEnemyState;
 
+/* The way round the furniture a pursuing enemy is walking (pe_re_session_chase). Room units. */
+#define PE_RE_ROUTE_MAX 6
+typedef struct {
+    int16_t x[PE_RE_ROUTE_MAX], z[PE_RE_ROUTE_MAX];
+    uint8_t count, at;                /* its corners, and the one it walks to */
+    uint8_t partial;                  /* more corners than it holds: ends short of the target */
+    uint8_t retry;                    /* ticks before a search that found nothing runs again */
+    uint8_t stage, room, floor;       /* whose it is, with the placement's generation */
+    uint32_t generation;
+} PeReRoute;
+
 typedef struct {
     const char *game;                 /* "re1", "re2", "re3" */
     const char *title;                /* "Resident Evil 2" */
@@ -101,6 +112,8 @@ typedef struct {
     unsigned room_loads;
     PeReScdRun run;                   /* what this room's scripts set up when the player came in */
     PeReEnemyState enemy_state[16];   /* last field update, indexed by room enemy slot */
+    PeReRoute route[16];              /* the same slots; not saved */
+    unsigned route_searches;          /* searches left this update */
     char said[200];                   /* the last thing to tell the player ("" if nothing) */
     PeImpDoor door;                   /* the last door taken (for its transition) */
     int (*talking)(void);             /* a message is up (scripts' wsleeping waits on it); NULL: never */

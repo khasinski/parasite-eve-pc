@@ -14,7 +14,9 @@ If opening pack preparation skips a roster entry or the host rejects a reinforce
 
 Exploration and combat share the same approach timer. Amber brackets can appear before combat. Stepping out of range or breaking the direct route resets the timer. A surviving listener continues toward the shot after victory for its remaining ticks. Escape and room changes clear that investigation.
 
-RE2 ground pursuit checks short detours around furniture within 4,000 units. It probes up to 1,600 units to either side, then applies the usual floor and collision checks to each step. Engagement still requires a clear direct approach. If those detours fail near a barrier, the RE2 movement code searches an 11 by 11 grid in 400-unit steps for a clear approach. It takes only the first step, then checks the live collision map again. Long routes outside the grid remain open.
+RE2 ground pursuit checks short detours around furniture within 4,000 units. It probes up to 1,600 units to either side, then applies the usual floor and collision checks to each step. Engagement still requires a clear direct approach. If those detours fail near a barrier, the RE2 movement code searches an 11 by 11 grid in 400-unit steps for a clear approach. Long routes outside the grid remain open.
+
+A pursuer keeps the way round it chose until it has walked it (`PeReRoute` in `pe_re_session.h`). Every tick that way is checked against the live collision map, so a door closing or Aya moving out of its last leg drops it. Choosing again from each new position made walkers swing between two ways round the same desk. At most two searches run per update, a search that found nothing waits 15 ticks before the next, and the room is walked with whole-unit positions that always keep clearance. On a way round, slow turners face the next corner before stepping. `mod-re-crowd` measures this in 1,350 made-up furniture rooms: 40 walkers never arrived before, 9 now (ways the 400-unit grid misses, and the slowest turners).
 
 Each scripted enemy placement now increments a room-local generation counter. A replacement in the same slot starts with fresh timers and escape history even if its kind and defeat flag match. Camera cuts retain that identity. These counters expire with the room and are separate from save-game defeat flags.
 
@@ -40,7 +42,7 @@ The local code at checkpoint `793160727` already uses proximity. The older battl
 
 | Situation | Current behavior | Proposed improvement |
 | --- | --- | --- |
-| First contact | RE2 sets a 1,400-unit encounter radius, or 1,600 on the opening street. | Keep contact distances. Add a visible warning for a sustained close approach so the player can change course. |
+| First contact | RE2 sets a 1,400-unit encounter radius, or 1,100 on the opening street (it was 1,600 when this was written). | Keep contact distances. Add a visible warning for a sustained close approach so the player can change course. |
 | Opening group | On Aya’s floor, visible enemies can join if within 600 units of a group member and 1,800 of the lead. This can pull in a chain of neighbors. | Measure each enemy’s usable route to Aya. A desk, wall or another zombie should never recruit a group by accident. |
 | Reinforcements | Ordinary queued enemies must be visible and within 600 units of Aya to join. A camera cut can change eligibility. | Apply the same approach and contact rules throughout combat, with a directional warning for threats outside the frame. |
 | Bystanders | The PE1 battle backdrop draws effects, masks and combat marks, then returns before the regular field draw. A foe without a battle actor can drop out of the picture. | Draw every visible nonparticipant through the field renderer during combat. Hand off each body individually when its battle actor is ready. |
