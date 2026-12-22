@@ -30,8 +30,9 @@ extern int g_MenuEquipMode, g_MenuLayoutLocked;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "line %d: %s (tools %d %d, storage %d %d)\n", __LINE__, #c, \
     g_StatBaseTable[0], g_StatBaseTable[1], g_StatBaseTable[2], g_StatBaseTable[3]); return 1; } } while (0)
 
-/* The items this needs, in the resident pack the disc fills (text/tables.c). */
+/* The items and menu widths this needs, in the tables the disc fills (text/tables.c). */
 static void item_table(void) {
+    for (int i = 0; i < 0x41; ++i) g_MenuWidgetGridDescriptors[i].gridWidth = 1;   /* a list divides by it */
     g_ResidentDataPack.directory.itemBaseData = 256;
     g_ResidentDataPack.directory.statGrowth = 256 + 255 * (int)sizeof(ItemDataRecord);
     for (int id = 1; id <= 255; ++id) {
