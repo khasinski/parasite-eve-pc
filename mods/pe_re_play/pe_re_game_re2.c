@@ -216,4 +216,6 @@ const PeReGamePack pe_re_game_pack_re2 = {
     .renumber_old_save = pe_re2_renumber_old_save,
     .tofu_steps = re2_tofu_steps,
     .player_moves = pe_re2_player_moves,
+    .pursuer = pe_re2_pursuer,
+    .list_enemy = pe_re2_list_enemy,
 };

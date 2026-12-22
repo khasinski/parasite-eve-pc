@@ -58,6 +58,10 @@ extern const ReTitleGameDesc pe_re_title_re2;
 /* The asset of RE2's player moves: 0 Leon, 1 Claire, 12 HUNK. 0, or -1 when it doesn't fit. */
 int pe_re2_player_moves(unsigned player, char *out, size_t size);
 
+/* ---- enemies in the field (pe_re_enemies_re2.c) ---- */
+PeReEnemyState pe_re2_pursuer(const PeReSession *s, const PeReEnemyPlacement *e, const int16_t *work, PeRePursuer *out);
+int pe_re2_list_enemy(const PeReSession *s, PeReEnemyPlacement *p, const int16_t *work);
+
 /* ---- rooms ---- */
 /* the music table's rooms (SND.C nroom[]): 142, under PE_RE_BGM_ROOMS_MAX */
 enum { PE_RE2_BGM_ROOMS = 142 };

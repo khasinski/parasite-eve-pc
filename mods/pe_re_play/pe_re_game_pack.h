@@ -92,6 +92,12 @@ typedef struct PeReGamePack {
     const char *(*enemy_archive)(unsigned player);
     int (*boss_kind)(int kind);                    /* a boss: its fight isn't an ordinary encounter */
     int (*decap_kind)(int kind);                   /* a head can be shot off */
+    /* how an enemy walks to the player in the field: PE_RE_ENEMY_SCRIPTED and *out when it does, else why
+     * it stays (PE_RE_ENEMY_FAMILY: not a kind that does). Needs field_chase. */
+    PeReEnemyState (*pursuer)(const PeReSession *s, const PeReEnemyPlacement *e, const int16_t *work, PeRePursuer *out);
+    /* an enemy as the room lists it (work: its script's, or NULL): 0 leaves it out; it may change its
+     * behaviour bits */
+    int (*list_enemy)(const PeReSession *s, PeReEnemyPlacement *p, const int16_t *work);
     /* the room's place in the game's music table (under PE_RE_BGM_ROOMS_MAX), or -1; NULL: rooms have no
      * music of their own a script can change */
     int (*music_room)(unsigned stage, unsigned room);

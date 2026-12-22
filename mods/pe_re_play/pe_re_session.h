@@ -24,6 +24,27 @@ typedef enum {
     PE_RE_ENEMY_VARIANT, PE_RE_ENEMY_PRONE, PE_RE_ENEMY_CORPSE, PE_RE_ENEMY_FEEDING
 } PeReEnemyState;
 
+/* How one of the game's enemies walks to the player in the field (the pack's pursuer, filled for a kind
+ * that does). Distances are the game's units, turns 4096 to the circle. */
+typedef struct PeRePursuer {
+    int mobile;                       /* this placement walks at all (else it stays dormant) */
+    unsigned held;                    /* behaviour bits that keep it where it stands */
+    int zombie_mode;                  /* PeReZombieMode, for the pack's walk_speed */
+    /* noticing: either one that stands until it sees her (idle_notice: ahead within notice_ahead, or after
+     * idle_ticks with her within notice_idle; only while `idle`), or one that notices her within awareness
+     * (more once it has), only ahead beyond arc_only (0: anywhere) */
+    int idle_notice, idle;
+    double notice_ahead, notice_idle;
+    unsigned idle_ticks;
+    double awareness, arc_only;
+    double radius;                    /* its body */
+    double stop_distance;             /* it stops this near her, on a straight way */
+    int gradual;                      /* it turns a step a tick toward its way (else at once) */
+    int turn_near, turn_far;          /* its step within 3000 of her, and beyond */
+    int reaches;                      /* walking into a wall it may reach through it (pe_re_reach.h) */
+    int unstick;                      /* it may stand up inside a wall: freed to the nearest open spot */
+} PeRePursuer;
+
 /* The way round the furniture a pursuing enemy is walking (pe_re_session_chase). Room units. */
 #define PE_RE_ROUTE_MAX 6
 typedef struct {

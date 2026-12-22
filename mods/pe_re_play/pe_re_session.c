@@ -14,7 +14,6 @@
 #include "pe_re_zone.h"
 #include "pe_imp_rdt.h"
 #include "pe_imp_pictures.h"
-#include "re_encounter_rooms.h"
 #include "re_host.h"
 #include "pe_bytes.h"
 
@@ -1459,16 +1458,8 @@ static unsigned enemy_group(const PeReSession *s) {        /* Sce_em_set's flag 
     return s->stage >= 3 || pe_re_flag(&s->progress.flags, PE_RE_FG_STATUS, 6) ? PE_RE_FG_ENEMY + 1 : PE_RE_FG_ENEMY;
 }
 
-/* EM28.C: the first adult G begins dormant and wakes on Sce_free0. Its Type
- * 1 re-entry placement is already awake. Wait for the room's entrance to end. */
-static int adult_g_dormant(const PeReSession *s, const int16_t *work) {
-    if (s->stage != 2 || (s->room != 3 && s->room != 9) || work[PE_RE_MEMBER_TYPE] != 0) return 0;
-    const unsigned entrance = s->room == 3 ? 16 : 10;
-    return !(work[PE_RE_MEMBER_SCE_FREE0] & 1) || pe_re_scd_running(&s->run, entrance) ||
-           pe_re_scd_running(&s->run, entrance + 1);
-}
-
 int pe_re_session_enemies(const PeReSession *s, PeReEnemyPlacement *out, int max) {
+    const PeReGamePack *pack = pe_re_session_pack(s);
     uint32_t size = 0;
     int n = 0;
     if (!s->logic || !s->run.ran) return 0;
@@ -1485,6 +1476,7 @@ int pe_re_session_enemies(const PeReSession *s, PeReEnemyPlacement *out, int max
         p->x = (int16_t)(e[10] | e[11] << 8), p->y = (int16_t)(e[12] | e[13] << 8);
         p->z = (int16_t)(e[14] | e[15] << 8), p->dir = (int16_t)(e[16] | e[17] << 8);
         p->motion = (int16_t)(e[18] | e[19] << 8), p->ctr = (int16_t)(e[20] | e[21] << 8);
+        const int16_t *live = NULL;                         /* its work, while a script runs it */
         if (p->slot < 16 || p->slot == 0xFF) {             /* Em_no 0xFF: the partner's work (1) */
             const int16_t *work = s->run.works[p->slot == 0xFF ? 1 : 2 + p->slot];
             if (work[PE_RE_MEMBER_ID] == p->kind) {
@@ -1492,11 +1484,10 @@ int pe_re_session_enemies(const PeReSession *s, PeReEnemyPlacement *out, int max
                 p->behaviour = (uint16_t)work[PE_RE_MEMBER_TYPE];
                 p->x = work[PE_RE_MEMBER_POS_X], p->y = work[PE_RE_MEMBER_POS_Y], p->z = work[PE_RE_MEMBER_POS_Z];
                 p->dir = work[PE_RE_MEMBER_CDIR_Y], p->floor = (uint8_t)work[PE_RE_MEMBER_NFLOOR];
-                if (p->kind == 0x28 && adult_g_dormant(s, work)) p->behaviour |= 0x4000;
+                live = work;
             }
         }
-        if (pe_re2_g_attached_embryo(s->stage, s->room, p) &&
-            (!s->run.works[2][0] || s->run.works[2][PE_RE_MEMBER_ID] != 0x28 || s->run.em_dead[0])) n--;
+        if (pack && pack->list_enemy && !pack->list_enemy(s, p, live)) n--;   /* the game's own rules */
     }
     return n;
 }
@@ -1674,7 +1665,6 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
     s->route_searches = 2;                                  /* a full room doesn't search all in one tick */
     const PeReGamePack *pack = pe_re_session_pack(s);
     if (!pack || !pack->field_chase || !collision) return 0;
-    const int street = pe_re2_opening_street(s->stage, s->room);
     unsigned scripted = 0;
     for (int i = 0; i < PE_RE_TASKS; i++) {
         const PeReScdTask *task = &s->run.task[i];
@@ -1694,42 +1684,15 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
         }
         PeReEnemyState *state = &s->enemy_state[e->slot];
         int16_t *work = s->run.works[2 + e->slot];
-        const int dog = e->kind == 0x20;
-        const int licker = e->kind == 0x22;
-        const int enhanced_licker = e->kind == 0x24;
-        const int spider = e->kind == 0x25;
-        const int ivy = pe_re2_ivy(e->kind);
-        const int zombie = e->kind >= 0x10 && e->kind < 0x20;
-        const unsigned type = e->behaviour & 0x3f;
-        const PeReZombieMode mode = pe_re_zombie_mode(type, work[PE_RE_MEMBER_ROUTINE0]);
-        *state = PE_RE_ENEMY_FAMILY;
-        if (!pe_re2_ground_pursuit_kind(e->kind)) continue;
-        if (zombie) {
-            if (mode == PE_RE_ZOMBIE_UNSUPPORTED ||
-                (mode == PE_RE_ZOMBIE_SCRIPT && (work[PE_RE_MEMBER_ROUTINE1] < 0 || work[PE_RE_MEMBER_ROUTINE1] > 3))) {
-                *state = PE_RE_ENEMY_VARIANT;
-                continue;
-            }
-            if (mode == PE_RE_ZOMBIE_CORPSE || mode == PE_RE_ZOMBIE_FEEDING || mode == PE_RE_ZOMBIE_PRONE) {
-                *state = mode == PE_RE_ZOMBIE_CORPSE ? PE_RE_ENEMY_CORPSE :
-                         mode == PE_RE_ZOMBIE_FEEDING ? PE_RE_ENEMY_FEEDING : PE_RE_ENEMY_PRONE;
-                continue;
-            }
-        }
-        *state = PE_RE_ENEMY_SCRIPTED;
+        PeRePursuer how = {0};
+        *state = pack->pursuer ? pack->pursuer(s, e, work, &how) : PE_RE_ENEMY_FAMILY;
+        if (*state != PE_RE_ENEMY_SCRIPTED) continue;      /* not one that walks to her, and why */
         if (s->run.camera_lock || (scripted & (1u << e->slot)) ||
             work[PE_RE_MEMBER_ROUTINE0] == 8 || s->run.scene[e->slot].active || s->run.em_reach[e->slot] ||
             s->run.enemy_dest[e->slot].owned || s->run.actor_stopped[2 + e->slot]) continue;
         /* The field does not require a persistent battle defeat flag. */
-        const int mobile = dog ? type <= 2 || type == 4 || type == 6 || type == 9 :
-                           licker ? type == 0 || type == 0x10 || type == 0x11 || type == 0x13 :
-                           enhanced_licker ? (type & 0xf) == 0 :
-                           spider ? (type & 0xf) == 0 :
-                           ivy ? (type & 0xf) <= 3 :
-                           mode == PE_RE_ZOMBIE_IDLE || mode == PE_RE_ZOMBIE_PURSUIT || mode == PE_RE_ZOMBIE_CRAWL;
-        const unsigned held = zombie ? (street ? 0x8000 : 0xc000) : 0xe000;
         *state = PE_RE_ENEMY_DORMANT;
-        if (!mobile || (e->behaviour & held) ||
+        if (!how.mobile || (e->behaviour & how.held) ||
             !work[0] || work[PE_RE_MEMBER_ID] != e->kind) continue;
         *state = PE_RE_ENEMY_FLOOR;
         if (e->floor != floor || pe_re_floor_of(e->y) != floor) continue;
@@ -1739,37 +1702,33 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
         const int turn = ((target_dir - e->dir + 2048) & 4095) - 2048;
         uint8_t *alerted = &s->run.em_alerted[e->slot];
         *state = PE_RE_ENEMY_RANGE;
-        if (zombie) {
-            /* EM10: type 6 starts in pursuit. Standing type 0 notices a
-             * player in its forward arc or starts after its idle check. */
+        if (how.idle_notice) {
+            /* one that stands until it sees her ahead, or has stood long enough with her near */
             uint16_t *idle = &s->run.em_idle_ticks[e->slot];
             if (*idle < UINT16_MAX) ++*idle;
-            if (!*alerted && mode == PE_RE_ZOMBIE_IDLE && !(distance < 5000 && abs(turn) < 1024) &&
-                !(*idle >= 300 && distance < 7500)) continue;
+            if (!*alerted && how.idle && !(distance < how.notice_ahead && abs(turn) < 1024) &&
+                !(*idle >= how.idle_ticks && distance < how.notice_idle)) continue;
         } else {
-            const double awareness = dog ? 5200 : spider ? 8000 : enhanced_licker ? 3000 : ivy ? 4200 : 3900;
-            /* Standard ground variants acquire a target through presentation
-             * cues. The field has no RE2 room sound flags, so use a close
-             * forward arc for enhanced Lickers and Ivy. */
-            if ((enhanced_licker || ivy || spider) && !*alerted && distance > 1600 && abs(turn) >= 1024) continue;
-            if (distance > awareness + (*alerted ? 1200 : 0)) {
+            /* within how.arc_only it notices her anywhere; beyond it only ahead (a forward arc) */
+            if (how.arc_only > 0 && !*alerted && distance > how.arc_only && abs(turn) >= 1024) continue;
+            if (distance > how.awareness + (*alerted ? 1200 : 0)) {
                 *alerted = 0;
                 continue;
             }
         }
         *alerted = 1;
         *state = PE_RE_ENEMY_CLOSE;
-        const double radius = dog ? 210 : spider ? 420 : ivy ? 340 : licker || enhanced_licker ? 310 : 240;
-        const double speed = pack->walk_speed ? pack->walk_speed(e, (int)mode) : 0;
+        const double radius = how.radius;
+        const double speed = pack->walk_speed ? pack->walk_speed(e, how.zombie_mode) : 0;
         const int heading = chase_heading(s, e->slot, collision, floor, radius, speed, e->x, e->z, x, z, target_dir);
-        if (heading == target_dir && distance <= (spider ? 1500 : 1200)) continue;
+        if (heading == target_dir && distance <= how.stop_distance) continue;
         const int steering = ((heading - e->dir + 2048) & 4095) - 2048;
         *state = PE_RE_ENEMY_BLOCKED;
         double next_x = e->x, next_z = e->z, ground = -(double)floor * PE_RE2_FLOOR_HEIGHT;
         /* Native walking turns toward a target over successive updates and
          * applies movement along the actor's forward axis. */
-        const int gradual = zombie || enhanced_licker || ivy || spider;
-        const int turn_step = spider ? 48 : ivy ? 6 : distance < 3000 ? 24 : 8;
+        const int gradual = how.gradual;
+        const int turn_step = distance < 3000 ? how.turn_near : how.turn_far;
         const int dir = gradual ? (e->dir + (steering < -turn_step ? -turn_step :
                                              steering > turn_step ? turn_step : steering)) & 4095 : heading;
         const int turned = gradual && dir != e->dir;
@@ -1782,7 +1741,7 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
             *state = PE_RE_ENEMY_MOVING;
             continue;
         }
-        if (street && pe_imp_re2_blocked_on(collision, (unsigned)floor, next_x, next_z, radius)) {
+        if (how.unstick && pe_imp_re2_blocked_on(collision, (unsigned)floor, next_x, next_z, radius)) {
             /* The prone street placement can overlap a wall after standing up. */
             if (!pe_re_free_spot(collision, floor, &next_x, &next_z, (int)radius, 900)) continue;
         } else {
@@ -1792,7 +1751,7 @@ int pe_re_session_chase_field(PeReSession *s, const PeRe2RoomCollision *collisio
                                cos(yaw) * speed, -sin(yaw) * speed, radius);
             /* EM10: walking into a wall (Sca_info bit 0) where the scene has it reach (Sce_free0 0xC000),
              * it reaches through (the stand-in's window reach, pe_re_reach.h) */
-            const PeReWindowReachRule *reach = zombie ? pe_re_window_reach(pe_re_reach_rules(s->game->game), e->kind) : NULL;
+            const PeReWindowReachRule *reach = how.reaches ? pe_re_window_reach(pe_re_reach_rules(s->game->game), e->kind) : NULL;
             if (reach && ((uint16_t)work[PE_RE_MEMBER_SCE_FREE0] & reach->when) &&
                 (fabs(next_x - want_x) > 0.5 || fabs(next_z - want_z) > 0.5)) {
                 s->run.em_reach[e->slot] = 1;
