@@ -110,6 +110,7 @@ void Menu_PlayMoveSound(void) {}
 int Menu_GetBattleEquipMode(void) { return 0; }
 int pe_game_loaded(void) { return 1; }
 int pe_catw_enabled(void) { return 1; }
+int pe_cat_enabled(void) { return 1; }
 static unsigned junk=100,price=10;
 uint32_t pe_catw_junk(void) { return junk; }
 static ItemDataRecord records[2]={{.iconId=1,.itemId=0x45,.kind=1,.tailCount=10,.tailData={2,9}},

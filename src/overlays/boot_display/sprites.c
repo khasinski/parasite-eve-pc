@@ -10,7 +10,7 @@ void BootDisplay_InitDisplayResources(void) {
     TimFile *resource;
     s32 offset;
 
-    s64 workspace=((s64)g_MainAssetLbaTbl[0]-g_BootDisplayDataLbaTbl)*2048;
+    s64 workspace=BootDisplay_WorkspaceOffset();
     if(!g_CdLoadAreaBase || workspace<0 ||
        workspace+0x54000+2*BOOT_DISPLAY_SPRITE_CAPACITY*sizeof(BootDisplaySpritePacket)+32*sizeof(RenderNativeTag)>BOOT_DISPLAY_WORK_SIZE){
         g_BootDisplayState=g_BootDisplayDone=-1;return;
@@ -42,12 +42,12 @@ void BootDisplay_InitDisplayResources(void) {
     g_BootDisplayClut = GetClut(g_BootDisplayFontClutRect->x, g_BootDisplayFontClutRect->y);
     DecDCTReset(0);
     offset = 0x43000;
-    MdecDiag_ExpandDecoderTable(g_CdLoadAreaBase + (((g_MainAssetLbaTbl[0] - g_BootDisplayDataLbaTbl) * 2048) + offset));
+    MdecDiag_ExpandDecoderTable(g_CdLoadAreaBase + (workspace + offset));
     SetDispMask(1);
 }
 
 void BootDisplay_SelectFrameBuffers(void) {
-    s64 offset=((s64)g_MainAssetLbaTbl[0]-g_BootDisplayDataLbaTbl)*2048;
+    s64 offset=BootDisplay_WorkspaceOffset();
     size_t bytes=BOOT_DISPLAY_SPRITE_CAPACITY*sizeof(BootDisplaySpritePacket);
     if(!g_CdLoadAreaBase || (unsigned)g_ActiveDrawSlot>=2 || offset<0 ||
        offset+0x54000+2*bytes+32*sizeof(RenderNativeTag)>BOOT_DISPLAY_WORK_SIZE){
@@ -124,7 +124,7 @@ void BootDisplay_StepImageSprite(void) {
         DecDCTvlcSize2(words >> 2);
         startOffset = 0x38800;
         endOffset = 0x43000;
-        offset = (g_MainAssetLbaTbl[0] - g_BootDisplayDataLbaTbl) * 2048;
+        offset = BootDisplay_WorkspaceOffset();
         base = (char *)g_CdLoadAreaBase;
         startOffset += offset;
         int result=DecDCTvlc2(g_BootDisplayCreditImages[imageIndex], base+startOffset, base+offset+endOffset);
@@ -134,7 +134,7 @@ void BootDisplay_StepImageSprite(void) {
     }
     case 1: {
         s32 offset;
-        offset = (g_MainAssetLbaTbl[0] - g_BootDisplayDataLbaTbl) * 2048;
+        offset = BootDisplay_WorkspaceOffset();
         int result=DecDCTvlc2(0,0,g_CdLoadAreaBase+offset+0x43000);
         if(result<0){g_BootDisplayState=g_BootDisplayDone=-1;break;}
         if (result == 0) {
@@ -145,7 +145,7 @@ void BootDisplay_StepImageSprite(void) {
     }
     case 2: {
         s32 offset;
-        offset = (g_MainAssetLbaTbl[0] - g_BootDisplayDataLbaTbl) * 2048;
+        offset = BootDisplay_WorkspaceOffset();
         g_BootDisplayTransferCursor = (char *)g_CdLoadAreaBase + offset;
         DecDCTin(g_CdLoadAreaBase + (offset + 0x38800), 0);
         DecDCTout(g_BootDisplayTransferCursor, 0x2800);

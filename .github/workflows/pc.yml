@@ -79,7 +79,7 @@ jobs:
           cmake -S . -B build -G Ninja -DBUILD_TESTING=ON -DPE_MODS=ON -DPE_DESKTOP_MOD_DOWNLOADS=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DPE_EXTRA_MODS=pe_assists;pe_bp;pe_challenges;pe_hello"
           cmake --build build --parallel 4
           ./build/parasite-eve-pc --help
-          ctest --test-dir build --output-on-failure --no-tests=error -R "^(host-settings|original-game-save-safety|mod-settings-save-safety|mod-save-records|mod-crash-save-tail|mod-preserve-save-tail|mod-inventory|mod-skin-bounds|mod-challenge-start)$"
+          ctest --test-dir build --output-on-failure --no-tests=error -R "^(host-settings|original-game-save-safety|mod-settings-save-safety|mod-save-records|mod-crash-save-tail|mod-preserve-save-tail|mod-inventory|mod-tune-up|mod-skin-bounds|mod-challenge-start)$"
 
   linux:
     name: linux-${{ matrix.arch }}
@@ -119,7 +119,7 @@ jobs:
           cmake --build build --parallel 4
           ./build/parasite-eve-pc --help
           ctest --test-dir build --output-on-failure --no-tests=error --output-junit linux-source-only.xml -R '^(original-game-(actor-distance|akao-layout|math|gte|gte-pgxp-ownership|cd-media|animation|transforms|projection|hierarchy|input-rules|pools|nodes|queue|expression|contact|movement|movie-audio-lock-order|spu-(mix-headroom|pitch-modulation|noise|live-adsr|register-serialization|hardware-reference))|host-settings|vsync-display-selection|hd-mod-download-safety|original-game-save-safety|mod-settings-save-safety|pe-mod-frequency)$'
-          ctest --test-dir build --output-on-failure --no-tests=error -R "^(text-render|host-mouse-input|mod-lang-many-letters|original-m273-landing-cycle|original-callback-allocation-failure|original-m273-effect-pointers|original-menu-call-abi|original-game-pulled-sprite|host-crash-report|mod-crash-save-tail|mod-preserve-save-tail|mod-save-records|mod-save-registration-bounds|mod-rebalance-(vanilla|saved-vanilla|scoped|poison)|mod-atb|mod-combine|mod-panacea-off|mod-pe-(vanilla|saved-vanilla|cost|actor)|mod-inventory|mod-inventory-menu)$"
+          ctest --test-dir build --output-on-failure --no-tests=error -R "^(text-render|host-mouse-input|mod-lang-many-letters|original-m273-landing-cycle|original-callback-allocation-failure|original-m273-effect-pointers|original-menu-call-abi|original-game-pulled-sprite|host-crash-report|mod-crash-save-tail|mod-preserve-save-tail|mod-save-records|mod-save-registration-bounds|mod-rebalance-(vanilla|saved-vanilla|scoped|poison)|mod-atb|mod-combine|mod-panacea-off|mod-pe-(vanilla|saved-vanilla|cost|actor)|mod-inventory|mod-tune-up|mod-inventory-menu|mod-chrysler-elevator)$"
           ctest --test-dir build --output-on-failure --no-tests=error --output-junit mod-features.xml -R "^mod-(loot|debug-control|wayne-handin|junk-counter|armor-effect-display|catalog-rules|catalog-menu|requisition|smoke|fonts|skin-bounds|collection|model|present|stage|lang-pack|lang-bundle|lang-names|lang-font|lang-selection)$"
           python3 - <<'PYTEST'
           import xml.etree.ElementTree as E
@@ -296,7 +296,7 @@ jobs:
         run: |
           ./build/parasite-eve-pc.exe --help
           ctest --test-dir build --output-on-failure --no-tests=error --output-junit windows-source-only.xml -R '^(original-game-(actor-distance|akao-layout|math|gte|gte-pgxp-ownership|cd-media|animation|transforms|projection|hierarchy|input-rules|pools|nodes|queue|expression|contact|movement|movie-audio-lock-order|spu-(mix-headroom|pitch-modulation|noise|live-adsr|register-serialization|hardware-reference))|host-settings|vsync-display-selection|hd-mod-download-safety|original-game-save-safety|mod-settings-save-safety|pe-mod-frequency)$'
-          ctest --test-dir build --output-on-failure --no-tests=error -R "^(text-render|host-mouse-input|mod-lang-many-letters|original-m273-landing-cycle|original-callback-allocation-failure|original-m273-effect-pointers|original-menu-call-abi|original-game-pulled-sprite|host-crash-report|mod-crash-save-tail|mod-preserve-save-tail|mod-save-records|mod-save-registration-bounds|mod-rebalance-(vanilla|saved-vanilla|scoped|poison)|mod-atb|mod-combine|mod-panacea-off|mod-pe-(vanilla|saved-vanilla|cost|actor)|mod-inventory|mod-inventory-menu)$"
+          ctest --test-dir build --output-on-failure --no-tests=error -R "^(text-render|host-mouse-input|mod-lang-many-letters|original-m273-landing-cycle|original-callback-allocation-failure|original-m273-effect-pointers|original-menu-call-abi|original-game-pulled-sprite|host-crash-report|mod-crash-save-tail|mod-preserve-save-tail|mod-save-records|mod-save-registration-bounds|mod-rebalance-(vanilla|saved-vanilla|scoped|poison)|mod-atb|mod-combine|mod-panacea-off|mod-pe-(vanilla|saved-vanilla|cost|actor)|mod-inventory|mod-tune-up|mod-inventory-menu|mod-chrysler-elevator)$"
           ctest --test-dir build --output-on-failure --no-tests=error --output-junit mod-features.xml -R "^mod-(loot|debug-control|wayne-handin|junk-counter|armor-effect-display|catalog-rules|catalog-menu|requisition|smoke|fonts|skin-bounds|collection|model|present|stage|lang-pack|lang-bundle|lang-names|lang-font|lang-selection)$"
       - name: Run save, phone, adapter and Android host regressions on Windows
         run: |
@@ -310,7 +310,7 @@ jobs:
         env:
           SDL_GPU_DRIVER: direct3d12
         run: |
-          ctest --test-dir build --output-on-failure --no-tests=error -R '^original-gpu-(native-(attributes|coverage)|descriptor-batches|frame-interpolation|untextured-interpolation|hd-(coverage|reference|extension)|resource-(upload|readback|reset|resize|swapchain-resize))$'
+          ctest --test-dir build --output-on-failure --no-tests=error -R '^original-gpu-(native-(attributes|coverage)|descriptor-batches|frame-interpolation|untextured-interpolation|hd-(coverage|reference|extension)|movie-frames|resource-(upload|readback|reset|resize|swapchain-resize))$'
           ctest --test-dir build --no-tests=error -V -R '^original-gpu-resource-pacing$'
       - name: Require all selected source-only cases to execute
         shell: pwsh

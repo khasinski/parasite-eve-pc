@@ -86,6 +86,7 @@
 #include "actor_animation/test_combat_media_and_spu.inc"
 #include "actor_animation/test_native_replays.inc"
 #include "actor_animation/test_hospital_and_chrysler.inc"
+#include "actor_animation/test_room_archive.inc"
 
 extern int RoomM273_GrabPlacementFanEmitter(int, void *, intptr_t);
 extern int RoomM273_HandGlowEmitter(int, void *, intptr_t);

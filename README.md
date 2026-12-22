@@ -57,6 +57,8 @@ For smoother motion, enable **Escape → Graphics → Gameplay display → 60 Hz
 
 **Escape → Graphics → VSync** offers Auto, On and Off. Auto synchronizes near 60 Hz and uses a frame limiter on other displays; On prevents tearing at any refresh rate. Game speed stays the same.
 
+**Escape → Graphics → Skip intro** (off by default) starts the game at the title screen, without the publisher logo and the opening movie. The movie still plays when the title is left idle.
+
 For text, **F1 → Font** offers Original, Pixel Sans, Departure Mono and Plain Sans. The separate [Translator](localization/translator/README.md) can create and edit language packs.
 
 If the game crashes, it saves a report and shows where to find it. Attach that file when reporting the problem on Discord.
@@ -117,3 +119,15 @@ Cross-compilation support for the open-source PS5 payload SDK (`-DPE_PS5_GAME=ON
 
 For development details, see [code organization](docs/CODE_ORGANIZATION.md).
 [Parasite Eve Lighting Lab](tools/lighting-editor/README.md) is a separate desktop tool for experimenting with room lighting. Download it from [Releases](https://github.com/khasinski/parasite-eve-pc/releases). Lighting profiles are not yet used in the game.
+
+### Editing resident gameplay tables
+
+Export the item records, seven stat growth curves, level stats, cumulative experience and parasite spell definitions from your own disc. Use the same disc version you plan to play.
+
+```sh
+python3 tools/resident_tables.py export "/path/to/disc1.cue" gameplay.json
+# Edit the named fields in gameplay.json, then compile the tables.
+python3 tools/resident_tables.py compile gameplay.json gameplay.dat
+```
+
+Set `PE_RESIDENT_TABLES` to the absolute path of `gameplay.dat` when launching the game. Unset it to use the disc tables again. Array positions preserve the item, level and spell indices used by the game.

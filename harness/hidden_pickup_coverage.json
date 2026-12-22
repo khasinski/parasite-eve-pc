@@ -11,8 +11,8 @@
       "item": null,
       "pre_vars": [
         [
-          11,
-          16,
+          25,
+          8192,
           "set"
         ],
         [
@@ -24,8 +24,8 @@
     },
     "collection_word": 24,
     "collection_mask": 16384,
-    "require_word": 11,
-    "require_mask": 16,
+    "require_word": 25,
+    "require_mask": 8192,
     "anchor": [
       -192,
       -80,

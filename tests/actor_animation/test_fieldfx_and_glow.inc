@@ -72,7 +72,7 @@ static int original_display_start(void)
         if((u8 *)D_800B0E38.other_buffers[2]!=(u8 *)D_800B0E38.other_buffers[1]+glyph_bytes ||
            g_RenderScratchBufferBase[0]!=(u8 *)D_800B0E38.other_buffers[2]+glyph_bytes ||
            g_RenderAnimBufferBase[1]!=g_RenderAnimBufferBase[0]+RENDER_ANIM_BUFFER_BYTES ||
-           (u8 *)g_GameState.scene_process_slots!=g_RenderAnimBufferBase[1]+RENDER_ANIM_BUFFER_BYTES)return 0;
+           g_GameState.scene_process_slots!=&g_SceneProcessSlots)return 0;
         RenderBufferPrefix display_layout=D_800B0E38;
         Boot_InitMemoryLayout();
         if(memcmp(&display_layout,&D_800B0E38,sizeof(display_layout)))return 0;

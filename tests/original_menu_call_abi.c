@@ -114,6 +114,7 @@ int Draw_LookupGlyphMetrics(int glyph) {
     assert((unsigned)glyph<441);return ((5+glyph%5)<<4)|(glyph%3);
 }
 void Inv_BoundsCheckAssertStub(int code,...) { (void)code;assert(!"Unexpected text cursor/packet overflow"); }
+int pe_host_init(const PeHookInit *init) { (void)init;return 0; }
 int pe_hook_dispatch(int id,void *ctx) {
     if(id!=PE_HOOK_TEXT_GLYPH || !extended_provider)return 0;
     PeHookTextGlyph *g=ctx;unsigned index;

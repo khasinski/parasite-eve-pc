@@ -1,4 +1,5 @@
 #include "common.h"
+#include "pe_hooks.h"
 #include "pe1/script_expression.h"
 #include "pe1/fixed_point.h"
 #include "pe1/battle_runtime.h"
@@ -114,6 +115,11 @@ int Script_GetEntityVec3(int **args) {
     }
     return 1;
 }
+/* The pad bits a script's poll reads; a mod may answer the poll itself. */
+static u32 script_pad_state(int mode, u32 mask, u32 state) {
+    PeHookScriptPad pad = {mode, mask, state};
+    return PE_HOOK(PE_HOOK_SCRIPT_PAD, &pad) ? pad.state : state;
+}
 int Script_DispatchCmd(int **args) {
     int mode;
 
@@ -122,8 +128,8 @@ int Script_DispatchCmd(int **args) {
     case 0: {
         u32 mask;
         u32 state;
-        state = g_FieldPadBits;
         mask = *args[1];
+        state = script_pad_state(mode, mask, g_FieldPadBits);
         if ((state & mask) == mask) {
             *args[2] = 1;
         } else {
@@ -134,8 +140,8 @@ int Script_DispatchCmd(int **args) {
     case 1: {
         u32 mask;
         u32 state;
-        state = g_FieldPadPressed;
         mask = *args[1];
+        state = script_pad_state(mode, mask, g_FieldPadPressed);
         if ((state & mask) == mask) {
             *args[2] = 1;
         } else {
@@ -146,8 +152,8 @@ int Script_DispatchCmd(int **args) {
     case 2: {
         u32 mask;
         u32 state;
-        state = g_FieldPadReleased;
         mask = *args[1];
+        state = script_pad_state(mode, mask, g_FieldPadReleased);
         if ((state & mask) == mask) {
             *args[2] = 1;
         } else {

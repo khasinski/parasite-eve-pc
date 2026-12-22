@@ -1,4 +1,5 @@
 #include "common.h"
+#include "pe_hooks.h"
 #include "pe1/battle_cmd.h"
 #include "pe1/battle_modifiers.h"
 #include "pe1/draw_state.h"
@@ -251,6 +252,7 @@ int Menu_StepInventoryCategory(MenuWidgetNode *node, unsigned int flags)
                 g_StatBaseTable[3] = 0;
                 g_StatBaseTable[2] = 0;
             }
+            PE_HOOK(PE_HOOK_TUNE_UP_COUNTS, NULL);
             Menu_StepInventoryRoot(0x33E, -1, -1);
             Menu_PlayConfirmSound();
             break;

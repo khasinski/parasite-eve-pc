@@ -24,6 +24,8 @@ public class GameActivity extends SDLActivity {
         final android.graphics.RectF settings = new android.graphics.RectF();
         int stick = -1, status, held, triggers;
         float cx, cy, radius, unit, axisX, axisY;
+        // With a physical controller Settings appears only after a touch, until the controller is used again.
+        boolean settingsHidden;
         TouchControls() { super(GameActivity.this); setFocusable(false); for(int i=0;i<buttons.length;i++)buttons[i]=new android.graphics.RectF(); }
         void clear() {
             fingers.clear(); settingsFingers.clear(); stick=-1; held=triggers=0; axisX=axisY=0;
@@ -33,9 +35,10 @@ public class GameActivity extends SDLActivity {
         @Override protected void onDetachedFromWindow() { removeCallbacks(this); clear(); super.onDetachedFromWindow(); }
         @Override public void run() {
             int next=nativeTouchStatus();
-            if(next!=status){status=next;clear();}
+            if(next!=status){status=next;settingsHidden=status==2;clear();}
             invalidate(); postDelayed(this,250);
         }
+        void controllerUsed() { if(status==2 && !settingsHidden){settingsHidden=true;invalidate();} }
         void layoutControls() {
             float density=getResources().getDisplayMetrics().density;
             unit=Math.max(40*density,Math.min(64*density,Math.min(getWidth(),getHeight())*.16f));
@@ -69,7 +72,7 @@ public class GameActivity extends SDLActivity {
         boolean stickArea(float x,float y){float dx=x-cx,dy=y-cy;return dx*dx+dy*dy<radius*radius*1.25f;}
         boolean controlArea(float x,float y){
             if(status==0)return false;
-            if(settings.contains(x,y))return true;
+            if(!settingsHidden && settings.contains(x,y))return true;
             if(status!=1)return false;
             if(stickArea(x,y))return true;
             for(android.graphics.RectF b:buttons)if(b.contains(x,y))return true;
@@ -93,7 +96,10 @@ public class GameActivity extends SDLActivity {
         @Override public boolean onTouchEvent(android.view.MotionEvent event){
             layoutControls();int action=event.getActionMasked(),at=event.getActionIndex();
             if(action==android.view.MotionEvent.ACTION_CANCEL){clear();return true;}
-            if(action==android.view.MotionEvent.ACTION_DOWN && !controlArea(event.getX(),event.getY()))return false;
+            if(action==android.view.MotionEvent.ACTION_DOWN && !controlArea(event.getX(),event.getY())){
+                if(settingsHidden){settingsHidden=false;invalidate();}
+                return false; // The game still gets this touch.
+            }
             if(action==android.view.MotionEvent.ACTION_DOWN || action==android.view.MotionEvent.ACTION_POINTER_DOWN){
                 int id=event.getPointerId(at);float x=event.getX(at),y=event.getY(at);
                 if(controlArea(x,y)){fingers.put(id,new android.graphics.PointF(x,y));if(settings.contains(x,y))settingsFingers.add(id);if(status==1 && stick<0 && stickArea(x,y))stick=id;}
@@ -119,7 +125,7 @@ public class GameActivity extends SDLActivity {
         }
         @Override protected void onDraw(android.graphics.Canvas canvas){
             layoutControls();if(status==0)return;
-            button(canvas,settings,"Settings",false);
+            if(!settingsHidden)button(canvas,settings,"Settings",false);
             if(status!=1)return;
             paint.setColor(0x40303038);canvas.drawCircle(cx,cy,radius,paint);
             paint.setColor(0x90708090);canvas.drawCircle(cx+axisX*radius*.7f,cy+axisY*radius*.7f,radius*.34f,paint);
@@ -173,7 +179,24 @@ public class GameActivity extends SDLActivity {
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::finish);
     }
     @Override public void onBackPressed() { finish(); }
+    private static boolean fromController(android.view.InputEvent event) {
+        return event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD) ||
+            event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK);
+    }
+    private static final int[] CONTROLLER_AXES = {
+        android.view.MotionEvent.AXIS_X, android.view.MotionEvent.AXIS_Y,
+        android.view.MotionEvent.AXIS_Z, android.view.MotionEvent.AXIS_RZ,
+        android.view.MotionEvent.AXIS_HAT_X, android.view.MotionEvent.AXIS_HAT_Y,
+        android.view.MotionEvent.AXIS_LTRIGGER, android.view.MotionEvent.AXIS_RTRIGGER,
+        android.view.MotionEvent.AXIS_BRAKE, android.view.MotionEvent.AXIS_GAS};
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent event) {
+        if (touchControls != null && fromController(event))
+            for (int axis : CONTROLLER_AXES) // Not a drifting stick.
+                if (Math.abs(event.getAxisValue(axis)) >= .5f) { touchControls.controllerUsed(); break; }
+        return super.dispatchGenericMotionEvent(event);
+    }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (touchControls != null && fromController(event)) touchControls.controllerUsed();
         // SDL consumes keyboard Back as a key event before Activity navigation.
         // Leave controller input with SDL; system/keyboard Back closes the game.
         if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK &&

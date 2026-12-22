@@ -17,12 +17,17 @@ int g_InvBonusSlotCount;
 s16 *g_InvActiveListOverride;
 int g_InvOverrideSlotLimit;
 s32 g_InvSavedSelectionFromStorage[2], g_InvSavedSelectionIndex[2];
+static PeHookFn tool_transfer_hook;
 int pe_service_publish(const char *n,int v,const void *a,const char *m){(void)n;(void)v;(void)a;(void)m;return 0;}
 int pe_save_register(const PeSaveRecord *b){(void)b;return 0;}
 int pe_menu_register_int(const char *p,const char *l,const char *d,int *v,int lo,int hi,int step){(void)p;(void)l;(void)d;(void)v;(void)lo;(void)hi;(void)step;return 0;}
 void pe_catalog_pages_register(void){}
 void pe_mod_log(const char *m,const char *fmt,...){(void)m;(void)fmt;}
-int pe_hook_add(int id,PeHookFn fn,void *u,int p,const char *m){(void)id;(void)fn;(void)u;(void)p;(void)m;return 0;}
+int pe_hook_add(int id,PeHookFn fn,void *u,int p,const char *m){
+    (void)u;(void)p;(void)m;
+    if(id==PE_HOOK_TOOL_TRANSFER) tool_transfer_hook=fn;
+    return 0;
+}
 static unsigned junk=1000;
 static int enabled=1;
 int pe_game_loaded(void) { return 1; }
@@ -134,6 +139,98 @@ int main(void) {
     assert(!pe_rebuild_index(0,msg,sizeof msg));
     assert(junk==balance && cat->rebuild_count==1 && !g_AyaSaveState.inventory_items[3]);
     assert(!memcmp(&saved,rebuilt,sizeof saved));
-    puts("Catalog: dry run, groups, premium Tools, Bag protection, disabled parity and rebuild passed");
+
+    /* Issue #366: Learn mods in Mod Catalog on Tool / Super Tool transfer (Super Tool default). */
+    pe_dismantle_register("pe_catalog");
+    assert(tool_transfer_hook != NULL);
+    assert(*pe_dismantle_learn_on_tool() == PE_TOOL_LEARN_SUPER_TOOL);
+    cat->bits[0] = 0; cat->bits[1] = 0; cat->rebuild_count = 0;
+    /* Donor gun in bag slot 0 (ROF 5 = 0x23, Heat = 0x09), Dest gun in bag slot 1 (ROF 2 = 0x21). */
+    g_InventoryRuntime.equipment[0] = (ItemDataRecord){.iconId=1,.itemId=0x45,.kind=1,.tailCount=2,.tailCapacity=2,.tailData={0x23,0x09}};
+    g_InventoryRuntime.equipment[1] = (ItemDataRecord){.iconId=1,.itemId=0x45,.kind=1,.tailCount=2,.tailCapacity=2,.tailData={0x21,0}};
+    g_AyaSaveState.inventory_items[0] = 0x100;
+    g_AyaSaveState.inventory_items[1] = 0x101;
+    g_InvSavedSelectionFromStorage[0] = 0; g_InvSavedSelectionIndex[0] = 0;
+    g_InvSavedSelectionFromStorage[1] = 0; g_InvSavedSelectionIndex[1] = 1;
+    /* 1. Default (Super Tool only): Super Tool (flags=1) moving ROF 5 onto ROF 2 learns both
+     *    ROF 5 (moved) and ROF 2 (overwritten), without salvaging donor or paying Junk. */
+    balance = junk;
+    PeHookToolTransfer tx = {.selection=0, .modifier=0, .flags=1, .cost=1};
+    tool_transfer_hook(&tx, NULL);
+    assert(pe_catalog_is_unlocked(0, 3) && pe_catalog_is_unlocked(0, 1) && !pe_catalog_is_unlocked(0, 9));
+    assert(junk == balance && cat->rebuild_count == 0);
+    /* 2. Full destination (no free slot, no matching group): transfer cannot fit -> must NOT learn Heat (9). */
+    g_InventoryRuntime.equipment[1].tailData[1] = 0x0A; /* Frost (ungrouped) fills last slot */
+    tx = (PeHookToolTransfer){.selection=0, .modifier=1, .flags=1, .cost=1};
+    tool_transfer_hook(&tx, NULL);
+    assert(!pe_catalog_is_unlocked(0, 9));
+    /* 3. Default (Super Tool only): regular Tool (flags=0) moving Heat (9) does NOT learn Heat (9),
+     *    while still salvaging remaining donor mod ROF 5 (3). */
+    g_InventoryRuntime.equipment[1].tailData[1] = 0;
+    cat->bits[0] = 0; cat->rebuild_count = 0; balance = junk;
+    tx = (PeHookToolTransfer){.selection=0, .modifier=1, .flags=0, .cost=1};
+    tool_transfer_hook(&tx, NULL);
+    assert(!pe_catalog_is_unlocked(0, 9) && pe_catalog_is_unlocked(0, 3));
+    assert(cat->rebuild_count == 1 && junk > balance);
+    /* 4. Opt-in (Tool + Super Tool): regular Tool (flags=0) moving Heat (9) DOES learn Heat (9)
+     *    AND salvages remaining donor mod ROF 5 (3). */
+    *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_ANY_TOOL;
+    cat->bits[0] = 0; cat->rebuild_count = 0; balance = junk;
+    tool_transfer_hook(&tx, NULL);
+    assert(pe_catalog_is_unlocked(0, 9) && pe_catalog_is_unlocked(0, 3));
+    assert(cat->rebuild_count == 1 && junk > balance);
+    /* 5. Mode OFF: Super Tool does not learn moved mod, but still protects overwritten mod. */
+    *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_OFF;
+    cat->bits[0] = 0;
+    tx = (PeHookToolTransfer){.selection=0, .modifier=0, .flags=1, .cost=1};
+    tool_transfer_hook(&tx, NULL);
+    assert(!pe_catalog_is_unlocked(0, 3) && pe_catalog_is_unlocked(0, 1));
+    *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_SUPER_TOOL;
+    /* 6. Economy OFF: nothing learned. */
+    enabled = 0; cat->bits[0] = 0;
+    tool_transfer_hook(&tx, NULL);
+    assert(cat->bits[0] == 0);
+    /* 7. Economy OFF with "Use without Junk economy": a Super Tool learns the moved mod... */
+    {
+        int fresh = -1;
+        ItemDataRecord donor = g_InventoryRuntime.equipment[0], *worn = &g_InventoryRuntime.equipment[1];
+        s8 equipped = g_AyaSaveState.equipped_weapon_slot;
+        g_AyaSaveState.equipped_weapon_slot = 1;
+        memset(&g_AyaSaveState.inventory_items[2], 0, sizeof g_AyaSaveState.inventory_items - 2 * sizeof(s16));
+        memset(g_WayneStorageItems, 0, sizeof g_WayneStorageItems);
+        cat->rebuild_count = 0; balance = junk; stack_extra = -1;
+        assert(!pe_cat_enabled() && pe_cat_install(0, 1, 9, 1) == PE_CAT_OFF);
+        *pe_cat_standalone_option() = 1;
+        assert(pe_cat_enabled());
+        tx = (PeHookToolTransfer){.selection=0, .modifier=1, .flags=1, .cost=1};   /* Heat */
+        tool_transfer_hook(&tx, NULL);
+        assert(pe_catalog_is_unlocked(0, 9) && !pe_catalog_is_unlocked(0, 3));
+        /* ...a Tool follows the same option, and never salvages: no Junk, no Rebuild entry. */
+        cat->bits[0] = 0; tx.flags = 0;
+        tool_transfer_hook(&tx, NULL);
+        assert(!cat->bits[0]);
+        *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_ANY_TOOL;
+        tool_transfer_hook(&tx, NULL);
+        assert(cat->bits[0] == 1u << 9 && junk == balance && !cat->rebuild_count);
+        *pe_dismantle_learn_on_tool() = PE_TOOL_LEARN_SUPER_TOOL;
+        /* An install costs one Tool (item 0x16) instead of Junk, whatever the tier: never free. */
+        assert(pe_cat_price(0, 9) == 0 && pe_cat_needs_tool(0, 9));
+        assert(pe_cat_install(0, 1, 9, 0) == PE_CAT_TOOL && worn->tailData[1] == 0);
+        g_AyaSaveState.inventory_items[5] = 0x16;
+        assert(pe_cat_install(0, 1, 9, 1) == PE_CAT_OK && g_AyaSaveState.inventory_items[5] == 0x16);
+        assert(pe_cat_install(0, 1, 9, 0) == PE_CAT_OK && (worn->tailData[1] & 0x1F) == 9);
+        assert(!g_AyaSaveState.inventory_items[5] && junk == balance);
+        /* Dismantle stays the economy's. */
+        assert(pe_dismantle_selected_payout(&fresh) > 0);
+        pe_dismantle_run(); pe_dismantle_run();
+        assert(!memcmp(&donor, &g_InventoryRuntime.equipment[0], sizeof donor) && junk == balance);
+        /* With the economy on the option changes nothing. */
+        enabled = 1;
+        assert(pe_cat_price(0, 9) > 0 && !pe_cat_needs_tool(0, 9));
+        *pe_cat_standalone_option() = 0;
+        g_AyaSaveState.equipped_weapon_slot = equipped;
+    }
+
+    puts("Catalog: dry run, groups, premium Tools, Bag protection, disabled parity, rebuild, and Tool-transfer learning passed");
     return 0;
 }
