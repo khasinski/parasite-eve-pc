@@ -128,15 +128,21 @@ int pe_re2_enemies_register(void) {
         {0x2d, {.attack = 5, .hurt = 4, .walk = N, .die = 4}},
         {0x2e, {.attack = 2, .hurt = 3, .walk = 1, .die = A, .more_attacks = {9}}},
         {0x2f, {.attack = 4, .hurt = 5, .walk = A, .die = 6}},
-        {0x30, {.attack = 2, .hurt = 10, .walk = A, .die = A, .more_attacks = {8}, .hurt_back = 9}},
-        {0x31, {.attack = 7, .hurt = 4, .walk = A, .die = A, .hurt_back = 3}},
+        /* G's first form's catch (EM30 Em30_mv04: move 6, its hand on the frames the move marks) and the
+         * second form's grab (EM31 Em31_mv04: move 5, the same) are clips by name, as Mr. X's grab is. */
+        {0x30, {.attack = 2, .hurt = 10, .walk = A, .die = A, .more_attacks = {8}, .hurt_back = 9,
+                .named = {{"catch", 6, PE_IMP_CLIP_BLOW, 0, -1}}}},
+        {0x31, {.attack = 7, .hurt = 4, .walk = A, .die = A, .hurt_back = 3,
+                .named = {{"grab", 5, PE_IMP_CLIP_BLOW, 0, -1}}}},
         {0x33, {.attack = 7, .hurt = 4, .walk = A, .die = A, .more_attacks = {9}, .hurt_alt = 6}},
         /* G's fourth form (EM34.C Em34_mv05): moves 6, 13, 14 and 15 are its jump (the wind-up, the
          * rise, the fall it holds until it lands, the landing), not attacks of their own; its blows in
-         * the jump are the battle's (a bite as it leaves the ground, one as it comes down). */
-        {0x34, {.attack = 0, .hurt = A, .walk = A, .die = A, .more_attacks = {26},
+         * the jump are the battle's (a bite as it leaves the ground, one as it comes down). Its claws
+         * (Em34_mv02: moves 3 and 4, on the frames each marks) are attacks; its bite (Em34_mv0f: move
+         * 27) lands as it starts, so on its first frame. */
+        {0x34, {.attack = 0, .hurt = A, .walk = A, .die = A, .more_attacks = {26, 3, 4},
                 .named = {{"leap_start", 6, PE_IMP_CLIP_BLOW, 16, 19}, {"leap", 13, PE_IMP_CLIP_TRAVEL}, {"leap_fall", 14, PE_IMP_CLIP_BLOW, 0, -1},
-                           {"leap_land", 15, PE_IMP_CLIP_TRAVEL}}}},
+                           {"leap_land", 15, PE_IMP_CLIP_TRAVEL}, {"bite", 27, PE_IMP_CLIP_BLOW, 0, 0}}}},
         {0x36, {.attack = N, .hurt = 8, .walk = 1, .die = 10}},
         /* G's arm (EM37.C Em37_mv03): two swings, each with its own frames to land on. Its move 2 is one
          * still pose the source stretches and turns by code, so it isn't a clip that can be played. */

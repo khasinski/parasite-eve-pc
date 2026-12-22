@@ -20,6 +20,8 @@
 #include <dirent.h>
 
 #include "pe_enemy_build.h"
+#include "pe_enemy_blow.h"
+#include "pe_enemy_blows_re2.h"
 #include "pe_enemy_jump_re2.h"
 #include "pe_imp_guess.h"
 #include "pe_imp_fit.h"
@@ -414,6 +416,32 @@ static void test_disc(const char *store, const char *env, const char *game) {
 
 /* The audit's rows for named clips: each says what the source plays it for, a blow's frames are found
  * in its clip and its reach reported there, and a blow whose frames lie past its clip's end is shown. */
+/* The shared blow rules: what a blow takes (G2's grab kills a weak Aya, G4's bite leaves a strong one at
+ * 100), and when it may land (from..to; a marked blow on its clip's marked frames, or on an old pack's
+ * hit frame and the two after it) */
+static void test_blow_rules(void) {
+    const PeBlow *grab = NULL, *bite = NULL, *claw = NULL;
+    for (const PeBlow *b = pe_re2_g2_blows; b->move >= 0; b++) if (b->move == 5) grab = b;
+    for (const PeBlow *b = pe_re2_g4_blows; b->move >= 0; b++) if (b->move == 27) bite = b; else if (b->move == 3) claw = b;
+    assert(grab && bite && claw);
+    assert(pe_blow_damage(grab, 21) == 15 && pe_blow_damage(grab, 20) == PE_BLOW_KILLS);
+    assert(pe_blow_damage(bite, 200) == 100 && pe_blow_damage(bite, 171) == 71 && pe_blow_damage(bite, 170) == 70 &&
+           pe_blow_damage(bite, 70) == 70);
+    assert(pe_blow_damage(claw, 10) == 15);
+    uint16_t ev[8] = {0, 0, PE_ENEMY_EVENT_HIT, PE_ENEMY_EVENT_HIT | 3, 0, 0, 0, 0};
+    PeEnemyAnim an = {0};
+    an.frames = 8;
+    an.event = ev;
+    assert(pe_anim_marked(&an));
+    assert(!pe_blow_window(claw, &an, 1, 1, 5) && pe_blow_window(claw, &an, 2, 2, 5) && pe_blow_window(claw, &an, 3, 3, 5) &&
+           !pe_blow_window(claw, &an, 5, 5, 5) && !pe_blow_window(claw, &an, 8, 8, 5));
+    an.event = NULL;   /* an old pack: no marks */
+    assert(!pe_anim_marked(&an));
+    assert(pe_blow_window(claw, &an, 5, 5, 5) && pe_blow_window(claw, &an, 7, 7, 5) && !pe_blow_window(claw, &an, 4, 4, 5) &&
+           !pe_blow_window(claw, &an, 5, 5, -1));
+    assert(pe_blow_window(bite, &an, 0, 0, -1) && !pe_blow_window(bite, &an, 1, 1, -1));
+}
+
 static void test_audit_named(void) {
     PeImpModel m;
     PeImpAnimation a;
@@ -565,7 +593,8 @@ int main(int argc, char **argv) {
         /* G's fourth form: its jump's clips are named, not attacks (EM34.C Em34_mv05); the moth's flight
          * lands by touch (EM3A.C Bodyatck_ck) */
         const PeImpEnemyMoveHints g4 = pe_imp_enemy_move_hints("re2:enemy/em34");
-        assert(g4.attack == 0 && g4.more_attacks[0] == 26 && !g4.more_attacks[1] && !g4.touch[0]);
+        assert(g4.attack == 0 && g4.more_attacks[0] == 26 && g4.more_attacks[1] == 3 && g4.more_attacks[2] == 4 &&
+               !g4.touch[0]);
         static const struct { const char *name; int move; } jump[] = {{"leap_start", 6}, {"leap", 13}, {"leap_fall", 14}, {"leap_land", 15}};
         for (int i = 0; i < 4; i++)
             assert(g4.named[i].name && !strcmp(g4.named[i].name, jump[i].name) && g4.named[i].move == jump[i].move);
@@ -601,6 +630,32 @@ int main(int argc, char **argv) {
                 assert(found);
             }
         }
+        /* every RE2 blow the battle plays from a named clip (pe_enemy_blows_re2.c) has that clip in the
+         * importer's hints, for the same move, as a blow: one landing on the frames RE2 marks says so
+         * (to before from), any other has the battle's own frames */
+        {
+            static const struct { const char *asset; const PeBlow *blows; } g_kinds[] = {
+                {"re2:enemy/em30", pe_re2_g1_blows}, {"re2:enemy/em31", pe_re2_g2_blows}, {"re2:enemy/em34", pe_re2_g4_blows}};
+            int named = 0;
+            for (unsigned k = 0; k < sizeof g_kinds / sizeof g_kinds[0]; k++) {
+                const PeImpEnemyMoveHints h = pe_imp_enemy_move_hints(g_kinds[k].asset);
+                for (const PeBlow *b = g_kinds[k].blows; b->move >= 0; b++) {
+                    if (!b->clip) continue;
+                    int found = 0;
+                    for (int i = 0; i < PE_IMP_ENEMY_NAMED && h.named[i].name; i++) {
+                        if (strcmp(h.named[i].name, b->clip)) continue;
+                        found = 1;
+                        assert(h.named[i].move == b->move && h.named[i].use == PE_IMP_CLIP_BLOW);
+                        if (b->marked) assert(h.named[i].to < h.named[i].from);
+                        else assert(h.named[i].from == b->from && h.named[i].to == b->to);
+                    }
+                    assert(found);
+                    assert(b->reach > 0);   /* the battle starts a named blow by its own reach */
+                    named++;
+                }
+            }
+            assert(named == 3);   /* G1's catch, G2's grab, G4's bite */
+        }
         /* Mr. X's swing at a weakened Aya (Em2a_att_c): its frames as the battle's blow for move 2 */
         const PeImpEnemyMoveHints mr_x = pe_imp_enemy_move_hints("re2:enemy/em2a");
         assert(!strcmp(mr_x.named[0].name, "grab") && mr_x.named[0].use == PE_IMP_CLIP_BLOW &&
@@ -610,6 +665,7 @@ int main(int argc, char **argv) {
         pe_imp_registry_reset();
     }
     test_audit_named();
+    test_blow_rules();
     test_audit_mount();
     {   /* the guest's frame and the host's man: RE in PE1 stays 190 per mille, as before the split */
         int yaw = 0, scale = 0;

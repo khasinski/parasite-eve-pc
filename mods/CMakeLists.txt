@@ -1209,10 +1209,12 @@ if(BUILD_TESTING AND "pe_enemy_import" IN_LIST PE_MOD_LIST)
     target_include_directories(test-mod-enemy-build PRIVATE pe_enemy_import import/core pe_src_re3)
     target_link_libraries(test-mod-enemy-build PRIVATE pe_download_json)
     set_tests_properties(mod-enemy-build PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 300)
-    # The profile guesser: idle, walk, hurt, die and attacks picked from a model's own moves.
+    # The profile guesser: idle, walk, hurt, die and attacks picked from a model's own moves; the
+    # shared blow rules, and RE2's named blows kept in step with the importer's named clips.
     # The readers' room helpers too (import/world): a normal build drops the calls into them with
     # --gc-sections, a sanitizer build keeps them (T0-13).
     pe_feature_test(enemy-guess ${PROJECT_SOURCE_DIR}/tests/pe_enemy_guess_test.c pe_src_re2/pe_src_re2_enemies.c
+        pe_enemy_import/pe_enemy_blow.c pe_enemy_import/pe_enemy_blows_re2.c
         pe_enemy_import/pe_enemy_jump.c pe_enemy_import/pe_enemy_jump_re2.c pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_pack.c ${pe_import_core_sources}
         import/world/pe_imp_rdt.c import/world/pe_imp_room.c
         pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/world/pe_src_re1_objects.c

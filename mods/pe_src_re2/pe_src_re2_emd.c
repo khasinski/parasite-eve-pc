@@ -93,21 +93,48 @@ static int widen_moves(PeImpAnimation *a, uint32_t bones) {
     return 0;
 }
 
-/* set s's moves (0 own, 1 sub bank 0, 2 sub bank 1), else NULL (empty, or not `bones` bones) */
-static PeImpAnimation *set_moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones, int s) {
+/* Frames an enemy's own code tests for a blow landing: RE2 keeps these marks in the high bits of each
+ * frame's word in a move's EDD, which the enemy's routine reads as it plays (`pNow_seq`); each kind
+ * gives its own bits their meaning. These are the moves whose landing RE-Play's battle tests on the
+ * marked frames (PeBlow.marked): G's first form's catch (EM30, own move 6, its hand on frames with
+ * 0x30000), the second form's grab (EM31, own move 5, 0x30000) and the fourth form's claws (EM34, own
+ * moves 3 and 4, 0x10000). Numbers only; the code that reads them is the game's. */
+typedef struct { uint32_t em; uint32_t move, mask; } BlowMarks;
+static const BlowMarks k_blow_marks[] = {
+    {0x30, 6, 0x30000}, {0x31, 5, 0x30000}, {0x34, 3, 0x10000}, {0x34, 4, 0x10000},
+};
+
+/* PE_IMP_EVENT_HIT on the frames of own-set moves that `em`'s code tests for a blow (k_blow_marks) */
+static void mark_blows(const uint8_t *b, uint32_t size, uint32_t edd, PeImpAnimation *a, uint32_t em) {
+    for (size_t i = 0; a && i < sizeof k_blow_marks / sizeof *k_blow_marks; i++) {
+        const BlowMarks *k = &k_blow_marks[i];
+        if (k->em != em || k->move >= a->moves || (uint64_t)edd + 4 * k->move + 4 > size) continue;
+        PeImpMove *m = &a->move[k->move];
+        const uint32_t frames = pe_le16(b + edd + 4 * k->move), at = edd + pe_le16(b + edd + 4 * k->move + 2);
+        if (!m->event || frames != m->frames || (uint64_t)at + 4ull * frames > size) continue;
+        for (uint32_t f = 0; f < frames; f++)
+            if (pe_le32(b + at + 4 * f) & k->mask) m->event[f] |= PE_IMP_EVENT_HIT;
+    }
+}
+
+/* set s's moves (0 own, 1 sub bank 0, 2 sub bank 1), else NULL (empty, or not `bones` bones); the own
+ * set's blows marked for enemy `em` (0: not known) */
+static PeImpAnimation *set_moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones, int s,
+                                 uint32_t em) {
     uint32_t edd = sec[1 + 2 * s], emr = sec[2 + 2 * s], next = sec[3 + 2 * s];
     if (emr - edd < 4 || next - emr < 8) return NULL;                   /* an empty set */
     PeImpAnimation *a = re2_moves(b, size, emr, edd, emr, next);
     if (a && a->bones != bones) pe_imp_animation_free(a), free(a), a = NULL;
+    if (a && s == 0 && em) mark_blows(b, size, edd, a, em);
     return a;
 }
 
 /* the three sets' moves, back to back */
-static PeImpAnimation *moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones) {
+static PeImpAnimation *moves(const uint8_t *b, uint32_t size, const uint32_t sec[9], uint32_t bones, uint32_t em) {
     PeImpAnimation *set[3] = {0};
     uint32_t total = 0;
     for (int s = 0; s < 3; s++) {
-        set[s] = set_moves(b, size, sec, bones, s);
+        set[s] = set_moves(b, size, sec, bones, s, em);
         if (set[s]) total += set[s]->moves;
     }
     PeImpAnimation *a = total && total <= PE_IMP_ANIM_MOVES_MAX ? calloc(1, sizeof *a) : NULL;
@@ -188,10 +215,10 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
         char quiet[160], id[40], mid[PE_IMP_ID_MAX], name[48], alias[48] = "";
         if (re2_skeleton_mesh(data, size, sec[2], sec[7], tim, m, quiet, sizeof quiet)) { free(m); continue; }
         const uint32_t bones = m->bones;                                /* m is the sink's once emitted: an index-only scan frees it there */
-        PeImpAnimation *a = moves(data, size, sec, bones);
         uint32_t em = 0;
         for (uint32_t j = 0; table >= 0 && !em && j < TABLE_ROWS; j++)
             if (is_record(exe, exe_size, (uint64_t)table + 32 * j, tim / 2048, at / 2048)) em = 0x10 + j;
+        PeImpAnimation *a = moves(data, size, sec, bones, em);
         if (em && main_archive) {
             snprintf(id, sizeof id, "enemy/em%02x", em);
             snprintf(name, sizeof name, "EM%02X", em);
@@ -226,7 +253,7 @@ static int read_ems(const uint8_t *data, uint32_t size, const uint8_t *exe, uint
         }
         static const char *const k_set[3] = {"own", "sub0", "sub1"};
         for (int s = 0; s < 3; s++) {
-            PeImpAnimation *one = set_moves(data, size, sec, skeleton, s);
+            PeImpAnimation *one = set_moves(data, size, sec, skeleton, s, em);
             if (one && widen_moves(one, joints)) { pe_imp_animation_free(one), free(one), one = NULL; }
             if (!one) continue;
             char set_name[64];
