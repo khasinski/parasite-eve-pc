@@ -566,6 +566,24 @@ static void test_disc(const char *disc) {
     test_disc_docs(store, rules);
 }
 
+/* A voice line's subtitle: one line when it fits, wrapped when it doesn't, never wider than the window. */
+static void test_caption(void) {
+    static PeSurface s;
+    const char *longer = "Barry: S.T.A.R.S. tried to warn them about Umbrella, and nobody listened. Now the whole city is paying for it.";
+    CHECK(pe_re_ui_draw_caption(&s, "Barry: Hold it!", 960, 1.0f) && s.w < 300 && s.h < 50 && s.pixels);
+    const int one = s.h;
+    keep(&s, "caption_short");
+    CHECK(pe_re_ui_draw_caption(&s, longer, 960, 1.0f) && s.w <= 960 && s.h > one && s.h < 3 * one);
+    keep(&s, "caption_long");
+    CHECK(pe_re_ui_draw_caption(&s, longer, 320, 0.44f) && s.w <= 320);
+    keep(&s, "caption_small");
+    char word[190];
+    memset(word, 'W', sizeof word - 1), word[sizeof word - 1] = 0;      /* one endless word: cut off, not looped on */
+    CHECK(pe_re_ui_draw_caption(&s, word, 320, 1.0f) && s.w <= 320);
+    CHECK(!pe_re_ui_draw_caption(&s, "", 320, 1.0f) && !pe_re_ui_draw_caption(&s, NULL, 320, 1.0f));
+    pe_ui_surface_free(&s);
+}
+
 int main(void) {
     const char *disc = getenv("PE_TEST_RE2_DISC");
     test_rules();
@@ -574,6 +592,7 @@ int main(void) {
     test_map_rules();
     test_map_menu();
     test_items_left();
+    test_caption();
     if (disc && *disc) test_disc(disc);
     printf(s_fail ? "%d checks failed\n" : "re ui draw passed\n", s_fail);
     return s_fail != 0;

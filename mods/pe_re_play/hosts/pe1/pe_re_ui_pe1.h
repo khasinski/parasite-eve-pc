@@ -12,5 +12,6 @@ int  pe_re_ui_pe1_present(const struct PeReUiFrame *frame);
 int  pe_re_ui_pe1_poll(int *out_delta, int *out_pane);
 void pe_re_ui_pe1_hide(void);
 void pe_re_ui_pe1_prompt_show(const struct PeReFieldPrompt *prompt);
+void pe_re_ui_pe1_caption_show(const char *text);
 
 #endif

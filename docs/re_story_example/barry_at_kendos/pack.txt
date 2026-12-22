@@ -1,0 +1,43 @@
+; An example story pack: Barry Burton from Resident Evil 1 waits in the gun shop of Resident Evil 2.
+; Copy the folder barry_at_kendos into the re_story folder beside the game's settings, then choose
+; F1 > Play imported games > Read story packs again. It needs both games imported from your own discs.
+; What can be named here: docs/RE_STORY_PACKS.md. All the words below are new.
+format = 1
+game = re2
+name = Barry at the gun shop
+author = RE-Play
+
+[person kendo]
+look = re1:barry
+
+; The owner's lines in the first scene. Lines 2 and 4 are Leon's or Claire's own, so they stay.
+[voice both/1/0]
+play = off
+subtitle = Barry: Hold it!
+
+[voice both/1/1]
+play = off
+subtitle = Barry: Not one more step. Who are you?
+
+[voice both/1/3]
+play = off
+subtitle = Barry: Sorry. I took you for one of them.
+
+[voice both/1/10]
+play = off
+subtitle = Barry: Keep away from the windows.
+
+[voice both/1/5]
+play = off
+subtitle = Barry: Well...
+
+[voice both/1/6]
+play = off
+subtitle = Barry: S.T.A.R.S. tried to warn them about Umbrella, and nobody listened. Now the whole city is paying for it.
+
+[voice both/1/7]
+play = off
+subtitle = Barry: I'll watch the street. You catch your breath.
+
+[text 1-01/19]
+say = Gun cases. Barry has already been through them.

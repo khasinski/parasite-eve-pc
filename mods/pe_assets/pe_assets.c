@@ -420,7 +420,7 @@ static void stop_field_song(unsigned slot)
     SDL_SetAtomicInt(&song->done, 0);
 }
 
-static int play_field_song(unsigned slot, PeAssetHandle handle, unsigned sequence, unsigned loops)
+static int play_field_song_at(unsigned slot, PeAssetHandle handle, unsigned sequence, unsigned loops, float gain)
 {
     if (slot >= PE_FIELD_AUDIO_SLOTS || sequence >= 2) return -1;
     PeSongView view;
@@ -441,12 +441,17 @@ static int play_field_song(unsigned slot, PeAssetHandle handle, unsigned sequenc
     }
     SDL_AudioSpec spec = {.format = SDL_AUDIO_S16, .channels = 2, .freq = PE_IMP_SEQ_RATE};
     song->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed_field_song, song);
-    if (!song->stream || !SDL_SetAudioStreamGain(song->stream, (float)Psyz_AudioGetOutputVolume() / 100.0f) ||
+    if (!song->stream || !SDL_SetAudioStreamGain(song->stream, gain * (float)Psyz_AudioGetOutputVolume() / 100.0f) ||
         !SDL_ResumeAudioStreamDevice(song->stream)) {
         stop_field_song(slot);
         return -1;
     }
     return 1;
+}
+
+static int play_field_song(unsigned slot, PeAssetHandle handle, unsigned sequence, unsigned loops)
+{
+    return play_field_song_at(slot, handle, sequence, loops, 1.0f);
 }
 
 static void pause_field_songs(int paused)
@@ -505,6 +510,7 @@ static const PeFieldAudioApi k_field_audio = {
     .play_clip = play_field_clip,
     .song_active = field_song_active,
     .set_song_gain = set_field_song_gain,
+    .play_song_at = play_field_song_at,
     .play_clip_voice = play_field_clip_voice,
 };
 

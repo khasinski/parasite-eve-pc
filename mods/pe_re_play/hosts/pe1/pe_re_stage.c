@@ -16,6 +16,7 @@
 #include "../../pe_re_tex_slots.h"
 #include "pe_re_stage.h"
 #include "../../pe_re_session.h"
+#include "../../pe_re_story.h"
 #include "../../pe_re_game_pack.h"
 #include "../../pe_re_battle.h"
 #include "../../pe_re_card.h"
@@ -342,6 +343,7 @@ static struct {
     int tried;
     int64_t foot_y;
     unsigned first_page, first_palette;
+    int32_t legs, own_legs;                    /* looks like another person (a story pack): their legs and its own; else 0 */
     PeImpAnimation moves;
     int16_t ground_y[64];
     uint8_t ground_valid[64];
@@ -349,6 +351,7 @@ static struct {
 static struct {
     char asset[PE_IMP_ID_MAX];
     PeImpAnimation moves;
+    unsigned kind;                             /* whose body they were loaded for */
 } s_actor_bank[PE_RE_ENEMIES_MAX];
 
 static struct {
@@ -2452,9 +2455,13 @@ static int field_texture_hold(FieldTexture *texture) {
 }
 
 /* `model`'s atlas in a free slot, held in texture memory. No reference (logged) when it doesn't fit. */
+static int field_texture_fits(const PeImpModel *model) {
+    return model->w <= FIELD_TEX_WORDS * 4 && model->h <= FIELD_TEX_HEIGHT * 2 && model->pal_rows && model->pal_rows <= FIELD_CLUT_ROWS;
+}
+
 static PeReTexRef upload_model_texture(const PeImpModel *model, const char *label) {
     const PeReTexRef none = {0, 0};
-    if (model->w > FIELD_TEX_WORDS * 4 || model->h > FIELD_TEX_HEIGHT * 2 || !model->pal_rows || model->pal_rows > FIELD_CLUT_ROWS) {
+    if (!field_texture_fits(model)) {
         pe_mod_log("pe_re_play", "%s texture exceeds the field atlas dimensions", label);
         return none;
     }
@@ -2510,13 +2517,40 @@ static void load_field_moves(unsigned kind, const PeImpModel *model) {
     snprintf(id, sizeof id, "%s:enemy/em%02x/moves", room_game(game, sizeof game), kind);
     if (pe_imp_catalog_animation(s_store, id, &animation, why, sizeof why)) return;
     if (animation.bones == model->bones) {
+        pe_re_story_fit_moves(&animation, s_field_mesh[kind].own_legs, s_field_mesh[kind].legs);
         s_field_mesh[kind].moves = animation;
         return;
     }
     pe_imp_animation_free(&animation);
 }
 
+/* A story pack's look for `kind`, in place of `model`: the moves, the number and what the scripts do stay the
+ * person's own. One that can't be worn leaves `model` as it is, and says why in the log. */
+static void wear_look(unsigned kind, const char *id, PeImpModel *model) {
+    const char *look = pe_re_story_look(id);
+    PeImpModel other = {0};
+    char why[160] = "";
+    if (!look) return;
+    if (pe_imp_catalog_model(s_store, look, &other, why, sizeof why) || pe_re_story_fits(model, &other, why, sizeof why) ||
+        (!field_texture_fits(&other) && snprintf(why, sizeof why, "its picture is too large"))) {
+        pe_mod_log("pe_re_play", "story pack: %s can't look like %s: %s", id, look, why);
+        pe_imp_model_free(&other);
+        return;
+    }
+    pe_re_story_legs(model, &other, &s_field_mesh[kind].own_legs, &s_field_mesh[kind].legs);
+    pe_imp_model_free(model);
+    *model = other;
+    pe_mod_log("pe_re_play", "story pack: %s looks like %s", id, look);
+}
+
+static unsigned s_story;                       /* the packs everyone was dressed by (pe_re_story_version) */
+static void reload_field_meshes(void);
 static void load_field_meshes(void) {
+    if (s_story != pe_re_story_version()) {        /* they changed: everyone is dressed again */
+        s_story = pe_re_story_version();
+        reload_field_meshes();
+        return;
+    }
     int wanted[FIELD_MESH_KINDS] = {0};
     for (int i = 0; i < s_placement_count; i++) {
         const unsigned kind = s_placements[i].kind;
@@ -2533,6 +2567,7 @@ static void load_field_meshes(void) {
         char id[PE_IMP_ID_MAX], why[160] = "", game[16];
         snprintf(id, sizeof id, "%s:enemy/em%02x", room_game(game, sizeof game), kind);
         if (pe_imp_catalog_model(s_store, id, model, why, sizeof why)) continue;
+        wear_look(kind, id, model);
         int64_t foot = INT64_MIN;
         unsigned first_page = 16, first_palette = 512;
         for (uint32_t b = 0; b < model->parts && b < model->bones; b++) {
@@ -2574,11 +2609,14 @@ static const PeImpAnimation *field_actor_moves(const PeReSceneActor *scene, cons
     if (!scene->direct || (!scene->room_clip && !banked && scene->move < stock->moves)) return stock;
     if (!scene->bank[0] || scene->slot >= PE_RE_ENEMIES_MAX || !field_rig_supported(model)) return scene->room_clip ? NULL : stock;
     const unsigned slot = scene->slot;
-    if (strcmp(s_actor_bank[slot].asset, scene->bank)) {
+    if (strcmp(s_actor_bank[slot].asset, scene->bank) || s_actor_bank[slot].kind != scene->kind) {
         char why[160];
         pe_imp_animation_free(&s_actor_bank[slot].moves);
         snprintf(s_actor_bank[slot].asset, sizeof s_actor_bank[slot].asset, "%s", scene->bank);
-        if (pe_imp_catalog_animation(s_store, scene->bank, &s_actor_bank[slot].moves, why, sizeof why))
+        s_actor_bank[slot].kind = scene->kind;
+        if (!pe_imp_catalog_animation(s_store, scene->bank, &s_actor_bank[slot].moves, why, sizeof why))
+            pe_re_story_fit_moves(&s_actor_bank[slot].moves, s_field_mesh[scene->kind].own_legs, s_field_mesh[scene->kind].legs);
+        else
             pe_mod_log("pe_re_play", "Scene actor %u EM%02x could not load %s: %s", slot, scene->kind, scene->bank, why);
     }
     const PeImpAnimation *room = &s_actor_bank[slot].moves;
@@ -2586,10 +2624,8 @@ static const PeImpAnimation *field_actor_moves(const PeReSceneActor *scene, cons
     return scene->room_clip ? NULL : stock;
 }
 
-static int on_import_published(void *ctx, void *user) {
-    (void)ctx;
-    (void)user;
-    /* Placements are independent of imported models. Replace the renderer's cache only. */
+/* Placements are independent of imported models: this replaces the renderer's cache only. */
+static void reload_field_meshes(void) {
     clear_actor_banks();
     clear_player_clip();
     free_door_meshes();
@@ -2597,6 +2633,12 @@ static int on_import_published(void *ctx, void *user) {
     for (unsigned kind = 0; kind < FIELD_MESH_KINDS; kind++)
         if (s_field_mesh[kind].tried) free_field_mesh(kind);
     load_field_meshes();
+}
+
+static int on_import_published(void *ctx, void *user) {
+    (void)ctx;
+    (void)user;
+    reload_field_meshes();
     return 0;
 }
 
@@ -2701,7 +2743,7 @@ static unsigned face_colour(const PeImpModel *model, const PeImpFace *face, cons
 static int kendo_alternate_part(const PeReEnemyPlacement *p, unsigned part) {
     static const uint16_t parts = 1u << 0 | 1u << 1 | 1u << 2 | 1u << 3 | 1u << 5 | 1u << 6 | 1u << 9 | 1u << 10 |
                                   1u << 12 | 1u << 13;
-    return p->kind == PE_RE_KENDO && (p->behaviour & 0x100) && part < 16 && (parts >> part & 1);
+    return p->kind == PE_RE_KENDO && !s_field_mesh[p->kind].legs && (p->behaviour & 0x100) && part < 16 && (parts >> part & 1);
 }
 
 /* Where a face's texels are: its page word, and what to add to its (halved) u and v. */
@@ -4646,7 +4688,7 @@ void pe_re_stage_set_placements(const PeReEnemyPlacement *placements, int count)
     s_placement_count = count;
     if (count) memcpy(s_placements, placements, (size_t)count * sizeof *placements);
     if (!count) s_scene_count = 0;
-    if (changed) load_field_meshes();
+    if (changed || s_story != pe_re_story_version()) load_field_meshes();
 }
 void pe_re_stage_set_hidden_actors(uint32_t slots) { s_hidden_actors = slots; }
 void pe_re_stage_set_scene_actors(const PeReSceneActor *actors, int count) {

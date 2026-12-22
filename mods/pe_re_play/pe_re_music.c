@@ -8,6 +8,7 @@
 #include "re_field_audio.h"
 #include "re_host.h"
 #include "pe_re_game_pack.h"
+#include "pe_re_story.h"
 
 /* the prefix of the game's assets ("re2" of "re2:music/main0b") */
 static const char *game_of(const PeReSession *s) { return s && s->game ? s->game->game : ""; }
@@ -15,6 +16,7 @@ static const char *game_of(const PeReSession *s) { return s && s->game ? s->game
 
 enum { MUSIC_SLOTS = PE_FIELD_DIALOGUE, VOICE_SLOT = PE_FIELD_DIALOGUE, PENDING_EFFECTS = 16 };
 static PeAssetHandle s_voice;
+static int s_voice_mute;                          /* a story pack silences the line now up */
 /* The option screen's volumes, 0-100 (CONFIG.C Volume_Bgm and Volume_Se; MAIN.C starts both at 100). */
 static int s_vol_bgm = 100, s_vol_se = 100;
 
@@ -126,10 +128,18 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
         snprintf(id, sizeof id, "%s:voice/%u/%u/%u", game_of(session), session->player,
                  run->voice_mode ? 0 : session->stage + 1, run->voice_track);
         s_voice = assets->acquire_song(id);
-        pe_mod_log("pe_re_play", "script voice cue %s", id);
+        PeReStoryVoice told = {0, ""};
+        const int changed = !pe_re_story_voice(id, &told);
+        s_voice_mute = told.mute;
+        pe_re_caption_start(&session->caption, told.subtitle);
+        pe_mod_log("pe_re_play", "script voice cue %s%s", id, changed ? ", changed by a story pack" : "");
     }
     if (s_voice) {
-        const int status = audio->play_song(VOICE_SLOT, s_voice, 0, 1);
+        /* a silenced line still plays, unheard: the scripts wait for it to end */
+        const int silent = s_voice_mute && audio->struct_size >= offsetof(PeFieldAudioApi, play_song_at) +
+                           sizeof audio->play_song_at && audio->play_song_at;
+        const int status = silent ? audio->play_song_at(VOICE_SLOT, s_voice, 0, 1, 0.0f)
+                                  : audio->play_song(VOICE_SLOT, s_voice, 0, 1);
         if (status) {
             pe_mod_log("pe_re_play", "script voice %s", status > 0 ? "playing" : "unavailable");
             assets->release(s_voice);
@@ -139,9 +149,10 @@ static void script_audio(PeReSession *session, const PeFieldAudioApi *audio, con
     if (audio->struct_size >= offsetof(PeFieldAudioApi, set_song_gain) + sizeof audio->set_song_gain &&
         audio->song_active && audio->set_song_gain) {
         run->voice_busy = s_voice || audio->song_active(VOICE_SLOT);
-        if (run->voice_busy && run->voice_volume_set)
-            audio->set_song_gain(VOICE_SLOT, run->voice_volume / 127.0f);
+        if (run->voice_busy && (run->voice_volume_set || s_voice_mute))
+            audio->set_song_gain(VOICE_SLOT, s_voice_mute ? 0.0f : run->voice_volume / 127.0f);
     } else run->voice_busy = s_voice != 0;
+    pe_re_caption_tick(&session->caption, run->voice_busy);
     if (audio->struct_size >= offsetof(PeFieldAudioApi, play_clip) + sizeof audio->play_clip &&
         audio->play_clip && assets->acquire_sound) {
         unsigned free_slot = 0;
@@ -420,6 +431,7 @@ void pe_re_music_update(PeReSession *session)
     if (!s_selected || s_room_loads != session->room_loads || s_scenario != scenario) {
         for (unsigned slot = 0; slot < MUSIC_SLOTS; ++slot) clear_slot(slot, audio, assets);
         clear_scene_audio(audio, assets);
+        session->caption = (PeReCaption){0};
         s_suspended = 0;
         select_room(session, scenario);
     }
@@ -432,6 +444,7 @@ void pe_re_music_update(PeReSession *session)
     if (!audio || !assets) {
         session->run.voice_busy = 0;
         session->run.voice_pending = 0;
+        session->caption = (PeReCaption){0};
         session->run.sound_count = 0;
         session->run.em_se_count = 0;
         return;

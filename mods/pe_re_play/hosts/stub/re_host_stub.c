@@ -268,6 +268,7 @@ static void stub_prompt_show(const struct PeReFieldPrompt *prompt) {
     s.prompt_active = prompt && prompt->active;
     snprintf(s.prompt_label, sizeof s.prompt_label, "%s", s.prompt_active ? prompt->label : "");
 }
+static void stub_caption_show(const char *text) { s.caption_calls++, snprintf(s.caption, sizeof s.caption, "%s", text ? text : ""); }
 static int stub_weapon_store(const char *game, uint16_t item, char *say, size_t n) {
     (void)game;
     s.weapon_store_calls++, s.last_stored = item;
@@ -421,6 +422,7 @@ const ReHost *re_host(void) {
         .player_zone_hurt = stub_player_zone_hurt,
         .set_tank_walk = stub_set_tank_walk,
         .set_player_height = stub_set_player_height,
+        .caption_show = stub_caption_show,
     };
 
     /* Minimal host: only required callbacks up through bind_lifecycle; struct_size truncated

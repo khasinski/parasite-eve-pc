@@ -1,5 +1,6 @@
 #include "../../pe_re_play_runtime.h"
 #include "../../pe_re_session.h"
+#include "pe_re_story_files.h"
 
 #include "pe_mod_api.h"
 #include "pe_mod_menu.h"
@@ -17,6 +18,7 @@ static int init(void)
     char store[1100];
     if (pe_mod_path(store, sizeof store, "import/store") || pe_re_play_init(store)) return 1;
     const PeRePlayControls *controls = pe_re_play_controls();
+    pe_re_story_files_load();
     pe_menu_begin(PAGE);
     pe_menu_top_page(PAGE, "Walk the rooms of a game you imported, as Aya.", 63);
     pe_menu_register_dynamic_choice(0, "Game", "A game imported from your own disc (F1 > Import).", controls->pick,
@@ -34,6 +36,10 @@ static int init(void)
                             controls->tank, NULL);
     pe_menu_register_toggle(0, "Items left", "Say when the room still has an item to pick up, and show rooms with items left in orange on the map.",
                             controls->items_left, NULL);
+    pe_menu_register_toggle(0, "Story packs", "Use the packs in the re_story folder: other people, messages and voices in an imported game. Off plays it as it was.",
+                            controls->story, NULL);
+    pe_menu_register_action(0, "Read story packs again", "After changing a pack's files. New looks show at once, new words from the next line.", pe_re_story_files_load);
+    pe_menu_register_info(0, "Story packs found", "What is in the re_story folder.", pe_re_story_files_text);
     pe_menu_register_toggle(0, "Keys on the map", "Once a locked door has told you which key it needs, name that key beside the door on the map.",
                             controls->map_keys, NULL);
     pe_menu_register_toggle(0, "Ask before taking", "Ask \"Take the Green Herb?\" before an item is picked up. Off takes it at once.",

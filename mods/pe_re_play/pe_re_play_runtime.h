@@ -45,6 +45,7 @@ typedef struct PeRePlayControls {
     int *door_skip;                    /* doors cut straight to the next room: 1, or play as the game does */
     int *tank;                         /* walk by the source game's tank controls: 1, or the host's own */
     int *items_left;                   /* say when a room still has items, and show it on the map: 1, or not */
+    int *story;                        /* story packs (pe_re_story.h) change what they name: 1, or not */
     int *map_keys;                     /* name on the map the keys locked doors were found to need: 1, or not */
     int *confirm_pickups;              /* ask before taking an item: 1, or take it at once */
     int *prompts;                      /* the field prompts (what Cross does here): 1, or none */

@@ -18,4 +18,8 @@ void pe_re_ui_panel_frame(PeSurface *s, int w, int h, float rad, PeColor bg, PeC
 /* `f` as a pw x ph panel, sizes scaled by sc (1 at a 540-line window). */
 void pe_re_ui_draw(PeSurface *s, const PeReUiFrame *f, int pw, int ph, float sc, const PeReUiDraw *d);
 
+/* A subtitle for a window `win_w` wide, wrapped to at most three lines on a dark strip, into `s` (its w and h
+ * then say the size). 0 when there is no font or memory. */
+int pe_re_ui_draw_caption(PeSurface *s, const char *text, int win_w, float sc);
+
 #endif

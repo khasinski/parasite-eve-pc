@@ -41,6 +41,7 @@
 #include "pe_re_feedback.h"
 #include "pe_re_battle.h"
 #include "pe_re_session.h"
+#include "pe_re_story.h"
 #include "pe_re_title.h"
 #include "pe_re_game_pack.h"
 #include "re_host.h"
@@ -918,6 +919,7 @@ static void advance_enemies(double x, double z, int floor) {
         host->set_placements(s_enemies, s_nenemies);
 }
 
+static void show_caption(int on);
 static int pause_for_battle(void) {
     if (!s_playing) return 0;
     if (s_battle_paused || s_movie_playing || s_session.run.movie_request || !re_host()->room_active() || !re_host()->field_free() ||
@@ -925,6 +927,7 @@ static int pause_for_battle(void) {
     re_host()->player_pose(&s_session.x, &s_session.z, &s_session.facing);
     s_session.floor = re_host()->player_floor();
     s_battle_paused = 1;
+    show_caption(0);
     battle_owned();
     s_trip_out = 1, s_trip_out_frames = 0;
     pe_re_music_suspend();
@@ -1045,6 +1048,14 @@ static void hide_rich_ui(void) {
         if (RE_HOST_HAS(h, ui_hide)) h->ui_hide();
         s_ui_rich = 0;
     }
+}
+
+/* The voice line's subtitle; a message box, a menu or a fight has the screen to itself. */
+static void show_caption(int on) {
+    const ReHost *h = re_host();
+    if (!RE_HOST_HAS(h, caption_show)) return;
+    const int up = on && s_playing && s_session.caption.text[0] && !s_battle_paused && !s_ui_rich && !h->dialogue_busy();
+    h->caption_show(up ? s_session.caption.text : NULL);
 }
 
 static void hide_field_prompt(void) {
@@ -1593,6 +1604,7 @@ static int start_movie(unsigned id) {
     pe_mod_log(MOD_ID, "Movie %u: playing %s", id, asset);
     host->forget_dialogue();
     s_movie_playing = 1;
+    show_caption(0);
     movie_input(host->held_buttons());
     return 1;
 }
@@ -1622,6 +1634,7 @@ static int movie_frame(void) {
 }
 
 static void stop(void) {
+    show_caption(0);
     show_fades(1);
     s_ending = ENDING_NONE;
     stop_movie();
@@ -2203,6 +2216,7 @@ static int on_frame(void *ctx, void *user) {
     }
     if (movie_frame() || tick_ending()) return 0;
     s_session.talking = re_host()->dialogue_busy;
+    s_session.retell = pe_re_story_text;
     s_session.collision = RE_HOST_HAS(re_host(), room_collision) ? re_host()->room_collision : NULL;
     s_session.part_matrix = RE_HOST_HAS(re_host(), part_matrix) ? re_host()->part_matrix : NULL;
     s_session.equip_weapon = RE_HOST_HAS(re_host(), equip_weapon) ? equip_weapon : NULL;
@@ -2238,6 +2252,7 @@ static int on_frame(void *ctx, void *user) {
     const PeReChange script_change = pe_re_session_tick(&s_session);
     show_fades(0);
     pe_re_music_update(&s_session);
+    show_caption(1);
     switch (script_change) {
     case PE_RE_SAID: say_or_ask(); break;
     case PE_RE_ZONE: zone_handed(); break;
@@ -2344,6 +2359,7 @@ static int on_frame(void *ctx, void *user) {
         s_room_reported = 0;
         re_host()->set_placements(NULL, 0);
         pe_re_door_skip(s_door_skip);
+        show_caption(0);
         pe_re_door_begin(s_session.game->game, s_store, &s_session.door, &s_session.progress.flags);
         snprintf(s_status, sizeof s_status, "Through the door to %x-%02X.%s%s", (unsigned)s_session.stage + 1,
                  (unsigned)s_session.room, s_session.said[0] ? " " : "", s_session.said);
@@ -2819,5 +2835,6 @@ const PeRePlayControls *pe_re_play_controls(void)
         .tuning_preset_name = tuning_preset_name,
     };
     controls.tuning_preset = pe_re_tuning_preset_ptr();
+    controls.story = pe_re_story_switch();
     return &controls;
 }

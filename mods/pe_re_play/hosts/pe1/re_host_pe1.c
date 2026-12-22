@@ -555,6 +555,7 @@ const ReHost *re_host(void) {
         .ui_poll = pe_re_ui_pe1_poll,
         .ui_hide = pe_re_ui_pe1_hide,
         .prompt_show = pe_re_ui_pe1_prompt_show,
+        .caption_show = pe_re_ui_pe1_caption_show,
         .weapon_store = pe_re_weapon_store,
         .weapon_withdraw = pe_re_weapon_withdraw,
         .player_recover = pe1_player_recover,

@@ -104,7 +104,13 @@ enum { PE_RE_BGM_ROOMS_MAX = 142 };
 /* Move_cnt is a byte: no enemy move is read past its 256th frame. */
 enum { PE_RE_TRAVEL_FRAMES = 256 };
 
+/* A voice line's subtitle (pe_re_story.h), "" for none, and the frames it stays up at least. */
 typedef struct {
+    char text[200];
+    unsigned left;
+} PeReCaption;
+
+typedef struct PeReSession {
     const PeReGame *game;
     uint32_t stage, room, player;
     int camera;
@@ -148,6 +154,10 @@ typedef struct {
     PeImpPickup offer;                /* this one, */
     unsigned offer_room_loads;        /* of this visit to the room */
     PeImpDoor door;                   /* the last door taken (for its transition) */
+    /* A story pack's words for message `index` of this room (pe_re_story.h): 0, or -1 for the game's own.
+     * NULL: always the game's own. */
+    int (*retell)(const struct PeReSession *s, uint32_t index, char *out, size_t n);
+    PeReCaption caption;              /* a voice line's subtitle now up */
     int (*talking)(void);             /* a message is up (scripts' wsleeping waits on it); NULL: never */
     const PeRe2RoomCollision *(*collision)(void);   /* the room's walls now (line-of-sight checks); NULL: none */
     /* Where part `part` of a body is as last drawn (ReHost.part_matrix: work 0 the player, 1 the partner,

@@ -339,6 +339,9 @@ typedef struct ReHost {
      * placed on a floor: a script carries her between floors (a lift). Without it she changes floor at
      * the halfway point. */
     void (*set_player_height)(double y);
+    /* Optional. A subtitle over the picture that waits for nothing, up until NULL. Sent every frame the
+     * game runs, the same text while the same line is up. */
+    void (*caption_show)(const char *text);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

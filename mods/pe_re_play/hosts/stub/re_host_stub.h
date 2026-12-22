@@ -105,6 +105,8 @@ typedef struct ReHostStubState {
     int ui_input_count;               /* ui_poll hands these out in turn, then PE_RE_UI_IN_NONE */
     int prompt_calls, prompt_active;
     char prompt_label[64];
+    int caption_calls;
+    char caption[200];                /* the subtitle up now (caption_show) */
     int weapon_store_calls, weapon_withdraw_calls;
     uint16_t last_stored, last_withdrawn;
     int recover_calls, last_recover_pct, last_recover_cure, last_recover_battle;

@@ -1,6 +1,6 @@
 # Story packs for Resident Evil (design)
 
-**Status, 2026-12-22: R0 (the list) is built. R1 is in progress.**
+**Status, 2026-12-22: R0 (the list) and R1 (one person, message and voice) are built. Barry has been seen in Kendo's place in the running game, without a window or sound; the subtitles and the silenced voices haven't been tried with both.**
 
 A story pack is a folder of text files (and optional sound recordings) that changes who is in a Resident Evil
 game and what they say, write and do. It is one system for RE1, RE2 and RE3.
@@ -19,24 +19,28 @@ built and tested on RE2. RE1 and RE3 already work as places to take characters f
 format = 1
 game = re2
 
-[person marvin]
-look = re1:barry            ; every time this person appears
-name = Barry
+[person kendo]
+look = re1:barry
 
-[text 1-04/3]               ; room 1-04, message 3
-say = It's locked. Barry must have the key.
+[voice both/1/3]
+play = off
+subtitle = Barry: Sorry. I took you for one of them.
 
-[voice leon/1/12]           ; the line Leon's stage 1 script plays as track 12
-play = off                  ; off, or a recording in the pack: barry_01.wav
-subtitle = Barry: Stay back, Leon!
-
-[note chris_diary]
-title = Barry's Memo
-page = August 8th. We lost contact with the others.
-page = I am staying behind.
+[text 1-01/19]
+say = Gun cases. Barry has already been through them.
 ```
 
-The room, message and track numbers above are examples, not looked up.
+- `person`: everyone in the game with this name wears the look. The scripts, moves and life stay the original's.
+- `voice`: a player's name or `both`, then the line's two numbers. `play = off` silences it; the scene keeps its time.
+- `text`: the room, then the message's number. At most 199 characters. A question keeps its own answers.
+- A line starting with `;` or `#` is a comment.
+
+**Using a pack.** Put its folder in `re_story`, beside `import` in the game's settings folder, then choose
+**F1 > Play imported games > Read story packs again**. **Story packs** on the same page turns them all off. Mistakes are
+in `pe_mods.log`, with the file and line. A whole example is in
+[re_story_example/barry_at_kendos](re_story_example/barry_at_kendos/pack.txt).
+
+Notes (`[note chris_diary]`) and recordings of your own (`play = barry_01.wav`) come later (R2, R3).
 
 ## Rules
 
@@ -46,7 +50,7 @@ The room, message and track numbers above are examples, not looked up.
    and collision stay the same.
 4. **Packs name other games' characters; they never contain their files.** If that game isn't imported, the original shows.
 5. **Step 1 writes nothing to the save.** A pack can be turned off at any time.
-6. **Pack order decides a conflict**, and the menu names both packs.
+6. **Pack order decides a conflict**: folders are read by name and the later one wins. The log names both.
 7. **Shared code names no game.** Each game lists its people, rooms and notes in its own file, beside its game pack (T0-22).
 
 ## Where it connects
@@ -60,8 +64,8 @@ Four questions, each asked in one place. With no answer the original is used.
 | Which voice plays? | `script_audio` (`pe_re_music.c`), which builds `<game>:voice/<player>/<stage>/<track>` | Scripts wait for the voice to end (`Wsleep`), so a muted line must still take its time |
 | What is on this note? | `pe_re_docs_find` (`pe_re_docs.c`), used by `pe_re_menu.c` | See below |
 
-The questions form one small interface in the portable core (`pe_re_story.h`). The packs, their files and their rules
-live in a mod of their own that answers it, so RE-Play runs the same without it.
+The packs' rules and the answers are one module of the portable core (`pe_re_story.h`), which names no game and reads no
+files. The host hands it the packs' text (`hosts/pe1/pe_re_story_files.c`) and draws the subtitle (`ReHost.caption_show`).
 
 ## What is harder than it looks
 

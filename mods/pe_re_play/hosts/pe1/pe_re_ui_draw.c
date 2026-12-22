@@ -352,3 +352,39 @@ void pe_re_ui_draw(PeSurface *s, const PeReUiFrame *f, int pw, int ph, float sc,
     if (f->screen == PE_RE_SCREEN_ITEM_BOX) render_item_box(s, f, pw, ph, sc, d);
     else render_single_pane(s, f, pw, ph, sc, d);
 }
+
+int pe_re_ui_draw_caption(PeSurface *s, const char *text, int win_w, float sc) {
+    enum { LINES = 3 };
+    char line[LINES][200];
+    int lines = 0;
+    const float em = 20.0f * sc, room = (float)win_w * 0.8f;
+    float widest = 0;
+    if (!text || !*text || !pe_ui_font_ready()) return 0;
+    while (*text && lines < LINES) {
+        size_t n = 0, fits = 0;                    /* up to the last space that still fits; a longer word alone */
+        char *out = line[lines];
+        while (text[n] && n + 1 < sizeof line[0]) {
+            size_t word = n + strcspn(text + n, " ");
+            if (word >= sizeof line[0]) word = sizeof line[0] - 1;
+            memcpy(out, text, word);
+            out[word] = 0;
+            if (fits && pe_ui_text_width(out, em) > room) break;
+            fits = word;
+            n = word + strspn(text + word, " ");
+        }
+        out[fits] = 0;
+        const float w = pe_ui_text_width(out, em);
+        if (w > widest) widest = w;
+        text += fits;
+        text += strspn(text, " ");
+        lines++;
+    }
+    int w = (int)(widest + 36.0f * sc), h = (int)((float)lines * em * 1.3f + 16.0f * sc);
+    if (w > win_w) w = win_w;
+    if (!pe_ui_surface_begin(s, w, h)) return 0;
+    pe_ui_fill_round_rect(s, 0, 0, (float)w, (float)h, 6.0f * sc, (PeColor){0.0f, 0.0f, 0.0f, 0.62f});
+    for (int i = 0; i < lines; i++)
+        pe_ui_draw_text(s, (float)w * 0.5f, 8.0f * sc + em * (1.3f * (float)i + 1.0f), em, line[i], pe_ui_text, PE_ALIGN_CENTRE);
+    pe_ui_surface_finish(s);
+    return 1;
+}

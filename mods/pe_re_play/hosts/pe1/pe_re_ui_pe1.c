@@ -166,6 +166,26 @@ void pe_re_ui_pe1_prompt_show(const PeReFieldPrompt *prompt) {
     }
 }
 
+static PeSurface s_caption_surf;
+static char s_caption[200];                      /* the one drawn, for a window this size */
+static int s_caption_win_w, s_caption_win_h;
+
+void pe_re_ui_pe1_caption_show(const char *text) {
+    int w = 0, h = 0;
+    if (!text || !*text || !pe_ui_gpu_window_size(&w, &h)) {
+        if (s_caption[0]) pe_ui_gpu_hide_caption();
+        s_caption[0] = 0;
+        return;
+    }
+    if (!strcmp(s_caption, text) && w == s_caption_win_w && h == s_caption_win_h) return;
+    const float sc = (float)h / 540.0f;
+    if (pe_re_ui_draw_caption(&s_caption_surf, text, w, sc) &&
+        pe_ui_gpu_show_caption(s_caption_surf.pixels, s_caption_surf.w, s_caption_surf.h, (int)(30.0f * sc))) {
+        snprintf(s_caption, sizeof s_caption, "%s", text);
+        s_caption_win_w = w, s_caption_win_h = h;
+    }
+}
+
 /* Capture PS1 pad before field logic while rich UI is open (anti-bleed). */
 static int on_frame(void *ctx, void *user) {
     (void)ctx, (void)user;
@@ -257,6 +277,8 @@ void pe_re_ui_pe1_init(const char *mod_id) {
 void pe_re_ui_pe1_shutdown(void) {
     pe_re_ui_pe1_hide();
     pe_re_ui_pe1_prompt_show(NULL);
+    pe_re_ui_pe1_caption_show(NULL);
+    pe_ui_surface_free(&s_caption_surf);
     pe_ui_surface_free(&s_menu_surf);
     pe_ui_surface_free(&s_prompt_surf);
 }
