@@ -11,6 +11,28 @@ connected.
 First time, or handing this to a tester: start with the one-page
 [tester guide](RE_PLAY_TESTER_GUIDE.md).
 
+## Tests waiting on a disc
+
+One running list of checks that couldn't be run where the change was made (no RE2 disc there).
+Whoever makes such a change adds a row here in the same commit; whoever runs one ticks it and notes
+what they saw (or opens an issue line under it). In-game checks further down this page are part of it
+too: the last column points to their section.
+
+Set `PE_TEST_RE2_DISC` to Leon's disc image and `PE_TEST_RE2_DISC2` to Claire's for the runs.
+
+| Done | Checks | Run or do | Looks right when | From |
+| --- | --- | --- | --- | --- |
+| [ ] | Sound audit (T0-4) | Re-import both discs, then `build/mods/pe-re-audio-audit <store folder> re2` | Exit 0: 0 broken or partial effects, 0 missing waves, 0 end spikes or held loud runs. Send the output if not. | `59f6077f` |
+| [ ] | Waves no longer end in a burst (T0-4 decoder fix) | Play doors, footsteps and a looping room sound (rain, machinery) after re-importing | No loud click or buzz at the end of any effect | `59f6077f`, section "Doors" |
+| [ ] | RE2 tables found in the player's own program (LRVT, PANVT, Div_prim_coord) | `build/mods/test-mod-re-session` with `PE_TEST_RE2_DISC` set | Each table reported found | `210f0868` |
+| [ ] | Rooms to play first, and what each room runs and draws | `PE_TEST_RE_COVERAGE=first-rooms.txt build/mods/test-mod-re-route` (also with `PE_TEST_RE_SCENARIO_B=1`, `PE_TEST_RE_HUNK=1`) | A short room list; send it so this page can name the rooms | `d2e58895`, section "Which rooms to play first" |
+| [ ] | Memory over a whole run | Configure with `-DPE_SANITIZE=ON`, then run `test-mod-re-route` as above | No room keeps growing; little left after the session ends | `9825d3cf`, section "Memory" |
+| [ ] | Four rooms that ran out of script time (T0-6): 1-03, 3-05, 4-04, 6-05 | `test-mod-re-route` on Claire's disc, all scenarios | No "skipped instructions" or stuck task in those rooms | Gemini's Se_on and budget change |
+| [ ] | Scripted zombies and Kendo's death | Play 1-01 (gun shop) | Section "Zombies grabbing people in scenes" | `cde15478` |
+| [ ] | Aya held, struck, knocked down and killed; blood, sounds and pad shakes | Fight zombies, a licker, dogs, Mr. X, G | Section "Fights" | `6c5e1573`, `389a34c1`, `46b209b7` |
+| [ ] | Scene objects, water and changing props | Play the sewers and a room with a flashing panel | Section "Fights", scene object lines | `16cf91a4`, `e3a9e1fb`, `4955a39b` |
+| [ ] | RE2 knife and weapon models, Skip doors | Turn on the switches in the menu | Sections "Weapon change and effects volume" and "Doors" | `811a579a`, `ed3834cf` |
+
 ## Which rooms to play first
 
 The scripted run (`mod-re-route`, tests/pe_re_route_test.c) plays the game

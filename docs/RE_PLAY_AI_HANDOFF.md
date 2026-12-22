@@ -165,6 +165,8 @@ claiming a release-ready result.
 
 Before every push, run `python3 tools/re_play_preflight.py` (add `--build <dir>` for another build directory, `--fix-manifest` to refresh the PS5 manifest's hashes). It runs the RE-Play tests, the manifest and Windows-name checks, and says whether `split/4-re-play` has everything on `feat/re-play`. A test that is expected to fail goes in `tools/re_play_known_failures.txt` with its reason, and comes off the list when it is fixed.
 
+A change that needs an RE2 disc or the game to check gets a row in "Tests waiting on a disc" (`docs/RE_PLAY_PLAYTEST.md`) in the same commit: what to run or do, what right looks like, and the commit. The user runs that list on his PC.
+
 RE2 discs: `PE_TEST_RE2_DISC` is disc 1 (Leon) and `PE_TEST_RE2_DISC2` disc 2
 (Claire). `mod-weapon-view`, `mod-skin-build` and `mod-import-flow` need Claire's
 disc and read `PE_TEST_RE2_DISC2`, else `PE_TEST_RE2_DISC`. Each disc holds one
