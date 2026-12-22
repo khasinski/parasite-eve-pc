@@ -2560,6 +2560,81 @@ static void em_show(PeReScdRun *run, int slot, int on) {
     else run->em_hidden = (uint16_t)(run->em_hidden | (1u << slot));
 }
 
+/* One frame forward along the facing, and up or down (EM_SUB.C Add_speedXYZ's straight case). */
+static void fly_step(int16_t *w, int forward, int up) {
+    const double yaw = w[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048.0);
+    w[PE_RE_MEMBER_POS_X] = (int16_t)(w[PE_RE_MEMBER_POS_X] + lround(forward * cos(yaw)));
+    w[PE_RE_MEMBER_POS_Z] = (int16_t)(w[PE_RE_MEMBER_POS_Z] - lround(forward * sin(yaw)));
+    w[PE_RE_MEMBER_POS_Y] = (int16_t)(w[PE_RE_MEMBER_POS_Y] + up);
+}
+/* The scene's own way in for a flyer (PeReFlyInRule). 1 while the scene has it; 0 once it is free (or
+ * was never placed for one), when it flies as any of its kind, awake. */
+static int fly_in(PeReScdRun *run, const PeReScdHost *host, int slot, const PeReFlyInRule *a) {
+    int16_t *w = run->works[2 + slot];
+    PeReEnemyRoutine *r = &run->em_routine[slot];
+    int16_t *f0 = &w[PE_RE_MEMBER_SCE_FREE0];
+    if (!r->routine) {
+        const unsigned form = (unsigned)w[PE_RE_MEMBER_TYPE] & a->form_mask;
+        if (!((uint16_t)w[PE_RE_MEMBER_TYPE] & a->held) ||
+            (form != a->perch_form && form != a->rush_form && form != a->crash_form)) {
+            r->routine = 0xFF;
+            return 0;
+        }
+        r->routine = (uint8_t)(1 + form), r->step = 0, r->timer = 0, r->move = 0xFF;
+    }
+    if (r->routine == 0xFF) return 0;
+    const unsigned form = r->routine - 1u;
+    if (form == a->perch_form) {
+        em_joint(run, host, slot, a->bank, a->perch_move, EM_GUESS_FRAMES);
+        if (!((uint16_t)*f0 & a->perch_release)) return 1;
+        *f0 = 0;
+    } else if (form == a->rush_form) {
+        switch (r->step) {
+        case 0:
+            em_joint(run, host, slot, a->bank, a->perch_move, EM_GUESS_FRAMES);
+            if (!((uint16_t)*f0 & a->rush_release)) return 1;
+            *f0 = 0, r->step = 1, r->timer = a->rush_frames[0], r->move_cnt = 0;
+            em_sound(run, a->sound_bank, a->se_wing);
+            /* fall through */
+        case 1: case 2: {
+            const int16_t *p = a->rush_point[r->step - 1];
+            int dir = w[PE_RE_MEMBER_CDIR_Y];
+            turn_toward(&dir, heading_to(w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z], p[0], p[1]), a->rush_turn);
+            w[PE_RE_MEMBER_CDIR_Y] = (int16_t)dir;
+            fly_step(w, a->rush_speed, a->rush_climb);
+            em_joint(run, host, slot, a->bank, a->fly_move, EM_GUESS_FRAMES);
+            if (--r->timer) return 1;
+            if (r->step == 1) {
+                r->step = 2, r->timer = a->rush_frames[1];
+                em_sound(run, a->sound_bank, a->se_wing);
+                return 1;
+            }
+            break;
+        }
+        }
+    } else {
+        switch (r->step) {
+        case 0:
+            em_show(run, slot, 0);
+            if (!((uint16_t)*f0 & a->crash_release)) return 1;
+            *f0 = 0, r->step = 1, r->timer = a->crash_frames, r->move_cnt = 0;
+            r->spd[0] = a->crash_speed;
+            em_show(run, slot, 1);
+            /* fall through */
+        default:
+            fly_step(w, r->spd[0], 0);
+            r->spd[0] = (int16_t)(r->spd[0] - a->crash_slow);
+            em_joint(run, host, slot, a->bank, a->fly_move, EM_GUESS_FRAMES);
+            if (--r->timer) return 1;
+            break;
+        }
+    }
+    w[PE_RE_MEMBER_TYPE] = (int16_t)((uint16_t)w[PE_RE_MEMBER_TYPE] & ~a->held);
+    run->em_alerted[slot] = 1;
+    em_routine_end(run, slot);
+    return 0;
+}
+
 /* Where the arm's hand is now (its part's place as the host draws it), else taken as `hand_ahead` in
  * front of the body. */
 static void arm_hand(const PeReScdRun *run, const PeReScdHost *host, int slot, const PeReWallArmRule *a,
@@ -2894,14 +2969,17 @@ static void enemy_standins(PeReScdRun *run, PeReFlags *flags, const PeReScdHost 
         if (w[0] && !run->em_dead[n] && pe_re2_ivy((unsigned)w[PE_RE_MEMBER_ID]) &&
             w[PE_RE_MEMBER_TYPE] == 0x6002 && *f)
             w[PE_RE_MEMBER_TYPE] &= 0x0fff;
+        const PeReFlyInRule *flyer = w[0] && !run->em_dead[n] ? pe_re_fly_in(reach, (unsigned)w[PE_RE_MEMBER_ID]) : NULL;
+        if (flyer && !(motion->direct && !motion->routine) && fly_in(run, host, n, flyer)) continue;
         if (w[0] && w[PE_RE_MEMBER_ID] == 0x21 && !run->em_dead[n] && !motion->direct &&
             !(w[PE_RE_MEMBER_TYPE] & 0x4000)) {
-            /* EM21.C: crow takeoff and swooping flight toward Aya once alerted. */
+            /* EM21.C: crow takeoff and swooping flight toward Aya once alerted (awake within the game's
+             * wake range, Em21_br_wait_i; RE-Play's own guess where the game has no rule). */
             const int16_t *pl = run->works[0];
             const double dx = pl[PE_RE_MEMBER_POS_X] - w[PE_RE_MEMBER_POS_X];
             const double dz = pl[PE_RE_MEMBER_POS_Z] - w[PE_RE_MEMBER_POS_Z];
             const double dist = hypot(dx, dz);
-            if (dist < 7500.0) run->em_alerted[n] = 1;
+            if (dist <= (flyer ? (double)flyer->wake_range : 7500.0)) run->em_alerted[n] = 1;
             if (run->em_alerted[n]) {
                 start_enemy_routine(motion, 0, 1);
                 int dir = w[PE_RE_MEMBER_CDIR_Y];

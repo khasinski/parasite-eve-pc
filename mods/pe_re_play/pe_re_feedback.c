@@ -35,6 +35,7 @@ int pe_re_cues_due(const char *game, const PeRePlayerState *st, int kind, PeReCu
         const PeReCue *c = &rules->cue[i];
         if (c->state != st->state || (c->blow >= 0 && c->blow != blow)) continue;
         if (!(c->lo == 0 && c->hi == 0xFF) && (kind < c->lo || kind > c->hi)) continue;
+        if (c->what == PE_RE_CUE_STOP) break;
         const int due = c->when == PE_RE_CUE_START ? begun
                       : c->when == PE_RE_CUE_FRAME ? c->at >= from && c->at <= st->frames
                       : struck;
@@ -105,6 +106,10 @@ void pe_re_rumble_clear(PeReRumble *r) {
  *   large 250 for 8. (tools: the decomp's every Pl_life_down with the sounds and shakes beside it.)
  * - her death (PLAYER.C Pl_die): the small motor 3 frames, the large 200 for 8 and 200 to 0 over 90 after
  *   8.
+ * - the kills of the bosses and later forms (EM23 Em23_Chit and its stumble, EM2A att_c, EM2B att_t2,
+ *   EM30 mv04, EM31's grab, EM33 Pldie_Em133, EM34 pldie00 and pldie01): each its own Pad_vib_set0,
+ *   set1 and fade calls, those timed to a frame of the kill counted from its start, and then a STOP so
+ *   her death's own shakes don't come too. EM36's kill has none.
  * Not here: the player's own core bank sounds (Leon's and Claire's voices and falls) and the rooms'
  * thuds, which aren't hers or this room's. */
 #define V0(when, state, lo, hi, blow, time, delay) \
@@ -116,6 +121,8 @@ void pe_re_rumble_clear(PeReRumble *r) {
 #define SE(when, state, lo, hi, blow, bank, se) {state, lo, hi, blow, when, 0, PE_RE_CUE_SOUND, bank, se, 0, 0, 0, 0}
 #define BLOOD(when, state, lo, hi, blow, bit, up) {state, lo, hi, blow, when, 0, PE_RE_CUE_BLOOD, 0, bit, up, 0, 0, 0}
 #define ON PE_RE_CUE_START
+#define STOP(state, lo, blow) {state, lo, lo, blow, PE_RE_CUE_START, 0, PE_RE_CUE_STOP, 0, 0, 0, 0, 0, 0}
+#define DIED PE_RE_PLAYER_DIED
 #define HIT PE_RE_CUE_HIT
 #define HELD PE_RE_PLAYER_HELD
 #define STRUCK PE_RE_PLAYER_STRUCK
@@ -148,6 +155,44 @@ static const PeReCue k_re2[] = {
     SE(ON, STRUCK, 0x37, 0x37, 7, 25, 3), SE(ON, STRUCK, 0x37, 0x37, 8, 25, 3),
     V0(ON, STRUCK, 0x37, 0x37, -1, 3, 0), V1(ON, STRUCK, 0x37, 0x37, -1, 10, 250, 0),
     SE(ON, STRUCK, 0x3A, 0x3A, 4, 18, 4), V0(ON, STRUCK, 0x3A, 0x3A, 4, 3, 0), V1(ON, STRUCK, 0x3A, 0x3A, 4, 8, 250, 0),
+    /* the kills with shakes of their own (pe_re_reaction.c), each ending the cues for its kill */
+    VF(ON, DIED, 0x23, 0x23, 4, 10, 40, 150, 11), V0(ON, DIED, 0x23, 0x23, 4, 3, 22), V0(ON, DIED, 0x23, 0x23, 4, 3, 26),
+    VF(ON, DIED, 0x23, 0x23, 4, 65, 240, 120, 21), VF(ON, DIED, 0x23, 0x23, 4, 10, 245, 70, 86),
+    VF(ON, DIED, 0x23, 0x23, 4, 5, 70, 140, 106), V0(ON, DIED, 0x23, 0x23, 4, 3, 110),
+    VF(ON, DIED, 0x23, 0x23, 4, 20, 255, 120, 108), VF(ON, DIED, 0x23, 0x23, 4, 20, 190, 100, 128),
+    VF(ON, DIED, 0x23, 0x23, 4, 145, 160, 30, 148), STOP(DIED, 0x23, 4),
+    VF(ON, DIED, 0x23, 0x23, -1, 53, 240, 40, 0), STOP(DIED, 0x23, -1),
+    V0(ON, DIED, 0x2A, 0x2A, 2, 3, 0), V1(ON, DIED, 0x2A, 0x2A, 2, 8, 255, 0), VF(ON, DIED, 0x2A, 0x2A, 2, 4, 255, 40, 8),
+    STOP(DIED, 0x2A, 2),
+    V0(ON, DIED, 0x2B, 0x2B, 9, 3, 0), VF(ON, DIED, 0x2B, 0x2B, 9, 12, 180, 40, 0),
+    V0(ON, DIED, 0x2B, 0x2B, 9, 6, 3), VF(ON, DIED, 0x2B, 0x2B, 9, 30, 240, 120, 2),
+    V1(ON, DIED, 0x2B, 0x2B, 9, 50, 120, 31), VF(ON, DIED, 0x2B, 0x2B, 9, 20, 255, 100, 97),
+    VF(ON, DIED, 0x2B, 0x2B, 9, 17, 180, 50, 117), STOP(DIED, 0x2B, 9),
+    V0(ON, DIED, 0x30, 0x30, 6, 2, 0), V1(ON, DIED, 0x30, 0x30, 6, 10, 250, 0), VF(ON, DIED, 0x30, 0x30, 6, 30, 250, 80, 10),
+    V0(ON, DIED, 0x30, 0x30, 6, 2, 55), V0(ON, DIED, 0x30, 0x30, 6, 3, 60), V0(ON, DIED, 0x30, 0x30, 6, 3, 66),
+    V0(ON, DIED, 0x30, 0x30, 6, 8, 75), V1(ON, DIED, 0x30, 0x30, 6, 30, 120, 45), VF(ON, DIED, 0x30, 0x30, 6, 30, 120, 0, 75),
+    V1(ON, DIED, 0x30, 0x30, 6, 5, 250, 170), VF(ON, DIED, 0x30, 0x30, 6, 60, 250, 0, 175), STOP(DIED, 0x30, 6),
+    V0(ON, DIED, 0x31, 0x31, 5, 30, 0), V1(ON, DIED, 0x31, 0x31, 5, 15, 120, 15),
+    V1(ON, DIED, 0x31, 0x31, 5, 10, 250, 10), VF(ON, DIED, 0x31, 0x31, 5, 30, 250, 110, 20),
+    V1(ON, DIED, 0x31, 0x31, 5, 40, 110, 50), V0(ON, DIED, 0x31, 0x31, 5, 8, 20),
+    V0(ON, DIED, 0x31, 0x31, 5, 3, 30), V0(ON, DIED, 0x31, 0x31, 5, 2, 35),
+    V0(ON, DIED, 0x31, 0x31, 5, 3, 40), V0(ON, DIED, 0x31, 0x31, 5, 3, 45),
+    V0(ON, DIED, 0x31, 0x31, 5, 5, 50), V0(ON, DIED, 0x31, 0x31, 5, 3, 65),
+    V0(ON, DIED, 0x31, 0x31, 5, 3, 80), STOP(DIED, 0x31, 5),
+    V0(ON, DIED, 0x33, 0x33, -1, 8, 0), V1(ON, DIED, 0x33, 0x33, -1, 20, 250, 4), VF(ON, DIED, 0x33, 0x33, -1, 35, 250, 60, 24),
+    V0(ON, DIED, 0x33, 0x33, -1, 3, 30), V0(ON, DIED, 0x33, 0x33, -1, 2, 40), V0(ON, DIED, 0x33, 0x33, -1, 3, 60),
+    V1(ON, DIED, 0x33, 0x33, -1, 8, 250, 60), V1(ON, DIED, 0x33, 0x33, -1, 35, 80, 68), V0(ON, DIED, 0x33, 0x33, -1, 2, 68),
+    V0(ON, DIED, 0x33, 0x33, -1, 2, 75), V0(ON, DIED, 0x33, 0x33, -1, 3, 80), V0(ON, DIED, 0x33, 0x33, -1, 3, 100),
+    V1(ON, DIED, 0x33, 0x33, -1, 6, 250, 100), V0(ON, DIED, 0x33, 0x33, -1, 2, 106), V1(ON, DIED, 0x33, 0x33, -1, 8, 250, 110),
+    VF(ON, DIED, 0x33, 0x33, -1, 60, 250, 0, 118), STOP(DIED, 0x33, -1),
+    V1(ON, DIED, 0x34, 0x34, 27, 30, 120, 5), STOP(DIED, 0x34, 27),
+    STOP(DIED, 0x36, -1),                                /* G5's kill: no shakes */
+    V0(ON, DIED, 0x34, 0x34, 3, 2, 0), V0(ON, DIED, 0x34, 0x34, 3, 6, 10), V0(ON, DIED, 0x34, 0x34, 3, 10, 23),
+    V0(ON, DIED, 0x34, 0x34, 3, 6, 40), V1(ON, DIED, 0x34, 0x34, 3, 30, 250, 0), VF(ON, DIED, 0x34, 0x34, 3, 120, 250, 0, 30),
+    V0(ON, DIED, 0x34, 0x34, 3, 3, 72), V1(ON, DIED, 0x34, 0x34, 3, 8, 250, 72), STOP(DIED, 0x34, 3),
+    V0(ON, DIED, 0x34, 0x34, 4, 2, 0), V0(ON, DIED, 0x34, 0x34, 4, 6, 10), V0(ON, DIED, 0x34, 0x34, 4, 10, 23),
+    V0(ON, DIED, 0x34, 0x34, 4, 6, 40), V1(ON, DIED, 0x34, 0x34, 4, 30, 250, 0), VF(ON, DIED, 0x34, 0x34, 4, 120, 250, 0, 30),
+    V0(ON, DIED, 0x34, 0x34, 4, 3, 72), V1(ON, DIED, 0x34, 0x34, 4, 8, 250, 72), STOP(DIED, 0x34, 4),
     V0(ON, PE_RE_PLAYER_DIED, 0, 0xFF, -1, 3, 0),
     V1(ON, PE_RE_PLAYER_DIED, 0, 0xFF, -1, 8, 200, 0),
     VF(ON, PE_RE_PLAYER_DIED, 0, 0xFF, -1, 90, 200, 0, 8),
@@ -156,6 +201,8 @@ static const PeReCue k_re2[] = {
 #undef HELD
 #undef HIT
 #undef ON
+#undef STOP
+#undef DIED
 #undef BLOOD
 #undef SE
 #undef VF

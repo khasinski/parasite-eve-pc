@@ -13,7 +13,9 @@
 #include "re_play_api.h"
 
 enum { PE_RE_CUE_START, PE_RE_CUE_FRAME, PE_RE_CUE_HIT };            /* when */
-enum { PE_RE_CUE_SOUND, PE_RE_CUE_SHAKE, PE_RE_CUE_BLOOD };           /* what */
+/* what; STOP: no later cue applies to the same state, enemy and blow (a game's kill with shakes of its
+ * own stands in for the shakes of every death after it) */
+enum { PE_RE_CUE_SOUND, PE_RE_CUE_SHAKE, PE_RE_CUE_BLOOD, PE_RE_CUE_STOP };
 enum { PE_RE_MOTOR_SMALL, PE_RE_MOTOR_LARGE };
 
 /* One cue. SOUND: sound effect `a` of the enemy's bank (`bank`, the game's own number for the set its
@@ -52,7 +54,7 @@ int pe_re_cues_due(const char *game, const PeRePlayerState *st, int kind, PeReCu
                    const PeReCue **out, int max);
 
 /* The pad's motors: requests started by cues, stepped once a frame. */
-#define PE_RE_RUMBLE_REQS 4
+#define PE_RE_RUMBLE_REQS 16      /* RE2's longest kill asks for 10 on one motor */
 typedef struct PeReRumble {
     struct PeReRumbleReq {
         int frames, delay;                  /* frames left; frames still to wait */

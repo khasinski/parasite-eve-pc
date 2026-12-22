@@ -950,6 +950,70 @@ static void test_zombie_break_in(void) {
     free(room);
 }
 
+/* Crows the room's script sends in (pe_re_reach.c, RE2's EM21 scene forms): perched until Sce_free0 bit
+ * 0, then awake; rushing on bit 1: its own move 4, its wing sound, 300 forward and 20 up a frame for
+ * 4 + 61 frames, then free; crashing in: out of sight until bit 2, then 300 forward less 10 a frame
+ * for 7 frames (1890 in all), then free. */
+static void crow_scene(uint8_t form, uint16_t release, PeReScdRun *run, PeImpRoomLogic **out) {
+    const uint8_t code[] = {
+        0x44, 0, 0, 0x21, form, 0x40, 0, 0, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    PeImpRoomLogic *room = script_room(code, sizeof code);
+    *out = room;
+    CHECK(room);
+    if (!room) return;
+    memset(run, 0, sizeof *run);
+    PeReFlags flags = {0};
+    pe_re_scd_run(room, &flags, NULL, run);
+    run->works[0][PE_RE_MEMBER_POS_X] = 1000;          /* near enough to wake an ordinary crow */
+    for (int t = 0; t < 20; t++) pe_re_scd_tick(room, &flags, NULL, run);
+    CHECK(run->em_routine[0].routine == 1 + form && !run->em_alerted[0]);
+    CHECK(run->works[2][PE_RE_MEMBER_POS_X] == 0 && run->works[2][PE_RE_MEMBER_POS_Z] == 0);
+    run->works[2][PE_RE_MEMBER_SCE_FREE0] = (int16_t)release;
+}
+static void test_crow_fly_in(void) {
+    static PeReScdRun run;
+    PeReFlags flags = {0};
+    PeImpRoomLogic *room = NULL;
+    int16_t *w = run.works[2];
+
+    crow_scene(0, 1, &run, &room);
+    if (room) {
+        CHECK(run.scene[0].active && run.scene[0].bank == PE_RE_CLIP_OWN && run.scene[0].move == 0);
+        pe_re_scd_tick(room, &flags, NULL, &run);
+        CHECK(run.em_routine[0].routine == 0xFF && run.em_alerted[0] && !w[PE_RE_MEMBER_SCE_FREE0] &&
+              (uint16_t)w[PE_RE_MEMBER_TYPE] == 0);
+        free(room);
+    }
+
+    crow_scene(1, 2, &run, &room);
+    if (room) {
+        pe_re_scd_tick(room, &flags, NULL, &run);
+        CHECK(run.scene[0].bank == PE_RE_CLIP_OWN && run.scene[0].move == 4 && !w[PE_RE_MEMBER_SCE_FREE0]);
+        CHECK(run.em_se_count >= 1 && run.em_se[0].bank == 7 && run.em_se[0].se == 1);
+        int t = 1;
+        for (; t < 100 && run.em_routine[0].routine != 0xFF; t++) pe_re_scd_tick(room, &flags, NULL, &run);
+        CHECK(t == 65 && run.em_alerted[0] && (uint16_t)w[PE_RE_MEMBER_TYPE] == 1);
+        CHECK(w[PE_RE_MEMBER_POS_Y] <= -20 * 65 && w[PE_RE_MEMBER_POS_Z] < -10000);   /* toward its two points */
+        free(room);
+    }
+
+    crow_scene(2, 4, &run, &room);
+    if (room) {
+        CHECK(run.em_hidden & 1);
+        pe_re_scd_tick(room, &flags, NULL, &run);
+        CHECK(!(run.em_hidden & 1) && run.scene[0].move == 4);
+        int t = 1;
+        for (; t < 100 && run.em_routine[0].routine != 0xFF; t++) pe_re_scd_tick(room, &flags, NULL, &run);
+        const double gone = hypot(w[PE_RE_MEMBER_POS_X], w[PE_RE_MEMBER_POS_Z]);
+        CHECK(t == 7 && gone > 1880 && gone < 1900 && w[PE_RE_MEMBER_POS_Y] > -100 && run.em_alerted[0]);
+        free(room);
+    }
+    const PeReFlyInRule *a = pe_re_fly_in(pe_re_reach_rules("re2"), 0x21);
+    CHECK(a && a->wake_range == 1800 && !pe_re_fly_in(pe_re_reach_rules("re2"), 0x22) &&
+          !pe_re_fly_in(pe_re_reach_rules(NULL), 0x21));
+}
+
 /* A zombie reaching through a window (Sce_free0 0xC000, facing 0x400): Sce_free1 0x4000 while it
  * reaches, turned toward 0x400 at 0x20 a frame, then the room's moves 2 to 5 for 60 to 187 frames,
  * then it chases. */
@@ -4436,7 +4500,8 @@ static void test_enemy_routines(void)
     PeReFlags flags = {0};
     pe_re_scd_run(logic, &flags, NULL, &run);
 
-    /* 1. Crow (0x21): alerts and flies toward Aya with routine clip 0. */
+    /* 1. Crow (0x21): stays put 3000 away, wakes within RE2's 1800 (Em21_br_wait_i) and flies toward
+     * Aya with routine clip 0. */
     run.works[0][PE_RE_MEMBER_POS_X] = 0;
     run.works[0][PE_RE_MEMBER_POS_Y] = 0;
     run.works[0][PE_RE_MEMBER_POS_Z] = 0;
@@ -4446,8 +4511,11 @@ static void test_enemy_routines(void)
     run.works[2][PE_RE_MEMBER_POS_Y] = -2400;
     run.works[2][PE_RE_MEMBER_POS_Z] = 0;
     for (int i = 0; i < 20; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
+    CHECK(!run.em_alerted[0] && run.works[2][PE_RE_MEMBER_POS_X] == 3000);
+    run.works[2][PE_RE_MEMBER_POS_X] = 1700;
+    for (int i = 0; i < 20; i++) pe_re_scd_tick(logic, &flags, NULL, &run);
     CHECK(run.em_alerted[0] && run.scene[0].active && run.scene[0].routine && run.scene[0].move == 0);
-    CHECK(run.works[2][PE_RE_MEMBER_POS_X] < 3000);
+    CHECK(run.works[2][PE_RE_MEMBER_POS_X] < 1700);
     {
         PeReSceneActor actors[16];
         CHECK(pe_re_scd_scene_actors(&run, actors, 16) == 1 && actors[0].kind == 0x21);
@@ -5521,7 +5589,7 @@ static void test_player_reaction(void) {
 }
 
 /* Struck by blows she lives through (pe_re_reaction.c, RE2): a stagger is her own 5, a push to the side
- * her own 3 from the front and 4 from behind; Mr. X's punches his 2 then 3 at twice the speed (from
+ * her own 3 from the front and 4 from behind; Mr. X's punches his 2 for 4 frames then 3 at twice the speed (from
  * behind 4, 1 twice as fast, her own 6); the Super Tyrant's push its 3 then 4 fast; G's first form knocks
  * her down: 2, 3, lying in 4 for her down time (30 frames at full life, 160 at a tenth) less 5 a press
  * (3 knocked forward), then 1 and her own 6. A licker's claw shows no clip; a blow the rules don't name
@@ -5553,12 +5621,12 @@ static void test_player_struck(void) {
     CHECK(pe_re_player_reaction("re2", &st, &licker, 0, struck_length, NULL, &c) && c.move == 3);
     st.blow = 15;                                           /* its claw: no clip of hers */
     CHECK(!pe_re_player_reaction("re2", &st, &licker, 0, struck_length, NULL, &c));
-    st.blow = 6, st.frames = 11;
+    st.blow = 6, st.frames = 3;                             /* 2 only while she blends in: 4 frames */
     CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) && !strcmp(c.asset, "re2:enemy/em2a/sub1") &&
-          c.move == 2 && c.frame == 11);
-    st.frames = 12 + 3;                                     /* 3 is 13 frames, played in 7 */
+          c.move == 2 && c.frame == 3);
+    st.frames = 4 + 3;                                      /* 3 is 13 frames, played in 7 */
     CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) && c.move == 3 && c.frame == 6);
-    st.frames = 12 + 7;
+    st.frames = 4 + 7;
     CHECK(!pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c));
     st.behind = 1, st.frames = 14 + 6 + 2;                  /* 4, then 1 (11 in 6), then her own 6 */
     CHECK(pe_re_player_reaction("re2", &st, &mr_x, 0, struck_length, NULL, &c) &&
@@ -5610,6 +5678,92 @@ static void test_player_struck(void) {
     const PeRePlayerState old = {offsetof(PeRePlayerState, blow), PE_RE_PLAYER_STRUCK, 2, 0, 1, 0, 0, 0, 0};
     CHECK(pe_re_player_reaction("re2", &old, &spider, 0, struck_length, NULL, &c) && c.move == 5);
     CHECK(!pe_re_player_reaction("re2", &old, &licker, 0, struck_length, NULL, &c));
+}
+
+/* The kills and blows of RE2's bosses and later forms (pe_re_reaction.c). Her own moves here last 20 +
+ * move frames, the enemies' second sets 40 + move (the Tyrant's 150 + move), the room's 30 + move. */
+static int kill_length(void *ctx, const char *asset, unsigned move) {
+    (void)ctx;
+    if (strstr(asset, "/moves")) return 20 + (int)move;
+    if (!strcmp(asset, "test:room")) return 30 + (int)move;
+    if (!strcmp(asset, "re2:enemy/em2b/sub1")) return 150 + (int)move;
+    if (strstr(asset, "re2:enemy/em") && strstr(asset, "/sub1")) return 40 + (int)move;
+    return 0;
+}
+static int kill_clip(int state, int kind, int blow, int behind, unsigned frames, const char *room, PeRePlayerClip *c) {
+    const PeRePlayerState st = {sizeof st, state, 2, behind, frames, blow, 0, 0, 0};
+    const PeReReactFoe foe = {kind, 0, 0, room};
+    return pe_re_player_reaction("re2", &st, &foe, 0, kill_length, NULL, c);
+}
+#define KILLS(kind, blow, f, mv, fr) (kill_clip(PE_RE_PLAYER_DIED, kind, blow, 0, f, NULL, &c) && c.move == (mv) && \
+                                      c.frame == (fr) && !c.loop)
+static void test_boss_kills(void) {
+    PeRePlayerClip c;
+    /* the alligator: her own 2 held 14 frames, then its 1 held; touching it, its 0 from frame 3 */
+    CHECK(KILLS(0x23, 4, 5, 2, 0) && !strcmp(c.asset, "re2:player/pl00/moves"));
+    CHECK(KILLS(0x23, 4, 14 + 3, 1, 3) && !strcmp(c.asset, "re2:enemy/em23/sub1"));
+    CHECK(KILLS(0x23, 4, 500, 1, 40));
+    CHECK(KILLS(0x23, 0, 0, 0, 3) && KILLS(0x23, 0, 500, 0, 39));
+    /* Mr. X's grab: 3 to frame 26 (at half speed from 6), 0 from 16 held 36, 5 to frame 12 held */
+    CHECK(KILLS(0x2A, 2, 2, 3, 2) && KILLS(0x2A, 2, 6 + 4, 3, 8));
+    CHECK(KILLS(0x2A, 2, 48 + 5, 0, 21) && KILLS(0x2A, 2, 48 + 24 + 10, 0, 39));
+    CHECK(KILLS(0x2A, 2, 48 + 60 + 2, 5, 2) && KILLS(0x2A, 2, 1000, 5, 12));
+    /* the Tyrant's: its 0 to frame 108, held */
+    CHECK(KILLS(0x2B, 9, 50, 0, 50) && KILLS(0x2B, 9, 1000, 0, 108) && KILLS(0x2B, 4, 1000, 0, 108));
+    /* G's later forms */
+    CHECK(KILLS(0x30, 6, 3, 7, 3) && KILLS(0x31, 5, 3, 0, 3) && KILLS(0x33, 7, 3, 6, 3));
+    CHECK(KILLS(0x34, 27, 41 + 2, 2, 2) && KILLS(0x34, 3, 1000, 0, 39) && KILLS(0x34, 4, 3, 0, 3));
+    CHECK(KILLS(0x36, 0, 1000, 0, 39));
+    /* other blows of theirs: her own death */
+    CHECK(kill_clip(PE_RE_PLAYER_DIED, 0x2A, 12, 0, 3, NULL, &c) && !strcmp(c.asset, "re2:player/pl00/moves"));
+    CHECK(kill_clip(PE_RE_PLAYER_DIED, 0x30, 2, 0, 3, NULL, &c) && !strcmp(c.asset, "re2:player/pl00/moves"));
+
+    /* the alligator's bites she lives through, on the room's own moves: none without them */
+    CHECK(!kill_clip(PE_RE_PLAYER_STRUCK, 0x23, 4, 0, 2, NULL, &c));
+    CHECK(kill_clip(PE_RE_PLAYER_STRUCK, 0x23, 4, 0, 2, "test:room", &c) && !strcmp(c.asset, "test:room") &&
+          c.move == 0x12 && c.frame == 2);
+    CHECK(kill_clip(PE_RE_PLAYER_STRUCK, 0x23, 4, 0, 4 + 3, "test:room", &c) && c.move == 0x13 && c.frame == 6);
+    CHECK(!kill_clip(PE_RE_PLAYER_STRUCK, 0x23, 4, 0, 4 + 25, "test:room", &c));
+    CHECK(kill_clip(PE_RE_PLAYER_STRUCK, 0x23, 4, 1, 50 + 24 + 3, "test:room", &c) &&
+          !strcmp(c.asset, "re2:player/pl00/moves") && c.move == 6 && c.frame == 3);
+    /* the adult G's strike: its 0; G4's bite: its 1, 2, then her own 6 */
+    CHECK(kill_clip(PE_RE_PLAYER_STRUCK, 0x28, 1, 0, 3, NULL, &c) && !strcmp(c.asset, "re2:enemy/em28/sub1") && c.move == 0);
+    CHECK(kill_clip(PE_RE_PLAYER_STRUCK, 0x34, 27, 0, 41 + 42 + 1, NULL, &c) && c.move == 6 &&
+          !strcmp(c.asset, "re2:player/pl00/moves"));
+    /* crows clinging: their 0 then 1 over and over; let go, 2 */
+    CHECK(kill_clip(PE_RE_PLAYER_HELD, 0x21, -1, 0, 40 + 5, NULL, &c) && !strcmp(c.asset, "re2:enemy/em21/sub1") &&
+          c.move == 1 && c.loop && c.frame == 5);
+    CHECK(kill_clip(PE_RE_PLAYER_LET_GO, 0x21, -1, 0, 3, NULL, &c) && c.move == 2 && c.frame == 3);
+}
+#undef KILLS
+
+/* Those kills' own shakes, in place of her death's (pe_re_feedback.c): a STOP after each kill's cues. */
+static int kill_shakes(int kind, int blow, int *generic) {
+    PeRePlayerState st = {sizeof st, PE_RE_PLAYER_DIED, 2, 0, 0, blow, 0, 0, 0};
+    PeReCueMemo memo = {0};
+    const PeReCue *due[32];
+    const int n = pe_re_cues_due("re2", &st, kind, &memo, due, 32);
+    *generic = 0;
+    for (int i = 0; i < n; i++) {
+        if (due[i]->what != PE_RE_CUE_SHAKE) return -1;
+        if (due[i]->b == 90 && due[i]->c == 200) *generic = 1;
+    }
+    return n;
+}
+static void test_kill_shakes(void) {
+    static const struct { int kind, blow, shakes, generic; } k[] = {
+        {0x23, 4, 10, 0}, {0x23, 0, 1, 0}, {0x2A, 2, 3, 0}, {0x2B, 9, 7, 0}, {0x30, 6, 11, 0},
+        {0x31, 5, 13, 0}, {0x33, 9, 16, 0}, {0x34, 27, 1, 0}, {0x34, 3, 8, 0}, {0x34, 4, 8, 0},
+        {0x36, 0, 0, 0}, {0x2A, 12, 3, 1}, {0x2B, 4, 3, 1}, {0x10, -1, 3, 1},
+    };
+    for (size_t i = 0; i < sizeof k / sizeof *k; i++) {
+        int generic;
+        const int n = kill_shakes(k[i].kind, k[i].blow, &generic);
+        CHECK(n == k[i].shakes && generic == k[i].generic);
+        if (n != k[i].shakes) fprintf(stderr, "  kill shakes: kind 0x%X blow %d gave %d\n", k[i].kind, k[i].blow, n);
+    }
+    /* RE2's longest kill fits the motors' requests */
+    CHECK(PE_RE_RUMBLE_REQS >= 16);
 }
 
 /* The sounds, shakes and blood with what a battle does to her (pe_re_feedback.c, RE2): a zombie taking
@@ -5828,6 +5982,8 @@ int main(int argc, char **argv) {
     test_re2_rig_mapping();
     test_player_reaction();
     test_player_struck();
+    test_boss_kills();
+    test_kill_shakes();
     test_battle_feedback();
     test_title_switcher();
     test_re2_own_functions();
@@ -5912,6 +6068,7 @@ int main(int argc, char **argv) {
     test_wall_arm();
     test_wall_arm_waits();
     test_zombie_break_in();
+    test_crow_fly_in();
     test_zombie_window_reach();
     test_reach_rules();
     test_walk_axes_through_cut();

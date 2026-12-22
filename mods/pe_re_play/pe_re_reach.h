@@ -3,7 +3,7 @@
 
 /* Enemies that come at the player through the room itself: arms that reach out of a wall or a boarded
  * window, a zombie climbing in through a window when the scene lets it, a zombie at a window grabbing
- * through it. The field follows each one frame by frame (pe_re_scd.c); what differs from game to game
+ * through it, birds the room's script sends flying in. The field follows each one frame by frame (pe_re_scd.c); what differs from game to game
  * is only which kinds do it and the numbers, so each game lists its own here. RE-Play's own code and
  * numbers, written to how RE2's enemy routines behave (EM2D for the arms, EM10 for the zombies). */
 
@@ -77,6 +77,32 @@ typedef struct PeReWindowReachRule {
     uint16_t reached;                /* Sce_free1 bit set on frames its move marks */
 } PeReWindowReachRule;
 
+/* A flyer the scene places (its type's `held` bit) to come in by the room's script, one of three
+ * forms picked by its type's low bits; each waits for its own Sce_free0 bit (cleared when taken).
+ * Perched: on its resting move until then, then awake like any of its kind. Rushing: off on its flying
+ * move, climbing a little, turned toward two set points of the room in turn for so many frames each
+ * (its wing sound as it sets off and at the second), then free. Crashing in: out of sight until then,
+ * then shown flying straight on its flying move, slowing each frame, then free. Any other flyer of the
+ * kind wakes with the player within `wake_range`. */
+typedef struct PeReFlyInRule {
+    uint8_t kind;
+    uint8_t bank;                    /* PE_RE_CLIP_* its moves are in */
+    uint16_t held;                   /* the type's bit that places it for the scene */
+    uint8_t form_mask;               /* type & mask picks the form */
+    uint8_t perch_form, rush_form, crash_form;
+    uint16_t perch_release, rush_release, crash_release;   /* the Sce_free0 bit each waits for */
+    uint8_t perch_move, fly_move;
+    int16_t sound_bank;              /* its sounds' bank (the game's number), -1 none */
+    uint8_t se_wing;
+    int16_t rush_speed, rush_climb;  /* forward and up (negative) each frame */
+    int16_t rush_turn;               /* turning toward each point this much a frame */
+    int16_t rush_point[2][2];        /* x, z */
+    uint8_t rush_frames[2];          /* frames toward each */
+    int16_t crash_speed, crash_slow; /* forward each frame at first, less this each frame */
+    uint8_t crash_frames;
+    uint16_t wake_range;
+} PeReFlyInRule;
+
 typedef struct PeReReachRules {
     const char *game;
     const PeReWallArmRule *arm;
@@ -85,6 +111,8 @@ typedef struct PeReReachRules {
     int break_ins;
     const PeReWindowReachRule *window;
     int windows;
+    const PeReFlyInRule *fly_in;
+    int fly_ins;
 } PeReReachRules;
 
 /* `game`'s rules, or NULL. */
@@ -93,5 +121,6 @@ const PeReReachRules *pe_re_reach_rules(const char *game);
 const PeReWallArmRule *pe_re_wall_arm(const PeReReachRules *r, unsigned kind);
 const PeReBreakInRule *pe_re_break_in(const PeReReachRules *r, unsigned kind, unsigned type);
 const PeReWindowReachRule *pe_re_window_reach(const PeReReachRules *r, unsigned kind);
+const PeReFlyInRule *pe_re_fly_in(const PeReReachRules *r, unsigned kind);
 
 #endif

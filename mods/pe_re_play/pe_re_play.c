@@ -526,9 +526,9 @@ static void end_reaction(void) {
 /* The sounds, shakes and blood the game starts for Aya's state now (pe_re_feedback.c) */
 typedef struct { int sounds, silent, shakes, blood; } CueCount;
 static CueCount battle_cues(const PeRePlayerState *st, int kind) {
-    const PeReCue *due[16];
+    const PeReCue *due[32];                 /* RE2's longest kill starts 16 at once */
     CueCount count = {0};
-    const int n = pe_re_cues_due(s_session.game->game, st, kind, &s_cue_memo, due, 16);
+    const int n = pe_re_cues_due(s_session.game->game, st, kind, &s_cue_memo, due, 32);
     for (int i = 0; i < n; i++) {
         const PeReCue *c = due[i];
         if (c->what == PE_RE_CUE_SOUND) {
@@ -570,7 +570,9 @@ static int api_battle_player_state(const PeRePlayerState *st) {
         end_reaction();
         return 0;
     }
-    PeReReactFoe foe = {-1, 0, 0};
+    PeReReactFoe foe = {-1, 0, 0, NULL};
+    char room_moves[PE_IMP_ID_MAX];         /* the room's own moves for the player, where it has them */
+    if (!pe_re_session_player_room_move(&s_session, room_moves, sizeof room_moves)) foe.room_moves = room_moves;
     for (int i = 0; st->foe_slot >= 0 && i < s_nenemies; i++)
         if (s_enemies[i].slot == st->foe_slot) {
             foe.kind = s_enemies[i].kind, foe.type = s_enemies[i].behaviour;

@@ -20,7 +20,13 @@
  *   With Sce_free0 0xC000 set, one walking into a wall turns 0x20 a frame toward Sce_free0's low 12
  *   bits, then plays room moves 0 or 1 (2 to 5 when 0x4000 picks the further ones, 2 and 3 or 4 and
  *   5), each from a random frame up to 7, for 60 to 187 frames, with Sce_free1 0x4000 set and 0x8000
- *   on its marked frames. */
+ *   on its marked frames.
+ * - Crows, kind 0x21 (EM21), placed for the scene with type bit 0x4000, the form by type & 0xF: 0
+ *   perched on its own move 0 until Sce_free0 bit 0, then awake; 1 rushing once bit 1 is set: its own
+ *   move 4, 300 forward and 20 up a frame, turned 0x60 a frame toward (-0x30D4, -0x3234) for 4 frames
+ *   and then (-0xF4F, -0x3000) for 61, its sound 1 (enemy bank 7) at each start, then free; 2 out of
+ *   sight until bit 2, then shown on move 4 at 300 forward, 10 less each frame, for 7 frames, then
+ *   free. Others wake with the player within 1800. */
 static const PeReWallArmRule k_re2_arms[] = {{
     .kind = 0x2D, .bank = PE_RE_CLIP_OWN, .arm_part = {1, 8}, .arm_parts = 7, .hand = 2, .side_bit = 1,
     .wait_mask = 0xF, .inset = 400, .hand_ahead = 800,
@@ -45,11 +51,22 @@ static const PeReWindowReachRule k_re2_windows[] = {{
     .reaching = 0x4000, .reached = 0x8000,
 }};
 
+static const PeReFlyInRule k_re2_fly_in[] = {{
+    .kind = 0x21, .bank = PE_RE_CLIP_OWN, .held = 0x4000, .form_mask = 0xF,
+    .perch_form = 0, .rush_form = 1, .crash_form = 2,
+    .perch_release = 1, .rush_release = 2, .crash_release = 4,
+    .perch_move = 0, .fly_move = 4, .sound_bank = 7, .se_wing = 1,
+    .rush_speed = 300, .rush_climb = -20, .rush_turn = 0x60,
+    .rush_point = {{-0x30D4, -0x3234}, {-0xF4F, -0x3000}}, .rush_frames = {4, 61},
+    .crash_speed = 300, .crash_slow = 10, .crash_frames = 7, .wake_range = 1800,
+}};
+
 static const PeReReachRules k_re2 = {
     "re2",
     k_re2_arms, (int)(sizeof k_re2_arms / sizeof *k_re2_arms),
     k_re2_break_in, (int)(sizeof k_re2_break_in / sizeof *k_re2_break_in),
     k_re2_windows, (int)(sizeof k_re2_windows / sizeof *k_re2_windows),
+    k_re2_fly_in, (int)(sizeof k_re2_fly_in / sizeof *k_re2_fly_in),
 };
 
 const PeReReachRules *pe_re_reach_rules(const char *game) {
@@ -76,5 +93,11 @@ const PeReBreakInRule *pe_re_break_in(const PeReReachRules *r, unsigned kind, un
 const PeReWindowReachRule *pe_re_window_reach(const PeReReachRules *r, unsigned kind) {
     for (int i = 0; r && i < r->windows; i++)
         if (kind >= r->window[i].kind_lo && kind <= r->window[i].kind_hi) return &r->window[i];
+    return NULL;
+}
+
+const PeReFlyInRule *pe_re_fly_in(const PeReReachRules *r, unsigned kind) {
+    for (int i = 0; r && i < r->fly_ins; i++)
+        if (r->fly_in[i].kind == kind) return &r->fly_in[i];
     return NULL;
 }
