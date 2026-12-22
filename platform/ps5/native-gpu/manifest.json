@@ -3846,7 +3846,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "7cbb81b952231cededace139ff16111a4b01f558b8a752369fc987e0eab42581"
+      "sha256": "07b7a8bbb9a5acbd37cb30475a83eb7422ab0de3d7a2fbadd20eb4194bcc4adb"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "9a901f9c11c2cddfa1dda23e4b0c98e74e9c1663c60688dc1fc0fa1279839753"
+      "sha256": "6927d42a56d41a6058e9bb76343549e70cdeefa78ffbd6e123085c0e0039b148"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4058,7 +4058,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "308a499587507c841084247d22b425e4168d375b939d42a2a0a9771c582a25e4"
+      "sha256": "996f21b5a550cce2e7dab1582cbf922d3cb14c3d5b5360d159b444edf996708e"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4542,7 +4542,7 @@
     },
     {
       "path": "mods/pe_stacks/pe_stacks.c",
-      "sha256": "242312f5dbc4ee447e6f9c990570bdea4d93d4ff7ebc30aefccc20b5a03813ab"
+      "sha256": "8740599390c4056225462d4d0250af01efe2b54f7458375086cda2272bb03046"
     },
     {
       "path": "mods/pe_wardrobe/pe_packs.c",
@@ -4598,7 +4598,7 @@
     },
     {
       "path": "src/main/item/swap.c",
-      "sha256": "a96ccdfd6873b3b39be13a3f9b5111de0c2eb92f25d15f98a4efff369e980a1a"
+      "sha256": "7844744f9e328e52d15e410d1e5cff00241584853bc56bb151797b42474d0b8c"
     },
     {
       "path": "src/main/memcard/save_flow.c",

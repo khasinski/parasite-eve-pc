@@ -127,6 +127,7 @@ typedef enum PeHookId {
     PE_HOOK_BATTLE_SCRIPT_BRANCH, /* PeHookBattleScriptBranch: optional redirect of a battle script jump */
     PE_HOOK_ENEMY_ATTACK_READY, /* PeHookEnemyAttackReady: return nonzero to retry an unstarted native attack */
     PE_HOOK_ENEMY_AI_DECISION, /* PeHookEnemyAiDecision: accepted native decision change, read-only */
+    PE_HOOK_TUNE_UP_COUNTS, /* NULL: Tune-up counted its tools (g_StatBaseTable) or spent one; may correct them */
     PE_HOOK_COUNT
 } PeHookId;
 

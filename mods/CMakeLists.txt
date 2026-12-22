@@ -378,6 +378,29 @@ if(BUILD_TESTING AND "pe_rebalance" IN_LIST PE_MOD_LIST)
     add_test(NAME mod-charms COMMAND test-mod-charms)
 endif()
 
+if(BUILD_TESTING AND "pe_stacks" IN_LIST PE_MOD_LIST)
+    # Tune-up opened through the game's menu with the real host and pe_stacks.
+    add_executable(test-mod-tune-up ${PROJECT_SOURCE_DIR}/tests/pe_mod_tune_up_test.c
+        $<TARGET_OBJECTS:parasite-eve-test-disc>
+        $<TARGET_OBJECTS:parasite-eve-original-akao>
+        $<TARGET_OBJECTS:parasite-eve-original-camera>
+        ${PE_COMMON_GAME_OBJECTS}
+        $<TARGET_OBJECTS:pe-mods>
+        $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
+        $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
+        $<TARGET_OBJECTS:parasite-eve-original-pad>
+        $<TARGET_OBJECTS:parasite-eve-original-shadow>)
+    target_include_directories(test-mod-tune-up PRIVATE ${PROJECT_SOURCE_DIR}/include host
+        "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_compile_definitions(test-mod-tune-up PRIVATE __psyz PE_MODS=1)
+    target_link_libraries(test-mod-tune-up PRIVATE psyz)
+    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+        target_link_libraries(test-mod-tune-up PRIVATE pe_download_json pe_download_zip)
+    endif()
+    add_test(NAME mod-tune-up COMMAND test-mod-tune-up "${CMAKE_CURRENT_BINARY_DIR}/tune-up-evidence")
+    set_tests_properties(mod-tune-up PROPERTIES TIMEOUT 60 ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy")
+endif()
+
 if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
     # Every room through the real loader; the step listing feeds mods/pe_randomizer/tools.
     add_executable(test-mod-randomizer-rooms ${PROJECT_SOURCE_DIR}/tests/pe_mod_randomizer_rooms_test.c
