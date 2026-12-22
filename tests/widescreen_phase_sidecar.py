@@ -1,6 +1,8 @@
 """Authoring format compatibility and native entry selectors for side animation."""
 from pathlib import Path
-import importlib.util,tempfile,unittest,struct
+import importlib.util,sys,tempfile,unittest,struct
+if any(importlib.util.find_spec(m) is None for m in ('cv2','numpy','PIL')):
+ sys.stderr.write('OpenCV, NumPy and Pillow required for authoring\n');sys.exit(77)
 spec=importlib.util.spec_from_file_location('wide',Path(__file__).resolve().parents[1]/'docs/assets/hd-widescreen/prepare.py');wide=importlib.util.module_from_spec(spec);spec.loader.exec_module(wide)
 class SidecarTest(unittest.TestCase):
  def row(self,kind=0):return dict(group=0,key='1234567890abcdef',bounds=[-56,376,0,224],positions=[(-56,0)],kind=kind,depths=[4094] if kind else [])
