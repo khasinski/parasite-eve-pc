@@ -18,6 +18,7 @@ void pe_re_stage_init(const char *mod_id, const char *store);
 int pe_re_stage_show(const char *room_id, const PeImpRoomLogic *logic, int camera, int floor, int place, double x,
                      double z, int facing, char *why, size_t n);
 struct PeReTankRule;
+void pe_re_stage_set_height(double y);   /* her height until she walks or is placed again */
 void pe_re_stage_set_tank_walk(const struct PeReTankRule *rule);   /* tank controls by the rule's numbers, NULL off */
 void pe_re_stage_set_player_water(int water);     /* RE2 G.Player.Water: wading slows her a third */
 int pe_re_stage_player_running(void);               /* her last step was a run, by the length PE gave it */

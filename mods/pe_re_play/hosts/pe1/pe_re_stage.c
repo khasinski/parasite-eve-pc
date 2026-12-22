@@ -4681,6 +4681,7 @@ void pe_re_stage_place(double x, double z) {
     s_walk.x = x, s_walk.z = z;
     s_walk.ghost = blocked_here(x, z);
 }
+void pe_re_stage_set_height(double y) { s_walk.y = y; }
 void pe_re_stage_set_masks(int on) { s_foreground = on; }
 
 void pe_re_stage_set_mask_groups(const uint8_t groups[16]) {

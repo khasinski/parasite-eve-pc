@@ -537,6 +537,7 @@ static int load(PeReSession *s, const char *store, uint32_t stage, uint32_t room
     pe_re_scd_message_closed(&s->progress.flags, &s->run);
     memset(s->progress.flags.bits[PE_RE_FG_STOP], 0, 4);
     memset(&s->question, 0, sizeof s->question);
+    s->raised = s->put = 0;                        /* on the new room's own floor */
     s->entry = s->progress;
     const int map_bit = pe_re_map_bit(stage, room);
     s->first_visit = map_bit >= 0 && !pe_re_flag(&s->progress.flags, PE_RE_FG_MAP, (unsigned)map_bit);
@@ -666,6 +667,10 @@ int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint3
 
 void pe_re_door_sound_id(const char *game, const PeImpDoor *d, unsigned wave, char *out, size_t n) {
     snprintf(out, n, "%s:sound/door%02x/wave%02u", game, d->texture < 55 ? (unsigned)d->texture : 0u, wave);
+}
+
+int pe_re_session_height(const PeReSession *s) {
+    return s->raised && pe_re_floor_of(s->height) == s->floor ? s->height : -1800 * s->floor;
 }
 
 int pe_re_floor_of(int y) {
@@ -1278,6 +1283,7 @@ PeReChange pe_re_session_tick(PeReSession *s) {
     const PeReScdHost host = host_of(s);
     if (s->run.camera != s->camera) s->run.cut_stale = 0;   /* moved on elsewhere: its zones are searched again */
     s->run.camera = s->camera;
+    int height;                                   /* hers before the scripts run */
     s->progress.flags.work[PE_RE_WORK_CUT] = (int16_t)s->camera;   /* Cut_no: the camera now (the scripts test it) */
     {   /* the player's fields, as the scripts read them (RE2's facing: 0 faces +x) */
         int16_t *me = s->run.works[0];
@@ -1286,7 +1292,10 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         const int16_t px = (int16_t)lround(s->x), pz = (int16_t)lround(s->z);
         s->run.player_walking = me[0] && (me[PE_RE_MEMBER_POS_X] != px || me[PE_RE_MEMBER_POS_Z] != pz);
         me[0] = 1, me[PE_RE_MEMBER_POS_X] = px, me[PE_RE_MEMBER_POS_Z] = pz;
-        me[PE_RE_MEMBER_POS_Y] = (int16_t)(-1800 * s->floor), me[PE_RE_MEMBER_NFLOOR] = (int16_t)s->floor;
+        /* walked off by herself: the ground's height again (a script's own move can be nudged clear of a wall) */
+        if (s->run.player_walking && !s->put) s->raised = 0;
+        height = pe_re_session_height(s);
+        me[PE_RE_MEMBER_POS_Y] = (int16_t)height, me[PE_RE_MEMBER_NFLOOR] = (int16_t)s->floor;
         if (pe_re_facing_of(s->cdir_y) != s->facing) s->cdir_y = (int16_t)((s->facing + 1024) & 4095);
         me[PE_RE_MEMBER_CDIR_Y] = s->cdir_y;              /* the game's Cdir_y isn't wrapped */
         me[PE_RE_MEMBER_AT_SCE_NO] = (int16_t)s->at_zone;   /* last frame's zone hit, then cleared (Sce_work_clr_at) */
@@ -1302,11 +1311,14 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         const int16_t *me = s->run.works[0];
         s->x = me[PE_RE_MEMBER_POS_X], s->z = me[PE_RE_MEMBER_POS_Z];
         s->floor = pe_re_floor_of(me[PE_RE_MEMBER_POS_Y]);   /* pos_set sets her height too: a lift's other floor */
+        /* Add_speed carries her a little a frame (6-05's lift): kept, or she'd never leave her floor */
+        if (me[PE_RE_MEMBER_POS_Y] != height) s->raised = 1, s->height = me[PE_RE_MEMBER_POS_Y];
         s->facing = pe_re_facing_of(me[PE_RE_MEMBER_CDIR_Y]);
         s->cdir_y = me[PE_RE_MEMBER_CDIR_Y];
         s->moved = 1;
     }
     step_player_destination(s);
+    s->put = s->moved;
     step_falling_boxes(s);
     /* Sce_at (SCE_AT.C) after the moves: the enemies' zones (bit 0x02), then the partner's (0x08). Their
      * floors from their height; the partner's height isn't kept here, and she follows, so it's the player's. */

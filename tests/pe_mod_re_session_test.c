@@ -570,6 +570,37 @@ static void test_room_starts_unstopped(const PeReGame *game, unsigned player) {
     printf("ok: a room starts with nothing stopped, by a door or from a save\n");
 }
 
+/* 6-05 opens on a lift: Pos_set puts her at -2400 and Add_speed lowers her to the floor below. */
+static void test_lift_carries_player(const PeReGame *game, unsigned player) {
+    static PeReSession s;
+    char why[100];
+    CHECK(!pe_re_session_start(&s, s_store, game, player, why, sizeof why));
+    if (!s.game) return;
+    if (pe_re_session_enter(&s, s_store, 5, 5, 0, -24500, -24000, 0, why, sizeof why)) {
+        CHECK(0);
+        pe_re_session_end(&s);
+        return;
+    }
+    s.floor = 0;
+    int top = 0, last = 0, steps = 0, down = 0;
+    for (int tick = 0; tick < 900 && !down; tick++) {
+        pe_re_session_tick(&s);
+        s.moved = 0;
+        const int y = pe_re_session_height(&s);
+        if (y < top) top = y;
+        else if (y > last) steps++;
+        last = y;
+        down = top <= -2300 && s.floor == 0 && y > -100;
+    }
+    CHECK(top <= -2300 && down && steps > 10);
+    pe_re_session_tick(&s);                       /* walks off: on the ground */
+    s.moved = 0, s.put = 0, s.x += 200;
+    pe_re_session_tick(&s);
+    CHECK(s.floor == 0 && pe_re_session_height(&s) > -100);
+    pe_re_session_end(&s);
+    printf("ok: 6-05's lift carries her from %d down to the floor in %d steps\n", top, steps);
+}
+
 static void test_kendo_common_effects(const PeReGame *game, unsigned player) {
     if (player) return;                         /* this common muzzle cue is in Leon's procedure 31 */
     PeReSession s;
@@ -6374,6 +6405,7 @@ int main(int argc, char **argv) {
     test_scene_actors(scenario);
     test_kendo_common_effects(g, scenario);
     test_room_starts_unstopped(g, scenario);
+    test_lift_carries_player(g, scenario);
     test_mr_x(g, scenario);
     test_licker(g, scenario);
     test_licker_variants(g, scenario);

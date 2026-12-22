@@ -349,6 +349,7 @@ static const struct { size_t at, size; const char *name; } k_tail[] = {
     TAIL_MEMBER(ui_present), TAIL_MEMBER(ui_poll), TAIL_MEMBER(ui_hide), TAIL_MEMBER(prompt_show),
     TAIL_MEMBER(weapon_store), TAIL_MEMBER(weapon_withdraw), TAIL_MEMBER(player_recover),
     TAIL_MEMBER(open_native_menu), TAIL_MEMBER(player_zone_hurt), TAIL_MEMBER(set_tank_walk),
+    TAIL_MEMBER(set_player_height),
 };
 
 static void put_text(const char *t) {
@@ -464,6 +465,7 @@ static void sweep_one(const char *store, size_t cut) {
     bad |= !CUT_HAS(cut, open_native_menu) && st->native_menu_calls;
     bad |= !CUT_HAS(cut, player_zone_hurt) && st->zone_hurt_calls;
     bad |= CUT_HAS(cut, set_tank_walk) ? st->tank_calls == 0 : st->tank_calls != 0;
+    bad |= !CUT_HAS(cut, set_player_height) && st->height_calls;
     if (bad) {
         fprintf(stderr, "FAIL host stub sweep: cut at %zu bytes: active %d, menu shown %d/%d hidden %d, text pause %d, "
                 "prompt %d, poll %d, hide %d\n", cut, active, presented, shown, hidden, plain_pause,

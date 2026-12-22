@@ -166,6 +166,8 @@ typedef struct {
     int auto_message;                 /* the walk-in message zone she's in (shown once), -1 */
     int events;                       /* events zones started */
     int moved;                        /* a script moved her to (x, z): the mod places her, then clears it */
+    int raised, put;                  /* `height` holds; a script moved her last frame */
+    int16_t height;                   /* the height a script gave her (a lift on its way), until she walks or changes floor */
     int at_zone;                      /* the zone she set off last frame (her At_sce_no), 255 none */
     int16_t cdir_y;                   /* her facing as the scripts last wrote it (unwrapped: a turn may count past 4095) */
     int16_t player_id;                /* the player's Id as the scripts read it (member 6); set for RE2's HUNK (12) */
@@ -235,6 +237,8 @@ int pe_re_session_format_map(const PeReSession *s, uint32_t stage, char *out, si
 void pe_re_door_sound_id(const char *game, const PeImpDoor *d, unsigned wave, char *out, size_t n);
 /* The floor a height stands on (y down, 1,800 units a floor, as the game rounds it: SCA.C). */
 int pe_re_floor_of(int y);
+/* Her height (y down): what a script last gave her on this floor, or the floor's own. */
+int pe_re_session_height(const PeReSession *s);
 int pe_re_session_controls_locked(const PeReSession *s);
 /* A scene that never lets go (a soft-lock, for testers): what each running event task waits at, written to
  * `report` (room, task, procedure, offset, opcode), then those tasks end and the player is released (pad lock,

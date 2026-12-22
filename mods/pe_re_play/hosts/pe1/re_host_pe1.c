@@ -543,6 +543,7 @@ const ReHost *re_host(void) {
         .weapon_item = pe_re_weapon_item,
         .set_player_water = pe_re_stage_set_player_water,
         .set_tank_walk = pe_re_stage_set_tank_walk,
+        .set_player_height = pe_re_stage_set_height,
         .player_running = pe_re_stage_player_running,
         .part_matrix = pe_re_stage_part_matrix,
         .camera_view = pe_re_stage_camera_view,

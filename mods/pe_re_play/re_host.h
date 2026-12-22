@@ -335,6 +335,10 @@ typedef struct ReHost {
      * down back, left and right turn her) with `rule`'s numbers, or by the host's own controls when NULL.
      * Sent every frame the room runs. */
     void (*set_tank_walk)(const struct PeReTankRule *rule);
+    /* Optional. Draw the player at height `y` (the source game's, y down) until she next walks or is
+     * placed on a floor: a script carries her between floors (a lift). Without it she changes floor at
+     * the halfway point. */
+    void (*set_player_height)(double y);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */
