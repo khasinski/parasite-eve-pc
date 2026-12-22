@@ -1,6 +1,6 @@
 # Story packs for Resident Evil (design)
 
-**Status: proposal, 2026-12-22. Nothing here is built yet.**
+**Status, 2026-12-22: R0 (the list) is built. R1 is in progress.**
 
 A story pack is a folder of text files (and optional sound recordings) that changes who is in a Resident Evil
 game and what they say, write and do. It is one system for RE1, RE2 and RE3.
@@ -65,20 +65,24 @@ live in a mod of their own that answers it, so RE-Play runs the same without it.
 
 ## What is harder than it looks
 
-- **Voiced scenes probably have no text.** We believe RE2's US discs show no subtitles in them; that isn't checked yet
-  (R0 does). If so, "changing dialogue" there means the voice, plus a subtitle box RE-Play doesn't have yet. The simple
-  messages ("It's locked") are the easy half.
+- **Spoken lines have no text on the US discs.** Checked: 474 of RE2's 585 spoken lines come with a message number for
+  a subtitle, and those messages are blank on the US discs. A pack gives the *voice* its subtitle instead, shown while the
+  voice plays, so all 585 can have one and the scene's timing doesn't change. A message box would wait for a button.
 - **Notes are pictures.** Each page is an image with the text drawn in it. A changed note needs its pages drawn from
   text. RE1's pages aren't sorted into notes yet; RE2's and RE3's are.
-- **Crossovers must fit another skeleton.** `pe_imp_rig` already describes each game's people by joint, so one game's
-  person can be fitted to another body. Today the only body it fits to is Aya's. RE2's people need a description of the
-  same kind. Children (Sherry) and people with something in their hands need a look of their own.
+- **Crossovers.** RE1's and RE2's people have the same 15 bones in the same order, so an RE1 person can play an RE2
+  person's moves as they are. Only the height of the hips needs correcting, so the feet stay on the floor. RE3 people and
+  children (Sherry) aren't checked yet. Something held is part of the hand: Kendo's shotgun goes when Kendo does.
 - **Texture memory.** A person from another game may use more of it than the original. The swap must be refused, not
   half drawn, when a room has no space.
 - **The save is nearly full.** RE-Play's section uses 2,046 of 2,048 bytes. Step 2 needs a section of its own, inside
   the 8 KB all mods share.
 
 ## Step 1: replace
+
+**R0's list:** `re-story-list <import store> <re1|re2|re3> [--lengths]` prints every room's people, messages and voices, and
+the notes, written as a pack names them. The list holds the game's own text, so it stays on your computer. RE1's and
+RE3's voices aren't imported, so they aren't listed.
 
 | Slice | What | Done when |
 |---|---|---|
@@ -112,7 +116,6 @@ look only after that.
 
 ## Open questions
 
-1. Which person and room for R1? Suggested: Kendo in the gun shop (1-01) as RE1's Barry. It is the second room of the
-   game, so it is quick to test. To check first: whether Kendo's gun is part of the model, and Kendo's death scene.
+1. Decided for R1 (owner, 2026-12-22): Kendo in the gun shop (1-01) as RE1's Barry.
 2. Where does it live? The main repository doesn't take new Resident Evil code, so RE-Play's branch or the planned add-on.
 3. Should a pack be able to give a line in several languages from the start?

@@ -1047,6 +1047,17 @@ if(BUILD_TESTING)
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(pe-re-audio-audit PRIVATE host import/core import/world pe_re_play pe_src_re2)
     target_link_libraries(pe-re-audio-audit PRIVATE SDL3::SDL3 m)
+    # Everything a story pack can name in an imported game: re-story-list <store> <game> (docs/RE_STORY_PACKS.md).
+    add_executable(re-story-list ${PROJECT_SOURCE_DIR}/tools/re_story_list.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c ${pe_re_game_pack_sources}
+        pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
+        pe_src_re1/world/pe_src_re1_logic.c pe_src_re1/world/pe_src_re1_items.c pe_src_re1/world/pe_src_re1_files.c pe_src_re1/pe_src_re1_emd.c
+        pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_files.c pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/pe_src_re2_pld.c
+        pe_src_re3/world/pe_src_re3_logic.c pe_src_re3/world/pe_src_re3_items.c pe_src_re3/world/pe_src_re3_files.c pe_src_re3/world/pe_src_re3_music.c pe_src_re3/pe_src_re3_pld.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(re-story-list PRIVATE host import/core import/world pe_re_play pe_src_re1 pe_src_re2 pe_src_re3)
+    target_link_libraries(re-story-list PRIVATE SDL3::SDL3 m)
     # The pre-push check (tools/re_play_preflight.py) catches each problem it is for, on made-up cases.
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
