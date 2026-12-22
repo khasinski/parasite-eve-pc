@@ -9,16 +9,17 @@
 #define REACH 265                            /* leaves rifles nearly life size and a gunblade about 300 long */
 #define PI 3.14159265358979323846
 
-/* Lengths measured on the disc's own models. */
+/* Lengths measured on the disc's own models. With the handgun and the special ones her hands meet at the
+ * grip; with the rest her left one is 34 to 95 further along. */
 static const Pe1WeaponKind k_kinds[PE1_WEAPON_KINDS] = {
-    [PE1_WEAPON_HANDGUN] = {"Handgun", PE_IMP_WEAPON_GUN, 64, REACH},
-    [PE1_WEAPON_SHOTGUN] = {"Shotgun", PE_IMP_WEAPON_GUN, 265, REACH},
-    [PE1_WEAPON_SMG] = {"Submachine gun", PE_IMP_WEAPON_GUN, 117, REACH},
-    [PE1_WEAPON_RIFLE] = {"Rifle", PE_IMP_WEAPON_GUN, 281, REACH},
-    [PE1_WEAPON_GRENADE] = {"Grenade launcher", PE_IMP_WEAPON_GUN, 254, REACH},
-    [PE1_WEAPON_ROCKET] = {"Rocket launcher", PE_IMP_WEAPON_GUN, 292, REACH},
-    [PE1_WEAPON_SPECIAL] = {"Special", PE_IMP_WEAPON_GUN, 64, REACH},
-    [PE1_WEAPON_CLUB] = {"Club", PE_IMP_WEAPON_MELEE, 145, REACH},
+    [PE1_WEAPON_HANDGUN] = {"Handgun", PE_IMP_WEAPON_GUN, 64, REACH, 0},
+    [PE1_WEAPON_SHOTGUN] = {"Shotgun", PE_IMP_WEAPON_GUN, 265, REACH, 1},
+    [PE1_WEAPON_SMG] = {"Submachine gun", PE_IMP_WEAPON_GUN, 117, REACH, 1},
+    [PE1_WEAPON_RIFLE] = {"Rifle", PE_IMP_WEAPON_GUN, 281, REACH, 1},
+    [PE1_WEAPON_GRENADE] = {"Grenade launcher", PE_IMP_WEAPON_GUN, 254, REACH, 1},
+    [PE1_WEAPON_ROCKET] = {"Rocket launcher", PE_IMP_WEAPON_GUN, 292, REACH, 1},
+    [PE1_WEAPON_SPECIAL] = {"Special", PE_IMP_WEAPON_GUN, 64, REACH, 0},
+    [PE1_WEAPON_CLUB] = {"Club", PE_IMP_WEAPON_MELEE, 145, REACH, 0},
 };
 /* Her fist, in the frame her weapons are stored in: where a weapon's forward, up and left go. It
  * closes round Z, thumb at -Z, the side the top is on. A gun points along +Y. With the club her wrist
@@ -38,7 +39,8 @@ int pe1_weapon_suits(const PeImpWeaponInfo *info, int kind, char *why, size_t n)
                    : info->traits & PE_IMP_WEAPON_JOINTED ? "It bends, hers are stiff"
                    : info->hands != 1 ? "It comes in a pair"
                    : !(info->traits & PE_IMP_WEAPON_GRIPPED) ? "Its grip isn't known"
-                   : info->owner_height <= 0 ? "Its size isn't known" : NULL;
+                   : info->owner_height <= 0 ? "Its size isn't known"
+                   : (info->traits & PE_IMP_WEAPON_TWO_HANDED) && !k->two_hands ? "It takes two hands" : NULL;
     if (no) snprintf(why, n, "%s", no);
     return !no;
 }

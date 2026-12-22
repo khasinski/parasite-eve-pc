@@ -119,7 +119,8 @@ unsigned pe_imp_catalog_changes(void) { return s_changes; }
 int pe_imp_weapon_info(const char *id, PeImpWeaponInfo *out) {
     if (strncmp(id, "x:", 2)) return -1;
     *out = (PeImpWeaponInfo){strstr(id, "gun") ? PE_IMP_WEAPON_GUN : PE_IMP_WEAPON_GUN | PE_IMP_WEAPON_MELEE,
-                             PE_IMP_WEAPON_GRIPPED | (strstr(id, "whip") ? PE_IMP_WEAPON_JOINTED : 0), -1, 1, 555, {0, 0, 0}, 0};
+                             PE_IMP_WEAPON_GRIPPED | (strstr(id, "whip") ? PE_IMP_WEAPON_JOINTED : 0) |
+                             (strstr(id, "long") ? PE_IMP_WEAPON_TWO_HANDED : 0), -1, 1, 555, {0, 0, 0}, 0};
     return 0;
 }
 int pe_imp_catalog_model(const char *root, const char *id, PeImpModel *m, char *why, size_t n) {
@@ -307,6 +308,16 @@ int main(void) {
     s_room = 1;
     set_up(1, 1);
     CHECK(!own_on() && s_live == 1);
+
+    /* a two-handed gun's: on her rifle, her own handgun with a handgun, and on again with the rifle */
+    pe_ward_weapon_look_set(gun, "x:long-gun");
+    set_up(1, 4);
+    CHECK(!own_on() && s_live == 1);
+    s_why[0] = 0, set_up(1, 1);
+    CHECK(own_on() && flash_own() && !s_live && strstr(s_why, "two hands"));
+    set_up(1, 4);
+    CHECK(!own_on() && s_live == 1);
+    pe_ward_weapon_look_set(gun, "x:gun");
 
     /* picked in the menu: on as it closes; kept in the profile, under whoever is played */
     {

@@ -17,7 +17,8 @@ enum {                                  /* PeImpWeaponInfo.uses: what it can sta
 enum {                                  /* PeImpWeaponInfo.traits */
     PE_IMP_WEAPON_GRIPPED = 1u << 0,    /* in the neutral frame above */
     PE_IMP_WEAPON_JOINTED = 1u << 1,    /* bends in its own game (a whip): stored straight */
-    PE_IMP_WEAPON_WORN = 1u << 2        /* worn on the hand or arm rather than held (a glove) */
+    PE_IMP_WEAPON_WORN = 1u << 2,       /* worn on the hand or arm rather than held (a glove) */
+    PE_IMP_WEAPON_TWO_HANDED = 1u << 3  /* one gun its owner holds with both hands (a rifle), not a pair (`hands`) */
 };
 
 typedef struct PeImpWeaponInfo {

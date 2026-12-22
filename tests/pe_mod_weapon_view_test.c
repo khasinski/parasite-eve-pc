@@ -211,6 +211,14 @@ static void take_test(void) {
     CHECK(lo[2] == -644 && hi[2] == 106 && lo[1] == -140 && hi[1] == -100 && lo[0] == -20 && hi[0] == 20);
     CHECK(w.w == 128 && w.pal_rows == 1 && w.pal[0][5] == 31 && w.image[0] == 5);          /* its own page and palette only */
     pe_imp_model_free(&w);
+    m.part[1].quads = 12;                                                /* a rifle: a receiver and its handle in one, no longer */
+    add_box(&m.part[1], (const double[]){100, 150, -20}, (const double[]){200, 550, 20}, 4, 9);        /* than high, a barrel apart */
+    add_box(&m.part[1], (const double[]){-200, 150, -20}, (const double[]){100, 250, 20}, 4, 9);
+    add_box(&m.part[1], (const double[]){140, 560, -10}, (const double[]){160, 900, 10}, 4, 9);
+    CHECK(!pe_imp_weapon_take(&m, 1, &hand, PE_IMP_WEAPON_GUN, &w, why, sizeof why));
+    bounds(&w, lo, hi);                                                  /* level as it is: not turned to the receiver's diagonal */
+    CHECK(lo[2] == -644 && hi[2] == 106 && lo[1] == -200 && hi[1] == 200);
+    pe_imp_model_free(&w);
     m.part[1].quads = 12;
     add_box(&m.part[1], (const double[]){-500, 240, -5}, (const double[]){60, 270, 5}, 4, 9);           /* a blade, held downward */
     CHECK(!pe_imp_weapon_take(&m, 1, &hand, PE_IMP_WEAPON_MELEE, &w, why, sizeof why));

@@ -89,7 +89,8 @@ static const char *pe_look_line(int i, char *why, size_t n) {
     if (!uses) return why;
     if (pe_look_on(i) == uses) return own ? "In use" : "In use   X: Take off";
     return own ? "X: Back to her own" : uses == (k_use[0] | k_use[1]) ? "X: Use for all weapons"
-         : uses == k_use[0] ? "X: Use for guns" : "X: Use for melee";
+         : uses != k_use[0] ? "X: Use for melee"
+         : pe_ward_weapon_info(i)->traits & PE_IMP_WEAPON_TWO_HANDED ? "X: Use for long guns" : "X: Use for guns";
 }
 /* 0 when there is nothing to change. `note` says what will. */
 static int pe_look_pick(int i, char *note, size_t n) {

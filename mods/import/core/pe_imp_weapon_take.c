@@ -17,6 +17,10 @@
 #define HAND_WIDE 0.075
 #define HAND_STARTS 0.02
 #define FIST 0.64
+/* A piece at least this many times as long as it is thick shows which way the weapon points. Barrels that lie
+ * on a slant are 2.7 and up; a rifle's receiver and handle in one piece is 1.5, a launcher with a bent stock
+ * 1.8, and their long way is only a diagonal. */
+#define SLENDER 2.2
 
 #define PAGE_W 128u                          /* texels across a page of an 8-bit picture */
 
@@ -68,6 +72,26 @@ static void long_way(const PeImpPart *p, int *of, int piece, const double near[3
         if (unit(v)) { memcpy(out, near, 3 * sizeof *out); return; }
         memcpy(out, v, sizeof v);
     }
+}
+
+/* How many times as long as thick one piece is: along `way`, and across it in the plane of the forearm and
+ * the thumb (`side`: that plane's normal). */
+static double slender(const PeImpPart *p, int *of, int piece, const double way[3], const double side[3]) {
+    double lo[2] = {0}, hi[2] = {0}, thick[3];
+    int any = 0, corners;
+    cross(way, side, thick);
+    for (uint32_t k = 0; k < p->tris + p->quads; k++) {
+        if (root(of, (int)k) != piece) continue;
+        const PeImpFace *f = face_at(p, k, &corners);
+        for (int j = 0; j < corners; j++, any = 1) {
+            const double v[3] = {f->v[j][0], f->v[j][1], f->v[j][2]}, d[2] = {dot(way, v), dot(thick, v)};
+            for (int c = 0; c < 2; c++) {
+                if (!any || d[c] < lo[c]) lo[c] = d[c];
+                if (!any || d[c] > hi[c]) hi[c] = d[c];
+            }
+        }
+    }
+    return (hi[0] - lo[0]) / (hi[1] - lo[1] + 1);
 }
 
 /* The picture and palettes the kept faces use. A Model's first page and palette are the lowest its
@@ -188,8 +212,9 @@ int pe_imp_weapon_take(const PeImpModel *from, int part, const PeImpHand *hand, 
     long_way(p, of, barrel, fwd, way);
     if (dot(way, fwd) < 0) for (int c = 0; c < 3; c++) way[c] = -way[c];
     /* a long gun lies across the fist, its other end in the other hand: straightened; a short one's
-     * few degrees are only its shape */
-    if (dot(way, fwd) > 0.5 && dot(way, fwd) < (gun ? 0.985 : 1.0)) memcpy(fwd, way, sizeof fwd);
+     * few degrees are only its shape, and a stubby piece's long way is only its diagonal */
+    if (dot(way, fwd) > 0.5 && dot(way, fwd) < (gun ? 0.985 : 1.0) && slender(p, of, barrel, way, axis[2]) >= SLENDER)
+        memcpy(fwd, way, sizeof fwd);
     if (!gun) {                                                          /* held either way up: the blade is the longer end */
         double far = 0;
         for (uint32_t k = 0; k < faces; k++) {
