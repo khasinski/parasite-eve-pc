@@ -42,7 +42,7 @@ int pe_imp_emit_re_door(PeImpSink *sink, unsigned game, const char *path, const 
         /* the samples start 8 bytes after the header (checked on all 55 US doors); the VAB's total
          * size counts the header and the samples, not the gap */
         uint32_t header = 32 + 2048 + programs * 512 + 512;
-        if (vab < header || vab + 8 > size - 16 || programs > 128 || waves > 254) {
+        if (vab < header || vab > size - 24 || programs > 128 || waves > 254) {
             pe_imp_logic_finish(b);
             if (why && n) snprintf(why, n, "%s: a damaged sound bank", path);
             return -1;

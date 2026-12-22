@@ -62,7 +62,7 @@ const uint8_t *pe_imp_picture_tim(const PeImpRoomLogic *l, uint32_t i, uint32_t 
     if (!p || i >= count) return NULL;
     uint32_t at = 0;
     for (uint32_t k = 0; k <= i; k++) {
-        if (bytes - at < 4) return NULL;
+        if (at > bytes || bytes - at < 4) return NULL;                 /* the padding may run past the end */
         uint32_t n = le32(p + at);
         if (n > bytes - at - 4) return NULL;
         if (k == i) { if (size) *size = n; return p + at + 4; }

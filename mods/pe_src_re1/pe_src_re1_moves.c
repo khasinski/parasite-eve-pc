@@ -15,21 +15,24 @@ static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
 static int16_t s16(const uint8_t *p) { uint32_t v = le16(p); return (int16_t)(v < 0x8000 ? (int)v : (int)v - 0x10000); }
 
 PeImpAnimation *re1_moves(const uint8_t *rdt, uint32_t size, uint32_t emr, uint32_t edd) {
-    if (!edd || emr + 8 > size || edd + 4 > size) return NULL;
+    if (!edd || size < 8 || emr > size - 8 || edd > size - 4) return NULL;
     uint32_t kf = emr + le16(rdt + emr + 2), bones = le16(rdt + emr + 4), kf_size = le16(rdt + emr + 6);
     if (!bones || bones > PE_IMP_MODEL_BONES_MAX || kf_size < 12 + 6 * bones || kf >= size) return NULL;
     uint32_t keys = (size - kf) / kf_size;                       /* bounded again by the frames below */
     if (edd > kf && (edd - kf) / kf_size < keys) keys = (edd - kf) / kf_size;
     uint32_t moves = le16(rdt + edd + 2) / 4;
-    if (!keys || !moves || moves > PE_IMP_ANIM_MOVES_MAX || edd + 4 * moves > size) return NULL;
+    if (!keys || !moves || moves > PE_IMP_ANIM_MOVES_MAX || 4 * moves > size - edd) return NULL;
     PeImpAnimation *a = calloc(1, sizeof *a);
     if (!a) return NULL;
     a->bones = bones, a->fps = 30, a->moves = moves;
     a->move = calloc(moves, sizeof *a->move);
     if (!a->move) { free(a); return NULL; }
+    uint64_t bytes = 0;
     for (uint32_t mv = 0; mv < moves; mv++) {
         uint32_t frames = le16(rdt + edd + 4 * mv), at = edd + le16(rdt + edd + 4 * mv + 2);
         if (!frames || frames > PE_IMP_ANIM_FRAMES_MAX || at + 4ull * frames > size) continue;   /* left empty */
+        bytes += frames * (2ull * (3 + 3 * bones) + 2);              /* moves can share frames: bound what they unpack to */
+        if (bytes > PE_IMP_FILE_MAX) { pe_imp_animation_free(a); free(a); return NULL; }
         PeImpMove *m = &a->move[mv];
         m->data = calloc((size_t)frames * (3 + 3 * bones), sizeof *m->data);
         m->event = calloc(frames, sizeof *m->event);

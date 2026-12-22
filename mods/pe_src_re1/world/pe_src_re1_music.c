@@ -35,7 +35,7 @@ static int read_sep(const uint8_t *data, uint32_t size, const char *path, PeImpS
     if (size < 32 + 2048 + 512 + 6 || memcmp(data, "pBAV", 4)) return refuse(why, n, "no instrument bank");
     unsigned programs = le16(data + 18);
     uint32_t header = 32 + 2048 + programs * 512u + 512, total = le32(data + 12);
-    if (!programs || programs > 128 || total <= header + 4 || total - header > size - header - 6)
+    if (!programs || programs > 128 || header + 6 > size || total <= header + 4 || total - header > size - header - 6)
         return refuse(why, n, "bank sizes");
     uint32_t samples = total - header, samples_at = size - samples + 4;   /* after the 4-byte gap */
     if (memcmp(data + header, "pQES", 4) && memcmp(data + header, "pQEP", 4)) return refuse(why, n, "no sequence package");

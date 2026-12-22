@@ -141,6 +141,25 @@ static void made_up(void) {
     printf("made-up songs: timing, pitch, loops, truncation\n");
 }
 
+/* bank headers whose sizes or offsets run past the file, by a little or by wrapping past 4 GiB */
+static void damaged_banks(void) {
+    char why[200] = "";
+    uint32_t size = 32 + 2048 + 512 + 6;
+    uint8_t *f = calloc(1, size);
+    assert(f);
+    memcpy(f, "pBAV", 4);
+    put16(f + 18, 128);                                  /* 128 programs: a 68 KB header in a 2.6 KB file */
+    put16(f + 12, 0x1000), put16(f + 14, 2);
+    assert(g_re1_music_ps1.read(f, size, "PSXUSA/SOUND/SEP00.HSB", NULL, why, sizeof why) == -1 && strstr(why, "bank sizes"));
+    free(f);
+    uint8_t *h = calloc(1, 80);
+    assert(h);
+    put16(h + 4, 80), put16(h + 18, 1), put16(h + 22, 7);
+    memset(h + 8, 0xFF, 4), h[8] = 0xF0;                 /* the sample table: 0xFFFFFFF0, whole tones past 48 */
+    assert(!re3_bank_size(h, 80, 0, why, sizeof why) && strstr(why, "bank sizes"));
+    free(h);
+}
+
 static void write_wav(const char *path, const int16_t *pcm, uint32_t frames) {
     FILE *f = fopen(path, "wb");
     if (!f) return;
@@ -284,6 +303,7 @@ static void re3(const char *cue) {
 
 int main(void) {
     made_up();
+    damaged_banks();
     const char *r3 = getenv("PE_TEST_RE3_DISC");
     if (r3 && *r3) re3(r3);
     const char *r1 = getenv("PE_TEST_RE1_DISC");

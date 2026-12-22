@@ -95,7 +95,7 @@ static int read_room_effects(const uint8_t *rdt, uint32_t size, const char *path
     uint32_t stage, room, player;
     if (pe_imp_re_room_name(PE_IMP_RE1, path, &stage, &room, &player) || size < 0x48 + 19 * 4) return 0;
     uint32_t ids = rd32(rdt + 0x48 + 4 * 13), tims = rd32(rdt + 0x48 + 4 * 15);
-    if (!ids || !tims || ids + 8 > size || tims >= size) return 0;
+    if (!ids || !tims || ids > size - 8 || tims >= size) return 0;
     uint8_t *packed = malloc(size);
     uint32_t total = 0;
     if (!packed) { if (why && n) snprintf(why, n, "out of memory"); return -1; }

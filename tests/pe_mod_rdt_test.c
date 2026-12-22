@@ -885,6 +885,51 @@ static void made_up(void) {
     made_up_logic(b, size);
 }
 
+/* offsets and sizes near 4 GiB, which come straight from the file: offset + length wraps to a small
+ * number, so each must be compared without the sum */
+PeImpAnimation *re2_moves(const uint8_t *data, uint32_t size, uint32_t emr, uint32_t edd, uint32_t edd_end, uint32_t kf_end);
+
+static void wrapped_offsets(void) {
+    char why[200] = "";
+    enum { SIZE = 0x2000 };
+    uint8_t *b = calloc(1, SIZE);
+    assert(b);
+    /* RE1 room effects: the ids' offset */
+    put32(b + 0x48 + 4 * 13, 0xFFFFFFF8u), put32(b + 0x48 + 4 * 15, 0x100);
+    assert(g_re1_room_effects_ps1.read(b, SIZE, "PSXUSA/STAGE1/ROOM1060.RDT", NULL, why, sizeof why) == 0);
+    /* an RE2 player file: the section table's offset */
+    put32(b, 0xFFFFFFF0u);
+    assert(g_re2_player_moves_ps1.read(b, SIZE, "PL0/PLD/PL00.PLD", NULL, why, sizeof why) == 0);
+    /* RE2 moves: key frames, then the move table */
+    assert(!re2_moves(b, SIZE, 0xFFFFFFFCu, 0x100, 0x200, 0x200) && !re2_moves(b, SIZE, 0, 0xFFFFFFFDu, 0x200, 0x200));
+    /* an RE2 door: the sound bank's size */
+    memset(b, 0, SIZE);
+    memcpy(b + 16, "pBAV", 4);
+    put32(b + 16 + 12, 0xFFFFFFFCu), put16(b + 16 + 18, 1), put16(b + 16 + 22, 1);
+    assert(g_re2_door_ps1.read(b, SIZE, "COMMON/DOOR/DOOR00.DO2", NULL, why, sizeof why) == -1 && strstr(why, "damaged sound bank"));
+    free(b);
+    /* a Pictures record whose first picture's padding ends past the section */
+    static const uint8_t cut[] = {1, 0, 0, 0, 0xAA};
+    PeImpLogicBuilder *lb = pe_imp_logic_begin(PE_IMP_RE1, 0, 0, 0);
+    pe_imp_logic_add(lb, PE_IMP_PICTURE_TIMS, 2, cut, sizeof cut);
+    PeImpRoomLogic *l = pe_imp_logic_finish(lb);
+    uint32_t n = 0;
+    assert(l && pe_imp_picture_tim(l, 0, &n) && n == 1 && !pe_imp_picture_tim(l, 1, &n));
+    free(l);
+    /* RE2 messages that all cover the same 60 KB: the text stops growing instead of reaching GBs */
+    uint32_t size = 0x100 + 0xF000 + 0x100, text = 0x100;
+    b = calloc(1, size);
+    assert(b);
+    put32(b + 8 + 14 * 4, text), put32(b + 8 + 15 * 4, text + 0xF000);
+    memset(b + text, 1, 0xF000);
+    for (int i = 0; i < 0x400; i++) put16(b + text + 2 * i, i & 1 ? 0xEFFF : 0x800);
+    l = pe_imp_rdt_logic(PE_IMP_RE2, 0, 0, 1, b, size, why, sizeof why);
+    uint32_t bytes = 0, lines = 0;
+    assert(l && pe_imp_logic_section(l, PE_IMP_LOGIC_TEXT, &lines, &bytes) && lines && lines < 0x400 && bytes < 2u << 20);
+    free(l), free(b);
+    printf("offsets and sizes near 4 GiB refused; overlapping messages bounded\n");
+}
+
 static void disc(const char *label, const char *cue, unsigned game) {
     char why[200];
     PeImpDisc *d = pe_imp_disc_open(cue, why, sizeof why);
@@ -1193,6 +1238,7 @@ int main(void) {
     test_movie_stream();
     setvbuf(stdout, NULL, _IONBF, 0);
     made_up();
+    wrapped_offsets();
     check_room_effects();
     const char *store = getenv("PE_TEST_RE2_STORE");
     if (store && *store) {

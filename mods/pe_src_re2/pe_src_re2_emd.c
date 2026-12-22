@@ -292,9 +292,9 @@ static int emit_weapon(const uint8_t *data, uint32_t size, const uint8_t *pld, u
     for (const char *c = base; *c && *c != '.' && k + 1 < sizeof stem; c++, k++) stem[k] = *c, low[k] = (char)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
     stem[k] = low[k] = 0;
     int weapon = strchr(base, '.') && !strcmp(strchr(base, '.'), ".PLW");
-    if (size < 8) return 0;
+    if (size < 16) return 0;
     uint32_t dir = le32(data);
-    if (dir < 16 || dir + 16 > size) return 0;
+    if (dir < 16 || dir > size - 16) return 0;
     uint32_t edd = le32(data + dir), emr = le32(data + dir + 4), md1 = le32(data + dir + 8), tim = le32(data + dir + 12);
     if (!(edd < emr && emr < md1 && md1 < tim && tim < dir)) return 0;
     PeImpAnimation *a = re2_moves(data, size, emr, edd, emr, md1);

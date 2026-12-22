@@ -482,6 +482,7 @@ static void put(char **o, size_t *len, size_t *cap, const char *s) {
     memcpy(*o + *len, s, k), *len += k;
 }
 
+#define TEXT_MAX (1u << 20)                       /* messages can overlap: far past any room's text */
 static void add_text(PeImpLogicBuilder *b, unsigned game, const uint8_t *rdt, uint32_t size) {
     uint32_t off, len;
     unsigned index = game == PE_IMP_RE1 ? 11 : game == PE_IMP_RE2 ? 14 : 13;
@@ -491,7 +492,8 @@ static void add_text(PeImpLogicBuilder *b, unsigned game, const uint8_t *rdt, ui
     if (!count || 2ull * count > len) return;
     size_t olen = 0, cap = 1024;
     char *o = malloc(cap), hex[8];
-    for (uint32_t i = 0; i < count && o; i++) {
+    uint32_t i = 0;
+    for (; i < count && o && olen < TEXT_MAX; i++) {
         uint32_t at = le16(m + 2 * i), end = i + 1 < count ? le16(m + 2 * i + 2) : len;
         if (end > len || at > end) at = end = 0;
         int text = !(game == PE_IMP_RE1 && at < end && m[at] == 0x04);
@@ -518,7 +520,7 @@ static void add_text(PeImpLogicBuilder *b, unsigned game, const uint8_t *rdt, ui
         }
         if (o) put(&o, &olen, &cap, ""), o[olen++] = 0;               /* each ends in NUL */
     }
-    if (o) pe_imp_logic_add(b, PE_IMP_LOGIC_TEXT, count, o, (uint32_t)olen);
+    if (o) pe_imp_logic_add(b, PE_IMP_LOGIC_TEXT, i, o, (uint32_t)olen);
     free(o);
 }
 

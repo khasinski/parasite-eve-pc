@@ -425,7 +425,8 @@ bad:
  * (sum of offset differences) is its player: W0x, W2x, W15 and W35 Chris's (CHAR10), the other W1x and
  * W3x Jill's (CHAR11); W23 is nearest Chris's (95 off, the rest are exact) */
 static uint32_t skeleton_distance(const uint8_t *a, uint32_t asz, uint32_t ea, const uint8_t *b, uint32_t bsz, uint32_t eb) {
-    if (ea + 8 + 6 * BONES > asz || eb + 8 + 6 * BONES > bsz) return 0xFFFFFFFFu;
+    const uint32_t need = 8 + 6 * BONES;
+    if (asz < need || ea > asz - need || bsz < need || eb > bsz - need) return 0xFFFFFFFFu;
     if ((a[ea + 4] | a[ea + 5] << 8) != BONES || (b[eb + 4] | b[eb + 5] << 8) != BONES) return 0xFFFFFFFFu;
     uint32_t d = 0;
     for (uint32_t i = 0; i < 3 * BONES; i++) {

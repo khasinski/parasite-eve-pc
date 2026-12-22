@@ -36,7 +36,7 @@ uint32_t re3_bank_size(const uint8_t *h, uint32_t avail, uint32_t vb_size, char 
     unsigned programs = le16(h + 18), samples = le16(h + 22);
     uint32_t tones_at = 32 + programs * 16u;
     if (vbs != vb_size || vh_size > avail || programs > 128 || !programs || samples > 254 || table < tones_at ||
-        table + 2u * (samples + 1) > vh_size || (table - tones_at) % 32)
+        table > vh_size || 2u * (samples + 1) > vh_size - table || (table - tones_at) % 32)
         return refuse(why, n, "bank sizes"), 0;
     if (le16(h + table + 2 * samples) * 8u != vb_size)
         return refuse(why, n, "sample table doesn't end with the samples"), 0;

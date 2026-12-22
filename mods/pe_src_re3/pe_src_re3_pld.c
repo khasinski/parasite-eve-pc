@@ -481,7 +481,7 @@ static int emit_player(const uint8_t *data, uint32_t size, const uint8_t *pld, u
     if (size < 16) return 0;
     Buf b = {data, size};
     uint32_t dir = u32at(&b, 0), cnt = u32at(&b, 4);
-    if (cnt != (weapon ? 9u : 5u) || dir + 4 * cnt > size) return 0;
+    if (cnt != (weapon ? 9u : 5u) || !ok(&b, dir, 4 * cnt)) return 0;
     uint32_t sec[9];
     for (uint32_t i = 0; i < cnt; i++) sec[i] = u32at(&b, dir + 4 * i);
     for (uint32_t i = 1; i < cnt; i++) if (sec[i] <= sec[i - 1] || sec[i] >= dir) return 0;
