@@ -64,6 +64,9 @@ target_compile_definitions(psyz PRIVATE __psyz)
 set(CHDR_WANT_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/libchdr EXCLUDE_FROM_ALL)
 target_link_libraries(psyz PUBLIC chdr-static)
+if(WIN32 AND PE_MODS)
+    target_link_libraries(psyz PUBLIC ws2_32 ntdll)      # the import add-ons' runtime (mods/import/addon)
+endif()
 
 # The original actor/task workspaces are shared by distinct layout views.
 # Preserve those accesses instead of assuming different struct tags cannot alias.
@@ -539,6 +542,9 @@ set(PE_COMMON_GAME_OBJECTS
     $<TARGET_OBJECTS:parasite-eve-original-e19>
     $<TARGET_OBJECTS:parasite-eve-original-e08>)
 if(PE_MODS)
+    if(NOT PE_PS5_GAME)
+        enable_language(ASM)          # mods/import/addon; CMake wants it here, above every target that links it
+    endif()
     add_subdirectory(mods)
     list(APPEND PE_COMMON_GAME_OBJECTS ${pe_mod_runtime_objects})
 endif()
