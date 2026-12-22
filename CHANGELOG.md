@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Tune-Up counts every stacked Tool and Super Tool, visible field weapons stay in Aya's hands through conversations, menus and room changes, and **All** on the rewards screen no longer leaves Junk behind.
+- Costumes, swapped enemies and imported enemies share one texture memory: this fixes scrambled rooms with imported enemies and missing textures after a scene ends. Aya can hold her equipped long gun in the opera scene.
+- The Mod Catalog can learn a mod when you move it with a Tool, and has a new option to work without the Junk economy.
+- Optional Left / Right jumps of 10 floors in the Chrysler Building elevator. The minimap shows the floor, important places and nearby corridors.
+- Added an optional restoration of cut NYPD precinct rooms with a shooting drill and an officer ranking (off by default).
+- Added options to skip the intro and start at the title screen, and to keep the Android Settings button hidden while a controller is in use. The mouse cursor hides while you play with a controller.
+- HD movies are read ahead on a separate thread. HD backgrounds shimmer less when the camera scrolls.
+- Android: the game starts on phones whose graphics chip lacks optional Vulkan features.
+- Added the missing storeroom sparkles.
+- Safer room, texture and table loading from the disc.
+
 ## 0.17.3-beta
 
 - Fixed Tune-Up with stacked Tools and Super Tools: the counter no longer drops to zero and falls through to Super Tools. With Item Stacking on, **All** on the battle rewards screen folds drops onto existing stacks instead of stopping when the free slots run out.

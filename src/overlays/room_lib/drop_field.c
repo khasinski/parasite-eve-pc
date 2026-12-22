@@ -1662,3 +1662,16 @@ RoomFxEmitterParams g_RoomDropFieldRings[4];
 _Alignas(4) char g_RoomDropFieldRingImages[512];
 _Alignas(4) unsigned char g_RoomDropFieldBeamImages[512];
 u8 g_RoomDropFieldParticleFrames[20] = {250,180,100,10,180,120,10,25,80,40,20,10,40,0,0,10,0,0,0,255};
+
+void RoomDropField_ResetModule(void)
+{
+    g_RoomDropFieldModel = NULL;
+    memset(g_RoomDropFieldRings, 0, sizeof(g_RoomDropFieldRings));
+    memset(&g_RoomDropFieldSpinSprite, 0, sizeof(g_RoomDropFieldSpinSprite));
+    memset(&g_RoomDropFieldModelSprite, 0, sizeof(g_RoomDropFieldModelSprite));
+    memset(&g_RoomDropFieldDoubleSprite, 0, sizeof(g_RoomDropFieldDoubleSprite));
+    memset(&g_RoomDropFieldParticleSprite, 0, sizeof(g_RoomDropFieldParticleSprite));
+    memset(&g_RoomDropFieldQuadSprite, 0, sizeof(g_RoomDropFieldQuadSprite));
+    memset(&g_RoomDropFieldDropSprite, 0, sizeof(g_RoomDropFieldDropSprite));
+    memset(&g_RoomDropFieldMotionSprite, 0, sizeof(g_RoomDropFieldMotionSprite));
+}

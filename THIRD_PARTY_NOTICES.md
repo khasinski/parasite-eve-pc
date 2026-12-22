@@ -321,10 +321,11 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-**Consulted for behaviour (no code taken):**
+**Used with permission:**
 
-- [bio2-ds](https://github.com/MeganGrass/bio2-ds), a decompilation of Resident Evil 2 Dual Shock (no
-  license stated): the script engine's if / else / endif and scheduler (`SCE0.C`, `SCE1.C`), the
+- [bio2-ds](https://github.com/MeganGrass/bio2-ds), a decompilation of Resident Evil 2 Dual Shock, used
+  with the permission of its owner, Megan Grass (the repository itself states no licence): the
+  script engine's if / else / endif and scheduler (`SCE0.C`, `SCE1.C`), the
   engine flags (`def/FLAG.H`), the zone checks and what each zone kind does (`SCE_AT.C`,
   `def/SCENARIO.H`), the pad's key bits for script key checks (`PAD.C`, `SCE2.C`), the frame's order
   and its every-frame handler (`GAME.C`, `SCE0.C` Sce_scheduler / Sce_work_clr), and item use, item
@@ -393,7 +394,12 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEAL
   `EM2A.C` was consulted for Mr. X's room-specific combat releases and knockdown.
   `EM22.C`, `EM27.C`, and `EM28.C` were consulted for Licker entrances and adult G offspring behaviour,
   including the adult G's summoning animation and the type of enemy it spawns.
-  Our interpreter and zone checks are written independently from what it shows.
+  Tables taken from it include the voice tables in `mods/pe_src_re2/world/pe_re2_voice_tables.inc`
+  (from `CD.C` and `STAGE1.C` through `STAGE7.C`) and the enemy starting life values in
+  `mods/pe_src_re2/pe_src_re2_enemies.c`.
+
+**Consulted for behaviour (no code taken):**
+
 - [OpenBiohazard2](https://github.com/OpenBiohazard2/OpenBiohazard2) (MIT, Copyright (c) 2020 Samuel
   Yuan), a reimplementation of the Resident Evil 2 engine.
 - [Bio2ScriptViewer](https://github.com/OpenBiohazard2/Bio2ScriptViewer) (MIT, Copyright (c) 2021 Samuel
@@ -405,7 +411,7 @@ If code from a consulted MIT project is ported later, its notice moves to the li
 ## RE2 part effect behavior reference
 
 The cutscene opcode audit consulted [MeganGrass/bio2-ds](https://github.com/MeganGrass/bio2-ds)
-to identify the retail part and sprite commands. The audit did not incorporate its source code.
+to identify the retail part and sprite commands, used with its owner's permission (see above).
 
 ## RE2 scenario walks and Kendo's routine
 
@@ -413,7 +419,7 @@ The scenario walk modes in `mods/pe_re_play/pe_re_scd.c` follow the behaviour of
 dispatcher, as studied in [MeganGrass/bio2-ds](https://github.com/MeganGrass/bio2-ds) (`SPL_SCE.C`,
 `SCE2.C`, `EM_SUB.C`): turn toward the point, then step a per-actor speed while steering. The speed and
 turn values per actor row are the numbers in its `SPL_TBL.H`. Kendo's alternate texture (`SPL.C`
-`Spl_chenge02`) is reimplemented in `pe_re_stage.c`. No source code was incorporated.
+`Spl_chenge02`) is reimplemented in `pe_re_stage.c`. bio2-ds is used with its owner's permission (see above).
 ## psxrecomp-decomp-bridge — MIT
 
 Adapted: `mods/pe_wardrobe/adapters/pe1/pe1_npc_skin.c`, `pe1_aya_layout.c` and `pe1_disc_layout.c` port the bridge's `tools/pe_assets` costume builder (`build_skin.py`, with `render_models.py`'s `relocate` / `upload_tims` and `retarget.py`'s `to_yxz`) to C, byte for byte; `mods/host/import/pe_imp_pe*.c` port the same tools. https://github.com/sirebacon/psxrecomp-decomp-bridge, under the MIT License.

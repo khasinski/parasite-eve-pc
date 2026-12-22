@@ -134,6 +134,10 @@ Store the real transition and visible approach anchor separately. Use the transi
 
 Test from a pre-entry Day 1 save. Record the exact camera, walking line, visible anchor, native unlock condition and destination room. Confirm that players can follow the hint without relying on a walkthrough. Repeat with the passage blocked, the wrong floor, a camera change, 4:3 and widescreen, and each combination of the two toggles. Each toggle must control its own marker, including when an eligible hidden item sits beyond the entrance.
 
+### Day 1 Carnegie Hall storeroom wall
+
+The cracked wall beside the closet in M016 is a second concealed passage. Its script answers the action button for x -752 to -645 and z 809 to 965 with Aya facing the wall, breaks it, and sets `var[24] & 0x800000`. Aya can then crawl through. The glint sits on the exposed brick and goes dark once that bit is set, because the open hole is visible.
+
 ## Hidden item location inventory
 
 This is a guide-backed sweep of the original 1998 campaign and EX dungeon. A **marker candidate** is an unmarked inspection, concealed container, or directly loot-bearing fixture. A **route lead** is a hidden room, access mechanism, or detour that may contain ordinary visible loot. This inventory is a research backlog. A candidate earns a shipped record only after passing every hidden-item admission check. No listed row is approved by this source review alone. Item alternatives vary by game state or loot roll and should share one marker per interaction.
@@ -258,7 +262,7 @@ All 450 USA maps in `PE.IMG` (Disc 1 & Disc 2) were statically scanned for `Scri
 
 ### Current totals (`harness/hidden_pickup_coverage.json`)
 
-- **Implemented & replay-verified (`33 / 33 passed`)**: `H01`, `H02a`, `H02c`, `H02d`, `H02e`, `H06`, `H08a`, `H08b`, `H08c`, `H08d`, `H09`, `H10a`, `H10b`, `H15a`, `H15b`, `H17`, `H18`, `H19`, `H21`, `H22`, `H24`, `H25`, `H26`, `H27`, `H28`, `H29`, `H31`, `H35`, `H36`, `H39a`, `H45`, `H47a`, `H47b` (+ `M029 -> M030` Secret Entrance Shine).
+- **Implemented & replay-verified (`33 / 33 passed`)**: `H01`, `H02a`, `H02c`, `H02d`, `H02e`, `H06`, `H08a`, `H08b`, `H08c`, `H08d`, `H09`, `H10a`, `H10b`, `H15a`, `H15b`, `H17`, `H18`, `H19`, `H21`, `H22`, `H24`, `H25`, `H26`, `H27`, `H28`, `H29`, `H31`, `H35`, `H36`, `H39a`, `H45`, `H47a`, `H47b` (+ `M029 -> M030` and `M016` cracked wall Secret Entrance Shine).
 - **Excluded (`26`)**: `H03`, `H04`, `H05`, `H07`, `H13`, `H14`, `H16`, `H20`, `H23`, `H30`, `H32`, `H33`, `H34`, `H37`, `H38`, `H39b`, `H42`, `H43`, `H46`, `H48`, `H49`, `H50`, `H51`, `H52`, `H53`, `H55`.
 - **Pending with recorded blockers (`12`)**:
 

@@ -311,6 +311,8 @@ ACCESSORS(EffectGeometryCorrection,host_options.effect_geometry_correction!=0,ho
 static const char *const kVsyncNames[] = {"Auto", "On", "Off"};
 ACCESSORS(Vsync, ClampIndex(host_options.vsync, COUNT_OF(kVsyncNames)),
           host_options.vsync = i)
+ACCESSORS(SkipIntro, host_options.skip_intro != 0,
+          g_BootSkipIntro = host_options.skip_intro = i)
 #endif
 static const char *const kFrameRateNames[]={"30 Hz (original)","60 Hz (interpolated)"};
 ACCESSORS(FrameInterpolation,host_options.frame_interpolation!=0,
@@ -386,6 +388,8 @@ static const OverlaySetting kGraphics[] = {
             kSwitchNames, EffectGeometryCorrection),
     SETTING("VSync", "Auto uses display sync at 60 Hz and the frame limiter otherwise. On always syncs to the display; Off may tear. Game speed is unchanged.",
             kVsyncNames, Vsync),
+    SETTING("Skip intro", "Start at the title screen, without the publisher logo and the opening movie. The movie still plays when the title is left idle.",
+            kSwitchNames, SkipIntro),
 #endif
 };
 
@@ -2028,6 +2032,7 @@ static int Host_EnsureOverlayPipeline(SDL_GPUDevice *device, SDL_GPUTextureForma
     info.fragment_shader = fragment;
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    info.rasterizer_state.enable_depth_clip = true; /* PsyZ asks for no depth clamping */
     info.vertex_input_state.num_vertex_buffers = 1;
     info.vertex_input_state.vertex_buffer_descriptions = &vbd;
     info.vertex_input_state.num_vertex_attributes = 3;

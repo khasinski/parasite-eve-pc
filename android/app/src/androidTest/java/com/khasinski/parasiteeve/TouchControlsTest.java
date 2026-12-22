@@ -25,7 +25,15 @@ public final class TouchControlsTest extends Instrumentation {
     private void require(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
     }
+    private void set(String name, Object value) throws Exception {
+        Field field = controls.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(controls, value);
+    }
     private void event(int action, int[] ids, float[] x, float[] y) {
+        require(touch(action, ids, x, y), "Touch was not consumed");
+    }
+    private boolean touch(int action, int[] ids, float[] x, float[] y) {
         MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[ids.length];
         MotionEvent.PointerCoords[] coordinates = new MotionEvent.PointerCoords[ids.length];
         for (int i = 0; i < ids.length; ++i) {
@@ -40,7 +48,7 @@ public final class TouchControlsTest extends Instrumentation {
         MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
             ids.length, properties, coordinates, 0, 0, 1, 1, 0, 0,
             android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
-        try { require(controls.dispatchTouchEvent(event), "Touch was not consumed"); }
+        try { return controls.dispatchTouchEvent(event); }
         finally { event.recycle(); }
     }
     private void checks() throws Exception {
@@ -92,6 +100,23 @@ public final class TouchControlsTest extends Instrumentation {
         require((Integer)field("triggers") == 2, "Releasing L2 lost R2");
         event(MotionEvent.ACTION_UP, new int[]{8}, new float[]{rx}, new float[]{ry});
         require((Integer)field("triggers") == 0, "R2 stuck after release");
+        controllerChecks(settings);
+    }
+    /** Settings with a physical controller: hidden, back on touch, hidden again on controller input. */
+    private void controllerChecks(RectF settings) throws Exception {
+        int[] id = {5};
+        float[] x = {settings.centerX()}, y = {settings.centerY()};
+        require(!(Boolean)field("settingsHidden"), "Settings hidden without a controller");
+        set("status", 2); set("settingsHidden", true); // as when a controller connects
+        require(!touch(MotionEvent.ACTION_DOWN, id, x, y), "Hidden Settings took a touch");
+        require(!(Boolean)field("settingsHidden"), "A touch did not bring Settings back");
+        require(touch(MotionEvent.ACTION_DOWN, id, x, y), "Shown Settings ignored a touch");
+        event(MotionEvent.ACTION_CANCEL, id, x, y);
+        long now = SystemClock.uptimeMillis();
+        activity.dispatchKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP,
+            android.view.KeyEvent.KEYCODE_BUTTON_A, 0, 0, 0, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD));
+        require((Boolean)field("settingsHidden"), "Controller input did not hide Settings");
+        set("status", 1); set("settingsHidden", false);
     }
     @Override public void onStart() {
         Bundle result = new Bundle();
@@ -114,7 +139,7 @@ public final class TouchControlsTest extends Instrumentation {
             Throwable[] failure = {null};
             runOnMainSync(() -> { try { checks(); } catch(Throwable error) { failure[0]=error; } });
             if (failure[0]!=null) throw new AssertionError("Touch lifecycle regression", failure[0]);
-            result.putString("stream", "PASS: simultaneous stick/buttons, independent release, cancel, focus loss, pause and L2/R2\n");
+            result.putString("stream", "PASS: simultaneous stick/buttons, independent release, cancel, focus loss, pause, L2/R2 and Settings with a controller\n");
             finish(android.app.Activity.RESULT_OK, result);
         } catch(Throwable error) {
             result.putString("stream", android.util.Log.getStackTraceString(error));

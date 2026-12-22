@@ -38,6 +38,11 @@ void pe_tex_mgr_stats(const PeTexMgr *m, PeTexStats *out);
 /* A scope ended: releases its textures and those of the shorter scopes. */
 void pe_tex_mgr_end(PeTexMgr *m, PeTexScope scope);
 
+/* Ends every handle now but leaves the pixels where they are: a frame already built still draws them.
+ * pe_tex_mgr_sweep, or an alloc that finds no room, takes them away. */
+void pe_tex_mgr_retire(PeTexMgr *m);
+void pe_tex_mgr_sweep(PeTexMgr *m);
+
 /* What is wrong with a request, or NULL: it is only a matter of room. */
 const char *pe_tex_mgr_fault(const PeTexRequest *req, const PeTexPlacement *out);
 

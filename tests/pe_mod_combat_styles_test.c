@@ -201,6 +201,9 @@ static void weapon_hit(int amount, int ordinary) {
   fire(PE_HOOK_ENEMY_HIT_END, &target);
 }
 int main(void) {
+  static RenderNativeTag ordering[2][8];
+  D_800B0E38.ordering[0] = ordering[0];
+  D_800B0E38.ordering[1] = ordering[1];
   char label[64];
   /* Its own mod: an F1 choice, Off by default, nothing from the Wardrobe. */
   pe_styles_register("test");
@@ -544,6 +547,11 @@ int main(void) {
   fire(PE_HOOK_BATTLE_HUD, NULL);
   assert(sprites_inited == 2 * (RALLY_DIGITS + CHARGE_GLYPHS) && tiles_set == 4);
   assert(prims_added == 4 && last_prim == &rally_digits[0][0]);
+  D_800B0E38.ordering[0] = NULL;
+  prims_added = 0;
+  draw_rally();
+  assert(prims_added == 0); /* renderer not ready/reset: never form an OT offset */
+  D_800B0E38.ordering[0] = ordering[0];
   assert(rally_plus[0][0].x0 == 16 + RALLY_X &&
          rally_digits[0][1].sprite.u == 3 * 8 &&
          rally_digits[0][0].sprite.u == 8 * 8 &&
@@ -925,6 +933,9 @@ int main(void) {
   weapon_action.range = 0;
   target.renderObject.target_x = 0;
   far.renderObject.target_x = 0;
+  /* Restore the render tables after the Striker missing-renderer fixture. */
+  D_800B0E38.ordering[0] = ordering[0];
+  D_800B0E38.ordering[1] = ordering[1];
   start(PE_STYLE_CHANNELER);
   aya.action = &weapon_action;
   weapon.kind = 1;
@@ -956,6 +967,11 @@ int main(void) {
          charge_glyphs[0][1].sprite.u == GLYPH_SLASH * 8 &&
          charge_glyphs[0][2].sprite.u == 2 * 8 &&
          charge_glyphs[0][0].sprite.color.bytes.g == 0xe0);
+  D_800B0E38.ordering[0] = NULL;
+  prims_added = 0;
+  draw_charges();
+  assert(prims_added == 0);
+  D_800B0E38.ordering[0] = ordering[0];
   assert(g_BattlePeLabels[0].sprite.color.bytes.r == 19 &&
          g_BattlePeLabels[0].sprite.color.bytes.code == 0x65);
   /* Passive PE regeneration is native: the hook leaves it untouched. */

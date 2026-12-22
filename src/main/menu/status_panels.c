@@ -749,6 +749,7 @@ int Menu_StepItemSelectScreen(MenuWidgetNode *node, unsigned int buttons)
                 g_StatBaseTable[3] = 0;
                 g_StatBaseTable[2] = 0;
             }
+            PE_HOOK(PE_HOOK_TUNE_UP_COUNTS, NULL);
             Menu_StepInventoryRoot(0x33e, -1, -1);
             g_MenuBattleStatusOverlayActive = 0;
             break;

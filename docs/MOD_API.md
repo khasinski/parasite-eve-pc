@@ -170,7 +170,7 @@ face->clut = pe_tex_face_clut(&s_skin.at, 0, 0);              /* palette row 0 *
   | --- | --- |
   | `PE_TEX_SCOPE_BATTLE` | When the battle ends, or any of the below |
   | `PE_TEX_SCOPE_ROOM` | When the room ends, or the below. One made while a room loads belongs to that room |
-  | `PE_TEX_SCOPE_SESSION` | When a save loads or a new game starts |
+  | `PE_TEX_SCOPE_SESSION` | When a save loads or a new game starts. The pixels stay until the old room ends, so its last frame still draws |
 
   Nothing is called when that happens. Ask `pe_tex_held` before you draw with it, and hold it again
   if it's gone. The new place may be another one, so point the faces at it again. `pe_tex_drop`

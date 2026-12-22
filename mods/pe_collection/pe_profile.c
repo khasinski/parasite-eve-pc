@@ -70,7 +70,7 @@ static int pe_wardrobe_imported(void) {
     char path[1100], line[256];
     FILE *f;
     int yes = 0;
-    if (pe_mod_path(path, sizeof path, PE_WARDROBE_FILE) != 0 || !(f = fopen(path, "r"))) return 0;
+    if (pe_mod_path(path, sizeof path, PE_WARDROBE_FILE) != 0 || !(f = pe_file_open(path, "r"))) return 0;
     while (!yes && fgets(line, sizeof line, f)) yes = strncmp(line, "imported ", 9) == 0;
     fclose(f);
     return yes;
@@ -94,7 +94,7 @@ static int pe_profile_save_checked(void) {
     if (s_newer) return 0;
     if (pe_mod_path(path,sizeof path,PE_FILE)!=0 || !pe_profile_target_ok(path))return 0;
     if(snprintf(temp,sizeof temp,"%s.tmp.%lu",path,pe_profile_process())>=(int)sizeof temp)return 0;
-    if(!(f=fopen(temp,"w")))return 0;
+    if(!(f=pe_file_open(temp,"w")))return 0;
     fprintf(f, "format %d\n", PE_FORMAT);
     fprintf(f, "# Parasite Eve Collection: Bestiary unlocks kept across every game.\n"
                "# creature <key> <bits: 1 met, 2 weaknesses, 4 loot> <kills> <bits looked at>\n");
@@ -104,7 +104,7 @@ static int pe_profile_save_checked(void) {
         else if (carry) fprintf(f, "costume %s\n", s_rec[i].key);
     }
     int ok=pe_profile_flush(f);if(fclose(f))ok=0;
-    if(!ok||!pe_profile_replace(temp,path)){remove(temp);return 0;}
+    if(!ok||!pe_profile_replace(temp,path)){pe_file_remove(temp);return 0;}
     s_dirty=0;return 1;
 }
 
@@ -128,7 +128,7 @@ static int pe_import_v1(void) {
     size_t i;
     FILE *f;
     int ok;
-    if (pe_mod_path(path, sizeof path, PE_V1_FILE) != 0 || !(f = fopen(path, "rb"))) return 0;
+    if (pe_mod_path(path, sizeof path, PE_V1_FILE) != 0 || !(f = pe_file_open(path, "rb"))) return 0;
     ok = fread(&v1, 1, sizeof v1, f) == sizeof v1;
     fclose(f);
     for (i = 0; ok && i < offsetof(PeProfileV1, checksum); ++i) sum = (sum << 5) + sum + ((const uint8_t *)&v1)[i];
@@ -147,7 +147,7 @@ void pe_profile_load(void) {
     s_count = 0;
     s_worn[0] = 0;
     s_newer = 0;
-    if (pe_mod_path(path, sizeof path, PE_FILE) != 0 || !(f = fopen(path, "r"))) {
+    if (pe_mod_path(path, sizeof path, PE_FILE) != 0 || !(f = pe_file_open(path, "r"))) {
         if (pe_import_v1()) pe_profile_save();
         s_dirty = 0;
         return;
