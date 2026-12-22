@@ -1,4 +1,5 @@
 /* Stable language preference. Separate from packs and generic numeric F1 rows. */
+#include "../host/pe_file_io.h"
 #include "pe_lang_selection.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -18,7 +19,7 @@ int pe_lang_selection_ask(int saved, unsigned packs, int can_ask) {
 int pe_lang_selection_load(const char *path, PeLangSelection *id) {
     unsigned char record[52];
     memset(id, 0, sizeof *id);
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     if (!f) return -1;
     int ok = fread(record, 1, sizeof record, f) == sizeof record && fgetc(f) == EOF &&
              !ferror(f) && !memcmp(record, "PLS1", 4) &&

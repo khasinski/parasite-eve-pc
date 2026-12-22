@@ -88,7 +88,15 @@ const char *pe_cat_effect_short(int which, int e) {
     return pe_l10n_ui(which == PE_GUN ? s_gun_short[e] : s_armor_short[e]);
 }
 int pe_cat_effect_tier(int which, int e) { return pe_valid(which, e) ? (which == PE_GUN ? s_gun_tier[e] : s_armor_tier[e]) : 0; }
-int pe_cat_tier_price(int tier) { return (int)pe_catw_price((uint32_t)s_price[tier]); }
+
+/* Opt-in: the Catalog without the Junk economy. There is no Junk to pay with then, so every install
+ * costs a Tool instead. Off, turning the economy off hides the Catalog as before. */
+static int s_standalone;
+int *pe_cat_standalone_option(void) { return &s_standalone; }
+int pe_cat_enabled(void) { return s_standalone || pe_catw_enabled(); }
+static int pe_tools_only(void) { return s_standalone && !pe_catw_enabled(); }
+
+int pe_cat_tier_price(int tier) { return pe_tools_only() ? 0 : (int)pe_catw_price((uint32_t)s_price[tier]); }
 int pe_cat_rebuild_markup(void) { return s_rebuild_markup; }
 
 static int pe_is_bag_mod(int which, int e) { return which == PE_ARMOR && e >= 8 && e <= 10; }
@@ -249,7 +257,7 @@ const char *pe_cat_last_said(void) { return s_said; }
 
 int pe_cat_ready(void) {
     if (!pe_game_loaded()) { pe_cat_say("Load a game first"); return 0; }
-    if (!pe_catw_enabled()) { pe_cat_say("Junk economy is off (Economy page)"); return 0; }
+    if (!pe_cat_enabled()) { pe_cat_say("Junk economy is off (Economy page)"); return 0; }
     return 1;
 }
 
@@ -277,18 +285,18 @@ int pe_cat_board_effect(int which, int i) {
 }
 int pe_cat_unlocked(int which, int e) { return pe_catalog_is_unlocked(which, e); }
 uint32_t pe_cat_price(int which, int e) { return (uint32_t)pe_cat_tier_price(pe_cat_effect_tier(which, e)); }
-int pe_cat_needs_tool(int which, int e) { return pe_cat_effect_tier(which, e) == 2; }
+int pe_cat_needs_tool(int which, int e) { return pe_tools_only() || pe_cat_effect_tier(which, e) == 2; }
 int pe_cat_is_bag_mod(int which, int e) { return pe_is_bag_mod(which, e); }
 
 /* Install effect e into `slot` of the equipped gun or armor, or with dry_run only say whether it
  * would work. Returns a PE_CAT_* result. */
 int pe_cat_install(int which, int slot, int e, int dry_run) {
     ItemDataRecord *rec;
-    int n, current, group, tier, m;
+    int n, current, group, tool, m;
     int old_bonus = 0, new_bonus = 0;
     uint32_t price;
     if (!pe_game_loaded()) return PE_CAT_NO_GAME;
-    if (!pe_catw_enabled()) return PE_CAT_OFF;
+    if (!pe_cat_enabled()) return PE_CAT_OFF;
     if (!(rec = pe_equipped_record(which))) return PE_CAT_NO_ITEM;
     if (!pe_legacy_record_editable(rec)) return PE_CAT_LOCKED;
     n = pe_cat_mod_count(rec);
@@ -302,20 +310,20 @@ int pe_cat_install(int which, int slot, int e, int dry_run) {
         new_bonus = pe_armor_bag_bonus_after(rec, slot, e, group);
         if (!pe_bag_can_resize(old_bonus, new_bonus)) return PE_CAT_BAG;
     }
-    tier = pe_cat_effect_tier(which, e);
-    price = (uint32_t)pe_cat_tier_price(tier);
+    tool = pe_cat_needs_tool(which, e);
+    price = pe_cat_price(which, e);
     if (pe_catw_junk() < price) return PE_CAT_JUNK;
-    if (tier == 2 && !pe_cat_take_tool(1)) return PE_CAT_TOOL;
+    if (tool && !pe_cat_take_tool(1)) return PE_CAT_TOOL;
     if (dry_run) return PE_CAT_OK;
 
     for (m = 0; group && m < n; ++m)       /* the game's rule: one per group */
         if (m != slot && (rec->tailData[m] & 0x1F) && (rec->tailData[m] >> 5) == group) rec->tailData[m] = 0;
     pe_log("install", "%s slot=%d effect=%d was=%d price=%u tool=%d", which ? "armor" : "gun", slot, e, current,
-           (unsigned)price, tier == 2);
+           (unsigned)price, tool);
     rec->tailData[slot] = (u8)((group << 5) | e);
     if (which == PE_ARMOR && old_bonus != new_bonus) pe_bag_apply_resize(old_bonus, new_bonus);
     pe_catw_spend_junk(price);
-    if (tier == 2) pe_cat_take_tool(0);
+    if (tool) pe_cat_take_tool(0);
     return PE_CAT_OK;
 }
 
@@ -323,7 +331,7 @@ int pe_cat_remove(int which, int slot, int dry_run) {
     ItemDataRecord *rec;
     int e, old_bonus = 0, new_bonus = 0;
     if (!pe_game_loaded()) return PE_CAT_NO_GAME;
-    if (!pe_catw_enabled()) return PE_CAT_OFF;
+    if (!pe_cat_enabled()) return PE_CAT_OFF;
     if (!(rec = pe_equipped_record(which))) return PE_CAT_NO_ITEM;
     if (!pe_legacy_record_editable(rec)) return PE_CAT_LOCKED;
     if (pe_cat_mod_count(rec) <= 0 || slot < 0 || slot >= pe_cat_mod_count(rec)) return PE_CAT_NO_SLOTS;

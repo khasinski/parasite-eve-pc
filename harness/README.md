@@ -148,6 +148,7 @@ Helicopter) play through into the next one's first room.
 | `places-warp-find-place` | variables, warp (and its refusals), finding Wayne by his script, placing Aya, a scenario saved and reopened |
 | `story-jump-one` | the debug room's story menu: save C to Warehouse, in control in its first room |
 | `requisition-buy` | Wayne > Workshop > Requisition: Cancel buys nothing, OK spends the price and carries the item |
+| `restored-precinct` | the restored precinct rooms: every door leads to its own day's room, on Day 1 and Day 3 |
 
 `--full` adds (tags `saves`, `mods`, `economy`, `challenges`; record lists and the mod list come from the build, so new mods are covered):
 

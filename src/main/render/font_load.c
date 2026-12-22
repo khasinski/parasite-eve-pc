@@ -1,3 +1,4 @@
+#include "pe1/pe_image.h"
 #include "pe1/cdrom.h"
 #include "pe1/font.h"
 
@@ -11,12 +12,13 @@ int Render_LoadFontGlyph(int code)
     u8 *source;
     u8 *bytePtr;
     Pe1GameState *state;
-    u16 *range;
+    PeImageExtent extent;
     state = &g_GameState;
-    range = &g_PeImageSectorTable[79];
+    if (!PeImage_FindAsset(PE_ASSET_FONT_GLYPHS, &extent) ||
+        extent.sectors > 0x20000 / PE_IMAGE_SECTOR_SIZE) return -1;
     do {
-        status = CdRom_ReadSectorsFromLba(state->pe_image_base_lba + range[0], state->scene_load_scratch,
-                                            range[1] - range[0]);
+        status = CdRom_ReadSectorsFromLba(extent.lba, state->scene_load_scratch,
+                                            extent.sectors);
     } while (status == -1);
     while ((status = CdRom_PollReady()) != 0) {
         if (status == -1)

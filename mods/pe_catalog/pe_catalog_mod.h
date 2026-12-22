@@ -25,6 +25,7 @@ enum {
     PE_CAT_ALREADY, PE_CAT_BAG, PE_CAT_JUNK, PE_CAT_TOOL, PE_CAT_EMPTY,
 };
 struct ItemDataRecord *pe_cat_record(int which);  /* the equipped gun / armor record, or NULL */
+int pe_cat_enabled(void);                         /* Junk economy on, or the option to do without it */
 int pe_cat_slots(int which);
 int pe_cat_slot_effect(int which, int slot);
 int pe_cat_board_count(int which);

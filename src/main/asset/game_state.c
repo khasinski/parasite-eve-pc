@@ -370,11 +370,10 @@ void Boot_InitMemoryLayout(void) {
     ptr = g_BootWorkArea;
     ptr2 = ptr + 0x1800;
     g_GameState.bank_asset_source = ptr;
-    ptr += 0x6000;
+    ptr += BOOT_PLAYER_BANK_OFFSET;
     g_GameState.voice_bank_base = ptr2;
     g_GameState.voice_bank_base_1400 = ptr;
-    ptr += 0xE000;
-    g_GameState.entity_texture_blob = (union SceneAssetView *)ptr;
+    g_GameState.entity_texture_blob = (union SceneAssetView *)g_EntityBankStorage;
 
     ptr = D_8010BD00;
     ptr2 = D_80120D08;
@@ -401,8 +400,7 @@ void Boot_InitMemoryLayout(void) {
     g_GameState.script_sprite_buffer = ptr2;
     tmp = g_StrFileDirBuffer;
     g_RenderAnimBufferBase[0] = ptr;
-    ptr += 2 * RENDER_ANIM_BUFFER_BYTES;
-    g_GameState.scene_process_slots = (struct PmSlotBanks *)ptr;
+    g_GameState.scene_process_slots = &g_SceneProcessSlots;
     g_SceneLoadScratchBuffer[0] = g_SceneLoadScratchArea;
     g_LoadedSceneAssetBlock[0] = (struct SceneAssetBlob *)(tmp - 8);
     g_GameState.str_file_directory = tmp;

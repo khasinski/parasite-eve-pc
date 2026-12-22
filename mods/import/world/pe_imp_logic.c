@@ -1,4 +1,5 @@
 /* RoomLogic records (pe_imp_logic.h): building, reading, saving, loading. Little-endian, bounded. */
+#include "../../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -225,7 +226,7 @@ int pe_imp_logic_camera_zone(const PeImpRoomLogic *l, uint32_t i, PeImpCameraZon
 static FILE *open_logic(const char *folder, const char *file, const char *mode) {
     char path[PE_IMP_PATH_MAX];
     if (snprintf(path, sizeof path, "%s/%s", folder, file) >= (int)sizeof path) return NULL;
-    return fopen(path, mode);
+    return pe_file_open(path, mode);
 }
 
 static int bad(char *why, size_t n) {

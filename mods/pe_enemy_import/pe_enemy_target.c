@@ -4,6 +4,7 @@
  * one, else guessed from the moves (pe_imp_guess.c, the importer). Either way it is written into the pack
  * folder as profile.json; once the player changes that file, the next build uses it instead (and
  * the pack counts as out of date until then). Import mode only. */
+#include "../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,7 +40,7 @@ static int pack_coverage(const char *id, const PeEnemyPack *pack, char *out, uns
 
 /* a file's SHA-256 (hex), or "" when it can't be read */
 static void file_sha(const char *path, char out[65]) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     out[0] = 0;
     if (!f) return;
     char buf[65536];
@@ -50,7 +51,7 @@ static void file_sha(const char *path, char out[65]) {
 }
 
 static int save_sha(const char *path, const char *sha, char *why, size_t n) {
-    FILE *f = fopen(path, "wb");
+    FILE *f = pe_file_open(path, "wb");
     if (f) {
         const int wrote = fputs(sha, f);
         if (!fclose(f) && wrote >= 0) return 0;
@@ -60,7 +61,7 @@ static int save_sha(const char *path, const char *sha, char *why, size_t n) {
 }
 
 static void read_sha(const char *path, char out[65]) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     out[0] = 0;
     if (f) {
         out[fread(out, 1, 64, f)] = 0;
@@ -215,11 +216,11 @@ static int enemies_place(const PeImpAsset *a, const char *builder, char *folder,
     char path[1200];
     if (enemy_folder(a, folder, fn) || pe_imp_mkdirs(folder)) { snprintf(why, n, "can't create the enemy pack folder"); return -1; }
     snprintf(path, sizeof path, "%s/enemy.json", folder);
-    remove(path);
+    pe_file_remove(path);
     snprintf(path, sizeof path, "%s/profile.applied", folder);
-    remove(path);
+    pe_file_remove(path);
     snprintf(path, sizeof path, "%s/import.json", folder);
-    FILE *f = fopen(path, "wb");
+    FILE *f = pe_file_open(path, "wb");
     if (!f) { snprintf(why, n, "can't write %s", path); return -1; }
     fprintf(f, "{\"asset\": \"%s\", \"sha256\": \"%s\", \"builder\": \"%s\"}\n", a->id, a->sha256, builder);
     return fclose(f) ? (snprintf(why, n, "can't write %s", path), -1) : 0;
@@ -234,11 +235,11 @@ static int enemies_current(const PeImpAsset *a, const char *builder) {
     read_sha(path, applied);
     if (!sha[0] || strcmp(sha, applied)) return 0;
     snprintf(path, sizeof path, "%s/enemy.json", folder);
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     if (!f) return 0;
     fclose(f);
     snprintf(path, sizeof path, "%s/import.json", folder);
-    if (!(f = fopen(path, "rb"))) return 0;
+    if (!(f = pe_file_open(path, "rb"))) return 0;
     size_t got = fread(text, 1, sizeof text - 1, f);
     fclose(f);
     text[got] = 0;

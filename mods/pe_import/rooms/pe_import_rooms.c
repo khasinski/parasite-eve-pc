@@ -2,6 +2,7 @@
  * foreground masks and camera JSON to look at. Built with the world layer only (PE_IMPORT_WORLD): it decodes
  * MDEC frames and room cameras, which Model Import leaves out. pe_import.c calls in through
  * pe_import_rooms.h. */
+#include "../../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -99,7 +100,7 @@ static RoomExport export_room(const PeImpAsset *a, char *why, size_t n) {
         result.errors++;
     } else {
         snprintf(path, sizeof path, "%s/%s_cameras.json", folder, room);
-        FILE *json = fopen(path, "wb");
+        FILE *json = pe_file_open(path, "wb");
         if (json) fprintf(json, "{\n  \"game\": \"%s\", \"room\": \"%s\", \"views\": [\n", game, room);
         else result.errors++;
         for (uint32_t v = 0; v < set->count; v++) {

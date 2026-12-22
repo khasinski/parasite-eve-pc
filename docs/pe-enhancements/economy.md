@@ -146,7 +146,8 @@ The [weapon balance settings](combat.md#weapon-and-armor-effects) change how gea
 
 ## Mod Catalog
 
-Manage mods name: **PE Enhancements: Mod Catalog**. It uses Junk, so it needs Economy running.
+Manage mods name: **PE Enhancements: Mod Catalog**. It uses Junk, so it needs Economy running,
+unless you turn on **Use without Junk economy** (below).
 
 The catalog lets you collect gun and armor effects and move them between equipment. Open it from
 the **Mod Catalog** entry in Aya's main menu or under **F1 → PE Enhancements → Economy**.
@@ -168,3 +169,8 @@ the **Mod Catalog** entry in Aya's main menu or under **F1 → PE Enhancements �
   the catalog, and the donor pays Junk and goes on the Rebuild list. If a transfer overwrites
   an effect in the same group on the receiving gear, that effect also unlocks. A Super Tool
   leaves the donor intact.
+- **Learn on Tool transfer** also unlocks the effect you move: with a Super Tool only (default),
+  with either Tool, or never (Off).
+- **Use without Junk economy**, off by default, keeps the Catalog when Junk economy is off or its
+  mod isn't running. Effects then unlock through Tool transfers, and every install costs a Tool
+  (free with a Tool Kit) instead of Junk. Dismantle, Rebuild and Tool salvage stay off.

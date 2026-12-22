@@ -127,9 +127,11 @@ typedef enum PeHookId {
     PE_HOOK_BATTLE_SCRIPT_BRANCH, /* PeHookBattleScriptBranch: optional redirect of a battle script jump */
     PE_HOOK_ENEMY_ATTACK_READY, /* PeHookEnemyAttackReady: return nonzero to retry an unstarted native attack */
     PE_HOOK_ENEMY_AI_DECISION, /* PeHookEnemyAiDecision: accepted native decision change, read-only */
-    PE_HOOK_SCENE_END,   /* NULL: a field scene stopped running: its last frame is drawn (DrawSync), and nothing
-                          * of the next one is loaded yet. Every PE_HOOK_SCENE_START has one after it; a load
-                          * that never got to its first frame has one too */
+    PE_HOOK_TUNE_UP_COUNTS, /* NULL: Tune-up counted its tools (g_StatBaseTable) or spent one; may correct them */
+    PE_HOOK_SCRIPT_PAD, /* PeHookScriptPad: Script_DispatchCmd pad poll; nonzero uses supplied state */
+    PE_HOOK_SCENE_END, /* NULL: a field scene stopped running: its last frame is drawn (DrawSync), and nothing
+                        * of the next one is loaded yet. Every PE_HOOK_SCENE_START has one after it; a load
+                        * that never got to its first frame has one too */
     PE_HOOK_HELD_WEAPON, /* PeHookHeldWeapon: the weapon in Aya's hand is about to be set up, in a battle or
                           * the field; a mod may give it another model and working space of its own */
     PE_HOOK_COUNT
@@ -392,6 +394,12 @@ typedef struct PeHookToolTransfer {
     int flags;          /* bit 0: Super Tool (the donor survives) */
     int cost;
 } PeHookToolTransfer;
+
+typedef struct PeHookScriptPad {
+    int mode;           /* Script_DispatchCmd mode: 0 held, 1 pressed, 2 released */
+    unsigned mask;      /* button mask queried by the room script */
+    unsigned state;     /* pad bitfield evaluated against mask */
+} PeHookScriptPad;
 
 typedef struct PeHookSpell {
     unsigned spell;           /* Parasite Energy power index */

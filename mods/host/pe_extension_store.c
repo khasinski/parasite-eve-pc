@@ -1,13 +1,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
-#ifdef _WIN32
-#include <direct.h>
-#define PE_MKDIR(p) _mkdir(p)
-#else
-#include <sys/stat.h>
-#define PE_MKDIR(p) mkdir(p, 0700)
-#endif
 #include "pe_file_io.h"
 #include "pe_mod_host.h"
 #include "pe_extension_store.h"
@@ -260,8 +253,8 @@ int pe_extension_stage(void) {
     int free_generation = 0;
     for (int tries = 0; tries < 256; ++tries) {
         if (!gen || !paths(s_path, gen, dir, sizeof dir, file, sizeof file, &name)) return -1;
-        PE_MKDIR(dir);
-        if ((f = fopen(file, "rb"))) {
+        pe_file_private_mkdir(dir);
+        if ((f = pe_file_open(file, "rb"))) {
             fclose(f);
             ++gen;
             continue;
@@ -273,12 +266,12 @@ int pe_extension_stage(void) {
     unsigned total=encode(s_build,entries,bytes,n,gen,name,
         !strcmp(s_committed_path,s_path)?s_generation:0);
     if (snprintf(temp, sizeof temp, "%s.tmp.%lu", file, pe_profile_process()) >= (int)sizeof temp) return -1;
-    f = fopen(temp, "wbx");
+    f = pe_file_open(temp, "wbx");
     if (!f) return -1;
     int ok = fwrite(s_build, 1, total, f) == total && pe_profile_flush(f);
     if (fclose(f)) ok = 0;
     if (!ok || !pe_file_publish_new(temp, file)) {
-        remove(temp);
+        pe_file_remove(temp);
         return -1;
     }
     memset(s_link, 0, sizeof s_link);
@@ -324,7 +317,7 @@ static int validate_load(const char *path, const unsigned char *block, const uns
         memcpy(s_pending, embedded, n);
         ok = 1;
     } else {
-        FILE *f = fopen(file, "rb");
+        FILE *f = pe_file_open(file, "rb");
         if (!f) return -1;
         ok = fread(s_pending, 1, n, f) == n && fgetc(f) == EOF;
         fclose(f);
@@ -422,7 +415,7 @@ void pe_extension_apply_load(void) {
 void pe_extension_committed(void) {
     if (s_staged) {
         if (!strcmp(s_committed_path, s_path)) {
-            if (s_previous_file[0]) remove(s_previous_file);
+            if (s_previous_file[0]) pe_file_remove(s_previous_file);
             if (s_generation) {
                 char dir[4160];
                 (void)paths(s_path, s_generation, dir, sizeof dir, s_previous_file, sizeof s_previous_file,
@@ -437,7 +430,7 @@ void pe_extension_committed(void) {
     }
 }
 void pe_extension_cancel(void) {
-    if (s_staged && s_staged_path[0]) remove(s_staged_path);
+    if (s_staged && s_staged_path[0]) pe_file_remove(s_staged_path);
     s_staged = 0;
     s_staged_path[0] = 0;
 }
@@ -463,7 +456,7 @@ void pe_mod_save_cancelled(void) {
 int pe_mod_save_publish(const char *temporary, const char *target) {
     /* A staged companion belongs to s_path; a save with none has nothing to keep in step. */
     if (!temporary || !target || (s_staged && strcmp(target, s_path))) return 0;
-    FILE *f = fopen(temporary, "r+b");
+    FILE *f = pe_file_open(temporary, "r+b");
     if (!f) return 0;
     int ok = pe_profile_flush(f);
     if (fclose(f)) ok = 0;
@@ -514,22 +507,22 @@ int pe_checkpoint_write(const char *path,const unsigned char *block) {
     if(!path||pe_checkpoint_pack(bytes,sizeof bytes,&total,block))return -1;
     char temp[4224];
     if(snprintf(temp,sizeof temp,"%s.tmp.%lu",path,pe_profile_process()) >= (int)sizeof temp)return -1;
-    FILE *f=fopen(temp,"wbx");if(!f)return -1;
+    FILE *f=pe_file_open(temp,"wbx");if(!f)return -1;
     int ok=fwrite(bytes,1,total,f)==total&&pe_profile_flush(f);if(fclose(f))ok=0;
-    if(ok)ok=pe_profile_replace(temp,path);if(!ok)remove(temp);
+    if(ok)ok=pe_profile_replace(temp,path);if(!ok)pe_file_remove(temp);
     if(ok)pe_profile_transactions_committed();return ok?0:-1;
 }
 int pe_checkpoint_read(const char *path,const char *binding,unsigned char *block) {
     unsigned char bytes[32+8192+PE_EXT_FILE_LIMIT];
     s_pending_valid=0;s_pending_size=0;
     if(!path||!binding||!block)return -1;
-    FILE *f=fopen(path,"rb");if(!f)return -1;
+    FILE *f=pe_file_open(path,"rb");if(!f)return -1;
     unsigned total=(unsigned)fread(bytes,1,sizeof bytes,f);
     int ok=!ferror(f)&&fgetc(f)==EOF;fclose(f);
     return ok?pe_checkpoint_unpack(bytes,total,binding,block):-1;
 }
 static int file_exists(const char *path) {
-    FILE *f=path?fopen(path,"rb"):NULL;
+    FILE *f=path?pe_file_open(path,"rb"):NULL;
     if(f)fclose(f);
     return f!=NULL;
 }
@@ -539,7 +532,7 @@ int pe_checkpoint_slot_state(const char *checkpoint,const char *legacy) {
 }
 int pe_checkpoint_read_legacy(const char *path,unsigned char *block) {
     unsigned char bytes[8192];
-    FILE *f=path&&block?fopen(path,"rb"):NULL;
+    FILE *f=path&&block?pe_file_open(path,"rb"):NULL;
     if(!f)return -1;
     int ok=fread(bytes,1,sizeof bytes,f)==sizeof bytes&&fgetc(f)==EOF&&!ferror(f);
     fclose(f);

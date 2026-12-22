@@ -6,7 +6,7 @@
 #include "pe_src_re2.h"
 
 /* Each enemy's life as RE2 sets it when it appears (normal difficulty), from what bio2-ds's EMxx.C
- * Init code does (read for behaviour; no code taken): it overrides the guess's height rule. Where
+ * Init code does (used with the bio2-ds owner's permission): it overrides the guess's height rule. Where
  * the game rolls one from a 16-entry table, a typical value; a boss's scene-only padding (the
  * alligator's and Mr. X's +20000 / +25000 that keep them up until their scene) left out. */
 static const struct { unsigned em; int life; } k_life[] = {

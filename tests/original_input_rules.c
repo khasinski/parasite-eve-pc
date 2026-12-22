@@ -1257,6 +1257,19 @@ int main(int argc, char **argv) {
     assert(kGraphics[7].get==GetFrameInterpolation && kGraphics[7].count==2);
     host_options.frame_interpolation=0;
 
+    const int intro_row = COUNT_OF(kGraphics) - 1;
+    assert(!host_options.skip_intro && !g_BootSkipIntro);
+    assert(kGraphics[intro_row].get == GetSkipIntro && kGraphics[intro_row].get() == 0);
+    kGraphics[intro_row].set(1);
+    assert(host_options.skip_intro == 1 && g_BootSkipIntro == 1);
+    assert(Host_SaveOptions());
+    host_options.skip_intro = 0;
+    Host_LoadOptions(host_options.user_file);
+    assert(kGraphics[intro_row].get() == 1);
+    assert(!Host_ParseOptionValue("game", "skip_intro", invalid_effect));
+    kGraphics[intro_row].set(0);
+    assert(!host_options.skip_intro && !g_BootSkipIntro);
+
     assert(kGraphics[0].get == GetScale && kGraphics[0].count == 5);
     const unsigned expected_scales[5] = {1, 2, 4, 6, 8};
     for (int i = 0; i < 5; ++i) {
