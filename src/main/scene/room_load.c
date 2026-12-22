@@ -1104,6 +1104,8 @@ int Scene_LoadRoom(unsigned int roomId)
 
     loaded = 0;
     {
+        /* A disc read hook may have given the room other data, with its own size, meanwhile. */
+        if (!PeImage_FindRoom(map, &extents)) return -1;
         if ((ready = CdRom_ReadSectorsFromLba(extents.room.lba,
                                         state->loaded_scene_assets, extents.room.sectors)) == -1) return -1;
         for (ready = 1; ready != 0; ready = CdRom_PollReady()) {
