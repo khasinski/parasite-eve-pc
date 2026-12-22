@@ -170,6 +170,31 @@ static void test_map_rules(void) {
     CHECK(!pe_re_map_view(&s, -1, &v) && v.count == 3 + 2);
     s.player = 1;
     CHECK(!pe_re_map_view(&s, -1, &v) && v.count == 4 + 2);
+    /* locked doors: only with that page's map, until unlocked, and for who has them */
+    {
+        const uint8_t locks[4][8] = {{4, 0, 3, 1, 0x34, 1, 7, 0}, {5, 0, 0x40, 0, 9, 0, 9, 0}, {6, 0, 0x81, 0, 9, 0, 9, 0}, {7, 2, 0, 0, 9, 0, 9, 0}};
+        memset(s.exe_tables.map_locks, 0xFF, sizeof s.exe_tables.map_locks);
+        memcpy(s.exe_tables.map_locks, locks, sizeof locks);
+        CHECK(!pe_re_map_view(&s, -1, &v) && !v.locks);                  /* imported before there were any */
+        s.exe_tables.have_map_locks = 1;
+        CHECK(!pe_re_map_view(&s, -1, &v) && v.locks == 2 && v.count == 4 + 2 + 2);
+        const PeReMapPiece *a = &v.piece[6], *b = &v.piece[7];
+        CHECK(a->u == 24 && a->v == 0xF8 && a->w == 8 && a->h == 8 && a->pal == 0x1FC - 0x1EA && a->x == 0x134 && a->y == 7 && b->u == 0x28);
+        pe_re_flag_set(&s.progress.flags, PE_RE_FG_KEY, 4, 1);           /* unlocked */
+        CHECK(!pe_re_map_view(&s, -1, &v) && v.locks == 1);
+        CHECK(!pe_re_map_view(&s, 2, &v) && !v.locks);                   /* page 2's map isn't found */
+        pe_re_flag_set(&s.progress.flags, 33, 2, 1);
+        CHECK(!pe_re_map_view(&s, 2, &v) && v.locks == 1);
+        pe_re_flag_set(&s.progress.flags, 33, 2, 0);
+        pe_re_flag_set(&s.progress.flags, PE_RE_FG_STATUS, 1, 1);        /* scenario B, as Claire, then as Leon */
+        CHECK(!pe_re_map_view(&s, -1, &v) && !v.locks);
+        s.player = 0;
+        CHECK(!pe_re_map_view(&s, -1, &v) && v.locks == 1 && v.piece[v.count - 1].u == 0x20);
+        pe_re_flag_set(&s.progress.flags, PE_RE_FG_STATUS, 6, 1);        /* the special run has none */
+        CHECK(!pe_re_map_view(&s, -1, &v) && !v.locks);
+        pe_re_flag_set(&s.progress.flags, PE_RE_FG_STATUS, 1, 0), pe_re_flag_set(&s.progress.flags, PE_RE_FG_STATUS, 6, 0);
+        s.player = 1;
+    }
     /* another floor, once it's been on */
     CHECK(!pe_re_map_view(&s, 2, &v) && !v.arrow && !v.up && !v.down);
     pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP_OPENED, 3, 1);
@@ -218,8 +243,17 @@ static void test_items_left(void) {
         pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
         int left = 0;
         for (int i = 0; i < f.map.count; i++) left += f.map.piece[i].left;
-        CHECK(f.map.on && left == on && !!strstr(f.description, "items still here") == on);
+        CHECK(f.map.on && left == on && !!strstr(f.description, "(items left)") == on);
     }
+    /* the line under the map at its longest fits the panel (480 wide, 16 at each side, 11.5 text) */
+    s.exe_tables.map_locks[0][0] = 4, s.exe_tables.map_locks[0][1] = 2;
+    s.exe_tables.have_map_locks = 1;
+    pe_re_flag_set(&s.progress.flags, 33, 2, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
+    CHECK(f.map.locks == 1 && strstr(f.description, "locked") && strstr(f.description, "Orange") && strstr(f.description, "(items left)"));
+    const float wide = pe_ui_text_width(f.description, 11.5f);
+    CHECK(wide > 100 && wide <= 480 - 2 * 16);
+    printf("ok: \"%s\" is %.0f wide\n", f.description, (double)wide);
     char said[80];
     CHECK(!pe_re_take(&s.progress, s.logic, &pk[0], NULL, said, sizeof said));
     CHECK(pe_re_session_items_prompt(&s, &say) && !strcmp(say.label, "1 item still here"));
@@ -285,13 +319,16 @@ static void test_disc_maps(const char *store, const PeReItemRules *rules) {
     CHECK(pe_re_map_art_there(store) && !pe_re_map_art_there("no-such-store"));
     memset(&s, 0, sizeof s);
     s.game = pe_re_game_named("re2"), s.store = store;
-    CHECK(pe_re_session_exe_tables(&s) && s.exe_tables.have_map);
+    CHECK(pe_re_session_exe_tables(&s) && s.exe_tables.have_map && s.exe_tables.have_map_locks);
     memset(s.progress.flags.bits[PE_RE_FG_MAP], 0xFF, 32);
+    int locks = 0;
+    for (int page = 0; page < PE_RE_MAP_PAGES; page++) pe_re_flag_set(&s.progress.flags, 33, (unsigned)page, 1);
     memset(s.progress.flags.bits[PE_RE_FG_MAP_OPENED], 0xFF, 4);
     for (int page = 0; page < PE_RE_MAP_PAGES; page++) {
         CHECK(!pe_re_map_view(&s, page, &v));
         const uint8_t *px = pe_re_map_art(&art, store, &v, &w, &h);
         CHECK(px && w > 60 && h > 40);
+        locks += v.locks;
         for (int i = 0; i < v.count; i++) CHECK(v.piece[i].x >= 0 && v.piece[i].x + v.piece[i].w <= PE_RE_MAP_WIDE && v.piece[i].y + v.piece[i].h <= PE_RE_MAP_TALL);
         if (!px || !pe_ui_surface_begin(&pic, 640, 480)) continue;
         pe_ui_draw_image(&pic, 0, 0, (float)w * 2, (float)h * 2, px, w, h);
@@ -299,6 +336,7 @@ static void test_disc_maps(const char *store, const PeReItemRules *rules) {
         snprintf(name, sizeof name, "map-%02d", page);
         keep(&pic, name);
     }
+    CHECK(locks == 13);                                                  /* all but the scenario B one */
     /* the police station's hall, some rooms seen, the floor's map found */
     memset(&s.progress, 0, sizeof s.progress);
     s.stage = 1, s.room = 0, s.x = 0, s.z = 0, s.facing = pe_re_facing_of(0xC00), s.floor = 1;
@@ -310,7 +348,7 @@ static void test_disc_maps(const char *store, const PeReItemRules *rules) {
     pe_re_menu_init(&m);
     pe_re_menu_open_status(&m, 1);
     pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
-    CHECK(f.map.on && f.map.arrow && f.map.up == 3);
+    CHECK(f.map.on && f.map.arrow && f.map.up == 3 && f.map.locks == 6 && strstr(f.description, "locked"));
     for (int i = 0; i < f.map.count; i++) f.map.piece[i].left = f.map.piece[i].pal == 0x1F5 - 0x1EA && i > 8;   /* some with items left */
     PeReUiDraw d = {.store = store, .icons = &icons, .map = &art, .life = 45, .life_max = 60};
     for (int small = 0; small < 2; small++) {

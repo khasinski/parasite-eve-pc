@@ -374,9 +374,9 @@ static void build_map_frame(const PeReMenuLayer *l, const PeReSession *s,
         else snprintf(f->title, sizeof f->title, "Map - %x-%02X", (unsigned)s->stage + 1, (unsigned)s->room);
         const int here = host->items_left ? pe_re_pickups_left(s->logic, &s->run, &s->progress) : 0;
         for (int i = 0; !host->items_left && i < f->map.count; i++) f->map.piece[i].left = 0;
-        snprintf(f->description, sizeof f->description, "%s%s%s", f->map.arrow ? "Red: this room" : "Another floor",
-                 f->map.arrow && here ? " (items still here). Blue: rooms visited." : ". Blue: rooms visited.",
-                 host->items_left ? " Orange: items left." : "");
+        snprintf(f->description, sizeof f->description, "%s%s%s%s", !f->map.arrow ? "Another floor" : here ? "Red: here (items left)" : "Red: this room",
+                 ". Blue: visited.",
+                 host->items_left ? " Orange: items left." : "", f->map.locks ? " Bright bars: locked." : "");
         snprintf(f->hint, sizeof f->hint, "%s%s[X] Room list   [O] Close", f->screen == PE_RE_SCREEN_STATUS ? "[L/R] Tabs   " : "",
                  f->map.up || f->map.down ? "[Up/Down] Floor   " : "");
     } else if (host && host->map_pictures && l->map_list) {

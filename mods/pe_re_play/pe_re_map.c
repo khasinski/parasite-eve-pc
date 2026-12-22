@@ -142,6 +142,25 @@ static void add(PeReMapView *v, const Room *r, unsigned row, int now, int left) 
     v->piece[v->count++] = (PeReMapPiece){r->u, r->v, r->w, r->h, (uint8_t)(row - ROW0), (uint8_t)now, (uint8_t)left, r->x, r->y};
 }
 
+/* St_init_map_floor and St_disp_map_floor: a small bar over each locked door the game marks, once the page's
+ * map is found and until the door is unlocked. It's cut from the page's own bottom line, in its key's colour.
+ * The game blinks them; here they're steady. */
+static void add_locks(const PeReSession *s, unsigned page, PeReMapView *v) {
+    enum { NOT_FIRST = 0x40, NOT_B = 0x80, ROW = 0x1FC };
+    const PeReFlags *f = &s->progress.flags;
+    if (!s->exe_tables.have_map_locks || special_run(s) || !pe_re_flag(f, FG_OWNED, page)) return;
+    for (unsigned i = 0; i < PE_IMP_EXE_MAP_LOCKS; i++) {
+        const uint8_t *e = s->exe_tables.map_locks[i];
+        if (e[1] != page || pe_re_flag(f, PE_RE_FG_KEY, e[0])) continue;
+        if (scenario_b(s) ? e[2] & NOT_B || (e[2] & NOT_FIRST && s->player == 1) : e[2] & NOT_FIRST) continue;
+        const Room r = {.u = (uint8_t)((e[2] & 3) * 8 + (e[3] ? 0 : 0x20)), .v = 0xF8, .w = 8, .h = 8,
+                        .x = (int16_t)pe_le16(e + 4), .y = (int16_t)pe_le16(e + 6)};
+        const unsigned before = v->count;
+        add(v, &r, ROW, 0, 0);
+        v->locks = (uint8_t)(v->locks + (v->count - before));
+    }
+}
+
 int pe_re_map_view(const PeReSession *s, int page, PeReMapView *v) {
     /* map_up_floor and map_down_floor (ST_SUB00.C) */
     static const uint8_t k_up[PE_RE_MAP_PAGES] = {0, 0, 3, 4, 0, 2, 0, 0, 7, 0, 0, 0, 0, 0, 13, 14, 15, 16, 0, 0};
@@ -182,6 +201,7 @@ int pe_re_map_view(const PeReSession *s, int page, PeReMapView *v) {
     static const Room k_label[2] = {{.w = 0x60, .h = 0x20, .x = 10, .y = 16},          /* the page's name and floor */
                                     {.u = 0x60, .w = 0x20, .h = 0x30, .x = 250, .y = 21}};
     add(v, &k_label[0], 0x1F1, 0, 0), add(v, &k_label[1], 0x1F1, 0, 0);
+    add_locks(s, (unsigned)no, v);
     return 0;
 }
 

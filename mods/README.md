@@ -1152,7 +1152,8 @@ of `COMMON/DATA/ST0.TIM`, which the game loads at CLUT rows 0x1EA to 0x1FE. Each
 its state (`St_disp_map`, ST_SUB00.C). The player's arrow from the same TIM is `maps/marks`. Without
 `ST0.TIM` the pages get a placeholder of 16 greys, the record is marked `GREY` and there are no marks.
 A page is a sheet of cut-out rooms; where each goes is in the game's program (`MAPR` in `tables/exe`:
-`Map_stage*` and `Map_info`, ST_SUB04.C), and `pe_re_play/pe_re_map.c` puts them together. RE3's `CD_DATA/ETC/MAP_U.MAP` holds a section table,
+`Map_stage*` and `Map_info`, ST_SUB04.C), and `pe_re_play/pe_re_map.c` puts them together. The small bars over locked doors are at the bottom
+of each page's sheet; which doors, and for whom, is `MAPK` in `tables/exe` (ST_SUB00.C). RE3's `CD_DATA/ETC/MAP_U.MAP` holds a section table,
 the room and label tables and 18 TIMs (9 maps and their legends, in their own colours): the TIMs,
 and the whole file as `FILE` for the tables. RE1's are `ITEM_M2/MAP00.TIM` to `MAP0E.TIM`, one 8-bit
 TIM each in its own colours, one record each as `maps/<name>` (`maps/map01` and so on; 15): MAP01 to

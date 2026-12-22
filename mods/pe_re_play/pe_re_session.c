@@ -399,6 +399,11 @@ static const PeReExeTables *session_exe_tables(void *ctx) {
             memcpy(s->exe_tables.map, map, sizeof s->exe_tables.map);
             s->exe_tables.have_map = 1;
         }
+        const uint8_t *locks = l ? pe_imp_logic_section(l, PE_IMP_EXE_MAPK, NULL, &m) : NULL;
+        if (locks && m >= sizeof s->exe_tables.map_locks) {
+            memcpy(s->exe_tables.map_locks, locks, sizeof s->exe_tables.map_locks);
+            s->exe_tables.have_map_locks = 1;
+        }
         free(l);
     }
     return s->exe_tables.have_sound || s->exe_tables.have_div || s->exe_tables.have_map ? &s->exe_tables : NULL;

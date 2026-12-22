@@ -145,11 +145,14 @@ enum { PE_IMP_SOUND_EDT0 = PE_IMP_LOGIC_TAG('E', 'D', 'T', '0'), PE_IMP_SOUND_VA
  *   PANV  RE2 SND.C PANVT: what distance takes off both sides (128 bytes)
  *   DIVP  RE2 MIZU_SYS.C Div_prim_coord: the water ripple's 13 pieces, 8 bytes each (104 bytes)
  *   MAPR  RE2 ST_SUB04.C's map tables as stored: every map page's rooms (Map_stage1_0 to Map_stage7_1, 137
- *         of 16 bytes), then Map_info (20 of 8 bytes: a pointer into them, how many, ...). Discs differ */
+ *         of 16 bytes), then Map_info (20 of 8 bytes: a pointer into them, how many, ...). Discs differ
+ *   MAPK  RE2 ST_SUB00.C's locked-door marks, right after map_down_floor (14 of 8 bytes: Key_flg bit, map
+ *         page, who sees it, which picture, x, y) */
 #define PE_IMP_EXE_TABLES_ID "tables/exe"      /* as emitted; "<game>:" goes before it to look it up */
 enum { PE_IMP_EXE_LRVT = PE_IMP_LOGIC_TAG('L', 'R', 'V', 'T'), PE_IMP_EXE_PANV = PE_IMP_LOGIC_TAG('P', 'A', 'N', 'V'),
-       PE_IMP_EXE_DIVP = PE_IMP_LOGIC_TAG('D', 'I', 'V', 'P'), PE_IMP_EXE_MAPR = PE_IMP_LOGIC_TAG('M', 'A', 'P', 'R') };
-enum { PE_IMP_EXE_MAP_ROOMS = 137, PE_IMP_EXE_MAP_PAGES = 20,
+       PE_IMP_EXE_DIVP = PE_IMP_LOGIC_TAG('D', 'I', 'V', 'P'), PE_IMP_EXE_MAPR = PE_IMP_LOGIC_TAG('M', 'A', 'P', 'R'),
+       PE_IMP_EXE_MAPK = PE_IMP_LOGIC_TAG('M', 'A', 'P', 'K') };
+enum { PE_IMP_EXE_MAP_ROOMS = 137, PE_IMP_EXE_MAP_PAGES = 20, PE_IMP_EXE_MAP_LOCKS = 14,
        PE_IMP_EXE_MAP_SIZE = 16 * PE_IMP_EXE_MAP_ROOMS + 8 * PE_IMP_EXE_MAP_PAGES };
 
 /* ItemTable: a game's items, in the same sectioned container, stored as itemtable.bin. `game` as

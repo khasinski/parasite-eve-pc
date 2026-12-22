@@ -178,12 +178,13 @@ PeReSeMap pe_re_se_map(const uint8_t *edt, uint32_t edt_len, unsigned se, const 
 
 /* Number tables from the player's own RE2 executable (the importer's PE_IMP_EXE_TABLES_ID): SND.C LRVT (and the
  * byte after it, which Snd_se_3D reads at the edge), PANVT, MIZU_SYS.C Div_prim_coord and ST_SUB04.C's map
- * tables (pe_re_map.h). */
+ * tables and ST_SUB00.C's locked-door marks (pe_re_map.h). */
 typedef struct {
     uint8_t lrvt[129], panvt[128];
     uint8_t div_coord[13][8];
     uint8_t map[PE_IMP_EXE_MAP_SIZE];
-    uint8_t have_sound, have_div, have_map;
+    uint8_t map_locks[PE_IMP_EXE_MAP_LOCKS][8];
+    uint8_t have_sound, have_div, have_map, have_map_locks;
 } PeReExeTables;
 
 /* SND.C Snd_se_3D: the two sides' volumes (0 to 127) for a sound at pos heard from the camera at eye looking

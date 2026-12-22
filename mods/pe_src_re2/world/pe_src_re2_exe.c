@@ -1,5 +1,6 @@
 /* Resident Evil 2's number tables that live in its executable (SLUS_007.48 and the like, at the disc's
- * root): the 3D sound volumes, the water ripple's pieces and the map screen's rooms. They're Capcom's, so RE-Play carries none
+ * root): the 3D sound volumes, the water ripple's pieces, the map screen's rooms
+ * and its locked-door marks. They're Capcom's, so RE-Play carries none
  * of them: each is known here only by its length, byte sum and 64-bit FNV-1a hash, and taken from the
  * player's own disc where those match. A disc whose tables differ, or that lacks one, gets none of that
  * table, and the runtime keeps its stand-in. */
@@ -40,6 +41,7 @@ static const Fingerprint k_tables[] = {
     {PE_IMP_EXE_DIVP, 104, 936, 0xf74d25c336b8d095ull, 0},     /* MIZU_SYS.C Div_prim_coord */
     {PE_IMP_EXE_MAPR, 944, 49166, 0x9160069134deb7fbull, PE_IMP_EXE_MAP_SIZE - 944},   /* ST_SUB04.C: the
                                         * first six pages' rooms, the same on every disc, and the rest */
+    {PE_IMP_EXE_MAPK, 8 * PE_IMP_EXE_MAP_LOCKS, 4558, 0x318216c4732a7a1full, 0},   /* ST_SUB00.C, after map_down_floor */
 };
 
 /* Map_info, right after the rooms: each page's pointer must land in them */
@@ -77,6 +79,6 @@ static int read_exe(const uint8_t *data, uint32_t size, const char *path, PeImpS
 
 const PeImpReader g_re2_exe_tables_ps1 = {
     .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)}, .game = "re2", .platform = "ps1",
-    .format = "exe-tables", .version = 3, .produces = PE_IMP_ROOMLOGIC, .match = "S???_???.??",
+    .format = "exe-tables", .version = 4, .produces = PE_IMP_ROOMLOGIC, .match = "S???_???.??",
     .tags = "tables", .read = read_exe
 };
