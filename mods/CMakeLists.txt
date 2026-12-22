@@ -207,6 +207,9 @@ set(pe_host_sources
     host/pe_frame_cost.c    # what each frame costs, and churn (any host)
     host/pe_frame_cost_host.c  # its log, once a frame and a scene (any host with frame/scene hooks)
     host/pe_vram_host_pe1.c # PE1's: the "game_vram" service
+    host/pe_hd_pack.c       # HD packs: find a game's HD replacement by kind and name (any host, docs/HD_PACKS.md)
+    host/pe_hd_tiles.c      # an HD picture as GPU tiles over its native picture (any host)
+    host/pe_hd_host.c       # where HD packs are found, reading their pictures, dump mode (SDL hosts)
     host/pe_save.c          # mods' per-save data: PE1 card-tail backend and legacy window
     host/pe_recovery_snapshot.c
     host/pe_legacy_guard.c
@@ -265,6 +268,7 @@ foreach(mod IN LISTS pe_enabled_mods)
             pe_re_play/hosts/pe1/pe_re_story_files.c
             pe_re_play/hosts/pe1/re_host_pe1.c
             pe_re_play/hosts/pe1/pe_re_stage.c
+            pe_re_play/hosts/pe1/pe_re_hd.c
             pe_re_play/hosts/pe1/pe_re_box.c
             pe_re_play/hosts/pe1/pe_re_ui_pe1.c
             pe_re_play/hosts/pe1/pe_re_ui_draw.c
@@ -496,6 +500,17 @@ if(BUILD_TESTING)
     target_compile_definitions(test-frame-cost PRIVATE __psyz PE_MODS=1)
     target_compile_options(test-frame-cost PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
     add_test(NAME mod-frame-cost COMMAND test-frame-cost)
+    # HD packs (docs/HD_PACKS.md): manifests, layouts, priority, fallback to the original, safe paths;
+    # and an HD picture cut into GPU tiles over its native picture.
+    add_executable(test-hd-pack ${PROJECT_SOURCE_DIR}/tests/pe_hd_pack_test.c host/pe_hd_pack.c import/core/pe_imp_json.c)
+    set_property(TARGET test-hd-pack PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR}/import/core)
+    add_executable(test-hd-tiles ${PROJECT_SOURCE_DIR}/tests/pe_hd_tiles_test.c host/pe_hd_tiles.c)
+    set_property(TARGET test-hd-tiles PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
+    foreach(target test-hd-pack test-hd-tiles)
+        target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    endforeach()
+    add_test(NAME mod-hd-pack COMMAND test-hd-pack)
+    add_test(NAME mod-hd-tiles COMMAND test-hd-tiles)
     # The game texture memory ledger: claims, the game's images, clashes told once, each battle's map.
     add_executable(test-vram-ledger ${PROJECT_SOURCE_DIR}/tests/pe_vram_ledger_test.c host/pe_vram_ledger.c)
     set_property(TARGET test-vram-ledger PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
@@ -1080,6 +1095,9 @@ if(BUILD_TESTING)
         set_tests_properties(mod-re-preflight PROPERTIES ENVIRONMENT "CC=${CMAKE_C_COMPILER}")
         # The balance sims read RE2's presets from its game pack and model the inventory and drops design.
         add_test(NAME mod-re-balance-sim COMMAND ${Python3_EXECUTABLE} -m unittest -v test_re2_design_check
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests)
+        # Mapping another program's HD pictures onto the originals' names (tools/hd_pack_map.py).
+        add_test(NAME mod-hd-pack-map COMMAND ${Python3_EXECUTABLE} -m unittest -v test_hd_pack_map
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests)
         # The attack-clip audit's screening (tests/re_play_animation_audit.py): contact rows, touch blows, traces.
         add_test(NAME mod-enemy-animation-audit COMMAND ${Python3_EXECUTABLE} -m unittest -v test_re_play_animation_audit

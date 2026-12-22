@@ -9,7 +9,7 @@ Five checks, each printing PASS or FAIL with what to do about a failure:
   build     every target in the build directory builds (T0-13): a test that doesn't link never runs,
             and CTest only says "Not Run" for it, so it is named here, apart from targets listed in
             tools/re_play_known_failures.txt as build:<target>
-  tests     every RE-Play CTest in the build (mod-re-*, mod-re2-*, mod-host-free-link, and the shared
+  tests     every RE-Play CTest in the build (mod-re-*, mod-re2-*, mod-hd-*, mod-host-free-link, and the shared
             mechanisms RE-Play stands on: texture memory, frame cost, enemy import, rooms, stage)
             passes, apart from the ones listed in tools/re_play_known_failures.txt, which must still
             fail (a listed test that passes is reported too, so the list stays true)
@@ -36,7 +36,7 @@ import sys
 MANIFEST = "platform/ps5/native-gpu/manifest.json"
 KNOWN_FAILURES = "tools/re_play_known_failures.txt"
 RE_PLAY_TESTS = re.compile(r"^(mod-re-.*|mod-re2-.*|mod-host-free-link|mod-vram-.*|mod-frame-cost|mod-tex-.*|"
-                           r"mod-enemy-.*|mod-rdt|mod-stage|mod-present)$")
+                           r"mod-enemy-.*|mod-rdt|mod-stage|mod-present|mod-hd-.*)$")
 OBJECT_DIRS = ("pe-re-play-core.dir", os.sep + "pe_re_play")   # the core library, and RE-Play sources in any target
 
 # Names the Windows headers declare (kernel32, user32, gdi32, winmm, the C runtime's Windows extras).

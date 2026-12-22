@@ -25,6 +25,7 @@
 #include "../../pe_re_tank.h"
 #include "pe_re_box.h"
 #include "pe_re_depth_pe1.h"
+#include "pe_re_hd.h"
 
 #include "pe_imp.h"
 #include "pe_imp_mdec.h"
@@ -1439,6 +1440,7 @@ static void install_picture(const uint8_t *rgb, uint16_t *pix, const PeImpImageS
     forget_scroll();                                 /* Bg_draw puts the whole picture up first */
     free(s_picture);
     s_picture = pix;                                 /* kept for a battle backdrop */
+    pe_re_hd_picture(s_walk.room_id, s_view, pix, PIC_W, PIC_H, VRAM_X, VRAM_Y);   /* its HD version, if a pack has it */
     free_masks();
     build_masks(set, view, &s_masks, &s_mask_count);
 }
@@ -4369,8 +4371,9 @@ static int on_background(void *ctx, void *user) {
         picture_quad(&quads[0], 0, PIC_TOP, PIC_SPLIT, PIC_TOP + FIELD_H);
         picture_quad(&quads[1], PIC_SPLIT, PIC_TOP, PIC_W, PIC_TOP + FIELD_H);
         for (int k = 0; k < 2; k++) quads[k].color.bytes.r = quads[k].color.bytes.g = quads[k].color.bytes.b = 128;
-        link_quad(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], &quads[0]);
-        link_quad(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], &quads[1]);
+        pe_re_hd_begin(b->slot, 1);                    /* the room picture's HD version, when a pack has it */
+        pe_re_hd_link(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], b->slot, &quads[0]);
+        pe_re_hd_link(&((RenderNativeTag *)b->ordering)[ROOM_BACKGROUND_OT], b->slot, &quads[1]);
         draw_battle_shadow((RenderNativeTag *)b->ordering, b->slot);
         if (s_bystanders && s_placement_meshes) {
             prepare_field_texture();
@@ -4385,7 +4388,7 @@ static int on_background(void *ctx, void *user) {
                 if (s_masks[i].off[b->slot]) continue;
                 RenderTexturedQuad *m = &s_masks[i].quad[b->slot];
                 m->color.bytes.r = m->color.bytes.g = m->color.bytes.b = 128;
-                link_quad(&((RenderNativeTag *)b->ordering)[s_masks[i].depth], m);
+                pe_re_hd_link(&((RenderNativeTag *)b->ordering)[s_masks[i].depth], b->slot, m);
             }
         draw_marks((RenderNativeTag *)b->ordering, b->slot);
         draw_bolts((RenderNativeTag *)b->ordering, b->slot);
@@ -4427,11 +4430,13 @@ static int on_background(void *ctx, void *user) {
     /* System_trans puts fades 0 and 1 in the background's ordering (pOt2): over the picture, under the
      * actors and masks. Linked ahead of the picture, they draw after it; 0 last, as AddPrim stacks them. */
     for (int i = 0; i < 2; i++) link_fade(&ordering[ROOM_BACKGROUND_OT], b->slot, i);
+    /* HD pieces only for the picture as installed: line moves and scrolling draw other texels there */
+    pe_re_hd_begin(b->slot, !s_lines_on && !s_scroll_rows);
     if (s_lines_on) {
         link_line_strips(ordering, b->slot, shade);
     } else {
-        link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[0]);
-        link_quad(&ordering[ROOM_BACKGROUND_OT], &quads[1]);
+        pe_re_hd_link(&ordering[ROOM_BACKGROUND_OT], b->slot, &quads[0]);
+        pe_re_hd_link(&ordering[ROOM_BACKGROUND_OT], b->slot, &quads[1]);
     }
     memset(s_effect_pose, 0, sizeof s_effect_pose);
     if (s_shadow_count > 0 && !s_hold) draw_shadows(ordering, b->slot, shade, s_shadows, s_shadow_count);
@@ -4451,7 +4456,7 @@ static int on_background(void *ctx, void *user) {
             if (s_masks[i].off[b->slot]) continue;
             RenderTexturedQuad *m = &s_masks[i].quad[b->slot];
             m->color.bytes.r = m->color.bytes.g = m->color.bytes.b = shade;
-            link_quad(&ordering[s_masks[i].depth], m);
+            pe_re_hd_link(&ordering[s_masks[i].depth], b->slot, m);
         }
     }
     for (int i = 2; i < 4; i++) link_fade(&ordering[FIELD_UI_OT_LAST + 1], b->slot, i);   /* over everything */
@@ -4520,6 +4525,7 @@ void pe_re_stage_hide(void) {
         s_original_picture = NULL;
     }
     free_masks();
+    pe_re_hd_clear();
     host_size_back();
     s_show = s_walk.active = 0;
 }
@@ -4892,6 +4898,7 @@ void pe_re_stage_shutdown(void) {
     s_original_picture = NULL;
     backdrop_off(0);
     s_backdrop.armed = 0;
+    pe_re_hd_clear();
     free(s_picture);
     s_picture = NULL;
 }

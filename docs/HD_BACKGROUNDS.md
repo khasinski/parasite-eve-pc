@@ -3,6 +3,9 @@
 Optional replacement backgrounds use the original room renderer. Enable a locally generated pack with `PE_HD_BACKGROUNDS=/path/to/pack`.
 Missing assets retain original rendering. The scaled atlas path requires SDL_GPU.
 
+For the games RE-Play brings in (RE2 and later ones), HD pictures come from HD packs instead:
+see `docs/HD_PACKS.md`.
+
 The initial Day 1 study covers M001–M037: 33 maps with 2D layers, 43 views and 62 original
 animation controllers. Original tile coverage, transparency, depth, timing,
 scripts, native VRAM and audio remain authoritative. Atlas storage is recycled
