@@ -1171,8 +1171,11 @@ PeReChange pe_re_session_step(PeReSession *s, const char *store, double x, doubl
     s->x = x, s->z = z;
     step_objects(s, old_x, old_z);
     x = s->x, z = s->z;
-    if (!strcmp(s->game->game, "re2"))                     /* Map_o_flg: this floor's map can be turned to (St_room_set) */
+    if (!strcmp(s->game->game, "re2")) {                   /* Map_o_flg: this floor's map can be turned to (St_room_set) */
+        const int bit = pe_re2_map_bit(s->stage, s->room);
         pe_re_flag_set(&s->progress.flags, PE_RE_FG_MAP_OPENED, (unsigned)pe_re_map_page(s), 1);
+        if (bit >= 0) pe_re2_room_left_set(&s->progress.flags, (unsigned)bit, pe_re_pickups_left(s->logic, &s->run, &s->progress) > 0);
+    }
     /* locked (a scene walks her, or holds the pad): no examine, but the zones that need no button still
      * count, as GAME.C runs Sce_at every frame whatever the scene (6-01's lift walks her into its door) */
     if (pe_re_session_controls_locked(s)) goto every_frame;
@@ -1995,6 +1998,18 @@ static void fill_door_prompt(const PeReSession *s, const PeImpDoor *d, PeReField
         else snprintf(out->label, sizeof out->label, "Door (%x-%02X)", (unsigned)stage + 1, (unsigned)d->room);
         snprintf(out->hint, sizeof out->hint, "[X] Enter");
     }
+}
+
+int pe_re_session_items_prompt(const PeReSession *s, PeReFieldPrompt *out) {
+    memset(out, 0, sizeof *out);
+    if (!s || !s->game || !s->logic || pe_re_session_controls_locked(s)) return 0;
+    const int left = pe_re_pickups_left(s->logic, &s->run, &s->progress);
+    if (!left) return 0;
+    out->active = 1;
+    out->kind = PE_RE_PROMPT_ITEMS_LEFT;
+    if (left == 1) snprintf(out->label, sizeof out->label, "1 item still here");
+    else snprintf(out->label, sizeof out->label, "%d items still here", left);
+    return 1;
 }
 
 int pe_re_session_peek_prompt(const PeReSession *s, double x, double z, PeReFieldPrompt *out) {

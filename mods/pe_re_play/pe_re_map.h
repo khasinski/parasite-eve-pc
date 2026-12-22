@@ -15,7 +15,7 @@
 
 /* One cut of the page, w x h at (u, v), put at (x, y) of the 320 x 240 screen in palette `pal` of the
  * record's PALS. */
-typedef struct { uint8_t u, v, w, h, pal, now; int16_t x, y; } PeReMapPiece;
+typedef struct { uint8_t u, v, w, h, pal, now, left; int16_t x, y; } PeReMapPiece;   /* left: items were left there */
 
 typedef struct {
     uint8_t on;                                /* a map to draw */

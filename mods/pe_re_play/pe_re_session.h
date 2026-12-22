@@ -349,7 +349,8 @@ typedef enum {
     PE_RE_PROMPT_ITEM_BOX,
     PE_RE_PROMPT_SAVE,
     PE_RE_PROMPT_USE_ITEM,
-    PE_RE_PROMPT_EXAMINE
+    PE_RE_PROMPT_EXAMINE,
+    PE_RE_PROMPT_ITEMS_LEFT  /* nothing to press: the room still has items (hint empty) */
 } PeRePromptKind;
 
 typedef struct PeReFieldPrompt {
@@ -362,5 +363,7 @@ typedef struct PeReFieldPrompt {
 } PeReFieldPrompt;
 
 int pe_re_session_peek_prompt(const PeReSession *s, double x, double z, PeReFieldPrompt *out);
+/* "2 items still here", for when there's nothing else to say. 0: none left. */
+int pe_re_session_items_prompt(const PeReSession *s, PeReFieldPrompt *out);
 
 #endif

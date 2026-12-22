@@ -115,6 +115,8 @@ int pe_re_pickup_gone(const PeImpRoomLogic *room, const PeReScdRun *run, const P
 /* The pickup at (x, z) not taken yet, or -1. */
 int pe_re_pickup_at(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, double x, double z,
                     PeImpPickup *out);
+/* How many are still to take in the room, as its scripts have it now (one a taken-item flag). */
+int pe_re_pickups_left(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p);
 /* Take it: into the pocket, remembered (and its FG_ITEM flag set, as the game does, so the room's
  * script stops placing it); `say` gets "Picked up the Cabin Key." 0 or -1 (pocket full). */
 int pe_re_take(PeReProgress *p, const PeImpRoomLogic *room, const PeImpPickup *pk, const PeImpRoomLogic *items,

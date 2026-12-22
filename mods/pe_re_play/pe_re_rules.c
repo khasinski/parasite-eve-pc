@@ -246,16 +246,34 @@ int pe_re_pickup_gone(const PeImpRoomLogic *room, const PeReScdRun *run, const P
     return !pk->item || was_taken(p, taken_key(room, pk->flag)) || pe_re_scd_zone_nothing(run, pk->zone.id);
 }
 
+/* Pickup i of the room, there to be taken now? */
+static int pickup_there(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, uint32_t i, PeImpPickup *pk) {
+    /* item_aot_set isn't guarded in RE2's scripts: the engine skips an item whose flag is set */
+    return !pe_imp_logic_pickup(room, i, pk) && live(run, pk->at) && !pe_re_pickup_gone(room, run, p, pk) &&
+           pe_re_zone_kind(run, pk->zone.id, pk->zone.sce, NULL) == pk->zone.sce;
+}
+
+int pe_re_pickups_left(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p) {
+    uint32_t n = 0, flags[8] = {0};
+    int left = 0;
+    if (!room || !pe_imp_logic_section(room, PE_IMP_LOGIC_PICK, &n, NULL)) return 0;
+    for (uint32_t i = 0; i < n; i++) {
+        PeImpPickup pk;
+        if (!pickup_there(room, run, p, i, &pk)) continue;
+        const unsigned flag = pk.flag & 255;
+        left += !(flags[flag >> 5] >> (flag & 31) & 1);
+        flags[flag >> 5] |= 1u << (flag & 31);
+    }
+    return left;
+}
+
 int pe_re_pickup_at(const PeImpRoomLogic *room, const PeReScdRun *run, const PeReProgress *p, double x, double z,
                     PeImpPickup *out) {
     uint32_t n = 0;
     if (!room || !pe_imp_logic_section(room, PE_IMP_LOGIC_PICK, &n, NULL)) return -1;
     for (uint32_t i = 0; i < n; i++) {
         PeImpPickup pk;
-        /* item_aot_set isn't guarded in RE2's scripts: the engine skips an item whose flag is set */
-        if (pe_imp_logic_pickup(room, i, &pk) || !live(run, pk.at) || pe_re_pickup_gone(room, run, p, &pk) ||
-            pe_re_zone_kind(run, pk.zone.id, pk.zone.sce, NULL) != pk.zone.sce)
-            continue;
+        if (!pickup_there(room, run, p, i, &pk)) continue;
         if (pe_re_in_quad(pk.zone.x, pk.zone.z, x, z)) { if (out) *out = pk; return (int)i; }
     }
     return -1;

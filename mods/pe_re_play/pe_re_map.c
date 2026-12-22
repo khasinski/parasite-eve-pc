@@ -11,6 +11,7 @@
 #define MARKS_ID "re2:maps/marks"
 
 enum { FG_COMMON = 4, FG_CHANGED = 32, FG_OWNED = 33, FG_OPENED = PE_RE_FG_MAP_OPENED };   /* Common_flg, Map_c_flg[1], Map_i_flg */
+enum { LEFT_FILL = 24 | 12 << 5 | 2 << 10 };                            /* amber: items left (not RE2's) */
 enum { ROW0 = 0x1EA };                                                  /* ST0.TIM's first palette row (CLUT y) */
 enum { MAP_ENTRY = 16, INFO_ENTRY = 8, ENTRIES = PE_IMP_EXE_MAP_ROOMS };
 
@@ -136,9 +137,9 @@ static unsigned turned_room(const PeReSession *s, int owned, Room *r) {
     return right ? (left ? 0x1F5 : 0x1FD) : (left ? 0x1FD : 0x1F2);
 }
 
-static void add(PeReMapView *v, const Room *r, unsigned row, int now) {
+static void add(PeReMapView *v, const Room *r, unsigned row, int now, int left) {
     if (v->count >= PE_RE_MAP_PIECES || !r->w || !r->h) return;
-    v->piece[v->count++] = (PeReMapPiece){r->u, r->v, r->w, r->h, (uint8_t)(row - ROW0), (uint8_t)now, r->x, r->y};
+    v->piece[v->count++] = (PeReMapPiece){r->u, r->v, r->w, r->h, (uint8_t)(row - ROW0), (uint8_t)now, (uint8_t)left, r->x, r->y};
 }
 
 int pe_re_map_view(const PeReSession *s, int page, PeReMapView *v) {
@@ -169,7 +170,8 @@ int pe_re_map_view(const PeReSession *s, int page, PeReMapView *v) {
             if (!owned || (hide & 1 && !scenario_b(s)) || (hide & 2 && scenario_b(s))) continue;
             row = turned ? 0x1F7 : 0x1F2;
         }
-        if (row) add(v, &r, row, i == now);
+        /* only a room been to has been looked at: its outline alone says nothing of items */
+        if (row) add(v, &r, row, i == now, seen(s, r.seen) && pe_re2_room_left(f, r.seen));
         if (i == now) {
             v->arrow = 1;
             v->heading = (uint8_t)((((s->facing + 1024) & 4095) + 0x100) >> 9 & 7);   /* pe_re_facing_of undone */
@@ -179,7 +181,7 @@ int pe_re_map_view(const PeReSession *s, int page, PeReMapView *v) {
     }
     static const Room k_label[2] = {{.w = 0x60, .h = 0x20, .x = 10, .y = 16},          /* the page's name and floor */
                                     {.u = 0x60, .w = 0x20, .h = 0x30, .x = 250, .y = 21}};
-    add(v, &k_label[0], 0x1F1, 0), add(v, &k_label[1], 0x1F1, 0);
+    add(v, &k_label[0], 0x1F1, 0, 0), add(v, &k_label[1], 0x1F1, 0, 0);
     return 0;
 }
 
@@ -220,8 +222,9 @@ static int compose(PeReMapArt *a, const PeReMapView *v) {
                 const int ox = p->x + x, oy = p->y + y;
                 const unsigned u = (p->u + (unsigned)x) & 255, w = (p->v + (unsigned)y) & 255;
                 const uint8_t two = tim[HEAD + STRIDE * w + u / 2];
-                const unsigned c = pe_le16(pals + 32 * p->pal + 2 * (u & 1 ? two >> 4 : two & 15));
+                unsigned c = pe_le16(pals + 32 * p->pal + 2 * (u & 1 ? two >> 4 : two & 15));
                 if (!c || ox < 0 || oy < 0 || ox >= PE_RE_MAP_WIDE || oy >= PE_RE_MAP_TALL) continue;   /* 0: see-through */
+                if (p->left && !p->now && c & 0x8000) c = LEFT_FILL;   /* a room's floor: its colours' translucent one */
                 plot(full + 4 * (oy * PE_RE_MAP_WIDE + ox), c);
                 if (ox < x0) x0 = ox;
                 if (oy < y0) y0 = oy;

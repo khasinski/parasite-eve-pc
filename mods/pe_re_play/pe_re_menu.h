@@ -131,6 +131,7 @@ typedef struct {
     const char *host_name;         /* e.g. "the host game" */
     uint8_t has_native_menu;       /* 1 if host supports open_native_menu handoff (Phase E) */
     uint8_t map_pictures;          /* 1 if the host draws frames and the game's maps are imported */
+    uint8_t items_left;            /* 1 to show on the map which rooms had items left */
 } PeReMenuHostInfo;
 
 typedef struct {

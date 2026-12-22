@@ -144,7 +144,8 @@ void pe_re_ui_pe1_prompt_show(const PeReFieldPrompt *prompt) {
     const float em = 16.0f;
     const float pad_x = 14.0f;
     char full[112];
-    snprintf(full, sizeof full, "%s  %s", prompt->hint[0] ? prompt->hint : "[X]", prompt->label);
+    if (prompt->kind == PE_RE_PROMPT_ITEMS_LEFT) snprintf(full, sizeof full, "%s", prompt->label);   /* nothing to press */
+    else snprintf(full, sizeof full, "%s  %s", prompt->hint[0] ? prompt->hint : "[X]", prompt->label);
     int pw = (int)ceilf(pe_ui_text_width(full, em) + pad_x * 2.0f + 10.0f);
     int ph = 36;
     if (pw < 120) pw = 120;

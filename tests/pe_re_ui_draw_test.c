@@ -181,6 +181,63 @@ static void test_map_rules(void) {
     CHECK(pe_re_map_view(&s, -1, &v) < 0);
 }
 
+/* "Items left": counted as the room has them, remembered for the map, said and shown only when it's on. */
+static void test_items_left(void) {
+    static PeReSession s;
+    static PeReUiFrame f;
+    PeReInvState inv;
+    PeReMenu m;
+    PeReFieldPrompt say;
+    char why[80];
+    PeReMenuHostInfo host = {.map_pictures = 1};
+    made_up_map(&s);
+    s.stage = 1, s.room = 0;
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 1, 0, 0);
+    const PeImpPickup pk[4] = {
+        {.item = 0x23, .count = 1, .flag = 5, .zone = {.id = 1, .sce = PE_RE_ZONE_ITEM}},
+        {.item = 0x23, .count = 1, .flag = 5, .zone = {.id = 2, .sce = PE_RE_ZONE_ITEM}},     /* the same one, from its other side */
+        {.item = 0x26, .count = 1, .flag = 6, .zone = {.id = 3, .sce = PE_RE_ZONE_ITEM}},
+        {.item = 0, .count = 0, .flag = 7, .zone = {.id = 4, .sce = PE_RE_ZONE_ITEM}},
+    };
+    pe_imp_logic_add_pickup(b, pk, 4);
+    s.logic = pe_imp_logic_finish(b);
+    CHECK(s.logic && pe_re_pickups_left(s.logic, &s.run, &s.progress) == 2);
+    CHECK(pe_re_session_items_prompt(&s, &say) && !strcmp(say.label, "2 items still here") && !say.hint[0]);
+    const unsigned here = (unsigned)pe_re2_map_bit(1, 0);
+    pe_re_session_step(&s, NULL, 9000, 9000, 0, why, sizeof why);
+    CHECK(pe_re2_room_left(&s.progress.flags, here) && !pe_re2_room_left(&s.progress.flags, here + 1));
+
+    /* seen from another room: marked when the option is on only */
+    pe_re_inv_reset(&inv);
+    pe_re_menu_init(&m);
+    pe_re_menu_open_status(&m, 1);
+    s.exe_tables.map[16 * 1 + 12] = (uint8_t)here;                       /* the page's room 1 is this one */
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_MAP, here, 1);
+    for (int on = 0; on < 2; on++) {
+        host.items_left = (uint8_t)on;
+        pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
+        int left = 0;
+        for (int i = 0; i < f.map.count; i++) left += f.map.piece[i].left;
+        CHECK(f.map.on && left == on && !!strstr(f.description, "items still here") == on);
+    }
+    char said[80];
+    CHECK(!pe_re_take(&s.progress, s.logic, &pk[0], NULL, said, sizeof said));
+    CHECK(pe_re_session_items_prompt(&s, &say) && !strcmp(say.label, "1 item still here"));
+    CHECK(!pe_re_take(&s.progress, s.logic, &pk[2], NULL, said, sizeof said));
+    CHECK(!pe_re_session_items_prompt(&s, &say) && !say.active);
+    pe_re_session_step(&s, NULL, 9000, 9000, 0, why, sizeof why);
+    CHECK(!pe_re2_room_left(&s.progress.flags, here));
+    free(s.logic);
+    /* no room's mark is another's, or a flag of the game's */
+    PeReFlags g;
+    for (unsigned bit = 0; bit < 128; bit++) {
+        memset(&g, 0, sizeof g);
+        pe_re2_room_left_set(&g, bit, 1);
+        for (unsigned k = 0; k < 128; k++) CHECK(pe_re2_room_left(&g, k) == (k == bit));
+        for (unsigned k = 0; k < 64; k++) CHECK(!pe_re_flag(&g, 33, k) && !pe_re_flag(&g, 35, k));
+    }
+}
+
 static void test_map_menu(void) {
     static PeReSession s;
     static PeReUiFrame f;
@@ -254,6 +311,7 @@ static void test_disc_maps(const char *store, const PeReItemRules *rules) {
     pe_re_menu_open_status(&m, 1);
     pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
     CHECK(f.map.on && f.map.arrow && f.map.up == 3);
+    for (int i = 0; i < f.map.count; i++) f.map.piece[i].left = f.map.piece[i].pal == 0x1F5 - 0x1EA && i > 8;   /* some with items left */
     PeReUiDraw d = {.store = store, .icons = &icons, .map = &art, .life = 45, .life_max = 60};
     for (int small = 0; small < 2; small++) {
         const float sc = small ? 0.62f : 1.5f;
@@ -333,6 +391,7 @@ int main(void) {
     test_draw();
     test_map_rules();
     test_map_menu();
+    test_items_left();
     if (disc && *disc) test_disc(disc);
     printf(s_fail ? "%d checks failed\n" : "re ui draw passed\n", s_fail);
     return s_fail != 0;

@@ -1030,6 +1030,7 @@ static void hide_field_prompt(void) {
     if (RE_HOST_HAS(h, prompt_show)) h->prompt_show(NULL);
 }
 
+static int s_items_left;     /* the menu's "Items left": say when a room still has some */
 static int s_map_pictures;                        /* the maps are imported: looked up as a menu opens */
 
 static PeReMenuHostInfo make_menu_host_info(PeReMenuRound rounds[8]) {
@@ -1037,7 +1038,8 @@ static PeReMenuHostInfo make_menu_host_info(PeReMenuRound rounds[8]) {
     return (PeReMenuHostInfo){
         rounds, menu_rounds(rounds, 8), host_game_name(),
         (uint8_t)(RE_HOST_HAS(h, open_native_menu) != 0),
-        (uint8_t)(RE_HOST_HAS(h, ui_present) && s_map_pictures)
+        (uint8_t)(RE_HOST_HAS(h, ui_present) && s_map_pictures),
+        (uint8_t)(s_items_left != 0)
     };
 }
 
@@ -2291,7 +2293,8 @@ static int on_frame(void *ctx, void *user) {
                                 !host->native_menu_active();
         if (show_prompt) {
             PeReFieldPrompt prompt;
-            if (pe_re_session_peek_prompt(&s_session, x, z, &prompt)) host->prompt_show(&prompt);
+            if (pe_re_session_peek_prompt(&s_session, x, z, &prompt) ||
+                (s_items_left && pe_re_session_items_prompt(&s_session, &prompt))) host->prompt_show(&prompt);
             else host->prompt_show(NULL);
         } else {
             host->prompt_show(NULL);
@@ -2768,6 +2771,7 @@ const PeRePlayControls *pe_re_play_controls(void)
         .melee_look = &s_melee_look,
         .door_skip = &s_door_skip,
         .tank = &s_tank,
+        .items_left = &s_items_left,
         .tuning_preset = NULL, /* populated dynamically via pe_re_tuning_preset_ptr() */
         .tuning_preset_count = tuning_preset_count,
         .tuning_preset_name = tuning_preset_name,
