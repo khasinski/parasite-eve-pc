@@ -195,6 +195,7 @@ static void dress(PeHookHeldWeapon *held) {
                         s_on.body->grip_r < 0, &b,
                         why, sizeof why)) {
         pe_mod_log(OWNER, "weapon look %s as %s: %s", l->id, pe1_weapon_kind(kind)->name, why);
+        tex_release(l);                                          /* a rifle's look, say, once she takes a handgun */
         flash_move(0, 0);
         return;
     }
