@@ -35,6 +35,7 @@
 #include "pe_re_route_heap.h"
 
 static int s_fail;
+static PeReEffectAudit s_effects;                /* every effect the room scripts start (T1-1 audit) */
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); s_fail = 1; } } while (0)
 
 static const char *s_store = "pe-re-route-test/store";
@@ -859,6 +860,7 @@ static int run_game(const char *disc) {
     FILE *log = stdout;
     s_log = log;
     if (G->describe) G->describe(&s, scenario, who, sizeof who);
+    pe_re_scd_effect_audit(&s_effects);
     printf("%s%s%s, from the start:\n", G->title, *who ? " " : "", who);
     pe_re_cover_begin(G->command_name);
     s_room[key_of(&s)].seen = 1, s_room[key_of(&s)].parent = -1, s_room[key_of(&s)].order = ++s_order;
@@ -1176,6 +1178,34 @@ static int run_game(const char *disc) {
         if (f) fclose(f);
     } else {
         printf("first typewriter: not reached\n");
+    }
+    {   /* the effect audit: each effect a room's scripts started, where its art came from, and the ones
+         * that drew nothing (no art in the room or common bank, or nothing to attach to); PE_TEST_RE_EFFECTS
+         * writes the table (room, id, palette, source, matrix) */
+        static const char *const how[] = {"room", "common", "NO ART", "NO PLACE"};
+        unsigned per[4] = {0}, ids = 0;
+        const char *out = getenv("PE_TEST_RE_EFFECTS");
+        FILE *f = out && *out ? fopen(out, "w") : NULL;
+        if (f) fprintf(f, "room\tid\tpalette\tsource\tmatrix\n");
+        for (unsigned i = 0; i < s_effects.count; i++) {
+            const PeReEffectSeen *e = &s_effects.seen[i];
+            per[e->source < 4 ? e->source : 2]++;
+            int first = 1;
+            for (unsigned k = 0; k < i && first; k++)
+                first = !(s_effects.seen[k].id == e->id && s_effects.seen[k].type == e->type);
+            ids += first;
+            if (f) fprintf(f, "%X-%02X\t%02X\t%u\t%s\t%02X:%02X\n", e->stage + 1u, e->room, e->id, e->type >> 3,
+                           how[e->source < 4 ? e->source : 2], e->mat_kind, e->mat_no);
+            if (e->source >= PE_RE_EFFECT_NO_ART)
+                printf("effect: %X-%02X id %02X type %02X: %s (matrix %02X:%02X)\n", e->stage + 1u, e->room, e->id,
+                       e->type, how[e->source < 4 ? e->source : 2], e->mat_kind, e->mat_no);
+        }
+        if (f) fclose(f);
+        printf("effects: %u kinds started (%u id/palette pairs) from the room bank %u, the common bank %u; %u with no art, %u "
+               "with nothing to attach to%s\n", s_effects.count, ids, per[0], per[1], per[2], per[3],
+               s_effects.lost ? " (table full)" : "");
+        pe_re_scd_effect_audit(NULL);
+        CHECK(per[PE_RE_EFFECT_NO_ART] == 0 && per[PE_RE_EFFECT_NO_PLACE] == 0);   /* every effect drew */
     }
     CHECK(start && *start ? rooms >= 1 : rooms >= 5 && (no_saves(&s) || first_typewriter >= 0));
     if ((!start || !*start) && !getenv("PE_TEST_RE_SET")) {

@@ -563,6 +563,18 @@ int pe_re_scd_scene_actors(const PeReScdRun *run, PeReSceneActor *out, int max);
 unsigned pe_re_scd_clip_model(const PeReScdRun *run, unsigned slot, unsigned bank);
 int pe_re_scd_effects(const PeReScdRun *run, PeReEffect out[PE_RE_EFFECT_MAX]);
 
+/* An optional record of the effects room scripts start, for audits (tests/pe_re_route_test.c): each
+ * Esp_call's id and palette type, the room it ran in (stage 0 = stage 1), where its art came from and, when it could
+ * not be placed, the matrix it named. One entry per distinct call; NULL (the default) records none. */
+enum { PE_RE_EFFECT_ROOM, PE_RE_EFFECT_COMMON, PE_RE_EFFECT_NO_ART, PE_RE_EFFECT_NO_PLACE };
+typedef struct { uint8_t player, stage, room, id, type, source, mat_kind, mat_no; } PeReEffectSeen;
+enum { PE_RE_EFFECT_AUDIT_MAX = 512 };
+typedef struct {
+    PeReEffectSeen seen[PE_RE_EFFECT_AUDIT_MAX];
+    unsigned count, lost;                      /* lost: distinct calls past the end */
+} PeReEffectAudit;
+void pe_re_scd_effect_audit(PeReEffectAudit *sink);
+
 /* Layer `i`'s tile this frame: 1 with its blend mode (0 half each, 1 add, 2 subtract, 3 add a quarter)
  * and colour, or 0 when it isn't drawn. */
 int pe_re_scd_fade(const PeReScdRun *run, unsigned i, int *blend, uint8_t rgb[3]);

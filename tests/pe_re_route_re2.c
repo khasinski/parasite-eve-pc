@@ -15,9 +15,11 @@
 static int re2_import(const char *store, const char *disc, char *why, size_t n) {
     PeImpScan sc;
     pe_imp_registry_reset();
-    /* rooms, their logic, items and doors; the room objects for the drawn-object report */
+    /* rooms, their logic, items and doors; the room objects for the drawn-object report; the common
+     * effect bank and its palettes, which the scripts' effects fall back on (the effect audit) */
     if (pe_imp_add_reader(&g_re2_logic_ps1) || pe_imp_add_reader(&g_re2_rooms_ps1) || pe_imp_add_reader(&g_re2_items_ps1) ||
-        pe_imp_add_reader(&g_re2_door_ps1) || pe_imp_add_reader(&g_re2_objects_ps1)) {
+        pe_imp_add_reader(&g_re2_door_ps1) || pe_imp_add_reader(&g_re2_objects_ps1) ||
+        pe_imp_add_reader(&g_re2_core_bank_ps1) || pe_imp_add_reader(&g_re2_core_palette_ps1)) {
         snprintf(why, n, "RE2 readers not registered");
         return -1;
     }

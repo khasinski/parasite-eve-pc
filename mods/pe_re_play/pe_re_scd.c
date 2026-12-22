@@ -842,6 +842,24 @@ int pe_re_scd_human_joint(unsigned part) { return part < 32 ? body_joint(0x80 | 
 
 /* ESP.C's effects (pe_re_esp.c) see the room through these; ctx is the Vm. */
 
+static PeReEffectAudit *s_effect_audit;
+static int s_effect_last = -1;                 /* the entry the call under way made, for esp_matrix */
+
+void pe_re_scd_effect_audit(PeReEffectAudit *sink) { s_effect_audit = sink, s_effect_last = -1; }
+
+static void effect_seen(const PeImpRoomLogic *logic, unsigned id, unsigned type, unsigned source, PeReEspMat mat) {
+    PeReEffectAudit *a = s_effect_audit;
+    if (!a) return;
+    const PeReEffectSeen e = {(uint8_t)(logic ? logic->player : 0xFF), (uint8_t)(logic ? logic->stage : 0xFF),
+                              (uint8_t)(logic ? logic->room : 0xFF), (uint8_t)id, (uint8_t)type, (uint8_t)source,
+                              mat.kind, mat.no};
+    for (unsigned i = 0; i < a->count; i++)
+        if (!memcmp(&a->seen[i], &e, sizeof e)) { s_effect_last = (int)i; return; }
+    if (a->count >= PE_RE_EFFECT_AUDIT_MAX) { a->lost++, s_effect_last = -1; return; }
+    s_effect_last = (int)a->count;
+    a->seen[a->count++] = e;
+}
+
 /* pEspdt[id] and pEspmv[id]: the room's own effect `id`, else the common bank's (CORE00.ESP) with
  * palette type >> 3, looked up once per room and kept in run->esp_common. Clut and Tpage are the
  * data header's words 2 and 3, just before its frames. */
@@ -859,8 +877,10 @@ static int esp_data(void *ctx, unsigned id, unsigned type, PeReEspData *out) {
         }
         if (k == n) {
             PeImpRe2CoreEffect c;
-            if (spare == n || !vm->host || !vm->host->core_effect || vm->host->core_effect(vm->host->ctx, id, palette, &c))
+            if (spare == n || !vm->host || !vm->host->core_effect || vm->host->core_effect(vm->host->ctx, id, palette, &c)) {
+                effect_seen(vm->logic, id, type, PE_RE_EFFECT_NO_ART, (PeReEspMat){0, 0});
                 return -1;
+            }
             k = spare;
             r->esp_common[k].used = 1, r->esp_common[k].id = (uint8_t)id, r->esp_common[k].palette = (uint8_t)palette;
             r->esp_common[k].effect = c;
@@ -868,7 +888,11 @@ static int esp_data(void *ctx, unsigned id, unsigned type, PeReEspData *out) {
         a = r->esp_common[k].effect.sequence;
         tag = k + 1;
     }
-    if (!a.frames || !a.frame_count) return -1;
+    if (!a.frames || !a.frame_count) {
+        effect_seen(vm->logic, id, type, PE_RE_EFFECT_NO_ART, (PeReEspMat){0, 0});
+        return -1;
+    }
+    effect_seen(vm->logic, id, type, tag ? PE_RE_EFFECT_COMMON : PE_RE_EFFECT_ROOM, (PeReEspMat){0, 0});
     *out = (PeReEspData){a.frames, a.frame_count, a.moves, a.move_size, (uint16_t)pe_le16(a.frames - 4),
                          (uint16_t)pe_le16(a.frames - 2), (uint16_t)tag};
     return 0;
@@ -891,7 +915,14 @@ static int esp_matrix(void *ctx, PeReEspMat mat, PeReEspMatrix *out) {
     *out = (PeReEspMatrix){{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}, {0, 0, 0}};
     if (esp_follows(mat.kind, mat.no)) return 0;
     const int slot = mat.kind == 3 || mat.kind == 4 ? work_slot(mat.kind, (int8_t)mat.no) : -1;
-    if (slot < 0) return -1;
+    if (slot < 0) {
+        /* the call esp_data just recorded could not be placed */
+        if (s_effect_audit && s_effect_last >= 0) {
+            const PeReEffectSeen *last = &s_effect_audit->seen[s_effect_last];
+            effect_seen(vm->logic, last->id, last->type, PE_RE_EFFECT_NO_PLACE, mat);
+        }
+        return -1;
+    }
     const int16_t *w = vm->run->works[slot];
     const double yaw = w[PE_RE_MEMBER_CDIR_Y] * (acos(-1.0) / 2048);
     const int16_t c = (int16_t)lround(4096 * cos(yaw)), sn = (int16_t)lround(4096 * sin(yaw));
