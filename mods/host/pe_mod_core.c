@@ -1,4 +1,5 @@
 /* The mod framework's core (pe_mod_core.h): no engine, no host. */
+#include "pe_file_io.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,7 +73,7 @@ void pe_mod_core_open(const char *prefs_file, int interactive) {
     }
 #ifndef PE_PS5_PLUGINS
     if (pe_mod_path(log_path, sizeof(log_path), "pe_mods.log") == 0)
-        s_log = fopen(log_path, "w");
+        s_log = pe_file_open(log_path, "w");
 #else
     /* PS5 diagnostics already reach stderr and its per-launch session sink.
      * Do not truncate a second shared log behind the manager's back. */
@@ -126,7 +127,7 @@ void pe_log(const char *tag, const char *fmt, ...) {
         /* Keep play events in the same opt-in session as CRT and mod output. */
         (void)path;
 #else
-        if (pe_mod_path(path, sizeof(path), "pe_play.log") == 0) { play = fopen(path, "a"); }
+        if (pe_mod_path(path, sizeof(path), "pe_play.log") == 0) { play = pe_file_open(path, "a"); }
 #endif
     }
     if (play) {

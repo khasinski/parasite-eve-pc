@@ -35,16 +35,18 @@ Uninstalling the app deletes its imported images, settings and saves.
 
 The on-screen analog stick and PS1 buttons use the same native bindings and
 field walk/run threshold as hardware controllers. Connecting a physical controller
-hides the touch gamepad; disconnecting it restores touch. The Settings button
-opens the existing native settings menu. Touch input is cleared on pause, focus
-loss and controller changes.
+hides the touch gamepad and the Settings button; disconnecting it restores touch.
+With a controller connected, touching the screen shows the Settings button until
+the controller is used again. The button opens the existing native settings menu.
+Touch input is cleared on pause, focus loss and controller changes.
 
 On a fresh configuration, press both stick buttons (L3 + R3) to open Settings
 with a physical controller. D-pad navigates, the bottom face button confirms,
 and the right face button goes back. The existing settings menu also provides
 access to Mods. The Settings bindings can be changed in Controls; saved bindings
 take precedence over these defaults. Existing configurations with unbound
-Settings shortcuts can assign them using the on-screen Settings button.
+Settings shortcuts can assign them using the on-screen Settings button (touch the
+screen to show it).
 
 Complete Android settings integration
 and device compatibility testing remain unfinished. The desktop file dialog is not an Android file picker.

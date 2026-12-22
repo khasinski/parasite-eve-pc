@@ -103,7 +103,12 @@ static const PeCostume *pe_worn(void) {
 /* Ask the active game adapter to reload the current room/model so a new costume shows. */
 static int pe_reload(void) { return pe_wardrobe_host()->request_reload(); }
 
-const PeCostumesApi g_pe_costumes_api = { pe_add, pe_worn, pe_reload };
+static const void *pe_weapon_move(int kind, unsigned row) {
+    const PeWardrobeBackend *b = pe_wardrobe_backend();
+    return b && b->weapon_move ? b->weapon_move(kind, row) : NULL;
+}
+
+const PeCostumesApi g_pe_costumes_api = { pe_add, pe_worn, pe_reload, pe_weapon_move };
 
 /* ---- the costume at room load ---- */
 static int s_room_bank = -1;            /* the bank the room itself asked for, before any costume */

@@ -30,25 +30,12 @@ void Pm_InitScene(void)
     int i;
     if (!(g_GameStateFlags & 0x80)) {
         g_PmTables.primary = state->scene_process_slots->primary;
-        for (i = 0; i < 11; i++) {
-            PmPrimarySlot *slot = &g_PmTables.primary[i];
-            slot->header.state = 0;
-            slot->header.owner = 0;
-            slot->header.command = 255;
-            slot->header.field02 = 255;
-            slot->header.field03 = 255;
-            slot->header.ticks = 0;
-        }
         g_PmTables.secondary = state->scene_process_slots->secondary;
-        for (i = 0; i < 11; i++) {
-            PmSecondarySlot *slot = &g_PmTables.secondary[i];
-            slot->header.state = 0;
-            slot->header.owner = 0;
-            slot->header.command = 255;
-            slot->header.field02 = 255;
-            slot->header.field03 = 255;
-            slot->header.ticks = 0;
-        }
+        const PmSlotHeader empty = {.command = 255, .field02 = 255, .field03 = 255};
+        for (i = 0; i < PM_PRIMARY_COUNT; ++i)
+            g_PmTables.primary[i].header = empty;
+        for (i = 0; i < PM_SECONDARY_COUNT; ++i)
+            g_PmTables.secondary[i].header = empty;
         for (i = 0; i < 8; i++) InitHandler(i);
         InitHandler(85);
         {
@@ -84,11 +71,10 @@ restart:
         return 0;
     case 0x34:
         {
-            u32 first=g_PeImageSectorTable[5], end=g_PeImageSectorTable[6];
-            u64 lba=(u64)state->pe_image_base_lba+first;
-            if (!state->scene_load_scratch || end<=first ||
-                lba+(end-first)>UINT64_C(0x100000000)) return -1;
-            status=CdRom_ReadSectorsFromLba((u32)lba,state->scene_load_scratch,end-first);
+            PeImageExtent extent;
+            if (!state->scene_load_scratch || !PeImage_FindAsset(PE_ASSET_SCENE_TIMS, &extent) ||
+                extent.sectors > 0x20000 / PE_IMAGE_SECTOR_SIZE) return -1;
+            status = CdRom_ReadSectorsFromLba(extent.lba, state->scene_load_scratch, extent.sectors);
             if (status<0) return -1;
             state->tim_load_state=0x35;
             return 1;
@@ -142,7 +128,7 @@ int Pm_RunPrimary(void) {
         do {
             Pm_Start(i);
             i += 1;
-        } while (i < 11);
+        } while (i < PM_PRIMARY_COUNT);
         Render_ResetGteScreenOffset();
         if (!(g_GameStateFlags & 4)) {
             slot = 0;
@@ -152,7 +138,7 @@ int Pm_RunPrimary(void) {
                     Pm_Exec(slot);
                 }
                 slot += 1;
-            } while (slot < 11);
+            } while (slot < PM_PRIMARY_COUNT);
         }
     }
     return 0;
@@ -164,8 +150,8 @@ int Pm_RunBatch(void) {
     if (g_GameStateFlags & 0x80) {
         Render_SetGteScreenOffset();
 
-        for (i = 0; i < 11; i++) {
-            Pm_Start(i + 0xB);
+        for (i = 0; i < PM_SECONDARY_COUNT; i++) {
+            Pm_Start(i + PM_SECONDARY_FIRST);
         }
 
         Render_ResetGteScreenOffset();
@@ -174,8 +160,8 @@ int Pm_RunBatch(void) {
             return 0;
         }
 
-        for (i = 0; i < 11; i++) {
-            Pm_Exec(i + 0xB);
+        for (i = 0; i < PM_SECONDARY_COUNT; i++) {
+            Pm_Exec(i + PM_SECONDARY_FIRST);
         }
     }
 

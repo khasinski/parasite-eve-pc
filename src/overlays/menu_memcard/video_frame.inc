@@ -24,12 +24,29 @@ static void MenuCard_SetMovieDirectory(const char *name) {
     if (n < 0 || (size_t)n >= sizeof(movieReplacementDir)) movieReplacementDir[0] = 0;
 }
 
+/* Has the frames from `number` on decoded in the background: decoding one takes a
+ * good part of a display refresh, and reading it can take longer. */
+static void MenuCard_PrefetchMovieFrames(unsigned number) {
+#ifdef PSYZ_HAS_MOVIE_FRAME_PREFETCH
+    if (movieReplacementDir[0]) {
+        char path[sizeof(movieReplacementDir) + 24];
+        for (unsigned i = 0; i < PSYZ_MOVIE_PREFETCH_MAX; ++i) {
+            snprintf(path, sizeof(path), "%s/%06u.webp", movieReplacementDir, number + i);
+            Psyz_VideoPrefetchMovieFrame(path);
+        }
+    }
+#else
+    (void)number;
+#endif
+}
+
 static void MenuCard_PresentMovieFrame(int pageY, unsigned number) {
 #ifdef PSYZ_HAS_MOVIE_FRAME_REPLACEMENT
     if (movieReplacementDir[0]) {
         char path[sizeof(movieReplacementDir) + 24];
         snprintf(path, sizeof(path), "%s/%06u.webp", movieReplacementDir, number);
         Psyz_VideoSetMovieFrame(pageY, path);
+        MenuCard_PrefetchMovieFrames(number + 1);
     }
 #endif
 }

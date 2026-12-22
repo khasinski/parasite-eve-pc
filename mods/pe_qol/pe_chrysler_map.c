@@ -108,17 +108,165 @@ int pe_chrysler_map_discover(const PeChryslerMapView *view) {
 }
 
 static void pe_chrysler_link(void (*rect)(int, int, int, int, uint32_t), int x, int y,
-                             int to_x, int to_y) {
-    if (x == to_x) rect(x - 1, y, 3, to_y - y + 1, 0x6d7a86);
-    else rect(x, y - 1, to_x - x + 1, 3, 0x6d7a86);
+                             int to_x, int to_y, uint32_t color) {
+    if (x == to_x) {
+        const int y0 = y < to_y ? y : to_y;
+        const int y1 = y < to_y ? to_y : y;
+        rect(x - 1, y0, 3, y1 - y0 + 1, color);
+    } else {
+        const int x0 = x < to_x ? x : to_x;
+        const int x1 = x < to_x ? to_x : x;
+        rect(x0, y - 1, x1 - x0 + 1, 3, color);
+    }
 }
 
-void pe_chrysler_map_draw(const PeChryslerMapView *view, int width, int height,
-                         void (*rect)(int, int, int, int, uint32_t)) {
+/* Crisp 3x5 pixel glyphs for the top-left "FLOOR NN" label (bit 2 = left, bit 0 = right). */
+static const uint8_t *pe_chrysler_glyph(char c) {
+    static const uint8_t digits[10][5] = {
+        {7, 5, 5, 5, 7}, /* 0 */ {2, 6, 2, 2, 7}, /* 1 */
+        {7, 1, 7, 4, 7}, /* 2 */ {7, 1, 7, 1, 7}, /* 3 */
+        {5, 5, 7, 1, 1}, /* 4 */ {7, 4, 7, 1, 7}, /* 5 */
+        {7, 4, 7, 5, 7}, /* 6 */ {7, 1, 1, 1, 1}, /* 7 */
+        {7, 5, 7, 5, 7}, /* 8 */ {7, 5, 7, 1, 7}  /* 9 */
+    };
+    static const uint8_t g_f[5] = {7, 4, 6, 4, 4};
+    static const uint8_t g_l[5] = {4, 4, 4, 4, 7};
+    static const uint8_t g_o[5] = {7, 5, 5, 5, 7};
+    static const uint8_t g_r[5] = {6, 5, 6, 5, 5};
+    if (c >= '0' && c <= '9') return digits[c - '0'];
+    if (c == 'F') return g_f;
+    if (c == 'L') return g_l;
+    if (c == 'O') return g_o;
+    if (c == 'R') return g_r;
+    return NULL;
+}
+
+static void pe_chrysler_draw_floor_label(unsigned floor,
+                                         void (*rect)(int, int, int, int, uint32_t)) {
+    char label[12];
+    int len = 0;
+    label[len++] = 'F';
+    label[len++] = 'L';
+    label[len++] = 'O';
+    label[len++] = 'O';
+    label[len++] = 'R';
+    label[len++] = ' ';
+    if (floor >= 10) label[len++] = (char)('0' + (floor / 10) % 10);
+    label[len++] = (char)('0' + floor % 10);
+    int x = 3;
+    const int y = 3;
+    const uint32_t color = 0xc47cff;
+    for (int i = 0; i < len; i++) {
+        const uint8_t *g = pe_chrysler_glyph(label[i]);
+        if (g) {
+            for (int r = 0; r < 5; r++) {
+                for (int c = 0; c < 3; c++) {
+                    if (g[r] & (1u << (2 - c))) rect(x + c, y + r, 1, 1, color);
+                }
+            }
+        }
+        x += (label[i] == ' ') ? 3 : 4;
+    }
+}
+
+static int pe_chrysler_has_east_link(const FontGlyphTable *table, int grid[GRID_SIZE][GRID_SIZE],
+                                     unsigned x, unsigned y, unsigned *out_x) {
+    const int i = grid[y][x];
+    if (i < 0) return 0;
+    const int code = pe_chrysler_code(table, (unsigned)i);
+    if (code < 0 || !(s_openings[code] & EAST)) return 0;
+    unsigned to = x + 1;
+    while (to < GRID_SIZE && grid[y][to] < 0) to++;
+    if (to >= GRID_SIZE) return 0;
+    const int other = pe_chrysler_code(table, (unsigned)grid[y][to]);
+    if (other < 0 || !(s_openings[other] & WEST)) return 0;
+    *out_x = to;
+    return 1;
+}
+
+static int pe_chrysler_has_south_link(const FontGlyphTable *table, int grid[GRID_SIZE][GRID_SIZE],
+                                      unsigned x, unsigned y, unsigned *out_y) {
+    const int i = grid[y][x];
+    if (i < 0) return 0;
+    const int code = pe_chrysler_code(table, (unsigned)i);
+    if (code < 0 || (!(s_openings[code] & SOUTH) && code != LIFT_CAR)) return 0;
+    unsigned to = y + 1;
+    while (to < GRID_SIZE && grid[to][x] < 0) to++;
+    if (to >= GRID_SIZE) return 0;
+    const int other = pe_chrysler_code(table, (unsigned)grid[to][x]);
+    if (other < 0) return 0;
+    const int door = to == y + 1 &&
+        (pe_chrysler_boss_door(code, other) || (code == LIFT_CAR && other == LIFT_LANDING));
+    if (!door && !((s_openings[code] & SOUTH) && (s_openings[other] & NORTH))) return 0;
+    *out_y = to;
+    return 1;
+}
+
+static int pe_chrysler_is_poi(const FontGlyphTable *table, int grid[GRID_SIZE][GRID_SIZE],
+                              unsigned x, unsigned y) {
+    const int i = grid[y][x];
+    if (i < 0) return 0;
+    const int code = pe_chrysler_code(table, (unsigned)i);
+    if (code < 0) return 0;
+    if (code <= STOREROOM || pe_chrysler_is_boss(code)) return 1;
+    if (y + 1 < GRID_SIZE && grid[y + 1][x] >= 0 &&
+        pe_chrysler_boss_door(code, pe_chrysler_code(table, (unsigned)grid[y + 1][x])))
+        return 1;
+    return 0;
+}
+
+/* Mark only rooms reachable from Aya's active cell so inaccessible/disconnected rooms are excluded. */
+static void pe_chrysler_mark_reachable(const FontGlyphTable *table, int grid[GRID_SIZE][GRID_SIZE],
+                                       unsigned start_x, unsigned start_y,
+                                       uint8_t reachable[GRID_SIZE][GRID_SIZE]) {
+    uint8_t qx[GRID_SIZE * GRID_SIZE], qy[GRID_SIZE * GRID_SIZE];
+    unsigned head = 0, tail = 0;
+    memset(reachable, 0, GRID_SIZE * GRID_SIZE);
+    if (start_x >= GRID_SIZE || start_y >= GRID_SIZE || grid[start_y][start_x] < 0) return;
+    reachable[start_y][start_x] = 1;
+    qx[tail] = (uint8_t)start_x;
+    qy[tail] = (uint8_t)start_y;
+    tail++;
+    while (head < tail) {
+        const unsigned x = qx[head], y = qy[head];
+        unsigned to;
+        head++;
+        if (pe_chrysler_has_east_link(table, grid, x, y, &to) && !reachable[y][to]) {
+            reachable[y][to] = 1;
+            qx[tail] = (uint8_t)to; qy[tail] = (uint8_t)y; tail++;
+        }
+        if (pe_chrysler_has_south_link(table, grid, x, y, &to) && !reachable[to][x]) {
+            reachable[to][x] = 1;
+            qx[tail] = (uint8_t)x; qy[tail] = (uint8_t)to; tail++;
+        }
+        /* Check reverse links from west/north neighbors. */
+        for (unsigned wx = 0; wx < x; wx++) {
+            if (pe_chrysler_has_east_link(table, grid, wx, y, &to) && to == x && !reachable[y][wx]) {
+                reachable[y][wx] = 1;
+                qx[tail] = (uint8_t)wx; qy[tail] = (uint8_t)y; tail++;
+            }
+        }
+        for (unsigned ny = 0; ny < y; ny++) {
+            if (pe_chrysler_has_south_link(table, grid, x, ny, &to) && to == y && !reachable[ny][x]) {
+                reachable[ny][x] = 1;
+                qx[tail] = (uint8_t)x; qy[tail] = (uint8_t)ny; tail++;
+            }
+        }
+    }
+}
+
+void pe_chrysler_map_draw(const PeChryslerMapView *view, const PeChryslerMapOptions *opts,
+                          int width, int height,
+                          void (*rect)(int, int, int, int, uint32_t)) {
     const FontGlyphTable *table = &g_FontActiveGlyphTable;
     const ChryslerFloorVisits *visits = &s_visits[view->floor - 1];
+    const int show_adjacent = opts && opts->show_adjacent;
+    const int show_pois = opts && opts->show_pois;
+    const int reveal_floor = opts && opts->reveal_floor;
     int grid[GRID_SIZE][GRID_SIZE];
+    uint8_t reachable[GRID_SIZE][GRID_SIZE];
     int left = GRID_SIZE, top = GRID_SIZE, right = 0, bottom = 0;
+    unsigned active_x = GRID_SIZE, active_y = GRID_SIZE;
     unsigned count = table->slots.count;
     if (count > SLOT_MAX) count = SLOT_MAX;
     for (unsigned y = 0; y < GRID_SIZE; y++)
@@ -126,74 +274,124 @@ void pe_chrysler_map_draw(const PeChryslerMapView *view, int width, int height,
     for (unsigned i = 0; i < count; i++) {
         unsigned col, row;
         if (pe_chrysler_code(table, i) < 0 || !pe_chrysler_coord(table, i, &col, &row)) continue;
-        const int x = (int)col, y = (int)row;
-        grid[y][x] = (int)i;
-        if (x < left) left = x;
-        if (x > right) right = x;
-        if (y < top) top = y;
-        if (y > bottom) bottom = y;
+        grid[row][col] = (int)i;
+        if (i == view->slot) { active_x = col; active_y = row; }
     }
 
-    /* Fit the whole floor so discovery never changes the zoom or centre. */
+    pe_chrysler_draw_floor_label(view->floor, rect);
+    pe_chrysler_mark_reachable(table, grid, active_x, active_y, reachable);
+
+    for (unsigned y = 0; y < GRID_SIZE; y++) {
+        for (unsigned x = 0; x < GRID_SIZE; x++) {
+            if (grid[y][x] < 0 || !reachable[y][x]) continue;
+            if ((int)x < left) left = (int)x;
+            if ((int)x > right) right = (int)x;
+            if ((int)y < top) top = (int)y;
+            if ((int)y > bottom) bottom = (int)y;
+        }
+    }
+
+    /* Fit the whole reachable floor below the top-left floor label so discovery never shifts zoom. */
     const int cols = right - left, rows = bottom - top;
     if (cols < 0 || rows < 0) return;
-    enum { MARGIN = 3, MAX_TILE = 7, MAX_STEP = 14 };
+    enum { MARGIN = 3, TOP_MARGIN = 10, MAX_TILE = 7, MAX_STEP = 14 };
     int step = MAX_STEP;
     if (cols && (width - 2 * MARGIN - MAX_TILE) / cols < step)
         step = (width - 2 * MARGIN - MAX_TILE) / cols;
-    if (rows && (height - 2 * MARGIN - MAX_TILE) / rows < step)
-        step = (height - 2 * MARGIN - MAX_TILE) / rows;
+    if (rows && (height - TOP_MARGIN - MARGIN - MAX_TILE) / rows < step)
+        step = (height - TOP_MARGIN - MARGIN - MAX_TILE) / rows;
     if (step < 5) return;
     const int origin_x = (width - cols * step) / 2 - left * step;
-    const int origin_y = (height - rows * step) / 2 - top * step;
+    const int origin_y = TOP_MARGIN + ((height - TOP_MARGIN - MARGIN) - rows * step) / 2 - top * step;
     const int tile = step >= 11 ? MAX_TILE : 5;
     const int radius = tile / 2;
 
     const int stored = visits->layout_tag == view->layout + 1;
+    uint8_t tile_drawn[GRID_SIZE][GRID_SIZE];
+    memset(tile_drawn, 0, sizeof tile_drawn);
     for (unsigned y = 0; y < GRID_SIZE; y++) {
         for (unsigned x = 0; x < GRID_SIZE; x++) {
-            const int i = grid[y][x];
-            if (i < 0 || !stored || !(visits->bits[y] & (1u << x))) continue;
-            const int code = pe_chrysler_code(table, (unsigned)i);
-            const unsigned open = s_openings[code];
-            const int px = origin_x + step * (int)x, py = origin_y + step * (int)y;
-            if (open & EAST) {
-                unsigned to = x + 1;
-                while (to < GRID_SIZE && grid[y][to] < 0) to++;
-                if (to < GRID_SIZE && (visits->bits[y] & (1u << to)) &&
-                    (s_openings[pe_chrysler_code(table, (unsigned)grid[y][to])] & WEST))
-                    pe_chrysler_link(rect, px, py, origin_x + step * (int)to, py);
+            if (grid[y][x] < 0 || !reachable[y][x]) continue;
+            const int active = grid[y][x] == (int)view->slot;
+            const int visited = active || (stored && (visits->bits[y] & (1u << x)));
+            if (visited || reveal_floor || (show_pois && pe_chrysler_is_poi(table, grid, x, y))) {
+                tile_drawn[y][x] = visited ? 2 : 1;
             }
-            if ((open & SOUTH) || code == LIFT_CAR) {
-                unsigned to = y + 1;
-                while (to < GRID_SIZE && grid[to][x] < 0) to++;
-                if (to < GRID_SIZE && (visits->bits[to] & (1u << x))) {
-                    const int other = pe_chrysler_code(table, (unsigned)grid[to][x]);
-                    const int door = to == y + 1 &&
-                        (pe_chrysler_boss_door(code, other) ||
-                         (code == LIFT_CAR && other == LIFT_LANDING));
-                    if (door || ((open & SOUTH) && (s_openings[other] & NORTH)))
-                        pe_chrysler_link(rect, px, py, px, origin_y + step * (int)to);
+        }
+    }
+
+    /* Pass 1: corridor links (visited-to-visited, revealed, or adjacent unexplored stubs). */
+    for (unsigned y = 0; y < GRID_SIZE; y++) {
+        for (unsigned x = 0; x < GRID_SIZE; x++) {
+            if (grid[y][x] < 0 || !reachable[y][x]) continue;
+            const int px = origin_x + step * (int)x, py = origin_y + step * (int)y;
+            const int vis_a = tile_drawn[y][x] == 2;
+            unsigned to;
+            if (pe_chrysler_has_east_link(table, grid, x, y, &to) && reachable[y][to]) {
+                const int vis_b = tile_drawn[y][to] == 2;
+                const int tx = origin_x + step * (int)to;
+                if (vis_a && vis_b) {
+                    pe_chrysler_link(rect, px, py, tx, py, 0x6d7a86);
+                } else if (reveal_floor) {
+                    pe_chrysler_link(rect, px, py, tx, py, 0x3d4a56);
+                } else if (show_adjacent && (vis_a || vis_b)) {
+                    if (tile_drawn[y][x] && tile_drawn[y][to]) {
+                        pe_chrysler_link(rect, px, py, tx, py, 0x526272);
+                    } else if (vis_a) {
+                        pe_chrysler_link(rect, px, py, px + ((tx - px) * 2) / 3, py, 0x526272);
+                    } else {
+                        pe_chrysler_link(rect, tx - ((tx - px) * 2) / 3, py, tx, py, 0x526272);
+                    }
+                }
+            }
+            if (pe_chrysler_has_south_link(table, grid, x, y, &to) && reachable[to][x]) {
+                const int vis_b = tile_drawn[to][x] == 2;
+                const int ty = origin_y + step * (int)to;
+                if (vis_a && vis_b) {
+                    pe_chrysler_link(rect, px, py, px, ty, 0x6d7a86);
+                } else if (reveal_floor) {
+                    pe_chrysler_link(rect, px, py, px, ty, 0x3d4a56);
+                } else if (show_adjacent && (vis_a || vis_b)) {
+                    if (tile_drawn[y][x] && tile_drawn[to][x]) {
+                        pe_chrysler_link(rect, px, py, px, ty, 0x526272);
+                    } else if (vis_a) {
+                        pe_chrysler_link(rect, px, py, px, py + ((ty - py) * 2) / 3, 0x526272);
+                    } else {
+                        pe_chrysler_link(rect, px, ty - ((ty - py) * 2) / 3, px, ty, 0x526272);
+                    }
                 }
             }
         }
     }
+
+    /* Pass 2: room tiles (active gold, visited bright, unvisited POI / revealed dimmed). */
     for (unsigned y = 0; y < GRID_SIZE; y++) {
         for (unsigned x = 0; x < GRID_SIZE; x++) {
+            if (!tile_drawn[y][x]) continue;
             const int i = grid[y][x], active = i == (int)view->slot;
-            if (i < 0 || (!active && (!stored || !(visits->bits[y] & (1u << x))))) continue;
+            const int visited = tile_drawn[y][x] == 2;
             const int code = pe_chrysler_code(table, (unsigned)i);
-            uint32_t fill = 0x354755;
-            if (code <= 2) fill = 0x286552;                /* stairs */
-            else if (code <= LIFT_CAR) fill = 0x4277a5;    /* elevator */
-            else if (code == STOREROOM) fill = 0x76638e;   /* storeroom */
+            uint32_t fill = visited ? 0x354755 : 0x222e3a;
+            uint32_t outline = active ? 0xffef9b : (visited ? 0x8b99a4 : 0x525f6b);
+            if (code <= 2) {
+                fill = 0x286552;                /* stairs */
+                if (!active && !visited) outline = 0x55a888;
+            } else if (code <= LIFT_CAR) {
+                fill = 0x4277a5;                /* elevator */
+                if (!active && !visited) outline = 0x74a9d8;
+            } else if (code == STOREROOM) {
+                fill = 0x76638e;                /* storeroom */
+                if (!active && !visited) outline = 0xa98fc9;
+            }
             if (pe_chrysler_is_boss(code) ||
                 (y + 1 < GRID_SIZE && grid[y + 1][x] >= 0 &&
-                 pe_chrysler_boss_door(code, pe_chrysler_code(table, (unsigned)grid[y + 1][x]))))
-                fill = 0x9e4e49;
+                 pe_chrysler_boss_door(code, pe_chrysler_code(table, (unsigned)grid[y + 1][x])))) {
+                fill = 0x9e4e49;                /* boss */
+                if (!active && !visited) outline = 0xd97d77;
+            }
             const int px = origin_x + step * (int)x - radius;
             const int py = origin_y + step * (int)y - radius;
-            rect(px, py, tile, tile, active ? 0xffef9b : 0x8b99a4);
+            rect(px, py, tile, tile, outline);
             rect(px + 1, py + 1, tile - 2, tile - 2, fill);
         }
     }

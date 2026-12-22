@@ -32,13 +32,7 @@
 int Draw_InitDisplay(int mode) {
     int mode_reg;
     int one;
-    u8 **slots;
-    u8 *ptr;
-    u8 *ptr2;
-    int const_8000;
-    int const_48000;
     RECT rect;
-    u8 *tmp;
 
     mode_reg = mode;
     VSync(0);
@@ -53,54 +47,12 @@ int Draw_InitDisplay(int mode) {
     ClearImage(&rect, 0, 0, one);
     DrawSync(0);
 
-    const_48000 = 16 * ENTITY_ALLOCATION_BLOCK_SIZE;
-    slots = g_OtBufferTable;
-
-    ptr = g_BootWorkArea;
-    ptr2 = ptr + 0x1800;
-    g_GameState.bank_asset_source = ptr;
-    ptr += 0x6000;
-    g_GameState.voice_bank_base = ptr2;
-    g_GameState.voice_bank_base_1400 = ptr;
-    ptr += 0xE000;
-    g_GameState.entity_texture_blob = (union SceneAssetView *)ptr;
-
-    ptr = D_8010BD00;
-    ptr2 = D_80120D08;
-    g_GameState.texture_load_scratch = (union SceneAssetView *)ptr;
-    ptr = ptr2 + BOOT_SCENE_OBJECT_WORK_BYTES;
-    g_GameState.scene_object_work = ptr2;
-    /* Each of the two ordering tables holds 4096 native PsyZ tags. */
-    ptr2 = ptr + 0x1000 * sizeof(RenderNativeTag);
-    const_8000 = 0x8000;
-    g_OtBufferTable[0] = ptr;
-    ptr += 2 * 0x1000 * sizeof(RenderNativeTag);
-    g_RenderOtBufferBaseAlt[0] = ptr2;
-    ptr2 = ptr + TEXTBOX_GLYPH_PACKET_CAPACITY * sizeof(TextboxGlyphPacket);
-    g_GameState.object_texture_blob = (struct SceneAssetBlob *)ptr;
-    ptr += 2 * TEXTBOX_GLYPH_PACKET_CAPACITY * sizeof(TextboxGlyphPacket);
-    g_RenderScratchBufferBase[0] = ptr;
-    ptr += const_48000;
-    g_GameState.unk_170 = ptr2;
-    ptr2 = ptr + 0x4000;
-    g_RenderFrontBufferBase[0] = ptr;
-    ptr += const_8000;
-    g_RenderBackBufferBase[0] = ptr2;
-    ptr2 = ptr + RENDER_ANIM_BUFFER_BYTES;
-    g_GameState.script_sprite_buffer = ptr2;
-    tmp = g_StrFileDirBuffer;
-    g_RenderAnimBufferBase[0] = ptr;
-    ptr += 2 * RENDER_ANIM_BUFFER_BYTES;
-    g_GameState.scene_process_slots = (struct PmSlotBanks *)ptr;
-    g_SceneLoadScratchBuffer[0] = g_SceneLoadScratchArea;
-    g_LoadedSceneAssetBlock[0] = (struct SceneAssetBlob *)(tmp - 8);
-    g_GameState.str_file_directory = tmp;
-
+    Boot_InitMemoryLayout();
     Draw_InitBuffers();
     CdRom_SetSeekPos(2);
 
     do {
-        ClearOTagR((RenderNativeTag *)slots[g_ActiveDrawSlot], 0x1000);
+        ClearOTagR((RenderNativeTag *)g_OtBufferTable[g_ActiveDrawSlot], 0x1000);
         Render_SetCDDCSlot();
         Draw_RenderFrame();
     } while ((g_ScreenTint.fadeMode & 3) != one);
@@ -161,39 +113,35 @@ void SetDispMask(int arg0);
 
 int Boot_LoadOverlayTables(void) {
     int status;
-    u32 imageBase = g_PeImageBaseLba;
     Pe1GameState *state = &g_GameState;
-    u16 *range;
+    PeImageExtent ranges[3];
     TimRelativeTable *main_table;
     TimRelativeTable *large_table;
     int i;
-    u16 *ranges[] = {g_MainAssetLbaTbl,
-        (g_ScriptVariableBank[SCRIPT_VAR_FLAGS] & 0x2000) ? g_LargeTexLbaTbl : g_SmallTexLbaTbl,
-        g_FontUiLbaTbl};
+    PeImageAsset assets[] = {PE_ASSET_OVERLAY_MAIN,
+        (g_ScriptVariableBank[SCRIPT_VAR_FLAGS] & 0x2000) ? PE_ASSET_OVERLAY_LARGE : PE_ASSET_OVERLAY_SMALL,
+        PE_ASSET_OVERLAY_FONT};
 
     if (!state->scene_object_work || !state->object_texture_blob ||
         !state->scene_load_scratch || !g_StrFileDirBuffer) return -8;
     for (i = 0; i < 3; ++i) {
-        range = ranges[i];
-        if (range[1] <= range[0] || range[0] > UINT32_MAX - imageBase ||
-            (u32)(range[1] - range[0]) * 2048 > 0x80000) return -8;
+        if (!PeImage_FindAsset(assets[i], &ranges[i]) ||
+            ranges[i].sectors > 0x80000 / PE_IMAGE_SECTOR_SIZE) return -8;
     }
     VSync(0);
     SetDispMask(0);
     if (CdRom_ReadAssetSectors(1, 0xCC, 0, state->scene_load_scratch, 0x21, 1) < 0) return -1;
 
-    range = ranges[0];
-    if (CdRom_ReadSectors(imageBase + range[0], 0, state->scene_object_work,
-                         range[1] - range[0]) < 0) return -2;
+    if (CdRom_ReadSectors(ranges[0].lba, 0, state->scene_object_work,
+                         ranges[0].sectors) < 0) return -2;
     while ((status = CdRom_PollReady()) > 0) {}
     if (status < 0) return -3;
     main_table = (TimRelativeTable *)state->scene_object_work;
     for (i = 0; i < 3; ++i)
         Asset_LoadTimImage(SceneAsset_ResolveOffset(main_table, ((u32 *)main_table)[i]));
 
-    range = ranges[1];
-    if (CdRom_ReadSectors(imageBase + range[0], 0, state->object_texture_blob,
-                         range[1] - range[0]) < 0) return -4;
+    if (CdRom_ReadSectors(ranges[1].lba, 0, state->object_texture_blob,
+                         ranges[1].sectors) < 0) return -4;
     while ((status = CdRom_PollReady()) > 0) {}
     if (status < 0) return -5;
     large_table = (TimRelativeTable *)state->object_texture_blob;
@@ -201,9 +149,8 @@ int Boot_LoadOverlayTables(void) {
         Asset_LoadTimImage(SceneAsset_ResolveOffset(large_table, ((u32 *)large_table)[i]));
     DrawSync(0);
 
-    range = ranges[2];
-    if (CdRom_ReadSectors(imageBase + range[0], 0, g_StrFileDirBuffer,
-                         range[1] - range[0]) < 0) return -6;
+    if (CdRom_ReadSectors(ranges[2].lba, 0, g_StrFileDirBuffer,
+                         ranges[2].sectors) < 0) return -6;
     while ((status = CdRom_PollReady()) > 0) {}
     if (status < 0) return -7;
     /* The final bank remains data. Native overlay functions are linked C;
@@ -211,19 +158,27 @@ int Boot_LoadOverlayTables(void) {
     return 0;
 }
 
+s32 BootDisplay_WorkspaceOffset(void)
+{
+    PeImageExtent extent;
+    if (!PeImage_FindAsset(PE_ASSET_CREDITS, &extent) ||
+        extent.sectors > BOOT_DISPLAY_WORK_SIZE / PE_IMAGE_SECTOR_SIZE) return -1;
+    return (s32)(extent.sectors * PE_IMAGE_SECTOR_SIZE);
+}
+
 int CdRom_LoadBootAudio(void) {
     int status;
-    const u16 *range = &g_BootDisplayDataLbaTbl;
+    PeImageExtent extent;
     const u8 *lines[745];void *images[31];
-    size_t bytes=(size_t)(range[1]-range[0])*2048;
+
 
     memset(g_BootDisplayCreditLines,0,sizeof(g_BootDisplayCreditLines));
     memset(g_BootDisplayCreditImages,0,sizeof(g_BootDisplayCreditImages));
     g_BootDisplayPlaybackFilePath=NULL;
 
-    if (!g_CdLoadAreaBase || range[1] <= range[0] ||
-        (u32)(range[1] - range[0]) * 2048 > BOOT_DISPLAY_WORK_SIZE ||
-        g_GameState.pe_image_base_lba > UINT32_MAX - range[0]) return -3;
+    if (!g_CdLoadAreaBase || !PeImage_FindAsset(PE_ASSET_CREDITS, &extent) ||
+        extent.sectors > BOOT_DISPLAY_WORK_SIZE / PE_IMAGE_SECTOR_SIZE) return -3;
+    size_t bytes = (size_t)extent.sectors * PE_IMAGE_SECTOR_SIZE;
 
     g_GameState.scene_audio.tracks.keys[0][1] = -1;
     g_GameState.scene_audio.tracks.keys[0][0] = -1;
@@ -236,8 +191,8 @@ int CdRom_LoadBootAudio(void) {
 
     /* The former first range installed MIPS decoder code. Its complete C
      * module is linked now; only the following display-data range is read. */
-    status = CdRom_ReadSectors(g_GameState.pe_image_base_lba + range[0], 0,
-                              g_CdLoadAreaBase, range[1] - range[0]);
+    status = CdRom_ReadSectors(extent.lba, 0,
+                              g_CdLoadAreaBase, extent.sectors);
     if (status < 0) return -1;
     while ((status = CdRom_PollReady()) > 0) {}
     if (status < 0) return -2;

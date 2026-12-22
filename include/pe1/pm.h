@@ -26,6 +26,9 @@ extern PmTables g_PmTables;
 #define g_PmSlotTable2 (g_PmTables.secondary)
 void Pm_InitScene(void);
 
+void MenuCard_PrepareEffectBank(u32 command);
+void MenuCard_ReleaseEffectBank(u32 command);
+
 /* Original on-demand effect bank is linked statically as seven native programs. */
 extern FieldFxTaskProgram g_FieldFxTaskProgramCmd108, g_FieldFxTaskProgramCmd109, g_FieldFxTaskProgramCmd110;
 extern FieldFxTaskProgram g_FieldFxTaskProgramCmd111, g_FieldFxTaskProgramCmd112, g_FieldFxTaskProgramCmd113, g_FieldFxTaskProgramCmd114;

@@ -36,12 +36,17 @@ Open **F1 → PE Enhancements → Movement**.
   original battle model in compatible USA field scenes with Aya's stock outfit
   when the required textures are resident. Long guns use their original battle
   carry pose during supported walks and runs. Handguns keep the field animation.
+  With Equipped, Aya also holds a long gun in the Carnegie Hall "Freeze! NYPD!" scene (USA discs),
+  in its own battle aim and in any outfit. Off and Unarmed keep the scene's own handgun.
 - **Walk speed** and **Run speed**: 1.75x by default. Choices go from Normal to 3x.
 - **Combat speed**: Normal by default.
 - **Battle start speed**: speeds up the battle-entry sequence. Normal by default, up to 4x.
 - **Repeat interact**: off by default. When on, holding the action button keeps interacting.
 - **Hold to skip dialogue**: Off by default, or Square, R1 or L1. Holding that button turns
   dialogue pages quickly. Pages with a question still wait for you to answer.
+- **Chrysler elevator +/-10**: on by default. On the elevator's floor display, Right goes up ten
+  floors and Left goes down ten, once per press. It stops at 1F and at the highest floor your
+  elevator keys reach. Up and Down still move one floor.
 
 ### Combat convenience
 

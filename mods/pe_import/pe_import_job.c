@@ -11,6 +11,7 @@
  *      or its source file has changed since; one that isn't there is left for them to build.
  * The Wardrobe is told on the main thread afterwards (pe_import.c). */
 #include <stdint.h>
+#include "../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,7 +163,7 @@ static int index_still_there(const PeImportJob *j, const IndexEntry *e) {
     if (!e->game[0]) return 1;
     char path[1200];
     snprintf(path, sizeof path, "%s/%s/catalog.json", j->store, e->game);
-    FILE *f = fopen(path, "rb");
+    FILE *f = pe_file_open(path, "rb");
     if (f) fclose(f);
     return f != NULL;
 }
@@ -172,7 +173,7 @@ static void index_save(const PeImportJob *j, const Index *ix) {
     snprintf(path, sizeof path, "%s/images.json", j->store);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     pe_imp_mkdirs(j->store);
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = pe_file_open(tmp, "wb");
     if (!f) return;
     fputs("{\"readers\": ", f), pj_write_string(f, ix->readers), fputs(",\n \"images\": {", f);
     for (int i = 0; i < ix->n; i++) {
@@ -181,9 +182,9 @@ static void index_save(const PeImportJob *j, const Index *ix) {
         pj_write_string(f, ix->e[i].game), fputs("}", f);
     }
     fputs("}}\n", f);
-    if (fclose(f)) return;
-    remove(path);
-    rename(tmp, path);
+    int flushed = pe_profile_flush(f);
+    int closed = fclose(f);
+    if (!flushed || closed || !pe_profile_replace(tmp, path)) pe_file_remove(tmp);
 }
 
 static void scan(PeImportJob *j) {
@@ -273,7 +274,7 @@ static int current(const char *folder, const PeImpAsset *a, const char *builder,
     static const char *const files[] = {"model.bin", "texture.bin", "day1.bin", "day8.bin", "rooms.bin", "meta.bin"};
     for (unsigned i = 0; ok && i < sizeof files / sizeof *files; i++) {
         snprintf(path, sizeof path, "%s/%s", folder, files[i]);
-        FILE *f = fopen(path, "rb");
+        FILE *f = pe_file_open(path, "rb");
         ok = f != NULL;
         if (f) fclose(f);
     }

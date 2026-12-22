@@ -6,6 +6,7 @@
  * PE_HOOK_INIT starts the host: settings are read, mods start in dependency
  * order, and the Mods panel is installed for interactive runs. Hooks before
  * that do nothing. */
+#include "pe_file_io.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -234,6 +235,8 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_EX_POST_RESET] = "ex post reset",
         [PE_HOOK_MOVE_RESOLVED] = "move resolved",
         [PE_HOOK_ENEMY_AI_DECISION] = "enemy ai decision",
+        [PE_HOOK_TUNE_UP_COUNTS] = "tune-up counts",
+        [PE_HOOK_SCRIPT_PAD] = "script pad",
     };
     return id >= 0 && id < PE_HOOK_COUNT && names[id] ? names[id] : "?";
 }

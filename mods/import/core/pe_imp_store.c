@@ -10,6 +10,7 @@
  * cache for hot room/sound lookups). Pre-existing extracted <root>/<game>/<sha>/<dir> folders
  * remain supported as a transparent fallback.
  */
+#include "../../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,10 +20,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#define MKDIR(p) _mkdir(p)
 #else
 #include <sys/stat.h>
-#define MKDIR(p) mkdir(p, 0755)
 #endif
 
 #include "pe_imp_disc_pool.h"
@@ -42,16 +41,16 @@ int pe_imp_mkdirs(const char *path) {
         if (*s != '/' && *s != '\\') continue;
         char c = *s;
         *s = 0;
-        if (!(s > p && s[-1] == ':')) MKDIR(p);
+        if (!(s > p && s[-1] == ':')) pe_file_mkdir(p);
         *s = c;
     }
-    MKDIR(p);
+    pe_file_mkdir(p);
     FILE *probe;
     char test[PE_IMP_PATH_MAX];
     snprintf(test, sizeof test, "%s/.probe", p);
-    if (!(probe = fopen(test, "wb"))) return -1;
+    if (!(probe = pe_file_open(test, "wb"))) return -1;
     fclose(probe);
-    remove(test);
+    pe_file_remove(test);
     return 0;
 }
 
@@ -171,13 +170,22 @@ static void sink_free(PeImpSink *s) {
 static int replace_file(const char *from, const char *to) {
 #ifdef _WIN32
     for (int tries = 0; tries < 100; tries++) {
-        if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
+        if (pe_profile_replace(from, to)) return 0;
         Sleep(20);
     }
     return -1;
 #else
-    return rename(from, to);
+    return pe_profile_replace(from, to) ? 0 : -1;
 #endif
+}
+
+/* Closes a finished temporary file and puts it in place; on failure the old file stays. */
+static int publish_file(FILE *f, const char *tmp, const char *path) {
+    int flushed = pe_profile_flush(f);
+    int closed = fclose(f);
+    if (flushed && !closed && !replace_file(tmp, path)) return 0;
+    pe_file_remove(tmp);
+    return -1;
 }
 
 static uint32_t str_hash(const char *s) {
@@ -232,7 +240,7 @@ static void discmap_load(DiscMap *m, const char *path) {
 static int discmap_save(const DiscMap *m, const char *path) {
     char tmp[PE_IMP_PATH_MAX];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = pe_file_open(tmp, "wb");
     if (!f) return -1;
     fputs("{\n", f);
     for (int i = 0; i < m->n; i++) {
@@ -242,8 +250,7 @@ static int discmap_save(const DiscMap *m, const char *path) {
         pj_write_string(f, m->d[i].file);
     }
     fputs(m->n ? "\n}\n" : "}\n", f);
-    if (fclose(f)) return -1;
-    return replace_file(tmp, path);
+    return publish_file(f, tmp, path);
 }
 
 /* ---- lightweight scanned-source index: <root>/<game>/sources.json ----
@@ -345,7 +352,7 @@ static void srcidx_load(SourceIndex *si, const char *path) {
 static int srcidx_save(const SourceIndex *si, const char *path) {
     char tmp[PE_IMP_PATH_MAX];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = pe_file_open(tmp, "wb");
     if (!f) return -1;
     fputs("{\n", f);
     for (int i = 0; i < si->n; i++) {
@@ -366,8 +373,7 @@ static int srcidx_save(const SourceIndex *si, const char *path) {
         fputs("]}", f);
     }
     fputs(si->n ? "\n}\n" : "}\n", f);
-    if (fclose(f)) return -1;
-    return replace_file(tmp, path);
+    return publish_file(f, tmp, path);
 }
 
 /* ---- the catalog, in memory ---- */
@@ -490,7 +496,7 @@ static volatile unsigned s_catalog_saves;
 static int cat_save(Catalog *c, const char *path) {
     char tmp[PE_IMP_PATH_MAX];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = pe_file_open(tmp, "wb");
     if (!f) return -1;
     cat_sort(c);
     fputs("{\n", f);
@@ -516,8 +522,7 @@ static int cat_save(Catalog *c, const char *path) {
         fputs("]}", f);
     }
     fputs(first ? "}\n" : "\n}\n", f);
-    if (fclose(f)) return -1;
-    if (replace_file(tmp, path)) return -1;
+    if (publish_file(f, tmp, path)) return -1;
     s_catalog_saves++;
     return 0;
 }

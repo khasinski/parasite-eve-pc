@@ -114,6 +114,13 @@ int Draw_LookupGlyphMetrics(int glyph) {
     assert((unsigned)glyph<441);return ((5+glyph%5)<<4)|(glyph%3);
 }
 void Inv_BoundsCheckAssertStub(int code,...) { (void)code;assert(!"Unexpected text cursor/packet overflow"); }
+/* ASan retains the complete renderer's hook boundary even in this isolated
+ * fixture; initializing a real host here would violate the test contract. */
+int pe_host_init(const PeHookInit *init) {
+    (void)init;
+    assert(!"Menu ABI fixture must not initialize a mod host");
+    return 0;
+}
 int pe_hook_dispatch(int id,void *ctx) {
     if(id!=PE_HOOK_TEXT_GLYPH || !extended_provider)return 0;
     PeHookTextGlyph *g=ctx;unsigned index;

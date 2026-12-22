@@ -173,66 +173,23 @@ void Draw_SetStatCompareColor(int arg0, int arg1) {
     g_DrawColorShaded = color >> 1;
 }
 
-#define NULL ((void *)0)
-
-void Draw_AllocPrimRectFull(s32 arg0, s32 arg1, s32 arg2, s32 arg3) {
-    DrawAreaRect rect;
-    u8 *oldPacket;
-    u8 *nextPacket;
-    GpuCmdPacket *packet;
-    DrawAreaRect *rectPtr;
-
-    if (g_DrawBufferIndex != 0) {
-        arg1 += 0xE0;
-    }
-    packet = NULL;
-    rect.x = arg0;
-    oldPacket = g_DrawPacketCursor;
-    rectPtr = &rect;
-    rect.y = arg1;
-    rect.w = arg2;
-    nextPacket = oldPacket + sizeof(GpuCmdPacket);
-    rect.h = arg3;
-    if (nextPacket < (g_DrawPacketArenaBase + 0x4000)) {
-        g_DrawPacketCursor = nextPacket;
-        packet = (GpuCmdPacket *) oldPacket;
-    } else {
+void Draw_AllocPrimRectFull(s32 x, s32 y, s32 width, s32 height)
+{
+    DrawAreaRect rect = {x, (u32)y + (g_DrawBufferIndex ? 224u : 0u), width, height};
+    u8 *cursor = g_DrawPacketCursor;
+    if (g_DrawPacketArenaBase + 0x4000 - cursor <= (ptrdiff_t)sizeof(GpuCmdPacket)) {
         Inv_BoundsCheckAssertStub(1);
+        return;
     }
-    if (packet != NULL) {
-        SetDrawArea(packet, rectPtr);
-    }
+    GpuCmdPacket *packet = (GpuCmdPacket *)cursor;
+    g_DrawPacketCursor += sizeof(*packet);
+    SetDrawArea(packet, &rect);
     Draw_LinkDrawArea(g_DrawOrderingTableEntry, packet);
 }
 
-void Draw_AllocPrimRect(void) {
-    DrawAreaRect rect;
-    u8 *oldPacket;
-    u8 *nextPacket;
-    GpuCmdPacket *packet;
-    DrawAreaRect *rectPtr;
-
-    rect.w = 0x140;
-    rect.x = 0;
-    rect.y = 0;
-    rect.h = 0xE0;
-    if (g_DrawBufferIndex != 0) {
-        rect.y = 0xE0;
-    }
-    packet = NULL;
-    oldPacket = g_DrawPacketCursor;
-    nextPacket = oldPacket + sizeof(GpuCmdPacket);
-    rectPtr = &rect;
-    if (nextPacket < (g_DrawPacketArenaBase + 0x4000)) {
-        g_DrawPacketCursor = nextPacket;
-        packet = (GpuCmdPacket *) oldPacket;
-    } else {
-        Inv_BoundsCheckAssertStub(1);
-    }
-    if (packet != NULL) {
-        SetDrawArea(packet, rectPtr);
-    }
-    Draw_LinkDrawArea(g_DrawOrderingTableEntry, packet);
+void Draw_AllocPrimRect(void)
+{
+    Draw_AllocPrimRectFull(0, 0, 320, 224);
 }
 
 extern int g_DrawTextDimmed;
