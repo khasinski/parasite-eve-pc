@@ -486,6 +486,7 @@ static void cat_sort(Catalog *c) {
 }
 
 static volatile unsigned s_catalog_saves;
+unsigned pe_imp_catalog_changes(void) { return s_catalog_saves; }
 
 static int cat_save(Catalog *c, const char *path) {
     char tmp[PE_IMP_PATH_MAX];

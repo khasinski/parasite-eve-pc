@@ -6,6 +6,10 @@
  *             a toe's faces in the foot's part, the face texture's palette, posed at frame 0;
  *             fits as a costume with its colour faces baked; v3 round trip; cut copies refused
  *   field     the same for a made-up field model
+ *   weapons   made-up weapon sections after a battle model's face (pe_src_ff7_weapon.c): both forms
+ *             read, the slot ids, a repeated slot and a faceless one passed over, each turned into
+ *             the neutral frame (no mirror: faces still face out) at its owner's scale, described,
+ *             fitted as a prop with its colours baked; cut copies refused, never read past
  *   disc      with PE_TEST_FF7_DISC (FF7 disc 1 .cue): the disc scanned, Cloud's battle and field
  *             models catalogued and fitted as costumes; with PE_TEST_DISC (Parasite Eve disc 1 .cue)
  *             too, both built as costumes into pe-ff7-model-test/ (PE_TEST_FF7_SKINS: a packs folder
@@ -101,10 +105,12 @@ static void wbits(BitW *w, int v, int n) {
 }
 
 static int s_twist;                    /* the chest turned this much over the hips, the head back by half */
+static int s_weapons;                  /* weapon sections after the face, each written by s_weapon(slot) */
+static void (*s_weapon)(int slot);
 static uint32_t battle_fixture(int corrupt_layout) {
     memset(buf, 0, sizeof buf);
     at = 0;
-    const uint32_t sections = 4;
+    const uint32_t sections = 4 + (uint32_t)s_weapons;
     u32(sections);
     for (uint32_t i = 0; i < sections; i++) u32(0);
     /* 0: skeleton */
@@ -162,6 +168,11 @@ static uint32_t battle_fixture(int corrupt_layout) {
     for (int i = 0; i < 32; i++) u16(i == 16 + 3 ? 0x7fff : 0x0010 + (unsigned)i);
     u32(12 + 32), u16(320), u16(0), u16(4), u16(4);
     for (int i = 0; i < 32; i++) u8(0x33);
+    for (int i = 0; i < s_weapons; i++) {             /* 4..: the weapons */
+        align4();
+        put32(4 + 4 * (4 + (uint32_t)i), at);
+        s_weapon(i);
+    }
     return at;
 }
 
@@ -385,6 +396,240 @@ static double faces_out(const PeImpModel *m) {
     return all > 0 ? out / all : 0;
 }
 
+/* ---- weapons ---- */
+/* A closed box of colour quads, outward as FF7 winds them ((c2 - c0) x (c1 - c0) points out), each
+ * corner turned into the source's frame by `to`. Its vertex indexes start at `first`. */
+typedef void (*ToSource)(const double n[3], int16_t out[3]);
+static int16_t s_box_v[64][3];
+static uint16_t s_box_q[64][4];
+static int s_box_vs, s_box_qs;
+static void box(const double lo[3], const double hi[3], ToSource to) {
+    const int first = s_box_vs;
+    double c[8][3];
+    for (int k = 0; k < 8; k++) {
+        for (int a = 0; a < 3; a++) c[k][a] = k >> a & 1 ? hi[a] : lo[a];
+        to(c[k], s_box_v[s_box_vs++]);
+    }
+    for (int a = 0; a < 3; a++)
+        for (int side = 0; side < 2; side++) {
+            const int u = (a + 1) % 3, v = (a + 2) % 3;
+            int q[4] = {side << a, side << a | 1 << u, side << a | 1 << v, side << a | 1 << u | 1 << v};
+            double e1[3], e2[3], nrm[3], out[3] = {0, 0, 0};
+            for (int k = 0; k < 3; k++) e1[k] = c[q[2]][k] - c[q[0]][k], e2[k] = c[q[1]][k] - c[q[0]][k];
+            nrm[0] = e1[1] * e2[2] - e1[2] * e2[1], nrm[1] = e1[2] * e2[0] - e1[0] * e2[2], nrm[2] = e1[0] * e2[1] - e1[1] * e2[0];
+            out[a] = side ? 1 : -1;
+            if (nrm[0] * out[0] + nrm[1] * out[1] + nrm[2] * out[2] < 0) { int t = q[1]; q[1] = q[2], q[2] = t; }
+            for (int k = 0; k < 4; k++) s_box_q[s_box_qs][k] = (uint16_t)(first + q[k]);
+            s_box_qs++;
+        }
+}
+/* Box corners are in the neutral frame; `to` must be a turn for the test's faces to face out. */
+static void mesh_of_boxes(void) {
+    u32(8u * (uint32_t)s_box_vs);
+    for (int i = 0; i < s_box_vs; i++) u16((uint16_t)s_box_v[i][0]), u16((uint16_t)s_box_v[i][1]), u16((uint16_t)s_box_v[i][2]), u16(0);
+    u16(0), u16(0), u16(0), u16(0), u16(0), u16(0);       /* no textured faces, no colour triangles */
+    u16((unsigned)s_box_qs), u16(0);
+    for (int i = 0; i < s_box_qs; i++) {
+        for (int k = 0; k < 4; k++) u16(8u * s_box_q[i][k]);
+        for (int k = 0; k < 4; k++) u8(200), u8(40u * (unsigned)k), u8(30), u8(0x38);
+    }
+    s_box_vs = s_box_qs = 0;
+}
+
+/* Cloud's sword, as a lone mesh: in the source its blade runs along +x to the tip at 500, its pommel
+ * at -60, 60 wide along z and 10 thick along y, its axis 40 along z from the hand's origin. */
+static void sword_src(const double n[3], int16_t o[3]) { o[0] = (int16_t)n[0], o[1] = (int16_t)n[1], o[2] = (int16_t)n[2]; }
+static void cloud_weapon(int slot) {
+    if (slot == 2) {                                   /* vertices but no faces: passed over */
+        u32(24);
+        for (int i = 0; i < 3; i++) u16(10), u16(20), u16(30), u16(0);
+        for (int k = 0; k < 4; k++) u16(0), u16(0);
+        return;
+    }
+    if (slot == 3) u32(0), u16(0), u16((unsigned)-25 & 0xffff), u32(12);   /* as on the disc: the root alone, its mesh at 12 */
+    const double lo[3] = {-60, -5, 10}, hi[3] = {slot == 3 ? 700 : 500, 5, 70};
+    box(lo, hi, sword_src);
+    mesh_of_boxes();                                   /* slots 0 and 1 the same: 1 passed over */
+}
+
+/* Vincent's gun, as a skeleton: two bones, the barrel, a sight and a catch on the first, the handle
+ * on the second (40 along the first's z). Stored as the disc's are: barrel toward -z, top toward -y,
+ * which is the neutral frame already. */
+static void gun_src(const double n[3], int16_t o[3]) { o[0] = (int16_t)n[0], o[1] = (int16_t)n[1], o[2] = (int16_t)n[2]; }
+static void gun_src_handle(const double n[3], int16_t o[3]) {
+    const double m[3] = {n[0], n[1], n[2] - 40};     /* the second bone's mesh sits 40 further back */
+    gun_src(m, o);
+}
+static void vincent_weapon(int slot) {
+    (void)slot;
+    const uint32_t s = at;
+    u32(2), u32(0), u32(0);
+    u16(0), u16(40), u32(0);                            /* bone 0: the root, 40 long */
+    u16(1), u16(0), u32(0);                             /* bone 1: on bone 0 */
+    put32(s + 12 + 4, at - s);
+    const double blo[3] = {-12, -70, -420}, bhi[3] = {12, -40, 30};          /* the barrel, above the hand */
+    const double slo[3] = {12, -66, -410}, shi[3] = {40, -60, -380};        /* a sight on its left, at the muzzle */
+    const double clo[3] = {-40, -66, 0}, chi[3] = {-12, -60, 30};            /* a catch on its right, at the back */
+    box(blo, bhi, gun_src), box(slo, shi, gun_src), box(clo, chi, gun_src);
+    mesh_of_boxes();
+    put32(s + 20 + 4, at - s);
+    const double hlo[3] = {-10, 0, -20}, hhi[3] = {10, 80, 20};             /* the handle, through the hand */
+    box(hlo, hhi, gun_src_handle);
+    mesh_of_boxes();
+}
+
+/* A file as literal-only LZS, then a made-up disc of ENEMY6/<name>.LZS files */
+static uint32_t lzs_literal(const uint8_t *in, uint32_t size, uint8_t *out) {
+    uint32_t o = 4;
+    for (uint32_t i = 0; i < size; i += 8) {
+        out[o++] = 0xff;
+        for (uint32_t k = i; k < i + 8 && k < size; k++) out[o++] = in[k];
+    }
+    out[0] = (uint8_t)(o - 4), out[1] = (uint8_t)((o - 4) >> 8), out[2] = (uint8_t)((o - 4) >> 16), out[3] = 0;
+    return o;
+}
+
+static void iso_record(uint8_t *d, uint32_t pos, const char *name, unsigned len, unsigned extent, unsigned size, int dir) {
+    unsigned record = 33 + len + !(len % 2);
+    d[pos] = (uint8_t)record;
+    for (int i = 0; i < 4; i++) d[pos + 2 + (uint32_t)i] = (uint8_t)(extent >> 8 * i), d[pos + 10 + (uint32_t)i] = (uint8_t)(size >> 8 * i);
+    d[pos + 25] = dir ? 2 : 0;
+    d[pos + 32] = (uint8_t)len;
+    memcpy(d + pos + 33, name, len);
+}
+
+static double body_height_of_fixture(void) {
+    PeImpModel m;
+    char why[200];
+    s_weapons = 0;
+    assert(!ff7_battle_parse(buf, battle_fixture(0), &m, why, sizeof why));
+    int32_t lo = 0, hi = 0;
+    for (uint32_t b = 0; b < m.bones; b++) {
+        if (!b || m.pos[b][1] < lo) lo = m.pos[b][1];
+        if (!b || m.pos[b][1] > hi) hi = m.pos[b][1];
+    }
+    pe_imp_model_free(&m);
+    return hi - lo;
+}
+
+static void range_of(const PeImpModel *m, int lo[3], int hi[3]) {
+    for (int c = 0; c < 3; c++) lo[c] = 32767, hi[c] = -32768;
+    for (uint32_t i = 0; i < m->part[0].tris + m->part[0].quads; i++) {
+        const int quad = i >= m->part[0].tris;
+        const PeImpFace *f = quad ? &m->part[0].quad[i - m->part[0].tris] : &m->part[0].tri[i];
+        for (int j = 0; j < 3 + quad; j++)
+            for (int c = 0; c < 3; c++) {
+                if (f->v[j][c] < lo[c]) lo[c] = f->v[j][c];
+                if (f->v[j][c] > hi[c]) hi[c] = f->v[j][c];
+            }
+    }
+}
+
+static void test_weapons(void) {
+    const char *dir = "pe-ff7-model-test/weapons", *root = "pe-ff7-model-test/weapons/store", *image = "pe-ff7-model-test/weapons/ff7.iso";
+    const double s = 3.0 * FF7_WEAPON_HEIGHT / body_height_of_fixture();
+    char why[200] = "";
+    enum { S = 2048, SECTORS = 80 };
+    uint8_t *iso = calloc(SECTORS, S), *lzs = malloc(1 << 17);
+    assert(iso && lzs);
+    /* each file read directly first */
+    static const struct { const char *name; int weapons; void (*w)(int); } files[2] = {
+        {"CLOUD.LZS;1", 4, cloud_weapon}, {"VINSENT.LZS;1", 1, vincent_weapon}};
+    uint32_t sector = 20, entry = 19 * S;
+    memcpy(iso + 16 * S, "\1CD001\1", 7);
+    memcpy(iso + 17 * S, "\377CD001\1", 7);
+    iso_record(iso, 16 * S + 156, "\0", 1, 18, S, 1);
+    iso_record(iso, 18 * S, "ENEMY6", 6, 19, S, 1);
+    for (int i = 0; i < 2; i++) {
+        s_weapons = files[i].weapons, s_weapon = files[i].w;
+        const uint32_t size = battle_fixture(0);
+        uint32_t first, count, where[16][2];
+        assert(!ff7_weapon_slots(buf, size, &first, &count, where) && first == 4 && count == (uint32_t)files[i].weapons);
+        PeImpModel m;
+        int rc = ff7_weapon_mesh(buf + where[0][0], where[0][1] - where[0][0], s, i == 0, &m, why, sizeof why);
+        if (rc) fprintf(stderr, "weapon %d: %s\n", i, why);
+        assert(!rc && m.bones == 1 && m.parts == 1 && m.parent[0] == -1 && faces_of(&m, 1) == (i ? 24u : 6u));
+        printf("  weapon %d: faces out %.2f\n", i, faces_out(&m));
+        assert(faces_out(&m) > 0.2);              /* turned, never mirrored: a mirror would turn every face inward */
+        int lo[3], hi[3];
+        range_of(&m, lo, hi);
+        printf("  weapon %d: x %d..%d, y %d..%d, z %d..%d (scale %.2f)\n", i, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], s);
+        if (i == 0) {   /* the sword: tip ahead (-z) at 500, pommel behind at 60, gripped on its axis */
+            assert(abs(lo[2] - (int)lround(-500 * s)) <= 2 && abs(hi[2] - (int)lround(60 * s)) <= 2);
+            for (int c = 0; c < 2; c++) assert(abs(lo[c] + hi[c]) <= 2 && hi[c] <= (int)lround(30 * s) + 2);
+        } else {        /* the gun: as designed, its handle not tilting it */
+            static const double want_lo[3] = {-40, -70, -420}, want_hi[3] = {40, 80, 30};
+            const double slack = 2;
+            for (int c = 0; c < 3; c++)
+                assert(fabs(lo[c] - want_lo[c] * s) <= slack && fabs(hi[c] - want_hi[c] * s) <= slack);
+        }
+        pe_imp_model_free(&m);
+        if (i == 0) {   /* the repeated slot is skipped by the reader; the faceless one is no weapon */
+            assert(where[1][1] - where[1][0] == where[0][1] - where[0][0] && !memcmp(buf + where[1][0], buf + where[0][0], where[0][1] - where[0][0]));
+            assert(ff7_weapon_mesh(buf + where[2][0], where[2][1] - where[2][0], s, 1, &m, why, sizeof why) == -2);
+            for (uint32_t cut = 0; cut < where[3][1] - where[3][0]; cut += 3) {
+                if (!ff7_weapon_mesh(buf + where[3][0], cut, s, 1, &m, why, sizeof why)) pe_imp_model_free(&m);
+            }
+        } else {
+            for (uint32_t cut = 0; cut < where[0][1] - where[0][0]; cut += 3)
+                if (!ff7_weapon_mesh(buf + where[0][0], cut, s, 0, &m, why, sizeof why)) pe_imp_model_free(&m);
+        }
+        const uint32_t packed = lzs_literal(buf, size, lzs), sectors = (packed + S - 1) / S;
+        assert(sector + sectors <= SECTORS);
+        memcpy(iso + sector * S, lzs, packed);
+        const unsigned len = (unsigned)strlen(files[i].name);
+        iso_record(iso, entry, files[i].name, len, sector, packed, 0);
+        entry += iso[entry];
+        sector += sectors;
+    }
+    s_weapons = 0;
+    assert(!pe_imp_mkdirs(dir));
+    FILE *f = fopen(image, "wb");
+    assert(f && fwrite(iso, S, sector, f) == sector && !fclose(f));
+    free(iso), free(lzs);
+    /* the disc scanned: the people and their weapons, by slot */
+    pe_imp_registry_reset();
+    assert(!pe_imp_add_game("ff7", "Final Fantasy VII", "Final Fantasy VII"));
+    assert(!pe_imp_add_reader(&g_ff7_battle_ps1) && !pe_imp_add_reader(&g_ff7_weapon_ps1));
+    assert(!pe_imp_add_weapons(&g_ff7_weapon_source));
+    PeImpScan sc;
+    int rc = pe_imp_scan(root, image, "ff7", &sc);
+    if (rc || sc.refused) fprintf(stderr, "weapons scan: %d refused, %s\n", sc.refused, sc.last_error);
+    assert(!rc && !sc.refused);
+    PeImpAsset *a;
+    const int n = pe_imp_catalog_assets(root, "ff7", &a);
+    static const char *want[] = {"ff7:weapon/cloud/01", "ff7:weapon/cloud/04", "ff7:weapon/vincent/01"};
+    int weapons = 0, found = 0;
+    for (int i = 0; i < n; i++) {
+        if (!strstr(a[i].id, ":weapon/")) continue;
+        weapons++;
+        for (size_t k = 0; k < sizeof want / sizeof *want; k++)
+            if (!strcmp(a[i].id, want[k])) found++, assert(strchr(a[i].name, '(') && strstr(a[i].tags, "weapon"));
+        printf("  %s: %s\n", a[i].id, a[i].name);
+    }
+    free(a);
+    assert(weapons == 3 && found == 3);
+    /* described as their owner's kind; the rest isn't a weapon */
+    PeImpWeaponInfo info;
+    memset(&info, 0, sizeof info), info.part = -1, info.hands = 1;
+    assert(!pe_imp_weapon_info("ff7:weapon/cloud/04", &info) && info.uses == PE_IMP_WEAPON_MELEE &&
+           info.traits == PE_IMP_WEAPON_GRIPPED && info.owner_height == (int32_t)FF7_WEAPON_HEIGHT);
+    assert(!pe_imp_weapon_info("ff7:weapon/vincent/01", &info) && info.uses == PE_IMP_WEAPON_GUN);
+    assert(!pe_imp_weapon_info("ff7:weapon/barret/02", &info) && (info.traits & PE_IMP_WEAPON_WORN));
+    assert(!pe_imp_weapon_info("ff7:weapon/tifa/16", &info) && (info.traits & PE_IMP_WEAPON_WORN));
+    assert(pe_imp_weapon_info("ff7:weapon/cloud/17", &info) && pe_imp_weapon_info("ff7:weapon/cloud", &info) &&
+           pe_imp_weapon_info("ff7:weapon/red/01", &info) && pe_imp_weapon_info("ff7:battle/cloud", &info));
+    /* fitted as a prop: its colours baked */
+    for (size_t k = 0; k < sizeof want / sizeof *want; k++) {
+        PeImpModel m;
+        PeImpFitInfo fi;
+        rc = pe_imp_fit(root, want[k], PE_IMP_USE_PROP, &m, &fi, why, sizeof why);
+        if (rc) fprintf(stderr, "%s: %s\n", want[k], why);
+        assert(!rc && !pe_imp_model_has_colour(&m) && fi.baked_colour > 0);
+        pe_imp_model_free(&m);
+    }
+}
+
 static void disc(const char *cue) {
     const char *store = "pe-ff7-model-test/store";
     pe_imp_registry_reset();
@@ -493,6 +738,7 @@ int main(void) {
     test_battle_tim();
     test_battle_stance();
     test_field();
+    test_weapons();
     const char *cue = getenv("PE_TEST_FF7_DISC");
     if (cue && *cue) disc(cue);
     else printf("PE_TEST_FF7_DISC not set: disc part skipped\n");

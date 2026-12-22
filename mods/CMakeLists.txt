@@ -80,6 +80,8 @@ set(pe_import_core_sources
     import/core/pe_imp_akao.c       # Square's AKAO sequences (FF7) played as PCM
     import/core/pe_imp_guess.c      # an enemy profile guessed from a model's moves; profile.json
     import/core/pe_imp_registry.c   # readers, file patterns, naming tables
+    import/core/pe_imp_weapon.c     # weapon sources: what each game's weapons are, in one form
+    import/core/pe_imp_weapon_take.c # a weapon out of the hand it is modelled in
     import/core/pe_imp_store.c      # the extract-once store and the catalog
     import/core/pe_imp_packs.c)     # packs in the format the Wardrobe loads
 # The importer's PE1 targets: Parasite Eve's own formats, outside the game-neutral core. PE2 adds
@@ -781,7 +783,7 @@ if(BUILD_TESTING)
     # The FF8 battle character reader on a made-up .DAT; PE_TEST_FF8_DISC adds all 17 party models,
     # and with PE_TEST_DISC builds them as PE1 Wardrobe costumes.
     pe_feature_test(ff8 ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff8_test.c ${pe_import_sources}
-        pe_src_ff8/pe_src_ff8_model.c pe_wardrobe/adapters/pe1/pe1_fit_check.c
+        pe_src_ff8/pe_src_ff8_model.c pe_src_ff8/pe_src_ff8_weapon.c pe_wardrobe/adapters/pe1/pe1_fit_check.c
         ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-ff8 PRIVATE import/core pe_src_ff8 pe_wardrobe)
     target_compile_definitions(test-mod-ff8 PRIVATE PE_FF8_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
@@ -796,12 +798,13 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-xa PRIVATE import/core pe_src_dc1)
     # AKAO (FF7) playback on made-up songs; PE_TEST_FF7_DISC adds FF7 CD1's music.
     pe_feature_test(akao ${PROJECT_SOURCE_DIR}/tests/pe_mod_akao_test.c ${pe_import_sources}
-        pe_src_ff7/pe_src_ff7.c pe_src_ff7/world/pe_src_ff7_world.c pe_src_ff7/world/pe_src_ff7_instruments.c pe_src_ff7/world/pe_src_ff7_music.c pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c)
+        pe_src_ff7/pe_src_ff7.c pe_src_ff7/world/pe_src_ff7_world.c pe_src_ff7/world/pe_src_ff7_instruments.c pe_src_ff7/world/pe_src_ff7_music.c pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c
+        pe_src_ff7/pe_src_ff7_weapon.c)
     target_include_directories(test-mod-akao PRIVATE import/core pe_src_ff7)
-    # FF7's people (battle and field models) and colour faces on made-up models; PE_TEST_FF7_DISC
-    # reads Cloud's from disc 1, and with PE_TEST_DISC builds them as costumes.
+    # FF7's people (battle and field models), their weapons and colour faces on made-up models;
+    # PE_TEST_FF7_DISC reads Cloud's from disc 1, and with PE_TEST_DISC builds them as costumes.
     pe_feature_test(ff7-model ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff7_model_test.c ${pe_import_sources}
-        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/world/pe_src_ff7_music.c
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/pe_src_ff7_weapon.c pe_src_ff7/world/pe_src_ff7_music.c
         ${pe_skin_packer_sources} pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-ff7-model PRIVATE import/core pe_src_ff7)
     target_compile_definitions(test-mod-ff7-model PRIVATE PE_FF7_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
@@ -826,15 +829,38 @@ if(BUILD_TESTING)
     pe_feature_test(fit ${PROJECT_SOURCE_DIR}/tests/pe_mod_fit_test.c ${pe_import_core_sources})
     target_include_directories(test-mod-fit PRIVATE import/core)
     # The Wardrobe's weapons on view: imported models as viewer models (made-up), and with
-    # PE_TEST_DISC / PE_TEST_RE1/2/3_DISC Aya's held gun and the RE games' weapons, listed by name and
+    # PE_TEST_DISC / PE_TEST_RE1/2/3_DISC / PE_TEST_FF8_DISC Aya's held gun and those games' weapons, listed by name and
     # drawn as the screen draws them (PE_TEST_WEAPONS_ALL: every one).
     pe_feature_test(weapon-view ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_view_test.c ${pe_import_core_sources}
-        host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/adapters/pe1/pe1_weapons.c
+        host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/pe_weapon_list.c pe_wardrobe/adapters/pe1/pe1_weapons.c
+        pe_src_ff8/pe_src_ff8_model.c pe_src_ff8/pe_src_ff8_weapon.c
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/pe_src_ff7_weapon.c
         pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
         pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
-    target_include_directories(test-mod-weapon-view PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_wardrobe)
+    target_include_directories(test-mod-weapon-view PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_src_ff7 pe_src_ff8 pe_wardrobe)
     set_tests_properties(mod-weapon-view PROPERTIES TIMEOUT 600 ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+    # How Aya holds them (made-up, and a made-up FF7 weapon); with PE_TEST_FF8_DISC that game's looks, and
+    # with PE_TEST_DISC too a picture of each in her hand beside her own weapons (weapon-hold.ppm). The
+    # test includes host/pe_model*.c.
+    pe_feature_test(weapon-hold ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_hold_test.c ${pe_import_core_sources}
+        host/pe_model_imp.c pe_wardrobe/adapters/pe1/pe1_weapon_fit.c pe_wardrobe/adapters/pe1/pe1_weapon_pack.c
+        pe_wardrobe/adapters/pe1/pe1_bodies.c
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_lzs.c pe_src_ff7/pe_src_ff7_weapon.c
+        pe_src_ff8/pe_src_ff8_model.c pe_src_ff8/pe_src_ff8_weapon.c
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+    target_include_directories(test-mod-weapon-hold PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_src_ff7 pe_src_ff8 pe_wardrobe)
+    set_tests_properties(mod-weapon-hold PROPERTIES TIMEOUT 600 ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+    # A look in her hand: when it goes on and comes off, with the game, imports and texture manager faked.
+    pe_feature_test(weapon-worn ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_worn_test.c pe_wardrobe/pe_weapon_look.c
+        pe_wardrobe/adapters/pe1/pe1_weapon_worn.c pe_wardrobe/adapters/pe1/pe1_weapon_fit.c pe_wardrobe/adapters/pe1/pe1_weapon_pack.c
+        pe_wardrobe/adapters/pe1/pe1_bodies.c)
+    target_include_directories(test-mod-weapon-worn PRIVATE import/core pe_wardrobe)
+    # The names of the parts of Aya's bodies, against the models on the disc.
+    pe_feature_test(aya-bodies ${PROJECT_SOURCE_DIR}/tests/pe_mod_aya_bodies_test.c pe_wardrobe/adapters/pe1/pe1_bodies.c ${pe_import_sources})
+    target_include_directories(test-mod-aya-bodies PRIVATE import/core import/targets/pe1 pe_wardrobe)
     # Model audit (not pass/fail): every Model on PE_TEST_RE1/2/3_DISC checked and measured into a CSV
     # (PE_AUDIT_OUT), to plan the model clean-up layer. Run by hand: build test-mod-model-audit, run it.
     pe_feature_test(model-audit ${PROJECT_SOURCE_DIR}/tests/pe_model_audit.c ${pe_import_sources}
@@ -988,6 +1014,7 @@ if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(skin-bounds ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_bounds_test.c)
     pe_feature_test(skin-texture ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_texture_test.c)
     pe_feature_test(wardrobe-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_menu_test.c)
+    target_include_directories(test-mod-wardrobe-menu PRIVATE import/core)
     # Match the standalone fixture: eliminate unused native inline helpers.
     target_compile_options(test-mod-wardrobe-menu PRIVATE $<IF:$<BOOL:${MSVC}>,/O1,-O1>)
     pe_feature_test(packs ${PROJECT_SOURCE_DIR}/tests/pe_mod_packs_test.c pe_wardrobe/pe_packs.c pe_wardrobe/pe_wardrobe_game.c)

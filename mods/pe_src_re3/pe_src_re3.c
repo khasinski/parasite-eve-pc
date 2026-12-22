@@ -29,7 +29,7 @@ static int init(void) {
     for (unsigned i = 0; i < sizeof k_autos / sizeof k_autos[0]; i++) pe_imp_add_auto(&k_autos[i]);
     if (pe_imp_add_game("re3", "Resident Evil 3", "Resident Evil") || pe_imp_add_reader(&g_re3_pld_ps1) ||
         pe_imp_set_naming("re3", g_re3_naming) || pe_imp_add_rig("re3", "player/", &g_re3_human_rig) ||
-        pe_imp_add_reader(&g_re3_emd_pc) || pe_imp_add_reader(&g_re3_emd_ps1) || pe_imp_add_reader(&g_re3_player_moves_ps1) || pe_imp_add_reader(&g_re3_weapons_ps1) ||
+        pe_imp_add_reader(&g_re3_emd_pc) || pe_imp_add_reader(&g_re3_emd_ps1) || pe_imp_add_reader(&g_re3_player_moves_ps1) || pe_imp_add_reader(&g_re3_weapons_ps1) || pe_imp_add_weapons(&g_re3_weapon_source) ||
         pe_imp_set_enemy_frame("re3", PE_RE_ENEMY_YAW, PE_RE_PERSON)) {
         pe_mod_log("pe_src_re3", "readers refused by the importer");
         return 1;
