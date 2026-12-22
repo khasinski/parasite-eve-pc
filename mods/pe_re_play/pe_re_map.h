@@ -15,7 +15,8 @@
 
 /* One cut of the page, w x h at (u, v), put at (x, y) of the 320 x 240 screen in palette `pal` of the
  * record's PALS. */
-typedef struct { uint8_t u, v, w, h, pal, now, left; int16_t x, y; } PeReMapPiece;   /* left: items were left there */
+typedef struct { uint8_t u, v, w, h, pal, now, left, key; int16_t x, y; } PeReMapPiece;   /* left: items were left
+                                                * there; key: a locked door's mark, the item it was found to need */
 
 typedef struct {
     uint8_t on;                                /* a map to draw */
@@ -35,6 +36,11 @@ unsigned pe_re_map_room(unsigned page, unsigned room);
  * game has no map table or no such page. */
 int pe_re_map_view(const PeReSession *s, int page, PeReMapView *out);
 
+/* The player was told door lock `lock_id` needs `item`: its mark on the map names it from now on. RE-Play's own,
+ * kept in the upper half of Key_flg's group (31), 64 bits in the game: four for each mark. Nothing for a
+ * lock without a mark, or before the marks are imported. */
+void pe_re_map_learn_key(PeReSession *s, unsigned lock_id, unsigned item);
+
 /* The picture of a view, kept until another is asked for: RGBA, cut to what it shows. */
 typedef struct {
     int looked;                                /* the records were looked for */
@@ -43,7 +49,7 @@ typedef struct {
     unsigned marks_w, marks_h;
     PeReMapView view;
     uint8_t *rgba;
-    int w, h;
+    int w, h, x0, y0;                          /* its size, and where its corner is on the 320 x 240 screen */
 } PeReMapArt;
 
 int pe_re_map_art_there(const char *store);    /* the map's pictures are imported */

@@ -115,6 +115,8 @@ typedef struct PeReUiFrame {
     char icons[32];                /* the imported pictures record rows' icons are in; empty: none */
     PeReUiRow rows[PE_RE_MENU_ROWS_MAX];
     int row_count;
+    struct { char name[40]; int16_t x, y; } map_key[PE_IMP_EXE_MAP_LOCKS];   /* keys to name beside their doors' 8 x 8 marks */
+    int map_keys;
     PeReMapView map;               /* on: draw this instead of the rows, which stay for hosts that can't */
 } PeReUiFrame;
 
@@ -132,6 +134,7 @@ typedef struct {
     uint8_t has_native_menu;       /* 1 if host supports open_native_menu handoff (Phase E) */
     uint8_t map_pictures;          /* 1 if the host draws frames and the game's maps are imported */
     uint8_t items_left;            /* 1 to show on the map which rooms had items left */
+    uint8_t map_keys;              /* 1 to name on the map the keys that locked doors were found to need */
 } PeReMenuHostInfo;
 
 typedef struct {

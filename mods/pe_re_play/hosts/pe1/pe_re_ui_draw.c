@@ -189,14 +189,50 @@ static void render_item_box(PeSurface *s, const PeReUiFrame *f, int pw, int ph, 
 }
 
 /* The map as large as fits, in the middle, on black as the game has it, and under it where another floor is. */
-static void draw_map(PeSurface *s, const PeReUiFrame *f, const uint8_t *map, int mw, int mh, float x, float y,
+typedef struct { float x, y, w, h; } Box;
+
+/* The keys' names beside their doors, each where it covers no other name and no mark if there is such a place. */
+static void draw_map_keys(PeSurface *s, const PeReUiFrame *f, const PeReMapArt *art, float ox, float oy, float fit, Box in, float sc) {
+    const float em = 9.5f * sc, h = 13.0f * sc, side = 8.0f * fit, gap = 2.0f * sc;
+    Box used[2 * PE_IMP_EXE_MAP_LOCKS];
+    int n = 0;
+    for (int i = 0; i < f->map.count && n < PE_IMP_EXE_MAP_LOCKS; i++)
+        if (f->map.piece[i].v == 0xF8)                   /* the marks' line of the sheet */
+            used[n++] = (Box){ox + (float)(f->map.piece[i].x - art->x0) * fit, oy + (float)(f->map.piece[i].y - art->y0) * fit, side * 0.75f, side * 0.75f};
+    for (int k = 0; k < f->map_keys; k++) {
+        const float mx = ox + (float)(f->map_key[k].x - art->x0) * fit, my = oy + (float)(f->map_key[k].y - art->y0) * fit;
+        const float w = pe_ui_text_width(f->map_key[k].name, em) + 6.0f * sc, mid = my + (side * 0.75f - h) * 0.5f;
+        const Box at[6] = {{mx + side + gap, mid, w, h}, {mx - w - gap, mid, w, h},
+                           {mx + (side - w) * 0.5f, my + side + gap, w, h}, {mx + (side - w) * 0.5f, my - h - gap, w, h},
+                           {mx + side + gap, my + side + gap, w, h}, {mx - w - gap, my + side + gap, w, h}};
+        int best = -1;
+        for (int c = 0; c < 6; c++) {
+            const Box b = at[c];
+            if (b.x < in.x || b.y < in.y || b.x + b.w > in.x + in.w || b.y + b.h > in.y + in.h) continue;
+            int hit = 0;
+            for (int u = 0; u < n; u++)
+                hit |= b.x < used[u].x + used[u].w && used[u].x < b.x + b.w && b.y < used[u].y + used[u].h && used[u].y < b.y + b.h;
+            if (best < 0 || !hit) best = c;
+            if (!hit) break;
+        }
+        if (best < 0) continue;
+        const Box b = at[best];
+        used[n++] = b;
+        pe_ui_fill_round_rect(s, b.x, b.y, b.w, b.h, 2.0f * sc, (PeColor){0.0f, 0.0f, 0.0f, 0.8f});
+        pe_ui_draw_text(s, b.x + 3.0f * sc, b.y + h * 0.75f, em, f->map_key[k].name, pe_ui_text, PE_ALIGN_LEFT);
+    }
+}
+
+static void draw_map(PeSurface *s, const PeReUiFrame *f, const PeReMapArt *art, const uint8_t *map, int mw, int mh, float x, float y,
                      float w, float h, float sc) {
     pe_ui_fill_round_rect(s, x, y, w, h, 5.0f * sc, (PeColor){0.0f, 0.0f, 0.0f, 1.0f});
     const float em = 11.5f * sc, whole = h;
     if (f->map.up || f->map.down) h -= 18.0f * sc;       /* a line under the map for the floors */
     const float fit = fminf((w - 16.0f * sc) / (float)mw, (h - 12.0f * sc) / (float)mh);
     const float dw = floorf((float)mw * fit), dh = floorf((float)mh * fit);
-    pe_ui_draw_image(s, floorf(x + (w - dw) * 0.5f), floorf(y + (h - dh) * 0.5f), dw, dh, map, mw, mh);
+    const float ox = floorf(x + (w - dw) * 0.5f), oy = floorf(y + (h - dh) * 0.5f);
+    pe_ui_draw_image(s, ox, oy, dw, dh, map, mw, mh);
+    draw_map_keys(s, f, art, ox, oy, fit, (Box){x, y, w, h}, sc);
     const float line = y + whole - 7.0f * sc;
     if (f->map.up) pe_ui_draw_text(s, x + 10.0f * sc, line, em, "Up: the floor above", pe_ui_accent, PE_ALIGN_LEFT);
     if (f->map.down) pe_ui_draw_text(s, x + w - 10.0f * sc, line, em, "Down: the floor below", pe_ui_accent, PE_ALIGN_RIGHT);
@@ -265,7 +301,7 @@ static void render_single_pane(PeSurface *s, const PeReUiFrame *f, int pw, int p
     }
     int mw = 0, mh = 0;
     const uint8_t *map = f->map.on && d->map ? pe_re_map_art(d->map, d->store, &f->map, &mw, &mh) : NULL;
-    if (map) draw_map(s, f, map, mw, mh, pad, list_y, (float)pw - 2.0f * pad, list_h, sc);
+    if (map) draw_map(s, f, d->map, map, mw, mh, pad, list_y, (float)pw - 2.0f * pad, list_h, sc);
     for (int v = 0; !map && v < visible && scroll + v < f->row_count; v++) {
         const int idx = scroll + v;
         draw_row(s, f, &f->rows[idx], d, cells, pad, list_y + (float)v * row_h,

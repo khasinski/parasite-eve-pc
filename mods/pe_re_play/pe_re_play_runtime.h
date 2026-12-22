@@ -45,6 +45,7 @@ typedef struct PeRePlayControls {
     int *door_skip;                    /* doors cut straight to the next room: 1, or play as the game does */
     int *tank;                         /* walk by the source game's tank controls: 1, or the host's own */
     int *items_left;                   /* say when a room still has items, and show it on the map: 1, or not */
+    int *map_keys;                     /* name on the map the keys locked doors were found to need: 1, or not */
     int *melee_look;                   /* show the source game's melee weapon (RE2's knife) in the hand: 1, or keep the host's */
     int *tuning_preset;                /* active combat tuning preset (pe_re_tuning.h) */
     unsigned (*tuning_preset_count)(void);

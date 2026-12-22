@@ -34,6 +34,8 @@ static int init(void)
                             controls->tank, NULL);
     pe_menu_register_toggle(0, "Items left", "Say when the room still has an item to pick up, and show rooms with items left in orange on the map.",
                             controls->items_left, NULL);
+    pe_menu_register_toggle(0, "Keys on the map", "Once a locked door has told you which key it needs, name that key beside the door on the map.",
+                            controls->map_keys, NULL);
     pe_menu_register_int(0, "Aya's size", "Percent of an RE person's height (100: as tall as Leon).", controls->size, 50, 200, 5);
     pe_menu_register_action(0, "Title menu", "Choose a new scenario or continue the current save.", open_title);
     pe_menu_register_action(0, "Start", "Starts in the game's first room. Walk with the pad; Cross in a doorway goes through.", controls->start);

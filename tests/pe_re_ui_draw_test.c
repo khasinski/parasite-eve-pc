@@ -18,6 +18,7 @@
 #include "pe_re_inv.h"
 #include "pe_re_item_rules.h"
 #include "pe_re_menu.h"
+#include "pe_re_save.h"
 #include "pe_re_ui_draw.h"
 #include "pe_src_re2.h"
 #include "re_host.h"
@@ -206,6 +207,23 @@ static void test_map_rules(void) {
     CHECK(pe_re_map_view(&s, -1, &v) < 0);
 }
 
+/* Tries door `d`, made the room's only one, from where it stands. */
+static int take_through(PeReSession *s, const PeImpDoor *d) {
+    PeImpRoomLogic *room = s->logic;
+    PeImpDoor here = *d;
+    char why[80];
+    here.zone.sce = PE_RE_ZONE_DOOR;
+    here.zone.x[0] = here.zone.x[1] = 0, here.zone.x[2] = here.zone.x[3] = 1000;
+    here.zone.z[0] = here.zone.z[3] = 0, here.zone.z[1] = here.zone.z[2] = 1000;
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 1, 0, 0);
+    pe_imp_logic_add_door(b, &here, 1);
+    s->logic = pe_imp_logic_finish(b);
+    const PeReChange c = pe_re_session_step(s, NULL, 500, 500, 1, why, sizeof why);
+    free(s->logic);
+    s->logic = room;
+    return c == PE_RE_SAID;
+}
+
 /* "Items left": counted as the room has them, remembered for the map, said and shown only when it's on. */
 static void test_items_left(void) {
     static PeReSession s;
@@ -245,6 +263,42 @@ static void test_items_left(void) {
         for (int i = 0; i < f.map.count; i++) left += f.map.piece[i].left;
         CHECK(f.map.on && left == on && !!strstr(f.description, "(items left)") == on);
     }
+    /* a door that has said which key it needs is named, and only that one; both can be switched off */
+    memset(s.exe_tables.map_locks, 0xFF, sizeof s.exe_tables.map_locks);
+    static const uint8_t two[3][8] = {{4, 2, 0, 0, 50, 0, 60, 0}, {5, 2, 1, 0, 90, 0, 60, 0}, {5, 2, 1, 0, 92, 0, 60, 0}};
+    memcpy(s.exe_tables.map_locks, two, sizeof two);
+    s.exe_tables.have_map_locks = 1;
+    pe_re_flag_set(&s.progress.flags, 33, 2, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
+    CHECK(f.map.locks == 3 && !f.map_keys);
+    host.map_keys = 1;
+    pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
+    CHECK(f.map.locks == 3 && !f.map_keys);                              /* none tried yet */
+    {
+        const PeImpDoor far_side = {.lock_id = 0x84, .lock_type = PE_RE_LOCK_OTHER_SIDE, .zone = {.id = 9}};
+        const PeImpDoor spade = {.lock_id = 0x85, .lock_type = 0x59, .zone = {.id = 8}};
+        CHECK(take_through(&s, &far_side) && strstr(s.said, "other side"));
+        pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
+        CHECK(!f.map_keys);
+        CHECK(take_through(&s, &spade) && strstr(s.said, "It needs the"));
+    }
+    pe_re2_room_left_set(&s.progress.flags, here, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
+    CHECK(f.map_keys == 1 && f.map_key[0].x == 90 && f.map_key[0].y == 60 && strstr(s.said, f.map_key[0].name));   /* a wide door once */
+    {
+        static uint8_t kept[PE_RE_SAVE_SIZE];                            /* and it's in the save */
+        static PeReSaved back;
+        s.progress.flags.bits[PE_RE_FG_KEY][0] = 0;
+        pe_re_save_encode(&s, 1, kept);
+        CHECK(!pe_re_save_decode(kept, &back) && !memcmp(back.progress.flags.bits[PE_RE_FG_KEY], s.progress.flags.bits[PE_RE_FG_KEY], 16));
+    }
+    host.map_keys = 0;
+    pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
+    CHECK(!f.map_keys);
+    host.map_keys = 1;
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_KEY, 5, 1);
+    pe_re_menu_build_frame(&m, &inv, &s, pe_re_item_rules("re2"), &host, &f);
+    CHECK(!f.map_keys && f.map.locks == 1);                              /* unlocked: mark and name gone */
     /* the line under the map at its longest fits the panel (480 wide, 16 at each side, 11.5 text) */
     s.exe_tables.map_locks[0][0] = 4, s.exe_tables.map_locks[0][1] = 2;
     s.exe_tables.have_map_locks = 1;
@@ -319,6 +373,7 @@ static void test_disc_maps(const char *store, const PeReItemRules *rules) {
     CHECK(pe_re_map_art_there(store) && !pe_re_map_art_there("no-such-store"));
     memset(&s, 0, sizeof s);
     s.game = pe_re_game_named("re2"), s.store = store;
+    CHECK(!pe_imp_catalog_itemtable(store, "re2:items/all", &s.items, NULL, 0));
     CHECK(pe_re_session_exe_tables(&s) && s.exe_tables.have_map && s.exe_tables.have_map_locks);
     memset(s.progress.flags.bits[PE_RE_FG_MAP], 0xFF, 32);
     int locks = 0;
@@ -350,6 +405,15 @@ static void test_disc_maps(const char *store, const PeReItemRules *rules) {
     pe_re_menu_build_frame(&m, &inv, &s, rules, &host, &f);
     CHECK(f.map.on && f.map.arrow && f.map.up == 3 && f.map.locks == 6 && strstr(f.description, "locked"));
     for (int i = 0; i < f.map.count; i++) f.map.piece[i].left = f.map.piece[i].pal == 0x1F5 - 0x1EA && i > 8;   /* some with items left */
+    /* every mark of the floor with its key known */
+    static const uint8_t needs[][2] = {{4, 0x5B}, {5, 0x59}, {8, 0x5A}, {12, 0x5C}, {13, 0x5A}, {19, 0x5C},
+                                       {9, 0x59}, {14, 0x5C}, {22, 0x5F}, {24, 0x62}, {21, 0x61}, {23, 0x61}};
+    PeReMenuHostInfo named = host;
+    named.map_keys = 1;
+    for (size_t i = 0; i < sizeof needs / sizeof *needs; i++) pe_re_map_learn_key(&s, needs[i][0] | 0x80, needs[i][1]);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &named, &f);
+    CHECK(f.map_keys == 6);
+    for (int i = 0; i < f.map_keys; i++) CHECK(strstr(f.map_key[i].name, "Key") != NULL);
     PeReUiDraw d = {.store = store, .icons = &icons, .map = &art, .life = 45, .life_max = 60};
     for (int small = 0; small < 2; small++) {
         const float sc = small ? 0.62f : 1.5f;
@@ -358,6 +422,21 @@ static void test_disc_maps(const char *store, const PeReItemRules *rules) {
         pe_re_ui_draw(&pic, &f, pw, ph, sc, &d);
         CHECK(count_near(&pic, 107, 8, 8) > 200);                        /* her room, red */
         keep(&pic, small ? "maptab-small" : "maptab-large");
+    }
+    /* the other floors that have locked doors */
+    static const uint8_t floors[][2] = {{3, 1}, {5, 1}, {13, 1}, {16, 2}, {17, 1}};
+    static PeReUiFrame other;
+    for (size_t i = 0; i < sizeof floors / sizeof *floors; i++) {
+        pe_re_flag_set(&s.progress.flags, 33, floors[i][0], 1);
+        pe_re_flag_set(&s.progress.flags, PE_RE_FG_STATUS, 1, floors[i][0] == 16);
+        m.stack[m.depth - 1].map_page = (uint8_t)(floors[i][0] + 1);
+        pe_re_menu_build_frame(&m, &inv, &s, rules, &named, &other);
+        CHECK(other.map.page == floors[i][0] && other.map_keys == floors[i][1]);
+        CHECK(pe_ui_surface_begin(&pic, 720, 570));
+        pe_re_ui_draw(&pic, &other, 720, 570, 1.5f, &d);
+        char name[24];
+        snprintf(name, sizeof name, "keys-%02d", floors[i][0]);
+        keep(&pic, name);
     }
     size_t held = 0;
     for (int open = 0; open < 50; open++) {
@@ -369,6 +448,7 @@ static void test_disc_maps(const char *store, const PeReItemRules *rules) {
     pe_re_map_art_clear(&art);
     pe_re_pics_clear(&icons);
     pe_ui_surface_free(&pic);
+    free(s.items);
     printf("ok: all 20 map pages draw from the disc\n");
 }
 
