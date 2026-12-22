@@ -209,6 +209,7 @@ int Scene_LoadFieldBg(void)
                 }
                 image = Asset_FindTable08ByU32Key(blob, 0xABADC06C);
                 while (image->length != 0) {
+                    (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &image->rect);
                     LoadImage(&image->rect, image->pixels);
                     image = (FieldBgImageRecord *)(&image->length + (image->length >> 2));
                 }

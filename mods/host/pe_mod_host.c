@@ -24,6 +24,7 @@
 #include "pe_present.h"
 #include "pe_preview_graphics.h"
 #include "pe_tex_host_pe1.h"
+#include "pe_vram_host_pe1.h"
 #include "pe_registry.h"
 #include "pe_save.h"
 #include "pe_save_dispatch.h"
@@ -84,6 +85,7 @@ const PeModBackend *pe_mod_backend(void) {
 void pe_mods_shutdown_now(void) {
     pe_mod_core_shutdown();
     pe_tex_host_pe1_shutdown();
+    pe_vram_host_pe1_shutdown();
 }
 
 static void pe_host_start(const PeHookInit *init) {
@@ -114,6 +116,7 @@ static void pe_host_start(const PeHookInit *init) {
     pe_service_publish("economy_shop",1,&g_pe_economy_shop_api,NULL);
     pe_service_publish("economy_policy",1,&g_pe_economy_policy_api,NULL);
     pe_tex_host_pe1_install();
+    pe_vram_host_pe1_install();
     s_save_committed_event = pe_event_id(PE_EVENT_SAVE_COMMITTED);
     pe_save_committed_listener = pe_announce_save_committed;
     pe_mod_core_start_mods(g_pe_mods);
@@ -237,6 +240,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_EX_POST_RESET] = "ex post reset",
         [PE_HOOK_MOVE_RESOLVED] = "move resolved",
         [PE_HOOK_ENEMY_AI_DECISION] = "enemy ai decision",
+        [PE_HOOK_VRAM_UPLOAD] = "vram upload",
     };
     return id >= 0 && id < PE_HOOK_COUNT && names[id] ? names[id] : "?";
 }

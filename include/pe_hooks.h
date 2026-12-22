@@ -136,6 +136,9 @@ typedef enum PeHookId {
                           * that never got to its first frame has one too */
     PE_HOOK_PLAYER_DEFEAT, /* NULL, after revival checks. Consume to defer cleanup one frame. */
     PE_HOOK_WEAPON_FIRED, /* NULL, a live round was fired. */
+    PE_HOOK_VRAM_UPLOAD, /* const RECT *: the game is about to put an image at this place in its texture
+                          * memory by a path other than Asset_LoadTimImage (which has PE_HOOK_TIM_UPLOAD);
+                          * read-only; appended, previous hook IDs unchanged */
     PE_HOOK_COUNT
 } PeHookId;
 

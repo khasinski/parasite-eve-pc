@@ -66,7 +66,7 @@ Close the open exit checks in [RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md).
       pages `(320,0,192,256)`, and FieldFX pages `(832,256,192,256)`.
       (2026-12-15: no longer needed. Packs moved to the shared texture memory's extra
       pages, and that code is gone.)
-- [ ] Check Aya passing behind a foreground object in battle.
+- [ ] Check Aya passing behind a foreground object in battle. (T0-7: shared depth rule and `mod-re-depth` added; the look itself is a disc row in `RE_PLAY_PLAYTEST.md`.)
 
 ## 3. Scripted enemies and bosses to match retail
 

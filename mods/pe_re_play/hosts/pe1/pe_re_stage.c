@@ -19,6 +19,7 @@
 #include "../../pe_re_card.h"
 #include "../../pe_re_scene_object.h"
 #include "pe_re_box.h"
+#include "pe_re_depth_pe1.h"
 
 #include "pe_imp.h"
 #include "pe_imp_mdec.h"
@@ -47,6 +48,7 @@
 #include "pe_model.h"
 #include "pe_model_view.h"
 #include "pe_tex_api.h"
+#include "pe_vram_api.h"
 
 /* libetc's callback declarations conflict with the native PE callbacks. */
 extern long GetVideoMode(void);
@@ -59,8 +61,8 @@ enum { PE_RE_PAL = 1 };
 #define FIELD_H 224
 #define PIC_TOP ((PIC_H - FIELD_H) / 2)
 #define PIC_SPLIT (PIC_W / 2)
-#define ROOM_BACKGROUND_OT 4095
-#define FIELD_UI_OT_LAST 7
+#define ROOM_BACKGROUND_OT PE_RE_PE1_BACKDROP
+#define FIELD_UI_OT_LAST PE_RE_PE1_UI_LAST
 #define RE_PERSON_HEIGHT 3037.0  /* an RE2 person, standing, in room units (Leon's mesh, the model audit) */
 #define PE_AYA_BANK 10           /* her day-1 bundle: the model measured for her height */
 #define AYA_ROOM_RADIUS 280
@@ -1027,6 +1029,8 @@ static GteMatrix backdrop_view_matrix(void) {
 
 static void pe_re_scale(void);
 
+static uint32_t s_backdrop_claim;   /* the picture's place in the game's texture memory, in battle */
+
 static void backdrop_off(int restore) {
     battle_walk_off();
     battle_angles_back();
@@ -1052,6 +1056,7 @@ static void backdrop_off(int restore) {
     }
     free(s_backdrop.saved_pages);
     s_backdrop.saved_pages = NULL;
+    pe_vram_release(&s_backdrop_claim);   /* the game's own pixels are back */
     s_backdrop.on = 0;
     pe_re_scale();
     s_bystanders = s_investigating = 0;
@@ -1078,6 +1083,10 @@ static void backdrop_on(const FieldActor *aya) {
     *c->projectionDistance = s_camera.distance;
     g_GameState.bank_value_f8 = 0x100;
     g_GameState.bank_value_fa = 0x800;
+    /* T0-7: the picture writes over the game's own texture memory for the battle; the log says if
+     * the battle loaded an image there or loads one there later (pe_vram_api.h) */
+    pe_vram_release(&s_backdrop_claim);
+    s_backdrop_claim = pe_vram_claim("re_play", "battle room picture", VRAM_X, VRAM_Y, PIC_W, PIC_H, PE_TEX_SCOPE_BATTLE);
     DrawSync(0);
     if ((s_backdrop.saved_pages = malloc(PIC_W * PIC_H * sizeof *s_backdrop.saved_pages)) != NULL) {
         StoreImage(&r, s_backdrop.saved_pages);
@@ -1218,11 +1227,11 @@ static void picture_quad(RenderTexturedQuad *q, int x0, int y0, int x1, int y1) 
     q->v2 = q->v3 = (u8)y1;
 }
 
+/* A mask pixel's ordering step (pe_re_depth.h); ROOM_BACKGROUND_OT when it is behind the backdrop. */
 static int mask_bucket(uint16_t pri_depth) {
-    /* PRI stores camera Z / 32 in RE2 units. PE sorts at camera Z / 4.
-     * Leave the foreground UI buckets free and discard depths behind the backdrop. */
-    int depth = (int)pri_depth * 8 / RE_UNITS_PER_PE_UNIT;
-    return depth > FIELD_UI_OT_LAST ? depth : FIELD_UI_OT_LAST + 1;
+    const PeReDepth d = pe_re_depth_pe1(RE_UNITS_PER_PE_UNIT);
+    const int step = pe_re_depth_mask_step(&d, pri_depth, PE_RE_MASK_UNIT_RE2);
+    return step < 0 ? ROOM_BACKGROUND_OT : step;
 }
 
 /* Group adjacent opaque pixels at the same depth into rectangles once per view.
@@ -2173,7 +2182,8 @@ static int project_field_point(double x, double y, double z, double screen[3]) {
     for (int row = 0; row < 3; row++)
         for (int col = 0; col < 3; col++)
             view[row] += s_camera.view.m[row][col] * relative[col] / 4096.0;
-    const double depth = view[2] / (4 * RE_UNITS_PER_PE_UNIT);
+    const PeReDepth d = pe_re_depth_pe1(RE_UNITS_PER_PE_UNIT);
+    const double depth = pe_re_depth_at(&d, view[2]);
     if (depth < 1 || depth >= ROOM_BACKGROUND_OT) return 0;
     screen[0] = PIC_W / 2 + s_camera.distance * view[0] / view[2];
     screen[1] = FIELD_H / 2 + s_camera.distance * view[1] / view[2];

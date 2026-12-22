@@ -10,6 +10,7 @@
 #include "pe1/psyq_nop.h"
 #include "pe1/psyq_tim.h"
 #include "pe1/render_buffers.h"
+#include "pe_hooks.h"
 
 MenuQueueEntry g_MenuEventQueuePool[MENU_EVENT_QUEUE_SIZE];
 MenuQueueEntry *g_MenuEventQueueFreeList;
@@ -428,6 +429,7 @@ void Draw_PresentFrame(int arg0) {
         rect.y = y;
         rect.w = 0x140;
         rect.h = 0xCC;
+        (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &rect);
         LoadImage(&rect, (void *)image);
     }
 

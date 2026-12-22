@@ -185,6 +185,8 @@ set(pe_host_sources
     host/pe_save_core.c     # host-neutral PEMC mod save container (any host)
     host/pe_tex_mgr.c       # model textures in the renderer's extra banks (any host)
     host/pe_tex_host_pe1.c  # PE1's: the "texture_memory" service
+    host/pe_vram_ledger.c   # who writes over the game's own texture memory (any host)
+    host/pe_vram_host_pe1.c # PE1's: the "game_vram" service
     host/pe_save.c          # mods' per-save data: PE1 card-tail backend and legacy window
     host/pe_recovery_snapshot.c
     host/pe_legacy_guard.c
@@ -464,6 +466,22 @@ if(BUILD_TESTING)
     endforeach()
     add_test(NAME mod-tex-mgr COMMAND test-tex-mgr)
     add_test(NAME mod-tex-host COMMAND test-tex-host)
+    # The game texture memory ledger: claims, the game's images, clashes told once, each battle's map.
+    add_executable(test-vram-ledger ${PROJECT_SOURCE_DIR}/tests/pe_vram_ledger_test.c host/pe_vram_ledger.c)
+    set_property(TARGET test-vram-ledger PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
+    add_executable(test-vram-host ${PROJECT_SOURCE_DIR}/tests/pe_vram_host_test.c host/pe_vram_host_pe1.c host/pe_vram_ledger.c)
+    set_property(TARGET test-vram-host PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test-vram-host PRIVATE __psyz PE_MODS=1)
+    foreach(target test-vram-ledger test-vram-host)
+        target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    endforeach()
+    add_test(NAME mod-vram-ledger COMMAND test-vram-ledger)
+    add_test(NAME mod-vram-host COMMAND test-vram-host)
+    # The shared depth rule: a room's foreground masks and PE1's own models sort the same way at every room scale.
+    add_executable(test-re-depth ${PROJECT_SOURCE_DIR}/tests/pe_re_depth_test.c)
+    set_property(TARGET test-re-depth PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play)
+    target_compile_options(test-re-depth PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    add_test(NAME mod-re-depth COMMAND test-re-depth)
     add_executable(test-portable-checkpoint ${PROJECT_SOURCE_DIR}/tests/pe_checkpoint_portable_test.c
         host/pe_save.c host/pe_extension_store.c)
     target_include_directories(test-portable-checkpoint PRIVATE ${PROJECT_SOURCE_DIR}/include host)

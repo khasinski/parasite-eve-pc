@@ -3846,7 +3846,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "a4de0fac5712690e2fa3adb8fad0f67a4791f5b01efac2a1abd3d8cbb4f31a39"
+      "sha256": "c8e7ead95ee480eee3d9f25e29516e4a6147b6b7d94970b80e0797363084971e"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "45a42d0f4b7268373f0e057e6db1e37efd896ea5b0e177d10a34745adcf95889"
+      "sha256": "4723d9bdaead9f970c1922b29a7ccb3b6151392e2411cc0a49bbd1e84a883115"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4066,7 +4066,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "6455df5029a5ff2637fa23277a66a7d8a4ea6b456b8a7953053e744c66beb16a"
+      "sha256": "b8f927fb504206452e5dd6bfcaf8f9b078414886048c07aa2dd131ad235c8cbf"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4890,7 +4890,7 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.c",
-      "sha256": "453b8c979444ea2e2bb8c632d4dccb62004e9807afe8baad07b4e1e572654f3f"
+      "sha256": "e9172ffff970e8e9299f539423ea2331e706ceb1fccf777cde22e0ee5aada48a"
     },
     {
       "path": "mods/pe_re_play/re_host.h",

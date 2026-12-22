@@ -266,7 +266,7 @@ Settle each before the phase that needs it.
 | G2 | The enemy pack loader and RE play share VRAM without knowing it: the loader overwrote the effect pages. | Phase 3 entry: RE play publishes the VRAM it uses (`ReHost` -> `vram_reserved(rects)`: picture, effect pages, mesh texture, palettes); `pe_vram_reserved` refuses those. A late joiner re-samples before placing. |
 | G3 | The stage doesn't keep the room logic, and `pe_re_stage_show` isn't meant for battle use. | Phase 3: `battle_camera(camera)` in the stage: keeps the logic from the last show, swaps picture, masks, effects and view, leaves the backdrop's saved pages alone. |
 | G4 | Positional sound at the off-map anchor is unchecked. | Phase 1 exit: listen in a play-test (the harness has no audio). |
-| G5 | Since D17 the imported enemies join on the battle's first frame, so the pack loader places their textures with no battle frames sampled ("0 frames looked at"): it can't see what the battle itself reads, and may overwrite it. Seen once at 640,0 with no visible harm. | Phase 4, done in part (953def9c6): the loader keeps sampling the battle's frames (every fourth) and keeps out of every image the battle uploads through `Asset_LoadTimImage` (`PE_HOOK_TIM_UPLOAD`), so late joiners see what the battle uses. The first-frame packs are still placed before any battle frame; a fixed map of PE's battle VRAM would close that. |
+| G5 | Since D17 the imported enemies join on the battle's first frame, so the pack loader places their textures with no battle frames sampled ("0 frames looked at"): it can't see what the battle itself reads, and may overwrite it. Seen once at 640,0 with no visible harm. | Phase 4, done in part (953def9c6): the loader keeps sampling the battle's frames (every fourth) and keeps out of every image the battle uploads through `Asset_LoadTimImage` (`PE_HOOK_TIM_UPLOAD`), so late joiners see what the battle uses. The first-frame packs are still placed before any battle frame; a fixed map of PE's battle VRAM would close that. Closed 2026-12-22 (T0-7): enemy packs no longer go into the game's texture memory at all (see the note under Phase 4), and a shared ledger (`mods/host/pe_vram_ledger.c`, service `game_vram`) now records every image the game loads during a battle (`PE_HOOK_TIM_UPLOAD` and the new `PE_HOOK_VRAM_UPLOAD` at the game's other upload sites) and every mod claim, logs "battle texture map:" at battle end and "game texture memory:" once per clash. The stage's battle room picture is the first claim. |
 
 ## Phases
 
@@ -350,7 +350,7 @@ too, and `vram_reserved` is retired.) Exit
 check (from PE's title into Leon A's street, user's store): camera 0 -> 1 mid-battle; the
 picture, foreground and fires follow; the zombie's texture went to 640,0, not the effect
 pages, and the fires draw clean; both zombies shot dead; after the battle Aya stands in
-camera 1 where it ended and walks on. Not yet seen: Aya passing behind a foreground object.
+camera 1 where it ended and walks on. Not yet seen: Aya passing behind a foreground object. (2026-12-22, T0-7: the masks and Aya's faces now share one depth rule, `pe_re_depth.h`, checked by `mod-re-depth`; the in-game look is a disc row in `RE_PLAY_PLAYTEST.md`.)
 
 Windows follow-up. The Fights menu has a **Reinforcement sound** toggle,
 off by default. The edge arrow uses the room's field visibility test

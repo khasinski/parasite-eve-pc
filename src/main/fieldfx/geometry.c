@@ -38,6 +38,7 @@
 #include "pe1/render_prim.h"
 #include "pe1/room_fx.h"
 #include "pe1/scene_assets.h"
+#include "pe_hooks.h"
 
 /* Original constant used to rotate an offset around its local axis. */
 GteMatrix g_FieldFxIdentityMatrix={.m={{4096,0,0},{0,4096,0},{0,0,4096}}};
@@ -193,6 +194,7 @@ void FieldFx_LoadEffectTexturePage(int index) {
         pixels = g_FieldEffectTexturePage1;
     }
 
+    (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &rect);
     LoadImage(&rect, pixels);
     g_FieldFxLoadedTexturePage = index;
 }
@@ -213,6 +215,7 @@ void FieldFx_EnsureEffectTexturePage(int index) {
             pixels = g_FieldEffectTexturePage1;
         }
 
+        (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &rect);
         LoadImage(&rect, pixels);
         g_FieldFxLoadedTexturePage = index;
     }
@@ -463,6 +466,7 @@ void FieldFx_LoadRotatedClutRow(int arg0, int arg1, u16 *pixels) {
         arg1++;
     } while ((unsigned int)(u16)i < 0x10U);
 
+    (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &rect);
     LoadImage(&rect, dst);
 }
 
