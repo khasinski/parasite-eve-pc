@@ -31,6 +31,7 @@
 #include "pe_shop_api.h"
 #include "pe_profile_transactions.h"
 #include "pe_economy_policy.h"
+#include "pe_tex_host_pe1.h"
 void pe_debug_control_install(void);   /* pe_debug_control.c */
 
 #define PE_INV_CMD_START_NEW_GAME 1117   /* the EX Game's start (Inv_DispatchCommand) */
@@ -287,7 +288,7 @@ static void pe_shutdown_mods(void) {
     s_log = NULL;
 }
 
-void pe_mods_shutdown_now(void){pe_shutdown_mods();}
+void pe_mods_shutdown_now(void){pe_shutdown_mods();pe_tex_host_pe1_shutdown();}
 
 /* ---- Manage mods (F1): every built-in mod, on or off from the next start ----
  * "All mods" first, OFF by default: until a player turns it on, no mod starts and the game plays
@@ -525,6 +526,7 @@ static void pe_host_start(const PeHookInit *init) {
     pe_service_publish("catalog_entries",1,&g_pe_catalog_entries_api,NULL);
     pe_service_publish("economy_shop",1,&g_pe_economy_shop_api,NULL);
     pe_service_publish("economy_policy",1,&g_pe_economy_policy_api,NULL);
+    pe_tex_host_pe1_install();
     s_save_committed_event = pe_event_id(PE_EVENT_SAVE_COMMITTED);
     pe_save_committed_listener = pe_announce_save_committed;
     pe_start_mods();
@@ -561,6 +563,7 @@ static const char *pe_hook_name(int id) {
     static const char *const names[PE_HOOK_COUNT] = {
         [PE_HOOK_INIT] = "init",
         [PE_HOOK_SCENE_START] = "scene start",
+        [PE_HOOK_SCENE_END] = "scene end",
         [PE_HOOK_FRAME] = "frame",
         [PE_HOOK_BATTLE_UPDATE] = "battle update",
         [PE_HOOK_ENEMY_HIT] = "enemy hit",
@@ -644,6 +647,8 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_EX_POST_RESET] = "ex post reset",
         [PE_HOOK_MOVE_RESOLVED] = "move resolved",
         [PE_HOOK_ENEMY_AI_DECISION] = "enemy ai decision",
+        [PE_HOOK_TUNE_UP_COUNTS] = "tune-up counts",
+        [PE_HOOK_SCRIPT_PAD] = "script pad",
     };
     if (id >= 0 && id < PE_HOOK_COUNT) return names[id] ? names[id] : "?";
     return id - PE_HOOK_COUNT < s_event_count ? s_events[id - PE_HOOK_COUNT] : "?";

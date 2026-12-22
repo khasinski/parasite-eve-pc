@@ -10,6 +10,7 @@
  *   add      PE_HOOK_ITEM_ADD: an item already carried joins its stack in the bag.
  *   use      PE_HOOK_ITEM_REMOVE: using, giving or discarding takes one copy off the stack.
  *   count    PE_HOOK_ITEM_COUNT and INV_CMD_COUNT_ITEM: story and shop checks see every copy.
+ *   tune-up  PE_HOOK_TUNE_UP_COUNTS: the menu's tool counts include every copy.
  *   storage  PE_HOOK_STORAGE_TRANSFER: a bag stack moves into storage whole; taking from a storage
  *            stack takes one copy (onto the bag's stack when there is one).
  *   merge    PE_HOOK_INVENTORY_REBUILD: duplicates of a stackable item fold into their first slot.
@@ -274,6 +275,13 @@ static void pe_sync_tool_counts(void) {
             g_StatBaseTable[idx] = total;
         }
     }
+}
+
+/* Tune-up counts slots itself when it opens, and only later rebuilds the masks (if at all). */
+static int pe_on_tune_up(void *ctx, void *user) {
+    (void)ctx; (void)user;
+    if (pe_on()) pe_sync_tool_counts();
+    return 0;
 }
 
 static int pe_on_rebuild(void *ctx, void *user) {
@@ -585,6 +593,7 @@ static int stacks_init(void) {
     pe_hook_add(PE_HOOK_ITEM_COUNT, pe_on_count, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_INV_COMMAND, pe_on_command, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_INVENTORY_REBUILD, pe_on_rebuild, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_TUNE_UP_COUNTS, pe_on_tune_up, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_STORAGE_TRANSFER, pe_on_transfer, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_QUICK_SEND_STACK, pe_on_quick_send, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SLOT_DRAWN, pe_on_slot_drawn, NULL, PE_PRIORITY_NORMAL, MOD_ID);

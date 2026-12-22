@@ -152,7 +152,7 @@ static int boot_buffer_layout(void)
     if (g_GameState.bank_asset_source != g_BootWorkArea ||
         g_GameState.voice_bank_base != g_BootWorkArea + 0x1800 ||
         g_GameState.voice_bank_base_1400 != g_BootWorkArea + 0x6000 ||
-        (void *)g_GameState.entity_texture_blob != g_BootWorkArea + 0x14000 ||
+        (void *)g_GameState.entity_texture_blob != g_EntityBankStorage ||
         g_GameState.scene_object_work != D_80120D08 ||
         g_GameState.str_file_directory != g_StrFileDirBuffer ||
         (void *)g_GameState.loaded_scene_assets != g_StrFileDirBuffer - 8 ||
@@ -245,8 +245,8 @@ static int boot_buffer_layout(void)
     second[0].length = 0x5678;
     second[4095].length = 0x9abc;
     memset(g_EntityAllocationTable, 0, sizeof(g_EntityAllocationTable));
-    if (Entity_AllocBlock(8 * ENTITY_ALLOCATION_BLOCK_SIZE + 1)) return 0;
-    void *largest = Entity_AllocBlock(8 * ENTITY_ALLOCATION_BLOCK_SIZE);
+    if (Entity_AllocBlock(ENTITY_ALLOCATION_LARGEST + 1)) return 0;
+    void *largest = Entity_AllocBlock(ENTITY_ALLOCATION_LARGEST);
     if (!largest) return 0;
     Entity_FreeAllocationBlock((uintptr_t)largest);
     for (unsigned i = 0; i < ENTITY_ALLOCATION_ORIGINAL_SLOTS; ++i) {

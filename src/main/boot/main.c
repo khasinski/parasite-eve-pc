@@ -195,6 +195,7 @@ static struct {
     unsigned speed_factor;
     /* 1: the speed binding switches the speed-up on and off instead of holding it */
     int speed_toggle;
+    int skip_intro; /* start at the title: no publisher logo, no opening movie */
     unsigned analog_run_threshold;
     /* 16 pad buttons, then speed hold and screenshot capture (unbound by default) */
     int keys[21];
@@ -491,7 +492,7 @@ static int HdProgress(void *opaque,curl_off_t total,curl_off_t now,curl_off_t up
 static int HdRequest(const char *url,HdTransfer *transfer,const char *download_id){
     CURL *curl=curl_easy_init();if(!curl)return 0;char ua[160],version[100],platform[100],id[128],build[100];snprintf(ua,sizeof(ua),"ParasiteEve/%s (%s; WebP; build %s)",PE_VERSION,SDL_GetPlatform(),PE_BUILD_ID);snprintf(version,sizeof(version),"X-PE-Version: %s",PE_VERSION);snprintf(platform,sizeof(platform),"X-PE-Platform: %s",SDL_GetPlatform());snprintf(id,sizeof(id),"X-PE-Download-ID: %s",download_id);
     snprintf(build,sizeof(build),"X-PE-Build: %s",PE_BUILD_ID);
-    struct curl_slist *headers=NULL;headers=curl_slist_append(headers,version);headers=curl_slist_append(headers,platform);headers=curl_slist_append(headers,id);headers=curl_slist_append(headers,build);headers=curl_slist_append(headers,"X-PE-HD-Features: underlay-v1,static-matte-v1,selective-matte-v1,widescreen-layers-v2");
+    struct curl_slist *headers=NULL;headers=curl_slist_append(headers,version);headers=curl_slist_append(headers,platform);headers=curl_slist_append(headers,id);headers=curl_slist_append(headers,build);headers=curl_slist_append(headers,"X-PE-HD-Features: underlay-v1,static-matte-v1,selective-matte-v1,widescreen-layers-v2,widescreen-phases-v3");
     curl_easy_setopt(curl,CURLOPT_URL,url);curl_easy_setopt(curl,CURLOPT_USERAGENT,ua);curl_easy_setopt(curl,CURLOPT_HTTPHEADER,headers);curl_easy_setopt(curl,CURLOPT_PROTOCOLS_STR,"https,http");
     curl_easy_setopt(curl,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(curl,CURLOPT_SSL_VERIFYHOST,2L);curl_easy_setopt(curl,CURLOPT_CONNECTTIMEOUT,10L);curl_easy_setopt(curl,CURLOPT_TIMEOUT,7200L);curl_easy_setopt(curl,CURLOPT_LOW_SPEED_LIMIT,1024L);curl_easy_setopt(curl,CURLOPT_LOW_SPEED_TIME,60L);curl_easy_setopt(curl,CURLOPT_NOSIGNAL,1L);
     curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,HdWrite);curl_easy_setopt(curl,CURLOPT_WRITEDATA,transfer);curl_easy_setopt(curl,CURLOPT_XFERINFOFUNCTION,HdProgress);curl_easy_setopt(curl,CURLOPT_XFERINFODATA,transfer);curl_easy_setopt(curl,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(curl,CURLOPT_FAILONERROR,1L);
@@ -516,7 +517,7 @@ static int HdWorker(void *unused){
     const cJSON *features=cJSON_GetObjectItemCaseSensitive(catalog,"required_features");
     if(features&&!cJSON_IsArray(features)){SDL_strlcpy(host_hd.result_message,"Invalid background pack requirements. Previous pack kept.",sizeof(host_hd.result_message));goto end;}
     const cJSON *feature=NULL;cJSON_ArrayForEach(feature,features){
-        if(!cJSON_IsString(feature)||(strcmp(feature->valuestring,"underlay-v1")&&strcmp(feature->valuestring,"static-matte-v1")&&strcmp(feature->valuestring,"selective-matte-v1")&&strcmp(feature->valuestring,"widescreen-layers-v2"))){
+        if(!cJSON_IsString(feature)||(strcmp(feature->valuestring,"underlay-v1")&&strcmp(feature->valuestring,"static-matte-v1")&&strcmp(feature->valuestring,"selective-matte-v1")&&strcmp(feature->valuestring,"widescreen-layers-v2")&&strcmp(feature->valuestring,"widescreen-phases-v3"))){
             SDL_strlcpy(host_hd.result_message,"This pack needs a newer game build. Previous pack kept.",sizeof(host_hd.result_message));goto end;
         }
     }
@@ -1025,6 +1026,11 @@ static int Host_ParseOptionValue(const char *section, const char *key, char *val
             return 0;
         }
         host_options.speed_toggle = v;
+    } else if (!strcmp(section, "game") && !strcmp(key, "skip_intro")) {
+        if (v > 1) {
+            return 0;
+        }
+        host_options.skip_intro = v;
     } else if (!strcmp(section, "keyboard") || !strcmp(section, "controller")) {
         for (unsigned i = 0; i < HOST_BINDING_COUNT; ++i) {
             if (!strcmp(key, host_button_names[i])) {
@@ -1159,7 +1165,8 @@ static int Host_SaveOptions(void) {
         "volume = %u\n\n"
         "[game]\n"
         "speed = %u\n"
-        "speed_toggle = %s\n\n"
+        "speed_toggle = %s\n"
+        "skip_intro = %s\n\n"
         "[controls]\n"
         "field_run_threshold = %u\n\n"
         "[discs]\n"
@@ -1182,6 +1189,7 @@ static int Host_SaveOptions(void) {
         host_options.volume,
         host_options.speed_factor,
         host_options.speed_toggle ? "true" : "false",
+        host_options.skip_intro ? "true" : "false",
         host_options.analog_run_threshold
     );
     Host_WriteString(file, host_options.discs[0]);
@@ -1636,6 +1644,7 @@ static void Host_InitOptions(int enabled) {
     host_options.volume = 100;
     host_options.speed_factor = 2;
     host_options.speed_toggle = 0;
+    host_options.skip_intro = 0;
     host_options.analog_run_threshold = 85;
     host_options.screenshot_auto_upload = 1;
     host_options.screenshot_upload_url[0] = '\0';
@@ -5163,7 +5172,7 @@ static void Host_PrintHelp(const char *program_name) {
         "[--dynamic-lighting 0|1] [--effect-geometry-correction 0|1] "
         "[--headless | --headless-gpu] [--internal-resolution 1..8] [--frame-limit N] [--control-at N] "
         "[--dump-vram PATH] [--dump-frame PATH] [--dump-audio PATH] [--pad-at VBLANK:BUTTON_MASK ...] "
-        "[--test-crash-after N | --test-abort-after N] [--test-save-after N] [--test-ignore-hit-reactions]\n",
+        "[--test-crash-after N | --test-abort-after N] [--test-save-after N] [--test-ignore-hit-reactions] [--skip-intro]\n",
         program_name
     );
     printf("--download-backgrounds / --verify-backgrounds manage the optional HD pack without opening a window.\n");
@@ -5175,6 +5184,7 @@ static void Host_PrintHelp(const char *program_name) {
     printf("--game works like --disc for Disc 1 but keeps a saved Disc 2, so one launch argument is enough for a two-disc setup.\n");
     printf("Without --disc, opens a native multi-select CUE/BIN/CHD dialog. --choose-discs selects new images. ESC opens desktop settings.\n");
     printf("--setup opens the setup wizard (every settings page and the Mods menu) before the game starts, as on the first launch.\n");
+    printf("--skip-intro starts at the title, without the publisher logo and the opening movie, as Escape > Graphics > Skip intro does.\n");
     printf("--headless uses native-resolution software rendering; --headless-gpu keeps the actual GPU window hidden and supports internal scaling.\n");
     printf("--dump-frame writes the rendered display as RGB888 PPM at each control/terminal boundary.\n");
     printf("--dump-audio writes stereo 44100 Hz signed-16-bit little-endian PCM; requires headless and PSYZ_AUDIO_CLOCK=video.\n");
@@ -5411,6 +5421,8 @@ int main(int argc, char **argv) {
 #ifndef PE_PS5
         } else if (!strcmp(argv[arg], "--setup")) {
 #endif
+        } else if (!strcmp(argv[arg], "--skip-intro")) {
+            g_BootSkipIntro = 1;
         } else if (!strcmp(argv[arg], "--headless") || !strcmp(argv[arg], "--headless-gpu")) {
             if (headless_argument++) {
                 fprintf(stderr, "Duplicate or conflicting headless mode\n");
@@ -5757,6 +5769,7 @@ images_ready:;
         host_images = images;
         g_CdImageRequest = Host_RequestImage;
         g_BootMovieSkipConfirm = Host_ConfirmMovieSkip;
+        if (host_options.skip_intro) g_BootSkipIntro = 1;
         host_options.scale = internal_resolution;
         Host_HdInit();
         Host_InstallSettingsOverlay();
@@ -5805,6 +5818,17 @@ images_ready:;
     if (!Psyz_PS5PlatformReady()) {
         fprintf(stderr, "PS5 platform initialization failed: %s\n",
                 Psyz_PS5PlatformInitError());
+        goto shutdown;
+    }
+#endif
+#ifdef PSYZ_HAS_VIDEO_INIT_ERROR
+    /* The game would run on with sound and a black screen. */
+    if (interactive && *Psyz_VideoInitError()) {
+        char message[768];
+        snprintf(message, sizeof(message), "Could not start the graphics.\n\n%s\n\n"
+                 "Please report this message with your device or graphics card model.", Psyz_VideoInitError());
+        fprintf(stderr, "%s\n", message);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Parasite Eve", message, NULL);
         goto shutdown;
     }
 #endif

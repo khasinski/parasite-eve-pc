@@ -32,6 +32,8 @@ typedef union ResidentDataPack {
 
 PE1_STATIC_ASSERT(sizeof(ResidentTableDirectory) == 0x30, resident_table_directory_size);
 
+int Resident_LoadGameplayTables(size_t pack_bytes);
+
 extern ResidentDataPack g_ResidentDataPack;
 
 /* Table `slot` of the pack, viewed as an array of `type`. */

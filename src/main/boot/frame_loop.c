@@ -91,6 +91,7 @@ void Boot_FlushSceneFast(void) {
 #define MOVIE_SKIP_START 0x0008u
 
 int (*g_BootMovieSkipConfirm)(void);
+int g_BootSkipIntro;
 void (*g_BootSceneStarted)(void);
 int (*g_BootTestSave)(void);
 
@@ -246,6 +247,7 @@ loop_end_check:
         ClearImage(&clear_rect, 0, 0, 1);
     }
     DrawSync(0);
+    PE_HOOK(PE_HOOK_SCENE_END, NULL);
     Psyz_GpuClearInterpolationPackets();
     Akao_Cmd_F1();
     Render_Noop();

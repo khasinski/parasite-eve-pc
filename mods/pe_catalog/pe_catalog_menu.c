@@ -273,7 +273,7 @@ static int cat_frame(void *ctx,void *user) {
     if (s_cat.removed && !cat_alive()) cat_clear_review();
     return 0;
 }
-static const PeMainMenuRow s_row={"Mod Catalog",0,pe_catw_enabled,cat_open};
+static const PeMainMenuRow s_row={"Mod Catalog",0,pe_cat_enabled,cat_open};
 void pe_catalog_menu_register(const char *mod_id) {
     pe_main_menu_add(&s_row,10);
     pe_hook_add(PE_HOOK_FRAME,cat_frame,NULL,PE_PRIORITY_NORMAL,mod_id);

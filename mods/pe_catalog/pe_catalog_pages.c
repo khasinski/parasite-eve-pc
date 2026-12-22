@@ -114,7 +114,7 @@ static void pe_price_text(char *out, unsigned size) {
     if (pe_cat_unlocked(s_target, e))
         snprintf(out, size, "%s %d%s", pe_l10n_ui(pe_cat_effect_name(s_target, e)), pe_cat_tier_price(pe_cat_effect_tier(s_target, e)),
                  pe_cat_needs_tool(s_target, e) ? pe_l10n_ui("+TOOL") : "");
-    else if (pe_game_loaded() && pe_seen(s_target, e)) snprintf(out, size, pe_l10n_ui("%s: DISMANTLE"), pe_l10n_ui(pe_cat_effect_name(s_target, e)));
+    else if (pe_game_loaded() && pe_seen(s_target, e)) snprintf(out, size, pe_catw_enabled() ? pe_l10n_ui("%s: DISMANTLE") : pe_l10n_ui("%s: MOVE IT WITH A TOOL"), pe_l10n_ui(pe_cat_effect_name(s_target, e)));
     else snprintf(out, size, "%s", pe_l10n_ui("NOT FOUND YET"));
 }
 
@@ -152,17 +152,17 @@ static void pe_cost_text(char *out, unsigned size) {
 
 static void pe_install(void) {
     char msg[96];
-    const int e = pe_grid_effect(), tier = e > 0 ? pe_cat_effect_tier(s_target, e) : 0;
-    const uint32_t price = (uint32_t)pe_cat_tier_price(tier);
+    const int e = pe_grid_effect(), tool = pe_cat_needs_tool(s_target, e);
+    const uint32_t price = pe_cat_price(s_target, e);
     const ItemDataRecord *rec = pe_target();
     switch (pe_cat_install(s_target, s_slot_choice, e, 0)) {
     case PE_CAT_OK:
         snprintf(msg, sizeof msg, pe_l10n_ui("%s: installed %s (-%u Junk%s)"), pe_l10n_ui(pe_cat_item_name(rec->itemId)),
-                 pe_l10n_ui(pe_cat_effect_name(s_target, e)), (unsigned)price, tier == 2 ? pe_l10n_ui(", Tool") : "");
+                 pe_l10n_ui(pe_cat_effect_name(s_target, e)), (unsigned)price, tool ? pe_l10n_ui(", Tool") : "");
         break;
     case PE_CAT_NO_ITEM: snprintf(msg, sizeof msg, "%s", s_target == PE_GUN ? pe_l10n_ui("Equip a gun first") : pe_l10n_ui("Equip armor first")); break;
     case PE_CAT_NO_SLOTS: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("This item has no mod slots")); break;
-    case PE_CAT_LOCKED: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Locked: dismantle an item with this effect")); break;
+    case PE_CAT_LOCKED: snprintf(msg, sizeof msg, "%s", pe_catw_enabled() ? pe_l10n_ui("Locked: dismantle an item with this effect") : pe_l10n_ui("Locked: move this effect with a Tool")); break;
     case PE_CAT_ALREADY: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Already installed there")); break;
     case PE_CAT_BAG: snprintf(msg, sizeof msg, "%s", pe_l10n_ui("Free bag slots before shrinking")); break;
     case PE_CAT_JUNK: snprintf(msg, sizeof msg, pe_l10n_ui("Need %u Junk (have %u)"), (unsigned)price, (unsigned)pe_catw_junk()); break;
@@ -179,10 +179,9 @@ static void pe_install_press(void) {
     if (!pe_cat_ready()) return;
     if (!pe_cat_unlocked(s_target, e)) { pe_install(); return; }   /* says why not */
     if (s_grid_armed != s_grid) {
-        const int tier = pe_cat_effect_tier(s_target, e);
         s_grid_armed = s_grid;
-        snprintf(msg, sizeof msg, pe_l10n_ui("Slot %d, %d Junk%s: press again"), s_slot_choice + 1, pe_cat_tier_price(tier),
-                 tier == 2 ? pe_l10n_ui(" + Tool") : "");
+        snprintf(msg, sizeof msg, pe_l10n_ui("Slot %d, %d Junk%s: press again"), s_slot_choice + 1, (int)pe_cat_price(s_target, e),
+                 pe_cat_needs_tool(s_target, e) ? pe_l10n_ui(" + Tool") : "");
         pe_cat_say(msg);
         return;
     }
@@ -230,6 +229,12 @@ void pe_catalog_pages_register(void) {
     pe_menu_register_info(PE_PAGE_CATALOG, "Replaces", "What installing takes out of the item.", pe_replaces_text);
     pe_menu_register_action(PE_PAGE_CATALOG, "Install", "Press twice: put the effect in the slot.", pe_install_press);
     pe_menu_register_action(PE_PAGE_CATALOG, "Remove", "Empty the slot. The effect stays unlocked.", pe_remove);
+    pe_menu_register_choice(PE_PAGE_CATALOG, "Learn on Tool transfer",
+                            "Unlock a moved mod: Off, Super Tool only (default), or Tool + Super Tool.",
+                            pe_dismantle_learn_on_tool(), pe_dismantle_learn_mode_names(), PE_TOOL_LEARN_MODES);
+    pe_menu_register_toggle(PE_PAGE_CATALOG, "Use without Junk economy",
+                            "With Junk economy off: keep the Catalog. Each install costs a Tool.",
+                            pe_cat_standalone_option(), NULL);
     pe_menu_register_info(PE_PAGE_CATALOG, "Result", "What the last action did.", pe_result_text);
 
     pe_menu_register_info(PE_PAGE_DISMANTLE, "Your Junk", "Junk you have now.", pe_junk_text);

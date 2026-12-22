@@ -116,6 +116,8 @@ set(pe_host_sources
     host/pe_chrysler_save.c
     host/pe_checkpoint_game.c
     host/pe_economy_policy.c
+    host/pe_tex_mgr.c       # model textures in the renderer's extra banks (any host)
+    host/pe_tex_host_pe1.c  # PE1's: the "texture_memory" service
     host/pe_content_api.c
     host/pe_registry.c      # mods' definitions: collected at start, sealed, then read-only
     ${pe_import_core_sources}   # the importer core: other games' disc images, import mode only
@@ -130,6 +132,7 @@ set(pe_host_sources
     host/pe_preview_gpu.c   # optional SDL3 GPU high-res preview backend (activates with PsyZ hooks)
     host/pe_model_stage.c   # a model on show: turning, idle animation, box or full screen
     host/pe_viewer.c        # a menu screen's model viewer: stage, standard buttons, watchdog
+    host/pe_npc_loader.c    # shared cross-room 3D NPC loader & renderer (multi-slot, all mods)
     host/ui/pe_ui_raster.c  # drawing: boxes and text
     host/ui/pe_ui_gpu.c     # the overlay quad
     host/ui/pe_toast.c)     # one-line messages
@@ -155,6 +158,12 @@ foreach(mod IN LISTS pe_enabled_mods)
     string(APPEND pe_mod_decls "extern const PeMod pe_mod_${mod};\n")
     string(APPEND pe_mod_refs "    &pe_mod_${mod},\n")
 endforeach()
+# Modular cut-content restorations under mods/pe_qol/restored/ (each feature in its own subfolder).
+if("pe_qol" IN_LIST pe_enabled_mods)
+    file(GLOB_RECURSE pe_qol_restored_files CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_qol/restored/*.c)
+    list(APPEND pe_mod_sources ${pe_qol_restored_files})
+endif()
 configure_file(pe_mod_list.c.in ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c @ONLY)
 
 # Phone Calls: core lives in mods/pe_phone/*.c (game-agnostic), game adapter in
@@ -209,7 +218,7 @@ if("pe_fonts" IN_LIST PE_MOD_LIST)
 endif()
 
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
-target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host host/import
+target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host host/import pe_qol/restored
     "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
 target_compile_definitions(pe-mods PRIVATE __psyz PE_COMBAT_PRESETS=1)
 if(PE_MELEE_PROTOTYPE)
@@ -247,6 +256,14 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     target_compile_definitions(pe-mod-qol-skip-medicine PRIVATE __psyz PE_MODS=1)
     target_link_libraries(pe-mod-qol-skip-medicine PRIVATE psyz)
     add_test(NAME pe-mod-qol-skip-medicine COMMAND pe-mod-qol-skip-medicine)
+    # Exploration sparkles, with the test's own projection in place of PsyZ's.
+    add_executable(test-mod-hidden-sparkles
+        ${PROJECT_SOURCE_DIR}/tests/pe_mod_hidden_sparkles_test.c
+        pe_qol/pe_hidden_sparkles.c)
+    target_include_directories(test-mod-hidden-sparkles PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol
+        "$<TARGET_PROPERTY:psyz,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_compile_definitions(test-mod-hidden-sparkles PRIVATE __psyz PE_MODS=1)
+    add_test(NAME mod-hidden-sparkles COMMAND test-mod-hidden-sparkles)
 endif()
 
 # Font pictures: the reader, the page writes, and the shipped mods/fonts/ pictures.
@@ -293,6 +310,17 @@ if(BUILD_TESTING)
     target_compile_definitions(test-mod-alone-save PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-alone-save PRIVATE psyz)
     add_test(NAME mod-alone-save COMMAND test-mod-alone-save)
+
+    add_executable(test-tex-mgr ${PROJECT_SOURCE_DIR}/tests/pe_tex_mgr_test.c host/pe_tex_mgr.c)
+    target_include_directories(test-tex-mgr PRIVATE host)          # host-neutral: no game headers
+    add_executable(test-tex-host ${PROJECT_SOURCE_DIR}/tests/pe_tex_host_test.c host/pe_tex_host_pe1.c host/pe_tex_mgr.c)
+    set_property(TARGET test-tex-host PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test-tex-host PRIVATE __psyz PE_MODS=1)
+    foreach(target test-tex-mgr test-tex-host)
+        target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    endforeach()
+    add_test(NAME mod-tex-mgr COMMAND test-tex-mgr)
+    add_test(NAME mod-tex-host COMMAND test-tex-host)
 endif()
 
 if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
@@ -303,7 +331,9 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     add_executable(test-mod-inventory-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_inventory_menu_test.c
         pe_qol/pe_inventory_menu.c)
     add_executable(test-mod-field-weapon ${PROJECT_SOURCE_DIR}/tests/pe_mod_field_weapon_test.c)
-    foreach(target test-mod-inventory test-mod-inventory-menu test-mod-field-weapon)
+    add_executable(test-mod-chrysler-elevator ${PROJECT_SOURCE_DIR}/tests/pe_mod_chrysler_elevator_test.c
+        pe_qol/pe_chrysler_elevator.c)
+    foreach(target test-mod-inventory test-mod-inventory-menu test-mod-field-weapon test-mod-chrysler-elevator)
         target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol)
         target_compile_definitions(${target} PRIVATE __psyz PE_MODS=1 PE_INTERFACE_TEXT_FALLBACK=1)
         target_link_libraries(${target} PRIVATE psyz)
@@ -316,6 +346,7 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     add_test(NAME mod-inventory COMMAND test-mod-inventory)
     add_test(NAME mod-inventory-menu COMMAND test-mod-inventory-menu)
     add_test(NAME mod-field-weapon COMMAND test-mod-field-weapon)
+    add_test(NAME mod-chrysler-elevator COMMAND test-mod-chrysler-elevator)
 endif()
 
 if(BUILD_TESTING)
@@ -376,6 +407,29 @@ if(BUILD_TESTING AND "pe_rebalance" IN_LIST PE_MOD_LIST)
     add_test(NAME mod-pe-cost COMMAND test-mod-pe --cost)
     add_test(NAME mod-pe-actor COMMAND test-mod-pe --actor)
     add_test(NAME mod-charms COMMAND test-mod-charms)
+endif()
+
+if(BUILD_TESTING AND "pe_stacks" IN_LIST PE_MOD_LIST)
+    # Tune-up opened through the game's menu with the real host and pe_stacks.
+    add_executable(test-mod-tune-up ${PROJECT_SOURCE_DIR}/tests/pe_mod_tune_up_test.c
+        $<TARGET_OBJECTS:parasite-eve-test-disc>
+        $<TARGET_OBJECTS:parasite-eve-original-akao>
+        $<TARGET_OBJECTS:parasite-eve-original-camera>
+        ${PE_COMMON_GAME_OBJECTS}
+        $<TARGET_OBJECTS:pe-mods>
+        $<TARGET_OBJECTS:parasite-eve-original-actor-animation>
+        $<TARGET_OBJECTS:parasite-eve-original-entity-textures>
+        $<TARGET_OBJECTS:parasite-eve-original-pad>
+        $<TARGET_OBJECTS:parasite-eve-original-shadow>)
+    target_include_directories(test-mod-tune-up PRIVATE ${PROJECT_SOURCE_DIR}/include host
+        "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_compile_definitions(test-mod-tune-up PRIVATE __psyz PE_MODS=1)
+    target_link_libraries(test-mod-tune-up PRIVATE psyz)
+    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+        target_link_libraries(test-mod-tune-up PRIVATE pe_download_json pe_download_zip)
+    endif()
+    add_test(NAME mod-tune-up COMMAND test-mod-tune-up "${CMAKE_CURRENT_BINARY_DIR}/tune-up-evidence")
+    set_tests_properties(mod-tune-up PROPERTIES TIMEOUT 60 ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy")
 endif()
 
 if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
@@ -441,7 +495,7 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         $<TARGET_OBJECTS:parasite-eve-original-pad>
         $<TARGET_OBJECTS:parasite-eve-original-shadow>)
     target_include_directories(test-mod-randomizer-models PRIVATE ${PROJECT_SOURCE_DIR}/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer ${CMAKE_CURRENT_SOURCE_DIR}/host "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-models PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-models PRIVATE psyz)
     if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
@@ -843,6 +897,17 @@ endif()
 if(BUILD_TESTING AND "pe_challenges" IN_LIST pe_enabled_mods)   # opt-in: usually via PE_EXTRA_MODS
     pe_feature_test(challenge-start ${PROJECT_SOURCE_DIR}/tests/pe_mod_challenge_start_test.c)
 endif()
+if(BUILD_TESTING AND "pe_qol" IN_LIST pe_enabled_mods)
+    pe_feature_test(precinct ${PROJECT_SOURCE_DIR}/tests/pe_mod_precinct_test.c
+        pe_qol/restored/pe_restored_patch.c
+        pe_qol/restored/precinct/pe_restored_precinct_data.c)
+    pe_feature_test(precinct-drill ${PROJECT_SOURCE_DIR}/tests/pe_mod_precinct_drill_test.c
+        pe_qol/restored/pe_restored_patch.c
+        pe_qol/restored/precinct/pe_restored_precinct_data.c)
+    foreach(target test-mod-precinct test-mod-precinct-drill)
+        target_include_directories(${target} PRIVATE pe_qol/restored pe_qol/restored/precinct)
+    endforeach()
+endif()
 if(BUILD_TESTING AND "pe_styles" IN_LIST PE_MOD_LIST)
     pe_feature_test(combat-styles ${PROJECT_SOURCE_DIR}/tests/pe_mod_combat_styles_test.c
         pe_styles/pe_style_catalog.c pe_styles/pe_style_engine.c
@@ -853,6 +918,7 @@ if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(bestiary-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_bestiary_menu_test.c)
     target_compile_options(test-mod-bestiary-menu PRIVATE $<IF:$<BOOL:${MSVC}>,/O1,-O1>)
     pe_feature_test(skin-bounds ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_bounds_test.c)
+    pe_feature_test(skin-texture ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_texture_test.c)
     pe_feature_test(wardrobe-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_wardrobe_menu_test.c)
     # Match the standalone fixture: eliminate unused native inline helpers.
     target_compile_options(test-mod-wardrobe-menu PRIVATE $<IF:$<BOOL:${MSVC}>,/O1,-O1>)

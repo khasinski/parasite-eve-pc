@@ -197,7 +197,7 @@ static void add_glyphs(unsigned char *pixels) {
         pe_mod_log(MOD_ID, "added %d Latin Extended, %d Cyrillic and %d of the pack's own letters to the dialogue font",
                    added, extra, own - (int)redrawn);
         if (redrawn)
-            pe_mod_log(MOD_ID, "text: %s draws %u letters with its own pictures and widths", pack->name, redrawn);
+            pe_mod_log(MOD_ID, "text: %s draws %u letters with its own pictures and widths", pe_lang_pack_label(pack), redrawn);
     }
     added += extra + own;
     if (added) {
@@ -285,8 +285,8 @@ static int missing_once(const PeLangPack *pack, unsigned key) {
 static int letter_missing(const PeLangPack *pack, unsigned letter, unsigned paged) {
     if (!missing_once(pack, paged ? paged | 0x80000000u : letter)) return 0;
     if (paged) pe_mod_log(MOD_ID, "text: %s has no name letter %02X %02X; it shows '?'",
-                          pack ? pack->name : "no pack chosen", 0xFAu + (paged >> 8), paged & 0xFFu);
-    else pe_mod_log(MOD_ID, "text: %s has no letter U+%04X; it shows '?'", pack->name, letter);
+                          pack ? pe_lang_pack_label(pack) : "no pack chosen", 0xFAu + (paged >> 8), paged & 0xFFu);
+    else pe_mod_log(MOD_ID, "text: %s has no letter U+%04X; it shows '?'", pe_lang_pack_label(pack), letter);
     return 0;
 }
 /* A name letter no pack in use names (a name saved with another pack, or with no pack chosen):
@@ -312,13 +312,13 @@ static int on_text_stretch(void *ctx, void *user) {
     (void)user;
     if (!letters) {
         if (pack && missing_once(pack, s->id | 0x40000000u))
-            pe_mod_log(MOD_ID, "text: %s has no stretch %u", pack->name, s->id);
+            pe_mod_log(MOD_ID, "text: %s has no stretch %u", pe_lang_pack_label(pack), s->id);
         return 0;
     }
     text_log_follow(pack);
     if (!s_stretch_logged) {
         s_stretch_logged = 1;
-        pe_mod_log(MOD_ID, "text: %s's stretches in use (first: %u, %u letters)", pack->name, s->id, count);
+        pe_mod_log(MOD_ID, "text: %s's stretches in use (first: %u, %u letters)", pe_lang_pack_label(pack), s->id, count);
     }
     s->letters = (const unsigned *)letters;
     s->count = count;
@@ -360,7 +360,7 @@ static int on_text_script(void *ctx, void *user) {
     t->rtl = pe_lang_code_rtl(pack->lang);
     if (t->rtl && s_rtl_logged != pack) {
         s_rtl_logged = pack;
-        pe_mod_log(MOD_ID, "text: %s reads right to left (%s)", pack->name, pack->lang);
+        pe_mod_log(MOD_ID, "text: %s reads right to left (%s)", pe_lang_pack_label(pack), pack->lang);
     }
     if (t->code < 0xF1) t->letter = (pack->unicode ? pack->unicode : kPeTextUnicode)[t->code];
     return 1;
@@ -411,7 +411,7 @@ static int on_text_letter(void *ctx, void *user) {
         if (l->draw && !(s_uncoded_logged & 1u << l->style)) {
             s_uncoded_logged |= 1u << l->style;
             pe_mod_log(MOD_ID, "text: %s's letters with no code in use in %s (first drawn: U+%04X, advance %u)",
-                       pack->name, l->style == PE_TEXT_MENU ? "menus" : "dialogue", l->letter,
+                       pe_lang_pack_label(pack), l->style == PE_TEXT_MENU ? "menus" : "dialogue", l->letter,
                        l->advance);
         }
         index += (int)pack->cjk_count;
@@ -451,7 +451,7 @@ static int on_disc_read(void *ctx, void *user) {
     unsigned applied = pe_lang_pictures_apply(&pack->pictures, read->sector, read->count, read->data);
     if (applied && s_pictures_logged != pack) {
         pe_mod_log(MOD_ID, "%s: its pictures are in use (%u pieces in the first read, sectors %u-%u)",
-                   pack->name, applied, read->sector, read->sector + read->count - 1);
+                   pe_lang_pack_label(pack), applied, read->sector, read->sector + read->count - 1);
         s_pictures_logged = pack;
     }
     return 0;
@@ -501,7 +501,7 @@ static void names_put(const PeLangPack *pack) {
         pe_lang_name_encode(pack, s_kept_names.letters[w], s_kept_names.count[w], name_window(w), kNameRoom[w]);
         changed = 1;
         pe_mod_log(MOD_ID, "names: %s put in %s's letters (%u letters)", kNameWindow[w],
-                   pack ? pack->name : "the game's own text", s_kept_names.count[w]);
+                   pack ? pe_lang_pack_label(pack) : "the game's own text", s_kept_names.count[w]);
     }
     if (changed) Menu_CopyPromptCodes((u8 *)Save_GetActiveMetadataBuffer());   /* the dialogue's {name} */
 }
@@ -523,7 +523,7 @@ static int on_names_write(void *ctx, void *user) {
         if (i < 0) continue;                 /* the window's bytes as they are */
         pe_lang_name_encode(&packs[i], s_kept_names.letters[w], s_kept_names.count[w], copy, kNameRoom[w]);
         pe_mod_log(MOD_ID, "names: %s saved in %s's letters (%s lacks some)", kNameWindow[w],
-                   pe_lang_pack_label(&packs[i]), pack ? pack->name : "the game's own text");
+                   pe_lang_pack_label(&packs[i]), pack ? pe_lang_pack_label(pack) : "the game's own text");
     }
     return 0;
 }

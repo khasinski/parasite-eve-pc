@@ -1,4 +1,5 @@
 #include "common.h"
+#include "pe_hooks.h"
 #include "pe1/pe_image.h"
 #include "pe1/aya.h"
 #include "pe1/battle_modifiers.h"
@@ -290,6 +291,7 @@ int Menu_StepSkillSelect(MenuWidgetNode *arg0, unsigned int arg1) {
             temp_a1 = &g_StatBaseTable[g_MenuSelectedItemIndex];
             temp_v0_2 = *temp_a1;
             *temp_a1 = temp_v0_2 - (temp_v0_2 < 0x3E7);
+            PE_HOOK(PE_HOOK_TUNE_UP_COUNTS, NULL);
             MenuWidget_NavScrollTo(0x2C);
             MenuWidget_NavScrollTo(0xB);
             MenuWidget_NavScrollTo(0xA);

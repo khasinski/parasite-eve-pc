@@ -107,6 +107,7 @@ s32 MENUCARD_OPEN_VIDEO_NAME(s32 number) {
         return 0;
     }
     MenuCard_SetMovieDirectory(MENUCARD_VIDEO_ENTRY->name);
+    MenuCard_PrefetchMovieFrames(movieFrameNumber);
     MENUCARD_VIDEO_FINISHED = 0;
     g_SeqElapsed = 1;
     {

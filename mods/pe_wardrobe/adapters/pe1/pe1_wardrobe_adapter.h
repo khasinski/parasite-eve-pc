@@ -21,6 +21,7 @@ int  pe1_skin_rebuild_ready(const char *folder);
 void pe1_skin_invalidate_cache(const char *folder);
 int  pe1_skin_instant(void);
 int  pe1_skin_appearance_ready(const PeCostume *c);
+const void *pe1_skin_weapon_move(int kind, unsigned row);
 
 /* PE1 binary skin packer (pe1_skin_packer.c) */
 void pe1_skin_packer_register(void);
