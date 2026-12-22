@@ -413,6 +413,16 @@ PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id) {
     return i < 0 ? (PeImpEnemyMoveHints){.attack = -1, .hurt = -1, .walk = -1, .die = -1} : s_kind[i].moves;
 }
 
+int pe_imp_enemy_mount_seat(const char *game, unsigned rider_kind, unsigned behaviour, int rider_slot,
+                            unsigned parent_kind, int parent_slot) {
+    char asset[96];
+    if (pe_imp_enemy_kind_asset(game, rider_kind, asset, sizeof asset)) return -1;
+    const PeImpEnemyMount m = pe_imp_enemy_move_hints(asset).mount;
+    const int seat = rider_slot - parent_slot - 1;
+    if (m.seats <= 0 || m.parent != parent_kind || (behaviour & m.type_mask) != m.type) return -1;
+    return seat >= 0 && seat < m.seats && seat < PE_IMP_ENEMY_SEATS ? seat : -1;
+}
+
 int pe_imp_enemy_moves_id(const char *asset_id, char *out, size_t size) {
     if (!asset_id || !out || !size) return -1;
     const PeImpEnemyMoveHints hints = pe_imp_enemy_move_hints(asset_id);

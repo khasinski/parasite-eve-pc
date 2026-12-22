@@ -72,6 +72,7 @@ typedef struct {
      * per frame, full at 9000), radius (body size for Aya's aim and reach), stagger (1: shots
      * stop it for its hurt anim, unless it is mid-attack), altitude (flight height above the floor) */
     int speed, charge, radius, stagger, altitude;
+    double source_scale;    /* "source_scale": pack units per source model unit, 0: not known (built before it was kept) */
     int bones, vertices, triangles;
     PeEnemyBone bone[PE_ENEMY_MAX_BONES];
     PeEnemyVertex *vertex;
@@ -113,5 +114,11 @@ int pe_enemy_bone_at(const PeEnemyPack *pack, int anim, int frame, int bone, dou
 /* The point `local` (in the bone's own axes, pack units) of bone `bone` in clip `anim` at `frame`, in
  * model space: what the source tests when it reaches out from a body part (RE2's L_pos_ckXZM). */
 int pe_enemy_bone_point(const PeEnemyPack *pack, int anim, int frame, int bone, const double local[3], double out[3]);
+/* Where a point fixed to part `bone` stands on frame `frame` of `anim` (pack model space), given as
+ * `seat` in the source model's own units in that part's own axes (an enemy riding on this one: see
+ * PeImpEnemyMount). The pack's source_scale turns source units into its own; for a pack that doesn't
+ * know it, `fallback` does (0: none, -1 then). */
+int pe_enemy_seat_point(const PeEnemyPack *pack, int anim, int frame, int bone, const int seat[3], double fallback,
+                        double out[3]);
 
 #endif

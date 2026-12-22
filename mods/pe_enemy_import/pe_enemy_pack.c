@@ -244,6 +244,8 @@ int pe_enemy_pack_load(PeEnemyPack *p, const char *dir, char *err, unsigned es) 
         p->charge = json_int(b, "charge", 45, 1, 2000);
         p->radius = json_int(b, "radius", 250, 20, 4000);
         p->stagger = json_int(b, "stagger", 1, 0, 1);
+        const cJSON *scale = cJSON_GetObjectItemCaseSensitive(b, "source_scale");
+        p->source_scale = cJSON_IsNumber(scale) && scale->valuedouble > 0 && scale->valuedouble < 1000 ? scale->valuedouble : 0;
     }
     if (load_model(p, dir, (s = json_str(j, "model")) ? s : "model.bin", err, es)) goto done;
     if (load_texture(p, dir, (s = json_str(j, "texture")) ? s : "texture.bin", err, es)) goto done;
@@ -410,6 +412,14 @@ int pe_enemy_bone_point(const PeEnemyPack *p, int anim, int frame, int bone, con
     for (int r = 0; r < 3; ++r)
         out[r] = f[bone].t[r] + f[bone].m[r][0] * local[0] + f[bone].m[r][1] * local[1] + f[bone].m[r][2] * local[2];
     return 0;
+}
+
+int pe_enemy_seat_point(const PeEnemyPack *p, int anim, int frame, int bone, const int seat[3], double fallback,
+                        double out[3]) {
+    const double scale = p->source_scale > 0 ? p->source_scale : fallback;
+    if (!(scale > 0) || !seat) return -1;
+    const double local[3] = {seat[0] * scale, seat[1] * scale, seat[2] * scale};
+    return pe_enemy_bone_point(p, anim, frame, bone, local, out);
 }
 
 int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) {

@@ -43,6 +43,7 @@ class AnimationAuditTests(unittest.TestCase):
         self.assertEqual(classify(dict(status="named_unsaid")), ("review", ["named_unsaid"]))
         self.assertEqual(classify(dict(status="named_missing")), ("review", ["named_missing"]))
         self.assertEqual(classify(dict(status="runtime_clip"))[0], "review")
+        self.assertEqual(classify(dict(status="mount_unplaced")), ("review", ["mount_unplaced"]))
 
     def test_trace_pairs_native_frames(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -140,8 +140,13 @@ int pe_re2_enemies_register(void) {
         {0x36, {.attack = N, .hurt = 8, .walk = 1, .die = 10}},
         /* G's arm (EM37.C Em37_mv03): two swings, each with its own frames to land on. Its move 2 is one
          * still pose the source stretches and turns by code, so it isn't a clip that can be played. */
+        /* They ride on G's last form (EM37.C EM_MAIN): with its Type's low bits 0, arm n (G.pEnemy[3 + n],
+         * the n + 1st after G's in the room) stands each frame where G's part 2 puts its seat
+         * (Em37_pos_xyz); Em37_Init gives it no life and its damage and death routines do nothing. */
         {0x37, {.attack = 7, .hurt = N, .walk = A, .die = A, .more_attacks = {8},
-                .hit_window = {{7, 61, 69}, {8, 53, 59}}}},
+                .hit_window = {{7, 61, 69}, {8, 53, 59}},
+                .mount = {.parent = 0x36, .type_mask = 0xFFF, .type = 0, .part = 2, .seats = 4, .unhurt = 1,
+                          .seat = {{965, -2243, -1933}, {1615, -706, -2440}, {1409, -683, 2495}, {957, -2426, 1958}}}}},
         {0x39, {.attack = 2, .hurt = 3, .walk = 1, .die = A, .more_attacks = {9}}},
         /* the moth's flight (EM3A.C Bodyatck_ck): it lands by flying into her, on whichever frame */
         {0x3a, {.attack = 4, .hurt = A, .walk = A, .die = A, .touch = {4}}},

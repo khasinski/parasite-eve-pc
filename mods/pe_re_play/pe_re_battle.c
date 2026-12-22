@@ -2,6 +2,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "pe_imp_enemy.h"
 #include "pe_re_battle.h"
 #include "pe_re_tuning.h"
 
@@ -18,6 +19,18 @@ const PeReBattleRules *pe_re_battle_lookup(const PeReBattleRules *const *provide
         found = p;
     }
     return found;
+}
+
+/* A foe the source keeps on the lead's body (its mount hints name the lead's kind, as RE2's G arms
+ * on G's last form) fights with the lead wherever its own placement stands: the battle seats it. */
+static int rides_on_lead(const PeReBattleRules *rules, const PeReBossFight *fight, const PeReEnemyPlacement *foe) {
+    return pe_imp_enemy_mount_seat(rules->game, foe->kind, foe->behaviour, foe->slot, fight->lead.kind,
+                                   fight->lead.slot) >= 0;
+}
+
+static int joins_boss(const PeReBattleRules *rules, const PeReSession *s, const PeReBossFight *fight,
+                      const PeReEnemyPlacement *foe) {
+    return rides_on_lead(rules, fight, foe) || (rules->joins_boss && rules->joins_boss(s, fight, foe));
 }
 
 const PeReBattleRules *pe_re_battle_rules(const char *game) {
@@ -190,14 +203,13 @@ int pe_re_battle_begin(PeReBattle *battle, PeReSession *s, const PeReBattleRules
     memset(battle->foe, 0, sizeof battle->foe);
     join_initial(battle, lead, in_view && in_view(lead) == 1);
     if (is_boss) {
-        if (!rules->joins_boss) return 0;
         PeReEnemyPlacement enemies[PE_RE_ENEMIES_MAX];
         const int count = pe_re_session_enemies(s, enemies, PE_RE_ENEMIES_MAX);
         for (int i = 0; i < count && battle->joined < rules->max_foes; ++i) {
             const PeReEnemyPlacement *enemy = &enemies[i];
             if (enemy->slot >= PE_RE_ENEMIES_MAX || enemy->slot == lead->slot ||
                 battle->foe[enemy->slot].state != PE_RE_BATTLE_FOE_NONE ||
-                !rules->joins_boss(s, &bf, enemy))
+                !joins_boss(rules, s, &bf, enemy))
                 continue;
             join_initial(battle, enemy, in_view ? in_view(enemy) == 1 : 1);
         }
@@ -362,7 +374,7 @@ int pe_re_battle_step(PeReBattle *battle, PeReSession *s, double x, double z, in
             enemy->x = room_coord(foe->x);
             enemy->z = room_coord(foe->z);
         } else if (battle->boss_fight) {
-            if (!battle->rules->joins_boss || !battle->rules->joins_boss(s, &battle->boss, enemy)) continue;
+            if (!joins_boss(battle->rules, s, &battle->boss, enemy)) continue;
         } else if (!battle->rules->combatant(s, enemy)) {
             continue;
         }

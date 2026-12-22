@@ -5022,7 +5022,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_registry.c",
-      "sha256": "c57746c0448c40142e78509cbfd806bffaaf6843cfb5dee8916e95c88b3cd461"
+      "sha256": "390f8490874422a67d39e6be5989a2eb609d39e839612d9a3c850db631b691ac"
     },
     {
       "path": "mods/import/core/pe_imp_store.c",
@@ -5074,7 +5074,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_enemy.h",
-      "sha256": "26ec96b41c327771e295c0521ec574da47f25b00efacdd4a7d2e4ff920bcd68f"
+      "sha256": "306cd43d8d6d0dec6564575d92629ee16297f840c39d88abfb3433559eb3a7f8"
     },
     {
       "path": "mods/import/world/pe_imp_rdt.c",
@@ -5154,11 +5154,11 @@
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
-      "sha256": "f584d6465407741db358da1a80ab12c090f651c3613401dfd2ab94a35aed71e1"
+      "sha256": "63252a4173d591d252fd743e61cd66b50983ff186b7f71f5a5ab4da1ea939940"
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_build.c",
-      "sha256": "1ca584b25a23846737ce6f0c56f0c0ce14005444d28d8482871542b17f240d6a"
+      "sha256": "b978d498b6e82e81bf8e9c3916a77232889848735c3e1cadc674d7e8240a3a4d"
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_build.h",
@@ -5166,7 +5166,7 @@
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_target.c",
-      "sha256": "b0aa6a225531753bcadf6211ba3108db24fff1770e80acaefabb286f2c44483c"
+      "sha256": "f753e7bf0bd696798095f407e289736cc5624a2d867bf29bfd5bd61fd7d90025"
     },
     {
       "path": "tests/enemy_import_nemesis.py",
@@ -5178,11 +5178,11 @@
     },
     {
       "path": "tests/pe_enemy_build_test.c",
-      "sha256": "2a4af3e10c5cb6c26cbbee371187b6948784a3ba26212d31fecc77ea0f86d645"
+      "sha256": "0f3acc162445019b9e76c356aba0053921abfd34fb6dbe80dcacce684c7fa837"
     },
     {
       "path": "tests/pe_enemy_guess_test.c",
-      "sha256": "f4a954c161339720af7bc655aabe3e6aa515c3a3752bb6d40bb997ba1f8e345c"
+      "sha256": "cedcf2d4b60cf9f5a294063c484ab680e0f5ad42f8ddd18e56824bf948e67865"
     },
     {
       "path": "tests/pe_mod_re3_enemy_test.c",
@@ -5198,7 +5198,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_enemies.c",
-      "sha256": "67c3b011f9a3f945827bc1956788f77020d01ccb669bec6ed2858b178ef68133"
+      "sha256": "ffc7cde8d6faafc4a311d217b38b1c010d41d9a65db65e475cbb3cc4c9f8b8ba"
     },
     {
       "path": "tests/enemy_import_fights.py",

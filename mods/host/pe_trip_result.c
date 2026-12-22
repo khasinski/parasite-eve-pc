@@ -16,6 +16,15 @@ unsigned pe_trip_session(const PeRePlayApi *api) {
            api->session_id() : 0;
 }
 
+/* The rider (pe_imp_enemy_mount_seat) a kept foe carries: it comes with it, even where the game's rules
+ * keep it out of fights on its own (RE2's parked G arms). */
+static int rides_on_kept(const PeReRoomEvent *room, const PeReEnemyPlacement *e, const PeTripResult *t,
+                         const uint8_t *kinds) {
+    for (int j = 0; j < t->count; j++)
+        if (pe_imp_enemy_mount_seat(room->game, e->kind, e->behaviour, e->slot, kinds[j], t->slot[j]) >= 0) return 1;
+    return 0;
+}
+
 int pe_trip_arm(PeTripResult *t, const PeReRoomEvent *room,
                 int (*prepare)(const char *asset, int already_selected, const char *entrance,
                                const PeReEnemyPlacement *placement, void *ctx), void *ctx) {
@@ -28,7 +37,7 @@ int pe_trip_arm(PeTripResult *t, const PeReRoomEvent *room,
     for (int i = 0; i < room->count && t->count < PE_TRIP_FOES_MAX; i++) {
         const PeReEnemyPlacement *e = &room->enemies[i];
         char asset[96];
-        if (re2 && pe_re2_scene_only_enemy(e)) continue;
+        if (re2 && pe_re2_scene_only_enemy(e) && !rides_on_kept(room, e, t, kinds)) continue;
         if (e->kind >= 0x40 || pe_imp_enemy_kind_asset(room->game, e->kind, asset, sizeof asset)) continue;
         if (pe_imp_enemy_body(asset) == PE_IMP_ENEMY_SCENE) continue;
         int duplicate = 0, already_selected = 0, adult_g_selected = 0;
@@ -180,7 +189,16 @@ int pe_trip_select_approach(const PeRePlayApi *api, const PeReRoomEvent *room, d
 int pe_trip_select_boss(const PeRePlayApi *api, const PeReRoomEvent *room, PeReEnemyPlacement *out) {
     if (api->struct_size < offsetof(PeRePlayApi, prepare_boss) || !api->encounter_boss) return 0;
     const int slot = api->encounter_boss();
-    for (int i = 0; slot >= 0 && i < room->count; i++)
-        if (room->enemies[i].slot == slot) { *out = room->enemies[i]; return 1; }
+    for (int i = 0; slot >= 0 && i < room->count; i++) {
+        if (room->enemies[i].slot != slot) continue;
+        *out = room->enemies[i];
+        int count = 1;              /* and what rides on it */
+        for (int k = 0; k < room->count && count < PE_TRIP_FOES_MAX; k++) {
+            const PeReEnemyPlacement *e = &room->enemies[k];
+            if (pe_imp_enemy_mount_seat(room->game, e->kind, e->behaviour, e->slot, out->kind, out->slot) >= 0)
+                out[count++] = *e;
+        }
+        return count;
+    }
     return 0;
 }

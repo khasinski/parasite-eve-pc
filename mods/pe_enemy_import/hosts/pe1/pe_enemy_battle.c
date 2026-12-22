@@ -137,7 +137,11 @@ typedef struct {
                                       * choice keeps from one frame to the next */
     double part_old[2][2];           /* where the tested parts stood the frame before (field x, z) */
     int part_old_ok;
+    int kind;                        /* the room's id for its kind (PeRePlayApi.battle_foe_kind), -1: not known */
+    PeImpEnemyMount mount;           /* it rides on another foe's body (its source's hints), seats 0: not */
 } PeFoe;
+/* life an unhurt rider (PeImpEnemyMount.unhurt) is kept at, beyond any one blow */
+#define PE_UNHURT_HP 30000
 #define PE_ATTACK_NAMED 100          /* PeFoe.attack for a named clip (PeBlow.clip), not one of the pack's attacks */
 
 /* What RE2 does, per kind of enemy, as numbers read from the decompilation (the routines themselves are
@@ -1039,6 +1043,13 @@ static void pe_bind_room_slot(PeFoe *f, int room_slot) {
     f->reach_pe = f->habit && f->habit->reach && f->per > 0 ? f->habit->reach / f->per : 0;
     if (f->habit) pe_mod_log(MOD_ID, "battle: room slot %d fights as RE2's %s", room_slot, f->habit->name);
     pe_scale_life(f);
+    f->kind = kind;
+    f->mount = pe_imp_enemy_move_hints(f->resource ? f->resource->pack.source : NULL).mount;
+    EnemyCombatant *core = pe_core(f);
+    if (f->mount.seats > 0 && f->mount.unhurt && core) {
+        core->hpAlive = core->hpAliveCap = core->previousHP = PE_UNHURT_HP;
+        f->last_hp = PE_UNHURT_HP;
+    }
 }
 
 static int pe_foe_slot_free(const PeFoe *f) {
@@ -1080,6 +1091,7 @@ static int pe_spawn(PeBattlePack *resource, int entrance, int wake, int loop, in
     memset(f, 0, sizeof *f);
     memset(s_flecks[f - s.foe], 0, sizeof s_flecks[0]);
     f->room_slot = -1;
+    f->kind = -1;
     f->actor = a;
     f->resource = resource;
     f->serial = a->field_sfx_id;
@@ -1278,6 +1290,61 @@ static void pe_step_lift(PeFoe *f, const FieldActor *aya, int hp) {
     }
     const int delta = target - f->lift;
     f->lift += delta < -step ? -step : delta > step ? step : delta;
+}
+
+/* The foe `f` rides on (PeFoe.mount: one of the parent's kind standing seat + 1 places before it in the
+ * room's list), with its seat; NULL when its parent isn't in this fight (it stays where it stands). */
+static PeFoe *pe_mount_parent(const PeFoe *f, int *seat) {
+    if (f->mount.seats <= 0 || f->room_slot < 0) return NULL;
+    for (int i = 0; i < s.foes; ++i) {
+        PeFoe *g = &s.foe[i];
+        const int n = f->room_slot - g->room_slot - 1;
+        if (g == f || g->room_slot < 0 || g->kind < 0 || (unsigned)g->kind != f->mount.parent || !g->resource) continue;
+        if (n < 0 || n >= f->mount.seats || n >= PE_IMP_ENEMY_SEATS) continue;
+        *seat = n;
+        return g;
+    }
+    return NULL;
+}
+
+/* An unhurt rider's life comes back before its turn, so a shot never hurts it (its source gives it none). */
+static void pe_keep_unhurt(PeFoe *f) {
+    EnemyCombatant *core = pe_core(f);
+    if (f->mount.seats <= 0 || !f->mount.unhurt || f->dead || !core || (int)core->hpAlive >= f->last_hp) return;
+    core->hpAlive = f->last_hp;
+}
+
+/* Each rider stands where its seat on its parent's part is on the parent's frame now (in the parent's
+ * own axes, turned by its facing), at its height; when the parent dies or goes, an unhurt rider goes
+ * with it, as nothing to beat. */
+static void pe_step_mounts(void) {
+    for (int i = 0; i < s.foes; ++i) {
+        PeFoe *f = &s.foe[i];
+        int seat = -1;
+        if (f->dead || !pe_actor_live(f)) continue;
+        PeFoe *parent = pe_mount_parent(f, &seat);
+        if (!parent) continue;
+        const EnemyCombatant *pc = pe_core(parent);
+        if (parent->dead || !pe_actor_live(parent) || !pc || (int)pc->hpAlive <= 0) {
+            if (!f->mount.unhurt) continue;
+            pe_mod_log(MOD_ID, "battle: room slot %d goes with room slot %d", f->room_slot, parent->room_slot);
+            pe_send_away(f->actor);
+            f->dead = 1;
+            continue;
+        }
+        const PeEnemyPack *pack = &parent->resource->pack;
+        double p[3];
+        if (pe_enemy_seat_point(pack, parent->anim, (int)parent->frame, f->mount.part, f->mount.seat[seat],
+                                parent->per > 0 ? 1.0 / parent->per : 0, p)) continue;
+        const FieldActor *pa = parent->actor;
+        FieldActor *a = f->actor;
+        const double yaw = ((pa->rot_y + pack->yaw) & 0xFFF) * 2 * PE_PI / 4096.0, cy = cos(yaw), sy = sin(yaw);
+        a->pos_x = pa->pos_x + (int)lrint((cy * p[0] + sy * p[2]) * 65536.0);
+        a->pos_z = pa->pos_z + (int)lrint((-sy * p[0] + cy * p[2]) * 65536.0);
+        a->pos_y = pa->pos_y;
+        f->lift = parent->lift - (int)lrint(p[1]);
+        pe_place_targets(f);
+    }
 }
 
 static void pe_summon(PeFoe *parent) {
@@ -2502,8 +2569,10 @@ static int pe_on_battle(void *ctx, void *user) {
     if (s.killer && g_PlayerEntity && g_PlayerEntity->state &&
         (s16)((Combatant *)g_PlayerEntity->state)->curHP > 0) s.killer = NULL;
     pe_step_launcher();
+    for (int i = 0; i < s.foes; ++i) pe_keep_unhurt(&s.foe[i]);
     for (int i = 0; i < s.foes; ++i)
         if (pe_actor_live(&s.foe[i])) pe_foe_think(&s.foe[i]);
+    pe_step_mounts();
     pe_step_poison();
     pe_step_reaction();
     for (int i = 0; i < s.foes; ++i) {
@@ -3007,7 +3076,7 @@ int pe_enemy_battle_foe_slots(PeEnemyBattleFoe *out, int max) {
 }
 
 /* D10: the battle's targets in the director's order (on screen first, nearest first; `order` holds room
- * slots), the rest after them as PE sorted them. A list PE has just built starts on the first; one already
+ * slots), the rest after them as PE sorted them, and unhurt riders (PeImpEnemyMount) last of all. A list PE has just built starts on the first; one already
  * shown keeps the target the player has chosen. */
 void pe_enemy_battle_order_targets(const uint8_t *order, int n) {
     static BattleEntity *s_written[BATTLE_TARGET_CAPACITY];
@@ -3022,6 +3091,7 @@ void pe_enemy_battle_order_targets(const uint8_t *order, int n) {
         rank[i] = n + i;
         for (int f = 0; f < s.foes; f++) {
             if ((BattleEntity *)s.foe[f].actor != g_BattleTargetList[i].actor || s.foe[f].room_slot < 0) continue;
+            if (s.foe[f].mount.seats > 0 && s.foe[f].mount.unhurt) { rank[i] = n + count + i; break; }   /* nothing to beat: last */
             for (int k = 0; k < n; k++)
                 if (order[k] == s.foe[f].room_slot) { rank[i] = k; break; }
             break;

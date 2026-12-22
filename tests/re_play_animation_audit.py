@@ -59,7 +59,10 @@ def classify(row: dict) -> tuple[str, list[str]]:
     if row["status"] != "attack":
         if row["status"] == "wrong_bank":
             return "high", [row["status"]]
-        return ("review" if row["status"] in {"runtime_clip", "no_attacks", "bank_unverified"} else row["status"], [row["status"]])
+        # mount_unplaced: a rider (PeImpEnemyMount) whose parent's pack isn't here or has no source scale,
+        # so where its seats hold it can't be checked
+        return ("review" if row["status"] in {"runtime_clip", "no_attacks", "bank_unverified", "mount_unplaced"}
+                else row["status"], [row["status"]])
     n = {key: int(row[key]) for key in COLUMNS[3:19]}
     contact = max(0, n["contact"])
     best = max(0, n["best_contact"])

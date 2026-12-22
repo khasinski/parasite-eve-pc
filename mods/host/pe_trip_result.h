@@ -38,6 +38,7 @@ int pe_trip_approach(const PeReRoomEvent *room, double x, double z, int floor,
 /* Select from the source-room snapshot using the same rules on each native host. */
 int pe_trip_select_approach(const PeRePlayApi *api, const PeReRoomEvent *room, double x, double z, int floor,
                             PeReEnemyPlacement *out);
+/* The scripted boss the session has ready, then what rides on it (pe_imp_enemy_mount_seat); 0: none. */
 int pe_trip_select_boss(const PeRePlayApi *api, const PeReRoomEvent *room, PeReEnemyPlacement *out);
 /* The imported game's session now (PeRePlayApi.session_id), 0 when none or not told. Set a trip's
  * `session` from it when arming: a result is reported only to the session it was fought for. */

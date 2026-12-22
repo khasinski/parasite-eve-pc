@@ -158,6 +158,17 @@ static void test_good(void) {
         assert(pe_enemy_bone_at(&p, p.role[PE_ANIM_WALK], 1, 1, joint) == 0);
         assert(at[0] == joint[0] && at[1] == joint[1] && at[2] == joint[2]);
         assert(pe_enemy_bone_point(&p, p.role[PE_ANIM_WALK], 1, 2, local, at) == -1);
+        /* a seat on the child in source units (PeImpEnemyMount): with no source scale kept, only a
+         * fallback places it; with one it is that many pack units out along the part's own axes */
+        const int seat[3] = {20, 0, 0};
+        assert(p.source_scale == 0);
+        assert(pe_enemy_seat_point(&p, p.role[PE_ANIM_WALK], 1, 1, seat, 0, at) == -1);
+        assert(pe_enemy_seat_point(&p, p.role[PE_ANIM_WALK], 1, 1, seat, 0.5, at) == 0);
+        assert(near((int)lround(at[0]), 0) && near((int)lround(at[1]), -150) && near((int)lround(at[2]), -10));
+        p.source_scale = 0.25;
+        assert(pe_enemy_seat_point(&p, p.role[PE_ANIM_WALK], 1, 1, seat, 0.5, at) == 0);
+        assert(near((int)lround(at[0]), 0) && near((int)lround(at[2]), -5));
+        assert(pe_enemy_seat_point(&p, p.role[PE_ANIM_WALK], 1, 2, seat, 0.5, at) == -1);
     }
     /* the root lifted: everything moves with it; past the last frame stays on the last */
     assert(pe_enemy_pose(&p, p.role[PE_ANIM_WALK], 99, out) == 0);
@@ -173,11 +184,11 @@ static void test_behavior(void) {
     char err[200] = "";
     make_pack("fights",
               "{\"format\":1,\"anims\":{\"idle\":\"anims/idle.bin\",\"swing\":\"anims/walk.bin\"},"
-              "\"behavior\":{\"speed\":14,\"charge\":70,\"radius\":300,\"stagger\":0},"
+              "\"behavior\":{\"speed\":14,\"charge\":70,\"radius\":300,\"stagger\":0,\"source_scale\":0.125},"
               "\"attacks\":[{\"anim\":\"swing\",\"damage\":5,\"power\":40,\"hit\":2,\"range\":800},"
               "{\"anim\":\"swing\",\"hit\":99}]}", 0, 0);
     if (load("fights", &p, err)) { fprintf(stderr, "fights: %s\n", err); assert(0); }
-    assert(p.speed == 14 && p.charge == 70 && p.radius == 300 && p.stagger == 0);
+    assert(p.speed == 14 && p.charge == 70 && p.radius == 300 && p.stagger == 0 && p.source_scale == 0.125);
     assert(p.attacks == 2 && p.attack[0].power == 40 && p.attack[0].damage == 5 && p.attack[0].hit == 2);
     assert(p.attack[1].hit == 2 && p.attack[1].power == 1);   /* past the anim's end: its last frame */
     pe_enemy_pack_free(&p);

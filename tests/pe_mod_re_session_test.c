@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_imp_enemy.h"
 #include "pe_imp_world.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
@@ -1121,6 +1122,37 @@ static void test_ground_enemy_assets(const char *store) {
         pe_imp_model_free(&model);
         pe_imp_animation_free(&animation);
     }
+}
+
+static int g_boss_slot(void) { return 0; }
+
+/* T0-8: RE2's G arms ride on G's last form (EM37.C, by the importer's mount hints): the scripted fight's
+ * trip takes the four seated arms with G though the room keeps them out of fights on their own, and
+ * neither a fifth arm nor a rooted one (Type 1) nor arms with no G. */
+static void test_g_arm_trip(void) {
+    pe_re2_enemies_register();
+    char asset[96];
+    CHECK(!pe_imp_enemy_kind_asset("re2", 0x37, asset, sizeof asset));
+    const PeImpEnemyMount m = pe_imp_enemy_move_hints(asset).mount;
+    CHECK(m.parent == 0x36 && m.part == 2 && m.seats == 4 && m.unhurt && m.type_mask == 0xFFF && m.type == 0);
+    CHECK(m.seat[0][0] == 965 && m.seat[0][1] == -2243 && m.seat[0][2] == -1933);
+    CHECK(m.seat[3][0] == 957 && m.seat[3][1] == -2426 && m.seat[3][2] == 1958);
+    PeReEnemyPlacement enemies[7] = {{.slot = 0, .kind = 0x36, .killed_flag = 0x20}};
+    for (int i = 1; i < 7; i++)
+        enemies[i] = (PeReEnemyPlacement){.slot = (uint8_t)i, .kind = 0x37, .killed_flag = 0xff,
+                                          .behaviour = (uint16_t)(i == 6), .x = -32000, .floor = 3};
+    PeReRoomEvent room = {sizeof room, "re2", 6, 4, 0, 7, enemies};
+    for (int i = 1; i < 7; i++) CHECK(pe_re2_scene_only_enemy(&enemies[i]));
+    PeTripResult trip;
+    CHECK(pe_trip_arm(&trip, &room, NULL, NULL) == 5);
+    for (int i = 0; i < 5; i++) CHECK(trip.slot[i] == i);
+    PeReRoomEvent arms = room;
+    arms.enemies = enemies + 1, arms.count = 6;
+    CHECK(!pe_trip_arm(&trip, &arms, NULL, NULL));
+    PeRePlayApi api = {.struct_size = sizeof api, .encounter_boss = g_boss_slot};
+    PeReEnemyPlacement out[PE_TRIP_FOES_MAX];
+    CHECK(pe_trip_select_boss(&api, &room, out) == 5 && out[0].kind == 0x36);
+    for (int i = 1; i < 5; i++) CHECK(out[i].kind == 0x37 && out[i].slot == i);
 }
 
 static void test_ground_enemy_variants(void) {
@@ -5073,6 +5105,7 @@ int main(int argc, char **argv) {
     test_title_switcher();
     test_re2_own_functions();
     test_ground_enemy_variants();
+    test_g_arm_trip();
     test_move_pocket_ammo();
     test_item_get();
     test_weapon_chg_slot();

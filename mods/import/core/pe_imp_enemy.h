@@ -11,6 +11,7 @@
 #define PE_IMP_ENEMY_ANIMS 16
 #define PE_IMP_ENEMY_NAMED 4
 #define PE_IMP_ENEMY_ATTACKS 4
+#define PE_IMP_ENEMY_SEATS 8
 enum { PE_IMP_CUE_ATTACK, PE_IMP_CUE_HURT, PE_IMP_CUE_DIE, PE_IMP_CUE_COUNT };
 typedef struct { const char *sound[PE_IMP_CUE_COUNT]; } PeImpEnemyCues;
 
@@ -72,6 +73,11 @@ enum { PE_IMP_MOVE_GUESS = -1, PE_IMP_MOVE_NONE = -2 };
  * played on the player once she is dead, or the source's own death. */
 enum { PE_IMP_CLIP_UNSAID, PE_IMP_CLIP_TRAVEL, PE_IMP_CLIP_BLOW, PE_IMP_CLIP_AFTER_KILL, PE_IMP_CLIP_DEATH };
 typedef struct {
+    unsigned parent, type_mask, type;
+    int part, seats, unhurt;
+    int seat[PE_IMP_ENEMY_SEATS][3];
+} PeImpEnemyMount;
+typedef struct {
     int attack, hurt, walk, die;
     unsigned attack_frames; /* minimum duration for a source pose held by the AI */
     int leap_height, leap_reach; /* optional procedural hop in source model units */
@@ -92,9 +98,20 @@ typedef struct {
     /* Attack moves that land when the source's body touches the player on any frame of the clip (a moth
      * flying into her), so no frame of the pose is the contact one; by move, 0 ends the list. */
     int touch[PE_IMP_ENEMY_ATTACKS];
+    /* An enemy the source keeps on another one's body (RE2's G arms on its last form): the parent's
+     * kind, the part of the parent's model it rides on, and its seats, each an offset in source model
+     * units in that part's own axes. Seat n is the rider that stands n + 1 places after its parent in
+     * the room's list; only riders whose behaviour word gives `type` under `type_mask` ride (others
+     * stay as the source places them). `unhurt`: the source gives the rider no life of its own, so a
+     * shot doesn't hurt it, it isn't a foe to beat and it goes when its parent dies. seats 0: none. */
+    PeImpEnemyMount mount;
 } PeImpEnemyMoveHints;
 int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveHints hints);
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id);
+/* The seat a game's `rider` placement (its kind, behaviour word and room slot) takes on a `parent`
+ * placement by the rider's mount hints, or -1 when it doesn't ride on that one. */
+int pe_imp_enemy_mount_seat(const char *game, unsigned rider_kind, unsigned behaviour, int rider_slot,
+                            unsigned parent_kind, int parent_slot);
 /* Catalog animation for the source combat move numbers, defaulting to /moves. */
 int pe_imp_enemy_moves_id(const char *asset_id, char *out, size_t size);
 int pe_imp_add_enemy_cues(const char *asset_id, const PeImpEnemyCues *cues);

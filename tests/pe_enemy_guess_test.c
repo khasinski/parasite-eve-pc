@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 
 #include "pe_enemy_build.h"
 #include "pe_enemy_jump_re2.h"
@@ -461,6 +462,95 @@ static void test_audit_named(void) {
     pe_imp_registry_reset();
 }
 
+/* Reads the audit's rows back: for each row of clip `clip` ("": any; NULL: the status rows) with status
+ * `status`, its top column and detail. */
+static int audit_rows(FILE *f, const char *clip, const char *status, int top[], char detail[][160], int max) {
+    char line[512];
+    int n = 0;
+    rewind(f);
+    while (n < max && fgets(line, sizeof line, f)) {
+        char *col[21] = {0};
+        int k = 0;
+        for (char *c = strtok(line, "\t\n"); c && k < 21; c = strtok(NULL, "\t\n")) col[k++] = c;
+        if (k >= 4 && k < 20 && !strcmp(col[2], status) && !clip) {   /* a status row */
+            top[n] = 0, snprintf(detail[n++], 160, "%s", col[3]);
+        } else if (k >= 20 && clip && (!*clip || !strcmp(col[2], clip)) && !strcmp(col[19], status)) {
+            top[n] = atoi(col[13]), snprintf(detail[n++], 160, "%s", k > 20 ? col[20] : "");
+        }
+    }
+    return n;
+}
+
+/* T0-8: a rider (PeImpEnemyMount, RE2's G arms on its last form) is audited from each of its seats on its
+ * parent's idle pose, lifted as the seat holds it; with no parent pack, or one with no source scale, a
+ * mount_unplaced row says so. RE2's own arms ride on G's part 2 with four seats. */
+static void test_audit_mount(void) {
+    PeImpModel m;
+    PeImpAnimation a;
+    PeImpEnemyGuess g;
+    PeEnemyPack rider, parent, standing;
+    PeEnemyBuildInfo info;
+    char why[200] = "", detail[8][160];
+    int top[8], base_top[8];
+    made_up(&m, &a);
+    PeImpEnemyMoveHints hints = {.attack = M_MARKED, .hurt = M_HURT, .walk = M_WALK, .die = M_DIE};
+    pe_imp_registry_reset();
+    assert(!pe_imp_add_enemy_kind("aud", 1, "enemy/standing") && !pe_imp_set_enemy_move_hints("aud", 1, hints));
+    assert(!pe_imp_add_enemy_kind("aud", 2, "enemy/parent") && !pe_imp_set_enemy_move_hints("aud", 2, hints));
+    hints.mount = (PeImpEnemyMount){.parent = 2, .part = 0, .seats = 2, .unhurt = 1, .seat = {{0, -400, 0}, {100, -800, 0}}};
+    assert(!pe_imp_add_enemy_kind("aud", 3, "enemy/rider") && !pe_imp_set_enemy_move_hints("aud", 3, hints));
+    assert(pe_imp_enemy_mount_seat("aud", 3, 0, 2, 2, 0) == 1 && pe_imp_enemy_mount_seat("aud", 3, 0, 3, 2, 0) < 0);
+    const char *ids[3] = {"aud:enemy/standing", "aud:enemy/parent", "aud:enemy/rider"};
+    PeEnemyPack *packs[3] = {&standing, &parent, &rider};
+    for (int i = 0; i < 3; i++) {
+        assert(!pe_imp_enemy_guess_body(&m, &a, "Aud", "enemy/made-up/moves", 0, 1000, PE_IMP_ENEMY_UPRIGHT,
+                                        pe_imp_enemy_move_hints(ids[i]), &g, why, sizeof why));
+        assert(!pe_enemy_build(&m, &a, &g.p, NULL, 0, ids[i], packs[i], &info, why, sizeof why));
+    }
+    assert(parent.source_scale > 0);
+    s_audit_out = tmpfile();
+    assert(s_audit_out);
+    audit_pack_on(ids[0], &standing, NULL);
+    const int base = audit_rows(s_audit_out, "", "attack", base_top, detail, 8);
+    assert(base == standing.attacks && !detail[0][0]);
+    fclose(s_audit_out);
+    s_audit_out = tmpfile();
+    audit_pack_on(ids[2], &rider, &parent);
+    const int seated = audit_rows(s_audit_out, "", "attack", top, detail, 8);
+    assert(seated == 2 * rider.attacks);
+    int lifts[2];
+    for (int k = 0; k < 2; k++) {
+        char want[32];
+        snprintf(want, sizeof want, "Mounted: seat %d on ", k);
+        assert(!strncmp(detail[k * rider.attacks], want, strlen(want)));
+        const char *up = strrchr(detail[k * rider.attacks], ',');
+        assert(up && sscanf(up, ", %d up", &lifts[k]) == 1 && lifts[k] > 0);
+        assert(top[k * rider.attacks] == base_top[0] - lifts[k]);   /* its body from the floor, raised by the seat */
+    }
+    assert(lifts[1] > lifts[0]);                                        /* the higher seat holds it higher */
+    fclose(s_audit_out);
+    s_audit_out = tmpfile();
+    audit_pack_on(ids[2], &rider, NULL);
+    assert(audit_rows(s_audit_out, NULL, "mount_unplaced", top, detail, 8) == 1 && strstr(detail[0], "0x2"));
+    assert(!audit_rows(s_audit_out, "", "attack", top, detail, 8));
+    fclose(s_audit_out);
+    s_audit_out = tmpfile();
+    parent.source_scale = 0;                                            /* a pack built before it was kept */
+    audit_pack_on(ids[2], &rider, &parent);
+    assert(audit_rows(s_audit_out, NULL, "mount_unplaced", top, detail, 8) == 2 && strstr(detail[0], "re-import"));
+    fclose(s_audit_out);
+    s_audit_out = NULL;
+    for (int i = 0; i < 3; i++) pe_enemy_pack_free(packs[i]);
+    pe_imp_animation_free(&a);
+    pe_imp_model_free(&m);
+    pe_imp_registry_reset();
+    assert(!pe_re2_enemies_register());
+    const PeImpEnemyMount arms = pe_imp_enemy_move_hints("re2:enemy/em37").mount;
+    assert(arms.parent == 0x36 && arms.part == 2 && arms.seats == 4 && arms.unhurt && arms.seat[1][0] == 1615 &&
+           arms.seat[2][2] == 2495);
+    pe_imp_registry_reset();
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) return enemy_animation_audit(argc, argv);
     {
@@ -520,6 +610,7 @@ int main(int argc, char **argv) {
         pe_imp_registry_reset();
     }
     test_audit_named();
+    test_audit_mount();
     {   /* the guest's frame and the host's man: RE in PE1 stays 190 per mille, as before the split */
         int yaw = 0, scale = 0;
         assert(!pe_imp_set_enemy_frame("rex", PE_RE_ENEMY_YAW, PE_RE_PERSON));

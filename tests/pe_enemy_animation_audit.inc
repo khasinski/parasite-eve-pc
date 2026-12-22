@@ -18,10 +18,9 @@ static void audit_status(const char *asset, const char *name, const char *status
     audit_text(status); fputc_audit('\t'); audit_text(detail); fputc_audit('\n');
 }
 
-static void audit_pack(const char *asset, const PeEnemyPack *pack) {
-    int16_t (*pose)[3] = malloc((size_t)pack->vertices * sizeof *pose);
-    if (!pose) { audit_status(asset, pack->name, "error", "Unable to allocate posed vertices"); return; }
-    if (!pack->attacks) audit_status(asset, pack->name, "no_attacks", "No pack attack clips; check source rules or profile");
+/* The pack's attack rows, its body `lift` (pack units) above the floor: a rider seated on its parent
+ * (PeImpEnemyMount) is tested for the standing player's contact band from where its seat holds it. */
+static void audit_attacks(const char *asset, const PeEnemyPack *pack, int16_t (*pose)[3], int lift, const char *where) {
     const double angle = pack->yaw * 2 * acos(-1.0) / 4096.0;
     const double fx = -sin(angle), fz = cos(angle);
     const PeImpEnemyMoveHints hints = pe_imp_enemy_move_hints(pack->source);
@@ -46,7 +45,7 @@ static void audit_pack(const char *asset, const PeEnemyPack *pack) {
             int ymin = 32767, ymax = -32768;
             for (int v = 0; v < pack->vertices; ++v) {
                 const double forward = fmax(0, pose[v][0] * fx + pose[v][2] * fz);
-                const int y = pose[v][1];
+                const int y = pose[v][1] - lift;              /* from the floor */
                 if (forward > extent) extent = forward;
                 if (y >= -PE1_PERSON && y <= 0 && forward > reach) reach = forward;
                 if (y < ymin) ymin = y;
@@ -61,7 +60,39 @@ static void audit_pack(const char *asset, const PeEnemyPack *pack) {
                !!(clip->event && (clip->event[strike->hit] & PE_ENEMY_EVENT_HIT)), marks,
                contact, front, best_frame, best, top, bottom, strike->range, pack->radius,
                pe_enemy_attack_advance(pack, attack), overlap, touch ? "body_touch" : "attack",
-               touch ? "The source lands it when the body touches the player, on any frame" : "");
+               touch ? "The source lands it when the body touches the player, on any frame" : where);
+    }
+}
+
+/* What `pack` rides on (PeImpEnemyMount) is `parent` (NULL: not found): its attacks are audited once a
+ * seat, from where the seat holds it on the parent's idle pose, or a mount_unplaced row says why not. */
+static void audit_pack_on(const char *asset, const PeEnemyPack *pack, const PeEnemyPack *parent) {
+    int16_t (*pose)[3] = malloc((size_t)pack->vertices * sizeof *pose);
+    if (!pose) { audit_status(asset, pack->name, "error", "Unable to allocate posed vertices"); return; }
+    if (!pack->attacks) audit_status(asset, pack->name, "no_attacks", "No pack attack clips; check source rules or profile");
+    const double angle = pack->yaw * 2 * acos(-1.0) / 4096.0;
+    const double fx = -sin(angle), fz = cos(angle);
+    const PeImpEnemyMoveHints hints = pe_imp_enemy_move_hints(pack->source);
+    const PeImpEnemyMount *mount = &hints.mount;
+    char where[160];
+    if (mount->seats <= 0) {
+        audit_attacks(asset, pack, pose, 0, "");
+    } else if (!parent || parent->role[PE_ANIM_IDLE] < 0) {
+        snprintf(where, sizeof where, "Rides on kind 0x%X, whose pack isn't here: its seats can't be placed", mount->parent);
+        audit_status(asset, pack->name, "mount_unplaced", where);
+    } else {
+        for (int seat = 0; seat < mount->seats && seat < PE_IMP_ENEMY_SEATS; ++seat) {
+            double at[3];
+            if (pe_enemy_seat_point(parent, parent->role[PE_ANIM_IDLE], 0, mount->part, mount->seat[seat], 0, at)) {
+                snprintf(where, sizeof where, "Seat %d on %s: the pack has no source scale or part %d (re-import)",
+                         seat, parent->name, mount->part);
+                audit_status(asset, pack->name, "mount_unplaced", where);
+                continue;
+            }
+            const int lift = (int)lrint(-at[1]) + parent->altitude;
+            snprintf(where, sizeof where, "Mounted: seat %d on %s, %d up", seat, parent->name, lift);
+            audit_attacks(asset, pack, pose, lift, where);
+        }
     }
     /* Each named clip the source's own code plays (PeImpEnemyMoveHints.named) gets a row saying what it
      * is for. A blow's frames (source frames, the pack's own here) must lie in its clip; the pose's best
@@ -123,6 +154,8 @@ static void audit_pack(const char *asset, const PeEnemyPack *pack) {
     free(pose);
 }
 
+static void audit_pack(const char *asset, const PeEnemyPack *pack) { audit_pack_on(asset, pack, NULL); }
+
 static int audit_register(const char *game) {
     pe_imp_registry_reset();
     if (pe_imp_add_game(game, game, "Resident Evil") || pe_imp_set_enemy_frame(game, PE_RE_ENEMY_YAW, PE_RE_PERSON)) return -1;
@@ -133,36 +166,79 @@ static int audit_register(const char *game) {
     return pe_re3_enemies_register();
 }
 
-static void audit_source(const char *store, const PeImpAsset *asset, const char *game) {
-    const char *id = asset->id;
-    char why[200] = "", moves[PE_IMP_ID_MAX];
-    if (!pe_imp_enemy_model_allowed(id) || pe_imp_enemy_body(id) == PE_IMP_ENEMY_SCENE) {
-        audit_status(id, asset->name, "scene", "Excluded from ordinary combat by source registry"); return;
-    }
+/* Builds the asset's pack as the importer would, from the store: 0, or -1 with `why`. */
+static int audit_build(const char *store, const char *id, const char *name, const char *game, PeEnemyPack *pack,
+                       char *why, size_t n) {
+    char moves[PE_IMP_ID_MAX];
     PeImpModel model = {0}; PeImpAnimation anim = {0};
     PeImpEnemyGuess guess;
+    PeEnemyBuildInfo info;
+    int rc = -1;
     const PeImpEnemyProfile *profile = pe_imp_enemy_for(id);
     if (profile) snprintf(moves, sizeof moves, "%s:%s", game, profile->moves);
-    else if (pe_imp_enemy_moves_id(id, moves, sizeof moves)) {
-        audit_status(id, asset->name, "error", "Enemy animation ID is too long"); return;
-    }
-    if (pe_imp_fit(store, id, PE_IMP_USE_ENEMY, &model, NULL, why, sizeof why) ||
-        pe_imp_catalog_animation(store, moves, &anim, why, sizeof why)) goto error;
+    else if (pe_imp_enemy_moves_id(id, moves, sizeof moves)) { snprintf(why, n, "Enemy animation ID is too long"); return -1; }
+    if (pe_imp_fit(store, id, PE_IMP_USE_ENEMY, &model, NULL, why, n) ||
+        pe_imp_catalog_animation(store, moves, &anim, why, n)) goto done;
     if (!profile) {
         int yaw = 0, scale = 0;
         pe_imp_enemy_defaults(game, PE1_PERSON, &yaw, &scale);
-        if (pe_imp_enemy_guess_body(&model, &anim, asset->name, moves + strlen(game) + 1, yaw, scale,
-                                     pe_imp_enemy_body(id), pe_imp_enemy_move_hints(id), &guess, why, sizeof why)) goto error;
+        if (pe_imp_enemy_guess_body(&model, &anim, name, moves + strlen(game) + 1, yaw, scale,
+                                     pe_imp_enemy_body(id), pe_imp_enemy_move_hints(id), &guess, why, n)) goto done;
         pe_imp_enemy_known_strength(id, &guess.p);
         profile = &guess.p;
     }
-    PeEnemyPack pack; PeEnemyBuildInfo info;
-    if (pe_enemy_build(&model, &anim, profile, NULL, 0, id, &pack, &info, why, sizeof why)) goto error;
-    audit_pack(id, &pack);
-    pe_enemy_pack_free(&pack); pe_imp_animation_free(&anim); pe_imp_model_free(&model); return;
-error:
-    audit_status(id, asset->name, "error", why);
+    rc = pe_enemy_build(&model, &anim, profile, NULL, 0, id, pack, &info, why, n) ? -1 : 0;
+done:
     pe_imp_animation_free(&anim); pe_imp_model_free(&model);
+    return rc;
+}
+
+static void audit_source(const char *store, const PeImpAsset *asset, const char *game, const PeImpAsset *all, int count) {
+    const char *id = asset->id;
+    char why[200] = "";
+    if (!pe_imp_enemy_model_allowed(id) || pe_imp_enemy_body(id) == PE_IMP_ENEMY_SCENE) {
+        audit_status(id, asset->name, "scene", "Excluded from ordinary combat by source registry"); return;
+    }
+    PeEnemyPack pack, parent;
+    if (audit_build(store, id, asset->name, game, &pack, why, sizeof why)) { audit_status(id, asset->name, "error", why); return; }
+    /* what it rides on (PeImpEnemyMount), built the same way, places its seats */
+    const PeImpEnemyMount mount = pe_imp_enemy_move_hints(id).mount;
+    char parent_id[PE_IMP_ID_MAX];
+    int have_parent = 0;
+    if (mount.seats > 0 && !pe_imp_enemy_kind_asset(game, mount.parent, parent_id, sizeof parent_id)) {
+        const char *name = parent_id;
+        for (int i = 0; i < count; ++i)
+            if (!strcmp(all[i].id, parent_id) && !strcmp(all[i].type, pe_imp_type_name(PE_IMP_MODEL))) name = all[i].name;
+        have_parent = !audit_build(store, parent_id, name, game, &parent, why, sizeof why);
+    }
+    audit_pack_on(id, &pack, have_parent ? &parent : NULL);
+    if (have_parent) pe_enemy_pack_free(&parent);
+    pe_enemy_pack_free(&pack);
+}
+
+/* An installed pack's parent (PeImpEnemyMount) is the sibling pack built from the parent's asset. */
+static int audit_installed_parent(const char *folder, const PeEnemyPack *pack, PeEnemyPack *parent) {
+    const char *colon = strchr(pack->source, ':');
+    char game[16], parent_id[PE_IMP_ID_MAX], dir[1200], path[1200], why[200];
+    if (!colon || (size_t)(colon - pack->source) >= sizeof game) return -1;
+    memcpy(game, pack->source, (size_t)(colon - pack->source));
+    game[colon - pack->source] = 0;
+    const PeImpEnemyMount mount = pe_imp_enemy_move_hints(pack->source).mount;
+    if (mount.seats <= 0 || pe_imp_enemy_kind_asset(game, mount.parent, parent_id, sizeof parent_id)) return -1;
+    const char *slash = strrchr(folder, '/');
+    snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - folder) : 1, slash ? folder : ".");
+    DIR *d = opendir(dir);
+    if (!d) return -1;
+    int found = -1;
+    for (const struct dirent *e; found && (e = readdir(d));) {
+        if (e->d_name[0] == '.') continue;
+        const int written = snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (written < 0 || (size_t)written >= sizeof path || pe_enemy_pack_load(parent, path, why, sizeof why)) continue;
+        if (!strcmp(parent->source, parent_id)) found = 0;
+        else pe_enemy_pack_free(parent);
+    }
+    closedir(d);
+    return found;
 }
 
 /* Installed profiles may predate a source-specific bank correction. Check
@@ -193,7 +269,19 @@ static int enemy_animation_audit(int argc, char **argv) {
         if (pe_enemy_pack_load(&pack, argv[2], why, sizeof why)) {
             audit_status(argv[2], "", "error", why); return 0;
         }
-        audit_pack(pack.source[0] ? pack.source : argv[2], &pack);
+        const char *colon = strchr(pack.source, ':');   /* its game's hints, as the battle reads them */
+        if (colon) {
+            char game[16];
+            if ((size_t)(colon - pack.source) < sizeof game) {
+                memcpy(game, pack.source, (size_t)(colon - pack.source));
+                game[colon - pack.source] = 0;
+                audit_register(game);
+            }
+        }
+        PeEnemyPack parent;
+        const int have_parent = !audit_installed_parent(argv[2], &pack, &parent);
+        audit_pack_on(pack.source[0] ? pack.source : argv[2], &pack, have_parent ? &parent : NULL);
+        if (have_parent) pe_enemy_pack_free(&parent);
         audit_installed_bank(argv[2], &pack);
         pe_enemy_pack_free(&pack); return 0;
     }
@@ -204,7 +292,7 @@ static int enemy_animation_audit(int argc, char **argv) {
         if (count < 0) { fprintf(stderr, "Cannot read %s catalog\n", argv[3]); return 1; }
         for (int i = 0; i < count; ++i)
             if (!strcmp(assets[i].type, pe_imp_type_name(PE_IMP_MODEL)) && strstr(assets[i].id, ":enemy/"))
-                audit_source(argv[2], &assets[i], argv[3]);
+                audit_source(argv[2], &assets[i], argv[3], assets, count);
         free(assets); return 0;
     }
     fprintf(stderr, "Usage: --audit-pack DIRECTORY | --audit-catalog STORE re1|re2|re3\n"); return 2;

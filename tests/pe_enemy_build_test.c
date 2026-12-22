@@ -104,6 +104,7 @@ static void test_made_up(void) {
     assert(!rc);
     assert(p.bones == 2 && p.vertices == 7 && p.triangles == 3 && info.skipped == 0);
     assert(fabs(info.scale - 2.0) < 1e-9);                /* 200 tall (floor 0 to -200) -> 400 */
+    assert(fabs(p.source_scale - info.scale) < 1e-9);
     /* rigid corner moved to the rest model frame and scaled: (10, 100 - 100, 0) * 2 */
     int found = 0;
     for (int i = 0; i < p.vertices; i++)
@@ -149,6 +150,7 @@ static void test_made_up(void) {
     if (rc) printf("load: %s\n", err);
     assert(!rc);
     assert(back.hp == 77 && back.yaw == 2048 && back.vertices == 7 && back.triangles == 3 && back.palettes == 2);
+    assert(fabs(back.source_scale - info.scale) < 1e-5);   /* kept for what rides on it (PeImpEnemyMount) */
     assert(back.attacks == 1 && back.attack[0].hit == 2 && back.speed == 7 && back.charge == 50);
     int punch = pe_enemy_pack_anim(&back, "punch");
     assert(punch >= 0 && back.anim[punch].event && back.anim[punch].event[1] == 1);

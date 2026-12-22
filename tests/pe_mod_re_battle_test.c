@@ -5,6 +5,7 @@
 
 #include "pe_re_battle.h"
 #include "pe_re_tuning.h"
+#include "pe_imp_enemy.h"
 #include "pe_crowd.h"
 #include "re_encounter_rooms.h"
 #include "re_host.h"
@@ -601,6 +602,60 @@ static void test_boss_rules(void) {
     free(s.logic);
 }
 
+/* T0-8: what rides on the boss (pe_imp_enemy_mount_seat: RE2's G arms on its last form, by the importer's
+ * mount hints) joins its fight wherever the room parks it; past the seats, or another type, it doesn't. */
+static void test_boss_riders(void) {
+    enum { count = 7, record_size = 22 };
+    const uint8_t kinds[count] = {0x36, 0x37, 0x37, 0x37, 0x37, 0x37, 0x37};
+    const uint16_t types[count] = {0, 0, 0, 0, 0, 0, 1};
+    const uint8_t slots[count] = {0, 1, 2, 3, 4, 5, 6};
+    uint8_t rdt[1 + count * record_size] = {0};
+    PeReSession s = {.game = pe_re_game_named("re2"), .stage = 6, .room = 4};
+    s.run.ran = 1;
+    s.run.nenemy = count;
+    for (int i = 0; i < count; ++i) {
+        const unsigned at = 1 + i * record_size;
+        s.run.enemy[i] = at;
+        rdt[at + 2] = slots[i];
+        rdt[at + 3] = kinds[i];
+        rdt[at + 9] = i ? 0xff : 0;
+        int16_t *work = s.run.works[2 + slots[i]];
+        work[0] = 1;
+        work[PE_RE_MEMBER_ID] = kinds[i];
+        work[PE_RE_MEMBER_TYPE] = (int16_t)types[i];
+        work[PE_RE_MEMBER_POS_X] = (int16_t)(i ? -32000 : 0);   /* 7-04 parks the arms away from G */
+        work[PE_RE_MEMBER_NFLOOR] = i ? 3 : 0;
+    }
+    s.run.works[2][PE_RE_MEMBER_SCE_FREE0] = 1;                /* G's command hands it over */
+    PeImpLogicBuilder *builder = pe_imp_logic_begin(PE_IMP_RE2, 1, 0, 4);
+    CHECK(builder && !pe_imp_logic_add(builder, PE_IMP_LOGIC_RDT0, 1, rdt, sizeof rdt));
+    s.logic = pe_imp_logic_finish(builder);
+    CHECK(s.logic);
+    const PeImpEnemyMount none = {0};
+    CHECK(!pe_imp_add_enemy_kind("re2", 0x36, "enemy/em36") && !pe_imp_add_enemy_kind("re2", 0x37, "enemy/em37"));
+    CHECK(!pe_imp_set_enemy_move_hints("re2", 0x37, (PeImpEnemyMoveHints){.mount = none}));
+    const PeReBattleRules *rules = pe_re_battle_rules("re2");
+    PeReBossFight fight;
+    CHECK(rules->boss(&s, &fight) && fight.lead.kind == 0x36 && fight.lead.slot == 0);
+    PeReBattle b;
+    pe_re_battle_init(&b);
+    CHECK(!pe_re_battle_begin(&b, &s, rules, &fight.lead, view));
+    CHECK(b.boss_fight && b.initial_count == 1);               /* no mount hints: G alone */
+    pe_re_battle_end(&b, &s, 0);
+    PeImpEnemyMoveHints arms = {.mount = {.parent = 0x36, .type_mask = 0xFFF, .part = 2, .seats = 4, .unhurt = 1}};
+    CHECK(!pe_imp_set_enemy_move_hints("re2", 0x37, arms));
+    CHECK(pe_imp_enemy_mount_seat("re2", 0x37, 0, 1, 0x36, 0) == 0 && pe_imp_enemy_mount_seat("re2", 0x37, 0, 4, 0x36, 0) == 3);
+    CHECK(pe_imp_enemy_mount_seat("re2", 0x37, 0, 5, 0x36, 0) < 0 && pe_imp_enemy_mount_seat("re2", 0x37, 1, 2, 0x36, 0) < 0);
+    CHECK(pe_imp_enemy_mount_seat("re2", 0x37, 0, 1, 0x28, 0) < 0 && pe_imp_enemy_mount_seat("re2", 0x37, 0, 0, 0x36, 0) < 0);
+    pe_re_battle_init(&b);
+    CHECK(!pe_re_battle_begin(&b, &s, rules, &fight.lead, view));
+    CHECK(b.boss_fight && b.initial_count == 5 && b.initial_slots[0] == 0);
+    for (int k = 1; k < 5; ++k) CHECK(b.foe[k].state == PE_RE_BATTLE_FOE_JOINED);
+    CHECK(b.foe[5].state == PE_RE_BATTLE_FOE_NONE && b.foe[6].state == PE_RE_BATTLE_FOE_NONE);
+    pe_re_battle_end(&b, &s, 0);
+    free(s.logic);
+}
+
 static void test_combat_tuning(void) {
     const int saved = pe_re_tuning_get_preset();
     CHECK(pe_re_tuning_preset_count() == PE_RE_TUNING_PRESETS);
@@ -661,6 +716,7 @@ int main(void) {
     test_pursuit_and_grace();
     test_live_bystander_pursuit();
     test_boss_rules();
+    test_boss_riders();
     test_combat_tuning();
     puts("RE battle T1-T4, T6-T11 and combat tuning passed");
     return 0;

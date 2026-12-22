@@ -310,6 +310,7 @@ int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnem
         p->attacks++;
     }
     scale(p, info->scale);
+    p->source_scale = info->scale;
     for (int i = 0; i < sound_count && i < PE_ENEMY_MAX_SOUNDS; i++) {
         PeEnemySound *s = &p->sound[p->sounds++];
         if (!sounds[i]) continue;                       /* a gap keeps the numbering: silent */
@@ -453,8 +454,10 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
         if (at->move >= 0) fprintf(f, ", \"move\": %d", at->move);
         fputc('}', f);
     }
-    fprintf(f, "],\n  \"behavior\": {\"speed\": %d, \"charge\": %d, \"radius\": %d, \"stagger\": %d, \"altitude\": %d}",
+    fprintf(f, "],\n  \"behavior\": {\"speed\": %d, \"charge\": %d, \"radius\": %d, \"stagger\": %d, \"altitude\": %d",
             p->speed, p->charge, p->radius, p->stagger, p->altitude);
+    if (p->source_scale > 0) fprintf(f, ", \"source_scale\": %.6f", p->source_scale);
+    fputc('}', f);
     if (p->sounds) {
         fprintf(f, ",\n  \"sounds\": [");
         for (int s = 0; s < p->sounds; s++) fprintf(f, "%s\"sounds/%02d.wav\"", s ? ", " : "", s);
