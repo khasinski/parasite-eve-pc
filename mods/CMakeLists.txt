@@ -1053,6 +1053,9 @@ if(BUILD_TESTING)
         add_test(NAME mod-re-preflight COMMAND ${Python3_EXECUTABLE} -m unittest -v test_re_play_preflight
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests)
         set_tests_properties(mod-re-preflight PROPERTIES ENVIRONMENT "CC=${CMAKE_C_COMPILER}")
+        # The balance sims read RE2's presets from its game pack and model the inventory and drops design.
+        add_test(NAME mod-re-balance-sim COMMAND ${Python3_EXECUTABLE} -m unittest -v test_re2_design_check
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests)
         # The attack-clip audit's screening (tests/re_play_animation_audit.py): contact rows, touch blows, traces.
         add_test(NAME mod-enemy-animation-audit COMMAND ${Python3_EXECUTABLE} -m unittest -v test_re_play_animation_audit
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests)

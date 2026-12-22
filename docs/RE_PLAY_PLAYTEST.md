@@ -86,6 +86,8 @@ Set `PE_TEST_RE2_DISC` to Leon's disc image and `PE_TEST_RE2_DISC2` to Claire's 
 | [ ] | Aya held, struck, knocked down and killed; blood, sounds and pad shakes | Fight zombies, a licker, dogs, Mr. X, G | Section "Fights" | `6c5e1573`, `389a34c1`, `46b209b7` |
 | [ ] | Scene objects, water and changing props | Play the sewers and a room with a flashing panel | Section "Fights", scene object lines | `16cf91a4`, `e3a9e1fb`, `4955a39b` |
 | [ ] | RE2 knife and weapon models, Skip doors | Turn on the switches in the menu | Sections "Weapon change and effects volume" and "Doors" | `811a579a`, `ed3834cf` |
+| [ ] | Where Leon's gun parts lie (balance sim's guess) | On Leon's disc, note the room and story point where Handgun Parts, Magnum Parts and Shotgun Parts are picked up, and that Leon's handgun is in the first item box | `tools/re2_design_check.py` guesses stage 2, 4 and 6 (`PARTS_STAGE`). Right if the stages match; if not, fix `PARTS_STAGE` and re-run the sim | balance sim, inventory design |
+| [ ] | How much BP RE2 kills pay (balance sim) | Play Leon A on RPG Balanced, clearing every room; note Aya's BP and bag size at the end of each stage (street, police station, sewers, factory, lab) and what one zombie, one licker and one dog pay | `tools/re2_design_check.py --bp-attack` can then use the real BP; right when each stage's BP is written down | balance sim, inventory design |
 
 ## Which rooms to play first
 

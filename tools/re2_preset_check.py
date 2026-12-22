@@ -1,4 +1,4 @@
-"""RE-Play's three combat presets, as pe_re_tuning.c has them, played through all five RE2 scenarios.
+"""RE-Play's three combat presets, as RE2's game pack has them (pe_re_tuning_re2.c), played through all five RE2 scenarios.
 
     python3 tools/re2_preset_check.py [--trials 100] [--seed 42] [--find-rate 0.75]
 
@@ -19,7 +19,7 @@ import statistics
 
 import re2_balance_sim as sim
 
-TUNING_C = sim.ROOT / "mods/pe_re_play/pe_re_tuning.c"
+TUNING_C = sim.ROOT / "mods/pe_re_play/pe_re_tuning_re2.c"   # RE2's presets, in its game pack
 SCENARIOS = ("leon_a", "leon_b", "claire_a", "claire_b", "hunk")
 
 # PE1's cumulative EXP per level (levelExp), and Aya's HP and Attack at levels 0 to 34 (AyaLevelStats).
@@ -59,7 +59,10 @@ class Preset:
 
 def parse_presets(text: str) -> list[Preset]:
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = text.split("k_re2_presets[PE_RE_TUNING_PRESETS] = {")[1].split("\n};")[0]
+    head = re.search(r"\w*presets\[PE_RE_TUNING_PRESETS\] = \{", text)
+    if not head:
+        raise SystemExit(f"{TUNING_C.name}: no presets table")
+    text = text[head.end():].split("\n};")[0]
     out = []
     for body in re.split(r"\[PE_RE_TUNING_\w+\] = \{", text)[1:]:
         def floats(field):
@@ -75,7 +78,7 @@ def parse_presets(text: str) -> list[Preset]:
                           floats("exp_scale"), floats("hearing_scale"), number("ammo_pickup_scale"),
                           int(number("attack_gap_ticks")), number("boss_headshot_cap_pct") / 100, shots))
     if [p.name for p in out] != list(TARGETS) or any(len(f) != 8 for p in out for f in (p.hp, p.boss_hp, p.exp, p.hearing)):
-        raise SystemExit("pe_re_tuning.c: the presets could not be read")
+        raise SystemExit(f"{TUNING_C.name}: the presets could not be read")
     return out
 
 

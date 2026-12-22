@@ -104,7 +104,7 @@ Using PE1's real `LEVEL_EXP` table (`src/main/text/tables.c`, `Combat-Simulation
 
 ## Presets as the game has them (2026-12-22)
 
-`python3 tools/re2_preset_check.py --trials 400` reads the three presets from `pe_re_tuning.c`, plays all five scenarios and works out Aya's level from the EXP each preset pays. (Sections 2 and 4 above describe the proposal before the presets were built.)
+`python3 tools/re2_preset_check.py --trials 400` reads the three presets from RE2's game pack (`pe_re_tuning_re2.c`), plays all five scenarios and works out Aya's level from the EXP each preset pays. (Sections 2 and 4 above describe the proposal before the presets were built.)
 
 | Preset | Level after stages 1 to 6 | Deaths a run after stage 1 | HUNK deaths a run |
 | --- | --- | --- | --- |
@@ -115,6 +115,24 @@ Using PE1's real `LEVEL_EXP` table (`src/main/text/tables.c`, `Combat-Simulation
 - **Fixed:** RPG Balanced and Survival Hard paid too little EXP from stage 4 on. She ended stage 5 at 24-25 and stage 6 at 30, and finished at 31, so Liberate (level 33) never came although the late bosses are scaled for it. `exp_scale` for stages 4 to 7 is now 18, 125, 290, 300 (was 12, 45, 140, 180).
 - **Open, for a playtest:** most of RPG Balanced's late deaths are one room, the lab corridor `6-05` (two ivies and an evolved Licker). Its stage 6 `hp_scale` of 5.5 gives 0.7 to 1.2 deaths a run there; 4.5 gives about 0.3 and 4.0 about 0.1. The report's goal is none, but how hard the lab should be is a choice, so it is unchanged.
 - **Open, for a playtest:** the model loses the `1-00` and `1-03` crowds almost every time on every preset, Classic too. It has every bystander join and no running away, so it can't say how those rooms really play.
+
+## The inventory and drops design, played (2026-12-22)
+
+`python3 tools/re2_design_check.py --trials 200 [--compensate] [--bp-attack 2,5,9,...] [--baton-check] [--detail]` plays the three presets with the design in the Claude Doc "RE-Play inventory: carrying, storage and supplies": no workbench or PE gun upgrades, a rare bullet drop (RPG 1 kill in 30, Hard 1 in 60, Classic none) through a per-type carry cap (RE2's one-slot amount: Classic and Hard 1x, RPG 2x), the baton as a silent ammo saver, Leon's three RE2 gun parts, and the level band on and off. Three play styles: fight (clear every room), melee (clear every room, baton on small zombie groups), avoid (bosses and blocking rooms only). Numbers are deaths a run after stage 1, averaged over Leon A/B and Claire A/B, 200 trials.
+
+| Preset | As built | Design, fight | Design, melee | Design, avoid (band off / on) | Design with HP lowered (`--compensate`), fight |
+| --- | --- | --- | --- | --- | --- |
+| Classic RE2 | 0.00 | 0.05 | 0.06 | 0.15 (no band) | 0.05 |
+| RPG Balanced | 1.03 | 3.38 | 3.30 | 2.07 / 1.93 | 0.90 |
+| Survival Hard | 2.20 | 4.62 | 4.39 | 2.87 / 2.50 | 2.24 |
+
+- **Main finding:** taking away PE's gun upgrades is what moves the numbers. Turning the upgrades back on alone brings RPG Balanced from 3.4 to 0.9 deaths a run; the cap, the drop and the parts each move it by 0.3 or less. The presets' `hp_scale` was tuned for guns with PE's "+" on them: without it a shot does 89, 81, 74, 67, 67, 63 and 62% of the damage the presets expect in stages 1 to 7. Lowering both HP scales by those shares (`--compensate`) brings each preset back to about where it was built.
+- **BP:** the same gap is 4, 10, 18, 28, 40, 55 and 65 gun Attack points by stages 1 to 7. Buying half of it with BP (`--bp-attack 2,5,9,14,20,27,32`) leaves RPG at 1.9 deaths a run; all of it, 0.9. How much BP RE2 kills pay isn't in the repo (disc row).
+- **Melee:** saves about 320 handgun rounds a run on RPG Balanced (86 fired, not 408) with the same deaths, so it works as the ammo saver. With the RPG baton a lone zombie takes 8 to 10 s and 14 to 16% of Aya's life at every stage; on Classic 1 to 5 s; on Hard 11 to 13 s.
+- **Carry cap:** RPG's 2x never fills for a player who shoots everything; 1x leaves about 200 handgun rounds behind on Classic without anyone running dry. On Survival Hard 1x plus its 0.8 ammo makes the handgun run dry in about 75% of full-clear runs (25% with no cap), and melee brings that to none.
+- **Rare drop:** about 26 rounds a run on RPG and 13 on Hard, 4% of the handgun ammo found. It changes no death count, so it is a feel choice.
+- **Level band:** players who clear every room sit inside the band at every stage, so it never changes their game. Avoiders sit 4 to 5 levels under it through stages 1 to 3 and lose bosses far more (RPG 0.89 boss losses a run against 0.17). With the band on, avoiders' deaths drop about 7% on RPG and 13% on Hard, from the HP drop; the catch-up EXP doesn't move their level. Nobody in these runs goes above the band.
+- **Still open:** the lab corridor `6-05` stays the main killer after `--compensate` (0.76 a run on RPG). The gun parts' stages (2, 4, 6) are a guess until a disc run (row in `RE_PLAY_PLAYTEST.md`).
 
 ---
 
