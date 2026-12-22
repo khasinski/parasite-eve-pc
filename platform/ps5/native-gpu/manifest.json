@@ -3846,7 +3846,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "5442d373093f00efec83f8739e318309ef8044e4718bae500b7ddcf1a4a7ebd6"
+      "sha256": "e3fd445cf32c87ebf4150055e7cb7cfaf67d2c4e79db293de6309d21182c957e"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "4f324fed3bc01dac3c59fc66dbadb8baf10029645e91eefbee92139ac5bf92a6"
+      "sha256": "6323cda81255dfd79ad293d6a6b940f3dfb8cfa11f53fca941f71a4f8f4f1e01"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
