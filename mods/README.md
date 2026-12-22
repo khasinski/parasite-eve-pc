@@ -1292,7 +1292,8 @@ Writing a pack (another mod):
 
 Its own mod since November 2026, "PE Enhancements: Mod Catalog". It reaches the Junk wallet only
 through the `junk` service (`pe_catalog_wallet.c`): without the economy mod running, paid actions
-are refused, never free. It publishes `catalog` (unlocks) and `rebuild` (the Rebuild list, for
+are refused, never free, unless the player turns on "Use without Junk economy": then an install
+costs a Tool instead. It publishes `catalog` (unlocks) and `rebuild` (the Rebuild list, for
 Wayne's Workshop). A player who had the economy off starts with it off too.
 
 

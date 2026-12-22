@@ -4266,11 +4266,11 @@
     },
     {
       "path": "mods/pe_catalog/pe_catalog.c",
-      "sha256": "d7ac0fa77b51a718816a2a44a43901036f2e0ab57fb265d17949e2d9a7a689a5"
+      "sha256": "ac506e7e99b4327dff97e8cd0d51c7af456a336a493013fd418bf9c26718f8a8"
     },
     {
       "path": "mods/pe_catalog/pe_catalog.h",
-      "sha256": "60052653fce91018b899577557b64b190381130254db7ff5ed9f96f3f47253e3"
+      "sha256": "4745bd1acce64243b9f2d610a5d409d265d6a531f350fbe35df6d5be94cc7d1a"
     },
     {
       "path": "mods/pe_catalog/pe_catalog_effect_icons.c",
@@ -4282,7 +4282,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_catalog_menu.c",
-      "sha256": "6188364b9eb7cb28e0b6d703707fbb615f3f83deb1ae8bc7143838b61f521f4f"
+      "sha256": "9bc11270ea514a2d700aefdef3e32f338f5719139ff25e160737876f7c2df1db"
     },
     {
       "path": "mods/pe_catalog/pe_catalog_menu_state.c",
@@ -4306,11 +4306,11 @@
     },
     {
       "path": "mods/pe_catalog/pe_catalog_mod.h",
-      "sha256": "e550062df631de9afb18b08cd817d6c5170eb6d6ce4d269eccfa1884ef84806f"
+      "sha256": "f5bf334c7dd92b759034c456ec6f53b70b774b50db3b9c2bf6f8db3052659603"
     },
     {
       "path": "mods/pe_catalog/pe_catalog_pages.c",
-      "sha256": "12fdebc5d9cd40211a65f0596cd9634fb90722f09a5d3cbd2effaea31b4c80c0"
+      "sha256": "88b5486d7e1bc9b7d67ee933cb08c25d7314de5e43bd09bef30c85dad2635419"
     },
     {
       "path": "mods/pe_catalog/pe_catalog_wallet.c",
@@ -4322,7 +4322,7 @@
     },
     {
       "path": "mods/pe_catalog/pe_dismantle.c",
-      "sha256": "9d5cd5ef2d15baa4962ee156252701c58b7c6c69f27910a9abf8db13351e0e3a"
+      "sha256": "ed5911def85d5eff90f5b530233df78080072c027461866b16d0969dd2b6751d"
     },
     {
       "path": "mods/pe_cheats/pe_cheats.c",

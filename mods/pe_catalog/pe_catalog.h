@@ -59,7 +59,8 @@ int pe_cat_take_tool(int dry_run);                        /* one Tool (free with
 void pe_cat_say(const char *text);
 void pe_cat_note(const char *text);                       /* the Result rows only, no toast */
 const char *pe_cat_last_said(void);
-int pe_cat_ready(void);                                   /* a game with the economy on, else says why */
+int pe_cat_ready(void);                                   /* a game with the Catalog usable, else says why */
+int *pe_cat_standalone_option(void);                      /* toggle: usable without the Junk economy */
 
 /* ---- feature registration (called from pe_economy.c through pe_catalog_register) ---- */
 void pe_dismantle_register(const char *mod_id);
@@ -71,6 +72,14 @@ const char *pe_dismantle_list_name(unsigned i);
 int *pe_dismantle_choice(void);
 uint32_t pe_dismantle_selected_payout(int *unlocks_out);  /* 0 when nothing is selected */
 void pe_dismantle_run(void);                              /* press twice */
+enum {
+    PE_TOOL_LEARN_OFF = 0,
+    PE_TOOL_LEARN_SUPER_TOOL = 1,   /* default: balanced, Super Tool only */
+    PE_TOOL_LEARN_ANY_TOOL = 2,     /* opt-in: both Tool and Super Tool */
+    PE_TOOL_LEARN_MODES = 3,
+};
+int *pe_dismantle_learn_on_tool(void);                    /* choice: PE_TOOL_LEARN_* */
+const char *const *pe_dismantle_learn_mode_names(void);
 unsigned pe_rebuild_list_count(void);
 const char *pe_rebuild_list_name(unsigned i);
 int *pe_rebuild_choice(void);
