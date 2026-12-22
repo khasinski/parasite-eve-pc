@@ -129,6 +129,9 @@ typedef enum PeHookId {
     PE_HOOK_ENEMY_AI_DECISION, /* PeHookEnemyAiDecision: accepted native decision change, read-only */
     PE_HOOK_TUNE_UP_COUNTS, /* NULL: Tune-up counted its tools (g_StatBaseTable) or spent one; may correct them */
     PE_HOOK_SCRIPT_PAD, /* PeHookScriptPad: Script_DispatchCmd pad poll; nonzero uses supplied state */
+    PE_HOOK_SCENE_END, /* NULL: a field scene stopped running: its last frame is drawn (DrawSync), and nothing
+                        * of the next one is loaded yet. Every PE_HOOK_SCENE_START has one after it; a load
+                        * that never got to its first frame has one too */
     PE_HOOK_COUNT
 } PeHookId;
 

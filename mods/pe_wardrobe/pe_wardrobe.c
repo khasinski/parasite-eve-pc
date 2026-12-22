@@ -103,7 +103,12 @@ static const PeCostume *pe_worn(void) {
 /* Ask the active game adapter to reload the current room/model so a new costume shows. */
 static int pe_reload(void) { return pe_wardrobe_host()->request_reload(); }
 
-const PeCostumesApi g_pe_costumes_api = { pe_add, pe_worn, pe_reload };
+static const void *pe_weapon_move(int kind, unsigned row) {
+    const PeWardrobeBackend *b = pe_wardrobe_backend();
+    return b && b->weapon_move ? b->weapon_move(kind, row) : NULL;
+}
+
+const PeCostumesApi g_pe_costumes_api = { pe_add, pe_worn, pe_reload, pe_weapon_move };
 
 /* ---- the costume at room load ---- */
 static int s_room_bank = -1;            /* the bank the room itself asked for, before any costume */
@@ -127,7 +132,8 @@ const PeCostume *pe_wardrobe_resolve_bank(int room_bank) {
 /* Does wearing `c` (instead of what is worn now) need the room reloaded? */
 static int pe_needs_reload(const PeCostume *c) {
     int bank;
-    if (pe_is_skin(c) || pe_is_skin(pe_worn())) return !pe_skin_instant();   /* on or off */
+    if (pe_is_skin(c)) return !pe_skin_instant();
+    if (pe_is_skin(pe_worn()) && !pe_skin_instant()) return 1;   /* else the bundle under it decides */
     if (c && c->bank < 0) return 1;
     bank = c ? c->bank : s_room_bank;
     return bank < 0 || bank != pe_wardrobe_host()->loaded_bank();
