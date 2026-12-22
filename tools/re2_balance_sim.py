@@ -9,6 +9,8 @@ Combat-Simulation-Toolkit) with RE2's % max-HP blow rules, crowding/gunfire
 bystander joins, and a configurable Headshot % mechanic (compensating for PE1's
 auto-aim where players cannot manually tilt up/down for RE2 headshots).
 
+For the game's three presets against their targets, see tools/re2_preset_check.py.
+
 Usage:
     python3 tools/re2_balance_sim.py
     python3 tools/re2_balance_sim.py --compare
@@ -295,7 +297,7 @@ def build_enemy_table(life_map: dict[int, int]) -> dict[int, Re2Enemy]:
 
 def shot_damage(weapon: WeaponProfile, band: StageBand, enemy: Re2Enemy,
                 rng: random.Random, headshot_scale: float,
-                crit_chance: float = 0.15) -> tuple[float, bool, bool]:
+                crit_chance: float = 0.15, boss_cap: float = 0.65) -> tuple[float, bool, bool]:
     """Return (damage, was_headshot, was_decap_roll) for one Aya turn."""
     gun_atk = weapon.base_atk + band.gun_plus
     raw = (band.aya_atk_stat / 5.0 + gun_atk) * (weapon.hit_pct / 100.0)
@@ -309,7 +311,7 @@ def shot_damage(weapon: WeaponProfile, band: StageBand, enemy: Re2Enemy,
     for _ in range(weapon.shots):
         if hs_prob > 0.0 and rng.random() < hs_prob:
             # Auto-aim headshot replaces standard crit on that shot.
-            mult = 1.0 + (weapon.headshot_mult - 1.0) * (0.65 if enemy.boss else 1.0)
+            mult = 1.0 + (weapon.headshot_mult - 1.0) * (boss_cap if enemy.boss else 1.0)
             total += max(1.0, per_shot * mult * rng.uniform(0.95, 1.05))
             any_hs = True
             if enemy.decap_hp_frac > 0.0 and rng.random() < (0.30 + weapon.decap_bonus):
@@ -327,7 +329,7 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
                        attack_gap_override: int | None = None,
                        bystander_delay_mult: float = 1.0,
                        use_pe_heal: bool = True,
-                       use_pe_offense: bool = False) -> dict:
+                       use_pe_offense: bool = False, boss_cap: float = 0.65) -> dict:
     rng = random.Random(seed)
     gap_s = (attack_gap_override if attack_gap_override is not None else rules.attack_gap) / 60.0
     alert_s = rules.alert_ticks / 60.0
@@ -424,7 +426,7 @@ def simulate_encounter(enc: RoomEncounter, enemies: dict[int, Re2Enemy],
                         total_shots += 1
                         fired_gun = weapon.ammo_type != "none"
                         target = live[0]
-                        dmg, was_hs, decap_roll = shot_damage(weapon, band, target[0], rng, headshot_scale)
+                        dmg, was_hs, decap_roll = shot_damage(weapon, band, target[0], rng, headshot_scale, boss_cap=boss_cap)
                         if was_hs:
                             headshots += 1
                         target[1] -= dmg

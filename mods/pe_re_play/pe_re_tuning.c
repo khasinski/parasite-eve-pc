@@ -44,8 +44,9 @@ static const PeReCombatTuning k_re2_presets[PE_RE_TUNING_PRESETS] = {
         .hp_scale = {1.5f, 2.2f, 2.8f, 3.5f, 4.5f, 5.5f, 6.0f, 6.0f},
         .boss_hp_scale = {2.0f, 3.2f, 3.6f, 4.0f, 3.5f, 2.4f, 3.8f, 3.8f},
         /* Matches PE1's exponential LEVEL_EXP table: St1 Lv7, St2 Lv13, St3 Lv18, St4 Lv23,
-         * St5 Lv28, St6 Lv33 (unlocks Liberate for G3/G4/Super Tyrant/G5). */
-        .exp_scale = {0.25f, 1.5f, 3.5f, 12.0f, 45.0f, 140.0f, 180.0f, 180.0f},
+         * St5 Lv28, St6 Lv33 (unlocks Liberate for the escape's bosses).
+         * tools/re2_preset_check.py plays the fights and checks the levels. */
+        .exp_scale = {0.25f, 1.5f, 3.5f, 18.0f, 125.0f, 290.0f, 300.0f, 300.0f},
         /* Stage 1 tighter hearing_radius (4000 -> 2000) prevents 1-00/1-03 7-zombie wipes. */
         .hearing_scale = {0.50f, 0.90f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
         .ammo_pickup_scale = 1.0f,
@@ -66,7 +67,7 @@ static const PeReCombatTuning k_re2_presets[PE_RE_TUNING_PRESETS] = {
         .preset = "Survival Hard",
         .hp_scale = {1.8f, 2.7f, 3.4f, 4.2f, 5.4f, 6.6f, 7.2f, 7.2f},
         .boss_hp_scale = {2.4f, 3.8f, 4.2f, 4.8f, 4.2f, 3.0f, 4.5f, 4.5f},
-        .exp_scale = {0.25f, 1.5f, 3.5f, 12.0f, 45.0f, 140.0f, 180.0f, 180.0f},
+        .exp_scale = {0.25f, 1.5f, 3.5f, 18.0f, 125.0f, 290.0f, 300.0f, 300.0f},
         .hearing_scale = {0.75f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
         .ammo_pickup_scale = 0.80f,
         .attack_gap_ticks = 30,

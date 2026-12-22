@@ -102,6 +102,22 @@ Using PE1's real `LEVEL_EXP` table (`src/main/text/tables.c`, `Combat-Simulation
 
 ---
 
+## Presets as the game has them (2026-12-22)
+
+`python3 tools/re2_preset_check.py --trials 400` reads the three presets from `pe_re_tuning.c`, plays all five scenarios and works out Aya's level from the EXP each preset pays. (Sections 2 and 4 above describe the proposal before the presets were built.)
+
+| Preset | Level after stages 1 to 6 | Deaths a run after stage 1 | HUNK deaths a run |
+| --- | --- | --- | --- |
+| Classic RE2 | 11-12 / 14 / 15-16 / 16 / 17 / 18 | 0.00 | 0.00 |
+| RPG Balanced | 6-7 / 14 / 18 / 22 / 27-28 / 32-33 | 0.8 to 1.3 | 0.00 |
+| Survival Hard | 6-7 / 14 / 18 / 22 / 27-28 / 32-33 | 1.8 to 2.7 | 0.03 |
+
+- **Fixed:** RPG Balanced and Survival Hard paid too little EXP from stage 4 on. She ended stage 5 at 24-25 and stage 6 at 30, and finished at 31, so Liberate (level 33) never came although the late bosses are scaled for it. `exp_scale` for stages 4 to 7 is now 18, 125, 290, 300 (was 12, 45, 140, 180).
+- **Open, for a playtest:** most of RPG Balanced's late deaths are one room, the lab corridor `6-05` (two ivies and an evolved Licker). Its stage 6 `hp_scale` of 5.5 gives 0.7 to 1.2 deaths a run there; 4.5 gives about 0.3 and 4.0 about 0.1. The report's goal is none, but how hard the lab should be is a choice, so it is unchanged.
+- **Open, for a playtest:** the model loses the `1-00` and `1-03` crowds almost every time on every preset, Classic too. It has every bystander join and no running away, so it can't say how those rooms really play.
+
+---
+
 ## 5. Modular, Scalable & Extensible Tuning Architecture
 
 To keep RE-Play portable across future source games (RE1, RE2, RE3, Dino Crisis, etc.) and easy to tune without recompiling, represent combat tuning as a **data-driven profile layered on `PeReBattleRules`** (zero game-specific constants in shared `pe_re_battle.c` or `pe_enemy_battle.c`):

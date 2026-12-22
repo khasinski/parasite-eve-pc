@@ -705,7 +705,7 @@ static void test_combat_tuning(void) {
     pe_re_tuning_enemy_stats(rpg, 0, 0, 80, 13, &hp, &exp);
     CHECK(hp == 120 && exp == 3);
     pe_re_tuning_enemy_stats(rpg, 5, 1, 900, 150, &hp, &exp);
-    CHECK(hp == 2160 && exp == 21000);
+    CHECK(hp == 2160 && exp == 43500);
     CHECK(pe_re_tuning_hearing_scale(rpg, 0) < 0.6f && rpg->attack_gap_ticks == 42);
     CHECK(pe_re_tuning_ammo_count(rpg, 15) == 15);
 
