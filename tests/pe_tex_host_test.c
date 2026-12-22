@@ -107,11 +107,9 @@ static void test_last_frame(void) {
     assert(s_cleared == 1);
 
     s_banks = 1;                                                           /* no room for both: the old ones give way */
-    old = take(PE_TEX_SCOPE_SESSION);
-    PeTexHold big = {0};
-    assert(pe_tex_hold(&big, &whole));
+    assert(pe_tex_hold(&old, &whole) && !pe_tex_hold(&next, &whole));
     fire(PE_HOOK_NEW_GAME);
-    assert(pe_tex_hold(&next, &whole) && pe_tex_held(&next));
+    assert(pe_tex_hold(&next, &whole) && !pe_tex_held(&old));
     pe_tex_drop(&next);
     s_banks = 7;
 }
