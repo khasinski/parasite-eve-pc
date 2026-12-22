@@ -634,6 +634,10 @@ unsigned pe_re_scd_walk_se(const PeImpRoomLogic *logic, const PeReScdRun *run, d
 
 /* The pad's motors this tick (Vib_set0/1, Vib_fade_set): 1 when either runs, small 0/1, large 0-255. */
 int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large);
+/* Ask for a pad vibration from outside the scripts (as the game's engine code does, a hit say):
+ * `motor` 0 the small one (on), 1 the large one at `pow` (0-255), for `frames` frames. 0, or -1 when
+ * every request slot is taken. */
+int pe_re_scd_vibrate(PeReScdRun *run, int motor, int frames, int pow);
 
 /* Sce_line_main this tick: 1 when line `line` (0-239) is drawn from `dy` lines down, `dx` pixels over. */
 int pe_re_scd_line(const PeReScdRun *run, unsigned line, int *dx, int *dy);

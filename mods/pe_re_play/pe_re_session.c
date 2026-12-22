@@ -1041,6 +1041,30 @@ resolve_solid:
     if (fabs(s->x - start_x) > 0.5 || fabs(s->z - start_z) > 0.5) s->moved = 1;
 }
 
+/* With no host to say how long a hurt lasts: about as long as RE2's own hit clips play. */
+#define PE_RE_HURT_FRAMES 30
+
+static int16_t zone_word(const uint8_t *d) { return (int16_t)(d[0] | d[1] << 8); }
+
+/* Sce_Damage: once while she isn't hurt already, and not on the frame after a hurt ended; she loses the
+ * zone's amount, the host plays its hit and pushes her away from the zone's middle. */
+static void zone_hurt(PeReSession *s, const PeReZoneHit *h) {
+    if (s->hurt_left > 0) return;
+    if (s->hurt_skip) { s->hurt_skip = 0; return; }
+    const int amount = (uint16_t)zone_word(h->data + 2), kind = (uint16_t)zone_word(h->data);
+    const double dx = s->x - h->centre_x, dz = s->z - h->centre_z;
+    const int heading = dx == 0.0 && dz == 0.0 ? s->facing
+                        : (int)lround(atan2(-dx, -dz) * (2048.0 / acos(-1.0))) & 4095;
+    int frames = s->zone_hurt ? s->zone_hurt(amount, kind, heading) : 0;
+    if (frames <= 0) {
+        for (int i = 0; i < amount && s->lose_life; i++) s->lose_life();
+        frames = PE_RE_HURT_FRAMES;
+    }
+    s->hurt_left = frames, s->zone_hurts++;
+    pe_re_scd_vibrate(&s->run, 0, 4, 1);                  /* Sce_Damage's two pad requests */
+    pe_re_scd_vibrate(&s->run, 1, 10, 0x96);
+}
+
 /* What a zone does, by its kind (SCE_AT.C's handlers). */
 static PeReChange zone_act(PeReSession *s, const char *store, const PeReZoneHit *h, int examine, char *why, size_t n) {
     s->zone = *h;
@@ -1072,7 +1096,14 @@ static PeReChange zone_act(PeReSession *s, const char *store, const PeReZoneHit 
         return PE_RE_STAY;
     case PE_RE_ZONE_DRAWER:                                /* aotHikidashiCheck: locked desk drawers */
         return take_drawer(s, h->data);
-    default: return PE_RE_STAY;                            /* damage, move, ...: not yet */
+    case PE_RE_ZONE_MOVE:                                  /* Sce_Move: carried by its x, y, z each frame */
+        s->x += zone_word(h->data), s->z += zone_word(h->data + 4);
+        s->moved = 1, s->zone_moves++;
+        return PE_RE_STAY;
+    case PE_RE_ZONE_DAMAGE:
+        zone_hurt(s, h);
+        return PE_RE_STAY;
+    default: return PE_RE_STAY;                            /* kind 0 is looked on in the check; no others */
     }
 }
 
@@ -1081,6 +1112,7 @@ PeReChange pe_re_session_step(PeReSession *s, const char *store, double x, doubl
     PeImpPickup pk;
     PeReZoneHit hits[16];
     if (!s->game || !s->logic) return PE_RE_STAY;
+    if (s->hurt_left > 0 && --s->hurt_left == 0) s->hurt_skip = 1;   /* her hit clip ended (pl_dm*'s last step) */
     const double old_x = s->x, old_z = s->z;
     s->x = x, s->z = z;
     step_objects(s, old_x, old_z);

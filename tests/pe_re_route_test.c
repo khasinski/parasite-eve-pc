@@ -156,6 +156,28 @@ static void note_cost_frame(int key) {
  * yielded, or ran near the guard between two yields, is told once and fails the run. */
 static int s_stuck_key = -1, s_stuck_rooms;
 static char s_stuck_list[1024];
+/* T0-17: every zone in a room is of a kind the session handles; once per room, the rooms that have
+ * others listed. */
+static int s_zone_kind_key = -1, s_zone_kind_rooms;
+static char s_zone_kind_list[1024];
+static void note_zone_kinds(const PeReSession *s) {
+    const int key = key_of(s);
+    if (key == s_zone_kind_key || !s->logic) return;
+    s_zone_kind_key = key;
+    uint32_t nt = 0;
+    int odd = -1;
+    pe_imp_logic_section(s->logic, PE_IMP_LOGIC_TRIG, &nt, NULL);
+    for (uint32_t i = 0; i < nt && odd < 0; i++) {
+        PeImpTrigger t;
+        if (!pe_imp_logic_trigger(s->logic, i, &t) && !pe_re_zone_kind_handled(t.zone.sce)) odd = t.zone.sce;
+    }
+    if (odd < 0) return;
+    char here[8];
+    const size_t used = strlen(s_zone_kind_list);
+    s_zone_kind_rooms++;
+    if (used + 24 < sizeof s_zone_kind_list)
+        snprintf(s_zone_kind_list + used, sizeof s_zone_kind_list - used, " %s (kind %d)", room_name(key, here, sizeof here), odd);
+}
 static void note_script_frame(const PeReSession *s) {
     const int key = key_of(s);
     if (key == s_stuck_key || (!s->run.stopped && pe_re_run_margin_ok(s->run.guard.longest, 0))) return;
@@ -173,6 +195,7 @@ static void plain_tick(PeReSession *s) {
     note_heap_frame(key_of(s));
     note_cost_frame(key_of(s));
     note_script_frame(s);
+    note_zone_kinds(s);
 }
 static PeReChange answer_tick(PeReSession *s) {
     const PeReChange c = pe_re_session_tick(s);
@@ -189,6 +212,7 @@ static PeReChange answer_tick(PeReSession *s) {
     note_heap_frame(key_of(s));                           /* what it keeps in memory */
     note_cost_frame(key_of(s));                           /* the log written every frame */
     note_script_frame(s);                                 /* a script that never yields */
+    note_zone_kinds(s);                                   /* a zone of a kind nothing handles */
     return c;
 }
 
@@ -1279,6 +1303,9 @@ static int run_game(const char *disc) {
     printf("scripts: %d room(s) had a task that never yielded or ran near the guard%s%s\n", s_stuck_rooms,
            s_stuck_rooms ? ":" : "", s_stuck_list);
     CHECK(s_stuck_rooms == 0);                            /* T0-6: every task yields, as in RE2 */
+    printf("zones: %d room(s) had a zone of a kind nothing handles%s%s\n", s_zone_kind_rooms,
+           s_zone_kind_rooms ? ":" : "", s_zone_kind_list);
+    CHECK(s_zone_kind_rooms == 0);                        /* T0-17: every zone kind is handled */
     pe_re_cover_report(stdout, getenv("PE_TEST_RE_COVERAGE"), room_name);
     pe_re_session_end(&s);
     pe_imp_catalog_release();

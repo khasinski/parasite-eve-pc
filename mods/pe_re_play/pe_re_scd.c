@@ -2914,6 +2914,17 @@ void pe_re_scd_tick(const PeImpRoomLogic *l, PeReFlags *flags, const PeReScdHost
         for (int w = 0; w < PE_RE_WORKS; w++) color_step(&run->looks.color_cycle[w]);
 }
 
+int pe_re_scd_vibrate(PeReScdRun *run, int motor, int frames, int pow) {
+    if (!run || motor < 0 || motor > 1 || frames <= 0) return -1;
+    for (int i = 0; i < PE_RE_VIB_REQS; i++) {
+        PeReVibReq *q = &run->looks.vib[motor][i];
+        if (q->on) continue;
+        *q = (PeReVibReq){.on = 1, .time = (int16_t)frames, .pow = (uint8_t)(motor ? pow : 1)};
+        return 0;
+    }
+    return -1;
+}
+
 int pe_re_scd_rumble(const PeReScdRun *run, int *small, int *large) {
     if (!run || !(run->looks.rumble[0] | run->looks.rumble[1])) return 0;
     if (small) *small = run->looks.rumble[0];

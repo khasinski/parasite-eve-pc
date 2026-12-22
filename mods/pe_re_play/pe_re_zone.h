@@ -44,7 +44,14 @@ typedef struct {
     uint8_t data[6];                    /* a trigger's data (aot_reset's for a reset zone) */
     PeReZoneFrom from;                  /* which record */
     uint32_t index;                     /* its index in that section */
+    int16_t centre_x, centre_z;         /* the middle of its corners, where it was hit (Sce_Damage's push) */
 } PeReZoneHit;
+
+/* Each zone kind the session knows (SCENARIO.H SCE_*): its name, and 1 when the session handles it
+ * (acts on it, hands it to the mod, or it does nothing in the game either). NULL and 0 for a kind the
+ * game doesn't have, which a room's zone must never be (the route test reports any it meets). */
+const char *pe_re_zone_kind_name(unsigned sce);
+int pe_re_zone_kind_handled(unsigned sce);
 
 /* The point the front test uses, for a player facing `facing` (0..4095, as the stage turns Aya:
  * 0 faces -z, 1024 faces -x). */

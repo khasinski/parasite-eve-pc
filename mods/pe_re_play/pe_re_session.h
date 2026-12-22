@@ -137,6 +137,15 @@ typedef struct {
     void (*cure_poison)(void);
     /* RE2's poison drain: one point of its 200 life gone, never the last. NULL: nothing drains. */
     void (*lose_life)(void);
+    /* A damage zone (RE2 Sce_Damage) hurt the player: `amount` of the game's own life (RE2: of 200),
+     * `kind` the game's hit routine for it, `heading` the way she is pushed (away from the zone's
+     * middle; 0 faces -z, 1024 -x, of 4096). The host takes the life, plays the hit and pushes her as its
+     * player can; how many frames she is hurt (no more damage meanwhile), 0 if it couldn't. NULL, or 0:
+     * the session takes the life with lose_life (never the last point) and counts PE_RE_HURT_FRAMES. */
+    int (*zone_hurt)(int amount, int kind, int heading);
+    int hurt_left;                    /* frames she is still hurt (RE2 Damage_cnt 0x80) */
+    uint8_t hurt_skip;                /* a hurt just ended: the next damage zone frame passes (Status_flg 2) */
+    int zone_hurts, zone_moves;       /* damage zones that hurt her and frames a move zone carried her */
     /* Sce_Item_cmp: rounds loaded in the weapon in hand, 0 with none, and 0 after equip_weapon was asked
      * for 0 or a weapon not carried, until the player picks one (RE2's Equip_item_no with no slot). NULL:
      * the session counts a carried game's weapon's own, and the host's weapon as unknown. */

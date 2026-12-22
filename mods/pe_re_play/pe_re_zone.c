@@ -7,6 +7,16 @@
 #include "pe_re_zone.h"
 #include "pe_re_session.h"
 
+static const char *const k_kind_names[] = {
+    "nothing", "door", "item", "normal", "message", "event", "flag", "water",
+    "move", "save", "item box", "damage", "status", "drawer", "computer",
+};
+#define ZONE_KINDS (sizeof k_kind_names / sizeof *k_kind_names)
+
+const char *pe_re_zone_kind_name(unsigned sce) { return sce < ZONE_KINDS ? k_kind_names[sce] : NULL; }
+/* every kind RE2 has is handled: zone_act in pe_re_session.c, the mod for the handed ones */
+int pe_re_zone_kind_handled(unsigned sce) { return sce < ZONE_KINDS; }
+
 void pe_re_front(double x, double z, int facing, double *fx, double *fz) {
     const double a = (facing & 4095) * (acos(-1.0) / 2048.0);
     *fx = x - PE_RE_FRONT_REACH * sin(a);
@@ -122,7 +132,11 @@ static int zone_check_as(const PeImpRoomLogic *room, const PeReScdRun *run, cons
             if (!manual && work) work[PE_RE_WORK_F_ATARI] = old_f, work[PE_RE_WORK_U_ATARI] = old_u;
             continue;
         }
-        if (found < max) hits[found] = *h;
+        if (found < max) {
+            hits[found] = *h;
+            hits[found].centre_x = (int16_t)(((int)zn->x[0] + zn->x[1] + zn->x[2] + zn->x[3]) / 4);
+            hits[found].centre_z = (int16_t)(((int)zn->z[0] + zn->z[1] + zn->z[2] + zn->z[3]) / 4);
+        }
         found++;
         if (manual) break;
     }

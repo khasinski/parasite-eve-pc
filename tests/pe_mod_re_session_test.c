@@ -1646,6 +1646,56 @@ static void test_room_computers(void) {
     CHECK(pe_re_session_computer(&s, 0) == PE_RE_COMPUTER_SAID && strstr(s.said, "doesn't respond"));
 }
 
+/* Move and damage zones (RE2 Sce_Move, Sce_Damage): a move zone carries her by its data each frame; a
+ * damage zone hurts her once, pushes her away from its middle, and not again until her hit is over
+ * and one more frame has passed. Every kind the game has is handled. */
+static int s_hurt_amount, s_hurt_kind, s_hurt_heading, s_hurt_calls, s_zone_lost;
+static int fake_zone_hurt(int amount, int kind, int heading) {
+    s_hurt_amount = amount, s_hurt_kind = kind, s_hurt_heading = heading, s_hurt_calls++;
+    return 3;
+}
+static void fake_lose_life(void) { s_zone_lost++; }
+static void test_zone_move_damage(void) {
+    for (unsigned k = 0; k < 15; k++) CHECK(pe_re_zone_kind_name(k) && pe_re_zone_kind_handled(k));
+    CHECK(!pe_re_zone_kind_name(15) && !pe_re_zone_kind_handled(15) && !strcmp(pe_re_zone_kind_name(11), "damage"));
+    PeImpTrigger t[2];
+    memset(t, 0, sizeof t);
+    t[0].zone.id = 2, t[0].zone.sce = PE_RE_ZONE_MOVE, t[0].zone.sat = 0x41;
+    rect(t[0].zone.x, t[0].zone.z, 0, 0, 1000, 1000);
+    t[0].data[0] = 10, t[0].data[2] = 7, t[0].data[4] = (uint8_t)(-20 & 0xFF), t[0].data[5] = 0xFF;   /* +10, y 7, -20 */
+    t[1].zone.id = 3, t[1].zone.sce = PE_RE_ZONE_DAMAGE, t[1].zone.sat = 0x41;
+    rect(t[1].zone.x, t[1].zone.z, 2000, 0, 3000, 1000);
+    t[1].data[0] = 1, t[1].data[2] = 5;                           /* hit routine 1, 5 life */
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 0);
+    CHECK(b && !pe_imp_logic_add_trigger(b, t, 2));
+    PeImpRoomLogic *room = pe_imp_logic_finish(b);
+    CHECK(room != NULL);
+    if (!room) return;
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2"), s.logic = room;
+    char why[64];
+    CHECK(pe_re_session_step(&s, NULL, 500, 500, 0, why, sizeof why) == PE_RE_STAY);
+    CHECK(s.x == 510 && s.z == 480 && s.moved && s.zone_moves == 1);
+    s.moved = 0;
+    CHECK(pe_re_session_step(&s, NULL, 1500, 500, 0, why, sizeof why) == PE_RE_STAY && s.x == 1500 && !s.moved);
+
+    s.zone_hurt = fake_zone_hurt;
+    pe_re_session_step(&s, NULL, 2500, 100, 0, why, sizeof why);     /* below its middle: pushed toward -z */
+    CHECK(s_hurt_calls == 1 && s_hurt_amount == 5 && s_hurt_kind == 1 && s_hurt_heading == 0 && s.zone_hurts == 1);
+    CHECK(s.run.looks.vib[0][0].on && s.run.looks.vib[1][0].on && s.run.looks.vib[1][0].pow == 0x96 &&
+          s.run.looks.vib[1][0].time == 10);                    /* the pad shakes as in RE2 */
+    for (int f = 0; f < 3; f++) pe_re_session_step(&s, NULL, 2500, 100, 0, why, sizeof why);
+    CHECK(s_hurt_calls == 1);                                     /* hurt for 3 frames, then one frame passes */
+    pe_re_session_step(&s, NULL, 2900, 500, 0, why, sizeof why);  /* right of its middle: pushed toward +x */
+    CHECK(s_hurt_calls == 2 && s_hurt_heading == 3072);
+
+    s.zone_hurt = NULL, s.lose_life = fake_lose_life, s.hurt_left = 0, s.hurt_skip = 0, s_zone_lost = 0;
+    pe_re_session_step(&s, NULL, 2500, 900, 0, why, sizeof why);  /* no host hit: the life, the usual hurt */
+    CHECK(s_zone_lost == 5 && s.hurt_left == 30 && s.zone_hurts == 3 && s_hurt_calls == 2);
+    free(room);
+}
+
 static void test_room_question(void) {
     static const uint8_t code[] = {
         0x2b, 0, 1, 0, 0, 0,                                       /* message 1, no stop bits */
@@ -5278,6 +5328,7 @@ int main(int argc, char **argv) {
     test_message_stop();
     test_room_question();
     test_room_computers();
+    test_zone_move_damage();
     test_room_se_waves();
     test_bgm_control_bytes();
     test_partner_held();
