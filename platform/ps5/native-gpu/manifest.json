@@ -4882,7 +4882,7 @@
     },
     {
       "path": "mods/pe_re_play/pe_re_session.c",
-      "sha256": "2ffac2603a4e36db38922d176d2ef57e47a11c7a288873cb7323fcf7354fed4b"
+      "sha256": "4e825ecb56e88735aa7f077c3ea8cd40cab886952b5140bab6b28c6e0b01a5cd"
     },
     {
       "path": "mods/pe_re_play/pe_re_scd.c",
@@ -5202,7 +5202,7 @@
     },
     {
       "path": "tests/enemy_import_fights.py",
-      "sha256": "fe73c2b4cc8992285ba0ece10face0e5b1b75615f2d2b68c74ddd51b8e3262c0"
+      "sha256": "c330f874695ef2f13562b0150d28c3bebb629d2aa99250d94d139909548e8f05"
     },
     {
       "path": "mods/host/re_encounter_rooms.h",

@@ -1247,7 +1247,11 @@ PeReChange pe_re_session_tick(PeReSession *s) {
                                w == 1 ? PE_RE_SAT_PARTNER : PE_RE_SAT_ENEMY, s->progress.flags.work);
     }
     /* Sce_at for active room objects (Ob_model[0..31], bit 0x04): updates At_sce_no and fires object-triggered
-     * EVENT / FLAG zones (e.g. statue pressure plates in 1-0C and crate switches in 6-03). */
+     * EVENT / FLAG zones (e.g. statue pressure plates in 1-0C and crate switches in 6-03). Their hits keep to
+     * the object's own At_sce_no and leave the player's F_atari / U_atari alone: RE2's Sce_at_check writes
+     * those for every entity, but here the objects are tested after the player's own zones each frame, and
+     * 3-0A's two floats sit in its water zone (7) all the time, so the room's scripts only ever saw 7 there
+     * and Claire's lift (zone 0, to 4-00) never went; both Claire routes ended in 3-0A. */
     for (int w = 18; w < 50; w++) {
         int16_t *om = s->run.works[w];
         if (!((uint16_t)om[0] & RE2_OM_ENABLED)) continue;
@@ -1255,7 +1259,7 @@ PeReChange pe_re_session_tick(PeReSession *s) {
         const int noh = pe_re_zone_check_object(s->logic, &s->run, &s->progress,
                                                 om[PE_RE_MEMBER_POS_X], om[PE_RE_MEMBER_POS_Z],
                                                 pe_re_facing_of(om[PE_RE_MEMBER_CDIR_Y]),
-                                                om[PE_RE_MEMBER_NFLOOR], s->progress.flags.work, ohits, 8);
+                                                om[PE_RE_MEMBER_NFLOOR], NULL, ohits, 8);
         for (int i = 0; i < noh; i++) {
             om[PE_RE_MEMBER_AT_SCE_NO] = ohits[i].id;
             if (ohits[i].sce == PE_RE_ZONE_EVENT || ohits[i].sce == PE_RE_ZONE_FLAG) {
