@@ -163,6 +163,8 @@ Python capture tests passed in the existing worktree. Because the worktree
 contains other changes, rerun these in a clean integration checkout before
 claiming a release-ready result.
 
+Before every push, run `python3 tools/re_play_preflight.py` (add `--build <dir>` for another build directory, `--fix-manifest` to refresh the PS5 manifest's hashes). It runs the RE-Play tests, the manifest and Windows-name checks, and says whether `split/4-re-play` has everything on `feat/re-play`. A test that is expected to fail goes in `tools/re_play_known_failures.txt` with its reason, and comes off the list when it is fixed.
+
 RE2 discs: `PE_TEST_RE2_DISC` is disc 1 (Leon) and `PE_TEST_RE2_DISC2` disc 2
 (Claire). `mod-weapon-view`, `mod-skin-build` and `mod-import-flow` need Claire's
 disc and read `PE_TEST_RE2_DISC2`, else `PE_TEST_RE2_DISC`. Each disc holds one

@@ -962,6 +962,13 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/tests)
     target_link_libraries(test-re-save PRIVATE SDL3::SDL3)
     add_test(NAME mod-re-save COMMAND test-re-save)
+    # The pre-push check (tools/re_play_preflight.py) catches each problem it is for, on made-up cases.
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME mod-re-preflight COMMAND ${Python3_EXECUTABLE} -m unittest -v test_re_play_preflight
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests)
+        set_tests_properties(mod-re-preflight PROPERTIES ENVIRONMENT "CC=${CMAKE_C_COMPILER}")
+    endif()
     # Portable menu controller, UI snapshot, and paginated text-dialogue fallback (Phase B, host-free).
     add_executable(test-mod-re-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_menu_test.c
         pe_re_play/pe_re_menu.c pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c

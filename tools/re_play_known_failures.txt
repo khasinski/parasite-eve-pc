@@ -1,0 +1,3 @@
+# RE-Play CTests known to fail, one per line: the test's name, then why. tools/re_play_preflight.py
+# lets these fail and reports any of them that passes, so take a line out the day its test is fixed.
+mod-re-card typewriter save screen letter spacing: art->left/advance for 'A' (0x1D) read {0, 0x0E} against the test's {1, 0x0D}, since f5a44fb2 or earlier

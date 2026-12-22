@@ -58,3 +58,4 @@ Different RE-Play documents use their own phase numbering. This table maps every
 2. **Companion-Store Save Budget:** `"re_play"` section is hard-capped at `2,048` bytes (`PE_RE_SAVE_SIZE == 2046`, v6). Never grow past `2,048` bytes or break v1–v5 upgrade decoding.
 3. **Cross-Platform CI (`native-c`):** All 6 jobs (`windows-source-only`, `linux-x86_64`, `linux-arm64`, `linux-no-downloads`, `macos`, `android`) must stay green, including `mod-re2-decomp` and `mod-ps5-compatibility-export` (`platform/ps5/native-gpu/manifest.json`).
 4. **Branch Sync:** Keep `origin/feat/re-play` and `origin/split/4-re-play` synchronized on every shipped milestone.
+5. **Before Every Push:** `python3 tools/re_play_preflight.py` passes (RE-Play tests, PS5 manifest hashes on both branches, no Windows API names in RE-Play globals, branch sync).
