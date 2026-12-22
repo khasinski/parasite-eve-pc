@@ -68,20 +68,20 @@ static void test_re2_rules_and_registry(void) {
     CHECK(r->slot_width(0x0F) == 2 && r->slot_width(0x12) == 2 && r->slot_width(0x07) == 1);
     CHECK(r->is_unlimited(0x12, 1) && r->is_unlimited(0x0F, 0xFF) && !r->is_unlimited(0x0F, 50));
     CHECK(r->category(0x1E) == PE_RE_CAT_SAVE_TOKEN);
-    CHECK(r->category(0x21) == PE_RE_CAT_RECOVERY);
+    CHECK(r->category(0x26) == PE_RE_CAT_RECOVERY);
     CHECK(r->category(0x07) == PE_RE_CAT_WEAPON);
     CHECK(r->category(0x15) == PE_RE_CAT_AMMO);
     CHECK(r->category(0x38) == PE_RE_CAT_KEY);
 
     PeReHealSpec hs = {0};
-    CHECK(r->heal_spec(0x21, &hs) && hs.heal_pct == 30 && !hs.cure_poison);
-    CHECK(r->heal_spec(0x29, &hs) && hs.heal_pct == 100 && hs.cure_poison);
-    CHECK(!r->heal_spec(0x22, &hs)); /* Red Herb alone is not usable */
+    CHECK(r->heal_spec(0x26, &hs) && hs.heal_pct == 25 && !hs.cure_poison);
+    CHECK(r->heal_spec(0x2E, &hs) && hs.heal_pct == 100 && hs.cure_poison);
+    CHECK(!r->heal_spec(0x27, &hs)); /* Red Herb alone is not usable */
 
     const PeReCombineRecipe *rec = r->combine_recipe(0x38, 0x39);
     CHECK(rec && rec->result == 0x37);
-    rec = r->combine_recipe(0x22, 0x21); /* commutative G+R */
-    CHECK(rec && rec->result == 0x25);
+    rec = r->combine_recipe(0x27, 0x26); /* commutative G+R */
+    CHECK(rec && rec->result == 0x2A);
 
     /* Reject NULL, empty, and duplicate registrations. */
     CHECK(pe_re_item_rules_register(NULL) == -1);
@@ -96,7 +96,7 @@ static void test_stale_handles_and_box_transactions(void) {
     PeReSession s = {.game = pe_re_game_named("re2")};
 
     CHECK(!pe_re_give(&s.progress, 0x38, 1));
-    CHECK(!pe_re_give(&s.progress, 0x21, 1));
+    CHECK(!pe_re_give(&s.progress, 0x26, 1));
 
     PeReInvEntry pocket[8];
     CHECK(pe_re_inv_list_pocket(&st, &s, r, pocket, 8) == 2);
@@ -137,10 +137,10 @@ static void test_combine_and_use_semantics(void) {
     pe_re_inv_reset(&st);
     PeReSession s = {.game = pe_re_game_named("re2")};
 
-    /* Three identical Green Herbs: combine slot 0 + slot 2 -> leaves slot 1 + new G+G (0x24). */
-    CHECK(!pe_re_give(&s.progress, 0x21, 1));
-    CHECK(!pe_re_give(&s.progress, 0x21, 1));
-    CHECK(!pe_re_give(&s.progress, 0x21, 1));
+    /* Three identical Green Herbs: combine slot 0 + slot 2 -> leaves slot 1 + new G+G (0x29). */
+    CHECK(!pe_re_give(&s.progress, 0x26, 1));
+    CHECK(!pe_re_give(&s.progress, 0x26, 1));
+    CHECK(!pe_re_give(&s.progress, 0x26, 1));
 
     PeReInvEntry pocket[8];
     CHECK(pe_re_inv_list_pocket(&st, &s, r, pocket, 8) == 3);
@@ -152,8 +152,8 @@ static void test_combine_and_use_semantics(void) {
     CHECK(s.progress.held == 3 && made == 0);
 
     CHECK(pe_re_inv_combine(&st, &s, r, pocket[0].ref, pocket[2].ref, &made, msg, sizeof msg) == PE_RE_INV_OK);
-    CHECK(made == 0x24 && s.progress.held == 2);
-    CHECK(s.progress.pocket[0].item == 0x21 && s.progress.pocket[1].item == 0x24);
+    CHECK(made == 0x29 && s.progress.held == 2);
+    CHECK(s.progress.pocket[0].item == 0x26 && s.progress.pocket[1].item == 0x29);
 
     /* Recovery use without host heal callback fails safely without consuming the herb. */
     CHECK(pe_re_inv_list_pocket(&st, &s, r, pocket, 8) == 2);
@@ -164,7 +164,7 @@ static void test_combine_and_use_semantics(void) {
     s.heal = mock_heal;
     s_heal_calls = 0;
     CHECK(pe_re_inv_use(&st, &s, r, pocket[1].ref, msg, sizeof msg) == PE_RE_INV_OK);
-    CHECK(s_heal_calls == 1 && s.progress.held == 1 && s.progress.pocket[0].item == 0x21);
+    CHECK(s_heal_calls == 1 && s.progress.held == 1 && s.progress.pocket[0].item == 0x26);
 
     /* Script-armed FG_USE takes priority and sets PE_RE_WORK_USE_ID. */
     CHECK(!pe_re_give(&s.progress, 0x37, 1));
@@ -233,13 +233,13 @@ static void test_synthetic_second_provider(void) {
 static void test_save_v5_layout_unchanged(void) {
     CHECK(PE_RE_SAVE_SIZE == 2046);
     PeReSession s = {.game = pe_re_game_named("re2"), .stage = 1, .room = 2};
-    CHECK(!pe_re_give(&s.progress, 0x24, 1));
+    CHECK(!pe_re_give(&s.progress, 0x29, 1));
     CHECK(!pe_re_box_put(&s.progress, 0));
     uint8_t buf[PE_RE_SAVE_SIZE] = {0};
     pe_re_save_encode(&s, 0, buf);
     PeReSaved out = {0};
     CHECK(pe_re_save_decode(buf, &out) == 0);
-    CHECK(out.progress.boxed == 1 && out.progress.box[0].item == 0x24);
+    CHECK(out.progress.boxed == 1 && out.progress.box[0].item == 0x29);
 }
 
 static PeReSession *s_wep_sess;
@@ -365,7 +365,7 @@ static void test_weapon_storage_phase_d(void) {
 
     /* Full box (63 ordinary + 1 stored weapon = 64/64) blocks storing another weapon before host call. */
     for (int i = 0; i < 63; i++) {
-        s.progress.box[i].item = 0x21;
+        s.progress.box[i].item = 0x26;
         s.progress.box[i].count = 1;
     }
     s.progress.boxed = 63;
@@ -443,13 +443,13 @@ static void test_battle_recovery_phase_e(void) {
     PeReSession s = {.game = pe_re_game_named("re2"), .recover = mock_recover};
     PeReInvState inv = {0};
     pe_re_inv_reset(&inv);
-    CHECK(!pe_re_give(&s.progress, 0x21, 1)); /* Green Herb (25% HP) */
-    CHECK(!pe_re_give(&s.progress, 0x23, 1)); /* Blue Herb (cure poison) */
+    CHECK(!pe_re_give(&s.progress, 0x26, 1)); /* Green Herb (25% HP) */
+    CHECK(!pe_re_give(&s.progress, 0x28, 1)); /* Blue Herb (cure poison) */
     CHECK(!pe_re_give(&s.progress, 0x59, 1)); /* Spade Key (not recovery) */
 
     PeReInvEntry rec[8];
     CHECK(pe_re_inv_list_battle_recovery(&inv, &s, rules, rec, 8) == 2);
-    CHECK(rec[0].item == 0x21 && rec[1].item == 0x23);
+    CHECK(rec[0].item == 0x26 && rec[1].item == 0x28);
 
     char msg[128] = "";
     /* No-effect (full HP): MUST NOT consume herb. */
@@ -465,7 +465,7 @@ static void test_battle_recovery_phase_e(void) {
     /* Success: consumes once, passes exact heal_pct & in_battle=1, stale retry rejected. */
     s_rec_rc = 1;
     CHECK(pe_re_inv_use_battle(&inv, &s, rules, rec[0].ref, msg, sizeof msg) == PE_RE_INV_OK);
-    CHECK(s.progress.held == 2 && s_rec_pct == 30 && s_rec_cure == 0 && s_rec_battle == 1);
+    CHECK(s.progress.held == 2 && s_rec_pct == 25 && s_rec_cure == 0 && s_rec_battle == 1);
     CHECK(pe_re_inv_use_battle(&inv, &s, rules, rec[0].ref, msg, sizeof msg) == PE_RE_INV_STALE);
 
     /* Non-recovery item rejected cleanly. */

@@ -6,8 +6,9 @@ numbers, record sizes, member numbers and field numbers used to be typed in by h
 them from the decompiled game instead, so they can't drift from what RE2 does:
 
   mods/pe_re_play/pe_re2_decomp.h   opcodes (from SCE0.C's Sce_jmp_tbl), the record size each
-                                    handler moves past (where the handler says so plainly), and the
-                                    constants of def/SCENARIO.H (MEMBER_*, PARTS_*, WORK_TYPE_* ...)
+                                    handler moves past (where the handler says so plainly), the
+                                    constants of def/SCENARIO.H (MEMBER_*, PARTS_*, WORK_TYPE_* ...),
+                                    and ST_SUB04.C's item table (Item_max per item, every mix)
   docs/RE2_SCRIPT_COMMANDS.md       every RE2 script command: its decompiled function and file, its
                                     record size here and in RE-Play, and whether RE-Play handles it
 
@@ -207,6 +208,35 @@ def enum_names(names):
     return out
 
 
+def item_tables(prog):
+    """ST_SUB04.C's Item_data_tbl and its ITEM_MIX_DATA tables (GAME.H tagITEM_DATA, tagITEM_MIX_DATA):
+    each item's Item_max (how many one case slot holds) and every mix, flattened to
+    (item, with, mix type, result). Numbers only."""
+    text = strip_comments(read(os.path.join(prog, "ST_SUB04.C")))
+    num = r"(-?0x[0-9A-Fa-f]+|-?\d+)"
+    row = re.compile(r"\{\s*%s\s*,\s*%s\s*,\s*%s\s*,\s*%s\s*\}" % (num, num, num, num))
+    mixes = {}
+    for m in re.finditer(r"ITEM_MIX_DATA\s+(\w+)\s*(\[\s*\d*\s*\])?\s*=\s*(\{.*?\})\s*;", text, re.S):
+        body = m.group(3)
+        rows = [tuple(int(v, 0) for v in r.groups()) for r in row.finditer(body)]
+        if not rows:
+            rows = [tuple(int(v, 0) for v in re.findall(num, body)[:4])]
+        mixes[m.group(1)] = rows
+    tbl = re.search(r"ITEM_DATA\s+Item_data_tbl\s*\[\s*(\d+)\s*\]\s*=\s*\{(.*?)\}\s*;", text, re.S)
+    if not tbl:
+        raise SystemExit("ST_SUB04.C: no Item_data_tbl")
+    item_max, flat = [], []
+    entry = re.compile(r"\{\s*%s\s*,\s*%s\s*,\s*%s\s*,\s*%s\s*,\s*&?\s*(\w+)\s*\}" % (num, num, num, num))
+    for item, e in enumerate(entry.finditer(tbl.group(2))):
+        mx, _attr, _col, mix_num, mix = e.groups()
+        item_max.append(int(mx, 0))
+        for obj, kind, result, _pix in mixes.get(mix, [])[:int(mix_num, 0)]:
+            flat.append((item, obj, kind, result))
+    if len(item_max) != int(tbl.group(1)):
+        raise SystemExit("ST_SUB04.C: Item_data_tbl has %d rows, not %s" % (len(item_max), tbl.group(1)))
+    return item_max, flat
+
+
 def generate(decomp):
     prog = os.path.join(decomp, "Bio2", "prog")
     try:
@@ -254,7 +284,23 @@ def generate(decomp):
         val = ("0x%X" % v) if v > 255 else str(v)
         line = ("#define PE_RE2_%s" % n).ljust(width) + (" %su" % val if v > 0x7FFFFFFF else " " + val)
         h.append(line + ("  /* %s */" % c.replace("*/", "* /") if c else ""))
-    h += ["", "#endif", ""]
+    item_max, mixes = item_tables(prog)
+    h += ["", "/* ST_SUB04.C Item_data_tbl: how many of each item one case slot holds (Item_max), by item id. */",
+          "#define PE_RE2_ITEM_COUNT %d" % len(item_max),
+          "#define PE_RE2_ITEM_MAX { \\"]
+    for i in range(0, len(item_max), 16):
+        h.append("    " + " ".join("%d," % v for v in item_max[i:i + 16]) + " \\")
+    h += ["}", "",
+          "/* Item_data_tbl's mix tables, flattened: {item, with, mix type, result}. The mix type is what",
+          " * STATUS.C Check_item_mix answers, ST_SUB00.C St_com_mix's next step: COMBINE puts the two",
+          " * together into the result (keys, gun parts), HERB mixes herbs. Others load or stack ammo. */",
+          "#define PE_RE2_MIX_COMBINE 4",
+          "#define PE_RE2_MIX_HERB 11",
+          "#define PE_RE2_ITEM_MIX_COUNT %d" % len(mixes),
+          "#define PE_RE2_ITEM_MIXES { \\"]
+    for i in range(0, len(mixes), 4):
+        h.append("    " + " ".join("{0x%02X, 0x%02X, %d, 0x%02X}," % m for m in mixes[i:i + 4]) + " \\")
+    h += ["}", "", "#endif", ""]
 
     handled, cited = re_play_ops(enums)
     own = decompiled_ops(enums)

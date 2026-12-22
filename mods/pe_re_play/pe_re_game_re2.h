@@ -49,6 +49,18 @@ extern const ReTitleGameDesc pe_re_title_re2;
 #define PE_RE2_HINTS_LEON 0x7F                     /* Easy's hint files, one for each player */
 #define PE_RE2_HINTS_CLAIRE 0x80
 #define PE_RE2_INK_RIBBON 0x1E                     /* a typewriter save takes one (SCE_AT.C Save_entrance) */
+/* the case: 8 slots at a new game, 10 once Item_flg 0x3F (the Side Pack) is on (STATUS.C St_init, Max_item_num) */
+#define PE_RE2_POCKET_SLOTS 8
+#define PE_RE2_POCKET_SIDE_PACK 10
+#define PE_RE2_SIDE_PACK_FLAG 0x3Fu                /* in Item_flg, RE-Play's PE_RE_FG_ITEM */
+/* gun parts, First Aid Spray and herbs (ST_SUB04.C Item_data_tbl, ST_SUB00.C St_com_use_equip) */
+#define PE_RE2_HANDGUN_PARTS 0x20
+#define PE_RE2_MAGNUM_PARTS 0x21
+#define PE_RE2_SHOTGUN_PARTS 0x22
+#define PE_RE2_FIRST_AID_SPRAY 0x23
+#define PE_RE2_HERB_FIRST 0x26                     /* Green Herb */
+#define PE_RE2_HERB_RED 0x27                       /* only mixes: St_com_use_equip can't use it alone */
+#define PE_RE2_HERB_LAST 0x2E                      /* Mixed Herb (G+R+B) */
 /* two-slot weapons (Set_item: 0x0E to 0x12, the sub machine gun, flamethrower and the rest) */
 #define PE_RE2_WIDE_FIRST 0x0Eu
 #define PE_RE2_WIDE_LAST 0x12u

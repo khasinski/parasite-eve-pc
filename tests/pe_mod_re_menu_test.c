@@ -10,6 +10,7 @@
 #include "pe_re_session.h"
 #include "re_host.h"
 #include "pe_re_game_re2.h"
+#include "pe_re2_decomp.h"
 
 const ReHost *re_host(void) { return NULL; }
 
@@ -54,9 +55,9 @@ static void test_status_flow(void) {
     const PeReItemRules *rules = pe_re_item_rules("re2");
     CHECK(rules != NULL, "re2 item rules registered");
 
-    /* Populate pocket: Green Herb (0x21), Red Herb (0x23), Spade Key (0x59). */
-    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1;
-    s.progress.pocket[1].item = 0x23; s.progress.pocket[1].count = 1;
+    /* Populate pocket: Green Herb (0x26), Red Herb (0x27), Spade Key (0x59). */
+    s.progress.pocket[0].item = 0x26; s.progress.pocket[0].count = 1;
+    s.progress.pocket[1].item = 0x27; s.progress.pocket[1].count = 1;
     s.progress.pocket[2].item = 0x59; s.progress.pocket[2].count = 1;
     s.progress.held = 3;
 
@@ -73,7 +74,7 @@ static void test_status_flow(void) {
     CHECK(f.slots_used == 3, "slots_used == 3");
     CHECK(f.slots_max == 8, "slots_max == 8");
 
-    int green_idx = find_row_by_item(&f, 0x21, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS);
+    int green_idx = find_row_by_item(&f, 0x26, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS);
     CHECK(green_idx >= 0, "Green Herb present in Status");
     int round_idx = find_row_by_item(&f, 0x18, PE_RE_MENU_ACT_OPEN_ROUND_ACTIONS);
     CHECK(round_idx >= 0, "Grenade Rounds present in Status");
@@ -89,19 +90,19 @@ static void test_status_flow(void) {
     int comb_idx = find_row_by_action(&f, PE_RE_MENU_ACT_OPEN_COMBINE);
     CHECK(comb_idx >= 0, "Combine option offered for Green Herb when Red Herb is present");
 
-    /* Enter COMBINE screen and combine with Red Herb (0x23) */
+    /* Enter COMBINE screen and combine with Red Herb (0x27) */
     pe_re_menu_select(&m, &inv, &s, rules, &hinfo, comb_idx, &ev);
     CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_COMBINE, "entered COMBINE");
 
     pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
-    int red_idx = find_row_by_item(&f, 0x23, PE_RE_MENU_ACT_COMBINE_WITH);
+    int red_idx = find_row_by_item(&f, 0x27, PE_RE_MENU_ACT_COMBINE_WITH);
     CHECK(red_idx >= 0, "Red Herb listed as combine partner");
     pe_re_menu_select(&m, &inv, &s, rules, &hinfo, red_idx, &ev);
     CHECK(ev.kind == PE_RE_MENU_EV_SAY, "combine emits SAY message");
     CHECK(!pe_re_menu_active(&m), "combine closes menu to display SAY message");
     CHECK(s.progress.held == 2, "pocket shrunk from 3 to 2 after herb combine");
-    CHECK(pe_re_has(&s.progress, 0x26) && !pe_re_has(&s.progress, 0x21) && !pe_re_has(&s.progress, 0x23),
-          "Green (0x21) + Blue (0x23) combined into G+B Herb (0x26)");
+    CHECK(pe_re_has(&s.progress, 0x2A) && !pe_re_has(&s.progress, 0x26) && !pe_re_has(&s.progress, 0x27),
+          "Green (0x26) + Red (0x27) combined into Mixed Herb G+R (0x2A), as RE2's ST_SUB04.C mix table");
 
     /* Reopen Status -> Round Actions -> Load Round */
     pe_re_menu_open_status(&m, 0);
@@ -138,8 +139,8 @@ static void test_item_box_64_pagination(void) {
     const PeReItemRules *rules = pe_re_item_rules("re2");
 
     /* 2 pocket items + 64 box items (63 Ink Ribbons + Spade Key 0x59 at slot 63). */
-    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1;
-    s.progress.pocket[1].item = 0x23; s.progress.pocket[1].count = 1;
+    s.progress.pocket[0].item = 0x26; s.progress.pocket[0].count = 1;
+    s.progress.pocket[1].item = 0x27; s.progress.pocket[1].count = 1;
     s.progress.held = 2;
     for (int i = 0; i < 63; i++) {
         s.progress.box[i].item = 0x1E;
@@ -158,7 +159,7 @@ static void test_item_box_64_pagination(void) {
 
     /* Test full box deposit rejection first. */
     PeReMenuEvent ev;
-    int put_idx = find_row_by_item(&f, 0x21, PE_RE_MENU_ACT_BOX_PUT);
+    int put_idx = find_row_by_item(&f, 0x26, PE_RE_MENU_ACT_BOX_PUT);
     CHECK(put_idx >= 0, "Green Herb put row exists");
     pe_re_menu_select(&m, &inv, &s, rules, NULL, put_idx, &ev);
     CHECK(ev.kind == PE_RE_MENU_EV_SAY, "putting into 64/64 box emits SAY error");
@@ -233,7 +234,7 @@ static void test_key_picker_ordering(void) {
     init_env(&s, &inv, &m);
     const PeReItemRules *rules = pe_re_item_rules("re2");
 
-    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1; /* Green Herb (recovery) */
+    s.progress.pocket[0].item = 0x26; s.progress.pocket[0].count = 1; /* Green Herb (recovery) */
     s.progress.pocket[1].item = 0x1E; s.progress.pocket[1].count = 3; /* Ink Ribbon (save token) */
     s.progress.pocket[2].item = 0x59; s.progress.pocket[2].count = 1; /* Spade Key (key) */
     s.progress.held = 3;
@@ -244,7 +245,7 @@ static void test_key_picker_ordering(void) {
     CHECK(f.screen == PE_RE_SCREEN_KEY_PICKER, "KEY_PICKER screen");
     CHECK(f.row_count == 3, "all 3 pocket items present in KEY_PICKER");
     CHECK(f.rows[0].item == 0x59, "Key item sorted first in KEY_PICKER");
-    CHECK(find_row_by_item(&f, 0x21, PE_RE_MENU_ACT_USE_ITEM) > 0, "Green Herb still present after key");
+    CHECK(find_row_by_item(&f, 0x26, PE_RE_MENU_ACT_USE_ITEM) > 0, "Green Herb still present after key");
     CHECK(find_row_by_item(&f, 0x1E, PE_RE_MENU_ACT_USE_ITEM) > 0, "Ink Ribbon still present after key");
 }
 
@@ -284,13 +285,13 @@ static void test_stale_ref_and_synthetic_provider(void) {
     init_env(&s, &inv, &m);
     const PeReItemRules *rules = pe_re_item_rules("re2");
 
-    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1;
+    s.progress.pocket[0].item = 0x26; s.progress.pocket[0].count = 1;
     s.progress.held = 1;
 
     pe_re_menu_open_status(&m, 0);
     PeReUiFrame f;
     pe_re_menu_build_frame(&m, &inv, &s, rules, NULL, &f);
-    int idx = find_row_by_item(&f, 0x21, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS);
+    int idx = find_row_by_item(&f, 0x26, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS);
     PeReMenuEvent ev;
     pe_re_menu_select(&m, &inv, &s, rules, NULL, idx, &ev);
     CHECK(pe_re_menu_screen(&m) == PE_RE_SCREEN_ITEM_ACTIONS, "entered ITEM_ACTIONS");
@@ -338,12 +339,12 @@ static void test_two_column_nav_and_prompt(void) {
     const PeReItemRules *rules = pe_re_item_rules("re2");
 
     /* 2 pocket items (pane 0) + 3 box items (pane 1). */
-    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1;
-    s.progress.pocket[1].item = 0x23; s.progress.pocket[1].count = 1;
+    s.progress.pocket[0].item = 0x26; s.progress.pocket[0].count = 1;
+    s.progress.pocket[1].item = 0x27; s.progress.pocket[1].count = 1;
     s.progress.held = 2;
     s.progress.box[0].item = 0x1E; s.progress.box[0].count = 3;
     s.progress.box[1].item = 0x59; s.progress.box[1].count = 1;
-    s.progress.box[2].item = 0x22; s.progress.box[2].count = 1;
+    s.progress.box[2].item = 0x28; s.progress.box[2].count = 1;
     s.progress.boxed = 3;
 
     pe_re_menu_open_item_box(&m);
@@ -388,7 +389,7 @@ static void test_battle_recovery_and_native_handoff(void) {
     s.recover = menu_mock_recover;
     const PeReItemRules *rules = pe_re_item_rules("re2");
 
-    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1; /* Green Herb */
+    s.progress.pocket[0].item = 0x26; s.progress.pocket[0].count = 1; /* Green Herb */
     s.progress.pocket[1].item = 0x59; s.progress.pocket[1].count = 1; /* Spade Key */
     s.progress.held = 2;
 
@@ -408,7 +409,7 @@ static void test_battle_recovery_and_native_handoff(void) {
     pe_re_menu_open_battle_recovery(&m);
     pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
     CHECK(f.screen == PE_RE_SCREEN_BATTLE_RECOVERY && f.row_count == 1, "Battle Recovery shows only recovery items");
-    CHECK(f.rows[0].item == 0x21, "Green Herb listed in Battle Recovery");
+    CHECK(f.rows[0].item == 0x26, "Green Herb listed in Battle Recovery");
     pe_re_menu_select(&m, &inv, &s, rules, &hinfo, 0, &ev);
     CHECK(ev.kind == PE_RE_MENU_EV_STATUS, "Battle Recovery emits STATUS message on commit");
     CHECK(s.progress.held == 1 && s.progress.pocket[0].item == 0x59, "Green Herb consumed once, Spade Key intact");
@@ -423,7 +424,7 @@ static void test_status_tabs_files_and_descriptions(void) {
     s.stage = 1; s.room = 0; /* 2-00: RPD Main Hall */
     const PeReItemRules *rules = pe_re_item_rules("re2");
 
-    s.progress.pocket[0].item = 0x21; s.progress.pocket[0].count = 1; /* Green Herb */
+    s.progress.pocket[0].item = 0x26; s.progress.pocket[0].count = 1; /* Green Herb */
     s.progress.pocket[1].item = 0x68; s.progress.pocket[1].count = 1; /* Chris's Diary (file) */
     s.progress.held = 2;
 
@@ -434,7 +435,7 @@ static void test_status_tabs_files_and_descriptions(void) {
     CHECK(strstr(f.title, "RPD Main Hall") != NULL, "Status title shows verified room name");
     CHECK(f.slots_used == 1, "a file takes no slot");
     for (int i = 0; i < f.row_count; i++) CHECK(f.rows[i].item != 0x68, "a file isn't among the items");
-    CHECK(strstr(f.description, "30%") != NULL, "Focused Green Herb shows 30% HP description");
+    CHECK(strstr(f.description, "25%") != NULL, "Focused Green Herb shows 25% HP description (RE2: a quarter)");
 
     /* Tab 1: Map */
     pe_re_menu_pane_in_frame(&m, &f, 1);
@@ -548,6 +549,60 @@ static void test_read_files(void) {
     CHECK(f.row_count == 2 && f.rows[0].action == PE_RE_MENU_ACT_CHECK_ITEM, "without pictures: its name");
 }
 
+/* RE2's recovery items, mixes and case size against RE2's own tables: St_com_use_equip (ST_SUB00.C) for what
+ * each heals, ST_SUB04.C's mix tables (generated into pe_re2_decomp.h) for herbs and keys, STATUS.C for the
+ * Side Pack. A wrong id here once had Handgun Parts healing like a First Aid Spray. */
+static void test_re2_items_match_re2(void) {
+    const PeReItemRules *r = &pe_re_item_rules_re2;
+    static const struct { uint16_t id; int pct, cure; } k_want[] = {
+        {0x23, 100, 0}, {0x26, 25, 0}, {0x28, 0, 1}, {0x29, 50, 0}, {0x2A, 100, 0},
+        {0x2B, 25, 1}, {0x2C, 100, 0}, {0x2D, 50, 1}, {0x2E, 100, 1},
+    };
+    for (size_t i = 0; i < sizeof k_want / sizeof *k_want; i++) {
+        PeReHealSpec h;
+        CHECK(r->heal_spec(k_want[i].id, &h) && h.heal_pct == k_want[i].pct && h.cure_poison == k_want[i].cure,
+              "heal amount as RE2's St_com_use_equip");
+        CHECK(r->category(k_want[i].id) == PE_RE_CAT_RECOVERY, "recovery item");
+    }
+    CHECK(!r->heal_spec(0x27, NULL), "a Red Herb alone can't be used");
+    for (uint16_t part = PE_RE2_HANDGUN_PARTS; part <= PE_RE2_SHOTGUN_PARTS; part++)
+        CHECK(!r->heal_spec(part, NULL) && r->category(part) == PE_RE_CAT_UPGRADE, "gun parts aren't used");
+    static const struct { uint8_t item, with, kind, result; } k_mixes[PE_RE2_ITEM_MIX_COUNT] = PE_RE2_ITEM_MIXES;
+    int herbs = 0, keys = 0;
+    for (size_t i = 0; i < PE_RE2_ITEM_MIX_COUNT; i++) {
+        const int gun = r->category(k_mixes[i].item) == PE_RE_CAT_WEAPON || r->category(k_mixes[i].with) == PE_RE_CAT_WEAPON;
+        const PeReCombineRecipe *c = r->combine_recipe(k_mixes[i].item, k_mixes[i].with);
+        if (k_mixes[i].kind == PE_RE2_MIX_HERB) {
+            herbs++;
+            CHECK(c && c->result == k_mixes[i].result, "every RE2 herb mix");
+        } else if (k_mixes[i].kind == PE_RE2_MIX_COMBINE && !gun) {
+            keys++;
+            CHECK(c && c->result == k_mixes[i].result, "every RE2 two-item combine");
+        } else {
+            CHECK(!c, "ammo and gun mixes aren't case combines");
+        }
+    }
+    printf("RE2 mixes checked: %d herb, %d combine\n", herbs, keys);
+    CHECK(herbs == 15 && keys == 4, "RE2's mix table read: 8 herb mixes both ways (G+G once), 2 key combines both ways");
+    CHECK(r->stack_max && r->stack_max(0x14) == 250 && r->stack_max(0x200) == 0, "Item_max from RE2's table");
+
+    PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    s.progress.pocket_slots = r->pocket_slots;
+    PeReUiFrame f;
+    pe_re_menu_open_status(&m, 0);
+    pe_re_menu_build_frame(&m, &inv, &s, r, NULL, &f);
+    CHECK(f.slots_max == 8, "case shows 8 before the Side Pack");
+    pe_re_flag_set(&s.progress.flags, PE_RE_FG_ITEM, PE_RE2_SIDE_PACK_FLAG, 1);
+    pe_re_inv_touch(&inv);
+    pe_re_menu_build_frame(&m, &inv, &s, r, NULL, &f);
+    CHECK(f.slots_max == 10, "case shows 10 with the Side Pack");
+    PeReMenuEvent ev;
+    pe_re_menu_cancel(&m, &ev);
+}
+
 int main(void) {
     test_status_flow();
     test_item_box_64_pagination();
@@ -558,6 +613,7 @@ int main(void) {
     test_battle_recovery_and_native_handoff();
     test_status_tabs_files_and_descriptions();
     test_read_files();
+    test_re2_items_match_re2();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_menu_test: %d failure(s)\n", s_fail);
         return 1;

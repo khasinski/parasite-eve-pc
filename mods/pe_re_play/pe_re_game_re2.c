@@ -63,7 +63,7 @@ static void re2_new_game_kit(PeReSession *s, unsigned mode) {
     PeReProgress *p = &s->progress;
     if (!(mode & PE_RE_MODE_ARRANGE)) {
         pe_re_give(p, 0x14, 120);                          /* Item_work[3]: handgun bullets */
-        for (int i = 0; i < 3; i++) pe_re_box_add(p, 0x23, 1);   /* Item_boxwork[1-3]: first aid sprays */
+        for (int i = 0; i < 3; i++) pe_re_box_add(p, PE_RE2_FIRST_AID_SPRAY, 1);   /* Item_boxwork[1-3]: first aid sprays */
         give_hints(s);
         return;
     }
@@ -72,7 +72,7 @@ static void re2_new_game_kit(PeReSession *s, unsigned mode) {
     p->weapons[0] = (PeReOwnedWeapon){0x0F, 0xFF, 0x1B};
     p->equipped_weapon = 0x0F;
     pe_re_box_add(p, 0x12, 0xFF);                          /* Item_boxwork[0]: the Gatling Gun, 0xFF */
-    for (int i = 0; i < 3; i++) pe_re_box_add(p, 0x23, 1); /* [1-3]: Easy's first aid sprays */
+    for (int i = 0; i < 3; i++) pe_re_box_add(p, PE_RE2_FIRST_AID_SPRAY, 1); /* [1-3]: Easy's first aid sprays */
     pe_re_box_add(p, 0x11, 0xFF);                          /* [4]: the Rocket Launcher, 0xFF: endless */
     pe_re_box_add(p, 0x01, 1);                             /* knife */
     if (s->player) pe_re_box_add(p, 0x03, 13);             /* Claire's handgun */

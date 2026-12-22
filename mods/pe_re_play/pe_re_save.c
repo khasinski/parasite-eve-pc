@@ -156,9 +156,11 @@ int pe_re_save_upgrade(void *candidate, const void *old, unsigned size, unsigned
 int pe_re_session_resume(PeReSession *s, const char *store, const PeReSaved *saved, char *why, size_t n) {
     if (!saved->game) { snprintf(why, n, "no game in this save"); return -1; }
     if (pe_re_session_start(s, store, saved->game, saved->player, why, n)) return -1;
-    int (*const slot_width)(uint16_t) = s->progress.slot_width;   /* the game's, set by the start */
+    const PeReProgress rules = s->progress;               /* the game's hooks, set by the start */
     s->progress = saved->progress;                        /* before the room's scripts run */
-    s->progress.slot_width = slot_width;
+    s->progress.slot_width = rules.slot_width;
+    s->progress.pocket_slots = rules.pocket_slots;
+    s->progress.player = rules.player;
     memcpy(s->bgm_override, saved->bgm_override, sizeof s->bgm_override);
     memcpy(s->bgm_overridden, saved->bgm_overridden, sizeof s->bgm_overridden);
     free(s->logic), s->logic = NULL;                       /* no room before: not a door (the saved bookkeeping stays) */

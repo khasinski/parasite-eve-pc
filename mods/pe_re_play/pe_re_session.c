@@ -578,6 +578,8 @@ static int start(PeReSession *s, const char *store, const PeReGame *g, uint32_t 
     s->game = g, s->player = player, s->store = store;
     const PeReItemRules *rules = pe_re_item_rules(g->game);
     s->progress.slot_width = rules ? rules->slot_width : NULL;            /* the pocket counts its slots */
+    s->progress.pocket_slots = rules ? rules->pocket_slots : NULL;        /* and has the game's number of them */
+    s->progress.player = player;
     pe_re_flag_set(&s->progress.flags, PE_RE_FG_STATUS, 0, player != 0);   /* who's playing (pe_re_scd.h) */
     pe_re_flag_set(&s->progress.flags, PE_RE_FG_STATUS, 1, b != 0);        /* STAT_SCENARIO_B (FLAG.H) */
     if (load(s, store, b ? g->b_stage : g->stage, b ? g->b_room : g->room, why, n)) { s->game = NULL; return -1; }

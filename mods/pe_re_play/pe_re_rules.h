@@ -58,6 +58,10 @@ typedef struct PeReProgress {
     /* How many pocket slots an item takes: 1 or 2, 0 for none (a file). Not saved: the session sets it from
      * its game's item rules (PeReItemRules.slot_width); NULL: every item takes one. */
     int (*slot_width)(uint16_t item);
+    /* How many pocket slots the player has now (PeReItemRules.pocket_slots: RE2's 8, 10 with the Side Pack),
+     * asked with `player`, the session's player. Not saved, set with slot_width; NULL: PE_RE_POCKET_SLOTS. */
+    int (*pocket_slots)(const struct PeReProgress *p, unsigned player);
+    uint32_t player;
 } PeReProgress;
 
 int pe_re_has(const PeReProgress *p, uint16_t item);
@@ -66,10 +70,13 @@ int pe_re_has(const PeReProgress *p, uint16_t item);
 int pe_re_carries(const PeReProgress *p, uint16_t item);
 /* Pocket slots in use, a two-slot weapon counting two. */
 int pe_re_slots_used(const PeReProgress *p);
+/* Pocket slots the player has: the game's pocket_slots (1..PE_RE_POCKET_MAX), else PE_RE_POCKET_SLOTS.
+ * Every way into the pocket (pickups, script grants, the box, the menu) counts against this one number. */
+int pe_re_pocket_capacity(const PeReProgress *p);
 /* Stored guest weapons and total Item Box occupancy (ordinary boxed items + stored weapons). */
 int pe_re_weapons_stored_count(const PeReProgress *p);
 int pe_re_box_total_used(const PeReProgress *p);
-/* 0, or -1 when the pocket is full: a new item needs one of PE_RE_POCKET_SLOTS; one held
+/* 0, or -1 when the pocket is full: a new item needs one of pe_re_pocket_capacity's slots; one held
  * already stacks when either comes in a count (ammo); single items (keys, jewels) take a slot each. */
 int pe_re_give(PeReProgress *p, uint16_t item, uint16_t count);
 /* A script's Sce_Item_get (STATUS.C Set_item): always a slot of its own, never joining one held, with

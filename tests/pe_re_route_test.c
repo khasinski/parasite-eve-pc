@@ -395,7 +395,7 @@ static int visit_box(PeReSession *s) {
     PeReProgress *p = &s->progress;
     const int slot = s_box_item > 0 ? boxed_item(p, (unsigned)s_box_item) : -1;
     if (s_box_item > 0 && slot < 0) return 0;
-    if (s_box_item == 0 || p->held >= PE_RE_POCKET_SLOTS) {
+    if (s_box_item == 0 || p->held >= pe_re_pocket_capacity(p)) {
         int pick = -1;
         for (int i = 0; i < p->held; i++) {
             if (G->save_item && p->pocket[i].item == G->save_item && !s_saves) continue;
@@ -620,7 +620,7 @@ static void search(PeReSession *s, FILE *log) {
             else s_progress++;
         }
     }
-    if (s->progress.held >= PE_RE_POCKET_SLOTS) request_box(s, 0);   /* a scene may hand her something */
+    if (s->progress.held >= pe_re_pocket_capacity(&s->progress)) request_box(s, 0);   /* a scene may hand her something */
     if (r->typewriter) save_at_typewriter(s);
     /* walk-on events: step into the middle of each (the game checks underfoot every frame) */
     for (uint32_t i = 0; i < n; i++) {

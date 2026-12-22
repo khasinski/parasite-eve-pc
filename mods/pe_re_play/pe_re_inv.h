@@ -64,7 +64,7 @@ void pe_re_inv_reset(PeReInvState *st);
 /* Bump the revision after an external/script mutation (invalidates stale UI handles). */
 void pe_re_inv_touch(PeReInvState *st);
 
-/* Logical pocket slot usage and cap under `rules` (falls back to PE_RE_POCKET_SLOTS if rules == NULL). */
+/* Logical pocket slot usage and cap under `rules` (falls back to pe_re_pocket_capacity, the game hook the session set, without rules). */
 int pe_re_inv_slots_used(const PeReProgress *p, const PeReItemRules *rules);
 int pe_re_inv_slots_max(const PeReProgress *p, unsigned player, const PeReItemRules *rules);
 

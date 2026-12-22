@@ -6,23 +6,32 @@
 #include "pe_re_game_pack.h"
 #include <string.h>
 #include "pe_re_game_re2.h"
+#include "pe_re2_decomp.h"
 
 /* ---- RE2 item rules ---- */
 
+/* STATUS.C: Max_item_num is 8 at a new game and 10 once Item_flg 0x3F, the Side Pack, is on (St_init). The flag
+ * is saved with the rest of Item_flg, so a loaded game keeps its 10. */
 static int re2_pocket_slots(const PeReProgress *p, unsigned player) {
-    (void)p;
     (void)player;
-    return PE_RE_POCKET_SLOTS;
+    return p && pe_re_flag(&p->flags, PE_RE_FG_ITEM, PE_RE2_SIDE_PACK_FLAG) ? PE_RE2_POCKET_SIDE_PACK
+                                                                           : PE_RE2_POCKET_SLOTS;
 }
+
+static const uint8_t k_item_max[PE_RE2_ITEM_COUNT] = PE_RE2_ITEM_MAX;   /* generated (pe_re2_decomp.h) */
+
+static int re2_stack_max(uint16_t item) { return item < PE_RE2_ITEM_COUNT ? k_item_max[item] : 0; }
+
+static int is_herb(uint16_t item) { return item >= PE_RE2_HERB_FIRST && item <= PE_RE2_HERB_LAST; }
 
 static PeReItemCategory re2_category(uint16_t item) {
     if (item == PE_RE2_INK_RIBBON) return PE_RE_CAT_SAVE_TOKEN;
     if (item >= 0x01 && item <= 0x13) return PE_RE_CAT_WEAPON;
     if (item >= 0x14 && item <= 0x1D) return PE_RE_CAT_AMMO;
-    if (item >= 0x20 && item <= 0x29) return PE_RE_CAT_RECOVERY;
-    if (item == 0x2A || item == 0x2B || item == 0x2C) return PE_RE_CAT_UPGRADE;
+    if (item >= PE_RE2_HANDGUN_PARTS && item <= PE_RE2_SHOTGUN_PARTS) return PE_RE_CAT_UPGRADE;
+    if (item == PE_RE2_FIRST_AID_SPRAY || is_herb(item)) return PE_RE_CAT_RECOVERY;
     if (item >= PE_RE2_FILE_FIRST && item <= PE_RE2_FILE_LAST) return PE_RE_CAT_FILE;
-    if (item >= 0x2D && item <= 0x62) return PE_RE_CAT_KEY;
+    if (item >= 0x1F && item <= 0x62) return PE_RE_CAT_KEY;
     return PE_RE_CAT_MISC;
 }
 
@@ -46,17 +55,20 @@ static int re2_is_unlimited(uint16_t item, unsigned count) {
     return item == 0x12 || (count == 0xFFu && (item == 0x0F || item == 0x11));
 }
 
+/* ST_SUB00.C St_com_use_equip: what each recovery item gives, as a share of Max_life. The spray and the
+ * full-heal mixes give it all, a Green Herb a quarter, G+G and G+G+B half; Blue cures poison; the Red Herb
+ * only mixes. */
 static int re2_heal_spec(uint16_t item, PeReHealSpec *out) {
     static const struct { uint16_t id; int pct; int cure; } k_heals[] = {
-        {0x20, 100, 0}, /* First Aid Spray */
-        {0x21,  30, 0}, /* Green Herb */
-        {0x23,   0, 1}, /* Blue Herb */
-        {0x24,  65, 0}, /* Mixed Herb (G+G) */
-        {0x25, 100, 0}, /* Mixed Herb (G+R) */
-        {0x26,  30, 1}, /* Mixed Herb (G+B) */
-        {0x27, 100, 0}, /* Mixed Herb (G+G+G) */
-        {0x28,  65, 1}, /* Mixed Herb (G+G+B) */
-        {0x29, 100, 1}, /* Mixed Herb (G+R+B) */
+        {PE_RE2_FIRST_AID_SPRAY, 100, 0},
+        {0x26,  25, 0}, /* Green Herb: Max_life >> 2 */
+        {0x28,   0, 1}, /* Blue Herb: Poison_timer = 0 */
+        {0x29,  50, 0}, /* Mixed Herb (G+G): >> 1 */
+        {0x2A, 100, 0}, /* Mixed Herb (G+R) */
+        {0x2B,  25, 1}, /* Mixed Herb (G+B) */
+        {0x2C, 100, 0}, /* Mixed Herb (G+G+G) */
+        {0x2D,  50, 1}, /* Mixed Herb (G+G+B) */
+        {0x2E, 100, 1}, /* Mixed Herb (G+R+B) */
     };
     for (size_t i = 0; i < sizeof k_heals / sizeof *k_heals; i++) {
         if (k_heals[i].id == item) {
@@ -72,28 +84,24 @@ static int re2_heal_spec(uint16_t item, PeReHealSpec *out) {
     return 0;
 }
 
-static const PeReCombineRecipe k_re2_recipes[] = {
-    /* Key-item pairs (RE2 ItemTable) */
-    {0x38, 0x39, 0x37, 1, 1, 1, 0}, /* Jaguar Stone halves -> Jaguar Stone */
-    {0x40, 0x41, 0x42, 1, 1, 1, 0}, /* Plastic Bomb + Detonator -> Bomb & Detonator */
-    /* Herb mixtures */
-    {0x21, 0x21, 0x24, 1, 1, 1, 0}, /* G + G -> G+G */
-    {0x21, 0x22, 0x25, 1, 1, 1, 0}, /* G + R -> G+R */
-    {0x21, 0x23, 0x26, 1, 1, 1, 0}, /* G + B -> G+B */
-    {0x24, 0x21, 0x27, 1, 1, 1, 0}, /* (G+G) + G -> G+G+G */
-    {0x24, 0x23, 0x28, 1, 1, 1, 0}, /* (G+G) + B -> G+G+B */
-    {0x25, 0x23, 0x29, 1, 1, 1, 0}, /* (G+R) + B -> G+R+B */
-    {0x26, 0x21, 0x28, 1, 1, 1, 0}, /* (G+B) + G -> G+G+B */
-    {0x26, 0x22, 0x29, 1, 1, 1, 0}, /* (G+B) + R -> G+R+B */
-};
+/* RE2's own mixes (ST_SUB04.C's Item_data_tbl and its ITEM_MIX_DATA tables, generated into pe_re2_decomp.h):
+ * the ones that put two case items together into a third, keys and herbs. RE2 lists a pair under both items,
+ * either order; ammo stacking and loading go through the ammo route, and a gun part goes with a gun Aya
+ * carries, not with a case item. */
+static const struct { uint8_t item, with, kind, result; } k_mixes[PE_RE2_ITEM_MIX_COUNT] = PE_RE2_ITEM_MIXES;
+
+static int case_mix(uint8_t kind, uint16_t a, uint16_t b) {
+    return (kind == PE_RE2_MIX_COMBINE || kind == PE_RE2_MIX_HERB) &&
+           re2_category(a) != PE_RE_CAT_WEAPON && re2_category(b) != PE_RE_CAT_WEAPON;
+}
 
 static const PeReCombineRecipe *re2_combine_recipe(uint16_t a, uint16_t b) {
-    for (size_t i = 0; i < sizeof k_re2_recipes / sizeof *k_re2_recipes; i++) {
-        const PeReCombineRecipe *r = &k_re2_recipes[i];
-        if ((r->item_a == a && r->item_b == b) ||
-            (!r->ordered && r->item_a == b && r->item_b == a))
-            return r;
-    }
+    static PeReCombineRecipe found;
+    for (size_t i = 0; i < PE_RE2_ITEM_MIX_COUNT; i++)
+        if (k_mixes[i].item == a && k_mixes[i].with == b && case_mix(k_mixes[i].kind, a, b)) {
+            found = (PeReCombineRecipe){a, b, k_mixes[i].result, 1, 1, 1, 0};
+            return &found;
+        }
     return NULL;
 }
 
@@ -131,4 +139,5 @@ const PeReItemRules pe_re_item_rules_re2 = {
     .room_name = pe_re2_room_name,
     .icon = re2_icon,
     .doc_pages = re2_doc_pages,
+    .stack_max = re2_stack_max,
 };

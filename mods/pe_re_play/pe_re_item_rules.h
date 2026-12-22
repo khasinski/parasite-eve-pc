@@ -56,6 +56,9 @@ typedef struct PeReItemRules {
     int (*icon)(uint16_t item, unsigned half);
     /* Optional. How many of a readable file's `there` pages can be read now, where the story adds some. */
     int (*doc_pages)(uint16_t item, int there, const PeReFlags *f);
+    /* Optional. The most of the item one case slot holds in the game (RE2's Item_max); the ammo carry cap is
+     * this times the preset's multiplier. 0: the game gives none. */
+    int (*stack_max)(uint16_t item);
 } PeReItemRules;
 
 /* Look up a compiled or dynamically registered provider by game ID, or NULL if unknown. */

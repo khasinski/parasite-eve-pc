@@ -4996,6 +4996,47 @@ static void test_item_get(void) {
     CHECK(pe_re_carries(&p, 0x09) && !pe_re_carries(&p, 0));
 }
 
+/* STATUS.C: the case holds 8 until Item_flg 0x3F (the Side Pack) and 10 after. Every way an item comes in (a
+ * room's pickup, a script's grant) asks the session's game for its case size, and the flag rides in the save. */
+static int twelve_slots(const PeReProgress *p, unsigned player) { (void)p, (void)player; return 12; }
+
+static void test_side_pack(void) {
+    static PeReProgress p;
+    memset(&p, 0, sizeof p);
+    p.slot_width = pe_re_item_rules_re2.slot_width;
+    p.pocket_slots = pe_re_item_rules_re2.pocket_slots;
+    CHECK(pe_re_pocket_capacity(&p) == PE_RE2_POCKET_SLOTS);
+    for (uint16_t it = 0x30; it < 0x30 + PE_RE2_POCKET_SLOTS; it++) CHECK(!pe_re_give(&p, it, 1));
+    CHECK(pe_re_give(&p, 0x40, 1) < 0 && pe_re_get(&p, 0x41, 1) < 0 && p.held == PE_RE2_POCKET_SLOTS);
+    pe_re_flag_set(&p.flags, PE_RE_FG_ITEM, PE_RE2_SIDE_PACK_FLAG, 1);   /* the Side Pack chosen */
+    CHECK(pe_re_pocket_capacity(&p) == PE_RE2_POCKET_SIDE_PACK);
+    CHECK(!pe_re_give(&p, 0x40, 1) && !pe_re_get(&p, 0x41, 1) && p.held == PE_RE2_POCKET_SIDE_PACK);
+    CHECK(pe_re_give(&p, 0x42, 1) < 0 && pe_re_get(&p, 0x43, 1) < 0);       /* 10 is full */
+    {   /* another game's bigger case goes through the same path */
+        static PeReProgress big;
+        memset(&big, 0, sizeof big);
+        big.pocket_slots = twelve_slots;
+        for (uint16_t it = 1; it <= 12; it++) CHECK(!pe_re_get(&big, it, 1));
+        CHECK(pe_re_give(&big, 13, 1) < 0 && big.held == 12);
+        big.pocket_slots = NULL;                                                 /* no game hook: RE-Play's 8 */
+        CHECK(pe_re_pocket_capacity(&big) == PE_RE_POCKET_SLOTS);
+    }
+    {   /* saved and loaded: the flag and all ten come back */
+        static PeReSession s;
+        static uint8_t bytes[PE_RE_SAVE_SIZE];
+        PeReSaved saved;
+        memset(&s, 0, sizeof s);
+        s.game = pe_re_game_named("re2");
+        s.progress = p;
+        pe_re_save_encode(&s, 1, bytes);
+        CHECK(!pe_re_save_decode(bytes, &saved) && saved.progress.held == PE_RE2_POCKET_SIDE_PACK);
+        CHECK(pe_re_flag(&saved.progress.flags, PE_RE_FG_ITEM, PE_RE2_SIDE_PACK_FLAG));
+        saved.progress.pocket_slots = pe_re_item_rules_re2.pocket_slots;     /* what a resume puts back */
+        CHECK(pe_re_pocket_capacity(&saved.progress) == PE_RE2_POCKET_SIDE_PACK);
+    }
+    printf("ok: the Side Pack makes the case 10, any game's case size goes through give and get, and it saves\n");
+}
+
 /* SCE1.C Weapon_chg and SCE2.C Sce_Item_cmp: a weapon not carried, or Id 0, leaves Equip_item_no with no
  * pocket slot (0xFF, 0x80), so the count the check reads is 0 until the player picks a weapon. */
 static PeImpRoomLogic *weapon_room(void) {
@@ -6232,6 +6273,7 @@ int main(int argc, char **argv) {
     test_g_arm_trip();
     test_move_pocket_ammo();
     test_item_get();
+    test_side_pack();
     test_weapon_chg_slot();
     test_door_squeeze();
     test_se_tones();

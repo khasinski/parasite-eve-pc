@@ -55,7 +55,8 @@ int pe_re_inv_slots_used(const PeReProgress *p, const PeReItemRules *rules) {
 }
 
 int pe_re_inv_slots_max(const PeReProgress *p, unsigned player, const PeReItemRules *rules) {
-    const int cap = rules && rules->pocket_slots ? rules->pocket_slots(p, player) : PE_RE_POCKET_SLOTS;
+    if (!rules || !rules->pocket_slots) return pe_re_pocket_capacity(p);   /* the progress's own, as pickups count */
+    const int cap = rules->pocket_slots(p, player);
     return cap > 0 && cap <= PE_RE_POCKET_MAX ? cap : PE_RE_POCKET_SLOTS;
 }
 
