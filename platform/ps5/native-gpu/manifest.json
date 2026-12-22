@@ -4726,7 +4726,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2.h",
-      "sha256": "8595eec9c2c0f29da056a3956dffc6a3e7a110927fe0bcf7b53d79c74e666681"
+      "sha256": "86ed5659d0e9db151320af2ea89d68ca08a1077fe7ea4ed6a071ecfccb14ec9b"
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_pld.c",
@@ -4738,7 +4738,7 @@
     },
     {
       "path": "mods/pe_src_re2/world/pe_src_re2_sound.c",
-      "sha256": "ef957a87130e6b99027629c804d6a1a09efa0d87112c92435db7673302b428a0"
+      "sha256": "c929916f264955ee8448c3e1008394b0ceae58bf621818acfa9f4cd666a7a0d2"
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3.c",
@@ -5174,7 +5174,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_enemies.c",
-      "sha256": "1608034b160e81650fbbfd8c0c42a5ab0584095aac7ec8d945c6417c635a1d82"
+      "sha256": "b2f6b7c535f1ce7b59bcd09aaaf857e53dcb1575dc2b05986eaaa300d7f9ea91"
     },
     {
       "path": "tests/enemy_import_fights.py",
@@ -5434,7 +5434,7 @@
     },
     {
       "path": "mods/pe_src_re2/world/pe_src_re2_world.c",
-      "sha256": "b8ecf30470387c46c7d1070a0c03373af3b33ed5a900b7593794ae0ba7a558db"
+      "sha256": "272ce99e01f3bc6ebe4e84bfcb06015cdc7e41393c0f3de89238b0c082eed11c"
     },
     {
       "path": "mods/pe_src_re3/world/pe_src_re3_world.c",

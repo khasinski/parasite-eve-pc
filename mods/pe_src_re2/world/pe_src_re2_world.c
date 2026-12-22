@@ -27,8 +27,7 @@ int pe_src_re2_world_init(void) {
         pe_imp_add_reader(&g_re2_core_bank_ps1) ||
         pe_imp_add_reader(&g_re2_core_palette_ps1) ||
         pe_imp_add_reader(&g_re2_title_ps1) ||
-        pe_imp_add_reader(&g_re2_enemy_sound_ps1) ||
-        pe_imp_add_reader(&g_re2_voice_ps1)) {
+        pe_imp_add_reader(&g_re2_enemy_sound_ps1)) {
         pe_mod_log("pe_src_re2", "room readers refused by the importer");
         return 1;
     }

@@ -336,10 +336,9 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEAL
   a spot with its arrival flag (`SCE1.C` Plc_dest), a work value written into the script
   (`SCE1.C` Work_copy), and the scripts' wall switches and which walls stop the player (`SCE2.C`
   Sca_id_set, `SCA.H`, `SCA.C` Sca_ck_hit, `GAME.C`), the partner hand-over in scenes (`SCE2.C`
-  Splc_sce / Splc_ret), the 4th Survivor's start (`TITLE.C` Title_game_init), and each enemy's
-  starting life (the `EM*.C` Init functions), and the opening poses for RE2 zombie placements
+  Splc_sce / Splc_ret), the 4th Survivor's start (`TITLE.C` Title_game_init), and the opening poses for RE2 zombie placements
   and their get-up moves (`EM10.C`, Em10_Init and Em10_mv07).
-  The tables in `pe_src_re2_enemies.c` record those values. We also
+  `pe_src_re2_enemies.c` records which moves and sounds each enemy uses. We also
   consulted `EM_SET.C` (Emd_load_file) for Leon's and Claire's enemy archive routing and
   `EM21.C`, `EM22.C`, `EM24.C`, `EM29.C`, `EM2F.C`, and `EM3A.C` for enemy locomotion.
   `EM10.C`, `SCE0.C`, and `SND.C` were also consulted for zombie sound cues and enemy bank layout.
