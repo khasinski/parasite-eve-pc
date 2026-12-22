@@ -206,7 +206,7 @@ static void show_scene(void) {
         pe_re_door_model_id(s.game, &s.door, doors[i].asset, sizeof doors[i].asset);
         doors[i].z_scale = s.flags->work[4];             /* G.SaveData.Sce_work[0], for attr2 0x2000 */
     }
-    h->door_scene(1, n ? doors : NULL, n);
+    if (RE_HOST_HAS(h, door_scene)) h->door_scene(1, n ? doors : NULL, n);
     for (unsigned i = 0; RE_HOST_HAS(h, screen_fade) && i < PE_RE_FADES; i++) {
         int blend;
         uint8_t rgb[3];

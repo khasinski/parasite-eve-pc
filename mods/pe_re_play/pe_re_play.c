@@ -284,7 +284,7 @@ static int api_in_view(const PeReEnemyPlacement *e) {
 
 static int api_room_extent(double *x0, double *z0, double *x1, double *z1) {
     const ReHost *host = re_host();
-    const PeRe2RoomCollision *c = s_playing && host->room_collision ? host->room_collision() : NULL;
+    const PeRe2RoomCollision *c = s_playing && RE_HOST_HAS(host, room_collision) ? host->room_collision() : NULL;
     if (!c || !c->count) return -1;
     *x0 = *z0 = 1e9, *x1 = *z1 = -1e9;
     for (unsigned i = 0; i < c->count; i++) {
@@ -720,7 +720,7 @@ static void hide_outside_camera(const ReHost *host, const PeReEnemyPlacement *pl
         if (placements[i].slot < 32 && !pe_re_in_camera_area(s_session.logic, &s_session.run, camera, x, z))
             hidden |= 1u << placements[i].slot;
     }
-    host->set_hidden_actors(hidden);
+    host->set_hidden_actors(hidden);      /* host: set_hidden_actors checked by the caller */
 }
 
 static void report_enemies(void) {
@@ -1269,7 +1269,7 @@ static int s_hand_hidden;   /* the host draws no weapon: a script's Weapon_chg 0
 /* A script's Weapon_chg, for the playing game's weapons (re_host equip_weapon). */
 static void equip_weapon(uint16_t item) {
     if (!s_session.game) return;
-    re_host()->equip_weapon(s_session.game->game, item);
+    re_host()->equip_weapon(s_session.game->game, item);   /* host: equip_weapon checked where it is handed on */
     s_hand_item = item, s_hand_seen = s_session.progress.equipped_weapon;
 }
 
@@ -1454,6 +1454,7 @@ static void show_cut(void) {
 }
 
 static int keep_progress(void) {
+    /* host: enable_progress checked, s_registered needs it */
     if (!s_enabled && s_registered) s_enabled = re_host()->enable_progress() == 0;
     return s_enabled;
 }
@@ -1461,7 +1462,7 @@ static int keep_progress(void) {
 static void stop_movie(void) {
     if (!s_movie_playing) return;
     const ReHost *host = re_host();
-    host->movie_stop();
+    host->movie_stop();   /* host: movie_stop checked, a movie plays only with all three */
     if (RE_HOST_HAS(host, set_native_music_muted)) host->set_native_music_muted(0);
     s_movie_playing = 0;
     sync_scene_controls();
@@ -1575,7 +1576,7 @@ static int tick_movie(void) {
     const int pressed = ((buttons & RE_HOST_CROSS) && !s_movie_cross) || ((buttons & RE_HOST_START) && !s_start_held);
     const int skip = pe_re_movie_frame(&s_movie_rules, pressed);
     movie_input(buttons);
-    if (!skip && host->movie_tick()) return 1;
+    if (!skip && host->movie_tick()) return 1;   /* host: movie_tick checked when it started */
     if (!skip) pe_re_movie_ended(&s_movie_rules);
     stop_movie();
     movie_done();
@@ -1711,9 +1712,9 @@ static void start_game(const PeReGame *game, unsigned player, int scenario_b, co
         if (!s_title_ui_synced) sync_title_ui_info();
         pe_re_title_remember_game_id(&s_title_ui, s_session.game->game);
     }
-    if (host->start_from_title && host->start_from_title()) {
+    if (RE_HOST_HAS(host, start_from_title) && host->start_from_title()) {
         snprintf(s_status, sizeof s_status, "Starting %s...", s_session.game->title);
-    } else if (!host->start_ready || host->start_ready()) {
+    } else if (!RE_HOST_HAS(host, start_ready) || host->start_ready()) {
         advance_start();
     } else {
         s_start_pending = 0;
@@ -1785,8 +1786,8 @@ static void open_title(void)
     }
     stop();
     s_resume = 0;
-    if ((!host->start_from_title || !host->start_from_title()) &&
-        host->start_ready && !host->start_ready()) {
+    if ((!RE_HOST_HAS(host, start_from_title) || !host->start_from_title()) &&
+        RE_HOST_HAS(host, start_ready) && !host->start_ready()) {
         pe_toast("Open the title menu from the title or the free field.");
         return;
     }
@@ -1798,7 +1799,7 @@ static void tick_title(void)
 {
     const ReHost *host = re_host();
     if (s_title == TITLE_WAIT_FIELD) {
-        if (host->native_menu_active() || (host->start_ready ? !host->start_ready() : !host->field_free())) return;
+        if (host->native_menu_active() || (RE_HOST_HAS(host, start_ready) ? !host->start_ready() : !host->field_free())) return;
         static const char *const options[] = {
             "New Game: Leon A", "New Game: Claire A", "New Game: Leon B",
             "New Game: Claire B", "Continue current save", "Continue from last room", "Load saved game", "Back"
@@ -1816,7 +1817,7 @@ static void tick_title(void)
     if (s_title == TITLE_STARTING) {
         /* the choice box closes over the next frames: start once the field is free again (a few seconds at most) */
         const int ready = !host->dialogue_busy() && !host->native_menu_active() &&
-                          (host->start_ready ? host->start_ready() : host->field_free());
+                          (RE_HOST_HAS(host, start_ready) ? host->start_ready() : host->field_free());
         if (!ready && ++s_title_wait < 300) return;
         s_title = TITLE_CLOSED;
         if (s_title_choice == TITLE_CONTINUE) resume();
@@ -1922,7 +1923,7 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
                        scenario_b ? s_scenario_b_opening : s_scenario_a_opening);
         }
     } else if (act == RE_TITLE_ACT_CONTINUE) {
-        if (host->start_from_title && host->start_from_title()) {
+        if (RE_HOST_HAS(host, start_from_title) && host->start_from_title()) {
             s_title = TITLE_STARTING, s_title_choice = TITLE_CONTINUE, s_title_wait = 0;
         }
     } else if (act == RE_TITLE_ACT_LOAD_CARD && RE_HOST_HAS(host, open_load_screen)) {
@@ -2038,7 +2039,7 @@ static int on_frame(void *ctx, void *user) {
     if (s_start_pending) {
         if (tick_movie()) return 0;
         const ReHost *host = re_host();
-        if (s_trip_out || host->native_menu_active() || (host->start_ready && !host->start_ready())) return 0;
+        if (s_trip_out || host->native_menu_active() || (RE_HOST_HAS(host, start_ready) && !host->start_ready())) return 0;
         advance_start();
         if (s_movie_playing) return 0;
     }

@@ -2,11 +2,21 @@
 #include "re_host_stub.h"
 #include "pe_re_scd.h"
 
+#include "pe_re_menu.h"
+#include "pe_re_session.h"
+
 #include <stdio.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 static ReHostStubState s;
 static int s_mode = RE_STUB_MODE_FULL;
+static size_t s_cut = sizeof(ReHost);
 
 static const ReHostGame k_stub_game = {
     .id = "stub",
@@ -17,7 +27,9 @@ static const ReHostGame k_stub_game = {
 };
 
 void re_host_stub_reset(int mode) {
+    static int serial;
     memset(&s, 0, sizeof s);
+    s.reset_serial = ++serial;
     s.next_choice = -1;
     for (int i = 0; i < 4; i++) s.fades[i].blend = -1;
     s_mode = mode;
@@ -225,6 +237,117 @@ static void stub_set_player_clip(const char *asset, unsigned move, unsigned play
     s.clip_move = s.clip_active ? move : 0, s.clip_frame = s.clip_active ? frame : 0;
 }
 
+/* ---- Phase C to F: the rich overlay, field prompt, weapon box, recovery, host menus ---- */
+static int stub_ui_present(const struct PeReUiFrame *frame) {
+    s.ui_present_calls++;
+    if (!s.rich_ui || !frame) return 0;
+    s.ui_shown = 1;
+    ReHostStubUi *u = &s.ui;
+    memset(u, 0, sizeof *u);
+    u->screen = (int)frame->screen, u->cursor = frame->cursor;
+    u->row_count = frame->row_count < RE_STUB_UI_ROWS ? frame->row_count : RE_STUB_UI_ROWS;
+    snprintf(u->title, sizeof u->title, "%s", frame->title);
+    for (int i = 0; i < u->row_count; i++) {
+        snprintf(u->rows[i], sizeof u->rows[i], "%s", frame->rows[i].label);
+        u->actions[i] = (int)frame->rows[i].action;
+    }
+    return 1;
+}
+static int stub_ui_poll(int *out_delta, int *out_pane) {
+    s.ui_poll_calls++;
+    if (!s.ui_input_count) return PE_RE_UI_IN_NONE;
+    const int input = s.ui_inputs[0].input;
+    if (out_delta) *out_delta = s.ui_inputs[0].delta;
+    if (out_pane) *out_pane = s.ui_inputs[0].pane;
+    memmove(&s.ui_inputs[0], &s.ui_inputs[1], sizeof s.ui_inputs[0] * (size_t)(--s.ui_input_count));
+    return input;
+}
+static void stub_ui_hide(void) { s.ui_hide_calls++; s.ui_shown = 0; }
+static void stub_prompt_show(const struct PeReFieldPrompt *prompt) {
+    s.prompt_calls++;
+    s.prompt_active = prompt && prompt->active;
+    snprintf(s.prompt_label, sizeof s.prompt_label, "%s", s.prompt_active ? prompt->label : "");
+}
+static int stub_weapon_store(const char *game, uint16_t item, char *say, size_t n) {
+    (void)game;
+    s.weapon_store_calls++, s.last_stored = item;
+    if (say && n) snprintf(say, n, "Stored.");
+    return 1;
+}
+static int stub_weapon_withdraw(const char *game, uint16_t item, char *say, size_t n) {
+    (void)game;
+    s.weapon_withdraw_calls++, s.last_withdrawn = item;
+    if (say && n) snprintf(say, n, "Taken out.");
+    return 1;
+}
+static int stub_player_recover(int heal_pct, int cure_poison, int in_battle, char *say, size_t n) {
+    (void)say, (void)n;
+    s.recover_calls++;
+    s.last_recover_pct = heal_pct, s.last_recover_cure = cure_poison, s.last_recover_battle = in_battle;
+    return 1;
+}
+static int stub_open_native_menu(int kind) { s.native_menu_calls++, s.last_native_menu = kind; return 1; }
+static int stub_player_zone_hurt(int amount, int kind, int heading) {
+    s.zone_hurt_calls++;
+    s.last_zone_hurt_amount = amount, s.last_zone_hurt_kind = kind, s.last_zone_hurt_heading = heading;
+    return s.zone_hurt_frames;
+}
+
+/* ---- a cut host on a guard page ---- */
+static unsigned char *s_guard_page;     /* the page after a cut host, which nothing may read */
+static ReHost *s_cut_host;              /* where the cut host starts: s_guard_page - cut */
+static int s_guard_tried;
+static unsigned char s_fallback[sizeof(ReHost) + 16];
+
+static void guard_setup(void) {
+    if (s_guard_tried) return;
+    s_guard_tried = 1;
+#if defined(_WIN32)
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    const size_t page = si.dwPageSize;
+    if (page < sizeof(ReHost)) return;
+    unsigned char *p = VirtualAlloc(NULL, 2 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    DWORD old;
+    if (!p || !VirtualProtect(p + page, page, PAGE_NOACCESS, &old)) return;
+    s_guard_page = p + page;
+#else
+    const long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0 || (size_t)page < sizeof(ReHost)) return;
+    unsigned char *p = mmap(NULL, 2 * (size_t)page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return;
+    if (mprotect(p + page, (size_t)page, PROT_NONE)) return;
+    s_guard_page = p + page;
+#endif
+}
+
+void re_host_stub_cut(size_t bytes) { s_cut = bytes > sizeof(ReHost) ? sizeof(ReHost) : bytes; }
+
+int re_host_stub_guard_ready(void) {
+    guard_setup();
+    return s_guard_page != NULL;
+}
+
+long re_host_stub_guard_offset(const void *addr) {
+    const unsigned char *a = addr;
+    if (!s_guard_page || !s_cut_host || a < s_guard_page || a >= s_guard_page + sizeof(ReHost)) return -1;
+    return (long)(a - (const unsigned char *)s_cut_host);
+}
+
+static const ReHost *cut_host(const ReHost *full) {
+    guard_setup();
+    const size_t cut = s_cut & ~(size_t)(sizeof(void *) - 1);   /* members stay aligned */
+    unsigned char *at = s_guard_page ? s_guard_page - cut : s_fallback;
+    if (!s_guard_page) memset(s_fallback, 0, sizeof s_fallback);   /* no bytes left from a longer cut */
+    memcpy(at, full, cut);
+    if (cut >= sizeof(uint32_t)) {
+        const uint32_t size = (uint32_t)cut;
+        memcpy(at + offsetof(ReHost, struct_size), &size, sizeof size);
+    }
+    s_cut_host = (ReHost *)(void *)at;
+    return s_cut_host;
+}
+
 const ReHost *re_host(void) {
     static const ReHost k_full = {
         .struct_size = sizeof(ReHost),
@@ -285,6 +408,15 @@ const ReHost *re_host(void) {
         .door_scene = stub_door_scene,
         .set_player_clip = stub_set_player_clip,
         .battle_bystanders = stub_battle_bystanders,
+        .ui_present = stub_ui_present,
+        .ui_poll = stub_ui_poll,
+        .ui_hide = stub_ui_hide,
+        .prompt_show = stub_prompt_show,
+        .weapon_store = stub_weapon_store,
+        .weapon_withdraw = stub_weapon_withdraw,
+        .player_recover = stub_player_recover,
+        .open_native_menu = stub_open_native_menu,
+        .player_zone_hurt = stub_player_zone_hurt,
     };
 
     /* Minimal host: only required callbacks up through bind_lifecycle; struct_size truncated
@@ -329,5 +461,14 @@ const ReHost *re_host(void) {
 
     if (s_mode == RE_STUB_MODE_MINIMAL) return &k_minimal;
     if (s_mode == RE_STUB_MODE_INVALID) return &k_invalid;
+    if (s_mode == RE_STUB_MODE_CUT) {     /* the same bytes for a whole cut run: copied once per reset */
+        static int copied_for = -1;
+        static size_t copied_cut;
+        if (copied_for != s.reset_serial || copied_cut != s_cut || !s_cut_host) {
+            copied_for = s.reset_serial, copied_cut = s_cut;
+            return cut_host(&k_full);
+        }
+        return s_cut_host;
+    }
     return &k_full;
 }

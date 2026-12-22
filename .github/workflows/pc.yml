@@ -547,3 +547,36 @@ jobs:
             editor-smoke/verification.json
             translator-smoke/report.json
             translator-smoke/verification.json
+
+  re-play-package:
+    # T2-8: a manual run of this workflow on a RE-Play branch or tag (any name with "re-play" in it, such as
+    # feat/re-play or re-play-0.1) gathers the Windows, Linux and Android packages that the jobs above built
+    # and tested into one download, with a SHA256SUMS list. It runs only when all three passed.
+    if: github.event_name == 'workflow_dispatch' && contains(github.ref_name, 're-play')
+    needs: [linux, android, windows-source-only]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: packages
+          pattern: '*-package*'
+      - name: Gather the packages and list their SHA-256
+        run: |
+          set -euo pipefail
+          out="re-play-${GITHUB_REF_NAME//\//-}-${GITHUB_SHA::8}"
+          mkdir "$out"
+          find packages -type f \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.apk' \) -exec cp -- {} "$out/" \;
+          for want in windows-x86_64 linux-x86_64 linux-arm64 android-arm64; do
+            if ! ls "$out" | grep -q -- "-$want"; then
+              echo "::error::no $want package in this run"
+              exit 1
+            fi
+          done
+          (cd "$out" && sha256sum -- * > SHA256SUMS && sha256sum -c SHA256SUMS && cat SHA256SUMS)
+          echo "RE_PLAY_PACKAGE=$out" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.RE_PLAY_PACKAGE }}
+          path: ${{ env.RE_PLAY_PACKAGE }}
+          if-no-files-found: error
