@@ -94,6 +94,20 @@ static int wanted(const Found *f, const char *path) {
     return 1;
 }
 
+/* A loose file is known by its name alone (pe_imp_add_loose), so of two with one name, in two folders,
+ * one is read: the shorter path's, in whatever order the folders list them. */
+static int name_taken(const Found *f, int at) {
+    const char *path = f->path[at], *name = strrchr(path, '/');
+    if (!name || !pe_imp_is_loose(name + 1)) return 0;
+    for (int i = 0; i < f->n; i++) {
+        const char *other = strrchr(f->path[i], '/');
+        if (!other || SDL_strcasecmp(other, name)) continue;
+        const size_t a = strlen(f->path[i]), b = strlen(path);
+        if (a < b || (a == b && strcmp(f->path[i], path) < 0)) return 1;
+    }
+    return 0;
+}
+
 /* ---- what was looked at: <store>/images.json ----
  * {"readers": "<every reader and its version>", "images": {"<path>": {"size", "mtime", "game"}}}
  * An image whose size and date are unchanged is skipped without opening it: read ones (game set)
@@ -210,6 +224,11 @@ static void scan(PeImportJob *j) {
         char what[200];
         snprintf(what, sizeof what, "reading %s", name);
         PE_IMP_PROGRESS(j->progress, what, ++done, todo);
+        if (name_taken(f, i)) {
+            j->failed++;
+            snprintf(j->problem, sizeof j->problem, "%.80s: another file has the same name. Rename one of them", name);
+            continue;
+        }
         SDL_PathInfo info;
         long long size = 0, mtime = 0;
         if (SDL_GetPathInfo(f->path[i], &info)) size = (long long)info.size, mtime = (long long)info.modify_time;

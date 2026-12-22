@@ -201,6 +201,27 @@ static int fake_picture(const uint8_t *d, size_t n, PeImpPicture *o, char *why, 
     return (o->rgba = calloc(1, 4)) ? 0 : -1;
 }
 
+/* stands in for a decoder that finds an 8192 x 8192 picture; never read, so nothing is behind it */
+static int s_vast;
+static int vast_picture(const uint8_t *d, size_t n, PeImpPicture *o, char *why, size_t wn) {
+    (void)d, (void)n, (void)why, (void)wn;
+    if (!s_vast) return 1;
+    o->w = o->h = PE_IMP_PICTURE_SIDE_MAX;
+    return (o->rgba = calloc(1, 4)) ? 0 : -1;
+}
+
+/* Many large pictures compress into a small file: refused before they fill the memory. */
+static void many_pictures(void) {
+#define MAT(i) "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":" #i "}}}"
+#define PIC "{\"mimeType\":\"image/png\",\"bufferView\":7}"
+    CHECK(!pe_imp_add_picture_decoder(vast_picture));
+    s_vast = 1;
+    refuse("three pictures of 8192 a side", &(GlbWant){.names = k_gm_mixamo,
+           .cut = MAT(0) "],\"textures\":[{\"source\":0}],\"images\":[",
+           .paste = MAT(0) "," MAT(1) "," MAT(2) "],\"textures\":[{\"source\":0},{\"source\":1},{\"source\":2}],\"images\":[" PIC "," PIC ","}, "too large together");
+    s_vast = 0;
+}
+
 static void pictures(void) {
     PeImpPicture p;
     char why[120];
@@ -308,6 +329,32 @@ static void scan(void) {
     remove(file), free(f.b);
 }
 
+/* Names that differ only in their spaces are different models. */
+static void spellings(void) {
+    static const char *const k_name[] = {"Made Up.glb", "made_up.glb", "Made-Up.glb", "Made  Up.glb"};
+    char root[600], file[700];
+    snprintf(root, sizeof root, "%s/glb-names", PE_TEST_DIR);
+    CHECK(!pe_imp_mkdirs(root));
+    GlbBuf f = glb_person(&(GlbWant){.names = k_gm_mixamo});
+    for (int i = 0; i < 4; i++) {
+        snprintf(file, sizeof file, "%s/%s", root, k_name[i]);
+        FILE *o = fopen(file, "wb");
+        CHECK(o && fwrite(f.b, 1, f.n, o) == f.n);
+        if (o) fclose(o);
+        PeImpScan sc;
+        CHECK(!pe_imp_scan(root, file, NULL, &sc) && !sc.refused);
+        remove(file);
+    }
+    PeImpAsset *a = NULL;
+    const int n = pe_imp_catalog_assets(root, "custom", &a);
+    CHECK(n == 4);
+    int plain = 0;
+    for (int i = 0; i < n; i++) plain += !strcmp(a[i].id, "custom:player/made_up") && !strcmp(a[i].name, "Made Up");
+    CHECK(plain == 1);
+    free(a), free(f.b);
+    pe_imp_catalog_release();
+}
+
 static void own_file(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) { printf("  %s can't be opened\n", path); s_fail = 1; return; }
@@ -348,10 +395,12 @@ int main(void) {
     refuse("data outside", &(GlbWant){.names = k_gm_mixamo, .cut = "\"buffers\":[{", .paste = "\"buffers\":[{\"uri\":\"a.bin\","}, "another file");
     refuse("a list past the end", &(GlbWant){.names = k_gm_mixamo, .cut = "\"byteLength\":", .paste = "\"byteLength\":9"}, "outside the file");
     pictures();
+    many_pictures();
     surfaces();
     seams();
     broken();
     scan();
+    spellings();
     if (getenv("PE_TEST_GLB")) own_file(getenv("PE_TEST_GLB"));
     puts(s_fail ? "FAILED" : "custom models: ok");
     return s_fail;

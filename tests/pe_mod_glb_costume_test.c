@@ -216,6 +216,16 @@ int main(void) {
     pe_import_job_run(&j);
     CHECK(!j.discs_read && j.unchanged == 1 && !j.built && j.current == 1 && !j.failed);
 
+    /* another of the same name, in a folder of its own: said, not mixed up with the first */
+    char twin[1200];
+    snprintf(twin, sizeof twin, "%s/other", j.discs);
+    CHECK(!pe_imp_mkdirs(twin));
+    snprintf(twin, sizeof twin, "%s/other/made up.glb", j.discs);
+    write_file(twin, f.b, f.n);
+    pe_import_job_run(&j);
+    CHECK(!j.discs_read && j.failed == 1 && strstr(j.problem, "same name"));
+    remove(twin);
+
     /* changed, with a broken one and a heavy one beside it */
     free(f.b);
     f = glb_person(&(GlbWant){.names = k_gm_mixamo, .grid = 4, .yaw = 45, .size = 100, .picture = 512});

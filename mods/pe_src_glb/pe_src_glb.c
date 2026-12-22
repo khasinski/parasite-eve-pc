@@ -15,7 +15,8 @@
 #define SLUG 24                                  /* what every pack folder keeps of a name (pe_imp_pack_folder) */
 
 /* "Midnight Elegance.glb": the ID player/midnight_elegance, the name "Midnight Elegance". What the ID
- * can't hold of a name is told apart by a number made from the whole name. */
+ * can't hold of a name is told apart by a number made from the whole name; so is any other spelling of
+ * the spaces ("midnight_elegance.glb"), which would be the same ID. */
 static void name_it(const char *path, char *id, size_t idn, char *name, size_t nn) {
     const char *base = strrchr(path, '/'), *dot;
     base = base ? base + 1 : path;
@@ -30,6 +31,7 @@ static void name_it(const char *path, char *id, size_t idn, char *name, size_t n
         hash = (hash ^ (uint32_t)tolower(c)) * 16777619u;
         const int word = c < 128 && isalnum(c), space = c == ' ' || c == '_' || c == '-';
         if (!word && !space) { lost = 1; continue; }
+        if (!word && (c != ' ' || !k || slug[k - 1] == '_' || i + 1 == len)) lost = 1;
         if (!word && (!k || slug[k - 1] == '_')) continue;
         if (k == SLUG) { lost = 1; continue; }
         slug[k++] = word ? (char)tolower(c) : '_';

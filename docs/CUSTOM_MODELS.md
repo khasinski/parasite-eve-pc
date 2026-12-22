@@ -10,7 +10,8 @@ Your own 3D model of a person, as a `.glb` file, becomes a costume.
 
 The file stays where you put it. Change it and scan again to rebuild the costume. Take it out, and the
 costume it made stays. A file that can't be used is reported on the page (**Last scan**) and in the log,
-with the reason. Two files with the same name are one model: the names must differ.
+with the reason. Two files with the same name, in two folders, would be one model: only one of them
+is read, and the page asks you to rename the other.
 
 ## What the model needs
 

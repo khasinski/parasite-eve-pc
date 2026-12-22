@@ -25,6 +25,7 @@ typedef struct {
     uint8_t *shown;
     M4 *world;
     uint32_t cap_verts, cap_tris;
+    uint64_t pixels;                             /* of the pictures decoded so far */
     PeImpMesh *m;
     char *why;
     size_t n;
@@ -218,7 +219,11 @@ static int picture(Gltf *g, long long image, int *map) {
     const long long at = pj_int(pj_get(v, "byteOffset"), 0), len = pj_int(pj_get(v, "byteLength"), -1);
     if (at < 0 || len <= 0 || at > g->bin_size || len > g->bin_size - at) return bad(g, "a picture points outside the file", 0, 0);
     if (pe_imp_picture_decode(g->bin + at, (size_t)len, &g->m->picture[g->m->pictures], g->why, g->n)) return -1;
-    return map[image] = (int)g->m->pictures++;
+    const PeImpPicture *p = &g->m->picture[g->m->pictures];
+    map[image] = (int)g->m->pictures++;
+    if ((g->pixels += (uint64_t)p->w * p->h) > PE_IMP_MESH_PIXELS_MAX)      /* a small file can hold many large ones */
+        return bad(g, "the model's pictures are too large together: the most is %ld million pixels", PE_IMP_MESH_PIXELS_MAX >> 20, 0);
+    return map[image];
 }
 
 static int read_materials(Gltf *g) {

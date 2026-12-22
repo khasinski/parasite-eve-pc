@@ -17,6 +17,7 @@
 #define PE_IMP_MESH_VERTS_MAX (8u << 20)
 #define PE_IMP_MESH_JOINTS_MAX 1024
 #define PE_IMP_PICTURE_SIDE_MAX 8192
+#define PE_IMP_MESH_PIXELS_MAX (128u << 20)      /* of all a model's pictures together: 512 MB decoded */
 
 typedef struct { uint32_t w, h; uint8_t *rgba; } PeImpPicture;        /* 8 bits a channel, sRGB, top row first */
 typedef struct {
