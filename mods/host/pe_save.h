@@ -78,6 +78,9 @@ typedef struct PeSaveRecord {
     /* Optional. Asked on a load with this record in data (the mod is active): non-zero = this game
      * must be played with this mod alone, so every other mod stops before their records load. */
     int (*wants_alone)(const void *data);
+    /* Optional. 1 or 2: the game goes on fine without this record, so a save it doesn't fit in is made
+     * without it instead of refused (2 is left out before 1), its mod on or off. 0: always kept. */
+    int expendable;
 } PeSaveRecord;
 
 /* In the mod's init (it owns the record). The record must stay valid while the game runs.

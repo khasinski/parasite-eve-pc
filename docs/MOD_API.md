@@ -292,6 +292,8 @@ carries the record unchanged when your mod is off.
 - Never rename a record, because its name is its ID.
 - Raise `version` when the layout changes, and provide `upgrade()` to read older layouts.
 - Optional callbacks are `check`, `upgrade`, `reset` and `release`.
+- A large conditional record (`pe_save_emission.h`) the game can do without may set `expendable`: a save
+  it doesn't fit in is made without it instead of being refused.
 - A record must stay valid while the game runs.
 
 ### Companion sections
