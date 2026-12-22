@@ -266,6 +266,14 @@ int main(void) {
     g_StatBaseTable[0]=999;
     Inv_RebuildSelectableMask();
     assert(g_StatBaseTable[0]==999);
+    /* Opening Tune-up counts slots (a stack is one) with no rebuild after it. */
+    g_StatBaseTable[0]=1;
+    pe_hook_dispatch(PE_HOOK_TUNE_UP_COUNTS,NULL);
+    assert(g_StatBaseTable[0]==7 && g_StatBaseTable[3]==0);
+    *stacks_enabled=0;g_StatBaseTable[0]=1;
+    pe_hook_dispatch(PE_HOOK_TUNE_UP_COUNTS,NULL);
+    assert(g_StatBaseTable[0]==1);
+    *stacks_enabled=1;
     /* At Wayne's counter (g_MenuEquipMode == 1), storage Super Tools sync even if table started at 0. */
     g_MenuEquipMode=1;
     g_StatBaseTable[0]=0;g_StatBaseTable[1]=0;g_StatBaseTable[2]=0;g_StatBaseTable[3]=0;
