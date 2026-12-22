@@ -115,6 +115,16 @@ done:
     return rc;
 }
 
+/* Each face's palette: a model's clut rows are the source's own numbers, and its `pal` holds the ones it
+ * uses in order. Ranked over the whole model, since a page's faces alone use only some of them. */
+static int rank_rows(const PeImpModel *m, PeSkinFace *fs, int nf) {
+    int rank[1024] = {0}, used = 0;
+    for (int i = 0; i < nf; i++) rank[fs[i].f->clut >> 6] = 1;
+    for (int r = 0; r < 1024; r++) if (rank[r]) rank[r] = used++;
+    for (int i = 0; i < nf; i++) fs[i].row = rank[fs[i].f->clut >> 6];
+    return used <= (int)m->pal_rows ? 0 : -1;
+}
+
 int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, int max_pages, int *pages, char *why, size_t n) {
     int lo = 15, hi = 0, used = 1;
     for (int i = 0; i < nf; i++) {
@@ -133,6 +143,10 @@ int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, int max_pages
     }
     if (off) {
         if (why && n) snprintf(why, n, "%d of the model's faces point outside its %ux%u texture", off, (unsigned)m->w, (unsigned)m->h);
+        return -1;
+    }
+    if (rank_rows(m, fs, nf)) {
+        if (why && n) snprintf(why, n, "the model's faces use more palettes than the %u it has", (unsigned)m->pal_rows);
         return -1;
     }
     if (nf && hi - lo > 1 && (used = repack(fs, nf, max_pages, why, n)) < 0) return -1;
@@ -269,22 +283,10 @@ void pe_skin_quantize16(const PeSkinRgb *cols, int n, PeSkinRgb pal[16], int *np
     quantize(cols, n, 16, pal, npal, idx);
 }
 
-static int clut_index(const int *rows, int nrows, int r) {
-    for (int i = 0; i < nrows; i++) if (rows[i] == r) return i;
-    return 0;
-}
-
 int pe_skin_build_atlas_4bpp(const PeImpModel *m, const PeSkinFace *fs, int nf,
                              uint16_t *words, uint16_t *pal, int *face_pal, int *ngroups) {
-    int rows[256], nrows = 0, rc = -1;
-    for (int i = 0; i < nf; i++) {
-        int r = fs[i].f->clut >> 6, dup = 0;
-        for (int k = 0; k < nrows; k++) dup |= rows[k] == r;
-        if (!dup && nrows < 256) rows[nrows++] = r;
-    }
-    for (int i = 1; i < nrows; i++) for (int j = i; j > 0 && rows[j - 1] > rows[j]; j--) { int t = rows[j]; rows[j] = rows[j - 1], rows[j - 1] = t; }
-    if (nrows > (int)m->pal_rows) return -1;
-#define CLUT_OF(fc) clut_index(rows, nrows, (fc)->clut >> 6)
+    int rc = -1;
+    for (int i = 0; i < nf; i++) if (fs[i].row < 0 || fs[i].row >= (int)m->pal_rows) return -1;
     Cover *cv = calloc((size_t)(nf ? nf : 1), sizeof *cv);
     int *par = malloc((size_t)(nf ? nf : 1) * sizeof *par), *owner = malloc(256 * 256 * sizeof *owner);
     int *gid = malloc((size_t)(nf ? nf : 1) * sizeof *gid), *gorder = malloc((size_t)(nf ? nf : 1) * sizeof *gorder);
@@ -335,7 +337,7 @@ int pe_skin_build_atlas_4bpp(const PeImpModel *m, const PeSkinFace *fs, int nf,
                 int x = key / 256, y = key % 256, fi = -1;
                 for (int i = 0; i < nf && fi < 0; i++) if (gid[i] == gg && has_px(&cv[i], key)) fi = i;
                 for (int i = 0; i < nf && fi < 0; i++) if (gid[i] == gg) fi = i;
-                PeSkinRgb col = colour(m, x - fs[fi].dx, y - fs[fi].dy, CLUT_OF(fs[fi].f));
+                PeSkinRgb col = colour(m, x - fs[fi].dx, y - fs[fi].dy, fs[fi].row);
                 sum[0] += col.r, sum[1] += col.g, sum[2] += col.b, c++;
             });
             for (int k = 0; k < 3; k++) mean[s][k] = c ? sum[k] / c : 0;
@@ -364,8 +366,8 @@ int pe_skin_build_atlas_4bpp(const PeImpModel *m, const PeSkinFace *fs, int nf,
         for (int i = 0; i < nf && firstf < 0; i++) if (gid[i] == g) firstf = i;
         PIXELS_OF(g, { keys[k2++] = key; });
         for (int j = 0; j < n; j++) {
-            int x = keys[j] / 256, y = keys[j] % 256, row = CLUT_OF(fs[firstf].f), here = firstf;
-            for (int i = 0; i < nf; i++) if (gid[i] == g && has_px(&cv[i], keys[j])) { row = CLUT_OF(fs[i].f); here = i; break; }
+            int x = keys[j] / 256, y = keys[j] % 256, row = fs[firstf].row, here = firstf;
+            for (int i = 0; i < nf; i++) if (gid[i] == g && has_px(&cv[i], keys[j])) { row = fs[i].row; here = i; break; }
             const int sx = x - fs[here].dx, sy = y - fs[here].dy;
             cols[j] = colour(m, sx, sy, row);
             clear[j] = texel(m, sx, sy, row) == 0;
@@ -430,5 +432,4 @@ out:
     free(cv), free(par), free(owner), free(gid), free(gorder), free(img), free(at);
     return rc;
 #undef PIXELS_OF
-#undef CLUT_OF
 }

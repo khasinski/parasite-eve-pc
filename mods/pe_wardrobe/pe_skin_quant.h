@@ -14,6 +14,7 @@ typedef struct PeSkinFace {
     int part, corners;
     int page_base, dx, dy;   /* source page shift, then atlas repack offset */
     int page;                /* the atlas page it is on (pe_skin_atlas_fit) */
+    int row;                 /* its colours in the model's `pal`: its clut row's rank among all the faces' (pe_skin_atlas_fit) */
 } PeSkinFace;
 
 typedef struct PeSkinRgb {
@@ -31,7 +32,8 @@ enum { PE_SKIN_ATLAS_PAGES = 8 };   /* the most pages a texture is spread over *
 
 /* Validates face UVs against m->w x m->h and shelf-repacks >2-page models into 256x255. One that
  * doesn't fit a single page is spread over as few as it needs, up to max_pages: each face's `page`
- * says which, and *pages (may be NULL) how many. Returns 0 on success, -1 with reason in `why`. */
+ * says which, and *pages (may be NULL) how many. Give it all the model's faces: their palettes are
+ * numbered together. Returns 0 on success, -1 with reason in `why`. */
 int pe_skin_atlas_fit(const PeImpModel *m, PeSkinFace *fs, int nf, int max_pages, int *pages, char *why, size_t n);
 
 /* Groups faces sharing texels into <=32 16-color CLUT groups, quantizes each group to 4bpp PS1

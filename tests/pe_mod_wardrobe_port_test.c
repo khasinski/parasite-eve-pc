@@ -278,6 +278,26 @@ static void test_portable_quantizer_and_packer(void) {
             }
         }
         assert(pe_skin_atlas_fit(&m, four, 4, 1, &pages, why, sizeof why) == -1);
+        /* A palette each: every page's faces keep their own colours, though a page has only some of the rows. */
+        {
+            static const uint16_t k_colour[4] = {31, 31 << 5, 31 << 10, 31 | 31 << 5};
+            static uint16_t rows[4][256], words[64 * 255], out_pal[512];
+            const uint16_t kept_clut[4] = {f[0].clut, f[1].clut, g[0].clut, g[1].clut};
+            PeImpModel four_rows = m;
+            for (i = 0; i < 4; ++i) rows[i][1] = k_colour[i], ((PeImpFace *)four[i].f)->clut = (uint16_t)((480 + i) << 6);
+            four_rows.pal = rows, four_rows.pal_rows = 4;
+            assert(pe_skin_atlas_fit(&four_rows, four, 4, 8, &pages, why, sizeof why) == 0 && pages == 2);
+            for (i = 0; i < 4; ++i) {
+                int group = -1, groups = 0, x, y;
+                assert(four[i].row == i);
+                assert(pe_skin_build_atlas_4bpp(&four_rows, &four[i], 1, words, out_pal, &group, &groups) == 0 && groups == 1);
+                pe_skin_face_atlas_xy(&four[i], 0, &x, &y);
+                assert((out_pal[16 * group + atlas_index(words, x, y)] & 0x7FFF) == (k_colour[i]));
+            }
+            four_rows.pal_rows = 3;
+            assert(pe_skin_atlas_fit(&four_rows, four, 4, 8, &pages, why, sizeof why) == -1 && strstr(why, "palettes"));
+            for (i = 0; i < 4; ++i) ((PeImpFace *)four[i].f)->clut = kept_clut[i];
+        }
         f[0].page = 0, g[0].page = 2;                          /* one piece wider than a page: refused */
         f[0].uv[1][0] = 127, f[1].page = 1, f[1].uv[0][0] = 0, f[1].uv[1][0] = 127, g[0].uv[0][0] = 0;
         assert(pe_skin_atlas_fit(&m, four, 3, 8, &pages, why, sizeof why) == -1 && strstr(why, "8 pages"));

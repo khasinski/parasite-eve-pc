@@ -9,7 +9,7 @@ cmake --build build-mods
 ```
 
 `PE_MOD_LIST` (CMake cache) picks the mods, by folder name. Default:
-`pe_qol;pe_rebalance;pe_economy;pe_rewards;pe_catalog;pe_shops;pe_collection;pe_wardrobe;pe_styles;pe_stacks;pe_warp;pe_quicksave;pe_cheats;pe_phone;pe_randomizer;pe_src_re1;pe_src_re2;pe_src_re3;pe_src_dc1;pe_import` (desktop builds add `pe_assets;pe_src_ff7;pe_lang;pe_fonts;pe_enemy_import`; add `pe_hello` for the example).
+`pe_qol;pe_rebalance;pe_economy;pe_rewards;pe_catalog;pe_shops;pe_collection;pe_wardrobe;pe_styles;pe_stacks;pe_warp;pe_quicksave;pe_cheats;pe_phone;pe_randomizer;pe_src_re1;pe_src_re2;pe_src_re3;pe_src_dc1;pe_import` (desktop builds add `pe_assets;pe_src_ff7;pe_src_glb;pe_lang;pe_fonts;pe_enemy_import`; add `pe_hello` for the example).
 
 Two switches, so a modded build is safe to hand out:
 - **Build**: `PE_MODS` off (the default) leaves no mod code in the game at all.
@@ -80,6 +80,8 @@ mods/
   pe_src_re2/          import source: Resident Evil 2 (its readers, naming table and rig)
   pe_src_re3/          import source: Resident Evil 3 (its reader, naming table and rig)
   pe_src_dc1/          import source: Dino Crisis (Regina's outfits; its reader, naming table and rig)
+  pe_src_glb/          import source: the player's own models, .glb (docs/CUSTOM_MODELS.md)
+  import/model/        custom models: file readers, the neutral mesh, the person made from it; no game named
   import/core/         the importer core (disc images, store, catalog, PE formats); see Import below
 ```
 
@@ -916,6 +918,9 @@ same builder. Back on the main thread the Wardrobe adds the new costumes at once
 `wardrobe_packs` service, `pe_packs_add_new`: only new packs and characters; registered costumes
 stay put), with a message. F1 > Import > Automatic import says what's ready and which discs to add;
 Scan again reruns it.
+
+**Your own models (PC).** A rigged `.glb` of a person in the same folder becomes a costume too: see
+[Custom models](../docs/CUSTOM_MODELS.md).
 
 **By hand** (F1 > Import > Build by hand), for anything else:
 

@@ -35,6 +35,8 @@ struct PeImpDisc {
     /* a PC game folder (pe_imp_rofs.c): archives instead of sectors; lba = the entry's offset */
     int rofs;
     char *arch[ROFS_MAX];
+    /* a loose file (pe_imp_add_loose): the one file, read whole from its own path */
+    char *loose;
 };
 
 static int fail(char *why, size_t n, const char *fmt, const char *a) {
@@ -199,10 +201,12 @@ done:
 }
 
 static PeImpDisc *pe_imp_rofs_open(const char *path, char *why, size_t n);
+static PeImpDisc *loose_open(const char *path, char *why, size_t n);
 
 PeImpDisc *pe_imp_disc_open(const char *path, char *why, size_t n) {
     char bin[PE_IMP_PATH_MAX];
     if (pe_imp_rofs_path(path)) return pe_imp_rofs_open(path, why, n);
+    if (pe_imp_is_loose(path)) return loose_open(path, why, n);
     if (ends_with(path, ".cue")) {
         if (cue_bin(path, bin, sizeof bin, why, n)) return NULL;
     } else if (snprintf(bin, sizeof bin, "%s", path) >= (int)sizeof bin) {
@@ -278,8 +282,38 @@ bad:
     return NULL;
 }
 
+/* A loose file as an image of one file, its name kept as it is (a model's name is read from it). */
+static PeImpDisc *loose_open(const char *path, char *why, size_t n) {
+    const char *name = base_name(path);
+    if (strlen(name) >= NAME_MAX_LEN) { fail(why, n, "%.60s...: the file's name is too long", name); return NULL; }
+    FILE *f = fopen(path, "rb");
+    if (!f) { fail(why, n, "can't open %s", name); return NULL; }
+    const long long size = fseek(f, 0, SEEK_END) ? -1 : (long long)ftell(f);
+    fclose(f);
+    if (size <= 0) { fail(why, n, "%s is empty", name); return NULL; }
+    if (size > (long long)PE_IMP_FILE_MAX) { fail(why, n, "%s is too large", name); return NULL; }
+    PeImpDisc *d = calloc(1, sizeof *d);
+    if (!d) return NULL;
+    snprintf(d->label, sizeof d->label, "%s", name);
+    d->loose = malloc(strlen(path) + 1);
+    if (!d->loose || add_file(d, name, 0, (uint32_t)size)) { pe_imp_disc_close(d); return NULL; }
+    strcpy(d->loose, path);
+    return d;
+}
+
+static int loose_read(const PeImpDisc *d, const File *file, uint8_t **data, uint32_t *size, char *why, size_t n) {
+    FILE *f = fopen(d->loose, "rb");
+    uint8_t *buf = f ? malloc((size_t)file->size + 1) : NULL;
+    const size_t got = buf ? fread(buf, 1, (size_t)file->size + 1, f) : 0;      /* one more: it grew */
+    if (f) fclose(f);
+    if (got != file->size) { free(buf); return fail(why, n, "%s changed or could not be read", file->name); }
+    *data = buf, *size = file->size;
+    return 0;
+}
+
 void pe_imp_disc_close(PeImpDisc *d) {
     if (!d) return;
+    free(d->loose);
     if (d->f) fclose(d->f);
     for (int a = 0; a < ROFS_MAX; a++) free(d->arch[a]);
     free(d->file);
@@ -293,7 +327,7 @@ const char *pe_imp_disc_label(const PeImpDisc *d) { return d->label; }
 uint32_t pe_imp_disc_lba(const PeImpDisc *d, int i) { return i >= 0 && i < d->files ? d->file[i].lba : 0; }
 uint32_t pe_imp_disc_count(const PeImpDisc *d) { return d->count; }
 int pe_imp_disc_sectors(PeImpDisc *d, uint32_t lba, uint32_t count, uint8_t *out, char *why, size_t n) {
-    if (d->rofs) return fail(why, n, "%s", "a PC game folder has no sectors");
+    if (d->rofs || d->loose) return fail(why, n, "%s", "a PC file has no sectors");
     return sectors(d, lba, count, out, why, n);
 }
 
@@ -312,6 +346,7 @@ int pe_imp_disc_read(PeImpDisc *d, int i, uint8_t **data, uint32_t *size, char *
     File *f = &d->file[i];
     if (f->size > PE_IMP_FILE_MAX) return fail(why, n, "%s is too large", f->name);
     if (d->rofs) return pe_imp_rofs_read(d->arch[f->arch], f->lba, f->size, data, size, why, n);
+    if (d->loose) return loose_read(d, f, data, size, why, n);
     uint32_t secs = (f->size + COOKED - 1) / COOKED;
     uint8_t *buf = malloc((size_t)secs * COOKED + 1);
     if (!buf) return fail(why, n, "%s", "out of memory");
@@ -324,7 +359,7 @@ int pe_imp_disc_str(PeImpDisc *d, int i, uint8_t **video, uint32_t *size,
                     uint8_t **xa, uint32_t *xa_size, char *why, size_t n) {
     *video = *xa = NULL;
     *size = *xa_size = 0;
-    if (d->rofs || d->sector != RAW) return pe_imp_disc_read(d, i, video, size, why, n);
+    if (d->rofs || d->loose || d->sector != RAW) return pe_imp_disc_read(d, i, video, size, why, n);
     if (i < 0 || i >= d->files) return fail(why, n, "%s", "no such file");
     const File *f = &d->file[i];
     if (f->size > PE_IMP_FILE_MAX) return fail(why, n, "%s is too large", f->name);
@@ -378,7 +413,7 @@ bad:
 static int disc_xa(PeImpDisc *d, int i, uint8_t **data, uint32_t *size, char *why, size_t n, int indexed) {
     *data = NULL, *size = 0;
     if (i < 0 || i >= d->files) return fail(why, n, "%s", "no such file");
-    if (d->rofs) return fail(why, n, "%s", "a PC game folder has no streamed CD audio");
+    if (d->rofs || d->loose) return fail(why, n, "%s", "a PC file has no streamed CD audio");
     if (d->sector != RAW) return fail(why, n, "%s", "streamed audio needs a raw .bin image, not a .iso");
     File *f = &d->file[i];
     uint32_t secs = (f->size + COOKED - 1) / COOKED;
@@ -508,7 +543,7 @@ int pe_imp_disc_fingerprint(PeImpDisc *d, int i, int xa_mode, char sha_out[65], 
     enum { FAST_MIN_BYTES = 256u * 1024u, WIN_SECTORS = 16u, SAMPLE_BYTES = 64u };
     if (sha_out) sha_out[0] = 0;
     if (!d || i < 0 || i >= d->files) return fail(why, n, "%s", "no such file");
-    if (d->rofs) return 0;
+    if (d->rofs || d->loose) return 0;
     const File *f = &d->file[i];
     if (f->size <= FAST_MIN_BYTES) return 0;
     if (f->size > PE_IMP_FILE_MAX) return fail(why, n, "%s is too large", f->name);
@@ -567,7 +602,7 @@ int pe_imp_disc_fingerprint(PeImpDisc *d, int i, int xa_mode, char sha_out[65], 
 int pe_imp_disc_str_info(PeImpDisc *d, int i, PeImpDiscStrInfo *out, char *why, size_t n) {
     memset(out, 0, sizeof *out);
     if (!d || i < 0 || i >= d->files) return fail(why, n, "%s", "no such file");
-    if (d->rofs) return fail(why, n, "%s", "rofs archives do not support sector streaming");
+    if (d->rofs || d->loose) return fail(why, n, "%s", "PC files do not support sector streaming");
     const File *f = &d->file[i];
     if (f->size > PE_IMP_FILE_MAX) return fail(why, n, "%s is too large", f->name);
     if (!f->size) return fail(why, n, "%s", "empty movie file");

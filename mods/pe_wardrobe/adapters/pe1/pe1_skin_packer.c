@@ -18,6 +18,7 @@
 #include "../../pe_skin_quant.h"
 #include "pe1_wardrobe_adapter.h"
 #include "../../../host/pe_skin_pages.h"
+#include "pe1/entity_allocation.h"
 
 #define AYA_ENTRY 20
 #define AYA_TEX 15
@@ -758,6 +759,13 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
     out->pages = pages;
     PE_IMP_PROGRESS(prog, "writing the model", 3, 4);
     if (build_model(&a, &fit, fs, nf, face_pal, (const double (*)[3])tab, &raw, out)) FAIL("the model could not be written");
+    {                                                                 /* the loader refuses it later, without saying so */
+        const u32 need = Entity_ModelAllocationSize((const RenderObjectHeader *)raw.b, 1);
+        if (need > ENTITY_ALLOCATION_LARGEST) {
+            if (why && n) snprintf(why, n, "%d faces: the game has room for about %d, so the model needs fewer", nf, (int)((long long)nf * ENTITY_ALLOCATION_LARGEST / need));
+            goto out;
+        }
+    }
     if (fit.bind) {
         const size_t u = strlen(out->log);
         snprintf(out->log + u, sizeof out->log - u, "%s%d vertices bound across joints", u ? "; " : "", out->bound);

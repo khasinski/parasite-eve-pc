@@ -43,6 +43,12 @@ const char *pe_imp_type_name(uint32_t type);
 typedef struct PeImpDisc PeImpDisc;
 PeImpDisc *pe_imp_disc_open(const char *path, char *why, size_t n);
 void pe_imp_disc_close(PeImpDisc *d);
+/* Loose files: a file that is a source by itself, with no disc round it (a player's own model). A
+ * source mod names its files by pattern ("*.glb"); such a file then opens as a disc image holding that
+ * one file, its name as it is on the computer, so scanning, the catalog and reading on demand are the
+ * same for it. 0, or -1 (bad pattern, full). Adding a pattern again is fine. */
+int pe_imp_add_loose(const char *pattern);
+int pe_imp_is_loose(const char *path);                       /* 1: path's file name matches one */
 int pe_imp_disc_files(const PeImpDisc *d);
 const char *pe_imp_disc_name(const PeImpDisc *d, int i);     /* "PL1/PLD/PL01.PLD": upper case, '/' */
 uint32_t pe_imp_disc_size(const PeImpDisc *d, int i);
@@ -332,6 +338,10 @@ int pe_imp_add_disc_id(const char *game, const char *pattern);
 int pe_imp_disc_id_count(const char *game);
 const char *pe_imp_disc_id(const char *game, int i);
 const char *pe_imp_game_group(const char *game);
+/* The LICENSE text written in the packs built from this source, when "from the player's own copy of
+ * another game" is not what it is. The text must outlive the game. */
+int pe_imp_set_license(const char *game, const char *text);
+const char *pe_imp_game_license(const char *game);         /* NULL: the general one */
 struct PeImpRig;
 /* Assets "<game>:<prefix>..." fit with this rig ("re2", "player/", the RE2 human rig). */
 int pe_imp_add_rig(const char *game, const char *id_prefix, const struct PeImpRig *rig);
@@ -339,7 +349,9 @@ const struct PeImpRig *pe_imp_rig_for(const char *asset_id);
 const struct PeImpRig *pe_imp_rig_for_game(const char *game);   /* its first rig, or NULL */
 
 /* What a source game builds by itself once its disc is there: an asset, the module that builds
- * it, and the disc to ask for while it's missing ("Resident Evil 2 disc 2"). */
+ * it, and the disc to ask for while it's missing ("Resident Evil 2 disc 2"). An asset_id that ends in
+ * '*' ("custom:player/" and the star) is every catalogued model whose ID starts so, for a source whose
+ * files aren't known beforehand; none being there is not something missing. */
 typedef struct { const char *asset_id, *module, *disc; } PeImpAuto;
 int pe_imp_add_auto(const PeImpAuto *a);
 int pe_imp_autos(void);

@@ -76,7 +76,7 @@ int pe_imp_pack_character_as(const char *packs, const PeImpAsset *a, const char 
     snprintf(path, sizeof path, "%s/LICENSE", pack);
     probe = fopen(path, "rb");
     if (probe) fclose(probe);
-    else if (write_text(path, k_license)) { if (why && n) snprintf(why, n, "can't write %s", path); return -1; }
+    else if (write_text(path, pe_imp_game_license(game) ? pe_imp_game_license(game) : k_license)) { if (why && n) snprintf(why, n, "can't write %s", path); return -1; }
     /* "Claire (RE2)" */
     char display[96], up[16];
     size_t k = 0;
