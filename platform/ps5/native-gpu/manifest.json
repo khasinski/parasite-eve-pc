@@ -4434,7 +4434,7 @@
     },
     {
       "path": "mods/pe_qol/pe_qol.c",
-      "sha256": "fed6fae33a5da54ad62223695e8d8e2ce56658e3633d3d4b6e68978857aa47de"
+      "sha256": "f087390ff4b73db7eff4ffe59c910f2d5839bdccc953eecbd7d28eb315797fca"
     },
     {
       "path": "mods/pe_quicksave/pe_quicksave.c",
