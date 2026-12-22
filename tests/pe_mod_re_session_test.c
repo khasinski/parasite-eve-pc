@@ -6122,6 +6122,14 @@ static void test_game_packs(void) {
     PeReEnemyPlacement e = {0};
     e.kind = 0x10;
     CHECK(pe_re_session_walk_speed(&s, &e) == 0 && !pe_re_session_walk_sound(&s, 0, 0, 0));
+    /* none of RE2's music, movies, title entry, names, enemy rules or chase */
+    CHECK(pe_re_session_music_room(&s, 0, 0) == -1 && !fixture.music && !fixture.movies && !fixture.title);
+    CHECK(!strcmp(pe_re_player_name(&fixture, 0), "Player 1") && !strcmp(pe_re_player_name(&fixture, 1), "Player 2"));
+    CHECK(!fixture.pursuer && !fixture.list_enemy && pe_re_session_chase_field(&s, NULL, NULL, 0, 0, 0, 0, NULL, 0, 0, 0) == 0);
+    /* RE2's pack carries each of them */
+    CHECK(re2->music && re2->movies && re2->title && re2->pursuer && re2->list_enemy && re2->music_room);
+    CHECK(!strcmp(pe_re_player_name(re2, 1), "Claire") && re2->player_assets[0] && re2->extra_player_asset);
+    CHECK(pe_re_item_rules("re2")->save_token_name && !k_fixture_items.save_token_name);
     char why[96] = "";
     static PeReSession hunk;
     CHECK(pe_re_session_start_hunk(&hunk, NULL, &game, why, sizeof why) == -1 && why[0]);
