@@ -4,7 +4,10 @@
 
 #include <string.h>
 
-static const PeReGamePack *const k_compiled[] = {&pe_re_game_pack_re2};
+/* the games with a pack of their own (each pe_re_game_<game>.c); the first is the one the title opens */
+extern const PeReGamePack pe_re_game_pack_re1, pe_re_game_pack_re3, pe_re_game_pack_dc1;
+static const PeReGamePack *const k_compiled[] = {&pe_re_game_pack_re2, &pe_re_game_pack_re1, &pe_re_game_pack_re3,
+                                                 &pe_re_game_pack_dc1};
 
 enum { MAX_ADDED = 8 };
 static const PeReGamePack *s_added[MAX_ADDED];
@@ -34,4 +37,9 @@ int pe_re_game_pack_register(const PeReGamePack *pack) {
 void pe_re_game_pack_unregister(const char *game) {
     for (int i = 0; game && i < MAX_ADDED; i++)
         if (s_added[i] && !strcmp(s_added[i]->game, game)) s_added[i] = NULL;
+}
+
+const char *pe_re_player_name(const PeReGamePack *pack, unsigned player) {
+    if (pack && player < 2 && pack->player_names[player]) return pack->player_names[player];
+    return player ? "Player 2" : "Player 1";
 }

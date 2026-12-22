@@ -1,4 +1,5 @@
 #include "pe_re_title.h"
+#include "pe_re_game_pack.h"
 #include "pe_re_music.h"
 #include "pe_re_scd.h"
 #include "pe_imp_logic.h"
@@ -726,52 +727,6 @@ static void config_text(uint8_t *rgb24, int x, int y, const char *s, uint8_t r, 
     draw_text(rgb24, x, y, s, 1, r, g, b, 255);
 }
 
-static const ReTitleGameDesc k_known_title_games[] = {
-    {
-        .id = "re2", .label = "RESIDENT EVIL 2",
-        /* no title_bgm: TITLE.C starts no song (no Snd_bgm_* call), so RE2's menu has only its own sounds.
-         * main00 is field music (SND.C Main_bgm[0]: 1-18 and 1-19 play it). */
-        .title_bg_pic = "re2:title/bg", .title_ui_pic = "re2:title/ui",
-        .backdrop_mov = "re2:movie/opn1stl", .backdrop_alt = "re2:movie/opn1stc",
-        .attract_mov = "re2:movie/titlel", .attract_alt = "re2:movie/titlec",
-        .sfx_move = "re2:sound/core00/wave01",
-        .sfx_confirm = "re2:sound/core00/wave02",
-        .sfx_cancel = "re2:sound/core00/wave03",
-        /* TITLE.C: Capcom_logo's Snd_sys_core_set(17) loads CORE11 as bank 4; the menu plays its SE 4 to
-         * move, 6 to choose, 5 to back out and 0 as a game or a load begins */
-        .native_menu = 1, .sfx_table = "re2:soundtable/core11", .config_pic = "re2:config/ui",
-        .config_pages = {"re2:config/pad", "re2:config/color", "re2:config/pad_ds"},
-        .se_move = 4, .se_confirm = 6, .se_cancel = 5, .se_start = 0,
-        .theme_primary = "LEON", .theme_alt = "CLAIRE",
-        .scenarios = {"LEON A", "CLAIRE A", "LEON B", "CLAIRE B"}, .scenario_count = 4,
-        .backdrop_frame = 320,
-        .accent = {216, 52, 42}, .playable = 1
-    },
-    {
-        .id = "re1", .label = "RESIDENT EVIL",
-        .title_bgm = "re1:music/sep00_0",
-        .backdrop_mov = "re1:movie/dm1", .attract_mov = "re1:movie/dm1",
-        .sfx_move = "re1:sound/bio/wave01",
-        .sfx_confirm = "re1:sound/bio/wave02",
-        .sfx_cancel = "re1:sound/bio/wave03",
-        .scenarios = {"JILL", "CHRIS"}, .scenario_count = 2,
-        .backdrop_frame = 60,
-        .accent = {200, 162, 74}, .playable = 0
-    },
-    {
-        .id = "re3", .label = "RESIDENT EVIL 3",
-        .title_bgm = "re3:music/main33",
-        .backdrop_mov = "re3:movie/opn", .attract_mov = "re3:movie/roopne",
-        .attract_alt = "re3:movie/opn", .backdrop_frame = 200,
-        .accent = {224, 90, 43}, .playable = 0
-    },
-    {
-        .id = "dc1", .label = "DINO CRISIS",
-        .title_bgm = "dc1:music/stage00_c0",
-        .backdrop_frame = 24,
-        .accent = {196, 132, 48}, .playable = 0
-    },
-};
 
 void pe_re_title_set_host_game(PeReTitle *t, const ReHostGame *game) {
     static const ReHostGame plain = {
@@ -835,14 +790,11 @@ int pe_re_title_add_game(PeReTitle *t, const ReTitleGameDesc *desc) {
 
 int pe_re_title_add_known(PeReTitle *t, const char *game_id, int playable) {
     if (!t || !game_id) return 0;
-    for (size_t i = 0; i < sizeof k_known_title_games / sizeof k_known_title_games[0]; ++i) {
-        if (!strcmp(k_known_title_games[i].id, game_id)) {
-            ReTitleGameDesc desc = k_known_title_games[i];
-            desc.playable = playable;
-            return pe_re_title_add_game(t, &desc);
-        }
-    }
-    return 0;
+    const PeReGamePack *pack = pe_re_game_pack(game_id);    /* the game's own title, in its pack */
+    if (!pack || !pack->title) return 0;
+    ReTitleGameDesc desc = *pack->title;
+    desc.playable = playable;
+    return pe_re_title_add_game(t, &desc);
 }
 
 void pe_re_title_set_resume(PeReTitle *t, const ReTitleResumeInfo *info) {

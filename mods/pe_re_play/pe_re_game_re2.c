@@ -183,6 +183,8 @@ const PeReGamePack pe_re_game_pack_re2 = {
     .tank = &pe_re_tank_re2_rule,
     .tuning = pe_re_tuning_re2_presets,
     .music = &pe_re_music_re2_rules,
+    .movies = &pe_re_movies_re2,
+    .title = &pe_re_title_re2,
 
     .walk_sounds = 1,
     .field_encounters = 1,
@@ -192,6 +194,8 @@ const PeReGamePack pe_re_game_pack_re2 = {
     .drawer_key = 0x1F,                                    /* the small key */
     .map_key_first = 0x58, .map_keys = 15,                 /* door keys 0x58 to 0x66: 4 bits a mark */
     .melee_item = 0x01,                                    /* the knife */
+    .player_names = {"Leon", "Claire"},
+    .extra_player = 12, .extra_player_name = "HUNK",
 
     .map_bit = pe_re2_map_bit,
     .room_frame = re2_room_frame,

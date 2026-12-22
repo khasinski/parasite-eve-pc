@@ -1534,48 +1534,6 @@ static void stop_movie(void) {
     sync_scene_controls();
 }
 
-typedef struct {
-    const char *asset, *claire_asset;
-    unsigned start_sector, last_frame, claire_last_frame;
-    int silent;
-    unsigned attr, cancel;     /* Movie_tbl Attribute and Cancel (pe_re_movie.h) */
-} ReMovie;
-
-enum {
-    RE2_MOVIE_OPENING_FIRST = 3,
-    RE2_MOVIE_B_ENDING = 14,
-    RE2_MOVIE_A_OPENING_SECOND = 15,
-    RE2_MOVIE_B_OPENING_SECOND = 16,
-    RE2_MOVIE_A_ENDING = 17
-};
-
-/* OPENING.C selects the second clip by scenario. FILECODE.H maps the clip IDs to each disc. */
-static const unsigned s_scenario_a_opening[] = {RE2_MOVIE_OPENING_FIRST, RE2_MOVIE_A_OPENING_SECOND, 0};
-static const unsigned s_scenario_b_opening[] = {RE2_MOVIE_OPENING_FIRST, RE2_MOVIE_B_OPENING_SECOND, 0};
-
-/* Entries from Movie_tbl, with its Attribute and Cancel words. The alternate excerpts seek to five
- * sectors per table offset unit. FILECODE.H maps character-specific names. */
-static const ReMovie s_movies[] = {
-    [1] = {.asset = "re2:movie/r200", .last_frame = 250, .attr = 0x41, .cancel = 0x09F0},
-    [2] = {.asset = "re2:movie/r200", .last_frame = 146, .attr = 0x41, .cancel = 0x09F0},
-    [RE2_MOVIE_OPENING_FIRST] = {.asset = "re2:movie/opn1stl", .claire_asset = "re2:movie/opn1stc", .attr = 0x41, .cancel = 0x09F0},
-    [4] = {.asset = "re2:movie/r10b", .last_frame = 150, .attr = 0x08, .cancel = 0x09F0},
-    [5] = {.asset = "re2:movie/r200", .last_frame = 90, .attr = 0x08, .cancel = 0x09F0},
-    [6] = {.asset = "re2:movie/r505", .last_frame = 598, .attr = 0x08, .cancel = 0x09F0},
-    [7] = {.asset = "re2:movie/r505", .start_sector = 407 * 5, .last_frame = 598, .attr = 0x08, .cancel = 0x09F0},
-    [8] = {.asset = "re2:movie/r108l", .claire_asset = "re2:movie/r108c", .last_frame = 1326, .attr = 0x08, .cancel = 0x09F0},
-    [9] = {.asset = "re2:movie/r109", .last_frame = 676, .attr = 0x08, .cancel = 0x09F0},
-    [10] = {.asset = "re2:movie/r204l", .claire_asset = "re2:movie/r204c", .last_frame = 500, .attr = 0x08, .cancel = 0x09F0},
-    [11] = {.asset = "re2:movie/r409", .claire_asset = "re2:movie/r408", .last_frame = 4287, .attr = 0x08, .cancel = 0x09F0},
-    [12] = {.asset = "re2:movie/r700l", .claire_asset = "re2:movie/r700c", .last_frame = 2125, .claire_last_frame = 3043, .attr = 0x41, .cancel = 0},
-    [13] = {.asset = "re2:movie/r703l", .claire_asset = "re2:movie/r703c", .last_frame = 3115, .claire_last_frame = 2345, .attr = 0x0C, .cancel = 0},
-    [RE2_MOVIE_B_ENDING] = {.asset = "re2:movie/r704l", .claire_asset = "re2:movie/r704c", .last_frame = 9187, .attr = 0x41, .cancel = 0},
-    [RE2_MOVIE_A_OPENING_SECOND] = {.asset = "re2:movie/opn2ndl", .claire_asset = "re2:movie/opn2ndc", .attr = 0x43, .cancel = 0x09F0},
-    [RE2_MOVIE_B_OPENING_SECOND] = {.asset = "re2:movie/opn2ndrl", .claire_asset = "re2:movie/opn2ndrc", .attr = 0x43, .cancel = 0x09F0},
-    [RE2_MOVIE_A_ENDING] = {.asset = "re2:movie/r704l", .claire_asset = "re2:movie/r704c",
-                           .start_sector = 4589 * 5, .last_frame = 9247, .silent = 1, .attr = 0x41, .cancel = 0},
-};
-
 static void movie_input(unsigned buttons) {
     re_host()->consume_native_interact();
     s_cross_held = s_movie_cross = (buttons & RE_HOST_CROSS) != 0;
@@ -1602,14 +1560,21 @@ static int movie_black(void) {
     return s_black_room != 0;
 }
 
+/* the session's game's movies (pe_re_movie.h), or NULL */
+static const PeReMovieList *game_movies(const PeReGame *game) {
+    const PeReGamePack *pack = game ? pe_re_game_pack(game->game) : NULL;
+    return pack ? pack->movies : NULL;
+}
+
 static int start_movie(unsigned id) {
     const ReHost *host = re_host();
-    const ReMovie *movie = id < sizeof s_movies / sizeof *s_movies ? &s_movies[id] : NULL;
+    const PeReMovieList *list = game_movies(s_session.game);
+    const PeReMovie *movie = list && id < list->count ? &list->movies[id] : NULL;
     const char *asset = movie ? movie->asset : NULL;
     unsigned last_frame = movie ? movie->last_frame : 0;
-    if (movie && s_session.player == 1 && movie->claire_asset) {
-        asset = movie->claire_asset;
-        if (movie->claire_last_frame) last_frame = movie->claire_last_frame;
+    if (movie && s_session.player == 1 && movie->second_asset) {
+        asset = movie->second_asset;
+        if (movie->second_last_frame) last_frame = movie->second_last_frame;
     }
     if (s_movie_playing) return 0;
     if (asset && pe_re_movie_begin(&s_movie_rules, movie->attr, movie->cancel)) {
@@ -1710,6 +1675,7 @@ static void write_checkpoint(int at_entry) {
     update_crash_note(1);                      /* a new room: the crash note says so at once */
 }
 /* The last room's checkpoint into s_saved, for resume(). 0, or -1 (none, or not a game in progress). */
+static const char *scenario_name(void);
 /* The game the title menu opens: the first game pack's (pe_re_game_pack.h). */
 static const PeReGame *title_game(void) {
     const PeReGamePack *pack = pe_re_game_pack_first();
@@ -1874,13 +1840,19 @@ static void tick_title(void)
     const ReHost *host = re_host();
     if (s_title == TITLE_WAIT_FIELD) {
         if (host->native_menu_active() || (RE_HOST_HAS(host, start_ready) ? !host->start_ready() : !host->field_free())) return;
-        static const char *const options[] = {
-            "New Game: Leon A", "New Game: Claire A", "New Game: Leon B",
-            "New Game: Claire B", "Continue current save", "Continue from last room", "Load saved game", "Back"
+        const PeReGame *game = title_game();
+        const PeReGamePack *pack = game ? pe_re_game_pack(game->game) : NULL;
+        static char starts[4][48];                     /* New Game: each player, A then B */
+        for (unsigned i = 0; i < 4; i++)
+            snprintf(starts[i], sizeof starts[i], "New Game: %s %c", pe_re_player_name(pack, i % 2), i < 2 ? 'A' : 'B');
+        const char *const options[] = {
+            starts[0], starts[1], starts[2], starts[3],
+            "Continue current save", "Continue from last room", "Load saved game", "Back"
         };
-        if (host->choose("Resident Evil 2", options, sizeof options / sizeof *options, TITLE_NEW_0)) {
+        const char *title = game ? game->title : "RE-Play";
+        if (host->choose(title, options, sizeof options / sizeof *options, TITLE_NEW_0)) {
             s_title = TITLE_CHOOSING;
-            snprintf(s_status, sizeof s_status, "Resident Evil 2 title menu.");
+            snprintf(s_status, sizeof s_status, "%s title menu.", title);
         } else {
             s_title = TITLE_CLOSED;
             pe_toast("The title menu could not open.");
@@ -1902,8 +1874,8 @@ static void tick_title(void)
             else resume();
         } else {
             const int scenario_b = s_title_choice >= TITLE_NEW_2;
-            start_game(title_game(), (unsigned)s_title_choice % 2, scenario_b,
-                       scenario_b ? s_scenario_b_opening : s_scenario_a_opening);
+            const PeReMovieList *movies = game_movies(title_game());
+            start_game(title_game(), (unsigned)s_title_choice % 2, scenario_b, movies ? movies->opening[scenario_b] : NULL);
         }
         return;
     }
@@ -1993,8 +1965,8 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
             if (pe_re_title_mode(&s_title_ui) & RE_TITLE_MODE_EASY) s_new_game_mode |= PE_RE_MODE_EASY;
             if (pe_re_title_mode(&s_title_ui) & RE_TITLE_MODE_ARRANGE) s_new_game_mode |= PE_RE_MODE_ARRANGE;
             const int scenario_b = idx >= 2;
-            start_game(game, idx % 2, scenario_b,
-                       scenario_b ? s_scenario_b_opening : s_scenario_a_opening);
+            const PeReMovieList *movies = game_movies(game);
+            start_game(game, idx % 2, scenario_b, movies ? movies->opening[scenario_b] : NULL);
         }
     } else if (act == RE_TITLE_ACT_CONTINUE) {
         if (RE_HOST_HAS(host, start_from_title) && host->start_from_title()) {
@@ -2061,9 +2033,10 @@ static int tick_ending(void)
         const int scenario_b = pe_re_flag(&s_session.progress.flags, PE_RE_FG_STATUS, 1);
         s_ending = ENDING_MOVIE;
         if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);
-        if (start_movie(scenario_b ? RE2_MOVIE_B_ENDING : RE2_MOVIE_A_ENDING)) {
-            snprintf(s_status, sizeof s_status, "Playing the RE2 ending.");
-            pe_mod_log(MOD_ID, "RE2 ending movie started for player %u scenario %c",
+        const PeReMovieList *movies = game_movies(s_session.game);
+        if (movies && movies->ending[scenario_b != 0] && start_movie(movies->ending[scenario_b != 0])) {
+            snprintf(s_status, sizeof s_status, "Playing the ending.");
+            pe_mod_log(MOD_ID, "ending movie started for player %u scenario %c",
                        (unsigned)s_session.player, scenario_b ? 'B' : 'A');
             return 1;
         }
@@ -2074,11 +2047,9 @@ static int tick_ending(void)
         pe_re_music_results(&s_session);
         host->forget_dialogue();
         sync_scene_controls();
-        const char *character = s_session.player ? "Claire" : "Leon";
-        const char scenario = pe_re_flag(&s_session.progress.flags, PE_RE_FG_STATUS, 1) ? 'B' : 'A';
         char title[48];
-        snprintf(title, sizeof title, "%s %c complete", character, scenario);
-        snprintf(s_status, sizeof s_status, "RE2 results: %s.", title);
+        snprintf(title, sizeof title, "%s complete", scenario_name());
+        snprintf(s_status, sizeof s_status, "Results: %s.", title);
         pe_mod_log(MOD_ID, "%s", s_status);
         static const char *const choices[] = {"Return to title"};
         if (!host->choose(title, choices, 1, 0)) {
@@ -2671,9 +2642,13 @@ static void text_status(char *out, unsigned size) {
 
 /* ---- for testers: the crash note and the bug report ---- */
 static const char *scenario_name(void) {
-    if (s_session.player_id == 12) return "HUNK";
+    static char name[40];
+    const PeReGamePack *pack = pe_re_session_pack(&s_session);
+    if (pack && pack->extra_player_name && pack->extra_player && s_session.player_id == pack->extra_player)
+        return pack->extra_player_name;
     const int b = pe_re_flag(&s_session.progress.flags, PE_RE_FG_STATUS, 1);
-    return s_session.player ? (b ? "Claire B" : "Claire A") : (b ? "Leon B" : "Leon A");
+    snprintf(name, sizeof name, "%s %c", pe_re_player_name(pack, s_session.player), b ? 'B' : 'A');
+    return name;
 }
 /* What crash reports print under RE play (pe_mod_crash_note), kept current twice a second while playing. */
 static void update_crash_note(int force) {

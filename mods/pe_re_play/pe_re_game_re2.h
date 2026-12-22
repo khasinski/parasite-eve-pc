@@ -11,6 +11,7 @@
 #include "pe_re_feedback.h"
 #include "pe_re_game_pack.h"
 #include "pe_re_item_rules.h"
+#include "pe_re_movie.h"
 #include "pe_re_music.h"
 #include "pe_re_objects.h"
 #include "pe_re_question.h"
@@ -21,6 +22,7 @@
 #include "pe_re_session.h"
 #include "pe_re_skip.h"
 #include "pe_re_tank.h"
+#include "pe_re_title.h"
 #include "pe_re_tuning.h"
 
 /* ---- the pack and its tables ---- */
@@ -37,6 +39,8 @@ extern const PeReSkipRules pe_re_skip_re2_rules;
 extern const PeReTankRule pe_re_tank_re2_rule;
 extern const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS];
 extern const PeReMusicRules pe_re_music_re2_rules;
+extern const PeReMovieList pe_re_movies_re2;
+extern const ReTitleGameDesc pe_re_title_re2;
 
 /* ---- items (STATUS.C) ---- */
 /* readable files: items that go in a book of their own, not a slot (St_file_set) */

@@ -44,4 +44,20 @@ int pe_re_movie_leaves_black(const PeReMovieState *m);
  * black an earlier movie left. */
 int pe_re_movie_restores_picture(const PeReMovieState *m);
 
+
+/* A game's movies, by the number its scripts and Movie_tbl use (listed in its game pack). */
+typedef struct PeReMovie {
+    const char *asset, *second_asset;  /* the second player's own cut, if any (RE2's Claire) */
+    unsigned start_sector, last_frame, second_last_frame;
+    int silent;
+    unsigned attr, cancel;             /* Movie_tbl Attribute and Cancel (above) */
+} PeReMovie;
+
+typedef struct PeReMovieList {
+    const PeReMovie *movies;           /* by number; an entry with no asset isn't there */
+    unsigned count;
+    const unsigned *opening[2];        /* a new game's movies, scenario A and B, 0-ended; NULL: none */
+    unsigned ending[2];                /* the ending's, A and B; 0: none */
+} PeReMovieList;
+
 #endif

@@ -28,6 +28,8 @@ struct PeReSkipRules;
 struct PeReTankRule;
 struct PeReCombatTuning;
 struct PeReMusicRules;
+struct PeReMovieList;
+struct ReTitleGameDesc;
 
 typedef struct PeReGamePack {
     const char *game;                              /* the store's game id: "re2" */
@@ -45,6 +47,8 @@ typedef struct PeReGamePack {
     const struct PeReTankRule *tank;
     const struct PeReCombatTuning *tuning;         /* PE_RE_TUNING_PRESETS of them; NULL: neutral numbers */
     const struct PeReMusicRules *music;            /* RE-Play's music player plays its rooms' music */
+    const struct PeReMovieList *movies;            /* the movies its scripts, openings and endings play */
+    const struct ReTitleGameDesc *title;           /* its entry on the title screen (pe_re_title.h) */
 
     /* ---- what the game has (0 or NULL: it doesn't) ---- */
     int walk_sounds;                               /* floors sound under the player's steps */
@@ -56,6 +60,9 @@ typedef struct PeReGamePack {
     uint16_t map_key_first;                        /* the keys the map can name beside a locked door */
     uint8_t map_keys;
     uint16_t melee_item;                           /* the melee weapon a script can put in the hand, 0: none */
+    const char *player_names[2];                   /* the two players' names ("Leon", "Claire") */
+    unsigned extra_player;                         /* the extra scenario's player (RE2's HUNK, 12), 0: none */
+    const char *extra_player_name;
 
     /* ---- what the game does its own way (NULL: nothing) ---- */
     /* the bit a room's visit sets, in the game's own numbering; NULL: RE-Play's (pe_re_map_bit) */
@@ -96,6 +103,8 @@ typedef struct PeReGamePack {
     int (*player_moves)(unsigned player, char *out, size_t size);
 } PeReGamePack;
 
+/* A player's name in what RE-Play says: the pack's, or "Player 1" and "Player 2". */
+const char *pe_re_player_name(const PeReGamePack *pack, unsigned player);
 /* The pack of a game, by its id, or NULL: no pack (RE-Play knows nothing of its own about it). */
 const PeReGamePack *pe_re_game_pack(const char *game);
 /* The pack of the session's game, or NULL. */
