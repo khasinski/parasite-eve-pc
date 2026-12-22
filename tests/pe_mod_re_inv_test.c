@@ -375,6 +375,56 @@ static void test_weapon_storage_phase_d(void) {
     CHECK(s_wep_store_calls == calls_before);
 }
 
+/* T1-8: the two ways a run comes back from the title. "Load from card": a re-play-0.4 card record is
+ * version 5, the same 2046 bytes, its weapon records' ammo_item never with bit 15; the host hands it to
+ * pe_re_save_upgrade, which keeps every byte, and the weapons come back carried, as they were. "Last
+ * room": the checkpoint file is read whole and goes through pe_re_save_decode_checkpoint; a weapon put
+ * in the Item Box comes back stored, its rounds, its ammo and the box's count as they were. */
+static void test_title_resume_and_v5_card(void) {
+    PeReSession s = {.game = pe_re_game_named("re2"), .stage = 1, .room = 2, .x = 1500, .z = -2500, .facing = 2048};
+    CHECK(!pe_re_give(&s.progress, 0x14, 30));                         /* Handgun Ammo */
+    CHECK(!pe_re_box_put(&s.progress, 0));
+    s.progress.weapons[0] = (PeReOwnedWeapon){0x09, 4, 0x19, 0};       /* Grenade Launcher, Flame Rounds */
+    s.progress.weapons[1] = (PeReOwnedWeapon){0x12, 0xFF, 0, 0};       /* Gatling Gun, endless */
+    s.progress.equipped_weapon = 0x09;
+
+    /* a v5 card: what re-play-0.4 wrote for the same run, no weapon stored (bit 15 clear in every record) */
+    uint8_t v5[PE_RE_SAVE_SIZE] = {0}, card[PE_RE_SAVE_SIZE];
+    pe_re_save_encode(&s, 1, v5);
+    CHECK(PE_RE_SAVE_SIZE_V5 == PE_RE_SAVE_SIZE);
+    CHECK(pe_re_save_upgrade(card, v5, PE_RE_SAVE_SIZE_V5, 5) == 0 && !memcmp(card, v5, sizeof card));
+    CHECK(pe_re_save_upgrade(card, v5, PE_RE_SAVE_SIZE_V5, 6) < 0);    /* the host never upgrades its own version */
+    PeReSaved got = {0};
+    CHECK(pe_re_save_decode(card, &got) == 0 && got.game == s.game && got.playing);
+    CHECK(got.stage == 1 && got.room == 2 && got.x == 1500 && got.z == -2500 && got.facing == 2048);
+    CHECK(got.progress.equipped_weapon == 0x09);
+    CHECK(got.progress.weapons[0].item == 0x09 && got.progress.weapons[0].loaded == 4 &&
+          got.progress.weapons[0].ammo_item == 0x19 && !got.progress.weapons[0].stored);
+    CHECK(got.progress.weapons[1].item == 0x12 && got.progress.weapons[1].loaded == 0xFF && !got.progress.weapons[1].stored);
+    CHECK(got.progress.boxed == 1 && got.progress.box[0].item == 0x14 && got.progress.box[0].count == 30);
+    CHECK(pe_re_carries(&got.progress, 0x09) == 1 && pe_re_box_total_used(&got.progress) == 1);
+
+    /* then both weapons into the Item Box (the host's store moves them; here, the flags it leaves) */
+    s.progress.weapons[0].stored = 1, s.progress.weapons[1].stored = 1, s.progress.equipped_weapon = 0;
+    uint8_t file[PE_RE_SAVE_SIZE] = {0};
+    pe_re_save_encode(&s, 1, file);
+    CHECK((file[PE_RE_SAVE_SIZE_V2 + 2 + 5] & 0x80) && (file[PE_RE_SAVE_SIZE_V2 + 2 + 6 + 5] & 0x80));
+    memset(&got, 0, sizeof got);
+    CHECK(pe_re_save_decode_checkpoint(file, PE_RE_SAVE_SIZE, &got) == 0 && got.playing && got.room == 2);
+    CHECK(got.progress.weapons[0].stored && got.progress.weapons[0].loaded == 4 && got.progress.weapons[0].ammo_item == 0x19);
+    CHECK(got.progress.weapons[1].stored && got.progress.weapons[1].loaded == 0xFF && !got.progress.equipped_weapon);
+    CHECK(pe_re_carries(&got.progress, 0x09) == 0 && pe_re_box_total_used(&got.progress) == 3);
+    uint8_t again[PE_RE_SAVE_SIZE] = {0};
+    PeReSession back = {.game = got.game, .player = got.player, .stage = got.stage, .room = got.room,
+                        .x = got.x, .z = got.z, .facing = got.facing, .camera = got.camera, .floor = got.floor,
+                        .progress = got.progress};
+    pe_re_save_encode(&back, 1, again);
+    CHECK(!memcmp(file, again, sizeof file));                          /* loaded and saved again: the same */
+    /* a weapon marked stored can't be the one in her hands: such a card is refused, not half-loaded */
+    file[PE_RE_SAVE_SIZE_V2] = 0x09, file[PE_RE_SAVE_SIZE_V2 + 1] = 0;
+    CHECK(pe_re_save_decode_checkpoint(file, PE_RE_SAVE_SIZE, &got) < 0);
+}
+
 static int s_rec_rc, s_rec_pct, s_rec_cure, s_rec_battle, s_rec_calls;
 static int mock_recover(int heal_pct, int cure_poison, int in_battle, char *say, size_t n) {
     s_rec_calls++;
@@ -431,11 +481,12 @@ int main(void) {
     test_synthetic_second_provider();
     test_save_v5_layout_unchanged();
     test_weapon_storage_phase_d();
+    test_title_resume_and_v5_card();
     test_battle_recovery_phase_e();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_inv_test: FAILED\n");
         return 1;
     }
-    puts("pe_mod_re_inv_test: passed (RE2 rules, stale refs, atomic box/combine/use, synthetic provider, save v6, weapon storage)");
+    puts("pe_mod_re_inv_test: passed (RE2 rules, stale refs, atomic box/combine/use, synthetic provider, save v6, weapon storage, title resume and v5 card)");
     return 0;
 }
