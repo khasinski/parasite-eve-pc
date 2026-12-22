@@ -7,6 +7,7 @@
 #include <string.h>
 #include "pe_mod_host.h"
 #include "pe_tex_api.h"
+#include "pe_frame_cost.h"
 #include "pe_tex_host_pe1.h"
 
 static PeHookFn s_hook[PE_HOOK_COUNT];
@@ -29,6 +30,12 @@ int pe_service_publish(const char *name, int version, const void *api, const cha
 const void *pe_service_get(const char *name, int version) {
     assert(!strcmp(name, PE_TEX_SERVICE) && version == PE_TEX_SERVICE_VERSION);
     return s_api;
+}
+/* What texture memory taken and given back costs the frame (pe_frame_cost.h), counted as the core does. */
+static uint32_t s_holds, s_drops;
+void pe_cost_note(int kind, uint32_t n) {
+    if (kind == PE_COST_TEX_HOLD) s_holds += n;
+    if (kind == PE_COST_TEX_DROP) s_drops += n;
 }
 void pe_mod_log(const char *mod, const char *format, ...) {
     va_list args;
@@ -97,7 +104,12 @@ static void test_holds(void) {
     PeTexRequest bad = small;
     assert(!pe_tex_held(&hold));
     pe_tex_drop(&hold);
+    s_holds = s_drops = 0;
     assert(pe_tex_hold(&hold, &small) && pe_tex_hold(&hold, &small));      /* again: the first one is let go */
+    assert(s_holds == 2 && s_drops == 1);                                  /* each counts toward the frame's cost */
+    pe_tex_drop(&hold), pe_tex_drop(&hold);
+    assert(s_drops == 2);                                                  /* letting go of nothing costs nothing */
+    assert(pe_tex_hold(&hold, &small));
     s_api->stats(&st);
     assert(st.held == 1);
     bad.pixels = NULL;

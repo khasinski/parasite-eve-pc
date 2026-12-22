@@ -27,6 +27,12 @@
 #include <SDL3/SDL.h>
 #include <psyz/video.h>
 
+/* Every image put into texture memory and every wait for the drawing counts toward the frame's cost
+ * (pe_frame_cost.h). A macro naming itself isn't expanded again, so these call the real ones. */
+#include "pe_frame_cost.h"
+#define LoadImage(rect, pixels) (pe_cost_note(PE_COST_UPLOAD, 1), LoadImage(rect, pixels))
+#define DrawSync(mode) (pe_cost_note(PE_COST_DRAW_WAIT, 1), DrawSync(mode))
+
 void pe_re_weapon_hooks(void);
 int pe_re_weapon_pickup(const char *game, uint16_t item, unsigned count);
 void pe_re_weapon_loadout(const char *game, struct PeReProgress *progress);

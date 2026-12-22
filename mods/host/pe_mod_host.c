@@ -25,6 +25,7 @@
 #include "pe_preview_graphics.h"
 #include "pe_tex_host_pe1.h"
 #include "pe_vram_host_pe1.h"
+#include "pe_frame_cost_host.h"
 #include "pe_registry.h"
 #include "pe_save.h"
 #include "pe_save_dispatch.h"
@@ -86,6 +87,7 @@ void pe_mods_shutdown_now(void) {
     pe_mod_core_shutdown();
     pe_tex_host_pe1_shutdown();
     pe_vram_host_pe1_shutdown();
+    pe_frame_cost_host_shutdown();
 }
 
 static void pe_host_start(const PeHookInit *init) {
@@ -117,6 +119,7 @@ static void pe_host_start(const PeHookInit *init) {
     pe_service_publish("economy_policy",1,&g_pe_economy_policy_api,NULL);
     pe_tex_host_pe1_install();
     pe_vram_host_pe1_install();
+    pe_frame_cost_host_install();
     s_save_committed_event = pe_event_id(PE_EVENT_SAVE_COMMITTED);
     pe_save_committed_listener = pe_announce_save_committed;
     pe_mod_core_start_mods(g_pe_mods);

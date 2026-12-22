@@ -51,6 +51,14 @@
 #include "pe_tex_api.h"
 #include "pe_vram_api.h"
 
+/* Every image put into texture memory and every wait for the drawing counts toward the frame's cost
+ * (pe_frame_cost.h). A macro naming itself isn't expanded again, so these call the real ones. */
+#include "pe_frame_cost.h"
+#define LoadImage(rect, pixels) (pe_cost_note(PE_COST_UPLOAD, 1), LoadImage(rect, pixels))
+#define DrawSync(mode) (pe_cost_note(PE_COST_DRAW_WAIT, 1), DrawSync(mode))
+#define SDL_OpenAudioDeviceStream(device, spec, callback, user) \
+    (pe_cost_note(PE_COST_AUDIO_OPEN, 1), SDL_OpenAudioDeviceStream(device, spec, callback, user))
+
 /* libetc's callback declarations conflict with the native PE callbacks. */
 extern long GetVideoMode(void);
 enum { PE_RE_PAL = 1 };
@@ -929,13 +937,19 @@ static void battle_walk_off(void) {
 
 /* The battle's camera follows her across the room's camera zones, as her field walk does
  * (docs/RE_PLAY_BATTLES.md, D6; the director takes this decision over in phase 4's hookup). */
+/* A camera that couldn't be drawn isn't read, decoded and logged again every frame while Aya stays in it */
+static PeCostGate s_battle_camera_gate;
 static void battle_follow(void) {
     if (!s_logic) return;
     const double x = s_battle_walk.on ? s_battle_walk.x : s_walk.x, z = s_battle_walk.on ? s_battle_walk.z : s_walk.z;
     const int camera = pe_re_camera_at(s_logic, s_view, s_walk.floor, x, z);
     if (camera == s_view) return;
+    const uint64_t key = pe_cost_gate_key(s_walk.room_id, (uint32_t)camera);
+    if (!pe_cost_gate_open(&s_battle_camera_gate, key)) return;
     const int from = s_view;
-    if (!pe_re_stage_battle_camera(camera)) pe_mod_log(NULL, "re play: battle camera %d -> %d", from, camera);
+    const int ok = !pe_re_stage_battle_camera(camera);
+    pe_cost_gate_result(&s_battle_camera_gate, key, ok);
+    if (ok) pe_mod_log(NULL, "re play: battle camera %d -> %d", from, camera);
 }
 
 static void battle_walk(FieldActor *aya) {
@@ -1337,6 +1351,7 @@ int pe_re_stage_show(const char *room_id, const PeImpRoomLogic *logic, int camer
     if (strcmp(room_id, s_walk.room_id)) {
         clear_effects();
         clear_field_texture();
+        pe_cost_place(room_id);                      /* each room's frame cost reported on its own */
     }
     PeImpImageSet *set = NULL;
     pe_re_scale();

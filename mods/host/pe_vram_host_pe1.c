@@ -1,4 +1,5 @@
 #include "pe_vram_host_pe1.h"
+#include "pe_frame_cost.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -52,6 +53,7 @@ static int on_tim(void *ctx, void *user) {
     if (!tim) return 0;
     battle(pe_in_battle() != 0);
     image = &tim->first_block;
+    pe_cost_note(PE_COST_UPLOAD, tim->flags & 8 ? 2u : 1u);
     if (tim->flags & 8) {
         pe_vram_ledger_game_upload(&s_ledger, from(&tim->first_block.header.rect));
         image = (const TimBlock *)&tim->first_block.bytes[tim->first_block.header.length];
@@ -63,6 +65,7 @@ static int on_tim(void *ctx, void *user) {
 static int on_upload(void *ctx, void *user) {
     (void)user;
     if (!ctx) return 0;
+    pe_cost_note(PE_COST_UPLOAD, 1);
     battle(pe_in_battle() != 0);
     pe_vram_ledger_game_upload(&s_ledger, from(ctx));
     return 0;

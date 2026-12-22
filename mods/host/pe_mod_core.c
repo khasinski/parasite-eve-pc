@@ -8,6 +8,7 @@
 #endif
 
 #include "pe_mod_core.h"
+#include "pe_frame_cost.h"
 #include "pe_mod_menu.h"
 
 /* Room for every mod in the tree at once (the default list plus the opt-in mods, with RE play):
@@ -98,6 +99,26 @@ int pe_mod_path(char *out, size_t size, const char *file) {
     return n > 0 && (size_t)n < size ? 0 : -1;
 }
 
+/* ---- what this frame costs (pe_frame_cost.h): counted here, read once a frame by the host ---- */
+static uint32_t s_cost[PE_COST_KINDS];
+static char s_cost_place[48];
+static uint32_t s_cost_place_serial;
+void pe_cost_note(int kind, uint32_t n) {
+    if (kind >= 0 && kind < PE_COST_KINDS) s_cost[kind] += n;
+}
+void pe_cost_take(uint32_t out[PE_COST_KINDS]) {
+    memcpy(out, s_cost, sizeof s_cost);
+    memset(s_cost, 0, sizeof s_cost);
+}
+void pe_cost_place(const char *name) {
+    snprintf(s_cost_place, sizeof s_cost_place, "%s", name ? name : "");
+    ++s_cost_place_serial;
+}
+const char *pe_cost_place_get(uint32_t *serial) {
+    if (serial) *serial = s_cost_place_serial;
+    return s_cost_place;
+}
+
 void pe_mod_log(const char *mod_id, const char *fmt, ...) {
     char line[512];
     va_list args;
@@ -108,6 +129,7 @@ void pe_mod_log(const char *mod_id, const char *fmt, ...) {
     if (s_log) {
         fprintf(s_log, "%s: %s\n", mod_id ? mod_id : "host", line);
         fflush(s_log);
+        pe_cost_note(PE_COST_LOG_WRITE, 1);
     }
 }
 
@@ -132,6 +154,7 @@ void pe_log(const char *tag, const char *fmt, ...) {
     if (play) {
         fprintf(play, "%s %s\n", tag, text);
         fflush(play);
+        pe_cost_note(PE_COST_LOG_WRITE, 1);
     }
 #ifdef PE_PS5_PLUGINS
     fprintf(stderr, "[play] %s %s\n", tag, text);

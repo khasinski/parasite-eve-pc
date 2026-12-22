@@ -186,6 +186,8 @@ set(pe_host_sources
     host/pe_tex_mgr.c       # model textures in the renderer's extra banks (any host)
     host/pe_tex_host_pe1.c  # PE1's: the "texture_memory" service
     host/pe_vram_ledger.c   # who writes over the game's own texture memory (any host)
+    host/pe_frame_cost.c    # what each frame costs, and churn (any host)
+    host/pe_frame_cost_host.c  # its log, once a frame and a scene (any host with frame/scene hooks)
     host/pe_vram_host_pe1.c # PE1's: the "game_vram" service
     host/pe_save.c          # mods' per-save data: PE1 card-tail backend and legacy window
     host/pe_recovery_snapshot.c
@@ -466,6 +468,12 @@ if(BUILD_TESTING)
     endforeach()
     add_test(NAME mod-tex-mgr COMMAND test-tex-mgr)
     add_test(NAME mod-tex-host COMMAND test-tex-host)
+    # What each frame costs: the meter's rules, churn told once a scene, each scene's worst frame in the log.
+    add_executable(test-frame-cost ${PROJECT_SOURCE_DIR}/tests/pe_frame_cost_test.c host/pe_frame_cost.c host/pe_frame_cost_host.c)
+    set_property(TARGET test-frame-cost PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test-frame-cost PRIVATE __psyz PE_MODS=1)
+    target_compile_options(test-frame-cost PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    add_test(NAME mod-frame-cost COMMAND test-frame-cost)
     # The game texture memory ledger: claims, the game's images, clashes told once, each battle's map.
     add_executable(test-vram-ledger ${PROJECT_SOURCE_DIR}/tests/pe_vram_ledger_test.c host/pe_vram_ledger.c)
     set_property(TARGET test-vram-ledger PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
@@ -1048,6 +1056,7 @@ if(BUILD_TESTING)
         pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
     target_sources(test-mod-re-route PRIVATE host/pe_trip_result.c pe_src_re2/pe_src_re2_enemies.c)   # the headless host's battle trip
+    target_sources(test-mod-re-route PRIVATE host/pe_frame_cost.c)   # each room's frames: the log written every frame fails
     target_sources(test-mod-re-route PRIVATE pe_src_re2/world/pe_src_re2_objects.c)   # room objects, for what each room draws
     target_sources(test-mod-re-route PRIVATE pe_src_re2/world/pe_src_re2_files.c)   # the common effect bank, for the effect audit
     target_include_directories(test-mod-re-route PRIVATE host import/core pe_src_re2 pe_re_play pe_enemy_import)

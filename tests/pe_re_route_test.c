@@ -33,6 +33,7 @@
 #include "pe_re_route_cover.h"
 #include "re_encounter_rooms.h"
 #include "pe_re_route_heap.h"
+#include "pe_frame_cost.h"
 
 static int s_fail;
 static PeReEffectAudit s_effects;                /* every effect the room scripts start (T1-1 audit) */
@@ -123,10 +124,36 @@ static void note_heap_frame(int key) {
     const size_t cache = pe_imp_catalog_cache_bytes();
     pe_re_heap_enter(key, now > cache ? now - cache : 1);
 }
+/* What each frame of the room's scripts cost (T0-5): RE-Play's own code writing the log every frame is told
+ * once a room, and fails the run. Read once a tick, room by room. */
+static PeCostMeter s_cost;
+static int s_cost_key = -1, s_cost_rooms;
+static char s_cost_churn[1024];
+static void note_cost_frame(int key) {
+    uint32_t counts[PE_COST_KINDS];
+    pe_cost_take(counts);
+    if (key != s_cost_key) {
+        if (s_cost_key < 0) pe_cost_meter_init(&s_cost, NULL);
+        pe_cost_meter_scene(&s_cost, NULL);
+        s_cost_key = key;
+    }
+    const uint32_t told = pe_cost_meter_frame(&s_cost, counts);
+    if (told) {
+        char here[8];
+        int kind = 0;
+        while (!(told & 1u << kind)) kind++;
+        const size_t used = strlen(s_cost_churn);
+        s_cost_rooms++;
+        if (used + 32 < sizeof s_cost_churn)
+            snprintf(s_cost_churn + used, sizeof s_cost_churn - used, " %s (%s)", room_name(key, here, sizeof here),
+                     pe_cost_default_rules[kind].name);
+    }
+}
 static void plain_tick(PeReSession *s) {
     pe_re_session_tick(s);
     pe_re_cover_frame(s, key_of(s));
     note_heap_frame(key_of(s));
+    note_cost_frame(key_of(s));
 }
 static PeReChange answer_tick(PeReSession *s) {
     const PeReChange c = pe_re_session_tick(s);
@@ -138,6 +165,7 @@ static PeReChange answer_tick(PeReSession *s) {
     }
     pe_re_cover_frame(s, key_of(s));                      /* what ran and what shows here */
     note_heap_frame(key_of(s));                           /* what it keeps in memory */
+    note_cost_frame(key_of(s));                           /* the log written every frame */
     return c;
 }
 
@@ -1223,6 +1251,8 @@ static int run_game(const char *disc) {
         for (int i = 0; i < 24 && pe_re_scd_skips[order[i]]; i++) printf(" %02X:%u", order[i], (unsigned)pe_re_scd_skips[order[i]]);
         printf("\n");
     }
+    printf("frame cost: %d room(s) wrote the log every frame%s%s\n", s_cost_rooms, s_cost_rooms ? ":" : "", s_cost_churn);
+    CHECK(s_cost_rooms == 0);                             /* T0-5: no room logs every frame */
     pe_re_cover_report(stdout, getenv("PE_TEST_RE_COVERAGE"), room_name);
     pe_re_session_end(&s);
     pe_imp_catalog_release();

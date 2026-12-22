@@ -13,6 +13,11 @@
 #include "pe_services.h"
 #include "re_field_audio.h"
 
+/* Every audio stream opened counts toward the frame's cost (pe_frame_cost.h). */
+#include "pe_frame_cost.h"
+#define SDL_OpenAudioDeviceStream(device, spec, callback, user) \
+    (pe_cost_note(PE_COST_AUDIO_OPEN, 1), SDL_OpenAudioDeviceStream(device, spec, callback, user))
+
 #define MOD_ID "pe_assets"
 #define SLOTS 4
 

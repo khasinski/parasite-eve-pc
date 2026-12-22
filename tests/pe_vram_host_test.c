@@ -40,6 +40,7 @@ void pe_mod_log(const char *mod, const char *format, ...) {
     ++s_logged;
 }
 int pe_in_battle(void) { return s_battle; }
+void pe_cost_note(int kind, uint32_t n) { (void)kind; (void)n; }
 
 /* A TIM with a palette: its palette block (a 16 x 1 row), then its image block (header only). */
 typedef struct { int magic, flags; int clut_len; RECT clut; uint16_t colours[16]; int image_len; RECT image; } FakeTim;

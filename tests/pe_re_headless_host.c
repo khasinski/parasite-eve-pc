@@ -18,6 +18,7 @@
 #include "pe_re_play_runtime.h"
 
 #ifndef PE_HEADLESS_REAL_MOD_CORE
+#include "pe_frame_cost.h"
 extern const PeMod pe_mod_pe_re_play;
 #endif
 
@@ -217,7 +218,13 @@ void pe_toast(const char *text) { (void)text; }
 #ifndef PE_HEADLESS_REAL_MOD_CORE
 void pe_mod_crash_note(const char *mod_id, const char *text) { (void)mod_id; snprintf(s.crash_note, sizeof s.crash_note, "%s", text); }
 int pe_mod_path(char *out, size_t n, const char *file) { (void)file; return snprintf(out, n, "%s", s.store) >= (int)n; }
-void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id; (void)fmt; }
+/* A line not written, but counted as one toward the frame's cost (pe_frame_cost.h), as the core counts it */
+static uint32_t s_cost[PE_COST_KINDS];
+void pe_cost_note(int kind, uint32_t n) { if (kind >= 0 && kind < PE_COST_KINDS) s_cost[kind] += n; }
+void pe_cost_take(uint32_t out[PE_COST_KINDS]) { memcpy(out, s_cost, sizeof s_cost), memset(s_cost, 0, sizeof s_cost); }
+void pe_cost_place(const char *name) { (void)name; }
+const char *pe_cost_place_get(uint32_t *serial) { if (serial) *serial = 0; return ""; }
+void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id; (void)fmt; pe_cost_note(PE_COST_LOG_WRITE, 1); }
 int pe_event_id(const char *name) {
     return !strcmp(name, RE_PLAY_EVENT_ROOM) ? 2 : 3;
 }

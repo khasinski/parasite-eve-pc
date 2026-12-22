@@ -1,4 +1,5 @@
 #include "pe_tex_host_pe1.h"
+#include "pe_frame_cost.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -74,10 +75,14 @@ static void log_refused(const PeTexRequest *req, const PeTexPlacement *out) {
 static PeTexHandle api_alloc(const PeTexRequest *req, PeTexPlacement *out) {
     const PeTexHandle handle = pe_tex_mgr_alloc(s_mgr, req, out);
     if (!handle && s_mgr) log_refused(req, out);
+    if (handle) pe_cost_note(PE_COST_TEX_HOLD, 1);
     return handle;
 }
 static int api_get(PeTexHandle handle, PeTexPlacement *out) { return pe_tex_mgr_get(s_mgr, handle, out); }
-static void api_release(PeTexHandle handle) { pe_tex_mgr_release(s_mgr, handle); }
+static void api_release(PeTexHandle handle) {
+    if (handle && pe_tex_mgr_get(s_mgr, handle, NULL) == 0) pe_cost_note(PE_COST_TEX_DROP, 1);
+    pe_tex_mgr_release(s_mgr, handle);
+}
 static void api_stats(PeTexStats *out) { pe_tex_mgr_stats(s_mgr, out); }
 
 static const PeTexApi s_api = {
