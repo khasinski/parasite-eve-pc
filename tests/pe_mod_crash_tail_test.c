@@ -55,6 +55,7 @@ void pe_present_install(void) {}
 void pe_preview_gpu_install(void) {}
 void pe_tex_host_pe1_install(void) {}
 void pe_imported_saves_install(void) {}
+void pe_kit_pe1_publish(void) {}
 void pe_tex_host_pe1_shutdown(void) {}
 void pe_menu_begin(const char *page) { (void)page; }
 void pe_menu_load_settings(void) {}

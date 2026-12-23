@@ -116,6 +116,7 @@ void pe_present_install(void) {}
 void pe_preview_gpu_install(void) {}
 void pe_tex_host_pe1_install(void) {}
 void pe_imported_saves_install(void) {}
+void pe_kit_pe1_publish(void) {}
 void pe_tex_host_pe1_shutdown(void) {}
 /* Debug transport is outside this economy/host test. */
 void pe_debug_control_install(void) {}

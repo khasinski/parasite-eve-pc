@@ -2478,7 +2478,7 @@
     },
     {
       "path": "include/pe1/akao/spu_voice.h",
-      "sha256": "3d6ac4ac9e5baddda1dc363ecb2e82711227a51742a0688c54edac9f047b37f5"
+      "sha256": "4a47f618305294406eca2de4cbe7b932e4bf4b1e41c6c88a7f24f46321371f9c"
     },
     {
       "path": "include/pe1/akao/stream.h",
@@ -3022,7 +3022,7 @@
     },
     {
       "path": "include/pe1/inventory_queries.h",
-      "sha256": "49b0293e805df9e15122dfdfcb17de9b72804b20a0e2bbc9081142cf5dbf3a6e"
+      "sha256": "65c2a554d5dfd4303de547fabdf44d518796fb6f6e50a3366bfa1178fd5c914e"
     },
     {
       "path": "include/pe1/inventory_runtime_types.h",
@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "e1b1a94646555e12251d3146871f44a4d4deebce32fed9d94b43beb7bc42db9e"
+      "sha256": "08ca1ae2297cdf7b9459f7b3e9d8bd599651b4e239e3e10f1dd54ab7b960b795"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4090,11 +4090,27 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "703144ea8cd72773e2dda46c33534d4301bcc60bca8179242fbc3eb236fc2a07"
+      "sha256": "bfec3c757001837001c54d07b596376e679afb2559839351fd66e132be8a83ad"
     },
     {
       "path": "mods/host/pe_mod_host.h",
       "sha256": "8c13de0e57a1e794b248513da8630236495a7ff87709702191a2b875106fe4b5"
+    },
+    {
+      "path": "mods/host/pe_kit_pe1.c",
+      "sha256": "b95ba37e1d27c6cf2e92e5bead828d52cadb36f0f7444aa14b98175f284c1d78"
+    },
+    {
+      "path": "mods/host/pe_kit_pe1.h",
+      "sha256": "97602507ebef487948e299892d37a04eab4dcb7d9758ce63a31cc658dd5e86cb"
+    },
+    {
+      "path": "mods/host/pe_kit_host.c",
+      "sha256": "0fa188f313325bb56b63065e38698b4d0be74891150004481d17e011ceafa3c6"
+    },
+    {
+      "path": "mods/host/pe_kit_host.h",
+      "sha256": "6a5748ada53d252b10333263c1a91541c45be7c73df7490acac9811f998f555c"
     },
     {
       "path": "mods/host/pe_imported_saves.c",
@@ -4650,7 +4666,7 @@
     },
     {
       "path": "src/main/item/active_list.c",
-      "sha256": "f975623f3e502e1763ac90c992a130921b7c5cd3801fc9a9724afb5c8e62270b"
+      "sha256": "b32a7bb9dfc783cfb0a001a950f96e0d10c6cb9bea9348419d8cee5879553df4"
     },
     {
       "path": "src/main/item/armor_capacity.c",
@@ -4902,7 +4918,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "cef9029ad1555e4bf8a3e9ed9ac5e04261bb33ebbe6175c5acee1d84559802a5"
+      "sha256": "0ca37486478937eff00883fbcdf3c494c612e7d582a8e7391d1cea844573508f"
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",

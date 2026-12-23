@@ -165,6 +165,38 @@ game's saves are ordinary PE card saves. The host's `imported_saves` service
 - `dialog` and `set_art` are for a mod that draws the game's own save screen over the dialog.
   `dialog` gives where the cursor is, and `set_art` hides the dialog's own boxes.
 
+### The PE1 kit
+
+A mod built outside this repository can't call the game's functions by name. It gets them from six
+host services, declared in `mods/host/pe_kit_pe1.h`, all at version `PE1_KIT_VERSION` (1):
+
+| Service | Holds |
+| --- | --- |
+| `pe1.field` | The player and the actor list, the pads, the move lock, scrolling, the scene asked for and running, the game state, room script variables, field sounds, and muting the game's music |
+| `pe1.render` | Drawing and transforming the game's models, the presented picture, the movie decoder's table, and the GPU calls (`DrawSync`, `LoadImage`, `StoreImage`, the video mode) |
+| `pe1.ui` | Menu sounds, the text boxes and their glyphs, the choice cursor, the equip and skill screens, and card slots |
+| `pe1.inventory` | Aya's state and bag, the ammo pools, the active list, slot limits, extra slots for gear that never counts, and the equipped weapon |
+| `pe1.battle` | The saved battle state, the battle mode, target count and frame counter, and resetting enemies |
+| `pe1.stats` | Aya's level tables |
+
+Each field is the game's own function, or the address of the game's own variable, so the kit
+copies nothing and adds no logic. The types are the game's: include the `include/pe1` headers for
+them. Fields are only added at the end of a table; check `struct_size` before you use a later one.
+
+PE's own helpers come the same way, from five more services in `mods/host/pe_kit_host.h`, at version
+`PE_HOST_KIT_VERSION` (1):
+
+| Service | Holds |
+| --- | --- |
+| `pe.draw` | PE's drawing (`ui/pe_ui.h`): surfaces, rectangles, text, and showing a picture or a HUD over the game |
+| `pe.game` | Aya's actor and stats, whether a game or a save is loaded, a battle or a free field is on, and the item table |
+| `pe.model` | Loading the game's models and their size |
+| `pe.extension` | A mod's sections in the save's companion store |
+| `pe.menu` | The menu rows the plugin table lacks: live and dynamic choices, live numbers, and closing the panel |
+
+Texture holds (`pe_tex_api.h`), the game's glyphs (`pe_gametext.h`) and byte reads
+(`import/core/pe_bytes.h`) are header-only and need no table.
+
 Events let a mod announce something without knowing who listens. Existing events include
 `bestiary.unlock`, `wardrobe.worn` and `play.log`.
 

@@ -173,6 +173,8 @@ set(pe_host_sources
     host/pe_mod_core.c      # hooks, services, events, files, logs (any host)
     host/pe_mod_host.c      # PE1 backend: which mods run, saves around hooks
     host/pe_imported_saves.c   # imported games' saves on PE's cards: providers and the card dialog's imported mode
+    host/pe_kit_pe1.c       # pe1.* services: the game's own functions, for mods built outside the repository
+    host/pe_kit_host.c      # pe.* services: PE's own helpers (drawing, models, saves' sections, menus), likewise
     host/pe_mod_menu.c      # Mods panel rows and pe_mods.ini
     host/pe_plugin_host.c   # native plugins (pe_plugin.h): mods in libraries of their own, desktops only
     host/pe_mod_panel_core.c # the F1 panel: host-neutral navigation and page model
