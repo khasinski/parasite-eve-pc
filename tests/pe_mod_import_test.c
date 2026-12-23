@@ -1,9 +1,8 @@
-/* Importer core (mods/import/core) and the RE2 player-model reader (mods/pe_src_re2), on made-up
- * data: SHA-256, the JSON reader, file patterns, a made-up PLD (every truncation and seeded
- * corruptions must be refused cleanly), made-up disc images (cooked .iso, raw .bin behind a .cue)
- * scanned into a store and catalog, and the store round trip.
- * With PE_TEST_RE2_DISC set to Resident Evil 2 (USA) disc 2's .cue, also scans the real disc and
- * checks Claire (re2:player/claire) as PR #4's Python reader sees her: 15 bones, 19 parts. */
+/* Importer core (mods/import/core) on made-up data: SHA-256, the JSON reader, file patterns, the
+ * model store round trip, made-up disc images (cooked .iso, raw .bin behind a .cue) scanned into a
+ * store and catalog by a made-up model reader, naming, disc IDs, companion files (a VAB bank) and
+ * disc-backed loading. No game's reader is needed: each source game's own readers are tested
+ * where they live. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +17,7 @@
 #include "pe_imp_internal.h"
 #include "pe_imp_pe.h"
 #include "pe_imp_scan_mt.h"
-#include "pe_src_re2.h"
+#include "pe_imp_spu.h"
 
 static int s_fail;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #c); s_fail = 1; } } while (0)
@@ -34,52 +33,70 @@ static void p16(W *w, unsigned v) { p8(w, v), p8(w, v >> 8); }
 static void p32(W *w, uint32_t v) { p16(w, v & 0xffff), p16(w, v >> 16); }
 static void at32(W *w, size_t at, uint32_t v) { for (int i = 0; i < 4; i++) w->b[at + i] = (uint8_t)(v >> 8 * i); }
 
-/* A made-up PLD: 3 bones (0 root, 1 and 2 children of 0), 2 parts (part 0: one triangle,
- * part 1: one quad), a 4x2 8-bit image (w = 2 halfwords) with one 256-colour palette. */
-static uint8_t *make_pld(uint32_t *size) {
-    W w = {0};
-    p32(&w, 0), p32(&w, 0);                         /* directory offset, patched */
-    size_t emr = w.n;
-    p16(&w, 8 + 18), p16(&w, 0), p16(&w, 3), p16(&w, 0);   /* armature at +26, 3 bones */
-    int16_t rel[3][3] = {{0, -100, 0}, {10, 20, 30}, {-10, 20, 30}};
-    for (int i = 0; i < 3; i++) for (int c = 0; c < 3; c++) p16(&w, (uint16_t)rel[i][c]);
-    /* armature: bone 0 has 2 children at +12; bones 1, 2 none */
-    p16(&w, 2), p16(&w, 12), p16(&w, 0), p16(&w, 14), p16(&w, 0), p16(&w, 14);
-    p8(&w, 1), p8(&w, 2);
-    while (w.n % 4) p8(&w, 0);
-    size_t md1 = w.n;
-    p32(&w, 0), p32(&w, 0), p32(&w, 4);             /* 4 objects = 2 parts */
-    size_t base = w.n, table = w.n;
-    for (int i = 0; i < 4 * 7; i++) p32(&w, 0);    /* object table, patched */
-    for (int part = 0; part < 2; part++) {
-        for (int kind = 0; kind < 2; kind++) {
-            int k = kind ? 4 : 3, fc = kind == part ? 1 : 0;
-            uint32_t vo = (uint32_t)(w.n - base);
-            for (int v = 0; v < 4; v++) p16(&w, (uint16_t)(v * 7 + part)), p16(&w, (uint16_t)-v), p16(&w, 3), p16(&w, 0);
-            uint32_t no = (uint32_t)(w.n - base);
-            for (int v = 0; v < 4; v++) p16(&w, 0), p16(&w, 4096), p16(&w, 0), p16(&w, 0);
-            uint32_t fo = (uint32_t)(w.n - base);
-            for (int f = 0; f < fc; f++) for (int j = 0; j < k; j++) p16(&w, (unsigned)j), p16(&w, (unsigned)(k - 1 - j));
-            uint32_t to = (uint32_t)(w.n - base);
-            for (int f = 0; f < fc; f++) for (int j = 0; j < k; j++) p8(&w, (unsigned)j), p8(&w, 1), p16(&w, j == 0 ? 0x7F00u : j == 1 ? 0x001Fu : 0);
-            size_t at = table + (size_t)(part * 2 + kind) * 28;
-            uint32_t vals[7] = {vo, 4, no, 4, fo, (uint32_t)fc, to};
-            for (int i = 0; i < 7; i++) at32(&w, at + 4 * (size_t)i, vals[i]);
-        }
+/* A made-up model: 3 bones (0 root, 1 and 2 children of 0), 2 parts (part 0: one triangle,
+ * part 1: one quad), a 4x2 image with one 256-colour palette. */
+static void made_up_model(PeImpModel *m) {
+    memset(m, 0, sizeof *m);
+    static const int32_t rel[3][3] = {{0, -100, 0}, {10, 20, 30}, {-10, 20, 30}};
+    m->bones = 3;
+    m->parent = malloc(3 * sizeof *m->parent), m->rel = malloc(3 * sizeof *m->rel), m->pos = malloc(3 * sizeof *m->pos);
+    assert(m->parent && m->rel && m->pos);
+    for (int i = 0; i < 3; i++) {
+        m->parent[i] = (int16_t)(i ? 0 : -1);
+        for (int c = 0; c < 3; c++) m->rel[i][c] = rel[i][c], m->pos[i][c] = rel[i][c] + (i ? rel[0][c] : 0);
     }
-    while (w.n % 4) p8(&w, 0);
-    size_t tim = w.n;
-    p32(&w, 0x10), p32(&w, 9);                      /* TIM, 8-bit with CLUT */
-    p32(&w, 12 + 512), p16(&w, 0), p16(&w, 0), p16(&w, 256), p16(&w, 1);
-    for (int c = 0; c < 256; c++) p16(&w, (unsigned)(c * 3));
-    p32(&w, 12 + 8), p16(&w, 0), p16(&w, 0), p16(&w, 2), p16(&w, 2);   /* 2 halfwords = 4 px wide, 2 high */
-    for (int i = 0; i < 8; i++) p8(&w, (unsigned)(i * 11));
-    size_t dir = w.n;
-    p32(&w, 0), p32(&w, (uint32_t)emr), p32(&w, (uint32_t)md1), p32(&w, (uint32_t)tim);
-    at32(&w, 0, (uint32_t)dir);
-    *size = (uint32_t)w.n;
-    return w.b;
+    m->parts = 2;
+    m->part = calloc(2, sizeof *m->part);
+    assert(m->part);
+    for (int part = 0; part < 2; part++) {
+        const int k = part ? 4 : 3;
+        PeImpFace *f = calloc(1, sizeof *f);
+        assert(f);
+        for (int j = 0; j < k; j++) {
+            const int v = k - 1 - j;                              /* corners in reverse, as some sources store them */
+            f->v[j][0] = (int16_t)(v * 7 + part), f->v[j][1] = (int16_t)-v, f->v[j][2] = 3;
+            f->n[j][1] = 4096;
+            f->uv[j][0] = (uint8_t)j, f->uv[j][1] = 1;
+        }
+        f->clut = 0x7F00, f->page = 0x001F;
+        if (part) m->part[part].quad = f, m->part[part].quads = 1;
+        else m->part[part].tri = f, m->part[part].tris = 1;
+    }
+    m->pal_rows = 1;
+    m->pal = calloc(1, sizeof *m->pal);
+    m->w = 4, m->h = 2;
+    m->image = malloc(8);
+    assert(m->pal && m->image);
+    for (int c = 0; c < 256; c++) m->pal[0][c] = (uint16_t)(c * 3);
+    for (int i = 0; i < 8; i++) m->image[i] = (uint8_t)(i * 11);
 }
+
+/* Its file on a made-up disc: "MDL1" and a version word. Anything else is refused. */
+static const uint8_t k_model_file[8] = {'M', 'D', 'L', '1', 1, 0, 0, 0};
+static int read_model(const uint8_t *data, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)path;
+    if (size != sizeof k_model_file || memcmp(data, k_model_file, sizeof k_model_file)) {
+        snprintf(why, n, "not a made-up model (%u bytes)", (unsigned)size);
+        return -1;
+    }
+    PeImpModel *m = malloc(sizeof *m);
+    if (!m) return -1;
+    made_up_model(m);
+    return pe_imp_emit(sink, PE_IMP_MODEL, "model/one", "ONE", m);
+}
+static const PeImpReader k_model_reader = {
+    {PE_IMP_API_VERSION, sizeof(PeImpReader)}, "test", "ps1", "mdl", 1, PE_IMP_MODEL,
+    "GAME/MDL/*.MDL", "human player", read_model};
+static const char k_naming[] = "{\"model/one\": {\"id\": \"player/one\", \"name\": \"One\"}}";
+static const char k_naming_b[] = "{\"model/one\": {\"id\": \"player/one_b\", \"name\": \"One B\"}}";
+
+/* A VAB bank (header file + its .VB companion), read by the core's own pair reader. */
+static const PeImpReader k_sound_reader = {
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpReader)},
+    .game = "test", .platform = "ps1", .format = "vab",
+    .version = 1, .produces = PE_IMP_SOUND, .match = "COMMON/SOUND/*.EDH",
+    .tags = "sound sample", .companion = ".VB", .read_pair = pe_imp_vab_pair
+};
 
 static void test_basics(void) {
     char h[65];
@@ -107,65 +124,42 @@ static void test_basics(void) {
     memset(deep, '[', sizeof deep);
     CHECK(!pj_parse(deep, sizeof deep, why, sizeof why));
 
-    CHECK(pe_imp_match("PL?/PLD/PL??.PLD", "PL1/PLD/PL01.PLD"));
-    CHECK(pe_imp_match("pl?/pld/pl??.pld", "PL0/PLD/PL0C.PLD"));
-    CHECK(!pe_imp_match("PL?/PLD/PL??.PLD", "PL1/PLD/PL01W00.PLW"));
-    CHECK(!pe_imp_match("PL?/PLD/PL??.PLD", "PL1/PLD/X/PL01.PLD"));
-    CHECK(pe_imp_match("*/EM*.EMD", "ENEMY/EM1000.EMD"));
-    CHECK(!pe_imp_match("*.EMD", "ENEMY/EM1000.EMD"));
+    CHECK(pe_imp_match("DT?/MDL/MD??.MDL", "DT1/MDL/MD01.MDL"));
+    CHECK(pe_imp_match("dt?/mdl/md??.mdl", "DT0/MDL/MD0C.MDL"));
+    CHECK(!pe_imp_match("DT?/MDL/MD??.MDL", "DT1/MDL/MD01W00.MDW"));
+    CHECK(!pe_imp_match("DT?/MDL/MD??.MDL", "DT1/MDL/X/MD01.MDL"));
+    CHECK(pe_imp_match("*/FO*.MDL", "FOES/FO1000.MDL"));
+    CHECK(!pe_imp_match("*.MDL", "FOES/FO1000.MDL"));
 }
 
-static void test_pld(void) {
-    uint32_t size;
-    uint8_t *pld = make_pld(&size);
+static void test_model(void) {
     PeImpModel m;
     char why[200] = "";
-    int rc = re2_pld_parse(pld, size, &m, why, sizeof why);
-    if (rc) fprintf(stderr, "made-up PLD: %s\n", why);
-    CHECK(!rc);
-    if (!rc) {
-        CHECK(m.bones == 3 && m.parent[0] == -1 && m.parent[1] == 0 && m.parent[2] == 0);
-        CHECK(m.pos[1][0] == 10 && m.pos[1][1] == -80 && m.pos[2][2] == 30);
-        CHECK(m.parts == 2 && m.part[0].tris == 1 && m.part[0].quads == 0 && m.part[1].quads == 1);
-        CHECK(m.part[1].quad[0].v[0][0] == 3 * 7 + 1);           /* corner 0 uses vertex k-1 = 3 */
-        CHECK(m.part[0].tri[0].clut == 0x7F00 && m.part[0].tri[0].page == 0x001F);
-        CHECK(m.part[0].tri[0].n[1][1] == 4096);
-        CHECK(m.w == 4 && m.h == 2 && m.image[7] == 77 && m.pal_rows == 1 && m.pal[0][2] == 6);
-        /* store round trip */
-        CHECK(!pe_imp_mkdirs("pe-import-test/model"));
-        CHECK(!pe_imp_model_save(&m, "pe-import-test/model", why, sizeof why));
-        PeImpModel back;
-        CHECK(!pe_imp_model_load("pe-import-test/model", &back, why, sizeof why));
-        CHECK(back.bones == m.bones && back.parts == m.parts && back.w == m.w &&
-              !memcmp(back.pos, m.pos, m.bones * sizeof *m.pos) &&
-              !memcmp(back.part[1].quad, m.part[1].quad, sizeof *m.part[1].quad) &&
-              !memcmp(back.image, m.image, (size_t)m.w * m.h) && !memcmp(back.pal, m.pal, sizeof *m.pal));
-        pe_imp_model_free(&back);
-        pe_imp_model_free(&m);
-    }
-    /* every truncation is refused, never read past */
-    for (uint32_t cut = 0; cut < size; cut++) {
-        uint8_t *t = malloc(cut ? cut : 1);
-        memcpy(t, pld, cut);
-        CHECK(re2_pld_parse(t, cut, &m, why, sizeof why) != 0);
-        free(t);
-    }
-    /* seeded corruption: refused or parsed, never a crash */
-    uint32_t seed = 12345;
-    for (int round = 0; round < 3000; round++) {
-        uint8_t *t = malloc(size);
-        memcpy(t, pld, size);
-        for (int k = 0; k < 4; k++) {
-            seed = seed * 1103515245u + 12345u;
-            t[(seed >> 8) % size] = (uint8_t)(seed >> 3);
-        }
-        if (!re2_pld_parse(t, size, &m, why, sizeof why)) pe_imp_model_free(&m);
-        free(t);
-    }
-    free(pld);
+    made_up_model(&m);
+    CHECK(!pe_imp_model_check(&m, why, sizeof why));
+    CHECK(m.pos[1][0] == 10 && m.pos[1][1] == -80 && m.pos[2][2] == 30);
+    /* store round trip */
+    CHECK(!pe_imp_mkdirs("pe-import-test/model"));
+    CHECK(!pe_imp_model_save(&m, "pe-import-test/model", why, sizeof why));
+    PeImpModel back;
+    CHECK(!pe_imp_model_load("pe-import-test/model", &back, why, sizeof why));
+    CHECK(back.bones == m.bones && back.parts == m.parts && back.w == m.w &&
+          back.parent[0] == -1 && back.parent[1] == 0 && back.parent[2] == 0 &&
+          !memcmp(back.pos, m.pos, m.bones * sizeof *m.pos) &&
+          back.part[0].tris == 1 && back.part[1].quads == 1 &&
+          !memcmp(back.part[1].quad, m.part[1].quad, sizeof *m.part[1].quad) &&
+          back.part[1].quad[0].v[0][0] == 3 * 7 + 1 && back.part[0].tri[0].clut == 0x7F00 &&
+          back.part[0].tri[0].page == 0x001F && back.part[0].tri[0].n[1][1] == 4096 &&
+          back.image[7] == 77 && back.pal_rows == 1 && back.pal[0][2] == 6 &&
+          !memcmp(back.image, m.image, (size_t)m.w * m.h) && !memcmp(back.pal, m.pal, sizeof *m.pal));
+    pe_imp_model_free(&back);
+    pe_imp_model_free(&m);
+    /* the made-up reader refuses anything but its own file */
+    for (uint32_t cut = 0; cut < sizeof k_model_file; cut++)
+        CHECK(read_model(k_model_file, cut, "GAME/MDL/ONE.MDL", NULL, why, sizeof why) == -1);
 }
 
-/* ---- made-up disc images: ISO 9660 with PL1/PLD/PL01.PLD ---- */
+/* ---- made-up disc images: ISO 9660 with GAME/MDL/ONE.MDL ---- */
 static void dirrec(W *w, const char *name, uint32_t lba, uint32_t size, int dir) {
     size_t nl = name[0] ? strlen(name) : 1, len = 33 + nl + (nl % 2 == 0);   /* "\0" is the folder itself */
     p8(w, (unsigned)len), p8(w, 0);
@@ -189,10 +183,10 @@ static uint8_t *make_iso(const uint8_t *file, uint32_t fsize, size_t *out) {
     sector_pad(&w);
     p8(&w, 255), put(&w, "CD001", 5), p8(&w, 1);               /* terminator */
     sector_pad(&w);
-    /* sector 18: root -> PL1 (19); 19: PL1 -> PLD (20); 20: PLD -> PL01.PLD;1 (21) */
-    dirrec(&w, "\0", 18, 2048, 1), dirrec(&w, "\1", 18, 2048, 1), dirrec(&w, "PL1", 19, 2048, 1), sector_pad(&w);
-    dirrec(&w, "\0", 19, 2048, 1), dirrec(&w, "\1", 18, 2048, 1), dirrec(&w, "PLD", 20, 2048, 1), sector_pad(&w);
-    dirrec(&w, "\0", 20, 2048, 1), dirrec(&w, "\1", 19, 2048, 1), dirrec(&w, "PL01.PLD;1", 21, fsize, 0);
+    /* sector 18: root -> GAME (19); 19: GAME -> MDL (20); 20: MDL -> ONE.MDL;1 (21) */
+    dirrec(&w, "\0", 18, 2048, 1), dirrec(&w, "\1", 18, 2048, 1), dirrec(&w, "GAME", 19, 2048, 1), sector_pad(&w);
+    dirrec(&w, "\0", 19, 2048, 1), dirrec(&w, "\1", 18, 2048, 1), dirrec(&w, "MDL", 20, 2048, 1), sector_pad(&w);
+    dirrec(&w, "\0", 20, 2048, 1), dirrec(&w, "\1", 19, 2048, 1), dirrec(&w, "ONE.MDL;1", 21, fsize, 0);
     dirrec(&w, "README.TXT;1", 21, 4, 0), sector_pad(&w);
     put(&w, file, fsize), sector_pad(&w);
     *out = w.n;
@@ -206,7 +200,7 @@ static void write_file(const char *path, const void *data, size_t n) {
     fclose(f);
 }
 
-/* Several readers of the same file (an RE room's logic, objects, pictures...): each one's items stay in the
+/* Several readers of the same file (a room file's logic, objects, pictures...): each one's items stay in the
  * catalog however often the disc is scanned, and when only one of the readers is a newer version. */
 static int read_one(PeImpSink *sink, const char *id) {
     PeImpSound *clip = calloc(1, sizeof *clip + sizeof(int16_t));
@@ -236,23 +230,23 @@ static void test_shared_file(void) {
     CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
     write_file(image, iso, size);
     free(iso);
-    remove("pe-import-test/shared-store/re2/catalog.json");
-    remove("pe-import-test/shared-store/re2/sources.json");
+    remove("pe-import-test/shared-store/test/catalog.json");
+    remove("pe-import-test/shared-store/test/sources.json");
     for (int i = 0; i < 3; i++) {
         rd[i].api = (PeImpApi){PE_IMP_API_VERSION, sizeof(PeImpReader)};
-        rd[i].game = "re2", rd[i].platform = "ps1", rd[i].version = 1, rd[i].produces = PE_IMP_SOUND;
-        rd[i].match = "PL?/PLD/PL??.PLD", rd[i].tags = "sound";
+        rd[i].game = "test", rd[i].platform = "ps1", rd[i].version = 1, rd[i].produces = PE_IMP_SOUND;
+        rd[i].match = "GAME/MDL/*.MDL", rd[i].tags = "sound";
     }
     for (int scan = 0; scan < 5; scan++) {
         if (scan == 3) rd[1].version = 2;
         pe_imp_registry_reset();
         for (int i = 0; i < 3; i++) CHECK(!pe_imp_add_reader(&rd[i]));
         PeImpScan sc;
-        CHECK(!pe_imp_scan(store, image, "re2", &sc) && !sc.refused);
+        CHECK(!pe_imp_scan(store, image, "test", &sc) && !sc.refused);
         CHECK(sc.skipped == (scan == 0 ? 0 : scan == 3 ? 2 : 3));
         PeImpAsset *a;
-        const int n = pe_imp_catalog_assets(store, "re2", &a);
-        CHECK(n == 3 && !strcmp(a[0].id, "re2:sound/first") && !strcmp(a[1].id, "re2:sound/second") && !strcmp(a[2].id, "re2:sound/third"));
+        const int n = pe_imp_catalog_assets(store, "test", &a);
+        CHECK(n == 3 && !strcmp(a[0].id, "test:sound/first") && !strcmp(a[1].id, "test:sound/second") && !strcmp(a[2].id, "test:sound/third"));
         free(a);
     }
 }
@@ -282,17 +276,17 @@ static void test_sound(void) {
     CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
     write_file(image, iso.b, iso.n);
     pe_imp_registry_reset();
-    CHECK(!pe_imp_add_reader(&g_re2_sound_ps1));
+    CHECK(!pe_imp_add_reader(&k_sound_reader));
     PeImpScan scan;
     PeImpSound *clip;
-    const char *id = "re2:sound/arms01/wave01";
+    const char *id = "test:sound/arms01/wave01";
     CHECK(!pe_imp_scan(store, image, NULL, &scan) && !scan.refused);
     CHECK(!pe_imp_catalog_sound(store, id, &clip, NULL, 0));
     CHECK(clip && clip->rate == 44100 && clip->frames == 28 && clip->pcm[0] == 4096 && clip->pcm[1] == -4096);
     free(clip);
     CHECK(!pe_imp_scan(store, image, NULL, &scan) && scan.skipped == 2);
     /* Byte-identical banks with distinct names must keep both catalog IDs on a warm scan. */
-    CHECK(!pe_imp_catalog_sound(store, "re2:sound/arms02/wave01", &clip, NULL, 0));
+    CHECK(!pe_imp_catalog_sound(store, "test:sound/arms02/wave01", &clip, NULL, 0));
     CHECK(clip && clip->pcm[0] == 4096);
     free(clip);
 
@@ -312,10 +306,10 @@ static void test_sound(void) {
 }
 
 static void test_scan(void) {
-    uint32_t psize;
-    uint8_t *pld = make_pld(&psize);
+    const uint8_t *file = k_model_file;
+    const uint32_t psize = sizeof k_model_file;
     size_t isize;
-    uint8_t *iso = make_iso(pld, psize, &isize);
+    uint8_t *iso = make_iso(file, psize, &isize);
     CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
     write_file("pe-import-test/discs/made-up.iso", iso, isize);
     /* the same as a raw mode 2 .bin behind a .cue */
@@ -337,92 +331,92 @@ static void test_scan(void) {
     CHECK(d != NULL);
     if (d) {
         CHECK(pe_imp_disc_files(d) == 2);
-        int i = pe_imp_disc_find(d, "pl1/pld/pl01.pld");
+        int i = pe_imp_disc_find(d, "game/mdl/one.mdl");
         CHECK(i >= 0 && pe_imp_disc_size(d, i) == psize);
         uint8_t *got;
         uint32_t gsize;
-        CHECK(i >= 0 && !pe_imp_disc_read(d, i, &got, &gsize, why, sizeof why) && gsize == psize && !memcmp(got, pld, psize));
+        CHECK(i >= 0 && !pe_imp_disc_read(d, i, &got, &gsize, why, sizeof why) && gsize == psize && !memcmp(got, file, psize));
         if (i >= 0) free(got);
         pe_imp_disc_close(d);
     }
 
     /* start from an empty store: without source.json the file is read again */
     char sha[65], p[256];
-    pe_imp_sha256_hex(pld, psize, sha);
-    snprintf(p, sizeof p, "pe-import-test/store/re2/%s/source.json", sha), remove(p);
-    snprintf(p, sizeof p, "pe-import-test/store/re2/%s/items.json", sha), remove(p);
-    remove("pe-import-test/store/re2/catalog.json");
+    pe_imp_sha256_hex(file, psize, sha);
+    snprintf(p, sizeof p, "pe-import-test/store/test/%s/source.json", sha), remove(p);
+    snprintf(p, sizeof p, "pe-import-test/store/test/%s/items.json", sha), remove(p);
+    remove("pe-import-test/store/test/catalog.json");
 
     pe_imp_registry_reset();
-    CHECK(!pe_imp_add_reader(&g_re2_pld_ps1));
-    CHECK(pe_imp_add_reader(&g_re2_pld_ps1) == -1);           /* duplicate */
-    CHECK(!pe_imp_set_naming("re2", g_re2_naming));
+    CHECK(!pe_imp_add_reader(&k_model_reader));
+    CHECK(pe_imp_add_reader(&k_model_reader) == -1);          /* duplicate */
+    CHECK(!pe_imp_set_naming("test", k_naming));
     PeImpScan sc;
     CHECK(!pe_imp_scan("pe-import-test/store", "pe-import-test/discs/made-up.iso", NULL, &sc));
-    CHECK(!strcmp(sc.game, "re2") && sc.files_read == 1 && sc.items == 1 && sc.refused == 0);
+    CHECK(!strcmp(sc.game, "test") && sc.files_read == 1 && sc.items == 1 && sc.refused == 0);
     if (sc.refused) fprintf(stderr, "scan: %s\n", sc.last_error);
     CHECK(!pe_imp_scan("pe-import-test/store", "pe-import-test/discs/Made Up.cue", NULL, &sc));
     CHECK(sc.skipped == 1 && sc.items == 0);                  /* same file: already in the store */
     PeImpModel m;
-    CHECK(!pe_imp_catalog_model("pe-import-test/store", "re2:player/claire", &m, why, sizeof why));
+    CHECK(!pe_imp_catalog_model("pe-import-test/store", "test:player/one", &m, why, sizeof why));
     CHECK(m.bones == 3 && m.parts == 2);
     pe_imp_model_free(&m);
-    CHECK(pe_imp_catalog_model("pe-import-test/store", "re2:player/nobody", &m, why, sizeof why) == -1);
-    PjNode *cat = pj_load("pe-import-test/store/re2/catalog.json", why, sizeof why);
-    const PjNode *e = pj_get(cat, "re2:player/claire");
+    CHECK(pe_imp_catalog_model("pe-import-test/store", "test:player/nobody", &m, why, sizeof why) == -1);
+    PjNode *cat = pj_load("pe-import-test/store/test/catalog.json", why, sizeof why);
+    const PjNode *e = pj_get(cat, "test:player/one");
     /* both images hold the same bytes: one store entry, one source (the store is keyed by hash) */
-    CHECK(e && !strcmp(pj_str(pj_get(e, "name"), ""), "Claire") && pj_at(pj_get(e, "sources"), 0) &&
+    CHECK(e && !strcmp(pj_str(pj_get(e, "name"), ""), "One") && pj_at(pj_get(e, "sources"), 0) &&
           !pj_at(pj_get(e, "sources"), 1));
     pj_free(cat);
 
-    /* a new naming table: the next scan of the image files Claire under her new ID, and the old
+    /* a new naming table: the next scan of the image files the model under its new ID, and the old
      * one is gone from the catalog (no stale entry beside it) */
     uint32_t before = pe_imp_naming_hash();
-    CHECK(!pe_imp_set_naming("re2", "{\"player/pl01\": {\"id\": \"player/claire_b\", \"name\": \"Claire B\"}}"));
+    CHECK(!pe_imp_set_naming("test", k_naming_b));
     CHECK(pe_imp_naming_hash() != before);
 #ifdef _WIN32
     {   /* something (a virus scanner) holding the new catalog.json.tmp as it's swapped in: the old
-         * remove-then-rename deleted catalog.json, then couldn't rename, leaving no catalog ("re2:logic/
-         * 100-0 is not in the catalog"). The swap waits, then keeps the old catalog (the scan says it
+         * remove-then-rename deleted catalog.json, then couldn't rename, leaving no catalog (an asset
+         * "is not in the catalog"). The swap waits, then keeps the old catalog (the scan says it
          * couldn't save); the catalog must still be there */
-        FILE *t = fopen("pe-import-test/store/re2/catalog.json.tmp", "wb");
+        FILE *t = fopen("pe-import-test/store/test/catalog.json.tmp", "wb");
         if (t) fclose(t);
-        HANDLE h = CreateFileA("pe-import-test/store/re2/catalog.json.tmp", GENERIC_READ,
+        HANDLE h = CreateFileA("pe-import-test/store/test/catalog.json.tmp", GENERIC_READ,
                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         CHECK(h != INVALID_HANDLE_VALUE);
         (void)pe_imp_scan("pe-import-test/store", "pe-import-test/discs/Made Up.cue", NULL, &sc);
         if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-        cat = pj_load("pe-import-test/store/re2/catalog.json", why, sizeof why);
+        cat = pj_load("pe-import-test/store/test/catalog.json", why, sizeof why);
         CHECK(cat != NULL);
         pj_free(cat);
-        CHECK(!pe_imp_set_naming("re2", g_re2_naming));       /* and again with nothing holding it */
-        CHECK(!pe_imp_set_naming("re2", "{\"player/pl01\": {\"id\": \"player/claire_b\", \"name\": \"Claire B\"}}"));
+        CHECK(!pe_imp_set_naming("test", k_naming));          /* and again with nothing holding it */
+        CHECK(!pe_imp_set_naming("test", k_naming_b));
     }
 #endif
     CHECK(!pe_imp_scan("pe-import-test/store", "pe-import-test/discs/Made Up.cue", NULL, &sc));
-    cat = pj_load("pe-import-test/store/re2/catalog.json", why, sizeof why);
-    CHECK(cat && !pj_get(cat, "re2:player/claire") && pj_get(cat, "re2:player/claire_b") &&
-          !strcmp(pj_str(pj_get(pj_get(cat, "re2:player/claire_b"), "name"), ""), "Claire B"));
+    cat = pj_load("pe-import-test/store/test/catalog.json", why, sizeof why);
+    CHECK(cat && !pj_get(cat, "test:player/one") && pj_get(cat, "test:player/one_b") &&
+          !strcmp(pj_str(pj_get(pj_get(cat, "test:player/one_b"), "name"), ""), "One B"));
     pj_free(cat);
-    CHECK(!pe_imp_set_naming("re2", g_re2_naming) && pe_imp_naming_hash() == before);
+    CHECK(!pe_imp_set_naming("test", k_naming) && pe_imp_naming_hash() == before);
 
     /* disc IDs: a game that names one claims only a disc holding it (another game's disc can share
      * its file layout); the ID is part of the hash that makes old scans run again */
-    CHECK(pe_imp_add_disc_id("re2", "SLUS_007.48") == -1);               /* the game isn't added yet */
-    CHECK(!pe_imp_add_game("re2", "Resident Evil 2", "Resident Evil") && !pe_imp_add_disc_id("re2", "SLUS_007.48"));
+    CHECK(pe_imp_add_disc_id("test", "TEST_000.01") == -1);              /* the game isn't added yet */
+    CHECK(!pe_imp_add_game("test", "Made-up Game", "Made-up") && !pe_imp_add_disc_id("test", "TEST_000.01"));
     CHECK(pe_imp_naming_hash() != before);
     CHECK(pe_imp_scan("pe-import-test/store", "pe-import-test/discs/Made Up.cue", NULL, &sc) == -1);
     CHECK(strstr(sc.last_error, "no reader recognises") != NULL);
-    CHECK(!pe_imp_add_disc_id("re2", "PL1/*/PL01.PLD") && pe_imp_disc_id_count("re2") == 2);
-    CHECK(!pe_imp_scan("pe-import-test/store", "pe-import-test/discs/Made Up.cue", NULL, &sc) && !strcmp(sc.game, "re2"));
+    CHECK(!pe_imp_add_disc_id("test", "GAME/*/ONE.MDL") && pe_imp_disc_id_count("test") == 2);
+    CHECK(!pe_imp_scan("pe-import-test/store", "pe-import-test/discs/Made Up.cue", NULL, &sc) && !strcmp(sc.game, "test"));
 
     /* a broken image: folder records pointing past the end are refused, not followed */
-    iso[18 * 2048 + 2 * 34 + 2] = 0xff;                        /* PL1's LBA -> far away */
+    iso[18 * 2048 + 2 * 34 + 2] = 0xff;                        /* GAME's LBA -> far away */
     write_file("pe-import-test/discs/broken.iso", iso, isize);
     d = pe_imp_disc_open("pe-import-test/discs/broken.iso", why, sizeof why);
     CHECK(d == NULL);
     pe_imp_disc_close(d);
-    free(raw.b), free(iso), free(pld);
+    free(raw.b), free(iso);
 }
 
 /* to_yxz then rot_yxz gives the rotation back (to the 4096-step grid), gimbal lock included:
@@ -457,89 +451,6 @@ static void test_to_yxz(void) {
     CHECK(worst < 0.005);                              /* one grid step is 0.0015 rad */
 }
 
-static void test_real_disc(void) {
-    const char *cue = getenv("PE_TEST_RE2_DISC");
-    if (!cue || !*cue) { printf("PE_TEST_RE2_DISC not set: real-disc check skipped\n"); return; }
-    pe_imp_registry_reset();
-    pe_imp_add_reader(&g_re2_pld_ps1);
-    pe_imp_set_naming("re2", g_re2_naming);
-    CHECK(!pe_imp_add_reader(&g_re2_sound_ps1));
-    PeImpScan sc;
-    int rc = pe_imp_scan("pe-import-test/real-store", cue, NULL, &sc);
-    printf("real disc: game %s, %d files read, %d items, %d skipped, %d refused %s\n",
-           sc.game, sc.files_read, sc.items, sc.skipped, sc.refused, sc.last_error);
-    CHECK(!rc && !sc.refused && !strcmp(sc.game, "re2"));
-    PeImpModel m = {0};
-    char why[200];
-    if (!pe_imp_catalog_model("pe-import-test/real-store", "re2:player/claire", &m, why, sizeof why)) {
-        uint32_t faces = 0;
-        for (uint32_t p = 0; p < m.parts; p++) faces += m.part[p].tris + m.part[p].quads;
-        printf("Claire: %u bones, %u parts, %u faces, %ux%u image, %u palettes\n", m.bones, m.parts, faces, m.w, m.h, m.pal_rows);
-        /* as PR #4's Python reader (tools/re2-skin/re2_model.py) reads the same file */
-        CHECK(m.bones == 15 && m.parts == 19 && faces == 492 && m.w == 384 && m.h == 256 && m.pal_rows == 3);
-        CHECK(m.pos[5][0] == -25 && m.pos[5][1] == -1510 && m.pos[5][2] == 139);
-        if (m.parts > 4 && m.part[4].tris) {
-            const PeImpFace *f = &m.part[4].tri[0];
-            CHECK(f->v[0][0] == -103 && f->v[0][1] == 95 && f->v[0][2] == -53 && f->v[2][1] == -96);
-            CHECK(f->n[0][0] == -3512 && f->n[1][2] == 2911 && f->n[2][1] == -1811);
-            CHECK(f->uv[0][1] == 186 && f->uv[2][0] == 4 && f->uv[2][1] == 165 && f->clut == 30720 && f->page == 128);
-        } else {
-            CHECK(!"part 4 has a triangle");
-        }
-        pe_imp_model_free(&m);
-    } else {
-        CHECK(!"pe_imp_catalog_model(re2:player/claire) succeeded");
-    }
-    PeImpSound *clip;
-    CHECK(!pe_imp_catalog_sound("pe-import-test/real-store", "re2:sound/arms01/wave02", &clip, why, sizeof why));
-    CHECK(clip && clip->frames == 3640);
-    free(clip);
-}
-
-static void test_music_disc(void) {
-    const char *cue = getenv("PE_TEST_RE2_MUSIC_DISC");
-    if (!cue || !*cue) cue = getenv("PE_TEST_RE2_DISC");
-    if (!cue || !*cue) return;
-
-    char why[200];
-    PeImpDisc *disc = pe_imp_disc_open(cue, why, sizeof why);
-    CHECK(disc != NULL);
-    if (!disc) return;
-    int expected = 0;
-    for (int i = 0; i < pe_imp_disc_files(disc); ++i)
-        expected += pe_imp_match(g_re2_music_ps1.match, pe_imp_disc_name(disc, i));
-    int has_sub37 = pe_imp_disc_find(disc, "COMMON/SOUND/SUB_37.BGM") >= 0;
-    pe_imp_disc_close(disc);
-    CHECK(expected > 0);
-
-    const char *store = "pe-import-test/music-store";
-    pe_imp_registry_reset();
-    CHECK(!pe_imp_add_reader(&g_re2_music_ps1));
-    PeImpScan scan;
-    CHECK(!pe_imp_scan(store, cue, NULL, &scan));
-    printf("RE2 music: %d source files, %d refused%s%s\n", expected, scan.refused,
-           scan.refused ? ": " : "", scan.refused ? scan.last_error : "");
-    CHECK(!scan.refused && scan.items + scan.skipped == expected);
-
-    PeImpAsset *assets;
-    int count = pe_imp_catalog_assets(store, "re2", &assets);
-    CHECK(count == expected);
-    free(assets);
-
-    PeImpSong *song;
-    CHECK(!pe_imp_catalog_song(store, "re2:music/main00", &song, why, sizeof why));
-    CHECK(song && song->seq_size[0] == 1568 && !song->seq_size[1] &&
-          song->instrument_size == 4128 && song->sample_size == 114896);
-    free(song);
-
-    if (has_sub37) {
-        CHECK(!pe_imp_catalog_song(store, "re2:music/sub_37", &song, why, sizeof why));
-        CHECK(song && song->seq_size[0] == 1624 && song->seq_size[1] == 24 &&
-              song->instrument_size == 3104 && song->sample_size == 12016);
-        free(song);
-    }
-}
-
 /* Scan workers each open the disc's cue, all at once: every one must get the same files. */
 enum { OPEN_JOBS = 4000 };
 typedef struct { const char *cue; int files; uint8_t ok[OPEN_JOBS]; } OpenTest;
@@ -567,29 +478,29 @@ static void test_open_together(void) {                       /* after test_scan,
 }
 
 static void test_disc_backed(void) {
-    uint32_t psize;
-    uint8_t *pld = make_pld(&psize);
+    const uint8_t *file = k_model_file;
+    const uint32_t psize = sizeof k_model_file;
     size_t isize;
-    uint8_t *iso = make_iso(pld, psize, &isize);
+    uint8_t *iso = make_iso(file, psize, &isize);
     const char *disc_path = "pe-import-test/discs/on-demand.iso";
     const char *store = "pe-import-test/disc-backed-store";
     char sha[65], path[256], why[200] = "";
     FILE *f;
 
-    pe_imp_sha256_hex(pld, psize, sha);
+    pe_imp_sha256_hex(file, psize, sha);
     CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
     write_file(disc_path, iso, isize);
-    remove("pe-import-test/disc-backed-store/re2/catalog.json");
-    remove("pe-import-test/disc-backed-store/re2/discs.json");
-    remove("pe-import-test/disc-backed-store/re2/sources.json");
-    snprintf(path, sizeof path, "%s/re2/%s/0/model.bin", store, sha);
+    remove("pe-import-test/disc-backed-store/test/catalog.json");
+    remove("pe-import-test/disc-backed-store/test/discs.json");
+    remove("pe-import-test/disc-backed-store/test/sources.json");
+    snprintf(path, sizeof path, "%s/test/%s/0/model.bin", store, sha);
     remove(path);
 
     pe_imp_catalog_release();
     CHECK(pe_imp_disc_pool_count() == 0);
     pe_imp_registry_reset();
-    CHECK(!pe_imp_add_reader(&g_re2_pld_ps1));
-    CHECK(!pe_imp_set_naming("re2", g_re2_naming));
+    CHECK(!pe_imp_add_reader(&k_model_reader));
+    CHECK(!pe_imp_set_naming("test", k_naming));
 
     PeImpScan sc;
     CHECK(!pe_imp_scan(store, disc_path, NULL, &sc) && sc.items == 1 && !sc.refused);
@@ -598,19 +509,19 @@ static void test_disc_backed(void) {
     f = fopen(path, "rb");
     CHECK(f == NULL);
     if (f) fclose(f);
-    f = fopen("pe-import-test/disc-backed-store/re2/discs.json", "rb");
+    f = fopen("pe-import-test/disc-backed-store/test/discs.json", "rb");
     CHECK(f != NULL);
     if (f) fclose(f);
-    f = fopen("pe-import-test/disc-backed-store/re2/sources.json", "rb");
+    f = fopen("pe-import-test/disc-backed-store/test/sources.json", "rb");
     CHECK(f != NULL);
     if (f) fclose(f);
 
     /* On-demand load decodes directly from the pooled disc handle and reuses it across calls. */
     PeImpModel m;
-    CHECK(!pe_imp_catalog_model(store, "re2:player/claire", &m, why, sizeof why));
+    CHECK(!pe_imp_catalog_model(store, "test:player/one", &m, why, sizeof why));
     CHECK(m.bones == 3 && m.parts == 2 && pe_imp_disc_pool_count() == 1);
     pe_imp_model_free(&m);
-    CHECK(!pe_imp_catalog_model(store, "re2:player/claire", &m, why, sizeof why));
+    CHECK(!pe_imp_catalog_model(store, "test:player/one", &m, why, sizeof why));
     CHECK(m.bones == 3 && m.parts == 2 && pe_imp_disc_pool_count() == 1);
     pe_imp_model_free(&m);
 
@@ -619,32 +530,29 @@ static void test_disc_backed(void) {
     CHECK(pe_imp_disc_pool_count() == 0);
 
     /* Legacy extracted-store fallback: if discs.json is gone but <sha>/0/model.bin exists, load succeeds. */
-    CHECK(!re2_pld_parse(pld, psize, &m, why, sizeof why));
-    snprintf(path, sizeof path, "%s/re2/%s/0", store, sha);
+    made_up_model(&m);
+    snprintf(path, sizeof path, "%s/test/%s/0", store, sha);
     CHECK(!pe_imp_mkdirs(path));
     CHECK(!pe_imp_model_save(&m, path, why, sizeof why));
     pe_imp_model_free(&m);
-    remove("pe-import-test/disc-backed-store/re2/discs.json");
-    CHECK(!pe_imp_catalog_model(store, "re2:player/claire", &m, why, sizeof why));
+    remove("pe-import-test/disc-backed-store/test/discs.json");
+    CHECK(!pe_imp_catalog_model(store, "test:player/one", &m, why, sizeof why));
     CHECK(m.bones == 3 && m.parts == 2 && pe_imp_disc_pool_count() == 0);
     pe_imp_model_free(&m);
     pe_imp_catalog_release();
 
     free(iso);
-    free(pld);
 }
 
 int main(void) {
     test_basics();
-    test_pld();
+    test_model();
     test_scan();
     test_open_together();
     test_disc_backed();
     test_sound();
     test_shared_file();
     test_to_yxz();
-    test_real_disc();
-    test_music_disc();
-    if (!s_fail) printf("importer core and RE2 reader passed\n");
+    if (!s_fail) printf("importer core passed\n");
     return s_fail;
 }

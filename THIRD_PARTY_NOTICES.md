@@ -294,8 +294,9 @@ All rights reserved.
 
 ## Resident Evil formats (import)
 
-The importer (`mods/import`, `mods/pe_src_re1`, `mods/pe_src_re2`, `mods/pe_src_re3`) reads the
-player's own Resident Evil discs; its Parasite Eve side
+The importer (`mods/import`) was written against the player's own Resident Evil discs; its room
+types (`mods/import/world`) keep those layouts. The Resident Evil readers themselves now live in the
+Resident Evil add-on, outside this repository. Its Parasite Eve side
 (`mods/import/targets/pe1`, ported from the project's own MIT-licensed
 [psxrecomp-decomp-bridge](https://github.com/sirebacon/psxrecomp-decomp-bridge) `tools/pe_assets`)
 reads the player's Parasite Eve discs. No game data is included. These projects were used:

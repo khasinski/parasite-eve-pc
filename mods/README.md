@@ -9,7 +9,7 @@ cmake --build build-mods
 ```
 
 `PE_MOD_LIST` (CMake cache) picks the mods, by folder name. Default:
-`pe_qol;pe_rebalance;pe_economy;pe_rewards;pe_catalog;pe_shops;pe_collection;pe_wardrobe;pe_styles;pe_stacks;pe_warp;pe_quicksave;pe_cheats;pe_phone;pe_randomizer;pe_src_re1;pe_src_re2;pe_src_re3;pe_src_dc1;pe_import` (desktop builds add `pe_assets;pe_src_ff7;pe_src_glb;pe_lang;pe_fonts;pe_enemy_import`; add `pe_hello` for the example).
+`pe_qol;pe_rebalance;pe_economy;pe_rewards;pe_catalog;pe_shops;pe_collection;pe_wardrobe;pe_styles;pe_stacks;pe_warp;pe_quicksave;pe_cheats;pe_phone;pe_randomizer;pe_src_ff8;pe_import` (desktop builds add `pe_assets;pe_src_ff7;pe_src_glb;pe_lang;pe_fonts;pe_enemy_import`; add `pe_hello` for the example).
 
 Two switches, so a modded build is safe to hand out:
 - **Build**: `PE_MODS` off (the default) leaves no mod code in the game at all.
@@ -76,10 +76,7 @@ mods/
                        by default; docs/LOCALIZATION.md, tools in localization/)
   pe_hello/            example mod (not built by default)
   pe_import/           F1 > Import: models from the player's other PlayStation games, built into packs
-  pe_src_re1/          import source: Resident Evil, Director's Cut (its reader, naming table and rig)
-  pe_src_re2/          import source: Resident Evil 2 (its readers, naming table and rig)
-  pe_src_re3/          import source: Resident Evil 3 (its reader, naming table and rig)
-  pe_src_dc1/          import source: Dino Crisis (Regina's outfits; its reader, naming table and rig)
+                       (Resident Evil and Dino Crisis come as an add-on: khasinski/pe-mod-resident-evil)
   pe_src_glb/          import source: the player's own models, .glb (docs/CUSTOM_MODELS.md)
   import/model/        custom models: file readers, the neutral mesh, the person made from it; no game named
   import/core/         the importer core (disc images, store, catalog, PE formats); see Import below
@@ -259,7 +256,7 @@ where they read), 7 the weapon's MD2 mesh and 8 its picture. The weapon Model (8
 RE2's: MD2 object 0 replaces part 11 (BioRand leaves RE3 as a to-do; object 0's faces use the hand's
 palette and page and their UVs land in the pasted picture). Identical weapon files exist (PL00W02 = PL00W03), so the weapon
 readers key the store by path. Tests: `mod-re3-enemy` (archives, EMD, tones and a scan on made-up data; PE_TEST_RE3_PC = the RE3 PC folder adds EM34, E_34
-and every enemy model in the folder) and `mod-enemy-build` (builder on made-up data; with
+and every enemy model in the folder; now in the Resident Evil add-on, with these readers) and `mod-enemy-build` (builder on made-up data; with
 PE_TEST_RE3_PC nothing in the folder refused and Nemesis built from the store into
 `enemy-build-test/nemesis`).
 
@@ -903,9 +900,17 @@ its .bin, or .iso) in `<preferences>/import/discs/`, loose or one folder deep, o
 their own added with F1 > Import > Add a folder (the system's folder picker; kept one per line in
 `<preferences>/import/folders.txt`, which is edited by hand where there is no picker, as on PS5).
 
+**Resident Evil and Dino Crisis moved out.** Their readers (`pe_src_re1`, `pe_src_re2`,
+`pe_src_re3`, `pe_src_dc1`), the room preview (`pe_rooms`) and `tools/re2-skin` now live in the
+Resident Evil add-on (khasinski/pe-mod-resident-evil), loaded as a `.pemod`. The world types those
+readers fill (`import/world`: rooms, room logic, doors, items, movies, pictures) stay here, because
+add-ons emit them. The paragraphs below still describe those games' formats as they were found;
+a path into a `pe_src_re*` or `pe_src_dc1` folder, and the tests named with them (`mod-rdt`,
+`mod-mdec`, `test-mod-model-audit`), now mean the add-on's repository.
+
 **Automatic.** When the game starts, a worker thread (`pe_import_job.c`) reads new or changed disc
-images and builds everything the source games mark automatic (`pe_imp_add_auto`; RE1: Chris and Jill;
-RE2: Claire from disc 2, Leon from disc 1; RE3: Jill and Carlos; Dino Crisis: Regina) unless its pack already holds a build of the same source file by the
+images and builds everything the source games mark automatic (`pe_imp_add_auto`; the Resident Evil
+add-on marks Chris, Jill, Claire, Leon, Carlos and Regina) unless its pack already holds a build of the same source file by the
 same builder. Back on the main thread the Wardrobe adds the new costumes at once (the
 `wardrobe_packs` service, `pe_packs_add_new`: only new packs and characters; registered costumes
 stay put), with a message. F1 > Import > Automatic import says what's ready and which discs to add;
@@ -950,12 +955,11 @@ sequence (SEQ) on its bank (VAB) to 44.1 kHz stereo: programs and key-split tone
 ADSR envelope, pitch bend, volume, pan and expression, and the sequence's loop marks; reverb
 isn't modelled. Plain C, so the same renderer can prepare tracks offline for in-game use later;
 on PC the audio service (`play_song`, `stop_song`, `song_playing`) pulls it from an SDL stream.
-`mod-seq` tests it on made-up songs, on RE2's MAIN00 with `PE_TEST_RE2_DISC`
-(`PE_TEST_SEQ_WAV` writes what it rendered to a WAV file) and on RE1's 94 with
-`PE_TEST_RE1_DISC`. Streamed tracks play through `import/core/pe_imp_xa.c` (CD-XA ADPCM,
+`mod-seq` tests it on made-up songs and damaged banks; the Resident Evil add-on plays its games'
+songs through it in its own tests. Streamed tracks play through `import/core/pe_imp_xa.c` (CD-XA ADPCM,
 resampled to 44.1 kHz); readers set `xa` to get a file's audio sectors (`pe_imp_disc_xa`,
-raw `.bin` images only). `mod-xa` tests it on made-up sectors and on Dino Crisis's tracks with
-`PE_TEST_DC1_DISC` (`PE_TEST_XA_WAV`).
+raw `.bin` images only). Its test, `mod-xa` (made-up sectors, and Dino Crisis's tracks with
+`PE_TEST_DC1_DISC`), moved to the Resident Evil add-on with the Dino Crisis reader.
 
 **FF7 models (PC).** `pe_src_ff7` also reads Final Fantasy VII's people: battle models
 (`ENEMY6/*.LZS`, `ff7:battle/<name>`) and field models (`FIELD/*.BCX`, `ff7:field/<name>`;
@@ -1172,11 +1176,11 @@ from the PE discs the game has open (`g_CdImageVolumes`, CUE/BIN or CHD).
 - `pe_wardrobe/pe_skin_build.c` + `pe_skin_target.c`: the skins target, a port of tools/re2-skin
   (PR #4). Every file is byte for byte the Python's except texture.bin (our colour reduction) and
   angles at gimbal lock, where the Python read rounding noise (`pe_imp_to_yxz`).
-- Tests: `mod-import` (made-up disc images and models, broken files, the store; real disc with
-  `PE_TEST_RE2_DISC`), `mod-re1`, `mod-re3` and `mod-dc1` (made-up data each; the real people with
-  `PE_TEST_RE1_DISC`, `PE_TEST_RE3_DISC`, `PE_TEST_DC1_DISC`),
-  `mod-skin-build` and `mod-import-flow` (need `PE_TEST_DISC` and
-  `PE_TEST_RE2_DISC`; `PE_TEST_SKIN_REFERENCE` compares with tools/re2-skin's output).
+- Tests: `mod-import` (made-up disc images, a made-up model reader, broken files, the store,
+  naming, disc IDs, sound banks; no game's reader), `mod-ff7-model`, `mod-ff8`, `mod-glb` and
+  `mod-glb-costume` (each reader on made-up data, the real discs with `PE_TEST_FF7_DISC`,
+  `PE_TEST_FF8_DISC`, `PE_TEST_DISC`). The Resident Evil and Dino Crisis readers' tests, and the
+  end-to-end import on those discs, moved with them to the add-on.
 
 ## Collection (pe_collection) and Wardrobe (pe_wardrobe)
 
@@ -1302,8 +1306,7 @@ In pe_wardrobe/:
   the Wardrobe (the host never calls it by name). Recipe packs (Parasite Eve's own characters,
   shared as instructions) are listed as needing a build: the bridge's
   tools/pe_assets/pe_pack_build.py builds them from the player's disc into an assets pack here.
-  Models from other games are converted on the player's computer: `tools/re2-skin/` builds an
-  assets pack from a Resident Evil 2 PC player model (BioRand's `claire.re2/PL01.PLD`).
+  Models from other games are built in the game by F1 > Import (above), or by an add-on.
   Not yet: default-appearance replacement. `tests/pe_mod_packs_test.c` writes real zips and folders; the model fixture covers
   the preview reader and the shape check's refusals.
 - `pe_wardrobe_profile.c`: costumes owned and the one worn, by key, in pe_wardrobe.ini beside the

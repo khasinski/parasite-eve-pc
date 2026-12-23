@@ -1,8 +1,8 @@
 /* Skeleton recognition (mods/import/core/pe_imp_recognise.c).
  *
- * Without discs: a body on the canonical 15-bone tree the readers of RE1-3, Dino Crisis, FF7 and
- * FF8 build, standing as a person does; the rig made from what is recognised must be the six games'
- * hand-written rigs (all but each game's own fixes: hip_ring, hip_lift, bury_lids). The same body
+ * Without discs: a body on the canonical 15-bone tree the FF7 and FF8 readers (and the Resident Evil
+ * add-on's) build, standing as a person does; the rig made from what is recognised must be those
+ * games' hand-written rigs (all but each game's own fixes: hip_ring, hip_lift, bury_lids). The same body
  * with its bones numbered differently must give the same joints, and shapes that are not people
  * (lying down, no arms, one leg) must be refused with a reason.
  * With PE_TEST_DISC (Parasite Eve USA disc 1 .cue): Aya, in her idle pose, must be recognised as
@@ -16,10 +16,6 @@
 
 #include "pe_imp_recognise.h"
 #include "pe_imp_pe.h"
-#include "pe_src_re1.h"
-#include "pe_src_re2.h"
-#include "pe_src_re3.h"
-#include "pe_src_dc1.h"
 #include "pe_src_ff7.h"
 #include "pe_src_ff8.h"
 #include "adapters/pe1/pe1_npc_skin.h"
@@ -110,8 +106,8 @@ static void canonical(void) {
         if (j.bone[i] != want[i]) { fprintf(stderr, "  canonical %s: bone %d, want %d\n", k_joint[i], j.bone[i], want[i]); s_fail = 1; }
     CHECK(!pe_imp_rig_from_joints(&b, &j, "recognised", &rig, why, sizeof why));
     printf("the canonical tree's rig against the hand-written ones:\n");
-    const PeImpRig *hand[] = {&g_re1_human_rig, &g_re2_human_rig, &g_re3_human_rig, &g_dc1_human_rig, &g_ff7_human_rig, &g_ff8_human_rig};
-    for (int i = 0; i < 6; i++) {
+    const PeImpRig *hand[] = {&g_ff7_human_rig, &g_ff8_human_rig};
+    for (int i = 0; i < 2; i++) {
         rig.name = hand[i]->name;
         same_rig(&rig, hand[i]);
     }
@@ -133,7 +129,7 @@ static void canonical(void) {
         CHECK(j.bone[PE_JOINT_UPPER_ARM_L + k] == order[(l ? 12 : 9) + k] && j.bone[PE_JOINT_UPPER_ARM_R + k] == order[(l ? 9 : 12) + k]);
     }
 
-    /* turned a quarter turn about y (left-right along z, as RE2 is): still recognised cleanly */
+    /* turned a quarter turn about y (left-right along z, as some sources are): still recognised cleanly */
     body(&r, NULL, 0);
     for (int i = 0; i < 15; i++) { const double t = r.pos[i][0]; r.pos[i][0] = r.pos[i][2], r.pos[i][2] = t; }
     { const double t = r.lo[0]; r.lo[0] = r.lo[2], r.lo[2] = t; const double u = r.hi[0]; r.hi[0] = r.hi[2], r.hi[2] = u; }

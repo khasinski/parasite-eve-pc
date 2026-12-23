@@ -1,9 +1,8 @@
 /* The Wardrobe's weapons on view: an imported Model turned into a viewer model (pe_model_imp.h) on a
- * made-up model, then, with the player's discs, Parasite Eve's held gun and Resident Evil 2's
+ * made-up model, then, with the player's discs, Parasite Eve's held gun and the imported games'
  * weapons drawn the way the Wardrobe screen draws them. Each picture must show textured pixels.
- *   PE_TEST_DISC       Parasite Eve (USA) disc 1 .cue: the held gun
- *   PE_TEST_RE2_DISC   Resident Evil 2 (USA) .cue: every weapon listed, three drawn
- *   PE_TEST_RE1_DISC, PE_TEST_RE3_DISC, PE_TEST_FF7_DISC, PE_TEST_FF8_DISC   their weapons the same way
+ *   PE_TEST_DISC       Parasite Eve (USA) disc 1 .cue: the held gun, alone and through the list
+ *   PE_TEST_FF7_DISC, PE_TEST_FF8_DISC   every weapon listed and named, some drawn
  *   PE_TEST_DIR        optional: the pictures written there as .ppm, to look at
  * Without the discs only the made-up model is checked. No disc data is kept. */
 #include <stdint.h>
@@ -19,9 +18,6 @@
 #include "pe_model.h"
 #include "pe_model_imp.h"
 #include "pe_model_view.h"
-#include "pe_src_re1.h"
-#include "pe_src_re2.h"
-#include "pe_src_re3.h"
 #include "pe_src_ff7.h"
 #include "pe_src_ff8.h"
 #include "pe_wardrobe.h"
@@ -143,19 +139,11 @@ static void sources_test(void) {
     const uint32_t gun = PE_IMP_WEAPON_GUN, melee = PE_IMP_WEAPON_MELEE;
     PeImpWeaponInfo in;
     pe_imp_registry_reset();
-    CHECK(pe_imp_weapon_info("re2:weapon/pl00w02", &in));                /* nobody registered */
-    CHECK(!pe_imp_add_weapons(&g_re1_weapon_source) && !pe_imp_add_weapons(&g_re2_weapon_source) &&
-          !pe_imp_add_weapons(&g_re3_weapon_source) && !pe_imp_add_weapons(&g_ff8_weapon_source) &&
-          !pe_imp_add_weapons(&g_ff7_weapon_source));
-    CHECK(pe_imp_add_weapons(&g_re2_weapon_source) && pe_imp_add_weapons(NULL) && pe_imp_weapon_sources() == 5);
-    /* Resident Evil's hand and weapon are one part: to look at, not to hold */
-    CHECK(part_of("re2:weapon/pl00w02", gun | melee) == 11 && part_of("re3:weapon/pl08w02", gun | melee) == 11);
-    CHECK(part_of("re1:weapon/w02", gun | melee) == 14 && part_of("re1:weapon/w1b", gun | melee) == 14);
-    CHECK(!pe_imp_weapon_info("re2:weapon/pl00w02", &in) && !(in.traits & PE_IMP_WEAPON_GRIPPED));
-    CHECK(part_of("re2:weapon/pl00w00", 0) < 0 && part_of("re3:weapon/pl08w00", 0) < 0 &&
-          part_of("re1:weapon/w00", 0) < 0 && part_of("re1:weapon/w30", 0) < 0);   /* empty hands */
-    CHECK(part_of("re2:weapon/pl00w02/moves", 0) < 0 && part_of("re2:player/leon", 0) < 0 &&
-          part_of("dc1:weapon/x", 0) < 0 && part_of("weapon/w02", 0) < 0 && part_of(NULL, 0) < 0);
+    CHECK(pe_imp_weapon_info("ff8:weapon/revolver", &in));               /* nobody registered */
+    CHECK(!pe_imp_add_weapons(&g_ff8_weapon_source) && !pe_imp_add_weapons(&g_ff7_weapon_source));
+    CHECK(pe_imp_add_weapons(&g_ff8_weapon_source) && pe_imp_add_weapons(NULL) && pe_imp_weapon_sources() == 2);
+    CHECK(part_of("ff8:weapon/revolver/moves", 0) < 0 && part_of("dc1:weapon/x", 0) < 0 &&
+          part_of("weapon/w02", 0) < 0 && part_of(NULL, 0) < 0);
     CHECK(!pe_imp_weapon_info("ff8:weapon/revolver", &in) && in.uses == (gun | melee) && in.part == -1 &&
           in.traits == PE_IMP_WEAPON_GRIPPED && in.owner_height > 0);    /* a gunblade is both */
     CHECK(!pe_imp_weapon_info("ff8:weapon/exeter", &in) && in.uses == gun);
@@ -331,7 +319,7 @@ int main(void) {
     CHECK(pe_model_from_imp(&m, 5, &out, why, sizeof why) && strstr(why, "no part"));
     pe_imp_model_free(&m);
 
-    const char *pe1 = getenv("PE_TEST_DISC"), *re2 = getenv("PE_TEST_RE2_DISC");
+    const char *pe1 = getenv("PE_TEST_DISC");
     s_pe_disc = pe1 && *pe1 ? pe1 : NULL;
     if (s_pe_disc) {                                                     /* the gun Aya holds */
         PeRoomBlobs blobs;
@@ -344,52 +332,26 @@ int main(void) {
         pe_model_free(&out);
     } else printf("PE_TEST_DISC not set: the held gun skipped\n");
 
-    if (re2 && *re2) {                                                   /* imported weapons, as the screen lists them */
-        PeImpScan sc;
+    if (s_pe_disc) {                                                     /* the gun, through the list */
         pe_imp_registry_reset();
-        CHECK(!pe_imp_add_game("re2", "Resident Evil 2", "Resident Evil") && !pe_imp_add_weapons(&g_re2_weapon_source));
-        CHECK(!pe_imp_add_reader(&g_re2_weapons_ps1));
-        CHECK(!pe_imp_set_naming("re2", g_re2_naming));
-        CHECK(!pe_imp_scan(s_store, re2, NULL, &sc));
         pe_ward_weapons_refresh();
-        int first = -1, listed = 0;
-        for (int k = 0; k < pe_ward_weapons_count(); k++)
-            if (!strcmp(pe_ward_weapon_group(k), "Resident Evil 2")) { if (first < 0) first = k; listed++; }
-        printf("weapons listed: %d (Resident Evil 2: %d)\n", pe_ward_weapons_count(), listed);
+        CHECK(pe_ward_weapons_count() >= 1);
         CHECK(!strcmp(pe_ward_weapon_name(0), "Aya's gun") && !strcmp(pe_ward_weapon_group(0), "Parasite Eve"));
-        CHECK(listed >= 25 && first == 1);       /* disc 2: 32 files, empty hands left out */
-        for (int k = first; k < first + listed; k++)                     /* named "<weapon> (<who>)" */
-            CHECK(strchr(pe_ward_weapon_name(k), '(') && strncmp(pe_ward_weapon_name(k), "No weapon", 9));
-        CHECK(!strcmp(pe_ward_weapon_name(first), "Knife (Claire)"));
-        for (int k = first; k > 0 && k < first + 3; k++) {
-            PeModelSource src;
-            char name[64];
-            CHECK(pe_ward_weapon_source(k, &src) && src.kind == PE_MODEL_CALLBACK);
-            const PeModel *w = pe_model_load(&src);
-            CHECK(w != NULL);
-            if (!w) continue;
-            CHECK(pe_model_load(&src) == w);                             /* cached */
-            snprintf(name, sizeof name, "re2-%s", pe_ward_weapon_name(k));
-            p = draw(w, name, 3072);
-            CHECK(p.drawn > 100 && p.colours > 4);
-        }
-        PeModelSource gun;                                               /* the gun, through the list */
+        PeModelSource gun;
         CHECK(pe_ward_weapon_source(0, &gun));
         const int reads = s_gun_reads;
         const PeModel *g = pe_model_load(&gun);
-        CHECK(s_pe_disc ? g && g->faces == 34 : g == NULL);
+        CHECK(g && g->faces == 34);
         pe_ward_weapons_release();                                       /* the screen closed */
-        CHECK(pe_model_load(&gun) == g || !s_pe_disc);                   /* read again, same storage */
-        CHECK(!s_pe_disc || s_gun_reads == reads + 2);
+        CHECK(pe_model_load(&gun) == g);                                 /* read again, same storage */
+        CHECK(s_gun_reads == reads + 2);
         pe_ward_weapons_release();
         pe_model_release_all();
-    } else printf("PE_TEST_RE2_DISC not set: imported weapons skipped\n");
+    }
 
-    /* RE1, RE3, FF7 and FF8 the same way: every weapon listed and named, some drawn (PE_TEST_WEAPONS_ALL: all) */
+    /* FF7 and FF8: every weapon listed and named, some drawn (PE_TEST_WEAPONS_ALL: all) */
     static const struct { const char *env, *game, *group; const PeImpReader *reader; const char *naming;
                           const PeImpWeaponSource *source; int least; } k_more[] = {
-        {"PE_TEST_RE1_DISC", "re1", "Resident Evil", &g_re1_weapons_ps1, g_re1_naming, &g_re1_weapon_source, 10},
-        {"PE_TEST_RE3_DISC", "re3", "Resident Evil 3", &g_re3_weapons_ps1, g_re3_naming, &g_re3_weapon_source, 10},
         {"PE_TEST_FF7_DISC", "ff7", "Final Fantasy VII", &g_ff7_weapon_ps1, g_ff7_naming, &g_ff7_weapon_source, 7},
         {"PE_TEST_FF8_DISC", "ff8", "Final Fantasy VIII", &g_ff8_weapon_ps1, g_ff8_naming, &g_ff8_weapon_source, 32},
     };

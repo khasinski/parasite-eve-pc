@@ -866,7 +866,7 @@ const PeImpReader g_ff7_field_ps1 = {
     .version = 3, .produces = PE_IMP_MODEL, .match = "FIELD/*.BCX",
     .tags = "human player field", .companion = "FIELD/FIELD.TDB", .read_pair = read_field};
 
-/* The rig: RE2's fit (pe_src_re2_pld.c explains each line); FF7's meshes are whole at the waist.
+/* The rig: RE2's fit (the Resident Evil add-on's reader explains each line); FF7's meshes are whole at the waist.
  * The person's side is named by joint, as RE2's, never by a host's bones. */
 #define B(x) {PE_SEG_BONE, x, 0}
 #define MID(x, y) {PE_SEG_MID, x, y}
