@@ -4106,11 +4106,11 @@
     },
     {
       "path": "mods/host/pe_kit_host.c",
-      "sha256": "0447aed125df1ca0dfa20fb5fbd3b27922f680eb02e0d3bee1099fce0a43e20f"
+      "sha256": "1348031a1f3abc34d738f8c089ee3a0ccd557109841435ac525d600241dfee67"
     },
     {
       "path": "mods/host/pe_kit_host.h",
-      "sha256": "788d5f8b2bb82c1fd33f74ca8690dfbacf5e66eb1ff19904afadbc972e89d6b7"
+      "sha256": "8c66ec3f518beffd13a611603b280810595449ed9af9b0de057c757599395019"
     },
     {
       "path": "mods/host/pe_mod_menu.c",
@@ -4274,15 +4274,15 @@
     },
     {
       "path": "mods/host/ui/pe_ui.h",
-      "sha256": "a9d751f981d1aed9948089fbc4c4a5506b4ab06785b45ba28a18f7c21be6fdc8"
+      "sha256": "b7a37621191b8c6d4742c461df4ba92c07a893add1c427528c31fd446edf5a84"
     },
     {
       "path": "mods/host/ui/pe_ui_gpu.c",
-      "sha256": "79048e78b48e6b473fa3d92f6da4cf2c95ef2dcdac496869e087da9eaed9c4ac"
+      "sha256": "ad3489dbdbc743a23eeebc09a5c5db5d4f139529ce36aa77fae13e651f29d314"
     },
     {
       "path": "mods/host/ui/pe_ui_ps5_cpu.c",
-      "sha256": "c7cd84cb41bdeafc657c6579c664d618d925da37a231c94fbd339896fdc273fe"
+      "sha256": "b8496fed6c1931799f71facc3efdf5cf642a8f677f5bf0bc070d326290898a16"
     },
     {
       "path": "mods/host/ui/pe_ui_raster.c",

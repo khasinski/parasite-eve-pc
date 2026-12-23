@@ -94,6 +94,10 @@ static int native_pe1_kit(void) {
     draw->fill_rect(&surface, 0, 0, 8, 4, (PeColor){1, 0, 0, 1});
     draw->surface_finish(&surface);
     if (surface.pixels[0] != 255 || surface.pixels[3] != 255) return 1;
+    /* no window here, so a caption can't go up; it says so, as it does for a picture that isn't one */
+    if (draw->gpu_show_caption != pe_ui_gpu_show_caption || draw->gpu_show_caption(surface.pixels, 8, 4, 0) ||
+        draw->gpu_show_caption(NULL, 8, 4, 0) || draw->gpu_show_caption(surface.pixels, 0, 4, 0)) return 1;
+    draw->gpu_hide_caption();
     draw->surface_free(&surface);
     if (game->player() != (BattleEntity *)g_PlayerEntity) return 1;
     if (draw->accent != &pe_ui_accent || render->vsync != Psyz_VideoVSync || field->output_volume() > 100) return 1;
