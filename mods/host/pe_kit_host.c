@@ -8,6 +8,7 @@ static const PeDrawKit s_draw = {
     pe_ui_fill_rect, pe_ui_fill_round_rect, pe_ui_text_width, pe_ui_draw_text, pe_ui_gpu_ready, pe_ui_gpu_window_size,
     pe_ui_gpu_show, pe_ui_gpu_hide, pe_ui_gpu_show_hud, pe_ui_gpu_hide_hud,
     &pe_ui_panel, &pe_ui_border, &pe_ui_accent, &pe_ui_text, &pe_ui_muted,
+    pe_ui_gpu_show_caption, pe_ui_gpu_hide_caption,
 };
 static const PeGameKit s_game = {
     sizeof s_game, pe_player, pe_aya_core, pe_game_loaded, pe_save_loaded, pe_in_battle, pe_free_field, pe_base_item,

@@ -38,6 +38,9 @@ static SDL_GPUTexture *s_hud_texture;
 static SDL_GPUBuffer *s_hud_vertices;
 static int s_hud_w, s_hud_h, s_hud_visible;
 static float s_hud_aspect;
+static SDL_GPUTexture *s_caption_texture;
+static SDL_GPUBuffer *s_caption_vertices;
+static int s_caption_w, s_caption_h, s_caption_up, s_caption_visible;
 static PsyzOverlayInitCB_SDL3GPU s_prev_init;
 static PsyzOverlayRenderCB_SDL3GPU s_prev_render;
 static PsyzOverlayDestroyCB s_prev_destroy;
@@ -48,6 +51,8 @@ static void pe_release(void) {
         if (s_vertices) SDL_ReleaseGPUBuffer(s_device, s_vertices);
         if (s_hud_texture) SDL_ReleaseGPUTexture(s_device, s_hud_texture);
         if (s_hud_vertices) SDL_ReleaseGPUBuffer(s_device, s_hud_vertices);
+        if (s_caption_texture) SDL_ReleaseGPUTexture(s_device, s_caption_texture);
+        if (s_caption_vertices) SDL_ReleaseGPUBuffer(s_device, s_caption_vertices);
         if (s_sampler) SDL_ReleaseGPUSampler(s_device, s_sampler);
         if (s_pipeline) SDL_ReleaseGPUGraphicsPipeline(s_device, s_pipeline);
     }
@@ -59,6 +64,9 @@ static void pe_release(void) {
     s_hud_texture = NULL;
     s_hud_vertices = NULL;
     s_hud_visible = 0;
+    s_caption_texture = NULL;
+    s_caption_vertices = NULL;
+    s_caption_visible = 0;
 }
 
 static SDL_GPUShader *pe_shader(SDL_GPUShaderStage stage, const unsigned char *spv, size_t spv_size,
@@ -259,25 +267,41 @@ int pe_ui_gpu_show(const PeSurface *s, int x, int y, float dim) {
 
 void pe_ui_gpu_hide(void) { s_visible = 0; }
 
-int pe_ui_gpu_show_hud(const uint8_t *rgba, int w, int h, float aspect) {
+/* A whole picture into a layer's own texture, made again when its size changes. */
+static int pe_layer_picture(const uint8_t *rgba, int w, int h, SDL_GPUTexture **texture, SDL_GPUBuffer **vertices,
+                            int *have_w, int *have_h) {
     Vertex verts[6];
     if (!s_device || !s_window || !pe_pipeline()) return 0;
-    if (!s_hud_texture || s_hud_w != w || s_hud_h != h) {
-        if (s_hud_texture) SDL_ReleaseGPUTexture(s_device, s_hud_texture);
-        s_hud_texture = pe_texture(w, h);
-        s_hud_w = w;
-        s_hud_h = h;
-        if (!s_hud_texture) return 0;
+    if (!*texture || *have_w != w || *have_h != h) {
+        if (*texture) SDL_ReleaseGPUTexture(s_device, *texture);
+        *texture = pe_texture(w, h);
+        *have_w = w;
+        *have_h = h;
+        if (!*texture) return 0;
     }
-    if (!s_hud_vertices) {
+    if (!*vertices) {
         const SDL_GPUBufferCreateInfo info = {
             .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = sizeof verts
         };
-        s_hud_vertices = SDL_CreateGPUBuffer(s_device, &info);
-        if (!s_hud_vertices) return 0;
+        *vertices = SDL_CreateGPUBuffer(s_device, &info);
+        if (!*vertices) return 0;
     }
     pe_quad(verts, -1, 1, 1, -1, 0, 0, 1, 1, 1);
-    if (!pe_upload(rgba, w, h, s_hud_texture, s_hud_vertices, verts, sizeof verts)) return 0;
+    return pe_upload(rgba, w, h, *texture, *vertices, verts, sizeof verts);
+}
+
+int pe_ui_gpu_show_caption(const uint8_t *rgba, int w, int h, int up) {
+    s_caption_visible = 0;
+    if (!rgba || w <= 0 || h <= 0 || up < 0 ||
+        !pe_layer_picture(rgba, w, h, &s_caption_texture, &s_caption_vertices, &s_caption_w, &s_caption_h)) return 0;
+    s_caption_up = up;
+    s_caption_visible = 1;
+    return 1;
+}
+void pe_ui_gpu_hide_caption(void) { s_caption_visible = 0; }
+
+int pe_ui_gpu_show_hud(const uint8_t *rgba, int w, int h, float aspect) {
+    if (!pe_layer_picture(rgba, w, h, &s_hud_texture, &s_hud_vertices, &s_hud_w, &s_hud_h)) return 0;
     s_hud_aspect = aspect;
     s_hud_visible = 1;
     return 1;
@@ -327,6 +351,15 @@ static void pe_render(SDL_GPUCommandBuffer *cmd, SDL_GPURenderPass *pass) {
             SDL_SetGPUViewport(pass, &full);
             SDL_SetGPUScissor(pass, &scissor);
         }
+    }
+    if (s_caption_visible && s_caption_texture && s_caption_vertices && pe_ui_gpu_window_size(&w, &h) &&
+        s_caption_w <= w && s_caption_h <= h && s_caption_up <= h - s_caption_h) {
+        pe_draw_layer(cmd, pass, (SDL_Rect){(w - s_caption_w) / 2, h - s_caption_up - s_caption_h, s_caption_w, s_caption_h},
+                      s_caption_texture, s_caption_vertices, 6);
+        const SDL_GPUViewport full = {0, 0, (float)w, (float)h, 0, 1};
+        const SDL_Rect scissor = {0, 0, w, h};
+        SDL_SetGPUViewport(pass, &full);
+        SDL_SetGPUScissor(pass, &scissor);
     }
     if (s_prev_render) s_prev_render(cmd, pass);
     if (s_visible && s_pipeline && s_texture && s_vertices && s_win_w > 0 && s_win_h > 0)

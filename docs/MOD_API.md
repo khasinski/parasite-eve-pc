@@ -195,7 +195,7 @@ PE's own helpers come the same way, from six more services in `mods/host/pe_kit_
 
 | Service | Holds |
 | --- | --- |
-| `pe.draw` | PE's drawing (`ui/pe_ui.h`): surfaces, rectangles, text, showing a picture or a HUD over the game, and its colours |
+| `pe.draw` | PE's drawing (`ui/pe_ui.h`): surfaces, rectangles, text, showing a picture, a HUD or a caption over the game, and its colours |
 | `pe.game` | Aya's actor and stats, whether a game or a save is loaded, a battle or a free field is on, and the item table |
 | `pe.model` | Loading the game's models and their size |
 | `pe.extension` | A mod's sections in the save's companion store |

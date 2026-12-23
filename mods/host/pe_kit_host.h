@@ -47,6 +47,8 @@ typedef struct PeDrawKit {
     int (*gpu_show_hud)(const uint8_t *rgba, int w, int h, float aspect);
     void (*gpu_hide_hud)(void);
     const PeColor *panel, *border, *accent, *text, *muted;   /* PE's own colours (pe_ui_panel ...) */
+    int (*gpu_show_caption)(const uint8_t *rgba, int w, int h, int up);
+    void (*gpu_hide_caption)(void);
 } PeDrawKit;
 
 /* What's running (pe_game.h): Aya, the game's state, the item table. */
