@@ -2,7 +2,7 @@
 #define PE_KIT_HOST_H
 
 /* The host kit: PE's own helpers a mod built outside this repository (a native plugin) can't call by
- * name, in five tables beside the PE1 kit (pe_kit_pe1.h). Each field is the host's function as PE's
+ * name, in six tables beside the PE1 kit (pe_kit_pe1.h). Each field is the host's function as PE's
  * own mods call it; the types are the host's headers named below. Main thread only.
  *
  *     const PeDrawKit *draw = pe_service_get(PE_DRAW_KIT, PE_HOST_KIT_VERSION);
@@ -26,6 +26,7 @@
 #define PE_MODEL_KIT "pe.model"
 #define PE_EXTENSION_KIT "pe.extension"
 #define PE_MENU_KIT "pe.menu"
+#define PE_SDL_KIT "pe.sdl"
 
 /* PE's own drawing (ui/pe_ui.h): pictures drawn on the CPU, shown over the game in its window. */
 typedef struct PeDrawKit {
@@ -45,6 +46,7 @@ typedef struct PeDrawKit {
     void (*gpu_hide)(void);
     int (*gpu_show_hud)(const uint8_t *rgba, int w, int h, float aspect);
     void (*gpu_hide_hud)(void);
+    const PeColor *panel, *border, *accent, *text, *muted;   /* PE's own colours (pe_ui_panel ...) */
 } PeDrawKit;
 
 /* What's running (pe_game.h): Aya, the game's state, the item table. */
@@ -89,6 +91,15 @@ typedef struct PeMenuKit {
                                         PeMenuSet set);
     void (*panel_close)(void);
 } PeMenuKit;
+
+/* The game's own SDL, for a mod that calls SDL: one SDL in the game, not a second. SDL's own way to
+ * hand its functions to another copy of it: a plugin built against the same SDL headers keeps a jump
+ * table of SDL_dynapi_procs.h and has dynapi_entry fill it (SDL_DYNAPI_entry(SDL_DYNAPI_VERSION, table,
+ * sizeof table): 0 when filled). Desktops only, where native plugins load. */
+typedef struct PeSdlKit {
+    uint32_t struct_size;
+    int32_t (*dynapi_entry)(uint32_t api_version, void *table, uint32_t table_size);
+} PeSdlKit;
 
 void pe_kit_host_publish(void);
 

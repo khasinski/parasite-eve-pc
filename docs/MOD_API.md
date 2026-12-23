@@ -149,16 +149,17 @@ Each field is the game's own function, or the address of the game's own variable
 copies nothing and adds no logic. The types are the game's: include the `include/pe1` headers for
 them. Fields are only added at the end of a table; check `struct_size` before you use a later one.
 
-PE's own helpers come the same way, from five more services in `mods/host/pe_kit_host.h`, at version
+PE's own helpers come the same way, from six more services in `mods/host/pe_kit_host.h`, at version
 `PE_HOST_KIT_VERSION` (1):
 
 | Service | Holds |
 | --- | --- |
-| `pe.draw` | PE's drawing (`ui/pe_ui.h`): surfaces, rectangles, text, and showing a picture or a HUD over the game |
+| `pe.draw` | PE's drawing (`ui/pe_ui.h`): surfaces, rectangles, text, showing a picture or a HUD over the game, and its colours |
 | `pe.game` | Aya's actor and stats, whether a game or a save is loaded, a battle or a free field is on, and the item table |
 | `pe.model` | Loading the game's models and their size |
 | `pe.extension` | A mod's sections in the save's companion store |
 | `pe.menu` | The menu rows the plugin table lacks: live and dynamic choices, live numbers, and closing the panel |
+| `pe.sdl` | The game's own SDL, for a plugin that calls SDL: `SDL_DYNAPI_entry`, which fills the plugin's SDL jump table (desktops only) |
 
 Texture holds (`pe_tex_api.h`), the game's glyphs (`pe_gametext.h`) and byte reads
 (`import/core/pe_bytes.h`) are header-only and need no table.
