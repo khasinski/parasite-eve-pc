@@ -473,7 +473,8 @@ void Battle_Update(void) {
                     Inv_FindItemById(0x12);
                 }
             } else {
-                Battle_StepPostBattle();
+                if (g_BattleStepIndex != 0 || PE_HOOK(PE_HOOK_PLAYER_DEFEAT, NULL) <= 0)
+                    Battle_StepPostBattle();
             }
             status = g_ActiveActor;
             if (status->panelA_timer != 0) {

@@ -2610,7 +2610,7 @@
     },
     {
       "path": "include/pe1/boot.h",
-      "sha256": "bcb1a43e5666a44b96e473809bac51402be6327294afd2c0c2e083e3542d3184"
+      "sha256": "e2d11ec54165e28e6eb7320c51b11d3d5c30c768e6e5c777efd6d5293d9feb23"
     },
     {
       "path": "include/pe1/boot_disc_check.h",
@@ -3018,7 +3018,7 @@
     },
     {
       "path": "include/pe1/inventory.h",
-      "sha256": "037e2d6db3d511d6eaed0baadebe267ffbe1ddf83110c402a2373af8c4628c02"
+      "sha256": "e2b344346e2c5543eadb8cc0f64e29fc48d0bdbaa8b7184f148e99b9b7070086"
     },
     {
       "path": "include/pe1/inventory_queries.h",
@@ -3054,7 +3054,7 @@
     },
     {
       "path": "include/pe1/memcard.h",
-      "sha256": "674c553ee8a86ac092ec894bda6016a63c8443be9bfd9cb7f0d4bb20000e5633"
+      "sha256": "49dddff703d2b776fcfa5a4d23ba40e3ab474980bddf0749b643ab474c1ca04b"
     },
     {
       "path": "include/pe1/memcard_save_state.h",
@@ -3870,7 +3870,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "35217de78995bc9110c2f49e6118878ae48b1908e14b792194fbbe41f9599bda"
+      "sha256": "24d3cffb2bdb4d8695d4c2d690fe97ec8242da7a4da90c572b597065ca6cf922"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "5835a7db530af13f31c0bf5847ca582716c3e2ab22e46d0fa49b86532d7fcb08"
+      "sha256": "e1b1a94646555e12251d3146871f44a4d4deebce32fed9d94b43beb7bc42db9e"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4014,11 +4014,11 @@
     },
     {
       "path": "mods/host/pe_extension_store.c",
-      "sha256": "2108a472c2d54398625c6925699cebbbaded678367f930354ba0e8c1e94f58cd"
+      "sha256": "e418743c7be7f12166f072a9f0a4fe07857622c13c4df13e3aeee0f39d5117be"
     },
     {
       "path": "mods/host/pe_extension_store.h",
-      "sha256": "5c0ba6030a20ed4fea01ecd53dffbef53e01a9f57cabd21b8c8d0a52a4c82c2a"
+      "sha256": "9ed580aca62dac706078bdf5e98ea476d981175847844c5d494c60bb7329c074"
     },
     {
       "path": "mods/host/pe_file_io.h",
@@ -4090,11 +4090,19 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "08339e5dbf3b6506084283c5100795dd184d53a3eca6d5c2938252f52e1c8988"
+      "sha256": "703144ea8cd72773e2dda46c33534d4301bcc60bca8179242fbc3eb236fc2a07"
     },
     {
       "path": "mods/host/pe_mod_host.h",
       "sha256": "8c13de0e57a1e794b248513da8630236495a7ff87709702191a2b875106fe4b5"
+    },
+    {
+      "path": "mods/host/pe_imported_saves.c",
+      "sha256": "632ad12824ec784d2879ca95a513e3ec233811810d35afbd344d9608554ad1af"
+    },
+    {
+      "path": "mods/host/pe_imported_saves.h",
+      "sha256": "a38bfeef7a9bbec1162f2239c8ac5e4859d10f6dacded254eb89a3f1b3a4292b"
     },
     {
       "path": "mods/host/pe_plugin.h",
@@ -4630,7 +4638,7 @@
     },
     {
       "path": "src/main/battle/attack.c",
-      "sha256": "a4f27944524036846a77781e093280ac92a0e575f709fd612bb570ab7955fb60"
+      "sha256": "a3f432da17280f980a71910d03dbb2089465ca94289a43f6ba48ae938dbd48b9"
     },
     {
       "path": "src/main/boot/state_ui.h",
@@ -4638,11 +4646,11 @@
     },
     {
       "path": "src/main/item/actions.c",
-      "sha256": "c3b18be4e185382ef1f410e825c6628213c7bb3f7401eff7150392302fea5902"
+      "sha256": "b40ce144103029512a8e87fb32ac01538f4c10f4801914fcc6bcef7f6d70ca99"
     },
     {
       "path": "src/main/item/active_list.c",
-      "sha256": "9602f6694fba676135c17298edd6bead147d5f03b7210e0c3021484309c3d4c7"
+      "sha256": "f975623f3e502e1763ac90c992a130921b7c5cd3801fc9a9724afb5c8e62270b"
     },
     {
       "path": "src/main/item/armor_capacity.c",
@@ -4654,7 +4662,7 @@
     },
     {
       "path": "src/main/memcard/save_flow.c",
-      "sha256": "fbcf6f41b4c4af38338c9b254914995b66b7d6ec87095ead455d8d9da5aed67b"
+      "sha256": "b124aa256b6ad364ab509c9c79909bcdbc06535f29699ae9266ee6879b128265"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_build.h",
@@ -4894,7 +4902,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "e3c6003bb184e039b6d8181062b4d9ef43b9f090f839c7157f17ad378b9a8879"
+      "sha256": "cef9029ad1555e4bf8a3e9ed9ac5e04261bb33ebbe6175c5acee1d84559802a5"
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",

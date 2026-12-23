@@ -25,6 +25,7 @@
 #include "pe_present.h"
 #include "pe_preview_graphics.h"
 #include "pe_tex_host_pe1.h"
+void pe_imported_saves_install(void);   /* pe_imported_saves.h */
 #include "pe_registry.h"
 #include "pe_save.h"
 #include "pe_save_dispatch.h"
@@ -115,6 +116,7 @@ static void pe_host_start(const PeHookInit *init) {
     pe_service_publish("economy_shop",1,&g_pe_economy_shop_api,NULL);
     pe_service_publish("economy_policy",1,&g_pe_economy_policy_api,NULL);
     pe_tex_host_pe1_install();
+    pe_imported_saves_install();   /* pe_imported_saves.h: imported games' saves on PE's cards */
     s_save_committed_event = pe_event_id(PE_EVENT_SAVE_COMMITTED);
     pe_save_committed_listener = pe_announce_save_committed;
     pe_mod_core_start_mods(pe_plugins_mods(g_pe_mods));
@@ -238,6 +240,13 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_ENEMY_AI_DECISION] = "enemy ai decision",
         [PE_HOOK_TUNE_UP_COUNTS] = "tune-up counts",
         [PE_HOOK_SCRIPT_PAD] = "script pad",
+        [PE_HOOK_SAVE_INVENTORY] = "save inventory",
+        [PE_HOOK_TITLE_UI] = "title ui",
+        [PE_HOOK_PLAYER_DEFEAT] = "player defeat",
+        [PE_HOOK_WEAPON_FIRED] = "weapon fired",
+        [PE_HOOK_VRAM_UPLOAD] = "vram upload",
+        [PE_HOOK_BP_PRICE] = "bp price",
+        [PE_HOOK_AMMO_POOL] = "ammo pool",
     };
     return id >= 0 && id < PE_HOOK_COUNT && names[id] ? names[id] : "?";
 }

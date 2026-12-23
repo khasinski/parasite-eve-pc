@@ -102,6 +102,22 @@ int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_i
 Upstream game files only get single-line `PE_HOOK` calls, which compile to nothing without
 `PE_MODS`. Add a new hook only where a mod needs one.
 
+### Hooks for game mods
+
+A few hooks are for a mod that plays another game inside PE, or that changes how the game's own systems
+behave. None is tied to one game:
+
+| Hook | When | A handler may |
+| --- | --- | --- |
+| `PE_HOOK_TITLE_UI` | The title screen: before the opening movie, before the menu reads the pad, after it draws | Skip the movie, take the input, draw over the screen |
+| `PE_HOOK_TITLE_FRAME` | Each title frame | Ask for a `PeTitleRequest`: Continue, start an imported game (a new game without its opening movie), or open the card's load screen for one |
+| `PE_HOOK_SAVE_INVENTORY` | Just before and just after the game writes its card file (0, then 1) | Put its own inventory in place for the write, then take it back |
+| `PE_HOOK_PLAYER_DEFEAT` | Aya fell and nothing revived her | Hold the defeat back a frame (a positive result) |
+| `PE_HOOK_WEAPON_FIRED` | Aya's gun fired a live round | Read only |
+| `PE_HOOK_VRAM_UPLOAD` | An image goes to texture memory by a path other than `Asset_LoadTimImage` | Read only: see what the game overwrites |
+| `PE_HOOK_BP_PRICE` | A step on the Bonus Point screen | Change its price (100), or refuse it (0) |
+| `PE_HOOK_AMMO_POOL` | The game picks a weapon's ammo pool | Pick another of the nine pool records |
+
 ## Services and events
 
 ```c
@@ -131,7 +147,23 @@ headers.
 The host also publishes `content_registry`, `inventory_actions`, `equipment_effects`,
 `catalog_entries`, `economy_shop`, `economy_policy`, `profile_transactions` and `equipment_guard`,
 all described in `EXTENSION_APIS.md`.
-`texture_memory` is the host's too: see [Model textures](#model-textures).
+`texture_memory` is the host's too: see [Model textures](#model-textures). So is `imported_saves`: see
+[Imported games' saves](#imported-games-saves).
+
+### Imported games' saves
+
+A mod that plays another game keeps that game's progress in its own companion-file section, so the
+game's saves are ordinary PE card saves. The host's `imported_saves` service
+(`mods/host/pe_imported_saves.h`) lets the mod say which saves are its game's:
+
+- `add_provider` takes a game id and a `describe` function. PE calls it for each save as it reads a
+  card. It looks at the file, usually with `pe_extension_peek` for the game's section, and returns the
+  location text PE shows in that save's row, plus fields of the mod's own.
+- `select` picks the game. Then `open_load` and `open_save` open PE's card dialog as that game's
+  load or save dialog. On the title, return `PE_TITLE_LOAD_IMPORTED` from `PE_HOOK_TITLE_FRAME`
+  instead. That dialog loads only the game's saves and won't write over PE's own.
+- `dialog` and `set_art` are for a mod that draws the game's own save screen over the dialog.
+  `dialog` gives where the cursor is, and `set_art` hides the dialog's own boxes.
 
 Events let a mod announce something without knowing who listens. Existing events include
 `bestiary.unlock`, `wardrobe.worn` and `play.log`.
