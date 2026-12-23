@@ -13,6 +13,7 @@ typedef struct PeBattleActionPolicyApi { int (*partial_actions)(void); } PeBattl
  *   "keys"      v1  pe_qol      the key item pocket
  *   "stacks"    v1  pe_stacks   stack counts and stack-aware add/take for bag and crate
  *   "wardrobe"  v1  pe_wardrobe    costumes that can be worn now (for shops such as Wayne's)
+ *   "weapon_look" v1 pe_wardrobe   a played game's own weapon in Aya's hand, or none (weapon_look_api.h)
  *   "bestiary"  v1  pe_collection  register creatures, map enemies to them, unlock entries
  *   "costumes"  v1  pe_wardrobe    register costumes (the game's outfits or a mod's own models)
  *   "costume_rules" v1 pe_economy  whether costumes must be unlocked before they are worn
