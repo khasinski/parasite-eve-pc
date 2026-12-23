@@ -53,6 +53,7 @@
     if(argc==2 && !strcmp(argv[1],"--movie-audio-lock-order"))return original_movie_audio_lock_order()?0:1;
     if(argc==2 && !strcmp(argv[1],"--save-safety"))return native_save_safety();
     if(argc==2 && !strcmp(argv[1],"--enemy-control"))return native_enemy_control();
+    if(argc==2 && !strcmp(argv[1],"--enemy-battle"))return native_enemy_battle();
     if(argc==2 && !strcmp(argv[1],"--all-room-loads"))return original_all_room_loads();
     if(argc==2 && !strcmp(argv[1],"--widescreen-rooms"))return original_widescreen_rooms();
     if(argc==2 && !strcmp(argv[1],"--actor-distance")){
