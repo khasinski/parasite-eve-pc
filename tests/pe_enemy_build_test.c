@@ -120,9 +120,24 @@ static void test_control_data(void) {
     assert(!pe_enemy_build(&m, &a, &k_profile, NULL, 0, "test:enemy/test", &p, &info, why, sizeof why));
     assert(p.attack[0].hit == 2 && p.attack[0].move == 2);
     pe_enemy_pack_free(&p);
+    /* a clip added to a built pack: another move, in place, silent */
+    assert(!pe_enemy_build(&m, &a, &k_profile, NULL, 0, "test:enemy/test", &p, &info, why, sizeof why));
+    const int before = p.anims;
+    a.move[2].data[1 * 9 + 0] = 500, a.move[2].data[1 * 9 + 2] = -300, a.move[2].data[1 * 9 + 1] = -60;
+    const int busy = pe_enemy_add_clip(&p, &a, 2, "busy", why, sizeof why);
+    assert(busy == before && p.anims == before + 1 && pe_enemy_pack_anim(&p, "busy") == busy);
+    assert(p.anim[busy].frames == 4 && !p.anim[busy].travel);
+    for (int k = 0; k < 4; k++) assert(!p.anim[busy].event[k]);                   /* its sounds and hits dropped */
+    const int16_t *f1 = p.anim[busy].data + 1 * 9;
+    assert(f1[0] == p.anim[p.role[PE_ANIM_IDLE]].data[0] && f1[2] == p.anim[p.role[PE_ANIM_IDLE]].data[2] && f1[1] == -60);
+    assert(pe_enemy_add_clip(&p, &a, 1, "empty", why, sizeof why) == -1);          /* an empty move */
+    a.bones = 3;
+    assert(pe_enemy_add_clip(&p, &a, 2, "other", why, sizeof why) == -1 && strstr(why, "skeleton"));
+    a.bones = 2;
+    pe_enemy_pack_free(&p);
     pe_imp_model_free(&m);
     pe_imp_animation_free(&a);
-    printf("control data: travel, moves, scale and the hit window kept\n");
+    printf("control data: travel, moves, scale and the hit window kept; a clip added in place\n");
 }
 
 static void test_made_up(void) {
