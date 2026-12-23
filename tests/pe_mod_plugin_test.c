@@ -98,9 +98,14 @@ int main(int argc, char **argv) {
     PeHookInit init = {0, prefs};
     CHECK(pe_host_init(&init) == 0);
     snprintf(to, sizeof to, "%s/pe_mods.log", argv[2]);
-    size_t size = 0;
-    char *text = SDL_LoadFile(to, &size);
-    if (text) snprintf(s_log, sizeof s_log, "%s", text), SDL_free(text);
+    /* fopen, not SDL_LoadFile: the host still has the log open for writing, and on Windows SDL opens
+     * a file to read only if nobody may write it */
+    FILE *log = fopen(to, "rb");
+    if (log) {
+        const size_t n = fread(s_log, 1, sizeof s_log - 1, log);
+        s_log[n] = 0;
+        fclose(log);
+    }
     CHECK(s_native_row == 1);
     CHECK(pe_mod_active("test_builtin"));
 
