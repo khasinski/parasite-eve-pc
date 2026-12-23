@@ -530,7 +530,37 @@ static int add_row(Addon *a, const PjNode **at, PeImpEnemyProfile **enemy) {
     if (!strcmp(is, "enemy_body")) return pe_imp_set_enemy_body(game, kind, (PeImpEnemyBody)num(r, "body", -1));
     if (!strcmp(is, "enemy_moves")) {
         if (nums(pj_get(r, "moves"), v, 7) || !move_ok(v[0]) || !move_ok(v[1]) || !move_ok(v[2]) || !move_ok(v[3]) || v[4] < 0) return -1;
-        return pe_imp_set_enemy_move_hints(game, kind, (PeImpEnemyMoveHints){v[0], v[1], v[2], v[3], (unsigned)v[4], v[5], v[6]});
+        PeImpEnemyMoveHints h = {v[0], v[1], v[2], v[3], (unsigned)v[4], v[5], v[6]};
+        /* The rest, each optional (a missing one is none): "more" the further attacks, the flinches from
+         * behind and a second from the front, and the idle move + 1; "named" up to six clips by name and
+         * [move, use, from, to]; "bank" the moves' animation; "windows" [move, from, to] per attack;
+         * "touch" the attacks that land on touch. Moves never guessed: 0 and up. */
+        int m[3 * PE_IMP_ENEMY_ATTACKS];
+        const PjNode *more = pj_get(r, "more"), *named = pj_get(r, "named"), *bank = pj_get(r, "bank");
+        if (more) {
+            if (nums(more, m, 6)) return -1;
+            for (int i = 0; i < 6; i++) if (m[i] < 0 || m[i] > PE_IMP_ANIM_MOVES_MAX) return -1;
+            h.more_attacks[0] = m[0], h.more_attacks[1] = m[1], h.more_attacks[2] = m[2];
+            h.hurt_back = m[3], h.hurt_alt = m[4], h.idle_move_plus_one = (unsigned)m[5];
+        }
+        if (named) {
+            if (named->kind != PJ_ARRAY || named->count > PE_IMP_ENEMY_NAMED) return -1;
+            int i = 0;
+            for (const PjNode *e = named->child; e; e = e->next, i++) {
+                const char *name = str(e, "name");
+                if (!name || !*name || nums(pj_get(e, "clip"), m, 4) || m[0] < 0 || m[0] >= PE_IMP_ANIM_MOVES_MAX ||
+                    m[1] < PE_IMP_CLIP_UNSAID || m[1] > PE_IMP_CLIP_DEATH) return -1;
+                h.named[i].name = name, h.named[i].move = m[0], h.named[i].use = m[1], h.named[i].from = m[2], h.named[i].to = m[3];
+            }
+        }
+        if (bank && !(h.bank = pj_str(bank, NULL))) return -1;
+        if (pj_get(r, "windows")) {
+            if (nums(pj_get(r, "windows"), m, 3 * PE_IMP_ENEMY_ATTACKS)) return -1;
+            for (int i = 0; i < PE_IMP_ENEMY_ATTACKS; i++)
+                h.hit_window[i].move = m[3 * i], h.hit_window[i].from = m[3 * i + 1], h.hit_window[i].to = m[3 * i + 2];
+        }
+        if (pj_get(r, "touch") && nums(pj_get(r, "touch"), h.touch, PE_IMP_ENEMY_ATTACKS)) return -1;
+        return pe_imp_set_enemy_move_hints(game, kind, h);
     }
     if (!strcmp(is, "enemy_start")) {                /* one creature's poses follow one another */
         int count = 1;

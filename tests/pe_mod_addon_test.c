@@ -68,6 +68,13 @@ int main(void) {
     const PeImpEnemyStart *st = pe_imp_enemy_starts("mock:enemy/e5");
     assert(st && !strcmp(st[0].name, "lying") && st[1].wake_move == 6 && !st[2].name);
     assert(pe_imp_enemy_move_hints("mock:enemy/e5").attack == 1 && pe_imp_enemy_move_hints("mock:enemy/e5").attack_frames == 10);
+    assert(!pe_imp_enemy_move_hints("mock:enemy/e5").named[0].name && !pe_imp_enemy_move_hints("mock:enemy/e5").bank);
+    const PeImpEnemyMoveHints e6 = pe_imp_enemy_move_hints("mock:enemy/e6");   /* the rest of the hints */
+    assert(e6.die == 4 && e6.more_attacks[0] == 7 && e6.hurt_back == 9 && e6.hurt_alt == 8 && e6.idle_move_plus_one == 2);
+    assert(e6.named[0].name && !strcmp(e6.named[0].name, "leap") && e6.named[0].move == 11 && e6.named[0].use == PE_IMP_CLIP_BLOW &&
+           e6.named[0].from == 3 && e6.named[0].to == 5 && !e6.named[1].name);
+    assert(e6.hit_window[0].move == 1 && e6.hit_window[0].from == 4 && e6.hit_window[0].to == 6 && !e6.hit_window[1].to);
+    assert(e6.touch[0] == 3 && !e6.touch[1] && e6.bank && !strcmp(e6.bank, "sub0"));
 
     const PeImpReader *good = reader("good"), *odd = reader("odd"), *spin = reader("spin"), *wild = reader("wild");
     assert(good && odd && spin && wild && good->version == 1003);
