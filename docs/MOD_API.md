@@ -118,6 +118,13 @@ behave. None is tied to one game:
 | `PE_HOOK_BP_PRICE` | A step on the Bonus Point screen | Change its price (100), or refuse it (0) |
 | `PE_HOOK_AMMO_POOL` | The game picks a weapon's ammo pool | Pick another of the nine pool records |
 
+Two older hooks take more:
+
+- `PE_HOOK_ENEMY_DAMAGE` has `spread`: up to two more enemies the hit carries, each with its own HP
+  loss, applied before the aimed one's (a blast, a beam through a line of them).
+- `PE_HOOK_EQUIPMENT_GUARD` is also asked with kind 3, before an equipped bag slot is swapped with
+  the active list: a handler can keep a mod's weapon in place.
+
 ## Services and events
 
 ```c

@@ -253,6 +253,13 @@ typedef struct PeHookEnemyDamage {
     const void *source, *target;
     int *damage;
     int ordinary; /* excludes PE and native instant-kill status effects */
+    /* Appended: more enemies this one hit carries (an area hit), up to two, each losing `damage` HP
+     * (> 0) when the hit lands, before the aimed one. One already at 0 HP, the aimed one itself and
+     * one with no combat state are passed over. The hit's other effects stay on the aimed enemy. */
+    struct {
+        struct BattleEntity *target;
+        int damage;
+    } spread[2];
 } PeHookEnemyDamage;
 typedef struct PeHookTargetPreview {
     const void *object; /* RenderObjectEntity * of the selected target */
@@ -285,7 +292,8 @@ typedef struct PeHookSpellDone {
 } PeHookSpellDone;
 
 typedef struct PeHookEquipmentGuard {
-    int kind; /* 0 native value, 1 record, 2 Tools selections */
+    int kind; /* 0 native value, 1 record, 2 Tools selections, 3 an equipped bag slot's item about to be
+               * swapped with one from the active list (`value`: the bag's item) */
     int value;
     const struct ItemDataRecord *record;
     unsigned selection;
