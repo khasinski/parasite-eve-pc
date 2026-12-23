@@ -166,6 +166,26 @@ static int anim_in(PeEnemyPack *p, const PeImpAnimation *a, const char *name, in
     return 0;
 }
 
+int pe_enemy_add_clip(PeEnemyPack *p, const PeImpAnimation *moves, unsigned move, const char *name, char *why,
+                      size_t n) {
+    if (moves->bones != (unsigned)p->bones)
+        return fail(why, n, "the moves are for another skeleton (%s%ld bones)", "", (long)moves->bones);
+    if (move > 0x7FFFFFFF || anim_in(p, moves, name, (int)move, NULL, why, n)) return -1;
+    PeEnemyAnim *anim = &p->anim[p->anims - 1];
+    const int idle = p->role[PE_ANIM_IDLE];
+    const int16_t *rest = idle >= 0 && p->anim[idle].frames ? p->anim[idle].data : NULL;
+    const size_t words = 3 + 3 * (size_t)p->bones;
+    for (int i = 0; i < anim->frames; i++) {
+        int16_t *frame = anim->data + i * words;
+        frame[0] = rest ? rest[0] : 0;   /* the source's place in its room is not the battle's */
+        frame[2] = rest ? rest[2] : 0;
+        anim->event[i] = 0;
+    }
+    free(anim->travel);
+    anim->travel = NULL;
+    return p->anims - 1;
+}
+
 /* floor to the top of the head in the idle pose (source units, y down) */
 static int height_of(const PeEnemyPack *p, int idle, int16_t (*pose)[3]) {
     if (pe_enemy_pose(p, idle, 0, pose)) return 0;

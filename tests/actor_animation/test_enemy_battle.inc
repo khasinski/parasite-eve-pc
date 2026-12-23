@@ -1,12 +1,12 @@
 /* --enemy-battle: a mod decides who fights a battle of imported enemies ("enemy_battle",
  * mods/pe_enemy_import/pe_enemy_battle_api.h). Its roster of two, with slots and places, opens the
- * battle; one walks at its slot's pace; a third joins; the list says where each is and whether it
- * stands; its stats are set; the game's targets go in the mod's order and the player's pick is kept;
+ * battle; a clip is refused where it can't be added; one walks at its slot's pace; joiners fill the
+ * game's seven enemy places; the list says where each is and whether it stands; its stats are set; the game's targets go in the mod's order and the player's pick is kept;
  * the roster's beaten enemy is told apart from the joiner. Needs test_enemy_control.inc's pack. */
 #ifdef PE_MODS
 #include "../mods/pe_enemy_import/pe_enemy_battle_api.h"
 
-static int eb_slot_seen[PE_ENEMY_BATTLE_FOES] = {-2, -2, -2};
+static int eb_slot_seen[PE_ENEMY_BATTLE_FOES];
 static int eb_claim(void *user, int foe, const PeEnemyPack *pack) { (void)user, (void)foe, (void)pack; return 1; }
 static int eb_think(void *user, int foe, const PeEnemyFoeView *v) {
     (void)user;
@@ -47,7 +47,7 @@ static int native_enemy_battle(void) {
     const PeEnemyControlApi *ctl = pe_service_get(PE_ENEMY_CONTROL, PE_ENEMY_CONTROL_VERSION);
     if (!bt || bt->struct_size != sizeof *bt || !ctl || ctl->add_controller(&k_eb_watcher)) EB_FAIL("no service");
 
-    static FieldActor actors[6], aya;
+    static FieldActor actors[10], aya;
     static Combatant ayc;
     static BattleAttributes attributes;
     FieldActor *saved_free = g_EntityFreeListHead, *saved_live = g_FieldActorListHead, *saved_player = g_PlayerEntity;
@@ -55,7 +55,8 @@ static int native_enemy_battle(void) {
     CollisionDatabase *saved_collision = g_CollisionDb;
     g_CollisionDb = &no_floors;
     memset(actors, 0, sizeof actors);
-    for (int i = 0; i < 5; i++) actors[i].next = &actors[i + 1];
+    for (int i = 0; i < 9; i++) actors[i].next = &actors[i + 1];
+    for (int i = 0; i < PE_ENEMY_BATTLE_FOES; i++) eb_slot_seen[i] = -2;
     memset(&aya, 0, sizeof aya);
     memset(&ayc, 0, sizeof ayc);
     ayc.curHP = 100, ayc.maxHP = 120, ayc.attributes = &attributes;
@@ -77,17 +78,23 @@ static int native_enemy_battle(void) {
     if (bt->add("tester", 4, 1, 2000, 0, 0) != 0 || bt->add("tester", 9, 1, 0, -2000, 0) != 1) EB_FAIL("add");
     if (bt->set_pace(4, 12.5) || bt->set_pace(32, 1) != -1 || bt->set_pace(-1, 1) != -1 || bt->set_pace(4, -1) != -1)
         EB_FAIL("set_pace");
+    /* (a clip from the import store: none here; pe_enemy_build_test covers the clip itself) */
+    if (bt->add_clip(2, "test:enemy/tester/moves", 0, "busy") != -1 || bt->add_clip(-1, "test:enemy/tester/moves", 0, "busy") != -1 ||
+        bt->add_clip(0, "test:enemy/missing/moves", 0, "busy") != -1 || bt->add_clip(0, "", 0, "busy") != -1 ||
+        bt->add_clip(0, "test:enemy/tester/moves", 0, "") != -1)
+        EB_FAIL("add_clip refusals");
 
     for (int i = 0; i < 12 && !eb_actor(1); i++) PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);
     FieldActor *a0 = eb_actor(0), *a1 = eb_actor(1);
     if (!a0 || !a1 || !bt->active()) EB_FAIL("the roster didn't join");
     if (bt->begin_roster(1) != -1 || bt->add("tester", 1, 0, 0, 0, 0) != -1) EB_FAIL("a roster changed during the battle");
+    if (bt->add_clip(0, "test:enemy/tester/moves", 0, "busy") != -1) EB_FAIL("a clip added during the battle");
     /* the actor list has the newest first: find each by where it stands */
     if (a0->pos_x < a1->pos_x) { FieldActor *t = a0; a0 = a1; a1 = t; }
     if (abs(a0->pos_x - (3000 << 16)) > 2 || abs(a0->pos_z - (-500 << 16)) > 2) EB_FAIL("roster 0 isn't where it was put");
     if (abs(a1->pos_x - (1000 << 16)) > 2 || abs(a1->pos_z - (-2500 << 16)) > 2) EB_FAIL("roster 1 isn't where it was put");
 
-    PeEnemyBattleFoe foes[4];
+    PeEnemyBattleFoe foes[PE_ENEMY_BATTLE_FOES + 1];
     if (bt->foes(foes, 4) != 2 || foes[0].foe != 0 || foes[0].slot != 4 || foes[1].slot != 9 || foes[0].alive != 1 ||
         foes[1].alive != 1 || fabs(foes[0].x - 3000) > 0.01 || fabs(foes[1].z + 2500) > 0.01 || foes[0].winding_up)
         EB_FAIL("foes");
@@ -111,8 +118,12 @@ static int native_enemy_battle(void) {
     for (FieldActor *a = g_FieldActorListHead; a; a = a->next)
         if (a->type_id == 0xEE && a != a0 && a != a1) a2 = a;
     if (!a2 || abs(a2->pos_z - (1000 << 16)) > 2) EB_FAIL("the joiner isn't where it was put");
-    if (bt->join("tester", 13, 0, 0) != -1) EB_FAIL("a fourth joined");
     if (bt->foes(foes, 4) != 3 || foes[2].slot != 12 || foes[2].alive != 1) EB_FAIL("foes with the joiner");
+    for (int slot = 13; slot < 13 + PE_ENEMY_BATTLE_FOES - 3; slot++)   /* the game's seven places fill */
+        if (bt->join("tester", slot, 1000 + 300 * (slot - 12), 1000) != slot - 10) EB_FAIL("a joiner up to seven");
+    if (bt->join("tester", 20, 0, 0) != -1) EB_FAIL("an eighth joined");
+    if (bt->foes(foes, PE_ENEMY_BATTLE_FOES + 1) != PE_ENEMY_BATTLE_FOES || foes[6].slot != 16 || foes[6].alive != 1)
+        EB_FAIL("foes with seven");
 
     /* the game's targets in the mod's order */
     memset(g_BattleTargetList, 0, sizeof g_BattleTargetList);
@@ -141,7 +152,8 @@ static int native_enemy_battle(void) {
     ((EnemyCombatant *)a2->state)->hpAlive = 0;
     PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);
     if (bt->defeated() != 2u) EB_FAIL("defeated");
-    if (bt->foes(foes, 4) != 3 || foes[0].alive != 1 || foes[1].alive != -2 || foes[2].alive != -2) EB_FAIL("foes beaten");
+    if (bt->foes(foes, 4) != 4 || foes[0].alive != 1 || foes[1].alive != -2 || foes[2].alive != -2 || foes[3].alive != 1)
+        EB_FAIL("foes beaten");
     if (bt->set_stats(1, 50, 1) != -1) EB_FAIL("stats for a beaten enemy");
 
     g_EntityFreeListHead = saved_free, g_FieldActorListHead = saved_live, g_PlayerEntity = saved_player;

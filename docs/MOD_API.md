@@ -277,14 +277,17 @@ with the `enemy_control` service (`mods/pe_enemy_import/pe_enemy_control.h`). Li
 - **`claim`** is asked as each imported enemy joins a battle, and again at each new form. Return 1
   to take it. Controllers are asked in the order they were added, and the first that says yes gets
   the enemy.
-- **`think`** runs every battle frame while the enemy lives and the battle's time runs. Its view
+- **`think`** runs every battle frame while the enemy lives and the battle's time runs (and, after
+  `think_after_aya`, on once Aya is down, for a finishing move). Its view
   has the enemy's clip and frame, place, facing, HP, the HP it lost since the last think, whether
   its time bar is full, and where Aya is and her HP. Return `PE_CONTROL_DONE` when you've acted, or
   `PE_CONTROL_OWN` to let PE's rules run that frame.
 - **Actions**, during think only: `play` a clip, `set_frame`, `move` (the game's wall checks
   apply), `face`, `set_lift`, `bone_point` (where a body part reaches), `spend_turn`, `hold` her in
   front of it, `sound`, and `strike`. A strike lands through the game's enemy-hit path, for the
-  game's damage or an exact HP loss, with an optional floor she's left at if she lives.
+  game's damage or an exact HP loss, with an optional floor she's left at if she lives. It can end
+  itself: `leave` (gone, unbeaten, no EXP: a part that goes with its body) or `defeat` (beaten now).
+  `set_death` picks the clip its death plays, and works at any time, so a damage hook can choose it.
 - **`release`** is called when the enemy dies, changes form, or the battle ends.
 
 PE still advances the clip, plays its sounds, keeps the game's targets on the enemy, and runs its
@@ -293,13 +296,15 @@ death and next form.
 A mod that brings its own fights (the enemies of a room it shows, one that comes in mid-fight) sets
 who fights with `enemy_battle` (`mods/pe_enemy_import/pe_enemy_battle_api.h`):
 
-- **Before the battle**, `begin_roster`, then `add` each enemy (up to 3): its pack, a slot number of
-  the mod's own for it (0 to 31, such as its room's enemy slot), and where it starts beside Aya.
+- **Before the battle**, `begin_roster`, then `add` each enemy (up to 7, the game's enemy places):
+  its pack, a slot number of the mod's own for it (0 to 31, such as its room's enemy slot), and
+  where it starts beside Aya.
   `set_pace` gives a slot its own walking pace. The room's next battle has these enemies in place of
-  the Fights page's pick. With no room battle, `start_here`, then `here_step` each field frame, runs
+  the Fights page's pick. `add_clip` gives one's pack a move from the import store as a clip of its
+  own, played in place (one it was busy at in its room). With no room battle, `start_here`, then `here_step` each field frame, runs
   the game's battle entry where she stands; the room's own actors aren't drawn while it lasts.
 - **During it**, `join` brings one more in, `foes` lists them with their slots and places and whether
-  each stands, `set_stats` sets one's HP and EXP, `order_targets` puts the game's target list in the
+  each stands, is dying, is beaten and gone, or left unbeaten, `set_stats` sets one's HP and EXP, `order_targets` puts the game's target list in the
   mod's order (keeping the player's pick), and `chosen_target` is where the pick stands.
 - **After it**, `defeated` says which of the roster were beaten.
 
