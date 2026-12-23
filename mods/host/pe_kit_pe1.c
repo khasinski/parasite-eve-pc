@@ -1,6 +1,7 @@
 /* The PE1 kit (pe_kit_pe1.h): the game's own functions and variables, in six tables. No logic of its
  * own but the equipped weapon's lookup. */
 #include "pe_kit_pe1.h"
+#include "pe_kit_host.h"
 
 #include "pe_mod_api.h"
 #include "pe1/akao/spu_voice.h"
@@ -84,4 +85,5 @@ void pe_kit_pe1_publish(void) {
     pe_service_publish(PE1_INVENTORY_KIT, PE1_KIT_VERSION, &s_inventory, NULL);
     pe_service_publish(PE1_BATTLE_KIT, PE1_KIT_VERSION, &s_battle, NULL);
     pe_service_publish(PE1_STATS_KIT, PE1_KIT_VERSION, &s_stats, NULL);
+    pe_kit_host_publish();   /* pe_kit_host.h: PE's own helpers, beside the game's */
 }

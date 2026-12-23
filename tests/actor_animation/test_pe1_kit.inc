@@ -7,6 +7,7 @@
 #include "pe1/inventory_slots.h"
 #ifdef PE_MODS
 #include "../mods/host/pe_kit_pe1.h"
+#include "../mods/host/pe_kit_host.h"
 #endif
 
 static int native_pe1_kit(void) {
@@ -66,7 +67,32 @@ static int native_pe1_kit(void) {
     field->set_music_muted(0);
     if (!(g_AkaoVoiceStateTable[0].update_flags & AKAO_VOICE_PARAM_VOLUME)) return 1;
 
-    puts("pe1 kit: six services hand out the game's own state and functions; extra slots and music mute work");
+
+    /* The host kit: PE's own helpers, the functions themselves. */
+    const PeDrawKit *draw = pe_service_get(PE_DRAW_KIT, PE_HOST_KIT_VERSION);
+    const PeGameKit *game = pe_service_get(PE_GAME_KIT, PE_HOST_KIT_VERSION);
+    const PeModelKit *model = pe_service_get(PE_MODEL_KIT, PE_HOST_KIT_VERSION);
+    const PeExtensionKit *extension = pe_service_get(PE_EXTENSION_KIT, PE_HOST_KIT_VERSION);
+    const PeMenuKit *menu = pe_service_get(PE_MENU_KIT, PE_HOST_KIT_VERSION);
+    if (!draw || !game || !model || !extension || !menu) { fputs("pe1 kit: a host service is missing\n", stderr); return 1; }
+    if (draw->struct_size != sizeof *draw || game->struct_size != sizeof *game || model->struct_size != sizeof *model ||
+        extension->struct_size != sizeof *extension || menu->struct_size != sizeof *menu) return 1;
+    if (draw->draw_text != pe_ui_draw_text || draw->gpu_show != pe_ui_gpu_show || draw->gpu_hide_hud != pe_ui_gpu_hide_hud)
+        return 1;
+    if (game->player != pe_player || game->in_battle != pe_in_battle || game->base_item != pe_base_item) return 1;
+    if (model->load != pe_model_load || model->fit != pe_model_fit) return 1;
+    if (extension->register_section != pe_extension_register || extension->enable != pe_extension_enable) return 1;
+    if (menu->register_dynamic_choice != pe_menu_register_dynamic_choice || menu->panel_close != pe_mod_panel_close)
+        return 1;
+    /* and they work through the table: a surface drawn on, Aya's actor */
+    PeSurface surface = {0};
+    if (!draw->surface_begin(&surface, 8, 4) || !surface.pixels) return 1;
+    draw->fill_rect(&surface, 0, 0, 8, 4, (PeColor){1, 0, 0, 1});
+    draw->surface_finish(&surface);
+    if (surface.pixels[0] != 255 || surface.pixels[3] != 255) return 1;
+    draw->surface_free(&surface);
+    if (game->player() != (BattleEntity *)g_PlayerEntity) return 1;
+    puts("pe1 kit: six services hand out the game's own state and functions, five more PE's own helpers; extra slots and music mute work");
     return 0;
 #endif
 }
