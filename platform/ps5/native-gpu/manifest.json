@@ -4270,7 +4270,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "10e3ea7814a864269b2b0faeff2385a9bdb0251272720af2b398b2e8625c9137"
+      "sha256": "b4bb2c50fafe844c18c6a581db30d45d11150e625ca612696e942bae02c11af7"
     },
     {
       "path": "mods/host/pe_shared_services.h",
