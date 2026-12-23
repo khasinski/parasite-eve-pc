@@ -129,7 +129,8 @@ headers.
 The host also publishes `content_registry`, `inventory_actions`, `equipment_effects`,
 `catalog_entries`, `economy_shop`, `economy_policy`, `profile_transactions` and `equipment_guard`,
 all described in `EXTENSION_APIS.md`.
-`texture_memory` is the host's too: see [Model textures](#model-textures).
+`texture_memory` is the host's too: see [Model textures](#model-textures). `pe_enemy_import` publishes
+`enemy_control`: see [Imported enemies' fights](#imported-enemies-fights).
 
 Events let a mod announce something without knowing who listens. Existing events include
 `bestiary.unlock`, `wardrobe.worn` and `play.log`.
@@ -190,6 +191,35 @@ face->clut = pe_tex_face_clut(&s_skin.at, 0, 0);              /* palette row 0 *
 - Call it from the main thread. The pixels are copied, so you can free yours after the call.
 
 `PE_HOOK_SCENE_END` marks the end of a room, between its last frame and the next room's load.
+
+### Imported enemies' fights
+
+An imported enemy (Enemy import) fights by PE's own rules: it turns to Aya, walks up and attacks in
+turn when its time bar is full. A mod that knows how the enemy fought in its own game can take over
+with the `enemy_control` service (`mods/pe_enemy_import/pe_enemy_control.h`). List
+`pe_enemy_import` in your mod's requires and add a controller in init:
+
+- **`claim`** is asked as each imported enemy joins a battle, and again at each new form. Return 1
+  to take it. Controllers are asked in the order they were added, and the first that says yes gets
+  the enemy.
+- **`think`** runs every battle frame while the enemy lives and the battle's time runs. Its view
+  has the enemy's clip and frame, place, facing, HP, the HP it lost since the last think, whether
+  its time bar is full, and where Aya is and her HP. Return `PE_CONTROL_DONE` when you've acted, or
+  `PE_CONTROL_OWN` to let PE's rules run that frame.
+- **Actions**, during think only: `play` a clip, `set_frame`, `move` (the game's wall checks
+  apply), `face`, `set_lift`, `bone_point` (where a body part reaches), `spend_turn`, `hold` her in
+  front of it, `sound`, and `strike`. A strike lands through the game's enemy-hit path, for the
+  game's damage or an exact HP loss, with an optional floor she's left at if she lives.
+- **`release`** is called when the enemy dies, changes form, or the battle ends.
+
+PE still advances the clip, plays its sounds, keeps the game's targets on the enemy, and runs its
+death and next form.
+
+A pack keeps what a controller needs. Version 3 clips carry the body's travel per frame, and each
+attack records the source move it was made from (`move`). `source_scale` turns source units into
+the pack's. An importer's move hints (`pe_imp_enemy.h`) can add the source's further attacks, side
+flinches and named clips (a leap, a grab), a hit window per move, and the animation bank its moves
+are in.
 
 ### Imported sound previews
 
