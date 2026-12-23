@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "2481f6e34e41d0f1089c4e847115b0336b689522ea077cd33be55c9b45b1ca4c"
+      "sha256": "e3bb2a3ad74b28de6c50300a3d11d5d67571772b547e4ab29334ab47e56994b7"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4238,7 +4238,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "fea563a26b452ff61bd7af5d3b0f824ffd61a9e87ad48759ed9dd87a27c48479"
+      "sha256": "c926c883e64ac65df242e78953b3460131c9e5b17f10e343b3a63d18e9b2ba09"
     },
     {
       "path": "mods/host/pe_shared_services.h",
@@ -4606,11 +4606,11 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.h",
-      "sha256": "766a1b4bfb049c930c9e882b1085e312584eec9dd46f5d37e6ccedfd2a0f4a61"
+      "sha256": "693c75d6f2aebfb94afadf253377ae3c49cb063fcdf558f6c1940673398b7cc0"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_mod.c",
-      "sha256": "091eb59d1f08842f506746a6430e4a2d6ebd65caec35b443e23c1918fbe25e4f"
+      "sha256": "cb2fbf0dad748c915fb372600566882cc7e3566238ac8850639605fd553ccf83"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_profile.c",
@@ -5502,7 +5502,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_weapon_worn.c",
-      "sha256": "472212f3e444bd745a2f70c3dbaaeae103585f043def24d95e0fe7f517d9a56d"
+      "sha256": "e6c63ab9fa31026a2313488aad5d5de633023a636892bafaafab293f6ea02959"
     },
     {
       "path": "mods/pe_wardrobe/pe_weapon_list.c",
@@ -5510,7 +5510,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_weapon_look.c",
-      "sha256": "8a43d59d2f96add5ffe5451c42afaaa5155341f4fad1b35e33e5b34c6ad825bc"
+      "sha256": "63fc494d048cde583009cca4e84565dcad474a83f490561c89943f2833230741"
     },
     {
       "path": "include/pe1/host_file_io.h",
