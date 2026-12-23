@@ -47,10 +47,15 @@ void pe_toast(const char *text) { snprintf(s_toast, sizeof s_toast, "%s", text);
 int pe_free_field(void) { return 1; }
 int pe_save_loaded(void) { return 1; }
 int pe_in_battle(void) { return 0; }
-int pe_room_number(void) { return -1; }
+static int s_room = -1;
+int pe_room_number(void) { return s_room; }
 
 static struct { const char *label; void (*fn)(char *, unsigned); } s_info[64];   /* the tracker's rows */
 static unsigned s_info_count;
+static void (*s_ask)(void);              /* the Hints page: Get a hint, and the Key row */
+static const char *const *s_pick_names;
+static unsigned s_pick_count;
+static PeMenuSet s_pick;
 void pe_menu_begin(const char *page) { (void)page; }
 int pe_menu_page(const char *sub, const char *description, int order) { (void)sub; (void)description; (void)order; return 0; }
 int pe_menu_top_page(const char *page, const char *description, int order) { (void)page; (void)description; (void)order; return 0; }
@@ -63,7 +68,16 @@ int pe_menu_register_digits(const char *sub, const char *label, const char *desc
     (void)sub; (void)label; (void)description; (void)value; (void)digits; return 0;
 }
 int pe_menu_register_action(const char *sub, const char *label, const char *description, void (*fn)(void)) {
-    (void)sub; (void)label; (void)description; (void)fn; return 0;
+    (void)description;
+    if (sub && !strcmp(label, "Get a hint")) s_ask = fn;
+    return 0;
+}
+int pe_menu_register_live_choice(const char *sub, const char *label, const char *description, const char *const *names,
+                                 unsigned count, PeMenuGet get, PeMenuSet set) {
+    (void)sub; (void)label; (void)description;
+    s_pick_names = names; s_pick_count = count; s_pick = set;
+    assert(get() == 0);
+    return 0;
 }
 int pe_menu_register_info(const char *sub, const char *label, const char *description, void (*fn)(char *, unsigned)) {
     (void)description;
@@ -120,6 +134,7 @@ static void load(const uint8_t *card) {
     /* another game was played in between: nothing may be left over from it */
     memset(&s_items, 0xEE, sizeof s_items);
     memset(&s_kept_plan, 0xEE, sizeof s_kept_plan);
+    memset(&s_hints, 0xEE, sizeof s_hints);
     if (pe_save_wants_alone(card)) { s_stood_alone = 1; s_others_on = 0; }
     pe_save_on_read(card);
     if (s_mod_on) s_save_read((void *)card, NULL);
@@ -200,7 +215,7 @@ static void tracker(void) {
         snprintf(label, sizeof label, "Day %u, %s", (unsigned)g_pe_rand_spots[n].day, pe_rand_area_name(g_pe_rand_spots[n].area));
         row(label);
     }
-    assert(keys == s_track_key_count && s_info_count == s_track_key_count + s_track_place_count + 2);
+    assert(keys == s_track_key_count && s_info_count == s_track_key_count + s_track_place_count + 4);
     memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
     memset(g_AyaInventoryItems, 0, sizeof g_AyaInventoryItems);
     new_game(641276);
@@ -231,6 +246,69 @@ static void tracker(void) {
     }
     for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) take(n);
     assert(!strcmp(row("Keys found"), "17 of 17") && !strcmp(row("All places"), "196 of 196") && !strcmp(row("Day 2, Central Park"), "24 of 24"));
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+}
+
+/* Hints: nothing until asked, then the place, then the spot; kept by the save, and gone with a new game. */
+static void hints(void) {
+    static uint8_t before[0x2000], after[0x2000];
+    char spot[64], want[160], place[64];
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+    new_game(641276);
+    save(before);
+    assert(!has(before, "pe_randomizer.hints"));   /* no space taken by a run without hints */
+    assert(s_pick_count == s_track_key_count + 1 && !strcmp(row("Hints used"), "0"));
+    for (unsigned k = 0; k < s_track_key_count; ++k) {
+        const char *key = pe_item_name(s_track_keys[k]);
+        const unsigned n = pe_rand_hint_spot(k);
+        unsigned site = 0;
+        assert(s_layout[n] == s_track_keys[k] && !strcmp(s_pick_names[k + 1], key) && s_pick((int)k + 1));
+        while (g_pe_rand_sites[site].spot != n) ++site;
+        snprintf(want, sizeof want, "%s: no hint yet", key);
+        assert(!strcmp(row("Hint"), want));
+        s_ask();
+        snprintf(place, sizeof place, "Day %u, %s", (unsigned)g_pe_rand_spots[n].day, pe_rand_area_name(g_pe_rand_spots[n].area));
+        snprintf(want, sizeof want, "%s: %s", key, place);
+        assert(!strcmp(row("Hint"), want));
+        s_ask();
+        snprintf(want, sizeof want, "%s: %s", key, pe_rand_spot_name(spot, sizeof spot, n));
+        assert(!strcmp(row("Hint"), want));   /* no room to compare with */
+        s_room = g_pe_rand_sites[site].map;
+        assert(strstr(row("Hint"), "It's in this room!"));
+        s_room = 1;
+        assert(strstr(row("Hint"), "Not in this room"));
+        s_room = -1;
+        s_ask();   /* nothing more to tell, nothing counted */
+        snprintf(want, sizeof want, "%u", 2 * (k + 1));
+        assert(!strcmp(row("Hints used"), want));
+        take(n);
+        snprintf(want, sizeof want, "%s: already found", key);
+        assert(!strcmp(row("Hint"), want));
+        memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+    }
+    save(after);
+    assert(has(after, "pe_randomizer.hints"));
+    load(before);
+    assert(!strcmp(row("Hints used"), "0"));
+    load(after);
+    assert(!strcmp(row("Hints used"), "34"));
+    new_game(641276);
+    assert(!strcmp(row("Hints used"), "0"));
+    /* Next in the story: every key in turn as they are found, the charms last; a key of a day gone by waits. */
+    assert(s_pick(0) && !s_pick((int)s_pick_count) && !s_pick(-1));
+    for (unsigned left = s_track_key_count; left; --left) {
+        const int k = pe_rand_hint_next();
+        assert(k >= 0 && (left > 3) == !(s_track_keys[k] >= 0xCB && s_track_keys[k] <= 0xCD));
+        if (left == s_track_key_count) assert(s_track_keys[k] == 0xC8);
+        g_AyaInventoryItems[left] = (s16)s_track_keys[k];
+    }
+    assert(!strcmp(row("Hint"), "All keys found"));
+    s_ask();
+    assert(!strcmp(row("Hints used"), "0"));
+    memset(g_AyaInventoryItems, 0, sizeof g_AyaInventoryItems);
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n)
+        if (g_pe_rand_spots[n].day == 5 && !pe_is_key_item(s_layout[n])) { take(n); break; }
+    assert(s_track_keys[pe_rand_hint_next()] == 0xD5);   /* the Museum's */
     memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
 }
 
@@ -338,8 +416,11 @@ int main(void) {
     /* A game that isn't randomized holds none of it. */
     spoiler();
     tracker();
+    hints();
     s_enabled = 0;
     new_game(5);
+    s_ask();
+    assert(!strcmp(row("Hint"), "-") && !strcmp(row("Hints used"), "-"));
     assert(!strcmp(row("Keys found"), "-") && !strcmp(row("Day 2, Central Park"), "-"));
     save(again);
     assert(!has(again, "pe_randomizer.run") && !has(again, "pe_randomizer.items") && !has(again, "pe_randomizer.plan"));

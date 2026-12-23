@@ -88,7 +88,14 @@ _Static_assert(sizeof(PeRandPlan) == 294, "the saved record's layout: a new size
 _Static_assert(PE_RAND_FOES <= 512, "a foe number is 9 bits");
 static PeRandItems s_items;
 static PeRandPlan s_kept_plan;
-static const PeSaveRecord s_record, s_foes_record, s_items_record, s_plan_record;
+/* The hints this run asked for, saved as "pe_randomizer.hints" from the first one on: bit (item - 0xC8) of a key,
+ * in `place` once its day and place were told, in `exact` once its spot was. */
+typedef struct PeRandHints {
+    uint32_t place, exact;
+} PeRandHints;
+_Static_assert(sizeof(PeRandHints) == 8, "the saved record's layout");
+static PeRandHints s_hints;
+static const PeSaveRecord s_record, s_foes_record, s_items_record, s_plan_record, s_hints_record;
 
 /* New games use the Hard rules for now: F1 has no row for the difficulty, and the player is told of none. Saves
  * started on Easy or Medium keep theirs. Only the run test sets one, to keep the rest checked (-1: what a player
@@ -771,6 +778,7 @@ static int pe_rand_new_game(void *ctx, void *user) {
     s_layout_ready = 0;
     memset(&s_items, 0, sizeof s_items);
     memset(&s_kept_plan, 0, sizeof s_kept_plan);
+    memset(&s_hints, 0, sizeof s_hints);
     if (s_enabled && !s_alone) pe_toast("Randomizer: restart the game first; this New Game isn't randomized");
     s_run.on = s_alone && s_enabled && game && game->kind != PE_NEW_GAME_TUTORIAL;
     s_run.difficulty = (uint8_t)(s_difficulty >= 0 && s_difficulty < PE_RAND_DIFFICULTIES ? s_difficulty : PE_RAND_HARD);
@@ -818,6 +826,7 @@ static int pe_rand_save_read(void *ctx, void *user) {
     pe_rand_retire_disabled(&s_foes_record, s_foes_run.on);
     pe_rand_retire_disabled(&s_items_record, s_run.on);
     pe_rand_retire_disabled(&s_plan_record, s_run.on && s_foes_run.on);
+    pe_rand_retire_disabled(&s_hints_record, s_run.on);
     s_layout_ready = 0;
     s_door_moved = -1;   /* the loaded room is the save's, not one past a moved door */
     if (s_run.on && !pe_rand_supported()) {
@@ -876,6 +885,8 @@ static const PeSaveRecord s_items_record = {"pe_randomizer.items", 1, &s_items, 
                                             pe_rand_items_alone, 1};
 static const PeSaveRecord s_plan_record = {"pe_randomizer.plan", 1, &s_kept_plan, sizeof s_kept_plan, NULL, NULL, NULL,
                                            NULL, NULL, 2};
+static const PeSaveRecord s_hints_record = {"pe_randomizer.hints", 1, &s_hints, sizeof s_hints, NULL, NULL, NULL, NULL,
+                                            NULL, 2};
 
 static void pe_rand_random_seed(void) {
     uint32_t x = (uint32_t)time(NULL) ^ (uint32_t)clock() * 2654435761u;
@@ -988,6 +999,110 @@ static void pe_rand_track_register(void) {
                               "Items taken from chests, pickups and people here. A chest whose item was left in it doesn't count.", s_track_place_rows[p]);
 }
 
+/* Hints, on request only: the first for a key tells its day and place, the second its spot, and from then on whether
+ * Aya is in its room (rooms have no names to give). */
+static int s_hint_pick;           /* the Key row: 0 the next key, else s_track_keys[s_hint_pick - 1] */
+static const char *s_hint_names[PE_RAND_TRACK_KEYS + 1];
+
+static uint32_t pe_rand_hint_bit(unsigned k) {
+    const unsigned item = s_track_keys[k];
+    return item >= 0xC8 && item < 0xC8 + 32 ? 1u << (item - 0xC8) : 0;
+}
+
+/* The unfound key the story asks for first, by its own spot's day and how many keys that spot takes to reach. Last
+ * come the keys of a day this run is past, and Maeda's charms (0xCB-0xCD), which open nothing. -1: all found. */
+static int pe_rand_hint_next(void) {
+    unsigned reached = 0, best_rank = 0;
+    int best = -1;
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n)
+        if (g_pe_rand_spots[n].day > reached && pe_rand_taken(g_ScriptVariableBank, n)) reached = g_pe_rand_spots[n].day;
+    for (unsigned k = 0; k < s_track_key_count; ++k) {
+        unsigned n = 0, needs = 0, rank;
+        if (pe_rand_track_key(k) != -1) continue;
+        while (n + 1 < PE_RAND_SPOTS && !((g_pe_rand_spots[n].flags & PE_RAND_KEY) && g_pe_rand_spots[n].vanilla == s_track_keys[k])) ++n;
+        for (uint32_t bits = g_pe_rand_spots[n].needs; bits; bits &= bits - 1) ++needs;
+        rank = (s_track_keys[k] >= 0xCB && s_track_keys[k] <= 0xCD ? 200000u : g_pe_rand_spots[n].day < reached ? 100000u : 0) +
+               g_pe_rand_spots[n].day * 10000u + needs * 256u + n;
+        if (best < 0 || rank < best_rank) best = (int)k, best_rank = rank;
+    }
+    return best;
+}
+
+/* The key the page is about, or -1 with the reason in out. */
+static int pe_rand_hint_key(char *out, unsigned size) {
+    int k;
+    if (!pe_rand_track_ready(out, size)) return -1;
+    k = s_hint_pick > 0 ? s_hint_pick - 1 : pe_rand_hint_next();
+    if (k < 0) snprintf(out, size, "All keys found");
+    return k;
+}
+
+static unsigned pe_rand_hint_spot(unsigned k) {
+    unsigned n = 0;
+    while (n + 1 < PE_RAND_SPOTS && s_layout[n] != s_track_keys[k]) ++n;
+    return n;
+}
+
+static void pe_rand_hint_text(char *out, unsigned size) {
+    char name[64];
+    const int k = pe_rand_hint_key(out, size), room = pe_room_number();
+    unsigned n;
+    int here = 0;
+    if (k < 0) return;
+    if (pe_rand_track_key((unsigned)k) != -1) { snprintf(out, size, "%s: already found", pe_item_name(s_track_keys[k])); return; }
+    n = pe_rand_hint_spot((unsigned)k);
+    if (s_hints.exact & pe_rand_hint_bit((unsigned)k)) {
+        for (unsigned i = 0; i < PE_RAND_SITES; ++i) here |= g_pe_rand_sites[i].spot == n && (int)g_pe_rand_sites[i].map == room;
+        snprintf(out, size, "%s: %s%s", pe_item_name(s_track_keys[k]), pe_rand_spot_name(name, sizeof name, n),
+                 here ? ". It's in this room!" : room > 0 ? ". Not in this room" : "");
+    } else if (s_hints.place & pe_rand_hint_bit((unsigned)k)) {
+        snprintf(out, size, "%s: Day %u, %s", pe_item_name(s_track_keys[k]), (unsigned)g_pe_rand_spots[n].day,
+                 pe_rand_area_name(g_pe_rand_spots[n].area));
+    } else snprintf(out, size, "%s: no hint yet", pe_item_name(s_track_keys[k]));
+}
+
+static void pe_rand_hint_ask(void) {
+    char why[64];
+    const int k = pe_rand_hint_key(why, sizeof why);
+    uint32_t bit;
+    if (k < 0 || pe_rand_track_key((unsigned)k) != -1) return;
+    bit = pe_rand_hint_bit((unsigned)k);
+    if (s_hints.exact & bit) return;
+    /* without room in the save the hint is still given, only not remembered */
+    if (pe_save_enable_record(&s_hints_record) != PE_SAVE_EMISSION_OK)
+        pe_mod_log(MOD_ID, "no save space for the hints: this game won't remember them");
+    if (s_hints.place & bit) s_hints.exact |= bit;
+    else s_hints.place |= bit;
+    pe_log("rand_hint", "item=%#x exact=%d", s_track_keys[k], (s_hints.exact & bit) != 0);
+}
+
+static void pe_rand_hint_count_text(char *out, unsigned size) {
+    unsigned count = 0;
+    if (!pe_rand_track_ready(out, size)) return;
+    for (uint32_t bits = s_hints.place; bits; bits &= bits - 1) ++count;
+    for (uint32_t bits = s_hints.exact; bits; bits &= bits - 1) ++count;
+    snprintf(out, size, "%u", count);
+}
+
+static int pe_rand_hint_get(void) { return s_hint_pick; }
+static int pe_rand_hint_set(int value) {
+    if (value < 0 || value > (int)s_track_key_count) return 0;
+    s_hint_pick = value;
+    return 1;
+}
+
+static void pe_rand_hint_register(void) {   /* after pe_rand_track_register: its keys */
+    s_hint_names[0] = "Next in the story";
+    for (unsigned k = 0; k < s_track_key_count; ++k) s_hint_names[k + 1] = pe_item_name(s_track_keys[k]);
+    pe_menu_page("Hints", "Stuck? Ask where a key is: first the day and place, then the exact spot.", 3);
+    pe_menu_register_live_choice("Hints", "Key", "The key to ask about: the next one in story order, or one you pick.",
+                                 s_hint_names, s_track_key_count + 1, pe_rand_hint_get, pe_rand_hint_set);
+    pe_menu_register_action("Hints", "Get a hint", "The first hint for a key tells its day and place. The second tells its spot, "
+                            "and whether it's in the room you're in.", pe_rand_hint_ask);
+    pe_menu_register_info("Hints", "Hint", "What you asked for so far about this key. Saved with your game.", pe_rand_hint_text);
+    pe_menu_register_info("Hints", "Hints used", "How many hints this game has taken.", pe_rand_hint_count_text);
+}
+
 static int pe_rand_init(void) {
     pe_menu_begin("Randomizer");
     pe_menu_top_page("Randomizer", "Shuffle items from a seed. Set before New Game.", 50);
@@ -1005,6 +1120,7 @@ static int pe_rand_init(void) {
     pe_menu_register_info(0, "This game", "The seed this game was started with. F1 changes only reach the next New Game.",
                           pe_rand_run_text);
     pe_rand_track_register();
+    pe_rand_hint_register();
     pe_menu_begin(0);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_scene, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_doors, NULL, PE_PRIORITY_NORMAL, MOD_ID);
@@ -1022,7 +1138,8 @@ static int pe_rand_init(void) {
     pe_rand_ai_register();
     /* the items before the run: see pe_rand_items_alone */
     return pe_save_register_conditional(&s_items_record) < 0 || pe_save_register_conditional(&s_record) < 0 ||
-           pe_save_register_conditional(&s_foes_record) < 0 || pe_save_register_conditional(&s_plan_record) < 0;
+           pe_save_register_conditional(&s_foes_record) < 0 || pe_save_register_conditional(&s_plan_record) < 0 ||
+           pe_save_register_conditional(&s_hints_record) < 0;
 }
 
 const PeMod pe_mod_pe_randomizer = {MOD_ID, "Randomizer", "0.1", NULL, pe_rand_init, NULL};

@@ -13,6 +13,7 @@
 - Added the missing storeroom sparkles.
 - Randomizer: a run keeps its items and enemies when a later version changes what its seed gives. For a run from 0.17.3, load it in this version and save once.
 - Randomizer: **F1 → Randomizer** has a tracker for the game being played: which keys it has found and where, and how many items were taken in each place. It never tells where an unfound key is, and also works in games already begun.
+- Randomizer: **F1 → Randomizer → Hints** helps when you're stuck. The first hint for a key tells its day and place, the second its exact spot and whether it's in the room you're in.
 - Safer room, texture and table loading from the disc.
 
 ## 0.17.3-beta

@@ -1401,6 +1401,12 @@ it on a full bag isn't taken; one Aya swapped an item into is. ctests `mod-rando
 hold every entry to the real rooms (not taken before its give, taken after it), `mod-randomizer-save` the rows. It
 doesn't say which spots can be reached now, or were left behind for good.
 
+Hints (F1 > Randomizer > Hints) are given only when asked for. Key picks one, or Next in the story: the first unfound
+key by the day of its own spot and the number of keys that spot needs, with the keys of a day the run is past and
+Maeda's charms (which open nothing) last. The first hint for a key tells its day and place; the second its spot, and
+from then on whether it's in the room Aya is in. The run keeps which it asked for in `pe_randomizer.hints` (8 bytes,
+from the first hint on, left out of a save that has no room). ctest `mod-randomizer-save` checks them for every key.
+
 F1 > Randomizer > Randomize enemies (off by default), set before New Game: the same seed also
 shuffles enemies. Each of 259 enemy slots (`pe_rand_foes.h`, written by `tools/enemyai.py --table`)
 takes another enemy's model, animations and script, so its moves, from any day; the slot keeps its own
