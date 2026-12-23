@@ -4098,11 +4098,11 @@
     },
     {
       "path": "mods/host/pe_kit_pe1.c",
-      "sha256": "54503795b218838b69e4c9a686bf2e4a52ac19b4ed01375fdcab8fed25a4651c"
+      "sha256": "2f53f3d409703156bd40a21e25363953fe34e025b21657e72124fe6963b4e31d"
     },
     {
       "path": "mods/host/pe_kit_pe1.h",
-      "sha256": "f7e0297b36a5ebe169d3b6d63198dfae185b8ca3f451ee460b76c81704b3ba5d"
+      "sha256": "16670a62912bac69abe002a694a6bffc7dfae15811240e51185e250acebd1930"
     },
     {
       "path": "mods/host/pe_kit_host.c",
