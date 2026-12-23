@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pe_imp_logic.h"
 #include "pe_re_docs.h"
 #include "pe_re_game_pack.h"
 #include "pe_re_rules.h"
@@ -64,8 +65,13 @@ int pe_re_story_rules(void) {
     return n;
 }
 
-/* A name as packs write it: "Barry (NPC)" is barry_npc. */
-static void slug(const char *name, char *out, size_t n) {
+int pe_re_story_pack_rules(const char *pack) {
+    int n = 0;
+    for (int i = 0; i < s_count; i++) n += !s_rule[i].off && !strncmp(s_rule[i].pack, pack, STORY_NAME - 1);
+    return n;
+}
+
+void pe_re_story_slug(const char *name, char *out, size_t n) {
     size_t w = 0;
     for (; *name && w + 1 < n; name++)
         if (isalnum((unsigned char)*name)) out[w++] = (char)tolower((unsigned char)*name);
@@ -87,7 +93,7 @@ static int player_named(const char *game, const char *name, unsigned *out) {
     if (!strcmp(name, "both")) return *out = BOTH_PLAYERS, 0;
     for (unsigned p = 0; pack && p < 2; p++) {
         if (!pack->player_names[p]) continue;
-        slug(pack->player_names[p], is, sizeof is);
+        pe_re_story_slug(pack->player_names[p], is, sizeof is);
         if (!strcmp(is, name)) return *out = p, 0;
     }
     return -1;
@@ -109,11 +115,11 @@ static int section(Rule *r, const char *kind, const char *key, const Report *rep
             return problem(rep, "[voice %s]: %s doesn't play %s. Use a player's name or \"both\"", key, who, r->game), -1;
         r->kind = RULE_VOICE;
     } else if (!strcmp(kind, "person")) {
-        slug(key, r->person, sizeof r->person);
+        pe_re_story_slug(key, r->person, sizeof r->person);
         if (!r->person[0]) return problem(rep, "[person] needs a name, like [person kendo]"), -1;
         r->kind = RULE_PERSON;
     } else if (!strcmp(kind, "note")) {
-        slug(key, r->person, sizeof r->person);
+        pe_re_story_slug(key, r->person, sizeof r->person);
         if (!r->person[0]) return problem(rep, "[note] needs a name, like [note chris_diary]"), -1;
         r->kind = RULE_NOTE;
     } else return problem(rep, "[%s] isn't something a pack can change yet", kind), -1;
@@ -215,6 +221,11 @@ int pe_re_story_add(const char *pack, const char *file, const char *text, size_t
     char game[16] = "", line[1024];
     int format = 0, took = 0;
     int open = 0, skipping = 0;                    /* the last rule is being read; a bad section is being passed over */
+    if (size >= 2 && (!memcmp(text, "\xFF\xFE", 2) || !memcmp(text, "\xFE\xFF", 2))) {
+        rep.line = 1;
+        problem(&rep, "this file is saved as UTF-16. Save it again as UTF-8; nothing in it is used");
+        return 0;
+    }
     if (size >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3)) text += 3, size -= 3;
     for (size_t at = 0; at < size;) {
         size_t n = 0;
@@ -272,9 +283,7 @@ static const char *tail(const char *id) {
     const char *slash = strrchr(id, '/');
     return slash ? slash + 1 : id;
 }
-/* The model of `game` a pack calls `name`: a whole asset ID, the last part of one, or its name in the
- * list. `group` ("enemy/") limits it to one kind of asset; NULL: people first, then the rest. */
-static int find_model(const PeImpAsset *a, int n, const char *name, const char *group, char *out) {
+int pe_re_story_find_model(const PeImpAsset *a, int n, const char *name, const char *group, char *out) {
     char is[STORY_NAME];
     const size_t glen = group ? strlen(group) : 0;
     for (int pass = 0; pass < 3; pass++)
@@ -282,7 +291,7 @@ static int find_model(const PeImpAsset *a, int n, const char *name, const char *
             const char *id = strchr(a[i].id, ':');
             if (!id++ || strcmp(a[i].type, "Model") || (group && strncmp(id, group, glen)) ||
                 (!group && strncmp(id, "player/", 7) && strncmp(id, "enemy/", 6))) continue;
-            if (pass == 2) slug(a[i].name, is, sizeof is);
+            if (pass == 2) pe_re_story_slug(a[i].name, is, sizeof is);
             if (strcmp(pass == 0 ? id : pass == 1 ? tail(id) : is, name)) continue;
             snprintf(out, PE_IMP_ID_MAX, "%s", a[i].id);
             return 0;
@@ -295,7 +304,7 @@ static int find_note(const PeReDocs *docs, const PeImpRoomLogic *items, const ch
     char is[STORY_NAME], own[STORY_NAME];
     for (int i = 0; i < docs->count; i++) {
         pe_re_item_own_name(items, docs->doc[i].item, own, sizeof own);
-        slug(own, is, sizeof is);
+        pe_re_story_slug(own, is, sizeof is);
         snprintf(own, sizeof own, "%u", (unsigned)docs->doc[i].item);
         if (!strcmp(is, name) || !strcmp(own, name)) return *item = docs->doc[i].item, 0;
     }
@@ -351,7 +360,7 @@ void pe_re_story_end(const char *store, PeReStoryProblem say, void *user) {
                 n = store ? pe_imp_catalog_assets(store, game, &list) : 0;
                 snprintf(listed, sizeof listed, "%s", game);
             }
-            if (find_model(list, n, wanted, side ? NULL : "enemy/", side ? r->look : r->asset)) {
+            if (pe_re_story_find_model(list, n, wanted, side ? NULL : "enemy/", side ? r->look : r->asset)) {
                 if (n <= 0) problem(&rep, "%s isn't imported, so the original stays", game);
                 else problem(&rep, "%s has no person called %s, so the original stays", game, wanted);
                 r->off = 1;
@@ -368,6 +377,105 @@ void pe_re_story_end(const char *store, PeReStoryProblem say, void *user) {
             s_rule[i].off = 1;
         }
     s_version++;
+}
+
+void pe_re_story_about(const char *text, size_t size, char *name, size_t name_size, char *author, size_t author_size) {
+    char line[256];
+    *name = *author = 0;
+    if (size >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3)) text += 3, size -= 3;
+    for (size_t at = 0; at < size;) {
+        size_t n = 0;
+        while (at + n < size && text[at + n] != '\n') n++;
+        const size_t keep = n < sizeof line ? n : 0;
+        memcpy(line, text + at, keep);
+        line[keep] = 0;
+        at += n + 1;
+        char *s = trim(line), *eq = strchr(s, '=');
+        if (*s == '[') return;
+        if (!eq || *s == ';' || *s == '#') continue;
+        *eq = 0;
+        const char *key = trim(s), *value = trim(eq + 1);
+        if (!strcmp(key, "name")) snprintf(name, name_size, "%s", value);
+        else if (!strcmp(key, "author")) snprintf(author, author_size, "%s", value);
+    }
+}
+
+/* ---- checking ---- */
+static void check_text(const Rule *r, const char *store, const Report *rep) {
+    int rooms = 0, blank = 0;
+    uint32_t most = 0;
+    for (const char *c = r->say; *c; c++)
+        if ((unsigned char)*c >= 0x80 || (unsigned char)*c < 0x20) {
+            problem(rep, "a message can only use plain letters, digits and signs, so an accent or a curly quote shows wrong. Subtitles and notes can");
+            break;
+        }
+    for (uint32_t player = 0; player < 2; player++) {
+        char id[PE_IMP_ID_MAX], words[1024];
+        PeImpRoomLogic *l = NULL;
+        uint32_t n = 0;
+        pe_re_logic_id(r->game, r->at[0], r->at[1], player, id, sizeof id);
+        if (pe_imp_catalog_roomlogic(store, id, &l, NULL, 0) || !l) continue;
+        rooms++;
+        pe_imp_logic_section(l, PE_IMP_LOGIC_TEXT, &n, NULL);
+        if (n > most) most = n;
+        const int shows = !pe_re_message(l, r->at[2], words, sizeof words);
+        blank |= !shows && r->at[2] < n;
+        free(l);
+        if (shows) return;
+    }
+    if (!rooms) problem(rep, "%s has no room %X-%02X here (rooms are named as in the list)", r->game, r->at[0] + 1, r->at[1]);
+    else if (blank) problem(rep, "message %u of room %X-%02X is empty on your disc, so nothing shows. A spoken line's words go in its [voice]", r->at[2], r->at[0] + 1, r->at[1]);
+    else if (!most) problem(rep, "room %X-%02X has no messages", r->at[0] + 1, r->at[1]);
+    else problem(rep, "room %X-%02X has no message %u: they are 0 to %u", r->at[0] + 1, r->at[1], r->at[2], most - 1);
+}
+
+static void check_look(const Rule *r, const char *store, int (*drawable)(const PeImpModel *), const Report *rep) {
+    PeImpModel person = {0}, look = {0};
+    char why[160] = "";
+    if (pe_imp_catalog_model(store, r->asset, &person, why, sizeof why) || pe_imp_catalog_model(store, r->look, &look, why, sizeof why) ||
+        pe_re_story_fits(&person, &look, why, sizeof why) || (drawable && !drawable(&look) && snprintf(why, sizeof why, "its picture is too large")))
+        problem(rep, "%s can't look like %s: %s. The original stays", r->person, r->look, why);
+    pe_imp_model_free(&person);
+    pe_imp_model_free(&look);
+}
+
+typedef struct { PeReStoryProblem say; void *user; int count; } Counted;
+static void counted(void *user, const char *file, int line, const char *what) {
+    Counted *c = user;
+    c->count++;
+    if (c->say) c->say(c->user, file, line, what);
+}
+
+int pe_re_story_check(const char *store, int (*drawable)(const PeImpModel *), PeReStoryProblem say, void *user) {
+    Counted found = {say, user, 0};
+    PeImpAsset *list = NULL;
+    char listed[16] = "";
+    int n = 0;
+    for (int i = 0; i < s_count; i++) {
+        const Rule *r = &s_rule[i];
+        const Report rep = {counted, &found, r->file, r->line};
+        if (r->off || r->kind == RULE_NOTE) continue;
+        if (strcmp(listed, r->game)) {
+            free(list), list = NULL;
+            n = store ? pe_imp_catalog_assets(store, r->game, &list) : 0;
+            snprintf(listed, sizeof listed, "%s", r->game);
+        }
+        if (n <= 0) problem(&rep, "%s isn't imported, so this can't be checked", r->game);
+        else if (r->kind == RULE_TEXT) check_text(r, store, &rep);
+        else if (r->kind == RULE_PERSON) check_look(r, store, drawable, &rep);
+        else {
+            int is = 0;
+            for (unsigned p = 0; p < 2 && !is; p++) {
+                char id[PE_IMP_ID_MAX];
+                if (r->at[0] != BOTH_PLAYERS && r->at[0] != p) continue;
+                snprintf(id, sizeof id, "%s:voice/%u/%u/%u", r->game, p, r->at[1], r->at[2]);
+                for (int k = 0; k < n && !is; k++) is = !strcmp(list[k].id, id);
+            }
+            if (!is) problem(&rep, "%s has no voice line %u/%u for this player", r->game, r->at[1], r->at[2]);
+        }
+    }
+    free(list);
+    return found.count;
 }
 
 /* ---- the answers ---- */

@@ -22,6 +22,18 @@ int pe_re_story_add(const char *pack, const char *file, const char *text, size_t
 void pe_re_story_folder(const char *path);
 void pe_re_story_end(const char *store, PeReStoryProblem say, void *user);
 int pe_re_story_rules(void);                       /* how many are in use */
+int pe_re_story_pack_rules(const char *pack);      /* and of one pack */
+/* After end: what only shows in play otherwise. Messages and voices the game doesn't have, looks that can't be
+ * worn (`drawable`: the host's own limits, or NULL). Slower: it opens rooms and models. How many problems. */
+int pe_re_story_check(const char *store, int (*drawable)(const PeImpModel *), PeReStoryProblem say, void *user);
+/* What a file says of its pack above its first change: "" where it doesn't. */
+void pe_re_story_about(const char *text, size_t size, char *name, size_t name_size, char *author, size_t author_size);
+
+/* A name as packs write it: "Ada (NPC)" is ada_npc. */
+void pe_re_story_slug(const char *name, char *out, size_t n);
+/* The model in the import's `list` a pack calls `name`: an asset ID after its colon, the last part of one, or its
+ * name. `group` ("enemy/") keeps to one kind; NULL: people, then the rest. 0 with its ID, or -1. */
+int pe_re_story_find_model(const PeImpAsset *list, int n, const char *name, const char *group, char *out);
 int *pe_re_story_switch(void);                     /* the menu's on/off; on at first */
 /* Changes whenever an answer may: what was built from an older one is built again. */
 unsigned pe_re_story_version(void);

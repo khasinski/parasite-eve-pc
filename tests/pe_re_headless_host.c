@@ -212,6 +212,11 @@ int pe_menu_register_dynamic_choice(const char *sub, const char *label, const ch
                                     unsigned max, PeMenuChoiceCount count, PeMenuChoiceName name) {
     (void)sub; (void)label; (void)desc; (void)value; (void)max; (void)count; (void)name; return 0;
 }
+int pe_menu_register_live_choice(const char *sub, const char *label, const char *desc, const char *const *names,
+                                 unsigned count, PeMenuGet get, PeMenuSet set) {
+    (void)sub; (void)label; (void)desc; (void)names; (void)count; (void)get; (void)set; return 0;
+}
+int pe_menu_page(const char *sub, const char *desc, int order) { (void)sub; (void)desc; (void)order; return 0; }
 #endif
 void pe_toast(const char *text) { (void)text; }
 /* The mod framework core's calls (above: its F1 rows), unless the test links the real ones

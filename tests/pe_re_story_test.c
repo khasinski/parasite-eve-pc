@@ -9,6 +9,8 @@
 #include "pe_re_game_pack.h"
 #include "pe_re_rules.h"
 #include "pe_re_story.h"
+#include "pe_re_story_files.h"
+#include "pe_re_story_list.h"
 
 const void *re_host(void) { return NULL; }
 
@@ -27,11 +29,21 @@ static int add(const char *pack, const char *text) { return pe_re_story_add(pack
 static void fresh(void) { pe_re_story_begin(), s_problems = s_line = 0, s_said[0] = 0; }
 
 #define STORE "pe-re-story-test"
+#define SHA "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+
+/* The host the pack folder code asks: its own folder, and what it says to the player */
+static char s_toast[400];
+int pe_mod_path(char *out, size_t n, const char *file) { return snprintf(out, n, STORE "/home/%s", file) >= (int)n; }
+void pe_toast(const char *text) { snprintf(s_toast, sizeof s_toast, "%s", text); }
+void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id, (void)fmt; }
+
 static const char *made_up_store(void) {
     static const struct { const char *game, *json; } k[] = {
         {"re2", "{\"re2:enemy/em48\": {\"name\": \"Kendo\", \"type\": \"Model\", \"tags\": \"\", \"sources\": []},"
                 "\"re2:enemy/em48/moves\": {\"name\": \"Kendo\", \"type\": \"Animation\", \"tags\": \"\", \"sources\": []},"
                 "\"re2:enemy/em41\": {\"name\": \"Ada (NPC)\", \"type\": \"Model\", \"tags\": \"\", \"sources\": []},"
+                "\"re2:logic/101-0\": {\"type\": \"RoomLogic\", \"sources\": [{\"sha256\": \"" SHA "\", \"item\": \"0\"}]},"
+                "\"re2:voice/0/1/3\": {\"name\": \"Line\", \"type\": \"Song\", \"tags\": \"\", \"sources\": []},"
                 "\"re2:player/ada\": {\"name\": \"Ada\", \"type\": \"Model\", \"tags\": \"\", \"sources\": []}}"},
         {"re1", "{\"re1:player/barry\": {\"name\": \"Barry\", \"type\": \"Model\", \"tags\": \"\", \"sources\": []}}"}};
     for (size_t i = 0; i < 2; i++) {
@@ -41,6 +53,15 @@ static const char *made_up_store(void) {
         snprintf(path, sizeof path, STORE "/%s/catalog.json", k[i].game);
         if (!SDL_SaveFile(path, k[i].json, strlen(k[i].json))) return NULL;
     }
+    /* room 1-01 as Leon: a message, an empty one, a question */
+    static const char text[] = "The case is broken.\0\0Take it?@01";
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0, 1);
+    pe_imp_logic_add(b, PE_IMP_LOGIC_TEXT, 3, text, sizeof text);
+    PeImpRoomLogic *room = pe_imp_logic_finish(b);
+    SDL_CreateDirectory(STORE "/re2/" SHA "/0");
+    const int bad = !room || pe_imp_logic_save(room, STORE "/re2/" SHA "/0", NULL, 0);
+    free(room);
+    if (bad) return NULL;
     return STORE;
 }
 
@@ -167,6 +188,102 @@ static void test_two_packs(const char *store) {
     CHECK(pe_re_story_rules() == 3);
 }
 
+/* What only shows in play: each change is tried against the import. */
+static int checked(const char *text, const char *about) {
+    fresh();
+    add("p", text);
+    pe_re_story_end(STORE, say, NULL);
+    CHECK(!s_problems);
+    const int n = pe_re_story_check(STORE, NULL, say, NULL);
+    CHECK(n == s_problems);
+    if (about && !strstr(s_said, about)) printf("  wanted \"%s\" in: %s", about, s_said), s_failed = 1;
+    return n;
+}
+static void test_check(void) {
+    CHECK(checked(TOP "[text 1-01/0]\nsay = Fine\n[text 1-01/2]\nsay = Fine?\n[voice leon/1/3]\nplay = off\n[voice both/1/3]\nplay = off\n", NULL) == 0);
+    CHECK(checked(TOP "[text 1-01/1]\nsay = x\n", "p:3 message 1 of room 1-01 is empty") == 1);
+    CHECK(checked(TOP "[text 1-01/3]\nsay = x\n", "has no message 3: they are 0 to 2") == 1);
+    CHECK(checked(TOP "[text 3-15/0]\nsay = x\n", "has no room 3-15") == 1);
+    CHECK(checked(TOP "[text 1-01/0]\nsay = Caf\xc3\xa9\n", "plain letters") == 1);
+    CHECK(checked(TOP "[voice claire/1/3]\nplay = off\n", "no voice line 1/3 for this player") == 1);
+    CHECK(checked(TOP "[voice both/9/3]\nplay = off\n", "no voice line 9/3") == 1);
+    CHECK(checked(TOP "[person kendo]\nlook = re1:barry\n", "kendo can't look like re1:player/barry") == 1);   /* listed, but not there */
+}
+
+/* what an earlier run left in the packs' folder */
+static void clear_home(void) {
+    static const char *const k[] = {"apple/pack.txt", "pear/pack.txt", "berry/inner/pack.txt", "berry/inner", "apple", "pear", "berry", "loose.txt",
+                                    "check.txt", "turned_off.txt", ""};
+    for (size_t i = 0; i < sizeof k / sizeof *k; i++) {
+        char path[128];
+        snprintf(path, sizeof path, STORE "/home/re_story/%s", k[i]);
+        SDL_RemovePath(path);
+    }
+}
+static int wrote(const char *path, const char *text) { return SDL_SaveFile(path, text, strlen(text)); }
+static char *read_back(const char *path) { return SDL_LoadFile(path, NULL); }
+
+/* The folder of packs: what the menu shows of it, one turned off and on again, a check, the lists of names. */
+static void test_files(void) {
+    PeReSession s = {.game = pe_re_game_named("re2"), .stage = 0, .room = 1};
+    char out[400];
+    SDL_CreateDirectory(STORE "/home/import");
+    pe_re_story_files_load();
+    pe_re_story_files_text(out, sizeof out);
+    CHECK(!strncmp(out, "None", 4) && !pe_re_story_files_count() && !pe_re_story_files_used());
+    pe_re_story_files_about(out, sizeof out), pe_re_story_files_use(1), pe_re_story_files_check();
+    CHECK(strstr(s_toast, "nothing"));
+    SDL_CreateDirectory(STORE "/home/re_story/apple"), SDL_CreateDirectory(STORE "/home/re_story/berry/inner");
+    SDL_CreateDirectory(STORE "/home/re_story/pear");
+    CHECK(wrote(STORE "/home/re_story/apple/pack.txt", TOP "name = Apple pie\nauthor = Someone\n[text 1-01/0]\nsay = apple\nname = no\n[text 1-01/2]\nsay = kept\n"));
+    CHECK(wrote(STORE "/home/re_story/pear/pack.txt", TOP "[text 1-01/0]\nsay = pear\n"));
+    CHECK(wrote(STORE "/home/re_story/berry/inner/pack.txt", TOP) && wrote(STORE "/home/re_story/loose.txt", TOP));
+    pe_re_story_files_load();
+    CHECK(pe_re_story_files_count() == 3 && !strcmp(pe_re_story_files_name(0), "Apple pie") && !strcmp(pe_re_story_files_name(2), "pear"));
+    CHECK(!strcmp(pe_re_story_files_name(3), ""));
+    pe_re_story_files_text(out, sizeof out);
+    CHECK(!strcmp(out, "3 packs, 2 changes, 4 mistakes"));             /* loose, no file, name inside a change, pear wins */
+    *pe_re_story_files_chosen() = 1;
+    pe_re_story_files_mistake(out, sizeof out);
+    CHECK(strstr(out, "no .txt file"));
+    *pe_re_story_files_chosen() = 0;
+    pe_re_story_files_about(out, sizeof out);
+    CHECK(!strcmp(out, "1 change, 2 mistakes, by Someone"));
+    pe_re_story_files_mistake(out, sizeof out);
+    CHECK(!strncmp(out, "pack.txt line 7: name isn't a setting", 37));
+    CHECK(!pe_re_story_text(&s, 0, out, sizeof out) && !strcmp(out, "pear"));
+    *pe_re_story_files_chosen() = 2;                                   /* pear off: apple's own comes through */
+    CHECK(pe_re_story_files_used());
+    pe_re_story_files_use(0);
+    CHECK(!pe_re_story_files_used() && !pe_re_story_text(&s, 0, out, sizeof out) && !strcmp(out, "apple"));
+    pe_re_story_files_load();                                          /* and it stays off */
+    pe_re_story_files_about(out, sizeof out);
+    CHECK(!pe_re_story_files_used() && !strcmp(out, "Off"));
+    pe_re_story_files_use(1);
+    CHECK(pe_re_story_files_used() && !pe_re_story_text(&s, 0, out, sizeof out) && !strcmp(out, "pear"));
+    pe_re_story_files_check();
+    char *text = read_back(STORE "/home/re_story/check.txt");
+    CHECK(text && strstr(text, "Apple pie (apple): 1 change, ") && strstr(text, "loose.txt: a pack's files go in a folder") && strstr(s_toast, "check.txt"));
+    SDL_free(text);
+    pe_re_story_files_load();                                          /* its own files aren't taken for packs */
+    pe_re_story_files_text(out, sizeof out);
+    CHECK(!strcmp(out, "3 packs, 2 changes, 4 mistakes"));
+    /* a store beside it: the lists of names, whose lines a pack can use as they are */
+    pe_re_story_files_names();
+    CHECK(strstr(s_toast, "No list written"));
+}
+
+static void keep(void *user, const char *text) { strncat(user, text, 8000 - strlen(user) - 1); }
+static void test_list(const char *store) {
+    static char text[8000];
+    CHECK(pe_re_story_list(store, "re9", NULL, 0, keep, text) && pe_re_story_list(store, "re3", NULL, 0, keep, text) && !text[0]);
+    CHECK(!pe_re_story_list(store, "re2", NULL, 0, keep, text));
+    CHECK(strstr(text, "==== room 1-01 ") && strstr(text, "[text 1-01/0]  ; The case is broken.\n") && strstr(text, "[text 1-01/2]  ; (question) Take it?"));
+    CHECK(!strstr(text, "[text 1-01/1]") && strstr(text, "look = re2:ada_npc  ; Ada (NPC)\n") && strstr(text, "look = re2:ada  ; Ada\n"));
+    text[0] = 0;
+    CHECK(!pe_re_story_list(store, "re1", NULL, 0, keep, text) && strstr(text, "look = re1:barry  ; Barry\n"));
+}
+
 /* Damaged files: whatever is in one, reading ends and stays inside it (run with the sanitizers in CI). */
 static void test_damaged(const char *store) {
     static const char good[] = TOP "[person kendo]\nlook = re1:barry\n[text 1-01/1]\nsay = x\n[voice both/1/3]\nplay = off\n"
@@ -201,6 +318,23 @@ static void test_example(const char *store) {
     CHECK(s_problems == 1 && strstr(s_said, "notes aren't imported") && pe_re_story_rules() == 9 && pe_re_story_look("re2:enemy/em48"));
     CHECK(!pe_re_story_voice("re2:voice/1/1/6", &v) && v.mute && v.subtitle[0] && pe_re_story_voice("re2:voice/1/1/2", &v));
     if (s_problems != 1) printf("%s", s_said);
+    SDL_free(text);
+}
+
+/* Every example in the guide reads without a mistake (the made-up import has no notes). */
+static void test_guide(void) {
+    char *text = SDL_LoadFile(PE_RE_STORY_GUIDE, NULL);
+    int examples = 0;
+    CHECK(text);
+    for (char *at = text; at && (at = strstr(at, "```ini\n")); examples++) {
+        char *end = strstr(at += 7, "```");
+        CHECK(end);
+        if (!end) break;
+        fresh();
+        CHECK(pe_re_story_add("guide", "guide", at, (size_t)(end - at), say, NULL) == 1 && !s_problems);
+        at = end + 3;
+    }
+    CHECK(examples == 5);
     SDL_free(text);
 }
 
@@ -270,14 +404,20 @@ static void test_fit(void) {
 }
 
 int main(void) {
+    clear_home();
     const char *store = made_up_store();
     if (!store) return printf("can't write the made-up import\n"), 1;
     test_reading(store);
     test_mistakes(store);
     test_recordings(store);
     test_two_packs(store);
+    test_check();
+    test_files();
+    test_list(store);
+    wrong("\xFF\xFE" "f", 0, 1, 1, "UTF-16", store);
     test_damaged(store);
     test_example(store);
+    test_guide();
     test_session(store);
     test_caption();
     test_fit();

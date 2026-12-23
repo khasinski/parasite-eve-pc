@@ -6,6 +6,7 @@
 #include "pe_mod_menu.h"
 
 #define PAGE "Play imported games"
+#define PACKS "Your story packs"
 
 static void open_title(void)
 {
@@ -38,8 +39,21 @@ static int init(void)
                             controls->items_left, NULL);
     pe_menu_register_toggle(0, "Story packs", "Use the packs in the re_story folder: other people, messages and voices in an imported game. Off plays it as it was.",
                             controls->story, NULL);
-    pe_menu_register_action(0, "Read story packs again", "After changing a pack's files. New looks show at once, new words from the next line.", pe_re_story_files_load);
-    pe_menu_register_info(0, "Story packs found", "What is in the re_story folder.", pe_re_story_files_text);
+    static const char *const k_off_on[] = {"Off", "On"};
+    pe_menu_page(PACKS, "Choose which story packs to use, check them for mistakes, and list what a pack can change.", 5);
+    pe_menu_register_info(PACKS, "Found", "What is in the re_story folder.", pe_re_story_files_text);
+    pe_menu_register_dynamic_choice(PACKS, "Pack", "The pack the rows below are about. When two change the same thing, the later one here wins.",
+                                    pe_re_story_files_chosen(), 256, pe_re_story_files_count, pe_re_story_files_name);
+    pe_menu_register_live_choice(PACKS, "Use this pack", "Off leaves this one out and keeps the others. New looks show at once, new words from the next line.",
+                                 k_off_on, 2, pe_re_story_files_used, pe_re_story_files_use);
+    pe_menu_register_info(PACKS, "About it", "How much this pack changes, its mistakes, and who made it.", pe_re_story_files_about);
+    pe_menu_register_info(PACKS, "First mistake", "The file and line. A mistake leaves the original there; the rest of the pack still works.", pe_re_story_files_mistake);
+    pe_menu_register_action(PACKS, "Check the packs", "Reads them again and tries every change against your imported games. All mistakes are listed in re_story/check.txt.",
+                            pe_re_story_files_check);
+    pe_menu_register_action(PACKS, "Read story packs again", "After changing a pack's files. New looks show at once, new words from the next line.", pe_re_story_files_load);
+    pe_menu_register_action(PACKS, "Write the lists of names", "Everything a pack can change, room by room, and every look it can use: names_re2.txt and the others, in re_story.",
+                            pe_re_story_files_names);
+    pe_menu_register_action(PACKS, "Open the packs folder", "Opens re_story. A pack is a folder inside it.", pe_re_story_files_open);
     pe_menu_register_toggle(0, "Keys on the map", "Once a locked door has told you which key it needs, name that key beside the door on the map.",
                             controls->map_keys, NULL);
     pe_menu_register_toggle(0, "Ask before taking", "Ask \"Take the Green Herb?\" before an item is picked up. Off takes it at once.",

@@ -1,6 +1,6 @@
 # Story packs for Resident Evil (design)
 
-**Status, 2026-12-22: R0 (the list), R1 (one person, message and voice), R2 (notes) and R3 (everybody, and recordings) are built. Notes were checked as pictures, on all 25 of RE2's, not yet in the running game. Barry has been seen in Kendo's place in the running game, without a window or sound; the subtitles and the silenced voices haven't been tried with both.**
+**Status, 2026-12-22: R0 (the list), R1 (one person, message and voice), R2 (notes), R3 (everybody, and recordings) and R4 (the menu, the check and the guide) are built. Notes were checked as pictures, on all 25 of RE2's, not yet in the running game. Barry has been seen in Kendo's place in the running game, without a window or sound; the subtitles and the silenced voices haven't been tried with both.**
 
 A story pack is a folder of text files (and optional sound recordings) that changes who is in a Resident Evil
 game and what they say, write and do. It is one system for RE1, RE2 and RE3.
@@ -52,8 +52,9 @@ page = Don't wait for me.
 - A line starting with `;` or `#` is a comment.
 
 **Using a pack.** Put its folder in `re_story`, beside `import` in the game's settings folder, then choose
-**F1 > Play imported games > Read story packs again**. **Story packs** on the same page turns them all off. Mistakes are
-in `pe_mods.log`, with the file and line. A whole example is in
+**F1 > Play imported games > Your story packs > Read story packs again**. That page also turns one pack off, checks them
+and writes the list of names. **Story packs**, on the page above it, turns them all off. How to write one, step by step:
+**[RE_STORY_GUIDE.md](RE_STORY_GUIDE.md)**. A whole example is in
 [re_story_example/barry_at_kendos](re_story_example/barry_at_kendos/pack.txt).
 
 ## Rules
@@ -79,7 +80,8 @@ Four questions, each asked in one place. With no answer the original is used.
 | What is on this note, and what is it called? | `build_document_frame` (`pe_re_menu.c`), through `PeReMenuHostInfo.note`; the name in `pe_re_item_name` (`pe_re_rules.c`), through `pe_re_item_renamer` | The host draws the page (`draw_words`, `pe_re_ui_draw.c`) |
 
 The packs' rules and the answers are one module of the portable core (`pe_re_story.h`), which names no game and reads no
-files. The host hands it the packs' text (`hosts/pe1/pe_re_story_files.c`) and draws the subtitle (`ReHost.caption_show`).
+files. The host hands it the packs' text (`hosts/pe1/pe_re_story_files.c`, which also keeps the menu's page: `turned_off.txt`,
+`check.txt` and the lists) and draws the subtitle (`ReHost.caption_show`).
 
 ## What is harder than it looks
 
@@ -101,8 +103,8 @@ files. The host hands it the packs' text (`hosts/pe1/pe_re_story_files.c`) and d
 
 ## Step 1: replace
 
-**R0's list:** `re-story-list <import store> <re1|re2|re3> [--lengths]` prints every room's people, messages and voices, and
-the notes, written as a pack names them. The list holds the game's own text, so it stays on your computer. RE1's and
+**R0's list** (`pe_re_story_list`): **Write the lists of names** writes it in the game, and `re-story-list <import store> <re1|re2|re3> [--lengths]` prints it. It has every room's people, messages and voices,
+the notes and the looks, written as a pack names them. The list holds the game's own text, so it stays on your computer. RE1's and
 RE3's voices aren't imported, so they aren't listed.
 
 | Slice | What | Done when |
@@ -111,7 +113,7 @@ RE3's voices aren't imported, so they aren't listed.
 | **R1** | One pack, one room: a person from RE1 in RE2, one message, and one voice line muted with a subtitle | Seen in the game; the story routes still finish; with the pack off nothing differs |
 | **R2** | Notes, drawn from text (was R3) | A changed note reads right on every page |
 | **R3** | All people, messages and voices of RE2; recordings; two packs at once (was R2) | A pack that changes every message finishes all five RE2 routes. To run: `PE_TEST_RE_STORY=<pack.txt>` with `test-mod-re-route`; its trace must equal the one without |
-| **R4** | For other writers: a menu to turn packs on, "Check pack", reload without restarting, a guide | Someone who hasn't seen the code makes a working pack |
+| **R4** | For other writers: a menu to turn packs on, "Check pack", reload without restarting, a guide | Someone who hasn't seen the code makes a working pack. Not tried yet; `mod-re-story` reads every example in the guide |
 
 R1 comes first because it holds the riskiest part, the crossover. If that person can't be made to move well, we learn
 it before building the rest.

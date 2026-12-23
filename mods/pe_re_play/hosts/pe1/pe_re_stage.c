@@ -17,6 +17,7 @@
 #include "pe_re_stage.h"
 #include "../../pe_re_session.h"
 #include "../../pe_re_story.h"
+#include "pe_re_story_files.h"
 #include "../../pe_re_game_pack.h"
 #include "../../pe_re_battle.h"
 #include "../../pe_re_card.h"
@@ -4870,6 +4871,7 @@ void pe_re_stage_init(const char *mod_id, const char *store) {
     s_trace_scene = SDL_getenv("PE_TEST_RE_SCENE") != NULL;
     pe_re_ammo_register();                     /* RE2's ammo types, when "ammo_types" is up */
     s_store = store, s_scale = 3;
+    pe_re_story_files_check_with(field_texture_fits);
     memset(s_mask_groups, 0xff, sizeof s_mask_groups);
     pe_imp_mdec_set_table(MdecDiag_ExpandDecoderTable);
     pe_hook_add(PE_HOOK_FIELD_BACKGROUND, on_background, NULL, PE_PRIORITY_LATE, mod_id);

@@ -21,8 +21,9 @@ static void pe_set_menu_value(const char *args, int live) {
         snprintf(row_key, sizeof row_key, "%s/%s", r->page, r->label);
         if (strcmp(key, row_key) && !(r->key && !strcmp(key, r->key))) continue;   /* PAGE/LABEL, or a fixed key */
         if (live) {
-            if (r->kind != PE_ROW_LIVE_INT || !pe_menu_row_active(r) || !r->set ||
-                value < r->minimum || value > r->maximum || !r->set((int)value)) goto invalid;
+            const int choice = r->kind == PE_ROW_LIVE_CHOICE;
+            if ((r->kind != PE_ROW_LIVE_INT && !choice) || !pe_menu_row_active(r) || !r->set ||
+                value < (choice ? 0 : r->minimum) || value > (choice ? (long)r->count - 1 : r->maximum) || !r->set((int)value)) goto invalid;
             pe_debug_reply("ok %s %s", command, key);
             return;
         }

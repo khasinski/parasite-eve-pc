@@ -1,6 +1,6 @@
 ; An example story pack: Barry Burton from Resident Evil 1 waits in the gun shop of Resident Evil 2.
 ; Copy the folder barry_at_kendos into the re_story folder beside the game's settings, then choose
-; F1 > Play imported games > Read story packs again. It needs both games imported from your own discs.
+; F1 > Play imported games > Your story packs > Read story packs again. It needs both games imported from your own discs.
 ; What can be named here: docs/RE_STORY_PACKS.md. All the words below are new.
 format = 1
 game = re2
