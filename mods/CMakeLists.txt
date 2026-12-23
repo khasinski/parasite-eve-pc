@@ -173,6 +173,7 @@ set(pe_host_sources
     host/pe_mod_core.c      # hooks, services, events, files, logs (any host)
     host/pe_mod_host.c      # PE1 backend: which mods run, saves around hooks
     host/pe_mod_menu.c      # Mods panel rows and pe_mods.ini
+    host/pe_plugin_host.c   # native plugins (pe_plugin.h): mods in libraries of their own, desktops only
     host/pe_mod_panel_core.c # the F1 panel: host-neutral navigation and page model
     host/pe_mod_panel.c     # the F1 panel: SDL3/PsyZ renderer and modal input
     host/pe_combat_presets.c # combined presets; features retain their own settings
@@ -339,6 +340,10 @@ if(PE_IMPORT_WORLD)
     target_include_directories(pe-mods PRIVATE import/world)
 endif()
 target_compile_definitions(pe-mods PRIVATE __psyz PE_COMBAT_PRESETS=1)
+# Native plugins (mods/host/pe_plugin.h): desktops only. PS5, Android and iOS builds load no code from files.
+if(NOT (PE_PS5_GAME OR PE_PS5_PLUGINS OR ANDROID OR IOS OR EMSCRIPTEN))
+    target_compile_definitions(pe-mods PRIVATE PE_NATIVE_PLUGINS=1)
+endif()
 if(PE_MELEE_PROTOTYPE)
     target_compile_definitions(pe-mods PRIVATE PE_MELEE_PROTOTYPE=1)
 endif()
@@ -403,7 +408,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-mod-settings PRIVATE psyz)
     add_test(NAME mod-settings-save-safety COMMAND test-mod-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-evidence")
 
-    add_executable(test-mod-crash-tail ${PROJECT_SOURCE_DIR}/tests/pe_mod_crash_tail_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+    add_executable(test-mod-crash-tail ${PROJECT_SOURCE_DIR}/tests/pe_mod_crash_tail_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_plugin_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-crash-tail PRIVATE ${PROJECT_SOURCE_DIR}/include host
@@ -413,7 +418,7 @@ if(BUILD_TESTING)
     add_test(NAME mod-crash-save-tail COMMAND test-mod-crash-tail)
 
     add_executable(test-mod-econ-store ${PROJECT_SOURCE_DIR}/tests/pe_mod_econ_store_test.c pe_economy/pe_econ_store.c pe_economy/pe_econ_config.c pe_economy/pe_econ_engine.c
-        host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+        host/pe_mod_core.c host/pe_mod_host.c host/pe_plugin_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-econ-store PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_economy
@@ -423,7 +428,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-mod-econ-store PRIVATE psyz)
     add_test(NAME mod-econ-store COMMAND test-mod-econ-store)
 
-    add_executable(test-mod-alone-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_alone_save_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+    add_executable(test-mod-alone-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_alone_save_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_plugin_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-alone-save PRIVATE ${PROJECT_SOURCE_DIR}/include host
@@ -431,6 +436,41 @@ if(BUILD_TESTING)
     target_compile_definitions(test-mod-alone-save PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-alone-save PRIVATE psyz)
     add_test(NAME mod-alone-save COMMAND test-mod-alone-save)
+
+    # Native plugins: a made-up plugin built five ways, loaded by the host with the native mods row off and on.
+    if(NOT (PE_PS5_GAME OR PE_PS5_PLUGINS OR ANDROID OR IOS OR EMSCRIPTEN))
+        set(pe_test_plugins)
+        foreach(variant good NEEDS_MISSING TOO_NEW CLASH REFUSES)
+            string(TOLOWER ${variant} lower)
+            add_library(pe-test-plugin-${lower} MODULE ${PROJECT_SOURCE_DIR}/tests/plugin/test_plugin.c)
+            target_include_directories(pe-test-plugin-${lower} PRIVATE ${PROJECT_SOURCE_DIR}/include host)
+            if(NOT variant STREQUAL "good")
+                target_compile_definitions(pe-test-plugin-${lower} PRIVATE PLUGIN_${variant}=1)
+            endif()
+            set_target_properties(pe-test-plugin-${lower} PROPERTIES PREFIX "" OUTPUT_NAME test_plugin_${lower}
+                C_VISIBILITY_PRESET hidden LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test-plugins)
+            if(APPLE)
+                set_target_properties(pe-test-plugin-${lower} PROPERTIES SUFFIX ".dylib")
+            elseif(UNIX)
+                target_link_options(pe-test-plugin-${lower} PRIVATE -Wl,--no-undefined)   # the table only: nothing of the game's by name
+            endif()
+            list(APPEND pe_test_plugins $<TARGET_FILE:pe-test-plugin-${lower}>)
+        endforeach()
+        add_executable(test-mod-plugin ${PROJECT_SOURCE_DIR}/tests/pe_mod_plugin_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_plugin_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+            host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
+            host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
+        target_include_directories(test-mod-plugin PRIVATE ${PROJECT_SOURCE_DIR}/include host
+            "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+        target_compile_definitions(test-mod-plugin PRIVATE __psyz PE_MODS=1 PE_NATIVE_PLUGINS=1)
+        target_link_libraries(test-mod-plugin PRIVATE psyz)
+        foreach(variant good needs_missing too_new clash refuses)
+            add_dependencies(test-mod-plugin pe-test-plugin-${variant})
+        endforeach()
+        foreach(mode off on)
+            file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugin-test-${mode})
+            add_test(NAME mod-plugin-${mode} COMMAND test-mod-plugin ${mode} ${CMAKE_CURRENT_BINARY_DIR}/plugin-test-${mode} ${pe_test_plugins})
+        endforeach()
+    endif()
 endif()
 
 if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)

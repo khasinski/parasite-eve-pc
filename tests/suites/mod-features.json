@@ -23,6 +23,8 @@
     "mod-lang-bundle",
     "mod-lang-names",
     "mod-lang-font",
-    "mod-lang-selection"
+    "mod-lang-selection",
+    "mod-plugin-off",
+    "mod-plugin-on"
   ]
 }

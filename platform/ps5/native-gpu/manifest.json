@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "357818bef23e91c0b359710979a78a098a48bba629d623c907998ea923892bff"
+      "sha256": "5835a7db530af13f31c0bf5847ca582716c3e2ab22e46d0fa49b86532d7fcb08"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4090,11 +4090,19 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "8b15090120beebc3e2a52a16bb3dddb2676c8a1c96fcd31d4cb456c03f97206a"
+      "sha256": "08339e5dbf3b6506084283c5100795dd184d53a3eca6d5c2938252f52e1c8988"
     },
     {
       "path": "mods/host/pe_mod_host.h",
-      "sha256": "e41e1aa5539674b52de4baa5ab3b407aa01f7387a27ef63ae8a3177ca94c500b"
+      "sha256": "8c13de0e57a1e794b248513da8630236495a7ff87709702191a2b875106fe4b5"
+    },
+    {
+      "path": "mods/host/pe_plugin.h",
+      "sha256": "dbcca70afe56dc2a56c2db4dcc9e39ffdce1b6825d964afa1bce04b87cb5fd73"
+    },
+    {
+      "path": "mods/host/pe_plugin_host.c",
+      "sha256": "272f32ed25ec11e5f17e78cd46de8fcbf696bf54452212d9f828a2510f2b53e6"
     },
     {
       "path": "mods/host/pe_mod_menu.c",
@@ -5114,7 +5122,7 @@
     },
     {
       "path": "docs/MODS.md",
-      "sha256": "128ed75e1be924c705b52800857ecf2f9e8a1123656d9a762fd36b8c6e45db89"
+      "sha256": "a49b63dfbe937bc96dd11863d889a2d5edba423d14f8177cdf1dae5c0ef4768f"
     },
     {
       "path": "mods/README.md",

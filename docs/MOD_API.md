@@ -10,8 +10,9 @@ For more detail, see:
 - [`mods/host/EXTENSION_APIS.md`](../mods/host/EXTENSION_APIS.md): custom equipment, shops, payouts,
   purchases and the companion file format.
 
-Mods are compiled into the game with `-DPE_MODS=ON`. There is no plugin loading at run time. A mod
-is trusted native code, so these rules are a cooperation contract, not a sandbox.
+Mods are compiled into the game with `-DPE_MODS=ON`. On desktops, a mod can also come as a
+[native plugin](NATIVE_PLUGINS.md), which the game loads only when the player allows it. A mod is
+trusted native code either way, so these rules are a cooperation contract, not a sandbox.
 
 ## Headers
 
@@ -19,6 +20,7 @@ is trusted native code, so these rules are a cooperation contract, not a sandbox
 | --- | --- |
 | `include/pe_hooks.h` | Game hooks and their context structs |
 | `mods/host/pe_mod_host.h` | `PeMod`, hooks, services, events, files, logs, toasts |
+| `mods/host/pe_plugin.h` | Native plugins: `PeHostApi`, the table a plugin calls the game through |
 | `mods/host/pe_mod_menu.h` | Rows and pages in the F1 Mods panel |
 | `mods/host/pe_pages.h` | Shared PE Enhancements page paths |
 | `mods/host/pe_game.h` | Shared game facts such as `pe_free_field()` |
