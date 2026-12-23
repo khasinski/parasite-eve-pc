@@ -46,6 +46,19 @@ The manifest is a list of rows, each `{"is": "<kind>", ...}`, in the order they 
 `enemy_start`); `add_row` in `pe_imp_addon.c` lists their fields. `tests/addon/small.c` is a complete small
 add-on.
 
+An `enemy_moves` row names a creature's moves by number: `"moves":[attack, hurt, walk, die, attack frames, leap
+height, leap reach]`, where -1 leaves one to the game's guess and -2 says there is none. These fields are
+optional, and never guessed:
+
+- `"more":[attack2, attack3, attack4, hurt from behind, second hurt, idle + 1]`; 0 is none.
+- `"named":[{"name":"leap","clip":[move, use, from, to]}]`: up to six more clips a mod can play by name. The use
+  is a `PE_IMP_CLIP_*` in `pe_imp_enemy.h`; from and to are the frames a blow lands on.
+- `"windows":[move, from, to, ...]`: for up to four attacks, the frames they can land on; twelve numbers.
+- `"touch":[move, ...]`: up to four attacks that land whenever the body touches Aya; four numbers.
+- `"bank":"sub0"`: the moves are in the animation `<enemy>/sub0`, not `<enemy>/moves`.
+
+Clip and bank names are 1 to 23 of `a-z`, `0-9` and `_`.
+
 Flat form, little-endian, no padding:
 
 - Model: bones; parents, relative and absolute positions; parts; for each part its triangle, quad and skin

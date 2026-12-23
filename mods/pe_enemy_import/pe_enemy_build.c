@@ -123,6 +123,9 @@ static int anim_in(PeEnemyPack *p, const PeImpAnimation *a, const char *name, in
                    const PeImpEnemyMoveHints *motion, char *why, size_t n) {
     if (move < 0 || (uint32_t)move >= a->moves || !a->move[move].frames)
         return fail(why, n, "the profile's \"%s\" names move %ld, which is empty or missing", name, move);
+    /* pe_enemy_write makes a file of this name, and it can come from an add-on */
+    if (!*name || strpbrk(name, "/\\:*?\"<>|") || strstr(name, "..")) return fail(why, n, "the move name \"%s\" can't be a file name", name, 0);
+    for (const char *c = name; *c; c++) if ((unsigned char)*c < 32) return fail(why, n, "%sa move name has a control character", "", 0);
     if (p->anims == PE_ENEMY_MAX_ANIMS) return fail(why, n, "%stoo many anims", "", 0);
     const PeImpMove *mv = &a->move[move];
     PeEnemyAnim *an = &p->anim[p->anims];

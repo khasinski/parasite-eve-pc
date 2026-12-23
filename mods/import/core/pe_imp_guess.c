@@ -403,7 +403,9 @@ int pe_imp_enemy_guess_with(const PeImpModel *m, const PeImpAnimation *a, const 
         na++;
     }
     for (int i = 0; i < PE_IMP_ENEMY_NAMED && hints.named[i].name && na < PE_IMP_ENEMY_ANIMS; i++) {
-        if (picked.named[i] < 0) continue;
+        int taken = picked.named[i] < 0;               /* a name already in use keeps its first clip */
+        for (int k = 0; k < na && !taken; k++) taken = !strcmp(g->anim[k], hints.named[i].name);
+        if (taken) continue;
         snprintf(g->anim[na], sizeof g->anim[na], "%s", hints.named[i].name);
         p->anim[na].name = g->anim[na], p->anim[na].move = picked.named[i];
         na++;

@@ -4,11 +4,13 @@
  *   reading      a model arrives whole; sizes that lie, a bad id and an unknown type are refused
  *   records      a Record arrives as sent; a bad schema, one sent by emit and one from a model reader are refused
  *   broken off   an endless loop and a wild pointer end that read only: the next one works
+ *   bad moves    an enemy's clip names, bank and hit windows that aren't allowed are refused
  *   real         with PE_TEST_ADDON=<file.pemod>, that one loads too and its readers refuse rubbish;
  *                PE_TEST_ADDON_DISC, _STORE (an empty folder) and _ASSET ("re2:enemy/em10") import that disc */
 #include "../mods/import/core/pe_imp_store.c"
 
 #include <assert.h>
+#include <SDL3/SDL.h>
 
 #include "pe_imp_addon.h"
 #include "pe_imp_enemy.h"
@@ -44,6 +46,41 @@ enum { READERS = 6 };
 #else
 enum { READERS = 5 };                 /* sounds need the world layer */
 #endif
+
+/* small.pemod as another game, with one text in its manifest changed for another as long; its load's result */
+static int load_changed(const char *game, const char *from, const char *to) {
+    size_t size = 0;
+    char *d = SDL_LoadFile(file("small.pemod"), &size), quoted[16];
+    const char *out = "pe_mod_addon_changed.pemod";
+    int changed = 0;
+    snprintf(quoted, sizeof quoted, "\"%s\"", game);
+    assert(d && strlen(quoted) == 6 && strlen(from) == strlen(to));
+    for (size_t i = 0; i < size; i++) {
+        if (i + 6 <= size && !memcmp(d + i, "\"mock\"", 6)) memcpy(d + i, quoted, 6);
+        if (i + strlen(from) <= size && !memcmp(d + i, from, strlen(from))) memcpy(d + i, to, strlen(to)), changed++;
+    }
+    assert(changed == 1 && SDL_SaveFile(out, d, size));
+    SDL_free(d);
+    PeImpAddonInfo info;
+    const int rc = pe_imp_addon_load(out, &info, s_why, sizeof s_why);
+    SDL_RemovePath(out);
+    return rc;
+}
+static void bad_moves(void) {
+    static const char *const bad[][2] = {
+        {"\"name\":\"leap\"", "\"name\":\"../a\""},          /* it names a file */
+        {"[11,2,3,5]", "[11,9,3,5]"},                        /* no such use */
+        {"\"bank\":\"sub0\"", "\"bank\":\"../b\""},          /* it is part of an ID */
+        {"[1,4,6,0,", "[1,6,4,0,"},                          /* a window that ends before it starts */
+        {"[7,0,0,9,8,2]", "[999,0,0,9,8]"},                    /* five numbers, not six */
+    };
+    assert(!load_changed("mo00", "\"name\":\"leap\"", "\"name\":\"jump\"") && !strcmp(pe_imp_enemy_move_hints("mo00:enemy/e6").named[0].name, "jump"));
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        char game[8];
+        snprintf(game, sizeof game, "mo%02d", (int)i + 1);
+        assert(load_changed(game, bad[i][0], bad[i][1]) && strstr(s_why, "enemy_moves"));
+    }
+}
 
 int main(void) {
     PeImpAddonInfo info;
@@ -140,6 +177,7 @@ int main(void) {
         }
         printf("%s %s: %d readers\n", info.name, info.version, info.readers);
     }
+    bad_moves();
     sink_free(s_sink), free(s_sink);
     puts("Import add-ons: ok");
     return 0;
