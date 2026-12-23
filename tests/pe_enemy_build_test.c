@@ -4,11 +4,8 @@
  *             (shared corners one vertex, the quad two triangles, rest model frame, scale to the
  *             profile's height, the blow on the hit frame), written and loaded back by the game's
  *             own loader (events, sounds); a profile naming a missing move is refused
- *   real      with PE_TEST_RE3_PC: the RE3 PC folder scanned into a store (the PC readers), then
- *             Nemesis built from the catalog as the importer's target does: 16 bones, his moves,
- *             the blows on m7 and m10's first hit frames, E_34's tones as sounds, footsteps on the
- *             walk; the pack loads back. Kept in <PE_TEST_DIR>/enemy-build-test/nemesis for the
- *             game test (PE_TEST_ENEMY_PACK). Nothing in the folder refused. */
+ * A real source game's enemies are built in that game's own tests (the Resident Evil add-on's for
+ * Nemesis). */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -19,7 +16,6 @@
 #include "pe_enemy_pack.h"
 #include "pe_imp.h"
 #include "pe_imp_internal.h"
-#include "pe_src_re3.h"
 
 static char s_dir[1024];
 
@@ -117,7 +113,7 @@ static void test_made_up(void) {
 
     {   /* range 0: measured, how far in front the scaled model gets at the blow frame (at least
          * its radius) + 120; yaw
-         * 3072 (as RE3's): in front is +x */
+         * 3072 (as Resident Evil's): in front is +x */
         PeImpEnemyProfile measured = k_profile;
         PeEnemyPack q;
         PeEnemyBuildInfo qi;
@@ -173,70 +169,12 @@ static void test_made_up(void) {
     printf("made-up: built, written and loaded back with events and sounds\n");
 }
 
-static void test_real(void) {
-    const char *dir = getenv("PE_TEST_RE3_PC");
-    if (!dir || !*dir) { printf("real: PE_TEST_RE3_PC not set, skipped\n"); return; }
-    char image[1200], store[1100], why[200] = "";
-    snprintf(image, sizeof image, "%s/rofs1.dat", dir);
-    snprintf(store, sizeof store, "%s/store", s_dir);
-    pe_imp_registry_reset();
-    assert(!pe_imp_add_game("re3", "Resident Evil 3", "Resident Evil"));
-    assert(!pe_imp_add_reader(&g_re3_emd_pc) && !pe_imp_add_reader(&g_re3_tones_pc));
-    assert(!pe_imp_set_naming("re3", g_re3_naming));
-    assert(!pe_imp_add_enemy("re3", "enemy/nemesis", &g_re3_nemesis));
-    PeImpScan sc;
-    int rc = pe_imp_scan(store, image, NULL, &sc);
-    printf("real: scanned %d files, %d items, %d refused%s%s\n", sc.files_read, sc.items + sc.skipped, sc.refused,
-           sc.last_error[0] ? ": " : "", sc.last_error);
-    assert(!rc && !strcmp(sc.game, "re3") && sc.refused == 0);   /* every enemy model and sound bank reads */
-
-    const PeImpEnemyProfile *prof = pe_imp_enemy_for("re3:enemy/nemesis");
-    assert(prof == &g_re3_nemesis);
-    PeImpModel m;
-    PeImpAnimation a;
-    assert(!pe_imp_catalog_model(store, "re3:enemy/nemesis", &m, why, sizeof why));
-    assert(!pe_imp_catalog_animation(store, "re3:enemy/nemesis/moves", &a, why, sizeof why));
-    PeImpSound *snd[PE_ENEMY_MAX_SOUNDS] = {0};
-    for (int i = 0; i < prof->sound_count; i++) {
-        char id[80];
-        snprintf(id, sizeof id, "re3:%s%02d", prof->sounds, i);
-        assert(!pe_imp_catalog_sound(store, id, &snd[i], why, sizeof why));
-    }
-    PeEnemyPack p;
-    PeEnemyBuildInfo info;
-    rc = pe_enemy_build(&m, &a, prof, snd, prof->sound_count, "re3:enemy/nemesis", &p, &info, why, sizeof why);
-    if (rc) printf("real: %s\n", why);
-    assert(!rc);
-    printf("real: Nemesis %d bones, %d vertices, %d triangles (%d left out), scale %.4f, %d anims, hits %d/%d, %d sounds, %d sound frames\n",
-           p.bones, p.vertices, p.triangles, info.skipped, info.scale, p.anims, p.attack[0].hit, p.attack[1].hit,
-           info.sounds, info.sound_events);
-    assert(p.bones == 16 && p.anims == 6 && p.attacks == 2 && info.sounds == 16);
-    assert(p.attack[0].hit == 13 && p.attack[1].hit == 14);   /* m7 and m10: first frame flagged 0x800 */
-    int walk = p.role[PE_ANIM_WALK];
-    assert(walk >= 0 && p.anim[walk].frames == 52 && (p.anim[walk].event[2] & PE_ENEMY_EVENT_SOUND) == 2);
-    char folder[1100];
-    snprintf(folder, sizeof folder, "%s/nemesis", s_dir);
-    assert(!pe_enemy_write(&p, folder, why, sizeof why));
-    pe_enemy_pack_free(&p);
-    PeEnemyPack back;
-    char err[200] = "";
-    rc = pe_enemy_pack_load(&back, folder, err, sizeof err);
-    if (rc) printf("real: load: %s\n", err);
-    assert(!rc && back.sounds == 16 && back.bones == 16);
-    pe_enemy_pack_free(&back);
-    for (int i = 0; i < prof->sound_count; i++) free(snd[i]);
-    pe_imp_model_free(&m);
-    pe_imp_animation_free(&a);
-    printf("real: pack in %s\n", folder);
-}
-
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     const char *base = getenv("PE_TEST_DIR");
     snprintf(s_dir, sizeof s_dir, "%s/enemy-build-test", base && *base ? base : ".");
     pe_imp_mkdirs(s_dir);
     test_made_up();
-    test_real();
     printf("ok\n");
     return 0;
 }

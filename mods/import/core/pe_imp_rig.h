@@ -1,7 +1,7 @@
 #ifndef PE_IMP_RIG_H
 #define PE_IMP_RIG_H
 /* A rig profile for the rigid fit (skins): how a source game's skeleton sits on a person. Data owned
- * by the source game's mod (pe_src_re2 holds RE2's human rig); the fit itself knows no game.
+ * by the source game's mod (pe_src_ff7 holds FF7's human rig); the fit itself knows no game.
  * Ported from tools/re2-skin/build_re2_skin.py's PARTS, SWAP, END_PIECES, FEET, TORSO, ...
  *
  * A guest's rig names the person's side by joint (PE_JOINT_*), never by a host's bone numbers. The

@@ -4,7 +4,7 @@
  * weapon, in her own battle moves (PE_TEST_DIR/weapon-hold.ppm: a row a look, a column a kind, the
  * club last). The disc's layout is read here, not by the game. Also a made-up Final Fantasy VII
  * weapon section (pe_src_ff7_weapon.c) read, described, baked, held and packed: colour only, no picture.
- * With PE_TEST_RE1/2/3_DISC and PE_TEST_FF7_DISC, every weapon of those games she can hold, held and
+ * With PE_TEST_FF7_DISC, every weapon of that game she can hold, held and
  * packed, and with PE_TEST_DISC a picture of each (weapon-hold-<game>.ppm, 8 to a row: a gun as her
  * handgun, a blade as her club). */
 #include <math.h>
@@ -17,9 +17,6 @@
 #include "pe_model_imp.h"
 #include "pe_src_ff7.h"
 #include "pe_src_ff8.h"
-#include "pe_src_re1.h"
-#include "pe_src_re2.h"
-#include "pe_src_re3.h"
 #include "adapters/pe1/pe1_bodies.h"
 #include "adapters/pe1/pe1_weapon_fit.h"
 #include "adapters/pe1/pe1_weapon_pack.h"

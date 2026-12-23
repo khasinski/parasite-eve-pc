@@ -736,5 +736,6 @@ static void import_shutdown(void) {
     if (s_lock) SDL_DestroyMutex(s_lock), s_lock = NULL;
 }
 
-static const char *const k_requires[] = {"pe_src_re1", "pe_src_re2", "pe_src_re3", "pe_src_dc1", NULL};
-const PeMod pe_mod_pe_import = {MOD_ID, "Import from other games", "0.2", k_requires, import_init, import_shutdown};
+/* Requires no source mod: the built-in readers (FF7, FF8, custom models) start before it where they
+ * are built, and other games come as add-ons. */
+const PeMod pe_mod_pe_import = {MOD_ID, "Import from other games", "0.2", NULL, import_init, import_shutdown};
