@@ -142,7 +142,7 @@ static PeImpImageSet *pictures_in(In *i) {
     return NULL;
 }
 #if PE_IMPORT_WORLD
-enum { RECORDS = PE_IMP_ROOMLOGIC | PE_IMP_DOORSCENE | PE_IMP_ITEMTABLE | PE_IMP_PICTURES };
+enum { ROOM_RECORDS = PE_IMP_ROOMLOGIC | PE_IMP_DOORSCENE | PE_IMP_ITEMTABLE | PE_IMP_PICTURES };
 static PeImpRoomLogic *records_in(In *i) {
     if (i->n < 16 || i->n - 16 > PE_IMP_ROOMLOGIC_MAX) return NULL;
     PeImpRoomLogic *l = malloc(sizeof *l + i->n - 16 + 4);
@@ -182,6 +182,15 @@ static int32_t offer_emit(wasm_exec_env_t e, uint32_t type, const char *id, cons
     void *obj = item_in(type, &in);
     return obj ? pe_imp_emit(c->sink, type, id, name, obj) : -1;
 }
+/* Interface 1.1: bytes the add-on's own code reads, stored and handed back as they are (pe_imp.h, Record) */
+static int32_t offer_record(wasm_exec_env_t e, const char *id, const char *name, const char *schema, uint32_t version,
+                            const uint8_t *data, uint32_t size) {
+    Call *c = call_of(e);
+    if (!c->sink || !(c->types & PE_IMP_RECORD) || !pe_imp_record_schema_ok(schema)) return -1;
+    if (!size && pe_imp_sink_indexing(c->sink)) return pe_imp_emit(c->sink, PE_IMP_RECORD, id, name, NULL);
+    PeImpRecord *r = pe_imp_record_new(schema, version, data, size);
+    return r ? pe_imp_emit(c->sink, PE_IMP_RECORD, id, name, r) : -1;
+}
 static int32_t offer_alias(wasm_exec_env_t e, const char *id, const char *name) {
     Call *c = call_of(e);
     return c->sink ? pe_imp_emit_alias(c->sink, id, name) : -1;
@@ -213,6 +222,7 @@ static int32_t offer_read(wasm_exec_env_t e, int32_t i, uint8_t *out, uint32_t s
 }
 static NativeSymbol k_offered[] = {
     {"emit", (void *)offer_emit, "(i$$*~)i", NULL},  {"emit_alias", (void *)offer_alias, "($$)i", NULL},
+    {"emit_record", (void *)offer_record, "($$$i*~)i", NULL},
     {"indexing", (void *)offer_indexing, "()i", NULL},
     {"disc_files", (void *)offer_files, "()i", NULL}, {"disc_name", (void *)offer_name, "(i*~)i", NULL},
     {"disc_size", (void *)offer_size, "(i)i", NULL},  {"disc_read", (void *)offer_read, "(i*~)i", NULL},
@@ -380,12 +390,12 @@ static int read_movie(const uint8_t *str, uint32_t size, const uint8_t *xa, uint
 }
 #endif
 static int add_reader(Addon *a, const PjNode *r) {
-    const uint32_t models = PE_IMP_MODEL | PE_IMP_ANIMATION, makes = (uint32_t)num(r, "produces", 0);
+    const uint32_t always = PE_IMP_MODEL | PE_IMP_ANIMATION | PE_IMP_RECORD, makes = (uint32_t)num(r, "produces", 0);
     const int movie = makes == PE_IMP_MOVIE;
 #if PE_IMPORT_WORLD
-    if (!movie && (makes & ~(models | PE_IMP_SOUND | PE_IMP_SONG | PE_IMP_IMAGESET | RECORDS))) return -1;
+    if (!movie && (makes & ~(always | PE_IMP_SOUND | PE_IMP_SONG | PE_IMP_IMAGESET | ROOM_RECORDS))) return -1;
 #else
-    if (makes & ~models) return 0;                             /* rooms, sounds and movies: not in this build */
+    if (makes & ~always) return 0;                             /* rooms, sounds and movies: not in this build */
 #endif
     if (s_readers == READERS_MAX) return -1;
     const int slot = s_readers, pair = num(r, "pair", 0) != 0;

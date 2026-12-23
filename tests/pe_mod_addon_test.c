@@ -2,6 +2,7 @@
  *   refused      not an add-on; one that asks for a function the game doesn't offer; the same game twice
  *   registered   game, readers, names, weapons and an enemy's tables reach the importer
  *   reading      a model arrives whole; sizes that lie, a bad id and an unknown type are refused
+ *   records      a Record arrives as sent; a bad schema, one sent by emit and one from a model reader are refused
  *   broken off   an endless loop and a wild pointer end that read only: the next one works
  *   real         with PE_TEST_ADDON=<file.pemod>, that one loads too and its readers refuse rubbish;
  *                PE_TEST_ADDON_DISC, _STORE (an empty folder) and _ASSET ("re2:enemy/em10") import that disc */
@@ -39,9 +40,9 @@ static const char *file(const char *name) {
 }
 
 #if PE_IMPORT_WORLD
-enum { READERS = 5 };
+enum { READERS = 6 };
 #else
-enum { READERS = 4 };                 /* sounds need the world layer */
+enum { READERS = 5 };                 /* sounds need the world layer */
 #endif
 
 int main(void) {
@@ -81,6 +82,14 @@ int main(void) {
     assert(snd && !feed(snd, 2) && s_sink->items == 1 && ((PeImpSound *)s_sink->item[0].obj)->pcm[1] == 2);
     assert(feed(snd, 3) && !s_sink->items);
 #endif
+    const PeImpReader *rec = reader("rec");
+    assert(rec && rec->produces == PE_IMP_RECORD && !feed(rec, 0) && s_sink->items == 1 && s_sink->item[0].type == PE_IMP_RECORD);
+    const PeImpRecord *record = s_sink->item[0].obj;
+    assert(!strcmp(s_sink->item[0].id, "room/r1") && !strcmp(record->schema, "mock.room") && record->version == 3 &&
+           record->size == 5 && !memcmp(record->bytes, "room\7", 5) && !pe_imp_record_check(record));
+    assert(feed(rec, 1) && !s_sink->items);                       /* "Mock Room" isn't a schema name */
+    assert(feed(rec, 2) && !s_sink->items);                       /* records come by emit_record only */
+    assert(feed(good, 6) && !s_sink->items);                      /* its reader makes models only */
     assert(feed(good, 9) && !strcmp(s_why, "nothing in it"));
     assert(odd->find_companion && odd->find_companion(NULL, "ODD/A.BIN") == -1);     /* it says file 7 of an absent disc */
 

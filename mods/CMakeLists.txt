@@ -74,6 +74,7 @@ set(pe_import_core_sources
     import/core/pe_imp_sound.c      # the Sound type: bounded PCM
     import/core/pe_imp_song.c       # the Song type: sequenced source music
     import/core/pe_imp_imageset.c   # the ImageSet type: still pictures (room backgrounds)
+    import/core/pe_imp_record.c     # the Record type: bytes stored and handed back unparsed
     import/core/pe_imp_spu.c        # shared PS1 sound decoder
     import/core/pe_imp_seq.c        # PS1 sequences (SEQ + VAB) played as PCM
     import/core/pe_imp_xa.c         # CD-XA streamed audio: decoding and playback

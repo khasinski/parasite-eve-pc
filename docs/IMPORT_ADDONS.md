@@ -23,6 +23,7 @@ The game offers, in the import module `pe`:
 |---|---|
 | `emit(type, id, name, data, size)` | one item; type and ID as `pe_imp_emit`, data in the flat form below |
 | `emit_alias(id, name)` | as `pe_imp_emit_alias` |
+| `emit_record(id, name, schema, version, data, size)` | 1.1: one Record, below |
 | `indexing()` | 1 while only IDs are wanted: `emit` may then pass no data (size 0) |
 | `disc_files()`, `disc_name(i, out, cap)`, `disc_size(i)`, `disc_read(i, out, size)` | the disc, only during `pe_addon_companion` |
 
@@ -57,7 +58,27 @@ Flat form, little-endian, no padding:
 - Room pictures (ImageSet): format, width, height, count; sizes, extra sizes, then the payload.
 - Room logic, door scene, item table, pictures: game, player, stage, room, then the sections.
 
+## Records (interface 1.1)
+
+A Record is bytes that the add-on's own code reads, such as a room's layout or a script table. The game
+stores a Record and hands it back by ID exactly as it came; it never parses one. The add-on and the code
+that reads its records can then change their layout together, without a change in the game.
+
+- **Emitting.** A reader that makes records has the Record bit (2048) in `"produces"`. It calls
+  `emit_record` with:
+  - a schema name: 1 to 31 of `a-z 0-9 . _ -`, starting with a letter, such as `re2.room`;
+  - its own version of that schema;
+  - the bytes, at most 16 MB.
+
+  While only IDs are wanted (`indexing()` is 1), it may pass no bytes.
+- **Reading.** A mod gets a record from the `assets` service: `acquire_record("<game>:<id>")`, then
+  `record_view` once `status` is 1. It checks the schema and version before reading the bytes.
+  Native code can call `pe_imp_catalog_record` instead.
+- **Older games.** A game older than 1.1 doesn't offer `emit_record`, so an add-on that imports it
+  doesn't load there, and `pe_mods.log` says why. `pe_addon_abi()` stays 1, so add-ons that don't use
+  records load on both.
+
 A reader whose items are movies is only a manifest row (`"produces"` Movie, `"xa": 2`): the game decodes
 STR files itself.
 
-The arrays hold the structs of `mods/import/core/pe_imp.h` as they are.
+The arrays hold the structs of `mods/import/core/pe_imp.h` as they are. `emit` doesn't take records.

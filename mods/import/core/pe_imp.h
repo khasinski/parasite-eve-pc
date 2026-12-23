@@ -35,7 +35,9 @@ enum {
     PE_IMP_DOORSCENE = 1u << 7,               /* pe_imp_logic.h */
     PE_IMP_ITEMTABLE = 1u << 8,               /* pe_imp_logic.h */
     PE_IMP_MOVIE = 1u << 9,                   /* below */
-    PE_IMP_PICTURES = 1u << 10                /* pe_imp_pictures.h; the last type: the store walks types up to it */
+    PE_IMP_PICTURES = 1u << 10,               /* pe_imp_pictures.h */
+    PE_IMP_RECORD = 1u << 11,                 /* below */
+    PE_IMP_TYPE_LAST = PE_IMP_RECORD          /* the store walks types up to it */
 };
 const char *pe_imp_type_name(uint32_t type);
 
@@ -167,6 +169,25 @@ typedef struct {
 PeImpSound *pe_imp_sound_alloc(uint32_t rate, uint32_t frames);
 int pe_imp_sound_save(const PeImpSound *sound, const char *folder, char *why, size_t n);
 int pe_imp_sound_load(const char *folder, PeImpSound **sound, char *why, size_t n);
+
+/* Record: bytes that a game's own code reads (an add-on's room layouts, script tables, ...). The importer
+ * stores them and hands them back by ID as they came, without parsing them, so the code that writes them
+ * and the code that reads them can change together without a change here. The schema names the layout
+ * ("re2.room"): 1 to 31 of a-z, 0-9, '.', '_' and '-', starting with a letter. Its version is the
+ * writer's; a reader that finds a schema or version it doesn't know leaves the record alone. */
+#define PE_IMP_RECORD_VERSION 1
+#define PE_IMP_RECORD_MAX (16u << 20)
+#define PE_IMP_RECORD_SCHEMA_MAX 32
+typedef struct {
+    char schema[PE_IMP_RECORD_SCHEMA_MAX];
+    uint32_t version, size;
+    uint8_t bytes[];
+} PeImpRecord;
+int pe_imp_record_schema_ok(const char *schema);
+/* A copy of size bytes as a Record; NULL if the schema isn't a name as above or size is over the cap.
+ * Free it with free(). */
+PeImpRecord *pe_imp_record_new(const char *schema, uint32_t version, const void *bytes, uint32_t size);
+int pe_imp_record_check(const PeImpRecord *r);           /* 0 when its schema and size are right */
 
 /* Song stores a bounded source sequence and its instruments for the builder.
  * Gameplay playback will use a prepared track. Payload order is main sequence,
@@ -425,6 +446,8 @@ int pe_imp_catalog_animation(const char *root, const char *asset_id, PeImpAnimat
 int pe_imp_catalog_sound(const char *root, const char *asset_id, PeImpSound **sound, char *why, size_t n);
 int pe_imp_catalog_song(const char *root, const char *asset_id, PeImpSong **song, char *why, size_t n);
 int pe_imp_catalog_imageset(const char *root, const char *asset_id, PeImpImageSet **set, char *why, size_t n);
+/* A Record; with schema non-NULL, one of another schema is refused. The caller frees it. */
+int pe_imp_catalog_record(const char *root, const char *asset_id, const char *schema, PeImpRecord **record, char *why, size_t n);
 /* Any asset from the store: the decoded object of that type (the caller owns it), from its first
  * copy that loads, or the best one when its type ranks copies. */
 int pe_imp_catalog_load(const char *root, const char *asset_id, uint32_t type, void **obj, char *why, size_t n);

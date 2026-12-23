@@ -1,4 +1,4 @@
-/* A made-up add-on for tests/pe_mod_addon_test.c: one game, five readers. No libc. Rebuild after a change:
+/* A made-up add-on for tests/pe_mod_addon_test.c: one game, six readers. No libc. Rebuild after a change:
  *   zig cc -target wasm32-freestanding -mcpu=mvp -Oz -s -nostdlib -Wl,--no-entry -Wl,-z,stack-size=16384 \
  *       tests/addon/small.c -o tests/addon/small.pemod
  *   ... -DASKS_FOR_MORE -o tests/addon/asks.pemod      (asks for a function the game doesn't offer) */
@@ -8,6 +8,7 @@ typedef unsigned int u32;
 #define EXPORT(name) __attribute__((export_name(name)))
 IMPORT("emit") int emit(u32 type, const char *id, const char *name, const void *data, u32 size);
 IMPORT("emit_alias") int emit_alias(const char *id, const char *name);
+IMPORT("emit_record") int emit_record(const char *id, const char *name, const char *schema, u32 version, const void *data, u32 size);
 IMPORT("disc_files") int disc_files(void);
 #ifdef ASKS_FOR_MORE
 __attribute__((import_module("env"), import_name("system"))) int host_system(const char *s);
@@ -30,6 +31,8 @@ EXPORT("pe_addon_manifest") const char *manifest(void) {
            READER("0", "good", "0") "," READER("1", "odd", "1") "," READER("2", "spin", "0") "," READER("3", "wild", "0") ","
            "{\"is\":\"reader\",\"n\":4,\"game\":\"mock\",\"platform\":\"ps1\",\"format\":\"snd\",\"version\":1,\"produces\":8,"
            "\"match\":\"S/*.BIN\",\"tags\":\"\",\"companion\":null,\"pair\":0,\"find\":0,\"path_key\":0},"
+           "{\"is\":\"reader\",\"n\":5,\"game\":\"mock\",\"platform\":\"ps1\",\"format\":\"rec\",\"version\":1,\"produces\":2048,"
+           "\"match\":\"R/*.BIN\",\"tags\":\"\",\"companion\":null,\"pair\":0,\"find\":0,\"path_key\":0},"
            "{\"is\":\"weapons\",\"n\":0,\"game\":\"mock\"},"
            "{\"is\":\"enemy_kind\",\"game\":\"mock\",\"kind\":5,\"id\":\"enemy/e5\"},"
            "{\"is\":\"enemy_moves\",\"game\":\"mock\",\"kind\":5,\"moves\":[1,2,3,-2,10,0,0]},"
@@ -71,6 +74,16 @@ EXPORT("pe_addon_read") int read(int r, const u8 *d, u32 n, const u8 *c, u32 cn,
         put32(0, 22050), put32(4, d[0]), put32(8, 0x00020001);
         return emit(8, "sound/a", "a", s_model, 12);
     }
+    if (r == 5) {                                            /* records; d[0]: which */
+        static const u8 bytes[5] = {'r', 'o', 'o', 'm', 7};
+        switch (d[0]) {
+        case 0: return emit_record("room/r1", "Room 1", "mock.room", 3, bytes, sizeof bytes);
+        case 1: return emit_record("room/r1", "Room 1", "Mock Room", 3, bytes, sizeof bytes);   /* not a schema name */
+        case 2: return emit(2048, "room/r1", "Room 1", bytes, sizeof bytes);                    /* records don't come by emit */
+        }
+        return -1;
+    }
+    if (d[0] == 6) return emit_record("room/r1", "Room 1", "mock.room", 1, s_model, 4);    /* from a model reader */
     switch (d[0]) {
     case 0: return emit(1, "player/a", "a", s_model, build(d[1], 1, 4)) || emit_alias("player/b", "b");
     case 1: return emit(1, "player/a", "a", s_model, build(d[1], 0x40000000, 4));       /* faces that aren't there */
