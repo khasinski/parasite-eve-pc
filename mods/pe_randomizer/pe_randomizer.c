@@ -22,6 +22,7 @@
  * (PE_RAND_MOVE_BOSSES); bosses whose room runs the fight stay.
  * The game keeps whether it was started with enemies on (the "pe_randomizer.foes" record). */
 #include "../host/pe_file_io.h"
+#include <SDL3/SDL.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -765,6 +766,54 @@ static void pe_rand_spoiler(void) {
     if (!pe_profile_replace(temp, path)) { pe_file_remove(temp); pe_toast("Randomizer: couldn't write the spoiler file"); }
 }
 
+/* The share code: nine digits, so F1's digits row types, copies and pastes it. First the options (bit 0: enemies; + 2
+ * Medium, + 4 Easy rules, which only old games have), then the seed's six, then two that check them: a weighted sum of
+ * the seven, so one wrong digit or two swapped neighbours never pass, plus the versions that decide what a seed gives,
+ * so a code from a build that gives the seed something else doesn't either. The enemies' version counts with them off
+ * too: counting it only with them on would let some versions cancel out a wrong first digit. */
+enum { PE_RAND_CODE_ENEMIES = 1, PE_RAND_CODE_RULES = 2 };
+#define PE_RAND_CODE_VERSIONS ((unsigned)PE_RAND_LOGIC_VERSION + PE_RAND_TABLE_VERSION + PE_RAND_FOES_VERSION)
+static int s_code, s_code_shown;   /* the Share code row's value, and what the mod last put there */
+static int s_code_refused;
+static int s_code_copied = -1;     /* this game's code, once copied */
+
+static int pe_rand_code_make(unsigned options, uint32_t seed, unsigned versions) {
+    static const unsigned char weight[6] = {17, 13, 11, 9, 7, 3};   /* odd, not of 5: no digit's change is lost mod 100 */
+    unsigned sum = options + versions;
+    uint32_t left = seed;
+    for (unsigned i = 6; i-- > 0; left /= 10) sum += weight[i] * (left % 10);
+    return (int)((options * 1000000u + seed) * 100u + sum % 100u);
+}
+
+static int pe_rand_code_next(void) {
+    return pe_rand_code_make(s_foes_enabled ? PE_RAND_CODE_ENEMIES : 0, pe_rand_seed(), PE_RAND_CODE_VERSIONS);
+}
+
+/* A code into the seed and the enemy setting: 0, both left alone, when it isn't one this build can play. */
+static int pe_rand_code_take(int code) {
+    const unsigned options = (unsigned)code / 100000000u;
+    const uint32_t seed = (uint32_t)code / 100u % 1000000u;
+    if (code < 0 || options > PE_RAND_CODE_ENEMIES || code != pe_rand_code_make(options, seed, PE_RAND_CODE_VERSIONS)) return 0;
+    s_seed = (int)seed;
+    s_foes_enabled = options & PE_RAND_CODE_ENEMIES;
+    return 1;
+}
+
+/* A digits row tells nobody it changed: the row above it and New Game look. A typed code goes into the settings, and
+ * the row then shows the settings' own code, so a refused one never stays there. */
+static void pe_rand_code_sync(void) {
+    int next;
+    if (s_code != s_code_shown) {
+        s_code_refused = !pe_rand_code_take(s_code);
+        s_code = s_code_shown = pe_rand_code_next();
+        pe_log("rand_code", "taken=%d", !s_code_refused);
+        return;
+    }
+    next = pe_rand_code_next();
+    if (next != s_code_shown) s_code_refused = 0;
+    s_code = s_code_shown = next;
+}
+
 /* Every new game (the title's New Game or Tutorial, or the EX Game), after the host has reset the
  * record: the only place a run's settings are taken. Only a session where the randomizer runs alone
  * randomizes, and never the Tutorial. */
@@ -772,6 +821,7 @@ static int pe_rand_new_game(void *ctx, void *user) {
     const PeHookNewGame *game = ctx;
     char line[96];
     (void)user;
+    pe_rand_code_sync();   /* a code just typed counts, drawn or not */
     memset(s_lock_logged, 0, sizeof s_lock_logged);   /* a new run: its locks are logged again */
     memset(s_gate_state, 0, sizeof s_gate_state);
     s_door_moved = -1;
@@ -1103,6 +1153,36 @@ static void pe_rand_hint_register(void) {   /* after pe_rand_track_register: its
     pe_menu_register_info("Hints", "Hints used", "How many hints this game has taken.", pe_rand_hint_count_text);
 }
 
+static void pe_rand_next_text(char *out, unsigned size) {
+    pe_rand_code_sync();
+    if (s_code_refused) snprintf(out, size, "That code has a wrong digit or is from another version");
+    else if (!s_enabled) snprintf(out, size, "Not randomized: turn on Randomize new games");
+    else snprintf(out, size, "Seed %06u%s%s", (unsigned)pe_rand_seed(), s_foes_enabled ? ", enemies" : "", s_alone ? "" : ". Restart the game first");
+}
+
+/* The code of the game being played, whichever version began it; -1: none. */
+static int pe_rand_code_this(void) {
+    unsigned options;
+    if (!pe_save_loaded() || !s_run.on || s_run.difficulty >= PE_RAND_DIFFICULTIES) return -1;
+    options = (s_foes_run.on ? PE_RAND_CODE_ENEMIES : 0) + (PE_RAND_HARD - s_run.difficulty) * PE_RAND_CODE_RULES;
+    return pe_rand_code_make(options, s_run.seed % 1000000u, (unsigned)s_run.logic + s_run.table + (s_foes_run.on ? s_foes_run.version : PE_RAND_FOES_VERSION));
+}
+
+static void pe_rand_code_this_text(char *out, unsigned size) {
+    const int code = pe_rand_code_this();
+    if (code < 0) snprintf(out, size, "-");
+    else snprintf(out, size, "%09d%s", code, code == s_code_copied ? " (copied)" : "");
+}
+
+static void pe_rand_code_copy(void) {
+    char text[16];
+    const int code = pe_rand_code_this();
+    if (code < 0) return;
+    snprintf(text, sizeof text, "%09d", code);
+    if (SDL_SetClipboardText(text)) s_code_copied = code;
+    else pe_mod_log(MOD_ID, "copy of the share code failed: %s", SDL_GetError());
+}
+
 static int pe_rand_init(void) {
     pe_menu_begin("Randomizer");
     pe_menu_top_page("Randomizer", "Shuffle items from a seed. Set before New Game.", 50);
@@ -1110,6 +1190,10 @@ static int pe_rand_init(void) {
                             "starts; while on, no other mod runs (only Always run). A game keeps the seed it began with.", &s_enabled, NULL);
     /* the saved value is in s_enabled now: a randomized session is this mod and the original game only */
     s_alone = s_enabled && pe_mod_run_alone() == 0;
+    /* above the rows a code changes, so all of them are drawn with it */
+    pe_menu_register_info(0, "Next New Game", "What New Game starts with these settings.", pe_rand_next_text);
+    pe_menu_register_digits(0, "Share code", "The seed and the enemy setting in one code. Type or paste a friend's to play "
+                            "the same run, or copy yours. Both need the same version of the randomizer.", &s_code, 9);
     pe_menu_register_digits(0, "Seed", "Six digits: the same seed gives the same items. Enter types a seed, "
                             "C copies it to share.", &s_seed, 6);
     pe_menu_register_action(0, "Random seed", "Pick a new seed.", pe_rand_random_seed);
@@ -1119,6 +1203,9 @@ static int pe_rand_init(void) {
                             "Off: items only.", &s_foes_enabled, NULL);
     pe_menu_register_info(0, "This game", "The seed this game was started with. F1 changes only reach the next New Game.",
                           pe_rand_run_text);
+    pe_menu_register_info(0, "This game's code", "The share code of the game you're playing.", pe_rand_code_this_text);
+    pe_menu_register_action(0, "Copy this game's code", "Copies it, to send to a friend.", pe_rand_code_copy);
+    s_code = s_code_shown = pe_rand_code_next();   /* the settings are restored now; the row's own saved value isn't used */
     pe_rand_track_register();
     pe_rand_hint_register();
     pe_menu_begin(0);

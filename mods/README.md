@@ -1407,6 +1407,12 @@ Maeda's charms (which open nothing) last. The first hint for a key tells its day
 from then on whether it's in the room Aya is in. The run keeps which it asked for in `pe_randomizer.hints` (8 bytes,
 from the first hint on, left out of a save that has no room). ctest `mod-randomizer-save` checks them for every key.
 
+The Share code (F1 > Randomizer) is nine digits: the options (enemies on or off), the seed's six and two check digits.
+Typing or pasting one sets the seed and the enemy setting for the next New Game; Copy this game's code gives the one of
+the game being played. The check digits count the logic, table and enemy versions too: a code with one wrong digit, two
+swapped neighbours or another version is refused and changes nothing. It holds no other setting, so a new one that
+changes a run has to go in too (`pe_rand_code_make`; the first digit has room to 9).
+
 F1 > Randomizer > Randomize enemies (off by default), set before New Game: the same seed also
 shuffles enemies. Each of 259 enemy slots (`pe_rand_foes.h`, written by `tools/enemyai.py --table`)
 takes another enemy's model, animations and script, so its moves, from any day; the slot keeps its own

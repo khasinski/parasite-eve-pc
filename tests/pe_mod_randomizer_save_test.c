@@ -51,7 +51,11 @@ static int s_room = -1;
 int pe_room_number(void) { return s_room; }
 
 static struct { const char *label; void (*fn)(char *, unsigned); } s_info[64];   /* the tracker's rows */
-static unsigned s_info_count;
+static unsigned s_info_count, s_info_top;   /* s_info_top: those on the Randomizer page itself */
+static void (*s_copy)(void);
+static char s_clipboard[32];
+bool SDL_SetClipboardText(const char *text) { snprintf(s_clipboard, sizeof s_clipboard, "%s", text); return true; }
+const char *SDL_GetError(void) { return ""; }
 static void (*s_ask)(void);              /* the Hints page: Get a hint, and the Key row */
 static const char *const *s_pick_names;
 static unsigned s_pick_count;
@@ -65,11 +69,17 @@ int pe_menu_register_toggle(const char *sub, const char *label, const char *desc
     return 0;
 }
 int pe_menu_register_digits(const char *sub, const char *label, const char *description, int *value, unsigned digits) {
-    (void)sub; (void)label; (void)description; (void)value; (void)digits; return 0;
+    int top = 1;
+    (void)sub; (void)description;
+    for (unsigned i = 0; i < digits; ++i) top *= 10;
+    assert(digits <= 9 && value && *value < top);
+    if (!strcmp(label, "Share code")) *value = 123;   /* a stale one from the settings file */
+    return 0;
 }
 int pe_menu_register_action(const char *sub, const char *label, const char *description, void (*fn)(void)) {
     (void)description;
     if (sub && !strcmp(label, "Get a hint")) s_ask = fn;
+    if (!strcmp(label, "Copy this game's code")) s_copy = fn;
     return 0;
 }
 int pe_menu_register_live_choice(const char *sub, const char *label, const char *description, const char *const *names,
@@ -81,7 +91,8 @@ int pe_menu_register_live_choice(const char *sub, const char *label, const char 
 }
 int pe_menu_register_info(const char *sub, const char *label, const char *description, void (*fn)(char *, unsigned)) {
     (void)description;
-    if (!sub) return 0;
+    if (!sub) sub = "";
+    s_info_top += !*sub;
     assert(s_info_count < 64 && label && *label && fn);
     s_info[s_info_count].label = label;
     s_info[s_info_count++].fn = fn;
@@ -215,7 +226,7 @@ static void tracker(void) {
         snprintf(label, sizeof label, "Day %u, %s", (unsigned)g_pe_rand_spots[n].day, pe_rand_area_name(g_pe_rand_spots[n].area));
         row(label);
     }
-    assert(keys == s_track_key_count && s_info_count == s_track_key_count + s_track_place_count + 4);
+    assert(keys == s_track_key_count && s_info_count == s_track_key_count + s_track_place_count + 4 + s_info_top);
     memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
     memset(g_AyaInventoryItems, 0, sizeof g_AyaInventoryItems);
     new_game(641276);
@@ -312,12 +323,74 @@ static void hints(void) {
     memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
 }
 
+/* The share code: a friend's gives the same seed, enemies and layout; no single wrong digit, swapped pair or code
+ * from another version does. */
+static void share_code(void) {
+    static uint16_t layout[PE_RAND_SPOTS], plan[PE_RAND_FOES];
+    char text[32];
+    const int versions = PE_RAND_CODE_VERSIONS;
+    int code;
+    for (int seed = 0; seed <= 999999; seed += seed < 1000 || seed >= 999000 ? 1 : 997)
+        for (int foes = 0; foes < 2; ++foes) {
+            s_seed = seed; s_foes_enabled = foes;
+            code = pe_rand_code_next();
+            assert(code >= 0 && code <= 999999999);
+            s_seed = 5; s_foes_enabled = !foes;
+            assert(pe_rand_code_take(code) && s_seed == seed && s_foes_enabled == foes);
+        }
+    /* every one-digit slip and swap of neighbours, over codes of both kinds */
+    for (int seed = 7; seed <= 999999; seed += 9973)
+        for (int foes = 0; foes < 2; ++foes) {
+            s_seed = seed; s_foes_enabled = foes;
+            code = pe_rand_code_next();
+            for (int at = 1, i = 0; i < 9; ++i, at *= 10) {
+                const int digit = code / at % 10, next = i < 8 ? code / at / 10 % 10 : digit;
+                for (int d = 0; d < 10; ++d) if (d != digit) assert(!pe_rand_code_take(code + (d - digit) * at));
+                if (next != digit) assert(!pe_rand_code_take(code + (next - digit) * at + (digit - next) * at * 10));
+            }
+            assert(s_seed == seed && s_foes_enabled == foes);   /* refused: nothing changed */
+        }
+    for (int by = 1; by < 100; ++by) assert(!pe_rand_code_take(pe_rand_code_make(0, 641276, (unsigned)(versions + by))));
+    assert(!pe_rand_code_take(pe_rand_code_make(PE_RAND_CODE_RULES, 641276, (unsigned)versions)));   /* Medium rules */
+    assert(!pe_rand_code_take(-1));
+
+    /* the rows: what one player copies from their game, another pastes */
+    s_foes_enabled = 1;
+    new_game(641276);
+    memcpy(layout, s_layout, sizeof layout);
+    memcpy(plan, s_plan, sizeof plan);
+    s_copy();
+    snprintf(text, sizeof text, "%s (copied)", s_clipboard);
+    assert(strlen(s_clipboard) == 9 && !strcmp(row("This game's code"), text) && !strcmp(row("Next New Game"), "Seed 641276, enemies"));
+    assert(s_code == atoi(s_clipboard));
+    s_foes_enabled = 0;
+    new_game(111111);
+    assert(strcmp(row("This game's code"), s_clipboard) && !strcmp(row("Next New Game"), "Seed 111111"));
+    s_code = atoi(s_clipboard) + 1;
+    assert(strstr(row("Next New Game"), "wrong digit") && s_seed == 111111 && !s_foes_enabled && s_code == pe_rand_code_next());
+    assert(strstr(row("Next New Game"), "wrong digit"));
+    s_seed = 222222;   /* any change of the settings ends the message */
+    assert(!strcmp(row("Next New Game"), "Seed 222222"));
+    s_code = atoi(s_clipboard);
+    assert(!strcmp(row("Next New Game"), "Seed 641276, enemies"));
+    s_seed = 111111; s_foes_enabled = 0;
+    row("Next New Game");
+    s_code = atoi(s_clipboard);   /* pasted, and New Game before the page was drawn again */
+    pe_save_new_game();
+    s_new_game(&(PeHookNewGame){PE_NEW_GAME_TITLE}, NULL);
+    assert(s_run.seed == 641276 && s_foes_run.on && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan, s_plan, sizeof plan));
+    s_enabled = 0;
+    assert(strstr(row("Next New Game"), "Not randomized"));
+    s_enabled = 1;
+}
+
 int main(void) {
     static uint8_t card[0x2000], old[0x2000], bare[0x2000], again[0x2000];
     static uint16_t layout[PE_RAND_SPOTS], plan[PE_RAND_FOES];
     PeRandItems items;
 
     assert(pe_rand_init() == 0);
+    assert(s_code == s_code_shown && s_code == pe_rand_code_next());   /* not the stale one */
     s_current = "pe_other";
     assert(pe_save_register(&s_other_record) == 0);
     s_alone = 1;
@@ -417,9 +490,13 @@ int main(void) {
     spoiler();
     tracker();
     hints();
+    share_code();
     s_enabled = 0;
     new_game(5);
     s_ask();
+    s_clipboard[0] = 0;
+    s_copy();
+    assert(!strcmp(row("This game's code"), "-") && !s_clipboard[0]);
     assert(!strcmp(row("Hint"), "-") && !strcmp(row("Hints used"), "-"));
     assert(!strcmp(row("Keys found"), "-") && !strcmp(row("Day 2, Central Park"), "-"));
     save(again);
