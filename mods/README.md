@@ -1413,6 +1413,12 @@ the game being played. The check digits count the logic, table and enemy version
 swapped neighbours or another version is refused and changes nothing. It holds no other setting, so a new one that
 changes a run has to go in too (`pe_rand_code_make`; the first digit has room to 9).
 
+The end screen comes once after the credits, before the game offers its Clear Data save: seed, play time, keys and items
+found, hints used and the share code, in `pe_menu_choose`'s window. The results room (M431 at story 0x2f4) wipes the
+taken bits and then sends `INV_CMD_START_NEW_GAME`, with which the EX Game's run takes over, so the numbers are read as
+the room starts and shown after the command. The log has them too (`rand_finish`). ctest `mod-randomizer-gate` checks that
+order in the real room, `mod-randomizer-save` the screen.
+
 F1 > Randomizer > Randomize enemies (off by default), set before New Game: the same seed also
 shuffles enemies. Each of 259 enemy slots (`pe_rand_foes.h`, written by `tools/enemyai.py --table`)
 takes another enemy's model, animations and script, so its moves, from any day; the slot keeps its own

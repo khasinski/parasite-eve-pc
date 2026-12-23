@@ -15,6 +15,7 @@
 - Randomizer: **F1 → Randomizer** has a tracker for the game being played: which keys it has found and where, and how many items were taken in each place. It never tells where an unfound key is, and also works in games already begun.
 - Randomizer: **F1 → Randomizer → Hints** helps when you're stuck. The first hint for a key tells its day and place, the second its exact spot and whether it's in the room you're in.
 - Randomizer: a nine-digit **Share code** in F1 holds the seed and the enemy setting. Send it to a friend with the same version to play the same run; a mistyped code is refused.
+- Randomizer: finishing a randomized game shows its seed, play time, keys and items found, hints used and share code after the credits.
 - Safer room, texture and table loading from the disc.
 
 ## 0.17.3-beta

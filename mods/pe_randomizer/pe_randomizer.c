@@ -36,6 +36,7 @@
 #include "pe_save_query.h"
 #include "pe1/asset_table.h"
 #include "pe1/game_state.h"
+#include "pe1/game_timers.h"
 #include "pe1/inventory.h"
 #include "pe1/inventory_slots.h"
 #include "pe1/scene_room.h"
@@ -96,6 +97,9 @@ typedef struct PeRandHints {
 } PeRandHints;
 _Static_assert(sizeof(PeRandHints) == 8, "the saved record's layout");
 static PeRandHints s_hints;
+/* The end screen (pe_rand_finish_scene): the finished run's numbers are taken, and the game has cleared it. */
+#define PE_RAND_CMD_CLEARED 1117   /* INV_CMD_START_NEW_GAME: after the credits, before the Clear Data save's prompt */
+static int s_finish_ready, s_finish_due;
 static const PeSaveRecord s_record, s_foes_record, s_items_record, s_plan_record, s_hints_record;
 
 /* New games use the Hard rules for now: F1 has no row for the difficulty, and the player is told of none. Saves
@@ -665,6 +669,7 @@ static int pe_rand_item_count(void *ctx, void *user) {
 static int pe_rand_inv_command(void *ctx, void *user) {
     PeHookInvCommand *c = ctx;
     (void)user;
+    if (c && c->command == PE_RAND_CMD_CLEARED) s_finish_due = s_finish_ready;
     if (!c || (c->command != 1102 && c->command != 1112)) return 0;
     pe_rand_lock_seen((unsigned)c->value);
     if (c->command != 1102 || !pe_rand_gate_shut((unsigned)c->value, 233, 28)) return 0;
@@ -822,6 +827,7 @@ static int pe_rand_new_game(void *ctx, void *user) {
     char line[96];
     (void)user;
     pe_rand_code_sync();   /* a code just typed counts, drawn or not */
+    if (!game || game->kind != PE_NEW_GAME_EX) s_finish_ready = s_finish_due = 0;   /* the EX Game begins as its run ends */
     memset(s_lock_logged, 0, sizeof s_lock_logged);   /* a new run: its locks are logged again */
     memset(s_gate_state, 0, sizeof s_gate_state);
     s_door_moved = -1;
@@ -878,6 +884,7 @@ static int pe_rand_save_read(void *ctx, void *user) {
     pe_rand_retire_disabled(&s_plan_record, s_run.on && s_foes_run.on);
     pe_rand_retire_disabled(&s_hints_record, s_run.on);
     s_layout_ready = 0;
+    s_finish_ready = s_finish_due = 0;
     s_door_moved = -1;   /* the loaded room is the save's, not one past a moved door */
     if (s_run.on && !pe_rand_supported()) {
         pe_toast("Randomizer: this save's layout is from another version; items stay vanilla");
@@ -1174,13 +1181,66 @@ static void pe_rand_code_this_text(char *out, unsigned size) {
     else snprintf(out, size, "%09d%s", code, code == s_code_copied ? " (copied)" : "");
 }
 
-static void pe_rand_code_copy(void) {
+static int pe_rand_code_to_clipboard(int code) {
     char text[16];
-    const int code = pe_rand_code_this();
-    if (code < 0) return;
     snprintf(text, sizeof text, "%09d", code);
-    if (SDL_SetClipboardText(text)) s_code_copied = code;
-    else pe_mod_log(MOD_ID, "copy of the share code failed: %s", SDL_GetError());
+    if (SDL_SetClipboardText(text)) return 1;
+    pe_mod_log(MOD_ID, "copy of the share code failed: %s", SDL_GetError());
+    return 0;
+}
+
+static void pe_rand_code_copy(void) {
+    const int code = pe_rand_code_this();
+    if (code >= 0 && pe_rand_code_to_clipboard(code)) s_code_copied = code;
+}
+
+/* The end screen. After the credits M431 (the day's results) runs with story value 0x2f4: it zeroes the script
+ * variables, spots' taken bits included, and then sends PE_RAND_CMD_CLEARED, with which the EX Game's run replaces
+ * this one. So the numbers are taken as that room starts, and shown at the next frame or scene end after the command. */
+enum { PE_RAND_RESULTS_MAP = 431, PE_RAND_STORY_OVER = 0x2F4, PE_RAND_FINISH_ROWS = 7 };
+static char s_finish_rows[PE_RAND_FINISH_ROWS][64];
+static int s_finish_code;
+
+static int pe_rand_finish_scene(void *ctx, void *user) {
+    char text[64];
+    unsigned seconds;
+    (void)ctx;
+    (void)user;
+    if (pe_room_number() != PE_RAND_RESULTS_MAP || g_ScriptVariableBank[SCRIPT_VAR_AREA] != PE_RAND_STORY_OVER) return 0;
+    s_finish_due = s_finish_ready = 0;
+    if (!pe_save_loaded() || !pe_rand_ready()) return 0;
+    seconds = (unsigned)GAME_TIME_COUNTER(2) / 60u;   /* the save menu's play time */
+    s_finish_code = pe_rand_code_this();
+    snprintf(s_finish_rows[0], sizeof *s_finish_rows, "Seed: %06u%s%s", (unsigned)s_run.seed, s_rules_names[s_run.difficulty],
+             pe_rand_foes_supported() ? ", enemies" : "");
+    snprintf(s_finish_rows[1], sizeof *s_finish_rows, "Play time: %u:%02u:%02u", seconds / 3600, seconds / 60 % 60, seconds % 60);
+    pe_rand_track_keys_text(text, sizeof text);
+    snprintf(s_finish_rows[2], sizeof *s_finish_rows, "Keys found: %s", text);
+    pe_rand_track_spots_text(text, sizeof text);
+    snprintf(s_finish_rows[3], sizeof *s_finish_rows, "Items found: %s", text);
+    pe_rand_hint_count_text(text, sizeof text);
+    snprintf(s_finish_rows[4], sizeof *s_finish_rows, "Hints used: %s", text);
+    snprintf(s_finish_rows[6], sizeof *s_finish_rows, "Continue");
+    s_finish_ready = 1;
+    return 0;
+}
+
+static int pe_rand_finish_show(void *ctx, void *user) {
+    const char *rows[PE_RAND_FINISH_ROWS];
+    int copied = 0, row = PE_RAND_FINISH_ROWS - 1;
+    (void)ctx;
+    (void)user;
+    if (!s_finish_due) return 0;
+    s_finish_due = s_finish_ready = 0;
+    pe_log("rand_finish", "%s; %s; %s; %s; %s", s_finish_rows[0], s_finish_rows[1], s_finish_rows[2], s_finish_rows[3], s_finish_rows[4]);
+    for (int i = 0; i < PE_RAND_FINISH_ROWS; ++i) rows[i] = s_finish_rows[i];
+    do {   /* a row that only tells something leaves the window up */
+        snprintf(s_finish_rows[5], sizeof *s_finish_rows, "Share code: %09d%s", s_finish_code, copied ? " (copied)" : "");
+        row = pe_menu_choose("Randomizer complete", "You finished this randomized game. Choose the share code to copy it for a friend.",
+                             rows, PE_RAND_FINISH_ROWS, row);
+        if (row == 5) copied = pe_rand_code_to_clipboard(s_finish_code);
+    } while (row >= 0 && row < PE_RAND_FINISH_ROWS - 1);
+    return 0;
 }
 
 static int pe_rand_init(void) {
@@ -1214,6 +1274,9 @@ static int pe_rand_init(void) {
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_theater, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_blue_door, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_francis_door, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_SCENE_START, pe_rand_finish_scene, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_FRAME, pe_rand_finish_show, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_SCENE_END, pe_rand_finish_show, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_NEW_GAME, pe_rand_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SAVE_READ, pe_rand_save_read, NULL, PE_PRIORITY_EARLY, MOD_ID);
     /* these read only: rows for keylogic.py */

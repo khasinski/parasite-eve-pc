@@ -56,6 +56,13 @@ static void (*s_copy)(void);
 static char s_clipboard[32];
 bool SDL_SetClipboardText(const char *text) { snprintf(s_clipboard, sizeof s_clipboard, "%s", text); return true; }
 const char *SDL_GetError(void) { return ""; }
+static int s_answers[8], s_asked_times;   /* the end screen: what the player chooses, window by window */
+static char s_screen[7][64];
+int pe_menu_choose(const char *title, const char *help, const char *const *names, unsigned count, int initial) {
+    assert(title && help && count == 7 && initial >= 0 && initial < 7 && s_asked_times < 8);
+    for (unsigned i = 0; i < count; ++i) snprintf(s_screen[i], sizeof s_screen[i], "%s", names[i]);
+    return s_answers[s_asked_times++];
+}
 static void (*s_ask)(void);              /* the Hints page: Get a hint, and the Key row */
 static const char *const *s_pick_names;
 static unsigned s_pick_count;
@@ -102,6 +109,9 @@ int pe_menu_register_info(const char *sub, const char *label, const char *descri
 /* ---- the game ---- */
 Pe1GameState g_GameState;
 u32 g_ScriptVariableBank[512];
+GameTimerEntry g_GameTimers[4];
+SceneRoomSectorRange g_RoomSectorTable[SCENE_ROOM_COUNT];
+ScriptCursorValue g_ScriptCursorValue;
 SaveRuntimeState g_SaveRuntimeState;
 s32 g_InvSlotLimit;
 int g_InvOverflowSlotCount;
@@ -384,6 +394,74 @@ static void share_code(void) {
     s_enabled = 1;
 }
 
+/* The end screen: numbers from before the ending wipes them, shown once, after the game says it is cleared. */
+static void end_screen(void) {
+    PeHookInvCommand other = {1102, 1, 0}, cleared = {PE_RAND_CMD_CLEARED, 0, 0};
+    unsigned key = 0;
+    s_foes_enabled = 1;
+    new_game(641276);
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+    while (s_layout[key] != 0xC8) ++key;
+    take(key);
+    s_pick(2);   /* another key: a found one gets no hint */
+    s_ask();
+    g_GameTimers[2].current = ((8 * 60 + 5) * 60 + 9) * 60;
+    s_room = PE_RAND_RESULTS_MAP;
+    g_ScriptVariableBank[SCRIPT_VAR_AREA] = 0x138;   /* the results of an earlier day */
+    pe_rand_finish_scene(NULL, NULL);
+    pe_rand_inv_command(&cleared, NULL);
+    pe_rand_finish_show(NULL, NULL);
+    assert(!s_asked_times);
+    g_ScriptVariableBank[SCRIPT_VAR_AREA] = PE_RAND_STORY_OVER;
+    pe_rand_finish_scene(NULL, NULL);
+    snprintf(s_clipboard, sizeof s_clipboard, "-");
+    const int code = pe_rand_code_this(), spots = 1 + (g_pe_rand_taken[195].var == SCRIPT_VAR_AREA) + (g_pe_rand_taken[78].var == SCRIPT_VAR_AREA);
+    char want[64];
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);   /* the ending wipes them */
+    pe_rand_inv_command(&other, NULL);
+    pe_rand_finish_show(NULL, NULL);
+    assert(!s_asked_times);
+    pe_rand_inv_command(&cleared, NULL);
+    s_seed = 5; s_foes_enabled = 0;   /* and the EX Game's run starts before the window opens */
+    pe_save_new_game();
+    s_new_game(&(PeHookNewGame){PE_NEW_GAME_EX}, NULL);
+    assert(s_run.seed == 5);
+    s_answers[0] = 2; s_answers[1] = 5; s_answers[2] = 6;   /* a plain row, the code, Continue */
+    pe_rand_finish_show(NULL, NULL);
+    assert(s_asked_times == 3);
+    assert(!strcmp(s_screen[0], "Seed: 641276, enemies") && !strcmp(s_screen[1], "Play time: 8:05:09"));
+    assert(!strcmp(s_screen[2], "Keys found: 1 of 17") && !strcmp(s_screen[4], "Hints used: 1") && !strcmp(s_screen[6], "Continue"));
+    snprintf(want, sizeof want, "Items found: %d of 196", spots);
+    assert(!strcmp(s_screen[3], want));
+    snprintf(want, sizeof want, "Share code: %09d (copied)", code);
+    assert(!strcmp(s_screen[5], want) && atoi(s_clipboard) == code);
+    pe_rand_inv_command(&cleared, NULL);   /* once a run */
+    pe_rand_finish_show(NULL, NULL);
+    assert(s_asked_times == 3);
+    /* no window (headless, or none yet): given up, not asked for every frame */
+    s_asked_times = 0; s_answers[0] = -1;
+    g_ScriptVariableBank[SCRIPT_VAR_AREA] = PE_RAND_STORY_OVER;
+    pe_rand_finish_scene(NULL, NULL);
+    pe_rand_inv_command(&cleared, NULL);
+    pe_rand_finish_show(NULL, NULL);
+    pe_rand_finish_show(NULL, NULL);
+    assert(s_asked_times == 1);
+    /* a game that isn't randomized, and one left for the title's New Game */
+    pe_rand_finish_scene(NULL, NULL);
+    pe_rand_inv_command(&cleared, NULL);
+    new_game(7);
+    pe_rand_finish_show(NULL, NULL);
+    s_enabled = 0;
+    new_game(7);
+    pe_rand_finish_scene(NULL, NULL);
+    pe_rand_inv_command(&cleared, NULL);
+    pe_rand_finish_show(NULL, NULL);
+    assert(s_asked_times == 1);
+    s_enabled = 1;
+    s_room = -1;
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+}
+
 int main(void) {
     static uint8_t card[0x2000], old[0x2000], bare[0x2000], again[0x2000];
     static uint16_t layout[PE_RAND_SPOTS], plan[PE_RAND_FOES];
@@ -491,6 +569,7 @@ int main(void) {
     tracker();
     hints();
     share_code();
+    end_screen();
     s_enabled = 0;
     new_game(5);
     s_ask();
