@@ -191,7 +191,7 @@ PE's own helpers come the same way, from five more services in `mods/host/pe_kit
 | `pe.draw` | PE's drawing (`ui/pe_ui.h`): surfaces, rectangles, text, and showing a picture or a HUD over the game |
 | `pe.game` | Aya's actor and stats, whether a game or a save is loaded, a battle or a free field is on, and the item table |
 | `pe.model` | Loading the game's models and their size |
-| `pe.extension` | A mod's sections in the save's companion store, and reading one from a card save without loading it |
+| `pe.extension` | A mod's sections in the save's companion store |
 | `pe.menu` | The menu rows the plugin table lacks: live and dynamic choices, live numbers, and closing the panel |
 
 Texture holds (`pe_tex_api.h`), the game's glyphs (`pe_gametext.h`) and byte reads

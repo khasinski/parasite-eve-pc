@@ -13,7 +13,7 @@ static const PeGameKit s_game = {
 };
 static const PeModelKit s_model = {sizeof s_model, pe_model_load, pe_model_fit};
 static const PeExtensionKit s_extension = {
-    sizeof s_extension, pe_extension_register, pe_extension_enable, pe_extension_available, pe_extension_peek,
+    sizeof s_extension, pe_extension_register, pe_extension_enable, pe_extension_available,
 };
 static const PeMenuKit s_menu = {
     sizeof s_menu, pe_menu_register_live_int, pe_menu_register_live_choice, pe_menu_live_choice_resize,

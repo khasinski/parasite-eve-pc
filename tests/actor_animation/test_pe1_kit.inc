@@ -81,8 +81,7 @@ static int native_pe1_kit(void) {
         return 1;
     if (game->player != pe_player || game->in_battle != pe_in_battle || game->base_item != pe_base_item) return 1;
     if (model->load != pe_model_load || model->fit != pe_model_fit) return 1;
-    if (extension->register_section != pe_extension_register || extension->enable != pe_extension_enable ||
-        extension->peek != pe_extension_peek) return 1;
+    if (extension->register_section != pe_extension_register || extension->enable != pe_extension_enable) return 1;
     if (menu->register_dynamic_choice != pe_menu_register_dynamic_choice || menu->panel_close != pe_mod_panel_close)
         return 1;
     /* and they work through the table: a surface drawn on, Aya's actor */
