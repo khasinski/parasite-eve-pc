@@ -1,4 +1,4 @@
-/* The host kit (pe_kit_host.h): PE's own helpers, in six tables. No logic of its own. */
+/* The host kit (pe_kit_host.h): PE's own helpers, in seven tables. No logic of its own. */
 #include "pe_kit_host.h"
 
 #include "pe_mod_api.h"
@@ -9,6 +9,10 @@ static const PeDrawKit s_draw = {
     pe_ui_gpu_show, pe_ui_gpu_hide, pe_ui_gpu_show_hud, pe_ui_gpu_hide_hud,
     &pe_ui_panel, &pe_ui_border, &pe_ui_accent, &pe_ui_text, &pe_ui_muted,
     pe_ui_gpu_show_caption, pe_ui_gpu_hide_caption,
+};
+static const PeHdKit s_hd = {
+    sizeof s_hd, pe_hd_pictures_ready, pe_hd_picture_decode, pe_hd_picture_image_free, pe_hd_picture_add,
+    pe_hd_picture_show, pe_hd_picture_select, pe_hd_picture_release,
 };
 static const PeGameKit s_game = {
     sizeof s_game, pe_player, pe_aya_core, pe_game_loaded, pe_save_loaded, pe_in_battle, pe_free_field, pe_base_item,
@@ -29,6 +33,7 @@ static const PeSdlKit s_sdl = {sizeof s_sdl, SDL_DYNAPI_entry};
 
 void pe_kit_host_publish(void) {
     pe_service_publish(PE_DRAW_KIT, PE_HOST_KIT_VERSION, &s_draw, NULL);
+    pe_service_publish(PE_HD_KIT, PE_HOST_KIT_VERSION, &s_hd, NULL);
     pe_service_publish(PE_GAME_KIT, PE_HOST_KIT_VERSION, &s_game, NULL);
     pe_service_publish(PE_MODEL_KIT, PE_HOST_KIT_VERSION, &s_model, NULL);
     pe_service_publish(PE_EXTENSION_KIT, PE_HOST_KIT_VERSION, &s_extension, NULL);

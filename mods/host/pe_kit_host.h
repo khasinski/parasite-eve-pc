@@ -2,7 +2,7 @@
 #define PE_KIT_HOST_H
 
 /* The host kit: PE's own helpers a mod built outside this repository (a native plugin) can't call by
- * name, in six tables beside the PE1 kit (pe_kit_pe1.h). Each field is the host's function as PE's
+ * name, in seven tables beside the PE1 kit (pe_kit_pe1.h). Each field is the host's function as PE's
  * own mods call it; the types are the host's headers named below. Main thread only.
  *
  *     const PeDrawKit *draw = pe_service_get(PE_DRAW_KIT, PE_HOST_KIT_VERSION);
@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include "pe_extension_store.h"
 #include "pe_game.h"
+#include "pe_hd_pictures.h"
 #include "pe_mod_menu.h"
 #include "pe_model.h"
 #include "pe_model_view.h"
@@ -27,6 +28,7 @@
 #define PE_EXTENSION_KIT "pe.extension"
 #define PE_MENU_KIT "pe.menu"
 #define PE_SDL_KIT "pe.sdl"
+#define PE_HD_KIT "pe.hd"
 
 /* PE's own drawing (ui/pe_ui.h): pictures drawn on the CPU, shown over the game in its window. */
 typedef struct PeDrawKit {
@@ -50,6 +52,18 @@ typedef struct PeDrawKit {
     int (*gpu_show_caption)(const uint8_t *rgba, int w, int h, int up);
     void (*gpu_hide_caption)(void);
 } PeDrawKit;
+
+/* HD versions of a mod's flat pictures (pe_hd_pictures.h, which says what each does). */
+typedef struct PeHdKit {
+    uint32_t struct_size;
+    int (*ready)(char *why, size_t n);
+    int (*decode)(const uint8_t *data, size_t size, PeImage *out);
+    void (*image_free)(PeImage *image);
+    PeHdHandle (*add)(const PeHdPictureRequest *request, char *why, size_t n);
+    int (*show)(PeHdHandle picture);
+    int (*select)(PeHdHandle picture, int tile, unsigned u0, unsigned v0, uint32_t *words);
+    void (*release)(PeHdHandle picture);
+} PeHdKit;
 
 /* What's running (pe_game.h): Aya, the game's state, the item table. */
 typedef struct PeGameKit {

@@ -190,12 +190,13 @@ Each field is the game's own function, or the address of the game's own variable
 copies nothing and adds no logic. The types are the game's: include the `include/pe1` headers for
 them. Fields are only added at the end of a table; check `struct_size` before you use a later one.
 
-PE's own helpers come the same way, from six more services in `mods/host/pe_kit_host.h`, at version
+PE's own helpers come the same way, from seven more services in `mods/host/pe_kit_host.h`, at version
 `PE_HOST_KIT_VERSION` (1):
 
 | Service | Holds |
 | --- | --- |
 | `pe.draw` | PE's drawing (`ui/pe_ui.h`): surfaces, rectangles, text, showing a picture, a HUD or a caption over the game, and its colours |
+| `pe.hd` | HD versions of a mod's flat pictures (`pe_hd_pictures.h`): reading PNG, BMP and WebP, putting one on the GPU, and the command words that show a tile of it |
 | `pe.game` | Aya's actor and stats, whether a game or a save is loaded, a battle or a free field is on, and the item table |
 | `pe.model` | Loading the game's models and their size |
 | `pe.extension` | A mod's sections in the save's companion store |

@@ -175,6 +175,8 @@ set(pe_host_sources
     host/pe_imported_saves.c   # imported games' saves on PE's cards: providers and the card dialog's imported mode
     host/pe_kit_pe1.c       # pe1.* services: the game's own functions, for mods built outside the repository
     host/pe_kit_host.c      # pe.* services: PE's own helpers (drawing, models, saves' sections, menus), likewise
+    host/pe_hd_pictures.c   # HD versions of a mod's flat pictures on the GPU (pe.hd)
+    host/pe_hd_tiles.c      # a picture and its HD version as the renderer's 16x16 tiles (any host)
     host/pe_mod_menu.c      # Mods panel rows and pe_mods.ini
     host/pe_plugin_host.c   # native plugins (pe_plugin.h): mods in libraries of their own, desktops only
     host/pe_mod_panel_core.c # the F1 panel: host-neutral navigation and page model
@@ -517,7 +519,18 @@ if(BUILD_TESTING)
     add_executable(test-tex-host ${PROJECT_SOURCE_DIR}/tests/pe_tex_host_test.c host/pe_tex_host_pe1.c host/pe_tex_mgr.c)
     set_property(TARGET test-tex-host PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
     target_compile_definitions(test-tex-host PRIVATE __psyz PE_MODS=1)
-    foreach(target test-tex-mgr test-tex-host)
+    add_executable(test-hd-tiles ${PROJECT_SOURCE_DIR}/tests/pe_hd_tiles_test.c host/pe_hd_tiles.c)
+    set_property(TARGET test-hd-tiles PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
+    add_test(NAME mod-hd-tiles COMMAND test-hd-tiles)
+    add_executable(test-hd-pictures ${PROJECT_SOURCE_DIR}/tests/pe_hd_pictures_test.c host/pe_hd_pictures.c host/pe_hd_tiles.c)
+    set_property(TARGET test-hd-pictures PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test-hd-pictures PRIVATE __psyz PE_MODS=1)
+    target_link_libraries(test-hd-pictures PRIVATE SDL3::SDL3 $<TARGET_NAME_IF_EXISTS:webpdecoder>)
+    if(TARGET webpdecoder)
+        target_compile_definitions(test-hd-pictures PRIVATE TEST_WEBP=1)
+    endif()
+    add_test(NAME mod-hd-pictures COMMAND test-hd-pictures)
+    foreach(target test-tex-mgr test-tex-host test-hd-tiles test-hd-pictures)
         target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
     endforeach()
     add_test(NAME mod-tex-mgr COMMAND test-tex-mgr)

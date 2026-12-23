@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "ece4dd26ea1c0b3e4343697d60a9f601d8ef272e655470b974efa1b5f329ffdf"
+      "sha256": "ad0a84edcbd1fb02903f5548a8df5b4d7892ad9e72c6e516e2fe4aa2dc3d6cf4"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4106,11 +4106,27 @@
     },
     {
       "path": "mods/host/pe_kit_host.c",
-      "sha256": "1348031a1f3abc34d738f8c089ee3a0ccd557109841435ac525d600241dfee67"
+      "sha256": "6c12b85251dde538ad39436522ee9e85406a1fce0b394ac0d1318294cfbdacfc"
     },
     {
       "path": "mods/host/pe_kit_host.h",
-      "sha256": "8c66ec3f518beffd13a611603b280810595449ed9af9b0de057c757599395019"
+      "sha256": "45fcb078ce8978936fa3ee68f903b0064c2906084a0117884eaf56df99a86734"
+    },
+    {
+      "path": "mods/host/pe_hd_pictures.c",
+      "sha256": "f9b51c08f1d58f5fdd2238ff88ec39c6817819c125d74a32a65f955ac94862cb"
+    },
+    {
+      "path": "mods/host/pe_hd_pictures.h",
+      "sha256": "4422992cc8ff16cc4ae77e4dccc7c455891e06254ad48ef68835f0a85287f324"
+    },
+    {
+      "path": "mods/host/pe_hd_tiles.c",
+      "sha256": "e1a4e9e4e993aa7d64f404f2021995caf0b4eae80b9b25e843dcfdcd8ea241d7"
+    },
+    {
+      "path": "mods/host/pe_hd_tiles.h",
+      "sha256": "d0bd096b50a840a3f76ca8cb5b5522fe885f9a324dfe5e8db3307bcd1798f7ce"
     },
     {
       "path": "mods/host/pe_imported_saves.c",

@@ -99,6 +99,10 @@ static int native_pe1_kit(void) {
         draw->gpu_show_caption(NULL, 8, 4, 0) || draw->gpu_show_caption(surface.pixels, 0, 4, 0)) return 1;
     draw->gpu_hide_caption();
     draw->surface_free(&surface);
+    /* HD pictures: there; with no GPU here it says so, and still reads and keeps one */
+    const PeHdKit *hd = pe_service_get(PE_HD_KIT, PE_HOST_KIT_VERSION);
+    char why[128] = "";
+    if (!hd || hd->struct_size != sizeof *hd || hd->add != pe_hd_picture_add || hd->ready(why, sizeof why) || !why[0]) return 1;
     if (game->player() != (BattleEntity *)g_PlayerEntity) return 1;
     if (draw->accent != &pe_ui_accent || render->vsync != Psyz_VideoVSync || field->output_volume() > 100) return 1;
     if (field->collision_db != &g_CollisionDb || field->collision_planes != &g_CollisionPlaneTable ||
