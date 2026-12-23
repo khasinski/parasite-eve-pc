@@ -5118,7 +5118,7 @@
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
-      "sha256": "249947e213401efa90a51bf00eea9b8855968b724aa44d6b97503c866bddce5f"
+      "sha256": "7678bfdf96ea06e86837ded5c3e44db3ed977e70f23fda7b369f9fb8f7b1b2d2"
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_build.c",

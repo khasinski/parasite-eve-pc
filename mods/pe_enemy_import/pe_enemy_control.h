@@ -9,12 +9,13 @@
  * is asked, in the order they were added, whether it takes that enemy; the first that does gets its
  * `think` each battle frame from then on, while the enemy lives and the battle's time runs, in place
  * of PE's own choices. PE still advances its clip, plays the clips' sounds, keeps the game's targets
- * on it, and runs its death (its die clip, the game's fade, the next form).
+ * on it, and runs its death (its die clip or the one set_death chose, the game's fade, the next form).
  *
  * In `think` the mod looks at the view and acts through this service: play a clip, move, turn, raise
  * the body, strike Aya through the game's own enemy-hit path, spend its turn, hold her. The actions
- * take the enemy's number (`foe`) and work only during that enemy's think; outside it they do nothing
- * and return -1.
+ * take the enemy's number (`foe`) and work only during that enemy's think (set_death excepted);
+ * outside it they do nothing and return -1. It can also end itself: leave (gone, unbeaten) or defeat
+ * (beaten now).
  *
  * Units are PE's: field units, 4096 a turn (0 faces +z, a quarter turn faces +x), the battle's 30
  * frames a second, the game's HP. A pack's clips, bones and sizes are in pe_enemy_pack.h; a mod reads
@@ -100,6 +101,20 @@ typedef struct PeEnemyControlApi {
     int (*hold)(int foe, double distance);
     /* Plays sound `sound` of its pack (its "sounds"), as a clip's events do. 0, or -1. */
     int (*sound)(int foe, int sound);
+    /* It leaves the battle now, unbeaten: no death, no EXP, and it no longer counts toward the
+     * victory (a part that goes with its body). Its controller is released. 0, or -1. */
+    int (*leave)(int foe);
+    /* It is beaten now: its HP goes to 0 without a number shown, and its death runs (its next form
+     * comes, if it has one). Its EXP is given. 0, or -1. */
+    int (*defeat)(int foe);
+    /* The clip its death plays, held on its last frame until the game's fade: `anim` of its pack, or
+     * -1 for its pack's die clip. Unlike the other actions this works on a standing enemy at any
+     * time, so a damage hook that kills it can pick its death too. 0, or -1. */
+    int (*set_death)(int foe, int anim);
+    /* With `on`, its think goes on once Aya is down (0 HP), until the battle ends, even while the
+     * battle's time is stopped, and a hold keeps her where it holds her (a finishing move). strike
+     * returns 0 while she is down. 0, or -1. */
+    int (*think_after_aya)(int foe, int on);
 } PeEnemyControlApi;
 
 #endif

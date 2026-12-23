@@ -114,6 +114,10 @@ typedef struct {
     unsigned ctl_frames;             /* thinks so far */
     int strike_loss, strike_floor;   /* the blow on its way: exact HP (-1: the game's), and the floor */
     double hold_dist;                /* > 0 while it holds Aya this far in front of it */
+    int death_anim;                  /* set_death's clip + 1, 0: its pack's die clip */
+    int after_aya;                   /* think_after_aya: its think goes on once Aya is down */
+    int left;                        /* it left the battle unbeaten (leave) */
+    int defeat_asked;                /* defeat, during its think: beaten once the think returns */
 } PeFoe;
 
 static struct { char folder[64], name[32]; } s_list[PE_ENEMY_PACKS_MAX];
@@ -471,7 +475,7 @@ static void pe_set_combat_stats(EnemyCombatant *core, const PeEnemyPack *pack) {
 }
 
 static int pe_foe_slot_free(const PeFoe *f) {
-    return f->dead && (!f->actor || !pe_core(f) || (f->actor->flags & 0x10));
+    return (f->dead || f->left) && (!f->actor || !pe_core(f) || (f->actor->flags & 0x10));
 }
 
 static int pe_alloc_foe_slot(void) {
@@ -524,17 +528,21 @@ static int pe_spawn(PeBattlePack *resource, int x, int y, int z) {
 /* A room enemy out of the battle, as if never there: no EXP, no death steps. One already at 0 HP
  * (beaten before the room's enemies went, as by Cheats > Win this battle during an opening) is
  * left to the game's death steps: the last of those checks for the victory. */
-static void pe_send_away(FieldActor *a) {
+static int pe_take_out(FieldActor *a) {
     EnemyCombatant *core = (EnemyCombatant *)a->state;
     FieldActor *c;
-    if ((int)core->hpAlive <= 0) return;
+    if ((int)core->hpAlive <= 0) return 0;
     if (!(a->flags & 0x2000)) g_BattleLiveEnemyCount--;
     core->hpAlive = 0;
     a->flags |= 0x10;   /* freed at the end of the frame, with its scripts and parts */
     for (c = g_FieldActorListHead; c; c = c->next)
         if (c->parent == a) c->flags |= 0x10;
     Battle_SlotFree((BattleEntity *)a);
-    s.sent_away++;
+    return 1;
+}
+
+static void pe_send_away(FieldActor *a) {
+    if (pe_take_out(a)) s.sent_away++;
 }
 
 /* Let go of any pack whose foes have all finished dying and been freed by PE, so a long battle's
@@ -646,6 +654,7 @@ static void pe_unclaim(PeFoe *f) {
     const int ctl = f->ctl;
     f->ctl = 0;
     f->hold_dist = 0;
+    f->after_aya = 0;
     if (ctl && s_controllers[ctl - 1]->release) s_controllers[ctl - 1]->release(s_controllers[ctl - 1]->user, (int)(f - s.foe));
 }
 
@@ -670,16 +679,19 @@ static void pe_land(PeFoe *f, EnemyCombatant *core, Combatant *ayc, int power, i
     s.last_blow_frames = 3;
 }
 
-/* Aya held `hold_dist` in front of it: let go once she is down */
+/* Aya held `hold_dist` in front of it: let go once she is down, unless it thinks on after that */
 static void pe_keep_held(PeFoe *f) {
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
-    if (!aya || !aya->state || !((Combatant *)aya->state)->curHP) { f->hold_dist = 0; return; }
+    if (!aya || !aya->state || (!((Combatant *)aya->state)->curHP && !f->after_aya)) { f->hold_dist = 0; return; }
     const double ang = a->rot_y * 2 * PE_PI / 4096.0;
     aya->pos_x = a->pos_x + (int)(sin(ang) * f->hold_dist * 65536.0);
     aya->pos_z = a->pos_z + (int)(cos(ang) * f->hold_dist * 65536.0);
 }
 
-/* The controller's think for this frame: PE_CONTROL_DONE, or PE_CONTROL_OWN (PE's rules go on) */
+enum { PE_CONTROL_DEFEATED = PE_CONTROL_OWN + 1 };   /* (pe_control_think: it called defeat) */
+
+/* The controller's think for this frame: PE_CONTROL_DONE, PE_CONTROL_OWN (PE's rules go on), or
+ * PE_CONTROL_DEFEATED (its HP is now 0) */
 static int pe_control_think(PeFoe *f, EnemyCombatant *core, int hp) {
     const PeEnemyController *c = s_controllers[f->ctl - 1];
     FieldActor *a = f->actor, *aya = g_PlayerEntity;
@@ -712,6 +724,15 @@ static int pe_control_think(PeFoe *f, EnemyCombatant *core, int hp) {
     s_thinking = f;
     const int r = c->think(c->user, (int)(f - s.foe), &v);
     s_thinking = NULL;
+    if (f->left) {                   /* gone: nothing more of it runs */
+        pe_unclaim(f);
+        return PE_CONTROL_DONE;
+    }
+    if (f->defeat_asked) {
+        f->defeat_asked = 0;
+        core->hpAlive = core->previousHP = 0;   /* (previousHP too: no number shown for it) */
+        return PE_CONTROL_DEFEATED;
+    }
     if (f->hold_dist > 0) pe_keep_held(f);
     if (r != PE_CONTROL_DONE) return PE_CONTROL_OWN;
     f->attack = f->stagger = 0;      /* PE's own attack or flinch, if one was under way, is over */
@@ -822,9 +843,40 @@ static int ctl_sound(int foe, int sound) {
     return f && sound > 0 && pe_play_sound(f, (unsigned)sound) ? 0 : -1;
 }
 
+static int ctl_leave(int foe) {
+    PeFoe *f = pe_acting(foe);
+    if (!f || !pe_core(f) || !pe_take_out(f->actor)) return -1;
+    f->left = 1;
+    f->attack = 0;
+    pe_mod_log(MOD_ID, "battle: %s leaves the battle", f->resource->pack.name);
+    return 0;
+}
+
+static int ctl_defeat(int foe) {
+    PeFoe *f = pe_acting(foe);
+    if (!f || f->left || !pe_core(f)) return -1;
+    f->defeat_asked = 1;
+    return 0;
+}
+
+static int ctl_set_death(int foe, int anim) {
+    PeFoe *f = foe >= 0 && foe < s.foes ? &s.foe[foe] : NULL;
+    if (!f || f->dead || f->left || !pe_actor_live(f) || anim < -1 || anim >= f->resource->pack.anims) return -1;
+    f->death_anim = anim + 1;
+    return 0;
+}
+
+static int ctl_think_after_aya(int foe, int on) {
+    PeFoe *f = pe_acting(foe);
+    if (!f) return -1;
+    f->after_aya = on != 0;
+    return 0;
+}
+
 static const PeEnemyControlApi k_control = {
     sizeof(PeEnemyControlApi), ctl_add, ctl_play, ctl_set_frame, ctl_move, ctl_face, ctl_set_lift,
-    ctl_bone_point, ctl_strike, ctl_spend_turn, ctl_hold, ctl_sound,
+    ctl_bone_point, ctl_strike, ctl_spend_turn, ctl_hold, ctl_sound, ctl_leave, ctl_defeat, ctl_set_death,
+    ctl_think_after_aya,
 };
 
 static int pe_transform(PeFoe *f, EnemyCombatant *core) {
@@ -834,6 +886,7 @@ static int pe_transform(PeFoe *f, EnemyCombatant *core) {
     pe_unclaim(f);
     ++f->forms;
     f->resource = next;
+    f->death_anim = 0;                       /* a clip of the old form's pack */
     f->attack = f->stagger = 0;
     f->last_hp = next->pack.hp;
     pe_set_combat_stats(core, &next->pack);
@@ -871,7 +924,7 @@ static void pe_foe_think(PeFoe *f) {
     EnemyCombatant *core = pe_core(f);
     const PeEnemyPack *pack = &f->resource->pack;
     const PeEnemyAnim *cur = &pack->anim[f->anim];
-    int hp, loop, done, want, diff;
+    int hp, loop, done, want, diff, r;
     double dist;
 
     a->flags |= 0x800000;   /* the game's anim step leaves it alone (it has no game anim) */
@@ -882,7 +935,10 @@ static void pe_foe_think(PeFoe *f) {
     /* time stopped, as for the game's own enemies: they move only while the battle runs (mode 0);
      * Aya's command menu (mode 1, flag 4), her action and its aftermath, or an enemies-stop (0x100) */
     /* (a dying one plays on: the game's death steps run outside mode 0 and wait for its anim) */
-    if ((g_GameStateFlags & 0x100) || (hp > 0 && ((g_GameStateFlags & 4) || g_BattleModeState != 0))) {
+    /* (one whose controller asked to think on once Aya is down runs whatever the battle's time does) */
+    const int finishing = f->ctl && f->after_aya && hp > 0 && aya && aya->state && !((Combatant *)aya->state)->curHP;
+    if (!finishing &&
+        ((g_GameStateFlags & 0x100) || (hp > 0 && ((g_GameStateFlags & 4) || g_BattleModeState != 0)))) {
         pe_place_targets(f);
         return;
     }
@@ -896,8 +952,9 @@ static void pe_foe_think(PeFoe *f) {
     pe_play_events(f, (int)f->frame);
 
     if (hp <= 0) {   /* death: its anim plays, then the game fades and frees it */
+dying:
         if (!f->dead) {
-            const int die = pack->role[PE_ANIM_DIE];
+            const int die = f->death_anim ? f->death_anim - 1 : pack->role[PE_ANIM_DIE];
             if (die < 0 && pe_play_sound(f, (unsigned)pack->death_sound))
                 pe_mod_log(MOD_ID, "battle: %s played its death cue", pack->name);
             const int frames = die >= 0 ? (int)(pack->anim[die].frames * 30.0 / pack->fps) : 1;
@@ -920,7 +977,12 @@ static void pe_foe_think(PeFoe *f) {
     }
 
     /* a mod's controller decides, while it has something to do */
-    if (f->ctl && pe_control_think(f, core, hp) == PE_CONTROL_DONE) {
+    if (f->ctl && (r = pe_control_think(f, core, hp)) != PE_CONTROL_OWN) {
+        if (r == PE_CONTROL_DEFEATED) {   /* beaten by its controller: its next form, or its death now */
+            if (pe_transform(f, core)) return;
+            hp = 0;
+            goto dying;
+        }
         pe_place_targets(f);
         return;
     }
@@ -1058,7 +1120,7 @@ static int pe_on_frame(void *ctx, void *user) {
     if (s.active && pe_in_battle()) pe_release_dead_packs();
     if (s.active && !pe_in_battle()) {
         int beaten = 0;
-        for (int i = 0; i < s.foes; ++i) beaten += s.foe[i].dead;
+        for (int i = 0; i < s.foes; ++i) beaten += s.foe[i].dead || s.foe[i].left;   /* (one that left counts as done) */
         pe_end(s.foes && beaten == s.foes ? "beaten" : "left behind");
     }
     return 0;
