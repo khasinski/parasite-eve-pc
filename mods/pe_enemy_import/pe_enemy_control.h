@@ -51,9 +51,10 @@ typedef struct PeEnemyFoeView {
     unsigned frames;              /* battle frames it has been thought for */
     double aya_x, aya_z;          /* where Aya stands */
     double aya_dist;              /* how far she is, centre to centre */
-    int aya_bearing;              /* her bearing off its facing: -2048..2047, positive to its left */
+    int aya_bearing;              /* her bearing off its facing, -2048..2047: face(facing + aya_bearing) faces her */
     int aya_hp, aya_hp_max;       /* 0 hp: she is down */
     int holding;                  /* this enemy holds her (hold) */
+    int slot;                     /* the slot a mod's battle gave it (pe_enemy_battle_api.h), -1: none */
 } PeEnemyFoeView;
 
 typedef struct PeEnemyController {

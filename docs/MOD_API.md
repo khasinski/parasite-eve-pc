@@ -130,7 +130,7 @@ The host also publishes `content_registry`, `inventory_actions`, `equipment_effe
 `catalog_entries`, `economy_shop`, `economy_policy`, `profile_transactions` and `equipment_guard`,
 all described in `EXTENSION_APIS.md`.
 `texture_memory` is the host's too: see [Model textures](#model-textures). `pe_enemy_import` publishes
-`enemy_control`: see [Imported enemies' fights](#imported-enemies-fights).
+`enemy_control` and `enemy_battle`: see [Imported enemies' fights](#imported-enemies-fights).
 
 Events let a mod announce something without knowing who listens. Existing events include
 `bestiary.unlock`, `wardrobe.worn` and `play.log`.
@@ -214,6 +214,21 @@ with the `enemy_control` service (`mods/pe_enemy_import/pe_enemy_control.h`). Li
 
 PE still advances the clip, plays its sounds, keeps the game's targets on the enemy, and runs its
 death and next form.
+
+A mod that brings its own fights (the enemies of a room it shows, one that comes in mid-fight) sets
+who fights with `enemy_battle` (`mods/pe_enemy_import/pe_enemy_battle_api.h`):
+
+- **Before the battle**, `begin_roster`, then `add` each enemy (up to 3): its pack, a slot number of
+  the mod's own for it (0 to 31, such as its room's enemy slot), and where it starts beside Aya.
+  `set_pace` gives a slot its own walking pace. The room's next battle has these enemies in place of
+  the Fights page's pick. With no room battle, `start_here`, then `here_step` each field frame, runs
+  the game's battle entry where she stands; the room's own actors aren't drawn while it lasts.
+- **During it**, `join` brings one more in, `foes` lists them with their slots and places and whether
+  each stands, `set_stats` sets one's HP and EXP, `order_targets` puts the game's target list in the
+  mod's order (keeping the player's pick), and `chosen_target` is where the pick stands.
+- **After it**, `defeated` says which of the roster were beaten.
+
+A controller's view carries the enemy's slot, so one mod can do both.
 
 A pack keeps what a controller needs. Version 3 clips carry the body's travel per frame, and each
 attack records the source move it was made from (`move`). `source_scale` turns source units into
