@@ -1390,7 +1390,8 @@ layout and F1 changes only reach the next New Game. The layout itself goes into 
 that changes what a seed gives. A save from 0.17.3 or before gets it at its first save in a build of the same
 logic and table version; one without it from another version plays vanilla, with a message, as does one
 from a table before `PE_RAND_SPOTS_SINCE` (spots renumbered) or from a newer build. Every game writes `randomizer-<seed>.txt` (the
-spoiler) beside the preferences: where each key item is now, Hard's ways back, then every changed spot.
+spoiler) beside the preferences: where each key item is now, Hard's ways back, then every changed spot by day and
+place ("Day 2, Central Park, chest 3", with the room and spot number for bug reports).
 
 F1 > Randomizer > Randomize enemies (off by default), set before New Game: the same seed also
 shuffles enemies. Each of 259 enemy slots (`pe_rand_foes.h`, written by `tools/enemyai.py --table`)

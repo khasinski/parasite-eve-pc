@@ -190,6 +190,18 @@ static const char *pe_item_name(unsigned id) {
     return "?";
 }
 
+/* As the game shows it: the table tells items of one name apart by their id ("DEFENSE 1 29"). */
+static const char *pe_item_shown(char *out, size_t size, unsigned id) {
+    char tail[8];
+    size_t length, cut = (size_t)snprintf(tail, sizeof tail, " %02X", id);
+    snprintf(out, size, "%s", pe_item_name(id));
+    length = strlen(out);
+    if (length <= cut || strcmp(out + length - cut, tail)) return out;
+    for (unsigned i = 0; i < PE_ITEM_COUNT; ++i)
+        if (strlen(pe_item_names[i]) == length - cut && !strncmp(pe_item_names[i], out, length - cut)) { out[length - cut] = 0; break; }
+    return out;
+}
+
 /* The run's layout into the save, once. Without room for it the run still plays, in this version. */
 static void pe_rand_keep_layout(void) {
     if (pe_save_enable_record(&s_items_record) != PE_SAVE_EMISSION_OK) {
@@ -651,22 +663,45 @@ static int pe_rand_inv_command(void *ctx, void *user) {
     return 1;
 }
 
-/* Every room a spot is in (sites are sorted by map): one chest can show in several. The spot number
- * tells two chests of one room apart and is the tools' chest number (hard-reach.txt and the rest). */
+/* A spot for the player: "Day 2, Central Park, chest 3" (counted in table order among its place's spots of that kind). */
+static const char *const s_area_names[] = {"?", "Theater", "Sewer", "NYPD", "Central Park", "Soho", "Hospital", "Chinatown",
+    "Sewer", "Subway", "Museum", "Warehouse", "Carrier", "Liberty", "Cruiser"};   /* PeRandSpot.area; spottable.py AREA_NAMES */
+static const char *const s_kind_names[] = {[PE_RAND_CHEST] = "chest", [PE_RAND_PICKUP] = "pickup", [PE_RAND_GIFT] = "gift"};
+#define PE_RAND_AREAS (sizeof s_area_names / sizeof *s_area_names)
+
+static const char *pe_rand_area_name(unsigned area) { return s_area_names[area < PE_RAND_AREAS ? area : 0]; }
+
+static unsigned pe_rand_spot_number(unsigned n) {
+    const PeRandSpot *spot = &g_pe_rand_spots[n];
+    unsigned number = 1;
+    for (unsigned i = 0; i < n; ++i)
+        number += g_pe_rand_spots[i].day == spot->day && g_pe_rand_spots[i].area == spot->area && g_pe_rand_spots[i].kind == spot->kind;
+    return number;
+}
+
+static const char *pe_rand_spot_name(char *out, size_t size, unsigned n) {
+    const PeRandSpot *spot = &g_pe_rand_spots[n];
+    snprintf(out, size, "Day %u, %s, %s %u", (unsigned)spot->day, pe_rand_area_name(spot->area), s_kind_names[spot->kind], pe_rand_spot_number(n));
+    return out;
+}
+
+/* Where the mod's tables and logs have it, for bug reports: " [M030/M031, spot 13]". Every room the spot is in (sites
+ * are sorted by map: one chest can show in several) and its number in the tools (hard-reach.txt and the rest). */
 static void pe_rand_spot_rooms(FILE *f, unsigned n) {
     unsigned last = 0;
+    fprintf(f, " [");
     for (unsigned i = 0; i < PE_RAND_SITES; ++i) {
         if (g_pe_rand_sites[i].spot != n || g_pe_rand_sites[i].map == last) continue;
         fprintf(f, "%sM%03u", last ? "/" : "", (unsigned)g_pe_rand_sites[i].map);
         last = g_pe_rand_sites[i].map;
     }
-    fprintf(f, " day %u (spot %u)", (unsigned)g_pe_rand_spots[n].day, n);
+    fprintf(f, ", spot %u]", n);
 }
 
 /* randomizer-<seed>.txt beside the preferences: where every key item is, Hard's ways back, then every
  * spot that changed. */
 static void pe_rand_spoiler(void) {
-    char name[64], path[1100], temp[1110];
+    char name[64], was[64], path[1100], temp[1110];
     FILE *f;
     snprintf(name, sizeof name, "randomizer-%06u.txt", (unsigned)s_run.seed);
     if (pe_mod_path(path, sizeof path, name) != 0) return;
@@ -678,35 +713,44 @@ static void pe_rand_spoiler(void) {
     fprintf(f, ")\n");
     if (s_result.keys_locked) fprintf(f, "Key items stay in their places.\n");
     else if (s_result.fallback) fprintf(f, "No layout passed its checks: %s.\n", s_result.fallback == 1 ? "key items stay in their places" : "nothing moved");
-    fprintf(f, "\nKey items (now in, was in):\n");
+    fprintf(f, "\nKey items:\n");
     for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
         unsigned from = n;
         if (!pe_is_key_item(s_layout[n])) continue;
         for (unsigned i = 0; i < PE_RAND_SPOTS; ++i)
             if (g_pe_rand_spots[i].vanilla == s_layout[n]) { from = i; break; }
-        fprintf(f, "  %s: ", pe_item_name(s_layout[n]));
+        fprintf(f, "  %s: %s", pe_item_name(s_layout[n]), pe_rand_spot_name(name, sizeof name, n));
+        if (from == n) fprintf(f, " (not moved)");
+        else fprintf(f, " (was %s)", pe_rand_spot_name(was, sizeof was, from));
         pe_rand_spot_rooms(f, n);
-        if (from == n) fprintf(f, " (not moved)\n");
-        else { fprintf(f, ", was "); pe_rand_spot_rooms(f, from); fprintf(f, "\n"); }
+        fprintf(f, "\n");
     }
     if (s_run.difficulty == PE_RAND_HARD) {
         fprintf(f, "\nWays back (from Day 2):\n");
         for (unsigned i = 0; i < PE_RAND_DOOR_COUNT; ++i) fprintf(f, "  M%03u: %s\n", (unsigned)s_doors[i].from, s_doors[i].what);
     }
-    fprintf(f, "\nEvery changed spot:\n");
-    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
-        if (s_layout[n] == g_pe_rand_spots[n].vanilla) continue;
-        fprintf(f, "  ");
-        pe_rand_spot_rooms(f, n);
-        fprintf(f, ": %s (was %s)\n", pe_item_name(s_layout[n]), pe_item_name(g_pe_rand_spots[n].vanilla));
-    }
+    fprintf(f, "\nEvery changed spot, by day and place:\n");
+    for (unsigned day = 0; day <= 6; ++day)
+        for (unsigned area = 0; area < PE_RAND_AREAS; ++area) {
+            int titled = 0;
+            for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+                const PeRandSpot *spot = &g_pe_rand_spots[n];
+                if (spot->day != day || spot->area != area || s_layout[n] == spot->vanilla) continue;
+                if (!titled) fprintf(f, "\n  Day %u, %s\n", day, pe_rand_area_name(area));
+                titled = 1;
+                fprintf(f, "    %s %u: %s (was %s)", s_kind_names[spot->kind], pe_rand_spot_number(n),
+                        pe_item_shown(name, sizeof name, s_layout[n]), pe_item_shown(was, sizeof was, spot->vanilla));
+                pe_rand_spot_rooms(f, n);
+                fprintf(f, "\n");
+            }
+        }
     if (s_foes_run.on) {
         fprintf(f, "\nEnemies (%u of %u slots moved, bosses included):\n", s_plan_moved, (unsigned)PE_RAND_FOES);
         for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
             const PeRandFoe *a = &g_pe_rand_foes[i], *b = &g_pe_rand_foes[s_plan[i]];
             if (s_plan[i] == i) continue;
-            fprintf(f, "  %s M%03u e%u: %s, from %s M%03u (was %s)\n", a->place, (unsigned)a->room, (unsigned)a->entity,
-                    b->name, b->place, (unsigned)b->room, a->name);
+            fprintf(f, "  %s: %s, from %s (was %s) [M%03u e%u, from M%03u]\n", a->place, b->name, b->place, a->name,
+                    (unsigned)a->room, (unsigned)a->entity, (unsigned)b->room);
         }
     }
     if (!pe_file_close_written(f)) { pe_file_remove(temp); pe_toast("Randomizer: couldn't write the spoiler file"); return; }

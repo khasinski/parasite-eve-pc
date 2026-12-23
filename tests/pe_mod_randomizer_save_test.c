@@ -37,7 +37,12 @@ int pe_mod_requested(const char *mod_id) { (void)mod_id; return 1; }
 int pe_mod_run_alone(void) { return 1; }
 void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id; (void)fmt; }
 void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
-int pe_mod_path(char *out, size_t size, const char *file) { (void)out; (void)size; (void)file; return -1; }   /* no spoiler file */
+static int s_spoiler_on;   /* the spoiler goes to the working directory; off: no file */
+int pe_mod_path(char *out, size_t size, const char *file) {
+    if (!s_spoiler_on) return -1;
+    snprintf(out, size, "randomizer-save-test-%s", file);
+    return 0;
+}
 void pe_toast(const char *text) { snprintf(s_toast, sizeof s_toast, "%s", text); }
 int pe_free_field(void) { return 1; }
 int pe_save_loaded(void) { return 1; }
@@ -122,6 +127,39 @@ static void as_version(uint8_t *card, unsigned logic, unsigned table, unsigned f
     run.logic = (uint8_t)logic; run.table = (uint8_t)table; f.version = (uint8_t)foes;
     assert(pe_save_recovery_patch(card, "pe_randomizer.run", 1, &run, sizeof run) == 0);
     assert(pe_save_recovery_patch(card, "pe_randomizer.foes", 1, &f, sizeof f) == 0);
+}
+
+/* The spoiler names every spot as the player knows it, each differently, and lists every change once. */
+static void spoiler(void) {
+    static char text[128 * 1024], names[PE_RAND_SPOTS][64];
+    const char *path = "randomizer-save-test-randomizer-641276.txt";
+    unsigned changed = 0, listed = 0;
+    size_t size;
+    FILE *f;
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+        pe_rand_spot_name(names[n], sizeof names[n], n);
+        assert(g_pe_rand_spots[n].day >= 1 && g_pe_rand_spots[n].day <= 6 && !strchr(names[n], '?'));
+        for (unsigned i = 0; i < n; ++i) assert(strcmp(names[i], names[n]));
+    }
+    assert(!strcmp(pe_item_name(0x29), "DEFENSE 1 29") && !strcmp(pe_item_shown(names[0], sizeof names[0], 0x29), "DEFENSE 1"));
+    assert(!strcmp(pe_item_shown(names[0], sizeof names[0], 0x04), pe_item_name(0x04)));   /* any other name stays */
+    pe_rand_spot_name(names[0], sizeof names[0], 0);
+    s_spoiler_on = 1;
+    new_game(641276);
+    s_spoiler_on = 0;
+    f = fopen(path, "r");
+    assert(f);
+    size = fread(text, 1, sizeof text - 1, f);
+    text[size] = 0;
+    fclose(f);
+    remove(path);
+    assert(size && size < sizeof text - 1 && strstr(text, "seed 641276"));
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+        changed += s_layout[n] != g_pe_rand_spots[n].vanilla;
+        if (pe_is_key_item(s_layout[n])) assert(strstr(text, names[n]));
+    }
+    for (const char *at = strstr(text, "Every changed spot"); (at = strstr(at, ", spot ")); ++at) ++listed;
+    assert(changed && listed == changed);
 }
 
 static struct { uint8_t bytes[560]; } s_other;
@@ -229,6 +267,7 @@ int main(void) {
     assert(has(again, "pe_other.data") && !has(again, "pe_randomizer.items"));
 
     /* A game that isn't randomized holds none of it. */
+    spoiler();
     s_enabled = 0;
     new_game(5);
     save(again);
