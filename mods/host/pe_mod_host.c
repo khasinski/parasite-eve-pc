@@ -117,7 +117,7 @@ static void pe_host_start(const PeHookInit *init) {
     pe_tex_host_pe1_install();
     s_save_committed_event = pe_event_id(PE_EVENT_SAVE_COMMITTED);
     pe_save_committed_listener = pe_announce_save_committed;
-    pe_mod_core_start_mods(g_pe_mods);
+    pe_mod_core_start_mods(pe_plugins_mods(g_pe_mods));
     pe_registry_seal();          /* every mod has started: the definitions they declared are judged now */
     if (pe_mod_core_all(0)) {                              /* off: nothing but F1 touches the game */
         pe_main_menu_init();

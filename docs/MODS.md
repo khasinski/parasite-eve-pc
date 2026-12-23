@@ -71,6 +71,11 @@ Under **All mods** there is one switch for each mod, and every one is on by defa
 off doesn't start, and neither do the mods that need it. Changes in Manage mods apply the next time
 the game starts. Most other F1 settings apply straight away.
 
+On Windows, Linux and macOS, **Allow native mods** is also on this page. It is off by default.
+When it's on, the game also loads mods that come as programs (`.dll`, `.so` or `.dylib` files in the
+`mods` folder). Those can do anything on your computer, so turn it on only for mods you trust. See
+[native plugins](NATIVE_PLUGINS.md).
+
 Some rows are marked "press twice", such as **Buy** and **Dismantle**. The first press asks, the
 second press does it. Rows on **F1 → PE Enhancements → Debug** are tuning and test tools. They
 change the balance and are not needed for normal play.
