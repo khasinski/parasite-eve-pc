@@ -53,6 +53,7 @@ int pe_re_weapon_round_entries(const char *game, ReRoundEntry *out, int max);
 int pe_re_weapon_load_round(const char *game, uint16_t item, char *say, size_t n);
 int pe_re_weapon_store(const char *game, uint16_t item, char *say, size_t n);
 int pe_re_weapon_withdraw(const char *game, uint16_t item, char *say, size_t n);
+int pe_re_weapon_upgrade(const char *game, uint16_t from, uint16_t to, char *say, size_t n);
 
 /* A tester's bug report: bug-reports/re-<date-time>/ beside the preferences, with report.txt, progress.bin,
  * screenshot.bmp (the game frame as it is now) and log-tail.txt (the end of pe_mods.log). */
@@ -566,7 +567,7 @@ const ReHost *re_host(void) {
         .add_points = pe_re_shop_add_points,
         .player_level = pe1_player_level,
         .ammo_carried = pe_re_rewards_ammo_carried,
-        .give_drop = pe_re_rewards_give_drop,
+        .give_drop = pe_re_rewards_give_drop, .weapon_upgrade = pe_re_weapon_upgrade,
         .weapon_store = pe_re_weapon_store,
         .weapon_withdraw = pe_re_weapon_withdraw,
         .player_recover = pe1_player_recover,

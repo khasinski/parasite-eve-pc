@@ -88,6 +88,14 @@ PeReInvResult pe_re_inv_take_box(PeReInvState *st, PeReSession *s, const PeReIte
 PeReInvResult pe_re_inv_combine(PeReInvState *st, PeReSession *s, const PeReItemRules *rules,
                                 PeReInvRef ref_a, PeReInvRef ref_b,
                                 uint16_t *out_made, char *say, size_t n);
+/* A part with a carried owned weapon (PeReItemRules.weapon_recipe), the two refs in either order: one
+ * from the pocket, one a carried guest weapon. The host turns the weapon into the recipe's result
+ * (s->weapon_upgrade); only then is one part used up. `out_made` gets the new weapon. */
+PeReInvResult pe_re_inv_upgrade(PeReInvState *st, PeReSession *s, const PeReItemRules *rules,
+                                PeReInvRef ref_a, PeReInvRef ref_b,
+                                uint16_t *out_made, char *say, size_t n);
+/* Does this pocket item fit any carried owned weapon as a part? */
+int pe_re_inv_part_fits(const PeReSession *s, const PeReItemRules *rules, uint16_t part);
 PeReInvResult pe_re_inv_use(PeReInvState *st, PeReSession *s, const PeReItemRules *rules,
                             PeReInvRef ref, char *say, size_t n);
 /* Constrained battle-context recovery (Phase E): validates effect via s->recover(..., 1), consumes

@@ -63,9 +63,15 @@ static void give_hints(PeReSession *s) {
 static void re2_new_game_kit(PeReSession *s, unsigned mode) {
     PeReProgress *p = &s->progress;
     if (!(mode & PE_RE_MODE_ARRANGE)) {
-        pe_re_give(p, 0x14, 120);                          /* Item_work[3]: handgun bullets */
-        for (int i = 0; i < 3; i++) pe_re_box_add(p, PE_RE2_FIRST_AID_SPRAY, 1);   /* Item_boxwork[1-3]: first aid sprays */
-        give_hints(s);
+        if (mode & PE_RE_MODE_EASY) {
+            pe_re_give(p, 0x14, 120);                      /* Item_work[3]: handgun bullets */
+            for (int i = 0; i < 3; i++) pe_re_box_add(p, PE_RE2_FIRST_AID_SPRAY, 1);   /* Item_boxwork[1-3]: first aid sprays */
+            give_hints(s);
+        }
+        /* RE-Play: the scenario's own handgun waits in the first box with RE2's starting load
+         * (init_item_tbl_Leon 18, Claire's 13); Aya's handgun stays in hand. Arrange has it already. */
+        if (s->player) pe_re_box_add(p, 0x03, 13);
+        else pe_re_box_add(p, 0x02, 18);
         return;
     }
     /* Arrange (STATUS.C): Item_work[0-1] the SMG with 0xFF rounds, endless, in hand; the easy

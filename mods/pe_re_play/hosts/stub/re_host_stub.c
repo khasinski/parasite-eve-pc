@@ -297,6 +297,11 @@ static void stub_set_tank_walk(const struct PeReTankRule *rule) { s.tank_calls++
 static void stub_add_points(unsigned points) { s.points_calls++, s.points += points; }
 static int stub_player_level(void) { return s.level; }
 static int stub_ammo_carried(uint16_t item) { (void)item; return s.carried; }
+static int stub_weapon_upgrade(const char *game, uint16_t from, uint16_t to, char *say, size_t n) {
+    (void)game, (void)say, (void)n;
+    s.upgrade_calls++, s.upgrade_from = from, s.upgrade_to = to;
+    return 1;
+}
 static int stub_give_drop(uint16_t item, unsigned rounds) {
     s.drop_calls++, s.drop_item = item, s.drop_rounds = rounds;
     return 1;
@@ -434,6 +439,7 @@ const ReHost *re_host(void) {
         .player_level = stub_player_level,
         .ammo_carried = stub_ammo_carried,
         .give_drop = stub_give_drop,
+        .weapon_upgrade = stub_weapon_upgrade,
     };
 
     /* Minimal host: only required callbacks up through bind_lifecycle; struct_size truncated

@@ -59,6 +59,11 @@ typedef struct PeReItemRules {
     /* Optional. The most of the item one case slot holds in the game (RE2's Item_max); the ammo carry cap is
      * this times the preset's multiplier. 0: the game gives none. */
     int (*stack_max)(uint16_t item);
+    /* Optional. A part that upgrades a carried weapon (RE2's gun parts): `part` (a case item) with
+     * `weapon` (an owned weapon) in either order makes the weapon `result`, the part used up, the
+     * weapon loaded full and still in hand if it was. The recipe's item_a is the part, item_b the
+     * weapon. NULL: no such part fits. */
+    const PeReCombineRecipe *(*weapon_recipe)(uint16_t part, uint16_t weapon);
 } PeReItemRules;
 
 /* Look up a compiled or dynamically registered provider by game ID, or NULL if unknown. */

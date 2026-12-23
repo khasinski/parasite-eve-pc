@@ -318,6 +318,27 @@ static void build_combine_frame(const PeReMenuLayer *l, const PeReInvState *inv,
         format_entry_label(&pocket[i], "With ", row.label, sizeof row.label);
         add_row(f, row);
     }
+    /* a part goes with a carried weapon (RE2's gun parts): every carried weapon is offered, the ones
+     * it fits marked */
+    if (rules && rules->weapon_recipe && rules->category && src_item &&
+        rules->category(src_item) == PE_RE_CAT_UPGRADE && s->weapon_upgrade) {
+        PeReInvEntry weapons[PE_RE_OWNED_WEAPONS];
+        const int nw = pe_re_inv_list_weapons(inv, s, rules, weapons, PE_RE_OWNED_WEAPONS);
+        for (int i = 0; i < nw && i < PE_RE_OWNED_WEAPONS; i++) {
+            PeReUiRow row = {
+                .action = PE_RE_MENU_ACT_COMBINE_WITH,
+                .ref = weapons[i].ref,
+                .item = weapons[i].item,
+                .count = weapons[i].count,
+                .category = weapons[i].category,
+                .width = weapons[i].width,
+                .enabled = 1,
+                .badge = rules->weapon_recipe(src_item, weapons[i].item) ? 2 : 0,
+            };
+            format_entry_label(&weapons[i], "With ", row.label, sizeof row.label);
+            add_row(f, row);
+        }
+    }
 }
 
 static void build_item_box_frame(const PeReInvState *inv, const PeReSession *s,
@@ -720,7 +741,13 @@ void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
     case PE_RE_MENU_ACT_OPEN_COMBINE: {
         PeReInvEntry pocket[PE_RE_POCKET_MAX];
         const int np = list_items(inv, s, rules, pocket);
-        if (np <= 1) {
+        int guns = 0;                                       /* a part's partners are the carried guns too */
+        if (rules && rules->weapon_recipe && rules->category && rules->category(row->item) == PE_RE_CAT_UPGRADE &&
+            s->weapon_upgrade) {
+            PeReInvEntry weapons[PE_RE_OWNED_WEAPONS];
+            guns = pe_re_inv_list_weapons(inv, s, rules, weapons, PE_RE_OWNED_WEAPONS);
+        }
+        if (np <= 1 && guns <= 0) {
             m->depth = 0;
             emit_event(ev, PE_RE_MENU_EV_SAY, 0, "There's nothing to combine it with.");
             return;
@@ -758,6 +785,12 @@ void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
                                   pe_re_combined(s, pocket[found].item, pocket[i].item);
                 if (mixes) n += snprintf(text + n, sizeof text - (size_t)n, " It goes with the %s.", pocket[i].name);
             }
+            PeReInvEntry weapons[PE_RE_OWNED_WEAPONS];
+            const int nw = s->weapon_upgrade && rules && rules->weapon_recipe
+                ? pe_re_inv_list_weapons(inv, s, rules, weapons, PE_RE_OWNED_WEAPONS) : 0;
+            for (int i = 0; i < nw && i < PE_RE_OWNED_WEAPONS && n < (int)sizeof text - 56; i++)
+                if (rules->weapon_recipe(pocket[found].item, weapons[i].item))
+                    n += snprintf(text + n, sizeof text - (size_t)n, " It goes with the %s.", weapons[i].name);
         }
         m->depth = 0;
         emit_event(ev, PE_RE_MENU_EV_SAY, row->item, text);
@@ -766,7 +799,9 @@ void pe_re_menu_select(PeReMenu *m, PeReInvState *inv, PeReSession *s,
     case PE_RE_MENU_ACT_COMBINE_WITH: {
         char msg[160] = "";
         uint16_t made = 0;
-        const PeReInvResult res = pe_re_inv_combine(inv, s, rules, l->focus_ref, row->ref, &made, msg, sizeof msg);
+        const PeReInvResult res = row->ref.source == PE_RE_INV_GUEST_WEAPON
+            ? pe_re_inv_upgrade(inv, s, rules, l->focus_ref, row->ref, &made, msg, sizeof msg)
+            : pe_re_inv_combine(inv, s, rules, l->focus_ref, row->ref, &made, msg, sizeof msg);
         m->depth = 0;
         emit_event(ev, PE_RE_MENU_EV_SAY, made, msg[0] ? msg : (res == PE_RE_INV_OK ? "Combined." : "Those can't be combined."));
         return;

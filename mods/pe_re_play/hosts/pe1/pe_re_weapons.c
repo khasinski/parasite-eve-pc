@@ -36,11 +36,15 @@ static int native_weapon;
 static int unheld_over;   /* selected() + 1 after a script's Weapon_chg found no slot for its weapon, else 0 */
 static int emptied;       /* selected() + 1 after a script's Weapon_chg 0 emptied her hand, else 0 */
 
-static const ReWeapon *lookup(const char *game, uint16_t item) {
-    const PeRePe1Gear *gear = pe_re_pe1_gear(game);
-    for (unsigned i = 0; gear && i < gear->nweapons; i++)
-        if (gear->weapons[i].item == item) return &gear->weapons[i];
-    return NULL;
+static const ReWeapon *lookup(const char *game, uint16_t item) { return pe_re_pe1_gear_weapon(game, item); }
+
+/* A full magazine of the rule's weapon: its PE gun's, made the rule's (pe_re_gear_boost). 0 none. */
+static int full_magazine(const ReWeapon *rule) {
+    const ItemDataRecord *base = rule ? pe_base_item(rule->base) : NULL;
+    if (!base) return 0;
+    uint8_t stats[3] = {base->baseStats[0], base->baseStats[1], base->baseStats[2]};
+    pe_re_gear_boost(rule, stats);
+    return stats[2] + base->bonusStats[2];
 }
 
 static int mounted_index(const void *weapon) {
@@ -130,6 +134,7 @@ static int mount(unsigned i, const ReWeapon *rule, unsigned loaded) {
     ItemDataRecord *record = Inv_FindSlotByIndex(rule->base);
     Inv_SelectActiveList(override);
     if (!record) return 0;
+    pe_re_gear_boost(rule, record->baseStats);     /* a custom gun: stronger than its PE gun */
     const int capacity = record->baseStats[2] + record->bonusStats[2];
     record->ammo = (u16)(loaded == ENDLESS && endless_item(game_id ? game_id : pe_re_game_pack_first()->game, rule->item, loaded)
                          ? (capacity > 0 ? capacity : 1) : loaded);
@@ -344,6 +349,49 @@ int pe_re_weapon_withdraw(const char *game, uint16_t item, char *say, size_t n) 
     return 1;
 }
 
+/* re_host weapon_upgrade: a part made the carried `from` into `to` (RE2's gun parts). The owned weapon
+ * changes in place, on `to`'s PE gun loaded full, in hand if `from` was; on any refusal nothing changes. */
+int pe_re_weapon_upgrade(const char *game, uint16_t from, uint16_t to, char *say, size_t n) {
+    if (say && n) say[0] = 0;
+    if (!progress || !game || !game_id || strcmp(game, game_id) || !from || !to) {
+        if (say && n) snprintf(say, n, "Those can't be combined right now.");
+        return 0;
+    }
+    int idx = -1;
+    for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
+        if (progress->weapons[i].item == to) idx = -2;           /* already owned: RE2 has one of each */
+        if (idx == -1 && progress->weapons[i].item == from && !progress->weapons[i].stored) idx = (int)i;
+    }
+    const ReWeapon *rule = lookup(game, to);
+    const int full = full_magazine(rule);
+    if (idx < 0 || !mounted[idx] || !rule || full <= 0) {
+        if (say && n) snprintf(say, n, "Those can't be combined.");
+        return 0;
+    }
+    sync();
+    const int was_equipped = selected() == mounted[idx];
+    const PeReOwnedWeapon before = progress->weapons[idx];
+    remove_mounted((unsigned)idx);
+    progress->weapons[idx] = (PeReOwnedWeapon){to, (uint16_t)full, rule->ammo_item, 0};
+    if (!mount((unsigned)idx, rule, (unsigned)full)) {                /* no record for it: put it back */
+        progress->weapons[idx] = before;
+        const ReWeapon *old = lookup(game, from);
+        if (old) mount((unsigned)idx, old, before.loaded);
+        if (was_equipped && mounted[idx]) equip(mounted[idx]);
+        if (say && n) snprintf(say, n, "Your weapon inventory is full.");
+        return 0;
+    }
+    if (was_equipped) {
+        equip(mounted[idx]);
+        progress->equipped_weapon = to;
+    }
+    Inv_RecalcSlotStats();
+    Inv_BuildWeaponList(0, &g_SavedBattleStateTail.weapon);
+    pe_mod_log("pe_re_play", "parts: weapon 0x%02X made 0x%02X, %d loaded%s", (unsigned)from, (unsigned)to, full,
+               was_equipped ? ", in hand" : "");
+    return 1;
+}
+
 /* A script's Weapon_chg: a carried RE weapon (mounted on a PE base) or, for 0, the PE weapon she had
  * before the RE game's. A weapon not carried changes nothing, as the game finds no slot for it. */
 void pe_re_weapon_equip(const char *game, uint16_t item) {
@@ -388,9 +436,8 @@ int pe_re_weapon_pickup(const char *game, uint16_t item, unsigned count) {
         if (progress->weapons[i].item == item) return -1;
         if (!progress->weapons[i].item && slot == PE_RE_OWNED_WEAPONS) slot = i;
     }
-    const ItemDataRecord *base = pe_base_item(rule->base);
-    if (!base || slot == PE_RE_OWNED_WEAPONS) return -1;
-    const int capacity = base->baseStats[2] + base->bonusStats[2];
+    if (slot == PE_RE_OWNED_WEAPONS) return -1;
+    const int capacity = full_magazine(rule);
     if (capacity <= 0) return -1;
     const int endless = endless_item(game, item, count);
     const unsigned loaded = endless ? ENDLESS : count < (unsigned)capacity ? count : (unsigned)capacity;

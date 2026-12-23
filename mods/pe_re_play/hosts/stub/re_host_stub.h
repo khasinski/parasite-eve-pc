@@ -120,6 +120,8 @@ typedef struct ReHostStubState {
     int drop_calls;                          /* give_drop: rare drops handed over */
     uint16_t drop_item;                      /* the last one */
     unsigned drop_rounds;
+    int upgrade_calls;                       /* weapon_upgrade: parts fitted (answers 1, changes nothing) */
+    uint16_t upgrade_from, upgrade_to;       /* the last one */
     int height_calls;                        /* set_player_height */
     double last_height;
     int last_zone_hurt_amount, last_zone_hurt_kind, last_zone_hurt_heading;

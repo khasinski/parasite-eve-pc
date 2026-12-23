@@ -1036,6 +1036,17 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-re-inv PRIVATE host import/core import/world pe_re_play)
     target_link_libraries(test-mod-re-inv PRIVATE SDL3::SDL3)
     add_test(NAME mod-re-inv COMMAND test-mod-re-inv)
+    # The PE1 host's gear for every game: each part's upgrade rides the plain gun's PE gun, stronger.
+    add_executable(test-re-gear-pe1 ${PROJECT_SOURCE_DIR}/tests/pe_re_gear_pe1_test.c
+        pe_re_play/hosts/pe1/pe_re_gear.c pe_re_play/hosts/pe1/pe_re_gear_re2.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c ${pe_re_game_pack_sources}
+        pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(test-re-gear-pe1 PRIVATE host import/core import/world pe_re_play
+        pe_re_play/hosts/pe1 ${PROJECT_SOURCE_DIR}/include)
+    target_link_libraries(test-re-gear-pe1 PRIVATE SDL3::SDL3)
+    add_test(NAME mod-re-gear-pe1 COMMAND test-re-gear-pe1)
     # RE-Play's save section against frozen images of every save version (tests/pe_re_save_fixtures.h,
     # tools/re_play_save_fixtures.py): decode, upgrade, save again, refusals, random damage. Host-free.
     add_executable(test-re-save ${PROJECT_SOURCE_DIR}/tests/pe_re_save_test.c

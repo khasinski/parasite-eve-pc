@@ -355,6 +355,11 @@ typedef struct ReHost {
     /* Optional. A kill dropped `rounds` of this ammo item: the host gives them through its ammo route and
      * carry cap and tells the player. 1 given; 0 refused (that type is full, or no gun for it). */
     int (*give_drop)(uint16_t item, unsigned rounds);
+    /* Optional. A part made the carried weapon `from` into `to` (pe_re_item_rules.h weapon_recipe):
+     * the host turns that owned weapon into `to` in place, loaded to its full magazine, still in hand if
+     * it was, and keeps the change in the session's progress. 1 done; 0 refused, nothing changed.
+     * Without it a part combines with nothing. */
+    int (*weapon_upgrade)(const char *game, uint16_t from, uint16_t to, char *say, size_t n);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

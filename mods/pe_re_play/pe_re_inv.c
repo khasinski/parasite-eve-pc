@@ -89,8 +89,24 @@ static int box_can_fit(const PeReProgress *p, const PeReItemRules *rules, uint16
     return pe_re_box_total_used(p) < rule_box_max(rules);
 }
 
-static int has_combine_partner(const PeReProgress *p, const PeReItemRules *rules, int slot) {
-    if (!rules || !rules->combine_recipe || slot < 0 || slot >= p->held) return 0;
+static const PeReCombineRecipe *weapon_recipe(const PeReItemRules *rules, uint16_t part, uint16_t weapon) {
+    return rules && rules->weapon_recipe && part && weapon ? rules->weapon_recipe(part, weapon) : NULL;
+}
+
+int pe_re_inv_part_fits(const PeReSession *s, const PeReItemRules *rules, uint16_t part) {
+    if (!s || !s->weapon_upgrade) return 0;
+    for (int i = 0; i < PE_RE_OWNED_WEAPONS; i++) {
+        const PeReOwnedWeapon *w = &s->progress.weapons[i];
+        if (w->item && !w->stored && weapon_recipe(rules, part, w->item)) return 1;
+    }
+    return 0;
+}
+
+static int has_combine_partner(const PeReSession *s, const PeReItemRules *rules, int slot) {
+    const PeReProgress *p = &s->progress;
+    if (slot < 0 || slot >= p->held) return 0;
+    if (pe_re_inv_part_fits(s, rules, p->pocket[slot].item)) return 1;
+    if (!rules || !rules->combine_recipe) return 0;
     const uint16_t a = p->pocket[slot].item;
     for (int i = 0; i < p->held; i++) {
         if (i == slot) continue;
@@ -116,7 +132,7 @@ int pe_re_inv_list_pocket(const PeReInvState *st, const PeReSession *s, const Pe
         e->width = (uint8_t)rule_width(rules, h->item);
         e->category = rules && rules->category ? (uint8_t)rules->category(h->item) : (uint8_t)PE_RE_CAT_MISC;
         e->can_use = 1;
-        e->can_combine = (uint8_t)has_combine_partner(p, rules, i);
+        e->can_combine = (uint8_t)has_combine_partner(s, rules, i);
         e->can_store = (uint8_t)((!rules || !rules->can_store_in_box || rules->can_store_in_box(h->item)) &&
                                  box_can_fit(p, rules, h->item, h->count));
         pe_re_item_name(s->items, h->item, e->name, sizeof e->name);
@@ -480,5 +496,55 @@ PeReInvResult pe_re_inv_use_battle(PeReInvState *st, PeReSession *s, const PeReI
     else drop_held(p->pocket, &p->held, idx);
     pe_re_inv_touch(st);
     if (say && n && !say[0]) snprintf(say, n, "Used the %s.", name);
+    return PE_RE_INV_OK;
+}
+
+PeReInvResult pe_re_inv_upgrade(PeReInvState *st, PeReSession *s, const PeReItemRules *rules,
+                                PeReInvRef ref_a, PeReInvRef ref_b,
+                                uint16_t *out_made, char *say, size_t n) {
+    if (out_made) *out_made = 0;
+    say_msg(say, n, "");
+    if (!st || !s || !rules) return PE_RE_INV_UNAVAILABLE;
+    if (ref_a.source == PE_RE_INV_GUEST_WEAPON) {      /* weapon first: the same, the other way round */
+        const PeReInvRef t = ref_a;
+        ref_a = ref_b, ref_b = t;
+    }
+    if (!ref_valid(st, ref_a, PE_RE_INV_POCKET) || !ref_valid(st, ref_b, PE_RE_INV_GUEST_WEAPON))
+        return PE_RE_INV_STALE;
+    PeReProgress *p = &s->progress;
+    if (ref_a.entry_key >= (uint32_t)p->held || ref_b.entry_key >= PE_RE_OWNED_WEAPONS) return PE_RE_INV_STALE;
+    const int ia = (int)ref_a.entry_key;
+    const PeReOwnedWeapon w = p->weapons[ref_b.entry_key];
+    if (!w.item || w.stored) return PE_RE_INV_STALE;
+    const PeReCombineRecipe *r = weapon_recipe(rules, p->pocket[ia].item, w.item);
+    if (!r || !r->result) {
+        say_msg(say, n, "Those can't be combined.");
+        return PE_RE_INV_INCOMPATIBLE;
+    }
+    if (!s->weapon_upgrade) {
+        say_msg(say, n, "Those can't be combined.");
+        return PE_RE_INV_UNAVAILABLE;
+    }
+    const uint16_t made = r->result, part = p->pocket[ia].item;
+    const char *gid = s->game && s->game->game ? s->game->game : (rules->game ? rules->game : "");
+    if (!s->weapon_upgrade(gid, w.item, made, say, n)) {
+        if (say && n && !say[0]) say_msg(say, n, "Those can't be combined.");
+        return PE_RE_INV_FAILED;
+    }
+    /* the host has turned the weapon; now the part goes (one of a stack) */
+    int at = ia;
+    if (at >= p->held || p->pocket[at].item != part)   /* the host moved the pocket: find the part again */
+        for (at = 0; at < p->held && p->pocket[at].item != part; at++) {}
+    if (at < p->held) {
+        if (p->pocket[at].count > 1) p->pocket[at].count--;
+        else drop_held(p->pocket, &p->held, at);
+    }
+    if (out_made) *out_made = made;
+    if (say && n && !say[0]) {
+        char name[48];
+        pe_re_item_name(s->items, made, name, sizeof name);
+        snprintf(say, n, "Made the %s.", name);
+    }
+    pe_re_inv_touch(st);
     return PE_RE_INV_OK;
 }

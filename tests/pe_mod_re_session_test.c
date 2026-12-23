@@ -5392,13 +5392,27 @@ static void test_new_game_modes(void) {
     s.game = pe_re_game_named("re2");
     s.progress.slot_width = pe_re_item_rules_re2.slot_width;
     CHECK(pe_re_session_life_percent(&s, 0x10) == 100);
+    pe_re_session_new_game_mode(&s, 0);                    /* Normal: no flags, the handgun in the box only */
+    CHECK(!pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) && !s.progress.held &&
+          s.progress.boxed == 1 && s.progress.box[0].item == 0x02 && s.progress.box[0].count == 18 &&
+          !s.progress.equipped_weapon);
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.player = 1;
+    pe_re_session_new_game_mode(&s, 0);                    /* Claire's, with her 13 */
+    CHECK(s.progress.boxed == 1 && s.progress.box[0].item == 0x03 && s.progress.box[0].count == 13);
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.progress.slot_width = pe_re_item_rules_re2.slot_width;
     pe_re_session_new_game_mode(&s, PE_RE_MODE_EASY);
     CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
           pe_re_flag(&s.progress.flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE) &&
           !pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));
     CHECK(s.progress.held == 2 && s.progress.pocket[0].item == 0x14 && s.progress.pocket[0].count == 120);
     CHECK(s.progress.pocket[1].item == PE_RE2_HINTS_LEON && pe_re_slots_used(&s.progress) == 1);   /* a file takes no slot */
-    CHECK(s.progress.boxed == 3 && s.progress.box[2].item == 0x23);
+    CHECK(s.progress.boxed == 4 && s.progress.box[2].item == 0x23);
+    CHECK(s.progress.box[3].item == 0x02 && s.progress.box[3].count == 18);   /* Leon's handgun waits, loaded 18 */
+    CHECK(!s.progress.weapons[0].item && !s.progress.equipped_weapon);         /* Aya's own stays in hand */
     CHECK(pe_re_session_life_percent(&s, 0x10) == 72 && pe_re_session_life_percent(&s, 0x36) == 67 &&
           pe_re_session_life_percent(&s, 0x21) == 100);
 
@@ -5416,6 +5430,8 @@ static void test_new_game_modes(void) {
     CHECK(s.progress.boxed == 8 && s.progress.box[0].item == 0x12 && s.progress.box[4].item == 0x11 &&
           s.progress.box[5].item == 0x01 && s.progress.box[6].item == 0x03 && s.progress.box[6].count == 13 &&
           s.progress.box[7].item == 0x14);
+    { int handguns = 0; for (unsigned i = 0; i < s.progress.boxed; i++) handguns += s.progress.box[i].item == 0x03;
+      CHECK(handguns == 1); }                                              /* Arrange's own, not given twice */
     /* taking the Gatling Gun out goes to the host's guns, the knife to the pocket */
     CHECK(!pe_re_box_take_routed(&s.progress, 0, "re2", route_gatling) && s_routed_item == 0x12 &&
           s_routed_count == 0xFF && s.progress.boxed == 7 && s.progress.held == 1);

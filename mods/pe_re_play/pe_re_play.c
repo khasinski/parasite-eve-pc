@@ -1797,10 +1797,8 @@ static void start_game(const PeReGame *game, unsigned player, int scenario_b, co
         pe_toast(s_status);
         return;
     }
-    if (mode) {
-        pe_re_session_new_game_mode(&s_session, mode);
-        pe_mod_log(MOD_ID, "new game: %s", (mode & PE_RE_MODE_ARRANGE) ? "Arrange" : "Easy");
-    }
+    pe_re_session_new_game_mode(&s_session, mode);         /* Normal too: the pack's kit for every new game */
+    pe_mod_log(MOD_ID, "new game: %s", (mode & PE_RE_MODE_ARRANGE) ? "Arrange" : mode ? "Easy" : "Normal");
     s_start_pending = 1;
     s_opening_movies = opening_movies;
     if (s_session.game) {
@@ -2276,6 +2274,7 @@ static int on_frame(void *ctx, void *user) {
     s_session.pickup_weapon = RE_HOST_HAS(re_host(), pickup_weapon) ? re_host()->pickup_weapon : NULL;
     s_session.weapon_store = RE_HOST_HAS(re_host(), weapon_store) ? re_host()->weapon_store : NULL;
     s_session.weapon_withdraw = RE_HOST_HAS(re_host(), weapon_withdraw) ? re_host()->weapon_withdraw : NULL;
+    s_session.weapon_upgrade = RE_HOST_HAS(re_host(), weapon_upgrade) ? re_host()->weapon_upgrade : NULL;
     s_session.recover = RE_HOST_HAS(re_host(), player_recover) ? re_host()->player_recover : NULL;
     /* ammo already in the pocket (picked up before typed reserves, or taken from the item box) joins
      * the combat reserves; what doesn't fit waits */

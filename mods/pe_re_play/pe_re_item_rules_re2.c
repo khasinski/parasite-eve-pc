@@ -105,6 +105,24 @@ static const PeReCombineRecipe *re2_combine_recipe(uint16_t a, uint16_t b) {
     return NULL;
 }
 
+/* RE2's gun parts (the same table, kind 4 with a gun): a part and the gun it fits make that gun's custom
+ * version, listed under both, so either order is found. A part that fits no gun (Claire's handgun, the
+ * Colt) has no entry. */
+static const PeReCombineRecipe *re2_weapon_recipe(uint16_t part, uint16_t weapon) {
+    static PeReCombineRecipe found;
+    if (re2_category(part) == PE_RE_CAT_WEAPON) {              /* either order: the part first */
+        const uint16_t t = part;
+        part = weapon, weapon = t;
+    }
+    if (re2_category(part) != PE_RE_CAT_UPGRADE || re2_category(weapon) != PE_RE_CAT_WEAPON) return NULL;
+    for (size_t i = 0; i < PE_RE2_ITEM_MIX_COUNT; i++)
+        if (k_mixes[i].kind == PE_RE2_MIX_COMBINE && k_mixes[i].item == part && k_mixes[i].with == weapon) {
+            found = (PeReCombineRecipe){part, weapon, k_mixes[i].result, 1, 1, 1, 0};
+            return &found;
+        }
+    return NULL;
+}
+
 /* ST_SUB00.C's St_menu_init: Easy's hint files grow with the story. Each step is the last page (from 0) that can be
  * read once a flag is set, the later steps over the earlier. */
 static int re2_doc_pages(uint16_t item, int there, const PeReFlags *f) {
@@ -135,6 +153,7 @@ const PeReItemRules pe_re_item_rules_re2 = {
     .is_unlimited = re2_is_unlimited,
     .heal_spec = re2_heal_spec,
     .combine_recipe = re2_combine_recipe,
+    .weapon_recipe = re2_weapon_recipe,
     .stage_name = pe_re2_stage_name,
     .room_name = pe_re2_room_name,
     .icon = re2_icon,

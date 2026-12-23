@@ -603,6 +603,64 @@ static void test_re2_items_match_re2(void) {
     pe_re_menu_cancel(&m, &ev);
 }
 
+/* RE2's gun parts on the combine screen: a part lists Aya's carried guns as partners, the one it fits
+ * marked; combining with it makes the custom gun through the host and uses the part up. */
+static PeReSession *s_part_sess;
+static int part_upgrade(const char *game, uint16_t from, uint16_t to, char *say, size_t n) {
+    (void)game, (void)say, (void)n;
+    for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++)
+        if (s_part_sess->progress.weapons[i].item == from) s_part_sess->progress.weapons[i].item = to;
+    return 1;
+}
+
+static void test_gun_parts_combine(void) {
+    static PeReSession s;
+    PeReInvState inv;
+    PeReMenu m;
+    init_env(&s, &inv, &m);
+    s.game = pe_re_game_named("re2");
+    s.weapon_upgrade = part_upgrade;
+    s_part_sess = &s;
+    const PeReItemRules *rules = pe_re_item_rules("re2");
+    pe_re_give(&s.progress, PE_RE2_HANDGUN_PARTS, 1);
+    s.progress.weapons[0] = (PeReOwnedWeapon){0x05, 6, 0x16, 0};   /* Magnum: no fit */
+    s.progress.weapons[1] = (PeReOwnedWeapon){0x02, 18, 0x14, 0};  /* Leon's handgun */
+    PeReMenuHostInfo hinfo = {NULL, 0, "test host"};
+    PeReUiFrame f;
+    PeReMenuEvent ev;
+    pe_re_menu_open_status(&m, 0);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    int part = find_row_by_item(&f, PE_RE2_HANDGUN_PARTS, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS);
+    CHECK(part >= 0, "Handgun Parts in Status");
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, part, &ev);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    int comb = find_row_by_action(&f, PE_RE_MENU_ACT_OPEN_COMBINE);
+    CHECK(comb >= 0, "Combine offered for Handgun Parts with Leon's handgun carried");
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, comb, &ev);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    const int gun = find_row_by_item(&f, 0x02, PE_RE_MENU_ACT_COMBINE_WITH);
+    const int magnum = find_row_by_item(&f, 0x05, PE_RE_MENU_ACT_COMBINE_WITH);
+    CHECK(gun >= 0 && magnum >= 0, "both carried guns listed as partners");
+    CHECK(gun >= 0 && f.rows[gun].badge == 2 && magnum >= 0 && f.rows[magnum].badge != 2,
+          "the handgun marked as the one it fits");
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, gun, &ev);
+    CHECK(ev.kind == PE_RE_MENU_EV_SAY, "the combine says what it made");
+    CHECK(s.progress.weapons[1].item == 0x04 && !pe_re_has(&s.progress, PE_RE2_HANDGUN_PARTS),
+          "Leon's handgun is the Custom Handgun, the part used up");
+
+    s.weapon_upgrade = NULL;                               /* a host that can't change guns offers no combine */
+    pe_re_give(&s.progress, PE_RE2_MAGNUM_PARTS, 1);
+    pe_re_menu_open_status(&m, 0);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    part = find_row_by_item(&f, PE_RE2_MAGNUM_PARTS, PE_RE_MENU_ACT_OPEN_ITEM_ACTIONS);
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, part, &ev);
+    pe_re_menu_build_frame(&m, &inv, &s, rules, &hinfo, &f);
+    comb = find_row_by_action(&f, PE_RE_MENU_ACT_OPEN_COMBINE);
+    CHECK(comb >= 0 && !f.rows[comb].badge, "Combine shows, not marked");
+    pe_re_menu_select(&m, &inv, &s, rules, &hinfo, comb, &ev);
+    CHECK(ev.kind == PE_RE_MENU_EV_SAY && !pe_re_menu_active(&m), "nothing to combine with when the host can't change guns");
+}
+
 int main(void) {
     test_status_flow();
     test_item_box_64_pagination();
@@ -614,6 +672,7 @@ int main(void) {
     test_status_tabs_files_and_descriptions();
     test_read_files();
     test_re2_items_match_re2();
+    test_gun_parts_combine();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_menu_test: %d failure(s)\n", s_fail);
         return 1;

@@ -475,6 +475,92 @@ static void test_battle_recovery_phase_e(void) {
     CHECK(s.progress.held == 2);
 }
 
+/* RE2's gun parts: a part combines with a carried gun it fits (either order); the host changes the gun,
+ * one part is used up; a refused or stored gun, or a gun the part doesn't fit, leaves everything as it was. */
+static int s_up_calls, s_up_refuse;
+static uint16_t s_up_from, s_up_to;
+static PeReSession *s_up_sess;
+static int mock_weapon_upgrade(const char *game, uint16_t from, uint16_t to, char *say, size_t n) {
+    (void)game;
+    s_up_calls++, s_up_from = from, s_up_to = to;
+    if (s_up_refuse) { snprintf(say, n, "No room."); return 0; }
+    for (unsigned i = 0; i < PE_RE_OWNED_WEAPONS; i++)
+        if (s_up_sess->progress.weapons[i].item == from) s_up_sess->progress.weapons[i].item = to;
+    return 1;
+}
+
+static void test_gun_parts(void) {
+    const PeReItemRules *r = pe_re_item_rules("re2");
+    CHECK(r && r->weapon_recipe);
+    static const uint16_t parts[3][3] = {{0x20, 0x02, 0x04}, {0x21, 0x05, 0x06}, {0x22, 0x07, 0x08}};
+    for (int i = 0; i < 3; i++) {
+        const PeReCombineRecipe *a = r->weapon_recipe(parts[i][0], parts[i][1]);
+        const PeReCombineRecipe *b = r->weapon_recipe(parts[i][1], parts[i][0]);
+        CHECK(a && a->result == parts[i][2] && b && b->result == parts[i][2]);
+    }
+    CHECK(!r->weapon_recipe(0x20, 0x03));                  /* Claire's handgun takes no parts */
+    CHECK(!r->weapon_recipe(0x20, 0x05) && !r->weapon_recipe(0x21, 0x02) && !r->weapon_recipe(0x20, 0x26));
+
+    static PeReSession s;
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.progress.slot_width = r->slot_width;
+    s_up_sess = &s;
+    PeReInvState st;
+    pe_re_inv_reset(&st);
+    pe_re_give(&s.progress, 0x20, 2);                      /* two Handgun Parts (one would do in RE2) */
+    s.progress.weapons[0] = (PeReOwnedWeapon){0x03, 5, 0x14, 0};   /* Claire's handgun only */
+    PeReInvEntry pocket[8], weps[4];
+    char msg[128] = "";
+    uint16_t made = 0;
+    s.weapon_upgrade = mock_weapon_upgrade;
+    CHECK(pe_re_inv_list_pocket(&st, &s, r, pocket, 8) == 1 && !pocket[0].can_combine);
+    CHECK(!pe_re_inv_part_fits(&s, r, 0x20));
+    CHECK(pe_re_inv_list_weapons(&st, &s, r, weps, 4) == 1);
+    s_up_calls = 0;
+    CHECK(pe_re_inv_upgrade(&st, &s, r, pocket[0].ref, weps[0].ref, &made, msg, sizeof msg) == PE_RE_INV_INCOMPATIBLE);
+    CHECK(!s_up_calls && s.progress.pocket[0].count == 2);
+
+    s.progress.weapons[1] = (PeReOwnedWeapon){0x02, 9, 0x14, 0};   /* Leon's handgun, carried */
+    CHECK(pe_re_inv_list_pocket(&st, &s, r, pocket, 8) == 1 && pocket[0].can_combine);
+    CHECK(pe_re_inv_part_fits(&s, r, 0x20));
+    CHECK(pe_re_inv_list_weapons(&st, &s, r, weps, 4) == 2 && weps[1].item == 0x02);
+
+    s.weapon_upgrade = NULL;                               /* no host: nothing to do it with */
+    CHECK(!pe_re_inv_part_fits(&s, r, 0x20));
+    CHECK(pe_re_inv_upgrade(&st, &s, r, pocket[0].ref, weps[1].ref, &made, msg, sizeof msg) == PE_RE_INV_UNAVAILABLE);
+    s.weapon_upgrade = mock_weapon_upgrade;
+
+    s_up_refuse = 1;                                       /* the host refuses: nothing changes */
+    const uint32_t rev = st.revision;
+    CHECK(pe_re_inv_upgrade(&st, &s, r, pocket[0].ref, weps[1].ref, &made, msg, sizeof msg) == PE_RE_INV_FAILED);
+    CHECK(s_up_calls == 1 && s.progress.pocket[0].count == 2 && s.progress.weapons[1].item == 0x02 &&
+          st.revision == rev && !strcmp(msg, "No room."));
+    s_up_refuse = 0;
+
+    /* the gun first, the part second: the same */
+    CHECK(pe_re_inv_upgrade(&st, &s, r, weps[1].ref, pocket[0].ref, &made, msg, sizeof msg) == PE_RE_INV_OK);
+    CHECK(s_up_from == 0x02 && s_up_to == 0x04 && made == 0x04 && s.progress.weapons[1].item == 0x04);
+    CHECK(s.progress.held == 1 && s.progress.pocket[0].item == 0x20 && s.progress.pocket[0].count == 1);
+    CHECK(strstr(msg, "Made the") != NULL);
+
+    /* the last part goes; a stored gun takes none */
+    s.progress.weapons[1].item = 0x02;
+    CHECK(pe_re_inv_list_pocket(&st, &s, r, pocket, 8) == 1 && pe_re_inv_list_weapons(&st, &s, r, weps, 4) == 2);
+    CHECK(pe_re_inv_upgrade(&st, &s, r, pocket[0].ref, weps[1].ref, &made, msg, sizeof msg) == PE_RE_INV_OK);
+    CHECK(s.progress.held == 0);
+
+    pe_re_give(&s.progress, 0x21, 1);
+    s.progress.weapons[1] = (PeReOwnedWeapon){0x05, 6, 0x16, 1};   /* Magnum in the box */
+    CHECK(pe_re_inv_list_pocket(&st, &s, r, pocket, 8) == 1 && !pocket[0].can_combine);
+    CHECK(!pe_re_inv_part_fits(&s, r, 0x21));
+    s_up_calls = 0;
+    PeReInvRef stored = {0};
+    stored = weps[1].ref;                                  /* a stale ref to that slot */
+    CHECK(pe_re_inv_upgrade(&st, &s, r, pocket[0].ref, stored, &made, msg, sizeof msg) != PE_RE_INV_OK);
+    CHECK(!s_up_calls && s.progress.held == 1 && s.progress.weapons[1].item == 0x05);
+}
+
 int main(void) {
     test_re2_rules_and_registry();
     test_stale_handles_and_box_transactions();
@@ -484,10 +570,11 @@ int main(void) {
     test_weapon_storage_phase_d();
     test_title_resume_and_v5_card();
     test_battle_recovery_phase_e();
+    test_gun_parts();
     if (s_fail) {
         fprintf(stderr, "pe_mod_re_inv_test: FAILED\n");
         return 1;
     }
-    puts("pe_mod_re_inv_test: passed (RE2 rules, stale refs, atomic box/combine/use, synthetic provider, save v6, weapon storage, title resume and v5 card)");
+    puts("pe_mod_re_inv_test: passed (RE2 rules, stale refs, atomic box/combine/use, synthetic provider, save v6, weapon storage, title resume and v5 card, gun parts)");
     return 0;
 }

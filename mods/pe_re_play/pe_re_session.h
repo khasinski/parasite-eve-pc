@@ -196,6 +196,8 @@ typedef struct PeReSession {
     /* Optional transactional guest weapon store/withdraw callbacks (Phase D). */
     int (*weapon_store)(const char *game, uint16_t item, char *say, size_t n);
     int (*weapon_withdraw)(const char *game, uint16_t item, char *say, size_t n);
+    /* Optional: a part upgrades a carried weapon in place (ReHost.weapon_upgrade). NULL: parts fit nothing. */
+    int (*weapon_upgrade)(const char *game, uint16_t from, uint16_t to, char *say, size_t n);
     /* Optional constrained field/battle recovery callback (Phase E). */
     int (*recover)(int heal_pct, int cure_poison, int in_battle, char *say, size_t n);
     int doors_taken;
@@ -241,6 +243,7 @@ int pe_re_session_start_hunk(PeReSession *s, const char *store, const PeReGame *
  * handgun bullets in the pocket and three first aid sprays in the box. PE_RE_MODE_ARRANGE (with Easy,
  * as the title sets it) sets SYS_ARRANGE and gives the arrange game's kit: the SMG in hand, and in the
  * box the Gatling Gun, the Rocket Launcher, the knife, the player's handgun and 120 bullets. */
+/* Mode 0 is a Normal new game: no flags, only what the pack's kit gives every new game. */
 #define PE_RE_MODE_EASY 1
 #define PE_RE_MODE_ARRANGE 2
 /* Put items in the box, as a new game's kit does (nothing when it's full). */

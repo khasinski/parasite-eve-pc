@@ -614,11 +614,13 @@ void pe_re_box_add(PeReProgress *p, uint16_t item, uint16_t count) {
 }
 
 void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
-    if (!s || !s->game || !mode) return;
+    if (!s || !s->game) return;
     PeReProgress *p = &s->progress;
     if (mode & PE_RE_MODE_ARRANGE) mode |= PE_RE_MODE_EASY;   /* TITLE.C sets SYS_ARRANGE | SYS_EASY_MODE */
-    pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE, 1);
-    pe_re_flag_set(&p->flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE, 1);
+    if (mode) {
+        pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE, 1);
+        pe_re_flag_set(&p->flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE, 1);
+    }
     if (mode & PE_RE_MODE_ARRANGE) pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE, 1);
     const PeReGamePack *pack = pe_re_session_pack(s);
     if (pack && pack->new_game_kit) pack->new_game_kit(s, mode);   /* the kits are the game's own items */
