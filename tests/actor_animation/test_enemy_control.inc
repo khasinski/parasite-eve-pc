@@ -2,7 +2,8 @@
  * mods/pe_enemy_import/pe_enemy_control.h). A made-up pack joins a battle; a controller that refuses it
  * is passed over, the next claims it, and its think sees the enemy and Aya and acts through the
  * service: a clip, a turn, a step, a lift, a bone's point, its turn spent, exact and floored blows
- * through the game's HP hook, a hold. Its death releases it. */
+ * through the game's HP hook, a hold. Then its death clip of choice, a think that goes on once Aya
+ * is down with the battle's time stopped, and a defeat of its own; in a second battle, it leaves. */
 #include <math.h>
 #ifdef PE_MODS
 #include "../mods/pe_enemy_import/pe_enemy_control.h"
@@ -50,6 +51,15 @@ static int ec_think(void *user, int foe, const PeEnemyFoeView *v) {
         return PE_CONTROL_DONE;
     case 2:
         EC_CHECK(v->hurt == 20 && v->hp == 301 && v->clip_done && !v->holding);
+        EC_CHECK(ec_api->set_death(foe, 99) == -1 && ec_api->set_death(foe, -1) == 0);
+        EC_CHECK(ec_api->think_after_aya(foe, 1) == 0);
+        return PE_CONTROL_DONE;
+    case 3:   /* Aya is down and the battle's time has stopped: it thinks on */
+        EC_CHECK(v->aya_hp == 0 && ec_api->strike(foe, 1, -1, 0) == 0);
+        EC_CHECK(ec_api->defeat(foe) == 0);
+        return PE_CONTROL_DONE;
+    case 4:   /* the second battle */
+        EC_CHECK(ec_api->leave(foe) == 0 && ec_api->leave(foe) == -1 && ec_api->defeat(foe) == -1);
         return PE_CONTROL_DONE;
     default:
         return PE_CONTROL_DONE;
@@ -198,9 +208,31 @@ static int native_enemy_control(void) {
 
     PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 2 */
     if (ec_thinks != 3) return 1;
-    core->hpAlive = 0;
-    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* its death: PE's, and the controller lets go */
-    if (ec_thinks != 3 || ec_released != 1) return 1;
+    if (ec_api->set_death(0, ec_lunge) || ec_api->defeat(0) != -1) return 1;   /* set_death works outside think */
+    ayc.curHP = 0;                                          /* Aya is down, the battle's time stopped */
+    g_BattleModeState = 1;
+    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 3: it defeats itself */
+    if (ec_thinks != 4 || ec_released != 1 || core->hpAlive != 0 || core->previousHP != 0) return 1;
+    if (ec_view.aya_hp != 0 || core->deathAnimFrame != 3) return 1;   /* the lunge (3 frames) as its death */
+    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* dying: no think */
+    if (ec_thinks != 4) return 1;
+
+    /* a second battle: it leaves, unbeaten */
+    g_BattleModeState = 0;
+    ayc.curHP = 100;
+    PE_HOOK(PE_HOOK_FRAME, NULL);                           /* out of battle: the first one ends */
+    a->flags |= 0x10;
+    g_FieldActorListHead = &aya;                            /* (the game would have freed it) */
+    aya.next = NULL;
+    memset(g_BattleEnemySlots, 0, sizeof g_BattleEnemySlots);
+    g_GameStateFlags = 2;
+    pe_enemy_battle_arm(1, 1, 0);
+    for (int i = 0; i < 12 && !ec_foe_actor(); i++) PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);
+    FieldActor *b = ec_foe_actor();
+    if (!b || !b->state || ec_claimed != 2) { fputs("enemy control: no second enemy\n", stderr); return 1; }
+    const int live = g_BattleLiveEnemyCount;
+    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 4: it leaves */
+    if (ec_thinks != 5 || ec_released != 2 || !(b->flags & 0x10) || b->state || g_BattleLiveEnemyCount != live - 1) return 1;
 
     g_EntityFreeListHead = saved_free, g_FieldActorListHead = saved_live, g_PlayerEntity = saved_player;
     g_CollisionDb = saved_collision;
