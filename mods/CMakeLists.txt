@@ -872,6 +872,10 @@ if(BUILD_TESTING)
             $<TARGET_PROPERTY:pe-wamr,INTERFACE_INCLUDE_DIRECTORIES>)
         set_tests_properties(mod-import-addon PROPERTIES TIMEOUT 120
             ENVIRONMENT "PE_TEST_ADDON_DIR=${PROJECT_SOURCE_DIR}/tests/addon")
+        if(APPLE AND NOT PE_SANITIZERS)     # as in a release: signed for macOS's hardened runtime
+            add_custom_command(TARGET test-mod-import-addon POST_BUILD VERBATIM
+                COMMAND codesign --force --options runtime --sign - $<TARGET_FILE:test-mod-import-addon>)
+        endif()
     endif()
     # An add-on's own tests, built with this importer: its folder's tests/game/CMakeLists.txt.
     set(PE_TEST_ADDON_SOURCE "" CACHE PATH "Source folder of an import add-on whose tests to build too")
