@@ -9,7 +9,7 @@
 #include "pe_imp_enemy.h"
 #include "pe_imp_weapon.h"
 
-#define MAX_READERS 128
+#define MAX_READERS 256
 #define MAX_NAMING 64
 
 static const PeImpReader *s_reader[MAX_READERS];
@@ -30,6 +30,7 @@ const char *pe_imp_type_name(uint32_t type) {
     case PE_IMP_ITEMTABLE: return "ItemTable";
     case PE_IMP_MOVIE: return "Movie";
     case PE_IMP_PICTURES: return "Pictures";
+    case PE_IMP_RECORD: return "Record";
     default: return "?";
     }
 }
@@ -134,6 +135,10 @@ int pe_imp_add_game(const char *game, const char *title, const char *group) {
     return 0;
 }
 
+int pe_imp_game_added(const char *game) {
+    for (int i = 0; i < s_games; i++) if (!strcmp(s_game[i].game, game)) return 1;
+    return 0;
+}
 int pe_imp_add_disc_id(const char *game, const char *pattern) {
     for (int i = 0; i < s_games; i++)
         if (!strcmp(s_game[i].game, game)) {

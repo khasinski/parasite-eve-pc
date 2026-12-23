@@ -3,6 +3,7 @@
   "targets": [],
   "tests": [
     "mod-fonts",
+    "mod-import-addon",
     "mod-loot",
     "mod-wayne-handin",
     "mod-junk-counter",
