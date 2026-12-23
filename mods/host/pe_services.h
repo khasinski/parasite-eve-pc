@@ -21,6 +21,8 @@ typedef struct PeBattleActionPolicyApi { int (*partial_actions)(void); } PeBattl
  *   "phonecalls" v1 pe_phone    calls Aya can make after saving at a phone (call packs)
  *   "bp"        v1  pe_bp       BP upgrades: ranks, quotes, checked purchases, pauses (preview)
  *   "enemy_build" v1 pe_import  an imported enemy model built into an enemy pack now, if it isn't
+ *   "reward_rules" v1 (a mod)    whether the extra battle rewards and the supply shop run now (a game
+ *                                played through PE that has rewards of its own); asked, never published
  *
  * Providers (an import pack, a randomizer) register at their init, so they list "pe_collection"
  * in their PeMod requires. Keys are stable names saved in the player's profile ("pe1/rat",
@@ -81,6 +83,17 @@ typedef struct PeWalletApi {
     void (*policy_commit)(const struct PeEconProgress *progress);
     uint32_t (*room)(void);
 } PeWalletApi;
+
+/* `reward_rules` v1: asked, never assumed. A mod that plays another game through PE publishes it and
+ * answers from that game's rules; without the service, or while nothing is played, both answer 1 and
+ * PE plays as ever. Neither changes saved data: Junk already held stays in the wallet. */
+#define PE_REWARD_RULES_SERVICE "reward_rules"
+#define PE_REWARD_RULES_SERVICE_VERSION 1
+typedef struct PeRewardRulesApi {
+    uint32_t struct_size;               /* sizeof(PeRewardRulesApi) */
+    int (*battle_extras)(void);         /* 0: no extra battle Junk and no rare cascade this battle */
+    int (*supply_shop)(void);           /* 0: Requisition refuses, saying why */
+} PeRewardRulesApi;
 
 typedef struct PeCatalogApi {
     int (*armor_unlocked)(int effect);

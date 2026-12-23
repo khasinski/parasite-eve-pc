@@ -84,6 +84,12 @@ static const PeExRewardsApi *pe_rw_ex_rewards(void) {
     const PeExRewardsApi *ex = (const PeExRewardsApi *)pe_service_get("ex_rewards", 1);
     return (ex && ex->regular_bonus_active && ex->regular_bonus_active()) ? ex : NULL;
 }
+/* A game played through PE may steer its own rewards (reward_rules): then no extra Junk, no rare cascade */
+static int pe_rw_battle_extras(void) {
+    const PeRewardRulesApi *r = (const PeRewardRulesApi *)pe_service_get(PE_REWARD_RULES_SERVICE, PE_REWARD_RULES_SERVICE_VERSION);
+    return !r || r->struct_size < offsetof(PeRewardRulesApi, battle_extras) + sizeof r->battle_extras ||
+           !r->battle_extras || r->battle_extras();
+}
 static int pe_rw_enabled(void) { const PeJunkApi *j = pe_rw_junk(); return j && j->enabled() && pe_rw_wallet(); }
 static int pe_rw_preset(void) { const PeWalletApi *w = pe_rw_wallet(); const int p = w ? w->preset() : 1; return p >= 0 && p < 3 ? p : 1; }
 static int pe_rw_armor_has(int effect) { const PeJunkApi *j = pe_rw_junk(); return j && j->armor_has(effect); }
@@ -400,7 +406,7 @@ static int pe_rw_on_rewards(void *ctx, void *user) {
     uint32_t earned = (uint32_t)s_rw_tune_floor + exp / per, hits = 0;
     int s;
     (void)user;
-    if (!pe_rw_enabled()) return 0;
+    if (!pe_rw_enabled() || !pe_rw_battle_extras()) return 0;
     pe_rw_load();
     if (wallet->policy()) {
         pe_rw_policy_battle(r, wallet, wallet->policy());
