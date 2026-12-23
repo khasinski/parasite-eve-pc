@@ -1,6 +1,9 @@
 #include "pe1/geom_state.h"
 #include "pe1/pe_image.h"
 #include "pe_hooks.h"
+#ifdef PE_MODS
+#include "../../../mods/host/pe_gametext.h"
+#endif
 #include "common.h"
 #include "pe1/aya.h"
 #include "pe1/battle_cmd.h"
@@ -388,6 +391,11 @@ void Menu_DrawSaveSlotEntry(s32 arg0) {
     slot = MemCard_GetSlot(g_MenuActiveWidget->selected_base - 0x25, index);
     if (slot != NULL) {
         state = slot->state;
+#ifdef PE_MODS
+        /* An imported game's load dialog lists only its saves. */
+        if (Menu_ImportedCardMode() == 1 && !pe_imported_saves_selected(g_MenuActiveWidget->selected_base - 0x25, index))
+            state = MEMCARD_SLOT_EMPTY;
+#endif
         switch (state) {
         case MEMCARD_SLOT_OCCUPIED:
             if (index == MenuWidget_GridCellIndex(g_MenuActiveWidget)) {
@@ -400,6 +408,20 @@ void Menu_DrawSaveSlotEntry(s32 arg0) {
                 Draw_OffsetCursor(2, 2);
             }
             Draw_OffsetCursor(2, 2);
+#ifdef PE_MODS
+            {   /* an imported game's save: where it was saved, as its provider says */
+                const char *location = pe_imported_saves_location(g_MenuActiveWidget->selected_base - 0x25, index);
+                if (location) {
+                    unsigned char text[32];
+                    Draw_PrintRawText(pe_text_from_ascii(text, sizeof text, location));
+                    Draw_OffsetCursor(PE_JAPAN ? 0x9E : 0xA2, 0);
+                    Draw_PrintTextById(0x5A);
+                    Draw_OffsetCursor(0x19, 0);
+                    Draw_PrintNumberWidth2(index + 1);
+                    return;
+                }
+            }
+#endif
             if (Save_GetMetadataWindowIndex() == 0) {
                 Draw_PrintRawText(slot->primaryTitle.text);
             } else {

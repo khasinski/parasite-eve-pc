@@ -171,6 +171,7 @@ set(pe_debug_sources
 set(pe_host_sources
     host/pe_mod_core.c      # hooks, services, events, files, logs (any host)
     host/pe_mod_host.c      # PE1 backend: which mods run, saves around hooks
+    host/pe_imported_saves.c   # imported games' saves on PE's cards: providers and the card dialog's imported mode
     host/pe_mod_menu.c      # Mods panel rows and pe_mods.ini
     host/pe_mod_panel_core.c # the F1 panel: host-neutral navigation and page model
     host/pe_mod_panel.c     # the F1 panel: SDL3/PsyZ renderer and modal input

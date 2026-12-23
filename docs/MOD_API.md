@@ -145,7 +145,23 @@ headers.
 The host also publishes `content_registry`, `inventory_actions`, `equipment_effects`,
 `catalog_entries`, `economy_shop`, `economy_policy`, `profile_transactions` and `equipment_guard`,
 all described in `EXTENSION_APIS.md`.
-`texture_memory` is the host's too: see [Model textures](#model-textures).
+`texture_memory` is the host's too: see [Model textures](#model-textures). So is `imported_saves`: see
+[Imported games' saves](#imported-games-saves).
+
+### Imported games' saves
+
+A mod that plays another game keeps that game's progress in its own companion-file section, so the
+game's saves are ordinary PE card saves. The host's `imported_saves` service
+(`mods/host/pe_imported_saves.h`) lets the mod say which saves are its game's:
+
+- `add_provider` takes a game id and a `describe` function. PE calls it for each save as it reads a
+  card. It looks at the file, usually with `pe_extension_peek` for the game's section, and returns the
+  location text PE shows in that save's row, plus fields of the mod's own.
+- `select` picks the game. Then `open_load` and `open_save` open PE's card dialog as that game's
+  load or save dialog. On the title, return `PE_TITLE_LOAD_IMPORTED` from `PE_HOOK_TITLE_FRAME`
+  instead. That dialog loads only the game's saves and won't write over PE's own.
+- `dialog` and `set_art` are for a mod that draws the game's own save screen over the dialog.
+  `dialog` gives where the cursor is, and `set_art` hides the dialog's own boxes.
 
 Events let a mod announce something without knowing who listens. Existing events include
 `bestiary.unlock`, `wardrobe.worn` and `play.log`.

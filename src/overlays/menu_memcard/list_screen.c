@@ -3,6 +3,7 @@
 #include "menu_memcard_screen.h"
 #include "pe1/boot.h"
 #include "pe_hooks.h"
+#include "pe1/memcard.h"
 #include "pe1/mouse_input.h"
 #include <psyz/video.h>
 #include <stdio.h>
@@ -619,7 +620,11 @@ s32 MenuCard_RunListScreen(void) {
                     } while (groupsRemaining >= 0);
                 }
                 SetDispMask(1);
-                Menu_OpenMemCardSelectDialog(0);
+#ifdef PE_MODS
+                if (loaded == PE_TITLE_LOAD_IMPORTED) Menu_OpenImportedCardLoad();   /* the selected game's saves */
+                else
+#endif
+                    Menu_OpenMemCardSelectDialog(0);
                 Save_SetTitleStyleFlag(selectionY == 0x8C);
                 do {
                     Field_HandleStateTransition();

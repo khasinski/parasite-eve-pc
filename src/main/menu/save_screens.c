@@ -521,7 +521,54 @@ int Menu_HandleDeferredCallbackInput(MenuWidgetNode *node, unsigned int arg1) {
     return 1;
 }
 
+#ifdef PE_MODS
+static int s_imported_mode;   /* 1 an imported game's load dialog, 2 its save dialog */
+static int s_imported_art;
+
+int Menu_ImportedCardMode(void) {
+    return s_imported_mode && MenuWidget_FindByModeAndSelectedBase(1, 0x24) != NULL ? s_imported_mode : 0;
+}
+
+void Menu_SetImportedCardArt(int on) {
+    s_imported_art = on != 0;
+}
+
+/* The dialog's own boxes: the cards (0x24), each card's files (0x25, 0x26) and their card label (0x3F),
+ * and the help line (0x13). Anything else over them (0x28 and up) still draws. */
+int Menu_ImportedCardHidesNode(const MenuWidgetNode *node) {
+    if (!s_imported_art || !node || node->mode != 1 || !Menu_ImportedCardMode()) return 0;
+    return node->selected_base == 0x24 || node->selected_base == 0x25 || node->selected_base == 0x26 ||
+           node->selected_base == 0x3F || node->selected_base == 0x13;
+}
+
+int Menu_GetImportedCardView(PeCardDialogView *v) {
+    MenuWidgetNode *cards, *list, *node;
+    const int mode = Menu_ImportedCardMode();
+    if (!mode || !v) return 0;
+    v->load = mode == 1;
+    cards = MenuWidget_FindByModeAndSelectedBase(2, 0x24);
+    v->port = -1;
+    v->cursor = cards ? MenuWidget_GetCellIndex(cards) : 0;
+    v->top = 0;
+    for (int port = 0; port < 2; port++) {
+        list = MenuWidget_FindByModeAndSelectedBase(2, 0x25 + port);
+        if (list == NULL) continue;
+        v->port = port;
+        v->cursor = list->cursor_y;
+        v->top = list->scroll_y;
+    }
+    v->busy = MemCard_IsOperationPending() != 0;
+    v->other = 0;
+    for (node = g_MenuWidgetActiveListHead; node != NULL; node = node->next)   /* 0x27-0x2A: the card boxes */
+        if (node->mode == 1 && node->selected_base >= 0x27 && node->selected_base <= 0x2A) v->other = 1;
+    return 1;
+}
+#endif
+
 void Menu_OpenMemCardSelectDialog(s32 arg0) {
+#ifdef PE_MODS
+    s_imported_mode = 0;
+#endif
     MenuWidgetNode *temp_a0;
     MenuWidgetNode *temp_v0;
 
@@ -547,6 +594,9 @@ void Menu_OpenMemCardSelectDialog(s32 arg0) {
 }
 
 void Menu_OpenStartupMemCardDialog(void) {
+#ifdef PE_MODS
+    s_imported_mode = 0;
+#endif
     s32 one;
     MenuWidgetInputHandler callback_2c;
     void (*callback_30)(MenuWidgetNode *);
@@ -576,6 +626,21 @@ void Menu_OpenStartupMemCardDialog(void) {
     MemCard_InitState();
     MenuInput_InitQueue();
 }
+
+#ifdef PE_MODS
+void Menu_OpenImportedCardLoad(void) {
+    Menu_OpenStartupMemCardDialog();
+    g_McDialogMode = 0;
+    s_imported_mode = 1;
+    s_imported_art = 0;
+}
+
+void Menu_OpenImportedCardSave(void) {
+    Menu_OpenStartupMemCardDialog();
+    s_imported_mode = 2;
+    s_imported_art = 0;
+}
+#endif
 
 unsigned int MemCard_GetDialogMode(void) {
     return g_McDialogMode;
@@ -729,6 +794,15 @@ s32 Menu_StepSaveSelect(MenuWidgetNode *arg0, unsigned int arg1) {
         if (temp_v0 >= 0) {
             temp_v0_2 = MemCard_GetSlot(g_SaveSelectedSlot, temp_v0);
             if (temp_v0_2 != NULL) {
+#ifdef PE_MODS
+                /* An imported game's dialog loads only its saves, and writes over no other save. */
+                if ((Menu_ImportedCardMode() == 1 && !pe_imported_saves_selected(g_SaveSelectedSlot, temp_v0)) ||
+                    (Menu_ImportedCardMode() == 2 && temp_v0_2->state != MEMCARD_SLOT_EMPTY &&
+                     !pe_imported_saves_selected(g_SaveSelectedSlot, temp_v0))) {
+                    Menu_PlayErrorSound();
+                    return 1;
+                }
+#endif
                 temp_cf50 = g_McDialogMode;
                 if ((temp_cf50 != 0) || (temp_v0_2->state != MEMCARD_SLOT_EMPTY)) {
                     g_SaveSelectedSlotState = temp_v0_2->state;

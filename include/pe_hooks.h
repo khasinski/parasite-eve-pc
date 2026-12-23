@@ -570,6 +570,16 @@ typedef struct PeHookTitleUi {
     int skip_redraw;      /* out, stage 1: nonzero skips the menu's own images this frame */
 } PeHookTitleUi;
 
+/* The card dialog while it is an imported game's (mods/host/pe_imported_saves.h). */
+typedef struct PeCardDialogView {
+    int port;      /* -1: choosing a card (cursor 0 card 1, 1 card 2, 2 leave), else that card's files */
+    int cursor;    /* the card or file the cursor is on */
+    int top;       /* the first file the list shows */
+    int busy;      /* the card is being read or written */
+    int other;     /* another box (a question, an error) is over the dialog */
+    int load;      /* 1 the load dialog, 0 the save dialog */
+} PeCardDialogView;
+
 #ifdef PE_MODS
 #include <stddef.h>
 int pe_host_init(const PeHookInit *init);
@@ -593,6 +603,13 @@ int pe_mod_snapshot_recovery(const unsigned char *native,unsigned native_size,Pe
 void pe_mod_bind_native(void);
 int pe_mod_save_path(const char *mapped_path);
 int pe_mod_load_admit(const char *mapped_path,const unsigned char *block);
+/* Imported games' saves (mods/host/pe_imported_saves.c): the card list asks each provider what a save
+ * is as it reads the card, and the imported load dialog admits only the selected game's saves. */
+void pe_imported_saves_scan(unsigned port, int slot, const char *mapped_path);
+void pe_imported_saves_forget(unsigned port, int slot);
+const char *pe_imported_saves_location(unsigned port, int slot);   /* NULL: none */
+int pe_imported_saves_selected(unsigned port, int slot);          /* 1: the selected game's save */
+int pe_imported_saves_admit(const char *mapped_path, const unsigned char *block);   /* 0, or -1 */
 void pe_mod_save_committed(const char *mapped_path);
 void pe_mod_save_cancelled(void);
 int pe_mod_save_publish(const char *temporary,const char *target);
