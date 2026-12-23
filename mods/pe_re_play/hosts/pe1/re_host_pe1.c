@@ -34,6 +34,8 @@
 #define DrawSync(mode) (pe_cost_note(PE_COST_DRAW_WAIT, 1), DrawSync(mode))
 
 void pe_re_weapon_hooks(void);
+void pe_re_shop_hooks(void);
+void pe_re_shop_add_points(unsigned points);
 int pe_re_weapon_pickup(const char *game, uint16_t item, unsigned count);
 void pe_re_weapon_loadout(const char *game, struct PeReProgress *progress);
 void pe_re_weapon_unload(int inventory_replaced);
@@ -106,6 +108,7 @@ static void init(const char *mod_id, const char *store) {
     pe_re_box_init(mod_id);
     pe_re_ui_pe1_init(mod_id);
     pe_re_weapon_hooks();
+    pe_re_shop_hooks();
 }
 
 static uint16_t held_buttons(void) {
@@ -556,6 +559,7 @@ const ReHost *re_host(void) {
         .ui_hide = pe_re_ui_pe1_hide,
         .prompt_show = pe_re_ui_pe1_prompt_show,
         .caption_show = pe_re_ui_pe1_caption_show,
+        .add_points = pe_re_shop_add_points,
         .weapon_store = pe_re_weapon_store,
         .weapon_withdraw = pe_re_weapon_withdraw,
         .player_recover = pe1_player_recover,

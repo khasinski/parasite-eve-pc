@@ -6,6 +6,7 @@
 #include "pe_re_battle.h"
 #include "pe_re_tuning.h"
 #include "pe_re_melee.h"
+#include "pe_re_shop.h"
 #include "pe_imp_enemy.h"
 #include "pe_crowd.h"
 #include "re_encounter_rooms.h"
@@ -148,8 +149,8 @@ static void test_begin(void) {
     CHECK(battle.phase == PE_RE_BATTLE_RUNNING && battle.aya_x == 300 && battle.aya_z == 400);
     pe_re_battle_foe_moved(&battle, 2, 4, 5);
     CHECK(battle.foe[2].x == 4 && battle.foe[2].z == 5);
-    pe_re_battle_foe_died(&battle, 2);
-    pe_re_battle_foe_died(&battle, 2);
+    CHECK(pe_re_battle_foe_died(&battle, 2) == 1);   /* a kill counts once: it pays its BP once */
+    CHECK(pe_re_battle_foe_died(&battle, 2) == 0);
     CHECK(battle.joined == 6 && battle.foe[2].state == PE_RE_BATTLE_FOE_DEAD);
     pe_re_battle_end(&battle, &s, 0);
     CHECK(pe_re_battle_encounter_allowed(&battle));
@@ -706,6 +707,37 @@ static void test_melee_slot(void) {
     pe_re_tuning_set_preset(saved);
 }
 
+/* Inventory build step 3: the BP shop's prices, bag cap and kill BP per preset (doc 13.3) */
+static void test_bp_shop(void) {
+    const int saved = pe_re_tuning_get_preset();
+    static const int gun[PE_RE_TUNING_PRESETS] = {0, 100, 150}, melee[PE_RE_TUNING_PRESETS] = {0, 50, 75};
+    static const int cap[PE_RE_TUNING_PRESETS] = {0, 20, 16};
+    for (int p = 0; p < PE_RE_TUNING_PRESETS; p++) {
+        pe_re_tuning_set_preset(p);
+        CHECK(pe_re_shop_price("re2", PE_RE_BUY_GUN_ATTACK) == gun[p]);
+        CHECK(pe_re_shop_price("re2", PE_RE_BUY_MELEE_ATTACK) == melee[p]);
+        CHECK(pe_re_shop_price("re2", PE_RE_BUY_CAPACITY) == gun[p]);    /* bag steps cost what gun points do */
+        CHECK(pe_re_shop_price("re2", PE_RE_BUY_OTHER) == gun[p]);
+        CHECK(pe_re_shop_open("re2") == (p != PE_RE_TUNING_CLASSIC));
+        CHECK(pe_re_tuning_for("re2", p)->bag_cap == cap[p]);
+        CHECK(pe_re_shop_bag_ok("re2", cap[p]) == (p != PE_RE_TUNING_CLASSIC));
+        CHECK(!pe_re_shop_bag_ok("re2", cap[p] + 1));                    /* past the cap, and Classic: never */
+        /* kills: the pack's guesses where there's a shop, Hard paying what RPG pays; Classic none */
+        CHECK(pe_re_kill_points("re2", 0x10) == (p ? 12 : 0) && pe_re_kill_points("re2", 0x1F) == (p ? 12 : 0));
+        CHECK(pe_re_kill_points("re2", 0x22) == (p ? 40 : 0) && pe_re_kill_points("re2", 0x24) == (p ? 60 : 0));
+        CHECK(pe_re_kill_points("re2", 0x2A) == (p ? 100 : 0) && pe_re_kill_points("re2", 0x30) == (p ? 400 : 0));
+        CHECK(pe_re_kill_points("re2", 0x36) == (p ? 500 : 0));
+    }
+    pe_re_tuning_set_preset(PE_RE_TUNING_PE_RPG);
+    CHECK(pe_re_shop_price("re2", PE_RE_BUY_KINDS) == 0 && pe_re_shop_price("re2", -1) == 0);
+    CHECK(pe_re_kill_points("re2", 0x35) == 0 && pe_re_kill_points("re2", -1) == 0);   /* a part: no kill */
+    /* a game with no pack has no shop and pays nothing */
+    CHECK(!pe_re_shop_open("re3") && pe_re_shop_price("re3", PE_RE_BUY_GUN_ATTACK) == 0);
+    CHECK(!pe_re_shop_bag_ok("re3", 10) && pe_re_kill_points("re3", 0x10) == 0);
+    CHECK(!pe_re_shop_open(NULL) && pe_re_kill_points(NULL, 0x10) == 0);
+    pe_re_tuning_set_preset(saved);
+}
+
 static void test_combat_tuning(void) {
     const int saved = pe_re_tuning_get_preset();
     CHECK(pe_re_tuning_preset_count() == PE_RE_TUNING_PRESETS);
@@ -785,6 +817,7 @@ int main(void) {
     test_boss_riders();
     test_combat_tuning();
     test_melee_slot();
+    test_bp_shop();
     puts("RE battle T1-T4, T6-T11 and combat tuning passed");
     return 0;
 }

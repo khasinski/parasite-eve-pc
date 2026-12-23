@@ -52,6 +52,15 @@ typedef struct PeReCombatTuning {
      * own outside the bag and grows only with the player's level and BP. 0: no such weapon, the host's own
      * melee weapons stay as they are (a game or profile that gives none). */
     uint8_t melee_attack;
+    /* The BP shop (inventory doc 13.3; pe_re_shop.h): what one step costs, by what it buys. 0: not for sale.
+     * A profile with every price 0 has no shop (RE2's Classic). */
+    uint16_t bp_gun_attack;                     /* a gun's Attack, a point */
+    uint16_t bp_melee_attack;                   /* the melee weapon's Attack, a point */
+    uint16_t bp_capacity;                       /* an Item Capacity step (a bigger bag) */
+    uint16_t bp_other;                          /* Range, Bullets, armor and the player's other stats */
+    /* Item Capacity may grow the bag to this many slots, no further (0: the host's own limit). Level-ups
+     * still grow it as the host does. */
+    uint8_t bag_cap;
     uint16_t attack_gap_ticks;                  /* 60Hz global gap between foe attacks (0 = rule default) */
     uint16_t boss_headshot_cap_pct;             /* cap on headshot bonus portion for bosses (e.g. 65%) */
     PeReHeadshotRule headshot[PE_RE_WCLASS_COUNT];

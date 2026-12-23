@@ -684,6 +684,8 @@ if(BUILD_TESTING)
         target_compile_options(test-menu-call-abi PRIVATE -fno-asynchronous-unwind-tables)
     endif()
     add_test(NAME original-menu-call-abi COMMAND test-menu-call-abi)
+    # Inventory build step 3: the Bonus Point screen charges through PE_HOOK_BP_PRICE, never a fixed 100.
+    add_test(NAME original-bp-price COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_SOURCE_DIR}/tests/original_bp_price_check.cmake")
     if(NOT EMSCRIPTEN)
         add_executable(test-crash-report tests/original_input_rules.c
             src/main/boot/crash_report.c src/main/boot/crash_report_posix.c)

@@ -518,6 +518,9 @@ static int refill_endless(void *ctx, void *user) {
     return 0;
 }
 
+/* The game RE-Play is playing, or NULL: the shop's prices apply only then */
+const char *pe_re_weapon_game(void) { return progress ? game_id : NULL; }
+
 void pe_re_weapon_hooks(void) {
     pe_hook_add(PE_HOOK_BATTLE_UPDATE, refill_endless, NULL, PE_PRIORITY_NORMAL, "pe_re_play");
     pe_hook_add(PE_HOOK_SAVE_INVENTORY, save_inventory, NULL, PE_PRIORITY_NORMAL, "pe_re_play");

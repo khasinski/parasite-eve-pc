@@ -169,6 +169,33 @@ static int re2_decap_kind(int kind) { return kind >= 0x10 && kind <= 0x1F; }   /
 
 static int re2_tofu_steps(unsigned player) { return player == PE_RE2_PLAYER_TOFU; }
 
+/* BP a kill pays (inventory doc 13.3). RE2 has no BP, so these are RE-Play's guesses, worked back from what
+ * the plan needs (a full RPG clear about 4,500 BP, bosses a big share); a disc run replaces them. Kinds the
+ * doc doesn't price (crows, roaches, the moth, G2, G4) are guesses beside their neighbours. */
+static int re2_kill_points(int kind) {
+    if (kind >= 0x10 && kind <= 0x1F) return 12;           /* EM10: zombies */
+    switch (kind) {
+    case 0x20: return 15;                                  /* dog */
+    case 0x21: return 5;                                   /* crow */
+    case 0x22: return 40;                                  /* licker */
+    case 0x23: return 250;                                 /* alligator */
+    case 0x24: return 60;                                  /* the evolved licker */
+    case 0x25: return 35;                                  /* giant spider */
+    case 0x28: return 250;                                 /* G adult */
+    case 0x29: return 2;                                   /* roaches */
+    case 0x2A: return 100;                                 /* Mr. X, each time he goes down (once a stage) */
+    case 0x2B: return 400;                                 /* Super Tyrant */
+    case 0x2E: return 40;                                  /* ivy */
+    case 0x30: return 400;                                 /* G1 */
+    case 0x31: return 450;                                 /* G2 */
+    case 0x33: return 500;                                 /* G3 */
+    case 0x34: return 500;                                 /* G4 */
+    case 0x36: return 500;                                 /* G5 */
+    case 0x3A: return 60;                                  /* the moth */
+    default: return 0;                                     /* parts, wall arms, embryos: no kill of their own */
+    }
+}
+
 const PeReGamePack pe_re_game_pack_re2 = {
     .game = "re2",
     .items = &pe_re_item_rules_re2,
@@ -218,6 +245,7 @@ const PeReGamePack pe_re_game_pack_re2 = {
     .renumber_old_save = pe_re2_renumber_old_save,
     .tofu_steps = re2_tofu_steps,
     .player_moves = pe_re2_player_moves,
+    .kill_points = re2_kill_points,
     .pursuer = pe_re2_pursuer,
     .list_enemy = pe_re2_list_enemy,
 };

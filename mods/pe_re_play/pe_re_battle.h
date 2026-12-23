@@ -90,7 +90,8 @@ void pe_re_battle_noise(PeReBattle *, double x, double z);
 int pe_re_battle_handoff(PeReBattle *, uint8_t slot, int ready);
 int pe_re_battle_reject(PeReBattle *, uint8_t slot);
 void pe_re_battle_foe_moved(PeReBattle *, uint8_t slot, double x, double z);
-void pe_re_battle_foe_died(PeReBattle *, uint8_t slot);
+/* 1 when this marked a joined foe dead (its kill counts once), else 0 */
+int pe_re_battle_foe_died(PeReBattle *, uint8_t slot);
 /* On escape, retain survivors' room positions and start their individual grace periods. */
 void pe_re_battle_end(PeReBattle *, PeReSession *, int escaped);
 /* Global gate allows other foes during grace. Use the slot gate when choosing a lead. */

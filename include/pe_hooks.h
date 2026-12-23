@@ -139,6 +139,8 @@ typedef enum PeHookId {
     PE_HOOK_VRAM_UPLOAD, /* const RECT *: the game is about to put an image at this place in its texture
                           * memory by a path other than Asset_LoadTimImage (which has PE_HOOK_TIM_UPLOAD);
                           * read-only; appended, previous hook IDs unchanged */
+    PE_HOOK_BP_PRICE,    /* PeHookBpPrice: the BP one step of the Bonus Point screen costs (Menu_SpendBonusPoints);
+                          * a mod may change it, 0 refuses the step; appended, previous hook IDs unchanged */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -394,6 +396,14 @@ typedef struct PeHookInvCommand {
     int command, value;
     int result; /* a handler returning nonzero replaces the command with this result */
 } PeHookInvCommand;
+
+typedef struct PeHookBpPrice {
+    int stat;                            /* 0 Attack, 1 Range, 2 Bullets (on item); 5 Active Time, 6 Item Capacity */
+    const struct ItemDataRecord *item;   /* the record being raised (stats 0 to 2), else unused */
+    int value;                           /* stats 5 and 6: Aya's stat value before this step */
+    int refund;                          /* 1: a step taken back in the same screen (no limit applies) */
+    int price;                           /* in: the game's 100; out: what the step costs, 0 refuses it */
+} PeHookBpPrice;
 
 typedef struct PeHookEquipRow {
     const struct ItemDataRecord *entry;

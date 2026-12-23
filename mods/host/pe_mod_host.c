@@ -244,6 +244,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_MOVE_RESOLVED] = "move resolved",
         [PE_HOOK_ENEMY_AI_DECISION] = "enemy ai decision",
         [PE_HOOK_VRAM_UPLOAD] = "vram upload",
+        [PE_HOOK_BP_PRICE] = "bp price",
     };
     return id >= 0 && id < PE_HOOK_COUNT && names[id] ? names[id] : "?";
 }

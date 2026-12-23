@@ -110,6 +110,9 @@ typedef struct PeReGamePack {
     int (*tofu_steps)(unsigned player);
     /* the asset of a player's moves: 0, or -1 when it doesn't fit; NULL: the host's own */
     int (*player_moves)(unsigned player, char *out, size_t size);
+    /* the BP a kill of this enemy kind pays where the preset has a BP shop (pe_re_shop.h), 0: none; NULL:
+     * kills pay no BP */
+    int (*kill_points)(int kind);
 } PeReGamePack;
 
 /* A player's name in what RE-Play says: the pack's, or "Player 1" and "Player 2". */

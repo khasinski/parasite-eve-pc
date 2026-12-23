@@ -34,6 +34,7 @@
 #include "pe_re_movie.h"
 #include "pe_re_save.h"
 #include "pe_re_tuning.h"
+#include "pe_re_shop.h"
 #include "pe_re_inv.h"
 #include "pe_re_menu.h"
 #include "pe_re_objects.h"
@@ -449,8 +450,13 @@ static int api_battle_effect(double x, double z, double up, uint32_t bit, int di
 static void api_battle_foe_moved(uint8_t slot, double x, double z) {
     if (battle_current()) pe_re_battle_foe_moved(battle(), slot, x, z);
 }
+static int api_battle_foe_kind(uint8_t slot);
+/* A foe's kill counts once: it pays the preset's BP for its kind (pe_re_shop.h) */
 static void api_battle_foe_died(uint8_t slot) {
-    if (battle_current()) pe_re_battle_foe_died(battle(), slot);
+    if (!battle_current() || !pe_re_battle_foe_died(battle(), slot) || !s_session.game) return;
+    const ReHost *host = re_host();
+    const int points = pe_re_kill_points(s_session.game->game, api_battle_foe_kind(slot));
+    if (points > 0 && RE_HOST_HAS(host, add_points)) host->add_points((unsigned)points);
 }
 /* The pad's motors off and the memo of Aya's state and its cues cleared: a battle's start and end */
 static void battle_cues_off(void) {

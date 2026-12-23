@@ -18,6 +18,7 @@
 #include "pe1/menu_widget.h"
 #include "pe1/psyq_nop.h"
 #include "pe1/text.h"
+#include "pe_hooks.h"
 
 /* Shared native state; external variables have one storage definition. */
 int g_BonusPointSpendCurrentValue;
@@ -1458,16 +1459,34 @@ void Menu_DrawBonusPointSpendPanel(MenuWidgetNode *unused) {
     }
 }
 
+/* Port addition: what one step of the stat being raised costs. Retail always charges 100; a mod may
+ * charge another price or refuse the step (0) through PE_HOOK_BP_PRICE. A step taken back returns what
+ * it cost, asked with refund set so a limit on buying doesn't block it. */
+static int Menu_BonusPointStepPrice(int value, int refund)
+{
+    PeHookBpPrice query;
+
+    query.stat = g_BonusPointSpendStat;
+    query.item = &g_BonusPointSpendItemCopy;
+    query.value = value;
+    query.refund = refund;
+    query.price = 100;
+    PE_HOOK(PE_HOOK_BP_PRICE, &query);
+    return query.price > 0 ? query.price : 0;
+}
+
 int Menu_SpendBonusPoints(MenuWidgetNode *node, unsigned int buttons)
 {
     ItemDataRecord *item;
     int amount;
     int changed;
+    int price;
 
     item = Inv_LookupActiveListData(Inv_RestoreSelection(0));
     if (buttons & 0x4000) {
         g_MenuSpendArrowDirection = 0;
-        if (g_BonusPointSpendWorkingValue >= 100) {
+        price = Menu_BonusPointStepPrice(g_BonusPointSpendCurrentValue, 0);
+        if (price > 0 && g_BonusPointSpendWorkingValue >= price) {
             changed = 0;
             switch (g_BonusPointSpendStat) {
             case 0: {
@@ -1495,7 +1514,7 @@ int Menu_SpendBonusPoints(MenuWidgetNode *node, unsigned int buttons)
                 g_BonusPointSpendCurrentValue += amount;
                 break;
             }
-            g_BonusPointSpendWorkingValue -= changed * 100;
+            g_BonusPointSpendWorkingValue -= changed * price;
             if (changed) {
                 Menu_PlayMoveSound();
                 return 1;
@@ -1509,7 +1528,7 @@ int Menu_SpendBonusPoints(MenuWidgetNode *node, unsigned int buttons)
             short *bonus = &g_BonusPointSpendItemCopy.bonusStats[0];
             if (*bonus > item->bonusStats[0]) {
                 --*bonus;
-                g_BonusPointSpendWorkingValue += 100;
+                g_BonusPointSpendWorkingValue += Menu_BonusPointStepPrice(0, 1);
                 Menu_PlayMoveSound();
             } else {
                 Menu_PlayErrorSound();
@@ -1520,7 +1539,7 @@ int Menu_SpendBonusPoints(MenuWidgetNode *node, unsigned int buttons)
             short *bonus = &g_BonusPointSpendItemCopy.bonusStats[1];
             if (*bonus > item->bonusStats[1]) {
                 --*bonus;
-                g_BonusPointSpendWorkingValue += 100;
+                g_BonusPointSpendWorkingValue += Menu_BonusPointStepPrice(0, 1);
                 Menu_PlayMoveSound();
             } else {
                 Menu_PlayErrorSound();
@@ -1531,7 +1550,7 @@ int Menu_SpendBonusPoints(MenuWidgetNode *node, unsigned int buttons)
             short *bonus = &g_BonusPointSpendItemCopy.bonusStats[2];
             if (*bonus > item->bonusStats[2]) {
                 --*bonus;
-                g_BonusPointSpendWorkingValue += 100;
+                g_BonusPointSpendWorkingValue += Menu_BonusPointStepPrice(0, 1);
                 Menu_PlayMoveSound();
             } else {
                 Menu_PlayErrorSound();
@@ -1551,7 +1570,7 @@ int Menu_SpendBonusPoints(MenuWidgetNode *node, unsigned int buttons)
                     new_current = g_BonusPointSpendCurrentValue - Aya_StatOverflowQuery(g_BonusPointSpendStat, g_BonusPointSpendCurrentValue);
                 }
                 g_BonusPointSpendCurrentValue = new_current;
-                g_BonusPointSpendWorkingValue += 100;
+                g_BonusPointSpendWorkingValue += Menu_BonusPointStepPrice(new_current, 1);
                 Menu_PlayMoveSound();
             } else {
                 Menu_PlayErrorSound();

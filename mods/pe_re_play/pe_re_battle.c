@@ -405,12 +405,13 @@ void pe_re_battle_foe_moved(PeReBattle *battle, uint8_t slot, double x, double z
     if (isfinite(x) && isfinite(z)) battle->foe[slot].x = x, battle->foe[slot].z = z;
 }
 
-void pe_re_battle_foe_died(PeReBattle *battle, uint8_t slot) {
-    if (slot >= PE_RE_ENEMIES_MAX || battle->foe[slot].state != PE_RE_BATTLE_FOE_JOINED) return;
-    if (battle->pending_actors & (1u << slot)) return;
+int pe_re_battle_foe_died(PeReBattle *battle, uint8_t slot) {
+    if (slot >= PE_RE_ENEMIES_MAX || battle->foe[slot].state != PE_RE_BATTLE_FOE_JOINED) return 0;
+    if (battle->pending_actors & (1u << slot)) return 0;
     battle->foe[slot].state = PE_RE_BATTLE_FOE_DEAD;
     battle->grace[slot] = (PeReBattleGrace){0};
     --battle->joined;
+    return 1;
 }
 
 void pe_re_battle_end(PeReBattle *battle, PeReSession *s, int escaped) {

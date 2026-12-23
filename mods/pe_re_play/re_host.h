@@ -343,6 +343,9 @@ typedef struct ReHost {
     /* Optional. A subtitle over the picture that waits for nothing, up until NULL. Sent every frame the
      * game runs, the same text while the same line is up. */
     void (*caption_show)(const char *text);
+    /* Optional. The player earned `points` of the host's own upgrade points (PE1: BP) for a kill
+     * (pe_re_shop.h); the host adds them up to its own limit. Without it kills pay none. */
+    void (*add_points)(unsigned points);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

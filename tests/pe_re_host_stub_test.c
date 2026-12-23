@@ -300,7 +300,9 @@ static void test_battle_stop_continue(const char *store) {
         uint8_t order[4];
         CHECK(api->battle_step(0, 0, 1, joins, 4) == 0 && api->battle_target_order(order, 4) == 0);
         api->battle_foe_moved(0, 1, 1);
+        const int paid = st->points_calls;
         api->battle_foe_died(0);
+        CHECK(st->points_calls == paid);   /* a stopped session's late kill pays no BP */
         api->battle_end(0);
         CHECK(pe_trip_report(&trip, api) == 0 && trip.armed);   /* no session to report to yet */
 
@@ -349,7 +351,7 @@ static const struct { size_t at, size; const char *name; } k_tail[] = {
     TAIL_MEMBER(ui_present), TAIL_MEMBER(ui_poll), TAIL_MEMBER(ui_hide), TAIL_MEMBER(prompt_show),
     TAIL_MEMBER(weapon_store), TAIL_MEMBER(weapon_withdraw), TAIL_MEMBER(player_recover),
     TAIL_MEMBER(open_native_menu), TAIL_MEMBER(player_zone_hurt), TAIL_MEMBER(set_tank_walk),
-    TAIL_MEMBER(set_player_height),
+    TAIL_MEMBER(set_player_height), TAIL_MEMBER(caption_show), TAIL_MEMBER(add_points),
 };
 
 static void put_text(const char *t) {
