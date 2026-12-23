@@ -170,6 +170,7 @@ static void test_made_up(void) {
         more.hurt_back = M_HURT;
         more.named[0].name = "leap", more.named[0].move = M_MARKED, more.named[0].use = PE_IMP_CLIP_TRAVEL;
         more.named[1].name = "empty", more.named[1].move = M_EMPTY;        /* no frames: left out */
+        more.named[2].name = "idle", more.named[2].move = M_MARKED;        /* a name in use: left out */
         more.idle_move_plus_one = M_IDLE + 1;
         more.bank = "moves2";
         PeImpEnemyGuess named;
@@ -177,6 +178,9 @@ static void test_made_up(void) {
         assert(move_of(&named.p, "attack") == M_ATTACK && move_of(&named.p, "attack2") == M_MARKED);
         assert(move_of(&named.p, "hurt_back") == M_HURT && move_of(&named.p, "leap") == M_MARKED);
         assert(move_of(&named.p, "empty") < 0 && move_of(&named.p, "idle") == M_IDLE && move_of(&named.p, "hurt_alt") < 0);
+        int idles = 0;
+        for (int i = 0; i < PE_IMP_ENEMY_ANIMS && named.p.anim[i].name; i++) idles += !strcmp(named.p.anim[i].name, "idle");
+        assert(idles == 1);
         assert(named.p.attack[1].anim && !strcmp(named.p.attack[1].anim, "attack2"));   /* hurt_back isn't an attack */
         char moves[96];
         assert(!pe_imp_set_enemy_move_hints("test", 1, more));

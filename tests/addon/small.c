@@ -36,6 +36,10 @@ EXPORT("pe_addon_manifest") const char *manifest(void) {
            "{\"is\":\"weapons\",\"n\":0,\"game\":\"mock\"},"
            "{\"is\":\"enemy_kind\",\"game\":\"mock\",\"kind\":5,\"id\":\"enemy/e5\"},"
            "{\"is\":\"enemy_moves\",\"game\":\"mock\",\"kind\":5,\"moves\":[1,2,3,-2,10,0,0]},"
+           "{\"is\":\"enemy_kind\",\"game\":\"mock\",\"kind\":6,\"id\":\"enemy/e6\"},"
+           "{\"is\":\"enemy_moves\",\"game\":\"mock\",\"kind\":6,\"moves\":[1,2,3,4,0,0,0],\"more\":[7,0,0,9,8,2],"
+           "\"named\":[{\"name\":\"leap\",\"clip\":[11,2,3,5]}],\"windows\":[1,4,6,0,0,0,0,0,0,0,0,0],\"touch\":[3,0,0,0],"
+           "\"bank\":\"sub0\"},"
            "{\"is\":\"enemy_start\",\"game\":\"mock\",\"kind\":5,\"name\":\"lying\",\"mask\":3,\"value\":1,\"move\":4,\"wake\":-1},"
            "{\"is\":\"enemy_start\",\"game\":\"mock\",\"kind\":5,\"name\":\"down\",\"mask\":3,\"value\":2,\"move\":5,\"wake\":6}]";
 }

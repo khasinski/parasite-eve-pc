@@ -5146,11 +5146,11 @@
     },
     {
       "path": "tests/pe_enemy_build_test.c",
-      "sha256": "07b72b86f4907f6f7046b1269f8ee208223faa2422eb1cc29d971b1ce4e1cf91"
+      "sha256": "91ad2882e8bacf64b5f17683a7c281de53f99c18ca22a4f98dc7833b1577342a"
     },
     {
       "path": "tests/pe_enemy_guess_test.c",
-      "sha256": "e3840d2356f5502a87dd425e27d22363686f0814c7949d424b6deb190d29fc84"
+      "sha256": "424beeccf6e51cc03971563f09dbf16456d3507fe5f3baad8b4ba435806acfe6"
     },
     {
       "path": "tests/pe_mod_re3_enemy_test.c",
@@ -5158,7 +5158,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_guess.c",
-      "sha256": "1a2de957fdafd0b147c6e77a5b89c5834f29569608621db98dad34d48982c3de"
+      "sha256": "7d5cc9914b44c765932c8f2e8235c3c8ff9411ce4a4cbe0870f557fc571add37"
     },
     {
       "path": "mods/import/core/pe_imp_guess.h",
