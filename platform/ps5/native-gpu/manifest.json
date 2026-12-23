@@ -3870,7 +3870,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "8bc2260ac4d53267bf1c6949923704a1e4477449ceb72661a87d979dd2d63b6b"
+      "sha256": "dc0570347902188ce04689f931eefdc360c0436cfcdeedb2c87815cad94dfd82"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -4642,7 +4642,7 @@
     },
     {
       "path": "src/main/item/swap.c",
-      "sha256": "7844744f9e328e52d15e410d1e5cff00241584853bc56bb151797b42474d0b8c"
+      "sha256": "964586d3f00210553796e5215a3f6bac12c97376ae485f8f39fc187e566e83e1"
     },
     {
       "path": "src/main/memcard/save_flow.c",
