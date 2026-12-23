@@ -43,6 +43,7 @@
 #include "pe_randomizer.h"
 #include "pe_rand_locks.h"
 #include "pe_rand_spots.h"
+#include "pe_rand_taken.h"
 #include "pe_rand_foes.h"
 
 #define MOD_ID "pe_randomizer"
@@ -891,6 +892,102 @@ static void pe_rand_run_text(char *out, unsigned size) {
              pe_rand_foes_supported() ? ", enemies" : s_foes_run.on ? ", enemies vanilla" : "");
 }
 
+/* The tracker: what this run has found, read from the game's own record of each spot (pe_rand_taken.h), so it needs
+ * nothing in the save and also works on runs begun before it. It never says where an unfound key is. */
+#define PE_RAND_TRACK_KEYS 17     /* the table's key spots */
+#define PE_RAND_TRACK_PLACES 12   /* its day and area pairs */
+static unsigned s_track_keys[PE_RAND_TRACK_KEYS];
+static struct { unsigned day, area; char label[40]; } s_track_places[PE_RAND_TRACK_PLACES];
+static unsigned s_track_key_count, s_track_place_count;
+
+static int pe_rand_track_ready(char *out, unsigned size) {
+    if (pe_save_loaded() && pe_rand_ready()) return 1;
+    snprintf(out, size, "-");
+    return 0;
+}
+
+/* The spot this run found key `k` in; -1: not found; -2: in the bag though its spot doesn't count as taken. */
+static int pe_rand_track_key(unsigned k) {
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n)
+        if (s_layout[n] == s_track_keys[k] && pe_rand_taken(g_ScriptVariableBank, n)) return (int)n;
+    return pe_rand_holds(s_track_keys[k]) ? -2 : -1;
+}
+
+static void pe_rand_track_key_text(char *out, unsigned size, unsigned k) {
+    char name[64];
+    int spot;
+    if (k >= s_track_key_count || !pe_rand_track_ready(out, size)) return;
+    spot = pe_rand_track_key(k);
+    if (spot >= 0) snprintf(out, size, "%s", pe_rand_spot_name(name, sizeof name, (unsigned)spot));
+    else snprintf(out, size, spot == -2 ? "Found" : "Not found");
+}
+
+static void pe_rand_track_place_text(char *out, unsigned size, unsigned p) {
+    unsigned taken = 0, all = 0;
+    if (p >= s_track_place_count || !pe_rand_track_ready(out, size)) return;
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+        if (g_pe_rand_spots[n].day != s_track_places[p].day || g_pe_rand_spots[n].area != s_track_places[p].area) continue;
+        ++all;
+        taken += pe_rand_taken(g_ScriptVariableBank, n) != 0;
+    }
+    snprintf(out, size, "%u of %u", taken, all);
+}
+
+static void pe_rand_track_keys_text(char *out, unsigned size) {
+    unsigned found = 0;
+    if (!pe_rand_track_ready(out, size)) return;
+    for (unsigned k = 0; k < s_track_key_count; ++k) found += pe_rand_track_key(k) != -1;
+    snprintf(out, size, "%u of %u", found, s_track_key_count);
+}
+
+static void pe_rand_track_spots_text(char *out, unsigned size) {
+    unsigned taken = 0;
+    if (!pe_rand_track_ready(out, size)) return;
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) taken += pe_rand_taken(g_ScriptVariableBank, n) != 0;
+    snprintf(out, size, "%u of %u", taken, (unsigned)PE_RAND_SPOTS);
+}
+
+/* an info row's text function gets no argument: one each */
+#define PE_RAND_TRACK_ROWS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11)
+#define PE_RAND_TRACK_KEY_ROWS(X) PE_RAND_TRACK_ROWS(X) X(12) X(13) X(14) X(15) X(16)
+#define PE_RAND_KEY_ROW(n) static void pe_rand_track_key_##n(char *out, unsigned size) { pe_rand_track_key_text(out, size, n); }
+#define PE_RAND_PLACE_ROW(n) static void pe_rand_track_place_##n(char *out, unsigned size) { pe_rand_track_place_text(out, size, n); }
+PE_RAND_TRACK_KEY_ROWS(PE_RAND_KEY_ROW)
+PE_RAND_TRACK_ROWS(PE_RAND_PLACE_ROW)
+#define PE_RAND_KEY_NAME(n) pe_rand_track_key_##n,
+#define PE_RAND_PLACE_NAME(n) pe_rand_track_place_##n,
+static const PeMenuText s_track_key_rows[PE_RAND_TRACK_KEYS] = {PE_RAND_TRACK_KEY_ROWS(PE_RAND_KEY_NAME)};
+static const PeMenuText s_track_place_rows[PE_RAND_TRACK_PLACES] = {PE_RAND_TRACK_ROWS(PE_RAND_PLACE_NAME)};
+
+/* Keys in item order, not the order they are first needed in; places in the story's. */
+static void pe_rand_track_register(void) {
+    s_track_key_count = s_track_place_count = 0;
+    for (unsigned item = 0; item <= 0xFF; ++item)
+        for (unsigned n = 0; n < PE_RAND_SPOTS; ++n)
+            if ((g_pe_rand_spots[n].flags & PE_RAND_KEY) && g_pe_rand_spots[n].vanilla == item && s_track_key_count < PE_RAND_TRACK_KEYS)
+                s_track_keys[s_track_key_count++] = item;
+    for (unsigned day = 0; day <= 6; ++day)
+        for (unsigned area = 0; area < PE_RAND_AREAS; ++area)
+            for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+                if (g_pe_rand_spots[n].day != day || g_pe_rand_spots[n].area != area) continue;
+                if (s_track_place_count == PE_RAND_TRACK_PLACES) break;
+                s_track_places[s_track_place_count].day = day;
+                s_track_places[s_track_place_count].area = area;
+                snprintf(s_track_places[s_track_place_count++].label, sizeof s_track_places->label, "Day %u, %s", day, pe_rand_area_name(area));
+                break;
+            }
+    pe_menu_page("Keys found", "The key items of the game being played, and where each one was.", 1);
+    pe_menu_register_info("Keys found", "Keys found", "Key items this run has found so far.", pe_rand_track_keys_text);
+    for (unsigned k = 0; k < s_track_key_count; ++k)
+        pe_menu_register_info("Keys found", pe_item_name(s_track_keys[k]),
+                              "Where this run had it, once found. The tracker never tells where an unfound key is.", s_track_key_rows[k]);
+    pe_menu_page("Places searched", "Chests, pickups and gifts taken in the game being played, by day and place.", 2);
+    pe_menu_register_info("Places searched", "All places", "Items taken from chests, pickups and people, of all in the game.", pe_rand_track_spots_text);
+    for (unsigned p = 0; p < s_track_place_count; ++p)
+        pe_menu_register_info("Places searched", s_track_places[p].label,
+                              "Items taken from chests, pickups and people here. A chest whose item was left in it doesn't count.", s_track_place_rows[p]);
+}
+
 static int pe_rand_init(void) {
     pe_menu_begin("Randomizer");
     pe_menu_top_page("Randomizer", "Shuffle items from a seed. Set before New Game.", 50);
@@ -907,6 +1004,7 @@ static int pe_rand_init(void) {
                             "Off: items only.", &s_foes_enabled, NULL);
     pe_menu_register_info(0, "This game", "The seed this game was started with. F1 changes only reach the next New Game.",
                           pe_rand_run_text);
+    pe_rand_track_register();
     pe_menu_begin(0);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_scene, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_doors, NULL, PE_PRIORITY_NORMAL, MOD_ID);

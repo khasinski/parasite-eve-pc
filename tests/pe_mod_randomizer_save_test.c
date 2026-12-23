@@ -49,7 +49,10 @@ int pe_save_loaded(void) { return 1; }
 int pe_in_battle(void) { return 0; }
 int pe_room_number(void) { return -1; }
 
+static struct { const char *label; void (*fn)(char *, unsigned); } s_info[64];   /* the tracker's rows */
+static unsigned s_info_count;
 void pe_menu_begin(const char *page) { (void)page; }
+int pe_menu_page(const char *sub, const char *description, int order) { (void)sub; (void)description; (void)order; return 0; }
 int pe_menu_top_page(const char *page, const char *description, int order) { (void)page; (void)description; (void)order; return 0; }
 int pe_menu_register_toggle(const char *sub, const char *label, const char *description, int *flag, PeMenuPerFrame per_frame) {
     (void)sub; (void)label; (void)description; (void)per_frame;
@@ -63,11 +66,18 @@ int pe_menu_register_action(const char *sub, const char *label, const char *desc
     (void)sub; (void)label; (void)description; (void)fn; return 0;
 }
 int pe_menu_register_info(const char *sub, const char *label, const char *description, void (*fn)(char *, unsigned)) {
-    (void)sub; (void)label; (void)description; (void)fn; return 0;
+    (void)description;
+    if (!sub) return 0;
+    assert(s_info_count < 64 && label && *label && fn);
+    s_info[s_info_count].label = label;
+    s_info[s_info_count++].fn = fn;
+    return 0;
 }
 
 /* ---- the game ---- */
 Pe1GameState g_GameState;
+u32 g_ScriptVariableBank[512];
+SaveRuntimeState g_SaveRuntimeState;
 s32 g_InvSlotLimit;
 int g_InvOverflowSlotCount;
 static ItemDataRecord s_item;
@@ -164,6 +174,65 @@ static void spoiler(void) {
 
 static struct { uint8_t bytes[560]; } s_other;
 static const PeSaveRecord s_other_record = {"pe_other.data", 1, &s_other, sizeof s_other, NULL, NULL, NULL, NULL, NULL};
+
+static const char *row(const char *label) {
+    static char text[128];
+    for (unsigned i = 0; i < s_info_count; ++i)
+        if (!strcmp(s_info[i].label, label)) { s_info[i].fn(text, sizeof text); return text; }
+    assert(!"no such row");
+    return "";
+}
+
+static void take(unsigned n) {
+    const PeRandTaken *t = &g_pe_rand_taken[n];
+    if (t->bit) g_ScriptVariableBank[t->var] |= t->value;
+    else if (g_ScriptVariableBank[t->var] < t->value) g_ScriptVariableBank[t->var] = t->value;
+}
+
+/* The tracker: every key and place has its row, an unfound key's place is never told, and a taken spot counts in its
+ * own place only. */
+static void tracker(void) {
+    char name[64], label[64];
+    unsigned keys = 0;
+    assert(sizeof g_pe_rand_taken / sizeof *g_pe_rand_taken == PE_RAND_SPOTS);
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+        keys += (g_pe_rand_spots[n].flags & PE_RAND_KEY) != 0;
+        snprintf(label, sizeof label, "Day %u, %s", (unsigned)g_pe_rand_spots[n].day, pe_rand_area_name(g_pe_rand_spots[n].area));
+        row(label);
+    }
+    assert(keys == s_track_key_count && s_info_count == s_track_key_count + s_track_place_count + 2);
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+    memset(g_AyaInventoryItems, 0, sizeof g_AyaInventoryItems);
+    new_game(641276);
+    assert(!strcmp(row("Keys found"), "0 of 17") && !strcmp(row("All places"), "0 of 196"));
+    assert(!strcmp(row("Day 2, Central Park"), "0 of 24"));
+    for (unsigned k = 0; k < s_track_key_count; ++k) {
+        const char *key = pe_item_name(s_track_keys[k]);
+        unsigned n = 0;
+        while (s_layout[n] != s_track_keys[k]) assert(++n < PE_RAND_SPOTS);
+        memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+        assert(!strcmp(row(key), "Not found"));
+        take(n);
+        assert(!strcmp(row(key), pe_rand_spot_name(name, sizeof name, n)));
+        snprintf(label, sizeof label, "Day %u, %s", (unsigned)g_pe_rand_spots[n].day, pe_rand_area_name(g_pe_rand_spots[n].area));
+        assert(!strncmp(row(label), "1 of ", 5));
+    }
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+    g_AyaInventoryItems[0] = (s16)s_track_keys[0];   /* in the bag some other way */
+    assert(!strcmp(row(pe_item_name(s_track_keys[0])), "Found") && !strcmp(row("Keys found"), "1 of 17"));
+    g_AyaInventoryItems[0] = 0;
+    {   /* a chest Aya swapped into: closed again, but its own item is taken */
+        unsigned n = 0;
+        while (!g_pe_rand_taken[n].left) ++n;
+        assert(g_pe_rand_spots[n].kind == PE_RAND_CHEST && !strcmp(row("All places"), "0 of 196"));
+        g_ScriptVariableBank[g_pe_rand_taken[n].left] = 5;
+        assert(!strcmp(row("All places"), "1 of 196"));
+        g_ScriptVariableBank[g_pe_rand_taken[n].left] = 0;
+    }
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) take(n);
+    assert(!strcmp(row("Keys found"), "17 of 17") && !strcmp(row("All places"), "196 of 196") && !strcmp(row("Day 2, Central Park"), "24 of 24"));
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+}
 
 int main(void) {
     static uint8_t card[0x2000], old[0x2000], bare[0x2000], again[0x2000];
@@ -268,8 +337,10 @@ int main(void) {
 
     /* A game that isn't randomized holds none of it. */
     spoiler();
+    tracker();
     s_enabled = 0;
     new_game(5);
+    assert(!strcmp(row("Keys found"), "-") && !strcmp(row("Day 2, Central Park"), "-"));
     save(again);
     assert(!has(again, "pe_randomizer.run") && !has(again, "pe_randomizer.items") && !has(again, "pe_randomizer.plan"));
 

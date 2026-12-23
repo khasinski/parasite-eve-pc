@@ -84,6 +84,15 @@ typedef struct PeRandLock {
     uint32_t bit;
 } PeRandLock;
 
+/* How the game itself remembers that a spot was taken (pe_rand_taken.h, generated, by spot): `value` is a bit of
+ * script variable `var` (bit 1), or the least value the variable then has (bit 0). `left` (chests, else 0): the variable holding an item
+ * swapped into the chest; the chest's own is gone then, whatever its opened bit says. */
+typedef struct PeRandTaken {
+    uint8_t var, bit;
+    uint32_t value;
+    uint16_t left;
+} PeRandTaken;
+
 /* Weapons (0x3F-0x94) and armor (0x95-0xC7): one of these lands in a chest of its own story day, the day before
  * or the day after, so the strength of what the player finds follows the story (PE_RAND_GEAR_DAYS). A pickup or
  * gift holding one keeps it or gives it up to a chest, as before. Changing this changes layouts: raise

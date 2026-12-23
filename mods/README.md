@@ -1393,6 +1393,14 @@ from a table before `PE_RAND_SPOTS_SINCE` (spots renumbered) or from a newer bui
 spoiler) beside the preferences: where each key item is now, Hard's ways back, then every changed spot by day and
 place ("Day 2, Central Park, chest 3", with the room and spot number for bug reports).
 
+The tracker (F1 > Randomizer > Keys found, Places searched) shows the game being played: each key and where this
+run had it, once found (never where an unfound one is), and how many of each day and place's spots are taken. It
+keeps nothing of its own: `pe_rand_taken.h` (written by `tools/takentable.py`) has, by spot, the script variable
+the game itself remembers it by, so it also works on runs begun in an older version. A chest whose item was left in
+it on a full bag isn't taken; one Aya swapped an item into is. ctests `mod-randomizer-gives` and `mod-randomizer-bag`
+hold every entry to the real rooms (not taken before its give, taken after it), `mod-randomizer-save` the rows. It
+doesn't say which spots can be reached now, or were left behind for good.
+
 F1 > Randomizer > Randomize enemies (off by default), set before New Game: the same seed also
 shuffles enemies. Each of 259 enemy slots (`pe_rand_foes.h`, written by `tools/enemyai.py --table`)
 takes another enemy's model, animations and script, so its moves, from any day; the slot keeps its own
