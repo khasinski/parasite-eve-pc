@@ -142,7 +142,7 @@ static PeImpImageSet *pictures_in(In *i) {
     return NULL;
 }
 #if PE_IMPORT_WORLD
-enum { RECORDS = PE_IMP_ROOMLOGIC | PE_IMP_DOORSCENE | PE_IMP_ITEMTABLE | PE_IMP_PICTURES };
+enum { ROOM_RECORDS = PE_IMP_ROOMLOGIC | PE_IMP_DOORSCENE | PE_IMP_ITEMTABLE | PE_IMP_PICTURES };
 static PeImpRoomLogic *records_in(In *i) {
     if (i->n < 16 || i->n - 16 > PE_IMP_ROOMLOGIC_MAX) return NULL;
     PeImpRoomLogic *l = malloc(sizeof *l + i->n - 16 + 4);
@@ -182,6 +182,15 @@ static int32_t offer_emit(wasm_exec_env_t e, uint32_t type, const char *id, cons
     void *obj = item_in(type, &in);
     return obj ? pe_imp_emit(c->sink, type, id, name, obj) : -1;
 }
+/* Interface 1.1: bytes the add-on's own code reads, stored and handed back as they are (pe_imp.h, Record) */
+static int32_t offer_record(wasm_exec_env_t e, const char *id, const char *name, const char *schema, uint32_t version,
+                            const uint8_t *data, uint32_t size) {
+    Call *c = call_of(e);
+    if (!c->sink || !(c->types & PE_IMP_RECORD) || !pe_imp_record_schema_ok(schema)) return -1;
+    if (!size && pe_imp_sink_indexing(c->sink)) return pe_imp_emit(c->sink, PE_IMP_RECORD, id, name, NULL);
+    PeImpRecord *r = pe_imp_record_new(schema, version, data, size);
+    return r ? pe_imp_emit(c->sink, PE_IMP_RECORD, id, name, r) : -1;
+}
 static int32_t offer_alias(wasm_exec_env_t e, const char *id, const char *name) {
     Call *c = call_of(e);
     return c->sink ? pe_imp_emit_alias(c->sink, id, name) : -1;
@@ -213,6 +222,7 @@ static int32_t offer_read(wasm_exec_env_t e, int32_t i, uint8_t *out, uint32_t s
 }
 static NativeSymbol k_offered[] = {
     {"emit", (void *)offer_emit, "(i$$*~)i", NULL},  {"emit_alias", (void *)offer_alias, "($$)i", NULL},
+    {"emit_record", (void *)offer_record, "($$$i*~)i", NULL},
     {"indexing", (void *)offer_indexing, "()i", NULL},
     {"disc_files", (void *)offer_files, "()i", NULL}, {"disc_name", (void *)offer_name, "(i*~)i", NULL},
     {"disc_size", (void *)offer_size, "(i)i", NULL},  {"disc_read", (void *)offer_read, "(i*~)i", NULL},
@@ -380,12 +390,12 @@ static int read_movie(const uint8_t *str, uint32_t size, const uint8_t *xa, uint
 }
 #endif
 static int add_reader(Addon *a, const PjNode *r) {
-    const uint32_t models = PE_IMP_MODEL | PE_IMP_ANIMATION, makes = (uint32_t)num(r, "produces", 0);
+    const uint32_t always = PE_IMP_MODEL | PE_IMP_ANIMATION | PE_IMP_RECORD, makes = (uint32_t)num(r, "produces", 0);
     const int movie = makes == PE_IMP_MOVIE;
 #if PE_IMPORT_WORLD
-    if (!movie && (makes & ~(models | PE_IMP_SOUND | PE_IMP_SONG | PE_IMP_IMAGESET | RECORDS))) return -1;
+    if (!movie && (makes & ~(always | PE_IMP_SOUND | PE_IMP_SONG | PE_IMP_IMAGESET | ROOM_RECORDS))) return -1;
 #else
-    if (makes & ~models) return 0;                             /* rooms, sounds and movies: not in this build */
+    if (makes & ~always) return 0;                             /* rooms, sounds and movies: not in this build */
 #endif
     if (s_readers == READERS_MAX) return -1;
     const int slot = s_readers, pair = num(r, "pair", 0) != 0;
@@ -468,6 +478,50 @@ static int same(const PjNode *a, const PjNode *b) {
     return b && !strcmp(str_or(b, "is"), "enemy_start") && !strcmp(str_or(a, "game"), str_or(b, "game")) && num(a, "kind", -1) == num(b, "kind", -2);
 }
 static int move_ok(int m) { return m >= -2 && m < PE_IMP_ANIM_MOVES_MAX; }
+/* A clip's or a bank's name: it becomes part of a file name or an ID, so 1 to 23 of a-z, 0-9 and _ only. */
+static int part_ok(const char *s) {
+    const size_t len = s ? strspn(s, "abcdefghijklmnopqrstuvwxyz0123456789_") : 0;
+    return len && len < 24 && !s[len];
+}
+
+/* The rest of an "enemy_moves" row, each optional (a missing one is none): "more" the further attacks, the
+ * flinches from behind and a second from the front, and the idle move + 1; "named" up to six clips by name and
+ * [move, use, from, to]; "bank" the moves' animation; "windows" [move, from, to] per attack; "touch" the
+ * attacks that land on touch. None of these is ever guessed, so no -1 or -2: 0 is none. */
+static int more_hints(const PjNode *r, PeImpEnemyMoveHints *h) {
+    int m[3 * PE_IMP_ENEMY_ATTACKS];
+    const PjNode *more = pj_get(r, "more"), *named = pj_get(r, "named"), *windows = pj_get(r, "windows"), *touch = pj_get(r, "touch");
+    if (more) {
+        if (nums(more, m, 6)) return -1;
+        for (int i = 0; i < 6; i++) if (m[i] < 0 || m[i] >= PE_IMP_ANIM_MOVES_MAX + (i == 5)) return -1;
+        h->more_attacks[0] = m[0], h->more_attacks[1] = m[1], h->more_attacks[2] = m[2];
+        h->hurt_back = m[3], h->hurt_alt = m[4], h->idle_move_plus_one = (unsigned)m[5];
+    }
+    if (named) {
+        if (named->kind != PJ_ARRAY || named->count > PE_IMP_ENEMY_NAMED) return -1;
+        int i = 0;
+        for (const PjNode *e = named->child; e; e = e->next, i++) {
+            const char *name = str(e, "name");
+            if (!part_ok(name) || nums(pj_get(e, "clip"), m, 4) || m[0] < 1 || m[0] >= PE_IMP_ANIM_MOVES_MAX ||
+                m[1] < PE_IMP_CLIP_UNSAID || m[1] > PE_IMP_CLIP_DEATH || m[2] < 0) return -1;
+            h->named[i].name = name, h->named[i].move = m[0], h->named[i].use = m[1], h->named[i].from = m[2], h->named[i].to = m[3];
+        }
+    }
+    if (pj_get(r, "bank") && !part_ok(h->bank = str(r, "bank"))) return -1;
+    if (windows) {
+        if (nums(windows, m, 3 * PE_IMP_ENEMY_ATTACKS)) return -1;
+        for (int i = 0; i < PE_IMP_ENEMY_ATTACKS; i++) {
+            const int *w = m + 3 * i;
+            if (w[0] < 0 || w[0] >= PE_IMP_ANIM_MOVES_MAX || w[1] < 0 || w[2] < w[1]) return -1;
+            h->hit_window[i].move = w[0], h->hit_window[i].from = w[1], h->hit_window[i].to = w[2];
+        }
+    }
+    if (touch) {
+        if (nums(touch, h->touch, PE_IMP_ENEMY_ATTACKS)) return -1;
+        for (int i = 0; i < PE_IMP_ENEMY_ATTACKS; i++) if (h->touch[i] < 0 || h->touch[i] >= PE_IMP_ANIM_MOVES_MAX) return -1;
+    }
+    return 0;
+}
 
 static int add_row(Addon *a, const PjNode **at, PeImpEnemyProfile **enemy) {
     const PjNode *r = *at;
@@ -520,7 +574,9 @@ static int add_row(Addon *a, const PjNode **at, PeImpEnemyProfile **enemy) {
     if (!strcmp(is, "enemy_body")) return pe_imp_set_enemy_body(game, kind, (PeImpEnemyBody)num(r, "body", -1));
     if (!strcmp(is, "enemy_moves")) {
         if (nums(pj_get(r, "moves"), v, 7) || !move_ok(v[0]) || !move_ok(v[1]) || !move_ok(v[2]) || !move_ok(v[3]) || v[4] < 0) return -1;
-        return pe_imp_set_enemy_move_hints(game, kind, (PeImpEnemyMoveHints){v[0], v[1], v[2], v[3], (unsigned)v[4], v[5], v[6]});
+        PeImpEnemyMoveHints h = {v[0], v[1], v[2], v[3], (unsigned)v[4], v[5], v[6]};
+        if (more_hints(r, &h)) return -1;
+        return pe_imp_set_enemy_move_hints(game, kind, h);
     }
     if (!strcmp(is, "enemy_start")) {                /* one creature's poses follow one another */
         int count = 1;

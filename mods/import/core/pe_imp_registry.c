@@ -30,6 +30,7 @@ const char *pe_imp_type_name(uint32_t type) {
     case PE_IMP_ITEMTABLE: return "ItemTable";
     case PE_IMP_MOVIE: return "Movie";
     case PE_IMP_PICTURES: return "Pictures";
+    case PE_IMP_RECORD: return "Record";
     default: return "?";
     }
 }
@@ -444,6 +445,13 @@ int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveH
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id) {
     const int i = enemy_asset_kind(asset_id);
     return i < 0 ? (PeImpEnemyMoveHints){.attack = -1, .hurt = -1, .walk = -1, .die = -1} : s_kind[i].moves;
+}
+
+int pe_imp_enemy_moves_id(const char *asset_id, char *out, size_t size) {
+    if (!asset_id || !out || !size) return -1;
+    const PeImpEnemyMoveHints hints = pe_imp_enemy_move_hints(asset_id);
+    const int written = snprintf(out, size, "%s/%s", asset_id, hints.bank ? hints.bank : "moves");
+    return written < 0 || (size_t)written >= size ? -1 : 0;
 }
 
 int pe_imp_set_enemy_body(const char *game, unsigned kind, PeImpEnemyBody body) {

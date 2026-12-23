@@ -164,6 +164,32 @@ static void test_made_up(void) {
         assert(move_of(&custom.p, "idle") == M_IDLE && move_of(&custom.p, "attack") == M_MARKED);
     }
 
+    {   /* the source's further attacks, side flinch, named clips and moves bank: never guessed */
+        PeImpEnemyMoveHints more = hints;
+        more.more_attacks[0] = M_MARKED;
+        more.hurt_back = M_HURT;
+        more.named[0].name = "leap", more.named[0].move = M_MARKED, more.named[0].use = PE_IMP_CLIP_TRAVEL;
+        more.named[1].name = "empty", more.named[1].move = M_EMPTY;        /* no frames: left out */
+        more.named[2].name = "idle", more.named[2].move = M_MARKED;        /* a name in use: left out */
+        more.idle_move_plus_one = M_IDLE + 1;
+        more.bank = "moves2";
+        PeImpEnemyGuess named;
+        assert(!pe_imp_enemy_guess_body(&m, &a, NULL, NULL, 0, 190, PE_IMP_ENEMY_UPRIGHT, more, &named, why, sizeof why));
+        assert(move_of(&named.p, "attack") == M_ATTACK && move_of(&named.p, "attack2") == M_MARKED);
+        assert(move_of(&named.p, "hurt_back") == M_HURT && move_of(&named.p, "leap") == M_MARKED);
+        assert(move_of(&named.p, "empty") < 0 && move_of(&named.p, "idle") == M_IDLE && move_of(&named.p, "hurt_alt") < 0);
+        int idles = 0;
+        for (int i = 0; i < PE_IMP_ENEMY_ANIMS && named.p.anim[i].name; i++) idles += !strcmp(named.p.anim[i].name, "idle");
+        assert(idles == 1);
+        assert(named.p.attack[1].anim && !strcmp(named.p.attack[1].anim, "attack2"));   /* hurt_back isn't an attack */
+        char moves[96];
+        assert(!pe_imp_set_enemy_move_hints("test", 1, more));
+        assert(!pe_imp_enemy_moves_id("test:enemy/made-up", moves, sizeof moves) && !strcmp(moves, "test:enemy/made-up/moves2"));
+        assert(!pe_imp_set_enemy_move_hints("test", 1, no_hints));
+        assert(!pe_imp_enemy_moves_id("test:enemy/made-up", moves, sizeof moves) && !strcmp(moves, "test:enemy/made-up/moves"));
+        assert(pe_imp_enemy_moves_id("test:enemy/made-up", moves, 8) == -1);
+    }
+
     {   /* the game's own strength, where it gave one, over the height rule; a variant takes its base's */
         PeImpEnemyGuess known = g;
         assert(!pe_imp_enemy_known_strength("test:enemy/made-up", &known.p));    /* none registered: kept */
