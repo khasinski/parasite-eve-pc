@@ -10,6 +10,7 @@
 - Added options to skip the intro and start at the title screen, and to keep the Android Settings button hidden while a controller is in use. The mouse cursor hides while you play with a controller.
 - HD movies are read ahead on a separate thread. HD backgrounds shimmer less when the camera scrolls.
 - Android: the game starts on phones whose graphics chip lacks optional Vulkan features.
+- Import add-ons: a `.pemod` file in the `mods` folder brings readers for more games to F1 > Import.
 - Added the missing storeroom sparkles.
 - Safer room, texture and table loading from the disc.
 

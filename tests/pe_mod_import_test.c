@@ -257,6 +257,48 @@ static void test_shared_file(void) {
     }
 }
 
+/* Records (pe_imp.h): indexed on the scan, decoded again from the disc by ID, handed back byte for byte.
+ * Their layout is the writer's: a lookup that names another schema is refused. */
+static int read_record(const uint8_t *d, uint32_t size, const char *path, PeImpSink *sink, char *why, size_t n) {
+    (void)path, (void)why, (void)n;
+    PeImpRecord *r = pe_imp_record_new("test.room", 2, d, size);
+    return r ? pe_imp_emit(sink, PE_IMP_RECORD, "room/r100", "Room 100", r) : -1;
+}
+static void test_records(void) {
+    static PeImpReader rd = {.read = read_record, .format = "rooms"};
+    const char *image = "pe-import-test/discs/records.iso", *store = "pe-import-test/record-store";
+    static const uint8_t bytes[] = "a room as its game keeps it";
+    char why[200] = "";
+    size_t size;
+    CHECK(pe_imp_record_schema_ok("re2.room-3_x") && !pe_imp_record_schema_ok("Re2") && !pe_imp_record_schema_ok("2re") &&
+          !pe_imp_record_schema_ok("") && !pe_imp_record_schema_ok("a/b") && !pe_imp_record_schema_ok("abcdefghijklmnopqrstuvwxyz012345"));
+    CHECK(!pe_imp_record_new("test.room", 1, bytes, PE_IMP_RECORD_MAX + 1) && !pe_imp_record_new("Test", 1, bytes, 1));
+    uint8_t *iso = make_iso(bytes, sizeof bytes, &size);
+    CHECK(!pe_imp_mkdirs("pe-import-test/discs"));
+    write_file(image, iso, size);
+    free(iso);
+    remove("pe-import-test/record-store/re2/catalog.json");
+    remove("pe-import-test/record-store/re2/sources.json");
+    remove("pe-import-test/record-store/re2/discs.json");
+    rd.api = (PeImpApi){PE_IMP_API_VERSION, sizeof(PeImpReader)};
+    rd.game = "re2", rd.platform = "ps1", rd.version = 1, rd.produces = PE_IMP_RECORD, rd.match = "PL?/PLD/PL??.PLD", rd.tags = "room";
+    pe_imp_registry_reset();
+    CHECK(!pe_imp_add_reader(&rd));
+    PeImpScan sc;
+    CHECK(!pe_imp_scan(store, image, "re2", &sc) && !sc.refused && sc.items == 1);
+    PeImpAsset *a = NULL;
+    CHECK(pe_imp_catalog_assets(store, "re2", &a) == 1 && !strcmp(a[0].id, "re2:room/r100") && !strcmp(a[0].type, "Record"));
+    free(a);
+    PeImpRecord *r = NULL;
+    CHECK(!pe_imp_catalog_record(store, "re2:room/r100", "test.room", &r, why, sizeof why) && r);
+    CHECK(r && !strcmp(r->schema, "test.room") && r->version == 2 && r->size == sizeof bytes && !memcmp(r->bytes, bytes, sizeof bytes));
+    free(r);
+    CHECK(pe_imp_catalog_record(store, "re2:room/r100", "test.door", &r, why, sizeof why) && !r && strstr(why, "test.room"));
+    CHECK(!pe_imp_catalog_record(store, "re2:room/r100", NULL, &r, why, sizeof why) && r);
+    free(r);
+    pe_imp_catalog_release();
+}
+
 static void test_sound(void) {
     W iso = {0};
     uint8_t header[3232] = {0}, vb[16] = {0};
@@ -642,6 +684,7 @@ int main(void) {
     test_disc_backed();
     test_sound();
     test_shared_file();
+    test_records();
     test_to_yxz();
     test_real_disc();
     test_music_disc();

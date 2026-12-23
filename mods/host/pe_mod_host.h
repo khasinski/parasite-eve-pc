@@ -16,5 +16,8 @@ int pe_mod_master_requested(void);
 void pe_mod_master_toggle_next_launch(void);
 int pe_mod_request_assists_only(void);
 void pe_panel_install(void);
+/* The built-in mods, then the native plugins' (pe_plugin.h) when the player allows them: the list the
+ * host starts. Once, before any mod's init. */
+const PeMod *const *pe_plugins_mods(const PeMod *const *builtin);
 
 #endif
