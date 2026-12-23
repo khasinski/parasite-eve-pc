@@ -66,7 +66,7 @@
 #include "pe1/render_packets.h"
 
 #define MOD_ID "pe_enemy_import"
-#define PE_FOES_MAX 3
+#define PE_FOES_MAX 7
 _Static_assert(PE_FOES_MAX <= sizeof g_BattleEnemySlots / sizeof *g_BattleEnemySlots, "Imported foes must fit native enemy slots");
 _Static_assert(PE_FOES_MAX <= BATTLE_TARGET_CAPACITY, "All imported foes must fit the native target list");
 _Static_assert(PE_FOES_MAX == PE_ENEMY_BATTLE_FOES, "enemy_battle tells mods how many foes fit");
@@ -1366,6 +1366,26 @@ static int bt_add(const char *pack, int slot, int placed, double dx, double dz, 
     return s_count++;
 }
 
+static int bt_add_clip(int n, const char *asset, unsigned move, const char *name) {
+    char store[1100], why[200] = "";
+    PeImpAnimation moves;
+    if (s.active || s_here_phase >= 0 || !s_mod_roster || n < 0 || n >= s_count || !asset || !*asset || !name ||
+        !*name || strlen(name) >= sizeof s_roster[n]->pack.anim[0].name) return -1;
+    PeEnemyPack *pack = &s_roster[n]->pack;
+    int anim = pe_enemy_pack_anim(pack, name);
+    if (anim >= 0) return anim;                /* (a pack two of the roster share: added once) */
+    if (pe_mod_path(store, sizeof store, "import/store") ||
+        pe_imp_catalog_animation(store, asset, &moves, why, sizeof why)) {
+        pe_mod_log(MOD_ID, "battle: no clip %s for %s: %s", asset, pack->name, why[0] ? why : "no import store");
+        return -1;
+    }
+    anim = pe_enemy_add_clip(pack, &moves, move, name, why, sizeof why);
+    pe_imp_animation_free(&moves);
+    if (anim < 0) pe_mod_log(MOD_ID, "battle: clip %u of %s refused for %s: %s", move, asset, pack->name, why);
+    else pe_mod_log(MOD_ID, "battle: %s gets clip \"%s\" (%s move %u)", pack->name, name, asset, move);
+    return anim;
+}
+
 static int bt_set_pace(int slot, double speed) {
     if ((unsigned)slot >= PE_ENEMY_BATTLE_SLOTS || !(speed >= 0) || speed > 1e6) return -1;
     s_slot_speed[slot] = speed;
@@ -1457,7 +1477,7 @@ static int bt_foes(PeEnemyBattleFoe *out, int max) {
         o->slot = f->slot;
         o->x = core ? f->actor->pos_x / 65536.0 : 0;
         o->z = core ? f->actor->pos_z / 65536.0 : 0;
-        o->alive = pe_foe_slot_free(f) ? 0 : f->dead || (core && core->hpAlive <= 0) ? -2 : core ? 1 : -1;
+        o->alive = f->left ? -1 : pe_foe_slot_free(f) ? 0 : f->dead || (core && core->hpAlive <= 0) ? -2 : core ? 1 : -1;
         o->winding_up = f->attack && !f->blow_done;
     }
     return n;
@@ -1521,7 +1541,7 @@ static unsigned bt_defeated(void) { return s.defeated; }
 
 static const PeEnemyBattleApi k_battle = {
     sizeof k_battle, bt_begin_roster, bt_add, bt_set_pace, bt_start_here, bt_here_step, bt_active, bt_join,
-    bt_foes, bt_set_stats, bt_order_targets, bt_chosen_target, bt_defeated,
+    bt_foes, bt_set_stats, bt_order_targets, bt_chosen_target, bt_defeated, bt_add_clip,
 };
 
 void pe_enemy_battle_init(void) {

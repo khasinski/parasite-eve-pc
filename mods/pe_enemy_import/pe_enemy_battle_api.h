@@ -8,8 +8,9 @@
  *
  *   - Before the battle: begin_roster, then add each enemy: its pack, a number of the mod's own for it
  *     (`slot`: its room's enemy slot, 0..31, or -1), and where it starts beside Aya. The room's own
- *     battle then has these enemies in it (the room's own enemies sent away, unless kept). Or with no
- *     room battle at all: start_here, then here_step each field frame until the battle is on.
+ *     battle then has these enemies in it (the room's own enemies sent away, unless kept). add_clip
+ *     gives one a clip of the mod's choosing (a move it was busy at in its room). Or with no room
+ *     battle at all: start_here, then here_step each field frame until the battle is on.
  *   - During it: join brings one more in; foes lists them with their slots, places, and whether they
  *     stand or are beaten; set_stats sets one's HP and EXP; order_targets puts the game's target list
  *     in the mod's order; chosen_target is where the player's pick is. After it, defeated says which
@@ -23,14 +24,15 @@
 
 #define PE_ENEMY_BATTLE "enemy_battle"
 #define PE_ENEMY_BATTLE_VERSION 1
-#define PE_ENEMY_BATTLE_FOES 3        /* imported enemies in one battle at once */
+#define PE_ENEMY_BATTLE_FOES 7        /* imported enemies in one battle at once (the game's 7 enemy places) */
 #define PE_ENEMY_BATTLE_SLOTS 32      /* slot numbers 0..31 */
 
 typedef struct PeEnemyBattleFoe {
     int foe;                      /* its number (enemy_control's) */
     int slot;                     /* the mod's slot for it, -1: none */
     double x, z;
-    int alive;                    /* 1 standing, 0 beaten (its death under way or over), -1 gone unbeaten */
+    int alive;                    /* 1 standing; -2 beaten, its death under way; 0 beaten and gone (its foe
+                                   * number may go to a joiner); -1 gone unbeaten (enemy_control's leave) */
     int winding_up;               /* PE's own rules: an attack started that hasn't landed yet */
 } PeEnemyBattleFoe;
 
@@ -73,6 +75,13 @@ typedef struct PeEnemyBattleApi {
     /* ---- after it ---- */
     /* Bit n set: roster enemy n was beaten in the last battle. */
     unsigned (*defeated)(void);
+    /* ---- before a battle, again ---- */
+    /* Roster enemy n's pack gets one more clip, `name`: move `move` of the animation asset `asset` in the
+     * import store (as "re2:enemy/em10/moves"), played where the enemy stands (no travel, no sounds),
+     * for its controller to play (pe_enemy_pack_anim). A pack two of the roster share gets it once.
+     * The clip goes with the pack after the battle. Its anim index, or -1 (no such roster enemy or
+     * asset, another skeleton, a full pack, a battle on). */
+    int (*add_clip)(int n, const char *asset, unsigned move, const char *name);
 } PeEnemyBattleApi;
 
 #endif
