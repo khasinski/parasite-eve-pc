@@ -121,7 +121,8 @@ model, texture, moves and fight behaviour: it walks up to Aya, attacks when its 
 flinches when shot and falls when beaten, giving its own EXP. **How many** adds 1 to 3 of it.
 **Room's enemies** chooses whether the room's own foes **Fight too** or are **Sent away**.
 **Imported status** shows how the last one did. Packs are built on your own PC from your own game
-files and are for your own use only.
+files and are for your own use only. A mod can give an imported enemy the fight it had in its own
+game (`enemy_control`, see `MOD_API.md`).
 
 To make one in the game: turn on **Enemy import**, add your Resident Evil 3 PC folder (the one with
 `rofs1.dat`) under **F1 → Import**, and Nemesis is built by himself, with his own moves and sounds.

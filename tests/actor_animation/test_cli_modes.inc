@@ -55,6 +55,8 @@
     if(argc==2 && !strcmp(argv[1],"--generic-hooks"))return native_generic_hooks();
     if(argc==2 && !strcmp(argv[1],"--imported-saves"))return native_imported_saves();
     if(argc==2 && !strcmp(argv[1],"--pe1-kit"))return native_pe1_kit();
+    if(argc==2 && !strcmp(argv[1],"--enemy-control"))return native_enemy_control();
+    if(argc==2 && !strcmp(argv[1],"--enemy-battle"))return native_enemy_battle();
     if(argc==2 && !strcmp(argv[1],"--all-room-loads"))return original_all_room_loads();
     if(argc==2 && !strcmp(argv[1],"--widescreen-rooms"))return original_widescreen_rooms();
     if(argc==2 && !strcmp(argv[1],"--actor-distance")){
