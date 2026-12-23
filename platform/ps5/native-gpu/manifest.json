@@ -2478,7 +2478,7 @@
     },
     {
       "path": "include/pe1/akao/spu_voice.h",
-      "sha256": "3d6ac4ac9e5baddda1dc363ecb2e82711227a51742a0688c54edac9f047b37f5"
+      "sha256": "4a47f618305294406eca2de4cbe7b932e4bf4b1e41c6c88a7f24f46321371f9c"
     },
     {
       "path": "include/pe1/akao/stream.h",
@@ -3022,7 +3022,7 @@
     },
     {
       "path": "include/pe1/inventory_queries.h",
-      "sha256": "49b0293e805df9e15122dfdfcb17de9b72804b20a0e2bbc9081142cf5dbf3a6e"
+      "sha256": "65c2a554d5dfd4303de547fabdf44d518796fb6f6e50a3366bfa1178fd5c914e"
     },
     {
       "path": "include/pe1/inventory_runtime_types.h",
@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "2481f6e34e41d0f1089c4e847115b0336b689522ea077cd33be55c9b45b1ca4c"
+      "sha256": "cf427ee9022766820bd0aed9233a27cf048b363192eca139c6801e7fda8cdbd5"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4090,11 +4090,19 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "8b15090120beebc3e2a52a16bb3dddb2676c8a1c96fcd31d4cb456c03f97206a"
+      "sha256": "2495b4ef1e1076f1144d95b3ff71f193c1608b08fd7f1a65f589e7f52641b3bb"
     },
     {
       "path": "mods/host/pe_mod_host.h",
       "sha256": "e41e1aa5539674b52de4baa5ab3b407aa01f7387a27ef63ae8a3177ca94c500b"
+    },
+    {
+      "path": "mods/host/pe_kit_pe1.c",
+      "sha256": "772f7378bf0f886b7ef3ae92e318435a81ee80be18d716594f68edc4da968b0a"
+    },
+    {
+      "path": "mods/host/pe_kit_pe1.h",
+      "sha256": "97602507ebef487948e299892d37a04eab4dcb7d9758ce63a31cc658dd5e86cb"
     },
     {
       "path": "mods/host/pe_mod_menu.c",
@@ -4634,7 +4642,7 @@
     },
     {
       "path": "src/main/item/active_list.c",
-      "sha256": "9602f6694fba676135c17298edd6bead147d5f03b7210e0c3021484309c3d4c7"
+      "sha256": "c6b564b860b1bb8ecc74d503a431873ebdb6bf4a6e09e822435db1e7752c1780"
     },
     {
       "path": "src/main/item/armor_capacity.c",
@@ -4886,7 +4894,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "9ac001615209dab1731281de79dcbf6f7828131b60b9ad88bde8f9c55863b5d8"
+      "sha256": "ba9d08272b6987f25a36f84c9fb7919f537d6da53e09b56867640ee9cbacc7c2"
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
