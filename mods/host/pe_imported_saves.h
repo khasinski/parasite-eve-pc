@@ -36,7 +36,7 @@ typedef struct PeImportedSave {
 typedef struct PeImportedSaveProvider {
     const char *game;    /* a short id, a-z 0-9 _: one provider for each */
     /* 1 and `out` (zeroed first) if the card file at `path` (its 8 KB block) is one of the game's saves,
-     * else 0. Read the game's section with pe_extension_peek(path, block, ...). Must not change any state. */
+     * else 0. Read the game's section with peek (below; pe_extension_peek). Must not change any state. */
     int (*describe)(const char *path, const unsigned char *block, PeImportedSave *out);
 } PeImportedSaveProvider;
 
@@ -57,6 +57,11 @@ typedef struct PeImportedSavesApi {
     /* On: the open imported dialog's own boxes (cards, files, help line) aren't shown, questions and
      * errors still are. Off again each time a dialog opens. */
     void (*set_art)(int on);
+    /* pe_extension_peek, for a provider built outside the repository: a card save's companion section,
+     * read without loading it. 1 and the section in `out` (its layout version and size), 0 if the save
+     * has none, -1 if it can't be read, is too large or needs a newer reader than `reader`. */
+    int (*peek)(const char *path, const unsigned char *block, const char *key, unsigned reader, unsigned *version,
+                void *out, unsigned capacity, unsigned *size);
 } PeImportedSavesApi;
 
 /* The PE1 host publishes it at start. */

@@ -102,7 +102,7 @@ static const PeImportedSave *slot(unsigned port, int index, const char **game) {
 
 static const PeImportedSavesApi s_api = {
     sizeof(PeImportedSavesApi), add_provider, select_game, open_save, open_load, slot,
-    Menu_GetImportedCardView, Menu_SetImportedCardArt,
+    Menu_GetImportedCardView, Menu_SetImportedCardArt, pe_extension_peek,
 };
 
 void pe_imported_saves_install(void) {
