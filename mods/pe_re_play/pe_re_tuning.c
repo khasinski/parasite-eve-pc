@@ -52,13 +52,34 @@ const PeReCombatTuning *pe_re_tuning_active(const char *game) {
     return pe_re_tuning_for(game, s_preset);
 }
 
-void pe_re_tuning_enemy_stats(const PeReCombatTuning *t, unsigned stage, int boss,
-                              int base_hp, int base_exp, int *out_hp, int *out_exp) {
+float pe_re_tuning_expected_level(const PeReCombatTuning *t, unsigned stage) {
     const unsigned st = stage < PE_RE_TUNING_STAGES ? stage : PE_RE_TUNING_STAGES - 1;
-    const float h_mul = t ? (boss ? t->boss_hp_scale[st] : t->hp_scale[st]) : 1.0f;
+    if (!t || !t->band_step_pct || !t->expected_level[st]) return 0.0f;
+    const float start = st && t->expected_level[st - 1] ? (float)t->expected_level[st - 1] : 1.0f;
+    return (start + (float)t->expected_level[st]) * 0.5f;
+}
+
+float pe_re_tuning_band_scale(const PeReCombatTuning *t, unsigned stage, int level) {
+    const float expect = pe_re_tuning_expected_level(t, stage);
+    if (expect <= 0.0f || level <= 0) return 1.0f;
+    const float under = (expect - (float)t->band_width) - (float)level;
+    if (under <= 0.0f) return 1.0f;
+    float cut = under * (float)t->band_step_pct / 100.0f;
+    const float cap = (float)t->band_cap_pct / 100.0f;
+    if (cut > cap) cut = cap;
+    return 1.0f - cut;
+}
+
+void pe_re_tuning_enemy_stats_at(const PeReCombatTuning *t, unsigned stage, int boss, int level,
+                                 int base_hp, int base_exp, int *out_hp, int *out_exp) {
+    const unsigned st = stage < PE_RE_TUNING_STAGES ? stage : PE_RE_TUNING_STAGES - 1;
+    float h_mul = t ? (boss ? t->boss_hp_scale[st] : t->hp_scale[st]) : 1.0f;
+    if (h_mul <= 0.0f) h_mul = 1.0f;
+    if (t && t->hp_cut[st] > 0.0f) h_mul *= t->hp_cut[st];
+    h_mul *= pe_re_tuning_band_scale(t, stage, level);
     const float e_mul = t ? t->exp_scale[st] : 1.0f;
     if (out_hp) {
-        long v = lround((double)base_hp * (h_mul > 0.0f ? (double)h_mul : 1.0));
+        long v = lround((double)base_hp * (double)h_mul);
         if (v < 1) v = 1;
         if (v > 30000) v = 30000;
         *out_hp = (int)v;
@@ -69,6 +90,11 @@ void pe_re_tuning_enemy_stats(const PeReCombatTuning *t, unsigned stage, int bos
         if (v > 65000) v = 65000;
         *out_exp = (int)v;
     }
+}
+
+void pe_re_tuning_enemy_stats(const PeReCombatTuning *t, unsigned stage, int boss,
+                              int base_hp, int base_exp, int *out_hp, int *out_exp) {
+    pe_re_tuning_enemy_stats_at(t, stage, boss, 0, base_hp, base_exp, out_hp, out_exp);
 }
 
 float pe_re_tuning_hearing_scale(const PeReCombatTuning *t, unsigned stage) {

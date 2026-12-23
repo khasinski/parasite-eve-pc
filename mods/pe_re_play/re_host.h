@@ -346,6 +346,9 @@ typedef struct ReHost {
     /* Optional. The player earned `points` of the host's own upgrade points (PE1: BP) for a kill
      * (pe_re_shop.h); the host adds them up to its own limit. Without it kills pay none. */
     void (*add_points)(unsigned points);
+    /* Optional. The player's level as the host shows it (PE1: Aya's, from 1), or 0 when not known. The
+     * level band (pe_re_tuning.h) reads it; without it there is no band. */
+    int (*player_level)(void);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

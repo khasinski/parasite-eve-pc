@@ -707,6 +707,42 @@ static void test_melee_slot(void) {
     pe_re_tuning_set_preset(saved);
 }
 
+/* Inventory build step 4: the HP cut and the level band's lower half (doc 13.4) */
+static void test_level_band(void) {
+    const PeReCombatTuning *classic = pe_re_tuning_for("re2", PE_RE_TUNING_CLASSIC);
+    const PeReCombatTuning *rpg = pe_re_tuning_for("re2", PE_RE_TUNING_PE_RPG);
+    const PeReCombatTuning *hard = pe_re_tuning_for("re2", PE_RE_TUNING_SURVIVAL_HARD);
+    static const float cut[PE_RE_TUNING_STAGES] = {0.94f, 0.91f, 0.87f, 0.84f, 0.84f, 0.81f, 0.81f, 0.81f};
+    for (int st = 0; st < PE_RE_TUNING_STAGES; st++) {
+        CHECK(rpg->hp_cut[st] == cut[st] && hard->hp_cut[st] == cut[st] && classic->hp_cut[st] == 0.0f);
+        CHECK(classic->expected_level[st] == 0);
+    }
+    /* the middle of a stage: stage 1 from level 1 to 7, stage 3 from 13 to 18 */
+    CHECK(pe_re_tuning_expected_level(rpg, 0) == 4.0f && pe_re_tuning_expected_level(rpg, 2) == 15.5f);
+    CHECK(pe_re_tuning_expected_level(rpg, 99) == 33.0f && pe_re_tuning_expected_level(classic, 2) == 0.0f);
+    /* RPG: 3 levels either side change nothing, then 5% a level, at most 25%; nothing above the band */
+    CHECK(pe_re_tuning_band_scale(rpg, 2, 13) == 1.0f && pe_re_tuning_band_scale(rpg, 2, 30) == 1.0f);
+    CHECK(fabsf(pe_re_tuning_band_scale(rpg, 2, 12) - 0.975f) < 1e-5f);
+    CHECK(fabsf(pe_re_tuning_band_scale(rpg, 2, 8) - 0.775f) < 1e-5f);
+    CHECK(fabsf(pe_re_tuning_band_scale(rpg, 2, 3) - 0.75f) < 1e-5f);
+    CHECK(pe_re_tuning_band_scale(rpg, 0, 1) == 1.0f);       /* stage 1's band starts at level 1 */
+    CHECK(pe_re_tuning_band_scale(rpg, 2, 0) == 1.0f);       /* level not known: no band */
+    /* Hard: narrower (2) and weaker (4% a level, at most 15%); Classic and other games: none */
+    CHECK(fabsf(pe_re_tuning_band_scale(hard, 2, 12) - 0.94f) < 1e-5f);
+    CHECK(fabsf(pe_re_tuning_band_scale(hard, 2, 3) - 0.85f) < 1e-5f);
+    CHECK(pe_re_tuning_band_scale(classic, 2, 3) == 1.0f && pe_re_tuning_band_scale(NULL, 2, 3) == 1.0f);
+    CHECK(pe_re_tuning_band_scale(pe_re_tuning_active("re3"), 2, 3) == 1.0f);
+    /* together: HP x stage scale x cut x band; EXP never changes with the level (no catch-up) */
+    int hp = 0, exp = 0, hp_in = 0, exp_in = 0;
+    pe_re_tuning_enemy_stats_at(rpg, 2, 0, 8, 100, 10, &hp, &exp);
+    pe_re_tuning_enemy_stats_at(rpg, 2, 0, 16, 100, 10, &hp_in, &exp_in);
+    CHECK(hp == 189 && hp_in == 244 && exp == 35 && exp_in == 35);
+    pe_re_tuning_enemy_stats_at(rpg, 5, 1, 1, 900, 150, &hp, &exp);  /* bosses too, down to the cap */
+    CHECK(hp == 1312 && exp == 43500);
+    pe_re_tuning_enemy_stats_at(classic, 5, 1, 1, 900, 150, &hp, &exp);
+    CHECK(hp == 900 && exp == 150);
+}
+
 /* Inventory build step 3: the BP shop's prices, bag cap and kill BP per preset (doc 13.3) */
 static void test_bp_shop(void) {
     const int saved = pe_re_tuning_get_preset();
@@ -762,10 +798,11 @@ static void test_combat_tuning(void) {
 
     /* Parasite Eve RPG: St 1 slows EXP + tighter hearing; St 6 boosts EXP for Liberate + scales boss HP. */
     const PeReCombatTuning *rpg = pe_re_tuning_for("re2", PE_RE_TUNING_PE_RPG);
+    /* with the HP cut for PE gun upgrades BP doesn't buy back (inventory doc 13.4): 0.94 at stage 1, 0.81 at 6 */
     pe_re_tuning_enemy_stats(rpg, 0, 0, 80, 13, &hp, &exp);
-    CHECK(hp == 120 && exp == 3);
+    CHECK(hp == 113 && exp == 3);
     pe_re_tuning_enemy_stats(rpg, 5, 1, 900, 150, &hp, &exp);
-    CHECK(hp == 2160 && exp == 43500);
+    CHECK(hp == 1750 && exp == 43500);
     CHECK(pe_re_tuning_hearing_scale(rpg, 0) < 0.6f && rpg->attack_gap_ticks == 42);
     CHECK(pe_re_tuning_ammo_count(rpg, 15) == 15);
 
@@ -818,6 +855,7 @@ int main(void) {
     test_combat_tuning();
     test_melee_slot();
     test_bp_shop();
+    test_level_band();
     puts("RE battle T1-T4, T6-T11 and combat tuning passed");
     return 0;
 }

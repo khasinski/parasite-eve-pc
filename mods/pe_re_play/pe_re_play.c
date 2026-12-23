@@ -661,7 +661,13 @@ static void api_battle_foe_tuning(uint8_t slot, int base_hp, int base_exp, int *
     const int kind = api_battle_foe_kind(slot);
     const int boss = battle()->boss_fight || foe_is_boss_kind(game, kind);
     const PeReCombatTuning *t = pe_re_tuning_active(game);
-    pe_re_tuning_enemy_stats(t, s_session.stage, boss, base_hp, base_exp, out_hp, out_exp);
+    const ReHost *host = re_host();
+    const int level = RE_HOST_HAS(host, player_level) ? host->player_level() : 0;
+    pe_re_tuning_enemy_stats_at(t, s_session.stage, boss, level, base_hp, base_exp, out_hp, out_exp);
+    const float band = pe_re_tuning_band_scale(t, s_session.stage, level);
+    if (band < 1.0f)   /* the disc rows for the level band read this */
+        pe_mod_log("pe_re_play", "band: level %d in stage %u, under the band: enemy HP x%.2f", level,
+                   s_session.stage + 1, (double)band);
 }
 
 static uint32_t s_hs_rng = 0x5EED1234u;

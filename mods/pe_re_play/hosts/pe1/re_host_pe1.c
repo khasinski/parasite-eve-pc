@@ -36,6 +36,9 @@
 void pe_re_weapon_hooks(void);
 void pe_re_shop_hooks(void);
 void pe_re_shop_add_points(unsigned points);
+
+/* re_host player_level: Aya's level as the status screen shows it (the save keeps it from 0) */
+static int pe1_player_level(void) { return (int)g_AyaSaveState.level + 1; }
 int pe_re_weapon_pickup(const char *game, uint16_t item, unsigned count);
 void pe_re_weapon_loadout(const char *game, struct PeReProgress *progress);
 void pe_re_weapon_unload(int inventory_replaced);
@@ -560,6 +563,7 @@ const ReHost *re_host(void) {
         .prompt_show = pe_re_ui_pe1_prompt_show,
         .caption_show = pe_re_ui_pe1_caption_show,
         .add_points = pe_re_shop_add_points,
+        .player_level = pe1_player_level,
         .weapon_store = pe_re_weapon_store,
         .weapon_withdraw = pe_re_weapon_withdraw,
         .player_recover = pe1_player_recover,

@@ -55,6 +55,11 @@ class Preset:
     gap: int
     boss_cap: float
     headshot: dict
+    # The build's HP cut and level band (inventory doc 13.4). This check plays PE's gun upgrades, so it leaves
+    # them out; tools/re2_design_check.py plays the design and uses them.
+    hp_cut: tuple = (1.0,) * 8
+    expected_level: tuple = ()
+    band: tuple = ()               # (width, step %, cap %), empty with no band
 
 
 def parse_presets(text: str) -> list[Preset]:
@@ -74,9 +79,14 @@ def parse_presets(text: str) -> list[Preset]:
 
         shots = {cls: tuple(int(v) for v in row.split(","))
                  for cls, row in re.findall(r"\[PE_RE_WCLASS_(\w+)\]\s*=\s*\{([^}]*)\}", body)}
+        cut = floats("hp_cut") if re.search(r"\.hp_cut\s*=", body) else (1.0,) * 8
+        lv = re.search(r"\.expected_level\s*=\s*\{(.*?)\}", body, re.S)
+        band = tuple(int(number(f)) for f in ("band_width", "band_step_pct", "band_cap_pct")) \
+            if re.search(r"\.band_step_pct\s*=", body) else ()
         out.append(Preset(re.search(r'\.preset = "([^"]+)"', body)[1], floats("hp_scale"), floats("boss_hp_scale"),
                           floats("exp_scale"), floats("hearing_scale"), number("ammo_pickup_scale"),
-                          int(number("attack_gap_ticks")), number("boss_headshot_cap_pct") / 100, shots))
+                          int(number("attack_gap_ticks")), number("boss_headshot_cap_pct") / 100, shots,
+                          cut, tuple(int(v) for v in re.findall(r"\d+", lv[1])) if lv else (), band))
     if [p.name for p in out] != list(TARGETS) or any(len(f) != 8 for p in out for f in (p.hp, p.boss_hp, p.exp, p.hearing)):
         raise SystemExit(f"{TUNING_C.name}: the presets could not be read")
     return out

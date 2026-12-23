@@ -18,7 +18,7 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         .ammo_pickup_scale = 1.0f,
         .ammo_cap_slots = 1,                    /* one RE2 case slot's worth, as RE2 */
         .melee_attack = 22,                     /* the baton about as strong as a mid PE club (doc 13.3) */
-        /* no BP shop, as RE2 has none: every bp_ price 0 */
+        /* no BP shop, as RE2 has none: every bp_ price 0; no HP cut and no level band, so RE2's values stay */
         .attack_gap_ticks = 0,
         .boss_headshot_cap_pct = 65,
     },
@@ -42,6 +42,12 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         .bp_capacity = 100,
         .bp_other = 100,
         .bag_cap = 20,                          /* RE-Play's guess: leaves a choice of what to carry late on */
+        /* HP times this for PE's gun upgrades RE-Play leaves out, the half BP doesn't buy back (doc 13.4;
+         * tools/re2_design_check.py upgrade_compensation with BP 2,5,9,14,20,27,32 points). */
+        .hp_cut = {0.94f, 0.91f, 0.87f, 0.84f, 0.84f, 0.81f, 0.81f, 0.81f},
+        /* The level band's lower half (doc 13.4): the levels re2_preset_check.py's LEVELS expects. */
+        .expected_level = {7, 13, 18, 23, 28, 33, 33, 33},
+        .band_width = 3, .band_step_pct = 5, .band_cap_pct = 25,   /* a wide band, re2_design_check.py BANDS */
         .attack_gap_ticks = 42,
         .boss_headshot_cap_pct = 65,
         .headshot = {
@@ -69,6 +75,12 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         .bp_capacity = 150,
         .bp_other = 150,
         .bag_cap = 16,                          /* a smaller cap than RPG's */
+        /* HP times this for PE's gun upgrades RE-Play leaves out, the half BP doesn't buy back (doc 13.4;
+         * tools/re2_design_check.py upgrade_compensation with BP 2,5,9,14,20,27,32 points). */
+        .hp_cut = {0.94f, 0.91f, 0.87f, 0.84f, 0.84f, 0.81f, 0.81f, 0.81f},
+        /* The level band's lower half (doc 13.4): the levels re2_preset_check.py's LEVELS expects. */
+        .expected_level = {7, 13, 18, 23, 28, 33, 33, 33},
+        .band_width = 2, .band_step_pct = 4, .band_cap_pct = 15,   /* narrow and weaker, re2_design_check.py BANDS */
         .attack_gap_ticks = 30,
         .boss_headshot_cap_pct = 60,
         .headshot = {

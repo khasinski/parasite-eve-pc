@@ -18,8 +18,11 @@ What the design adds on top of tools/re2_preset_check.py (the presets as pe_re_t
   BP upgrades      optional (--bp-attack, --bp-baton): gun and baton Attack points Aya buys with BP by each
                    stage's end, in place of the upgrades; how much BP RE2 kills pay isn't in the repo yet (a disc
                    row asks for it)
-  level band       optional: each preset expects a level per stage; above the band enemy HP rises a little,
-                   below it HP drops a little and EXP pays a catch-up bonus
+  level band       optional: each preset expects a level per stage (the middle of it, as the build can't see
+                   how far in she is); below the band enemy HP drops a little. Only the lower half is built
+                   (Chris, doc 13.4): no HP rise above it and no catch-up EXP
+  HP cut           the build's enemy HP cut for the PE gun upgrades BP doesn't buy back (pe_re_tuning_re2.c
+                   hp_cut) is played by default; --compensate works it out again from --bp-attack
 
 Three play styles: "fight" clears every room with guns, "melee" clears every room but takes small zombie
 groups with the baton, "avoid" plays RE2's way and fights only bosses and rooms that block the way.
@@ -92,12 +95,14 @@ DESIGNS = {
     "RPG Balanced": Design(drop_per_kill=1 / 30, cap_mult=2.0, baton_scale=1.0),
     "Survival Hard": Design(drop_per_kill=1 / 60, cap_mult=1.0, baton_scale=0.8),
 }
+# The lower half only (Chris, doc 13.4): HP drops below the band, nothing above it, no catch-up EXP. The game's
+# values are pe_re_tuning_re2.c band_width/band_step_pct/band_cap_pct; a test keeps the two the same.
 BANDS = {
     "Classic RE2": None,
-    "RPG Balanced": Band(width=3, up_step=0.04, up_cap=0.20, down_step=0.05, down_cap=0.25, catchup_step=0.25,
-                         catchup_cap=2.0),
-    "Survival Hard": Band(width=2, up_step=0.06, up_cap=0.30, down_step=0.04, down_cap=0.15, catchup_step=0.15,
-                          catchup_cap=1.0),
+    "RPG Balanced": Band(width=3, up_step=0.0, up_cap=0.0, down_step=0.05, down_cap=0.25, catchup_step=0.0,
+                         catchup_cap=0.0),
+    "Survival Hard": Band(width=2, up_step=0.0, up_cap=0.0, down_step=0.04, down_cap=0.15, catchup_step=0.0,
+                          catchup_cap=0.0),
 }
 
 
@@ -230,8 +235,9 @@ def play(preset: pc.Preset, design: Design, scenario: str, style: str, trials: i
                 enc = rooms[room]
                 at = (enc.stage if hunk else st) - 1
                 level = pc.level_of(total)
+                # the middle of the stage, as the build does (pe_re_tuning_expected_level)
                 hp_mult, exp_mult = band_effect(design.band, level, None if hunk else
-                                                expected_level(preset.name, st, i / max(1, len(plan))))
+                                                expected_level(preset.name, st, 0.5))
                 if style == "melee" and melee_room(enc):
                     gun = guns["none"]
                 else:
@@ -306,6 +312,12 @@ def upgrade_compensation(stages: int = 8, bp: tuple = ()) -> tuple[float, ...]:
         bought = min(bp[min(st, len(bp)) - 1], b.gun_plus) if bp else 0
         out.append(round((base + bought) / (base + b.gun_plus), 2))
     return tuple(out)
+
+
+def with_hp_cut(p: pc.Preset) -> pc.Preset:
+    """The preset with the build's own HP cut (pe_re_tuning_re2.c hp_cut), as the game plays it."""
+    return replace(p, hp=tuple(round(h * k, 2) for h, k in zip(p.hp, p.hp_cut)),
+                   boss_hp=tuple(round(h * k, 2) for h, k in zip(p.boss_hp, p.hp_cut)))
 
 
 def compensate(p: pc.Preset, bp: tuple = ()) -> pc.Preset:
@@ -386,10 +398,14 @@ def main() -> None:
     ap.add_argument("--baton-check", action="store_true", help="also time the baton against a zombie and each boss")
     args = ap.parse_args()
     presets = pc.parse_presets(pc.TUNING_C.read_text(encoding="utf-8"))
+    base = list(presets)                          # with PE's upgrades, as before the design: no HP cut
     bp_attack = tuple(int(x) for x in args.bp_attack.split(",") if x)
     if args.compensate:
         presets = [compensate(p, bp_attack) for p in presets]
         print("Enemy HP times, per stage,", upgrade_compensation(bp=bp_attack))
+    else:
+        presets = [with_hp_cut(p) for p in presets]
+        print("Enemy HP times, per stage (the build's hp_cut),", presets[1].hp_cut if len(presets) > 1 else ())
     if args.hp_scale != 1.0:
         presets = [replace(p, hp=tuple(h * args.hp_scale for h in p.hp),
                            boss_hp=tuple(h * args.hp_scale for h in p.boss_hp)) if p.name != "Classic RE2" else p
@@ -411,7 +427,7 @@ def main() -> None:
                                                                       args.find_rate)
         # the presets as built (PE upgrades on, no drops, no cap, no parts), for comparison
         built = {(p.name, sc): pool.submit(play, p, Design(pe_upgrades=True, parts=False), sc, "fight", args.trials,
-                                           args.seed, args.find_rate) for p in presets for sc in MAIN}
+                                           args.seed, args.find_rate) for p in base for sc in MAIN}
         done = {k: f.result() for k, f in jobs.items()}
         built = {k: f.result() for k, f in built.items()}
     for p in presets:

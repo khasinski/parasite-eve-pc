@@ -61,6 +61,18 @@ typedef struct PeReCombatTuning {
     /* Item Capacity may grow the bag to this many slots, no further (0: the host's own limit). Level-ups
      * still grow it as the host does. */
     uint8_t bag_cap;
+    /* Enemy HP (regular and boss) times this per 0-based stage, for the host's gun upgrades RE-Play leaves out
+     * that BP doesn't buy back (inventory doc 13.4). 0: no cut. */
+    float hp_cut[PE_RE_TUNING_STAGES];
+    /* The level band's lower half (inventory doc 13.4): the player's level (as the host shows it) the preset
+     * expects by the end of each 0-based stage. 0 for a stage, or band_step_pct 0: no band. RE-Play can't see
+     * how far into a stage the player is, so the middle of the stage stands for it (from the last stage's
+     * level, or 1, to this one's). Below that by more than band_width levels, enemy HP drops band_step_pct
+     * a level, at most band_cap_pct. No catch-up EXP and nothing above the band. */
+    uint8_t expected_level[PE_RE_TUNING_STAGES];
+    uint8_t band_width;
+    uint8_t band_step_pct;
+    uint8_t band_cap_pct;
     uint16_t attack_gap_ticks;                  /* 60Hz global gap between foe attacks (0 = rule default) */
     uint16_t boss_headshot_cap_pct;             /* cap on headshot bonus portion for bosses (e.g. 65%) */
     PeReHeadshotRule headshot[PE_RE_WCLASS_COUNT];
@@ -76,7 +88,15 @@ int *pe_re_tuning_preset_ptr(void);
 const PeReCombatTuning *pe_re_tuning_active(const char *game);
 const PeReCombatTuning *pe_re_tuning_for(const char *game, int preset);
 
-/* Scale enemy HP and EXP for a 0-based stage. Output pointers may be NULL. */
+/* The level the profile expects partway through a 0-based stage (the middle of it), 0 with no band. */
+float pe_re_tuning_expected_level(const PeReCombatTuning *t, unsigned stage);
+/* Enemy HP times this for a player at `level` (as the host shows it; 0: not known) in a 0-based stage: 1.0
+ * inside or above the band, less below it, 1.0 with no band. */
+float pe_re_tuning_band_scale(const PeReCombatTuning *t, unsigned stage, int level);
+/* pe_re_tuning_enemy_stats with the player's level, so the band applies. */
+void pe_re_tuning_enemy_stats_at(const PeReCombatTuning *t, unsigned stage, int boss, int level,
+                                 int base_hp, int base_exp, int *out_hp, int *out_exp);
+/* Scale enemy HP (with the profile's hp_cut) and EXP for a 0-based stage. No band. Output pointers may be NULL. */
 void pe_re_tuning_enemy_stats(const PeReCombatTuning *t, unsigned stage, int boss,
                               int base_hp, int base_exp, int *out_hp, int *out_exp);
 

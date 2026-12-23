@@ -295,6 +295,7 @@ static int stub_player_zone_hurt(int amount, int kind, int heading) {
 }
 static void stub_set_tank_walk(const struct PeReTankRule *rule) { s.tank_calls++, s.tank_on = rule != NULL; }
 static void stub_add_points(unsigned points) { s.points_calls++, s.points += points; }
+static int stub_player_level(void) { return s.level; }
 static void stub_set_player_height(double y) { s.height_calls++, s.last_height = y; }
 
 /* ---- a cut host on a guard page ---- */
@@ -425,6 +426,7 @@ const ReHost *re_host(void) {
         .set_player_height = stub_set_player_height,
         .caption_show = stub_caption_show,
         .add_points = stub_add_points,
+        .player_level = stub_player_level,
     };
 
     /* Minimal host: only required callbacks up through bind_lifecycle; struct_size truncated

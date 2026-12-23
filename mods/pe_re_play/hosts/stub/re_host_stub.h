@@ -115,6 +115,7 @@ typedef struct ReHostStubState {
     int tank_calls, tank_on;                 /* set_tank_walk: calls, and whether the last one had a rule */
     int points_calls;                        /* add_points: kills paid */
     unsigned points;                         /* BP added in all */
+    int level;                               /* player_level answers this */
     int height_calls;                        /* set_player_height */
     double last_height;
     int last_zone_hurt_amount, last_zone_hurt_kind, last_zone_hurt_heading;

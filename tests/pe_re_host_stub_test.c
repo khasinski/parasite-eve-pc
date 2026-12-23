@@ -352,6 +352,7 @@ static const struct { size_t at, size; const char *name; } k_tail[] = {
     TAIL_MEMBER(weapon_store), TAIL_MEMBER(weapon_withdraw), TAIL_MEMBER(player_recover),
     TAIL_MEMBER(open_native_menu), TAIL_MEMBER(player_zone_hurt), TAIL_MEMBER(set_tank_walk),
     TAIL_MEMBER(set_player_height), TAIL_MEMBER(caption_show), TAIL_MEMBER(add_points),
+    TAIL_MEMBER(player_level),
 };
 
 static void put_text(const char *t) {

@@ -88,15 +88,34 @@ class Band(unittest.TestCase):
         self.assertEqual(d.band_effect(self.band, 16, 13.0), (1.0, 1.0))
         self.assertEqual(d.band_effect(None, 1, 30.0), (1.0, 1.0))
 
-    def test_above_raises_hp_below_lowers_it_and_pays_catch_up(self):
-        hp, exp = d.band_effect(self.band, 18, 13.0)
-        self.assertGreater(hp, 1.0)
-        self.assertEqual(exp, 1.0)
-        self.assertLessEqual(d.band_effect(self.band, 99, 13.0)[0], 1.0 + self.band.up_cap)
+    def test_lower_half_only(self):
+        # Chris chose the band's lower half (doc 13.4): HP drops below it, nothing rises above, no catch-up EXP
+        self.assertEqual(d.band_effect(self.band, 40, 13.0), (1.0, 1.0))
         hp, exp = d.band_effect(self.band, 6, 13.0)
         self.assertLess(hp, 1.0)
-        self.assertGreater(exp, 1.0)
+        self.assertEqual(exp, 1.0)
         self.assertGreaterEqual(d.band_effect(self.band, 1, 40.0)[0], 1.0 - self.band.down_cap)
+
+    def test_game_band_matches_the_sim(self):
+        # pe_re_tuning_re2.c band_width/band_step_pct/band_cap_pct and expected_level against BANDS and LEVELS
+        levels = pc.TARGETS["RPG Balanced"]["levels"]
+        for name, p in presets().items():
+            band = d.BANDS[name]
+            if band is None:
+                self.assertEqual((p.band, p.expected_level), ((), ()), name)
+                continue
+            self.assertEqual(p.band, (band.width, round(band.down_step * 100), round(band.down_cap * 100)), name)
+            self.assertEqual(p.expected_level, tuple(levels[min(i, len(levels) - 1)] for i in range(8)), name)
+
+    def test_game_hp_cut_is_the_half_bp_compensation(self):
+        # pe_re_tuning_re2.c hp_cut is upgrade_compensation with BP buying half the gap (doc 13.4); Classic none
+        want = d.upgrade_compensation(bp=(2, 5, 9, 14, 20, 27, 32))
+        ps = presets()
+        self.assertEqual(ps["Classic RE2"].hp_cut, (1.0,) * 8)
+        self.assertEqual(ps["RPG Balanced"].hp_cut, want)
+        self.assertEqual(ps["Survival Hard"].hp_cut, want)
+        self.assertEqual(d.with_hp_cut(ps["Classic RE2"]), ps["Classic RE2"])
+        self.assertLess(d.with_hp_cut(ps["RPG Balanced"]).boss_hp[5], ps["RPG Balanced"].boss_hp[5])
 
     def test_expected_level_follows_the_preset(self):
         self.assertIsNone(d.expected_level("Classic RE2", 3, 0.5))
