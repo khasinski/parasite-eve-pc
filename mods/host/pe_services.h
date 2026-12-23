@@ -23,6 +23,8 @@ typedef struct PeBattleActionPolicyApi { int (*partial_actions)(void); } PeBattl
  *   "enemy_build" v1 pe_import  an imported enemy model built into an enemy pack now, if it isn't
  *   "enemy_control" v1 pe_enemy_import  a mod fights an imported enemy its own way
  *                   (pe_enemy_import/pe_enemy_control.h)
+ *   "enemy_battle" v1 pe_enemy_import  a mod's own fights of imported enemies: the roster, a battle
+ *                   where Aya stands, joiners, targets (pe_enemy_import/pe_enemy_battle_api.h)
  *
  * Providers (an import pack, a randomizer) register at their init, so they list "pe_collection"
  * in their PeMod requires. Keys are stable names saved in the player's profile ("pe1/rat",

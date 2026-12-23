@@ -4238,7 +4238,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "e2aed6952f09b80182b02e043cefb4884f163e59ec136a58ac165605ecd8ad06"
+      "sha256": "10e3ea7814a864269b2b0faeff2385a9bdb0251272720af2b398b2e8625c9137"
     },
     {
       "path": "mods/host/pe_shared_services.h",
@@ -4886,7 +4886,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "acccb6ff03cb53dae2b655e42e09d5225031ab977d0686ab4ebd110b4515ee38"
+      "sha256": "39bec47f1f4217dff686b573379b0c107ffe5549dd07587fd45f7ea90e528294"
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
@@ -5118,7 +5118,7 @@
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
-      "sha256": "41257f44acac2c026accce06e23ae69faf87d21586a4ab9eba25a580fc606bfb"
+      "sha256": "bc04484c196f18bf0952c1ca198ae5ed5dfa711d8eaa8b1e4a3e00f90995e704"
     },
     {
       "path": "mods/pe_enemy_import/pe_enemy_build.c",
