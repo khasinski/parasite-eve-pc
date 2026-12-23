@@ -36,6 +36,7 @@ static int native_imported_saves(void) {
     pe_host_init(&init);
     const PeImportedSavesApi *api = pe_service_get(PE_IMPORTED_SAVES, PE_IMPORTED_SAVES_VERSION);
     if (!api || api->struct_size != sizeof *api) { fputs("imported saves: no service\n", stderr); return 1; }
+    if (api->peek != pe_extension_peek) return 1;
     if (api->add_provider(&k_imported) || !api->add_provider(&k_imported) || !api->add_provider(&k_imported_bad) ||
         !api->add_provider(&k_imported_none) || !api->add_provider(NULL)) return 1;
 

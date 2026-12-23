@@ -155,7 +155,7 @@ game's saves are ordinary PE card saves. The host's `imported_saves` service
 (`mods/host/pe_imported_saves.h`) lets the mod say which saves are its game's:
 
 - `add_provider` takes a game id and a `describe` function. PE calls it for each save as it reads a
-  card. It looks at the file, usually with `pe_extension_peek` for the game's section, and returns the
+  card. It looks at the file, usually with the service's `peek` (`pe_extension_peek`) for the game's section, and returns the
   location text PE shows in that save's row, plus fields of the mod's own.
 - `select` picks the game. Then `open_load` and `open_save` open PE's card dialog as that game's
   load or save dialog. On the title, return `PE_TITLE_LOAD_IMPORTED` from `PE_HOOK_TITLE_FRAME`
