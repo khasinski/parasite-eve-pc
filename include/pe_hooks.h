@@ -66,9 +66,9 @@ typedef enum PeHookId {
     PE_HOOK_SLOT_DRAWN,  /* PeHookSlotDrawn: a bag or storage row was drawn (presentation only) */
     PE_HOOK_HP_LOSS, /* PeHookHpLoss: combat HP commit only; previous hook IDs unchanged */
     PE_HOOK_EQUIPMENT_GUARD, /* PeHookEquipmentGuard: nonzero refuses BEFORE native mutation */
-    PE_HOOK_TITLE_FRAME, /* int *: each title-menu frame; set to 1 after loading a save into the runtime
-                          * (as the card load does) to leave the title the way Continue does; appended,
-                          * previous hook IDs unchanged */
+    PE_HOOK_TITLE_FRAME, /* int *: PeTitleRequest, each title-menu frame; set to PE_TITLE_CONTINUE after
+                          * loading a save into the runtime (as the card load does) to leave the title the
+                          * way Continue does; appended, previous hook IDs unchanged */
     PE_HOOK_TEXT_STRETCH, /* PeHookTextStretch: the Unicode letters of an F1 C6 stretch; nonzero
                            * gives them (pe1/text_render.h) */
     PE_HOOK_TEXT_LETTER,  /* PeHookTextLetter: how a Unicode letter draws; nonzero handles it */
@@ -134,6 +134,21 @@ typedef enum PeHookId {
                         * that never got to its first frame has one too */
     PE_HOOK_HELD_WEAPON, /* PeHookHeldWeapon: the weapon in Aya's hand is about to be set up, in a battle or
                           * the field; a mod may give it another model and working space of its own */
+    PE_HOOK_SAVE_INVENTORY, /* int *: 0 just before the game writes its card file (Save_BuildCardFile), 1 just
+                             * after, even when writing failed; appended, previous hook IDs unchanged */
+    PE_HOOK_TITLE_UI,    /* PeHookTitleUi: the title screen, three times a frame (see the struct): a mod may
+                          * draw over it and take its input; appended, previous hook IDs unchanged */
+    PE_HOOK_PLAYER_DEFEAT, /* NULL: Aya fell and no revival saved her, before the battle ends; a positive
+                            * result holds the defeat back one frame (asked again the next); appended,
+                            * previous hook IDs unchanged */
+    PE_HOOK_WEAPON_FIRED, /* NULL: Aya's gun fired a live round; read-only; appended, previous hook IDs unchanged */
+    PE_HOOK_VRAM_UPLOAD, /* const RECT *: the game is about to put an image at this place in its texture
+                          * memory by a path other than Asset_LoadTimImage (which has PE_HOOK_TIM_UPLOAD);
+                          * read-only; appended, previous hook IDs unchanged */
+    PE_HOOK_BP_PRICE,    /* PeHookBpPrice: the BP one step of the Bonus Point screen costs (Menu_SpendBonusPoints);
+                          * a mod may change it, 0 refuses the step; appended, previous hook IDs unchanged */
+    PE_HOOK_AMMO_POOL,   /* PeHookAmmoPool: which ammo pool record a weapon or ammo item uses
+                          * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -205,6 +220,13 @@ typedef struct PeHookActorDraw {
     void *actor;         /* FieldActor * */
     const void *view;    /* the entity view matrix (GteMatrix, then the projection distance) */
 } PeHookActorDraw;
+
+/* The ammo pool record (0..8 of g_InvSpecialItemRecords, -1 none) for `item`: `native` is the
+ * game's own choice; a handler may set `pool` to another record. */
+typedef struct PeHookAmmoPool {
+    const struct ItemDataRecord *item;
+    int native, pool;
+} PeHookAmmoPool;
 
 typedef struct PeHookStealResult {
     int item, success;
@@ -420,6 +442,24 @@ typedef struct PeHookEnemyPower {
     int power;
 } PeHookEnemyPower;
 
+typedef struct PeHookBpPrice {
+    int stat;                            /* 0 Attack, 1 Range, 2 Bullets (on item); 5 Active Time, 6 Item Capacity */
+    const struct ItemDataRecord *item;   /* the record being raised (stats 0 to 2), else unused */
+    int value;                           /* stats 5 and 6: Aya's stat value before this step */
+    int refund;                          /* 1: a step taken back in the same screen (no limit applies) */
+    int price;                           /* in: the game's 100; out: what the step costs, 0 refuses it */
+} PeHookBpPrice;
+
+/* What PE_HOOK_TITLE_FRAME's handler asks the title to do. Any other nonzero value leaves as Continue,
+ * as before. */
+typedef enum PeTitleRequest {
+    PE_TITLE_STAY = 0,
+    PE_TITLE_CONTINUE = 1,       /* a save is already in the runtime: leave the way Continue does */
+    PE_TITLE_START_IMPORTED = 2, /* start a new game without its opening movie: a mod plays another
+                                  * game in it (PE_HOOK_NEW_GAME follows, kind PE_NEW_GAME_TITLE) */
+    PE_TITLE_LOAD_IMPORTED = 3   /* open the card's load screen, as Load does, for a mod's imported game */
+} PeTitleRequest;
+
 typedef struct PeHookNewGame {
     int kind; /* PeNewGameKind */
 } PeHookNewGame;
@@ -514,6 +554,21 @@ typedef struct PeHookHeldWeapon {
     unsigned char *packets;
     int in_battle;        /* read only */
 } PeHookHeldWeapon;
+
+/* The title screen. stage 0: before the opening movie; 1: each frame before the menu reads the pad;
+ * 2: each frame after the screen is drawn, before VSync (a mod may draw over the RGB24 page). Fields
+ * marked out are read back at that stage only. */
+typedef struct PeHookTitleUi {
+    int stage;
+    int title_mode;       /* 1 the title screen; 0 the in-game card screen (stage 1 and 2 aren't called there) */
+    int menu_ready;       /* stages 1 and 2: the title's top menu rows take input */
+    int page;             /* stages 1 and 2: g_MemcardScreenPage (0 shows y=240, 1 shows y=0) */
+    unsigned pad;         /* stage 1: Draw_RemapStatusFlags() */
+    int suppress_native;  /* out, stage 1: nonzero skips the menu's own input this frame */
+    int reset_timer;      /* out, stage 1: nonzero holds the idle timer at 0 (no demo movie) */
+    int skip_intro_video; /* out, stage 0: nonzero skips the opening movie */
+    int skip_redraw;      /* out, stage 1: nonzero skips the menu's own images this frame */
+} PeHookTitleUi;
 
 #ifdef PE_MODS
 #include <stddef.h>

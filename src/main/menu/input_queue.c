@@ -1,4 +1,5 @@
 #include "pe1/boot_disc_check.h"
+#include "pe_hooks.h"
 #include "pe1/dialogue_alpha.h"
 #include "pe1/bounds_check.h"
 #include "pe1/draw_buffers.h"
@@ -428,6 +429,7 @@ void Draw_PresentFrame(int arg0) {
         rect.y = y;
         rect.w = 0x140;
         rect.h = 0xCC;
+        (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &rect);
         LoadImage(&rect, (void *)image);
     }
 

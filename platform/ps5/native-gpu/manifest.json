@@ -2610,7 +2610,7 @@
     },
     {
       "path": "include/pe1/boot.h",
-      "sha256": "bcb1a43e5666a44b96e473809bac51402be6327294afd2c0c2e083e3542d3184"
+      "sha256": "e2d11ec54165e28e6eb7320c51b11d3d5c30c768e6e5c777efd6d5293d9feb23"
     },
     {
       "path": "include/pe1/boot_disc_check.h",
@@ -3018,7 +3018,7 @@
     },
     {
       "path": "include/pe1/inventory.h",
-      "sha256": "037e2d6db3d511d6eaed0baadebe267ffbe1ddf83110c402a2373af8c4628c02"
+      "sha256": "e2b344346e2c5543eadb8cc0f64e29fc48d0bdbaa8b7184f148e99b9b7070086"
     },
     {
       "path": "include/pe1/inventory_queries.h",
@@ -3870,7 +3870,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "35217de78995bc9110c2f49e6118878ae48b1908e14b792194fbbe41f9599bda"
+      "sha256": "8bc2260ac4d53267bf1c6949923704a1e4477449ceb72661a87d979dd2d63b6b"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -4090,7 +4090,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "8b15090120beebc3e2a52a16bb3dddb2676c8a1c96fcd31d4cb456c03f97206a"
+      "sha256": "f9e5f298c33897de6cc2d8d185e30d6fe76edc3be295abaa18edbae05accc9a9"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4622,7 +4622,7 @@
     },
     {
       "path": "src/main/battle/attack.c",
-      "sha256": "a4f27944524036846a77781e093280ac92a0e575f709fd612bb570ab7955fb60"
+      "sha256": "a3f432da17280f980a71910d03dbb2089465ca94289a43f6ba48ae938dbd48b9"
     },
     {
       "path": "src/main/boot/state_ui.h",
@@ -4630,11 +4630,11 @@
     },
     {
       "path": "src/main/item/actions.c",
-      "sha256": "c3b18be4e185382ef1f410e825c6628213c7bb3f7401eff7150392302fea5902"
+      "sha256": "b40ce144103029512a8e87fb32ac01538f4c10f4801914fcc6bcef7f6d70ca99"
     },
     {
       "path": "src/main/item/active_list.c",
-      "sha256": "9602f6694fba676135c17298edd6bead147d5f03b7210e0c3021484309c3d4c7"
+      "sha256": "f975623f3e502e1763ac90c992a130921b7c5cd3801fc9a9724afb5c8e62270b"
     },
     {
       "path": "src/main/item/armor_capacity.c",
@@ -4646,7 +4646,7 @@
     },
     {
       "path": "src/main/memcard/save_flow.c",
-      "sha256": "fbcf6f41b4c4af38338c9b254914995b66b7d6ec87095ead455d8d9da5aed67b"
+      "sha256": "3873271562e83df18e532f696b5a399d6bf6e07cb42f76b892fc9bb26a9c4b77"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_build.h",
@@ -4886,7 +4886,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "9ac001615209dab1731281de79dcbf6f7828131b60b9ad88bde8f9c55863b5d8"
+      "sha256": "8b3eaeb48b64d0dc649404269cb9c16285a3cab9323e87fa473d6ede30875e7d"
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
