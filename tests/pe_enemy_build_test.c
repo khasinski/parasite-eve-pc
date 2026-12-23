@@ -198,6 +198,13 @@ static void test_made_up(void) {
     bad = k_profile;
     bad.attack[0].anim = "kick";
     assert(pe_enemy_build(&m, &a, &bad, snd, 2, "x", &p, &info, why, sizeof why) == -1 && strstr(why, "kick"));
+    /* a move name that would write outside the enemy's folder, or that no system takes as a file name */
+    static const char *const names[] = {"../../punch", "a/b", "a\\b", "c:punch", "", "a\"b", "a\nb"};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        bad = k_profile;
+        bad.anim[1].name = bad.attack[0].anim = names[i];
+        assert(pe_enemy_build(&m, &a, &bad, snd, 2, "x", &p, &info, why, sizeof why) == -1 && strstr(why, "move name"));
+    }
     /* the profile's own hit frame wins over the move's flag; one past the move is passed over */
     PeImpEnemyProfile own = k_profile;
     own.attack[0].hit = 1;
