@@ -14,6 +14,7 @@ const char *pe_shop_name(uint16_t item);
 uint32_t pe_shop_price(uint16_t item);           /* after difficulty and Bargain */
 const char *pe_shop_blocked(uint16_t item);      /* why it can't be bought now, or NULL */
 int pe_shop_buy(uint16_t item, char *message, size_t size);   /* 1 if bought; message says what happened */
+int pe_shop_open_here(void);                      /* 0 while a game played through PE closes it (reward_rules) */
 int pe_shop_rescue_needed(void);                 /* Aya has no usable weapon anywhere */
 int pe_shop_spare_club(char *message, size_t size);
 void pe_shop_details(uint16_t item, char *out, unsigned size);

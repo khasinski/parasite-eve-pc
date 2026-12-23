@@ -137,6 +137,8 @@ static void check_second_host_enemy_and_guest(void) {
 static char s_panel_info_text[32] = "ready";
 static void panel_info_fn(char *out, unsigned size) { snprintf(out, size, "%s", s_panel_info_text); }
 
+static int s_panel_sub_shown = 1;
+static int panel_sub_shown(void) { return s_panel_sub_shown; }
 static void check_panel_core(void) {
     static int toggle_v = 0, seed_v = 1234;
     PePanelModel panel;
@@ -197,6 +199,27 @@ static void check_panel_core(void) {
     CHECK(pe_panel_at_top(&panel) && panel.cursor == top_link);
     pe_panel_back(&panel);
     CHECK(panel.open == 0);
+
+    /* A page shown only while its predicate says so (pe_menu_page_shown_if): hidden, its link, its rows
+     * and the pages below it leave the panel; a panel left on it opens at the top; shown, all come back. */
+    pe_menu_begin("Panel Test");
+    CHECK(pe_menu_page_shown_if("Sub", panel_sub_shown) == 0);
+    pe_menu_begin(0);
+    s_panel_sub_shown = 0;
+    CHECK(!pe_menu_page_shown("Panel Test/Sub") && !pe_menu_page_shown("Panel Test/Sub/Deeper"));
+    CHECK(pe_menu_page_shown("Panel Test") && pe_menu_page_shown("Panel Test/Subway"));
+    panel.open = 1;
+    pe_panel_go(&panel, "Panel Test", 0);
+    CHECK(panel.count == 1 && pe_panel_link_index(&panel, "Panel Test/Sub") < 0);
+    pe_panel_go(&panel, "Panel Test/Sub", 0);
+    CHECK(panel.count == 0);
+    pe_panel_open_page(&panel);
+    CHECK(pe_panel_at_top(&panel));
+    s_panel_sub_shown = 1;
+    pe_panel_go(&panel, "Panel Test", 0);
+    CHECK(panel.count == 2 && pe_panel_link_index(&panel, "Panel Test/Sub") >= 0);
+    CHECK(pe_menu_page_info("Panel Test/Sub")->order == 10);   /* its order and words are kept */
+    panel.open = 0;
 }
 
 static int s_target_builds;

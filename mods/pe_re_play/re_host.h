@@ -349,6 +349,12 @@ typedef struct ReHost {
     /* Optional. The player's level as the host shows it (PE1: Aya's, from 1), or 0 when not known. The
      * level band (pe_re_tuning.h) reads it; without it there is no band. */
     int (*player_level)(void);
+    /* Optional. Does the player carry a gun (in hand or in the bag) that fires this ammo item of the
+     * game's? The rare drop (pe_re_drops.h) picks only such ammo; without it nothing drops. */
+    int (*ammo_carried)(uint16_t item);
+    /* Optional. A kill dropped `rounds` of this ammo item: the host gives them through its ammo route and
+     * carry cap and tells the player. 1 given; 0 refused (that type is full, or no gun for it). */
+    int (*give_drop)(uint16_t item, unsigned rounds);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

@@ -7,6 +7,7 @@
 #include "pe_re_tuning.h"
 #include "pe_re_melee.h"
 #include "pe_re_shop.h"
+#include "pe_re_drops.h"
 #include "pe_imp_enemy.h"
 #include "pe_crowd.h"
 #include "re_encounter_rooms.h"
@@ -774,6 +775,66 @@ static void test_bp_shop(void) {
     pe_re_tuning_set_preset(saved);
 }
 
+/* The rare bullet drop (pe_re_drops.h, inventory design 11.2): per preset how often, only ammo for a gun
+ * Aya carries, never anything outside the pack's table; and RE-Play turns the host's extras off. */
+static int carried_all(uint16_t item, void *user) { (void)item, (void)user; return 1; }
+static int carried_none(uint16_t item, void *user) { (void)item, (void)user; return 0; }
+static int carried_one(uint16_t item, void *user) { return item == *(const uint16_t *)user; }
+static void test_rare_drop(void) {
+    const int saved = pe_re_tuning_get_preset();
+    static const unsigned expect_one_in[PE_RE_TUNING_PRESETS] = {0, 30, 60};
+    enum { KILLS = 60000 };
+    for (int p = 0; p < PE_RE_TUNING_PRESETS; p++) {
+        pe_re_tuning_set_preset(p);
+        const PeReCombatTuning *t = pe_re_tuning_active("re2");
+        CHECK(t->drop_one_in == expect_one_in[p]);
+        CHECK(!t->host_rewards && !t->host_shop);        /* no PE extras, no Requisition on any preset */
+        uint32_t rng = 1234u + (uint32_t)p;
+        unsigned drops = 0, by_item[3] = {0}, rounds = 0;
+        for (int k = 0; k < KILLS; k++) {
+            PeReDrop d;
+            if (!pe_re_drop_roll_game("re2", &rng, carried_all, NULL, &d)) continue;
+            drops++, rounds += d.rounds;
+            if (d.item == 0x14) { by_item[0]++; CHECK(d.rounds >= 4 && d.rounds <= 8); }
+            else if (d.item == 0x15) { by_item[1]++; CHECK(d.rounds >= 2 && d.rounds <= 3); }
+            else if (d.item == 0x16) { by_item[2]++; CHECK(d.rounds >= 1 && d.rounds <= 2); }
+            else CHECK(!"a drop outside RE2's table");
+        }
+        if (!expect_one_in[p]) { CHECK(drops == 0); continue; }   /* Classic: RE2 drops nothing */
+        const unsigned want = KILLS / expect_one_in[p];
+        CHECK(drops > want * 85 / 100 && drops < want * 115 / 100);
+        CHECK(by_item[0] > by_item[1] && by_item[1] > by_item[2]);   /* mostly handgun bullets */
+        CHECK(by_item[0] * 100 / drops > 55 && by_item[0] * 100 / drops < 78);   /* 6 of 9 */
+        /* nothing for a player with no gun; only the carried gun's ammo when she has one gun */
+        uint32_t r2 = 99u;
+        for (int k = 0; k < 3000; k++) {
+            PeReDrop d;
+            CHECK(!pe_re_drop_roll_game("re2", &r2, carried_none, NULL, &d));
+        }
+        const uint16_t magnum = 0x16;
+        unsigned only = 0;
+        for (int k = 0; k < 6000; k++) {
+            PeReDrop d;
+            if (pe_re_drop_roll_game("re2", &r2, carried_one, (void *)&magnum, &d)) { only++; CHECK(d.item == magnum); }
+        }
+        CHECK(only > 0);
+    }
+    /* a made-up game's table: always, one entry, rounds fixed; a 0 chance or an empty table never */
+    static const PeReDropEntry mine[] = {{0x77, 5, 5, 1}};
+    const PeReDropRules rules = {mine, 1};
+    uint32_t rng = 0;   /* a 0 seed still runs */
+    PeReDrop d = {0, 0};
+    CHECK(pe_re_drop_roll(&rules, 1, &rng, NULL, NULL, &d) && d.item == 0x77 && d.rounds == 5 && rng != 0);
+    CHECK(!pe_re_drop_roll(&rules, 0, &rng, NULL, NULL, &d));
+    const PeReDropRules empty = {NULL, 0};
+    CHECK(!pe_re_drop_roll(&empty, 1, &rng, NULL, NULL, &d) && !pe_re_drop_roll(NULL, 1, &rng, NULL, NULL, &d));
+    /* a game without a pack, or the neutral profile: no drop, no host extras */
+    pe_re_tuning_set_preset(PE_RE_TUNING_PE_RPG);
+    CHECK(!pe_re_drop_roll_game("re3", &rng, carried_all, NULL, &d) && !pe_re_drop_roll_game(NULL, &rng, carried_all, NULL, &d));
+    CHECK(!pe_re_tuning_active("re3")->host_rewards && !pe_re_tuning_active("re3")->host_shop);
+    pe_re_tuning_set_preset(saved);
+}
+
 static void test_combat_tuning(void) {
     const int saved = pe_re_tuning_get_preset();
     CHECK(pe_re_tuning_preset_count() == PE_RE_TUNING_PRESETS);
@@ -856,6 +917,7 @@ int main(void) {
     test_melee_slot();
     test_bp_shop();
     test_level_band();
+    test_rare_drop();
     puts("RE battle T1-T4, T6-T11 and combat tuning passed");
     return 0;
 }

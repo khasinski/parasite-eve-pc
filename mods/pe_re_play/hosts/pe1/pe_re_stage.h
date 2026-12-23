@@ -127,5 +127,13 @@ void pe_re_ammo_register(void);
 struct ItemDataRecord;
 const char *pe_re_weapon_ammo_type(const struct ItemDataRecord *weapon);
 int pe_re_ammo_pickup(const char *game, uint16_t item, unsigned count);
+/* A rare drop's rounds (already the preset's), under the carry cap: as pe_re_ammo_pickup */
+int pe_re_ammo_drop(const char *game, uint16_t item, unsigned count);
+int pe_re_ammo_carried(const char *game, uint16_t item);
+const char *pe_re_ammo_label(const char *game, uint16_t item);   /* its type's name, or NULL */
+/* RE-Play's battle rewards on PE1 (pe_re_rewards_pe1.c): the reward_rules service and the reward filter */
+void pe_re_rewards_hooks(const char *mod_id);
+int pe_re_rewards_give_drop(uint16_t item, unsigned rounds);
+int pe_re_rewards_ammo_carried(uint16_t item);
 
 #endif

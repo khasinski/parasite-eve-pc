@@ -15,7 +15,8 @@ static const char *const k_preset_names[PE_RE_TUNING_PRESETS] = {
     "Survival Hard",
 };
 
-/* Neutral fallback for games without a custom tuning profile (RE1, RE3, Dino Crisis, ...). */
+/* Neutral fallback for games without a custom tuning profile (RE1, RE3, Dino Crisis, ...). Like every
+ * RE-Play game, no rare drop and none of the host's own extras or supply shop (all left 0). */
 static const PeReCombatTuning k_neutral = {
     .preset = "Classic",
     .hp_scale = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},

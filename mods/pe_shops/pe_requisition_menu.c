@@ -127,7 +127,8 @@ static void pe_spare_club(void) {
 
 static void pe_tick(void) {
     s_armed.what = ARMED_NONE;    /* the game ran a frame: F1 was left, so the confirmation lapses */
-    if (++s_frames % PE_RESCUE_CHECK_FRAMES || !pe_game_loaded() || !pe_shopw_enabled() || !pe_free_field()) return;
+    if (++s_frames % PE_RESCUE_CHECK_FRAMES || !pe_game_loaded() || !pe_shopw_enabled() || !pe_free_field() ||
+        !pe_shop_open_here()) return;
     if (!pe_shop_rescue_needed()) {
         s_rescue_warned = 0;
         return;
@@ -149,6 +150,7 @@ static int pe_on_reset(void *ctx, void *user) {
 }
 
 void pe_requisition_menu_register(const char *mod_id) {
+    pe_menu_page_shown_if(PE_PAGE_REQUISITION, pe_shop_open_here);   /* hidden while closed (reward_rules) */
     pe_menu_register_info(PE_PAGE_REQUISITION, "Your Junk", "The live Junk balance.", pe_junk_text);
     pe_menu_register_dynamic_choice(PE_PAGE_REQUISITION, "Goods",
                                     "Tools disappear with a Tool Kit; effects disappear once unlocked.", &s_selected,

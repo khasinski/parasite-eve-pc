@@ -87,6 +87,11 @@ int pe_menu_register_digits(const char *sub, const char *label, const char *desc
 /* Describe sub-page `sub` of the current page: the footer line when its link is selected,
  * and its place among its sibling pages (lower first; pages without one keep their order). */
 int pe_menu_page(const char *sub, const char *description, int order);
+/* The page (under the current mod page) shows only while shown() answers nonzero; NULL: always. A
+ * hidden page's link, its rows and every page below it are left out of the panel while it is hidden. */
+int pe_menu_page_shown_if(const char *sub, PeMenuGet shown);
+/* 0 while the page at this full path, or one above it, is hidden */
+int pe_menu_page_shown(const char *path);
 /* The same for a mod's top page as the list of mods shows it (F1's first screen). Mods without
  * one are listed after those that have one, in start-up order. */
 int pe_menu_top_page(const char *page, const char *description, int order);
@@ -136,6 +141,7 @@ typedef struct PeMenuPageInfo {
     char path[96];
     const char *description;
     int order;
+    PeMenuGet shown;   /* pe_menu_page_shown_if; NULL: always shown */
 } PeMenuPageInfo;
 const PeMenuPageInfo *pe_menu_page_info(const char *path);
 int pe_menu_row_adjustable(const PeMenuRow *row);   /* left/right change it */

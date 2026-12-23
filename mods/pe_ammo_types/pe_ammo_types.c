@@ -488,8 +488,23 @@ static void api_fill(int rounds) {
         if (r->ammo) stack_show(p);
     }
 }
+static int api_carried(const char *type_id) {
+    const int t = live_index(type_id);
+    if (t < 0) return -1;
+    if (live_type_of_weapon(pe_equipped(0)) == t) return 1;
+    const int slots = Inv_GetAyaSlotLimit();
+    for (int i = 0; i < slots && i < 50; ++i) {
+        const int v = (u16)g_AyaInventoryItems[i];
+        if (v < 0x100 || v >= 0x180) continue;
+        const ItemDataRecord *item = &g_InventoryRuntime.equipment[v - 0x100];
+        if (item->kind >= 1 && item->kind <= 8 && live_type_of_weapon(item) == t) return 1;
+    }
+    return 0;
+}
+
 static const PeAmmoTypesApi s_api = {sizeof s_api, api_register, api_request, api_active,
-                                   api_rounds, api_add, api_fill, api_register_weapon_scheme, api_take};
+                                   api_rounds, api_add, api_fill, api_register_weapon_scheme, api_take,
+                                   api_carried};
 
 /* ---- F1 > Ammo ---- */
 static void text_in_force(char *out, unsigned size) {

@@ -211,8 +211,16 @@ uint32_t pe_shop_price(uint16_t id) {
 static int s_at_counter;
 void pe_shop_at_counter(int on) { s_at_counter = on; }
 
+/* A game played through PE may close the supply shop (reward_rules): Requisition hides and refuses. */
+int pe_shop_open_here(void) {
+    const PeRewardRulesApi *r = (const PeRewardRulesApi *)pe_service_get(PE_REWARD_RULES_SERVICE, PE_REWARD_RULES_SERVICE_VERSION);
+    return !r || r->struct_size < offsetof(PeRewardRulesApi, supply_shop) + sizeof r->supply_shop ||
+           !r->supply_shop || r->supply_shop();
+}
+
 /* Why the shop is closed right now, or NULL. */
 static const char *pe_shop_closed(void) {
+    if (!pe_shop_open_here()) return pe_l10n_ui("Requisition is closed in this game");
     if (!pe_game_loaded()) return pe_l10n_ui("Load a game first");
     if (!pe_shopw_enabled()) return pe_l10n_ui("Junk economy is off");
     if (!s_at_counter && !pe_free_field())

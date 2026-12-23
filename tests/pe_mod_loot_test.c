@@ -12,7 +12,15 @@ Pe1GameState g_GameState;
 InventoryItemWorkspace g_InventoryItemWorkspace;
 ItemDataRecord *pe_equipped(int armor) { (void)armor;return NULL; }
 int pe_rec_has_effect(const ItemDataRecord *rec,int effect) { (void)rec;(void)effect;return 0; }
-const void *pe_service_get(const char *name,int version) { (void)version; return !strcmp(name,"wallet")?(const void *)&s_wallet_api:!strcmp(name,"junk")?(const void *)&s_junk_api:NULL; }
+/* reward_rules: a game played through PE that steers its own rewards (published only when a check asks) */
+static int s_rules_on;
+static int rules_no(void) { return 0; }
+static const PeRewardRulesApi s_rules={sizeof s_rules,rules_no,rules_no};
+const void *pe_service_get(const char *name,int version) {
+    (void)version;
+    if(!strcmp(name,PE_REWARD_RULES_SERVICE))return s_rules_on?(const void *)&s_rules:NULL;
+    return !strcmp(name,"wallet")?(const void *)&s_wallet_api:!strcmp(name,"junk")?(const void *)&s_junk_api:NULL;
+}
 /* The battle end as the host runs it: wallet early, rewards, wallet late. */
 static void pe_on_rewards(PeHookRewards *r,void *u) { pe_on_rewards_early(r,u); pe_rw_on_rewards(r,u); pe_on_rewards_late(r,u); }
 void pe_log(const char *tag,const char *fmt,...) { (void)tag;(void)fmt; }
@@ -43,6 +51,16 @@ int main(void) {
     pe_on_rewards(&reward,NULL);
     assert(s_st.junk==13 && !s_found.junk_shown);
     for(int i=0;i<10;++i)assert(list[i].id==6);
+    /* reward_rules says no: no extra Junk and no rare joins the list; the wallet keeps what it holds */
+    {
+        BattleRewardSlot one[10]={{.id=6},{0}};
+        PeHookRewards r1={.exp=800,.list=one};
+        const uint32_t held=s_st.junk;const uint16_t dry=s_st.rare_dry;
+        s_rules_on=1;s_rw_tune_rare_guarantee=1;
+        pe_on_rewards(&r1,NULL);
+        assert(s_st.junk==held && s_st.rare_dry==dry && one[0].id==6 && one[1].id==0 && !s_found.junk_shown);
+        s_rules_on=0;
+    }
     s_st.preset=2;s_st.junk=123;s_st.rare_dry=17;
     pe_save_reset(NULL);
     assert(s_st.junk==0 && s_st.preset==2 && s_st.rare_dry==0);

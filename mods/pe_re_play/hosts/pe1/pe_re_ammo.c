@@ -21,10 +21,41 @@ static const char *pickup_type(const char *game, uint16_t item) {
     return NULL;
 }
 
+/* rounds of a game's ammo item into its type, under the carry cap (a pickup's are scaled by the preset
+ * first, a drop's are the preset's own) */
+static int ammo_give(const char *game, uint16_t item, unsigned count);
+
 int pe_re_ammo_pickup(const char *game, uint16_t item, unsigned count) {
+    if (!pickup_type(game, item)) return 0;
+    return ammo_give(game, item, pe_re_tuning_ammo_count(pe_re_tuning_active(game), count));
+}
+
+int pe_re_ammo_drop(const char *game, uint16_t item, unsigned count) { return ammo_give(game, item, count); }
+
+const char *pe_re_ammo_label(const char *game, uint16_t item) {
+    const PeRePe1Gear *gear = pe_re_pe1_gear(game);
+    const char *type = pickup_type(game, item);
+    for (int i = 0; gear && gear->ammo && type && i < gear->ammo->count; i++)
+        if (!strcmp(gear->ammo->types[i].id, type)) return gear->ammo->types[i].label;
+    return NULL;
+}
+
+/* re_host ammo_carried: a gun in hand or in the bag fires it; with per-type ammo off, any gun in hand
+ * fires PE's shared Bullets */
+int pe_re_ammo_carried(const char *game, uint16_t item) {
     const char *type = pickup_type(game, item);
     if (!type) return 0;
-    count = pe_re_tuning_ammo_count(pe_re_tuning_active(game), count);
+    const PeAmmoTypesApi *api = pe_service_get(PE_AMMO_TYPES_SERVICE, PE_AMMO_TYPES_SERVICE_VERSION);
+    const int carried = api && api->struct_size >= offsetof(PeAmmoTypesApi, carried) + sizeof api->carried &&
+                        api->carried ? api->carried(type) : -1;
+    if (carried >= 0) return carried;
+    const ItemDataRecord *gun = Inv_EquippedWeaponRecord();
+    return gun && gun->kind >= 1 && gun->kind <= 7;
+}
+
+static int ammo_give(const char *game, uint16_t item, unsigned count) {
+    const char *type = pickup_type(game, item);
+    if (!type) return 0;
     const PeAmmoTypesApi *api = pe_service_get(PE_AMMO_TYPES_SERVICE, PE_AMMO_TYPES_SERVICE_VERSION);
     const int rounds = api && api->rounds ? api->rounds(type) : -1;
     if (rounds >= 0) {

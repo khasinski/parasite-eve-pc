@@ -112,6 +112,7 @@ static void init(const char *mod_id, const char *store) {
     pe_re_ui_pe1_init(mod_id);
     pe_re_weapon_hooks();
     pe_re_shop_hooks();
+    pe_re_rewards_hooks(mod_id);
 }
 
 static uint16_t held_buttons(void) {
@@ -564,6 +565,8 @@ const ReHost *re_host(void) {
         .caption_show = pe_re_ui_pe1_caption_show,
         .add_points = pe_re_shop_add_points,
         .player_level = pe1_player_level,
+        .ammo_carried = pe_re_rewards_ammo_carried,
+        .give_drop = pe_re_rewards_give_drop,
         .weapon_store = pe_re_weapon_store,
         .weapon_withdraw = pe_re_weapon_withdraw,
         .player_recover = pe1_player_recover,

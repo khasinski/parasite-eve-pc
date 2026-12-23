@@ -35,6 +35,7 @@
 #include "pe_re_save.h"
 #include "pe_re_tuning.h"
 #include "pe_re_shop.h"
+#include "pe_re_drops.h"
 #include "pe_re_inv.h"
 #include "pe_re_menu.h"
 #include "pe_re_objects.h"
@@ -452,11 +453,26 @@ static void api_battle_foe_moved(uint8_t slot, double x, double z) {
 }
 static int api_battle_foe_kind(uint8_t slot);
 /* A foe's kill counts once: it pays the preset's BP for its kind (pe_re_shop.h) */
+/* The rare drop's generator: seeded once, moved on by every kill and by each session's number, so a
+ * reload doesn't replay the same luck */
+static uint32_t s_drop_rng;
+static int drop_carried(uint16_t item, void *user) {
+    const ReHost *host = user;
+    return RE_HOST_HAS(host, ammo_carried) && host->ammo_carried(item) > 0;
+}
 static void api_battle_foe_died(uint8_t slot) {
     if (!battle_current() || !pe_re_battle_foe_died(battle(), slot) || !s_session.game) return;
     const ReHost *host = re_host();
-    const int points = pe_re_kill_points(s_session.game->game, api_battle_foe_kind(slot));
+    const char *game = s_session.game->game;
+    const int points = pe_re_kill_points(game, api_battle_foe_kind(slot));
     if (points > 0 && RE_HOST_HAS(host, add_points)) host->add_points((unsigned)points);
+    PeReDrop drop;
+    if (!RE_HOST_HAS(host, ammo_carried) || !RE_HOST_HAS(host, give_drop)) return;
+    s_drop_rng ^= s_session_serial * 0x9E3779B9u;
+    if (!pe_re_drop_roll_game(game, &s_drop_rng, drop_carried, (void *)host, &drop)) return;
+    const int given = host->give_drop(drop.item, drop.rounds);
+    pe_mod_log("pe_re_play", "drop: kill in slot %u dropped %u of item 0x%02X%s", (unsigned)slot,
+               (unsigned)drop.rounds, (unsigned)drop.item, given > 0 ? "" : " (refused: full or no gun for it)");
 }
 /* The pad's motors off and the memo of Aya's state and its cues cleared: a battle's start and end */
 static void battle_cues_off(void) {

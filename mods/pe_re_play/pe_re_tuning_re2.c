@@ -18,7 +18,8 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         .ammo_pickup_scale = 1.0f,
         .ammo_cap_slots = 1,                    /* one RE2 case slot's worth, as RE2 */
         .melee_attack = 22,                     /* the baton about as strong as a mid PE club (doc 13.3) */
-        /* no BP shop, as RE2 has none: every bp_ price 0; no HP cut and no level band, so RE2's values stay */
+        /* no BP shop, as RE2 has none: every bp_ price 0; no HP cut and no level band, so RE2's values stay;
+         * no rare drop (RE2 drops nothing), no PE extras, no Requisition */
         .attack_gap_ticks = 0,
         .boss_headshot_cap_pct = 65,
     },
@@ -48,6 +49,7 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         /* The level band's lower half (doc 13.4): the levels re2_preset_check.py's LEVELS expects. */
         .expected_level = {7, 13, 18, 23, 28, 33, 33, 33},
         .band_width = 3, .band_step_pct = 5, .band_cap_pct = 25,   /* a wide band, re2_design_check.py BANDS */
+        .drop_one_in = 30,   /* the rare bullet drop (doc 11.2's starting point); no PE extras, no Requisition */
         .attack_gap_ticks = 42,
         .boss_headshot_cap_pct = 65,
         .headshot = {
@@ -81,6 +83,7 @@ const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS] = {
         /* The level band's lower half (doc 13.4): the levels re2_preset_check.py's LEVELS expects. */
         .expected_level = {7, 13, 18, 23, 28, 33, 33, 33},
         .band_width = 2, .band_step_pct = 4, .band_cap_pct = 15,   /* narrow and weaker, re2_design_check.py BANDS */
+        .drop_one_in = 60,   /* half as often as RPG (doc 11.5) */
         .attack_gap_ticks = 30,
         .boss_headshot_cap_pct = 60,
         .headshot = {

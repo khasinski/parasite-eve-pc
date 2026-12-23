@@ -6,6 +6,8 @@
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
+#include "pe_pages.h"
+#include "pe_services.h"
 #include "pe_save.h"
 #include "pe1/script_queue.h"
 SaveRuntimeState g_SaveRuntimeState;
@@ -37,7 +39,18 @@ int pe_catalog_armor_unlocked(int e) { return !!(unlocked&(1u<<e)); }
 int pe_catalog_unlock_armor(int e) { if(pe_catalog_armor_unlocked(e))return 0;unlocked|=1u<<e;return 1; }
 /* The Mod Catalog is its own mod: Requisition reaches it through the "catalog" service. */
 static const PeCatalogApi catalog={pe_catalog_armor_unlocked,pe_catalog_unlock_armor};
-const void *pe_service_get(const char *name,int version) { (void)version;return !strcmp(name,"catalog")?&catalog:NULL; }
+/* A game played through PE may close the shop (reward_rules): published only while a test turns it on. */
+static int shop_closed;
+static int rules_extras(void) { return 1; }
+static int rules_shop(void) { return 0; }
+static const PeRewardRulesApi rules={sizeof rules,rules_extras,rules_shop};
+const void *pe_service_get(const char *name,int version) {
+    (void)version;
+    if(!strcmp(name,PE_REWARD_RULES_SERVICE))return shop_closed?&rules:NULL;
+    return !strcmp(name,"catalog")?&catalog:NULL;
+}
+static PeMenuGet page_shown;
+int pe_menu_page_shown_if(const char *p,PeMenuGet shown) { assert(!strcmp(p,PE_PAGE_REQUISITION));page_shown=shown;return 0; }
 void pe_log(const char *t,const char *f,...) { (void)t;(void)f; }
 void pe_toast(const char *s) { snprintf(message,sizeof message,"%s",s); }
 const char *pe_mod_current(void) { return "test"; }
@@ -150,5 +163,13 @@ int main(void) {
     reset();*selection=row(0xF002);buy();buy();assert(unlocked==1u<<PE_FX_LUCKY_FIND && row(0xF002)==-1);
     *selection=row(0xF000);buy();buy();assert(unlocked==((1u<<PE_FX_LUCKY_FIND)|(1u<<PE_FX_BARGAIN)));
     assert(pe_shop_count()==all-2 && row(0xF000)==-1 && row(0xF001)>=0 && row(0xF003)>=0 && junk==10000-225-125);}
+    /* reward_rules: while a game played through PE closes it, the page hides, buying and the spare Club
+     * refuse, and no Junk moves; without the service PE's shop is as ever */
+    reset();assert(page_shown && page_shown());
+    shop_closed=1;assert(!page_shown());
+    assert(!strcmp(pe_shop_blocked(6),"Requisition is closed in this game"));
+    before=junk;assert(!purchase(6) && junk==before && !g_AyaInventoryItems[0]);
+    club();club();assert(!g_AyaInventoryItems[0]);
+    shop_closed=0;assert(page_shown() && purchase(6) && g_AyaInventoryItems[0]==6);
     puts("Requisition checks passed: prices, ammo/full bags, unlocks, Tool cap/kits, rescue/storage, guards, PESH saves, confirmation.");
 }

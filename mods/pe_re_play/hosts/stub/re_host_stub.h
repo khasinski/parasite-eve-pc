@@ -116,6 +116,10 @@ typedef struct ReHostStubState {
     int points_calls;                        /* add_points: kills paid */
     unsigned points;                         /* BP added in all */
     int level;                               /* player_level answers this */
+    int carried;                             /* ammo_carried answers this */
+    int drop_calls;                          /* give_drop: rare drops handed over */
+    uint16_t drop_item;                      /* the last one */
+    unsigned drop_rounds;
     int height_calls;                        /* set_player_height */
     double last_height;
     int last_zone_hurt_amount, last_zone_hurt_kind, last_zone_hurt_heading;

@@ -113,6 +113,8 @@ typedef struct PeReGamePack {
     /* the BP a kill of this enemy kind pays where the preset has a BP shop (pe_re_shop.h), 0: none; NULL:
      * kills pay no BP */
     int (*kill_points)(int kind);
+    /* the rare ammo a kill can drop (pe_re_drops.h); how often is the preset's drop_one_in. NULL: none */
+    const struct PeReDropRules *drops;
 } PeReGamePack;
 
 /* A player's name in what RE-Play says: the pack's, or "Player 1" and "Player 2". */

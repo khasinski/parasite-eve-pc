@@ -73,6 +73,14 @@ typedef struct PeReCombatTuning {
     uint8_t band_width;
     uint8_t band_step_pct;
     uint8_t band_cap_pct;
+    /* What a fight gives beyond EXP and BP. drop_one_in: a kill's rare ammo drop, 1 in this many, 0 none
+     * (the pack's drop table, pe_re_drops.h). host_rewards: 1 lets the host game's own extra battle
+     * rewards run (on PE1: extra Junk and the rare cascade); 0 turns them off. host_shop: 1 shows the host
+     * game's own supply shop (on PE1: Requisition); 0 hides it. Both are asked through the host's
+     * reward_rules service, never by a game's name. */
+    uint8_t drop_one_in;
+    uint8_t host_rewards;
+    uint8_t host_shop;
     uint16_t attack_gap_ticks;                  /* 60Hz global gap between foe attacks (0 = rule default) */
     uint16_t boss_headshot_cap_pct;             /* cap on headshot bonus portion for bosses (e.g. 65%) */
     PeReHeadshotRule headshot[PE_RE_WCLASS_COUNT];

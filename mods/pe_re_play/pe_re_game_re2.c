@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pe_re_game_re2.h"
+#include "pe_re_drops.h"
 #include "pe_re_battle_rules.h"
 #include "pe_re_computer.h"
 #include "pe_re_feedback.h"
@@ -246,6 +247,7 @@ const PeReGamePack pe_re_game_pack_re2 = {
     .tofu_steps = re2_tofu_steps,
     .player_moves = pe_re2_player_moves,
     .kill_points = re2_kill_points,
+    .drops = &pe_re_drops_re2,
     .pursuer = pe_re2_pursuer,
     .list_enemy = pe_re2_list_enemy,
 };

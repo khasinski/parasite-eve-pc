@@ -33,6 +33,7 @@ void pe_panel_build_entries(PePanelModel *p) {
     const size_t plen = strlen(p->path);
     int i, rows = 0, links, a, b;
     p->count = 0;
+    if (!pe_menu_page_shown(p->path)) return;   /* hidden now (pe_menu_page_shown_if): nothing on it */
     /* Rows of this page first, in registration order. */
     for (i = 0; i < pe_menu_row_count() && p->count < PE_PANEL_MAX_ENTRIES; ++i)
         if (strcmp(pe_menu_row(i)->page, p->path) == 0) {
@@ -53,7 +54,7 @@ void pe_panel_build_entries(PePanelModel *p) {
         memset(e, 0, sizeof *e);
         e->row = -1;
         snprintf(e->page, sizeof e->page, "%.*s", (int)(rest - page + strcspn(rest, "/")), page);
-        if (pe_panel_link_index(p, e->page) >= 0) continue;
+        if (pe_panel_link_index(p, e->page) >= 0 || !pe_menu_page_shown(e->page)) continue;
         e->name_at = (int)(rest - page);
         info = pe_menu_page_info(e->page);
         e->order = info ? info->order : 1000 + p->count;

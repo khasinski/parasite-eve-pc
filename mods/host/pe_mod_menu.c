@@ -353,19 +353,49 @@ int pe_menu_top_page(const char *page, const char *description, int order) {
     return page && *page ? pe_page_info_set(page, description, order) : -1;
 }
 
-static int pe_page_info_set(const char *path, const char *description, int order) {
+static PeMenuPageInfo *pe_page_info_at(const char *path, int order) {
     PeMenuPageInfo *p;
     int i;
     for (i = 0; i < s_page_count && strcmp(s_pages[i].path, path) != 0; ++i) {}
-    if (i == s_page_count) {
-        if (s_page_count >= PE_MAX_PAGES) return -1;
-        ++s_page_count;
-    }
-    p = &s_pages[i];
+    if (i < s_page_count) return &s_pages[i];
+    if (s_page_count >= PE_MAX_PAGES) return NULL;
+    p = &s_pages[s_page_count++];
+    memset(p, 0, sizeof *p);
     snprintf(p->path, sizeof p->path, "%s", path);
+    p->order = order;
+    return p;
+}
+
+static int pe_page_info_set(const char *path, const char *description, int order) {
+    PeMenuPageInfo *p = pe_page_info_at(path, order);
+    if (!p) return -1;
     p->description = description;
     p->order = order;
     return 0;
+}
+
+int pe_menu_page_shown_if(const char *sub, PeMenuGet shown) {
+    char path[96];
+    PeMenuPageInfo *p;
+    if (!sub || !*sub) return -1;
+    snprintf(path, sizeof path, "%s/%s", s_page, sub);
+    if (!(p = pe_page_info_at(path, 1000))) return -1;
+    p->shown = shown;
+    return 0;
+}
+
+int pe_menu_page_shown(const char *path) {
+    size_t n;
+    int i;
+    if (!path) return 1;
+    for (i = 0; i < s_page_count; ++i) {
+        const PeMenuPageInfo *p = &s_pages[i];
+        if (!p->shown) continue;
+        n = strlen(p->path);
+        if (strncmp(path, p->path, n) != 0 || (path[n] != '\0' && path[n] != '/')) continue;
+        if (!p->shown()) return 0;
+    }
+    return 1;
 }
 
 const PeMenuPageInfo *pe_menu_page_info(const char *path) {

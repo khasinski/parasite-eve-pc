@@ -36,6 +36,7 @@ extern const PeReQuestionRules pe_re_question_re2_rules;
 extern const PeReReachRules pe_re_reach_re2_rules;
 extern const PeReReactRules pe_re_react_re2_rules;
 extern const PeReSkipRules pe_re_skip_re2_rules;
+extern const struct PeReDropRules pe_re_drops_re2;
 extern const PeReTankRule pe_re_tank_re2_rule;
 extern const PeReCombatTuning pe_re_tuning_re2_presets[PE_RE_TUNING_PRESETS];
 extern const PeReMusicRules pe_re_music_re2_rules;

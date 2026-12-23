@@ -61,6 +61,8 @@ typedef struct PeAmmoTypesApi {
     void (*fill)(int rounds);                            /* add to every type in force (or PE's pools) */
     int (*register_weapon_scheme)(const PeAmmoScheme *scheme, PeAmmoWeaponType weapon_type);
     int (*take)(const char *type_id, int rounds);         /* rounds taken from its reserve; -1 not in force */
+    /* 1 when the gun in hand or a gun in the bag fires this type, 0 when none does; -1 not in force */
+    int (*carried)(const char *type_id);
 } PeAmmoTypesApi;
 
 #endif
