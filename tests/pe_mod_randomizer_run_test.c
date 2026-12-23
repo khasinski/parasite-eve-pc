@@ -136,6 +136,7 @@
 #include "pe1/field_collision.h"
 #include "pe1/field_sfx.h"
 #include "pe1/game_state.h"
+#include "pe1/game_timers.h"
 #include "pe1/inventory.h"
 #include "pe1/inventory_slots.h"
 #include "pe1/pad_state.h"
@@ -154,6 +155,7 @@
 #include "pe_rand_locks.h"
 #include "pe_rand_spots.h"
 #include "pe_rand_taken.h"
+#include <psyz/video.h>
 
 /* Fixture I/O: the test-disc object renames the real image reads to these. */
 int CdRom_ImageReadSectorsFromLba(u32 lba, void *buffer, u32 count);
@@ -553,6 +555,7 @@ struct Run {
     int full, swap; unsigned nhas, nlack; u32 has[4], lack[4];   /* bag=full, swap=N, has=, lack= */
     int stats; unsigned nforce; u16 force_to[4], force_room[4], force_from[4];   /* stats, force=5<M005:2 */
     unsigned nai; u16 ai_to[4], ai_room[4], ai_from[4];       /* ai=5<M012:5 */
+    unsigned rng, clock;                                      /* rng=, clock=: a real line's own dice, and play clock */
     char id[48];                                              /* id=: echoed on the output line */
 };
 
@@ -678,6 +681,8 @@ static int parse_run(char *line, Run *r) {
         }
         if (!strcmp(tok, "gate")) { r->gate = 1; continue; }
         if (!strcmp(tok, "foes")) { r->foes = 1; continue; }
+        if (!strncmp(tok, "rng=", 4)) { r->rng = (unsigned)atoi(tok + 4); continue; }
+        if (!strncmp(tok, "clock=", 6)) { r->clock = (unsigned)atoi(tok + 6); continue; }
         if (!strcmp(tok, "floor")) { r->floor = 1; continue; }
         if (!strncmp(tok, "from=M", 6)) { r->from = (unsigned)atoi(tok + 6); if (!r->from || r->from > SCENE_ROOM_COUNT) return 0; continue; }
         if (!strncmp(tok, "door=M", 6)) { r->door = (unsigned)atoi(tok + 6); r->has_door = 1; continue; }
@@ -842,7 +847,7 @@ static void do_run(const Run *r, FILE *out) {
         if (r->foes) {   /* exactly the plan's swaps in this room */
             static uint16_t plan[PE_RAND_FOES];
             int moved[16] = {0};
-            pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, r->seed, plan);
+            pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, r->seed, PE_RAND_FOES_VERSION, plan);
             for (unsigned i = 0; i < PE_RAND_FOES; ++i)
                 if (g_pe_rand_foes[i].room == r->room && plan[i] != i) moved[g_pe_rand_foes[i].entity] = 1;
             for (unsigned e = 0; e < tasks->count && e < 16; ++e) {
@@ -1085,7 +1090,7 @@ static void do_run(const Run *r, FILE *out) {
  * op 85, and Battle_Update, the enemies' AI, hits and deaths are the game's. The test's own frame hook
  * walks Aya through the line's at= stops until a battle starts, then presses the attack button until it
  * is over; her HP is topped up every frame so a fight always runs to its end.
- * A line: M013 0x0 0x0 real gate foes seed=123456,2 [at=x,z ...] [ai=E<Mroom:e ...] [id=...]
+ * A line: M013 0x0 0x0 real gate foes seed=123456,2 [at=x,z ...] [ai=E<Mroom:e ...] [rng=N] [clock=N] [id=...]
  * One output line per runs line:
  *   real M013 end=<won|nofight|stuck|dead> start=F over=F frames=N foes=<slot:type:first HP>last HP,...>
  *        hit=<Aya's biggest single loss> taken=<all she lost> shots=<frames a foe lost HP> id=...
@@ -1228,6 +1233,51 @@ static int real_pad(void *ctx, void *user) {
     return 0;
 }
 
+/* When a fight's pictures are taken: every 120 frames up to 690, or PE_RUN_SHOT_EVERY=fx: every 8 for a second
+ * after an attack effect asked for its picture (PE_HOOK_EFFECT_PICTURE), 24 at most. */
+static int s_effect_left, s_effect_shots;
+static int real_effect_seen(void *ctx, void *user) {
+    (void)user;
+    if (((PeHookEffectPicture *)ctx)->type >= 0) s_effect_left = 60;
+    return 0;
+}
+static int real_shot_due(unsigned at) {
+    const char *every = getenv("PE_RUN_SHOT_EVERY");
+    if (!every || strcmp(every, "fx")) return at % 120 == 90 && at < 700;
+    if (!at) s_effect_left = s_effect_shots = 0;
+    if (s_effect_left > 0) --s_effect_left;
+    return s_effect_left > 0 && at % 8 == 0 && s_effect_shots < 24 && ++s_effect_shots;
+}
+
+/* PE_RUN_SHOTS: a folder. The line's fight is drawn for real (the GPU, its window hidden) and pictures of it are kept there,
+ * <id>-<frames into the fight>.ppm, to look at: what a moved foe looks like is no other check's business. */
+static void real_shot(const char *id, unsigned at) {
+    char path[512]; int w = 0, h = 0;
+    u8 *rgb = Psyz_VideoAllocRenderedFrame(&w, &h);
+    snprintf(path, sizeof(path), "%s/%s-%u.ppm", getenv("PE_RUN_SHOTS"), id, at);
+    FILE *f = rgb ? fopen(path, "wb") : NULL;
+    if (!f) fprintf(stderr, "no picture %s\n", path);
+    else { fprintf(f, "P6\n%d %d\n255\n", w, h); fwrite(rgb, 3, (size_t)w * (size_t)h, f); fclose(f); }
+    free(rgb);
+}
+
+/* A swap the mod didn't do (script or model): the actor of the first ai= still its room's own, else -1. */
+static int real_refused(const Run *r) {
+    const u8 *assets = (const u8 *)g_GameState.loaded_scene_assets;
+    const SceneRoomDirectory *dir = (const void *)(assets + word_at(assets, 4));
+    const u32 task = dir->taskBlock & 0x3FFFFF, banks = word_at((const u8 *)dir, 0x0C);
+    const u8 *code = assets + (word_at(assets, task + 4) & 0xFFFFFF), *record = assets + (banks & 0x3FFFFF);
+    const RelocBlock *tasks = g_GameState.bank_reset_944[0];
+    for (unsigned i = 0; i < r->nai; ++i) {
+        const unsigned e = r->ai_to[i];
+        const u8 *script = e < tasks->count ? tasks->offsets[e] : NULL;
+        if (!script || (script >= code && script < code + (word_at(assets, task) & 0xFFFFFF))) return (int)e;
+        for (unsigned k = 0; k < banks >> 22; ++k)
+            if (record[12 * k + 7] == e && g_GameState.bank_slots[e] == assets + (word_at(record, 12 * k + 4) & 0xFFFFFF)) return (int)e;
+    }
+    return -1;
+}
+
 static int real_frame(void *ctx, void *user) {
     (void)ctx; (void)user;
     const Run *r = rl.r;
@@ -1237,8 +1287,14 @@ static int real_frame(void *ctx, void *user) {
     real_mem();
     FieldActor *aya = g_PlayerEntity;
     Combatant *me = aya ? (Combatant *)aya->state : NULL;
-    if (rl.start < 0 && real_in_battle()) rl.start = (int)frame;
+    if (rl.start < 0 && real_in_battle()) {
+        rl.start = (int)frame;
+        const int e = g_GameState.loaded_scene_assets ? real_refused(r) : -1;
+        if (e >= 0) FAIL("M%03u %s: actor %d still has its own script or model", r->room, r->id, e);
+    }
     if (rl.start >= 0 && rl.over < 0 && !real_in_battle()) rl.over = (int)frame;
+    if (rl.start >= 0 && rl.over < 0 && getenv("PE_RUN_SHOTS") && real_shot_due(frame - (unsigned)rl.start))
+        real_shot(r->id, frame - (unsigned)rl.start);
     /* her stops, in turn, then the last one; not while the room walks her itself (op 68 or 219: M199's walk to
      * its fight after a text), where holding her at the stop means the walk never arrives */
     if (rl.start < 0 && r->at && frame >= AT_FRAME && aya && !real_walked(aya)) {
@@ -1399,6 +1455,8 @@ static int real_new_game(void) {
  * operand words with their modes), so a stuck line says what the room was waiting for. */
 static void real_where(void) {
     unsigned shown = 0;
+    for (FieldActor *a = g_FieldActorListHead; a; a = a->next)
+        fprintf(stderr, "  at: e%u#%u %d,%d,%d flags %#x\n", a->type_id, a->sub_id, a->pos_x >> 16, a->pos_y >> 16, a->pos_z >> 16, (unsigned)a->flags);
     for (FieldActor *a = g_FieldActorListHead; a && shown < 24; a = a->next)
         for (int i = 0; i < 3; ++i)
             for (ScriptNode *n = a->script_node_lists[i]; n && shown < 24; n = n->next) {
@@ -1418,12 +1476,19 @@ static void do_real(const Run *r, FILE *out, unsigned line) {
     if (!r->gate || !r->seeded) { FAIL("M%03u: a real line needs gate and seed= (the real mod)", r->room); return; }
     ++real_beat;
     if (!real_new_game()) { FAIL("M%03u: the new game didn't set up", r->room); return; }
+    /* The same dice for the same line, whatever ran before it; rng=N rolls others (another formation, or a floor of the
+     * Chrysler Building whose visit has a fight at all). */
+    Draw_InitGpuHwRegs();
+    for (unsigned i = 16; r->rng && i < 33; ++i)   /* 14 and 15 are the generator's cursors */
+        g_DrawPrimGeneratorWords[i] ^= (r->rng * 2654435761u + i) * 1597334677u;
+    GAME_TIME_COUNTER(1) = (s32)r->clock;   /* a room picks its group of foes by it (op 210) */
     if (!g_RoomSectorTable[r->room - 1].roomSectors) { FAIL("M%03u is no room on the disc", r->room); return; }
     ++real_beat;
     if (!start_gate(r)) { FAIL("M%03u: a real line needs the real lines' one seed= (mod host in %s)", r->room, gate_dir); return; }
     if (!hooked) {
         hooked = 1;
-        if (pe_hook_add(PE_HOOK_FRAME, real_frame, NULL, 0, "pe_randomizer") || pe_hook_add(PE_HOOK_PAD_READ, real_pad, NULL, 0, "pe_randomizer")) {
+        if (pe_hook_add(PE_HOOK_FRAME, real_frame, NULL, 0, "pe_randomizer") || pe_hook_add(PE_HOOK_PAD_READ, real_pad, NULL, 0, "pe_randomizer") ||
+            pe_hook_add(PE_HOOK_EFFECT_PICTURE, real_effect_seen, NULL, 100, "pe_randomizer")) {
             FAIL("the test's frame and pad hooks weren't taken"); return;
         }
     }
@@ -1434,6 +1499,9 @@ static void do_real(const Run *r, FILE *out, unsigned line) {
             !pe_rand_model_force(r->room, r->ai_to[i], r->ai_room[i], r->ai_from[i])) {
             FAIL("M%03u: ai=%u<M%03u:%u: not taken", r->room, r->ai_to[i], r->ai_room[i], r->ai_from[i]);
             return;
+        } else {   /* the slot's own numbers and attack power, as a plan gives them */
+            pe_rand_battle_force(r->room, r->ai_to[i], r->room, r->ai_to[i]);
+            pe_rand_battle_attack(r->room, r->ai_to[i], r->ai_room[i], r->ai_from[i]);
         }
     set_vars(r);
     memset(&rl, 0, sizeof(rl));
@@ -1490,7 +1558,7 @@ int main(int argc, char **argv) {
     const int real = getenv("PE_RUN_REAL") != NULL;
     PeDisc disc = {0};
     /* Nothing is drawn, but ResetGraph opens psyz: keep it windowless whichever way the test runs. */
-    if (!SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PSYZ_HEADLESS", "1", true) ||
+    if (!SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PSYZ_HEADLESS", real && getenv("PE_RUN_SHOTS") ? "gpu" : "1", true) ||
         !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_AUDIODRIVER", "dummy", true)) return 1;
     /* Real fights: the sound driver's clock follows the frames, not wall time (the game's own offline mode). */
     if (real && !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PSYZ_AUDIO_CLOCK", "video", true)) return 1;

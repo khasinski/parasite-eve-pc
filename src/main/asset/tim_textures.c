@@ -6,6 +6,7 @@
 #include "pe1/psyq_tim.h"
 #include "pe1/render_animation_frame.h"
 #include "pe1/scene_assets.h"
+#include "pe_hooks.h"
 
 
 /* Native storage for the original shared PM table record. */
@@ -107,6 +108,10 @@ restart:
                 rect.h = image->source.bytes.height ? image->source.bytes.height : 256;
                 LoadImage(&rect, SceneAsset_ResolveOffset(image, image->source.offsetAndHeight & 0xFFFFFF));
             }
+#ifdef PE_MODS
+            PeHookEffectPicture hook = {-1, -1};
+            PE_HOOK(PE_HOOK_EFFECT_PICTURE, &hook);
+#endif
             state->tim_load_state = 0;
             state->flags &= ~8;
             return 0;

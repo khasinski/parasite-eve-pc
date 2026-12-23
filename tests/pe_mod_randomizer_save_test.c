@@ -464,8 +464,9 @@ static void end_screen(void) {
 
 int main(void) {
     static uint8_t card[0x2000], old[0x2000], bare[0x2000], again[0x2000];
-    static uint16_t layout[PE_RAND_SPOTS], plan[PE_RAND_FOES];
+    static uint16_t layout[PE_RAND_SPOTS], plan[PE_RAND_FOES], plan6[PE_RAND_FOES];
     PeRandItems items;
+    PeRandPlan kept6, upgraded;
 
     assert(pe_rand_init() == 0);
     assert(s_code == s_code_shown && s_code == pe_rand_code_next());   /* not the stale one */
@@ -492,18 +493,47 @@ int main(void) {
     as_version(old, OLD_LOGIC, OLD_TABLE, OLD_FOES);
     load(card);
     assert(pe_save_recovery_patch(old, "pe_randomizer.items", 1, &s_items, sizeof s_items) == 0);
-    assert(pe_save_recovery_patch(old, "pe_randomizer.plan", 1, &s_kept_plan, sizeof s_kept_plan) == 0);
+    /* its enemies: seed 641276's of that version, by its own foe numbers */
+    s_foes_run.version = OLD_FOES;
+    memset(&s_kept_plan, 0, sizeof s_kept_plan);
+    pe_rand_foes_apply();
+    memcpy(plan6, s_plan, sizeof plan6);
+    kept6 = s_kept_plan;
+    assert(kept6.count == PE_RAND_PLAN1_FOES && memcmp(plan6, plan, sizeof plan));
+    assert(pe_save_recovery_patch(old, "pe_randomizer.plan", 2, &kept6, sizeof kept6) == 0);
     s_alone = 0; s_others_on = 1; s_stood_alone = 0;
     load(old);
     assert(s_run.logic == OLD_LOGIC && s_run.seed == 111111);
     assert(s_stood_alone && s_alone);   /* other mods stop for it, as for a run of this version */
     assert(pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout));
-    assert(s_plan_given && !memcmp(plan, s_forced, sizeof plan));
+    assert(s_plan_given && !memcmp(plan6, s_forced, sizeof plan));
     assert(s_result.keys_moved && !s_result.keys_locked);
     /* and its next saves hold the same */
     save(again);
     load(card); load(again);
-    assert(s_run.logic == OLD_LOGIC && pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan, s_forced, sizeof plan));
+    assert(s_run.logic == OLD_LOGIC && pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan6, s_forced, sizeof plan));
+
+    /* The plan's first record version (its 259 foes and no more room) reads as the same plan. */
+    {
+        uint8_t first[2 + 259 + 33];
+        memcpy(first, &kept6.count, 2);
+        memcpy(first + 2, kept6.low, 259);
+        memcpy(first + 2 + 259, kept6.high, 33);
+        assert(!pe_rand_plan_upgrade(&upgraded, first, sizeof first, 1) && !memcmp(&upgraded, &kept6, sizeof kept6));
+        assert(pe_rand_plan_upgrade(&upgraded, first, sizeof first - 1, 1) && pe_rand_plan_upgrade(&upgraded, first, sizeof first, 0));
+    }
+
+    /* A run whose enemies are an older version's and whose save has no plan: its seed gives them again, and the
+     * next save keeps them. */
+    new_game(641276);
+    assert(pe_save_retire_record(&s_plan_record) == 0);
+    save(bare);
+    as_version(bare, PE_RAND_LOGIC_VERSION, PE_RAND_TABLE_VERSION, OLD_FOES);
+    load(card); load(bare);
+    assert(!s_toast[0] && s_plan_given && !memcmp(plan6, s_forced, sizeof plan) && !memcmp(&s_kept_plan, &kept6, sizeof kept6));
+    save(again);
+    load(card); load(again);
+    assert(has(again, "pe_randomizer.plan") && !memcmp(plan6, s_forced, sizeof plan));
 
     /* A run of an older version with no layout in it (0.17.3 and before): vanilla, said so, its record kept. */
     new_game(111111);

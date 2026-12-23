@@ -238,6 +238,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_ENEMY_AI_DECISION] = "enemy ai decision",
         [PE_HOOK_TUNE_UP_COUNTS] = "tune-up counts",
         [PE_HOOK_SCRIPT_PAD] = "script pad",
+        [PE_HOOK_EFFECT_PICTURE] = "effect picture",
     };
     return id >= 0 && id < PE_HOOK_COUNT && names[id] ? names[id] : "?";
 }

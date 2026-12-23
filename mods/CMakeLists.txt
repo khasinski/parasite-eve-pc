@@ -696,6 +696,12 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
     set_tests_properties(mod-randomizer-realfights PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800 LABELS "game-assets"
         ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy;PE_RUN_REAL=1;PE_RUN_REAL_KNOWN=${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer/tools/realfights-known.txt"
         PASS_REGULAR_EXPRESSION "Randomizer runs:")
+    # Battles that once froze, crashed or never ended, found by fighting every kind of foe in every slot
+    # (tools/foekinds.py, an hour and a half; tools/foekinds-runs.txt keeps one or two of each).
+    add_test(NAME mod-randomizer-foekinds COMMAND test-mod-randomizer-run
+        "${CMAKE_CURRENT_BINARY_DIR}/randomizer-foekinds.txt" "${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer/tools/foekinds-runs.txt")
+    set_tests_properties(mod-randomizer-foekinds PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS "game-assets"
+        ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy;PE_RUN_REAL=1" PASS_REGULAR_EXPRESSION "Randomizer runs:")
     # Story windows for the fill (tools/windowruns.py wrote the runs from the story walk): every table give
     # in every walk state of its room, every walked lock with and without its key. Data, no checks;
     # `windowruns.py table` turns the output into windows.txt.

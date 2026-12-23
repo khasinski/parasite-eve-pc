@@ -18,8 +18,8 @@
  *
  * Enemies (F1 > Randomizer > Randomize enemies, on top of the items, same seed): the seed's foe plan
  * (pe_rand_foes_generate) goes into the model and AI switches, which give each moved slot its foe's model,
- * animations and script at every load of its room; the slot keeps its stats. Bosses and the rest mix
- * (PE_RAND_MOVE_BOSSES); bosses whose room runs the fight stay.
+ * animations and script at every load of its room; the slot keeps its stats. Real bosses stay and
+ * appear in no other slot.
  * The game keeps whether it was started with enemies on (the "pe_randomizer.foes" record). */
 #include "../host/pe_file_io.h"
 #include <SDL3/SDL.h>
@@ -82,12 +82,13 @@ typedef struct PeRandItems {
     uint8_t item[PE_RAND_SPOTS];      /* by spot number */
 } PeRandItems;
 _Static_assert(sizeof(PeRandItems) == 200, "the saved record's layout: a new size needs a new record version");
+enum { PE_RAND_PLAN_FOES = 320, PE_RAND_PLAN1_FOES = 259 };   /* the record's room; version 1's, as many as it had foes */
 typedef struct PeRandPlan {
     uint16_t count;
-    uint8_t low[PE_RAND_FOES], high[(PE_RAND_FOES + 7) / 8];   /* by foe number, 9 bits each */
+    uint8_t low[PE_RAND_PLAN_FOES], high[PE_RAND_PLAN_FOES / 8];   /* by the run's version's foe numbers, 9 bits each */
 } PeRandPlan;
-_Static_assert(sizeof(PeRandPlan) == 294, "the saved record's layout: a new size needs a new record version");
-_Static_assert(PE_RAND_FOES <= 512, "a foe number is 9 bits");
+_Static_assert(sizeof(PeRandPlan) == 362, "the saved record's layout: a new size needs a new record version");
+_Static_assert(PE_RAND_FOES <= PE_RAND_PLAN_FOES, "a foe number is 9 bits, and the record has room for them");
 static PeRandItems s_items;
 static PeRandPlan s_kept_plan;
 /* The hints this run asked for, saved as "pe_randomizer.hints" from the first one on: bit (item - 0xC8) of a key,
@@ -131,14 +132,23 @@ static int pe_rand_supported(void) {
     return (s_run.logic == PE_RAND_LOGIC_VERSION && s_run.table == PE_RAND_TABLE_VERSION) || pe_rand_kept_layout(kept);
 }
 
-static int pe_rand_plan_kept(void) {
-    return s_kept_plan.count && s_kept_plan.count <= PE_RAND_FOES && s_foes_run.version >= PE_RAND_FOES_SINCE &&
+/* The run's version is one whose plan this build knows, from the save or again from the seed. */
+static int pe_rand_foes_supported(void) {
+    return s_run.on && pe_rand_supported() && s_foes_run.on && s_foes_run.version >= PE_RAND_FOES_SINCE &&
            s_foes_run.version <= PE_RAND_FOES_VERSION;
 }
 
-static int pe_rand_foes_supported(void) {
-    return s_run.on && pe_rand_supported() && s_foes_run.on &&
-           (s_foes_run.version == PE_RAND_FOES_VERSION || pe_rand_plan_kept());
+/* The save's own plan into s_plan: 0 when it has none. */
+static int pe_rand_kept_plan(void) {
+    uint16_t foes[PE_RAND_FOES];
+    const unsigned n = pe_rand_foes_of(g_pe_rand_foes, PE_RAND_FOES, s_foes_run.version, foes);
+    if (!s_kept_plan.count || s_kept_plan.count > n) return 0;
+    for (unsigned i = 0; i < PE_RAND_FOES; ++i) s_plan[i] = (uint16_t)i;
+    for (unsigned k = 0; k < s_kept_plan.count; ++k) {
+        const unsigned from = s_kept_plan.low[k] | (s_kept_plan.high[k / 8] >> (k % 8) & 1u) << 8;
+        if (from < n) s_plan[foes[k]] = foes[from];
+    }
+    return 1;
 }
 
 /* The run's plan into the save, once. Without room for it the run still plays, in this version. */
@@ -148,12 +158,16 @@ static void pe_rand_keep_plan(void) {
         pe_mod_log(MOD_ID, "no save space for the enemy plan: only this version can play this game's enemies");
         return;
     }
+    uint16_t foes[PE_RAND_FOES], number[PE_RAND_FOES] = {0};
+    const unsigned n = pe_rand_foes_of(g_pe_rand_foes, PE_RAND_FOES, s_foes_run.version, foes);
+    for (unsigned k = 0; k < n; ++k) number[foes[k]] = (uint16_t)k;
     memset(&s_kept_plan, 0, sizeof s_kept_plan);
-    for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
-        s_kept_plan.low[i] = (uint8_t)s_plan[i];
-        s_kept_plan.high[i / 8] |= (uint8_t)((s_plan[i] >> 8 & 1) << (i % 8));
+    for (unsigned k = 0; k < n; ++k) {
+        const unsigned from = number[s_plan[foes[k]]];
+        s_kept_plan.low[k] = (uint8_t)from;
+        s_kept_plan.high[k / 8] |= (uint8_t)((from >> 8 & 1) << (k % 8));
     }
-    s_kept_plan.count = PE_RAND_FOES;
+    s_kept_plan.count = (uint16_t)n;
 }
 
 /* This game's plan into the switches (they swap at each room load), or nothing when its enemies are vanilla. */
@@ -162,12 +176,10 @@ static void pe_rand_foes_apply(void) {
     s_plan_given = 0;
     s_plan_moved = 0;
     if (!pe_rand_foes_supported()) return;
-    if (pe_rand_plan_kept()) {
-        for (unsigned i = 0; i < PE_RAND_FOES; ++i)
-            s_plan[i] = (uint16_t)(i < s_kept_plan.count ? s_kept_plan.low[i] | (s_kept_plan.high[i / 8] >> (i % 8) & 1) << 8 : i);
+    if (pe_rand_kept_plan()) {
         s_plan_moved = pe_rand_foes_keep(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_plan);
     } else {
-        s_plan_moved = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_run.seed, s_plan);
+        s_plan_moved = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_run.seed, s_foes_run.version, s_plan);
         pe_rand_keep_plan();
     }
     pe_rand_model_clear();
@@ -183,8 +195,8 @@ static void pe_rand_foes_apply(void) {
         pe_rand_battle_attack(a->room, a->entity, b->room, b->entity);
     }
     s_plan_given = 1;
-    pe_log("rand_foes", "seed=%06u version=%u moved=%u of %u", (unsigned)s_run.seed, PE_RAND_FOES_VERSION, s_plan_moved,
-           (unsigned)PE_RAND_FOES);
+    pe_log("rand_foes", "seed=%06u version=%u moved=%u of %u", (unsigned)s_run.seed, (unsigned)s_foes_run.version,
+           s_plan_moved, (unsigned)PE_RAND_FOES);
 }
 
 static int pe_is_key_item(unsigned id) { return (id >= 0x38 && id <= 0x3E) || (id >= 0xC8 && id <= 0xDC); }
@@ -759,7 +771,7 @@ static void pe_rand_spoiler(void) {
             }
         }
     if (s_foes_run.on) {
-        fprintf(f, "\nEnemies (%u of %u slots moved, bosses included):\n", s_plan_moved, (unsigned)PE_RAND_FOES);
+        fprintf(f, "\nEnemies (%u of %u slots moved):\n", s_plan_moved, (unsigned)PE_RAND_FOES);
         for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
             const PeRandFoe *a = &g_pe_rand_foes[i], *b = &g_pe_rand_foes[s_plan[i]];
             if (s_plan[i] == i) continue;
@@ -940,7 +952,17 @@ static const PeSaveRecord s_foes_record = {"pe_randomizer.foes", 1, &s_foes_run,
 static int pe_rand_items_alone(const void *data) { (void)data; return 0; }
 static const PeSaveRecord s_items_record = {"pe_randomizer.items", 1, &s_items, sizeof s_items, NULL, NULL, NULL, NULL,
                                             pe_rand_items_alone, 1};
-static const PeSaveRecord s_plan_record = {"pe_randomizer.plan", 1, &s_kept_plan, sizeof s_kept_plan, NULL, NULL, NULL,
+/* Version 1 is the same list with room for its 259 foes. */
+static int pe_rand_plan_upgrade(void *data, const uint8_t *old, unsigned size, unsigned version) {
+    PeRandPlan *plan = data;
+    if (version != 1 || size != sizeof plan->count + PE_RAND_PLAN1_FOES + (PE_RAND_PLAN1_FOES + 7) / 8) return 1;
+    memset(plan, 0, sizeof *plan);
+    memcpy(&plan->count, old, sizeof plan->count);
+    memcpy(plan->low, old + sizeof plan->count, PE_RAND_PLAN1_FOES);
+    memcpy(plan->high, old + sizeof plan->count + PE_RAND_PLAN1_FOES, (PE_RAND_PLAN1_FOES + 7) / 8);
+    return plan->count > PE_RAND_PLAN1_FOES;
+}
+static const PeSaveRecord s_plan_record = {"pe_randomizer.plan", 2, &s_kept_plan, sizeof s_kept_plan, NULL, pe_rand_plan_upgrade, NULL,
                                            NULL, NULL, 2};
 static const PeSaveRecord s_hints_record = {"pe_randomizer.hints", 1, &s_hints, sizeof s_hints, NULL, NULL, NULL, NULL,
                                             NULL, 2};

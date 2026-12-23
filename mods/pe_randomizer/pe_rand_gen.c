@@ -317,7 +317,36 @@ static int foe_ok(const uint32_t *ok, unsigned count, unsigned a, unsigned b) {
     return ok[a * ((count + 31) / 32) + b / 32] >> (b % 32) & 1;
 }
 
-unsigned pe_rand_foes_generate(const PeRandFoe *foes, const uint32_t *ok, unsigned count, uint32_t seed, uint16_t *out) {
+/* The room of slot `at` has places for its attack pictures: its fixed ones, those of slots before `at` as `plan`
+ * gives them, foe b's, and those of the slots after it (their own, or by the plan too: `whole`). */
+static int foe_pictures_fit(const PeRandFoe *foes, unsigned count, const uint16_t *plan, unsigned at, unsigned b, int whole) {
+    uint8_t have[2 + 10];
+    unsigned n = 0, first = at;
+    for (unsigned k = 0; k < 2; ++k) if (foes[at].pictures[k]) have[n++] = foes[at].pictures[k];
+    while (first && foes[first - 1].room == foes[at].room) --first;
+    for (unsigned j = first; j < count && foes[j].room == foes[at].room && n < sizeof have; ++j) {
+        const uint8_t picture = foes[j == at ? b : j < at || whole ? plan[j] : j].picture;
+        unsigned k = 0;
+        while (k < n && have[k] != picture) ++k;
+        if (picture && k == n) have[n++] = picture;
+    }
+    return n <= 2;
+}
+
+unsigned pe_rand_foes_of(const PeRandFoe *foes, unsigned count, unsigned version, uint16_t *out) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < count; ++i)
+        if (foes[i].since <= version) out[n++] = (uint16_t)i;
+    return n;
+}
+
+/* A foe that a version's plans move. */
+static int foe_moves(const PeRandFoe *foe, unsigned version) {
+    return foe->since <= version && (!foe->boss || version < 7);
+}
+
+unsigned pe_rand_foes_generate(const PeRandFoe *foes, const uint32_t *ok, unsigned count, uint32_t seed, unsigned version,
+                               uint16_t *out) {
     static uint16_t pick[PE_RAND_MAX_SPOTS];
     unsigned moved = 0, end = 0, rows_end = 0;
     PeRng rng;
@@ -327,12 +356,13 @@ unsigned pe_rand_foes_generate(const PeRandFoe *foes, const uint32_t *ok, unsign
     for (unsigned i = 0; i < count; ++i) {
         unsigned n = 0;
         if (!i || foes[i].room != foes[i - 1].room) { end = foes[i].end; rows_end = foes[i].rows_end; }
-        if (foes[i].boss && !PE_RAND_MOVE_BOSSES) continue;
+        if (!foe_moves(&foes[i], version)) continue;
         for (unsigned b = 0; b < count; ++b)
-            if (foe_ok(ok, count, i, b) && (PE_RAND_MOVE_BOSSES || !foes[b].boss)) pick[n++] = (uint16_t)b;
+            if (foe_ok(ok, count, i, b) && foe_moves(&foes[b], version)) pick[n++] = (uint16_t)b;
         while (n) {   /* a random one of those left, until one fits */
             const unsigned k = rng_below(&rng, n), b = pick[k];
             pick[k] = pick[--n];
+            if (version >= 7 && !foe_pictures_fit(foes, count, out, i, b, 0)) continue;
             if (foe_fits(&foes[i], &foes[b], &end, &rows_end)) { out[i] = (uint16_t)b; ++moved; break; }
         }
     }
@@ -345,7 +375,6 @@ unsigned pe_rand_foes_keep(const PeRandFoe *foes, const uint32_t *ok, unsigned c
         if (!i || foes[i].room != foes[i - 1].room) { end = foes[i].end; rows_end = foes[i].rows_end; }
         if (plan[i] == i) continue;
         if (plan[i] < count && foe_ok(ok, count, i, plan[i]) &&
-            (PE_RAND_MOVE_BOSSES || (!foes[i].boss && !foes[plan[i]].boss)) &&
             foe_fits(&foes[i], &foes[plan[i]], &end, &rows_end)) ++moved;
         else plan[i] = (uint16_t)i;
     }
@@ -360,8 +389,9 @@ const char *pe_rand_foes_check(const PeRandFoe *foes, const uint32_t *ok, unsign
             return "table not in room order";
         if (plan[i] == i) continue;
         if (plan[i] >= count || !foe_ok(ok, count, i, plan[i])) return "a slot takes a foe it may not";
-        if ((foes[i].boss || foes[plan[i]].boss) && !PE_RAND_MOVE_BOSSES) return "a boss moved";
+        if (foes[i].boss || foes[plan[i]].boss) return "a boss moved";
         if (!foe_fits(&foes[i], &foes[plan[i]], &end, &rows_end)) return "a model doesn't fit its room";
+        if (!foe_pictures_fit(foes, count, plan, i, plan[i], 1)) return "an attack picture has no place in its room";
     }
     return 0;
 }
