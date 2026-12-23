@@ -9,6 +9,9 @@
 #include "../mods/host/pe_kit_pe1.h"
 #include "../mods/host/pe_kit_host.h"
 #include "psyz/video.h"
+#include "pe1/draw_buffers.h"
+#include "pe1/collision_database.h"
+#include "pe1/field_collision.h"
 #endif
 
 static int native_pe1_kit(void) {
@@ -94,6 +97,10 @@ static int native_pe1_kit(void) {
     draw->surface_free(&surface);
     if (game->player() != (BattleEntity *)g_PlayerEntity) return 1;
     if (draw->accent != &pe_ui_accent || render->vsync != Psyz_VideoVSync || field->output_volume() > 100) return 1;
+    if (field->collision_db != &g_CollisionDb || field->collision_planes != &g_CollisionPlaneTable ||
+        field->find_floor != Entity_FindFloor) return 1;
+    if (render->active_draw_slot != &g_ActiveDrawSlot || render->rot_trans_pers != RotTransPers ||
+        render->set_rot_matrix != SetRotMatrix || render->set_trans_matrix != SetTransMatrix) return 1;
     /* SDL's own entry fills a jump table with the game's SDL: its first function is the game's */
     const PeSdlKit *sdl = pe_service_get(PE_SDL_KIT, PE_HOST_KIT_VERSION);
     void *table[2048] = {0};

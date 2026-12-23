@@ -23,6 +23,7 @@
 #include "pe1/game_state.h"
 #include "pe1/game_state_types.h"
 #include "pe1/geom_state.h"
+#include "pe1/gte_types.h"
 #include "pe1/inventory.h"
 #include "pe1/memcard.h"
 #include "pe1/pad_state.h"
@@ -40,6 +41,9 @@
 #define PE1_STATS_KIT "pe1.stats"
 
 struct FieldActor;
+struct BattleEntity;
+struct CollisionDatabase;
+struct CollisionPlane;
 
 /* The field: the player, the pads, scrolling, the scene running, room script state and sound in it. */
 typedef struct Pe1FieldKit {
@@ -63,6 +67,12 @@ typedef struct Pe1FieldKit {
     int (*pan_3d)(AkaoPackedRect3 *pos, int *pan, int *volume);   /* Akao_Calc3DPan */
     void (*set_music_muted)(int muted);    /* Akao_SetMusicMuted: the game's music, kept playing silently */
     unsigned (*output_volume)(void);       /* Psyz_AudioGetOutputVolume: the player's volume, 0..100 */
+    /* The room's floor: its collision triangles (pe1/collision_database.h; the planes are set when it
+     * slopes), and the game's own floor search for an actor (it sets the actor's collision_face, NULL
+     * off the floor) */
+    struct CollisionDatabase *const *collision_db;     /* g_CollisionDb */
+    struct CollisionPlane *const *collision_planes;    /* g_CollisionPlaneTable */
+    void (*find_floor)(struct BattleEntity *actor);    /* Entity_FindFloor */
 } Pe1FieldKit;
 
 /* Drawing: the game's models and its picture, and the GPU calls the game makes. */
@@ -84,6 +94,13 @@ typedef struct Pe1RenderKit {
     /* the picture last shown, w x h RGB (free() it), or NULL; the captured one is the window's */
     unsigned char *(*rendered_frame)(int *w, int *h);                                         /* Psyz_VideoAllocRenderedFrame */
     unsigned char *(*captured_frame)(int *w, int *h);                                         /* Psyz_VideoAllocCapturedFrame */
+    /* Drawing into the game's own frame: the ordering table being filled is
+     * game->render_buffers.ordering[*active_draw_slot] (pe1/render_packets.h), and the GTE projects
+     * with the game's screen as it set it */
+    int *active_draw_slot;                                                                    /* g_ActiveDrawSlot */
+    void (*set_rot_matrix)(const GteMatrix *matrix);                                          /* SetRotMatrix */
+    void (*set_trans_matrix)(const GteMatrix *matrix);                                        /* SetTransMatrix */
+    long (*rot_trans_pers)(const GteShortVector *v, int *sxy, int *p, int *flag);             /* RotTransPers */
 } Pe1RenderKit;
 
 /* Menus and text boxes: sounds, the boxes on screen, the choice cursor, the item menus. */

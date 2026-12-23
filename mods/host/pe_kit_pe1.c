@@ -12,9 +12,11 @@
 #include "pe1/battle_update.h"
 #include "pe1/boot_display.h"
 #include "pe1/boot_services.h"
+#include "pe1/collision_database.h"
 #include "pe1/draw_buffers.h"
 #include "pe1/entity_allocation.h"
 #include "pe1/entity_frame_update.h"
+#include "pe1/field_collision.h"
 #include "pe1/field_pad.h"
 #include "pe1/field_sfx.h"
 #include "pe1/inventory_queries.h"
@@ -53,13 +55,15 @@ static void fill(void) {
         sizeof s_field, &g_PlayerEntity, &g_FieldActorListHead, g_PadPackets, &g_FieldPadBits, &g_FieldPadPressed,
         &g_FieldMoveLock, &g_GeomScroll, &g_SceneDispatchToken, &g_SceneDispatchCur, &g_GameState, &g_GameStateBlock,
         g_ScriptVariableBank, Entity_UpdateList, Render_BeginSceneLoad, Script_EncodeBarcode, Script_QueueFieldSfx,
-        Akao_Calc3DPan, Akao_SetMusicMuted, Psyz_AudioGetOutputVolume,
+        Akao_Calc3DPan, Akao_SetMusicMuted, Psyz_AudioGetOutputVolume, &g_CollisionDb, &g_CollisionPlaneTable,
+        Entity_FindFloor,
     };
     s_render = (Pe1RenderKit){
         sizeof s_render, Render_DrawEntity, Render_TransformVertices, Render_TransformSkinnedVertices,
         Render_TransformMorphVertices, Anim_BuildRotationMatrices, Render_InitRoomPrimState, Draw_SetPresentImage,
         MdecDiag_ExpandDecoderTable, DrawSync, LoadImage, StoreImage, GetVideoMode, Psyz_VideoVSync,
-        Psyz_VideoAllocRenderedFrame, Psyz_VideoAllocCapturedFrame,
+        Psyz_VideoAllocRenderedFrame, Psyz_VideoAllocCapturedFrame, &g_ActiveDrawSlot, SetRotMatrix, SetTransMatrix,
+        RotTransPers,
     };
     s_ui = (Pe1UiKit){
         sizeof s_ui, Menu_PlayMoveSound, Menu_PlayConfirmSound, Menu_PlayCancelSound, g_TextboxEntries,
