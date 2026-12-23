@@ -1,4 +1,4 @@
-/* The host kit (pe_kit_host.h): PE's own helpers, in five tables. No logic of its own. */
+/* The host kit (pe_kit_host.h): PE's own helpers, in six tables. No logic of its own. */
 #include "pe_kit_host.h"
 
 #include "pe_mod_api.h"
@@ -7,6 +7,7 @@ static const PeDrawKit s_draw = {
     sizeof s_draw, pe_ui_alpha, pe_ui_font_ready, pe_ui_surface_begin, pe_ui_surface_finish, pe_ui_surface_free,
     pe_ui_fill_rect, pe_ui_fill_round_rect, pe_ui_text_width, pe_ui_draw_text, pe_ui_gpu_ready, pe_ui_gpu_window_size,
     pe_ui_gpu_show, pe_ui_gpu_hide, pe_ui_gpu_show_hud, pe_ui_gpu_hide_hud,
+    &pe_ui_panel, &pe_ui_border, &pe_ui_accent, &pe_ui_text, &pe_ui_muted,
 };
 static const PeGameKit s_game = {
     sizeof s_game, pe_player, pe_aya_core, pe_game_loaded, pe_save_loaded, pe_in_battle, pe_free_field, pe_base_item,
@@ -20,10 +21,18 @@ static const PeMenuKit s_menu = {
     pe_menu_register_dynamic_choice, pe_menu_register_live_dynamic_choice, pe_mod_panel_close,
 };
 
+#if !defined(PE_PS5) && !defined(__ANDROID__)
+extern int32_t SDL_DYNAPI_entry(uint32_t api_version, void *table, uint32_t table_size);   /* SDL_dynapi.c */
+static const PeSdlKit s_sdl = {sizeof s_sdl, SDL_DYNAPI_entry};
+#endif
+
 void pe_kit_host_publish(void) {
     pe_service_publish(PE_DRAW_KIT, PE_HOST_KIT_VERSION, &s_draw, NULL);
     pe_service_publish(PE_GAME_KIT, PE_HOST_KIT_VERSION, &s_game, NULL);
     pe_service_publish(PE_MODEL_KIT, PE_HOST_KIT_VERSION, &s_model, NULL);
     pe_service_publish(PE_EXTENSION_KIT, PE_HOST_KIT_VERSION, &s_extension, NULL);
     pe_service_publish(PE_MENU_KIT, PE_HOST_KIT_VERSION, &s_menu, NULL);
+#if !defined(PE_PS5) && !defined(__ANDROID__)
+    pe_service_publish(PE_SDL_KIT, PE_HOST_KIT_VERSION, &s_sdl, NULL);
+#endif
 }

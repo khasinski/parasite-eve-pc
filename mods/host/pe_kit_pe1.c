@@ -30,6 +30,8 @@
 #include "pe1/textbox_open.h"
 
 long GetVideoMode(void);   /* psyz libetc */
+#include "psyz/audio.h"
+#include "psyz/video.h"
 
 static ItemDataRecord *equipped_weapon(void) {
     const int slot = g_AyaSaveState.equipped_weapon_slot;
@@ -51,12 +53,13 @@ static void fill(void) {
         sizeof s_field, &g_PlayerEntity, &g_FieldActorListHead, g_PadPackets, &g_FieldPadBits, &g_FieldPadPressed,
         &g_FieldMoveLock, &g_GeomScroll, &g_SceneDispatchToken, &g_SceneDispatchCur, &g_GameState, &g_GameStateBlock,
         g_ScriptVariableBank, Entity_UpdateList, Render_BeginSceneLoad, Script_EncodeBarcode, Script_QueueFieldSfx,
-        Akao_Calc3DPan, Akao_SetMusicMuted,
+        Akao_Calc3DPan, Akao_SetMusicMuted, Psyz_AudioGetOutputVolume,
     };
     s_render = (Pe1RenderKit){
         sizeof s_render, Render_DrawEntity, Render_TransformVertices, Render_TransformSkinnedVertices,
         Render_TransformMorphVertices, Anim_BuildRotationMatrices, Render_InitRoomPrimState, Draw_SetPresentImage,
-        MdecDiag_ExpandDecoderTable, DrawSync, LoadImage, StoreImage, GetVideoMode,
+        MdecDiag_ExpandDecoderTable, DrawSync, LoadImage, StoreImage, GetVideoMode, Psyz_VideoVSync,
+        Psyz_VideoAllocRenderedFrame, Psyz_VideoAllocCapturedFrame,
     };
     s_ui = (Pe1UiKit){
         sizeof s_ui, Menu_PlayMoveSound, Menu_PlayConfirmSound, Menu_PlayCancelSound, g_TextboxEntries,

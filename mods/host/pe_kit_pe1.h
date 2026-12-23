@@ -62,6 +62,7 @@ typedef struct Pe1FieldKit {
     void (*queue_sfx)(int task_argument, int sub_id, int type_id, int task_value, int actor_selector);
     int (*pan_3d)(AkaoPackedRect3 *pos, int *pan, int *volume);   /* Akao_Calc3DPan */
     void (*set_music_muted)(int muted);    /* Akao_SetMusicMuted: the game's music, kept playing silently */
+    unsigned (*output_volume)(void);       /* Psyz_AudioGetOutputVolume: the player's volume, 0..100 */
 } Pe1FieldKit;
 
 /* Drawing: the game's models and its picture, and the GPU calls the game makes. */
@@ -79,6 +80,10 @@ typedef struct Pe1RenderKit {
     int (*load_image)(RECT *rect, void *pixels);                                              /* LoadImage */
     int (*store_image)(RECT *rect, void *pixels);                                             /* StoreImage */
     long (*video_mode)(void);                                                                 /* GetVideoMode */
+    int (*vsync)(int mode);                       /* Psyz_VideoVSync: -1 the vertical blanks so far */
+    /* the picture last shown, w x h RGB (free() it), or NULL; the captured one is the window's */
+    unsigned char *(*rendered_frame)(int *w, int *h);                                         /* Psyz_VideoAllocRenderedFrame */
+    unsigned char *(*captured_frame)(int *w, int *h);                                         /* Psyz_VideoAllocCapturedFrame */
 } Pe1RenderKit;
 
 /* Menus and text boxes: sounds, the boxes on screen, the choice cursor, the item menus. */

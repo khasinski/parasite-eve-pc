@@ -8,6 +8,7 @@
 #ifdef PE_MODS
 #include "../mods/host/pe_kit_pe1.h"
 #include "../mods/host/pe_kit_host.h"
+#include "psyz/video.h"
 #endif
 
 static int native_pe1_kit(void) {
@@ -92,7 +93,12 @@ static int native_pe1_kit(void) {
     if (surface.pixels[0] != 255 || surface.pixels[3] != 255) return 1;
     draw->surface_free(&surface);
     if (game->player() != (BattleEntity *)g_PlayerEntity) return 1;
-    puts("pe1 kit: six services hand out the game's own state and functions, five more PE's own helpers; extra slots and music mute work");
+    if (draw->accent != &pe_ui_accent || render->vsync != Psyz_VideoVSync || field->output_volume() > 100) return 1;
+    /* SDL's own entry fills a jump table with the game's SDL: its first function is the game's */
+    const PeSdlKit *sdl = pe_service_get(PE_SDL_KIT, PE_HOST_KIT_VERSION);
+    void *table[2048] = {0};
+    if (!sdl || sdl->struct_size != sizeof *sdl || sdl->dynapi_entry(0, table, sizeof table) == 0) return 1;   /* a bad version is refused */
+    puts("pe1 kit: six services hand out the game's own state and functions, six more PE's own helpers; extra slots and music mute work");
     return 0;
 #endif
 }
