@@ -72,9 +72,6 @@ typedef struct PeExtensionKit {
     int (*register_section)(const PeExtensionSection *section);
     PeRegResult (*enable)(const PeExtensionSection *section);
     int (*available)(const PeExtensionSection *section);
-    /* one section of a card save's companion, read without loading it (a card list's preview) */
-    int (*peek)(const char *path, const unsigned char *block, const char *key, unsigned reader, unsigned *version,
-                void *out, unsigned capacity, unsigned *size);
 } PeExtensionKit;
 
 /* Menu rows the plugin table (pe_plugin.h) doesn't have (pe_mod_menu.h). */
