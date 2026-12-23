@@ -116,6 +116,11 @@ typedef struct PeEnemyControlApi {
      * battle's time is stopped, and a hold keeps her where it holds her (a finishing move). strike
      * returns 0 while she is down. 0, or -1. */
     int (*think_after_aya)(int foe, int on);
+    /* Its death holds the pose it is beaten in (the clip and frame it had) for `frames` battle frames,
+     * 1..250, in place of a death clip, then the game's fade (a body blown apart, its parts flying).
+     * Like set_death it works on a standing enemy at any time; the later of the two is the one kept.
+     * 0, or -1. */
+    int (*set_death_pose)(int foe, int frames);
 } PeEnemyControlApi;
 
 #endif

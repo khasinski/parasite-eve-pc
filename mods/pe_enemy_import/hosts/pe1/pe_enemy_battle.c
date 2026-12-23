@@ -117,6 +117,8 @@ typedef struct {
     int strike_loss, strike_floor;   /* the blow on its way: exact HP (-1: the game's), and the floor */
     double hold_dist;                /* > 0 while it holds Aya this far in front of it */
     int death_anim;                  /* set_death's clip + 1, 0: its pack's die clip */
+    int death_hold;                  /* set_death_pose: its death holds its pose this many frames, 0: a clip */
+    int death_held;                  /* and the frames held so far */
     int after_aya;                   /* think_after_aya: its think goes on once Aya is down */
     int left;                        /* it left the battle unbeaten (leave) */
     int defeat_asked;                /* defeat, during its think: beaten once the think returns */
@@ -903,6 +905,14 @@ static int ctl_set_death(int foe, int anim) {
     PeFoe *f = foe >= 0 && foe < s.foes ? &s.foe[foe] : NULL;
     if (!f || f->dead || f->left || !pe_actor_live(f) || anim < -1 || anim >= f->resource->pack.anims) return -1;
     f->death_anim = anim + 1;
+    f->death_hold = 0;
+    return 0;
+}
+
+static int ctl_set_death_pose(int foe, int frames) {
+    PeFoe *f = foe >= 0 && foe < s.foes ? &s.foe[foe] : NULL;
+    if (!f || f->dead || f->left || !pe_actor_live(f) || f->anim < 0 || frames < 1 || frames > 250) return -1;
+    f->death_hold = frames;
     return 0;
 }
 
@@ -916,7 +926,7 @@ static int ctl_think_after_aya(int foe, int on) {
 static const PeEnemyControlApi k_control = {
     sizeof(PeEnemyControlApi), ctl_add, ctl_play, ctl_set_frame, ctl_move, ctl_face, ctl_set_lift,
     ctl_bone_point, ctl_strike, ctl_spend_turn, ctl_hold, ctl_sound, ctl_leave, ctl_defeat, ctl_set_death,
-    ctl_think_after_aya,
+    ctl_think_after_aya, ctl_set_death_pose,
 };
 
 static int pe_transform(PeFoe *f, EnemyCombatant *core) {
@@ -926,7 +936,7 @@ static int pe_transform(PeFoe *f, EnemyCombatant *core) {
     pe_unclaim(f);
     ++f->forms;
     f->resource = next;
-    f->death_anim = 0;                       /* a clip of the old form's pack */
+    f->death_anim = f->death_hold = 0;       /* a clip, or a pose, of the old form's pack */
     f->attack = f->stagger = 0;
     f->last_hp = next->pack.hp;
     pe_set_combat_stats(core, &next->pack);
@@ -986,18 +996,22 @@ static void pe_foe_think(PeFoe *f) {
 
     /* the frame: idle and walk loop, the rest hold their last frame */
     loop = f->role == ROLE_CONTROL ? f->ctl_loop : f->role == PE_ANIM_IDLE || f->role == PE_ANIM_WALK;
-    f->frame += pack->fps / 30.0;
-    if (f->frame >= cur->frames) f->frame = loop ? fmod(f->frame, cur->frames) : cur->frames - 1;
+    if (!(f->dead && f->death_hold)) {
+        f->frame += pack->fps / 30.0;
+        if (f->frame >= cur->frames) f->frame = loop ? fmod(f->frame, cur->frames) : cur->frames - 1;
+        pe_play_events(f, (int)f->frame);
+    }
     done = f->frame >= cur->frames - 1;
-    pe_play_events(f, (int)f->frame);
 
     if (hp <= 0) {   /* death: its anim plays, then the game fades and frees it */
 dying:
         if (!f->dead) {
-            const int die = f->death_anim ? f->death_anim - 1 : pack->role[PE_ANIM_DIE];
+            /* set_death_pose: the clip it plays, held at the frame it was beaten on */
+            const int die = f->death_hold ? f->anim : f->death_anim ? f->death_anim - 1 : pack->role[PE_ANIM_DIE];
             if (die < 0 && pe_play_sound(f, (unsigned)pack->death_sound))
                 pe_mod_log(MOD_ID, "battle: %s played its death cue", pack->name);
-            const int frames = die >= 0 ? (int)(pack->anim[die].frames * 30.0 / pack->fps) : 1;
+            const int frames = f->death_hold ? f->death_hold : die >= 0 ? (int)(pack->anim[die].frames * 30.0 / pack->fps) : 1;
+            const double beaten_frame = f->frame;   /* this battle frame's, for set_death_pose */
             f->dead = 1;
             f->attack = 0;
             if (f->roster >= 0) s.defeated |= 1u << f->roster;
@@ -1007,8 +1021,15 @@ dying:
             /* the game's death steps wait while the actor's frame is below deathAnimFrame */
             core->deathAnimFrame = (u8)(frames > 250 ? 250 : frames < 1 ? 1 : frames);
             core->deathPersist = 1;
-            f->frame = 0;
+            f->frame = f->death_hold ? beaten_frame : 0;
+            f->death_held = 0;
             done = 0;
+        }
+        if (f->death_hold) {   /* the pose holds while the game's death steps count its frames */
+            if (f->death_held < f->death_hold) ++f->death_held;
+            a->anim.fixed = f->death_held << 16;
+            pe_place_targets(f);
+            return;
         }
         int elapsed = (int)(f->frame * 30.0 / pack->fps);
         if (f->lift && elapsed >= core->deathAnimFrame) elapsed = core->deathAnimFrame - 1;

@@ -3,7 +3,8 @@
  * is passed over, the next claims it, and its think sees the enemy and Aya and acts through the
  * service: a clip, a turn, a step, a lift, a bone's point, its turn spent, exact and floored blows
  * through the game's HP hook, a hold. Then its death clip of choice, a think that goes on once Aya
- * is down with the battle's time stopped, and a defeat of its own; in a second battle, it leaves. */
+ * is down with the battle's time stopped, and a defeat of its own; in a second battle, it leaves; in a
+ * third, its death holds the pose it was beaten in. */
 #include <math.h>
 #ifdef PE_MODS
 #include "../mods/pe_enemy_import/pe_enemy_control.h"
@@ -60,6 +61,15 @@ static int ec_think(void *user, int foe, const PeEnemyFoeView *v) {
         return PE_CONTROL_DONE;
     case 4:   /* the second battle */
         EC_CHECK(ec_api->leave(foe) == 0 && ec_api->leave(foe) == -1 && ec_api->defeat(foe) == -1);
+        return PE_CONTROL_DONE;
+    case 5:   /* the third: a pose held as its death */
+        EC_CHECK(ec_api->play(foe, ec_lunge, 0) == 0);
+        EC_CHECK(ec_api->set_death_pose(foe, 0) == -1 && ec_api->set_death_pose(foe, 251) == -1);
+        EC_CHECK(ec_api->set_death_pose(foe, 5) == 0);
+        return PE_CONTROL_DONE;
+    case 6:
+        EC_CHECK(v->anim == ec_lunge && v->frame >= 0.99 && v->frame <= 1.01);
+        EC_CHECK(ec_api->defeat(foe) == 0);
         return PE_CONTROL_DONE;
     default:
         return PE_CONTROL_DONE;
@@ -233,6 +243,25 @@ static int native_enemy_control(void) {
     const int live = g_BattleLiveEnemyCount;
     PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 4: it leaves */
     if (ec_thinks != 5 || ec_released != 2 || !(b->flags & 0x10) || b->state || g_BattleLiveEnemyCount != live - 1) return 1;
+
+    /* a third battle: beaten on the lunge's frame 1, that pose holds for 5 frames */
+    g_GameStateFlags = 0;
+    PE_HOOK(PE_HOOK_FRAME, NULL);                           /* out of battle: the second one ends */
+    g_FieldActorListHead = &aya;
+    aya.next = NULL;
+    memset(g_BattleEnemySlots, 0, sizeof g_BattleEnemySlots);
+    g_GameStateFlags = 2;
+    pe_enemy_battle_arm(1, 1, 0);
+    for (int i = 0; i < 12 && !ec_foe_actor(); i++) PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);
+    FieldActor *c = ec_foe_actor();
+    if (!c || !c->state || ec_claimed != 3) { fputs("enemy control: no third enemy\n", stderr); return 1; }
+    EnemyCombatant *cc = (EnemyCombatant *)c->state;
+    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 5: the lunge, and its death pose */
+    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 6: beaten */
+    if (ec_thinks != 7 || ec_released != 3 || cc->hpAlive != 0 || cc->deathAnimFrame != 5) return 1;
+    if (c->anim.fixed != 1 << 16) return 1;                 /* the first of its 5 frames */
+    for (int i = 0; i < 6; i++) PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);
+    if (ec_thinks != 7 || c->anim.fixed != 5 << 16) return 1;   /* held at its last, for the fade */
 
     g_EntityFreeListHead = saved_free, g_FieldActorListHead = saved_live, g_PlayerEntity = saved_player;
     g_CollisionDb = saved_collision;
