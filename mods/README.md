@@ -1387,37 +1387,77 @@ to pick for now: every new game uses what was the Hard rules. The Easy and Mediu
 started on one keeps it.
 New Game takes them; the game keeps them in the
 `pe_randomizer.run` record (seed, difficulty, logic and table version), so loading gives the same
-layout and F1 changes only reach the next New Game. A save from another logic or table version keeps
-its record but plays vanilla, with a message. Every game writes `randomizer-<seed>.txt` (the
-spoiler) beside the preferences: where each key item is now, Hard's ways back, then every changed spot.
+layout and F1 changes only reach the next New Game. The layout itself goes into the save too
+(`pe_randomizer.items`, 200 bytes, by spot number), so a run goes on with its own items after an update
+that changes what a seed gives. A save from 0.17.3 or before gets it at its first save in a build of the same
+logic and table version; one without it from another version plays vanilla, with a message, as does one
+from a table before `PE_RAND_SPOTS_SINCE` (spots renumbered) or from a newer build. Every game writes `randomizer-<seed>.txt` (the
+spoiler) beside the preferences: where each key item is now, Hard's ways back, then every changed spot by day and
+place ("Day 2, Central Park, chest 3", with the room and spot number for bug reports).
+
+The tracker (F1 > Randomizer > Keys found, Places searched) shows the game being played: each key and where this
+run had it, once found (never where an unfound one is), and how many of each day and place's spots are taken. It
+keeps nothing of its own: `pe_rand_taken.h` (written by `tools/takentable.py`) has, by spot, the script variable
+the game itself remembers it by, so it also works on runs begun in an older version. A chest whose item was left in
+it on a full bag isn't taken; one Aya swapped an item into is. ctests `mod-randomizer-gives` and `mod-randomizer-bag`
+hold every entry to the real rooms (not taken before its give, taken after it), `mod-randomizer-save` the rows. It
+doesn't say which spots can be reached now, or were left behind for good.
+
+Hints (F1 > Randomizer > Hints) are given only when asked for. Key picks one, or Next in the story: the first unfound
+key by the day of its own spot and the number of keys that spot needs, with the keys of a day the run is past and
+Maeda's charms (which open nothing) last. The first hint for a key tells its day and place; the second its spot, and
+from then on whether it's in the room Aya is in. The run keeps which it asked for in `pe_randomizer.hints` (8 bytes,
+from the first hint on, left out of a save that has no room). ctest `mod-randomizer-save` checks them for every key.
+
+The Share code (F1 > Randomizer) is nine digits: the options (enemies on or off), the seed's six and two check digits.
+Typing or pasting one sets the seed and the enemy setting for the next New Game; Copy this game's code gives the one of
+the game being played. The check digits count the logic, table and enemy versions too: a code with one wrong digit, two
+swapped neighbours or another version is refused and changes nothing. It holds no other setting, so a new one that
+changes a run has to go in too (`pe_rand_code_make`; the first digit has room to 9).
+
+The end screen comes once after the credits, before the game offers its Clear Data save: seed, play time, keys and items
+found, hints used and the share code, in `pe_menu_choose`'s window. The results room (M431 at story 0x2f4) wipes the
+taken bits and then sends `INV_CMD_START_NEW_GAME`, with which the EX Game's run takes over, so the numbers are read as
+the room starts and shown after the command. The log has them too (`rand_finish`). ctest `mod-randomizer-gate` checks that
+order in the real room, `mod-randomizer-save` the screen.
 
 F1 > Randomizer > Randomize enemies (off by default), set before New Game: the same seed also
-shuffles enemies. Each of 259 enemy slots (`pe_rand_foes.h`, written by `tools/enemyai.py --table`)
+shuffles enemies. Each of 301 enemy slots (`pe_rand_foes.h`, written by `tools/enemyai.py --table`)
 takes another enemy's model, animations and script, so its moves, from any day; the slot keeps its own
-stats (HP, attack, level, value). Bosses join the pool (`PE_RAND_MOVE_BOSSES` 1): a boss slot can take a
-normal enemy and a boss can turn up in a normal fight, with that fight's stats. Bosses whose room's own
-script runs the fight (the Theater, Day 1 Sewer and Cruiser bosses, Sheeva, the Museum dinosaurs) have no
-enemy they can swap with and stay, and so do the Centipede and the Crab, whose body parts follow the head's
-animations (op 212), and the Giant Spider, whose legs (helpers of another creature id) wait on N vars it sets
-at steps of its HP, numbered per room (`enemyai.py` `helped()`; FOES_VERSION 5). The bestiary's boss mark also covers every Museum and Chrysler enemy, which move from
-this version on. An enemy's model size no longer limits where it goes (FOES_VERSION 6): the game gave each
+stats (HP, attack, level, value). Real bosses stay where they are and turn up nowhere else (FOES_VERSION 7; 6 mixed
+a few in). The bestiary's boss mark also covers every Museum and Chrysler creature and the Hospital's Spawn, so the
+bosses are `enemyai.py`'s own list (`NOT_BOSSES`). Four staged fights keep their enemy too, as the room's script
+and the enemy's answer each other: the Museum's first Scorpion, Armadillo and Pterodactyl, and one Hospital room.
+An enemy's model size no longer limits where it goes (FOES_VERSION 6): the game gave each
 room 16 entity memory blocks (`Entity_AllocBlock`), the native build 64 (`ENTITY_ALLOCATION_SLOTS`; the first
 16 where the game had them, the rest used only once those are taken), and vanilla fights use at most 14
 (`mod-randomizer-realfights` writes `mem=` and fails a fight where a spawn gets none). M013's scripted
 Rat fight takes a normal enemy too: the room spawns it with the sub id that enemy's script needs to start
-its battle (`pe_rand_ai.c`). An enemy's script carries its own room (floor polygons, the points it hops or
+its battle (`pe_rand_ai.c`). The picture its attack is drawn with
+comes along too (`pe_rand_fx.c`); a room has places for two, and no seed asks for more.
+An enemy's script carries its own room (floor polygons, the points it hops or
 flies to, the floor's height): in the copy these go from that room's battle floor onto a box inside the
-slot's, so it stays in the room it fights in. Left out: enemies whose own script sets a story flag, multi-part bosses whose parts
-call each other, and swaps or foes whose fights fail headless (`tools/foe-deny.txt`: the Chrysler bee parts
+slot's (its whole floor onto the slot's own), so it stays in the room it fights in, and one that still gets off the
+floor is put back after five seconds. Left out: enemies whose own script sets a story flag (not the flags
+only those enemies read, `OWN_FLAGS`: Blackbirds, Museum Dinosaurs, Spawn and Slimes move; the Warehouse's one Gold Spider
+stays), multi-part enemies whose parts call each other (a Bear, a Monkey and a Spawn give up their slots but go nowhere), and swaps or foes whose fights fail headless (`tools/foe-deny.txt`: the Chrysler bee parts
 and Monster Box go nowhere). The plan
 (`pe_rand_foes_generate`) goes into the model and AI switches, which swap at each load of a room. The
-game keeps the choice in the `pe_randomizer.foes` record with `PE_RAND_FOES_VERSION`; a save from
-another version plays its enemies vanilla, with a message. The spoiler gets an Enemies section. Checks:
+game keeps the choice in the `pe_randomizer.foes` record with `PE_RAND_FOES_VERSION`, and the plan in
+`pe_randomizer.plan` (362 bytes, by foe number), which a later version plays: a swap its table no longer
+allows goes back to the slot's own enemy, the rest stay. Foe numbers are the version's own: each foe has the version
+that added it (`since`), so foes can be added without older runs' numbers moving, and a save without a plan
+gets the one its version made from its seed. A save from before `PE_RAND_FOES_SINCE`, or from a newer version, plays its
+enemies vanilla, with a message. Both records are
+expendable (`PeSaveRecord.expendable`): a save too full for them, with the mod off and other mods' data
+beside them, is made without them. The spoiler gets an Enemies section. Checks:
 the unit test (every seed's plan), `mod-randomizer-models` (10 seeds' plans through the real switches),
 `mod-randomizer-foefights` (seeds 1-3, every reachable fight won headless), `mod-randomizer-foegame`
 (the F1 option end to end through New Game) and `mod-randomizer-realfights` (the same lines through the
 real battle code, headless: each fight has to be won with no enemy off the room's floor; lines known to
-end otherwise are in `tools/realfights-known.txt`).
+end otherwise are in `tools/realfights-known.txt`). `tools/foekinds.py` plays every kind of enemy in every slot that
+way (an hour and a half, by hand: after a change to the foe table or the AI swap; `mod-randomizer-foekinds` keeps the
+fights it once found frozen or endless), and `PE_RUN_SHOTS` keeps pictures of the fights.
 
 Randomized play is the original game plus this mod only, and Always run. The on/off toggle applies at the next start:
 with it on, the randomizer runs alone (`pe_mod_run_alone`) and no other mod starts; with it off,
@@ -1542,9 +1582,11 @@ with the randomizer off plays vanilla, with a message.
   new room gets the V0x1 one of its own ways in sets, so Aya stands at that entrance. ctest
   `mod-randomizer-doors` (`tools/door-runs.txt`) checks each with the real mod.
 
-Checks: tests/run_pe_randomizer_test.ps1, built with PE_RAND_MOVE_KEYS 1 and 0 (table sanity, 2000 seeds per difficulty pass the checks and
+Checks without a disc (CI runs them, `tests/suites/mod-features.json`): ctest `mod-randomizer-save` (the mod
+built as a later version: runs from before the update go on, through saves, with the mod off and with a full
+save) and `mod-randomizer-seeds-keys0` / `-keys1`, the same test as tests/run_pe_randomizer_test.ps1, built with PE_RAND_MOVE_KEYS 1 and 0 (table sanity, 2000 seeds per difficulty pass the checks and
 repeat, logic tables where keys move, a key spot reached counting with the key, partial data,
-bad layouts caught, golden layouts).
+bad layouts caught, golden layouts, and spot and foe numbers that keep their meaning for saved layouts).
 
 With the disc (PE_TEST_DISC), ctest `mod-randomizer-gives` runs the real room scripts headless
 (tests/pe_mod_randomizer_run_test.c) with a seed's layout patched in as the mod does it, for an Easy,

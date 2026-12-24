@@ -61,9 +61,7 @@ u16 g_PeImageSectorTable[81] = {
 /* Resident USA key alphabet; room identifiers encode six five-bit digits. */
 u8 g_Base32CharTable[32] = "0123456789abcdefghiklmnoprstuvwy";
 
-/* Returns whether the TIM image of `type` placed at VRAM x = 832 sits off
- * row 256, or -1 when the scene has no such image. */
-int Asset_SearchByKeyType(int type)
+static int Asset_SceneKeyType(int type)
 {
     void *blob;
     u32 key;
@@ -86,6 +84,19 @@ int Asset_SearchByKeyType(int type)
         }
         key += 4;
     }
+}
+
+/* Returns whether the TIM image of `type` placed at VRAM x = 832 sits off
+ * row 256, or -1 when the scene has no such image. */
+int Asset_SearchByKeyType(int type)
+{
+#ifdef PE_MODS
+    PeHookEffectPicture hook = {type, Asset_SceneKeyType(type)};
+    PE_HOOK(PE_HOOK_EFFECT_PICTURE, &hook);
+    return hook.place;
+#else
+    return Asset_SceneKeyType(type);
+#endif
 }
 
 typedef struct AkaoPosPanWork {

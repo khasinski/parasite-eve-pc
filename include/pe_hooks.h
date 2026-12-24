@@ -149,6 +149,8 @@ typedef enum PeHookId {
                           * a mod may change it, 0 refuses the step; appended, previous hook IDs unchanged */
     PE_HOOK_AMMO_POOL,   /* PeHookAmmoPool: which ammo pool record a weapon or ammo item uses
                           * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
+    PE_HOOK_EFFECT_PICTURE, /* PeHookEffectPicture: a room's attack effect pictures were just put in place, or an
+                          * effect asks where its own is */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -444,6 +446,11 @@ typedef struct PeHookEnemyField {
     int code;  /* field code, 0x28+ (battle/context.c) */
     int value;
 } PeHookEnemyField;
+
+typedef struct PeHookEffectPicture {
+    int type;  /* the effect's picture type (its script slot); -1: the room's pictures were just loaded */
+    int place; /* 0 or 1: the upper or lower half of the effect page, -1: the room has none; may be changed */
+} PeHookEffectPicture;
 
 typedef struct PeHookEnemyPower {
     struct FieldActor *actor;

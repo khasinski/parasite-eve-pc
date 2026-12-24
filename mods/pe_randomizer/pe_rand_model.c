@@ -4,9 +4,9 @@
  * (g_GameState.bank_slots, Scene_LoadMap) and its animation rows from bank_rows[E]. Its textures sit in
  * the enemy area of VRAM: 64 x 128 blocks from x 512, column by column (block 0 = 512,0; 1 = 512,128;
  * 2 = 576,0 ...; 8 at most, up to x 768), one palette row per block, mostly 450 + the block (a few Museum
- * rooms put some at 508 and on, or blocks at y 256: those slots are left alone). The room's bank record
+ * rooms put some at 508 and on, or blocks at y 256: a model there can't be a source). The room's bank record
  * for slot E keeps where (its last word, as Scene_LoadMap hands it to Render_SetupEntityPrims): first block
- * (x, y), first palette row, and the block count (the "mode"; 0: not placed in blocks, left alone here).
+ * (x, y), first palette row, and the block count (the "mode"; 0: a part with no picture of its own, left alone here).
  * A model's own pages and palettes count from block 0 and row 450, and Render_InitPrimBlock moves each
  * actor's copy of its faces to the record's place, so a model goes anywhere in the area as is. Two slots
  * of one creature may share blocks (Hospital M156, Chrysler M291 / M380, some rat rooms).
@@ -232,13 +232,13 @@ int pe_rand_model_apply(int room) {
     for (unsigned m = 0; m < s_map_count; ++m) {
         const PeRandModelMap *map = &s_map[m];
         uint8_t *mine = map->room == room ? pe_bank_record(assets, map->entity) : NULL;
-        int count, block = mine ? pe_place(pe_word(mine, 8), &count) : -1, from_count;
-        if (block < 0 || s_given[map->entity] || s_room_count == PE_RAND_TYPES) continue;
+        int count = 0, block = mine ? pe_place(pe_word(mine, 8), &count) : -1, from_count;
+        if (!count || s_given[map->entity] || s_room_count == PE_RAND_TYPES) continue;
         PeRoomBlobs *src = &s_rooms[s_room_count];
         if (!pe_disc_room(map->from_room, src)) continue;
         const uint8_t *theirs = pe_bank_record(src->data, map->from_entity);
         const int from = theirs ? pe_place(pe_word(theirs, 8), &from_count) : -1;
-        int extra = 0, own = from_count <= count;              /* its own blocks, unless another slot shares them */
+        int extra = 0, own = block >= 0 && from_count <= count;   /* its own blocks, unless another slot shares them */
         unsigned pal_row = pe_pal(pe_word(mine, 8));
         uint8_t *model = NULL;
         if (from >= 0) {

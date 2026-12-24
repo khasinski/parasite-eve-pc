@@ -1,0 +1,15 @@
+# mod-randomizer-foekinds: real battles that once went wrong in foekinds.py's run (every kind of foe in every slot):
+# snakes of M059 that never came up, a Gold Spider looking for a spot in one endless frame, a Frog put down off the
+# floor (crash), a Bat gone past the floor, Dogmen of M114 behind the walls. Lines as foekinds.py writes them.
+M061 0x0 0x0 real gate seed=123456,2 at=-2595,-788 at=-4815,-417 rng=0 clock=0 ai=5<M059:6 id=M061-00-0-0-k4
+M027 0x0 0x0 real gate seed=123456,2 at=2,-3719 rng=0 clock=0 ai=3<M059:5 id=M027-00-0-0-k1
+M030 0x0 0x0 real gate seed=123456,2 at=823,4510 at=-766,4510 rng=0 clock=0 ai=5<M059:5 id=M030-00-0-0-k1
+M078 0x0 0x0 real gate seed=123456,2 at=-2286,1 rng=0 clock=0 ai=4<M059:5 ai=5<M059:6 id=M078-00-0-0-k3
+M078 0x0 0x0 real gate seed=123456,2 at=-2286,1 rng=0 clock=0 ai=4<M263:8 ai=5<M265:3 id=M078-00-0-0-k24
+M063 0x0 0x0 real gate seed=123456,2 at=278,1747 at=-759,2405 rng=0 clock=0 ai=3<M265:3 id=M063-00-0-0-k25
+M013 0x0 0x0 real gate seed=123456,2 at=-149,-2081 rng=0 clock=0 ai=2<M265:3 id=M013-00-0-0-k23
+M075 0x0 0x0 real gate seed=123456,2 at=1527,387 rng=0 clock=0 ai=5<M263:8 id=M075-00-0-0-k25
+M393 0x0 0x0 real gate seed=123456,2 at=1150,-500 at=-2,-1167 at=5,-1439 rng=4 clock=16 ai=5<M263:8 id=M393-02-16-4-k24
+M396 0x0 0x0 real gate seed=123456,2 at=0,200 at=650,-850 rng=7 clock=4 ai=3<M028:8 ai=4<M032:6 id=M396-01-4-7-k2
+M115 0x0 0x0 real gate seed=123456,2 at=-607,-2453 at=-109,-2491 rng=0 clock=0 ai=5<M389:3 id=M115-00-0-0-k16
+M147 0x0 0x0 real gate seed=123456,2 at=-721,-1494 rng=0 clock=0 ai=5<M111:6 ai=6<M114:6 id=M147-00-0-0-k10

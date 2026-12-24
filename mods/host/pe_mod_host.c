@@ -249,6 +249,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_VRAM_UPLOAD] = "vram upload",
         [PE_HOOK_BP_PRICE] = "bp price",
         [PE_HOOK_AMMO_POOL] = "ammo pool",
+        [PE_HOOK_EFFECT_PICTURE] = "effect picture",
     };
     return id >= 0 && id < PE_HOOK_COUNT && names[id] ? names[id] : "?";
 }
