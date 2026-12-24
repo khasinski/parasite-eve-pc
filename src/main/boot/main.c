@@ -7,6 +7,7 @@
 #include "../../../mods/host/pe_mod_host.h"
 #include "../../../mods/host/pe_preview_graphics.h"
 #include "../../../mods/host/pe_hd_pictures.h"
+#include "../../../mods/host/pe_speed.h"
 #endif
 #if defined(PE_PS5_GPU_NATIVE) && defined(PE_MODS)
 #include "../../../mods/host/pe_mod_menu.h"
@@ -308,10 +309,16 @@ static int Host_IsOptionalBinding(unsigned index) {
     return index >= HOST_GAME_BINDING_COUNT && index < HOST_BINDING_COUNT;
 }
 
-/* speed_factor while the speed binding is held; every start is 1x. */
+/* The player's own speed: speed_factor while the speed binding is held; every start is 1x. */
+static unsigned host_player_speed = 1;
+/* The speed the game was last set to: the player's or a mod's request, whichever is higher. */
 static unsigned host_speed = 1;
 
 static void Host_SetSpeed(unsigned speed) {
+    host_player_speed = speed;
+#ifdef PE_MODS
+    if (pe_speed_wanted() > speed) speed = pe_speed_wanted();
+#endif
     if (speed != host_speed || speed != Psyz_VideoGetSpeed()) {
         host_speed = speed;
         Psyz_VideoSetSpeed(speed);
@@ -327,8 +334,20 @@ static void Host_ResetSpeedHold(void) {
     host_speed_key_held = 0;
     host_speed_was_held = host_speed_toggled = 0;
     memset(host_speed_pads, 0, sizeof(host_speed_pads));
+#ifdef PE_MODS
+    pe_speed_clear();
+#endif
     Host_SetSpeed(1);
 }
+
+#ifdef PE_MODS
+/* A mod's speed request began, changed or ended (pe_speed.h). */
+static void Host_ModSpeedChanged(void) {
+    /* The Mods panel set the speed back to 1x and took the key's release with it. */
+    if (Psyz_VideoGetSpeed() != host_speed) Host_ResetSpeedHold();
+    else Host_SetSpeed(host_player_speed);
+}
+#endif
 
 typedef enum HostSettingsPage {
 #ifdef PE_PS5_GPU_NATIVE
@@ -5793,6 +5812,7 @@ images_ready:;
     g_BootHostActive = 1;
 #ifdef PE_MODS
     pe_mod_bind_native();
+    pe_speed_bind(Host_ModSpeedChanged, PSYZ_SPEED_MAX);
 #endif
     PE_HOOK(PE_HOOK_INIT, (&(PeHookInit){interactive, host_options.user_file}));
 #if PE_NATIVE_STATE_CPU_COMPONENTS
