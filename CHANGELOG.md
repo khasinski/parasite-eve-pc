@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Randomizer: a run keeps its items and enemies when a later version changes what its seed gives. For a run from 0.17.3 or 0.18, load it in this version and save once.
+
 ## 0.18-beta
 
 - Tune-Up counts every stacked Tool and Super Tool, visible field weapons stay in Aya's hands through conversations, menus and room changes, and **All** on the rewards screen no longer leaves Junk behind.

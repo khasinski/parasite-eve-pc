@@ -50,7 +50,7 @@ int pe_save_query_capacity(const PeSaveCandidate *candidate, PeSaveCapacity *out
         /* The existing loader keeps a newer carried layout even when its owner is active.
          * Do not replace it with the proposed older/default-sized memory in this projection. */
         if (!keep_newer)
-            live[n++] = (PeSaveEntry){id, (uint16_t)candidate->version, (uint16_t)candidate->size, NULL};
+            live[n++] = (PeSaveEntry){id, (uint16_t)candidate->version, (uint16_t)candidate->size, NULL, 0};
     }
     /* Hypothetical registration can exceed the registered-byte limit. The shared selector
      * still counts those bytes safely (at most 33 entries); this is not a writable plan. */
