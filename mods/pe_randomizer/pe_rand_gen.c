@@ -253,6 +253,19 @@ const char *pe_rand_check(const PeRandSpot *spots, unsigned count, int difficult
     return 0;
 }
 
+const char *pe_rand_layout_kept(const PeRandSpot *spots, unsigned count, const uint16_t *layout) {
+    int n[256] = {0};
+    if (!count || count > PE_RAND_MAX_SPOTS) return "bad spot count";
+    for (unsigned i = 0; i < count; ++i) {
+        if (!layout[i] || layout[i] > 255 || spots[i].vanilla > 255) return "item id out of range";
+        ++n[spots[i].vanilla];
+        --n[layout[i]];
+    }
+    for (unsigned v = 0; v < 256; ++v)
+        if (n[v]) return "items not conserved";
+    return 0;
+}
+
 void pe_rand_generate(const PeRandSpot *spots, unsigned count, uint32_t seed, int difficulty,
                       int (*gift_safe)(unsigned item), uint16_t *out, PeRandResult *result) {
     static PeLogic l;
@@ -322,6 +335,19 @@ unsigned pe_rand_foes_generate(const PeRandFoe *foes, const uint32_t *ok, unsign
             pick[k] = pick[--n];
             if (foe_fits(&foes[i], &foes[b], &end, &rows_end)) { out[i] = (uint16_t)b; ++moved; break; }
         }
+    }
+    return moved;
+}
+
+unsigned pe_rand_foes_keep(const PeRandFoe *foes, const uint32_t *ok, unsigned count, uint16_t *plan) {
+    unsigned moved = 0, end = 0, rows_end = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!i || foes[i].room != foes[i - 1].room) { end = foes[i].end; rows_end = foes[i].rows_end; }
+        if (plan[i] == i) continue;
+        if (plan[i] < count && foe_ok(ok, count, i, plan[i]) &&
+            (PE_RAND_MOVE_BOSSES || (!foes[i].boss && !foes[plan[i]].boss)) &&
+            foe_fits(&foes[i], &foes[plan[i]], &end, &rows_end)) ++moved;
+        else plan[i] = (uint16_t)i;
     }
     return moved;
 }

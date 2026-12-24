@@ -1,7 +1,7 @@
 /* Item randomizer: New Game shuffles what room chests, pickups and character gifts hand out, from a
  * six-digit seed picked under F1 > Randomizer (no difficulty to pick: the Hard rules). The game keeps the seed it started
- * with (a save record), so loading always gives the same layout; F1 changes only reach the next New
- * Game. Battle drops, Wayne's Junk trades and the Chrysler Building stay vanilla.
+ * with and the layout it gave (save records), so loading always gives the same layout, in a later version
+ * of the game too; F1 changes only reach the next New Game. Battle drops, Wayne's Junk trades and the Chrysler Building stay vanilla.
  *
  * Randomized play is the original game plus this mod only (and Always run): with "Randomize new
  * games" on when the game starts, the randomizer runs alone (pe_mod_run_alone) and no other mod
@@ -22,6 +22,7 @@
  * (PE_RAND_MOVE_BOSSES); bosses whose room runs the fight stay.
  * The game keeps whether it was started with enemies on (the "pe_randomizer.foes" record). */
 #include "../host/pe_file_io.h"
+#include <SDL3/SDL.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -35,6 +36,7 @@
 #include "pe_save_query.h"
 #include "pe1/asset_table.h"
 #include "pe1/game_state.h"
+#include "pe1/game_timers.h"
 #include "pe1/inventory.h"
 #include "pe1/inventory_slots.h"
 #include "pe1/scene_room.h"
@@ -43,6 +45,7 @@
 #include "pe_randomizer.h"
 #include "pe_rand_locks.h"
 #include "pe_rand_spots.h"
+#include "pe_rand_taken.h"
 #include "pe_rand_foes.h"
 
 #define MOD_ID "pe_randomizer"
@@ -70,6 +73,34 @@ typedef struct PeRandFoesRun {
 _Static_assert(sizeof(PeRandFoesRun) == 4, "the saved record's layout");
 static PeRandFoesRun s_foes_run;
 static int s_foes_enabled;
+/* The run's layout and foe plan as they are, saved as "pe_randomizer.items" and "pe_randomizer.plan": a later
+ * version, whose generator gives the seed something else, goes on with these. count 0: none kept (a save from
+ * before them), so the seed gives the layout, in the version it was made with only. A longer table changes a
+ * record's size: raise the record's version and give it an upgrade() that reads the shorter one. */
+typedef struct PeRandItems {
+    uint16_t count, reserved;
+    uint8_t item[PE_RAND_SPOTS];      /* by spot number */
+} PeRandItems;
+_Static_assert(sizeof(PeRandItems) == 200, "the saved record's layout: a new size needs a new record version");
+typedef struct PeRandPlan {
+    uint16_t count;
+    uint8_t low[PE_RAND_FOES], high[(PE_RAND_FOES + 7) / 8];   /* by foe number, 9 bits each */
+} PeRandPlan;
+_Static_assert(sizeof(PeRandPlan) == 294, "the saved record's layout: a new size needs a new record version");
+_Static_assert(PE_RAND_FOES <= 512, "a foe number is 9 bits");
+static PeRandItems s_items;
+static PeRandPlan s_kept_plan;
+/* The hints this run asked for, saved as "pe_randomizer.hints" from the first one on: bit (item - 0xC8) of a key,
+ * in `place` once its day and place were told, in `exact` once its spot was. */
+typedef struct PeRandHints {
+    uint32_t place, exact;
+} PeRandHints;
+_Static_assert(sizeof(PeRandHints) == 8, "the saved record's layout");
+static PeRandHints s_hints;
+/* The end screen (pe_rand_finish_scene): the finished run's numbers are taken, and the game has cleared it. */
+#define PE_RAND_CMD_CLEARED 1117   /* INV_CMD_START_NEW_GAME: after the credits, before the Clear Data save's prompt */
+static int s_finish_ready, s_finish_due;
+static const PeSaveRecord s_record, s_foes_record, s_items_record, s_plan_record, s_hints_record;
 
 /* New games use the Hard rules for now: F1 has no row for the difficulty, and the player is told of none. Saves
  * started on Easy or Medium keep theirs. Only the run test sets one, to keep the rest checked (-1: what a player
@@ -85,13 +116,44 @@ static uint32_t pe_rand_seed(void) {
     return s_seed >= 0 && s_seed <= 999999 ? (uint32_t)s_seed : 0;
 }
 
+/* The save's own layout into out (spots newer than it stay vanilla): 0 when it has none this build can use. */
+static int pe_rand_kept_layout(uint16_t *out) {
+    if (!s_items.count || s_items.count > PE_RAND_SPOTS || s_run.table < PE_RAND_SPOTS_SINCE ||
+        s_run.table > PE_RAND_TABLE_VERSION || s_run.logic > PE_RAND_LOGIC_VERSION) return 0;
+    for (unsigned i = 0; i < PE_RAND_SPOTS; ++i) out[i] = i < s_items.count ? s_items.item[i] : g_pe_rand_spots[i].vanilla;
+    return !pe_rand_layout_kept(g_pe_rand_spots, s_items.count, out);
+}
+
+/* This build can play the run: its own version's (the seed gives the layout), or one whose layout is in the save. */
 static int pe_rand_supported(void) {
-    return s_run.logic == PE_RAND_LOGIC_VERSION && s_run.table == PE_RAND_TABLE_VERSION &&
-           s_run.difficulty < PE_RAND_DIFFICULTIES;
+    uint16_t kept[PE_RAND_SPOTS];
+    if (s_run.difficulty >= PE_RAND_DIFFICULTIES) return 0;
+    return (s_run.logic == PE_RAND_LOGIC_VERSION && s_run.table == PE_RAND_TABLE_VERSION) || pe_rand_kept_layout(kept);
+}
+
+static int pe_rand_plan_kept(void) {
+    return s_kept_plan.count && s_kept_plan.count <= PE_RAND_FOES && s_foes_run.version >= PE_RAND_FOES_SINCE &&
+           s_foes_run.version <= PE_RAND_FOES_VERSION;
 }
 
 static int pe_rand_foes_supported(void) {
-    return s_run.on && pe_rand_supported() && s_foes_run.on && s_foes_run.version == PE_RAND_FOES_VERSION;
+    return s_run.on && pe_rand_supported() && s_foes_run.on &&
+           (s_foes_run.version == PE_RAND_FOES_VERSION || pe_rand_plan_kept());
+}
+
+/* The run's plan into the save, once. Without room for it the run still plays, in this version. */
+static void pe_rand_keep_plan(void) {
+    if (s_kept_plan.count) return;
+    if (pe_save_enable_record(&s_plan_record) != PE_SAVE_EMISSION_OK) {
+        pe_mod_log(MOD_ID, "no save space for the enemy plan: only this version can play this game's enemies");
+        return;
+    }
+    memset(&s_kept_plan, 0, sizeof s_kept_plan);
+    for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
+        s_kept_plan.low[i] = (uint8_t)s_plan[i];
+        s_kept_plan.high[i / 8] |= (uint8_t)((s_plan[i] >> 8 & 1) << (i % 8));
+    }
+    s_kept_plan.count = PE_RAND_FOES;
 }
 
 /* This game's plan into the switches (they swap at each room load), or nothing when its enemies are vanilla. */
@@ -100,7 +162,14 @@ static void pe_rand_foes_apply(void) {
     s_plan_given = 0;
     s_plan_moved = 0;
     if (!pe_rand_foes_supported()) return;
-    s_plan_moved = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_run.seed, s_plan);
+    if (pe_rand_plan_kept()) {
+        for (unsigned i = 0; i < PE_RAND_FOES; ++i)
+            s_plan[i] = (uint16_t)(i < s_kept_plan.count ? s_kept_plan.low[i] | (s_kept_plan.high[i / 8] >> (i % 8) & 1) << 8 : i);
+        s_plan_moved = pe_rand_foes_keep(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_plan);
+    } else {
+        s_plan_moved = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_run.seed, s_plan);
+        pe_rand_keep_plan();
+    }
     pe_rand_model_clear();
     pe_rand_ai_clear();
     pe_rand_battle_clear();
@@ -134,10 +203,41 @@ static const char *pe_item_name(unsigned id) {
     return "?";
 }
 
+/* As the game shows it: the table tells items of one name apart by their id ("DEFENSE 1 29"). */
+static const char *pe_item_shown(char *out, size_t size, unsigned id) {
+    char tail[8];
+    size_t length, cut = (size_t)snprintf(tail, sizeof tail, " %02X", id);
+    snprintf(out, size, "%s", pe_item_name(id));
+    length = strlen(out);
+    if (length <= cut || strcmp(out + length - cut, tail)) return out;
+    for (unsigned i = 0; i < PE_ITEM_COUNT; ++i)
+        if (strlen(pe_item_names[i]) == length - cut && !strncmp(pe_item_names[i], out, length - cut)) { out[length - cut] = 0; break; }
+    return out;
+}
+
+/* The run's layout into the save, once. Without room for it the run still plays, in this version. */
+static void pe_rand_keep_layout(void) {
+    if (pe_save_enable_record(&s_items_record) != PE_SAVE_EMISSION_OK) {
+        pe_mod_log(MOD_ID, "no save space for the layout: only this version can play this game's items");
+        return;
+    }
+    memset(&s_items, 0, sizeof s_items);
+    for (unsigned i = 0; i < PE_RAND_SPOTS; ++i) s_items.item[i] = (uint8_t)s_layout[i];
+    s_items.count = PE_RAND_SPOTS;
+}
+
 static int pe_rand_ready(void) {
     if (!s_run.on || !pe_rand_supported()) return 0;
     if (!s_layout_ready || memcmp(&s_layout_for, &s_run, sizeof s_run)) {
-        pe_rand_generate(g_pe_rand_spots, PE_RAND_SPOTS, s_run.seed, s_run.difficulty, pe_gift_safe, s_layout, &s_result);
+        if (pe_rand_kept_layout(s_layout)) {
+            memset(&s_result, 0, sizeof s_result);
+            for (unsigned i = 0; i < PE_RAND_SPOTS; ++i)
+                s_result.keys_moved += (g_pe_rand_spots[i].flags & PE_RAND_KEY) && s_layout[i] != g_pe_rand_spots[i].vanilla;
+            s_result.keys_locked = !s_result.keys_moved;
+        } else {
+            pe_rand_generate(g_pe_rand_spots, PE_RAND_SPOTS, s_run.seed, s_run.difficulty, pe_gift_safe, s_layout, &s_result);
+            pe_rand_keep_layout();
+        }
         s_layout_for = s_run;
         s_layout_ready = 1;
         memset(s_room_warned, 0, sizeof s_room_warned);
@@ -569,6 +669,7 @@ static int pe_rand_item_count(void *ctx, void *user) {
 static int pe_rand_inv_command(void *ctx, void *user) {
     PeHookInvCommand *c = ctx;
     (void)user;
+    if (c && c->command == PE_RAND_CMD_CLEARED) s_finish_due = s_finish_ready;
     if (!c || (c->command != 1102 && c->command != 1112)) return 0;
     pe_rand_lock_seen((unsigned)c->value);
     if (c->command != 1102 || !pe_rand_gate_shut((unsigned)c->value, 233, 28)) return 0;
@@ -576,22 +677,45 @@ static int pe_rand_inv_command(void *ctx, void *user) {
     return 1;
 }
 
-/* Every room a spot is in (sites are sorted by map): one chest can show in several. The spot number
- * tells two chests of one room apart and is the tools' chest number (hard-reach.txt and the rest). */
+/* A spot for the player: "Day 2, Central Park, chest 3" (counted in table order among its place's spots of that kind). */
+static const char *const s_area_names[] = {"?", "Theater", "Sewer", "NYPD", "Central Park", "Soho", "Hospital", "Chinatown",
+    "Sewer", "Subway", "Museum", "Warehouse", "Carrier", "Liberty", "Cruiser"};   /* PeRandSpot.area; spottable.py AREA_NAMES */
+static const char *const s_kind_names[] = {[PE_RAND_CHEST] = "chest", [PE_RAND_PICKUP] = "pickup", [PE_RAND_GIFT] = "gift"};
+#define PE_RAND_AREAS (sizeof s_area_names / sizeof *s_area_names)
+
+static const char *pe_rand_area_name(unsigned area) { return s_area_names[area < PE_RAND_AREAS ? area : 0]; }
+
+static unsigned pe_rand_spot_number(unsigned n) {
+    const PeRandSpot *spot = &g_pe_rand_spots[n];
+    unsigned number = 1;
+    for (unsigned i = 0; i < n; ++i)
+        number += g_pe_rand_spots[i].day == spot->day && g_pe_rand_spots[i].area == spot->area && g_pe_rand_spots[i].kind == spot->kind;
+    return number;
+}
+
+static const char *pe_rand_spot_name(char *out, size_t size, unsigned n) {
+    const PeRandSpot *spot = &g_pe_rand_spots[n];
+    snprintf(out, size, "Day %u, %s, %s %u", (unsigned)spot->day, pe_rand_area_name(spot->area), s_kind_names[spot->kind], pe_rand_spot_number(n));
+    return out;
+}
+
+/* Where the mod's tables and logs have it, for bug reports: " [M030/M031, spot 13]". Every room the spot is in (sites
+ * are sorted by map: one chest can show in several) and its number in the tools (hard-reach.txt and the rest). */
 static void pe_rand_spot_rooms(FILE *f, unsigned n) {
     unsigned last = 0;
+    fprintf(f, " [");
     for (unsigned i = 0; i < PE_RAND_SITES; ++i) {
         if (g_pe_rand_sites[i].spot != n || g_pe_rand_sites[i].map == last) continue;
         fprintf(f, "%sM%03u", last ? "/" : "", (unsigned)g_pe_rand_sites[i].map);
         last = g_pe_rand_sites[i].map;
     }
-    fprintf(f, " day %u (spot %u)", (unsigned)g_pe_rand_spots[n].day, n);
+    fprintf(f, ", spot %u]", n);
 }
 
 /* randomizer-<seed>.txt beside the preferences: where every key item is, Hard's ways back, then every
  * spot that changed. */
 static void pe_rand_spoiler(void) {
-    char name[64], path[1100], temp[1110];
+    char name[64], was[64], path[1100], temp[1110];
     FILE *f;
     snprintf(name, sizeof name, "randomizer-%06u.txt", (unsigned)s_run.seed);
     if (pe_mod_path(path, sizeof path, name) != 0) return;
@@ -603,53 +727,114 @@ static void pe_rand_spoiler(void) {
     fprintf(f, ")\n");
     if (s_result.keys_locked) fprintf(f, "Key items stay in their places.\n");
     else if (s_result.fallback) fprintf(f, "No layout passed its checks: %s.\n", s_result.fallback == 1 ? "key items stay in their places" : "nothing moved");
-    fprintf(f, "\nKey items (now in, was in):\n");
+    fprintf(f, "\nKey items:\n");
     for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
         unsigned from = n;
         if (!pe_is_key_item(s_layout[n])) continue;
         for (unsigned i = 0; i < PE_RAND_SPOTS; ++i)
             if (g_pe_rand_spots[i].vanilla == s_layout[n]) { from = i; break; }
-        fprintf(f, "  %s: ", pe_item_name(s_layout[n]));
+        fprintf(f, "  %s: %s", pe_item_name(s_layout[n]), pe_rand_spot_name(name, sizeof name, n));
+        if (from == n) fprintf(f, " (not moved)");
+        else fprintf(f, " (was %s)", pe_rand_spot_name(was, sizeof was, from));
         pe_rand_spot_rooms(f, n);
-        if (from == n) fprintf(f, " (not moved)\n");
-        else { fprintf(f, ", was "); pe_rand_spot_rooms(f, from); fprintf(f, "\n"); }
+        fprintf(f, "\n");
     }
     if (s_run.difficulty == PE_RAND_HARD) {
         fprintf(f, "\nWays back (from Day 2):\n");
         for (unsigned i = 0; i < PE_RAND_DOOR_COUNT; ++i) fprintf(f, "  M%03u: %s\n", (unsigned)s_doors[i].from, s_doors[i].what);
     }
-    fprintf(f, "\nEvery changed spot:\n");
-    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
-        if (s_layout[n] == g_pe_rand_spots[n].vanilla) continue;
-        fprintf(f, "  ");
-        pe_rand_spot_rooms(f, n);
-        fprintf(f, ": %s (was %s)\n", pe_item_name(s_layout[n]), pe_item_name(g_pe_rand_spots[n].vanilla));
-    }
+    fprintf(f, "\nEvery changed spot, by day and place:\n");
+    for (unsigned day = 0; day <= 6; ++day)
+        for (unsigned area = 0; area < PE_RAND_AREAS; ++area) {
+            int titled = 0;
+            for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+                const PeRandSpot *spot = &g_pe_rand_spots[n];
+                if (spot->day != day || spot->area != area || s_layout[n] == spot->vanilla) continue;
+                if (!titled) fprintf(f, "\n  Day %u, %s\n", day, pe_rand_area_name(area));
+                titled = 1;
+                fprintf(f, "    %s %u: %s (was %s)", s_kind_names[spot->kind], pe_rand_spot_number(n),
+                        pe_item_shown(name, sizeof name, s_layout[n]), pe_item_shown(was, sizeof was, spot->vanilla));
+                pe_rand_spot_rooms(f, n);
+                fprintf(f, "\n");
+            }
+        }
     if (s_foes_run.on) {
         fprintf(f, "\nEnemies (%u of %u slots moved, bosses included):\n", s_plan_moved, (unsigned)PE_RAND_FOES);
         for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
             const PeRandFoe *a = &g_pe_rand_foes[i], *b = &g_pe_rand_foes[s_plan[i]];
             if (s_plan[i] == i) continue;
-            fprintf(f, "  %s M%03u e%u: %s, from %s M%03u (was %s)\n", a->place, (unsigned)a->room, (unsigned)a->entity,
-                    b->name, b->place, (unsigned)b->room, a->name);
+            fprintf(f, "  %s: %s, from %s (was %s) [M%03u e%u, from M%03u]\n", a->place, b->name, b->place, a->name,
+                    (unsigned)a->room, (unsigned)a->entity, (unsigned)b->room);
         }
     }
     if (!pe_file_close_written(f)) { pe_file_remove(temp); pe_toast("Randomizer: couldn't write the spoiler file"); return; }
     if (!pe_profile_replace(temp, path)) { pe_file_remove(temp); pe_toast("Randomizer: couldn't write the spoiler file"); }
 }
 
+/* The share code: nine digits, so F1's digits row types, copies and pastes it. First the options (bit 0: enemies; + 2
+ * Medium, + 4 Easy rules, which only old games have), then the seed's six, then two that check them: a weighted sum of
+ * the seven, so one wrong digit or two swapped neighbours never pass, plus the versions that decide what a seed gives,
+ * so a code from a build that gives the seed something else doesn't either. The enemies' version counts with them off
+ * too: counting it only with them on would let some versions cancel out a wrong first digit. */
+enum { PE_RAND_CODE_ENEMIES = 1, PE_RAND_CODE_RULES = 2 };
+#define PE_RAND_CODE_VERSIONS ((unsigned)PE_RAND_LOGIC_VERSION + PE_RAND_TABLE_VERSION + PE_RAND_FOES_VERSION)
+static int s_code, s_code_shown;   /* the Share code row's value, and what the mod last put there */
+static int s_code_refused;
+static int s_code_copied = -1;     /* this game's code, once copied */
+
+static int pe_rand_code_make(unsigned options, uint32_t seed, unsigned versions) {
+    static const unsigned char weight[6] = {17, 13, 11, 9, 7, 3};   /* odd, not of 5: no digit's change is lost mod 100 */
+    unsigned sum = options + versions;
+    uint32_t left = seed;
+    for (unsigned i = 6; i-- > 0; left /= 10) sum += weight[i] * (left % 10);
+    return (int)((options * 1000000u + seed) * 100u + sum % 100u);
+}
+
+static int pe_rand_code_next(void) {
+    return pe_rand_code_make(s_foes_enabled ? PE_RAND_CODE_ENEMIES : 0, pe_rand_seed(), PE_RAND_CODE_VERSIONS);
+}
+
+/* A code into the seed and the enemy setting: 0, both left alone, when it isn't one this build can play. */
+static int pe_rand_code_take(int code) {
+    const unsigned options = (unsigned)code / 100000000u;
+    const uint32_t seed = (uint32_t)code / 100u % 1000000u;
+    if (code < 0 || options > PE_RAND_CODE_ENEMIES || code != pe_rand_code_make(options, seed, PE_RAND_CODE_VERSIONS)) return 0;
+    s_seed = (int)seed;
+    s_foes_enabled = options & PE_RAND_CODE_ENEMIES;
+    return 1;
+}
+
+/* A digits row tells nobody it changed: the row above it and New Game look. A typed code goes into the settings, and
+ * the row then shows the settings' own code, so a refused one never stays there. */
+static void pe_rand_code_sync(void) {
+    int next;
+    if (s_code != s_code_shown) {
+        s_code_refused = !pe_rand_code_take(s_code);
+        s_code = s_code_shown = pe_rand_code_next();
+        pe_log("rand_code", "taken=%d", !s_code_refused);
+        return;
+    }
+    next = pe_rand_code_next();
+    if (next != s_code_shown) s_code_refused = 0;
+    s_code = s_code_shown = next;
+}
+
 /* Every new game (the title's New Game or Tutorial, or the EX Game), after the host has reset the
  * record: the only place a run's settings are taken. Only a session where the randomizer runs alone
  * randomizes, and never the Tutorial. */
-static const PeSaveRecord s_record, s_foes_record;
-
 static int pe_rand_new_game(void *ctx, void *user) {
     const PeHookNewGame *game = ctx;
     char line[96];
     (void)user;
+    pe_rand_code_sync();   /* a code just typed counts, drawn or not */
+    if (!game || game->kind != PE_NEW_GAME_EX) s_finish_ready = s_finish_due = 0;   /* the EX Game begins as its run ends */
     memset(s_lock_logged, 0, sizeof s_lock_logged);   /* a new run: its locks are logged again */
     memset(s_gate_state, 0, sizeof s_gate_state);
     s_door_moved = -1;
+    s_layout_ready = 0;
+    memset(&s_items, 0, sizeof s_items);
+    memset(&s_kept_plan, 0, sizeof s_kept_plan);
+    memset(&s_hints, 0, sizeof s_hints);
     if (s_enabled && !s_alone) pe_toast("Randomizer: restart the game first; this New Game isn't randomized");
     s_run.on = s_alone && s_enabled && game && game->kind != PE_NEW_GAME_TUTORIAL;
     s_run.difficulty = (uint8_t)(s_difficulty >= 0 && s_difficulty < PE_RAND_DIFFICULTIES ? s_difficulty : PE_RAND_HARD);
@@ -666,11 +851,12 @@ static int pe_rand_new_game(void *ctx, void *user) {
         pe_toast("Randomizer: no save space for enemy settings; this game uses original enemies");
     }
     s_foes_run.version = PE_RAND_FOES_VERSION;
-    pe_rand_foes_apply();
-    if (!s_run.on || !pe_rand_ready()) {
+    if (!s_run.on || !pe_rand_ready()) {   /* the items take their save space before the enemy plan */
+        pe_rand_foes_apply();
         pe_log("rand_newgame", "on=0 keys_moved=0");
         return 0;
     }
+    pe_rand_foes_apply();
     pe_log("rand_newgame", "on=1 seed=%06u difficulty=%u keys_moved=%u", (unsigned)s_run.seed,
            (unsigned)s_run.difficulty, s_result.keys_moved);
     pe_rand_spoiler();
@@ -694,7 +880,11 @@ static int pe_rand_save_read(void *ctx, void *user) {
     (void)user;
     pe_rand_retire_disabled(&s_record, s_run.on);
     pe_rand_retire_disabled(&s_foes_record, s_foes_run.on);
+    pe_rand_retire_disabled(&s_items_record, s_run.on);
+    pe_rand_retire_disabled(&s_plan_record, s_run.on && s_foes_run.on);
+    pe_rand_retire_disabled(&s_hints_record, s_run.on);
     s_layout_ready = 0;
+    s_finish_ready = s_finish_due = 0;
     s_door_moved = -1;   /* the loaded room is the save's, not one past a moved door */
     if (s_run.on && !pe_rand_supported()) {
         pe_toast("Randomizer: this save's layout is from another version; items stay vanilla");
@@ -706,7 +896,7 @@ static int pe_rand_save_read(void *ctx, void *user) {
         pe_toast("This save is randomized: other mods are off until the game restarts");
         pe_mod_log(MOD_ID, "randomized save (seed %06u) loaded: other mods stopped", (unsigned)s_run.seed);
     }
-    if (s_run.on && pe_rand_supported() && s_foes_run.on && s_foes_run.version != PE_RAND_FOES_VERSION) {
+    if (s_run.on && pe_rand_supported() && s_foes_run.on && !pe_rand_foes_supported()) {
         pe_toast("Randomizer: this save's enemies are from another version; enemies stay vanilla");
         pe_mod_log(MOD_ID, "save's enemies from version %u, this build %u: enemies stay vanilla",
                    (unsigned)s_foes_run.version, PE_RAND_FOES_VERSION);
@@ -715,7 +905,7 @@ static int pe_rand_save_read(void *ctx, void *user) {
     return 0;
 }
 
-/* A layout from an unknown version is kept as it is (saved back unchanged), only not used. */
+/* A layout this build can't play is kept as it is (saved back unchanged), only not used. */
 static int pe_rand_check_record(void *data) {
     const PeRandRun *run = data;
     return run->on > 1;
@@ -734,7 +924,7 @@ static int pe_rand_wants_alone(const void *data) {
     return s_run.on && pe_rand_supported();
 }
 static const PeSaveRecord s_record = {"pe_randomizer.run", 1, &s_run, sizeof s_run, pe_rand_check_record, NULL, NULL,
-                                      pe_rand_release, pe_rand_wants_alone};
+                                      pe_rand_release, pe_rand_wants_alone, 0};
 /* Enemies from an unknown version are kept as they are, only not used; with the mod off they are vanilla anyway. */
 static int pe_rand_check_foes(void *data) {
     const PeRandFoesRun *run = data;
@@ -742,6 +932,18 @@ static int pe_rand_check_foes(void *data) {
 }
 static const PeSaveRecord s_foes_record = {"pe_randomizer.foes", 1, &s_foes_run, sizeof s_foes_run, pe_rand_check_foes,
                                            NULL, NULL, NULL};
+/* The layout and the plan are expendable: a save too full for them (other mods' data beside them, when this
+ * mod is off) is made without, the enemies first, and the seed gives them again in the same version.
+ * Never asks to play alone itself: having the question gets this record loaded with the run's before other mods'
+ * (pe_save_wants_alone, in the order they are registered), and pe_rand_wants_alone needs it to know whether an
+ * older version's run can be played. */
+static int pe_rand_items_alone(const void *data) { (void)data; return 0; }
+static const PeSaveRecord s_items_record = {"pe_randomizer.items", 1, &s_items, sizeof s_items, NULL, NULL, NULL, NULL,
+                                            pe_rand_items_alone, 1};
+static const PeSaveRecord s_plan_record = {"pe_randomizer.plan", 1, &s_kept_plan, sizeof s_kept_plan, NULL, NULL, NULL,
+                                           NULL, NULL, 2};
+static const PeSaveRecord s_hints_record = {"pe_randomizer.hints", 1, &s_hints, sizeof s_hints, NULL, NULL, NULL, NULL,
+                                            NULL, 2};
 
 static void pe_rand_random_seed(void) {
     uint32_t x = (uint32_t)time(NULL) ^ (uint32_t)clock() * 2654435761u;
@@ -758,6 +960,289 @@ static void pe_rand_run_text(char *out, unsigned size) {
              pe_rand_foes_supported() ? ", enemies" : s_foes_run.on ? ", enemies vanilla" : "");
 }
 
+/* The tracker: what this run has found, read from the game's own record of each spot (pe_rand_taken.h), so it needs
+ * nothing in the save and also works on runs begun before it. It never says where an unfound key is. */
+#define PE_RAND_TRACK_KEYS 17     /* the table's key spots */
+#define PE_RAND_TRACK_PLACES 12   /* its day and area pairs */
+static unsigned s_track_keys[PE_RAND_TRACK_KEYS];
+static struct { unsigned day, area; char label[40]; } s_track_places[PE_RAND_TRACK_PLACES];
+static unsigned s_track_key_count, s_track_place_count;
+
+static int pe_rand_track_ready(char *out, unsigned size) {
+    if (pe_save_loaded() && pe_rand_ready()) return 1;
+    snprintf(out, size, "-");
+    return 0;
+}
+
+/* The spot this run found key `k` in; -1: not found; -2: in the bag though its spot doesn't count as taken. */
+static int pe_rand_track_key(unsigned k) {
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n)
+        if (s_layout[n] == s_track_keys[k] && pe_rand_taken(g_ScriptVariableBank, n)) return (int)n;
+    return pe_rand_holds(s_track_keys[k]) ? -2 : -1;
+}
+
+static void pe_rand_track_key_text(char *out, unsigned size, unsigned k) {
+    char name[64];
+    int spot;
+    if (k >= s_track_key_count || !pe_rand_track_ready(out, size)) return;
+    spot = pe_rand_track_key(k);
+    if (spot >= 0) snprintf(out, size, "%s", pe_rand_spot_name(name, sizeof name, (unsigned)spot));
+    else snprintf(out, size, spot == -2 ? "Found" : "Not found");
+}
+
+static void pe_rand_track_place_text(char *out, unsigned size, unsigned p) {
+    unsigned taken = 0, all = 0;
+    if (p >= s_track_place_count || !pe_rand_track_ready(out, size)) return;
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+        if (g_pe_rand_spots[n].day != s_track_places[p].day || g_pe_rand_spots[n].area != s_track_places[p].area) continue;
+        ++all;
+        taken += pe_rand_taken(g_ScriptVariableBank, n) != 0;
+    }
+    snprintf(out, size, "%u of %u", taken, all);
+}
+
+static void pe_rand_track_keys_text(char *out, unsigned size) {
+    unsigned found = 0;
+    if (!pe_rand_track_ready(out, size)) return;
+    for (unsigned k = 0; k < s_track_key_count; ++k) found += pe_rand_track_key(k) != -1;
+    snprintf(out, size, "%u of %u", found, s_track_key_count);
+}
+
+static void pe_rand_track_spots_text(char *out, unsigned size) {
+    unsigned taken = 0;
+    if (!pe_rand_track_ready(out, size)) return;
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) taken += pe_rand_taken(g_ScriptVariableBank, n) != 0;
+    snprintf(out, size, "%u of %u", taken, (unsigned)PE_RAND_SPOTS);
+}
+
+/* an info row's text function gets no argument: one each */
+#define PE_RAND_TRACK_ROWS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11)
+#define PE_RAND_TRACK_KEY_ROWS(X) PE_RAND_TRACK_ROWS(X) X(12) X(13) X(14) X(15) X(16)
+#define PE_RAND_KEY_ROW(n) static void pe_rand_track_key_##n(char *out, unsigned size) { pe_rand_track_key_text(out, size, n); }
+#define PE_RAND_PLACE_ROW(n) static void pe_rand_track_place_##n(char *out, unsigned size) { pe_rand_track_place_text(out, size, n); }
+PE_RAND_TRACK_KEY_ROWS(PE_RAND_KEY_ROW)
+PE_RAND_TRACK_ROWS(PE_RAND_PLACE_ROW)
+#define PE_RAND_KEY_NAME(n) pe_rand_track_key_##n,
+#define PE_RAND_PLACE_NAME(n) pe_rand_track_place_##n,
+static const PeMenuText s_track_key_rows[PE_RAND_TRACK_KEYS] = {PE_RAND_TRACK_KEY_ROWS(PE_RAND_KEY_NAME)};
+static const PeMenuText s_track_place_rows[PE_RAND_TRACK_PLACES] = {PE_RAND_TRACK_ROWS(PE_RAND_PLACE_NAME)};
+
+/* Keys in item order, not the order they are first needed in; places in the story's. */
+static void pe_rand_track_register(void) {
+    s_track_key_count = s_track_place_count = 0;
+    for (unsigned item = 0; item <= 0xFF; ++item)
+        for (unsigned n = 0; n < PE_RAND_SPOTS; ++n)
+            if ((g_pe_rand_spots[n].flags & PE_RAND_KEY) && g_pe_rand_spots[n].vanilla == item && s_track_key_count < PE_RAND_TRACK_KEYS)
+                s_track_keys[s_track_key_count++] = item;
+    for (unsigned day = 0; day <= 6; ++day)
+        for (unsigned area = 0; area < PE_RAND_AREAS; ++area)
+            for (unsigned n = 0; n < PE_RAND_SPOTS; ++n) {
+                if (g_pe_rand_spots[n].day != day || g_pe_rand_spots[n].area != area) continue;
+                if (s_track_place_count == PE_RAND_TRACK_PLACES) break;
+                s_track_places[s_track_place_count].day = day;
+                s_track_places[s_track_place_count].area = area;
+                snprintf(s_track_places[s_track_place_count++].label, sizeof s_track_places->label, "Day %u, %s", day, pe_rand_area_name(area));
+                break;
+            }
+    pe_menu_page("Keys found", "The key items of the game being played, and where each one was.", 1);
+    pe_menu_register_info("Keys found", "Keys found", "Key items this run has found so far.", pe_rand_track_keys_text);
+    for (unsigned k = 0; k < s_track_key_count; ++k)
+        pe_menu_register_info("Keys found", pe_item_name(s_track_keys[k]),
+                              "Where this run had it, once found. The tracker never tells where an unfound key is.", s_track_key_rows[k]);
+    pe_menu_page("Places searched", "Chests, pickups and gifts taken in the game being played, by day and place.", 2);
+    pe_menu_register_info("Places searched", "All places", "Items taken from chests, pickups and people, of all in the game.", pe_rand_track_spots_text);
+    for (unsigned p = 0; p < s_track_place_count; ++p)
+        pe_menu_register_info("Places searched", s_track_places[p].label,
+                              "Items taken from chests, pickups and people here. A chest whose item was left in it doesn't count.", s_track_place_rows[p]);
+}
+
+/* Hints, on request only: the first for a key tells its day and place, the second its spot, and from then on whether
+ * Aya is in its room (rooms have no names to give). */
+static int s_hint_pick;           /* the Key row: 0 the next key, else s_track_keys[s_hint_pick - 1] */
+static const char *s_hint_names[PE_RAND_TRACK_KEYS + 1];
+
+static uint32_t pe_rand_hint_bit(unsigned k) {
+    const unsigned item = s_track_keys[k];
+    return item >= 0xC8 && item < 0xC8 + 32 ? 1u << (item - 0xC8) : 0;
+}
+
+/* The unfound key the story asks for first, by its own spot's day and how many keys that spot takes to reach. Last
+ * come the keys of a day this run is past, and Maeda's charms (0xCB-0xCD), which open nothing. -1: all found. */
+static int pe_rand_hint_next(void) {
+    unsigned reached = 0, best_rank = 0;
+    int best = -1;
+    for (unsigned n = 0; n < PE_RAND_SPOTS; ++n)
+        if (g_pe_rand_spots[n].day > reached && pe_rand_taken(g_ScriptVariableBank, n)) reached = g_pe_rand_spots[n].day;
+    for (unsigned k = 0; k < s_track_key_count; ++k) {
+        unsigned n = 0, needs = 0, rank;
+        if (pe_rand_track_key(k) != -1) continue;
+        while (n + 1 < PE_RAND_SPOTS && !((g_pe_rand_spots[n].flags & PE_RAND_KEY) && g_pe_rand_spots[n].vanilla == s_track_keys[k])) ++n;
+        for (uint32_t bits = g_pe_rand_spots[n].needs; bits; bits &= bits - 1) ++needs;
+        rank = (s_track_keys[k] >= 0xCB && s_track_keys[k] <= 0xCD ? 200000u : g_pe_rand_spots[n].day < reached ? 100000u : 0) +
+               g_pe_rand_spots[n].day * 10000u + needs * 256u + n;
+        if (best < 0 || rank < best_rank) best = (int)k, best_rank = rank;
+    }
+    return best;
+}
+
+/* The key the page is about, or -1 with the reason in out. */
+static int pe_rand_hint_key(char *out, unsigned size) {
+    int k;
+    if (!pe_rand_track_ready(out, size)) return -1;
+    k = s_hint_pick > 0 ? s_hint_pick - 1 : pe_rand_hint_next();
+    if (k < 0) snprintf(out, size, "All keys found");
+    return k;
+}
+
+static unsigned pe_rand_hint_spot(unsigned k) {
+    unsigned n = 0;
+    while (n + 1 < PE_RAND_SPOTS && s_layout[n] != s_track_keys[k]) ++n;
+    return n;
+}
+
+static void pe_rand_hint_text(char *out, unsigned size) {
+    char name[64];
+    const int k = pe_rand_hint_key(out, size), room = pe_room_number();
+    unsigned n;
+    int here = 0;
+    if (k < 0) return;
+    if (pe_rand_track_key((unsigned)k) != -1) { snprintf(out, size, "%s: already found", pe_item_name(s_track_keys[k])); return; }
+    n = pe_rand_hint_spot((unsigned)k);
+    if (s_hints.exact & pe_rand_hint_bit((unsigned)k)) {
+        for (unsigned i = 0; i < PE_RAND_SITES; ++i) here |= g_pe_rand_sites[i].spot == n && (int)g_pe_rand_sites[i].map == room;
+        snprintf(out, size, "%s: %s%s", pe_item_name(s_track_keys[k]), pe_rand_spot_name(name, sizeof name, n),
+                 here ? ". It's in this room!" : room > 0 ? ". Not in this room" : "");
+    } else if (s_hints.place & pe_rand_hint_bit((unsigned)k)) {
+        snprintf(out, size, "%s: Day %u, %s", pe_item_name(s_track_keys[k]), (unsigned)g_pe_rand_spots[n].day,
+                 pe_rand_area_name(g_pe_rand_spots[n].area));
+    } else snprintf(out, size, "%s: no hint yet", pe_item_name(s_track_keys[k]));
+}
+
+static void pe_rand_hint_ask(void) {
+    char why[64];
+    const int k = pe_rand_hint_key(why, sizeof why);
+    uint32_t bit;
+    if (k < 0 || pe_rand_track_key((unsigned)k) != -1) return;
+    bit = pe_rand_hint_bit((unsigned)k);
+    if (s_hints.exact & bit) return;
+    /* without room in the save the hint is still given, only not remembered */
+    if (pe_save_enable_record(&s_hints_record) != PE_SAVE_EMISSION_OK)
+        pe_mod_log(MOD_ID, "no save space for the hints: this game won't remember them");
+    if (s_hints.place & bit) s_hints.exact |= bit;
+    else s_hints.place |= bit;
+    pe_log("rand_hint", "item=%#x exact=%d", s_track_keys[k], (s_hints.exact & bit) != 0);
+}
+
+static void pe_rand_hint_count_text(char *out, unsigned size) {
+    unsigned count = 0;
+    if (!pe_rand_track_ready(out, size)) return;
+    for (uint32_t bits = s_hints.place; bits; bits &= bits - 1) ++count;
+    for (uint32_t bits = s_hints.exact; bits; bits &= bits - 1) ++count;
+    snprintf(out, size, "%u", count);
+}
+
+static int pe_rand_hint_get(void) { return s_hint_pick; }
+static int pe_rand_hint_set(int value) {
+    if (value < 0 || value > (int)s_track_key_count) return 0;
+    s_hint_pick = value;
+    return 1;
+}
+
+static void pe_rand_hint_register(void) {   /* after pe_rand_track_register: its keys */
+    s_hint_names[0] = "Next in the story";
+    for (unsigned k = 0; k < s_track_key_count; ++k) s_hint_names[k + 1] = pe_item_name(s_track_keys[k]);
+    pe_menu_page("Hints", "Stuck? Ask where a key is: first the day and place, then the exact spot.", 3);
+    pe_menu_register_live_choice("Hints", "Key", "The key to ask about: the next one in story order, or one you pick.",
+                                 s_hint_names, s_track_key_count + 1, pe_rand_hint_get, pe_rand_hint_set);
+    pe_menu_register_action("Hints", "Get a hint", "The first hint for a key tells its day and place. The second tells its spot, "
+                            "and whether it's in the room you're in.", pe_rand_hint_ask);
+    pe_menu_register_info("Hints", "Hint", "What you asked for so far about this key. Saved with your game.", pe_rand_hint_text);
+    pe_menu_register_info("Hints", "Hints used", "How many hints this game has taken.", pe_rand_hint_count_text);
+}
+
+static void pe_rand_next_text(char *out, unsigned size) {
+    pe_rand_code_sync();
+    if (s_code_refused) snprintf(out, size, "That code has a wrong digit or is from another version");
+    else if (!s_enabled) snprintf(out, size, "Not randomized: turn on Randomize new games");
+    else snprintf(out, size, "Seed %06u%s%s", (unsigned)pe_rand_seed(), s_foes_enabled ? ", enemies" : "", s_alone ? "" : ". Restart the game first");
+}
+
+/* The code of the game being played, whichever version began it; -1: none. */
+static int pe_rand_code_this(void) {
+    unsigned options;
+    if (!pe_save_loaded() || !s_run.on || s_run.difficulty >= PE_RAND_DIFFICULTIES) return -1;
+    options = (s_foes_run.on ? PE_RAND_CODE_ENEMIES : 0) + (PE_RAND_HARD - s_run.difficulty) * PE_RAND_CODE_RULES;
+    return pe_rand_code_make(options, s_run.seed % 1000000u, (unsigned)s_run.logic + s_run.table + (s_foes_run.on ? s_foes_run.version : PE_RAND_FOES_VERSION));
+}
+
+static void pe_rand_code_this_text(char *out, unsigned size) {
+    const int code = pe_rand_code_this();
+    if (code < 0) snprintf(out, size, "-");
+    else snprintf(out, size, "%09d%s", code, code == s_code_copied ? " (copied)" : "");
+}
+
+static int pe_rand_code_to_clipboard(int code) {
+    char text[16];
+    snprintf(text, sizeof text, "%09d", code);
+    if (SDL_SetClipboardText(text)) return 1;
+    pe_mod_log(MOD_ID, "copy of the share code failed: %s", SDL_GetError());
+    return 0;
+}
+
+static void pe_rand_code_copy(void) {
+    const int code = pe_rand_code_this();
+    if (code >= 0 && pe_rand_code_to_clipboard(code)) s_code_copied = code;
+}
+
+/* The end screen. After the credits M431 (the day's results) runs with story value 0x2f4: it zeroes the script
+ * variables, spots' taken bits included, and then sends PE_RAND_CMD_CLEARED, with which the EX Game's run replaces
+ * this one. So the numbers are taken as that room starts, and shown at the next frame or scene end after the command. */
+enum { PE_RAND_RESULTS_MAP = 431, PE_RAND_STORY_OVER = 0x2F4, PE_RAND_FINISH_ROWS = 7 };
+static char s_finish_rows[PE_RAND_FINISH_ROWS][64];
+static int s_finish_code;
+
+static int pe_rand_finish_scene(void *ctx, void *user) {
+    char text[64];
+    unsigned seconds;
+    (void)ctx;
+    (void)user;
+    if (pe_room_number() != PE_RAND_RESULTS_MAP || g_ScriptVariableBank[SCRIPT_VAR_AREA] != PE_RAND_STORY_OVER) return 0;
+    s_finish_due = s_finish_ready = 0;
+    if (!pe_save_loaded() || !pe_rand_ready()) return 0;
+    seconds = (unsigned)GAME_TIME_COUNTER(2) / 60u;   /* the save menu's play time */
+    s_finish_code = pe_rand_code_this();
+    snprintf(s_finish_rows[0], sizeof *s_finish_rows, "Seed: %06u%s%s", (unsigned)s_run.seed, s_rules_names[s_run.difficulty],
+             pe_rand_foes_supported() ? ", enemies" : "");
+    snprintf(s_finish_rows[1], sizeof *s_finish_rows, "Play time: %u:%02u:%02u", seconds / 3600, seconds / 60 % 60, seconds % 60);
+    pe_rand_track_keys_text(text, sizeof text);
+    snprintf(s_finish_rows[2], sizeof *s_finish_rows, "Keys found: %s", text);
+    pe_rand_track_spots_text(text, sizeof text);
+    snprintf(s_finish_rows[3], sizeof *s_finish_rows, "Items found: %s", text);
+    pe_rand_hint_count_text(text, sizeof text);
+    snprintf(s_finish_rows[4], sizeof *s_finish_rows, "Hints used: %s", text);
+    snprintf(s_finish_rows[6], sizeof *s_finish_rows, "Continue");
+    s_finish_ready = 1;
+    return 0;
+}
+
+static int pe_rand_finish_show(void *ctx, void *user) {
+    const char *rows[PE_RAND_FINISH_ROWS];
+    int copied = 0, row = PE_RAND_FINISH_ROWS - 1;
+    (void)ctx;
+    (void)user;
+    if (!s_finish_due) return 0;
+    s_finish_due = s_finish_ready = 0;
+    pe_log("rand_finish", "%s; %s; %s; %s; %s", s_finish_rows[0], s_finish_rows[1], s_finish_rows[2], s_finish_rows[3], s_finish_rows[4]);
+    for (int i = 0; i < PE_RAND_FINISH_ROWS; ++i) rows[i] = s_finish_rows[i];
+    do {   /* a row that only tells something leaves the window up */
+        snprintf(s_finish_rows[5], sizeof *s_finish_rows, "Share code: %09d%s", s_finish_code, copied ? " (copied)" : "");
+        row = pe_menu_choose("Randomizer complete", "You finished this randomized game. Choose the share code to copy it for a friend.",
+                             rows, PE_RAND_FINISH_ROWS, row);
+        if (row == 5) copied = pe_rand_code_to_clipboard(s_finish_code);
+    } while (row >= 0 && row < PE_RAND_FINISH_ROWS - 1);
+    return 0;
+}
+
 static int pe_rand_init(void) {
     pe_menu_begin("Randomizer");
     pe_menu_top_page("Randomizer", "Shuffle items from a seed. Set before New Game.", 50);
@@ -765,6 +1250,10 @@ static int pe_rand_init(void) {
                             "starts; while on, no other mod runs (only Always run). A game keeps the seed it began with.", &s_enabled, NULL);
     /* the saved value is in s_enabled now: a randomized session is this mod and the original game only */
     s_alone = s_enabled && pe_mod_run_alone() == 0;
+    /* above the rows a code changes, so all of them are drawn with it */
+    pe_menu_register_info(0, "Next New Game", "What New Game starts with these settings.", pe_rand_next_text);
+    pe_menu_register_digits(0, "Share code", "The seed and the enemy setting in one code. Type or paste a friend's to play "
+                            "the same run, or copy yours. Both need the same version of the randomizer.", &s_code, 9);
     pe_menu_register_digits(0, "Seed", "Six digits: the same seed gives the same items. Enter types a seed, "
                             "C copies it to share.", &s_seed, 6);
     pe_menu_register_action(0, "Random seed", "Pick a new seed.", pe_rand_random_seed);
@@ -774,12 +1263,20 @@ static int pe_rand_init(void) {
                             "Off: items only.", &s_foes_enabled, NULL);
     pe_menu_register_info(0, "This game", "The seed this game was started with. F1 changes only reach the next New Game.",
                           pe_rand_run_text);
+    pe_menu_register_info(0, "This game's code", "The share code of the game you're playing.", pe_rand_code_this_text);
+    pe_menu_register_action(0, "Copy this game's code", "Copies it, to send to a friend.", pe_rand_code_copy);
+    s_code = s_code_shown = pe_rand_code_next();   /* the settings are restored now; the row's own saved value isn't used */
+    pe_rand_track_register();
+    pe_rand_hint_register();
     pe_menu_begin(0);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_scene, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_doors, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_theater, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_blue_door, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_francis_door, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_SCENE_START, pe_rand_finish_scene, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_FRAME, pe_rand_finish_show, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_SCENE_END, pe_rand_finish_show, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_NEW_GAME, pe_rand_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SAVE_READ, pe_rand_save_read, NULL, PE_PRIORITY_EARLY, MOD_ID);
     /* these read only: rows for keylogic.py */
@@ -789,7 +1286,10 @@ static int pe_rand_init(void) {
     pe_rand_battle_register();
     pe_rand_model_register();
     pe_rand_ai_register();
-    return pe_save_register_conditional(&s_record) < 0 || pe_save_register_conditional(&s_foes_record) < 0;
+    /* the items before the run: see pe_rand_items_alone */
+    return pe_save_register_conditional(&s_items_record) < 0 || pe_save_register_conditional(&s_record) < 0 ||
+           pe_save_register_conditional(&s_foes_record) < 0 || pe_save_register_conditional(&s_plan_record) < 0 ||
+           pe_save_register_conditional(&s_hints_record) < 0;
 }
 
 const PeMod pe_mod_pe_randomizer = {MOD_ID, "Randomizer", "0.1", NULL, pe_rand_init, NULL};
