@@ -6,6 +6,7 @@
 #ifdef PE_MODS
 #include "../../../mods/host/pe_mod_host.h"
 #include "../../../mods/host/pe_preview_graphics.h"
+#include "../../../mods/host/pe_hd_pictures.h"
 #endif
 #if defined(PE_PS5_GPU_NATIVE) && defined(PE_MODS)
 #include "../../../mods/host/pe_mod_menu.h"
@@ -209,6 +210,14 @@ static struct {
 #ifdef PE_PS5_GPU_NATIVE
 #include "native_experience.h"
 #endif
+
+/* The renderer's HD tiles follow the HD setting; a mod's own HD pictures go back to it when they end. */
+static void Host_HdAtlases(int on) {
+    Psyz_GpuSetSpriteAtlasesEnabled(on);
+#ifdef PE_MODS
+    pe_hd_pictures_game_setting(on);
+#endif
+}
 
 #ifdef PE_PS5
 #ifndef PE_PS5_DATA_ROOT
@@ -554,7 +563,7 @@ void MenuCard_RefreshHdBackground(void);
 static void Host_HdApply(void) {
     if (!host_hd.development && *host_hd.active)
         SDL_setenv_unsafe("PE_HD_BACKGROUNDS",host_hd.active,1);
-    Psyz_GpuSetSpriteAtlasesEnabled(host_hd.enabled);
+    Host_HdAtlases(host_hd.enabled);
     Render_RefreshHdBackgrounds();
     MenuCard_RefreshHdBackground();
 }
@@ -581,7 +590,7 @@ static void Host_HdInit(void){
     }
     const char *dev=SDL_getenv("PE_HD_BACKGROUNDS");if(dev&&*dev){host_hd.development=1;host_hd.enabled=1;SDL_strlcpy(host_hd.active,dev,sizeof(host_hd.active));}
     else if(*host_hd.active)SDL_setenv_unsafe("PE_HD_BACKGROUNDS",host_hd.active,1);
-    Psyz_GpuSetSpriteAtlasesEnabled(host_hd.enabled);curl_global_init(CURL_GLOBAL_DEFAULT);
+    Host_HdAtlases(host_hd.enabled);curl_global_init(CURL_GLOBAL_DEFAULT);
 }
 static void Host_HdStop(void){if(host_hd.thread){SDL_CompareAndSwapAtomicInt(&host_hd.cancel,0,1);SDL_WaitThread(host_hd.thread,NULL);host_hd.thread=NULL;}curl_global_cleanup();}
 
@@ -657,7 +666,7 @@ static void Host_HdApply(void) {
     /* Publish before refresh: mesh_entry and menu-card both read this SDL env. */
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(),"PE_HD_BACKGROUNDS",host_hd.active,true);
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(),"PE_PS5_HD_TITLE",host_hd.enabled?"1":"0",true);
-    Psyz_GpuSetSpriteAtlasesEnabled(host_hd.enabled);
+    Host_HdAtlases(host_hd.enabled);
     if (Psyz_PS5PlatformReady()) DrawSync(0);
     Render_RefreshHdBackgrounds();
     Psyz_VideoSetRgb24Backdrop(NULL,NULL,0,0,0,0);
@@ -695,9 +704,9 @@ static void Host_HdApply(void) {
     host_hd.enabled=host_options.hd_backgrounds && Host_LocalTitlePath(directory);
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(),"PE_PS5_HD_TITLE",host_hd.enabled?"1":"0",true);
 #ifdef PE_PS5_GPU_NATIVE
-    Psyz_GpuSetSpriteAtlasesEnabled(host_hd.enabled);
+    Host_HdAtlases(host_hd.enabled);
  #else
-    Psyz_GpuSetSpriteAtlasesEnabled(0); /* CPU path has no GPU atlas. */
+    Host_HdAtlases(0); /* CPU path has no GPU atlas. */
  #endif
 #ifdef PE_PS5_GPU_NATIVE
     if (Psyz_PS5PlatformReady()) DrawSync(0);
@@ -742,7 +751,7 @@ static const char *Host_HdStatus(void) { return "HD backgrounds are unavailable 
 static int Host_HdBusy(void) { return 0; }
 static int Host_HdPercent(void) { return 0; }
 static const char *Host_HdValue(int row) { (void)row; return "Unavailable"; }
-static void Host_HdApply(void) { host_hd.enabled=0; Psyz_GpuSetSpriteAtlasesEnabled(0); }
+static void Host_HdApply(void) { host_hd.enabled=0; Host_HdAtlases(0); }
 static void Host_HdPoll(void) {}
 static void Host_HdAction(int row) { (void)row; }
 static void Host_HdInit(void) { Host_HdApply(); }

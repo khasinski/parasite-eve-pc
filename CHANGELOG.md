@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Randomizer: a run keeps its items and enemies when a later version changes what its seed gives. For a run from 0.17.3 or 0.18, load it in this version and save once.
+- Randomizer: **F1 → Randomizer** has a tracker for the game being played: which keys it has found and where, and how many items were taken in each place. It never tells where an unfound key is, and also works in games already begun.
+- Randomizer: **F1 → Randomizer → Hints** helps when you're stuck. The first hint for a key tells its day and place, the second its exact spot and whether it's in the room you're in.
+- Randomizer: a nine-digit **Share code** in F1 holds the seed and the enemy setting. Send it to a friend with the same version to play the same run; a mistyped code is refused.
+- Randomizer: finishing a randomized game shows its seed, play time, keys and items found, hints used and share code after the credits.
+
+## 0.18-beta
+
 - Tune-Up counts every stacked Tool and Super Tool, visible field weapons stay in Aya's hands through conversations, menus and room changes, and **All** on the rewards screen no longer leaves Junk behind.
 - Costumes, swapped enemies and imported enemies share one texture memory: this fixes scrambled rooms with imported enemies and missing textures after a scene ends. Aya can hold her equipped long gun in the opera scene.
 - The Mod Catalog can learn a mod when you move it with a Tool, and has a new option to work without the Junk economy.
@@ -10,13 +18,11 @@
 - Added options to skip the intro and start at the title screen, and to keep the Android Settings button hidden while a controller is in use. The mouse cursor hides while you play with a controller.
 - HD movies are read ahead on a separate thread. HD backgrounds shimmer less when the camera scrolls.
 - Android: the game starts on phones whose graphics chip lacks optional Vulkan features.
+- Import Final Fantasy VII and VIII characters from your own discs as costumes, and their weapons as looks for Aya's own weapon. Your own `.glb` model can be a costume too, and the costume builder has more controls. Discs are read when needed, with nothing unpacked.
+- Import add-ons: a `.pemod` file in the `mods` folder brings readers for more games to F1 > Import. Add-ons run in a sandbox.
+- Native mods for desktop: game mods built as `.dll`, `.so` or `.dylib` can be loaded from the `mods` folder. They run with your own rights and are not sandboxed, so this is off until you turn on **F1 > Manage mods > Allow native mods**. Only use mods you trust.
 - Added the missing storeroom sparkles.
-- Randomizer: a run keeps its items and enemies when a later version changes what its seed gives. For a run from 0.17.3, load it in this version and save once.
-- Randomizer: **F1 → Randomizer** has a tracker for the game being played: which keys it has found and where, and how many items were taken in each place. It never tells where an unfound key is, and also works in games already begun.
-- Randomizer: **F1 → Randomizer → Hints** helps when you're stuck. The first hint for a key tells its day and place, the second its exact spot and whether it's in the room you're in.
-- Randomizer: a nine-digit **Share code** in F1 holds the seed and the enemy setting. Send it to a friend with the same version to play the same run; a mistyped code is refused.
-- Randomizer: finishing a randomized game shows its seed, play time, keys and items found, hints used and share code after the credits.
-- Safer room, texture and table loading from the disc.
+- Safer room, texture and table loading from the disc. An interrupted costume change is restored on the next start.
 
 ## 0.17.3-beta
 

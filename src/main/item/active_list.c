@@ -1224,7 +1224,12 @@ int Inv_WriteSlotById(ItemDataRecord *item) {
     } else {
         category = kind - 16;
     }
-    if ((unsigned)category < 3) {
+    {   /* a mod's ammo scheme may use one of the other pool records (up to 8) */
+        const int native = category;
+        const int chosen = Inv_AmmoPoolIndex(item, native);
+        category = chosen == native ? ((unsigned)native < 3 ? native : -1) : chosen;
+    }
+    if ((unsigned)category < 9) {
         ItemDataRecord *pool;
         if (FindActiveSlot(category + 512) < 0) {
             int slot = FindFreeActiveSlot();
@@ -1408,9 +1413,10 @@ int Inv_IsActiveListOverrideSelected(void) {
 s16 *g_InvItemPtr;
 s32 g_InvSlotLimit;
 int g_InvBonusSlotCount;
+int g_InvExtraSlotCount;   /* port addition, see inventory_queries.h */
 
 int Inv_GetBonusSlotCount(void) {
-    return g_InvBonusSlotCount;
+    return g_InvBonusSlotCount + g_InvExtraSlotCount;
 }
 
 void Inv_SetAyaSlotCount(int count) {

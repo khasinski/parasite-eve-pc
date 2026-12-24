@@ -26,6 +26,11 @@ int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnem
 /* Only the model (rest pose, source units, no anims): for posing moves while looking at them
  * (pe_imp_guess.c). 0, or -1 with a reason (p freed). */
 int pe_enemy_build_model(PeEnemyPack *p, const PeImpModel *m, int *skipped, char *why, size_t n);
+/* Move `move` of `moves` (the same skeleton) as one more clip of the pack, `name`, played where the
+ * enemy stands: its root keeps its height but not its place (the idle pose's), and it has no travel
+ * and no sounds (a room's own sound numbers aren't the pack's). Its anim index, or -1 with a reason. */
+int pe_enemy_add_clip(PeEnemyPack *p, const PeImpAnimation *moves, unsigned move, const char *name, char *why,
+                      size_t n);
 /* Its files into `folder` (created): what pe_enemy_pack_load reads back. */
 int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n);
 

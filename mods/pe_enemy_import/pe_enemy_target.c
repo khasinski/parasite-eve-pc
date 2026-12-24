@@ -121,8 +121,11 @@ static int enemies_build(const PeImpBuild *ctx, const char *asset_id, const char
     PeImpModel m;
     PeImpAnimation a;
     if (pe_imp_fit(ctx->store, asset_id, PE_IMP_USE_ENEMY, &m, NULL, why, n)) { free(g); return -1; }   /* zero-area faces dropped */
-    snprintf(id, sizeof id, "%s:%s", game, prof ? prof->moves : "");
-    if (!prof) snprintf(id, sizeof id, "%s/moves", asset_id);   /* a model's moves sit beside it */
+    if (prof) snprintf(id, sizeof id, "%s:%s", game, prof->moves);
+    else if (pe_imp_enemy_moves_id(asset_id, id, sizeof id)) {   /* a model's moves sit beside it */
+        snprintf(why, n, "enemy animation ID is too long");
+        pe_imp_model_free(&m); free(g); return -1;
+    }
     if (pe_imp_catalog_animation(ctx->store, id, &a, why, n)) { pe_imp_model_free(&m); free(g); return -1; }
     if (!prof) {
         int yaw = 0, scale = 0;

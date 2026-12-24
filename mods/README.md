@@ -1160,6 +1160,8 @@ from the PE discs the game has open (`g_CdImageVolumes`, CUE/BIN or CHD).
   the game goes through `import_host.h`, whose PE1 adapter is `pe_import/hosts/pe1/`. The build's
   portability check (`mods/cmake/CheckRePortability.cmake`) refuses PE1 headers, globals and hook
   IDs in all of these, and `pe_imp_pe.h` outside the PE1 folders.
+- `import/addon/`, `pe_addons/`: import add-ons, readers in a `.pemod` file from outside this repository
+  ([docs/IMPORT_ADDONS.md](../docs/IMPORT_ADDONS.md)).
 - `pe_src_<game>/`: one mod per source game registers its readers, naming table and rigs. Nothing
   in the core names a game. RE1's people are rigid like RE2's, in another bone order; its reader
   puts them in RE2's order (`pe_src_re1_emd.c`). RE3's people are skinned (an arm is one mesh in the root's frame, a

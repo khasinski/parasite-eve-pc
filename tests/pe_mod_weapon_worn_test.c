@@ -325,6 +325,22 @@ int main(void) {
         CHECK(pe_ward_weapon_look_set(gun, far_too_long) == -1 && !strcmp(s_slot[0], "x:gun"));
     }
     CHECK(pe_ward_weapon_look_set(4, "x:gun") == -1 && !strcmp(pe_ward_weapon_look(gun), "x:gun"));
+
+    /* what is being played holds its own weapon (weapon_look): it stands in for its uses' choices, in
+     * the field too, and lets go; an ID that is no imported weapon holds nothing */
+    CHECK(pe_ward_weapon_look_hold("y:gun") == -1 && !pe_ward_weapon_held());
+    CHECK(!pe_ward_weapon_look_hold("x:blade") && !strcmp(pe_ward_weapon_held(), "x:blade"));
+    CHECK(!strcmp(pe_ward_weapon_look(gun), "x:blade") && !strcmp(pe_ward_weapon_look(melee), "x:blade"));
+    set_up(0, 1);
+    CHECK(!own_on() && pe1_weapon_worn_on());
+    CHECK(!pe_ward_weapon_look_hold(NULL) && !pe_ward_weapon_held() && !strcmp(pe_ward_weapon_look(gun), "x:gun"));
+    /* her hand emptied in the field: nothing drawn there, then her weapon again */
+    set_up(0, 1);
+    s_drawn = 0;
+    pe_ward_weapon_look_hide(1);
+    CHECK(pe_ward_weapon_hidden() && run(PE_HOOK_FIELD_WEAPON_DRAW, &s_aya.render_object) == PE_HANDLED_STOP && !s_drawn);
+    pe_ward_weapon_look_hide(0);
+    CHECK(run(PE_HOOK_FIELD_WEAPON_DRAW, &s_aya.render_object) == PE_HANDLED_STOP && s_drawn == 1);
     if (!s_fail) printf("weapon worn: ok\n");
     return s_fail;
 }

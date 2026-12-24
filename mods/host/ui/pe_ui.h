@@ -42,5 +42,10 @@ void pe_ui_gpu_hide(void);
 int pe_ui_gpu_show_hud(const uint8_t *rgba, int w, int h, float aspect);
 int pe_ui_gpu_hud_visible(void);
 void pe_ui_gpu_hide_hud(void);
+/* A subtitle: an RGBA image, `w` x `h` window pixels, centred `up` pixels above the window's bottom, over the
+ * HUD and below modal UI. It takes no input, and stays until hidden or replaced; one that doesn't fit the
+ * window isn't drawn. 1 when it's up; 0 when unavailable, and then no caption is shown. */
+int pe_ui_gpu_show_caption(const uint8_t *rgba, int w, int h, int up);
+void pe_ui_gpu_hide_caption(void);
 
 #endif
