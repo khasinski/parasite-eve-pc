@@ -86,6 +86,60 @@ static const PeImpEnemyProfile k_profile = {
     .speed = 7, .charge = 50, .radius = 120, .stagger = 1,
 };
 
+/* For a mod controlling the enemy (pe_enemy_control.h): a move's travel kept, scaled and written as a
+ * version 3 clip; each attack's source move; the source scale; a source hit window choosing the blow. */
+static void test_control_data(void) {
+    PeImpModel m;
+    PeImpAnimation a;
+    made_up(&m, &a);
+    a.move[2].speed = calloc(12, sizeof *a.move[2].speed);
+    for (int k = 0; k < 4; k++) a.move[2].speed[3 * k + 2] = (int16_t)(10 * k);   /* forward 10 a frame */
+    assert(!pe_imp_add_enemy_kind("test", 7, "enemy/windowed"));
+    PeImpEnemyMoveHints hints = {.attack = -1, .hurt = -1, .walk = -1, .die = -1};
+    hints.hit_window[0].move = 2, hints.hit_window[0].from = 3, hints.hit_window[0].to = 3;
+    assert(!pe_imp_set_enemy_move_hints("test", 7, hints));
+    PeEnemyPack p;
+    PeEnemyBuildInfo info;
+    char why[200] = "", err[200] = "", folder[1100];
+    assert(!pe_enemy_build(&m, &a, &k_profile, NULL, 0, "test:enemy/windowed", &p, &info, why, sizeof why));
+    const int punch = pe_enemy_pack_anim(&p, "punch");
+    assert(p.attack[0].move == 2 && p.attack[0].hit == 3);            /* the window's frame, not the first marked */
+    assert(p.anim[punch].travel && p.anim[punch].travel[3 * 3 + 2] == 60);   /* 30 scaled by 2 */
+    assert(!p.anim[p.role[PE_ANIM_IDLE]].travel);                    /* move 0 has none */
+    assert(fabs(p.source_scale - 2.0) < 1e-9);
+    snprintf(folder, sizeof folder, "%s/control-data", s_dir);
+    assert(!pe_enemy_write(&p, folder, why, sizeof why));
+    pe_enemy_pack_free(&p);
+    PeEnemyPack back;
+    assert(!pe_enemy_pack_load(&back, folder, err, sizeof err));
+    const int punch_back = pe_enemy_pack_anim(&back, "punch");
+    assert(back.anim[punch_back].travel && back.anim[punch_back].travel[3 * 2 + 2] == 40);
+    assert(back.attack[0].move == 2 && back.attack[0].hit == 3 && fabs(back.source_scale - 2.0) < 1e-5);
+    pe_enemy_pack_free(&back);
+    /* without the window, the first marked frame as before */
+    assert(!pe_enemy_build(&m, &a, &k_profile, NULL, 0, "test:enemy/test", &p, &info, why, sizeof why));
+    assert(p.attack[0].hit == 2 && p.attack[0].move == 2);
+    pe_enemy_pack_free(&p);
+    /* a clip added to a built pack: another move, in place, silent */
+    assert(!pe_enemy_build(&m, &a, &k_profile, NULL, 0, "test:enemy/test", &p, &info, why, sizeof why));
+    const int before = p.anims;
+    a.move[2].data[1 * 9 + 0] = 500, a.move[2].data[1 * 9 + 2] = -300, a.move[2].data[1 * 9 + 1] = -60;
+    const int busy = pe_enemy_add_clip(&p, &a, 2, "busy", why, sizeof why);
+    assert(busy == before && p.anims == before + 1 && pe_enemy_pack_anim(&p, "busy") == busy);
+    assert(p.anim[busy].frames == 4 && !p.anim[busy].travel);
+    for (int k = 0; k < 4; k++) assert(!p.anim[busy].event[k]);                   /* its sounds and hits dropped */
+    const int16_t *f1 = p.anim[busy].data + 1 * 9;
+    assert(f1[0] == p.anim[p.role[PE_ANIM_IDLE]].data[0] && f1[2] == p.anim[p.role[PE_ANIM_IDLE]].data[2] && f1[1] == -60);
+    assert(pe_enemy_add_clip(&p, &a, 1, "empty", why, sizeof why) == -1);          /* an empty move */
+    a.bones = 3;
+    assert(pe_enemy_add_clip(&p, &a, 2, "other", why, sizeof why) == -1 && strstr(why, "skeleton"));
+    a.bones = 2;
+    pe_enemy_pack_free(&p);
+    pe_imp_model_free(&m);
+    pe_imp_animation_free(&a);
+    printf("control data: travel, moves, scale and the hit window kept; a clip added in place\n");
+}
+
 static void test_made_up(void) {
     PeImpModel m;
     PeImpAnimation a;
@@ -159,6 +213,13 @@ static void test_made_up(void) {
     bad = k_profile;
     bad.attack[0].anim = "kick";
     assert(pe_enemy_build(&m, &a, &bad, snd, 2, "x", &p, &info, why, sizeof why) == -1 && strstr(why, "kick"));
+    /* a move name that would write outside the enemy's folder, or that no system takes as a file name */
+    static const char *const names[] = {"../../punch", "a/b", "a\\b", "c:punch", "", "a\"b", "a\nb"};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        bad = k_profile;
+        bad.anim[1].name = bad.attack[0].anim = names[i];
+        assert(pe_enemy_build(&m, &a, &bad, snd, 2, "x", &p, &info, why, sizeof why) == -1 && strstr(why, "move name"));
+    }
     /* the profile's own hit frame wins over the move's flag; one past the move is passed over */
     PeImpEnemyProfile own = k_profile;
     own.attack[0].hit = 1;
@@ -236,6 +297,7 @@ int main(void) {
     snprintf(s_dir, sizeof s_dir, "%s/enemy-build-test", base && *base ? base : ".");
     pe_imp_mkdirs(s_dir);
     test_made_up();
+    test_control_data();
     test_real();
     printf("ok\n");
     return 0;

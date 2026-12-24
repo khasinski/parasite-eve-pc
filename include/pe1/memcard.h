@@ -181,6 +181,20 @@ int MemCard_GetPortSequence(int port);
 void Save_SetTitleStyleFlag(int value);
 
 MemCardSaveSlot *MemCard_GetSlot(unsigned int port, int slot);
+#ifdef PE_MODS
+/* The card dialog as an imported game's (mods/host/pe_imported_saves.h): opened for its load or save,
+ * where only its saves can be loaded and PE's own can't be written over. */
+void Menu_OpenImportedCardLoad(void);
+void Menu_OpenImportedCardSave(void);
+int Menu_ImportedCardMode(void);   /* 1 its load dialog is open, 2 its save dialog, else 0 */
+struct PeCardDialogView;
+int Menu_GetImportedCardView(struct PeCardDialogView *view);   /* 1 while one is open */
+/* While on, the imported dialog's own boxes (the cards, the files, the help line) aren't shown: the mod
+ * draws the screen. Questions and errors still show. Off again when a dialog opens. */
+void Menu_SetImportedCardArt(int on);
+struct MenuWidgetNode;
+int Menu_ImportedCardHidesNode(const struct MenuWidgetNode *node);
+#endif
 
 /* Card manager state (memcard/save_flow.c). */
 extern unsigned int g_MemCardServicedPort;

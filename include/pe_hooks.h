@@ -66,9 +66,9 @@ typedef enum PeHookId {
     PE_HOOK_SLOT_DRAWN,  /* PeHookSlotDrawn: a bag or storage row was drawn (presentation only) */
     PE_HOOK_HP_LOSS, /* PeHookHpLoss: combat HP commit only; previous hook IDs unchanged */
     PE_HOOK_EQUIPMENT_GUARD, /* PeHookEquipmentGuard: nonzero refuses BEFORE native mutation */
-    PE_HOOK_TITLE_FRAME, /* int *: each title-menu frame; set to 1 after loading a save into the runtime
-                          * (as the card load does) to leave the title the way Continue does; appended,
-                          * previous hook IDs unchanged */
+    PE_HOOK_TITLE_FRAME, /* int *: PeTitleRequest, each title-menu frame; set to PE_TITLE_CONTINUE after
+                          * loading a save into the runtime (as the card load does) to leave the title the
+                          * way Continue does; appended, previous hook IDs unchanged */
     PE_HOOK_TEXT_STRETCH, /* PeHookTextStretch: the Unicode letters of an F1 C6 stretch; nonzero
                            * gives them (pe1/text_render.h) */
     PE_HOOK_TEXT_LETTER,  /* PeHookTextLetter: how a Unicode letter draws; nonzero handles it */
@@ -134,6 +134,21 @@ typedef enum PeHookId {
                         * that never got to its first frame has one too */
     PE_HOOK_HELD_WEAPON, /* PeHookHeldWeapon: the weapon in Aya's hand is about to be set up, in a battle or
                           * the field; a mod may give it another model and working space of its own */
+    PE_HOOK_SAVE_INVENTORY, /* int *: 0 just before the game writes its card file (Save_BuildCardFile), 1 just
+                             * after, even when writing failed; appended, previous hook IDs unchanged */
+    PE_HOOK_TITLE_UI,    /* PeHookTitleUi: the title screen, three times a frame (see the struct): a mod may
+                          * draw over it and take its input; appended, previous hook IDs unchanged */
+    PE_HOOK_PLAYER_DEFEAT, /* NULL: Aya fell and no revival saved her, before the battle ends; a positive
+                            * result holds the defeat back one frame (asked again the next); appended,
+                            * previous hook IDs unchanged */
+    PE_HOOK_WEAPON_FIRED, /* NULL: Aya's gun fired a live round; read-only; appended, previous hook IDs unchanged */
+    PE_HOOK_VRAM_UPLOAD, /* const RECT *: the game is about to put an image at this place in its texture
+                          * memory by a path other than Asset_LoadTimImage (which has PE_HOOK_TIM_UPLOAD);
+                          * read-only; appended, previous hook IDs unchanged */
+    PE_HOOK_BP_PRICE,    /* PeHookBpPrice: the BP one step of the Bonus Point screen costs (Menu_SpendBonusPoints);
+                          * a mod may change it, 0 refuses the step; appended, previous hook IDs unchanged */
+    PE_HOOK_AMMO_POOL,   /* PeHookAmmoPool: which ammo pool record a weapon or ammo item uses
+                          * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
     PE_HOOK_EFFECT_PICTURE, /* PeHookEffectPicture: a room's attack effect pictures were just put in place, or an
                           * effect asks where its own is */
     PE_HOOK_COUNT
@@ -208,6 +223,13 @@ typedef struct PeHookActorDraw {
     const void *view;    /* the entity view matrix (GteMatrix, then the projection distance) */
 } PeHookActorDraw;
 
+/* The ammo pool record (0..8 of g_InvSpecialItemRecords, -1 none) for `item`: `native` is the
+ * game's own choice; a handler may set `pool` to another record. */
+typedef struct PeHookAmmoPool {
+    const struct ItemDataRecord *item;
+    int native, pool;
+} PeHookAmmoPool;
+
 typedef struct PeHookStealResult {
     int item, success;
 } PeHookStealResult;
@@ -233,6 +255,13 @@ typedef struct PeHookEnemyDamage {
     const void *source, *target;
     int *damage;
     int ordinary; /* excludes PE and native instant-kill status effects */
+    /* Appended: more enemies this one hit carries (an area hit), up to two, each losing `damage` HP
+     * (> 0) when the hit lands, before the aimed one. One already at 0 HP, the aimed one itself and
+     * one with no combat state are passed over. The hit's other effects stay on the aimed enemy. */
+    struct {
+        struct BattleEntity *target;
+        int damage;
+    } spread[2];
 } PeHookEnemyDamage;
 typedef struct PeHookTargetPreview {
     const void *object; /* RenderObjectEntity * of the selected target */
@@ -265,7 +294,8 @@ typedef struct PeHookSpellDone {
 } PeHookSpellDone;
 
 typedef struct PeHookEquipmentGuard {
-    int kind; /* 0 native value, 1 record, 2 Tools selections */
+    int kind; /* 0 native value, 1 record, 2 Tools selections, 3 an equipped bag slot's item about to be
+               * swapped with one from the active list (`value`: the bag's item) */
     int value;
     const struct ItemDataRecord *record;
     unsigned selection;
@@ -427,6 +457,24 @@ typedef struct PeHookEnemyPower {
     int power;
 } PeHookEnemyPower;
 
+typedef struct PeHookBpPrice {
+    int stat;                            /* 0 Attack, 1 Range, 2 Bullets (on item); 5 Active Time, 6 Item Capacity */
+    const struct ItemDataRecord *item;   /* the record being raised (stats 0 to 2), else unused */
+    int value;                           /* stats 5 and 6: Aya's stat value before this step */
+    int refund;                          /* 1: a step taken back in the same screen (no limit applies) */
+    int price;                           /* in: the game's 100; out: what the step costs, 0 refuses it */
+} PeHookBpPrice;
+
+/* What PE_HOOK_TITLE_FRAME's handler asks the title to do. Any other nonzero value leaves as Continue,
+ * as before. */
+typedef enum PeTitleRequest {
+    PE_TITLE_STAY = 0,
+    PE_TITLE_CONTINUE = 1,       /* a save is already in the runtime: leave the way Continue does */
+    PE_TITLE_START_IMPORTED = 2, /* start a new game without its opening movie: a mod plays another
+                                  * game in it (PE_HOOK_NEW_GAME follows, kind PE_NEW_GAME_TITLE) */
+    PE_TITLE_LOAD_IMPORTED = 3   /* open the card's load screen, as Load does, for a mod's imported game */
+} PeTitleRequest;
+
 typedef struct PeHookNewGame {
     int kind; /* PeNewGameKind */
 } PeHookNewGame;
@@ -522,6 +570,31 @@ typedef struct PeHookHeldWeapon {
     int in_battle;        /* read only */
 } PeHookHeldWeapon;
 
+/* The title screen. stage 0: before the opening movie; 1: each frame before the menu reads the pad;
+ * 2: each frame after the screen is drawn, before VSync (a mod may draw over the RGB24 page). Fields
+ * marked out are read back at that stage only. */
+typedef struct PeHookTitleUi {
+    int stage;
+    int title_mode;       /* 1 the title screen; 0 the in-game card screen (stage 1 and 2 aren't called there) */
+    int menu_ready;       /* stages 1 and 2: the title's top menu rows take input */
+    int page;             /* stages 1 and 2: g_MemcardScreenPage (0 shows y=240, 1 shows y=0) */
+    unsigned pad;         /* stage 1: Draw_RemapStatusFlags() */
+    int suppress_native;  /* out, stage 1: nonzero skips the menu's own input this frame */
+    int reset_timer;      /* out, stage 1: nonzero holds the idle timer at 0 (no demo movie) */
+    int skip_intro_video; /* out, stage 0: nonzero skips the opening movie */
+    int skip_redraw;      /* out, stage 1: nonzero skips the menu's own images this frame */
+} PeHookTitleUi;
+
+/* The card dialog while it is an imported game's (mods/host/pe_imported_saves.h). */
+typedef struct PeCardDialogView {
+    int port;      /* -1: choosing a card (cursor 0 card 1, 1 card 2, 2 leave), else that card's files */
+    int cursor;    /* the card or file the cursor is on */
+    int top;       /* the first file the list shows */
+    int busy;      /* the card is being read or written */
+    int other;     /* another box (a question, an error) is over the dialog */
+    int load;      /* 1 the load dialog, 0 the save dialog */
+} PeCardDialogView;
+
 #ifdef PE_MODS
 #include <stddef.h>
 int pe_host_init(const PeHookInit *init);
@@ -545,6 +618,13 @@ int pe_mod_snapshot_recovery(const unsigned char *native,unsigned native_size,Pe
 void pe_mod_bind_native(void);
 int pe_mod_save_path(const char *mapped_path);
 int pe_mod_load_admit(const char *mapped_path,const unsigned char *block);
+/* Imported games' saves (mods/host/pe_imported_saves.c): the card list asks each provider what a save
+ * is as it reads the card, and the imported load dialog admits only the selected game's saves. */
+void pe_imported_saves_scan(unsigned port, int slot, const char *mapped_path);
+void pe_imported_saves_forget(unsigned port, int slot);
+const char *pe_imported_saves_location(unsigned port, int slot);   /* NULL: none */
+int pe_imported_saves_selected(unsigned port, int slot);          /* 1: the selected game's save */
+int pe_imported_saves_admit(const char *mapped_path, const unsigned char *block);   /* 0, or -1 */
 void pe_mod_save_committed(const char *mapped_path);
 void pe_mod_save_cancelled(void);
 int pe_mod_save_publish(const char *temporary,const char *target);

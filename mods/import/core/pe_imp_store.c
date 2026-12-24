@@ -84,6 +84,7 @@ static unsigned schema_version(uint32_t type) {
     case PE_IMP_SONG: return PE_IMP_SONG_VERSION;
     case PE_IMP_IMAGESET: return PE_IMP_IMAGESET_VERSION;
     case PE_IMP_ANIMATION: return PE_IMP_ANIMATION_VERSION;
+    case PE_IMP_RECORD: return PE_IMP_RECORD_VERSION;
     default: {
         const PeImpTypeOps *t = type_ops(type);
         return t ? t->version : 0;
@@ -94,13 +95,13 @@ static unsigned schema_version(uint32_t type) {
 static unsigned schema_stamp(uint32_t types) {
     if (types == PE_IMP_MODEL || types == PE_IMP_SOUND || types == PE_IMP_SONG || types == PE_IMP_IMAGESET) return schema_version(types);
     unsigned stamp = 0;
-    for (uint32_t type = PE_IMP_MODEL; type <= PE_IMP_PICTURES; type <<= 1)
+    for (uint32_t type = PE_IMP_MODEL; type <= PE_IMP_TYPE_LAST; type <<= 1)
         if (types & type) stamp = (stamp * 31 + type + schema_version(type)) & 0x7fffffff;
     return stamp;
 }
 
 static uint32_t stored_type(const char *name) {
-    for (uint32_t type = PE_IMP_MODEL; type <= PE_IMP_PICTURES; type <<= 1)
+    for (uint32_t type = PE_IMP_MODEL; type <= PE_IMP_TYPE_LAST; type <<= 1)
         if (schema_version(type) && !strcmp(name, pe_imp_type_name(type))) return type;
     return 0;
 }
@@ -1404,6 +1405,9 @@ static int load_legacy_folder(const char *root, const char *game, const Source *
     case PE_IMP_SOUND: return pe_imp_sound_load(folder, (PeImpSound **)obj_out, why, n);
     case PE_IMP_SONG: return pe_imp_song_load(folder, (PeImpSong **)obj_out, why, n);
     case PE_IMP_IMAGESET: return pe_imp_imageset_load(folder, (PeImpImageSet **)obj_out, why, n);
+    case PE_IMP_RECORD:                                   /* newer than extracted stores: never in one */
+        if (why && n) snprintf(why, n, "records are read from the disc, not from extracted folders");
+        return -1;
     default: {
         const PeImpTypeOps *t = type_ops(type);
         if (t) return t->load_folder(folder, obj_out, why, n);
@@ -1536,6 +1540,20 @@ int pe_imp_catalog_sound(const char *root, const char *id, PeImpSound **out, cha
     *out = NULL;
     if (pe_imp_catalog_load(root, id, PE_IMP_SOUND, &obj, why, n)) return -1;
     *out = (PeImpSound *)obj;
+    return 0;
+}
+
+int pe_imp_catalog_record(const char *root, const char *id, const char *schema, PeImpRecord **out, char *why, size_t n) {
+    void *obj = NULL;
+    *out = NULL;
+    if (pe_imp_catalog_load(root, id, PE_IMP_RECORD, &obj, why, n)) return -1;
+    PeImpRecord *r = obj;
+    if (schema && strcmp(r->schema, schema)) {
+        if (why && n) snprintf(why, n, "%s is a %s record, not %s", id, r->schema, schema);
+        free(r);
+        return -1;
+    }
+    *out = r;
     return 0;
 }
 

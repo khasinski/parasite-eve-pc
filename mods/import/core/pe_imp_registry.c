@@ -9,7 +9,7 @@
 #include "pe_imp_enemy.h"
 #include "pe_imp_weapon.h"
 
-#define MAX_READERS 128
+#define MAX_READERS 256
 #define MAX_NAMING 64
 
 static const PeImpReader *s_reader[MAX_READERS];
@@ -30,6 +30,7 @@ const char *pe_imp_type_name(uint32_t type) {
     case PE_IMP_ITEMTABLE: return "ItemTable";
     case PE_IMP_MOVIE: return "Movie";
     case PE_IMP_PICTURES: return "Pictures";
+    case PE_IMP_RECORD: return "Record";
     default: return "?";
     }
 }
@@ -134,6 +135,10 @@ int pe_imp_add_game(const char *game, const char *title, const char *group) {
     return 0;
 }
 
+int pe_imp_game_added(const char *game) {
+    for (int i = 0; i < s_games; i++) if (!strcmp(s_game[i].game, game)) return 1;
+    return 0;
+}
 int pe_imp_add_disc_id(const char *game, const char *pattern) {
     for (int i = 0; i < s_games; i++)
         if (!strcmp(s_game[i].game, game)) {
@@ -440,6 +445,13 @@ int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveH
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id) {
     const int i = enemy_asset_kind(asset_id);
     return i < 0 ? (PeImpEnemyMoveHints){.attack = -1, .hurt = -1, .walk = -1, .die = -1} : s_kind[i].moves;
+}
+
+int pe_imp_enemy_moves_id(const char *asset_id, char *out, size_t size) {
+    if (!asset_id || !out || !size) return -1;
+    const PeImpEnemyMoveHints hints = pe_imp_enemy_move_hints(asset_id);
+    const int written = snprintf(out, size, "%s/%s", asset_id, hints.bank ? hints.bank : "moves");
+    return written < 0 || (size_t)written >= size ? -1 : 0;
 }
 
 int pe_imp_set_enemy_body(const char *game, unsigned kind, PeImpEnemyBody body) {

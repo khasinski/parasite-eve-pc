@@ -216,6 +216,11 @@ static uint32_t count_sections(const PeImpRoomLogic *l) {
     return at == l->size ? n : UINT32_MAX;
 }
 
+int pe_imp_logic_check(const PeImpRoomLogic *l) {
+    const uint32_t sections = l->size <= PE_IMP_ROOMLOGIC_MAX ? count_sections(l) : UINT32_MAX;
+    return sections != UINT32_MAX && sections_ok(l->payload, l->size, sections) ? 0 : -1;
+}
+
 static int save_as(const PeImpRoomLogic *l, const char *folder, const char *file, char *why, size_t n) {
     uint32_t sections = count_sections(l);
     if (l->size > PE_IMP_ROOMLOGIC_MAX || sections == UINT32_MAX || !sections_ok(l->payload, l->size, sections))
