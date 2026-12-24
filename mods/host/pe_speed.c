@@ -23,6 +23,7 @@ unsigned pe_speed_wanted(void) {
 
 static void pe_speed_tell(void) {
     const unsigned now = pe_speed_wanted();
+    pe_speed_label(now);   /* before the check: pe_speed_clear() leaves the label to the next frame */
     if (now == s_told) return;
     s_told = now;
     if (s_changed) s_changed();

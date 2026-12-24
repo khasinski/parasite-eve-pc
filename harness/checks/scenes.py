@@ -42,6 +42,8 @@ def _watch(ctx, choice: int) -> dict:
         x = _held(s, 100)
         if x:
             speeds.add((x["scene"], x["speed"]))
+            if x["speed"] > 1 and not s.shots:
+                s.shot("label")            # "FAST-FORWARD 4x" at the top left
         if s.state.dialogue and debugroom._watch_prompt(s, s.state.dialogue):
             debugroom.choose(s, 0)
         elif x and x["scene"] == "none" and flows.free_field(s.state) and places.room(s)["map"] != debugroom.DEBUG_ROOM:

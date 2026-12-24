@@ -733,8 +733,10 @@ end. pe_qol/pe_dialogue_skip.c.
 
 ## Fast-forward scenes
 
-Movement / Fast-forward scenes (Off, 2x, 3x, 4x, 6x, 8x; 4x by default, but nothing happens without a
-Hold to skip dialogue button). pe_qol/pe_scene_forward.c holds only the setting and the rule: while
+Movement / Fast-forward scenes (Off, 2x, 3x, 4x, 6x, 8x; Off by default, and nothing happens without a
+Hold to skip dialogue button). It shortens real time but not play time (the game's timers count
+VBlanks, which run faster with it), so it must stay a choice of its own, apart from the page turning
+speedrunners use. pe_qol/pe_scene_forward.c holds only the setting and the rule: while
 the button is held (pe_skip.h) and `pe_scene_state()` is `PE_SCENE_PLAYING`, ask for that speed. Two
 host services do the rest, and any mod may use them:
 
@@ -747,7 +749,8 @@ host services do the rest, and any mod may use them:
 - **host/pe_speed.h** takes speed requests. Only the pacing changes: every frame still runs. A
   request lasts while it is renewed each field frame and ends with the scene, so a mod that is
   stopped can't leave the game fast. The highest of all requests and the player's Fast forward
-  runs; the Mods panel, the settings and lost focus end them.
+  runs; the Mods panel, the settings and lost focus end them. host/pe_speed_label.c shows
+  "FAST-FORWARD 4x" in the game's picture for any mod's request, so it can be seen in a recorded run.
 
 `mod-state pe_qol` shows both live (`scene_forward`). Tests: tests/pe_mod_scene_forward_test.c, and
 `scene-forward-same` in the harness, which plays a scene at 1x and 4x and compares events by frame,

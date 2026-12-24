@@ -13,7 +13,7 @@
 #include "pe_skip.h"
 #include "pe_speed.h"
 
-static int s_choice = 3;   /* 4x; does nothing until a Hold to skip dialogue button is chosen */
+static int s_choice;   /* Off: it shortens real time but not the game's own clock, which matters in speedruns */
 static const char *const s_names[] = { "Off", "2x", "3x", "4x", "6x", "8x" };
 static const unsigned s_factors[] = { 1, 2, 3, 4, 6, 8 };
 static int s_speed = -1;
@@ -45,7 +45,7 @@ void pe_scene_forward_register(const char *mod_id) {
         return;
     }
     pe_menu_register_choice(PE_PAGE_MOVEMENT, "Fast-forward scenes",
-        "Holding the skip dialogue button also speeds up the scene. It slows down for questions.",
+        "Holding the skip dialogue button also speeds up the scene. Shown on screen. Off for speedruns.",
         &s_choice, s_names, sizeof s_names / sizeof s_names[0]);
     pe_hook_add(PE_HOOK_FRAME, pe_forward_on_frame, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_mod_state_provider("scene_forward", pe_forward_state, NULL);

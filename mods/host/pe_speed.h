@@ -12,7 +12,8 @@
  *
  * A request holds only while it is renewed: one that isn't asked again in a field frame ends with
  * the next, and all of them end with the scene. So a mod that stops (turned off, or standing aside for another)
- * can't leave the game running fast. The highest speed wins, the player's own Fast forward included. */
+ * can't leave the game running fast. The highest speed wins, the player's own Fast forward included.
+ * While a mod's request runs, a label on the game's picture says so (pe_speed_label.c). */
 
 /* From a mod's init. The request's id, or -1 (no name, or no room left). */
 int pe_speed_open(const char *name);
@@ -21,6 +22,9 @@ int pe_speed_open(const char *name);
 void pe_speed_want(int id, unsigned factor);
 /* The highest speed asked for now; 1 when none is. */
 unsigned pe_speed_wanted(void);
+
+/* The label for `speed`; 1 takes it away. Called by pe_speed.c. */
+void pe_speed_label(unsigned speed);
 
 /* ---- the game host's side (src/main/boot/main.c, the Mods panel) ---- */
 /* `changed` runs when pe_speed_wanted() changes. Without a host bound here requests are kept but do nothing. */

@@ -405,7 +405,7 @@ static int on_frame(void *ctx, void *user) {   /* PE_HOOK_FRAME */
 
 Ask again every field frame: a request that isn't renewed ends by itself, and all of them end with the
 scene. Only the pacing changes, so every game frame still runs. The highest request wins, the player's own Fast
-forward included. PS5 builds have no speed control for mods, so requests do nothing there.
+forward included. While a mod's request runs, the host shows its speed on screen. PS5 builds have no speed control for mods, so requests do nothing there.
 
 ## Files and logs
 

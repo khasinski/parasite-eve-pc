@@ -57,7 +57,8 @@ static void run(int id, void *ctx) {
         if (hooks[i].id == id && !(mod_off && hooks[i].mods)) hooks[i].fn(ctx, NULL);
 }
 
-static unsigned applied = 1, changes;
+static unsigned applied = 1, changes, label = 1;
+void pe_speed_label(unsigned speed) { label = speed; }
 static void changed(void) { applied = pe_speed_wanted(); ++changes; }
 static unsigned frame(unsigned buttons) {
     int run_mask = 0;
@@ -66,7 +67,7 @@ static unsigned frame(unsigned buttons) {
     run(PE_HOOK_PAD_MAP, &pad);
     run(PE_HOOK_FRAME, NULL);
     run(PE_HOOK_TEXTBOXES, NULL);
-    assert(applied == pe_speed_wanted());
+    assert(applied == pe_speed_wanted() && label == applied);   /* the screen always says so */
     return applied;
 }
 
@@ -84,8 +85,13 @@ int main(void) {
     pe_speed_bind(changed, 8);
     assert(skip_button && forward_choice);
 
-    /* No button chosen (the default): never fast. */
+    /* Off by default: a chosen skip button turns pages at normal speed, as before this option. */
     g_FieldMoveLock = 1;
+    *skip_button = 1;
+    assert(*forward_choice == 0 && frame(SQUARE) == 1 && changes == 0);
+    /* On, but no button chosen: never fast. */
+    *skip_button = 0;
+    *forward_choice = 3;
     assert(frame(0xFFFFu) == 1 && changes == 0);
 
     /* Held in a scene: 4x at once; released: normal on that very frame. */
@@ -135,7 +141,7 @@ int main(void) {
 
     /* The scene ends, or the mod stops running, while fast: it doesn't stay fast. */
     run(PE_HOOK_SCENE_END, NULL);
-    assert(applied == 1);
+    assert(applied == 1 && label == 1);
     assert(frame(SQUARE) == 4);
     mod_off = 1;
     frame(SQUARE);

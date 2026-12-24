@@ -209,6 +209,7 @@ set(pe_host_sources
     ${pe_import_pe1_sources}  # the PE1 output formats
     ${pe_debug_sources}    # opt-in transport and independently compiled command modules
     host/pe_speed.c         # game speed requests from mods, never left on
+    host/pe_speed_label.c   # the label on screen while one runs
     host/pe_scene.c         # is a scripted scene playing, does it wait for the player
     host/pe_present.c       # image presenter: pictures pasted into the finished frame
     host/pe_disc_assets.c   # read-only game data from the player's disc (rooms)
