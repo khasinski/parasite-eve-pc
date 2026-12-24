@@ -1,4 +1,5 @@
 #include "common.h"
+#include "pe_hooks.h"
 #include <math.h>
 #ifdef PE_PS5_GPU_NATIVE
 #include "pe1/particle_augment.h"
@@ -193,6 +194,7 @@ void FieldFx_LoadEffectTexturePage(int index) {
         pixels = g_FieldEffectTexturePage1;
     }
 
+    (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &rect);
     LoadImage(&rect, pixels);
     g_FieldFxLoadedTexturePage = index;
 }
@@ -213,6 +215,7 @@ void FieldFx_EnsureEffectTexturePage(int index) {
             pixels = g_FieldEffectTexturePage1;
         }
 
+        (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &rect);
         LoadImage(&rect, pixels);
         g_FieldFxLoadedTexturePage = index;
     }
@@ -463,6 +466,7 @@ void FieldFx_LoadRotatedClutRow(int arg0, int arg1, u16 *pixels) {
         arg1++;
     } while ((unsigned int)(u16)i < 0x10U);
 
+    (void)PE_HOOK(PE_HOOK_VRAM_UPLOAD, &rect);
     LoadImage(&rect, dst);
 }
 

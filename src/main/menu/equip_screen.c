@@ -263,10 +263,10 @@ void Menu_DrawAmmoTypeHeader(MenuWidgetNode *node) {
     Draw_OffsetCursor(0xA, 2);
     Draw_PrintRawText(Text_LookupTable4(0x25));
     Draw_OffsetCursor(0x46, 4);
-    Draw_PrintNumberWidth2Unk(Inv_CountTotal());
+    Draw_PrintNumberWidth2Unk(Inv_CountTotal() - g_InvExtraSlotCount);   /* the kept gear isn't counted */
     Draw_AllocSprite(0x4C);
     Draw_OffsetCursor(5, 0);
-    Draw_PrintNumberWidth2Unk(Inv_GetAyaSlotLimit() - g_InvOverflowSlotCount);   /* 11/10, not 11/11 */
+    Draw_PrintNumberWidth2Unk(Inv_GetAyaSlotLimit() - g_InvOverflowSlotCount - g_InvExtraSlotCount);   /* 11/10, not 11/11 */
     PE_HOOK(PE_HOOK_INVENTORY_HEADER, node);
 }
 

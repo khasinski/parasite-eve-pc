@@ -24,8 +24,33 @@ static void read_env(void) {
     }
 }
 
+/* A look held by what is being played (the weapon_look service): it stands in for its use's choice. */
+static char s_held[PE_IMP_ID_MAX];
+static uint32_t s_held_uses;
+
+int pe_ward_weapon_look_hold(const char *id) {
+    PeImpWeaponInfo info;
+    s_held[0] = 0, s_held_uses = 0;
+    if (!id || !*id) return 0;
+    if (strlen(id) >= sizeof s_held || pe_imp_weapon_info(id, &info) || !info.uses) return -1;
+    snprintf(s_held, sizeof s_held, "%s", id);
+    s_held_uses = info.uses;
+    return 0;
+}
+
+/* The held look whatever its use: in the field it shows in her hand whatever kind she holds (a knife
+ * while her weapon is a gun), as the other game's hand does. NULL when none is held. */
+const char *pe_ward_weapon_held(void) { return s_held[0] ? s_held : NULL; }
+
+/* Her hand emptied by what is being played (the weapon_look service): no weapon drawn in the field. */
+static int s_hidden;
+
+void pe_ward_weapon_look_hide(int on) { s_hidden = on != 0; }
+int pe_ward_weapon_hidden(void) { return s_hidden; }
+
 const char *pe_ward_weapon_look(uint32_t use) {
     read_env();
+    if (s_held[0] && (s_held_uses & use)) return s_held;
     for (int i = 0; i < LOOKS; i++) {
         if (s_look[i].use != use) continue;
         const char *id = s_look[i].id[0] ? s_look[i].id : pe_ward_profile_worn_for(pe_wardrobe_host()->active_character(), s_look[i].slot);

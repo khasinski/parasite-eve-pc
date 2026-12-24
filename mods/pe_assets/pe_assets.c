@@ -12,7 +12,7 @@
 #include "pe_services.h"
 
 #define MOD_ID "pe_assets"
-#define SLOTS 4
+#define SLOTS 8                                  /* previews, and the records a mod holds */
 
 typedef struct {
     char id[PE_IMP_ID_MAX];
@@ -78,6 +78,10 @@ static int load_clip(void *arg)
             if (!rc && b->format != PE_IMP_SONG_AKAO_BANK) rc = -1;
             clip->bank = b;
         }
+    } else if (clip->type == PE_IMP_RECORD) {
+        PeImpRecord *record;
+        rc = pe_imp_catalog_record(s_store, clip->id, NULL, &record, NULL, 0);
+        clip->data = record;
     } else {
         PeImpSound *sound;
         rc = pe_imp_catalog_sound(s_store, clip->id, &sound, NULL, 0);
@@ -117,6 +121,7 @@ static PeAssetHandle acquire(const char *id, uint32_t type)
 
 static PeAssetHandle acquire_sound(const char *id) { return acquire(id, PE_IMP_SOUND); }
 static PeAssetHandle acquire_song(const char *id) { return acquire(id, PE_IMP_SONG); }
+static PeAssetHandle acquire_record(const char *id) { return acquire(id, PE_IMP_RECORD); }
 
 static int status(PeAssetHandle handle)
 {
@@ -201,6 +206,17 @@ static int song_view(PeAssetHandle handle, PeSongView *out)
         .instruments = instruments, .samples = instruments + song->instrument_size,
         .instrument_size = song->instrument_size, .sample_size = song->sample_size
     };
+    return 1;
+}
+
+static int record_view(PeAssetHandle handle, PeRecordView *out)
+{
+    int ready = status(handle);
+    if (ready != 1) return ready;
+    const Clip *clip = lookup(handle);
+    if (clip->type != PE_IMP_RECORD) return -1;
+    const PeImpRecord *record = clip->data;
+    *out = (PeRecordView){record->schema, record->version, record->size, record->bytes};
     return 1;
 }
 
@@ -289,7 +305,7 @@ static int song_playing(void)
 
 static const PeAssetsApi k_assets = {
     sizeof(PeAssetsApi), list_sounds, acquire_sound, status, release,
-    list_songs, acquire_song, song_view
+    list_songs, acquire_song, song_view, acquire_record, record_view
 };
 /* ---- effects: a few voices, each its own stream on the default device (SDL mixes them) ---- */
 #define VOICES 6
