@@ -22,6 +22,7 @@
 #include "pe_translate.h"
 #include "pe_mod_menu.h"
 #include "pe_mod_panel_core.h"
+#include "pe_speed.h"
 #include "ui/pe_ui.h"
 #include "ui/pe_utf8.h"
 
@@ -684,6 +685,7 @@ static void pe_panel_run(void) {
     pe_toast_block(1);
     Psyz_PauseHostClock_SDL3(true);
     Psyz_AudioPause();
+    pe_speed_clear();
     Psyz_VideoSetSpeed(1);
     s_panel.edit.row = -1;
     s_panel.flash.row = -1;

@@ -44,6 +44,11 @@ Open **F1 → PE Enhancements → Movement**.
 - **Repeat interact**: off by default. When on, holding the action button keeps interacting.
 - **Hold to skip dialogue**: Off by default, or Square, R1 or L1. Holding that button turns
   dialogue pages quickly. Pages with a question still wait for you to answer.
+- **Fast-forward scenes**: 4x by default, or Off, 2x, 3x, 6x or 8x. Holding the Hold to skip
+  dialogue button also speeds up the scene around the dialogue: walks, camera moves and pauses. It
+  does nothing until you choose that button. The whole scene still plays, so items and story
+  progress are the same. Questions, movies and fights stay at normal speed. Sound is higher pitched
+  while it is fast.
 - **Chrysler elevator +/-10**: on by default. On the elevator's floor display, Right goes up ten
   floors and Left goes down ten, once per press. It stops at 1F and at the highest floor your
   elevator keys reach. Up and Down still move one floor.

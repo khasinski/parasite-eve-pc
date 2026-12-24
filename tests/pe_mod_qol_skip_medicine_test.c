@@ -9,6 +9,7 @@
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
 #include "pe1/field_pad.h"
+#include "pe1/game_state.h"
 #include "pe1/item_ids.h"
 #include "pe1/textbox.h"
 
@@ -17,6 +18,10 @@ TextboxEntry g_TextboxEntries[4];
 static int loaded = 1, *skip_button, *medicine_order;
 static PeHookFn on_pad_map, on_textboxes, on_medicine;
 
+GameStateBlock g_GameStateBlock;
+int g_FieldMoveLock;
+int Draw_CheckDrawStatus(void) { return 0; }
+int MenuWidget_HasActiveNodes(void) { return 0; }
 int pe_game_loaded(void) { return loaded; }
 int pe_menu_register_choice(const char *page, const char *label, const char *description,
                             int *index, const char *const *names, unsigned count) {

@@ -24,6 +24,8 @@ trusted native code either way, so these rules are a cooperation contract, not a
 | `mods/host/pe_mod_menu.h` | Rows and pages in the F1 Mods panel |
 | `mods/host/pe_pages.h` | Shared PE Enhancements page paths |
 | `mods/host/pe_game.h` | Shared game facts such as `pe_free_field()` |
+| `mods/host/pe_scene.h` | Whether a scripted scene plays or waits for the player, and the open dialogue boxes |
+| `mods/host/pe_speed.h` | Asking for the game to run faster for a while |
 | `mods/host/pe_save.h` | Per-save records in the card's free tail |
 | `mods/host/pe_extension_store.h` | Companion file sections |
 | `mods/host/pe_registry.h` | Definitions shared between mods |
@@ -380,6 +382,30 @@ may contain `/`, or 0 for the page itself. Suite features use the paths in `pe_p
 
 Saved rows live in `pe_mods.ini`. All of these return 0, or -1 if the registry is full or an argument
 is bad.
+
+## Scenes and game speed
+
+For mods built with the game; native plugins' `PeHostApi` doesn't carry these.
+
+| Function | Use |
+| --- | --- |
+| `pe_scene_watch` | From `init`, once, before using `pe_scene_state` |
+| `pe_scene_state` | `PE_SCENE_NONE`, `PE_SCENE_PLAYING`, `PE_SCENE_ASKING` (a question, or a script reading the pad) or `PE_SCENE_MOVIE` |
+| `pe_dialogue_state` | The open boxes together: none, opening, a page to turn, or a question |
+| `pe_speed_open` | From `init`: a request's id, or -1 |
+| `pe_speed_want` | Asks for a speed (2 to 8 times normal) for this field frame; 0 or 1 ends it |
+
+```c
+static int on_frame(void *ctx, void *user) {   /* PE_HOOK_FRAME */
+    (void)ctx; (void)user;
+    pe_speed_want(s_speed, s_enabled && pe_scene_state() == PE_SCENE_PLAYING ? 4 : 1);
+    return 0;
+}
+```
+
+Ask again every field frame: a request that isn't renewed ends by itself, and all of them end with the
+scene. Only the pacing changes, so every game frame still runs. The highest request wins, the player's own Fast
+forward included. PS5 builds have no speed control for mods, so requests do nothing there.
 
 ## Files and logs
 

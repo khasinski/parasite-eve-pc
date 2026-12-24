@@ -208,6 +208,8 @@ set(pe_host_sources
     host/pe_registry.c      # mods' definitions: collected at start, sealed, then read-only
     ${pe_import_pe1_sources}  # the PE1 output formats
     ${pe_debug_sources}    # opt-in transport and independently compiled command modules
+    host/pe_speed.c         # game speed requests from mods, never left on
+    host/pe_scene.c         # is a scripted scene playing, does it wait for the player
     host/pe_present.c       # image presenter: pictures pasted into the finished frame
     host/pe_disc_assets.c   # read-only game data from the player's disc (rooms)
     host/pe_model_skin.c    # isolated Wardrobe asset reads
@@ -380,6 +382,7 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     # Hold to skip dialogue (issue 246) and the Auto Medicine order (issue 238).
     add_executable(pe-mod-qol-skip-medicine
         ${PROJECT_SOURCE_DIR}/tests/pe_mod_qol_skip_medicine_test.c
+        host/pe_scene.c
         pe_qol/pe_dialogue_skip.c
         pe_qol/pe_auto_medicine.c)
     target_include_directories(pe-mod-qol-skip-medicine PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol
@@ -387,6 +390,18 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     target_compile_definitions(pe-mod-qol-skip-medicine PRIVATE __psyz PE_MODS=1)
     target_link_libraries(pe-mod-qol-skip-medicine PRIVATE psyz)
     add_test(NAME pe-mod-qol-skip-medicine COMMAND pe-mod-qol-skip-medicine)
+    # Speed requests, what counts as a scene, and Fast-forward scenes.
+    add_executable(test-mod-scene-forward
+        ${PROJECT_SOURCE_DIR}/tests/pe_mod_scene_forward_test.c
+        host/pe_speed.c
+        host/pe_scene.c
+        pe_qol/pe_dialogue_skip.c
+        pe_qol/pe_scene_forward.c)
+    target_include_directories(test-mod-scene-forward PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol
+        "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_compile_definitions(test-mod-scene-forward PRIVATE __psyz PE_MODS=1)
+    target_link_libraries(test-mod-scene-forward PRIVATE psyz)
+    add_test(NAME mod-scene-forward COMMAND test-mod-scene-forward)
     # Exploration sparkles, with the test's own projection in place of PsyZ's.
     add_executable(test-mod-hidden-sparkles
         ${PROJECT_SOURCE_DIR}/tests/pe_mod_hidden_sparkles_test.c

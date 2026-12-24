@@ -1490,6 +1490,32 @@ int main(int argc, char **argv) {
     pad.gaxis.value = 10000;
     assert(!Host_SettingsEvent(&pad) && Psyz_VideoGetSpeed() == 1);
     Host_ResetSpeedHold();
+#ifdef PE_MODS
+    /* A mod's speed request and the player's own: the higher one runs, and each ends alone. */
+    speed_key.type = SDL_EVENT_KEY_DOWN;
+    host_options.speed_factor = 2;
+    pe_speed_bind(Host_ModSpeedChanged, PSYZ_SPEED_MAX);
+    int mod_speed = pe_speed_open("test");
+    assert(mod_speed >= 0);
+    pe_speed_want(mod_speed, 4); assert(Psyz_VideoGetSpeed() == 4);
+    assert(Host_SettingsEvent(&speed_key) && Psyz_VideoGetSpeed() == 4);
+    pe_speed_want(mod_speed, 1); assert(Psyz_VideoGetSpeed() == 2);
+    pe_speed_want(mod_speed, 4); assert(Psyz_VideoGetSpeed() == 4);
+    speed_key.type = SDL_EVENT_KEY_UP;
+    assert(Host_SettingsEvent(&speed_key) && Psyz_VideoGetSpeed() == 4);
+    pe_speed_want(mod_speed, 1); assert(Psyz_VideoGetSpeed() == 1);
+    /* A settings window or lost focus ends both; the mod may ask again. */
+    pe_speed_want(mod_speed, 4); Host_ResetSpeedHold(); assert(Psyz_VideoGetSpeed() == 1);
+    pe_speed_want(mod_speed, 4); assert(Psyz_VideoGetSpeed() == 4);
+    pe_speed_want(mod_speed, 1);
+    /* The Mods panel takes the key's release: the player's hold doesn't come back with a request. */
+    speed_key.type = SDL_EVENT_KEY_DOWN;
+    assert(Host_SettingsEvent(&speed_key) && Psyz_VideoGetSpeed() == 2);
+    pe_speed_clear(); Psyz_VideoSetSpeed(1);
+    pe_speed_want(mod_speed, 4); pe_speed_want(mod_speed, 4); pe_speed_want(mod_speed, 1);
+    assert(Psyz_VideoGetSpeed() == 1);
+    host_options.speed_factor = PSYZ_SPEED_MAX - 1;
+#endif
     host_options.keys[HOST_SPEED_BINDING] = HOST_UNBOUND_KEY;
     host_options.buttons[HOST_SPEED_BINDING] = HOST_UNBOUND_BUTTON;
     puts("PASS: speed hold combines sources, handles two pads, disconnects and resets trigger hysteresis");
