@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- For signing the release app (codesign --options runtime --entitlements): without this key macOS
-     refuses native mods, which aren't signed by the game's own team. The game loads none until the
-     player turns on Manage mods > Allow native mods. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.cs.disable-library-validation</key>
