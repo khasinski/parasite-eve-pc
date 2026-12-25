@@ -54,12 +54,16 @@ void Battle_FinalizeAttackResult(void)
         g_BattleHitPending = 1;
         if (!(combatant->stateFlags & 0x100000)) {
             BattleEntity *player;
+            PeHookWeaponShot shot = {PE_SHOT_ROUND, 1, 1};
 
             (void)PE_HOOK(PE_HOOK_WEAPON_FIRED, NULL);
-            Pm_SendCmd(g_BattleAttackPmSlot, 0, 0, 1, 0, 0);
+            (void)PE_HOOK(PE_HOOK_WEAPON_SHOT, &shot);
+            if (shot.effect)
+                Pm_SendCmd(g_BattleAttackPmSlot, 0, 0, 1, 0, 0);
             player = D_8009D254;
-            Akao_SetPos3D(0, 0, player->posX.parts.integer,
-                          player->posY.parts.integer, player->posZ.parts.integer);
+            if (shot.sound)
+                Akao_SetPos3D(0, 0, player->posX.parts.integer,
+                              player->posY.parts.integer, player->posZ.parts.integer);
         }
 
         {

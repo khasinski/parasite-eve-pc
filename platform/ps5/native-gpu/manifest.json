@@ -3870,7 +3870,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "502f32c446b1bdf755b091093a0460defaec1b2460cddab6398563c37bff4e7f"
+      "sha256": "f3e70839ab0cd987ee13518ad9b7946cd045e087682696f9021e91e45ab262c1"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -4090,7 +4090,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "bfec3c757001837001c54d07b596376e679afb2559839351fd66e132be8a83ad"
+      "sha256": "b700bbf96d71eb4b8c2132c28da9795aff6b7604f1034c4b3584c75267c9a098"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4670,7 +4670,7 @@
     },
     {
       "path": "src/main/battle/attack.c",
-      "sha256": "a3f432da17280f980a71910d03dbb2089465ca94289a43f6ba48ae938dbd48b9"
+      "sha256": "a676e4594263361e435301fcaf2f937fd3523032f5a7fa31c7f5bef44f69894c"
     },
     {
       "path": "src/main/boot/state_ui.h",

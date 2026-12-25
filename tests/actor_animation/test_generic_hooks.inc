@@ -1,7 +1,7 @@
 /* --generic-hooks: the game's own code calls the generic hooks a mod from outside the repository builds on
  * (include/pe_hooks.h): the Bonus Point price (PE_HOOK_BP_PRICE), the ammo pool (PE_HOOK_AMMO_POOL), an
- * area hit's other enemies (PE_HOOK_ENEMY_DAMAGE's spread) and the bag swap guard (PE_HOOK_EQUIPMENT_GUARD
- * kind 3).
+ * area hit's other enemies (PE_HOOK_ENEMY_DAMAGE's spread), the bag swap guard (PE_HOOK_EQUIPMENT_GUARD
+ * kind 3) and a round's shot (PE_HOOK_WEAPON_SHOT; its hits are asked in a battle frame, which needs a game).
  * The others (save inventory, title, defeat, weapon fired, texture uploads) need a running game; they
  * are read-only notices or have a plain default, checked by every run of the game. */
 #include "pe1/menu_bonus_stats.h"
@@ -37,6 +37,15 @@ static int generic_spread(void *ctx, void *user) {
     (void)user;
     q->spread[0].target = s_spread_to[0], q->spread[0].damage = 30;
     q->spread[1].target = s_spread_to[1], q->spread[1].damage = 30;
+    return 0;
+}
+
+static int s_shot_calls, s_shot_part = -1, s_shot_defaults, s_shot_hide;
+static int generic_shot(void *ctx, void *user) {
+    PeHookWeaponShot *q = ctx;
+    (void)user;
+    s_shot_calls++, s_shot_part = q->part, s_shot_defaults = q->effect == 1 && q->sound == 1;
+    if (s_shot_hide) q->effect = q->sound = 0;
     return 0;
 }
 
@@ -125,6 +134,35 @@ static int native_generic_hooks(void) {
         s_spread_to[0] = s_spread_to[1] = NULL;
     }
 
+    /* A live round asks how its shot is shown, both parts on at first; hidden, it still counts its rounds */
+    {
+        static BattleAction action;
+        static Combatant aya;
+        static BattleEntity body;
+        Combatant *saved_actor = g_ActiveActor;
+        void *saved_body = (void *)g_PlayerEntity;
+        const int saved_slot = g_BattleAttackPmSlot;
+        memset(&action, 0, sizeof action), memset(&aya, 0, sizeof aya), memset(&body, 0, sizeof body);
+        aya.action = &action, action.actionCode.actionId = 1, action.attackWord = 2;
+        g_ActiveActor = &aya, g_PlayerEntity = (void *)&body, g_BattleAttackPmSlot = -1;
+        if (pe_hook_add(PE_HOOK_WEAPON_SHOT, generic_shot, NULL, 0, "host")) return 1;
+        s_shot_hide = 1;                           /* hidden: no sound placed (no camera here to place it by) */
+        Battle_FinalizeAttackResult();
+        const int first = s_shot_calls == 1 && s_shot_part == PE_SHOT_ROUND && s_shot_defaults &&
+                          (action.attackWord & 0x3FF) == 1;
+        Battle_FinalizeAttackResult();
+        const int hidden = s_shot_calls == 2 && (action.attackWord & 0x3FF) == 0 && g_BattleHitPending == 1;
+        aya.stateFlags = 0x100000;                 /* no live round: not asked */
+        action.attackWord = 1;
+        Battle_FinalizeAttackResult();
+        g_ActiveActor = saved_actor, g_PlayerEntity = saved_body, g_BattleAttackPmSlot = saved_slot;
+        if (!first || !hidden || s_shot_calls != 2) {
+            fprintf(stderr, "weapon shot: %d calls, part %d, rounds left %d\n", s_shot_calls, s_shot_part,
+                    (int)(action.attackWord & 0x3FF));
+            return 1;
+        }
+    }
+
     /* A swap of an equipped bag slot with the active list asks the guard (kind 3) first */
     {
         if (pe_hook_add(PE_HOOK_EQUIPMENT_GUARD, generic_guard, NULL, 0, "host")) return 1;
@@ -145,7 +183,7 @@ static int native_generic_hooks(void) {
         }
     }
 
-    puts("Generic hooks: the BP price, the ammo pool, an area hit and the bag swap guard a mod picks are what the game uses");
+    puts("Generic hooks: the BP price, the ammo pool, an area hit, the bag swap guard and a hidden shot a mod picks are what the game uses");
     return 0;
 #endif
 }
