@@ -436,23 +436,23 @@ static int Host_Welcome(int full, char (*discs)[4096]) {
     return 1;
 }
 
-/* The welcome's discs into the preferences: relative to the game folder in portable mode,
+/* The welcome's discs into the preferences: relative to the portable root in portable mode,
  * absolute otherwise. */
 static void Host_WelcomeApplyDiscs(void) {
-    const char *base = SDL_GetBasePath();
-    const size_t length = base ? strlen(base) : 0;
+    char root[4096];
+    const int has_root = Host_PortableRoot(root, sizeof(root));
     const int portable = Welcome_PortableActive();
-    if (!s_welcome.done || !length) return;
+    if (!s_welcome.done || !has_root) return;
     for (int i = 0; i < 2; ++i) {
         const char *path = s_welcome.disc[i];
-        const int absolute = path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':');
         if (s_welcome.disc_state[i] <= 0) continue;
-        if (portable && !SDL_strncasecmp(path, base, length))
-            snprintf(host_options.discs[i], sizeof(host_options.discs[i]), "%s", path + length);
-        else if (!portable && !absolute)
-            snprintf(host_options.discs[i], sizeof(host_options.discs[i]), "%s%s", base, path);
-        else
+        if (portable) {
+            Host_FormatDiscPath(host_options.discs[i], sizeof(host_options.discs[i]), root, 1, path);
+        } else if (!Host_IsAbsolutePath(path)) {
+            Host_ResolveDiscPathFrom(host_options.discs[i], sizeof(host_options.discs[i]), root, path);
+        } else {
             snprintf(host_options.discs[i], sizeof(host_options.discs[i]), "%s", path);
+        }
     }
 }
 
