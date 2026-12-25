@@ -5683,7 +5683,7 @@ int main(int argc, char **argv) {
         }
     }
 
-mount_images:
+mount_images:;
     unsigned mounted_region = ~0u;
     for (unsigned slot = 0; slot < 2; ++slot) {
         if (!paths[slot]) {
