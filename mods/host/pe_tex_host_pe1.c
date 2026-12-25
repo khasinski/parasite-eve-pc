@@ -80,8 +80,66 @@ static int api_get(PeTexHandle handle, PeTexPlacement *out) { return pe_tex_mgr_
 static void api_release(PeTexHandle handle) { pe_tex_mgr_release(s_mgr, handle); }
 static void api_stats(PeTexStats *out) { pe_tex_mgr_stats(s_mgr, out); }
 
+/* ---- HD pictures ---- the renderer keeps them; which texture each belongs to is kept here, and those
+ * whose texture has been released are let go before the next one is put in. */
+
+#if defined(__psyz) && defined(PSYZ_TPAGE_BANK_MASK)
+enum { HD_MAX = 96 };
+static struct { PeTexHandle texture; int id; } s_hd[HD_MAX];
+
+static void hd_drop_released(void) {
+    for (int i = 0; i < HD_MAX; ++i) {
+        if (!s_hd[i].id || (pe_tex_mgr_get(s_mgr, s_hd[i].texture, NULL) == 0 && Psyz_GpuHasExtraTextureHd(s_hd[i].id))) continue;
+        Psyz_GpuReleaseExtraTextureHd(s_hd[i].id);
+        s_hd[i].id = 0;
+    }
+}
+
+static int api_hd(PeTexHandle handle, const PeTexHd *hd) {
+    PeTexPlacement at = {.struct_size = sizeof at};
+    PeTexEntry held;
+    if (!hd) {
+        if (pe_tex_mgr_get(s_mgr, handle, NULL)) return -1;
+        for (int i = 0; i < HD_MAX; ++i)
+            if (s_hd[i].id && s_hd[i].texture == handle) Psyz_GpuReleaseExtraTextureHd(s_hd[i].id), s_hd[i].id = 0;
+        return 1;
+    }
+    if (hd->struct_size < sizeof *hd || !hd->rgba || pe_tex_mgr_get(s_mgr, handle, &at) ||
+        pe_tex_mgr_entry(s_mgr, handle, &held)) return -1;
+    const unsigned depth = at.tpage >> 7 & 3u;
+    const int texels = depth == PE_TEX_4BPP ? 4 : depth == PE_TEX_8BPP ? 2 : 1;
+    if (hd->x < 0 || hd->y < 0 || hd->w <= 0 || hd->h <= 0 || hd->x % texels || hd->w % texels ||
+        hd->w > held.tex_w * texels || hd->x > held.tex_w * texels - hd->w || hd->h > held.tex_h ||
+        hd->y > held.tex_h - hd->h || hd->clut_row < PE_TEX_HD_ANY_PALETTE ||
+        (depth == PE_TEX_15BPP ? hd->clut_row > 0 : hd->clut_row >= held.clut_count)) return -1;
+    hd_drop_released();
+    int slot = 0;
+    while (slot < HD_MAX && s_hd[slot].id) ++slot;
+    if (slot == HD_MAX) return 0;
+    const int id = Psyz_GpuSetExtraTextureHd(held.bank,
+        (int)(at.tpage & 15u) * PE_TEX_PAGE_W + (at.u_offset + hd->x) / texels,
+        (int)(at.tpage >> 4 & 1u) * PE_TEX_PAGE_H + at.v_offset + hd->y, hd->w / texels, hd->h,
+        hd->clut_row == PE_TEX_HD_ANY_PALETTE ? PSYZ_EXTRA_HD_ANY_CLUT : pe_tex_clut_row(at.clut_base, hd->clut_row), hd->rgba, hd->width, hd->height, hd->pitch);
+    if (id <= 0) return id;
+    s_hd[slot].texture = handle, s_hd[slot].id = id;
+    return 1;
+}
+
+static int api_hd_count(PeTexHandle handle) {
+    int n = 0;
+    if (pe_tex_mgr_get(s_mgr, handle, NULL)) return 0;
+    for (int i = 0; i < HD_MAX; ++i)
+        n += s_hd[i].id && s_hd[i].texture == handle && Psyz_GpuHasExtraTextureHd(s_hd[i].id);
+    return n;
+}
+#else
+static int api_hd(PeTexHandle handle, const PeTexHd *hd) { (void)handle; (void)hd; return 0; }
+static int api_hd_count(PeTexHandle handle) { (void)handle; return 0; }
+#endif
+
 static const PeTexApi s_api = {
-    .struct_size = sizeof s_api, .alloc = api_alloc, .get = api_get, .release = api_release, .stats = api_stats};
+    .struct_size = sizeof s_api, .alloc = api_alloc, .get = api_get, .release = api_release, .stats = api_stats,
+    .hd = api_hd, .hd_count = api_hd_count};
 
 /* ---- when PE1's scopes end ---- */
 

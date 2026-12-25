@@ -33,6 +33,8 @@ void pe_tex_mgr_destroy(PeTexMgr *m);
 PeTexHandle pe_tex_mgr_alloc(PeTexMgr *m, const PeTexRequest *req, PeTexPlacement *out);
 int pe_tex_mgr_get(const PeTexMgr *m, PeTexHandle handle, PeTexPlacement *out);
 void pe_tex_mgr_release(PeTexMgr *m, PeTexHandle handle);
+/* The held texture's size and owner: 0, or -1. */
+int pe_tex_mgr_entry(const PeTexMgr *m, PeTexHandle handle, PeTexEntry *out);
 void pe_tex_mgr_stats(const PeTexMgr *m, PeTexStats *out);
 
 /* A scope ended: releases its textures and those of the shorter scopes. */

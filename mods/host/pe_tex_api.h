@@ -29,6 +29,13 @@ typedef struct PeTexApi {
     int (*get)(PeTexHandle handle, PeTexPlacement *out);    /* 0; -1: it has been released (`out` may be NULL) */
     void (*release)(PeTexHandle handle);                    /* released already, or PE_TEX_INVALID: does nothing */
     void (*stats)(PeTexStats *out);
+    /* An HD picture for part of a held texture: 1 kept, 0 not now (no room, or a renderer without them),
+     * -1 a mistake in the request. It goes with the texture. Faces wholly inside the part show it when
+     * the internal resolution is above 1x; else, and where a texel is transparent, the
+     * texture itself. A NULL `hd` lets go of all the texture's pictures: 1, or 0 when there never are any. */
+    int (*hd)(PeTexHandle handle, const PeTexHd *hd);
+    /* How many of a texture's HD pictures are there. Fewer than were kept: the renderer started again. */
+    int (*hd_count)(PeTexHandle handle);
 } PeTexApi;
 
 static inline const PeTexApi *pe_tex_api(void) {
@@ -71,6 +78,17 @@ static inline int pe_tex_hold_all(PeTexHold *holds, const PeTexRequest *reqs, in
             return 0;
         }
     return 1;
+}
+
+/* The service's hd and hd_count for a hold; an older host has none, and answers 0. */
+static inline int pe_tex_hd(const PeTexHold *hold, const PeTexHd *hd) {
+    const PeTexApi *api = hold->handle ? pe_tex_api() : NULL;
+    return api && api->struct_size >= offsetof(PeTexApi, hd) + sizeof api->hd && api->hd ? api->hd(hold->handle, hd) : 0;
+}
+static inline int pe_tex_hd_count(const PeTexHold *hold) {
+    const PeTexApi *api = hold->handle ? pe_tex_api() : NULL;
+    return api && api->struct_size >= offsetof(PeTexApi, hd_count) + sizeof api->hd_count && api->hd_count
+               ? api->hd_count(hold->handle) : 0;
 }
 
 /* Why a request was refused, in a few words for the mod's own log. The host logs the details. */

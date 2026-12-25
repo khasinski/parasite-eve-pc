@@ -263,6 +263,14 @@ face->clut = pe_tex_face_clut(&s_skin.at, 0, 0);              /* palette row 0 *
   only any use together go through `pe_tex_hold_all`: all of them, or none.
 - **Small textures** can share a page with `PE_TEX_FLAG_ALLOW_SUBPAGE`. Add `at.u_offset` and
   `at.v_offset` to the model's texture coordinates.
+- **HD.** `pe_tex_hd` gives part of a held texture a larger picture, for one of its palettes. It
+  goes with the texture. Players see it when the internal resolution is above 1x; otherwise, or when
+  it returns 0, the texture itself shows. Transparent texels stay transparent. A face has to lie
+  wholly inside the part, so give each piece of the texture that has its own palette or picture a
+  call of its own. `PE_TEX_HD_ANY_PALETTE` shows it whatever
+  palette a face uses. A NULL picture lets go of them all. If `pe_tex_hd_count` drops below what you
+  gave, give them again. For an imported model from the catalog, `pe_model_hd` (`pe_model_hd.h`)
+  does all this with the pictures of whichever mod publishes `model_pictures`.
 - **Models only.** Sprites and tiles can't read the extra banks.
 - Call it from the main thread. The pixels are copied, so you can free yours after the call.
 

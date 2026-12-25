@@ -98,6 +98,7 @@ int pe1_weapon_art(const PeImpModel *m, int part, Pe1WeaponArt *out, char *why, 
         for (int r = 0; r < p->rows; r++) {
             const int rank = pal_rank(m, p->row[r]);
             if (rank >= (int)m->pal_rows) REFUSE("palette %d is missing", rank);
+            p->palette[r] = rank;
             memcpy(p->cluts + r * 256, m->pal[rank], 512);
         }
     }
