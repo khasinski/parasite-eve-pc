@@ -21,6 +21,7 @@
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
+#include "pe_model_hd.h"
 #include "pe_pages.h"
 #include "pe_tex_api.h"
 #include "pe1/entity_frame_update.h"
@@ -46,6 +47,7 @@ typedef struct {
     PeImpWeaponInfo info;
     Pe1WeaponArt art;
     PeTexHold tex[PE1_WEAPON_PAGES];
+    PeModelHd hd[PE1_WEAPON_PAGES];
 } Look;
 static Look s_look[2];
 
@@ -74,6 +76,14 @@ static void tex_release(Look *l) {
 static int tex_ready(const Look *l) {
     for (int i = 0; i < l->art.pages; i++) if (!pe_tex_held(&l->tex[i])) return 0;
     return l->art.pages > 0;
+}
+
+/* Its HD pictures, when a mod has some. */
+static void tex_hd(Look *l) {
+    for (int i = 0; i < l->art.pages; i++) {
+        const Pe1WeaponPage *p = &l->art.page[i];
+        pe_model_hd(&l->hd[i], &l->tex[i], l->id, p->page, p->w * 2, p->h, p->palette, p->rows);
+    }
 }
 
 static int tex_place(Look *l, Pe1WeaponSpot *spots, char *why, size_t n) {
@@ -253,6 +263,7 @@ static int on_frame(void *ctx, void *user) {
     const int kind = battle ? s_on.kind : held_kind();
     if (kind == s_on.kind && !strcmp(wanted(kind, battle), s_on.asked) &&
         (!s_on.asked[0] || her_body() == s_on.body) && (!s_on.look || tex_ready(s_on.look))) {
+        if (s_on.look) tex_hd(s_on.look);
         tie();
         return 0;
     }

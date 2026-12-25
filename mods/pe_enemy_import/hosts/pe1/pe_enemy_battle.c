@@ -42,6 +42,7 @@
 #include "pe_imp_json.h"
 #include "pe_game.h"
 #include "pe_mod_host.h"
+#include "pe_model_hd.h"
 #include "pe_services.h"
 #include "pe_tex_api.h"
 #include "pe1/battle.h"
@@ -93,6 +94,7 @@ typedef struct PeBattlePack {
     struct PeBattlePack *next;
     char path[1200];
     PeTexHold texture;
+    PeModelHd hd;                    /* its HD pictures, when a mod has some */
     int height;
     int refused;                     /* no room for it: not asked for again until a foe joins with it */
 } PeBattlePack;
@@ -1227,6 +1229,8 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     if (!core) shade = 0;   /* freed: the game's fade is over */
     else if (core->deathAnimPhase >= 2) shade = 0x80 - core->deathFadeStep * 16;
     if (shade <= 0 || (!pe_tex_held(&resource->texture) && (resource->refused || !pe_texture_load(resource)))) { f->tris = 0; return; }
+    pe_model_hd(&resource->hd, &resource->texture, resource->pack.source, 0, resource->pack.tex_w, resource->pack.tex_h,
+                NULL, resource->pack.palettes);
 
     {   /* screen points for the game's panels: feet, and the middle for damage numbers */
         GteShortVector feet = {0, 0, 0, 0}, mid = {0, (s16)(-resource->height * 6 / 10), 0, 0};

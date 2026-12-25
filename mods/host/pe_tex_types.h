@@ -71,6 +71,17 @@ typedef struct PeTexPlacement {
     uint16_t u_offset, v_offset;   /* texels; 0 unless PE_TEX_FLAG_ALLOW_SUBPAGE */
 } PeTexPlacement;
 
+#define PE_TEX_HD_ANY_PALETTE (-1)
+/* An HD picture for part of a held texture, in one of its palettes. */
+typedef struct PeTexHd {
+    uint32_t struct_size;          /* sizeof(PeTexHd) */
+    int x, y, w, h;                /* the part, in texels of the texture; x and w whole halfwords */
+    int clut_row;                  /* the palette its faces use, or PE_TEX_HD_ANY_PALETTE; 0 for 15-bit */
+    const uint8_t *rgba;           /* width * height pixels of 4 bytes, alpha not used; copied */
+    int width, height;             /* up to 2060x1084; stretched over the part */
+    int pitch;                     /* bytes from one row to the next */
+} PeTexHd;
+
 typedef struct PeTexStats {
     uint32_t struct_size;          /* sizeof(PeTexStats), set by the caller */
     int banks;                     /* 0: this renderer has no extra banks, nothing can be held */
