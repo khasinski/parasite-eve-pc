@@ -24,6 +24,20 @@ typedef struct ResidentGameplayTables {
 PE1_STATIC_ASSERT(sizeof(ResidentGameplayTables) == 14600, resident_gameplay_file_size);
 static ResidentGameplayTables gameplay;
 static int use_gameplay;
+/* The level search (Aya_StatBinarySearch) probes up to entry 127, past the 100 levels. What the disc
+ * keeps there decides from which EXP Aya is at level 99, so the entries after the table stay the disc's. */
+enum { LEVEL_EXP_SEARCHED = 128 };
+static s32 level_exp[LEVEL_EXP_SEARCHED];
+
+static void BuildLevelExp(size_t pack_bytes)
+{
+    size_t offset = (size_t)g_ResidentDataPack.directory.levelExp;
+    for (int i = 0; i < LEVEL_EXP_SEARCHED; ++i) level_exp[i] = INT32_MAX;
+    if (pack_bytes <= sizeof(g_ResidentDataPack) && offset >= sizeof(ResidentTableDirectory) &&
+        offset <= pack_bytes && sizeof(level_exp) <= pack_bytes - offset)
+        memcpy(level_exp, g_ResidentDataPack.bytes + offset, sizeof(level_exp));
+    memcpy(level_exp, gameplay.experience, sizeof(gameplay.experience));
+}
 
 static int ImportGameplayTables(size_t pack_bytes)
 {
@@ -58,6 +72,7 @@ int Resident_LoadGameplayTables(size_t pack_bytes)
         const ResidentTableDirectory *directory = &g_ResidentDataPack.directory;
         if ((directory->statGrowth - directory->itemBaseData) / (s32)sizeof(ItemDataRecord) != 255) return 1;
         use_gameplay = ImportGameplayTables(pack_bytes);
+        if (use_gameplay) BuildLevelExp(pack_bytes);
         return use_gameplay;
     }
     FILE *file = fopen(path, "rb");
@@ -72,6 +87,7 @@ int Resident_LoadGameplayTables(size_t pack_bytes)
                 fgetc(file) == EOF && !ferror(file);
     fclose(file);
     if (!valid) fprintf(stderr, "PE_RESIDENT_TABLES: %s is not a table file made by tools/resident_tables.py\n", path);
+    if (valid) BuildLevelExp(pack_bytes);
     use_gameplay = valid;
     return valid;
 }
@@ -308,7 +324,7 @@ AyaLevelStats *Aya_LookupLevelStats(int level) {
 }
 
 void *Aya_GetLevelExpTable(void) {
-    return use_gameplay ? gameplay.experience : RESIDENT_TABLE(s32, levelExp);
+    return use_gameplay ? level_exp : RESIDENT_TABLE(s32, levelExp);
 }
 
 

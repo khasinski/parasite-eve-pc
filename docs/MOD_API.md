@@ -24,6 +24,8 @@ trusted native code either way, so these rules are a cooperation contract, not a
 | `mods/host/pe_mod_menu.h` | Rows and pages in the F1 Mods panel |
 | `mods/host/pe_pages.h` | Shared PE Enhancements page paths |
 | `mods/host/pe_game.h` | Shared game facts such as `pe_free_field()` |
+| `mods/host/pe_scene.h` | Whether a scripted scene plays or waits for the player, and the open dialogue boxes |
+| `mods/host/pe_speed.h` | Asking for the game to run faster for a while |
 | `mods/host/pe_save.h` | Per-save records in the card's free tail |
 | `mods/host/pe_extension_store.h` | Companion file sections |
 | `mods/host/pe_registry.h` | Definitions shared between mods |
@@ -117,6 +119,7 @@ behave. None is tied to one game:
 | `PE_HOOK_VRAM_UPLOAD` | An image goes to texture memory by a path other than `Asset_LoadTimImage` | Read only: see what the game overwrites |
 | `PE_HOOK_BP_PRICE` | A step on the Bonus Point screen | Change its price (100), or refuse it (0) |
 | `PE_HOOK_AMMO_POOL` | The game picks a weapon's ammo pool | Pick another of the nine pool records |
+| `PE_HOOK_WEAPON_SHOT` | A live round's flash and sound, then the effect on the enemies it hit, are about to be shown | Leave the effect or the sound out, for a weapon whose shot the mod draws itself |
 
 Two older hooks take more:
 
@@ -263,6 +266,14 @@ face->clut = pe_tex_face_clut(&s_skin.at, 0, 0);              /* palette row 0 *
   only any use together go through `pe_tex_hold_all`: all of them, or none.
 - **Small textures** can share a page with `PE_TEX_FLAG_ALLOW_SUBPAGE`. Add `at.u_offset` and
   `at.v_offset` to the model's texture coordinates.
+- **HD.** `pe_tex_hd` gives part of a held texture a larger picture, for one of its palettes. It
+  goes with the texture. Players see it when the internal resolution is above 1x; otherwise, or when
+  it returns 0, the texture itself shows. Transparent texels stay transparent. A face has to lie
+  wholly inside the part, so give each piece of the texture that has its own palette or picture a
+  call of its own. `PE_TEX_HD_ANY_PALETTE` shows it whatever
+  palette a face uses. A NULL picture lets go of them all. If `pe_tex_hd_count` drops below what you
+  gave, give them again. For an imported model from the catalog, `pe_model_hd` (`pe_model_hd.h`)
+  does all this with the pictures of whichever mod publishes `model_pictures`.
 - **Models only.** Sprites and tiles can't read the extra banks.
 - Call it from the main thread. The pixels are copied, so you can free yours after the call.
 
@@ -381,6 +392,30 @@ may contain `/`, or 0 for the page itself. Suite features use the paths in `pe_p
 Saved rows live in `pe_mods.ini`. All of these return 0, or -1 if the registry is full or an argument
 is bad.
 
+## Scenes and game speed
+
+For mods built with the game; native plugins' `PeHostApi` doesn't carry these.
+
+| Function | Use |
+| --- | --- |
+| `pe_scene_watch` | From `init`, once, before using `pe_scene_state` |
+| `pe_scene_state` | `PE_SCENE_NONE`, `PE_SCENE_PLAYING`, `PE_SCENE_ASKING` (a question, or a script reading the pad) or `PE_SCENE_MOVIE` |
+| `pe_dialogue_state` | The open boxes together: none, opening, a page to turn, or a question |
+| `pe_speed_open` | From `init`: a request's id, or -1 |
+| `pe_speed_want` | Asks for a speed (2 to 8 times normal) for this field frame; 0 or 1 ends it |
+
+```c
+static int on_frame(void *ctx, void *user) {   /* PE_HOOK_FRAME */
+    (void)ctx; (void)user;
+    pe_speed_want(s_speed, s_enabled && pe_scene_state() == PE_SCENE_PLAYING ? 4 : 1);
+    return 0;
+}
+```
+
+Ask again every field frame: a request that isn't renewed ends by itself, and all of them end with the
+scene. Only the pacing changes, so every game frame still runs. The highest request wins, the player's own Fast
+forward included. While a mod's request runs, the host shows its speed on screen. PS5 builds have no speed control for mods, so requests do nothing there.
+
 ## Files and logs
 
 | Function | Use |
@@ -418,6 +453,8 @@ carries the record unchanged when your mod is off.
 - Never rename a record, because its name is its ID.
 - Raise `version` when the layout changes, and provide `upgrade()` to read older layouts.
 - Optional callbacks are `check`, `upgrade`, `reset` and `release`.
+- A large conditional record (`pe_save_emission.h`) the game can do without may set `expendable`: a save
+  it doesn't fit in is made without it instead of being refused.
 - A record must stay valid while the game runs.
 
 ### Companion sections

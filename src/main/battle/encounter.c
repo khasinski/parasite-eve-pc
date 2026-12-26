@@ -412,8 +412,12 @@ void Battle_Update(void) {
             } while (entity != 0);
         }
         if (g_BattleActionActorCount != 0) {
-            Pm_SendCmd(g_BattleImpactPmSlot, 0, 1, (intptr_t)&(g_BattleActionActors[0]), 0, 0);
-            Pm_SendCmd(g_BattleImpactPmSlot, 0, 0, 1, 0, 0);
+            PeHookWeaponShot hits = {PE_SHOT_HIT, 1, 1};
+            (void)PE_HOOK(PE_HOOK_WEAPON_SHOT, &hits);
+            if (hits.effect) {
+                Pm_SendCmd(g_BattleImpactPmSlot, 0, 1, (intptr_t)&(g_BattleActionActors[0]), 0, 0);
+                Pm_SendCmd(g_BattleImpactPmSlot, 0, 0, 1, 0, 0);
+            }
             g_BattleActionActorCount = 0;
         }
         if (g_BattleSpritePrimCountdown != 0) {
@@ -1778,7 +1782,9 @@ void Battle_InitEquipLists(AyaBattleState **out) {
     *out = &g_AyaBattleState;
     g_AyaBattleState.action = &g_SavedBattleStateTail;
     g_AyaBattleState.attributes = &g_BattleEquipStateBlock;
-    Inv_RecalcSlotStats();
+    /* The stats with the armor's bonuses at once: this caps Aya's HP, and after a fresh start an "HP max
+     * up" isn't counted until Inv_BuildArmorList, so full HP came back lower from a save (#432). */
+    BattleCmd_LoadWeaponModifiers();
     Inv_BuildWeaponList(0, &g_AyaBattleState.action->weapon);
     Inv_BuildArmorList(g_AyaBattleState.attributes);
 }

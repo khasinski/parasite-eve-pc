@@ -25,6 +25,13 @@ static const PeMenuKit s_menu = {
     sizeof s_menu, pe_menu_register_live_int, pe_menu_register_live_choice, pe_menu_live_choice_resize,
     pe_menu_register_dynamic_choice, pe_menu_register_live_dynamic_choice, pe_mod_panel_close,
 };
+static const PeImportKit s_import = {
+    sizeof s_import, pe_imp_add_type, pe_imp_catalog_load, pe_imp_catalog_assets, pe_imp_catalog_disc_sources,
+    pe_imp_catalog_release, pe_imp_catalog_model, pe_imp_catalog_animation, pe_imp_catalog_sound,
+    pe_imp_catalog_song, pe_imp_catalog_imageset, pe_imp_model_free, pe_imp_animation_free,
+    pe_imp_enemy_kind_asset, pe_imp_enemy_body, pe_imp_enemy_starts, pe_imp_enemy_move_hints,
+    pe_imp_enemy_cues, pe_imp_enemy_strength, pe_imp_enemy_next_form,
+};
 
 #if !defined(PE_PS5) && !defined(__ANDROID__)
 extern int32_t SDL_DYNAPI_entry(uint32_t api_version, void *table, uint32_t table_size);   /* SDL_dynapi.c */
@@ -38,6 +45,7 @@ void pe_kit_host_publish(void) {
     pe_service_publish(PE_MODEL_KIT, PE_HOST_KIT_VERSION, &s_model, NULL);
     pe_service_publish(PE_EXTENSION_KIT, PE_HOST_KIT_VERSION, &s_extension, NULL);
     pe_service_publish(PE_MENU_KIT, PE_HOST_KIT_VERSION, &s_menu, NULL);
+    pe_service_publish(PE_IMPORT_KIT, PE_HOST_KIT_VERSION, &s_import, NULL);
 #if !defined(PE_PS5) && !defined(__ANDROID__)
     pe_service_publish(PE_SDL_KIT, PE_HOST_KIT_VERSION, &s_sdl, NULL);
 #endif

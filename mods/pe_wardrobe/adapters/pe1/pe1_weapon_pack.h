@@ -18,7 +18,8 @@ typedef struct {
     int page;                                /* which of the Model's pages, from its first */
     int w, h;                                /* halfwords, rows: only as far as its faces reach */
     uint16_t *pixels;
-    int rows, row[PE1_WEAPON_ROWS];          /* the Model's palettes it uses */
+    int rows, row[PE1_WEAPON_ROWS];          /* the Model's palettes it uses, as its faces name them */
+    int palette[PE1_WEAPON_ROWS];            /* and which of the Model's stored palettes each is */
     uint16_t *cluts;                         /* rows * 256 */
 } Pe1WeaponPage;
 typedef struct { int pages; Pe1WeaponPage page[PE1_WEAPON_PAGES]; } Pe1WeaponArt;

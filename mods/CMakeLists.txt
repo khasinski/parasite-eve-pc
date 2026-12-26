@@ -208,6 +208,9 @@ set(pe_host_sources
     host/pe_registry.c      # mods' definitions: collected at start, sealed, then read-only
     ${pe_import_pe1_sources}  # the PE1 output formats
     ${pe_debug_sources}    # opt-in transport and independently compiled command modules
+    host/pe_speed.c         # game speed requests from mods, never left on
+    host/pe_speed_label.c   # the label on screen while one runs
+    host/pe_scene.c         # is a scripted scene playing, does it wait for the player
     host/pe_present.c       # image presenter: pictures pasted into the finished frame
     host/pe_disc_assets.c   # read-only game data from the player's disc (rooms)
     host/pe_model_skin.c    # isolated Wardrobe asset reads
@@ -380,6 +383,7 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     # Hold to skip dialogue (issue 246) and the Auto Medicine order (issue 238).
     add_executable(pe-mod-qol-skip-medicine
         ${PROJECT_SOURCE_DIR}/tests/pe_mod_qol_skip_medicine_test.c
+        host/pe_scene.c
         pe_qol/pe_dialogue_skip.c
         pe_qol/pe_auto_medicine.c)
     target_include_directories(pe-mod-qol-skip-medicine PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol
@@ -387,6 +391,18 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     target_compile_definitions(pe-mod-qol-skip-medicine PRIVATE __psyz PE_MODS=1)
     target_link_libraries(pe-mod-qol-skip-medicine PRIVATE psyz)
     add_test(NAME pe-mod-qol-skip-medicine COMMAND pe-mod-qol-skip-medicine)
+    # Speed requests, what counts as a scene, and Fast-forward scenes.
+    add_executable(test-mod-scene-forward
+        ${PROJECT_SOURCE_DIR}/tests/pe_mod_scene_forward_test.c
+        host/pe_speed.c
+        host/pe_scene.c
+        pe_qol/pe_dialogue_skip.c
+        pe_qol/pe_scene_forward.c)
+    target_include_directories(test-mod-scene-forward PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol
+        "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_compile_definitions(test-mod-scene-forward PRIVATE __psyz PE_MODS=1)
+    target_link_libraries(test-mod-scene-forward PRIVATE psyz)
+    add_test(NAME mod-scene-forward COMMAND test-mod-scene-forward)
     # Exploration sparkles, with the test's own projection in place of PsyZ's.
     add_executable(test-mod-hidden-sparkles
         ${PROJECT_SOURCE_DIR}/tests/pe_mod_hidden_sparkles_test.c
@@ -502,6 +518,26 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     add_test(NAME mod-inventory-menu COMMAND test-mod-inventory-menu)
     add_test(NAME mod-field-weapon COMMAND test-mod-field-weapon)
     add_test(NAME mod-chrysler-elevator COMMAND test-mod-chrysler-elevator)
+endif()
+
+if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
+    # The randomizer without a disc, so CI runs it. The seeds: every layout passes its checks, and golden
+    # layouts stay (keys1: as shipped; keys0: no key moves). A run through saves and an update of the game.
+    foreach(keys 0 1)
+        add_executable(test-mod-randomizer-seeds${keys} ${PROJECT_SOURCE_DIR}/tests/pe_mod_randomizer_test.c
+            pe_randomizer/pe_rand_gen.c)
+        target_include_directories(test-mod-randomizer-seeds${keys} PRIVATE pe_randomizer)
+        target_compile_definitions(test-mod-randomizer-seeds${keys} PRIVATE PE_RAND_MOVE_KEYS=${keys})
+        add_test(NAME mod-randomizer-seeds-keys${keys} COMMAND test-mod-randomizer-seeds${keys})
+        set_tests_properties(mod-randomizer-seeds-keys${keys} PROPERTIES TIMEOUT 300)
+    endforeach()
+    add_executable(test-mod-randomizer-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_randomizer_save_test.c
+        pe_randomizer/pe_rand_gen.c host/pe_save.c)
+    target_include_directories(test-mod-randomizer-save PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_randomizer)
+    target_compile_definitions(test-mod-randomizer-save PRIVATE __psyz PE_MODS=1
+        PE_RAND_LOGIC_VERSION=99 PE_RAND_TABLE_VERSION=99 PE_RAND_FOES_VERSION=99)
+    target_link_libraries(test-mod-randomizer-save PRIVATE psyz)
+    add_test(NAME mod-randomizer-save COMMAND test-mod-randomizer-save)
 endif()
 
 if(BUILD_TESTING)
@@ -744,6 +780,12 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
     set_tests_properties(mod-randomizer-realfights PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800 LABELS "game-assets"
         ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy;PE_RUN_REAL=1;PE_RUN_REAL_KNOWN=${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer/tools/realfights-known.txt"
         PASS_REGULAR_EXPRESSION "Randomizer runs:")
+    # Battles that once froze, crashed or never ended, found by fighting every kind of foe in every slot
+    # (tools/foekinds.py, an hour and a half; tools/foekinds-runs.txt keeps one or two of each).
+    add_test(NAME mod-randomizer-foekinds COMMAND test-mod-randomizer-run
+        "${CMAKE_CURRENT_BINARY_DIR}/randomizer-foekinds.txt" "${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer/tools/foekinds-runs.txt")
+    set_tests_properties(mod-randomizer-foekinds PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS "game-assets"
+        ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy;PE_RUN_REAL=1" PASS_REGULAR_EXPRESSION "Randomizer runs:")
     # Story windows for the fill (tools/windowruns.py wrote the runs from the story walk): every table give
     # in every walk state of its room, every walked lock with and without its key. Data, no checks;
     # `windowruns.py table` turns the output into windows.txt.

@@ -722,6 +722,16 @@
     ]
   },
   {
+    "key": "mod/ui/b7e65222",
+    "text": "X: Use for long guns",
+    "max_glyphs": 128,
+    "width": 320,
+    "source": "X: Use for long guns",
+    "contexts": [
+      "mods/pe_wardrobe/adapters/pe1/pe1_menu.c"
+    ]
+  },
+  {
     "key": "mod/ui/bab3fd84",
     "text": "All outfits",
     "max_glyphs": 128,

@@ -316,7 +316,7 @@ static unsigned plan_rooms, plan_swaps, plan_most;
 static void seed_plans(unsigned seeds, FILE *out) {
     static uint16_t plan[PE_RAND_FOES];
     for (uint32_t seed = 1; seed <= seeds; ++seed) {
-        pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, plan);
+        pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, PE_RAND_FOES_VERSION, plan);
         for (unsigned i = 0, j; i < PE_RAND_FOES; i = j) {
             const unsigned room = g_pe_rand_foes[i].room;
             int want = 0;
@@ -334,6 +334,7 @@ static void seed_plans(unsigned seeds, FILE *out) {
             if (!want) continue;
             if (!load(room)) { FAIL("M%03u doesn't load", room); continue; }
             const int models = pe_rand_model_apply((int)room), ais = pe_rand_ai_apply((int)room);
+            if (pe_rand_fx_missing()) FAIL("seed %u M%03u: %u attack pictures have no place", seed, room, pe_rand_fx_missing());
             if (models != want || ais != want)
                 FAIL("seed %u M%03u: %d swaps planned, %d models and %d scripts done", (unsigned)seed, room, want, models, ais);
             if (page_banks && held() != want) FAIL("seed %u M%03u: %d of %d swaps in the extra pages", (unsigned)seed, room, held(), want);

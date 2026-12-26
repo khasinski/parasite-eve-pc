@@ -1,0 +1,58 @@
+/* The "FAST-FORWARD 4x" label shown while a mod runs the game faster (pe_speed.h), so nobody mistakes a
+ * sped-up scene for normal speed, in a recorded run least of all. Pasted into the game's frame. */
+#include <string.h>
+#include "pe_present.h"
+#include "pe_speed.h"
+
+#define LABEL_TEXT "FAST-FORWARD "
+#define LABEL_GLYPHS "ADFORSTWx0123456789-"
+#define LABEL_CELL 6            /* a 5 x 7 letter and its gap */
+#define LABEL_LETTERS 15        /* the text, one digit and the x */
+#define LABEL_PAD  3
+#define LABEL_W    (LABEL_LETTERS * LABEL_CELL - 1 + 2 * LABEL_PAD)
+#define LABEL_H    (7 + 2 * LABEL_PAD)
+#define LABEL_X    20           /* inside a CRT's or a widescreen crop's edge */
+#define LABEL_Y    16
+
+/* One row of five pixels per byte, the leftmost at 0x10; in LABEL_GLYPHS order. */
+static const unsigned char s_glyphs[][7] = {
+    {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E},
+    {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}, {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
+    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E},
+    {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}, {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A},
+    {0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11}, {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},
+    {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}, {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},
+    {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E}, {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
+    {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}, {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},
+    {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}, {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},
+    {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}, {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00},
+};
+
+static unsigned s_shown = 1;
+
+static void label_letter(uint8_t *pixels, int at, char letter) {
+    const char *glyph = letter == ' ' ? NULL : strchr(LABEL_GLYPHS, letter);
+    int x, y;
+    if (!glyph) return;
+    for (y = 0; y < 7; ++y)
+        for (x = 0; x < 5; ++x)
+            if (s_glyphs[glyph - LABEL_GLYPHS][y] & (0x10 >> x))
+                memset(pixels + ((LABEL_PAD + y) * LABEL_W + LABEL_PAD + at * LABEL_CELL + x) * 4, 0xFF, 4);
+}
+
+void pe_speed_label(unsigned speed) {
+    static uint8_t pixels[LABEL_W * LABEL_H * 4];
+    const PeImage image = {LABEL_W, LABEL_H, pixels};
+    int i;
+    if (speed == s_shown) return;
+    if (speed <= 1 || speed > 9) {
+        pe_present_hide(PE_PRESENT_SPEED_SLOT);
+        s_shown = speed;
+        return;
+    }
+    memset(pixels, 0, sizeof pixels);
+    for (i = 0; i < LABEL_LETTERS - 2; ++i) label_letter(pixels, i, LABEL_TEXT[i]);
+    label_letter(pixels, i++, (char)('0' + speed));
+    label_letter(pixels, i, 'x');
+    if (pe_present_show(PE_PRESENT_SPEED_SLOT, LABEL_X, LABEL_Y, &image, PE_PRESENT_BOX, 0x141c26) == 0) s_shown = speed;
+}

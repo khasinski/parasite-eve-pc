@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.18.1-beta
+
+- Fixed Wayne's storage: weapons, armor and items can be moved in and out again. In 0.18 every transfer was refused.
+- Fixed Aya dropping from level 99 to 98 in 0.18 when she had between 995,158 and 999,998 EXP.
+- Full HP with an "HP max up" armor stays full when a save or quick save is loaded right after starting the game.
+- Optional **Movement / Fast-forward scenes** (off by default): holding the skip dialogue button also speeds up the scene around the dialogue. A label shows while it runs.
+- Portable mode keeps disc paths relative to the game folder, so the folder can be moved with its discs.
+- Android: saves from the Japanese release can be imported and exported.
+- Import add-ons scan discs in about half the time.
+- For mod authors: HD pictures for models in texture memory, a hook to hide the game's shot for a weapon the mod draws, a shared import service, and two-handed imported guns only on long guns.
+- Randomizer: a run keeps its items and enemies when a later version changes what its seed gives. For a run from 0.17.3 or 0.18, load it in this version and save once.
+- Randomizer: **F1 → Randomizer** has a tracker for the game being played: which keys it has found and where, and how many items were taken in each place. It never tells where an unfound key is, and also works in games already begun.
+- Randomizer: **F1 → Randomizer → Hints** helps when you're stuck. The first hint for a key tells its day and place, the second its exact spot and whether it's in the room you're in.
+- Randomizer: a nine-digit **Share code** in F1 holds the seed and the enemy setting. Send it to a friend with the same version to play the same run; a mistyped code is refused.
+- Randomizer: **Randomize enemies** now shuffles nearly every ordinary enemy, with Blackbirds, the Museum's Dinosaurs, Spawn and the Giant Slime among the new ones. Bosses stay where they are. Runs already started keep the enemies they had.
+- Randomizer: finishing a randomized game shows its seed, play time, keys and items found, hints used and share code after the credits.
+
 ## 0.18-beta
 
 - Tune-Up counts every stacked Tool and Super Tool, visible field weapons stay in Aya's hands through conversations, menus and room changes, and **All** on the rewards screen no longer leaves Junk behind.
