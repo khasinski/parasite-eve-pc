@@ -153,6 +153,7 @@
 #include "pe_rand_enemies.h"
 #include "pe_rand_locks.h"
 #include "pe_rand_spots.h"
+#include "pe_rand_taken.h"
 
 /* Fixture I/O: the test-disc object renames the real image reads to these. */
 int CdRom_ImageReadSectorsFromLba(u32 lba, void *buffer, u32 count);
@@ -931,6 +932,14 @@ static void do_run(const Run *r, FILE *out) {
                 if (got[i] != layout[spot])
                     FAIL("M%03u +%06X (spot %u): gave %#x, seed %06u's layout has %#x", r->room, g_pe_rand_gives[g].at, spot,
                          got[i], r->seed, layout[spot]);
+                if (pe_rand_taken(before, spot)) FAIL("M%03u V0x4a=%#x: spot %u counts as taken before its give", r->room, r->area, spot);
+                int taken = pe_rand_taken(g_ScriptVariableBank, spot), kept = 0;
+                if (bag_full) {   /* a chest Aya left its item in isn't taken; one she swapped into is. Wayne offers his again. */
+                    if (g_pe_rand_spots[spot].kind != PE_RAND_CHEST) continue;
+                    kept = 1;
+                    for (int b = 0; b < g_InvSlotLimit && b < 64; ++b) if ((u32)g_InvItemPtr[b] == layout[spot]) kept = 0;
+                }
+                if (taken == kept) FAIL("M%03u V0x4a=%#x: spot %u %s after its give", r->room, r->area, spot, kept ? "counts as taken" : "doesn't count as taken");
             }
     for (unsigned k = 0; k < r->nwant + r->nnever; ++k) {
         int want = k < r->nwant; u32 at = want ? r->want[k] : r->never[k - r->nwant];
