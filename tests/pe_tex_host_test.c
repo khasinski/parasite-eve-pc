@@ -6,8 +6,10 @@
 #include <stdio.h>
 #include <string.h>
 #include "pe_mod_host.h"
+#include "pe_model_hd.h"
 #include "pe_tex_api.h"
 #include "pe_tex_host_pe1.h"
+#include <psyz/gpu.h>
 
 static PeHookFn s_hook[PE_HOOK_COUNT];
 static const PeTexApi *s_api;
@@ -26,7 +28,9 @@ int pe_service_publish(const char *name, int version, const void *api, const cha
     s_api = api;
     return 0;
 }
+static const void *s_model_pictures;
 const void *pe_service_get(const char *name, int version) {
+    if (!strcmp(name, PE_MODEL_PICTURES)) return s_model_pictures;
     assert(!strcmp(name, PE_TEX_SERVICE) && version == PE_TEX_SERVICE_VERSION);
     return s_api;
 }
@@ -46,6 +50,19 @@ int Psyz_GpuLoadExtraTexture(int bank, int x, int y, int w, int h, const unsigne
 }
 static int s_cleared;
 int Psyz_GpuClearExtraTextureBank(int bank) { (void)bank; ++s_cleared; return 0; }
+
+static int s_hd_room = 3, s_hd_next, s_hd_live[64], s_hd_at[6];
+int Psyz_GpuSetExtraTextureHd(int bank, int x, int y, int w, int h, unsigned clut, const void *rgba, int width, int height, int pitch) {
+    int live = 0;
+    (void)rgba; (void)width; (void)height; (void)pitch;
+    for (int i = 0; i < 64; ++i) live += s_hd_live[i];
+    if (live >= s_hd_room) return 0;
+    memcpy(s_hd_at, (int[]){bank, x, y, w, h, (int)clut}, sizeof s_hd_at);
+    s_hd_live[++s_hd_next] = 1;
+    return s_hd_next;
+}
+int Psyz_GpuHasExtraTextureHd(int id) { return s_hd_live[id]; }
+void Psyz_GpuReleaseExtraTextureHd(int id) { s_hd_live[id] = 0; }
 
 static void fire(int id) { assert(s_hook[id]); s_hook[id](NULL, NULL); }
 
@@ -137,6 +154,95 @@ static void test_holds(void) {
     for (int i = 0; i < 3; ++i) assert(pe_tex_held(&set[i])), pe_tex_drop(&set[i]);
 }
 
+/* HD pictures: put where the texture is, only inside it, and gone when it is. */
+static void test_hd(void) {
+    static const uint8_t rgba[16];
+    PeTexHold hold = take(PE_TEX_SCOPE_ROOM), other = take(PE_TEX_SCOPE_SESSION);
+    PeTexHd hd = {.struct_size = sizeof hd, .x = 128, .y = 4, .w = 128, .h = 12, .rgba = rgba, .width = 2, .height = 2, .pitch = 8};
+    assert(pe_tex_hd(&hold, &hd) == 1 && pe_tex_hd_count(&hold) == 1 && !pe_tex_hd_count(&other));
+    assert(s_hd_at[0] == (hold.at.tpage >> 9 & 7) && s_hd_at[1] == (hold.at.tpage & 15) * 64 + 32 &&
+           s_hd_at[2] == (hold.at.tpage >> 4 & 1) * 256 + 4 && s_hd_at[3] == 32 && s_hd_at[4] == 12 &&
+           s_hd_at[5] == hold.at.clut_base);
+    for (int i = 0; i < 7; ++i) {
+        PeTexHd bad = hd;
+        if (i == 0) bad.x = 130;                                           /* not a whole halfword */
+        if (i == 1) bad.w = 132;                                           /* past the texture */
+        if (i == 2) bad.h = 13;
+        if (i == 3) bad.clut_row = 1;
+        if (i == 4) bad.rgba = NULL;
+        if (i == 5) bad.struct_size = 0;
+        if (i == 6) bad.x = -4;
+        assert(pe_tex_hd(&hold, &bad) == -1);
+    }
+    assert(pe_tex_hd(&hold, &hd) == 1 && pe_tex_hd(&other, &hd) == 1 && pe_tex_hd(&other, &hd) == 0);   /* full */
+    fire(PE_HOOK_SCENE_END);                                               /* the room's go: room again */
+    assert(!pe_tex_hd_count(&hold) && !pe_tex_hd(&(PeTexHold){0}, &hd) && pe_tex_hd(&hold, &hd) == -1);
+    assert(pe_tex_hd(&other, &hd) == 1 && pe_tex_hd_count(&other) == 2);
+    memset(s_hd_live, 0, sizeof s_hd_live);                                /* the renderer started again */
+    assert(!pe_tex_hd_count(&other) && pe_tex_hd(&other, &hd) == 1 && pe_tex_hd_count(&other) == 1);
+    PeTexHd any = hd;
+    any.clut_row = PE_TEX_HD_ANY_PALETTE;
+    assert(pe_tex_hd(&other, &any) == 1 && s_hd_at[5] == PSYZ_EXTRA_HD_ANY_CLUT);
+    any.clut_row = -2;
+    assert(pe_tex_hd(&other, &any) == -1);
+    assert(pe_tex_hd(&other, NULL) == 1 && !pe_tex_hd_count(&other));     /* let go of, the texture kept */
+    pe_tex_drop(&other);
+}
+
+/* A model's HD columns (pe_model_hd.h): each with its own palette, put once, and again when they must be. */
+static unsigned s_version = 1;
+static int s_asked, s_given;
+static uint8_t s_column[4 * 256 * 512];
+static unsigned hd_version(void) { return s_version; }
+static int hd_picture(const char *asset, int column, PeImage *out) {
+    assert(!strcmp(asset, "re2:enemy/em10"));
+    ++s_asked;
+    if (column == 1) return 0;                                             /* none for this one */
+    ++s_given;
+    *out = (PeImage){256, 512, s_column};
+    return 1;
+}
+static void hd_release(PeImage *im) { assert(im->rgba == s_column), --s_given; }
+static const PeModelPicturesApi s_pictures = {sizeof s_pictures, hd_version, hd_picture, hd_release};
+
+static void test_model_hd(void) {
+    PeTexHold hold = {0};
+    PeTexRequest r = ask(PE_TEX_SCOPE_SESSION, 128, 12);                   /* 256 texels, 12 rows, one palette */
+    r.bpp = PE_TEX_8BPP;
+    assert(pe_tex_hold(&hold, &r));
+    PeModelHd hd = {0};
+    const int second[] = {3};
+    #define SHOW(palettes) pe_model_hd(&hd, &hold, "re2:enemy/em10", 2, 256, 12, palettes, 1)
+    SHOW(NULL);
+    assert(!s_asked && !hd.kept);                                          /* no mod has any */
+    s_model_pictures = &s_pictures;
+    SHOW(NULL);
+    assert(!s_asked && !hd.kept);                                          /* palette 0 is neither column's own */
+    s_version = 2;
+    SHOW(second);
+    assert(s_asked == 1 && hd.kept == 1 && !s_given && pe_tex_hd_count(&hold) == 1);
+    assert(s_hd_at[1] == (hold.at.tpage & 15) * 64 + 64 && s_hd_at[3] == 64 && s_hd_at[4] == 12);
+    SHOW(second);
+    assert(s_asked == 1);                                                  /* there already */
+    memset(s_hd_live, 0, sizeof s_hd_live);
+    SHOW(second);
+    assert(s_asked == 2 && pe_tex_hd_count(&hold) == 1);                   /* the renderer started again */
+    s_hd_room = 0, s_version = 3;
+    SHOW(second);
+    assert(s_asked == 3 && !hd.kept);                                      /* no room now */
+    s_hd_room = 3;
+    for (int i = 0; i < 119; i++) SHOW(second);
+    assert(s_asked == 3);
+    SHOW(second);
+    assert(s_asked == 4 && hd.kept == 1);                                  /* asked again in a while */
+    s_version = 0;
+    SHOW(second);
+    assert(s_asked == 4 && !hd.kept && !pe_tex_hd_count(&hold));           /* switched off */
+    s_model_pictures = NULL;
+    pe_tex_drop(&hold);
+    #undef SHOW
+}
+
 /* A refusal is logged with its reason, and once however often a mod asks. */
 static void test_log(void) {
     PeTexHold big = {0}, hold = {0};
@@ -170,6 +276,8 @@ int main(void) {
     test_scopes();
     test_last_frame();
     test_holds();
+    test_hd();
+    test_model_hd();
     test_log();
     hold = take(PE_TEX_SCOPE_SESSION);
     pe_tex_host_pe1_shutdown();
