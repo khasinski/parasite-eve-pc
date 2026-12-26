@@ -1167,6 +1167,32 @@ int main(int argc, char **argv)
         Aya_StatQueryLevelAndSubLevel(kind,0,NULL,NULL);
         Aya_StatQueryDistanceAndSubLevel(kind,0,NULL,NULL);
     }
+    /* The level an EXP total gives is the one the disc's own table gives, past level 98 too (#430). */
+    {
+        int *disc_exp=(int *)&g_ResidentDataPack.bytes[g_ResidentDataPack.directory.levelExp];
+        CHECK(Resident_LoadGameplayTables(resident_bytes));
+        int *used=Aya_GetLevelExpTable();
+        CHECK(used!=disc_exp);
+        for(int exp=0;exp<=1100000;++exp) CHECK(Aya_StatBinarySearch(exp,used)==Aya_StatBinarySearch(exp,disc_exp));
+        CHECK(Aya_StatBinarySearch(995158,used)==98 && Aya_StatBinarySearch(999999,used)==98);
+        /* Full HP under an "HP max up" armor survives a load made right after the start (#432). */
+        AyaSaveState saved_aya=g_AyaSaveState;ItemDataRecord saved_armor=g_InventoryRuntime.equipment[0];
+        void *saved_player=(void *)g_PlayerEntity;
+        static Combatant core;static BattleEntity body;
+        memset(&core,0,sizeof(core));memset(&body,0,sizeof(body));body.core=&core;
+        ItemDataRecord *armor=&g_InventoryRuntime.equipment[0];memset(armor,0,sizeof(*armor));
+        armor->tailCount=1;armor->tailData[0]=11;
+        g_AyaSaveState.equipped_armor_slot=0;g_AyaSaveState.inventory_items[0]=256;
+        g_AyaSaveState.stats.levels[0]=2000;g_PlayerEntity=NULL;
+        BattleCmd_LoadWeaponModifiers();
+        int full=g_AyaSaveState.max_hp;g_AyaSaveState.current_hp=full;
+        g_PlayerEntity=(void *)&body;Inv_RecalcSlotStats();
+        CHECK(full>0 && g_AyaSaveState.current_hp==full && g_AyaSaveState.max_hp==full);
+        g_PlayerEntity=saved_player;g_AyaSaveState=saved_aya;g_InventoryRuntime.equipment[0]=saved_armor;
+        BattleCmd_LoadWeaponModifiers();
+        CHECK(!Resident_LoadGameplayTables(sizeof(g_ResidentDataPack)+1));   /* refused: the pack is read directly again */
+        CHECK(Aya_GetLevelExpTable()==disc_exp);
+    }
     CHECK(Aya_LookupLevelStats(-1)==Aya_LookupLevelStats(0));
     CHECK(Aya_LookupLevelStats(99)==Aya_LookupLevelStats(98));
     ItemDataRecord key_records[9];

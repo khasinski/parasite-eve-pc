@@ -3946,7 +3946,7 @@
     },
     {
       "path": "mods/host/pe_checkpoint_game.c",
-      "sha256": "9c7ba96c28fee00923c34eb71e820683ea21bfc10b496e750397dd44610b1b35"
+      "sha256": "ca9938f11737581d3a6e2814d092ae0803c8d29b6e1824b128a4fef9f1bc5825"
     },
     {
       "path": "mods/host/pe_checkpoint_game.h",
@@ -4046,7 +4046,7 @@
     },
     {
       "path": "mods/host/pe_inventory_api.c",
-      "sha256": "b9bf22de58066710847baf9565c3970c40bbdd38052486e72fb784a3a60665df"
+      "sha256": "f916850af7a961e8a8871ca57f250e2555a6729fb275d2f808aa564676b8db7d"
     },
     {
       "path": "mods/host/pe_inventory_api.h",
@@ -4694,7 +4694,7 @@
     },
     {
       "path": "src/main/memcard/save_flow.c",
-      "sha256": "b124aa256b6ad364ab509c9c79909bcdbc06535f29699ae9266ee6879b128265"
+      "sha256": "03faf20c85a24271bbc2800076afed824ae4120e527c57742216ff0ef7a1b4c2"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_build.h",

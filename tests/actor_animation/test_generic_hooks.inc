@@ -143,6 +143,19 @@ static int native_generic_hooks(void) {
             fprintf(stderr, "guard: swapped %d, kind %d value %X\n", swapped, s_guard_kind, s_guard_value);
             return 1;
         }
+        /* An item no mod keeps in place goes to storage and back: the host's own guard lets it (#430) */
+        g_InvTransferItemCount = 1, g_InvTransferItemList[0] = 0, g_AyaInventoryItems[0] = 0x124;
+        active[0] = 0;
+        g_InvActiveItemList = active;
+        const int stored = Inv_RebuildWithSlotLimit(0x33, 0, 0x34, 0) && active[0] == 0x124 && !g_AyaInventoryItems[0];
+        const int taken = Inv_RebuildWithSlotLimit(0x34, 0, 0x33, 0) && !active[0] && g_AyaInventoryItems[0] == 0x124;
+        g_InvActiveItemList = saved_active;
+        g_InvTransferItemCount = saved_count, g_InvTransferItemList[0] = saved_slot;
+        g_AyaInventoryItems[0] = saved_item;
+        if (!stored || !taken) {
+            fprintf(stderr, "guard: an ordinary item stored %d, taken back %d\n", stored, taken);
+            return 1;
+        }
     }
 
     puts("Generic hooks: the BP price, the ammo pool, an area hit and the bag swap guard a mod picks are what the game uses");
