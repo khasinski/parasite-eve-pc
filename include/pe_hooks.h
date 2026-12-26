@@ -149,6 +149,8 @@ typedef enum PeHookId {
                           * a mod may change it, 0 refuses the step; appended, previous hook IDs unchanged */
     PE_HOOK_AMMO_POOL,   /* PeHookAmmoPool: which ammo pool record a weapon or ammo item uses
                           * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
+    PE_HOOK_WEAPON_SHOT, /* PeHookWeaponShot: a live round's shot, then the hits it lands, are about to be
+                          * shown; a mod that draws a weapon's shot itself may hide the game's; appended */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -227,6 +229,14 @@ typedef struct PeHookAmmoPool {
     const struct ItemDataRecord *item;
     int native, pool;
 } PeHookAmmoPool;
+
+/* What the game shows of a round from Aya's gun: `part` says which. The shot (PE_SHOT_ROUND) is its flash
+ * and the gun's sound; the hits (PE_SHOT_HIT) are the effect on each enemy it struck. Both start at 1; a
+ * handler sets `effect` or `sound` to 0 to leave that out. The round still counts, hits and hurts. */
+enum { PE_SHOT_ROUND, PE_SHOT_HIT };
+typedef struct PeHookWeaponShot {
+    int part, effect, sound;
+} PeHookWeaponShot;
 
 typedef struct PeHookStealResult {
     int item, success;

@@ -117,6 +117,7 @@ behave. None is tied to one game:
 | `PE_HOOK_VRAM_UPLOAD` | An image goes to texture memory by a path other than `Asset_LoadTimImage` | Read only: see what the game overwrites |
 | `PE_HOOK_BP_PRICE` | A step on the Bonus Point screen | Change its price (100), or refuse it (0) |
 | `PE_HOOK_AMMO_POOL` | The game picks a weapon's ammo pool | Pick another of the nine pool records |
+| `PE_HOOK_WEAPON_SHOT` | A live round's flash and sound, then the effect on the enemies it hit, are about to be shown | Leave the effect or the sound out, for a weapon whose shot the mod draws itself |
 
 Two older hooks take more:
 
