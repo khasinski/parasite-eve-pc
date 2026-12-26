@@ -271,7 +271,151 @@ static int Host_OpenDisc(PeDisc *disc, const char *path) {
     return ok;
 }
 #else
-#define Host_OpenDisc pe_disc_open
+static int host_portable_active;
+
+/* Folder that holds portable data and relative discs: the executable's directory,
+ * or the folder beside a macOS .app bundle. Trailing separators are stripped
+ * except for filesystem roots ("/" or "C:\"). */
+static int Host_PortableRoot(char *out, size_t capacity) {
+    const char *base = SDL_GetBasePath();
+    if (!base || !*base || !capacity) return 0;
+    int n = snprintf(out, capacity, "%s", base);
+    if (n < 0 || (size_t)n >= capacity) {
+        out[0] = '\0';
+        return 0;
+    }
+#ifdef __APPLE__
+    char *bundle = strstr(out, ".app/Contents/");
+    if (bundle) {
+        while (bundle > out && bundle[-1] != '/') --bundle;
+        *bundle = '\0';
+    }
+#endif
+    size_t len = strlen(out);
+    while (len > 1 && (out[len - 1] == '/' || out[len - 1] == '\\')) {
+#ifdef _WIN32
+        if (len == 3 && out[1] == ':') break;
+#endif
+        out[--len] = '\0';
+    }
+    return len > 0;
+}
+
+static int Host_IsAbsolutePath(const char *path) {
+    if (!path || !*path) return 0;
+#ifdef _WIN32
+    if (((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':') return 1;
+    if ((path[0] == '\\' || path[0] == '/') && (path[1] == '\\' || path[1] == '/')) return 1;
+#else
+    if (path[0] == '/') return 1;
+#endif
+    return 0;
+}
+
+static int Host_IsSeparator(char c) {
+#ifdef _WIN32
+    return c == '/' || c == '\\';
+#else
+    return c == '/';
+#endif
+}
+
+static int Host_CharsEqualPath(char a, char b) {
+#ifdef _WIN32
+    if (a == '\\') a = '/';
+    if (b == '\\') b = '/';
+    if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+    if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+#endif
+    return a == b;
+}
+
+/* Resolve a disc path against the portable root when relative and present there,
+ * falling back to the original path so cwd-relative CLI invocations still work. */
+static int Host_ResolveDiscPathFrom(char *out, size_t capacity, const char *root, const char *path) {
+    if (!out || !capacity || !path || !*path) return 0;
+    if (!Host_IsAbsolutePath(path) && root && *root) {
+        size_t rlen = strlen(root);
+        while (rlen > 1 && Host_IsSeparator(root[rlen - 1])) {
+#ifdef _WIN32
+            if (rlen == 3 && root[1] == ':') break;
+#endif
+            --rlen;
+        }
+        int need_sep = rlen > 0 && !Host_IsSeparator(root[rlen - 1]);
+        int n = snprintf(out, capacity, "%.*s%s%s", (int)rlen, root, need_sep ? "/" : "", path);
+        if (n < 0 || (size_t)n >= capacity) {
+            out[0] = '\0';
+            return 0;
+        }
+        SDL_PathInfo info;
+        if (SDL_GetPathInfo(out, &info) && info.type == SDL_PATHTYPE_FILE) return 1;
+    }
+    int n = snprintf(out, capacity, "%s", path);
+    if (n < 0 || (size_t)n >= capacity) {
+        out[0] = '\0';
+        return 0;
+    }
+    return 1;
+}
+
+static int Host_ResolveDiscPath(char *out, size_t capacity, const char *path) {
+    char root[4096];
+    const char *base = Host_PortableRoot(root, sizeof(root)) ? root : NULL;
+    return Host_ResolveDiscPathFrom(out, capacity, base, path);
+}
+
+/* Format a disc path for saving: store as relative when portable mode is active
+ * and the image resides strictly inside root (respecting separator boundaries). */
+static void Host_FormatDiscPath(char *out, size_t capacity, const char *root, int portable, const char *path) {
+    if (!out || !capacity) return;
+    if (!path || !*path) {
+        out[0] = '\0';
+        return;
+    }
+    if (portable && root && *root && Host_IsAbsolutePath(path)) {
+        size_t rlen = strlen(root);
+        while (rlen > 1 && Host_IsSeparator(root[rlen - 1])) {
+#ifdef _WIN32
+            if (rlen == 3 && root[1] == ':') break;
+#endif
+            --rlen;
+        }
+        if (rlen > 0) {
+            int match = 1;
+            for (size_t i = 0; i < rlen; ++i) {
+                if (!path[i] || !Host_CharsEqualPath(root[i], path[i])) {
+                    match = 0;
+                    break;
+                }
+            }
+            if (match) {
+                size_t offset = rlen;
+                int root_has_sep = Host_IsSeparator(root[rlen - 1]);
+                if (root_has_sep || Host_IsSeparator(path[offset])) {
+                    while (Host_IsSeparator(path[offset])) ++offset;
+                    if (path[offset]) {
+                        snprintf(out, capacity, "%s", path + offset);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    snprintf(out, capacity, "%s", path);
+}
+
+static void Host_FormatDiscForSave(char *out, size_t capacity, const char *path) {
+    char root[4096];
+    const char *base = Host_PortableRoot(root, sizeof(root)) ? root : NULL;
+    Host_FormatDiscPath(out, capacity, base, host_portable_active, path);
+}
+
+static int Host_OpenDisc(PeDisc *disc, const char *path) {
+    char resolved[8192];
+    if (!Host_ResolveDiscPath(resolved, sizeof(resolved), path)) return 0;
+    return pe_disc_open(disc, resolved);
+}
 #endif
 
 static int Host_SaveOptions(void);
@@ -1961,12 +2105,20 @@ static int Host_ChooseDiscs(const char **paths) {
     int result = dialog.failed ? -1 : dialog.paths[0] ? 1 : 0;
     if (result == 1) {
         for (unsigned i = 0; i < 2; ++i) {
+#ifdef PE_PS5
             snprintf(
                 host_options.discs[i],
                 sizeof(host_options.discs[i]),
                 "%s",
                 dialog.paths[i] ? dialog.paths[i] : ""
             );
+#else
+            Host_FormatDiscForSave(
+                host_options.discs[i],
+                sizeof(host_options.discs[i]),
+                dialog.paths[i] ? dialog.paths[i] : ""
+            );
+#endif
             paths[i] = *host_options.discs[i] ? host_options.discs[i] : NULL;
         }
     }
@@ -2110,7 +2262,11 @@ static int Host_InstallImage(unsigned identity, const char *path) {
     }
 
     g_CdImageVolumes[identity - 1] = image;
+#ifdef PE_PS5
     snprintf(host_options.discs[identity - 1], sizeof(host_options.discs[identity - 1]), "%s", path);
+#else
+    Host_FormatDiscForSave(host_options.discs[identity - 1], sizeof(host_options.discs[identity - 1]), path);
+#endif
     Host_SaveOptions();
     return 1;
 }
@@ -4903,30 +5059,20 @@ static int Host_ConfigurePortable(int *argc, char **argv) {
         }
         return 1;
     }
-    const char *base = SDL_GetBasePath();
-    if (!base) return !requested;
     char directory[4096], marker[4096], data[4096];
-    int n = snprintf(directory, sizeof(directory), "%s", base);
-    if (n < 0 || (size_t)n >= sizeof(directory)) return 0;
-#ifdef __APPLE__
-    /* User data must be beside the signed .app, never inside its bundle. */
-    char *bundle = strstr(directory, ".app/Contents/");
-    if (bundle) {
-        while (bundle > directory && bundle[-1] != '/') --bundle;
-        *bundle = '\0';
-    }
-#endif
-    n = snprintf(marker, sizeof(marker), "%sportable.txt", directory);
+    if (!Host_PortableRoot(directory, sizeof(directory))) return !requested;
+    int n = snprintf(marker, sizeof(marker), "%s/portable.txt", directory);
     if (n < 0 || (size_t)n >= sizeof(marker)) return 0;
     SDL_PathInfo info;
     requested |= SDL_GetPathInfo(marker, &info) && info.type == SDL_PATHTYPE_FILE;
     if (!requested || (override && *override)) return 1;
-    n = snprintf(data, sizeof(data), "%suserdata", directory);
+    n = snprintf(data, sizeof(data), "%s/userdata", directory);
     if (n < 0 || (size_t)n >= sizeof(data) || !SDL_CreateDirectory(data) ||
         !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PE_CONFIG_HOME", data, true)) {
         fprintf(stderr, "Cannot prepare portable storage beside the application: %s\n", SDL_GetError());
         return 0;
     }
+    host_portable_active = 1;
 #else
     (void)argc; (void)argv;
 #endif
@@ -5283,6 +5429,7 @@ static void Host_PortableMode(void) {
     if (snprintf(path, sizeof(path), "%suserdata", base) >= (int)sizeof(path)) return;
     if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_DIRECTORY) return;
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PE_CONFIG_HOME", path, true);
+    host_portable_active = 1;
 #ifdef _WIN32
     _chdir(base);
 #else
@@ -5753,7 +5900,11 @@ images_ready:;
                     path = paths[j];
                 }
             }
+#ifdef PE_PS5
             snprintf(ordered[i], sizeof(ordered[i]), "%s", path ? path : "");
+#else
+            Host_FormatDiscForSave(ordered[i], sizeof(ordered[i]), path ? path : "");
+#endif
         }
         memcpy(host_options.discs, ordered, sizeof(ordered));
     }

@@ -233,6 +233,73 @@ static SDL_Keycode TestLayoutKey(SDL_Scancode scancode, SDL_Keymod modifiers, bo
     return test_layout_key ? test_layout_key : SDL_GetKeyFromScancode(scancode, modifiers, key_event);
 }
 
+static void TestPortableDiscPaths(const char *test_directory) {
+#ifndef PE_PS5
+    char out[4096];
+    char discs_dir[4096], disc_file[4096], expected[4096];
+    FILE *f;
+
+    /* Absolute vs relative path detection. */
+    assert(!Host_IsAbsolutePath(""));
+    assert(!Host_IsAbsolutePath("discs/disc1.chd"));
+    assert(!Host_IsAbsolutePath("./disc1.cue"));
+#ifdef _WIN32
+    assert(Host_IsAbsolutePath("C:\\Games\\PE1\\disc1.chd"));
+    assert(Host_IsAbsolutePath("d:/Games/PE1/disc1.chd"));
+    assert(Host_IsAbsolutePath("\\\\server\\share\\disc1.chd"));
+    assert(!Host_IsAbsolutePath("/discs/disc1.chd"));
+#else
+    assert(Host_IsAbsolutePath("/games/pe1/disc1.chd"));
+#endif
+
+    /* Portable relative formatting with separator-boundary guard. */
+#ifdef _WIN32
+    Host_FormatDiscPath(out, sizeof(out), "D:\\Games\\PE1", 1, "d:/Games/PE1/discs\\disc1.chd");
+    assert(!strcmp(out, "discs\\disc1.chd"));
+    Host_FormatDiscPath(out, sizeof(out), "D:\\Games\\PE1\\", 1, "D:\\Games\\PE1\\disc1.chd");
+    assert(!strcmp(out, "disc1.chd"));
+    Host_FormatDiscPath(out, sizeof(out), "D:\\Games\\PE1", 1, "D:\\Games\\PE10\\disc1.chd");
+    assert(!strcmp(out, "D:\\Games\\PE10\\disc1.chd"));
+    Host_FormatDiscPath(out, sizeof(out), "D:\\Games\\PE1", 0, "D:\\Games\\PE1\\disc1.chd");
+    assert(!strcmp(out, "D:\\Games\\PE1\\disc1.chd"));
+#else
+    Host_FormatDiscPath(out, sizeof(out), "/games/pe1", 1, "/games/pe1/discs/disc1.chd");
+    assert(!strcmp(out, "discs/disc1.chd"));
+    Host_FormatDiscPath(out, sizeof(out), "/games/pe1/", 1, "/games/pe1/disc1.chd");
+    assert(!strcmp(out, "disc1.chd"));
+    Host_FormatDiscPath(out, sizeof(out), "/games/pe1", 1, "/games/pe10/disc1.chd");
+    assert(!strcmp(out, "/games/pe10/disc1.chd"));
+    Host_FormatDiscPath(out, sizeof(out), "/games/pe1", 0, "/games/pe1/disc1.chd");
+    assert(!strcmp(out, "/games/pe1/disc1.chd"));
+#endif
+
+    /* Resolution prefers an existing file under the portable root and falls back otherwise. */
+    snprintf(discs_dir, sizeof(discs_dir), "%s/portable_root_test/discs", test_directory);
+    assert(SDL_CreateDirectory(discs_dir));
+    snprintf(disc_file, sizeof(disc_file), "%s/disc1.chd", discs_dir);
+    f = fopen(disc_file, "wb");
+    assert(f);
+    assert(fwrite("test", 1, 4, f) == 4);
+    assert(fclose(f) == 0);
+
+    char root_dir[4096];
+    snprintf(root_dir, sizeof(root_dir), "%s/portable_root_test", test_directory);
+    snprintf(expected, sizeof(expected), "%s/discs/disc1.chd", root_dir);
+    assert(Host_ResolveDiscPathFrom(out, sizeof(out), root_dir, "discs/disc1.chd"));
+    assert(!strcmp(out, expected));
+
+    assert(Host_ResolveDiscPathFrom(out, sizeof(out), root_dir, "discs/missing.chd"));
+    assert(!strcmp(out, "discs/missing.chd"));
+
+    assert(Host_ResolveDiscPathFrom(out, sizeof(out), root_dir, disc_file));
+    assert(!strcmp(out, disc_file));
+
+    puts("PASS: portable relative disc path detection, formatting, boundary guard, and resolution");
+#else
+    (void)test_directory;
+#endif
+}
+
 static void TestKeyboardLayoutLabels(void) {
     HostOverlayState state = {0};
     state.bind_device = HOST_BIND_KEYBOARD;
@@ -1657,6 +1724,7 @@ int main(int argc, char **argv) {
     Psyz_AudioDestroy();
     fprintf(stderr, "host-settings: paused settings completed; checking disc images\n");
     PromptAnswers();
+    TestPortableDiscPaths(test_directory);
     DiscImages();
     SDL_Quit();
     puts("PASS: both image identities, missing-image checks, additive mounting, TOML roundtrip, invalid values, modal graphics/controls/audio, persistence, ESC consumption, multi-disc callback, skip-movie question");
