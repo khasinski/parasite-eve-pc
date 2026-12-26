@@ -170,6 +170,7 @@ entry and nothing else when debug control is off. Providers so far:
 | `pe_bp` | `bp` | unspent BP, feature flags, Defense and Mastery ranks by id, Fortitude mode, resets, Active Time steps, the EX Game carryover |
 | `pe_phone` | `calls` | mode, tone, ask-without-saving, a question or call up (`busy`, `box_open`, `holding`), the phone save waiting for its question (`saved_at`), the last phone seen, calls loaded and the keys this save heard |
 | `pe_collection` | `bestiary_screen` | the Bestiary screen: open, area, row and rows, the creature (handle, English name, met), form, info scroll; `viewer` (below) |
+| `pe_qol` | `scene_forward` | Fast-forward scenes: `held` (the skip button is down), `scene` (`none`, `playing`, `asking`, `movie`) and `speed`, the highest speed mods ask for |
 | `pe_wardrobe` | `wardrobe_screen` | the Wardrobe screen: open, mode (`outfits` / `weapons`), group, row and rows, the item's name; `viewer` (below) |
 
 `pe_challenges` and `pe_bp` are opt-in mods (`PE_EXTRA_MODS`); their providers build with them.
@@ -223,7 +224,7 @@ Dedicated critical-roll events (including misses), challenge-specific trigger/se
 events, runtime hot-start/hot-stop of mods, arbitrary memory peek/poke, Junk setup,
 equipment-mod replacement, and movie/dialogue skipping remain outside this implementation.
 `mod-state` is the registered F1 view plus whatever live state a mod chooses to provide, not a
-dump of every private variable. Live-state providers exist for `pe_economy`, `pe_shops`, `pe_phone`, `pe_challenges` and `pe_bp`.
+dump of every private variable. Live-state providers exist for `pe_economy`, `pe_shops`, `pe_phone`, `pe_qol`, `pe_challenges` and `pe_bp`.
 
 ### A warp gets the room, not the scene
 

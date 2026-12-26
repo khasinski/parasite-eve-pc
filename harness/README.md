@@ -147,6 +147,7 @@ Helicopter) play through into the next one's first room.
 | `reset-new-game` | soft reset to the title, then New Game: a fresh Aya, no Junk |
 | `places-warp-find-place` | variables, warp (and its refusals), finding Wayne by his script, placing Aya, a scenario saved and reopened |
 | `story-jump-one` | the debug room's story menu: save C to Warehouse, in control in its first room |
+| `scene-forward-same` | a scene at 4x (Fast-forward scenes) and at normal speed: the same events on the same frames, positions and save |
 | `requisition-buy` | Wayne > Workshop > Requisition: Cancel buys nothing, OK spends the price and carries the item |
 | `restored-precinct` | the restored precinct rooms: every door leads to its own day's room, on Day 1 and Day 3 |
 

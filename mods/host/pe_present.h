@@ -21,7 +21,8 @@
 #include "pe_image.h"
 
 #define PE_PRESENT_MAP_SLOT 4
-#define PE_PRESENT_SLOTS 5
+#define PE_PRESENT_SPEED_SLOT 5   /* the fast-forward label (pe_speed_label.c) */
+#define PE_PRESENT_SLOTS 6
 
 typedef enum PePresentMode { PE_PRESENT_BOX, PE_PRESENT_STRIPS } PePresentMode;
 
