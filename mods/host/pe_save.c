@@ -116,6 +116,13 @@ static uint32_t pe_record_crc(const uint8_t *header, const uint8_t *bytes, unsig
     return ~pe_crc32_add(pe_crc32_add(0xFFFFFFFFu, header, 8), bytes, size);
 }
 
+/* What this build's record of that id says, for one carried from a save (its mod may be off). */
+static int pe_expendable(uint32_t id) {
+    for (int i = 0; i < s_reg_count; ++i)
+        if (s_reg[i].id == id) return s_reg[i].record->expendable;
+    return 0;
+}
+
 /* The records in a tail: a container (its bytes gathered into lin), else the old fixed blocks.
  * -1: a damaged container header; -2: a container in a format (or with flags) newer than this
  * build. info gets the writer's marker and how many records were lost to damage. */
@@ -154,6 +161,7 @@ static int pe_parse(const uint8_t *tail, uint8_t *lin, PeSaveEntry *out, PeSaveI
             out[n].version = pe_get16(h + 4);
             out[n].size = (uint16_t)size;
             out[n].bytes = h + PE_SAVE_RECORD_HEADER_SIZE;
+            out[n].expendable = pe_expendable(out[n].id);
             ++n;
         }
         if (whole && info->lost) return -1;   /* the container's CRC matched bytes that don't parse */
@@ -173,6 +181,7 @@ static int pe_parse(const uint8_t *tail, uint8_t *lin, PeSaveEntry *out, PeSaveI
                 out[j].version = 0;
                 out[j].size = (uint16_t)s_legacy[i].size;
                 out[j].bytes = tail + s_legacy[i].at;
+                out[j].expendable = 0;
             }
         return n;
     }
@@ -182,6 +191,7 @@ static int pe_parse(const uint8_t *tail, uint8_t *lin, PeSaveEntry *out, PeSaveI
             out[n].version = 0;
             out[n].size = (uint16_t)s_legacy[i].size;
             out[n].bytes = tail + s_legacy[i].at;
+            out[n].expendable = 0;
             ++n;
         }
     return n;
@@ -218,7 +228,7 @@ static void pe_record_plan(int enable, PeSavePlan *out) {
         if (s_reg[i].kept || (i != enable && !pe_save_live(i))) continue;
         const PeSaveRecord *r = s_reg[i].record;
         live[n++] = (PeSaveEntry){s_reg[i].id, (uint16_t)r->version,
-                                 (uint16_t)r->size, r->data};
+                                 (uint16_t)r->size, r->data, r->expendable};
     }
     pe_save_plan_build(live, n, s_car, (unsigned)s_car_count, out);
 }
@@ -244,6 +254,11 @@ int pe_save_enable_record(const PeSaveRecord *record) {
     pe_record_plan(i, &plan);
     if (plan.required_bytes > PE_SAVE_ROOM || plan.required_count > PE_SAVE_MAX_ENTRIES)
         return PE_SAVE_EMISSION_CAPACITY;
+    if (record->expendable) {   /* not required, so not counted above: it has to be in the save now */
+        unsigned at = 0;
+        while (at < plan.count && plan.entries[at].id != s_reg[i].id) ++at;
+        if (at == plan.count) return PE_SAVE_EMISSION_CAPACITY;
+    }
     s_reg[i].emitting = 1;
     return PE_SAVE_EMISSION_OK;
 }
@@ -475,6 +490,10 @@ static int pe_register_record(const PeSaveRecord *r, int conditional) {
         pe_mod_log(mod, "save: bad record, not registered");
         return -1;
     }
+    if (r->expendable < 0 || r->expendable > 2 || (r->expendable && !conditional)) {
+        pe_mod_log(mod, "save: %s: only a conditional record can be expendable (1 or 2), not registered", r->name);
+        return -1;
+    }
     id = pe_fnv(r->name);
     if (conditional)
         for (i = 0; i < PE_LEGACY_COUNT; ++i)
@@ -683,7 +702,7 @@ void pe_save_capacity_input(PeSaveCapacityInput *out) {
         const PeSaveRecord *r = s_reg[i].record;
         out->registered[i].name = r->name;
         out->registered[i].entry = (PeSaveEntry){s_reg[i].id, (uint16_t)r->version,
-                                                (uint16_t)r->size, r->data};
+                                                (uint16_t)r->size, r->data, r->expendable};
         out->registered[i].live = pe_save_live((int)i);
         out->registered[i].kept = s_reg[i].kept;
         out->registered[i].conditional = s_reg[i].conditional;

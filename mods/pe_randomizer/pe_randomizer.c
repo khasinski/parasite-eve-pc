@@ -1,7 +1,7 @@
 /* Item randomizer: New Game shuffles what room chests, pickups and character gifts hand out, from a
  * six-digit seed picked under F1 > Randomizer (no difficulty to pick: the Hard rules). The game keeps the seed it started
- * with (a save record), so loading always gives the same layout; F1 changes only reach the next New
- * Game. Battle drops, Wayne's Junk trades and the Chrysler Building stay vanilla.
+ * with and the layout it gave (save records), so loading always gives the same layout, in a later version
+ * of the game too; F1 changes only reach the next New Game. Battle drops, Wayne's Junk trades and the Chrysler Building stay vanilla.
  *
  * Randomized play is the original game plus this mod only (and Always run): with "Randomize new
  * games" on when the game starts, the randomizer runs alone (pe_mod_run_alone) and no other mod
@@ -70,6 +70,24 @@ typedef struct PeRandFoesRun {
 _Static_assert(sizeof(PeRandFoesRun) == 4, "the saved record's layout");
 static PeRandFoesRun s_foes_run;
 static int s_foes_enabled;
+/* The run's layout and foe plan as they are, saved as "pe_randomizer.items" and "pe_randomizer.plan": a later
+ * version, whose generator gives the seed something else, goes on with these. count 0: none kept (a save from
+ * before them), so the seed gives the layout, in the version it was made with only. A longer table changes a
+ * record's size: raise the record's version and give it an upgrade() that reads the shorter one. */
+typedef struct PeRandItems {
+    uint16_t count, reserved;
+    uint8_t item[PE_RAND_SPOTS];      /* by spot number */
+} PeRandItems;
+_Static_assert(sizeof(PeRandItems) == 200, "the saved record's layout: a new size needs a new record version");
+typedef struct PeRandPlan {
+    uint16_t count;
+    uint8_t low[PE_RAND_FOES], high[(PE_RAND_FOES + 7) / 8];   /* by foe number, 9 bits each */
+} PeRandPlan;
+_Static_assert(sizeof(PeRandPlan) == 294, "the saved record's layout: a new size needs a new record version");
+_Static_assert(PE_RAND_FOES <= 512, "a foe number is 9 bits");
+static PeRandItems s_items;
+static PeRandPlan s_kept_plan;
+static const PeSaveRecord s_record, s_foes_record, s_items_record, s_plan_record;
 
 /* New games use the Hard rules for now: F1 has no row for the difficulty, and the player is told of none. Saves
  * started on Easy or Medium keep theirs. Only the run test sets one, to keep the rest checked (-1: what a player
@@ -85,13 +103,44 @@ static uint32_t pe_rand_seed(void) {
     return s_seed >= 0 && s_seed <= 999999 ? (uint32_t)s_seed : 0;
 }
 
+/* The save's own layout into out (spots newer than it stay vanilla): 0 when it has none this build can use. */
+static int pe_rand_kept_layout(uint16_t *out) {
+    if (!s_items.count || s_items.count > PE_RAND_SPOTS || s_run.table < PE_RAND_SPOTS_SINCE ||
+        s_run.table > PE_RAND_TABLE_VERSION || s_run.logic > PE_RAND_LOGIC_VERSION) return 0;
+    for (unsigned i = 0; i < PE_RAND_SPOTS; ++i) out[i] = i < s_items.count ? s_items.item[i] : g_pe_rand_spots[i].vanilla;
+    return !pe_rand_layout_kept(g_pe_rand_spots, s_items.count, out);
+}
+
+/* This build can play the run: its own version's (the seed gives the layout), or one whose layout is in the save. */
 static int pe_rand_supported(void) {
-    return s_run.logic == PE_RAND_LOGIC_VERSION && s_run.table == PE_RAND_TABLE_VERSION &&
-           s_run.difficulty < PE_RAND_DIFFICULTIES;
+    uint16_t kept[PE_RAND_SPOTS];
+    if (s_run.difficulty >= PE_RAND_DIFFICULTIES) return 0;
+    return (s_run.logic == PE_RAND_LOGIC_VERSION && s_run.table == PE_RAND_TABLE_VERSION) || pe_rand_kept_layout(kept);
+}
+
+static int pe_rand_plan_kept(void) {
+    return s_kept_plan.count && s_kept_plan.count <= PE_RAND_FOES && s_foes_run.version >= PE_RAND_FOES_SINCE &&
+           s_foes_run.version <= PE_RAND_FOES_VERSION;
 }
 
 static int pe_rand_foes_supported(void) {
-    return s_run.on && pe_rand_supported() && s_foes_run.on && s_foes_run.version == PE_RAND_FOES_VERSION;
+    return s_run.on && pe_rand_supported() && s_foes_run.on &&
+           (s_foes_run.version == PE_RAND_FOES_VERSION || pe_rand_plan_kept());
+}
+
+/* The run's plan into the save, once. Without room for it the run still plays, in this version. */
+static void pe_rand_keep_plan(void) {
+    if (s_kept_plan.count) return;
+    if (pe_save_enable_record(&s_plan_record) != PE_SAVE_EMISSION_OK) {
+        pe_mod_log(MOD_ID, "no save space for the enemy plan: only this version can play this game's enemies");
+        return;
+    }
+    memset(&s_kept_plan, 0, sizeof s_kept_plan);
+    for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
+        s_kept_plan.low[i] = (uint8_t)s_plan[i];
+        s_kept_plan.high[i / 8] |= (uint8_t)((s_plan[i] >> 8 & 1) << (i % 8));
+    }
+    s_kept_plan.count = PE_RAND_FOES;
 }
 
 /* This game's plan into the switches (they swap at each room load), or nothing when its enemies are vanilla. */
@@ -100,7 +149,14 @@ static void pe_rand_foes_apply(void) {
     s_plan_given = 0;
     s_plan_moved = 0;
     if (!pe_rand_foes_supported()) return;
-    s_plan_moved = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_run.seed, s_plan);
+    if (pe_rand_plan_kept()) {
+        for (unsigned i = 0; i < PE_RAND_FOES; ++i)
+            s_plan[i] = (uint16_t)(i < s_kept_plan.count ? s_kept_plan.low[i] | (s_kept_plan.high[i / 8] >> (i % 8) & 1) << 8 : i);
+        s_plan_moved = pe_rand_foes_keep(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_plan);
+    } else {
+        s_plan_moved = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, s_run.seed, s_plan);
+        pe_rand_keep_plan();
+    }
     pe_rand_model_clear();
     pe_rand_ai_clear();
     pe_rand_battle_clear();
@@ -134,10 +190,29 @@ static const char *pe_item_name(unsigned id) {
     return "?";
 }
 
+/* The run's layout into the save, once. Without room for it the run still plays, in this version. */
+static void pe_rand_keep_layout(void) {
+    if (pe_save_enable_record(&s_items_record) != PE_SAVE_EMISSION_OK) {
+        pe_mod_log(MOD_ID, "no save space for the layout: only this version can play this game's items");
+        return;
+    }
+    memset(&s_items, 0, sizeof s_items);
+    for (unsigned i = 0; i < PE_RAND_SPOTS; ++i) s_items.item[i] = (uint8_t)s_layout[i];
+    s_items.count = PE_RAND_SPOTS;
+}
+
 static int pe_rand_ready(void) {
     if (!s_run.on || !pe_rand_supported()) return 0;
     if (!s_layout_ready || memcmp(&s_layout_for, &s_run, sizeof s_run)) {
-        pe_rand_generate(g_pe_rand_spots, PE_RAND_SPOTS, s_run.seed, s_run.difficulty, pe_gift_safe, s_layout, &s_result);
+        if (pe_rand_kept_layout(s_layout)) {
+            memset(&s_result, 0, sizeof s_result);
+            for (unsigned i = 0; i < PE_RAND_SPOTS; ++i)
+                s_result.keys_moved += (g_pe_rand_spots[i].flags & PE_RAND_KEY) && s_layout[i] != g_pe_rand_spots[i].vanilla;
+            s_result.keys_locked = !s_result.keys_moved;
+        } else {
+            pe_rand_generate(g_pe_rand_spots, PE_RAND_SPOTS, s_run.seed, s_run.difficulty, pe_gift_safe, s_layout, &s_result);
+            pe_rand_keep_layout();
+        }
         s_layout_for = s_run;
         s_layout_ready = 1;
         memset(s_room_warned, 0, sizeof s_room_warned);
@@ -641,8 +716,6 @@ static void pe_rand_spoiler(void) {
 /* Every new game (the title's New Game or Tutorial, or the EX Game), after the host has reset the
  * record: the only place a run's settings are taken. Only a session where the randomizer runs alone
  * randomizes, and never the Tutorial. */
-static const PeSaveRecord s_record, s_foes_record;
-
 static int pe_rand_new_game(void *ctx, void *user) {
     const PeHookNewGame *game = ctx;
     char line[96];
@@ -650,6 +723,9 @@ static int pe_rand_new_game(void *ctx, void *user) {
     memset(s_lock_logged, 0, sizeof s_lock_logged);   /* a new run: its locks are logged again */
     memset(s_gate_state, 0, sizeof s_gate_state);
     s_door_moved = -1;
+    s_layout_ready = 0;
+    memset(&s_items, 0, sizeof s_items);
+    memset(&s_kept_plan, 0, sizeof s_kept_plan);
     if (s_enabled && !s_alone) pe_toast("Randomizer: restart the game first; this New Game isn't randomized");
     s_run.on = s_alone && s_enabled && game && game->kind != PE_NEW_GAME_TUTORIAL;
     s_run.difficulty = (uint8_t)(s_difficulty >= 0 && s_difficulty < PE_RAND_DIFFICULTIES ? s_difficulty : PE_RAND_HARD);
@@ -666,11 +742,12 @@ static int pe_rand_new_game(void *ctx, void *user) {
         pe_toast("Randomizer: no save space for enemy settings; this game uses original enemies");
     }
     s_foes_run.version = PE_RAND_FOES_VERSION;
-    pe_rand_foes_apply();
-    if (!s_run.on || !pe_rand_ready()) {
+    if (!s_run.on || !pe_rand_ready()) {   /* the items take their save space before the enemy plan */
+        pe_rand_foes_apply();
         pe_log("rand_newgame", "on=0 keys_moved=0");
         return 0;
     }
+    pe_rand_foes_apply();
     pe_log("rand_newgame", "on=1 seed=%06u difficulty=%u keys_moved=%u", (unsigned)s_run.seed,
            (unsigned)s_run.difficulty, s_result.keys_moved);
     pe_rand_spoiler();
@@ -694,6 +771,8 @@ static int pe_rand_save_read(void *ctx, void *user) {
     (void)user;
     pe_rand_retire_disabled(&s_record, s_run.on);
     pe_rand_retire_disabled(&s_foes_record, s_foes_run.on);
+    pe_rand_retire_disabled(&s_items_record, s_run.on);
+    pe_rand_retire_disabled(&s_plan_record, s_run.on && s_foes_run.on);
     s_layout_ready = 0;
     s_door_moved = -1;   /* the loaded room is the save's, not one past a moved door */
     if (s_run.on && !pe_rand_supported()) {
@@ -706,7 +785,7 @@ static int pe_rand_save_read(void *ctx, void *user) {
         pe_toast("This save is randomized: other mods are off until the game restarts");
         pe_mod_log(MOD_ID, "randomized save (seed %06u) loaded: other mods stopped", (unsigned)s_run.seed);
     }
-    if (s_run.on && pe_rand_supported() && s_foes_run.on && s_foes_run.version != PE_RAND_FOES_VERSION) {
+    if (s_run.on && pe_rand_supported() && s_foes_run.on && !pe_rand_foes_supported()) {
         pe_toast("Randomizer: this save's enemies are from another version; enemies stay vanilla");
         pe_mod_log(MOD_ID, "save's enemies from version %u, this build %u: enemies stay vanilla",
                    (unsigned)s_foes_run.version, PE_RAND_FOES_VERSION);
@@ -715,7 +794,7 @@ static int pe_rand_save_read(void *ctx, void *user) {
     return 0;
 }
 
-/* A layout from an unknown version is kept as it is (saved back unchanged), only not used. */
+/* A layout this build can't play is kept as it is (saved back unchanged), only not used. */
 static int pe_rand_check_record(void *data) {
     const PeRandRun *run = data;
     return run->on > 1;
@@ -734,7 +813,7 @@ static int pe_rand_wants_alone(const void *data) {
     return s_run.on && pe_rand_supported();
 }
 static const PeSaveRecord s_record = {"pe_randomizer.run", 1, &s_run, sizeof s_run, pe_rand_check_record, NULL, NULL,
-                                      pe_rand_release, pe_rand_wants_alone};
+                                      pe_rand_release, pe_rand_wants_alone, 0};
 /* Enemies from an unknown version are kept as they are, only not used; with the mod off they are vanilla anyway. */
 static int pe_rand_check_foes(void *data) {
     const PeRandFoesRun *run = data;
@@ -742,6 +821,16 @@ static int pe_rand_check_foes(void *data) {
 }
 static const PeSaveRecord s_foes_record = {"pe_randomizer.foes", 1, &s_foes_run, sizeof s_foes_run, pe_rand_check_foes,
                                            NULL, NULL, NULL};
+/* The layout and the plan are expendable: a save too full for them (other mods' data beside them, when this
+ * mod is off) is made without, the enemies first, and the seed gives them again in the same version.
+ * Never asks to play alone itself: having the question gets this record loaded with the run's before other mods'
+ * (pe_save_wants_alone, in the order they are registered), and pe_rand_wants_alone needs it to know whether an
+ * older version's run can be played. */
+static int pe_rand_items_alone(const void *data) { (void)data; return 0; }
+static const PeSaveRecord s_items_record = {"pe_randomizer.items", 1, &s_items, sizeof s_items, NULL, NULL, NULL, NULL,
+                                            pe_rand_items_alone, 1};
+static const PeSaveRecord s_plan_record = {"pe_randomizer.plan", 1, &s_kept_plan, sizeof s_kept_plan, NULL, NULL, NULL,
+                                           NULL, NULL, 2};
 
 static void pe_rand_random_seed(void) {
     uint32_t x = (uint32_t)time(NULL) ^ (uint32_t)clock() * 2654435761u;
@@ -789,7 +878,9 @@ static int pe_rand_init(void) {
     pe_rand_battle_register();
     pe_rand_model_register();
     pe_rand_ai_register();
-    return pe_save_register_conditional(&s_record) < 0 || pe_save_register_conditional(&s_foes_record) < 0;
+    /* the items before the run: see pe_rand_items_alone */
+    return pe_save_register_conditional(&s_items_record) < 0 || pe_save_register_conditional(&s_record) < 0 ||
+           pe_save_register_conditional(&s_foes_record) < 0 || pe_save_register_conditional(&s_plan_record) < 0;
 }
 
 const PeMod pe_mod_pe_randomizer = {MOD_ID, "Randomizer", "0.1", NULL, pe_rand_init, NULL};

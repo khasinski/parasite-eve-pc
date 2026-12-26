@@ -1387,8 +1387,11 @@ to pick for now: every new game uses what was the Hard rules. The Easy and Mediu
 started on one keeps it.
 New Game takes them; the game keeps them in the
 `pe_randomizer.run` record (seed, difficulty, logic and table version), so loading gives the same
-layout and F1 changes only reach the next New Game. A save from another logic or table version keeps
-its record but plays vanilla, with a message. Every game writes `randomizer-<seed>.txt` (the
+layout and F1 changes only reach the next New Game. The layout itself goes into the save too
+(`pe_randomizer.items`, 200 bytes, by spot number), so a run goes on with its own items after an update
+that changes what a seed gives. A save from 0.17.3 or before gets it at its first save in a build of the same
+logic and table version; one without it from another version plays vanilla, with a message, as does one
+from a table before `PE_RAND_SPOTS_SINCE` (spots renumbered) or from a newer build. Every game writes `randomizer-<seed>.txt` (the
 spoiler) beside the preferences: where each key item is now, Hard's ways back, then every changed spot.
 
 F1 > Randomizer > Randomize enemies (off by default), set before New Game: the same seed also
@@ -1411,8 +1414,12 @@ slot's, so it stays in the room it fights in. Left out: enemies whose own script
 call each other, and swaps or foes whose fights fail headless (`tools/foe-deny.txt`: the Chrysler bee parts
 and Monster Box go nowhere). The plan
 (`pe_rand_foes_generate`) goes into the model and AI switches, which swap at each load of a room. The
-game keeps the choice in the `pe_randomizer.foes` record with `PE_RAND_FOES_VERSION`; a save from
-another version plays its enemies vanilla, with a message. The spoiler gets an Enemies section. Checks:
+game keeps the choice in the `pe_randomizer.foes` record with `PE_RAND_FOES_VERSION`, and the plan in
+`pe_randomizer.plan` (294 bytes, by foe number), which a later version plays: a swap its table no longer
+allows goes back to the slot's own enemy, the rest stay. Without a plan, or with one from before
+`PE_RAND_FOES_SINCE`, a save from another version plays its enemies vanilla, with a message. Both records are
+expendable (`PeSaveRecord.expendable`): a save too full for them, with the mod off and other mods' data
+beside them, is made without them. The spoiler gets an Enemies section. Checks:
 the unit test (every seed's plan), `mod-randomizer-models` (10 seeds' plans through the real switches),
 `mod-randomizer-foefights` (seeds 1-3, every reachable fight won headless), `mod-randomizer-foegame`
 (the F1 option end to end through New Game) and `mod-randomizer-realfights` (the same lines through the
@@ -1542,9 +1549,11 @@ with the randomizer off plays vanilla, with a message.
   new room gets the V0x1 one of its own ways in sets, so Aya stands at that entrance. ctest
   `mod-randomizer-doors` (`tools/door-runs.txt`) checks each with the real mod.
 
-Checks: tests/run_pe_randomizer_test.ps1, built with PE_RAND_MOVE_KEYS 1 and 0 (table sanity, 2000 seeds per difficulty pass the checks and
+Checks without a disc (CI runs them, `tests/suites/mod-features.json`): ctest `mod-randomizer-save` (the mod
+built as a later version: runs from before the update go on, through saves, with the mod off and with a full
+save) and `mod-randomizer-seeds-keys0` / `-keys1`, the same test as tests/run_pe_randomizer_test.ps1, built with PE_RAND_MOVE_KEYS 1 and 0 (table sanity, 2000 seeds per difficulty pass the checks and
 repeat, logic tables where keys move, a key spot reached counting with the key, partial data,
-bad layouts caught, golden layouts).
+bad layouts caught, golden layouts, and spot and foe numbers that keep their meaning for saved layouts).
 
 With the disc (PE_TEST_DISC), ctest `mod-randomizer-gives` runs the real room scripts headless
 (tests/pe_mod_randomizer_run_test.c) with a seed's layout patched in as the mod does it, for an Easy,

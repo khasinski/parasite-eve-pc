@@ -1,0 +1,239 @@
+/* A randomized run through saves and game updates: the real mod (pe_randomizer.c and its generator) over the
+ * real save records (host/pe_save.c). Built as a LATER version than the one shipped (the test's compile
+ * definitions raise the logic, table and foe versions), so a save made to look like today's is a run from
+ * before an update: it has to go on with the items and enemies it was started with. No disc needed. */
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../mods/pe_randomizer/pe_randomizer.c"
+#include "pe_save_admission.h"
+#include "pe_save_recovery.h"
+
+enum { OLD_LOGIC = 13, OLD_TABLE = 14, OLD_FOES = 6 };   /* 0.17.3's; keep them: such saves are out there */
+_Static_assert(PE_RAND_LOGIC_VERSION > OLD_LOGIC && PE_RAND_TABLE_VERSION > OLD_TABLE && PE_RAND_FOES_VERSION > OLD_FOES,
+               "this test is built as a later version");
+
+/* ---- the host, as far as the mod asks ---- */
+static int s_mod_on = 1, s_others_on, s_stood_alone;
+static PeHookFn s_new_game, s_save_read, s_frame;
+static char s_toast[256];
+static const char *s_current = MOD_ID;
+
+int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_id) {
+    (void)user; (void)priority; (void)mod_id;
+    if (id == PE_HOOK_NEW_GAME) s_new_game = fn;
+    if (id == PE_HOOK_SAVE_READ) s_save_read = fn;
+    if (id == PE_HOOK_FRAME) s_frame = fn;
+    return 0;
+}
+const char *pe_mod_current(void) { return s_current; }
+int pe_mod_active(const char *mod_id) { return !mod_id || (!strcmp(mod_id, MOD_ID) ? s_mod_on : s_others_on); }
+int pe_mod_requested(const char *mod_id) { (void)mod_id; return 1; }
+int pe_mod_run_alone(void) { return 1; }
+void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id; (void)fmt; }
+void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
+int pe_mod_path(char *out, size_t size, const char *file) { (void)out; (void)size; (void)file; return -1; }   /* no spoiler file */
+void pe_toast(const char *text) { snprintf(s_toast, sizeof s_toast, "%s", text); }
+int pe_free_field(void) { return 1; }
+int pe_save_loaded(void) { return 1; }
+int pe_in_battle(void) { return 0; }
+int pe_room_number(void) { return -1; }
+
+void pe_menu_begin(const char *page) { (void)page; }
+int pe_menu_top_page(const char *page, const char *description, int order) { (void)page; (void)description; (void)order; return 0; }
+int pe_menu_register_toggle(const char *sub, const char *label, const char *description, int *flag, PeMenuPerFrame per_frame) {
+    (void)sub; (void)label; (void)description; (void)per_frame;
+    *flag = 1;   /* Randomize new games, Randomize enemies */
+    return 0;
+}
+int pe_menu_register_digits(const char *sub, const char *label, const char *description, int *value, unsigned digits) {
+    (void)sub; (void)label; (void)description; (void)value; (void)digits; return 0;
+}
+int pe_menu_register_action(const char *sub, const char *label, const char *description, void (*fn)(void)) {
+    (void)sub; (void)label; (void)description; (void)fn; return 0;
+}
+int pe_menu_register_info(const char *sub, const char *label, const char *description, void (*fn)(char *, unsigned)) {
+    (void)sub; (void)label; (void)description; (void)fn; return 0;
+}
+
+/* ---- the game ---- */
+Pe1GameState g_GameState;
+s32 g_InvSlotLimit;
+int g_InvOverflowSlotCount;
+static ItemDataRecord s_item;
+ItemDataRecord *Item_LookupBaseData(unsigned int index) { s_item.kind = index < 0x16 ? 12 : 1; return &s_item; }
+
+/* ---- the enemy switches: only which swaps they were given ---- */
+static uint16_t s_forced[PE_RAND_FOES];
+static unsigned foe_index(unsigned room, unsigned entity) {
+    for (unsigned i = 0; i < PE_RAND_FOES; ++i)
+        if (g_pe_rand_foes[i].room == room && g_pe_rand_foes[i].entity == entity) return i;
+    assert(!"a foe of the table");
+    return 0;
+}
+void pe_rand_model_clear(void) { for (unsigned i = 0; i < PE_RAND_FOES; ++i) s_forced[i] = (uint16_t)i; }
+int pe_rand_model_force(unsigned room, unsigned entity, unsigned from_room, unsigned from_entity) {
+    s_forced[foe_index(room, entity)] = (uint16_t)foe_index(from_room, from_entity);
+    return 1;
+}
+void pe_rand_model_register(void) {}
+void pe_rand_ai_clear(void) {}
+int pe_rand_ai_force(unsigned a, unsigned b, unsigned c, unsigned d) { (void)a; (void)b; (void)c; (void)d; return 1; }
+void pe_rand_ai_register(void) {}
+void pe_rand_battle_clear(void) {}
+int pe_rand_battle_force(unsigned a, unsigned b, unsigned c, unsigned d) { (void)a; (void)b; (void)c; (void)d; return 1; }
+int pe_rand_battle_attack(unsigned a, unsigned b, unsigned c, unsigned d) { (void)a; (void)b; (void)c; (void)d; return 1; }
+void pe_rand_battle_register(void) {}
+
+/* ---- playing ---- */
+static void new_game(int seed) {
+    s_seed = seed;
+    pe_save_new_game();
+    s_new_game(&(PeHookNewGame){PE_NEW_GAME_TITLE}, NULL);
+}
+static void save(uint8_t *card) {
+    memset(card, 0, 0x2000);
+    assert(pe_save_try_write(card) == 0);   /* never refused */
+}
+static void load(const uint8_t *card) {
+    s_toast[0] = 0;
+    /* another game was played in between: nothing may be left over from it */
+    memset(&s_items, 0xEE, sizeof s_items);
+    memset(&s_kept_plan, 0xEE, sizeof s_kept_plan);
+    if (pe_save_wants_alone(card)) { s_stood_alone = 1; s_others_on = 0; }
+    pe_save_on_read(card);
+    if (s_mod_on) s_save_read((void *)card, NULL);
+    if (s_frame) s_frame(NULL, NULL);
+}
+static int has(const uint8_t *card, const char *name) {
+    uint8_t bytes[744];
+    unsigned version, size;
+    return pe_save_peek(card, name, &version, bytes, sizeof bytes, &size) == 1;
+}
+/* The card's run as an earlier version wrote it. */
+static void as_version(uint8_t *card, unsigned logic, unsigned table, unsigned foes) {
+    PeRandRun run = s_run;
+    PeRandFoesRun f = s_foes_run;
+    run.logic = (uint8_t)logic; run.table = (uint8_t)table; f.version = (uint8_t)foes;
+    assert(pe_save_recovery_patch(card, "pe_randomizer.run", 1, &run, sizeof run) == 0);
+    assert(pe_save_recovery_patch(card, "pe_randomizer.foes", 1, &f, sizeof f) == 0);
+}
+
+static struct { uint8_t bytes[560]; } s_other;
+static const PeSaveRecord s_other_record = {"pe_other.data", 1, &s_other, sizeof s_other, NULL, NULL, NULL, NULL, NULL};
+
+int main(void) {
+    static uint8_t card[0x2000], old[0x2000], bare[0x2000], again[0x2000];
+    static uint16_t layout[PE_RAND_SPOTS], plan[PE_RAND_FOES];
+    PeRandItems items;
+
+    assert(pe_rand_init() == 0);
+    s_current = "pe_other";
+    assert(pe_save_register(&s_other_record) == 0);
+    s_alone = 1;
+
+    /* A new game keeps its layout and plan, and they come back. */
+    new_game(641276);
+    assert(s_run.on && s_foes_run.on && s_layout_ready && s_items.count == PE_RAND_SPOTS && s_kept_plan.count == PE_RAND_FOES);
+    memcpy(layout, s_layout, sizeof layout);
+    memcpy(plan, s_plan, sizeof plan);
+    assert(!memcmp(plan, s_forced, sizeof plan) && s_plan_moved > 200);
+    save(card);
+    load(card);
+    assert(pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan, s_forced, sizeof plan) && !s_toast[0]);
+
+    /* The update: a run of an older version. This one's generator gives its seed something else (seed 111111's
+     * layout stands for that: the run below is written with seed 641276's things under seed 111111), and it
+     * goes on with its own. */
+    new_game(111111);
+    assert(memcmp(layout, s_layout, sizeof layout) && memcmp(plan, s_plan, sizeof plan));
+    save(old);
+    as_version(old, OLD_LOGIC, OLD_TABLE, OLD_FOES);
+    load(card);
+    assert(pe_save_recovery_patch(old, "pe_randomizer.items", 1, &s_items, sizeof s_items) == 0);
+    assert(pe_save_recovery_patch(old, "pe_randomizer.plan", 1, &s_kept_plan, sizeof s_kept_plan) == 0);
+    s_alone = 0; s_others_on = 1; s_stood_alone = 0;
+    load(old);
+    assert(s_run.logic == OLD_LOGIC && s_run.seed == 111111);
+    assert(s_stood_alone && s_alone);   /* other mods stop for it, as for a run of this version */
+    assert(pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout));
+    assert(s_plan_given && !memcmp(plan, s_forced, sizeof plan));
+    assert(s_result.keys_moved && !s_result.keys_locked);
+    /* and its next saves hold the same */
+    save(again);
+    load(card); load(again);
+    assert(s_run.logic == OLD_LOGIC && pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan, s_forced, sizeof plan));
+
+    /* A run of an older version with no layout in it (0.17.3 and before): vanilla, said so, its record kept. */
+    new_game(111111);
+    assert(pe_save_retire_record(&s_items_record) == 0 && pe_save_retire_record(&s_plan_record) == 0);
+    save(bare);
+    assert(!has(bare, "pe_randomizer.items") && !has(bare, "pe_randomizer.plan"));
+    memcpy(old, bare, sizeof old);
+    as_version(old, OLD_LOGIC, OLD_TABLE, OLD_FOES);
+    load(old);
+    assert(!pe_rand_ready() && !s_plan_given && strstr(s_toast, "another version"));
+    save(again);
+    assert(has(again, "pe_randomizer.run"));
+
+    /* The same from this version: the seed gives the layout, and the next save keeps it. */
+    load(bare);
+    assert(!s_toast[0] && pe_rand_ready() && s_items.count == PE_RAND_SPOTS && s_kept_plan.count == PE_RAND_FOES);
+    save(again);
+    assert(has(again, "pe_randomizer.items") && has(again, "pe_randomizer.plan"));
+
+    /* Versions a stored layout can't be read with: numbers from before PE_RAND_SPOTS_SINCE, or a newer build's. */
+    memcpy(old, card, sizeof old);
+    load(card);
+    as_version(old, OLD_LOGIC, PE_RAND_SPOTS_SINCE - 1, OLD_FOES);
+    load(old);
+    assert(!pe_rand_ready());
+    load(card);
+    as_version(old, PE_RAND_LOGIC_VERSION + 1, PE_RAND_TABLE_VERSION, OLD_FOES);
+    load(old);
+    assert(!pe_rand_ready());
+    load(card);
+    as_version(old, OLD_LOGIC, OLD_TABLE, PE_RAND_FOES_SINCE - 1);   /* only the enemies: the items go on */
+    load(old);
+    assert(pe_rand_ready() && !s_plan_given && strstr(s_toast, "enemies are from another version"));
+
+    /* A layout that lost an item isn't used: this version's run makes it anew, an older one plays vanilla. */
+    load(card);
+    memcpy(old, card, sizeof old);
+    items = s_items;
+    items.item[0] = items.item[0] == 1 ? 2 : 1;
+    assert(pe_save_recovery_patch(old, "pe_randomizer.items", 1, &items, sizeof items) == 0);
+    load(old);
+    assert(pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout));
+    as_version(old, OLD_LOGIC, OLD_TABLE, OLD_FOES);
+    load(old);
+    assert(!pe_rand_ready());
+
+    /* The mod off, another mod's data beside it: the save is made all the same. What doesn't fit is left out,
+     * the run itself never, and this version gives the layout again from the seed. */
+    s_mod_on = 0; s_others_on = 1;
+    load(card);
+    memset(&s_other, 0x5A, sizeof s_other);
+    save(again);
+    assert(has(again, "pe_other.data") && has(again, "pe_randomizer.run") && has(again, "pe_randomizer.foes"));
+    assert(!has(again, "pe_randomizer.items") && !has(again, "pe_randomizer.plan"));
+    s_mod_on = 1;
+    load(again);
+    assert(!s_others_on && pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan, s_forced, sizeof plan));
+    save(again);   /* the other mod's data is still there, and still no refusal */
+    assert(has(again, "pe_other.data") && !has(again, "pe_randomizer.items"));
+
+    /* A game that isn't randomized holds none of it. */
+    s_enabled = 0;
+    new_game(5);
+    save(again);
+    assert(!has(again, "pe_randomizer.run") && !has(again, "pe_randomizer.items") && !has(again, "pe_randomizer.plan"));
+
+    puts("pe_mod_randomizer_save: ok");
+    return 0;
+}
