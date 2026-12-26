@@ -21,6 +21,7 @@ typedef struct {
     uint32_t use;                            /* PE_IMP_WEAPON_GUN or _MELEE: what may stand in for it */
     int length;                              /* her own one's, end to end */
     int reach;                               /* a look that goes further past her fist is drawn smaller, to this */
+    int two_hands;                           /* her moves with it put her left hand along the gun */
 } Pe1WeaponKind;
 
 const Pe1WeaponKind *pe1_weapon_kind(int kind);   /* NULL outside 1 .. PE1_WEAPON_KINDS - 1 */

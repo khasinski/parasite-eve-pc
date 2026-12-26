@@ -268,6 +268,7 @@ int main(void) {
     send(0x4000);LINE("X: Use for guns");send(PE_MENU_CROSS);assert(!strcmp(gun_look,"re2:weapon/handgun") && *melee_look);
     pe_row(1);assert(g_DrawPrimColor==0x808080);                       /* in yellow, then back to the list's colour */
     send(PE_MENU_CROSS);assert(!*gun_look && *melee_look);LINE("X: Use for guns");
+    infos[2].traits=PE_IMP_WEAPON_TWO_HANDED;LINE("X: Use for long guns");infos[2].traits=0;                   /* a rifle */
     infos[2].uses=PE_IMP_WEAPON_GUN|PE_IMP_WEAPON_MELEE;LINE("X: Use for all weapons");                   /* a gunblade */
     send(PE_MENU_CROSS);assert(!strcmp(gun_look,"re2:weapon/handgun") && !strcmp(melee_look,gun_look));LINE("In use   X: Take off");
     infos[2].hands=2;LINE("it comes in a pair");send(PE_MENU_CROSS);assert(*gun_look && *melee_look);infos[2].hands=1;

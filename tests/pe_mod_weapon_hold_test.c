@@ -96,6 +96,8 @@ static void made_up_test(void) {
         {PE_IMP_WEAPON_MELEE, PE_IMP_WEAPON_GRIPPED, 2, 555, PE1_WEAPON_CLUB, "pair"},
         {PE_IMP_WEAPON_GUN, 0, 1, 555, PE1_WEAPON_RIFLE, "grip isn't known"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 0, PE1_WEAPON_RIFLE, "size"},
+        {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED | PE_IMP_WEAPON_TWO_HANDED, 1, 555, PE1_WEAPON_HANDGUN, "two hands"},
+        {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED | PE_IMP_WEAPON_TWO_HANDED, 1, 555, PE1_WEAPON_SPECIAL, "two hands"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 555, 0, "no such kind"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 555, PE1_WEAPON_KINDS, "no such kind"}};
     for (size_t i = 0; i < sizeof k_no / sizeof k_no[0]; i++) {
@@ -327,7 +329,11 @@ static void looks_test(void) {
 
 /* ---- pictures ---- */
 #define CELL 200
-static uint16_t s_table[46];                                                     /* runs 0 .. 45 */
+/* g_PeImageSectorTable's first runs, 0 .. 45 (cdrom/scene_assets.c): 15 / 20 Aya in her jacket, 31-38 her
+ * weapons with the moves for each, 39-44 their textures. */
+static const uint16_t s_table[46] = {
+    0, 71, 72, 87, 121, 126, 131, 153, 156, 157, 180, 197, 200, 203, 220, 237, 254, 271, 288, 316, 340, 368, 396,
+    428, 434, 442, 448, 456, 464, 472, 478, 483, 489, 497, 503, 510, 519, 526, 532, 537, 539, 541, 544, 547, 550, 553};
 static PeBuf run_of(PeImpDisc *d, uint32_t base, int run) {
     char why[200];
     const uint32_t n = s_table[run + 1] - s_table[run];
@@ -405,17 +411,11 @@ static int draw_held(uint8_t *sheet, int width, int cx, int cy, const PeModel *b
 }
 
 static void pictures(const char *disc) {
-    /* g_PeImageSectorTable's first runs (cdrom/scene_assets.c): 15 / 20 Aya in her jacket, 31-38 her
-     * weapons with the moves for each, 39-44 their textures. */
-    static const uint16_t k_table[46] = {
-        0, 71, 72, 87, 121, 126, 131, 153, 156, 157, 180, 197, 200, 203, 220, 237, 254, 271, 288, 316, 340, 368, 396,
-        428, 434, 442, 448, 456, 464, 472, 478, 483, 489, 497, 503, 510, 519, 526, 532, 537, 539, 541, 544, 547, 550, 553};
     char why[200];
     PeImpDisc *d = pe_imp_disc_open(disc, why, sizeof why);
     const int img = d ? pe_imp_disc_find(d, "PE.IMG") : -1;
     CHECK(img >= 0);
     if (img < 0) return;
-    memcpy(s_table, k_table, sizeof s_table);
     const uint32_t base = pe_imp_disc_lba(d, img);
     const PeBuf tex = run_of(d, base, 15), data = run_of(d, base, 20), shared = run_of(d, base, 39);
     const PeRoomBlobs player = {NULL, (uint8_t *)tex.p, (uint8_t *)data.p, 0, tex.n, data.n};
