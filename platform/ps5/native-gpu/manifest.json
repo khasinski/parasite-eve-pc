@@ -3870,7 +3870,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "f3e70839ab0cd987ee13518ad9b7946cd045e087682696f9021e91e45ab262c1"
+      "sha256": "76b7bf8aa06bebeff58cecf7e10f301463a3ba40a1c0765c6e7a5fa8f77a6175"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "3795c338cb3e5e6edcc54ae030f118d6d5a4eb6ec23e12f3591057379dbebb5e"
+      "sha256": "b5b4e39a030d4e02167d82dccd01feee0932d92923e920b64169bcdc30c825f3"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4090,7 +4090,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "b700bbf96d71eb4b8c2132c28da9795aff6b7604f1034c4b3584c75267c9a098"
+      "sha256": "bbc000b21a949e33492ba9d1ccce523b54c3e86eda6ef2ac58da002b9fc646a3"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4106,11 +4106,11 @@
     },
     {
       "path": "mods/host/pe_kit_host.c",
-      "sha256": "6c12b85251dde538ad39436522ee9e85406a1fce0b394ac0d1318294cfbdacfc"
+      "sha256": "b4f96ebc569b6e6aa37f67fb8b97449ad3f4ac0730b6eb64fa750a65588efe94"
     },
     {
       "path": "mods/host/pe_kit_host.h",
-      "sha256": "45fcb078ce8978936fa3ee68f903b0064c2906084a0117884eaf56df99a86734"
+      "sha256": "331ccf22bc640fe172cf2959082a0ddb92412c6da530eaf3939c87eaac53fd22"
     },
     {
       "path": "mods/host/pe_hd_pictures.c",
@@ -5170,7 +5170,7 @@
     },
     {
       "path": "mods/README.md",
-      "sha256": "8ef83d96aeb1dd0ebb472e3aa9cab78f16b4482e5539b0a2d8c21a2adcb09aa6"
+      "sha256": "8cc2734bb4fcf3f16e740ab2ffd52ef263e98fbf01a604092105ea0b421cdb94"
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",
@@ -5586,7 +5586,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_weapon_worn.c",
-      "sha256": "3afe021bb6a235e106f6b39738d86e66b44deb4d4a25256e6f49a4d47ce03338"
+      "sha256": "a352429d3926b428ac66e6d82c9c5dcbf072ff84c1413cf498a79a8c1ce9746a"
     },
     {
       "path": "mods/pe_wardrobe/pe_weapon_list.c",
