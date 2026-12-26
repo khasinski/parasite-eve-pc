@@ -16,6 +16,8 @@
 #include "pe_extension_store.h"
 #include "pe_game.h"
 #include "pe_hd_pictures.h"
+#include "../import/core/pe_imp.h"
+#include "../import/core/pe_imp_enemy.h"
 #include "pe_mod_menu.h"
 #include "pe_model.h"
 #include "pe_model_view.h"
@@ -29,6 +31,7 @@
 #define PE_MENU_KIT "pe.menu"
 #define PE_SDL_KIT "pe.sdl"
 #define PE_HD_KIT "pe.hd"
+#define PE_IMPORT_KIT "pe.import"
 
 /* PE's own drawing (ui/pe_ui.h): pictures drawn on the CPU, shown over the game in its window. */
 typedef struct PeDrawKit {
@@ -116,6 +119,32 @@ typedef struct PeSdlKit {
     uint32_t struct_size;
     int32_t (*dynapi_entry)(uint32_t api_version, void *table, uint32_t table_size);
 } PeSdlKit;
+
+/* The game's single import registry and store (pe_imp.h, pe_imp_enemy.h): lets native plugins
+ * read assets decoded by WASM import add-ons without compiling a second copy of the import library. */
+typedef struct PeImportKit {
+    uint32_t struct_size;
+    int (*add_type)(const PeImpTypeOps *ops);
+    int (*catalog_load)(const char *root, const char *asset_id, uint32_t type, void **obj, char *why, size_t n);
+    int (*catalog_assets)(const char *root, const char *game, PeImpAsset **out);
+    int (*catalog_disc_sources)(const char *root, const char *asset_id, uint32_t type,
+                                PeImpDiscSource *out, int max, char *why, size_t n);
+    void (*catalog_release)(void);
+    int (*catalog_model)(const char *root, const char *asset_id, PeImpModel *m, char *why, size_t n);
+    int (*catalog_animation)(const char *root, const char *asset_id, PeImpAnimation *a, char *why, size_t n);
+    int (*catalog_sound)(const char *root, const char *asset_id, PeImpSound **sound, char *why, size_t n);
+    int (*catalog_song)(const char *root, const char *asset_id, PeImpSong **song, char *why, size_t n);
+    int (*catalog_imageset)(const char *root, const char *asset_id, PeImpImageSet **set, char *why, size_t n);
+    void (*model_free)(PeImpModel *m);
+    void (*animation_free)(PeImpAnimation *a);
+    int (*enemy_kind_asset)(const char *game, unsigned kind, char *asset_id, size_t n);
+    PeImpEnemyBody (*enemy_body)(const char *asset_id);
+    const PeImpEnemyStart *(*enemy_starts)(const char *asset_id);
+    PeImpEnemyMoveHints (*enemy_move_hints)(const char *asset_id);
+    const PeImpEnemyCues *(*enemy_cues)(const char *asset_id);
+    int (*enemy_strength)(const char *asset_id, int *life, int *power);
+    int (*enemy_next_form)(const char *asset_id, char *out, size_t size);
+} PeImportKit;
 
 void pe_kit_host_publish(void);
 
