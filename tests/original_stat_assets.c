@@ -1175,21 +1175,26 @@ int main(int argc, char **argv)
         CHECK(used!=disc_exp);
         for(int exp=0;exp<=1100000;++exp) CHECK(Aya_StatBinarySearch(exp,used)==Aya_StatBinarySearch(exp,disc_exp));
         CHECK(Aya_StatBinarySearch(995158,used)==98 && Aya_StatBinarySearch(999999,used)==98);
-        /* Full HP under an "HP max up" armor survives a load made right after the start (#432). */
-        AyaSaveState saved_aya=g_AyaSaveState;ItemDataRecord saved_armor=g_InventoryRuntime.equipment[0];
-        void *saved_player=(void *)g_PlayerEntity;
+        /* Full HP under an "HP max up" armor survives the first room load after the start (#432). */
+        AyaSaveState saved_aya=g_AyaSaveState;InventoryRuntime saved_inventory=g_InventoryRuntime;
+        AyaBattleState saved_battle=g_AyaBattleState,*battle=NULL;void *saved_player=(void *)g_PlayerEntity;
         static Combatant core;static BattleEntity body;
         memset(&core,0,sizeof(core));memset(&body,0,sizeof(body));body.core=&core;
         ItemDataRecord *armor=&g_InventoryRuntime.equipment[0];memset(armor,0,sizeof(*armor));
         armor->tailCount=1;armor->tailData[0]=11;
-        g_AyaSaveState.equipped_armor_slot=0;g_AyaSaveState.inventory_items[0]=256;
-        g_AyaSaveState.stats.levels[0]=2000;g_PlayerEntity=NULL;
-        BattleCmd_LoadWeaponModifiers();
-        int full=g_AyaSaveState.max_hp;g_AyaSaveState.current_hp=full;
-        g_PlayerEntity=(void *)&body;Inv_RecalcSlotStats();
-        CHECK(full>0 && g_AyaSaveState.current_hp==full && g_AyaSaveState.max_hp==full);
-        g_PlayerEntity=saved_player;g_AyaSaveState=saved_aya;g_InventoryRuntime.equipment[0]=saved_armor;
-        BattleCmd_LoadWeaponModifiers();
+        g_InventoryRuntime.equipment[1]=*Item_LookupBaseData(0x7F);   /* any weapon: the game always has one equipped */
+        g_AyaSaveState.inventory_slot_count=10;g_AyaSaveState.equipped_armor_slot=0;g_AyaSaveState.equipped_weapon_slot=1;
+        g_InventoryRuntime.tracked[0]=1;g_InventoryRuntime.tracked[1]=0;
+        g_AyaSaveState.inventory_items[0]=256;g_AyaSaveState.inventory_items[1]=257;g_AyaSaveState.stats.levels[0]=2000;
+        g_PlayerEntity=NULL;
+        for(int i=0;i<7;++i) g_StatScaleBase[i]=0;                  /* as the program starts */
+        Inv_RecalcSlotStats();int plain=g_AyaSaveState.max_hp,full=plain*23/20;
+        g_AyaSaveState.max_hp=g_AyaSaveState.current_hp=full;       /* as the save has it */
+        g_PlayerEntity=(void *)&body;
+        Battle_InitEquipLists(&battle);
+        CHECK(full>plain && g_AyaSaveState.max_hp==full && g_AyaSaveState.current_hp==full);
+        g_PlayerEntity=saved_player;g_AyaSaveState=saved_aya;g_InventoryRuntime=saved_inventory;
+        g_AyaBattleState=saved_battle;BattleCmd_LoadWeaponModifiers();
         CHECK(!Resident_LoadGameplayTables(sizeof(g_ResidentDataPack)+1));   /* refused: the pack is read directly again */
         CHECK(Aya_GetLevelExpTable()==disc_exp);
     }

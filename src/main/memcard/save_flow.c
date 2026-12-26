@@ -1339,9 +1339,6 @@ void Save_LoadCardFileIntoRuntime(void) {
             memcpy(&g_SaveRuntimeState, &g_MemCardSaveStateBuffer, sizeof(g_SaveRuntimeState));
             g_SaveIoCursor += 4;
             Save_RestoreHeader();
-            /* The room load caps Aya's HP at a maximum that counts the armor's HP bonus: after a fresh
-             * start that bonus isn't known yet, and full HP would come back lower (#432). */
-            BattleCmd_LoadWeaponModifiers();
             g_MemCardLoadSucceeded = 1;
             PE_HOOK(PE_HOOK_SAVE_READ, g_MemCardFileBuffer);
             Menu_DestroyMemCardProgressWidget();

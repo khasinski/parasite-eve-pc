@@ -67,7 +67,6 @@ static int pe_checkpoint_commit(int transfer) {
     memcpy(&g_SaveRuntimeState, &g_MemCardSaveStateBuffer, sizeof g_SaveRuntimeState);
     g_SaveIoCursor += 4;
     Save_RestoreHeader();
-    BattleCmd_LoadWeaponModifiers();   /* the saved armor's HP bonus, before the room load caps her HP (#432) */
     PE_HOOK(PE_HOOK_SAVE_READ, g_MemCardFileBuffer);
     if (!transfer) return 0;
     /* Into the saved room, the way a field script changes rooms. The frame loop only ends for a

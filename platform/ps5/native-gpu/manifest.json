@@ -3946,7 +3946,7 @@
     },
     {
       "path": "mods/host/pe_checkpoint_game.c",
-      "sha256": "ca9938f11737581d3a6e2814d092ae0803c8d29b6e1824b128a4fef9f1bc5825"
+      "sha256": "9c7ba96c28fee00923c34eb71e820683ea21bfc10b496e750397dd44610b1b35"
     },
     {
       "path": "mods/host/pe_checkpoint_game.h",
@@ -4698,7 +4698,7 @@
     },
     {
       "path": "src/main/memcard/save_flow.c",
-      "sha256": "03faf20c85a24271bbc2800076afed824ae4120e527c57742216ff0ef7a1b4c2"
+      "sha256": "b124aa256b6ad364ab509c9c79909bcdbc06535f29699ae9266ee6879b128265"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_build.h",
@@ -4938,7 +4938,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "e56d7b42446b73f74f6a7759f297ffeabf23e6d93e20d5410d272d04359e5926"
+      "sha256": "aae49c4cb1453f4eee49f2cc9d65f46832ada2f11ba9bbb26b002ede5671a591"
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
