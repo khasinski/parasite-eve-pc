@@ -491,6 +491,12 @@ void Entity_UpdateAndRender(BattleEntity *actor)
     radius = actor->renderObject.hit_cylinder.radius;
     face = actor->collisionFace;
     actor->collisionFaceMirror = face;
+    /* Put down off the walkable mesh (Entity_FindFloor found no triangle): it
+     * stays there. Retail reads its triangle from address 0. */
+    if (!face) {
+        Entity_RevertMove(actor);
+        return;
+    }
     g_CollisionRadius = radius;
     g_CollisionRadius = radius * actor->moveSpeed / 4096;
 

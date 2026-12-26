@@ -166,6 +166,13 @@ void pe_rand_model_register(void);
 int pe_rand_ai_force(unsigned room, unsigned entity, unsigned from_room, unsigned from_entity);
 void pe_rand_ai_clear(void);
 int pe_rand_ai_apply(int room);
+/* The pictures of moved foes' attack effects (pe_rand_fx.c), for the room just loaded; pe_rand_ai_apply calls these. */
+void pe_rand_fx_clear(void);
+int pe_rand_fx_has(const uint8_t *room, unsigned type);    /* a room's file has the picture of effect slot `type` */
+void pe_rand_fx_own(const uint8_t *room, unsigned type);   /* a script of this room still uses it: it stays */
+int pe_rand_fx_take(const uint8_t *from, unsigned type);   /* bring it along; 0: no place left, or not a half page */
+unsigned pe_rand_fx_missing(void);                         /* pictures not brought along at this load (tests) */
+void pe_rand_fx_register(void);
 /* The N vars (bit n) kept at 0 while no actor of the room's moved type `entity` is alive. */
 uint64_t pe_rand_ai_stale(unsigned entity);
 void pe_rand_ai_register(void);
@@ -174,40 +181,44 @@ void pe_rand_ai_register(void);
  * tools/enemyai.py --table, in room order). A foe is an enemy actor whose script and model can move: placed in
  * the enemy VRAM blocks, and no story write of its own. Its VRAM place: first block, block count, whether another
  * bank slot shares its blocks, and its room's first free block and palette row (from 450), as
- * pe_rand_model_apply works them out. */
+ * pe_rand_model_apply works them out. Block -1: its picture sits outside the enemy blocks, so its slot takes
+ * foes (in free blocks: shared is set) and it goes nowhere. boss: a real boss, not only one with the bestiary's
+ * boss mark. since: the PE_RAND_FOES_VERSION that added it. picture: the attack effect picture its script needs
+ * (pe_rand_fx.c), 0 none; pictures: those its room keeps whatever moves (one that fills both places is there twice).
+ * A room has places for two. */
 typedef struct PeRandFoe {
     uint16_t room;
     uint8_t entity, boss;
     int8_t block;
-    uint8_t blocks, shared, end, rows_end;
+    uint8_t blocks, shared, end, rows_end, since, picture, pictures[2];
     const char *name, *place;
 } PeRandFoe;
 
 /* out[i]: the foe whose script and model foe i's slot takes (i: it stays). Each slot takes a random foe its
- * ok row allows (ok: count rows of words = (count + 31) / 32 words; bosses and the rest mix, and with
- * PE_RAND_MOVE_BOSSES 0 boss slots stay and boss foes go nowhere) and whose model
- * fits in the room's VRAM after the swaps before it in the room (pe_rand_model_apply's rule, in table order);
- * else it stays. Same seed, same plan on every machine. Returns how many slots moved. */
-unsigned pe_rand_foes_generate(const PeRandFoe *foes, const uint32_t *ok, unsigned count, uint32_t seed, uint16_t *out);
+ * ok row allows (ok: count rows of words = (count + 31) / 32 words; boss slots stay and boss foes go nowhere)
+ * and whose model fits in the room's VRAM after the swaps before it in the room (pe_rand_model_apply's rule, in
+ * table order) and, from version 7 on, whose attack picture finds a place there; else it stays. Same seed, same plan on every machine. Returns how many slots moved.
+ * version: the PE_RAND_FOES_VERSION the run was started with: only its foes move, by its rules (6 moved bosses). */
+unsigned pe_rand_foes_generate(const PeRandFoe *foes, const uint32_t *ok, unsigned count, uint32_t seed, unsigned version,
+                               uint16_t *out);
 /* Raise PE_RAND_FOES_VERSION whenever the same seed would give a different plan (the generator or pe_rand_foes.h).
  * A save keeps the version it was made with and the plan itself (the "pe_randomizer.plan" record). */
 #ifndef PE_RAND_FOES_VERSION
-#define PE_RAND_FOES_VERSION 6
+#define PE_RAND_FOES_VERSION 7
 #endif
-/* The oldest version whose foe numbers still mean the same enemies (a saved plan is a list by foe number).
- * Raise it to the new version when a foe is added, dropped or moved in pe_rand_foes.h: older runs' enemies
- * then play vanilla, with a message. */
+/* The oldest version whose runs keep their enemies. A saved plan is a list by the foe numbers of the version that
+ * made it: the foes of today's table with `since` up to it, in order. Foes may be added (with a new version as
+ * their `since`); raise this to the new version when one is dropped or moved: older runs' enemies then play
+ * vanilla, with a message. */
 #define PE_RAND_FOES_SINCE 6
-/* 1: bosses join the pool: a boss slot may take any foe its ok row allows, and a boss any slot (a Rat for the
- * Alligator). Bosses whose room's own script runs the fight have no ok pairs and stay. 0: only non-boss foes
- * move (version 3's plans). The bestiary's boss mark also covers every Museum and Chrysler creature. */
-#define PE_RAND_MOVE_BOSSES 1
+/* The foes of a version's table, by its numbers, as today's. Returns how many. */
+unsigned pe_rand_foes_of(const PeRandFoe *foes, unsigned count, unsigned version, uint16_t *out);
 
 /* A plan from a save, made by any version: a slot whose foe today's table no longer allows there goes back to
- * its own; the rest stay as they were. Returns how many slots are moved. */
+ * its own; the rest stay as they were (bosses that version moved too). Returns how many slots are moved. */
 unsigned pe_rand_foes_keep(const PeRandFoe *foes, const uint32_t *ok, unsigned count, uint16_t *plan);
 
-/* The checks every plan passes (also used by the tests). 0 = fine, else a reason. */
+/* The checks every plan of this version passes (also used by the tests). 0 = fine, else a reason. */
 const char *pe_rand_foes_check(const PeRandFoe *foes, const uint32_t *ok, unsigned count, const uint16_t *plan);
 
 #endif

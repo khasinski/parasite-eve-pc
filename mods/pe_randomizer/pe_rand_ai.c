@@ -50,6 +50,7 @@
 #include "pe1/scene_room.h"
 #include "pe1/field_actor.h"
 #include "pe1/script_node.h"
+#include "pe1/field_collision.h"
 #include "pe_randomizer.h"
 
 #define MOD_ID "pe_randomizer"
@@ -279,9 +280,10 @@ static void pe_add_step(uint32_t *step, uint32_t at, void *user) {
     ++a->found;
 }
 
-/* What the parts E's own block spawns (op 8, another type with a block here: the Bear's) add to var n. A foe that
- * takes the slot spawns none of them. */
-typedef struct PeParts { const uint8_t *tasks; uint32_t bytes, code_end; unsigned self, n; int spawner; uint32_t sum; } PeParts;
+/* What the part E's own block spawns (one op 8, another type with a block here: the Bear's) adds to var n. A foe that
+ * takes the slot spawns none. Several op 8s are the young a Spawn has later in the fight, after its opening is
+ * worked out: they don't count (`spawns`). */
+typedef struct PeParts { const uint8_t *tasks; uint32_t bytes, code_end; unsigned self, n; int spawner; uint32_t sum; unsigned spawns; } PeParts;
 static void pe_parts_step(uint32_t *step, uint32_t at, void *user) {
     PeParts *p = user;
     uint32_t start;
@@ -290,21 +292,21 @@ static void pe_parts_step(uint32_t *step, uint32_t at, void *user) {
         !pe_entry(p->tasks, p->bytes, step[2], &start)) return;
     PeAdd add = {p->n, 0, 0, 0, p->code_end};
     pe_walk(p->tasks, start, p->code_end, pe_add_step, &add);
-    if (add.found) p->sum += add.k;
+    if (add.found) { p->sum += add.k; ++p->spawns; }
 }
 
 /* The copy adds E's own number (its block adds it to own_n, and so do the parts it spawns) where it adds to var n;
  * 0 if either adds none. */
 static int pe_add_own(uint8_t *copy, uint32_t copy_end, unsigned n, const uint8_t *mine, uint32_t bytes, uint32_t own_at,
                       uint32_t own_end, unsigned self, int spawner, unsigned own_n, uint32_t *was, uint32_t *now) {
-    PeParts parts = {mine, bytes, own_end, self, own_n, spawner, 0};
+    PeParts parts = {mine, bytes, own_end, self, own_n, spawner, 0, 0};
     PeAdd own = {own_n, 0, 0, 0, own_end}, theirs = {n, 0, 0, 0, copy_end};
     pe_walk(mine, own_at, own_end, pe_add_step, &own);
     pe_walk(copy, 0, copy_end, pe_add_step, &theirs);
     if (!own.found || !theirs.found) return 0;
     pe_walk(mine, own_at, own_end, pe_parts_step, &parts);
     *was = theirs.k;
-    *now = theirs.k = own.k + parts.sum;
+    *now = theirs.k = own.k + (parts.spawns == 1 ? parts.sum : 0);
     theirs.set = 1;
     pe_walk(copy, 0, copy_end, pe_add_step, &theirs);
     return 1;
@@ -369,13 +371,28 @@ static void pe_op8_step(uint32_t *step, uint32_t at, void *user) {
                (op == 17 && pe_entity_arg(step) == 1 && step[2] == 2500 && step[3] == s->type)) ++s->by17;
 }
 
+/* Entrances. The snakes of Central Park's first pit (M059) come out of its walls and the Precinct's M114 Dogmen, hidden
+ * till then, from its ceiling: spots of that room by sub id, in blocks after an op 5 on a constant 1 (`skip`: where it
+ * goes on 0). The other rooms' snakes have a 0 there and their Dogmen no such blocks: they start where they are put. A
+ * moved one does too (a snake with a sub id without a spot went to 0,0 and never came back up, a Dogman landed behind
+ * the room's walls). */
+static const struct { uint16_t room, entity; uint32_t skip[3]; } s_entrance[] = {
+    {59, 5, {0x2E8, 0x64A}}, {59, 6, {0x2E8, 0x5B2}}, {114, 6, {0x44, 0x2BA, 0x574}}};
+static void pe_entrance_step(uint32_t *step, uint32_t at, void *user) {
+    const uint32_t *skip = user;
+    (void)at;
+    if ((step[0] & 0x1FFF) == 5 && ((step[0] >> 13) & 15) == 2 && !pe_mode(step, 0) && !pe_mode(step, 1) && step[2] == 1 &&
+        (step[3] == skip[0] || step[3] == skip[1] || (skip[2] && step[3] == skip[2]))) step[2] = 0;
+}
+
 /* Places. A foe's script is written for its own room: polygons in its block's data (op 226: x, z, vertex count,
  * offset: the floor it may stand on, sectors of it, an inner ring), points it goes to (two op 10 `A = constant` in
  * a row into a pair of A vars some step takes as x and z; constant operands of op 11 selectors 0 and 1, of op 107
  * commands 17 and 22 and of op 119's quad; a moved point's number again in an op 9 sum) and its floor's height
  * (the y of op 107 command 17, the target of a hop or a flight, and of op 11). All of it lies on the floor polygon
  * the room's scripts give its battles (op 227). In a copy, what lies in the source floor's box goes into a box
- * inside this room's floor, each axis by its own scale, so a polygon stays around its points; the height becomes
+ * inside this room's floor, each axis by its own scale, so a polygon stays around its points (one that is the whole
+ * floor becomes this room's floor itself, a quad around it goes around this one); the height becomes
  * this room's (where the slot's spawner puts the foe), or -1 (command 17: the height the actor is at) when the
  * spawner uses more than one. Polygons and points off the source floor (other rooms' that the scripts carry
  * along) and points within 16 units of 0,0 (vars set to 0) stay. */
@@ -478,11 +495,11 @@ static int pe_height(const uint8_t *tasks, uint32_t bytes, int spawner, unsigned
 }
 
 typedef struct PeGeo {
-    PeBox from, to;                 /* the source room's floor's box; the box inside this room's floor */
+    PeBox from, to, all;            /* the source room's floor's box; the box inside this room's floor, and around it */
     int32_t y_from, y_to;           /* the floor's height there and here */
     int y_known, y_to_known;
     uint8_t *copy, *done;           /* done: the vertices moved, by address / 2 */
-    uint32_t bytes;
+    uint32_t bytes, floor, floor_n; /* this room's floor behind the copy: its address (0: none) and vertices */
     uint16_t pair[PE_RAND_PLACE_PAIRS];   /* A vars a step takes as x and z */
     int32_t xs[PE_RAND_PLACES], zs[PE_RAND_PLACES];   /* the constant points moved, as they were */
     unsigned pairs, places;
@@ -543,6 +560,17 @@ static void pe_geo_pair_step(uint32_t *step, uint32_t at, void *user) {
     if (g->pairs < PE_RAND_PLACE_PAIRS) g->pair[g->pairs++] = pair;
 }
 
+/* A polygon as wide and deep as the source floor (7/8 or more of it both ways) is that floor. */
+static int pe_geo_whole(const PeGeo *g, const uint8_t *v, unsigned n) {
+    PeBox b;
+    pe_poly_box(v, n, &b);
+    if (b.x0 < g->from.x0) b.x0 = g->from.x0;
+    if (b.x1 > g->from.x1) b.x1 = g->from.x1;
+    if (b.z0 < g->from.z0) b.z0 = g->from.z0;
+    if (b.z1 > g->from.z1) b.z1 = g->from.z1;
+    return (b.x1 - b.x0) * 8ll >= (g->from.x1 - g->from.x0) * 7ll && (b.z1 - b.z0) * 8ll >= (g->from.z1 - g->from.z0) * 7ll;
+}
+
 static void pe_geo_step(uint32_t *step, uint32_t at, void *user) {
     PeGeo *g = user;
     const uint32_t op = step[0] & 0x1FFF, count = (step[0] >> 13) & 15;
@@ -561,6 +589,14 @@ static void pe_geo_step(uint32_t *step, uint32_t at, void *user) {
             zero += (unsigned)pe_geo_small(x, z);
         }
         if (on < n || zero == n) return;
+        /* The whole floor there is the whole floor here, not the box in it: a foe that looks for a spot near itself
+         * (a snake coming up, a spider's next step, tried again and again within one frame) may stand outside that. */
+        if (g->floor && !g->done[data / 2] && pe_geo_whole(g, g->copy + data, n)) {
+            step[4] = g->floor_n;
+            step[5] = g->floor / 2;
+            ++g->polygons;
+            return;
+        }
         for (unsigned i = 0; i < n; ++i) {
             int32_t x, z;
             if (g->done[(data + 8 * i) / 2]) continue;
@@ -588,10 +624,13 @@ static void pe_geo_step(uint32_t *step, uint32_t at, void *user) {
             memcpy(quad + 8 * i + 4, &step[3 + 2 * i], 4);
         }
         if (zero == 4 || (!on && !pe_in_poly(quad, 4, (g->from.x0 + g->from.x1) / 2, (g->from.z0 + g->from.z1) / 2))) return;
+        const PeBox box = g->to;
+        if (pe_geo_whole(g, quad, 4)) g->to = g->all;
         for (unsigned i = 0; i < 4; ++i) {
             step[2 + 2 * i] = (uint32_t)pe_geo_x(g, (int32_t)step[2 + 2 * i]);
             step[3 + 2 * i] = (uint32_t)pe_geo_z(g, (int32_t)step[3 + 2 * i]);
         }
+        g->to = box;
         ++g->polygons;
     } else if (op == 11 && count >= 4 && !pe_mode(step, 0) && step[2] <= 1) pe_geo_point(g, step, 1, 2, 3, 0);
     else if (op == 107 && count >= 5 && !pe_mode(step, 1) && step[3] == 17) pe_geo_point(g, step, 2, 3, 4, 1);
@@ -646,6 +685,9 @@ int pe_rand_ai_force(unsigned room, unsigned entity, unsigned from_room, unsigne
 
 void pe_rand_ai_clear(void) { s_map_count = 0; }
 
+static uint8_t s_floor[8 * PE_RAND_POLY_MAX];   /* the battle floor of a room with moved foes; s_floor_n 0: none */
+static unsigned s_floor_n;
+
 /* A new load: the copies go (the last room's actors are gone), and each slot installed for them that this
  * room doesn't install is set back. */
 static void pe_rand_ai_release(const uint8_t *assets) {
@@ -656,6 +698,39 @@ static void pe_rand_ai_release(const uint8_t *assets) {
         if (SceneRoom_ScriptSlot(s_slot[i].slot) == s_slot[i].now && !pe_room_has_slot(assets, s_slot[i].slot))
             SceneRoom_SetScriptSlot(s_slot[i].slot, s_slot[i].was);
     s_slot_count = 0;
+    s_floor_n = 0;
+    pe_rand_fx_clear();
+}
+
+/* The effect programs a script starts (op 106, a constant slot). */
+typedef struct PeEffects { uint8_t slot[256]; } PeEffects;
+static void pe_effect_step(uint32_t *step, uint32_t at, void *user) {
+    (void)at;
+    if ((step[0] & 0x1FFF) == 106 && (step[0] >> 13 & 15) && !pe_mode(step, 0) && step[2] < 256) ((PeEffects *)user)->slot[step[2]] = 1;
+}
+
+/* The attack pictures of the room after its swaps (pe_rand_fx.c): those its own scripts still use, then the moved ones'. */
+static void pe_rand_ai_pictures(int room, const uint8_t *assets) {
+    uint32_t bytes, start;
+    PeEffects fx = {{0}};
+    const uint8_t *mine = pe_tasks(assets, &bytes);
+    for (unsigned e = 0; e < pe_word(mine, 4); ++e)
+        if ((e >= PE_RAND_TYPES || !s_copy[e]) && pe_entry(mine, bytes, e, &start)) pe_walk(mine, start, pe_word(mine, 0), pe_effect_step, &fx);
+    for (unsigned t = 0; t < 256; ++t) if (fx.slot[t]) pe_rand_fx_own(assets, t);
+    for (unsigned m = 0; m < s_map_count; ++m) {
+        const PeRandAiMap *map = &s_map[m];
+        PeRoomBlobs src;
+        PeEffects theirs = {{0}};
+        if (map->room != room || !s_copy[map->entity] || !pe_disc_room(map->from_room, &src)) continue;
+        const uint8_t *tasks = pe_tasks(src.data, &bytes);
+        if (pe_entry(tasks, bytes, map->from_entity, &start)) pe_walk(tasks, start, pe_word(tasks, 0), pe_effect_step, &theirs);
+        for (unsigned t = 0; t < 256; ++t) {
+            if (!theirs.slot[t] || (fx.slot[t] && pe_rand_fx_has(assets, t)) || !pe_rand_fx_has(src.data, t)) continue;
+            pe_log("rand_ai", "map=%d e%u: attack picture %#x of M%03u %s", room, map->entity, t, map->from_room,
+                   pe_rand_fx_take(src.data, t) ? "brought along" : "has no room here");
+        }
+        pe_disc_room_free(&src);
+    }
 }
 
 int pe_rand_ai_apply(int room) {
@@ -685,7 +760,8 @@ int pe_rand_ai_apply(int room) {
             continue;
         }
         task_bytes = from_bytes - start;
-        uint8_t *copy = malloc(task_bytes);
+        const uint32_t floor_at = (task_bytes + 7) & ~7u;
+        uint8_t *copy = calloc(floor_at + 8 * PE_RAND_POLY_MAX, 1);   /* this room's floor goes behind it */
         if (!copy) { pe_disc_room_free(&src); continue; }
         memcpy(copy, theirs + start, task_bytes);
         PePatch patch = {map->from_entity, map->entity, spawner, to_spawner, 0, {0}, 0};
@@ -736,6 +812,12 @@ int pe_rand_ai_apply(int room) {
             ++moved;
         }
         pe_walk(copy, 0, pe_word(theirs, 0) - start, pe_patch_step, &patch);
+        for (unsigned i = 0; i < sizeof s_entrance / sizeof *s_entrance; ++i) {
+            uint32_t skip[3];
+            memcpy(skip, s_entrance[i].skip, sizeof skip);
+            if (s_entrance[i].room == map->from_room && s_entrance[i].entity == map->from_entity && map->from_room != room)
+                pe_walk(copy, 0, pe_word(theirs, 0) - start, pe_entrance_step, skip);
+        }
         /* places: the source room's floor onto this room's */
         PeGeo geo;
         unsigned from_n = 0, to_n = 0, placed = 0;
@@ -746,7 +828,13 @@ int pe_rand_ai_apply(int room) {
             geo.done = calloc(task_bytes / 2 + 1, 1);
             /* the same floor (Chrysler floors share theirs): every point stays, only the height goes by this room */
             const int same = from_floor && to_floor && from_n == to_n && !memcmp(from_floor, to_floor, 8 * from_n);
-            if (same) geo.to = geo.from;
+            if (same) geo.to = geo.all = geo.from;
+            else if (to_floor) {
+                memcpy(copy + floor_at, to_floor, 8 * to_n);
+                pe_poly_box(to_floor, to_n, &geo.all);
+                geo.floor = floor_at;
+                geo.floor_n = to_n;
+            }
             if (from_floor && to_floor && geo.done && geo.from.x1 > geo.from.x0 && geo.from.z1 > geo.from.z0 &&
                 (same || pe_inner_box(to_floor, to_n, &geo.to))) {
                 geo.copy = copy;
@@ -839,15 +927,25 @@ int pe_rand_ai_apply(int room) {
         pe_disc_room_free(&src);
         ++done;
     }
+    if (done) {
+        uint32_t bytes;
+        unsigned n = 0;
+        const uint8_t *mine = pe_tasks(assets, &bytes), *floor = pe_floor(mine, bytes, &n);
+        if (floor) memcpy(s_floor, floor, 8 * n);
+        s_floor_n = floor ? n : 0;
+        pe_rand_ai_pictures(room, assets);
+    }
     return (int)done;
 }
 
 uint64_t pe_rand_ai_stale(unsigned entity) { return entity < PE_RAND_TYPES ? s_stale[entity] : 0; }
 
 /* Each frame: a moved type's left-over working vars back to 0 while none of its actors is alive. */
+static unsigned s_frame;
 static int pe_rand_ai_frame(void *ctx, void *user) {
     (void)ctx;
     (void)user;
+    ++s_frame;
     if (!s_copy_count) return 0;
     unsigned alive = 0;
     for (FieldActor *a = g_FieldActorListHead; a; a = a->next)
@@ -877,8 +975,106 @@ static int pe_rand_ai_rows(void *ctx, void *user) {
     return 0;
 }
 
+/* A point inside the polygon, near the middle of its box if it can be: 33 x 33 places of the box, then the middles of
+ * its corners' triangles (a strip too thin for the first). */
+static int pe_poly_spot(const uint8_t *v, unsigned n, int32_t *x, int32_t *z) {
+    PeBox b;
+    int best = 1 << 30;
+    pe_poly_box(v, n, &b);
+    for (int i = -16; i <= 16; ++i)
+        for (int k = -16; k <= 16; ++k) {
+            const int32_t px = (b.x0 + b.x1) / 2 + (b.x1 - b.x0) * i / 34, pz = (b.z0 + b.z1) / 2 + (b.z1 - b.z0) * k / 34;
+            if (i * i + k * k < best && pe_in_poly(v, n, px, pz)) { best = i * i + k * k; *x = px; *z = pz; }
+        }
+    for (unsigned i = 0; i < n && best == 1 << 30; ++i) {
+        const unsigned j = (i + 1) % n, k = (i + 2) % n;
+        const int32_t px = (pe_coord(v, 8 * i + 2) + pe_coord(v, 8 * j + 2) + pe_coord(v, 8 * k + 2)) / 3;
+        const int32_t pz = (pe_coord(v, 8 * i + 6) + pe_coord(v, 8 * j + 6) + pe_coord(v, 8 * k + 6)) / 3;
+        if (pe_in_poly(v, n, px, pz)) { best = 0; *x = px; *z = pz; }
+    }
+    return best != 1 << 30;
+}
+
+/* A moved foe that tests the same polygon again and again within one frame never leaves that loop, and the game stands
+ * still: the 400th try is a spot inside. (The Warehouse's Gold Spider looks for one around 0,0 until it has a place to
+ * go to: on its own floor, off most others.) */
+static struct { const void *actor; const unsigned char *step; unsigned frame, tries; } s_spin;
+static int pe_rand_ai_spot(void *ctx, void *user) {
+    PeHookBattleScriptWaypoint *w = ctx;
+    const FieldActor *actor = w->actor;
+    uint32_t step[7];
+    int32_t x, z;
+    (void)user;
+    if (!actor || actor->type_id >= PE_RAND_TYPES || !s_copy[actor->type_id]) return 0;
+    if (s_spin.actor != actor || s_spin.step != w->next_instruction || s_spin.frame != s_frame) {
+        s_spin.actor = actor;
+        s_spin.step = w->next_instruction;
+        s_spin.frame = s_frame;
+        s_spin.tries = 0;
+    }
+    if (++s_spin.tries < 400) return 0;
+    memcpy(step, w->next_instruction - sizeof step, sizeof step);
+    if ((step[0] & 0x1FFF) != 226 || (step[0] >> 13 & 15) != 5 || pe_mode(step, 2) || pe_mode(step, 3) ||
+        step[4] < 3 || step[4] > PE_RAND_POLY_MAX ||
+        !pe_poly_spot(actor->script_base + step[5] * 2, step[4], &x, &z)) return 0;
+    w->x = x * 65536;
+    w->z = z * 65536;
+    if (s_spin.tries == 400) pe_log("rand_ai", "e%u found no spot in its place: put inside it", (unsigned)actor->type_id);
+    return 1;
+}
+
+/* A moved foe off the battle floor by more than PE_STRAY for five seconds of a fight comes back onto it: put down off
+ * the floor by the room (M396's 1819,-814) or gone past its places (M389's Bat in a corridor of the Precinct), out of
+ * Aya's reach for good, the fight never ends. */
+enum { PE_STRAY = 400, PE_STRAY_TICKS = 300, PE_STRAYS = 16 };
+static struct { const FieldActor *actor; unsigned ticks, seen; } s_stray[PE_STRAYS];
+static int pe_stray(int32_t x, int32_t z) {
+    if (pe_in_poly(s_floor, s_floor_n, x, z)) return 0;
+    for (unsigned i = 0, j = s_floor_n - 1; i < s_floor_n; j = i++) {   /* further than PE_STRAY from every side */
+        const double ax = pe_coord(s_floor, 8 * j + 2), az = pe_coord(s_floor, 8 * j + 6);
+        const double bx = pe_coord(s_floor, 8 * i + 2) - ax, bz = pe_coord(s_floor, 8 * i + 6) - az, l = bx * bx + bz * bz;
+        double t = l > 0 ? ((x - ax) * bx + (z - az) * bz) / l : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const double dx = x - ax - t * bx, dz = z - az - t * bz;
+        if (dx * dx + dz * dz <= (double)PE_STRAY * PE_STRAY) return 0;
+    }
+    return 1;
+}
+static int pe_rand_ai_strays(void *ctx, void *user) {
+    static unsigned tick;
+    (void)ctx;
+    (void)user;
+    if (!s_copy_count || !s_floor_n || g_BattleModeState) return 0;
+    ++tick;
+    for (FieldActor *a = g_FieldActorListHead; a; a = a->next) {
+        if (a == g_PlayerEntity || a->type_id >= PE_RAND_TYPES || !s_copy[a->type_id] || !a->state || (a->flags & 0x10) ||
+            !pe_stray(a->pos_x >> 16, a->pos_z >> 16)) continue;
+        unsigned at = 0;
+        for (unsigned i = 0; i < PE_STRAYS; ++i) {
+            if (s_stray[i].actor == a) { at = i; break; }
+            if (s_stray[i].seen < s_stray[at].seen) at = i;
+        }
+        if (s_stray[at].actor != a || s_stray[at].seen + 1 != tick) { s_stray[at].actor = a; s_stray[at].ticks = 0; }
+        s_stray[at].seen = tick;
+        if (++s_stray[at].ticks < PE_STRAY_TICKS) continue;
+        s_stray[at].ticks = 0;
+        int32_t x, z;
+        if (!pe_poly_spot(s_floor, s_floor_n, &x, &z)) continue;
+        pe_log("rand_ai", "map=%d e%u#%u strayed to %d,%d: back on the floor at %d,%d", pe_room_number(), (unsigned)a->type_id,
+               (unsigned)a->sub_id, (int)(a->pos_x >> 16), (int)(a->pos_z >> 16), (int)x, (int)z);
+        a->pos_x = a->base_x = x * 65536;
+        a->pos_z = a->base_z = z * 65536;
+        Entity_FindFloor((struct BattleEntity *)a);
+        a->base_y = a->pos_y;
+    }
+    return 0;
+}
+
 void pe_rand_ai_register(void) {
+    pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_rand_ai_strays, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_BATTLE_SCRIPT_WAYPOINT, pe_rand_ai_spot, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_PLAYER_ROWS, pe_rand_ai_rows, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME, pe_rand_ai_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_rand_ai_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_rand_fx_register();
 }

@@ -94,6 +94,23 @@ def room_slots(disc, m, table):
     return out
 
 
+def room_pictures(disc, m):
+    """{type: places} the attack effect pictures in the room's file (pe_rand_fx.c), {} without a disc or room."""
+    if not disc: return {}
+    import dis as D
+    b = D.room(disc, m)
+    if not b: return {}
+    w = struct.unpack_from("<I", b, struct.unpack_from("<I", b, 4)[0] + 8)[0]
+    at, n = w & 0x3FFFFF, w >> 22
+    out = {}
+    for k in range(n):
+        _, off, key = struct.unpack_from("<III", b, at + 12 * k)
+        if not 0x73DECD80 <= key < 0x73DECE80: continue
+        kind, src, rect = struct.unpack_from("<III", b, off & 0xFFFFFF)
+        if rect >> 10 & 0x7FF == 832: out[kind >> 24] = 2 if (src >> 24 or 256) > 96 else 1
+    return out
+
+
 def census(path):
     """[(room, entity, place, creature, kind)] from enemies.txt."""
     out = []
@@ -193,12 +210,39 @@ def models(path):
     return out
 
 
+# V flags only the enemies that set them read (every V operand of every room's steps, and the C code): V0x61 bits 4-7,
+# "one of these has been met" (Slimes 4, Spawn 5, Blackbirds 6 and 7: what they do first), and V0x2a bit 7, which each
+# Museum Dinosaur turns over. A swap may drop or repeat them. Not so V0xb bit 7 (the Gold Spider came: M263's
+# spawner reads it): that foe stays home.
+OWN_FLAGS = {"V0x61|0x10", "V0x61|0x20", "V0x61|0x40", "V0x61|0x80", "V0x2a|0x80"}
+
+
 def story_writers(path):
     out = set()
     for line in open(path):
-        m = re.match(r"M(\d+) \+\w+ e(\d+) sets V", line)
-        if m: out.add((int(m[1]), int(m[2])))
+        m = re.match(r"M(\d+) \+\w+ e(\d+) sets (V\S+)", line)
+        if m and m[3] not in OWN_FLAGS: out.add((int(m[1]), int(m[2])))
     return out
+
+
+# The bestiary's boss mark covers every Museum and Chrysler creature and the Hospital's random fights: these are no bosses.
+NOT_BOSSES = {"Lizard", "Armadillo", "Pterodactyl", "Bat", "Dinosaur", "Monster Box", "Spawn", "Giant Slime"}
+
+
+def boss(who):
+    return "*" in who and not {w.strip(" *") for w in who.split(",")} <= NOT_BOSSES
+
+
+def table_since(path):
+    """{(room, entity): since} of the table there is, so that a foe keeps the version that added it."""
+    if not os.path.exists(path): return {}
+    rows = re.findall(r"^\s*\{ (\d+), (\d+), (?:-?\d+, ){6}(\d+), \"", open(path).read(), re.M)
+    return {(int(r), int(e)): int(s) for r, e, s in rows}
+
+
+def foes_version():
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pe_randomizer.h")).read()
+    return int(re.search(r"#define PE_RAND_FOES_VERSION (\d+)", text)[1])
 
 
 def deny_list(path):
@@ -270,16 +314,19 @@ def room_bound(rows, slots):
     return out
 
 
-def write_table(pool, model, writers, path, deny=frozenset(), heads=None, bound=frozenset(), helps=None):
+def write_table(pool, model, writers, path, deny=frozenset(), heads=None, bound=frozenset(), helps=None, pictures=None):
     """pe_rand_foes.h; returns the foe count. heads: addressed(rows), slots that take no foe; bound: room_bound(),
-    foes that go to no other slot; helps: helped(), foes that neither move nor give up their slot."""
+    foes that go to no other slot; helps: helped(), foes that neither move nor give up their slot; pictures:
+    {room: room_pictures()}."""
+    pictures = pictures or {}
     heads = heads or {}
     helps = helps or {}
-    foes = []
+    foes, was, now = [], table_since(path), foes_version()
     for r in pool:
         slots = model.get(r["room"], {})
-        if (r["room"], r["entity"]) in writers or slots.get(r["entity"], (-1,))[0] < 0: continue
+        if (r["room"], r["entity"]) in writers or r["entity"] not in slots: continue
         block, count, _, mem = slots[r["entity"]]
+        if not count: continue   # a part with no picture of its own
         users = [0] * 8
         end = rows_end = 0
         for b, n, row, _ in slots.values():
@@ -287,9 +334,20 @@ def write_table(pool, model, writers, path, deny=frozenset(), heads=None, bound=
             if b < 0: continue
             end = max(end, b + n)
             for k in range(b, min(b + n, 8)): users[k] += 1
-        shared = any(users[k] > 1 for k in range(block, min(block + count, 8)))
-        foes.append(dict(r=r, boss="*" in r["who"], block=block, count=count, shared=shared, end=end, rows_end=rows_end,
+        shared = block < 0 or any(users[k] > 1 for k in range(block, min(block + count, 8)))
+        foes.append(dict(r=r, boss=boss(r["who"]), since=was.get((r["room"], r["entity"]), now), block=block, count=count, shared=shared, end=end, rows_end=rows_end,
                          mem=mem))
+    for f in foes:
+        here = pictures.get(f["r"]["room"], {})
+        mine = set() if f["boss"] else {s for s in f["r"]["pm"] if s in here}
+        assert len(mine) <= 1 and all(here[s] == 1 for s in mine), f["r"]
+        f["picture"] = mine.pop() if mine else 0
+    for f in foes:   # the rest stay whatever moves: a boss's, a helper's
+        room = f["r"]["room"]
+        moving = {g["picture"] for g in foes if g["r"]["room"] == room}
+        kept = [t for t, places in sorted(pictures.get(room, {}).items()) if t not in moving for _ in range(places)]
+        assert len(kept) <= 2, f["r"]
+        f["kept"] = (kept + [0, 0])[:2]
     def why(a, b):
         """None when foe b may take foe a's slot, else the first rule that stops it."""
         if a is b or a["r"]["ids"] == b["r"]["ids"]: return "same creature"
@@ -297,6 +355,8 @@ def write_table(pool, model, writers, path, deny=frozenset(), heads=None, bound=
         # per room (M086's Worm slot <- M234's Scorpion, 2 -> 4 blocks, drew from NULL); the native build has
         # ENTITY_ALLOCATION_SLOTS (64), and vanilla rooms use at most 14 of them (mod-randomizer-realfights mem=), so a
         # bigger model is no reason to refuse a foe. realfights fails a fight where a spawn still gets none.
+        # Its picture sits outside the enemy blocks: pe_rand_model.c can't take it from there.
+        if b["block"] < 0: return "picture elsewhere"
         # A slot other actors of its room address by number (a boss's body parts) keeps its own foe.
         if (a["r"]["room"], a["r"]["entity"]) in heads: return "heads"
         # A foe with helpers (the Giant Spider's legs, given its N vars) stays with them: neither moves nor is replaced.
@@ -331,9 +391,9 @@ def write_table(pool, model, writers, path, deny=frozenset(), heads=None, bound=
             "static const PeRandFoe g_pe_rand_foes[PE_RAND_FOES] = {"]
     for f in foes:
         r = f["r"]
-        name = r["who"].replace("*", "").replace('"', "")
+        name = r["who"].replace("*", "").replace('"', "").replace("Eve (stage)", "Actress")
         head.append(f'    {{ {r["room"]}, {r["entity"]}, {int(f["boss"])}, {f["block"]}, {f["count"]}, {int(f["shared"])}, '
-                    f'{f["end"]}, {f["rows_end"]}, "{name}", "{r["place"]}" }},')
+                    f'{f["end"]}, {f["rows_end"]}, {f["since"]}, {f["picture"]}, {{{f["kept"][0]}, {f["kept"][1]}}}, "{name}", "{r["place"]}" }},')
     head += ["};", "static const uint32_t g_pe_rand_foe_ok[PE_RAND_FOES][PE_RAND_FOE_WORDS] = {"]
     for a in foes:
         bits = [0] * words
@@ -416,7 +476,8 @@ def main():
     if table_path:
         if not models_path or not writes_path: sys.exit("--table needs --models and --writes")
         n = write_table(pool, models(models_path), story_writers(writes_path), table_path, deny_list(deny_path),
-                        addressed(rows), room_bound(rows, slots), helped(rows, rooms))
+                        addressed(rows), room_bound(rows, slots), helped(rows, rooms),
+                        {m: room_pictures(disc, m) for m in slots})
         print(f"enemyai: {n} foes in {table_path}", file=sys.stderr)
     print(f"enemyai: {len(rows)} actors, {len(slots)} rooms, {total} pairs, {hist.get((), 0)} clean "
           f"({len(random_)} random <- random)" + ("" if disc else "; no disc: room PM slots not read"), file=sys.stderr)
