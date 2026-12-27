@@ -19,7 +19,7 @@ _Static_assert(PE_RAND_LOGIC_VERSION > OLD_LOGIC && PE_RAND_TABLE_VERSION > OLD_
                "this test is built as a later version");
 
 /* ---- the host, as far as the mod asks ---- */
-static int s_mod_on = 1, s_others_on, s_stood_alone;
+static int s_mod_on = 1, s_others_on;
 static PeHookFn s_new_game, s_save_read, s_frame;
 static char s_toast[256];
 static const char *s_current = MOD_ID;
@@ -34,7 +34,13 @@ int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_i
 const char *pe_mod_current(void) { return s_current; }
 int pe_mod_active(const char *mod_id) { return !mod_id || (!strcmp(mod_id, MOD_ID) ? s_mod_on : s_others_on); }
 int pe_mod_requested(const char *mod_id) { (void)mod_id; return 1; }
-int pe_mod_run_alone(void) { return 1; }
+/* the key pocket (pe_qol), as far as the mod asks */
+static unsigned s_pocketed;
+static int pocket_held(uint16_t item) { return item == s_pocketed; }
+static const PeKeysApi s_pocket = {NULL, pocket_held};
+const void *pe_service_get(const char *name, int version) {
+    return !strcmp(name, "keys") && version == 1 && s_pocketed ? &s_pocket : NULL;
+}
 void pe_mod_log(const char *mod_id, const char *fmt, ...) { (void)mod_id; (void)fmt; }
 void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
 static int s_spoiler_on;   /* the spoiler goes to the working directory; off: no file */
@@ -48,6 +54,18 @@ int pe_free_field(void) { return 1; }
 int pe_save_loaded(void) { return 1; }
 int pe_in_battle(void) { return 0; }
 static int s_room = -1;
+
+/* the companion file beside a card, as far as the mod asks: one section */
+static int s_companion = 1, s_section_on;
+static const PeExtensionSection *s_section;
+static struct { int on; uint8_t bytes[2048]; } s_file;   /* the last save's */
+int pe_extension_register(const PeExtensionSection *section) { assert(section->size <= sizeof s_file.bytes); s_section = section; return 0; }
+PeRegResult pe_extension_enable(const PeExtensionSection *section) {
+    assert(section == s_section);
+    if (!s_companion) return PE_REG_UNSAVEABLE;
+    s_section_on = 1;
+    return PE_REG_OK;
+}
 int pe_room_number(void) { return s_room; }
 
 static struct { const char *label; void (*fn)(char *, unsigned); } s_info[64];   /* the tracker's rows */
@@ -144,23 +162,31 @@ void pe_rand_battle_register(void) {}
 static void new_game(int seed) {
     s_seed = seed;
     pe_save_new_game();
+    s_section_on = 0;
+    memset(s_section->data, 0, s_section->size);
     s_new_game(&(PeHookNewGame){PE_NEW_GAME_TITLE}, NULL);
 }
 static void save(uint8_t *card) {
     memset(card, 0, 0x2000);
     assert(pe_save_try_write(card) == 0);   /* never refused */
+    s_file.on = s_section_on;
+    memcpy(s_file.bytes, s_section->data, s_section->size);
 }
-static void load(const uint8_t *card) {
+static void load_from(const uint8_t *card, int with_file) {
     s_toast[0] = 0;
     /* another game was played in between: nothing may be left over from it */
     memset(&s_items, 0xEE, sizeof s_items);
     memset(&s_kept_plan, 0xEE, sizeof s_kept_plan);
     memset(&s_hints, 0xEE, sizeof s_hints);
-    if (pe_save_wants_alone(card)) { s_stood_alone = 1; s_others_on = 0; }
+    assert(!pe_save_wants_alone(card));   /* other mods stay on, whatever the save */
     pe_save_on_read(card);
+    s_section_on = with_file && s_file.on;
+    if (s_section_on) memcpy(s_section->data, s_file.bytes, s_section->size);
+    else memset(s_section->data, 0, s_section->size);
     if (s_mod_on) s_save_read((void *)card, NULL);
     if (s_frame) s_frame(NULL, NULL);
 }
+static void load(const uint8_t *card) { load_from(card, 0); }
 static int has(const uint8_t *card, const char *name) {
     uint8_t bytes[744];
     unsigned version, size;
@@ -394,6 +420,39 @@ static void share_code(void) {
     s_enabled = 1;
 }
 
+/* The key pocket beside it: a key there counts as held, and a shut gate is the last answer to the game's question. */
+static void beside(void) {
+    static union { uint32_t word[0x10000]; uint8_t byte[0x40000]; } room;
+    const void *was = g_GameState.loaded_scene_assets;
+    unsigned shut = 0;
+    s_pocketed = 0xD2;
+    assert(pe_rand_holds(0xD2) && !pe_rand_holds(0xD1));
+    s_pocketed = 0;
+    assert(!pe_rand_holds(0xD2));
+    memset(g_ScriptVariableBank, 0, sizeof g_ScriptVariableBank);
+    new_game(641276);
+    g_GameState.loaded_scene_assets = (void *)room.byte;
+    for (unsigned l = 0; l < PE_RAND_LOCKS; ++l) {
+        const PeRandLock *lock = &g_pe_rand_locks[l];
+        int item = lock->item, count = 7, *args[2] = {&item, &count};
+        if (s_layout[lock->spot] == g_pe_rand_spots[lock->spot].vanilla) continue;
+        assert(lock->at + 16 <= sizeof room);
+        s_room = lock->map;
+        g_RoomSectorTable[lock->map - 1].roomSectors = sizeof room / 2048;
+        room.word[lock->at / 4] = 168;
+        g_ScriptCursorAddress = (uintptr_t)(room.byte + lock->at + 16);
+        assert(pe_rand_item_count(args, NULL) == PE_HANDLED_STOP && count == 0);
+        g_ScriptVariableBank[lock->var] |= lock->bit;
+        assert(pe_rand_item_count(args, NULL) == 0);
+        g_ScriptVariableBank[lock->var] = 0;
+        room.word[lock->at / 4] = 0;
+        ++shut;
+    }
+    assert(shut);
+    g_GameState.loaded_scene_assets = (void *)was;
+    s_room = -1;
+}
+
 /* The end screen: numbers from before the ending wipes them, shown once, after the game says it is cleared. */
 static void end_screen(void) {
     PeHookInvCommand other = {1102, 1, 0}, cleared = {PE_RAND_CMD_CLEARED, 0, 0};
@@ -472,7 +531,6 @@ int main(void) {
     assert(s_code == s_code_shown && s_code == pe_rand_code_next());   /* not the stale one */
     s_current = "pe_other";
     assert(pe_save_register(&s_other_record) == 0);
-    s_alone = 1;
 
     /* A new game keeps its layout and plan, and they come back. */
     new_game(641276);
@@ -501,10 +559,8 @@ int main(void) {
     kept6 = s_kept_plan;
     assert(kept6.count == PE_RAND_PLAN1_FOES && memcmp(plan6, plan, sizeof plan));
     assert(pe_save_recovery_patch(old, "pe_randomizer.plan", 2, &kept6, sizeof kept6) == 0);
-    s_alone = 0; s_others_on = 1; s_stood_alone = 0;
     load(old);
     assert(s_run.logic == OLD_LOGIC && s_run.seed == 111111);
-    assert(s_stood_alone && s_alone);   /* other mods stop for it, as for a run of this version */
     assert(pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout));
     assert(s_plan_given && !memcmp(plan6, s_forced, sizeof plan));
     assert(s_result.keys_moved && !s_result.keys_locked);
@@ -590,11 +646,40 @@ int main(void) {
     assert(!has(again, "pe_randomizer.items") && !has(again, "pe_randomizer.plan"));
     s_mod_on = 1;
     load(again);
-    assert(!s_others_on && pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan, s_forced, sizeof plan));
+    assert(s_others_on && pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan, s_forced, sizeof plan));
     save(again);   /* the other mod's data is still there, and still no refusal */
     assert(has(again, "pe_other.data") && !has(again, "pe_randomizer.items"));
 
+    /* All of them on from the start: the save has no room for the layout, so the companion file has it, and the run
+     * goes on in a later version with it and only with it. */
+    s_companion = 1;
+    memset(&s_other, 0x5A, sizeof s_other);
+    new_game(641276);
+    memcpy(layout, s_layout, sizeof layout);
+    memcpy(plan, s_plan, sizeof plan);
+    save(again);
+    assert(has(again, "pe_other.data") && !has(again, "pe_randomizer.items") && s_file.on);
+    assert(!s_spare_warned);
+    as_version(again, OLD_LOGIC, OLD_TABLE, PE_RAND_FOES_VERSION);
+    load_from(again, 1);
+    assert(s_run.logic == OLD_LOGIC && pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout) && !memcmp(plan, s_forced, sizeof plan));
+    save(again);
+    assert(s_file.on);
+    load_from(again, 1);
+    assert(pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout));
+    load_from(again, 0);
+    assert(!pe_rand_ready() && strstr(s_toast, "another version"));
+    s_companion = 0;   /* no companion either: said in the log, and the run plays */
+    new_game(641276);
+    assert(s_spare_warned && pe_rand_ready() && !memcmp(layout, s_layout, sizeof layout));
+    s_companion = 1;
+    s_others_on = 0;   /* room again: no companion file for it */
+    new_game(641276);
+    save(again);
+    assert(has(again, "pe_randomizer.items") && !s_file.on);
+
     /* A game that isn't randomized holds none of it. */
+    beside();
     spoiler();
     tracker();
     hints();

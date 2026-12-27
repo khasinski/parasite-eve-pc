@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "b5b4e39a030d4e02167d82dccd01feee0932d92923e920b64169bcdc30c825f3"
+      "sha256": "0658f8b68bb9a660759eb14f3dde661f264b505c2fc041c7090be146693069fd"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4290,7 +4290,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "a51ea641e78eb6e163207f8411f791bde491e961f1aa95cdf5860025b2df8e67"
+      "sha256": "02f9653ffbc2a497b625d287d6e933481b010454eb26c48221d0061067c9cd75"
     },
     {
       "path": "mods/host/pe_shared_services.h",
@@ -4422,7 +4422,7 @@
     },
     {
       "path": "mods/pe_collection/pe_pack_pe1.c",
-      "sha256": "018991d8ebb3210a65486222415734e52e5aef0e42db8843e847ffa761e828f6"
+      "sha256": "7bbd5ab2cf2a8c3a2e9757e01f74847fd023e7deaeafa0f921986876457e4838"
     },
     {
       "path": "mods/pe_collection/pe_profile.c",
@@ -4518,7 +4518,7 @@
     },
     {
       "path": "mods/pe_qol/pe_key_items.c",
-      "sha256": "ae7b2d1e4b07d9b20c05feb04efd9c2df40e2238d1a503294bf96fc6b7c0c236"
+      "sha256": "798b3183b43bfadf42bfd04bdf1eb00b03bd14082e5fc69922eec5320719425c"
     },
     {
       "path": "mods/pe_qol/pe_key_menu.c",
@@ -4526,7 +4526,7 @@
     },
     {
       "path": "mods/pe_qol/pe_move.c",
-      "sha256": "9669f0941764d6dd6de8dd318299095d5fd73082dbfa47b736c7584dee8b0ebd"
+      "sha256": "66310f44d22c66f7010ccd3731472cca5d2c3c8d0348c847b975493ac8e5c72a"
     },
     {
       "path": "mods/pe_qol/pe_qol.c",
@@ -5170,7 +5170,7 @@
     },
     {
       "path": "mods/README.md",
-      "sha256": "8cc2734bb4fcf3f16e740ab2ffd52ef263e98fbf01a604092105ea0b421cdb94"
+      "sha256": "27fbd3d867f8ad4f6648a1da122ab8fb8d53de2812b1c59fd2fe9ff73043db90"
     },
     {
       "path": "mods/pe_enemy_import/hosts/pe1/pe_enemy_battle.c",

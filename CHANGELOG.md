@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Randomizer: your other mods now run beside it, so costumes, languages, shops, stacked items and the rest stay on in a randomized game. **Randomize new games** reaches the next New Game without a restart.
+
 ## 0.18.1-beta
 
 - Fixed Wayne's storage: weapons, armor and items can be moved in and out again. In 0.18 every transfer was refused.

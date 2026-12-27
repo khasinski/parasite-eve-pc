@@ -8,6 +8,7 @@
 #include "pe_game.h"
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
+#include "pe_services.h"
 #include "pe1/akao_send.h"
 #include "pe1/aya.h"
 #include "pe1/battle_ailment.h"
@@ -254,14 +255,17 @@ static int regular_enemy_info(const FieldActor *actor, int *out_species)
     if (!actor)
         return -1;
     const BattleEntity *entity = (const BattleEntity *)actor;
-    const int room = pe_room_number();
+    int room = pe_room_number();
+    unsigned model = entity->modelIndex;
     for (int i = 0; i < PE_MUT_MAX_SLOTS; ++i) {
         const BattleEnemySlot *slot = &g_BattleEnemySlots[i];
         if (!slot->active || (const void *)actor->state != &slot->combatant)
             continue;
+        const PeEnemyHomeApi *moved = (const PeEnemyHomeApi *)pe_service_get("enemy_home", 1);
+        if (moved) moved->home(room, actor->type_id, &room, &model);
         for (unsigned j = 0; j < PE_CREATURE_KEYS; ++j) {
             const PeCreatureKey *key = &g_pe_creature_keys[j];
-            if (key->map != room || key->actor != entity->modelIndex)
+            if (key->map != room || key->actor != model)
                 continue;
             if (g_pe_creatures[key->creature].boss)
                 return -1;

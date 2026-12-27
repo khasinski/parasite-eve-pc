@@ -800,6 +800,11 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         "${CMAKE_CURRENT_BINARY_DIR}/randomizer-revisit.txt" "${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer/tools/revisit-runs.txt")
     set_tests_properties(mod-randomizer-revisit PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS "game-assets"
         ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy" PASS_REGULAR_EXPRESSION "Randomizer runs:")
+    # The other mods beside it: pocketed keys at the gates and doors, and a save with everyone's data.
+    add_test(NAME mod-randomizer-mods COMMAND test-mod-randomizer-run
+        "${CMAKE_CURRENT_BINARY_DIR}/randomizer-mods.txt" "${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer/tools/mods-runs.txt")
+    set_tests_properties(mod-randomizer-mods PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS "game-assets"
+        ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy" PASS_REGULAR_EXPRESSION "Randomizer runs:")
     # Hard's moved doors with the real mod (files in randomizer-doors.txt.mods): each fires to its new room,
     # the new room places Aya on its floor and its doors fire; on Day 1 the doors stay vanilla.
     add_test(NAME mod-randomizer-doors COMMAND test-mod-randomizer-run
