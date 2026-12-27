@@ -16,9 +16,10 @@ s32 BootDisplay_RunDisplay(void) {
     g_BootDisplayCallbacks->init();
     if(g_BootDisplayState<0 || g_BootDisplayDone<0)return -1;
     g_BootDisplayPlaybackEnded=0;
+    g_BootDisplayMusicLost=0;
     if (!(g_GameStateFlags & 0x10000)) {
-        if(BootDisplay_InitPlaybackFile()<0 || BootDisplay_StartPlayback()<0){result=-2;goto cleanup;}
-        if (g_GameStateFlags & 0x20000) {
+        if(BootDisplay_InitPlaybackFile()<0 || BootDisplay_StartPlayback()<0)BootDisplay_LoseMusic();
+        else if (g_GameStateFlags & 0x20000) {
             Spu_SetVoiceVolume(144);
             BootDisplay_SetCdFilter(1);
         } else Spu_SetVoiceVolume(218);
@@ -72,7 +73,8 @@ s32 BootDisplay_RunDisplay(void) {
         ++g_BootDisplayFrameCounter;
     } while (g_BootDisplayDone == 0);
 cleanup:
-    if(BootDisplay_WaitForCdAndRestoreCallbacks()<0 && result==0)result=-4;
+    /* The roll is over; a stream that will not stop is no reason to lose the Clear Data save. */
+    if(BootDisplay_WaitForCdAndRestoreCallbacks()<0)g_BootDisplayMusicLost=1;
     g_BootDisplayCallbacks->shutdown();
     g_GameStateFlags &= ~0x10000;
     return result;

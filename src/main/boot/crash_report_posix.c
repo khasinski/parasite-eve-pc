@@ -276,8 +276,11 @@ static void Crash_Drain(int timeout_ms) {
     }
 }
 
+static char crash_kept_log[CRASH_PATH + 64]; /* CrashReport_KeepLog: where the log goes at exit */
+
 /* A normal quit leaves no file behind: the log is only kept inside a crash
- * report. (A crash after this still gets the last 256 KB in its report.) */
+ * report, or by CrashReport_KeepLog. (A crash after this still gets the last
+ * 256 KB in its report.) */
 static void Crash_Finish(void) {
     char path[CRASH_PATH + 32];
 
@@ -289,7 +292,11 @@ static void Crash_Finish(void) {
         close(crash.log);
         crash.log = -1;
         snprintf(path, sizeof(path), "%s/parasite-eve-log.txt", crash.dir);
-        unlink(path);
+        if (crash_kept_log[0]) {
+            rename(path, crash_kept_log);
+        } else {
+            unlink(path);
+        }
     }
     pthread_mutex_unlock(&crash.lock);
     if(!__atomic_load_n(&crash.crashing,__ATOMIC_SEQ_CST) && handoff.emergency>=0) {
@@ -1686,6 +1693,22 @@ void CrashReport_SetMods(void (*describe)(char *out, size_t size, int on_game_th
 
 void CrashReport_SetSaveData(void (*describe)(char *out, size_t size)) {
     crash.describe_save = describe;
+}
+
+int CrashReport_KeepLog(char *path, size_t size) {
+    if (crash.log < 0) {
+        return 0;
+    }
+    if (!crash_kept_log[0]) {
+        struct tm now;
+        Crash_Now(&now);
+        snprintf(crash_kept_log, sizeof(crash_kept_log), "%s/error-%04d-%02d-%02d_%02d-%02d-%02d.txt", crash.dir,
+                 now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
+    }
+    if (path && size) {
+        snprintf(path, size, "%s", crash_kept_log);
+    }
+    return 1;
 }
 
 #endif
