@@ -76,34 +76,23 @@ When it's on, the game also loads mods that come as programs (`.dll`, `.so` or `
 `mods` folder). Those can do anything on your computer, so turn it on only for mods you trust. See
 [native plugins](NATIVE_PLUGINS.md).
 
-### Install and update RE-Play
+### Install and update mods
 
-On Windows, Linux and macOS, open **F1 → Manage mods → Install & update**. This page is available
-in desktop builds with mod downloads enabled. It defaults to the GitHub repository
-[sirebacon/re-play](https://github.com/sirebacon/re-play).
+On desktop builds with mod downloads enabled, open **F1 → Manage mods → Install & update**.
+PE starts with no source selected and remembers the last URL you chose.
 
-1. Choose **Check for updates** to see the available release, or **Install / Update** to download it.
-   PE selects the archive for your platform and checks it against the release's `SHA256SUMS`.
-2. Confirm the download. If **All mods** or **Allow native mods** is off, PE asks separately whether
-   to enable them after the download succeeds. This enables all selected mods and allows native
-   programs in your mods folder to run. Only accept if you trust them.
-3. When the status says the release is staged, restart PE. It installs the native plugin and
-   `resident-evil.pemod` together before loading mods.
-4. Open **F1 → Import** and add the folder with your Resident Evil 2 discs. After updating,
-   scan the discs again. Start a game or load a save, then open **F1 → Play imported games**.
-
-Choose **Uninstall RE-Play**, confirm and restart PE to remove a PE-managed installation.
-This removes the plugin, add-on and version record. Imported games, saves and other mods stay in place.
-
-**Check at startup** is off by default. Turning it on checks for a release in the background.
-The **Installed** and **Available** rows show the installed version and the release found by
-the last check. A manual install without a version record shows **Unknown version**.
-Downloads still require confirmation. Set `RE_PLAY_VERSION` before launching PE to select a
-specific release tag, such as `v0.6.2`. PE tracks versions it installed itself. For an existing
-manual installation, the first check shows the available release.
-
-**Paste GitHub URL** selects a different repository. Its release must include a matching platform
-archive and checksum list. To switch back, paste `https://github.com/sirebacon/re-play`.
+1. Copy a GitHub repository URL or a direct HTTPS link to a ZIP, .pemod or platform plugin.
+   Choose **Paste mod URL** to check it. For a GitHub repository, PE looks at the latest
+   release and prefers a ZIP ending in -windows.zip, -macos.zip, -linux.zip or -linux-arm64.zip
+   for your platform. If several packages match, paste the exact download link.
+2. Compare **Installed** and **Available**. GitHub repositories show release tags. Direct links
+   show the first 16 characters of the SHA-256 checksum. Use **Check for updates** to refresh.
+   **Check at startup** is off by default.
+3. Choose **Install / Update** and confirm. PE verifies the download against SHA256SUMS
+   in the release or beside the linked file. ZIPs can contain .pemod files and native plugins.
+   PE asks separately before enabling mods or native plugins. Only install mods you trust.
+4. Restart PE to apply the changes. To remove a mod installed through this menu, select its
+   source, choose **Uninstall mod**, confirm and restart. PE removes the recorded files.
 
 Some rows are marked "press twice", such as **Buy** and **Dismantle**. The first press asks, the
 second press does it. Rows on **F1 → PE Enhancements → Debug** are tuning and test tools. They

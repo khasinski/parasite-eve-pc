@@ -1,6 +1,6 @@
-/* GitHub Release mod/plugin auto-installer & updater (F1 > Manage mods > Install & update).
+/* Mod/plugin auto-installer & updater (F1 > Manage mods > Install & update).
  * Desktop-only (PE_PLUGIN_UPDATER=1): uses libcurl, cJSON, and miniz already linked into PE PC.
- * Downloads platform zips from GitHub Releases, requires SHA256SUMS, extracts
+ * Downloads GitHub releases or direct HTTPS packages, requires SHA256SUMS, stages
  * *.pemod and platform native plugins (*.so / *.dll / *.dylib) into mods/.pending/, and swaps
  * them into mods/ on startup before SDL_LoadObject so locked DLLs update cleanly. */
 #include "pe_plugin_updater.h"
@@ -42,7 +42,7 @@ typedef unsigned long long u_int64;
 #include "pe_imp.h"
 #include "pe_mod_menu.h"
 
-#define DEFAULT_REPO "sirebacon/re-play"
+#define URL_SIZE 2048
 #define SUBPAGE "Install & update"
 
 /* ---- pure helpers (also tested standalone) ---- */
@@ -56,10 +56,10 @@ int pe_plugin_updater_parse_repo(const char *input, char *owner, size_t on, char
     if (!input || !owner || !repo || on < 2 || rn < 2) return -1;
     while (*input && isspace((unsigned char)*input)) input++;
     const char *p = input;
-    if (!strncmp(p, "https://", 8)) p += 8;
+    if (!SDL_strncasecmp(p, "https://", 8)) p += 8;
     else if (!strncmp(p, "http://", 7)) p += 7;
     if (!strncmp(p, "www.", 4)) p += 4;
-    if (!strncmp(p, "github.com/", 11)) p += 11;
+    if (!SDL_strncasecmp(p, "github.com/", 11)) p += 11;
     while (*p == '/') p++;
 
     const char *slash = strchr(p, '/');
@@ -190,20 +190,6 @@ static int valid_tag(const char *tag) {
            strspn(tag, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") == strlen(tag);
 }
 
-static int is_replay(const char *owner, const char *repo) {
-    return !SDL_strcasecmp(owner, "sirebacon") && !SDL_strcasecmp(repo, "re-play");
-}
-
-static const char *replay_plugin(void) {
-#if defined(_WIN32)
-    return "re_play.dll";
-#elif defined(__APPLE__)
-    return "re_play.dylib";
-#else
-    return "re_play.so";
-#endif
-}
-
 static int add_file(Package *pkg, const char *name) {
     if (pkg->count >= MAX_FILES || !name || strlen(name) >= sizeof pkg->files[0] ||
         pe_plugin_updater_safe_mod_name(name) != name || !valid_slug_char(*name)) return -1;
@@ -213,16 +199,6 @@ static int add_file(Package *pkg, const char *name) {
         if (!SDL_strcasecmp(name, pkg->files[i])) return -1;
     SDL_strlcpy(pkg->files[pkg->count++], name, sizeof pkg->files[0]);
     return 0;
-}
-
-static int complete(const Package *pkg) {
-    if (!is_replay(pkg->owner, pkg->repo)) return pkg->count > 0;
-    int plugin = 0, addon = 0;
-    for (int i = 0; i < pkg->count; i++) {
-        plugin |= !strcmp(pkg->files[i], replay_plugin());
-        addon |= !strcmp(pkg->files[i], "resident-evil.pemod");
-    }
-    return pkg->count == 2 && plugin && addon;
 }
 
 static int read_package(const char *path, Package *pkg) {
@@ -238,7 +214,7 @@ static int read_package(const char *path, Package *pkg) {
     }
     if (ferror(fp)) ok = 0;
     fclose(fp);
-    return ok && complete(pkg) ? 0 : -1;
+    return ok && pkg->count ? 0 : -1;
 }
 
 static int file_exists(const char *path) {
@@ -246,33 +222,39 @@ static int file_exists(const char *path) {
     return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-static int stage_release(const char *zip, const char *mods, Package *pkg) {
+static int stage_release(const char *zip, const char *mods, Package *pkg, const char *archive) {
     char dir[1100], pending[1100], path[1400];
     snprintf(dir, sizeof dir, "%s/.pending-%llu", mods, (unsigned long long)SDL_GetTicksNS());
     snprintf(pending, sizeof pending, "%s/.pending", mods);
     SDL_PathInfo info;
     if (SDL_GetPathInfo(pending, &info) || SDL_GetPathInfo(dir, &info) || !SDL_CreateDirectory(dir)) return -1;
-    mz_zip_archive z = {0};
-    if (!mz_zip_reader_init_file(&z, zip, 0)) { SDL_RemovePath(dir); return -1; }
     int ok = 1;
-    uint64_t total = 0;
-    for (mz_uint i = 0; ok && i < mz_zip_reader_get_num_files(&z); i++) {
-        mz_zip_archive_file_stat st;
-        if (!mz_zip_reader_file_stat(&z, i, &st)) { ok = 0; break; }
-        if (st.m_is_directory) continue;
-        const char *name = pe_plugin_updater_safe_mod_name(st.m_filename);
-        if (!name) continue;
-        if (is_replay(pkg->owner, pkg->repo) && strcmp(name, replay_plugin()) &&
-            strcmp(name, "resident-evil.pemod")) continue;
-        if (!st.m_uncomp_size || st.m_uncomp_size > MAX_ZIP_BYTES - total ||
-            add_file(pkg, name)) { ok = 0; break; }
-        total += st.m_uncomp_size;
-        snprintf(path, sizeof path, "%s/%s", dir, name);
-        ok = mz_zip_reader_extract_to_file(&z, i, path, 0);
+    if (!ends_with_ci(archive, ".zip")) {
+        ok = !add_file(pkg, archive);
+        if (ok) {
+            snprintf(path, sizeof path, "%s/%s", dir, archive);
+            ok = SDL_CopyFile(zip, path);
+        }
+    } else {
+        mz_zip_archive z = {0};
+        if (!mz_zip_reader_init_file(&z, zip, 0)) { SDL_RemovePath(dir); return -1; }
+        uint64_t total = 0;
+        for (mz_uint i = 0; ok && i < mz_zip_reader_get_num_files(&z); i++) {
+            mz_zip_archive_file_stat st;
+            if (!mz_zip_reader_file_stat(&z, i, &st)) { ok = 0; break; }
+            if (st.m_is_directory) continue;
+            const char *name = pe_plugin_updater_safe_mod_name(st.m_filename);
+            if (!name) continue;
+            if (!st.m_uncomp_size || st.m_uncomp_size > MAX_ZIP_BYTES - total ||
+                add_file(pkg, name)) { ok = 0; break; }
+            total += st.m_uncomp_size;
+            snprintf(path, sizeof path, "%s/%s", dir, name);
+            ok = mz_zip_reader_extract_to_file(&z, i, path, 0);
+        }
+        mz_zip_reader_end(&z);
     }
-    mz_zip_reader_end(&z);
     snprintf(path, sizeof path, "%s/ready", dir);
-    if (ok && complete(pkg)) {
+    if (ok && pkg->count) {
         FILE *fp = fopen(path, "wb");
         ok = fp != NULL;
         if (fp) {
@@ -296,14 +278,14 @@ int pe_plugin_updater_stage(const char *zip, const char *sums, const char *archi
                             const char *owner, const char *repo, const char *tag) {
     char expected[65], actual[65], mods[1024];
     Package pkg = {0};
-    if (!valid_tag(tag) || !valid_tag(owner) || !valid_tag(repo) ||
+    if (!archive || !valid_tag(tag) || !valid_tag(owner) || !valid_tag(repo) ||
         pe_plugin_updater_find_sha256(sums, archive, expected) ||
         pe_plugin_updater_sha256_file(zip, actual) || strcmp(expected, actual)) return -1;
     if (pe_mod_path(mods, sizeof mods, "mods") || !SDL_CreateDirectory(mods)) return -2;
     SDL_strlcpy(pkg.owner, owner, sizeof pkg.owner);
     SDL_strlcpy(pkg.repo, repo, sizeof pkg.repo);
     SDL_strlcpy(pkg.tag, tag, sizeof pkg.tag);
-    return stage_release(zip, mods, &pkg) ? -2 : 0;
+    return stage_release(zip, mods, &pkg, archive) ? -2 : 0;
 }
 
 static int save_installed_tag(const Package *pkg);
@@ -366,52 +348,93 @@ fail:
     return -1;
 }
 
-int pe_plugin_updater_stage_uninstall(void) {
-    char mods[1024], dir[1100], marker[1200], version[1200];
+static int read_installed(const char *mods, Package *pkg) {
+    char path[1250], line[160];
+    snprintf(path, sizeof path, "%s/.installed/%s__%s.ver", mods, pkg->owner, pkg->repo);
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    int ok = fgets(line, sizeof line, fp) != NULL;
+    if (ok) {
+        line[strcspn(line, "\r\n")] = 0;
+        ok = valid_tag(line);
+        if (ok) SDL_strlcpy(pkg->tag, line, sizeof pkg->tag);
+    }
+    while (ok && fgets(line, sizeof line, fp)) {
+        line[strcspn(line, "\r\n")] = 0;
+        ok = !add_file(pkg, line);
+    }
+    if (ferror(fp)) ok = 0;
+    fclose(fp);
+    return ok ? 0 : -1;
+}
+
+int pe_plugin_updater_stage_uninstall(const char *owner, const char *repo) {
+    char mods[1024], dir[1100], marker[1200];
     SDL_PathInfo info;
-    if (pe_mod_path(mods, sizeof mods, "mods")) return -1;
-    snprintf(version, sizeof version, "%s/.installed/sirebacon__re-play.ver", mods);
-    if (!file_exists(version)) return -1;
+    Package pkg = {0};
+    if (!valid_tag(owner) || !valid_tag(repo) || pe_mod_path(mods, sizeof mods, "mods")) return -1;
+    SDL_strlcpy(pkg.owner, owner, sizeof pkg.owner);
+    SDL_strlcpy(pkg.repo, repo, sizeof pkg.repo);
+    if (read_installed(mods, &pkg) || !pkg.count) return -1;
     snprintf(dir, sizeof dir, "%s/.pending", mods);
     if (SDL_GetPathInfo(dir, &info) || !SDL_CreateDirectory(dir)) return -1;
     snprintf(marker, sizeof marker, "%s/uninstall", dir);
-    if (SDL_SaveFile(marker, "remove", 6)) return 0;
+    char source[140];
+    snprintf(source, sizeof source, "%s/%s", owner, repo);
+    if (SDL_SaveFile(marker, source, strlen(source))) return 0;
     SDL_RemovePath(marker);
     SDL_RemovePath(dir);
     return -1;
 }
 
-/* Keep the files together until the removal commits. On restart, already moved
- * files are in the pending directory and the remaining files can be moved safely. */
-static int uninstall_replay(const char *mods, const char *dir, const char *marker) {
-    const char *files[] = { replay_plugin(), "resident-evil.pemod", ".installed/sirebacon__re-play.ver" };
-    char original[3][1200], backup[3][1200], committed[1200];
+/* The version record moves last, so interrupted removals can resume using its file list. */
+static int uninstall_package(const char *mods, const char *dir, const char *marker) {
+    char committed[1200], record[1250], backup[1200], original[1200];
     snprintf(committed, sizeof committed, "%s/removed", dir);
-    for (int i = 0; i < 3; i++) {
-        snprintf(original[i], sizeof original[i], "%s/%s", mods, files[i]);
-        snprintf(backup[i], sizeof backup[i], "%s/removed-%d", dir, i);
+    snprintf(backup, sizeof backup, "%s/record", dir);
+    if (!file_exists(committed)) {
+        Package pkg = {0};
+        char *source = SDL_LoadFile(marker, NULL);
+        if (!source) return -1;
+        int invalid = pe_plugin_updater_parse_repo(source, pkg.owner, sizeof pkg.owner, pkg.repo, sizeof pkg.repo);
+        SDL_free(source);
+        if (invalid) return -1;
+        snprintf(record, sizeof record, "%s/.installed/%s__%s.ver", mods, pkg.owner, pkg.repo);
+        if (file_exists(backup) && !SDL_RenamePath(backup, record)) return -1;
+        if (read_installed(mods, &pkg) || !pkg.count) return -1;
+        for (int i = 0; i < pkg.count; i++) {
+            SDL_PathInfo info;
+            snprintf(original, sizeof original, "%s/%s", mods, pkg.files[i]);
+            snprintf(backup, sizeof backup, "%s/removed-%d", dir, i);
+            if (!SDL_GetPathInfo(original, &info)) continue;
+            if (info.type != SDL_PATHTYPE_FILE || file_exists(backup) ||
+                !SDL_RenamePath(original, backup)) goto rollback;
+        }
+        snprintf(backup, sizeof backup, "%s/record", dir);
+        if (!SDL_RenamePath(record, backup)) goto rollback;
+        if (!SDL_RenamePath(marker, committed)) {
+            SDL_RenamePath(backup, record);
+            goto rollback;
+        }
+        goto cleanup;
+rollback:
+        for (int i = pkg.count - 1; i >= 0; i--) {
+            snprintf(original, sizeof original, "%s/%s", mods, pkg.files[i]);
+            snprintf(backup, sizeof backup, "%s/removed-%d", dir, i);
+            if (file_exists(backup) && !file_exists(original)) SDL_RenamePath(backup, original);
+        }
+        return -1;
     }
-    if (file_exists(committed)) goto cleanup;
-    for (int i = 0; i < 3; i++) {
-        SDL_PathInfo info;
-        if (!SDL_GetPathInfo(original[i], &info)) continue;
-        if (info.type != SDL_PATHTYPE_FILE || file_exists(backup[i]) ||
-            !SDL_RenamePath(original[i], backup[i])) goto rollback;
-    }
-    if (!SDL_RenamePath(marker, committed)) goto rollback;
-
 cleanup:
-    for (int i = 0; i < 3; i++)
-        if (file_exists(backup[i]) && !SDL_RemovePath(backup[i])) return -1;
+    for (int i = 0; i < MAX_FILES; i++) {
+        snprintf(backup, sizeof backup, "%s/removed-%d", dir, i);
+        if (file_exists(backup) && !SDL_RemovePath(backup)) return -1;
+    }
+    snprintf(backup, sizeof backup, "%s/record", dir);
+    if (file_exists(backup) && !SDL_RemovePath(backup)) return -1;
     if (!SDL_RemovePath(committed)) return -1;
     SDL_RemovePath(dir);
     return 0;
-
-rollback:
-    for (int i = 2; i >= 0; i--)
-        if (file_exists(backup[i]) && !file_exists(original[i]))
-            SDL_RenamePath(backup[i], original[i]);
-    return -1;
 }
 
 static int pending_failed;
@@ -425,8 +448,8 @@ void pe_plugin_updater_apply_pending(void) {
     char committed[1200];
     snprintf(committed, sizeof committed, "%s/removed", dir);
     if (file_exists(path) || file_exists(committed)) {
-        pending_failed = uninstall_replay(mods, dir, path);
-        if (pending_failed) pe_mod_log(NULL, "mod updater: RE-Play uninstall failed");
+        pending_failed = uninstall_package(mods, dir, path);
+        if (pending_failed) pe_mod_log(NULL, "mod updater: uninstall failed");
         return;
     }
     snprintf(path, sizeof path, "%s/ready", dir);
@@ -452,12 +475,13 @@ static struct {
     int busy;
     char owner[64], repo[64];
     char installed_tag[64];
-    int manual_install;
+    char source[URL_SIZE];
+    int direct;
     int check_failed;
     char latest_tag[64];
     char asset_name[128];
-    char asset_url[512];
-    char sums_url[512];
+    char asset_url[URL_SIZE];
+    char sums_url[URL_SIZE];
     char status[160];
     char pending_toast[180];
     int staged;
@@ -477,53 +501,69 @@ static void queue_toast(const char *msg) {
     SDL_UnlockMutex(s_up.mu);
 }
 
-static void load_source_and_installed(void) {
-    char mods_dir[1024], path[1200];
-    if (pe_plugin_updater_parse_repo(DEFAULT_REPO, s_up.owner, sizeof s_up.owner, s_up.repo, sizeof s_up.repo))
-        return;
-    if (pe_mod_path(mods_dir, sizeof mods_dir, "mods")) return;
-    if (snprintf(path, sizeof path, "%s/mod_source.txt", mods_dir) < (int)sizeof path) {
-        FILE *fp = fopen(path, "r");
-        if (fp) {
-            char line[256] = "";
-            if (fgets(line, sizeof line, fp)) {
-                char o[64], r[64];
-                if (!pe_plugin_updater_parse_repo(line, o, sizeof o, r, sizeof r))
-                    snprintf(s_up.owner, sizeof s_up.owner, "%s", o),
-                    snprintf(s_up.repo, sizeof s_up.repo, "%s", r);
-            }
-            fclose(fp);
-        }
+/* A direct download has no repository name. Use the URL digest as a stable local key. */
+static int select_source(const char *input) {
+    while (isspace((unsigned char)*input)) input++;
+    size_t n = strlen(input);
+    while (n && isspace((unsigned char)input[n - 1])) n--;
+    if (!n || n >= URL_SIZE) return -1;
+    char url[URL_SIZE], owner[64], repo[64];
+    memcpy(url, input, n);
+    url[n] = 0;
+    if (strpbrk(url, " \t\r\n\\") || strchr(url, '@')) return -1;
+    const int https = !SDL_strncasecmp(url, "https://", 8);
+    const int github = !SDL_strncasecmp(url, "https://github.com/", 19) ||
+                       !SDL_strncasecmp(url, "github.com/", 11) ||
+                       (!strstr(url, "://") && !strchr(url, '.'));
+    const char *filename = strrchr(url, '/');
+    const int direct = https && filename && (ends_with_ci(filename, ".zip") ||
+                                               pe_plugin_updater_safe_mod_name(filename + 1));
+    if (direct) {
+        const char *slash = strchr(url + 8, '/');
+        if (!slash || slash == url + 8 || strpbrk(url, "?#") || strlen(filename + 1) >= 128 || strstr(slash, "..")) return -1;
+        char hash[65];
+        if (pe_imp_sha256_hex((const uint8_t *)url, n, hash)) return -1;
+        SDL_strlcpy(owner, "web", sizeof owner);
+        snprintf(repo, sizeof repo, "%.48s", hash);
+    } else {
+        if (!github || pe_plugin_updater_parse_repo(url, owner, sizeof owner, repo, sizeof repo)) return -1;
+        snprintf(url, sizeof url, "https://github.com/%s/%s", owner, repo);
     }
+    SDL_strlcpy(s_up.source, url, sizeof s_up.source);
+    SDL_strlcpy(s_up.owner, owner, sizeof s_up.owner);
+    SDL_strlcpy(s_up.repo, repo, sizeof s_up.repo);
+    s_up.direct = direct;
+    s_up.latest_tag[0] = s_up.asset_name[0] = s_up.asset_url[0] = s_up.sums_url[0] = 0;
+    s_up.check_failed = 0;
     s_up.installed_tag[0] = 0;
-    s_up.manual_install = 0;
-    if (snprintf(path, sizeof path, "%s/.installed/%s__%s.ver", mods_dir, s_up.owner, s_up.repo) < (int)sizeof path) {
-        FILE *fp = fopen(path, "r");
-        if (fp) {
-            if (fgets(s_up.installed_tag, sizeof s_up.installed_tag, fp)) {
-                size_t l = strlen(s_up.installed_tag);
-                while (l && isspace((unsigned char)s_up.installed_tag[l - 1])) s_up.installed_tag[--l] = 0;
-            }
-            fclose(fp);
+    char mods[1024], path[1200];
+    Package pkg = {0};
+    SDL_strlcpy(pkg.owner, owner, sizeof pkg.owner);
+    SDL_strlcpy(pkg.repo, repo, sizeof pkg.repo);
+    if (!pe_mod_path(mods, sizeof mods, "mods") && !read_installed(mods, &pkg)) {
+        for (int i = 0; i < pkg.count; i++) {
+            snprintf(path, sizeof path, "%s/%s", mods, pkg.files[i]);
+            if (!file_exists(path)) return 0;
         }
+        SDL_strlcpy(s_up.installed_tag, pkg.tag, sizeof s_up.installed_tag);
     }
-    if (is_replay(s_up.owner, s_up.repo)) {
-        snprintf(path, sizeof path, "%s/%s", mods_dir, replay_plugin());
-        const int plugin = file_exists(path);
-        snprintf(path, sizeof path, "%s/resident-evil.pemod", mods_dir);
-        const int addon = file_exists(path);
-        if (!plugin || !addon) s_up.installed_tag[0] = 0;
-        s_up.manual_install = (plugin || addon) && !s_up.installed_tag[0];
-    }
+    return 0;
 }
 
-static void save_source(const char *owner, const char *repo) {
-    char mods_dir[1024], path[1200];
-    if (pe_mod_path(mods_dir, sizeof mods_dir, "mods")) return;
-    SDL_CreateDirectory(mods_dir);
-    if (snprintf(path, sizeof path, "%s/mod_source.txt", mods_dir) >= (int)sizeof path) return;
-    FILE *fp = fopen(path, "w");
-    if (fp) { fprintf(fp, "%s/%s\n", owner, repo); fclose(fp); }
+static void load_source(void) {
+    char path[1200], line[URL_SIZE + 1];
+    if (pe_mod_path(path, sizeof path, "mods/mod_source.txt")) return;
+    FILE *fp = fopen(path, "r");
+    if (!fp) return;
+    if (fgets(line, sizeof line, fp)) select_source(line);
+    fclose(fp);
+}
+
+static void save_source(void) {
+    char mods[1024], path[1200];
+    if (pe_mod_path(mods, sizeof mods, "mods") || !SDL_CreateDirectory(mods)) return;
+    snprintf(path, sizeof path, "%s/mod_source.txt", mods);
+    SDL_SaveFile(path, s_up.source, strlen(s_up.source));
 }
 
 static int save_installed_tag(const Package *pkg) {
@@ -536,6 +576,8 @@ static int save_installed_tag(const Package *pkg) {
     FILE *fp = fopen(temp, "wb");
     if (!fp) return -1;
     int ok = fprintf(fp, "%s\n", pkg->tag) > 0;
+    for (int i = 0; ok && i < pkg->count; i++)
+        ok = fprintf(fp, "%s\n", pkg->files[i]) > 0;
     if (fclose(fp)) ok = 0;
     if (ok && SDL_RenamePath(temp, path)) return 0;
     SDL_RemovePath(temp);
@@ -587,7 +629,7 @@ static int curl_get_mem(const char *url, MemBuf *out, char *err, size_t en) {
         return -1;
     }
     if (!out->len || code < 200 || code >= 300) {
-        snprintf(err, en, "GitHub HTTP %ld", code);
+        snprintf(err, en, "HTTP %ld", code);
         free(out->data); memset(out, 0, sizeof *out);
         return -1;
     }
@@ -651,16 +693,30 @@ static int query_latest_release(const char *owner, const char *repo,
                                 char *asset_url, size_t aun,
                                 char *sums_url, size_t sun,
                                 char *err, size_t en) {
-    const char *pin = is_replay(owner, repo) ? SDL_getenv("RE_PLAY_VERSION") : NULL;
-    if (pin && !*pin) pin = NULL;
+    if (s_up.direct) {
+        const char *name = strrchr(s_up.source, '/') + 1;
+        SDL_strlcpy(asset_name, name, an);
+        SDL_strlcpy(asset_url, s_up.source, aun);
+        snprintf(sums_url, sun, "%.*sSHA256SUMS", (int)(name - s_up.source), s_up.source);
+        MemBuf sums;
+        if (curl_get_mem(sums_url, &sums, err, en)) return -1;
+        char hash[65];
+        int missing = pe_plugin_updater_find_sha256(sums.data, name, hash);
+        free(sums.data);
+        if (missing) {
+            snprintf(err, en, "No checksum for this download");
+            return -1;
+        }
+        snprintf(tag, tn, "%.16s", hash);
+        return 0;
+    }
     const char *suffix = pe_plugin_updater_platform_suffix();
-    if (!suffix || (pin && !valid_tag(pin))) {
-        snprintf(err, en, "%s", suffix ? "Invalid RE_PLAY_VERSION" : "Unsupported platform");
+    if (!suffix) {
+        snprintf(err, en, "Unsupported platform");
         return -1;
     }
     char url[320];
-    snprintf(url, sizeof url, "https://api.github.com/repos/%s/%s/releases/%s%s", owner, repo,
-             pin ? "tags/" : "latest", pin ? pin : "");
+    snprintf(url, sizeof url, "https://api.github.com/repos/%s/%s/releases/latest", owner, repo);
     MemBuf mb;
     if (curl_get_mem(url, &mb, err, en)) return -1;
     cJSON *root = cJSON_Parse(mb.data);
@@ -669,16 +725,14 @@ static int query_latest_release(const char *owner, const char *repo,
 
     const cJSON *jtag = cJSON_GetObjectItemCaseSensitive(root, "tag_name");
     const cJSON *assets = cJSON_GetObjectItemCaseSensitive(root, "assets");
-    if (!cJSON_IsString(jtag) || !valid_tag(jtag->valuestring) || (pin && strcmp(pin, jtag->valuestring)) || !cJSON_IsArray(assets)) {
+    if (!cJSON_IsString(jtag) || !valid_tag(jtag->valuestring) || !cJSON_IsArray(assets)) {
         cJSON_Delete(root);
         snprintf(err, en, "no release assets found");
         return -1;
     }
     snprintf(tag, tn, "%s", jtag->valuestring);
     asset_name[0] = asset_url[0] = sums_url[0] = 0;
-    char expected[128];
-    snprintf(expected, sizeof expected, "RE-Play-%s%s", tag + (tag[0] == 'v'), suffix);
-
+    int best = 0, ambiguous = 0;
     const cJSON *a = NULL;
     cJSON_ArrayForEach(a, assets) {
         const cJSON *nm = cJSON_GetObjectItemCaseSensitive(a, "name");
@@ -688,17 +742,25 @@ static int query_latest_release(const char *owner, const char *repo,
             strlen(dl->valuestring) >= sun || strlen(nm->valuestring) >= an) continue;
         if (!strcmp(nm->valuestring, "SHA256SUMS") || !strcmp(nm->valuestring, "SHA256SUMS.txt"))
             snprintf(sums_url, sun, "%s", dl->valuestring);
-        else if (is_replay(owner, repo) ? !strcmp(nm->valuestring, expected) : ends_with_ci(nm->valuestring, suffix)) {
-            if (*asset_url) {
-                cJSON_Delete(root);
-                snprintf(err, en, "Multiple matching release archives");
-                return -1;
-            }
+        else {
+            const char *name = nm->valuestring;
+            int rank = ends_with_ci(name, suffix) ? 2 : ends_with_ci(name, ".pemod") ? 1 : 0;
+            if (!rank && ends_with_ci(name, ".zip") &&
+                !ends_with_ci(name, "-windows.zip") && !ends_with_ci(name, "-macos.zip") &&
+                !ends_with_ci(name, "-linux.zip") && !ends_with_ci(name, "-linux-arm64.zip")) rank = 1;
+            if (!rank || rank < best) continue;
+            if (rank == best) { ambiguous = 1; continue; }
+            best = rank;
+            ambiguous = 0;
             snprintf(asset_name, an, "%s", nm->valuestring);
             snprintf(asset_url, aun, "%s", dl->valuestring);
         }
     }
     cJSON_Delete(root);
+    if (ambiguous) {
+        snprintf(err, en, "Multiple packages. Paste the exact download URL.");
+        return -1;
+    }
     if (!asset_url[0]) {
         snprintf(err, en, "No %s asset in %s", suffix, tag);
         return -1;
@@ -724,8 +786,8 @@ static int check_worker(void *ud) {
     s_up.asset_url[0] = s_up.sums_url[0] = 0;
     SDL_UnlockMutex(s_up.mu);
 
-    set_status("Checking GitHub releases...");
-    char tag[64], aname[128], aurl[512], surl[512], err[128] = "";
+    set_status("Checking for updates...");
+    char tag[64], aname[128], aurl[URL_SIZE], surl[URL_SIZE], err[128] = "";
     if (query_latest_release(owner, repo, tag, sizeof tag, aname, sizeof aname,
                              aurl, sizeof aurl, surl, sizeof surl, err, sizeof err)) {
         char msg[160];
@@ -757,11 +819,11 @@ static int check_worker(void *ud) {
 
     if (!up_to_date && installed[0]) {
         char t[180];
-        snprintf(t, sizeof t, "Mod update available: %s/%s %s (F1 > Manage mods)", owner, repo, tag);
+        snprintf(t, sizeof t, "Mod update available: %.80s %s (F1 > Manage mods)", aname, tag);
         queue_toast(t);
     } else if (!silent) {
         char t[180];
-        snprintf(t, sizeof t, "%s/%s: %s", owner, repo, up_to_date ? "up to date" : tag);
+        snprintf(t, sizeof t, "%.100s: %s", aname, up_to_date ? "up to date" : tag);
         queue_toast(t);
     }
     return 0;
@@ -769,7 +831,7 @@ static int check_worker(void *ud) {
 
 static int install_worker(void *ud) {
     (void)ud;
-    char owner[64], repo[64], tag[64], aname[128], aurl[512], surl[512], err[128] = "";
+    char owner[64], repo[64], tag[64], aname[128], aurl[URL_SIZE], surl[URL_SIZE], err[128] = "";
     SDL_LockMutex(s_up.mu);
     snprintf(owner, sizeof owner, "%s", s_up.owner);
     snprintf(repo, sizeof repo, "%s", s_up.repo);
@@ -778,18 +840,6 @@ static int install_worker(void *ud) {
     snprintf(aurl, sizeof aurl, "%s", s_up.asset_url);
     snprintf(surl, sizeof surl, "%s", s_up.sums_url);
     SDL_UnlockMutex(s_up.mu);
-
-    if (!aurl[0] || !surl[0]) {
-        set_status("Checking latest release...");
-        if (query_latest_release(owner, repo, tag, sizeof tag, aname, sizeof aname,
-                                 aurl, sizeof aurl, surl, sizeof surl, err, sizeof err)) {
-            char msg[160];
-            snprintf(msg, sizeof msg, "Install failed: %s", err);
-            set_status(msg); queue_toast(msg);
-            SDL_LockMutex(s_up.mu); s_up.busy = 0; SDL_UnlockMutex(s_up.mu);
-            return 0;
-        }
-    }
 
     char mods_dir[1024], zip_path[1200];
     if (pe_mod_path(mods_dir, sizeof mods_dir, "mods") || !SDL_CreateDirectory(mods_dir)) {
@@ -813,7 +863,9 @@ static int install_worker(void *ud) {
     const int fetched = !curl_get_mem(surl, &sums, err, sizeof err);
     int result = -1;
     if (fetched) {
-        if (!SDL_GetAtomicInt(&s_cancel))
+        char hash[65];
+        if (!SDL_GetAtomicInt(&s_cancel) && (!s_up.direct ||
+            (!pe_plugin_updater_find_sha256(sums.data, aname, hash) && !strncmp(tag, hash, 16))))
             result = pe_plugin_updater_stage(zip_path, sums.data, aname, owner, repo, tag);
         free(sums.data);
     }
@@ -832,13 +884,14 @@ static int install_worker(void *ud) {
 
     SDL_LockMutex(s_up.mu);
     snprintf(s_up.latest_tag, sizeof s_up.latest_tag, "%s", tag);
+    SDL_strlcpy(s_up.asset_name, aname, sizeof s_up.asset_name);
     s_up.staged = 1;
     snprintf(s_up.status, sizeof s_up.status, "Staged %s. Restart PE to install.", tag);
     s_up.busy = 0;
     SDL_UnlockMutex(s_up.mu);
 
     char msg[180];
-    snprintf(msg, sizeof msg, "%s/%s %s ready. Restart PE to install.", owner, repo, tag);
+    snprintf(msg, sizeof msg, "%.90s %s ready. Restart PE to install.", aname, tag);
     queue_toast(msg);
     return 0;
 }
@@ -847,6 +900,7 @@ static int install_worker(void *ud) {
 
 static void start_worker(SDL_ThreadFunction fn, const char *name) {
     SDL_LockMutex(s_up.mu);
+    if (!s_up.source[0]) { SDL_UnlockMutex(s_up.mu); pe_toast("Paste a mod URL first"); return; }
     if (s_up.busy || s_up.staged) { SDL_UnlockMutex(s_up.mu); pe_toast("Finish the current update or restart PE"); return; }
     s_up.busy = 1;
     SDL_Thread *old = s_up.thread;
@@ -871,8 +925,7 @@ static void text_status(char *out, unsigned size) {
 
 static void text_installed(char *out, unsigned size) {
     SDL_LockMutex(s_up.mu);
-    const char *version = s_up.installed_tag[0] ? s_up.installed_tag :
-                          s_up.manual_install ? "Unknown version" : "None";
+    const char *version = s_up.installed_tag[0] ? s_up.installed_tag : "None";
     SDL_strlcpy(out, version, size);
     SDL_UnlockMutex(s_up.mu);
 }
@@ -887,38 +940,28 @@ static void text_available(char *out, unsigned size) {
 
 static void text_source(char *out, unsigned size) {
     SDL_LockMutex(s_up.mu);
-    snprintf(out, size, "%s/%s", s_up.owner, s_up.repo);
+    SDL_strlcpy(out, s_up.source[0] ? s_up.source : "No source selected", size);
     SDL_UnlockMutex(s_up.mu);
 }
 
 static void act_paste_url(void) {
     char *clip = SDL_GetClipboardText();
     if (!clip || !*clip) {
-        if (clip) SDL_free(clip);
-        pe_toast("Clipboard is empty — copy a GitHub repo URL first");
-        return;
-    }
-    char o[64], r[64];
-    if (pe_plugin_updater_parse_repo(clip, o, sizeof o, r, sizeof r)) {
         SDL_free(clip);
-        pe_toast("Clipboard is not a GitHub repo URL (e.g. github.com/owner/repo)");
+        pe_toast("Copy a mod URL first");
         return;
     }
-    SDL_free(clip);
     SDL_LockMutex(s_up.mu);
     const int locked = s_up.busy || s_up.staged;
+    const int invalid = !locked && select_source(clip);
+    SDL_free(clip);
+    if (!locked && !invalid) {
+        save_source();
+        s_up.silent_check = 0;
+    }
     SDL_UnlockMutex(s_up.mu);
     if (locked) { pe_toast("Finish the current update or restart PE"); return; }
-    save_source(o, r);
-    SDL_LockMutex(s_up.mu);
-    snprintf(s_up.owner, sizeof s_up.owner, "%s", o);
-    snprintf(s_up.repo, sizeof s_up.repo, "%s", r);
-    s_up.latest_tag[0] = s_up.asset_url[0] = s_up.sums_url[0] = 0;
-    s_up.silent_check = 0;
-    SDL_UnlockMutex(s_up.mu);
-    SDL_LockMutex(s_up.mu);
-    load_source_and_installed();
-    SDL_UnlockMutex(s_up.mu);
+    if (invalid) { pe_toast("Use a GitHub repo or HTTPS mod download URL"); return; }
     start_worker(check_worker, "pe_mod_check");
 }
 
@@ -933,17 +976,21 @@ static void act_install(void) {
     char title[220], help[220];
     SDL_LockMutex(s_up.mu);
     const int busy = s_up.busy || s_up.staged;
-    const char *pin = is_replay(s_up.owner, s_up.repo) ? SDL_getenv("RE_PLAY_VERSION") : NULL;
-    const char *selected = s_up.latest_tag[0] ? s_up.latest_tag : pin && *pin ? pin : "latest";
-    snprintf(title, sizeof title, "%s %s/%s %s?", s_up.installed_tag[0] ? "Update" : "Install",
-             s_up.owner, s_up.repo, selected);
-    snprintf(help, sizeof help,
-             "PE verifies SHA256SUMS and installs on restart. Only install native programs you trust. After an update, rescan your discs in Import.");
+    const int selected = s_up.source[0] != 0;
+    const int checked = s_up.latest_tag[0] != 0;
+    const char *version = s_up.latest_tag;
+    const char *name = s_up.direct ? strrchr(s_up.source, '/') + 1 : s_up.repo;
+    snprintf(title, sizeof title, "%s %.120s %s?", s_up.installed_tag[0] ? "Update" : "Install", name, version);
+    snprintf(help, sizeof help, "Source: %.135s. PE verifies SHA256SUMS and installs on restart. Only install mods you trust.", s_up.source);
     SDL_UnlockMutex(s_up.mu);
+    if (!selected) { pe_toast("Paste a mod URL first"); return; }
     if (busy) { pe_toast("Mod updater is busy"); return; }
+    if (!checked) { pe_toast("Check for updates first"); return; }
     if (pe_menu_confirm(title, help) != 1) return;
-    const int enable = (!*s_allow_native || !pe_mod_core_all(0)) &&
-        pe_menu_confirm("Enable mods and native plugins after download?",
+    const int native = !ends_with_ci(s_up.asset_name, ".pemod");
+    const int enable = ((native && !*s_allow_native) || !pe_mod_core_all(0)) &&
+        pe_menu_confirm(native ? "Enable mods and native plugins after download?" : "Enable mods after download?",
+                        !native ? "This enables all selected mods on restart." :
                         "This allows all enabled mods and native programs in the mods folder to run on restart. "
                         "Only enable them if you trust all of them.") == 1;
     SDL_LockMutex(s_up.mu);
@@ -957,17 +1004,18 @@ static void act_uninstall(void) {
     const int busy = s_up.busy || s_up.staged;
     SDL_UnlockMutex(s_up.mu);
     if (busy) { pe_toast("Finish the pending operation first"); return; }
-    if (pe_menu_confirm("Uninstall RE-Play on restart?",
-                        "Removes the RE-Play plugin and Resident Evil add-on installed by PE. "
-                        "Your imported games and saves stay in place.") != 1) return;
-    if (pe_plugin_updater_stage_uninstall()) {
+    if (!s_up.source[0]) { pe_toast("Paste a mod URL first"); return; }
+    char title[180];
+    snprintf(title, sizeof title, "Uninstall %.120s on restart?", s_up.direct ? strrchr(s_up.source, '/') + 1 : s_up.repo);
+    if (pe_menu_confirm(title, "Removes the files recorded for this source. Your saves stay in place.") != 1) return;
+    if (pe_plugin_updater_stage_uninstall(s_up.owner, s_up.repo)) {
         pe_toast("Could not stage removal. Check for a PE-managed installation.");
         return;
     }
     SDL_LockMutex(s_up.mu);
     s_up.staged = 1;
     SDL_UnlockMutex(s_up.mu);
-    set_status("RE-Play removal staged. Restart PE.");
+    set_status("Removal staged. Restart PE.");
 }
 
 static void updater_tick(void) {
@@ -982,7 +1030,7 @@ static void updater_tick(void) {
     }
     SDL_UnlockMutex(s_up.mu);
     if (enable) {
-        *s_allow_native = 1;
+        if (!ends_with_ci(s_up.asset_name, ".pemod")) *s_allow_native = 1;
         pe_mod_core_request_all(1);
         pe_mod_manage_refresh();
         pe_menu_save_settings();
@@ -1006,34 +1054,34 @@ void pe_plugin_updater_register_menu(int *allow_native) {
     if (!s_up.mu) { curl_global_cleanup(); return; }
     SDL_SetAtomicInt(&s_cancel, 0);
     s_allow_native = allow_native;
-    load_source_and_installed();
+    load_source();
     if (pending_failed) {
         s_up.staged = 1;
         set_status("Pending operation failed. Check the mods folder and restart PE.");
-    } else set_status("Ready to check for a release");
+    } else set_status(s_up.source[0] ? "Ready to check for updates" : "Paste a mod URL to begin");
 
     pe_menu_begin(PE_MENU_MANAGE);
-    pe_menu_page(SUBPAGE, "Install RE-Play or check GitHub for updates. Restart PE to apply a verified release.", 10);
-    pe_menu_register_info(SUBPAGE, "Installed", "Version installed for this repository.", text_installed);
-    pe_menu_register_info(SUBPAGE, "Available", "Release found by the last check for this platform.", text_available);
+    pe_menu_page(SUBPAGE, "Install, update or remove mods. Restart PE to apply changes.", 10);
+    pe_menu_register_info(SUBPAGE, "Installed", "Version or checksum for this source.", text_installed);
+    pe_menu_register_info(SUBPAGE, "Available", "Version or checksum from the last check.", text_available);
     pe_menu_register_info(SUBPAGE, "Status", "Current download or update check state.", text_status);
-    pe_menu_register_info(SUBPAGE, "GitHub repo", "Repository checked for releases (default: sirebacon/re-play).", text_source);
-    pe_menu_register_action(SUBPAGE, "Paste GitHub URL",
-                            "Reads a GitHub repo URL from your clipboard (e.g. https://github.com/sirebacon/re-play) and checks it.",
+    pe_menu_register_info(SUBPAGE, "Source", "Selected mod URL.", text_source);
+    pe_menu_register_action(SUBPAGE, "Paste mod URL",
+                            "Paste a GitHub repository or a direct HTTPS link to a ZIP, .pemod or native plugin.",
                             act_paste_url);
     pe_menu_register_action(SUBPAGE, "Check for updates",
-                            "Queries GitHub Releases for the latest version.", act_check);
+                            "Check the selected source for a new version.", act_check);
     pe_menu_register_action(SUBPAGE, "Install / Update",
                             "Downloads the selected release and verifies SHA256SUMS. Restart PE to install.", act_install);
-    pe_menu_register_action(SUBPAGE, "Uninstall RE-Play",
-                            "Remove a PE-managed RE-Play installation on restart.", act_uninstall);
+    pe_menu_register_action(SUBPAGE, "Uninstall mod",
+                            "Remove the selected mod on restart.", act_uninstall);
     pe_menu_register_toggle_key(SUBPAGE, "mods.auto_check", "Check at startup",
-                                "Automatically check GitHub Releases in the background when the game starts.",
+                                "Check the selected source in the background when the game starts.",
                                 &s_auto_check, NULL);
     pe_menu_register_tick(updater_tick);
     pe_menu_begin(0);
 
-    if (s_auto_check && !pending_failed) {
+    if (s_auto_check && s_up.source[0] && !pending_failed) {
         SDL_LockMutex(s_up.mu);
         s_up.silent_check = 1;
         SDL_UnlockMutex(s_up.mu);

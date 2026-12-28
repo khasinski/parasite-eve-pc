@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 /* Apply any staged mod/plugin updates in <userdata>/mods/.pending/ before plugins are loaded. */
-int pe_plugin_updater_stage_uninstall(void);
+int pe_plugin_updater_stage_uninstall(const char *owner, const char *repo);
 void pe_plugin_updater_apply_pending(void);
 
 /* Register the "Install & update" subpage under F1 > Manage mods, and optionally start
