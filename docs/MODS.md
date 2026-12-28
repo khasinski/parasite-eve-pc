@@ -76,6 +76,33 @@ When it's on, the game also loads mods that come as programs (`.dll`, `.so` or `
 `mods` folder). Those can do anything on your computer, so turn it on only for mods you trust. See
 [native plugins](NATIVE_PLUGINS.md).
 
+### Install and update RE-Play
+
+On Windows, Linux and macOS, open **F1 → Manage mods → Install & update**. This page is available
+in desktop builds with mod downloads enabled. It defaults to the GitHub repository
+[sirebacon/re-play](https://github.com/sirebacon/re-play).
+
+1. Choose **Check for updates** to see the available release, or **Install / Update** to download it.
+   PE selects the archive for your platform and checks it against the release's `SHA256SUMS`.
+2. Confirm the download. If **All mods** or **Allow native mods** is off, PE asks separately whether
+   to enable them after the download succeeds. This enables all selected mods and allows native
+   programs in your mods folder to run. Only accept if you trust them.
+3. When the status says the release is staged, restart PE. It installs the native plugin and
+   `resident-evil.pemod` together before loading mods.
+4. Open **F1 → Import** and add the folder with your Resident Evil 2 discs. After updating,
+   scan the discs again. Start a game or load a save, then open **F1 → Play imported games**.
+
+Choose **Uninstall RE-Play**, confirm and restart PE to remove a PE-managed installation.
+This removes the plugin, add-on and version record. Imported games, saves and other mods stay in place.
+
+**Check at startup** is off by default. Turning it on checks for a release in the background.
+Downloads still require confirmation. Set `RE_PLAY_VERSION` before launching PE to select a
+specific release tag, such as `v0.6.2`. PE tracks versions it installed itself. For an existing
+manual installation, the first check shows the available release.
+
+**Paste GitHub URL** selects a different repository. Its release must include a matching platform
+archive and checksum list. To switch back, paste `https://github.com/sirebacon/re-play`.
+
 Some rows are marked "press twice", such as **Buy** and **Dismantle**. The first press asks, the
 second press does it. Rows on **F1 → PE Enhancements → Debug** are tuning and test tools. They
 change the balance and are not needed for normal play.
