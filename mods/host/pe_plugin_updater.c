@@ -452,6 +452,8 @@ static struct {
     int busy;
     char owner[64], repo[64];
     char installed_tag[64];
+    int manual_install;
+    int check_failed;
     char latest_tag[64];
     char asset_name[128];
     char asset_url[512];
@@ -494,6 +496,7 @@ static void load_source_and_installed(void) {
         }
     }
     s_up.installed_tag[0] = 0;
+    s_up.manual_install = 0;
     if (snprintf(path, sizeof path, "%s/.installed/%s__%s.ver", mods_dir, s_up.owner, s_up.repo) < (int)sizeof path) {
         FILE *fp = fopen(path, "r");
         if (fp) {
@@ -508,7 +511,9 @@ static void load_source_and_installed(void) {
         snprintf(path, sizeof path, "%s/%s", mods_dir, replay_plugin());
         const int plugin = file_exists(path);
         snprintf(path, sizeof path, "%s/resident-evil.pemod", mods_dir);
-        if (!plugin || !file_exists(path)) s_up.installed_tag[0] = 0;
+        const int addon = file_exists(path);
+        if (!plugin || !addon) s_up.installed_tag[0] = 0;
+        s_up.manual_install = (plugin || addon) && !s_up.installed_tag[0];
     }
 }
 
@@ -714,6 +719,7 @@ static int check_worker(void *ud) {
     snprintf(repo, sizeof repo, "%s", s_up.repo);
     snprintf(installed, sizeof installed, "%s", s_up.installed_tag);
     silent = s_up.silent_check;
+    s_up.check_failed = 0;
     s_up.latest_tag[0] = s_up.asset_name[0] = 0;
     s_up.asset_url[0] = s_up.sums_url[0] = 0;
     SDL_UnlockMutex(s_up.mu);
@@ -726,7 +732,10 @@ static int check_worker(void *ud) {
         snprintf(msg, sizeof msg, "Check failed: %s", err);
         set_status(msg);
         if (!silent) queue_toast(msg);
-        SDL_LockMutex(s_up.mu); s_up.busy = 0; SDL_UnlockMutex(s_up.mu);
+        SDL_LockMutex(s_up.mu);
+        s_up.check_failed = 1;
+        s_up.busy = 0;
+        SDL_UnlockMutex(s_up.mu);
         return 0;
     }
 
@@ -860,6 +869,22 @@ static void text_status(char *out, unsigned size) {
     SDL_UnlockMutex(s_up.mu);
 }
 
+static void text_installed(char *out, unsigned size) {
+    SDL_LockMutex(s_up.mu);
+    const char *version = s_up.installed_tag[0] ? s_up.installed_tag :
+                          s_up.manual_install ? "Unknown version" : "None";
+    SDL_strlcpy(out, version, size);
+    SDL_UnlockMutex(s_up.mu);
+}
+
+static void text_available(char *out, unsigned size) {
+    SDL_LockMutex(s_up.mu);
+    const char *version = s_up.latest_tag[0] ? s_up.latest_tag :
+                          s_up.busy ? "Checking..." : s_up.check_failed ? "Check failed" : "Not checked";
+    SDL_strlcpy(out, version, size);
+    SDL_UnlockMutex(s_up.mu);
+}
+
 static void text_source(char *out, unsigned size) {
     SDL_LockMutex(s_up.mu);
     snprintf(out, size, "%s/%s", s_up.owner, s_up.repo);
@@ -985,12 +1010,12 @@ void pe_plugin_updater_register_menu(int *allow_native) {
     if (pending_failed) {
         s_up.staged = 1;
         set_status("Pending operation failed. Check the mods folder and restart PE.");
-    } else if (s_up.installed_tag[0]) {
-        snprintf(s_up.status, sizeof s_up.status, "Installed %s", s_up.installed_tag);
     } else set_status("Ready to check for a release");
 
     pe_menu_begin(PE_MENU_MANAGE);
     pe_menu_page(SUBPAGE, "Install RE-Play or check GitHub for updates. Restart PE to apply a verified release.", 10);
+    pe_menu_register_info(SUBPAGE, "Installed", "Version installed for this repository.", text_installed);
+    pe_menu_register_info(SUBPAGE, "Available", "Release found by the last check for this platform.", text_available);
     pe_menu_register_info(SUBPAGE, "Status", "Current download or update check state.", text_status);
     pe_menu_register_info(SUBPAGE, "GitHub repo", "Repository checked for releases (default: sirebacon/re-play).", text_source);
     pe_menu_register_action(SUBPAGE, "Paste GitHub URL",

@@ -96,6 +96,8 @@ Choose **Uninstall RE-Play**, confirm and restart PE to remove a PE-managed inst
 This removes the plugin, add-on and version record. Imported games, saves and other mods stay in place.
 
 **Check at startup** is off by default. Turning it on checks for a release in the background.
+The **Installed** and **Available** rows show the installed version and the release found by
+the last check. A manual install without a version record shows **Unknown version**.
 Downloads still require confirmation. Set `RE_PLAY_VERSION` before launching PE to select a
 specific release tag, such as `v0.6.2`. PE tracks versions it installed itself. For an existing
 manual installation, the first check shows the available release.
