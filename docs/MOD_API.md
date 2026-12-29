@@ -159,6 +159,9 @@ The host also publishes `content_registry`, `inventory_actions`, `equipment_effe
 all described in `EXTENSION_APIS.md`.
 `texture_memory` is the host's too: see [Model textures](#model-textures). So is `imported_saves`: see
 [Imported games' saves](#imported-games-saves).
+`main_menu_rows` (`mods/host/main_menu_rows_api.h`) leaves rows that mods add to Aya's menu, such as the Mod
+Catalog's or Key Items', out of it while a mod plays something with no use for them. The mods behind the
+rows keep working and no setting changes.
 
 ### Imported games' saves
 
