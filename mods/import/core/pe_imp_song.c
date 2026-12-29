@@ -71,6 +71,11 @@ static int has_signatures(const PeImpSong *song)
            !memcmp(sub + song->seq_size[1], "pBAV", 4);
 }
 
+int pe_imp_song_check(const PeImpSong *s)
+{
+    return payload_size(s->format, s->seq_size[0], s->seq_size[1], s->instrument_size, s->sample_size) && has_signatures(s) ? 0 : -1;
+}
+
 int pe_imp_song_save(const PeImpSong *song, const char *folder, char *why, size_t n)
 {
     size_t bytes = payload_size(song->format, song->seq_size[0], song->seq_size[1],

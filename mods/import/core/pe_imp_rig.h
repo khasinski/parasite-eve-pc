@@ -51,4 +51,7 @@ typedef struct PeImpRig {
  * fit. 0, or -1 if the rig names a joint the skeleton has no bone for (-1) or that isn't one. */
 int pe_imp_rig_resolve(const PeImpRig *rig, const PeImpSkeleton *host, PeImpRig *out);
 
+/* 1 when every bone and part the rig names is there in a model of `bones` bones and `parts` parts. */
+int pe_imp_rig_fits(const PeImpRig *rig, int bones, int parts);
+
 #endif

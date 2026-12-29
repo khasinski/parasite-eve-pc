@@ -21,6 +21,7 @@
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
+#include "pe_model_hd.h"
 #include "pe_pages.h"
 #include "pe_tex_api.h"
 #include "pe1/entity_frame_update.h"
@@ -46,6 +47,7 @@ typedef struct {
     PeImpWeaponInfo info;
     Pe1WeaponArt art;
     PeTexHold tex[PE1_WEAPON_PAGES];
+    PeModelHd hd[PE1_WEAPON_PAGES];
 } Look;
 static Look s_look[2];
 
@@ -74,6 +76,14 @@ static void tex_release(Look *l) {
 static int tex_ready(const Look *l) {
     for (int i = 0; i < l->art.pages; i++) if (!pe_tex_held(&l->tex[i])) return 0;
     return l->art.pages > 0;
+}
+
+/* Its HD pictures, when a mod has some. */
+static void tex_hd(Look *l) {
+    for (int i = 0; i < l->art.pages; i++) {
+        const Pe1WeaponPage *p = &l->art.page[i];
+        pe_model_hd(&l->hd[i], &l->tex[i], l->id, p->page, p->w * 2, p->h, p->palette, p->rows);
+    }
 }
 
 static int tex_place(Look *l, Pe1WeaponSpot *spots, char *why, size_t n) {
@@ -167,8 +177,11 @@ static void tie(void) {
     written = want;
 }
 
-static const char *wanted(int kind) {
-    const char *id = kind ? pe_ward_weapon_look(pe1_weapon_kind(kind)->use) : NULL;
+/* A look held by what is being played shows in the field whatever kind she holds; in a battle, where
+ * she strikes or fires with what she holds, only for its own use. */
+static const char *wanted(int kind, int battle) {
+    const char *held = battle ? NULL : pe_ward_weapon_held();
+    const char *id = !kind ? NULL : held ? held : pe_ward_weapon_look(pe1_weapon_kind(kind)->use);
     return id ? id : "";
 }
 
@@ -183,18 +196,22 @@ static void dress(PeHookHeldWeapon *held) {
     char why[200] = "";
     Look *l;
     s_on.look = NULL, s_on.kind = kind, s_on.body = her_body();
-    snprintf(s_on.asked, sizeof s_on.asked, "%s", wanted(kind));
+    snprintf(s_on.asked, sizeof s_on.asked, "%s", wanted(kind, held->in_battle));
     if (!s_on.asked[0] || !(l = look_get(pe1_weapon_kind(kind)->use, s_on.asked))) { flash_move(0, 0); return; }
     if (!s_on.body) {
         pe_log("weapon_look", "%s: no right hand known on this body", l->id);
         flash_move(0, 0);
         return;
     }
-    if (pe1_weapon_hold(&l->m, &l->info, as, &hold, why, sizeof why) || tex_place(l, spots, why, sizeof why) ||
-        pe1_weapon_pack(&l->m, l->info.part, &hold, &l->art, spots, held->model, (const int16_t (*)[4])g_RenderNormalTable, as,
+    /* A look of another use (a held knife while she has a gun) is held as its own kind: a blade as her club. */
+    const int fit = l->info.uses & pe1_weapon_kind(as)->use ? as
+                  : l->info.uses & PE_IMP_WEAPON_MELEE ? PE1_WEAPON_CLUB : PE1_WEAPON_HANDGUN;
+    if (pe1_weapon_hold(&l->m, &l->info, fit, &hold, why, sizeof why) || tex_place(l, spots, why, sizeof why) ||
+        pe1_weapon_pack(&l->m, l->info.part, &hold, &l->art, spots, held->model, (const int16_t (*)[4])g_RenderNormalTable, fit,
                         s_on.body->grip_r < 0, &b,
                         why, sizeof why)) {
         pe_mod_log(OWNER, "weapon look %s as %s: %s", l->id, pe1_weapon_kind(kind)->name, why);
+        tex_release(l);                                          /* a rifle's look, say, once she takes a handgun */
         flash_move(0, 0);
         return;
     }
@@ -205,7 +222,7 @@ static void dress(PeHookHeldWeapon *held) {
     if (!s_block[s_turn].packets) { free(b.model), s_block[s_turn].model = NULL; flash_move(0, 0); return; }
     held->model = b.model, held->packets = s_block[s_turn].packets;
     s_on.look = l;
-    flash_move(held->in_battle ? kind : 0, b.tip - b.own_tip);
+    flash_move(held->in_battle && fit == as ? kind : 0, b.tip - b.own_tip);
     Look *other = &s_look[l == &s_look[0]];
     if (other->state == 1) tex_release(other);                   /* only the one in her hand takes memory */
     pe_log("weapon_look", "%s on %s in %s, %s body, at her %s: %d points, %d+%d faces, tip %d (own %d)", l->id,
@@ -245,8 +262,9 @@ static int on_frame(void *ctx, void *user) {
     if (g_GameStateFlags & 4) return 0;                          /* a look picked in the menu goes on as it closes */
     /* in a battle the game itself sets the new weapon up */
     const int kind = battle ? s_on.kind : held_kind();
-    if (kind == s_on.kind && !strcmp(wanted(kind), s_on.asked) &&
+    if (kind == s_on.kind && !strcmp(wanted(kind, battle), s_on.asked) &&
         (!s_on.asked[0] || her_body() == s_on.body) && (!s_on.look || tex_ready(s_on.look))) {
+        if (s_on.look) tex_hd(s_on.look);
         tie();
         return 0;
     }
@@ -259,6 +277,8 @@ static int on_frame(void *ctx, void *user) {
 static int on_field_draw(void *ctx, void *user) {
     RenderObjectEntity *o = &g_GameState.scene_object;
     (void)user;
+    if (pe_ward_weapon_hidden() && !(g_GameStateFlags & 2) && ctx == &g_PlayerEntity->render_object)
+        return PE_HANDLED_STOP;                                   /* her hand emptied by what is played */
     if (!s_on.look || ctx != &g_PlayerEntity->render_object) return 0;
     if (!(g_GameStateFlags & 2) && (g_FieldMoveLock & 2) && !(s_walking && pe_free_field())) return PE_HANDLED_STOP;
     if (her_body() != s_on.body) return PE_HANDLED_STOP;          /* she has just changed: made again next frame */

@@ -74,6 +74,10 @@ static int frames_ok(const PeImpImageSet *set) {
     return 1;
 }
 
+int pe_imp_imageset_check(const PeImpImageSet *s) {
+    return payload_size(s->format, s->width, s->height, s->count, s->size, s->extra) && frames_ok(s) ? 0 : -1;
+}
+
 static FILE *open_set(const char *folder, const char *mode) {
     char path[PE_IMP_PATH_MAX];
     if (snprintf(path, sizeof path, "%s/imageset.bin", folder) >= (int)sizeof path) return NULL;

@@ -253,6 +253,17 @@ int pe_tex_mgr_get(const PeTexMgr *m, PeTexHandle handle, PeTexPlacement *out) {
     return 0;
 }
 
+static PeTexEntry entry_of(const Slot *s) {
+    return (PeTexEntry){s->owner, s->tag, s->scope, s->bank, s->tex.w, s->tex.h, s->clut.h};
+}
+
+int pe_tex_mgr_entry(const PeTexMgr *m, PeTexHandle handle, PeTexEntry *out) {
+    const Slot *s = find(m, handle);
+    if (!s) return -1;
+    *out = entry_of(s);
+    return 0;
+}
+
 void pe_tex_mgr_release(PeTexMgr *m, PeTexHandle handle) {
     Slot *s = find(m, handle);
     if (s) release(m, s);
@@ -294,6 +305,7 @@ void pe_tex_mgr_each(const PeTexMgr *m, void (*visit)(const PeTexEntry *entry, v
     for (int i = 0; m && i < m->slots; ++i) {
         const Slot *s = &m->slot[i];
         if (!s->bank || s->retired) continue;
-        visit(&(PeTexEntry){s->owner, s->tag, s->scope, s->bank, s->tex.w, s->tex.h, s->clut.h}, user);
+        const PeTexEntry entry = entry_of(s);
+        visit(&entry, user);
     }
 }

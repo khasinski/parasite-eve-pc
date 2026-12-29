@@ -123,12 +123,16 @@ static int anim_in(PeEnemyPack *p, const PeImpAnimation *a, const char *name, in
                    const PeImpEnemyMoveHints *motion, char *why, size_t n) {
     if (move < 0 || (uint32_t)move >= a->moves || !a->move[move].frames)
         return fail(why, n, "the profile's \"%s\" names move %ld, which is empty or missing", name, move);
+    /* pe_enemy_write makes a file of this name, and it can come from an add-on */
+    if (!*name || strpbrk(name, "/\\:*?\"<>|") || strstr(name, "..")) return fail(why, n, "the move name \"%s\" can't be a file name", name, 0);
+    for (const char *c = name; *c; c++) if ((unsigned char)*c < 32) return fail(why, n, "%sa move name has a control character", "", 0);
     if (p->anims == PE_ENEMY_MAX_ANIMS) return fail(why, n, "%stoo many anims", "", 0);
     const PeImpMove *mv = &a->move[move];
     PeEnemyAnim *an = &p->anim[p->anims];
     size_t words = 3 + 3 * (size_t)p->bones;
     const unsigned frames = motion && motion->attack_frames > mv->frames ? motion->attack_frames : mv->frames;
     an->frames = (int)frames;
+    an->travel = NULL;
     an->data = malloc(words * frames * sizeof *an->data);
     an->event = malloc(frames * sizeof *an->event);
     if (!an->data || !an->event) { free(an->data), free(an->event); an->data = NULL, an->event = NULL; return fail(why, n, "%sout of memory", "", 0); }
@@ -156,9 +160,33 @@ static int anim_in(PeEnemyPack *p, const PeImpAnimation *a, const char *name, in
         unsigned s = e & PE_IMP_EVENT_SOUND;
         an->event[k] = (uint16_t)((s < PE_ENEMY_MAX_SOUNDS ? s : 0) | (e & PE_IMP_EVENT_HIT ? PE_ENEMY_EVENT_HIT : 0));
     }
+    /* the clip's travel, as the source moves the body by it (a hop borrows the pose, not the travel) */
+    if (mv->speed && !leap && (an->travel = malloc(3 * (size_t)frames * sizeof *an->travel)))
+        for (unsigned k = 0; k < frames; k++)
+            for (int c = 0; c < 3; c++) an->travel[3 * k + c] = mv->speed[3 * (k < mv->frames ? k : mv->frames - 1) + c];
     snprintf(an->name, sizeof an->name, "%s", name);
     p->anims++;
     return 0;
+}
+
+int pe_enemy_add_clip(PeEnemyPack *p, const PeImpAnimation *moves, unsigned move, const char *name, char *why,
+                      size_t n) {
+    if (moves->bones != (unsigned)p->bones)
+        return fail(why, n, "the moves are for another skeleton (%s%ld bones)", "", (long)moves->bones);
+    if (move > 0x7FFFFFFF || anim_in(p, moves, name, (int)move, NULL, why, n)) return -1;
+    PeEnemyAnim *anim = &p->anim[p->anims - 1];
+    const int idle = p->role[PE_ANIM_IDLE];
+    const int16_t *rest = idle >= 0 && p->anim[idle].frames ? p->anim[idle].data : NULL;
+    const size_t words = 3 + 3 * (size_t)p->bones;
+    for (int i = 0; i < anim->frames; i++) {
+        int16_t *frame = anim->data + i * words;
+        frame[0] = rest ? rest[0] : 0;   /* the source's place in its room is not the battle's */
+        frame[2] = rest ? rest[2] : 0;
+        anim->event[i] = 0;
+    }
+    free(anim->travel);
+    anim->travel = NULL;
+    return p->anims - 1;
 }
 
 /* floor to the top of the head in the idle pose (source units, y down) */
@@ -187,12 +215,13 @@ static int front_of(const PeEnemyPack *p, int anim, int k, int16_t (*pose)[3]) {
     return (int)lrint(front);
 }
 
-/* the frame a blow lands: the move's first hit frame, else where it reaches furthest forward */
-static int blow_frame(const PeEnemyPack *p, int anim, int16_t (*pose)[3]) {
+/* the frame a blow lands: the move's first hit frame, else where it reaches furthest forward; only
+ * frames from..to count (the source's own window, else the whole clip) */
+static int blow_frame(const PeEnemyPack *p, int anim, int from, int to, int16_t (*pose)[3]) {
     const PeEnemyAnim *a = &p->anim[anim];
-    for (int k = 0; a->event && k < a->frames; k++) if (a->event[k] & PE_ENEMY_EVENT_HIT) return k;
-    int best = 0, front = -1;
-    for (int k = 0; k < a->frames; k++) {
+    for (int k = from; a->event && k <= to; k++) if (a->event[k] & PE_ENEMY_EVENT_HIT) return k;
+    int best = from, front = -1;
+    for (int k = from; k <= to; k++) {
         const int f = front_of(p, anim, k, pose);
         if (f < 0) break;
         if (f > front) front = f, best = k;
@@ -210,7 +239,10 @@ static void scale(PeEnemyPack *p, double sc) {
     size_t words = 3 + 3 * (size_t)p->bones;
     for (int a = 0; a < p->anims; a++)
         for (int k = 0; k < p->anim[a].frames; k++)
-            for (int c = 0; c < 3; c++) p->anim[a].data[k * words + c] = clamp16(p->anim[a].data[k * words + c] * sc);
+            for (int c = 0; c < 3; c++) {
+                p->anim[a].data[k * words + c] = clamp16(p->anim[a].data[k * words + c] * sc);
+                if (p->anim[a].travel) p->anim[a].travel[3 * k + c] = clamp16(p->anim[a].travel[3 * k + c] * sc);
+            }
 }
 
 int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnemyProfile *prof,
@@ -259,8 +291,18 @@ int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnem
         PeEnemyAttack *at = &p->attack[p->attacks];
         if ((at->anim = pe_enemy_pack_anim(p, prof->attack[i].anim)) < 0) { fail(why, n, "an attack names \"%s\", not in the profile's moves", prof->attack[i].anim, 0); goto out; }
         at->power = at->damage = prof->attack[i].power, at->range = prof->attack[i].range;
+        at->move = -1;                                 /* the source move its anim was made from */
+        for (int k = 0; k < PE_IMP_ENEMY_ANIMS && prof->anim[k].name; k++)
+            if (!strcmp(prof->anim[k].name, prof->attack[i].anim)) at->move = prof->anim[k].move;
+        int from = 0, to = p->anim[at->anim].frames - 1;   /* the source's window for it, if it has one */
+        for (int k = 0; at->move >= 0 && k < PE_IMP_ENEMY_ATTACKS && hints.hit_window[k].to; k++)
+            if (hints.hit_window[k].move == at->move && hints.hit_window[k].from >= 0 && hints.hit_window[k].from <= to) {
+                from = hints.hit_window[k].from;
+                if (hints.hit_window[k].to < to) to = hints.hit_window[k].to;
+                break;
+            }
         int hit = prof->attack[i].hit;                 /* the profile's own frame, when it has one */
-        at->hit = hit > 0 && hit < p->anim[at->anim].frames ? hit : blow_frame(p, at->anim, pose);
+        at->hit = hit > 0 && hit < p->anim[at->anim].frames ? hit : blow_frame(p, at->anim, from, to, pose);
         if (at->range <= 0) {   /* never inside its own body (radius): it would stand in Aya */
             const int front = (int)lrint(front_of(p, at->anim, at->hit, pose) * info->scale);
             at->range = (front > p->radius ? front : p->radius) + PE_AYA_HALF_WIDTH;
@@ -268,6 +310,7 @@ int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnem
         p->attacks++;
     }
     scale(p, info->scale);
+    p->source_scale = info->scale;
     for (int i = 0; i < sound_count && i < PE_ENEMY_MAX_SOUNDS; i++) {
         PeEnemySound *s = &p->sound[p->sounds++];
         if (!sounds[i]) continue;                       /* a gap keeps the numbering: silent */
@@ -367,9 +410,11 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
         snprintf(name, sizeof name, "anims/%s.bin", an->name);
         if (open_out(&o, folder, name, why, n)) return -1;
         fwrite("PEEA", 1, 4, o.f);
-        w16(&o, an->event ? 2 : 1), w16(&o, (unsigned)p->bones), w16(&o, (unsigned)an->frames), w16(&o, 0);
+        const int travel = an->event && an->travel;
+        w16(&o, travel ? 3 : an->event ? 2 : 1), w16(&o, (unsigned)p->bones), w16(&o, (unsigned)an->frames), w16(&o, 0);
         for (size_t i = 0; i < words * (size_t)an->frames; i++) w16(&o, (uint16_t)an->data[i]);
         for (int k = 0; an->event && k < an->frames; k++) w16(&o, an->event[k]);
+        for (int k = 0; travel && k < 3 * an->frames; k++) w16(&o, (uint16_t)an->travel[k]);
         if (close_out(&o, name, why, n)) return -1;
     }
     for (int s = 0; s < p->sounds; s++) {
@@ -404,11 +449,15 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
     fprintf(f, "},\n  \"attacks\": [");
     for (int i = 0; i < p->attacks; i++) {
         const PeEnemyAttack *at = &p->attack[i];
-        fprintf(f, "%s{\"anim\": \"%s\", \"damage\": %d, \"power\": %d, \"range\": %d, \"hit\": %d}", i ? ", " : "",
+        fprintf(f, "%s{\"anim\": \"%s\", \"damage\": %d, \"power\": %d, \"range\": %d, \"hit\": %d", i ? ", " : "",
                 p->anim[at->anim].name, at->damage, at->power, at->range, at->hit);
+        if (at->move >= 0) fprintf(f, ", \"move\": %d", at->move);
+        fputc('}', f);
     }
-    fprintf(f, "],\n  \"behavior\": {\"speed\": %d, \"charge\": %d, \"radius\": %d, \"stagger\": %d, \"altitude\": %d}",
+    fprintf(f, "],\n  \"behavior\": {\"speed\": %d, \"charge\": %d, \"radius\": %d, \"stagger\": %d, \"altitude\": %d",
             p->speed, p->charge, p->radius, p->stagger, p->altitude);
+    if (p->source_scale > 0) fprintf(f, ", \"source_scale\": %.6f", p->source_scale);
+    fputc('}', f);
     if (p->sounds) {
         fprintf(f, ",\n  \"sounds\": [");
         for (int s = 0; s < p->sounds; s++) fprintf(f, "%s\"sounds/%02d.wav\"", s ? ", " : "", s);
@@ -416,6 +465,7 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
     }
     if (p->hurt_sound) fprintf(f, ",\n  \"hurt_sound\": %d", p->hurt_sound);
     if (p->death_sound) fprintf(f, ",\n  \"death_sound\": %d", p->death_sound);
+    if (p->attack_sound) fprintf(f, ",\n  \"attack_sound\": %d", p->attack_sound);
     fprintf(f, ",\n  \"audio_roles\": %u\n}\n", pe_enemy_pack_audio_roles(p));
     return fclose(f) ? fail(why, n, "can't write %s", "enemy.json", 0) : 0;
 }

@@ -75,6 +75,8 @@ int main(void)
     int rc;
     while ((rc = assets->status(second)) == 0 && SDL_GetTicks() < deadline) SDL_Delay(1);
     assert(rc == 1 && audio->preview_clip(second) == 1);
+    PeRecordView view;
+    assert(assets->record_view(second, &view) == -1);           /* a Sound, not a Record */
     assets->release(second);
     assert(assets->status(second) == -1);
 
@@ -84,6 +86,13 @@ int main(void)
     while ((rc = assets->status(missing)) == 0 && SDL_GetTicks() < deadline) SDL_Delay(1);
     assert(rc == -1 && audio->preview_clip(missing) == -1);
     assets->release(missing);
+    /* Records come from disc-backed catalogs only (pe_mod_import_test reads one back); here: one that isn't there */
+    PeAssetHandle record = assets->acquire_record("sample:room/missing");
+    assert(record);
+    deadline = SDL_GetTicks() + 2000;
+    while ((rc = assets->record_view(record, &view)) == 0 && SDL_GetTicks() < deadline) SDL_Delay(1);
+    assert(rc == -1 && assets->status(record) == -1);
+    assets->release(record);
     /* PsyZ's window-close path can tear down SDL before the mod host fallback. */
     SDL_Quit();
     pe_mod_pe_assets.shutdown();

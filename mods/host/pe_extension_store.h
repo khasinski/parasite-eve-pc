@@ -39,6 +39,11 @@ int pe_extension_owner_available(const char *);
 int pe_extension_register(const PeExtensionSection *section);
 PeRegResult pe_extension_enable(const PeExtensionSection *section);
 int pe_extension_available(const PeExtensionSection *section);
+/* One section of the companion file a card save links to, read without loading it (a card list's
+ * preview): 1 and the section in `out` (its layout version and size), 0 if the save has none, -1 if the
+ * file can't be read or the section is too large or needs a newer reader than `reader`. */
+int pe_extension_peek(const char *path, const unsigned char *block, const char *key, unsigned reader,
+                      unsigned *version, void *out, unsigned capacity, unsigned *size);
 /* A validated section in the prepared load, before any live state is replaced. */
 int pe_extension_load_has(const PeExtensionSection *section);
 /* Snapshot into caller memory only; patch replaces an existing v1 section in the copy.

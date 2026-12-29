@@ -721,7 +721,7 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
 #define FAIL(msg) do { if (why && n) snprintf(why, n, "%s", msg); goto out; } while (0)
     if (load_aya(pe, &a)) { aya_free(&a); FAIL("Aya's bundle could not be read from the Parasite Eve disc"); }
     if (!tab) FAIL("out of memory");
-    if ((int)src->parts < rig->parts || (int)src->bones <= rig->ref_thigh_r) FAIL("the model doesn't match its rig profile");
+    if (!pe_imp_rig_fits(rig, (int)src->bones, (int)src->parts)) FAIL("the model doesn't match its rig profile");
     for (int i = 0; i < 240; i++) { V3 v = {normals[i][0], normals[i][1], normals[i][2]}; vunit(v, tab[i]); }
     PE_IMP_PROGRESS(prog, "fitting the model", 1, 4);
     if (pe1_fit_frames(src, &a, rig, &fit)) FAIL("the model's foot doesn't show which way it faces, and its rig doesn't say");

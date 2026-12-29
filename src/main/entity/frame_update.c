@@ -385,13 +385,22 @@ void Entity_FrameUpdate(void) {
         }
 
 #ifdef PE_MODS
+        /* This call also draws the weapon in her hand (Scene_UpdateBgDraw), so it keeps the view she was
+         * drawn with. Each way of drawing it sets the scroll state's screen offset: centred here, as hers. */
+        GeomScrollCoordinates *scroll = &g_GeomScroll.state.position;
+        const int saved_x = scroll->screenOffsetX;
+        const int saved_y = scroll->screenOffsetY;
+        if (fixed) scroll->screenOffsetX = 160, scroll->screenOffsetY = 112;
+#endif
+        Scene_LoadEntityTextures();
+#ifdef PE_MODS
         if (fixed) {
+            scroll->screenOffsetX = saved_x, scroll->screenOffsetY = saved_y;
             memcpy(g_EntityRenderScratch, saved_view, sizeof saved_view);
             gte_ctc2_26(saved_view[8]);
             Render_SetGteScreenOffset();
         }
 #endif
-        Scene_LoadEntityTextures();
         Pm_RunPrimary();
         Render_ResetGteScreenOffset();
 

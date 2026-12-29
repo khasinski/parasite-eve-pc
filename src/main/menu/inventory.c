@@ -809,6 +809,12 @@ int Menu_IsMemCardSlotCompatible(int arg0) {
         ptr = MemCard_GetSlot(g_MenuActiveWidget->selected_base - 0x25, arg0);
         if (ptr == 0) return 0;
         result = ptr->state != MEMCARD_SLOT_UNAVAILABLE;
+#ifdef PE_MODS
+        /* An imported game's save dialog writes over no other save. */
+        if (result && Menu_ImportedCardMode() == 2 && ptr->state != MEMCARD_SLOT_EMPTY &&
+            !pe_imported_saves_selected(g_MenuActiveWidget->selected_base - 0x25, arg0))
+            result = 0;
+#endif
     } else {
         ptr = MemCard_GetSlot(g_MenuActiveWidget->selected_base - 0x25, arg0);
         if (ptr == 0) return 0;

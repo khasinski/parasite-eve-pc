@@ -30,6 +30,7 @@ public class LauncherActivity extends Activity {
     private static final int EXPORT_REPORT = 2;
     private static final int EXPORT_SAVES = 3;
     private static final int IMPORT_SAVES = 4;
+    private static final String SAVE_NAME_PATTERN = "(?:BASLUS-00662|BISLPS-01230)000000[01][A-O]";
     private TextView status;
     private ProgressBar progress;
     private Button importButton;
@@ -244,7 +245,7 @@ public class LauncherActivity extends Activity {
                     }
                 }
                 java.util.LinkedHashMap<String, byte[]> saves = new java.util.LinkedHashMap<>();
-                if (archive.length() == 8192 && name != null && name.matches("BASLUS-00662000000[01][A-O]")) {
+                if (archive.length() == 8192 && name != null && name.matches(SAVE_NAME_PATTERN)) {
                     saves.put("bu00/" + name, java.nio.file.Files.readAllBytes(archive.toPath()));
                 } else {
                     try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(archive)) {
@@ -255,7 +256,7 @@ public class LauncherActivity extends Activity {
                             if (++count > 64) throw new java.io.IOException("Too many archive entries.");
                             if (entry.isDirectory() && entry.getName().matches("bu[01]0/")) continue;
                             String path = entry.getName();
-                            if (!path.matches("bu[01]0/BASLUS-00662000000[01][A-O]") || entry.getSize() != 8192
+                            if (!path.matches("bu[01]0/" + SAVE_NAME_PATTERN) || entry.getSize() != 8192
                                     || saves.containsKey(path))
                                 throw new java.io.IOException("Invalid or duplicate save entry: " + path);
                             byte[] bytes = new byte[8192];
@@ -274,7 +275,7 @@ public class LauncherActivity extends Activity {
                         }
                     }
                 }
-                if (saves.isEmpty()) throw new java.io.IOException("No saves found. Select a save ZIP or an original BASLUS-00662 save file.");
+                if (saves.isEmpty()) throw new java.io.IOException("No saves found. Select a save ZIP or an original BASLUS-00662 / BISLPS-01230 save file.");
                 File root = new File(getFilesDir(), "memory-cards");
                 if (!root.isDirectory() && !root.mkdirs()) throw new java.io.IOException("Cannot create memory cards.");
                 root = root.getCanonicalFile();
@@ -343,7 +344,7 @@ public class LauncherActivity extends Activity {
                     if (!directory.getCanonicalFile().equals(directory))
                         throw new java.io.IOException("Memory card directory is a link.");
                     File[] saves = directory.listFiles(f -> f.isFile()
-                        && f.getName().matches("BASLUS-00662000000[01][A-O]"));
+                        && f.getName().matches(SAVE_NAME_PATTERN));
                     if (saves == null) continue;
                     Arrays.sort(saves);
                     for (File save : saves) {

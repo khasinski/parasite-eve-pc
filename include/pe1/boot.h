@@ -20,6 +20,8 @@ extern int (*g_BootMovieSkipConfirm)(void);
 /* Nonzero: the title comes up without the publisher logo and the opening movie.
  * The movie still plays when the title is left idle. */
 extern int g_BootSkipIntro;
+/* The next new game starts without its opening story movie (PE_TITLE_START_IMPORTED). */
+void Boot_RequestPrologueSkip(void);
 /* Called when a scene has loaded, after the mods' scene start hook, before
  * its first frame (the crash report's room snapshot). */
 extern void (*g_BootSceneStarted)(void);

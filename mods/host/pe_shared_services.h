@@ -39,6 +39,13 @@ typedef struct {
     uint32_t instrument_size, sample_size;
     uint32_t sample_base;                             /* AKAO: the SPU address of samples[0] */
 } PeSongView;
+/* A Record from the catalog (pe_imp.h): bytes a game's own code reads, as its writer stored them. A
+ * reader checks schema and version before it reads the bytes. */
+typedef struct {
+    const char *schema;
+    uint32_t version, size;
+    const uint8_t *bytes;
+} PeRecordView;
 
 typedef struct {
     uint32_t struct_size;
@@ -50,6 +57,11 @@ typedef struct {
     PeAssetHandle (*acquire_song)(const char *source_id);
     /* 1 ready, 0 pending, -1 unavailable. Pointers live until release. */
     int (*song_view)(PeAssetHandle handle, PeSongView *out);
+    /* Records (added after song_view: check struct_size). acquire_record loads one on a worker, as
+     * acquire_sound does; record_view: 1 ready, 0 pending, -1 unavailable or not a Record. Pointers live
+     * until release. */
+    PeAssetHandle (*acquire_record)(const char *source_id);
+    int (*record_view)(PeAssetHandle handle, PeRecordView *out);
 } PeAssetsApi;
 
 typedef struct {

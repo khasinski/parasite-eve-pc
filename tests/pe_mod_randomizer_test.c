@@ -2,6 +2,9 @@
  * the checks, the same one each time. Golden hashes catch a change that moves items for the same
  * seed: if it's meant, raise PE_RAND_LOGIC_VERSION and update them. Built with PE_RAND_MOVE_KEYS at 1
  * (as shipped: the key logic, golden layouts) and at 0 (no key moves). */
+#ifdef NDEBUG   /* a Release build tests too */
+#undef NDEBUG
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +13,10 @@
 #include "pe_randomizer.h"
 #include "pe_rand_spots.h"
 #include "pe_rand_foes.h"
+
+#define SPOTS_HASH 0x22FCB8BFu
+#define FOES_HASH 0xB9A86DF0u
+#define PLANS6_HASH 0x61092E48u
 
 static int test_gift_safe(unsigned id) { return id >= 1 && id <= 0x16; }   /* medicine, ammo, Junk */
 
@@ -298,7 +305,7 @@ static void print_key_layouts(unsigned n) {
 }
 
 /* Battle: the foe table is sane, and every seed's plan passes the checks, the same one each time; most slots
- * that can move do, bosses take bosses (or stay, PE_RAND_MOVE_BOSSES 0), and a slot no foe may take stays. */
+ * that can move do, bosses stay and go nowhere, and a slot no foe may take stays. */
 static void foe_plans(void) {
     static uint16_t plan[PE_RAND_FOES], again[PE_RAND_FOES];
     unsigned movable = 0, moved = 0, seeds = 2000, sources[PE_RAND_FOES] = {0}, used = 0;
@@ -307,23 +314,23 @@ static void foe_plans(void) {
     for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
         const PeRandFoe *f = &g_pe_rand_foes[i];
         unsigned any = 0;
-        assert(f->entity < 10 && f->block >= 0 && f->blocks >= 1 && f->block + f->blocks <= 8 && f->end <= 8 && f->rows_end <= 8);
+        assert(f->entity < 10 && f->block >= -1 && (f->block >= 0 || f->shared) && f->blocks >= 1 && f->block + f->blocks <= 8 && f->end <= 8 && f->rows_end <= 8);
         for (unsigned w = 0; w < PE_RAND_FOE_WORDS; ++w) any |= g_pe_rand_foe_ok[i][w];
         assert(!(g_pe_rand_foe_ok[i][i / 32] >> (i % 32) & 1));
-        movable += any != 0 && (PE_RAND_MOVE_BOSSES || !f->boss);
+        movable += any != 0 && !f->boss;
         if (f->room == 13 && f->entity == 2) {   /* M013's scripted Rat: its slot takes random foes, it goes nowhere */
             assert(any);
             for (unsigned j = 0; j < PE_RAND_FOES; ++j) assert(!(g_pe_rand_foe_ok[j][i / 32] >> (i % 32) & 1));
         }
     }
     for (uint32_t seed = 0; seed < seeds; ++seed) {
-        unsigned n = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, plan);
+        unsigned n = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, PE_RAND_FOES_VERSION, plan);
         assert(!pe_rand_foes_check(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, plan));
-        assert(pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, again) == n);
+        assert(pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, PE_RAND_FOES_VERSION, again) == n);
         assert(!memcmp(plan, again, sizeof plan));
         for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
             if (plan[i] != i) ++sources[plan[i]];
-            assert(PE_RAND_MOVE_BOSSES || !g_pe_rand_foes[i].boss || plan[i] == i);
+            assert(plan[i] == i || (!g_pe_rand_foes[i].boss && !g_pe_rand_foes[plan[i]].boss));
         }
         moved += n;
     }
@@ -333,11 +340,99 @@ static void foe_plans(void) {
     assert(moved >= seeds * (movable - movable / 10));   /* VRAM keeps a few slots home, not many */
 }
 
+/* A saved layout is a list by spot number, and a saved foe plan one by foe number, so an older run needs the
+ * numbers to keep their meaning. New spots at the table's end leave the hash as it is, and so do new foes
+ * (their `since` is a later version). When it differs, raise
+ * PE_RAND_SPOTS_SINCE (or PE_RAND_FOES_SINCE) to the new version, so older runs aren't played with their items
+ * or enemies mixed up, and update the hash. */
+static uint32_t hash_word(uint32_t h, uint32_t v) {
+    for (int b = 0; b < 4; ++b) h = (h ^ (v >> (8 * b) & 0xFF)) * 16777619u;
+    return h;
+}
+
+static void numbers_keep_their_meaning(void) {
+    enum { SPOTS = 196 };   /* the spots of table PE_RAND_SPOTS_SINCE */
+    uint32_t spots = 2166136261u, foes = 2166136261u;
+    assert(PE_RAND_SPOTS >= SPOTS);
+    for (unsigned n = 0; n < SPOTS; ++n) {
+        spots = hash_word(spots, g_pe_rand_spots[n].vanilla);
+        for (unsigned i = 0; i < PE_RAND_SITES; ++i)   /* the spot's first place names it */
+            if (g_pe_rand_sites[i].spot == n) {
+                spots = hash_word(hash_word(spots, g_pe_rand_sites[i].map), g_pe_rand_sites[i].at);
+                break;
+            }
+    }
+    for (unsigned i = 0; i < PE_RAND_FOES; ++i)
+        if (g_pe_rand_foes[i].since <= PE_RAND_FOES_SINCE) foes = hash_word(foes, (uint32_t)g_pe_rand_foes[i].room << 8 | g_pe_rand_foes[i].entity);
+    if (spots != SPOTS_HASH || foes != FOES_HASH) fprintf(stderr, "numbering: spots 0x%08X foes 0x%08X\n", (unsigned)spots, (unsigned)foes);
+    assert(PE_RAND_SPOTS_SINCE == 14 && spots == SPOTS_HASH);
+    assert(PE_RAND_FOES_SINCE == 6 && foes == FOES_HASH);
+}
+
+/* A run of version 6 whose save has no plan in it (0.17.3 and before) gets the enemies that version gave it: the hash
+ * is of its own generator's and table's plans, by its foe numbers. */
+static void older_plans_again(void) {
+    static uint16_t plan[PE_RAND_FOES], foes[PE_RAND_FOES], number[PE_RAND_FOES];
+    const unsigned n = pe_rand_foes_of(g_pe_rand_foes, PE_RAND_FOES, 6, foes);
+    uint32_t hash = 2166136261u;
+    assert(n == 259);
+    for (unsigned k = 0; k < n; ++k) number[foes[k]] = (uint16_t)k;
+    for (uint32_t seed = 0; seed < 500; ++seed) {
+        pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, 6, plan);
+        for (unsigned i = 0; i < PE_RAND_FOES; ++i)
+            assert(plan[i] == i || (g_pe_rand_foes[i].since <= 6 && g_pe_rand_foes[plan[i]].since <= 6));
+        for (unsigned k = 0; k < n; ++k) hash = hash_word(hash, number[plan[foes[k]]]);
+    }
+    if (hash != PLANS6_HASH) fprintf(stderr, "version 6's plans: 0x%08X\n", (unsigned)hash);
+    assert(hash == PLANS6_HASH);
+}
+
+/* A layout and a plan out of a save. */
+static void saved_layouts(void) {
+    static uint16_t out[PE_RAND_SPOTS], plan[PE_RAND_FOES], was[PE_RAND_FOES];
+    static uint32_t ok[PE_RAND_FOES][PE_RAND_FOE_WORDS];
+    PeRandResult r;
+    for (uint32_t seed = 0; seed < 200; ++seed)
+        for (int d = 0; d < PE_RAND_DIFFICULTIES; ++d) {
+            pe_rand_generate(g_pe_rand_spots, PE_RAND_SPOTS, seed, d, test_gift_safe, out, &r);
+            assert(!pe_rand_layout_kept(g_pe_rand_spots, PE_RAND_SPOTS, out));
+        }
+    assert(pe_rand_layout_kept(g_pe_rand_spots, 0, out));
+    out[0] = 0;                                   /* an item lost */
+    assert(pe_rand_layout_kept(g_pe_rand_spots, PE_RAND_SPOTS, out));
+    out[0] = out[1] == 1 ? 2 : 1; out[1] = out[0]; out[2] = out[0]; out[3] = 0xDB;   /* made up */
+    assert(pe_rand_layout_kept(g_pe_rand_spots, PE_RAND_SPOTS, out));
+    /* the same rules: every plan stays whole */
+    for (uint32_t seed = 0; seed < 200; ++seed) {
+        unsigned n = pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, PE_RAND_FOES_VERSION, plan);
+        memcpy(was, plan, sizeof was);
+        assert(pe_rand_foes_keep(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, plan) == n && !memcmp(plan, was, sizeof plan));
+    }
+    /* a swap no longer allowed goes home, and only that one */
+    for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
+        if (was[i] == i) continue;
+        memcpy(ok, g_pe_rand_foe_ok, sizeof ok);
+        ok[i][was[i] / 32] &= ~(1u << (was[i] % 32));
+        memcpy(plan, was, sizeof plan);
+        pe_rand_foes_keep(g_pe_rand_foes, ok[0], PE_RAND_FOES, plan);
+        assert(plan[i] == i);
+        for (unsigned j = 0; j < PE_RAND_FOES; ++j) assert(j == i || plan[j] == was[j]);
+        /* the foe back home needs its own attack picture again, so the room may lack a place for a moved one's:
+         * that is left out (pe_rand_fx_take), the other swaps stay as the run had them */
+        const char *why = pe_rand_foes_check(g_pe_rand_foes, ok[0], PE_RAND_FOES, plan);
+        assert(!why || !strcmp(why, "an attack picture has no place in its room"));
+    }
+    /* numbers past the table never get out */
+    for (unsigned i = 0; i < PE_RAND_FOES; ++i) plan[i] = PE_RAND_FOES + i;
+    assert(!pe_rand_foes_keep(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, plan));
+    assert(plan[0] == 0 && plan[PE_RAND_FOES - 1] == PE_RAND_FOES - 1);
+}
+
 /* --plan SEED: the battle plan of that seed, one line per foe in table order (index, room, entity, boss, then
  * the foe whose script and model its slot takes), for tools/foeruns.py. */
 static void print_foe_plan(uint32_t seed) {
     static uint16_t plan[PE_RAND_FOES];
-    pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, plan);
+    pe_rand_foes_generate(g_pe_rand_foes, g_pe_rand_foe_ok[0], PE_RAND_FOES, seed, PE_RAND_FOES_VERSION, plan);
     for (unsigned i = 0; i < PE_RAND_FOES; ++i) {
         const PeRandFoe *f = &g_pe_rand_foes[i], *b = &g_pe_rand_foes[plan[i]];
         printf("foe\t%u\tM%03u\t%u\t%u\tM%03u\t%u\t%s\t%s\n", i, f->room, f->entity, f->boss, b->room, b->entity, f->name, b->name);
@@ -350,6 +445,9 @@ int main(int argc, char **argv) {
     table_is_sane();
     every_seed_passes();
     foe_plans();
+    numbers_keep_their_meaning();
+    older_plans_again();
+    saved_layouts();
     if (PE_RAND_MOVE_KEYS) {
         keys_move_with_logic_data();
         needs_mean_the_key_spot_too();

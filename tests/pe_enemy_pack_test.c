@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "pe_enemy_pack.h"
 
@@ -74,6 +75,21 @@ static void write_anim(const char *dir, const char *name, int frames, const shor
     fwrite("PEEA", 1, 4, f);
     put16(f, 1); put16(f, 2); put16(f, frames); put16(f, 0);
     for (int i = 0; i < frames * 9; ++i) put16(f, data[i]);
+    fclose(f);
+}
+
+/* version 3: events, then the clip's travel (x, y, z per frame) */
+static void write_anim3(const char *dir, const char *name, int frames, const short *data, const short *travel) {
+    char path[1200];
+    FILE *f;
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    f = fopen(path, "wb");
+    assert(f);
+    fwrite("PEEA", 1, 4, f);
+    put16(f, 3); put16(f, 2); put16(f, frames); put16(f, 0);
+    for (int i = 0; i < frames * 9; ++i) put16(f, data[i]);
+    for (int i = 0; i < frames; ++i) put16(f, i == 1 ? 0x100 : 0);
+    for (int i = 0; i < frames * 3; ++i) put16(f, travel[i]);
     fclose(f);
 }
 
@@ -169,6 +185,56 @@ static void test_behavior(void) {
     pe_enemy_pack_free(&p);
 }
 
+/* A version 3 clip's travel, an attack's source move, the source scale, the attack cue, and where a
+ * bone's point stands (for a mod controlling the enemy, pe_enemy_control.h). */
+static void test_control_data(void) {
+    PeEnemyPack p;
+    char err[200] = "", dir[1000];
+    static const short lunge[] = {0, -100, 0, 0, 0, 0, 0, 0, 0,
+                                  0, -100, 0, 0, 0, 0, 0, 1024, 0,
+                                  0, -100, 0, 0, 0, 0, 0, 0, 0};
+    static const short travel[] = {0, 0, 0, 0, 0, 40, 0, -5, 90};
+    make_pack("controlled",
+              "{\"format\":1,\"anims\":{\"idle\":\"anims/idle.bin\",\"lunge\":\"anims/lunge.bin\"},"
+              "\"behavior\":{\"source_scale\":0.25},\"sounds\":[],\"attack_sound\":0,"
+              "\"attacks\":[{\"anim\":\"lunge\",\"move\":26},{\"anim\":\"lunge\"}]}", 0, 0);
+    snprintf(dir, sizeof dir, "%s/controlled", s_root);
+    write_anim3(dir, "anims/lunge.bin", 3, lunge, travel);
+    if (load("controlled", &p, err)) { fprintf(stderr, "controlled: %s\n", err); assert(0); }
+    const int lunge_anim = pe_enemy_pack_anim(&p, "lunge");
+    const PeEnemyAnim *a = &p.anim[lunge_anim];
+    assert(a->travel && a->event && a->event[1] == 0x100);
+    assert(a->travel[3] == 0 && a->travel[5] == 40 && a->travel[7] == -5 && a->travel[8] == 90);
+    assert(!p.anim[p.role[PE_ANIM_IDLE]].travel);           /* a version 1 clip keeps none */
+    assert(p.attack[0].move == 26 && p.attack[1].move == -1);
+    assert(p.source_scale > 0.249 && p.source_scale < 0.251 && p.attack_sound == 0);
+    /* bone 1's joint is 50 above bone 0's (100 up): at rest (0, -150, 0); a point 10 along its x */
+    double at[3];
+    const double joint[3] = {0, 0, 0}, out10[3] = {10, 0, 0};
+    assert(pe_enemy_bone_point(&p, lunge_anim, 0, 1, joint, at) == 0);
+    assert(fabs(at[0]) < 1e-6 && fabs(at[1] + 150) < 1e-6 && fabs(at[2]) < 1e-6);
+    /* frame 1 turns bone 1 a quarter about y: its x axis now points to -z */
+    assert(pe_enemy_bone_point(&p, lunge_anim, 1, 1, out10, at) == 0);
+    assert(fabs(at[0]) < 1e-6 && fabs(at[1] + 150) < 1e-6 && fabs(at[2] + 10) < 1e-6);
+    assert(pe_enemy_bone_point(&p, lunge_anim, 0, 2, joint, at) == -1);   /* no bone 2 */
+    assert(pe_enemy_bone_point(&p, 9, 0, 0, joint, at) == -1);
+    pe_enemy_pack_free(&p);
+    /* a version 3 clip too short for its travel is refused */
+    make_pack("short3", "{\"format\":1,\"anims\":{\"idle\":\"anims/cut.bin\"}}", 0, 0);
+    snprintf(dir, sizeof dir, "%s/short3", s_root);
+    {
+        char path[1200];
+        snprintf(path, sizeof path, "%s/anims/cut.bin", dir);
+        FILE *f = fopen(path, "wb");
+        assert(f);
+        fwrite("PEEA", 1, 4, f);
+        put16(f, 3); put16(f, 2); put16(f, 1); put16(f, 0);
+        for (int i = 0; i < 9 + 1; ++i) put16(f, 0);   /* the frame and its event, no travel */
+        fclose(f);
+    }
+    assert(load("short3", &p, err) == -1 && strstr(err, "shorter than its count"));
+}
+
 static void test_refusals(void) {
     PeEnemyPack p;
     char err[200], dir[1000];
@@ -221,6 +287,7 @@ int main(void) {
     MKDIR(s_root);
     test_good();
     test_behavior();
+    test_control_data();
     test_refusals();
     if (real && *real) test_real(real);
     else printf("PE_TEST_ENEMY_PACK not set: the real-pack check is skipped\n");

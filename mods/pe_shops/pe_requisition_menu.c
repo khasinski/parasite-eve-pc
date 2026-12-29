@@ -127,7 +127,8 @@ static void pe_spare_club(void) {
 
 static void pe_tick(void) {
     s_armed.what = ARMED_NONE;    /* the game ran a frame: F1 was left, so the confirmation lapses */
-    if (++s_frames % PE_RESCUE_CHECK_FRAMES || !pe_game_loaded() || !pe_shopw_enabled() || !pe_free_field()) return;
+    if (++s_frames % PE_RESCUE_CHECK_FRAMES || !pe_game_loaded() || !pe_shopw_enabled() || !pe_free_field() ||
+        !pe_shop_open_here()) return;
     if (!pe_shop_rescue_needed()) {
         s_rescue_warned = 0;
         return;

@@ -6,7 +6,7 @@
 set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_rewards pe_catalog pe_shops pe_collection pe_wardrobe pe_styles pe_stacks pe_warp pe_quicksave pe_cheats pe_phone pe_randomizer
     pe_src_ff8 pe_import)   # F1 > Import: source games first, then the page
 if(NOT PE_PS5_GAME)
-    list(PREPEND pe_default_mods pe_assets)
+    list(PREPEND pe_default_mods pe_assets pe_addons)   # pe_addons before the source games
     list(REMOVE_ITEM pe_default_mods pe_import)
     list(APPEND pe_default_mods pe_src_ff7 pe_src_glb pe_import pe_lang pe_fonts pe_enemy_import)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; desktop only
 endif()
@@ -80,6 +80,7 @@ set(pe_import_core_sources
     import/core/pe_imp_sound.c      # the Sound type: bounded PCM
     import/core/pe_imp_song.c       # the Song type: sequenced source music
     import/core/pe_imp_imageset.c   # the ImageSet type: still pictures (room backgrounds)
+    import/core/pe_imp_record.c     # the Record type: bytes stored and handed back unparsed
     import/core/pe_imp_spu.c        # shared PS1 sound decoder
     import/core/pe_imp_seq.c        # PS1 sequences (SEQ + VAB) played as PCM
     import/core/pe_imp_xa.c         # CD-XA streamed audio: decoding and playback
@@ -177,7 +178,13 @@ set(pe_debug_sources
 set(pe_host_sources
     host/pe_mod_core.c      # hooks, services, events, files, logs (any host)
     host/pe_mod_host.c      # PE1 backend: which mods run, saves around hooks
+    host/pe_imported_saves.c   # imported games' saves on PE's cards: providers and the card dialog's imported mode
+    host/pe_kit_pe1.c       # pe1.* services: the game's own functions, for mods built outside the repository
+    host/pe_kit_host.c      # pe.* services: PE's own helpers (drawing, models, saves' sections, menus), likewise
+    host/pe_hd_pictures.c   # HD versions of a mod's flat pictures on the GPU (pe.hd)
+    host/pe_hd_tiles.c      # a picture and its HD version as the renderer's 16x16 tiles (any host)
     host/pe_mod_menu.c      # Mods panel rows and pe_mods.ini
+    host/pe_plugin_host.c   # native plugins (pe_plugin.h): mods in libraries of their own, desktops only
     host/pe_mod_panel_core.c # the F1 panel: host-neutral navigation and page model
     host/pe_mod_panel.c     # the F1 panel: SDL3/PsyZ renderer and modal input
     host/pe_combat_presets.c # combined presets; features retain their own settings
@@ -207,6 +214,9 @@ set(pe_host_sources
     host/pe_registry.c      # mods' definitions: collected at start, sealed, then read-only
     ${pe_import_pe1_sources}  # the PE1 output formats
     ${pe_debug_sources}    # opt-in transport and independently compiled command modules
+    host/pe_speed.c         # game speed requests from mods, never left on
+    host/pe_speed_label.c   # the label on screen while one runs
+    host/pe_scene.c         # is a scripted scene playing, does it wait for the player
     host/pe_present.c       # image presenter: pictures pasted into the finished frame
     host/pe_disc_assets.c   # read-only game data from the player's disc (rooms)
     host/pe_model_skin.c    # isolated Wardrobe asset reads
@@ -318,6 +328,11 @@ if("pe_fonts" IN_LIST PE_MOD_LIST)
     list(APPEND pe_mod_sources ${pe_fonts_adapter_files})
 endif()
 
+# Add-ons (pe_addons): the loader and WebAssembly runtime for readers kept outside this repository.
+if("pe_addons" IN_LIST pe_enabled_mods)
+    add_subdirectory(import/addon)
+    list(APPEND pe_mod_sources import/addon/pe_imp_addon.c)
+endif()
 add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_list.c)
 
 # The game and the full-runtime test executables need the same mod objects.
@@ -328,6 +343,9 @@ endif()
 if(PE_IMPORT_WORLD)
     list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-import-world>)
 endif()
+if(TARGET pe-wamr)
+    list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-wamr>)
+endif()
 set(pe_mod_runtime_objects "${pe_mod_runtime_objects}" PARENT_SCOPE)
 add_dependencies(pe-mods pe-re-portability)
 target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host import/core pe_import pe_qol/restored
@@ -336,10 +354,17 @@ if(PE_IMPORT_WORLD)
     target_include_directories(pe-mods PRIVATE import/world)
 endif()
 target_compile_definitions(pe-mods PRIVATE __psyz PE_COMBAT_PRESETS=1)
+# Native plugins (mods/host/pe_plugin.h): desktops only. PS5, Android and iOS builds load no code from files.
+if(NOT (PE_PS5_GAME OR PE_PS5_PLUGINS OR ANDROID OR IOS OR EMSCRIPTEN))
+    target_compile_definitions(pe-mods PRIVATE PE_NATIVE_PLUGINS=1)
+endif()
 if(PE_MELEE_PROTOTYPE)
     target_compile_definitions(pe-mods PRIVATE PE_MELEE_PROTOTYPE=1)
 endif()
 target_link_libraries(pe-mods PRIVATE psyz)
+if(TARGET pe-wamr)
+    target_include_directories(pe-mods PRIVATE $<TARGET_PROPERTY:pe-wamr,INTERFACE_INCLUDE_DIRECTORIES>)
+endif()
 if(TARGET pe_download_json AND TARGET pe_download_zip)
     target_link_libraries(pe-mods PRIVATE pe_download_json pe_download_zip)
     if("pe_lang" IN_LIST PE_MOD_LIST)
@@ -364,6 +389,7 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     # Hold to skip dialogue (issue 246) and the Auto Medicine order (issue 238).
     add_executable(pe-mod-qol-skip-medicine
         ${PROJECT_SOURCE_DIR}/tests/pe_mod_qol_skip_medicine_test.c
+        host/pe_scene.c
         pe_qol/pe_dialogue_skip.c
         pe_qol/pe_auto_medicine.c)
     target_include_directories(pe-mod-qol-skip-medicine PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol
@@ -371,6 +397,18 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     target_compile_definitions(pe-mod-qol-skip-medicine PRIVATE __psyz PE_MODS=1)
     target_link_libraries(pe-mod-qol-skip-medicine PRIVATE psyz)
     add_test(NAME pe-mod-qol-skip-medicine COMMAND pe-mod-qol-skip-medicine)
+    # Speed requests, what counts as a scene, and Fast-forward scenes.
+    add_executable(test-mod-scene-forward
+        ${PROJECT_SOURCE_DIR}/tests/pe_mod_scene_forward_test.c
+        host/pe_speed.c
+        host/pe_scene.c
+        pe_qol/pe_dialogue_skip.c
+        pe_qol/pe_scene_forward.c)
+    target_include_directories(test-mod-scene-forward PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_qol
+        "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_compile_definitions(test-mod-scene-forward PRIVATE __psyz PE_MODS=1)
+    target_link_libraries(test-mod-scene-forward PRIVATE psyz)
+    add_test(NAME mod-scene-forward COMMAND test-mod-scene-forward)
     # Exploration sparkles, with the test's own projection in place of PsyZ's.
     add_executable(test-mod-hidden-sparkles
         ${PROJECT_SOURCE_DIR}/tests/pe_mod_hidden_sparkles_test.c
@@ -397,7 +435,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-mod-settings PRIVATE psyz)
     add_test(NAME mod-settings-save-safety COMMAND test-mod-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-evidence")
 
-    add_executable(test-mod-crash-tail ${PROJECT_SOURCE_DIR}/tests/pe_mod_crash_tail_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+    add_executable(test-mod-crash-tail ${PROJECT_SOURCE_DIR}/tests/pe_mod_crash_tail_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_plugin_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-crash-tail PRIVATE ${PROJECT_SOURCE_DIR}/include host
@@ -407,7 +445,7 @@ if(BUILD_TESTING)
     add_test(NAME mod-crash-save-tail COMMAND test-mod-crash-tail)
 
     add_executable(test-mod-econ-store ${PROJECT_SOURCE_DIR}/tests/pe_mod_econ_store_test.c pe_economy/pe_econ_store.c pe_economy/pe_econ_config.c pe_economy/pe_econ_engine.c
-        host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+        host/pe_mod_core.c host/pe_mod_host.c host/pe_plugin_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-econ-store PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_economy
@@ -417,7 +455,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-mod-econ-store PRIVATE psyz)
     add_test(NAME mod-econ-store COMMAND test-mod-econ-store)
 
-    add_executable(test-mod-alone-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_alone_save_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+    add_executable(test-mod-alone-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_alone_save_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_plugin_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
         host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
         host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
     target_include_directories(test-mod-alone-save PRIVATE ${PROJECT_SOURCE_DIR}/include host
@@ -425,6 +463,41 @@ if(BUILD_TESTING)
     target_compile_definitions(test-mod-alone-save PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-alone-save PRIVATE psyz)
     add_test(NAME mod-alone-save COMMAND test-mod-alone-save)
+
+    # Native plugins: a made-up plugin built five ways, loaded by the host with the native mods row off and on.
+    if(NOT (PE_PS5_GAME OR PE_PS5_PLUGINS OR ANDROID OR IOS OR EMSCRIPTEN))
+        set(pe_test_plugins)
+        foreach(variant good NEEDS_MISSING TOO_NEW CLASH REFUSES)
+            string(TOLOWER ${variant} lower)
+            add_library(pe-test-plugin-${lower} MODULE ${PROJECT_SOURCE_DIR}/tests/plugin/test_plugin.c)
+            target_include_directories(pe-test-plugin-${lower} PRIVATE ${PROJECT_SOURCE_DIR}/include host)
+            if(NOT variant STREQUAL "good")
+                target_compile_definitions(pe-test-plugin-${lower} PRIVATE PLUGIN_${variant}=1)
+            endif()
+            set_target_properties(pe-test-plugin-${lower} PROPERTIES PREFIX "" OUTPUT_NAME test_plugin_${lower}
+                C_VISIBILITY_PRESET hidden LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test-plugins)
+            if(APPLE)
+                set_target_properties(pe-test-plugin-${lower} PROPERTIES SUFFIX ".dylib")
+            elseif(UNIX)
+                target_link_options(pe-test-plugin-${lower} PRIVATE -Wl,--no-undefined)   # the table only: nothing of the game's by name
+            endif()
+            list(APPEND pe_test_plugins $<TARGET_FILE:pe-test-plugin-${lower}>)
+        endforeach()
+        add_executable(test-mod-plugin ${PROJECT_SOURCE_DIR}/tests/pe_mod_plugin_test.c host/pe_mod_core.c host/pe_mod_host.c host/pe_plugin_host.c host/pe_save.c host/pe_save_query.c host/pe_registry.c
+            host/pe_legacy_guard.c host/pe_api_native.c host/pe_game_facts.c host/pe_content_api.c host/pe_economy_policy.c
+            host/pe_recovery_snapshot.c host/pe_extension_store.c host/pe_inventory_api.c host/pe_shop_api.c host/pe_profile_transactions.c)
+        target_include_directories(test-mod-plugin PRIVATE ${PROJECT_SOURCE_DIR}/include host
+            "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+        target_compile_definitions(test-mod-plugin PRIVATE __psyz PE_MODS=1 PE_NATIVE_PLUGINS=1)
+        target_link_libraries(test-mod-plugin PRIVATE psyz)
+        foreach(variant good needs_missing too_new clash refuses)
+            add_dependencies(test-mod-plugin pe-test-plugin-${variant})
+        endforeach()
+        foreach(mode off on)
+            file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugin-test-${mode})
+            add_test(NAME mod-plugin-${mode} COMMAND test-mod-plugin ${mode} ${CMAKE_CURRENT_BINARY_DIR}/plugin-test-${mode} ${pe_test_plugins})
+        endforeach()
+    endif()
 endif()
 
 if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
@@ -453,6 +526,26 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST PE_MOD_LIST)
     add_test(NAME mod-chrysler-elevator COMMAND test-mod-chrysler-elevator)
 endif()
 
+if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
+    # The randomizer without a disc, so CI runs it. The seeds: every layout passes its checks, and golden
+    # layouts stay (keys1: as shipped; keys0: no key moves). A run through saves and an update of the game.
+    foreach(keys 0 1)
+        add_executable(test-mod-randomizer-seeds${keys} ${PROJECT_SOURCE_DIR}/tests/pe_mod_randomizer_test.c
+            pe_randomizer/pe_rand_gen.c)
+        target_include_directories(test-mod-randomizer-seeds${keys} PRIVATE pe_randomizer)
+        target_compile_definitions(test-mod-randomizer-seeds${keys} PRIVATE PE_RAND_MOVE_KEYS=${keys})
+        add_test(NAME mod-randomizer-seeds-keys${keys} COMMAND test-mod-randomizer-seeds${keys})
+        set_tests_properties(mod-randomizer-seeds-keys${keys} PROPERTIES TIMEOUT 300)
+    endforeach()
+    add_executable(test-mod-randomizer-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_randomizer_save_test.c
+        pe_randomizer/pe_rand_gen.c host/pe_save.c)
+    target_include_directories(test-mod-randomizer-save PRIVATE ${PROJECT_SOURCE_DIR}/include host pe_randomizer)
+    target_compile_definitions(test-mod-randomizer-save PRIVATE __psyz PE_MODS=1
+        PE_RAND_LOGIC_VERSION=99 PE_RAND_TABLE_VERSION=99 PE_RAND_FOES_VERSION=99)
+    target_link_libraries(test-mod-randomizer-save PRIVATE psyz)
+    add_test(NAME mod-randomizer-save COMMAND test-mod-randomizer-save)
+endif()
+
 if(BUILD_TESTING)
     add_executable(test-mod-save ${PROJECT_SOURCE_DIR}/tests/pe_mod_save_test.c host/pe_save.c)
     target_include_directories(test-mod-save PRIVATE ${PROJECT_SOURCE_DIR}/include host)
@@ -468,7 +561,18 @@ if(BUILD_TESTING)
     add_executable(test-tex-host ${PROJECT_SOURCE_DIR}/tests/pe_tex_host_test.c host/pe_tex_host_pe1.c host/pe_tex_mgr.c)
     set_property(TARGET test-tex-host PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
     target_compile_definitions(test-tex-host PRIVATE __psyz PE_MODS=1)
-    foreach(target test-tex-mgr test-tex-host)
+    add_executable(test-hd-tiles ${PROJECT_SOURCE_DIR}/tests/pe_hd_tiles_test.c host/pe_hd_tiles.c)
+    set_property(TARGET test-hd-tiles PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/host)
+    add_test(NAME mod-hd-tiles COMMAND test-hd-tiles)
+    add_executable(test-hd-pictures ${PROJECT_SOURCE_DIR}/tests/pe_hd_pictures_test.c host/pe_hd_pictures.c host/pe_hd_tiles.c)
+    set_property(TARGET test-hd-pictures PROPERTY INCLUDE_DIRECTORIES $<TARGET_PROPERTY:pe-mods,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test-hd-pictures PRIVATE __psyz PE_MODS=1)
+    target_link_libraries(test-hd-pictures PRIVATE SDL3::SDL3 $<TARGET_NAME_IF_EXISTS:webpdecoder>)
+    if(TARGET webpdecoder)
+        target_compile_definitions(test-hd-pictures PRIVATE TEST_WEBP=1)
+    endif()
+    add_test(NAME mod-hd-pictures COMMAND test-hd-pictures)
+    foreach(target test-tex-mgr test-tex-host test-hd-tiles test-hd-pictures)
         target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
     endforeach()
     add_test(NAME mod-tex-mgr COMMAND test-tex-mgr)
@@ -682,6 +786,12 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
     set_tests_properties(mod-randomizer-realfights PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800 LABELS "game-assets"
         ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy;PE_RUN_REAL=1;PE_RUN_REAL_KNOWN=${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer/tools/realfights-known.txt"
         PASS_REGULAR_EXPRESSION "Randomizer runs:")
+    # Battles that once froze, crashed or never ended, found by fighting every kind of foe in every slot
+    # (tools/foekinds.py, an hour and a half; tools/foekinds-runs.txt keeps one or two of each).
+    add_test(NAME mod-randomizer-foekinds COMMAND test-mod-randomizer-run
+        "${CMAKE_CURRENT_BINARY_DIR}/randomizer-foekinds.txt" "${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer/tools/foekinds-runs.txt")
+    set_tests_properties(mod-randomizer-foekinds PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS "game-assets"
+        ENVIRONMENT "PSYZ_HEADLESS=1;SDL_AUDIODRIVER=dummy;PE_RUN_REAL=1" PASS_REGULAR_EXPRESSION "Randomizer runs:")
     # Story windows for the fill (tools/windowruns.py wrote the runs from the story walk): every table give
     # in every walk state of its room, every walked lock with and without its key. Data, no checks;
     # `windowruns.py table` turns the output into windows.txt.
@@ -857,6 +967,24 @@ if(BUILD_TESTING)
         pe_feature_test(assets ${PROJECT_SOURCE_DIR}/tests/pe_mod_assets_test.c
             pe_assets/pe_assets.c ${pe_import_sources})
         target_include_directories(test-mod-assets PRIVATE import/core)
+    endif()
+    # The add-on loader on a made-up add-on (tests/addon/); PE_TEST_ADDON=<file.pemod> loads a real one too.
+    if(TARGET pe-wamr)
+        pe_feature_test(import-addon ${PROJECT_SOURCE_DIR}/tests/pe_mod_addon_test.c import/addon/pe_imp_addon.c
+            ${pe_catalog_commit_sources} ${pe_import_world_sources} $<TARGET_OBJECTS:pe-wamr>)   # the test includes the store
+        target_include_directories(test-mod-import-addon PRIVATE import/core import/world import/addon
+            $<TARGET_PROPERTY:pe-wamr,INTERFACE_INCLUDE_DIRECTORIES>)
+        set_tests_properties(mod-import-addon PROPERTIES TIMEOUT 120
+            ENVIRONMENT "PE_TEST_ADDON_DIR=${PROJECT_SOURCE_DIR}/tests/addon")
+        if(APPLE AND NOT PE_SANITIZERS)     # as in a release: signed for macOS's hardened runtime
+            add_custom_command(TARGET test-mod-import-addon POST_BUILD VERBATIM
+                COMMAND codesign --force --options runtime --sign - $<TARGET_FILE:test-mod-import-addon>)
+        endif()
+    endif()
+    # An add-on's own tests, built with this importer: its folder's tests/game/CMakeLists.txt.
+    set(PE_TEST_ADDON_SOURCE "" CACHE PATH "Source folder of an import add-on whose tests to build too")
+    if(PE_TEST_ADDON_SOURCE AND TARGET pe-wamr)
+        add_subdirectory(${PE_TEST_ADDON_SOURCE}/tests/game ${CMAKE_CURRENT_BINARY_DIR}/addon-tests)
     endif()
     # The FF8 battle character reader on a made-up .DAT; PE_TEST_FF8_DISC adds all 17 party models,
     # and with PE_TEST_DISC builds them as PE1 Wardrobe costumes.
@@ -1072,7 +1200,7 @@ if(BUILD_TESTING AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
 endif()
 if(BUILD_TESTING AND "pe_collection" IN_LIST PE_MOD_LIST AND "pe_wardrobe" IN_LIST PE_MOD_LIST)
     pe_feature_test(collection ${PROJECT_SOURCE_DIR}/tests/pe_mod_collection_test.c pe_collection/pe_collection.c pe_collection/pe_profile.c pe_collection/pe_bestiary.c pe_collection/pe_pack_pe1.c
-        pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c
+        pe_wardrobe/pe_wardrobe_game.c pe_wardrobe/pe_wardrobe_mod.c pe_wardrobe/pe_weapon_look.c pe_wardrobe/pe_wardrobe_profile.c pe_wardrobe/pe_wardrobe.c
         pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c pe_wardrobe/adapters/pe1/pe1_costumes.c
         pe_wardrobe/pe_skin_target.c ${pe_skin_packer_sources} host/pe_preview_graphics.c ${pe_import_sources})   # the Wardrobe registers the skins target
     target_include_directories(test-mod-collection PRIVATE import/core)

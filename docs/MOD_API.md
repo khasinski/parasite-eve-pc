@@ -10,8 +10,9 @@ For more detail, see:
 - [`mods/host/EXTENSION_APIS.md`](../mods/host/EXTENSION_APIS.md): custom equipment, shops, payouts,
   purchases and the companion file format.
 
-Mods are compiled into the game with `-DPE_MODS=ON`. There is no plugin loading at run time. A mod
-is trusted native code, so these rules are a cooperation contract, not a sandbox.
+Mods are compiled into the game with `-DPE_MODS=ON`. On desktops, a mod can also come as a
+[native plugin](NATIVE_PLUGINS.md), which the game loads only when the player allows it. A mod is
+trusted native code either way, so these rules are a cooperation contract, not a sandbox.
 
 ## Headers
 
@@ -19,9 +20,12 @@ is trusted native code, so these rules are a cooperation contract, not a sandbox
 | --- | --- |
 | `include/pe_hooks.h` | Game hooks and their context structs |
 | `mods/host/pe_mod_host.h` | `PeMod`, hooks, services, events, files, logs, toasts |
+| `mods/host/pe_plugin.h` | Native plugins: `PeHostApi`, the table a plugin calls the game through |
 | `mods/host/pe_mod_menu.h` | Rows and pages in the F1 Mods panel |
 | `mods/host/pe_pages.h` | Shared PE Enhancements page paths |
 | `mods/host/pe_game.h` | Shared game facts such as `pe_free_field()` |
+| `mods/host/pe_scene.h` | Whether a scripted scene plays or waits for the player, and the open dialogue boxes |
+| `mods/host/pe_speed.h` | Asking for the game to run faster for a while |
 | `mods/host/pe_save.h` | Per-save records in the card's free tail |
 | `mods/host/pe_extension_store.h` | Companion file sections |
 | `mods/host/pe_registry.h` | Definitions shared between mods |
@@ -100,6 +104,30 @@ int pe_hook_add(int id, PeHookFn fn, void *user, int priority, const char *mod_i
 Upstream game files only get single-line `PE_HOOK` calls, which compile to nothing without
 `PE_MODS`. Add a new hook only where a mod needs one.
 
+### Hooks for game mods
+
+A few hooks are for a mod that plays another game inside PE, or that changes how the game's own systems
+behave. None is tied to one game:
+
+| Hook | When | A handler may |
+| --- | --- | --- |
+| `PE_HOOK_TITLE_UI` | The title screen: before the opening movie, before the menu reads the pad, after it draws | Skip the movie, take the input, draw over the screen |
+| `PE_HOOK_TITLE_FRAME` | Each title frame | Ask for a `PeTitleRequest`: Continue, start an imported game (a new game without its opening movie), or open the card's load screen for one |
+| `PE_HOOK_SAVE_INVENTORY` | Just before and just after the game writes its card file (0, then 1) | Put its own inventory in place for the write, then take it back |
+| `PE_HOOK_PLAYER_DEFEAT` | Aya fell and nothing revived her | Hold the defeat back a frame (a positive result) |
+| `PE_HOOK_WEAPON_FIRED` | Aya's gun fired a live round | Read only |
+| `PE_HOOK_VRAM_UPLOAD` | An image goes to texture memory by a path other than `Asset_LoadTimImage` | Read only: see what the game overwrites |
+| `PE_HOOK_BP_PRICE` | A step on the Bonus Point screen | Change its price (100), or refuse it (0) |
+| `PE_HOOK_AMMO_POOL` | The game picks a weapon's ammo pool | Pick another of the nine pool records |
+| `PE_HOOK_WEAPON_SHOT` | A live round's flash and sound, then the effect on the enemies it hit, are about to be shown | Leave the effect or the sound out, for a weapon whose shot the mod draws itself |
+
+Two older hooks take more:
+
+- `PE_HOOK_ENEMY_DAMAGE` has `spread`: up to two more enemies the hit carries, each with its own HP
+  loss, applied before the aimed one's (a blast, a beam through a line of them).
+- `PE_HOOK_EQUIPMENT_GUARD` is also asked with kind 3, before an equipped bag slot is swapped with
+  the active list: a handler can keep a mod's weapon in place.
+
 ## Services and events
 
 ```c
@@ -129,7 +157,59 @@ headers.
 The host also publishes `content_registry`, `inventory_actions`, `equipment_effects`,
 `catalog_entries`, `economy_shop`, `economy_policy`, `profile_transactions` and `equipment_guard`,
 all described in `EXTENSION_APIS.md`.
-`texture_memory` is the host's too: see [Model textures](#model-textures).
+`texture_memory` is the host's too: see [Model textures](#model-textures). So is `imported_saves`: see
+[Imported games' saves](#imported-games-saves).
+
+### Imported games' saves
+
+A mod that plays another game keeps that game's progress in its own companion-file section, so the
+game's saves are ordinary PE card saves. The host's `imported_saves` service
+(`mods/host/pe_imported_saves.h`) lets the mod say which saves are its game's:
+
+- `add_provider` takes a game id and a `describe` function. PE calls it for each save as it reads a
+  card. It looks at the file, usually with the service's `peek` (`pe_extension_peek`) for the game's section, and returns the
+  location text PE shows in that save's row, plus fields of the mod's own.
+- `select` picks the game. Then `open_load` and `open_save` open PE's card dialog as that game's
+  load or save dialog. On the title, return `PE_TITLE_LOAD_IMPORTED` from `PE_HOOK_TITLE_FRAME`
+  instead. That dialog loads only the game's saves and won't write over PE's own.
+- `dialog` and `set_art` are for a mod that draws the game's own save screen over the dialog.
+  `dialog` gives where the cursor is, and `set_art` hides the dialog's own boxes.
+
+### The PE1 kit
+
+A mod built outside this repository can't call the game's functions by name. It gets them from six
+host services, declared in `mods/host/pe_kit_pe1.h`, all at version `PE1_KIT_VERSION` (1):
+
+| Service | Holds |
+| --- | --- |
+| `pe1.field` | The player and the actor list, the pads, the move lock, scrolling, the scene asked for and running, the game state, room script variables, field sounds, and muting the game's music |
+| `pe1.render` | Drawing and transforming the game's models, the presented picture, the movie decoder's table, and the GPU calls (`DrawSync`, `LoadImage`, `StoreImage`, the video mode) |
+| `pe1.ui` | Menu sounds, the text boxes and their glyphs, the choice cursor, the equip and skill screens, and card slots |
+| `pe1.inventory` | Aya's state and bag, the ammo pools, the active list, slot limits, extra slots for gear that never counts, and the equipped weapon |
+| `pe1.battle` | The saved battle state, the battle mode, target count and frame counter, and resetting enemies |
+| `pe1.stats` | Aya's level tables |
+
+Each field is the game's own function, or the address of the game's own variable, so the kit
+copies nothing and adds no logic. The types are the game's: include the `include/pe1` headers for
+them. Fields are only added at the end of a table; check `struct_size` before you use a later one.
+
+PE's own helpers come the same way, from seven more services in `mods/host/pe_kit_host.h`, at version
+`PE_HOST_KIT_VERSION` (1):
+
+| Service | Holds |
+| --- | --- |
+| `pe.draw` | PE's drawing (`ui/pe_ui.h`): surfaces, rectangles, text, showing a picture, a HUD or a caption over the game, and its colours |
+| `pe.hd` | HD versions of a mod's flat pictures (`pe_hd_pictures.h`): reading PNG, BMP and WebP, putting one on the GPU, and the command words that show a tile of it |
+| `pe.game` | Aya's actor and stats, whether a game or a save is loaded, a battle or a free field is on, and the item table |
+| `pe.model` | Loading the game's models and their size |
+| `pe.extension` | A mod's sections in the save's companion store |
+| `pe.menu` | The menu rows the plugin table lacks: live and dynamic choices, live numbers, and closing the panel |
+| `pe.sdl` | The game's own SDL, for a plugin that calls SDL: `SDL_DYNAPI_entry`, which fills the plugin's SDL jump table (desktops only) |
+
+Texture holds (`pe_tex_api.h`), the game's glyphs (`pe_gametext.h`) and byte reads
+(`import/core/pe_bytes.h`) are header-only and need no table.
+`texture_memory` is the host's too: see [Model textures](#model-textures). `pe_enemy_import` publishes
+`enemy_control` and `enemy_battle`: see [Imported enemies' fights](#imported-enemies-fights).
 
 Events let a mod announce something without knowing who listens. Existing events include
 `bestiary.unlock`, `wardrobe.worn` and `play.log`.
@@ -186,10 +266,67 @@ face->clut = pe_tex_face_clut(&s_skin.at, 0, 0);              /* palette row 0 *
   only any use together go through `pe_tex_hold_all`: all of them, or none.
 - **Small textures** can share a page with `PE_TEX_FLAG_ALLOW_SUBPAGE`. Add `at.u_offset` and
   `at.v_offset` to the model's texture coordinates.
+- **HD.** `pe_tex_hd` gives part of a held texture a larger picture, for one of its palettes. It
+  goes with the texture. Players see it when the internal resolution is above 1x; otherwise, or when
+  it returns 0, the texture itself shows. Transparent texels stay transparent. A face has to lie
+  wholly inside the part, so give each piece of the texture that has its own palette or picture a
+  call of its own. `PE_TEX_HD_ANY_PALETTE` shows it whatever
+  palette a face uses. A NULL picture lets go of them all. If `pe_tex_hd_count` drops below what you
+  gave, give them again. For an imported model from the catalog, `pe_model_hd` (`pe_model_hd.h`)
+  does all this with the pictures of whichever mod publishes `model_pictures`.
 - **Models only.** Sprites and tiles can't read the extra banks.
 - Call it from the main thread. The pixels are copied, so you can free yours after the call.
 
 `PE_HOOK_SCENE_END` marks the end of a room, between its last frame and the next room's load.
+
+### Imported enemies' fights
+
+An imported enemy (Enemy import) fights by PE's own rules: it turns to Aya, walks up and attacks in
+turn when its time bar is full. A mod that knows how the enemy fought in its own game can take over
+with the `enemy_control` service (`mods/pe_enemy_import/pe_enemy_control.h`). List
+`pe_enemy_import` in your mod's requires and add a controller in init:
+
+- **`claim`** is asked as each imported enemy joins a battle, and again at each new form. Return 1
+  to take it. Controllers are asked in the order they were added, and the first that says yes gets
+  the enemy.
+- **`think`** runs every battle frame while the enemy lives and the battle's time runs (and, after
+  `think_after_aya`, on once Aya is down, for a finishing move). Its view
+  has the enemy's clip and frame, place, facing, HP, the HP it lost since the last think, whether
+  its time bar is full, and where Aya is and her HP. Return `PE_CONTROL_DONE` when you've acted, or
+  `PE_CONTROL_OWN` to let PE's rules run that frame.
+- **Actions**, during think only: `play` a clip, `set_frame`, `move` (the game's wall checks
+  apply), `face`, `set_lift`, `bone_point` (where a body part reaches), `spend_turn`, `hold` her in
+  front of it, `sound`, and `strike`. A strike lands through the game's enemy-hit path, for the
+  game's damage or an exact HP loss, with an optional floor she's left at if she lives. It can end
+  itself: `leave` (gone, unbeaten, no EXP: a part that goes with its body) or `defeat` (beaten now).
+  `set_death` picks the clip its death plays, and works at any time, so a damage hook can choose it.
+- **`release`** is called when the enemy dies, changes form, or the battle ends.
+
+PE still advances the clip, plays its sounds, keeps the game's targets on the enemy, and runs its
+death and next form.
+
+A mod that brings its own fights (the enemies of a room it shows, one that comes in mid-fight) sets
+who fights with `enemy_battle` (`mods/pe_enemy_import/pe_enemy_battle_api.h`):
+
+- **Before the battle**, `begin_roster`, then `add` each enemy (up to 7, the game's enemy places):
+  its pack, a slot number of the mod's own for it (0 to 31, such as its room's enemy slot), and
+  where it starts beside Aya.
+  `set_pace` gives a slot its own walking pace. The room's next battle has these enemies in place of
+  the Fights page's pick. `add_clip` gives one's pack a move from the import store as a clip of its
+  own, played in place (one it was busy at in its room). With no room battle, `start_here`, then `here_step` each field frame, runs
+  the game's battle entry where she stands; the room's own actors aren't drawn while it lasts.
+- **During it**, `join` brings one more in, `foes` lists them with their slots and places and whether
+  each stands, is dying, is beaten and gone, or left unbeaten, `set_stats` sets one's HP and EXP, `order_targets` puts the game's target list in the
+  mod's order (keeping the player's pick), and `chosen_target` is where the pick stands.
+- **After it**, `defeated` says which of the roster were beaten.
+
+A controller's view carries the enemy's slot, so one mod can do both.
+
+A pack keeps what a controller needs. Version 3 clips carry the body's travel per frame, and each
+attack records the source move it was made from (`move`). `source_scale` turns source units into
+the pack's. An importer's move hints (`pe_imp_enemy.h`) can add the source's further attacks, side
+flinches and named clips (a leap, a grab), a hit window per move, and the animation bank its moves
+are in.
 
 ### Imported sound previews
 
@@ -255,6 +392,30 @@ may contain `/`, or 0 for the page itself. Suite features use the paths in `pe_p
 Saved rows live in `pe_mods.ini`. All of these return 0, or -1 if the registry is full or an argument
 is bad.
 
+## Scenes and game speed
+
+For mods built with the game; native plugins' `PeHostApi` doesn't carry these.
+
+| Function | Use |
+| --- | --- |
+| `pe_scene_watch` | From `init`, once, before using `pe_scene_state` |
+| `pe_scene_state` | `PE_SCENE_NONE`, `PE_SCENE_PLAYING`, `PE_SCENE_ASKING` (a question, or a script reading the pad) or `PE_SCENE_MOVIE` |
+| `pe_dialogue_state` | The open boxes together: none, opening, a page to turn, or a question |
+| `pe_speed_open` | From `init`: a request's id, or -1 |
+| `pe_speed_want` | Asks for a speed (2 to 8 times normal) for this field frame; 0 or 1 ends it |
+
+```c
+static int on_frame(void *ctx, void *user) {   /* PE_HOOK_FRAME */
+    (void)ctx; (void)user;
+    pe_speed_want(s_speed, s_enabled && pe_scene_state() == PE_SCENE_PLAYING ? 4 : 1);
+    return 0;
+}
+```
+
+Ask again every field frame: a request that isn't renewed ends by itself, and all of them end with the
+scene. Only the pacing changes, so every game frame still runs. The highest request wins, the player's own Fast
+forward included. While a mod's request runs, the host shows its speed on screen. PS5 builds have no speed control for mods, so requests do nothing there.
+
 ## Files and logs
 
 | Function | Use |
@@ -292,6 +453,8 @@ carries the record unchanged when your mod is off.
 - Never rename a record, because its name is its ID.
 - Raise `version` when the layout changes, and provide `upgrade()` to read older layouts.
 - Optional callbacks are `check`, `upgrade`, `reset` and `release`.
+- A large conditional record (`pe_save_emission.h`) the game can do without may set `expendable`: a save
+  it doesn't fit in is made without it instead of being refused.
 - A record must stay valid while the game runs.
 
 ### Companion sections

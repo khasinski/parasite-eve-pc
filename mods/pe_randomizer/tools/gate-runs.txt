@@ -8,3 +8,5 @@ M183 0x278 0x3e7 gate win keys=all press at=40,3442,0 open=+9AC flag=V0x36|0x800
 # A gift on a full bag: in the game the Day 3 NYPD gift in M116 (spot 77, here 0x16) fails and her done flags are
 # set anyway (the item is lost; a non-gate bag=full line shows bagged=+000490:1); with the mod the give goes one slot past the bag (11/10) and the item is held.
 M116 0x88 0x74 gate win keys=all press at=@2,0 want=+490 seed=245,2 bag=full has=16 id=gift-fullbag-m116
+# The ending (pe_rand_finish_scene): M431 at story 0x2f4 wipes the taken bits, then sends the cleared command (+2C7C).
+M431 0x2f4 0x0 V0x2c=0x20 gate ran=+2C7C clear=V0x2c|0x20 seed=245,2

@@ -94,6 +94,9 @@ int pe_imp_logic_add_pickup(PeImpLogicBuilder *b, const PeImpPickup *p, uint32_t
 int pe_imp_logic_add_camera_zone(PeImpLogicBuilder *b, const PeImpCameraZone *c, uint32_t n);
 PeImpRoomLogic *pe_imp_logic_finish(PeImpLogicBuilder *b);   /* frees the builder; NULL on failure */
 
+/* 0 when the sections are well formed, as a stored record's are on loading. */
+int pe_imp_logic_check(const PeImpRoomLogic *l);
+
 /* Reading one: a section's bytes (NULL if absent) and record count; then each record by index. */
 const uint8_t *pe_imp_logic_section(const PeImpRoomLogic *l, uint32_t tag, uint32_t *records, uint32_t *bytes);
 int pe_imp_logic_door(const PeImpRoomLogic *l, uint32_t i, PeImpDoor *out);

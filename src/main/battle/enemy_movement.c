@@ -196,8 +196,15 @@ void Battle_StepEnemyMovement(BattleEntity *entity)
 #if defined(PE_MODS) && PE_MODS
     {
         PeHookEnemyDamage query = {g_ActiveActor, entity, &damage,
-            !(g_ActiveActor->stateFlags & 0x180000u) && !(enemy->statusFlags2 & 0x01000000u)};
+            !(g_ActiveActor->stateFlags & 0x180000u) && !(enemy->statusFlags2 & 0x01000000u), {{0, 0}, {0, 0}}};
         PE_HOOK(PE_HOOK_ENEMY_DAMAGE, &query);
+        for (unsigned i = 0; i < sizeof query.spread / sizeof *query.spread; ++i) {
+            BattleEntity *target = query.spread[i].target;
+            EnemyCombatant *extra = target && target != entity ? target->core : NULL;
+            if (!extra || query.spread[i].damage <= 0 || extra->hpAlive <= 0) continue;
+            extra->hpAlive -= query.spread[i].damage;
+            extra->coreFlags = (extra->coreFlags & ~0x6000) | 0x4000;   /* its hit reaction, as below */
+        }
     }
 #endif
     enemy->hpAlive -= damage;

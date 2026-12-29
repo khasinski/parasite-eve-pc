@@ -8,7 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PE_IMP_ENEMY_ANIMS 8
+#define PE_IMP_ENEMY_ANIMS 16
+#define PE_IMP_ENEMY_NAMED 6
 #define PE_IMP_ENEMY_ATTACKS 4
 enum { PE_IMP_CUE_ATTACK, PE_IMP_CUE_HURT, PE_IMP_CUE_DIE, PE_IMP_CUE_COUNT };
 typedef struct { const char *sound[PE_IMP_CUE_COUNT]; } PeImpEnemyCues;
@@ -69,9 +70,32 @@ typedef struct {
     int attack, hurt, walk, die;
     unsigned attack_frames; /* minimum duration for a source pose held by the AI */
     int leap_height, leap_reach; /* optional procedural hop in source model units */
+    /* The source's further attacks ("attack2".."attack4") and its flinches from behind ("hurt_back")
+     * and a second one from the front ("hurt_alt"), by move; 0: none (a move 0 is never one of these).
+     * Unlike the four above, these are never guessed. */
+    int more_attacks[3];
+    int hurt_back, hurt_alt;
+    /* Further clips the pack keeps by name, for a mod that controls the enemy's fight (a leap's
+     * "leap_start", "leap", "leap_land"; a grab): by move, and what each is for (PE_IMP_CLIP_*, a blow's
+     * source frames from..to). A NULL name ends the list. Never guessed. */
+    struct { const char *name; int move, use, from, to; } named[PE_IMP_ENEMY_NAMED];
+    const char *bank;              /* the moves' animation, "<asset>/<bank>"; NULL: "<asset>/moves" */
+    unsigned idle_move_plus_one;   /* the source's idle move + 1; 0 leaves it to the guess */
+    /* The source frames an attack move can land on, first and last, where its clip doesn't mark them:
+     * its hit frame is picked from these only. `to` 0 ends the list. */
+    struct { int move, from, to; } hit_window[PE_IMP_ENEMY_ATTACKS];
+    /* Attack moves that land when the body touches the player on any frame of the clip (a moth flying
+     * into her), so no one frame is the contact one; by move, 0 ends the list. */
+    int touch[PE_IMP_ENEMY_ATTACKS];
 } PeImpEnemyMoveHints;
+/* What a named clip is for (0: not said): moving the body only (a leap's wind-up or landing), a blow
+ * landing on source frames from..to of the clip (to < from: any frame, by the controlling mod's own
+ * test), played on the player once she is dead, or the enemy's own death. */
+enum { PE_IMP_CLIP_UNSAID, PE_IMP_CLIP_TRAVEL, PE_IMP_CLIP_BLOW, PE_IMP_CLIP_AFTER_KILL, PE_IMP_CLIP_DEATH };
 int pe_imp_set_enemy_move_hints(const char *game, unsigned kind, PeImpEnemyMoveHints hints);
 PeImpEnemyMoveHints pe_imp_enemy_move_hints(const char *asset_id);
+/* The animation an enemy's moves are in: "<asset>/<bank>", by default "<asset>/moves". 0, or -1. */
+int pe_imp_enemy_moves_id(const char *asset_id, char *out, size_t size);
 int pe_imp_add_enemy_cues(const char *asset_id, const PeImpEnemyCues *cues);
 const PeImpEnemyCues *pe_imp_enemy_cues(const char *asset_id);
 

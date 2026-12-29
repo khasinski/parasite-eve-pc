@@ -37,7 +37,15 @@ int pe_catalog_armor_unlocked(int e) { return !!(unlocked&(1u<<e)); }
 int pe_catalog_unlock_armor(int e) { if(pe_catalog_armor_unlocked(e))return 0;unlocked|=1u<<e;return 1; }
 /* The Mod Catalog is its own mod: Requisition reaches it through the "catalog" service. */
 static const PeCatalogApi catalog={pe_catalog_armor_unlocked,pe_catalog_unlock_armor};
-const void *pe_service_get(const char *name,int version) { (void)version;return !strcmp(name,"catalog")?&catalog:NULL; }
+/* A game played through PE closes the shop with "reward_rules" while it is published and says so */
+static int shop_open=1,rules_up;
+static int rules_shop(void) { return shop_open; }
+static const PeRewardRulesApi rules={sizeof(PeRewardRulesApi),NULL,rules_shop};
+const void *pe_service_get(const char *name,int version) {
+    (void)version;
+    if(!strcmp(name,PE_REWARD_RULES_SERVICE))return rules_up?&rules:NULL;
+    return !strcmp(name,"catalog")?&catalog:NULL;
+}
 void pe_log(const char *t,const char *f,...) { (void)t;(void)f; }
 void pe_toast(const char *s) { snprintf(message,sizeof message,"%s",s); }
 const char *pe_mod_current(void) { return "test"; }
@@ -150,5 +158,9 @@ int main(void) {
     reset();*selection=row(0xF002);buy();buy();assert(unlocked==1u<<PE_FX_LUCKY_FIND && row(0xF002)==-1);
     *selection=row(0xF000);buy();buy();assert(unlocked==((1u<<PE_FX_LUCKY_FIND)|(1u<<PE_FX_BARGAIN)));
     assert(pe_shop_count()==all-2 && row(0xF000)==-1 && row(0xF001)>=0 && row(0xF003)>=0 && junk==10000-225-125);}
-    puts("Requisition checks passed: prices, ammo/full bags, unlocks, Tool cap/kits, rescue/storage, guards, PESH saves, confirmation.");
+    /* reward_rules: closed while the played game says so; open without the service, or when it says open */
+    reset();rules_up=1;shop_open=0;assert(!pe_shop_open_here() && !strcmp(pe_shop_blocked(6),"Requisition is closed in this game"));
+    assert(!purchase(6) && !g_AyaInventoryItems[0] && junk==10000);
+    shop_open=1;assert(pe_shop_open_here() && purchase(6));rules_up=0;shop_open=0;assert(pe_shop_open_here());
+    puts("Requisition checks passed: prices, ammo/full bags, unlocks, Tool cap/kits, rescue/storage, guards, PESH saves, confirmation, reward_rules.");
 }

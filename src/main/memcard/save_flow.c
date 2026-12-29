@@ -682,6 +682,8 @@ int Save_BuildCardFile(char *path) {
     __builtin_memcpy(g_MemCardIconPalette, resolved + 0x14, 0x20);
     __builtin_memcpy(file->icon, resolved + 0x40, sizeof(file->icon));
 
+    int inventory_phase = 0;
+    PE_HOOK(PE_HOOK_SAVE_INVENTORY, &inventory_phase);
     bzero(g_MemCardFileBuffer, 0x2000);
     g_SaveIoCursor = g_MemCardFileBuffer;
     __builtin_memcpy(g_SaveIoCursor, &g_MemCardIconHeader, sizeof(g_MemCardIconHeader));
@@ -689,7 +691,10 @@ int Save_BuildCardFile(char *path) {
     __builtin_memcpy(g_SaveIoCursor, (u8 *)&g_SaveRuntimeState, 0x12E4);
     g_SaveIoCursor += 0x12E4;
 
-    if (Save_SerializeTail() < 0) return -1;
+    const int tail_result = Save_SerializeTail();
+    inventory_phase = 1;
+    PE_HOOK(PE_HOOK_SAVE_INVENTORY, &inventory_phase);
+    if (tail_result < 0) return -1;
 
     {
         u8 *data = g_MemCardFileBuffer;
@@ -779,6 +784,14 @@ static void MemCard_SweepCard(int port) {
 #endif
 }
 
+#ifdef PE_MODS
+/* What the imported games' providers say about the save in this slot (pe_imported_saves.h). */
+static void MemCard_ScanImported(int port, int slot) {
+    char path[4096];
+    Psyz_AdjustPath(path, g_MemCardFilePath, sizeof path);
+    pe_imported_saves_scan((unsigned)port, slot, path);
+}
+#endif
 static inline void MemCard_NoteSaveFile(MemCardPortState *state,
                                         MemCardDirEntry *entry) {
     MemCardSaveSlot *slot;
@@ -791,6 +804,9 @@ static inline void MemCard_NoteSaveFile(MemCardPortState *state,
         slot = &state->slots[entry->name[19] - 'A'];
         slot->state = MEMCARD_SLOT_OCCUPIED;
         slot->metadataReady = 0;
+#ifdef PE_MODS
+        pe_imported_saves_forget((unsigned)(state - g_MemCardPortStates), entry->name[19] - 'A');
+#endif
         slot->titleStyleFlag = entry->name[18] != '0';
         state->hasFiles = 1;
     }
@@ -1127,6 +1143,9 @@ void MemCard_UpdateSaveState(int port) {
                 state->managerState = 3;
                 state->pendingError = 0;
                 g_MemCardActiveState = 0;
+#ifdef PE_MODS
+                MemCard_ScanImported(port, state->selectedSlot);   /* the save just written; the list is still up */
+#endif
                 Menu_DestroyMemCardProgressWidget();
                 Menu_CreateNotificationDialog(0x53, 0);
             }
@@ -1144,6 +1163,10 @@ void MemCard_UpdateSaveState(int port) {
         state->fileDescriptor = -1;
         MemCard_ApplySavePreview(&state->slots[state->selectedSlot],
                                  &g_MemCardPreviewBuffers[port].preview);
+#ifdef PE_MODS
+        if (state->slots[state->selectedSlot].state == MEMCARD_SLOT_OCCUPIED)
+            MemCard_ScanImported(port, state->selectedSlot);
+#endif
         state->scanCursor++;
         state->managerState =
             state->scanCursor < state->fileCount * 2 ? 3 : 12;
@@ -1306,7 +1329,8 @@ void Save_LoadCardFileIntoRuntime(void) {
 #ifdef PE_MODS
         char mapped_load_path[4096];
         Psyz_AdjustPath(mapped_load_path,g_MemCardFilePath,sizeof mapped_load_path);
-        if(pe_mod_load_admit(mapped_load_path,g_MemCardFileBuffer)<0){
+        if(pe_imported_saves_admit(mapped_load_path,g_MemCardFileBuffer)<0 ||
+           pe_mod_load_admit(mapped_load_path,g_MemCardFileBuffer)<0){
             Menu_DestroyMemCardProgressWidget();Menu_CreateTwoLineDialog(0x55,0x56);return;
         }
 #endif

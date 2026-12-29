@@ -71,6 +71,11 @@ Under **All mods** there is one switch for each mod, and every one is on by defa
 off doesn't start, and neither do the mods that need it. Changes in Manage mods apply the next time
 the game starts. Most other F1 settings apply straight away.
 
+On Windows, Linux and macOS, **Allow native mods** is also on this page. It is off by default.
+When it's on, the game also loads mods that come as programs (`.dll`, `.so` or `.dylib` files in the
+`mods` folder). Those can do anything on your computer, so turn it on only for mods you trust. See
+[native plugins](NATIVE_PLUGINS.md).
+
 Some rows are marked "press twice", such as **Buy** and **Dismantle**. The first press asks, the
 second press does it. Rows on **F1 → PE Enhancements → Debug** are tuning and test tools. They
 change the balance and are not needed for normal play.
@@ -116,7 +121,8 @@ model, texture, moves and fight behaviour: it walks up to Aya, attacks when its 
 flinches when shot and falls when beaten, giving its own EXP. **How many** adds 1 to 3 of it.
 **Room's enemies** chooses whether the room's own foes **Fight too** or are **Sent away**.
 **Imported status** shows how the last one did. Packs are built on your own PC from your own game
-files and are for your own use only.
+files and are for your own use only. A mod can give an imported enemy the fight it had in its own
+game (`enemy_control`, see `MOD_API.md`).
 
 To make one in the game: turn on **Enemy import**, add your Resident Evil 3 PC folder (the one with
 `rofs1.dat`) under **F1 → Import**, and Nemesis is built by himself, with his own moves and sounds.
