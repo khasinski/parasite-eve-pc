@@ -91,7 +91,8 @@ PE starts with no source selected and remembers the last URL you chose.
 3. Choose **Install / Update** and confirm. PE verifies the download against SHA256SUMS
    in the release or beside the linked file. ZIPs can contain .pemod files and native plugins.
    PE asks separately before enabling mods or native plugins. Only install mods you trust.
-4. Restart PE to apply the changes. To remove a mod installed through this menu, select its
+4. Restart PE to apply the changes. An update also removes files the new release no longer has,
+   unless another installed mod uses them. To remove a mod installed through this menu, select its
    source, choose **Uninstall mod**, confirm and restart. PE removes the recorded files.
 
 Some rows are marked "press twice", such as **Buy** and **Dismantle**. The first press asks, the

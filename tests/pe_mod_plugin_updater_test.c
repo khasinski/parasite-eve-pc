@@ -67,6 +67,145 @@ static int stage(const char *tag, const char *contents, int mismatch) {
     return result;
 }
 
+/* A one-file package under any name, tag and repository. */
+static int stage_file(const char *repo, const char *tag, const char *file, const char *contents) {
+    char zip[1200], hash[65], sums[200];
+    assert(!pe_mod_path(zip, sizeof zip, "release.zip"));
+    mz_zip_archive z = {0};
+    assert(mz_zip_writer_init_file(&z, zip, 0));
+    assert(mz_zip_writer_add_mem(&z, file, contents, strlen(contents), 0));
+    assert(mz_zip_writer_add_mem(&z, "kept.pemod", contents, strlen(contents), 0));
+    assert(mz_zip_writer_finalize_archive(&z));
+    assert(mz_zip_writer_end(&z));
+    assert(!pe_plugin_updater_sha256_file(zip, hash));
+    snprintf(sums, sizeof sums, "%s *release.zip\n", hash);
+    int result = pe_plugin_updater_stage(zip, sums, "release.zip", "author", repo, tag);
+    assert(SDL_RemovePath(zip));
+    return result;
+}
+
+static int exists(const char *name) {
+    char path[1200];
+    SDL_PathInfo info;
+    assert(!pe_mod_path(path, sizeof path, name));
+    return SDL_GetPathInfo(path, &info);
+}
+
+static void save(const char *name, const char *contents) {
+    char path[1200];
+    assert(!pe_mod_path(path, sizeof path, name));
+    assert(SDL_SaveFile(path, contents, strlen(contents)));
+}
+
+static void make_dir(const char *name) {
+    char path[1200];
+    assert(!pe_mod_path(path, sizeof path, name));
+    assert(SDL_CreateDirectory(path));
+}
+
+static void remove_path(const char *name) {
+    char path[1200];
+    assert(!pe_mod_path(path, sizeof path, name));
+    assert(SDL_RemovePath(path));
+}
+
+static void move(const char *from, const char *to) {
+    char src[1200], dst[1200];
+    assert(!pe_mod_path(src, sizeof src, from) && !pe_mod_path(dst, sizeof dst, to));
+    assert(SDL_RenamePath(src, dst));
+}
+
+/* A file the new release no longer has goes with the update, and only then. */
+static void test_dropped_file(void) {
+    assert(!stage_file("rename", "v1", "old.pemod", "one"));
+    pe_plugin_updater_apply_pending();
+    assert(!stage_file("rename", "v2", "new.pemod", "two"));
+    check_file("mods/old.pemod", "one");
+
+    /* The version record can't be written: everything stays as v1 left it. */
+    move("mods/.installed/author__rename.ver", "mods/saved");
+    make_dir("mods/.installed/author__rename.ver");
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/new.pemod"));
+    remove_path("mods/.installed/author__rename.ver");
+    move("mods/saved", "mods/.installed/author__rename.ver");
+    check_file("mods/old.pemod", "one");
+    check_file("mods/kept.pemod", "one");
+
+    pe_plugin_updater_apply_pending();
+    check_file("mods/new.pemod", "two");
+    check_file("mods/kept.pemod", "two");
+    assert(!exists("mods/old.pemod") && !exists("mods/.pending"));
+
+    /* PE closed after the record was written but before the update was finished. */
+    assert(!stage_file("rename", "v3", "newer.pemod", "three"));
+    move("mods/new.pemod", "mods/.pending/new.pemod.old");
+    move("mods/kept.pemod", "mods/.pending/kept.pemod.old");
+    move("mods/.pending/kept.pemod", "mods/kept.pemod");
+    save("mods/.pending/newer.pemod.new", "");
+    move("mods/.pending/newer.pemod", "mods/newer.pemod");
+    move("mods/.installed/author__rename.ver", "mods/.pending/previous");
+    save("mods/.installed/author__rename.ver", "v3\nnewer.pemod\nkept.pemod\n");
+    pe_plugin_updater_apply_pending();
+    check_file("mods/newer.pemod", "three");
+    check_file("mods/kept.pemod", "three");
+    assert(!exists("mods/new.pemod") && !exists("mods/.pending"));
+
+    /* A dropped file that another package has since installed is that package's. */
+    save("mods/.installed/author__other.ver", "v1\nnewer.pemod\n");
+    assert(!stage_file("rename", "v4", "last.pemod", "four"));
+    pe_plugin_updater_apply_pending();
+    check_file("mods/newer.pemod", "three");
+    remove_path("mods/newer.pemod");
+    remove_path("mods/.installed/author__other.ver");
+    assert(!pe_plugin_updater_stage_uninstall("author", "rename"));
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/last.pemod") && !exists("mods/kept.pemod") && !exists("mods/.pending"));
+}
+
+/* What an interrupted operation leaves behind never blocks the next one. */
+static void test_leftovers(void) {
+    /* Installed, then closed while the backups were being removed. */
+    make_dir("mods/.pending");
+    save("mods/.pending/file.pemod.old", "old");
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/.pending"));
+
+    /* The same, met by the next install or removal before a restart. */
+    make_dir("mods/.pending");
+    save("mods/.pending/file.pemod.old", "old");
+    assert(!stage_file("left", "v1", "file.pemod", "one"));
+    assert(stage_file("left", "v2", "file.pemod", "two") == -2);   /* a waiting install is not a leftover */
+    pe_plugin_updater_apply_pending();
+    check_file("mods/file.pemod", "one");
+    make_dir("mods/.pending");
+    assert(!pe_plugin_updater_stage_uninstall("author", "left"));
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/file.pemod"));
+
+    /* Closed while unpacking. */
+    make_dir("mods/.pending-123");
+    save("mods/.pending-123/half.pemod", "ha");
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/.pending-123"));
+
+    /* A staged file is gone for good (deleted, or taken by an antivirus): the installed version stays, and the
+     * update can be downloaded again. */
+    assert(!stage_file("left", "v1", "file.pemod", "one"));
+    pe_plugin_updater_apply_pending();
+    assert(!stage_file("left", "v2", "file.pemod", "two"));
+    remove_path("mods/.pending/file.pemod");
+    pe_plugin_updater_apply_pending();
+    check_file("mods/file.pemod", "one");
+    check_file("mods/kept.pemod", "one");
+    assert(!stage_file("left", "v2", "file.pemod", "two"));
+    pe_plugin_updater_apply_pending();
+    check_file("mods/file.pemod", "two");
+    assert(!pe_plugin_updater_stage_uninstall("author", "left"));
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/file.pemod") && !exists("mods/.pending"));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     snprintf(root, sizeof root, "%s/updater-%llu", argv[1], (unsigned long long)SDL_GetTicksNS());
@@ -146,6 +285,8 @@ int main(int argc, char **argv) {
     assert(!pe_mod_path(dir, sizeof dir, "mods/single.pemod"));
     assert(!SDL_GetPathInfo(dir, &info));
     assert(SDL_RemovePath(download));
+    test_dropped_file();
+    test_leftovers();
     const char *files[] = {"mods/other.pemod", "mods/.installed", "mods"};
     for (unsigned i = 0; i < SDL_arraysize(files); i++) {
         assert(!pe_mod_path(dir, sizeof dir, files[i]));

@@ -201,12 +201,42 @@ static int file_exists(const char *path) {
     return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
+/* Empties and removes one of the updater's own folders. */
+static int clear_dir(const char *dir) {
+    int count = 0;
+    char path[1400];
+    SDL_PathInfo info;
+    char **names = SDL_GlobDirectory(dir, NULL, 0, &count);
+    for (int i = count - 1; i >= 0; i--) {   /* a folder is listed before what it holds */
+        snprintf(path, sizeof path, "%s/%s", dir, names[i]);
+        SDL_RemovePath(path);
+    }
+    SDL_free(names);
+    SDL_RemovePath(dir);
+    return SDL_GetPathInfo(dir, &info) ? -1 : 0;
+}
+
+/* Every step that moves a mod's files runs under one of these markers. A .pending without any is what a finished or
+ * interrupted operation left, and must not block the next one. */
+static int clear_leftovers(const char *mods) {
+    static const char *const markers[] = {"ready", "uninstall", "removed"};
+    char dir[1100], path[1200];
+    SDL_PathInfo info;
+    snprintf(dir, sizeof dir, "%s/.pending", mods);
+    if (!SDL_GetPathInfo(dir, &info)) return 0;
+    for (unsigned i = 0; i < SDL_arraysize(markers); i++) {
+        snprintf(path, sizeof path, "%s/%s", dir, markers[i]);
+        if (SDL_GetPathInfo(path, &info)) return -1;
+    }
+    return clear_dir(dir);
+}
+
 static int stage_release(const char *zip, const char *mods, Package *pkg, const char *archive) {
     char dir[1100], pending[1100], path[1400];
     snprintf(dir, sizeof dir, "%s/.pending-%llu", mods, (unsigned long long)SDL_GetTicksNS());
     snprintf(pending, sizeof pending, "%s/.pending", mods);
     SDL_PathInfo info;
-    if (SDL_GetPathInfo(pending, &info) || SDL_GetPathInfo(dir, &info) || !SDL_CreateDirectory(dir)) return -1;
+    if (clear_leftovers(mods) || SDL_GetPathInfo(dir, &info) || !SDL_CreateDirectory(dir)) return -1;
     int ok = 1;
     if (!ends_with_ci(archive, ".zip")) {
         ok = !add_file(pkg, archive);
@@ -269,67 +299,8 @@ int pe_plugin_updater_stage(const char *zip, const char *sums, const char *archi
 
 static int save_installed_tag(const Package *pkg);
 
-/* Recover a previous interrupted swap before retrying it. A .new marker records that
- * no prior file existed. A .old file is the original, kept until the whole set commits. */
-static int restore_pending(const char *mods, const char *dir, const Package *pkg) {
-    char src[1400], dst[1400], old[1400], fresh[1400];
-    for (int i = pkg->count - 1; i >= 0; i--) {
-        const char *name = pkg->files[i];
-        snprintf(src, sizeof src, "%s/%s", dir, name);
-        snprintf(dst, sizeof dst, "%s/%s", mods, name);
-        snprintf(old, sizeof old, "%s/%s.old", dir, name);
-        snprintf(fresh, sizeof fresh, "%s/%s.new", dir, name);
-        if (!file_exists(old) && !file_exists(fresh)) continue;
-        if (!file_exists(src) && !SDL_RenamePath(dst, src)) return -1;
-        if (file_exists(old) && !SDL_RenamePath(old, dst)) return -1;
-        if (file_exists(fresh) && !SDL_RemovePath(fresh)) return -1;
-    }
-    return 0;
-}
-
-static int install_pending(const char *mods, const char *dir, const Package *pkg) {
-    char src[1400], dst[1400], backup[1400], ready[1200];
-    if (restore_pending(mods, dir, pkg)) return -1;
-    for (int i = 0; i < pkg->count; i++) {
-        SDL_PathInfo info;
-        snprintf(src, sizeof src, "%s/%s", dir, pkg->files[i]);
-        snprintf(dst, sizeof dst, "%s/%s", mods, pkg->files[i]);
-        if (!SDL_GetPathInfo(src, &info) || info.type != SDL_PATHTYPE_FILE || !info.size ||
-            (SDL_GetPathInfo(dst, &info) && info.type != SDL_PATHTYPE_FILE)) return -1;
-    }
-    for (int i = 0; i < pkg->count; i++) {
-        const char *name = pkg->files[i];
-        snprintf(src, sizeof src, "%s/%s", dir, name);
-        snprintf(dst, sizeof dst, "%s/%s", mods, name);
-        if (file_exists(dst)) {
-            snprintf(backup, sizeof backup, "%s/%s.old", dir, name);
-            if (!SDL_RenamePath(dst, backup)) goto fail;
-        } else {
-            snprintf(backup, sizeof backup, "%s/%s.new", dir, name);
-            FILE *marker = fopen(backup, "wb");
-            if (!marker || fclose(marker)) goto fail;
-        }
-        if (!SDL_RenamePath(src, dst)) goto fail;
-    }
-    if (save_installed_tag(pkg)) goto fail;
-    snprintf(ready, sizeof ready, "%s/ready", dir);
-    if (!SDL_RemovePath(ready)) return -1;
-    for (int i = 0; i < pkg->count; i++) {
-        snprintf(backup, sizeof backup, "%s/%s.old", dir, pkg->files[i]);
-        SDL_RemovePath(backup);
-        snprintf(backup, sizeof backup, "%s/%s.new", dir, pkg->files[i]);
-        SDL_RemovePath(backup);
-    }
-    return 0;
-
-fail:
-    if (restore_pending(mods, dir, pkg)) pe_mod_log(NULL, "mod updater: rollback incomplete");
-    return -1;
-}
-
-static int read_installed(const char *mods, Package *pkg) {
-    char path[1250], line[160];
-    snprintf(path, sizeof path, "%s/.installed/%s__%s.ver", mods, pkg->owner, pkg->repo);
+static int read_record(const char *path, Package *pkg) {
+    char line[160];
     FILE *fp = fopen(path, "rb");
     if (!fp) return -1;
     int ok = fgets(line, sizeof line, fp) != NULL;
@@ -347,22 +318,156 @@ static int read_installed(const char *mods, Package *pkg) {
     return ok ? 0 : -1;
 }
 
+static void record_path(char *path, size_t size, const char *mods, const Package *pkg) {
+    snprintf(path, size, "%s/.installed/%s__%s.ver", mods, pkg->owner, pkg->repo);
+}
+
+static int read_installed(const char *mods, Package *pkg) {
+    char path[1250];
+    record_path(path, sizeof path, mods, pkg);
+    return read_record(path, pkg);
+}
+
+static int same_file(const char *a, const char *b) {
+#if defined(__linux__)
+    return !strcmp(a, b);
+#else
+    return !SDL_strcasecmp(a, b);
+#endif
+}
+
+static int has_file(const Package *pkg, const char *name) {
+    for (int i = 0; i < pkg->count; i++)
+        if (same_file(pkg->files[i], name)) return 1;
+    return 0;
+}
+
+/* Whether another package's record lists the file too. */
+static int in_other_package(const char *mods, const Package *pkg, const char *name) {
+    char dir[1100], path[1400], own[1250];
+    int count = 0, found = 0;
+    snprintf(dir, sizeof dir, "%s/.installed", mods);
+    record_path(own, sizeof own, mods, pkg);
+    char **names = SDL_GlobDirectory(dir, "*.ver", 0, &count);
+    for (int i = 0; names && i < count && !found; i++) {
+        Package other = {0};
+        snprintf(path, sizeof path, "%s/%s", dir, names[i]);
+        found = strcmp(path, own) && !read_record(path, &other) && has_file(&other, name);
+    }
+    SDL_free(names);
+    return found;
+}
+
+/* A copy that is there whole or not at all. */
+static int copy_whole(const char *from, const char *to) {
+    char temp[1400];
+    snprintf(temp, sizeof temp, "%s.tmp", to);
+    if (SDL_CopyFile(from, temp) && SDL_RenamePath(temp, to)) return 0;
+    SDL_RemovePath(temp);
+    return -1;
+}
+
+/* The record of the version being replaced waits in .pending/previous: it names the files the new release dropped,
+ * also after the new record is written. */
+static int read_previous(const char *dir, Package *previous) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/previous", dir);
+    return file_exists(path) ? read_record(path, previous) : 0;
+}
+
+/* Recover a previous interrupted swap before retrying it. A .new marker records that
+ * no prior file existed. A .old file is the original, kept until the whole set commits. */
+static int restore_pending(const char *mods, const char *dir, const Package *pkg) {
+    char src[1400], dst[1400], old[1400], fresh[1400];
+    Package previous = {0};
+    if (read_previous(dir, &previous)) return -1;
+    for (int i = pkg->count - 1; i >= 0; i--) {
+        const char *name = pkg->files[i];
+        snprintf(src, sizeof src, "%s/%s", dir, name);
+        snprintf(dst, sizeof dst, "%s/%s", mods, name);
+        snprintf(old, sizeof old, "%s/%s.old", dir, name);
+        snprintf(fresh, sizeof fresh, "%s/%s.new", dir, name);
+        if (!file_exists(old) && !file_exists(fresh)) continue;
+        if (!file_exists(src) && !SDL_RenamePath(dst, src)) return -1;
+        if (file_exists(old) && !SDL_RenamePath(old, dst)) return -1;
+        if (file_exists(fresh) && !SDL_RemovePath(fresh)) return -1;
+    }
+    for (int i = 0; i < previous.count; i++) {
+        if (has_file(pkg, previous.files[i])) continue;
+        snprintf(dst, sizeof dst, "%s/%s", mods, previous.files[i]);
+        snprintf(old, sizeof old, "%s/%s.old", dir, previous.files[i]);
+        if (file_exists(old) && !SDL_RenamePath(old, dst)) return -1;
+    }
+    if (previous.count) {
+        snprintf(src, sizeof src, "%s/previous", dir);
+        record_path(dst, sizeof dst, mods, pkg);
+        if (copy_whole(src, dst)) return -1;
+    }
+    return 0;
+}
+
+/* -1: try again on the next start. -2: a staged file is lost, so it never can; nothing is changed. */
+static int install_pending(const char *mods, const char *dir, const Package *pkg) {
+    char src[1400], dst[1400], backup[1400], ready[1200];
+    Package previous = {0};
+    if (restore_pending(mods, dir, pkg)) return -1;
+    for (int i = 0; i < pkg->count; i++) {
+        SDL_PathInfo info;
+        snprintf(src, sizeof src, "%s/%s", dir, pkg->files[i]);
+        snprintf(dst, sizeof dst, "%s/%s", mods, pkg->files[i]);
+        if (!SDL_GetPathInfo(src, &info) || info.type != SDL_PATHTYPE_FILE || !info.size) return -2;
+        if (SDL_GetPathInfo(dst, &info) && info.type != SDL_PATHTYPE_FILE) return -1;
+    }
+    snprintf(backup, sizeof backup, "%s/previous", dir);
+    record_path(dst, sizeof dst, mods, pkg);
+    if (!file_exists(backup) && !read_record(dst, &previous) && copy_whole(dst, backup)) return -1;
+    previous = (Package){0};
+    if (read_previous(dir, &previous)) return -1;
+    for (int i = 0; i < pkg->count; i++) {
+        const char *name = pkg->files[i];
+        snprintf(src, sizeof src, "%s/%s", dir, name);
+        snprintf(dst, sizeof dst, "%s/%s", mods, name);
+        if (file_exists(dst)) {
+            snprintf(backup, sizeof backup, "%s/%s.old", dir, name);
+            if (!SDL_RenamePath(dst, backup)) goto fail;
+        } else {
+            snprintf(backup, sizeof backup, "%s/%s.new", dir, name);
+            FILE *marker = fopen(backup, "wb");
+            if (!marker || fclose(marker)) goto fail;
+        }
+        if (!SDL_RenamePath(src, dst)) goto fail;
+    }
+    for (int i = 0; i < previous.count; i++) {   /* what this release no longer has */
+        const char *name = previous.files[i];
+        snprintf(dst, sizeof dst, "%s/%s", mods, name);
+        if (has_file(pkg, name) || !file_exists(dst) || in_other_package(mods, pkg, name)) continue;
+        snprintf(backup, sizeof backup, "%s/%s.old", dir, name);
+        if (!SDL_RenamePath(dst, backup)) goto fail;
+    }
+    if (save_installed_tag(pkg)) goto fail;
+    snprintf(ready, sizeof ready, "%s/ready", dir);
+    return SDL_RemovePath(ready) ? 0 : -1;   /* done: the backups are leftovers now */
+
+fail:
+    if (restore_pending(mods, dir, pkg)) pe_mod_log(NULL, "mod updater: rollback incomplete");
+    return -1;
+}
+
 int pe_plugin_updater_stage_uninstall(const char *owner, const char *repo) {
-    char mods[1024], dir[1100], marker[1200];
-    SDL_PathInfo info;
+    char mods[1024], dir[1100], marker[1200], temp[1300];
     Package pkg = {0};
     if (!valid_tag(owner) || !valid_tag(repo) || pe_mod_path(mods, sizeof mods, "mods")) return -1;
     SDL_strlcpy(pkg.owner, owner, sizeof pkg.owner);
     SDL_strlcpy(pkg.repo, repo, sizeof pkg.repo);
     if (read_installed(mods, &pkg) || !pkg.count) return -1;
     snprintf(dir, sizeof dir, "%s/.pending", mods);
-    if (SDL_GetPathInfo(dir, &info) || !SDL_CreateDirectory(dir)) return -1;
+    if (clear_leftovers(mods) || !SDL_CreateDirectory(dir)) return -1;
     snprintf(marker, sizeof marker, "%s/uninstall", dir);
     char source[140];
     snprintf(source, sizeof source, "%s/%s", owner, repo);
-    if (SDL_SaveFile(marker, source, strlen(source))) return 0;
-    SDL_RemovePath(marker);
-    SDL_RemovePath(dir);
+    snprintf(temp, sizeof temp, "%s.tmp", marker);
+    if (SDL_SaveFile(temp, source, strlen(source)) && SDL_RenamePath(temp, marker)) return 0;
+    clear_dir(dir);
     return -1;
 }
 
@@ -432,14 +537,29 @@ void pe_plugin_updater_apply_pending(void) {
         return;
     }
     snprintf(path, sizeof path, "%s/ready", dir);
-    if (!file_exists(path)) return;
-    Package pkg = {0};
-    pending_failed = read_package(path, &pkg) || install_pending(mods, dir, &pkg);
-    if (pending_failed) {
-        pe_mod_log(NULL, "mod updater: pending installation failed");
+    if (!file_exists(path)) {
+        int count = 0;
+        clear_leftovers(mods);
+        char **names = SDL_GlobDirectory(mods, ".pending-*", 0, &count);   /* closed while unpacking */
+        for (int i = 0; names && i < count; i++) {
+            snprintf(dir, sizeof dir, "%s/%s", mods, names[i]);
+            clear_dir(dir);
+        }
+        SDL_free(names);
         return;
     }
-    SDL_RemovePath(dir);
+    Package pkg = {0};
+    const int result = read_package(path, &pkg) ? -1 : install_pending(mods, dir, &pkg);
+    pending_failed = result != 0;
+    if (pending_failed) {
+        pe_mod_log(NULL, "mod updater: pending installation failed");
+        if (result == -2 && SDL_RemovePath(path)) {
+            pe_mod_log(NULL, "mod updater: a downloaded file is missing. Install the mod again");
+            clear_leftovers(mods);
+        }
+        return;
+    }
+    clear_leftovers(mods);
     pe_mod_log(NULL, "mod updater: applied %s/%s %s", pkg.owner, pkg.repo, pkg.tag);
 }
 
