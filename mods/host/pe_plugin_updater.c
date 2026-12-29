@@ -12,28 +12,7 @@
 #include <string.h>
 
 #include <SDL3/SDL.h>
-
-#ifdef _WIN32
-#define RECT HostWinRect
-#define byte HostWinByte
-#define u_long HostWinULong
-#ifdef __MINGW32__
-#ifndef _BSDTYPES_DEFINED
-#define _BSDTYPES_DEFINED
-typedef unsigned long HostWinULong;
-typedef unsigned long long u_int64;
-#endif
-#endif
-#endif
 #include <curl/curl.h>
-#ifdef _WIN32
-#undef RECT
-#undef byte
-#undef u_long
-#undef DrawText
-#undef s_addr
-#endif
-
 #include <cJSON.h>
 #include <miniz.h>
 
@@ -818,12 +797,12 @@ static int check_worker(void *ud) {
     SDL_UnlockMutex(s_up.mu);
 
     if (!up_to_date && installed[0]) {
-        char t[180];
-        snprintf(t, sizeof t, "Mod update available: %.80s %s (F1 > Manage mods)", aname, tag);
+        char t[256];
+        snprintf(t, sizeof t, "Mod update available: %.80s %.60s (F1 > Manage mods)", aname, tag);
         queue_toast(t);
     } else if (!silent) {
-        char t[180];
-        snprintf(t, sizeof t, "%.100s: %s", aname, up_to_date ? "up to date" : tag);
+        char t[256];
+        snprintf(t, sizeof t, "%.100s: %.60s", aname, up_to_date ? "up to date" : tag);
         queue_toast(t);
     }
     return 0;
@@ -890,8 +869,8 @@ static int install_worker(void *ud) {
     s_up.busy = 0;
     SDL_UnlockMutex(s_up.mu);
 
-    char msg[180];
-    snprintf(msg, sizeof msg, "%.90s %s ready. Restart PE to install.", aname, tag);
+    char msg[256];
+    snprintf(msg, sizeof msg, "%.90s %.60s ready. Restart PE to install.", aname, tag);
     queue_toast(msg);
     return 0;
 }
@@ -973,14 +952,14 @@ static void act_check(void) {
 }
 
 static void act_install(void) {
-    char title[220], help[220];
+    char title[256], help[256];
     SDL_LockMutex(s_up.mu);
     const int busy = s_up.busy || s_up.staged;
     const int selected = s_up.source[0] != 0;
     const int checked = s_up.latest_tag[0] != 0;
     const char *version = s_up.latest_tag;
     const char *name = s_up.direct ? strrchr(s_up.source, '/') + 1 : s_up.repo;
-    snprintf(title, sizeof title, "%s %.120s %s?", s_up.installed_tag[0] ? "Update" : "Install", name, version);
+    snprintf(title, sizeof title, "%s %.120s %.60s?", s_up.installed_tag[0] ? "Update" : "Install", name, version);
     snprintf(help, sizeof help, "Source: %.135s. PE verifies SHA256SUMS and installs on restart. Only install mods you trust.", s_up.source);
     SDL_UnlockMutex(s_up.mu);
     if (!selected) { pe_toast("Paste a mod URL first"); return; }
