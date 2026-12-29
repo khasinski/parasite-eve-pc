@@ -655,7 +655,9 @@ if(BUILD_TESTING AND "pe_stacks" IN_LIST PE_MOD_LIST)
         "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-tune-up PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-tune-up PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-tune-up PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-tune-up PRIVATE pe_download_json pe_download_zip)
     endif()
     add_test(NAME mod-tune-up COMMAND test-mod-tune-up "${CMAKE_CURRENT_BINARY_DIR}/tune-up-evidence")
@@ -678,7 +680,9 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-rooms PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-rooms PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-randomizer-rooms PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-randomizer-rooms PRIVATE pe_download_json pe_download_zip)
     endif()
     # Second file: the randomizer's spot table against the walk (sites, and the GiveItems it leaves alone).
@@ -704,7 +708,9 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-exits PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-exits PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-randomizer-exits PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-randomizer-exits PRIVATE pe_download_json pe_download_zip)
     endif()
     add_test(NAME mod-randomizer-exits COMMAND test-mod-randomizer-exits
@@ -728,7 +734,9 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer ${CMAKE_CURRENT_SOURCE_DIR}/host "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-models PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-models PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-randomizer-models PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-randomizer-models PRIVATE pe_download_json pe_download_zip)
     endif()
     add_test(NAME mod-randomizer-models COMMAND test-mod-randomizer-models
@@ -751,7 +759,9 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-run PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-run PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-randomizer-run PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-randomizer-run PRIVATE pe_download_json pe_download_zip)
     endif()
     # Without a runs file: every room once at V0x4a = 0. mods/pe_randomizer/tools/runlist.py writes a
