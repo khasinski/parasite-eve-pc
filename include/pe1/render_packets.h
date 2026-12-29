@@ -8,6 +8,15 @@ typedef struct RenderNativeTag {
     uintptr_t address, length;
 } RenderNativeTag;
 
+/* The menu's packet buffer, one for each frame: room for as many packets as the original's 0x4000 bytes held,
+ * with the wider links (a full bag otherwise runs out, and whatever is drawn last goes missing). */
+#ifdef PE_PS5
+/* That build pairs these headers with a pinned older src/, which still allocates 0x4000 for each frame. */
+enum { DRAW_PACKET_ARENA_BYTES = 0x4000 };
+#else
+enum { DRAW_PACKET_ARENA_BYTES = 0x4000 * (sizeof(RenderNativeTag) / sizeof(u32)) };
+#endif
+
 /* GPU DMA link: 24-bit next-packet address and an 8-bit command length. */
 typedef union RenderPacketTag {
     u32 word;

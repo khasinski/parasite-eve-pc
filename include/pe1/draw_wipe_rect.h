@@ -92,7 +92,7 @@ PE1_STATIC_ASSERT(sizeof(DrawWipeVertex) == 4, draw_wipe_vertex_size);
         u8 *next;                                         \
                                                                          \
         (packet).bytes = NULL;                                               \
-        if ((size_t)(g_DrawPacketArenaBase + 0x4000 - old) > (size)) { \
+        if ((size_t)(g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES - old) > (size)) { \
             next = old + (size);                                \
             g_DrawPacketCursor = next;                                           \
             (packet).bytes = (char *)old;                                         \

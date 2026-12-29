@@ -100,7 +100,7 @@ static int pe_send_step(MenuWidgetNode *panel, unsigned int flags) {
 static void pe_draw_chevron(int x, int y, int direction) {
     if (!g_DrawPacketArenaBase || !g_DrawOrderingTableEntry || !g_DrawPacketCursor ||
         g_DrawPacketCursor < g_DrawPacketArenaBase ||
-        g_DrawPacketCursor > g_DrawPacketArenaBase + 0x4000 - 2 * sizeof(RenderLinePacket))
+        g_DrawPacketCursor > g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES - 2 * sizeof(RenderLinePacket))
         return;
     const int back = x + (direction < 0 ? 3 : 0);
     const int tip = back + 3 * direction;
