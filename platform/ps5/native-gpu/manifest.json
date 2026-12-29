@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "b5b4e39a030d4e02167d82dccd01feee0932d92923e920b64169bcdc30c825f3"
+      "sha256": "d621c93b93c5c638eed3aa34ef5143bcdfb3bf2a5c253ab27de37cb7fb5a7b9c"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4082,7 +4082,7 @@
     },
     {
       "path": "mods/host/pe_mod_core.c",
-      "sha256": "eee8a62fc5444e5c061fb8f02d854e74066666474716ff477475bab02fc4c0ad"
+      "sha256": "7af210ac56d386519aff01da0731321161be472080b82dd437faf53b27dd9ff7"
     },
     {
       "path": "mods/host/pe_mod_core.h",
@@ -4146,7 +4146,7 @@
     },
     {
       "path": "mods/host/pe_plugin_host.c",
-      "sha256": "272f32ed25ec11e5f17e78cd46de8fcbf696bf54452212d9f828a2510f2b53e6"
+      "sha256": "66e627ca9e105747967c2800189efae6dbe2aa2d126814246fd990a868ef05ab"
     },
     {
       "path": "mods/host/pe_mod_menu.c",
@@ -4938,7 +4938,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "aae49c4cb1453f4eee49f2cc9d65f46832ada2f11ba9bbb26b002ede5671a591"
+      "sha256": "e93506f886f5a810c6d6e45321568bc82883fadd1738af967c1b1cb3860626b8"
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
@@ -5166,7 +5166,7 @@
     },
     {
       "path": "docs/MODS.md",
-      "sha256": "cb68c53a8033fb55d9f33851f007dc6332a30b389ec90d3286b6f0660f11bc7d"
+      "sha256": "c32ab70031724f092c4adea17abbba80ead6658e3e84f004caf732dba94183ef"
     },
     {
       "path": "mods/README.md",
