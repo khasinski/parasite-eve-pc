@@ -33,13 +33,7 @@ int pe_menu_register_toggle_key(const char *sub, const char *key, const char *la
                                 int *flag, PeMenuPerFrame tick) { return 0; }
 int pe_menu_register_tick(PeMenuPerFrame tick) { return 0; }
 
-#if defined(_WIN32)
-#define PLUGIN "example.dll"
-#elif defined(__APPLE__)
-#define PLUGIN "example.dylib"
-#else
-#define PLUGIN "example.so"
-#endif
+#define EXTRA "extra.pemod"
 
 static void check_file(const char *name, const char *expected) {
     char path[1200];
@@ -54,7 +48,7 @@ static int stage(const char *tag, const char *contents, int mismatch) {
     assert(!pe_mod_path(zip, sizeof zip, "release.zip"));
     mz_zip_archive z = {0};
     assert(mz_zip_writer_init_file(&z, zip, 0));
-    assert(mz_zip_writer_add_mem(&z, "Example/" PLUGIN, contents, strlen(contents), 0));
+    assert(mz_zip_writer_add_mem(&z, "Example/" EXTRA, contents, strlen(contents), 0));
     assert(mz_zip_writer_add_mem(&z, "Example/example.pemod", contents, strlen(contents), 0));
     assert(mz_zip_writer_add_mem(&z, "Example/install.sh", "unused", 6, 0));
     assert(mz_zip_writer_finalize_archive(&z));
@@ -236,13 +230,43 @@ static void test_other_files(void) {
     assert(!exists("mods/kept.pemod") && !exists("mods/.pending"));
 }
 
+/* Native code is refused with all that comes with it, whatever platform it is for. */
+static void test_native(void) {
+    static const char *const names[] = {"mod.dll", "mod.so", "mod.dylib", "MOD.DLL", "deep/er/libmod.so.1.2", "../mod.so"};
+    save("mods/byhand.so", "mine");
+    assert(!stage_file("mixed", "v1", "a.pemod", "one"));
+    pe_plugin_updater_apply_pending();
+    for (unsigned i = 0; i < SDL_arraysize(names); i++) {
+        assert(pe_plugin_updater_is_native(names[i]) && !pe_plugin_updater_safe_mod_name(names[i]));
+        assert(stage_file("mixed", "v2", names[i], "two") == -4);
+        assert(!exists("mods/.pending"));
+    }
+    assert(!pe_plugin_updater_is_native("mod.pemod") && !pe_plugin_updater_is_native("notes.so.txt"));
+    pe_plugin_updater_apply_pending();
+    check_file("mods/kept.pemod", "one");
+    check_file("mods/.installed/author__mixed.ver", "v1\na.pemod\nkept.pemod\n");
+
+    char file[1200], hash[65], sums[200];
+    save("single.so", "native");   /* a link to the file itself */
+    assert(!pe_mod_path(file, sizeof file, "single.so") && !pe_plugin_updater_sha256_file(file, hash));
+    snprintf(sums, sizeof sums, "%s  single.so\n", hash);
+    assert(pe_plugin_updater_stage(file, sums, "single.so", "web", "single", "v1") == -4);
+    assert(!exists("mods/single.so") && !exists("mods/.pending"));
+    remove_path("single.so");
+
+    assert(!pe_plugin_updater_stage_uninstall("author", "mixed"));
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/a.pemod") && !exists("mods/kept.pemod"));
+    check_file("mods/byhand.so", "mine");
+    remove_path("mods/byhand.so");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     snprintf(root, sizeof root, "%s/updater-%llu", argv[1], (unsigned long long)SDL_GetTicksNS());
     assert(SDL_CreateDirectory(root));
-    int allow = 0;
     char label[128];
-    pe_plugin_updater_register_menu(&allow);
+    pe_plugin_updater_register_menu();
     assert(source_text && installed_text);
     source_text(label, sizeof label);
     assert(!strcmp(label, "No source selected"));
@@ -250,17 +274,17 @@ int main(int argc, char **argv) {
     assert(stage("v1", "first", 1) == -1);
 
     assert(!stage("v1", "first", 0));
-    check_file("mods/.pending/" PLUGIN, "first");
+    check_file("mods/.pending/" EXTRA, "first");
     pe_plugin_updater_apply_pending();
-    check_file("mods/" PLUGIN, "first");
+    check_file("mods/" EXTRA, "first");
     check_file("mods/example.pemod", "first");
-    check_file("mods/.installed/author__example.ver", "v1\n" PLUGIN "\nexample.pemod\n");
+    check_file("mods/.installed/author__example.ver", "v1\n" EXTRA "\nexample.pemod\n");
 
     char source[1200];
     assert(!pe_mod_path(source, sizeof source, "mods/mod_source.txt"));
     const char url[] = "https://github.com/author/example";
     assert(SDL_SaveFile(source, url, strlen(url)));
-    pe_plugin_updater_register_menu(&allow);
+    pe_plugin_updater_register_menu();
     source_text(label, sizeof label);
     assert(!strcmp(label, url));
     installed_text(label, sizeof label);
@@ -268,35 +292,35 @@ int main(int argc, char **argv) {
     pe_plugin_updater_shutdown();
     assert(SDL_RemovePath(source));
     assert(!stage("v2", "second", 0));
-    check_file("mods/" PLUGIN, "first");
+    check_file("mods/" EXTRA, "first");
     char dir[1200], saved[1200];
     assert(!pe_mod_path(dir, sizeof dir, "mods/.installed"));
     assert(!pe_mod_path(saved, sizeof saved, "mods/saved"));
     assert(SDL_RenamePath(dir, saved));
     assert(SDL_SaveFile(dir, "blocked", 7));
     pe_plugin_updater_apply_pending();
-    check_file("mods/" PLUGIN, "first");
+    check_file("mods/" EXTRA, "first");
     check_file("mods/example.pemod", "first");
     assert(SDL_RemovePath(dir) && SDL_RenamePath(saved, dir));
     pe_plugin_updater_apply_pending();
-    check_file("mods/" PLUGIN, "second");
+    check_file("mods/" EXTRA, "second");
     check_file("mods/example.pemod", "second");
-    check_file("mods/.installed/author__example.ver", "v2\n" PLUGIN "\nexample.pemod\n");
+    check_file("mods/.installed/author__example.ver", "v2\n" EXTRA "\nexample.pemod\n");
     assert(!pe_plugin_updater_stage_uninstall("author", "example"));
     assert(pe_plugin_updater_stage_uninstall("author", "example"));
-    check_file("mods/" PLUGIN, "second");
+    check_file("mods/" EXTRA, "second");
     assert(!pe_mod_path(dir, sizeof dir, "mods/example.pemod"));
     assert(!pe_mod_path(saved, sizeof saved, "mods/saved.pemod"));
     assert(SDL_RenamePath(dir, saved) && SDL_CreateDirectory(dir));
     pe_plugin_updater_apply_pending();
-    check_file("mods/" PLUGIN, "second");
+    check_file("mods/" EXTRA, "second");
     assert(SDL_RemovePath(dir) && SDL_RenamePath(saved, dir));
     assert(!pe_mod_path(dir, sizeof dir, "mods/other.pemod"));
     assert(SDL_SaveFile(dir, "other", 5));
     pe_plugin_updater_apply_pending();
     assert(pe_plugin_updater_stage_uninstall("author", "example"));
     check_file("mods/other.pemod", "other");
-    const char *removed[] = {"mods/" PLUGIN, "mods/example.pemod", "mods/.installed/author__example.ver"};
+    const char *removed[] = {"mods/" EXTRA, "mods/example.pemod", "mods/.installed/author__example.ver"};
     SDL_PathInfo info;
     for (unsigned i = 0; i < SDL_arraysize(removed); i++) {
         assert(!pe_mod_path(dir, sizeof dir, removed[i]));
@@ -318,6 +342,7 @@ int main(int argc, char **argv) {
     test_dropped_file();
     test_leftovers();
     test_other_files();
+    test_native();
     const char *files[] = {"mods/other.pemod", "mods/.installed", "mods"};
     for (unsigned i = 0; i < SDL_arraysize(files); i++) {
         assert(!pe_mod_path(dir, sizeof dir, files[i]));

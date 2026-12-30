@@ -1,8 +1,8 @@
 /* Mod/plugin auto-installer & updater (F1 > Manage mods > Install & update).
  * Desktop-only (PE_PLUGIN_UPDATER=1): uses libcurl, cJSON, and miniz already linked into PE PC.
  * Downloads GitHub releases or direct HTTPS packages, requires SHA256SUMS, stages
- * *.pemod and platform native plugins (*.so / *.dll / *.dylib) into mods/.pending/, and swaps
- * them into mods/ on startup before SDL_LoadObject so locked DLLs update cleanly. */
+ * *.pemod files into mods/.pending/, and swaps them into mods/ on startup, before the mods load.
+ * A package with native code (*.so / *.dll / *.dylib) is refused whole: those are copied in by hand. */
 #include "pe_plugin_updater.h"
 
 #include <ctype.h>
@@ -100,15 +100,14 @@ const char *pe_plugin_updater_safe_mod_name(const char *entry_name) {
     for (const char *p = entry_name; *p; p++)
         if (*p == '/' || *p == '\\') base = p + 1;
     if (!*base || strchr(entry_name, ':')) return NULL;
-    if (ends_with_ci(base, ".pemod")) return base;
-#if defined(_WIN32)
-    if (ends_with_ci(base, ".dll")) return base;
-#elif defined(__APPLE__)
-    if (ends_with_ci(base, ".dylib")) return base;
-#else
-    if (ends_with_ci(base, ".so")) return base;
-#endif
-    return NULL;
+    return ends_with_ci(base, ".pemod") ? base : NULL;
+}
+
+/* A program for any platform, also a versioned one such as libname.so.1. */
+int pe_plugin_updater_is_native(const char *name) {
+    if (ends_with_ci(name, ".dll") || ends_with_ci(name, ".dylib") || ends_with_ci(name, ".so")) return 1;
+    const char *version = SDL_strcasestr(name, ".so.");
+    return version && strspn(version + 4, "0123456789.") == strlen(version + 4);
 }
 
 #define MAX_ZIP_BYTES (128u * 1024u * 1024u)
@@ -249,6 +248,21 @@ static int foreign_file(const char *mods, const Package *pkg, const Package *ins
     return 0;
 }
 
+/* Whether the download is native code or a ZIP that holds any. -1: the ZIP can't be read. */
+static int holds_native(const char *file, const char *archive) {
+    if (!ends_with_ci(archive, ".zip")) return pe_plugin_updater_is_native(archive);
+    mz_zip_archive z = {0};
+    if (!mz_zip_reader_init_file(&z, file, 0)) return -1;
+    int found = 0;
+    for (mz_uint i = 0; !found && i < mz_zip_reader_get_num_files(&z); i++) {
+        mz_zip_archive_file_stat st;
+        if (!mz_zip_reader_file_stat(&z, i, &st)) found = -1;
+        else if (!st.m_is_directory) found = pe_plugin_updater_is_native(st.m_filename);
+    }
+    mz_zip_reader_end(&z);
+    return found;
+}
+
 /* -1: failed. -3: a file in mods is not this package's (s_conflict). */
 static int stage_release(const char *zip, const char *mods, Package *pkg, const char *archive) {
     char dir[1100], pending[1100], path[1400];
@@ -314,6 +328,8 @@ int pe_plugin_updater_stage(const char *zip, const char *sums, const char *archi
     if (!archive || !valid_tag(tag) || !valid_tag(owner) || !valid_tag(repo) ||
         pe_plugin_updater_find_sha256(sums, archive, expected) ||
         pe_plugin_updater_sha256_file(zip, actual) || strcmp(expected, actual)) return -1;
+    const int native = holds_native(zip, archive);
+    if (native) return native > 0 ? -4 : -2;
     if (pe_mod_path(mods, sizeof mods, "mods") || !SDL_CreateDirectory(mods)) return -2;
     SDL_strlcpy(pkg.owner, owner, sizeof pkg.owner);
     SDL_strlcpy(pkg.repo, repo, sizeof pkg.repo);
@@ -603,7 +619,6 @@ void pe_plugin_updater_apply_pending(void) {
 /* ---- persistent source & installed version ---- */
 
 static int s_auto_check;
-static int *s_allow_native;
 static SDL_AtomicInt s_cancel;
 static struct {
     SDL_Mutex *mu;
@@ -637,7 +652,10 @@ static void queue_toast(const char *msg) {
     SDL_UnlockMutex(s_up.mu);
 }
 
-/* A direct download has no repository name. Use the URL digest as a stable local key. */
+#define NATIVE_REFUSED "This mod has native code. Copy it into mods by hand"
+
+/* -1: not a usable address. -2: a link to native code.
+ * A direct download has no repository name. Use the URL digest as a stable local key. */
 static int select_source(const char *input) {
     while (isspace((unsigned char)*input)) input++;
     size_t n = strlen(input);
@@ -652,6 +670,7 @@ static int select_source(const char *input) {
                        !SDL_strncasecmp(url, "github.com/", 11) ||
                        (!strstr(url, "://") && !strchr(url, '.'));
     const char *filename = strrchr(url, '/');
+    if (https && filename && pe_plugin_updater_is_native(filename + 1)) return -2;
     const int direct = https && filename && (ends_with_ci(filename, ".zip") ||
                                                pe_plugin_updater_safe_mod_name(filename + 1));
     if (direct) {
@@ -1012,6 +1031,7 @@ static int install_worker(void *ud) {
         const char *message = !fetched ? "Could not download SHA256SUMS" :
                               result == -1 ? "Download does not match its SHA-256" :
                               result == -3 ? conflict :
+                              result == -4 ? NATIVE_REFUSED :
                               "Incomplete archive or staging error";
         set_status(message);
         queue_toast(message);
@@ -1100,6 +1120,7 @@ static void act_paste_url(void) {
     }
     SDL_UnlockMutex(s_up.mu);
     if (locked) { pe_toast("Finish the current update or restart PE"); return; }
+    if (invalid == -2) { pe_toast(NATIVE_REFUSED); return; }
     if (invalid) { pe_toast("Use a GitHub repo or HTTPS mod download URL"); return; }
     start_worker(check_worker, "pe_mod_check");
 }
@@ -1120,18 +1141,14 @@ static void act_install(void) {
     const char *version = s_up.latest_tag;
     const char *name = s_up.direct ? strrchr(s_up.source, '/') + 1 : s_up.repo;
     snprintf(title, sizeof title, "%s %.120s %.60s?", s_up.installed_tag[0] ? "Update" : "Install", name, version);
-    snprintf(help, sizeof help, "Source: %.135s. PE verifies SHA256SUMS and installs on restart. Only install mods you trust.", s_up.source);
+    snprintf(help, sizeof help, "Source: %.135s. The checksum shows the download is intact, not who made it. Only install mods you trust.", s_up.source);
     SDL_UnlockMutex(s_up.mu);
     if (!selected) { pe_toast("Paste a mod URL first"); return; }
     if (busy) { pe_toast("Mod updater is busy"); return; }
     if (!checked) { pe_toast("Check for updates first"); return; }
     if (pe_menu_confirm(title, help) != 1) return;
-    const int native = !ends_with_ci(s_up.asset_name, ".pemod");
-    const int enable = ((native && !*s_allow_native) || !pe_mod_core_all(0)) &&
-        pe_menu_confirm(native ? "Enable mods and native plugins after download?" : "Enable mods after download?",
-                        !native ? "This enables all selected mods on restart." :
-                        "This allows all enabled mods and native programs in the mods folder to run on restart. "
-                        "Only enable them if you trust all of them.") == 1;
+    const int enable = !pe_mod_core_all(0) &&
+        pe_menu_confirm("Enable mods after download?", "This enables all selected mods on restart.") == 1;
     SDL_LockMutex(s_up.mu);
     s_up.enable_after_install = enable;
     SDL_UnlockMutex(s_up.mu);
@@ -1169,7 +1186,6 @@ static void updater_tick(void) {
     }
     SDL_UnlockMutex(s_up.mu);
     if (enable) {
-        if (!ends_with_ci(s_up.asset_name, ".pemod")) *s_allow_native = 1;
         pe_mod_core_request_all(1);
         pe_mod_manage_refresh();
         pe_menu_save_settings();
@@ -1187,12 +1203,11 @@ void pe_plugin_updater_shutdown(void) {
     curl_global_cleanup();
 }
 
-void pe_plugin_updater_register_menu(int *allow_native) {
+void pe_plugin_updater_register_menu(void) {
     if (s_up.mu || curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return;
     s_up.mu = SDL_CreateMutex();
     if (!s_up.mu) { curl_global_cleanup(); return; }
     SDL_SetAtomicInt(&s_cancel, 0);
-    s_allow_native = allow_native;
     load_source();
     if (pending_failed) {
         s_up.staged = 1;
@@ -1206,12 +1221,12 @@ void pe_plugin_updater_register_menu(int *allow_native) {
     pe_menu_register_info(SUBPAGE, "Status", "Current download or update check state.", text_status);
     pe_menu_register_info(SUBPAGE, "Source", "Selected mod URL.", text_source);
     pe_menu_register_action(SUBPAGE, "Paste mod URL",
-                            "Paste a GitHub repository or a direct HTTPS link to a ZIP, .pemod or native plugin.",
+                            "Paste a GitHub repository or a direct HTTPS link to a ZIP or .pemod. Mods with native code are refused.",
                             act_paste_url);
     pe_menu_register_action(SUBPAGE, "Check for updates",
                             "Check the selected source for a new version.", act_check);
     pe_menu_register_action(SUBPAGE, "Install / Update",
-                            "Downloads the selected release and verifies SHA256SUMS. Restart PE to install.", act_install);
+                            "Downloads the selected release and compares it with its checksum. Restart PE to install.", act_install);
     pe_menu_register_action(SUBPAGE, "Uninstall mod",
                             "Remove the selected mod on restart.", act_uninstall);
     pe_menu_register_toggle_key(SUBPAGE, "mods.auto_check", "Check at startup",

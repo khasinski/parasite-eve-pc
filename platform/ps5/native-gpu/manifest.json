@@ -4146,7 +4146,7 @@
     },
     {
       "path": "mods/host/pe_plugin_host.c",
-      "sha256": "66e627ca9e105747967c2800189efae6dbe2aa2d126814246fd990a868ef05ab"
+      "sha256": "ae35c8105048d241a07e4fcab331fad3f287e0f374ea300b0fc05a9b62929057"
     },
     {
       "path": "mods/host/pe_mod_menu.c",
@@ -5166,7 +5166,7 @@
     },
     {
       "path": "docs/MODS.md",
-      "sha256": "2f008f32574ce7b183f18716824089977c84fddf60334c57eeded963fa2dab7c"
+      "sha256": "70e17333f201a631c65a638dcb206ca2c8a7d30530fd6efde1e4148a12d69ef4"
     },
     {
       "path": "mods/README.md",

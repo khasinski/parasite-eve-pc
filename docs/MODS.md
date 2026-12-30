@@ -81,19 +81,23 @@ When it's on, the game also loads mods that come as programs (`.dll`, `.so` or `
 On desktop builds with mod downloads enabled, open **F1 → Manage mods → Install & update**.
 PE starts with no source selected and remembers the last URL you chose.
 
-1. Copy a GitHub repository URL or a direct HTTPS link to a ZIP, .pemod or platform plugin.
+1. Copy a GitHub repository URL or a direct HTTPS link to a ZIP or .pemod file.
    Choose **Paste mod URL** to check it. For a GitHub repository, PE looks at the latest
    release and prefers a ZIP ending in -windows.zip, -macos.zip, -linux.zip or -linux-arm64.zip
    for your platform. If several packages match, paste the exact download link.
 2. Compare **Installed** and **Available**. GitHub repositories show release tags. Direct links
    show the first 16 characters of the SHA-256 checksum. Use **Check for updates** to refresh.
    **Check at startup** is off by default.
-3. Choose **Install / Update** and confirm. PE verifies the download against SHA256SUMS
-   in the release or beside the linked file. ZIPs can contain .pemod files and native plugins.
-   PE asks separately before enabling mods or native plugins. Only install mods you trust.
+3. Choose **Install / Update** and confirm. PE compares the download with SHA256SUMS
+   in the release or beside the linked file. This shows that the download is intact, not who made
+   the mod or what it does, so only install mods you trust. PE asks before enabling mods.
 4. Restart PE to apply the changes. An update also removes files the new release no longer has,
    unless another installed mod uses them. To remove a mod installed through this menu, select its
-   source, choose **Uninstall mod**, confirm and restart. PE removes the recorded files.
+   source, choose **Uninstall mod**, confirm and restart. PE removes the recorded files, except
+   those another installed mod uses.
+
+PE refuses a mod with native code (`.dll`, `.so` or `.dylib` files). Copy those into the `mods` folder
+by hand. It also refuses a mod if one of its files is already in `mods` and didn't come from that mod.
 
 Some rows are marked "press twice", such as **Buy** and **Dismantle**. The first press asks, the
 second press does it. Rows on **F1 → PE Enhancements → Debug** are tuning and test tools. They

@@ -119,7 +119,7 @@ const PeMod *const *pe_plugins_mods(const PeMod *const *builtin) {
                                 &s_allow, NULL);
     pe_menu_begin(0);
 #if PE_PLUGIN_UPDATER
-    if (pe_mod_interactive()) pe_plugin_updater_register_menu(&s_allow);
+    if (pe_mod_interactive()) pe_plugin_updater_register_menu();
 #endif
     char dir[1024], path[1400], why[256];
     int files = 0;
