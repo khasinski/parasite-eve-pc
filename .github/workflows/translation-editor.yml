@@ -15,6 +15,12 @@ on:
       - mods/pe_lang/pe_lang_pack.*
       - .github/workflows/translation-editor.yml
 
+# A newer push to a pull request replaces its running checks; macOS runners are scarce.
+# Pushes to main, tags and manual runs each keep their own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
