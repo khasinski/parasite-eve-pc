@@ -206,6 +206,36 @@ static void test_leftovers(void) {
     assert(!exists("mods/file.pemod") && !exists("mods/.pending"));
 }
 
+/* A file that is not this package's is never replaced or removed. */
+static void test_other_files(void) {
+    /* Copied in by hand, before the download and between the download and the restart. */
+    save("mods/mine.pemod", "mine");
+    assert(stage_file("own", "v1", "mine.pemod", "one") == -3);
+    check_file("mods/mine.pemod", "mine");
+    assert(!exists("mods/.pending") && !exists("mods/kept.pemod"));
+    move("mods/mine.pemod", "mods/aside");
+    assert(!stage_file("own", "v1", "mine.pemod", "one"));
+    move("mods/aside", "mods/mine.pemod");
+    pe_plugin_updater_apply_pending();
+    check_file("mods/mine.pemod", "mine");
+    assert(!exists("mods/.pending") && !exists("mods/kept.pemod") && !exists("mods/.installed/author__own.ver"));
+    remove_path("mods/mine.pemod");
+
+    /* Another package's: not replaced by an install, not removed with a package that also lists it. */
+    assert(!stage_file("own", "v1", "a.pemod", "one"));
+    pe_plugin_updater_apply_pending();
+    assert(stage_file("second", "v1", "b.pemod", "two") == -3);   /* both have kept.pemod */
+    check_file("mods/kept.pemod", "one");
+    save("mods/.installed/author__second.ver", "v1\nkept.pemod\n");
+    assert(!pe_plugin_updater_stage_uninstall("author", "own"));
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/a.pemod") && !exists("mods/.installed/author__own.ver"));
+    check_file("mods/kept.pemod", "one");
+    assert(!pe_plugin_updater_stage_uninstall("author", "second"));
+    pe_plugin_updater_apply_pending();
+    assert(!exists("mods/kept.pemod") && !exists("mods/.pending"));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     snprintf(root, sizeof root, "%s/updater-%llu", argv[1], (unsigned long long)SDL_GetTicksNS());
@@ -287,6 +317,7 @@ int main(int argc, char **argv) {
     assert(SDL_RemovePath(download));
     test_dropped_file();
     test_leftovers();
+    test_other_files();
     const char *files[] = {"mods/other.pemod", "mods/.installed", "mods"};
     for (unsigned i = 0; i < SDL_arraysize(files); i++) {
         assert(!pe_mod_path(dir, sizeof dir, files[i]));
