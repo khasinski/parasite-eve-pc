@@ -177,7 +177,7 @@ void Draw_AllocPrimRectFull(s32 x, s32 y, s32 width, s32 height)
 {
     DrawAreaRect rect = {x, (u32)y + (g_DrawBufferIndex ? 224u : 0u), width, height};
     u8 *cursor = g_DrawPacketCursor;
-    if (g_DrawPacketArenaBase + 0x4000 - cursor <= (ptrdiff_t)sizeof(GpuCmdPacket)) {
+    if (g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES - cursor <= (ptrdiff_t)sizeof(GpuCmdPacket)) {
         Inv_BoundsCheckAssertStub(1);
         return;
     }
@@ -202,7 +202,7 @@ void Draw_AllocSprite(int index) {
     DrawGlyphDescriptor *glyph = Draw_LookupGlyphDescriptor(index);
     size_t used = (size_t)(g_DrawPacketCursor - g_DrawPacketArenaBase);
     size_t bytes = sizeof(RenderSpritePacket) + sizeof(RenderDrawModePacket);
-    if (used >= 0x4000 || bytes >= 0x4000 - used) {
+    if (used >= DRAW_PACKET_ARENA_BYTES || bytes >= DRAW_PACKET_ARENA_BYTES - used) {
         Inv_BoundsCheckAssertStub(1);
         return;
     }
@@ -242,7 +242,7 @@ void Draw_EmitGlyph(s32 arg0, s32 arg1) {
     /* Preserve the descriptor's across packet setup. */
     oldPacket = g_DrawPacketCursor;
     nextPacket = oldPacket + sizeof(RenderTexturedQuad);
-    if (nextPacket < (g_DrawPacketArenaBase + 0x4000)) {
+    if (nextPacket < (g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES)) {
         g_DrawPacketCursor = nextPacket;
         packet = (RenderTexturedQuad *)oldPacket;
     } else {
@@ -334,7 +334,7 @@ static inline RenderTexturedQuad *AllocBarQuad(void)
     u8 *old = g_DrawPacketCursor;
     size_t used = (size_t)(old - g_DrawPacketArenaBase);
 
-    if (used < 0x4000 && sizeof(RenderTexturedQuad) < 0x4000 - used) {
+    if (used < DRAW_PACKET_ARENA_BYTES && sizeof(RenderTexturedQuad) < DRAW_PACKET_ARENA_BYTES - used) {
         g_DrawPacketCursor = old + sizeof(RenderTexturedQuad);
         prim = (RenderTexturedQuad *)old;
     } else {
@@ -364,7 +364,7 @@ static int Draw_EmitLetter(const PeTextLetter *l) {
             g_TextCursorX = x;
             return 1;
         }
-        if (next >= g_DrawPacketArenaBase + 0x4000) {
+        if (next >= g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES) {
             Inv_BoundsCheckAssertStub(1);
             return 0;
         }
@@ -583,7 +583,7 @@ void Draw_EmitDigitSprite(int digit) {
     u8 *old = g_DrawPacketCursor;
     u8 *next = old + sizeof(RenderTexturedQuad);
 
-    if (next < g_DrawPacketArenaBase + 0x4000) {
+    if (next < g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES) {
         g_DrawPacketCursor = next;
         quad = (RenderTexturedQuad *)old;
     } else {
@@ -935,7 +935,7 @@ void Draw_AllocTexturedRectAlt(int value, int width)
     mode = 0;
     old = g_DrawPacketCursor;
     size_t used = (size_t)(old - g_DrawPacketArenaBase);
-    if (used < 0x4000 && sizeof(RenderDrawModePacket) < 0x4000 - used) {
+    if (used < DRAW_PACKET_ARENA_BYTES && sizeof(RenderDrawModePacket) < DRAW_PACKET_ARENA_BYTES - used) {
         g_DrawPacketCursor = old + sizeof(RenderDrawModePacket);
         mode = (RenderDrawModePacket *)old;
     } else {

@@ -74,7 +74,7 @@ void Draw_AllocColorRect(int firstVertex, int secondVertex, int width, int mode)
 
     if ((unsigned)(firstVertex & 0x7f) >= 12 || (unsigned)(secondVertex & 0x7f) >= 12 || (unsigned)mode >= 2) return;
     magnitude = width < 0 ? (int)(0u - (u32)width) : width;
-    if ((size_t)(end + 0x4000 - old) > sizeof(ColorTriPair)) {
+    if ((size_t)(end + DRAW_PACKET_ARENA_BYTES - old) > sizeof(ColorTriPair)) {
         next = old + sizeof(ColorTriPair);
         g_DrawPacketCursor = next;
         pair = (ColorTriPair *)old;
@@ -140,7 +140,7 @@ static inline RenderDrawModePacket *AllocateDrawMode(int mode) {
     RenderDrawModePacket *packet = 0;
     u8 *old = g_DrawPacketCursor;
     u8 *next;
-    if ((size_t)(g_DrawPacketArenaBase + 0x4000 - old) > sizeof(*packet)) {
+    if ((size_t)(g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES - old) > sizeof(*packet)) {
         next = old + sizeof(*packet);
         g_DrawPacketCursor = next;
         packet = (RenderDrawModePacket *)old;
@@ -327,7 +327,7 @@ void Draw_AllocColorTri(int width, int height, int pulse) {
 
     tile = 0;
     old = g_DrawPacketCursor;
-    if ((size_t)(g_DrawPacketArenaBase + 0x4000 - old) > sizeof(TilePrim)) {
+    if ((size_t)(g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES - old) > sizeof(TilePrim)) {
         next = old + sizeof(TilePrim);
         g_DrawPacketCursor = next;
         tile = (TilePrim *)old;
@@ -373,7 +373,7 @@ void Draw_AllocColorTri(int width, int height, int pulse) {
     old = g_DrawPacketCursor;
 
     drawMode = 0;
-    if ((size_t)(g_DrawPacketArenaBase + 0x4000 - old) > sizeof(DrawModePrim)) {
+    if ((size_t)(g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES - old) > sizeof(DrawModePrim)) {
         next = old + sizeof(DrawModePrim);
         g_DrawPacketCursor = next;
         drawMode = (DrawModePrim *)old;

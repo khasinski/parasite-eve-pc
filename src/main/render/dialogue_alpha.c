@@ -49,7 +49,7 @@ void PeMenuFont_SourceUpload(const RECT *rect,const void *pixels){
  * original arena slot; Draw_SelectBuffer clears its OT before normal reuse.
  * GPU_Enqueue copies marker+original synchronously, no renderer heap address
  * is serialized and no linked marker is zeroed during checkpoint restore. */
-static DialogueMarker menu_markers[2][0x4000/sizeof(uintptr_t)];
+static DialogueMarker menu_markers[2][DRAW_PACKET_ARENA_BYTES/sizeof(uintptr_t)];
 static TextboxFontPage FontPage(unsigned context){
     if(!context)return g_TextboxFontPages[0];
     /* Modern menu presentation deliberately uses the canonical font-TIM
@@ -212,7 +212,7 @@ void PeMenuFont_Tag(RenderNativeTag *ordering,RenderTexturedQuad *packet,unsigne
     if(!g_DrawPresentEnabled||!f->enabled||!f->ready||code>=78||!f->supported[code]||crop>=12||!width||width>12-crop||!ordering||!packet)return;
     uintptr_t ptr=(uintptr_t)packet,base=(uintptr_t)g_DrawPacketArenaBase;int slot=-1;
     for(int i=0;i<2;i++)if(base&&(uintptr_t)g_DrawFrameBuffers[i].frontBufferBase==base)slot=i;
-    if(slot<0||ptr<base||ptr-base>=0x4000-sizeof(*packet)||(ptr-base)%sizeof(uintptr_t)||ordering->address!=ptr)return;
+    if(slot<0||ptr<base||ptr-base>=DRAW_PACKET_ARENA_BYTES-sizeof(*packet)||(ptr-base)%sizeof(uintptr_t)||ordering->address!=ptr)return;
     if(packet->tag.length!=9||packet->color.bytes.code!=0x2c||packet->tpage!=5||packet->clut!=0x089c||packet->u0!=(code%21)*12+crop||packet->v0!=(code/21)*12||packet->x1-packet->x0!=width||packet->y2-packet->y0!=12)return;
     DialogueMarker *m=&menu_markers[slot][(ptr-base)/sizeof(uintptr_t)];
     m->tag.address=ptr;m->tag.length=1;m->command=0xf9000000u|code|(1u<<8)|(crop<<9)|((width-1)<<13);ordering->address=(uintptr_t)m;f->ever_tagged=1;

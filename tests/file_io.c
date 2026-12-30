@@ -1,6 +1,12 @@
 /* Exercise the shared filesystem contract, without SDL or retail assets. */
 #include <assert.h>
 #include <string.h>
+#ifdef TEST_NO_HARD_LINKS
+/* A volume without hard links (exFAT, FAT, some network storage). */
+#include <errno.h>
+#include <unistd.h>
+#define link(a, b) ((void)(a), (void)(b), errno = EPERM, -1)
+#endif
 #include "../mods/host/pe_file_io.h"
 #ifdef _WIN32
 #define TEST_RMDIR(p) _rmdir(p)
@@ -34,6 +40,9 @@ int main(void) {
     assert(!pe_profile_replace(b, dir)); /* failed commit preserves both files */
     check(a, "OLD"); check(b, "NEW");
     assert(pe_profile_replace(b, a)); check(a, "NEW");
+    assert(pe_file_publish_new(a, b)); check(b, "NEW"); /* a free name: published, `a` is gone */
+    assert(!pe_file_open(a, "rb"));
+    assert(pe_profile_replace(b, a));
     assert(!pe_file_open(b, "rb"));
     assert(!pe_file_remove(a));
 #ifdef _WIN32

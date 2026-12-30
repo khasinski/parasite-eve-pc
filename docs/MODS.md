@@ -162,6 +162,7 @@ There are ten slots, 0 to 9.
   **F12** picks the next slot.
 - The page also has **Save** and **Load** buttons and shows whether the slot is used.
 - Quick load also works from the title screen. Loading restarts the saved room. Quick save and quick load wait for room transfers to finish. A save captures the same game progress as a memory card save.
+- Quick save is refused during a battle: a save holds the room, not the fight, and loading it could skip a story fight.
 - Older `quicksave_<slot>.mcd` files still load.
 
 ### Cheats

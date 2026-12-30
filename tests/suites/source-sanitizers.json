@@ -2,6 +2,7 @@
   "description": "Mandatory source-only filesystem, import and UI regressions; no retail fixtures",
   "targets": [
     "test-file-io",
+    "test-file-io-no-links",
     "test-skin-write",
     "test-mod-catalog-commit",
     "test-mod-import",
@@ -16,6 +17,7 @@
   ],
   "tests": [
     "mod-file-io",
+    "mod-file-io-no-links",
     "mod-skin-write",
     "mod-catalog-commit",
     "mod-import",

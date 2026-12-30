@@ -118,6 +118,7 @@ static void pe_host_start(const PeHookInit *init) {
     pe_service_publish("economy_policy",1,&g_pe_economy_policy_api,NULL);
     pe_tex_host_pe1_install();
     pe_imported_saves_install();   /* pe_imported_saves.h: imported games' saves on PE's cards */
+    pe_main_menu_rows_install();   /* main_menu_rows_api.h: rows left out of Aya's menu */
     pe_kit_pe1_publish();   /* pe_kit_pe1.h: the game's own functions, for mods built elsewhere */
     s_save_committed_event = pe_event_id(PE_EVENT_SAVE_COMMITTED);
     pe_save_committed_listener = pe_announce_save_committed;

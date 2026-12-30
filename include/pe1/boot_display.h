@@ -100,6 +100,9 @@ extern s32 g_BootDisplayPlaybackCurrentPos;
 extern s32 g_BootDisplayPlaybackEndPos;
 extern s32 g_BootDisplayPlaybackStartPos;
 extern s32 g_BootDisplayPlaybackEnded;
+/* Set when the credits music could not be read; the staff roll plays on without it. */
+extern s32 g_BootDisplayMusicLost;
+void BootDisplay_LoseMusic(void);
 extern PeDiscFile g_BootDisplayPlaybackFile;
 void BootDisplay_RecordReadPosition(u8 mode, const u8 *value);
 extern u16 g_BootDisplayPlaybackRingIndex;
@@ -124,6 +127,7 @@ s32 BootDisplay_StepPlaybackTransfer(struct PsyzCdRead *read);
 extern s32 g_BootDisplayPlaybackActive;
 /* -1 missing image/file, -2 invalid extent/workspace; no state commit on error. */
 s32 BootDisplay_InitPlaybackFile(void);
+/* 0 success, music or not; -1 no display workspace, -3 a picture or drawing error. */
 s32 BootDisplay_RunDisplay(void);
 s32 BootDisplay_DrawTextBlock(void);
 void SetGraphDebug(s32 value);

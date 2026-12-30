@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Saving works again with stacked items when the save folder is on a drive without hard links, such as exFAT or FAT.
+- Quick save is refused during a battle. Loading such a save could skip a story fight, as with Eve on the opera stage.
+- The plates behind the icons stay visible in the menu when the bag is full.
+- Fixed the game closing without a word during the ending when the credits music could not be read from Disc 2 (an incomplete image, or a drive that stopped answering). The credits now play on in silence and the Clear Data save is offered as usual.
+- When the game has to stop because a disc image can't be read, it now says so and keeps that run's log as `logs/error-<date>.txt`.
+
 ## 0.18.1-beta
 
 - Fixed Wayne's storage: weapons, armor and items can be moved in and out again. In 0.18 every transfer was refused.
