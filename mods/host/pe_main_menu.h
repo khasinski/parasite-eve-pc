@@ -43,6 +43,12 @@ void pe_icon_part(int sprite, int u, int v, int w, int h, int dx, int dy, int dw
 
 void pe_main_menu_add(const PeMainMenuRow *row, int order);   /* row must outlive the game */
 
+/* Leave the row with this title (as the mod added it) out for `owner`, or let go of it (on = 0): the
+ * main_menu_rows service (main_menu_rows_api.h). 0, or -1 for a bad name or no room. */
+int pe_main_menu_set_aside(const char *owner, const char *title, int on);
+int pe_main_menu_aside(const char *title);   /* 1 while any owner leaves it out */
+void pe_main_menu_rows_install(void);        /* publishes the service; the host, at start-up */
+
 /* Extra rows in Aya's SYS list. Row descriptors must outlive the game. */
 typedef struct PeSystemMenuRow {
     const char *label;

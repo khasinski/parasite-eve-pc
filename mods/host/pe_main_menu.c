@@ -23,6 +23,7 @@ int Menu_MainMenuInputHandler(MenuWidgetNode *node, u32 buttons);
 
 #define PE_HOST_ID      "host"
 #define PE_ROWS_MAX     8
+#define PE_ROWS_ASIDE_MAX 16
 #define PE_DESC_PANEL   0x20   /* the options menu's panel and list layout */
 #define PE_TITLE_BASE   17     /* a selected_base whose title-bar case always prints */
 
@@ -44,7 +45,38 @@ void pe_main_menu_add(const PeMainMenuRow *row, int order) {
 
 static int pe_menu_open_here(void) { return pe_game_loaded() && !pe_in_battle() && !Menu_GetBattleEquipMode(); }
 
-static int pe_shown(int i) { return pe_mod_active(s_rows[i].mod_id) && (!s_rows[i].row->shown || s_rows[i].row->shown()); }
+/* Rows left out while something else is played (main_menu_rows_api.h) */
+static struct { char owner[24], title[24]; } s_aside[PE_ROWS_ASIDE_MAX];
+
+static int pe_aside_find(const char *owner, const char *title) {
+    for (int i = 0; i < PE_ROWS_ASIDE_MAX; ++i)
+        if (s_aside[i].title[0] && !strcmp(s_aside[i].title, title) && (!owner || !strcmp(s_aside[i].owner, owner))) return i;
+    return -1;
+}
+
+int pe_main_menu_set_aside(const char *owner, const char *title, int on) {
+    int i;
+    if (!owner || !*owner || !title || !*title || strlen(owner) >= sizeof s_aside[0].owner ||
+        strlen(title) >= sizeof s_aside[0].title) return -1;
+    i = pe_aside_find(owner, title);
+    if (!on) {
+        if (i >= 0) memset(&s_aside[i], 0, sizeof s_aside[i]);
+        return 0;
+    }
+    if (i >= 0) return 0;
+    for (i = 0; i < PE_ROWS_ASIDE_MAX && s_aside[i].title[0]; ++i) {}
+    if (i == PE_ROWS_ASIDE_MAX) return -1;
+    strcpy(s_aside[i].owner, owner);
+    strcpy(s_aside[i].title, title);
+    return 0;
+}
+
+int pe_main_menu_aside(const char *title) { return title && pe_aside_find(NULL, title) >= 0; }
+
+static int pe_shown(int i) {
+    return pe_mod_active(s_rows[i].mod_id) && !pe_main_menu_aside(s_rows[i].row->title) &&
+           (!s_rows[i].row->shown || s_rows[i].row->shown());
+}
 
 /* The game's rows: one per set action bit. */
 static int pe_game_rows(void) {
